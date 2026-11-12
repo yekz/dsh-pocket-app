@@ -888,11 +888,11 @@ stroke-width=\"1.7\" stroke-linecap=\"round\" stroke-linejoin=\"round\"><circle 
     // 桌面端点齿轮是「把电脑页面收起来、露出 App 列表」，同样不重新加载
     let gear_href = if cfg!(desktop) { "dshpocket://list".to_string() } else { origin.to_string() };
     let html = format!(
-        "<button class=\"gear\" id=\"__pocket_menu\" type=\"button\" title=\"侧边栏\" aria-label=\"侧边栏\">{menu}</button>\
-<div class=\"pp\">{pills}</div>\
-<button class=\"pill dcc\" id=\"__pocket_dcc\" type=\"button\" hidden></button>\
+        "<div class=\"pbl\"><button class=\"gear\" id=\"__pocket_menu\" type=\"button\" title=\"侧边栏\" aria-label=\"侧边栏\">{menu}</button>\
+<div class=\"pp\">{pills}</div></div>\
+<div class=\"pbr\"><button class=\"pill dcc\" id=\"__pocket_dcc\" type=\"button\" hidden></button>\
 <button class=\"gear\" id=\"__pocket_right\" type=\"button\" title=\"右侧栏\" aria-label=\"右侧栏\">{panel}</button>\
-<a class=\"gear\" href=\"{origin}\" title=\"电脑列表与设置\" aria-label=\"设置\">{gear}</a>",
+<a class=\"gear\" href=\"{origin}\" title=\"电脑列表与设置\" aria-label=\"设置\">{gear}</a></div>",
         pills = pills,
         origin = esc_attr(&gear_href),
         gear = gear,
@@ -938,6 +938,23 @@ const INJECT_JS: &str = r#"
     + 'font:12px/1.3 -apple-system,BlinkMacSystemFont,"Segoe UI",system-ui,sans-serif';
   host.innerHTML = __HTML__;
   document.documentElement.appendChild(host);
+
+  // 横屏：底栏上下两栏、DSH 视窗按 16:9 居中装箱。
+  // 方向可能来自原生桥（点了横竖屏按钮），也可能是用户自己转了屏幕，两种都认。
+  function syncLand() {
+    var on = false;
+    try { on = !!(window.PocketOrientation && window.PocketOrientation.isLandscape()); } catch (e) {}
+    if (!on && window.matchMedia) {
+      on = matchMedia('(orientation: landscape)').matches && innerWidth > innerHeight;
+    }
+    var h = host.offsetHeight || 44;
+    document.documentElement.style.setProperty('--pocket-bar-h', h + 'px');
+    document.documentElement.setAttribute('data-pocket-land', on ? '1' : '0');
+    host.setAttribute('data-land', on ? '1' : '0');
+  }
+  syncLand();
+  window.addEventListener('orientationchange', function () { setTimeout(syncLand, 150); });
+  window.addEventListener('resize', function () { syncLand(); });
 
   // 切到别的电脑 = 整页重新加载（手机只有一个 WebView）。点了立刻盖一层说明，
   // 12 秒还没走就改成「服务器没响应」并给一条回列表的路。
@@ -1011,6 +1028,10 @@ const INJECT_JS: &str = r#"
     out.push('[data-phase]: ' + document.querySelectorAll('[data-phase]').length);
     var mn = document.querySelectorAll('[data-mobile-nav]');
     out.push('积分面板: ' + (typeof dccDiag === 'function' ? dccDiag() : 'n/a'));
+    var br = window.PocketOrientation;
+    out.push('横屏桥: ' + (br ? ('有 · landscape=' + (function () { try { return br.isLandscape(); } catch (e) { return '?' + e; } })()) : '没有'));
+    out.push('UA: ' + navigator.userAgent);
+    out.push('视口: ' + innerWidth + 'x' + innerHeight + ' dpr=' + (window.devicePixelRatio || 1));
     out.push('[data-mobile-nav] 明细:');
     Array.prototype.forEach.call(mn, function (e) {
       var r2 = e.getBoundingClientRect(), c2 = getComputedStyle(e);
@@ -1247,6 +1268,23 @@ body{padding-bottom:calc(40px + env(safe-area-inset-bottom,0px)) !important;box-
 #__pocket_bar .pp .pill{opacity:.6}
 #__pocket_bar .pill.dcc{margin-left:4px;flex:0 0 auto;border:1px solid var(--bar-wash);background:var(--bar-wash);color:var(--bar-ink);padding:2px 8px;border-radius:999px;font-size:11px;line-height:1.6;cursor:pointer;-webkit-tap-highlight-color:transparent}
 #__pocket_bar .pill.dcc[hidden]{display:none!important}
+:root{--pocket-bar-h:calc(40px + env(safe-area-inset-bottom,0px))}
+#__pocket_bar .pbl{display:flex;align-items:center;gap:6px;flex:1;min-width:0}
+#__pocket_bar .pbr{display:flex;align-items:center;gap:6px;flex:0 0 auto}
+/* 横屏：底栏一分为二，左右各占一半（左侧 = 菜单 + 电脑胶囊，右侧 = 积分/右栏/横竖屏/设置） */
+#__pocket_bar[data-land="1"] .pbl{flex:1 1 50%;max-width:50%}
+#__pocket_bar[data-land="1"] .pbr{flex:1 1 50%;max-width:50%;justify-content:flex-end}
+/* 横屏：DSH 视窗居中并按 16:9 装箱（留出底栏高度），外面露出底色 */
+html[data-pocket-land="1"] body{overflow:hidden !important;background:#0b0b0a !important}
+html[data-pocket-land="1"] body > #root,
+html[data-pocket-land="1"] body > .PIRFFq_frame{
+  position:fixed !important;left:50% !important;top:50% !important;transform:translate(-50%,-50%) !important;
+  width:min(100vw, calc((100vh - var(--pocket-bar-h)) * 16 / 9)) !important;
+  height:min(calc(100vh - var(--pocket-bar-h)), calc(100vw * 9 / 16)) !important;
+  max-width:none !important;max-height:none !important;margin:0 !important;
+  border-radius:10px;overflow:hidden !important;
+  box-shadow:0 10px 40px rgba(0,0,0,.45);
+}
 #__pocket_dcc_sheet{position:fixed;top:0;right:0;bottom:0;width:min(86vw,340px);background:rgba(250,249,245,.985);color:#141413;border-left:1px solid #e2ddd0;z-index:1300;transform:translateX(101%);transition:transform .22s ease;display:flex;flex-direction:column;padding-top:env(safe-area-inset-top,0px);padding-bottom:env(safe-area-inset-bottom,0px);font-size:13px}
 #__pocket_dcc_sheet.open{transform:translateX(0)}
 @media (prefers-color-scheme:dark){#__pocket_dcc_sheet{background:rgba(38,38,36,.985);color:#f5f4ef;border-left-color:#3a3a36}}
