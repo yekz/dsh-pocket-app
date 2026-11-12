@@ -33,13 +33,49 @@ pub struct Server {
     pub wan_pin: String,
 }
 
-#[derive(Clone, Debug, Serialize)]
+#[derive(Clone, Debug, Default, Serialize)]
 #[serde(rename_all = "camelCase")]
 pub struct LineStatus {
-    /// idle | lan | wan | offline
+    /// 首选线路：lan | wan | offline（两条都不通）
     pub channel: String,
     pub reachable: bool,
     pub ms: u64,
+    /// 内网单独的结果，列表里要分开显示各自延迟
+    pub lan_ok: bool,
+    pub lan_ms: u64,
+    pub wan_ok: bool,
+    pub wan_ms: u64,
+}
+
+impl LineStatus {
+    /// 两条线都探一遍：内网优先，内网不通再看公网。
+    fn probe_server(server: &Server) -> Self {
+        let (lan_ok, lan_ms) = if server.lan_url.trim().is_empty() {
+            (false, 0)
+        } else {
+            let (ok, ms, _) = probe(&server.lan_url);
+            (ok, ms)
+        };
+        let (wan_ok, wan_ms) = if server.wan_url.trim().is_empty() {
+            (false, 0)
+        } else {
+            let (ok, ms, _) = probe(&server.wan_url);
+            (ok, ms)
+        };
+        let mut st = Self { lan_ok, lan_ms, wan_ok, wan_ms, ..Default::default() };
+        if lan_ok {
+            st.channel = "lan".into();
+            st.reachable = true;
+            st.ms = lan_ms;
+        } else if wan_ok {
+            st.channel = "wan".into();
+            st.reachable = true;
+            st.ms = wan_ms;
+        } else {
+            st.channel = "offline".into();
+        }
+        st
+    }
 }
 
 pub(crate) struct AppState {
@@ -166,7 +202,14 @@ pub(crate) fn connect_to(app: &AppHandle, shared: Shared, id: &str, channel: Opt
             }
             match picked {
                 Some((c, ms)) => {
-                    shared.lock().unwrap().status.insert(id.to_string(), LineStatus { channel: c.clone(), reachable: true, ms });
+                    let mut st = shared.lock().unwrap();
+                    let mut ls = st.status.get(id).cloned().unwrap_or_default();
+                    ls.channel = c.clone();
+                    ls.reachable = true;
+                    ls.ms = ms;
+                    ls.lan_ok = true;
+                    ls.lan_ms = ms;
+                    st.status.insert(id.to_string(), ls);
                     (c, entry_url(&server, "lan").unwrap())
                 }
                 None => ("wan".to_string(), entry_url(&server, "wan").ok_or_else(|| "内网不通，且没有配置公网地址".to_string())?),
@@ -180,7 +223,17 @@ pub(crate) fn connect_to(app: &AppHandle, shared: Shared, id: &str, channel: Opt
 
     let mut st = shared.lock().unwrap();
     st.active = Some((id.to_string(), chosen.clone()));
-    st.status.insert(id.to_string(), LineStatus { channel: chosen.clone(), reachable: true, ms: 0 });
+    let mut ls = st.status.get(id).cloned().unwrap_or_default();
+    ls.channel = chosen.clone();
+    ls.reachable = true;
+    if chosen == "lan" {
+        ls.lan_ok = true;
+        ls.ms = ls.lan_ms;
+    } else {
+        ls.wan_ok = true;
+        ls.ms = ls.wan_ms;
+    }
+    st.status.insert(id.to_string(), ls);
     Ok(chosen)
 }
 
@@ -195,14 +248,12 @@ fn spawn_watcher(app: AppHandle, shared: Shared) {
 
         let mut next_status: HashMap<String, LineStatus> = HashMap::new();
         for s in &servers {
-            if s.lan_url.trim().is_empty() { continue; }
-            let (ok, ms, _) = probe(&s.lan_url);
-            next_status.insert(s.id.clone(), LineStatus { channel: if ok { "lan" } else { "idle" }.into(), reachable: ok, ms });
+            next_status.insert(s.id.clone(), LineStatus::probe_server(s));
         }
 
         let mut switch_to: Option<String> = None;
         if let Some((id, channel)) = &active {
-            let lan_ok = next_status.get(id).map(|s| s.reachable).unwrap_or(false);
+            let lan_ok = next_status.get(id).map(|s| s.lan_ok).unwrap_or(false);
             match channel.as_str() {
                 // 用着公网、内网又通了 → 切回内网（回家自动直连）
                 "wan" if lan_ok => switch_to = Some("lan".into()),
@@ -218,13 +269,7 @@ fn spawn_watcher(app: AppHandle, shared: Shared) {
 
         {
             let mut st = shared.lock().unwrap();
-            for (id, st_item) in next_status.iter() {
-                // 只更新「不是当前连接」的记录；当前连接的通道由 active 决定
-                if let Some((aid, _)) = &st.active {
-                    if aid == id { continue; }
-                }
-                st.status.insert(id.clone(), st_item.clone());
-            }
+            st.status = next_status.clone();
         }
 
         if let Some(ch) = switch_to {
@@ -281,32 +326,147 @@ fn connect(app: AppHandle, state: tauri::State<Shared>, id: String, channel: Opt
     connect_to(&app, state.inner().clone(), &id, channel)
 }
 
-/// 打开远程页面后注入一条最小控制条：当前线路 + 切内网/切公网 + 回列表。
-/// 远程源拿不到 Tauri IPC，所以直接用 <a href> 导航，不走 invoke。
-fn control_bar(server: &Server, channel: &str) -> String {
-    let pill = "padding:8px 10px;border-radius:999px;background:rgba(17,20,27,.86);color:#e8ecf3;border:1px solid #333a48;text-decoration:none;backdrop-filter:blur(6px)";
-    let line_label = if channel == "wan" { "公网" } else { "内网" };
-    let other_url = if channel == "wan" {
-        entry_url(server, "lan").unwrap_or_default()
+/// 打开远程页面后注入顶部横条：机器名 + 当前线路延迟，点右侧「切换」下拉出所有电脑。
+/// 远程源拿不到 Tauri IPC，所以只用 <a href> 导航，展开/收起用原生 <details>，不依赖脚本。
+fn control_bar(
+    servers: &[Server],
+    active_id: &str,
+    channel: &str,
+    status: &HashMap<String, LineStatus>,
+) -> String {
+    // Claude 风格的暖灰底 + 陶土色强调，深色页面上也不刺眼
+    const BG: &str = "rgba(38,38,36,.96)";
+    const FG: &str = "#F5F4EF";
+    const DIM: &str = "#A9A69B";
+    const LINE: &str = "#3A3A36";
+    const ACCENT: &str = "#D97757";
+    const WARM: &str = "#C08B5C";
+
+    let active_name = servers
+        .iter()
+        .find(|s| s.id == active_id)
+        .map(|s| s.name.clone())
+        .unwrap_or_else(|| "这台电脑".into());
+    let active_status = status.get(active_id).cloned().unwrap_or_default();
+    let (now_text, now_color) = if channel == "wan" {
+        (format!("公网 {} ms", active_status.wan_ms), WARM)
     } else {
-        entry_url(server, "wan").unwrap_or_default()
+        (format!("内网 {} ms", active_status.lan_ms), ACCENT)
     };
-    let other_label = if channel == "wan" { "切到内网" } else { "切到公网" };
 
-    let mut html = format!("<span style=\"{pill}\">线路：{line_label}</span>");
-    if !other_url.is_empty() {
-        html.push_str(&format!("<a style=\"{pill}\" href=\"{other_url}\">{other_label}</a>"));
+    let chip = format!(
+        "display:inline-flex;align-items:center;gap:4px;padding:3px 9px;border-radius:999px;\
+background:rgba(217,119,87,.14);color:{now_color};font-size:11px;line-height:1.4;letter-spacing:.01em"
+    );
+
+    // 顶上两条线都测出来就都亮出来：当前走的那条用强调色，另一条用暗色，一眼看出还有备线
+    let mut chips_html = format!("<span style=\"{chip}\">{}</span>", esc_html(&now_text));
+    if channel == "lan" && active_status.wan_ok {
+        chips_html.push_str(&format!(
+            "<span style=\"{chip};background:rgba(192,139,92,.12);color:{WARM}\">公网 {} ms</span>",
+            active_status.wan_ms
+        ));
+    } else if channel == "wan" && active_status.lan_ok {
+        chips_html.push_str(&format!(
+            "<span style=\"{chip};background:rgba(217,119,87,.14);color:{ACCENT}\">内网 {} ms</span>",
+            active_status.lan_ms
+        ));
     }
-    html.push_str(&format!("<a style=\"{pill}\" href=\"{}\">列表</a>", app_origin()));
 
-    // 用 serde_json 转义 HTML 字符串，避免手写引号转义出错
+    let mut rows = String::new();
+    for s in servers {
+        let st = status.get(&s.id).cloned().unwrap_or_else(|| LineStatus::probe_server(s));
+        let best = if st.lan_ok { "lan" } else if st.wan_ok { "wan" } else { "" };
+        let href = if best.is_empty() { String::new() } else { entry_url(s, best).unwrap_or_default() };
+        let current = s.id == active_id;
+        let bg = if current { "rgba(245,244,239,.07)" } else { "transparent" };
+
+        let mut chips = String::new();
+        if st.lan_ok {
+            chips.push_str(&format!(
+                "<span style=\"color:{ACCENT};font-size:11px;white-space:nowrap\">内网 {} ms</span>",
+                st.lan_ms
+            ));
+        }
+        if st.wan_ok {
+            chips.push_str(&format!(
+                "<span style=\"color:{WARM};font-size:11px;white-space:nowrap\">公网 {} ms</span>",
+                st.wan_ms
+            ));
+        }
+        if chips.is_empty() {
+            chips.push_str(&format!("<span style=\"color:{DIM};font-size:11px\">离线</span>"));
+        }
+
+        rows.push_str(&format!(
+            "<a href=\"{href}\" style=\"display:flex;align-items:center;justify-content:space-between;gap:14px;\
+padding:9px 10px;border-radius:8px;color:{FG};text-decoration:none;background:{bg}\">\
+<span style=\"overflow:hidden;text-overflow:ellipsis;white-space:nowrap;font-size:13px\">{name}{mark}</span>\
+<span style=\"display:flex;gap:8px;flex-shrink:0\">{chips}</span></a>",
+            href = esc_attr(&href),
+            name = esc_html(&s.name),
+            mark = if current { " · 当前" } else { "" },
+            chips = chips,
+            bg = bg,
+            FG = FG,
+        ));
+    }
+
+    let panel = format!(
+        "position:absolute;right:0;top:calc(100% + 10px);min-width:290px;max-width:86vw;\
+background:{BG};border:1px solid {LINE};border-radius:14px;padding:6px;display:flex;flex-direction:column;gap:2px;\
+box-shadow:0 12px 32px rgba(0,0,0,.38)"
+    );
+
+    let html = format!(
+        "<div style=\"display:flex;align-items:center;gap:8px;min-width:0;flex:1\">\
+<span style=\"overflow:hidden;text-overflow:ellipsis;white-space:nowrap;font-weight:600;font-size:13px;color:{FG}\">{name}</span>\
+{chips}</div>\
+<details style=\"position:relative\">\
+<summary style=\"cursor:pointer;list-style:none;display:inline-flex;align-items:center;gap:5px;\
+padding:6px 11px;border-radius:999px;border:1px solid {LINE};color:{FG};font-size:12px\">切换 ▾</summary>\
+<div style=\"{panel}\">{rows}\
+<a href=\"{origin}\" style=\"display:block;padding:9px 10px;margin-top:4px;border-top:1px solid {LINE};\
+color:{DIM};text-decoration:none;font-size:12px\">电脑列表 / 添加</a></div></details>",
+        FG = FG,
+        name = esc_html(&active_name),
+        chips = chips_html,
+        panel = panel,
+        rows = rows,
+        origin = app_origin(),
+        LINE = LINE,
+        DIM = DIM,
+    );
+
     let html_lit = serde_json::to_string(&html).unwrap_or_else(|_| "''".into());
+    // 横条是 fixed 的，给页面顶部让出同样的高度，避免盖住 DSH 自己的顶栏
     format!(
         "(function(){{if(document.getElementById('__pocket_bar'))return;\
+var bar='calc(44px + env(safe-area-inset-top,0px))';\
+var style=document.createElement('style');style.id='__pocket_bar_style';\
+style.textContent='html,body{{height:100% !important;overflow:hidden !important}}\
+body{{padding-top:'+bar+' !important;box-sizing:border-box !important}}\
+#root{{height:100% !important;max-height:100% !important;box-sizing:border-box !important}}\
+#root>*{{height:100% !important;max-height:100% !important}}';\
+document.head.appendChild(style);\
 var host=document.createElement('div');host.id='__pocket_bar';\
-host.style.cssText='position:fixed;z-index:2147483647;right:10px;bottom:calc(14px + env(safe-area-inset-bottom));display:flex;gap:6px;align-items:center;font:12px/1 -apple-system,system-ui,sans-serif';\
-host.innerHTML={html_lit};document.documentElement.appendChild(host);}})();"
+host.style.cssText='position:fixed;z-index:2147483647;left:0;right:0;top:0;box-sizing:border-box;\
+height:'+bar+';padding:env(safe-area-inset-top,0px) 12px 0;display:flex;align-items:center;gap:10px;\
+background:{BG};color:{FG};border-bottom:1px solid {LINE};backdrop-filter:blur(10px);\
+font:13px/1.35 -apple-system,BlinkMacSystemFont,\"Segoe UI\",system-ui,sans-serif';\
+host.innerHTML={html_lit};document.documentElement.appendChild(host);}})();",
+        BG = BG,
+        FG = FG,
+        LINE = LINE,
     )
+}
+
+fn esc_html(s: &str) -> String {
+    s.replace('&', "&amp;").replace('<', "&lt;").replace('>', "&gt;")
+}
+
+fn esc_attr(s: &str) -> String {
+    esc_html(s).replace('"', "&quot;").replace('\'', "&#39;")
 }
 
 #[cfg_attr(mobile, tauri::mobile_entry_point)]
@@ -341,17 +501,16 @@ pub fn run() {
             }
             let app = webview.app_handle().clone();
             let shared = app.state::<Shared>().inner().clone();
-            let (server, channel) = {
+            let (servers, active_id, channel, status) = {
                 let st = shared.lock().unwrap();
                 match &st.active {
-                    Some((id, ch)) => match st.servers.iter().find(|s| &s.id == id) {
-                        Some(s) => (s.clone(), ch.clone()),
-                        None => return,
-                    },
+                    Some((id, ch)) => {
+                        (st.servers.clone(), id.clone(), ch.clone(), st.status.clone())
+                    }
                     None => return,
                 }
             };
-            let script = control_bar(&server, &channel);
+            let script = control_bar(&servers, &active_id, &channel, &status);
             let _ = webview.eval(&script);
         })
         .run(tauri::generate_context!())

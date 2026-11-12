@@ -62,11 +62,12 @@ async function refresh() {
   render();
 }
 
+/** 一台电脑的线路小结：内网通了就报内网延迟，否则报公网，都不通报离线。 */
 function channelTag(id) {
   const st = statusMap[id];
-  if (!st || st.channel === 'idle') return el('span', { class: 'tag', text: '未连接' });
-  if (st.channel === 'lan') return el('span', { class: 'tag lan', text: '内网' });
-  if (st.channel === 'wan') return el('span', { class: 'tag wan', text: '公网' });
+  if (!st) return el('span', { class: 'tag', text: '未探测' });
+  if (st.lanOk) return el('span', { class: 'tag lan', text: '内网优先' });
+  if (st.wanOk) return el('span', { class: 'tag wan', text: '走公网' });
   return el('span', { class: 'tag off', text: '离线' });
 }
 
@@ -80,8 +81,16 @@ function render() {
       el('h3', {}, el('span', { text: s.name }), channelTag(s.id)),
       s.lanUrl ? el('div', { class: 'url', text: `内网 ${s.lanUrl}` }) : null,
       s.wanUrl ? el('div', { class: 'url', text: `公网 ${s.wanUrl}` }) : null,
+      el('div', { class: 'url', text: (() => {
+        const st = statusMap[s.id];
+        if (!st) return '还没探测';
+        const parts = [];
+        parts.push(st.lanOk ? `内网 ${st.lanMs} ms` : (s.lanUrl ? '内网不通' : ''));
+        parts.push(st.wanOk ? `公网 ${st.wanMs} ms` : (s.wanUrl ? '公网不通' : ''));
+        return `线路：${parts.filter(Boolean).join(' · ') || '两条都不通'}`;
+      })() }),
       el('div', { class: 'actions' },
-        el('button', { class: 'primary', text: st.channel === 'idle' || !st.channel ? '连接' : '打开', onclick: () => connect(s) }),
+        el('button', { class: 'primary', text: st.channel === 'offline' || !st.channel ? '打开' : '打开', onclick: () => connect(s) }),
         el('button', { class: 'ghost', text: '编辑', onclick: () => openEditor(s) }),
         el('button', { class: 'ghost', text: '删除', onclick: () => removeServer(s) }),
       ),
