@@ -924,6 +924,12 @@ var MOBILE_CSS = `
     display: none !important;
   }
 
+  /* \u79EF\u5206/\u4E34\u671F\u6D6E\u5C42\uFF08dsh-connect-credits\uFF09\uFF1A\u624B\u673A\u4E0A\u5E73\u65F6\u4E0D\u663E\u793A\uFF0C
+     \u6570\u636E\u7531 App \u5E95\u680F\u8BFB\u53D6\u540E\u5728\u81EA\u5DF1\u7684\u62BD\u5C49\u91CC\u5C55\u793A\u3002 */
+  body > .dcc-panel {
+    display: none !important;
+  }
+
   /* --- Conversation text on mobile ---
      The official message flow keeps desktop's 32px side gutters and 16px
      type. On a phone: shrink the type a notch and widen the lines by

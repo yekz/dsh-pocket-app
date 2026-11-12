@@ -1,9 +1,10 @@
 #!/usr/bin/env node
 /**
  * app/src-tauri/gen/android 是 Tauri 生成的目录，且被 .gitignore 排除：
- * 每次 `tauri android init` 或 `tauri android build` 重新生成后，下面两处
+ * 每次 `tauri android init` 或 `tauri android build` 重新生成后，下面几处
  * 本地定制都会丢失，直接构建会得到一个「debug 签名 + 局域网 http 打不开 +
- * 白色自适应图标底」的包。这个脚本幂等地把它们补回去。
+ * 白色自适应图标底」的包。这个脚本幂等地把它们补回去（npm run android 的
+ * preandroid 会自动先跑一次）。
  *
  *   node ../tools/patch-android-gradle.mjs
  *
@@ -12,6 +13,10 @@
  *     默认 $HOME/.dsh/pocket-app.keystore + pocketdev，不随仓库走）。
  *  2. release buildType 使用该签名，并放行明文 http（局域网入口是 http://）。
  *  3. res/values/ic_launcher_background.xml 底色改成图标奶油色 #F2F3EE。
+ *  4. AndroidManifest.xml 补局域网 / 网络状态权限（Android 17 起必需）。
+ *  5. MainActivity.kt 整文件覆写：局域网权限请求 + 横屏模式（强制方向、桌面 UA、
+ *     PocketOrientation JS 桥）。同一份内容也在 gen/ 里的实体文件中。
+ *  6. proguard-dshpocket.pro：保住横屏 JS 桥的 @JavascriptInterface 方法不被 R8 删改。
  */
 import { existsSync, readFileSync, writeFileSync, mkdirSync } from 'node:fs';
 import { dirname, join } from 'node:path';
@@ -126,22 +131,87 @@ if (existsSync(manifestPath)) {
 
 const mainActivityPath = join(genDir, 'src', 'main', 'java', 'com', 'yekz', 'dshpocket', 'MainActivity.kt');
 if (existsSync(dirname(mainActivityPath))) {
+  // 与 gen/ 里的实体 MainActivity.kt 保持逐字一致：局域网权限 + 横屏模式。
+  // 改这个文件里的 Kotlin 时，务必同时改下面的模板，否则下次 init + patch 会冲掉。
   const activity = `package com.yekz.dshpocket
 
+import android.content.pm.ActivityInfo
 import android.content.pm.PackageManager
 import android.os.Build
 import android.os.Bundle
+import android.webkit.JavascriptInterface
+import android.webkit.WebView
+import androidx.activity.enableEdgeToEdge
 import androidx.core.app.ActivityCompat
 import androidx.core.content.ContextCompat
-import androidx.core.view.WindowCompat
 
 class MainActivity : TauriActivity() {
+  /**
+   * 横屏模式：强制横屏 + 把 WebView 的 UA 换成桌面 UA，让远程 DSH 出电脑版页面。
+   * null = 还没切换过（跟随系统，保持旧版行为）；true = 横屏；false = 竖屏。
+   * 状态存 SharedPreferences，重启后保持；由远程页底栏的「横竖屏」按钮切换。
+   */
+  @Volatile private var landscapeMode: Boolean? = null
+  private var webView: WebView? = null
+  private var defaultUserAgent: String? = null
+
   override fun onCreate(savedInstanceState: Bundle?) {
+    enableEdgeToEdge()
     super.onCreate(savedInstanceState)
-    // 内容区不铺到系统栏下面：否则页面从屏幕最顶端开始画，左上角的侧边栏按钮
-    // 会被状态栏的时间/信号压住，既看不见也点不到。让系统让出状态栏高度即可。
-    WindowCompat.setDecorFitsSystemWindows(window, true)
+    val prefs = getSharedPreferences(PREFS, MODE_PRIVATE)
+    landscapeMode = if (prefs.contains(KEY_LANDSCAPE)) prefs.getBoolean(KEY_LANDSCAPE, false) else null
+    applyOrientation()
     requestLocalNetworkPermission()
+  }
+
+  /**
+   * wry 在「初次导航之前」回调 setWebView → onWebViewCreate（与 WebView 同一个主线程）。
+   * 此刻改 UA 会直接作用于首屏，addJavascriptInterface 也必须在页面加载前注册，
+   * 注入的底栏脚本才拿得到 window.PocketOrientation。
+   */
+  override fun onWebViewCreate(webView: WebView) {
+    super.onWebViewCreate(webView)
+    this.webView = webView
+    defaultUserAgent = webView.settings.userAgentString
+    applyUserAgent()
+    webView.addJavascriptInterface(OrientationBridge(), "PocketOrientation")
+  }
+
+  private fun applyOrientation() {
+    requestedOrientation = when (landscapeMode) {
+      true -> ActivityInfo.SCREEN_ORIENTATION_SENSOR_LANDSCAPE
+      false -> ActivityInfo.SCREEN_ORIENTATION_SENSOR_PORTRAIT
+      else -> ActivityInfo.SCREEN_ORIENTATION_UNSPECIFIED   // null：跟随系统，保持旧版行为
+    }
+  }
+
+  private fun applyUserAgent() {
+    val wv = webView ?: return
+    wv.settings.userAgentString =
+      if (landscapeMode == true) DESKTOP_UA else (defaultUserAgent ?: wv.settings.userAgentString)
+  }
+
+  /** 切换方向 + UA 后重载：远程 DSH 在页面加载时按 UA 决定手机版 / 电脑版布局。 */
+  private fun applyMode() {
+    applyOrientation()
+    applyUserAgent()
+    webView?.reload()
+  }
+
+  /** 暴露给注入底栏的原生桥。方法跑在 WebView 的 JavaBridge 线程，UI 操作须 post 回主线程。 */
+  inner class OrientationBridge {
+    @JavascriptInterface
+    fun isLandscape(): Boolean = landscapeMode == true
+
+    @JavascriptInterface
+    fun toggle() {
+      runOnUiThread {
+        val next = !(landscapeMode ?: false)
+        landscapeMode = next
+        getSharedPreferences(PREFS, MODE_PRIVATE).edit().putBoolean(KEY_LANDSCAPE, next).apply()
+        applyMode()
+      }
+    }
   }
 
   /**
@@ -160,14 +230,38 @@ class MainActivity : TauriActivity() {
 
   private companion object {
     const val LOCAL_NETWORK_REQUEST = 4801
+    const val PREFS = "dsh_pocket"
+    const val KEY_LANDSCAPE = "landscape"
+    // 不含 Android / Mobile：远程 DSH 据此按桌面浏览器出电脑版布局
+    const val DESKTOP_UA = "Mozilla/5.0 (Windows NT 10.0; Win64; x64) AppleWebKit/537.36 (KHTML, like Gecko) Chrome/120.0.0.0 Safari/537.36"
   }
 }
 `;
   const currentActivity = existsSync(mainActivityPath) ? readFileSync(mainActivityPath, 'utf8') : '';
   if (currentActivity !== activity) {
     writeFileSync(mainActivityPath, activity);
-    console.log('[patch-android] MainActivity 已加局域网权限请求');
+    console.log('[patch-android] MainActivity 已写入（局域网权限 + 横屏模式）');
   } else {
     console.log('[patch-android] MainActivity 已是目标状态');
   }
+}
+
+// ---------- 横屏 JS 桥的 R8 keep 规则 ----------
+// release 开了 R8（optimization.enable），@JavascriptInterface 方法默认会被裁掉或改名，
+// 那样底栏的「横竖屏」按钮点了就没反应。build.gradle.kts 用 fileTree("**/*.pro") 收集
+// 本目录下所有 .pro，所以放一个独立文件即可，不必改 Tauri 自动生成的 proguard-wry.pro。
+const proguardPath = join(genDir, 'proguard-dshpocket.pro');
+// 写法照抄 Tauri 自动生成的 proguard-wry.pro 里保 Ipc 桥那一段（同项目 R8 已验证有效）。
+const proguard = `# dsh-pocket 横屏模式：保住 PocketOrientation 这个 JS 桥（R8 会裁 @JavascriptInterface 方法）
+-keep class com.yekz.dshpocket.MainActivity$OrientationBridge {
+  public <init>(...);
+  @android.webkit.JavascriptInterface public <methods>;
+}
+`;
+const currentProguard = existsSync(proguardPath) ? readFileSync(proguardPath, 'utf8') : '';
+if (currentProguard !== proguard) {
+  writeFileSync(proguardPath, proguard);
+  console.log('[patch-android] 已写 proguard-dshpocket.pro（横屏 JS 桥 keep）');
+} else {
+  console.log('[patch-android] proguard-dshpocket.pro 已是目标状态');
 }

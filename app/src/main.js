@@ -345,12 +345,28 @@ async function startScan() {
   requestAnimationFrame(() => { void tick(); });
 }
 
-// 页脚：版本号 + 手动检查更新
+// 页脚：版本号 + 手动检查更新 +（Android 才有）横竖屏切换
 async function showVersion() {
   let v = '0.1.0';
   try { v = await invoke('app_version'); } catch { /* 浏览器里预览时没有 IPC */ }
   $('#verLine').textContent = `版本 ${v}`;
   $('#updBtn').onclick = (ev) => { ev.preventDefault(); void checkUpdate(true); };
+
+  // 远程页有底栏按钮，本页（电脑列表 / 设置）没有——横屏被强制后，从这页
+  // 也得能切回竖屏，否则用户会被困在横屏。原生桥只在 Android 注入，其余端隐藏。
+  const bridge = window.PocketOrientation;
+  const ob = $('#orientBtn');
+  if (bridge && ob) {
+    const sync = () => {
+      let on = false;
+      try { on = !!bridge.isLandscape(); } catch { /* noop */ }
+      ob.textContent = on ? '切回竖屏' : '横屏模式';
+      ob.title = on ? '切回竖屏并恢复手机版页面' : '切到横屏并使用电脑版页面';
+    };
+    ob.hidden = false;
+    sync();
+    ob.onclick = () => { try { bridge.toggle(); setTimeout(sync, 400); } catch { /* noop */ } };
+  }
 }
 await showVersion();
 await invoke('set_lan_capable', { capable: lanCapable() !== false }).catch(() => {});

@@ -36,6 +36,9 @@
       <footer class="foot">
         <span id="verLine">版本 —</span>
         <span class="spacer"></span>
+        <!-- 仅在 Android 原生桥存在时显示：横屏模式下从本页也能切回竖屏，
+             否则一旦进了横屏、又回到电脑列表页，就没有按钮能退出了。 -->
+        <button id="orientBtn" class="btn link" hidden></button>
         <button id="updBtn" class="btn link">检查更新</button>
       </footer>
     </div>

@@ -362,6 +362,13 @@ fn inject_bar(app: &AppHandle, shared: &Shared, webview: &tauri::Webview) {
     };
     let origin = app_origin(app);
     let script = control_bar(&servers, &active_id, &channel, &status, &origin);
+    // 横竖屏按钮独立于底栏模板：ORIENT_JS 自己按 DOM 找设置按钮插入，
+    // 即便以后底栏换成远端热更新模板，也不会把这段冲掉。
+    let script = if cfg!(mobile) {
+        format!("{}\n{}", script, ORIENT_JS)
+    } else {
+        script
+    };
     let _ = webview.eval(&script);
 }
 
@@ -686,6 +693,24 @@ fn app_version(app: AppHandle) -> String {
     app.package_info().version.to_string()
 }
 
+/// 编译目标平台，给前端挑更新包用。横屏模式会把整个 WebView 的 UA 换成桌面 UA，
+/// 单靠 navigator.userAgent 会把 Android 误判成 Windows，所以这里按 cfg!(target_os) 给真值。
+#[tauri::command]
+fn app_platform() -> String {
+    if cfg!(target_os = "android") {
+        "android"
+    } else if cfg!(target_os = "ios") {
+        "ios"
+    } else if cfg!(target_os = "macos") {
+        "macos"
+    } else if cfg!(target_os = "windows") {
+        "windows"
+    } else {
+        "linux"
+    }
+    .to_string()
+}
+
 /// 拉一段文本（更新清单）。放在 Rust 侧是为了绕开 WebView 的 CORS：
 /// 页面 origin 是 tauri://localhost，直接 fetch 远端会被拦。
 #[tauri::command]
@@ -865,6 +890,7 @@ stroke-width=\"1.7\" stroke-linecap=\"round\" stroke-linejoin=\"round\"><circle 
     let html = format!(
         "<button class=\"gear\" id=\"__pocket_menu\" type=\"button\" title=\"侧边栏\" aria-label=\"侧边栏\">{menu}</button>\
 <div class=\"pp\">{pills}</div>\
+<button class=\"pill dcc\" id=\"__pocket_dcc\" type=\"button\" hidden></button>\
 <button class=\"gear\" id=\"__pocket_right\" type=\"button\" title=\"右侧栏\" aria-label=\"右侧栏\">{panel}</button>\
 <a class=\"gear\" href=\"{origin}\" title=\"电脑列表与设置\" aria-label=\"设置\">{gear}</a>",
         pills = pills,
@@ -1059,6 +1085,71 @@ const INJECT_JS: &str = r#"
     }
     return false;
   }
+  // ---- 积分 / 临期：数据来自插件的 .dcc-panel（手机上它被隐藏，DOM 还在）----
+  function readCredits() {
+    var panel = document.querySelector('body > .dcc-panel');
+    if (!panel) return [];
+    var q = function (m, sel) { var e = m.querySelector(sel); return e ? (e.textContent || '').trim() : ''; };
+    return [].slice.call(panel.querySelectorAll('.dcc-mini')).map(function (m) {
+      return { name: q(m, '.dcc-name'), limits: [].slice.call(m.querySelectorAll('.dcc-mini-lim')).map(function (x) { return (x.textContent || '').trim(); }).filter(Boolean), credits: q(m, '.dcc-credits'), expiring: q(m, '.dcc-expiring') };
+    }).filter(function (r) { return r.name; });
+  }
+  function expiringTotal(list) {
+    var n = 0;
+    list.forEach(function (r) { var v = parseFloat((r.expiring || '').replace(/[^0-9.]/g, '')); if (!isNaN(v)) n += v; });
+    return n > 0 ? (Math.round(n * 100) / 100).toFixed(2) : '';
+  }
+  function ensureSheet() {
+    var sheet = document.getElementById('__pocket_dcc_sheet');
+    if (sheet) return sheet;
+    sheet = document.createElement('div');
+    sheet.id = '__pocket_dcc_sheet';
+    sheet.innerHTML = '<div class="ds-head"><span>积分总览</span><button type="button" class="ds-x" aria-label="关闭">×</button></div><div class="ds-body"></div>';
+    sheet.querySelector('.ds-x').addEventListener('click', function () { sheet.classList.remove('open'); });
+    sheet.addEventListener('click', function (e) { if (e.target === sheet) sheet.classList.remove('open'); });
+    document.body.appendChild(sheet);
+    return sheet;
+  }
+  function renderSheet(list) {
+    var sheet = ensureSheet();
+    var body = sheet.querySelector('.ds-body');
+    body.textContent = '';
+    if (!list.length) { body.innerHTML = '<div class="ds-empty">还没拿到积分数据</div>'; return; }
+    list.forEach(function (r) {
+      var row = document.createElement('div'); row.className = 'ds-row';
+      var left = document.createElement('div'); left.className = 'ds-left';
+      var nm = document.createElement('div'); nm.className = 'ds-name'; nm.textContent = r.name;
+      var lim = document.createElement('div'); lim.className = 'ds-lim'; lim.textContent = r.limits.join(' · ');
+      left.appendChild(nm); if (lim.textContent) left.appendChild(lim);
+      var right = document.createElement('div'); right.className = 'ds-right';
+      var cr = document.createElement('div'); cr.className = 'ds-credits'; cr.textContent = r.credits || '—';
+      right.appendChild(cr);
+      if (r.expiring) { var ex = document.createElement('div'); ex.className = 'ds-exp'; ex.textContent = '临期 ' + r.expiring; right.appendChild(ex); }
+      row.appendChild(left); row.appendChild(right);
+      body.appendChild(row);
+    });
+  }
+  var dccBtn = document.getElementById('__pocket_dcc');
+  function refreshDcc() {
+    if (!dccBtn) return;
+    var list = readCredits();
+    var total = expiringTotal(list);
+    if (!list.length) { dccBtn.hidden = true; return; }
+    dccBtn.hidden = false;
+    dccBtn.textContent = total ? '临期 ' + total : '积分';
+    dccBtn.setAttribute('data-total', total);
+  }
+  if (dccBtn) {
+    dccBtn.addEventListener('click', function (ev) {
+      ev.preventDefault();
+      var list = readCredits();
+      renderSheet(list);
+      ensureSheet().classList.add('open');
+    });
+    refreshDcc();
+    setInterval(function () { if (!document.hidden) refreshDcc(); }, 3000);
+  }
+
   var rb = document.getElementById('__pocket_right');
   if (rb) rb.addEventListener('click', function (ev) {
     ev.preventDefault();
@@ -1120,6 +1211,23 @@ body{padding-bottom:calc(40px + env(safe-area-inset-bottom,0px)) !important;box-
 #__pocket_bar .pp .nm{max-width:7.5em;overflow:hidden;text-overflow:ellipsis;white-space:nowrap}
 #__pocket_bar .pp .dm{color:var(--bar-dim)}
 #__pocket_bar .pp .pill{opacity:.6}
+#__pocket_bar .pill.dcc{margin-left:4px;flex:0 0 auto;border:1px solid var(--bar-wash);background:var(--bar-wash);color:var(--bar-ink);padding:2px 8px;border-radius:999px;font-size:11px;line-height:1.6;cursor:pointer;-webkit-tap-highlight-color:transparent}
+#__pocket_bar .pill.dcc[hidden]{display:none!important}
+#__pocket_dcc_sheet{position:fixed;top:0;right:0;bottom:0;width:min(86vw,340px);background:rgba(250,249,245,.985);color:#141413;border-left:1px solid #e2ddd0;z-index:1300;transform:translateX(101%);transition:transform .22s ease;display:flex;flex-direction:column;padding-top:env(safe-area-inset-top,0px);padding-bottom:env(safe-area-inset-bottom,0px);font-size:13px}
+#__pocket_dcc_sheet.open{transform:translateX(0)}
+@media (prefers-color-scheme:dark){#__pocket_dcc_sheet{background:rgba(38,38,36,.985);color:#f5f4ef;border-left-color:#3a3a36}}
+#__pocket_dcc_sheet .ds-head{display:flex;align-items:center;justify-content:space-between;padding:12px 14px;border-bottom:1px solid rgba(128,128,128,.22);font-weight:600}
+#__pocket_dcc_sheet .ds-x{border:0;background:none;color:inherit;font-size:18px;line-height:1;padding:2px 6px;cursor:pointer;opacity:.65}
+#__pocket_dcc_sheet .ds-body{overflow:auto;padding:4px 2px}
+#__pocket_dcc_sheet .ds-empty{padding:18px 14px;opacity:.6}
+#__pocket_dcc_sheet .ds-row{display:flex;align-items:center;justify-content:space-between;gap:10px;padding:10px 14px;border-bottom:1px solid rgba(128,128,128,.14)}
+#__pocket_dcc_sheet .ds-left{min-width:0}
+#__pocket_dcc_sheet .ds-name{font-weight:500;white-space:nowrap;overflow:hidden;text-overflow:ellipsis}
+#__pocket_dcc_sheet .ds-lim{font-size:11px;opacity:.62;margin-top:2px}
+#__pocket_dcc_sheet .ds-right{text-align:right;white-space:nowrap}
+#__pocket_dcc_sheet .ds-credits{font-variant-numeric:tabular-nums}
+#__pocket_dcc_sheet .ds-exp{font-size:11px;color:#c2603f;margin-top:2px}
+@media (prefers-color-scheme:dark){#__pocket_dcc_sheet .ds-exp{color:#e08a67}}
 #__pocket_bar .gear{flex:0 0 auto;display:inline-flex;align-items:center;justify-content:center;width:30px;height:30px;border-radius:9px;border:0;background:none;padding:0;color:var(--bar-dim);text-decoration:none;cursor:pointer;-webkit-tap-highlight-color:transparent}
 #__pocket_bar .gear:active{color:var(--bar-ink)}
 /* 会话头：不靠 grid，直接 flex 竖排两行——[标题 + 右侧图标]、[视图 tab]。
@@ -1164,6 +1272,53 @@ header > [data-mobile-nav=toggle]{display:none !important}
 #__pocket_dbg .tx{margin:0;padding:10px;overflow:auto;font:11px/1.5 ui-monospace,SFMono-Regular,Menlo,monospace;white-space:pre-wrap;word-break:break-all;-webkit-user-select:text;user-select:text}
 "#;
 
+/// 横竖屏切换按钮：独立于底栏模板注入，按 DOM 找到「设置」齿轮再插到它前面。
+/// 移动端才有意义（桌面端没有 window.PocketOrientation，脚本直接返回）。
+/// 之所以不写进 INJECT_JS：底栏脚本以后可能换成远端热更新模板，按钮会跟着被冲掉。
+const ORIENT_JS: &str = r##"
+(function () {
+  try {
+    var bridge = window.PocketOrientation;
+    if (!bridge) return;                        // 非 Android / 旧版 App：不插按钮
+    var bar = document.getElementById('__pocket_bar');
+    if (!bar || document.getElementById('__pocket_orient')) return;
+    var gear = bar.querySelector('a.gear[aria-label="设置"]') || bar.querySelector('a.gear');
+    if (!gear) return;
+
+    var btn = document.createElement('button');
+    btn.id = '__pocket_orient';
+    btn.className = 'gear';                     // 复用底栏 .gear 样式，不用另配 CSS
+    btn.type = 'button';
+
+    // 手机 + 旋转箭头：横屏时把手机画成躺倒的
+    function svg(landscape) {
+      var rect = landscape
+        ? '<rect x="2" y="7" width="20" height="10" rx="2"/>'
+        : '<rect x="7" y="2" width="10" height="20" rx="2"/>';
+      return '<svg width="15" height="15" viewBox="0 0 24 24" fill="none" stroke="currentColor" '
+        + 'stroke-width="1.7" stroke-linecap="round" stroke-linejoin="round">'
+        + rect
+        + '<path d="M17 3.5A8 8 0 0 1 20.5 7"/><path d="M20.5 3.5v3.5H17"/>'
+        + '</svg>';
+    }
+    function sync() {
+      var on = false;
+      try { on = !!bridge.isLandscape(); } catch (e) {}
+      btn.innerHTML = svg(on);
+      btn.setAttribute('aria-label', on ? '切换到竖屏' : '切换到横屏');
+      btn.title = on
+        ? '横屏模式（电脑版页面）：点此切回竖屏'
+        : '竖屏模式：点此切横屏并使用电脑版页面';
+    }
+    btn.addEventListener('click', function () {
+      try { bridge.toggle(); } catch (e) {}      // 原生侧会重载页面，图标由下次注入同步
+    });
+    gear.parentNode.insertBefore(btn, gear);     // 设置按钮旁
+    sync();
+  } catch (e) { if (window.console) console.warn('pocket orient failed', e); }
+})();
+"##;
+
 fn esc_html(s: &str) -> String {
     s.replace('&', "&amp;").replace('<', "&lt;").replace('>', "&gt;")
 }
@@ -1188,6 +1343,7 @@ pub fn run() {
             probe_now,
             set_lan_capable,
             app_version,
+            app_platform,
             fetch_text,
             open_external
         ])

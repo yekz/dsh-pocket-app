@@ -9,16 +9,27 @@ const DEFAULT_MANIFEST = import.meta.env.VITE_UPDATE_URL || '';
 let currentVersion = '';
 let lastNotice = 0;
 
-/** 更新包里挑哪一端的产物：Android 装 APK，桌面端只给下载链接（自己覆盖安装）。 */
-function platformKey() {
+/** 更新包里挑哪一端的产物：Android 装 APK，桌面端只给下载链接（自己覆盖安装）。
+ *  不能只看 navigator.userAgent：横屏模式会把整个 WebView 的 UA 换成桌面 UA，
+ *  那时 UA 会把 Android 误判成 Windows，于是去清单里找 windows 包。改为问 Rust 的
+ *  编译目标（app_platform）；拿不到（浏览器里直接开发）才退回 UA。 */
+let platformCache = '';
+function uaPlatformKey() {
   const ua = navigator.userAgent;
   if (/Android/i.test(ua)) return 'android';
+  if (/iPhone|iPad|iPod/i.test(ua)) return 'ios';
   if (/Macintosh|Mac OS X/i.test(ua)) return 'macos';
   if (/Windows/i.test(ua)) return 'windows';
   return '';
 }
-
-const isAndroid = () => platformKey() === 'android';
+async function platformKey() {
+  if (!platformCache) {
+    try { platformCache = await invoke('app_platform'); } catch { /* 不在 Tauri 里 */ }
+    if (!platformCache) platformCache = uaPlatformKey();
+  }
+  return platformCache;
+}
+const isAndroid = async () => (await platformKey()) === 'android';
 
 function cmp(a, b) {
   const pa = String(a).split('.').map((n) => parseInt(n, 10) || 0);
@@ -49,7 +60,7 @@ async function fetchManifest() {
   if (!data || !data.version) throw new Error('更新清单缺字段');
   const files = data.files && typeof data.files === 'object' ? data.files : {};
   // 单文件清单（只有 url/size/sha256）= Android 包，兼容最早的一版
-  const pick = platformKey();
+  const pick = await platformKey();
   const file = (pick && files[pick]) || (data.url ? { url: data.url, size: data.size, sha256: data.sha256 } : null);
   return {
     latest: String(data.version),
@@ -69,7 +80,7 @@ async function downloadAndInstall(info) {
     // 交给系统打开链接：Android 上是 ACTION_VIEW → 系统下载器拉 .apk 再拉起安装界面
     //（只需用户点一下「安装」）；桌面端则是浏览器下载 dmg/exe，用户自己覆盖安装。
     await invoke('open_external', { url: info.file.url });
-    note(isAndroid()
+    note(await isAndroid()
       ? `已交给系统下载 ${info.latest}，下载完成后点「安装」即可。`
       : `已打开 ${info.latest} 的下载链接，下载后覆盖安装即可。`);
   } catch (err) {
@@ -99,7 +110,7 @@ export async function checkUpdate(manual = false) {
       const btn = document.createElement('button');
       btn.className = 'btn primary';
       btn.style.marginLeft = '10px';
-      btn.textContent = isAndroid() ? '下载并安装' : '打开下载页';
+      btn.textContent = (await isAndroid()) ? '下载并安装' : '打开下载页';
       btn.onclick = () => void downloadAndInstall(info);
       box.append(btn);
     }

@@ -292,6 +292,12 @@ export const MOBILE_CSS = `
     display: none !important;
   }
 
+  /* 积分/临期浮层（dsh-connect-credits）：手机上平时不显示，
+     数据由 App 底栏读取后在自己的抽屉里展示。 */
+  body > .dcc-panel {
+    display: none !important;
+  }
+
   /* --- Conversation text on mobile ---
      The official message flow keeps desktop's 32px side gutters and 16px
      type. On a phone: shrink the type a notch and widen the lines by

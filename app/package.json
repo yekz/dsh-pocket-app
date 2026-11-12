@@ -1,13 +1,14 @@
 {
   "name": "dsh-pocket-app",
   "private": true,
-  "version": "0.3.20",
+  "version": "0.3.21",
   "type": "module",
   "scripts": {
     "dev": "vite",
     "build": "vite build",
     "tauri": "tauri",
     "desktop": "tauri dev",
+    "preandroid": "node ../tools/patch-android-gradle.mjs",
     "android": "tauri android build --apk --target aarch64 && node ../tools/clean-build.mjs --collect",
     "ios": "tauri ios build",
     "icon": "node ../tools/make-icon.mjs",
