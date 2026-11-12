@@ -45,24 +45,36 @@ pub struct LineStatus {
     pub lan_ms: u64,
     pub wan_ok: bool,
     pub wan_ms: u64,
+    /// 不通的具体原因（超时 / 拒绝连接 / 域名解析失败…）。通的线路留空。
+    /// 有这句提示，用户才知道是「没连同一个 Wi-Fi」还是「服务没开」。
+    pub lan_note: String,
+    pub wan_note: String,
 }
 
 impl LineStatus {
-    /// 两条线都探一遍：内网优先，内网不通再看公网。
+    /// 两条线都探一遍：内网优先，内网不通再看公网。两条都记下各自结果与失败原因。
     fn probe_server(server: &Server) -> Self {
-        let (lan_ok, lan_ms) = if server.lan_url.trim().is_empty() {
-            (false, 0)
+        let (lan_ok, lan_ms, lan_note) = if server.lan_url.trim().is_empty() {
+            (false, 0, String::new())
         } else {
-            let (ok, ms, _) = probe(&server.lan_url);
-            (ok, ms)
+            let (ok, ms, _, note) = probe_detail(&server.lan_url);
+            (ok, ms, note)
         };
-        let (wan_ok, wan_ms) = if server.wan_url.trim().is_empty() {
-            (false, 0)
+        let (wan_ok, wan_ms, wan_note) = if server.wan_url.trim().is_empty() {
+            (false, 0, String::new())
         } else {
-            let (ok, ms, _) = probe(&server.wan_url);
-            (ok, ms)
+            let (ok, ms, _, note) = probe_detail(&server.wan_url);
+            (ok, ms, note)
         };
-        let mut st = Self { lan_ok, lan_ms, wan_ok, wan_ms, ..Default::default() };
+        let mut st = Self {
+            lan_ok,
+            lan_ms,
+            wan_ok,
+            wan_ms,
+            lan_note,
+            wan_note,
+            ..Default::default()
+        };
         if lan_ok {
             st.channel = "lan".into();
             st.reachable = true;
@@ -126,7 +138,34 @@ fn new_id() -> String {
 
 /// 探一个入口是否活着。访问密码错了也算「线路通」——连通性与鉴权分开判断，
 /// 密码错时应当让用户看到登录页并改密码，而不是被当成离线反复切换。
-pub fn probe(base: &str) -> (bool, u64, u16) {
+/// 探测失败时给出人话原因：用户看到的「不通」必须能指导下一步动作。
+fn why_failed(err: &ureq::Error) -> String {
+    match err {
+        ureq::Error::Status(code, _) => format!("HTTP {code}"),
+        ureq::Error::Transport(t) => {
+            let raw = t.to_string();
+            let low = raw.to_ascii_lowercase();
+            if low.contains("timed out") || low.contains("timeout") {
+                format!("超时（{}s 没响应）", PROBE_TIMEOUT_MS / 1000)
+            } else if low.contains("refused") {
+                "拒绝连接（服务没在这台机器上跑）".to_string()
+            } else if low.contains("dns") || low.contains("resolve") || low.contains("name or service") {
+                "域名解析失败".to_string()
+            } else if low.contains("unreachable") || low.contains("no route") {
+                "网络不可达（多半不在同一个 Wi-Fi）".to_string()
+            } else if low.contains("certificate") || low.contains("tls") || low.contains("ssl") {
+                "证书错误".to_string()
+            } else if low.contains("connection reset") || low.contains("closed") {
+                "连接被中断".to_string()
+            } else {
+                raw.chars().take(80).collect()
+            }
+        }
+    }
+}
+
+/// 探一个入口：返回 (是否通, 耗时 ms, HTTP 状态码, 不通的原因)。
+pub fn probe_detail(base: &str) -> (bool, u64, u16, String) {
     let started = std::time::Instant::now();
     let url = format!("{}/", base.trim_end_matches('/'));
     let agent = ureq::AgentBuilder::new()
@@ -138,12 +177,23 @@ pub fn probe(base: &str) -> (bool, u64, u16) {
     match res {
         Ok(r) => {
             let code = r.status();
-            (code < 500, ms, code)
+            let ok = code < 500;
+            let note = if ok { String::new() } else { format!("HTTP {code}") };
+            (ok, ms, code, note)
         }
         // 3xx/4xx 会被 ureq 当成 Err(Status)；能拿到状态码说明线路是通的
-        Err(ureq::Error::Status(code, _)) => (code < 500, ms, code),
-        Err(_) => (false, ms, 0),
+        Err(ureq::Error::Status(code, _)) => {
+            let ok = code < 500;
+            let note = if ok { String::new() } else { format!("HTTP {code}") };
+            (ok, ms, code, note)
+        }
+        Err(e) => (false, ms, 0, why_failed(&e)),
     }
+}
+
+pub fn probe(base: &str) -> (bool, u64, u16) {
+    let (ok, ms, code, _) = probe_detail(base);
+    (ok, ms, code)
 }
 
 fn entry_url(server: &Server, channel: &str) -> Option<String> {
@@ -190,14 +240,26 @@ pub(crate) fn connect_to(app: &AppHandle, shared: Shared, id: &str, channel: Opt
         st.servers.iter().find(|s| s.id == id).cloned().ok_or_else(|| "电脑不存在".to_string())?
     };
 
+    let notify = |stage: &str, text: String| {
+        let _ = app.emit(
+            "pocket://progress",
+            serde_json::json!({ "id": id, "stage": stage, "text": text }),
+        );
+    };
+
+    // 每一步都往界面推一句：探测最长 3 秒，用户必须知道「现在在等什么」。
+    notify("start", format!("正在连接「{}」…", server.name));
     let (chosen, url) = match channel.as_deref() {
         Some(c) => (c.to_string(), entry_url(&server, c).ok_or_else(|| format!("没有配置{}{}", if c == "wan" { "公网" } else { "内网" }, "地址"))?),
         None => {
             let mut picked = None;
             if !server.lan_url.trim().is_empty() {
+                notify("lan", "正在探测内网…".into());
                 let (ok, ms, _) = probe(&server.lan_url);
                 if ok {
                     picked = Some(("lan".to_string(), ms));
+                } else {
+                    notify("lan-fail", "内网不通，改试公网…".into());
                 }
             }
             match picked {
@@ -214,6 +276,7 @@ pub(crate) fn connect_to(app: &AppHandle, shared: Shared, id: &str, channel: Opt
                 }
                 None => {
                     if let Some(url) = entry_url(&server, "wan") {
+                        notify("wan", "正在探测公网…".into());
                         ("wan".to_string(), url)
                     } else if let Some(url) = entry_url(&server, "lan") {
                         // 探测失败不等于打不开（手机刚切网、宿主刚重启、探测偶发超时都可能）。
@@ -227,6 +290,7 @@ pub(crate) fn connect_to(app: &AppHandle, shared: Shared, id: &str, channel: Opt
         }
     };
 
+    notify("open", format!("正在打开（{}）…", if chosen == "wan" { "公网" } else { "内网" }));
     let target = Url::parse(&url).map_err(|e| format!("地址不合法：{e}"))?;
     // 移动端只有一个 webview，标签不一定叫 main；取不到就退到第一个。
     let webview = app
@@ -340,6 +404,59 @@ fn status_all(state: tauri::State<Shared>) -> HashMap<String, LineStatus> {
     state.lock().unwrap().status.clone()
 }
 
+
+/// 当前 App 版本（来自 package_info，构建时由 Cargo.toml 注入）。
+#[tauri::command]
+fn app_version(app: AppHandle) -> String {
+    app.package_info().version.to_string()
+}
+
+/// 拉一段文本（更新清单）。放在 Rust 侧是为了绕开 WebView 的 CORS：
+/// 页面 origin 是 tauri://localhost，直接 fetch 远端会被拦。
+#[tauri::command]
+fn fetch_text(url: String, timeout_ms: Option<u64>) -> Result<String, String> {
+    let agent = ureq::AgentBuilder::new()
+        .timeout(Duration::from_millis(timeout_ms.unwrap_or(8000)))
+        .build();
+    let res = agent
+        .get(&url)
+        .set("user-agent", "DSH-Pocket-App")
+        .call()
+        .map_err(|e| format!("拉取失败：{e}"))?;
+    res.into_string().map_err(|e| format!("读取失败：{e}"))
+}
+
+/// 交给系统打开链接：Android 上是 ACTION_VIEW（.apk 会先下载再拉起安装器）。
+#[tauri::command]
+fn open_external(app: AppHandle, url: String) -> Result<(), String> {
+    use tauri_plugin_opener::OpenerExt;
+    app.opener()
+        .open_url(url, None::<&str>)
+        .map_err(|e| format!("打不开链接：{e}"))
+}
+
+/// 立刻重探一台电脑的两条线路：新增/编辑后马上调，不必等 10 秒轮询，
+/// 也不用让「打开」按钮替用户承担等待。
+#[tauri::command]
+fn probe_now(app: AppHandle, state: tauri::State<Shared>, id: String) -> Result<LineStatus, String> {
+    let server = {
+        let st = state.lock().unwrap();
+        st.servers
+            .iter()
+            .find(|s| s.id == id)
+            .cloned()
+            .ok_or_else(|| "电脑不存在".to_string())?
+    };
+    let ls = LineStatus::probe_server(&server);
+    {
+        let mut st = state.lock().unwrap();
+        st.status.insert(id.clone(), ls.clone());
+    }
+    let payload = state.lock().unwrap().status.clone();
+    let _ = app.emit("pocket://status", payload);
+    Ok(ls)
+}
+
 #[tauri::command]
 fn connect(app: AppHandle, state: tauri::State<Shared>, id: String, channel: Option<String>) -> Result<String, String> {
     connect_to(&app, state.inner().clone(), &id, channel)
@@ -353,13 +470,14 @@ fn control_bar(
     channel: &str,
     status: &HashMap<String, LineStatus>,
 ) -> String {
-    // Claude 风格的暖灰底 + 陶土色强调，深色页面上也不刺眼
-    const BG: &str = "rgba(38,38,36,.96)";
-    const FG: &str = "#F5F4EF";
-    const DIM: &str = "#A9A69B";
-    const LINE: &str = "#3A3A36";
-    const ACCENT: &str = "#D97757";
-    const WARM: &str = "#C08B5C";
+    // 配色跟管理页同一套：奶油纸底 / 暖炭底由 prefers-color-scheme 切换，
+    // 这里只引用变量，别在行内写死颜色（否则亮色 DSH 页面上会压一条黑带）。
+    const BG: &str = "var(--bar-bg)";
+    const FG: &str = "var(--bar-ink)";
+    const DIM: &str = "var(--bar-dim)";
+    const LINE: &str = "var(--bar-line)";
+    const ACCENT: &str = "var(--bar-lan)"; // 内网
+    const WARM: &str = "var(--bar-wan)"; // 公网
 
     let active_name = servers
         .iter()
@@ -375,19 +493,19 @@ fn control_bar(
 
     let chip = format!(
         "display:inline-flex;align-items:center;gap:4px;padding:3px 9px;border-radius:999px;\
-background:rgba(217,119,87,.14);color:{now_color};font-size:11px;line-height:1.4;letter-spacing:.01em"
+background:var(--bar-wash);color:{now_color};font-size:11px;line-height:1.4;letter-spacing:.01em"
     );
 
     // 顶上两条线都测出来就都亮出来：当前走的那条用强调色，另一条用暗色，一眼看出还有备线
     let mut chips_html = format!("<span style=\"{chip}\">{}</span>", esc_html(&now_text));
     if channel == "lan" && active_status.wan_ok {
         chips_html.push_str(&format!(
-            "<span style=\"{chip};background:rgba(192,139,92,.12);color:{WARM}\">公网 {} ms</span>",
+            "<span style=\"{chip};background:var(--bar-wan-wash);color:{WARM}\">公网 {} ms</span>",
             active_status.wan_ms
         ));
     } else if channel == "wan" && active_status.lan_ok {
         chips_html.push_str(&format!(
-            "<span style=\"{chip};background:rgba(217,119,87,.14);color:{ACCENT}\">内网 {} ms</span>",
+            "<span style=\"{chip};background:var(--bar-wash);color:{ACCENT}\">内网 {} ms</span>",
             active_status.lan_ms
         ));
     }
@@ -398,7 +516,7 @@ background:rgba(217,119,87,.14);color:{now_color};font-size:11px;line-height:1.4
         let best = if st.lan_ok { "lan" } else if st.wan_ok { "wan" } else { "" };
         let href = if best.is_empty() { String::new() } else { entry_url(s, best).unwrap_or_default() };
         let current = s.id == active_id;
-        let bg = if current { "rgba(245,244,239,.07)" } else { "transparent" };
+        let bg = if current { "var(--bar-current)" } else { "transparent" };
 
         let mut chips = String::new();
         if st.lan_ok {
@@ -463,7 +581,9 @@ color:{DIM};text-decoration:none;font-size:12px\">电脑列表 / 添加</a></div
         "(function(){{if(document.getElementById('__pocket_bar'))return;\
 var bar='calc(44px + env(safe-area-inset-top,0px))';\
 var style=document.createElement('style');style.id='__pocket_bar_style';\
-style.textContent='html,body{{height:100% !important;overflow:hidden !important}}\
+style.textContent='#__pocket_bar{{--bar-bg:rgba(240,238,230,.94);--bar-ink:#141413;--bar-dim:#6f6b62;--bar-line:#e2ddd0;--bar-lan:#3f7a5a;--bar-wan:#a06f2c;--bar-wash:rgba(217,119,87,.12);--bar-wan-wash:rgba(160,111,44,.10);--bar-current:rgba(20,20,19,.05)}}\
+@media (prefers-color-scheme:dark){{#__pocket_bar{{--bar-bg:rgba(38,38,36,.96);--bar-ink:#f5f4ef;--bar-dim:#a9a69b;--bar-line:#3a3a36;--bar-lan:#7fb894;--bar-wan:#d9ac6d;--bar-wash:rgba(224,138,103,.16);--bar-wan-wash:rgba(217,172,109,.14);--bar-current:rgba(245,244,239,.07)}}}}\
+html,body{{height:100% !important;overflow:hidden !important}}\
 body{{padding-top:'+bar+' !important;box-sizing:border-box !important}}\
 #root{{height:100% !important;max-height:100% !important;box-sizing:border-box !important}}\
 #root>*{{height:100% !important;max-height:100% !important}}';\
@@ -493,13 +613,18 @@ pub fn run() {
     let shared: Shared = Arc::new(Mutex::new(AppState::default()));
 
     tauri::Builder::default()
+        .plugin(tauri_plugin_opener::init())
         .manage(shared.clone())
         .invoke_handler(tauri::generate_handler![
             list_servers,
             save_server,
             delete_server,
             status_all,
-            connect
+            connect,
+            probe_now,
+            app_version,
+            fetch_text,
+            open_external
         ])
         .setup({
             let shared = shared.clone();

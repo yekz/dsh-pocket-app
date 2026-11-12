@@ -3,37 +3,55 @@
 <head>
   <meta charset="utf-8" />
   <meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover" />
+  <meta name="color-scheme" content="light dark" />
   <title>DSH Pocket</title>
   <link rel="stylesheet" href="/src/style.css" />
 </head>
 <body>
   <div id="app">
-    <header class="bar">
-      <h1>DSH Pocket</h1>
-      <button id="scanBtn" class="ghost">扫码添加</button>
-    </header>
+    <div class="page">
+      <header class="topbar">
+        <div class="brand">
+          <span class="mark" aria-hidden="true">d</span>
+          <div>
+            <h1>DSH Pocket</h1>
+            <p class="sub">口袋里的 DeepSeek Harness</p>
+          </div>
+        </div>
+        <button id="scanBtn" class="btn">扫码添加</button>
+      </header>
 
-    <main id="list" class="list"></main>
+      <p id="note" class="note" hidden></p>
 
-    <p id="note" class="note" hidden></p>
+      <main id="list" class="list"></main>
 
-    <section id="empty" class="empty" hidden>
-      <p class="big">还没有添加电脑</p>
-      <p class="muted">在电脑上的 DSH「手机访问」设置里，用这里的「扫码添加」扫一下二维码；<br />也可以手动填写内网 / 公网地址和访问密码。</p>
-    </section>
+      <section id="empty" class="empty" hidden>
+        <p class="big">还没有添加电脑</p>
+        <p class="muted">
+          在电脑上的 DSH「手机访问」设置里，用这里的「扫码添加」扫一下二维码；<br />
+          也可以手动填写内网 / 公网地址和访问密码。
+        </p>
+      </section>
+
+      <footer class="foot">
+        <span id="verLine">版本 —</span>
+        <span class="spacer"></span>
+        <button id="updBtn" class="btn link">检查更新</button>
+      </footer>
+    </div>
 
     <dialog id="editor">
       <form method="dialog" id="form">
         <h2 id="editorTitle">添加电脑</h2>
         <label>名称<input name="name" placeholder="我的 Mac" required /></label>
         <label>内网地址<input name="lanUrl" placeholder="http://192.168.1.5:3081" /></label>
-        <label>内网密码<input name="lanPin" placeholder="16 位访问密码" /></label>
+        <label>内网密码<input name="lanPin" placeholder="访问密码" /></label>
         <label>公网地址（可选）<input name="wanUrl" placeholder="https://xxx.trycloudflare.com" /></label>
-        <label>公网密码（可选）<input name="wanPin" placeholder="16 位访问密码" /></label>
-        <p class="muted small">连上后内网优先；内网不通会自动走公网，并在后台每 10 秒探一次内网，通了自动切回。</p>
+        <label>公网密码（可选）<input name="wanPin" placeholder="访问密码" /></label>
+        <p class="muted small">连上后内网优先；内网不通自动走公网，并在后台每 10 秒探一次内网，通了自动切回。</p>
         <div class="row">
-          <button value="cancel" class="ghost" formnovalidate>取消</button>
-          <button value="save" class="primary">保存</button>
+          <button value="cancel" class="btn text" formnovalidate>取消</button>
+          <button value="save" class="btn primary">保存</button>
         </div>
       </form>
     </dialog>
@@ -45,7 +63,7 @@
       <label>相机不可用？把二维码内容粘到这里
         <input id="pasteQr" placeholder="dshpocket://add?v=1&… 或 http://192.168.1.5:3081/?token=…" />
       </label>
-      <div class="row"><button id="scanCancel" class="ghost">取消</button><button id="pasteOk" class="primary">用这段配置</button></div>
+      <div class="row"><button id="scanCancel" class="btn text">取消</button><button id="pasteOk" class="btn primary">用这段配置</button></div>
     </dialog>
   </div>
   <script type="module" src="/src/main.js"></script>

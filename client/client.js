@@ -2036,6 +2036,9 @@ var zh2 = {
   "addQrHint": "\u5728 App \u91CC\u70B9\u300C\u626B\u7801\u6DFB\u52A0\u300D\uFF0C\u4E00\u6B21\u628A\u5730\u5740\u548C\u8BBF\u95EE\u5BC6\u7801\u5168\u90E8\u914D\u597D\uFF0C\u4E0D\u7528\u624B\u8F93",
   "addQrScanLan": "\u626B\u7801\u540E App \u4F1A\u81EA\u52A8\u586B\u597D\u5185\u7F51\u5730\u5740\u4E0E\u5BC6\u7801",
   "addQrScanBoth": "\u626B\u7801\u540E App \u4F1A\u81EA\u52A8\u586B\u597D\u5185\u7F51 + \u516C\u7F51\u4E24\u5957\u5730\u5740\u4E0E\u5BC6\u7801\uFF08\u5185\u7F51\u4F18\u5148\uFF0C\u4E0D\u901A\u81EA\u52A8\u8D70\u516C\u7F51\uFF09",
+  "addPayload": "\u914D\u7F6E\u5185\u5BB9\uFF08\u7535\u8111\u4E0A\u6CA1\u6CD5\u626B\u7801\u65F6\uFF0C\u590D\u5236\u8FD9\u6BB5\u5230 App \u7684\u7C98\u8D34\u6846\uFF09",
+  "copy": "\u590D\u5236",
+  "copied": "\u5DF2\u590D\u5236",
   "lanHint": "\u624B\u673A\u8FDE\u63A5\u540C\u4E00 WiFi \u540E\u626B\u7801\u5373\u53EF\u6253\u5F00",
   "lanAccess": "\u5C40\u57DF\u7F51\u8BBF\u95EE",
   "lanDisabledHint": "\u{1F512} \u5C40\u57DF\u7F51\u8BBF\u95EE\u5DF2\u5173\u95ED\uFF1A\u624B\u673A\u626B\u7801/\u94FE\u63A5\u5747\u4E0D\u53EF\u7528\uFF08\u516C\u7F51\u4E0D\u53D7\u5F71\u54CD\uFF09\u3002\u70B9\u300C\u5F00\u300D\u6062\u590D\u3002",
@@ -2143,6 +2146,9 @@ var en2 = {
   "addQrHint": "Tap \u201CScan to add\u201D in the app \u2014 address and access password are filled in for you",
   "addQrScanLan": "The app fills in the LAN address and password after scanning",
   "addQrScanBoth": "The app fills in both LAN and public addresses (LAN first, public as fallback)",
+  "addPayload": "Setup text (no scanner on the computer? copy this into the app)",
+  "copy": "Copy",
+  "copied": "Copied",
   "lanHint": "Scan to open once your phone is on the same Wi-Fi",
   "lanAccess": "LAN access",
   "lanDisabledHint": '\u{1F512} LAN access is off \u2014 the QR code and link are unavailable (public access is unaffected). Tap "On" to restore.',
@@ -2555,6 +2561,7 @@ function PocketSettingsTab({ rpcCall, t }) {
     extra ?? null
   );
   const [advOpen, setAdvOpen] = (0, import_react2.useState)(false);
+  const [payloadCopied, setPayloadCopied] = (0, import_react2.useState)(false);
   const [portDraft, setPortDraft] = (0, import_react2.useState)(null);
   const [portBusy, setPortBusy] = (0, import_react2.useState)(false);
   const [portSaved, setPortSaved] = (0, import_react2.useState)(false);
@@ -2643,6 +2650,36 @@ function PocketSettingsTab({ rpcCall, t }) {
         { style: { background: "var(--dsw-alias-bg-layer-2,#f3f4f6)", borderRadius: 10, padding: "10px 12px", textAlign: "center", margin: "10px 0" } },
         (0, import_react2.createElement)("img", { src: status.addQr, alt: "App QR", style: styles.qr }),
         (0, import_react2.createElement)("div", { style: styles.muted }, status?.tunnelUrl ? t("addQrScanBoth") : t("addQrScanLan"))
+      ),
+      // 电脑上没法扫码：把载荷原文给出来，一键复制/全选，粘到 App 的粘贴框即可
+      (0, import_react2.createElement)(
+        "div",
+        { style: { marginTop: 8 } },
+        (0, import_react2.createElement)("div", { style: { ...styles.muted, marginBottom: 6 } }, t("addPayload")),
+        (0, import_react2.createElement)(
+          "div",
+          { style: { display: "flex", gap: 8, alignItems: "stretch" } },
+          (0, import_react2.createElement)("input", {
+            readOnly: true,
+            value: status.addPayload ?? "",
+            "aria-label": t("addPayload"),
+            onFocus: (ev) => ev.target.select(),
+            onClick: (ev) => ev.target.select(),
+            style: { flex: 1, minWidth: 0, font: "12px/1.6 ui-monospace,Menlo,monospace", padding: "7px 9px", borderRadius: 8, border: "1px solid var(--dsw-alias-border-l2,#e5e7eb)", background: "var(--dsw-alias-bg-layer-2,#f3f4f6)", color: "inherit" }
+          }),
+          (0, import_react2.createElement)("button", {
+            style: { ...styles.btn, height: 32, padding: "0 12px", fontSize: 12, flexShrink: 0 },
+            onClick: async () => {
+              const text = status.addPayload ?? "";
+              try {
+                await navigator.clipboard.writeText(text);
+              } catch {
+              }
+              setPayloadCopied(true);
+              setTimeout(() => setPayloadCopied(false), 1600);
+            }
+          }, payloadCopied ? t("copied") : t("copy"))
+        )
       )
     ) : null,
     // 局域网：标题行自带总开关 → 二维码+地址 → 设置行（访问密码 / 高级·手动选地址）

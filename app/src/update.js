@@ -1,0 +1,111 @@
+// 版本更新：从「明天見」服务器取 update.json，比版本号，提示下载安装。
+// 校验放在 Rust 侧做（WebView 的 origin 是 tauri://localhost，直接 fetch 会被 CORS 拦）。
+
+const invoke = window.__TAURI__?.core?.invoke ?? (() => Promise.reject(new Error('不在 Tauri 里运行')));
+
+/** 更新清单地址；构建时可用 VITE_UPDATE_URL 覆盖，运行时可用 localStorage 覆盖（调试用）。 */
+const DEFAULT_MANIFEST = import.meta.env.VITE_UPDATE_URL || '';
+
+let currentVersion = '';
+let lastNotice = 0;
+
+/** 更新包里挑哪一端的产物：Android 装 APK，桌面端只给下载链接（自己覆盖安装）。 */
+function platformKey() {
+  const ua = navigator.userAgent;
+  if (/Android/i.test(ua)) return 'android';
+  if (/Macintosh|Mac OS X/i.test(ua)) return 'macos';
+  if (/Windows/i.test(ua)) return 'windows';
+  return '';
+}
+
+const isAndroid = () => platformKey() === 'android';
+
+function cmp(a, b) {
+  const pa = String(a).split('.').map((n) => parseInt(n, 10) || 0);
+  const pb = String(b).split('.').map((n) => parseInt(n, 10) || 0);
+  for (let i = 0; i < Math.max(pa.length, pb.length); i++) {
+    const d = (pa[i] || 0) - (pb[i] || 0);
+    if (d) return d;
+  }
+  return 0;
+}
+
+function note(text, bad = false) {
+  const box = document.querySelector('#note');
+  if (!box) return;
+  box.textContent = text;
+  box.classList.toggle('bad', Boolean(bad));
+  box.hidden = false;
+  lastNotice = Date.now();
+  if (!bad) setTimeout(() => { if (Date.now() - lastNotice > 3500) box.hidden = true; }, 4000);
+}
+
+/** 返回 { latest, url, notes, size } 或 null（没有更新 / 未配置）。 */
+async function fetchManifest() {
+  const url = localStorage.getItem('dsh-pocket.updateUrl') || DEFAULT_MANIFEST;
+  if (!url) return null;
+  const raw = await invoke('fetch_text', { url, timeoutMs: 8000 });
+  const data = JSON.parse(raw);
+  if (!data || !data.version) throw new Error('更新清单缺字段');
+  const files = data.files && typeof data.files === 'object' ? data.files : {};
+  // 单文件清单（只有 url/size/sha256）= Android 包，兼容最早的一版
+  const pick = platformKey();
+  const file = (pick && files[pick]) || (data.url ? { url: data.url, size: data.size, sha256: data.sha256 } : null);
+  return {
+    latest: String(data.version),
+    notes: String(data.notes || ''),
+    publishedAt: String(data.publishedAt || ''),
+    file: file ? { url: String(file.url), size: Number(file.size || 0), sha256: String(file.sha256 || '') } : null,
+  };
+}
+
+async function downloadAndInstall(info) {
+  if (!info.file) {
+    note(`有新版本 ${info.latest}，但清单里没有适用于这台设备的安装包。`, true);
+    return;
+  }
+  note(`正在下载新版本 ${info.latest}…`);
+  try {
+    // 交给系统打开链接：Android 上是 ACTION_VIEW → 系统下载器拉 .apk 再拉起安装界面
+    //（只需用户点一下「安装」）；桌面端则是浏览器下载 dmg/exe，用户自己覆盖安装。
+    await invoke('open_external', { url: info.file.url });
+    note(isAndroid()
+      ? `已交给系统下载 ${info.latest}，下载完成后点「安装」即可。`
+      : `已打开 ${info.latest} 的下载链接，下载后覆盖安装即可。`);
+  } catch (err) {
+    note(`打不开下载地址：${err}`, true);
+  }
+}
+
+/** manual=true 时无论结果如何都给反馈；自动检查只在有更新时打扰用户。 */
+export async function checkUpdate(manual = false) {
+  if (!currentVersion) {
+    try { currentVersion = await invoke('app_version'); } catch { currentVersion = ''; }
+  }
+  try {
+    const info = await fetchManifest();
+    if (!info) {
+      if (manual) note('还没配置更新服务器（VITE_UPDATE_URL 为空）。', true);
+      return;
+    }
+    if (cmp(info.latest, currentVersion) <= 0) {
+      if (manual) note(`已是最新版本 ${currentVersion}。`);
+      return;
+    }
+    note(`有新版本 ${info.latest}（当前 ${currentVersion}）${info.notes ? ` · ${info.notes}` : ''}`);
+    if (!info.file) return;
+    const box = document.querySelector('#note');
+    if (box) {
+      const btn = document.createElement('button');
+      btn.className = 'btn primary';
+      btn.style.marginLeft = '10px';
+      btn.textContent = isAndroid() ? '下载并安装' : '打开下载页';
+      btn.onclick = () => void downloadAndInstall(info);
+      box.append(btn);
+    }
+  } catch (err) {
+    if (manual) note(`检查更新失败：${err}`, true);
+  }
+}
+
+export { currentVersion };

@@ -9,3 +9,5 @@ app/dist/
 app/src-tauri/target/
 app/src-tauri/gen/
 app/package-lock.json
+app/.env
+tools/publish-update.json

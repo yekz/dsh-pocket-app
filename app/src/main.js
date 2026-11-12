@@ -1,6 +1,7 @@
 // DSH Pocket App 前端：地址簿（内网 + 公网双地址）、扫码添加、连接与线路状态。
 // 连接逻辑在 Rust 侧（probe / connect / 后台轮询回切），这里只负责 UI 与扫码。
 import jsQR from 'jsqr';
+import { checkUpdate } from './update.js';
 
 const invoke = window.__TAURI__?.core?.invoke ?? (() => Promise.reject(new Error('不在 Tauri 里运行')));
 
@@ -11,6 +12,10 @@ const el = (tag, props = {}, ...kids) => {
     if (k === 'class') n.className = v;
     else if (k === 'text') n.textContent = v;
     else if (k.startsWith('on')) n.addEventListener(k.slice(2).toLowerCase(), v);
+    // null/undefined/false 表示「不加这个属性」——直接 setAttribute 会写出字符串
+    // "null"，而 disabled 只要出现就生效，按钮会莫名变成禁用。
+    else if (v === null || v === undefined || v === false) continue;
+    else if (v === true) n.setAttribute(k, '');
     else n.setAttribute(k, v);
   }
   for (const kid of kids) if (kid) n.append(kid);
@@ -53,22 +58,79 @@ export function parseQr(raw) {
 }
 
 let servers = [];
-let statusMap = {};   // id → {channel, reachable}
+let statusMap = {};   // id → LineStatus（含 lanNote / wanNote）
+let probing = {};     // id → true：正在探测（不该显示「未探测」，要显示「探测中」）
+let conn = {};        // id → { text, done?, error? }：这台电脑正在做什么
 let editing = null;
 
 async function refresh() {
   servers = await invoke('list_servers');
   statusMap = await invoke('status_all');
   render();
+  // 列表一出现就把探测丢到后台：界面先长出来，状态自己往上填。
+  for (const s of servers) {
+    if (!statusMap[s.id]) void probeOne(s.id);
+  }
 }
 
-/** 一台电脑的线路小结：内网通了就报内网延迟，否则报公网，都不通报离线。 */
-function channelTag(id) {
-  const st = statusMap[id];
-  if (!st) return el('span', { class: 'tag', text: '未探测' });
-  if (st.lanOk) return el('span', { class: 'tag lan', text: '内网优先' });
-  if (st.wanOk) return el('span', { class: 'tag wan', text: '走公网' });
-  return el('span', { class: 'tag off', text: '离线' });
+/** 立刻探一台电脑：卡片先显示「探测中」，结果回来再改。不阻塞任何人点别的。 */
+async function probeOne(id) {
+  if (probing[id]) return;
+  probing[id] = true;
+  render();
+  try {
+    statusMap[id] = await invoke('probe_now', { id });
+  } catch {
+    /* 探测失败不弹错：卡片会显示离线与原因 */
+  } finally {
+    delete probing[id];
+    render();
+  }
+}
+
+/** 线路胶囊：当前可用通道用主强调色，另一条也通但没走就用中性。 */
+function linePill(label, ms, tone) {
+  const text = ms == null ? label : `${label} ${ms} ms`;
+  return el('span', { class: `pill ${tone}`, text });
+}
+
+function headPill(s, st) {
+  const c = conn[s.id];
+  if (c && !c.error) return el('span', { class: `pill busy`, text: c.done ? '已连接' : '连接中' });
+  if (probing[s.id]) return el('span', { class: 'pill busy', text: '探测中' });
+  if (!st) return el('span', { class: 'pill', text: '未探测' });
+  if (st.lanOk) return linePill('内网', st.lanMs, 'lan');
+  if (st.wanOk) return linePill('公网', st.wanMs, 'wan');
+  return el('span', { class: 'pill off', text: '离线' });
+}
+
+/** 一行线路：探测中 / x ms / 不通 · 原因。原因必须写出来，否则用户不知道去查什么。 */
+function lineRow(label, url, ms, ok, note, busy) {
+  if (!url) return null;
+  const tail = busy ? '探测中…' : ok ? `${ms} ms` : `不通${note ? ` · ${note}` : ''}`;
+  return el('div', {},
+    el('dt', { text: label }),
+    el('dd', { title: url, text: `${url}  ·  ${tail}`, class: ok || busy ? '' : 'bad' }),
+  );
+}
+
+/** 卡片里那条「现在在做什么」：连接过程的每一步都写在这里，而不是让按钮沉默。 */
+function stepLine(s) {
+  const c = conn[s.id];
+  if (!c) return null;
+  if (c.error) {
+    return el('div', { class: 'card-err' },
+      `连不上：${c.error}`,
+      el('div', { class: 'card-hint' }, hintFor(s)),
+    );
+  }
+  return el('div', { class: 'step' }, el('span', { text: c.text || '正在连接…' }));
+}
+
+/** 两条都连不上时给一句可执行的话，而不是只留「不通」。 */
+function hintFor(s) {
+  if (!s.wanUrl) return '手机和电脑要在同一个 Wi-Fi；出门用要先在插件里开公网隧道。';
+  return '内网要在同一个 Wi-Fi；公网隧道可能没开，或地址已变。';
 }
 
 function render() {
@@ -76,26 +138,38 @@ function render() {
   list.replaceChildren();
   $('#empty').hidden = servers.length > 0;
   for (const s of servers) {
-    const st = statusMap[s.id] ?? {};
-    const card = el('div', { class: 'card' },
-      el('h3', {}, el('span', { text: s.name }), channelTag(s.id)),
-      s.lanUrl ? el('div', { class: 'url', text: `内网 ${s.lanUrl}` }) : null,
-      s.wanUrl ? el('div', { class: 'url', text: `公网 ${s.wanUrl}` }) : null,
-      el('div', { class: 'url', text: (() => {
-        const st = statusMap[s.id];
-        if (!st) return '还没探测';
-        const parts = [];
-        parts.push(st.lanOk ? `内网 ${st.lanMs} ms` : (s.lanUrl ? '内网不通' : ''));
-        parts.push(st.wanOk ? `公网 ${st.wanMs} ms` : (s.wanUrl ? '公网不通' : ''));
-        return `线路：${parts.filter(Boolean).join(' · ') || '两条都不通'}`;
-      })() }),
-      el('div', { class: 'actions' },
-        el('button', { class: 'primary', text: st.channel === 'offline' || !st.channel ? '打开' : '打开', onclick: () => connect(s) }),
-        el('button', { class: 'ghost', text: '编辑', onclick: () => openEditor(s) }),
-        el('button', { class: 'ghost', text: '删除', 'data-del': s.id, onclick: () => removeServer(s) }),
+    const st = statusMap[s.id];
+    const busy = probing[s.id];
+    const c = conn[s.id];
+    const connecting = Boolean(c && !c.error && !c.done);
+    list.append(el('article', { class: `card${connecting ? ' is-busy' : ''}` },
+      el('div', { class: 'card-head' },
+        el('h3', { text: s.name, title: s.name }),
+        headPill(s, st),
       ),
-    );
-    list.append(card);
+      el('dl', { class: 'lines' },
+        lineRow('内网', s.lanUrl, st?.lanMs, st?.lanOk, st?.lanNote, busy && Boolean(s.lanUrl)),
+        lineRow('公网', s.wanUrl, st?.wanMs, st?.wanOk, st?.wanNote, busy && Boolean(s.wanUrl)),
+      ),
+      stepLine(s),
+      el('div', { class: 'actions' },
+        el('button', {
+          class: 'btn primary',
+          text: connecting ? '连接中…' : '打开',
+          disabled: connecting,
+          onclick: () => connect(s),
+        }),
+        el('span', { class: 'spacer' }),
+        el('button', {
+          class: 'btn text',
+          text: '重新探测',
+          disabled: busy,
+          onclick: () => void probeOne(s.id),
+        }),
+        el('button', { class: 'btn text', text: '编辑', onclick: () => openEditor(s) }),
+        el('button', { class: 'btn text', text: '删除', 'data-del': s.id, onclick: () => removeServer(s) }),
+      ),
+    ));
   }
 }
 
@@ -111,17 +185,33 @@ function setNote(text, bad = false) {
   if (!bad) noteTimer = setTimeout(() => { note.hidden = true; }, 4000);
 }
 
+/** 连接：先在本卡内逐行报进度（探测内网 → 退公网 → 打开），
+ *  点了就有反应，其它卡片也不受影响。 */
 async function connect(s) {
-  setNote(`正在连接「${s.name}」…`);
+  const prev = conn[s.id];
+  if (prev && !prev.error && !prev.done) return;   // 已经在连，别叠第二次
+  conn[s.id] = { text: '正在连接…' };
+  setNote('');
+  render();
   try {
     const url = await invoke('connect', { id: s.id, channel: null });
+    conn[s.id] = { text: '已打开，正在跳转…', done: true };
+    render();
     // Rust 侧已经 navigate 过一次；Android WebView 上它可能不生效，
-    // 所以 900ms 后还停在地址簿（页面没被换掉）就自己跳一次。
-    setNote(`正在打开 ${url}`);
-    setTimeout(() => { if (url && !document.hidden) window.location.href = url; }, 900);
+    // 所以 500ms 后还停在地址簿（页面没被换掉）就自己跳一次。
+    setTimeout(() => { if (url && !document.hidden) window.location.href = url; }, 500);
   } catch (err) {
-    setNote(`连不上：${err}`, true);
+    conn[s.id] = { error: String(err?.message ?? err) };
+    render();
   }
+}
+
+/** 保存一条记录并立刻探测：Rust 侧会给新记录分配 id，这里按地址找回它。 */
+async function saveAndProbe(server) {
+  servers = await invoke('save_server', { server });
+  render();
+  const saved = servers.find((x) => x.lanUrl === server.lanUrl && x.wanUrl === server.wanUrl);
+  if (saved) void probeOne(saved.id);
 }
 
 async function removeServer(s) {
@@ -159,8 +249,7 @@ $('#form').addEventListener('submit', async (e) => {
     wanPin: f.elements.wanPin.value.trim(),
   };
   if (!data.lanUrl && !data.wanUrl) { e.preventDefault(); alert('内网和公网至少填一个'); return; }
-  servers = await invoke('save_server', { server: data });
-  render();
+  await saveAndProbe(data);
 });
 
 $('#scanBtn').addEventListener('click', () => startScan());
@@ -178,17 +267,8 @@ async function startScan() {
   const video = $('#video');
   const hint = $('#scanHint');
   let stream;
-  try {
-    stream = await navigator.mediaDevices.getUserMedia({ video: { facingMode: 'environment' } });
-  } catch (err) {
-    hint.textContent = `打不开相机（${err.message || err}），请用手动填写。`;
-    return;
-  }
-  video.srcObject = stream;
-  await video.play();
-  const canvas = document.createElement('canvas');
-  const ctx = canvas.getContext('2d', { willReadFrequently: true });
-
+  // 这两个按钮必须在申请相机之前绑好：相机打不开时（没有权限、没摄像头、
+  // 桌面端窗口不该拿相机）用户仍然要用「用这段配置」和「取消」。
   const stop = () => {
     stream?.getTracks().forEach((t) => t.stop());
     $('#scanner').close();
@@ -198,9 +278,19 @@ async function startScan() {
     const parsed = parseQr($('#pasteQr').value);
     if (!parsed) { hint.textContent = '这段内容不是 DSH Pocket 的配置，检查一下'; return; }
     stop();
-    servers = await invoke('save_server', { server: parsed });
-    render();
+    await saveAndProbe(parsed);
   };
+
+  try {
+    stream = await navigator.mediaDevices.getUserMedia({ video: { facingMode: 'environment' } });
+  } catch (err) {
+    hint.textContent = `打不开相机（${err.message || err}），把二维码内容粘到下面就行。`;
+    return;
+  }
+  video.srcObject = stream;
+  await video.play();
+  const canvas = document.createElement('canvas');
+  const ctx = canvas.getContext('2d', { willReadFrequently: true });
 
   const tick = async () => {
     if (!stream || !$('#scanner').open) return;
@@ -213,8 +303,7 @@ async function startScan() {
         const parsed = parseQr(code.data);
         if (parsed) {
           stop();
-          servers = await invoke('save_server', { server: parsed });
-          render();
+          await saveAndProbe(parsed);
           return;
         }
         hint.textContent = '这不是 DSH Pocket 的二维码，换一个试试';
@@ -225,12 +314,31 @@ async function startScan() {
   requestAnimationFrame(() => { void tick(); });
 }
 
+// 页脚：版本号 + 手动检查更新
+async function showVersion() {
+  let v = '0.1.0';
+  try { v = await invoke('app_version'); } catch { /* 浏览器里预览时没有 IPC */ }
+  $('#verLine').textContent = `版本 ${v}`;
+  $('#updBtn').onclick = (ev) => { ev.preventDefault(); void checkUpdate(true); };
+}
+await showVersion();
+
 // Rust 侧后台轮询会推线路状态
 if (window.__TAURI__?.event) {
   window.__TAURI__.event.listen('pocket://status', (e) => {
     statusMap = e.payload ?? {};
     render();
   });
+  // 连接过程的每一步（探测内网 / 内网不通 / 探测公网 / 正在打开）
+  window.__TAURI__.event.listen('pocket://progress', (e) => {
+    const { id, text } = e.payload ?? {};
+    if (!id || !text) return;
+    const prev = conn[id];
+    if (prev?.done || prev?.error) return;
+    conn[id] = { text };
+    render();
+  });
 }
 
 await refresh();
+void checkUpdate(false);

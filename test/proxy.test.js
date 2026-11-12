@@ -1460,3 +1460,77 @@ test('?token=<原始 PIN> 直达种 HttpOnly cookie，issue #35', async () => {
     await new Promise((r) => up.close(r));
   }
 });
+
+// WKWebView（Tauri App）从自定义 scheme 跨站落到 http://IP 时，Apple 的 ITP 会丢掉这次
+// 响应下发的 cookie，于是「?token= 落地 → 过渡页 → 干净根路径」会掉到登录页。
+// 过渡页因此先带回一次 `?token=&dsh-pocket-hop=1`：第二跳落在同源上下文里，cookie 才存得住。
+test('握手过渡页：首次落地带回同源第二跳，第二跳之后能进首页', async () => {
+  const up = createServer((req, res) => {
+    const u = new URL(req.url, 'http://x');
+    if (u.searchParams.has('token')) {
+      res.writeHead(303, { location: '/', 'set-cookie': 'dsh-auth-t=v1.x; Path=/; HttpOnly' });
+      res.end();
+      return;
+    }
+    res.writeHead(200, { 'content-type': 'text/html; charset=utf-8' });
+    res.end('<html><body>PAGE OK</body></html>');
+  });
+  await new Promise((r) => up.listen(0, '127.0.0.1', r));
+  const proxy = await createPocketProxy({
+    port: 0,
+    host: '127.0.0.1',
+    upstream: { host: '127.0.0.1', port: up.address().port },
+    auth: { getToken: () => 'PIN123', isProtected: () => true, sessionKey: 'k' },
+    launchToken: () => 'LAUNCH',
+    injectHtml: '',
+  });
+
+  const jar = {};
+  const get = (path) => new Promise((resolve, reject) => {
+    const cookie = Object.entries(jar).map(([k, v]) => `${k}=${v}`).join('; ');
+    const req = httpRequest({ host: '127.0.0.1', port: proxy.port, path, headers: { Host: 'x:3081', Cookie: cookie, Accept: 'text/html' } }, (res) => {
+      let body = '';
+      res.on('data', (c) => (body += c));
+      res.on('end', () => {
+        for (const c of res.headers['set-cookie'] ?? []) {
+          const kv = c.split(';')[0];
+          const i = kv.indexOf('=');
+          jar[kv.slice(0, i)] = kv.slice(i + 1);
+        }
+        resolve({ status: res.statusCode, handshake: res.headers['x-dsh-pocket-handshake'], body });
+      });
+    });
+    req.on('error', reject);
+    req.end();
+  });
+  const nextOf = (body) => {
+    const m = /url=([^"]+)/.exec(body);
+    assert.ok(m, '过渡页必须带 meta refresh');
+    return m[1].replace(/&amp;/g, '&');
+  };
+
+  try {
+    // 1) 首次落地：200 过渡页，指标带回 ?token= 与 hop 标记
+    const first = await get('/?token=PIN123');
+    assert.equal(first.status, 200);
+    assert.equal(first.handshake, 'transition');
+    const hopUrl = nextOf(first.body);
+    assert.match(hopUrl, /^\/\?token=PIN123&dsh-pocket-hop=1$/, '第一跳要带回 token 与 hop 标记');
+
+    for (const k of Object.keys(jar)) delete jar[k]; // 模拟 ITP 丢掉跨站那次的 cookie
+
+    // 2) 同源第二跳：重新种上 pocket cookie，并跳到干净根路径
+    const second = await get(hopUrl);
+    assert.equal(second.status, 200);
+    assert.ok(jar.dsh_pocket_token, '第二跳必须种下 pocket cookie');
+    assert.equal(nextOf(second.body), '/', '第二跳之后回干净根路径');
+
+    // 3) 干净根路径：直接是真实页面
+    const third = await get('/');
+    assert.equal(third.status, 200);
+    assert.match(third.body, /PAGE OK/);
+  } finally {
+    await proxy.close();
+    await new Promise((r) => up.close(r));
+  }
+});

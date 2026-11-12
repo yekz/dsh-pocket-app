@@ -393,6 +393,7 @@ function PocketSettingsTab({ rpcCall, t }) {
 
   // 代理端口（issue #70）：插件模式下直接改 settings.proxyPort，重启 dsh web 生效。
   // 草稿为 null 时显示设置值（未设置过则显示实际监听端口）。
+  const [payloadCopied, setPayloadCopied] = useState(false);
   const [portDraft, setPortDraft] = useState(null);
   const [portBusy, setPortBusy] = useState(false);
   const [portSaved, setPortSaved] = useState(false);
@@ -474,6 +475,31 @@ function PocketSettingsTab({ rpcCall, t }) {
         h('div', { style: { background: 'var(--dsw-alias-bg-layer-2,#f3f4f6)', borderRadius: 10, padding: '10px 12px', textAlign: 'center', margin: '10px 0' } },
           h('img', { src: status.addQr, alt: 'App QR', style: styles.qr }),
           h('div', { style: styles.muted }, status?.tunnelUrl ? t('addQrScanBoth') : t('addQrScanLan'))),
+        // 电脑上没法扫码：把载荷原文给出来，一键复制/全选，粘到 App 的粘贴框即可
+        h('div', { style: { marginTop: 8 } },
+          h('div', { style: { ...styles.muted, marginBottom: 6 } }, t('addPayload')),
+          h('div', { style: { display: 'flex', gap: 8, alignItems: 'stretch' } },
+            h('input', {
+              readOnly: true,
+              value: status.addPayload ?? '',
+              'aria-label': t('addPayload'),
+              onFocus: (ev) => ev.target.select(),
+              onClick: (ev) => ev.target.select(),
+              style: { flex: 1, minWidth: 0, font: '12px/1.6 ui-monospace,Menlo,monospace', padding: '7px 9px', borderRadius: 8, border: '1px solid var(--dsw-alias-border-l2,#e5e7eb)', background: 'var(--dsw-alias-bg-layer-2,#f3f4f6)', color: 'inherit' },
+            }),
+            h('button', {
+              style: { ...styles.btn, height: 32, padding: '0 12px', fontSize: 12, flexShrink: 0 },
+              onClick: async () => {
+                const text = status.addPayload ?? '';
+                try {
+                  await navigator.clipboard.writeText(text);
+                } catch {
+                  // 非 https / 无剪贴板权限时退回手选：用户点输入框即全选
+                }
+                setPayloadCopied(true);
+                setTimeout(() => setPayloadCopied(false), 1600);
+              },
+            }, payloadCopied ? t('copied') : t('copy')))),
       )
       : null,
 
