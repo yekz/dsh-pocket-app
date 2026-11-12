@@ -87,3 +87,70 @@ if (existsSync(valuesDir)) {
     console.log('[patch-android] 自适应图标底色已正确');
   }
 }
+
+// ---------- 局域网访问权限（Android 17 / API 37 起强制） ----------
+// Android 17 起，targetSdk >= 37 的应用默认**不能**访问局域网：探测 192.168.x.x、
+// 连 LAN 上的 DSH 都会被系统拦掉（公网隧道却正常），表现就是「内网一直不通」。
+// 需要在清单里声明 ACCESS_LOCAL_NETWORK，并在运行时向用户请求一次。
+const manifestPath = join(genDir, 'src', 'main', 'AndroidManifest.xml');
+if (existsSync(manifestPath)) {
+  let manifest = readFileSync(manifestPath, 'utf8');
+  if (!manifest.includes('ACCESS_LOCAL_NETWORK')) {
+    manifest = manifest.replace(
+      '    <uses-permission android:name="android.permission.CAMERA" />',
+      '    <uses-permission android:name="android.permission.CAMERA" />\n' +
+        '    <!-- Android 17+：不声明这条，应用就访问不了局域网里的电脑 -->\n' +
+        '    <uses-permission android:name="android.permission.ACCESS_LOCAL_NETWORK" />',
+    );
+    writeFileSync(manifestPath, manifest);
+    console.log('[patch-android] AndroidManifest 已声明 ACCESS_LOCAL_NETWORK');
+  } else {
+    console.log('[patch-android] AndroidManifest 已声明 ACCESS_LOCAL_NETWORK');
+  }
+}
+
+const mainActivityPath = join(genDir, 'src', 'main', 'java', 'com', 'yekz', 'dshpocket', 'MainActivity.kt');
+if (existsSync(dirname(mainActivityPath))) {
+  const activity = `package com.yekz.dshpocket
+
+import android.content.pm.PackageManager
+import android.os.Build
+import android.os.Bundle
+import androidx.activity.enableEdgeToEdge
+import androidx.core.app.ActivityCompat
+import androidx.core.content.ContextCompat
+
+class MainActivity : TauriActivity() {
+  override fun onCreate(savedInstanceState: Bundle?) {
+    enableEdgeToEdge()
+    super.onCreate(savedInstanceState)
+    requestLocalNetworkPermission()
+  }
+
+  /**
+   * Android 17（API 37）起，targetSdk >= 37 的应用默认访问不了局域网：
+   * 探测 192.168.x.x、连内网 DSH 都会被系统静默拦掉，而走公网隧道却正常。
+   * 这里在启动时向用户要一次权限；拒绝的话应用仍能用公网地址。
+   */
+  private fun requestLocalNetworkPermission() {
+    if (Build.VERSION.SDK_INT < 37) return
+    val permission = "android.permission.ACCESS_LOCAL_NETWORK"
+    val granted = ContextCompat.checkSelfPermission(this, permission) == PackageManager.PERMISSION_GRANTED
+    if (!granted) {
+      ActivityCompat.requestPermissions(this, arrayOf(permission), LOCAL_NETWORK_REQUEST)
+    }
+  }
+
+  private companion object {
+    const val LOCAL_NETWORK_REQUEST = 4801
+  }
+}
+`;
+  const currentActivity = existsSync(mainActivityPath) ? readFileSync(mainActivityPath, 'utf8') : '';
+  if (currentActivity !== activity) {
+    writeFileSync(mainActivityPath, activity);
+    console.log('[patch-android] MainActivity 已加局域网权限请求');
+  } else {
+    console.log('[patch-android] MainActivity 已是目标状态');
+  }
+}

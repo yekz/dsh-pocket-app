@@ -490,6 +490,24 @@ function onWsError(tunnel, id, payload) {
 }
 
 const busy = http.createServer((req, res) => {
+  // 部署自检用：nginx 里映射成 location = /_relay/health，不经过隧道
+  if (req.url === '/_relay/health' || req.url === '/relay-healthz') {
+    const body = JSON.stringify({
+      ok: true,
+      uptimeSec: Math.round(process.uptime()),
+      tunnels: [...tunnels.values()].map((t) => ({
+        instanceId: t.instanceId,
+        name: t.name,
+        publicUrl: t.publicUrl,
+        streams: t.streams.size,
+        lastSeenSecAgo: Math.round((Date.now() - t.lastSeenAt) / 1000),
+      })),
+    });
+    res.writeHead(200, { 'content-type': 'application/json; charset=utf-8', 'cache-control': 'no-store' });
+    res.end(`${body}\n`);
+    return;
+  }
+
   const tunnel = pickTunnel(req.headers.host);
   if (!tunnel || !tunnel.alive) {
     res.writeHead(503, { 'content-type': 'text/plain; charset=utf-8', 'retry-after': '5' });
