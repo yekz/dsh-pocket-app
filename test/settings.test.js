@@ -132,7 +132,10 @@ test('隧道模式（issue #66）：默认 quick，可切 named/quick，非法�
   assert.equal(tunnelMode(), 'named', '命名模式持久化');
   assert.equal(setTunnelMode('quick'), 'quick', '切回快速隧道');
   assert.equal(tunnelMode(), 'quick', '快速模式持久化');
-  assert.throws(() => setTunnelMode('other'), /quick 或 named/, '非法模式拒绝');
+  assert.equal(setTunnelMode('self'), 'self', '切换自建中转');
+  assert.equal(tunnelMode(), 'self', '自建中转持久化');
+  assert.equal(setTunnelMode('quick'), 'quick', '切回快速隧道');
+  assert.throws(() => setTunnelMode('other'), /quick、named 或 self/, '非法模式拒绝');
 }));
 
 test('Tunnel Token（issue #66）：设置/清除持久化；过短/非法字符拒绝', () => withHome(async () => {
@@ -229,4 +232,56 @@ test('cloudflared 路径（issue #45）：默认空、可设可清', async () =>
   assert.equal(cloudflaredPath(), '', '清除后回到默认');
   // 空格 trim
   assert.equal(setCloudflaredPath('  /opt/cf/cloudflared  '), '/opt/cf/cloudflared', '自动 trim');
+}));
+
+// ---------- 自建中转配置（self 模式） ----------
+
+test('自建中转地址：默认空，http(s)→ws(s)，缺路径补 /_relay/connect，非法拒绝', () => withHome(async () => {
+  const { relayUrl, setRelayUrl } = await import('../lib/settings.mjs');
+  assert.equal(relayUrl(), '', '默认未配置');
+
+  assert.equal(setRelayUrl('wss://pocket.example.com/_relay/connect'), 'wss://pocket.example.com/_relay/connect', 'wss 直接可用');
+  assert.equal(relayUrl(), 'wss://pocket.example.com/_relay/connect', '持久化生效');
+
+  assert.equal(setRelayUrl('https://pocket.example.com'), 'wss://pocket.example.com/_relay/connect',
+    'https 自动转 wss 并补默认路径（用户只填域名也能用）');
+  assert.equal(setRelayUrl('http://localhost:8791'), 'ws://localhost:8791/_relay/connect',
+    '本机联调用 http（证书不存在时）允许 localhost');
+
+  assert.throws(() => setRelayUrl('ftp://pocket.example.com'), /只支持 wss|must be ws/, '非 ws(s) 拒绝');
+  assert.throws(() => setRelayUrl('https://192.168.1.10'), /公网域名|must be a domain/, 'IP 字面量拒绝（写错内网地址时报清楚）');
+  assert.throws(() => setRelayUrl('not a url'), /格式不对|invalid relay url/, '乱填拒绝');
+  assert.equal(relayUrl(), 'ws://localhost:8791/_relay/connect', '非法输入不覆盖原值');
+
+  assert.equal(setRelayUrl(''), '', '空字符串清除');
+  assert.equal(relayUrl(), '', '清除后回到未配置');
+}));
+
+test('自建中转密钥：≥32 字符、不能含空白；删除后读空', () => withHome(async () => {
+  const { relaySecret, setRelaySecret, settingsPath } = await import('../lib/settings.mjs');
+  assert.equal(relaySecret(), '', '默认未配置');
+
+  const secret = 'k'.repeat(48);
+  assert.equal(setRelaySecret(secret), secret, '合法密钥生效');
+  assert.equal(relaySecret(), secret, '持久化生效');
+  assert.equal(JSON.parse(readFileSync(settingsPath(), 'utf8')).relaySecret, secret, '落盘字段正确');
+
+  assert.throws(() => setRelaySecret('short'), /至少 32|at least 32/, '过短拒绝');
+  assert.throws(() => setRelaySecret(`${'k'.repeat(40)} with space`), /至少 32|at least 32/, '含空白拒绝');
+  assert.equal(relaySecret(), secret, '非法输入不覆盖原值');
+
+  assert.equal(setRelaySecret(''), '', '空字符串清除');
+  assert.equal(relaySecret(), '', '清除后回到未配置');
+}));
+
+test('自建中转实例 id：首次自动生成并固定（首次连上后不能变，否则中转侧会当成新设备）', () => withHome(async () => {
+  const { relayInstanceId, settingsPath } = await import('../lib/settings.mjs');
+  const first = relayInstanceId();
+  assert.match(first, /^[0-9a-f]{24}$/, '生成 24 位十六进制');
+  assert.equal(relayInstanceId(), first, '同进程内稳定');
+  assert.equal(JSON.parse(readFileSync(settingsPath(), 'utf8')).relayInstanceId, first, '写进 settings.json');
+
+  // 换一个"进程"读同一份 settings：必须拿到同一个 id
+  const mod = await import(`../lib/settings.mjs?reload=${Date.now()}`);
+  assert.equal(mod.relayInstanceId(), first, '重新加载模块后仍是同一个 id');
 }));

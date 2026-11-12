@@ -508,9 +508,11 @@ fn control_bar(
         (format!("内网 {} ms", active_status.lan_ms), ACCENT)
     };
 
+    // 窄屏上「内网 16 ms」会被挤成两行：胶囊一律不折行，宁可让左侧机器名先省略
     let chip = format!(
         "display:inline-flex;align-items:center;gap:4px;padding:3px 9px;border-radius:999px;\
-background:var(--bar-wash);color:{now_color};font-size:11px;line-height:1.4;letter-spacing:.01em"
+background:var(--bar-wash);color:{now_color};font-size:11px;line-height:1.4;letter-spacing:.01em;\
+white-space:nowrap;flex:0 0 auto"
     );
 
     // 顶上两条线都测出来就都亮出来：当前走的那条用强调色，另一条用暗色，一眼看出还有备线
@@ -574,7 +576,7 @@ box-shadow:0 12px 32px rgba(0,0,0,.38)"
 
     let html = format!(
         "<div style=\"display:flex;align-items:center;gap:8px;min-width:0;flex:1\">\
-<span style=\"overflow:hidden;text-overflow:ellipsis;white-space:nowrap;font-weight:600;font-size:13px;color:{FG}\">{name}</span>\
+<span style=\"overflow:hidden;text-overflow:ellipsis;white-space:nowrap;min-width:0;font-weight:600;font-size:13px;color:{FG}\">{name}</span>\
 {chips}</div>\
 <details style=\"position:relative\">\
 <summary style=\"cursor:pointer;list-style:none;display:inline-flex;align-items:center;gap:5px;\

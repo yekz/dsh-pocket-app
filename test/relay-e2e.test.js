@@ -121,8 +121,6 @@ function createUpstream() {
 }
 
 test('自建中转端到端：HTTP / WS / 背压 / 认证边界', async (t) => {
-  const mark = (m) => process.stderr.write(`[e2e] ${m}\n`);
-  mark('begin');
   const [busyPort, controlPort, upstreamPort] = await Promise.all([freePort(), freePort(), freePort()]);
   const upstream = createUpstream();
   await new Promise((r) => upstream.server.listen(upstreamPort, '127.0.0.1', r));
@@ -143,17 +141,23 @@ test('自建中转端到端：HTTP / WS / 背压 / 认证边界', async (t) => {
   child.stdout.on('data', (d) => relayLog.push(d.toString()));
   child.stderr.on('data', (d) => relayLog.push(d.toString()));
 
-  const cleanup = [];
+  const tunnels = [];
   t.after(async () => {
-    for (const fn of cleanup.reverse()) {
-      try { await fn(); } catch { /* 忽略 */ }
+    for (const t2 of tunnels) {
+      try { t2.kill(); } catch { /* 忽略 */ }
     }
     child.kill('SIGTERM');
+    // 假上游上可能还挂着 keep-alive 连接，不等它自然关闭，直接掐断
+    upstream.wss.clients.forEach((c) => { try { c.terminate(); } catch { /* 忽略 */ } });
     upstream.wss.close();
-    await new Promise((r) => upstream.server.close(r));
+    upstream.server.closeAllConnections?.();
+    await Promise.race([
+      new Promise((r) => upstream.server.close(r)),
+      delay(1000),
+    ]);
+    if (child.exitCode === null) child.kill('SIGKILL');
   });
 
-  mark('step 1');
   // 1) 没有隧道时：503 + 明确文案（手机端能看懂）
   await waitForHealth(busyPort);
   const noTunnel = await request(busyPort, { path: '/' });
@@ -161,7 +165,6 @@ test('自建中转端到端：HTTP / WS / 背压 / 认证边界', async (t) => {
   assert.match(noTunnel.body.toString('utf8'), /未连接|no device is connected/);
   assert.equal(noTunnel.headers['retry-after'], '5');
 
-  mark('step 2');
   // 2) 错误密钥：客户端必须被明确拒绝，而不是挂住
   await assert.rejects(
     () => startRelayTunnel({
@@ -174,7 +177,6 @@ test('自建中转端到端：HTTP / WS / 背压 / 认证边界', async (t) => {
     (err) => /1008|被拒绝|relay closed/.test(err.message),
   );
 
-  mark('step 3');
   // 3) 正确密钥：隧道建立
   const tunnel = await startRelayTunnel({
     url: `ws://127.0.0.1:${controlPort}/_relay/connect`,
@@ -183,7 +185,7 @@ test('自建中转端到端：HTTP / WS / 背压 / 认证边界', async (t) => {
     port: upstreamPort,
     hostname: PUBLIC_HOST,
   });
-  cleanup.push(() => tunnel.kill());
+  tunnels.push(tunnel);
   assert.equal(tunnel.url, `https://${PUBLIC_HOST}`);
 
   const health = await waitForHealth(busyPort);
@@ -191,7 +193,6 @@ test('自建中转端到端：HTTP / WS / 背压 / 认证边界', async (t) => {
   assert.equal(health.tunnels.length, 1);
   assert.equal(health.tunnels[0].instanceId, 'e2e-instance');
 
-  mark('step 4');
   // 4) 普通 GET：Host 被强制成公网域名，客户端伪造的 Head 被丢掉
   const get = await request(busyPort, {
     path: '/hello?x=1',
@@ -208,7 +209,6 @@ test('自建中转端到端：HTTP / WS / 背压 / 认证边界', async (t) => {
   // 上游下发的 set-cookie 必须原样到达浏览器（审计 F7）
   assert.deepEqual(get.headers['set-cookie'], ['a=1; Path=/']);
 
-  mark('step 5');
   // 5) POST 正文：1MB 随机数据要一字节不差
   const body = Buffer.alloc(1024 * 1024, 0x41);
   const posted = await request(busyPort, {
@@ -220,7 +220,6 @@ test('自建中转端到端：HTTP / WS / 背压 / 认证边界', async (t) => {
   assert.equal(posted.status, 200);
   assert.equal(JSON.parse(posted.body.toString('utf8')).bodyLength, body.length);
 
-  mark('step 6');
   // 6) 大响应：2MB 分块穿过隧道后仍然完整
   const big = await request(busyPort, { path: '/big?n=2097152' });
   assert.equal(big.status, 200);
@@ -229,19 +228,16 @@ test('自建中转端到端：HTTP / WS / 背压 / 认证边界', async (t) => {
     assert.equal(big.body[i], i % 251, `偏移 ${i} 处的字节被改动了`);
   }
 
-  mark('step 7');
   // 7) SSE：分两次下发的内容必须都能到，且不被缓冲吞掉
   const sse = await request(busyPort, { path: '/sse' });
   assert.equal(sse.status, 200);
   assert.match(sse.body.toString('utf8'), /data: one[\s\S]*data: two/);
 
-  mark('step 8');
   // 8) 方法白名单：TRACE 直接 405，不进隧道
   const trace = await request(busyPort, { method: 'TRACE', path: '/' });
   assert.equal(trace.status, 405);
   assert.match(trace.headers.allow ?? '', /GET/);
 
-  mark('step 9');
   // 9) 并发 8 条请求互不串流
   const many = await Promise.all(
     Array.from({ length: 8 }, (_, i) => request(busyPort, { path: `/c/${i}` })),
@@ -251,10 +247,8 @@ test('自建中转端到端：HTTP / WS / 背压 / 认证边界', async (t) => {
     assert.equal(JSON.parse(res.body.toString('utf8')).url, `/c/${i}`);
   });
 
-  mark('step 10');
   // 10) WebSocket：文本与二进制都要双向透传
   const ws = new WebSocket(`ws://127.0.0.1:${busyPort}/ws`);
-  cleanup.push(() => { try { ws.terminate(); } catch { /* 忽略 */ } });
   await new Promise((resolve, reject) => {
     ws.once('open', resolve);
     ws.once('error', reject);
@@ -277,14 +271,12 @@ test('自建中转端到端：HTTP / WS / 背压 / 认证边界', async (t) => {
   assert.equal(binaryReply.isBinary, true);
   assert.deepEqual(Buffer.from(binaryReply.data), binaryPayload);
 
-  mark('step 11');
   // 11) 浏览器关掉 WS 后，隧道的流表要清空（不能泄漏）
   ws.close();
   await delay(200);
   const after = await waitForHealth(busyPort);
   assert.equal(after.tunnels[0].streams, 0);
 
-  mark('step 12');
   // 12) 顶替：同 instanceId 再注册一次，旧连接必须收到 1012 并被替换
   const exits = [];
   tunnel.onExit((code) => exits.push(code));
@@ -295,7 +287,7 @@ test('自建中转端到端：HTTP / WS / 背压 / 认证边界', async (t) => {
     port: upstreamPort,
     hostname: PUBLIC_HOST,
   });
-  cleanup.push(() => second.kill());
+  tunnels.push(second);
   await delay(300);
   assert.ok(exits.length >= 1, '被顶替的旧隧道应当收到退出通知');
   assert.equal(exits[0], 1012);
@@ -304,7 +296,6 @@ test('自建中转端到端：HTTP / WS / 背压 / 认证边界', async (t) => {
   assert.equal(replaced.status, 200);
   assert.equal(JSON.parse(replaced.body.toString('utf8')).url, '/after-replace');
 
-  mark('all assertions done');
-  // 出错时把 relay 日志带上，方便定位
   assert.ok(relayLog.length > 0, 'relay 应该有启动日志');
+  assert.ok(relayLog.some((line) => line.includes('tunnel registered')), 'relay 日志里应能看到隧道注册');
 });
