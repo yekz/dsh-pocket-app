@@ -122,3 +122,35 @@ node --test --test-timeout=40000 test/relay-e2e.test.js
 RELAY_BIND=127.0.0.1 RELAY_PUBLIC_HOST=localhost RELAY_SECRET=$(printf 'k%.0s' {1..48}) \
   node server/relay.mjs
 ```
+
+## 和分发站共用同一个域名时
+
+如果这台服务器上 `dsh-pocket.chonghuo.vip` 已经被「APK / update.json 分发站」占着 443
+（`root /www/wwwroot/dsh-pocket/public`），**不要**再另建一个 `server_name` 相同的
+conf 文件（nginx 同一端口不允许同名 server）。做法是把 `nginx-pocket.conf` 里那个
+`listen 8443 ssl http2` 的 server 块**并进分发站那份配置**，并注意两点：
+
+- `map` / `log_format` / `proxy_cache_path` 是 http 上下文，放在文件顶部即可（conf.d 被 include 在 http 里）
+- `proxy_cache_path` 的目录要让 worker 用户（常见是 `nginx`）可写
+
+本仓库这套已经在线上这样跑：`/www/wwwroot/dsh-pocket/deploy/nginx.conf`（= 分发站 vhost + 8443 中转块），
+改完执行服务器上那个只允许该项目的免密钩子 `sudo dsh-pocket-deploy-nginx` 即 reload，
+443 的分发站完全不受影响。
+
+另外：上游对静态资源给的是 `Cache-Control: no-cache` + `Set-Cookie`，nginx 默认因此
+拒绝缓存（每个请求都回源）。中转的 assets/plugins location 里必须加
+
+    proxy_ignore_headers Cache-Control Expires Set-Cookie Vary;
+
+才会真的命中缓存（观察响应头 `x-relay-cache: HIT`）。
+
+## 没有 root 时的持久化
+
+拿不到 root（装不了 systemd unit）也能跑：用运行用户的 crontab
+
+    @reboot /bin/bash /www/wwwroot/dsh-pocket/relay/start.sh >> /www/wwwroot/dsh-pocket/relay/relay.log 2>&1
+    */5 * * * * pgrep -f 'server/relay.mjs' >/dev/null || /bin/bash /www/wwwroot/dsh-pocket/relay/start.sh >> /www/wwwroot/dsh-pocket/relay/relay.log 2>&1
+
+注意 `pgrep -f` 的匹配串要和进程 args 一致（`start.sh` 里是 `cd` 到 relay 目录再
+`exec node server/relay.mjs`，所以进程 args 是 `server/relay.mjs`，写成带目录前缀的
+`relay/server/relay.mjs` 会永远匹配不到，每 5 分钟白起一个进程）。
