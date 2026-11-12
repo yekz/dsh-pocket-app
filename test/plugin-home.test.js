@@ -6,6 +6,7 @@ import { join } from 'node:path';
 import { setTimeout } from 'node:timers/promises';
 import { apply } from '../lib/index.js';
 import { POCKET_ENDPOINTS } from '../client/api.js';
+import { setRelayUrl, setRelaySecret } from '../lib/settings.mjs';
 
 async function waitFor(check, message) {
   for (let i = 0; i < 100; i++) {
@@ -51,6 +52,9 @@ async function fixture(t) {
       }),
       effect: (callback) => { cleanup = callback(); },
     };
+    // 公网访问只走自建中转：先写好中转地址与密钥，self 模式才起得来
+    setRelayUrl('wss://relay.test/_relay/connect');
+    setRelaySecret('relay-secret-' + 'x'.repeat(24));
     // Keep the real entry, service, RPC and filesystem. Only the network/process
     // boundaries are replaced; no service or persistence home is injected by default.
     apply(ctx, {}, {
@@ -59,6 +63,11 @@ async function fixture(t) {
       startTunnel: async () => {
         starts += 1;
         return { url: 'https://example.trycloudflare.com', kill() {} };
+      },
+      // 公网只走自建中转：把出站长连接换成假的，测试不真的连服务器
+      startRelayTunnel: async () => {
+        starts += 1;
+        return { url: 'https://device.relay.test', kill() {}, onExit() {} };
       },
       lanIPv4: () => '192.168.1.2',
       lanCandidates: async () => ['192.168.1.2'],

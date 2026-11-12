@@ -131,14 +131,16 @@ if (existsSync(dirname(mainActivityPath))) {
 import android.content.pm.PackageManager
 import android.os.Build
 import android.os.Bundle
-import androidx.activity.enableEdgeToEdge
 import androidx.core.app.ActivityCompat
 import androidx.core.content.ContextCompat
+import androidx.core.view.WindowCompat
 
 class MainActivity : TauriActivity() {
   override fun onCreate(savedInstanceState: Bundle?) {
-    enableEdgeToEdge()
     super.onCreate(savedInstanceState)
+    // 内容区不铺到系统栏下面：否则页面从屏幕最顶端开始画，左上角的侧边栏按钮
+    // 会被状态栏的时间/信号压住，既看不见也点不到。让系统让出状态栏高度即可。
+    WindowCompat.setDecorFitsSystemWindows(window, true)
     requestLocalNetworkPermission()
   }
 

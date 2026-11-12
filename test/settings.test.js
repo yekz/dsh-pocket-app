@@ -125,16 +125,14 @@ test('setCustomPin / rotateAccessToken（issue #33）：8–64 位字母数字�
 
 // ---------- 命名隧道配置（issue #66：固定公网域名） ----------
 
-test('隧道模式（issue #66）：默认 quick，可切 named/quick，非法值拒绝', () => withHome(async () => {
+test('隧道模式：Cloudflare 通路关闭后只有自建中转（旧值自动归一）', () => withHome(async () => {
   const { tunnelMode, setTunnelMode } = await import('../lib/settings.mjs');
-  assert.equal(tunnelMode(), 'quick', '默认快速隧道');
-  assert.equal(setTunnelMode('named'), 'named', '切换命名隧道');
-  assert.equal(tunnelMode(), 'named', '命名模式持久化');
-  assert.equal(setTunnelMode('quick'), 'quick', '切回快速隧道');
-  assert.equal(tunnelMode(), 'quick', '快速模式持久化');
-  assert.equal(setTunnelMode('self'), 'self', '切换自建中转');
-  assert.equal(tunnelMode(), 'self', '自建中转持久化');
-  assert.equal(setTunnelMode('quick'), 'quick', '切回快速隧道');
+  assert.equal(tunnelMode(), 'self', '默认就是自建中转');
+  assert.equal(setTunnelMode('named'), 'self', '选命名隧道也落到自建中转');
+  assert.equal(tunnelMode(), 'self', '命名值读出仍是自建中转');
+  assert.equal(setTunnelMode('quick'), 'self', '选随机域名也落到自建中转');
+  assert.equal(tunnelMode(), 'self', '随机域名值读出仍是自建中转');
+  assert.equal(setTunnelMode('self'), 'self', '自建中转');
   assert.throws(() => setTunnelMode('other'), /quick、named 或 self/, '非法模式拒绝');
 }));
 
@@ -194,7 +192,7 @@ test('恢复出厂设置：清空全部设置 + 重设随机密码（开关回�
   assert.equal(settings.lanAuthEnabled(), true, '访问密码恢复默认开');
   assert.equal(settings.mobileRightbarEnabled(), true, '手机端右边栏恢复默认开');
   assert.equal(settings.lanIpOverride(), '', '局域网地址恢复自动');
-  assert.equal(settings.tunnelMode(), 'quick', '公网模式恢复随机域名');
+  assert.equal(settings.tunnelMode(), 'self', '公网模式恢复自建中转');
   assert.equal(settings.tunnelToken(), '', 'Tunnel Token 已清空');
   assert.equal(settings.tunnelHostname(), '', '固定域名已清空');
   assert.equal(settings.pinCustom('public'), false, '公网自定义标记已清除');

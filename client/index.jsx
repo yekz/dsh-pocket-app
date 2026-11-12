@@ -367,8 +367,9 @@ function PocketSettingsTab({ rpcCall, t }) {
   const tunnelStateDetail = tunnelState?.detail ?? '';
   const tunnelStateStarted = tunnelState?.startedAt ?? null;
   // 公网模式视图（issue #66）：{ mode, hostname, tokenSet }
+  // Cloudflare 通路已关闭，公网访问只走自建中转（见 lib/settings.mjs tunnelMode）
   const tunnelModeView = status?.tunnelConfig
-    ?? { mode: 'quick', hostname: '', tokenSet: false, relayUrl: '', relaySecretSet: false };
+    ?? { mode: 'self', hostname: '', tokenSet: false, relayUrl: '', relaySecretSet: false };
   const namedMode = tunnelModeView.mode === 'named';
   const selfMode = tunnelModeView.mode === 'self';
   // 模式按钮选中态高亮：该模式本身，或正在编辑该模式的配置，都视为「选中」
@@ -636,9 +637,8 @@ function PocketSettingsTab({ rpcCall, t }) {
           // 地址模式行（随机/固定；固定域名选中或编辑时高亮）
           row(t('modeLabel'),
             h('span', { style: { display: 'inline-flex', gap: 6, flexWrap: 'wrap' } },
-              h('button', { style: modeBtnStyle(quickActive), onClick: switchToQuickMode }, t('modeQuick')),
-              h('button', { style: modeBtnStyle(namedActive), onClick: toggleNamedEditor }, t('modeNamed')),
-              h('button', { style: modeBtnStyle(selfActive), onClick: toggleRelayEditor }, t('modeSelf')),
+              // 只有自建中转这一条路：Cloudflare（随机域名 / 固定域名）通路已关闭
+              h('button', { style: modeBtnStyle(true), onClick: toggleRelayEditor }, t('modeSelf')),
             ),
             h('div', { style: { marginTop: 6 } },
               // 刚保存固定域名但当前连接仍是随机域名：需关闭后重新开启才生效

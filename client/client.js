@@ -1067,6 +1067,39 @@ var MOBILE_CSS = `
     box-shadow: 0 -4px 28px rgba(0, 0, 0, .18) !important;
   }
 
+  /* --- \u4F1A\u8BDD\u5934\u7684\u884C\u6570\u9489\u6B7B ---
+     Android WebView \u4E0A\uFF08\u5C24\u5176 targetSdk 37 \u7684\u90A3\u6279\uFF09header \u4F1A\u6309\u5355\u5217\u6392\uFF1AheaderLeading
+     \u81EA\u5DF1\u5360\u7B2C\u4E00\u884C\u3001\u6807\u9898\u6389\u5230\u7B2C\u4E8C\u884C\uFF0C\u770B\u8D77\u6765\u5C31\u662F\u300C\u9876\u680F\u6362\u884C\u300D\u3002\u8FD9\u91CC\u4E0D\u518D\u4F9D\u8D56\u5E73\u53F0\u7B97\u51FA\u6765\u7684
+     grid\uFF0C\u76F4\u63A5\u628A\u5217\u6570\u548C\u884C\u53F7\u9489\u4F4F\uFF1A\u6807\u9898\u884C\u6C38\u8FDC\u5728 1 \u884C\u3001tab \u6C38\u8FDC\u5728 2 \u884C\u3001leading \u4E0D\u5360\u4F4D
+     \uFF08\u4FA7\u8FB9\u680F\u6309\u94AE\u672C\u6765\u5C31\u662F\u7EDD\u5BF9\u5B9A\u4F4D\u7684\uFF09\u3002
+     headerLeading \u8BA9\u51FA\u4F4D\u7F6E\u540E\uFF0C\u6807\u9898\u5DE6\u4FA7\u7559 36px \u7ED9\u90A3\u4E2A\u6309\u94AE\uFF0C\u522B\u538B\u5728\u4E00\u8D77\u3002 */
+  [data-mobile-nav="frame"] [data-phase] header {
+    grid-template-columns: minmax(0, 1fr) !important;
+    grid-template-rows: auto auto !important;
+    align-items: center !important;
+    padding: calc(6px + env(safe-area-inset-top, 0px)) 10px 0 !important;
+  }
+  [data-mobile-nav="frame"] [data-phase] header > [class$="_headerLeading"] {
+    display: none !important;
+  }
+  [data-mobile-nav="frame"] [data-phase] header [class$="_titleRow"] {
+    grid-column: 1 !important;
+    grid-row: 1 !important;
+    width: auto !important;
+    box-sizing: border-box !important;
+    padding-left: 36px !important;
+    padding-right: 4px !important;
+    min-width: 0 !important;
+  }
+  [data-mobile-nav="frame"] [data-phase] header [class$="_tabs"] {
+    grid-column: 1 !important;
+    grid-row: 2 !important;
+    min-width: 0 !important;
+  }
+  [data-mobile-nav="frame"] [data-phase] header [class$="_crumbs"] {
+    max-width: 100% !important;
+  }
+
   /* --- Session header on mobile ---
      Layout goal: [toggle] [session title] [mode badge] in a row. The optional
      rightbar entry uses the shell's stable header-corner hook. */
@@ -1111,9 +1144,9 @@ var MOBILE_CSS = `
      is position:relative; the data-slot wrappers are display:contents). */
   [data-mobile-nav="toggle"] {
     position: absolute !important;
-    left: 8px !important;
-    top: 12px !important;
-    z-index: 2 !important;
+    left: 6px !important;
+    top: calc(6px + env(safe-area-inset-top, 0px)) !important;
+    z-index: 3 !important;
   }
   /* The Files action sits at the FAR RIGHT of the header so it reads as a
      distinct control from the directory toggle on the left (which opens
@@ -2596,7 +2629,7 @@ function PocketSettingsTab({ rpcCall, t }) {
   const tunnelStarting = ["downloading", "starting", "registering"].includes(tunnelPhase);
   const tunnelStateDetail = tunnelState?.detail ?? "";
   const tunnelStateStarted = tunnelState?.startedAt ?? null;
-  const tunnelModeView = status?.tunnelConfig ?? { mode: "quick", hostname: "", tokenSet: false, relayUrl: "", relaySecretSet: false };
+  const tunnelModeView = status?.tunnelConfig ?? { mode: "self", hostname: "", tokenSet: false, relayUrl: "", relaySecretSet: false };
   const namedMode = tunnelModeView.mode === "named";
   const selfMode = tunnelModeView.mode === "self";
   const namedActive = namedMode || tunnelCfg !== null;
@@ -2910,9 +2943,8 @@ function PocketSettingsTab({ rpcCall, t }) {
           (0, import_react2.createElement)(
             "span",
             { style: { display: "inline-flex", gap: 6, flexWrap: "wrap" } },
-            (0, import_react2.createElement)("button", { style: modeBtnStyle(quickActive), onClick: switchToQuickMode }, t("modeQuick")),
-            (0, import_react2.createElement)("button", { style: modeBtnStyle(namedActive), onClick: toggleNamedEditor }, t("modeNamed")),
-            (0, import_react2.createElement)("button", { style: modeBtnStyle(selfActive), onClick: toggleRelayEditor }, t("modeSelf"))
+            // 只有自建中转这一条路：Cloudflare（随机域名 / 固定域名）通路已关闭
+            (0, import_react2.createElement)("button", { style: modeBtnStyle(true), onClick: toggleRelayEditor }, t("modeSelf"))
           ),
           (0, import_react2.createElement)(
             "div",

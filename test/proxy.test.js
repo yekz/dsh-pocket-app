@@ -1534,3 +1534,45 @@ test('握手过渡页：首次落地带回同源第二跳，第二跳之后能�
     await new Promise((r) => up.close(r));
   }
 });
+
+test('上游 401：丢掉过期的 dsh-auth cookie，补 launch token 重试一次', async () => {
+  // 上游行为模拟 dsh web：query 里有正确 token → 303 + 新 cookie；否则 401 文本
+  const up = createServer((req, res) => {
+    const url = new URL(req.url, 'http://up.invalid');
+    if (url.searchParams.get('token') === 'LAUNCH') {
+      res.writeHead(303, {
+        location: '/',
+        'set-cookie': 'dsh-auth-x=v1.fresh; Path=/; HttpOnly',
+        'content-type': 'text/html; charset=utf-8',
+      });
+      res.end('<p>redirecting</p>');
+      return;
+    }
+    res.writeHead(401, { 'content-type': 'text/html; charset=utf-8' });
+    res.end('<pre>dsh web authentication required; reopen the URL printed by dsh web.</pre>');
+  });
+  await new Promise((r) => up.listen(0, '127.0.0.1', r));
+
+  const proxy = await createPocketProxy({
+    port: 0,
+    host: '127.0.0.1',
+    upstream: { host: '127.0.0.1', port: up.address().port },
+    launchToken: () => 'LAUNCH',
+  });
+
+  try {
+    // 带着过期的 dsh-auth cookie（模拟 DSH 重启后 launch token 变了）
+    const res = await fetch(`http://127.0.0.1:${proxy.port}/`, {
+      headers: { Accept: 'text/html', Cookie: 'dsh-auth-x=v1.stale' },
+      redirect: 'manual',
+    });
+    assert.equal(res.status, 200, '不再把 401 文本交给用户');
+    assert.equal(res.headers.get('x-dsh-pocket-handshake'), 'transition', '重试成功后给过渡页');
+    const html = await res.text();
+    assert.match(html, /meta http-equiv="refresh"/, '过渡页负责跳到干净路径');
+    assert.match(String(res.headers.get('set-cookie') ?? ''), /dsh-auth-x=v1\.fresh/, '上游新 cookie 必须透传');
+  } finally {
+    await proxy.close();
+    await new Promise((r) => up.close(r));
+  }
+});

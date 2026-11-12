@@ -435,6 +435,39 @@ export const MOBILE_CSS = `
     box-shadow: 0 -4px 28px rgba(0, 0, 0, .18) !important;
   }
 
+  /* --- 会话头的行数钉死 ---
+     Android WebView 上（尤其 targetSdk 37 的那批）header 会按单列排：headerLeading
+     自己占第一行、标题掉到第二行，看起来就是「顶栏换行」。这里不再依赖平台算出来的
+     grid，直接把列数和行号钉住：标题行永远在 1 行、tab 永远在 2 行、leading 不占位
+     （侧边栏按钮本来就是绝对定位的）。
+     headerLeading 让出位置后，标题左侧留 36px 给那个按钮，别压在一起。 */
+  [data-mobile-nav="frame"] [data-phase] header {
+    grid-template-columns: minmax(0, 1fr) !important;
+    grid-template-rows: auto auto !important;
+    align-items: center !important;
+    padding: calc(6px + env(safe-area-inset-top, 0px)) 10px 0 !important;
+  }
+  [data-mobile-nav="frame"] [data-phase] header > [class$="_headerLeading"] {
+    display: none !important;
+  }
+  [data-mobile-nav="frame"] [data-phase] header [class$="_titleRow"] {
+    grid-column: 1 !important;
+    grid-row: 1 !important;
+    width: auto !important;
+    box-sizing: border-box !important;
+    padding-left: 36px !important;
+    padding-right: 4px !important;
+    min-width: 0 !important;
+  }
+  [data-mobile-nav="frame"] [data-phase] header [class$="_tabs"] {
+    grid-column: 1 !important;
+    grid-row: 2 !important;
+    min-width: 0 !important;
+  }
+  [data-mobile-nav="frame"] [data-phase] header [class$="_crumbs"] {
+    max-width: 100% !important;
+  }
+
   /* --- Session header on mobile ---
      Layout goal: [toggle] [session title] [mode badge] in a row. The optional
      rightbar entry uses the shell's stable header-corner hook. */
@@ -479,9 +512,9 @@ export const MOBILE_CSS = `
      is position:relative; the data-slot wrappers are display:contents). */
   [data-mobile-nav="toggle"] {
     position: absolute !important;
-    left: 8px !important;
-    top: 12px !important;
-    z-index: 2 !important;
+    left: 6px !important;
+    top: calc(6px + env(safe-area-inset-top, 0px)) !important;
+    z-index: 3 !important;
   }
   /* The Files action sits at the FAR RIGHT of the header so it reads as a
      distinct control from the directory toggle on the left (which opens

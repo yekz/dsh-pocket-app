@@ -805,27 +805,45 @@ fn control_bar(
             esc_html(&s.name)
         );
         // 桌面端：链接指向 App 内部伪协议，点它只做视图切换（不重新加载）；
-        // 移动端只有一个 webview，只能照旧导航过去。
-        let href = if cfg!(desktop) && !used.is_empty() {
+        // 移动端只有一个 webview，只能导航过去。
+        // 离线/没探测到的机器也给可点的链接——点了会重新探一次并说清原因，
+        // 比一个点不动的胶囊好（那看起来像界面卡死）。
+        let href = if cfg!(desktop) {
             Some(format!("dshpocket://switch?id={}", urlencode(&s.id)))
-        } else if used.is_empty() {
-            None
-        } else {
+        } else if !used.is_empty() {
             entry_url(s, used)
+        } else if !s.lan_url.trim().is_empty() {
+            entry_url(s, "lan")
+        } else if !s.wan_url.trim().is_empty() {
+            entry_url(s, "wan")
+        } else {
+            None
         };
-        // 当前这台不做链接：点它等于重新加载当前会话，没必要也不安全
+        // 当前这台带 data-cur，点击由脚本拦下（不靠渲染时判断，
+        // 免得状态没同步时点自己又重载一遍）
         match href {
-            Some(href) if !used.is_empty() && !current => pills.push_str(&format!(
-                "<a class=\"{class}\" href=\"{}\" title=\"{}\">{inner}</a>",
-                esc_attr(&href),
-                esc_attr(&s.name)
+            Some(href) => pills.push_str(&format!(
+                r#"<a class="{class}" data-cur="{cur}" href="{href}" title="{title}">{inner}</a>"#,
+                class = class,
+                cur = if current { 1 } else { 0 },
+                href = esc_attr(&href),
+                title = esc_attr(&s.name),
+                inner = inner,
             )),
-            _ => pills.push_str(&format!(
-                "<span class=\"pill {class}\" title=\"{}\">{inner}</span>",
-                esc_attr(&s.name)
+            None => pills.push_str(&format!(
+                r#"<span class="pill {class}" title="{title}">{inner}</span>"#,
+                class = class,
+                title = esc_attr(&s.name),
+                inner = inner,
             )),
         }
     }
+
+    // 右侧两个图标：菜单（展开/收起 DSH 自己的侧边栏）+ 设置。
+    // 手机上那个侧边栏按钮常常被状态栏压住点不到，这里给一个永远够得着的入口。
+    let menu = "<svg width=\"15\" height=\"15\" viewBox=\"0 0 24 24\" fill=\"none\" stroke=\"currentColor\" \
+stroke-width=\"1.7\" stroke-linecap=\"round\" stroke-linejoin=\"round\"><rect x=\"3\" y=\"4\" width=\"18\" height=\"16\" \
+rx=\"2\"/><path d=\"M9 4v16\"/></svg>";
 
     // 右侧只留一个设置图标：电脑列表 / 添加 / 改端口 / PIN 全在那一页
     let gear = "<svg width=\"15\" height=\"15\" viewBox=\"0 0 24 24\" fill=\"none\" stroke=\"currentColor\" \
@@ -841,10 +859,12 @@ stroke-width=\"1.7\" stroke-linecap=\"round\" stroke-linejoin=\"round\"><circle 
     let gear_href = if cfg!(desktop) { "dshpocket://list".to_string() } else { origin.to_string() };
     let html = format!(
         "<div class=\"pp\">{pills}</div>\
+<button class=\"gear\" id=\"__pocket_menu\" type=\"button\" title=\"侧边栏\" aria-label=\"侧边栏\">{menu}</button>\
 <a class=\"gear\" href=\"{origin}\" title=\"电脑列表与设置\" aria-label=\"设置\">{gear}</a>",
         pills = pills,
         origin = esc_attr(&gear_href),
         gear = gear,
+        menu = menu,
     );
 
     let html_lit = serde_json::to_string(&html).unwrap_or_else(|_| "''".into());
@@ -862,18 +882,25 @@ body{{padding-bottom:'+bar+' !important;box-sizing:border-box !important}}\
 #__pocket_bar .pp{{display:flex;align-items:center;gap:8px;min-width:0;flex:1 1 auto;overflow-x:auto;overflow-y:hidden;scrollbar-width:none;-webkit-overflow-scrolling:touch}}\
 #__pocket_bar .pp::-webkit-scrollbar{{display:none}}\
 #__pocket_bar .pp a,#__pocket_bar .pp .pill{{flex:0 0 auto;display:inline-flex;align-items:center;gap:5px;padding:1px 8px;border-radius:999px;border:1px solid var(--bar-line);color:var(--bar-ink);text-decoration:none;font-size:11px;line-height:1.5;white-space:nowrap}}\
-#__pocket_bar .pp .cur{{background:var(--bar-current);font-weight:600}}\
+#__pocket_bar .pp .cur{{background:var(--bar-current);font-weight:600}}\n#__pocket_bar .pp a[data-cur=\"1\"]{{cursor:default}}\
 #__pocket_bar .pp .nm{{max-width:7.5em;overflow:hidden;text-overflow:ellipsis;white-space:nowrap}}\
 #__pocket_bar .pp .dm{{color:var(--bar-dim)}}\
 #__pocket_bar .pp .pill{{opacity:.6}}\
-#__pocket_bar .gear{{flex:0 0 auto;display:inline-flex;align-items:center;justify-content:center;width:26px;height:26px;border-radius:8px;border:0;background:none;padding:0;color:var(--bar-dim);text-decoration:none}}';\
+#__pocket_bar .gear{{flex:0 0 auto;display:inline-flex;align-items:center;justify-content:center;width:26px;height:26px;border-radius:8px;border:0;background:none;padding:0;color:var(--bar-dim);text-decoration:none;cursor:pointer;-webkit-tap-highlight-color:transparent}}\n#__pocket_bar .gear:active{{color:var(--bar-ink)}}';\
 document.head.appendChild(style);\
 var host=document.createElement('div');host.id='__pocket_bar';\
 host.style.cssText='position:fixed;z-index:2147483647;left:0;right:0;bottom:0;box-sizing:border-box;\
 height:'+bar+';padding:0 10px env(safe-area-inset-bottom,0px);display:flex;align-items:center;gap:8px;\
 background:{BG};color:{FG};border-top:1px solid {LINE};backdrop-filter:blur(10px);\
 font:12px/1.3 -apple-system,BlinkMacSystemFont,\"Segoe UI\",system-ui,sans-serif';\
-host.innerHTML={html_lit};document.documentElement.appendChild(host);}})();",
+host.innerHTML={html_lit};document.documentElement.appendChild(host);\
+host.addEventListener('click',function(ev){{var a=ev.target&&ev.target.closest?ev.target.closest('a.pill'):null;if(a&&(a.getAttribute('data-cur')==='1'||a.getAttribute('href')===location.href)){{ev.preventDefault();}}}});\
+var mb=document.getElementById('__pocket_menu');\
+if(mb)mb.addEventListener('click',function(ev){{ev.preventDefault();\
+var t=document.querySelector('[data-mobile-nav=\"toggle\"]');\
+if(t&&typeof t.click==='function'){{t.click();return;}}\
+var f=document.querySelector('[data-mobile-nav=\"frame\"]')||document.querySelector('[data-sidebar-collapsed]');\
+if(f)f.toggleAttribute('data-sidebar-collapsed');}});}})();",
         BG = BG,
         FG = FG,
         LINE = LINE,
