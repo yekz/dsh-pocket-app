@@ -115,12 +115,16 @@ function createUpstream() {
   const upgrades = [];
   server.on('upgrade', (req) => upgrades.push({ url: req.url, headers: req.headers }));
   const wss = new WebSocketServer({ server });
+  // 记下上游收到的 WS 帧类型：文本帧必须是字符串，发 Buffer 会变成二进制帧，
+  // 真实 DSH gateway 会判 "invalid Remote stream frame" 并 close(4002)。
+  const upstreamTexts = [];
   wss.on('connection', (socket) => {
     socket.on('message', (data, isBinary) => {
+      if (!isBinary) upstreamTexts.push('text'); else upstreamTexts.push('binary');
       socket.send(isBinary ? data : `echo:${data.toString('utf8')}`, { binary: isBinary });
     });
   });
-  return { server, seen, wss, upgrades };
+  return { server, seen, wss, upgrades, upstreamTexts };
 }
 
 test('自建中转端到端：HTTP / WS / 背压 / 认证边界', async (t) => {
@@ -272,6 +276,22 @@ test('自建中转端到端：HTTP / WS / 背压 / 认证边界', async (t) => {
   });
   assert.equal(textReply.isBinary, false);
   assert.equal(textReply.data.toString('utf8'), 'echo:hi relay');
+  // 大消息不能被切片：一条 WS 消息超过 64KB 时，切片会把 JSON 拆成多帧，
+  // 对端解析失败直接 close(4002)，表现为「历史加载失败：invalid Remote stream frame」。
+  const bigText = 'x'.repeat(200_000);
+  const bigReply = await new Promise((resolve, reject) => {
+    ws.once('message', (data, isBinary) => resolve({ data, isBinary }));
+    ws.send(bigText);
+    setTimeout(() => reject(new Error('WS 大消息没有回音')), 8000).unref();
+  });
+  assert.equal(bigReply.isBinary, false);
+  assert.equal(bigReply.data.toString('utf8'), `echo:${bigText}`);
+
+  assert.deepEqual(
+    upstream.upstreamTexts,
+    ['text', 'text'],
+    'WS 文本帧必须以文本帧发给上游（发成二进制帧时网关会 close 4002，会话历史加载失败）',
+  );
 
   const binaryPayload = Buffer.from([1, 2, 3, 250, 251]);
   const binaryReply = await new Promise((resolve, reject) => {

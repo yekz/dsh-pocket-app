@@ -482,7 +482,9 @@ function onWsFrame(tunnel, id, payload, binary) {
   const s = tunnel.streams.get(id);
   if (!s || s.kind !== 'ws' || !s.browser) return;
   try {
-    s.browser.send(payload, { binary });
+    // 文本帧要发字符串：给浏览器发 Buffer 会变成二进制帧，
+    // 前端拿到 Blob/ArrayBuffer，判成 "invalid Remote stream frame" 后自己 close(4002)。
+    s.browser.send(binary ? payload : payload.toString('utf8'), { binary });
   } catch { /* 已关闭 */ }
 }
 
@@ -647,13 +649,14 @@ busy.on('upgrade', (req, socket, head) => {
       s.browser = browser;
       browser.on('message', (data, isBinary) => {
         const buf = Buffer.isBuffer(data) ? data : Buffer.from(String(data), 'utf8');
-        for (let off = 0; off < buf.length; off += UPSTREAM_BODY_CHUNK) {
-          tunnel.send(encodeFrame(
-            isBinary ? TYPE.WS_BINARY : TYPE.WS_TEXT,
-            id,
-            buf.subarray(off, off + UPSTREAM_BODY_CHUNK),
-          ));
+        // WS 消息必须整条转发：协议里 WS_TEXT/WS_BINARY 帧没有「续帧」语义，
+        // 按 64KB 切片会让对端把一条 JSON 当成多条消息（拆开就是非法 JSON），
+        // DSH 的历史快照很容易超过 64KB，表现为「历史加载失败：invalid Remote stream frame」。
+        if (buf.length > MAX_FRAME_BYTES) {
+          try { browser.close(1009, 'message too big'); } catch { /* 已关闭 */ }
+          return;
         }
+        tunnel.send(encodeFrame(isBinary ? TYPE.WS_BINARY : TYPE.WS_TEXT, id, buf));
       });
       browser.on('close', (code) => {
         if (s.done) return;
