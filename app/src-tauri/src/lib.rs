@@ -499,12 +499,18 @@ fn open_view(app: &AppHandle, shared: &Shared, id: &str, channel: &str, url: &st
         return Ok(());
     }
 
-    // 手机只有一个 webview：这里不发导航指令，而是把地址交回前端，由页面自己
-    // location.href 跳过去。之前在这里调 webview.navigate 并把错误吞进 logcat，
-    // 界面上的表现就是「显示已打开但没反应」。
+    // 手机只有一个 webview：优先由 Rust 直接导航（这是 0.2.x 一直可靠的那条路），
+    // 失败也不吞错误——把原因编进返回值，卡片上能直接看到。
     #[cfg(mobile)]
     {
-        let _ = (app, url);
+        let webview = app
+            .get_webview_window("main")
+            .or_else(|| app.webview_windows().values().next().cloned())
+            .ok_or_else(|| "找不到主窗口".to_string())?;
+        let target = Url::parse(url).map_err(|e| format!("地址不合法：{e}"))?;
+        webview
+            .navigate(target)
+            .map_err(|e| format!("导航失败：{e}"))?;
         return Ok(());
     }
 
@@ -951,6 +957,7 @@ stroke-width=\"1.7\" stroke-linecap=\"round\" stroke-linejoin=\"round\"><circle 
 /// 注入到远程页面的脚本（webview.eval 直接执行，所以这里就是普通 JS，不是字符串字面量）。
 const INJECT_JS: &str = r#"
 (function () {
+  try {
   if (document.getElementById('__pocket_bar')) return;
   var bar = 'calc(40px + env(safe-area-inset-bottom,0px))';
   var style = document.createElement('style');
@@ -1191,9 +1198,11 @@ const INJECT_JS: &str = r#"
     dccTimer = setTimeout(function () { dccTimer = null; syncCreditChip(); }, 400);
   }
   syncCreditChip();
-  if (window.MutationObserver) {
-    new MutationObserver(queueCreditChip).observe(document.body, { childList: true, subtree: true, characterData: true });
-  }
+  // 不要用 MutationObserver 盯整个 body：DSH 会话页有几千个节点、还在流式刷新，
+  // 每帧回调一次会把手机主线程拖死（用户报过「整个 app 卡死」）。定时轻量轮询足够。
+  setInterval(function () {
+    if (!document.hidden) queueCreditChip();
+  }, 2000);
 
   // 页面里的浮动调试按钮：手机会议页面没有 devtools，点它把本页结构快照弹出来
   var dbgBtn = document.getElementById('__pocket_dbgbtn');
@@ -1229,6 +1238,10 @@ const INJECT_JS: &str = r#"
       pw.dispatchEvent(new Event('input', { bubbles: true }));
       try { if (fm.requestSubmit) fm.requestSubmit(); else fm.submit(); } catch (e) {}
     }
+  }
+  } catch (e) {
+    // 底栏是锦上添花：任何异常都不该影响页面本身
+    if (window.console) console.warn('pocket bar failed', e);
   }
 })();
 "#;
