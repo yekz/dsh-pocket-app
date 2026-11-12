@@ -16,7 +16,7 @@
 //
 // 环境变量：
 //   RELAY_SECRET          隧道注册密钥（必填，≥32 字符）
-//   RELAY_PUBLIC_HOST     公网主机名（必填，如 pocket.mtj.chonghuo.vip），用于重建 Host
+//   RELAY_PUBLIC_HOST     公网主机名（必填，如 dsh-pocket.chonghuo.vip:8443），用于重建 Host
 //   RELAY_PORT_BUSY       业务口（默认 8790）
 //   RELAY_PORT_CONTROL    控制口（默认 8791）
 //   RELAY_BIND            绑定地址（默认 127.0.0.1，只允许 nginx 直连）
@@ -40,7 +40,17 @@ import {
 const BIND = process.env.RELAY_BIND || '127.0.0.1';
 const PORT_BUSY = Number(process.env.RELAY_PORT_BUSY || 8790);
 const PORT_CONTROL = Number(process.env.RELAY_PORT_CONTROL || 8791);
-const PUBLIC_HOST = String(process.env.RELAY_PUBLIC_HOST || '').trim().toLowerCase();
+const RAW_PUBLIC_HOST = String(process.env.RELAY_PUBLIC_HOST || '').trim().toLowerCase();
+const RAW_PUBLIC_PORT = String(process.env.RELAY_PUBLIC_PORT || '').trim();
+// RELAY_PUBLIC_HOST 可以写成 "域名" 或 "域名:端口"（同一域名下的非 443 端口部署，
+// 例如 dsh-pocket.chonghuo.vip:8443 —— 443 被管理后台占着时只能这么放）。
+const PUBLIC_HOST_MATCH = /^([a-z0-9.-]+)(?::(\d+))?$/.exec(RAW_PUBLIC_HOST);
+const PUBLIC_HOST = PUBLIC_HOST_MATCH ? PUBLIC_HOST_MATCH[1] : RAW_PUBLIC_HOST;
+const PUBLIC_PORT = (PUBLIC_HOST_MATCH && PUBLIC_HOST_MATCH[2]) || RAW_PUBLIC_PORT || '';
+// Host 头里带不带端口要跟浏览器一致（8443 时是 host:8443）
+const PUBLIC_AUTHORITY = PUBLIC_PORT && PUBLIC_PORT !== '443' ? `${PUBLIC_HOST}:${PUBLIC_PORT}` : PUBLIC_HOST;
+// 二维码/跳转里用的完整 origin
+const PUBLIC_ORIGIN = `https://${PUBLIC_AUTHORITY}`;
 const SECRET = String(process.env.RELAY_SECRET || '').trim();
 const MAX_UPLOAD = Number(process.env.RELAY_MAX_UPLOAD || 256 * 1024 * 1024);
 
@@ -189,7 +199,7 @@ function sanitizeInbound(raw, clientIp) {
     headers[key] = Array.isArray(value) ? value.join(', ') : String(value);
   }
   // F1：Host 由 relay 重建，浏览器给什么都不认
-  headers.host = PUBLIC_HOST;
+  headers.host = PUBLIC_AUTHORITY;
   // F2：真实客户端 IP 只认 nginx 写入的那一份，客户端自带的已被丢掉
   if (clientIp) headers['x-real-ip'] = clientIp;
   return { headers, hostile };
@@ -316,7 +326,7 @@ function onTunnelSocket(ws, ip) {
       }
       const instanceId = String(msg.instanceId ?? '').trim() || ip;
       const requested = typeof msg.publicUrl === 'string' ? msg.publicUrl.trim() : '';
-      const publicUrl = /^https?:\/\//i.test(requested) ? requested : `https://${PUBLIC_HOST}`;
+      const publicUrl = /^https?:\/\//i.test(requested) ? requested : PUBLIC_ORIGIN;
       tunnel = new Tunnel(ws, { instanceId, name: String(msg.name ?? 'dsh-pocket'), publicUrl, remoteIp: ip });
 
       // F5：同一实例重复注册 = 旧连接已死或被顶替，踢掉旧的（1012 = service restart）
@@ -659,7 +669,7 @@ busy.on('upgrade', (req, socket, head) => {
 
 // ---------- 启动与退出 ----------
 control.listen(PORT_CONTROL, BIND, () => {
-  log(`control port listening on ${BIND}:${PORT_CONTROL}${CONTROL_PATH} (host ${PUBLIC_HOST})`);
+  log(`control port listening on ${BIND}:${PORT_CONTROL}${CONTROL_PATH} (origin ${PUBLIC_ORIGIN})`);
 });
 busy.listen(PORT_BUSY, BIND, () => {
   log(`traffic port listening on ${BIND}:${PORT_BUSY}`);

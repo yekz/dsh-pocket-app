@@ -172,7 +172,6 @@ test('自建中转端到端：HTTP / WS / 背压 / 认证边界', async (t) => {
       secret: 'x'.repeat(48),
       instanceId: 'bad',
       port: upstreamPort,
-      hostname: PUBLIC_HOST,
     }),
     (err) => /1008|被拒绝|relay closed/.test(err.message),
   );
@@ -183,7 +182,6 @@ test('自建中转端到端：HTTP / WS / 背压 / 认证边界', async (t) => {
     secret: SECRET,
     instanceId: 'e2e-instance',
     port: upstreamPort,
-    hostname: PUBLIC_HOST,
   });
   tunnels.push(tunnel);
   assert.equal(tunnel.url, `https://${PUBLIC_HOST}`);
@@ -285,7 +283,6 @@ test('自建中转端到端：HTTP / WS / 背压 / 认证边界', async (t) => {
     secret: SECRET,
     instanceId: 'e2e-instance',
     port: upstreamPort,
-    hostname: PUBLIC_HOST,
   });
   tunnels.push(second);
   await delay(300);
