@@ -932,11 +932,20 @@ const INJECT_JS: &str = r#"
     }, 12000);
   }
 
+  // 点当前那台的胶囊：不重载；连点 3 下（1.5 秒内）打开调试信息。
+  // Android WebView 里长按链接会被系统接管并取消 pointer 事件，
+  // 所以调试入口用「连点」这种一定能收到 click 的手势。
+  var tapCount = 0, tapTimer = null;
   host.addEventListener('click', function (ev) {
     var a = ev.target && ev.target.closest ? ev.target.closest('a.pill') : null;
     if (!a) return;
-    if (a.getAttribute('data-cur') === '1' || a.getAttribute('href') === location.href) {
+    var isCurrent = a.getAttribute('data-cur') === '1' || a.getAttribute('href') === location.href;
+    if (isCurrent) {
       ev.preventDefault();
+      tapCount++;
+      if (tapTimer) clearTimeout(tapTimer);
+      tapTimer = setTimeout(function () { tapCount = 0; }, 1500);
+      if (tapCount >= 3) { tapCount = 0; openDebug(); }
       return;
     }
     overlay(a.getAttribute('title') || '这台电脑', __ORIGIN__);
@@ -1004,16 +1013,17 @@ const INJECT_JS: &str = r#"
     document.documentElement.appendChild(d);
   }
 
-  var gearEl = document.querySelector('#__pocket_bar a.gear');
-  if (gearEl) {
-    var lp = null;
-    gearEl.addEventListener('pointerdown', function () {
-      lp = setTimeout(function () { lp = null; openDebug(); }, 600);
-    });
-    ['pointerup', 'pointercancel', 'pointerleave'].forEach(function (n) {
-      gearEl.addEventListener(n, function () { if (lp) { clearTimeout(lp); lp = null; } });
-    });
-    gearEl.addEventListener('dblclick', function (ev) { ev.preventDefault(); openDebug(); });
+  // 页面里的浮动调试按钮：手机会议页面没有 devtools，点它把本页结构快照弹出来
+  var dbgBtn = document.getElementById('__pocket_dbgbtn');
+  if (!dbgBtn) {
+    dbgBtn = document.createElement('button');
+    dbgBtn.id = '__pocket_dbgbtn';
+    dbgBtn.type = 'button';
+    dbgBtn.title = '调试信息';
+    dbgBtn.setAttribute('aria-label', '调试信息');
+    dbgBtn.textContent = '调试';
+    dbgBtn.addEventListener('click', function (ev) { ev.preventDefault(); openDebug(); });
+    document.documentElement.appendChild(dbgBtn);
   }
 
   var mb = document.getElementById('__pocket_menu');
@@ -1084,6 +1094,8 @@ header > [data-mobile-nav=toggle]{display:none !important}
 #__pocket_switch .a{margin-top:4px;color:var(--bar-dim);font-size:12px;text-decoration:underline}
 @keyframes __pocket_spin{to{transform:rotate(360deg)}}
 /* 调试层：长按/双击齿轮打开，手机上唯一能拿到结构证据的入口 */
+#__pocket_dbgbtn{position:fixed;z-index:2147483645;right:8px;bottom:calc(40px + env(safe-area-inset-bottom,0px) + 8px);min-width:34px;height:26px;padding:0 8px;border-radius:8px;border:1px solid var(--bar-line);background:var(--bar-bg);color:var(--bar-dim);font:11px/26px -apple-system,system-ui;opacity:.55}
+#__pocket_dbgbtn:active{opacity:1}
 #__pocket_dbg{position:fixed;z-index:2147483647;inset:0;background:rgba(0,0,0,.55);display:flex;align-items:flex-end;padding:10px}
 #__pocket_dbg .box{background:var(--bar-bg);color:var(--bar-ink);border:1px solid var(--bar-line);border-radius:12px;width:100%;max-height:78vh;display:flex;flex-direction:column;overflow:hidden}
 #__pocket_dbg .hd{display:flex;align-items:center;gap:8px;padding:8px 10px;border-bottom:1px solid var(--bar-line);font-size:13px}
