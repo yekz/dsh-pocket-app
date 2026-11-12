@@ -224,13 +224,29 @@ fn urlencode(s: &str) -> String {
     out
 }
 
-fn app_origin() -> &'static str {
-    // 移动端与 Windows/Linux 用 https://tauri.localhost，macOS 用 tauri://localhost
+/// 应用自己页面的 origin —— 必须和运行时实际用的那一套完全一致，否则「电脑列表」链接
+/// 会被 WebView 当成真主机去连（Android 上表现为 net::ERR_CONNECTION_REFUSED）。
+///
+/// 规则来自 tauri 的窗口配置 `useHttpsScheme`（默认 false）：
+///   macOS          → `tauri://localhost/`
+///   Windows/Android → `http(s)://tauri.localhost/`（http 时才是默认值）
+/// 读配置而不是写死，将来改了 useHttpsScheme 也不会又错一遍。
+fn app_origin(app: &AppHandle) -> String {
     if cfg!(target_os = "macos") {
-        "tauri://localhost/"
-    } else {
-        "https://tauri.localhost/"
+        return "tauri://localhost/".to_string();
     }
+    let https = app
+        .config()
+        .app
+        .windows
+        .iter()
+        .find(|w| w.label == "main")
+        .map(|w| w.use_https_scheme)
+        .unwrap_or(false);
+    format!(
+        "{}://tauri.localhost/",
+        if https { "https" } else { "http" }
+    )
 }
 
 /// 连到某台电脑的某条线；channel 为 None 时自动「内网优先，不通退公网」。
@@ -469,6 +485,7 @@ fn control_bar(
     active_id: &str,
     channel: &str,
     status: &HashMap<String, LineStatus>,
+    origin: &str,
 ) -> String {
     // 配色跟管理页同一套：奶油纸底 / 暖炭底由 prefers-color-scheme 切换，
     // 这里只引用变量，别在行内写死颜色（否则亮色 DSH 页面上会压一条黑带）。
@@ -570,7 +587,7 @@ color:{DIM};text-decoration:none;font-size:12px\">电脑列表 / 添加</a></div
         chips = chips_html,
         panel = panel,
         rows = rows,
-        origin = app_origin(),
+        origin = origin,
         LINE = LINE,
         DIM = DIM,
     );
@@ -654,7 +671,8 @@ pub fn run() {
                     None => return,
                 }
             };
-            let script = control_bar(&servers, &active_id, &channel, &status);
+            let origin = app_origin(&app);
+            let script = control_bar(&servers, &active_id, &channel, &status, &origin);
             let _ = webview.eval(&script);
         })
         .run(tauri::generate_context!())

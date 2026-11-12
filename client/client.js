@@ -115,7 +115,7 @@ function redactStatus(s) {
     tunnelUrl: s?.tunnelUrl ?? null,
     tunnelQr: s?.tunnelQr ?? null,
     tunnelState: s?.tunnelState ?? { phase: "idle" },
-    tunnelConfig: s?.tunnelConfig ?? { mode: "quick", hostname: "", tokenSet: false },
+    tunnelConfig: s?.tunnelConfig ?? { mode: "quick", hostname: "", tokenSet: false, relayUrl: "", relaySecretSet: false },
     dshPort: s?.dshPort ?? null
   };
 }
@@ -2087,6 +2087,19 @@ var zh2 = {
   "namedNeedCfg": "\u8BF7\u5148\u586B\u5199\u56FA\u5B9A\u57DF\u540D\u4E0E Tunnel Token",
   "namedRunningHint": "\u56FA\u5B9A\u57DF\u540D\uFF08Cloudflare \u547D\u540D\u96A7\u9053\uFF09\u2014\u2014\u5730\u5740\u4E0D\u968F\u91CD\u542F\u53D8\u5316",
   "namedTakeEffect": "\u5DF2\u4FDD\u5B58\u56FA\u5B9A\u57DF\u540D\u914D\u7F6E\u2014\u2014\u9700\u5173\u95ED\u5E76\u91CD\u65B0\u5F00\u542F\u516C\u7F51\u8BBF\u95EE\u540E\u751F\u6548",
+  // 自建中转（'self' 模式）：本机主动出站连自己的服务器，不经 Cloudflare
+  "modeSelf": "\u81EA\u5EFA\u4E2D\u8F6C",
+  "selfSummary": "\u4E2D\u8F6C\u5730\u5740\uFF1A{url} \xB7 \u5BC6\u94A5 {secret}",
+  "selfUrlLabel": "\u4E2D\u8F6C\u5730\u5740\uFF08\u7559\u7A7A = \u4FDD\u6301\u4E0D\u53D8\uFF09\uFF1A",
+  "selfSecretLabel": "\u6CE8\u518C\u5BC6\u94A5\uFF08\u7559\u7A7A = \u4FDD\u6301\u4E0D\u53D8\uFF09\uFF1A",
+  "selfSecretSet": "\u5DF2\u914D\u7F6E",
+  "selfSecretMissing": "\u672A\u914D\u7F6E",
+  "selfEdit": "\u4FEE\u6539",
+  "selfHow": "\u5728\u670D\u52A1\u5668\u4E0A\u8DD1 dsh-pocket-relay\uFF08\u89C1 docs/\u81EA\u5EFA\u4E2D\u8F6C\u65B9\u6848.md\uFF09\uFF0C\u518D\u7528 nginx \u628A\u5B83\u7684\u63A7\u5236\u53E3\u6302\u5230\u4F60\u7684\u57DF\u540D\uFF1B\u8FD9\u91CC\u586B wss://\u4F60\u7684\u57DF\u540D/_relay/connect \u548C\u670D\u52A1\u5668\u4E0A\u7684 TUNNEL_REGISTER_SECRET\u3002\u672C\u673A\u4E3B\u52A8\u51FA\u7AD9\uFF0C\u4E0D\u9700\u8981\u516C\u7F51 IP \u6216\u5165\u7AD9\u7AEF\u53E3\u3002",
+  "selfNeedCfg": "\u8BF7\u5148\u586B\u5199\u4E2D\u8F6C\u5730\u5740\u4E0E\u6CE8\u518C\u5BC6\u94A5",
+  "selfRunningHint": "\u81EA\u5EFA\u4E2D\u8F6C\u2014\u2014\u5730\u5740\u56FA\u5B9A\u3001\u4E0D\u7ECF\u8FC7 Cloudflare",
+  "selfTakeEffect": "\u5DF2\u4FDD\u5B58\u81EA\u5EFA\u4E2D\u8F6C\u914D\u7F6E\u2014\u2014\u9700\u5173\u95ED\u5E76\u91CD\u65B0\u5F00\u542F\u516C\u7F51\u8BBF\u95EE\u540E\u751F\u6548",
+  "selfSecurity": "\u4E2D\u8F6C\u53E3\u957F\u671F\u66B4\u9732\u5728\u516C\u7F51\u3001\u66F4\u6613\u88AB\u626B\u63CF\uFF0C\u5EFA\u8BAE\u540C\u65F6\u8BBE\u7F6E\u81EA\u5B9A\u4E49\u5F3A\u5BC6\u7801\uFF08\u672C\u6A21\u5F0F\u516C\u7F51\u5BC6\u7801\u9ED8\u8BA4\u4E0D\u968F\u91CD\u542F\u8F6E\u6362\uFF09\u3002",
   "disclaimerTitle": "\u26A0\uFE0F \u5B89\u5168\u514D\u8D23\u58F0\u660E",
   "disclaimerBody": "\u5F00\u542F\u516C\u7F51 = \u628A\u672C\u673A DSH\uFF08\u80FD\u6267\u884C\u4EE3\u7801\uFF09\u66B4\u9732\u5230\u4E92\u8054\u7F51\u3002\u4EFB\u4F55\u4EBA\u62FF\u5230\u516C\u7F51\u94FE\u63A5\u548C\u5BC6\u7801\uFF0C\u90FD\u80FD\u8BBF\u95EE\u751A\u81F3\u64CD\u4F5C\u4F60\u7684\u7535\u8111\u3002\u8BF7\u786E\u8BA4\uFF1A\u2460 \u4F7F\u7528\u81EA\u5B9A\u4E49\u5F3A\u5BC6\u7801\u6216\u59A5\u5584\u4FDD\u7BA1\u81EA\u52A8\u5BC6\u7801\uFF1B\u2461 \u7528\u5B8C\u7ACB\u5373\u300C\u5173\u95ED\u516C\u7F51\u300D\uFF1B\u2462 \u516C\u53F8/\u6D89\u5BC6\u7F51\u7EDC\u8BF7\u5148\u786E\u8BA4\u5408\u89C4\u3002",
   "disclaimerAgree": "\u6211\u5DF2\u77E5\u60C5\uFF0C\u540C\u610F\u5F00\u542F",
@@ -2197,6 +2210,18 @@ var en2 = {
   "namedNeedCfg": "Set the fixed domain and Tunnel Token first",
   "namedRunningHint": "Fixed domain (Cloudflare named tunnel) \u2014 the URL no longer changes on restart",
   "namedTakeEffect": "Fixed-domain config saved \u2014 turn public access off and on again to take effect",
+  "modeSelf": "Own relay",
+  "selfSummary": "Relay: {url} \xB7 secret {secret}",
+  "selfUrlLabel": "Relay URL (blank = keep current):",
+  "selfSecretLabel": "Register secret (blank = keep current):",
+  "selfSecretSet": "configured",
+  "selfSecretMissing": "not set",
+  "selfEdit": "Edit",
+  "selfHow": "Run dsh-pocket-relay on your server (see docs/\u81EA\u5EFA\u4E2D\u8F6C\u65B9\u6848.md) and expose its control port through nginx; then put wss://your-domain/_relay/connect plus the server's TUNNEL_REGISTER_SECRET here. This machine dials out, so it needs no public IP or inbound port.",
+  "selfNeedCfg": "Set the relay URL and register secret first",
+  "selfRunningHint": "Own relay \u2014 fixed URL, never touches Cloudflare",
+  "selfTakeEffect": "Relay config saved \u2014 turn public access off and on again to take effect",
+  "selfSecurity": "The relay port is long-lived and easier to scan \u2014 set a strong custom PIN too (the public PIN is not rotated on restart in this mode).",
   "disclaimerTitle": "\u26A0\uFE0F Security disclaimer",
   "disclaimerBody": "Enabling public access exposes this computer\u2019s DSH (which can execute code) to the internet. Anyone with the public link and PIN can reach \u2014 and operate \u2014 your computer. Please confirm: \u2460 use a strong custom PIN or keep the auto-generated one safe; \u2461 turn public access OFF as soon as you\u2019re done; \u2462 on a corporate/classified network, confirm compliance first.",
   "disclaimerAgree": "I understand and agree",
@@ -2355,6 +2380,10 @@ function PocketSettingsTab({ rpcCall, t }) {
       setError(t("namedNeedCfg"));
       return;
     }
+    if (cfg?.mode === "self" && (!cfg.relayUrl || !cfg.relaySecretSet)) {
+      setError(t("selfNeedCfg"));
+      return;
+    }
     setBusy(true);
     setError(null);
     setTunnelState({ phase: "starting", detail: "\u6B63\u5728\u5F00\u542F\u2026", startedAt: Date.now() });
@@ -2402,6 +2431,19 @@ function PocketSettingsTab({ rpcCall, t }) {
       setTunnelCfg((c) => ({ ...c, err: err.message }));
     }
   };
+  const [relayCfg, setRelayCfg] = (0, import_react2.useState)(null);
+  const saveRelayTunnel = async () => {
+    try {
+      setStatus(await call(POCKET_ENDPOINTS.tunnelSetConfig, {
+        mode: "self",
+        relayUrl: relayCfg?.url ?? "",
+        relaySecret: relayCfg?.secret || void 0
+      }));
+      setRelayCfg(null);
+    } catch (err) {
+      setRelayCfg((c) => ({ ...c, err: err.message }));
+    }
+  };
   const [resetOpen, setResetOpen] = (0, import_react2.useState)(false);
   const doFactoryReset = async () => {
     setResetOpen(false);
@@ -2412,6 +2454,7 @@ function PocketSettingsTab({ rpcCall, t }) {
       setStatus(next);
       applyMobileRightbarSetting(next.mobileRightbarEnabled);
       setTunnelCfg(null);
+      setRelayCfg(null);
       setCustomPin(null);
       setAdvOpen(false);
       showToast(t("resetDone"));
@@ -2510,9 +2553,25 @@ function PocketSettingsTab({ rpcCall, t }) {
   const tunnelStarting = ["downloading", "starting", "registering"].includes(tunnelPhase);
   const tunnelStateDetail = tunnelState?.detail ?? "";
   const tunnelStateStarted = tunnelState?.startedAt ?? null;
-  const tunnelModeView = status?.tunnelConfig ?? { mode: "quick", hostname: "", tokenSet: false };
+  const tunnelModeView = status?.tunnelConfig ?? { mode: "quick", hostname: "", tokenSet: false, relayUrl: "", relaySecretSet: false };
   const namedMode = tunnelModeView.mode === "named";
+  const selfMode = tunnelModeView.mode === "self";
   const namedActive = namedMode || tunnelCfg !== null;
+  const selfActive = selfMode || relayCfg !== null;
+  const quickActive = !namedActive && !selfActive;
+  const switchToQuickMode = () => {
+    setTunnelCfg(null);
+    setRelayCfg(null);
+    if (tunnelModeView.mode !== "quick") switchToQuick();
+  };
+  const toggleNamedEditor = () => {
+    setRelayCfg(null);
+    setTunnelCfg((c) => c ? null : { hostname: tunnelModeView.hostname ?? "", token: "", err: null });
+  };
+  const toggleRelayEditor = () => {
+    setTunnelCfg(null);
+    setRelayCfg((c) => c ? null : { url: tunnelModeView.relayUrl ?? "", secret: "", err: null });
+  };
   const errText = (msg) => {
     const s = String(msg ?? "");
     const i = s.indexOf(" | ");
@@ -2799,7 +2858,7 @@ function PocketSettingsTab({ rpcCall, t }) {
       tunnelUrl ? (0, import_react2.createElement)(
         "div",
         null,
-        qrArea(status.tunnelQr, tunnelUrl, namedMode ? t("namedRunningHint") : t("wanHint")),
+        qrArea(status.tunnelQr, tunnelUrl, selfMode ? t("selfRunningHint") : namedMode ? t("namedRunningHint") : t("wanHint")),
         // 防钓鱼 / 别收藏（issue #82）：公网链接仅本次有效、勿收藏提示
         (0, import_react2.createElement)("div", { style: { marginTop: 8, fontSize: 12, lineHeight: 1.5, borderLeft: "4px solid var(--dsw-alias-state-warn-primary,#b45309)", background: "var(--dsw-alias-bg-layer-2,#f3f4f6)", borderRadius: 8, padding: "8px 10px" } }, t("wanEphemeralWarn")),
         // 地址模式行（随机/固定；固定域名选中或编辑时高亮）
@@ -2807,15 +2866,17 @@ function PocketSettingsTab({ rpcCall, t }) {
           t("modeLabel"),
           (0, import_react2.createElement)(
             "span",
-            { style: { display: "inline-flex", gap: 6 } },
-            (0, import_react2.createElement)("button", { style: modeBtnStyle(!namedActive), onClick: namedMode ? switchToQuick : tunnelCfg ? () => setTunnelCfg(null) : void 0 }, t("modeQuick")),
-            (0, import_react2.createElement)("button", { style: modeBtnStyle(namedActive), onClick: () => setTunnelCfg(tunnelCfg ? null : { hostname: tunnelModeView.hostname ?? "", token: "", err: null }) }, t("modeNamed"))
+            { style: { display: "inline-flex", gap: 6, flexWrap: "wrap" } },
+            (0, import_react2.createElement)("button", { style: modeBtnStyle(quickActive), onClick: switchToQuickMode }, t("modeQuick")),
+            (0, import_react2.createElement)("button", { style: modeBtnStyle(namedActive), onClick: toggleNamedEditor }, t("modeNamed")),
+            (0, import_react2.createElement)("button", { style: modeBtnStyle(selfActive), onClick: toggleRelayEditor }, t("modeSelf"))
           ),
           (0, import_react2.createElement)(
             "div",
             { style: { marginTop: 6 } },
             // 刚保存固定域名但当前连接仍是随机域名：需关闭后重新开启才生效
             namedMode && /trycloudflare\.com/i.test(tunnelUrl ?? "") ? (0, import_react2.createElement)("div", { style: { ...styles.warn } }, t("namedTakeEffect")) : null,
+            selfMode && /trycloudflare\.com/i.test(tunnelUrl ?? "") ? (0, import_react2.createElement)("div", { style: { ...styles.warn } }, t("selfTakeEffect")) : null,
             // 固定域名：已保存摘要 + 修改入口（非编辑态）
             namedMode && !tunnelCfg ? (0, import_react2.createElement)(
               "div",
@@ -2869,6 +2930,63 @@ function PocketSettingsTab({ rpcCall, t }) {
               (0, import_react2.createElement)("div", { style: { ...styles.muted, marginTop: 6 } }, t("namedHow")),
               (0, import_react2.createElement)("div", { style: { marginTop: 2, fontSize: 11, color: "var(--dsw-alias-state-warn-primary,#b45309)", lineHeight: 1.5 } }, t("namedSecurity")),
               tunnelCfg.err ? (0, import_react2.createElement)("div", { style: { color: "var(--dsw-alias-state-error-primary,#dc2626)", marginTop: 4 } }, errText(tunnelCfg.err)) : null
+            ) : null,
+            // 自建中转：已保存摘要 + 修改入口（非编辑态）
+            selfMode && !relayCfg ? (0, import_react2.createElement)(
+              "div",
+              { style: { ...styles.muted } },
+              fmt(t, "selfSummary", {
+                url: tunnelModeView.relayUrl || "\u2014",
+                secret: tunnelModeView.relaySecretSet ? t("selfSecretSet") : t("selfSecretMissing")
+              }),
+              (0, import_react2.createElement)("button", { style: { ...styles.btn, height: 26, padding: "0 10px", fontSize: 12, marginLeft: 8 }, onClick: toggleRelayEditor }, t("selfEdit")),
+              (0, import_react2.createElement)("div", { style: { ...styles.muted, marginTop: 4 } }, t("selfHow")),
+              !tunnelModeView.relayUrl || !tunnelModeView.relaySecretSet ? (0, import_react2.createElement)("div", { style: { marginTop: 2, color: "var(--dsw-alias-state-error-primary,#dc2626)" } }, t("selfNeedCfg")) : null
+            ) : null,
+            // 自建中转：编辑表单（地址 + 密钥，密钥留空保持不变）
+            relayCfg ? (0, import_react2.createElement)(
+              "div",
+              { style: { marginTop: 6, fontSize: 12, color: "var(--dsw-alias-label-secondary,#6b7280)", lineHeight: 1.6 } },
+              (0, import_react2.createElement)(
+                "div",
+                null,
+                t("selfUrlLabel"),
+                (0, import_react2.createElement)("input", {
+                  style: { margin: "4px 0 0 6px", padding: "4px 8px", fontSize: 13, border: "1px solid var(--dsw-alias-border-l2,#d1d5db)", borderRadius: 6, outline: "none", width: 260 },
+                  placeholder: "wss://pocket.example.com/_relay/connect",
+                  value: relayCfg.url ?? "",
+                  autoFocus: true,
+                  onChange: (e) => setRelayCfg((c) => ({ ...c, url: e.target.value.trim(), err: null })),
+                  onKeyDown: (e) => {
+                    if (e.key === "Enter") saveRelayTunnel();
+                    if (e.key === "Escape") setRelayCfg(null);
+                  }
+                })
+              ),
+              (0, import_react2.createElement)(
+                "div",
+                { style: { marginTop: 6 } },
+                t("selfSecretLabel"),
+                (0, import_react2.createElement)("input", {
+                  style: { margin: "4px 0 0 6px", padding: "4px 8px", fontSize: 13, border: "1px solid var(--dsw-alias-border-l2,#d1d5db)", borderRadius: 6, outline: "none", width: 260, fontFamily: "ui-monospace,Menlo,monospace" },
+                  type: "password",
+                  value: relayCfg.secret ?? "",
+                  onChange: (e) => setRelayCfg((c) => ({ ...c, secret: e.target.value.trim(), err: null })),
+                  onKeyDown: (e) => {
+                    if (e.key === "Enter") saveRelayTunnel();
+                    if (e.key === "Escape") setRelayCfg(null);
+                  }
+                })
+              ),
+              (0, import_react2.createElement)(
+                "div",
+                { style: { marginTop: 6, display: "flex", gap: 8 } },
+                (0, import_react2.createElement)("button", { style: { ...styles.btn, height: 26, padding: "0 10px", fontSize: 12 }, onClick: saveRelayTunnel }, t("save")),
+                (0, import_react2.createElement)("button", { style: { ...styles.btn, height: 26, padding: "0 10px", fontSize: 12 }, onClick: () => setRelayCfg(null) }, t("cancel"))
+              ),
+              (0, import_react2.createElement)("div", { style: { ...styles.muted, marginTop: 6 } }, t("selfHow")),
+              (0, import_react2.createElement)("div", { style: { marginTop: 2, fontSize: 11, color: "var(--dsw-alias-state-warn-primary,#b45309)", lineHeight: 1.5 } }, t("selfSecurity")),
+              relayCfg.err ? (0, import_react2.createElement)("div", { style: { color: "var(--dsw-alias-state-error-primary,#dc2626)", marginTop: 4 } }, errText(relayCfg.err)) : null
             ) : null
           )
         ),
@@ -2886,7 +3004,7 @@ function PocketSettingsTab({ rpcCall, t }) {
             { style: { marginTop: 6 } },
             customPin?.which === "public" ? customPinRow("public") : null,
             status?.publicPinCustom ? (0, import_react2.createElement)("div", { style: { ...styles.warn } }, t("pinCustomHint")) : null,
-            namedMode ? (0, import_react2.createElement)("div", { style: { ...styles.warn } }, t("namedSecurity")) : null
+            selfMode ? (0, import_react2.createElement)("div", { style: { ...styles.warn } }, t("selfSecurity")) : namedMode ? (0, import_react2.createElement)("div", { style: { ...styles.warn } }, t("namedSecurity")) : null
           )
         ) : null
       ) : null

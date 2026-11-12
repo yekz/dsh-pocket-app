@@ -1,0 +1,679 @@
+#!/usr/bin/env node
+// dsh-pocket 自建中转服务端（跑在你自己的服务器上，替代 cloudflared）。
+//
+// 拓扑：
+//   浏览器 ──https──▶ nginx ──http──▶ relay:8790 ──(ws 隧道)──▶ 这台 Mac 上的 dsh-pocket ──▶ 127.0.0.1:3081
+//   Mac 侧主动出站连 relay:8791/_relay/connect，注册后双方复用这一条长连接搬字节。
+//
+// 责任边界（重要）：
+//   * 认证不在这里。PIN、cookie、Host→loopback 改写、页内注入全部由 Mac 侧的
+//     lib/proxy.mjs 完成——relay 只是一根"能识别 HTTP/WS 边界的管子"。
+//   * 这里只做两件事：① 校验隧道注册密钥；② 清洗入站头（Host 强制重建、
+//     X-Real-IP 只认 nginx 给的、逐跳头丢弃、CL+TE 冲突拒绝），把SSRF 与
+//     限速绕过挡在门外（见 docs/自建中转-安全审计.md 的 F1/F2/F6）。
+//
+// 协议：与 dsh-mobile-plugin 的 v2 二进制帧一致，见 lib/relay-protocol.mjs。
+//
+// 环境变量：
+//   RELAY_SECRET          隧道注册密钥（必填，≥32 字符）
+//   RELAY_PUBLIC_HOST     公网主机名（必填，如 pocket.mtj.chonghuo.vip），用于重建 Host
+//   RELAY_PORT_BUSY       业务口（默认 8790）
+//   RELAY_PORT_CONTROL    控制口（默认 8791）
+//   RELAY_BIND            绑定地址（默认 127.0.0.1，只允许 nginx 直连）
+//   RELAY_MAX_UPLOAD      单请求体上限字节（默认 256MB）
+
+import http from 'node:http';
+import { timingSafeEqual } from 'node:crypto';
+
+import { WebSocketServer, WebSocket } from 'ws';
+
+import {
+  MAX_FRAME_BYTES,
+  TYPE,
+  createFrameDecoder,
+  encodeFrame,
+  jsonFrame,
+  parseJson,
+  truncateUtf8,
+} from '../lib/relay-protocol.mjs';
+
+const BIND = process.env.RELAY_BIND || '127.0.0.1';
+const PORT_BUSY = Number(process.env.RELAY_PORT_BUSY || 8790);
+const PORT_CONTROL = Number(process.env.RELAY_PORT_CONTROL || 8791);
+const PUBLIC_HOST = String(process.env.RELAY_PUBLIC_HOST || '').trim().toLowerCase();
+const SECRET = String(process.env.RELAY_SECRET || '').trim();
+const MAX_UPLOAD = Number(process.env.RELAY_MAX_UPLOAD || 256 * 1024 * 1024);
+
+const HEARTBEAT_INTERVAL_MS = 15_000;
+const PONG_TIMEOUT_MS = 45_000;
+const UPSTREAM_BODY_CHUNK = 64 * 1024;
+const MAX_TUNNEL_BUFFERED_BYTES = 16 * 1024 * 1024;
+const MAX_HTTP_PENDING_BYTES = 8 * 1024 * 1024;
+const MAX_CONCURRENT_STREAMS = 64;
+const CONTROL_PATH = '/_relay/connect';
+const REGISTER_TIMEOUT_MS = 10_000;
+const MAX_FAILED_REGISTRATIONS_PER_MIN = 5;
+
+if (!PUBLIC_HOST) fail('缺少 RELAY_PUBLIC_HOST（公网主机名，用于重建 Host 头）');
+if (SECRET.length < 32) fail('RELAY_SECRET 至少 32 个字符');
+if (!Number.isInteger(PORT_BUSY) || !Number.isInteger(PORT_CONTROL) || PORT_BUSY === PORT_CONTROL) {
+  fail('RELAY_PORT_BUSY / RELAY_PORT_CONTROL 必须是两个不同的整数端口');
+}
+
+function fail(message) {
+  console.error(`[relay] ${message}`);
+  process.exit(2);
+}
+
+function log(...args) {
+  console.log(`[relay] ${new Date().toISOString()}`, ...args);
+}
+
+function warn(...args) {
+  console.warn(`[relay] ${new Date().toISOString()}`, ...args);
+}
+
+// ---------- 隧道登记表 ----------
+// 单实例为主（一台 Mac 一条隧道），但登记表按 instanceId 存，多实例可以共存并按 Host 路由。
+/** @type {Map<string, Tunnel>} */
+const tunnels = new Map();
+
+class Tunnel {
+  constructor(ws, { instanceId, name, publicUrl, remoteIp }) {
+    this.ws = ws;
+    this.instanceId = instanceId;
+    this.name = name;
+    this.publicUrl = publicUrl;
+    this.remoteIp = remoteIp;
+    this.connectedAt = Date.now();
+    this.lastSeenAt = Date.now();
+    this.streams = new Map(); // id → Stream
+    this.nextId = 1;
+    this.alive = true;
+  }
+
+  get hostname() {
+    try {
+      return new URL(this.publicUrl).hostname.toLowerCase();
+    } catch {
+      return '';
+    }
+  }
+
+  allocId() {
+    for (let i = 0; i < 0xffffffff; i += 1) {
+      const id = this.nextId;
+      this.nextId = this.nextId >= 0xffffffff ? 1 : this.nextId + 1;
+      if (!this.streams.has(id)) return id;
+    }
+    throw new Error('stream id exhausted');
+  }
+
+  send(buf) {
+    if (this.ws.readyState !== WebSocket.OPEN) return false;
+    try {
+      this.ws.send(buf);
+      return true;
+    } catch {
+      return false;
+    }
+  }
+
+  sendJson(type, id, obj) {
+    return this.send(jsonFrame(type, id, obj));
+  }
+
+  buffered() {
+    return this.ws.bufferedAmount ?? 0;
+  }
+
+  /** 关掉所有流（隧道断开时）。 */
+  dropAll(reason) {
+    for (const [id, s] of this.streams) {
+      this.streams.delete(id);
+      s.destroy?.(reason);
+    }
+  }
+}
+
+/** 一条被代理的流：HTTP 请求/响应或一条 WebSocket。 */
+class Stream {
+  constructor(tunnel, id, kind) {
+    this.tunnel = tunnel;
+    this.id = id;
+    this.kind = kind;
+    this.pending = []; // 待发给浏览器的响应体（ws.bufferedAmount 高水位时排队）
+    this.pendingBytes = 0;
+    this.headed = false;
+    this.done = false;
+  }
+
+  /** 把排队的响应块发出去（背压）。 */
+  pump() {
+    if (this.done) return;
+    while (this.pending.length > 0) {
+      if (this.tunnel.buffered() > MAX_TUNNEL_BUFFERED_BYTES / 2) return;
+      const buf = this.pending.shift();
+      this.pendingBytes -= buf.length;
+      if (!this.tunnel.send(encodeFrame(TYPE.HTTP_CHUNK, this.id, buf))) return;
+    }
+  }
+}
+
+// ---------- 入站头清洗 ----------
+const HOP_BY_HOP = new Set([
+  'connection', 'keep-alive', 'proxy-authenticate', 'proxy-authorization', 'proxy-connection',
+  'te', 'trailer', 'transfer-encoding', 'upgrade', 'host', 'expect',
+]);
+const ALLOWED_METHODS = new Set(['GET', 'HEAD', 'POST', 'PUT', 'PATCH', 'DELETE', 'OPTIONS']);
+
+/**
+ * 把 nginx 转来的请求头清洗成可以交给 Mac 侧的形式。
+ *
+ * @param {import('node:http').IncomingHttpHeaders} raw
+ * @param {string} clientIp 真实客户端 IP（来自 nginx 的 X-Real-IP；没有则用 socket 地址）
+ * @returns {{ headers: Record<string,string>, hostile: boolean }}
+ */
+function sanitizeInbound(raw, clientIp) {
+  /** @type {Record<string,string>} */
+  const headers = {};
+  let hostile = false;
+  const hasTE = raw['transfer-encoding'] !== undefined;
+  const hasCL = raw['content-length'] !== undefined;
+  if (hasTE && hasCL) hostile = true;
+  for (const [name, value] of Object.entries(raw)) {
+    const key = name.toLowerCase();
+    if (HOP_BY_HOP.has(key)) continue;
+    if (key === 'x-real-ip' || key === 'x-forwarded-for' || key === 'forwarded' || key === 'cf-connecting-ip') continue;
+    if (value === undefined) continue;
+    headers[key] = Array.isArray(value) ? value.join(', ') : String(value);
+  }
+  // F1：Host 由 relay 重建，浏览器给什么都不认
+  headers.host = PUBLIC_HOST;
+  // F2：真实客户端 IP 只认 nginx 写入的那一份，客户端自带的已被丢掉
+  if (clientIp) headers['x-real-ip'] = clientIp;
+  return { headers, hostile };
+}
+
+function clientIpOf(req) {
+  const fromNginx = req.headers['x-real-ip'];
+  if (typeof fromNginx === 'string' && fromNginx) return fromNginx.trim();
+  return req.socket.remoteAddress ?? '';
+}
+
+function isSafePath(path) {
+  if (typeof path !== 'string' || !path.startsWith('/')) return false;
+  if (path.startsWith('//')) return false;
+  return !/[\r\n\0 ]/.test(path);
+}
+
+/** 按 Host 找到该服务的隧道；只有一条隧道时不看 Host（常见单机部署）。 */
+function pickTunnel(hostHeader) {
+  if (tunnels.size === 1) return [...tunnels.values()][0];
+  const host = String(hostHeader ?? '').toLowerCase().replace(/:\d+$/, '');
+  for (const t of tunnels.values()) {
+    if (t.hostname && t.hostname === host) return t;
+  }
+  return null;
+}
+
+// ---------- 注册失败限速（F4：密钥爆破） ----------
+const failedAttempts = new Map(); // ip → { count, resetAt }
+
+function registrationAllowed(ip) {
+  const now = Date.now();
+  const cur = failedAttempts.get(ip);
+  if (!cur || now >= cur.resetAt) {
+    failedAttempts.set(ip, { count: 0, resetAt: now + 60_000 });
+    return true;
+  }
+  return cur.count < MAX_FAILED_REGISTRATIONS_PER_MIN;
+}
+
+function noteRegistrationFailure(ip) {
+  const cur = failedAttempts.get(ip) ?? { count: 0, resetAt: Date.now() + 60_000 };
+  cur.count += 1;
+  failedAttempts.set(ip, cur);
+}
+
+function secretMatches(candidate) {
+  const a = Buffer.from(String(candidate ?? ''), 'utf8');
+  const b = Buffer.from(SECRET, 'utf8');
+  if (a.length !== b.length) return false;
+  return timingSafeEqual(a, b);
+}
+
+// ---------- 控制口：Mac 主动连进来 ----------
+const control = http.createServer((req, res) => {
+  // 控制口上唯一合法的入口是 WS upgrade；其余一律 404，不泄露任何信息
+  res.writeHead(404, { 'content-type': 'text/plain' });
+  res.end('not found\n');
+});
+
+const wss = new WebSocketServer({ noServer: true, maxPayload: MAX_FRAME_BYTES });
+
+control.on('upgrade', (req, socket, head) => {
+  const path = (req.url ?? '').split('?')[0];
+  if (path !== CONTROL_PATH) {
+    socket.write('HTTP/1.1 404 Not Found\r\n\r\n');
+    socket.destroy();
+    return;
+  }
+  const ip = clientIpOf(req);
+  if (!registrationAllowed(ip)) {
+    warn('registration rate-limited for', ip);
+    socket.write('HTTP/1.1 429 Too Many Requests\r\n\r\n');
+    socket.destroy();
+    return;
+  }
+  wss.handleUpgrade(req, socket, head, (ws) => {
+    onTunnelSocket(ws, ip);
+  });
+});
+
+function onTunnelSocket(ws, ip) {
+  let tunnel = null;
+  let lastSeenAt = Date.now();
+  const registerTimer = setTimeout(() => {
+    if (tunnel) return;
+    warn('control connection registered nothing in time, closing', ip);
+    try { ws.close(1008, 'register timeout'); } catch { /* 忽略 */ }
+  }, REGISTER_TIMEOUT_MS);
+
+  const heartbeat = setInterval(() => {
+    if (Date.now() - lastSeenAt > PONG_TIMEOUT_MS) {
+      warn('tunnel heartbeat lost, terminating', tunnel?.instanceId ?? ip);
+      try { ws.terminate(); } catch { /* 忽略 */ }
+      return;
+    }
+    try { ws.send(encodeFrame(TYPE.PING, 0)); } catch { /* 忽略 */ }
+  }, HEARTBEAT_INTERVAL_MS);
+
+  const cleanup = () => {
+    clearTimeout(registerTimer);
+    clearInterval(heartbeat);
+    if (!tunnel) return;
+    // 只有登记表里还是"我这条"时才摘除，避免顶替场景下把新连接删掉
+    if (tunnels.get(tunnel.instanceId) === tunnel) tunnels.delete(tunnel.instanceId);
+    tunnel.dropAll('tunnel closed');
+    tunnel.alive = false;
+    log('tunnel closed:', tunnel.instanceId, tunnel.name);
+  };
+
+  const decoder = createFrameDecoder((type, id, payload) => {
+    lastSeenAt = Date.now();
+    if (!tunnel) {
+      if (type !== TYPE.REGISTER) {
+        try { ws.close(1008, 'register first'); } catch { /* 忽略 */ }
+        return;
+      }
+      const msg = parseJson(payload) ?? {};
+      if (!secretMatches(msg.secret)) {
+        noteRegistrationFailure(ip);
+        warn('bad registration secret from', ip);
+        try { ws.close(1008, 'bad registration secret'); } catch { /* 忽略 */ }
+        return;
+      }
+      const instanceId = String(msg.instanceId ?? '').trim() || ip;
+      const requested = typeof msg.publicUrl === 'string' ? msg.publicUrl.trim() : '';
+      const publicUrl = /^https?:\/\//i.test(requested) ? requested : `https://${PUBLIC_HOST}`;
+      tunnel = new Tunnel(ws, { instanceId, name: String(msg.name ?? 'dsh-pocket'), publicUrl, remoteIp: ip });
+
+      // F5：同一实例重复注册 = 旧连接已死或被顶替，踢掉旧的（1012 = service restart）
+      const previous = tunnels.get(instanceId);
+      if (previous && previous.ws !== ws) {
+        warn('replacing stale tunnel for instance', instanceId);
+        tunnels.delete(instanceId);
+        try { previous.ws.close(1012, 'replaced by a new connection'); } catch { /* 忽略 */ }
+      }
+      tunnels.set(instanceId, tunnel);
+      clearTimeout(registerTimer);
+      tunnel.sendJson(TYPE.REGISTERED, 0, { publicUrl, instanceId });
+      log('tunnel registered:', instanceId, tunnel.name, 'from', ip, '→', publicUrl);
+      return;
+    }
+
+    switch (type) {
+      case TYPE.PONG:
+        return;
+      case TYPE.PING:
+        tunnel.send(encodeFrame(TYPE.PONG, 0));
+        return;
+      case TYPE.HTTP_HEAD:
+        onHttpHead(tunnel, id, payload);
+        return;
+      case TYPE.HTTP_CHUNK:
+        onHttpChunk(tunnel, id, payload);
+        return;
+      case TYPE.HTTP_END:
+        onHttpEnd(tunnel, id);
+        return;
+      case TYPE.HTTP_ERROR:
+        onHttpError(tunnel, id, payload);
+        return;
+      case TYPE.WS_OPEN:
+        onWsOpen(tunnel, id);
+        return;
+      case TYPE.WS_TEXT:
+        onWsFrame(tunnel, id, payload, false);
+        return;
+      case TYPE.WS_BINARY:
+        onWsFrame(tunnel, id, payload, true);
+        return;
+      case TYPE.WS_CLOSE:
+        onWsClose(tunnel, id, payload);
+        return;
+      case TYPE.WS_ERROR:
+        onWsError(tunnel, id, payload);
+        return;
+      default:
+        warn('unknown frame type from tunnel:', type);
+    }
+  }, {
+    onError: (err) => warn('frame error:', err?.message ?? err),
+  });
+
+  ws.on('message', (data) => {
+    decoder.push(Buffer.isBuffer(data) ? data : Buffer.from(data));
+  });
+  ws.on('pong', () => { lastSeenAt = Date.now(); });
+  ws.on('close', cleanup);
+  ws.on('error', (err) => {
+    warn('control socket error:', err?.message ?? err);
+    cleanup();
+  });
+}
+
+// ---------- 业务口：浏览器流量 ----------
+
+/** 把一条 HTTP 流停下来并通知两端。 */
+function abortStream(tunnel, id, reason) {
+  const s = tunnel.streams.get(id);
+  tunnel.streams.delete(id);
+  s?.destroy?.(reason);
+  tunnel.sendJson(TYPE.HTTP_ERROR, id, { message: truncateUtf8(reason ?? 'aborted', 200) });
+}
+
+function onHttpHead(tunnel, id, payload) {
+  const s = tunnel.streams.get(id);
+  if (!s || s.done) return;
+  const msg = parseJson(payload);
+  if (!msg || !s.res) return;
+  s.headed = true;
+  const headers = msg.headers && typeof msg.headers === 'object' ? msg.headers : {};
+  try {
+    s.res.writeHead(Number(msg.status) || 502, headers);
+  } catch (err) {
+    warn('writeHead failed:', err?.message ?? err);
+    abortStream(tunnel, id, 'bad response headers');
+  }
+}
+
+function onHttpChunk(tunnel, id, payload) {
+  const s = tunnel.streams.get(id);
+  if (!s || s.done || !s.res) return;
+  if (tunnel.buffered() > MAX_TUNNEL_BUFFERED_BYTES / 2) {
+    s.pending.push(Buffer.from(payload));
+    s.pendingBytes += payload.length;
+    if (s.pendingBytes > MAX_HTTP_PENDING_BYTES) {
+      warn('response pending overflow on stream', id);
+      abortStream(tunnel, id, 'response backlog too large');
+      return;
+    }
+    s.res.pause?.();
+    return;
+  }
+  if (!s.res.write(payload)) {
+    s.res.once('drain', () => {
+      s.pump();
+    });
+  }
+}
+
+function onHttpEnd(tunnel, id) {
+  const s = tunnel.streams.get(id);
+  if (!s || s.done) return;
+  s.done = true;
+  tunnel.streams.delete(id);
+  try { s.res?.end(); } catch { /* 忽略 */ }
+}
+
+function onHttpError(tunnel, id, payload) {
+  const s = tunnel.streams.get(id);
+  tunnel.streams.delete(id);
+  if (!s) return;
+  const msg = parseJson(payload) ?? {};
+  s.done = true;
+  if (!s.headed && s.res) {
+    // 还没回任何字节：给浏览器一个能看懂的状态，而不是挂着的连接
+    try {
+      s.res.writeHead(502, { 'content-type': 'text/plain; charset=utf-8' });
+      s.res.end(`relay error: ${msg.message ?? 'upstream failed'}\n`);
+    } catch { /* 忽略 */ }
+    return;
+  }
+  try { s.res?.destroy(); } catch { /* 忽略 */ }
+}
+
+function onWsOpen(tunnel, id) {
+  const s = tunnel.streams.get(id);
+  if (!s || s.kind !== 'ws') return;
+  s.opened = true;
+  s.confirmOpen?.();
+}
+
+function onWsFrame(tunnel, id, payload, binary) {
+  const s = tunnel.streams.get(id);
+  if (!s || s.kind !== 'ws' || !s.browser) return;
+  try {
+    s.browser.send(payload, { binary });
+  } catch { /* 已关闭 */ }
+}
+
+function onWsClose(tunnel, id, payload) {
+  const s = tunnel.streams.get(id);
+  tunnel.streams.delete(id);
+  if (!s) return;
+  let code = 1000;
+  if (payload.length >= 2) code = payload.readUInt16BE(0);
+  if (!Number.isInteger(code) || code < 1000 || code > 4999) code = 1000;
+  try { s.browser?.close(code); } catch { /* 忽略 */ }
+}
+
+function onWsError(tunnel, id, payload) {
+  const s = tunnel.streams.get(id);
+  tunnel.streams.delete(id);
+  if (!s) return;
+  const msg = parseJson(payload) ?? {};
+  s.rejectOpen?.(new Error(msg.message ?? 'upstream websocket failed'));
+  try { s.browser?.close(1011, 'upstream error'); } catch { /* 忽略 */ }
+}
+
+const busy = http.createServer((req, res) => {
+  const tunnel = pickTunnel(req.headers.host);
+  if (!tunnel || !tunnel.alive) {
+    res.writeHead(503, { 'content-type': 'text/plain; charset=utf-8', 'retry-after': '5' });
+    res.end('dsh-pocket 未连接（手机端请确认电脑上的公网访问已开启） | no device is connected\n');
+    return;
+  }
+  if (tunnel.streams.size >= MAX_CONCURRENT_STREAMS) {
+    res.writeHead(503, { 'content-type': 'text/plain; charset=utf-8', 'retry-after': '2' });
+    res.end('too many concurrent requests\n');
+    return;
+  }
+  if (!ALLOWED_METHODS.has(req.method ?? '')) {
+    res.writeHead(405, { 'allow': [...ALLOWED_METHODS].join(', ') });
+    res.end('method not allowed\n');
+    return;
+  }
+  const path = req.url ?? '/';
+  if (!isSafePath(path)) {
+    res.writeHead(400, { 'content-type': 'text/plain; charset=utf-8' });
+    res.end('bad request path\n');
+    return;
+  }
+  const { headers, hostile } = sanitizeInbound(req.headers, clientIpOf(req));
+  if (hostile) {
+    res.writeHead(400, { 'content-type': 'text/plain; charset=utf-8' });
+    res.end('conflicting content-length and transfer-encoding\n');
+    return;
+  }
+
+  const id = tunnel.allocId();
+  const s = new Stream(tunnel, id, 'http');
+  s.req = req;
+  s.res = res;
+  s.destroy = () => {
+    try { req.destroy(); } catch { /* 忽略 */ }
+    try { res.destroy(); } catch { /* 忽略 */ }
+  };
+  tunnel.streams.set(id, s);
+
+  tunnel.sendJson(TYPE.HTTP_REQUEST, id, { method: req.method, path, headers });
+
+  let sent = 0;
+  req.on('data', (chunk) => {
+    if (s.done) return;
+    sent += chunk.length;
+    if (sent > MAX_UPLOAD) {
+      abortStream(tunnel, id, 'request body too large');
+      return;
+    }
+    if (tunnel.buffered() > MAX_TUNNEL_BUFFERED_BYTES / 2) {
+      req.pause();
+      const drain = setInterval(() => {
+        if (s.done || tunnel.buffered() <= MAX_TUNNEL_BUFFERED_BYTES / 2) {
+          clearInterval(drain);
+          if (!s.done) req.resume();
+        }
+      }, 25);
+      drain.unref?.();
+    }
+    for (let off = 0; off < chunk.length; off += UPSTREAM_BODY_CHUNK) {
+      tunnel.send(encodeFrame(TYPE.HTTP_BODY, id, chunk.subarray(off, off + UPSTREAM_BODY_CHUNK)));
+    }
+  });
+  req.on('end', () => {
+    if (!s.done) tunnel.send(encodeFrame(TYPE.HTTP_BODY, id, Buffer.alloc(0)));
+  });
+  req.on('error', (err) => {
+    if (s.done) return;
+    warn('request error on stream', id, err?.message ?? err);
+    abortStream(tunnel, id, 'request error');
+  });
+  // 浏览器中途关页：告诉对端别再传了
+  res.on('close', () => {
+    if (s.done) return;
+    if (!res.writableEnded) {
+      tunnel.streams.delete(id);
+      s.done = true;
+      tunnel.send(encodeFrame(TYPE.HTTP_CANCEL, id));
+    }
+  });
+});
+
+// WebSocket：浏览器 upgrade 也走同一条隧道
+const wsBusy = new WebSocketServer({ noServer: true, maxPayload: MAX_FRAME_BYTES });
+
+busy.on('upgrade', (req, socket, head) => {
+  const tunnel = pickTunnel(req.headers.host);
+  if (!tunnel || !tunnel.alive) {
+    socket.write('HTTP/1.1 503 Service Unavailable\r\n\r\n');
+    socket.destroy();
+    return;
+  }
+  const path = req.url ?? '/';
+  if (!isSafePath(path)) {
+    socket.write('HTTP/1.1 400 Bad Request\r\n\r\n');
+    socket.destroy();
+    return;
+  }
+  const { headers } = sanitizeInbound(req.headers, clientIpOf(req));
+  const id = tunnel.allocId();
+  const s = new Stream(tunnel, id, 'ws');
+  s.socket = socket;
+  s.destroy = () => {
+    try { socket.destroy(); } catch { /* 忽略 */ }
+  };
+  tunnel.streams.set(id, s);
+  tunnel.sendJson(TYPE.WS_UPGRADE, id, { path, headers });
+
+  // 等 Mac 侧连上它那边的 upstream 再完成浏览器握手；超时就断
+  const openTimer = setTimeout(() => {
+    if (s.opened) return;
+    tunnel.streams.delete(id);
+    try { socket.destroy(); } catch { /* 忽略 */ }
+    tunnel.send(encodeFrame(TYPE.WS_CLOSE, id, Buffer.from([0x03, 0xef]))); // 1007
+  }, 30_000);
+  openTimer.unref?.();
+
+  s.confirmOpen = () => {
+    clearTimeout(openTimer);
+    wsBusy.handleUpgrade(req, socket, head, (browser) => {
+      s.browser = browser;
+      browser.on('message', (data, isBinary) => {
+        const buf = Buffer.isBuffer(data) ? data : Buffer.from(String(data), 'utf8');
+        for (let off = 0; off < buf.length; off += UPSTREAM_BODY_CHUNK) {
+          tunnel.send(encodeFrame(
+            isBinary ? TYPE.WS_BINARY : TYPE.WS_TEXT,
+            id,
+            buf.subarray(off, off + UPSTREAM_BODY_CHUNK),
+          ));
+        }
+      });
+      browser.on('close', (code) => {
+        if (s.done) return;
+        s.done = true;
+        tunnel.streams.delete(id);
+        const sig = Buffer.alloc(2);
+        sig.writeUInt16BE(Number.isInteger(code) && code >= 1000 && code <= 4999 ? code : 1000, 0);
+        tunnel.send(encodeFrame(TYPE.WS_CLOSE, id, sig));
+      });
+      browser.on('error', () => { /* 由 close 收尾 */ });
+    });
+  };
+  s.rejectOpen = (err) => {
+    clearTimeout(openTimer);
+    warn('upstream websocket failed:', err?.message ?? err);
+    try { socket.destroy(); } catch { /* 忽略 */ }
+  };
+});
+
+// ---------- 启动与退出 ----------
+control.listen(PORT_CONTROL, BIND, () => {
+  log(`control port listening on ${BIND}:${PORT_CONTROL}${CONTROL_PATH} (host ${PUBLIC_HOST})`);
+});
+busy.listen(PORT_BUSY, BIND, () => {
+  log(`traffic port listening on ${BIND}:${PORT_BUSY}`);
+});
+
+for (const server of [control, busy]) {
+  server.on('error', (err) => {
+    console.error('[relay] server error:', err?.message ?? err);
+    process.exit(1);
+  });
+}
+
+let stopping = false;
+function shutdown(signal) {
+  if (stopping) return;
+  stopping = true;
+  log(`received ${signal}, shutting down`);
+  for (const t of tunnels.values()) {
+    try { t.ws.close(1001, 'relay shutting down'); } catch { /* 忽略 */ }
+    t.dropAll('relay shutting down');
+  }
+  const done = () => process.exit(0);
+  setTimeout(done, 3000).unref();
+  for (const server of [control, busy]) server.close(done);
+}
+process.on('SIGTERM', () => shutdown('SIGTERM'));
+process.on('SIGINT', () => shutdown('SIGINT'));
+
+// 兜底：别让一次异常把中转打死（systemd 也会重启，但少重启一次就少断一次）
+process.on('uncaughtException', (err) => {
+  console.error('[relay] uncaught exception:', err?.stack ?? err);
+});
+process.on('unhandledRejection', (err) => {
+  console.error('[relay] unhandled rejection:', err?.stack ?? err);
+});
