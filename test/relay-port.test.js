@@ -83,7 +83,7 @@ test('非 443 端口：publicUrl 与上游 Host 都带端口', async (t) => {
   });
   tunnels.push(tunnel);
 
-  assert.equal(tunnel.url, `https://${PUBLIC}:${PORT}`, '注册回来的公网地址必须带端口');
+  assert.match(tunnel.url, new RegExp(`^https://d[0-9a-f]{10}\\.${PUBLIC.replace(/\./g, '\\.')}:${PORT}$`), '注册回来的公网地址必须是设备子域 + 端口');
 
   const res = await fetch(`http://127.0.0.1:${busyPort}/hello`);
   assert.equal(res.status, 200);

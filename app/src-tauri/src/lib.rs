@@ -10,7 +10,7 @@ use serde::{Deserialize, Serialize};
 use std::collections::HashMap;
 use std::path::PathBuf;
 use std::sync::{Arc, Mutex};
-use std::time::Duration;
+use std::time::{Duration, Instant};
 
 use tauri::{AppHandle, Emitter, Manager, Url};
 
@@ -240,6 +240,32 @@ pub fn probe_detail(base: &str) -> (bool, u64, u16, String) {
     }
 }
 
+/// 问一句「这台电脑还认这个密码吗」：代理对 `?pocket-check=1` 直接回 204/401。
+///
+/// 有它，App 就不会把用户丢到密码页——那看起来像「明明配置过了还要登录」。
+/// 返回 Some(true)=认、Some(false)=不认、None=问不出来（离线/超时/老版本插件）。
+fn pin_valid(base: &str, pin: &str) -> Option<bool> {
+    let base = base.trim().trim_end_matches('/');
+    if base.is_empty() || pin.trim().is_empty() {
+        return None;
+    }
+    let url = format!("{base}/?token={}&pocket-check=1", urlencode(pin.trim()));
+    let agent = ureq::AgentBuilder::new()
+        .timeout(Duration::from_millis(PROBE_TIMEOUT_MS))
+        .redirects(0)
+        .build();
+    match agent.get(&url).call() {
+        Ok(r) => Some(r.status() == 204 || r.status() < 400),
+        // 4xx/3xx 被 ureq 当成 Err(Status)：401 就是不认，其它（3xx/404）当「说不准」
+        Err(ureq::Error::Status(code, _)) => match code {
+            401 | 403 => Some(false),
+            300..=399 => Some(true),
+            _ => None,
+        },
+        Err(_) => None,
+    }
+}
+
 pub fn probe(base: &str) -> (bool, u64, u16) {
     let (ok, ms, code, _) = probe_detail(base);
     (ok, ms, code)
@@ -260,6 +286,15 @@ fn entry_url(server: &Server, channel: &str) -> Option<String> {
         // ?token= 在服务端会种 cookie，手机上就不用再输密码
         format!("{base}/?token={}", urlencode(pin.trim()))
     })
+}
+
+/// 某条线上存的密码还认不认：拿它去问代理（见 [`pin_valid`]）。
+fn pin_line_valid(server: &Server, channel: &str) -> Option<bool> {
+    let (base, pin) = match channel {
+        "wan" => (&server.wan_url, &server.wan_pin),
+        _ => (&server.lan_url, &server.lan_pin),
+    };
+    pin_valid(base, pin)
 }
 
 fn urlencode(s: &str) -> String {
@@ -314,7 +349,7 @@ pub(crate) fn connect_to(app: &AppHandle, shared: Shared, id: &str, channel: Opt
 
     // 每一步都往界面推一句：探测最长 3 秒，用户必须知道「现在在等什么」。
     notify("start", format!("正在连接「{}」…", server.name));
-    let (chosen, url) = match channel.as_deref() {
+    let (mut chosen, mut url) = match channel.as_deref() {
         Some(c) => (c.to_string(), entry_url(&server, c).ok_or_else(|| format!("没有配置{}{}", if c == "wan" { "公网" } else { "内网" }, "地址"))?),
         None => {
             let lan_capable = lan_capable_now(&shared.lock().unwrap());
@@ -361,6 +396,25 @@ pub(crate) fn connect_to(app: &AppHandle, shared: Shared, id: &str, channel: Opt
         }
     };
 
+    // 密码预检：插件重启、手动刷新、或换了自定义密码之后，存的 PIN 可能已经作废。
+    // 先问一句再跳，别把用户丢进密码页——那看起来像「我明明配置好了」。
+    if let Some(false) = pin_line_valid(&server, &chosen) {
+        let other = if chosen == "wan" { "lan" } else { "wan" };
+        let other_label = if other == "wan" { "公网" } else { "内网" };
+        match (entry_url(&server, other), pin_line_valid(&server, other)) {
+            (Some(other_url), Some(true)) => {
+                notify("open", format!("这条线的密码变了，改走{other_label}…"));
+                chosen = other.to_string();
+                url = other_url;
+            }
+            _ => {
+                return Err(format!(
+                    "「{}」的访问密码变了。在电脑上打开 DSH Pocket 设置页，重新扫码更新这台电脑。",
+                    server.name
+                ));
+            }
+        }
+    }
     notify("open", format!("正在打开（{}）…", if chosen == "wan" { "公网" } else { "内网" }));
     let target = Url::parse(&url).map_err(|e| format!("地址不合法：{e}"))?;
     // 移动端只有一个 webview，标签不一定叫 main；取不到就退到第一个。
@@ -569,122 +623,95 @@ fn control_bar(
     const ACCENT: &str = "var(--bar-lan)"; // 内网
     const WARM: &str = "var(--bar-wan)"; // 公网
 
-    let active_name = servers
-        .iter()
-        .find(|s| s.id == active_id)
-        .map(|s| s.name.clone())
-        .unwrap_or_else(|| "这台电脑".into());
-    let active_status = status.get(active_id).cloned().unwrap_or_default();
-    let (now_text, now_color) = if channel == "wan" {
-        (format!("公网 {} ms", active_status.wan_ms), WARM)
-    } else {
-        (format!("内网 {} ms", active_status.lan_ms), ACCENT)
-    };
-
-    // 窄屏上「内网 16 ms」会被挤成两行：胶囊一律不折行，宁可让左侧机器名先省略
-    let chip = format!(
-        "display:inline-flex;align-items:center;gap:4px;padding:3px 9px;border-radius:999px;\
-background:var(--bar-wash);color:{now_color};font-size:11px;line-height:1.4;letter-spacing:.01em;\
-white-space:nowrap;flex:0 0 auto"
-    );
-
-    // 顶上两条线都测出来就都亮出来：当前走的那条用强调色，另一条用暗色，一眼看出还有备线
-    let mut chips_html = format!("<span style=\"{chip}\">{}</span>", esc_html(&now_text));
-    if channel == "lan" && active_status.wan_ok {
-        chips_html.push_str(&format!(
-            "<span style=\"{chip};background:var(--bar-wan-wash);color:{WARM}\">公网 {} ms</span>",
-            active_status.wan_ms
-        ));
-    } else if channel == "wan" && active_status.lan_ok {
-        chips_html.push_str(&format!(
-            "<span style=\"{chip};background:var(--bar-wash);color:{ACCENT}\">内网 {} ms</span>",
-            active_status.lan_ms
-        ));
-    }
-
-    let mut rows = String::new();
+    // 一台机器一个胶囊：名字 + 它实际走的那条线的延迟。
+    // 胶囊本身就是链接，横向排开就能切机器；放不下就左右滑，不必先点开下拉。
+    let mut pills = String::new();
     for s in servers {
-        let st = status.get(&s.id).cloned().unwrap_or_else(|| LineStatus::probe_server(s, true));
-        let best = if st.lan_ok { "lan" } else if st.wan_ok { "wan" } else { "" };
-        let href = if best.is_empty() { String::new() } else { entry_url(s, best).unwrap_or_default() };
+        let st = status.get(&s.id).cloned();
         let current = s.id == active_id;
-        let bg = if current { "var(--bar-current)" } else { "transparent" };
-
-        let mut chips = String::new();
-        if st.lan_ok {
-            chips.push_str(&format!(
-                "<span style=\"color:{ACCENT};font-size:11px;white-space:nowrap\">内网 {} ms</span>",
-                st.lan_ms
-            ));
+        // 当前这台按真实通道；其余取「能用的里最好的」：内网优先
+        let used = if current {
+            if channel == "wan" { "wan" } else { "lan" }
+        } else if st.as_ref().map(|x| x.lan_ok).unwrap_or(false) {
+            "lan"
+        } else if st.as_ref().map(|x| x.wan_ok).unwrap_or(false) {
+            "wan"
+        } else {
+            ""
+        };
+        let (label, ms, tone) = match used {
+            "wan" => ("公", st.as_ref().map(|x| x.wan_ms).unwrap_or(0), WARM),
+            "lan" => ("内", st.as_ref().map(|x| x.lan_ms).unwrap_or(0), ACCENT),
+            _ => ("", 0, DIM),
+        };
+        let detail = if used.is_empty() {
+            "<span class=\"dm\">离线</span>".to_string()
+        } else {
+            format!("<span style=\"color:{tone}\">{label} {ms}ms</span>")
+        };
+        let class = if current { "cur" } else { "" };
+        let inner = format!(
+            "<span class=\"nm\">{}</span><span class=\"dm\">·</span>{detail}",
+            esc_html(&s.name)
+        );
+        // 当前这台不做链接：点它等于重新加载当前会话，没必要也不安全
+        match entry_url(s, used) {
+            Some(href) if !used.is_empty() && !current => pills.push_str(&format!(
+                "<a class=\"{class}\" href=\"{}\" title=\"{}\">{inner}</a>",
+                esc_attr(&href),
+                esc_attr(&s.name)
+            )),
+            _ => pills.push_str(&format!(
+                "<span class=\"pill {class}\" title=\"{}\">{inner}</span>",
+                esc_attr(&s.name)
+            )),
         }
-        if st.wan_ok {
-            chips.push_str(&format!(
-                "<span style=\"color:{WARM};font-size:11px;white-space:nowrap\">公网 {} ms</span>",
-                st.wan_ms
-            ));
-        }
-        if chips.is_empty() {
-            chips.push_str(&format!("<span style=\"color:{DIM};font-size:11px\">离线</span>"));
-        }
-
-        rows.push_str(&format!(
-            "<a href=\"{href}\" style=\"display:flex;align-items:center;justify-content:space-between;gap:14px;\
-padding:9px 10px;border-radius:8px;color:{FG};text-decoration:none;background:{bg}\">\
-<span style=\"overflow:hidden;text-overflow:ellipsis;white-space:nowrap;font-size:13px\">{name}{mark}</span>\
-<span style=\"display:flex;gap:8px;flex-shrink:0\">{chips}</span></a>",
-            href = esc_attr(&href),
-            name = esc_html(&s.name),
-            mark = if current { " · 当前" } else { "" },
-            chips = chips,
-            bg = bg,
-            FG = FG,
-        ));
     }
 
-    let panel = format!(
-        "position:absolute;right:0;top:calc(100% + 10px);min-width:290px;max-width:86vw;\
-background:{BG};border:1px solid {LINE};border-radius:14px;padding:6px;display:flex;flex-direction:column;gap:2px;\
-box-shadow:0 12px 32px rgba(0,0,0,.38)"
-    );
+    // 右侧只留一个设置图标：电脑列表 / 添加 / 改端口 / PIN 全在那一页
+    let gear = "<svg width=\"15\" height=\"15\" viewBox=\"0 0 24 24\" fill=\"none\" stroke=\"currentColor\" \
+stroke-width=\"1.7\" stroke-linecap=\"round\" stroke-linejoin=\"round\"><circle cx=\"12\" cy=\"12\" r=\"3\"/>\
+<path d=\"M19.4 15a1.65 1.65 0 0 0 .33 1.82l.06.06a2 2 0 1 1-2.83 2.83l-.06-.06a1.65 1.65 0 0 0-1.82-.33 \
+1.65 1.65 0 0 0-1 1.51V21a2 2 0 1 1-4 0v-.09A1.65 1.65 0 0 0 9 19.4a1.65 1.65 0 0 0-1.82.33l-.06.06a2 2 0 1 1\
+-2.83-2.83l.06-.06a1.65 1.65 0 0 0 .33-1.82 1.65 1.65 0 0 0-1.51-1H3a2 2 0 1 1 0-4h.09A1.65 1.65 0 0 0 4.6 9a1.65 \
+1.65 0 0 0-.33-1.82l-.06-.06a2 2 0 1 1 2.83-2.83l.06.06A1.65 1.65 0 0 0 9 4.6a1.65 1.65 0 0 0 1-1.51V3a2 2 0 1 1 \
+4 0v.09a1.65 1.65 0 0 0 1 1.51 1.65 1.65 0 0 0 1.82-.33l.06-.06a2 2 0 1 1 2.83 2.83l-.06.06A1.65 1.65 0 0 0 19.4 \
+9a1.65 1.65 0 0 0 1.51 1H21a2 2 0 1 1 0 4h-.09a1.65 1.65 0 0 0-1.51 1z\"/></svg>";
 
     let html = format!(
-        "<div style=\"display:flex;align-items:center;gap:8px;min-width:0;flex:1\">\
-<span style=\"overflow:hidden;text-overflow:ellipsis;white-space:nowrap;min-width:0;font-weight:600;font-size:13px;color:{FG}\">{name}</span>\
-{chips}</div>\
-<details style=\"position:relative\">\
-<summary style=\"cursor:pointer;list-style:none;display:inline-flex;align-items:center;gap:5px;\
-padding:6px 11px;border-radius:999px;border:1px solid {LINE};color:{FG};font-size:12px\">切换 ▾</summary>\
-<div style=\"{panel}\">{rows}\
-<a href=\"{origin}\" style=\"display:block;padding:9px 10px;margin-top:4px;border-top:1px solid {LINE};\
-color:{DIM};text-decoration:none;font-size:12px\">电脑列表 / 添加</a></div></details>",
-        FG = FG,
-        name = esc_html(&active_name),
-        chips = chips_html,
-        panel = panel,
-        rows = rows,
-        origin = origin,
-        LINE = LINE,
-        DIM = DIM,
+        "<div class=\"pp\">{pills}</div>\
+<a class=\"gear\" href=\"{origin}\" title=\"电脑列表与设置\" aria-label=\"设置\">{gear}</a>",
+        pills = pills,
+        origin = esc_attr(origin),
+        gear = gear,
     );
 
     let html_lit = serde_json::to_string(&html).unwrap_or_else(|_| "''".into());
-    // 横条是 fixed 的，给页面顶部让出同样的高度，避免盖住 DSH 自己的顶栏
+    // 胶囊条贴在底部：顶部直接拉通，页面仍按 100% 高布局，只给底部让出条高
     format!(
         "(function(){{if(document.getElementById('__pocket_bar'))return;\
-var bar='calc(44px + env(safe-area-inset-top,0px))';\
+var bar='calc(30px + env(safe-area-inset-bottom,0px))';\
 var style=document.createElement('style');style.id='__pocket_bar_style';\
 style.textContent='#__pocket_bar{{--bar-bg:rgba(240,238,230,.94);--bar-ink:#141413;--bar-dim:#6f6b62;--bar-line:#e2ddd0;--bar-lan:#3f7a5a;--bar-wan:#a06f2c;--bar-wash:rgba(217,119,87,.12);--bar-wan-wash:rgba(160,111,44,.10);--bar-current:rgba(20,20,19,.05)}}\
 @media (prefers-color-scheme:dark){{#__pocket_bar{{--bar-bg:rgba(38,38,36,.96);--bar-ink:#f5f4ef;--bar-dim:#a9a69b;--bar-line:#3a3a36;--bar-lan:#7fb894;--bar-wan:#d9ac6d;--bar-wash:rgba(224,138,103,.16);--bar-wan-wash:rgba(217,172,109,.14);--bar-current:rgba(245,244,239,.07)}}}}\
 html,body{{height:100% !important;overflow:hidden !important}}\
-body{{padding-top:'+bar+' !important;box-sizing:border-box !important}}\
+body{{padding-bottom:'+bar+' !important;box-sizing:border-box !important}}\
 #root{{height:100% !important;max-height:100% !important;box-sizing:border-box !important}}\
-#root>*{{height:100% !important;max-height:100% !important}}';\
+#root>*{{height:100% !important;max-height:100% !important}}\
+#__pocket_bar .pp{{display:flex;align-items:center;gap:8px;min-width:0;flex:1 1 auto;overflow-x:auto;overflow-y:hidden;scrollbar-width:none;-webkit-overflow-scrolling:touch}}\
+#__pocket_bar .pp::-webkit-scrollbar{{display:none}}\
+#__pocket_bar .pp a,#__pocket_bar .pp .pill{{flex:0 0 auto;display:inline-flex;align-items:center;gap:5px;padding:1px 8px;border-radius:999px;border:1px solid var(--bar-line);color:var(--bar-ink);text-decoration:none;font-size:11px;line-height:1.5;white-space:nowrap}}\
+#__pocket_bar .pp .cur{{background:var(--bar-current);font-weight:600}}\
+#__pocket_bar .pp .nm{{max-width:7.5em;overflow:hidden;text-overflow:ellipsis;white-space:nowrap}}\
+#__pocket_bar .pp .dm{{color:var(--bar-dim)}}\
+#__pocket_bar .pp .pill{{opacity:.6}}\
+#__pocket_bar .gear{{flex:0 0 auto;display:inline-flex;align-items:center;justify-content:center;width:26px;height:26px;border-radius:8px;border:0;background:none;padding:0;color:var(--bar-dim);text-decoration:none}}';\
 document.head.appendChild(style);\
 var host=document.createElement('div');host.id='__pocket_bar';\
-host.style.cssText='position:fixed;z-index:2147483647;left:0;right:0;top:0;box-sizing:border-box;\
-height:'+bar+';padding:env(safe-area-inset-top,0px) 12px 0;display:flex;align-items:center;gap:10px;\
-background:{BG};color:{FG};border-bottom:1px solid {LINE};backdrop-filter:blur(10px);\
-font:13px/1.35 -apple-system,BlinkMacSystemFont,\"Segoe UI\",system-ui,sans-serif';\
+host.style.cssText='position:fixed;z-index:2147483647;left:0;right:0;bottom:0;box-sizing:border-box;\
+height:'+bar+';padding:0 10px env(safe-area-inset-bottom,0px);display:flex;align-items:center;gap:8px;\
+background:{BG};color:{FG};border-top:1px solid {LINE};backdrop-filter:blur(10px);\
+font:12px/1.3 -apple-system,BlinkMacSystemFont,\"Segoe UI\",system-ui,sans-serif';\
 host.innerHTML={html_lit};document.documentElement.appendChild(host);}})();",
         BG = BG,
         FG = FG,

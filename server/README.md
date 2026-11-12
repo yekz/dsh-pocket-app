@@ -154,3 +154,34 @@ conf 文件（nginx 同一端口不允许同名 server）。做法是把 `nginx-
 注意 `pgrep -f` 的匹配串要和进程 args 一致（`start.sh` 里是 `cd` 到 relay 目录再
 `exec node server/relay.mjs`，所以进程 args 是 `server/relay.mjs`，写成带目录前缀的
 `relay/server/relay.mjs` 会永远匹配不到，每 5 分钟白起一个进程）。
+
+## 多台设备：每台一个子域
+
+一台中转可以挂多台机器。每台注册后由 relay 按 `instanceId` 派生一个固定子域
+（`sha256(instanceId)` 前 10 位，加 `d` 前缀），例如：
+
+```
+https://d0438e6bf4e.mtj.chonghuo.vip:8443/
+```
+
+- **自动**：不用编号、不用手工分配，连接即得。
+- **唯一**：不同机器 `instanceId` 不同 → 子域不同。
+- **持久**：`instanceId` 存在 `~/.dsh/dsh-pocket/settings.json`，同一个实例永远是同一个地址。
+- 用主域名访问时，只有一台在线就用那台；多台在线会返回 503 并列出各自地址，不会随机挑一台。
+
+子域后缀由 `RELAY_DEVICE_DOMAIN` 决定（默认 = `RELAY_PUBLIC_HOST` 的域名）。
+**改后缀 = 需要一张覆盖 `*.<后缀>` 的证书**：
+
+| 后缀 | 证书 | 现状 |
+|---|---|---|
+| `mtj.chonghuo.vip` | 现有 `*.mtj.chonghuo.vip` | ✅ 可直接用 |
+| `dsh-pocket.chonghuo.vip` | 需要新签 `*.dsh-pocket.chonghuo.vip` | 用 `server/issue-wildcard-cert.sh`（root）签完再切 |
+
+切到新后缀：
+
+```bash
+# 1) root 签发（泛域名必须 DNS-01，acme.sh 在 /root/.acme.sh）
+bash /www/wwwroot/dsh-pocket/relay/issue-wildcard-cert.sh
+# 2) nginx：证书换成 /etc/nginx/ssl/dsh-pocket.chonghuo.vip/，server_name 加 *.dsh-pocket.chonghuo.vip
+# 3) relay.env: RELAY_DEVICE_DOMAIN=dsh-pocket.chonghuo.vip && bash restart.sh
+```

@@ -23,7 +23,7 @@
 //   RELAY_MAX_UPLOAD      单请求体上限字节（默认 256MB）
 
 import http from 'node:http';
-import { timingSafeEqual } from 'node:crypto';
+import { createHash, timingSafeEqual } from 'node:crypto';
 
 import { WebSocketServer, WebSocket } from 'ws';
 
@@ -51,6 +51,11 @@ const PUBLIC_PORT = (PUBLIC_HOST_MATCH && PUBLIC_HOST_MATCH[2]) || RAW_PUBLIC_PO
 const PUBLIC_AUTHORITY = PUBLIC_PORT && PUBLIC_PORT !== '443' ? `${PUBLIC_HOST}:${PUBLIC_PORT}` : PUBLIC_HOST;
 // 二维码/跳转里用的完整 origin
 const PUBLIC_ORIGIN = `https://${PUBLIC_AUTHORITY}`;
+// 每台设备自己的子域：<slug>.dsh-pocket.chonghuo.vip。
+// slug 由 instanceId 派生（persistent：instanceId 存在 ~/.dsh/dsh-pocket/settings.json 里，
+// 重装以外不会变），所以「自动、唯一、持久」，不用编号、不用手工分配。
+const DEVICE_DOMAIN = String(process.env.RELAY_DEVICE_DOMAIN || PUBLIC_HOST).trim().toLowerCase();
+const DEVICE_SUFFIX = `.${DEVICE_DOMAIN}`;
 const SECRET = String(process.env.RELAY_SECRET || '').trim();
 const MAX_UPLOAD = Number(process.env.RELAY_MAX_UPLOAD || 256 * 1024 * 1024);
 
@@ -75,6 +80,16 @@ function fail(message) {
   process.exit(2);
 }
 
+// instanceId → 稳定的子域标签。取 sha256 前 10 位十六进制并加 d 前缀（DNS label 合法、不撞保留名）。
+function slugFor(instanceId) {
+  return `d${createHash('sha256').update(String(instanceId)).digest('hex').slice(0, 10)}`;
+}
+
+function deviceOrigin(slug) {
+  const authority = PUBLIC_PORT && PUBLIC_PORT !== '443' ? `${slug}${DEVICE_SUFFIX}:${PUBLIC_PORT}` : `${slug}${DEVICE_SUFFIX}`;
+  return `https://${authority}`;
+}
+
 function log(...args) {
   console.log(`[relay] ${new Date().toISOString()}`, ...args);
 }
@@ -94,6 +109,7 @@ class Tunnel {
     this.instanceId = instanceId;
     this.name = name;
     this.publicUrl = publicUrl;
+    this.slug = '';
     this.remoteIp = remoteIp;
     this.connectedAt = Date.now();
     this.lastSeenAt = Date.now();
@@ -219,12 +235,29 @@ function isSafePath(path) {
 
 /** 按 Host 找到该服务的隧道；只有一条隧道时不看 Host（常见单机部署）。 */
 function pickTunnel(hostHeader) {
-  if (tunnels.size === 1) return [...tunnels.values()][0];
   const host = String(hostHeader ?? '').toLowerCase().replace(/:\d+$/, '');
+  // ① 设备自己的子域：<slug>.dsh-pocket.chonghuo.vip → 精确命中那台机器
+  if (host.endsWith(DEVICE_SUFFIX)) {
+    const slug = host.slice(0, -DEVICE_SUFFIX.length);
+    if (slug && !slug.includes('.')) {
+      for (const t of tunnels.values()) if (t.slug === slug) return t;
+    }
+    return null;
+  }
+  // ② 主域名：只有一台在线时直接用它（兼容单设备的老地址/二维码）
+  if (tunnels.size === 1) return [...tunnels.values()][0];
   for (const t of tunnels.values()) {
     if (t.hostname && t.hostname === host) return t;
   }
   return null;
+}
+
+// 多台在线却用主域名访问时的提示（把各自的设备地址列出来，方便对照）
+function multiDeviceHint() {
+  return [...tunnels.values()]
+    .filter((t) => t.slug)
+    .map((t) => `  ${t.name}：${t.publicUrl}`)
+    .join('\n');
 }
 
 // ---------- 注册失败限速（F4：密钥爆破） ----------
@@ -329,8 +362,10 @@ function onTunnelSocket(ws, ip) {
       }
       const instanceId = String(msg.instanceId ?? '').trim() || ip;
       const requested = typeof msg.publicUrl === 'string' ? msg.publicUrl.trim() : '';
-      const publicUrl = /^https?:\/\//i.test(requested) ? requested : PUBLIC_ORIGIN;
+      const slug = slugFor(instanceId);
+      const publicUrl = /^https?:\/\//i.test(requested) ? requested : deviceOrigin(slug);
       tunnel = new Tunnel(ws, { instanceId, name: String(msg.name ?? 'dsh-pocket'), publicUrl, remoteIp: ip });
+      tunnel.slug = /^https?:\/\//i.test(requested) ? '' : slug;
 
       // F5：同一实例重复注册 = 旧连接已死或被顶替，踢掉旧的（1012 = service restart）
       const previous = tunnels.get(instanceId);
@@ -341,7 +376,7 @@ function onTunnelSocket(ws, ip) {
       }
       tunnels.set(instanceId, tunnel);
       clearTimeout(registerTimer);
-      tunnel.sendJson(TYPE.REGISTERED, 0, { publicUrl, instanceId });
+      tunnel.sendJson(TYPE.REGISTERED, 0, { publicUrl, instanceId, slug });
       log('tunnel registered:', instanceId, tunnel.name, 'from', ip, '→', publicUrl);
       return;
     }
@@ -517,6 +552,7 @@ const busy = http.createServer((req, res) => {
         instanceId: t.instanceId,
         name: t.name,
         publicUrl: t.publicUrl,
+        slug: t.slug,
         streams: t.streams.size,
         lastSeenSecAgo: Math.round((Date.now() - t.lastSeenAt) / 1000),
       })),
@@ -529,7 +565,9 @@ const busy = http.createServer((req, res) => {
   const tunnel = pickTunnel(req.headers.host);
   if (!tunnel || !tunnel.alive) {
     res.writeHead(503, { 'content-type': 'text/plain; charset=utf-8', 'retry-after': '5' });
-    res.end('dsh-pocket 未连接（手机端请确认电脑上的公网访问已开启） | no device is connected\n');
+    res.end(tunnels.size > 1
+      ? `多台设备同时在线，请用各自的中转地址访问 | multiple devices online, use the device URL\n${multiDeviceHint()}\n`
+      : 'dsh-pocket 未连接（手机端请确认电脑上的公网访问已开启） | no device is connected\n');
     return;
   }
   if (tunnel.streams.size >= MAX_CONCURRENT_STREAMS) {

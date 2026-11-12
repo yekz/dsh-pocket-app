@@ -191,7 +191,8 @@ test('自建中转端到端：HTTP / WS / 背压 / 认证边界', async (t) => {
     port: upstreamPort,
   });
   tunnels.push(tunnel);
-  assert.equal(tunnel.url, `https://${PUBLIC_HOST}`);
+  // 注册回来的是这台设备自己的子域（由 instanceId 派生，唯一且持久）
+  assert.match(tunnel.url, new RegExp(`^https://d[0-9a-f]{10}\\.${PUBLIC_HOST.replace(/\./g, '\\.')}$`));
 
   const health = await waitForHealth(busyPort);
   assert.equal(health.ok, true);
