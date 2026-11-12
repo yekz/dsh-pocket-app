@@ -977,9 +977,24 @@ const INJECT_JS: &str = r#"
     }
     out.push('[data-phase]: ' + document.querySelectorAll('[data-phase]').length);
     var mn = document.querySelectorAll('[data-mobile-nav]');
-    out.push('[data-mobile-nav]: ' + Array.prototype.map.call(mn, function (e) {
-      return e.getAttribute('data-mobile-nav') + '(' + e.tagName.toLowerCase() + ')';
-    }).join(', '));
+    out.push('[data-mobile-nav] 明细:');
+    Array.prototype.forEach.call(mn, function (e) {
+      var r2 = e.getBoundingClientRect(), c2 = getComputedStyle(e);
+      out.push('  ' + e.getAttribute('data-mobile-nav') + ' <' + e.tagName.toLowerCase() + '> rect='
+        + [r2.x, r2.y, r2.width, r2.height].map(Math.round).join(',')
+        + ' display=' + c2.display + ' pos=' + c2.position);
+    });
+    // 屏幕最上面到 60px 之间的元素：用来找出那块空白到底是谁占的
+    out.push('顶部 0-60px 内的元素:');
+    var all = document.querySelectorAll('body *');
+    for (var n2 = 0; n2 < all.length && n2 < 900; n2++) {
+      var e2 = all[n2], r3 = e2.getBoundingClientRect(), c3 = getComputedStyle(e2);
+      if (r3.height > 0 && r3.top < 60 && r3.bottom > 0 && c3.position !== 'fixed') {
+        out.push('  <' + e2.tagName.toLowerCase() + '> class="' + (e2.className || '') + '" rect='
+          + [r3.x, r3.y, r3.width, r3.height].map(Math.round).join(',')
+          + ' padT=' + c3.paddingTop + ' marT=' + c3.marginTop + ' disp=' + c3.display);
+      }
+    }
     return out.join('\n');
   }
 
@@ -1071,7 +1086,7 @@ body{padding-bottom:calc(40px + env(safe-area-inset-bottom,0px)) !important;box-
 /* 会话头：不靠 grid，直接 flex 竖排两行——[标题 + 右侧图标]、[视图 tab]。
    Android WebView 会把空的 leading 单元也算成一行，标题因此被挤到第二行。
    这一条放在 App 侧注入，远端那台机器插件版本旧也能修好。 */
-[data-phase] header{display:flex !important;flex-direction:column !important;align-items:stretch !important;gap:4px !important;padding:calc(6px + env(safe-area-inset-top,0px)) 10px 0 !important;grid-template-columns:none !important;grid-template-rows:none !important}
+[data-phase] header{display:flex !important;flex-direction:column !important;align-items:stretch !important;gap:4px !important;padding:6px 10px 0 !important;grid-template-columns:none !important;grid-template-rows:none !important}
 [data-phase] header > [class*=_headerLeading]{display:none !important}
 [data-phase] header > :first-child{min-height:0 !important;padding:0 !important}
 [data-phase] header [class*=_titleRow]{width:100% !important;box-sizing:border-box !important;padding:0 !important;min-width:0 !important}
