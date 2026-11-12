@@ -1,4 +1,4 @@
-// 口袋 App 的 Rust 侧：地址簿持久化、线路探测、连接与后台回切。
+// DSH Pocket App 的 Rust 侧：地址簿持久化、线路探测、连接与后台回切。
 //
 // 一条记录最多两套入口：
 //   lan（http://192.168.x.x:3081 + 密码）——同一个 Wi-Fi 下最快；
@@ -355,5 +355,5 @@ pub fn run() {
             let _ = webview.eval(&script);
         })
         .run(tauri::generate_context!())
-        .expect("启动口袋 App 失败");
+        .expect("启动 DSH Pocket 失败");
 }

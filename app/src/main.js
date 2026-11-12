@@ -1,4 +1,4 @@
-// 口袋 App 前端：地址簿（内网 + 公网双地址）、扫码添加、连接与线路状态。
+// DSH Pocket App 前端：地址簿（内网 + 公网双地址）、扫码添加、连接与线路状态。
 // 连接逻辑在 Rust 侧（probe / connect / 后台轮询回切），这里只负责 UI 与扫码。
 import jsQR from 'jsqr';
 
@@ -130,6 +130,14 @@ $('#form').addEventListener('submit', async (e) => {
 
 $('#scanBtn').addEventListener('click', () => startScan());
 
+// 键盘也能用：没有相机、鼠标够不着的时候，Enter 直接打开第一台电脑
+document.addEventListener('keydown', (ev) => {
+  if (ev.key !== 'Enter' || ev.isComposing) return;
+  if ($('#editor').open || $('#scanner').open) return;
+  const first = servers[0];
+  if (first) { ev.preventDefault(); void connect(first); }
+});
+
 async function startScan() {
   $('#scanner').showModal();
   const video = $('#video');
@@ -153,7 +161,7 @@ async function startScan() {
   $('#scanCancel').onclick = stop;
   $('#pasteOk').onclick = async () => {
     const parsed = parseQr($('#pasteQr').value);
-    if (!parsed) { hint.textContent = '这段内容不是口袋的配置，检查一下'; return; }
+    if (!parsed) { hint.textContent = '这段内容不是 DSH Pocket 的配置，检查一下'; return; }
     stop();
     servers = await invoke('save_server', { server: parsed });
     render();
@@ -174,7 +182,7 @@ async function startScan() {
           render();
           return;
         }
-        hint.textContent = '这不是口袋的二维码，换一个试试';
+        hint.textContent = '这不是 DSH Pocket 的二维码，换一个试试';
       }
     }
     requestAnimationFrame(() => { void tick(); });
