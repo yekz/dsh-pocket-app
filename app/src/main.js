@@ -219,11 +219,24 @@ async function connect(s) {
   render();
   try {
     const url = await invoke('connect', { id: s.id, channel: null });
-    conn[s.id] = { text: '已打开，正在跳转…', done: true };
-    render();
-    // Rust 侧已经 navigate 过一次；Android WebView 上它可能不生效，
-    // 所以 500ms 后还停在地址簿（页面没被换掉）就自己跳一次。
-    setTimeout(() => { if (url && !document.hidden) window.location.href = url; }, 500);
+    if (url) {
+      conn[s.id] = { text: '已打开，正在跳转…', done: true };
+      render();
+      // Rust 侧已经 navigate 过一次；Android WebView 上它可能不生效，
+      // 所以 500ms 后还停在地址簿（页面没被换掉）就自己跳一次。
+      setTimeout(() => { if (!document.hidden) window.location.href = url; }, 500);
+    } else {
+      // 没有 URL 可跳：页面是 Rust 那边自己打开的（桌面多 webview / 手机 navigate）。
+      // 这时千万别写「正在跳转」，否则会永远停在这句话上——用户就是这么卡住的。
+      conn[s.id] = { text: '已打开', done: true };
+      render();
+      setTimeout(() => {
+        if (conn[s.id] && conn[s.id].done && !conn[s.id].error) {
+          delete conn[s.id];
+          render();
+        }
+      }, 1200);
+    }
   } catch (err) {
     conn[s.id] = { error: String(err?.message ?? err) };
     render();
