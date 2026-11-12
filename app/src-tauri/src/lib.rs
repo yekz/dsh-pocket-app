@@ -858,8 +858,8 @@ stroke-width=\"1.7\" stroke-linecap=\"round\" stroke-linejoin=\"round\"><circle 
     // 桌面端点齿轮是「把电脑页面收起来、露出 App 列表」，同样不重新加载
     let gear_href = if cfg!(desktop) { "dshpocket://list".to_string() } else { origin.to_string() };
     let html = format!(
-        "<div class=\"pp\">{pills}</div>\
-<button class=\"gear\" id=\"__pocket_menu\" type=\"button\" title=\"侧边栏\" aria-label=\"侧边栏\">{menu}</button>\
+        "<button class=\"gear\" id=\"__pocket_menu\" type=\"button\" title=\"侧边栏\" aria-label=\"侧边栏\">{menu}</button>\
+<div class=\"pp\">{pills}</div>\
 <a class=\"gear\" href=\"{origin}\" title=\"电脑列表与设置\" aria-label=\"设置\">{gear}</a>",
         pills = pills,
         origin = esc_attr(&gear_href),
@@ -868,44 +868,78 @@ stroke-width=\"1.7\" stroke-linecap=\"round\" stroke-linejoin=\"round\"><circle 
     );
 
     let html_lit = serde_json::to_string(&html).unwrap_or_else(|_| "''".into());
+    // 样式整段交给 serde 序列化成 JS 字符串字面量：以前是把 CSS 手写进单引号里，
+    // 一次误加换行就让整个注入脚本语法错误（底栏与布局样式一起消失）。
+    let css_lit = serde_json::to_string(BAR_CSS).unwrap_or_else(|_| "\"\"".into());
+    // 当前这条线用的 PIN：万一还是落到密码页，脚本会自动填好并提交。
+    let active = servers.iter().find(|s| s.id == active_id);
+    let pin = active.map(|s| if channel == "wan" { s.wan_pin.clone() } else { s.lan_pin.clone() }).unwrap_or_default();
+    let pin_lit = serde_json::to_string(&pin).unwrap_or_else(|_| "\"\"".into());
     // 胶囊条贴在底部：顶部直接拉通，页面仍按 100% 高布局，只给底部让出条高
     format!(
         "(function(){{if(document.getElementById('__pocket_bar'))return;\
-var bar='calc(30px + env(safe-area-inset-bottom,0px))';\
+var bar='calc(40px + env(safe-area-inset-bottom,0px))';\
 var style=document.createElement('style');style.id='__pocket_bar_style';\
-style.textContent='#__pocket_bar{{--bar-bg:rgba(240,238,230,.94);--bar-ink:#141413;--bar-dim:#6f6b62;--bar-line:#e2ddd0;--bar-lan:#3f7a5a;--bar-wan:#a06f2c;--bar-wash:rgba(217,119,87,.12);--bar-wan-wash:rgba(160,111,44,.10);--bar-current:rgba(20,20,19,.05)}}\
-@media (prefers-color-scheme:dark){{#__pocket_bar{{--bar-bg:rgba(38,38,36,.96);--bar-ink:#f5f4ef;--bar-dim:#a9a69b;--bar-line:#3a3a36;--bar-lan:#7fb894;--bar-wan:#d9ac6d;--bar-wash:rgba(224,138,103,.16);--bar-wan-wash:rgba(217,172,109,.14);--bar-current:rgba(245,244,239,.07)}}}}\
-html,body{{height:100% !important;overflow:hidden !important}}\
-body{{padding-bottom:'+bar+' !important;box-sizing:border-box !important}}\
-#root{{height:100% !important;max-height:100% !important;box-sizing:border-box !important}}\
-#root>*{{height:100% !important;max-height:100% !important}}\
-#__pocket_bar .pp{{display:flex;align-items:center;gap:8px;min-width:0;flex:1 1 auto;overflow-x:auto;overflow-y:hidden;scrollbar-width:none;-webkit-overflow-scrolling:touch}}\
-#__pocket_bar .pp::-webkit-scrollbar{{display:none}}\
-#__pocket_bar .pp a,#__pocket_bar .pp .pill{{flex:0 0 auto;display:inline-flex;align-items:center;gap:5px;padding:1px 8px;border-radius:999px;border:1px solid var(--bar-line);color:var(--bar-ink);text-decoration:none;font-size:11px;line-height:1.5;white-space:nowrap}}\
-#__pocket_bar .pp .cur{{background:var(--bar-current);font-weight:600}}#__pocket_bar .pp a[data-cur=\"1\"]{{cursor:default}}\
-#__pocket_bar .pp .nm{{max-width:7.5em;overflow:hidden;text-overflow:ellipsis;white-space:nowrap}}\
-#__pocket_bar .pp .dm{{color:var(--bar-dim)}}\
-#__pocket_bar .pp .pill{{opacity:.6}}\
-#__pocket_bar .gear{{flex:0 0 auto;display:inline-flex;align-items:center;justify-content:center;width:26px;height:26px;border-radius:8px;border:0;background:none;padding:0;color:var(--bar-dim);text-decoration:none;cursor:pointer;-webkit-tap-highlight-color:transparent}}#__pocket_bar .gear:active{{color:var(--bar-ink)}}';\
+style.textContent={css_lit};\
 document.head.appendChild(style);\
 var host=document.createElement('div');host.id='__pocket_bar';\
 host.style.cssText='position:fixed;z-index:2147483647;left:0;right:0;bottom:0;box-sizing:border-box;\
-height:'+bar+';padding:0 10px env(safe-area-inset-bottom,0px);display:flex;align-items:center;gap:8px;\
+height:'+bar+';padding:0 8px env(safe-area-inset-bottom,0px);display:flex;align-items:center;gap:6px;\
 background:{BG};color:{FG};border-top:1px solid {LINE};backdrop-filter:blur(10px);\
 font:12px/1.3 -apple-system,BlinkMacSystemFont,\"Segoe UI\",system-ui,sans-serif';\
 host.innerHTML={html_lit};document.documentElement.appendChild(host);\
-host.addEventListener('click',function(ev){{var a=ev.target&&ev.target.closest?ev.target.closest('a.pill'):null;if(a&&(a.getAttribute('data-cur')==='1'||a.getAttribute('href')===location.href)){{ev.preventDefault();}}}});\
+host.addEventListener('click',function(ev){{var a=ev.target&&ev.target.closest?ev.target.closest('a.pill'):null;\
+if(a&&(a.getAttribute('data-cur')==='1'||a.getAttribute('href')===location.href)){{ev.preventDefault();}}}});\
 var mb=document.getElementById('__pocket_menu');\
 if(mb)mb.addEventListener('click',function(ev){{ev.preventDefault();\
 var t=document.querySelector('[data-mobile-nav=\"toggle\"]');\
 if(t&&typeof t.click==='function'){{t.click();return;}}\
 var f=document.querySelector('[data-mobile-nav=\"frame\"]')||document.querySelector('[data-sidebar-collapsed]');\
-if(f)f.toggleAttribute('data-sidebar-collapsed');}});}})();",
+if(f)f.toggleAttribute('data-sidebar-collapsed');}});\
+var pin={pin_lit};\
+if(pin){{var pw=document.getElementById('current-password')||document.querySelector('input[type=password]');\
+var fm=pw&&pw.form?pw.form:document.querySelector('form[action*=\"pocket-login\"]');\
+if(pw&&fm&&!pw.value){{\
+pw.value=pin;pw.dispatchEvent(new Event('input',{{bubbles:true}}));\
+try{{if(fm.requestSubmit)fm.requestSubmit();else fm.submit();}}catch(e){{}}}}}}\
+}})();",
+        css_lit = css_lit,
+        pin_lit = pin_lit,
         BG = BG,
         FG = FG,
         LINE = LINE,
     )
 }
+
+/// 底栏与页面布局的样式：整段序列化成 JS 字符串注入，因此这里可以正常换行、写引号。
+const BAR_CSS: &str = r#"
+#__pocket_bar{--bar-bg:rgba(240,238,230,.94);--bar-ink:#141413;--bar-dim:#6f6b62;--bar-line:#e2ddd0;--bar-lan:#3f7a5a;--bar-wan:#a06f2c;--bar-wash:rgba(217,119,87,.12);--bar-wan-wash:rgba(160,111,44,.10);--bar-current:rgba(20,20,19,.05)}
+@media (prefers-color-scheme:dark){#__pocket_bar{--bar-bg:rgba(38,38,36,.96);--bar-ink:#f5f4ef;--bar-dim:#a9a69b;--bar-line:#3a3a36;--bar-lan:#7fb894;--bar-wan:#d9ac6d;--bar-wash:rgba(224,138,103,.16);--bar-wan-wash:rgba(217,172,109,.14);--bar-current:rgba(245,244,239,.07)}}
+html,body{height:100% !important;overflow:hidden !important}
+body{padding-bottom:calc(40px + env(safe-area-inset-bottom,0px)) !important;box-sizing:border-box !important}
+#root{height:100% !important;max-height:100% !important;box-sizing:border-box !important}
+#root>*{height:100% !important;max-height:100% !important}
+#__pocket_bar{display:flex;align-items:center;gap:6px}
+#__pocket_bar .pp{display:flex;align-items:center;gap:8px;min-width:0;flex:1 1 auto;overflow-x:auto;overflow-y:hidden;scrollbar-width:none;-webkit-overflow-scrolling:touch}
+#__pocket_bar .pp::-webkit-scrollbar{display:none}
+#__pocket_bar .pp a,#__pocket_bar .pp .pill{flex:0 0 auto;display:inline-flex;align-items:center;gap:5px;padding:3px 9px;border-radius:999px;border:1px solid var(--bar-line);color:var(--bar-ink);text-decoration:none;font-size:12px;line-height:1.4;white-space:nowrap}
+#__pocket_bar .pp .cur{background:var(--bar-current);font-weight:600}
+#__pocket_bar .pp a[data-cur="1"]{cursor:default}
+#__pocket_bar .pp .nm{max-width:7.5em;overflow:hidden;text-overflow:ellipsis;white-space:nowrap}
+#__pocket_bar .pp .dm{color:var(--bar-dim)}
+#__pocket_bar .pp .pill{opacity:.6}
+#__pocket_bar .gear{flex:0 0 auto;display:inline-flex;align-items:center;justify-content:center;width:30px;height:30px;border-radius:9px;border:0;background:none;padding:0;color:var(--bar-dim);text-decoration:none;cursor:pointer;-webkit-tap-highlight-color:transparent}
+#__pocket_bar .gear:active{color:var(--bar-ink)}
+/* 会话头：不靠 grid，直接 flex 竖排两行——[标题 + 右侧图标]、[视图 tab]。
+   Android WebView 会把空的 leading 单元也算成一行，标题因此被挤到第二行。
+   这一条放在 App 侧注入，远端那台机器插件版本旧也能修好。 */
+[data-phase] header{display:flex !important;flex-direction:column !important;align-items:stretch !important;gap:4px !important;padding:calc(6px + env(safe-area-inset-top,0px)) 10px 0 !important;grid-template-columns:none !important;grid-template-rows:none !important}
+[data-phase] header > [class$=_headerLeading]{display:none !important}
+[data-phase] header > :first-child{min-height:0 !important;padding:0 !important}
+[data-phase] header [class$=_titleRow]{width:100% !important;box-sizing:border-box !important;padding:0 !important;min-width:0 !important}
+[data-phase] header [class$=_tabs]{width:100% !important;min-width:0 !important}
+[data-mobile-nav=toggle]{display:none !important}
+"#;
 
 fn esc_html(s: &str) -> String {
     s.replace('&', "&amp;").replace('<', "&lt;").replace('>', "&gt;")
@@ -958,4 +992,5 @@ pub fn run() {
         .run(tauri::generate_context!())
         .expect("启动 DSH Pocket 失败");
 }
+
 
