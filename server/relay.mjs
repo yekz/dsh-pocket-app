@@ -533,12 +533,20 @@ function onWsClose(tunnel, id, payload) {
   try { s.browser?.close(code); } catch { /* 忽略 */ }
 }
 
+/** 从 WS_ERROR 帧里取上游握手失败的状态码（旧客户端只在文案里有）。 */
+function upgradeStatusOf(msg) {
+  const explicit = Number(msg?.status);
+  if (Number.isInteger(explicit) && explicit >= 400 && explicit <= 599) return explicit;
+  const m = /Unexpected server response: (\d{3})/.exec(String(msg?.message ?? ''));
+  return m ? Number(m[1]) : 0;
+}
+
 function onWsError(tunnel, id, payload) {
   const s = tunnel.streams.get(id);
   tunnel.streams.delete(id);
   if (!s) return;
   const msg = parseJson(payload) ?? {};
-  s.rejectOpen?.(new Error(msg.message ?? 'upstream websocket failed'));
+  s.rejectOpen?.(new Error(msg.message ?? 'upstream websocket failed'), upgradeStatusOf(msg));
   try { s.browser?.close(1011, 'upstream error'); } catch { /* 忽略 */ }
 }
 
@@ -707,9 +715,19 @@ busy.on('upgrade', (req, socket, head) => {
       browser.on('error', () => { /* 由 close 收尾 */ });
     });
   };
-  s.rejectOpen = (err) => {
+  s.rejectOpen = (err, status) => {
     clearTimeout(openTimer);
     warn('upstream websocket failed:', err?.message ?? err);
+    // 401/403 原样回给浏览器：这是「口令失效/没登录」，让它跳回 PIN 页重新认证。
+    // 以前一律 destroy（浏览器看到 502），客户端只会当成网络抖动无限重试 ——
+    // 表现为每分钟 5-8 次重连、每次重发几百 KB 历史快照。
+    if (status === 401 || status === 403) {
+      const reason = status === 401 ? 'Unauthorized' : 'Forbidden';
+      try {
+        socket.end(`HTTP/1.1 ${status} ${reason}\r\nconnection: close\r\ncontent-length: 0\r\n\r\n`);
+      } catch { /* 已关闭 */ }
+      return;
+    }
     try { socket.destroy(); } catch { /* 忽略 */ }
   };
 });

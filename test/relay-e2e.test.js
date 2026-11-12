@@ -113,8 +113,18 @@ function createUpstream() {
   });
   // 记下升级请求的头：用来断言「浏览器的 Sec-WebSocket-* 握手头没有被我方透传」
   const upgrades = [];
-  server.on('upgrade', (req) => upgrades.push({ url: req.url, headers: req.headers }));
-  const wss = new WebSocketServer({ server });
+  const wss = new WebSocketServer({ noServer: true });
+  // `/needs-auth` 模拟「口令失效的 pocket 代理」：升级直接 401。
+  // 中转必须把这个 401 原样回给浏览器，否则客户端会当网络抖动无限重试。
+  server.on('upgrade', (req, socket, head) => {
+    upgrades.push({ url: req.url, headers: req.headers });
+    if (req.url === '/needs-auth') {
+      socket.write('HTTP/1.1 401 Unauthorized\r\ncontent-length: 0\r\nconnection: close\r\n\r\n');
+      socket.destroy();
+      return;
+    }
+    wss.handleUpgrade(req, socket, head, (client) => wss.emit('connection', client, req));
+  });
   // 记下上游收到的 WS 帧类型：文本帧必须是字符串，发 Buffer 会变成二进制帧，
   // 真实 DSH gateway 会判 "invalid Remote stream frame" 并 close(4002)。
   const upstreamTexts = [];
@@ -303,13 +313,26 @@ test('自建中转端到端：HTTP / WS / 背压 / 认证边界', async (t) => {
   assert.equal(binaryReply.isBinary, true);
   assert.deepEqual(Buffer.from(binaryReply.data), binaryPayload);
 
-  // 11) 浏览器关掉 WS 后，隧道的流表要清空（不能泄漏）
+  // 11) 上游升级回 401 时，中转必须把 401 原样回给浏览器（不能变成 502），
+  //     否则客户端会把「口令失效」当成网络抖动，每分钟重连 5-8 次。
+  const authStatus = await new Promise((resolve, reject) => {
+    const denied = new WebSocket(`ws://127.0.0.1:${busyPort}/needs-auth`);
+    denied.once('unexpected-response', (_req, res) => {
+      res.resume();
+      resolve(res.statusCode);
+    });
+    denied.once('error', (err) => resolve(Number(/Unexpected server response: (\d{3})/.exec(err?.message ?? '')?.[1] ?? 0)));
+    setTimeout(() => reject(new Error('401 没有回给浏览器')), 5000).unref();
+  });
+  assert.equal(authStatus, 401, '上游 401 应原样透传给浏览器');
+
+  // 12) 浏览器关掉 WS 后，隧道的流表要清空（不能泄漏）
   ws.close();
   await delay(200);
   const after = await waitForHealth(busyPort);
   assert.equal(after.tunnels[0].streams, 0);
 
-  // 12) 顶替：同 instanceId 再注册一次，旧连接必须收到 1012 并被替换
+  // 13) 顶替：同 instanceId 再注册一次，旧连接必须收到 1012 并被替换
   const exits = [];
   tunnel.onExit((code) => exits.push(code));
   const second = await startRelayTunnel({
