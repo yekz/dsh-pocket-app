@@ -181,7 +181,10 @@ export const MOBILE_CSS = `
   [data-mobile-nav="frame"] {
     position: relative !important;
     grid-template-columns: minmax(0, 1fr) 0 0 !important;
-    padding-top: env(safe-area-inset-top, 0px) !important;
+    /* App 侧已关 edge-to-edge（WindowCompat.setDecorFitsSystemWindows），
+       页面本来就从状态栏下方开始，所以不需要整份 safe-area（42px 那种白送
+       的空白），但完全贴顶又太挤——留 30px 呼吸距离 */
+    padding-top: 30px !important;
   }
 
   /* 主内容列（对话区）在官方样式里有显式 grid-column: 2——网格被压缩成
@@ -237,7 +240,7 @@ export const MOBILE_CSS = `
        frame's padding box, so the frame's own safe-area padding does NOT
        reach it). The drawer background paints the status-bar strip, which
        the client's theme-color meta matches, so the strip reads seamless. */
-    padding-top: env(safe-area-inset-top, 0px) !important;
+    padding-top: 0 !important;
     /* Kill the official sidebarCol right border: with the backdrop the edge
        reads cleanly, and the settings dialog (width:100% of this box) stays
        pixel-flush with the drawer. */
@@ -435,6 +438,24 @@ export const MOBILE_CSS = `
     box-shadow: 0 -4px 28px rgba(0, 0, 0, .18) !important;
   }
 
+  /* 连接器积分总览 / 临期（dsh-connect-credits）：手机上它是 body 上的
+     fixed 浮层，展开后按视口高度铺开、压住正文。默认藏起来，点底栏的
+     「临期」胶囊时由 App 给它加 data-pocket-show="1" 才显示。 */
+  body > .dcc-panel {
+    display: none !important;
+  }
+
+  body > .dcc-panel[data-pocket-show="1"] {
+    display: block !important;
+    left: 8px !important;
+    right: auto !important;
+    bottom: calc(56px + env(safe-area-inset-bottom, 0px)) !important;
+    z-index: 1250 !important;
+    max-width: min(78vw, 320px) !important;
+    max-height: 56vh !important;
+    overflow: auto !important;
+  }
+
   /* --- 会话头的行数钉死 ---
      Android WebView 上（尤其 targetSdk 37 的那批）header 会按单列排：headerLeading
      自己占第一行、标题掉到第二行，看起来就是「顶栏换行」。这里不再依赖平台算出来的
@@ -449,7 +470,7 @@ export const MOBILE_CSS = `
     flex-direction: column !important;
     align-items: stretch !important;
     gap: 4px !important;
-    padding: calc(6px + env(safe-area-inset-top, 0px)) 10px 0 !important;
+    padding: 6px 10px 0 !important;
     grid-template-columns: none !important;
     grid-template-rows: none !important;
   }
@@ -524,7 +545,7 @@ export const MOBILE_CSS = `
   [data-mobile-nav="toggle"] {
     position: absolute !important;
     left: 6px !important;
-    top: calc(6px + env(safe-area-inset-top, 0px)) !important;
+    top: 6px !important;
     z-index: 3 !important;
   }
   /* The Files action sits at the FAR RIGHT of the header so it reads as a

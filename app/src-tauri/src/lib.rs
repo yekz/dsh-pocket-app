@@ -352,6 +352,49 @@ fn hide_views(app: &AppHandle) {
 }
 
 /// 往某个页面上重画胶囊条（切过去之后「当前」高亮要跟上）。
+/// 底栏脚本可以热更新：从更新服务器拉一份新脚本缓存在本地，
+/// 下次页面加载就用它。改文案/图标/样式这类小调整不必再发 App。
+const BAR_SCRIPT_URL: &str = "https://dsh-pocket.chonghuo.vip/pocket-bar.js";
+
+fn bar_cache_path(app: &AppHandle) -> Option<std::path::PathBuf> {
+    app.path()
+        .app_config_dir()
+        .ok()
+        .map(|d| d.join("pocket-bar.js"))
+}
+
+/// 当前该用哪份脚本：有缓存且看起来完整就用缓存，否则用内置的。
+fn bar_template(app: &AppHandle) -> String {
+    let Some(path) = bar_cache_path(app) else {
+        return INJECT_JS.to_string();
+    };
+    match std::fs::read_to_string(path) {
+        Ok(text) if text.contains("__CSS__") && text.contains("__HTML__") => text,
+        _ => INJECT_JS.to_string(),
+    }
+}
+
+/// 后台拉一次新版脚本；失败就静默保留旧模板。
+fn refresh_bar_script(app: &AppHandle) {
+    let Some(path) = bar_cache_path(app) else { return };
+    if let Some(dir) = path.parent() {
+        let _ = std::fs::create_dir_all(dir);
+    }
+    let url = format!("{BAR_SCRIPT_URL}?t={}", std::time::SystemTime::now()
+        .duration_since(std::time::UNIX_EPOCH)
+        .map(|d| d.as_secs())
+        .unwrap_or(0));
+    std::thread::spawn(move || {
+        let Ok(resp) = ureq::get(&url).timeout(std::time::Duration::from_secs(6)).call() else {
+            return;
+        };
+        let Ok(text) = resp.into_string() else { return };
+        if text.contains("__CSS__") && text.contains("__HTML__") {
+            let _ = std::fs::write(&path, text);
+        }
+    });
+}
+
 fn inject_bar(app: &AppHandle, shared: &Shared, webview: &tauri::Webview) {
     let (servers, active_id, channel, status) = {
         let st = shared.lock().unwrap();
@@ -361,7 +404,8 @@ fn inject_bar(app: &AppHandle, shared: &Shared, webview: &tauri::Webview) {
         }
     };
     let origin = app_origin(app);
-    let script = control_bar(&servers, &active_id, &channel, &status, &origin);
+    let template = bar_template(app);
+    let script = control_bar_with(&template, &servers, &active_id, &channel, &status, &origin);
     let _ = webview.eval(&script);
 }
 
@@ -764,6 +808,19 @@ fn control_bar(
     status: &HashMap<String, LineStatus>,
     origin: &str,
 ) -> String {
+    control_bar_with(INJECT_JS, servers, active_id, channel, status, origin)
+}
+
+/// 用指定脚本模板渲染底栏：模板可以是从更新服务器拉到的新版（热更新），
+/// 也可以是二进制内置的那份。
+fn control_bar_with(
+    template: &str,
+    servers: &[Server],
+    active_id: &str,
+    channel: &str,
+    status: &HashMap<String, LineStatus>,
+    origin: &str,
+) -> String {
     // 配色跟管理页同一套：奶油纸底 / 暖炭底由 prefers-color-scheme 切换，
     // 这里只引用变量，别在行内写死颜色（否则亮色 DSH 页面上会压一条黑带）。
     const BG: &str = "var(--bar-bg)";
@@ -841,6 +898,7 @@ fn control_bar(
 
     // 右侧两个图标：菜单（展开/收起 DSH 自己的侧边栏）+ 设置。
     // 手机上那个侧边栏按钮常常被状态栏压住点不到，这里给一个永远够得着的入口。
+    let panel = "<svg width=\"15\" height=\"15\" viewBox=\"0 0 24 24\" fill=\"none\" stroke=\"currentColor\" stroke-width=\"1.7\" stroke-linecap=\"round\"><rect x=\"3\" y=\"4\" width=\"18\" height=\"16\" rx=\"2\"/><path d=\"M15 4v16\"/></svg>";
     let menu = "<svg width=\"15\" height=\"15\" viewBox=\"0 0 24 24\" fill=\"none\" stroke=\"currentColor\" \
 stroke-width=\"1.7\" stroke-linecap=\"round\" stroke-linejoin=\"round\"><rect x=\"3\" y=\"4\" width=\"18\" height=\"16\" \
 rx=\"2\"/><path d=\"M9 4v16\"/></svg>";
@@ -860,11 +918,13 @@ stroke-width=\"1.7\" stroke-linecap=\"round\" stroke-linejoin=\"round\"><circle 
     let html = format!(
         "<button class=\"gear\" id=\"__pocket_menu\" type=\"button\" title=\"侧边栏\" aria-label=\"侧边栏\">{menu}</button>\
 <div class=\"pp\">{pills}</div>\
+<button class=\"gear\" id=\"__pocket_right\" type=\"button\" title=\"右侧栏\" aria-label=\"右侧栏\">{panel}</button>\
 <a class=\"gear\" href=\"{origin}\" title=\"电脑列表与设置\" aria-label=\"设置\">{gear}</a>",
         pills = pills,
         origin = esc_attr(&gear_href),
         gear = gear,
         menu = menu,
+        panel = panel,
     );
 
     let html_lit = serde_json::to_string(&html).unwrap_or_else(|_| "''".into());
@@ -877,7 +937,7 @@ stroke-width=\"1.7\" stroke-linecap=\"round\" stroke-linejoin=\"round\"><circle 
 
     // 脚本用占位符替换拼装：不再经过 format!，所以 JS 里的 {} 不用成对转义，
     // 也不需要把整段 CSS 塞进 JS 字符串字面量里——那两种写法都很容易写断。
-    INJECT_JS
+    template
         .replace("__CSS__", &css_lit)
         .replace("__HTML__", &html_lit)
         .replace("__PIN__", &pin_lit)
@@ -1028,6 +1088,111 @@ const INJECT_JS: &str = r#"
     document.documentElement.appendChild(d);
   }
 
+  // 临期 / 积分：插件那块浮层在手机上会按视口铺开、压住正文（它的样式我们
+  // 改不动，插件还会重渲染把节点搬回 body）。所以这里只读它的 DOM，把数值
+  // 显示在底栏，点开用我们自己的右侧抽屉看明细。
+  function creditRows() {
+    var panel = document.querySelector('body > .dcc-panel');
+    if (!panel) return [];
+    var out = [];
+    Array.prototype.forEach.call(panel.querySelectorAll('.dcc-mini'), function (m) {
+      var q = function (sel) { var e = m.querySelector(sel); return e ? (e.textContent || '').trim() : ''; };
+      var lim = Array.prototype.map.call(m.querySelectorAll('.dcc-mini-lim'), function (e) {
+        return (e.textContent || '').trim();
+      }).filter(Boolean).join(' · ');
+      out.push({ name: q('.dcc-name'), credits: q('.dcc-credits'), expiring: q('.dcc-expiring'), lim: lim });
+    });
+    return out;
+  }
+
+  function ensureCreditSheet() {
+    var sheet = document.getElementById('__pocket_credit_sheet');
+    if (sheet) return sheet;
+    sheet = document.createElement('aside');
+    sheet.id = '__pocket_credit_sheet';
+    sheet.innerHTML = '<div class="hd"><b>积分总览</b><button type="button" class="x">关闭</button></div><div class="bd"></div>';
+    sheet.querySelector('.x').addEventListener('click', function () { sheet.removeAttribute('data-open'); });
+    document.documentElement.appendChild(sheet);
+    return sheet;
+  }
+
+  function renderCreditSheet() {
+    var sheet = ensureCreditSheet();
+    var rows = creditRows();
+    var bd = sheet.querySelector('.bd');
+    bd.textContent = '';
+    if (!rows.length) {
+      var p = document.createElement('p');
+      p.className = 'dim';
+      p.textContent = '这台电脑没有返回积分数据。';
+      bd.appendChild(p);
+      return;
+    }
+    rows.forEach(function (r) {
+      var row = document.createElement('div');
+      row.className = 'row';
+      var left = document.createElement('div');
+      var name = document.createElement('b');
+      name.textContent = r.name || '账户';
+      left.appendChild(name);
+      if (r.lim) {
+        var lim = document.createElement('div');
+        lim.className = 'dim';
+        lim.textContent = r.lim;
+        left.appendChild(lim);
+      }
+      var right = document.createElement('div');
+      right.className = 'num';
+      var cr = document.createElement('div');
+      cr.textContent = r.credits || '—';
+      right.appendChild(cr);
+      if (r.expiring) {
+        var ex = document.createElement('div');
+        ex.className = 'dim';
+        ex.textContent = '临期 ' + r.expiring;
+        right.appendChild(ex);
+      }
+      row.appendChild(left);
+      row.appendChild(right);
+      bd.appendChild(row);
+    });
+  }
+
+  function syncCreditChip() {
+    var pp = document.querySelector('#__pocket_bar .pp');
+    if (!pp) return;
+    var chip = document.getElementById('__pocket_dcc');
+    var rows = creditRows();
+    var vals = rows.map(function (r) { return r.expiring; }).filter(Boolean);
+    if (!vals.length) { if (chip) chip.remove(); return; }
+    var label = '临期 ' + vals.join(' / ');
+    if (!chip) {
+      chip = document.createElement('button');
+      chip.id = '__pocket_dcc';
+      chip.type = 'button';
+      chip.className = 'pill pocket-dcc';
+      chip.addEventListener('click', function (ev) {
+        ev.preventDefault();
+        var sheet = ensureCreditSheet();
+        if (sheet.getAttribute('data-open') === '1') { sheet.removeAttribute('data-open'); return; }
+        renderCreditSheet();
+        sheet.setAttribute('data-open', '1');
+      });
+      pp.appendChild(chip);
+    }
+    if (chip.textContent !== label) chip.textContent = label;
+  }
+
+  var dccTimer = null;
+  function queueCreditChip() {
+    if (dccTimer) return;
+    dccTimer = setTimeout(function () { dccTimer = null; syncCreditChip(); }, 400);
+  }
+  syncCreditChip();
+  if (window.MutationObserver) {
+    new MutationObserver(queueCreditChip).observe(document.body, { childList: true, subtree: true, characterData: true });
+  }
+
   // 页面里的浮动调试按钮：手机会议页面没有 devtools，点它把本页结构快照弹出来
   var dbgBtn = document.getElementById('__pocket_dbgbtn');
   if (!dbgBtn) {
@@ -1112,17 +1277,31 @@ header > [data-mobile-nav=toggle]{display:none !important}
 /* AppFrame 自己还留了一份 42px 的安全区上内边距；App 已关 edge-to-edge，
    页面本来就在状态栏下面，这份是白送的空白，一并清零 */
 @media (max-width:1023px){
-  [data-mobile-nav="frame"]{padding-top:0 !important}
+  [data-mobile-nav="frame"]{padding-top:30px !important}
   [data-mobile-nav="frame"] > [class*="_sidebarCol"]{padding-top:0 !important}
 }
-/* 「积分总览 / 临期」浮层：手机上只做两件事——侧栏收起时藏起来，
-   展开时把它摆在侧栏范围里（左下角）。不覆盖 width/height，
-   插件自己按视口算的尺寸保持不变，否则它的测量逻辑会被搞坏
-   （上一版硬改宽度，结果它一路变高、超出屏幕） */
+/* 「积分总览 / 临期」是插件画在 body 上的一块 fixed 浮层：手机上它会
+   盖住对话内容，且它的展开高度由插件自己按视口算，改宽高会把它的测量搞坏。
+   所以手机上默认藏起来，只在我们底栏那颗「临期」胶囊被点开时按需显示 */
 @media (max-width:1023px){
-  body:not(:has([data-mobile-nav="frame"]:not([data-sidebar-collapsed]))) > .dcc-panel{display:none !important}
-  body:has([data-mobile-nav="frame"]:not([data-sidebar-collapsed])) > .dcc-panel{left:8px !important;right:auto !important;bottom:calc(56px + env(safe-area-inset-bottom,0px)) !important;z-index:1250 !important;max-width:calc(min(78vw,320px)) !important;max-height:52vh !important;overflow:auto !important}
+  body > .dcc-panel{display:none !important}
+  body > .dcc-panel[data-pocket-show="1"]{display:block !important;left:8px !important;right:auto !important;bottom:calc(56px + env(safe-area-inset-bottom,0px)) !important;z-index:1250 !important;max-width:min(78vw,320px) !important;max-height:56vh !important;overflow:auto !important}
 }
+.pp .pocket-dcc{margin-left:4px;color:var(--bar-wan);border:1px solid var(--bar-line);background:none}
+/* 底栏那颗「临期」胶囊 + 从右侧滑出的明细抽屉（自己画，不用插件那块浮层） */
+.pp .pocket-dcc{margin-left:4px;color:var(--bar-wan);border:1px solid var(--bar-line);background:none}
+#__pocket_credit_sheet{position:fixed;top:0;right:0;bottom:calc(40px + env(safe-area-inset-bottom,0px));width:min(86vw,340px);z-index:2147483644;background:var(--bar-bg);color:var(--bar-ink);border-left:1px solid var(--bar-line);display:flex;flex-direction:column;font:13px/1.55 -apple-system,BlinkMacSystemFont,system-ui,sans-serif;transform:translateX(101%);transition:transform .22s ease;box-shadow:-12px 0 32px rgba(0,0,0,.28)}
+#__pocket_credit_sheet[data-open="1"]{transform:none}
+#__pocket_credit_sheet .hd{display:flex;align-items:center;gap:8px;padding:12px 14px;border-bottom:1px solid var(--bar-line)}
+#__pocket_credit_sheet .hd b{flex:1 1 auto;font-size:14px}
+#__pocket_credit_sheet .hd .x{font:12px/1 -apple-system,system-ui;padding:6px 10px;border-radius:8px;border:1px solid var(--bar-line);background:none;color:var(--bar-ink)}
+#__pocket_credit_sheet .bd{padding:6px 14px 14px;overflow:auto}
+#__pocket_credit_sheet .row{display:flex;align-items:flex-start;justify-content:space-between;gap:10px;padding:10px 0;border-bottom:1px solid var(--bar-line)}
+#__pocket_credit_sheet .row:last-child{border-bottom:0}
+#__pocket_credit_sheet .row b{font-weight:600}
+#__pocket_credit_sheet .dim{color:var(--bar-dim);font-size:12px}
+#__pocket_credit_sheet .num{text-align:right;font-variant-numeric:tabular-nums}
+@media (prefers-reduced-motion:reduce){#__pocket_credit_sheet{transition:none}}
 #__pocket_dbgbtn{position:fixed;z-index:2147483645;right:8px;bottom:calc(40px + env(safe-area-inset-bottom,0px) + 8px);min-width:34px;height:26px;padding:0 8px;border-radius:8px;border:1px solid var(--bar-line);background:var(--bar-bg);color:var(--bar-dim);font:11px/26px -apple-system,system-ui;opacity:.55}
 #__pocket_dbgbtn:active{opacity:1}
 #__pocket_dbg{position:fixed;z-index:2147483647;inset:0;background:rgba(0,0,0,.55);display:flex;align-items:flex-end;padding:10px}
@@ -1169,6 +1348,7 @@ pub fn run() {
                     st.servers = servers;
                 }
                 spawn_watcher(app.handle().clone(), shared.clone());
+                refresh_bar_script(app.handle());
                 Ok(())
             }
         })
@@ -1188,3 +1368,17 @@ pub fn run() {
 
 
 
+
+#[cfg(test)]
+mod bar_dump {
+    use super::*;
+    #[test]
+    fn dump_bar() {
+        let s = Server { id: "m".into(), name: "Mac".into(), lan_url: "http://192.168.1.46:3081".into(),
+            lan_pin: "47403883".into(), wan_url: "".into(), wan_pin: "".into() };
+        let mut st = std::collections::HashMap::new();
+        st.insert("m".to_string(), LineStatus { channel: "lan".into(), reachable: true, ms: 16,
+            lan_ok: true, lan_ms: 16, wan_ok: false, wan_ms: 0, lan_note: String::new(), wan_note: String::new() });
+        std::fs::write("/tmp/bar12.js", control_bar(&[s], "m", "lan", &st, "tauri://localhost/")).unwrap();
+    }
+}

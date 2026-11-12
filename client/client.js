@@ -813,7 +813,10 @@ var MOBILE_CSS = `
   [data-mobile-nav="frame"] {
     position: relative !important;
     grid-template-columns: minmax(0, 1fr) 0 0 !important;
-    padding-top: env(safe-area-inset-top, 0px) !important;
+    /* App \u4FA7\u5DF2\u5173 edge-to-edge\uFF08WindowCompat.setDecorFitsSystemWindows\uFF09\uFF0C
+       \u9875\u9762\u672C\u6765\u5C31\u4ECE\u72B6\u6001\u680F\u4E0B\u65B9\u5F00\u59CB\uFF0C\u6240\u4EE5\u4E0D\u9700\u8981\u6574\u4EFD safe-area\uFF0842px \u90A3\u79CD\u767D\u9001
+       \u7684\u7A7A\u767D\uFF09\uFF0C\u4F46\u5B8C\u5168\u8D34\u9876\u53C8\u592A\u6324\u2014\u2014\u7559 30px \u547C\u5438\u8DDD\u79BB */
+    padding-top: 30px !important;
   }
 
   /* \u4E3B\u5185\u5BB9\u5217\uFF08\u5BF9\u8BDD\u533A\uFF09\u5728\u5B98\u65B9\u6837\u5F0F\u91CC\u6709\u663E\u5F0F grid-column: 2\u2014\u2014\u7F51\u683C\u88AB\u538B\u7F29\u6210
@@ -869,7 +872,7 @@ var MOBILE_CSS = `
        frame's padding box, so the frame's own safe-area padding does NOT
        reach it). The drawer background paints the status-bar strip, which
        the client's theme-color meta matches, so the strip reads seamless. */
-    padding-top: env(safe-area-inset-top, 0px) !important;
+    padding-top: 0 !important;
     /* Kill the official sidebarCol right border: with the backdrop the edge
        reads cleanly, and the settings dialog (width:100% of this box) stays
        pixel-flush with the drawer. */
@@ -1067,18 +1070,22 @@ var MOBILE_CSS = `
     box-shadow: 0 -4px 28px rgba(0, 0, 0, .18) !important;
   }
 
-  /* \u63D2\u4EF6\u6D6E\u5C42\uFF08\u79EF\u5206\u603B\u89C8 / \u4E34\u671F\uFF09\uFF1A\u684C\u9762\u4E0A\u5B83\u5728\u4FA7\u680F\u91CC\uFF0C\u624B\u673A\u4E0A\u540C\u6837\u6536\u8FDB\u4FA7\u680F\u2014\u2014
-     \u4FA7\u680F\u6536\u8D77\u65F6\u4E0D\u663E\u793A\uFF0C\u5C55\u5F00\u65F6\u8D34\u5728\u4FA7\u680F\u5DE6\u4E0B\u89D2\uFF0C\u522B\u538B\u4F4F\u5BF9\u8BDD\u533A */
+  /* \u8FDE\u63A5\u5668\u79EF\u5206\u603B\u89C8 / \u4E34\u671F\uFF08dsh-connect-credits\uFF09\uFF1A\u624B\u673A\u4E0A\u5B83\u662F body \u4E0A\u7684
+     fixed \u6D6E\u5C42\uFF0C\u5C55\u5F00\u540E\u6309\u89C6\u53E3\u9AD8\u5EA6\u94FA\u5F00\u3001\u538B\u4F4F\u6B63\u6587\u3002\u9ED8\u8BA4\u85CF\u8D77\u6765\uFF0C\u70B9\u5E95\u680F\u7684
+     \u300C\u4E34\u671F\u300D\u80F6\u56CA\u65F6\u7531 App \u7ED9\u5B83\u52A0 data-pocket-show="1" \u624D\u663E\u793A\u3002 */
   body > .dcc-panel {
-    left: 8px !important;
-    bottom: calc(52px + env(safe-area-inset-bottom, 0px)) !important;
-    width: min(74vw, 300px) !important;
-    z-index: 1250 !important;
     display: none !important;
   }
 
-  body:has([data-mobile-nav="frame"]:not([data-sidebar-collapsed])) > .dcc-panel {
+  body > .dcc-panel[data-pocket-show="1"] {
     display: block !important;
+    left: 8px !important;
+    right: auto !important;
+    bottom: calc(56px + env(safe-area-inset-bottom, 0px)) !important;
+    z-index: 1250 !important;
+    max-width: min(78vw, 320px) !important;
+    max-height: 56vh !important;
+    overflow: auto !important;
   }
 
   /* --- \u4F1A\u8BDD\u5934\u7684\u884C\u6570\u9489\u6B7B ---
@@ -1095,7 +1102,7 @@ var MOBILE_CSS = `
     flex-direction: column !important;
     align-items: stretch !important;
     gap: 4px !important;
-    padding: calc(6px + env(safe-area-inset-top, 0px)) 10px 0 !important;
+    padding: 6px 10px 0 !important;
     grid-template-columns: none !important;
     grid-template-rows: none !important;
   }
@@ -1170,7 +1177,7 @@ var MOBILE_CSS = `
   [data-mobile-nav="toggle"] {
     position: absolute !important;
     left: 6px !important;
-    top: calc(6px + env(safe-area-inset-top, 0px)) !important;
+    top: 6px !important;
     z-index: 3 !important;
   }
   /* The Files action sits at the FAR RIGHT of the header so it reads as a
