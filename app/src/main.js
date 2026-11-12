@@ -127,8 +127,32 @@ function stepLine(s) {
   return el('div', { class: 'step' }, el('span', { text: c.text || '正在连接…' }));
 }
 
+/**
+ * 现在能不能连局域网：true 能 / false 不能 / null 说不准。
+ * Android WebView 的 navigator.connection.type 会给出 wifi / cellular 等；
+ * 桌面版和部分老 WebView 没有这个字段，一律当「说不准」，交给真实探测。
+ */
+function lanCapable() {
+  const c = navigator.connection || navigator.webkitConnection || navigator.mozConnection;
+  if (navigator.onLine === false) return false;
+  const type = c && c.type;
+  if (!type) return null;
+  if (type === 'wifi' || type === 'ethernet' || type === 'unknown') return true;
+  if (type === 'cellular' || type === 'none' || type === 'bluetooth') return false;
+  return null;
+}
+
+/** 把「有没有 Wi-Fi」同步给 Rust：没 Wi-Fi 时内网直接判不通，不用白等超时。 */
+function syncLanCapable() {
+  const capable = lanCapable() !== false;
+  invoke('set_lan_capable', { capable })
+    .then(() => refresh())
+    .catch(() => {});
+}
+
 /** 两条都连不上时给一句可执行的话，而不是只留「不通」。 */
 function hintFor(s) {
+  if (lanCapable() === false) return '手机没连 Wi-Fi，所以内网连不上；连上电脑所在的 Wi-Fi，或用公网地址。';
   if (!s.wanUrl) return '手机和电脑要在同一个 Wi-Fi；出门用要先在插件里开公网隧道。';
   return '内网要在同一个 Wi-Fi；公网隧道可能没开，或地址已变。';
 }
@@ -254,6 +278,13 @@ $('#form').addEventListener('submit', async (e) => {
 
 $('#scanBtn').addEventListener('click', () => startScan());
 
+// 断网、切 Wi-Fi、开热点都会改变「能不能连内网」，跟着重新判定
+addEventListener('online', syncLanCapable);
+addEventListener('offline', syncLanCapable);
+if (navigator.connection?.addEventListener) {
+  navigator.connection.addEventListener('change', syncLanCapable);
+}
+
 // 键盘也能用：没有相机、鼠标够不着的时候，Enter 直接打开第一台电脑
 document.addEventListener('keydown', (ev) => {
   if (ev.key !== 'Enter' || ev.isComposing) return;
@@ -322,6 +353,8 @@ async function showVersion() {
   $('#updBtn').onclick = (ev) => { ev.preventDefault(); void checkUpdate(true); };
 }
 await showVersion();
+await invoke('set_lan_capable', { capable: lanCapable() !== false }).catch(() => {});
+await refresh();
 
 // Rust 侧后台轮询会推线路状态
 if (window.__TAURI__?.event) {

@@ -53,9 +53,14 @@ pub struct LineStatus {
 
 impl LineStatus {
     /// 两条线都探一遍：内网优先，内网不通再看公网。两条都记下各自结果与失败原因。
-    fn probe_server(server: &Server) -> Self {
+    ///
+    /// `lan_capable` 来自界面（手机没连 Wi-Fi 时是 false）：这种情况下内网绝对不可达，
+    /// 直接判定失败并写清原因，省掉 3 秒超时——否则用户看到的是转很久圈然后「超时」。
+    fn probe_server(server: &Server, lan_capable: bool) -> Self {
         let (lan_ok, lan_ms, lan_note) = if server.lan_url.trim().is_empty() {
             (false, 0, String::new())
+        } else if !lan_capable {
+            (false, 0, LAN_NO_WIFI_NOTE.to_string())
         } else {
             let (ok, ms, _, note) = probe_detail(&server.lan_url);
             (ok, ms, note)
@@ -90,16 +95,21 @@ impl LineStatus {
     }
 }
 
+/// 手机没连 Wi-Fi（或没联网）时给内网写的失败原因。
+pub const LAN_NO_WIFI_NOTE: &str = "手机没连 Wi-Fi，内网连不上";
+
 pub(crate) struct AppState {
     servers: Vec<Server>,
     /// 当前连的是哪台、走哪条线
     active: Option<(String, String)>, // (server id, channel)
     status: HashMap<String, LineStatus>,
+    /// 界面报告的「当前网络能不能到局域网」：手机连蜂窝时 false，探测前直接判内网不通。
+    lan_capable: bool,
 }
 
 impl Default for AppState {
     fn default() -> Self {
-        Self { servers: Vec::new(), active: None, status: HashMap::new() }
+        Self { servers: Vec::new(), active: None, status: HashMap::new(), lan_capable: true }
     }
 }
 
@@ -164,6 +174,20 @@ fn why_failed(err: &ureq::Error) -> String {
     }
 }
 
+/// 5xx 的正文里带一句人话时就用它当提示。
+/// 自建中转在、但电脑端还没连上来时，中转回的是 503 + 「dsh-pocket 未连接…」，
+/// 比「HTTP 503」更能让用户知道该去电脑上点「开启公网访问」。
+fn bad_status_note(code: u16, resp: ureq::Response) -> String {
+    let body = resp.into_string().unwrap_or_default();
+    let text = body.trim();
+    let lower = text.to_ascii_lowercase();
+    if text.contains("dsh-pocket") && (text.contains("未连接") || lower.contains("no device is connected"))
+    {
+        return "中转通了，但电脑端「公网访问」没开".to_string();
+    }
+    format!("HTTP {code}")
+}
+
 /// 探一个入口：返回 (是否通, 耗时 ms, HTTP 状态码, 不通的原因)。
 pub fn probe_detail(base: &str) -> (bool, u64, u16, String) {
     let started = std::time::Instant::now();
@@ -178,13 +202,13 @@ pub fn probe_detail(base: &str) -> (bool, u64, u16, String) {
         Ok(r) => {
             let code = r.status();
             let ok = code < 500;
-            let note = if ok { String::new() } else { format!("HTTP {code}") };
+            let note = if ok { String::new() } else { bad_status_note(code, r) };
             (ok, ms, code, note)
         }
         // 3xx/4xx 会被 ureq 当成 Err(Status)；能拿到状态码说明线路是通的
-        Err(ureq::Error::Status(code, _)) => {
+        Err(ureq::Error::Status(code, resp)) => {
             let ok = code < 500;
-            let note = if ok { String::new() } else { format!("HTTP {code}") };
+            let note = if ok { String::new() } else { bad_status_note(code, resp) };
             (ok, ms, code, note)
         }
         Err(e) => (false, ms, 0, why_failed(&e)),
@@ -268,14 +292,20 @@ pub(crate) fn connect_to(app: &AppHandle, shared: Shared, id: &str, channel: Opt
     let (chosen, url) = match channel.as_deref() {
         Some(c) => (c.to_string(), entry_url(&server, c).ok_or_else(|| format!("没有配置{}{}", if c == "wan" { "公网" } else { "内网" }, "地址"))?),
         None => {
+            let lan_capable = shared.lock().unwrap().lan_capable;
             let mut picked = None;
             if !server.lan_url.trim().is_empty() {
-                notify("lan", "正在探测内网…".into());
-                let (ok, ms, _) = probe(&server.lan_url);
-                if ok {
-                    picked = Some(("lan".to_string(), ms));
+                if !lan_capable {
+                    // 手机走蜂窝/离线：内网一定不可达，别让用户白等 3 秒超时
+                    notify("lan-fail", "没连 Wi-Fi，直接走公网…".into());
                 } else {
-                    notify("lan-fail", "内网不通，改试公网…".into());
+                    notify("lan", "正在探测内网…".into());
+                    let (ok, ms, _) = probe(&server.lan_url);
+                    if ok {
+                        picked = Some(("lan".to_string(), ms));
+                    } else {
+                        notify("lan-fail", "内网不通，改试公网…".into());
+                    }
                 }
             }
             match picked {
@@ -340,14 +370,14 @@ pub(crate) fn connect_to(app: &AppHandle, shared: Shared, id: &str, channel: Opt
 fn spawn_watcher(app: AppHandle, shared: Shared) {
     std::thread::spawn(move || loop {
         std::thread::sleep(Duration::from_secs(POLL_SECS));
-        let (servers, active) = {
+        let (servers, active, lan_capable) = {
             let st = shared.lock().unwrap();
-            (st.servers.clone(), st.active.clone())
+            (st.servers.clone(), st.active.clone(), st.lan_capable)
         };
 
         let mut next_status: HashMap<String, LineStatus> = HashMap::new();
         for s in &servers {
-            next_status.insert(s.id.clone(), LineStatus::probe_server(s));
+            next_status.insert(s.id.clone(), LineStatus::probe_server(s, lan_capable));
         }
 
         let mut switch_to: Option<String> = None;
@@ -451,6 +481,23 @@ fn open_external(app: AppHandle, url: String) -> Result<(), String> {
         .map_err(|e| format!("打不开链接：{e}"))
 }
 
+/// 界面把「当前网络能不能到局域网」告诉后端：手机连蜂窝时为 false，
+/// 之后所有探测与连接都直接判内网不通，并给出「没连 Wi-Fi」的原因。
+#[tauri::command]
+fn set_lan_capable(app: AppHandle, state: tauri::State<Shared>, capable: bool) -> bool {
+    let changed = {
+        let mut st = state.lock().unwrap();
+        let changed = st.lan_capable != capable;
+        st.lan_capable = capable;
+        changed
+    };
+    if changed {
+        let payload = state.lock().unwrap().status.clone();
+        let _ = app.emit("pocket://status", payload);
+    }
+    capable
+}
+
 /// 立刻重探一台电脑的两条线路：新增/编辑后马上调，不必等 10 秒轮询，
 /// 也不用让「打开」按钮替用户承担等待。
 #[tauri::command]
@@ -463,7 +510,8 @@ fn probe_now(app: AppHandle, state: tauri::State<Shared>, id: String) -> Result<
             .cloned()
             .ok_or_else(|| "电脑不存在".to_string())?
     };
-    let ls = LineStatus::probe_server(&server);
+    let lan_capable = state.lock().unwrap().lan_capable;
+    let ls = LineStatus::probe_server(&server, lan_capable);
     {
         let mut st = state.lock().unwrap();
         st.status.insert(id.clone(), ls.clone());
@@ -531,7 +579,7 @@ white-space:nowrap;flex:0 0 auto"
 
     let mut rows = String::new();
     for s in servers {
-        let st = status.get(&s.id).cloned().unwrap_or_else(|| LineStatus::probe_server(s));
+        let st = status.get(&s.id).cloned().unwrap_or_else(|| LineStatus::probe_server(s, true));
         let best = if st.lan_ok { "lan" } else if st.wan_ok { "wan" } else { "" };
         let href = if best.is_empty() { String::new() } else { entry_url(s, best).unwrap_or_default() };
         let current = s.id == active_id;
@@ -641,6 +689,7 @@ pub fn run() {
             status_all,
             connect,
             probe_now,
+            set_lan_capable,
             app_version,
             fetch_text,
             open_external

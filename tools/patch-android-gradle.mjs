@@ -107,6 +107,21 @@ if (existsSync(manifestPath)) {
   } else {
     console.log('[patch-android] AndroidManifest 已声明 ACCESS_LOCAL_NETWORK');
   }
+
+  // 判断「现在是不是连着 Wi-Fi」要用 navigator.connection.type，
+  // WebView 里这个值要求应用持有 ACCESS_NETWORK_STATE（查 Wi-Fi 细节再要 ACCESS_WIFI_STATE）。
+  // 两条都是安装期权限，不会弹窗。
+  for (const perm of ['ACCESS_NETWORK_STATE', 'ACCESS_WIFI_STATE']) {
+    const tag = `android.permission.${perm}`;
+    if (manifest.includes(tag)) continue;
+    manifest = manifest.replace(
+      '    <uses-permission android:name="android.permission.CAMERA" />',
+      '    <uses-permission android:name="android.permission.CAMERA" />\n' +
+        `    <uses-permission android:name="${tag}" />`,
+    );
+    console.log(`[patch-android] AndroidManifest 已声明 ${perm}`);
+  }
+  writeFileSync(manifestPath, manifest);
 }
 
 const mainActivityPath = join(genDir, 'src', 'main', 'java', 'com', 'yekz', 'dshpocket', 'MainActivity.kt');
