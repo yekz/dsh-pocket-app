@@ -868,48 +868,102 @@ stroke-width=\"1.7\" stroke-linecap=\"round\" stroke-linejoin=\"round\"><circle 
     );
 
     let html_lit = serde_json::to_string(&html).unwrap_or_else(|_| "''".into());
-    // 样式整段交给 serde 序列化成 JS 字符串字面量：以前是把 CSS 手写进单引号里，
-    // 一次误加换行就让整个注入脚本语法错误（底栏与布局样式一起消失）。
     let css_lit = serde_json::to_string(BAR_CSS).unwrap_or_else(|_| "\"\"".into());
-    // 当前这条线用的 PIN：万一还是落到密码页，脚本会自动填好并提交。
     let active = servers.iter().find(|s| s.id == active_id);
-    let pin = active.map(|s| if channel == "wan" { s.wan_pin.clone() } else { s.lan_pin.clone() }).unwrap_or_default();
+    let pin = active
+        .map(|s| if channel == "wan" { s.wan_pin.clone() } else { s.lan_pin.clone() })
+        .unwrap_or_default();
     let pin_lit = serde_json::to_string(&pin).unwrap_or_else(|_| "\"\"".into());
-    // 胶囊条贴在底部：顶部直接拉通，页面仍按 100% 高布局，只给底部让出条高
-    format!(
-        "(function(){{if(document.getElementById('__pocket_bar'))return;\
-var bar='calc(40px + env(safe-area-inset-bottom,0px))';\
-var style=document.createElement('style');style.id='__pocket_bar_style';\
-style.textContent={css_lit};\
-document.head.appendChild(style);\
-var host=document.createElement('div');host.id='__pocket_bar';\
-host.style.cssText='position:fixed;z-index:2147483647;left:0;right:0;bottom:0;box-sizing:border-box;\
-height:'+bar+';padding:0 8px env(safe-area-inset-bottom,0px);display:flex;align-items:center;gap:6px;\
-background:{BG};color:{FG};border-top:1px solid {LINE};backdrop-filter:blur(10px);\
-font:12px/1.3 -apple-system,BlinkMacSystemFont,\"Segoe UI\",system-ui,sans-serif';\
-host.innerHTML={html_lit};document.documentElement.appendChild(host);\
-host.addEventListener('click',function(ev){{var a=ev.target&&ev.target.closest?ev.target.closest('a.pill'):null;\
-if(a&&(a.getAttribute('data-cur')==='1'||a.getAttribute('href')===location.href)){{ev.preventDefault();}}}});\
-var mb=document.getElementById('__pocket_menu');\
-if(mb)mb.addEventListener('click',function(ev){{ev.preventDefault();\
-var t=document.querySelector('[data-mobile-nav=\"toggle\"]');\
-if(t&&typeof t.click==='function'){{t.click();return;}}\
-var f=document.querySelector('[data-mobile-nav=\"frame\"]')||document.querySelector('[data-sidebar-collapsed]');\
-if(f)f.toggleAttribute('data-sidebar-collapsed');}});\
-var pin={pin_lit};\
-if(pin){{var pw=document.getElementById('current-password')||document.querySelector('input[type=password]');\
-var fm=pw&&pw.form?pw.form:document.querySelector('form[action*=\"pocket-login\"]');\
-if(pw&&fm&&!pw.value){{\
-pw.value=pin;pw.dispatchEvent(new Event('input',{{bubbles:true}}));\
-try{{if(fm.requestSubmit)fm.requestSubmit();else fm.submit();}}catch(e){{}}}}}}\
-}})();",
-        css_lit = css_lit,
-        pin_lit = pin_lit,
-        BG = BG,
-        FG = FG,
-        LINE = LINE,
-    )
+
+    // 脚本用占位符替换拼装：不再经过 format!，所以 JS 里的 {} 不用成对转义，
+    // 也不需要把整段 CSS 塞进 JS 字符串字面量里——那两种写法都很容易写断。
+    INJECT_JS
+        .replace("__CSS__", &css_lit)
+        .replace("__HTML__", &html_lit)
+        .replace("__PIN__", &pin_lit)
+        .replace("__BG__", BG)
+        .replace("__FG__", FG)
+        .replace("__LINE__", LINE)
+        .replace("__ORIGIN__", &serde_json::to_string(&gear_href).unwrap_or_else(|_| "\"\"".into()))
 }
+
+/// 注入到远程页面的脚本（webview.eval 直接执行，所以这里就是普通 JS，不是字符串字面量）。
+const INJECT_JS: &str = r#"
+(function () {
+  if (document.getElementById('__pocket_bar')) return;
+  var bar = 'calc(40px + env(safe-area-inset-bottom,0px))';
+  var style = document.createElement('style');
+  style.id = '__pocket_bar_style';
+  style.textContent = __CSS__;
+  document.head.appendChild(style);
+
+  var host = document.createElement('div');
+  host.id = '__pocket_bar';
+  host.style.cssText = 'position:fixed;z-index:2147483647;left:0;right:0;bottom:0;box-sizing:border-box;'
+    + 'height:' + bar + ';padding:0 8px env(safe-area-inset-bottom,0px);display:flex;align-items:center;gap:6px;'
+    + 'background:__BG__;color:__FG__;border-top:1px solid __LINE__;backdrop-filter:blur(10px);'
+    + 'font:12px/1.3 -apple-system,BlinkMacSystemFont,"Segoe UI",system-ui,sans-serif';
+  host.innerHTML = __HTML__;
+  document.documentElement.appendChild(host);
+
+  // 切到别的电脑 = 整页重新加载（手机只有一个 WebView）。点了立刻盖一层说明，
+  // 12 秒还没走就改成「服务器没响应」并给一条回列表的路。
+  function overlay(name, origin) {
+    var o = document.createElement('div');
+    o.id = '__pocket_switch';
+    o.innerHTML = '<div class="sp"></div><div class="t"></div>'
+      + '<div class="s">手机上切换电脑要重新加载页面。</div>';
+    o.querySelector('.t').textContent = '正在打开 ' + name + '…';
+    document.documentElement.appendChild(o);
+    setTimeout(function () {
+      if (!o.parentNode) return;
+      var sp = o.querySelector('.sp');
+      if (sp) sp.style.display = 'none';
+      o.querySelector('.t').textContent = '还在打开 ' + name + '…';
+      var s = o.querySelector('.s');
+      if (s) s.textContent = '服务器可能没响应，或这台电脑上的 DSH 没起来。';
+      if (origin) {
+        var a = document.createElement('a');
+        a.className = 'a';
+        a.href = origin;
+        a.textContent = '回电脑列表';
+        o.appendChild(a);
+      }
+    }, 12000);
+  }
+
+  host.addEventListener('click', function (ev) {
+    var a = ev.target && ev.target.closest ? ev.target.closest('a.pill') : null;
+    if (!a) return;
+    if (a.getAttribute('data-cur') === '1' || a.getAttribute('href') === location.href) {
+      ev.preventDefault();
+      return;
+    }
+    overlay(a.getAttribute('title') || '这台电脑', __ORIGIN__);
+  });
+
+  var mb = document.getElementById('__pocket_menu');
+  if (mb) mb.addEventListener('click', function (ev) {
+    ev.preventDefault();
+    var t = document.querySelector('[data-mobile-nav="toggle"]');
+    if (t && typeof t.click === 'function') { t.click(); return; }
+    var f = document.querySelector('[data-mobile-nav="frame"]') || document.querySelector('[data-sidebar-collapsed]');
+    if (f) f.toggleAttribute('data-sidebar-collapsed');
+  });
+
+  // 万一还是落到 pocket 密码页：直接填好当前线路的 PIN 并提交，用户不该再手输一遍。
+  var pin = __PIN__;
+  if (pin) {
+    var pw = document.getElementById('current-password') || document.querySelector('input[type=password]');
+    var fm = pw && pw.form ? pw.form : document.querySelector('form[action*="pocket-login"]');
+    if (pw && fm && !pw.value) {
+      pw.value = pin;
+      pw.dispatchEvent(new Event('input', { bubbles: true }));
+      try { if (fm.requestSubmit) fm.requestSubmit(); else fm.submit(); } catch (e) {}
+    }
+  }
+})();
+"#;
 
 /// 底栏与页面布局的样式：整段序列化成 JS 字符串注入，因此这里可以正常换行、写引号。
 const BAR_CSS: &str = r#"
@@ -934,11 +988,19 @@ body{padding-bottom:calc(40px + env(safe-area-inset-bottom,0px)) !important;box-
    Android WebView 会把空的 leading 单元也算成一行，标题因此被挤到第二行。
    这一条放在 App 侧注入，远端那台机器插件版本旧也能修好。 */
 [data-phase] header{display:flex !important;flex-direction:column !important;align-items:stretch !important;gap:4px !important;padding:calc(6px + env(safe-area-inset-top,0px)) 10px 0 !important;grid-template-columns:none !important;grid-template-rows:none !important}
-[data-phase] header > [class$=_headerLeading]{display:none !important}
+[data-phase] header > [class*=_headerLeading]{display:none !important}
 [data-phase] header > :first-child{min-height:0 !important;padding:0 !important}
-[data-phase] header [class$=_titleRow]{width:100% !important;box-sizing:border-box !important;padding:0 !important;min-width:0 !important}
-[data-phase] header [class$=_tabs]{width:100% !important;min-width:0 !important}
+[data-phase] header [class*=_titleRow]{width:100% !important;box-sizing:border-box !important;padding:0 !important;min-width:0 !important}
+[data-phase] header [class*=_tabs]{width:100% !important;min-width:0 !important}
 [data-mobile-nav=toggle]{display:none !important}
+/* 顶上那块空白：Android 上会话头里有个空单元 + 大 padding，标题被顶下去。
+   这里把 header 的最小高度和外层间距一起压掉，并隐藏所有「只有按钮没有文字」
+   的首个子单元（侧边栏按钮那条）。 */
+[data-phase] header{min-height:0 !important;margin-top:0 !important}
+[data-phase] header > *{min-height:0 !important}
+[data-phase] header > [class*=_headerLeading]{display:none !important}
+header > [data-mobile-nav=toggle]{display:none !important}
+[class*=_headerLeading] button{display:none !important}
 "#;
 
 fn esc_html(s: &str) -> String {
@@ -992,5 +1054,6 @@ pub fn run() {
         .run(tauri::generate_context!())
         .expect("启动 DSH Pocket 失败");
 }
+
 
 
