@@ -1,0 +1,51 @@
+<!doctype html>
+<html lang="zh-CN">
+<head>
+  <meta charset="utf-8" />
+  <meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover" />
+  <title>口袋 · 我的电脑</title>
+  <link rel="stylesheet" href="/src/style.css" />
+</head>
+<body>
+  <div id="app">
+    <header class="bar">
+      <h1>口袋</h1>
+      <button id="scanBtn" class="ghost">扫码添加</button>
+    </header>
+
+    <main id="list" class="list"></main>
+
+    <section id="empty" class="empty" hidden>
+      <p class="big">还没有添加电脑</p>
+      <p class="muted">在电脑上的 DSH「手机访问」设置里，用这里的「扫码添加」扫一下二维码；<br />也可以手动填写内网 / 公网地址和访问密码。</p>
+    </section>
+
+    <dialog id="editor">
+      <form method="dialog" id="form">
+        <h2 id="editorTitle">添加电脑</h2>
+        <label>名称<input name="name" placeholder="我的 Mac" required /></label>
+        <label>内网地址<input name="lanUrl" placeholder="http://192.168.1.5:3081" /></label>
+        <label>内网密码<input name="lanPin" placeholder="16 位访问密码" /></label>
+        <label>公网地址（可选）<input name="wanUrl" placeholder="https://xxx.trycloudflare.com" /></label>
+        <label>公网密码（可选）<input name="wanPin" placeholder="16 位访问密码" /></label>
+        <p class="muted small">连上后内网优先；内网不通会自动走公网，并在后台每 10 秒探一次内网，通了自动切回。</p>
+        <div class="row">
+          <button value="cancel" class="ghost" formnovalidate>取消</button>
+          <button value="save" class="primary">保存</button>
+        </div>
+      </form>
+    </dialog>
+
+    <dialog id="scanner">
+      <h2>扫二维码</h2>
+      <video id="video" playsinline muted></video>
+      <p class="muted small" id="scanHint">把电脑设置页里的二维码放进框内</p>
+      <label>相机不可用？把二维码内容粘到这里
+        <input id="pasteQr" placeholder="dshpocket://add?v=1&… 或 http://192.168.1.5:3081/?token=…" />
+      </label>
+      <div class="row"><button id="scanCancel" class="ghost">取消</button><button id="pasteOk" class="primary">用这段配置</button></div>
+    </dialog>
+  </div>
+  <script type="module" src="/src/main.js"></script>
+</body>
+</html>
