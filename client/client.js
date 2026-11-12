@@ -971,6 +971,30 @@ var MOBILE_CSS = `
     font-size: 15px !important;
   }
 
+  /* \u624B\u673A\u5C4F\u7A84\uFF0C15px \u6B63\u6587\u4E00\u884C\u53EA\u653E\u5F97\u4E0B\u4E8C\u5341\u6765\u4E2A\u6C49\u5B57\uFF0C\u5BF9\u8BDD\u8BFB\u8D77\u6765\u5F88\u7D2F\uFF1B
+     \u4F1A\u8BDD\u6EDA\u52A8\u533A\u91CC\u7684\u6B63\u6587\u7EDF\u4E00\u964D\u5230 13.5px\uFF0C\u4EE3\u7801\u5757\u4E0E\u8868\u683C\u518D\u4F4E\u4E00\u6863\u3002
+     \u53EA\u6539\u5B57\u53F7\uFF0C\u4E0D\u52A8\u884C\u9AD8\uFF1A\u5BBF\u4E3B\u81EA\u5DF1\u6309 px \u8BBE\u4E86\u884C\u9AD8\uFF08\u8FC7\u7A0B\u6458\u8981 18.75px\uFF09\uFF0C
+     \u8FD9\u91CC\u82E5\u4E00\u5E76\u538B\u7F29\u4F1A\u628A\u300C\u601D\u8003 / \u8FD0\u884C\u547D\u4EE4\u300D\u8FD9\u7C7B\u7D27\u51D1\u884C\u6324\u5230\u4E00\u8D77\u3002 */
+  [data-mobile-nav="frame"] [data-phase] [class$="_scrollBody"] [class*="_text_"],
+  [data-mobile-nav="frame"] [data-phase] [class$="_scrollBody"] p,
+  [data-mobile-nav="frame"] [data-phase] [class$="_scrollBody"] li,
+  [data-mobile-nav="frame"] [data-phase] [class$="_scrollBody"] blockquote {
+    font-size: 13.5px !important;
+  }
+  [data-mobile-nav="frame"] [data-phase] [class$="_scrollBody"] pre,
+  [data-mobile-nav="frame"] [data-phase] [class$="_scrollBody"] pre [class*="_text_"],
+  [data-mobile-nav="frame"] [data-phase] [class$="_scrollBody"] code,
+  [data-mobile-nav="frame"] [data-phase] [class$="_scrollBody"] td,
+  [data-mobile-nav="frame"] [data-phase] [class$="_scrollBody"] th {
+    font-size: 12px !important;
+  }
+  [data-mobile-nav="frame"] [data-phase] [class$="_scrollBody"] h1 { font-size: 18px !important; }
+  [data-mobile-nav="frame"] [data-phase] [class$="_scrollBody"] h2 { font-size: 16px !important; }
+  [data-mobile-nav="frame"] [data-phase] [class$="_scrollBody"] h3 { font-size: 14.5px !important; }
+  [data-mobile-nav="frame"] [data-phase] [class$="_scrollBody"] h4,
+  [data-mobile-nav="frame"] [data-phase] [class$="_scrollBody"] h5,
+  [data-mobile-nav="frame"] [data-phase] [class$="_scrollBody"] h6 { font-size: 13.5px !important; }
+
   /* Keep DSH's own process disclosures and their expand/collapse behaviour,
      but remove desktop-sized vertical breathing room between consecutive
      context, Skill, and system-prompt entries. */

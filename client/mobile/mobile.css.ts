@@ -339,6 +339,30 @@ export const MOBILE_CSS = `
     font-size: 15px !important;
   }
 
+  /* 手机屏窄，15px 正文一行只放得下二十来个汉字，对话读起来很累；
+     会话滚动区里的正文统一降到 13.5px，代码块与表格再低一档。
+     只改字号，不动行高：宿主自己按 px 设了行高（过程摘要 18.75px），
+     这里若一并压缩会把「思考 / 运行命令」这类紧凑行挤到一起。 */
+  [data-mobile-nav="frame"] [data-phase] [class$="_scrollBody"] [class*="_text_"],
+  [data-mobile-nav="frame"] [data-phase] [class$="_scrollBody"] p,
+  [data-mobile-nav="frame"] [data-phase] [class$="_scrollBody"] li,
+  [data-mobile-nav="frame"] [data-phase] [class$="_scrollBody"] blockquote {
+    font-size: 13.5px !important;
+  }
+  [data-mobile-nav="frame"] [data-phase] [class$="_scrollBody"] pre,
+  [data-mobile-nav="frame"] [data-phase] [class$="_scrollBody"] pre [class*="_text_"],
+  [data-mobile-nav="frame"] [data-phase] [class$="_scrollBody"] code,
+  [data-mobile-nav="frame"] [data-phase] [class$="_scrollBody"] td,
+  [data-mobile-nav="frame"] [data-phase] [class$="_scrollBody"] th {
+    font-size: 12px !important;
+  }
+  [data-mobile-nav="frame"] [data-phase] [class$="_scrollBody"] h1 { font-size: 18px !important; }
+  [data-mobile-nav="frame"] [data-phase] [class$="_scrollBody"] h2 { font-size: 16px !important; }
+  [data-mobile-nav="frame"] [data-phase] [class$="_scrollBody"] h3 { font-size: 14.5px !important; }
+  [data-mobile-nav="frame"] [data-phase] [class$="_scrollBody"] h4,
+  [data-mobile-nav="frame"] [data-phase] [class$="_scrollBody"] h5,
+  [data-mobile-nav="frame"] [data-phase] [class$="_scrollBody"] h6 { font-size: 13.5px !important; }
+
   /* Keep DSH's own process disclosures and their expand/collapse behaviour,
      but remove desktop-sized vertical breathing room between consecutive
      context, Skill, and system-prompt entries. */
