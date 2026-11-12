@@ -438,24 +438,6 @@ export const MOBILE_CSS = `
     box-shadow: 0 -4px 28px rgba(0, 0, 0, .18) !important;
   }
 
-  /* 连接器积分总览 / 临期（dsh-connect-credits）：手机上它是 body 上的
-     fixed 浮层，展开后按视口高度铺开、压住正文。默认藏起来，点底栏的
-     「临期」胶囊时由 App 给它加 data-pocket-show="1" 才显示。 */
-  body > .dcc-panel {
-    display: none !important;
-  }
-
-  body > .dcc-panel[data-pocket-show="1"] {
-    display: block !important;
-    left: 8px !important;
-    right: auto !important;
-    bottom: calc(56px + env(safe-area-inset-bottom, 0px)) !important;
-    z-index: 1250 !important;
-    max-width: min(78vw, 320px) !important;
-    max-height: 56vh !important;
-    overflow: auto !important;
-  }
-
   /* --- 会话头的行数钉死 ---
      Android WebView 上（尤其 targetSdk 37 的那批）header 会按单列排：headerLeading
      自己占第一行、标题掉到第二行，看起来就是「顶栏换行」。这里不再依赖平台算出来的
@@ -516,7 +498,6 @@ export const MOBILE_CSS = `
   [data-phase] header [class$="_crumbs"] {
     min-width: 0 !important;
   }
-  /* 标题和插件图标在同一行里抢地方：插件一多（账号、积分、模型标签…），
      标题就被挤成「dsh…」。钉住图标区最多占 46% 且横向滚动，标题优先。 */
   [data-mobile-nav="frame"] [data-phase] header [class$="_headerUtilities"] {
     flex: 0 1 auto !important;

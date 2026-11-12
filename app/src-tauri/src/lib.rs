@@ -1048,12 +1048,7 @@ const INJECT_JS: &str = r#"
     document.documentElement.appendChild(dbgBtn);
   }
 
-  // 右侧栏开关：以右栏实际宽度判断开合状态（属性可能是滞后的镜像），
-  // 只点「可见」的那颗按钮——隐藏元素 click() 在 React 里常常什么都不发生。
-  function rightbarWidth() {
-    var col = document.querySelector('[data-rightbar-col]');
-    return col ? col.getBoundingClientRect().width : -1;
-  }
+  // 右侧栏开关：只点「可见」的那颗按钮——隐藏元素 click() 在 React 里常常什么都不发生。
   function clickLabel(labels) {
     for (var i = 0; i < labels.length; i++) {
       var list = document.querySelectorAll('button[aria-label="' + labels[i] + '"]');
@@ -1067,18 +1062,12 @@ const INJECT_JS: &str = r#"
   var rb = document.getElementById('__pocket_right');
   if (rb) rb.addEventListener('click', function (ev) {
     ev.preventDefault();
-    var before = rightbarWidth();
-    var open = before > 4;
-    if (open) { clickLabel(['收起右侧栏', '收起右侧边栏']); }
-    else { clickLabel(['打开右侧边栏', '展开右侧栏']); }
-    // 400ms 后还没变化就反向再试一次，别让人以为按钮坏了。
-    setTimeout(function () {
-      var after = rightbarWidth();
-      if (after === before) {
-        if (open) { clickLabel(['打开右侧边栏', '展开右侧栏']); }
-        else { clickLabel(['收起右侧栏', '收起右侧边栏']); }
-      }
-    }, 400);
+    // 只做一次切换：页面里同时存在「打开右侧边栏」和「收起右侧边栏」两颗按钮，
+    // 哪颗在 DOM 里就是当前可做的那件事，不再按宽度猜、也不做反向重试
+    // （重试会在动画还没结束时把刚打开的栏又关回去）。
+    if (!clickLabel(['打开右侧边栏', '展开右侧栏'])) {
+      clickLabel(['收起右侧栏', '收起右侧边栏']);
+    }
   });
 
   var mb = document.getElementById('__pocket_menu');
@@ -1089,92 +1078,6 @@ const INJECT_JS: &str = r#"
     var f = document.querySelector('[data-mobile-nav="frame"]') || document.querySelector('[data-sidebar-collapsed]');
     if (f) f.toggleAttribute('data-sidebar-collapsed');
   });
-
-  // 临期积分：数据来自插件画在 body 上的 .dcc-panel（手机上它被隐藏，DOM 还在，
-  // 直接读文本即可）。读数与抽屉都在这里，统计行那颗胶囊共用同一份数据。
-  window.__pocketCreditTotal = '';
-  function readCredits() {
-    var panel = document.querySelector('body > .dcc-panel');
-    if (!panel) return [];
-    var q = function (m, sel) { var e = m.querySelector(sel); return e ? (e.textContent || '').trim() : ''; };
-    return [].slice.call(panel.querySelectorAll('.dcc-mini')).map(function (m) {
-      return { name: q(m, '.dcc-name'), limit: q(m, '.dcc-mini-lim'), credits: q(m, '.dcc-credits'), expiring: q(m, '.dcc-expiring') };
-    }).filter(function (r) { return r.name; });
-  }
-  function expiringTotal(list) {
-    var n = 0;
-    list.forEach(function (r) { var v = parseFloat((r.expiring || '').replace(/[^0-9.]/g, '')); if (!isNaN(v)) n += v; });
-    return n > 0 ? (Math.round(n * 100) / 100).toFixed(2) : '';
-  }
-  function ensureSheet() {
-    var sheet = document.getElementById('__pocket_credit_sheet');
-    if (sheet) return sheet;
-    sheet = document.createElement('div');
-    sheet.id = '__pocket_credit_sheet';
-    sheet.innerHTML = '<div class="cs-head"><span>积分总览</span><button type="button" class="cs-x" aria-label="关闭">×</button></div><div class="cs-body"></div>';
-    sheet.querySelector('.cs-x').addEventListener('click', function () { sheet.classList.remove('open'); });
-    document.body.appendChild(sheet);
-    return sheet;
-  }
-  function renderSheet(list) {
-    var sheet = ensureSheet();
-    var body = sheet.querySelector('.cs-body');
-    body.textContent = '';
-    if (!list.length) { body.textContent = '还没拿到积分数据'; return; }
-    list.forEach(function (r) {
-      var row = document.createElement('div');
-      row.className = 'cs-row';
-      var left = document.createElement('div'); left.className = 'cs-left';
-      var nm = document.createElement('div'); nm.className = 'cs-name'; nm.textContent = r.name;
-      var lim = document.createElement('div'); lim.className = 'cs-lim'; lim.textContent = r.limit || '';
-      left.appendChild(nm); left.appendChild(lim);
-      var right = document.createElement('div'); right.className = 'cs-right';
-      var cr = document.createElement('div'); cr.className = 'cs-credits'; cr.textContent = r.credits || '—';
-      right.appendChild(cr);
-      if (r.expiring) {
-        var ex = document.createElement('div'); ex.className = 'cs-exp'; ex.textContent = '临期 ' + r.expiring;
-        right.appendChild(ex);
-      }
-      row.appendChild(left); row.appendChild(right);
-      body.appendChild(row);
-    });
-  }
-  window.__pocketOpenCredit = function () {
-    var list = readCredits();
-    renderSheet(list);
-    var sheet = ensureSheet();
-    sheet.classList.add('open');
-  };
-
-  // 对话统计行（插件渲染的 TQ0rwa_* pill 组）：手机上去掉「缓存命中」那颗，
-  // 换成临期积分——那一行空间本来就紧。
-  var statTimer = null;
-  function tidyStatsRow() {
-    if (!document.body) return;
-    window.__pocketCreditTotal = expiringTotal(readCredits());
-    var pills = document.querySelectorAll('button.TQ0rwa_pill');
-    for (var i = 0; i < pills.length; i++) {
-      var txt = pills[i].textContent || '';
-      if (txt.indexOf('缓存命中') >= 0) {
-        var anchor = pills[i].parentElement;
-        if (anchor) anchor.style.display = 'none';
-        var row = anchor && anchor.parentElement;
-        if (row && !row.querySelector('.pocket-stat-credit')) {
-          var chip = document.createElement('span');
-          chip.className = 'pocket-stat-credit';
-          chip.textContent = window.__pocketCreditTotal ? '临期 ' + window.__pocketCreditTotal : '积分';
-          chip.addEventListener('click', function (ev) {
-            ev.preventDefault();
-            if (window.__pocketOpenCredit) window.__pocketOpenCredit();
-          });
-          row.appendChild(chip);
-        }
-      }
-    }
-  }
-  function queueStats() { if (statTimer) return; statTimer = setTimeout(function () { statTimer = null; tidyStatsRow(); }, 300); }
-  tidyStatsRow();
-  setInterval(function () { if (!document.hidden) queueStats(); }, 2000);
 
   // 万一还是落到 pocket 密码页：直接填好当前线路的 PIN 并提交，用户不该再手输一遍。
   var pin = __PIN__;
@@ -1207,21 +1110,6 @@ body{padding-bottom:calc(40px + env(safe-area-inset-bottom,0px)) !important;box-
 #__pocket_bar .pp .nm{max-width:7.5em;overflow:hidden;text-overflow:ellipsis;white-space:nowrap}
 #__pocket_bar .pp .dm{color:var(--bar-dim)}
 #__pocket_bar .pp .pill{opacity:.6}
-#__pocket_credit_sheet{position:fixed;top:0;right:0;bottom:0;width:min(86vw,340px);background:rgba(250,249,245,.98);color:#141413;border-left:1px solid #e2ddd0;z-index:1300;transform:translateX(101%);transition:transform .22s ease;display:flex;flex-direction:column;padding-top:env(safe-area-inset-top,0px);padding-bottom:env(safe-area-inset-bottom,0px);font-size:13px}
-#__pocket_credit_sheet.open{transform:translateX(0)}
-@media (prefers-color-scheme:dark){#__pocket_credit_sheet{background:rgba(38,38,36,.98);color:#f5f4ef;border-left-color:#3a3a36}}
-#__pocket_credit_sheet .cs-head{display:flex;align-items:center;justify-content:space-between;padding:12px 14px;border-bottom:1px solid rgba(0,0,0,.08);font-weight:600}
-#__pocket_credit_sheet .cs-x{border:0;background:none;color:inherit;font-size:18px;line-height:1;padding:2px 6px;cursor:pointer;opacity:.7}
-#__pocket_credit_sheet .cs-body{overflow:auto;padding:6px 4px}
-#__pocket_credit_sheet .cs-row{display:flex;align-items:center;justify-content:space-between;gap:10px;padding:9px 12px;border-bottom:1px solid rgba(0,0,0,.06)}
-#__pocket_credit_sheet .cs-left{min-width:0}
-#__pocket_credit_sheet .cs-name{font-weight:500;white-space:nowrap;overflow:hidden;text-overflow:ellipsis}
-#__pocket_credit_sheet .cs-lim{font-size:11px;opacity:.6;margin-top:2px}
-#__pocket_credit_sheet .cs-right{text-align:right;white-space:nowrap}
-#__pocket_credit_sheet .cs-credits{font-variant-numeric:tabular-nums}
-#__pocket_credit_sheet .cs-exp{font-size:11px;color:#c2603f;margin-top:2px}
-.pocket-stat-credit{display:inline-flex;align-items:center;gap:4px;margin-left:6px;padding:1px 7px;border-radius:999px;border:1px solid rgba(217,119,87,.38);background:rgba(217,119,87,.12);color:#c2603f;font-size:11px;line-height:1.5;cursor:pointer;white-space:nowrap}
-@media (prefers-color-scheme:dark){.pocket-stat-credit{color:#e08a67;border-color:rgba(224,138,103,.4);background:rgba(224,138,103,.16)}}
 #__pocket_bar .gear{flex:0 0 auto;display:inline-flex;align-items:center;justify-content:center;width:30px;height:30px;border-radius:9px;border:0;background:none;padding:0;color:var(--bar-dim);text-decoration:none;cursor:pointer;-webkit-tap-highlight-color:transparent}
 #__pocket_bar .gear:active{color:var(--bar-ink)}
 /* 会话头：不靠 grid，直接 flex 竖排两行——[标题 + 右侧图标]、[视图 tab]。
@@ -1255,14 +1143,6 @@ header > [data-mobile-nav=toggle]{display:none !important}
 @media (max-width:1023px){
   [data-mobile-nav="frame"]{padding-top:0 !important}
   [data-mobile-nav="frame"] > [class*="_sidebarCol"]{padding-top:0 !important}
-}
-/* 「积分总览 / 临期」浮层：手机上只做两件事——侧栏收起时藏起来，
-   展开时把它摆在侧栏范围里（左下角）。不覆盖 width/height，
-   插件自己按视口算的尺寸保持不变，否则它的测量逻辑会被搞坏
-   （上一版硬改宽度，结果它一路变高、超出屏幕） */
-@media (max-width:1023px){
-  body:not(:has([data-mobile-nav="frame"]:not([data-sidebar-collapsed]))) > .dcc-panel{display:none !important}
-  body:has([data-mobile-nav="frame"]:not([data-sidebar-collapsed])) > .dcc-panel{left:8px !important;right:auto !important;bottom:calc(56px + env(safe-area-inset-bottom,0px)) !important;z-index:1250 !important;max-width:calc(min(78vw,320px)) !important;max-height:52vh !important;overflow:auto !important}
 }
 #__pocket_dbgbtn{position:fixed;z-index:2147483645;right:8px;bottom:calc(40px + env(safe-area-inset-bottom,0px) + 8px);min-width:34px;height:26px;padding:0 8px;border-radius:8px;border:1px solid var(--bar-line);background:var(--bar-bg);color:var(--bar-dim);font:11px/26px -apple-system,system-ui;opacity:.55}
 #__pocket_dbgbtn:active{opacity:1}

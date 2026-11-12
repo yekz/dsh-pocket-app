@@ -1070,24 +1070,6 @@ var MOBILE_CSS = `
     box-shadow: 0 -4px 28px rgba(0, 0, 0, .18) !important;
   }
 
-  /* \u8FDE\u63A5\u5668\u79EF\u5206\u603B\u89C8 / \u4E34\u671F\uFF08dsh-connect-credits\uFF09\uFF1A\u624B\u673A\u4E0A\u5B83\u662F body \u4E0A\u7684
-     fixed \u6D6E\u5C42\uFF0C\u5C55\u5F00\u540E\u6309\u89C6\u53E3\u9AD8\u5EA6\u94FA\u5F00\u3001\u538B\u4F4F\u6B63\u6587\u3002\u9ED8\u8BA4\u85CF\u8D77\u6765\uFF0C\u70B9\u5E95\u680F\u7684
-     \u300C\u4E34\u671F\u300D\u80F6\u56CA\u65F6\u7531 App \u7ED9\u5B83\u52A0 data-pocket-show="1" \u624D\u663E\u793A\u3002 */
-  body > .dcc-panel {
-    display: none !important;
-  }
-
-  body > .dcc-panel[data-pocket-show="1"] {
-    display: block !important;
-    left: 8px !important;
-    right: auto !important;
-    bottom: calc(56px + env(safe-area-inset-bottom, 0px)) !important;
-    z-index: 1250 !important;
-    max-width: min(78vw, 320px) !important;
-    max-height: 56vh !important;
-    overflow: auto !important;
-  }
-
   /* --- \u4F1A\u8BDD\u5934\u7684\u884C\u6570\u9489\u6B7B ---
      Android WebView \u4E0A\uFF08\u5C24\u5176 targetSdk 37 \u7684\u90A3\u6279\uFF09header \u4F1A\u6309\u5355\u5217\u6392\uFF1AheaderLeading
      \u81EA\u5DF1\u5360\u7B2C\u4E00\u884C\u3001\u6807\u9898\u6389\u5230\u7B2C\u4E8C\u884C\uFF0C\u770B\u8D77\u6765\u5C31\u662F\u300C\u9876\u680F\u6362\u884C\u300D\u3002\u8FD9\u91CC\u4E0D\u518D\u4F9D\u8D56\u5E73\u53F0\u7B97\u51FA\u6765\u7684
@@ -1148,7 +1130,6 @@ var MOBILE_CSS = `
   [data-phase] header [class$="_crumbs"] {
     min-width: 0 !important;
   }
-  /* \u6807\u9898\u548C\u63D2\u4EF6\u56FE\u6807\u5728\u540C\u4E00\u884C\u91CC\u62A2\u5730\u65B9\uFF1A\u63D2\u4EF6\u4E00\u591A\uFF08\u8D26\u53F7\u3001\u79EF\u5206\u3001\u6A21\u578B\u6807\u7B7E\u2026\uFF09\uFF0C
      \u6807\u9898\u5C31\u88AB\u6324\u6210\u300Cdsh\u2026\u300D\u3002\u9489\u4F4F\u56FE\u6807\u533A\u6700\u591A\u5360 46% \u4E14\u6A2A\u5411\u6EDA\u52A8\uFF0C\u6807\u9898\u4F18\u5148\u3002 */
   [data-mobile-nav="frame"] [data-phase] header [class$="_headerUtilities"] {
     flex: 0 1 auto !important;
