@@ -942,6 +942,80 @@ const INJECT_JS: &str = r#"
     overlay(a.getAttribute('title') || '这台电脑', __ORIGIN__);
   });
 
+  // 调试入口：长按（600ms）或双击齿轮 → 弹出这颗页面的结构快照。
+  // 手机上开不了 devtools，这是唯一能拿到现场证据的办法。
+  function dbgText() {
+    var out = [];
+    out.push('URL: ' + location.href);
+    out.push('viewport: ' + innerWidth + 'x' + innerHeight + ' dpr=' + (window.devicePixelRatio || 1));
+    out.push('UA: ' + navigator.userAgent);
+    var hs = document.querySelectorAll('header');
+    out.push('headers: ' + hs.length);
+    for (var i = 0; i < hs.length && i < 3; i++) {
+      var h = hs[i], cs = getComputedStyle(h), r = h.getBoundingClientRect();
+      out.push('--- header[' + i + '] class="' + h.className + '" rect='
+        + [r.x, r.y, r.width, r.height].map(Math.round).join(',')
+        + ' display=' + cs.display + ' cols=' + cs.gridTemplateColumns
+        + ' flexDir=' + cs.flexDirection + ' pad=' + cs.padding + ' minH=' + cs.minHeight);
+      var kids = h.children;
+      for (var k = 0; k < kids.length; k++) {
+        var c = kids[k], cr = c.getBoundingClientRect(), ccs = getComputedStyle(c);
+        out.push('  child[' + k + '] <' + c.tagName.toLowerCase() + '> class="' + c.className + '" rect='
+          + [cr.x, cr.y, cr.width, cr.height].map(Math.round).join(',')
+          + ' display=' + ccs.display + ' pos=' + ccs.position + ' minH=' + ccs.minHeight);
+      }
+      out.push('  outerHTML: ' + h.outerHTML.slice(0, 1600));
+    }
+    out.push('[data-phase]: ' + document.querySelectorAll('[data-phase]').length);
+    var mn = document.querySelectorAll('[data-mobile-nav]');
+    out.push('[data-mobile-nav]: ' + Array.prototype.map.call(mn, function (e) {
+      return e.getAttribute('data-mobile-nav') + '(' + e.tagName.toLowerCase() + ')';
+    }).join(', '));
+    return out.join('\n');
+  }
+
+  function openDebug() {
+    if (document.getElementById('__pocket_dbg')) return;
+    var text = dbgText();
+    var d = document.createElement('div');
+    d.id = '__pocket_dbg';
+    d.innerHTML = '<div class="box"><div class="hd"><b>调试信息</b>'
+      + '<button type="button" class="cp">复制</button>'
+      + '<button type="button" class="cl">关闭</button></div>'
+      + '<pre class="tx"></pre></div>';
+    d.querySelector('.tx').textContent = text;
+    d.querySelector('.cl').addEventListener('click', function () { d.remove(); });
+    d.querySelector('.cp').addEventListener('click', function () {
+      var pre = d.querySelector('.tx');
+      var sel = function () {
+        var rg = document.createRange();
+        rg.selectNodeContents(pre);
+        var sg = window.getSelection();
+        sg.removeAllRanges();
+        sg.addRange(rg);
+        d.querySelector('.cp').textContent = '已全选，长按复制';
+      };
+      if (navigator.clipboard && navigator.clipboard.writeText) {
+        navigator.clipboard.writeText(text).then(function () {
+          d.querySelector('.cp').textContent = '已复制';
+        }, sel);
+      } else { sel(); }
+    });
+    document.documentElement.appendChild(d);
+  }
+
+  var gearEl = document.querySelector('#__pocket_bar a.gear');
+  if (gearEl) {
+    var lp = null;
+    gearEl.addEventListener('pointerdown', function () {
+      lp = setTimeout(function () { lp = null; openDebug(); }, 600);
+    });
+    ['pointerup', 'pointercancel', 'pointerleave'].forEach(function (n) {
+      gearEl.addEventListener(n, function () { if (lp) { clearTimeout(lp); lp = null; } });
+    });
+    gearEl.addEventListener('dblclick', function (ev) { ev.preventDefault(); openDebug(); });
+  }
+
   var mb = document.getElementById('__pocket_menu');
   if (mb) mb.addEventListener('click', function (ev) {
     ev.preventDefault();
@@ -1001,6 +1075,21 @@ body{padding-bottom:calc(40px + env(safe-area-inset-bottom,0px)) !important;box-
 [data-phase] header > [class*=_headerLeading]{display:none !important}
 header > [data-mobile-nav=toggle]{display:none !important}
 [class*=_headerLeading] button{display:none !important}
+
+/* 切换电脑时的遮罩：手机上切换=整页重载，先给一层说明，别让人以为点坏了 */
+#__pocket_switch{position:fixed;z-index:2147483646;inset:0;display:flex;flex-direction:column;align-items:center;justify-content:center;gap:10px;background:var(--bar-bg);color:var(--bar-ink);font:14px/1.6 -apple-system,BlinkMacSystemFont,system-ui,sans-serif;backdrop-filter:blur(4px);text-align:center;padding:24px}
+#__pocket_switch .t{font-size:15px;font-weight:600}
+#__pocket_switch .s{color:var(--bar-dim);font-size:12px;max-width:17em}
+#__pocket_switch .sp{width:22px;height:22px;border-radius:50%;border:2px solid var(--bar-line);border-top-color:var(--bar-dim);animation:__pocket_spin .8s linear infinite}
+#__pocket_switch .a{margin-top:4px;color:var(--bar-dim);font-size:12px;text-decoration:underline}
+@keyframes __pocket_spin{to{transform:rotate(360deg)}}
+/* 调试层：长按/双击齿轮打开，手机上唯一能拿到结构证据的入口 */
+#__pocket_dbg{position:fixed;z-index:2147483647;inset:0;background:rgba(0,0,0,.55);display:flex;align-items:flex-end;padding:10px}
+#__pocket_dbg .box{background:var(--bar-bg);color:var(--bar-ink);border:1px solid var(--bar-line);border-radius:12px;width:100%;max-height:78vh;display:flex;flex-direction:column;overflow:hidden}
+#__pocket_dbg .hd{display:flex;align-items:center;gap:8px;padding:8px 10px;border-bottom:1px solid var(--bar-line);font-size:13px}
+#__pocket_dbg .hd b{flex:1 1 auto}
+#__pocket_dbg .hd button{font:12px/1 -apple-system,system-ui;padding:5px 9px;border-radius:7px;border:1px solid var(--bar-line);background:none;color:var(--bar-ink)}
+#__pocket_dbg .tx{margin:0;padding:10px;overflow:auto;font:11px/1.5 ui-monospace,SFMono-Regular,Menlo,monospace;white-space:pre-wrap;word-break:break-all;-webkit-user-select:text;user-select:text}
 "#;
 
 fn esc_html(s: &str) -> String {
@@ -1054,6 +1143,7 @@ pub fn run() {
         .run(tauri::generate_context!())
         .expect("启动 DSH Pocket 失败");
 }
+
 
 
 
