@@ -175,7 +175,7 @@ https://d0438e6bf4e.mtj.chonghuo.vip:8443/
 | 后缀 | 证书 | 现状 |
 |---|---|---|
 | `mtj.chonghuo.vip` | 现有 `*.mtj.chonghuo.vip` | ✅ 可直接用 |
-| `dsh-pocket.chonghuo.vip` | 需要新签 `*.dsh-pocket.chonghuo.vip` | 用 `server/issue-wildcard-cert.sh`（root）签完再切 |
+| `dsh-pocket.chonghuo.vip` | 已签 `*.dsh-pocket.chonghuo.vip`（Let's Encrypt，到 2027-02-10） | ✅ 当前使用 |
 
 切到新后缀：
 

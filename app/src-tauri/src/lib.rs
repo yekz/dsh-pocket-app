@@ -12,7 +12,8 @@ use std::path::PathBuf;
 use std::sync::{Arc, Mutex};
 use std::time::{Duration, Instant};
 
-use tauri::{AppHandle, Emitter, Manager, Url};
+use tauri::webview::WebviewBuilder;
+use tauri::{AppHandle, Emitter, LogicalPosition, LogicalSize, Manager, Url, WebviewUrl};
 
 pub const POLL_SECS: u64 = 10;
 pub const PROBE_TIMEOUT_MS: u64 = 3000;
@@ -334,11 +335,158 @@ fn app_origin(app: &AppHandle) -> String {
 }
 
 /// 连到某台电脑的某条线；channel 为 None 时自动「内网优先，不通退公网」。
+/// 每台电脑 × 每条线一个独立 webview：切机器只是显隐，页面停在原地、不重新加载。
+/// 移动端只有一个 webview，那里仍走导航（见 [`open_view`] 的 `cfg(mobile)` 分支）。
+fn view_label(id: &str, channel: &str) -> String {
+    format!("pocket-{id}-{channel}")
+}
+
+/// 藏起所有「电脑页面」，露出 App 自己的列表页。
+fn hide_views(app: &AppHandle) {
+    for (label, view) in app.webviews() {
+        if label.starts_with("pocket-") {
+            let _ = view.hide();
+        }
+    }
+}
+
+/// 往某个页面上重画胶囊条（切过去之后「当前」高亮要跟上）。
+fn inject_bar(app: &AppHandle, shared: &Shared, webview: &tauri::Webview) {
+    let (servers, active_id, channel, status) = {
+        let st = shared.lock().unwrap();
+        match &st.active {
+            Some((id, ch)) => (st.servers.clone(), id.clone(), ch.clone(), st.status.clone()),
+            None => return,
+        }
+    };
+    let origin = app_origin(app);
+    let script = control_bar(&servers, &active_id, &channel, &status, &origin);
+    let _ = webview.eval(&script);
+}
+
+/// 把某台电脑的某个页面提到最前（其余藏起来）。页面已在内存里，切换是即时的。
+fn activate_view(app: &AppHandle, shared: &Shared, label: &str) -> Result<(), String> {
+    hide_views(app);
+    let view = app
+        .get_webview(label)
+        .ok_or_else(|| "窗口还没准备好".to_string())?;
+    view.show().map_err(|e| e.to_string())?;
+    let _ = view.set_focus();
+    inject_bar(app, shared, &view);
+    Ok(())
+}
+
+/// 打开（或切到）某台电脑的某条线。已有页面就直接显隐，新建时才加载。
+fn open_view(app: &AppHandle, shared: &Shared, id: &str, channel: &str, url: &str) -> Result<(), String> {
+    let label = view_label(id, channel);
+    if app.get_webview(&label).is_some() {
+        return activate_view(app, shared, &label);
+    }
+
+    #[cfg(desktop)]
+    {
+        // 建 webview 会阻塞等主线程；命令可能就跑在主线程上，所以丢到后台线程去建。
+        let app = app.clone();
+        let shared = shared.clone();
+        let id = id.to_string();
+        let channel = channel.to_string();
+        let url = url.to_string();
+        std::thread::spawn(move || {
+            let label = view_label(&id, &channel);
+            let window = match app.get_window("main").or_else(|| app.windows().values().next().cloned()) {
+                Some(w) => w,
+                None => return,
+            };
+            let size = window
+                .inner_size()
+                .map(|s| s.to_logical::<f64>(window.scale_factor().unwrap_or(1.0)))
+                .unwrap_or(LogicalSize::new(1024.0, 768.0));
+            let parsed = match Url::parse(&url) {
+                Ok(u) => u,
+                Err(_) => return,
+            };
+            let nav_app = app.clone();
+            let nav_shared = shared.clone();
+            let builder = WebviewBuilder::new(label.clone(), WebviewUrl::External(parsed)).on_navigation(
+                move |target| {
+                    if target.scheme() != "dshpocket" {
+                        return true;
+                    }
+                    // 页内胶囊点击：只切换视图，不导航——否则就变成重新加载了
+                    let host = target.host_str().unwrap_or_default().to_string();
+                    let want = target
+                        .query_pairs()
+                        .find(|(k, _)| k == "id")
+                        .map(|(_, v)| v.to_string());
+                    let app = nav_app.clone();
+                    let shared = nav_shared.clone();
+                    std::thread::spawn(move || match host.as_str() {
+                        "list" => hide_views(&app),
+                        "switch" => {
+                            if let Some(id) = want {
+                                let _ = connect_to(&app, shared, &id, None);
+                            }
+                        }
+                        _ => {}
+                    });
+                    false
+                },
+            );
+            match window.add_child(builder, LogicalPosition::new(0.0, 0.0), LogicalSize::new(size.width, size.height)) {
+                Ok(view) => {
+                    hide_views(&app);
+                    let _ = view.show();
+                    let _ = view.set_focus();
+                }
+                Err(e) => eprintln!("add_child failed: {e}"),
+            }
+        });
+        return Ok(());
+    }
+
+    #[cfg(mobile)]
+    {
+        let webview = app
+            .get_webview_window("main")
+            .or_else(|| app.webview_windows().values().next().cloned())
+            .ok_or_else(|| "找不到主窗口".to_string())?;
+        let target = Url::parse(url).map_err(|e| format!("地址不合法：{e}"))?;
+        if let Err(e) = webview.navigate(target) {
+            eprintln!("navigate failed: {e}");
+        }
+        return Ok(());
+    }
+
+    #[allow(unreachable_code)]
+    Ok(())
+}
+
 pub(crate) fn connect_to(app: &AppHandle, shared: Shared, id: &str, channel: Option<String>) -> Result<String, String> {
     let server = {
         let st = shared.lock().unwrap();
         st.servers.iter().find(|s| s.id == id).cloned().ok_or_else(|| "电脑不存在".to_string())?
     };
+
+    // 已经打开过的页面：直接切过去（状态、滚动位置都还在），不必再探测或验密码
+    {
+        let wanted = channel.clone().unwrap_or_default();
+        for ch in ["lan", "wan"] {
+            if !wanted.is_empty() && wanted != ch {
+                continue;
+            }
+            let label = view_label(id, ch);
+            if app.get_webview(&label).is_some() {
+                activate_view(app, &shared, &label)?;
+                {
+                    let mut st = shared.lock().unwrap();
+                    st.active = Some((id.to_string(), ch.to_string()));
+                }
+                let payload = shared.lock().unwrap().status.clone();
+                let _ = app.emit("pocket://status", payload);
+                return Ok(String::new());
+            }
+        }
+    }
 
     let notify = |stage: &str, text: String| {
         let _ = app.emit(
@@ -416,16 +564,7 @@ pub(crate) fn connect_to(app: &AppHandle, shared: Shared, id: &str, channel: Opt
         }
     }
     notify("open", format!("正在打开（{}）…", if chosen == "wan" { "公网" } else { "内网" }));
-    let target = Url::parse(&url).map_err(|e| format!("地址不合法：{e}"))?;
-    // 移动端只有一个 webview，标签不一定叫 main；取不到就退到第一个。
-    let webview = app
-        .get_webview_window("main")
-        .or_else(|| app.webview_windows().values().next().cloned())
-        .ok_or_else(|| "找不到主窗口".to_string())?;
-    if let Err(e) = webview.navigate(target) {
-        // 导航失败不致命：命令仍把 URL 交回前端，由页面自己跳。
-        eprintln!("navigate failed: {e}");
-    }
+    open_view(app, &shared, id, &chosen, &url)?;
 
     let mut st = shared.lock().unwrap();
     st.active = Some((id.to_string(), chosen.clone()));
@@ -440,9 +579,8 @@ pub(crate) fn connect_to(app: &AppHandle, shared: Shared, id: &str, channel: Opt
         ls.ms = ls.wan_ms;
     }
     st.status.insert(id.to_string(), ls);
-    // 把最终 URL 交回前端：Android 上 Rust 侧的 navigate 偶尔不生效，
-    // 前端拿这个地址做一次兜底跳转。
-    Ok(url)
+    // 页面由 Rust 侧直接挂上（桌面端是独立 webview），前端不需要再跳转
+    Ok(String::new())
 }
 
 /// 后台轮询：给所有电脑标线路状态；正在用公网时探测内网，通了自动切回。
@@ -654,8 +792,17 @@ fn control_bar(
             "<span class=\"nm\">{}</span><span class=\"dm\">·</span>{detail}",
             esc_html(&s.name)
         );
+        // 桌面端：链接指向 App 内部伪协议，点它只做视图切换（不重新加载）；
+        // 移动端只有一个 webview，只能照旧导航过去。
+        let href = if cfg!(desktop) && !used.is_empty() {
+            Some(format!("dshpocket://switch?id={}", urlencode(&s.id)))
+        } else if used.is_empty() {
+            None
+        } else {
+            entry_url(s, used)
+        };
         // 当前这台不做链接：点它等于重新加载当前会话，没必要也不安全
-        match entry_url(s, used) {
+        match href {
             Some(href) if !used.is_empty() && !current => pills.push_str(&format!(
                 "<a class=\"{class}\" href=\"{}\" title=\"{}\">{inner}</a>",
                 esc_attr(&href),
@@ -678,11 +825,13 @@ stroke-width=\"1.7\" stroke-linecap=\"round\" stroke-linejoin=\"round\"><circle 
 4 0v.09a1.65 1.65 0 0 0 1 1.51 1.65 1.65 0 0 0 1.82-.33l.06-.06a2 2 0 1 1 2.83 2.83l-.06.06A1.65 1.65 0 0 0 19.4 \
 9a1.65 1.65 0 0 0 1.51 1H21a2 2 0 1 1 0 4h-.09a1.65 1.65 0 0 0-1.51 1z\"/></svg>";
 
+    // 桌面端点齿轮是「把电脑页面收起来、露出 App 列表」，同样不重新加载
+    let gear_href = if cfg!(desktop) { "dshpocket://list".to_string() } else { origin.to_string() };
     let html = format!(
         "<div class=\"pp\">{pills}</div>\
 <a class=\"gear\" href=\"{origin}\" title=\"电脑列表与设置\" aria-label=\"设置\">{gear}</a>",
         pills = pills,
-        origin = esc_attr(origin),
+        origin = esc_attr(&gear_href),
         gear = gear,
     );
 
@@ -765,18 +914,7 @@ pub fn run() {
             }
             let app = webview.app_handle().clone();
             let shared = app.state::<Shared>().inner().clone();
-            let (servers, active_id, channel, status) = {
-                let st = shared.lock().unwrap();
-                match &st.active {
-                    Some((id, ch)) => {
-                        (st.servers.clone(), id.clone(), ch.clone(), st.status.clone())
-                    }
-                    None => return,
-                }
-            };
-            let origin = app_origin(&app);
-            let script = control_bar(&servers, &active_id, &channel, &status, &origin);
-            let _ = webview.eval(&script);
+            inject_bar(&app, &shared, webview);
         })
         .run(tauri::generate_context!())
         .expect("启动 DSH Pocket 失败");

@@ -14,11 +14,12 @@
 //   dist/ 里的旧包（--keep-dist 时跳过）
 
 import { execFileSync } from 'node:child_process'
-import { readdirSync, rmSync, statSync, existsSync } from 'node:fs'
+import { cpSync, mkdirSync, readdirSync, rmSync, statSync, existsSync } from 'node:fs'
 import { join, resolve } from 'node:path'
 
 const root = resolve(import.meta.dirname, '..')
 const keepDist = process.argv.includes('--keep-dist')
+const collect = process.argv.includes('--collect')
 
 const targets = [
   'app/src-tauri/target/debug',
@@ -43,6 +44,32 @@ function freeBytes() {
     return Number(cols[3]) * 1024
   } catch {
     return 0
+  }
+}
+
+// --collect：先把手打的产物复制进 dist/，再清理（否则 APK 跟着 build/ 一起没了）
+if (collect) {
+  const distDir = join(root, 'dist')
+  mkdirSync(distDir, { recursive: true })
+  const copies = [
+    ['app/src-tauri/gen/android/app/build/outputs/apk/universal/release/app-universal-release.apk', 'dsh-pocket-android-arm64.apk'],
+    ['app/src-tauri/target/release/bundle/macos/DSH Pocket.app', 'DSH Pocket.app'],
+  ]
+  for (const [from, to] of copies) {
+    const src = join(root, from)
+    if (!existsSync(src)) continue
+    rmSync(join(distDir, to), { recursive: true, force: true })
+    cpSync(src, join(distDir, to), { recursive: true })
+    console.log(`collected ${to}`)
+  }
+  const dmgDir = join(root, 'app/src-tauri/target/release/bundle/dmg')
+  if (existsSync(dmgDir)) {
+    const dmg = readdirSync(dmgDir).find((f) => f.endsWith('.dmg'))
+    if (dmg) {
+      rmSync(join(distDir, 'dsh-pocket-macos-arm64.dmg'), { force: true })
+      cpSync(join(dmgDir, dmg), join(distDir, 'dsh-pocket-macos-arm64.dmg'))
+      console.log('collected dsh-pocket-macos-arm64.dmg')
+    }
   }
 }
 

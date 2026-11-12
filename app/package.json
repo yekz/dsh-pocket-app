@@ -8,9 +8,11 @@
     "build": "vite build",
     "tauri": "tauri",
     "desktop": "tauri dev",
-    "android": "node ../tools/patch-android-gradle.mjs && tauri android build --apk --target aarch64",
+    "android": "tauri android build --apk --target aarch64 && node ../tools/clean-build.mjs --collect",
     "ios": "tauri ios build",
-    "icon": "node ../tools/make-icon.mjs"
+    "icon": "node ../tools/make-icon.mjs",
+    "mac": "tauri build --bundles app && node ../tools/clean-build.mjs --collect",
+    "mac:dmg": "tauri build --bundles dmg && node ../tools/clean-build.mjs --collect"
   },
   "dependencies": {
     "jsqr": "^1.4.0"
