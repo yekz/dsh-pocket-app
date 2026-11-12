@@ -212,14 +212,31 @@ pub(crate) fn connect_to(app: &AppHandle, shared: Shared, id: &str, channel: Opt
                     st.status.insert(id.to_string(), ls);
                     (c, entry_url(&server, "lan").unwrap())
                 }
-                None => ("wan".to_string(), entry_url(&server, "wan").ok_or_else(|| "内网不通，且没有配置公网地址".to_string())?),
+                None => {
+                    if let Some(url) = entry_url(&server, "wan") {
+                        ("wan".to_string(), url)
+                    } else if let Some(url) = entry_url(&server, "lan") {
+                        // 探测失败不等于打不开（手机刚切网、宿主刚重启、探测偶发超时都可能）。
+                        // 没有公网可退时仍按内网站点打开，让页面自己去报错，好过让按钮“没反应”。
+                        ("lan".to_string(), url)
+                    } else {
+                        return Err("这台电脑没有可用的地址".to_string());
+                    }
+                }
             }
         }
     };
 
     let target = Url::parse(&url).map_err(|e| format!("地址不合法：{e}"))?;
-    let webview = app.get_webview_window("main").ok_or_else(|| "找不到主窗口".to_string())?;
-    webview.navigate(target).map_err(|e| format!("打开失败：{e}"))?;
+    // 移动端只有一个 webview，标签不一定叫 main；取不到就退到第一个。
+    let webview = app
+        .get_webview_window("main")
+        .or_else(|| app.webview_windows().values().next().cloned())
+        .ok_or_else(|| "找不到主窗口".to_string())?;
+    if let Err(e) = webview.navigate(target) {
+        // 导航失败不致命：命令仍把 URL 交回前端，由页面自己跳。
+        eprintln!("navigate failed: {e}");
+    }
 
     let mut st = shared.lock().unwrap();
     st.active = Some((id.to_string(), chosen.clone()));
@@ -234,7 +251,9 @@ pub(crate) fn connect_to(app: &AppHandle, shared: Shared, id: &str, channel: Opt
         ls.ms = ls.wan_ms;
     }
     st.status.insert(id.to_string(), ls);
-    Ok(chosen)
+    // 把最终 URL 交回前端：Android 上 Rust 侧的 navigate 偶尔不生效，
+    // 前端拿这个地址做一次兜底跳转。
+    Ok(url)
 }
 
 /// 后台轮询：给所有电脑标线路状态；正在用公网时探测内网，通了自动切回。

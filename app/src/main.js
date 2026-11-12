@@ -92,23 +92,49 @@ function render() {
       el('div', { class: 'actions' },
         el('button', { class: 'primary', text: st.channel === 'offline' || !st.channel ? '打开' : '打开', onclick: () => connect(s) }),
         el('button', { class: 'ghost', text: '编辑', onclick: () => openEditor(s) }),
-        el('button', { class: 'ghost', text: '删除', onclick: () => removeServer(s) }),
+        el('button', { class: 'ghost', text: '删除', 'data-del': s.id, onclick: () => removeServer(s) }),
       ),
     );
     list.append(card);
   }
 }
 
+/** 提示条：WebView 里 alert()/confirm() 不一定有人实现，失败信息必须自己画到页面上。 */
+let noteTimer = 0;
+function setNote(text, bad = false) {
+  const note = $('#note');
+  clearTimeout(noteTimer);
+  if (!text) { note.hidden = true; return; }
+  note.textContent = text;
+  note.classList.toggle('bad', Boolean(bad));
+  note.hidden = false;
+  if (!bad) noteTimer = setTimeout(() => { note.hidden = true; }, 4000);
+}
+
 async function connect(s) {
+  setNote(`正在连接「${s.name}」…`);
   try {
-    await invoke('connect', { id: s.id, channel: null });
+    const url = await invoke('connect', { id: s.id, channel: null });
+    // Rust 侧已经 navigate 过一次；Android WebView 上它可能不生效，
+    // 所以 900ms 后还停在地址簿（页面没被换掉）就自己跳一次。
+    setNote(`正在打开 ${url}`);
+    setTimeout(() => { if (url && !document.hidden) window.location.href = url; }, 900);
   } catch (err) {
-    alert(`连不上：${err}`);
+    setNote(`连不上：${err}`, true);
   }
 }
 
 async function removeServer(s) {
-  if (!confirm(`删除「${s.name}」？`)) return;
+  // 同理不用 confirm()：第一次点改成「再点一次删除」，3 秒后还原。
+  const btn = document.querySelector(`[data-del="${s.id}"]`);
+  if (!btn || btn.dataset.armed !== '1') {
+    if (btn) {
+      btn.dataset.armed = '1';
+      btn.textContent = '再点一次删除';
+      setTimeout(() => { if (btn.dataset.armed === '1') { btn.dataset.armed = ''; btn.textContent = '删除'; } }, 3000);
+    }
+    return;
+  }
   servers = await invoke('delete_server', { id: s.id });
   render();
 }
