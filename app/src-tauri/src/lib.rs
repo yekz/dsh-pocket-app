@@ -1159,8 +1159,8 @@ const INJECT_JS: &str = r#"
   }
 
   function syncCreditChip() {
-    var pp = document.querySelector('#__pocket_bar .pp');
-    if (!pp) return;
+    var host = document.getElementById('__pocket_bar');
+    if (!host) return;
     var chip = document.getElementById('__pocket_dcc');
     var rows = creditRows();
     var vals = rows.map(function (r) { return r.expiring; }).filter(Boolean);
@@ -1178,7 +1178,8 @@ const INJECT_JS: &str = r#"
         renderCreditSheet();
         sheet.setAttribute('data-open', '1');
       });
-      pp.appendChild(chip);
+      // 放在横向滚动的胶囊区外面，否则会被滚出屏幕（用户报「没看到临期」）
+      host.insertBefore(chip, host.querySelector('#__pocket_right'));
     }
     if (chip.textContent !== label) chip.textContent = label;
   }
@@ -1210,7 +1211,9 @@ const INJECT_JS: &str = r#"
   if (mb) mb.addEventListener('click', function (ev) {
     ev.preventDefault();
     var t = document.querySelector('[data-mobile-nav="toggle"]');
-    if (t && typeof t.click === 'function') { t.click(); return; }
+    // 这个按钮被我们 display:none 了（底栏自己提供了入口），对隐藏元素点 .click() 什么都不会
+    // 发生——之前「菜单键不反应」就是这个原因。只有它真的可见时才点它，否则直接切抽屉状态。
+    if (t && typeof t.click === 'function' && t.getClientRects().length > 0) { t.click(); return; }
     var f = document.querySelector('[data-mobile-nav="frame"]') || document.querySelector('[data-sidebar-collapsed]');
     if (f) f.toggleAttribute('data-sidebar-collapsed');
   });
@@ -1287,9 +1290,9 @@ header > [data-mobile-nav=toggle]{display:none !important}
   body > .dcc-panel{display:none !important}
   body > .dcc-panel[data-pocket-show="1"]{display:block !important;left:8px !important;right:auto !important;bottom:calc(56px + env(safe-area-inset-bottom,0px)) !important;z-index:1250 !important;max-width:min(78vw,320px) !important;max-height:56vh !important;overflow:auto !important}
 }
-.pp .pocket-dcc{margin-left:4px;color:var(--bar-wan);border:1px solid var(--bar-line);background:none}
+#__pocket_bar .pocket-dcc{margin-left:auto;margin-right:2px;color:var(--bar-wan);border:1px solid var(--bar-line);background:none;white-space:nowrap;flex:0 0 auto}
 /* 底栏那颗「临期」胶囊 + 从右侧滑出的明细抽屉（自己画，不用插件那块浮层） */
-.pp .pocket-dcc{margin-left:4px;color:var(--bar-wan);border:1px solid var(--bar-line);background:none}
+#__pocket_bar .pocket-dcc{margin-left:auto;margin-right:2px;color:var(--bar-wan);border:1px solid var(--bar-line);background:none;white-space:nowrap;flex:0 0 auto}
 #__pocket_credit_sheet{position:fixed;top:0;right:0;bottom:calc(40px + env(safe-area-inset-bottom,0px));width:min(86vw,340px);z-index:2147483644;background:var(--bar-bg);color:var(--bar-ink);border-left:1px solid var(--bar-line);display:flex;flex-direction:column;font:13px/1.55 -apple-system,BlinkMacSystemFont,system-ui,sans-serif;transform:translateX(101%);transition:transform .22s ease;box-shadow:-12px 0 32px rgba(0,0,0,.28)}
 #__pocket_credit_sheet[data-open="1"]{transform:none}
 #__pocket_credit_sheet .hd{display:flex;align-items:center;gap:8px;padding:12px 14px;border-bottom:1px solid var(--bar-line)}
