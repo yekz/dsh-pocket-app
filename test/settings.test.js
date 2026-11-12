@@ -120,7 +120,7 @@ test('setCustomPin / rotateAccessToken（issue #33）：8–64 位字母数字�
   // 清除自定义 PIN 回退随机
   const cleared = setCustomPin('public', '');
   assert.equal(pinCustom('public'), false, '清除公网自定义标记');
-  assert.ok(cleared.length === 8 && /^\d+$/.test(cleared), '重置为随机 8 位 PIN');
+  assert.match(cleared, /^[a-z2-9]{16}$/, '重置为随机 16 位安全 PIN');
 }));
 
 // ---------- 命名隧道配置（issue #66：固定公网域名） ----------
@@ -183,8 +183,8 @@ test('恢复出厂设置：清空全部设置 + 重设随机密码（开关回�
   const after = resetPocketState();
   assert.notEqual(after.accessToken, customPublic, '公网密码已换新（旧密码作废）');
   assert.notEqual(after.lanToken, customLan, '局域网密码已换新');
-  assert.match(after.accessToken, /^\d{8}$/, '新公网密码是 8 位随机');
-  assert.match(after.lanToken, /^\d{8}$/, '新局域网密码是 8 位随机');
+  assert.match(after.accessToken, /^[a-z2-9]{16}$/, '新公网密码是 16 位随机');
+  assert.match(after.lanToken, /^[a-z2-9]{16}$/, '新局域网密码是 16 位随机');
 
   // 全部开关回到出厂默认
   assert.equal(settings.lanEnabled(), true, '局域网访问恢复默认开');

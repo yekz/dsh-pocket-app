@@ -24,11 +24,11 @@ const execFileAsync = promisify(execFile);
 const here = dirname(fileURLToPath(import.meta.url));
 const cliPath = join(here, '..', 'bin', 'dsh-pocket.mjs');
 
-test('issue #90：CLI 默认必须有访问密码，且是 CSPRNG 生成的 8 位数字', () => {
+test('issue #90：CLI 默认必须有访问密码，且是 CSPRNG 生成的 16 位安全字符', () => {
   const { pin, source, error } = resolvePin(parseArgs([]), {});
   assert.equal(error, undefined);
   assert.equal(source, 'generated');
-  assert.match(pin, /^[1-9]\d{7}$/, '默认密码应为 8 位数字、无前导零');
+  assert.match(pin, /^[a-z2-9]{16}$/, '默认密码应为 16 位安全字符');
 
   // 随机源必须是 CSPRNG：采样若干次应互不相同（Math.random 也能过这条，
   // 所以再加源码守卫——bin 里不允许出现非加密随机数调用）
@@ -50,14 +50,14 @@ test('issue #90：--pin / DSH_POCKET_PIN 可自定义，优先级 flag > env > �
 });
 
 test(`issue #90：自定义密码短于 ${MIN_PIN_LENGTH} 位必须被拒，不能静默接受弱口令`, () => {
-  for (const weak of ['1', '12', '1234', '12345']) {
+  for (const weak of ['1', '12', '1234', '12345', '123456', 'abcdefg']) {
     const r = resolvePin(parseArgs(['--pin', weak]), {});
     assert.equal(r.pin, null, `${weak} 应被拒绝`);
     assert.ok(r.error, `${weak} 应给出错误说明`);
     assert.match(r.error, new RegExp(String(MIN_PIN_LENGTH)));
   }
   // 刚好达到下限则接受
-  assert.equal(resolvePin(parseArgs(['--pin', '123456']), {}).pin, '123456');
+  assert.equal(resolvePin(parseArgs(['--pin', '12345678']), {}).pin, '12345678');
 });
 
 test('issue #90：--no-auth 是显式 opt-out —— 只有它能让 auth 为空', () => {

@@ -391,6 +391,27 @@ function PocketSettingsTab({ rpcCall, t }) {
   // 高级（手动选地址）展开态
   const [advOpen, setAdvOpen] = useState(false);
 
+  // 代理端口（issue #70）：插件模式下直接改 settings.proxyPort，重启 dsh web 生效。
+  // 草稿为 null 时显示设置值（未设置过则显示实际监听端口）。
+  const [portDraft, setPortDraft] = useState(null);
+  const [portBusy, setPortBusy] = useState(false);
+  const [portSaved, setPortSaved] = useState(false);
+  const portSetting = status?.proxyPortSetting || status?.proxyPort || 3081;
+  const savePort = async () => {
+    setPortBusy(true);
+    setPortSaved(false);
+    try {
+      const r = await call(POCKET_ENDPOINTS.proxyPortSet, { port: Number(portDraft ?? portSetting) });
+      setStatus((s) => ({ ...s, proxyPortSetting: r.proxyPort }));
+      setPortDraft(null);
+      setPortSaved(true);
+    } catch (err) {
+      setError(err.message);
+    } finally {
+      setPortBusy(false);
+    }
+  };
+
   return h('div', { style: styles.card },
     h('div', { style: { display: 'flex', alignItems: 'center', justifyContent: 'space-between', gap: 8 } },
       h('div', null,
@@ -444,6 +465,18 @@ function PocketSettingsTab({ rpcCall, t }) {
         : fmt(t, 'versionRange', { cur: updateInfo.current, latest: updateInfo.latest })),
     ) : null,
 
+    // 手机 App「添加这台电脑」组合二维码：内网 + 公网两套地址与密码一次配齐，
+    // 扫一次就不用再手填（载荷 dshpocket://add?v=1&…，见 lib/web-rpc.js buildAddPayload）。
+    status?.addQr
+      ? h('div', { style: styles.block },
+        h('div', { style: { fontWeight: 600, fontSize: 13 } }, t('addQrTitle')),
+        h('div', { style: styles.muted }, t('addQrHint')),
+        h('div', { style: { background: 'var(--dsw-alias-bg-layer-2,#f3f4f6)', borderRadius: 10, padding: '10px 12px', textAlign: 'center', margin: '10px 0' } },
+          h('img', { src: status.addQr, alt: 'App QR', style: styles.qr }),
+          h('div', { style: styles.muted }, status?.tunnelUrl ? t('addQrScanBoth') : t('addQrScanLan'))),
+      )
+      : null,
+
     // 局域网：标题行自带总开关 → 二维码+地址 → 设置行（访问密码 / 高级·手动选地址）
     h('div', { style: styles.block },
       h('div', { style: { display: 'flex', alignItems: 'center', justifyContent: 'space-between' } },
@@ -486,6 +519,31 @@ function PocketSettingsTab({ rpcCall, t }) {
               ) : null),
           )
           : h('div', { style: styles.muted }, t('lanStarting'))),
+    ),
+
+    // 代理端口（issue #70）：插件模式下改 settings.proxyPort（等价 CLI 的 dsh-pocket --port）
+    h('div', { style: styles.block },
+      row(t('proxyPort'),
+        h('div', { style: { display: 'flex', alignItems: 'center', gap: 8, flexWrap: 'wrap' } },
+          h('input', {
+            type: 'number', min: 1, max: 65535, inputMode: 'numeric',
+            value: portDraft ?? String(portSetting),
+            onChange: (e) => { setPortDraft(e.target.value); setPortSaved(false); },
+            onKeyDown: (e) => { if (e.key === 'Enter') savePort(); },
+            style: { width: 92, padding: '4px 8px', fontSize: 13, textAlign: 'center', border: '1px solid var(--dsw-alias-border-l2,#d1d5db)', borderRadius: 6, outline: 'none', font: 'inherit' },
+          }),
+          h('button', {
+            style: { ...styles.btn, height: 26, padding: '0 10px', fontSize: 12 },
+            onClick: savePort,
+            disabled: portBusy,
+          }, portBusy ? t('saving') : t('save')),
+          portSaved ? h('span', { style: { fontSize: 12, color: 'var(--dsw-alias-state-ok-primary,#16a34a)' } }, t('proxyPortSaved')) : null,
+        ),
+      ),
+      h('div', { style: { ...styles.muted, marginTop: 6, lineHeight: 1.5 } },
+        (status?.proxyPortSetting || 0) && status?.proxyPort && status.proxyPortSetting !== status.proxyPort
+          ? fmt(t, 'proxyPortPending', { live: status.proxyPort, next: status.proxyPortSetting })
+          : fmt(t, 'proxyPortHint', { port: status?.proxyPort ?? portSetting })),
     ),
 
     // 公网：标题行自带 开启/关闭 → 开启后：二维码+地址、地址模式行、访问密码行

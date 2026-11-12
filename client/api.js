@@ -18,6 +18,8 @@ export const POCKET_ENDPOINTS = Object.freeze({
   mobileRightbarSetEnabled: 'mobile.rightbar.setEnabled',
   pinSetCustom: 'pin.setCustom',
   pocketReset: 'pocket.reset',
+  // 代理端口（issue #70）：插件模式下设置页可直接改监听端口，改完需重启 dsh web 生效。
+  proxyPortSet: 'pocket.port.set',
   // 移动端「复制文件内容」（issue #17）：手机经此 RPC 让主机读取文件正文，
   // 再写入剪贴板——因为手机无法直接打开电脑上的文件。
   fileRead: 'pocket.fileRead',

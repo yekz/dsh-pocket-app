@@ -68,6 +68,8 @@ var POCKET_ENDPOINTS = Object.freeze({
   mobileRightbarSetEnabled: "mobile.rightbar.setEnabled",
   pinSetCustom: "pin.setCustom",
   pocketReset: "pocket.reset",
+  // 代理端口（issue #70）：插件模式下设置页可直接改监听端口，改完需重启 dsh web 生效。
+  proxyPortSet: "pocket.port.set",
   // 移动端「复制文件内容」（issue #17）：手机经此 RPC 让主机读取文件正文，
   // 再写入剪贴板——因为手机无法直接打开电脑上的文件。
   fileRead: "pocket.fileRead"
@@ -2015,6 +2017,11 @@ var zh2 = {
   "pinLabel": "\u8BBF\u95EE\u5BC6\u7801",
   "modeLabel": "\u5730\u5740\u6A21\u5F0F",
   "advAddress": "\u9AD8\u7EA7 \xB7 \u624B\u52A8\u9009\u5730\u5740",
+  "proxyPort": "\u4EE3\u7406\u7AEF\u53E3",
+  "proxyPortHint": "\u5F53\u524D {port}\u3002\u624B\u673A\u8BBF\u95EE\u5730\u5740\u7528\u7684\u662F\u8FD9\u4E2A\u7AEF\u53E3\uFF0C\u6539\u5B8C\u9700\u91CD\u542F dsh web \u751F\u6548\u3002",
+  "proxyPortPending": "\u5DF2\u4FDD\u5B58\u4E3A {next}\uFF0C\u5F53\u524D\u4ECD\u5728 {live} \u76D1\u542C \u2014\u2014 \u91CD\u542F dsh web \u540E\u751F\u6548\u3002",
+  "proxyPortSaved": "\u5DF2\u4FDD\u5B58\uFF0C\u91CD\u542F\u540E\u751F\u6548",
+  "saving": "\u4FDD\u5B58\u4E2D\u2026",
   "wanOffHint": "\u5F00\u542F\u540E\u53EF\u4ECE\u4EFB\u4F55\u7F51\u7EDC\u8BBF\u95EE\uFF08\u6BCF\u6B21\u5F00\u542F\u9700\u786E\u8BA4\u514D\u8D23\u58F0\u660E\uFF09",
   "resetFactory": "\u{1F9F9} \u6062\u590D\u51FA\u5382\u8BBE\u7F6E",
   "resetGo": "\u6062\u590D",
@@ -2025,6 +2032,10 @@ var zh2 = {
   "resetDone": "\u2705 \u5DF2\u6062\u590D\u51FA\u5382\u8BBE\u7F6E\uFF1A\u8BBE\u7F6E\u5DF2\u6E05\u7A7A\uFF0C\u5BC6\u7801\u5DF2\u6362\u65B0\uFF08\u624B\u673A\u9700\u91CD\u65B0\u8F93\u5165\uFF09",
   "resetFailed": "\u274C \u6062\u590D\u5931\u8D25\uFF0C\u8BF7\u91CD\u8BD5",
   "lanTitle": "\u{1F4F6} \u5C40\u57DF\u7F51\uFF08\u540C\u4E00 WiFi\uFF09",
+  "addQrTitle": "\u{1F4F2} \u7528\u53E3\u888B App \u6DFB\u52A0\u8FD9\u53F0\u7535\u8111",
+  "addQrHint": "\u5728 App \u91CC\u70B9\u300C\u626B\u7801\u6DFB\u52A0\u300D\uFF0C\u4E00\u6B21\u628A\u5730\u5740\u548C\u8BBF\u95EE\u5BC6\u7801\u5168\u90E8\u914D\u597D\uFF0C\u4E0D\u7528\u624B\u8F93",
+  "addQrScanLan": "\u626B\u7801\u540E App \u4F1A\u81EA\u52A8\u586B\u597D\u5185\u7F51\u5730\u5740\u4E0E\u5BC6\u7801",
+  "addQrScanBoth": "\u626B\u7801\u540E App \u4F1A\u81EA\u52A8\u586B\u597D\u5185\u7F51 + \u516C\u7F51\u4E24\u5957\u5730\u5740\u4E0E\u5BC6\u7801\uFF08\u5185\u7F51\u4F18\u5148\uFF0C\u4E0D\u901A\u81EA\u52A8\u8D70\u516C\u7F51\uFF09",
   "lanHint": "\u624B\u673A\u8FDE\u63A5\u540C\u4E00 WiFi \u540E\u626B\u7801\u5373\u53EF\u6253\u5F00",
   "lanAccess": "\u5C40\u57DF\u7F51\u8BBF\u95EE",
   "lanDisabledHint": "\u{1F512} \u5C40\u57DF\u7F51\u8BBF\u95EE\u5DF2\u5173\u95ED\uFF1A\u624B\u673A\u626B\u7801/\u94FE\u63A5\u5747\u4E0D\u53EF\u7528\uFF08\u516C\u7F51\u4E0D\u53D7\u5F71\u54CD\uFF09\u3002\u70B9\u300C\u5F00\u300D\u6062\u590D\u3002",
@@ -2113,6 +2124,11 @@ var en2 = {
   "pinLabel": "Access PIN",
   "modeLabel": "Address mode",
   "advAddress": "Advanced \xB7 Pick address",
+  "proxyPort": "Proxy port",
+  "proxyPortHint": "Currently {port}. Phone URLs use this port; restart dsh web to apply changes.",
+  "proxyPortPending": "Saved as {next}, still listening on {live} \u2014 restart dsh web to apply.",
+  "proxyPortSaved": "Saved \u2014 applies after restart",
+  "saving": "Saving\u2026",
   "wanOffHint": "Reachable from any network once enabled (a disclaimer is confirmed on each enable)",
   "resetFactory": "\u{1F9F9} Factory reset",
   "resetGo": "Reset",
@@ -2123,6 +2139,10 @@ var en2 = {
   "resetDone": "\u2705 Factory reset done: settings cleared and PINs re-rolled (re-enter the PIN on your phone)",
   "resetFailed": "\u274C Reset failed \u2014 please retry",
   "lanTitle": "\u{1F4F6} LAN (same Wi-Fi)",
+  "addQrTitle": "\u{1F4F2} Add this computer in the Pocket app",
+  "addQrHint": "Tap \u201CScan to add\u201D in the app \u2014 address and access password are filled in for you",
+  "addQrScanLan": "The app fills in the LAN address and password after scanning",
+  "addQrScanBoth": "The app fills in both LAN and public addresses (LAN first, public as fallback)",
   "lanHint": "Scan to open once your phone is on the same Wi-Fi",
   "lanAccess": "LAN access",
   "lanDisabledHint": '\u{1F512} LAN access is off \u2014 the QR code and link are unavailable (public access is unaffected). Tap "On" to restore.',
@@ -2535,6 +2555,24 @@ function PocketSettingsTab({ rpcCall, t }) {
     extra ?? null
   );
   const [advOpen, setAdvOpen] = (0, import_react2.useState)(false);
+  const [portDraft, setPortDraft] = (0, import_react2.useState)(null);
+  const [portBusy, setPortBusy] = (0, import_react2.useState)(false);
+  const [portSaved, setPortSaved] = (0, import_react2.useState)(false);
+  const portSetting = status?.proxyPortSetting || status?.proxyPort || 3081;
+  const savePort = async () => {
+    setPortBusy(true);
+    setPortSaved(false);
+    try {
+      const r = await call(POCKET_ENDPOINTS.proxyPortSet, { port: Number(portDraft ?? portSetting) });
+      setStatus((s) => ({ ...s, proxyPortSetting: r.proxyPort }));
+      setPortDraft(null);
+      setPortSaved(true);
+    } catch (err) {
+      setError(err.message);
+    } finally {
+      setPortBusy(false);
+    }
+  };
   return (0, import_react2.createElement)(
     "div",
     { style: styles.card },
@@ -2593,6 +2631,20 @@ function PocketSettingsTab({ rpcCall, t }) {
         updateInfo.updating ? fmt(t, "updatingDetail", { s: elapsed(updateInfo.startedAt) }) : updateInfo.restarting ? fmt(t, "restartingDetail", { s: elapsed(updateInfo.startedAt) }) : updateInfo.result === "ok" ? updateInfo.autoRestart ? t("updatedAutoDetail") : t("updatedRestartDetail") : updateInfo.result === "fail" ? fmt(t, "updateFailed", { err: errText(updateInfo.output) || t("unknownError") }) : fmt(t, "versionRange", { cur: updateInfo.current, latest: updateInfo.latest })
       )
     ) : null,
+    // 手机 App「添加这台电脑」组合二维码：内网 + 公网两套地址与密码一次配齐，
+    // 扫一次就不用再手填（载荷 dshpocket://add?v=1&…，见 lib/web-rpc.js buildAddPayload）。
+    status?.addQr ? (0, import_react2.createElement)(
+      "div",
+      { style: styles.block },
+      (0, import_react2.createElement)("div", { style: { fontWeight: 600, fontSize: 13 } }, t("addQrTitle")),
+      (0, import_react2.createElement)("div", { style: styles.muted }, t("addQrHint")),
+      (0, import_react2.createElement)(
+        "div",
+        { style: { background: "var(--dsw-alias-bg-layer-2,#f3f4f6)", borderRadius: 10, padding: "10px 12px", textAlign: "center", margin: "10px 0" } },
+        (0, import_react2.createElement)("img", { src: status.addQr, alt: "App QR", style: styles.qr }),
+        (0, import_react2.createElement)("div", { style: styles.muted }, status?.tunnelUrl ? t("addQrScanBoth") : t("addQrScanLan"))
+      )
+    ) : null,
     // 局域网：标题行自带总开关 → 二维码+地址 → 设置行（访问密码 / 高级·手动选地址）
     (0, import_react2.createElement)(
       "div",
@@ -2649,6 +2701,44 @@ function PocketSettingsTab({ rpcCall, t }) {
           ) : null
         )
       ) : (0, import_react2.createElement)("div", { style: styles.muted }, t("lanStarting"))
+    ),
+    // 代理端口（issue #70）：插件模式下改 settings.proxyPort（等价 CLI 的 dsh-pocket --port）
+    (0, import_react2.createElement)(
+      "div",
+      { style: styles.block },
+      row(
+        t("proxyPort"),
+        (0, import_react2.createElement)(
+          "div",
+          { style: { display: "flex", alignItems: "center", gap: 8, flexWrap: "wrap" } },
+          (0, import_react2.createElement)("input", {
+            type: "number",
+            min: 1,
+            max: 65535,
+            inputMode: "numeric",
+            value: portDraft ?? String(portSetting),
+            onChange: (e) => {
+              setPortDraft(e.target.value);
+              setPortSaved(false);
+            },
+            onKeyDown: (e) => {
+              if (e.key === "Enter") savePort();
+            },
+            style: { width: 92, padding: "4px 8px", fontSize: 13, textAlign: "center", border: "1px solid var(--dsw-alias-border-l2,#d1d5db)", borderRadius: 6, outline: "none", font: "inherit" }
+          }),
+          (0, import_react2.createElement)("button", {
+            style: { ...styles.btn, height: 26, padding: "0 10px", fontSize: 12 },
+            onClick: savePort,
+            disabled: portBusy
+          }, portBusy ? t("saving") : t("save")),
+          portSaved ? (0, import_react2.createElement)("span", { style: { fontSize: 12, color: "var(--dsw-alias-state-ok-primary,#16a34a)" } }, t("proxyPortSaved")) : null
+        )
+      ),
+      (0, import_react2.createElement)(
+        "div",
+        { style: { ...styles.muted, marginTop: 6, lineHeight: 1.5 } },
+        (status?.proxyPortSetting || 0) && status?.proxyPort && status.proxyPortSetting !== status.proxyPort ? fmt(t, "proxyPortPending", { live: status.proxyPort, next: status.proxyPortSetting }) : fmt(t, "proxyPortHint", { port: status?.proxyPort ?? portSetting })
+      )
     ),
     // 公网：标题行自带 开启/关闭 → 开启后：二维码+地址、地址模式行、访问密码行
     (0, import_react2.createElement)(

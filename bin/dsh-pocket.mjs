@@ -13,14 +13,16 @@ import { networkInterfaces } from 'node:os';
 import { realpathSync } from 'node:fs';
 import { pathToFileURL } from 'node:url';
 import { createRequire } from 'node:module';
-import { randomBytes, randomInt } from 'node:crypto';
+import { randomBytes } from 'node:crypto';
+
+import { generatePin } from '../lib/pin.mjs';
 import { createPocketProxy, classifyHost } from '../lib/proxy.mjs';
 import { startQuickTunnel } from '../lib/tunnel.mjs';
 
 const require = createRequire(import.meta.url);
 
 /** 自定义密码的最短长度（issue #40：别让人设 `1234`）。 */
-export const MIN_PIN_LENGTH = 6;
+export const MIN_PIN_LENGTH = 8;
 
 export function parseArgs(argv) {
   const args = {
@@ -72,7 +74,7 @@ export function resolvePin({ pin = null, noAuth = false } = {}, env = {}) {
     }
     return { pin: explicit.value, source: explicit.source };
   }
-  return { pin: String(randomInt(10_000_000, 100_000_000)), source: 'generated' };
+  return { pin: generatePin(), source: 'generated' };
 }
 
 /**

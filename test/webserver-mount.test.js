@@ -343,3 +343,45 @@ test('无 webServer 且无 connection.rpc.handle → 返回空 disposer + 警告
   assert.ok(warnings.some((m) => /Connection RPC unavailable/.test(m)), '应有 unavailable 警告');
   dispose();
 });
+
+test('代理端口：写 settings 并回显 live / needsRestart（issue #70）', async () => {
+  let saved = 0;
+  const env = await setup({
+    opts: {
+      getProxyPort: () => saved,
+      setProxyPort: (v) => {
+        const n = Number(v);
+        saved = Number.isInteger(n) && n >= 1 && n <= 65535 ? n : 0;
+        return saved;
+      },
+    },
+  });
+  try {
+    const pick = async (port) => {
+      const res = await postJson(env.port, `${POCKET_RPC_CHANNEL}/${POCKET_ENDPOINTS.proxyPortSet}`, {
+        rpcId: 'p1', method: POCKET_ENDPOINTS.proxyPortSet, payload: { port },
+      });
+      assert.equal(res.status, 200);
+      return JSON.parse(res.body).result;
+    };
+
+    // fakeService().status() 的 proxyPort 固定 3081
+    const changed = await pick(4321);
+    assert.equal(changed.ok, true);
+    assert.equal(changed.value.proxyPort, 4321);
+    assert.equal(changed.value.needsRestart, true, '与实际监听不同 → 需要重启');
+
+    const same = await pick(3081);
+    assert.equal(same.value.needsRestart, false, '与实际监听相同 → 无需重启');
+
+    const fallback = await pick(0);
+    assert.equal(fallback.value.proxyPort, 3081, '0 回退默认端口');
+
+    // status 里应能读到设置值
+    const status = await postJson(env.port, `${POCKET_RPC_CHANNEL}/${POCKET_ENDPOINTS.status}`, {
+      rpcId: 's1', method: POCKET_ENDPOINTS.status, payload: {},
+    });
+    const value = JSON.parse(status.body).result.value;
+    assert.equal(value.proxyPortSetting, 0, '0 = 未设置，回退默认 3081 由宿主启动时处理');
+  } finally { await env.stop(); }
+});

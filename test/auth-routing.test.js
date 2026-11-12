@@ -69,11 +69,12 @@ test('issue #90：访问 PIN 必须用 CSPRNG 生成，不得回退到 Math.rand
   const src = readFileSync(new URL('../lib/index.js', import.meta.url), 'utf8');
   assert.ok(!src.includes('Math.random'), '访问密码生成不得使用 Math.random');
 
-  // 行为守卫：格式仍是 8 位数字（不破坏手机输入体验与 PIN_RE），且取值铺满首位 1-9。
+  // 行为守卫：自动密码是 16 位、取自 31 字符安全表（约 79 bit 熵，剔除 0/o/1/l/i）。
   const seen = new Set();
   for (let i = 0; i < 200; i++) {
     const pin = rotateAccessToken();
-    assert.match(pin, /^[1-9]\d{7}$/, `第 ${i + 1} 次生成的 PIN 应为 8 位数字且无前导零：${pin}`);
+    assert.match(pin, /^[a-z2-9]{16}$/, `第 ${i + 1} 次生成的 PIN 应为 16 位安全字符：${pin}`);
+    assert.ok(!/[01loi]/.test(pin), `不应含易看错字符：${pin}`);
     seen.add(pin);
   }
   // 200 次采样在 9×10⁷ 空间里几乎不可能撞车；若大量重复说明随机源退化了。
