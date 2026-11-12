@@ -124,6 +124,11 @@ function stepLine(s) {
       el('div', { class: 'card-hint' }, hintFor(s)),
     );
   }
+  if (c.manual && c.url) {
+    return el('div', { class: 'step' },
+      el('span', { text: c.text }),
+      el('a', { class: 'btn text', href: c.url, text: '手动打开' }));
+  }
   return el('div', { class: 'step' }, el('span', { text: c.text || '正在连接…' }));
 }
 
@@ -211,6 +216,10 @@ function setNote(text, bad = false) {
 
 /** 连接：先在本卡内逐行报进度（探测内网 → 退公网 → 打开），
  *  点了就有反应，其它卡片也不受影响。 */
+function shortUrl(u) {
+  try { return new URL(u).host; } catch { return '这台电脑'; }
+}
+
 async function connect(s) {
   const prev = conn[s.id];
   if (prev && !prev.error && !prev.done) return;   // 已经在连，别叠第二次
@@ -218,16 +227,29 @@ async function connect(s) {
   setNote('');
   render();
   try {
-    const url = await invoke('connect', { id: s.id, channel: null });
+    // 兜一道超时：Rust 那边万一卡住（探测、导航都可能慢），卡片也不能永远转圈。
+    const url = await Promise.race([
+      invoke('connect', { id: s.id, channel: null }),
+      new Promise((_, reject) => setTimeout(() => reject(new Error('20 秒没有响应，点「打开」再试一次')), 20000)),
+    ]);
     if (url) {
-      conn[s.id] = { text: '已打开，正在跳转…', done: true };
+      // 把目标主机显示出来：万一跳不过去，从卡片上就能看出地址是有值的。
+      conn[s.id] = { text: '正在打开 ' + shortUrl(url) + ' …', done: true, url };
       render();
-      // Rust 侧已经 navigate 过一次；Android WebView 上它可能不生效，
-      // 所以 500ms 后还停在地址簿（页面没被换掉）就自己跳一次。
-      setTimeout(() => { if (!document.hidden) window.location.href = url; }, 500);
+      // 不看 document.hidden——Android WebView 里这个状态不可靠，
+      // 之前「卡在正在跳转、页面不动」就是被它挡住的。
+      setTimeout(() => {
+        try { location.assign(url); } catch (e) { setNote('跳转失败：' + e, true); }
+      }, 60);
+      // 2.5 秒还停在这页，说明没跳成：给个手动入口，不让人干等。
+      setTimeout(() => {
+        if (conn[s.id] && conn[s.id].url === url) {
+          conn[s.id] = { text: '没跳过去', done: true, url, manual: true };
+          render();
+        }
+      }, 2500);
     } else {
-      // 没有 URL 可跳：页面是 Rust 那边自己打开的（桌面多 webview / 手机 navigate）。
-      // 这时千万别写「正在跳转」，否则会永远停在这句话上——用户就是这么卡住的。
+      // 没有 URL：页面是 Rust 那边自己打开的（桌面多 webview）。
       conn[s.id] = { text: '已打开', done: true };
       render();
       setTimeout(() => {

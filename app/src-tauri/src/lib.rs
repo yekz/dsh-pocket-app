@@ -637,13 +637,11 @@ pub(crate) fn connect_to(app: &AppHandle, shared: Shared, id: &str, channel: Opt
         ls.ms = ls.wan_ms;
     }
     st.status.insert(id.to_string(), ls);
-    // 桌面端页面由 Rust 侧直接挂上（独立 webview），前端不用再跳；
-    // 手机端只有一个 webview，得把地址交回前端让它自己导航。
-    if cfg!(mobile) {
-        Ok(url)
-    } else {
-        Ok(String::new())
-    }
+    // 两端都不要前端再跳：桌面是多 webview 切换，手机是上面已经 navigate 过。
+    // 之前手机端在这里把 url 也返回给前端，前端 60ms 后又 location.assign 同一地址，
+    // 两次导航互相打断 —— 表现就是「显示正在打开、页面不动、整个界面像卡死」。
+    let _ = url;
+    Ok(String::new())
 }
 
 /// 后台轮询：给所有电脑标线路状态；正在用公网时探测内网，通了自动切回。
