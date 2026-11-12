@@ -1055,18 +1055,28 @@ const INJECT_JS: &str = r#"
       for (var j = 0; j < list.length; j++) {
         if (list[j].getClientRects().length > 0) { list[j].click(); return true; }
       }
-      if (list[0]) { list[0].click(); return true; }
+      if (labels.length === 1 && list[0]) { list[0].click(); return true; }
     }
     return false;
   }
   var rb = document.getElementById('__pocket_right');
   if (rb) rb.addEventListener('click', function (ev) {
     ev.preventDefault();
-    // 只做一次切换：页面里同时存在「打开右侧边栏」和「收起右侧边栏」两颗按钮，
-    // 哪颗在 DOM 里就是当前可做的那件事，不再按宽度猜、也不做反向重试
-    // （重试会在动画还没结束时把刚打开的栏又关回去）。
-    if (!clickLabel(['打开右侧边栏', '展开右侧栏'])) {
-      clickLabel(['收起右侧栏', '收起右侧边栏']);
+    // 开合状态以右栏实际宽度为准（属性是滞后的镜像）；宽度读不到时退一步看
+    // 「打开」那颗按钮是否可见——实测展开时它是不可见的。只切换一次，
+    // 不做反向重试（重试会在动画未结束时把刚打开的栏又关回去）。
+    var col = document.querySelector('[data-rightbar-col]');
+    var w = col ? col.getBoundingClientRect().width : 0;
+    var open = w > 4;
+    if (!open) {
+      var openBtn = [].slice.call(document.querySelectorAll('button[aria-label="打开右侧边栏"], button[aria-label="展开右侧栏"]'))
+        .some(function (b) { return b.getClientRects().length > 0; });
+      open = !openBtn;
+    }
+    if (open) {
+      if (!clickLabel(['收起右侧栏', '收起右侧边栏'])) clickLabel(['打开右侧边栏', '展开右侧栏']);
+    } else {
+      if (!clickLabel(['打开右侧边栏', '展开右侧栏'])) clickLabel(['收起右侧栏', '收起右侧边栏']);
     }
   });
 
