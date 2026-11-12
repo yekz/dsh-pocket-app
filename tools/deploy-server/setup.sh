@@ -11,6 +11,8 @@ HOOK=/usr/local/bin/dsh-pocket-deploy-nginx
 install -d -o www -g www -m 755 "$ROOT" "$ROOT/public" "$ROOT/deploy"
 cp "$(dirname "$0")/nginx.conf" "$ROOT/deploy/nginx.conf"
 chown www:www "$ROOT/deploy/nginx.conf"
+cp "$(dirname "$0")/public-index.html" "$ROOT/public/index.html"
+chown www:www "$ROOT/public/index.html"
 
 # 部署钩子：只允许把本项目的 conf 拷过去并 reload，不接受任何参数
 cat > "$HOOK" <<'HOOKEOF'
