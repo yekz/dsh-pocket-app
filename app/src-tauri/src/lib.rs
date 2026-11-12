@@ -499,16 +499,12 @@ fn open_view(app: &AppHandle, shared: &Shared, id: &str, channel: &str, url: &st
         return Ok(());
     }
 
+    // 手机只有一个 webview：这里不发导航指令，而是把地址交回前端，由页面自己
+    // location.href 跳过去。之前在这里调 webview.navigate 并把错误吞进 logcat，
+    // 界面上的表现就是「显示已打开但没反应」。
     #[cfg(mobile)]
     {
-        let webview = app
-            .get_webview_window("main")
-            .or_else(|| app.webview_windows().values().next().cloned())
-            .ok_or_else(|| "找不到主窗口".to_string())?;
-        let target = Url::parse(url).map_err(|e| format!("地址不合法：{e}"))?;
-        if let Err(e) = webview.navigate(target) {
-            eprintln!("navigate failed: {e}");
-        }
+        let _ = (app, url);
         return Ok(());
     }
 
@@ -635,8 +631,13 @@ pub(crate) fn connect_to(app: &AppHandle, shared: Shared, id: &str, channel: Opt
         ls.ms = ls.wan_ms;
     }
     st.status.insert(id.to_string(), ls);
-    // 页面由 Rust 侧直接挂上（桌面端是独立 webview），前端不需要再跳转
-    Ok(String::new())
+    // 桌面端页面由 Rust 侧直接挂上（独立 webview），前端不用再跳；
+    // 手机端只有一个 webview，得把地址交回前端让它自己导航。
+    if cfg!(mobile) {
+        Ok(url)
+    } else {
+        Ok(String::new())
+    }
 }
 
 /// 后台轮询：给所有电脑标线路状态；正在用公网时探测内网，通了自动切回。
