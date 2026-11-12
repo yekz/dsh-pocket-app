@@ -1010,6 +1010,7 @@ const INJECT_JS: &str = r#"
     }
     out.push('[data-phase]: ' + document.querySelectorAll('[data-phase]').length);
     var mn = document.querySelectorAll('[data-mobile-nav]');
+    out.push('积分面板: ' + (typeof dccDiag === 'function' ? dccDiag() : 'n/a'));
     out.push('[data-mobile-nav] 明细:');
     Array.prototype.forEach.call(mn, function (e) {
       var r2 = e.getBoundingClientRect(), c2 = getComputedStyle(e);
@@ -1089,8 +1090,17 @@ const INJECT_JS: &str = r#"
   // 「完整版」：直接把插件那块面板的整棵 DOM 复制进抽屉，而不是只抽四个字段。
   // 面板平时被插件 CSS 藏在 body 上（display:none），cloneNode 拿到的仍是完整内容；
   // 复制后清掉固定定位的内联尺寸，让它按抽屉宽度自然排版。
+  function dccPanel() {
+    // 面板不一定挂在 body 直下（插件版本不同、可能被包进容器），这里放宽到全文档。
+    return document.querySelector('.dcc-panel') || document.querySelector('body > .dcc-panel');
+  }
+  function dccDiag() {
+    var p = dccPanel();
+    var mini = document.querySelectorAll('.dcc-mini').length;
+    return 'panel=' + (p ? 'yes' : 'no') + ' mini=' + mini;
+  }
   function clonePanel(dir) {
-    var panel = document.querySelector('body > .dcc-panel');
+    var panel = dccPanel();
     if (!panel) return null;
     var src = panel;
     // 收起状态下先把容器展开再克隆（不改原节点：克隆后单独设置）
@@ -1102,7 +1112,7 @@ const INJECT_JS: &str = r#"
     return copy;
   }
   function readCredits() {
-    var panel = document.querySelector('body > .dcc-panel');
+    var panel = dccPanel();
     if (!panel) return [];
     var q = function (m, sel) { var e = m.querySelector(sel); return e ? (e.textContent || '').trim() : ''; };
     return [].slice.call(panel.querySelectorAll('.dcc-mini')).map(function (m) {
@@ -1129,7 +1139,12 @@ const INJECT_JS: &str = r#"
     var sheet = ensureSheet();
     var body = sheet.querySelector('.ds-body');
     body.textContent = '';
-    if (!list.length) { body.innerHTML = '<div class="ds-empty">还没拿到积分数据</div>'; return; }
+    if (!list.length) {
+      body.innerHTML = '<div class="ds-empty">还没拿到积分数据<br><span class="ds-diag"></span></div>';
+      var diag = body.querySelector('.ds-diag');
+      if (diag) diag.textContent = dccDiag();
+      return;
+    }
     // 优先整块镜像：名称、可用/已用、临期、重置时间等所有细节都在里面。
     var mirror = clonePanel();
     if (mirror) { body.appendChild(mirror); return; }
@@ -1152,9 +1167,10 @@ const INJECT_JS: &str = r#"
     if (!dccBtn) return;
     var list = readCredits();
     var total = expiringTotal(list);
-    if (!list.length) { dccBtn.hidden = true; return; }
+    // 拿不到数据也把按钮留在底栏：让人知道有这个地方，点开还能看到为什么没有。
     dccBtn.hidden = false;
     dccBtn.textContent = total ? '临期 ' + total : '积分';
+    dccBtn.setAttribute('data-dcc', String(list.length));
     dccBtn.setAttribute('data-total', total);
   }
   if (dccBtn) {
