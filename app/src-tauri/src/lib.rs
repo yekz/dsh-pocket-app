@@ -341,7 +341,8 @@ fn view_label(id: &str, channel: &str) -> String {
     format!("pocket-{id}-{channel}")
 }
 
-/// 藏起所有「电脑页面」，露出 App 自己的列表页。
+/// 藏起所有「电脑页面」，露出 App 自己的列表页（仅桌面端存在多个 webview）。
+#[cfg(desktop)]
 fn hide_views(app: &AppHandle) {
     for (label, view) in app.webviews() {
         if label.starts_with("pocket-") {
@@ -365,6 +366,7 @@ fn inject_bar(app: &AppHandle, shared: &Shared, webview: &tauri::Webview) {
 }
 
 /// 把某台电脑的某个页面提到最前（其余藏起来）。页面已在内存里，切换是即时的。
+#[cfg(desktop)]
 fn activate_view(app: &AppHandle, shared: &Shared, label: &str) -> Result<(), String> {
     hide_views(app);
     let view = app
@@ -373,6 +375,15 @@ fn activate_view(app: &AppHandle, shared: &Shared, label: &str) -> Result<(), St
     view.show().map_err(|e| e.to_string())?;
     let _ = view.set_focus();
     inject_bar(app, shared, &view);
+    Ok(())
+}
+
+#[cfg(mobile)]
+fn hide_views(_app: &AppHandle) {}
+
+/// 移动端只有一个 webview，没有「切换视图」这回事。
+#[cfg(mobile)]
+fn activate_view(_app: &AppHandle, _shared: &Shared, _label: &str) -> Result<(), String> {
     Ok(())
 }
 
@@ -468,6 +479,7 @@ pub(crate) fn connect_to(app: &AppHandle, shared: Shared, id: &str, channel: Opt
     };
 
     // 已经打开过的页面：直接切过去（状态、滚动位置都还在），不必再探测或验密码
+    #[cfg(desktop)]
     {
         let wanted = channel.clone().unwrap_or_default();
         for ch in ["lan", "wan"] {
