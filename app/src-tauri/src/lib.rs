@@ -1086,6 +1086,21 @@ const INJECT_JS: &str = r#"
     return false;
   }
   // ---- 积分 / 临期：数据来自插件的 .dcc-panel（手机上它被隐藏，DOM 还在）----
+  // 「完整版」：直接把插件那块面板的整棵 DOM 复制进抽屉，而不是只抽四个字段。
+  // 面板平时被插件 CSS 藏在 body 上（display:none），cloneNode 拿到的仍是完整内容；
+  // 复制后清掉固定定位的内联尺寸，让它按抽屉宽度自然排版。
+  function clonePanel(dir) {
+    var panel = document.querySelector('body > .dcc-panel');
+    if (!panel) return null;
+    var src = panel;
+    // 收起状态下先把容器展开再克隆（不改原节点：克隆后单独设置）
+    var copy = src.cloneNode(true);
+    copy.removeAttribute('id');
+    copy.removeAttribute('data-collapsed');
+    copy.classList.add('ds-mirror');
+    if (dir) copy.setAttribute('dir', dir);
+    return copy;
+  }
   function readCredits() {
     var panel = document.querySelector('body > .dcc-panel');
     if (!panel) return [];
@@ -1115,6 +1130,9 @@ const INJECT_JS: &str = r#"
     var body = sheet.querySelector('.ds-body');
     body.textContent = '';
     if (!list.length) { body.innerHTML = '<div class="ds-empty">还没拿到积分数据</div>'; return; }
+    // 优先整块镜像：名称、可用/已用、临期、重置时间等所有细节都在里面。
+    var mirror = clonePanel();
+    if (mirror) { body.appendChild(mirror); return; }
     list.forEach(function (r) {
       var row = document.createElement('div'); row.className = 'ds-row';
       var left = document.createElement('div'); left.className = 'ds-left';
@@ -1219,6 +1237,11 @@ body{padding-bottom:calc(40px + env(safe-area-inset-bottom,0px)) !important;box-
 #__pocket_dcc_sheet .ds-head{display:flex;align-items:center;justify-content:space-between;padding:12px 14px;border-bottom:1px solid rgba(128,128,128,.22);font-weight:600}
 #__pocket_dcc_sheet .ds-x{border:0;background:none;color:inherit;font-size:18px;line-height:1;padding:2px 6px;cursor:pointer;opacity:.65}
 #__pocket_dcc_sheet .ds-body{overflow:auto;padding:4px 2px}
+#__pocket_dcc_sheet .ds-body{padding:0}
+#__pocket_dcc_sheet .ds-mirror{position:static!important;left:auto!important;right:auto!important;top:auto!important;bottom:auto!important;width:auto!important;max-width:none!important;max-height:none!important;height:auto!important;margin:0!important;padding:0!important;background:transparent!important;border:0!important;box-shadow:none!important;transform:none!important;overflow:visible!important;font-size:13px}
+#__pocket_dcc_sheet .ds-mirror [style]{max-height:none!important}
+#__pocket_dcc_sheet .ds-mirror *{max-width:100%!important;box-sizing:border-box}
+#__pocket_dcc_sheet .ds-mirror button{cursor:pointer}
 #__pocket_dcc_sheet .ds-empty{padding:18px 14px;opacity:.6}
 #__pocket_dcc_sheet .ds-row{display:flex;align-items:center;justify-content:space-between;gap:10px;padding:10px 14px;border-bottom:1px solid rgba(128,128,128,.14)}
 #__pocket_dcc_sheet .ds-left{min-width:0}

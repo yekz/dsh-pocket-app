@@ -191,11 +191,35 @@ class MainActivity : TauriActivity() {
       if (landscapeMode == true) DESKTOP_UA else (defaultUserAgent ?: wv.settings.userAgentString)
   }
 
-  /** 切换方向 + UA 后重载：远程 DSH 在页面加载时按 UA 决定手机版 / 电脑版布局。 */
+  /**
+   * 切换方向 + UA 后重载。光换 UA 不够：DSH 的手机版/电脑版是按**视口宽度 + 媒体查询**
+   * 决定的（手机横屏 900px 左右仍然落在它的移动断点里），所以重载时顺带把
+   * dsh-pocket 的布局开关写进 URL（插件读 ?dsh-layout=desktop|mobile 优先）。
+   */
   private fun applyMode() {
     applyOrientation()
     applyUserAgent()
-    webView?.reload()
+    val wv = webView ?: return
+    val url = wv.url
+    if (url.isNullOrEmpty()) { wv.reload(); return }
+    val layout = when (landscapeMode) {
+      true -> "desktop"
+      false -> "mobile"
+      else -> null
+    }
+    wv.loadUrl(if (layout == null) url else withLayout(url, layout))
+  }
+
+  /** 把 ?dsh-layout=xxx 换成目标值：去掉旧的同名参数，再拼到查询串末尾。 */
+  private fun withLayout(url: String, layout: String): String {
+    val hash = url.indexOf('#').takeIf { it >= 0 }?.let { url.substring(it) } ?: ""
+    val noHash = if (hash.isEmpty()) url else url.substring(0, url.length - hash.length)
+    val q = noHash.indexOf('?')
+    val base = if (q >= 0) noHash.substring(0, q) else noHash
+    val query = if (q >= 0) noHash.substring(q + 1) else ""
+    val kept = query.split('&').filter { it.isNotEmpty() && !it.startsWith("dsh-layout=") }
+    val merged = (kept + "dsh-layout=" + layout).joinToString("&")
+    return base + "?" + merged + hash
   }
 
   /** 暴露给注入底栏的原生桥。方法跑在 WebView 的 JavaBridge 线程，UI 操作须 post 回主线程。 */

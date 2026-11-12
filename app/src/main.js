@@ -1,7 +1,7 @@
 // DSH Pocket App 前端：地址簿（内网 + 公网双地址）、扫码添加、连接与线路状态。
 // 连接逻辑在 Rust 侧（probe / connect / 后台轮询回切），这里只负责 UI 与扫码。
 import jsQR from 'jsqr';
-import { checkUpdate } from './update.js';
+import { checkUpdate, downloadAndInstall, setUpdHandler, startAutoCheck } from './update.js';
 
 const invoke = window.__TAURI__?.core?.invoke ?? (() => Promise.reject(new Error('不在 Tauri 里运行')));
 
@@ -368,6 +368,34 @@ async function showVersion() {
     ob.onclick = () => { try { bridge.toggle(); setTimeout(sync, 400); } catch { /* noop */ } };
   }
 }
+// 有更新就弹窗：定时检查与手动检查共用。同一个版本关掉后不再反复弹。
+const dismissed = new Set();
+let updInfo = null;
+function openUpdDlg(info) {
+  const dlg = document.querySelector('#updDlg');
+  if (!dlg) return false;
+  updInfo = info;
+  document.querySelector('#updVer').textContent = `${info.latest}`;
+  document.querySelector('#updNotes').textContent = info.notes
+    ? `${info.notes}（当前 ${info.current}）`
+    : `当前版本 ${info.current}，下载安装后即可用新版本。`;
+  if (!dlg.open) dlg.showModal();
+  return true;
+}
+setUpdHandler((info) => {
+  if (dismissed.has(info.latest)) return false;
+  return openUpdDlg(info);
+});
+document.querySelector('#updLater').onclick = () => {
+  if (updInfo) dismissed.add(updInfo.latest);
+  document.querySelector('#updDlg').close();
+};
+document.querySelector('#updNow').onclick = async () => {
+  const info = updInfo;
+  document.querySelector('#updDlg').close();
+  if (info) await downloadAndInstall(info);
+};
+
 await showVersion();
 await invoke('set_lan_capable', { capable: lanCapable() !== false }).catch(() => {});
 await refresh();
@@ -390,4 +418,4 @@ if (window.__TAURI__?.event) {
 }
 
 await refresh();
-void checkUpdate(false);
+void startAutoCheck({ intervalMs: 10 * 60 * 1000 });

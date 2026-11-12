@@ -70,7 +70,7 @@ async function fetchManifest() {
   };
 }
 
-async function downloadAndInstall(info) {
+export async function downloadAndInstall(info) {
   if (!info.file) {
     note(`有新版本 ${info.latest}，但清单里没有适用于这台设备的安装包。`, true);
     return;
@@ -88,6 +88,10 @@ async function downloadAndInstall(info) {
   }
 }
 
+/** 有更新时被调用；由 main.js 接上弹窗。返回 true 表示已处理（不再走 note 提示）。 */
+let onUpdate = null;
+export function setUpdHandler(fn) { onUpdate = fn; }
+
 /** manual=true 时无论结果如何都给反馈；自动检查只在有更新时打扰用户。 */
 export async function checkUpdate(manual = false) {
   if (!currentVersion) {
@@ -103,6 +107,8 @@ export async function checkUpdate(manual = false) {
       if (manual) note(`已是最新版本 ${currentVersion}。`);
       return;
     }
+    // 自动检查命中更新：直接弹窗，比角落里一行字更难被错过。
+    if (onUpdate && info.file && (await onUpdate({ ...info, current: currentVersion }))) return;
     note(`有新版本 ${info.latest}（当前 ${currentVersion}）${info.notes ? ` · ${info.notes}` : ''}`);
     if (!info.file) return;
     const box = document.querySelector('#note');
@@ -120,3 +126,12 @@ export async function checkUpdate(manual = false) {
 }
 
 export { currentVersion };
+
+/** 定时轮询：启动时先查一次，之后每 intervalMs 查一次；同一版本只弹一次窗。 */
+export async function startAutoCheck({ intervalMs = 10 * 60 * 1000 } = {}) {
+  const run = () => { void checkUpdate(false); };
+  run();
+  const timer = setInterval(run, Math.max(60 * 1000, intervalMs));
+  document.addEventListener('visibilitychange', () => { if (!document.hidden) run(); });
+  return () => clearInterval(timer);
+}
