@@ -312,6 +312,9 @@ function onTunnelSocket(ws, ip) {
 
   const decoder = createFrameDecoder((type, id, payload) => {
     lastSeenAt = Date.now();
+    // /_relay/health 里的 lastSeenSecAgo 读的是 tunnel.lastSeenAt，和心跳用的
+    // 局部变量不是同一个；不在这里同步的话自检页永远显示「好久没消息」。
+    if (tunnel) tunnel.lastSeenAt = Date.now();
     if (!tunnel) {
       if (type !== TYPE.REGISTER) {
         try { ws.close(1008, 'register first'); } catch { /* 忽略 */ }
@@ -386,7 +389,10 @@ function onTunnelSocket(ws, ip) {
   ws.on('message', (data) => {
     decoder.push(Buffer.isBuffer(data) ? data : Buffer.from(data));
   });
-  ws.on('pong', () => { lastSeenAt = Date.now(); });
+  ws.on('pong', () => {
+    lastSeenAt = Date.now();
+    if (tunnel) tunnel.lastSeenAt = lastSeenAt;
+  });
   ws.on('close', cleanup);
   ws.on('error', (err) => {
     warn('control socket error:', err?.message ?? err);

@@ -62,7 +62,10 @@ if (!instanceId) {
 const port = Number(process.env.PORT || readSettings().proxyPort || 3081);
 const name = process.env.RELAY_NAME || 'dsh-pocket';
 
-const log = (...args) => console.error('[relay-tunnel]', ...args);
+const logFn = (...args) => console.error('[relay-tunnel]', ...args);
+// relay-client 通过 log.info / log.warn 打重连细节（纯函数没有这两个属性，会静默丢掉，
+// 于是「断线后不重连」看起来像卡死，其实只是没有日志）。这里补齐三个方法。
+const log = Object.assign((...args) => logFn(...args), { info: logFn, warn: logFn, error: logFn });
 
 const controller = new AbortController();
 

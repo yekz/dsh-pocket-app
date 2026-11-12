@@ -98,6 +98,21 @@ impl LineStatus {
 /// 手机没连 Wi-Fi（或没联网）时给内网写的失败原因。
 pub const LAN_NO_WIFI_NOTE: &str = "手机没连 Wi-Fi，内网连不上";
 
+/// 「没 Wi-Fi」这个判断的有效期。过期后照常探一次内网：
+/// 手机重新连上 Wi-Fi 时界面可能不在我们手里，只有真实探测能把线路切回来。
+pub const CAPABILITY_TTL: Duration = Duration::from_secs(25);
+
+/// 当前是否「可能连得通内网」：界面说没 Wi-Fi 也只信 CAPABILITY_TTL 这么久。
+fn lan_capable_now(st: &AppState) -> bool {
+    if st.lan_capable {
+        return true;
+    }
+    match st.lan_capable_at {
+        Some(at) => at.elapsed() >= CAPABILITY_TTL,
+        None => true,
+    }
+}
+
 pub(crate) struct AppState {
     servers: Vec<Server>,
     /// 当前连的是哪台、走哪条线
@@ -105,11 +120,21 @@ pub(crate) struct AppState {
     status: HashMap<String, LineStatus>,
     /// 界面报告的「当前网络能不能到局域网」：手机连蜂窝时 false，探测前直接判内网不通。
     lan_capable: bool,
+    /// 上一次收到界面「有没有 Wi-Fi」的时刻。这只是一次**快照**：
+    /// 手机切回 Wi-Fi 时界面可能已经换成远程页面（我们的 JS 不在跑），
+    /// 没人来更新它，所以用过一阵子就得让真实探测重新说话。
+    lan_capable_at: Option<Instant>,
 }
 
 impl Default for AppState {
     fn default() -> Self {
-        Self { servers: Vec::new(), active: None, status: HashMap::new(), lan_capable: true }
+        Self {
+            servers: Vec::new(),
+            active: None,
+            status: HashMap::new(),
+            lan_capable: true,
+            lan_capable_at: None,
+        }
     }
 }
 
@@ -292,7 +317,7 @@ pub(crate) fn connect_to(app: &AppHandle, shared: Shared, id: &str, channel: Opt
     let (chosen, url) = match channel.as_deref() {
         Some(c) => (c.to_string(), entry_url(&server, c).ok_or_else(|| format!("没有配置{}{}", if c == "wan" { "公网" } else { "内网" }, "地址"))?),
         None => {
-            let lan_capable = shared.lock().unwrap().lan_capable;
+            let lan_capable = lan_capable_now(&shared.lock().unwrap());
             let mut picked = None;
             if !server.lan_url.trim().is_empty() {
                 if !lan_capable {
@@ -372,7 +397,7 @@ fn spawn_watcher(app: AppHandle, shared: Shared) {
         std::thread::sleep(Duration::from_secs(POLL_SECS));
         let (servers, active, lan_capable) = {
             let st = shared.lock().unwrap();
-            (st.servers.clone(), st.active.clone(), st.lan_capable)
+            (st.servers.clone(), st.active.clone(), lan_capable_now(&st))
         };
 
         let mut next_status: HashMap<String, LineStatus> = HashMap::new();
