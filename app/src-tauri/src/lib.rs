@@ -1109,6 +1109,20 @@ header > [data-mobile-nav=toggle]{display:none !important}
 #__pocket_switch .a{margin-top:4px;color:var(--bar-dim);font-size:12px;text-decoration:underline}
 @keyframes __pocket_spin{to{transform:rotate(360deg)}}
 /* 调试层：长按/双击齿轮打开，手机上唯一能拿到结构证据的入口 */
+/* AppFrame 自己还留了一份 42px 的安全区上内边距；App 已关 edge-to-edge，
+   页面本来就在状态栏下面，这份是白送的空白，一并清零 */
+@media (max-width:1023px){
+  [data-mobile-nav="frame"]{padding-top:0 !important}
+  [data-mobile-nav="frame"] > [class*="_sidebarCol"]{padding-top:0 !important}
+}
+/* 「积分总览 / 临期」浮层：手机上只做两件事——侧栏收起时藏起来，
+   展开时把它摆在侧栏范围里（左下角）。不覆盖 width/height，
+   插件自己按视口算的尺寸保持不变，否则它的测量逻辑会被搞坏
+   （上一版硬改宽度，结果它一路变高、超出屏幕） */
+@media (max-width:1023px){
+  body:not(:has([data-mobile-nav="frame"]:not([data-sidebar-collapsed]))) > .dcc-panel{display:none !important}
+  body:has([data-mobile-nav="frame"]:not([data-sidebar-collapsed])) > .dcc-panel{left:8px !important;right:auto !important;bottom:calc(56px + env(safe-area-inset-bottom,0px)) !important;z-index:1250 !important;max-width:calc(min(78vw,320px)) !important;max-height:52vh !important;overflow:auto !important}
+}
 #__pocket_dbgbtn{position:fixed;z-index:2147483645;right:8px;bottom:calc(40px + env(safe-area-inset-bottom,0px) + 8px);min-width:34px;height:26px;padding:0 8px;border-radius:8px;border:1px solid var(--bar-line);background:var(--bar-bg);color:var(--bar-dim);font:11px/26px -apple-system,system-ui;opacity:.55}
 #__pocket_dbgbtn:active{opacity:1}
 #__pocket_dbg{position:fixed;z-index:2147483647;inset:0;background:rgba(0,0,0,.55);display:flex;align-items:flex-end;padding:10px}

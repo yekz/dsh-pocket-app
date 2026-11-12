@@ -1067,6 +1067,20 @@ var MOBILE_CSS = `
     box-shadow: 0 -4px 28px rgba(0, 0, 0, .18) !important;
   }
 
+  /* \u63D2\u4EF6\u6D6E\u5C42\uFF08\u79EF\u5206\u603B\u89C8 / \u4E34\u671F\uFF09\uFF1A\u684C\u9762\u4E0A\u5B83\u5728\u4FA7\u680F\u91CC\uFF0C\u624B\u673A\u4E0A\u540C\u6837\u6536\u8FDB\u4FA7\u680F\u2014\u2014
+     \u4FA7\u680F\u6536\u8D77\u65F6\u4E0D\u663E\u793A\uFF0C\u5C55\u5F00\u65F6\u8D34\u5728\u4FA7\u680F\u5DE6\u4E0B\u89D2\uFF0C\u522B\u538B\u4F4F\u5BF9\u8BDD\u533A */
+  body > .dcc-panel {
+    left: 8px !important;
+    bottom: calc(52px + env(safe-area-inset-bottom, 0px)) !important;
+    width: min(74vw, 300px) !important;
+    z-index: 1250 !important;
+    display: none !important;
+  }
+
+  body:has([data-mobile-nav="frame"]:not([data-sidebar-collapsed])) > .dcc-panel {
+    display: block !important;
+  }
+
   /* --- \u4F1A\u8BDD\u5934\u7684\u884C\u6570\u9489\u6B7B ---
      Android WebView \u4E0A\uFF08\u5C24\u5176 targetSdk 37 \u7684\u90A3\u6279\uFF09header \u4F1A\u6309\u5355\u5217\u6392\uFF1AheaderLeading
      \u81EA\u5DF1\u5360\u7B2C\u4E00\u884C\u3001\u6807\u9898\u6389\u5230\u7B2C\u4E8C\u884C\uFF0C\u770B\u8D77\u6765\u5C31\u662F\u300C\u9876\u680F\u6362\u884C\u300D\u3002\u8FD9\u91CC\u4E0D\u518D\u4F9D\u8D56\u5E73\u53F0\u7B97\u51FA\u6765\u7684
