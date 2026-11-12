@@ -111,13 +111,16 @@ function createUpstream() {
       res.end(payload);
     });
   });
+  // 记下升级请求的头：用来断言「浏览器的 Sec-WebSocket-* 握手头没有被我方透传」
+  const upgrades = [];
+  server.on('upgrade', (req) => upgrades.push({ url: req.url, headers: req.headers }));
   const wss = new WebSocketServer({ server });
   wss.on('connection', (socket) => {
     socket.on('message', (data, isBinary) => {
       socket.send(isBinary ? data : `echo:${data.toString('utf8')}`, { binary: isBinary });
     });
   });
-  return { server, seen, wss };
+  return { server, seen, wss, upgrades };
 }
 
 test('自建中转端到端：HTTP / WS / 背压 / 认证边界', async (t) => {
@@ -245,12 +248,22 @@ test('自建中转端到端：HTTP / WS / 背压 / 认证边界', async (t) => {
     assert.equal(JSON.parse(res.body.toString('utf8')).url, `/c/${i}`);
   });
 
-  // 10) WebSocket：文本与二进制都要双向透传
-  const ws = new WebSocket(`ws://127.0.0.1:${busyPort}/ws`);
+  // 10) WebSocket：文本与二进制都要双向透传。
+  // 故意带上浏览器会发的 Sec-WebSocket-Extensions：转发它会让上游回
+  // permessage-deflate，而本端 ws 没启用该扩展 → 整条 WS 握手失败
+  // （线上表现是「公网连上了但会话列表空」，因为会话流走的就是这条 WS）。
+  const ws = new WebSocket(`ws://127.0.0.1:${busyPort}/ws`, {
+    headers: { 'sec-websocket-extensions': 'permessage-deflate; client_max_window_bits' },
+  });
   await new Promise((resolve, reject) => {
     ws.once('open', resolve);
     ws.once('error', reject);
   });
+  assert.equal(
+    upstream.upgrades.at(-1)?.headers['sec-websocket-extensions'],
+    undefined,
+    'Sec-WebSocket-* 握手头不该透传给上游（否则上游回 permessage-deflate 导致握手失败）',
+  );
 
   const textReply = await new Promise((resolve, reject) => {
     ws.once('message', (data, isBinary) => resolve({ data, isBinary }));
