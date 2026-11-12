@@ -47,6 +47,7 @@ DSH Pocket 就是干这个的：**装上它，手机扫个码，就能实时看�
 | 🚪 局域网开关           | 设置页可**一键关闭/开启局域网访问**（切换时弹窗提醒）：关闭后局域网二维码/链接立即失效，仅公网可用                                                                                 |
 | 🌐 公网扫码（人在外面） | 点「开启公网访问」→ cloudflared 隧道 → 出公网二维码，4G/任何网络都能访问                                                                                                           |
 | 🏷️ 公网固定域名         | 可选「**命名隧道**」模式：填 Cloudflare Tunnel Token + 自己的域名，公网地址**固定不变**（重启不再变；见下方说明）                                                                  |
+| 🛰️ 自建中转（可选）      | 有服务器就走自己的：公网改走**自建中转**——电脑主动出一条出站连接，服务器只做字节转发，域名、带宽、延迟全在自己手上（见下方说明；服务器需 Node 22，常驻内存约 60MB） |
 | 🔐 访问密码             | 公网链接默认使用 **8 位随机密码**（每次开启公网自动换新；**可自定义固定密码**——自定义后不再换新）；局域网有独立的默认 **8 位随机密码**（默认开启，设置页可**一键关闭**——关闭后局域网扫码直连） |
 | 🔑 自定义密码           | 公网/局域网密码都可在设置页**设成自己固定的 8–64 位密码（英文字母大小写或数字）**（自定义后公网不再自动换新）                                                                         |
 | 🧘 会话保持             | 手机输一次密码后**长期免输**（登录状态绑定电脑上的 dsh web 进程：只要它不重启，手机不用再输；**dsh web 重启/更新后需重新输入一次**）                                               |
@@ -110,6 +111,32 @@ npx @deepseek-ai/dsh web
 
 注意：命名隧道模式下公网密码**不自动轮换**（地址固定，重启后密码不变），建议配合「自定义密码」主动管理；Tunnel Token 只存本机（`$DSH_HOME/dsh-pocket/settings.json`，仅本机可读），设置页不回显。
 
+### 自建中转（可选）
+
+不想绕 Cloudflare、或者觉得快速隧道太慢/不稳，可以让自己的一台服务器当中转。链路是：
+
+```
+手机 ──https──▶ 你的服务器 nginx ──▶ relay(127.0.0.1:8790) ──┐
+                                                            ├─(一条出站长连接)─▶ 电脑上的 dsh-pocket
+电脑 ────wss─────────────────────────────────▶ relay(127.0.0.1:8791) ─┘
+```
+
+**电脑只出站连服务器**，服务器不需要反过来连你电脑，家里没公网 IP、没开端口也能用。协议用二进制帧（与 dsh-mobile-plugin 一致），大响应不做 base64，7.7MB 的首屏不会被撑大；静态资源在服务器 nginx 上带认证维度缓存，第二次启动几乎不消耗你自己的上行。
+
+1. 服务器上按 [`server/README.md`](./server/README.md) 起 relay + nginx（一条 `systemctl`、一个 server 块；relay 只监听 `127.0.0.1`，只有 nginx 那个端口需要放行）
+2. 回设置页 → 公网区块 → 模式选「**自建中转**」→ 填中转地址和密钥（与服务端 `RELAY_SECRET` 一致，≥32 字符）→ 保存
+
+   地址可以带端口：`wss://pocket.example.com/_relay/connect`，或者域名 443 已被别的应用占着时用 `wss://pocket.example.com:8443/_relay/connect`（nginx 里 `listen 8443 ssl`，其余不变）
+3. 点「开启公网访问」→ 二维码里的公网地址就是你的域名
+
+几点取舍先讲清楚：
+
+- **认证仍在电脑上**：PIN、cookie、`Host → loopback` 改写、页内 polyfill 注入都还是 `lib/proxy.mjs` 做的，中转只搬字节、不存内容（除了静态资源的 nginx 缓存）
+- **公网密码与命名隧道一样不自动轮换**（地址固定），建议配「自定义密码」主动管理
+- **出口带宽就是天花板**：DSH 冷启动首屏 gzip ≈ 7.7MB，服务器 5Mbps 出网要 12 秒左右；缓存命中后只剩增量
+- 密钥只存本机 `settings.json`（仅本机可读），设置页不回显；中转地址/密钥都可随时改，改完重开公网即可
+- **同一域名 + 非 443 端口是支持的**：`buildUpstreamHeaders` 会照实带 `host:port`，dsh-pocket 判公网时自动剥掉端口，所以 `dsh-pocket.example.com:8443` 一样走 PIN 保护
+
 ## ⚠️ 安全（必读）
 
 - **DSH 能执行你电脑上的代码**。**局域网**二维码/URL 配上独立 **8 位密码**才是钥匙（密码**默认开启**，可关——关闭后局域网扫码直连，仅同一网络设备可访问），**请勿把局域网二维码、URL 或密码发给别人**
@@ -119,6 +146,7 @@ npx @deepseek-ai/dsh web
 - **登录限速**（防暴力破解）：同一 IP 连续输错 **5 次**锁定 **60 秒**；全局失败超阈值时短暂全锁（防换 IP 分布式扫描）；输对密码后计数清零
 - 公网 URL 由 cloudflared 随机分配，**每次重启会变化**（旧链接自动失效，相当于天然轮换）；**命名隧道固定域名**模式下地址不变、密码不自动轮换，请配合自定义密码管理
 - **公网判定是 fail closed**（issue #66）：除本机（loopback）和局域网私网地址外，**一切陌生域名（包括你自建隧道/反向代理指向本机端口的固定域名）一律按公网处理、强制公网密码**——不存在「换域名绕过密码」的口子
+- **自建中转同样按公网处理**：中转进来的请求 `Host` 会被 relay 强制改写成你配置的域名，因此照样走公网密码与限速，不存在「自建中转就不用密码」的口子
 - 局域网模式不暴露公网，只有同一网络内的设备能访问
 - 适合个人自用；公网密码存本机 `$DSH_HOME/dsh-pocket/token`（默认每次开启公网自动换新，**自定义后不换**），局域网密码存 `$DSH_HOME/dsh-pocket/token-lan`（设置页手动刷新），开关/自定义标记存 `$DSH_HOME/dsh-pocket/settings.json`
 - **CLI 模式（命令行直跑 `dsh-pocket`）也有密码**（issue #90 修复前这条路是无认证的）：默认随机生成 8 位密码，打印在终端、并已内嵌进二维码（**扫码体验不变**），手动敲地址时需要填写，本机访问免密。`--pin <值>` 或 `DSH_POCKET_PIN=<值>` 自定义（至少 6 位）；`--no-auth` 可关闭，**不推荐**——那等于把能执行代码的 DSH 裸暴露给任何能连上该端口的人
@@ -197,6 +225,10 @@ npx @deepseek-ai/dsh web
 | `lib/service.mjs`    | 服务：代理生命周期（端口自适应）、公网隧道（自动恢复）、状态快照（含二维码）                                                                                                       |
 | `lib/proxy.mjs`      | 改头反向代理：Host/Origin → loopback，HTTP + WebSocket 透传 + polyfill 注入 + gzip/brotli 压缩 + 按 Host 区分的访问令牌认证（公网必验；局域网按开关）+ 局域网关闭时拦截局域网 Host |
 | `lib/tunnel.mjs`     | cloudflared：多镜像源下载（清华优先）/自适应多线程/启动/解析公网 URL（HTTP/2）                                                                                                     |
+| `lib/relay-client.mjs` | 自建中转客户端：出站 WSS、注册/心跳/重连退避、HTTP 与 WebSocket 转发（含背压）                                                                                                     |
+| `lib/relay-protocol.mjs` | 中转线协议：9 字节帧头 + 二进制帧编解码（与 dsh-mobile-plugin v2 一致）                                                                                                           |
+| `lib/relay-headers.mjs` | 中转头处理：逐跳头剥离、`Host` 重建、`cf-connecting-ip` 派生                                                                                                                       |
+| `server/`            | 服务端部署件：`relay.mjs`（Node 单进程）+ nginx server 块 + systemd unit + 部署说明                                                                                                |
 | `lib/web-rpc.js`     | loopback RPC：`status` / `tunnel.start` / `tunnel.stop` / `lan.setEnabled` / `version` / `update` / `restart`                                                                      |
 | `client/`            | 设置页「手机访问」+ 移动端适配（dsh-web-mobile 移植）                                                                                                                              |
 | `bin/dsh-pocket.mjs` | CLI：局域网/公网模式，打印 URL + 二维码                                                                                                                                            |
@@ -206,7 +238,7 @@ npx @deepseek-ai/dsh web
 ```sh
 npm install
 node client/build.mjs   # 改 client/ 后重新打包
-npm test                # 代理 / 认证 / 压缩 / 隧道 / 服务 / RPC / 设置（109 测试）
+npm test                # 代理 / 认证 / 压缩 / 隧道 / 中转 / 服务 / RPC / 设置（221 测试）
 ```
 
 **改完想在本机先试？** 不用发版：把插件换成指向本地仓库的软链，重启 dsh web 就是本地代码。完整步骤（含怎么换回 npm 官方版本）见 [LOCAL-DEV.md](./LOCAL-DEV.md)。
