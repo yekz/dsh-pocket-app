@@ -451,6 +451,25 @@ export const MOBILE_CSS = `
   [data-phase] header [class$="_crumbs"] {
     min-width: 0 !important;
   }
+  /* 标题和插件图标在同一行里抢地方：插件一多（账号、积分、模型标签…），
+     标题就被挤成「dsh…」。钉住图标区最多占 46% 且横向滚动，标题优先。 */
+  [data-mobile-nav="frame"] [data-phase] header [class$="_headerUtilities"] {
+    flex: 0 1 auto !important;
+    max-width: 46% !important;
+    overflow-x: auto !important;
+    overflow-y: hidden !important;
+    scrollbar-width: none !important;
+    -webkit-overflow-scrolling: touch !important;
+  }
+  [data-mobile-nav="frame"] [data-phase] header [class$="_headerUtilities"]::-webkit-scrollbar {
+    display: none !important;
+  }
+  [data-mobile-nav="frame"] [data-phase] header [class$="_headerUtilities"] > * {
+    flex: 0 0 auto !important;
+  }
+  [data-mobile-nav="frame"] [data-phase] header [class$="_titleCluster"] {
+    flex: 1 1 auto !important;
+  }
   [data-phase] header button[class*="_crumb"] {
     max-width: calc(100vw - 104px) !important;
     padding-left: 0 !important;

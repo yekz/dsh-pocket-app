@@ -1083,6 +1083,25 @@ var MOBILE_CSS = `
   [data-phase] header [class$="_crumbs"] {
     min-width: 0 !important;
   }
+  /* \u6807\u9898\u548C\u63D2\u4EF6\u56FE\u6807\u5728\u540C\u4E00\u884C\u91CC\u62A2\u5730\u65B9\uFF1A\u63D2\u4EF6\u4E00\u591A\uFF08\u8D26\u53F7\u3001\u79EF\u5206\u3001\u6A21\u578B\u6807\u7B7E\u2026\uFF09\uFF0C
+     \u6807\u9898\u5C31\u88AB\u6324\u6210\u300Cdsh\u2026\u300D\u3002\u9489\u4F4F\u56FE\u6807\u533A\u6700\u591A\u5360 46% \u4E14\u6A2A\u5411\u6EDA\u52A8\uFF0C\u6807\u9898\u4F18\u5148\u3002 */
+  [data-mobile-nav="frame"] [data-phase] header [class$="_headerUtilities"] {
+    flex: 0 1 auto !important;
+    max-width: 46% !important;
+    overflow-x: auto !important;
+    overflow-y: hidden !important;
+    scrollbar-width: none !important;
+    -webkit-overflow-scrolling: touch !important;
+  }
+  [data-mobile-nav="frame"] [data-phase] header [class$="_headerUtilities"]::-webkit-scrollbar {
+    display: none !important;
+  }
+  [data-mobile-nav="frame"] [data-phase] header [class$="_headerUtilities"] > * {
+    flex: 0 0 auto !important;
+  }
+  [data-mobile-nav="frame"] [data-phase] header [class$="_titleCluster"] {
+    flex: 1 1 auto !important;
+  }
   [data-phase] header button[class*="_crumb"] {
     max-width: calc(100vw - 104px) !important;
     padding-left: 0 !important;
