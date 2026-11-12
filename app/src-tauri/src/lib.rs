@@ -882,11 +882,11 @@ body{{padding-bottom:'+bar+' !important;box-sizing:border-box !important}}\
 #__pocket_bar .pp{{display:flex;align-items:center;gap:8px;min-width:0;flex:1 1 auto;overflow-x:auto;overflow-y:hidden;scrollbar-width:none;-webkit-overflow-scrolling:touch}}\
 #__pocket_bar .pp::-webkit-scrollbar{{display:none}}\
 #__pocket_bar .pp a,#__pocket_bar .pp .pill{{flex:0 0 auto;display:inline-flex;align-items:center;gap:5px;padding:1px 8px;border-radius:999px;border:1px solid var(--bar-line);color:var(--bar-ink);text-decoration:none;font-size:11px;line-height:1.5;white-space:nowrap}}\
-#__pocket_bar .pp .cur{{background:var(--bar-current);font-weight:600}}\n#__pocket_bar .pp a[data-cur=\"1\"]{{cursor:default}}\
+#__pocket_bar .pp .cur{{background:var(--bar-current);font-weight:600}}#__pocket_bar .pp a[data-cur=\"1\"]{{cursor:default}}\
 #__pocket_bar .pp .nm{{max-width:7.5em;overflow:hidden;text-overflow:ellipsis;white-space:nowrap}}\
 #__pocket_bar .pp .dm{{color:var(--bar-dim)}}\
 #__pocket_bar .pp .pill{{opacity:.6}}\
-#__pocket_bar .gear{{flex:0 0 auto;display:inline-flex;align-items:center;justify-content:center;width:26px;height:26px;border-radius:8px;border:0;background:none;padding:0;color:var(--bar-dim);text-decoration:none;cursor:pointer;-webkit-tap-highlight-color:transparent}}\n#__pocket_bar .gear:active{{color:var(--bar-ink)}}';\
+#__pocket_bar .gear{{flex:0 0 auto;display:inline-flex;align-items:center;justify-content:center;width:26px;height:26px;border-radius:8px;border:0;background:none;padding:0;color:var(--bar-dim);text-decoration:none;cursor:pointer;-webkit-tap-highlight-color:transparent}}#__pocket_bar .gear:active{{color:var(--bar-ink)}}';\
 document.head.appendChild(style);\
 var host=document.createElement('div');host.id='__pocket_bar';\
 host.style.cssText='position:fixed;z-index:2147483647;left:0;right:0;bottom:0;box-sizing:border-box;\
@@ -958,3 +958,4 @@ pub fn run() {
         .run(tauri::generate_context!())
         .expect("启动 DSH Pocket 失败");
 }
+

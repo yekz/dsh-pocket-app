@@ -441,31 +441,42 @@ export const MOBILE_CSS = `
      grid，直接把列数和行号钉住：标题行永远在 1 行、tab 永远在 2 行、leading 不占位
      （侧边栏按钮本来就是绝对定位的）。
      headerLeading 让出位置后，标题左侧留 36px 给那个按钮，别压在一起。 */
+  /* 会话头：不靠 grid，直接 flex 竖排两行——[标题 + 右侧图标]、[视图 tab]。
+     Android 上 grid 的自动布局会把空的 leading 单元算成一行，标题就被挤到
+     第二行；flex 竖排没有这种自由度，三行以上不会发生。 */
   [data-mobile-nav="frame"] [data-phase] header {
-    grid-template-columns: minmax(0, 1fr) !important;
-    grid-template-rows: auto auto !important;
-    align-items: center !important;
+    display: flex !important;
+    flex-direction: column !important;
+    align-items: stretch !important;
+    gap: 4px !important;
     padding: calc(6px + env(safe-area-inset-top, 0px)) 10px 0 !important;
+    grid-template-columns: none !important;
+    grid-template-rows: none !important;
   }
   [data-mobile-nav="frame"] [data-phase] header > [class$="_headerLeading"] {
     display: none !important;
   }
+  [data-mobile-nav="frame"] [data-phase] header > :first-child {
+    min-height: 0 !important;
+    padding: 0 !important;
+  }
   [data-mobile-nav="frame"] [data-phase] header [class$="_titleRow"] {
-    grid-column: 1 !important;
-    grid-row: 1 !important;
-    width: auto !important;
+    width: 100% !important;
     box-sizing: border-box !important;
-    padding-left: 36px !important;
-    padding-right: 4px !important;
+    padding: 0 !important;
     min-width: 0 !important;
   }
   [data-mobile-nav="frame"] [data-phase] header [class$="_tabs"] {
-    grid-column: 1 !important;
-    grid-row: 2 !important;
+    width: 100% !important;
     min-width: 0 !important;
   }
   [data-mobile-nav="frame"] [data-phase] header [class$="_crumbs"] {
     max-width: 100% !important;
+  }
+  /* 底栏已经有菜单键了，左上角这个浮动的侧边栏按钮就去掉——
+     它既压标题、又在状态栏底下点不到。 */
+  [data-mobile-nav="frame"] [data-mobile-nav="toggle"] {
+    display: none !important;
   }
 
   /* --- Session header on mobile ---

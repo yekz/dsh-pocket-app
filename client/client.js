@@ -1073,31 +1073,42 @@ var MOBILE_CSS = `
      grid\uFF0C\u76F4\u63A5\u628A\u5217\u6570\u548C\u884C\u53F7\u9489\u4F4F\uFF1A\u6807\u9898\u884C\u6C38\u8FDC\u5728 1 \u884C\u3001tab \u6C38\u8FDC\u5728 2 \u884C\u3001leading \u4E0D\u5360\u4F4D
      \uFF08\u4FA7\u8FB9\u680F\u6309\u94AE\u672C\u6765\u5C31\u662F\u7EDD\u5BF9\u5B9A\u4F4D\u7684\uFF09\u3002
      headerLeading \u8BA9\u51FA\u4F4D\u7F6E\u540E\uFF0C\u6807\u9898\u5DE6\u4FA7\u7559 36px \u7ED9\u90A3\u4E2A\u6309\u94AE\uFF0C\u522B\u538B\u5728\u4E00\u8D77\u3002 */
+  /* \u4F1A\u8BDD\u5934\uFF1A\u4E0D\u9760 grid\uFF0C\u76F4\u63A5 flex \u7AD6\u6392\u4E24\u884C\u2014\u2014[\u6807\u9898 + \u53F3\u4FA7\u56FE\u6807]\u3001[\u89C6\u56FE tab]\u3002
+     Android \u4E0A grid \u7684\u81EA\u52A8\u5E03\u5C40\u4F1A\u628A\u7A7A\u7684 leading \u5355\u5143\u7B97\u6210\u4E00\u884C\uFF0C\u6807\u9898\u5C31\u88AB\u6324\u5230
+     \u7B2C\u4E8C\u884C\uFF1Bflex \u7AD6\u6392\u6CA1\u6709\u8FD9\u79CD\u81EA\u7531\u5EA6\uFF0C\u4E09\u884C\u4EE5\u4E0A\u4E0D\u4F1A\u53D1\u751F\u3002 */
   [data-mobile-nav="frame"] [data-phase] header {
-    grid-template-columns: minmax(0, 1fr) !important;
-    grid-template-rows: auto auto !important;
-    align-items: center !important;
+    display: flex !important;
+    flex-direction: column !important;
+    align-items: stretch !important;
+    gap: 4px !important;
     padding: calc(6px + env(safe-area-inset-top, 0px)) 10px 0 !important;
+    grid-template-columns: none !important;
+    grid-template-rows: none !important;
   }
   [data-mobile-nav="frame"] [data-phase] header > [class$="_headerLeading"] {
     display: none !important;
   }
+  [data-mobile-nav="frame"] [data-phase] header > :first-child {
+    min-height: 0 !important;
+    padding: 0 !important;
+  }
   [data-mobile-nav="frame"] [data-phase] header [class$="_titleRow"] {
-    grid-column: 1 !important;
-    grid-row: 1 !important;
-    width: auto !important;
+    width: 100% !important;
     box-sizing: border-box !important;
-    padding-left: 36px !important;
-    padding-right: 4px !important;
+    padding: 0 !important;
     min-width: 0 !important;
   }
   [data-mobile-nav="frame"] [data-phase] header [class$="_tabs"] {
-    grid-column: 1 !important;
-    grid-row: 2 !important;
+    width: 100% !important;
     min-width: 0 !important;
   }
   [data-mobile-nav="frame"] [data-phase] header [class$="_crumbs"] {
     max-width: 100% !important;
+  }
+  /* \u5E95\u680F\u5DF2\u7ECF\u6709\u83DC\u5355\u952E\u4E86\uFF0C\u5DE6\u4E0A\u89D2\u8FD9\u4E2A\u6D6E\u52A8\u7684\u4FA7\u8FB9\u680F\u6309\u94AE\u5C31\u53BB\u6389\u2014\u2014
+     \u5B83\u65E2\u538B\u6807\u9898\u3001\u53C8\u5728\u72B6\u6001\u680F\u5E95\u4E0B\u70B9\u4E0D\u5230\u3002 */
+  [data-mobile-nav="frame"] [data-mobile-nav="toggle"] {
+    display: none !important;
   }
 
   /* --- Session header on mobile ---
