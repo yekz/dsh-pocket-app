@@ -184,11 +184,17 @@ export const MOBILE_CSS = `
     padding-top: env(safe-area-inset-top, 0px) !important;
   }
 
-  /* 主内容列（第 2 个网格子元素）在官方样式里有显式 grid-column: 2——
-     网格被压缩成 [1fr, 0, 0] 后它会落在 0px 的第 2 轨，整个主界面被挤出
-     视口（只剩背景图）。必须显式把它拉回第 1 轨（issue #5）。
+  /* 主内容列（对话区）在官方样式里有显式 grid-column: 2——网格被压缩成
+     [1fr, 0, 0] 后它会落在 0px 的第 2 轨，整个主界面被挤出视口（只剩背景
+     图）。必须显式把它拉回第 1 轨（issue #5）。
+
+     选择器按列名（CSS Modules 的 xxx_centerCol 后缀）取，不能用
+     :nth-child(2)：DSH 0.2.2 起 viewport < 768 时 AppFrame 在 sidebarCol
+     之前多渲染了一个 [data-sidebar-mask]（宿主抽屉遮罩），子元素整体后移
+     一位 —— :nth-child(2) 于是命中 sidebarCol、centerCol 反而没人管，
+     留在 0px 轨里被挤出视口，手机上表现为「只剩侧边栏、对话区空白」。
      第 3 列（details）保持 0 轨即可，无需处理。 */
-  [data-mobile-nav="frame"] > :nth-child(2) {
+  [data-mobile-nav="frame"] > [class*="_centerCol"] {
     grid-column: 1 !important;
     grid-row: 1 !important;
     min-width: 0 !important;
@@ -217,7 +223,7 @@ export const MOBILE_CSS = `
      #67: that mask sat on top of the 600 drawer and ate every tap). Still
      far under the fixed-position banners/toasts (z 9999) that float at the
      viewport level. */
-  [data-mobile-nav="frame"] > :first-child {
+  [data-mobile-nav="frame"] > [class*="_sidebarCol"] {
     position: absolute !important;
     inset: 0 auto 0 0 !important;
     width: max-content !important;
@@ -247,7 +253,7 @@ export const MOBILE_CSS = `
      overflow:hidden drawer to scrollLeft=102, and every static child (plus the
      fixed overlay) shifts 102px off-screen. With transform:none the overlay is
      viewport-anchored: it dims the full screen and the sheet sits at left:8. */
-  [data-mobile-nav="frame"]:not([data-sidebar-collapsed]) > :first-child {
+  [data-mobile-nav="frame"]:not([data-sidebar-collapsed]) > [class*="_sidebarCol"] {
     transform: none !important;
   }
 

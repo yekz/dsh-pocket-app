@@ -217,7 +217,8 @@ var import_react = require("react");
 var primitives2 = __toESM(require("@deepseek-ai/dsh-client-ui-primitives"), 1);
 
 // client/mobile/nav-targets.mjs
-var DRAWER_SELECTOR = '[data-mobile-nav="frame"] > :first-child';
+var SIDEBAR_SELECTOR = '[class*="_sidebarCol"]';
+var DRAWER_SELECTOR = `[data-mobile-nav="frame"] > ${SIDEBAR_SELECTOR}`;
 var TOGGLE_SELECTOR = '[data-mobile-nav="toggle"]';
 var NAV_TARGETS = [
   "button[data-dsh-taskboard-entry]",
@@ -813,11 +814,17 @@ var MOBILE_CSS = `
     padding-top: env(safe-area-inset-top, 0px) !important;
   }
 
-  /* \u4E3B\u5185\u5BB9\u5217\uFF08\u7B2C 2 \u4E2A\u7F51\u683C\u5B50\u5143\u7D20\uFF09\u5728\u5B98\u65B9\u6837\u5F0F\u91CC\u6709\u663E\u5F0F grid-column: 2\u2014\u2014
-     \u7F51\u683C\u88AB\u538B\u7F29\u6210 [1fr, 0, 0] \u540E\u5B83\u4F1A\u843D\u5728 0px \u7684\u7B2C 2 \u8F68\uFF0C\u6574\u4E2A\u4E3B\u754C\u9762\u88AB\u6324\u51FA
-     \u89C6\u53E3\uFF08\u53EA\u5269\u80CC\u666F\u56FE\uFF09\u3002\u5FC5\u987B\u663E\u5F0F\u628A\u5B83\u62C9\u56DE\u7B2C 1 \u8F68\uFF08issue #5\uFF09\u3002
+  /* \u4E3B\u5185\u5BB9\u5217\uFF08\u5BF9\u8BDD\u533A\uFF09\u5728\u5B98\u65B9\u6837\u5F0F\u91CC\u6709\u663E\u5F0F grid-column: 2\u2014\u2014\u7F51\u683C\u88AB\u538B\u7F29\u6210
+     [1fr, 0, 0] \u540E\u5B83\u4F1A\u843D\u5728 0px \u7684\u7B2C 2 \u8F68\uFF0C\u6574\u4E2A\u4E3B\u754C\u9762\u88AB\u6324\u51FA\u89C6\u53E3\uFF08\u53EA\u5269\u80CC\u666F
+     \u56FE\uFF09\u3002\u5FC5\u987B\u663E\u5F0F\u628A\u5B83\u62C9\u56DE\u7B2C 1 \u8F68\uFF08issue #5\uFF09\u3002
+
+     \u9009\u62E9\u5668\u6309\u5217\u540D\uFF08CSS Modules \u7684 xxx_centerCol \u540E\u7F00\uFF09\u53D6\uFF0C\u4E0D\u80FD\u7528
+     :nth-child(2)\uFF1ADSH 0.2.2 \u8D77 viewport < 768 \u65F6 AppFrame \u5728 sidebarCol
+     \u4E4B\u524D\u591A\u6E32\u67D3\u4E86\u4E00\u4E2A [data-sidebar-mask]\uFF08\u5BBF\u4E3B\u62BD\u5C49\u906E\u7F69\uFF09\uFF0C\u5B50\u5143\u7D20\u6574\u4F53\u540E\u79FB
+     \u4E00\u4F4D \u2014\u2014 :nth-child(2) \u4E8E\u662F\u547D\u4E2D sidebarCol\u3001centerCol \u53CD\u800C\u6CA1\u4EBA\u7BA1\uFF0C
+     \u7559\u5728 0px \u8F68\u91CC\u88AB\u6324\u51FA\u89C6\u53E3\uFF0C\u624B\u673A\u4E0A\u8868\u73B0\u4E3A\u300C\u53EA\u5269\u4FA7\u8FB9\u680F\u3001\u5BF9\u8BDD\u533A\u7A7A\u767D\u300D\u3002
      \u7B2C 3 \u5217\uFF08details\uFF09\u4FDD\u6301 0 \u8F68\u5373\u53EF\uFF0C\u65E0\u9700\u5904\u7406\u3002 */
-  [data-mobile-nav="frame"] > :nth-child(2) {
+  [data-mobile-nav="frame"] > [class*="_centerCol"] {
     grid-column: 1 !important;
     grid-row: 1 !important;
     min-width: 0 !important;
@@ -846,7 +853,7 @@ var MOBILE_CSS = `
      #67: that mask sat on top of the 600 drawer and ate every tap). Still
      far under the fixed-position banners/toasts (z 9999) that float at the
      viewport level. */
-  [data-mobile-nav="frame"] > :first-child {
+  [data-mobile-nav="frame"] > [class*="_sidebarCol"] {
     position: absolute !important;
     inset: 0 auto 0 0 !important;
     width: max-content !important;
@@ -876,7 +883,7 @@ var MOBILE_CSS = `
      overflow:hidden drawer to scrollLeft=102, and every static child (plus the
      fixed overlay) shifts 102px off-screen. With transform:none the overlay is
      viewport-anchored: it dims the full screen and the sheet sits at left:8. */
-  [data-mobile-nav="frame"]:not([data-sidebar-collapsed]) > :first-child {
+  [data-mobile-nav="frame"]:not([data-sidebar-collapsed]) > [class*="_sidebarCol"] {
     transform: none !important;
   }
 

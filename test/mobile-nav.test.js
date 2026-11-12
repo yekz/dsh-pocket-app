@@ -84,7 +84,11 @@ test('浮层内的点击被识别为 overlay（不该关抽屉）—— issue #7
 
 test('选择器常量与 MobileNavOverlay 的用法保持一致', () => {
   const src = readFileSync(new URL('../client/mobile/MobileNavOverlay.tsx', import.meta.url), 'utf8');
-  assert.equal(DRAWER_SELECTOR, '[data-mobile-nav="frame"] > :first-child');
+  // 抽屉与主内容列必须按列的语义（CSS Modules 的 xxx_sidebarCol / xxx_centerCol
+  // 后缀）取，不能按子元素序号取：DSH 0.2.2 起 viewport < 768 时 AppFrame 会在
+  // sidebarCol 之前多渲染一个 [data-sidebar-mask]，序号选择器整体错位一位，
+  // centerCol 拿不到 grid-column:1 修复 → 手机端对话区空白（#171 回归）。
+  assert.equal(DRAWER_SELECTOR, '[data-mobile-nav="frame"] > [class*="_sidebarCol"]');
   assert.equal(TOGGLE_SELECTOR, '[data-mobile-nav="toggle"]');
   assert.ok(
     src.includes("document.querySelector<HTMLElement>(DRAWER_SELECTOR)"),
@@ -126,7 +130,7 @@ test('抽屉层级压过 dsh-web-ui-all 的移动端遮罩 —— issue #67', ()
   // web-ui-all 0.3.6 的移动端响应式：sidebar pane 1100 / details pane 1000 /
   // frame ::after 全屏遮罩 1050。抽屉必须高于 1100，否则那层遮罩会盖在抽屉
   // 上吃掉每一次点击 —— 抽屉能开，但里面什么都点不动，页面也滚不了。
-  const drawerBlock = css.slice(css.indexOf('> :first-child {'));
+  const drawerBlock = css.slice(css.indexOf('> [class*="_sidebarCol"] {'));
   const z = drawerBlock.match(/z-index:\s*(\d+)\s*!/);
   assert.ok(z, '抽屉必须显式声明 z-index !important');
   assert.ok(

@@ -2,10 +2,30 @@
 // 引入（client 侧是 esbuild 打进 bundle 的，测试里没有 DOM 可用）。
 
 /**
- * 抽屉本体：AppFrame 的第一个网格子元素，即被拉成抽屉的侧边栏列。
+ * 侧边栏列 / 主内容列：按宿主 CSS Modules 的稳定 class 后缀取。
+ *
+ * 不能再用 `> :first-child` / `> :nth-child(2)`（DSH 0.2.2 起的回归）：
+ * viewport < 768 时 `AppFrame` 里 `drawer=true`，会在 sidebarCol **之前**多
+ * 渲染一个 `[data-sidebar-mask]`（宿主自己的抽屉遮罩）。位置选择器整体错位
+ * 一位 —— `:first-child` 命中遮罩、`:nth-child(2)` 命中侧边栏，真正的对话列
+ * `centerCol` 拿不到 `grid-column: 1` 修复，留在 grid 压窄后 0px 的第 2 轨，
+ * 被挤出视口。手机上表现就是「只剩侧边栏、对话区空白」。
+ *
+ * 宿主的列 class 是 CSS Modules 生成的 `xxx_sidebarCol` / `xxx_centerCol`
+ * （hash 前缀会变，后缀稳定），这也是本包其它规则（`[class$="_scrollBody"]`
+ * 等）一贯的取法。按语义取列名与子元素顺序解耦，宿主再插节点也不会错位。
+ *
  * @type {string}
  */
-export const DRAWER_SELECTOR = '[data-mobile-nav="frame"] > :first-child'
+export const SIDEBAR_SELECTOR = '[class*="_sidebarCol"]'
+/** 主内容列（对话区所在列）。 @type {string} */
+export const CENTER_SELECTOR = '[class*="_centerCol"]'
+
+/**
+ * 抽屉本体：被拉成抽屉的侧边栏列。
+ * @type {string}
+ */
+export const DRAWER_SELECTOR = `[data-mobile-nav="frame"] > ${SIDEBAR_SELECTOR}`
 
 /** 抽屉开关（会话头部那颗按钮）——点它不该被"点抽屉外就关"二次触发。 */
 export const TOGGLE_SELECTOR = '[data-mobile-nav="toggle"]'
