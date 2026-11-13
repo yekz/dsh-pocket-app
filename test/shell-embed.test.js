@@ -8,6 +8,7 @@ import {
   embedKey,
   embedSrc,
   parseEmbedMessage,
+  pickEmbed,
   pickEmbedUrl,
   planEmbeds,
 } from '../app/src/shell-embed.js';
@@ -36,6 +37,22 @@ test('pickEmbedUrl 内网优先，其次公网，都不通返回 null', () => {
   );
   assert.equal(pickEmbedUrl(srv(), { lanOk: false, wanOk: false }), null);
   assert.equal(pickEmbedUrl(srv(), null), null);
+});
+
+test('pickEmbed 的密码必须跟着选中的那条线走', () => {
+  const both = srv({ wanUrl: 'https://x.example.com', wanPin: '9999' });
+  assert.deepEqual(pickEmbed(both, { lanOk: true, wanOk: true }), {
+    url: 'http://192.168.1.5:3081',
+    pin: '1111',
+  });
+  // 内网不通时走公网，必须带上公网自己的密码（拿内网密码会停在登录页）
+  assert.deepEqual(pickEmbed(both, { lanOk: false, wanOk: true }), {
+    url: 'https://x.example.com',
+    pin: '9999',
+  });
+  // 内网通但内网地址空：不能据 lanOk 去配内网密码
+  assert.deepEqual(pickEmbed(srv({ lanUrl: '' }), { lanOk: true, wanOk: false }), null);
+  assert.equal(pickEmbed(srv(), null), null);
 });
 
 test('embedSrc 用 ?token= 换 cookie，且不重复加', () => {

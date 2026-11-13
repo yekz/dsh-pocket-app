@@ -23,6 +23,20 @@ export function pickEmbedUrl(server, status) {
 }
 
 /**
+ * 选中这条线要用的地址与**它自己的**密码。
+ *
+ * 不能拿 `lanOk` 去挑密码：`lanOk` 为真但 `lanUrl` 空、或者实际走的是公网时，
+ * 密码会配错线，`?token=` 带了个别的密码 → iframe 里停在登录页。
+ */
+export function pickEmbed(server, status) {
+  const lan = String(server?.lanUrl ?? '').trim();
+  const wan = String(server?.wanUrl ?? '').trim();
+  if (status?.lanOk && lan) return { url: lan, pin: String(server?.lanPin ?? '') };
+  if (status?.wanOk && wan) return { url: wan, pin: String(server?.wanPin ?? '') };
+  return null;
+}
+
+/**
  * 拼 iframe 的地址：带上 PIN 换 cookie。
  *
  * 壳不知道 sessionKey，只能用 `?token=<PIN>` 一次过鉴权（服务端会种下 cookie 并 302 掉 token）。

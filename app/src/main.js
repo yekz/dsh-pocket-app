@@ -6,7 +6,7 @@ import { checkUpdate, downloadAndInstall, setUpdHandler, startAutoCheck } from '
 import { effectiveStatus, webviewProbe, FALLBACK_TTL_MS } from './probe-fallback.js';
 import { lineCells } from './line-cells.js';
 import { pixelToFraction, edgesToHandles, clampFraction } from './split-layout.js';
-import { allowedOriginsOf, embedKey, embedSrc, parseEmbedMessage, pickEmbedUrl, planEmbeds } from './shell-embed.js';
+import { allowedOriginsOf, embedKey, embedSrc, parseEmbedMessage, pickEmbed, planEmbeds } from './shell-embed.js';
 
 const invoke = window.__TAURI__?.core?.invoke ?? (() => Promise.reject(new Error('不在 Tauri 里运行')));
 
@@ -33,7 +33,7 @@ const el = (tag, props = {}, ...kids) => {
    只能 navigate，等于整页重载（会话、草稿、SSE 全丢）。桌面端不开——那里有
    真正的多 webview 分屏。纯逻辑在 shell-embed.js，这里只管 DOM 与消息。 */
 
-const EMBED_KEY = 'pocket.embedShell';
+const EMBED_KEY = 'pocket.embedShell.v2';
 const EMBED_CAPACITY = 3;
 const isMobileShell = /android|iphone|ipad|ipod/i.test(navigator.userAgent);
 
@@ -61,8 +61,8 @@ function ensureEmbedPool() {
   const wanted = [];
   for (const s of servers) {
     const id = embedKey(s);
-    const url = pickEmbedUrl(s, statusMap?.[s.id]);
-    if (!id || !url) continue;
+    const target = pickEmbed(s, statusMap?.[s.id]);
+    if (!id || !target) continue;
     wanted.push({ id, usedAt: embeds.get(id)?.usedAt ?? Date.now() });
   }
   const entries = [...embeds.entries()].map(([id, v]) => ({ id, usedAt: v.usedAt }));
@@ -78,10 +78,11 @@ function ensureEmbedPool() {
 
   for (const id of plan.create) {
     const server = embedServer(id);
-    const url = server && pickEmbedUrl(server, statusMap?.[server.id]);
-    if (!url) continue;
+    const target = server && pickEmbed(server, statusMap?.[server.id]);
+    if (!target) continue;
     const frame = document.createElement('iframe');
-    frame.src = embedSrc(url, statusMap?.[server.id]?.lanOk ? server.lanPin : server.wanPin);
+    // 密码跟着选中的那条线走，不能拿 lanOk 去猜（配错线就会停在登录页）
+    frame.src = embedSrc(target.url, target.pin);
     frame.className = 'hidden';
     frame.setAttribute('title', server.name || id);
     // 剪贴板与全屏要显式放行，否则会话页里「复制代码」会被静默拒绝

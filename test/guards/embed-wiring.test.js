@@ -21,7 +21,7 @@ test('main.js 用纯函数算 iframe 池，不自己发明裁剪规则', () => {
   assert.match(main, /planEmbeds\(/, '容量裁剪必须走 planEmbeds');
   assert.match(main, /embedSrc\(/, '带 PIN 换 cookie 必须走 embedSrc');
   assert.equal(/postMessage\([^)]*['"]\*['"]/.test(main), false, 'postMessage 不许用通配来源');
-  assert.match(main, /pickEmbedUrl\(/, '线路选择必须走 pickEmbedUrl');
+  assert.match(main, /pickEmbed\(/, '线路与密码必须一起选（pickEmbed）');
 });
 
 test('iframe 里的页面能收到父页的切会话消息，且只认 window.parent', () => {
