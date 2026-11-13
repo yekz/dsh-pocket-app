@@ -35,6 +35,17 @@ test('插件把中枢接进代理：createSessionsHub → createPocketService �
   assert.match(proxy, /sessions\.handleRequest\(req, res\)/, 'proxy 必须把请求交给中枢');
 });
 
+test('壳侧的 Rust 端点常量与插件同值（跨语言 SSOT）', () => {
+  const sessions = read('lib/sessions.mjs');
+  const declared = sessions.match(/export const SESSIONS_PATH = '([^']+)'/)?.[1];
+  assert.ok(declared, 'lib/sessions.mjs 必须声明 SESSIONS_PATH');
+
+  const rust = read('app/src-tauri/src/lib.rs');
+  const used = rust.match(/const SESSIONS_PATH: &str = "([^"]+)"/)?.[1];
+  assert.equal(used, declared, 'Rust 拉快照的路径必须与插件端点一致，改了要两边一起改');
+  assert.match(rust, /token=\{\}/, '壳没有 sessionKey，只能用 ?token=<PIN> 过鉴权');
+});
+
 test('中枢里的取数走宿主服务，且对老版本降级而不是抛错', () => {
   const index = read('lib/index.js');
   assert.match(index, /hostSessionsSource\(ctx\)/, 'index 必须用适配层接宿主，不自己拼取数逻辑');

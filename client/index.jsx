@@ -985,6 +985,25 @@ export function apply(ctx) {
     }
   }
 
+  // App 壳的「打开某个会话」入口：抽屉点了某台机器的一个会话，壳在自己的 webview 里
+  // eval 这个钩子。uiWorkspace 不是公开契约（不在 client/contract），所以只特性检测：
+  // 拿不到就退化成点会话列表里的那一项；再拿不到壳会用当前会话兜底，不报错。
+  try {
+    globalThis.__dshPocketOpenSession = (id) => {
+      if (!id) return;
+      const ws = ctx.uiWorkspace;
+      if (ws && typeof ws.openSession === 'function') {
+        ws.openSession(id);
+        return;
+      }
+      const escaped = globalThis.CSS?.escape ? globalThis.CSS.escape(String(id)) : String(id);
+      const row = document.querySelector(`[data-session-id="${escaped}"]`);
+      if (row && typeof row.click === 'function') row.click();
+    };
+  } catch {
+    // 老宿主没有 uiWorkspace：钩子保持未定义，壳侧会落到 DOM 兜底 / 当前会话
+  }
+
   // 移动端适配（dsh-web-mobile 移植）：抽屉布局/触控/安全区，仅窄屏生效
   mobileApply(ctx);
 

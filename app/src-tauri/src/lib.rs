@@ -310,6 +310,9 @@ pub(crate) struct AppState {
     split: Vec<String>,
     /// N 格之间的 N-1 条边界，归一化到 0..1。窗口 resize 时按比例自动保形。
     split_edges: Vec<f64>,
+    /// 抽屉点了「某台机器的某个会话」，但这台机器的页面还没加载完时的待办：
+    /// (webview label, session id)。加载完成后在 on_page_load 里补上这一跳。
+    pending_session: Option<(String, String)>,
 }
 
 impl Default for AppState {
@@ -330,6 +333,7 @@ impl Default for AppState {
             view_lru: Vec::new(),
             split: Vec::new(),
             split_edges: Vec::new(),
+            pending_session: None,
         }
     }
 }
@@ -638,6 +642,202 @@ fn urlencode(s: &str) -> String {
         }
     }
     out
+}
+
+// ---------- 工作区抽屉：从每台机器的插件拉会话快照 ----------
+//
+// 数据来源是各机器 dsh-pocket 插件的本地端点（lib/sessions.mjs）。壳只做「聚合 + 转发」：
+// 哪条会话属哪个工作区、哪些已归档，全由插件算好——壳不理解归档语义，否则两处规则迟早漂移。
+
+/// 会话快照端点路径（与 lib/sessions.mjs 的 SESSIONS_PATH 同值，守卫测试盯着）。
+const SESSIONS_PATH: &str = "/__dsh-pocket/sessions";
+
+/// 抽屉的刷新节奏（秒）：不是实时看板，10 秒足够，也避免多台机器同时高频往返。
+const SESSIONS_SYNC_SECS: u64 = 10;
+
+/// 单台机器拉快照的超时（毫秒）。内网抖一下不该让抽屉等三秒。
+const SESSIONS_TIMEOUT_MS: u64 = 2500;
+
+/// 当前时间（毫秒）。抽屉快照里的 `at` 用它，前端据此判断数据新旧。
+fn now_ms() -> u64 {
+    use std::time::{SystemTime, UNIX_EPOCH};
+    SystemTime::now().duration_since(UNIX_EPOCH).map(|d| d.as_millis() as u64).unwrap_or(0)
+}
+
+/// 拉快照的地址：带 `?token=<PIN>` 一次性通过鉴权（服务端据此种 cookie）。
+fn sessions_url(base: &str, pin: &str) -> String {
+    format!("{}{}?token={}", base.trim_end_matches('/'), SESSIONS_PATH, urlencode(pin.trim()))
+}
+
+/// 这轮该走哪条线拉快照：内网优先（快、不花流量），否则公网；都不在线就不拉。
+fn sessions_line(server: &Server, status: Option<&LineStatus>) -> Option<(&'static str, String, String)> {
+    let st = status?;
+    if st.lan_ok && !server.lan_url.trim().is_empty() && !server.lan_pin.trim().is_empty() {
+        return Some(("lan", server.lan_url.clone(), server.lan_pin.clone()));
+    }
+    if st.wan_ok && !server.wan_url.trim().is_empty() && !server.wan_pin.trim().is_empty() {
+        return Some(("wan", server.wan_url.clone(), server.wan_pin.clone()));
+    }
+    None
+}
+
+/// 单台机器的一格：离线时带上原因，抽屉据此显示「离线」而不是假装没数据。
+fn session_entry_json(
+    server: &Server,
+    channel: Option<(&'static str, String, String)>,
+    snapshot: Option<serde_json::Value>,
+    error: Option<String>,
+) -> serde_json::Value {
+    let mut entry = serde_json::json!({
+        "id": server.id,
+        "name": server.name,
+        "channel": channel.as_ref().map(|(c, _, _)| *c).unwrap_or(""),
+        "online": snapshot.is_some(),
+        // 没拿到快照时给空数组：抽屉画「离线」靠 online，不靠有没有工作区
+        "workspaces": snapshot
+            .as_ref()
+            .and_then(|s| s.get("workspaces"))
+            .cloned()
+            .unwrap_or_else(|| serde_json::json!([])),
+    });
+    if let Some(err) = error {
+        entry["error"] = serde_json::Value::String(err);
+    }
+    entry
+}
+
+/// 拉一台机器的快照（阻塞；调用方在后台线程里跑）。
+fn fetch_sessions(channel: &str, base: &str, pin: &str) -> Result<serde_json::Value, String> {
+    let agent = build_probe_agent(SESSIONS_TIMEOUT_MS);
+    let res = agent.get(&sessions_url(base, pin)).call().map_err(|e| why_failed(&e, SESSIONS_TIMEOUT_MS))?;
+    let code = res.status();
+    if code >= 400 {
+        return Err(format!("{channel} 线路回了 {code}"));
+    }
+    let body = res.into_string().map_err(|e| format!("读快照失败：{e}"))?;
+    serde_json::from_str(&body).map_err(|e| format!("快照不是合法 JSON：{e}"))
+}
+
+/// 聚合一次所有机器的快照。纯取数，不发事件（测试直接调它）。
+fn collect_sessions(shared: &Shared) -> serde_json::Value {
+    let (servers, statuses) = {
+        let st = shared.lock().unwrap();
+        (st.servers.clone(), st.status.clone())
+    };
+    let entries: Vec<serde_json::Value> = servers
+        .iter()
+        .map(|server| {
+            let status = statuses.get(&server.id);
+            let line = sessions_line(server, status);
+            match line.clone() {
+                Some((channel, base, pin)) => match fetch_sessions(channel, &base, &pin) {
+                    Ok(snapshot) => session_entry_json(server, line, Some(snapshot), None),
+                    Err(err) => session_entry_json(server, line, None, Some(err)),
+                },
+                None => session_entry_json(server, None, None, None),
+            }
+        })
+        .collect();
+    serde_json::json!({ "at": now_ms(), "servers": entries })
+}
+
+/// 后台线程：每 [`SESSIONS_SYNC_SECS`] 聚合一次所有机器，内容变了才广播。
+///
+/// 为什么按「变了才发」：抽屉只是列表，绝大多数轮内容一模一样；无条件 emit 会让本地页
+/// 每 10 秒整块重画一次（和线路状态广播同一个教训，见 `emit_status_if_changed`）。
+fn spawn_sessions_sync(app: AppHandle, shared: Shared) {
+    std::thread::spawn(move || {
+        let mut last = String::new();
+        loop {
+            std::thread::sleep(Duration::from_secs(SESSIONS_SYNC_SECS));
+            // App 在后台就不打扰：抽屉没人看，拉数据纯浪费射频。
+            if shared.lock().unwrap().polling_paused {
+                continue;
+            }
+            let payload = collect_sessions(&shared);
+            let text = payload.to_string();
+            if text != last {
+                last = text;
+                let _ = app.emit("pocket://sessions", payload);
+            }
+        }
+    });
+}
+
+/// 在页面里打开某个会话的脚本。
+///
+/// 两条路：首选插件的客户端模块挂上的 `__dshPocketOpenSession`（它拿得到 `uiWorkspace`，
+/// 走的是页面自己的路由，不重载）；宿主/插件版本旧、钩子不在时退化成点会话列表里的那一项
+/// （`[data-session-id]`），再退就是什么都不做——调用方据此提示。
+fn open_session_js(session_id: &str) -> String {
+    let quoted = serde_json::to_string(session_id).unwrap_or_else(|_| "\"\"".to_string());
+    // 重试：页面刚加载时客户端模块还可能没挂上钩子、会话列表也还没渲染，
+    // 一次性注入会静默失败。300ms × 20 次（6 秒）足够覆盖冷启动。
+    format!(
+        r#";(function(){{
+  var id = {quoted}, left = 20;
+  function tryOpen() {{
+    var hook = window.__dshPocketOpenSession;
+    if (typeof hook === 'function') {{ try {{ hook(id); return true; }} catch (e) {{}} }}
+    var el = document.querySelector('[data-session-id="' + id.replace(/"/g, '\\"') + '"]');
+    if (el && typeof el.click === 'function') {{ el.click(); return true; }}
+    return false;
+  }}
+  (function tick() {{
+    if (tryOpen() || --left <= 0) return;
+    setTimeout(tick, 300);
+  }})();
+}})();"#
+    )
+}
+
+/// 抽屉点了一条会话：切到那台机器并把页面切到那个会话。
+///
+/// 页面已经在内存里（桌面端每台机器每个一条线一个 webview）就直接注入脚本，不重载；
+/// 页面还没加载（首次进、手机端只有一个 webview）就记进 `pending_session`，
+/// 由 `on_page_load` 在加载完成后补这一跳——这样既不丢点击，也不用轮询等加载。
+#[tauri::command]
+fn open_session(app: AppHandle, state: tauri::State<Shared>, id: String, session_id: String) -> Result<(), String> {
+    if session_id.trim().is_empty() {
+        return Err("会话 id 不能为空".into());
+    }
+    let label = {
+        let st = state.lock().unwrap();
+        let server = st
+            .servers
+            .iter()
+            .find(|s| s.id == id)
+            .cloned()
+            .ok_or_else(|| "电脑不存在".to_string())?;
+        let channel = st
+            .status
+            .get(&server.id)
+            .and_then(|s| if s.lan_ok { Some("lan") } else if s.wan_ok { Some("wan") } else { None })
+            .unwrap_or("lan");
+        view_label(&server.id, channel)
+    };
+
+    #[cfg(desktop)]
+    {
+        // 页面已在内存里：直接切过去 + 注入。没有这个 label 就说明还没连过这台。
+        if let Some(view) = app.get_webview(&label) {
+            let _ = view.eval(&open_session_js(&session_id));
+            let shared = state.inner().clone();
+            activate_view(&app, &shared, &label)?;
+            return Ok(());
+        }
+    }
+
+    state.lock().unwrap().pending_session = Some((label, session_id));
+    Ok(())
+}
+
+/// 立刻聚合一次并广播：抽屉首次打开、用户点「刷新」时用，不必等下一轮。
+#[tauri::command]
+fn sessions_refresh(app: AppHandle, state: tauri::State<Shared>) -> serde_json::Value {
+    let payload = collect_sessions(&state);
+    let _ = app.emit("pocket://sessions", payload.clone());
+    payload
 }
 
 /// 应用自己页面的 origin —— 必须和运行时实际用的那一套完全一致，否则「电脑列表」链接
@@ -2669,6 +2869,8 @@ pub fn run() {
             split_layout,
             split_resize,
             probe_now,
+            sessions_refresh,
+            open_session,
             set_lan_capable,
             notify_network_changed,
             set_polling_paused,
@@ -2687,6 +2889,7 @@ pub fn run() {
                     st.servers = servers;
                 }
                 spawn_watcher(app.handle().clone(), shared.clone());
+                spawn_sessions_sync(app.handle().clone(), shared.clone());
                 // 窗口是 visible:false 起的（避免白闪），正常由前端 ready 后调 show_main。
                 // 前端脚本一旦崩了没人调，窗口就永远不出现 —— 兜底 4 秒后强制显示。
                 let handle = app.handle().clone();
@@ -2714,6 +2917,20 @@ pub fn run() {
             // 先补内建、再画底栏：顺序不能反，底栏脚本本身也可能用到新内建。
             let _ = webview.eval(POLYFILL_JS);
             inject_bar(&app, &shared, webview);
+            // 抽屉点了「这台机器的某个会话」，但页面刚加载完：补上这一跳（一次性消费）。
+            let pending = {
+                let mut st = shared.lock().unwrap();
+                match st.pending_session.clone() {
+                    Some((label, sid)) if label == webview.label() => {
+                        st.pending_session = None;
+                        Some(sid)
+                    }
+                    _ => None,
+                }
+            };
+            if let Some(sid) = pending {
+                let _ = webview.eval(&open_session_js(&sid));
+            }
         })
         .on_window_event(|window, event| {
             // 窗口一改尺寸（拖边、最大化、换 DPI 的显示器）要重排所有子 webview：
@@ -2953,5 +3170,74 @@ mod tests {
         assert!(!net_fp_due(Duration::from_millis(4_999)), "不到 5 秒不能采");
         assert!(net_fp_due(NET_FP_INTERVAL), "到 5 秒必须采");
         assert!(net_fp_due(Duration::from_secs(30)), "超时很久必须采");
+    }
+
+    #[test]
+    fn sessions_url_carries_pin_and_path() {
+        // 壳没有 sessionKey，只能用 ?token=<PIN> 一次性过鉴权（服务端据此种 cookie）。
+        assert_eq!(
+            sessions_url("http://192.168.1.5:3081/", "ab 12"),
+            "http://192.168.1.5:3081/__dsh-pocket/sessions?token=ab%2012"
+        );
+        assert_eq!(
+            sessions_url("https://fixed.example.com", "p1"),
+            "https://fixed.example.com/__dsh-pocket/sessions?token=p1"
+        );
+    }
+
+    #[test]
+    fn sessions_line_prefers_lan_then_wan() {
+        let s = server();
+        // 内网通 → 走内网（快、不花流量）
+        let lan = sessions_line(&s, Some(&status(true, true))).expect("内网在线必须能拉");
+        assert_eq!(lan.0, "lan");
+        assert_eq!(lan.1, "http://192.168.1.5:3081");
+        // 只有公网通 → 走公网
+        let wan = sessions_line(&s, Some(&status(false, true))).expect("公网在线必须能拉");
+        assert_eq!(wan.0, "wan");
+        // 都不通 / 没探测过 → 不拉
+        assert!(sessions_line(&s, Some(&status(false, false))).is_none());
+        assert!(sessions_line(&s, None).is_none());
+    }
+
+    #[test]
+    fn sessions_line_needs_pin_and_url() {
+        // 没配密码的机器拉不到数据（会 401），不如直接跳过
+        let mut no_pin = server();
+        no_pin.lan_pin = String::new();
+        let line = sessions_line(&no_pin, Some(&status(true, true))).expect("内网没密码就退到公网");
+        assert_eq!(line.0, "wan");
+        no_pin.wan_pin = String::new();
+        assert!(sessions_line(&no_pin, Some(&status(true, true))).is_none(), "两条线都没密码就不拉");
+    }
+
+    #[test]
+    fn session_entry_offline_keeps_empty_workspaces_and_reason() {
+        let s = server();
+        let entry = session_entry_json(&s, Some(("lan", "http://x".into(), "p".into())), None, Some("超时".into()));
+        assert_eq!(entry["online"], serde_json::json!(false));
+        assert_eq!(entry["workspaces"], serde_json::json!([]));
+        assert_eq!(entry["error"], serde_json::json!("超时"));
+        assert_eq!(entry["name"], serde_json::json!("我的电脑"));
+        assert_eq!(entry["channel"], serde_json::json!("lan"));
+    }
+
+    #[test]
+    fn open_session_js_escapes_the_id() {
+        // 会话 id 来自远端 JSON，直接拼进 JS 字符串会被引号截断。
+        let js = open_session_js("session-\"x\"");
+        assert!(js.contains(r#"session-\"x\""#), "id 必须按 JSON 字符串转义后注入：{js}");
+        assert!(js.contains("left = 20"), "冷启动时钩子可能还没挂，必须带重试");
+        assert!(js.contains("data-session-id"), "钩子缺失时要能退化成点列表项");
+    }
+
+    #[test]
+    fn session_entry_online_passes_workspaces_through() {
+        let s = server();
+        let snapshot = serde_json::json!({ "workspaces": [{ "id": "w", "sessions": [] }] });
+        let entry = session_entry_json(&s, None, Some(snapshot), None);
+        assert_eq!(entry["online"], serde_json::json!(true));
+        assert_eq!(entry["workspaces"][0]["id"], serde_json::json!("w"));
+        assert!(entry.get("error").is_none(), "成功时不该有 error 字段");
     }
 }

@@ -92,6 +92,8 @@ Tauri 壳：`src-tauri/` 是 Rust 配置与权限，`dist/` 是构建产物（�
 
 桌面端「一键分屏」把每台电脑各放进一个原生子 webview，Rust 是布局的唯一真源：`AppState.split_edges` 存归一化边界（窗口缩放自动保比例），`pocket://split-layout` 把 `labels/edges/gap/minCell` 广播给主窗口本地页面。相邻格子之间留 `SPLIT_GAP` 的缝露出主窗口，缝里画拖动把手——子 webview 的 DOM 事件互不连通，只有主窗口能收到连贯的拖动。`src/split-layout.js` 只做像素↔归一化换算与本地钳制，最终钳制和重排仍由 `split_resize` 命令在 Rust 侧完成。
 
+「工作区」抽屉的数据不经过页面：`lib/sessions.mjs` 从宿主 `ctx.sessionController` / `ctx.workspaceRegistry` 算出一份未归档的会话索引，`/__dsh-pocket/sessions` 出快照、`/stream` 出 SSE；壳侧 `spawn_sessions_sync` 每 `SESSIONS_SYNC_SECS` 用各机器自己的 `?token=<PIN>` 拉一遍，内容有变化才 `pocket://sessions` 广播给本地页面。壳不认识「会话/工作区」的语义，只搬运 JSON；哪些算未归档只有插件能判断，而把页面切到某个会话只有页面自己能做——所以点一条会话时壳先 `connect` 切机器，再往目标 webview 注入 `open_session_js`（优先页面里的 `__dshPocketOpenSession`，退化成点 `[data-session-id]`，页面还没加载完就记在 `pending_session` 等 `on_page_load` 补）。抽屉画在本地页上，因为远程内容在桌面是覆盖整窗的原生子 webview、在手机是直接导航——想在远程页里也开抽屉，得等 iframe 池那一阶段。
+
 ## 4. 关键链路
 
 **局域网**：手机 → `http://<局域网IP>:3081` → proxy 判 Host 为私网 → 要局域网密码（可关）→ 反代到 `127.0.0.1:3080`。页面 HTML 被注入 mobile 适配、SSE 合流、通知脚本。

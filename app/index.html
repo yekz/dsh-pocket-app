@@ -19,6 +19,8 @@
           </div>
         </div>
         <div class="actions">
+          <!-- 工作区抽屉：会话列表由各机器的插件推送，不从远程页面里抓。 -->
+          <button id="drawerBtn" class="btn" aria-label="工作区">工作区</button>
           <!-- 一键分屏：桌面端才有（手机只有一个 WebView，分屏无从谈起）。
                默认隐藏，由 main.js 拿到 app_platform 后再显示。 -->
           <button id="splitBtn" class="btn" hidden>分屏</button>
@@ -48,6 +50,19 @@
         <button id="updBtn" class="btn link">检查更新</button>
       </footer>
     </div>
+
+    <!-- 工作区抽屉：每台电脑 → 工作区 → 会话。点一条会话 = 切到那台电脑 +
+         让它的页面切到那个会话（脚本注入，不重载）。 -->
+    <div id="drawerMask" class="drawer-mask" hidden></div>
+    <aside id="drawer" class="drawer" hidden aria-label="工作区">
+      <div class="drawer-head">
+        <h2>工作区</h2>
+        <span class="spacer"></span>
+        <button id="drawerRefresh" class="btn text">刷新</button>
+        <button id="drawerClose" class="btn text">关闭</button>
+      </div>
+      <div id="drawerBody" class="drawer-body"></div>
+    </aside>
 
     <dialog id="editor">
       <form method="dialog" id="form">

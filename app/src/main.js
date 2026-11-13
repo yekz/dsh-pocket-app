@@ -392,6 +392,123 @@ async function connect(s) {
   }
 }
 
+// ---------- 工作区抽屉 ----------
+// 数据由各机器的 dsh-pocket 插件算好、经代理本地端点给到 Rust，Rust 聚合成
+// { at, servers:[{ id, name, channel, online, workspaces:[{ id, title, sessions:[…] }] }] }
+// 再经 pocket://sessions 推过来。本地页从不读远程页面的 DOM——那样既拿不到离线机器，
+// 也会把「已归档」的判定复制一份到壳里（归档集合是注册表的事，只有插件有）。
+let sessionsData = { at: 0, servers: [] };
+
+/** 时间：抽屉里只显示「几天前 / 几小时前」，精确到分钟没意义还占宽度。 */
+function agoText(ms) {
+  if (!Number.isFinite(ms) || ms <= 0) return '';
+  const diff = Math.max(0, Date.now() - ms);
+  const min = Math.floor(diff / 60000);
+  if (min < 1) return '刚刚';
+  if (min < 60) return `${min} 分钟前`;
+  const hour = Math.floor(min / 60);
+  if (hour < 24) return `${hour} 小时前`;
+  const day = Math.floor(hour / 24);
+  if (day < 30) return `${day} 天前`;
+  return new Date(ms).toLocaleDateString();
+}
+
+/** 画抽屉：机器 → 工作区 → 会话。空 / 离线都要说清楚原因，别只留一片空白。 */
+function renderDrawer() {
+  const body = $('#drawerBody');
+  if (!body) return;
+  body.replaceChildren();
+
+  const servers = Array.isArray(sessionsData.servers) ? sessionsData.servers : [];
+  if (servers.length === 0) {
+    body.append(el('p', { class: 'drawer-empty', text: '还没有添加电脑' }));
+    return;
+  }
+
+  let rendered = 0;
+  for (const server of servers) {
+    const head = el('div', { class: `drawer-machine${server.online ? ' online' : ''}` },
+      el('span', { class: 'dot' }),
+      el('span', { text: server.name || server.id }),
+      server.online ? null : el('span', { text: server.error ? `离线 · ${server.error}` : '离线' }),
+    );
+    body.append(head);
+
+    const workspaces = Array.isArray(server.workspaces) ? server.workspaces : [];
+    if (!server.online || workspaces.length === 0) {
+      if (server.online) body.append(el('p', { class: 'drawer-empty', text: '这台电脑还没有会话' }));
+      continue;
+    }
+
+    for (const ws of workspaces) {
+      const sessions = Array.isArray(ws.sessions) ? ws.sessions : [];
+      if (sessions.length === 0) continue;
+      body.append(el('div', { class: 'drawer-ws', text: ws.title || ws.path || '工作区' }));
+      for (const sess of sessions) {
+        const title = sess.displayTitle || sess.title || sess.id;
+        const meta = [sess.running ? '进行中' : '', agoText(sess.updatedAt)].filter(Boolean).join(' · ');
+        body.append(el('button', {
+          class: 'drawer-session',
+          type: 'button',
+          title,
+          onclick: () => pickSession(server, sess),
+        },
+          el('span', { class: 'title', text: title }),
+          meta ? el('span', { class: 'meta', text: meta }) : null,
+        ));
+        rendered += 1;
+      }
+    }
+    if (workspaces.length > 0 && server.online) {
+      // 有工作区但一条会话都没画出来（全是空会话/已归档）时给一句解释
+      const before = body.children.length;
+      if (before === 0) body.append(el('p', { class: 'drawer-empty', text: '还没有可显示的会话' }));
+    }
+  }
+
+  if (rendered === 0 && !body.querySelector('.drawer-empty')) {
+    body.append(el('p', { class: 'drawer-empty', text: '还没有可显示的会话（已归档的不在这里）' }));
+  }
+}
+
+function openDrawer() {
+  const drawer = $('#drawer');
+  const mask = $('#drawerMask');
+  if (!drawer) return;
+  drawer.hidden = false;
+  mask.hidden = false;
+  // 下一帧再加 .open：hidden 上的 transition 不会触发，直接开会「跳」出来
+  requestAnimationFrame(() => drawer.classList.add('open'));
+  renderDrawer();
+  // 打开才拉一次：抽屉没人看时不打扰任何机器
+  invoke('sessions_refresh').then((payload) => {
+    sessionsData = payload || sessionsData;
+    renderDrawer();
+  }).catch(() => { /* 拉不到就显示上一份缓存 */ });
+}
+
+function closeDrawer() {
+  const drawer = $('#drawer');
+  const mask = $('#drawerMask');
+  if (!drawer) return;
+  drawer.classList.remove('open');
+  mask.hidden = true;
+  // 等过渡结束再 hidden，否则会「唰」地消失
+  setTimeout(() => { drawer.hidden = true; }, 180);
+}
+
+/** 点一条会话：先切到那台电脑，再让它的页面切到那个会话。 */
+async function pickSession(server, sess) {
+  closeDrawer();
+  const target = servers.find((s) => s.id === server.id) ?? { id: server.id, name: server.name };
+  try {
+    await connect(target);
+    await invoke('open_session', { id: server.id, sessionId: sess.id });
+  } catch (err) {
+    setNote(`打开会话失败：${err?.message ?? err}`, true);
+  }
+}
+
 /** 一键分屏：把地址簿里的每台电脑各占一格横向铺开。
  *  已经在分屏里就变成「退出分屏」——同一个按钮，点一下开、再点一下关。 */
 async function toggleSplit() {
@@ -801,7 +918,26 @@ if (window.__TAURI__?.event) {
     if (!splitLabels.length) applySplitLayout({ labels: [], edges: [] });
   });
   window.__TAURI__.event.listen('pocket://split-layout', (e) => applySplitLayout(e.payload));
+  // 抽屉数据：Rust 每 10 秒聚合一次各机器的插件快照，内容变了才推；抽屉开着就重画
+  window.__TAURI__.event.listen('pocket://sessions', (e) => {
+    sessionsData = e.payload ?? sessionsData;
+    if ($('#drawer') && !$('#drawer').hidden) renderDrawer();
+  });
 }
+
+// 抽屉入口：按钮开、遮罩/关闭/Esc 收
+$('#drawerBtn')?.addEventListener('click', openDrawer);
+$('#drawerClose')?.addEventListener('click', closeDrawer);
+$('#drawerMask')?.addEventListener('click', closeDrawer);
+$('#drawerRefresh')?.addEventListener('click', () => {
+  invoke('sessions_refresh').then((payload) => {
+    sessionsData = payload || sessionsData;
+    renderDrawer();
+  }).catch(() => {});
+});
+document.addEventListener('keydown', (e) => {
+  if (e.key === 'Escape' && $('#drawer') && !$('#drawer').hidden) closeDrawer();
+});
 
 // 前后台感知：窗口不可见时告诉 Rust 停掉后台探测，回到前台立刻恢复。
 // 改前看门狗没有任何可见性判断，App 切到后台/锁屏后仍每 10 秒发一轮 HTTP。
