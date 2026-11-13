@@ -1204,7 +1204,10 @@ const INJECT_JS: &str = r#"
   });
 
   // 万一还是落到 pocket 密码页：直接填好当前线路的 PIN 并提交，用户不该再手输一遍。
-  var pin = __PIN__;
+  // 但被限流锁定时绝不自动提交——每次失败都计入限流，反复自动提交只会把锁期一次次续上，
+  // 用户看到的是「尝试次数过多，请 27 秒后再试」，而且根本不是他输的密码。
+  var locked = /尝试次数过多|Too many attempts/.test(document.body ? document.body.innerText : '');
+  var pin = locked ? '' : __PIN__;
   if (pin) {
     var pw = document.getElementById('current-password') || document.querySelector('input[type=password]');
     var fm = pw && pw.form ? pw.form : document.querySelector('form[action*="pocket-login"]');
