@@ -31,7 +31,10 @@ function countMatches(files, needle) {
     const src = readFileSync(f, 'utf8');
     let idx = 0;
     while ((idx = src.indexOf(needle, idx)) !== -1) {
-      hits.push(`${relative(root, f)}:${src.slice(0, idx).split('\n').length}`);
+      // 命中位置统一成正斜杠：白名单写的是 lib/proxy.mjs 这种形式，
+      // Windows 上 relative() 会给 lib\proxy.mjs，不归一会让守卫在 Windows 一律红。
+      const rel = relative(root, f).replaceAll('\\', '/');
+      hits.push(`${rel}:${src.slice(0, idx).split('\n').length}`);
       idx += needle.length;
     }
   }
@@ -81,7 +84,7 @@ test('文档里不写死测试数量（数量是派生事实）', () => {
     const src = readFileSync(f, 'utf8');
     const cn = src.match(/(?<![\w.])\d{2,4}\+?\s*(?:个)?\s*(?:测试|用例)/g) ?? [];
     const en = src.match(/\b\d{2,4}\+?\s+tests\b/g) ?? [];
-    for (const hit of [...cn, ...en]) bad.push(`${relative(root, f)}: ${hit.trim()}`);
+    for (const hit of [...cn, ...en]) bad.push(`${relative(root, f).replaceAll('\\', '/')}: ${hit.trim()}`);
   }
   assert.deepEqual(bad, [], `文档不要写死测试数量，改成「跑 npm test」：\n${bad.join('\n')}`);
 });

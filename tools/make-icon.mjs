@@ -13,7 +13,7 @@
  * 原点 224,320），两只黑眼睛在第二行第 4、9 格。
  */
 import { deflateSync } from 'node:zlib';
-import { writeFileSync } from 'node:fs';
+import { existsSync, mkdirSync, writeFileSync } from 'node:fs';
 import { dirname, join } from 'node:path';
 import { fileURLToPath } from 'node:url';
 
@@ -148,29 +148,113 @@ function chunk(type, data) {
   return Buffer.concat([len, body, crc]);
 }
 
-const ihdr = Buffer.alloc(13);
-ihdr.writeUInt32BE(SIZE, 0);
-ihdr.writeUInt32BE(SIZE, 4);
-ihdr[8] = 8; // bit depth
-ihdr[9] = 6; // color type RGBA
-ihdr[10] = 0;
-ihdr[11] = 0;
-ihdr[12] = 0;
+function encodePng(rgba, size) {
+  const ihdr = Buffer.alloc(13);
+  ihdr.writeUInt32BE(size, 0);
+  ihdr.writeUInt32BE(size, 4);
+  ihdr[8] = 8; // bit depth
+  ihdr[9] = 6; // color type RGBA
+  ihdr[10] = 0;
+  ihdr[11] = 0;
+  ihdr[12] = 0;
 
-const stride = SIZE * 4;
-const raw = Buffer.alloc((stride + 1) * SIZE);
-for (let y = 0; y < SIZE; y++) {
-  raw[y * (stride + 1)] = 0; // filter: none
-  out.copy(raw, y * (stride + 1) + 1, y * stride, (y + 1) * stride);
+  const stride = size * 4;
+  const raw = Buffer.alloc((stride + 1) * size);
+  for (let y = 0; y < size; y++) {
+    raw[y * (stride + 1)] = 0; // filter: none
+    rgba.copy(raw, y * (stride + 1) + 1, y * stride, (y + 1) * stride);
+  }
+
+  return Buffer.concat([
+    Buffer.from([0x89, 0x50, 0x4e, 0x47, 0x0d, 0x0a, 0x1a, 0x0a]),
+    chunk('IHDR', ihdr),
+    chunk('IDAT', deflateSync(raw, { level: 9 })),
+    chunk('IEND', Buffer.alloc(0)),
+  ]);
 }
 
-const png = Buffer.concat([
-  Buffer.from([0x89, 0x50, 0x4e, 0x47, 0x0d, 0x0a, 0x1a, 0x0a]),
-  chunk('IHDR', ihdr),
-  chunk('IDAT', deflateSync(raw, { level: 9 })),
-  chunk('IEND', Buffer.alloc(0)),
-]);
+/**
+ * 面积平均降采样，alpha 预乘后平均，避免透明边缘发黑。
+ * 目标尺寸不整除源尺寸时按重叠面积加权（如 1024→72）。
+ */
+function downscale(src, srcSize, dstSize) {
+  const dst = Buffer.alloc(dstSize * dstSize * 4);
+  const scale = srcSize / dstSize;
+  for (let dy = 0; dy < dstSize; dy++) {
+    const y0 = dy * scale;
+    const y1 = y0 + scale;
+    for (let dx = 0; dx < dstSize; dx++) {
+      const x0 = dx * scale;
+      const x1 = x0 + scale;
+      let r = 0;
+      let g = 0;
+      let b = 0;
+      let a = 0;
+      let wsum = 0;
+      for (let sy = Math.floor(y0); sy < Math.ceil(y1); sy++) {
+        const wy = Math.min(sy + 1, y1) - Math.max(sy, y0);
+        if (wy <= 0 || sy < 0 || sy >= srcSize) continue;
+        for (let sx = Math.floor(x0); sx < Math.ceil(x1); sx++) {
+          const wx = Math.min(sx + 1, x1) - Math.max(sx, x0);
+          if (wx <= 0 || sx < 0 || sx >= srcSize) continue;
+          const w = wx * wy;
+          const o = (sy * srcSize + sx) * 4;
+          const al = src[o + 3] / 255;
+          r += src[o] * al * w;
+          g += src[o + 1] * al * w;
+          b += src[o + 2] * al * w;
+          a += al * w;
+          wsum += w;
+        }
+      }
+      const o = (dy * dstSize + dx) * 4;
+      if (a > 0 && wsum > 0) {
+        dst[o] = Math.round(r / a);
+        dst[o + 1] = Math.round(g / a);
+        dst[o + 2] = Math.round(b / a);
+        dst[o + 3] = Math.round((a / wsum) * 255);
+      }
+    }
+  }
+  return dst;
+}
 
-const target = join(dirname(fileURLToPath(import.meta.url)), '..', 'app', 'app-icon.png');
+const root = join(dirname(fileURLToPath(import.meta.url)), '..');
+
+const target = join(root, 'app', 'app-icon.png');
+const png = encodePng(out, SIZE);
 writeFileSync(target, png);
 console.log(`wrote ${target} (${png.length} bytes)`);
+
+/**
+ * --android：同步 Android 启动图标。
+ *
+ * 为什么要单独写：`tauri icon` 只生成 app/src-tauri/icons/，不会写 gen/android；
+ * 而 gen/android 整套被 .gitignore 排除、又没有生成步骤，所以换图标后安卓包会一直
+ * 沿用 mipmap-各密度目录里 ic_launcher.png 的旧图。这里按旧式启动图标密度直接落下。
+ */
+const ANDROID_DENSITIES = [
+  ['mdpi', 48],
+  ['hdpi', 72],
+  ['xhdpi', 96],
+  ['xxhdpi', 144],
+  ['xxxhdpi', 192],
+];
+
+if (process.argv.includes('--android')) {
+  const resDir = join(root, 'app', 'src-tauri', 'gen', 'android', 'app', 'src', 'main', 'res');
+  if (!existsSync(resDir)) {
+    console.log('skip android：app/src-tauri/gen/android 不存在（先跑 tauri android init）');
+  } else {
+    for (const [density, px] of ANDROID_DENSITIES) {
+      const dir = join(resDir, `mipmap-${density}`);
+      mkdirSync(dir, { recursive: true });
+      const buf = encodePng(downscale(out, SIZE, px), px);
+      // ic_launcher 是 AndroidManifest 的 android:icon；round 变体摘不掉但同图即可
+      for (const name of ['ic_launcher.png', 'ic_launcher_round.png']) {
+        writeFileSync(join(dir, name), buf);
+      }
+      console.log(`wrote mipmap-${density}/ic_launcher.png (${px}x${px}, ${buf.length} bytes)`);
+    }
+  }
+}
