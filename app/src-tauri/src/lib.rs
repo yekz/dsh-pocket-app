@@ -341,6 +341,42 @@ fn view_label(id: &str, channel: &str) -> String {
     format!("pocket-{id}-{channel}")
 }
 
+/// 把每台电脑的页面（子 webview）对齐到主窗口当前尺寸。
+///
+/// 子 webview 是**原生**控件，位置和大小在建的时候写死（见 connect_to 里的 add_child），
+/// 主窗口后来被拖动放大缩小时它不会自己跟着变——表现就是「桌面端调整窗口大小后，
+/// dsh 视图还是原来那么大、右边一大块空白」。所以主窗口每次 resize 都要重新量一次。
+#[cfg(desktop)]
+fn sync_views_to_window(app: &AppHandle) {
+    let window = match app.get_window("main").or_else(|| app.windows().values().next().cloned()) {
+        Some(w) => w,
+        None => return,
+    };
+    let scale = window.scale_factor().unwrap_or(1.0);
+    let size = match window.inner_size() {
+        Ok(s) => s.to_logical::<f64>(scale),
+        Err(_) => return,
+    };
+    if size.width <= 0.0 || size.height <= 0.0 {
+        return;
+    }
+    for (label, view) in app.webviews() {
+        if !label.starts_with("pocket-") {
+            continue;
+        }
+        // 先量自己：尺寸没变就别反复 set_size（拖动窗口会连续触发 resize）。
+        let current = view.size().ok().map(|s| s.to_logical::<f64>(scale));
+        let same = current
+            .map(|s| (s.width - size.width).abs() < 1.0 && (s.height - size.height).abs() < 1.0)
+            .unwrap_or(false);
+        if same {
+            continue;
+        }
+        let _ = view.set_position(LogicalPosition::new(0.0, 0.0));
+        let _ = view.set_size(LogicalSize::new(size.width, size.height));
+    }
+}
+
 /// 藏起所有「电脑页面」，露出 App 自己的列表页（仅桌面端存在多个 webview）。
 #[cfg(desktop)]
 fn hide_views(app: &AppHandle) {
@@ -1380,6 +1416,25 @@ pub fn run() {
                     st.servers = servers;
                 }
                 spawn_watcher(app.handle().clone(), shared.clone());
+
+                // 桌面端：主窗口一改大小，就把所有电脑页面对齐过去（子 webview 不会自动跟随）。
+                #[cfg(desktop)]
+                if let Some(window) = app.get_window("main").or_else(|| app.windows().values().next().cloned()) {
+                    let handle = app.handle().clone();
+                    window.on_window_event(move |event| {
+                        let touched = matches!(
+                            event,
+                            tauri::WindowEvent::Resized(_) | tauri::WindowEvent::ScaleFactorChanged { .. }
+                        );
+                        if !touched {
+                            return;
+                        }
+                        // 事件在窗口线程里派发，直接同步 set_size 在部分平台会死锁，
+                        // 所以照 connect_to 的做法丢到后台线程去处理。
+                        let app = handle.clone();
+                        std::thread::spawn(move || sync_views_to_window(&app));
+                    });
+                }
                 Ok(())
             }
         })
