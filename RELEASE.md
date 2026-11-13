@@ -71,14 +71,30 @@ npm run mac && npm run mac:dmg      # 本机 macOS arm64
 
 若第 3 步的 dmg 与第 1 步上传的不是同一份，重跑一次 `node tools/publish-update.mjs --notes "..."` 把新 dmg 和清单一起推上去。
 
+## 4. 打包无误后，再推送代码
+
+**第 1～3 步（打包 → 发布 → 安装验证）全部确认无误之后，才推送这一轮的提交。** 别在打包前推：同步版本号、生成 `update.json` / APK / dmg 都要改代码，提前推容易把一个还没验证能跑的版本推成「已发布」。
+
+**`dist/` 是构建产物，永远不进仓库**（已被 `.gitignore` 排除）。APK / dmg / `.app` / `update.json` 只由第 1 步的 `publish-update.mjs` 推到分发站，不提交、不推送。所以这里提交的只是源码改动：
+
+```sh
+git add -A
+git status --short          # 确认没有 dist/ 或二进制产物
+git commit -m "chore(app): 发布 0.3.xx"
+git push yekz main        # 只推 yekz
+```
+
+本机到 github.com 偶发 `SSL_ERROR_SYSCALL`，推送失败等网络恢复后重试补推。
+
 ---
 
 ## 配套约束
 
+- **只提交代码**：`dist/`、`.app`、`*.apk`、`*.dmg`、缓存/中间产物一律不入库；`client/client.js` 是 `package.json` 的 `./client` 导出、npm 包必须带的产物，属例外，要随源码提交（改 `client/index.jsx` 后跑 `node client/build.mjs` 重新生成并提交）。`package-lock.json` / `app/src-tauri/Cargo.lock` 是锁文件，保留。
+- **代码推送是最后一步**：打包无误后才推（见第 4 步），只推 `yekz`；`origin` 是停在旧版本的镜像，不推也不同步，不用管。
 - **先分清改动在哪一侧**，不然会白打一轮包：
   - `lib/**`、`client/**` → 属于 **dsh 插件**，走第 2 步（装插件 + 重启），App 不用重打。通知的判定、注入脚本、设置页界面全在这一侧，改完只需重启 dsh。
   - `app/**`、`tools/patch-android-gradle.mjs` → 属于 **App 壳**，走第 1、3 步（重打 APK / dmg）。
   - 例：让 App 一打开就请求通知权限，改的是 `lib/notify.mjs` 里的注入脚本 → 只要插件更新，不需要 0.3.53。
 - **mac 与 android 打包不能并行**：`tools/clean-build.mjs` 会删 `app/src-tauri/gen/android/app/build`，并行会让 Gradle 报 `Input file does not exist ... app-metadata.properties`。必须串行，且 android 前先删 `gen/android/.gradle/configuration-cache`。
 - 发布脚本配置在 `tools/publish-update.json`（sshTarget `www@8.137.20.100`、key `~/chonghuo.pem`、remoteDir `/www/wwwroot/dsh-pocket/public`、publicBase `https://dsh-pocket.chonghuo.vip`），此文件被 .gitignore 排除。
-- 提交后 `git push origin main`；本机到 github.com 曾持续 `SSL_ERROR_SYSCALL`，网络恢复后补推。

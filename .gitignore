@@ -3,6 +3,23 @@ node_modules/
 .DS_Store
 .workbuddy/
 
+# 构建产物 / 缓存 —— 一律不入库
+/dist/
+build/
+out/
+coverage/
+.cache/
+__pycache__/
+*.pyc
+*.tsbuildinfo
+*.apk
+*.dmg
+*.ipa
+*.msi
+*.exe
+*.zip
+.env
+
 # 口袋 App
 app/node_modules/
 app/dist/
