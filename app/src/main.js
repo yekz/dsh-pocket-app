@@ -3,6 +3,8 @@
 // jsQR 改成动态 import：它只在点「扫码」时用得上，静态引入会让每个用户
 // 首屏都下载并解析约 120 KB（压缩后 ~40 KB）的解码器。见 startScan()。
 import { checkUpdate, downloadAndInstall, setUpdHandler, startAutoCheck } from './update.js';
+import { effectiveStatus, webviewProbe, FALLBACK_TTL_MS } from './probe-fallback.js';
+import { lineCells } from './line-cells.js';
 
 const invoke = window.__TAURI__?.core?.invoke ?? (() => Promise.reject(new Error('不在 Tauri 里运行')));
 
@@ -60,16 +62,27 @@ export function parseQr(raw) {
 
 let servers = [];
 let statusMap = {};   // id → LineStatus（含 lanNote / wanNote）
+// id → { lan/wan: {ok, ms, at} }：WebView 网络栈的复核结果。
+// macOS「本地网络」权限可能只拦 App 主进程里的 Rust 裸 socket，而 WebView 能连通；
+// 卡片读 effectiveStatus() 合并后的结果，避免「卡片离线、点打开却能进页面」。
+let fallbackProbes = {};
+const fallbackPending = new Set();
 let probing = {};     // id → true：正在探测（不该显示「未探测」，要显示「探测中」）
 let conn = {};        // id → { text, done?, error? }：这台电脑正在做什么
 let editing = null;
 /** 当前分屏了哪几格（label 列表）。空数组 = 单屏。 */
 let splitLabels = [];
 
+/** 对 Rust 判不通的线路安排一次 WebView 复核（有去重、不阻塞界面）。 */
+function kickFallback() {
+  for (const s of servers) void runFallback(s.id, statusMap[s.id], s);
+}
+
 async function refresh() {
   servers = await invoke('list_servers');
   statusMap = await invoke('status_all');
   render();
+  kickFallback();
   // 列表一出现就把探测丢到后台：界面先长出来，状态自己往上填。
   for (const s of servers) {
     if (!statusMap[s.id]) void probeOne(s.id);
@@ -83,6 +96,8 @@ async function probeOne(id) {
   render();
   try {
     statusMap[id] = await invoke('probe_now', { id });
+    const s = servers.find((x) => x.id === id);
+    void runFallback(id, statusMap[id], s);
   } catch {
     /* 探测失败不弹错：卡片会显示离线与原因 */
   } finally {
@@ -107,22 +122,46 @@ function headPill(s, st) {
   return el('span', { class: 'pill off', text: '离线' });
 }
 
+/**
+ * Rust 判某条线路「不通」时，借 WebView 的 fetch 再复核一次：它走的网络栈
+ * 不一定被「本地网络」权限拦。只补判「通」、不改本来就通的结果，60 秒内复用。
+ */
+async function runFallback(id, st, s) {
+  if (!st || !s) return;
+  const jobs = [
+    ['lan', s.lanUrl, st.lanOk],
+    ['wan', s.wanUrl, st.wanOk],
+  ].filter(([kind, url, ok]) => kind && url && !ok);
+  if (!jobs.length) return;
+  const key = `${id}:${st.channel}:${st.lanNote}:${st.wanNote}`;
+  const fresh = (fallbackProbes[id]?.at ?? 0) + FALLBACK_TTL_MS > Date.now();
+  if (fresh && fallbackProbes[id]?.sig === key) return;
+  if (fallbackPending.has(key)) return;
+  fallbackPending.add(key);
+  try {
+    const results = await Promise.all(jobs.map(async ([kind, url]) =>
+      [kind, await webviewProbe(`${url.replace(/\/$/, '')}/?pocket-check=1`)]));
+    const entry = { sig: key, at: Date.now() };
+    for (const [kind, r] of results) if (r.ok) entry[kind] = r;
+    fallbackProbes[id] = entry;
+    render();
+  } finally {
+    fallbackPending.delete(key);
+  }
+}
+
 /** 一行线路：探测中 / x ms / 不通 · 原因。原因必须写出来，否则用户不知道去查什么。 */
 function lineRow(label, url, ms, ok, note, busy) {
   if (!url) return null;
   // 地址和延迟分两列：公网地址很长（https://d0438e6bf4e.dsh-pocket.chonghuo.vip:8443），
   // 拼成一行时会被省略号截断在「…」处，把后面的「198 ms」整个吃掉——
   // 看起来像公网没探测到结果。现在只让地址省略，延迟列固定可见。
-  const tail = busy ? '探测中…' : ok ? `${ms} ms` : '不通';
-  const detail = [url, note].filter(Boolean).join(' · ');
+  // 文本与增量更新共用 lineCells，避免合并时再次写飘。
+  const c = lineCells({ url, ms, ok, note }, busy);
   return el('div', { class: 'line' },
     el('dt', { text: label }),
-    el('dd', { class: 'line-url', title: detail, text: url }),
-    el('dd', {
-      class: ok || busy ? 'line-tail' : 'line-tail bad',
-      title: note || '',
-      text: tail,
-    }),
+    el('dd', { class: 'line-url', title: c.urlTitle, text: c.urlText }),
+    el('dd', { class: c.tailClass, title: c.tailTitle, text: c.tailText }),
   );
 }
 
@@ -161,6 +200,8 @@ function syncLanCapable(kind = 'unknown') {
   // 清掉回切冷却、作废「没 Wi-Fi」缓存，并在 1 秒内立刻重探一轮。
   // 改前这里只更新一个布尔值，真正的重连要等下一个轮询周期（最长 320 秒）。
   // 没有 await：探测失败也不该挡住界面刷新。
+  // 网络环境变了：旧的 WebView 复核结果必须作废，否则换网后还挂着上一张网的「通」。
+  fallbackProbes = {};
   invoke('notify_network_changed', { reason: `webview:${kind}` }).catch(() => {});
   invoke('set_lan_capable', { capable })
     .then(() => refresh())
@@ -230,7 +271,7 @@ function cardSig(s) {
 
 /** 把最新状态刷进已有的卡片节点，不新建节点、不重建列表。 */
 function updateCard(cache, s) {
-  const st = statusMap[s.id];
+  const st = effectiveStatus(statusMap[s.id], fallbackProbes[s.id]);
   const busy = Boolean(probing[s.id]);
   const c = conn[s.id];
   const connecting = Boolean(c && !c.error && !c.done);
@@ -253,13 +294,15 @@ function updateCard(cache, s) {
       lineRow(r.label, r.url, r.ms, r.ok, r.note, busy)));
   } else {
     wanted.forEach((r, i) => {
-      const dd = cache.lines.children[i].lastElementChild;
-      const tail = busy ? '探测中…' : r.ok ? `${r.ms} ms` : `不通${r.note ? ` · ${r.note}` : ''}`;
-      const text = `${r.url}  ·  ${tail}`;
-      if (dd.textContent !== text) dd.textContent = text;
-      if (dd.title !== r.url) dd.title = r.url;
-      const ddCls = r.ok || busy ? '' : 'bad';
-      if (dd.className !== ddCls) dd.className = ddCls;
+      const c = lineCells(r, busy);
+      const row = cache.lines.children[i];
+      const urlDd = row.children[1];
+      const tailDd = row.children[2];
+      if (urlDd.textContent !== c.urlText) urlDd.textContent = c.urlText;
+      if (urlDd.title !== c.urlTitle) urlDd.title = c.urlTitle;
+      if (tailDd.textContent !== c.tailText) tailDd.textContent = c.tailText;
+      if (tailDd.title !== c.tailTitle) tailDd.title = c.tailTitle;
+      if (tailDd.className !== c.tailClass) tailDd.className = c.tailClass;
     });
   }
 
@@ -628,6 +671,7 @@ if (window.__TAURI__?.event) {
   window.__TAURI__.event.listen('pocket://status', (e) => {
     statusMap = e.payload ?? {};
     render();
+    kickFallback();
   });
   // 连接过程的每一步（探测内网 / 内网不通 / 探测公网 / 正在打开）
   window.__TAURI__.event.listen('pocket://progress', (e) => {

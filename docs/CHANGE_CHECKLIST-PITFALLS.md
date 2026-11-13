@@ -110,6 +110,13 @@
 - **判据**：`dsh plugin list` 里的 dsh-pocket 版本没变。
 - **姿势**：按发版流程四步走；改 `lib/**` 也要重装插件并重启宿主。
 
+### §4.4 桌面 App 卡片判「离线」，点「打开」却能进页面
+
+- **现象**：macOS App 里某台内网电脑显示 `不通 · 网络不可达（多半不在同一个 Wi-Fi）`，但同局域网手机能连、点「打开」也能进页面。
+- **根因**：macOS「本地网络」隐私权限拦下 App 主进程里 Rust `ureq` 的裸 socket（connect 到 192.168.1.x 直接拿到 `No route to host`），而 WKWebView 网络子进程不受影响。App 的 `Info.plist` 缺 `NSLocalNetworkUsageDescription`，授权弹窗无处可弹、策略按拒绝处理。
+- **判据**：`lsof` 高频采样 App 主进程零个到目标私网 IP 的 socket；命令行 `curl` / `ureq` 复现探测却 200；系统日志出现 `com.apple.networkextension: LocalNetwork: found bundle id com.yekz.dshpocket`；`plutil -p ...Info.plist` 无 `NSLocalNetworkUsageDescription`。
+- **姿势**：① `app/src-tauri/Info.plist` 写 `NSLocalNetworkUsageDescription`，`npm run mac` 重建重装、首次启动点「允许本地网络」（Tauri 2 自动 merge 同目录 Info.plist）；② 前端用 WebView `no-cors` fetch 复核 Rust 判不通的线路（`app/src/probe-fallback.js`），即使权限被拒也不误报离线；③ 顺手统一 `probe_now` 用 `lan_capable_now`、修正 `probe_detail` 注释里 204 的漂移。
+
 ## §5 测试与文档
 
 ### §5.1 测试里用 `fetch` 发不出自定义 `Host`
@@ -132,3 +139,10 @@
 - **根因**：`lib/index.js` 的注释停留在 `service` 加重试循环之前；实现早已改成顺延。
 - **判据**：读 `lib/service.mjs` `startProxy()` 的重试循环。
 - **姿势**：注释与行为不符时先改注释（铁律 §1.7）；排障以 `status.proxyPort` 为准。
+
+### §5.4 卡片上看不到探测结果（ms / 不通 · 原因）
+
+- **现象**：`npm run check` 全绿，但 App 里线路行只显示一长串 URL，看不到 `6 ms` 或 `不通 · 原因`；首次渲染正常、状态广播后就没了。
+- **根因**：`app/src/main.js` 的 `lineRow`（首次渲染）与 `updateCard`（增量更新）各写了一套文本算法。某次合并把增量分支改成 `dd.textContent = \`${r.url}  ·  ${tail}\``、并把 `dd.className` 清成 `''` / `'bad'`——URL 挤进结果列、`.line-tail` 类丢失（`app/src/style.css:140` 靠这个类保证结果列不被省略）。
+- **判据**：`test/line-cells.test.js` 的源码守卫用例；界面上「地址」「结果」两列必须始终分离。
+- **姿势**：三列文本只由 `app/src/line-cells.js` 的 `lineCells()` 产出，`lineRow` 与增量更新都调它（SSOT，铁律 §1.3）；改渲染别在两处各写一遍算法。

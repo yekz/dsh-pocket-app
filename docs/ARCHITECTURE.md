@@ -85,6 +85,8 @@
 
 Tauri 壳：`src-tauri/` 是 Rust 配置与权限，`dist/` 是构建产物（不入库）。壳不改网页逻辑，网页仍由 dsh web 提供。
 
+`src-tauri/src/lib.rs` 的后台轮询用 Rust `ureq` 探线路；macOS 上该裸 socket 可能被「本地网络」权限拦下，而 WKWebView 网络栈不受影响。因此 `src/probe-fallback.js` 在 Rust 判不通时用 WebView 的 `no-cors` fetch 复核并叠加到卡片状态（见 PITFALLS §4.4），`src-tauri/Info.plist` 提供 `NSLocalNetworkUsageDescription` 让系统能弹授权。
+
 ## 4. 关键链路
 
 **局域网**：手机 → `http://<局域网IP>:3081` → proxy 判 Host 为私网 → 要局域网密码（可关）→ 反代到 `127.0.0.1:3080`。页面 HTML 被注入 mobile 适配、SSE 合流、通知脚本。

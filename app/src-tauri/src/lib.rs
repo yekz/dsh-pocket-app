@@ -478,9 +478,10 @@ fn probe_timeout_for(base: &str) -> u64 {
 /// 探一个入口：返回 (是否通, 耗时 ms, HTTP 状态码, 不通的原因)。
 pub fn probe_detail(base: &str) -> (bool, u64, u16, String) {
     let started = std::time::Instant::now();
-    // `?pocket-check=1` 是代理专门留的廉价探针：鉴权通过后直接回 204 空体，
-    // 不转发上游、不返回首页 HTML。改前探的是 `GET /`，每次都要代理把上游的
-    // 几百 KB 页面整个搬一遍——我们只想知道「通没通」，不需要页面内容。
+    // `?pocket-check=1` 是代理专门留的廉价探针：不转发上游、不返回首页大 HTML。
+    // 带对的 ?token= 时回 204 空体；不带 token 时落到密码验证页（实测 200）。
+    // 只要拿到 <500 的状态码就说明线路通，不依赖具体是 200 还是 204。
+    // 改前探的是 `GET /`，每次都要代理把上游几百 KB 页面整个搬一遍。
     //
     // 不带 token 时这个请求不会走进「密码尝试」计数（服务端只在带 ?token= 时才记一次），
     // 所以后台探测不会把用户的 IP 探进限流锁定里。
@@ -1705,7 +1706,9 @@ fn probe_now(app: AppHandle, state: tauri::State<Shared>, id: String) -> Result<
             .cloned()
             .ok_or_else(|| "电脑不存在".to_string())?
     };
-    let lan_capable = state.lock().unwrap().lan_capable;
+    // 与看门狗 / connect 保持一致：界面说没 Wi-Fi 也只信 capability_ttl 这么久，
+    // 过期后仍要真探一次。改前这里读原始布尔，手动「重新探测」在省电期内会一直跳过内网。
+    let lan_capable = lan_capable_now(&state.lock().unwrap());
     let ls = LineStatus::probe_server(&server, lan_capable);
     {
         let mut st = state.lock().unwrap();
