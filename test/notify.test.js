@@ -290,6 +290,19 @@ test('注入脚本：带判重标记、拉本地端点、只在新通知时弹',
   assert.match(script, /primed/, '首帧不弹历史通知');
 });
 
+test('注入脚本：Android App 里优先走原生 PocketNotify 桥', async () => {
+  const script = notifyScript();
+  // Android WebView 没有 Web Notification API，页面那条腿在 App 内恒哑，
+  // 唯一能弹的是 MainActivity 注入的原生桥 —— 不认它就等于 App 里一条通知都出不来。
+  assert.match(script, /self\.PocketNotify/, '探测原生通知桥');
+  assert.match(script, /b\.post\(/, '有桥时用原生桥弹');
+  assert.match(script, /b\.requestPermission\(\)/, '权限走原生请求');
+  // 桥的 permission() 是同步字符串，要能直接当四种状态用
+  assert.match(script, /typeof v==='string'\?v:'unsupported'/, '桥的权限值直接透出');
+  // 有桥时不必注册 Service Worker（那是浏览器腿的事）
+  assert.match(script, /if\(bridge\(\)\)return;/, '有桥就不折腾 Service Worker');
+});
+
 // ---------- 代理层：通知端点是本地短路、不转发上游，且和页面走同一套访问密码 ----------
 
 test('代理：通知端点在本地短路（不转发上游），且受访问密码保护', async () => {

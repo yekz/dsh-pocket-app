@@ -13,10 +13,13 @@
  *     默认 $HOME/.dsh/pocket-app.keystore + pocketdev，不随仓库走）。
  *  2. release buildType 使用该签名，并放行明文 http（局域网入口是 http://）。
  *  3. res/values/ic_launcher_background.xml 底色改成图标奶油色 #F2F3EE。
- *  4. AndroidManifest.xml 补局域网 / 网络状态权限（Android 17 起必需）。
+ *  4. AndroidManifest.xml 补局域网 / 网络状态权限（Android 17 起必需）与通知权限
+ *     POST_NOTIFICATIONS（Android 13 起必需，不声明就永远拿不到通知权限）。
  *  5. MainActivity.kt 整文件覆写：局域网权限请求 + 横屏模式（强制方向、桌面 UA、
- *     PocketOrientation JS 桥）。同一份内容也在 gen/ 里的实体文件中。
- *  6. proguard-dshpocket.pro：保住横屏 JS 桥的 @JavascriptInterface 方法不被 R8 删改。
+ *     PocketOrientation JS 桥）+ 通知通道与 PocketNotify JS 桥。
+ *     同一份内容也在 gen/ 里的实体文件中。
+ *  6. proguard-dshpocket.pro：保住横屏 / 通知 JS 桥的 @JavascriptInterface 方法不被 R8 删改。
+ *  7. res/drawable/ic_pocket_notify.xml：通知栏小图标（纯白铃铛剪影）。
  */
 import { existsSync, readFileSync, writeFileSync, mkdirSync } from 'node:fs';
 import { dirname, join } from 'node:path';
@@ -126,7 +129,50 @@ if (existsSync(manifestPath)) {
     );
     console.log(`[patch-android] AndroidManifest 已声明 ${perm}`);
   }
+
+  // Android 13（API 33）起通知是运行时权限：清单里不声明 POST_NOTIFICATIONS，
+  // 系统连「要不要允许通知」这个框都不会给，请求直接返回拒绝 ——
+  // 表现就是「任务通知一条都不弹」。声明了才有申请的机会。
+  if (!manifest.includes('android.permission.POST_NOTIFICATIONS')) {
+    manifest = manifest.replace(
+      '    <uses-permission android:name="android.permission.CAMERA" />',
+      '    <uses-permission android:name="android.permission.CAMERA" />\n' +
+        '    <!-- Android 13+：不声明就永远拿不到通知权限，任务通知一条都弹不出来 -->\n' +
+        '    <uses-permission android:name="android.permission.POST_NOTIFICATIONS" />',
+    );
+    console.log('[patch-android] AndroidManifest 已声明 POST_NOTIFICATIONS');
+  } else {
+    console.log('[patch-android] AndroidManifest 已声明 POST_NOTIFICATIONS');
+  }
   writeFileSync(manifestPath, manifest);
+}
+
+// ---------- 通知栏小图标 ----------
+// 系统只取 alpha 通道上色（颜色由 fillColor 决定、实际只用剪影），
+// 所以必须是一条纯白单色 path；放 mipmap 里那个彩色启动图标当 smallIcon 会糊成一团。
+const drawableDir = join(genDir, 'src', 'main', 'res', 'drawable');
+if (existsSync(join(genDir, 'src', 'main', 'res'))) {
+  mkdirSync(drawableDir, { recursive: true });
+  const notifyIconPath = join(drawableDir, 'ic_pocket_notify.xml');
+  const notifyIcon = `<?xml version="1.0" encoding="utf-8"?>
+<!-- 通知栏小图标：必须是纯白剪影（系统只取 alpha 通道上色），这里画一个铃铛 -->
+<vector xmlns:android="http://schemas.android.com/apk/res/android"
+    android:width="24dp"
+    android:height="24dp"
+    android:viewportWidth="24"
+    android:viewportHeight="24">
+    <path
+        android:fillColor="#FFFFFFFF"
+        android:pathData="M12,2c-0.83,0 -1.5,0.67 -1.5,1.5v1.02C7.7,5.24 6,7.72 6,10.5v4.2l-1.5,1.8v1h15v-1l-1.5,-1.8v-4.2c0,-2.78 -1.7,-5.26 -4.5,-5.98V3.5C13.5,2.67 12.83,2 12,2zM12,22c1.1,0 2,-0.9 2,-2h-4C10,21.1 10.9,22 12,22z" />
+</vector>
+`;
+  const currentIcon = existsSync(notifyIconPath) ? readFileSync(notifyIconPath, 'utf8') : '';
+  if (currentIcon !== notifyIcon) {
+    writeFileSync(notifyIconPath, notifyIcon);
+    console.log('[patch-android] 已写通知栏小图标 ic_pocket_notify.xml');
+  } else {
+    console.log('[patch-android] 通知栏小图标已是目标状态');
+  }
 }
 
 const mainActivityPath = join(genDir, 'src', 'main', 'java', 'com', 'yekz', 'dshpocket', 'MainActivity.kt');
@@ -135,18 +181,27 @@ if (existsSync(dirname(mainActivityPath))) {
   // 改这个文件里的 Kotlin 时，务必同时改下面的模板，否则下次 init + patch 会冲掉。
   const activity = `package com.yekz.dshpocket
 
+import android.Manifest
+import android.app.NotificationChannel
+import android.app.NotificationManager
+import android.app.PendingIntent
+import android.content.Intent
 import android.content.pm.ActivityInfo
 import android.content.pm.PackageManager
 import android.os.Build
 import android.os.Bundle
+import android.provider.Settings
 import android.webkit.JavascriptInterface
 import android.webkit.WebView
 import androidx.activity.enableEdgeToEdge
 import androidx.core.app.ActivityCompat
+import androidx.core.app.NotificationCompat
+import androidx.core.app.NotificationManagerCompat
 import androidx.core.content.ContextCompat
 import androidx.core.view.WindowCompat
 import androidx.core.view.WindowInsetsCompat
 import androidx.core.view.WindowInsetsControllerCompat
+import java.util.concurrent.atomic.AtomicInteger
 
 class MainActivity : TauriActivity() {
   /**
@@ -157,6 +212,7 @@ class MainActivity : TauriActivity() {
   @Volatile private var landscapeMode: Boolean? = null
   private var webView: WebView? = null
   private var defaultUserAgent: String? = null
+  private val notifyId = AtomicInteger(1000)
 
   override fun onCreate(savedInstanceState: Bundle?) {
     enableEdgeToEdge()
@@ -165,6 +221,7 @@ class MainActivity : TauriActivity() {
     landscapeMode = if (prefs.contains(KEY_LANDSCAPE)) prefs.getBoolean(KEY_LANDSCAPE, false) else null
     applyOrientation()
     applyImmersive(landscapeMode == true)
+    createNotifyChannel()
     requestLocalNetworkPermission()
   }
 
@@ -188,6 +245,17 @@ class MainActivity : TauriActivity() {
     if (webView == null) window.decorView.post { findWebView(window.decorView)?.let { bindWebView(it) } }
   }
 
+  /**
+   * wry 的 onPause 会调 mWebView.onPause()，那会把 WebView 的 JS 定时器一起停掉。
+   * 停掉之后页面里那个 4 秒一次的轮询就不跑了，任务跑完也弹不出通知 ——
+   * 而「App 在后台时收到通知」恰恰是唯一有意义的时候。
+   * 所以这里在父类暂停之后把定时器再开回来：页面继续轮询，原生桥继续投递。
+   */
+  override fun onPause() {
+    super.onPause()
+    webView?.resumeTimers()
+  }
+
   private fun bindWebView(view: WebView) {
     if (webView === view) return
     webView = view
@@ -200,6 +268,10 @@ class MainActivity : TauriActivity() {
     view.settings.loadWithOverviewMode = false
     applyUserAgent()
     view.addJavascriptInterface(OrientationBridge(), "PocketOrientation")
+    // Android WebView 没有 Web Notification API（没有 Notification 构造器、
+    // showNotification 也不弹系统通知），页面侧那条腿在 App 里必然是哑的。
+    // 注入脚本探测到这个桥时改走它，通知才有地方弹。
+    view.addJavascriptInterface(NotifyBridge(), "PocketNotify")
   }
 
   /** 深度优先找第一个 WebView（Tauri 的 RustWebView 继承自 android.webkit.WebView）。 */
@@ -294,6 +366,127 @@ class MainActivity : TauriActivity() {
   }
 
   /**
+   * 暴露给注入脚本的通知桥（window.PocketNotify）。
+   * 注入脚本按「页面有没有 Notification API」优先，其次才用这个桥；
+   * Android WebView 里前者恒为 null，所以 App 内的通知实际全走这里。
+   *
+   * 只负责「弹一条系统通知」这一件事：通知内容由服务端 session/event 生成，
+   * 页面侧照旧轮询 dsh-pocket 的通知端点，桥只做最后一步投递。
+   */
+  inner class NotifyBridge {
+    /** 'granted' | 'denied' | 'default' | 'unsupported' */
+    @JavascriptInterface
+    fun permission(): String {
+      if (!notificationsUsable()) {
+        // 13 以前没有运行时权限，这里只可能是「系统里整体关掉了通知」
+        if (Build.VERSION.SDK_INT < 33) return "denied"
+        val asked = getSharedPreferences(PREFS, MODE_PRIVATE).getBoolean(KEY_NOTIFY_ASKED, false)
+        return if (asked) "denied" else "default"
+      }
+      return "granted"
+    }
+
+    /** 弹一次系统权限框。Android 的对话框是异步的，JS 侧拿不到回调，只能之后轮询 permission()。 */
+    @JavascriptInterface
+    fun requestPermission() {
+      runOnUiThread {
+        if (notificationsUsable()) return@runOnUiThread
+        val prefs = getSharedPreferences(PREFS, MODE_PRIVATE)
+        val asked = prefs.getBoolean(KEY_NOTIFY_ASKED, false)
+        val permissionGranted = Build.VERSION.SDK_INT < 33 || ContextCompat.checkSelfPermission(
+          this@MainActivity, Manifest.permission.POST_NOTIFICATIONS,
+        ) == PackageManager.PERMISSION_GRANTED
+        // 权限拿到了 / 已经被拒过一次 —— 这两种情况 Android 都不会再弹框，
+        // 只能把用户送到系统的应用通知设置里自己开，不然点了按钮毫无反应。
+        if (Build.VERSION.SDK_INT < 33 || permissionGranted || asked) {
+          openNotificationSettings()
+          return@runOnUiThread
+        }
+        prefs.edit().putBoolean(KEY_NOTIFY_ASKED, true).apply()
+        ActivityCompat.requestPermissions(
+          this@MainActivity, arrayOf(Manifest.permission.POST_NOTIFICATIONS), NOTIFY_REQUEST,
+        )
+      }
+    }
+
+    /** 真正弹通知。返回是否投递成功，脚本据此判断要不要再退回别的通道。 */
+    @JavascriptInterface
+    fun post(title: String, body: String): Boolean {
+      if (!notificationsUsable()) return false
+      return try {
+        createNotifyChannel()
+        val intent = Intent(this@MainActivity, MainActivity::class.java).apply {
+          flags = Intent.FLAG_ACTIVITY_SINGLE_TOP or Intent.FLAG_ACTIVITY_CLEAR_TOP
+        }
+        val pending = PendingIntent.getActivity(
+          this@MainActivity, 0, intent,
+          PendingIntent.FLAG_UPDATE_CURRENT or PendingIntent.FLAG_IMMUTABLE,
+        )
+        val n = NotificationCompat.Builder(this@MainActivity, CHANNEL_ID)
+          .setSmallIcon(R.drawable.ic_pocket_notify)
+          .setContentTitle(title.ifBlank { "DSH Pocket" })
+          .setContentText(body)
+          .setStyle(NotificationCompat.BigTextStyle().bigText(body))
+          .setAutoCancel(true)
+          .setPriority(NotificationCompat.PRIORITY_HIGH)
+          .setContentIntent(pending)
+          .build()
+        NotificationManagerCompat.from(this@MainActivity).notify(notifyId.incrementAndGet(), n)
+        true
+      } catch (e: Throwable) {
+        false
+      }
+    }
+  }
+
+  /** 有权限 + 用户在系统里没整体关掉通知，才是真能弹。 */
+  private fun notificationsUsable(): Boolean {
+    if (Build.VERSION.SDK_INT >= 33) {
+      val granted = ContextCompat.checkSelfPermission(
+        this, Manifest.permission.POST_NOTIFICATIONS,
+      ) == PackageManager.PERMISSION_GRANTED
+      if (!granted) return false
+    }
+    return NotificationManagerCompat.from(this).areNotificationsEnabled()
+  }
+
+  /**
+   * 跳到系统的「本应用通知设置」。Android 的权限框一旦被拒就不再弹，
+   * 之后想开只能由用户自己去系统里点——没有这条路，设置页那个按钮就是个死按钮。
+   */
+  private fun openNotificationSettings() {
+    try {
+      val intent = if (Build.VERSION.SDK_INT >= 26) {
+        Intent(Settings.ACTION_APP_NOTIFICATION_SETTINGS)
+          .putExtra(Settings.EXTRA_APP_PACKAGE, packageName)
+      } else {
+        Intent(Settings.ACTION_APPLICATION_DETAILS_SETTINGS)
+          .setData(android.net.Uri.parse("package:" + packageName))
+      }
+      intent.addFlags(Intent.FLAG_ACTIVITY_NEW_TASK)
+      startActivity(intent)
+    } catch (e: Throwable) {
+      try {
+        startActivity(
+          Intent(Settings.ACTION_APPLICATION_DETAILS_SETTINGS)
+            .setData(android.net.Uri.parse("package:" + packageName))
+            .addFlags(Intent.FLAG_ACTIVITY_NEW_TASK),
+        )
+      } catch (ignored: Throwable) {
+      }
+    }
+  }
+
+  private fun createNotifyChannel() {
+    if (Build.VERSION.SDK_INT < 26) return
+    val mgr = getSystemService(NotificationManager::class.java) ?: return
+    if (mgr.getNotificationChannel(CHANNEL_ID) != null) return
+    val channel = NotificationChannel(CHANNEL_ID, CHANNEL_NAME, NotificationManager.IMPORTANCE_HIGH)
+    channel.description = CHANNEL_DESC
+    mgr.createNotificationChannel(channel)
+  }
+
+  /**
    * Android 17（API 37）起，targetSdk >= 37 的应用默认访问不了局域网：
    * 探测 192.168.x.x、连内网 DSH 都会被系统静默拦掉，而走公网隧道却正常。
    * 这里在启动时向用户要一次权限；拒绝的话应用仍能用公网地址。
@@ -309,8 +502,13 @@ class MainActivity : TauriActivity() {
 
   private companion object {
     const val LOCAL_NETWORK_REQUEST = 4801
+    const val NOTIFY_REQUEST = 4802
     const val PREFS = "dsh_pocket"
     const val KEY_LANDSCAPE = "landscape"
+    const val KEY_NOTIFY_ASKED = "notify_asked"
+    const val CHANNEL_ID = "dsh_pocket_task"
+    const val CHANNEL_NAME = "任务通知"
+    const val CHANNEL_DESC = "Agent 完成任务、任务失败终止、或等你回答时提醒"
     // 不含 Android / Mobile：远程 DSH 据此按桌面浏览器出电脑版布局
     const val DESKTOP_UA = "Mozilla/5.0 (Windows NT 10.0; Win64; x64) AppleWebKit/537.36 (KHTML, like Gecko) Chrome/120.0.0.0 Safari/537.36"
   }
@@ -333,6 +531,11 @@ const proguardPath = join(genDir, 'proguard-dshpocket.pro');
 // 写法照抄 Tauri 自动生成的 proguard-wry.pro 里保 Ipc 桥那一段（同项目 R8 已验证有效）。
 const proguard = `# dsh-pocket 横屏模式：保住 PocketOrientation 这个 JS 桥（R8 会裁 @JavascriptInterface 方法）
 -keep class com.yekz.dshpocket.MainActivity$OrientationBridge {
+  public <init>(...);
+  @android.webkit.JavascriptInterface public <methods>;
+}
+# dsh-pocket 任务通知：保住 PocketNotify 这个 JS 桥
+-keep class com.yekz.dshpocket.MainActivity$NotifyBridge {
   public <init>(...);
   @android.webkit.JavascriptInterface public <methods>;
 }

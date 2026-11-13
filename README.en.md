@@ -119,9 +119,12 @@ The delivery channel adapts so it only interrupts you when it should:
 
 - **Page in the foreground**: nothing pops (you're already looking at it)
 - **Page in the background with notification permission granted**: the page raises a notification itself; tap it to return to DSH
+- **Inside the Android app**: the app's own native notification (in the status bar; tap to return to the app). Android's system WebView has no Web Notification API, so the page route cannot work there — the app wires up a separate native channel
 - **No page watching at all** (phone locked, browser closed): your **computer** raises a system notification — macOS Notification Center, Linux via `notify-send`
 
 > **On a phone, grant permission once** via the "Allow notifications" button in Settings. Browsers only expose the Notification API in a **secure context**: `localhost` and the public tunnel (https) qualify; a plain **LAN http address does not** — in that case delivery falls back to the computer's system notification, which is what makes "get notified while the phone is locked" work over direct LAN access.
+>
+> **The Android app also needs one grant** (same button in Settings): notifications are a runtime permission since Android 13. If you denied it once by accident, the system will never prompt again — the button then takes you straight to the app's notification settings.
 >
 > Notification bodies carry the **session title** and the failure reason so you can tell at a glance what finished. Subagent turns stay quiet; only the main session notifies.
 
