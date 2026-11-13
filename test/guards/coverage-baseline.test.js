@@ -14,7 +14,7 @@ test('覆盖率基线三项都是 0–100 的百分数', () => {
     const value = baseline[key];
     assert.equal(typeof value, 'number', `基线缺 ${key}`);
     assert.ok(value > 0 && value <= 100, `基线 ${key} 越界：${value}`);
-    assert.equal(Math.round(value * 100), value * 100, `基线 ${key} 最多两位小数：${value}`);
+    assert.equal(Number(value.toFixed(2)), value, `基线 ${key} 最多两位小数：${value}`);
   }
 });
 
