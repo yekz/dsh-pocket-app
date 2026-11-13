@@ -88,3 +88,18 @@ test('待办状态只允许四种，且不出现「已完成」', () => {
   }
   assert.deepEqual(bad, [], `非法待办状态：\n${bad.join('\n')}`);
 });
+
+test('每条待办都写清判据，日期是 YYYY-MM-DD', () => {
+  const src = readFileSync(join(root, 'docs', '待办.md'), 'utf8');
+  const bad = [];
+  for (const line of src.split('\n')) {
+    if (!line.startsWith('|')) continue;
+    const cells = line.split('|').map((c) => c.trim());
+    // 列：空 | 添加时间 | 状态 | 待办 | 说明 | 空
+    const added = cells[1];
+    if (!added || /^-+$/.test(added) || added === '添加时间') continue;
+    if (!/^\d{4}-\d{2}-\d{2}$/.test(added)) bad.push(`日期格式 ${added}`);
+    if (!(cells[4] ?? '').includes('判据')) bad.push(`缺判据：${cells[3]?.slice(0, 40)}`);
+  }
+  assert.deepEqual(bad, [], `待办行不合格（现象 + 定位 + 判据）：\n${bad.join('\n')}`);
+});

@@ -25,6 +25,7 @@
     "build:client": "node client/build.mjs",
     "test": "node --test --test-timeout=30000 \"test/*.test.js\" \"test/guards/*.test.js\"",
     "test:cov": "node --test --experimental-test-coverage --test-timeout=30000 \"test/*.test.js\" \"test/guards/*.test.js\"",
+    "test:cov:gate": "node tools/cov-baseline.mjs",
     "test:local": "node --test --test-timeout=300000 \"test/local/*.test.js\"",
     "check": "node tools/check.mjs && npm test",
     "release": "semantic-release"
