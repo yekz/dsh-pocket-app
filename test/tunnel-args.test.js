@@ -1,6 +1,11 @@
 // issue #78 回归：cloudflared 2026.x 把 `tunnel run` 子命令层级的 `--no-autoupdate` 删了，
 // 但该 flag 在全局位置（子命令之前）仍有效。这里用假 cloudflared 记录 argv，断言顺序。
 import { test } from 'node:test';
+
+// 假 cloudflared 是 POSIX 可执行脚本（#!/usr/bin/env node + 0755），Windows 上没有 sh，
+// spawn 直接 ENOENT。这四条用例验的是子进程拿到的 argv 与环境，在 Linux / macOS 上跑；
+// Windows 上显式跳过（报告里会显示 skip，不是静默转绿）。
+const spawnTest = process.platform === 'win32' ? test.skip : test;
 import assert from 'node:assert/strict';
 import { writeFile, readFile, mkdtemp, rm } from 'node:fs/promises';
 import { tmpdir } from 'node:os';
@@ -66,7 +71,7 @@ function withEnv(env, fn) {
   });
 }
 
-test('issue #78: 快速隧道 --no-autoupdate 在全局位置（argv[0]）', async () => {
+spawnTest('issue #78: 快速隧道 --no-autoupdate 在全局位置（argv[0]）', async () => {
   const { bin, record, dir } = await makeFakeCloudflared();
   try {
     await withFakeBin(bin, async () => {
@@ -84,7 +89,7 @@ test('issue #78: 快速隧道 --no-autoupdate 在全局位置（argv[0]）', asy
   }
 });
 
-test('issue #78: 命名隧道 --no-autoupdate 在全局位置（argv[0]，含 run）', async () => {
+spawnTest('issue #78: 命名隧道 --no-autoupdate 在全局位置（argv[0]，含 run）', async () => {
   const { bin, record, dir } = await makeFakeCloudflared();
   try {
     await withFakeBin(bin, async () => {
@@ -102,7 +107,7 @@ test('issue #78: 命名隧道 --no-autoupdate 在全局位置（argv[0]，含 ru
   }
 });
 
-test('issue #1033: 快速隧道不把本机代理 env 传给 cloudflared（避免 error 1033）', async () => {
+spawnTest('issue #1033: 快速隧道不把本机代理 env 传给 cloudflared（避免 error 1033）', async () => {
   const { bin, record, dir } = await makeFakeCloudflaredRecordEnv();
   try {
     await withFakeBin(bin, async () => {
@@ -121,7 +126,7 @@ test('issue #1033: 快速隧道不把本机代理 env 传给 cloudflared（避�
   }
 });
 
-test('issue #1033: 命名隧道同样不传代理 env，但保留 TUNNEL_TOKEN', async () => {
+spawnTest('issue #1033: 命名隧道同样不传代理 env，但保留 TUNNEL_TOKEN', async () => {
   const { bin, record, dir } = await makeFakeCloudflaredRecordEnv();
   try {
     await withFakeBin(bin, async () => {

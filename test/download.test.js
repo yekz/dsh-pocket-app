@@ -101,7 +101,11 @@ test('resolveCloudflared：手动放置的资产名文件也能命中缓存（is
   await fsp.rm(home, { recursive: true, force: true });
 });
 
-test('resolveCloudflared：Linux 上丢弃 Homebrew bottle 坏缓存（issue #22）', async () => {
+const linuxOnly = process.platform === 'linux' ? test : test.skip;
+
+// 这条验的是 Linux Homebrew bottle 的特殊缓存路径；非 Linux 上 resolveCloudflared 走别的分支，
+// 会真的去下载 cloudflared（30s 超时后仍红），所以只在本平台跑。
+linuxOnly('resolveCloudflared：Linux 上丢弃 Homebrew bottle 坏缓存（issue #22）', async () => {
   const fsp = await import('node:fs/promises');
   const os = await import('node:os');
   const path = await import('node:path');
