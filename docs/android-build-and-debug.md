@@ -117,6 +117,26 @@ keystore 不进仓库，所以每台机器各有一把钥匙 —— 换一台机
 做法：所有打包机器共用同一份 keystore 文件（拷到 `~/.dsh/pocket-app.keystore`，或设 `POCKET_KEYSTORE` 指过去）；
 若基线已经分叉且拿不到旧钥匙，只能先卸载重装一次，把手机上的签名基线换成新钥匙（会清掉已配置的电脑连接）。
 
+### 6. 权限没进安装包：脚本打印「已声明」但清单里什么都没有
+
+现象：手机上网页能打开（公网隧道正常），App 里内网地址永远「不通」；通知一条也不弹。
+Android 17（API 37）起 `targetSdk >= 37` 默认**禁止访问局域网**，必须声明
+`android.permission.ACCESS_LOCAL_NETWORK` 并在运行时请求；通知则是 Android 13+ 的
+`POST_NOTIFICATIONS`。两条都不声明时，系统连权限框都不会给，请求直接判拒。
+
+判据：
+
+```powershell
+& "$env:ANDROID_HOME\build-tools\<版本>\aapt.exe" dump permissions dist\dsh-pocket-android-arm64.apk
+```
+
+只看到 `INTERNET`（外加自造的 `DYNAMIC_RECEIVER_NOT_EXPORTED_PERMISSION`）就是没进包。
+
+根因在 `tools/patch-android-gradle.mjs`：它按 `<uses-permission android:name="android.permission.CAMERA" />`
+那行做 `replace` 插入权限，而 Tauri 生成的清单里**根本没有 CAMERA 行**，`replace` 找不到锚点
+就静默什么都不做，脚本却照样打印「已声明」。现在锚点改成必有的 `INTERNET` 行，并且写完回读、
+缺一条就抛错 —— 这个脚本最危险的失败模式是「打印成功但什么都没改」。
+
 ## 三、每进程必设的环境变量
 
 User 级环境变量不会被新起的 pwsh 继承，打包脚本里必须显式注入：
