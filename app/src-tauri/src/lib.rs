@@ -186,7 +186,22 @@ fn lan_capable_now(st: &AppState) -> bool {
     }
 }
 
-/// 网络环境真的变了之后要做的统一动作：把「等下一轮」的成本清零。
+/// 内网连续失败该记多少次：只有真探过才算失败。
+///
+/// `probe_server` 在「判定没 Wi-Fi」时整个跳过内网探测，`lan_ok` 恒为 false；
+/// 把它当失败会让 streak 一路涨到 5，`capability_ttl` 锁死在 300 秒，
+/// 回到 Wi-Fi 后最长 5 分钟仍显示「内网不通」。跳过就保持原值。
+fn next_lan_fail_streak(prev: u32, lan_ok: bool, lan_probed: bool) -> u32 {
+    if lan_ok {
+        0
+    } else if lan_probed {
+        prev.saturating_add(1)
+    } else {
+        prev
+    }
+}
+
+
 ///
 /// 这是「切网慢」的核心修复。改前全靠 10 秒轮询 + 连续两轮判定 + 90 秒冷却，
 /// Wi-Fi↔蜂窝 一次切换要几十秒才反映到界面上。现在事件一到就：
@@ -1004,7 +1019,10 @@ fn open_view(app: &AppHandle, shared: &Shared, id: &str, channel: &str, url: &st
                     });
                     false
                 },
-            );
+            )
+            // document start 就补内建，比 on_page_load 的 eval 更早，
+            // 页面自己的模块在建对象时拿到的一定是补好的版本。
+            .initialization_script(POLYFILL_JS);
             match window.add_child(builder, LogicalPosition::new(0.0, 0.0), LogicalSize::new(size.width, size.height)) {
                 Ok(view) => {
                     // 分屏期间新建的页面：`enter_split` 会**预先**把 label 写进 split 表，
@@ -1515,16 +1533,19 @@ fn spawn_watcher(app: AppHandle, shared: Shared) {
                         mem.ok = false;
                         mem.fail_streak = mem.fail_streak.saturating_add(1);
                     }
-                    if ls.lan_ok {
-                        st.lan_fail_streak = 0;
-                    } else if !servers
+                    // 只有真的探过内网，失败才算数：判定「没 Wi-Fi」时 probe_server 直接
+                    // 跳过内网探测、lan_ok 恒 false，把它记成失败会让 streak 一路涨到 5，
+                    // capability_ttl 锁死在 300s —— 回家后最长 5 分钟内网仍显示不通。
+                    let has_lan_url = servers
                         .iter()
                         .find(|s| &s.id == id)
-                        .map(|s| s.lan_url.trim().is_empty())
-                        .unwrap_or(true)
-                    {
-                        st.lan_fail_streak = st.lan_fail_streak.saturating_add(1);
-                    }
+                        .map(|s| !s.lan_url.trim().is_empty())
+                        .unwrap_or(false);
+                    st.lan_fail_streak = next_lan_fail_streak(
+                        st.lan_fail_streak,
+                        ls.lan_ok,
+                        lan_capable && has_lan_url,
+                    );
                 }
                 // 连续三轮内网都不通，就承认「现在没 Wi-Fi」：进入 CAPABILITY_TTL 的
                 // 省电逻辑（每 25–300s 才再试一次），不再每轮白付一次内网超时。
@@ -2036,6 +2057,11 @@ stroke-width=\"1.7\" stroke-linecap=\"round\" stroke-linejoin=\"round\"><circle 
         .replace("__ORIGIN__", &serde_json::to_string(&gear_href).unwrap_or_else(|_| "\"\"".into()))
 }
 
+/// 老 WebView 的 ECMAScript 补丁：MuMu 等模拟器内置的 Android System WebView 只有
+/// Chromium 110，缺 `Promise.withResolvers`（119 才有）。DSH 前端点会话时正好用它，
+/// 于是抛 TypeError、会话点不开。这里在每次页面加载后补上，缺什么补什么。
+const POLYFILL_JS: &str = include_str!("webview-polyfill.js");
+
 /// 注入到远程页面的脚本（webview.eval 直接执行，所以这里就是普通 JS，不是字符串字面量）。
 const INJECT_JS: &str = r#"
 (function () {
@@ -2180,21 +2206,33 @@ const INJECT_JS: &str = r#"
     }
     return false;
   }
+  // 右侧栏此刻是不是展开的。窄屏下右栏是官方**浮层**形态：浮层开着的时候
+  // frame 上的 data-rightbar-collapsed 仍然是 "true"、右栏列宽仍然是 0
+  // （真机实测），拿它俩判开合会永远判成「关着」，于是每次都去点「打开」——
+  // 表现就是按钮只能展开、收起按了没反应。真信号只有浮层自己的
+  // data-sidebar-right-open，全屏形态再算上 data-rightbar-fullscreen。
+  function rightbarOpen() {
+    var panel = document.querySelector('[data-sidebar-right-panel]');
+    if (panel && panel.hasAttribute('data-sidebar-right-open')) return true;
+    var frame = document.querySelector('[data-mobile-nav="frame"]');
+    if (frame && frame.hasAttribute('data-rightbar-fullscreen')) return true;
+    var col = document.querySelector('[data-rightbar-col]');
+    if (col && col.getBoundingClientRect().width > 4) return true;
+    return false;
+  }
   var rb = document.getElementById('__pocket_right');
   if (rb) rb.addEventListener('click', function (ev) {
     ev.preventDefault();
-    // 判开合只看 frame 上的 data-rightbar-collapsed（实测它一定跟着状态走）。
-    // 之前用右栏宽度判断，遇到取不到 [data-rightbar-col] 的页面就恒为「关着」，
-    // 于是每次点都去点「打开」——表现就是只能开、不能关。
-    var frame = document.querySelector('[data-mobile-nav="frame"]') || document.querySelector('[data-rightbar-col]') && document.querySelector('[data-rightbar-col]').closest('[class*="_frame"]') || document.body;
-    var collapsed = frame && frame.hasAttribute ? frame.getAttribute('data-rightbar-collapsed') !== null : true;
-    var col = document.querySelector('[data-rightbar-col]');
-    if (col && col.getBoundingClientRect().width > 4) collapsed = false;
-    if (collapsed) {
-      if (!clickLabel(['打开右侧边栏', '展开右侧栏'])) clickLabel(['收起右侧边栏', '收起右侧栏']);
-    } else {
-      // 展开时「收起右侧边栏」是唯一可见的那颗；先点它，失败才退到「打开」当开关用。
-      if (!clickLabel(['收起右侧边栏', '收起右侧栏'])) clickLabel(['打开右侧边栏', '展开右侧栏']);
+    if (rightbarOpen()) {
+      // 收起必须点官方那颗「收起右侧边栏」：它同时撤销浮层标记和列折叠。
+      // 拿「打开」当开关用不行——浮层标记会留下，面板继续全屏盖着会话页。
+      if (!clickLabel(['收起右侧边栏', '收起右侧栏'])) {
+        // 兜底：它结构上就是个遮罩，Esc 是这类浮层的通用关闭手势。
+        document.dispatchEvent(new KeyboardEvent('keydown', { key: 'Escape', code: 'Escape', bubbles: true }));
+      }
+    } else if (!clickLabel(['打开右侧边栏', '展开右侧栏'])) {
+      // 打开那颗没找到时，仍试一次收起那颗：有的布局只有一颗开关按钮。
+      clickLabel(['收起右侧边栏', '收起右侧栏']);
     }
   });
 
@@ -2270,6 +2308,12 @@ body{padding-bottom:calc(40px + env(safe-area-inset-bottom,0px)) !important;box-
 #__pocket_bar .gear{flex:0 0 auto;display:inline-flex;align-items:center;justify-content:center;width:var(--bar-hit);height:var(--bar-hit);border-radius:10px;border:0;background:none;padding:0;color:var(--bar-dim);text-decoration:none;cursor:pointer;-webkit-tap-highlight-color:transparent;transition:background .12s ease,color .12s ease}
 #__pocket_bar .gear:active{background:var(--bar-wash);color:var(--bar-clay)}
 @media (hover:hover){#__pocket_bar .gear:hover{background:var(--bar-current);color:var(--bar-ink)}}
+
+/* 左上角那颗是 DSH 自带的侧边栏开关，位置压在系统状态栏底下（真机 y≈11px）：
+   手指够不到，还一直挡着会话标题。底栏最左已经有同功能入口（更顺拇指、永远够得着），
+   手机端就把这颗藏掉。抽屉里那颗（_sidebarCol 内的 toggle）是抽屉自己的关闭按钮，
+   不能连带藏；桌面窗口也还要用它开关侧栏，所以按 data-pocket-desktop 排除出去。 */
+html:not([data-pocket-desktop]) [data-mobile-nav="frame"] > [class*="_leadingSeat"]{display:none!important}
 
 /* ---------- 横屏：没有底栏，左右两条竖栏 ---------- */
 html[data-pocket-land="1"] [data-sidebar-mask],html[data-pocket-land="1"] [class*="_drawerMask"],html[data-pocket-land="1"] [class*="_mask"][class*="PIRFFq"],html[data-pocket-land="1"] [class*="scrim"],html[data-pocket-land="1"] [class*="backdrop"]{display:none!important;backdrop-filter:none!important;-webkit-backdrop-filter:none!important;background:transparent!important}
@@ -2444,6 +2488,8 @@ pub fn run() {
             }
             let app = webview.app_handle().clone();
             let shared = app.state::<Shared>().inner().clone();
+            // 先补内建、再画底栏：顺序不能反，底栏脚本本身也可能用到新内建。
+            let _ = webview.eval(POLYFILL_JS);
             inject_bar(&app, &shared, webview);
         })
         .on_window_event(|window, event| {
@@ -2510,6 +2556,29 @@ mod tests {
         }
     }
 
+    // 内网 streak 只统计真探过的失败：
+    // 判定「没 Wi-Fi」时探测被跳过，如果照样累加，streak 会涨到 5，
+    // capability_ttl 锁死 300 秒，回到 Wi-Fi 后最长 5 分钟仍显示「内网不通」。
+    #[test]
+    fn skipped_lan_probe_does_not_count_as_failure() {
+        assert_eq!(next_lan_fail_streak(0, false, false), 0);
+        assert_eq!(next_lan_fail_streak(2, false, false), 2);
+        assert_eq!(next_lan_fail_streak(4, false, false), 4);
+    }
+
+    #[test]
+    fn probed_lan_failure_increments_streak() {
+        assert_eq!(next_lan_fail_streak(0, false, true), 1);
+        assert_eq!(next_lan_fail_streak(2, false, true), 3);
+        assert_eq!(next_lan_fail_streak(u32::MAX, false, true), u32::MAX);
+    }
+
+    #[test]
+    fn successful_lan_probe_resets_streak() {
+        assert_eq!(next_lan_fail_streak(5, true, true), 0);
+        assert_eq!(next_lan_fail_streak(3, true, false), 0);
+    }
+
     // 断线/重启恢复（issue：关掉或重启 dsh web 后 pocket 静默死亡）：
     // 看门狗探到「active 线路 offline→online」跃变时，用带 PIN 的 entry_url
     // 重新导航一次，就能重新种下登录 cookie、把僵死的页面救回来。
@@ -2566,6 +2635,35 @@ mod tests {
         let mut cur = HashMap::new();
         cur.insert("s1".to_string(), status(false, true));
         assert_eq!(recovery_target(Some(false), &Some(("s1".into(), "lan".into())), &cur, &[server()]), None);
+    }
+
+    /// 底栏「右侧栏」按钮按 frame 的 `data-rightbar-collapsed` 判开合 —— 在窄屏上
+    /// 这是个假信号：右栏此时是官方**浮层**，浮层开着时那条属性仍然是 `true`，
+    /// 于是每次都判成「关着」去点「打开」，用户看到的就是按了没反应。
+    /// 真信号只有浮层自己的 `data-sidebar-right-open`（外加全屏形态）。
+    #[test]
+    fn rightbar_toggle_reads_overlay_markers() {
+        assert!(
+            INJECT_JS.contains("data-sidebar-right-open"),
+            "底栏右侧栏按钮必须认浮层标记 data-sidebar-right-open，否则窄屏下永远判成关着"
+        );
+        assert!(
+            INJECT_JS.contains("data-rightbar-fullscreen"),
+            "全屏形态（data-rightbar-fullscreen）也要算作已展开"
+        );
+    }
+
+    /// 手机左上角那颗 DSH 自带侧栏按钮压在状态栏下面（y≈11px）点不到，还会挡标题；
+    /// 底栏最左已经有同功能入口，所以只在手机端藏掉 leadingSeat 那一颗。
+    /// 桌面窗口还要用它，抽屉里那颗（_sidebarCol 内）是抽屉自己的关闭按钮，都不能动。
+    #[test]
+    fn leading_seat_toggle_hidden_on_mobile_only() {
+        let rule = r#":not([data-pocket-desktop]) [data-mobile-nav="frame"] > [class*="_leadingSeat"]"#;
+        assert!(BAR_CSS.contains(rule), "手机端要藏掉 leadingSeat 里的侧栏按钮，且不能连带桌面端一起藏");
+        assert!(
+            !BAR_CSS.contains(r#"[class*="_sidebarCol"] [class*="_toggle"]"#),
+            "抽屉里那颗 sideBar toggle 是抽屉自己的关闭按钮，不能一起藏"
+        );
     }
 
     #[test]
