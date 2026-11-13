@@ -83,6 +83,9 @@
       <div class="row"><button id="scanCancel" class="btn text">取消</button><button id="pasteOk" class="btn primary">用这段配置</button></div>
     </dialog>
   </div>
+  <!-- 分屏时每两个原生子 webview 之间留一条缝，把手画在主窗口本地页面上：
+       子页面之间的 DOM 事件互不连通，只有主窗口能收到连贯的拖动事件。 -->
+  <div id="splitHandles" aria-hidden="true"></div>
   <script type="module" src="/src/main.js"></script>
 </body>
 </html>

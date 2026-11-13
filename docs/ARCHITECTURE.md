@@ -56,6 +56,7 @@
 | `relay-protocol.mjs` | 帧格式（9 字节头、8MB 上限、TYPE 编号） | 不放连接管理 |
 | `relay-headers.mjs` | relay 上下游头清洗与 `isSafePath` | 不决定鉴权 |
 | `sse-mux.mjs` | 把页面 N 条 EventSource 合成 1 条 WS；订阅/退订/转发 | 不改事件内容 |
+| `poller.mjs` | 页面轮询的唯一调度器（`self.__dshPocketPoll(ms, fn)`）：单定时器、上一轮没回来就跳过、超时 abort、页面隐藏时降频 | 不认识业务；不决定探测谁 |
 | `notify.mjs` | 监听宿主 session 事件；页面轮询队列 + 本机系统通知；互斥规则 | 不发 Web Push |
 | `settings.mjs` | `settings.json` 的读写与默认值；密码自定义开关等 | 不做网络 IO |
 | `pin.mjs` | PIN 生成（16 位、31 字符表、CSPRNG） | 不校验用户输入 |
@@ -87,6 +88,8 @@ Tauri 壳：`src-tauri/` 是 Rust 配置与权限，`dist/` 是构建产物（�
 
 `src-tauri/src/lib.rs` 的后台轮询用 Rust `ureq` 探线路；macOS 上该裸 socket 可能被「本地网络」权限拦下，而 WKWebView 网络栈不受影响。因此 `src/probe-fallback.js` 在 Rust 判不通时用 WebView 的 `no-cors` fetch 复核并叠加到卡片状态（见 PITFALLS §4.4），`src-tauri/Info.plist` 提供 `NSLocalNetworkUsageDescription` 让系统能弹授权。
 
+桌面端「一键分屏」把每台电脑各放进一个原生子 webview，Rust 是布局的唯一真源：`AppState.split_edges` 存归一化边界（窗口缩放自动保比例），`pocket://split-layout` 把 `labels/edges/gap/minCell` 广播给主窗口本地页面。相邻格子之间留 `SPLIT_GAP` 的缝露出主窗口，缝里画拖动把手——子 webview 的 DOM 事件互不连通，只有主窗口能收到连贯的拖动。`src/split-layout.js` 只做像素↔归一化换算与本地钳制，最终钳制和重排仍由 `split_resize` 命令在 Rust 侧完成。
+
 ## 4. 关键链路
 
 **局域网**：手机 → `http://<局域网IP>:3081` → proxy 判 Host 为私网 → 要局域网密码（可关）→ 反代到 `127.0.0.1:3080`。页面 HTML 被注入 mobile 适配、SSE 合流、通知脚本。
@@ -113,6 +116,7 @@ Tauri 壳：`src-tauri/` 是 Rust 配置与权限，`dist/` 是构建产物（�
 | 失败限流参数 | `lib/proxy.mjs` `DEFAULT_RATE_LIMIT` | 单 IP + 全局两层 |
 | 通知端点 | `lib/notify.mjs` `NOTIFY_PATH` | 代理与注入脚本都引用它 |
 | SSE 合流端点 | `lib/sse-mux.mjs` `SSE_MUX_PATH` | 注入脚本用 JSON 拼入 |
+| 页面轮询节拍 / 超时 / 隐藏降频 | `lib/poller.mjs` `pollerBody()` 里的 `TICK` / `TIMEOUT` / `HIDDEN_FACTOR` | 通知与恢复脚本只声明自己的间隔，不自建定时器 |
 | RPC 通道与端点表 | `client/api.js` `POCKET_RPC_CHANNEL` / `POCKET_ENDPOINTS` | `lib/web-rpc.js` 复用（跨层例外） |
 | relay 帧格式 | `lib/relay-protocol.mjs` `HEADER_LEN` / `MAX_FRAME_BYTES` / `TYPE` | `server/relay.mjs`、`lib/relay-client.mjs` 引用 |
 | relay 端口 8790 / 8791 | `server/README.md`（部署契约） | 代码里不写死，由 env/systemd 给 |

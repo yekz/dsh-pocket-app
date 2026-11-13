@@ -87,6 +87,13 @@
 - **判据**：看 `notify` 日志里选的通道；http 页面显示权限 denied。
 - **姿势**：不要用「有页面在轮询」当「能弹通知」的判据；按 `lib/notify.mjs` 的 `PAGE_ALIVE_TTL_MS` 规则改。
 
+### §3.3 手机发烫、偶发整页与底栏点了没反应
+
+- **现象**：App 挂着不用也发热耗电；用久了整页发卡，底栏按钮点了完全没响应。
+- **根因**：三条独立浪费叠在一起。① `app/src-tauri/src/lib.rs` 的 `spawn_watcher` 每秒建一次 UDP socket 采网络指纹，而且 `paused` 判断在采指纹之后——App 在后台仍一天约 8.6 万次，CPU 与射频一直醒着。② `lib/notify.mjs` 4 秒、`lib/recovery.mjs` 5 秒各起一条 `setInterval`，都没有 in-flight 保护与超时：链路一抖就堆积挂起请求，占满 WebView 同域约 6 条 HTTP/1.1 连接，页面自己的 `/api/*` 与 SSE 开始排队。③ 底栏 `backdrop-filter:blur(10px)` 铺在 94% 不透明的背景上，视觉收益接近零，流式输出时每帧全宽重算，低端机把合成线程打满 → 底栏点击无响应。
+- **判据**：`adb shell top -H -p <pid>` 空闲时应接近 0%；`chrome://inspect` 录一次流式回复看每帧 Composite/Paint；Network 里同域出现 6 条 pending 请求即②。
+- **姿势**：轮询一律走 `lib/poller.mjs` 的 `self.__dshPocketPoll(ms, fn)`——单定时器、上一轮没回来就跳过、超时 abort、隐藏降频；注入顺序它必须排最前（`lib/proxy.mjs` 的 `POLLER_SHIM`）。网络指纹按 `NET_FP_INTERVAL` 节流，且 `paused` 要在采指纹之前判。底栏这类常驻浮层不要用 ``backdrop-filter``，用不透明背景。`test/guards/inject-polling.test.js` 守这三条。
+
 ## §4 发版与 App
 
 ### §4.1 mac 与 android 同时打包，Gradle 报 `app-metadata.properties` 不存在

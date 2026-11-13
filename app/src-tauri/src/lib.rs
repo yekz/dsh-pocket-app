@@ -30,6 +30,11 @@ const CONNECT_DEADLINE_MS: u64 = 5000;
 /// 逐步拉到 320s。改之前不管通不通都是死板的 10s，一条失效的公网线一天要白打
 /// 8640 次请求、烧 7 小时的无谓超时等待。
 const MAX_BACKOFF: u32 = 5;
+/// 网线指纹（建一个 UDP socket 探出口 IP）的采集间隔。
+///
+/// 判「换网」必须主动探，但每秒一次在手机上等于让 CPU 与射频一直醒着：后台时
+/// 一天约 8.6 万次 socket 创建，是发烫的主要来源。5 秒对切 Wi-Fi / 切蜂窝仍然够快。
+const NET_FP_INTERVAL: Duration = Duration::from_secs(5);
 /// 桌面端最多同时保留几个「电脑页面」webview。
 ///
 /// 改之前是「每台电脑 × 每条线」各一个且永不销毁：3 台双线机器 = 6 个常驻 WebView，
@@ -44,6 +49,15 @@ const MAX_POCKET_VIEWS: usize = 2;
 /// 超出的电脑不参与本次分屏，用户可以关掉几台再加。
 #[cfg(desktop)]
 const SPLIT_MAX: usize = 6;
+/// 分屏相邻两格之间留出的可见缝（逻辑像素）。
+///
+/// 每个格子是一个原生子 webview，盖在主窗口的本地页面之上；DOM 事件没法跨格子传，
+/// 所以把拖动用的分割条放在这条缝里——那里露出的正是有 Tauri IPC 的本地页面。
+#[cfg(desktop)]
+const SPLIT_GAP: f64 = 10.0;
+/// 拖动时每格的最小宽度（逻辑像素），除以窗口宽得到归一化最小占比。
+#[cfg(desktop)]
+const SPLIT_MIN_CELL_PX: f64 = 120.0;
 /// 自动回切需要连续几次探测结果一致才动手（防抖）。
 /// 改之前一次探测抖动就整页 navigate，内网时通时不通时会每 10 秒重载一次。
 const SWITCH_STREAK: u32 = 2;
@@ -235,6 +249,11 @@ fn net_fingerprint() -> Option<String> {
     sock.local_addr().ok().map(|a| a.ip().to_string())
 }
 
+/// 距离上次采集是否已到节流间隔（见 [`NET_FP_INTERVAL`]）。
+fn net_fp_due(elapsed: Duration) -> bool {
+    elapsed >= NET_FP_INTERVAL
+}
+
 /// 一条线最近一次探测结论 + 连续失败次数，用来算轮询退避。
 #[derive(Clone, Debug, Default)]
 struct ProbeMemory {
@@ -289,6 +308,8 @@ pub(crate) struct AppState {
     /// 单屏模型下 `hide_views` 会把别的全藏起来、`MAX_POCKET_VIEWS` 还会销毁超出上限的
     /// 页面；分屏要 N 台同时活着并各自占一块区域，所以这两条规则在分屏期间都必须让路。
     split: Vec<String>,
+    /// N 格之间的 N-1 条边界，归一化到 0..1。窗口 resize 时按比例自动保形。
+    split_edges: Vec<f64>,
 }
 
 impl Default for AppState {
@@ -308,6 +329,7 @@ impl Default for AppState {
             net_rev: 0,
             view_lru: Vec::new(),
             split: Vec::new(),
+            split_edges: Vec::new(),
         }
     }
 }
@@ -759,20 +781,138 @@ fn touch_view_lru(app: &AppHandle, shared: &Shared, label: &str) {
     }
 }
 
-/// 把 `labels` 这些页面按顺序横向等分窗口，并全部显示出来。
+/// N 格等分时的 N-1 条边界（0..1）。新开分屏、状态对不上时都用它复位。
+#[cfg(any(desktop, test))]
+fn normalize_edges(n: usize) -> Vec<f64> {
+    if n <= 1 {
+        return Vec::new();
+    }
+    (1..n).map(|i| i as f64 / n as f64).collect()
+}
+
+/// 边界必须严格递增、有限、且正好是 `n-1` 条；否则回到等分，别让旧状态把布局带歪。
+#[cfg(any(desktop, test))]
+fn effective_split_edges(edges: &[f64], n: usize) -> Vec<f64> {
+    let want = n.saturating_sub(1);
+    let valid = edges.len() == want
+        && edges.iter().all(|e| e.is_finite() && *e > 0.0 && *e < 1.0)
+        && edges.windows(2).all(|w| w[0] < w[1]);
+    if valid {
+        edges.to_vec()
+    } else {
+        normalize_edges(n)
+    }
+}
+
+/// 拖动第 `index` 条边界：左右两格都不能窄于 `min_fraction`。
+#[cfg(any(desktop, test))]
+fn clamp_edge(edges: &[f64], index: usize, value: f64, min_fraction: f64) -> f64 {
+    if index >= edges.len() {
+        return value;
+    }
+    if !value.is_finite() {
+        return edges[index];
+    }
+    let lo = (if index == 0 { 0.0 } else { edges[index - 1] }) + min_fraction;
+    let hi = (if index + 1 == edges.len() { 1.0 } else { edges[index + 1] }) - min_fraction;
+    if lo > hi {
+        return edges[index];
+    }
+    value.clamp(lo, hi)
+}
+
+/// 按归一化边界把 `width` 切成 N 个 `(x, y, w, h)`；每条边界从相邻两格各扣 `gap/2`，
+/// 露出一条能放分割条的缝。最后一格吃掉右边余数，极窄窗口下每格仍至少 1px 且不越界。
+#[cfg(any(desktop, test))]
+fn split_bounds(width: f64, height: f64, edges: &[f64], gap: f64) -> Vec<(f64, f64, f64, f64)> {
+    let half = gap / 2.0;
+    let mut marks = Vec::with_capacity(edges.len() + 2);
+    marks.push(0.0);
+    marks.extend(edges.iter().map(|e| e * width));
+    marks.push(width);
+    let last = marks.len() - 2;
+    (0..=last)
+        .map(|i| {
+            let left_pad = if i == 0 { 0.0 } else { half };
+            let right_pad = if i == last { 0.0 } else { half };
+            let mut x = marks[i] + left_pad;
+            if i == last {
+                x = x.min((width - 1.0).max(0.0));
+            }
+            let end = marks[i + 1] - right_pad;
+            let w = if i == last {
+                (end - x).min(width - x).max(1.0)
+            } else {
+                (end - x).max(1.0)
+            };
+            (x, 0.0, w, height)
+        })
+        .collect()
+}
+
+/// 删掉第 `drop_index` 格后，剩余格按原比例重新铺满 0..1，返回新的 n-2 条边界。
+#[cfg(any(desktop, test))]
+fn drop_split_cell(edges: &[f64], drop_index: usize, n: usize) -> Vec<f64> {
+    if n <= 2 {
+        return Vec::new();
+    }
+    let eff = effective_split_edges(edges, n);
+    let mut marks = Vec::with_capacity(n + 1);
+    marks.push(0.0);
+    marks.extend(eff.iter().copied());
+    marks.push(1.0);
+    let mut widths: Vec<f64> = (0..n).map(|i| (marks[i + 1] - marks[i]).max(0.0)).collect();
+    if drop_index < widths.len() {
+        widths.remove(drop_index);
+    }
+    let total: f64 = widths.iter().sum();
+    let unit = 1.0 / widths.len() as f64;
+    let mut out = Vec::with_capacity(widths.len().saturating_sub(1));
+    let mut acc = 0.0;
+    for w in widths.iter().take(widths.len().saturating_sub(1)) {
+        acc += if total > 0.0 { w / total } else { unit };
+        out.push(acc);
+    }
+    out
+}
+
+/// 窗口尺寸变化时重排，并把最新布局广播给前端重画分割条。
+#[cfg(desktop)]
+fn relayout_split(app: &AppHandle, shared: &Shared) -> Result<(), String> {
+    let (labels, edges) = {
+        let st = shared.lock().unwrap();
+        (st.split.clone(), st.split_edges.clone())
+    };
+    if labels.is_empty() {
+        return Ok(());
+    }
+    let edges = effective_split_edges(&edges, labels.len());
+    set_split_bounds(app, &labels, &edges)?;
+    let _ = app.emit("pocket://split-layout", split_layout_payload(&labels, &edges));
+    Ok(())
+}
+
+/// 所有改布局的地方都广播这一个格式：labels 决定格数、edges 决定比例，
+/// gap/minCell 由 Rust 常量下发，前端不再抄一份数字。
+#[cfg(desktop)]
+fn split_layout_payload(labels: &[String], edges: &[f64]) -> serde_json::Value {
+    serde_json::json!({
+        "labels": labels,
+        "edges": effective_split_edges(edges, labels.len()),
+        "gap": SPLIT_GAP,
+        "minCell": SPLIT_MIN_CELL_PX
+    })
+}
+
+/// 把 `labels` 按 `edges`（归一化）横铺窗口，边界处留出 `SPLIT_GAP` 的缝放分割条。
 ///
-/// 这是「一键分屏」的排版核心。单屏时每个 webview 都是铺满整个窗口的；
-/// 分屏时改成 `窗口宽 / N`，从 0 起依次排开。
-///
-/// 几处必须算清楚的地方：
 /// - **必须用逻辑像素**：`add_child` / `set_bounds` 接受 `Position`/`Size` 枚举，
 ///   混用物理像素在高 DPI 屏上会让第 2 格起的位置偏掉（每格偏 1.25 倍）。
-/// - **最后一件吃掉余数**：宽度取整会剩下 1–2 px，均匀摊给每格反而让格子之间出现
-///   1px 的缝（看起来像没对齐）；把余数全给最后一格，视觉上是一条干净的竖线。
+/// - **最后一格吃掉余数**：避免累加浮点误差在右边留下 1–2px 的缝。
 /// - **尺寸变了要重排**：窗口 resize / 换显示器改 DPI 都会让旧布局失效，
-///   所以 `set_split_bounds` 单独抽出来，由 window resize 监听反复调用。
+///   由 `relayout_split` 反复调用本函数；edges 是归一化的，缩放后比例不变。
 #[cfg(desktop)]
-fn set_split_bounds(app: &AppHandle, labels: &[String]) -> Result<(), String> {
+fn set_split_bounds(app: &AppHandle, labels: &[String], edges: &[f64]) -> Result<(), String> {
     if labels.is_empty() {
         return Ok(());
     }
@@ -785,21 +925,17 @@ fn set_split_bounds(app: &AppHandle, labels: &[String]) -> Result<(), String> {
         .inner_size()
         .map(|s| s.to_logical::<f64>(scale))
         .unwrap_or(LogicalSize::new(1024.0, 768.0));
-    let n = labels.len() as f64;
-    // 单格宽度：向下取整到 0.5px 以内，避免累加浮点误差
-    let cell = (size.width / n * 2.0).floor() / 2.0;
-    for (i, label) in labels.iter().enumerate() {
+    let cells = split_bounds(
+        size.width,
+        size.height,
+        &effective_split_edges(edges, labels.len()),
+        SPLIT_GAP,
+    );
+    for (label, (x, y, w, h)) in labels.iter().zip(cells) {
         let Some(view) = app.get_webview(label) else { continue };
-        let x = cell * i as f64;
-        // 最后一格补上取整余量，右边不留缝
-        let w = if i + 1 == labels.len() {
-            (size.width - x).max(1.0)
-        } else {
-            cell.max(1.0)
-        };
-        view.set_position(LogicalPosition::new(x, 0.0))
+        view.set_position(LogicalPosition::new(x, y))
             .map_err(|e| format!("分屏定位失败：{e}"))?;
-        view.set_size(LogicalSize::new(w, size.height))
+        view.set_size(LogicalSize::new(w, h))
             .map_err(|e| format!("分屏改尺寸失败：{e}"))?;
         let _ = view.show();
     }
@@ -811,8 +947,8 @@ fn set_split_bounds(app: &AppHandle, labels: &[String]) -> Result<(), String> {
 fn exit_split(app: &AppHandle, shared: &Shared) {
     let labels: Vec<String> = {
         let mut st = shared.lock().unwrap();
-        let old = std::mem::take(&mut st.split);
-        old
+        st.split_edges.clear();
+        std::mem::take(&mut st.split)
     };
     let window = app
         .get_window("main")
@@ -845,6 +981,7 @@ fn exit_split(app: &AppHandle, shared: &Shared) {
     // 只有真的退出了分屏才广播——否则每次点胶囊都会白推一条空事件。
     if !labels.is_empty() {
         let _ = app.emit("pocket://split", serde_json::json!({ "labels": Vec::<String>::new() }));
+        let _ = app.emit("pocket://split-layout", split_layout_payload(&[], &[]));
         // 退出分屏后，那些还活着的页面底栏要从「分屏瘦身形态」切回完整形态。
         refresh_bars(app, shared);
     }
@@ -862,16 +999,6 @@ fn refresh_bars(app: &AppHandle, shared: &Shared) {
             inject_bar(app, shared, &view);
         }
     }
-}
-
-/// 窗口尺寸变化时重排分屏（DPI 变化走的是同一个入口）。
-#[cfg(desktop)]
-fn relayout_split(app: &AppHandle, shared: &Shared) -> Result<(), String> {
-    let labels = shared.lock().unwrap().split.clone();
-    if labels.is_empty() {
-        return Ok(());
-    }
-    set_split_bounds(app, &labels)
 }
 
 /// 往某个页面上重画胶囊条（切过去之后「当前」高亮要跟上）。
@@ -1167,9 +1294,11 @@ fn enter_split(app: &AppHandle, shared: &Shared) -> Result<Vec<String>, String> 
         .iter()
         .map(|(id, ch, _)| view_label(id, ch))
         .collect();
+    let edges = normalize_edges(labels.len());
     {
         let mut st = shared.lock().unwrap();
         st.split = labels.clone();
+        st.split_edges = edges.clone();
     }
 
     for (id, ch, url) in &picked {
@@ -1180,11 +1309,12 @@ fn enter_split(app: &AppHandle, shared: &Shared) -> Result<Vec<String>, String> 
     }
 
     // 已经在内存里的页面不会走「新建后重排」那条分支，这里统一排一次
-    set_split_bounds(app, &labels)?;
+    set_split_bounds(app, &labels, &edges)?;
     // 已在内存里的页面也不会再触发 on_page_load，得主动把底栏切成分屏形态。
     // 新建的页面由 on_page_load → inject_bar 末尾的 __pocketSetSplit(true) 自己覆盖。
     refresh_bars(app, shared);
     let _ = app.emit("pocket://split", serde_json::json!({ "labels": labels }));
+    let _ = app.emit("pocket://split-layout", split_layout_payload(&labels, &edges));
     Ok(labels)
 }
 
@@ -1447,6 +1577,8 @@ fn spawn_watcher(app: AppHandle, shared: Shared) {
         let mut burst: Option<(Instant, u32)> = None;
         // 网络指纹基线：线程启动时先记一份，避免把「启动」当成「换网」
         let mut last_fp = net_fingerprint();
+        // 上一次采指纹的时刻：采一次要建 UDP socket，按 NET_FP_INTERVAL 节流
+        let mut last_fp_at = Instant::now();
         // 断线/重启恢复基线（线程本地，不进 AppState，免得前端读到脏值）：
         // `last_active_key` 是上一轮 active 的 (机器, 线路)，`last_online` 是那条线路当时是否在线。
         // 只在本轮确实探过 active 机器时更新；换机/换线时作废重建，避免误重载。
@@ -1456,29 +1588,37 @@ fn spawn_watcher(app: AppHandle, shared: Shared) {
             // 1 秒一跳：既能让「暂停/恢复」快速生效，也便于按台错峰。
             std::thread::sleep(Duration::from_secs(1));
 
-            // 系统级换网检测：出口源地址变了就当作「网换了」。不依赖任何原生回调，
-            // 手机切 Wi-Fi/蜂窝、桌面换网卡都能立刻发现（≤1 秒）。
-            let fp = net_fingerprint();
-            if fp != last_fp {
-                last_fp = fp;
-                mark_network_changed(&mut shared.lock().unwrap());
+            // App 在后台就整轮跳过。先判它，才不会在后台白付「建 socket 采指纹」的成本：
+            // 手机被切到后台时这一跳原本照样每秒建一次 UDP socket，一天约 8.6 万次，
+            // 直接把 CPU 与射频钉在高功率态（发烫的主因之一）。
+            // 回到前台时不用特殊处理：next_due 里的旧时间点早就在过去了，
+            // 下一跳会立刻把所有电脑判成「到点」。
+            let paused = shared.lock().unwrap().polling_paused;
+            if paused {
+                continue;
             }
 
-            let (servers, active, lan_capable, paused, net_rev) = {
+            // 系统级换网检测：出口源地址变了就当作「网换了」。不依赖任何原生回调，
+            // 手机切 Wi-Fi/蜂窝、桌面换网卡都能发现。采一次要建 UDP socket，
+            // 所以按 NET_FP_INTERVAL 节流——5 秒对切网仍然够快，也不再每秒唤醒一次射频。
+            if net_fp_due(last_fp_at.elapsed()) {
+                last_fp_at = Instant::now();
+                let fp = net_fingerprint();
+                if fp != last_fp {
+                    last_fp = fp;
+                    mark_network_changed(&mut shared.lock().unwrap());
+                }
+            }
+
+            let (servers, active, lan_capable, net_rev) = {
                 let st = shared.lock().unwrap();
                 (
                     st.servers.clone(),
                     st.active.clone(),
                     lan_capable_now(&st),
-                    st.polling_paused,
                     st.net_rev,
                 )
             };
-            // App 在后台就整轮跳过。回到前台时不用特殊处理：next_due 里的旧时间点
-            // 早就在过去了，下一跳会立刻把所有电脑判成「到点」。
-            if paused {
-                continue;
-            }
             // 网络变了：所有电脑立刻到点，并在 4 秒后补两次快速复探
             if net_rev != last_net_rev {
                 last_net_rev = net_rev;
@@ -1679,6 +1819,14 @@ fn delete_server(app: AppHandle, state: tauri::State<Shared>, id: String) -> Res
     // 删掉的电脑如果正占着一格分屏：把那格从分屏表里摘掉，剩下的重排，
     // 否则它会一直占着位置（页面还在，只是列表里已经没有它了）。
     let before = st.split.len();
+    let drop_index = st.split.iter().position(|l| l.starts_with(&format!("pocket-{id}-")));
+    #[cfg(desktop)]
+    if let Some(i) = drop_index {
+        // 按原有比例把剩下的格重新铺满，不把旧边界的绝对位置带歪。
+        st.split_edges = drop_split_cell(&st.split_edges, i, before);
+    }
+    #[cfg(not(desktop))]
+    let _ = drop_index;
     st.split.retain(|l| !l.starts_with(&format!("pocket-{id}-")));
     let split_changed = st.split.len() != before;
     let split_now = st.split.clone();
@@ -1688,12 +1836,14 @@ fn delete_server(app: AppHandle, state: tauri::State<Shared>, id: String) -> Res
     #[cfg(desktop)]
     if split_changed {
         let shared = state.inner().clone();
+        let edges = shared.lock().unwrap().split_edges.clone();
         if split_now.is_empty() {
             exit_split(&app, &shared);
-        } else if let Err(e) = set_split_bounds(&app, &split_now) {
+        } else if let Err(e) = set_split_bounds(&app, &split_now, &edges) {
             eprintln!("分屏重排失败：{e}");
         }
         let _ = app.emit("pocket://split", serde_json::json!({ "labels": split_now }));
+        let _ = app.emit("pocket://split-layout", split_layout_payload(&split_now, &edges));
     }
     Ok(servers)
 }
@@ -1887,6 +2037,60 @@ fn split_state(state: tauri::State<Shared>) -> Vec<String> {
     state.lock().unwrap().split.clone()
 }
 
+/// 前端首屏/重连时捞回完整布局：格数 + 归一化边界 + 常量，避免两套数字各写一份。
+#[cfg(desktop)]
+#[tauri::command]
+fn split_layout(state: tauri::State<Shared>) -> serde_json::Value {
+    let st = state.lock().unwrap();
+    split_layout_payload(&st.split, &st.split_edges)
+}
+
+#[cfg(desktop)]
+fn split_logical_width(app: &AppHandle) -> f64 {
+    let window = app
+        .get_window("main")
+        .or_else(|| app.windows().values().next().cloned());
+    let Some(window) = window else { return 1024.0 };
+    let scale = window.scale_factor().unwrap_or(1.0);
+    window
+        .inner_size()
+        .map(|s| s.to_logical::<f64>(scale).width)
+        .unwrap_or(1024.0)
+        .max(1.0)
+}
+
+/// 拖一条分割线：Rust 再钳一次最小格宽、写回状态、重排并广播，是布局的唯一真源。
+#[cfg(desktop)]
+#[tauri::command]
+fn split_resize(
+    app: AppHandle,
+    state: tauri::State<Shared>,
+    index: usize,
+    fraction: f64,
+) -> Result<serde_json::Value, String> {
+    let (labels, mut edges) = {
+        let st = state.lock().unwrap();
+        (st.split.clone(), st.split_edges.clone())
+    };
+    if labels.is_empty() {
+        return Err("当前不在分屏".to_string());
+    }
+    edges = effective_split_edges(&edges, labels.len());
+    if index >= edges.len() {
+        return Ok(split_layout_payload(&labels, &edges));
+    }
+    let min_fraction = (SPLIT_MIN_CELL_PX / split_logical_width(&app)).min(0.45);
+    edges[index] = clamp_edge(&edges, index, fraction, min_fraction);
+    {
+        let mut st = state.lock().unwrap();
+        st.split_edges = edges.clone();
+    }
+    set_split_bounds(&app, &labels, &edges)?;
+    let payload = split_layout_payload(&labels, &edges);
+    let _ = app.emit("pocket://split-layout", payload.clone());
+    Ok(payload)
+}
+
 /// 移动端没有多 webview，分屏是空实现，仅为了让前端一套调用逻辑两端都能跑。
 #[cfg(mobile)]
 #[tauri::command]
@@ -1902,6 +2106,23 @@ fn split_exit(_app: AppHandle, _state: tauri::State<Shared>) {}
 #[tauri::command]
 fn split_state(_state: tauri::State<Shared>) -> Vec<String> {
     Vec::new()
+}
+
+#[cfg(mobile)]
+#[tauri::command]
+fn split_layout(_state: tauri::State<Shared>) -> serde_json::Value {
+    serde_json::json!({ "labels": Vec::<String>::new(), "edges": Vec::<f64>::new(), "gap": 0, "minCell": 0 })
+}
+
+#[cfg(mobile)]
+#[tauri::command]
+fn split_resize(
+    _app: AppHandle,
+    _state: tauri::State<Shared>,
+    _index: usize,
+    _fraction: f64,
+) -> Result<serde_json::Value, String> {
+    Err("手机上没有分屏".to_string())
 }
 
 /// 首屏画好之后再把主窗口亮出来。
@@ -2079,7 +2300,7 @@ const INJECT_JS: &str = r#"
   host.id = '__pocket_bar';
   host.style.cssText = 'position:fixed;z-index:2147483647;left:0;right:0;bottom:0;box-sizing:border-box;'
     + 'height:' + bar + ';padding:0 8px env(safe-area-inset-bottom,0px);display:flex;align-items:center;gap:6px;'
-    + 'background:__BG__;color:__FG__;border-top:1px solid __LINE__;backdrop-filter:blur(10px);'
+    + 'background:__BG__;color:__FG__;border-top:1px solid __LINE__;'
     + 'font:12px/1.3 -apple-system,BlinkMacSystemFont,"Segoe UI",system-ui,sans-serif';
   host.innerHTML = __HTML__;
   document.documentElement.appendChild(host);
@@ -2275,8 +2496,8 @@ const INJECT_JS: &str = r#"
 
 /// 底栏与页面布局的样式：整段序列化成 JS 字符串注入，因此这里可以正常换行、写引号。
 const BAR_CSS: &str = r#"
-#__pocket_bar{--bar-bg:rgba(240,238,230,.94);--bar-solid:#f0eee6;--bar-ink:#141413;--bar-dim:#6f6b62;--bar-line:#e2ddd0;--bar-lan:#3f7a5a;--bar-wan:#a06f2c;--bar-off:#a8493a;--bar-clay:#d97757;--bar-wash:rgba(217,119,87,.12);--bar-current:rgba(20,20,19,.05);--bar-rail:56px;--bar-hit:38px}
-@media (prefers-color-scheme:dark){#__pocket_bar{--bar-bg:rgba(38,38,36,.96);--bar-solid:#262624;--bar-ink:#f5f4ef;--bar-dim:#a9a69b;--bar-line:#3a3a36;--bar-lan:#7fb894;--bar-wan:#d9ac6d;--bar-off:#e0938a;--bar-clay:#e08a67;--bar-wash:rgba(224,138,103,.16);--bar-current:rgba(245,244,239,.07)}}
+#__pocket_bar{--bar-bg:#f0eee6;--bar-solid:#f0eee6;--bar-ink:#141413;--bar-dim:#6f6b62;--bar-line:#e2ddd0;--bar-lan:#3f7a5a;--bar-wan:#a06f2c;--bar-off:#a8493a;--bar-clay:#d97757;--bar-wash:rgba(217,119,87,.12);--bar-current:rgba(20,20,19,.05);--bar-rail:56px;--bar-hit:38px}
+@media (prefers-color-scheme:dark){#__pocket_bar{--bar-bg:#262624;--bar-solid:#262624;--bar-ink:#f5f4ef;--bar-dim:#a9a69b;--bar-line:#3a3a36;--bar-lan:#7fb894;--bar-wan:#d9ac6d;--bar-off:#e0938a;--bar-clay:#e08a67;--bar-wash:rgba(224,138,103,.16);--bar-current:rgba(245,244,239,.07)}}
 html,body{height:100% !important;overflow:hidden !important}
 body{padding-bottom:calc(40px + env(safe-area-inset-bottom,0px)) !important;box-sizing:border-box !important}
 #root{height:100% !important;max-height:100% !important;box-sizing:border-box !important}
@@ -2445,6 +2666,8 @@ pub fn run() {
             split_all,
             split_exit,
             split_state,
+            split_layout,
+            split_resize,
             probe_now,
             set_lan_capable,
             notify_network_changed,
@@ -2671,5 +2894,64 @@ mod tests {
         let mut cur = HashMap::new();
         cur.insert("s1".to_string(), status(true, false));
         assert_eq!(recovery_target(Some(false), &Some(("gone".into(), "lan".into())), &cur, &[server()]), None);
+    }
+
+    /// N 格分屏只有 N-1 条边界；边界数对不上时回到等分，别让旧状态把布局带歪。
+    #[test]
+    fn split_edges_are_normalized() {
+        assert_eq!(normalize_edges(0), Vec::<f64>::new());
+        assert_eq!(normalize_edges(1), Vec::<f64>::new());
+        assert_eq!(normalize_edges(4), vec![0.25, 0.5, 0.75]);
+        assert_eq!(effective_split_edges(&[0.2], 3), vec![1.0 / 3.0, 2.0 / 3.0]);
+    }
+
+    /// 拖动一条分割线不能把左右任意一格挤到小于最小宽度。
+    #[test]
+    fn split_edge_clamp_keeps_minimum_cell() {
+        let edges = [0.3, 0.6, 0.9];
+        assert!((clamp_edge(&edges, 1, 0.88, 0.12) - 0.78).abs() < 1e-9);
+        assert!((clamp_edge(&edges, 1, 0.32, 0.12) - 0.42).abs() < 1e-9);
+        assert!((clamp_edge(&[0.5], 0, -1.0, 0.12) - 0.12).abs() < 1e-9);
+        assert!((clamp_edge(&[0.5], 0, 2.0, 0.12) - 0.88).abs() < 1e-9);
+        assert_eq!(clamp_edge(&edges, 9, 0.7, 0.12), 0.7);
+        assert_eq!(clamp_edge(&[0.5], 0, f64::NAN, 0.9), 0.5);
+    }
+
+    /// 边界处留出的缝只从相邻两格各扣一半，最后一格吃掉右边余数。
+    #[test]
+    fn split_bounds_leave_gap_at_edges() {
+        let cells = split_bounds(1000.0, 800.0, &[0.25, 0.5, 0.75], 10.0);
+        assert_eq!(cells.len(), 4);
+        assert_eq!(cells[0], (0.0, 0.0, 245.0, 800.0));
+        assert_eq!(cells[1], (255.0, 0.0, 240.0, 800.0));
+        assert_eq!(cells[2], (505.0, 0.0, 240.0, 800.0));
+        assert_eq!(cells[3], (755.0, 0.0, 245.0, 800.0));
+    }
+
+    /// 窗口极窄时 GAP 不能把格子压成 0 或负数，也不能把最后一格推出窗外。
+    #[test]
+    fn split_bounds_never_shrink_below_one_pixel() {
+        let cells = split_bounds(20.0, 100.0, &[0.5], 25.0);
+        assert!(cells.iter().all(|c| c.2 >= 1.0));
+        let last = cells.last().unwrap();
+        assert!(last.0 + last.2 <= 20.0 + 1e-9);
+    }
+
+    /// 删掉中间一格后，剩下的格按原比例重新铺满，而不是留在旧的绝对位置。
+    #[test]
+    fn split_drop_cell_keeps_remaining_ratio() {
+        let kept = drop_split_cell(&[0.3, 0.7], 1, 3); // 30/40/30 → 50/50
+        assert_eq!(kept.len(), 1);
+        assert!((kept[0] - 0.5).abs() < 1e-9);
+        assert_eq!(drop_split_cell(&[0.5], 0, 2), Vec::<f64>::new());
+    }
+
+    #[test]
+    fn net_fingerprint_is_throttled() {
+        // 每秒采一次指纹在手机上等于持续唤醒射频，间隔必须真的生效。
+        assert!(!net_fp_due(Duration::from_millis(0)), "刚采过不能马上再采");
+        assert!(!net_fp_due(Duration::from_millis(4_999)), "不到 5 秒不能采");
+        assert!(net_fp_due(NET_FP_INTERVAL), "到 5 秒必须采");
+        assert!(net_fp_due(Duration::from_secs(30)), "超时很久必须采");
     }
 }

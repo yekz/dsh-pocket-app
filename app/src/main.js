@@ -5,6 +5,7 @@
 import { checkUpdate, downloadAndInstall, setUpdHandler, startAutoCheck } from './update.js';
 import { effectiveStatus, webviewProbe, FALLBACK_TTL_MS } from './probe-fallback.js';
 import { lineCells } from './line-cells.js';
+import { pixelToFraction, edgesToHandles, clampFraction } from './split-layout.js';
 
 const invoke = window.__TAURI__?.core?.invoke ?? (() => Promise.reject(new Error('不在 Tauri 里运行')));
 
@@ -400,6 +401,7 @@ async function toggleSplit() {
     if (splitLabels.length) {
       await invoke('split_exit');
       splitLabels = [];
+      applySplitLayout({ labels: [], edges: [] });
       setNote('');
     } else {
       if (!servers.length) { setNote('先添加一台电脑再分屏', true); return; }
@@ -430,6 +432,115 @@ function syncSplitBtn() {
     ? '回到单屏，只留当前这一台'
     : `把地址簿里的电脑横排铺开（最多 6 台）`;
 }
+
+/** 分屏布局由 Rust 广播（pocket://split-layout）：edges 是归一化边界，
+ *  gap / minCell 跟着包带来，前端不另写一份常量。 */
+let splitLayout = { labels: [], edges: [], gap: 10, minCell: 120 };
+let splitDrag = null;
+let splitResizeQueued = false;
+let splitResizeNext = null;
+
+/** 把手节点复用而不是重建：拖到一半重建会丢掉 pointer capture，手势就断了。 */
+function renderSplitHandles() {
+  const root = $('#splitHandles');
+  if (!root) return;
+  const { labels, edges, gap } = splitLayout;
+  const width = window.innerWidth;
+  const active = labels.length > 1 && edges.length === labels.length - 1;
+  root.classList.toggle('active', active);
+  root.style.setProperty('--split-gap', `${gap}px`);
+  const wanted = active ? edgesToHandles(edges, width) : [];
+  const handles = [...root.querySelectorAll('.split-handle')];
+  while (handles.length > wanted.length) handles.pop().remove();
+  while (handles.length < wanted.length) {
+    const h = el('div', { class: 'split-handle' });
+    h.addEventListener('pointerdown', onSplitHandleDown);
+    root.append(h);
+    handles.push(h);
+  }
+  handles.forEach((h, i) => {
+    h.dataset.index = String(wanted[i].index);
+    // 正在拖的那条把手以本地跟手位置为准：Rust 广播回来比 pointermove 慢一拍，
+    // 强行覆盖会让把手回跳。其余边界（含窗口 resize）仍以权威布局对齐。
+    if (splitDrag && wanted[i].index === splitDrag.index) return;
+    h.style.left = `${wanted[i].x}px`;
+  });
+}
+
+function applySplitLayout(payload) {
+  const labels = Array.isArray(payload?.labels) ? payload.labels : [];
+  const edges = Array.isArray(payload?.edges) ? payload.edges.filter(Number.isFinite) : [];
+  const gap = Number(payload?.gap) > 0 ? Number(payload.gap) : 10;
+  const minCell = Number(payload?.minCell) > 0 ? Number(payload.minCell) : 120;
+  splitLayout = { labels, edges, gap, minCell };
+  splitLabels = labels;
+  syncSplitBtn();
+  renderSplitHandles();
+}
+
+/** 首屏/重连时向 Rust 捞回权威布局（从远端页回列表时本地状态已丢）。 */
+async function syncSplitLayout() {
+  try { applySplitLayout(await invoke('split_layout')); } catch { /* 老版本没有这个命令 */ }
+}
+
+function onSplitHandleDown(e) {
+  if (e.pointerType === 'mouse' && e.button !== 0) return;
+  const { edges, minCell } = splitLayout;
+  const index = Number(e.currentTarget.dataset.index);
+  if (!Number.isInteger(index) || index < 0 || index >= edges.length) return;
+  splitDrag = {
+    index, edges: edges.slice(), pointerId: e.pointerId, handle: e.currentTarget,
+    minFraction: Math.min(minCell / Math.max(window.innerWidth, 1), 0.45),
+    fraction: edges[index],
+  };
+  e.currentTarget.classList.add('dragging');
+  // 原生子 webview 盖在主窗口上，捕获能让拖出 10px 缝之后事件仍回到同一个把手。
+  try { e.currentTarget.setPointerCapture?.(e.pointerId); } catch { /* 捕获不到就靠窗口事件兜底 */ }
+  e.preventDefault();
+}
+
+function onSplitHandleMove(e) {
+  const d = splitDrag;
+  if (!d) return;
+  // 跨原生 view 时 pointerup 可能丢：鼠标已松开就自愈结束拖动。
+  if (e.pointerType === 'mouse' && e.buttons === 0) { endSplitDrag(); return; }
+  const width = window.innerWidth;
+  const fraction = clampFraction(d.edges, d.index, pixelToFraction(e.clientX, width), d.minFraction);
+  d.fraction = fraction;
+  d.handle.style.left = `${fraction * width}px`;
+  queueSplitResize(d.index, fraction);
+}
+
+function endSplitDrag() {
+  const d = splitDrag;
+  if (!d) return;
+  splitDrag = null;
+  d.handle.classList.remove('dragging');
+  try { d.handle.releasePointerCapture?.(d.pointerId); } catch { /* 已经自动释放 */ }
+  if (Number.isFinite(d.fraction)) queueSplitResize(d.index, d.fraction);
+}
+
+/** 每帧最多发一次 IPC；Rust 是钳制与重排的唯一真源，广播回来再对齐。 */
+function queueSplitResize(index, fraction) {
+  splitResizeNext = { index, fraction };
+  if (splitResizeQueued) return;
+  splitResizeQueued = true;
+  requestAnimationFrame(async () => {
+    splitResizeQueued = false;
+    const job = splitResizeNext;
+    splitResizeNext = null;
+    if (!job) return;
+    try { applySplitLayout(await invoke('split_resize', job)); } catch { /* 老版本没有这个命令 */ }
+  });
+}
+
+// 拖动手势的 move/up 挂在窗口上：指针捕获后事件仍会冒泡到这里，
+// AppKit 的 mouseDown 跟踪也会把 dragged/mouseUp 送回命中的主窗口 WebView。
+addEventListener('pointermove', onSplitHandleMove);
+addEventListener('pointerup', endSplitDrag);
+addEventListener('pointercancel', endSplitDrag);
+addEventListener('blur', endSplitDrag);
+addEventListener('resize', renderSplitHandles);
 
 /** 保存一条记录并立刻探测：Rust 侧会给新记录分配 id，这里按地址找回它。 */
 async function saveAndProbe(server) {
@@ -494,6 +605,7 @@ async function syncSplitVisibility() {
     splitLabels = await invoke('split_state');
   } catch { /* 老版本没有这个命令 */ }
   syncSplitBtn();
+  await syncSplitLayout();
 }
 
 $('#scanBtn').addEventListener('click', () => startScan());
@@ -686,7 +798,9 @@ if (window.__TAURI__?.event) {
   window.__TAURI__.event.listen('pocket://split', (e) => {
     splitLabels = Array.isArray(e.payload?.labels) ? e.payload.labels : [];
     syncSplitBtn();
+    if (!splitLabels.length) applySplitLayout({ labels: [], edges: [] });
   });
+  window.__TAURI__.event.listen('pocket://split-layout', (e) => applySplitLayout(e.payload));
 }
 
 // 前后台感知：窗口不可见时告诉 Rust 停掉后台探测，回到前台立刻恢复。

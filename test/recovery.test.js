@@ -78,6 +78,15 @@ async function runRecovery(epoch, { responses = [], dateNow = 100000 } = {}) {
   let reloads = 0;
   const location = { reload() { reloads++; } };
   let tickFn = null;
+  /** 脚本必须向共用调度器注册（lib/poller.mjs），而不是自己起 setInterval。 */
+  const scheduled = [];
+  const self = {
+    __dshPocketPoll: (ms, fn) => {
+      scheduled.push(ms);
+      tickFn = fn;
+      return () => { tickFn = null; };
+    },
+  };
   const queue = responses.slice();
   const fetchImpl = (url) => {
     fetched.push(url);
@@ -87,7 +96,7 @@ async function runRecovery(epoch, { responses = [], dateNow = 100000 } = {}) {
     return Promise.resolve({ ok: r?.ok ?? true, json: () => Promise.resolve(body) });
   };
   const ctx = {
-    self: {}, document, location,
+    self, document, location,
     fetch: fetchImpl,
     setInterval: (fn) => { tickFn = fn; return 1; },
     clearInterval() {},
@@ -98,7 +107,7 @@ async function runRecovery(epoch, { responses = [], dateNow = 100000 } = {}) {
   const flush = () => new Promise((r) => setImmediate(r));
   await flush();
   return {
-    ctx, fetched, banner,
+    ctx, fetched, banner, scheduled,
     reloads: () => reloads,
     tick: async (next) => { if (next !== undefined) queue.push(next); tickFn?.(); await flush(); },
   };

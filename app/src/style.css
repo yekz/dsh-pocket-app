@@ -231,3 +231,29 @@ input {
 input:focus { outline: 2px solid color-mix(in oklab, var(--clay) 45%, transparent); outline-offset: 1px; border-color: var(--clay); }
 .row { display: flex; gap: 8px; justify-content: flex-end; margin-top: 6px; }
 #video { width: 100%; border-radius: 12px; background: #000; aspect-ratio: 4/3; object-fit: cover; }
+
+/* 分屏分割线：主窗口本地页面盖在子 webview 留下的 10px 缝上。
+   容器本身不吃事件，只有把手条吃；分屏关闭时整层隐藏。 */
+#splitHandles {
+  position: fixed; inset: 0; z-index: 9999;
+  pointer-events: none; display: none;
+}
+#splitHandles.active { display: block; }
+#splitHandles .split-handle {
+  position: absolute; top: 0; bottom: 0;
+  width: var(--split-gap, 10px);
+  transform: translateX(-50%);
+  pointer-events: auto; cursor: col-resize;
+  touch-action: none; user-select: none;
+  display: flex; align-items: center; justify-content: center;
+}
+#splitHandles .split-handle::after {
+  content: ''; width: 2px; height: 42px; border-radius: 2px;
+  background: var(--line-strong);
+  box-shadow: 0 0 0 1px color-mix(in oklab, var(--paper) 70%, transparent);
+  transition: background .12s ease, width .12s ease, height .12s ease;
+}
+#splitHandles .split-handle:hover::after,
+#splitHandles .split-handle.dragging::after {
+  width: 4px; height: 72px; background: var(--clay);
+}
