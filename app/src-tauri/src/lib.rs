@@ -814,19 +814,19 @@ fn control_bar(
         } else {
             ""
         };
-        let (label, ms, tone) = match used {
-            "wan" => ("公", st.as_ref().map(|x| x.wan_ms).unwrap_or(0), WARM),
-            "lan" => ("内", st.as_ref().map(|x| x.lan_ms).unwrap_or(0), ACCENT),
-            _ => ("", 0, DIM),
+        let (label, ms) = match used {
+            "wan" => ("公", st.as_ref().map(|x| x.wan_ms).unwrap_or(0)),
+            "lan" => ("内", st.as_ref().map(|x| x.lan_ms).unwrap_or(0)),
+            _ => ("", 0),
         };
-        let detail = if used.is_empty() {
-            "<span class=\"dm\">离线</span>".to_string()
-        } else {
-            format!("<span style=\"color:{tone}\">{label} {ms}ms</span>")
+        // 一枚胶囊 = 一台电脑：圆点标线路（内网绿 / 公网琥珀 / 离线红），后面跟当前线路的延迟。
+        let (dot, detail) = match used {
+            "" => ("off", "<span class=\"dm\">离线</span>".to_string()),
+            _ => (used, format!("<span class=\"dm\">{label} {ms}ms</span>")),
         };
         let class = if current { "cur" } else { "" };
         let inner = format!(
-            "<span class=\"nm\">{}</span><span class=\"dm\">·</span>{detail}",
+            "<span class=\"dot {dot}\"></span><span class=\"nm\">{}</span>{detail}",
             esc_html(&s.name)
         );
         // 桌面端：链接指向 App 内部伪协议，点它只做视图切换（不重新加载）；
@@ -890,7 +890,7 @@ stroke-width=\"1.7\" stroke-linecap=\"round\" stroke-linejoin=\"round\"><circle 
     let html = format!(
         "<div class=\"pbl\"><button class=\"gear\" id=\"__pocket_menu\" type=\"button\" title=\"侧边栏\" aria-label=\"侧边栏\">{menu}</button>\
 <div class=\"pp\">{pills}</div></div>\
-<div class=\"pbr\"><button class=\"pill dcc\" id=\"__pocket_dcc\" type=\"button\" hidden></button>\
+<div class=\"pbr\">\
 <button class=\"gear\" id=\"__pocket_right\" type=\"button\" title=\"右侧栏\" aria-label=\"右侧栏\">{panel}</button>\
 <a class=\"gear\" href=\"{origin}\" title=\"电脑列表与设置\" aria-label=\"设置\">{gear}</a></div>",
         pills = pills,
@@ -942,15 +942,48 @@ const INJECT_JS: &str = r#"
   // 横屏：底栏上下两栏、DSH 视窗按 16:9 居中装箱。
   // 方向可能来自原生桥（点了横竖屏按钮），也可能是用户自己转了屏幕，两种都认。
   function syncLand() {
-    var on = false;
-    try { on = !!(window.PocketOrientation && window.PocketOrientation.isLandscape()); } catch (e) {}
-    if (!on && window.matchMedia) {
-      on = matchMedia('(orientation: landscape)').matches && innerWidth > innerHeight;
-    }
-    var h = host.offsetHeight || 44;
+    // 只认物理方向：原生桥在「刚转屏、WebView 还没绑上」时会返回 false，
+    // 那会让横屏被当成竖屏（同一台机器一会儿桌面版一会儿手机版）。
+    var on = window.matchMedia ? matchMedia('(orientation: landscape)').matches : false;
+    // 横屏没有底栏（左右两条竖栏），不再给页面留底部高度。
+    var h = on ? 0 : (host.offsetHeight || 44);
     document.documentElement.style.setProperty('--pocket-bar-h', h + 'px');
     document.documentElement.setAttribute('data-pocket-land', on ? '1' : '0');
     host.setAttribute('data-land', on ? '1' : '0');
+    // 横屏要的是「电脑版布局」，而布局模式由插件按 ?dsh-layout= 决定（优先级最高），
+    // 光换 UA 不改这个参数没有用。竖屏再切回 mobile。
+    // 真正的「电脑版」不只是换 UA：要让 CSS 视口就是桌面宽度，否则媒体查询仍按手机算。
+    // 做法同 Chrome 的「请求桌面网站」——把 layout viewport 设成 1280，再由 WebView 缩放适配。
+    try {
+      var meta = document.querySelector('meta[name="viewport"]');
+      if (!meta) {
+        meta = document.createElement('meta');
+        meta.setAttribute('name', 'viewport');
+        (document.head || document.documentElement).appendChild(meta);
+      }
+      // 横屏要桌面布局：layout viewport 设成 1280（插件按 >1023px 判为桌面）。
+      // initial-scale 精确算成 屏幕宽/1280，让 1280 CSS px 正好铺满物理宽度；
+      // 配合 WebView 侧关掉 loadWithOverviewMode，就不会再「低分辨率栅格化后拉伸」→ 不发糊。
+      var wantMeta;
+      if (on) {
+        var screenW = (window.screen && screen.width) ? screen.width : innerWidth;
+        var fit = Math.min(1, Math.round((screenW / 1280) * 10000) / 10000);
+        wantMeta = 'width=1280, initial-scale=' + fit + ', maximum-scale=' + fit;
+      } else {
+        wantMeta = 'width=device-width, initial-scale=1, viewport-fit=cover';
+      }
+      if (meta.getAttribute('content') !== wantMeta) meta.setAttribute('content', wantMeta);
+    } catch (e) {}
+    // 不再为了切布局去重载页面：插件自己监听 (max-width:1023px) 的变化并挂载/卸载手机样式，
+    // 我们只改 layout viewport 宽度就够了；重载才是「横切竖后底栏很久才出来」的原因。
+    try {
+      var u = new URL(location.href);
+      if (u.searchParams.has('dsh-layout')) {
+        u.searchParams.delete('dsh-layout');
+        history.replaceState(null, '', u.toString());
+      }
+      localStorage.removeItem('dsh-pocket.layout');
+    } catch (e) {}
   }
   syncLand();
   window.addEventListener('orientationchange', function () { setTimeout(syncLand, 150); });
@@ -965,6 +998,9 @@ const INJECT_JS: &str = r#"
       + '<div class="s">手机上切换电脑要重新加载页面。</div>';
     o.querySelector('.t').textContent = '正在打开 ' + name + '…';
     document.documentElement.appendChild(o);
+    // 兜底：切换没成功时这层会一直盖着，整页点不动（「新会话没反应」就是这样）。
+    setTimeout(function () { if (o.parentNode) o.parentNode.removeChild(o); }, 15000);
+    window.addEventListener('pagehide', function () { if (o.parentNode) o.parentNode.removeChild(o); });
     setTimeout(function () {
       if (!o.parentNode) return;
       var sp = o.querySelector('.sp');
@@ -1027,8 +1063,30 @@ const INJECT_JS: &str = r#"
     }
     out.push('[data-phase]: ' + document.querySelectorAll('[data-phase]').length);
     var mn = document.querySelectorAll('[data-mobile-nav]');
-    out.push('积分面板: ' + (typeof dccDiag === 'function' ? dccDiag() : 'n/a'));
     var br = window.PocketOrientation;
+    try {
+      var vw = innerWidth, vh = innerHeight, masks = [];
+      Array.prototype.some.call(document.querySelectorAll('body *'), function (e) {
+        if (masks.length >= 3) return true;
+        if (e.id === '__pocket_bar') return false;
+        var cs = getComputedStyle(e);
+        if (cs.position !== 'fixed' && cs.position !== 'absolute') return false;
+        var r = e.getBoundingClientRect();
+        if (r.width * r.height < vw * vh * 0.55) return false;
+        var bf = cs.backdropFilter || cs.webkitBackdropFilter || '';
+        var bg = cs.backgroundColor || '';
+        var alpha = 0;
+        var m = /rgba?\(([^)]+)\)/.exec(bg);
+        if (m) { var parts = m[1].split(','); alpha = parts.length === 4 ? parseFloat(parts[3]) : 1; }
+        if (!bf || bf === 'none') { if (alpha < 0.2) return false; }
+        masks.push(e.tagName.toLowerCase() + '.' + (e.className && e.className.toString ? e.className.toString().split(' ')[0] : '') +
+          ' z=' + cs.zIndex + ' bg=' + Math.round(alpha * 100) + '% blur=' + (bf && bf !== 'none' ? 'Y' : 'N') +
+          ' rect=' + [r.x, r.y, r.width, r.height].map(Math.round).join(','));
+        return false;
+      });
+      out.push('切换遮罩: ' + (document.getElementById('__pocket_switch') ? '残留' : '无'));
+      out.push('蒙层: ' + (masks.length ? masks.join(' | ') : '无'));
+    } catch (e) { out.push('蒙层: ?' + e); }
     out.push('横屏桥: ' + (br ? ('有 · landscape=' + (function () { try { return br.isLandscape(); } catch (e) { return '?' + e; } })()) : '没有'));
     out.push('UA: ' + navigator.userAgent);
     out.push('视口: ' + innerWidth + 'x' + innerHeight + ' dpr=' + (window.devicePixelRatio || 1));
@@ -1107,130 +1165,38 @@ const INJECT_JS: &str = r#"
     }
     return false;
   }
-  // ---- 积分 / 临期：数据来自插件的 .dcc-panel（手机上它被隐藏，DOM 还在）----
-  // 「完整版」：直接把插件那块面板的整棵 DOM 复制进抽屉，而不是只抽四个字段。
-  // 面板平时被插件 CSS 藏在 body 上（display:none），cloneNode 拿到的仍是完整内容；
-  // 复制后清掉固定定位的内联尺寸，让它按抽屉宽度自然排版。
-  function dccPanel() {
-    // 面板不一定挂在 body 直下（插件版本不同、可能被包进容器），这里放宽到全文档。
-    return document.querySelector('.dcc-panel') || document.querySelector('body > .dcc-panel');
-  }
-  function dccDiag() {
-    var p = dccPanel();
-    var mini = document.querySelectorAll('.dcc-mini').length;
-    return 'panel=' + (p ? 'yes' : 'no') + ' mini=' + mini;
-  }
-  function clonePanel(dir) {
-    var panel = dccPanel();
-    if (!panel) return null;
-    var src = panel;
-    // 收起状态下先把容器展开再克隆（不改原节点：克隆后单独设置）
-    var copy = src.cloneNode(true);
-    copy.removeAttribute('id');
-    copy.removeAttribute('data-collapsed');
-    copy.classList.add('ds-mirror');
-    if (dir) copy.setAttribute('dir', dir);
-    return copy;
-  }
-  function readCredits() {
-    var panel = dccPanel();
-    if (!panel) return [];
-    var q = function (m, sel) { var e = m.querySelector(sel); return e ? (e.textContent || '').trim() : ''; };
-    return [].slice.call(panel.querySelectorAll('.dcc-mini')).map(function (m) {
-      return { name: q(m, '.dcc-name'), limits: [].slice.call(m.querySelectorAll('.dcc-mini-lim')).map(function (x) { return (x.textContent || '').trim(); }).filter(Boolean), credits: q(m, '.dcc-credits'), expiring: q(m, '.dcc-expiring') };
-    }).filter(function (r) { return r.name; });
-  }
-  function expiringTotal(list) {
-    var n = 0;
-    list.forEach(function (r) { var v = parseFloat((r.expiring || '').replace(/[^0-9.]/g, '')); if (!isNaN(v)) n += v; });
-    return n > 0 ? (Math.round(n * 100) / 100).toFixed(2) : '';
-  }
-  function ensureSheet() {
-    var sheet = document.getElementById('__pocket_dcc_sheet');
-    if (sheet) return sheet;
-    sheet = document.createElement('div');
-    sheet.id = '__pocket_dcc_sheet';
-    sheet.innerHTML = '<div class="ds-head"><span>积分总览</span><button type="button" class="ds-x" aria-label="关闭">×</button></div><div class="ds-body"></div>';
-    sheet.querySelector('.ds-x').addEventListener('click', function () { sheet.classList.remove('open'); });
-    sheet.addEventListener('click', function (e) { if (e.target === sheet) sheet.classList.remove('open'); });
-    document.body.appendChild(sheet);
-    return sheet;
-  }
-  function renderSheet(list) {
-    var sheet = ensureSheet();
-    var body = sheet.querySelector('.ds-body');
-    body.textContent = '';
-    if (!list.length) {
-      body.innerHTML = '<div class="ds-empty">还没拿到积分数据<br><span class="ds-diag"></span></div>';
-      var diag = body.querySelector('.ds-diag');
-      if (diag) diag.textContent = dccDiag();
-      return;
-    }
-    // 优先整块镜像：名称、可用/已用、临期、重置时间等所有细节都在里面。
-    var mirror = clonePanel();
-    if (mirror) { body.appendChild(mirror); return; }
-    list.forEach(function (r) {
-      var row = document.createElement('div'); row.className = 'ds-row';
-      var left = document.createElement('div'); left.className = 'ds-left';
-      var nm = document.createElement('div'); nm.className = 'ds-name'; nm.textContent = r.name;
-      var lim = document.createElement('div'); lim.className = 'ds-lim'; lim.textContent = r.limits.join(' · ');
-      left.appendChild(nm); if (lim.textContent) left.appendChild(lim);
-      var right = document.createElement('div'); right.className = 'ds-right';
-      var cr = document.createElement('div'); cr.className = 'ds-credits'; cr.textContent = r.credits || '—';
-      right.appendChild(cr);
-      if (r.expiring) { var ex = document.createElement('div'); ex.className = 'ds-exp'; ex.textContent = '临期 ' + r.expiring; right.appendChild(ex); }
-      row.appendChild(left); row.appendChild(right);
-      body.appendChild(row);
-    });
-  }
-  var dccBtn = document.getElementById('__pocket_dcc');
-  function refreshDcc() {
-    if (!dccBtn) return;
-    var list = readCredits();
-    var total = expiringTotal(list);
-    // 拿不到数据也把按钮留在底栏：让人知道有这个地方，点开还能看到为什么没有。
-    dccBtn.hidden = false;
-    dccBtn.textContent = total ? '临期 ' + total : '积分';
-    dccBtn.setAttribute('data-dcc', String(list.length));
-    dccBtn.setAttribute('data-total', total);
-  }
-  if (dccBtn) {
-    dccBtn.addEventListener('click', function (ev) {
-      ev.preventDefault();
-      var list = readCredits();
-      renderSheet(list);
-      ensureSheet().classList.add('open');
-    });
-    refreshDcc();
-    setInterval(function () { if (!document.hidden) refreshDcc(); }, 3000);
-  }
-
   var rb = document.getElementById('__pocket_right');
   if (rb) rb.addEventListener('click', function (ev) {
     ev.preventDefault();
-    // 开合状态以右栏实际宽度为准（属性是滞后的镜像）；宽度读不到时退一步看
-    // 「打开」那颗按钮是否可见——实测展开时它是不可见的。只切换一次，
-    // 不做反向重试（重试会在动画未结束时把刚打开的栏又关回去）。
+    // 判开合只看 frame 上的 data-rightbar-collapsed（实测它一定跟着状态走）。
+    // 之前用右栏宽度判断，遇到取不到 [data-rightbar-col] 的页面就恒为「关着」，
+    // 于是每次点都去点「打开」——表现就是只能开、不能关。
+    var frame = document.querySelector('[data-mobile-nav="frame"]') || document.querySelector('[data-rightbar-col]') && document.querySelector('[data-rightbar-col]').closest('[class*="_frame"]') || document.body;
+    var collapsed = frame && frame.hasAttribute ? frame.getAttribute('data-rightbar-collapsed') !== null : true;
     var col = document.querySelector('[data-rightbar-col]');
-    var w = col ? col.getBoundingClientRect().width : 0;
-    var open = w > 4;
-    if (!open) {
-      var openBtn = [].slice.call(document.querySelectorAll('button[aria-label="打开右侧边栏"], button[aria-label="展开右侧栏"]'))
-        .some(function (b) { return b.getClientRects().length > 0; });
-      open = !openBtn;
-    }
-    if (open) {
-      if (!clickLabel(['收起右侧栏', '收起右侧边栏'])) clickLabel(['打开右侧边栏', '展开右侧栏']);
+    if (col && col.getBoundingClientRect().width > 4) collapsed = false;
+    if (collapsed) {
+      if (!clickLabel(['打开右侧边栏', '展开右侧栏'])) clickLabel(['收起右侧边栏', '收起右侧栏']);
     } else {
-      if (!clickLabel(['打开右侧边栏', '展开右侧栏'])) clickLabel(['收起右侧栏', '收起右侧边栏']);
+      // 展开时「收起右侧边栏」是唯一可见的那颗；先点它，失败才退到「打开」当开关用。
+      if (!clickLabel(['收起右侧边栏', '收起右侧栏'])) clickLabel(['打开右侧边栏', '展开右侧栏']);
     }
   });
 
   var mb = document.getElementById('__pocket_menu');
   if (mb) mb.addEventListener('click', function (ev) {
     ev.preventDefault();
+    // DSH 自己的开合键就是 dsw-icon-panel-left-outline-regular 这个 svg 的上层 button，
+    // 展开与收起是同一颗（图标不变），所以直接点它最可靠 —— 比改属性更接近用户手点。
+    var iconBtn = null;
+    var icons = document.querySelectorAll('svg[class*="panel-left-outline"]');
+    for (var i = 0; i < icons.length; i++) {
+      var b = icons[i].closest('button');
+      if (b && b.getClientRects().length > 0) { iconBtn = b; break; }
+    }
+    if (iconBtn) { iconBtn.click(); return; }
     var t = document.querySelector('[data-mobile-nav="toggle"]');
-    if (t && typeof t.click === 'function') { t.click(); return; }
+    if (t && typeof t.click === 'function' && t.getClientRects().length > 0) { t.click(); return; }
     var f = document.querySelector('[data-mobile-nav="frame"]') || document.querySelector('[data-sidebar-collapsed]');
     if (f) f.toggleAttribute('data-sidebar-collapsed');
   });
@@ -1251,102 +1217,78 @@ const INJECT_JS: &str = r#"
 
 /// 底栏与页面布局的样式：整段序列化成 JS 字符串注入，因此这里可以正常换行、写引号。
 const BAR_CSS: &str = r#"
-#__pocket_bar{--bar-bg:rgba(240,238,230,.94);--bar-ink:#141413;--bar-dim:#6f6b62;--bar-line:#e2ddd0;--bar-lan:#3f7a5a;--bar-wan:#a06f2c;--bar-wash:rgba(217,119,87,.12);--bar-wan-wash:rgba(160,111,44,.10);--bar-current:rgba(20,20,19,.05)}
-@media (prefers-color-scheme:dark){#__pocket_bar{--bar-bg:rgba(38,38,36,.96);--bar-ink:#f5f4ef;--bar-dim:#a9a69b;--bar-line:#3a3a36;--bar-lan:#7fb894;--bar-wan:#d9ac6d;--bar-wash:rgba(224,138,103,.16);--bar-wan-wash:rgba(217,172,109,.14);--bar-current:rgba(245,244,239,.07)}}
+#__pocket_bar{--bar-bg:rgba(240,238,230,.94);--bar-solid:#f0eee6;--bar-ink:#141413;--bar-dim:#6f6b62;--bar-line:#e2ddd0;--bar-lan:#3f7a5a;--bar-wan:#a06f2c;--bar-off:#a8493a;--bar-clay:#d97757;--bar-wash:rgba(217,119,87,.12);--bar-current:rgba(20,20,19,.05);--bar-rail:56px;--bar-hit:38px}
+@media (prefers-color-scheme:dark){#__pocket_bar{--bar-bg:rgba(38,38,36,.96);--bar-solid:#262624;--bar-ink:#f5f4ef;--bar-dim:#a9a69b;--bar-line:#3a3a36;--bar-lan:#7fb894;--bar-wan:#d9ac6d;--bar-off:#e0938a;--bar-clay:#e08a67;--bar-wash:rgba(224,138,103,.16);--bar-current:rgba(245,244,239,.07)}}
 html,body{height:100% !important;overflow:hidden !important}
 body{padding-bottom:calc(40px + env(safe-area-inset-bottom,0px)) !important;box-sizing:border-box !important}
 #root{height:100% !important;max-height:100% !important;box-sizing:border-box !important}
 #root>*{height:100% !important;max-height:100% !important}
-#__pocket_bar{display:flex;align-items:center;gap:6px}
-#__pocket_bar .pp{display:flex;align-items:center;gap:8px;min-width:0;flex:1 1 auto;overflow-x:auto;overflow-y:hidden;scrollbar-width:none;-webkit-overflow-scrolling:touch}
-#__pocket_bar .pp::-webkit-scrollbar{display:none}
-#__pocket_bar .pp a,#__pocket_bar .pp .pill{flex:0 0 auto;display:inline-flex;align-items:center;gap:5px;padding:3px 9px;border-radius:999px;border:1px solid var(--bar-line);color:var(--bar-ink);text-decoration:none;font-size:12px;line-height:1.4;white-space:nowrap}
-#__pocket_bar .pp .cur{background:var(--bar-current);font-weight:600}
-#__pocket_bar .pp a[data-cur="1"]{cursor:default}
-#__pocket_bar .pp .nm{max-width:7.5em;overflow:hidden;text-overflow:ellipsis;white-space:nowrap}
-#__pocket_bar .pp .dm{color:var(--bar-dim)}
-#__pocket_bar .pp .pill{opacity:.6}
-#__pocket_bar .pill.dcc{margin-left:4px;flex:0 0 auto;border:1px solid var(--bar-wash);background:var(--bar-wash);color:var(--bar-ink);padding:2px 8px;border-radius:999px;font-size:11px;line-height:1.6;cursor:pointer;-webkit-tap-highlight-color:transparent}
-#__pocket_bar .pill.dcc[hidden]{display:none!important}
-:root{--pocket-bar-h:calc(40px + env(safe-area-inset-bottom,0px))}
-#__pocket_bar .pbl{display:flex;align-items:center;gap:6px;flex:1;min-width:0}
-#__pocket_bar .pbr{display:flex;align-items:center;gap:6px;flex:0 0 auto}
-/* 横屏：底栏一分为二，左右各占一半（左侧 = 菜单 + 电脑胶囊，右侧 = 积分/右栏/横竖屏/设置） */
-#__pocket_bar[data-land="1"] .pbl{flex:1 1 50%;max-width:50%}
-#__pocket_bar[data-land="1"] .pbr{flex:1 1 50%;max-width:50%;justify-content:flex-end}
-/* 横屏：DSH 视窗居中并按 16:9 装箱（留出底栏高度），外面露出底色 */
-html[data-pocket-land="1"] body{overflow:hidden !important;background:#0b0b0a !important}
-html[data-pocket-land="1"] body > #root,
-html[data-pocket-land="1"] body > .PIRFFq_frame{
-  position:fixed !important;left:50% !important;top:50% !important;transform:translate(-50%,-50%) !important;
-  width:min(100vw, calc((100vh - var(--pocket-bar-h)) * 16 / 9)) !important;
-  height:min(calc(100vh - var(--pocket-bar-h)), calc(100vw * 9 / 16)) !important;
-  max-width:none !important;max-height:none !important;margin:0 !important;
-  border-radius:10px;overflow:hidden !important;
-  box-shadow:0 10px 40px rgba(0,0,0,.45);
-}
-#__pocket_dcc_sheet{position:fixed;top:0;right:0;bottom:0;width:min(86vw,340px);background:rgba(250,249,245,.985);color:#141413;border-left:1px solid #e2ddd0;z-index:1300;transform:translateX(101%);transition:transform .22s ease;display:flex;flex-direction:column;padding-top:env(safe-area-inset-top,0px);padding-bottom:env(safe-area-inset-bottom,0px);font-size:13px}
-#__pocket_dcc_sheet.open{transform:translateX(0)}
-@media (prefers-color-scheme:dark){#__pocket_dcc_sheet{background:rgba(38,38,36,.985);color:#f5f4ef;border-left-color:#3a3a36}}
-#__pocket_dcc_sheet .ds-head{display:flex;align-items:center;justify-content:space-between;padding:12px 14px;border-bottom:1px solid rgba(128,128,128,.22);font-weight:600}
-#__pocket_dcc_sheet .ds-x{border:0;background:none;color:inherit;font-size:18px;line-height:1;padding:2px 6px;cursor:pointer;opacity:.65}
-#__pocket_dcc_sheet .ds-body{overflow:auto;padding:4px 2px}
-#__pocket_dcc_sheet .ds-body{padding:0}
-#__pocket_dcc_sheet .ds-mirror{position:static!important;left:auto!important;right:auto!important;top:auto!important;bottom:auto!important;width:auto!important;max-width:none!important;max-height:none!important;height:auto!important;margin:0!important;padding:0!important;background:transparent!important;border:0!important;box-shadow:none!important;transform:none!important;overflow:visible!important;font-size:13px}
-#__pocket_dcc_sheet .ds-mirror [style]{max-height:none!important}
-#__pocket_dcc_sheet .ds-mirror *{max-width:100%!important;box-sizing:border-box}
-#__pocket_dcc_sheet .ds-mirror button{cursor:pointer}
-#__pocket_dcc_sheet .ds-empty{padding:18px 14px;opacity:.6}
-#__pocket_dcc_sheet .ds-row{display:flex;align-items:center;justify-content:space-between;gap:10px;padding:10px 14px;border-bottom:1px solid rgba(128,128,128,.14)}
-#__pocket_dcc_sheet .ds-left{min-width:0}
-#__pocket_dcc_sheet .ds-name{font-weight:500;white-space:nowrap;overflow:hidden;text-overflow:ellipsis}
-#__pocket_dcc_sheet .ds-lim{font-size:11px;opacity:.62;margin-top:2px}
-#__pocket_dcc_sheet .ds-right{text-align:right;white-space:nowrap}
-#__pocket_dcc_sheet .ds-credits{font-variant-numeric:tabular-nums}
-#__pocket_dcc_sheet .ds-exp{font-size:11px;color:#c2603f;margin-top:2px}
-@media (prefers-color-scheme:dark){#__pocket_dcc_sheet .ds-exp{color:#e08a67}}
-#__pocket_bar .gear{flex:0 0 auto;display:inline-flex;align-items:center;justify-content:center;width:30px;height:30px;border-radius:9px;border:0;background:none;padding:0;color:var(--bar-dim);text-decoration:none;cursor:pointer;-webkit-tap-highlight-color:transparent}
-#__pocket_bar .gear:active{color:var(--bar-ink)}
-/* 会话头：不靠 grid，直接 flex 竖排两行——[标题 + 右侧图标]、[视图 tab]。
-   Android WebView 会把空的 leading 单元也算成一行，标题因此被挤到第二行。
-   这一条放在 App 侧注入，远端那台机器插件版本旧也能修好。 */
-[data-phase] header{display:flex !important;flex-direction:column !important;align-items:stretch !important;gap:4px !important;padding:6px 10px 0 !important;grid-template-columns:none !important;grid-template-rows:none !important}
-[data-phase] header > [class*=_headerLeading]{display:none !important}
-[data-phase] header > :first-child{min-height:0 !important;padding:0 !important}
-[data-phase] header [class*=_titleRow]{width:100% !important;box-sizing:border-box !important;padding:0 !important;min-width:0 !important}
-[data-phase] header [class*=_tabs]{width:100% !important;min-width:0 !important}
-[data-mobile-nav=toggle]{display:none !important}
-/* 顶上那块空白：Android 上会话头里有个空单元 + 大 padding，标题被顶下去。
-   这里把 header 的最小高度和外层间距一起压掉，并隐藏所有「只有按钮没有文字」
-   的首个子单元（侧边栏按钮那条）。 */
-[data-phase] header{min-height:0 !important;margin-top:0 !important}
-[data-phase] header > *{min-height:0 !important}
-[data-phase] header > [class*=_headerLeading]{display:none !important}
-header > [data-mobile-nav=toggle]{display:none !important}
-[class*=_headerLeading] button{display:none !important}
 
-/* 切换电脑时的遮罩：手机上切换=整页重载，先给一层说明，别让人以为点坏了 */
-#__pocket_switch{position:fixed;z-index:2147483646;inset:0;display:flex;flex-direction:column;align-items:center;justify-content:center;gap:10px;background:var(--bar-bg);color:var(--bar-ink);font:14px/1.6 -apple-system,BlinkMacSystemFont,system-ui,sans-serif;backdrop-filter:blur(4px);text-align:center;padding:24px}
-#__pocket_switch .t{font-size:15px;font-weight:600}
-#__pocket_switch .s{color:var(--bar-dim);font-size:12px;max-width:17em}
-#__pocket_switch .sp{width:22px;height:22px;border-radius:50%;border:2px solid var(--bar-line);border-top-color:var(--bar-dim);animation:__pocket_spin .8s linear infinite}
-#__pocket_switch .a{margin-top:4px;color:var(--bar-dim);font-size:12px;text-decoration:underline}
-@keyframes __pocket_spin{to{transform:rotate(360deg)}}
-/* 调试层：长按/双击齿轮打开，手机上唯一能拿到结构证据的入口 */
-/* AppFrame 自己还留了一份 42px 的安全区上内边距；App 已关 edge-to-edge，
-   页面本来就在状态栏下面，这份是白送的空白，一并清零 */
-@media (max-width:1023px){
-  [data-mobile-nav="frame"]{padding-top:0 !important}
-  [data-mobile-nav="frame"] > [class*="_sidebarCol"]{padding-top:0 !important}
-}
-#__pocket_dbgbtn{position:fixed;z-index:2147483645;right:8px;bottom:calc(40px + env(safe-area-inset-bottom,0px) + 8px);min-width:34px;height:26px;padding:0 8px;border-radius:8px;border:1px solid var(--bar-line);background:var(--bar-bg);color:var(--bar-dim);font:11px/26px -apple-system,system-ui;opacity:.55}
-#__pocket_dbgbtn:active{opacity:1}
-#__pocket_dbg{position:fixed;z-index:2147483647;inset:0;background:rgba(0,0,0,.55);display:flex;align-items:flex-end;padding:10px}
-#__pocket_dbg .box{background:var(--bar-bg);color:var(--bar-ink);border:1px solid var(--bar-line);border-radius:12px;width:100%;max-height:78vh;display:flex;flex-direction:column;overflow:hidden}
-#__pocket_dbg .hd{display:flex;align-items:center;gap:8px;padding:8px 10px;border-bottom:1px solid var(--bar-line);font-size:13px}
-#__pocket_dbg .hd b{flex:1 1 auto}
-#__pocket_dbg .hd button{font:12px/1 -apple-system,system-ui;padding:5px 9px;border-radius:7px;border:1px solid var(--bar-line);background:none;color:var(--bar-ink)}
-#__pocket_dbg .tx{margin:0;padding:10px;overflow:auto;font:11px/1.5 ui-monospace,SFMono-Regular,Menlo,monospace;white-space:pre-wrap;word-break:break-all;-webkit-user-select:text;user-select:text}
+/* ---------- 竖屏底栏：左侧菜单 + 机器胶囊（可横滚）/ 右侧工具 ---------- */
+#__pocket_bar{display:flex;align-items:center;gap:8px;pointer-events:none}
+#__pocket_bar .pbl,#__pocket_bar .pbr{pointer-events:auto}
+#__pocket_bar .pbl{display:flex;align-items:center;gap:6px;flex:1 1 auto;min-width:0}
+#__pocket_bar .pbr{display:flex;align-items:center;gap:4px;flex:0 0 auto;position:relative;padding-left:8px}
+#__pocket_bar .pbr::before{content:"";position:absolute;left:0;top:50%;transform:translateY(-50%);width:1px;height:18px;background:var(--bar-line)}
+#__pocket_bar .pp{display:flex;align-items:center;gap:6px;min-width:0;flex:1 1 auto;overflow-x:auto;overflow-y:hidden;scrollbar-width:none;-webkit-overflow-scrolling:touch;padding:1px 0}
+#__pocket_bar .pp::-webkit-scrollbar{display:none}
+
+/* 机器胶囊：一枚 = 一台电脑，圆点表示走的哪条线 */
+#__pocket_bar .pp a,#__pocket_bar .pp .pill{flex:0 0 auto;display:inline-flex;align-items:center;gap:6px;padding:4px 10px 4px 8px;border-radius:999px;border:1px solid var(--bar-line);background:transparent;color:var(--bar-ink);text-decoration:none;font-size:12px;line-height:1.35;white-space:nowrap;letter-spacing:.01em}
+#__pocket_bar .pp a:active{background:var(--bar-current)}
+#__pocket_bar .pp .cur{background:var(--bar-current);border-color:var(--bar-line);font-weight:600}
+#__pocket_bar .pp a[data-cur="1"]{cursor:default}
+#__pocket_bar .pp .dm{color:var(--bar-dim);font-variant-numeric:tabular-nums;font-family:ui-monospace,"SF Mono",Menlo,monospace;font-size:11px;letter-spacing:0}
+#__pocket_bar .pp .nm{max-width:7.6em;overflow:hidden;text-overflow:ellipsis;white-space:nowrap}
+#__pocket_bar .pp .pill{opacity:.72}
+#__pocket_bar .pp .dot{flex:0 0 auto;width:6px;height:6px;border-radius:50%;background:var(--bar-dim)}
+#__pocket_bar .pp .dot.lan{background:var(--bar-lan)}
+#__pocket_bar .pp .dot.wan{background:var(--bar-wan)}
+#__pocket_bar .pp .dot.off{background:var(--bar-off)}
+
+/* 工具键：无边框、圆形热区，按下只有一层极淡的陶土色 */
+#__pocket_bar .gear{flex:0 0 auto;display:inline-flex;align-items:center;justify-content:center;width:var(--bar-hit);height:var(--bar-hit);border-radius:10px;border:0;background:none;padding:0;color:var(--bar-dim);text-decoration:none;cursor:pointer;-webkit-tap-highlight-color:transparent;transition:background .12s ease,color .12s ease}
+#__pocket_bar .gear:active{background:var(--bar-wash);color:var(--bar-clay)}
+@media (hover:hover){#__pocket_bar .gear:hover{background:var(--bar-current);color:var(--bar-ink)}}
+
+/* ---------- 横屏：没有底栏，左右两条竖栏 ---------- */
+html[data-pocket-land="1"] [data-sidebar-mask],html[data-pocket-land="1"] [class*="_drawerMask"],html[data-pocket-land="1"] [class*="_mask"][class*="PIRFFq"],html[data-pocket-land="1"] [class*="scrim"],html[data-pocket-land="1"] [class*="backdrop"]{display:none!important;backdrop-filter:none!important;-webkit-backdrop-filter:none!important;background:transparent!important}
+html[data-pocket-land="1"] #__pocket_bar{top:0;bottom:0;height:auto!important;background:transparent!important;border:0!important;padding:0!important;display:block!important;pointer-events:none;backdrop-filter:none!important;-webkit-backdrop-filter:none!important}
+html[data-pocket-land="1"] #__pocket_bar .pbl,html[data-pocket-land="1"] #__pocket_bar .pbr{position:fixed;top:0;bottom:0;width:var(--bar-rail);max-width:none!important;flex:none!important;display:flex;flex-direction:column;align-items:center;gap:8px;padding:10px 3px 12px;background:var(--bar-solid);pointer-events:auto;box-sizing:border-box}
+html[data-pocket-land="1"] #__pocket_bar .pbl{left:0;border-right:1px solid var(--bar-line)}
+html[data-pocket-land="1"] #__pocket_bar .pbr{right:0;left:auto;border-left:1px solid var(--bar-line);padding-left:3px;justify-content:flex-end}
+html[data-pocket-land="1"] #__pocket_bar .pbr::before{display:none}
+html[data-pocket-land="1"] #__pocket_bar .pp{flex-direction:column;align-items:center;gap:8px;flex:1 1 auto;min-height:0;overflow-x:visible;overflow-y:auto;max-height:none;padding:2px 0;margin-bottom:8px;scrollbar-width:none}
+html[data-pocket-land="1"] #__pocket_bar .pp::-webkit-scrollbar{display:none}
+html[data-pocket-land="1"] #__pocket_bar .pp a,html[data-pocket-land="1"] #__pocket_bar .pp .pill{writing-mode:vertical-rl;text-orientation:mixed;gap:6px;padding:11px 7px;max-height:180px;overflow:hidden;text-overflow:ellipsis;border-radius:999px;font-size:11.5px}
+html[data-pocket-land="1"] #__pocket_bar .pp .dot{width:5px;height:5px}
+html[data-pocket-land="1"] #__pocket_bar .pp .dm{font-size:10.5px}
+/* 最常用的「侧边栏」放在左栏最下——单手握机时正好落在拇指上 */
+/* 横屏时页面右上角自带侧边栏按钮，底栏这颗就不需要了 */
+html[data-pocket-land="1"] #__pocket_bar #__pocket_menu{display:none!important}
+html[data-pocket-land="1"] #__pocket_bar .pbl{justify-content:flex-start;padding-top:14px}
+html[data-pocket-land="1"] #__pocket_bar .pbr{justify-content:center}
+html[data-pocket-land="1"] #__pocket_bar .pbr .gear{width:44px;height:44px;border-radius:13px}
+/* 横屏只有一条右栏：机器胶囊搬到右侧（上段），右下角是按钮（下段），
+   两者合成同一条 56px 的竖栏；左栏不再独立存在。 */
+html[data-pocket-land="1"] #__pocket_bar .pbl{left:auto!important;right:0!important;top:0!important;bottom:0!important;width:var(--bar-rail)!important;display:flex!important;flex-direction:column;align-items:center;justify-content:flex-start;gap:8px;padding:14px 3px 84px!important;background:var(--bar-solid);border-left:1px solid var(--bar-line);border-right:0!important;box-sizing:border-box;pointer-events:none}
+html[data-pocket-land="1"] #__pocket_bar .pbl .pp{flex:1 1 auto;min-height:0;overflow-y:auto;pointer-events:auto}
+html[data-pocket-land="1"] #__pocket_bar .pbr{top:auto!important;bottom:0!important;height:auto!important;padding:6px 3px 14px!important;background:transparent!important;border-left:0!important;justify-content:center;z-index:2}
+/* 右栏要真占位：不能靠 body padding —— DSH 的页面骨架用 100vw 铺满，padding 挤不动它，
+   栏就变成浮在页面上的浮层盖住右侧（用户点了没反应就是这个）。改成直接把页面骨架的宽度算窄 56px。 */
+html[data-pocket-land="1"] body{padding-left:0!important;padding-right:0!important;padding-bottom:0!important;overflow-x:hidden!important}
+html[data-pocket-land="1"] body > #root,html[data-pocket-land="1"] body > #root > [data-mobile-nav="frame"],html[data-pocket-land="1"] [data-mobile-nav="frame"],html[data-pocket-land="1"] body > .PIRFFq_frame{width:calc(100vw - var(--bar-rail))!important;max-width:calc(100vw - var(--bar-rail))!important;margin-right:0!important;margin-left:0!important;overflow-x:hidden!important}
+/* 双保险：栏本身不吃点击，只有栏里的按钮才吃 —— 万一还有元素压到栏下面，也照样点得到。 */
+html[data-pocket-land="1"] #__pocket_bar .pbr{pointer-events:none}
+html[data-pocket-land="1"] #__pocket_bar .pbr > *{pointer-events:auto}
+/* 横屏已经全屏（系统状态栏隐藏），顶部只需留一点呼吸，不用再顶 30px */
+html[data-pocket-land="1"] [data-mobile-nav="frame"]{padding-top:8px!important}
+html[data-pocket-land="1"] [data-mobile-nav="frame"] > [class*="_sidebarCol"]{padding-top:0!important}
+
+/* App 里不需要输入框下面那颗「权限」选择器：手机屏幕就这么点，权限在桌面端调好即可。 */
+[data-slot="conversation.input.permission"]{display:none!important}
+
+:root{--bar-rail:56px;--pocket-bar-h:calc(40px + env(safe-area-inset-bottom,0px))}
 "#;
 
 /// 横竖屏切换按钮：独立于底栏模板注入，按 DOM 找到「设置」齿轮再插到它前面。

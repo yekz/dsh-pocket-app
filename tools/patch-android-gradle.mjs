@@ -144,6 +144,9 @@ import android.webkit.WebView
 import androidx.activity.enableEdgeToEdge
 import androidx.core.app.ActivityCompat
 import androidx.core.content.ContextCompat
+import androidx.core.view.WindowCompat
+import androidx.core.view.WindowInsetsCompat
+import androidx.core.view.WindowInsetsControllerCompat
 
 class MainActivity : TauriActivity() {
   /**
@@ -161,6 +164,7 @@ class MainActivity : TauriActivity() {
     val prefs = getSharedPreferences(PREFS, MODE_PRIVATE)
     landscapeMode = if (prefs.contains(KEY_LANDSCAPE)) prefs.getBoolean(KEY_LANDSCAPE, false) else null
     applyOrientation()
+    applyImmersive(landscapeMode == true)
     requestLocalNetworkPermission()
   }
 
@@ -171,10 +175,43 @@ class MainActivity : TauriActivity() {
    */
   override fun onWebViewCreate(webView: WebView) {
     super.onWebViewCreate(webView)
-    this.webView = webView
-    defaultUserAgent = webView.settings.userAgentString
+    bindWebView(webView)
+  }
+
+  /**
+   * 不能只等 onWebViewCreate：这条回调在部分 Tauri/wry 版本上并不会来，
+   * 那样 webView 一直是 null —— UA 没换、重载也没发生，表现就是「横屏没走电脑 UA」。
+   * 所以在 onResume 里再去视图树里找一遍，找到就补上绑定。
+   */
+  override fun onResume() {
+    super.onResume()
+    if (webView == null) window.decorView.post { findWebView(window.decorView)?.let { bindWebView(it) } }
+  }
+
+  private fun bindWebView(view: WebView) {
+    if (webView === view) return
+    webView = view
+    defaultUserAgent = view.settings.userAgentString
+    // 允许页面自己决定布局宽度：配合注入的 <meta viewport content="width=1280">，
+    // 横屏才是真正的桌面版渲染（等价 Chrome「请求桌面网站」），而不是手机 2x 拉伸。
+    view.settings.useWideViewPort = true
+    // overview 缩放会让整页先按缩小后的尺寸低分辨率栅格化再拉伸（文字发虚）。
+    // 桌面视口用 useWideViewPort + 精确 initial-scale 自己算，这里必须关掉。
+    view.settings.loadWithOverviewMode = false
     applyUserAgent()
-    webView.addJavascriptInterface(OrientationBridge(), "PocketOrientation")
+    view.addJavascriptInterface(OrientationBridge(), "PocketOrientation")
+  }
+
+  /** 深度优先找第一个 WebView（Tauri 的 RustWebView 继承自 android.webkit.WebView）。 */
+  private fun findWebView(node: android.view.View): WebView? {
+    if (node is WebView) return node
+    if (node is android.view.ViewGroup) {
+      for (index in 0 until node.childCount) {
+        val found = findWebView(node.getChildAt(index))
+        if (found != null) return found
+      }
+    }
+    return null
   }
 
   private fun applyOrientation() {
@@ -196,8 +233,26 @@ class MainActivity : TauriActivity() {
    * 决定的（手机横屏 900px 左右仍然落在它的移动断点里），所以重载时顺带把
    * dsh-pocket 的布局开关写进 URL（插件读 ?dsh-layout=desktop|mobile 优先）。
    */
+  /**
+   * 横屏要全屏：系统状态栏（时间/电量那条）直接隐藏，页面从屏幕最顶端开始画。
+   * 竖屏恢复状态栏。用 transient bars，用户从边缘下滑仍能临时唤出系统栏。
+   */
+  private fun applyImmersive(landscape: Boolean) {
+    val controller = WindowCompat.getInsetsController(window, window.decorView)
+    if (landscape) {
+      WindowCompat.setDecorFitsSystemWindows(window, false)
+      controller.systemBarsBehavior =
+        WindowInsetsControllerCompat.BEHAVIOR_SHOW_TRANSIENT_BARS_BY_SWIPE
+      controller.hide(WindowInsetsCompat.Type.statusBars())
+    } else {
+      controller.show(WindowInsetsCompat.Type.statusBars())
+      WindowCompat.setDecorFitsSystemWindows(window, true)
+    }
+  }
+
   private fun applyMode() {
     applyOrientation()
+    applyImmersive(landscapeMode == true)
     applyUserAgent()
     val wv = webView ?: return
     val url = wv.url
