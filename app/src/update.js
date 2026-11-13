@@ -78,9 +78,13 @@ async function fetchManifest() {
   const data = JSON.parse(raw);
   if (!data || !data.version) throw new Error('更新清单缺字段');
   const files = data.files && typeof data.files === 'object' ? data.files : {};
-  // 单文件清单（只有 url/size/sha256）= Android 包，兼容最早的一版
+  // 顶层 url/size/sha256 是给「最早那版只有单文件清单」的 App 用的兼容字段，
+  // 而那个单文件永远只有一个东西：Android 的 APK。
+  // 所以它只能给 Android 兜底——否则桌面端会因为清单里没有 macos 包而
+  // 退到顶层字段，拿 APK 的版本号去比，弹出「电脑端有安卓更新」这种荒唐提示。
   const pick = await platformKey();
-  const file = (pick && files[pick]) || (data.url ? { url: data.url, size: data.size, sha256: data.sha256 } : null);
+  const legacy = pick === 'android' && data.url ? { url: data.url, size: data.size, sha256: data.sha256 } : null;
+  const file = (pick && files[pick]) || legacy;
   return {
     latest: String(data.version),
     notes: String(data.notes || ''),
@@ -126,10 +130,15 @@ export async function checkUpdate(manual = false) {
       if (manual) quietNote('已是最新版本', 'ok');
       return;
     }
+    // 清单里没有本平台的包，就不该提示「有更新」——那只是别的平台发了版。
+    // 以前这里没设防，桌面端会拿安卓包的版本号弹「有可用更新 0.3.51」。
+    if (!info.file) {
+      if (manual) quietNote(`新版本 ${info.latest} 暂时没有这台设备的安装包`, 'ok');
+      return;
+    }
     // 自动检查命中更新：直接弹窗，比角落里一行字更难被错过。
-    if (onUpdate && info.file && (await onUpdate({ ...info, current: currentVersion }))) return;
+    if (onUpdate && (await onUpdate({ ...info, current: currentVersion }))) return;
     note(`有新版本 ${info.latest}（当前 ${currentVersion}）${info.notes ? ` · ${info.notes}` : ''}`);
-    if (!info.file) return;
     const box = document.querySelector('#note');
     if (box) {
       const btn = document.createElement('button');

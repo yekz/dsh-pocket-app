@@ -1,5 +1,5 @@
 #!/usr/bin/env node
-// 把 Android APK 与 update.json 发布到「明天見」服务器。
+// 把各平台安装包与 update.json 发布到「明天見」服务器。
 //
 // 用法：
 //   node tools/publish-update.mjs                     # 用 tools/publish-update.json 里的配置发布
@@ -10,13 +10,19 @@
 //   {
 //     "sshTarget": "user@server",            // scp/ssh 的目标，走 ~/.ssh/config 里的别名也可以
 //     "sshKey": "~/chonghuo.pem",            // 可选：私钥路径（不给就用 ssh-agent / 默认密钥）
-//     "remoteDir": "/var/www/dsh-pocket",    // 服务器上放 apk 与 update.json 的目录
+//     "remoteDir": "/var/www/dsh-pocket",    // 服务器上放安装包与 update.json 的目录
 //     "publicBase": "https://example.com/dsh-pocket", // App 访问用的公网前缀
 //     "apkName": "dsh-pocket-android-arm64.apk"
 //   }
 //
 // update.json 的字段是 App 端更新逻辑的契约：
-//   { version, url, size, sha256, notes, publishedAt }
+//   { version, files: { android: {...}, macos: {...} }, notes, publishedAt }
+//
+// 顶层**不再**放 url/size/sha256：那组「单文件」字段是最早那版 App 的遗留兼容，
+// 而且它永远只指向 Android APK。桌面端老 App 在 files 里找不到 macos 时会退回
+// 顶层字段，拿 APK 的版本号弹「电脑端有安卓更新」——这个字段本身就是 bug 源头。
+// 现在每个平台只在 files 里领自己的包；缺哪个平台的包，那个平台就不提示更新。
+// 代价：只认顶层单文件的极老 Android App 不再收到更新提示（那版早该淘汰）。
 
 import { createHash } from 'node:crypto';
 import { execFileSync } from 'node:child_process';
@@ -51,25 +57,27 @@ if (!existsSync(apkPath)) {
   console.error(`找不到 APK：${apkPath}\n先跑 npm --prefix app run android`);
   process.exit(2);
 }
+const dmgName = 'dsh-pocket-macos-arm64.dmg';
+const dmgPath = join(root, 'dist', dmgName);
 
-const buf = readFileSync(apkPath);
-const sha256 = createHash('sha256').update(buf).digest('hex');
-const size = statSync(apkPath).size;
+const shaOf = (p) => createHash('sha256').update(readFileSync(p)).digest('hex');
 const base = String(cfg.publicBase).replace(/\/$/, '');
-// 两种形状都写：顶层 url/size/sha256（老版本 App 只认这个，默认当安卓包），
-// files.android（新版本 App 按平台挑产物，以后加 mac/windows 直接往里塞）。
-const artifact = { url: `${base}/${apkName}?v=${version}`, size, sha256 };
-const manifest = {
-  version,
-  ...artifact,
-  files: { android: { ...artifact } },
-  notes,
-  publishedAt: new Date().toISOString(),
+
+// 每个平台只领自己的产物；没有本平台的包时，新版 App 直接判定「无需更新」。
+const files = {
+  android: { url: `${base}/${apkName}?v=${version}`, size: statSync(apkPath).size, sha256: shaOf(apkPath) },
 };
+for (const [name, path] of [['macos', dmgPath]]) {
+  if (!existsSync(path)) continue;
+  files[name] = { url: `${base}/${dmgName}?v=${version}`, size: statSync(path).size, sha256: shaOf(path) };
+}
+const manifest = { version, files, notes, publishedAt: new Date().toISOString() };
 
 const manifestPath = join(root, 'dist', 'update.json');
 writeFileSync(manifestPath, JSON.stringify(manifest, null, 2) + '\n');
-console.log(`版本 ${version} · ${(size / 1024 / 1024).toFixed(1)}MB · sha256 ${sha256.slice(0, 16)}…`);
+console.log(`版本 ${version} · 平台 ${Object.keys(files).join(', ')}`);
+console.log(`APK sha256 ${files.android.sha256.slice(0, 16)}…`);
+if (files.macos) console.log(`dmg sha256 ${files.macos.sha256.slice(0, 16)}…`);
 console.log(manifestPath);
 
 const target = `${cfg.sshTarget}:${String(cfg.remoteDir).replace(/\/$/, '')}/`;
@@ -86,6 +94,7 @@ const ensureDir = () => {
 };
 ensureDir();
 push(apkPath, apkName);
+if (files.macos) push(dmgPath, dmgName);
 push(manifestPath, 'update.json');
 
 console.log(dryRun ? '\n（dry-run，没有真的上传）' : '\n已上传。');
