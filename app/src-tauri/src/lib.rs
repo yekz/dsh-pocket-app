@@ -550,6 +550,39 @@ fn entry_url(server: &Server, channel: &str) -> Option<String> {
     })
 }
 
+/// 断线/重启恢复（issue：关掉或重启 dsh web 后 pocket 静默死亡）：
+/// 判断「该对正在使用的这条线路做一次重导航恢复」是否成立。
+///
+/// 触发条件只有一个：上一轮 active 线路是**离线**的、本轮**通了**（offline→online 跃变）。
+/// 这正是「dsh web 被关/重启、代理跟着一起死，然后又活过来」的典型状态：代理起来后
+/// pocket-check 端点恢复响应，但旧登录 cookie 已随 sessionKey 一起失效，页面停在 401。
+/// 此时用带 PIN 的 `entry_url` 重新导航一次，服务端就能重新种 cookie，把僵死的页面救回来。
+///
+/// 纯函数：只吃状态，不做任何网络或导航动作，便于单测覆盖全部分支。
+/// `prev_online` 传 `None` 表示「还没有上一轮基线」（刚连上/刚切机），不恢复，避免误重载。
+fn recovery_target(
+    prev_online: Option<bool>,
+    active: &Option<(String, String)>,
+    cur: &HashMap<String, LineStatus>,
+    servers: &[Server],
+) -> Option<(String, String)> {
+    // 必须明确知道上一轮是离线的，才谈得上「恢复」
+    if prev_online != Some(false) {
+        return None;
+    }
+    let (id, channel) = active.as_ref()?;
+    // 只认本轮确实探到的这条线路：active 记的 channel 决定看 lan_ok 还是 wan_ok
+    let ls = cur.get(id)?;
+    let online = if channel == "wan" { ls.wan_ok } else { ls.lan_ok };
+    if !online {
+        return None;
+    }
+    let server = servers.iter().find(|s| &s.id == id)?;
+    // 带 PIN 的地址重新导航 → 服务端重新种 cookie（无感恢复）
+    let url = entry_url(server, channel)?;
+    Some((id.clone(), url))
+}
+
 /// 某条线上存的密码还认不认：拿它去问代理（见 [`pin_valid`]）。
 fn pin_line_valid(server: &Server, channel: &str) -> Option<bool> {
     let (base, pin) = match channel {
@@ -1024,6 +1057,52 @@ fn open_view(app: &AppHandle, shared: &Shared, id: &str, channel: &str, url: &st
     Ok(())
 }
 
+/// 断线/重启恢复（issue：关掉或重启 dsh web 后 pocket 静默死亡）：
+/// 对**正在使用**的这条线路重新导航一次，把僵死的页面救回来。
+///
+/// 为什么不能直接复用 `connect_to` / `open_view`：那两条路在 desktop 上发现 webview 已存在时
+/// 只会 `activate_view`（重注底栏、不重载页面），救不了停在 401 的页面。这里直接 `navigate`
+/// 到带 PIN 的 fresh 地址，服务端重新种 cookie，页面重新认证。导航会触发 `on_page_load`，
+/// 底栏由 `inject_bar` 自动重注，无需额外处理。
+fn recover_active_view(app: &AppHandle, id: &str, channel: &str, url: &str) {
+    #[cfg(desktop)]
+    {
+        let label = view_label(id, channel);
+        if let Some(view) = app.get_webview(&label) {
+            match Url::parse(url) {
+                Ok(parsed) => {
+                    let _ = view.navigate(parsed);
+                }
+                Err(e) => eprintln!("recover navigate failed (bad url): {e}"),
+            }
+        }
+        return;
+    }
+
+    #[cfg(mobile)]
+    {
+        // 移动端是单 webview：只有当前确实停在远程页（http/https）时才导航，
+        // 避免把列表页冲掉。与 `open_view` 的 mobile 分支取同一个 webview。
+        let webview = app
+            .get_webview_window("main")
+            .or_else(|| app.webview_windows().values().next().cloned());
+        if let Some(w) = webview {
+            // `tauri::Url` 没有 Default，取不到当前地址就当不是远程页、直接不导航。
+            let Ok(cur) = w.url() else {
+                return;
+            };
+            if matches!(cur.scheme(), "http" | "https") {
+                match Url::parse(url) {
+                    Ok(parsed) => {
+                        let _ = w.navigate(parsed);
+                    }
+                    Err(e) => eprintln!("recover navigate failed (bad url): {e}"),
+                }
+            }
+        }
+    }
+}
+
 /// 一键分屏：把地址簿里**每台电脑**各取一条可用线路，横向等分铺满窗口。
 ///
 /// 为什么不走 `connect_to`：那条路为了「打开就一定连得上」要做并发探测 + 密码预检，
@@ -1350,6 +1429,11 @@ fn spawn_watcher(app: AppHandle, shared: Shared) {
         let mut burst: Option<(Instant, u32)> = None;
         // 网络指纹基线：线程启动时先记一份，避免把「启动」当成「换网」
         let mut last_fp = net_fingerprint();
+        // 断线/重启恢复基线（线程本地，不进 AppState，免得前端读到脏值）：
+        // `last_active_key` 是上一轮 active 的 (机器, 线路)，`last_online` 是那条线路当时是否在线。
+        // 只在本轮确实探过 active 机器时更新；换机/换线时作废重建，避免误重载。
+        let mut last_active_key: Option<(String, String)> = None;
+        let mut last_online: Option<bool> = None;
         loop {
             // 1 秒一跳：既能让「暂停/恢复」快速生效，也便于按台错峰。
             std::thread::sleep(Duration::from_secs(1));
@@ -1467,9 +1551,36 @@ fn spawn_watcher(app: AppHandle, shared: Shared) {
                 next_due.insert(id.clone(), Instant::now() + Duration::from_secs(wait));
             }
 
+            // 断线/重启恢复检测（issue：关掉或重启 dsh web 后 pocket 静默死亡）：
+            // 用「active 线路 offline→online 跃变」抓住 dsh web 重启后代理复活的瞬间，
+            // 立刻用带 PIN 的 fresh 地址重导航，把停在 401 的页面救回来（无感重认证）。
+            // 只在本轮确实探过 active 机器时更新基线，避免错峰轮询读到 stale 状态造成假跃变。
+            let mut did_recover = false;
+            if let Some((id, channel)) = active.as_ref() {
+                let key = (id.clone(), channel.clone());
+                let ls = next_status.get(id);
+                let online = ls.map(|s| if channel == "wan" { s.wan_ok } else { s.lan_ok }).unwrap_or(false);
+                if last_active_key.as_ref() != Some(&key) {
+                    // 换了机器或线路：基线作废重建，本轮不触发恢复（避免刚连上就误重载）
+                    last_active_key = Some(key);
+                    last_online = None;
+                } else if let Some(prev) = last_online {
+                    if !prev && online {
+                        if let Some((rid, url)) = recovery_target(Some(prev), &active, &next_status, &servers) {
+                            recover_active_view(&app, &rid, &channel, &url);
+                            did_recover = true;
+                        }
+                    }
+                    last_online = Some(online);
+                } else {
+                    last_online = Some(online);
+                }
+            }
+
             // 回切判定：加连续计数 + 冷却静默
             let mut switch_to: Option<String> = None;
-            if let Some((id, channel)) = &active {
+            if !did_recover {
+                if let Some((id, channel)) = &active {
                 let lan_ok = next_status.get(id).map(|s| s.lan_ok).unwrap_or(false);
                 let want = match channel.as_str() {
                     // 用着公网、内网又通了 → 切回内网（回家自动直连）
@@ -1499,6 +1610,7 @@ fn spawn_watcher(app: AppHandle, shared: Shared) {
                     Some(_) => st.switch_streak = 0, // 冷却中，不累计
                     None => st.switch_streak = 0,
                 }
+            }
             }
 
             if let Some(ch) = switch_to {
@@ -2396,5 +2508,70 @@ mod tests {
         ] {
             assert!(!is_lan_base(wan), "应判为公网：{wan}");
         }
+    }
+
+    // 断线/重启恢复（issue：关掉或重启 dsh web 后 pocket 静默死亡）：
+    // 看门狗探到「active 线路 offline→online」跃变时，用带 PIN 的 entry_url
+    // 重新导航一次，就能重新种下登录 cookie、把僵死的页面救回来。
+    fn server() -> Server {
+        Server {
+            id: "s1".into(),
+            name: "我的电脑".into(),
+            lan_url: "http://192.168.1.5:3081".into(),
+            lan_pin: "11112222".into(),
+            wan_url: "https://fixed.example.com".into(),
+            wan_pin: "33334444".into(),
+            ..Default::default()
+        }
+    }
+
+    fn status(lan_ok: bool, wan_ok: bool) -> LineStatus {
+        LineStatus { lan_ok, wan_ok, ..Default::default() }
+    }
+
+    #[test]
+    fn recovery_target_first_round_never_fires() {
+        // 首轮还没有上一轮基线 → 不恢复（避免刚打开就重载）
+        let mut cur = HashMap::new();
+        cur.insert("s1".to_string(), status(true, false));
+        assert_eq!(recovery_target(None, &Some(("s1".into(), "lan".into())), &cur, &[server()]), None);
+    }
+
+    #[test]
+    fn recovery_target_offline_to_online_fires_with_fresh_url() {
+        let mut cur = HashMap::new();
+        cur.insert("s1".to_string(), status(true, false));
+        let got = recovery_target(Some(false), &Some(("s1".into(), "lan".into())), &cur, &[server()]);
+        assert_eq!(got, Some(("s1".to_string(), "http://192.168.1.5:3081/?token=11112222".to_string())));
+    }
+
+    #[test]
+    fn recovery_target_still_offline_does_not_fire() {
+        let mut cur = HashMap::new();
+        cur.insert("s1".to_string(), status(false, false));
+        assert_eq!(recovery_target(Some(false), &Some(("s1".into(), "lan".into())), &cur, &[server()]), None);
+    }
+
+    #[test]
+    fn recovery_target_wan_branch() {
+        let mut cur = HashMap::new();
+        cur.insert("s1".to_string(), status(false, true));
+        let got = recovery_target(Some(false), &Some(("s1".into(), "wan".into())), &cur, &[server()]);
+        assert_eq!(got, Some(("s1".to_string(), "https://fixed.example.com/?token=33334444".to_string())));
+    }
+
+    #[test]
+    fn recovery_target_respects_active_channel() {
+        // active 记的是 lan，但本轮只有 wan 通 → 不能拿 lan 的地址恢复
+        let mut cur = HashMap::new();
+        cur.insert("s1".to_string(), status(false, true));
+        assert_eq!(recovery_target(Some(false), &Some(("s1".into(), "lan".into())), &cur, &[server()]), None);
+    }
+
+    #[test]
+    fn recovery_target_unknown_server_does_not_fire() {
+        let mut cur = HashMap::new();
+        cur.insert("s1".to_string(), status(true, false));
+        assert_eq!(recovery_target(Some(false), &Some(("gone".into(), "lan".into())), &cur, &[server()]), None);
     }
 }
