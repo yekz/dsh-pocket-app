@@ -16,6 +16,7 @@ export const POCKET_ENDPOINTS = Object.freeze({
   lanSetOverride: 'lan.setOverride',
   lanSetEnabled: 'lan.setEnabled',
   mobileRightbarSetEnabled: 'mobile.rightbar.setEnabled',
+  notifySetEnabled: 'notify.setEnabled',
   pinSetCustom: 'pin.setCustom',
   pocketReset: 'pocket.reset',
   // 代理端口（issue #70）：插件模式下设置页可直接改监听端口，改完需重启 dsh web 生效。

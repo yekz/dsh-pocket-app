@@ -1,0 +1,377 @@
+// 任务通知（lib/notify.mjs）：事件判定 + 页面轮询端点 + 本机系统通知回退。
+//
+// 三条业务事件（issue：任务完成 / 任务失败终止 / 需要你回答）都在这里定契约：
+//   - turn/end completed → done，turn/end error → error，aborted(user) 不通知
+//   - tool/call(name=ask_user_question) → ask，同 callId 只通知一次，tool/result 后释放
+//   - 子代理会话一律不通知（否则一个任务刷屏几十条）
+
+import { test } from 'node:test';
+import assert from 'node:assert/strict';
+import { createServer, request as httpRequest } from 'node:http';
+
+import { createNotifyHub, notifyScript, NOTIFY_PATH } from '../lib/notify.mjs';
+
+const SID = 'sess-1';
+const session = (extra = {}) => ({ id: SID, header: { id: SID, ...extra } });
+
+/** 起一个只挂 notify 端点的小服务，返回 { url, hub, close }。 */
+async function serve(hub) {
+  const server = createServer((req, res) => hub.handleRequest(req, res));
+  await new Promise((r) => server.listen(0, '127.0.0.1', r));
+  const { port } = server.address();
+  return {
+    url: `http://127.0.0.1:${port}`,
+    close: () => new Promise((r) => server.close(() => r())),
+  };
+}
+
+const getJson = async (url) => {
+  const res = await fetch(url);
+  return { status: res.status, headers: res.headers, body: await res.json() };
+};
+
+test('turn/end completed → 任务完成通知（正文带会话标题）', () => {
+  const sent = [];
+  const hub = createNotifyHub({ sendNative: (item) => sent.push(item) });
+  hub.onSessionEvent(session(), { type: 'session/title', data: { title: '修一下登录 bug' } });
+  hub.onSessionEvent(session(), { type: 'turn/end', data: { turn: 1, reason: { kind: 'completed' } } });
+
+  assert.equal(hub.size(), 1);
+  assert.equal(sent.length, 1);
+  assert.equal(sent[0].kind, 'done');
+  assert.match(sent[0].title, /任务完成/);
+  assert.match(sent[0].body, /修一下登录 bug/);
+});
+
+test('turn/end error → 任务失败通知，正文带错误摘要', () => {
+  const sent = [];
+  const hub = createNotifyHub({ sendNative: (item) => sent.push(item) });
+  hub.onSessionEvent(session(), {
+    type: 'turn/end',
+    data: { turn: 1, reason: { kind: 'error', error: { message: 'LLM 连接超时' } } },
+  });
+
+  assert.equal(hub.size(), 1);
+  assert.equal(sent[0].kind, 'error');
+  assert.match(sent[0].title, /任务失败/);
+  assert.match(sent[0].body, /LLM 连接超时/);
+});
+
+test('用户主动中断（aborted by user）不通知', () => {
+  const sent = [];
+  const hub = createNotifyHub({ sendNative: (item) => sent.push(item) });
+  for (const reason of [
+    { kind: 'aborted', reason: { kind: 'user' } },
+    { kind: 'aborted', reason: { kind: 'disposed' } },
+    { kind: 'blocked' },
+    { kind: 'interrupted' },
+  ]) {
+    hub.onSessionEvent(session(), { type: 'turn/end', data: { turn: 1, reason } });
+  }
+  assert.equal(hub.size(), 0);
+  assert.equal(sent.length, 0);
+});
+
+test('ask_user_question → 需要你回答；同 callId 只通知一次，tool/result 后可再通知', () => {
+  const sent = [];
+  const hub = createNotifyHub({ sendNative: (item) => sent.push(item) });
+  const call = (callId) => ({
+    type: 'tool/call',
+    data: {
+      turn: 1,
+      step: 1,
+      callId,
+      name: 'ask_user_question',
+      arguments: JSON.stringify({ questions: [{ id: 'q1', header: '选分支', question: '用哪种方案？' }] }),
+    },
+  });
+
+  hub.onSessionEvent(session(), call('c1'));
+  hub.onSessionEvent(session(), call('c1')); // 重复事件不重复通知
+  assert.equal(sent.length, 1);
+  assert.equal(sent[0].kind, 'ask');
+  assert.match(sent[0].title, /需要你的回答/);
+  assert.match(sent[0].body, /选分支.*用哪种方案/);
+
+  // 回答后同一个 callId 再出现（重试等）应能再通知。
+  // 这里刻意用宿主的真实形状：tool/result.data.message 是 ToolResultMessage，
+  // 它的调用 ID 字段叫 toolCallId（dsh-llm/src/message.ts:177），不叫 callId。
+  hub.onSessionEvent(session(), { type: 'tool/result', data: { message: { role: 'tool', toolCallId: 'c1' } } });
+  hub.onSessionEvent(session(), call('c1'));
+  assert.equal(sent.length, 2);
+});
+
+test('其它工具调用不通知', () => {
+  const hub = createNotifyHub({ sendNative: () => assert.fail('不该发通知') });
+  hub.onSessionEvent(session(), { type: 'tool/call', data: { callId: 'c9', name: 'bash', arguments: '{}' } });
+  assert.equal(hub.size(), 0);
+});
+
+test('子代理会话不通知（避免一个任务刷屏）', () => {
+  const sent = [];
+  const hub = createNotifyHub({ sendNative: (item) => sent.push(item) });
+  const sub = { id: 'sub-1', header: { id: 'sub-1', parentSession: SID, origin: 'subagent' } };
+  hub.onSessionEvent(sub, { type: 'turn/end', data: { turn: 1, reason: { kind: 'completed' } } });
+  assert.equal(sent.length, 0);
+  assert.equal(hub.size(), 0);
+});
+
+test('开关关闭时既不排队也不弹系统通知', () => {
+  const sent = [];
+  let enabled = false;
+  const hub = createNotifyHub({ getEnabled: () => enabled, sendNative: (item) => sent.push(item) });
+  hub.onSessionEvent(session(), { type: 'turn/end', data: { turn: 1, reason: { kind: 'completed' } } });
+  assert.equal(hub.size(), 0);
+  assert.equal(sent.length, 0);
+
+  enabled = true;
+  hub.onSessionEvent(session(), { type: 'turn/end', data: { turn: 1, reason: { kind: 'completed' } } });
+  assert.equal(hub.size(), 1);
+});
+
+test('长正文/标题被截断，避免系统通知里溢出', async () => {
+  const hub = createNotifyHub({ sendNative: () => {} });
+  hub.onSessionEvent(session(), { type: 'session/title', data: { title: 't'.repeat(500) } });
+  hub.onSessionEvent(session(), {
+    type: 'turn/end',
+    data: { turn: 1, reason: { kind: 'error', error: { message: 'x'.repeat(1000) } } },
+  });
+  const srv = await serve(hub);
+  try {
+    const { body } = await getJson(`${srv.url}${NOTIFY_PATH}?since=0`);
+    const item = body.items[0];
+    assert.ok(item.body.length <= 160, `正文需截断，实际 ${item.body.length}`);
+    assert.ok(item.body.endsWith('…'), '截断用省略号标记');
+    assert.ok(item.title.length <= 80, '标题需截断');
+  } finally {
+    await srv.close();
+  }
+});
+
+test('端点：?since=N 只回新通知；首帧不带 since 只对齐基线不回历史', async () => {
+  const hub = createNotifyHub({ sendNative: () => {} });
+  const srv = await serve(hub);
+  try {
+    const base = await getJson(`${srv.url}${NOTIFY_PATH}`);
+    assert.equal(base.status, 200);
+    assert.equal(base.body.ok, true);
+    assert.equal(base.body.seq, 0);
+    assert.deepEqual(base.body.items, []);
+
+    hub.onSessionEvent(session(), { type: 'turn/end', data: { turn: 1, reason: { kind: 'completed' } } });
+    const after = await getJson(`${srv.url}${NOTIFY_PATH}?since=0`);
+    assert.equal(after.body.seq, 1);
+    assert.equal(after.body.items.length, 1);
+    assert.equal(after.body.items[0].kind, 'done');
+
+    // 已经拿过 seq=1 → 没有新的
+    const nothing = await getJson(`${srv.url}${NOTIFY_PATH}?since=1`);
+    assert.deepEqual(nothing.body.items, []);
+
+    // 不带 since（页面首帧）不回历史，避免一开页弹一堆旧通知
+    const first = await getJson(`${srv.url}${NOTIFY_PATH}`);
+    assert.deepEqual(first.body.items, []);
+    assert.equal(first.body.seq, 1);
+  } finally {
+    await srv.close();
+  }
+});
+
+test('端点：队列上限 50 条，只保留最近', async () => {
+  const hub = createNotifyHub({ sendNative: () => {} });
+  for (let i = 0; i < 60; i++) {
+    hub.onSessionEvent(session(), { type: 'turn/end', data: { turn: i, reason: { kind: 'completed' } } });
+  }
+  assert.equal(hub.size(), 50);
+  const srv = await serve(hub);
+  try {
+    const { body } = await getJson(`${srv.url}${NOTIFY_PATH}?since=0`);
+    assert.equal(body.items.length, 50);
+    assert.equal(body.items[0].seq, 11);
+  } finally {
+    await srv.close();
+  }
+});
+
+test('端点：响应不可缓存（通知是一次性的）', async () => {
+  const hub = createNotifyHub({ sendNative: () => {} });
+  const srv = await serve(hub);
+  try {
+    const res = await getJson(`${srv.url}${NOTIFY_PATH}?since=0`);
+    assert.equal(res.headers.get('cache-control'), 'no-store');
+    assert.match(res.headers.get('content-type') ?? '', /application\/json/);
+  } finally {
+    await srv.close();
+  }
+});
+
+test('端点：提供 Service Worker 脚本（Android Chrome 只能走 SW 弹通知）', async () => {
+  const hub = createNotifyHub({ sendNative: () => {} });
+  const srv = await serve(hub);
+  try {
+    const res = await fetch(`${srv.url}${NOTIFY_PATH}/sw.js`);
+    assert.equal(res.status, 200);
+    assert.match(res.headers.get('content-type') ?? '', /javascript/);
+    assert.equal(res.headers.get('service-worker-allowed'), '/');
+    const text = await res.text();
+    assert.match(text, /notificationclick/);
+    assert.match(text, /openWindow/);
+  } finally {
+    await srv.close();
+  }
+});
+
+test('有能弹通知的页面在轮询时，不让本机系统通知重复弹', async () => {
+  let now = 1_000_000;
+  const sent = [];
+  const hub = createNotifyHub({ sendNative: (item) => sent.push(item), clock: () => now });
+  const srv = await serve(hub);
+  try {
+    // 页面自报权限 granted
+    await getJson(`${srv.url}${NOTIFY_PATH}?since=0&perm=granted`);
+    hub.onSessionEvent(session(), { type: 'turn/end', data: { turn: 1, reason: { kind: 'completed' } } });
+    assert.equal(sent.length, 0, '页面能弹就交给页面');
+
+    // 页面活了 21 秒后不再算存活（用户关了手机/浏览器）
+    now += 21_000;
+    hub.onSessionEvent(session(), { type: 'turn/end', data: { turn: 2, reason: { kind: 'completed' } } });
+    assert.equal(sent.length, 1, '没有页面了就走本机系统通知');
+  } finally {
+    await srv.close();
+  }
+});
+
+test('页面在轮询但拿不到通知权限（http 局域网）→ 仍走本机系统通知', async () => {
+  const sent = [];
+  const hub = createNotifyHub({ sendNative: (item) => sent.push(item) });
+  const srv = await serve(hub);
+  try {
+    // 非安全上下文：页面会一直轮询，但 perm 永远不是 granted
+    await getJson(`${srv.url}${NOTIFY_PATH}?since=0&perm=unsupported`);
+    hub.onSessionEvent(session(), { type: 'turn/end', data: { turn: 1, reason: { kind: 'completed' } } });
+    assert.equal(sent.length, 1, '这类页面的通知不能被吞掉');
+  } finally {
+    await srv.close();
+  }
+});
+
+test('用户正看着页面（focus 心跳在有效期内）不弹系统通知', async () => {
+  let now = 1_000_000;
+  const sent = [];
+  const hub = createNotifyHub({ sendNative: (item) => sent.push(item), clock: () => now });
+  const srv = await serve(hub);
+  try {
+    await getJson(`${srv.url}${NOTIFY_PATH}?since=0&focus=1`);
+    hub.onSessionEvent(session(), { type: 'turn/end', data: { turn: 1, reason: { kind: 'completed' } } });
+    assert.equal(sent.length, 0);
+
+    now += 16_000; // focus 心跳过期
+    hub.onSessionEvent(session(), { type: 'turn/end', data: { turn: 2, reason: { kind: 'completed' } } });
+    assert.equal(sent.length, 1);
+  } finally {
+    await srv.close();
+  }
+});
+
+test('注入脚本：带判重标记、拉本地端点、只在新通知时弹', async () => {
+  const script = notifyScript();
+  assert.match(script, /data-dsh-pocket-notify="1"/, '注入判重标记');
+  assert.ok(script.includes(NOTIFY_PATH), '脚本里带通知端点');
+  assert.match(script, /__dshPocketNotifyShim/, '重复注入不会叠加定时器');
+  assert.match(script, /new Notification/, '优先页面内通知');
+  assert.match(script, /showNotification/, 'Android 走 Service Worker 通道');
+  assert.match(script, /requestPermission/);
+  // 授权后必须补注册 Service Worker：Android Chrome 不给页面 new Notification，
+  // 而 navigator.serviceWorker.ready 在没注册过 SW 时永远不 resolve。
+  assert.match(script, /ensureSw/, '授权后补注册 SW');
+  assert.match(script, /serviceWorker\.register\(EP\+'\/sw\.js'/, '注册到通知端点下的 sw.js');
+  assert.match(script, /__dshPocketNotify/, '设置页可读权限状态');
+  // 首帧对齐基线：不带 since 的那次只同步 seq，不弹历史
+  assert.match(script, /primed/, '首帧不弹历史通知');
+});
+
+// ---------- 代理层：通知端点是本地短路、不转发上游，且和页面走同一套访问密码 ----------
+
+test('代理：通知端点在本地短路（不转发上游），且受访问密码保护', async () => {
+  const { createPocketProxy } = await import('../lib/proxy.mjs');
+  const { createHash } = await import('node:crypto');
+
+  let upstreamHits = 0;
+  const up = createServer((req, res) => {
+    upstreamHits += 1;
+    res.writeHead(200, { 'content-type': 'text/html; charset=utf-8' });
+    res.end('<html><head></head><body>upstream</body></html>');
+  });
+  await new Promise((r) => up.listen(0, '127.0.0.1', r));
+
+  const TOKEN = 'abcd1234';
+  const SK = 'sk-notify';
+  const cookieOf = (token) => createHash('sha256').update(`${token}:${SK}`).digest('hex');
+  const hub = createNotifyHub({ sendNative: () => {} });
+  const proxy = await createPocketProxy({
+    port: 0,
+    host: '127.0.0.1',
+    upstream: { host: '127.0.0.1', port: up.address().port },
+    auth: { getToken: () => TOKEN, isProtected: () => true, sessionKey: SK },
+    notify: hub,
+  });
+
+  try {
+    const get = (path, headers = {}) => new Promise((resolve, reject) => {
+      const req = httpRequest({ host: '127.0.0.1', port: proxy.port, path, headers }, (res) => {
+        const chunks = [];
+        res.on('data', (c) => chunks.push(c));
+        res.on('end', () => resolve({ status: res.statusCode, headers: res.headers, body: Buffer.concat(chunks).toString('utf8') }));
+      });
+      req.on('error', reject);
+      req.end();
+    });
+
+    const pub = { Host: 'abc.trycloudflare.com', Accept: 'application/json' };
+
+    // 未登录：通知端点也要密码（不能白拿别人的任务状态）
+    const noAuth = await get(`${NOTIFY_PATH}?since=0`, pub);
+    assert.equal(noAuth.status, 401);
+
+    // 登录后：本地队列直接返回，上游一次都没被调用
+    const authed = await get(`${NOTIFY_PATH}?since=0`, { ...pub, Cookie: `dsh_pocket_token=${cookieOf(TOKEN)}` });
+    assert.equal(authed.status, 200);
+    assert.equal(JSON.parse(authed.body).ok, true);
+    assert.equal(upstreamHits, 0, '通知端点不该转发上游');
+
+    // 普通页面照旧转发
+    const page = await get('/', { Host: 'abc.trycloudflare.com', Accept: 'text/html', Cookie: `dsh_pocket_token=${cookieOf(TOKEN)}` });
+    assert.equal(page.status, 200);
+    assert.equal(upstreamHits, 1, '普通请求仍转发上游');
+  } finally {
+    await proxy.close();
+    await new Promise((r) => up.close(r));
+  }
+});
+
+test('代理：注入的通知脚本出现在页面 HTML 里（判重、不与 polyfill 冲突）', async () => {
+  const { createPocketProxy, DEFAULT_INJECT } = await import('../lib/proxy.mjs');
+  const up = createServer((req, res) => {
+    res.writeHead(200, { 'content-type': 'text/html; charset=utf-8' });
+    res.end('<!doctype html><html><head><title>dsh</title></head><body>x</body></html>');
+  });
+  await new Promise((r) => up.listen(0, '127.0.0.1', r));
+  const hub = createNotifyHub({ sendNative: () => {} });
+  const proxy = await createPocketProxy({
+    port: 0,
+    host: '127.0.0.1',
+    upstream: { host: '127.0.0.1', port: up.address().port },
+    injectHtml: DEFAULT_INJECT + notifyScript(),
+    notify: hub,
+  });
+  try {
+    const res = await fetch(`http://127.0.0.1:${proxy.port}/`, { headers: { Accept: 'text/html' } });
+    const html = await res.text();
+    assert.match(html, /data-dsh-pocket-notify="1"/, '通知脚本已注入');
+    assert.match(html, /data-dsh-pocket-polyfill="1"/, 'polyfill 仍在');
+    assert.equal(res.headers.get('cache-control'), 'no-store', '注入页不缓存');
+  } finally {
+    await proxy.close();
+    await new Promise((r) => up.close(r));
+  }
+});

@@ -55,6 +55,7 @@ What it looks like — the phone shows the exact same UI as your computer, live:
 | 🧭 Optional right sidebar    | Shows the native right-sidebar entry on mobile; disable it for a compact phone header or keep it available alongside the terminal dock on an unfolded display                                                                                                                     |
 | 📁 File browser              | The mobile "Files" entries need a host-side explorer panel (a dsh-web-ui component); on stock DSH without it the entries are auto-hidden instead of doing nothing                                                                                                                 |
 | 🗜️ Transfer compression      | Large JSON responses are gzip/brotli'd on the fly (17MB session history → ~1MB; brotli quality 6: fast and bandwidth-friendly) — faster loads, less mobile data                                                                                                                   |
+| 🔔 Task notifications        | Get notified when a task completes, fails, or the agent is waiting on your answer (browser vs. system notification adapts: quiet while the page is focused, system notification when the phone is locked); switchable off in Settings                                                            |
 | 🔁 Tunnel auto-restore       | After a DSH restart the previously-running public tunnel comes back automatically                                                                                                                                                                                                 |
 | 🧩 Zero-dependency install   | One npm package, one settings tab — no core/adapter split, no account, no server                                                                                                                                                                                                  |
 
@@ -109,6 +110,20 @@ The default "quick tunnel" gets a new random URL on every restart. For a **fixed
 4. Click "Enable anywhere" → the public address is now your own hostname and **survives restarts**
 
 Note: in named-tunnel mode the public PIN is **not auto-rotated** (the address is fixed, so the PIN stays the same across restarts) — manage it proactively with a custom PIN. The Tunnel Token is stored locally only (`$DSH_HOME/dsh-pocket/settings.json`, readable by your user only) and is never echoed back in the UI.
+
+### Task notifications
+
+You don't have to babysit the screen: you get a notification when a task **completes**, **fails**, or the agent is **waiting on your answer**. Settings → **Phone access** → "Task notifications" (on by default, switchable off).
+
+The delivery channel adapts so it only interrupts you when it should:
+
+- **Page in the foreground**: nothing pops (you're already looking at it)
+- **Page in the background with notification permission granted**: the page raises a notification itself; tap it to return to DSH
+- **No page watching at all** (phone locked, browser closed): your **computer** raises a system notification — macOS Notification Center, Linux via `notify-send`
+
+> **On a phone, grant permission once** via the "Allow notifications" button in Settings. Browsers only expose the Notification API in a **secure context**: `localhost` and the public tunnel (https) qualify; a plain **LAN http address does not** — in that case delivery falls back to the computer's system notification, which is what makes "get notified while the phone is locked" work over direct LAN access.
+>
+> Notification bodies carry the **session title** and the failure reason so you can tell at a glance what finished. Subagent turns stay quiet; only the main session notifies.
 
 ## ⚠️ Security (read first)
 

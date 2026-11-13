@@ -66,6 +66,7 @@ var POCKET_ENDPOINTS = Object.freeze({
   lanSetOverride: "lan.setOverride",
   lanSetEnabled: "lan.setEnabled",
   mobileRightbarSetEnabled: "mobile.rightbar.setEnabled",
+  notifySetEnabled: "notify.setEnabled",
   pinSetCustom: "pin.setCustom",
   pocketReset: "pocket.reset",
   // 代理端口（issue #70）：插件模式下设置页可直接改监听端口，改完需重启 dsh web 生效。
@@ -2154,6 +2155,14 @@ var zh2 = {
   "lanStarting": "\u4EE3\u7406\u672A\u5C31\u7EEA\u2026",
   "mobileRightbar": "\u624B\u673A\u7AEF\u53F3\u8FB9\u680F",
   "mobileRightbarHint": "\u663E\u793A\u539F\u751F\u53F3\u8FB9\u680F\u5165\u53E3\uFF1B\u666E\u901A\u624B\u673A\u53EF\u6309\u9700\u5173\u95ED\uFF0C\u6298\u53E0\u5C4F\u5C55\u5F00\u540E\u4F7F\u7528\u66F4\u65B9\u4FBF",
+  "notifyTitle": "\u4EFB\u52A1\u901A\u77E5",
+  "notifyHint": "\u4EFB\u52A1\u5B8C\u6210\u3001\u4EFB\u52A1\u5931\u8D25\u7EC8\u6B62\u3001Agent \u505C\u4E0B\u6765\u7B49\u4F60\u56DE\u7B54\u65F6\u5F39\u901A\u77E5\uFF1B\u9875\u9762\u5728\u540E\u53F0\u6216\u9501\u5C4F\u4E5F\u80FD\u6536\u5230",
+  "notifyGranted": "\u2705 \u5DF2\u5141\u8BB8\u901A\u77E5\uFF0C\u4E8B\u4EF6\u53D1\u751F\u65F6\u4F1A\u5F39\u5728\u7CFB\u7EDF\u901A\u77E5\u4E2D\u5FC3",
+  "notifyAllow": "\u5141\u8BB8\u901A\u77E5",
+  "notifyRetry": "\u91CD\u65B0\u6388\u6743",
+  "notifyAsk": "\u9700\u8981\u5141\u8BB8\u6D4F\u89C8\u5668\u901A\u77E5\u624D\u80FD\u771F\u6B63\u5F39\u51FA",
+  "notifyDenied": "\u6D4F\u89C8\u5668\u91CC\u5DF2\u62D2\u7EDD\uFF0C\u9700\u8981\u5230\u7AD9\u70B9\u8BBE\u7F6E\u91CC\u91CD\u65B0\u5141\u8BB8",
+  "notifyUnsupported": "\u5F53\u524D\u6D4F\u89C8\u5668\u4E0D\u652F\u6301\u901A\u77E5\uFF08http \u5C40\u57DF\u7F51\u9875\u9762\u9700\u8981 HTTPS \u624D\u5141\u8BB8\uFF09",
   "wanTitle": "\u{1F310} \u516C\u7F51\uFF08\u4EBA\u5728\u5916\u9762\uFF09",
   "wanHint": "\u4EFB\u4F55\u7F51\u7EDC\u626B\u7801\u5373\u7528\uFF08URL \u6BCF\u6B21\u91CD\u542F\u81EA\u52A8\u6362\u65B0\uFF09",
   "wanPin": "\u{1F510} \u8BBF\u95EE\u5BC6\u7801\uFF1A{pin}\uFF08\u6BCF\u6B21\u5F00\u542F\u516C\u7F51\u53D8\u65B0\uFF1B\u624B\u673A\u6253\u5F00\u94FE\u63A5\u9700\u8F93\u5165\u6B64\u5BC6\u7801\uFF09",
@@ -2277,6 +2286,14 @@ var en2 = {
   "lanStarting": "Proxy starting\u2026",
   "mobileRightbar": "Mobile right sidebar",
   "mobileRightbarHint": "Show the native right-sidebar entry; disable it for a compact phone header or keep it on for an unfolded display",
+  "notifyTitle": "Task notifications",
+  "notifyHint": "Notify you when a task finishes, fails, or the agent stops to ask a question \u2014 works while the page is in the background or the phone is locked",
+  "notifyGranted": "\u2705 Notifications allowed \u2014 events will appear in your system notification center",
+  "notifyAllow": "Allow notifications",
+  "notifyRetry": "Ask again",
+  "notifyAsk": "Browser notification permission is required to actually show them",
+  "notifyDenied": "Blocked in this browser \u2014 re-allow it in the site settings",
+  "notifyUnsupported": "This browser does not support notifications (plain http LAN pages need HTTPS)",
   "wanTitle": "\u{1F310} Anywhere (public)",
   "wanHint": "Scan from any network (the URL changes on every restart)",
   "wanPin": "\u{1F510} PIN: {pin} (changes each time the tunnel is enabled; required on the phone)",
@@ -2360,6 +2377,7 @@ function PocketSettingsTab({ rpcCall, t }) {
   const [restartNotice, setRestartNotice] = (0, import_react2.useState)(false);
   const [updateInfo, setUpdateInfo] = (0, import_react2.useState)(null);
   const [isDesktop, setIsDesktop] = (0, import_react2.useState)(false);
+  const [notifyPerm, setNotifyPerm] = (0, import_react2.useState)("unknown");
   const [now, setNow] = (0, import_react2.useState)(Date.now());
   (0, import_react2.useEffect)(() => {
     const t2 = setInterval(() => setNow(Date.now()), 1e3);
@@ -2397,6 +2415,11 @@ function PocketSettingsTab({ rpcCall, t }) {
   (0, import_react2.useEffect)(() => {
     load();
     const t2 = setInterval(load, 3e3);
+    return () => clearInterval(t2);
+  }, []);
+  (0, import_react2.useEffect)(() => {
+    setNotifyPerm(readNotifyPerm());
+    const t2 = setInterval(() => setNotifyPerm(readNotifyPerm()), 2e3);
     return () => clearInterval(t2);
   }, []);
   (0, import_react2.useEffect)(() => {
@@ -2566,6 +2589,34 @@ function PocketSettingsTab({ rpcCall, t }) {
       const r = await call(POCKET_ENDPOINTS.lanAuthSetEnabled, { on });
       setStatus((s) => ({ ...s, lanAuthEnabled: r.lanAuthEnabled }));
     } catch {
+    }
+  };
+  const readNotifyPerm = () => {
+    try {
+      const api = globalThis.__dshPocketNotify;
+      if (api?.permission) return api.permission();
+      return globalThis.Notification?.permission ?? "unsupported";
+    } catch {
+      return "unsupported";
+    }
+  };
+  const requestNotifyPerm = async () => {
+    try {
+      const api = globalThis.__dshPocketNotify;
+      const next = api?.requestPermission ? await api.requestPermission() : await globalThis.Notification.requestPermission();
+      setNotifyPerm(next ?? readNotifyPerm());
+    } catch {
+      setNotifyPerm(readNotifyPerm());
+    }
+  };
+  const setNotify = async (on) => {
+    try {
+      const r = await call(POCKET_ENDPOINTS.notifySetEnabled, { on });
+      const enabled = r.notifyEnabled !== false;
+      setStatus((s) => ({ ...s, notifyEnabled: enabled }));
+      if (enabled && readNotifyPerm() === "default") void requestNotifyPerm();
+    } catch (err) {
+      setError(err.message);
     }
   };
   const setMobileRightbar = async (on) => {
@@ -3104,6 +3155,31 @@ function PocketSettingsTab({ rpcCall, t }) {
         t("mobileRightbar"),
         Switch(status?.mobileRightbarEnabled !== false, () => setMobileRightbar(status?.mobileRightbarEnabled === false)),
         (0, import_react2.createElement)("div", { style: { ...styles.muted, marginTop: 6 } }, t("mobileRightbarHint"))
+      )
+    ),
+    // 任务通知：任务完成 / 失败终止 / Agent 等你回答时弹通知。
+    // 开关只管「生不生成通知」；能不能弹出取决于浏览器权限，这里给一行状态 + 授权按钮。
+    (0, import_react2.createElement)(
+      "div",
+      { style: styles.block },
+      row(
+        t("notifyTitle"),
+        Switch(status?.notifyEnabled !== false, () => setNotify(status?.notifyEnabled === false)),
+        (0, import_react2.createElement)("div", { style: { ...styles.muted, marginTop: 6 } }, t("notifyHint"))
+      ),
+      notifyPerm === "granted" ? (0, import_react2.createElement)("div", { style: { ...styles.muted, marginTop: 6 } }, t("notifyGranted")) : (0, import_react2.createElement)(
+        "div",
+        { style: { marginTop: 6, display: "flex", alignItems: "center", gap: 8, flexWrap: "wrap" } },
+        (0, import_react2.createElement)(
+          "button",
+          { style: { ...styles.btn, height: 28, padding: "0 12px", fontSize: 12 }, onClick: requestNotifyPerm },
+          notifyPerm === "denied" ? t("notifyRetry") : t("notifyAllow")
+        ),
+        (0, import_react2.createElement)(
+          "span",
+          { style: styles.muted },
+          notifyPerm === "unsupported" ? t("notifyUnsupported") : notifyPerm === "denied" ? t("notifyDenied") : t("notifyAsk")
+        )
       )
     ),
     error ? (0, import_react2.createElement)("div", { style: { color: "var(--dsw-alias-state-error-primary,#dc2626)", fontSize: 12, marginTop: 8 } }, `\u274C ${errText(error)}`) : null,

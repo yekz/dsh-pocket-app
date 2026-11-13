@@ -68,6 +68,16 @@ test('手机端右边栏默认开启，可关闭并持久化', () => withHome(as
   assert.equal(setMobileRightbarEnabled(true), true, '可再次开启');
 }));
 
+test('任务通知默认开启，可关闭并持久化', () => withHome(async () => {
+  const { notifyEnabled, setNotifyEnabled, settingsPath } = await import('../lib/settings.mjs');
+  assert.equal(notifyEnabled(), true, '默认开启');
+  assert.equal(setNotifyEnabled(false), false, '返回关闭状态');
+  assert.equal(notifyEnabled(), false, '关闭后立即生效');
+  const raw = JSON.parse(readFileSync(settingsPath(), 'utf8'));
+  assert.equal(raw.notifyEnabled, false, 'settings.json 内容正确');
+  assert.equal(setNotifyEnabled(true), true, '可再次开启');
+}));
+
 test('局域网地址覆盖：默认自动，设置/清除持久化，非法 IPv4 拒绝', () => withHome(async () => {
   const { lanIpOverride, setLanIpOverride, settingsPath } = await import('../lib/settings.mjs');
   assert.equal(lanIpOverride(), '', '默认自动');

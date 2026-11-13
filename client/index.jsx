@@ -58,6 +58,9 @@ function PocketSettingsTab({ rpcCall, t }) {
   const [restartNotice, setRestartNotice] = useState(false); // 重启后提示
   const [updateInfo, setUpdateInfo] = useState(null); // { current, latest, updating, result, startedAt } | null
   const [isDesktop, setIsDesktop] = useState(false); // DSH Desktop（Electron）环境：更新/重启由桌面版管理
+  // 浏览器通知权限：由代理注入的脚本暴露在 window.__dshPocketNotify（页面同源，
+  // 只要本次页面注入成功就能读到）。设置页只负责「问一次权限」+ 展示当前状态。
+  const [notifyPerm, setNotifyPerm] = useState('unknown');
   const [now, setNow] = useState(Date.now()); // 每秒 tick，驱动倒计时
 
   // 进行中操作的「已等待 X 秒」倒计时
@@ -96,6 +99,13 @@ function PocketSettingsTab({ rpcCall, t }) {
   useEffect(() => {
     load();
     const t = setInterval(load, 3000);
+    return () => clearInterval(t);
+  }, []);
+
+  // 通知权限只能由浏览器给：每 2 秒读一次（用户在地址栏改了权限也能同步）
+  useEffect(() => {
+    setNotifyPerm(readNotifyPerm());
+    const t = setInterval(() => setNotifyPerm(readNotifyPerm()), 2000);
     return () => clearInterval(t);
   }, []);
 
@@ -284,6 +294,39 @@ function PocketSettingsTab({ rpcCall, t }) {
       const r = await call(POCKET_ENDPOINTS.lanAuthSetEnabled, { on });
       setStatus((s) => ({ ...s, lanAuthEnabled: r.lanAuthEnabled }));
     } catch { /* 忽略 */ }
+  };
+
+  // 读/申请通知权限。权限是浏览器按 origin 记的，申请必须发生在用户手势里
+  // （点这个按钮就是手势），所以能给用户一个「现在允许」的明确入口。
+  const readNotifyPerm = () => {
+    try {
+      const api = globalThis.__dshPocketNotify;
+      if (api?.permission) return api.permission();
+      return globalThis.Notification?.permission ?? 'unsupported';
+    } catch { return 'unsupported'; }
+  };
+  const requestNotifyPerm = async () => {
+    try {
+      const api = globalThis.__dshPocketNotify;
+      const next = api?.requestPermission
+        ? await api.requestPermission()
+        : await globalThis.Notification.requestPermission();
+      setNotifyPerm(next ?? readNotifyPerm());
+    } catch {
+      setNotifyPerm(readNotifyPerm());
+    }
+  };
+
+  const setNotify = async (on) => {
+    try {
+      const r = await call(POCKET_ENDPOINTS.notifySetEnabled, { on });
+      const enabled = r.notifyEnabled !== false;
+      setStatus((s) => ({ ...s, notifyEnabled: enabled }));
+      // 打开开关就顺手问一次权限：用户点这个开关的意图就是要收通知
+      if (enabled && readNotifyPerm() === 'default') void requestNotifyPerm();
+    } catch (err) {
+      setError(err.message);
+    }
   };
 
   const setMobileRightbar = async (on) => {
@@ -750,6 +793,26 @@ function PocketSettingsTab({ rpcCall, t }) {
         Switch(status?.mobileRightbarEnabled !== false, () => setMobileRightbar(status?.mobileRightbarEnabled === false)),
         h('div', { style: { ...styles.muted, marginTop: 6 } }, t('mobileRightbarHint')),
       ),
+    ),
+
+    // 任务通知：任务完成 / 失败终止 / Agent 等你回答时弹通知。
+    // 开关只管「生不生成通知」；能不能弹出取决于浏览器权限，这里给一行状态 + 授权按钮。
+    h('div', { style: styles.block },
+      row(
+        t('notifyTitle'),
+        Switch(status?.notifyEnabled !== false, () => setNotify(status?.notifyEnabled === false)),
+        h('div', { style: { ...styles.muted, marginTop: 6 } }, t('notifyHint')),
+      ),
+      notifyPerm === 'granted'
+        ? h('div', { style: { ...styles.muted, marginTop: 6 } }, t('notifyGranted'))
+        : h('div', { style: { marginTop: 6, display: 'flex', alignItems: 'center', gap: 8, flexWrap: 'wrap' } },
+          h('button', { style: { ...styles.btn, height: 28, padding: '0 12px', fontSize: 12 }, onClick: requestNotifyPerm },
+            notifyPerm === 'denied' ? t('notifyRetry') : t('notifyAllow')),
+          h('span', { style: styles.muted },
+            notifyPerm === 'unsupported' ? t('notifyUnsupported')
+              : notifyPerm === 'denied' ? t('notifyDenied')
+                : t('notifyAsk')),
+        ),
     ),
 
     error ? h('div', { style: { color: 'var(--dsw-alias-state-error-primary,#dc2626)', fontSize: 12, marginTop: 8 } }, `❌ ${errText(error)}`) : null,
