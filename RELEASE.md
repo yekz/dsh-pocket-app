@@ -91,7 +91,7 @@ git push yekz main        # 只推 yekz
 ## 配套约束
 
 - **只提交代码**：`dist/`、`.app`、`*.apk`、`*.dmg`、缓存/中间产物一律不入库；`client/client.js` 是 `package.json` 的 `./client` 导出、npm 包必须带的产物，属例外，要随源码提交（改 `client/index.jsx` 后跑 `node client/build.mjs` 重新生成并提交）。`package-lock.json` / `app/src-tauri/Cargo.lock` 是锁文件，保留。
-- **代码推送是最后一步**：打包无误后才推（见第 4 步），只推 `yekz`；`origin` 是停在旧版本的镜像，不推也不同步，不用管。
+- **代码推送是最后一步**：打包无误后才推（见第 4 步）。仓库只有 `yekz` 一个远端（`git@github.com:yekz/dsh-pocket.git`），旧的 `origin` 镜像已删除——它停在清理产物前的旧历史，再 fetch 会把几百 MB 的 dist 产物带回来。
 - **先分清改动在哪一侧**，不然会白打一轮包：
   - `lib/**`、`client/**` → 属于 **dsh 插件**，走第 2 步（装插件 + 重启），App 不用重打。通知的判定、注入脚本、设置页界面全在这一侧，改完只需重启 dsh。
   - `app/**`、`tools/patch-android-gradle.mjs` → 属于 **App 壳**，走第 1、3 步（重打 APK / dmg）。
