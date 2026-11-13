@@ -155,8 +155,13 @@ function lanCapable() {
 }
 
 /** 把「有没有 Wi-Fi」同步给 Rust：没 Wi-Fi 时内网直接判不通，不用白等超时。 */
-function syncLanCapable() {
+function syncLanCapable(kind = 'unknown') {
   const capable = lanCapable() !== false;
+  // 网络环境变了：先把「这台机器可能换网了」告诉 Rust 侧——它会清掉退避、
+  // 清掉回切冷却、作废「没 Wi-Fi」缓存，并在 1 秒内立刻重探一轮。
+  // 改前这里只更新一个布尔值，真正的重连要等下一个轮询周期（最长 320 秒）。
+  // 没有 await：探测失败也不该挡住界面刷新。
+  invoke('notify_network_changed', { reason: `webview:${kind}` }).catch(() => {});
   invoke('set_lan_capable', { capable })
     .then(() => refresh())
     .catch(() => {});
@@ -452,10 +457,10 @@ $('#scanBtn').addEventListener('click', () => startScan());
 $('#splitBtn').addEventListener('click', () => void toggleSplit());
 
 // 断网、切 Wi-Fi、开热点都会改变「能不能连内网」，跟着重新判定
-addEventListener('online', syncLanCapable);
-addEventListener('offline', syncLanCapable);
+addEventListener('online', () => syncLanCapable('online'));
+addEventListener('offline', () => syncLanCapable('offline'));
 if (navigator.connection?.addEventListener) {
-  navigator.connection.addEventListener('change', syncLanCapable);
+  navigator.connection.addEventListener('change', () => syncLanCapable('connection'));
 }
 
 // 键盘也能用：没有相机、鼠标够不着的时候，Enter 直接打开第一台电脑

@@ -16,7 +16,11 @@ use tauri::webview::WebviewBuilder;
 use tauri::{AppHandle, Emitter, LogicalPosition, LogicalSize, Manager, Url, WebviewUrl};
 
 pub const POLL_SECS: u64 = 10;
-pub const PROBE_TIMEOUT_MS: u64 = 3000;
+/// 内网探测超时。局域网 RTT 是毫秒级：800ms 还没回就是真的不通，没必要陪着等 3 秒。
+/// 改前内网/公网共用 3 秒——手机在蜂窝上探内网、或内网掉线时，每次都要干等满额。
+pub const PROBE_TIMEOUT_LAN_MS: u64 = 800;
+/// 公网探测超时。要过中转（外网 RTT + TLS 握手），给 1.5 秒。
+pub const PROBE_TIMEOUT_WAN_MS: u64 = 1500;
 /// 一次「打开」从点击到发出导航的总预算。改前最坏是「探内网 3s + 验本线密码 3s +
 /// 验另一条线 3s」的串行 9 秒，用户只看到转圈。并发之后正常情况 ≤3s，
 /// 这里再兜一条总时限：超过它就不再为了「换条线试试」继续追加等待。
@@ -182,6 +186,40 @@ fn lan_capable_now(st: &AppState) -> bool {
     }
 }
 
+/// 网络环境真的变了之后要做的统一动作：把「等下一轮」的成本清零。
+///
+/// 这是「切网慢」的核心修复。改前全靠 10 秒轮询 + 连续两轮判定 + 90 秒冷却，
+/// Wi-Fi↔蜂窝 一次切换要几十秒才反映到界面上。现在事件一到就：
+/// - 退避计数归零（立刻探，不再等 320s）
+/// - 「没 Wi-Fi」的缓存作废（回 Wi-Fi 不再等 25–300s 才探内网）
+/// - 回切防抖清零、冷却作废（跨网切换不受 90 秒惩罚）
+/// - `net_rev` +1，轮询线程据此清掉 next_due 并补两次快速复探
+fn mark_network_changed(st: &mut AppState) {
+    st.net_rev = st.net_rev.wrapping_add(1);
+    // 乐观假设：新网络可能就是 Wi-Fi。立刻允许探内网，让真实探测说话。
+    st.lan_capable = true;
+    st.lan_capable_at = None;
+    st.lan_fail_streak = 0;
+    st.switch_streak = 0;
+    st.last_switch_at = None;
+    for mem in st.probe_mem.values_mut() {
+        mem.ok = true;
+        mem.fail_streak = 0;
+    }
+}
+
+/// 当前默认出口的源地址，当作「网络指纹」：换 Wi-Fi / 切蜂窝 / 换热点都会换一个。
+///
+/// 用 UDP `connect` 取本端地址——只查一次路由表，**一个包都不发**，不产生流量。
+/// 这样不写任何 Android/iOS 原生代码就能拿到「系统网络变了」；1 秒采样一次，
+/// 切换后 ≤1 秒发现。（界面侧的 `online`/`connection change` 事件走同一条命令，
+/// 两条来源互补：网页事件即时，指纹兜住「两种网络同时在线、网页事件不响」的情况。）
+fn net_fingerprint() -> Option<String> {
+    let sock = std::net::UdpSocket::bind(("0.0.0.0", 0)).ok()?;
+    sock.connect(("223.5.5.5", 53)).ok()?;
+    sock.local_addr().ok().map(|a| a.ip().to_string())
+}
+
 /// 一条线最近一次探测结论 + 连续失败次数，用来算轮询退避。
 #[derive(Clone, Debug, Default)]
 struct ProbeMemory {
@@ -224,6 +262,11 @@ pub(crate) struct AppState {
     /// 自动回切的防抖计数与冷却时刻。
     switch_streak: u32,
     last_switch_at: Option<Instant>,
+    /// 「网络环境变过几次」的版本号：系统/界面一报变更就 +1。
+    ///
+    /// 轮询线程本地记着上次见到的值，发现变了就清空 next_due、安排两次快速复探——
+    /// 这样「切网」不必等某个 10 秒的轮询周期，也不必等 320 秒的退避。
+    net_rev: u64,
     /// 桌面端 webview 池的最近使用顺序（label，越靠后越新），用于 LRU 淘汰。
     view_lru: Vec<String>,
     /// 分屏模式：按顺序横向平铺的页面 label。空 = 单屏（只露一个）。
@@ -247,6 +290,7 @@ impl Default for AppState {
             last_emitted: HashMap::new(),
             switch_streak: 0,
             last_switch_at: None,
+            net_rev: 0,
             view_lru: Vec::new(),
             split: Vec::new(),
         }
@@ -316,14 +360,14 @@ fn new_id() -> String {
 /// 探一个入口是否活着。访问密码错了也算「线路通」——连通性与鉴权分开判断，
 /// 密码错时应当让用户看到登录页并改密码，而不是被当成离线反复切换。
 /// 探测失败时给出人话原因：用户看到的「不通」必须能指导下一步动作。
-fn why_failed(err: &ureq::Error) -> String {
+fn why_failed(err: &ureq::Error, timeout_ms: u64) -> String {
     match err {
         ureq::Error::Status(code, _) => format!("HTTP {code}"),
         ureq::Error::Transport(t) => {
             let raw = t.to_string();
             let low = raw.to_ascii_lowercase();
             if low.contains("timed out") || low.contains("timeout") {
-                format!("超时（{}s 没响应）", PROBE_TIMEOUT_MS / 1000)
+                format!("超时（{}ms 没响应）", timeout_ms)
             } else if low.contains("refused") {
                 "拒绝连接（服务没在这台机器上跑）".to_string()
             } else if low.contains("dns") || low.contains("resolve") || low.contains("name or service") {
@@ -360,14 +404,75 @@ fn bad_status_note(code: u16, resp: ureq::Response) -> String {
 ///
 /// 改之前每次探测都 `AgentBuilder::new()…build()`，等于每次都从零握手：一条公网线
 /// 8640 次/天，光握手开销就 26–52 MB/天；蜂窝网络下每次还要多付 2 个 RTT（200–400 ms）。
-fn probe_agent() -> &'static ureq::Agent {
+fn probe_agent_lan() -> &'static ureq::Agent {
     static AGENT: std::sync::OnceLock<ureq::Agent> = std::sync::OnceLock::new();
-    AGENT.get_or_init(|| {
-        ureq::AgentBuilder::new()
-            .timeout(Duration::from_millis(PROBE_TIMEOUT_MS))
-            .redirects(0)
-            .build()
-    })
+    AGENT.get_or_init(|| build_probe_agent(PROBE_TIMEOUT_LAN_MS))
+}
+
+fn probe_agent_wan() -> &'static ureq::Agent {
+    static AGENT: std::sync::OnceLock<ureq::Agent> = std::sync::OnceLock::new();
+    AGENT.get_or_init(|| build_probe_agent(PROBE_TIMEOUT_WAN_MS))
+}
+
+fn build_probe_agent(timeout_ms: u64) -> ureq::Agent {
+    ureq::AgentBuilder::new()
+        .timeout(Duration::from_millis(timeout_ms))
+        .redirects(0)
+        .build()
+}
+
+/// 这个目标是不是「局域网/本机」？决定用哪一档探测超时。
+///
+/// 判据保守：loopback / 私有网段 / 链路本地 / `.local` `.lan`，以及不带点的单段
+/// 主机名（`mymac` 这种只能靠 mDNS/NetBIOS 解析）。判错只影响超时长短，不影响
+/// 「通不通」的结论——所以宁可判得简单。
+fn is_lan_base(base: &str) -> bool {
+    let rest = base.split("://").nth(1).unwrap_or(base);
+    let hostport = rest.split(['/', '?', '#']).next().unwrap_or("");
+    let host = if let Some(end) = hostport.find(']') {
+        // IPv6 字面量：[fe80::1]:3081
+        &hostport[1..end.max(1)]
+    } else {
+        hostport.split(':').next().unwrap_or("")
+    };
+    if host.is_empty() {
+        return true;
+    }
+    if host.eq_ignore_ascii_case("localhost") || host.ends_with(".local") || host.ends_with(".lan") {
+        return true;
+    }
+    match host.parse::<std::net::IpAddr>() {
+        Ok(ip) => ip_is_private(ip),
+        Err(_) => !host.contains('.'),
+    }
+}
+
+fn ip_is_private(ip: std::net::IpAddr) -> bool {
+    match ip {
+        std::net::IpAddr::V4(v4) => v4.is_private() || v4.is_loopback() || v4.is_link_local(),
+        std::net::IpAddr::V6(v6) => {
+            v6.is_loopback()
+                || (v6.segments()[0] & 0xfe00) == 0xfc00 // fc00::/7 ULA
+                || (v6.segments()[0] & 0xffc0) == 0xfe80 // fe80::/10 链路本地
+        }
+    }
+}
+
+/// 按目标选 agent：内网短超时、公网长超时。
+fn probe_agent_for(base: &str) -> &'static ureq::Agent {
+    if is_lan_base(base) {
+        probe_agent_lan()
+    } else {
+        probe_agent_wan()
+    }
+}
+
+fn probe_timeout_for(base: &str) -> u64 {
+    if is_lan_base(base) {
+        PROBE_TIMEOUT_LAN_MS
+    } else {
+        PROBE_TIMEOUT_WAN_MS
+    }
 }
 
 /// 探一个入口：返回 (是否通, 耗时 ms, HTTP 状态码, 不通的原因)。
@@ -380,7 +485,7 @@ pub fn probe_detail(base: &str) -> (bool, u64, u16, String) {
     // 不带 token 时这个请求不会走进「密码尝试」计数（服务端只在带 ?token= 时才记一次），
     // 所以后台探测不会把用户的 IP 探进限流锁定里。
     let url = format!("{}/?pocket-check=1", base.trim_end_matches('/'));
-    let res = probe_agent().get(&url).call();
+    let res = probe_agent_for(base).get(&url).call();
     let ms = started.elapsed().as_millis() as u64;
     match res {
         Ok(r) => {
@@ -395,7 +500,7 @@ pub fn probe_detail(base: &str) -> (bool, u64, u16, String) {
             let note = if ok { String::new() } else { bad_status_note(code, resp) };
             (ok, ms, code, note)
         }
-        Err(e) => (false, ms, 0, why_failed(&e)),
+        Err(e) => (false, ms, 0, why_failed(&e, probe_timeout_for(base))),
     }
 }
 
@@ -410,7 +515,7 @@ fn pin_valid(base: &str, pin: &str) -> Option<bool> {
     }
     let url = format!("{base}/?token={}&pocket-check=1", urlencode(pin.trim()));
     // 复用进程级 agent（连接池），别再每次新建：预检在「打开」和后台回切里都会跑到。
-    match probe_agent().get(&url).call() {
+    match probe_agent_for(base).get(&url).call() {
         Ok(r) => Some(r.status() == 204 || r.status() < 400),
         // 4xx/3xx 被 ureq 当成 Err(Status)：401 就是不认，其它（3xx/404）当「说不准」
         Err(ureq::Error::Status(code, _)) => match code {
@@ -1033,37 +1138,107 @@ pub(crate) fn connect_to(app: &AppHandle, shared: Shared, id: &str, channel: Opt
     } else {
         true
     };
+    let probe_lan = want_probe_lan && lan_capable;
     let precheck_started = std::time::Instant::now();
-    let (lan_probe, pin_lan, pin_wan) = std::thread::scope(|scope| {
-        let probe_h = (want_probe_lan && lan_capable).then(|| {
-            let u = server.lan_url.clone();
-            scope.spawn(move || {
-                let (ok, ms, _) = probe(&u);
-                (ok, ms)
-            })
-        });
-        // 两条线的密码预检都提前并发跑：换线时直接拿结果，不再追加一次 3 秒。
-        let pin_h = |ch: &'static str| {
-            let (base, pin) = if ch == "wan" {
-                (&server.wan_url, &server.wan_pin)
-            } else {
-                (&server.lan_url, &server.lan_pin)
-            };
-            // 没地址 / 没密码 = 这条线不用问，直接返回（不算一次请求）
-            if base.trim().is_empty() || pin.trim().is_empty() {
-                return None;
-            }
-            let s = server.clone();
-            Some(scope.spawn(move || pin_line_valid(&s, ch)))
+
+    // 探内网 + 两条线的密码预检三件事并发抛出，但结果**先成功的先用**：
+    // 决定走哪条线之后，只等这条线的密码结论，不再为另一条线的 1.5 秒陪着等。
+    // （改前用 thread::scope 一次性 join 全部：内网 50ms 就通了，也要等公网那条
+    //  探到 3 秒超时——手机点「打开」最常见的等待就这么来的。）
+    enum Pre {
+        LanProbe(bool, u64),
+        PinLan(Option<bool>),
+        PinWan(Option<bool>),
+    }
+    let (tx, rx) = std::sync::mpsc::channel::<Pre>();
+    let mut pending = 0usize;
+    let pin_expected = |ch: &str| {
+        let (base, pin) = if ch == "wan" {
+            (&server.wan_url, &server.wan_pin)
+        } else {
+            (&server.lan_url, &server.lan_pin)
         };
-        let pin_lan_h = pin_h("lan");
-        let pin_wan_h = pin_h("wan");
-        (
-            probe_h.and_then(|h| h.join().ok()).unwrap_or((false, 0)),
-            pin_lan_h.and_then(|h| h.join().ok()).flatten(),
-            pin_wan_h.and_then(|h| h.join().ok()).flatten(),
-        )
-    });
+        !(base.trim().is_empty() || pin.trim().is_empty())
+    };
+    if probe_lan {
+        pending += 1;
+        let tx = tx.clone();
+        let u = server.lan_url.clone();
+        std::thread::spawn(move || {
+            let (ok, ms, _) = probe(&u);
+            let _ = tx.send(Pre::LanProbe(ok, ms));
+        });
+    }
+    for ch in ["lan", "wan"] {
+        if !pin_expected(ch) {
+            continue;
+        }
+        pending += 1;
+        let tx = tx.clone();
+        let s = server.clone();
+        std::thread::spawn(move || {
+            let v = pin_line_valid(&s, ch);
+            let _ = tx.send(if ch == "wan" { Pre::PinWan(v) } else { Pre::PinLan(v) });
+        });
+    }
+    drop(tx);
+
+    let mut lan_probe: Option<(bool, u64)> = None;
+    let mut pin_lan: Option<bool> = None;
+    let mut pin_wan: Option<bool> = None;
+    // 分开记「到没到」和「结论是什么」：None 结论代表「问不出来」，不能当成密码错
+    let (mut pin_lan_done, mut pin_wan_done) = (false, false);
+    let mut got = 0usize;
+    loop {
+        let decided: Option<&str> = match channel.as_deref() {
+            Some(c) => Some(c),
+            // 没指定线路：内网探通了就走内网，否则走公网
+            None => match lan_probe {
+                Some((true, _)) => Some("lan"),
+                Some((false, _)) => Some("wan"),
+                None if !probe_lan => Some("wan"),
+                None => None, // 还在等内网探测
+            },
+        };
+        if let Some(ch) = decided {
+            let probe_ready = channel.is_some() || !probe_lan || lan_probe.is_some();
+            let pin_ready = !pin_expected(ch)
+                || if ch == "wan" { pin_wan_done } else { pin_lan_done };
+            if probe_ready && pin_ready {
+                break;
+            }
+        }
+        if got >= pending {
+            break;
+        }
+        let left = Duration::from_millis(CONNECT_DEADLINE_MS)
+            .saturating_sub(precheck_started.elapsed());
+        if left.is_zero() {
+            break;
+        }
+        match rx.recv_timeout(left) {
+            Ok(Pre::LanProbe(ok, ms)) => {
+                lan_probe = Some((ok, ms));
+                got += 1;
+            }
+            Ok(Pre::PinLan(v)) => {
+                pin_lan = v;
+                pin_lan_done = true;
+                got += 1;
+            }
+            Ok(Pre::PinWan(v)) => {
+                pin_wan = v;
+                pin_wan_done = true;
+                got += 1;
+            }
+            Err(_) => break,
+        }
+    }
+    let (lan_probe, pin_lan, pin_wan) = (
+        lan_probe.unwrap_or((false, 0)),
+        pin_lan,
+        pin_wan,
+    );
 
     let (mut chosen, mut url) = match channel.as_deref() {
         Some(c) => (c.to_string(), entry_url(&server, c).ok_or_else(|| format!("没有配置{}{}", if c == "wan" { "公网" } else { "内网" }, "地址"))?),
@@ -1167,17 +1342,33 @@ fn spawn_watcher(app: AppHandle, shared: Shared) {
     std::thread::spawn(move || {
         // 每台电脑下一轮该在什么时候探（线程本地，不进 AppState，免得前端读到脏值）
         let mut next_due: HashMap<String, Instant> = HashMap::new();
+        // 上一次见到的 net_rev：变了说明系统/界面报告过网络变更
+        let mut last_net_rev: u64 = 0;
+        // 网络变更后的快速复探：(下一次时刻, 剩余次数)。Wi-Fi 刚连上时 DHCP/DNS
+        // 可能还没就绪，一次探不通不代表不通，隔几秒再补两次。
+        let mut burst: Option<(Instant, u32)> = None;
+        // 网络指纹基线：线程启动时先记一份，避免把「启动」当成「换网」
+        let mut last_fp = net_fingerprint();
         loop {
             // 1 秒一跳：既能让「暂停/恢复」快速生效，也便于按台错峰。
             std::thread::sleep(Duration::from_secs(1));
 
-            let (servers, active, lan_capable, paused) = {
+            // 系统级换网检测：出口源地址变了就当作「网换了」。不依赖任何原生回调，
+            // 手机切 Wi-Fi/蜂窝、桌面换网卡都能立刻发现（≤1 秒）。
+            let fp = net_fingerprint();
+            if fp != last_fp {
+                last_fp = fp;
+                mark_network_changed(&mut shared.lock().unwrap());
+            }
+
+            let (servers, active, lan_capable, paused, net_rev) = {
                 let st = shared.lock().unwrap();
                 (
                     st.servers.clone(),
                     st.active.clone(),
                     lan_capable_now(&st),
                     st.polling_paused,
+                    st.net_rev,
                 )
             };
             // App 在后台就整轮跳过。回到前台时不用特殊处理：next_due 里的旧时间点
@@ -1185,7 +1376,23 @@ fn spawn_watcher(app: AppHandle, shared: Shared) {
             if paused {
                 continue;
             }
+            // 网络变了：所有电脑立刻到点，并在 4 秒后补两次快速复探
+            if net_rev != last_net_rev {
+                last_net_rev = net_rev;
+                next_due.clear();
+                burst = Some((Instant::now() + Duration::from_secs(4), 2));
+            }
             let now = Instant::now();
+            if let Some((at, left)) = burst {
+                if now >= at {
+                    next_due.clear();
+                    burst = if left > 1 {
+                        Some((now + Duration::from_secs(4), left - 1))
+                    } else {
+                        None
+                    };
+                }
+            }
             let due: Vec<Server> = servers
                 .iter()
                 .filter(|s| next_due.get(&s.id).map(|t| *t <= now).unwrap_or(true))
@@ -1234,6 +1441,14 @@ fn spawn_watcher(app: AppHandle, shared: Shared) {
                         st.lan_fail_streak = st.lan_fail_streak.saturating_add(1);
                     }
                 }
+                // 连续三轮内网都不通，就承认「现在没 Wi-Fi」：进入 CAPABILITY_TTL 的
+                // 省电逻辑（每 25–300s 才再试一次），不再每轮白付一次内网超时。
+                // 万一判断错了也不怕：换网指纹一变就会把这个结论作废并立刻重探。
+                if st.lan_capable && st.lan_fail_streak >= 3 {
+                    st.lan_capable = false;
+                    st.lan_capable_at = Some(Instant::now());
+                }
+
                 // 旧状态里没被本轮探到的机器原样保留（错峰轮询时它们还没到点）
                 for (id, ls) in &probed {
                     st.status.insert(id.clone(), ls.clone());
@@ -1418,6 +1633,22 @@ fn open_external(app: AppHandle, url: String) -> Result<(), String> {
     app.opener()
         .open_url(url, None::<&str>)
         .map_err(|e| format!("打不开链接：{e}"))
+}
+
+/// 界面报告「网络环境变了」（`online` / `offline` / `navigator.connection change`）。
+///
+/// 一收到就清退避、清冷却、作废「没 Wi-Fi」缓存，轮询线程会在 1 秒内立刻重探一轮，
+/// 4 秒后/8 秒后再补两次。改前这类事件只会更新 `lan_capable` 一个布尔值，
+/// 真正的重连仍要等下一个轮询周期（最长 320 秒）。
+#[tauri::command]
+fn notify_network_changed(state: tauri::State<Shared>, reason: Option<String>) {
+    let mut st = state.lock().unwrap();
+    mark_network_changed(&mut st);
+    drop(st);
+    if let Some(r) = reason {
+        // 手机上没有可看的地方，留一行日志给用户反馈问题时抓
+        eprintln!("[dsh-pocket] 网络环境变化：{r}");
+    }
 }
 
 /// 界面把「当前网络能不能到局域网」告诉后端：手机连蜂窝时为 false，
@@ -2057,6 +2288,7 @@ pub fn run() {
             split_state,
             probe_now,
             set_lan_capable,
+            notify_network_changed,
             set_polling_paused,
             show_main,
             app_version,
@@ -2134,3 +2366,32 @@ pub fn run() {
 
 
 
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    /// 分级超时全靠这个判断：内网 800ms、公网 1.5s。判错只是慢一点，不能判反。
+    #[test]
+    fn lan_base_classification() {
+        for lan in [
+            "http://192.168.1.5:3081",
+            "http://10.0.0.2",
+            "http://172.20.0.1:3081/",
+            "http://localhost:3081",
+            "http://mymac:3081",
+            "http://mymac.local:3081",
+            "http://[::1]:3081",
+            "http://[fe80::1%25en0]:3081",
+        ] {
+            assert!(is_lan_base(lan), "应判为内网：{lan}");
+        }
+        for wan in [
+            "https://d0438e6bf4e.dsh-pocket.chonghuo.vip:8443",
+            "https://example.com",
+            "https://8.8.8.8:443",
+        ] {
+            assert!(!is_lan_base(wan), "应判为公网：{wan}");
+        }
+    }
+}
