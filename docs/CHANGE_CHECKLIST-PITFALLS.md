@@ -131,6 +131,13 @@
 - **判据**：`document.querySelector('[data-sidebar-right-panel]').hasAttribute('data-sidebar-right-open')` 为 true 的同时，`[data-mobile-nav="frame"]` 上依然有 `data-rightbar-collapsed`。
 - **姿势**：开合只认浮层标记 `data-sidebar-right-open`（全屏形态再加 `data-rightbar-fullscreen`）；收起必须点官方那颗「收起右侧边栏」，它才同时撤销浮层标记与列折叠，只点「打开」当开关用会留下浮层盖住会话页。
 
+### §4.6 `npm run android` 第一步就 `ReferenceError: ensurePermissions is not defined`
+
+- **现象**：`npm run android` 刚过 `preandroid` 的一半就抛 `ReferenceError: ensurePermissions is not defined`（`tools/patch-android-gradle.mjs:110`），包根本没开始编。退出码还可能被 `| tail` 之类的管道吃掉，看起来像成功。
+- **根因**：`preandroid` 调了 `tools/manifest-permissions.mjs` 里的函数，但只加了调用、没加 `import`——该文件是纯 ESM，缺 import 就是运行时 ReferenceError，测试只测模块本身所以全绿。
+- **判据**：构建日志里出现 `[patch-android] ...` 之后紧跟 `ReferenceError`；单独跑 `node tools/patch-android-gradle.mjs` 可立刻复现。
+- **姿势**：`test/guards/patch-android.test.js` 已锁住「调用 → 必须 import」与「missing 非空必须抛错」。跑构建时不要把输出接管道再看退出码，或直接看 `/tmp/build-android.log` 的 `exit=`。
+
 ## §5 测试与文档
 
 ### §5.1 测试里用 `fetch` 发不出自定义 `Host`
