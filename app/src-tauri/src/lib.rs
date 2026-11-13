@@ -1186,17 +1186,19 @@ const INJECT_JS: &str = r#"
   var mb = document.getElementById('__pocket_menu');
   if (mb) mb.addEventListener('click', function (ev) {
     ev.preventDefault();
-    // DSH 自己的开合键就是 dsw-icon-panel-left-outline-regular 这个 svg 的上层 button，
-    // 展开与收起是同一颗（图标不变），所以直接点它最可靠 —— 比改属性更接近用户手点。
-    var iconBtn = null;
+    // 收起侧边栏必须走 DSH 自己的 toggle：React 的 state 才是抽屉的真相，
+    // 直接改 data-sidebar-collapsed 属性只改 DOM，下一帧就被 state 覆盖回去，
+    // 表现为「怎么点都收不起来」。
+    // 这条按钮被我们隐藏了（手机上不留重复图标），但 display:none 的元素仍然
+    // 能派发 click、React 的事件委托照样收到 —— 所以这里不能按可见性筛。
+    var t = document.querySelector('[data-mobile-nav="toggle"]');
+    if (t && typeof t.click === 'function') { t.click(); return; }
+    // 没有注入按钮时（旧版插件 / 别的布局），退到页面自己的图标按钮。
     var icons = document.querySelectorAll('svg[class*="panel-left-outline"]');
     for (var i = 0; i < icons.length; i++) {
       var b = icons[i].closest('button');
-      if (b && b.getClientRects().length > 0) { iconBtn = b; break; }
+      if (b && b.getClientRects().length > 0) { b.click(); return; }
     }
-    if (iconBtn) { iconBtn.click(); return; }
-    var t = document.querySelector('[data-mobile-nav="toggle"]');
-    if (t && typeof t.click === 'function' && t.getClientRects().length > 0) { t.click(); return; }
     var f = document.querySelector('[data-mobile-nav="frame"]') || document.querySelector('[data-sidebar-collapsed]');
     if (f) f.toggleAttribute('data-sidebar-collapsed');
   });
