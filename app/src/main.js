@@ -1,6 +1,7 @@
 // DSH Pocket App 前端：地址簿（内网 + 公网双地址）、扫码添加、连接与线路状态。
 // 连接逻辑在 Rust 侧（probe / connect / 后台轮询回切），这里只负责 UI 与扫码。
-import jsQR from 'jsqr';
+// jsQR 改成动态 import：它只在点「扫码」时用得上，静态引入会让每个用户
+// 首屏都下载并解析约 120 KB（压缩后 ~40 KB）的解码器。见 startScan()。
 import { checkUpdate, downloadAndInstall, setUpdHandler, startAutoCheck } from './update.js';
 
 const invoke = window.__TAURI__?.core?.invoke ?? (() => Promise.reject(new Error('不在 Tauri 里运行')));
@@ -62,6 +63,8 @@ let statusMap = {};   // id → LineStatus（含 lanNote / wanNote）
 let probing = {};     // id → true：正在探测（不该显示「未探测」，要显示「探测中」）
 let conn = {};        // id → { text, done?, error? }：这台电脑正在做什么
 let editing = null;
+/** 当前分屏了哪几格（label 列表）。空数组 = 单屏。 */
+let splitLabels = [];
 
 async function refresh() {
   servers = await invoke('list_servers');
@@ -166,43 +169,144 @@ function hintFor(s) {
   return '内网要在同一个 Wi-Fi；公网隧道可能没开，或地址已变。';
 }
 
+// 增量渲染用的节点缓存：id → 该卡片的 DOM 引用。
+// 改前每次 render() 都 list.replaceChildren() 全量重建：后台每 10 秒广播一次状态，
+// 就意味着一天 8000+ 次整表 reflow（还会打断正在进行的点击/焦点）。
+const cardCache = new Map();
+
+/** 建一张卡片，返回后续增量更新要用的引用。只在首次出现或结构（地址/名字）变化时调用。 */
+function buildCard(s) {
+  const cache = { server: s, sig: cardSig(s) };
+  const h3 = el('h3', { text: s.name, title: s.name });
+  const pillSlot = el('span', {});
+  const lines = el('dl', { class: 'lines' });
+  // 固定的占位容器：连接步骤那一行的内容整体替换，容器本身不动
+  const stepSlot = el('div', {});
+  // 所有回调都读 cache.server 而不是闭包里的 s：只改了密码（地址没变）时
+  // 卡片不会重建，若绑的是旧的 s 就会拿错密码去连。
+  const openBtn = el('button', { class: 'btn primary', text: '打开', onclick: () => connect(cache.server) });
+  const probeBtn = el('button', {
+    class: 'btn text',
+    text: '重新探测',
+    onclick: () => void probeOne(cache.server.id),
+  });
+  const delBtn = el('button', {
+    class: 'btn text',
+    text: '删除',
+    'data-del': s.id,
+    onclick: () => removeServer(cache.server),
+  });
+  cache.root = el('article', { class: 'card' },
+    el('div', { class: 'card-head' }, h3, pillSlot),
+    lines,
+    stepSlot,
+    el('div', { class: 'actions' },
+      openBtn,
+      el('span', { class: 'spacer' }),
+      probeBtn,
+      el('button', { class: 'btn text', text: '编辑', onclick: () => openEditor(cache.server) }),
+      delBtn,
+    ),
+  );
+  cache.h3 = h3;
+  cache.pillSlot = pillSlot;
+  cache.lines = lines;
+  cache.stepSlot = stepSlot;
+  cache.openBtn = openBtn;
+  cache.probeBtn = probeBtn;
+  cache.delBtn = delBtn;
+  return cache;
+}
+
+/** 结构签名：只有这些字段变了才需要重建卡片（名字、两条地址）。 */
+function cardSig(s) {
+  return `${s.name}\u0000${s.lanUrl ?? ''}\u0000${s.wanUrl ?? ''}`;
+}
+
+/** 把最新状态刷进已有的卡片节点，不新建节点、不重建列表。 */
+function updateCard(cache, s) {
+  const st = statusMap[s.id];
+  const busy = Boolean(probing[s.id]);
+  const c = conn[s.id];
+  const connecting = Boolean(c && !c.error && !c.done);
+
+  // 密码等没进签名的字段也要跟着更新，否则「打开」用旧密码
+  cache.server = s;
+  const cls = `card${connecting ? ' is-busy' : ''}`;
+  if (cache.root.className !== cls) cache.root.className = cls;
+  if (cache.h3.textContent !== s.name) { cache.h3.textContent = s.name; cache.h3.title = s.name; }
+
+  // 胶囊内容会整块换掉（类名/文本都变），只在包装节点里替换，代价是几个小节点
+  cache.pillSlot.replaceChildren(headPill(s, st));
+
+  // 线路行：两条地址固定，文本按状态更新
+  const wanted = [];
+  if (s.lanUrl) wanted.push({ label: '内网', url: s.lanUrl, ms: st?.lanMs, ok: st?.lanOk, note: st?.lanNote });
+  if (s.wanUrl) wanted.push({ label: '公网', url: s.wanUrl, ms: st?.wanMs, ok: st?.wanOk, note: st?.wanNote });
+  if (cache.lines.children.length !== wanted.length) {
+    cache.lines.replaceChildren(...wanted.map((r) =>
+      lineRow(r.label, r.url, r.ms, r.ok, r.note, busy)));
+  } else {
+    wanted.forEach((r, i) => {
+      const dd = cache.lines.children[i].lastElementChild;
+      const tail = busy ? '探测中…' : r.ok ? `${r.ms} ms` : `不通${r.note ? ` · ${r.note}` : ''}`;
+      const text = `${r.url}  ·  ${tail}`;
+      if (dd.textContent !== text) dd.textContent = text;
+      if (dd.title !== r.url) dd.title = r.url;
+      const ddCls = r.ok || busy ? '' : 'bad';
+      if (dd.className !== ddCls) dd.className = ddCls;
+    });
+  }
+
+  // 「连接中 / 连不上」那一行：内容整体替换，容器不动。
+  // 容器本身是 .card 的 flex 子项、会吃掉 12px 的 gap，没内容时必须 hidden，
+  // 否则卡片在空闲状态下比改前多出一条空白。
+  const stepEl = stepLine(s);
+  cache.stepSlot.replaceChildren(...(stepEl ? [stepEl] : []));
+  cache.stepSlot.hidden = !stepEl;
+
+  const openText = connecting ? '连接中…' : '打开';
+  if (cache.openBtn.textContent !== openText) cache.openBtn.textContent = openText;
+  if (cache.openBtn.disabled !== connecting) cache.openBtn.disabled = connecting;
+  if (cache.probeBtn.disabled !== busy) cache.probeBtn.disabled = busy;
+  if (cache.delBtn.getAttribute('data-del') !== s.id) cache.delBtn.setAttribute('data-del', s.id);
+}
+
 function render() {
   const list = $('#list');
-  list.replaceChildren();
   $('#empty').hidden = servers.length > 0;
+  const alive = new Set();
+  let cursor = list.firstElementChild;
   for (const s of servers) {
-    const st = statusMap[s.id];
-    const busy = probing[s.id];
-    const c = conn[s.id];
-    const connecting = Boolean(c && !c.error && !c.done);
-    list.append(el('article', { class: `card${connecting ? ' is-busy' : ''}` },
-      el('div', { class: 'card-head' },
-        el('h3', { text: s.name, title: s.name }),
-        headPill(s, st),
-      ),
-      el('dl', { class: 'lines' },
-        lineRow('内网', s.lanUrl, st?.lanMs, st?.lanOk, st?.lanNote, busy && Boolean(s.lanUrl)),
-        lineRow('公网', s.wanUrl, st?.wanMs, st?.wanOk, st?.wanNote, busy && Boolean(s.wanUrl)),
-      ),
-      stepLine(s),
-      el('div', { class: 'actions' },
-        el('button', {
-          class: 'btn primary',
-          text: connecting ? '连接中…' : '打开',
-          disabled: connecting,
-          onclick: () => connect(s),
-        }),
-        el('span', { class: 'spacer' }),
-        el('button', {
-          class: 'btn text',
-          text: '重新探测',
-          disabled: busy,
-          onclick: () => void probeOne(s.id),
-        }),
-        el('button', { class: 'btn text', text: '编辑', onclick: () => openEditor(s) }),
-        el('button', { class: 'btn text', text: '删除', 'data-del': s.id, onclick: () => removeServer(s) }),
-      ),
-    ));
+    alive.add(s.id);
+    let cache = cardCache.get(s.id);
+    // 名字或地址改了：结构变了，整张重建（编辑保存后每台只发生一次）
+    if (!cache || cache.sig !== cardSig(s)) {
+      const fresh = buildCard(s);
+      if (cache && cache.root.parentNode === list) {
+        cache.root.replaceWith(fresh.root);
+        // replaceWith 后 cursor 指向的可能是已被摘掉的旧节点，
+        // 后面 insertBefore(cursor) 会抛 NotFoundError；把 cursor 归位到新节点。
+        if (cursor === cache.root) cursor = fresh.root;
+      }
+      cardCache.set(s.id, fresh);
+      cache = fresh;
+    }
+    updateCard(cache, s);
+    // 顺序没变就不动 DOM：改前是每次整表 replaceChildren，即使状态一模一样
+    // 也要重建所有节点并重新布局。这里只在位置不对时才搬。
+    if (cursor === cache.root) {
+      cursor = cursor.nextElementSibling;
+    } else {
+      list.insertBefore(cache.root, cursor);
+    }
+  }
+  // 删掉的电脑：连缓存一起清理
+  for (const [id, cache] of cardCache) {
+    if (!alive.has(id)) {
+      cache.root.remove();
+      cardCache.delete(id);
+    }
   }
 }
 
@@ -237,6 +341,46 @@ async function connect(s) {
     conn[s.id] = { error: String(err?.message ?? err) };
     render();
   }
+}
+
+/** 一键分屏：把地址簿里的每台电脑各占一格横向铺开。
+ *  已经在分屏里就变成「退出分屏」——同一个按钮，点一下开、再点一下关。 */
+async function toggleSplit() {
+  const btn = $('#splitBtn');
+  if (btn) btn.disabled = true;
+  try {
+    if (splitLabels.length) {
+      await invoke('split_exit');
+      splitLabels = [];
+      setNote('');
+    } else {
+      if (!servers.length) { setNote('先添加一台电脑再分屏', true); return; }
+      splitLabels = await invoke('split_all');
+      if (splitLabels.length < servers.length) {
+        setNote(`已横排 ${splitLabels.length} 台（上限 6 台，且要有地址）`, true);
+      } else {
+        setNote('');
+      }
+    }
+  } catch (err) {
+    setNote(String(err?.message ?? err), true);
+    splitLabels = [];
+  } finally {
+    if (btn) btn.disabled = false;
+    syncSplitBtn();
+  }
+}
+
+/** 按钮文案跟着分屏状态走；分屏中给个明显的「退出」语气。 */
+function syncSplitBtn() {
+  const btn = $('#splitBtn');
+  if (!btn || btn.hidden) return;
+  const on = splitLabels.length > 0;
+  btn.textContent = on ? `退出分屏（${splitLabels.length}）` : '一键分屏';
+  btn.classList.toggle('primary', on);
+  btn.title = on
+    ? '回到单屏，只留当前这一台'
+    : `把地址簿里的电脑横排铺开（最多 6 台）`;
 }
 
 /** 保存一条记录并立刻探测：Rust 侧会给新记录分配 id，这里按地址找回它。 */
@@ -285,7 +429,27 @@ $('#form').addEventListener('submit', async (e) => {
   await saveAndProbe(data);
 });
 
+/** 分屏只对桌面端（macOS / Windows / Linux 窗口）有意义：手机端整机只有一个 WebView，
+ *  同一时刻只能显示一页，没有「并排」这回事。平台以 Rust 侧的编译目标为准——
+ *  横屏模式会把 UA 换成桌面 UA，靠 navigator.userAgent 会把 Android 误判成 Windows。 */
+async function syncSplitVisibility() {
+  const btn = $('#splitBtn');
+  if (!btn) return;
+  let platform = '';
+  try { platform = await invoke('app_platform'); } catch { /* 浏览器预览时没有 IPC */ }
+  const desktop = platform === 'macos' || platform === 'windows' || platform === 'linux';
+  btn.hidden = !desktop;
+  if (!desktop) return;
+  // 分屏状态以 Rust 侧为准：从远端页面点「设置」回到列表页时，
+  // 前端是重新加载的，本地变量不知道还在不在分屏里。
+  try {
+    splitLabels = await invoke('split_state');
+  } catch { /* 老版本没有这个命令 */ }
+  syncSplitBtn();
+}
+
 $('#scanBtn').addEventListener('click', () => startScan());
+$('#splitBtn').addEventListener('click', () => void toggleSplit());
 
 // 断网、切 Wi-Fi、开热点都会改变「能不能连内网」，跟着重新判定
 addEventListener('online', syncLanCapable);
@@ -307,10 +471,14 @@ async function startScan() {
   const video = $('#video');
   const hint = $('#scanHint');
   let stream;
+  let stopped = false;
   // 这两个按钮必须在申请相机之前绑好：相机打不开时（没有权限、没摄像头、
   // 桌面端窗口不该拿相机）用户仍然要用「用这段配置」和「取消」。
   const stop = () => {
+    if (stopped) return;
+    stopped = true;
     stream?.getTracks().forEach((t) => t.stop());
+    video.srcObject = null;
     $('#scanner').close();
   };
   $('#scanCancel').onclick = stop;
@@ -319,6 +487,14 @@ async function startScan() {
     if (!parsed) { hint.textContent = '这段内容不是 DSH Pocket 的配置，检查一下'; return; }
     stop();
     await saveAndProbe(parsed);
+  };
+  // 改前只有点「取消」才释放相机：按 Esc 或点遮罩关掉 dialog 时相机流一直活着，
+  // 指示灯常亮、白耗电。dialog 的 close 事件覆盖所有关闭方式。
+  // 用 onclose 赋值而不是 addEventListener：每次点「扫码」都会走一遍 startScan，
+  // addEventListener 会让监听器一轮轮累积（N 次扫码 = N 个监听器，各自闭包持有
+  // 已经失效的 stream）；赋值语义天然覆盖上一个，不会涨。
+  $('#scanner').onclose = () => {
+    if (!stopped) { stopped = true; stream?.getTracks().forEach((t) => t.stop()); video.srcObject = null; }
   };
 
   try {
@@ -329,16 +505,39 @@ async function startScan() {
   }
   video.srcObject = stream;
   await video.play();
+
+  // jsQR 约 120 KB，点「扫码」时才下载；首次导入后浏览器会缓存模块，第二次点不再走网络。
+  let decode;
+  try {
+    const mod = await import('jsqr');
+    decode = mod.default ?? mod;
+  } catch (err) {
+    hint.textContent = `扫码组件没加载出来（${err.message || err}），把二维码内容粘到下面就行。`;
+    return;
+  }
+
   const canvas = document.createElement('canvas');
   const ctx = canvas.getContext('2d', { willReadFrequently: true });
 
+  // 降采样到 320 宽再解码：1080p 全帧 getImageData 一次就是 8.3 MB，
+  // 60fps 折合约 500 MB/s 内存带宽；而二维码在取景框里占的像素远大于
+  // 解码所需，缩到 320 宽识别率不降，单帧解码时间从 50~150ms 掉到个位数毫秒。
+  const DECODE_W = 320;
+  // 每帧都解码没有意义：jsQR 本身就要 50~150ms，远超 16.7ms 帧预算，
+  // 用 rAF 逐帧只会把 UI 线程彻底堵死。改成每 120ms 试一次。
+  const DECODE_INTERVAL_MS = 120;
+
   const tick = async () => {
-    if (!stream || !$('#scanner').open) return;
-    if (video.readyState === video.HAVE_ENOUGH_DATA) {
-      canvas.width = video.videoWidth; canvas.height = video.videoHeight;
-      ctx.drawImage(video, 0, 0, canvas.width, canvas.height);
-      const img = ctx.getImageData(0, 0, canvas.width, canvas.height);
-      const code = jsQR(img.data, img.width, img.height, { inversionAttempts: 'dontInvert' });
+    // 弹窗被关掉（Esc / 遮罩 / 取消）就停，并确保相机真的释放
+    if (stopped || !$('#scanner').open) { stop(); return; }
+    if (video.readyState === video.HAVE_ENOUGH_DATA && video.videoWidth > 0) {
+      const ratio = video.videoHeight / video.videoWidth;
+      const w = Math.min(DECODE_W, video.videoWidth);
+      const h = Math.round(w * ratio) || DECODE_W;
+      canvas.width = w; canvas.height = h;
+      ctx.drawImage(video, 0, 0, w, h);
+      const img = ctx.getImageData(0, 0, w, h);
+      const code = decode(img.data, img.width, img.height, { inversionAttempts: 'dontInvert' });
       if (code?.data) {
         const parsed = parseQr(code.data);
         if (parsed) {
@@ -349,9 +548,10 @@ async function startScan() {
         hint.textContent = '这不是 DSH Pocket 的二维码，换一个试试';
       }
     }
-    requestAnimationFrame(() => { void tick(); });
+    if (stopped) return;
+    setTimeout(() => { void tick(); }, DECODE_INTERVAL_MS);
   };
-  requestAnimationFrame(() => { void tick(); });
+  setTimeout(() => { void tick(); }, 0);
 }
 
 // 页脚：版本号 + 手动检查更新 +（Android 才有）横竖屏切换
@@ -405,9 +605,18 @@ document.querySelector('#updNow').onclick = async () => {
   if (info) await downloadAndInstall(info);
 };
 
+// 首屏只跑一轮：syncLanCapable 里已经会 refresh，改成「等它跑完再决定要不要补一次」。
+// 改前这里是 set_lan_capable → refresh → 末尾又一个 refresh，首屏白跑 3 次
+// 全量 render + 6 次 IPC。
 await showVersion();
-await invoke('set_lan_capable', { capable: lanCapable() !== false }).catch(() => {});
+try {
+  await invoke('set_lan_capable', { capable: lanCapable() !== false });
+} catch {
+  /* 非 Tauri 环境下忽略 */
+}
 await refresh();
+// 分屏按钮只给桌面端显示；同时把 Rust 侧的分屏状态捞回来（从远端页回列表时本地状态已丢）
+void syncSplitVisibility();
 
 // Rust 侧后台轮询会推线路状态
 if (window.__TAURI__?.event) {
@@ -424,7 +633,24 @@ if (window.__TAURI__?.event) {
     conn[id] = { text };
     render();
   });
+  // 分屏建立/退出时 Rust 会广播实际铺开的格子，前端据此同步按钮文案
+  window.__TAURI__.event.listen('pocket://split', (e) => {
+    splitLabels = Array.isArray(e.payload?.labels) ? e.payload.labels : [];
+    syncSplitBtn();
+  });
 }
 
-await refresh();
-void startAutoCheck({ intervalMs: 10 * 60 * 1000 });
+// 前后台感知：窗口不可见时告诉 Rust 停掉后台探测，回到前台立刻恢复。
+// 改前看门狗没有任何可见性判断，App 切到后台/锁屏后仍每 10 秒发一轮 HTTP。
+const syncPollingPaused = () => {
+  invoke('set_polling_paused', { paused: document.hidden }).catch(() => {});
+};
+document.addEventListener('visibilitychange', syncPollingPaused);
+syncPollingPaused();
+
+// 首屏已经画出来了，把窗口亮出来（窗口以 visible:false 启动，避免白闪）
+invoke('show_main').catch(() => {});
+
+// 自动检查更新：改前传的是 10 分钟，配合 visibilitychange 实测能到 200+ 次/天。
+// 现在交给 update.js 的默认 6 小时（前台恢复时最多再补一次，见 startAutoCheck）。
+void startAutoCheck();

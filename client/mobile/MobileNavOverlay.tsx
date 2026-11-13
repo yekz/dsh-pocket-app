@@ -4,6 +4,7 @@ import * as primitives from '@deepseek-ai/dsh-client-ui-primitives'
 import { NS } from './locales.ts'
 import { MobileIcon } from './MobileIcon.tsx'
 import { resolveMobileIcons } from './icon-compat.mjs'
+import { subscribeDom, mutationElement } from './domScheduler.ts'
 import {
   DRAWER_SELECTOR,
   TOGGLE_SELECTOR,
@@ -78,18 +79,49 @@ export function MobileNavOverlay({ toggleSidebar, t }: MobileNavOverlayProps) {
       setFabVisible(false)
       return
     }
-    const sync = () => setFabVisible(document.querySelector('[data-phase="active"]') === null)
+    // 性能修复 P0-1：改前这里挂在 documentElement 上（childList + subtree +
+    // attributes:['data-phase']），回调每批 DOM 变更都跑一次
+    // document.querySelector('[data-phase="active"]') 并 setState —— 流式输出期间
+    // 每个 token 级变更都会触发一次全树查询 + 一次 React 渲染（值未变时 React 会
+    // bail out，但查询本身照付）。这是清单里漏掉的第 9 个全树 observer。
+    // 改后接共享调度器：仍然由「childList（会话切换时整棵替换）」与
+    // 「data-phase 属性变化」两类事件驱动（触发条件不变），但一帧内的多次变更合并
+    // 成一次，并且先用本批变更点/属性变更元素判断是否可能改变结果——结果只取决于
+    // 「是否存在 [data-phase="active"]」，所以只在这类节点出现/消失或 data-phase
+    // 被改写时才重查，其余变更连查询都不做。
+    const PHASE = '[data-phase="active"]'
+    const sync = (): void => {
+      const next = document.querySelector(PHASE) === null
+      // 值没变时不 setState：React 虽然会 bail out，但省掉一次调度更稳。
+      setFabVisible((prev) => (prev === next ? prev : next))
+    }
     sync()
-    const observer = new MutationObserver(sync)
-    // childList: the conversation root can be replaced wholesale on session
-    // switches, so attribute-only observation would miss the new phase.
-    observer.observe(document.documentElement, {
-      subtree: true,
-      childList: true,
-      attributes: true,
-      attributeFilter: ['data-phase'],
+    const relevant = (el: Element): boolean =>
+      el.matches('[data-phase]') ||
+      el.closest('[data-phase]') !== null ||
+      el.querySelector('[data-phase]') !== null
+    const unsubscribe = subscribeDom({
+      content: (batch) => {
+        for (const node of batch.added) {
+          const el = mutationElement(node)
+          if (el !== null && relevant(el)) {
+            sync()
+            return
+          }
+        }
+        for (const target of batch.targets) {
+          if (relevant(target)) {
+            sync()
+            return
+          }
+        }
+      },
+      attributes: {
+        names: ['data-phase'],
+        run: () => sync(),
+      },
     })
-    return () => observer.disconnect()
+    return () => unsubscribe()
   }, [mobile])
 
   // Escape closes the drawer — but yields to an open modal dialog (e.g. the

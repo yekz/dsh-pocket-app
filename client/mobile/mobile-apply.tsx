@@ -4,6 +4,7 @@ import { MobileNavToggle } from './MobileNavToggle.tsx'
 import { MobileNavOverlay } from './MobileNavOverlay.tsx'
 import { MobileDrawerFooter } from './MobileDrawerFooter.tsx'
 import { startFileGuard } from './fileGuard.ts'
+import { subscribeDom, mutationElement, type AttributeBatch, type ContentBatch } from './domScheduler.ts'
 import { MOBILE_CSS } from './mobile.css.ts'
 import { POCKET_RPC_CHANNEL, POCKET_ENDPOINTS, MOBILE_RIGHTBAR_ATTRIBUTE, MOBILE_RIGHTBAR_EVENT } from '../api.js'
 import { NS, en, zh } from './locales.ts'
@@ -118,14 +119,23 @@ export function mobileApply(ctx): void {
     if (narrow.matches) sync()
     const onChange = (event: MediaQueryListEvent) => (event.matches ? sync() : restore())
     narrow.addEventListener('change', onChange)
-    const observer = new MutationObserver(() => {
-      if (narrow.matches) themeMeta.content = bodyBg()
+    // 性能修复 P0-1：主题切换原本自己挂一个 MutationObserver（document.body 上
+    // attributes + attributeFilter:['data-ds-dark-theme']）。改走共享调度器后，
+    // 触发条件不变（仍是这个属性被改写），但与其他消费者共用同一个 attributes
+    // observer，且回调被合并成「一帧一批」——同一帧内多次主题相关属性变更只跑一次
+    // bodyBg()（一次 getComputedStyle 强制样式重算）。
+    const unsubscribeTheme = subscribeDom({
+      attributes: {
+        names: ['data-ds-dark-theme'],
+        run: () => {
+          if (narrow.matches) themeMeta.content = bodyBg()
+        },
+      },
     })
-    observer.observe(document.body, { attributes: true, attributeFilter: ['data-ds-dark-theme'] })
     document.addEventListener('gesturestart', onGestureStart)
     return () => {
       narrow.removeEventListener('change', onChange)
-      observer.disconnect()
+      unsubscribeTheme()
       document.removeEventListener('gesturestart', onGestureStart)
       restore()
     }
@@ -168,11 +178,44 @@ export function mobileApply(ctx): void {
     }
     check()
     const timer = window.setTimeout(check, 1500) // 宿主懒渲染：稍后再查一次
-    const observer = new MutationObserver(check)
-    observer.observe(document.body, { childList: true, subtree: true })
+    // 性能修复 P0-1：原本每次 body 的 childList 变更都直接跑 check()，而 check() 是
+    // 两次 document.querySelector 全树查询 —— 流式输出期间按 token 频率放大。
+    // 现在改接共享调度器：一帧内的变更合并成一批，并且只用本批新增节点判断
+    // 「是否可能影响结果」——结果只取决于两件事：explorer 列是否存在、frame 元素
+    // 是否存在。两者都没在本次变更里出现/消失时，重查必然得到同一个值，直接跳过。
+    const EXPLORER = '[data-aionui-explorer-col]'
+    const FRAME = '[data-mobile-nav="frame"]'
+    const relevant = (el: Element): boolean =>
+      el.matches(EXPLORER) ||
+      el.closest(EXPLORER) !== null ||
+      el.querySelector(EXPLORER) !== null ||
+      el.matches(FRAME) ||
+      el.closest(FRAME) !== null ||
+      el.querySelector(FRAME) !== null
+    const unsubscribeExplorer = subscribeDom({
+      content: (batch) => {
+        let hit = false
+        for (const node of batch.added) {
+          const el = mutationElement(node)
+          if (el !== null && relevant(el)) {
+            hit = true
+            break
+          }
+        }
+        if (!hit) {
+          for (const target of batch.targets) {
+            if (relevant(target)) {
+              hit = true
+              break
+            }
+          }
+        }
+        if (hit) check()
+      },
+    })
     return () => {
       window.clearTimeout(timer)
-      observer.disconnect()
+      unsubscribeExplorer()
     }
   }, 'dsh-mobile-nav: explorer availability (issue #48)')
 
@@ -199,12 +242,54 @@ export function mobileApply(ctx): void {
       if (getComputedStyle(pv).visibility === 'hidden') frame()?.removeAttribute('data-aionui-preview-open')
     }
     document.addEventListener('click', onTap, true)
-    const observer = new MutationObserver(sync)
-    observer.observe(document.body, { attributes: true, subtree: true, attributeFilter: ['style'] })
+    // 性能修复 P0-1：原本挂在 body 上 attributes+subtree、attributeFilter:['style']，
+    // 每处理一次 style 变更就跑一次 document.querySelector + getComputedStyle ——
+    // 强制样式重算，正是流式输出最贵的地方。改接共享调度器（仍只对 style 变更触发，
+    // 触发条件不变），但先用本批变更点判断「是否可能影响 preview 列的可见性」：
+    // 只关心「变更点就是该列 / 是它的祖先（祖先内联样式会传导下来）/ 含该列」三种，
+    // 其余 style 变更直接跳过，不再强制样式重算。
+    let pv: Element | null = null
+    const column = (): Element | null => {
+      if (pv !== null && pv.isConnected) return pv
+      pv = document.querySelector('[data-aionui-preview-col]')
+      return pv
+    }
+    const affectsPreview = (el: Element): boolean => {
+      const col = column()
+      if (col === null) return false
+      return el === col || el.contains(col) || col.contains(el)
+    }
+    const unsubscribePreview = subscribeDom({
+      attributes: {
+        names: ['style'],
+        run: (batch: AttributeBatch) => {
+          // 列还没出现时，本批 style 变更不可能让它出现（出现是 childList 的事），
+          // 直接跳过；sync() 里的 pv === null 早退语义保持不动。
+          if (column() === null) return
+          for (const target of batch.targets) {
+            if (!affectsPreview(target)) continue
+            sync()
+            return
+          }
+        },
+      },
+      // 列被插入 DOM 时也要补一次校准（等价于原本「第一次 style 变更就发现它」）。
+      content: (batch: ContentBatch) => {
+        for (const node of batch.added) {
+          const el = mutationElement(node)
+          if (el === null) continue
+          pv = null // 本批可能有新列进来，丢掉缓存重查
+          if (el.matches('[data-aionui-preview-col]') || el.querySelector('[data-aionui-preview-col]') !== null) {
+            sync()
+            return
+          }
+        }
+      },
+    })
     sync()
     return () => {
       document.removeEventListener('click', onTap, true)
-      observer.disconnect()
+      unsubscribePreview()
     }
   }, 'dsh-mobile-nav: preview sheet open marker')
 
@@ -232,9 +317,41 @@ export function mobileApply(ctx): void {
         return
       }
     }
+    // 性能修复 P0-1：改前这里是「body 上 childList+subtree 的 observer → mark()」，
+    // 而 mark() 每次都用 document.querySelectorAll 扫全文档匹配 composer dock 里的
+    // 所有 *_root 并逐个读 textContent —— 流式输出期间每个 token 级 DOM 变更都跑一次
+    // 全树选择器查询。现在分两步收窄：
+    //   1) 触发收窄：只有本批变更确实落在 composer 区域（dock 或它的 composerStack
+    //      祖先，TPS 行是 dock 的兄弟节点，所以范围必须含 stack）才算相关；
+    //   2) 查询收窄：mark() 只在 dock 子树里找 *_root，不再扫全文档。
+    // 命中即 return（只标记第一个）以及 moveTps 幂等这两个语义保持不变。
+    //
+    // 契约选择器（改前全文档版，保留在此便于对照与回归）：
+    //   [data-slot="conversation.composer.dock"] [class$="_root"]
+    // 现在等价地拆成两步：先定位 dock，再只在 dock 子树里查 [class$="_root"]。
+    // 选择器语义完全一致（descendant combinator 只是把作用域从 document 收到 dock），
+    // 但每次 mark() 的匹配范围从整棵文档降到 composer dock 子树。
+    const DOCK = '[data-slot="conversation.composer.dock"]'
+    const METRICS = '[class$="_root"]'
+    let scope: Element | null = null
+    const composerScope = (): Element | null => {
+      if (scope !== null && scope.isConnected) return scope
+      const dockEl = document.querySelector(DOCK)
+      scope = dockEl === null ? null : (dockEl.closest('[class$="_composerStack"]') ?? dockEl)
+      return scope
+    }
+    const relevant = (el: Element): boolean => {
+      const s = composerScope()
+      if (s === null) return false
+      return s === el || s.contains(el) || el.contains(s)
+    }
     const mark = (): void => {
-      const selector = '[data-phase] [data-slot="conversation.composer.dock"] [class$="_root"]'
-      for (const root of document.querySelectorAll(selector)) {
+      const dock = document.querySelector(DOCK)
+      if (dock === null) return
+      // 语义对齐：改前的选择器带 `[data-phase]` 前缀，dock 不在任何 [data-phase]
+      // 里时（阶段切换的空窗）原本什么也不做，这里保持一致。
+      if (dock.closest('[data-phase]') === null) return
+      for (const root of dock.querySelectorAll(METRICS)) {
         const text = root.textContent ?? ''
         if (!/(turns|steps|\bLLM\b|轮|步)/.test(text)) continue
         root.setAttribute('data-mobile-nav', 'stats')
@@ -242,11 +359,26 @@ export function mobileApply(ctx): void {
         return
       }
     }
-    const observer = new MutationObserver(mark)
-    observer.observe(document.body, { childList: true, subtree: true })
+    const unsubscribeStats = subscribeDom({
+      content: (batch) => {
+        for (const node of batch.added) {
+          const el = mutationElement(node)
+          if (el !== null && relevant(el)) {
+            mark()
+            return
+          }
+        }
+        for (const target of batch.targets) {
+          if (relevant(target)) {
+            mark()
+            return
+          }
+        }
+      },
+    })
     mark()
     return () => {
-      observer.disconnect()
+      unsubscribeStats()
     }
   }, 'dsh-mobile-nav: stats line marker')
 
@@ -278,13 +410,59 @@ export function mobileApply(ctx): void {
         seen.set(sel, visible)
       }
     }
-    const observer = new MutationObserver(check)
-    // Visibility flips come through inline style mutations (suite) or the
-    // explorer-open marker on the frame; class changes are watched too.
-    observer.observe(document.body, { attributes: true, subtree: true, attributeFilter: ['style', 'class', 'data-aionui-explorer-open'] })
+    // 性能修复 P0-1：原本挂在 body 上 attributes+subtree（style / class /
+    // data-aionui-explorer-open 三个属性），每批属性变更就对两列各跑一次
+    // document.querySelector + getComputedStyle —— 两次强制样式重算。改接共享调度器后
+    // 触发条件不变（仍是这三个属性被改写），但：
+    //   - 一帧内的多次属性变更合并成一次 check()；
+    //   - 先用本批变更点判断它是否可能影响可见性（变更点就是列本身、是列的祖先——
+    //     祖先的 style/class 会传导——或含列），不相关就跳过，不做样式重算。
+    const visibleCache = new Map<string, Element | null>()
+    const columnOf = (sel: string): Element | null => {
+      const cached = visibleCache.get(sel)
+      if (cached !== undefined && cached !== null && cached.isConnected) return cached
+      const found = document.querySelector(sel)
+      visibleCache.set(sel, found)
+      return found
+    }
+    const mayAffect = (el: Element): boolean => {
+      for (const sel of cols) {
+        const col = columnOf(sel)
+        if (col === null) continue
+        if (el === col || el.contains(col) || col.contains(el)) return true
+      }
+      return false
+    }
+    const unsubscribeRise = subscribeDom({
+      attributes: {
+        names: ['style', 'class', 'data-aionui-explorer-open'],
+        run: (batch: AttributeBatch) => {
+          for (const target of batch.targets) {
+            if (!mayAffect(target)) continue
+            check()
+            return
+          }
+        },
+      },
+      // 列被插入 DOM 时也补一次（改前靠「style 变更」间接发现，新列插入后
+      // 宿主通常会立刻设内联 style，但为稳妥这里也直接响应插入）。
+      content: (batch: ContentBatch) => {
+        for (const node of batch.added) {
+          const el = mutationElement(node)
+          if (el === null) continue
+          for (const sel of cols) visibleCache.delete(sel)
+          for (const sel of cols) {
+            if (el.matches(sel) || el.querySelector(sel) !== null) {
+              check()
+              return
+            }
+          }
+        }
+      },
+    })
     check()
     return () => {
-      observer.disconnect()
+      unsubscribeRise()
     }
   }, 'dsh-mobile-nav: sheet rise animation replay')
 
@@ -343,20 +521,40 @@ export function mobileApply(ctx): void {
       }
       return deepest
     }
-    const patch = (): void => {
-      for (const el of document.querySelectorAll('body *')) {
-        const t = el.textContent ?? ''
-        if (!PHRASES.some((p) => t.includes(p))) continue
-        if ((el as HTMLElement).dataset?.dshpModelNotice === '1') continue
-        const target = findDeepest(el)
-        target.textContent = NOTICE
-        ;(target as HTMLElement).dataset.dshpModelNotice = '1'
-      }
+    // 性能修复 P0-1：改前 observer 回调直接调 patch()，而 patch() 是
+    // `for (const el of document.querySelectorAll('body *'))` —— 全文档每个元素
+    // 读一次 textContent，命中后再 findDeepest() 二次 querySelectorAll('*')。
+    // 流式输出期间这就是 O(全 DOM) 的重复扫描，只为了替换一条错误文案。
+    //
+    // 改后保留触发条件（childList + characterData + subtree，窄屏才挂），但把
+    // 「查什么」收窄到本批变更本身：
+    //   - 新增节点：读它自己的 textContent（覆盖整片新增子树）；
+    //   - 文本改写所属元素：读它的 textContent（宿主逐字渲染报错走这条）。
+    // 命中的仍是「包含报错原文的元素」，findDeepest 在其内部取最深节点替换，
+    // dataset.dshpModelNotice 守卫与文案都不变。首次挂载仍全量扫一次（那时 DOM
+    // 里可能已经有报错），只在挂载时付一次，不再按 token 频率付。
+    const patchIn = (el: Element): void => {
+      if ((el as HTMLElement).dataset?.dshpModelNotice === '1') return
+      const t = el.textContent ?? ''
+      if (!PHRASES.some((p) => t.includes(p))) return
+      const target = findDeepest(el)
+      target.textContent = NOTICE
+      ;(target as HTMLElement).dataset.dshpModelNotice = '1'
     }
-    const observer = new MutationObserver(patch)
-    observer.observe(document.body, { childList: true, subtree: true, characterData: true })
-    patch()
-    return () => observer.disconnect()
+    // 挂载时的一次性全量扫描（改前每次回调都这么做，这里只保留首次；
+    // 用 'body *' 与改前完全同序同集，保证首次替换结果一致）。
+    for (const el of document.querySelectorAll('body *')) patchIn(el)
+    const unsubscribeNotice = subscribeDom({
+      characterData: true,
+      content: (batch) => {
+        for (const node of batch.added) {
+          if (node.nodeType !== 1) continue
+          patchIn(node as Element)
+        }
+        for (const el of batch.texts) patchIn(el)
+      },
+    })
+    return () => unsubscribeNotice()
   }, 'dsh-mobile-nav: replace model-settings load error with mobile hint')
 
 

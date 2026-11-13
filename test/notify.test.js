@@ -376,7 +376,11 @@ test('代理：通知端点在本地短路（不转发上游），且受访问�
 test('代理：注入的通知脚本出现在页面 HTML 里（判重、不与 polyfill 冲突）', async () => {
   const { createPocketProxy, DEFAULT_INJECT } = await import('../lib/proxy.mjs');
   const up = createServer((req, res) => {
-    res.writeHead(200, { 'content-type': 'text/html; charset=utf-8' });
+    res.writeHead(200, {
+      'content-type': 'text/html; charset=utf-8',
+      // 带 ETag 的上游：注入页的 304 复用依赖它（没有 ETag 就不发整体标签，见 proxy.mjs）
+      etag: '"up-v1"',
+    });
     res.end('<!doctype html><html><head><title>dsh</title></head><body>x</body></html>');
   });
   await new Promise((r) => up.listen(0, '127.0.0.1', r));
@@ -393,7 +397,39 @@ test('代理：注入的通知脚本出现在页面 HTML 里（判重、不与 p
     const html = await res.text();
     assert.match(html, /data-dsh-pocket-notify="1"/, '通知脚本已注入');
     assert.match(html, /data-dsh-pocket-polyfill="1"/, 'polyfill 仍在');
-    assert.equal(res.headers.get('cache-control'), 'no-store', '注入页不缓存');
+    // 注入页不允许「不复核就直接复用」：要么完全不存（no-store），要么每次回源验证（no-cache）。
+    // 本插件用 no-cache + 整体 ETag —— 复核打到代理、注入照做，拿到的永远是带补丁的文档，
+    // 同时把重复导航从「重下整页」降到 304。这里守的是语义，不是具体取值。
+    const cc = res.headers.get('cache-control') ?? '';
+    assert.match(cc, /no-store|no-cache/, '注入页不可不复核直接复用');
+    const etag = res.headers.get('etag');
+    assert.ok(etag, '首次响应就要有整体 ETag（否则第二次导航拿不到 304）');
+    assert.match(res.headers.get('vary') ?? '', /Accept-Encoding/i, '压缩版本必须声明 Vary');
+
+    // 带上拿到的标签再要一次 → 304，且不重发正文
+    const second = await fetch(`http://127.0.0.1:${proxy.port}/`, {
+      headers: { Accept: 'text/html', 'If-None-Match': etag },
+    });
+    assert.equal(second.status, 304, '同一份注入文档应命中 304');
+    assert.equal(await second.text(), '', '304 不带正文');
+
+    // 注入内容一变（插件升级），旧标签必须立刻失效 —— 否则浏览器会一直用老补丁
+    const proxy2 = await createPocketProxy({
+      port: 0,
+      host: '127.0.0.1',
+      upstream: { host: '127.0.0.1', port: up.address().port },
+      injectHtml: DEFAULT_INJECT + notifyScript() + '<!-- v2 -->',
+      notify: hub,
+    });
+    try {
+      const res2 = await fetch(`http://127.0.0.1:${proxy2.port}/`, {
+        headers: { Accept: 'text/html', 'If-None-Match': etag },
+      });
+      assert.equal(res2.status, 200, '注入内容变了就不能回 304');
+      assert.notEqual(res2.headers.get('etag'), etag, '注入内容变了整体标签必须变');
+    } finally {
+      await proxy2.close();
+    }
   } finally {
     await proxy.close();
     await new Promise((r) => up.close(r));

@@ -69,6 +69,8 @@ body {
 
 /* ---------- 顶栏 ---------- */
 .topbar { display: flex; align-items: flex-start; justify-content: space-between; gap: 16px; margin-bottom: 22px; }
+/* 顶栏右侧按钮组：分屏 + 扫码并排，窄窗口时自动换行不挤成一团 */
+.topbar .actions { display: flex; align-items: center; gap: 8px; flex-wrap: wrap; justify-content: flex-end; }
 .brand { display: flex; align-items: center; gap: 12px; min-width: 0; }
 .mark {
   width: 30px; height: 30px; flex: none;

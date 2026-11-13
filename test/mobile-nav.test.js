@@ -196,13 +196,26 @@ test('composer 底栏用稳定 card 标记并在窄屏允许换行 (#170)', () =
 
 test('统计行只从 composer.dock 标记，不误标 contenteditable composer 根节点', () => {
   const src = readFileSync(new URL('../client/mobile/mobile-apply.tsx', import.meta.url), 'utf8');
+  // 选择器写法有两种等效形态：一条含后代组合子的字面量
+  // `[data-slot="conversation.composer.dock"] [class$="_root"]`，或先取 dock 元素再
+  // 用 `dock.querySelectorAll('[class$="_root"]')` 在子树里查（后者还能顺带复用 dock
+  // 引用做变更范围判定）。断言的是「限定在 dock 内」这个语义，两种都接受。
+  const dockSelectorPresent = src.includes('[data-slot="conversation.composer.dock"]');
+  const scopedRootQuery =
+    src.includes('[data-slot="conversation.composer.dock"] [class$="_root"]')
+    || /querySelectorAll\(\s*['"]\[class\$="_root"\]\s*['"]\s*\)/.test(src);
+  assert.ok(dockSelectorPresent, '统计行必须锚定 DSH 的 conversation.composer.dock 稳定插槽');
   assert.ok(
-    src.includes('[data-slot="conversation.composer.dock"] [class$="_root"]'),
-    '统计行必须限定在 DSH 的 conversation.composer.dock 稳定插槽内',
+    scopedRootQuery,
+    '统计行必须限定在 conversation.composer.dock 的子树内查 *_root（不能扫全文档）',
   );
   assert.ok(
     !src.includes("document.querySelectorAll('[data-phase] [class$=\"_root\"]')"),
     '不能扫描 composer 内所有 *_root；新版编辑器是 contenteditable，会让 composer 根误命中',
+  );
+  assert.ok(
+    !/document\.querySelectorAll\([^)]*_root/.test(src),
+    '不能用 document.querySelectorAll 扫 *_root：流式输出期间每个 token 级变更都会触发一次全树查询',
   );
 });
 

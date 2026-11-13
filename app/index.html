@@ -18,7 +18,12 @@
             <p class="sub">口袋里的 DeepSeek Harness</p>
           </div>
         </div>
-        <button id="scanBtn" class="btn">扫码添加</button>
+        <div class="actions">
+          <!-- 一键分屏：桌面端才有（手机只有一个 WebView，分屏无从谈起）。
+               默认隐藏，由 main.js 拿到 app_platform 后再显示。 -->
+          <button id="splitBtn" class="btn" hidden>分屏</button>
+          <button id="scanBtn" class="btn">扫码添加</button>
+        </div>
       </header>
 
       <p id="note" class="note" hidden></p>
@@ -52,7 +57,7 @@
         <label>内网密码<input name="lanPin" placeholder="访问密码" /></label>
         <label>公网地址（可选）<input name="wanUrl" placeholder="https://xxx.trycloudflare.com" /></label>
         <label>公网密码（可选）<input name="wanPin" placeholder="访问密码" /></label>
-        <p class="muted small">连上后内网优先；内网不通自动走公网，并在后台每 10 秒探一次内网，通了自动切回。</p>
+        <p class="muted small">连上后内网优先；内网不通自动走公网，并在后台探测内网，通了自动切回（连续两次确认才切，避免抖动）。</p>
         <div class="row">
           <button value="cancel" class="btn text" formnovalidate>取消</button>
           <button value="save" class="btn primary">保存</button>

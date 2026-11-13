@@ -168,21 +168,118 @@ class Stream {
     this.tunnel = tunnel;
     this.id = id;
     this.kind = kind;
-    this.pending = []; // 待发给浏览器的响应体（ws.bufferedAmount 高水位时排队）
-    this.pendingBytes = 0;
+    // 缺陷2（issue #97）：浏览器侧的待写队列。
+    // 旧实现里有三处错了：
+    //   ① 隧道方向（ws.bufferedAmount）堵住时把响应块塞进 pending，然后用 `res.pause?.()`
+    //      想"暂停上游"——但 pause() 是 IncomingMessage 的方法，ServerResponse 上根本没有，
+    //      这行是死代码（`?.` 把 TypeError 吃掉，什么也没发生）；
+    //   ② pending 只由一个挂在浏览器 socket 上的 'drain' 回调去 pump，而浏览器 socket
+    //      在被写满时恰恰不会有 drain，于是队列永远排不掉；
+    //   ③ pump() 里发的是 HTTP_CHUNK（朝 Mac 的方向），响应体等于原路退回给客户端丢掉。
+    // 结果就是响应数据毫无阻挡地挤进内核/Node 缓冲，一路涨到 MAX_HTTP_PENDING_BYTES
+    // 才从中截断浏览器连接：手机慢网下 6 秒能灌进 357MB（实测），连接说断就断。
+    // 现在队列只服务于 res.write()：write() 返回 false 就停止写入并入队，等 res 自己的
+    // 'drain' 再继续；只有队列真的超过 MAX_HTTP_PENDING_BYTES 才判定对端不要数据并断流。
+    this.queue = [];
+    this.queueBytes = 0;
+    this.resBlocked = false; // res.write() 返回过 false，正在等 'drain'
+    this.resQueued = false; // 已经挂过一次 once('drain')，避免重复挂
+    this.upstreamEnded = false; // 对端发过 HTTP_END，等队列排空后再 end()
     this.headed = false;
     this.done = false;
   }
 
-  /** 把排队的响应块发出去（背压）。 */
-  pump() {
-    if (this.done) return;
-    while (this.pending.length > 0) {
-      if (this.tunnel.buffered() > MAX_TUNNEL_BUFFERED_BYTES / 2) return;
-      const buf = this.pending.shift();
-      this.pendingBytes -= buf.length;
-      if (!this.tunnel.send(encodeFrame(TYPE.HTTP_CHUNK, this.id, buf))) return;
+  /** 写一块响应体到浏览器；res 顶不住就入队，等 'drain' 再继续。 */
+  writeRes(payload) {
+    if (this.done || !this.res) return;
+    // 已有积压时不能直接 write：否则新数据会插到队列前面，响应体顺序就乱了
+    if (this.resBlocked || this.queue.length > 0) {
+      this.enqueue(payload);
+      return;
     }
+    let ok = true;
+    try {
+      ok = this.res.write(payload);
+    } catch {
+      // 浏览器已经关了：不再往上抛，让 close 事件收尾
+      this.done = true;
+      this.clearQueue();
+      return;
+    }
+    if (!ok) {
+      this.resBlocked = true;
+      this.armResDrain();
+    }
+  }
+
+  enqueue(payload) {
+    if (this.done) return;
+    const buf = Buffer.isBuffer(payload) ? payload : Buffer.from(payload);
+    this.queue.push(buf);
+    this.queueBytes += buf.length;
+    if (this.queueBytes > MAX_HTTP_PENDING_BYTES) {
+      // 浏览器这么久一个字节都没消化（暂停、断网、被限流的移动网络），
+      // 再攒下去就是把服务端内存当垃圾桶。这是唯一允许「从中间断流」的条件，
+      // 也是旧实现唯一的兜底——区别是现在得先真的等过 drain 才会走到这里。
+      warn('response backlog overflow on stream', this.id, `${this.queueBytes}B`);
+      this.done = true;
+      this.clearQueue();
+      abortStream(this.tunnel, this.id, 'response backlog too large');
+    }
+  }
+
+  armResDrain() {
+    if (this.resQueued || this.done || !this.res) return;
+    this.resQueued = true;
+    this.res.once('drain', () => {
+      this.resQueued = false;
+      this.resBlocked = false;
+      this.pumpRes();
+    });
+  }
+
+  /** 队列排空 → 继续写；写完且对端已收尾就 end()。 */
+  pumpRes() {
+    if (this.done || !this.res) return;
+    while (this.queue.length > 0) {
+      const buf = this.queue.shift();
+      this.queueBytes -= buf.length;
+      let ok = true;
+      try {
+        ok = this.res.write(buf);
+      } catch {
+        this.done = true;
+        this.clearQueue();
+        return;
+      }
+      if (!ok) {
+        this.resBlocked = true;
+        this.armResDrain();
+        return;
+      }
+    }
+    if (this.upstreamEnded) this.finishRes();
+  }
+
+  /** 对端说响应体发完了：队列排空就 end()，否则交给 pumpRes 收尾。 */
+  endRes() {
+    if (this.done) return;
+    this.upstreamEnded = true;
+    if (this.queue.length === 0 && !this.resBlocked) this.finishRes();
+  }
+
+  finishRes() {
+    if (this.done) return;
+    this.done = true;
+    // 流从登记表里摘掉的时机必须推迟到这里：队列里还有没写给浏览器的字节，
+    // 提前 delete 会让 id 被复用，新流的数据串到旧连接上。
+    this.tunnel.streams.delete(this.id);
+    try { this.res?.end(); } catch { /* 忽略 */ }
+  }
+
+  clearQueue() {
+    this.queue.length = 0;
+    this.queueBytes = 0;
   }
 }
 
@@ -463,30 +560,24 @@ function onHttpHead(tunnel, id, payload) {
 function onHttpChunk(tunnel, id, payload) {
   const s = tunnel.streams.get(id);
   if (!s || s.done || !s.res) return;
-  if (tunnel.buffered() > MAX_TUNNEL_BUFFERED_BYTES / 2) {
-    s.pending.push(Buffer.from(payload));
-    s.pendingBytes += payload.length;
-    if (s.pendingBytes > MAX_HTTP_PENDING_BYTES) {
-      warn('response pending overflow on stream', id);
-      abortStream(tunnel, id, 'response backlog too large');
-      return;
-    }
-    s.res.pause?.();
-    return;
-  }
-  if (!s.res.write(payload)) {
-    s.res.once('drain', () => {
-      s.pump();
-    });
-  }
+  // 缺陷2（issue #97）：旧实现在这里先看 tunnel.buffered()，超过一半就把块塞进
+  // pending 并 `s.res.pause?.()`（ServerResponse 上没有 pause，等于什么都没做），
+  // 于是数据继续无阻地写进浏览器 socket，攒到 8MB 才从中截断连接。
+  // 而且那个水位本来就是错的量：buffered() 是「朝 Mac 方向」的发送缓冲，
+  // 而这里处理的是「从 Mac 来」的响应体，两者不是同一个方向，堵不堵没有关系。
+  // 现在统一交给 writeRes()：它按浏览器 socket 自己的 write()/drain 做背压，
+  // 队列超过 MAX_HTTP_PENDING_BYTES 才断流。
+  s.writeRes(payload);
 }
 
 function onHttpEnd(tunnel, id) {
   const s = tunnel.streams.get(id);
   if (!s || s.done) return;
-  s.done = true;
-  tunnel.streams.delete(id);
-  try { s.res?.end(); } catch { /* 忽略 */ }
+  // 缺陷2（issue #97）：旧实现在这里直接 `tunnel.streams.delete(id)` + `res.end()`，
+  // 队列里没写完的字节会被直接扔掉，浏览器收到的是被截断的响应。
+  // 现在流只在 finishRes() 里摘除，end() 也推迟到队列排空之后
+  // （没积压时 endRes() 内部会立刻走 finishRes，行为与旧版一致）。
+  s.endRes();
 }
 
 function onHttpError(tunnel, id, payload) {
@@ -495,6 +586,7 @@ function onHttpError(tunnel, id, payload) {
   if (!s) return;
   const msg = parseJson(payload) ?? {};
   s.done = true;
+  s.clearQueue();
   if (!s.headed && s.res) {
     // 还没回任何字节：给浏览器一个能看懂的状态，而不是挂着的连接
     try {
@@ -605,7 +697,9 @@ const busy = http.createServer((req, res) => {
   const s = new Stream(tunnel, id, 'http');
   s.req = req;
   s.res = res;
-  s.destroy = () => {
+  s.destroy = (reason) => {
+    s.clearQueue();
+    s.done = true;
     try { req.destroy(); } catch { /* 忽略 */ }
     try { res.destroy(); } catch { /* 忽略 */ }
   };
@@ -645,10 +739,13 @@ const busy = http.createServer((req, res) => {
   });
   // 浏览器中途关页：告诉对端别再传了
   res.on('close', () => {
-    if (s.done) return;
+    // 缺陷2（issue #97）：连接没了就把待写队列扔掉，否则这块内存会一直挂到
+    // 对端主动发 HTTP_END / 超时为止（慢网用户反复刷新时能攒出成百 MB）。
+    if (s.done) { s.clearQueue(); return; }
     if (!res.writableEnded) {
-      tunnel.streams.delete(id);
       s.done = true;
+      s.clearQueue();
+      tunnel.streams.delete(id);
       tunnel.send(encodeFrame(TYPE.HTTP_CANCEL, id));
     }
   });

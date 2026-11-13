@@ -8,6 +8,12 @@ const DEFAULT_MANIFEST = import.meta.env.VITE_UPDATE_URL || '';
 
 let currentVersion = '';
 let lastNotice = 0;
+/** 上一次检查更新的时间戳（ms）：visibilitychange 补查靠它做节流。 */
+let lastCheckAt = 0;
+/** 已经提示过的版本号：同一版本不再重复挂按钮。 */
+let lastSeenVersion = '';
+/** 当前挂在 #note 里的那颗「下载」按钮：重新挂之前先摘掉旧的那颗。 */
+let updateBtn = null;
 
 /** 更新包里挑哪一端的产物：Android 装 APK，桌面端只给下载链接（自己覆盖安装）。
  *  不能只看 navigator.userAgent：横屏模式会把整个 WebView 的 UA 换成桌面 UA，
@@ -120,6 +126,7 @@ export async function checkUpdate(manual = false) {
   if (!currentVersion) {
     try { currentVersion = await invoke('app_version'); } catch { currentVersion = ''; }
   }
+  lastCheckAt = Date.now();
   try {
     const info = await fetchManifest();
     if (!info) {
@@ -127,18 +134,30 @@ export async function checkUpdate(manual = false) {
       return;
     }
     if (cmp(info.latest, currentVersion) <= 0) {
+      // 已是最新：收掉可能挂着的旧「下载」按钮（本分支防重复逻辑），
+      // 页脚安静提示即可，不占一条横幅（上游 51ee2d8）。
+      lastSeenVersion = '';
+      if (updateBtn) { updateBtn.remove(); updateBtn = null; }
       if (manual) quietNote('已是最新版本', 'ok');
       return;
     }
-    // 清单里没有本平台的包，就不该提示「有更新」——那只是别的平台发了版。
-    // 以前这里没设防，桌面端会拿安卓包的版本号弹「有可用更新 0.3.51」。
+    // 清单里没有本平台的包，就不该提示「有更新」——那只是别的平台发了版（上游 ebd5b32）。
+    // 同样收掉旧按钮，避免上一次留下的下载按钮继续挂着。
     if (!info.file) {
+      lastSeenVersion = '';
+      if (updateBtn) { updateBtn.remove(); updateBtn = null; }
       if (manual) quietNote(`新版本 ${info.latest} 暂时没有这台设备的安装包`, 'ok');
       return;
     }
     // 自动检查命中更新：直接弹窗，比角落里一行字更难被错过。
     if (onUpdate && (await onUpdate({ ...info, current: currentVersion }))) return;
     note(`有新版本 ${info.latest}（当前 ${currentVersion}）${info.notes ? ` · ${info.notes}` : ''}`);
+    // 同一版本只挂一颗按钮：改前每 10 分钟 append 一次，一天能堆几十上百颗。
+    // 上游已把 !info.file 提前 return，这里不用再判一次。
+    if (lastSeenVersion === info.latest && updateBtn?.isConnected) return;
+    lastSeenVersion = info.latest;
+    if (updateBtn?.isConnected) updateBtn.remove();
+    updateBtn = null;
     const box = document.querySelector('#note');
     if (box) {
       const btn = document.createElement('button');
@@ -147,6 +166,7 @@ export async function checkUpdate(manual = false) {
       btn.textContent = (await isAndroid()) ? '下载并安装' : '打开下载页';
       btn.onclick = () => void downloadAndInstall(info);
       box.append(btn);
+      updateBtn = btn;
     }
   } catch (err) {
     if (manual) quietNote(`检查更新失败：${err}`, 'bad');
@@ -155,11 +175,21 @@ export async function checkUpdate(manual = false) {
 
 export { currentVersion };
 
-/** 定时轮询：启动时先查一次，之后每 intervalMs 查一次；同一版本只弹一次窗。 */
-export async function startAutoCheck({ intervalMs = 10 * 60 * 1000 } = {}) {
+/**
+ * 定时轮询：启动时先查一次，之后每 intervalMs 查一次。
+ *
+ * 改前是 10 分钟一次、**而且每次窗口重新可见都再查一次**（visibilitychange），
+ * 实测一天可达 200+ 次清单请求；清单虽小，但蜂窝下每次都新建连接。
+ * 现在：默认间隔拉到 6 小时，visibilitychange 只在「距上次检查超过 1 小时」时才补查。
+ */
+export async function startAutoCheck({ intervalMs = 6 * 60 * 60 * 1000 } = {}) {
   const run = () => { void checkUpdate(false); };
   run();
-  const timer = setInterval(run, Math.max(60 * 1000, intervalMs));
-  document.addEventListener('visibilitychange', () => { if (!document.hidden) run(); });
+  const gap = Math.max(60 * 1000, intervalMs);
+  const timer = setInterval(run, gap);
+  document.addEventListener('visibilitychange', () => {
+    // 回到前台只在真的隔了很久才补查，避免来回切窗口就刷一次
+    if (!document.hidden && Date.now() - lastCheckAt >= Math.min(gap, 60 * 60 * 1000)) run();
+  });
   return () => clearInterval(timer);
 }

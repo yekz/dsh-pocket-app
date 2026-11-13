@@ -7,7 +7,7 @@
 // 注：Web Push 已移除——浏览器推送依赖 Google FCM（Chrome）等境外服务，
 // 国内直连被墙，普通用户用不了。专注扫码同屏这一件事。
 
-import { createElement as h, useEffect, useRef, useState } from 'react';
+import { createElement as h, memo, useEffect, useRef, useState } from 'react';
 
 import { POCKET_RPC_CHANNEL, POCKET_ENDPOINTS, MOBILE_RIGHTBAR_ATTRIBUTE, MOBILE_RIGHTBAR_EVENT, redactStatus, compareVersions } from './api.js';
 import { mobileApply } from './mobile/mobile-apply.tsx';
@@ -50,6 +50,57 @@ function applyMobileRightbarSetting(enabled) {
   window.dispatchEvent(new CustomEvent(MOBILE_RIGHTBAR_EVENT, { detail: { enabled: on } }));
 }
 
+// 浅比较两次 status 响应是否等价（性能修复 P0-2 / P0-3）。
+// 为什么不直接 JSON.stringify 比：status 里带三张 base64 二维码
+// （lanQr 1.94 KB + tunnelQr 2.59 KB + addQr 5.06 KB ≈ 9.6 KB/次），序列化整份
+// 反而比逐字段比更贵。data URL 由同一组地址/密码生成，内容不变时字符串逐字节相同
+// —— JS 字符串按值比较，所以顶层直接 === 就能判等。
+// 数组（lanCandidates）与小对象（tunnelConfig）引用每次都变，逐项比一层即可，
+// 它们内部都是原始值。
+function sameValue(a, b) {
+  if (a === b) return true;
+  if (Array.isArray(a) && Array.isArray(b)) {
+    if (a.length !== b.length) return false;
+    for (let i = 0; i < a.length; i += 1) if (a[i] !== b[i]) return false;
+    return true;
+  }
+  if (a !== null && b !== null && typeof a === 'object' && typeof b === 'object') {
+    const ka = Object.keys(a);
+    const kb = Object.keys(b);
+    if (ka.length !== kb.length) return false;
+    for (const k of ka) if (a[k] !== b[k]) return false;
+    return true;
+  }
+  return false;
+}
+
+// 二维码渲染拆成独立 memo 子组件（性能修复 P0-3）。
+// 为什么：三张二维码是 220×220 的 base64 data URL（1.94 + 2.59 + 5.06 KB），
+// 只要父组件因为任何别的状态（倒计时 tick、busy、toast、表单输入……）重渲染，
+// 它们就会跟着重建 <img> 节点——memo 的浅比较让 src/url/hint 没变时直接跳过
+// 整个子树，浏览器不会重新解码这三张图。与上面 sameStatus 是两道独立的防线：
+// sameStatus 挡住「数据没变」的重渲染，memo 挡住「数据没变但父组件别的原因重渲染」。
+const QrImage = memo(function QrImage({ src, alt, style }) {
+  return h('img', { src, alt, style });
+});
+
+const QrArea = memo(function QrArea({ src, url, hint }) {
+  return h('div', { style: { background: 'var(--dsw-alias-bg-layer-2,#f3f4f6)', borderRadius: 10, padding: '10px 12px', textAlign: 'center', margin: '10px 0' } },
+    h(QrImage, { src, alt: 'QR', style: styles.qr }),
+    h('div', { style: styles.code }, url),
+    h('div', { style: styles.muted }, hint));
+});
+
+function sameStatus(prev, next) {
+  if (prev === next) return true;
+  if (prev === null || prev === undefined || next === null || next === undefined) return false;
+  const ka = Object.keys(prev);
+  const kb = Object.keys(next);
+  if (ka.length !== kb.length) return false;
+  for (const k of ka) if (!sameValue(prev[k], next[k])) return false;
+  return true;
+}
+
 function PocketSettingsTab({ rpcCall, t }) {
   const [status, setStatus] = useState(null);
   const [busy, setBusy] = useState(false);
@@ -63,11 +114,23 @@ function PocketSettingsTab({ rpcCall, t }) {
   const [notifyPerm, setNotifyPerm] = useState('unknown');
   const [now, setNow] = useState(Date.now()); // 每秒 tick，驱动倒计时
 
-  // 进行中操作的「已等待 X 秒」倒计时
+  // 进行中操作的「已等待 X 秒」倒计时。
+  // 性能修复 P0-2：改前这里是依赖 [] 的 setInterval(() => setNow(Date.now()), 1000)
+  // —— 只要设置页挂载就永久每秒 setState，触发整个设置页（含三张 220px 二维码
+  // 与全部表单行）重渲染，而绝大多数时候根本没有进行中的操作，这一秒一次的渲染
+  // 纯属浪费（手机上还会连带 CSS 重算与合成层开销）。
+  // 改后：只有真的需要显示倒计时（更新中 / 重启中 / 隧道开启中）才启动，
+  // 状态一结束就 clearInterval —— 闲置时零定时器。now 的值本身没人读，
+  // 它只作为「让 elapsed() 重新求值」的渲染触发器，因此判据只看这三个布尔。
+  const counting = updateInfo?.updating === true
+    || updateInfo?.restarting === true
+    || ['downloading', 'starting', 'registering'].includes(tunnelState?.phase);
   useEffect(() => {
+    if (!counting) return;
+    setNow(Date.now()); // 启动瞬间先对一次表，别让倒计时呆立一秒
     const t = setInterval(() => setNow(Date.now()), 1000);
     return () => clearInterval(t);
-  }, []);
+  }, [counting]);
   const elapsed = (startedAt) => (startedAt ? Math.max(0, Math.floor((Date.now() - startedAt) / 1000)) : 0);
 
   const call = async (endpoint, payload) => {
@@ -79,9 +142,17 @@ function PocketSettingsTab({ rpcCall, t }) {
   const load = async () => {
     try {
       const s = await call(POCKET_ENDPOINTS.status, {});
-      setStatus(s);
+      // 性能修复 P0-2 / P0-3：改前无条件 setStatus(s) 全量替换。
+      // status 每 3 秒回来一次，其中三张 base64 二维码约 9.6 KB；内容没变时
+      // 这张新对象仍会让 status 引用变化 → 依赖 status 的整棵渲染树（二维码
+      // img、候选地址 select、密码行……）全部重建。这里先做浅比较，等价就沿用
+      // 旧对象，React 因此可以整树跳过。
+      // 注意 setStatus 用函数式更新读取 prev，避免把 status 加进 load 的闭包依赖
+      // （load 会被 setInterval 反复调用，闭包捕获的 status 会是旧值）。
+      setStatus((prev) => (sameStatus(prev, s) ? prev : s));
       applyMobileRightbarSetting(s.mobileRightbarEnabled);
-      setTunnelState(s.tunnelState ?? null);
+      // tunnelState 同理：进度对象引用每次都是新的，内容相同就不换。
+      setTunnelState((prev) => (sameStatus(prev, s.tunnelState ?? null) ? prev : (s.tunnelState ?? null)));
       if (s.desktop) setIsDesktop(true);
       if (s.restartNotice) {
         // 新进程确认起来了：显示一次「已重启」，清掉旧的更新横幅（单状态，不并存），
@@ -96,10 +167,28 @@ function PocketSettingsTab({ rpcCall, t }) {
     } catch { /* 忽略瞬时失败 */ }
   };
 
+  // 状态轮询（性能修复 P0-2）：
+  // 改前是固定 setInterval(load, 3000)：设置页开着就一直每 3 秒打一次 status RPC
+  // （每次约 9.6 KB base64 下行，≈3.2 KB/s、每小时 ~11 MB），哪怕页面在后台标签页、
+  // 用户根本看不见。
+  // 改后：定时器照旧每 3 秒醒一次（成本可忽略），但页面隐藏时直接跳过网络请求；
+  // 页面重新可见时立刻刷一次 —— 用户切回来看到的是最新状态，而不是等最多 3 秒。
+  // 注意：restartNotice 的自动刷新依赖 load()，隐藏期间跳过会让「更新后自动刷新」
+  // 迟到，但页面重新可见时那次立即 load() 会把它补上，行为不丢。
   useEffect(() => {
     load();
-    const t = setInterval(load, 3000);
-    return () => clearInterval(t);
+    const t = setInterval(() => {
+      if (typeof document !== 'undefined' && document.hidden) return;
+      load();
+    }, 3000);
+    const onVisible = () => {
+      if (!document.hidden) load();
+    };
+    document.addEventListener('visibilitychange', onVisible);
+    return () => {
+      clearInterval(t);
+      document.removeEventListener('visibilitychange', onVisible);
+    };
   }, []);
 
   // 通知权限只能由浏览器给：每 2 秒读一次（用户在地址栏改了权限也能同步）
@@ -462,11 +551,8 @@ function PocketSettingsTab({ rpcCall, t }) {
     style: { boxSizing: 'border-box', flexShrink: 0, width: 36, height: 20, padding: 2, border: 0, borderRadius: 999, cornerShape: 'round', position: 'relative', cursor: 'pointer', font: 'inherit', background: on ? 'var(--dsw-alias-brand-primary, #e6e8eb)' : 'var(--dsw-alias-border-l3, #3a3f46)', transition: 'background 120ms ease' },
     onClick,
   }, h('span', { style: { display: 'block', width: 16, height: 16, borderRadius: '50%', cornerShape: 'round', background: on ? 'var(--dsw-alias-label-primary-foreground, #0f1115)' : 'var(--dsw-alias-switch-thumb, #8b9198)', transition: 'transform 120ms ease', transform: on ? 'translateX(16px)' : 'translateX(0)' } }));
-  // 卡片内主内容：二维码 + 地址 + 提示
-  const qrArea = (src, url, hint) => h('div', { style: { background: 'var(--dsw-alias-bg-layer-2,#f3f4f6)', borderRadius: 10, padding: '10px 12px', textAlign: 'center', margin: '10px 0' } },
-    h('img', { src, alt: 'QR', style: styles.qr }),
-    h('div', { style: styles.code }, url),
-    h('div', { style: styles.muted }, hint));
+  // 卡片内主内容：二维码 + 地址 + 提示（渲染交给 memo 化的 QrArea，见文件上方）
+  const qrArea = (src, url, hint) => h(QrArea, { src, url, hint });
   // 设置行：上分隔线，内部第一行 = 左标签 + 右操作；extra 作为第二段渲染
   const row = (label, control, extra) => h('div', { style: { borderTop: '1px solid var(--dsw-alias-border-l2,#e5e7eb)', paddingTop: 9, marginTop: 9 } },
     h('div', { style: { display: 'flex', alignItems: 'center', justifyContent: 'space-between', gap: 8 } },
@@ -556,7 +642,9 @@ function PocketSettingsTab({ rpcCall, t }) {
         h('div', { style: { fontWeight: 600, fontSize: 13 } }, t('addQrTitle')),
         h('div', { style: styles.muted }, t('addQrHint')),
         h('div', { style: { background: 'var(--dsw-alias-bg-layer-2,#f3f4f6)', borderRadius: 10, padding: '10px 12px', textAlign: 'center', margin: '10px 0' } },
-          h('img', { src: status.addQr, alt: 'App QR', style: styles.qr }),
+          // 第三张 base64 二维码（~5 KB）：同样走 memo 化的 QrImage，父组件别的原因
+          // 重渲染时不会重建 <img>（性能修复 P0-3）。
+          h(QrImage, { src: status.addQr, alt: 'App QR', style: styles.qr }),
           h('div', { style: styles.muted }, status?.tunnelUrl ? t('addQrScanBoth') : t('addQrScanLan'))),
         // 电脑上没法扫码：把载荷原文给出来，一键复制/全选，粘到 App 的粘贴框即可
         h('div', { style: { marginTop: 8 } },

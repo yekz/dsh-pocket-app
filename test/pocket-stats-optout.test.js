@@ -24,11 +24,12 @@ const apply = readFileSync(new URL('../client/mobile/mobile-apply.tsx', import.m
 
 /** 取出 `export const NAME = \`…\`` 的模板正文（模板内没有插值，只需处理转义）。 */
 const templateOf = (text, name) => {
-  // 源码是 `export const MOBILE_CSS = \u0060`，打包产物是 `var MOBILE_CSS = \u0060`：只认名字
-  const marker = name + ' = \u0060'
-  const start = text.indexOf(marker)
-  assert.notEqual(start, -1, '找不到 ' + name + ' 模板')
-  let i = start + marker.length
+  // 源码是 `export const MOBILE_CSS = \u0060`，打包产物是 `var MOBILE_CSS = \u0060`：只认名字。
+  // 等号两侧允许无空白：client/build.mjs 现在默认压空白（minifyWhitespace），产物里是
+  // `var MOBILE_CSS=\u0060…\u0060`，写死空格的匹配会误报「找不到模板」。
+  const found = new RegExp(name + '\\s*=\\s*\u0060').exec(text)
+  assert.notEqual(found, null, '找不到 ' + name + ' 模板')
+  let i = found.index + found[0].length
   let out = ''
   while (i < text.length) {
     const ch = text[i]

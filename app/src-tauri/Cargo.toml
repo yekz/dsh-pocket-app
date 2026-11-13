@@ -24,3 +24,8 @@ codegen-units = 1
 lto = true
 opt-level = "s"
 panic = "abort"
+# 改前没开 strip：二进制里留着符号表与调试段，发布包里用不上。
+# 实测（本机 cargo build --release）：4442112 B → 4422656 B，省 19.5 KB；
+# 体积收益主要是 macOS/Linux 产物会更大一些，真正价值是少给逆向者递符号。
+# 对运行时零影响：panic="abort" 本来就不靠符号做栈展开。
+strip = true

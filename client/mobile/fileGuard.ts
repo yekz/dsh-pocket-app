@@ -9,6 +9,8 @@
 // 识别方式：不依赖 dsh-web 的 hash 类名（每次构建都变），只认「文本像文件路径的
 // <button>/<a>」——文件链接按钮的文案就是路径（如 lib/proxy.mjs / /Users/.../x.ts）。
 
+import { subscribeDom, mutationElement, type ContentBatch } from './domScheduler.ts'
+
 /** 手机上点击文件时弹出的提示。 */
 const GUARD_MSG = '手机上无法直接打开电脑上的文件'
 /** 「添加工作区」入口的文案（随语言变化），两种都覆盖。 */
@@ -116,84 +118,104 @@ export function startFileGuard(
 
   // 在文件链接旁注入「复制」按钮：点它经主机 RPC 读文件正文再写剪贴板。
   // 用 data-mobile-nav-copy 标记已处理的链接，避免重复注入；React 重渲染会
-  // 产生新元素（无标记），MutationObserver 重新补上按钮。
-  const injectCopyButtons = (): void => {
-    const links = document.querySelectorAll('button, a')
-    links.forEach((el) => {
-      if (el.getAttribute('data-mobile-nav-copy') === '1') return
-      const txt = (el.textContent ?? '').trim()
-      if (!looksLikeFilePath(txt)) return
-      el.setAttribute('data-mobile-nav-copy', '1')
-      const btn = document.createElement('button')
-      btn.type = 'button'
-      btn.setAttribute('data-mobile-nav', 'copy-file')
-      btn.textContent = COPY_LABEL
-      btn.addEventListener('click', async (e) => {
-        e.preventDefault()
-        e.stopPropagation()
-        const filePath = (el.textContent ?? '').trim()
-        btn.disabled = true
-        btn.textContent = '…'
-        try {
-          const res = await readFile(filePath)
-          if (!res?.ok) {
-            showToast(res?.error?.message ?? '复制失败')
-            return
-          }
-          const content = res.value?.content ?? ''
-          const copied = await copyText(content)
-          if (copied) {
-            const kb = Math.max(1, Math.round((res.value?.size ?? content.length) / 1024))
-            showToast(`已复制文件内容（${kb} KB）`)
-          } else {
-            showToast('复制失败，请手动选择')
-          }
-        } catch (err) {
-          showToast(err instanceof Error ? err.message : '复制失败')
-        } finally {
-          btn.disabled = false
-          btn.textContent = COPY_LABEL
+  // 产生新元素（无标记），调度器会在批次里把新节点送回来重新补上按钮。
+  const injectOne = (el: Element): void => {
+    if (el.getAttribute('data-mobile-nav-copy') === '1') return
+    const txt = (el.textContent ?? '').trim()
+    if (!looksLikeFilePath(txt)) return
+    el.setAttribute('data-mobile-nav-copy', '1')
+    const btn = document.createElement('button')
+    btn.type = 'button'
+    btn.setAttribute('data-mobile-nav', 'copy-file')
+    btn.textContent = COPY_LABEL
+    btn.addEventListener('click', async (e) => {
+      e.preventDefault()
+      e.stopPropagation()
+      const filePath = (el.textContent ?? '').trim()
+      btn.disabled = true
+      btn.textContent = '…'
+      try {
+        const res = await readFile(filePath)
+        if (!res?.ok) {
+          showToast(res?.error?.message ?? '复制失败')
+          return
         }
-      })
-      el.parentElement?.insertBefore(btn, el.nextSibling)
+        const content = res.value?.content ?? ''
+        const copied = await copyText(content)
+        if (copied) {
+          const kb = Math.max(1, Math.round((res.value?.size ?? content.length) / 1024))
+          showToast(`已复制文件内容（${kb} KB）`)
+        } else {
+          showToast('复制失败，请手动选择')
+        }
+      } catch (err) {
+        showToast(err instanceof Error ? err.message : '复制失败')
+      } finally {
+        btn.disabled = false
+        btn.textContent = COPY_LABEL
+      }
     })
+    el.parentElement?.insertBefore(btn, el.nextSibling)
   }
-  injectCopyButtons()
-  const copyObserver = new MutationObserver(() => injectCopyButtons())
-  copyObserver.observe(document.body, { childList: true, subtree: true })
+  /** 在给定子树的按钮/链接里补注入（root 自身也参与，它可能正是按钮）。 */
+  const injectWithin = (root: Element): void => {
+    if (root.matches('button, a')) injectOne(root)
+    for (const el of root.querySelectorAll('button, a')) injectOne(el)
+  }
+  // 性能修复 P0-1：改前这里是 `injectCopyButtons()` 全树扫 `button, a`，
+  // 并且 observer 的回调又是 `injectCopyButtons()` —— 自我递归式的全树扫描，
+  // 流式输出期间每批 DOM 变更都扫一遍整个文档。
+  // 改后：初始仍全量扫一次（挂载时保证既有链接都有按钮），之后只处理本批
+  // 新增节点（React 重渲染产生的新元素）与文本被改写的按钮/链接（文案变成路径）。
+  // 触发条件与原 observer 一致（childList + subtree，即窄屏下所有元素增删），
+  // 变的只是「扫多大范围」：只扫本次新增的那片 DOM，不再扫全文档。
+  injectWithin(document.body)
+  const unsubscribeCopy = subscribeDom({
+    content: (batch) => {
+      for (const node of batch.added) {
+        const el = mutationElement(node)
+        if (el !== null) injectWithin(el)
+      }
+      for (const el of batch.texts) {
+        const link = el.closest('button, a')
+        if (link !== null) injectOne(link)
+      }
+    },
+  })
 
   // 隐藏「添加工作区」入口：图标按钮由 mobile.css.ts 按 aria-label 隐藏；
   // 下拉菜单里的文本项 CSS 选不到，这里按文案兜底（只在新增节点时检查，省开销）。
-  const hideWsEntries = (): (() => void) => {
-    const checkOne = (node: Node): void => {
-      if (node.nodeType !== 1) return
-      const el = node as HTMLElement
-      const txt = (el.getAttribute('aria-label') ?? el.textContent ?? '').trim()
-      if (WS_LABELS.includes(txt)) {
-        el.style.display = 'none'
-        el.setAttribute('data-mobile-nav-hide', 'add-workspace')
-      }
+  const checkWsOne = (el: Element): void => {
+    const target = el as HTMLElement
+    const txt = (target.getAttribute('aria-label') ?? target.textContent ?? '').trim()
+    if (WS_LABELS.includes(txt)) {
+      target.style.display = 'none'
+      target.setAttribute('data-mobile-nav-hide', 'add-workspace')
     }
-    const sel = '[role="menuitem"],[role="option"],li,button,a'
-    document.querySelectorAll(sel).forEach(checkOne)
-    const observer = new MutationObserver((mutations) => {
-      for (const m of mutations) {
-        m.addedNodes.forEach((n) => {
-          if (n.nodeType !== 1) return
-          checkOne(n)
-          ;(n as HTMLElement).querySelectorAll?.(sel).forEach(checkOne)
-        })
-      }
-    })
-    observer.observe(document.body, { childList: true, subtree: true })
-    return () => observer.disconnect()
   }
-  const disconnectWs = hideWsEntries()
+  const WS_SEL = '[role="menuitem"],[role="option"],li,button,a'
+  const checkWsWithin = (root: Element): void => {
+    checkWsOne(root)
+    for (const el of root.querySelectorAll(WS_SEL)) checkWsOne(el)
+  }
+  // 性能修复 P0-1：改前这是**第三个**自建 observer（body childList+subtree），
+  // 与上面的复制按钮 observer 完全重叠 —— 同一批变更被两个全树 observer 各处理一次。
+  // 改后并入共享调度器的同一批次，只处理本批新增节点（该消费者本来就只关心新增，
+  // 语义不变），且与复制按钮共用一次 DOM 观察。
+  for (const el of document.querySelectorAll(WS_SEL)) checkWsOne(el)
+  const unsubscribeWs = subscribeDom({
+    content: (batch: ContentBatch) => {
+      for (const node of batch.added) {
+        const el = mutationElement(node)
+        if (el !== null) checkWsWithin(el)
+      }
+    },
+  })
 
   return () => {
     document.removeEventListener('click', onClick, true)
-    copyObserver.disconnect()
-    disconnectWs()
+    unsubscribeCopy()
+    unsubscribeWs()
     if (toastTimer !== null) window.clearTimeout(toastTimer)
     toastEl?.remove()
   }

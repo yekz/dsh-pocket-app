@@ -7,6 +7,7 @@ import assert from 'node:assert/strict';
 import http from 'node:http';
 import net from 'node:net';
 import { spawn } from 'node:child_process';
+import { fileURLToPath } from 'node:url';
 import { once } from 'node:events';
 import { startRelayTunnel } from '../lib/relay-client.mjs';
 
@@ -40,7 +41,7 @@ test('非 443 端口：publicUrl 与上游 Host 都带端口', async (t) => {
 
   const [busyPort, controlPort] = await Promise.all([freePort(), freePort()]);
   const child = spawn(process.execPath, ['server/relay.mjs'], {
-    cwd: new URL('..', import.meta.url).pathname,
+    cwd: fileURLToPath(new URL('..', import.meta.url)),
     env: {
       ...process.env,
       RELAY_BIND: '127.0.0.1',

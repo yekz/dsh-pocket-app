@@ -170,8 +170,12 @@ test('移动导航 backdrop（issue #38）：点击穿透不抢抽屉内点击 +
   // CSS：backdrop 必须 pointer-events: none（纯压暗层，不接收点击）
   const css = src.match(/\[data-mobile-nav="backdrop"\][^}]*}/)?.[0] ?? '';
   assert.ok(css.includes('pointer-events: none'), 'backdrop 点击穿透');
-  // JSX：backdrop 是纯视觉 div（无 role/onClick）
-  assert.ok(src.includes('"data-mobile-nav": "backdrop"'), 'backdrop 纯视觉渲染');
+  // JSX：backdrop 是纯视觉 div（无 role/onClick）。产物会被 esbuild 去掉冒号后的
+  // 空格，所以按「可选空白」匹配，别把压缩格式当成语义变化。
+  assert.ok(
+    /"data-mobile-nav":\s*"backdrop"/.test(src),
+    'backdrop 纯视觉渲染',
+  );
   // 关闭逻辑：抽屉内导航关闭 + 抽屉外点击关闭（两套 document capture contains 处理）
   assert.ok((src.match(/contains\(target\)/g) || []).length >= 2, '存在抽屉内外两套点击处理');
   // 抽屉层级（PR #42 / issue #67）：必须高于第三方插件对 shell overlay 层的
@@ -190,7 +194,11 @@ test('公网免责声明（issue #31）：bundle 含弹框与勾选逻辑，RPC 
   const { readFileSync } = await import('node:fs');
   const src = readFileSync(new URL('../client/client.js', import.meta.url), 'utf8');
   assert.ok(src.includes('disclaimer'), 'bundle 含免责声明逻辑');
-  assert.ok(src.includes('disclaimer: true'), '开启公网带免责声明确认参数');
+  // esbuild 的 minifySyntax 会把字面量 true 压成 !0，两种形态都算「显式带 true」。
+  assert.ok(
+    /disclaimer:\s*(?:true|!0)\b/.test(src),
+    '开启公网带免责声明确认参数',
+  );
 });
 
 test('文件浏览（issue #48）：宿主无 aionui explorer 时隐藏入口；点 Files 关抽屉', async () => {

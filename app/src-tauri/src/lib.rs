@@ -17,6 +17,34 @@ use tauri::{AppHandle, Emitter, LogicalPosition, LogicalSize, Manager, Url, Webv
 
 pub const POLL_SECS: u64 = 10;
 pub const PROBE_TIMEOUT_MS: u64 = 3000;
+/// 一次「打开」从点击到发出导航的总预算。改前最坏是「探内网 3s + 验本线密码 3s +
+/// 验另一条线 3s」的串行 9 秒，用户只看到转圈。并发之后正常情况 ≤3s，
+/// 这里再兜一条总时限：超过它就不再为了「换条线试试」继续追加等待。
+const CONNECT_DEADLINE_MS: u64 = 5000;
+
+/// 后台轮询的最长退避倍数（2^MAX_BACKOFF）：一台电脑连续不通时，轮询间隔从 10s
+/// 逐步拉到 320s。改之前不管通不通都是死板的 10s，一条失效的公网线一天要白打
+/// 8640 次请求、烧 7 小时的无谓超时等待。
+const MAX_BACKOFF: u32 = 5;
+/// 桌面端最多同时保留几个「电脑页面」webview。
+///
+/// 改之前是「每台电脑 × 每条线」各一个且永不销毁：3 台双线机器 = 6 个常驻 WebView，
+/// 每个 80–200 MB，峰值 0.5–1.2 GB，且隐藏页里的定时器/WebSocket/动画照跑。
+/// 用户真正在看的只有一个，留 2 个足够覆盖「随手切回去」的场景。
+#[cfg(desktop)]
+const MAX_POCKET_VIEWS: usize = 2;
+/// 一键分屏最多横排几格。
+///
+/// 每个格子都是一个完整 WebView（80–200 MB 常驻），而且各自跑着 DSH 的
+/// 定时器 / WebSocket。6 台已经要吃 0.5–1.2 GB，再多就不是「分屏」而是自杀了。
+/// 超出的电脑不参与本次分屏，用户可以关掉几台再加。
+#[cfg(desktop)]
+const SPLIT_MAX: usize = 6;
+/// 自动回切需要连续几次探测结果一致才动手（防抖）。
+/// 改之前一次探测抖动就整页 navigate，内网时通时不通时会每 10 秒重载一次。
+const SWITCH_STREAK: u32 = 2;
+/// 切过一次线路后的静默期：这段时间内不再自动切，避免来回弹跳。
+const SWITCH_COOLDOWN_SECS: u64 = 90;
 
 #[derive(Clone, Debug, Serialize, Deserialize, Default)]
 #[serde(rename_all = "camelCase")]
@@ -34,7 +62,9 @@ pub struct Server {
     pub wan_pin: String,
 }
 
-#[derive(Clone, Debug, Default, Serialize)]
+// 加了 PartialEq：后台轮询靠它判断「这份状态和上次广播的一不一样」，
+// 一样就不再 emit（改前是每 10 秒无条件全量广播，前端收到就整表重建）。
+#[derive(Clone, Debug, Default, Serialize, PartialEq)]
 #[serde(rename_all = "camelCase")]
 pub struct LineStatus {
     /// 首选线路：lan | wan | offline（两条都不通）
@@ -57,21 +87,47 @@ impl LineStatus {
     ///
     /// `lan_capable` 来自界面（手机没连 Wi-Fi 时是 false）：这种情况下内网绝对不可达，
     /// 直接判定失败并写清原因，省掉 3 秒超时——否则用户看到的是转很久圈然后「超时」。
+    ///
+    /// 内网、公网两路**并发**探（改前是串行：1 台机器最坏 3s+3s=6s，3 台就 18s，
+    /// 比 10 秒轮询间隔还长，看门狗线程永远不空闲）。并发后最坏仍是 3s。
     fn probe_server(server: &Server, lan_capable: bool) -> Self {
-        let (lan_ok, lan_ms, lan_note) = if server.lan_url.trim().is_empty() {
-            (false, 0, String::new())
+        let lan_skip = if server.lan_url.trim().is_empty() {
+            Some((false, 0, String::new()))
         } else if !lan_capable {
-            (false, 0, LAN_NO_WIFI_NOTE.to_string())
+            Some((false, 0, LAN_NO_WIFI_NOTE.to_string()))
         } else {
-            let (ok, ms, _, note) = probe_detail(&server.lan_url);
-            (ok, ms, note)
+            None
         };
-        let (wan_ok, wan_ms, wan_note) = if server.wan_url.trim().is_empty() {
-            (false, 0, String::new())
-        } else {
-            let (ok, ms, _, note) = probe_detail(&server.wan_url);
-            (ok, ms, note)
-        };
+        let lan_url = server.lan_url.clone();
+        let wan_url = server.wan_url.clone();
+
+        let (lan_res, wan_res) = std::thread::scope(|scope| {
+            let lan_handle = lan_skip.is_none().then(|| {
+                let u = lan_url.clone();
+                scope.spawn(move || {
+                    let (ok, ms, _, note) = probe_detail(&u);
+                    (ok, ms, note)
+                })
+            });
+            let wan_handle = (!wan_url.trim().is_empty()).then(|| {
+                let u = wan_url.clone();
+                scope.spawn(move || {
+                    let (ok, ms, _, note) = probe_detail(&u);
+                    (ok, ms, note)
+                })
+            });
+            let lan = match lan_skip {
+                Some(v) => v,
+                None => lan_handle.unwrap().join().unwrap_or((false, 0, String::new())),
+            };
+            let wan = match wan_handle {
+                Some(h) => h.join().unwrap_or((false, 0, String::new())),
+                None => (false, 0, String::new()),
+            };
+            (lan, wan)
+        });
+        let (lan_ok, lan_ms, lan_note) = lan_res;
+        let (wan_ok, wan_ms, wan_note) = wan_res;
         let mut st = Self {
             lan_ok,
             lan_ms,
@@ -99,18 +155,50 @@ impl LineStatus {
 /// 手机没连 Wi-Fi（或没联网）时给内网写的失败原因。
 pub const LAN_NO_WIFI_NOTE: &str = "手机没连 Wi-Fi，内网连不上";
 
-/// 「没 Wi-Fi」这个判断的有效期。过期后照常探一次内网：
+/// 「没 Wi-Fi」这个判断的**基础**有效期。过期后照常探一次内网：
 /// 手机重新连上 Wi-Fi 时界面可能不在我们手里，只有真实探测能把线路切回来。
 pub const CAPABILITY_TTL: Duration = Duration::from_secs(25);
+/// 内网连续探不通时，「没 Wi-Fi」这个判断能延长到多久（上限）。
+///
+/// 改前 CAPABILITY_TTL 是死的 25 秒：手机在蜂窝上时，后台每 25 秒仍会认认真真打一次
+/// 注定失败的 3 秒内网探测——一天约 2880 次 × 3 秒（合计 2.4 小时白白占着一个线程）。
+const CAPABILITY_TTL_MAX: Duration = Duration::from_secs(300);
 
-/// 当前是否「可能连得通内网」：界面说没 Wi-Fi 也只信 CAPABILITY_TTL 这么久。
+/// 当前「没 Wi-Fi」判断该信多久：连续失败越多越久（25s → 50s → … → 300s）。
+/// 一旦界面报告重新连上 Wi-Fi（`set_lan_capable(true)`）或内网探通，立刻回到 25s。
+fn capability_ttl(st: &AppState) -> Duration {
+    let factor = 1u32 << st.lan_fail_streak.min(4);
+    (CAPABILITY_TTL * factor).min(CAPABILITY_TTL_MAX)
+}
+
+/// 当前是否「可能连得通内网」：界面说没 Wi-Fi 也只信 capability_ttl 这么久。
 fn lan_capable_now(st: &AppState) -> bool {
     if st.lan_capable {
         return true;
     }
     match st.lan_capable_at {
-        Some(at) => at.elapsed() >= CAPABILITY_TTL,
+        Some(at) => at.elapsed() >= capability_ttl(st),
         None => true,
+    }
+}
+
+/// 一条线最近一次探测结论 + 连续失败次数，用来算轮询退避。
+#[derive(Clone, Debug, Default)]
+struct ProbeMemory {
+    /// 上一次是否探测成功
+    ok: bool,
+    /// 连续失败次数（成功即清零）
+    fail_streak: u32,
+}
+
+impl ProbeMemory {
+    /// 这台电脑下一轮该等多久：全通就按基础间隔，全不通则指数退避（10s→320s）。
+    /// 取两条线里**较好**的那条来决定——只要有一条通着，就没必要退避。
+    fn interval_secs(&self) -> u64 {
+        match self.fail_streak {
+            0 => POLL_SECS,
+            n => POLL_SECS.saturating_mul(1u64 << n.min(MAX_BACKOFF as u32)),
+        }
     }
 }
 
@@ -125,6 +213,24 @@ pub(crate) struct AppState {
     /// 手机切回 Wi-Fi 时界面可能已经换成远程页面（我们的 JS 不在跑），
     /// 没人来更新它，所以用过一阵子就得让真实探测重新说话。
     lan_capable_at: Option<Instant>,
+    /// 内网连续探不通的次数：驱动 [`capability_ttl`] 的自适应退避。
+    lan_fail_streak: u32,
+    /// App 退到后台（窗口不可见）时暂停后台轮询——用户看不见时没必要探测。
+    polling_paused: bool,
+    /// 每台电脑的探测历史，驱动 [`ProbeMemory::interval_secs`]。
+    probe_mem: HashMap<String, ProbeMemory>,
+    /// 上一次广播出去的 status 快照：和新的逐字段比，没变就不 emit。
+    last_emitted: HashMap<String, LineStatus>,
+    /// 自动回切的防抖计数与冷却时刻。
+    switch_streak: u32,
+    last_switch_at: Option<Instant>,
+    /// 桌面端 webview 池的最近使用顺序（label，越靠后越新），用于 LRU 淘汰。
+    view_lru: Vec<String>,
+    /// 分屏模式：按顺序横向平铺的页面 label。空 = 单屏（只露一个）。
+    ///
+    /// 单屏模型下 `hide_views` 会把别的全藏起来、`MAX_POCKET_VIEWS` 还会销毁超出上限的
+    /// 页面；分屏要 N 台同时活着并各自占一块区域，所以这两条规则在分屏期间都必须让路。
+    split: Vec<String>,
 }
 
 impl Default for AppState {
@@ -135,11 +241,46 @@ impl Default for AppState {
             status: HashMap::new(),
             lan_capable: true,
             lan_capable_at: None,
+            lan_fail_streak: 0,
+            polling_paused: false,
+            probe_mem: HashMap::new(),
+            last_emitted: HashMap::new(),
+            switch_streak: 0,
+            last_switch_at: None,
+            view_lru: Vec::new(),
+            split: Vec::new(),
         }
     }
 }
 
 pub(crate) type Shared = Arc<Mutex<AppState>>;
+
+/// 广播线路状态——但只在**真的变了**的时候。
+///
+/// 改前是 4 处各自 `let payload = status.clone(); app.emit(...)` 无条件全量推：
+/// 后台每 10 秒一次，一天 8640 次；每次前端都 `statusMap = payload; render()`，
+/// 而 render 里是 `list.replaceChildren()` 整表重建，等于一天 8640 次全列表 reflow。
+/// 绝大多数轮的探测结果和上一轮完全一样，这些广播纯属白推。
+///
+/// 判断用的是整份 HashMap 的 PartialEq：延迟数字变了也算变（用户看得到），
+/// 只是 `ms` 抖动 1ms 那种也会推一次——这可以接受，因为真实抖动不会每轮都发生。
+fn emit_status_if_changed(app: &AppHandle, shared: &Shared) {
+    let (payload, changed) = {
+        let mut st = shared.lock().unwrap();
+        if st.status == st.last_emitted {
+            (None, false)
+        } else {
+            let payload = st.status.clone();
+            st.last_emitted = payload.clone();
+            (Some(payload), true)
+        }
+    };
+    if changed {
+        if let Some(payload) = payload {
+            let _ = app.emit("pocket://status", payload);
+        }
+    }
+}
 
 fn store_path(app: &AppHandle) -> Result<PathBuf, String> {
     let dir = app.path().app_config_dir().map_err(|e| format!("没有配置目录：{e}"))?;
@@ -214,15 +355,32 @@ fn bad_status_note(code: u16, resp: ureq::Response) -> String {
     format!("HTTP {code}")
 }
 
+/// 进程级复用的 HTTP agent：ureq 的 Agent 内部带连接池，同一台电脑的重复探测会复用
+/// 同一条 TCP+TLS 连接。
+///
+/// 改之前每次探测都 `AgentBuilder::new()…build()`，等于每次都从零握手：一条公网线
+/// 8640 次/天，光握手开销就 26–52 MB/天；蜂窝网络下每次还要多付 2 个 RTT（200–400 ms）。
+fn probe_agent() -> &'static ureq::Agent {
+    static AGENT: std::sync::OnceLock<ureq::Agent> = std::sync::OnceLock::new();
+    AGENT.get_or_init(|| {
+        ureq::AgentBuilder::new()
+            .timeout(Duration::from_millis(PROBE_TIMEOUT_MS))
+            .redirects(0)
+            .build()
+    })
+}
+
 /// 探一个入口：返回 (是否通, 耗时 ms, HTTP 状态码, 不通的原因)。
 pub fn probe_detail(base: &str) -> (bool, u64, u16, String) {
     let started = std::time::Instant::now();
-    let url = format!("{}/", base.trim_end_matches('/'));
-    let agent = ureq::AgentBuilder::new()
-        .timeout(Duration::from_millis(PROBE_TIMEOUT_MS))
-        .redirects(0)
-        .build();
-    let res = agent.get(&url).call();
+    // `?pocket-check=1` 是代理专门留的廉价探针：鉴权通过后直接回 204 空体，
+    // 不转发上游、不返回首页 HTML。改前探的是 `GET /`，每次都要代理把上游的
+    // 几百 KB 页面整个搬一遍——我们只想知道「通没通」，不需要页面内容。
+    //
+    // 不带 token 时这个请求不会走进「密码尝试」计数（服务端只在带 ?token= 时才记一次），
+    // 所以后台探测不会把用户的 IP 探进限流锁定里。
+    let url = format!("{}/?pocket-check=1", base.trim_end_matches('/'));
+    let res = probe_agent().get(&url).call();
     let ms = started.elapsed().as_millis() as u64;
     match res {
         Ok(r) => {
@@ -251,11 +409,8 @@ fn pin_valid(base: &str, pin: &str) -> Option<bool> {
         return None;
     }
     let url = format!("{base}/?token={}&pocket-check=1", urlencode(pin.trim()));
-    let agent = ureq::AgentBuilder::new()
-        .timeout(Duration::from_millis(PROBE_TIMEOUT_MS))
-        .redirects(0)
-        .build();
-    match agent.get(&url).call() {
+    // 复用进程级 agent（连接池），别再每次新建：预检在「打开」和后台回切里都会跑到。
+    match probe_agent().get(&url).call() {
         Ok(r) => Some(r.status() == 204 || r.status() < 400),
         // 4xx/3xx 被 ureq 当成 Err(Status)：401 就是不认，其它（3xx/404）当「说不准」
         Err(ureq::Error::Status(code, _)) => match code {
@@ -341,11 +496,25 @@ fn view_label(id: &str, channel: &str) -> String {
     format!("pocket-{id}-{channel}")
 }
 
-/// 把每台电脑的页面（子 webview）对齐到主窗口当前尺寸。
+/// 从 webview label 反解出 (电脑 id, 线路)。
+///
+/// id 是 `new_id()` 生成的十六进制串，不含 `-`，所以按最后一个 `-` 切分是安全的；
+/// 通道只可能是 lan / wan，别的值一律当不认识（返回 None，交回给 `st.active` 兜底）。
+fn parse_view_label(label: &str) -> Option<(String, String)> {
+    let rest = label.strip_prefix("pocket-")?;
+    let (id, ch) = rest.rsplit_once('-')?;
+    if id.is_empty() || (ch != "lan" && ch != "wan") {
+        return None;
+    }
+    Some((id.to_string(), ch.to_string()))
+}
+
+/// 把每台电脑的页面（子 webview）对齐到主窗口当前尺寸（上游 56d8e96）。
 ///
 /// 子 webview 是**原生**控件，位置和大小在建的时候写死（见 connect_to 里的 add_child），
 /// 主窗口后来被拖动放大缩小时它不会自己跟着变——表现就是「桌面端调整窗口大小后，
 /// dsh 视图还是原来那么大、右边一大块空白」。所以主窗口每次 resize 都要重新量一次。
+/// 分屏激活时不走这里，改由 relayout_split 把各格排成横列（见 run 里的单一 resize 处理器）。
 #[cfg(desktop)]
 fn sync_views_to_window(app: &AppHandle) {
     let window = match app.get_window("main").or_else(|| app.windows().values().next().cloned()) {
@@ -387,17 +556,203 @@ fn hide_views(app: &AppHandle) {
     }
 }
 
+/// 藏起所有「电脑页面」，但**放过** `keep` 里的那些。
+///
+/// 分屏期间要 N 台同时可见，不能再无差别 hide；但用户在分屏里点了某台想单独看时，
+/// 又需要把非分屏的那些收起来（否则它们盖在分屏区域上）。
+#[cfg(desktop)]
+fn hide_views_except(app: &AppHandle, keep: &[String]) {
+    for (label, view) in app.webviews() {
+        if label.starts_with("pocket-") && !keep.iter().any(|k| k == &label) {
+            let _ = view.hide();
+        }
+    }
+}
+
+/// 标记某个页面「刚用过」，并淘汰超出上限的最久未用页面。
+///
+/// 改前：`hide_views` 只 hide，全文件没有任何 `close()`——切过 3 台电脑的 6 条线之后，
+/// 6 个 WebView 会一直留在内存里（每个 80–200 MB），且隐藏页里的 setInterval、
+/// WebSocket、CSS 动画全部照跑，是 App 常驻内存和后台耗电的大头。
+/// 现在最多留 [`MAX_POCKET_VIEWS`] 个，超了就销毁最久没看的那个。
+///
+/// 代价：被销毁的页面会丢会话态（滚动位置、输入框里没发出去的内容、页面内的临时状态）。
+/// 但「切走再切回来」本来就要重新走一次连接流程，而且留在内存里的另一个视图不受影响，
+/// 同一台电脑在两条线之间来回切也不会每次都重建。
+#[cfg(desktop)]
+fn touch_view_lru(app: &AppHandle, shared: &Shared, label: &str) {
+    let victims: Vec<String> = {
+        let mut st = shared.lock().unwrap();
+        st.view_lru.retain(|l| l != label);
+        st.view_lru.push(label.to_string());
+        // 分屏期间「存活上限」由分屏自己说了算：这些页面正在同一屏里并排显示，
+        // 按单屏的 2 个上限淘汰会直接把用户眼前的一格关掉。
+        if !st.split.is_empty() {
+            return;
+        }
+        if st.view_lru.len() <= MAX_POCKET_VIEWS {
+            return;
+        }
+        let overflow = st.view_lru.len() - MAX_POCKET_VIEWS;
+        st.view_lru.drain(..overflow).collect()
+    };
+    for victim in victims {
+        // 正在显示的不销毁（正常流程下不会命中，留着当保险）
+        if let Some(view) = app.get_webview(&victim) {
+            let _ = view.hide();
+            let _ = view.close();
+        }
+    }
+}
+
+/// 把 `labels` 这些页面按顺序横向等分窗口，并全部显示出来。
+///
+/// 这是「一键分屏」的排版核心。单屏时每个 webview 都是铺满整个窗口的；
+/// 分屏时改成 `窗口宽 / N`，从 0 起依次排开。
+///
+/// 几处必须算清楚的地方：
+/// - **必须用逻辑像素**：`add_child` / `set_bounds` 接受 `Position`/`Size` 枚举，
+///   混用物理像素在高 DPI 屏上会让第 2 格起的位置偏掉（每格偏 1.25 倍）。
+/// - **最后一件吃掉余数**：宽度取整会剩下 1–2 px，均匀摊给每格反而让格子之间出现
+///   1px 的缝（看起来像没对齐）；把余数全给最后一格，视觉上是一条干净的竖线。
+/// - **尺寸变了要重排**：窗口 resize / 换显示器改 DPI 都会让旧布局失效，
+///   所以 `set_split_bounds` 单独抽出来，由 window resize 监听反复调用。
+#[cfg(desktop)]
+fn set_split_bounds(app: &AppHandle, labels: &[String]) -> Result<(), String> {
+    if labels.is_empty() {
+        return Ok(());
+    }
+    let window = app
+        .get_window("main")
+        .or_else(|| app.windows().values().next().cloned())
+        .ok_or_else(|| "找不到主窗口".to_string())?;
+    let scale = window.scale_factor().unwrap_or(1.0);
+    let size = window
+        .inner_size()
+        .map(|s| s.to_logical::<f64>(scale))
+        .unwrap_or(LogicalSize::new(1024.0, 768.0));
+    let n = labels.len() as f64;
+    // 单格宽度：向下取整到 0.5px 以内，避免累加浮点误差
+    let cell = (size.width / n * 2.0).floor() / 2.0;
+    for (i, label) in labels.iter().enumerate() {
+        let Some(view) = app.get_webview(label) else { continue };
+        let x = cell * i as f64;
+        // 最后一格补上取整余量，右边不留缝
+        let w = if i + 1 == labels.len() {
+            (size.width - x).max(1.0)
+        } else {
+            cell.max(1.0)
+        };
+        view.set_position(LogicalPosition::new(x, 0.0))
+            .map_err(|e| format!("分屏定位失败：{e}"))?;
+        view.set_size(LogicalSize::new(w, size.height))
+            .map_err(|e| format!("分屏改尺寸失败：{e}"))?;
+        let _ = view.show();
+    }
+    Ok(())
+}
+
+/// 退出分屏：清空分屏表，把页面尺寸恢复成铺满窗口，只留当前这格可见。
+#[cfg(desktop)]
+fn exit_split(app: &AppHandle, shared: &Shared) {
+    let labels: Vec<String> = {
+        let mut st = shared.lock().unwrap();
+        let old = std::mem::take(&mut st.split);
+        old
+    };
+    let window = app
+        .get_window("main")
+        .or_else(|| app.windows().values().next().cloned());
+    if let Some(window) = window.as_ref() {
+        let size = window
+            .inner_size()
+            .ok()
+            .map(|s| s.to_logical::<f64>(window.scale_factor().unwrap_or(1.0)));
+        if let Some(size) = size {
+            for label in &labels {
+                if let Some(view) = app.get_webview(label) {
+                    let _ = view.set_position(LogicalPosition::new(0.0, 0.0));
+                    let _ = view.set_size(LogicalSize::new(size.width, size.height));
+                }
+            }
+        }
+    }
+    // 分屏结束后回到单屏语义：只留当前 active 那格，其余收起
+    if let Some((id, ch)) = shared.lock().unwrap().active.clone() {
+        let keep = view_label(&id, &ch);
+        hide_views_except(app, std::slice::from_ref(&keep));
+        if let Some(view) = app.get_webview(&keep) {
+            let _ = view.show();
+        }
+    } else {
+        hide_views(app);
+    }
+    // 通知前端（列表页可能还开着）：分屏表已经空了，按钮该变回「一键分屏」。
+    // 只有真的退出了分屏才广播——否则每次点胶囊都会白推一条空事件。
+    if !labels.is_empty() {
+        let _ = app.emit("pocket://split", serde_json::json!({ "labels": Vec::<String>::new() }));
+        // 退出分屏后，那些还活着的页面底栏要从「分屏瘦身形态」切回完整形态。
+        refresh_bars(app, shared);
+    }
+}
+
+/// 让每个已存在的电脑页面重跑一次工具条注入。
+///
+/// `INJECT_JS` 开头有 `if (#__pocket_bar) return`，所以重复注入不会重建 DOM；
+/// 但 `inject_bar` 在末尾附了一段独立的 `__pocketSetSplit(...)` 调用，
+/// 进/退分屏时必须靠它把底栏形态切过去。新建的页面由 on_page_load 自己覆盖。
+#[cfg(desktop)]
+fn refresh_bars(app: &AppHandle, shared: &Shared) {
+    for (label, view) in app.webviews() {
+        if label.starts_with("pocket-") {
+            inject_bar(app, shared, &view);
+        }
+    }
+}
+
+/// 窗口尺寸变化时重排分屏（DPI 变化走的是同一个入口）。
+#[cfg(desktop)]
+fn relayout_split(app: &AppHandle, shared: &Shared) -> Result<(), String> {
+    let labels = shared.lock().unwrap().split.clone();
+    if labels.is_empty() {
+        return Ok(());
+    }
+    set_split_bounds(app, &labels)
+}
+
 /// 往某个页面上重画胶囊条（切过去之后「当前」高亮要跟上）。
 fn inject_bar(app: &AppHandle, shared: &Shared, webview: &tauri::Webview) {
+    // 分屏时没有任何一格是「当前」——`st.active` 只记单屏正在看的那台。
+    // 所以这里优先从页面自己的 label（pocket-{id}-{channel}）解析出身份，
+    // 否则分屏里每一格都会因为 active=None 直接 return，一格工具条都画不出来。
+    let own = parse_view_label(webview.label());
     let (servers, active_id, channel, status) = {
         let st = shared.lock().unwrap();
-        match &st.active {
-            Some((id, ch)) => (st.servers.clone(), id.clone(), ch.clone(), st.status.clone()),
-            None => return,
-        }
+        let (id, ch) = match own {
+            Some(v) => v,
+            None => match &st.active {
+                Some((id, ch)) => (id.clone(), ch.clone()),
+                None => return,
+            },
+        };
+        (st.servers.clone(), id, ch, st.status.clone())
     };
+    if !servers.iter().any(|s| s.id == active_id) {
+        return; // 这台已经被删了
+    }
     let origin = app_origin(app);
     let script = control_bar(&servers, &active_id, &channel, &status, &origin);
+    // 分屏状态在页面生命周期里会变（进分屏 / 退分屏），而注入是幂等的
+    // （`#__pocket_bar` 已存在就直接 return），所以状态不能只靠模板替换传进去。
+    // 改成每次重画时调一次运行时钩子，由它自己切 DOM 形态。
+    let split = {
+        let st = shared.lock().unwrap();
+        st.split.iter().any(|l| l == webview.label())
+    };
+    let script = format!(
+        "{}\n;(function(){{var f=window.__pocketSetSplit;if(f)try{{f({});}}catch(e){{}}}})();",
+        script, split
+    );
     // 横竖屏按钮独立于底栏模板：ORIENT_JS 自己按 DOM 找设置按钮插入，
     // 即便以后底栏换成远端热更新模板，也不会把这段冲掉。
     let script = if cfg!(mobile) {
@@ -411,12 +766,33 @@ fn inject_bar(app: &AppHandle, shared: &Shared, webview: &tauri::Webview) {
 /// 把某台电脑的某个页面提到最前（其余藏起来）。页面已在内存里，切换是即时的。
 #[cfg(desktop)]
 fn activate_view(app: &AppHandle, shared: &Shared, label: &str) -> Result<(), String> {
+    // 分屏期间点某一格：**不退出分屏、也不把别的格藏起来**——那等于把分屏拆了。
+    // 只把这格聚焦，并重画它的胶囊条（当前高亮要跟上）。
+    let in_split = {
+        let st = shared.lock().unwrap();
+        st.split.iter().any(|l| l == label)
+    };
+    if in_split {
+        if let Some(view) = app.get_webview(label) {
+            let _ = view.show();
+            let _ = view.set_focus();
+            inject_bar(app, shared, &view);
+        }
+        return Ok(());
+    }
+    // 在分屏里点了「不在分屏里」的另一台：先拆掉分屏再单屏显示。
+    // 不拆的话 split 表还记着那几格，而它们已经被 hide_views 藏起来了，
+    // 状态和画面就对不上了（再点「退出分屏」会去恢复一堆看不见的页面）。
+    if !shared.lock().unwrap().split.is_empty() {
+        exit_split(app, shared);
+    }
     hide_views(app);
     let view = app
         .get_webview(label)
         .ok_or_else(|| "窗口还没准备好".to_string())?;
     view.show().map_err(|e| e.to_string())?;
     let _ = view.set_focus();
+    touch_view_lru(app, shared, label);
     inject_bar(app, shared, &view);
     Ok(())
 }
@@ -475,7 +851,11 @@ fn open_view(app: &AppHandle, shared: &Shared, id: &str, channel: &str, url: &st
                     let app = nav_app.clone();
                     let shared = nav_shared.clone();
                     std::thread::spawn(move || match host.as_str() {
-                        "list" => hide_views(&app),
+                        // 回列表 = 退出分屏：否则下次进来还停在分屏，而用户已经回到列表了
+                        "list" => {
+                            exit_split(&app, &shared);
+                            hide_views(&app);
+                        }
                         "switch" => {
                             if let Some(id) = want {
                                 let _ = connect_to(&app, shared, &id, None);
@@ -488,9 +868,32 @@ fn open_view(app: &AppHandle, shared: &Shared, id: &str, channel: &str, url: &st
             );
             match window.add_child(builder, LogicalPosition::new(0.0, 0.0), LogicalSize::new(size.width, size.height)) {
                 Ok(view) => {
+                    // 分屏期间新建的页面：`enter_split` 会**预先**把 label 写进 split 表，
+                    // 所以这里只要发现自己在表里，就重排一次让新格就位。
+                    let (in_split, splitting) = {
+                        let st = shared.lock().unwrap();
+                        (st.split.iter().any(|l| l == &label), !st.split.is_empty())
+                    };
+                    if in_split {
+                        let _ = view.show();
+                        if let Err(e) = relayout_split(&app, &shared) {
+                            eprintln!("{e}");
+                        }
+                        touch_view_lru(&app, &shared, &label);
+                        return;
+                    }
+                    if splitting {
+                        // 分屏进行中、但这一格不在分屏里（用户从别处打开了另一台）：
+                        // 不要让它盖满整屏把分屏顶掉，先收起来，等用户显式切过来。
+                        let _ = view.hide();
+                        touch_view_lru(&app, &shared, &label);
+                        return;
+                    }
                     hide_views(&app);
                     let _ = view.show();
                     let _ = view.set_focus();
+                    // 建完立刻登记并做 LRU 淘汰：改前这里只 show，从不管池子上限。
+                    touch_view_lru(&app, &shared, &label);
                 }
                 Err(e) => eprintln!("add_child failed: {e}"),
             }
@@ -515,6 +918,73 @@ fn open_view(app: &AppHandle, shared: &Shared, id: &str, channel: &str, url: &st
     Ok(())
 }
 
+/// 一键分屏：把地址簿里**每台电脑**各取一条可用线路，横向等分铺满窗口。
+///
+/// 为什么不走 `connect_to`：那条路为了「打开就一定连得上」要做并发探测 + 密码预检，
+/// 每台最坏 3 秒；6 台串起来用户要盯着转圈十几秒，而分屏的语义是「把已经配好的都摆出来」。
+/// 这里直接用后台轮询已经探到的状态挑线路，没探到的按内网优先兜底，
+/// 真正的可达性由每个页面自己报错——那比一个转圈的总遮罩有用得多。
+#[cfg(desktop)]
+fn enter_split(app: &AppHandle, shared: &Shared) -> Result<Vec<String>, String> {
+    let (servers, status) = {
+        let st = shared.lock().unwrap();
+        (st.servers.clone(), st.status.clone())
+    };
+    if servers.is_empty() {
+        return Err("还没有添加电脑".to_string());
+    }
+    let picked: Vec<(String, String, String)> = servers
+        .iter()
+        .take(SPLIT_MAX)
+        .filter_map(|s| {
+            let ls = status.get(&s.id);
+            // 线路优先级：内网通 > 公网通 > 有内网地址 > 有公网地址
+            let ch = if ls.map(|x| x.lan_ok).unwrap_or(false) && !s.lan_url.trim().is_empty() {
+                "lan"
+            } else if ls.map(|x| x.wan_ok).unwrap_or(false) && !s.wan_url.trim().is_empty() {
+                "wan"
+            } else if !s.lan_url.trim().is_empty() {
+                "lan"
+            } else if !s.wan_url.trim().is_empty() {
+                "wan"
+            } else {
+                return None;
+            };
+            let url = entry_url(s, ch)?;
+            Some((s.id.clone(), ch.to_string(), url))
+        })
+        .collect();
+    if picked.is_empty() {
+        return Err("这些电脑都还没有填地址".to_string());
+    }
+
+    // 先把分屏表写好：`open_view` 新建页面时靠它判断「这一格属于分屏」，
+    // 从而走重排而不是铺满整屏。顺序就是横排的从左到右。
+    let labels: Vec<String> = picked
+        .iter()
+        .map(|(id, ch, _)| view_label(id, ch))
+        .collect();
+    {
+        let mut st = shared.lock().unwrap();
+        st.split = labels.clone();
+    }
+
+    for (id, ch, url) in &picked {
+        // 失败不整体回滚：能摆几格就摆几格，用户至少看得到哪台有问题
+        if let Err(e) = open_view(app, shared, id, ch, url) {
+            eprintln!("分屏打开「{id}」失败：{e}");
+        }
+    }
+
+    // 已经在内存里的页面不会走「新建后重排」那条分支，这里统一排一次
+    set_split_bounds(app, &labels)?;
+    // 已在内存里的页面也不会再触发 on_page_load，得主动把底栏切成分屏形态。
+    // 新建的页面由 on_page_load → inject_bar 末尾的 __pocketSetSplit(true) 自己覆盖。
+    refresh_bars(app, shared);
+    let _ = app.emit("pocket://split", serde_json::json!({ "labels": labels }));
+    Ok(labels)
+}
+
 pub(crate) fn connect_to(app: &AppHandle, shared: Shared, id: &str, channel: Option<String>) -> Result<String, String> {
     let server = {
         let st = shared.lock().unwrap();
@@ -536,8 +1006,8 @@ pub(crate) fn connect_to(app: &AppHandle, shared: Shared, id: &str, channel: Opt
                     let mut st = shared.lock().unwrap();
                     st.active = Some((id.to_string(), ch.to_string()));
                 }
-                let payload = shared.lock().unwrap().status.clone();
-                let _ = app.emit("pocket://status", payload);
+                // 状态没变就别推（改前这里无条件 emit，切一次机器就一次全量广播）
+                emit_status_if_changed(app, &shared);
                 return Ok(String::new());
             }
         }
@@ -552,20 +1022,61 @@ pub(crate) fn connect_to(app: &AppHandle, shared: Shared, id: &str, channel: Opt
 
     // 每一步都往界面推一句：探测最长 3 秒，用户必须知道「现在在等什么」。
     notify("start", format!("正在连接「{}」…", server.name));
+
+    // 「打开」改前最坏要串三刀、每刀 3 秒：探内网 3s → 验本线路密码 3s →
+    // 验另一条线密码 3s，一次点击白等最多 9 秒，中途还没有任何取消手段。
+    // 现在把这三件事一起并发丢出去，最坏只剩一刀（3s）；整体再由
+    // CONNECT_DEADLINE_MS 兜一条总时限，超了就不再追加等待。
+    let want_probe_lan = channel.is_none() && !server.lan_url.trim().is_empty();
+    let lan_capable = if want_probe_lan {
+        lan_capable_now(&shared.lock().unwrap())
+    } else {
+        true
+    };
+    let precheck_started = std::time::Instant::now();
+    let (lan_probe, pin_lan, pin_wan) = std::thread::scope(|scope| {
+        let probe_h = (want_probe_lan && lan_capable).then(|| {
+            let u = server.lan_url.clone();
+            scope.spawn(move || {
+                let (ok, ms, _) = probe(&u);
+                (ok, ms)
+            })
+        });
+        // 两条线的密码预检都提前并发跑：换线时直接拿结果，不再追加一次 3 秒。
+        let pin_h = |ch: &'static str| {
+            let (base, pin) = if ch == "wan" {
+                (&server.wan_url, &server.wan_pin)
+            } else {
+                (&server.lan_url, &server.lan_pin)
+            };
+            // 没地址 / 没密码 = 这条线不用问，直接返回（不算一次请求）
+            if base.trim().is_empty() || pin.trim().is_empty() {
+                return None;
+            }
+            let s = server.clone();
+            Some(scope.spawn(move || pin_line_valid(&s, ch)))
+        };
+        let pin_lan_h = pin_h("lan");
+        let pin_wan_h = pin_h("wan");
+        (
+            probe_h.and_then(|h| h.join().ok()).unwrap_or((false, 0)),
+            pin_lan_h.and_then(|h| h.join().ok()).flatten(),
+            pin_wan_h.and_then(|h| h.join().ok()).flatten(),
+        )
+    });
+
     let (mut chosen, mut url) = match channel.as_deref() {
         Some(c) => (c.to_string(), entry_url(&server, c).ok_or_else(|| format!("没有配置{}{}", if c == "wan" { "公网" } else { "内网" }, "地址"))?),
         None => {
-            let lan_capable = lan_capable_now(&shared.lock().unwrap());
             let mut picked = None;
-            if !server.lan_url.trim().is_empty() {
+            if want_probe_lan {
                 if !lan_capable {
                     // 手机走蜂窝/离线：内网一定不可达，别让用户白等 3 秒超时
                     notify("lan-fail", "没连 Wi-Fi，直接走公网…".into());
                 } else {
                     notify("lan", "正在探测内网…".into());
-                    let (ok, ms, _) = probe(&server.lan_url);
-                    if ok {
-                        picked = Some(("lan".to_string(), ms));
+                    if lan_probe.0 {
+                        picked = Some(("lan".to_string(), lan_probe.1));
                     } else {
                         notify("lan-fail", "内网不通，改试公网…".into());
                     }
@@ -601,11 +1112,14 @@ pub(crate) fn connect_to(app: &AppHandle, shared: Shared, id: &str, channel: Opt
 
     // 密码预检：插件重启、手动刷新、或换了自定义密码之后，存的 PIN 可能已经作废。
     // 先问一句再跳，别把用户丢进密码页——那看起来像「我明明配置好了」。
-    if let Some(false) = pin_line_valid(&server, &chosen) {
+    // 结果来自上面那次并发，这里不再发请求。
+    let pin_of = |ch: &str| if ch == "wan" { pin_wan } else { pin_lan };
+    let deadline_hit = precheck_started.elapsed() >= Duration::from_millis(CONNECT_DEADLINE_MS);
+    if let Some(false) = pin_of(&chosen) {
         let other = if chosen == "wan" { "lan" } else { "wan" };
         let other_label = if other == "wan" { "公网" } else { "内网" };
-        match (entry_url(&server, other), pin_line_valid(&server, other)) {
-            (Some(other_url), Some(true)) => {
+        match (entry_url(&server, other), pin_of(other)) {
+            (Some(other_url), Some(true)) if !deadline_hit => {
                 notify("open", format!("这条线的密码变了，改走{other_label}…"));
                 chosen = other.to_string();
                 url = other_url;
@@ -639,48 +1153,149 @@ pub(crate) fn connect_to(app: &AppHandle, shared: Shared, id: &str, channel: Opt
 }
 
 /// 后台轮询：给所有电脑标线路状态；正在用公网时探测内网，通了自动切回。
+///
+/// 相对改前有四处收敛：
+/// 1. **只在需要时探**：App 在后台（窗口不可见，前端 `visibilitychange` 会调
+///    `set_polling_paused`）时整轮跳过；改前没有任何可见性判断，锁屏也照跑。
+/// 2. **每台电脑按自己的节奏**：连续不通就指数退避到 320s（见 [`ProbeMemory`]），
+///    改前不分好坏一律 10s，一条失效的公网线一天白打 8640 次。
+/// 3. **多台电脑并发探**：改前 `for s in &servers` 串行，3 台双线机器最坏 18s，
+///    比 10 秒间隔还长，看门狗线程永远追不上。
+/// 4. **回切防抖**：连续 [`SWITCH_STREAK`] 轮同向才动手，切完静默
+///    [`SWITCH_COOLDOWN_SECS`] 秒；改前一次抖动就整页 navigate。
 fn spawn_watcher(app: AppHandle, shared: Shared) {
-    std::thread::spawn(move || loop {
-        std::thread::sleep(Duration::from_secs(POLL_SECS));
-        let (servers, active, lan_capable) = {
-            let st = shared.lock().unwrap();
-            (st.servers.clone(), st.active.clone(), lan_capable_now(&st))
-        };
+    std::thread::spawn(move || {
+        // 每台电脑下一轮该在什么时候探（线程本地，不进 AppState，免得前端读到脏值）
+        let mut next_due: HashMap<String, Instant> = HashMap::new();
+        loop {
+            // 1 秒一跳：既能让「暂停/恢复」快速生效，也便于按台错峰。
+            std::thread::sleep(Duration::from_secs(1));
 
-        let mut next_status: HashMap<String, LineStatus> = HashMap::new();
-        for s in &servers {
-            next_status.insert(s.id.clone(), LineStatus::probe_server(s, lan_capable));
-        }
+            let (servers, active, lan_capable, paused) = {
+                let st = shared.lock().unwrap();
+                (
+                    st.servers.clone(),
+                    st.active.clone(),
+                    lan_capable_now(&st),
+                    st.polling_paused,
+                )
+            };
+            // App 在后台就整轮跳过。回到前台时不用特殊处理：next_due 里的旧时间点
+            // 早就在过去了，下一跳会立刻把所有电脑判成「到点」。
+            if paused {
+                continue;
+            }
+            let now = Instant::now();
+            let due: Vec<Server> = servers
+                .iter()
+                .filter(|s| next_due.get(&s.id).map(|t| *t <= now).unwrap_or(true))
+                .cloned()
+                .collect();
+            if due.is_empty() {
+                continue;
+            }
 
-        let mut switch_to: Option<String> = None;
-        if let Some((id, channel)) = &active {
-            let lan_ok = next_status.get(id).map(|s| s.lan_ok).unwrap_or(false);
-            match channel.as_str() {
-                // 用着公网、内网又通了 → 切回内网（回家自动直连）
-                "wan" if lan_ok => switch_to = Some("lan".into()),
-                // 用着内网、内网断了 → 退到公网
-                "lan" if !lan_ok => {
-                    if let Some(s) = servers.iter().find(|s| &s.id == id) {
-                        if !s.wan_url.trim().is_empty() { switch_to = Some("wan".into()); }
+            // 多台电脑并发探，整体耗时 ≈ 最慢的那台（原来是相加）
+            let probed: Vec<(String, LineStatus)> = std::thread::scope(|scope| {
+                let handles: Vec<_> = due
+                    .iter()
+                    .map(|s| {
+                        let s = s.clone();
+                        scope.spawn(move || {
+                            let st = LineStatus::probe_server(&s, lan_capable);
+                            (s.id, st)
+                        })
+                    })
+                    .collect();
+                handles.into_iter().filter_map(|h| h.join().ok()).collect()
+            });
+
+            let next_status: HashMap<String, LineStatus>;
+            {
+                let mut st = shared.lock().unwrap();
+                for (id, ls) in &probed {
+                    // 连续失败计数：内网与公网各自看，用来算退避与 CAPABILITY 时长
+                    let mem = st.probe_mem.entry(id.clone()).or_default();
+                    if ls.reachable {
+                        mem.ok = true;
+                        mem.fail_streak = 0;
+                    } else {
+                        mem.ok = false;
+                        mem.fail_streak = mem.fail_streak.saturating_add(1);
+                    }
+                    if ls.lan_ok {
+                        st.lan_fail_streak = 0;
+                    } else if !servers
+                        .iter()
+                        .find(|s| &s.id == id)
+                        .map(|s| s.lan_url.trim().is_empty())
+                        .unwrap_or(true)
+                    {
+                        st.lan_fail_streak = st.lan_fail_streak.saturating_add(1);
                     }
                 }
-                _ => {}
+                // 旧状态里没被本轮探到的机器原样保留（错峰轮询时它们还没到点）
+                for (id, ls) in &probed {
+                    st.status.insert(id.clone(), ls.clone());
+                }
+                next_status = st.status.clone();
             }
-        }
-
-        {
-            let mut st = shared.lock().unwrap();
-            st.status = next_status.clone();
-        }
-
-        if let Some(ch) = switch_to {
-            if let Some((id, _)) = active.clone() {
-                let _ = connect_to(&app, shared.clone(), &id, Some(ch));
+            for (id, _) in &probed {
+                let wait = shared
+                    .lock()
+                    .unwrap()
+                    .probe_mem
+                    .get(id)
+                    .map(|m| m.interval_secs())
+                    .unwrap_or(POLL_SECS);
+                next_due.insert(id.clone(), Instant::now() + Duration::from_secs(wait));
             }
-        }
 
-        let payload = shared.lock().unwrap().status.clone();
-        let _ = app.emit("pocket://status", payload);
+            // 回切判定：加连续计数 + 冷却静默
+            let mut switch_to: Option<String> = None;
+            if let Some((id, channel)) = &active {
+                let lan_ok = next_status.get(id).map(|s| s.lan_ok).unwrap_or(false);
+                let want = match channel.as_str() {
+                    // 用着公网、内网又通了 → 切回内网（回家自动直连）
+                    "wan" if lan_ok => Some("lan"),
+                    // 用着内网、内网断了 → 退到公网
+                    "lan" if !lan_ok => servers
+                        .iter()
+                        .find(|s| &s.id == id)
+                        .filter(|s| !s.wan_url.trim().is_empty())
+                        .map(|_| "wan"),
+                    _ => None,
+                };
+                let mut st = shared.lock().unwrap();
+                let cooling = st
+                    .last_switch_at
+                    .map(|t| t.elapsed() < Duration::from_secs(SWITCH_COOLDOWN_SECS))
+                    .unwrap_or(false);
+                match want {
+                    Some(ch) if !cooling => {
+                        st.switch_streak = st.switch_streak.saturating_add(1);
+                        if st.switch_streak >= SWITCH_STREAK {
+                            st.switch_streak = 0;
+                            st.last_switch_at = Some(Instant::now());
+                            switch_to = Some(ch.to_string());
+                        }
+                    }
+                    Some(_) => st.switch_streak = 0, // 冷却中，不累计
+                    None => st.switch_streak = 0,
+                }
+            }
+
+            if let Some(ch) = switch_to {
+                if let Some((id, _)) = active.clone() {
+                    // 回切本身就是一次导航，属于「用户会看见的变化」，此处不额外 emit，
+                    // 由 connect_to 内部按需广播。
+                    let _ = connect_to(&app, shared.clone(), &id, Some(ch));
+                }
+            }
+
+            // 只有真的变了才广播（改前无条件全量推，一天 8640 次）
+            emit_status_if_changed(&app, &shared);
+        }
     });
 }
 
@@ -712,8 +1327,25 @@ fn delete_server(app: AppHandle, state: tauri::State<Shared>, id: String) -> Res
     if matches!(&st.active, Some((aid, _)) if aid == &id) {
         st.active = None;
     }
+    // 删掉的电脑如果正占着一格分屏：把那格从分屏表里摘掉，剩下的重排，
+    // 否则它会一直占着位置（页面还在，只是列表里已经没有它了）。
+    let before = st.split.len();
+    st.split.retain(|l| !l.starts_with(&format!("pocket-{id}-")));
+    let split_changed = st.split.len() != before;
+    let split_now = st.split.clone();
     let servers = st.servers.clone();
+    drop(st);
     write_servers(&app, &servers)?;
+    #[cfg(desktop)]
+    if split_changed {
+        let shared = state.inner().clone();
+        if split_now.is_empty() {
+            exit_split(&app, &shared);
+        } else if let Err(e) = set_split_bounds(&app, &split_now) {
+            eprintln!("分屏重排失败：{e}");
+        }
+        let _ = app.emit("pocket://split", serde_json::json!({ "labels": split_now }));
+    }
     Ok(servers)
 }
 
@@ -751,9 +1383,26 @@ fn app_platform() -> String {
 /// 页面 origin 是 tauri://localhost，直接 fetch 远端会被拦。
 #[tauri::command]
 fn fetch_text(url: String, timeout_ms: Option<u64>) -> Result<String, String> {
-    let agent = ureq::AgentBuilder::new()
-        .timeout(Duration::from_millis(timeout_ms.unwrap_or(8000)))
-        .build();
+    // 复用进程级 agent（见 probe_agent）：更新检查每 25 秒到 6 小时一次，
+    // 每次重建 agent 都要重新握手 TLS，清单才几百字节，握手比正文还贵。
+    // 注意超时与探测不同，所以单独一个 OnceLock，阈值取默认 8000ms。
+    static FETCH_AGENT: std::sync::OnceLock<ureq::Agent> = std::sync::OnceLock::new();
+    let agent = FETCH_AGENT.get_or_init(|| {
+        ureq::AgentBuilder::new()
+            .timeout(Duration::from_millis(8000))
+            .build()
+    });
+    // 调用方传了自定义超时必须新建 agent（超时是构造参数，无法逐请求覆盖）
+    let owned;
+    let agent = match timeout_ms {
+        Some(ms) if ms != 8000 => {
+            owned = ureq::AgentBuilder::new()
+                .timeout(Duration::from_millis(ms))
+                .build();
+            &owned
+        }
+        _ => agent,
+    };
     let res = agent
         .get(&url)
         .set("user-agent", "DSH-Pocket-App")
@@ -778,14 +1427,39 @@ fn set_lan_capable(app: AppHandle, state: tauri::State<Shared>, capable: bool) -
     let changed = {
         let mut st = state.lock().unwrap();
         let changed = st.lan_capable != capable;
-        st.lan_capable = capable;
+        if changed {
+            st.lan_capable = capable;
+            st.lan_capable_at = Some(Instant::now());
+            // 网络类型变了：内网失败计数归零，立刻回到 25s 的短 TTL 重新试探。
+            // 不归零的话，刚从蜂窝切回 Wi-Fi 时会顶着 300s 的长退避，回家半天连不上。
+            st.lan_fail_streak = 0;
+            // 同一台机器可能立刻就能内网直连了，把没到点的退避提前到期
+            for mem in st.probe_mem.values_mut() {
+                mem.fail_streak = 0;
+            }
+        }
         changed
     };
     if changed {
-        let payload = state.lock().unwrap().status.clone();
-        let _ = app.emit("pocket://status", payload);
+        let shared = state.inner().clone();
+        emit_status_if_changed(&app, &shared);
     }
     capable
+}
+
+/// 界面把「App 现在在不在前台」告诉后端。改前后台轮询完全没有可见性判断：
+/// 用户锁屏、切到别的 App，看门狗照样每 10 秒发起一轮 HTTP 探测。
+/// 现在窗口不可见就整轮跳过，回到前台立刻恢复。
+#[tauri::command]
+fn set_polling_paused(state: tauri::State<Shared>, paused: bool) {
+    let mut st = state.lock().unwrap();
+    st.polling_paused = paused;
+    if !paused {
+        // 恢复时清掉退避计数：前台用户期待马上看到准确状态
+        for mem in st.probe_mem.values_mut() {
+            mem.fail_streak = 0;
+        }
+    }
 }
 
 /// 立刻重探一台电脑的两条线路：新增/编辑后马上调，不必等 10 秒轮询，
@@ -805,15 +1479,74 @@ fn probe_now(app: AppHandle, state: tauri::State<Shared>, id: String) -> Result<
     {
         let mut st = state.lock().unwrap();
         st.status.insert(id.clone(), ls.clone());
+        // 手动重探等于「用户想要最新结果」：把退避计数清零，
+        // 免得某台刚恢复的机器还挂着 320s 的长间隔不回来。
+        if let Some(mem) = st.probe_mem.get_mut(&id) {
+            mem.fail_streak = 0;
+        }
+        if ls.lan_ok {
+            st.lan_fail_streak = 0;
+        }
     }
-    let payload = state.lock().unwrap().status.clone();
-    let _ = app.emit("pocket://status", payload);
+    // 与后台轮询共用「没变就不推」的逻辑
+    let shared = state.inner().clone();
+    emit_status_if_changed(&app, &shared);
     Ok(ls)
 }
 
 #[tauri::command]
 fn connect(app: AppHandle, state: tauri::State<Shared>, id: String, channel: Option<String>) -> Result<String, String> {
     connect_to(&app, state.inner().clone(), &id, channel)
+}
+
+/// 一键分屏：地址簿里每台电脑各占一格，横向等分。
+#[cfg(desktop)]
+#[tauri::command]
+fn split_all(app: AppHandle, state: tauri::State<Shared>) -> Result<Vec<String>, String> {
+    enter_split(&app, state.inner())
+}
+
+/// 退出分屏，回到单屏（只留当前那台）。
+#[cfg(desktop)]
+#[tauri::command]
+fn split_exit(app: AppHandle, state: tauri::State<Shared>) {
+    exit_split(&app, state.inner());
+}
+
+/// 当前是否在分屏、分了哪几格（前端据此切换按钮文案）。
+#[cfg(desktop)]
+#[tauri::command]
+fn split_state(state: tauri::State<Shared>) -> Vec<String> {
+    state.lock().unwrap().split.clone()
+}
+
+/// 移动端没有多 webview，分屏是空实现，仅为了让前端一套调用逻辑两端都能跑。
+#[cfg(mobile)]
+#[tauri::command]
+fn split_all(_app: AppHandle, _state: tauri::State<Shared>) -> Result<Vec<String>, String> {
+    Err("手机上没有分屏".to_string())
+}
+
+#[cfg(mobile)]
+#[tauri::command]
+fn split_exit(_app: AppHandle, _state: tauri::State<Shared>) {}
+
+#[cfg(mobile)]
+#[tauri::command]
+fn split_state(_state: tauri::State<Shared>) -> Vec<String> {
+    Vec::new()
+}
+
+/// 首屏画好之后再把主窗口亮出来。
+/// tauri.conf.json 里 `visible: false`：改前窗口一出现就是白底，等 JS 跑完、
+/// 列表渲染出来才变成纸色，肉眼能看见一次白闪。现在等前端调这个命令再 show，
+/// 配合 `backgroundColor` 做到「出现即成品」。
+#[tauri::command]
+fn show_main(app: AppHandle) {
+    if let Some(w) = app.get_window("main") {
+        let _ = w.show();
+        let _ = w.set_focus();
+    }
 }
 
 /// 打开远程页面后注入顶部横条：机器名 + 当前线路延迟，点右侧「切换」下拉出所有电脑。
@@ -950,6 +1683,7 @@ stroke-width=\"1.7\" stroke-linecap=\"round\" stroke-linejoin=\"round\"><circle 
         .replace("__CSS__", &css_lit)
         .replace("__HTML__", &html_lit)
         .replace("__PIN__", &pin_lit)
+        .replace("__DESKTOP__", if cfg!(desktop) { "true" } else { "false" })
         .replace("__BG__", BG)
         .replace("__FG__", FG)
         .replace("__LINE__", LINE)
@@ -960,6 +1694,9 @@ stroke-width=\"1.7\" stroke-linecap=\"round\" stroke-linejoin=\"round\"><circle 
 const INJECT_JS: &str = r#"
 (function () {
   if (document.getElementById('__pocket_bar')) return;
+  // 桌面端（Mac / Windows 的 Tauri 窗口）标记：由 Rust 侧按 cfg!(desktop) 注入。
+  // 桌面窗口永远是「横向」，不能再用 matchMedia 判断形态。
+  var IS_DESKTOP = __DESKTOP__;
   var bar = 'calc(40px + env(safe-area-inset-bottom,0px))';
   var style = document.createElement('style');
   style.id = '__pocket_bar_style';
@@ -974,13 +1711,31 @@ const INJECT_JS: &str = r#"
     + 'font:12px/1.3 -apple-system,BlinkMacSystemFont,"Segoe UI",system-ui,sans-serif';
   host.innerHTML = __HTML__;
   document.documentElement.appendChild(host);
+  if (IS_DESKTOP) document.documentElement.setAttribute('data-pocket-desktop', '1');
+  // 分屏形态开关：注入是幂等的（已有 #__pocket_bar 就 return），
+  // 而「进/退分屏」发生在页面已经活着之后，所以形态必须能被重复调用切换。
+  window.__pocketSetSplit = function (on) {
+    var root = document.documentElement;
+    if (on) root.setAttribute('data-pocket-split', '1');
+    else root.removeAttribute('data-pocket-split');
+    // 分屏时底栏更矮（30px 热区），--pocket-bar-h 要跟着重算，
+    // 否则页面底部会空出 40px 的一条白带。
+    try {
+      var h = on ? 34 : (host.offsetHeight || 44);
+      root.style.setProperty('--pocket-bar-h', h + 'px');
+    } catch (e) {}
+  };
 
   // 横屏：底栏上下两栏、DSH 视窗按 16:9 居中装箱。
   // 方向可能来自原生桥（点了横竖屏按钮），也可能是用户自己转了屏幕，两种都认。
+  //
+  // 桌面端（Mac / Windows）例外：窗口天然是横的，matchMedia 恒为 landscape，
+  // 于是永远走「右侧 56px 竖栏」。用户要的是桌面上也用底部横栏，所以这里
+  // 直接按 IS_DESKTOP 把 on 钉成 false —— 竖栏那套 CSS 只在手机横屏生效。
   function syncLand() {
     // 只认物理方向：原生桥在「刚转屏、WebView 还没绑上」时会返回 false，
     // 那会让横屏被当成竖屏（同一台机器一会儿桌面版一会儿手机版）。
-    var on = window.matchMedia ? matchMedia('(orientation: landscape)').matches : false;
+    var on = IS_DESKTOP ? false : (window.matchMedia ? matchMedia('(orientation: landscape)').matches : false);
     // 横屏没有底栏（左右两条竖栏），不再给页面留底部高度。
     var h = on ? 0 : (host.offsetHeight || 44);
     document.documentElement.style.setProperty('--pocket-bar-h', h + 'px');
@@ -990,6 +1745,11 @@ const INJECT_JS: &str = r#"
     // 光换 UA 不改这个参数没有用。竖屏再切回 mobile。
     // 真正的「电脑版」不只是换 UA：要让 CSS 视口就是桌面宽度，否则媒体查询仍按手机算。
     // 做法同 Chrome 的「请求桌面网站」——把 layout viewport 设成 1280，再由 WebView 缩放适配。
+    //
+    // 桌面端整段跳过：桌面 WebView 的视口本来就是窗口宽度（远大于 1023），
+    // 强行改成 1280 + 缩放会让页面按手机宽度重新栅格化，字变小、布局变窄，
+    // 还会把用户 URL 里的 dsh-layout 悄悄删掉。
+    if (IS_DESKTOP) return;
     try {
       var meta = document.querySelector('meta[name="viewport"]');
       if (!meta) {
@@ -1199,6 +1959,25 @@ html[data-pocket-land="1"] #__pocket_bar .pbr > *{pointer-events:auto}
 html[data-pocket-land="1"] [data-mobile-nav="frame"]{padding-top:8px!important}
 html[data-pocket-land="1"] [data-mobile-nav="frame"] > [class*="_sidebarCol"]{padding-top:0!important}
 
+/* ---------- 桌面端（Mac / Windows 窗口）：恒用底部横栏 ---------- */
+/* 桌面窗口永远是「横向」，但形态不该按方向算——它要的就是底部那条横栏。
+   竖栏那套（html[data-pocket-land="1"]）只给手机横屏用，这里不用管它，
+   因为 INJECT_JS 在桌面端把 data-pocket-land 钉成了 "0"。 */
+
+/* ---------- 分屏：每格只有约 1/N 屏宽，底栏必须瘦身 ---------- */
+/* 6 格横排时一格可能只有 200px：菜单键 + 胶囊 + 右栏键 + 设置键加起来要 160px 以上，
+   再算上胶囊自己的文字就全挤成省略号了。分屏时只留「当前这台」的胶囊
+   （Rust 侧已按 compact 只生成一枚）和设置键，右栏键交给页面自己的按钮。 */
+html[data-pocket-split="1"] #__pocket_bar{padding:0 4px;gap:4px}
+html[data-pocket-split="1"] #__pocket_bar #__pocket_right{display:none!important}
+html[data-pocket-split="1"] #__pocket_bar .pbr::before{display:none}
+html[data-pocket-split="1"] #__pocket_bar .pbr{padding-left:2px}
+html[data-pocket-split="1"] #__pocket_bar .pp .nm{max-width:5.5em}
+html[data-pocket-split="1"] #__pocket_bar .gear{width:30px;height:30px;border-radius:8px}
+html[data-pocket-split="1"] #__pocket_bar{--bar-hit:30px}
+/* 分屏底栏只有 34px 高，页面底部留白要跟着收——否则底栏下方多出 6px 白带。 */
+html[data-pocket-split="1"] body{padding-bottom:34px !important}
+
 /* App 里不需要输入框下面那颗「权限」选择器：手机屏幕就这么点，权限在桌面端调好即可。 */
 [data-slot="conversation.input.permission"]{display:none!important}
 
@@ -1273,8 +2052,13 @@ pub fn run() {
             delete_server,
             status_all,
             connect,
+            split_all,
+            split_exit,
+            split_state,
             probe_now,
             set_lan_capable,
+            set_polling_paused,
+            show_main,
             app_version,
             app_platform,
             fetch_text,
@@ -1289,25 +2073,20 @@ pub fn run() {
                     st.servers = servers;
                 }
                 spawn_watcher(app.handle().clone(), shared.clone());
-
-                // 桌面端：主窗口一改大小，就把所有电脑页面对齐过去（子 webview 不会自动跟随）。
-                #[cfg(desktop)]
-                if let Some(window) = app.get_window("main").or_else(|| app.windows().values().next().cloned()) {
-                    let handle = app.handle().clone();
-                    window.on_window_event(move |event| {
-                        let touched = matches!(
-                            event,
-                            tauri::WindowEvent::Resized(_) | tauri::WindowEvent::ScaleFactorChanged { .. }
-                        );
-                        if !touched {
-                            return;
+                // 窗口是 visible:false 起的（避免白闪），正常由前端 ready 后调 show_main。
+                // 前端脚本一旦崩了没人调，窗口就永远不出现 —— 兜底 4 秒后强制显示。
+                let handle = app.handle().clone();
+                std::thread::spawn(move || {
+                    std::thread::sleep(Duration::from_secs(4));
+                    if let Some(w) = handle.get_window("main") {
+                        if !w.is_visible().unwrap_or(true) {
+                            let _ = w.show();
                         }
-                        // 事件在窗口线程里派发，直接同步 set_size 在部分平台会死锁，
-                        // 所以照 connect_to 的做法丢到后台线程去处理。
-                        let app = handle.clone();
-                        std::thread::spawn(move || sync_views_to_window(&app));
-                    });
-                }
+                    }
+                });
+                // 上游 56d8e96 在 setup 里挂的 window.on_window_event（单屏对齐）已合并到
+                // 下面 builder 级的单一 .on_window_event：那里同时处理分屏重排与单屏对齐，
+                // 两套 resize 监听并存会互相覆盖（单屏对齐会把横排的分屏格重新铺满整窗）。
                 Ok(())
             }
         })
@@ -1319,6 +2098,34 @@ pub fn run() {
             let app = webview.app_handle().clone();
             let shared = app.state::<Shared>().inner().clone();
             inject_bar(&app, &shared, webview);
+        })
+        .on_window_event(|window, event| {
+            // 窗口一改尺寸（拖边、最大化、换 DPI 的显示器）要重排所有子 webview：
+            // 分屏按横列重算各格位置（relayout_split），单屏则把页面对齐到整窗
+            //（sync_views_to_window，上游 56d8e96）。两套逻辑必须走同一个处理器，
+            // 否则单屏对齐会把横排的分屏格重新铺满整窗。移动端没有子 webview，整段桌面专属。
+            #[cfg(desktop)]
+            {
+                if window.label() != "main" {
+                    return;
+                }
+                let resized = matches!(event, tauri::WindowEvent::Resized(_) | tauri::WindowEvent::ScaleFactorChanged { .. });
+                if !resized {
+                    return;
+                }
+                let app = window.app_handle().clone();
+                let shared = app.state::<Shared>().inner().clone();
+                // 事件在窗口线程里派发，直接同步 set_size 在部分平台会死锁，丢到后台线程。
+                std::thread::spawn(move || {
+                    if shared.lock().unwrap().split.is_empty() {
+                        sync_views_to_window(&app);
+                    } else if let Err(e) = relayout_split(&app, &shared) {
+                        eprintln!("分屏重排失败：{e}");
+                    }
+                });
+            }
+            #[cfg(mobile)]
+            let _ = (window, event);
         })
         .run(tauri::generate_context!())
         .expect("启动 DSH Pocket 失败");
