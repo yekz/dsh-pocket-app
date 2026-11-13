@@ -1054,141 +1054,14 @@ const INJECT_JS: &str = r#"
     }, 12000);
   }
 
-  // 点当前那台的胶囊：不重载；连点 3 下（1.5 秒内）打开调试信息。
-  // Android WebView 里长按链接会被系统接管并取消 pointer 事件，
-  // 所以调试入口用「连点」这种一定能收到 click 的手势。
-  var tapCount = 0, tapTimer = null;
+  // 点当前那台的胶囊不重载；点别的胶囊才切过去。
   host.addEventListener('click', function (ev) {
     var a = ev.target && ev.target.closest ? ev.target.closest('a.pill') : null;
     if (!a) return;
     var isCurrent = a.getAttribute('data-cur') === '1' || a.getAttribute('href') === location.href;
-    if (isCurrent) {
-      ev.preventDefault();
-      tapCount++;
-      if (tapTimer) clearTimeout(tapTimer);
-      tapTimer = setTimeout(function () { tapCount = 0; }, 1500);
-      if (tapCount >= 3) { tapCount = 0; openDebug(); }
-      return;
-    }
+    if (isCurrent) { ev.preventDefault(); return; }
     overlay(a.getAttribute('title') || '这台电脑', __ORIGIN__);
   });
-
-  // 调试入口：长按（600ms）或双击齿轮 → 弹出这颗页面的结构快照。
-  // 手机上开不了 devtools，这是唯一能拿到现场证据的办法。
-  function dbgText() {
-    var out = [];
-    out.push('URL: ' + location.href);
-    out.push('viewport: ' + innerWidth + 'x' + innerHeight + ' dpr=' + (window.devicePixelRatio || 1));
-    out.push('UA: ' + navigator.userAgent);
-    var hs = document.querySelectorAll('header');
-    out.push('headers: ' + hs.length);
-    for (var i = 0; i < hs.length && i < 3; i++) {
-      var h = hs[i], cs = getComputedStyle(h), r = h.getBoundingClientRect();
-      out.push('--- header[' + i + '] class="' + h.className + '" rect='
-        + [r.x, r.y, r.width, r.height].map(Math.round).join(',')
-        + ' display=' + cs.display + ' cols=' + cs.gridTemplateColumns
-        + ' flexDir=' + cs.flexDirection + ' pad=' + cs.padding + ' minH=' + cs.minHeight);
-      var kids = h.children;
-      for (var k = 0; k < kids.length; k++) {
-        var c = kids[k], cr = c.getBoundingClientRect(), ccs = getComputedStyle(c);
-        out.push('  child[' + k + '] <' + c.tagName.toLowerCase() + '> class="' + c.className + '" rect='
-          + [cr.x, cr.y, cr.width, cr.height].map(Math.round).join(',')
-          + ' display=' + ccs.display + ' pos=' + ccs.position + ' minH=' + ccs.minHeight);
-      }
-      out.push('  outerHTML: ' + h.outerHTML.slice(0, 1600));
-    }
-    out.push('[data-phase]: ' + document.querySelectorAll('[data-phase]').length);
-    var mn = document.querySelectorAll('[data-mobile-nav]');
-    var br = window.PocketOrientation;
-    try {
-      var vw = innerWidth, vh = innerHeight, masks = [];
-      Array.prototype.some.call(document.querySelectorAll('body *'), function (e) {
-        if (masks.length >= 3) return true;
-        if (e.id === '__pocket_bar') return false;
-        var cs = getComputedStyle(e);
-        if (cs.position !== 'fixed' && cs.position !== 'absolute') return false;
-        var r = e.getBoundingClientRect();
-        if (r.width * r.height < vw * vh * 0.55) return false;
-        var bf = cs.backdropFilter || cs.webkitBackdropFilter || '';
-        var bg = cs.backgroundColor || '';
-        var alpha = 0;
-        var m = /rgba?\(([^)]+)\)/.exec(bg);
-        if (m) { var parts = m[1].split(','); alpha = parts.length === 4 ? parseFloat(parts[3]) : 1; }
-        if (!bf || bf === 'none') { if (alpha < 0.2) return false; }
-        masks.push(e.tagName.toLowerCase() + '.' + (e.className && e.className.toString ? e.className.toString().split(' ')[0] : '') +
-          ' z=' + cs.zIndex + ' bg=' + Math.round(alpha * 100) + '% blur=' + (bf && bf !== 'none' ? 'Y' : 'N') +
-          ' rect=' + [r.x, r.y, r.width, r.height].map(Math.round).join(','));
-        return false;
-      });
-      out.push('切换遮罩: ' + (document.getElementById('__pocket_switch') ? '残留' : '无'));
-      out.push('蒙层: ' + (masks.length ? masks.join(' | ') : '无'));
-    } catch (e) { out.push('蒙层: ?' + e); }
-    out.push('横屏桥: ' + (br ? ('有 · landscape=' + (function () { try { return br.isLandscape(); } catch (e) { return '?' + e; } })()) : '没有'));
-    out.push('UA: ' + navigator.userAgent);
-    out.push('视口: ' + innerWidth + 'x' + innerHeight + ' dpr=' + (window.devicePixelRatio || 1));
-    out.push('[data-mobile-nav] 明细:');
-    Array.prototype.forEach.call(mn, function (e) {
-      var r2 = e.getBoundingClientRect(), c2 = getComputedStyle(e);
-      out.push('  ' + e.getAttribute('data-mobile-nav') + ' <' + e.tagName.toLowerCase() + '> rect='
-        + [r2.x, r2.y, r2.width, r2.height].map(Math.round).join(',')
-        + ' display=' + c2.display + ' pos=' + c2.position);
-    });
-    // 屏幕最上面到 60px 之间的元素：用来找出那块空白到底是谁占的
-    out.push('顶部 0-60px 内的元素:');
-    var all = document.querySelectorAll('body *');
-    for (var n2 = 0; n2 < all.length && n2 < 900; n2++) {
-      var e2 = all[n2], r3 = e2.getBoundingClientRect(), c3 = getComputedStyle(e2);
-      if (r3.height > 0 && r3.top < 60 && r3.bottom > 0 && c3.position !== 'fixed') {
-        out.push('  <' + e2.tagName.toLowerCase() + '> class="' + (e2.className || '') + '" rect='
-          + [r3.x, r3.y, r3.width, r3.height].map(Math.round).join(',')
-          + ' padT=' + c3.paddingTop + ' marT=' + c3.marginTop + ' disp=' + c3.display);
-      }
-    }
-    return out.join('\n');
-  }
-
-  function openDebug() {
-    if (document.getElementById('__pocket_dbg')) return;
-    var text = dbgText();
-    var d = document.createElement('div');
-    d.id = '__pocket_dbg';
-    d.innerHTML = '<div class="box"><div class="hd"><b>调试信息</b>'
-      + '<button type="button" class="cp">复制</button>'
-      + '<button type="button" class="cl">关闭</button></div>'
-      + '<pre class="tx"></pre></div>';
-    d.querySelector('.tx').textContent = text;
-    d.querySelector('.cl').addEventListener('click', function () { d.remove(); });
-    d.querySelector('.cp').addEventListener('click', function () {
-      var pre = d.querySelector('.tx');
-      var sel = function () {
-        var rg = document.createRange();
-        rg.selectNodeContents(pre);
-        var sg = window.getSelection();
-        sg.removeAllRanges();
-        sg.addRange(rg);
-        d.querySelector('.cp').textContent = '已全选，长按复制';
-      };
-      if (navigator.clipboard && navigator.clipboard.writeText) {
-        navigator.clipboard.writeText(text).then(function () {
-          d.querySelector('.cp').textContent = '已复制';
-        }, sel);
-      } else { sel(); }
-    });
-    document.documentElement.appendChild(d);
-  }
-
-  // 页面里的浮动调试按钮：手机会议页面没有 devtools，点它把本页结构快照弹出来
-  var dbgBtn = document.getElementById('__pocket_dbgbtn');
-  if (!dbgBtn) {
-    dbgBtn = document.createElement('button');
-    dbgBtn.id = '__pocket_dbgbtn';
-    dbgBtn.type = 'button';
-    dbgBtn.title = '调试信息';
-    dbgBtn.setAttribute('aria-label', '调试信息');
-    dbgBtn.textContent = '调试';
-    dbgBtn.addEventListener('click', function (ev) { ev.preventDefault(); openDebug(); });
-    document.documentElement.appendChild(dbgBtn);
-  }
 
   // 右侧栏开关：只点「可见」的那颗按钮——隐藏元素 click() 在 React 里常常什么都不发生。
   function clickLabel(labels) {
