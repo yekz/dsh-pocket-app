@@ -75,6 +75,10 @@ npm run mac && npm run mac:dmg      # 本机 macOS arm64
 
 ## 配套约束
 
+- **先分清改动在哪一侧**，不然会白打一轮包：
+  - `lib/**`、`client/**` → 属于 **dsh 插件**，走第 2 步（装插件 + 重启），App 不用重打。通知的判定、注入脚本、设置页界面全在这一侧，改完只需重启 dsh。
+  - `app/**`、`tools/patch-android-gradle.mjs` → 属于 **App 壳**，走第 1、3 步（重打 APK / dmg）。
+  - 例：让 App 一打开就请求通知权限，改的是 `lib/notify.mjs` 里的注入脚本 → 只要插件更新，不需要 0.3.53。
 - **mac 与 android 打包不能并行**：`tools/clean-build.mjs` 会删 `app/src-tauri/gen/android/app/build`，并行会让 Gradle 报 `Input file does not exist ... app-metadata.properties`。必须串行，且 android 前先删 `gen/android/.gradle/configuration-cache`。
 - 发布脚本配置在 `tools/publish-update.json`（sshTarget `www@8.137.20.100`、key `~/chonghuo.pem`、remoteDir `/www/wwwroot/dsh-pocket/public`、publicBase `https://dsh-pocket.chonghuo.vip`），此文件被 .gitignore 排除。
 - 提交后 `git push origin main`；本机到 github.com 曾持续 `SSL_ERROR_SYSCALL`，网络恢复后补推。
