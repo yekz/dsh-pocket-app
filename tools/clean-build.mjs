@@ -14,8 +14,10 @@
 //   dist/ 里的旧包（--keep-dist 时跳过）
 
 import { execFileSync } from 'node:child_process'
-import { cpSync, mkdirSync, readdirSync, rmSync, statSync, existsSync } from 'node:fs'
+import { cpSync, mkdirSync, readdirSync, readFileSync, rmSync, statSync, existsSync } from 'node:fs'
 import { join, resolve } from 'node:path'
+
+import { devModeProblem } from './native-lib.mjs'
 
 const root = resolve(import.meta.dirname, '..')
 const keepDist = process.argv.includes('--keep-dist')
@@ -49,6 +51,17 @@ function freeBytes() {
 
 // --collect：先把手打的产物复制进 dist/，再清理（否则 APK 跟着 build/ 一起没了）
 if (collect) {
+  // 收包前先验原生库：dev 模式（裸 cargo build 出来的）装上只有一行红字，
+  // 发出去等于发一个打不开的版本（0.3.57 就是这么坏的）。判据见 tools/native-lib.mjs。
+  const nativeLib = join(root, 'app/src-tauri/gen/android/app/src/main/jniLibs/arm64-v8a/libdsh_pocket_app_lib.so')
+  if (existsSync(nativeLib)) {
+    const problem = devModeProblem(readFileSync(nativeLib))
+    if (problem) {
+      console.error(`[clean-build] 拒绝收包 —— ${problem}`)
+      process.exit(1)
+    }
+    console.log(`verified ${(statSync(nativeLib).size / 1024 / 1024).toFixed(2)} MB 原生库含内嵌前端`)
+  }
   const distDir = join(root, 'dist')
   mkdirSync(distDir, { recursive: true })
   const copies = [

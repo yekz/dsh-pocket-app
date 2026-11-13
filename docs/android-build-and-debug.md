@@ -137,6 +137,44 @@ Android 17（API 37）起 `targetSdk >= 37` 默认**禁止访问局域网**，�
 就静默什么都不做，脚本却照样打印「已声明」。现在锚点改成必有的 `INTERNET` 行，并且写完回读、
 缺一条就抛错 —— 这个脚本最危险的失败模式是「打印成功但什么都没改」。
 
+判据与插入逻辑在 `tools/manifest-permissions.mjs`（纯函数），`test/manifest-permissions.test.js`
+用它对着「只有 INTERNET、没有 CAMERA」的模板锁住四条权限必须进包、重复跑不叠注释、模板不认识时必须
+报出缺失而不是假装成功。
+
+### 7. 裸 `cargo build --release` 打出来的包是 dev 模式，装上只有一行红字
+
+现象：装好后一打开就是深色空白页，左上角一行
+`Failed to request http://localhost:1420/: error sending request for url (http://localhost:1420/)`。
+
+原因：`tauri android build` 调 cargo 时会带上它自己的环境（关掉 dev 开关），前端资源被编进
+`.so`；直接 `cargo build --release --target aarch64-linux-android` 少了这套环境，编出来的是
+**dev 模式**二进制 —— 它以为有个开发服务器在 1420，于是去请求它。
+
+判据（不用装机就能看出来）：
+
+```powershell
+$t=[Text.Encoding]::ASCII.GetString([IO.File]::ReadAllBytes($so))
+$t.Contains('assets/index-')   # True = 前端已内嵌（生产模式）；False = dev 模式，别打包
+```
+
+另外看体积：dev 模式那份 5,862,304 B，生产那份 5,541,776 B。
+做法：用 `npx tauri android build --apk --target aarch64` 生成 `.so`（它在最后建符号链接那步会
+失败，属正常），再把 `target/aarch64-linux-android/release/libdsh_pocket_app_lib.so` 拷进
+`jniLibs/arm64-v8a/`，最后交给 gradle。
+
+这道判据现在是自动的：`node tools/clean-build.mjs --collect` 收包前读 `jniLibs/arm64-v8a/` 那份
+`.so`，dev 模式直接拒绝收包（判据与文案在 `tools/native-lib.mjs`，`test/native-lib.test.js` 锁着）。
+
+### 8. 更新清单地址没配，包能装但「检查更新」永远说没配服务器
+
+`app/src/update.js` 读 `import.meta.env.VITE_UPDATE_URL`；构建时没给这个变量也能出包、能启动，
+只有用户真去点「检查更新」才发现，代价是一次发版。
+
+`app/vite.config.mjs` 现在在 `command === 'build'` 时校验，缺了或不是 http(s) 地址就抛错终止构建。
+判据与文案在 `app/build-env.mjs`（纯函数，`test/build-env.test.js` 锁着）。
+本地要构建就先建 `app/.env`（gitignored，照 `app/.env.example` 抄一份），
+内容形如 `VITE_UPDATE_URL=https://dsh-pocket.chonghuo.vip/update.json`。
+
 ## 三、每进程必设的环境变量
 
 User 级环境变量不会被新起的 pwsh 继承，打包脚本里必须显式注入：

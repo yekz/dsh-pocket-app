@@ -99,55 +99,21 @@ if (existsSync(valuesDir)) {
 // ---------- 局域网 / 网络状态 / 通知权限 ----------
 // Android 17（API 37）起，targetSdk >= 37 的应用默认**不能**访问局域网：探测
 // 192.168.x.x、连 LAN 上的 DSH 都被系统静默拦掉（公网隧道却照常），表现就是
-// 「网页能开、App 内网一直不通」。Android 13（API 33）起通知也是运行时权限：
-// 清单不声明 POST_NOTIFICATIONS，系统连「要不要允许通知」的框都不给，请求直接
-// 返回拒绝 —— 任务通知一条都不会弹。
+// 「网页能开、App 内网一直不通」。Android 13（API 33）起通知也是运行时权限。
 //
-// ⚠️ 锚点别用 CAMERA：Tauri 生成的清单里根本没有 CAMERA 那行，早先按它 replace
-//    会静默什么都不做、却照样打印「已声明」，四条权限一条都没进包（只有 INTERNET）。
-//    所以锚点用必有的 INTERNET，并且插入后回读校验，插不进去就抛错而不是假装成功。
+// 规则与踩过的坑都在 tools/manifest-permissions.mjs；这里只负责读写文件，
+// 拿回来的 missing 非空就必须抛错（早先按 CAMERA 锚点 replace 静默漏掉四条权限，
+// 脚本却打印「已声明」，安装包里只有 INTERNET）。
 const manifestPath = join(genDir, 'src', 'main', 'AndroidManifest.xml');
-const REQUIRED_PERMISSIONS = [
-  ['ACCESS_LOCAL_NETWORK', 'Android 17+：不声明这条，应用就访问不了局域网里的电脑'],
-  ['ACCESS_NETWORK_STATE', '判断「现在是不是连着 Wi-Fi」要用 navigator.connection.type'],
-  ['ACCESS_WIFI_STATE', '查 Wi-Fi 细节要它'],
-  ['POST_NOTIFICATIONS', 'Android 13+：不声明就永远拿不到通知权限，任务通知一条都弹不出来'],
-];
-
 if (existsSync(manifestPath)) {
   const manifest = readFileSync(manifestPath, 'utf8');
-  let next = manifest;
-  for (const [perm, comment] of REQUIRED_PERMISSIONS) {
-    const tag = `android.permission.${perm}`;
-    if (next.includes(tag)) {
-      console.log(`[patch-android] AndroidManifest 已声明 ${perm}`);
-      continue;
-    }
-    const block = `    <!-- ${comment} -->\n    <uses-permission android:name="${tag}" />`;
-    const afterInternet = next.replace(
-      /(^[ \t]*<uses-permission android:name="android\.permission\.INTERNET" \/>)/m,
-      `$1\n${block}`,
-    );
-    // 兜底：清单里连 INTERNET 都没有时，插在 <manifest …> 开标签之后
-    const candidate = afterInternet.includes(tag)
-      ? afterInternet
-      : next.replace(/(<manifest\b[^>]*>)/, `$1\n${block}`);
-    if (!candidate.includes(tag)) {
-      throw new Error(`[patch-android] 无法把 ${perm} 写进 AndroidManifest.xml —— 模板结构变了，先确认再继续`);
-    }
-    next = candidate;
-    console.log(`[patch-android] AndroidManifest 已声明 ${perm}`);
-  }
-  if (next !== manifest) writeFileSync(manifestPath, next);
-
-  // 这个脚本最危险的失败模式是「打印成功但什么都没改」，所以写完再回读核对一遍。
-  const written = readFileSync(manifestPath, 'utf8');
-  const missing = REQUIRED_PERMISSIONS.map(([p]) => p).filter(
-    (p) => !written.includes(`android.permission.${p}`),
-  );
+  const { xml, missing, added } = ensurePermissions(manifest);
   if (missing.length) {
-    throw new Error(`[patch-android] 这些权限仍未进清单：${missing.join('、')}`);
+    throw new Error(`[patch-android] 这些权限没能写进 AndroidManifest.xml：${missing.join('、')} —— 模板结构变了，先确认再继续`);
   }
+  if (xml !== manifest) writeFileSync(manifestPath, xml);
+  for (const perm of added) console.log(`[patch-android] AndroidManifest 已声明 ${perm}`);
+  if (!added.length) console.log('[patch-android] AndroidManifest 权限已是目标状态');
 }
 
 // ---------- 通知栏小图标 ----------
