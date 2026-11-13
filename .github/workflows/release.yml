@@ -22,7 +22,7 @@ jobs:
         with:
           node-version: 22
       - run: npm ci
-      - run: npm test
+      - run: npm run check
       - name: Publish release
         env:
           GITHUB_TOKEN: ${{ secrets.GITHUB_TOKEN }}

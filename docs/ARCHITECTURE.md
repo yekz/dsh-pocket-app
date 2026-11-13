@@ -1,0 +1,141 @@
+# 架构
+
+一句话：**dsh-pocket 是一台跑在 DSH 旁边的反向代理 + 隧道管理器**。它把 `dsh web` 暴露给手机，并在前面加上访问密码、移动端适配、SSE 合流、任务通知和自更新。
+
+## 1. 组装图
+
+```
+┌─ 浏览器（手机 / 电脑） ──────────────────────────────┐
+│  设置页（client/index.jsx → client/client.js）        │
+│  移动端适配（client/mobile/*，注入到 DSH 页面）        │
+└───────────┬───────────────────────────┬──────────────┘
+            │ WS RPC（/dsh-pocket）      │ HTTP / WS
+            ▼                           ▼
+┌─ lib/（DSH 插件，同进程） ───────────────────────────┐
+│  index.js   注册 webServer、起 service、挂 RPC        │
+│  web-rpc.js 浏览器 ↔ 插件的方法表（端点定义在 client/api.js）│
+│  proxy.mjs  鉴权 / 限流 / 注入 / 反代 / WS 透传       │
+│  service.mjs 端口探测、生命周期、二维码、状态          │
+│  tunnel.mjs  cloudflared（quick / named）             │
+│  relay-client.mjs 自建 relay 出站连接                 │
+│  sse-mux.mjs  N 条 EventSource → 1 条 WS              │
+│  notify.mjs  页面通知 + 本机系统通知                  │
+│  settings.mjs $DSH_HOME/dsh-pocket/settings.json      │
+└───────────┬──────────────────────────────────────────┘
+            │ HTTP（127.0.0.1:3080）
+            ▼
+        dsh web（上游，DSH 自己的进程）
+
+外部部署件：server/relay.mjs（服务器上的 relay，只依赖 lib/relay-protocol.mjs）
+独立入口：bin/dsh-pocket.mjs（不依赖 DSH 宿主的 CLI，复用 lib/proxy + lib/tunnel）
+外壳：app/（Tauri，加载 DSH 页面，不 import 任何 lib/client 代码）
+工具：tools/（构建、发布、relay 部署；允许 import lib）
+```
+
+## 2. 四种运行形态
+
+| 形态 | 入口 | 鉴权 | 说明 |
+| --- | --- | --- | --- |
+| DSH 插件（主） | `lib/index.js` `apply()` | 公网 / 局域网两套密码 | 设置页、二维码、隧道、通知、更新都在这里 |
+| 独立 CLI | `bin/dsh-pocket.mjs` | 默认随机 PIN，`--no-auth` 显式关闭 | 不依赖 DSH 插件系统；参数见 `--help` |
+| 自建 relay | `server/relay.mjs` + nginx | **不鉴权**，只校验注册密钥 | 鉴权仍在 Mac 侧代理；relay 只重建头、搬字节 |
+| App 壳 | `app/`（Tauri） | 无（壳本身不联网） | 只是带图标/权限/更新提示的浏览器窗口 |
+
+## 3. 模块职责
+
+### lib/
+
+| 文件 | 职责 | 不要在这里做的事 |
+| --- | --- | --- |
+| `index.js` | Cordis 插件入口：读配置、建 service、注册 webServer 与 RPC、密码文件、自更新/重启 | 不直接处理 HTTP 请求（交给 proxy / web-rpc） |
+| `proxy.mjs` | 反向代理：Host 分类、PIN/cookie 鉴权、限流、HTML 注入、WS 透传、SSE 合流挂载、通知端点短路 | 不生成二维码、不认识设置页 |
+| `service.mjs` | 把 proxy + tunnel + 二维码 + 状态组装成一个生命周期对象；端口被占时顺延 | 不写 settings（settings 是纯读写层） |
+| `web-rpc.js` | DSH webServer 上的 RPC 路由；把 `client/api.js` 的端点表映射到 handler | 不放业务状态（状态在 service / settings） |
+| `tunnel.mjs` | 下载/定位 cloudflared；quick 与 named 两种隧道；代理环境变量剥离 | 不做鉴权 |
+| `relay-client.mjs` | 与自建 relay 建立出站 WSS，跑 v2 帧协议 | 不解析用户请求语义 |
+| `relay-protocol.mjs` | 帧格式（9 字节头、8MB 上限、TYPE 编号） | 不放连接管理 |
+| `relay-headers.mjs` | relay 上下游头清洗与 `isSafePath` | 不决定鉴权 |
+| `sse-mux.mjs` | 把页面 N 条 EventSource 合成 1 条 WS；订阅/退订/转发 | 不改事件内容 |
+| `notify.mjs` | 监听宿主 session 事件；页面轮询队列 + 本机系统通知；互斥规则 | 不发 Web Push |
+| `settings.mjs` | `settings.json` 的读写与默认值；密码自定义开关等 | 不做网络 IO |
+| `pin.mjs` | PIN 生成（16 位、31 字符表、CSPRNG） | 不校验用户输入 |
+| `restart.js` | 以 detached 方式重启 `dsh web` | 不负责桌面端（桌面端禁用） |
+| `ip.mjs` | IPv4 校验、局域网 IP 选择、WSL 检测 | 不做 UI |
+
+### client/
+
+| 文件 | 职责 |
+| --- | --- |
+| `index.jsx` | 设置页「手机访问」：状态、二维码、密码、隧道、通知、端口、重置 |
+| `api.js` | RPC 通道名、端点表、`redactStatus`、版本比较；**同时被 lib/web-rpc.js 复用** |
+| `pocket-locales.js` | 设置页中英文案 |
+| `mobile/*` | 从 dsh-web-mobile（MIT）移植的移动端布局、导航、图标兼容、文件守卫、文案 |
+| `build.mjs` | esbuild 打包：`index.jsx` → `client.js`（CJS 包装，保留标识符以便契约测试） |
+
+### server/
+
+| 文件 | 职责 |
+| --- | --- |
+| `relay.mjs` | 单进程 relay：注册密钥校验、头清洗、HTTP/WS 帧转发 |
+| `setup.sh` / `nginx-pocket.conf` / `dsh-pocket-relay.service` | 一键部署与 systemd/nginx 配置 |
+
+`server/` 与 `lib/relay-protocol.mjs` 必须保持相对位置（relay 直接 import 它）。
+
+### app/
+
+Tauri 壳：`src-tauri/` 是 Rust 配置与权限，`dist/` 是构建产物（不入库）。壳不改网页逻辑，网页仍由 dsh web 提供。
+
+## 4. 关键链路
+
+**局域网**：手机 → `http://<局域网IP>:3081` → proxy 判 Host 为私网 → 要局域网密码（可关）→ 反代到 `127.0.0.1:3080`。页面 HTML 被注入 mobile 适配、SSE 合流、通知脚本。
+
+**公网 quick / named**：cloudflared 以 `http://127.0.0.1:3081` 回连本机 → 外部 Host 是陌生域名 → fail closed 按公网处理，要公网密码。quick 每次换域名，named 固定域名（需 Cloudflare token）。
+
+**自建 relay**：手机 → nginx（TLS）→ `127.0.0.1:8790` relay → 出站 WSS → Mac 的 `relay-client` → 本机 proxy。鉴权仍由 proxy 做；relay 只做「注册密钥 + 重建 Host / 只信 nginx X-Real-IP / 丢逐跳头 / 拒 CL+TE」。
+
+**SSE 合流**：DSH 页面为多个会话各开一条 EventSource，HTTP/1.1 每域 6 条连接会被占满。`SSE_MUX_SHIM` 把它们并成一条 WS（`/__dsh-pocket/sse-mux`）：页面发 `{op:'sub', id, path}` / `{op:'unsub', id}`，代理回 `open` / `event` / `end` / `err`。设 `DSH_POCKET_SSE_MUX=0` 可关闭。
+
+**通知**：宿主 `session/event` 中 turn 结束（completed / error）或 `ask_user_question` 触发；页面在 15 秒内有 focus 心跳则不弹；有页面自报通知权限 granted（20 秒内）则交给页面；否则本机 `osascript` / `notify-send`。子代理会话不通知。
+
+**重启 / 更新**：设置页 RPC → 写 `restarted.json` 提示 → detached 拉起新 `dsh web`；桌面端（Electron 特征）禁用这两项。更新走 `dsh plugin update dsh-pocket --latest`，会重启宿主。
+
+## 5. SSOT：一个事实一个家
+
+| 事实 | 唯一出处 | 消费方 / 注意 |
+| --- | --- | --- |
+| 上游地址默认 `127.0.0.1:3080` | `lib/proxy.mjs` `DEFAULT_UPSTREAM` | 文档只写「dsh web 默认 3080」 |
+| 代理默认端口 3081、被占顺延 | `lib/proxy.mjs` `createPocketProxy` + `lib/service.mjs` 重试循环 | 不要在别处写「固定 3081」 |
+| PIN 规则 `^[a-zA-Z0-9]{8,64}$` | `lib/index.js` `PIN_RE` | CLI 只校验长度（`MIN_PIN_LENGTH`） |
+| 自动 PIN 长度/字符表 | `lib/pin.mjs` `PIN_LENGTH` / `PIN_ALPHABET` | 测试与文档引用常量，不抄数字 |
+| cookie 名与 30 天有效期 | `lib/proxy.mjs` `TOKEN_COOKIE` / `COOKIE_MAX_AGE` | 不要在测试里另造 cookie 名 |
+| 失败限流参数 | `lib/proxy.mjs` `DEFAULT_RATE_LIMIT` | 单 IP + 全局两层 |
+| 通知端点 | `lib/notify.mjs` `NOTIFY_PATH` | 代理与注入脚本都引用它 |
+| SSE 合流端点 | `lib/sse-mux.mjs` `SSE_MUX_PATH` | 注入脚本用 JSON 拼入 |
+| RPC 通道与端点表 | `client/api.js` `POCKET_RPC_CHANNEL` / `POCKET_ENDPOINTS` | `lib/web-rpc.js` 复用（跨层例外） |
+| relay 帧格式 | `lib/relay-protocol.mjs` `HEADER_LEN` / `MAX_FRAME_BYTES` / `TYPE` | `server/relay.mjs`、`lib/relay-client.mjs` 引用 |
+| relay 端口 8790 / 8791 | `server/README.md`（部署契约） | 代码里不写死，由 env/systemd 给 |
+| 状态目录 | `lib/settings.mjs` `settingsPath()` | 其余文件通过函数取，不拼路径 |
+| 设置项默认值 | `lib/settings.mjs` 各 getter | UI 只读状态，不复制默认值 |
+
+守卫 `test/guards/ssot.test.js` 检查其中可机器验证的部分（PIN 规则、通知/SSE 端点、帧常量、RPC 通道只定义一次；文档不得写死测试数量）。
+
+## 6. 跨层例外（必须保持这份清单最短）
+
+| 方向 | 位置 | 原因 | 守卫 |
+| --- | --- | --- | --- |
+| `lib → client` | `lib/web-rpc.js` import `../client/api.js` | RPC 端点表必须前后端共用一个定义，否则漂移 | 白名单放行，其余 lib→client 一律失败 |
+| `server → lib` | `server/relay.mjs` import `../lib/relay-protocol.mjs` | 帧协议只有一个实现 | 只允许这一个文件 |
+| `tools → lib` | `tools/relay-tunnel.mjs` import `../lib/relay-client.mjs` | 本地联调工具复用隧道客户端 | 仅 tools 允许 |
+
+## 7. 构建与产物
+
+- `client/client.js` 是唯一入库的构建产物（npm `exports["./client"]`、DSH 页面直接加载）。改 `client/**` 必须 `node client/build.mjs` 并一起提交；`npm run check` 会验证产物基本不变量。
+- `app/` 的 APK / dmg / `.app`、`dist/`、`update.json` 一律不入库，走 `tools/publish-update.mjs` 推分发站。
+- `package-lock.json`、`app/src-tauri/Cargo.lock` 是锁文件，保留。
+
+## 8. 明确不负责
+
+- 不做 DSH 自身的会话、模型、工具逻辑；只是它的反向代理。
+- 不做用户账号体系；只有「公网密码 / 局域网密码」两套共享凭据。
+- relay 不做鉴权与限流（nginx 做连接/频率限制，Mac 侧 proxy 做密码与失败限速）。
+- App 壳不实现业务功能；所有功能在插件侧，App 只是容器。

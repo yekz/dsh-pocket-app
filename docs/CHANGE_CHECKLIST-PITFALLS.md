@@ -1,0 +1,134 @@
+# 踩坑与改动检查清单
+
+规则：**同一个坑踩到第二次，必须在这里加一条。** 每条写清四件事——现象、根因、怎么判断、正确姿势。
+
+本文件初始化时从 README FAQ、本地联调与发版流程回填了一批已经踩过两次以上的坑；之后只增不减，除非某条被代码彻底消除（删掉时在提交信息里说明）。
+
+## §1 构建与本地联调
+
+### §1.1 改了 `client/`，页面一点变化都没有
+
+- **现象**：源码改了、`dsh web` 也重启了，手机看到的还是旧界面。
+- **根因**：DSH 加载的是打包产物 `client/client.js`，不是 `client/index.jsx`；忘了 `node client/build.mjs`。
+- **判据**：页面引用的 `client.js?rev=<sha1前12位>` 与 `shasum -a 1 client/client.js | cut -c1-12` 不一致。
+- **姿势**：改完 `client/**` 先 `node client/build.mjs`，再重启；提交时把 `client/client.js` 一起带上。
+
+### §1.2 `kill` 后用 `nohup` 拉起的 `dsh web` 一会儿就没了
+
+- **现象**：重启成功几秒后端口又空，日志停在启动处。
+- **根因**：进程仍挂在当前终端会话，终端/SSH 退出被回收。
+- **判据**：`ps` 里进程的父进程是 shell，或日志出现 SIGHUP。
+- **姿势**：用 detached spawn（`detached: true` + `unref()`），完整命令见 [本地联调 §二](开发/本地联调.md)。
+
+### §1.3 3081 起不来 / 手机连不上
+
+- **现象**：设置页显示代理未运行，或二维码指向的端口打不开。
+- **根因**：3081 被别的实例占用；`service.startProxy()` 会从配置端口起最多试 10 个端口，实际端口可能不是 3081。
+- **判据**：`lsof -ti :3081` 有输出；设置页 `status.proxyPort` 与二维码端口一致。
+- **姿势**：以 `status.proxyPort` 为准；要固定端口就在设置页改 `proxyPort`，改完重启。
+
+### §1.4 改了 `lib/**`，手机还是旧行为
+
+- **现象**：后端逻辑明明改了，接口返回旧结果。
+- **根因**：插件代码在 `dsh web` 启动时加载；不重启宿主就不会重新 import。
+- **判据**：`/tmp/dsh-web-dev.log` 的启动时间早于你的修改时间。
+- **姿势**：每次改 `lib/**` 后重启 `dsh web`；用本地软链联调时确认软链没被 `dsh plugin add` 换回正式包。
+
+### §1.5 `dsh plugin add` 报 `ERR_PNPM_ADDING_TO_ROOT`
+
+- **现象**：装插件时 pnpm 拒绝，说不能往根目录加依赖。
+- **根因**：DSH 的 profile 是一个 pnpm workspace，必须指明装到哪个 profile。
+- **判据**：命令里没有 `--profile` / `-w`。
+- **姿势**：`dsh plugin --profile web add dsh-pocket -w`（桌面版把 `web` 换成 `desktop`）。
+
+### §1.6 0.x 版本升级后还是旧功能
+
+- **现象**：`dsh plugin update dsh-pocket` 跑完，版本没变。
+- **根因**：0.x 的 semver 范围不会自动跨 minor；不带 `--latest` 就停在旧范围。
+- **判据**：`dsh plugin list` 显示的版本与 npm 最新版不一致。
+- **姿势**：升级加 `--latest`；升级后重启 `dsh web`。
+
+## §2 隧道与公网
+
+### §2.1 cloudflared 报 `error 1033` / 公网打不开，局域网正常
+
+- **现象**：隧道进程在跑、URL 有了，但访问返回 1033 或超时。
+- **根因**：本机代理 / VPN 的 TUN 或 `HTTP(S)_PROXY` 环境变量劫持了 cloudflared 到 Cloudflare 边缘的连接。
+- **判据**：`env | grep -i proxy` 有值，或 VPN/TUN 正在接管全局流量；临时关掉后恢复。
+- **姿势**：v2.11.1 起启动 cloudflared 时会剥离代理变量；仍有问题就关 TUN / 换网络，别去改隧道配置。
+
+### §2.2 Linux 上一直下载 cloudflared 失败
+
+- **现象**：设置页提示下载失败，公网入口起不来。
+- **根因**：安装包只带部分平台二进制；Linux 自动下载依赖 GitHub / 镜像可达性。
+- **判据**：`$DSH_HOME/dsh-pocket/bin/cloudflared` 不存在或不可执行。
+- **姿势**：从官方 release 手动装，设置页填 `cloudflaredPath`（或设 `DSH_POCKET_CLOUDFLARED`）。
+
+### §2.3 自建 relay 部署后 502 / 404，而不是 503
+
+- **现象**：nginx 通了，但返回 502/404。
+- **根因**：`server/` 与 `lib/relay-protocol.mjs` 的相对位置被破坏，relay 进程起不来；或 nginx upstream 端口不对。
+- **判据**：`journalctl -u dsh-pocket-relay` 有 import 失败；Mac 未注册时正确行为应是 **503**。
+- **姿势**：按 `server/README.md` 保持 `lib/` 与 `server/` 同级上传；先看 503 再看 502。
+
+## §3 性能与连接
+
+### §3.1 页面越用越卡，新请求一直排队
+
+- **现象**：打开多个会话后，点按钮很久才响应，Network 里请求 pending。
+- **根因**：DSH 每个会话一条 EventSource；HTTP/1.1 同域最多 6 条连接，长连接占满后普通请求排队。
+- **判据**：Network 面板有 6 条 pending 的 `text/event-stream`，其余请求 stalled。
+- **姿势**：确认 SSE 合流开启（`DSH_POCKET_SSE_MUX` 不为 `0`），页面应只有一条 `/__dsh-pocket/sse-mux` WS；详见 [启动慢与 SSE 合流](性能/2026-11-13-启动慢与SSE合流.md)。
+
+### §3.2 通知有时弹两次 / 有时完全不弹
+
+- **现象**：同一条任务完成，有时两条通知，有时没有。
+- **根因**：页面通知与本机系统通知是两条通道，靠「15 秒 focus 心跳」「20 秒页面权限心跳」互斥；局域网 http 非安全上下文拿不到 Notification 权限。
+- **判据**：看 `notify` 日志里选的通道；http 页面显示权限 denied。
+- **姿势**：不要用「有页面在轮询」当「能弹通知」的判据；按 `lib/notify.mjs` 的 `PAGE_ALIVE_TTL_MS` 规则改。
+
+## §4 发版与 App
+
+### §4.1 mac 与 android 同时打包，Gradle 报 `app-metadata.properties` 不存在
+
+- **现象**：并行构建时 Android 侧随机失败。
+- **根因**：`tools/clean-build.mjs` 会删 `app/src-tauri/gen/android/app/build`，两个构建互相踩。
+- **判据**：两个 `npm run` 同时在跑。
+- **姿势**：串行；android 前先删 `gen/android/.gradle/configuration-cache`。
+
+### §4.2 电脑端提示「有安卓更新」
+
+- **现象**：macOS App 弹出安卓 APK 的版本号。
+- **根因**：`update.json` 顶层放了 `url/size/sha256`（旧单文件清单遗留），桌面端在 `files.macos` 缺失时回退到顶层，拿到的是 APK。
+- **判据**：`curl -sS https://dsh-pocket.chonghuo.vip/update.json` 顶层出现这三个字段。
+- **姿势**：清单只按 `files.android` / `files.macos` 给包，顶层只留 `version/notes/publishedAt`。
+
+### §4.3 只发了 App，用户看不到新功能
+
+- **现象**：新版 APK/dmg 装上了，设置页没有新开关。
+- **根因**：功能在插件侧（`lib/**`、`client/**`），App 只是壳；只走 App 构建不会更新插件。
+- **判据**：`dsh plugin list` 里的 dsh-pocket 版本没变。
+- **姿势**：按发版流程四步走；改 `lib/**` 也要重装插件并重启宿主。
+
+## §5 测试与文档
+
+### §5.1 测试里用 `fetch` 发不出自定义 `Host`
+
+- **现象**：想测 Host 伪造，`fetch` 报错或 Host 被改写。
+- **根因**：`fetch` / `undici` 把 `Host` 当 forbidden header 丢弃。
+- **判据**：服务端看到的 Host 不是你写的值。
+- **姿势**：用 `node:http` 的 `http.request` 显式设 `headers.host`（见 `test/proxy.test.js`）。
+
+### §5.2 文档里的测试数量总是过时
+
+- **现象**：README、本地联调、发版流程三处写的测试数量互相矛盾，且都比实际少。
+- **根因**：把派生数字写进文档，每加一个用例就漂移一次。
+- **判据**：`npm test` 的 `tests` 数与文档不一致。
+- **姿势**：文档只说「跑 `npm test`」，不写数量；`test/guards/ssot.test.js` 会拦文档里的测试数量写法。
+
+### §5.3 注释说「端口被占会抛错」，实际会自动顺延
+
+- **现象**：照着注释排障，以为 3081 被占就必挂，结果代理跑在 3082。
+- **根因**：`lib/index.js` 的注释停留在 `service` 加重试循环之前；实现早已改成顺延。
+- **判据**：读 `lib/service.mjs` `startProxy()` 的重试循环。
+- **姿势**：注释与行为不符时先改注释（铁律 §1.7）；排障以 `status.proxyPort` 为准。

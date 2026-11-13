@@ -23,9 +23,11 @@
   ],
   "scripts": {
     "build:client": "node client/build.mjs",
-    "release": "semantic-release",
-    "test": "node --test --test-timeout=30000 \"test/*.test.js\"",
-    "test:local": "node --test --test-timeout=300000 \"test/local/*.test.js\""
+    "test": "node --test --test-timeout=30000 \"test/*.test.js\" \"test/guards/*.test.js\"",
+    "test:cov": "node --test --experimental-test-coverage --test-timeout=30000 \"test/*.test.js\" \"test/guards/*.test.js\"",
+    "test:local": "node --test --test-timeout=300000 \"test/local/*.test.js\"",
+    "check": "node tools/check.mjs && npm test",
+    "release": "semantic-release"
   },
   "dependencies": {
     "qrcode": "^1.5.4",

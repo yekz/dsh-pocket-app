@@ -1,5 +1,5 @@
 <p align="center">
-  <img src="docs/banner.jpg" alt="DSH Pocket" width="100%">
+  <img src="docs/assets/banner.jpg" alt="DSH Pocket" width="100%">
 </p>
 
 <h1 align="center">DSH Pocket</h1>
@@ -36,7 +36,7 @@ That's what DSH Pocket does: **install it, scan a QR code, and your phone shows 
 What it looks like — the phone shows the exact same UI as your computer, live:
 
 <p align="center">
-  <img src="docs/interface.jpg" alt="DSH UI on the phone" width="100%">
+  <img src="docs/assets/interface.jpg" alt="DSH UI on the phone" width="100%">
 </p>
 
 ## ✨ Features
@@ -64,7 +64,7 @@ What it looks like — the phone shows the exact same UI as your computer, live:
 **Where the entry is**: after installing and restarting `dsh web`, open **Settings** — the left sidebar shows **"Phone access"** at the top level (same level as General / Models):
 
 <p align="center">
-  <img src="docs/entry.jpg" alt="Phone access entry" width="70%">
+  <img src="docs/assets/entry.jpg" alt="Phone access entry" width="70%">
 </p>
 
 **Prerequisite**: [DeepSeek Harness](https://github.com/deepseek-ai/deepseek-harness) installed. If your terminal says `dsh: command not found`, install it first:
@@ -217,10 +217,12 @@ Such tools take over all traffic and often cut cloudflared's tunnel-edge connect
 ```sh
 npm install
 node client/build.mjs   # rebuild after editing client/
-npm test                # proxy / auth / compression / tunnel / service / RPC / settings (109 tests)
+npm test                # proxy / auth / compression / tunnel / service / RPC / settings
 ```
 
-**Want to try your changes locally without publishing?** Point the installed plugin at your local checkout with a symlink and restart dsh web. Full steps (including switching back to the npm release) are in [LOCAL-DEV.md](./LOCAL-DEV.md).
+Read [AGENTS.md](./AGENTS.md) before contributing: engineering rules, architecture map, backlog, testing and pitfalls live there.
+
+**Want to try your changes locally without publishing?** Point the installed plugin at your local checkout with a symlink and restart dsh web. Full steps (including switching back to the npm release) are in [local development](docs/开发/本地联调.md).
 
 ## 🤝 Credits
 

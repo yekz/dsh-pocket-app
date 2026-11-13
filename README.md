@@ -1,5 +1,5 @@
 <p align="center">
-  <img src="docs/banner.jpg" alt="DSH Pocket" width="100%">
+  <img src="docs/assets/banner.jpg" alt="DSH Pocket" width="100%">
 </p>
 
 <h1 align="center">DSH Pocket</h1>
@@ -36,7 +36,7 @@ DSH Pocket 就是干这个的：**装上它，手机扫个码，就能实时看�
 实际效果——手机上的界面就是电脑上的界面，实时同步：
 
 <p align="center">
-  <img src="docs/interface.jpg" alt="手机上的 DSH 界面" width="100%">
+  <img src="docs/assets/interface.jpg" alt="手机上的 DSH 界面" width="100%">
 </p>
 
 ## ✨ 特性
@@ -65,7 +65,7 @@ DSH Pocket 就是干这个的：**装上它，手机扫个码，就能实时看�
 **入口在哪**：安装完成并重启 `dsh web` 后，打开 **设置**，左侧边栏就能看到 **「手机访问」** 入口（和「通用设置」「模型」同级）：
 
 <p align="center">
-  <img src="docs/entry.jpg" alt="手机访问入口" width="70%">
+  <img src="docs/assets/entry.jpg" alt="手机访问入口" width="70%">
 </p>
 
 **前提**：电脑上已装好 [DeepSeek Harness](https://github.com/deepseek-ai/deepseek-harness)。如果终端提示 `dsh: command not found`（找不到 dsh 命令），先安装：
@@ -256,10 +256,12 @@ Agent 跑完之后不必盯着屏幕——**任务完成 / 任务失败终止 / 
 ```sh
 npm install
 node client/build.mjs   # 改 client/ 后重新打包
-npm test                # 代理 / 认证 / 压缩 / 隧道 / 中转 / 服务 / RPC / 设置（221 测试）
+npm test                # 代理 / 认证 / 压缩 / 隧道 / 中转 / 服务 / RPC / 设置
 ```
 
-**改完想在本机先试？** 不用发版：把插件换成指向本地仓库的软链，重启 dsh web 就是本地代码。完整步骤（含怎么换回 npm 官方版本）见 [LOCAL-DEV.md](./LOCAL-DEV.md)。
+参与开发先读 [AGENTS.md](./AGENTS.md)：工程铁律、架构地图、待办、测试体系与踩坑清单都在那里。
+
+**改完想在本机先试？** 不用发版：把插件换成指向本地仓库的软链，重启 dsh web 就是本地代码。完整步骤（含怎么换回 npm 官方版本）见 [本地联调](docs/开发/本地联调.md)。
 
 ## 🤝 致谢
 
