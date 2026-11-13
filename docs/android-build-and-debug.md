@@ -191,6 +191,13 @@ mumu devtools           # 转发 9222 并打印端点
 - 设备侧套接字：`@webview_devtools_remote_<pid>`（pid 变了要重跑 `mumu devtools`）。
 - `mumu crash` 看 crash buffer；`mumu log -s TAG` 抓指定标签。
 
+### CDP 脚本三条坑（都是实测踩过的）
+
+- **别先发 `Runtime.enable` / `Log.enable`**：DSH 页面挂上调试器后事件量很大，逐条消费会把超时耗光，表现成「求值没有回包、像是页面断开」。直接发一条 `Runtime.evaluate`、只等 `id` 匹配的回包最省事（`E:\android-dev\cdp.ps1` 就是这么写的）。
+- **`adb install -r` 之后 pid 会变**：套接字是 `webview_devtools_remote_<新 pid>`，`adb forward tcp:9222 ...` 必须重做，否则连上的是上一个进程的残端。
+- **页面主线程会被占住几十秒**：开/关右栏面板会触发工作区扫描，这期间 `Runtime.evaluate` 一样是「没有回包」，等 20~30 s 再试就恢复——不是脚本坏了。
+- **想回竖屏**：debug 包可 `run-as` 改 `shared_prefs/dsh_pocket.xml` 里 `landscape` 为 `false` 再重启；`settings put system user_rotation 0` 压不住 App 自己 `requestedOrientation` 的横屏请求。
+
 包体 153 MB（debug .so 未 strip，146 MB 是调试符号）。想让安装快些可先 strip 再打包：
 `E:\android-dev\sdk\ndk\27.0.12077973\toolchains\llvm\prebuilt\windows-x86_64\bin\llvm-strip.exe`
 

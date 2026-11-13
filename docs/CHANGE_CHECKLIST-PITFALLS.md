@@ -117,6 +117,13 @@
 - **判据**：`lsof` 高频采样 App 主进程零个到目标私网 IP 的 socket；命令行 `curl` / `ureq` 复现探测却 200；系统日志出现 `com.apple.networkextension: LocalNetwork: found bundle id com.yekz.dshpocket`；`plutil -p ...Info.plist` 无 `NSLocalNetworkUsageDescription`。
 - **姿势**：① `app/src-tauri/Info.plist` 写 `NSLocalNetworkUsageDescription`，`npm run mac` 重建重装、首次启动点「允许本地网络」（Tauri 2 自动 merge 同目录 Info.plist）；② 前端用 WebView `no-cors` fetch 复核 Rust 判不通的线路（`app/src/probe-fallback.js`），即使权限被拒也不误报离线；③ 顺手统一 `probe_now` 用 `lan_capable_now`、修正 `probe_detail` 注释里 204 的漂移。
 
+### §4.5 底栏「右侧栏」按钮只能展开、再点收不起来
+
+- **现象**：手机上点底栏右侧那颗「右侧栏」，面板开了；再点没反应，只能去点面板右上角自带的关闭。
+- **根因**：窄屏下右栏是官方**浮层**形态——浮层开着时 frame 上的 `data-rightbar-collapsed` 仍然是 `true`、`[data-rightbar-col]` 宽度仍然是 0。拿这两个信号判开合，永远判成「关着」，于是每次都去点「打开右侧边栏」，点了等于没点。
+- **判据**：`document.querySelector('[data-sidebar-right-panel]').hasAttribute('data-sidebar-right-open')` 为 true 的同时，`[data-mobile-nav="frame"]` 上依然有 `data-rightbar-collapsed`。
+- **姿势**：开合只认浮层标记 `data-sidebar-right-open`（全屏形态再加 `data-rightbar-fullscreen`）；收起必须点官方那颗「收起右侧边栏」，它才同时撤销浮层标记与列折叠，只点「打开」当开关用会留下浮层盖住会话页。
+
 ## §5 测试与文档
 
 ### §5.1 测试里用 `fetch` 发不出自定义 `Host`
