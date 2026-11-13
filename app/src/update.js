@@ -41,6 +41,25 @@ function cmp(a, b) {
   return 0;
 }
 
+/**
+ * 安静提示：写在页脚「版本」旁边，几秒后自己消失。
+ * 手动点「检查更新」而版本已是最新，这种事不需要占一条醒目的横幅——
+ * 一条横幅会把电脑列表整体往下推，而它说的其实只是「没事」。
+ */
+function quietNote(text, tone = 'ok') {
+  const box = document.querySelector('#footNote');
+  if (!box) return;
+  box.textContent = text;
+  box.dataset.tone = tone;
+  box.hidden = false;
+  box.style.opacity = '1';
+  clearTimeout(quietNote.timer);
+  quietNote.timer = setTimeout(() => {
+    box.style.opacity = '0';
+    setTimeout(() => { box.hidden = true; }, 260);
+  }, 3200);
+}
+
 function note(text, bad = false) {
   const box = document.querySelector('#note');
   if (!box) return;
@@ -100,11 +119,11 @@ export async function checkUpdate(manual = false) {
   try {
     const info = await fetchManifest();
     if (!info) {
-      if (manual) note('还没配置更新服务器（VITE_UPDATE_URL 为空）。', true);
+      if (manual) quietNote('还没配置更新服务器', 'bad');
       return;
     }
     if (cmp(info.latest, currentVersion) <= 0) {
-      if (manual) note(`已是最新版本 ${currentVersion}。`);
+      if (manual) quietNote('已是最新版本', 'ok');
       return;
     }
     // 自动检查命中更新：直接弹窗，比角落里一行字更难被错过。
@@ -121,7 +140,7 @@ export async function checkUpdate(manual = false) {
       box.append(btn);
     }
   } catch (err) {
-    if (manual) note(`检查更新失败：${err}`, true);
+    if (manual) quietNote(`检查更新失败：${err}`, 'bad');
   }
 }
 

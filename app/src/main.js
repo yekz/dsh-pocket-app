@@ -107,10 +107,19 @@ function headPill(s, st) {
 /** 一行线路：探测中 / x ms / 不通 · 原因。原因必须写出来，否则用户不知道去查什么。 */
 function lineRow(label, url, ms, ok, note, busy) {
   if (!url) return null;
-  const tail = busy ? '探测中…' : ok ? `${ms} ms` : `不通${note ? ` · ${note}` : ''}`;
-  return el('div', {},
+  // 地址和延迟分两列：公网地址很长（https://d0438e6bf4e.dsh-pocket.chonghuo.vip:8443），
+  // 拼成一行时会被省略号截断在「…」处，把后面的「198 ms」整个吃掉——
+  // 看起来像公网没探测到结果。现在只让地址省略，延迟列固定可见。
+  const tail = busy ? '探测中…' : ok ? `${ms} ms` : '不通';
+  const detail = [url, note].filter(Boolean).join(' · ');
+  return el('div', { class: 'line' },
     el('dt', { text: label }),
-    el('dd', { title: url, text: `${url}  ·  ${tail}`, class: ok || busy ? '' : 'bad' }),
+    el('dd', { class: 'line-url', title: detail, text: url }),
+    el('dd', {
+      class: ok || busy ? 'line-tail' : 'line-tail bad',
+      title: note || '',
+      text: tail,
+    }),
   );
 }
 
