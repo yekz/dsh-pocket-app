@@ -6,6 +6,7 @@ import { checkUpdate, downloadAndInstall, setUpdHandler, startAutoCheck } from '
 import { effectiveStatus, webviewProbe, FALLBACK_TTL_MS } from './probe-fallback.js';
 import { lineCells } from './line-cells.js';
 import { pixelToFraction, edgesToHandles, clampFraction } from './split-layout.js';
+import { allowedOriginsOf, embedKey, embedSrc, parseEmbedMessage, pickEmbedUrl, planEmbeds } from './shell-embed.js';
 
 const invoke = window.__TAURI__?.core?.invoke ?? (() => Promise.reject(new Error('不在 Tauri 里运行')));
 
@@ -25,6 +26,137 @@ const el = (tag, props = {}, ...kids) => {
   for (const kid of kids) if (kid) n.append(kid);
   return n;
 };
+
+
+/* ---------------- 嵌入模式（iframe 池） ----------------
+   手机端每台电脑一个 iframe，切机器只切 visibility：原生 open_view 在移动端
+   只能 navigate，等于整页重载（会话、草稿、SSE 全丢）。桌面端不开——那里有
+   真正的多 webview 分屏。纯逻辑在 shell-embed.js，这里只管 DOM 与消息。 */
+
+const EMBED_KEY = 'pocket.embedShell';
+const EMBED_CAPACITY = 3;
+const isMobileShell = /android|iphone|ipad|ipod/i.test(navigator.userAgent);
+
+let embedOn = false;
+try { embedOn = localStorage.getItem(EMBED_KEY) === '1'; } catch { /* 隐私模式下拿不到，保持默认 */ }
+/** @type {Map<string, {frame: HTMLIFrameElement, usedAt: number, server: any, src: string}>} */
+const embeds = new Map();
+let embedActive = null;
+
+function embedServer(id) {
+  return servers.find((x) => embedKey(x) === id) || null;
+}
+
+function syncEmbedToggle() {
+  const btn = $('#embedToggle');
+  if (!btn) return;
+  btn.hidden = !isMobileShell;
+  btn.textContent = `嵌入模式：${embedOn ? '开' : '关'}`;
+}
+
+/** 按当前在线状态把该有的 iframe 建出来，多的回收。 */
+function ensureEmbedPool() {
+  const stage = $('#stage');
+  if (!stage) return;
+  const wanted = [];
+  for (const s of servers) {
+    const id = embedKey(s);
+    const url = pickEmbedUrl(s, statusMap?.[s.id]);
+    if (!id || !url) continue;
+    wanted.push({ id, usedAt: embeds.get(id)?.usedAt ?? Date.now() });
+  }
+  const entries = [...embeds.entries()].map(([id, v]) => ({ id, usedAt: v.usedAt }));
+  const plan = planEmbeds(entries, embedActive, EMBED_CAPACITY, wanted);
+
+  for (const id of plan.destroy) {
+    const hit = embeds.get(id);
+    if (!hit) continue;
+    hit.frame.remove();
+    embeds.delete(id);
+    if (embedActive === id) embedActive = null;
+  }
+
+  for (const id of plan.create) {
+    const server = embedServer(id);
+    const url = server && pickEmbedUrl(server, statusMap?.[server.id]);
+    if (!url) continue;
+    const frame = document.createElement('iframe');
+    frame.src = embedSrc(url, statusMap?.[server.id]?.lanOk ? server.lanPin : server.wanPin);
+    frame.className = 'hidden';
+    frame.setAttribute('title', server.name || id);
+    // 剪贴板与全屏要显式放行，否则会话页里「复制代码」会被静默拒绝
+    frame.setAttribute('allow', 'clipboard-write; fullscreen');
+    stage.append(frame);
+    embeds.set(id, { frame, usedAt: Date.now(), server, src: frame.src });
+  }
+}
+
+function activateEmbed(id) {
+  const hit = embeds.get(id);
+  if (!hit) return false;
+  embedActive = id;
+  for (const [key, v] of embeds) v.frame.classList.toggle('hidden', key !== id);
+  hit.usedAt = Date.now();
+  const stage = $('#stage');
+  const bar = $('#embedBar');
+  if (stage) stage.hidden = false;
+  if (bar) bar.hidden = false;
+  const title = $('#embedTitle');
+  if (title) title.textContent = hit.server?.name || 'DSH Pocket';
+  // 列表页收起来：它现在被 stage 盖住了，留着只会占返回栈
+  const page = $('.page');
+  if (page) page.hidden = true;
+  return true;
+}
+
+function leaveEmbed() {
+  embedActive = null;
+  const stage = $('#stage');
+  const bar = $('#embedBar');
+  if (stage) stage.hidden = true;
+  if (bar) bar.hidden = true;
+  const page = $('.page');
+  if (page) page.hidden = false;
+  for (const v of embeds.values()) v.frame.classList.add('hidden');
+}
+
+/** 嵌入模式下的「打开这台电脑」：建/复用 iframe，不碰 Rust 的 navigate。 */
+function openEmbed(server) {
+  const id = embedKey(server);
+  ensureEmbedPool();
+  if (!embeds.has(id)) {
+    setNote('这台电脑现在连不上（内网与公网都不通），先检查一下？');
+    return false;
+  }
+  return activateEmbed(id);
+}
+
+/** 抽屉点会话：嵌入模式下往目标 iframe 发消息，让页面自己切。 */
+function openSessionInEmbed(machineId, sessionId) {
+  const hit = embeds.get(machineId);
+  if (!hit) return false;
+  try {
+    const origin = new URL(hit.src).origin;
+    hit.frame.contentWindow?.postMessage({ type: 'pocket-open-session', sessionId }, origin);
+    return true;
+  } catch {
+    return false;
+  }
+}
+
+// iframe 里页面的请求：切机器 / 自己切了会话（用于同步浮层标题）
+window.addEventListener('message', (e) => {
+  if (!embedActive) return;
+  const hit = embeds.get(embedActive);
+  const origin = hit ? new URL(hit.src).origin : '';
+  if (!hit || e.origin !== origin) return; // 父页只信当前这台机器的来源
+  const msg = parseEmbedMessage({ origin: e.origin, payload: e.data }, allowedOriginsOf(hit.server));
+  if (!msg) return;
+  if (msg.type === 'switch-machine') {
+    ensureEmbedPool();
+    activateEmbed(msg.machineId);
+  }
+});
 
 /** 把二维码内容解析成一条电脑记录。支持两种：
  *  1) dshpocket://add?v=1&name=…&lan=…&lpin=…&wan=…&wpin=…
@@ -374,6 +506,8 @@ function setNote(text, bad = false) {
 /** 连接：先在本卡内逐行报进度（探测内网 → 退公网 → 打开），
  *  点了就有反应，其它卡片也不受影响。 */
 async function connect(s) {
+  // 嵌入模式：不 navigate，建/显示 iframe（切机器不重载）
+  if (embedOn && isMobileShell && openEmbed(s)) return;
   const prev = conn[s.id];
   if (prev && !prev.error && !prev.done) return;   // 已经在连，别叠第二次
   conn[s.id] = { text: '正在连接…' };
@@ -502,6 +636,19 @@ async function pickSession(server, sess) {
   closeDrawer();
   const target = servers.find((s) => s.id === server.id) ?? { id: server.id, name: server.name };
   try {
+    // 嵌入模式：页面已经在内存里（或刚建好），直接发消息让它切会话，不重载
+    if (embedOn && isMobileShell && openEmbed(target)) {
+      const id = embedKey(target);
+      // iframe 可能刚创建还没挂上监听：等它加载完再发，最多等 8 秒
+      const sent = openSessionInEmbed(id, sess.id);
+      if (!sent) {
+        const hit = embeds.get(id);
+        if (hit) {
+          hit.frame.addEventListener('load', () => openSessionInEmbed(id, sess.id), { once: true });
+        }
+      }
+      return;
+    }
     await connect(target);
     await invoke('open_session', { id: server.id, sessionId: sess.id });
   } catch (err) {
@@ -892,6 +1039,7 @@ try {
   /* 非 Tauri 环境下忽略 */
 }
 await refresh();
+syncEmbedToggle();
 // 分屏按钮只给桌面端显示；同时把 Rust 侧的分屏状态捞回来（从远端页回列表时本地状态已丢）
 void syncSplitVisibility();
 
@@ -901,6 +1049,7 @@ if (window.__TAURI__?.event) {
     statusMap = e.payload ?? {};
     render();
     kickFallback();
+    if (embedOn && isMobileShell) ensureEmbedPool();
   });
   // 连接过程的每一步（探测内网 / 内网不通 / 探测公网 / 正在打开）
   window.__TAURI__.event.listen('pocket://progress', (e) => {
@@ -924,6 +1073,17 @@ if (window.__TAURI__?.event) {
     if ($('#drawer') && !$('#drawer').hidden) renderDrawer();
   });
 }
+
+// 嵌入模式的浮层出口
+$('#embedDrawer')?.addEventListener('click', openDrawer);
+$('#embedList')?.addEventListener('click', leaveEmbed);
+$('#embedToggle')?.addEventListener('click', () => {
+  embedOn = !embedOn;
+  try { localStorage.setItem(EMBED_KEY, embedOn ? '1' : '0'); } catch { /* 存不了就只在本次会话生效 */ }
+  syncEmbedToggle();
+  if (!embedOn) leaveEmbed();
+  setNote(embedOn ? '嵌入模式已开：连上后切机器不再重载' : '嵌入模式已关：回到原生页面');
+});
 
 // 抽屉入口：按钮开、遮罩/关闭/Esc 收
 $('#drawerBtn')?.addEventListener('click', openDrawer);

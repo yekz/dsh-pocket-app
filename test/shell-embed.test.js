@@ -1,0 +1,145 @@
+// 嵌入模式（iframe 池）纯逻辑的验收用例。
+// 这块决定「切机器要不要重载」，算错就会当着用户的面白屏，所以单独钉住。
+
+import test from 'node:test';
+import assert from 'node:assert/strict';
+import {
+  allowedOriginsOf,
+  embedKey,
+  embedSrc,
+  parseEmbedMessage,
+  pickEmbedUrl,
+  planEmbeds,
+} from '../app/src/shell-embed.js';
+
+const srv = (over = {}) => ({
+  id: 's1',
+  name: 'Mac',
+  lanUrl: 'http://192.168.1.5:3081',
+  lanPin: '1111',
+  wanUrl: '',
+  wanPin: '',
+  ...over,
+});
+
+test('embedKey 优先用 id，没有 id 才退回地址', () => {
+  assert.equal(embedKey(srv()), 's1');
+  assert.equal(embedKey(srv({ id: '' })), 'http://192.168.1.5:3081');
+  assert.equal(embedKey(null), '');
+});
+
+test('pickEmbedUrl 内网优先，其次公网，都不通返回 null', () => {
+  assert.equal(pickEmbedUrl(srv(), { lanOk: true, wanOk: true }), 'http://192.168.1.5:3081');
+  assert.equal(
+    pickEmbedUrl(srv({ wanUrl: 'https://x.example.com' }), { lanOk: false, wanOk: true }),
+    'https://x.example.com',
+  );
+  assert.equal(pickEmbedUrl(srv(), { lanOk: false, wanOk: false }), null);
+  assert.equal(pickEmbedUrl(srv(), null), null);
+});
+
+test('embedSrc 用 ?token= 换 cookie，且不重复加', () => {
+  assert.equal(embedSrc('http://h:3081', '1 2'), 'http://h:3081?token=1%202');
+  assert.equal(embedSrc('http://h:3081/', '12'), 'http://h:3081/?token=12');
+  assert.equal(embedSrc('http://h:3081/?a=1', '12'), 'http://h:3081/?a=1&token=12');
+  assert.equal(embedSrc('http://h:3081/?token=old', 'new'), 'http://h:3081/?token=old');
+  assert.equal(embedSrc('', '12'), '');
+  assert.equal(embedSrc('http://h:3081', ''), 'http://h:3081');
+});
+
+test('planEmbeds 只建缺的，已在池里的不重建', () => {
+  const plan = planEmbeds([{ id: 'a', usedAt: 1 }], 'a', 3, [
+    { id: 'a', usedAt: 1 },
+    { id: 'b', usedAt: 2 },
+  ]);
+  assert.deepEqual(plan.create, ['b']);
+  assert.deepEqual(plan.keep, ['a']);
+  assert.deepEqual(plan.destroy, []);
+});
+
+test('planEmbeds 超容量时回收最久未用的，但绝不回收当前页', () => {
+  const plan = planEmbeds(
+    [
+      { id: 'a', usedAt: 1 },
+      { id: 'b', usedAt: 2 },
+      { id: 'c', usedAt: 3 },
+    ],
+    'c',
+    2,
+    [
+      { id: 'a', usedAt: 1 },
+      { id: 'b', usedAt: 2 },
+      { id: 'c', usedAt: 3 },
+    ],
+  );
+  assert.deepEqual(plan.destroy, ['a'], '最久未用的 a 先走');
+  assert.deepEqual(plan.create, []);
+
+  // 就算 active 是最旧的也不许扔
+  const keepActive = planEmbeds(
+    [
+      { id: 'old', usedAt: 1 },
+      { id: 'new', usedAt: 9 },
+    ],
+    'old',
+    1,
+    [
+      { id: 'old', usedAt: 1 },
+      { id: 'new', usedAt: 9 },
+    ],
+  );
+  assert.equal(keepActive.destroy.includes('old'), false);
+});
+
+test('planEmbeds 容量至少为 1，脏数据不抛错', () => {
+  const plan = planEmbeds(null, null, 0, null);
+  assert.deepEqual(plan, { keep: [], create: [], destroy: [] });
+  const one = planEmbeds([], null, 0, [{ id: 'x', usedAt: 0 }]);
+  assert.deepEqual(one.create, ['x'], '容量 0 按 1 处理：总得有地方显示');
+});
+
+test('parseEmbedMessage 只认白名单来源，且类型与字段都要对', () => {
+  const ok = parseEmbedMessage(
+    { origin: 'http://192.168.1.5:3081', payload: { type: 'pocket-open-session', sessionId: 's-1' } },
+    ['http://192.168.1.5:3081'],
+  );
+  assert.deepEqual(ok, { type: 'open-session', sessionId: 's-1', origin: 'http://192.168.1.5:3081' });
+
+  const badOrigin = parseEmbedMessage(
+    { origin: 'https://evil.example', payload: { type: 'pocket-open-session', sessionId: 's-1' } },
+    ['http://192.168.1.5:3081'],
+  );
+  assert.equal(badOrigin, null, '没在白名单里的来源必须拒绝');
+
+  const noAllow = parseEmbedMessage(
+    { origin: 'http://192.168.1.5:3081', payload: { type: 'pocket-open-session', sessionId: 's-1' } },
+    [],
+  );
+  assert.equal(noAllow, null, '白名单为空时默认拒绝');
+
+  assert.equal(parseEmbedMessage({ origin: 'http://a', payload: { type: 'pocket-open-session' } }, ['http://a']), null);
+  assert.equal(parseEmbedMessage(null, ['http://a']), null);
+  assert.equal(parseEmbedMessage({ origin: 'http://a', payload: { type: 'nope' } }, ['http://a']), null);
+});
+
+test('parseEmbedMessage 认切机器消息', () => {
+  const msg = parseEmbedMessage(
+    { origin: 'http://192.168.1.5:3081', payload: { type: 'pocket-switch-machine', machineId: 's2' } },
+    ['http://192.168.1.5:3081'],
+  );
+  assert.deepEqual(msg, {
+    type: 'switch-machine',
+    machineId: 's2',
+    origin: 'http://192.168.1.5:3081',
+  });
+});
+
+test('allowedOriginsOf 去掉路径、去重、跳过填歪的地址', () => {
+  assert.deepEqual(allowedOriginsOf(srv()), ['http://192.168.1.5:3081']);
+  assert.deepEqual(
+    allowedOriginsOf(srv({ wanUrl: 'https://x.example.com/path', lanUrl: 'http://192.168.1.5:3081/p' })),
+    ['http://192.168.1.5:3081', 'https://x.example.com'],
+  );
+  assert.deepEqual(allowedOriginsOf(srv({ lanUrl: '不是地址', wanUrl: '' })), []);
+  assert.deepEqual(allowedOriginsOf(null), []);
+});

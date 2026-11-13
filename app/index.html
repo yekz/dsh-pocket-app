@@ -30,6 +30,10 @@
 
       <p id="note" class="note" hidden></p>
 
+      <!-- 嵌入模式（手机）：每台电脑一个 iframe，切机器只 show/hide，不重载。
+           桌面端不用——那里有原生子 webview 分屏，比 iframe 更彻底。 -->
+      <div id="stage" hidden></div>
+
       <main id="list" class="list"></main>
 
       <section id="empty" class="empty" hidden>
@@ -47,6 +51,8 @@
         <!-- 仅在 Android 原生桥存在时显示：横屏模式下从本页也能切回竖屏，
              否则一旦进了横屏、又回到电脑列表页，就没有按钮能退出了。 -->
         <button id="orientBtn" class="btn link" hidden></button>
+        <!-- 嵌入模式开关：只在手机上出现（桌面端的原生 webview 分屏更彻底） -->
+        <button id="embedToggle" class="btn link" hidden>嵌入模式：关</button>
         <button id="updBtn" class="btn link">检查更新</button>
       </footer>
     </div>
@@ -63,6 +69,14 @@
       </div>
       <div id="drawerBody" class="drawer-body"></div>
     </aside>
+
+    <!-- 嵌入模式的浮层：页面被 iframe 占满后，唯一的出口（回列表 / 开抽屉）在这里。 -->
+    <div id="embedBar" hidden>
+      <span id="embedTitle" class="embed-title"></span>
+      <span class="spacer"></span>
+      <button id="embedDrawer" class="btn text">工作区</button>
+      <button id="embedList" class="btn text">电脑</button>
+    </div>
 
     <dialog id="editor">
       <form method="dialog" id="form">

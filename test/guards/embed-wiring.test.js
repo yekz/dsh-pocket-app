@@ -1,0 +1,32 @@
+// 结构守卫：嵌入模式（iframe 池）的接线不能被后续合并静默拆掉。
+// 这块一旦断，表现是「切机器又开始重载」——不会报错，只会变慢，很难发现。
+
+import test from 'node:test';
+import assert from 'node:assert/strict';
+import { readFileSync } from 'node:fs';
+
+const read = (path) => readFileSync(new URL(`../../${path}`, import.meta.url), 'utf8');
+
+test('本地页有 stage 与浮层出口，且默认关闭', () => {
+  const html = read('app/index.html');
+  assert.match(html, /<div id="stage" hidden><\/div>/, 'stage 默认隐藏，由脚本决定何时铺开');
+  assert.match(html, /id="embedBar" hidden/, '被 iframe 占满后必须有回列表的出口');
+  assert.match(html, /id="embedList"/, '浮层要有「电脑」按钮');
+  assert.match(html, /id="embedToggle" class="btn link" hidden/, '开关只在手机上出现');
+});
+
+test('main.js 用纯函数算 iframe 池，不自己发明裁剪规则', () => {
+  const main = read('app/src/main.js');
+  assert.match(main, /from '\.\/shell-embed\.js'/, '必须复用 shell-embed 的纯函数');
+  assert.match(main, /planEmbeds\(/, '容量裁剪必须走 planEmbeds');
+  assert.match(main, /embedSrc\(/, '带 PIN 换 cookie 必须走 embedSrc');
+  assert.equal(/postMessage\([^)]*['"]\*['"]/.test(main), false, 'postMessage 不许用通配来源');
+  assert.match(main, /pickEmbedUrl\(/, '线路选择必须走 pickEmbedUrl');
+});
+
+test('iframe 里的页面能收到父页的切会话消息，且只认 window.parent', () => {
+  const client = read('client/index.jsx');
+  assert.match(client, /__dshPocketOpenSession/, '页面必须暴露打开会话的钩子');
+  assert.match(client, /event\.source !== globalThis\.parent/, '只认父页发来的消息');
+  assert.match(client, /pocket-open-session/, '协议名要与壳侧一致');
+});

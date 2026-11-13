@@ -94,6 +94,8 @@ Tauri 壳：`src-tauri/` 是 Rust 配置与权限，`dist/` 是构建产物（�
 
 「工作区」抽屉的数据不经过页面：`lib/sessions.mjs` 从宿主 `ctx.sessionController` / `ctx.workspaceRegistry` 算出一份未归档的会话索引，`/__dsh-pocket/sessions` 出快照、`/stream` 出 SSE；壳侧 `spawn_sessions_sync` 每 `SESSIONS_SYNC_SECS` 用各机器自己的 `?token=<PIN>` 拉一遍，内容有变化才 `pocket://sessions` 广播给本地页面。壳不认识「会话/工作区」的语义，只搬运 JSON；哪些算未归档只有插件能判断，而把页面切到某个会话只有页面自己能做——所以点一条会话时壳先 `connect` 切机器，再往目标 webview 注入 `open_session_js`（优先页面里的 `__dshPocketOpenSession`，退化成点 `[data-session-id]`，页面还没加载完就记在 `pending_session` 等 `on_page_load` 补）。抽屉画在本地页上，因为远程内容在桌面是覆盖整窗的原生子 webview、在手机是直接导航——想在远程页里也开抽屉，得等 iframe 池那一阶段。
 
+手机端另有「嵌入模式」（`app/src/shell-embed.js` + `app/index.html` 的 `#stage`）：每台电脑一个 iframe，切机器只切 `visibility`，页面活着，会话/草稿/SSE 都不重连——原生 `open_view` 在移动端只能 `navigate`，等于整页重载。池容量 3、`planEmbeds` 按使用时间回收且绝不回收当前页；`?token=<PIN>` 换 cookie 后加载，父页只接受白名单 origin（`allowedOriginsOf`）的 `postMessage`。桌面端不开：那里有真正的多 webview 分屏。
+
 ## 4. 关键链路
 
 **局域网**：手机 → `http://<局域网IP>:3081` → proxy 判 Host 为私网 → 要局域网密码（可关）→ 反代到 `127.0.0.1:3080`。页面 HTML 被注入 mobile 适配、SSE 合流、通知脚本。

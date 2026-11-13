@@ -1004,6 +1004,21 @@ export function apply(ctx) {
     // 老宿主没有 uiWorkspace：钩子保持未定义，壳侧会落到 DOM 兜底 / 当前会话
   }
 
+  // 嵌在 App 壳的 iframe 里时，父页用 postMessage 请求「切到某个会话」。
+  // 只认 window.parent 发来的：页面本身没有别的跨窗口来源，`event.source` 比 origin 更准。
+  try {
+    globalThis.addEventListener?.('message', (event) => {
+      if (event.source !== globalThis.parent) return;
+      const payload = event.data;
+      if (!payload || typeof payload !== 'object') return;
+      if (payload.type !== 'pocket-open-session') return;
+      const open = globalThis.__dshPocketOpenSession;
+      if (typeof open === 'function') open(String(payload.sessionId ?? ''));
+    });
+  } catch {
+    // 拿不到 window（非浏览器环境）：跳过，壳那边会退化成当前会话
+  }
+
   // 移动端适配（dsh-web-mobile 移植）：抽屉布局/触控/安全区，仅窄屏生效
   mobileApply(ctx);
 
