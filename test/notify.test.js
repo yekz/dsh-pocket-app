@@ -303,6 +303,17 @@ test('注入脚本：Android App 里优先走原生 PocketNotify 桥', async () 
   assert.match(script, /if\(bridge\(\)\)return;/, '有桥就不折腾 Service Worker');
 });
 
+test('注入脚本：Android App 一打开就请求通知权限（浏览器不自动问）', async () => {
+  const script = notifyScript();
+  // 原生桥的权限框没有「拒了就永久拒」的副作用，App 里应该主动问一次；
+  // 让用户自己去设置页翻按钮，实际结果就是没人授权、一条通知都收不到。
+  assert.match(script, /function autoAskInApp\(\)/, '有开机自动申请的实现');
+  assert.match(script, /if\(!bridge\(\)\)return;/, '只对原生桥自动申请，浏览器不动');
+  assert.match(script, /if\(permission\(\)!=='default'\)return;/, '只在从未问过时申请，不重复弹框');
+  assert.match(script, /self\.__dshPocketNotifyAsked=1/, '同一次加载只申请一次');
+  assert.match(script, /\nautoAskInApp\(\);/, '页面加载时就会触发');
+});
+
 // ---------- 代理层：通知端点是本地短路、不转发上游，且和页面走同一套访问密码 ----------
 
 test('代理：通知端点在本地短路（不转发上游），且受访问密码保护', async () => {

@@ -124,7 +124,7 @@ The delivery channel adapts so it only interrupts you when it should:
 
 > **On a phone, grant permission once** via the "Allow notifications" button in Settings. Browsers only expose the Notification API in a **secure context**: `localhost` and the public tunnel (https) qualify; a plain **LAN http address does not** — in that case delivery falls back to the computer's system notification, which is what makes "get notified while the phone is locked" work over direct LAN access.
 >
-> **The Android app also needs one grant** (same button in Settings): notifications are a runtime permission since Android 13. If you denied it once by accident, the system will never prompt again — the button then takes you straight to the app's notification settings.
+> **The Android app asks for notification permission on first launch**: notifications are a runtime permission since Android 13, and the app pops the system dialog as soon as it opens. If you denied it once by accident, the system will never prompt again — the button in Settings then takes you straight to the app's notification settings.
 >
 > Notification bodies carry the **session title** and the failure reason so you can tell at a glance what finished. Subagent turns stay quiet; only the main session notifies.
 
