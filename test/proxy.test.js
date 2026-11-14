@@ -989,11 +989,11 @@ test('issue #90：?token= 与 WS 的密码尝试同样计入限速（堵掉可�
   });
 
   /** 以 ?token= 猜一次密码（模拟扫码/分享链接直达的那条通道）。 */
-  const guess = (ip, pin, path = null) => new Promise((resolve, reject) => {
+  const guess = (ip, pin, path = null, extra = {}) => new Promise((resolve, reject) => {
     const req = httpRequest({
       host: '127.0.0.1', port: proxy.port, method: 'GET',
       path: path ?? `/?token=${pin}`,
-      headers: { Host: 'abc.trycloudflare.com', 'cf-connecting-ip': ip },
+      headers: { Host: 'abc.trycloudflare.com', 'cf-connecting-ip': ip, ...extra },
     }, (res) => {
       const chunks = [];
       res.on('data', (c) => chunks.push(c));
@@ -1026,6 +1026,25 @@ test('issue #90：?token= 与 WS 的密码尝试同样计入限速（堵掉可�
       assert.equal(r.status, 200, '未带凭据只是看到登录页');
       assert.ok(!r.body.includes('尝试次数过多'), `第 ${i + 1} 次无凭据访问不应计入失败`);
     }
+
+    // 1b) App 自己的后台请求（带 x-dsh-pocket-app）不算猜密码：
+    // 它的 PIN 一旦过期会每 10 秒打一次，若并入锁定计数就把手机 IP 无限锁死，
+    // 页面所有 API/WS 都 401 → 会话内容白屏。接口仍鉴权（照样 401），只是不计数。
+    for (let i = 0; i < 6; i++) {
+      const r = await guess('10.9.0.9', '00000000', '/__dsh-pocket/sessions?token=00000000', {
+        'x-dsh-pocket-app': '9.9.9',
+      });
+      assert.equal(r.status, 401, `App 请求密码错照样 401（第 ${i + 1} 次）`);
+    }
+    const appThenUser = await guess('10.9.0.9', TOKEN);
+    assert.ok(
+      !appThenUser.body.includes('尝试次数过多'),
+      'App 自己的坏 PIN 轮询不能把用户锁死在登录页',
+    );
+    assert.ok(
+      (appThenUser.headers['set-cookie'] ?? []).toString().includes('dsh_pocket_token'),
+      '用户随后手输正确密码能进',
+    );
 
     // 2) ?token= 猜错要计数：3 次后锁定（此前这条通道完全不计数，可全速穷举）
     for (let i = 0; i < 3; i++) {

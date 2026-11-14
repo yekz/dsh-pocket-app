@@ -80,6 +80,10 @@ pub struct Server {
     pub wan_url: String,
     #[serde(default)]
     pub wan_pin: String,
+    // 这台电脑是什么系统：`darwin` / `win32` / `linux`，空串表示「自动」。
+    // 地址簿里存一份是因为图标和通知开关都要它，而机器离线时拿不到它的会话快照。
+    #[serde(default)]
+    pub platform: String,
 }
 
 // 加了 PartialEq：后台轮询靠它判断「这份状态和上次广播的一不一样」，
@@ -502,6 +506,12 @@ fn probe_agent_wan() -> &'static ureq::Agent {
     AGENT.get_or_init(|| build_probe_agent(PROBE_TIMEOUT_WAN_MS))
 }
 
+/// App 自发的请求都带这个头：代理侧据此把「App 后台轮询」排除在
+/// 密码猜错锁定之外（否则 PIN 一过期就把手机 IP 锁死，页面全 401 → 内容白屏）。
+fn app_tagged(request: ureq::Request) -> ureq::Request {
+    request.set("x-dsh-pocket-app", env!("CARGO_PKG_VERSION"))
+}
+
 fn build_probe_agent(timeout_ms: u64) -> ureq::Agent {
     ureq::AgentBuilder::new()
         .timeout(Duration::from_millis(timeout_ms))
@@ -574,7 +584,7 @@ pub fn probe_detail(base: &str) -> (bool, u64, u16, String) {
     // 不带 token 时这个请求不会走进「密码尝试」计数（服务端只在带 ?token= 时才记一次），
     // 所以后台探测不会把用户的 IP 探进限流锁定里。
     let url = format!("{}/?pocket-check=1", base.trim_end_matches('/'));
-    let res = probe_agent_for(base).get(&url).call();
+    let res = app_tagged(probe_agent_for(base).get(&url)).call();
     let ms = started.elapsed().as_millis() as u64;
     match res {
         Ok(r) => {
@@ -604,7 +614,7 @@ fn pin_valid(base: &str, pin: &str) -> Option<bool> {
     }
     let url = format!("{base}/?token={}&pocket-check=1", urlencode(pin.trim()));
     // 复用进程级 agent（连接池），别再每次新建：预检在「打开」和后台回切里都会跑到。
-    match probe_agent_for(base).get(&url).call() {
+    match app_tagged(probe_agent_for(base).get(&url)).call() {
         Ok(r) => Some(r.status() == 204 || r.status() < 400),
         // 4xx/3xx 被 ureq 当成 Err(Status)：401 就是不认，其它（3xx/404）当「说不准」
         Err(ureq::Error::Status(code, _)) => match code {
@@ -787,9 +797,14 @@ fn session_entry_json(
     });
     // 这台电脑是谁：platform 决定抽屉/顶栏画 mac 还是 win 图标，
     // notify 是该机插件「任务通知」开关的当前值（设置页那一行直接用）。
+    if !server.platform.trim().is_empty() {
+        entry["platform"] = serde_json::Value::String(server.platform.trim().to_string());
+    }
     if let Some(host) = snapshot.as_ref().and_then(|s| s.get("host")) {
-        if let Some(platform) = host.get("platform").and_then(|v| v.as_str()) {
-            entry["platform"] = serde_json::Value::String(platform.to_string());
+        if entry.get("platform").is_none() {
+            if let Some(platform) = host.get("platform").and_then(|v| v.as_str()) {
+                entry["platform"] = serde_json::Value::String(platform.to_string());
+            }
         }
         if let Some(notify) = host.get("notifyEnabled").and_then(|v| v.as_bool()) {
             entry["notify"] = serde_json::Value::Bool(notify);
@@ -1052,8 +1067,8 @@ fn notify_set(
         "method": "notify.setEnabled",
         "payload": { "on": on },
     });
-    let res = build_probe_agent(SESSIONS_TIMEOUT_MS)
-        .post(&url)
+    let res = app_tagged(build_probe_agent(SESSIONS_TIMEOUT_MS)
+        .post(&url))
         .set("content-type", "application/json")
         .send_string(&body.to_string())
         .map_err(|e| format!("{line}线路不通：{}", why_failed(&e, SESSIONS_TIMEOUT_MS)))?;
@@ -2738,9 +2753,10 @@ fn control_bar(
             "online": !used.is_empty(),
             "lanMs": st.as_ref().map(|x| if x.lan_ok { x.lan_ms } else { 0 }).unwrap_or(0),
             "wanMs": st.as_ref().map(|x| if x.wan_ok { x.wan_ms } else { 0 }).unwrap_or(0),
-            // 平台从这台机器的会话快照里来（插件带 process.platform）；没连上就没有，
-            // 图标退成通用显示器，不猜。
-            "platform": snapshot
+            // 平台：地址簿里手选的那份优先（离线也能画对图标），其次插件上报的
+            // process.platform；都没有才退通用显示器，不猜。
+            "platform": if s.platform.trim().is_empty() {
+                snapshot
                 .get("servers")
                 .and_then(|v| v.as_array())
                 .and_then(|list| {
@@ -2751,6 +2767,9 @@ fn control_bar(
                 .and_then(|e| e.get("platform"))
                 .and_then(|v| v.as_str())
                 .unwrap_or("")
+            } else {
+                s.platform.trim()
+            }
                 .to_string(),
         }));
     }
@@ -2794,18 +2813,21 @@ stroke=\"currentColor\" stroke-width=\"1.7\" stroke-linecap=\"round\" stroke-lin
     // 标题位由脚本填当前会话标题（document.title 去掉产品名），拿不到才退回机器名。
     // 标题左边放这台电脑的平台图标（mac 苹果 / win 四格）：首字母方块对多台机器
     // 没有辨识度，而「现在看的是哪台」正是这行要回答的。平台取自会话快照。
-    let cur_platform = snapshot
-        .get("servers")
-        .and_then(|v| v.as_array())
-        .and_then(|list| {
-            list.iter().find(|e| {
-                e.get("id").and_then(|v| v.as_str()) == Some(active_id)
+    let cur_platform = match cur.map(|s| s.platform.trim()).filter(|p| !p.is_empty()) {
+        Some(p) => platform_icon(p),
+        None => snapshot
+            .get("servers")
+            .and_then(|v| v.as_array())
+            .and_then(|list| {
+                list.iter().find(|e| {
+                    e.get("id").and_then(|v| v.as_str()) == Some(active_id)
+                })
             })
-        })
-        .and_then(|e| e.get("platform"))
-        .and_then(|v| v.as_str())
-        .map(platform_icon)
-        .unwrap_or("unknown");
+            .and_then(|e| e.get("platform"))
+            .and_then(|v| v.as_str())
+            .map(platform_icon)
+            .unwrap_or("unknown"),
+    };
     let top = format!(
         "<span class=\"av {platform}\" title=\"{name}\" aria-label=\"{name}\"></span>\
 <span class=\"nm\" data-pd-title data-pd-fallback=\"{name}\">{name}</span>\
@@ -3203,8 +3225,9 @@ html{--pd-serif:"Tiempos Text","Copernicus","New York","Iowan Old Style","Source
 #__pocket_top .av.linux,#__pocket_top .av.unknown{border:1.5px solid currentColor;border-radius:3px;height:14px;background:none}
 #__pocket_top .nm{flex:0 1 auto;min-width:0;overflow:hidden;text-overflow:ellipsis;white-space:nowrap;font:600 14.5px/1.3 var(--pd-serif)}
 /* 内网/公网各一行，右对齐：两条线的延迟同时可见，不用点开抽屉才知道另一条通不通 */
-#__pocket_top .meta{flex:0 0 auto;margin-left:auto;display:flex;flex-direction:column;align-items:flex-end;gap:0;font:9.5px/1.12 var(--pd-mono);color:var(--bar-dim)}
-#__pocket_top .meta .line{display:flex;align-items:baseline;justify-content:space-between;gap:8px;min-width:58px;white-space:nowrap}
+#__pocket_top .meta{display:grid;grid-template-columns:max-content max-content;column-gap:6px;row-gap:0;justify-content:end;align-items:baseline;font:9.5px/1.12 var(--pd-mono);color:var(--bar-dim);flex:0 0 auto;margin-left:auto}
+#__pocket_top .meta .line{display:contents}
+#__pocket_top .meta .line .v{justify-self:end;text-align:right}
 #__pocket_top .meta .line .k{display:inline-flex;align-items:center;gap:3px}
 #__pocket_top .meta .dot{width:5px;height:5px;border-radius:50%;background:currentColor}
 #__pocket_top .meta .line.lan{color:var(--bar-lan)}
@@ -3242,8 +3265,9 @@ html.pd-open,html.pd-open body{overflow-x:hidden}
 .pd-m .pf.mac{-webkit-mask-image:url("data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 24 24'%3E%3Cpath fill='black' d='M12.152 6.896c-.948 0-2.415-1.078-3.96-1.04-2.04.027-3.91 1.183-4.961 3.014-2.117 3.675-.546 9.103 1.519 12.09 1.013 1.454 2.208 3.09 3.792 3.039 1.52-.065 2.09-.987 3.935-.987 1.831 0 2.35.987 3.96.948 1.637-.026 2.676-1.48 3.676-2.948 1.156-1.688 1.636-3.325 1.662-3.415-.039-.013-3.182-1.221-3.22-4.857-.026-3.04 2.48-4.494 2.597-4.559-1.429-2.09-3.623-2.324-4.39-2.376-2-.156-3.675 1.09-4.61 1.09zM15.53 3.83c.843-1.012 1.4-2.427 1.245-3.83-1.207.052-2.662.805-3.532 1.818-.78.896-1.454 2.338-1.273 3.714 1.338.104 2.715-.688 3.559-1.701'/%3E%3C/svg%3E");mask-image:url("data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 24 24'%3E%3Cpath fill='black' d='M12.152 6.896c-.948 0-2.415-1.078-3.96-1.04-2.04.027-3.91 1.183-4.961 3.014-2.117 3.675-.546 9.103 1.519 12.09 1.013 1.454 2.208 3.09 3.792 3.039 1.52-.065 2.09-.987 3.935-.987 1.831 0 2.35.987 3.96.948 1.637-.026 2.676-1.48 3.676-2.948 1.156-1.688 1.636-3.325 1.662-3.415-.039-.013-3.182-1.221-3.22-4.857-.026-3.04 2.48-4.494 2.597-4.559-1.429-2.09-3.623-2.324-4.39-2.376-2-.156-3.675 1.09-4.61 1.09zM15.53 3.83c.843-1.012 1.4-2.427 1.245-3.83-1.207.052-2.662.805-3.532 1.818-.78.896-1.454 2.338-1.273 3.714 1.338.104 2.715-.688 3.559-1.701'/%3E%3C/svg%3E")}
 .pd-m .pf.win{-webkit-mask-image:url("data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 24 24'%3E%3Cpath fill='black' d='M0 3.449L9.75 2.1v9.451H0m10.949-9.602L24 0v11.4H10.949M0 12.6h9.75v9.451L0 20.699M10.949 12.6H24V24l-12.9-1.801'/%3E%3C/svg%3E");mask-image:url("data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 24 24'%3E%3Cpath fill='black' d='M0 3.449L9.75 2.1v9.451H0m10.949-9.602L24 0v11.4H10.949M0 12.6h9.75v9.451L0 20.699M10.949 12.6H24V24l-12.9-1.801'/%3E%3C/svg%3E")}
 .pd-m .pf.linux,.pd-m .pf.unknown{border:1.3px solid currentColor;border-radius:2px;height:10px;background:none}
-.pd-m .mm{flex:0 0 auto;margin-left:auto;display:flex;flex-direction:column;align-items:flex-end;gap:0;font:10px/1.15 var(--pd-mono);color:var(--bar-dim)}
-.pd-m .ln{display:flex;align-items:baseline;justify-content:space-between;gap:8px;min-width:62px;white-space:nowrap}
+.pd-m .mm{flex:0 0 auto;margin-left:auto;display:grid;grid-template-columns:max-content max-content;column-gap:7px;row-gap:0;justify-content:end;align-items:baseline;font:10px/1.15 var(--pd-mono);color:var(--bar-dim)}
+.pd-m .ln{display:contents}
+.pd-m .ln .v{justify-self:end;text-align:right}
 .pd-m .ln .k{display:inline-flex;align-items:center;gap:4px}
 .pd-m .ln .k{flex:0 0 auto}
 .pd-m .ln .v{margin-left:auto;flex:0 0 auto;font-variant-numeric:tabular-nums}

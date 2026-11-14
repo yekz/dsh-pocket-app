@@ -91,7 +91,9 @@ test('每台电脑的会话挂在它自己名下，机器行显示两行线路�
   assert.match(main, /one\('内', server\.lanMs, 'lan'\)/, '内网一行取 lanMs（标签只写「内」）');
   assert.match(main, /one\('公', server\.wanMs, 'wan'\)/, '公网一行取 wanMs（标签只写「公」）');
   assert.match(css, /\.drawer-group \{[^}]*border-bottom: 1px solid var\(--line\)/, '分组之间一条细线');
-  assert.match(css, /\.drawer-machine \.dm-meta \{[^}]*flex-direction: column/, '延迟两行竖排');
+  // 两行延时用一个两列 grid：列宽都取内容（max-content），行内左右对齐又不外撑。
+  assert.match(css, /\.drawer-machine \.dm-meta \{[^}]*grid-template-columns: max-content max-content/, '延时两行按内容宽度两列排版');
+  assert.match(css, /\.drawer-machine \.dm-meta \.dm-line \.v \{[^}]*justify-self: end/, '数值列靠右对齐');
 });
 
 test('showView 只认会话页与设置页，旧 home 分支清零', () => {
