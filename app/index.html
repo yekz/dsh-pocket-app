@@ -29,6 +29,9 @@
       <!-- 提示条：会话页与设置页共用。放在视图外面，在设置页里报的错
            回到会话页也看得见（否则点抽屉里的会话失败会没有任何反馈）。 -->
       <p id="note" class="note" hidden></p>
+      <!-- 轻提示：检查更新这类「说一句话就走」的反馈。挂在整个 App 上而不是设置页里，
+           因为抽屉底部的版本号在会话页、远程页都会点，写在设置页里就看不见了。 -->
+      <p id="footNote" class="toast" hidden></p>
 
       <!-- 会话页：App 的落点。有上次的会话就自动接上；没有就显示下面的空态。
            空态画在会话页里，不是另一个视图。 -->
@@ -78,9 +81,16 @@
             <span class="set-row-label">检查更新</span>
             <span class="set-row-value" id="verLine">—</span>
           </button>
-          <div class="set-row" id="footNoteRow" hidden>
-            <span class="set-row-label foot-note" id="footNote"></span>
+          <!-- 通知开关改的是「那台电脑插件」里的任务通知：通知本来由页面里的插件弹，
+               存一份在 App 本地没有意义。当前操作哪台，开关就代表哪台。 -->
+          <div class="set-row" id="notifyRow" hidden>
+            <span class="set-row-label">任务通知<em class="set-row-note" id="notifyWho"></em></span>
+            <button id="notifyBtn" class="set-switch" type="button" role="switch" aria-checked="true">
+              <span class="set-switch-knob"></span>
+            </button>
           </div>
+          <!-- 检查更新的结果不再挂在设置页里：那行只在设置页可见，
+               而版本号是从会话页的抽屉里点的。改由 App 级轻提示 #footNote 报。 -->
           <!-- 仅在 Android 原生桥存在时显示：横屏模式下从本页也能切回竖屏，
                否则一旦进了横屏、又回到电脑列表页，就没有按钮能退出了。 -->
           <button id="orientBtn" class="set-row" type="button" hidden>
@@ -98,24 +108,18 @@
          右移让位（body.drawer-open），不会盖一层暗色遮罩。 -->
     <div id="drawerMask" class="drawer-mask" hidden></div>
     <aside id="drawer" class="drawer" hidden aria-label="工作区">
-      <div class="drawer-head">
-        <span class="dz-mark" aria-hidden="true">d</span>
-        <h2>工作区</h2>
-        <span class="spacer"></span>
-        <button id="drawerRefresh" class="dz-icon" aria-label="刷新" title="刷新">
-          <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round"><path d="M20 11a8 8 0 1 0-2.3 5.7"/><path d="M20 5v6h-6"/></svg>
-        </button>
-        <button id="drawerClose" class="dz-icon" aria-label="关闭" title="关闭">
-          <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.9" stroke-linecap="round"><path d="M6 6l12 12M18 6L6 18"/></svg>
-        </button>
-      </div>
+      <!-- 抽屉不设标题栏：列表本身就是内容，顶部那条「工作区 / 刷新 / 关闭」
+           既占高度又和下面的机器行重复。刷新挪到底部设置图标旁边，关闭靠点正文/返回键。 -->
       <div id="drawerBody" class="drawer-body"></div>
       <!-- 底部固定贴底的入口区：只有一颗设置图标（添加电脑在设置页的加号里）。
            列表再长也挤不走它。 -->
       <div class="drawer-foot">
         <button id="footVer" class="drawer-foot-ver" type="button" aria-label="检查更新" title="检查更新">—</button>
+        <button id="drawerRefresh" class="drawer-foot-btn" type="button" aria-label="刷新" title="刷新">
+          <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round"><path d="M20 11a8 8 0 1 0-2.3 5.7"/><path d="M20 5v6h-6"/></svg>
+        </button>
         <button id="drawerSettings" class="drawer-foot-btn" type="button" aria-label="设置" title="设置">
-          <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.7" stroke-linecap="round"><circle cx="12" cy="12" r="3.2"/><path d="M19.4 15a1.7 1.7 0 0 0 .3 1.9l.1.1a2 2 0 1 1-2.8 2.8l-.1-.1a1.7 1.7 0 0 0-2.9 1.2 2 2 0 1 1-4 0 1.7 1.7 0 0 0-2.9-1.2l-.1.1a2 2 0 1 1-2.8-2.8l.1-.1A1.7 1.7 0 0 0 4.6 15a2 2 0 1 1 0-4 1.7 1.7 0 0 0 1.2-2.9l-.1-.1a2 2 0 1 1 2.8-2.8l.1.1A1.7 1.7 0 0 0 11.5 4a2 2 0 1 1 4 0 1.7 1.7 0 0 0 2.9 1.2l.1-.1a2 2 0 1 1 2.8 2.8l-.1.1A1.7 1.7 0 0 0 19.4 11a2 2 0 1 1 0 4Z"/></svg>
+          <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round"><path d="M4 8h7"/><path d="M17 8h3"/><circle cx="14" cy="8" r="2.1"/><path d="M4 16h3"/><path d="M13 16h7"/><circle cx="10" cy="16" r="2.1"/></svg>
         </button>
       </div>
     </aside>

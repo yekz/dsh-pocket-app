@@ -78,7 +78,9 @@ test('设置页按设计稿排版：返回 / 标题 / 加号一行，电脑分�
   assert.match(settings, /<div class="set-rows">/, '设置项区域独立成块');
   assert.match(settings, /id="updBtn" class="set-row"/, '检查更新是整行可点的设置项');
   assert.match(css, /\.set-title \{[^}]*position: absolute;[^}]*left: 50%/, '标题绝对居中，不被两侧按钮推歪');
-  assert.match(css, /\.set-row \{[^}]*justify-content: space-between/, '设置项左边标题、右边当前值');
+  // 设计稿里 .set-row 是普通 flex，右值靠 margin-left:auto 顶到最右（space-between 会在
+  // 中间塞进不可控的空隙，行里多于两段时对不齐）
+  assert.match(css, /\.set-row-value \{[^}]*margin-left: auto/, '设置项左边标题、右边当前值');
 });
 
 test('每台电脑的会话挂在它自己名下，机器行显示两行线路延迟', () => {
@@ -86,8 +88,8 @@ test('每台电脑的会话挂在它自己名下，机器行显示两行线路�
   assert.match(main, /group\.append\(head\)/, '机器行进分组');
   assert.match(main, /group\.append\(el\('div', \{ class: 'drawer-ws' \}/, '工作区跟着机器走');
   assert.match(main, /function metaLines\(server\)/, '机器行右侧两行线路');
-  assert.match(main, /one\('内网', server\.lanMs, 'lan'\)/, '内网一行取 lanMs');
-  assert.match(main, /one\('公网', server\.wanMs, 'wan'\)/, '公网一行取 wanMs');
+  assert.match(main, /one\('内', server\.lanMs, 'lan'\)/, '内网一行取 lanMs（标签只写「内」）');
+  assert.match(main, /one\('公', server\.wanMs, 'wan'\)/, '公网一行取 wanMs（标签只写「公」）');
   assert.match(css, /\.drawer-group \{[^}]*border-bottom: 1px solid var\(--line\)/, '分组之间一条细线');
   assert.match(css, /\.drawer-machine \.dm-meta \{[^}]*flex-direction: column/, '延迟两行竖排');
 });
@@ -225,8 +227,11 @@ test('抽屉底部：版本号在左当检查更新入口，设置齿轮在右',
   const setAt = foot.indexOf('id="drawerSettings"');
   assert.ok(verAt > 0, '抽屉底部要有版本号');
   assert.ok(setAt > verAt, '设置齿轮排在版本号右边');
-  assert.match(css, /\.drawer-foot\s*\{[^}]*justify-content:\s*space-between/, '一左一右');
+  assert.match(css, /\.drawer-foot-ver\s*\{[^}]*margin-right:\s*auto/, '版本号靠左、图标成组靠右');
   assert.match(css, /\.drawer-foot-ver\s*\{[^}]*font:[^;]*mono/, '版本号用等宽字体，数字不抖');
   assert.match(js, /const foot = \$\('#footVer'\)/, '版本号要接上点击');
-  assert.match(js, /foot\.onclick = \(ev\) => \{[^}]*checkUpdate\(true\)/, '点版本号就是查更新');
+  // 点版本号当场给结论（检查中… → 已是最新 / 暂无安装包），不再只往设置页写一行看不见的提示。
+  assert.match(js, /foot\.onclick = async \(ev\) => \{/, '点版本号就是查更新');
+  assert.match(js, /foot\.textContent = '检查中…'/, '查询期间要有进行中的反馈');
+  assert.match(js, /已是最新/, '查完要告诉用户结果');
 });

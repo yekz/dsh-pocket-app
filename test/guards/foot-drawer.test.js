@@ -33,10 +33,9 @@ test('线路行：结果列写延迟/不通且不折行，原因在下面一行�
   const msBlock = ms.slice(0, ms.indexOf('}'));
   assert.match(msBlock, /white-space:\s*nowrap/, '结果列（16 ms / 不通）绝不能折行');
   assert.match(css, /\.lines \.line-ms\.bad \{[^}]*var\(--off\)/, '「不通」用警示色');
-  const note = css.slice(css.indexOf('.lines .line-note'));
-  const noteBlock = note.slice(0, note.indexOf('}'));
-  assert.match(noteBlock, /grid-column:\s*2/, '红字行在地址下面，与地址同列');
-  assert.match(noteBlock, /overflow-wrap|white-space/, '长原因要能折行，别撑爆卡片');
+  // 原因行按设计稿的语法：另起一行、标签列留空，原因落在地址那一列下面
+  assert.match(css, /\.lines > div\.bad dd \{[^}]*var\(--off\)/, '原因行用警示色');
+  assert.match(css, /\.lines > div\.bad dd \{[^}]*overflow-wrap:\s*anywhere/, '长原因要能折行，别撑爆卡片');
   // 两条线各一行：内网、公网都要画（label 是循环里给的，这里守住两个标签都在）
   assert.match(main, /label: '内网'/, '内网一行');
   assert.match(main, /label: '公网'/, '公网一行');

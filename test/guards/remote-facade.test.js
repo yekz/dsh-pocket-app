@@ -56,7 +56,10 @@ test('抽屉底部固定贴底：只有一颗齿轮，走 App 的跳转地址', 
   assert.doesNotMatch(js, /data-pd="add"/, '添加电脑归设置页，抽屉里不重复');
   assert.match(js, /__APP_SETTINGS__/, '设置入口的地址由 Rust 填（远程页不知道 App 页在哪）');
   assert.doesNotMatch(js, /__APP_ADD__/, '抽屉不再有添加电脑的链接');
-  assert.match(js, /pd-foot-btn[^>]*>\s*'\s*\+\s*'<svg/, '设置画成图标，不写文字');
+  // 图标是滑杆（三条横线 + 两个滑钮）：19px 下齿轮的齿糊成一团，实测被用户指出「畸形」。
+  const settingsAnchor = js.slice(js.indexOf('data-pd="settings"'));
+  assert.match(settingsAnchor.slice(0, 700), /<svg/, '设置画成图标，不写文字');
+  assert.match(settingsAnchor.slice(0, 700), /<circle/, '滑杆要有滑钮，不是纯三条线');
   assert.match(css, /\.pd-foot\s*\{[^}]*border-top/, '入口区与列表之间有分隔线');
   assert.match(css, /\.pd-foot\s*\{[^}]*env\(safe-area-inset-bottom/, '入口区要躲开 iPhone 底部横条');
 });
@@ -131,5 +134,5 @@ test('远程页抽屉底部：版本号在左、齿轮在右，版本号点了�
   assert.ok(setAt > verAt, '齿轮排在版本号右边');
   assert.match(js, /__APP_VERSION__/, '版本号由壳填（远程页不知道 App 版本）');
   assert.match(js, /href="__APP_UPDATE__"/, '点版本号回本地页，由本地页去查更新');
-  assert.match(css, /\.pd-foot\s*\{[^}]*justify-content:\s*space-between/, '一左一右');
+  assert.match(css, /\.pd-foot-ver\s*\{[^}]*margin-right:\s*auto/, '版本号靠左、图标成组靠右');
 });

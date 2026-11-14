@@ -17,7 +17,9 @@ test('线路行文本算法只在 line-cells.js 定义，main.js 不内联重复
   assert.ok(!/ddCls|dd\.className = .*'bad'/.test(main), '结果列 class 不能绕过 lineCells 自己算');
 });
 
-test('lineRow 与增量更新都调用 lineCells', () => {
+test('线路文本只由 lineCells 产出，刷新时复用同一条渲染路径', () => {
   const hits = main.match(/lineCells\(/g) ?? [];
-  assert.ok(hits.length >= 2, `main.js 至少有 2 处调用 lineCells（首次渲染 + 增量更新），实际 ${hits.length}`);
+  assert.ok(hits.length >= 1, `main.js 要用 lineCells 生成线路文本，实际 ${hits.length}`);
+  // 不通行会多一条原因行，行数随状态变；增量刷新直接重建整块，不再维护两套下标逻辑
+  assert.match(main, /wanted\.flatMap\(\(r\) => lineRow\(/, '刷新时复用 lineRow，不另写一套文本');
 });

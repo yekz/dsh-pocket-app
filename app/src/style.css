@@ -18,9 +18,11 @@
   --wan: #a06f2c;
   --off: #a8493a;
   --shadow: 0 1px 2px rgba(20, 20, 19, .04), 0 8px 24px rgba(20, 20, 19, .05);
-  --serif: "New York", "Iowan Old Style", "Songti SC", Georgia, "Times New Roman", serif;
-  --sans: -apple-system, BlinkMacSystemFont, "SF Pro Text", "PingFang SC", "Segoe UI", system-ui, sans-serif;
-  --mono: ui-monospace, "SF Mono", Menlo, "Cascadia Mono", monospace;
+  /* 与 Claude 同一套气质：衬线标题 + 中性无衬线正文 + 等宽数字。
+     首选 Copernicus / Styrene B（Claude 自己用的）在本机没有，按可得的近似字体往下退。 */
+  --serif: "Tiempos Text", "Copernicus", "New York", "Iowan Old Style", "Source Serif 4", "Songti SC", Georgia, serif;
+  --sans: "Styrene B", "Inter", -apple-system, BlinkMacSystemFont, "SF Pro Text", "PingFang SC", "Segoe UI", system-ui, sans-serif;
+  --mono: "JetBrains Mono", ui-monospace, "SF Mono", Menlo, "Cascadia Mono", monospace;
   /* 抽屉宽：推送式抽屉靠它同时决定抽屉自身宽度和正文右移的位移量，两处共用一个值 */
   --drawer-w: min(80vw, 320px);
   color-scheme: light dark;
@@ -75,6 +77,9 @@ body {
 /* ---------- 标题行 ---------- */
 /* 吸顶横条。这里刻意不用 backdrop-filter：安卓低端机上全宽模糊会把合成线程打满
    （PITFALLS §3.3 记过同一类问题的代价），改用不透明底色 + 1px 分隔线。 */
+/* 设置页不显示 App 顶栏：它自己的头部已经有返回键、标题和加号 */
+body[data-view="settings"] .topbar { display: none; }
+
 .topbar {
   position: sticky; top: 0; z-index: 20;
   padding-top: env(safe-area-inset-top);
@@ -140,15 +145,15 @@ body {
 /* 设置页头：左「‹ 返回」、中标题、右圆形加号。标题绝对居中，
    两侧按钮宽度不同也不会把标题推歪。 */
 .settings-head { position: relative; display: flex; align-items: center; justify-content: space-between; gap: 8px; margin: 2px 0 6px; min-height: 40px; }
-.set-back { flex: none; padding: 6px 2px; border: 0; background: none; font: 400 15px/1.3 var(--sans); color: var(--muted); }
+.set-back { flex: none; display: flex; align-items: center; gap: 4px; padding: 6px 2px; border: 0; background: none; font: 400 14px/1 var(--sans); color: var(--ink); }
 .set-back:hover { color: var(--ink); }
-.set-title { position: absolute; left: 50%; transform: translateX(-50%); margin: 0; font: 600 16.5px/1.3 var(--serif); color: var(--ink); letter-spacing: .02em; }
-.set-add { flex: none; width: 30px; height: 30px; padding: 0; border: 1px solid var(--line); border-radius: 50%; background: var(--surface-2); display: grid; place-items: center; }
+.set-title { position: absolute; left: 50%; transform: translateX(-50%); margin: 0; font: 600 14px/1 var(--sans); color: var(--ink); }
+.set-add { flex: none; width: 28px; height: 28px; padding: 0; border: 0; border-radius: 50%; background: color-mix(in srgb, var(--ink) 6%, transparent); display: grid; place-items: center; color: var(--ink); }
 .set-add:hover { border-color: var(--line-strong); }
 .set-add .plus { width: 13px; height: 13px; }
 
 /* 分组标签：一页里只有「电脑」一组，但分组是将来加「通知 / 外观」的位置 */
-.set-group { margin: 14px 2px 8px; color: var(--faint); font: 500 12px/1.4 var(--sans); letter-spacing: .04em; }
+.set-group { margin: 2px 2px 8px; color: var(--faint); font: 600 11px/1 var(--sans); letter-spacing: .08em; text-transform: uppercase; }
 
 /* ---------- 列表 ---------- */
 .list { display: grid; gap: 12px; grid-template-columns: minmax(0, 1fr); align-content: start; }
@@ -158,15 +163,14 @@ body {
 
 .card {
   min-width: 0;
-  background: var(--surface);
+  background: var(--paper);
   border: 1px solid var(--line);
-  border-radius: 14px;
-  padding: 15px 15px 11px;
-  box-shadow: var(--shadow);
-  display: flex; flex-direction: column; gap: 12px;
+  border-radius: 11px;
+  padding: 11px 12px;
+  display: flex; flex-direction: column; gap: 0;
 }
 .card-head { display: flex; align-items: center; justify-content: space-between; gap: 10px; min-width: 0; }
-.card h3 { min-width: 0; margin: 0; font: 600 16px/1.3 var(--serif); letter-spacing: .01em; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+.card h3 { min-width: 0; margin: 0; font: 600 14px/1.2 var(--sans); overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
 
 .pill {
   flex: none;
@@ -196,21 +200,22 @@ body {
   50% { opacity: 1; transform: scale(1.05); }
 }
 
-.lines { margin: 0; display: grid; gap: 5px; min-width: 0; }
+.lines { margin: 6px 0 0; display: flex; flex-direction: column; min-width: 0; }
 /* 标签 + 地址两列。延迟不在这行：通的线路延迟在右上角胶囊里，不通的原因在下面红字行。 */
-.lines > div { display: grid; grid-template-columns: 34px minmax(0, 1fr) auto; gap: 8px; align-items: baseline; min-width: 0; }
-.lines dt { color: var(--faint); font-size: 11.5px; letter-spacing: .04em; }
-.lines dd { margin: 0; min-width: 0; font: 12px/1.5 var(--mono); color: var(--muted); overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+.lines > div { display: flex; align-items: baseline; gap: 10px; min-width: 0; font: 12px/1.9 var(--mono); color: var(--muted); }
+.lines dt { width: 28px; flex: 0 0 auto; color: var(--faint); font: 11.5px/1.9 var(--sans); }
+.lines dd { margin: 0; min-width: 0; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
 .lines dd.bad { color: var(--off); }
 /* 公网地址很长（https://d0438e6bf4e.dsh-pocket.chonghuo.vip:8443）：
    让地址自己省略，不换行、不撑宽卡片，也不把别的东西挤走。 */
 .lines .line-url { min-width: 5ch; }
 /* 结果列：通写延迟、不通写「不通」。宽度随内容、绝不折行——它一旦换行就会
    孤零零掉到地址下面（这块踩过两次，见 PITFALLS §5.4）。 */
-.lines .line-ms { white-space: nowrap; text-align: right; font-size: 12.5px; color: var(--muted); font-variant-numeric: tabular-nums; }
+.lines .line-ms { margin-left: auto; flex: 0 0 auto; white-space: nowrap; text-align: right; font-size: 12px; color: var(--muted); font-variant-numeric: tabular-nums; }
 .lines .line-ms.bad { color: var(--off); }
+/* 不通的原因单独一行：标签列留空，原因对齐到地址列下面 */
+.lines > div.bad dd { color: var(--off); white-space: normal; overflow-wrap: anywhere; line-height: 1.55; }
 /* 不通的原因：地址下面单独一行红字，允许折行（「网络不可达（多半不在同一个 Wi-Fi）」很长） */
-.lines .line-note { grid-column: 2; margin: 2px 0 0; color: var(--off); font-size: 12px; line-height: 1.5; overflow-wrap: anywhere; }
 
 .step { display: flex; align-items: center; gap: 8px; font-size: 12px; color: var(--muted); min-width: 0; }
 .step span { overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
@@ -228,9 +233,14 @@ body {
 .card-hint { margin-top: 3px; color: var(--muted); font-size: 12px; }
 .card.is-busy { border-color: color-mix(in oklab, var(--clay) 28%, var(--line)); }
 
-.actions { display: flex; align-items: center; gap: 6px; margin-top: auto; padding-top: 11px; border-top: 1px solid var(--line); flex-wrap: wrap; }
+.actions { display: flex; align-items: center; gap: 14px; margin-top: 10px; padding-top: 9px; border-top: 1px solid var(--line); flex-wrap: nowrap; }
 /* 「打开」是主操作，单独一颗描边按钮；探测/编辑/删除是次要文字链接，靠右排 */
-.actions .btn { font-size: 13px; }
+.card .actions .btn.primary {
+  background: none; color: var(--ink); border: 1px solid var(--line-strong);
+  padding: 6px 12px; border-radius: 7px; font: 13px/1 var(--sans);
+}
+.card .actions .btn.primary:hover { background: color-mix(in srgb, var(--ink) 7%, transparent); }
+.actions .btn { font-size: 12.5px; }
 .actions .btn.text { padding: 4px 6px; border: 0; background: none; }
 .actions .spacer { flex: 1; }
 
@@ -294,10 +304,29 @@ button { font: inherit; color: inherit; cursor: pointer; border-radius: 10px; }
 .foot-drawer-icon::before { top: 4px; }
 .foot-drawer-icon::after { top: 8.5px; }
 .foot-sep { width: 1px; height: 12px; background: var(--line); flex: none; }
-/* 「已是最新版本」这类没营养的反馈放页脚，一闪而过；不再占一整行卡片。 */
-.foot-note { color: var(--faint); transition: opacity .25s ease; }
-.foot-note[data-tone="ok"] { color: var(--clay-deep); }
-.foot-note[data-tone="bad"] { color: var(--off); }
+/* 轻提示：检查更新这类「说一句话就走」的反馈。
+   挂在整个 App 上、浮在底部中间，会话页/设置页/远程页点版本号都看得见。 */
+.toast {
+  position: fixed;
+  left: 50%;
+  bottom: calc(18px + env(safe-area-inset-bottom, 0px));
+  transform: translateX(-50%) translateY(4px);
+  z-index: 60;
+  margin: 0;
+  padding: 8px 14px;
+  border-radius: 999px;
+  background: var(--ink);
+  color: var(--paper);
+  font-size: 13px;
+  line-height: 1.4;
+  box-shadow: var(--shadow);
+  opacity: 0;
+  transition: opacity .22s ease, transform .22s ease;
+  pointer-events: none;
+  max-width: calc(100vw - 40px);
+}
+.toast:not([hidden]) { opacity: 1; transform: translateX(-50%) translateY(0); }
+.toast[data-tone="bad"] { background: var(--off); }
 
 /* ---------- 对话框 ---------- */
 dialog {
@@ -367,11 +396,12 @@ body.drawer-open .page { transform: translateX(var(--drawer-w)); }
 .drawer {
   position: fixed; top: 0; bottom: 0; left: 0; z-index: 41;
   width: var(--drawer-w); display: flex; flex-direction: column;
+  /* 抽屉不再有标题栏，刘海安全区由容器自己承担，否则第一行会钻到状态栏下面 */
+  padding-top: env(safe-area-inset-top);
   background: var(--surface); border-right: 1px solid var(--line);
   transform: translateX(-100%); transition: transform .2s cubic-bezier(.2, .7, .3, 1);
 }
 .drawer.open { transform: none; }
-.drawer-head { display: flex; align-items: center; gap: 8px; padding: calc(10px + env(safe-area-inset-top)) 10px 10px 14px; }
 .dz-mark {
   width: 26px; height: 26px; flex: none; display: grid; place-items: center;
   border-radius: 8px; background: var(--ink); color: var(--paper);
@@ -389,8 +419,8 @@ body.drawer-open .page { transform: translateX(var(--drawer-w)); }
 /* 列表是抽屉里唯一的滚动区：占满头部与底部入口区之间的高度。 */
 .drawer-body { flex: 1 1 auto; min-height: 0; overflow-y: auto; padding: 2px 6px 10px; }
 
-/* 一级：机器。图标列窄、名字最重、右侧线路/离线原因用等宽小字 */
-.drawer-machine { display: flex; align-items: center; gap: 9px; padding: 12px 10px 10px; }
+/* 一级：机器。第一行只有图标 + 名字；线路延迟另起两行，标签靠左、耗时靠右。 */
+.drawer-machine { display: flex; align-items: flex-start; gap: 9px; padding: 12px 10px 6px; }
 /* 一台电脑一组：组与组之间一条细线，组内的会话缩进在机器名下 */
 .drawer-group { border-bottom: 1px solid var(--line); padding-bottom: 6px; }
 .drawer-group:last-child { border-bottom: 0; padding-bottom: 0; }
@@ -405,13 +435,23 @@ body.drawer-open .page { transform: translateX(var(--drawer-w)); }
   width: 7px; height: 1.4px; border-radius: 1px; background: currentColor;
 }
 .drawer-machine.online .dm-ico { color: var(--ink-2); }
-.drawer-machine .dm-name { font: 600 14.5px/1.3 var(--sans); color: var(--ink); }
-.drawer-machine .dm-meta { margin-left: auto; display: flex; flex-direction: column; align-items: flex-end; gap: 1px; font: 11.5px/1.3 var(--mono); color: var(--faint); }
-.drawer-machine .dm-meta .dm-line { display: flex; align-items: center; gap: 5px; white-space: nowrap; font-variant-numeric: tabular-nums; }
+.drawer-machine .dm-name { flex: 1 1 auto; min-width: 0; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; font: 600 14.5px/1.3 var(--sans); color: var(--ink); }
+/* 占满整行：内网/公网各一行，标签贴左、数值贴右，两条线形成两列对齐 */
+.drawer-machine .dm-meta {
+  flex: 0 0 auto; margin-left: auto; display: flex; flex-direction: column;
+  align-items: flex-end; gap: 0; font: 10px/1.15 var(--mono); color: var(--faint);
+}
+.drawer-machine .dm-meta .dm-line { display: flex; align-items: baseline; gap: 4px; white-space: nowrap; font-variant-numeric: tabular-nums; }
+.drawer-machine .dm-meta .dm-line .k { flex: 0 0 auto; }
+.drawer-machine .dm-meta .dm-line .v { margin-left: auto; flex: 0 0 auto; }
 .drawer-machine .dm-meta .dot { width: 5px; height: 5px; border-radius: 50%; background: currentColor; }
-.drawer-machine .dm-meta .dm-line.lan { color: var(--lan); }
-.drawer-machine .dm-meta .dm-line.wan { color: var(--wan); }
-.drawer-machine .dm-meta .dm-line.off { color: var(--faint); }
+/* 用颜色区分线路只给那个 5px 圆点：整行上色时，11.5px 等宽字会读成告警 */
+.drawer-machine .dm-meta .dm-line .k { color: var(--faint); }
+.drawer-machine .dm-meta .dm-line .v { color: var(--muted); }
+.drawer-machine .dm-meta .dm-line.lan .dot { color: var(--lan); }
+.drawer-machine .dm-meta .dm-line.wan .dot { color: var(--wan); }
+.drawer-machine .dm-meta .dm-line.off .dot,
+.drawer-machine .dm-meta .dm-line.off .v { color: var(--faint); }
 
 /* 二级：工作区。文件夹图标 + 名字 + 右侧会话数 */
 .drawer-ws {
@@ -435,6 +475,9 @@ body.drawer-open .page { transform: translateX(var(--drawer-w)); }
   padding: 8px 10px 8px 31px; border-radius: 9px; cursor: pointer;
 }
 .drawer-session:hover { background: color-mix(in srgb, var(--ink) 6%, transparent); color: var(--ink); }
+/* 当前打开的那条会话：一层淡陶土底色 + 深一点的标题，和 hover 区分开 */
+.drawer-session.cur { background: color-mix(in srgb, var(--clay) 14%, transparent); color: var(--ink); }
+.drawer-session.cur:hover { background: color-mix(in srgb, var(--clay) 20%, transparent); }
 .drawer-session .dot { width: 8px; height: 8px; flex: none; border-radius: 50%; border: 1.6px solid var(--faint); }
 .drawer-session.running .dot { border-color: var(--lan); background: var(--lan); }
 .drawer-session .title {
@@ -448,16 +491,18 @@ body.drawer-open .page { transform: translateX(var(--drawer-w)); }
 
 /* 底部入口区：固定贴底，列表再长也挤不走。左边设置，右边添加电脑。 */
 .drawer-foot {
-  display: flex; align-items: center; gap: 4px;
+  display: flex; align-items: center; gap: 2px;
   margin-top: auto;
   padding: 8px 10px calc(8px + env(safe-area-inset-bottom));
   border-top: 1px solid var(--line);
   background: var(--surface);
-  /* 左边版本号（点了查更新）、右边设置齿轮：一左一右，中间留空 */
-  justify-content: space-between;
+  /* 版本号贴左、刷新与设置两颗图标贴右：用 margin-right:auto 把图标成组推过去，
+     比 space-between 更稳——三颗子项均分会让图标浮到中间 */
+  justify-content: flex-start;
 }
 /* 版本号兼「检查更新」入口：平时是一行淡字，有更新时由脚本加上 .has 变陶土色。 */
 .drawer-foot-ver {
+  margin-right: auto;
   border: 0; background: none; padding: 8px 6px;
   color: var(--faint); font: 12px/1.2 var(--mono); font-variant-numeric: tabular-nums;
   border-radius: 8px; white-space: nowrap;
@@ -477,8 +522,58 @@ body.drawer-open .page { transform: translateX(var(--drawer-w)); }
 
 /* ---------- 设置项（检查更新 / 屏幕方向） ---------- */
 .set-rows { margin: 18px 0 0; border-top: 1px solid var(--line); }
-.set-row { display: flex; align-items: center; justify-content: space-between; gap: 12px; width: 100%; padding: 14px 2px; border: 0; border-bottom: 1px solid var(--line); background: none; text-align: left; }
+.set-row { display: flex; align-items: center; gap: 10px; width: 100%; padding: 11px 2px; border: 0; border-bottom: 1px solid var(--line); background: none; text-align: left; }
 button.set-row:hover { color: var(--clay-deep); }
-.set-row-label { font: 400 14.5px/1.4 var(--sans); color: var(--ink); }
-.set-row-value { font: 13px/1.4 var(--mono); color: var(--muted); font-variant-numeric: tabular-nums; }
+.set-row-label { font: 400 13px/1.5 var(--sans); color: var(--ink); }
+.set-row-value { margin-left: auto; font: 12px/1.4 var(--mono); color: var(--muted); font-variant-numeric: tabular-nums; }
 .set-hint { margin: 14px 2px 0; color: var(--faint); font-size: 12px; line-height: 1.6; }
+
+/* 电脑图标：按插件上报的 process.platform 画对应形状（mac 苹果 / win 四格 / 其余显示器）。
+   用 mask 而不是背景图，颜色才能跟着 currentColor 在深浅色与离线态里自动变。 */
+.dm-ico {
+  width: 15px; height: 15px; flex: none; position: relative;
+  background: currentColor; color: var(--faint);
+  -webkit-mask-repeat: no-repeat; mask-repeat: no-repeat;
+  -webkit-mask-position: center; mask-position: center;
+  -webkit-mask-size: contain; mask-size: contain;
+}
+.dm-ico.mac { -webkit-mask-image: url("data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 24 24'%3E%3Cpath fill='black' d='M12.152 6.896c-.948 0-2.415-1.078-3.96-1.04-2.04.027-3.91 1.183-4.961 3.014-2.117 3.675-.546 9.103 1.519 12.09 1.013 1.454 2.208 3.09 3.792 3.039 1.52-.065 2.09-.987 3.935-.987 1.831 0 2.35.987 3.96.948 1.637-.026 2.676-1.48 3.676-2.948 1.156-1.688 1.636-3.325 1.662-3.415-.039-.013-3.182-1.221-3.22-4.857-.026-3.04 2.48-4.494 2.597-4.559-1.429-2.09-3.623-2.324-4.39-2.376-2-.156-3.675 1.09-4.61 1.09zM15.53 3.83c.843-1.012 1.4-2.427 1.245-3.83-1.207.052-2.662.805-3.532 1.818-.78.896-1.454 2.338-1.273 3.714 1.338.104 2.715-.688 3.559-1.701'/%3E%3C/svg%3E"); mask-image: url("data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 24 24'%3E%3Cpath fill='black' d='M12.152 6.896c-.948 0-2.415-1.078-3.96-1.04-2.04.027-3.91 1.183-4.961 3.014-2.117 3.675-.546 9.103 1.519 12.09 1.013 1.454 2.208 3.09 3.792 3.039 1.52-.065 2.09-.987 3.935-.987 1.831 0 2.35.987 3.96.948 1.637-.026 2.676-1.48 3.676-2.948 1.156-1.688 1.636-3.325 1.662-3.415-.039-.013-3.182-1.221-3.22-4.857-.026-3.04 2.48-4.494 2.597-4.559-1.429-2.09-3.623-2.324-4.39-2.376-2-.156-3.675 1.09-4.61 1.09zM15.53 3.83c.843-1.012 1.4-2.427 1.245-3.83-1.207.052-2.662.805-3.532 1.818-.78.896-1.454 2.338-1.273 3.714 1.338.104 2.715-.688 3.559-1.701'/%3E%3C/svg%3E"); }
+.dm-ico.win { -webkit-mask-image: url("data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 24 24'%3E%3Cpath fill='black' d='M0 3.449L9.75 2.1v9.451H0m10.949-9.602L24 0v11.4H10.949M0 12.6h9.75v9.451L0 20.699M10.949 12.6H24V24l-12.9-1.801'/%3E%3C/svg%3E"); mask-image: url("data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 24 24'%3E%3Cpath fill='black' d='M0 3.449L9.75 2.1v9.451H0m10.949-9.602L24 0v11.4H10.949M0 12.6h9.75v9.451L0 20.699M10.949 12.6H24V24l-12.9-1.801'/%3E%3C/svg%3E"); }
+.dm-ico.linux, .dm-ico.unknown {
+  border: 1.4px solid currentColor; border-radius: 2.5px; height: 11px; background: none;
+}
+.dm-ico.linux::after, .dm-ico.unknown::after {
+  content: ""; position: absolute; left: 50%; bottom: -4.5px; transform: translateX(-50%);
+  width: 7px; height: 1.4px; border-radius: 1px; background: currentColor;
+}
+.drawer-machine.online .dm-ico { color: var(--ink-2); }
+
+/* 设置页开关：轨道 34×20、滑块 16，整行由 JS 绑定点击。 */
+.set-switch {
+  margin-left: auto; flex: none; width: 34px; height: 20px; padding: 0; border: 0; border-radius: 999px;
+  background: color-mix(in srgb, var(--ink) 18%, transparent); position: relative;
+  transition: background .16s ease;
+}
+.set-switch[data-on="1"] { background: var(--clay); }
+.set-switch:disabled { opacity: .45; }
+.set-switch-knob {
+  position: absolute; top: 2px; left: 2px; width: 16px; height: 16px; border-radius: 50%;
+  background: var(--paper); box-shadow: 0 1px 2px rgba(0,0,0,.18); transition: transform .16s ease;
+}
+.set-switch[data-on="1"] .set-switch-knob { transform: translateX(14px); }
+.set-row-note { margin-left: 6px; font: 400 11.5px/1 var(--mono); color: var(--faint); font-style: normal; }
+
+/* 设置页卡片标题前的平台图标：与抽屉、顶栏同一套形状 */
+.card-head h3 { display: flex; align-items: center; gap: 7px; min-width: 0; }
+.card-ico {
+  width: 14px; height: 14px; flex: none; background: currentColor; color: var(--ink-2);
+  -webkit-mask-repeat: no-repeat; mask-repeat: no-repeat;
+  -webkit-mask-position: center; mask-position: center;
+  -webkit-mask-size: contain; mask-size: contain;
+}
+.card-name { overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+
+/* 卡片标题前的平台图标：形状取自抽屉那套 mask，深浅自动跟随 */
+.card-ico.mac { -webkit-mask-image: url("data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 24 24'%3E%3Cpath fill='black' d='M12.152 6.896c-.948 0-2.415-1.078-3.96-1.04-2.04.027-3.91 1.183-4.961 3.014-2.117 3.675-.546 9.103 1.519 12.09 1.013 1.454 2.208 3.09 3.792 3.039 1.52-.065 2.09-.987 3.935-.987 1.831 0 2.35.987 3.96.948 1.637-.026 2.676-1.48 3.676-2.948 1.156-1.688 1.636-3.325 1.662-3.415-.039-.013-3.182-1.221-3.22-4.857-.026-3.04 2.48-4.494 2.597-4.559-1.429-2.09-3.623-2.324-4.39-2.376-2-.156-3.675 1.09-4.61 1.09zM15.53 3.83c.843-1.012 1.4-2.427 1.245-3.83-1.207.052-2.662.805-3.532 1.818-.78.896-1.454 2.338-1.273 3.714 1.338.104 2.715-.688 3.559-1.701'/%3E%3C/svg%3E"); mask-image: url("data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 24 24'%3E%3Cpath fill='black' d='M12.152 6.896c-.948 0-2.415-1.078-3.96-1.04-2.04.027-3.91 1.183-4.961 3.014-2.117 3.675-.546 9.103 1.519 12.09 1.013 1.454 2.208 3.09 3.792 3.039 1.52-.065 2.09-.987 3.935-.987 1.831 0 2.35.987 3.96.948 1.637-.026 2.676-1.48 3.676-2.948 1.156-1.688 1.636-3.325 1.662-3.415-.039-.013-3.182-1.221-3.22-4.857-.026-3.04 2.48-4.494 2.597-4.559-1.429-2.09-3.623-2.324-4.39-2.376-2-.156-3.675 1.09-4.61 1.09zM15.53 3.83c.843-1.012 1.4-2.427 1.245-3.83-1.207.052-2.662.805-3.532 1.818-.78.896-1.454 2.338-1.273 3.714 1.338.104 2.715-.688 3.559-1.701'/%3E%3C/svg%3E"); }
+.card-ico.win { -webkit-mask-image: url("data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 24 24'%3E%3Cpath fill='black' d='M0 3.449L9.75 2.1v9.451H0m10.949-9.602L24 0v11.4H10.949M0 12.6h9.75v9.451L0 20.699M10.949 12.6H24V24l-12.9-1.801'/%3E%3C/svg%3E"); mask-image: url("data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 24 24'%3E%3Cpath fill='black' d='M0 3.449L9.75 2.1v9.451H0m10.949-9.602L24 0v11.4H10.949M0 12.6h9.75v9.451L0 20.699M10.949 12.6H24V24l-12.9-1.801'/%3E%3C/svg%3E"); }
+.card-ico.linux, .card-ico.unknown { border: 1.4px solid currentColor; border-radius: 2.5px; height: 10px; background: none; }

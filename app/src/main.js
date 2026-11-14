@@ -74,6 +74,8 @@ let conn = {};        // id → { text, done?, error? }：这台电脑正在做�
 let editing = null;
 /** 当前分屏了哪几格（label 列表）。空数组 = 单屏。 */
 let splitLabels = [];
+/** 当前打开的那条会话（`机器id:会话id`）：抽屉里给它一层底色，一眼看出自己在哪。 */
+let activeSession = '';
 
 /** 对 Rust 判不通的线路安排一次 WebView 复核（有去重、不阻塞界面）。 */
 function kickFallback() {
@@ -110,7 +112,8 @@ async function probeOne(id) {
 
 /** 线路胶囊：当前可用通道用主强调色，另一条也通但没走就用中性。 */
 function linePill(label, ms, tone) {
-  const text = ms == null ? label : `${label} ${ms} ms`;
+  // 窄屏别让「内网 16 ms」占太宽：标签只留一个字，数值与单位不留空格。
+  const text = ms == null ? label : `${label} ${ms}ms`;
   return el('span', { class: `pill ${tone}`, text });
 }
 
@@ -119,8 +122,8 @@ function headPill(s, st) {
   if (c && !c.error) return el('span', { class: `pill busy`, text: c.done ? '已连接' : '连接中' });
   if (probing[s.id]) return el('span', { class: 'pill busy', text: '探测中' });
   if (!st) return el('span', { class: 'pill', text: '未探测' });
-  if (st.lanOk) return linePill('内网', st.lanMs, 'lan');
-  if (st.wanOk) return linePill('公网', st.wanMs, 'wan');
+  if (st.lanOk) return linePill('内', st.lanMs, 'lan');
+  if (st.wanOk) return linePill('公', st.wanMs, 'wan');
   return el('span', { class: 'pill off', text: '离线' });
 }
 
@@ -154,17 +157,24 @@ async function runFallback(id, st, s) {
 
 /** 一行线路：探测中 / x ms / 不通 · 原因。原因必须写出来，否则用户不知道去查什么。 */
 function lineRow(label, url, ms, ok, note, busy) {
-  if (!url) return null;
-  // 一行三列：标签 / 地址 / 结果（延迟或「不通」）。内网、公网各一行，两条都显示。
-  // 结果列不许折行，地址自己省略；不通的原因另起一行红字，别把地址挤没。
+  if (!url) return [];
+  // 卡片里的线路按设计稿的语法排：一行「标签 + 地址 + 结果」，结果列不折行；
+  // 不通的原因另起一行、标签列留空，把原因对齐到地址那一列下面。
   const c = lineCells({ url, ms, ok, note }, busy);
-  const row = el('div', { class: 'line' },
-    el('dt', { text: label }),
-    el('dd', { class: 'line-url', title: c.urlTitle, text: c.urlText }),
-    el('dd', { class: c.msClass, text: c.msText }),
-  );
-  if (c.noteText) row.append(el('p', { class: c.noteClass, text: c.noteText }));
-  return row;
+  const rows = [
+    el('div', { class: 'line' },
+      el('dt', { text: label }),
+      el('dd', { class: 'line-url', title: c.urlTitle, text: c.urlText }),
+      el('dd', { class: c.msClass, text: c.msText }),
+    ),
+  ];
+  if (c.noteText) {
+    rows.push(el('div', { class: 'line bad' },
+      el('dt', { text: '' }),
+      el('dd', { class: 'line-url', text: c.noteText }),
+    ));
+  }
+  return rows;
 }
 
 /** 卡片里那条「现在在做什么」：连接过程的每一步都写在这里，而不是让按钮沉默。 */
@@ -225,7 +235,11 @@ const cardCache = new Map();
 /** 建一张卡片，返回后续增量更新要用的引用。只在首次出现或结构（地址/名字）变化时调用。 */
 function buildCard(s) {
   const cache = { server: s, sig: cardSig(s) };
-  const h3 = el('h3', { text: s.name, title: s.name });
+  // 名字前放这台电脑的平台图标（快照里的 process.platform）：多台机器扫一眼就知道哪台是哪台。
+  const h3 = el('h3', {},
+    el('span', { class: `card-ico ${platformClass(s.platform)}`, 'aria-hidden': 'true' }),
+    el('span', { class: 'card-name', text: s.name, title: s.name }),
+  );
   const pillSlot = el('span', {});
   const lines = el('dl', { class: 'lines' });
   // 固定的占位容器：连接步骤那一行的内容整体替换，容器本身不动
@@ -291,29 +305,13 @@ function updateCard(cache, s) {
   const wanted = [];
   if (s.lanUrl) wanted.push({ label: '内网', url: s.lanUrl, ms: st?.lanMs, ok: st?.lanOk, note: st?.lanNote });
   if (s.wanUrl) wanted.push({ label: '公网', url: s.wanUrl, ms: st?.wanMs, ok: st?.wanOk, note: st?.wanNote });
-  if (cache.lines.children.length !== wanted.length) {
-    cache.lines.replaceChildren(...wanted.map((r) =>
-      lineRow(r.label, r.url, r.ms, r.ok, r.note, busy)));
-  } else {
-    wanted.forEach((r, i) => {
-      const c = lineCells(r, busy);
-      const row = cache.lines.children[i];
-      const urlDd = row.children[1];
-      const msDd = row.children[2];
-      if (urlDd.textContent !== c.urlText) urlDd.textContent = c.urlText;
-      if (urlDd.title !== c.urlTitle) urlDd.title = c.urlTitle;
-      if (msDd && msDd.textContent !== c.msText) msDd.textContent = c.msText;
-      if (msDd && msDd.className !== c.msClass) msDd.className = c.msClass;
-      // 红字行按需出现/消失：有原因就补一行，通了就删掉，不留空行吃掉间距
-      const noteEl = row.querySelector('.line-note');
-      if (!c.noteText) {
-        if (noteEl) noteEl.remove();
-      } else if (!noteEl) {
-        row.append(el('p', { class: c.noteClass, text: c.noteText }));
-      } else if (noteEl.textContent !== c.noteText) {
-        noteEl.textContent = c.noteText;
-      }
-    });
+  // 线路区整块按需重建：不通行会多出一条原因行，行数随状态变，
+  // 用「按索引改文本」要维护两套结构，得不偿失。一次状态刷新只建几个小节点。
+  const rows = wanted.flatMap((r) => lineRow(r.label, r.url, r.ms, r.ok, r.note, busy));
+  const sig = rows.map((n) => n.textContent).join('\u0000');
+  if (cache.linesSig !== sig) {
+    cache.linesSig = sig;
+    cache.lines.replaceChildren(...rows);
   }
 
   // 「连接中 / 连不上」那一行：内容整体替换，容器不动。
@@ -435,17 +433,28 @@ function renderDrawer() {
   }
 
   /** 右侧两行线路：内网 xx ms / 公网 xx ms，没探到就画「—」。 */
+  // 两条线路各占一行：标签靠左、耗时靠右，两行左右各自对齐成两列。
+  // 以前把「内网 18 ms」整体右对齐，两行末尾的 ms 参差不齐，读数要来回跳。
+  // 电脑是哪一家的：插件的快照里带 process.platform，只看图标形状不做品牌冒用。
+  function platformClass(platform) {
+    if (platform === 'darwin') return 'mac';
+    if (platform === 'win32') return 'win';
+    if (platform === 'linux') return 'linux';
+    return 'unknown';
+  }
+
   function metaLines(server) {
     const one = (label, value, tone) => {
       const known = Number.isFinite(value) && value > 0;
       return el('span', { class: `dm-line ${known ? tone : 'off'}` },
         el('span', { class: 'dot', 'aria-hidden': 'true' }),
-        `${label} ${known ? `${value} ms` : '—'}`,
+        el('span', { class: 'k', text: label }),
+        el('span', { class: 'v', text: known ? `${value}ms` : '—' }),
       );
     };
     return el('span', { class: 'dm-meta' },
-      one('内网', server.lanMs, 'lan'),
-      one('公网', server.wanMs, 'wan'),
+      one('内', server.lanMs, 'lan'),
+      one('公', server.wanMs, 'wan'),
     );
   }
 
@@ -456,7 +465,7 @@ function renderDrawer() {
     const group = el('div', { class: `drawer-group${server.online ? ' online' : ''}` });
     body.append(group);
     const head = el('div', { class: 'drawer-machine', title: server.error || '' },
-      el('span', { class: 'dm-ico' }),
+      el('span', { class: `dm-ico ${platformClass(server.platform)}`, 'aria-hidden': 'true' }),
       el('span', { class: 'dm-name', text: server.name || server.id }),
       metaLines(server),
     );
@@ -481,10 +490,11 @@ function renderDrawer() {
       const list = el('div', { class: 'drawer-sess' });
       group.append(list);
       for (const sess of sessions) {
-        const title = sess.displayTitle || sess.title || sess.id;
+        const title = sess.untitled ? '新会话' : (sess.displayTitle || sess.title || sess.id);
         const when = agoText(sess.updatedAt);
+        const key = `${server.id}:${sess.id}`;
         list.append(el('button', {
-          class: `drawer-session${sess.running ? ' running' : ''}`,
+          class: `drawer-session${sess.running ? ' running' : ''}${key === activeSession ? ' cur' : ''}`,
           type: 'button',
           title,
           onclick: () => pickSession(server, sess),
@@ -513,6 +523,9 @@ function openDrawer() {
   if (!drawer) return;
   drawer.hidden = false;
   mask.hidden = false;
+  // 原生左边缘接管条调它（与远程页同名，壳只认这个名字）。
+  window.__pocketOpenDrawer = openDrawer;
+  window.__pocketCloseDrawer = closeDrawer;
   // 推送式：正文（顶栏 / 视图 / 底栏）整体右移让出抽屉的位置，由 CSS 的
   // body.drawer-open 驱动；遮罩只是透明的「点外面关掉」命中区，不压暗。
   document.body.classList.add('drawer-open');
@@ -557,6 +570,7 @@ async function pickSession(server, sess) {
   showView('session');
   rememberLast({ serverId: server.id, sessionId: sess.id });
   noteViewed(server.id, sess.id);
+  activeSession = `${server.id}:${sess.id}`;
   const target = servers.find((s) => s.id === server.id) ?? { id: server.id, name: server.name };
   try {
     await connect(target);
@@ -663,6 +677,8 @@ function showView(name) {
   const settings = $('#settings');
   if (session) session.hidden = name !== 'session';
   if (settings) settings.hidden = name !== 'settings';
+  // 设置页自带「‹ 返回 / 设置 / +」那一条头，再叠一条 App 的「d DSH Pocket」就是两个标题打架
+  document.body.dataset.view = name;
   try { localStorage.setItem(VIEW_KEY, name); } catch (e) {}
 }
 
@@ -705,6 +721,7 @@ async function resumeLast() {
     await connect(server);
     await invoke('open_session', { id: server.id, sessionId: viewed.sessionId });
     rememberLast({ serverId: server.id, sessionId: viewed.sessionId });
+    activeSession = `${server.id}:${viewed.sessionId}`;
     return true;
   } catch (err) {
     // 记的会话可能已经被删或被归档：忘掉它，下次启动试更新的一条，别每次启动都失败一遍
@@ -1048,12 +1065,83 @@ async function showVersion() {
   const foot = $('#footVer');
   if (foot) {
     foot.textContent = v;
-    foot.onclick = (ev) => { ev.preventDefault(); void checkUpdate(true); };
+    // 点版本号当场给结论：以前只在页脚写一行「已是最新版本」，那行在设置页里，
+    // 从会话页抽屉点的人根本看不到，体感就是「点了没反应」。
+    foot.onclick = async (ev) => {
+      ev.preventDefault();
+      if (foot.dataset.busy === '1') return;
+      foot.dataset.busy = '1';
+      foot.textContent = '检查中…';
+      let verdict = '最新';
+      let tone = 'ok';
+      try {
+        const r = await checkUpdate(false);
+        if (r === 'latest') verdict = '已是最新';
+        else if (r === 'no-package') verdict = '暂无安装包';
+        else if (r === 'no-server') { verdict = '没配更新服务器'; tone = 'bad'; }
+        else if (r === 'error') { verdict = '检查失败'; tone = 'bad'; }
+        else verdict = '';
+      } finally {
+        foot.dataset.busy = '';
+      }
+      if (verdict) {
+        foot.textContent = verdict;
+        foot.classList.toggle('bad', tone === 'bad');
+      } else {
+        foot.textContent = v;
+      }
+      setTimeout(() => { foot.textContent = v; foot.classList.remove('bad'); }, 2600);
+    };
   }
 
   // 远程页有底栏按钮，本页（电脑列表 / 设置）没有——横屏被强制后，从这页
   // 也得能切回竖屏，否则用户会被困在横屏。原生桥只在 Android 注入，其余端隐藏。
   const bridge = window.PocketOrientation;
+  // 任务通知：开的是「当前这台电脑」插件里的开关。没有正在用的电脑时整行隐藏，
+  // 免得用户以为点了能关掉所有机器的通知。
+  const notifyRow = $('#notifyRow');
+  const notifyBtn = $('#notifyBtn');
+  if (notifyRow && notifyBtn) {
+    const target = () => {
+      const viewed = lastViewed();
+      const servers = Array.isArray(sessionsData.servers) ? sessionsData.servers : [];
+      if (viewed) {
+        const hit = servers.find((s) => s.id === viewed.serverId);
+        if (hit) return hit;
+      }
+      return servers.find((s) => s.online) || null;
+    };
+    const paint = () => {
+      const server = target();
+      if (!server) { notifyRow.hidden = true; return; }
+      notifyRow.hidden = false;
+      const who = $('#notifyWho');
+      if (who) who.textContent = server.name || server.id;
+      const on = server.notify !== false;
+      notifyBtn.setAttribute('aria-checked', on ? 'true' : 'false');
+      notifyBtn.dataset.on = on ? '1' : '0';
+      notifyBtn.disabled = !server.online;
+      notifyBtn.title = server.online ? '' : '这台电脑现在连不上';
+    };
+    paint();
+    window.__pocketPaintNotify = paint;
+    notifyBtn.onclick = async () => {
+      const server = target();
+      if (!server || notifyBtn.disabled) return;
+      const next = server.notify === false;
+      notifyBtn.disabled = true;
+      try {
+        const actual = await invoke('notify_set', { id: server.id, on: next });
+        server.notify = actual !== false;
+      } catch (err) {
+        setNote(`改不了通知：${err}`, true);
+      } finally {
+        notifyBtn.disabled = !server.online;
+        paint();
+      }
+    };
+  }
+
   const ob = $('#orientBtn');
   if (bridge && ob) {
     const sync = () => {
@@ -1170,6 +1258,8 @@ if (window.__TAURI__?.event) {
   window.__TAURI__.event.listen('pocket://sessions', (e) => {
     sessionsData = e.payload ?? sessionsData;
     if ($('#drawer') && !$('#drawer').hidden) renderDrawer();
+    // 设置页的通知开关跟着刷新：另一台机器连上/断开、手动切过开关都要即时反应。
+    window.__pocketPaintNotify?.();
   });
 }
 
@@ -1189,7 +1279,6 @@ $('#sessionResume')?.addEventListener('click', () => { void resumeLast(); });
 $('#settingsBack')?.addEventListener('click', closeSettings);
 $('#drawerSettings')?.addEventListener('click', openSettings);
 $('#footDrawer')?.addEventListener('click', toggleDrawer);
-$('#drawerClose')?.addEventListener('click', closeDrawer);
 $('#drawerMask')?.addEventListener('click', closeDrawer);
 $('#drawerRefresh')?.addEventListener('click', () => {
   invoke('sessions_refresh').then((payload) => {

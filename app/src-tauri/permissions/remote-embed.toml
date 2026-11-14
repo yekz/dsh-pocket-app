@@ -17,6 +17,7 @@ commands.allow = [
   "split_resize",
   "probe_now",
   "sessions_refresh",
+  "notify_set",
   "open_session",
   "set_lan_capable",
   "notify_network_changed",

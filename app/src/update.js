@@ -121,7 +121,11 @@ export async function downloadAndInstall(info) {
 let onUpdate = null;
 export function setUpdHandler(fn) { onUpdate = fn; }
 
-/** manual=true 时无论结果如何都给反馈；自动检查只在有更新时打扰用户。 */
+/**
+ * manual=true 时无论结果如何都给反馈；自动检查只在有更新时打扰用户。
+ * 返回 'latest' | 'no-package' | 'no-server' | 'update' | 'error'：
+ * 点抽屉底部版本号的人就在原地等结论，光写一条可能看不见的提示等于没反应。
+ */
 export async function checkUpdate(manual = false) {
   if (!currentVersion) {
     try { currentVersion = await invoke('app_version'); } catch { currentVersion = ''; }
@@ -131,7 +135,7 @@ export async function checkUpdate(manual = false) {
     const info = await fetchManifest();
     if (!info) {
       if (manual) quietNote('还没配置更新服务器', 'bad');
-      return;
+      return 'no-server';
     }
     if (cmp(info.latest, currentVersion) <= 0) {
       // 已是最新：收掉可能挂着的旧「下载」按钮（本分支防重复逻辑），
@@ -139,7 +143,7 @@ export async function checkUpdate(manual = false) {
       lastSeenVersion = '';
       if (updateBtn) { updateBtn.remove(); updateBtn = null; }
       if (manual) quietNote('已是最新版本', 'ok');
-      return;
+      return 'latest';
     }
     // 清单里没有本平台的包，就不该提示「有更新」——那只是别的平台发了版（上游 ebd5b32）。
     // 同样收掉旧按钮，避免上一次留下的下载按钮继续挂着。
@@ -147,14 +151,14 @@ export async function checkUpdate(manual = false) {
       lastSeenVersion = '';
       if (updateBtn) { updateBtn.remove(); updateBtn = null; }
       if (manual) quietNote(`新版本 ${info.latest} 暂时没有这台设备的安装包`, 'ok');
-      return;
+      return 'no-package';
     }
     // 自动检查命中更新：直接弹窗，比角落里一行字更难被错过。
-    if (onUpdate && (await onUpdate({ ...info, current: currentVersion }))) return;
+    if (onUpdate && (await onUpdate({ ...info, current: currentVersion }))) return 'update';
     note(`有新版本 ${info.latest}（当前 ${currentVersion}）${info.notes ? ` · ${info.notes}` : ''}`);
     // 同一版本只挂一颗按钮：改前每 10 分钟 append 一次，一天能堆几十上百颗。
     // 上游已把 !info.file 提前 return，这里不用再判一次。
-    if (lastSeenVersion === info.latest && updateBtn?.isConnected) return;
+    if (lastSeenVersion === info.latest && updateBtn?.isConnected) return 'update';
     lastSeenVersion = info.latest;
     if (updateBtn?.isConnected) updateBtn.remove();
     updateBtn = null;
@@ -170,7 +174,9 @@ export async function checkUpdate(manual = false) {
     }
   } catch (err) {
     if (manual) quietNote(`检查更新失败：${err}`, 'bad');
+    return 'error';
   }
+  return 'update';
 }
 
 export { currentVersion };

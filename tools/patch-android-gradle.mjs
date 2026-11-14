@@ -158,11 +158,18 @@ import android.app.PendingIntent
 import android.content.Intent
 import android.content.pm.ActivityInfo
 import android.content.pm.PackageManager
+import android.graphics.Color
 import android.os.Build
 import android.os.Bundle
 import android.provider.Settings
+import android.view.Gravity
+import android.view.MotionEvent
+import android.view.View
+import android.view.ViewGroup
 import android.webkit.JavascriptInterface
 import android.webkit.WebView
+import android.widget.FrameLayout
+import androidx.activity.OnBackPressedCallback
 import androidx.activity.enableEdgeToEdge
 import androidx.core.app.ActivityCompat
 import androidx.core.app.NotificationCompat
@@ -183,6 +190,14 @@ class MainActivity : TauriActivity() {
   private var webView: WebView? = null
   private var defaultUserAgent: String? = null
   private val notifyId = AtomicInteger(1000)
+  /** 抽屉开着的状态：返回键与左边缘接管条都要据此决定行为。 */
+  @Volatile private var drawerOpen = false
+  /** 左边缘那条透明接管条：系统手势区里的触摸根本到不了 WebView，只能原生先接。 */
+  private var edgeStrip: View? = null
+  private var edgeStartX = 0f
+  private var edgeStartY = 0f
+  private var edgeTracking = false
+  private var backHandler: OnBackPressedCallback? = null
 
   override fun onCreate(savedInstanceState: Bundle?) {
     enableEdgeToEdge()
@@ -242,6 +257,103 @@ class MainActivity : TauriActivity() {
     // showNotification 也不弹系统通知），页面侧那条腿在 App 里必然是哑的。
     // 注入脚本探测到这个桥时改走它，通知才有地方弹。
     view.addJavascriptInterface(NotifyBridge(), "PocketNotify")
+    // 抽屉开关状态由页面回报（window.PocketUI.setDrawerOpen）：
+    // 返回键要据此先收抽屉，左边缘接管条在抽屉打开时要让路。
+    view.addJavascriptInterface(UiBridge(), "PocketUI")
+    installBackHandler()
+    installEdgeStrip()
+  }
+
+  /**
+   * 返回键：抽屉开着就收抽屉，否则交回系统默认行为（退页面/退 App）。
+   */
+  private fun installBackHandler() {
+    if (backHandler != null) return
+    val cb = object : OnBackPressedCallback(true) {
+      override fun handleOnBackPressed() {
+        if (drawerOpen) {
+          drawerOpen = false
+          edgeStrip?.visibility = View.VISIBLE
+          webView?.evaluateJavascript("window.__pocketCloseDrawer && window.__pocketCloseDrawer()", null)
+          return
+        }
+        // 不是抽屉：关掉自己再派发，否则系统返回会被这个回调永久吞掉。
+        isEnabled = false
+        onBackPressedDispatcher.onBackPressed()
+        isEnabled = true
+      }
+    }
+    onBackPressedDispatcher.addCallback(this, cb)
+    backHandler = cb
+  }
+
+  /**
+   * 左边缘接管条：Android 的系统返回手势占据最左约 20dp，落在那一带的按下事件
+   * 被系统吃掉，页面里的 touchstart 永远收不到——这就是「屏幕中间能滑、贴边滑不动」。
+   * 做法是在窗口最上层铺一条窄的透明 View，先接住这一带的触摸：
+   * 横向拖动够长就开抽屉，纵向拖动直接放行。
+   */
+  private fun installEdgeStrip() {
+    val decor = window.decorView as? ViewGroup ?: return
+    val old = edgeStrip
+    if (old != null && old.parent === decor) {
+      old.visibility = if (drawerOpen) View.GONE else View.VISIBLE
+      return
+    }
+    if (old != null) (old.parent as? ViewGroup)?.removeView(old)
+    val width = (EDGE_STRIP_DP * resources.displayMetrics.density).toInt().coerceAtLeast(1)
+    val strip = View(this)
+    strip.setBackgroundColor(Color.TRANSPARENT)
+    strip.setOnTouchListener { _, ev -> handleEdgeTouch(ev) }
+    strip.visibility = if (drawerOpen) View.GONE else View.VISIBLE
+    decor.addView(
+      strip,
+      FrameLayout.LayoutParams(width, ViewGroup.LayoutParams.MATCH_PARENT, Gravity.START),
+    )
+    edgeStrip = strip
+  }
+
+  private fun handleEdgeTouch(ev: MotionEvent): Boolean {
+    when (ev.actionMasked) {
+      MotionEvent.ACTION_DOWN -> {
+        edgeStartX = ev.rawX
+        edgeStartY = ev.rawY
+        edgeTracking = true
+        return true
+      }
+      MotionEvent.ACTION_MOVE -> {
+        if (!edgeTracking) return true
+        val dx = ev.rawX - edgeStartX
+        val dy = ev.rawY - edgeStartY
+        val trigger = EDGE_OPEN_DP * resources.displayMetrics.density
+        if (dx > trigger && kotlin.math.abs(dx) > kotlin.math.abs(dy) * 1.5f) {
+          edgeTracking = false
+          openDrawerFromEdge()
+        } else if (kotlin.math.abs(dy) > trigger) {
+          // 明显是纵向手势：不再当抽屉用，交还给系统/页面去滚。
+          edgeTracking = false
+        }
+        return true
+      }
+      MotionEvent.ACTION_UP, MotionEvent.ACTION_CANCEL -> {
+        edgeTracking = false
+        return true
+      }
+    }
+    return false
+  }
+
+  private fun openDrawerFromEdge() {
+    webView?.evaluateJavascript("window.__pocketOpenDrawer && window.__pocketOpenDrawer()", null)
+  }
+
+  /** 页面回报抽屉开关：抽屉一开，边缘条就让路，否则它会挡住抽屉自己的左边缘。 */
+  inner class UiBridge {
+    @JavascriptInterface
+    fun setDrawerOpen(open: Boolean) {
+      drawerOpen = open
+      runOnUiThread { edgeStrip?.visibility = if (open) View.GONE else View.VISIBLE }
+    }
   }
 
   /** 深度优先找第一个 WebView（Tauri 的 RustWebView 继承自 android.webkit.WebView）。 */
@@ -471,6 +583,10 @@ class MainActivity : TauriActivity() {
   }
 
   private companion object {
+    // 系统返回手势占最左约 20dp，接管条要盖住它才收得到事件
+    const val EDGE_STRIP_DP = 20.0
+    // 横拖超过这个距离才算「要开抽屉」，比页面里的 32dp 略小：边缘更难划
+    const val EDGE_OPEN_DP = 24.0
     const val LOCAL_NETWORK_REQUEST = 4801
     const val NOTIFY_REQUEST = 4802
     const val PREFS = "dsh_pocket"
@@ -506,6 +622,11 @@ const proguard = `# dsh-pocket 横屏模式：保住 PocketOrientation 这个 JS
 }
 # dsh-pocket 任务通知：保住 PocketNotify 这个 JS 桥
 -keep class com.yekz.dshpocket.MainActivity$NotifyBridge {
+  public <init>(...);
+  @android.webkit.JavascriptInterface public <methods>;
+}
+# dsh-pocket 抽屉状态：保住 PocketUI 这个 JS 桥（返回键与边缘条靠它同步）
+-keep class com.yekz.dshpocket.MainActivity$UiBridge {
   public <init>(...);
   @android.webkit.JavascriptInterface public <methods>;
 }

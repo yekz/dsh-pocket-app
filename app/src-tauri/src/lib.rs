@@ -785,10 +785,30 @@ fn session_entry_json(
             .cloned()
             .unwrap_or_else(|| serde_json::json!([])),
     });
+    // 这台电脑是谁：platform 决定抽屉/顶栏画 mac 还是 win 图标，
+    // notify 是该机插件「任务通知」开关的当前值（设置页那一行直接用）。
+    if let Some(host) = snapshot.as_ref().and_then(|s| s.get("host")) {
+        if let Some(platform) = host.get("platform").and_then(|v| v.as_str()) {
+            entry["platform"] = serde_json::Value::String(platform.to_string());
+        }
+        if let Some(notify) = host.get("notifyEnabled").and_then(|v| v.as_bool()) {
+            entry["notify"] = serde_json::Value::Bool(notify);
+        }
+    }
     if let Some(err) = error {
         entry["error"] = serde_json::Value::String(err);
     }
     entry
+}
+
+/// 平台名归一：抽屉和顶栏只用这一套图标。
+fn platform_icon(platform: &str) -> &'static str {
+    match platform {
+        "darwin" => "mac",
+        "win32" => "win",
+        "linux" => "linux",
+        _ => "unknown",
+    }
 }
 
 /// 拉一台机器的快照（阻塞；调用方在后台线程里跑）。
@@ -995,6 +1015,78 @@ fn open_session(app: AppHandle, state: tauri::State<Shared>, id: String, session
 
     state.lock().unwrap().pending_session = Some((label, session_id));
     Ok(())
+}
+
+/// 设置页「任务通知」开关：改的是**那台电脑插件**里的 notifyEnabled（会话结束/等你回答
+/// 时由插件弹通知），不是 App 本地状态——通知本来就从页面里发出，本地存一份没有意义。
+/// 走插件的 RPC 通道（与浏览器设置页同一条），因此需要带 PIN。
+#[tauri::command]
+fn notify_set(
+    app: AppHandle,
+    state: tauri::State<Shared>,
+    id: String,
+    on: bool,
+) -> Result<bool, String> {
+    let (server, status) = {
+        let st = state.lock().unwrap();
+        let server = st
+            .servers
+            .iter()
+            .find(|s| s.id == id)
+            .cloned()
+            .ok_or_else(|| "电脑不存在".to_string())?;
+        (server, st.status.get(&id).cloned())
+    };
+    let (channel, base, pin) = sessions_candidates(&server, status.as_ref())
+        .into_iter()
+        .next()
+        .ok_or_else(|| "这台电脑还没填地址或密码".to_string())?;
+    let line = if channel == "lan" { "内网" } else { "公网" };
+    let url = format!(
+        "{}/dsh-pocket/notify.setEnabled?token={}",
+        base.trim_end_matches('/'),
+        urlencode(pin.trim())
+    );
+    let body = serde_json::json!({
+        "rpcId": format!("pocket-app-{}", now_ms()),
+        "method": "notify.setEnabled",
+        "payload": { "on": on },
+    });
+    let res = build_probe_agent(SESSIONS_TIMEOUT_MS)
+        .post(&url)
+        .set("content-type", "application/json")
+        .send_string(&body.to_string())
+        .map_err(|e| format!("{line}线路不通：{}", why_failed(&e, SESSIONS_TIMEOUT_MS)))?;
+    let code = res.status();
+    if code >= 400 {
+        return Err(format!("{line}线路回了 {code}"));
+    }
+    let text = res.into_string().map_err(|e| format!("读回包失败：{e}"))?;
+    let value: serde_json::Value =
+        serde_json::from_str(&text).map_err(|_| "回包不是合法 JSON".to_string())?;
+    let enabled = value
+        .get("value")
+        .and_then(|v| v.get("notifyEnabled"))
+        .and_then(|v| v.as_bool())
+        .unwrap_or(on);
+    // 缓存里同步一份，抽屉/设置页不必等下一轮 10s 同步就能显示新状态。
+    let payload = {
+        let mut st = state.lock().unwrap();
+        if let Some(list) = st
+            .sessions_snapshot
+            .get_mut("servers")
+            .and_then(|v| v.as_array_mut())
+        {
+            for entry in list.iter_mut() {
+                if entry.get("id").and_then(|v| v.as_str()) == Some(id.as_str()) {
+                    entry["notify"] = serde_json::Value::Bool(enabled);
+                }
+            }
+        }
+        st.sessions_snapshot.clone()
+    };
+    let _ = app.emit("pocket://sessions", payload);
+    Ok(enabled)
 }
 
 /// 立刻聚合一次并广播：抽屉首次打开、用户点「刷新」时用，不必等下一轮。
@@ -2571,7 +2663,8 @@ fn initial_of(name: &str) -> String {
 /// 两条线各占一行，用户一眼能看出「现在走哪条、另一条通不通」，不用点开抽屉。
 fn meta_line(label: &str, ok: bool, ms: u64, tone: &str) -> String {
     let known = ok && ms > 0;
-    let text = if known { format!("{ms} ms") } else { "—".to_string() };
+    // 数值与单位之间不留空格：顶栏两行窄，`16ms` 才不挤下一行。
+    let text = if known { format!("{ms}ms") } else { "—".to_string() };
     let class = if known { tone } else { "off" };
     format!(
         "<span class=\"line {class}\"><span class=\"dot\"></span>{label} {text}</span>",
@@ -2645,6 +2738,20 @@ fn control_bar(
             "online": !used.is_empty(),
             "lanMs": st.as_ref().map(|x| if x.lan_ok { x.lan_ms } else { 0 }).unwrap_or(0),
             "wanMs": st.as_ref().map(|x| if x.wan_ok { x.wan_ms } else { 0 }).unwrap_or(0),
+            // 平台从这台机器的会话快照里来（插件带 process.platform）；没连上就没有，
+            // 图标退成通用显示器，不猜。
+            "platform": snapshot
+                .get("servers")
+                .and_then(|v| v.as_array())
+                .and_then(|list| {
+                    list.iter().find(|e| {
+                        e.get("id").and_then(|v| v.as_str()) == Some(s.id.as_str())
+                    })
+                })
+                .and_then(|e| e.get("platform"))
+                .and_then(|v| v.as_str())
+                .unwrap_or("")
+                .to_string(),
         }));
     }
 
@@ -2682,14 +2789,28 @@ stroke=\"currentColor\" stroke-width=\"1.7\" stroke-linecap=\"round\" stroke-lin
     // 用户要知道「现在看的是哪台电脑、内网和公网各多少」。不透明吸顶，避免内容透上来。
     let cur = servers.iter().find(|s| s.id == active_id);
     let st = status.get(active_id);
-    let lan = meta_line("内网", st.map(|s| s.lan_ok).unwrap_or(false), st.map(|s| s.lan_ms).unwrap_or(0), "lan");
-    let wan = meta_line("公网", st.map(|s| s.wan_ok).unwrap_or(false), st.map(|s| s.wan_ms).unwrap_or(0), "wan");
+    let lan = meta_line("内", st.map(|s| s.lan_ok).unwrap_or(false), st.map(|s| s.lan_ms).unwrap_or(0), "lan");
+    let wan = meta_line("公", st.map(|s| s.wan_ok).unwrap_or(false), st.map(|s| s.wan_ms).unwrap_or(0), "wan");
     // 标题位由脚本填当前会话标题（document.title 去掉产品名），拿不到才退回机器名。
+    // 标题左边放这台电脑的平台图标（mac 苹果 / win 四格）：首字母方块对多台机器
+    // 没有辨识度，而「现在看的是哪台」正是这行要回答的。平台取自会话快照。
+    let cur_platform = snapshot
+        .get("servers")
+        .and_then(|v| v.as_array())
+        .and_then(|list| {
+            list.iter().find(|e| {
+                e.get("id").and_then(|v| v.as_str()) == Some(active_id)
+            })
+        })
+        .and_then(|e| e.get("platform"))
+        .and_then(|v| v.as_str())
+        .map(platform_icon)
+        .unwrap_or("unknown");
     let top = format!(
-        "<span class=\"av\" title=\"{name}\">{initial}</span>\
+        "<span class=\"av {platform}\" title=\"{name}\" aria-label=\"{name}\"></span>\
 <span class=\"nm\" data-pd-title data-pd-fallback=\"{name}\">{name}</span>\
 <span class=\"meta\">{lan}{wan}</span>",
-        initial = esc_html(&initial_of(cur.map(|s| s.name.as_str()).unwrap_or(""))),
+        platform = cur_platform,
         name = esc_html(cur.map(|s| s.name.as_str()).unwrap_or("")),
         lan = lan,
         wan = wan,
@@ -3065,12 +3186,24 @@ html[data-pocket-split="1"] body{padding-bottom:34px !important}
 const REMOTE_FACADE_CSS: &str = r#"
 /* ---------- 远程页 App 立面：顶部标题行 + 工作区抽屉 ---------- */
 /* 标题行只留必要的一点点顶部留白：安全区再减 10px，剩下的刚好压住状态栏文字。 */
-html{--pocket-top-h:calc(44px + max(0px, env(safe-area-inset-top,0px) - 10px))}
+/* 字体只在这里定义一次：注入到远程页，宿主没有 App 的变量，必须自带。
+   与本地页同一套（衬线标题 / 中性无衬线正文 / 等宽数字）。 */
+html{--pd-serif:"Tiempos Text","Copernicus","New York","Iowan Old Style","Source Serif 4","Songti SC",Georgia,serif;
+  --pd-sans:"Styrene B","Inter",-apple-system,BlinkMacSystemFont,"SF Pro Text","PingFang SC","Segoe UI",system-ui,sans-serif;
+  --pd-mono:"JetBrains Mono",ui-monospace,"SF Mono",Menlo,"Cascadia Mono",monospace;
+  --pocket-top-h:calc(44px + max(0px, env(safe-area-inset-top,0px) - 10px))}
 #__pocket_top{position:fixed;top:0;left:0;right:0;z-index:2147483646;display:flex;align-items:center;gap:9px;height:var(--pocket-top-h);box-sizing:border-box;padding:max(0px, env(safe-area-inset-top,0px) - 10px) 14px 0;background:var(--bar-solid);border-bottom:1px solid var(--bar-line);color:var(--bar-ink);font:12px/1.3 -apple-system,BlinkMacSystemFont,"Segoe UI",system-ui,sans-serif}
-#__pocket_top .av{flex:0 0 auto;width:26px;height:26px;border-radius:8px;display:grid;place-items:center;background:var(--bar-clay);color:#fff;font:600 12px/1 "Songti SC",Georgia,serif}
-#__pocket_top .nm{flex:0 1 auto;min-width:0;overflow:hidden;text-overflow:ellipsis;white-space:nowrap;font:600 14.5px/1.3 "Songti SC",Georgia,serif}
+/* 标题左边的平台图标：mac 苹果 / win 四格 / 未知显示器。mask + currentColor，
+   深浅主题与离线态都自动跟随，不再用首字母方块。 */
+#__pocket_top .av{flex:0 0 auto;width:20px;height:20px;background:currentColor;color:var(--bar-ink);
+  -webkit-mask-repeat:no-repeat;mask-repeat:no-repeat;-webkit-mask-position:center;mask-position:center;
+  -webkit-mask-size:contain;mask-size:contain}
+#__pocket_top .av.mac{-webkit-mask-image:url("data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 24 24'%3E%3Cpath fill='black' d='M12.152 6.896c-.948 0-2.415-1.078-3.96-1.04-2.04.027-3.91 1.183-4.961 3.014-2.117 3.675-.546 9.103 1.519 12.09 1.013 1.454 2.208 3.09 3.792 3.039 1.52-.065 2.09-.987 3.935-.987 1.831 0 2.35.987 3.96.948 1.637-.026 2.676-1.48 3.676-2.948 1.156-1.688 1.636-3.325 1.662-3.415-.039-.013-3.182-1.221-3.22-4.857-.026-3.04 2.48-4.494 2.597-4.559-1.429-2.09-3.623-2.324-4.39-2.376-2-.156-3.675 1.09-4.61 1.09zM15.53 3.83c.843-1.012 1.4-2.427 1.245-3.83-1.207.052-2.662.805-3.532 1.818-.78.896-1.454 2.338-1.273 3.714 1.338.104 2.715-.688 3.559-1.701'/%3E%3C/svg%3E");mask-image:url("data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 24 24'%3E%3Cpath fill='black' d='M12.152 6.896c-.948 0-2.415-1.078-3.96-1.04-2.04.027-3.91 1.183-4.961 3.014-2.117 3.675-.546 9.103 1.519 12.09 1.013 1.454 2.208 3.09 3.792 3.039 1.52-.065 2.09-.987 3.935-.987 1.831 0 2.35.987 3.96.948 1.637-.026 2.676-1.48 3.676-2.948 1.156-1.688 1.636-3.325 1.662-3.415-.039-.013-3.182-1.221-3.22-4.857-.026-3.04 2.48-4.494 2.597-4.559-1.429-2.09-3.623-2.324-4.39-2.376-2-.156-3.675 1.09-4.61 1.09zM15.53 3.83c.843-1.012 1.4-2.427 1.245-3.83-1.207.052-2.662.805-3.532 1.818-.78.896-1.454 2.338-1.273 3.714 1.338.104 2.715-.688 3.559-1.701'/%3E%3C/svg%3E")}
+#__pocket_top .av.win{-webkit-mask-image:url("data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 24 24'%3E%3Cpath fill='black' d='M0 3.449L9.75 2.1v9.451H0m10.949-9.602L24 0v11.4H10.949M0 12.6h9.75v9.451L0 20.699M10.949 12.6H24V24l-12.9-1.801'/%3E%3C/svg%3E");mask-image:url("data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 24 24'%3E%3Cpath fill='black' d='M0 3.449L9.75 2.1v9.451H0m10.949-9.602L24 0v11.4H10.949M0 12.6h9.75v9.451L0 20.699M10.949 12.6H24V24l-12.9-1.801'/%3E%3C/svg%3E")}
+#__pocket_top .av.linux,#__pocket_top .av.unknown{border:1.5px solid currentColor;border-radius:3px;height:14px;background:none}
+#__pocket_top .nm{flex:0 1 auto;min-width:0;overflow:hidden;text-overflow:ellipsis;white-space:nowrap;font:600 14.5px/1.3 var(--pd-serif)}
 /* 内网/公网各一行，右对齐：两条线的延迟同时可见，不用点开抽屉才知道另一条通不通 */
-#__pocket_top .meta{flex:0 0 auto;margin-left:auto;display:flex;flex-direction:column;align-items:flex-end;gap:1px;font:10.5px/1.25 ui-monospace,SFMono-Regular,Menlo,monospace;color:var(--bar-dim)}
+#__pocket_top .meta{flex:0 0 auto;margin-left:auto;display:flex;flex-direction:column;align-items:flex-end;gap:0;font:9.5px/1.12 var(--pd-mono);color:var(--bar-dim)}
 #__pocket_top .meta .line{display:flex;align-items:center;gap:4px;white-space:nowrap}
 #__pocket_top .meta .dot{width:5px;height:5px;border-radius:50%;background:currentColor}
 #__pocket_top .meta .line.lan{color:var(--bar-lan)}
@@ -3097,21 +3230,27 @@ html.pd-open body > *{transform:translateX(var(--pd-w))}
 html.pd-open #__pocket_bar,html.pd-open #__pocket_top{width:calc(100% - var(--pd-w));transition:transform .2s ease,width .2s ease;transform:translateX(var(--pd-w))}
 /* 抽屉打开时页面本身不再左右滑，避免 iOS 上跟手势抢（DSH 的横向滚动容器不受影响） */
 html.pd-open,html.pd-open body{overflow-x:hidden}
-.pd-head{display:flex;align-items:center;gap:2px;padding:10px 8px 8px 14px;border-bottom:1px solid var(--bar-line)}
-.pd-head h2{margin:0;font:600 14px/1.4 "Songti SC",Georgia,serif}
-.pd-gap{flex:1 1 auto}
-.pd-link{border:0;background:none;padding:6px 8px;border-radius:8px;color:var(--bar-dim);font:12px/1.4 inherit;cursor:pointer;-webkit-tap-highlight-color:transparent}
-.pd-link:active{background:var(--bar-wash);color:var(--bar-clay)}
-.pd-body{flex:1 1 auto;min-height:0;overflow-y:auto;padding:2px 0 16px}
-.pd-m{display:flex;align-items:center;gap:8px;padding:12px 14px 8px}
-.pd-m .mt{flex:0 1 auto;min-width:0;overflow:hidden;text-overflow:ellipsis;white-space:nowrap;font:600 13.5px/1.3 "Songti SC",Georgia,serif}
-.pd-m .mm{flex:0 0 auto;margin-left:auto;display:flex;flex-direction:column;align-items:flex-end;gap:1px;font:11px/1.3 ui-monospace,SFMono-Regular,Menlo,monospace;color:var(--bar-dim)}
-.pd-m .ln{display:flex;align-items:center;gap:4px;white-space:nowrap}
-.pd-m .ln .dot{width:5px;height:5px}
+.pd-body{flex:1 1 auto;min-height:0;overflow-y:auto;padding:calc(6px + env(safe-area-inset-top,0px)) 0 16px}
+.pd-m{display:flex;align-items:center;gap:8px;flex-wrap:wrap;padding:12px 14px 6px}
+.pd-m .mt{flex:1 1 auto;min-width:0;overflow:hidden;text-overflow:ellipsis;white-space:nowrap;font:600 13.5px/1.3 var(--pd-serif)}
+/* 线路延迟占满整行、两条各一行：标签贴左、数值贴右，形成两列，扫读时不用来回找 */
+/* 机器图标（远程页抽屉）：与本地页同一套形状，mask + currentColor 跟随深浅主题 */
+.pd-m .pf{width:14px;height:14px;flex:0 0 auto;background:currentColor;color:var(--bar-dim);
+  -webkit-mask-repeat:no-repeat;mask-repeat:no-repeat;-webkit-mask-position:center;mask-position:center;
+  -webkit-mask-size:contain;mask-size:contain}
+.pd-m .pf.mac{-webkit-mask-image:url("data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 24 24'%3E%3Cpath fill='black' d='M12.152 6.896c-.948 0-2.415-1.078-3.96-1.04-2.04.027-3.91 1.183-4.961 3.014-2.117 3.675-.546 9.103 1.519 12.09 1.013 1.454 2.208 3.09 3.792 3.039 1.52-.065 2.09-.987 3.935-.987 1.831 0 2.35.987 3.96.948 1.637-.026 2.676-1.48 3.676-2.948 1.156-1.688 1.636-3.325 1.662-3.415-.039-.013-3.182-1.221-3.22-4.857-.026-3.04 2.48-4.494 2.597-4.559-1.429-2.09-3.623-2.324-4.39-2.376-2-.156-3.675 1.09-4.61 1.09zM15.53 3.83c.843-1.012 1.4-2.427 1.245-3.83-1.207.052-2.662.805-3.532 1.818-.78.896-1.454 2.338-1.273 3.714 1.338.104 2.715-.688 3.559-1.701'/%3E%3C/svg%3E");mask-image:url("data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 24 24'%3E%3Cpath fill='black' d='M12.152 6.896c-.948 0-2.415-1.078-3.96-1.04-2.04.027-3.91 1.183-4.961 3.014-2.117 3.675-.546 9.103 1.519 12.09 1.013 1.454 2.208 3.09 3.792 3.039 1.52-.065 2.09-.987 3.935-.987 1.831 0 2.35.987 3.96.948 1.637-.026 2.676-1.48 3.676-2.948 1.156-1.688 1.636-3.325 1.662-3.415-.039-.013-3.182-1.221-3.22-4.857-.026-3.04 2.48-4.494 2.597-4.559-1.429-2.09-3.623-2.324-4.39-2.376-2-.156-3.675 1.09-4.61 1.09zM15.53 3.83c.843-1.012 1.4-2.427 1.245-3.83-1.207.052-2.662.805-3.532 1.818-.78.896-1.454 2.338-1.273 3.714 1.338.104 2.715-.688 3.559-1.701'/%3E%3C/svg%3E")}
+.pd-m .pf.win{-webkit-mask-image:url("data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 24 24'%3E%3Cpath fill='black' d='M0 3.449L9.75 2.1v9.451H0m10.949-9.602L24 0v11.4H10.949M0 12.6h9.75v9.451L0 20.699M10.949 12.6H24V24l-12.9-1.801'/%3E%3C/svg%3E");mask-image:url("data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 24 24'%3E%3Cpath fill='black' d='M0 3.449L9.75 2.1v9.451H0m10.949-9.602L24 0v11.4H10.949M0 12.6h9.75v9.451L0 20.699M10.949 12.6H24V24l-12.9-1.801'/%3E%3C/svg%3E")}
+.pd-m .pf.linux,.pd-m .pf.unknown{border:1.3px solid currentColor;border-radius:2px;height:10px;background:none}
+.pd-m .mm{flex:0 0 auto;margin-left:auto;display:flex;flex-direction:column;align-items:flex-end;gap:0;font:10px/1.15 var(--pd-mono);color:var(--bar-dim)}
+.pd-m .ln{display:flex;align-items:baseline;gap:4px;white-space:nowrap}
+.pd-m .ln .k{flex:0 0 auto}
+.pd-m .ln .v{margin-left:auto;flex:0 0 auto;font-variant-numeric:tabular-nums}
+.pd-m .ln .dot{width:5px;height:5px;border-radius:50%;background:var(--bar-dim);flex:0 0 auto}
+/* 颜色只给 5px 圆点：11px 等宽字整行上色会读成告警 */
 .pd-m .ln.lan .dot{background:var(--bar-lan)}
 .pd-m .ln.wan .dot{background:var(--bar-wan)}
-.pd-m .ln.off{color:var(--bar-off)}
 .pd-m .ln.off .dot{background:var(--bar-off)}
+.pd-m .ln.off .v{color:var(--bar-off)}
 /* 一台电脑一组：组之间一条细线，工作区与会话缩进，层级一眼可读。 */
 .pd-g{border-bottom:1px solid var(--bar-line);padding-bottom:6px}
 .pd-g:last-child{border-bottom:0}
@@ -3119,12 +3258,15 @@ html.pd-open,html.pd-open body{overflow-x:hidden}
 .pd-g .pd-s{padding-left:44px}
 .pd-ws{display:flex;align-items:center;gap:8px;margin:14px 0 2px;padding:0 14px 0 12px;font:500 12.5px/1.5 inherit;color:var(--bar-dim);white-space:nowrap}
 .pd-ws .name{flex:1 1 auto;min-width:0;overflow:hidden;text-overflow:ellipsis}
-.pd-ws .n{flex:0 0 auto;font:11px/1.5 ui-monospace,SFMono-Regular,Menlo,monospace;color:var(--bar-dim)}
+.pd-ws .n{flex:0 0 auto;font:11px/1.5 var(--pd-mono);color:var(--bar-dim)}
 .pd-s{display:flex;align-items:center;gap:8px;width:100%;border:0;background:none;text-align:left;padding:7px 14px 7px 20px;color:var(--bar-dim);font:13px/1.5 inherit;cursor:pointer;-webkit-tap-highlight-color:transparent}
 .pd-s:active{background:var(--bar-current)}
+/* 当前打开的那条会话：一层淡底色，和「进行中」的圆点是两回事——一个是你在哪，一个是它在跑 */
+.pd-s.cur{background:var(--bar-wash)}
+.pd-s.cur .t{color:var(--bar-clay)}
 .pd-s .t{flex:1 1 auto;min-width:0;overflow:hidden;text-overflow:ellipsis;white-space:nowrap;color:var(--bar-ink);font-size:13px}
 .pd-s .live{flex:0 0 auto;width:6px;height:6px;border-radius:50%;background:var(--bar-clay)}
-.pd-s .m{flex:0 0 auto;font:11px/1.4 ui-monospace,SFMono-Regular,Menlo,monospace;color:var(--bar-dim);font-variant-numeric:tabular-nums}
+.pd-s .m{flex:0 0 auto;font:11px/1.4 var(--pd-mono);color:var(--bar-dim);font-variant-numeric:tabular-nums}
 .pd-empty{padding:18px 14px;color:var(--bar-dim);font-size:12.5px}
 /* 电脑列表：一行一台，当前那台用陶土色名字 + 线路圆点标色 */
 a.pd-m{color:inherit;text-decoration:none}
@@ -3132,9 +3274,10 @@ a.pd-m{color:inherit;text-decoration:none}
 .pd-m.cur .mt{color:var(--bar-clay)}
 .pd-m .dot.off{background:var(--bar-off)}
 /* 抽屉底部两个入口固定贴底：会话列表再长也挤不走 */
-.pd-foot-ver{flex:0 0 auto;display:inline-flex;align-items:center;padding:8px 6px;color:var(--bar-dim);font:12px/1.2 ui-monospace,SFMono-Regular,Menlo,monospace;text-decoration:none;font-variant-numeric:tabular-nums}
+.pd-foot-ver{flex:0 0 auto;display:inline-flex;align-items:center;padding:8px 6px;color:var(--bar-dim);font:12px/1.2 var(--pd-mono);text-decoration:none;font-variant-numeric:tabular-nums}
 .pd-foot-ver:active{color:var(--bar-clay)}
-.pd-foot{display:flex;align-items:center;justify-content:space-between;padding:10px 12px calc(10px + env(safe-area-inset-bottom,0px));border-top:1px solid var(--bar-line)}
+.pd-foot{display:flex;align-items:center;gap:2px;padding:10px 12px calc(10px + env(safe-area-inset-bottom,0px));border-top:1px solid var(--bar-line)}
+.pd-foot-ver{margin-right:auto}
 .pd-foot-btn{width:38px;height:38px;display:flex;align-items:center;justify-content:center;border-radius:10px;color:var(--bar-ink);text-decoration:none;-webkit-tap-highlight-color:transparent}
 .pd-foot-btn svg{width:19px;height:19px}
 .pd-foot-btn:active{color:var(--bar-clay)}
@@ -3163,14 +3306,22 @@ const REMOTE_FACADE_JS: &str = r#"
   // 底部只有一颗齿轮：设置是导航链接，不是命令——壳能拦自定义协议/认出 app 页的查询串，
   // 远程页拿不到 App 的内部状态，所以「跳转」这件事只能交给壳。
   // 添加电脑不在这里：那是设置页里的动作，抽屉只负责切换与跳转。
-  drawer.innerHTML = '<div class="pd-head"><h2>工作区</h2><span class="pd-gap"></span>'
-    + '<button type="button" class="pd-link" data-pd="refresh">刷新</button>'
-    + '<button type="button" class="pd-link" data-pd="close">关闭</button></div>'
-    + '<div class="pd-body"></div>'
+  // 抽屉不设标题栏：列表本身就是内容，「工作区 / 刷新 / 关闭」那条既占高度又和下面的机器行重复。
+  // 刷新收到底部图标组里，关闭靠点正文、左缘右滑回、Android 返回键。
+  drawer.innerHTML = '<div class="pd-body"></div>'
     + '<div class="pd-foot">'
     + '<a class="pd-foot-ver" data-pd="update" href="__APP_UPDATE__" aria-label="检查更新" title="检查更新">__APP_VERSION__</a>'
+    + '<button type="button" class="pd-foot-btn" data-pd="refresh" aria-label="刷新" title="刷新">'
+    + '<svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" aria-hidden="true">'
+    + '<path d="M20 11a8 8 0 1 0-2.3 5.7"/><path d="M20 5v6h-6"/>'
+    + '</svg>'
+    + '</button>'
     + '<a class="pd-foot-btn" data-pd="settings" href="__APP_SETTINGS__" aria-label="设置" title="设置">'
-    + '<svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.7" stroke-linecap="round" aria-hidden="true"><circle cx="12" cy="12" r="3.2"/><path d="M19.4 15a1.7 1.7 0 0 0 .3 1.9l.1.1a2 2 0 1 1-2.8 2.8l-.1-.1a1.7 1.7 0 0 0-2.9 1.2 2 2 0 1 1-4 0 1.7 1.7 0 0 0-2.9-1.2l-.1.1a2 2 0 1 1-2.8-2.8l.1-.1A1.7 1.7 0 0 0 4.6 15a2 2 0 1 1 0-4 1.7 1.7 0 0 0 1.2-2.9l-.1-.1a2 2 0 1 1 2.8-2.8l.1.1A1.7 1.7 0 0 0 11.5 4a2 2 0 1 1 4 0 1.7 1.7 0 0 0 2.9 1.2l.1-.1a2 2 0 1 1 2.8 2.8l-.1.1A1.7 1.7 0 0 0 19.4 11a2 2 0 1 1 0 4Z"/></svg>'
+    // 滑杆图标而不是齿轮：19px 下齿轮的齿太小，栅格化后糊成一团；三条横线加两个滑钮在小尺寸最清楚。
+    + '<svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" aria-hidden="true">'
+    + '<path d="M4 8h7"/><path d="M17 8h3"/><circle cx="14" cy="8" r="2.1"/>'
+    + '<path d="M4 16h3"/><path d="M13 16h7"/><circle cx="10" cy="16" r="2.1"/>'
+    + '</svg>'
     + '</a>'
     + '</div>';
   document.documentElement.appendChild(drawer);
@@ -3224,18 +3375,39 @@ const REMOTE_FACADE_JS: &str = r#"
     return m.href;
   }
 
+  function platformClass(platform) {
+    if (platform === 'darwin') return 'mac';
+    if (platform === 'win32') return 'win';
+    if (platform === 'linux') return 'linux';
+    return 'unknown';
+  }
+
   function lineEl(label, ms, tone) {
     var on = Number(ms) > 0;
     var row = text('span', 'ln ' + (on ? tone : 'off'));
     row.appendChild(text('span', 'dot'));
-    row.appendChild(document.createTextNode(label + ' ' + (on ? ms + ' ms' : '—')));
+    row.appendChild(text('span', 'k', label));
+    row.appendChild(text('span', 'v', on ? ms + ' ms' : '—'));
     return row;
   }
 
+  // 当前正在看的那条会话：地址栏的 session= 就是它，抽屉里给它一层底色。
+  function currentSessionId() {
+    var q = String(location.search || '').replace(/^\?/, '');
+    var parts = q ? q.split('&') : [];
+    for (var i = 0; i < parts.length; i++) {
+      var kv = parts[i].split('=');
+      if (kv[0] === 'session') return decodeURIComponent(kv.slice(1).join('=') || '');
+    }
+    return '';
+  }
+
   function sessionRow(m, s) {
-    var row = text('button', 'pd-s');
+    var row = text('button', 'pd-s' + (m.cur && s.id === currentSessionId() ? ' cur' : ''));
     row.type = 'button';
-    row.appendChild(text('span', 't', s.displayTitle || s.title || '未命名会话'));
+    // 没有标题的会话叫「新会话」：拿工作区名顶会让同一个目录下几条会话看起来一模一样。
+    var label = s.untitled ? '新会话' : (s.displayTitle || s.title || '未命名会话');
+    row.appendChild(text('span', 't', label));
     if (s.running) row.appendChild(text('span', 'live', ''));
     row.appendChild(text('span', 'm', rel(s.updatedAt)));
     row.addEventListener('click', function () {
@@ -3248,6 +3420,9 @@ const REMOTE_FACADE_JS: &str = r#"
 
   function render() {
     list.textContent = '';
+    // 重画后把滚动条拉回顶部：抽屉是复用的元素，滚到中途关掉再打开，
+    // 上次的位置会留着，第一台电脑的机器行就被推到看不见的地方。
+    list.scrollTop = 0;
     var byId = {};
     var snaps = (SNAPSHOT && SNAPSHOT.servers) || [];
     for (var i = 0; i < snaps.length; i++) byId[snaps[i].id] = snaps[i];
@@ -3267,10 +3442,11 @@ const REMOTE_FACADE_JS: &str = r#"
       } else {
         head = text('div', 'pd-m' + (m.cur ? ' cur' : ''));
       }
+      head.appendChild(text('span', 'pf ' + platformClass(m.platform)));
       head.appendChild(text('span', 'mt', m.name || m.id || ''));
       var meta = text('span', 'mm');
-      meta.appendChild(lineEl('内网', m.lanMs, 'lan'));
-      meta.appendChild(lineEl('公网', m.wanMs, 'wan'));
+      meta.appendChild(lineEl('内', m.lanMs, 'lan'));
+      meta.appendChild(lineEl('公', m.wanMs, 'wan'));
       head.appendChild(meta);
       group.appendChild(head);
 
@@ -3346,8 +3522,10 @@ const REMOTE_FACADE_JS: &str = r#"
     tellNative(false);
   }
 
-  // 原生返回手势按下时调它（名字是壳与页面之间的契约，别改）。
+  // 原生侧调这两个（名字是壳与页面之间的契约，别改）：
+  // 返回键关抽屉、左边缘那条透明接管条开抽屉——系统手势区里的触摸到不了页面。
   window.__pocketCloseDrawer = closeDrawer;
+  window.__pocketOpenDrawer = openDrawer;
 
   var btn = document.getElementById('__pocket_drawer_btn');
   if (btn) btn.addEventListener('click', function (ev) {
@@ -3500,7 +3678,7 @@ pub fn run() {
             split_layout,
             split_resize,
             probe_now,
-            sessions_refresh,
+            sessions_refresh, notify_set,
             open_session,
             set_lan_capable,
             notify_network_changed,
@@ -4229,8 +4407,8 @@ mod tests {
     /// 顶栏两条线路各写各的：通的那条给延迟，不通的写「—」，不许把没探测到的编成 0 ms。
     #[test]
     fn meta_line_writes_each_line_independently() {
-        let lan = meta_line("内网", true, 16, "lan");
-        assert!(lan.contains("内网 16 ms"), "通的内网写延迟：{lan}");
+        let lan = meta_line("内", true, 16, "lan");
+        assert!(lan.contains("内 16ms"), "通的内网写延迟：{lan}");
         assert!(lan.contains("line lan"), "内网用 lan 配色：{lan}");
 
         let wan_off = meta_line("公网", false, 0, "wan");
