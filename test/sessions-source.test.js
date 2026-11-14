@@ -61,3 +61,27 @@ test('归档与置顶集合直接读注册表（只读，不写）', () => {
   assert.equal(src.archivedIds(), archived);
   assert.equal(src.pinnedIds(), pinned);
 });
+
+// 真实宿主里这两个服务是**按需解析**的：插件 apply 时未必已经挂在 ctx 上，
+// 直接把 ctx.sessionController 抓进闭包会永远拿到 undefined（抽屉于是空白）。
+// 所以取数时必须走 ctx.get()，并且要兼容老宿主只有属性访问没有 get 的情况。
+test('服务按需从 ctx.get() 解析，而不是在 apply 时抓一次', async () => {
+  const services = new Map();
+  const ctx = { get: (name) => services.get(name) };
+  const src = hostSessionsSource(ctx);
+
+  assert.deepEqual(await src.listSummaries(new AbortController().signal), [], '还没挂服务时给空列表');
+
+  services.set('sessionController', { list: async () => ({ items: [{ sessionId: 'session-late' }] }) });
+  services.set('workspaceRegistry', {
+    list: () => [{ id: 'w1', title: 'dsh-pocket', path: '/tmp/dsh-pocket', status: async () => 'ok' }],
+    archivedSessionIds: new Set(['session-old']),
+    pinnedSessionIds: new Set(['session-late']),
+  });
+
+  const items = await src.listSummaries(new AbortController().signal);
+  assert.equal(items[0].sessionId, 'session-late', '服务晚于 apply 挂上时也要能取到');
+  assert.equal((await src.listWorkspaces())[0].title, 'dsh-pocket');
+  assert.deepEqual([...src.archivedIds()], ['session-old']);
+  assert.deepEqual([...src.pinnedIds()], ['session-late']);
+});
