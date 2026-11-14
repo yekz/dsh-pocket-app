@@ -1093,7 +1093,11 @@ async function showVersion() {
       let verdict = '最新';
       let tone = 'ok';
       try {
-        const r = await checkUpdate(false);
+        // 手动点版本号就是「我现在就要结果」：先清掉「稍后提醒」的记忆，
+        // 否则之前点过「稍后」会让这次检查只写一行字、不弹更新窗口，
+        // 体感就是「点版本号不会跳更新了」。
+        dismissed.clear();
+        const r = await checkUpdate(true);
         if (r === 'latest') verdict = '已是最新';
         else if (r === 'no-package') verdict = '暂无安装包';
         else if (r === 'no-server') { verdict = '没配更新服务器'; tone = 'bad'; }

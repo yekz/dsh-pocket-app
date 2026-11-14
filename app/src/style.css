@@ -508,7 +508,10 @@ body.drawer-open .page { transform: translateX(var(--drawer-w)); }
 .drawer-foot {
   display: flex; align-items: center; gap: 2px;
   margin-top: auto;
-  padding: 8px 10px calc(8px + env(safe-area-inset-bottom));
+  /* 与会话区底栏同高：40px + 底部安全区。用固定高度而不是 padding 撑，
+     两处底栏并排看才是一条线。 */
+  height: calc(40px + env(safe-area-inset-bottom));
+  padding: 0 10px;
   border-top: 1px solid var(--line);
   background: var(--surface);
   /* 版本号贴左、刷新与设置两颗图标贴右：用 margin-right:auto 把图标成组推过去，
@@ -518,7 +521,8 @@ body.drawer-open .page { transform: translateX(var(--drawer-w)); }
 /* 版本号兼「检查更新」入口：平时是一行淡字，有更新时由脚本加上 .has 变陶土色。 */
 .drawer-foot-ver {
   margin-right: auto;
-  border: 0; background: none; padding: 8px 6px;
+  border: 0; background: none; padding: 0 6px;
+  -webkit-appearance: none; appearance: none; box-shadow: none;
   color: var(--faint); font: 12px/1.2 var(--mono); font-variant-numeric: tabular-nums;
   border-radius: 8px; white-space: nowrap;
 }
@@ -529,6 +533,8 @@ body.drawer-open .page { transform: translateX(var(--drawer-w)); }
   display: inline-flex; align-items: center; justify-content: center; gap: 7px;
   padding: 9px 8px; border: 0; border-radius: 10px; background: none;
   background: transparent; color: var(--ink-2);
+  /* 浏览器默认给 <button> 画灰底和描边，这里全清掉：底栏三颗只留图形与文字。 */
+  -webkit-appearance: none; appearance: none; box-shadow: none;
   font: 500 13.5px/1.2 var(--sans);
   white-space: nowrap;
 }

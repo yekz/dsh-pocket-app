@@ -244,3 +244,11 @@ test('启动路径上用到的辅助函数必须是模块级，不能缩在别�
   assert.match(main, /^function platformClass\(platform\)/m, 'platformClass 必须在模块顶层定义');
   assert.doesNotMatch(main, /^ {2}function platformClass\(/m, '不能嵌在 renderDrawer 里');
 });
+
+test('点版本号：手动检查会清掉「稍后提醒」并当场弹更新窗口', () => {
+  // 「点版本号不会跳更新」的成因：之前点过「稍后提醒」会记住该版本，
+  // 之后手动点只写一行字不弹窗。手动点 = 现在就要结果，必须先清掉记忆。
+  assert.match(main, /dismissed\.clear\(\)/, '手动检查前清掉「稍后提醒」');
+  assert.match(main, /await checkUpdate\(true\)/, '版本号点击要按手动检查走');
+  assert.doesNotMatch(main, /foot\.onclick[\s\S]{0,400}checkUpdate\(false\)/, '版本号点击不能再用静默检查');
+});

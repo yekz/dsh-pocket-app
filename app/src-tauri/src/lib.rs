@@ -3139,7 +3139,9 @@ body{padding-bottom:calc(40px + env(safe-area-inset-bottom,0px)) !important;box-
 #__pocket_bar .pbl,#__pocket_bar .pbr{pointer-events:auto}
 #__pocket_bar .pbl{display:flex;align-items:center;gap:6px;flex:1 1 auto;min-width:0}
 #__pocket_bar .pbr{display:flex;align-items:center;gap:4px;flex:0 0 auto;position:relative;padding-left:8px}
-#__pocket_bar .pbr::before{content:"";position:absolute;left:0;top:50%;transform:translateY(-50%);width:1px;height:18px;background:var(--bar-line)}
+/* 底栏右侧原有一道竖分割线（.pbr::before）。44px 高的横条上它只是噪音：
+   左边那组是导航、右边那组是工具，靠间距与图标形状已经分得开，去掉更干净。 */
+#__pocket_bar .pbr::before{display:none}
 
 
 /* 工具键：无边框、圆形热区，按下只有一层极淡的陶土色 */
@@ -3217,18 +3219,18 @@ html{--pd-serif:"Tiempos Text","Copernicus","New York","Iowan Old Style","Source
 #__pocket_top{position:fixed;top:0;left:0;right:0;z-index:2147483646;display:flex;align-items:center;gap:9px;height:var(--pocket-top-h);box-sizing:border-box;padding:max(0px, env(safe-area-inset-top,0px) - 10px) 14px 0;background:var(--bar-solid);border-bottom:1px solid var(--bar-line);color:var(--bar-ink);font:12px/1.3 -apple-system,BlinkMacSystemFont,"Segoe UI",system-ui,sans-serif}
 /* 标题左边的平台图标：mac 苹果 / win 四格 / 未知显示器。mask + currentColor，
    深浅主题与离线态都自动跟随，不再用首字母方块。 */
-#__pocket_top .av{flex:0 0 auto;width:20px;height:20px;background:currentColor;color:var(--bar-ink);
+#__pocket_top .av{flex:0 0 auto;align-self:center;width:20px;height:20px;background:currentColor;color:var(--bar-ink);
   -webkit-mask-repeat:no-repeat;mask-repeat:no-repeat;-webkit-mask-position:center;mask-position:center;
   -webkit-mask-size:contain;mask-size:contain}
 #__pocket_top .av.mac{-webkit-mask-image:url("data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 24 24'%3E%3Cpath fill='black' d='M12.152 6.896c-.948 0-2.415-1.078-3.96-1.04-2.04.027-3.91 1.183-4.961 3.014-2.117 3.675-.546 9.103 1.519 12.09 1.013 1.454 2.208 3.09 3.792 3.039 1.52-.065 2.09-.987 3.935-.987 1.831 0 2.35.987 3.96.948 1.637-.026 2.676-1.48 3.676-2.948 1.156-1.688 1.636-3.325 1.662-3.415-.039-.013-3.182-1.221-3.22-4.857-.026-3.04 2.48-4.494 2.597-4.559-1.429-2.09-3.623-2.324-4.39-2.376-2-.156-3.675 1.09-4.61 1.09zM15.53 3.83c.843-1.012 1.4-2.427 1.245-3.83-1.207.052-2.662.805-3.532 1.818-.78.896-1.454 2.338-1.273 3.714 1.338.104 2.715-.688 3.559-1.701'/%3E%3C/svg%3E");mask-image:url("data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 24 24'%3E%3Cpath fill='black' d='M12.152 6.896c-.948 0-2.415-1.078-3.96-1.04-2.04.027-3.91 1.183-4.961 3.014-2.117 3.675-.546 9.103 1.519 12.09 1.013 1.454 2.208 3.09 3.792 3.039 1.52-.065 2.09-.987 3.935-.987 1.831 0 2.35.987 3.96.948 1.637-.026 2.676-1.48 3.676-2.948 1.156-1.688 1.636-3.325 1.662-3.415-.039-.013-3.182-1.221-3.22-4.857-.026-3.04 2.48-4.494 2.597-4.559-1.429-2.09-3.623-2.324-4.39-2.376-2-.156-3.675 1.09-4.61 1.09zM15.53 3.83c.843-1.012 1.4-2.427 1.245-3.83-1.207.052-2.662.805-3.532 1.818-.78.896-1.454 2.338-1.273 3.714 1.338.104 2.715-.688 3.559-1.701'/%3E%3C/svg%3E")}
 #__pocket_top .av.win{-webkit-mask-image:url("data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 24 24'%3E%3Cpath fill='black' d='M0 3.449L9.75 2.1v9.451H0m10.949-9.602L24 0v11.4H10.949M0 12.6h9.75v9.451L0 20.699M10.949 12.6H24V24l-12.9-1.801'/%3E%3C/svg%3E");mask-image:url("data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 24 24'%3E%3Cpath fill='black' d='M0 3.449L9.75 2.1v9.451H0m10.949-9.602L24 0v11.4H10.949M0 12.6h9.75v9.451L0 20.699M10.949 12.6H24V24l-12.9-1.801'/%3E%3C/svg%3E")}
 #__pocket_top .av.linux,#__pocket_top .av.unknown{border:1.5px solid currentColor;border-radius:3px;height:14px;background:none}
-#__pocket_top .nm{flex:0 1 auto;min-width:0;overflow:hidden;text-overflow:ellipsis;white-space:nowrap;font:600 14.5px/1.3 var(--pd-serif)}
+#__pocket_top .nm{flex:0 1 auto;min-width:0;align-self:center;overflow:hidden;text-overflow:ellipsis;white-space:nowrap;font:600 14.5px/1.15 var(--pd-serif)}
 /* 内网/公网各一行，右对齐：两条线的延迟同时可见，不用点开抽屉才知道另一条通不通 */
-#__pocket_top .meta{display:grid;grid-template-columns:max-content max-content;column-gap:6px;row-gap:0;justify-content:end;align-items:baseline;font:9.5px/1.12 var(--pd-mono);color:var(--bar-dim);flex:0 0 auto;margin-left:auto}
+#__pocket_top .meta{display:grid;grid-template-columns:max-content max-content;column-gap:6px;row-gap:0;justify-content:end;align-items:center;align-self:center;font:9.5px/1.12 var(--pd-mono);color:var(--bar-dim);flex:0 0 auto;margin-left:auto}
 #__pocket_top .meta .line{display:contents}
-#__pocket_top .meta .line .v{justify-self:end;text-align:right}
-#__pocket_top .meta .line .k{display:inline-flex;align-items:center;gap:3px}
+#__pocket_top .meta .line .v{justify-self:end;text-align:right;line-height:1;align-self:center}
+#__pocket_top .meta .line .k{display:inline-flex;align-items:center;gap:3px;line-height:1}
 #__pocket_top .meta .dot{width:5px;height:5px;border-radius:50%;background:currentColor}
 #__pocket_top .meta .line.lan{color:var(--bar-lan)}
 #__pocket_top .meta .line.wan{color:var(--bar-wan)}
@@ -3254,7 +3256,7 @@ html.pd-open body > *{transform:translateX(var(--pd-w))}
 html.pd-open #__pocket_bar,html.pd-open #__pocket_top{width:calc(100% - var(--pd-w));transition:transform .2s ease,width .2s ease;transform:translateX(var(--pd-w))}
 /* 抽屉打开时页面本身不再左右滑，避免 iOS 上跟手势抢（DSH 的横向滚动容器不受影响） */
 html.pd-open,html.pd-open body{overflow-x:hidden}
-.pd-body{flex:1 1 auto;min-height:0;overflow-y:auto;padding:calc(6px + env(safe-area-inset-top,0px)) 0 16px}
+.pd-body{flex:1 1 auto;min-height:0;overflow-y:auto;padding:4px 0 12px}
 .pd-m{display:flex;align-items:center;gap:8px;flex-wrap:wrap;padding:12px 14px 6px}
 .pd-m .mt{flex:1 1 auto;min-width:0;overflow:hidden;text-overflow:ellipsis;white-space:nowrap;font:600 13.5px/1.3 var(--pd-serif)}
 /* 线路延迟占满整行、两条各一行：标签贴左、数值贴右，形成两列，扫读时不用来回找 */
@@ -3300,11 +3302,11 @@ a.pd-m{color:inherit;text-decoration:none}
 .pd-m.cur .mt{color:var(--bar-clay)}
 .pd-m .dot.off{background:var(--bar-off)}
 /* 抽屉底部两个入口固定贴底：会话列表再长也挤不走 */
-.pd-foot-ver{flex:0 0 auto;display:inline-flex;align-items:center;padding:8px 6px;color:var(--bar-dim);font:12px/1.2 var(--pd-mono);text-decoration:none;font-variant-numeric:tabular-nums}
+.pd-foot-ver{flex:0 0 auto;display:inline-flex;align-items:center;padding:0 6px;color:var(--bar-dim);font:12px/1.2 var(--pd-mono);text-decoration:none;font-variant-numeric:tabular-nums}
 .pd-foot-ver:active{color:var(--bar-clay)}
-.pd-foot{display:flex;align-items:center;gap:2px;padding:10px 12px calc(10px + env(safe-area-inset-bottom,0px));border-top:1px solid var(--bar-line)}
+.pd-foot{display:flex;align-items:center;gap:2px;height:calc(40px + env(safe-area-inset-bottom,0px));box-sizing:border-box;padding:0 12px;border-top:1px solid var(--bar-line)}
 .pd-foot-ver{margin-right:auto}
-.pd-foot-btn{width:38px;height:38px;display:flex;align-items:center;justify-content:center;border-radius:10px;color:var(--bar-ink);text-decoration:none;-webkit-tap-highlight-color:transparent}
+.pd-foot-btn{width:38px;height:38px;display:flex;align-items:center;justify-content:center;border:0;background:none;padding:0;margin:0;-webkit-appearance:none;appearance:none;font:inherit;border-radius:10px;color:var(--bar-ink);text-decoration:none;-webkit-tap-highlight-color:transparent}
 .pd-foot-btn svg{width:19px;height:19px}
 .pd-foot-btn:active{color:var(--bar-clay)}
 /* 顶栏只在「一整屏看一台机器」时出现：分屏格子、手机横屏、桌面窗口都让位给内容。 */

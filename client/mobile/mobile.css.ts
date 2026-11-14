@@ -350,22 +350,33 @@ export const MOBILE_CSS = `
   }
 
   /* 手机屏窄，15px 正文一行只放得下二十来个汉字，对话读起来很累；
-     会话滚动区里的正文统一降到 13.5px，代码块与表格再低一档。
+     会话滚动区里的正文降到 12.5px，代码块与表格再低一档（11.5px）。
      只改字号，不动行高：宿主自己按 px 设了行高（过程摘要 18.75px），
      这里若一并压缩会把「思考 / 运行命令」这类紧凑行挤到一起。 */
   [data-mobile-nav="frame"] [data-phase] [class$="_scrollBody"] [class*="_text_"],
   [data-mobile-nav="frame"] [data-phase] [class$="_scrollBody"] p,
   [data-mobile-nav="frame"] [data-phase] [class$="_scrollBody"] li,
   [data-mobile-nav="frame"] [data-phase] [class$="_scrollBody"] blockquote {
-    font-size: 13.5px !important;
+    font-size: 12.5px !important;
+  }
+  /* 行距跟着正文一起收：宿主在段落上写死了 23px（约 1.84 倍），12.5px 的字
+     配这个行距显得稀。只压段落/列表/引用，不动 [class*="_text_"]（用户消息
+     那块是 1.25 倍，本来就紧）与过程行（[data-turn-process] 的 18.75px 由
+     宿主按 px 定，压了会把「思考 / 运行命令」挤在一起）。 */
+  [data-mobile-nav="frame"] [data-phase] [class$="_scrollBody"] p,
+  [data-mobile-nav="frame"] [data-phase] [class$="_scrollBody"] li,
+  [data-mobile-nav="frame"] [data-phase] [class$="_scrollBody"] blockquote {
+    line-height: 20px !important;
   }
   [data-mobile-nav="frame"] [data-phase] [class$="_scrollBody"] pre,
   [data-mobile-nav="frame"] [data-phase] [class$="_scrollBody"] pre [class*="_text_"],
   [data-mobile-nav="frame"] [data-phase] [class$="_scrollBody"] code,
   [data-mobile-nav="frame"] [data-phase] [class$="_scrollBody"] td,
   [data-mobile-nav="frame"] [data-phase] [class$="_scrollBody"] th {
-    font-size: 12px !important;
+    font-size: 11.5px !important;
   }
+  /* 标题不跟着降：正文缩到 12.5px 后，标题保持原来的档位才能拉开层级
+     （18 / 16 / 14.5 / 13.5）。跟着一起缩会让 h3 和正文只差 1px。 */
   [data-mobile-nav="frame"] [data-phase] [class$="_scrollBody"] h1 { font-size: 18px !important; }
   [data-mobile-nav="frame"] [data-phase] [class$="_scrollBody"] h2 { font-size: 16px !important; }
   [data-mobile-nav="frame"] [data-phase] [class$="_scrollBody"] h3 { font-size: 14.5px !important; }

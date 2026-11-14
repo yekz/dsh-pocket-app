@@ -139,3 +139,16 @@ test('远程页抽屉底部：版本号在左、齿轮在右，版本号只展�
   assert.match(js, /<span class="pd-foot-ver">__APP_VERSION__<\/span>/, '版本号用 span 展示');
   assert.match(css, /\.pd-foot-ver\s*\{[^}]*margin-right:\s*auto/, '版本号靠左、图标成组靠右');
 });
+
+test('手机立面：底栏无竖分割线、抽屉底栏与底栏同高、抽屉顶部不叠第二份安全区', () => {
+  // 44px 高的横条上那道 1px 竖线只是噪音（用户 2026-11-14 明确要求去掉）。
+  assert.match(rust, /#__pocket_bar \.pbr::before\{display:none\}/, '底栏右侧分割线要收掉');
+  // 抽屉底栏与页面底栏同高，两处并排才是一条线：用固定高度而不是 padding 撑。
+  assert.match(rust, /\.pd-foot\{[^}]*height:calc\(40px \+ env\(safe-area-inset-bottom,0px\)\)/, '抽屉底栏高度对齐底栏');
+  // 抽屉本体已经留过顶部安全区，内容区再叠一份就是一大片空白。
+  assert.match(rust, /\.pd-body\{[^}]*padding:4px 0 12px\}/, '抽屉内容区不再叠安全区');
+  assert.doesNotMatch(rust, /\.pd-body\{[^}]*env\(safe-area-inset-top/, '抽屉内容区不得再叠顶部安全区');
+  // <button> 自带灰底与描边，底栏按钮要清干净，只留图形。
+  assert.match(rust, /\.pd-foot-btn\{[^}]*-webkit-appearance:none/, '底栏按钮要清掉浏览器默认外观');
+  assert.match(rust, /\.pd-foot-btn\{[^}]*border:0;background:none/, '底栏按钮无边框无底色');
+});
