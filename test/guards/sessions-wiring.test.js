@@ -51,8 +51,10 @@ test('中枢里的取数走宿主服务，且对老版本降级而不是抛错',
   assert.match(index, /hostSessionsSource\(ctx\)/, 'index 必须用适配层接宿主，不自己拼取数逻辑');
 
   const sessions = read('lib/sessions.mjs');
-  assert.match(sessions, /ctx\?\.sessionController/, '会话列表来自宿主 sessionController');
-  assert.match(sessions, /ctx\?\.workspaceRegistry/, '工作区与归档集合来自 workspaceRegistry');
+  // 服务可以按需经 ctx.get() 解析（早期 apply 时宿主还没挂服务），也可以直接取属性；
+  // 两种写法都算「走宿主服务」，但不能绕过适配层自己拼取数。
+  assert.match(sessions, /svc\('sessionController'\)|ctx\?\.sessionController/, '会话列表来自宿主 sessionController');
+  assert.match(sessions, /svc\('workspaceRegistry'\)|ctx\?\.workspaceRegistry/, '工作区与归档集合来自 workspaceRegistry');
   assert.match(sessions, /archivedSessionIds/, '归档过滤必须用注册表的归档集合');
   assert.equal(/archivedSessionIds[^\n]*\.push|archiveSession\(/.test(sessions), false, '插件不主动归档，只读');
 });

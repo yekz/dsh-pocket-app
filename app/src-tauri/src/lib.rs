@@ -2397,6 +2397,30 @@ fn show_main(app: AppHandle) {
 
 /// 打开远程页面后注入顶部横条：机器名 + 当前线路延迟，点右侧「切换」下拉出所有电脑。
 /// 远程源拿不到 Tauri IPC，所以只用 <a href> 导航，展开/收起用原生 <details>，不依赖脚本。
+/// 顶栏首字母块：取名称第一个字符（英文转大写）。空名称给问号，
+/// 否则会渲染出一个空的色块，看起来像头像没加载出来。
+fn initial_of(name: &str) -> String {
+    name.trim()
+        .chars()
+        .next()
+        .map(|c| c.to_uppercase().to_string())
+        .unwrap_or_else(|| "?".into())
+}
+
+/// 顶栏的线路文案：只看首选线路 + 最近一次探测结果。
+/// 返回（文案, 延迟毫秒, 是否离线）。没探测过也算离线，不能编一个 0ms。
+fn facade_line(channel: &str, st: Option<&LineStatus>) -> (String, Option<u64>, bool) {
+    let Some(st) = st else { return ("离线".into(), None, true) };
+    if !st.reachable {
+        return ("离线".into(), None, true);
+    }
+    if channel == "wan" {
+        ("公网".into(), Some(st.wan_ms), false)
+    } else {
+        ("内网".into(), Some(st.lan_ms), false)
+    }
+}
+
 fn control_bar(
     servers: &[Server],
     active_id: &str,
@@ -2500,23 +2524,52 @@ stroke-width=\"1.7\" stroke-linecap=\"round\" stroke-linejoin=\"round\"><circle 
 4 0v.09a1.65 1.65 0 0 0 1 1.51 1.65 1.65 0 0 0 1.82-.33l.06-.06a2 2 0 1 1 2.83 2.83l-.06.06A1.65 1.65 0 0 0 19.4 \
 9a1.65 1.65 0 0 0 1.51 1H21a2 2 0 1 1 0 4h-.09a1.65 1.65 0 0 0-1.51 1z\"/></svg>";
 
+    // 工作区抽屉键：三条横线（中间短），挂在现有底栏右侧工具组里，不另造底栏。
+    let drawer_icon = "<svg width=\"15\" height=\"15\" viewBox=\"0 0 24 24\" fill=\"none\" \
+stroke=\"currentColor\" stroke-width=\"1.7\" stroke-linecap=\"round\" stroke-linejoin=\"round\">\
+<path d=\"M4 6h16M4 12h9M4 18h16\"/></svg>";
+
     // 桌面端点齿轮是「把电脑页面收起来、露出 App 列表」，同样不重新加载
     let gear_href = if cfg!(desktop) { "dshpocket://list".to_string() } else { origin.to_string() };
     let html = format!(
         "<div class=\"pbl\"><button class=\"gear\" id=\"__pocket_menu\" type=\"button\" title=\"侧边栏\" aria-label=\"侧边栏\">{menu}</button>\
 <div class=\"pp\">{pills}</div></div>\
 <div class=\"pbr\">\
+<button class=\"gear\" id=\"__pocket_drawer_btn\" type=\"button\" title=\"工作区\" aria-label=\"工作区\">{drawer}</button>\
 <button class=\"gear\" id=\"__pocket_right\" type=\"button\" title=\"右侧栏\" aria-label=\"右侧栏\">{panel}</button>\
 <a class=\"gear\" href=\"{origin}\" title=\"电脑列表与设置\" aria-label=\"设置\">{gear}</a></div>",
         pills = pills,
         origin = esc_attr(&gear_href),
         gear = gear,
+        drawer = drawer_icon,
         menu = menu,
         panel = panel,
     );
 
     let html_lit = serde_json::to_string(&html).unwrap_or_else(|_| "''".into());
-    let css_lit = serde_json::to_string(BAR_CSS).unwrap_or_else(|_| "\"\"".into());
+
+    // 顶部标题行：机器首字母 + 名称 + 线路状态。远程页没有 App 的一级标题，
+    // 用户要知道「现在看的是哪台电脑、走的哪条线」。不透明吸顶，避免内容透上来。
+    let cur = servers.iter().find(|s| s.id == active_id);
+    let st = status.get(active_id);
+    let (line, ms, offline) = facade_line(channel, st);
+    let meta_cls = if offline { "off" } else if channel == "wan" { "wan" } else { "lan" };
+    let meta_text = match (offline, ms) {
+        (true, _) => "离线".to_string(),
+        (false, Some(ms)) => format!("{line} {ms} ms"),
+        (false, None) => line.clone(),
+    };
+    let top = format!(
+        "<span class=\"av\">{initial}</span><span class=\"nm\">{name}</span>\
+<span class=\"meta {meta_cls}\"><span class=\"dot\"></span><span class=\"ms\">{meta_text}</span></span>",
+        initial = esc_html(&initial_of(cur.map(|s| s.name.as_str()).unwrap_or(""))),
+        name = esc_html(cur.map(|s| s.name.as_str()).unwrap_or("")),
+        meta_cls = meta_cls,
+        meta_text = esc_html(&meta_text),
+    );
+    let top_lit = serde_json::to_string(&top).unwrap_or_else(|_| "\"\"".into());
+    let css_lit = serde_json::to_string(&format!("{BAR_CSS}\n{REMOTE_FACADE_CSS}"))
+        .unwrap_or_else(|_| "\"\"".into());
     let active = servers.iter().find(|s| s.id == active_id);
     let pin = active
         .map(|s| if channel == "wan" { s.wan_pin.clone() } else { s.lan_pin.clone() })
@@ -2528,6 +2581,8 @@ stroke-width=\"1.7\" stroke-linecap=\"round\" stroke-linejoin=\"round\"><circle 
     INJECT_JS
         .replace("__CSS__", &css_lit)
         .replace("__HTML__", &html_lit)
+        .replace("__TOP__", &top_lit)
+        .replace("__FACADE__", REMOTE_FACADE_JS)
         .replace("__PIN__", &pin_lit)
         .replace("__DESKTOP__", if cfg!(desktop) { "true" } else { "false" })
         .replace("__BG__", BG)
@@ -2563,6 +2618,13 @@ const INJECT_JS: &str = r#"
   host.innerHTML = __HTML__;
   document.documentElement.appendChild(host);
   if (IS_DESKTOP) document.documentElement.setAttribute('data-pocket-desktop', '1');
+
+  // 顶部标题行：手机整屏看一台机器时才出现（分屏/横屏/桌面由 CSS 隐藏），
+  // 让用户随时知道「现在看的是哪台电脑、走的哪条线」。
+  var top = document.createElement('div');
+  top.id = '__pocket_top';
+  top.innerHTML = __TOP__;
+  document.documentElement.appendChild(top);
   // 分屏形态开关：注入是幂等的（已有 #__pocket_bar 就 return），
   // 而「进/退分屏」发生在页面已经活着之后，所以形态必须能被重复调用切换。
   window.__pocketSetSplit = function (on) {
@@ -2735,6 +2797,8 @@ const INJECT_JS: &str = r#"
     if (f) f.toggleAttribute('data-sidebar-collapsed');
   });
 
+  __FACADE__
+
   // 万一还是落到 pocket 密码页：直接填好当前线路的 PIN 并提交，用户不该再手输一遍。
   // 但被限流锁定时绝不自动提交——每次失败都计入限流，反复自动提交只会把锁期一次次续上，
   // 用户看到的是「尝试次数过多，请 27 秒后再试」，而且根本不是他输的密码。
@@ -2754,8 +2818,8 @@ const INJECT_JS: &str = r#"
 
 /// 底栏与页面布局的样式：整段序列化成 JS 字符串注入，因此这里可以正常换行、写引号。
 const BAR_CSS: &str = r#"
-#__pocket_bar{--bar-bg:#f0eee6;--bar-solid:#f0eee6;--bar-ink:#141413;--bar-dim:#6f6b62;--bar-line:#e2ddd0;--bar-lan:#3f7a5a;--bar-wan:#a06f2c;--bar-off:#a8493a;--bar-clay:#d97757;--bar-wash:rgba(217,119,87,.12);--bar-current:rgba(20,20,19,.05);--bar-rail:56px;--bar-hit:38px}
-@media (prefers-color-scheme:dark){#__pocket_bar{--bar-bg:#262624;--bar-solid:#262624;--bar-ink:#f5f4ef;--bar-dim:#a9a69b;--bar-line:#3a3a36;--bar-lan:#7fb894;--bar-wan:#d9ac6d;--bar-off:#e0938a;--bar-clay:#e08a67;--bar-wash:rgba(224,138,103,.16);--bar-current:rgba(245,244,239,.07)}}
+#__pocket_bar,#__pocket_top,#__pocket_drawer{--bar-bg:#f0eee6;--bar-solid:#f0eee6;--bar-ink:#141413;--bar-dim:#6f6b62;--bar-line:#e2ddd0;--bar-lan:#3f7a5a;--bar-wan:#a06f2c;--bar-off:#a8493a;--bar-clay:#d97757;--bar-wash:rgba(217,119,87,.12);--bar-current:rgba(20,20,19,.05);--bar-rail:56px;--bar-hit:38px}
+@media (prefers-color-scheme:dark){#__pocket_bar,#__pocket_top,#__pocket_drawer{--bar-bg:#262624;--bar-solid:#262624;--bar-ink:#f5f4ef;--bar-dim:#a9a69b;--bar-line:#3a3a36;--bar-lan:#7fb894;--bar-wan:#d9ac6d;--bar-off:#e0938a;--bar-clay:#e08a67;--bar-wash:rgba(224,138,103,.16);--bar-current:rgba(245,244,239,.07)}}
 html,body{height:100% !important;overflow:hidden !important}
 body{padding-bottom:calc(40px + env(safe-area-inset-bottom,0px)) !important;box-sizing:border-box !important}
 #root{height:100% !important;max-height:100% !important;box-sizing:border-box !important}
@@ -2851,6 +2915,229 @@ html[data-pocket-split="1"] body{padding-bottom:34px !important}
 [data-slot="conversation.input.permission"]{display:none!important}
 
 :root{--bar-rail:56px;--pocket-bar-h:calc(40px + env(safe-area-inset-bottom,0px))}
+"#;
+
+/// 远程页 App 立面的样式（顶栏 + 抽屉）。只会追加在底栏样式后面，
+/// 颜色全部复用 --bar-* 变量：远程页没有 App 本地页的 --paper/--ink。
+const REMOTE_FACADE_CSS: &str = r#"
+/* ---------- 远程页 App 立面：顶部标题行 + 工作区抽屉 ---------- */
+html{--pocket-top-h:calc(50px + env(safe-area-inset-top,0px))}
+#__pocket_top{position:fixed;top:0;left:0;right:0;z-index:2147483646;display:flex;align-items:center;gap:9px;height:var(--pocket-top-h);box-sizing:border-box;padding:env(safe-area-inset-top,0px) 14px 0;background:var(--bar-solid);border-bottom:1px solid var(--bar-line);color:var(--bar-ink);font:12px/1.3 -apple-system,BlinkMacSystemFont,"Segoe UI",system-ui,sans-serif}
+#__pocket_top .av{flex:0 0 auto;width:26px;height:26px;border-radius:8px;display:grid;place-items:center;background:var(--bar-clay);color:#fff;font:600 12px/1 "Songti SC",Georgia,serif}
+#__pocket_top .nm{flex:0 1 auto;min-width:0;overflow:hidden;text-overflow:ellipsis;white-space:nowrap;font:600 14.5px/1.3 "Songti SC",Georgia,serif}
+#__pocket_top .meta{flex:0 0 auto;margin-left:auto;display:flex;align-items:center;gap:5px;font:11.5px/1.3 ui-monospace,SFMono-Regular,Menlo,monospace;color:var(--bar-dim)}
+#__pocket_top .meta .dot{width:6px;height:6px;border-radius:50%;background:currentColor}
+#__pocket_top .meta.lan{color:var(--bar-lan)}
+#__pocket_top .meta.wan{color:var(--bar-wan)}
+#__pocket_top .meta.off{color:var(--bar-off)}
+body{padding-top:var(--pocket-top-h) !important}
+
+#__pocket_mask{position:fixed;inset:0;z-index:2147483647;display:none;background:rgba(20,20,19,.34)}
+#__pocket_mask.open{display:block}
+#__pocket_drawer{position:fixed;top:0;bottom:0;left:0;z-index:2147483647;width:min(86vw,340px);display:flex;flex-direction:column;box-sizing:border-box;padding-top:env(safe-area-inset-top,0px);background:var(--bar-solid);border-right:1px solid var(--bar-line);color:var(--bar-ink);transform:translateX(-100%);transition:transform .18s ease;font:13px/1.5 -apple-system,BlinkMacSystemFont,"Segoe UI",system-ui,sans-serif}
+#__pocket_drawer.open{transform:none}
+.pd-head{display:flex;align-items:center;gap:2px;padding:10px 8px 8px 14px;border-bottom:1px solid var(--bar-line)}
+.pd-head h2{margin:0;font:600 14px/1.4 "Songti SC",Georgia,serif}
+.pd-gap{flex:1 1 auto}
+.pd-link{border:0;background:none;padding:6px 8px;border-radius:8px;color:var(--bar-dim);font:12px/1.4 inherit;cursor:pointer;-webkit-tap-highlight-color:transparent}
+.pd-link:active{background:var(--bar-wash);color:var(--bar-clay)}
+.pd-body{flex:1 1 auto;min-height:0;overflow-y:auto;padding:2px 0 16px}
+.pd-m{display:flex;align-items:center;gap:8px;padding:12px 14px 8px}
+.pd-m .dot{flex:0 0 auto;width:6px;height:6px;border-radius:50%;background:var(--bar-dim)}
+.pd-m.on .dot{background:var(--bar-lan)}
+.pd-m .mt{flex:0 1 auto;min-width:0;overflow:hidden;text-overflow:ellipsis;white-space:nowrap;font:600 13.5px/1.3 "Songti SC",Georgia,serif}
+.pd-m .mm{flex:0 0 auto;margin-left:auto;font:11.5px/1.3 ui-monospace,SFMono-Regular,Menlo,monospace;color:var(--bar-dim)}
+.pd-ws{display:flex;align-items:center;gap:8px;margin:14px 0 2px;padding:0 14px 0 12px;font:500 12.5px/1.5 inherit;color:var(--bar-dim);white-space:nowrap}
+.pd-ws .name{flex:1 1 auto;min-width:0;overflow:hidden;text-overflow:ellipsis}
+.pd-ws .n{flex:0 0 auto;font:11px/1.5 ui-monospace,SFMono-Regular,Menlo,monospace;color:var(--bar-dim)}
+.pd-s{display:flex;align-items:center;gap:8px;width:100%;border:0;background:none;text-align:left;padding:7px 14px 7px 20px;color:var(--bar-dim);font:13px/1.5 inherit;cursor:pointer;-webkit-tap-highlight-color:transparent}
+.pd-s:active{background:var(--bar-current)}
+.pd-s .t{flex:1 1 auto;min-width:0;overflow:hidden;text-overflow:ellipsis;white-space:nowrap;color:var(--bar-ink);font-size:13px}
+.pd-s .live{flex:0 0 auto;width:6px;height:6px;border-radius:50%;background:var(--bar-clay)}
+.pd-s .m{flex:0 0 auto;font:11px/1.4 ui-monospace,SFMono-Regular,Menlo,monospace;color:var(--bar-dim);font-variant-numeric:tabular-nums}
+.pd-empty{padding:18px 14px;color:var(--bar-dim);font-size:12.5px}
+/* 顶栏只在「一整屏看一台机器」时出现：分屏格子、手机横屏、桌面窗口都让位给内容。 */
+html[data-pocket-split="1"] #__pocket_top,html[data-pocket-land="1"] #__pocket_top,html[data-pocket-desktop="1"] #__pocket_top{display:none!important}
+html[data-pocket-split="1"] body,html[data-pocket-land="1"] body,html[data-pocket-desktop="1"] body{padding-top:0!important}
+html[data-pocket-split="1"] #__pocket_bar #__pocket_drawer_btn{display:none!important}
+"#;
+
+/// 远程页抽屉的脚本：注入到 DSH 页面里，直接操作 DOM。
+/// 会话数据只走同源 `/__dsh-pocket/sessions`，不跨站、不再带 token。
+const REMOTE_FACADE_JS: &str = r#"
+// ---------- 远程页 App 立面：工作区抽屉 ----------
+(function () {
+  if (document.getElementById('__pocket_drawer')) return;
+
+  var mask = document.createElement('div');
+  mask.id = '__pocket_mask';
+  document.documentElement.appendChild(mask);
+
+  var drawer = document.createElement('aside');
+  drawer.id = '__pocket_drawer';
+  drawer.setAttribute('aria-label', '工作区');
+  drawer.setAttribute('aria-hidden', 'true');
+  drawer.innerHTML = '<div class="pd-head"><h2>工作区</h2><span class="pd-gap"></span>'
+    + '<button type="button" class="pd-link" data-pd="refresh">刷新</button>'
+    + '<button type="button" class="pd-link" data-pd="close">关闭</button></div>'
+    + '<div class="pd-body"></div>';
+  document.documentElement.appendChild(drawer);
+
+  var list = drawer.querySelector('.pd-body');
+  var isOpen = false;
+  var loadedAt = 0;
+
+  function text(tag, cls, value) {
+    var el = document.createElement(tag);
+    if (cls) el.className = cls;
+    if (value !== undefined) el.textContent = value;
+    return el;
+  }
+
+  // 顶栏是「当前是哪台电脑、走的哪条线」的唯一真相：抽屉标题直接读它，
+  // 免得两处各算一套线路文案，状态刷新后对不上。
+  function machineRow() {
+    var name = document.querySelector('#__pocket_top .nm');
+    var meta = document.querySelector('#__pocket_top .meta');
+    var offline = !meta || String(meta.className).indexOf('off') >= 0;
+    var row = text('div', 'pd-m' + (offline ? '' : ' on'));
+    row.appendChild(text('span', 'dot', ''));
+    row.appendChild(text('span', 'mt', name ? name.textContent : '这台电脑'));
+    row.appendChild(text('span', 'mm', meta ? meta.textContent : '离线'));
+    return row;
+  }
+
+  function rel(ts) {
+    var t = Number(ts) || 0;
+    if (!t) return '';
+    var d = Date.now() - t;
+    if (d < 60000) return '刚刚';
+    if (d < 3600000) return Math.floor(d / 60000) + ' 分钟前';
+    if (d < 86400000) return Math.floor(d / 3600000) + ' 小时前';
+    if (d < 172800000) return '昨天';
+    if (d < 604800000) return Math.floor(d / 86400000) + ' 天前';
+    var at = new Date(t);
+    return (at.getMonth() + 1) + ' 月 ' + at.getDate() + ' 日';
+  }
+
+  function openSession(id) {
+    if (!id) return;
+    closeDrawer();
+    try {
+      if (typeof window.__dshPocketOpenSession === 'function') { window.__dshPocketOpenSession(id); return; }
+    } catch (e) {}
+    // 没有桥接函数（旧插件）时，退到点页面上同 id 的会话行。
+    var rows = document.querySelectorAll('[data-session-id]');
+    for (var i = 0; i < rows.length; i++) {
+      if (rows[i].getAttribute('data-session-id') === id) { rows[i].click(); return; }
+    }
+  }
+
+  function sessionRow(s) {
+    var b = text('button', 'pd-s');
+    b.type = 'button';
+    b.appendChild(text('span', 't', s.displayTitle || s.title || '未命名会话'));
+    if (s.running) b.appendChild(text('span', 'live', ''));
+    b.appendChild(text('span', 'm', rel(s.updatedAt)));
+    b.addEventListener('click', function () { openSession(s.id); });
+    return b;
+  }
+
+  function render(data) {
+    list.textContent = '';
+    list.appendChild(machineRow());
+    var workspaces = (data && data.workspaces) || [];
+    if (!workspaces.length) { list.appendChild(text('div', 'pd-empty', '这台电脑还没有工作区。')); return; }
+    for (var i = 0; i < workspaces.length; i++) {
+      var ws = workspaces[i] || {};
+      var sessions = ws.sessions || [];
+      var head = text('div', 'pd-ws');
+      head.appendChild(text('span', 'name', ws.title || ws.path || '未命名工作区'));
+      head.appendChild(text('span', 'n', String(sessions.length)));
+      list.appendChild(head);
+      for (var j = 0; j < sessions.length; j++) list.appendChild(sessionRow(sessions[j] || {}));
+    }
+  }
+
+  function loadSessions() {
+    list.textContent = '';
+    list.appendChild(text('div', 'pd-empty', '正在读取会话…'));
+    fetch('/__dsh-pocket/sessions', { cache: 'no-store', headers: { accept: 'application/json' } })
+      .then(function (res) {
+        if (!res.ok) throw new Error('HTTP ' + res.status);
+        return res.json();
+      })
+      .then(function (data) { loadedAt = Date.now(); render(data); })
+      .catch(function () {
+        loadedAt = 0;
+        list.textContent = '';
+        list.appendChild(text('div', 'pd-empty', '读不到会话列表：这台电脑可能没装新版插件，或网络刚断。'));
+      });
+  }
+
+  function openDrawer() {
+    isOpen = true;
+    drawer.classList.add('open');
+    mask.classList.add('open');
+    drawer.setAttribute('aria-hidden', 'false');
+    if (Date.now() - loadedAt > 15000) loadSessions();
+  }
+
+  function closeDrawer() {
+    isOpen = false;
+    drawer.classList.remove('open');
+    mask.classList.remove('open');
+    drawer.setAttribute('aria-hidden', 'true');
+  }
+
+  var btn = document.getElementById('__pocket_drawer_btn');
+  if (btn) btn.addEventListener('click', function (ev) {
+    ev.preventDefault();
+    if (isOpen) closeDrawer(); else openDrawer();
+  });
+  mask.addEventListener('click', closeDrawer);
+  drawer.addEventListener('click', function (ev) {
+    var hit = ev.target && ev.target.closest ? ev.target.closest('[data-pd]') : null;
+    if (!hit) return;
+    if (hit.getAttribute('data-pd') === 'refresh') { loadedAt = 0; loadSessions(); }
+    else closeDrawer();
+  });
+
+  // 整页左右滑：右滑拉开（左缘起手、或足够长的横向位移），左滑收起。
+  // 只有确认是横向时才 preventDefault；纵向滚动一律放行，否则会话列表滚不动。
+  var touch = null;
+  document.addEventListener('touchstart', function (ev) {
+    if (ev.touches.length !== 1) { touch = null; return; }
+    var t = ev.touches[0];
+    touch = { startX: t.clientX, startY: t.clientY, dx: 0, dy: 0, lock: '' };
+  }, { passive: false });
+  document.addEventListener('touchmove', function (ev) {
+    if (!touch || ev.touches.length !== 1) return;
+    var t = ev.touches[0];
+    var dx = t.clientX - touch.startX;
+    var dy = t.clientY - touch.startY;
+    touch.dx = dx;
+    touch.dy = dy;
+    if (!touch.lock && (Math.abs(dx) > 8 || Math.abs(dy) > 8)) {
+      touch.lock = Math.abs(dx) > Math.abs(dy) * 1.5 ? 'x' : 'y';
+    }
+    if (touch.lock !== 'x') return;
+    if (!isOpen && dx <= 0) return;
+    if (isOpen && dx >= 0) return;
+    ev.preventDefault();
+  }, { passive: false });
+  document.addEventListener('touchend', function () {
+    if (!touch) return;
+    var t = touch;
+    touch = null;
+    if (t.lock !== 'x') return;
+    if (!isOpen) {
+      if (t.startX < 24 || (t.dx > 48 && Math.abs(t.dx) > Math.abs(t.dy) * 1.5)) openDrawer();
+    } else if (t.dx < -30 && Math.abs(t.dx) > Math.abs(t.dy) * 1.5) {
+      closeDrawer();
+    }
+  });
+})();
 "#;
 
 /// 横竖屏切换按钮：独立于底栏模板注入，按 DOM 找到「设置」齿轮再插到它前面。
@@ -3414,4 +3701,25 @@ mod tests {
         assert!(out.starts_with("POST /api?token=pin-1 HTTP/1.1\r\n"), "首次请求补 token：{out}");
     }
 
+    /// 顶栏首字母块：取名称第一个字符；中文原名、英文大写、空名称给问号。
+    #[test]
+    fn facade_initial_uses_first_char() {
+        assert_eq!(initial_of("我的电脑"), "我");
+        assert_eq!(initial_of("  mac"), "M", "首字母要大写，前后空格不算");
+        assert_eq!(initial_of(""), "?", "空名称也要有个占位，不能渲染成空白方块");
+    }
+
+    /// 顶栏线路文案只看首选线路与探测结果：通的给「内网/公网 + 延迟」，不通统一「离线」。
+    #[test]
+    fn facade_line_label_matches_channel_and_status() {
+        let lan = LineStatus { reachable: true, lan_ok: true, lan_ms: 16, wan_ok: false, ..Default::default() };
+        assert_eq!(facade_line("lan", Some(&lan)), ("内网".into(), Some(16), false));
+
+        let wan = LineStatus { reachable: true, lan_ok: false, wan_ok: true, wan_ms: 42, ..Default::default() };
+        assert_eq!(facade_line("wan", Some(&wan)), ("公网".into(), Some(42), false));
+
+        let off = LineStatus { reachable: false, ..Default::default() };
+        assert_eq!(facade_line("lan", Some(&off)), ("离线".into(), None, true));
+        assert_eq!(facade_line("lan", None), ("离线".into(), None, true), "还没探测到时按离线算，不要编延迟");
+    }
 }
