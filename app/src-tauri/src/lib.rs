@@ -3523,15 +3523,23 @@ rx=\"2\"/><path d=\"M15 4v16\"/></svg>";
 stroke=\"currentColor\" stroke-width=\"1.7\" stroke-linecap=\"round\" stroke-linejoin=\"round\">\
 <path d=\"M4 6h16M4 12h16M4 18h16\"/></svg>";
 
+    // 底栏中间：当前会话的「任务 x/y · 子代理 x/y」。数字由插件算（见 lib/live.mjs），
+    // 壳这里只是一块占位与两个 span；内容与显隐全由注入脚本翻，壳不猜业务。
+    let live = "<div class=\"pbc\" id=\"__pocket_live\" hidden>\
+<span class=\"pbc-i\" id=\"__pocket_live_todo\" hidden></span>\
+<span class=\"pbc-i\" id=\"__pocket_live_agent\" hidden></span></div>";
+
     let html = format!(
         "<div class=\"pbl\">\
 <button class=\"gear\" id=\"__pocket_drawer_btn\" type=\"button\" title=\"工作区\" aria-label=\"工作区\">{drawer}</button>\
 <button class=\"gear\" id=\"__pocket_menu\" type=\"button\" title=\"侧边栏\" aria-label=\"侧边栏\">{menu}</button></div>\
+{live}\
 <div class=\"pbr\">\
 <button class=\"gear\" id=\"__pocket_right\" type=\"button\" title=\"右侧栏\" aria-label=\"右侧栏\">{panel}</button></div>",
         drawer = drawer_icon,
         menu = menu,
         panel = panel,
+        live = live,
     );
 
     let html_lit = serde_json::to_string(&html).unwrap_or_else(|_| "''".into());
@@ -3848,6 +3856,104 @@ const INJECT_JS: &str = r#"
     if (f) f.toggleAttribute('data-sidebar-collapsed');
   });
 
+  /* 底栏中间的计数胶囊：当前会话「任务 1/3 · 子代理 2」。
+     这两个数只有插件进程算得出来——任务清单是 session projection（不进会话列表 summary），
+     子代理是**另一个会话**（抽屉里被隐藏），页面 DOM 里都数不到——所以走代理本地端点，
+     鉴权用的是同一套（页面自己的 cookie），不额外开后门。
+     节奏 4s：数字只在模型写清单/派子代理时变，更快没意义，还费安卓的电。 */
+  var liveBox = document.getElementById('__pocket_live');
+  var liveTodo = document.getElementById('__pocket_live_todo');
+  var liveAgent = document.getElementById('__pocket_live_agent');
+  var liveSig = '';
+  var liveTimer = 0;
+
+  function pocketSessionId() {
+    try {
+      var el = document.querySelector('[data-session-id][aria-current="true"],[data-session-id][aria-selected="true"],[data-session-id].active');
+      var id = el && el.getAttribute('data-session-id');
+      if (id) return id;
+    } catch (e) {}
+    if (window.__pocketCurrentSession) return String(window.__pocketCurrentSession);
+    try {
+      var m = /[?&]session=([^&#]+)/.exec(location.search || '');
+      if (m) return decodeURIComponent(m[1]);
+    } catch (e) {}
+    return '';
+  }
+
+  function pocketLiveRender(data) {
+    if (!liveBox) return;
+    var todos = (data && data.todos) || null;
+    var agents = (data && data.agents) || null;
+    var tTotal = todos ? todos.total | 0 : 0;
+    var tDone = todos ? todos.completed | 0 : 0;
+    var aTotal = agents ? agents.total | 0 : 0;
+    var aRun = agents ? agents.running | 0 : 0;
+    var sig = ((data && data.sessionId) || '') + '|' + tTotal + '|' + tDone + '|' + aTotal + '|' + aRun;
+    if (sig === liveSig) return; // 没变就不动 DOM：每 4s 改文本会让安卓的排版一直重算
+    liveSig = sig;
+    if (!tTotal && !aTotal) {
+      liveBox.setAttribute('hidden', '');
+      return;
+    }
+    liveBox.removeAttribute('hidden');
+    if (tTotal) {
+      liveTodo.removeAttribute('hidden');
+      liveTodo.textContent = '任务 ' + (tDone ? tDone + '/' + tTotal : String(tTotal));
+    } else {
+      liveTodo.setAttribute('hidden', '');
+    }
+    if (aTotal) {
+      liveAgent.removeAttribute('hidden');
+      liveAgent.textContent = '子代理 ' + (aRun ? aRun + '/' + aTotal : String(aTotal));
+      if (aRun) liveAgent.className = 'pbc-i run';
+      else liveAgent.className = 'pbc-i';
+    } else {
+      liveAgent.setAttribute('hidden', '');
+    }
+  }
+
+  function pocketLiveTick() {
+    var sid = pocketSessionId();
+    if (!sid) {
+      // 还没定到会话（首屏 / 切会话的空档）：先收起胶囊，别显示上一个会话的数字
+      pocketLiveRender(null);
+      return;
+    }
+    try {
+      fetch('/__dsh-pocket/live?session=' + encodeURIComponent(sid), {
+        credentials: 'same-origin',
+        cache: 'no-store',
+        headers: { accept: 'application/json' }
+      }).then(function (r) {
+        return r && r.ok ? r.json() : null;
+      }).then(function (d) {
+        pocketLiveRender(d);
+      }).catch(function () {});
+    } catch (e) {}
+  }
+
+  function pocketLiveStart() {
+    if (liveTimer || !liveBox) return;
+    pocketLiveTick();
+    liveTimer = setInterval(pocketLiveTick, 4000);
+  }
+
+  if (liveBox) {
+    pocketLiveStart();
+    // 页面在后台（锁屏、切走）时停表：安卓 WebView 里定时器照跑，白烧电
+    document.addEventListener('visibilitychange', function () {
+      if (document.hidden) {
+        if (liveTimer) {
+          clearInterval(liveTimer);
+          liveTimer = 0;
+        }
+      } else {
+        pocketLiveStart();
+      }
+    });
+  }
+
   __FACADE__
 
   // 万一还是落到 pocket 密码页：直接填好当前线路的 PIN 并提交，用户不该再手输一遍。
@@ -3884,6 +3990,18 @@ body{padding-bottom:calc(40px + env(safe-area-inset-bottom,0px)) !important;box-
 /* 底栏右侧原有一道竖分割线（.pbr::before）。44px 高的横条上它只是噪音：
    左边那组是导航、右边那组是工具，靠间距与图标形状已经分得开，去掉更干净。 */
 #__pocket_bar .pbr::before{display:none}
+
+/* 底栏中间：当前会话的任务/子代理计数。绝对居中——左边两个键、右边一个键，
+   靠 flex 居中会偏出半个图标宽；不接收点击，任何情况下都不抢两侧工具键的触摸。 */
+#__pocket_bar .pbc{position:absolute;left:50%;top:50%;transform:translate(-50%,-50%);display:flex;align-items:center;gap:9px;max-width:calc(100% - 150px);overflow:hidden;pointer-events:none;color:var(--bar-dim);font-variant-numeric:tabular-nums}
+#__pocket_bar .pbc[hidden]{display:none}
+#__pocket_bar .pbc-i{flex:0 0 auto;font-size:11px;line-height:1;white-space:nowrap;letter-spacing:.01em}
+#__pocket_bar .pbc-i[hidden]{display:none}
+/* 有子代理还在跑：字色走线路绿（与「已连接」同色系），扫一眼就知道还在动 */
+#__pocket_bar .pbc-i.run{color:var(--bar-lan)}
+html[data-pocket-split="1"] #__pocket_bar .pbc-i{font-size:10px}
+/* 横屏是左右两条竖栏，中间没有横条可放：胶囊只在竖屏/桌面出现 */
+html[data-pocket-land="1"] #__pocket_bar .pbc{display:none!important}
 
 
 /* 工具键：无边框、圆形热区，按下只有一层极淡的陶土色 */
@@ -3998,6 +4116,19 @@ html.pd-open body > *{transform:translateX(var(--pd-w))}
 html.pd-open #__pocket_bar,html.pd-open #__pocket_top{width:calc(100% - var(--pd-w));transition:transform .2s ease,width .2s ease;transform:translateX(var(--pd-w))}
 /* 抽屉打开时页面本身不再左右滑，避免 iOS 上跟手势抢（DSH 的横向滚动容器不受影响） */
 html.pd-open,html.pd-open body{overflow-x:hidden}
+/* ---------- 横屏：抽屉停在左边，正文收窄让位，不做推送位移 ---------- */
+/* 横屏要的是电脑版布局，抽屉就等于电脑端那条左栏，进去就展开。
+   这里不能沿用推送位移：横屏的布局视口是 1280 CSS px，把正文整体右移一抽屉
+   等于四分之一页面被顶到屏幕外，右栏那颗键也跟着点不到。
+   改成「外框不动、给自己加一条左内边距」：页面骨架（frame）把内容排到自己右边，
+   宽度仍按 100vw - 右栏 算，所以右缘不会被挤出去，视窗窄了但整条都在屏幕里。 */
+html.pd-dock #__pocket_drawer{transform:none}
+html.pd-dock body > *{transform:none!important}
+/* 页面骨架＝AppFrame：它是 [data-shell-overlay] 的父节点（桌面布局下也在），
+   用 :has() 认它比认 `data-mobile-nav="frame"`（只在手机布局挂）可靠 —— 两条都写上，
+   同一个元素命中两次也只加一次内边距。 */
+html.pd-dock [data-mobile-nav="frame"]{box-sizing:border-box!important;padding-left:var(--pd-w)!important;transition:padding-left .2s ease}
+html.pd-dock *:has(> [data-shell-overlay]){box-sizing:border-box!important;padding-left:var(--pd-w)!important;transition:padding-left .2s ease}
 /* 抽屉本体已经吃过一次安全区，这里只补到「顶栏标题所在的高度」：多补一截就是那条空白 */
 .pd-body{flex:1 1 auto;min-height:0;overflow-y:auto;padding:0 0 12px}
 .pd-m{display:flex;align-items:center;gap:8px;flex-wrap:wrap;padding:6px 14px 6px}
@@ -4123,6 +4254,8 @@ const REMOTE_FACADE_JS: &str = r#"
 
   var list = drawer.querySelector('.pd-body');
   var isOpen = false;
+  // 横屏停靠态：抽屉固定在左边、正文收窄让位；竖屏仍是推送式。
+  var docked = false;
   var loadedAt = 0;
   // 两份数据都由壳注入：LINKS = 每台电脑的名字/延迟/可点地址，SNAPSHOT = 所有电脑的会话。
   // 远程页自己只读得到「这台机器」的会话，别台要连过去才知道——分组需要全局视角，
@@ -4162,7 +4295,8 @@ const REMOTE_FACADE_JS: &str = r#"
 
   function openSession(id) {
     if (!id) return;
-    closeDrawer();
+    // 横屏停靠时抽屉不收：它就是电脑端那条左栏，切会话不该把布局弹回去。
+    if (!docked) closeDrawer();
     try {
       if (typeof window.__dshPocketOpenSession === 'function') { window.__dshPocketOpenSession(id); return; }
     } catch (e) {}
@@ -4255,7 +4389,7 @@ const REMOTE_FACADE_JS: &str = r#"
       // 这台电脑现在不通：没有可点的地址，点了也只会跳到打不通的地方
       //（或落到别人家的密码页）。保持不动，让抽屉里的原因说话。
       var href = otherHref(m, s.id);
-      if (href) { closeDrawer(); location.href = href; }
+      if (href) { if (!docked) closeDrawer(); location.href = href; }
     });
     return row;
   }
@@ -4283,7 +4417,7 @@ const REMOTE_FACADE_JS: &str = r#"
         head = document.createElement('a');
         head.className = 'pd-m';
         head.href = m.href;
-        head.addEventListener('click', function () { closeDrawer(); });
+        head.addEventListener('click', function () { if (!docked) closeDrawer(); });
       } else {
         head = text('div', 'pd-m' + (m.cur ? ' cur' : '') + (offline ? ' off' : ''));
       }
@@ -4348,19 +4482,34 @@ const REMOTE_FACADE_JS: &str = r#"
       .catch(function () { render(); });
   }
 
-  // 推送式：打开时给根元素加 pd-open，CSS 负责把正文与顶底栏一起右移。
+  // 竖屏是推送式：打开时给根元素加 pd-open，CSS 把正文与顶底栏一起右移。
+  // 横屏是停靠式：加 pd-dock，抽屉直接停在左边，正文收窄让位（不推开、不盖遮罩）。
   // Android 的系统返回手势由原生 Activity 接管：抽屉开着时返回先收抽屉，而不是退页面。
   // 桥只在 Android 宿主里存在，iOS/桌面照旧走 try/catch 兜住。
   function tellNative(open) {
     try { if (window.PocketUI && window.PocketUI.setDrawerOpen) window.PocketUI.setDrawerOpen(open); } catch (e) {}
   }
 
+  /** 横屏标记由壳的注入脚本打在 <html> 上，这里只读不重算方向。 */
+  function isLand() {
+    return document.documentElement.getAttribute('data-pocket-land') === '1';
+  }
+
   function openDrawer() {
     isOpen = true;
+    docked = isLand();
     drawer.classList.add('open');
-    mask.classList.add('open');
-    document.documentElement.classList.add('pd-open');
     drawer.setAttribute('aria-hidden', 'false');
+    if (docked) {
+      // 停靠：没有遮罩、没有推送位移，正文只是让出左边一条宽度。
+      mask.classList.remove('open');
+      document.documentElement.classList.remove('pd-open');
+      document.documentElement.classList.add('pd-dock');
+    } else {
+      document.documentElement.classList.remove('pd-dock');
+      mask.classList.add('open');
+      document.documentElement.classList.add('pd-open');
+    }
     tellNative(true);
     // 快照已在手里：先画出来，别让用户对着「正在读取会话…」等网络。
     if (!loadedAt) { render(); loadedAt = Date.now(); }
@@ -4368,12 +4517,34 @@ const REMOTE_FACADE_JS: &str = r#"
 
   function closeDrawer() {
     isOpen = false;
+    docked = false;
     drawer.classList.remove('open');
     mask.classList.remove('open');
     document.documentElement.classList.remove('pd-open');
+    document.documentElement.classList.remove('pd-dock');
     drawer.setAttribute('aria-hidden', 'true');
     tellNative(false);
   }
+
+  // 横屏进去就展开抽屉，转回竖屏就收起：用户不用先找那颗 ☰。
+  // 只在方向真的变了时才动 —— 横屏里手动收起的抽屉不能因为一次 resize 又弹回来。
+  var lastLand = isLand();
+  function syncLandDock() {
+    var on = isLand();
+    if (on === lastLand) return;
+    lastLand = on;
+    if (on) openDrawer(); else closeDrawer();
+  }
+  // 只认壳打的那个标记：方向什么时候算变了由壳决定（转屏回调比这里晚 150ms 才跑，
+  // 自己再读一次 matchMedia 只会跟它打架）。标记一动就同步，resize 只是兜底。
+  if (window.MutationObserver) {
+    new MutationObserver(syncLandDock).observe(document.documentElement, {
+      attributes: true,
+      attributeFilter: ['data-pocket-land']
+    });
+  }
+  window.addEventListener('resize', syncLandDock);
+  if (lastLand) openDrawer();
 
   // 原生侧调这两个（名字是壳与页面之间的契约，别改）：
   // 返回键关抽屉、左边缘那条透明接管条开抽屉——系统手势区里的触摸到不了页面。
@@ -5128,6 +5299,30 @@ mod tests {
         );
     }
 
+    /// 底栏中间的计数胶囊：DOM 占位 + 样式 + 轮询脚本，三处缺一处就「永远不出现」或「永远停在 0」。
+    #[test]
+    fn bar_shows_task_and_subagent_counts() {
+        assert!(INJECT_JS.contains("__pocket_live_todo"), "任务数要有自己的 span");
+        assert!(INJECT_JS.contains("__pocket_live_agent"), "子代理数不能并进任务那句里");
+        assert!(INJECT_JS.contains("visibilitychange"), "页面不可见时要停表，否则安卓锁屏后还在每 4s 请求");
+        assert!(BAR_CSS.contains("#__pocket_bar .pbc"), "胶囊要绝对居中，否则偏出半个图标宽");
+        assert!(
+            BAR_CSS.contains(r#"html[data-pocket-land="1"] #__pocket_bar .pbc"#),
+            "横屏是左右两条竖栏，中间没有横条，胶囊必须藏掉"
+        );
+    }
+
+    /// 端点路径跨语言同值：插件里是 lib/live.mjs 的常量，壳里的注入脚本写的字面量。
+    #[test]
+    fn live_path_matches_plugin_endpoint() {
+        let plugin = include_str!(concat!(env!("CARGO_MANIFEST_DIR"), "/../../lib/live.mjs"));
+        assert!(
+            plugin.contains("'/__dsh-pocket/live'"),
+            "lib/live.mjs 的端点常量改了，这里要一起改"
+        );
+        assert!(INJECT_JS.contains("/__dsh-pocket/live"), "注入脚本必须拉插件那条端点");
+    }
+
     #[test]
     fn recovery_target_unknown_server_does_not_fire() {
         let mut cur = HashMap::new();
@@ -5531,6 +5726,57 @@ mod tests {
         assert!(
             REMOTE_FACADE_CSS.contains("html.pd-open #__pocket_bar,html.pd-open #__pocket_top"),
             "fixed 的顶栏/底栏要跟着一起平移，否则抽屉打开时它们还停在原位"
+        );
+    }
+
+    /// 横屏是「电脑版」布局：抽屉直接停在左边，页面收窄到它右边，不做推送位移。
+    /// 推送位移在横屏会把右侧视窗顶出屏幕 —— 用户原话「不要把右侧视窗挤开」。
+    #[test]
+    fn facade_landscape_docks_drawer_without_pushing_page() {
+        assert!(
+            REMOTE_FACADE_CSS.contains("html.pd-dock #__pocket_drawer{transform:none}"),
+            "横屏抽屉直接停在原位（pd-dock），不是靠滑动临时拉开"
+        );
+        assert!(
+            REMOTE_FACADE_CSS.contains("html.pd-dock body > *{transform:none"),
+            "停靠态绝不能平移正文：横屏下平移就把右侧视窗顶出屏幕了"
+        );
+        assert!(
+            REMOTE_FACADE_CSS.contains(r#"html.pd-dock [data-mobile-nav="frame"]"#),
+            "页面要给抽屉让出那一条宽度，否则内容被压在抽屉底下"
+        );
+        assert!(
+            REMOTE_FACADE_CSS.contains("*:has(> [data-shell-overlay])"),
+            "横屏走的是桌面布局，`data-mobile-nav` 那时没挂；页面骨架要靠宿主钩子认"
+        );
+        assert!(
+            REMOTE_FACADE_CSS.contains("padding-left:var(--pd-w)"),
+            "让位靠内边距：页面框不动，内容整体移到抽屉右边"
+        );
+        assert!(
+            REMOTE_FACADE_CSS.contains("box-sizing:border-box"),
+            "加了内边距必须配 border-box，否则页面比视口宽一截又溢出"
+        );
+    }
+
+    /// 横屏进去就展开抽屉，不用再点一次 ☰；转回竖屏或用户手动收起时回到推送式。
+    #[test]
+    fn facade_landscape_auto_opens_drawer() {
+        assert!(
+            REMOTE_FACADE_JS.contains("data-pocket-land"),
+            "方向只认壳打好的横屏标记，不在抽屉脚本里重算一遍"
+        );
+        assert!(
+            REMOTE_FACADE_JS.contains("classList.add('pd-dock')"),
+            "进入横屏要把抽屉切成停靠态"
+        );
+        assert!(
+            REMOTE_FACADE_JS.contains("function syncLandDock"),
+            "横屏切换要有一个能被进页面/转屏/resize 复用的同步函数"
+        );
+        assert!(
+            REMOTE_FACADE_JS.contains("new MutationObserver(syncLandDock)"),
+            "转屏由壳的 syncLand 打标记，晚 150ms 才跑；只认标记变化才不会被时序坑"
         );
     }
 
