@@ -421,6 +421,14 @@ export const MOBILE_CSS = `
     justify-content: center !important;
   }
 
+  /* 统计行里「缓存命中」四个字是 claude-style 插件给百分比加的文字标签
+     （.dsh-claude-inline-label，窄屏时插件自己会 hidden）。手机上只留数字，
+     否则中文字宽把这行挤得比上面的内容还宽。注意：这条只在渲染时改变宽度，
+     不参与 focus 态切换——focus 瞬间改布局会让 Android WebView 丢焦点。 */
+  [data-mobile-nav="frame"] [data-composer-dock="true"] .dsh-claude-inline-label {
+    display: none !important;
+  }
+
   /* 输入区的滚动容器自带 16px 下内边距（桌面留白），手机上这段空白落在
      输入框与底栏之间，把会话尾部顶得很高——去掉，只剩横向留白。 */
   [data-mobile-nav="frame"] [data-phase] [data-dsh-claude-part="input-scroll"] {
