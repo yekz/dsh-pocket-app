@@ -376,6 +376,9 @@ input:focus { outline: 2px solid color-mix(in oklab, var(--clay) 45%, transparen
   pointer-events: auto; cursor: col-resize;
   touch-action: none; user-select: none;
   display: flex; align-items: center; justify-content: center;
+  /* 整条缝铺实心：以前只有 ::after 中间 2px 不透明，其余 8px 露出主窗口
+     本地页，就是「拖拽区透底」。深/浅色都靠 --surface 跟随。 */
+  background: var(--surface);
 }
 #splitHandles .split-handle::after {
   content: ''; width: 2px; height: 42px; border-radius: 2px;

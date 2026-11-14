@@ -77,6 +77,10 @@ let conn = {};        // id → { text, done?, error? }：这台电脑正在做�
 let editing = null;
 /** 当前分屏了哪几格（label 列表）。空数组 = 单屏。 */
 let splitLabels = [];
+/** 当前会话全览铺开哪几格（每格是一条进行中的会话）。空数组 = 没开全览。 */
+let overviewLabels = [];
+/** 布局拖拽发给哪个命令：分屏与全览共用同一套把手，Rust 侧命令不同。 */
+let resizeCommand = 'split_resize';
 /** 当前打开的那条会话（`机器id:会话id`）：抽屉里给它一层底色，一眼看出自己在哪。 */
 let activeSession = '';
 
@@ -793,6 +797,11 @@ async function toggleSplit() {
       setNote('');
     } else {
       if (!servers.length) { setNote('先添加一台电脑再分屏', true); return; }
+      // 分屏与全览互斥：先收起全览（Rust 侧 enter_split 也会兜底一次）。
+      if (overviewLabels.length) {
+        await invoke('overview_exit');
+        overviewLabels = [];
+      }
       splitLabels = await invoke('split_all');
       if (splitLabels.length < servers.length) {
         setNote(`已横排 ${splitLabels.length} 台（上限 6 台，且要有地址）`, true);
@@ -821,6 +830,73 @@ function syncSplitBtn() {
     : `把地址簿里的电脑横排铺开（最多 6 台）`;
 }
 
+/** 会话全览：把每台电脑上所有「进行中」的会话各铺一格，自动网格。
+ *  开着时每轮同步发现新会话会自动加格（只加不删）；已在全览里就变成「退出全览」。 */
+async function toggleOverview() {
+  const btn = $('#overviewBtn');
+  if (btn) btn.disabled = true;
+  try {
+    if (overviewLabels.length) {
+      await invoke('overview_exit');
+      overviewLabels = [];
+      applySplitLayout({ labels: [], edges: [] });
+      setNote('');
+    } else {
+      // 与分屏互斥：先收起分屏（Rust 侧 enter_overview 也会兜底一次）。
+      if (splitLabels.length) {
+        await invoke('split_exit');
+        splitLabels = [];
+      }
+      overviewLabels = await invoke('overview_all');
+      setNote('');
+    }
+  } catch (err) {
+    setNote(String(err?.message ?? err), true);
+    overviewLabels = [];
+  } finally {
+    if (btn) btn.disabled = false;
+    syncOverviewBtn();
+  }
+}
+
+/** 按钮文案跟着全览状态走。 */
+function syncOverviewBtn() {
+  const btn = $('#overviewBtn');
+  if (!btn || btn.hidden) return;
+  const on = overviewLabels.length > 0;
+  btn.textContent = on ? `退出全览（${overviewLabels.length}）` : '会话全览';
+  btn.classList.toggle('primary', on);
+  btn.title = on ? '回到单屏，收起所有会话格子' : '把进行中的会话各铺一格';
+}
+
+/** 全览布局由 Rust 广播：edges 是 cols-1 条列边界，行高等分。
+ *  把手沿用分屏那一套（全高竖条跨所有行），只是拖拽改发 overview_resize。 */
+function applyOverviewLayout(payload) {
+  const labels = Array.isArray(payload?.labels) ? payload.labels : [];
+  const edges = Array.isArray(payload?.edges) ? payload.edges.filter(Number.isFinite) : [];
+  const gap = Number(payload?.gap) > 0 ? Number(payload.gap) : 10;
+  const minCell = Number(payload?.minCell) > 0 ? Number(payload.minCell) : 120;
+  splitLayout = { labels, edges, gap, minCell };
+  overviewLabels = labels;
+  splitLabels = [];
+  resizeCommand = 'overview_resize';
+  syncSplitBtn();
+  syncOverviewBtn();
+  renderSplitHandles();
+}
+
+/** 首屏/重连时向 Rust 捞回权威全览状态（从远端页回列表时本地状态已丢）。 */
+async function syncOverviewLayout() {
+  try {
+    overviewLabels = await invoke('overview_state');
+  } catch { /* 老版本没有这个命令 */ }
+  syncOverviewBtn();
+  try {
+    const payload = await invoke('overview_layout');
+    if (Array.isArray(payload?.labels) && payload.labels.length) applyOverviewLayout(payload);
+  } catch { /* 老版本没有这个命令 */ }
+}
+
 /** 分屏布局由 Rust 广播（pocket://split-layout）：edges 是归一化边界，
  *  gap / minCell 跟着包带来，前端不另写一份常量。 */
 let splitLayout = { labels: [], edges: [], gap: 10, minCell: 120 };
@@ -834,7 +910,9 @@ function renderSplitHandles() {
   if (!root) return;
   const { labels, edges, gap } = splitLayout;
   const width = window.innerWidth;
-  const active = labels.length > 1 && edges.length === labels.length - 1;
+  // 分屏是 N 列（N-1 条边界），全览是 cols×rows 网格（cols-1 条竖向边界）：
+  // 两种布局共用同一套把手，边界条数直接由 edges 给出，不再假设等于格子数-1。
+  const active = labels.length > 1 && edges.length > 0;
   root.classList.toggle('active', active);
   root.style.setProperty('--split-gap', `${gap}px`);
   const wanted = active ? edgesToHandles(edges, width) : [];
@@ -862,7 +940,9 @@ function applySplitLayout(payload) {
   const minCell = Number(payload?.minCell) > 0 ? Number(payload.minCell) : 120;
   splitLayout = { labels, edges, gap, minCell };
   splitLabels = labels;
+  resizeCommand = 'split_resize';
   syncSplitBtn();
+  syncOverviewBtn();
   renderSplitHandles();
 }
 
@@ -918,7 +998,11 @@ function queueSplitResize(index, fraction) {
     const job = splitResizeNext;
     splitResizeNext = null;
     if (!job) return;
-    try { applySplitLayout(await invoke('split_resize', job)); } catch { /* 老版本没有这个命令 */ }
+    try {
+      const payload = await invoke(resizeCommand, job);
+      if (resizeCommand === 'overview_resize') applyOverviewLayout(payload);
+      else applySplitLayout(payload);
+    } catch { /* 老版本没有这个命令 */ }
   });
 }
 
@@ -976,16 +1060,18 @@ $('#form').addEventListener('submit', async (e) => {
   await saveAndProbe(data);
 });
 
-/** 分屏只对桌面端（macOS / Windows / Linux 窗口）有意义：手机端整机只有一个 WebView，
- *  同一时刻只能显示一页，没有「并排」这回事。平台以 Rust 侧的编译目标为准——
+/** 分屏/会话全览只对桌面端（macOS / Windows / Linux 窗口）有意义：手机端整机只有一个
+ *  WebView，同一时刻只能显示一页，没有「并排」这回事。平台以 Rust 侧的编译目标为准——
  *  横屏模式会把 UA 换成桌面 UA，靠 navigator.userAgent 会把 Android 误判成 Windows。 */
 async function syncSplitVisibility() {
   const btn = $('#splitBtn');
+  const ovBtn = $('#overviewBtn');
   if (!btn) return;
   let platform = '';
   try { platform = await invoke('app_platform'); } catch { /* 浏览器预览时没有 IPC */ }
   const desktop = platform === 'macos' || platform === 'windows' || platform === 'linux';
   btn.hidden = !desktop;
+  if (ovBtn) ovBtn.hidden = !desktop;
   if (!desktop) return;
   // 分屏状态以 Rust 侧为准：从远端页面点「设置」回到列表页时，
   // 前端是重新加载的，本地变量不知道还在不在分屏里。
@@ -993,11 +1079,15 @@ async function syncSplitVisibility() {
     splitLabels = await invoke('split_state');
   } catch { /* 老版本没有这个命令 */ }
   syncSplitBtn();
+  syncOverviewBtn();
   await syncSplitLayout();
+  // 全览状态同样以 Rust 侧为准：两者互斥，谁开着就由谁铺把手。
+  await syncOverviewLayout();
 }
 
 $('#scanBtn').addEventListener('click', () => startScan());
 $('#splitBtn').addEventListener('click', () => void toggleSplit());
+$('#overviewBtn').addEventListener('click', () => void toggleOverview());
 
 // 断网、切 Wi-Fi、开热点都会改变「能不能连内网」，跟着重新判定
 addEventListener('online', () => syncLanCapable('online'));
@@ -1347,6 +1437,13 @@ if (window.__TAURI__?.event) {
     if (!splitLabels.length) applySplitLayout({ labels: [], edges: [] });
   });
   window.__TAURI__.event.listen('pocket://split-layout', (e) => applySplitLayout(e.payload));
+  // 会话全览：Rust 广播铺开的格子与网格列宽，本地页据此同步按钮与把手。
+  window.__TAURI__.event.listen('pocket://overview', (e) => {
+    overviewLabels = Array.isArray(e.payload?.labels) ? e.payload.labels : [];
+    syncOverviewBtn();
+    if (!overviewLabels.length) applySplitLayout({ labels: [], edges: [] });
+  });
+  window.__TAURI__.event.listen('pocket://overview-layout', (e) => applyOverviewLayout(e.payload));
   // 抽屉数据：Rust 每 10 秒聚合一次各机器的插件快照，内容变了才推；抽屉开着就重画
   window.__TAURI__.event.listen('pocket://sessions', (e) => {
     sessionsData = e.payload ?? sessionsData;

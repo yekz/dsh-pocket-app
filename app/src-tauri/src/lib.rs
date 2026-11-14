@@ -1737,7 +1737,6 @@ fn overview_labels(cells: &[OverviewCell]) -> Vec<String> {
 
 /// 每轮同步刷新「关闭分区」按钮的可用态：只有会话结束才亮。
 /// 前端钩子还没挂上时这段调用是安全的空操作（if(f) 守卫）。
-#[cfg(desktop)]
 fn set_cell_closable_js(closable: bool) -> String {
     format!(
         ";(function(){{var f=window.__pocketSetCellClosable;if(f)try{{f({});}}catch(e){{}}}})();",
@@ -2164,42 +2163,69 @@ fn refresh_bars(app: &AppHandle, shared: &Shared) {
 
 /// 往某个页面上重画胶囊条（切过去之后「当前」高亮要跟上）。
 fn inject_bar(app: &AppHandle, shared: &Shared, webview: &tauri::Webview) {
-    // 分屏时没有任何一格是「当前」——`st.active` 只记单屏正在看的那台。
-    // 所以这里优先从页面自己的 label（pocket-{id}-{channel}）解析出身份，
-    // 否则分屏里每一格都会因为 active=None 直接 return，一格工具条都画不出来。
-    let own = parse_view_label(webview.label());
-    let (servers, active_id, channel, status) = {
+    // 每格身份只能从自己的 label 推：分屏格 pocket-{id}-{channel} 走 parse_view_label，
+    // 全览格 pocket-ov-{id}-{channel}-{hash} 从 st.overview 里按 label 找回 OverviewCell。
+    // 退回 st.active 会让全览里每一格都画成「当前那台」的工具条。
+    let label = webview.label().to_string();
+    let (servers, active_id, channel, status, snapshot, update, cell_label, closable) = {
         let st = shared.lock().unwrap();
-        let (id, ch) = match own {
-            Some(v) => v,
-            None => match &st.active {
-                Some((id, ch)) => (id.clone(), ch.clone()),
-                None => return,
-            },
+        let (id, ch, cell_label, closable) = if is_overview_label(&label) {
+            match st.overview.iter().find(|c| pending_key(c) == label) {
+                Some(cell) => (
+                    cell.server_id.clone(),
+                    cell.channel.clone(),
+                    label.clone(),
+                    can_close_cell(cell, &st.sessions_snapshot),
+                ),
+                None => return, // 这个格子已经被关掉了
+            }
+        } else {
+            let (id, ch) = match parse_view_label(&label) {
+                Some(v) => v,
+                None => match &st.active {
+                    Some((id, ch)) => (id.clone(), ch.clone()),
+                    None => return,
+                },
+            };
+            (id, ch, String::new(), false)
         };
-        (st.servers.clone(), id, ch, st.status.clone())
+        (
+            st.servers.clone(),
+            id,
+            ch,
+            st.status.clone(),
+            st.sessions_snapshot.clone(),
+            st.update_info.clone(),
+            cell_label,
+            closable,
+        )
     };
     if !servers.iter().any(|s| s.id == active_id) {
         return; // 这台已经被删了
     }
     let origin = app_origin(app);
-    let snapshot = shared.lock().unwrap().sessions_snapshot.clone();
-    let update = shared.lock().unwrap().update_info.clone();
     let version = app.package_info().version.to_string();
     let script = control_bar(
         &servers, &active_id, &channel, &status, &origin, &snapshot, &update, &version,
+        &cell_label,
     );
     // 分屏状态在页面生命周期里会变（进分屏 / 退分屏），而注入是幂等的
     // （`#__pocket_bar` 已存在就直接 return），所以状态不能只靠模板替换传进去。
     // 改成每次重画时调一次运行时钩子，由它自己切 DOM 形态。
     let split = {
         let st = shared.lock().unwrap();
-        st.split.iter().any(|l| l == webview.label())
+        st.split.iter().any(|l| l == &label)
     };
-    let script = format!(
+    let mut script = format!(
         "{}\n;(function(){{var f=window.__pocketSetSplit;if(f)try{{f({});}}catch(e){{}}}})();",
         script, split
     );
+    // 全览格补一轮「关闭分区」可用态：会话进行中时按钮必须禁用，
+    // 关掉会被下一轮 sync_overview 立刻补回来，反而闪一下。
+    if !cell_label.is_empty() {
+        script.push('\n');
+        script.push_str(&set_cell_closable_js(closable));
+    }
     // 横竖屏按钮独立于底栏模板：ORIENT_JS 自己按 DOM 找设置按钮插入，
     // 即便以后底栏换成远端热更新模板，也不会把这段冲掉。
     let script = if cfg!(mobile) {
@@ -2317,6 +2343,11 @@ fn open_view_labeled(
                         .query_pairs()
                         .find(|(k, _)| k == "session")
                         .map(|(_, v)| v.to_string());
+                    // 全览格底栏「关闭分区」带上格子 label：Rust 复核会话已结束才真关。
+                    let want_label = target
+                        .query_pairs()
+                        .find(|(k, _)| k == "label")
+                        .map(|(_, v)| v.to_string());
                     let app = nav_app.clone();
                     let shared = nav_shared.clone();
                     std::thread::spawn(move || match host.as_str() {
@@ -2353,6 +2384,13 @@ fn open_view_labeled(
                             hide_views(&app);
                             open_app_view_in_app(&app, host.as_str());
                             show_main(app);
+                        }
+                        "close-cell" => {
+                            if let Some(cell) = want_label {
+                                if let Err(e) = close_overview_cell(&app, &shared, &cell) {
+                                    eprintln!("关闭分区失败：{e}");
+                                }
+                            }
                         }
                         _ => {}
                     });
@@ -3427,6 +3465,8 @@ fn control_bar(
     update: &serde_json::Value,
     // App 自己的版本号：远程页抽屉底部要显示它，并作为「检查更新」的入口。
     version: &str,
+    // 会话全览格自身的 label（普通页面为空）：决定要不要挂「关闭分区」键及其 href。
+    cell_label: &str,
 ) -> String {
     // 配色跟管理页同一套：奶油纸底 / 暖炭底由 prefers-color-scheme 切换，
     // 这里只引用变量，别在行内写死颜色（否则亮色 DSH 页面上会压一条黑带）。
@@ -3529,17 +3569,28 @@ stroke=\"currentColor\" stroke-width=\"1.7\" stroke-linecap=\"round\" stroke-lin
 <span class=\"pbc-i\" id=\"__pocket_live_todo\" hidden></span>\
 <span class=\"pbc-i\" id=\"__pocket_live_agent\" hidden></span></div>";
 
+    // 全览格底栏的「关闭分区」：图片按钮（内联 SVG），点它走 dshpocket://close-cell，
+    // 由子 webview 的 on_navigation 拦下交给 close_overview_cell；进行中时钩子把它禁用。
+    let close_btn = format!(
+        "<a class=\"gear cell-close\" id=\"__pocket_cell_close\" href=\"{}\" title=\"关闭分区\" aria-label=\"关闭分区\" aria-disabled=\"true\">\
+<svg width=\"15\" height=\"15\" viewBox=\"0 0 24 24\" fill=\"none\" stroke=\"currentColor\" \
+stroke-width=\"1.7\" stroke-linecap=\"round\" stroke-linejoin=\"round\"><path d=\"M6 6l12 12M18 6L6 18\"/></svg></a>",
+        format!("dshpocket://close-cell?label={}", esc_attr(cell_label)),
+    );
+
     let html = format!(
         "<div class=\"pbl\">\
 <button class=\"gear\" id=\"__pocket_drawer_btn\" type=\"button\" title=\"工作区\" aria-label=\"工作区\">{drawer}</button>\
 <button class=\"gear\" id=\"__pocket_menu\" type=\"button\" title=\"侧边栏\" aria-label=\"侧边栏\">{menu}</button></div>\
 {live}\
 <div class=\"pbr\">\
+{close}\
 <button class=\"gear\" id=\"__pocket_right\" type=\"button\" title=\"右侧栏\" aria-label=\"右侧栏\">{panel}</button></div>",
         drawer = drawer_icon,
         menu = menu,
         panel = panel,
         live = live,
+        close = close_btn,
     );
 
     let html_lit = serde_json::to_string(&html).unwrap_or_else(|_| "''".into());
@@ -3613,6 +3664,7 @@ stroke=\"currentColor\" stroke-width=\"1.7\" stroke-linecap=\"round\" stroke-lin
         .replace("__FACADE__", &facade)
         .replace("__PIN__", &pin_lit)
         .replace("__DESKTOP__", if cfg!(desktop) { "true" } else { "false" })
+        .replace("__CELL__", if cell_label.is_empty() { "false" } else { "true" })
         .replace("__BG__", BG)
         .replace("__FG__", FG)
         .replace("__LINE__", LINE)
@@ -3696,6 +3748,9 @@ const INJECT_JS: &str = r#"
   host.innerHTML = __HTML__;
   document.documentElement.appendChild(host);
   if (IS_DESKTOP) document.documentElement.setAttribute('data-pocket-desktop', '1');
+  // 会话全览：标记这一格是全览格，底栏才显示「关闭分区」键（普通页面不带这个属性）。
+  var IS_CELL = __CELL__;
+  if (IS_CELL) document.documentElement.setAttribute('data-pocket-cell', '1');
 
   // 顶部标题行：手机整屏看一台机器时才出现（分屏/横屏/桌面由 CSS 隐藏），
   // 让用户随时知道「现在看的是哪台电脑、走的哪条线」。
@@ -3734,6 +3789,15 @@ const INJECT_JS: &str = r#"
       var h = on ? 34 : (host.offsetHeight || 44);
       root.style.setProperty('--pocket-bar-h', h + 'px');
     } catch (e) {}
+  };
+
+  // 「关闭分区」可用态由 Rust 权威判据推过来（会话结束才亮）：注入是幂等的，
+  // 之后每轮 sync_overview 会再调一次这个函数，不能只在模板里写死 disabled。
+  window.__pocketSetCellClosable = function (closable) {
+    var btn = document.getElementById('__pocket_cell_close');
+    if (!btn) return;
+    btn.setAttribute('aria-disabled', closable ? 'false' : 'true');
+    btn.classList.toggle('cell-close-off', !closable);
   };
 
   // 横屏：底栏上下两栏、DSH 视窗按 16:9 居中装箱。
@@ -4061,6 +4125,14 @@ html[data-pocket-split="1"] body{padding-bottom:34px !important}
 
 /* App 里不需要输入框下面那颗「权限」选择器：手机屏幕就这么点，权限在桌面端调好即可。 */
 [data-slot="conversation.input.permission"]{display:none!important}
+
+/* ---------- 会话全览：每格底栏的「关闭分区」键 ---------- */
+/* 只有全览格带 data-pocket-cell；单屏 / 一键分屏不显示这颗键。 */
+#__pocket_bar .cell-close{display:none}
+html[data-pocket-cell="1"] #__pocket_bar .cell-close{display:inline-flex}
+/* 会话进行中：Rust 把 aria-disabled 推成 true，钩子加 cell-close-off；
+   两层都落到「不吃点击」，避免关掉后又被下一轮同步补回来。 */
+#__pocket_bar .cell-close[aria-disabled="true"],#__pocket_bar .cell-close.cell-close-off{opacity:.32;pointer-events:none;cursor:default;color:var(--bar-dim)}
 
 :root{--bar-rail:56px;--pocket-bar-h:calc(40px + env(safe-area-inset-bottom,0px))}
 "#;
