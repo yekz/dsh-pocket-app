@@ -332,9 +332,17 @@ pub(crate) struct AppState {
     split: Vec<String>,
     /// N 格之间的 N-1 条边界，归一化到 0..1。窗口 resize 时按比例自动保形。
     split_edges: Vec<f64>,
-    /// 抽屉点了「某台机器的某个会话」，但这台机器的页面还没加载完时的待办：
-    /// (webview label, session id)。加载完成后在 on_page_load 里补上这一跳。
-    pending_session: Option<(String, String)>,
+    /// 抽屉点了「某台机器的某个会话」，但这台机器的页面还没加载完时的待办。
+    ///
+    /// 会话全览会一次新建多个格子，单条 `Option<(label,sid)>` 会被后一个覆盖，
+    /// 所以按 webview label 排队；on_page_load 只消费自己那一格。
+    pending_sessions: HashMap<String, String>,
+    /// 会话全览模式：按行优先排列的格子。空 = 没在全览（与 st.split 互斥）。
+    overview: Vec<OverviewCell>,
+    /// 全览网格的列边界（0..1），窗口 resize 时按比例保形。
+    overview_edges: Vec<f64>,
+    /// 用户手动关掉的全览格 key；同步时这些格子不再被自动补回来。
+    overview_closed: Vec<String>,
 }
 
 impl Default for AppState {
@@ -358,12 +366,25 @@ impl Default for AppState {
             view_lru: Vec::new(),
             split: Vec::new(),
             split_edges: Vec::new(),
-            pending_session: None,
+            pending_sessions: HashMap::new(),
+            overview: Vec::new(),
+            overview_edges: Vec::new(),
+            overview_closed: Vec::new(),
         }
     }
 }
 
 pub(crate) type Shared = Arc<Mutex<AppState>>;
+
+/// 全览格子在 pending map / 关闭黑名单里的统一 key：就是它的 webview label。
+fn pending_key(cell: &OverviewCell) -> String {
+    overview_label(&cell.server_id, &cell.channel, &cell.session_id)
+}
+
+/// 页面加载完成后取走这一格自己的待办；取完即删，别的格不受影响。
+fn take_pending(st: &mut AppState, label: &str) -> Option<String> {
+    st.pending_sessions.remove(label)
+}
 
 /// 广播线路状态——但只在**真的变了**的时候。
 ///
@@ -1106,7 +1127,7 @@ fn open_session_js(session_id: &str) -> String {
 /// 抽屉点了一条会话：切到那台机器并把页面切到那个会话。
 ///
 /// 页面已经在内存里（桌面端每台机器每个一条线一个 webview）就直接注入脚本，不重载；
-/// 页面还没加载（首次进、手机端只有一个 webview）就记进 `pending_session`，
+/// 页面还没加载（首次进、手机端只有一个 webview）就记进 `pending_sessions`，
 /// 由 `on_page_load` 在加载完成后补这一跳——这样既不丢点击，也不用轮询等加载。
 #[tauri::command]
 fn open_session(app: AppHandle, state: tauri::State<Shared>, id: String, session_id: String) -> Result<(), String> {
@@ -1140,7 +1161,7 @@ fn open_session(app: AppHandle, state: tauri::State<Shared>, id: String, session
         }
     }
 
-    state.lock().unwrap().pending_session = Some((label, session_id));
+    state.lock().unwrap().pending_sessions.insert(label, session_id);
     Ok(())
 }
 
@@ -1267,6 +1288,90 @@ fn parse_view_label(label: &str) -> Option<(String, String)> {
         return None;
     }
     Some((id.to_string(), ch.to_string()))
+}
+
+/// 会话全览的一格：一台机器的一条线上，一个「进行中」会话。
+///
+/// 与 [`view_label`] 的「机器 × 线路」不同，全览按会话分格：同一台机器上两个
+/// 进行中的会话必须是两个独立 webview，否则一个页面只能显示其中一个。
+#[derive(Clone, Debug, PartialEq, Eq)]
+pub struct OverviewCell {
+    pub server_id: String,
+    pub channel: String,
+    pub session_id: String,
+    pub title: String,
+}
+
+/// 全览专用 label：前缀让 [`is_overview_label`] 能与普通分屏格区分开，
+/// 同时仍以 `pocket-` 开头，沿用 hide_views / sync_views_to_window 的收拢逻辑。
+///
+/// 会话 id 会被放进 `dshpocket://close-cell?label=…`，所以不直接拼原文：
+/// 取 DefaultHasher 的十六进制（与 `embed_proxy::preferred_port` 同款手法，不引入新依赖），
+/// 保证 label 只含 `[0-9a-z-]`。id 是 `new_id()` 的十六进制串、channel 只可能是
+/// lan/wan，都不含 `-`；需要找格子时拿 `st.overview` 里的 [`OverviewCell`]
+/// 重新生成 label 比对即可，不做反解。
+fn overview_label(id: &str, channel: &str, session_id: &str) -> String {
+    use std::collections::hash_map::DefaultHasher;
+    use std::hash::{Hash, Hasher};
+    let mut h = DefaultHasher::new();
+    session_id.hash(&mut h);
+    format!("pocket-ov-{id}-{channel}-{:016x}", h.finish())
+}
+
+fn is_overview_label(label: &str) -> bool {
+    label.starts_with("pocket-ov-")
+}
+
+/// 从会话快照里抽出所有「进行中」的会话，作为全览格子的唯一来源。
+///
+/// 只认 `online == true` 的机器（离线的快照可能还是上一轮缓存），只认
+/// `running == true` 的会话；displayTitle 优先，缺失时退回 title。
+fn running_cells(payload: &serde_json::Value) -> Vec<OverviewCell> {
+    let Some(servers) = payload.get("servers").and_then(|v| v.as_array()) else {
+        return Vec::new();
+    };
+    let mut out = Vec::new();
+    for server in servers {
+        if server.get("online").and_then(|v| v.as_bool()) != Some(true) {
+            continue;
+        }
+        let id = server.get("id").and_then(|v| v.as_str()).unwrap_or_default();
+        let channel = server.get("channel").and_then(|v| v.as_str()).unwrap_or_default();
+        if id.is_empty() {
+            continue;
+        }
+        let Some(workspaces) = server.get("workspaces").and_then(|v| v.as_array()) else {
+            continue;
+        };
+        for ws in workspaces {
+            let Some(sessions) = ws.get("sessions").and_then(|v| v.as_array()) else {
+                continue;
+            };
+            for sess in sessions {
+                if sess.get("running").and_then(|v| v.as_bool()) != Some(true) {
+                    continue;
+                }
+                let session_id = sess.get("id").and_then(|v| v.as_str()).unwrap_or_default();
+                if session_id.is_empty() {
+                    continue;
+                }
+                let title = sess
+                    .get("displayTitle")
+                    .and_then(|v| v.as_str())
+                    .filter(|t| !t.is_empty())
+                    .or_else(|| sess.get("title").and_then(|v| v.as_str()))
+                    .unwrap_or_default()
+                    .to_string();
+                out.push(OverviewCell {
+                    server_id: id.to_string(),
+                    channel: channel.to_string(),
+                    session_id: session_id.to_string(),
+                    title,
+                });
+            }
+        }
+    }
+    out
 }
 
 /// 把每台电脑的页面（子 webview）对齐到主窗口当前尺寸（上游 56d8e96）。
@@ -1458,6 +1563,57 @@ fn drop_split_cell(edges: &[f64], drop_index: usize, n: usize) -> Vec<f64> {
         out.push(acc);
     }
     out
+}
+
+/// 会话全览的自动网格：列数取 sqrt 上取整，行数再按列数上取整。
+///
+/// 6 格排 3×2 而不是 6×1——全览的格子可能到 12 个，横排一列会把每格压成细条。
+/// 只算形状，列宽由 `overview_edges` 决定（见 grid_bounds 的等分版）。
+#[cfg(any(desktop, test))]
+fn grid_shape(n: usize) -> (usize, usize) {
+    if n == 0 {
+        return (0, 0);
+    }
+    let cols = (n as f64).sqrt().ceil() as usize;
+    let rows = (n + cols - 1) / cols;
+    (cols, rows)
+}
+
+/// 把窗口切成 `n` 个网格格子；格子之间各让出 `gap/2` 的缝给分割条。
+///
+/// 与 [`split_bounds`] 的两点不同：这里按行列二维切，且对非有限的宽高先兜底成
+/// 1px——窗口最小化时 `inner_size` 可能给 0/NaN，原生 `set_size` 收到 NaN 会炸。
+#[cfg(any(desktop, test))]
+fn grid_bounds(width: f64, height: f64, n: usize, gap: f64) -> Vec<(f64, f64, f64, f64)> {
+    if n == 0 {
+        return Vec::new();
+    }
+    let w = if width.is_finite() && width > 0.0 { width } else { 1.0 };
+    let h = if height.is_finite() && height > 0.0 { height } else { 1.0 };
+    let gap = if gap.is_finite() && gap >= 0.0 { gap } else { 0.0 };
+    let half = gap / 2.0;
+    let (cols, rows) = grid_shape(n);
+    let col_w = w / cols as f64;
+    let row_h = h / rows as f64;
+    (0..n)
+        .map(|i| {
+            let col = i % cols;
+            let row = i / cols;
+            let x0 = col as f64 * col_w;
+            let y0 = row as f64 * row_h;
+            let x1 = (col + 1) as f64 * col_w;
+            let y1 = (row + 1) as f64 * row_h;
+            let left_pad = if col == 0 { 0.0 } else { half };
+            let right_pad = if col + 1 == cols { 0.0 } else { half };
+            let top_pad = if row == 0 { 0.0 } else { half };
+            let bottom_pad = if row + 1 == rows { 0.0 } else { half };
+            let x = (x0 + left_pad).min((w - 1.0).max(0.0));
+            let y = (y0 + top_pad).min((h - 1.0).max(0.0));
+            let cw = (x1 - right_pad - x).max(1.0).min((w - x).max(1.0));
+            let ch = (y1 - bottom_pad - y).max(1.0).min((h - y).max(1.0));
+            (x, y, cw, ch)
+        })
+        .collect()
 }
 
 /// 窗口尺寸变化时重排，并把最新布局广播给前端重画分割条。
@@ -4019,17 +4175,9 @@ pub fn run() {
             // 先补内建、再画底栏：顺序不能反，底栏脚本本身也可能用到新内建。
             let _ = webview.eval(POLYFILL_JS);
             inject_bar(&app, &shared, webview);
-            // 抽屉点了「这台机器的某个会话」，但页面刚加载完：补上这一跳（一次性消费）。
-            let pending = {
-                let mut st = shared.lock().unwrap();
-                match st.pending_session.clone() {
-                    Some((label, sid)) if label == webview.label() => {
-                        st.pending_session = None;
-                        Some(sid)
-                    }
-                    _ => None,
-                }
-            };
+            // 抽屉点了「这台机器的某个会话」，但页面刚加载完：补上这一跳。
+            // 全览会同时加载多个格子，所以只取走本 label 自己的那条待办。
+            let pending = take_pending(&mut shared.lock().unwrap(), webview.label());
             if let Some(sid) = pending {
                 let _ = webview.eval(&open_session_js(&sid));
             }
@@ -4073,6 +4221,152 @@ pub fn run() {
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    // ---------- 会话全览：网格 / 格子身份 / running 抽取（Task 1，先红后绿） ----------
+
+    /// 自动网格按 sqrt 取列数：6 格是 3×2，1 格 1×1，0 格 (0,0)，12 格 4×3 不越界。
+    #[test]
+    fn overview_grid_shape_uses_sqrt_columns() {
+        assert_eq!(grid_shape(0), (0, 0), "0 格不能产生 (1,0) 这种半截形状");
+        assert_eq!(grid_shape(1), (1, 1));
+        assert_eq!(grid_shape(2), (2, 1));
+        assert_eq!(grid_shape(4), (2, 2));
+        assert_eq!(grid_shape(6), (3, 2));
+        assert_eq!(grid_shape(12), (4, 3));
+        for n in 0..=12 {
+            let (cols, rows) = grid_shape(n);
+            assert!(cols.saturating_mul(rows) >= n, "格子装不下 {n} 个会话：{cols}x{rows}");
+        }
+    }
+
+    /// 网格铺满且不越界：首格从 (0,0) 起，末格右/下边界不超窗口；
+    /// 传入 NaN 也不能把布局带成 NaN（窗口 0 宽时曾出现）。
+    #[test]
+    fn overview_grid_bounds_fill_without_overflow() {
+        let (cols, rows) = grid_shape(6);
+        assert_eq!((cols, rows), (3, 2));
+        let cells = grid_bounds(1200.0, 800.0, 6, 10.0);
+        assert_eq!(cells.len(), 6);
+        let (x0, y0, w0, h0) = cells[0];
+        assert_eq!((x0, y0), (0.0, 0.0), "首个格子贴左上角");
+        assert!(w0 > 0.0 && h0 > 0.0);
+        for (x, y, w, h) in &cells {
+            assert!(x.is_finite() && y.is_finite() && w.is_finite() && h.is_finite());
+            assert!(*x >= 0.0 && *y >= 0.0);
+            assert!(*x + *w <= 1200.0 + 0.001, "右边界越界：{}", *x + *w);
+            assert!(*y + *h <= 800.0 + 0.001, "下边界越界：{}", *y + *h);
+            assert!(*w >= 1.0 && *h >= 1.0, "极窄窗口也要留 1px");
+        }
+        // 单格铺满整窗，中间没有缝
+        assert_eq!(grid_bounds(1000.0, 600.0, 1, 10.0), vec![(0.0, 0.0, 1000.0, 600.0)]);
+        // 非有限宽高只允许产生有限值，不许把 NaN 传给 set_size
+        for (x, y, w, h) in grid_bounds(f64::NAN, 800.0, 4, 10.0) {
+            assert!(x.is_finite() && y.is_finite() && w.is_finite() && h.is_finite());
+        }
+    }
+
+    /// 同一台机器上的两个进行中会话必须是两个不同 label；
+    /// 全览 label 能被 is_overview_label 认出，且不与普通 view_label 撞型。
+    #[test]
+    fn overview_label_is_unique_per_session() {
+        let a = overview_label("s1", "lan", "sess-running-1");
+        let b = overview_label("s1", "lan", "sess-running-2");
+        assert_ne!(a, b, "同机双会话不能共用一格");
+        assert_eq!(a, overview_label("s1", "lan", "sess-running-1"), "label 必须稳定");
+        assert!(is_overview_label(&a));
+        assert!(is_overview_label(&b));
+        assert!(!is_overview_label("pocket-s1-lan"), "普通分屏格不是全览格");
+        assert!(!is_overview_label("main"), "主窗口不是全览格");
+        // 换机器的同 sid 也要分开
+        assert_ne!(a, overview_label("s2", "lan", "sess-running-1"));
+    }
+
+    fn sessions_fixture() -> serde_json::Value {
+        serde_json::json!({
+            "at": 1,
+            "servers": [
+                {
+                    "id": "s1", "name": "W", "channel": "lan", "online": true,
+                    "workspaces": [
+                        { "id": "ws1", "title": "dsh-pocket", "sessions": [
+                            { "id": "sess-a", "running": true, "displayTitle": "修 bug" },
+                            { "id": "sess-b", "running": false, "displayTitle": "已结束" }
+                        ]},
+                        { "id": "ws2", "title": "other", "sessions": [
+                            { "id": "sess-c", "running": true, "title": "没有 displayTitle" }
+                        ]}
+                    ]
+                },
+                { "id": "s2", "name": "M", "channel": "wan", "online": false,
+                  "workspaces": [], "error": "离线" }
+            ]
+        })
+    }
+
+    /// running_cells 是「进行中」的唯一入口：只收 running===true、跳过离线机器，
+    /// channel 与 title 跟对各自的机器/会话；这条不锁住，自动加格会把已结束的也拉回来。
+    #[test]
+    fn overview_running_cells_filters_ended_and_offline() {
+        let cells = running_cells(&sessions_fixture());
+        assert_eq!(cells.len(), 2, "两台工作区里只有 2 个进行中会话");
+        assert_eq!(cells[0].server_id, "s1");
+        assert_eq!(cells[0].channel, "lan");
+        assert_eq!(cells[0].session_id, "sess-a");
+        assert_eq!(cells[0].title, "修 bug");
+        assert_eq!(cells[1].session_id, "sess-c");
+        assert_eq!(cells[1].title, "没有 displayTitle", "缺 displayTitle 时退回 title");
+        // 离线的 s2 不能凭空造格
+        assert!(cells.iter().all(|c| c.server_id != "s2"));
+        // 空/坏结构不炸
+        assert!(running_cells(&serde_json::json!({})).is_empty());
+        assert!(running_cells(&serde_json::json!(null)).is_empty());
+    }
+
+    // ---------- 会话全览：pending 按 label 排队（Task 2，先红后绿） ----------
+
+    fn overview_cell(server_id: &str, session_id: &str) -> OverviewCell {
+        OverviewCell {
+            server_id: server_id.to_string(),
+            channel: "lan".to_string(),
+            session_id: session_id.to_string(),
+            title: "会话".to_string(),
+        }
+    }
+
+    /// 多格同时加载时，pending 必须按 label 各存各的：取走 A 不能把 B 弄丢。
+    #[test]
+    fn overview_take_pending_is_per_label() {
+        let a = overview_label("s1", "lan", "sess-a");
+        let b = overview_label("s1", "lan", "sess-b");
+        let mut st = AppState::default();
+        st.pending_sessions.insert(a.clone(), "sess-a".to_string());
+        st.pending_sessions.insert(b.clone(), "sess-b".to_string());
+        assert_eq!(take_pending(&mut st, &a), Some("sess-a".to_string()));
+        assert_eq!(st.pending_sessions.get(&a), None, "取完即删，避免 on_page_load 重复补跳");
+        assert_eq!(take_pending(&mut st, &b), Some("sess-b".to_string()), "B 不能被 A 覆盖");
+        assert_eq!(take_pending(&mut st, &a), None);
+        assert!(st.pending_sessions.is_empty());
+    }
+
+    /// 不存在的 label 返回 None，且不能顺手清掉别人的待办。
+    #[test]
+    fn overview_take_pending_unknown_label_is_noop() {
+        let a = overview_label("s1", "lan", "sess-a");
+        let mut st = AppState::default();
+        st.pending_sessions.insert(a.clone(), "sess-a".to_string());
+        assert_eq!(take_pending(&mut st, "pocket-ov-nope"), None);
+        assert_eq!(st.pending_sessions.get(&a).map(String::as_str), Some("sess-a"));
+    }
+
+    /// pending_key 就是格子的 webview label：同机双会话不能撞 key。
+    #[test]
+    fn overview_pending_key_matches_label() {
+        let a = overview_cell("s1", "sess-a");
+        let b = overview_cell("s1", "sess-b");
+        assert_eq!(pending_key(&a), overview_label("s1", "lan", "sess-a"));
+        assert_ne!(pending_key(&a), pending_key(&b));
+        assert_ne!(pending_key(&a), pending_key(&overview_cell("s2", "sess-a")));
+    }
 
     /// 分级超时全靠这个判断：内网 800ms、公网 1.5s。判错只是慢一点，不能判反。
     #[test]
