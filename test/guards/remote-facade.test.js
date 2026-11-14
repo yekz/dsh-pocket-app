@@ -175,3 +175,13 @@ test('宿主标题让位、当前会话高亮、离线机器不乱跳', () => {
   assert.match(js, /m\.href\.indexOf\('pocket_server='\) >= 0/, '会话 id 用壳认的参数名捎过去');
   assert.match(js, /var offline = !m\.href;/, '机器不可点时要能在样式上标出来');
 });
+
+test('点版本号：清单跟随重定向取回，取晚了也能就地出结论', () => {
+  const js = cssBlock('REMOTE_FACADE_JS');
+  // 清单地址在服务器上是一次 301；探测那套 agent 是 redirects(0)，用它取就永远取不到。
+  assert.match(rust, /let agent = ureq::AgentBuilder::new\(\)\s*\n\s*\.timeout\(Duration::from_millis\(UPDATE_TIMEOUT_MS\)\)\s*\n\s*\.build\(\);/, '取清单要用跟随重定向的 agent');
+  assert.match(rust, /fn push_update_info\(app: &AppHandle, shared: &Shared\)/, '取到清单要推给已开页面');
+  assert.match(rust, /window\.__pocketUpdate = /, '推送写进页面');
+  assert.match(js, /function updateInfo\(\) \{ return window\.__pocketUpdate \|\| UPDATE; \}/, '点击时优先读后推的那份');
+  assert.match(js, /flashVer\('正在检查更新…'\)/, '还没取到清单时给「正在检查」而不是「没配服务器」');
+});

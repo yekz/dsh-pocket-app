@@ -227,3 +227,11 @@
 - **根因**：主列的落点由两条规则同时决定。pocket 把网格压成 `[1fr, 0, 0]` 并把主列钉在第 1 轨（`grid-column: 1`）；主题 dsh-claude-style ≥ 0.21.1 在 `data-dsh-claude-page-under-768` 下用**更高特异性**的规则把同一个 frame 改写成 `[0, 1fr, 0]`（侧栏收成 0、主列让到第 2 轨）。两条都是 `!important`，主题赢，于是主列被钉进那条 0px 轨道，宽 0。
 - **判据**：`getComputedStyle(frame).gridTemplateColumns` 的第 1 轨是不是 0px；把主列临时改成 `grid-column: 1 / -1 !important` 若立刻恢复宽度，就是这个冲突（而不是数据没取到）。
 - **姿势**：主列一律 `grid-column: 1 / -1 !important`（横跨所有轨道），不要假设网格是 `[1fr, 0, 0]`——列定义可能被主题改写。守卫 `test/guards/mobile-css.test.js` 里有一条断言钉住 `1 / -1`。
+
+### 5.10 点抽屉版本号说「还没配更新服务器」
+
+**现象**：远程页抽屉底部的版本号点下去提示「还没配更新服务器」，而清单地址明明配着（`app/.env` 的 `VITE_UPDATE_URL`），浏览器里能打开。
+
+**根因**：`fetch_update_info()` 图省事复用了探测那套 agent（`build_probe_agent`），而探活要的是「到底通不通」，所以它是 `redirects(0)`；清单地址在服务器上是一次 301（`/dsh-pocket/update.json` → `/update.json`），不跟随就等于永远取不到，`update_info` 一直是 `null`。第二个坑是时序：立面里的 `UPDATE` 是注入那一刻烘进脚本的常量，App 刚起来就打开页面时那次 fetch 还没回来，页面里那份也是 `null`。
+
+**判据/姿势**：`curl -sS -o /dev/null -w '%{http_code} -> %{redirect_url}\n' <清单地址>`——出现 301 就要用跟随重定向的 agent（`ureq::AgentBuilder::new().timeout(..).build()`，默认跟 5 跳），别复用探测 agent。注入型的常量一律配一条「取到之后 eval 补推」（这里是 `window.__pocketUpdate`），点击处理优先读后推的那份；取不到时提示「正在检查更新…」，不要说成「没配服务器」——那是两回事。

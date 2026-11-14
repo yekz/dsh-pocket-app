@@ -742,7 +742,13 @@ fn fetch_update_info() -> Option<serde_json::Value> {
     if UPDATE_URL.is_empty() {
         return None;
     }
-    let agent = build_probe_agent(UPDATE_TIMEOUT_MS);
+    // 这里**不能**用探测那套 agent：探活要的是「到底通不通」，所以 redirects(0)，
+    // 而清单地址在服务器上是一次 301（`/dsh-pocket/update.json` → `/update.json`），
+    // 不跟随就等于永远取不到，页面只会说「还没配更新服务器」。清单是可信的自家地址，
+    // 跟随重定向没有风险。
+    let agent = ureq::AgentBuilder::new()
+        .timeout(Duration::from_millis(UPDATE_TIMEOUT_MS))
+        .build();
     let res = agent
         .get(UPDATE_URL)
         .set("user-agent", concat!("dsh-pocket-app/", env!("CARGO_PKG_VERSION")))
@@ -756,15 +762,69 @@ fn fetch_update_info() -> Option<serde_json::Value> {
     Some(data)
 }
 
-/// 后台线程：启动时取一次，之后每 6 小时复查一次。
+/// 取到清单后推给已经开着的页面。
 ///
-/// 取到就写进 state，注入立面时再带给页面——这样「点版本号」不需要任何网络往返。
-fn spawn_update_check(shared: Shared) {
-    std::thread::spawn(move || loop {
-        if let Some(info) = fetch_update_info() {
-            shared.lock().unwrap().update_info = info;
+/// 立面里的 `UPDATE` 是**注入那一刻**烘进脚本的常量：App 刚起来就先打开了页面时，
+/// 那次 fetch 多半还没回来，页面里那份就是 null（点版本号只会说「还没配更新服务器」）。
+/// 所以取到之后要补推一次，立面的点击处理优先读 `window.__pocketUpdate`。
+fn push_update_info(app: &AppHandle, shared: &Shared) {
+    let info = shared.lock().unwrap().update_info.clone();
+    if info.is_null() {
+        return;
+    }
+    let lit = serde_json::to_string(&info).unwrap_or_else(|_| "null".to_string());
+    let js = format!("window.__pocketUpdate = {lit};");
+    #[cfg(desktop)]
+    {
+        // 桌面端每台机器/每条线各一个子 webview，全推一遍：哪一页在屏幕上都能立刻拿到新清单。
+        if let Some(window) = app.get_window("main") {
+            for webview in window.webviews() {
+                let _ = webview.eval(&js);
+            }
+        } else {
+            for webview in app.webview_windows().values() {
+                let _ = webview.eval(&js);
+            }
         }
-        std::thread::sleep(Duration::from_secs(UPDATE_CHECK_SECS));
+    }
+    #[cfg(mobile)]
+    {
+        if let Some(webview) = app.get_webview("main") {
+            let _ = webview.eval(&js);
+        }
+    }
+}
+
+/// 后台线程：启动时取一次，失败就每分钟重试（最多一小时），成功之后每 6 小时复查一次。
+///
+/// 取到就写进 state 并推给已开页面——这样「点版本号」不需要任何网络往返。
+fn spawn_update_check(app: AppHandle, shared: Shared) {
+    std::thread::spawn(move || {
+        let mut tries = 0u32;
+        loop {
+            if let Some(info) = fetch_update_info() {
+                let changed = {
+                    let mut st = shared.lock().unwrap();
+                    let changed = st.update_info != info;
+                    st.update_info = info;
+                    changed
+                };
+                if changed {
+                    push_update_info(&app, &shared);
+                }
+                std::thread::sleep(Duration::from_secs(UPDATE_CHECK_SECS));
+                tries = 0;
+                continue;
+            }
+            // 刚开机没网、或清单服务器在重启：一分钟后再试，别直接放弃六小时。
+            tries += 1;
+            if tries >= 60 {
+                std::thread::sleep(Duration::from_secs(UPDATE_CHECK_SECS));
+                tries = 0;
+            } else {
+                std::thread::sleep(Duration::from_secs(60));
+            }
+        }
     });
 }
 
@@ -3447,6 +3507,9 @@ const REMOTE_FACADE_JS: &str = r#"
   // 更新清单由壳取好注进来（清单服务器没有 CORS，页面自己 fetch 会被挡）。
   // 点版本号是纯本地判断：不跳页、不发请求，结论当场显示。
   var UPDATE = __UPDATE_INFO__;
+  // 壳取到清单后会用 eval 补写 window.__pocketUpdate：App 刚起来就打开页面时，
+  // 注入那一刻的 UPDATE 还是 null。
+  function updateInfo() { return window.__pocketUpdate || UPDATE; }
   var VERSION = '__APP_VERSION__';
 
   function text(tag, cls, value) {
@@ -3739,9 +3802,10 @@ const REMOTE_FACADE_JS: &str = r#"
   }
 
   function checkUpdate() {
-    if (!UPDATE || !UPDATE.version) { flashVer('还没配更新服务器'); return; }
-    if (cmpVersion(UPDATE.version, VERSION) <= 0) { flashVer('已是最新版本'); return; }
-    showUpdate(UPDATE);
+    var info = updateInfo();
+    if (!info || !info.version) { flashVer('正在检查更新…'); return; }
+    if (cmpVersion(info.version, VERSION) <= 0) { flashVer('已是最新版本'); return; }
+    showUpdate(info);
   }
 
   // 抽屉手势的起手区是「左半屏」，不再只认最左那一条：
@@ -3915,7 +3979,7 @@ pub fn run() {
                 }
                 spawn_watcher(app.handle().clone(), shared.clone());
                 spawn_sessions_sync(app.handle().clone(), shared.clone());
-                spawn_update_check(shared.clone());
+                spawn_update_check(app.handle().clone(), shared.clone());
                 // 窗口是 visible:false 起的（避免白闪），正常由前端 ready 后调 show_main。
                 // 前端脚本一旦崩了没人调，窗口就永远不出现 —— 兜底 4 秒后强制显示。
                 let handle = app.handle().clone();
