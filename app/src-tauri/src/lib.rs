@@ -2667,7 +2667,7 @@ fn meta_line(label: &str, ok: bool, ms: u64, tone: &str) -> String {
     let text = if known { format!("{ms}ms") } else { "—".to_string() };
     let class = if known { tone } else { "off" };
     format!(
-        "<span class=\"line {class}\"><span class=\"dot\"></span>{label} {text}</span>",
+        "<span class=\"line {class}\"><span class=\"k\"><span class=\"dot\"></span>{label}</span><span class=\"v\">{text}</span></span>",
         class = class,
         label = label,
         text = text,
@@ -3204,7 +3204,8 @@ html{--pd-serif:"Tiempos Text","Copernicus","New York","Iowan Old Style","Source
 #__pocket_top .nm{flex:0 1 auto;min-width:0;overflow:hidden;text-overflow:ellipsis;white-space:nowrap;font:600 14.5px/1.3 var(--pd-serif)}
 /* 内网/公网各一行，右对齐：两条线的延迟同时可见，不用点开抽屉才知道另一条通不通 */
 #__pocket_top .meta{flex:0 0 auto;margin-left:auto;display:flex;flex-direction:column;align-items:flex-end;gap:0;font:9.5px/1.12 var(--pd-mono);color:var(--bar-dim)}
-#__pocket_top .meta .line{display:flex;align-items:center;gap:4px;white-space:nowrap}
+#__pocket_top .meta .line{display:flex;align-items:baseline;justify-content:space-between;gap:8px;min-width:58px;white-space:nowrap}
+#__pocket_top .meta .line .k{display:inline-flex;align-items:center;gap:3px}
 #__pocket_top .meta .dot{width:5px;height:5px;border-radius:50%;background:currentColor}
 #__pocket_top .meta .line.lan{color:var(--bar-lan)}
 #__pocket_top .meta .line.wan{color:var(--bar-wan)}
@@ -3242,7 +3243,8 @@ html.pd-open,html.pd-open body{overflow-x:hidden}
 .pd-m .pf.win{-webkit-mask-image:url("data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 24 24'%3E%3Cpath fill='black' d='M0 3.449L9.75 2.1v9.451H0m10.949-9.602L24 0v11.4H10.949M0 12.6h9.75v9.451L0 20.699M10.949 12.6H24V24l-12.9-1.801'/%3E%3C/svg%3E");mask-image:url("data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 24 24'%3E%3Cpath fill='black' d='M0 3.449L9.75 2.1v9.451H0m10.949-9.602L24 0v11.4H10.949M0 12.6h9.75v9.451L0 20.699M10.949 12.6H24V24l-12.9-1.801'/%3E%3C/svg%3E")}
 .pd-m .pf.linux,.pd-m .pf.unknown{border:1.3px solid currentColor;border-radius:2px;height:10px;background:none}
 .pd-m .mm{flex:0 0 auto;margin-left:auto;display:flex;flex-direction:column;align-items:flex-end;gap:0;font:10px/1.15 var(--pd-mono);color:var(--bar-dim)}
-.pd-m .ln{display:flex;align-items:baseline;gap:4px;white-space:nowrap}
+.pd-m .ln{display:flex;align-items:baseline;justify-content:space-between;gap:8px;min-width:62px;white-space:nowrap}
+.pd-m .ln .k{display:inline-flex;align-items:center;gap:4px}
 .pd-m .ln .k{flex:0 0 auto}
 .pd-m .ln .v{margin-left:auto;flex:0 0 auto;font-variant-numeric:tabular-nums}
 .pd-m .ln .dot{width:5px;height:5px;border-radius:50%;background:var(--bar-dim);flex:0 0 auto}
@@ -3310,10 +3312,12 @@ const REMOTE_FACADE_JS: &str = r#"
   // 刷新收到底部图标组里，关闭靠点正文、左缘右滑回、Android 返回键。
   drawer.innerHTML = '<div class="pd-body"></div>'
     + '<div class="pd-foot">'
-    + '<a class="pd-foot-ver" data-pd="update" href="__APP_UPDATE__" aria-label="检查更新" title="检查更新">__APP_VERSION__</a>'
+    // 版本号在远程页只做展示：点它去本地页查更新等于「点了就跳走」，
+    // 用户要的是「有没有更新」当场答复，而远程页没有查更新的能力。
+    + '<span class="pd-foot-ver">__APP_VERSION__</span>'
     + '<button type="button" class="pd-foot-btn" data-pd="refresh" aria-label="刷新" title="刷新">'
     + '<svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" aria-hidden="true">'
-    + '<path d="M20 11a8 8 0 1 0-2.3 5.7"/><path d="M20 5v6h-6"/>'
+    + '<path d="M21 12a9 9 0 1 1-2.64-6.36"/><path d="M21 3.2v5.6h-5.6"/>'
     + '</svg>'
     + '</button>'
     + '<a class="pd-foot-btn" data-pd="settings" href="__APP_SETTINGS__" aria-label="设置" title="设置">'
@@ -3385,9 +3389,11 @@ const REMOTE_FACADE_JS: &str = r#"
   function lineEl(label, ms, tone) {
     var on = Number(ms) > 0;
     var row = text('span', 'ln ' + (on ? tone : 'off'));
-    row.appendChild(text('span', 'dot'));
-    row.appendChild(text('span', 'k', label));
-    row.appendChild(text('span', 'v', on ? ms + ' ms' : '—'));
+    var key = text('span', 'k');
+    key.appendChild(text('span', 'dot'));
+    key.appendChild(text('span', 'lbl', label));
+    row.appendChild(key);
+    row.appendChild(text('span', 'v', on ? ms + 'ms' : '—'));
     return row;
   }
 
@@ -4408,15 +4414,15 @@ mod tests {
     #[test]
     fn meta_line_writes_each_line_independently() {
         let lan = meta_line("内", true, 16, "lan");
-        assert!(lan.contains("内 16ms"), "通的内网写延迟：{lan}");
+        assert!(lan.contains(">内</span>") && lan.contains(">16ms</span>"), "通的内网写延迟：{lan}");
         assert!(lan.contains("line lan"), "内网用 lan 配色：{lan}");
 
         let wan_off = meta_line("公网", false, 0, "wan");
-        assert!(wan_off.contains("公网 —"), "不通的公网写破折号：{wan_off}");
+        assert!(wan_off.contains(">公网</span>") && wan_off.contains(">—</span>"), "不通的公网写破折号：{wan_off}");
         assert!(wan_off.contains("line off"), "不通的线路用 off 配色：{wan_off}");
 
         let unknown = meta_line("内网", true, 0, "lan");
-        assert!(unknown.contains("内网 —"), "说通但没测到延迟时也不要编数字：{unknown}");
+        assert!(unknown.contains(">内网</span>") && unknown.contains(">—</span>"), "说通但没测到延迟时也不要编数字：{unknown}");
     }
 
     /// 会话接口回了「要密码」时进入冷却：后台轮询不能一直拿同一个错密码去试，

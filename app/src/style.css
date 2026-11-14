@@ -144,7 +144,16 @@ body[data-view="settings"] .topbar { display: none; }
 /* 设置页顶部返回行：左边「← 设置」回会话页，右边加号扫码添加 */
 /* 设置页头：左「‹ 返回」、中标题、右圆形加号。标题绝对居中，
    两侧按钮宽度不同也不会把标题推歪。 */
-.settings-head { position: relative; display: flex; align-items: center; justify-content: space-between; gap: 8px; margin: 2px 0 6px; min-height: 40px; }
+.settings-head {
+  /* 设置页把自己的标题行当顶栏用：吸顶 + 背景 + 吃掉状态栏安全区，
+     否则「返回 / 设置 / +」会贴着系统状态栏，看起来没有一层壳。 */
+  position: sticky; top: 0; z-index: 20;
+  display: flex; align-items: center; justify-content: space-between; gap: 8px;
+  margin: 0 0 6px; min-height: 44px;
+  padding: calc(env(safe-area-inset-top, 0px) + 6px) 0 6px;
+  background: var(--paper);
+  border-bottom: 1px solid var(--line);
+}
 .set-back { flex: none; display: flex; align-items: center; gap: 4px; padding: 6px 2px; border: 0; background: none; font: 400 14px/1 var(--sans); color: var(--ink); }
 .set-back:hover { color: var(--ink); }
 .set-title { position: absolute; left: 50%; transform: translateX(-50%); margin: 0; font: 600 14px/1 var(--sans); color: var(--ink); }
@@ -163,7 +172,8 @@ body[data-view="settings"] .topbar { display: none; }
 
 .card {
   min-width: 0;
-  background: var(--paper);
+  /* 卡片要比页面底色抬起来一层：原来和页面同为 --paper，读起来像没有卡片。 */
+  background: var(--surface);
   border: 1px solid var(--line);
   border-radius: 11px;
   padding: 11px 12px;
@@ -441,7 +451,8 @@ body.drawer-open .page { transform: translateX(var(--drawer-w)); }
   flex: 0 0 auto; margin-left: auto; display: flex; flex-direction: column;
   align-items: flex-end; gap: 0; font: 10px/1.15 var(--mono); color: var(--faint);
 }
-.drawer-machine .dm-meta .dm-line { display: flex; align-items: baseline; gap: 4px; white-space: nowrap; font-variant-numeric: tabular-nums; }
+.drawer-machine .dm-meta .dm-line { display: flex; align-items: baseline; justify-content: space-between; gap: 8px; min-width: 62px; white-space: nowrap; font-variant-numeric: tabular-nums; }
+.drawer-machine .dm-meta .dm-line .k { display: inline-flex; align-items: center; gap: 4px; }
 .drawer-machine .dm-meta .dm-line .k { flex: 0 0 auto; }
 .drawer-machine .dm-meta .dm-line .v { margin-left: auto; flex: 0 0 auto; }
 .drawer-machine .dm-meta .dot { width: 5px; height: 5px; border-radius: 50%; background: currentColor; }

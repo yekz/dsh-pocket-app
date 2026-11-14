@@ -125,7 +125,7 @@ test('顶栏标题跟着会话标题走，机器名退成头像提示', () => {
   assert.match(rust, /--pocket-top-h:calc\(44px/, '标题行高度按 44px 基准，安全区只补 env()');
 });
 
-test('远程页抽屉底部：版本号在左、齿轮在右，版本号点了回本地页查更新', () => {
+test('远程页抽屉底部：版本号在左、齿轮在右，版本号只展示不跳转', () => {
   const js = cssBlock('REMOTE_FACADE_JS');
   const css = cssBlock('REMOTE_FACADE_CSS');
   const verAt = js.indexOf('pd-foot-ver');
@@ -133,6 +133,9 @@ test('远程页抽屉底部：版本号在左、齿轮在右，版本号点了�
   assert.ok(verAt > 0, '底部要有版本号');
   assert.ok(setAt > verAt, '齿轮排在版本号右边');
   assert.match(js, /__APP_VERSION__/, '版本号由壳填（远程页不知道 App 版本）');
-  assert.match(js, /href="__APP_UPDATE__"/, '点版本号回本地页，由本地页去查更新');
+  // 远程页没有查更新的能力，点它只会「跳走」。用户要的是当场答复，
+  // 所以远程页的版本号是纯文本，查更新只在本地抽屉里做。
+  assert.doesNotMatch(js, /pd-foot-ver[^>]*href=/, '远程页版本号不许带跳转链接');
+  assert.match(js, /<span class="pd-foot-ver">__APP_VERSION__<\/span>/, '版本号用 span 展示');
   assert.match(css, /\.pd-foot-ver\s*\{[^}]*margin-right:\s*auto/, '版本号靠左、图标成组靠右');
 });

@@ -245,12 +245,21 @@ function platformClass(platform) {
 // 就意味着一天 8000+ 次整表 reflow（还会打断正在进行的点击/焦点）。
 const cardCache = new Map();
 
+/** 地址簿里没有平台信息，得从这台电脑的会话快照里按 id 找；找不到就返回空串（不画图标）。 */
+function platformOf(serverId) {
+  const servers = Array.isArray(sessionsData.servers) ? sessionsData.servers : [];
+  const entry = servers.find((s) => s && s.id === serverId);
+  const cls = platformClass(entry && entry.platform);
+  return cls === 'unknown' ? '' : cls;
+}
+
 /** 建一张卡片，返回后续增量更新要用的引用。只在首次出现或结构（地址/名字）变化时调用。 */
 function buildCard(s) {
   const cache = { server: s, sig: cardSig(s) };
   // 名字前放这台电脑的平台图标（快照里的 process.platform）：多台机器扫一眼就知道哪台是哪台。
+  const cardIco = platformOf(s.id);
   const h3 = el('h3', {},
-    el('span', { class: `card-ico ${platformClass(s.platform)}`, 'aria-hidden': 'true' }),
+    ...(cardIco ? [el('span', { class: `card-ico ${cardIco}`, 'aria-hidden': 'true' })] : []),
     el('span', { class: 'card-name', text: s.name, title: s.name }),
   );
   const pillSlot = el('span', {});
@@ -452,8 +461,10 @@ function renderDrawer() {
     const one = (label, value, tone) => {
       const known = Number.isFinite(value) && value > 0;
       return el('span', { class: `dm-line ${known ? tone : 'off'}` },
-        el('span', { class: 'dot', 'aria-hidden': 'true' }),
-        el('span', { class: 'k', text: label }),
+        el('span', { class: 'k' },
+          el('span', { class: 'dot', 'aria-hidden': 'true' }),
+          el('span', { text: label }),
+        ),
         el('span', { class: 'v', text: known ? `${value}ms` : '—' }),
       );
     };
@@ -470,7 +481,9 @@ function renderDrawer() {
     const group = el('div', { class: `drawer-group${server.online ? ' online' : ''}` });
     body.append(group);
     const head = el('div', { class: 'drawer-machine', title: server.error || '' },
-      el('span', { class: `dm-ico ${platformClass(server.platform)}`, 'aria-hidden': 'true' }),
+      ...(platformClass(server.platform) === 'unknown'
+        ? []
+        : [el('span', { class: `dm-ico ${platformClass(server.platform)}`, 'aria-hidden': 'true' })]),
       el('span', { class: 'dm-name', text: server.name || server.id }),
       metaLines(server),
     );
