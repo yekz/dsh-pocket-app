@@ -421,10 +421,42 @@ export const MOBILE_CSS = `
     justify-content: center !important;
   }
 
+  /* 键盘展开（body[data-dsh-keyboard="open"]，由 mobile-apply 用高度缩水判定）
+     时，收起输入卡下面的两行，把高度让给输入与会话内容；键盘收起自动恢复：
+     1. 模型信息行（standardControls：积分 chip / 模型名 / reasoning）；
+     2. token 统计行（dock），与输入卡是同一个父容器下的兄弟节点，用 :has
+        从共同父级往下抓，不依赖父级哈希类名。
+     不能用 :focus-within 切这两条——点输入框那一刻改布局会让 Android WebView
+     重排 composer 并丢掉输入焦点（键盘弹不起来）。 */
+  body[data-dsh-keyboard="open"]
+    [data-mobile-nav="frame"]
+    [data-composer-card="true"]
+    [class$="_standardControls"] {
+    display: none !important;
+  }
+  body[data-dsh-keyboard="open"]
+    [data-mobile-nav="frame"]
+    *:has(> [data-composer-card="true"]) > [data-composer-dock="true"] {
+    display: none !important;
+  }
+
+  /* 键盘展开时底部不能再垫 env(safe-area-inset-bottom)：手势条已被键盘盖住，
+     再留就是输入区与键盘之间那条空隙。 */
+  body[data-dsh-keyboard="open"] [data-mobile-nav="frame"] {
+    padding-bottom: 0 !important;
+  }
+  body[data-dsh-keyboard="open"]
+    [data-mobile-nav="frame"]
+    [class$="_composerSeat"],
+  body[data-dsh-keyboard="open"]
+    [data-mobile-nav="frame"]
+    [class$="_composerStack"] {
+    padding-bottom: 0 !important;
+  }
+
   /* 统计行里「缓存命中」四个字是 claude-style 插件给百分比加的文字标签
      （.dsh-claude-inline-label，窄屏时插件自己会 hidden）。手机上只留数字，
-     否则中文字宽把这行挤得比上面的内容还宽。注意：这条只在渲染时改变宽度，
-     不参与 focus 态切换——focus 瞬间改布局会让 Android WebView 丢焦点。 */
+     否则中文字宽把这行挤得比上面的内容还宽。 */
   [data-mobile-nav="frame"] [data-composer-dock="true"] .dsh-claude-inline-label {
     display: none !important;
   }

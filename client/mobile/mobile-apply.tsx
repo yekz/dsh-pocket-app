@@ -84,6 +84,70 @@ export function mobileApply(ctx): void {
     }
   }, 'dsh-mobile-nav: styles')
 
+  // 键盘展开检测（手机端）：键盘起来后收起输入区下面的模型行与 token 统计行，
+  // 把高度让给输入与会话内容。不能在 :focus-within 上做——点输入框那一刻改
+  // composer 布局，Android WebView 会重排并丢掉输入焦点，键盘根本弹不起来。
+  // 这里只在「高度真的缩水」时判定键盘展开：focusin 时记录基线高度，之后高度
+  // 比基线小 150px 以上算键盘打开，回到基线 80px 以内算关闭。resize 与
+  // visualViewport.resize 都监听，覆盖 adjustResize 与浮层两种键盘实现。
+  ctx.effect(() => {
+    const vv = window.visualViewport
+    const height = (): number => Math.max(window.innerHeight, vv?.height ?? 0)
+    const inComposer = (el: Element | null): boolean =>
+      !!el && !!el.closest('[data-composer-card="true"]')
+    let base = 0
+    let open = false
+    const apply = (next: boolean): void => {
+      if (next === open) return
+      open = next
+      document.body?.setAttribute('data-dsh-keyboard', next ? 'open' : 'closed')
+      if (!next) return
+      // 兜底：万一这一下布局变化真的把焦点弄丢了，把输入框拉回来，
+      // 否则类名留着、键盘却关了，界面会卡在收起态。
+      window.setTimeout(() => {
+        if (!open || inComposer(document.activeElement)) return
+        document
+          .querySelector<HTMLElement>(
+            '[data-composer-card="true"] [contenteditable="true"], [data-composer-card="true"] textarea',
+          )
+          ?.focus({ preventScroll: true })
+      }, 60)
+    }
+    const measure = (): void => {
+      const current = height()
+      if (!base) {
+        base = current
+        return
+      }
+      const shrunk = base - current
+      if (!open && shrunk > 150) apply(true)
+      else if (open && shrunk < 80) apply(false)
+    }
+    const onFocusIn = (event: FocusEvent): void => {
+      if (!inComposer(event.target as Element)) return
+      // 焦点刚进输入卡时键盘还没展开，此刻高度就是基线；先复位再下一帧量。
+      base = height()
+      apply(false)
+      requestAnimationFrame(measure)
+    }
+    const onFocusOut = (event: FocusEvent): void => {
+      if (inComposer(event.target as Element)) apply(false)
+    }
+    document.addEventListener('focusin', onFocusIn, true)
+    document.addEventListener('focusout', onFocusOut, true)
+    window.addEventListener('resize', measure)
+    vv?.addEventListener('resize', measure)
+    vv?.addEventListener('scroll', measure)
+    return () => {
+      document.removeEventListener('focusin', onFocusIn, true)
+      document.removeEventListener('focusout', onFocusOut, true)
+      window.removeEventListener('resize', measure)
+      vv?.removeEventListener('resize', measure)
+      vv?.removeEventListener('scroll', measure)
+      document.body?.removeAttribute('data-dsh-keyboard')
+    }
+  }, 'dsh-mobile-nav: keyboard inset')
+
   // Phone chrome: KEEP the system status bar (no fullscreen) and make it
   // blend into the page. On narrow screens:
   // - The viewport meta gains viewport-fit=cover, so env(safe-area-inset-top)
