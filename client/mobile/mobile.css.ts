@@ -174,17 +174,18 @@ export const MOBILE_CSS = `
 
   /* AppFrame: the drawer takes the sidebar column out of grid flow, so the
      remaining in-flow items (center, details) land in tracks 1..2: give the
-     center every pixel and keep the details track at zero. The top padding
-     clears the status bar / notch for every in-flow surface (session header,
-     messages, composer); the absolutely-positioned drawer is unaffected (its
-     containing block is the frame's padding box, i.e. still the frame top). */
+     center every pixel and keep the details track at zero. No top padding is
+     reserved: the App shell already starts below the status bar, so any inset
+     here would only push the whole UI down. The absolutely-positioned drawer
+     is unaffected either way (its containing block is the frame's padding
+     box). */
   [data-mobile-nav="frame"] {
     position: relative !important;
     grid-template-columns: minmax(0, 1fr) 0 0 !important;
-    /* App 侧已关 edge-to-edge（WindowCompat.setDecorFitsSystemWindows），
-       页面本来就从状态栏下方开始，所以不需要整份 safe-area（42px 那种白送
-       的空白），但完全贴顶又太挤——留 30px 呼吸距离 */
-    padding-top: 30px !important;
+    /* 顶部不预留 padding：App 侧已关 edge-to-edge
+       （WindowCompat.setDecorFitsSystemWindows），页面本来就从状态栏下方
+       开始，再垫一层只会白送一条空白（2026-11-14 去掉原先的 30px）。 */
+    padding-top: 0 !important;
   }
 
   /* 主内容列（对话区）在官方样式里有显式 grid-column: 2——网格被压缩成

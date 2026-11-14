@@ -172,17 +172,18 @@ var __create=Object.create;var __defProp=Object.defineProperty;var __getOwnPropD
 
   /* AppFrame: the drawer takes the sidebar column out of grid flow, so the
      remaining in-flow items (center, details) land in tracks 1..2: give the
-     center every pixel and keep the details track at zero. The top padding
-     clears the status bar / notch for every in-flow surface (session header,
-     messages, composer); the absolutely-positioned drawer is unaffected (its
-     containing block is the frame's padding box, i.e. still the frame top). */
+     center every pixel and keep the details track at zero. No top padding is
+     reserved: the App shell already starts below the status bar, so any inset
+     here would only push the whole UI down. The absolutely-positioned drawer
+     is unaffected either way (its containing block is the frame's padding
+     box). */
   [data-mobile-nav="frame"] {
     position: relative !important;
     grid-template-columns: minmax(0, 1fr) 0 0 !important;
-    /* App \u4FA7\u5DF2\u5173 edge-to-edge\uFF08WindowCompat.setDecorFitsSystemWindows\uFF09\uFF0C
-       \u9875\u9762\u672C\u6765\u5C31\u4ECE\u72B6\u6001\u680F\u4E0B\u65B9\u5F00\u59CB\uFF0C\u6240\u4EE5\u4E0D\u9700\u8981\u6574\u4EFD safe-area\uFF0842px \u90A3\u79CD\u767D\u9001
-       \u7684\u7A7A\u767D\uFF09\uFF0C\u4F46\u5B8C\u5168\u8D34\u9876\u53C8\u592A\u6324\u2014\u2014\u7559 30px \u547C\u5438\u8DDD\u79BB */
-    padding-top: 30px !important;
+    /* \u9876\u90E8\u4E0D\u9884\u7559 padding\uFF1AApp \u4FA7\u5DF2\u5173 edge-to-edge
+       \uFF08WindowCompat.setDecorFitsSystemWindows\uFF09\uFF0C\u9875\u9762\u672C\u6765\u5C31\u4ECE\u72B6\u6001\u680F\u4E0B\u65B9
+       \u5F00\u59CB\uFF0C\u518D\u57AB\u4E00\u5C42\u53EA\u4F1A\u767D\u9001\u4E00\u6761\u7A7A\u767D\uFF082026-11-14 \u53BB\u6389\u539F\u5148\u7684 30px\uFF09\u3002 */
+    padding-top: 0 !important;
   }
 
   /* \u4E3B\u5185\u5BB9\u5217\uFF08\u5BF9\u8BDD\u533A\uFF09\u5728\u5B98\u65B9\u6837\u5F0F\u91CC\u6709\u663E\u5F0F grid-column: 2\u2014\u2014\u7F51\u683C\u88AB\u538B\u7F29\u6210
