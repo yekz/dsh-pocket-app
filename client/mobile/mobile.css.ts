@@ -421,45 +421,6 @@ export const MOBILE_CSS = `
     justify-content: center !important;
   }
 
-  /* 输入框聚焦（手机上等于键盘弹出、可视高度被吃掉大半）时，收起底栏下面
-     这两行，把空间让给输入与会话内容；失焦自动恢复：
-     1. 模型信息行（standardControls：积分 chip / 模型名 / reasoning）；
-     2. token 统计行（dock），它和输入卡是同一个父容器下的兄弟节点，
-        所以用 :has 从共同父级往下抓，不依赖父级的哈希类名。 */
-  [data-mobile-nav="frame"] [data-composer-card="true"]:focus-within
-    [class$="_standardControls"] {
-    display: none !important;
-  }
-  [data-mobile-nav="frame"]
-    *:has(> [data-composer-card="true"]:focus-within) > [data-composer-dock="true"] {
-    display: none !important;
-  }
-
-  /* 统计行里「缓存命中」四个字是 claude-style 插件给百分比加的文字标签
-     （.dsh-claude-inline-label，窄屏时插件自己会 hidden）。手机上只留数字，
-     否则中文字宽把这行挤得比上面的内容还宽。 */
-  [data-mobile-nav="frame"] [data-composer-dock="true"] .dsh-claude-inline-label {
-    display: none !important;
-  }
-
-  /* 键盘弹出（输入卡聚焦）时，底部再留 env(safe-area-inset-bottom) 就是凭空多出
-     一条空隙：键盘已经盖住手势条，那段 inset 不该再垫。桌面量不到（env 为 0），
-     手机上表现为输入区离键盘还有 ~30px。只在聚焦态清零，收起键盘后恢复。 */
-  [data-mobile-nav="frame"]:has([data-composer-card="true"]:focus-within) {
-    padding-bottom: 0 !important;
-  }
-  [data-mobile-nav="frame"]
-    [data-phase]
-    [class$="_composerSeat"]:has([data-composer-card="true"]:focus-within),
-  [data-mobile-nav="frame"]
-    [data-phase]
-    [class$="_composerStack"]:has([data-composer-card="true"]:focus-within),
-  [data-mobile-nav="frame"]
-    [data-phase]
-    [class$="_composerSeat"] [class$="_root"]:has(> [data-composer-card="true"]:focus-within) {
-    padding-bottom: 0 !important;
-  }
-
   /* 输入区的滚动容器自带 16px 下内边距（桌面留白），手机上这段空白落在
      输入框与底栏之间，把会话尾部顶得很高——去掉，只剩横向留白。 */
   [data-mobile-nav="frame"] [data-phase] [data-dsh-claude-part="input-scroll"] {

@@ -419,45 +419,6 @@ var __create=Object.create;var __defProp=Object.defineProperty;var __getOwnPropD
     justify-content: center !important;
   }
 
-  /* \u8F93\u5165\u6846\u805A\u7126\uFF08\u624B\u673A\u4E0A\u7B49\u4E8E\u952E\u76D8\u5F39\u51FA\u3001\u53EF\u89C6\u9AD8\u5EA6\u88AB\u5403\u6389\u5927\u534A\uFF09\u65F6\uFF0C\u6536\u8D77\u5E95\u680F\u4E0B\u9762
-     \u8FD9\u4E24\u884C\uFF0C\u628A\u7A7A\u95F4\u8BA9\u7ED9\u8F93\u5165\u4E0E\u4F1A\u8BDD\u5185\u5BB9\uFF1B\u5931\u7126\u81EA\u52A8\u6062\u590D\uFF1A
-     1. \u6A21\u578B\u4FE1\u606F\u884C\uFF08standardControls\uFF1A\u79EF\u5206 chip / \u6A21\u578B\u540D / reasoning\uFF09\uFF1B
-     2. token \u7EDF\u8BA1\u884C\uFF08dock\uFF09\uFF0C\u5B83\u548C\u8F93\u5165\u5361\u662F\u540C\u4E00\u4E2A\u7236\u5BB9\u5668\u4E0B\u7684\u5144\u5F1F\u8282\u70B9\uFF0C
-        \u6240\u4EE5\u7528 :has \u4ECE\u5171\u540C\u7236\u7EA7\u5F80\u4E0B\u6293\uFF0C\u4E0D\u4F9D\u8D56\u7236\u7EA7\u7684\u54C8\u5E0C\u7C7B\u540D\u3002 */
-  [data-mobile-nav="frame"] [data-composer-card="true"]:focus-within
-    [class$="_standardControls"] {
-    display: none !important;
-  }
-  [data-mobile-nav="frame"]
-    *:has(> [data-composer-card="true"]:focus-within) > [data-composer-dock="true"] {
-    display: none !important;
-  }
-
-  /* \u7EDF\u8BA1\u884C\u91CC\u300C\u7F13\u5B58\u547D\u4E2D\u300D\u56DB\u4E2A\u5B57\u662F claude-style \u63D2\u4EF6\u7ED9\u767E\u5206\u6BD4\u52A0\u7684\u6587\u5B57\u6807\u7B7E
-     \uFF08.dsh-claude-inline-label\uFF0C\u7A84\u5C4F\u65F6\u63D2\u4EF6\u81EA\u5DF1\u4F1A hidden\uFF09\u3002\u624B\u673A\u4E0A\u53EA\u7559\u6570\u5B57\uFF0C
-     \u5426\u5219\u4E2D\u6587\u5B57\u5BBD\u628A\u8FD9\u884C\u6324\u5F97\u6BD4\u4E0A\u9762\u7684\u5185\u5BB9\u8FD8\u5BBD\u3002 */
-  [data-mobile-nav="frame"] [data-composer-dock="true"] .dsh-claude-inline-label {
-    display: none !important;
-  }
-
-  /* \u952E\u76D8\u5F39\u51FA\uFF08\u8F93\u5165\u5361\u805A\u7126\uFF09\u65F6\uFF0C\u5E95\u90E8\u518D\u7559 env(safe-area-inset-bottom) \u5C31\u662F\u51ED\u7A7A\u591A\u51FA
-     \u4E00\u6761\u7A7A\u9699\uFF1A\u952E\u76D8\u5DF2\u7ECF\u76D6\u4F4F\u624B\u52BF\u6761\uFF0C\u90A3\u6BB5 inset \u4E0D\u8BE5\u518D\u57AB\u3002\u684C\u9762\u91CF\u4E0D\u5230\uFF08env \u4E3A 0\uFF09\uFF0C
-     \u624B\u673A\u4E0A\u8868\u73B0\u4E3A\u8F93\u5165\u533A\u79BB\u952E\u76D8\u8FD8\u6709 ~30px\u3002\u53EA\u5728\u805A\u7126\u6001\u6E05\u96F6\uFF0C\u6536\u8D77\u952E\u76D8\u540E\u6062\u590D\u3002 */
-  [data-mobile-nav="frame"]:has([data-composer-card="true"]:focus-within) {
-    padding-bottom: 0 !important;
-  }
-  [data-mobile-nav="frame"]
-    [data-phase]
-    [class$="_composerSeat"]:has([data-composer-card="true"]:focus-within),
-  [data-mobile-nav="frame"]
-    [data-phase]
-    [class$="_composerStack"]:has([data-composer-card="true"]:focus-within),
-  [data-mobile-nav="frame"]
-    [data-phase]
-    [class$="_composerSeat"] [class$="_root"]:has(> [data-composer-card="true"]:focus-within) {
-    padding-bottom: 0 !important;
-  }
-
   /* \u8F93\u5165\u533A\u7684\u6EDA\u52A8\u5BB9\u5668\u81EA\u5E26 16px \u4E0B\u5185\u8FB9\u8DDD\uFF08\u684C\u9762\u7559\u767D\uFF09\uFF0C\u624B\u673A\u4E0A\u8FD9\u6BB5\u7A7A\u767D\u843D\u5728
      \u8F93\u5165\u6846\u4E0E\u5E95\u680F\u4E4B\u95F4\uFF0C\u628A\u4F1A\u8BDD\u5C3E\u90E8\u9876\u5F97\u5F88\u9AD8\u2014\u2014\u53BB\u6389\uFF0C\u53EA\u5269\u6A2A\u5411\u7559\u767D\u3002 */
   [data-mobile-nav="frame"] [data-phase] [data-dsh-claude-part="input-scroll"] {
