@@ -53,10 +53,12 @@ test('远程能力覆盖 generate_handler 里的每个命令（漏一个就有�
   }
 });
 
-test('前端只在反代可用时把页面搬到 127.0.0.1，失败要能回退', () => {
+test('前端不再走反代搬页：本地壳只加载一个远程页', () => {
+  // 反代搬页（面板搬到 127.0.0.1 + 失败回退）属于已退役的嵌入模式：
+  // 它给 iframe 池供 cookie，但跨站 iframe 在局域网 http 下带不上登录凭据。
+  // Rust 侧的 embed_proxy 本轮不动，由壳的同事另行处置；这里只守住前端不接回去。
   const main = read('app/src/main.js');
-  assert.match(main, /embed_proxy_state/, '端口与面板地址都从 Rust 拿，前端不能自己算');
-  assert.match(main, /set_loopback_panel/, '远程 IPC 不成立时要能关掉这条路');
-  assert.match(main, /location\.replace\(/, '搬面板与回退都需要导航');
-  assert.match(main, /proxyPorts\?\.\[s\.id\]/, '没有内网 http 线路的机器要在列表里标注');
+  assert.doesNotMatch(main, /embed_proxy_state/, '不再向 Rust 要反代端口');
+  assert.doesNotMatch(main, /set_loopback_panel/, '不再切回环面板');
+  assert.doesNotMatch(main, /proxyPorts\?\.\[s\.id\]/, '不再给机器标注反代端口');
 });

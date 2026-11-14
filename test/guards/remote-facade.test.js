@@ -1,4 +1,4 @@
-// 结构守卫：远程会话页的 App 立面（顶部标题行 + 工作区抽屉 + 整页手势）。
+// 结构守卫：远程会话页的 App 立面（顶部标题行 + 推送式工作区抽屉 + 整页手势）。
 // 这一层是注入到 DSH 页面里的，没有组件树可依赖，所以只能钉住源码里的骨架。
 // 拆掉的症状：手机上看着一切正常，只是顶栏没了、抽屉点不开、会话列表永远是空的。
 
@@ -23,21 +23,49 @@ test('顶栏固定、不透明、给刘海留出安全区，且不用 backdrop-f
   assert.doesNotMatch(css, /backdrop-filter/, 'App 立面不要毛玻璃：老 WebView 上又卡又糊');
 });
 
-test('抽屉入口挂在现有底栏里，不另造第二套底栏', () => {
+test('底栏只剩工具键：抽屉在最左、侧栏其次，没有机器胶囊和设置齿轮', () => {
   assert.match(rust, /id="__pocket_drawer_btn"/, '抽屉键要作为现有底栏的一颗 .gear 注入');
   assert.match(rust, /id="__pocket_drawer_btn"[^>]*aria-label="工作区"/, '无文字图标必须有 aria-label="工作区"');
-  assert.match(rust, /M4 6h16M4 12h9M4 18h16/, '抽屉图标是三条横线（中间短），与设计稿一致');
-  assert.match(rust, /id="__pocket_drawer_btn"[^>]*>\{drawer\}</, '按钮要真的用上那颗图标，不能只定义不接');
-  assert.match(rust, /id="__pocket_drawer_btn"[\s\S]{0,400}id="__pocket_right"/, '抽屉键放在右侧栏键之前');
+  assert.match(rust, /M4 6h16M4 12h16M4 18h16/, '抽屉图标是三条等长横线（标准 menu）');
+  assert.match(rust, /id="__pocket_drawer_btn"[\s\S]{0,300}id="__pocket_menu"/, '抽屉键排在最左边，侧栏键在它之后');
+  assert.doesNotMatch(rust, /class="pp"/, '机器胶囊（.pp）已从底栏移除，换机器只走抽屉');
+  assert.doesNotMatch(cssBlock('BAR_CSS'), /\.pp\b/, '机器胶囊的样式不能留死代码');
 });
 
-test('抽屉尺寸、位移与层级对齐本地抽屉', () => {
+test('抽屉是推送式：宽 min(80vw,320px)、200ms、正文与顶底栏一起平移', () => {
   const css = cssBlock('REMOTE_FACADE_CSS');
-  assert.match(css, /width:\s*min\(86vw,\s*340px\)/, '抽屉宽度要和本地页一致');
-  assert.match(css, /transform:\s*translateX\(-100%\)/, '关闭态整体推出屏幕');
-  assert.match(css, /transition:\s*transform \.18s/, '开合动画 180ms，和本地一致');
+  assert.match(css, /--pd-w:\s*min\(80vw,\s*320px\)/, '抽屉宽度只定义一次，正文位移量复用同一个变量');
+  assert.match(css, /#__pocket_drawer\s*\{[^}]*transform:\s*translateX\(-100%\)/, '关闭态整体推出屏幕');
+  assert.match(css, /transition:\s*transform \.2s/, '开合动画 200ms');
+  assert.match(css, /html\.pd-open body > \*\s*\{[^}]*translateX/, '打开时正文整体右移');
+  assert.match(css, /html\.pd-open #__pocket_bar,html\.pd-open #__pocket_top\{[^}]*translateX/, 'fixed 的顶栏底栏要跟着一起平移');
+  assert.match(css, /html\.pd-open #__pocket_bar,html\.pd-open #__pocket_top\{[^}]*width:calc\(100% - var\(--pd-w\)\)/, '平移同时收窄，否则右侧按钮被推出屏幕');
   assert.match(css, /z-index:\s*2147483647/, '抽屉要压过底栏与页面内容');
-  assert.match(css, /border-right:\s*1px solid var\(--bar-line\)/, '分隔线用底栏同一套变量');
+});
+
+test('遮罩只负责「点一下就关」，不再压暗', () => {
+  const css = cssBlock('REMOTE_FACADE_CSS');
+  assert.match(css, /#__pocket_mask\s*\{[^}]*background:\s*none/, '推送式抽屉不叠暗色遮罩');
+  assert.doesNotMatch(css, /rgba\(20,20,19/, '不能留暗色遮罩的旧值');
+});
+
+test('抽屉底部固定贴底：设置 + 添加电脑，走 App 的跳转地址', () => {
+  const js = cssBlock('REMOTE_FACADE_JS');
+  const css = cssBlock('REMOTE_FACADE_CSS');
+  assert.match(js, /data-pd="settings"/, '底部要有「设置」入口');
+  assert.match(js, /data-pd="add"/, '底部要有「添加电脑」入口');
+  assert.match(js, /__APP_SETTINGS__/, '设置入口的地址由 Rust 填（远程页不知道 App 页在哪）');
+  assert.match(js, /__APP_ADD__/, '添加电脑同理');
+  assert.match(css, /\.pd-foot\s*\{[^}]*border-top/, '入口区与列表之间有分隔线');
+  assert.match(css, /\.pd-foot\s*\{[^}]*env\(safe-area-inset-bottom/, '入口区要躲开 iPhone 底部横条');
+});
+
+test('抽屉列出所有电脑：Rust 生成机器行，当前那台点一下只收起', () => {
+  const js = cssBlock('REMOTE_FACADE_JS');
+  assert.match(js, /__MACHINES__/, '机器列表由 Rust 生成（远程页不知道别的机器地址）');
+  assert.match(js, /data-cur=\\?"0\\?"|data-cur=\{cur\}|data-cur/, '机器行要标出当前那台');
+  assert.match(rust, /dshpocket:\/\/switch\?id=/, '桌面端切机器走自定义协议，由壳拦下切视图');
+  assert.match(js, /closest\('a\.pd-m'\)/, '机器行的点击要单独处理');
 });
 
 test('会话行单行省略：标题可缩、时间不缩、时间用等宽数字', () => {
@@ -49,17 +77,25 @@ test('会话行单行省略：标题可缩、时间不缩、时间用等宽数�
   assert.match(css, /\.pd-s \.t\s*\{[^}]*white-space:\s*nowrap/, '会话标题只允许一行');
 });
 
-test('整页左右滑：只在真横向时拦默认滚动，右滑开、左滑关', () => {
+test('整页左右滑：左缘 32px 起手、捕获阶段监听、只在真横向时拦默认滚动', () => {
   const js = cssBlock('REMOTE_FACADE_JS');
   assert.match(js, /touchstart/, '用触摸事件（移动端 WebView 上 pointer 事件的 preventDefault 不可靠）');
   assert.match(js, /touchmove/, '滑动过程要能拦下纵向滚动');
   assert.match(js, /passive:\s*false/, '不声明 passive:false 就 preventDefault 不了');
   assert.match(js, /preventDefault\(\)/, '真横向时才拦，纵向要放行给页面滚动');
-  assert.match(js, /EDGE_PX\s*=\s*24/, '手势只认屏幕左缘 24px 内起手');
+  assert.match(js, /EDGE_PX = 32/, '手势只认屏幕左缘 32px 内起手（24px 会被系统返回手势吃掉）');
+  assert.doesNotMatch(js, /EDGE_PX = 24/, '不要退回 24px');
   assert.match(js, /!isOpen && t\.clientX > EDGE_PX/, '页面中部的横滑不要再动抽屉，那是页面自己的手势');
-  assert.ok(!/dx > 48 && Math\.abs\(t\.dx\)/.test(js), '不能被「任意位置长横滑」重新打开抽屉');
-  assert.match(js, /48/, '横向位移超过 48px 才算一次手势');
+  assert.match(js, /capture:\s*true/, '监听要挂在捕获阶段，避免被页面自己的手势 stopPropagation 掉');
   assert.match(js, /Math\.abs\(dy\)\s*\*\s*1\.5/, '横向要明显大于纵向，避免斜着滚一下就把抽屉带出来');
+  assert.match(js, /window\.__pocketDrawer/, '留一个真机可查的句柄（手势到底有没有进来）');
+});
+
+test('抽屉开合上报原生，返回手势收抽屉而不是退页面（Android）', () => {
+  const js = cssBlock('REMOTE_FACADE_JS');
+  assert.match(js, /window\.PocketUI\.setDrawerOpen\(open\)/, '开合要同步给原生 Activity');
+  assert.match(js, /catch \(e\) \{\}/, '桥只有 Android 有，其它平台必须被 try/catch 兜住');
+  assert.match(js, /window\.__pocketCloseDrawer = closeDrawer;/, '原生返回手势调这个钩子');
 });
 
 test('抽屉数据走同源端点，失败要有兜底，点会话优先走桥接函数', () => {
@@ -72,10 +108,9 @@ test('抽屉数据走同源端点，失败要有兜底，点会话优先走桥�
 
 // 标题行要放「当前会话标题」，不是机器名：DSH 把会话标题写进 document.title。
 test('顶栏标题跟着会话标题走，机器名退成头像提示', () => {
-  const rs = readFileSync(new URL('../../app/src-tauri/src/lib.rs', import.meta.url), 'utf8');
-  assert.match(rs, /data-pd-title/, '标题位要有可被脚本改写的标记');
-  assert.match(rs, /data-pd-fallback/, '拿不到会话标题时要有机器名兜底');
-  assert.match(rs, /function syncTitle\(\)/, '标题要由脚本同步，而不是注入时写死');
-  assert.match(rs, /new MutationObserver\(syncTitle\)/, '切会话会改 document.title，要盯住 <title>');
-  assert.match(rs, /--pocket-top-h:calc\(44px/, '标题行高度按 44px 基准，安全区只补 env()');
+  assert.match(rust, /data-pd-title/, '标题位要有可被脚本改写的标记');
+  assert.match(rust, /data-pd-fallback/, '拿不到会话标题时要有机器名兜底');
+  assert.match(rust, /function syncTitle\(\)/, '标题要由脚本同步，而不是注入时写死');
+  assert.match(rust, /new MutationObserver\(syncTitle\)/, '切会话会改 document.title，要盯住 <title>');
+  assert.match(rust, /--pocket-top-h:calc\(44px/, '标题行高度按 44px 基准，安全区只补 env()');
 });

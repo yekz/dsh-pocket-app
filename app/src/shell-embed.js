@@ -1,10 +1,13 @@
+// App 已退役嵌入模式（跨站 iframe 带不上登录凭据）：此模块不再被 main.js 引用，
+// 仅供测试与未来插件注入方案参考，纯函数保持可单测。
+//
 // 嵌入模式（iframe 池）的纯逻辑：算该留哪个页面、该建哪个、该扔哪个。
 //
 // 为什么需要它：手机只有一个 WebView，`open_view` 只能 `navigate`，切机器等于整页重载，
 // 会话页里的滚动位置、输入框草稿、SSE 连接全丢。改成壳页面里每台机器一个 iframe 之后，
 // 切机器只是 show/hide，页面活着。Tauri 的 `add_child` 在移动端不编译，这是唯一可行路。
 //
-// 这里只放能单测的部分；碰 DOM 的控制器在 main.js 里。
+// 这里只放能单测的部分；碰 DOM 的控制器原本在 main.js 里。
 
 /** 一台机器在 iframe 池里的键：优先用地址簿的稳定 id。 */
 export function embedKey(server) {

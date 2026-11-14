@@ -477,11 +477,14 @@ var __create=Object.create;var __defProp=Object.defineProperty;var __getOwnPropD
     min-height: 0 !important;
     padding: 0 !important;
   }
+  /* \u5BBF\u4E3B\u7ED9\u6807\u9898\u884C\u7559\u4E86 30px \u7684\u884C\u9AD8\uFF08\u7ED9\u56FE\u6807\u6309\u94AE\u7528\uFF09\uFF0C\u624B\u673A\u4E0A\u628A\u89C6\u56FE\u5207\u6362\u6574\u884C
+     \u53BB\u6389\u4EE5\u540E\u8FD9 30px \u53EA\u5269\u7A7A\u767D\uFF0C\u9876\u680F\u767D\u9AD8\u4E00\u6761\u2014\u2014\u538B\u6210 0\uFF0C\u8BA9\u6807\u9898\u884C\u6309\u5185\u5BB9\u6536\u3002 */
   [data-mobile-nav="frame"] [data-phase] header [class$="_titleRow"] {
     width: 100% !important;
     box-sizing: border-box !important;
     padding: 0 !important;
     min-width: 0 !important;
+    min-height: 0 !important;
   }
   /* \u4F1A\u8BDD\u5934\u7684\u89C6\u56FE\u5207\u6362\uFF08\u5BF9\u8BDD / \u8F68\u8FF9 / \u753B\u5ECA / \u4E0A\u4E0B\u6587 / \u7EDF\u8BA1\uFF09\u6574\u884C\u9690\u85CF\u3002
      \u5B83\u662F claude-style \u63D2\u4EF6\u6CE8\u5165\u7684\u63A7\u4EF6\uFF0C\u4E0D\u662F\u5BBF\u4E3B\u81EA\u5E26\u7684 tab\uFF1A\u624B\u673A\u4E0A\u4E94\u4E2A tab

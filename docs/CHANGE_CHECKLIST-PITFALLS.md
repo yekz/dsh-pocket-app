@@ -94,6 +94,13 @@
 - **判据**：`adb shell top -H -p <pid>` 空闲时应接近 0%；`chrome://inspect` 录一次流式回复看每帧 Composite/Paint；Network 里同域出现 6 条 pending 请求即②。
 - **姿势**：轮询一律走 `lib/poller.mjs` 的 `self.__dshPocketPoll(ms, fn)`——单定时器、上一轮没回来就跳过、超时 abort、隐藏降频；注入顺序它必须排最前（`lib/proxy.mjs` 的 `POLLER_SHIM`）。网络指纹按 `NET_FP_INTERVAL` 节流，且 `paused` 要在采指纹之前判。底栏这类常驻浮层不要用 ``backdrop-filter``，用不透明背景。`test/guards/inject-polling.test.js` 守这三条。
 
+### §3.4 手机从左侧右滑「没反应」，嵌入模式还有一套自己的顶栏
+
+- **现象**：手指从屏幕左缘往右滑，工作区抽屉不出来，像完全没接手势；同一版本里，嵌入模式开着时页面上多出一条自己的顶栏、且没有底栏，与非嵌入模式对不上。
+- **根因**：四件事各自成立，症状却长得很像。① 注入侧起手区只有 24px，正落在 Android 系统返回手势的专属边缘带里——`touchstart` 被系统先截走或随即 `touchcancel`，我们的监听收不到，`preventDefault` 也无从谈起。② 就算事件进来了，监听挂在 `document` 的冒泡阶段，而 DSH 手机布局自己接管横滑并 `stopPropagation`，事件也到不了。③ 抽屉改推送式后如果只挪正文、不挪 `fixed` 的顶栏底栏，它们会停在原位压住抽屉，看起来仍像「没打开」。④ 嵌入模式（面板页在 `tauri.localhost`、内容在 `http://192.168.x.x:3081`）跨站带不上 `SameSite=Lax` 登录 cookie，只能在本地页另画一套 UI 兜着——于是两套栏并存。
+- **判据**：真机上问一次 `window.__pocketDrawer.state()`：`touched` 始终 `false` 说明触摸事件根本没进来（系统吃掉或被 stopPropagation）；`edge` 应是 32。拦截方式看 `#__pocket_top` 元素数：注入只在顶层文档生效，跨源 iframe 里不会出现第二份。
+- **姿势**：左缘这条带子必须先从系统返回手势里豁免出来——`MainActivity.kt` 的 `applyGestureExclusion(view)` 调 `View.setSystemGestureExclusionRects`（32dp，`view.post` 与 `addOnLayoutChangeListener` 各一次，logcat tag `DshPocket`），否则页面永远收不到 `touchstart`；注入侧 `EDGE_PX = 32` 与它对齐，仍然是“确认横向才 preventDefault”；监听一律 `{ passive: false, capture: true }`，只在锁定横向后才 `preventDefault`，纵向滚动放行；推送位移必须同时覆盖 `body > *` 与 `#__pocket_bar`/`#__pocket_top`（并收窄 `width`）；Android 返回键交给 `MainActivity.kt` 的 `OnBackPressedCallback`，注入侧用 `window.PocketUI.setDrawerOpen()` 上报、`window.__pocketCloseDrawer` 接受关闭，两头只有这一条通路；左缘右滑是 Android 上的主入口，底栏 ☰ 是备用入口（豁免区之外的边缘仍归系统）。嵌入模式不再恢复，立面只保留注入这一份。`test/guards/remote-facade.test.js` 守这些点。
+
 ## §4 发版与 App
 
 ### §4.1 mac 与 android 同时打包，Gradle 报 `app-metadata.properties` 不存在

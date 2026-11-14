@@ -11,78 +11,85 @@
 </head>
 <body>
   <div id="app">
-    <!-- 标题行：App 级的一条导航横条，吸顶。早先这块是正文里的大标题
-         （衬线大字号 + 副标题），滚动时既占地方又会被卡片顶走，现在只在这里出现一次。 -->
+    <!-- 标题行：App 级的一条导航横条，吸顶。分屏按钮只在桌面端出现，由 main.js
+         拿到 app_platform 后再显示；手机端这一行只留 App 标识。 -->
     <header class="topbar">
       <div class="topbar-inner">
         <span class="mark" aria-hidden="true">d</span>
         <h1 class="app-title">DSH Pocket</h1>
         <span class="spacer"></span>
         <div class="actions">
-          <!-- 一键分屏：桌面端才有（手机只有一个 WebView，分屏无从谈起）。
-               默认隐藏，由 main.js 拿到 app_platform 后再显示。 -->
+          <!-- 一键分屏：桌面端才有（手机只有一个 WebView，分屏无从谈起）。 -->
           <button id="splitBtn" class="btn" hidden>分屏</button>
-          <!-- 只放一个加号：标题行右侧空间要给分屏按钮，文字按钮在窄屏上会挤掉标题 -->
-          <button id="scanBtn" class="btn icon-only" aria-label="扫码添加" title="扫码添加"><span class="plus" aria-hidden="true"></span></button>
         </div>
       </div>
     </header>
 
     <div class="page">
-      <!-- 首页：App 打开时先看到它。没有「上次的会话」就是一块空态，
-           有的话脚本会自动接着上次那台电脑那个会话往下走。 -->
-      <section id="home" class="view home-view">
-        <div class="home-inner">
-          <span class="home-mark" aria-hidden="true">d</span>
-          <h2 class="home-title">还没有打开的会话</h2>
-          <p class="home-sub">从工作区挑一台电脑开始，或继续上次的会话。</p>
-          <div class="home-actions">
-            <button id="homeResume" class="btn primary" hidden>继续上次的会话</button>
-            <button id="homeBrowse" class="btn">选择电脑</button>
-          </div>
-        </div>
-      </section>
-
-      <section id="settings" class="view" hidden>
+      <!-- 提示条：会话页与设置页共用。放在视图外面，在设置页里报的错
+           回到会话页也看得见（否则点抽屉里的会话失败会没有任何反馈）。 -->
       <p id="note" class="note" hidden></p>
 
-      <!-- 嵌入模式（手机）：每台电脑一个 iframe，切机器只 show/hide，不重载。
-           桌面端不用——那里有原生子 webview 分屏，比 iframe 更彻底。 -->
-      <div id="stage" hidden></div>
-
-      <main id="list" class="list"></main>
-
-      <section id="empty" class="empty" hidden>
-        <p class="big">还没有添加电脑</p>
-        <p class="muted">
-          在电脑上的 DSH「手机访问」设置里，用这里的「扫码添加」扫一下二维码；<br />
-          也可以手动填写内网 / 公网地址和访问密码。
-        </p>
+      <!-- 会话页：App 的落点。有上次的会话就自动接上；没有就显示下面的空态。
+           空态画在会话页里，不是另一个视图。 -->
+      <section id="session" class="view session-view">
+        <div class="session-inner">
+          <span class="session-mark" aria-hidden="true">d</span>
+          <h2 class="session-title">还没有打开的会话</h2>
+          <p class="session-sub">从工作区挑一台电脑，或继续上次的会话。</p>
+          <div class="session-actions">
+            <!-- 只在 localStorage 里有上次的会话时出现：续不上还能再点一次 -->
+            <button id="sessionResume" class="btn" hidden>继续上次的会话</button>
+            <button id="sessionPick" class="btn primary">选择电脑</button>
+          </div>
+        </div>
+        <!-- 会话页的底栏只有抽屉键，和远程页底栏的 ☰ 等价 -->
+        <footer class="foot session-foot">
+          <button id="footDrawer" class="btn link foot-drawer" aria-label="工作区" aria-expanded="false">
+            <span class="foot-drawer-icon" aria-hidden="true"></span>工作区
+          </button>
+          <span class="spacer"></span>
+        </footer>
       </section>
 
-      </section>
+      <!-- 设置页：唯一入口是抽屉底部的「设置」。机器卡片列表、版本号、
+           嵌入模式开关、检查更新都在这一页。 -->
+      <section id="settings" class="view settings-view" hidden>
+        <div class="settings-head">
+          <button id="settingsBack" class="btn text settings-back" aria-label="返回会话">← 设置</button>
+          <span class="spacer"></span>
+          <!-- 加号图标保持不变，只是从标题行搬进设置页的返回行右侧 -->
+          <button id="scanBtn" class="btn icon-only" aria-label="扫码添加" title="扫码添加"><span class="plus" aria-hidden="true"></span></button>
+        </div>
 
-      <footer class="foot">
-        <!-- 抽屉入口放页脚最左边：这是列表页唯一的常驻横条，图标和「工作区」二字
-             都要占位够大（38px 命中区），拇指点得到。 -->
-        <button id="footDrawer" class="btn link foot-drawer" aria-label="工作区" aria-expanded="false">
-          <span class="foot-drawer-icon" aria-hidden="true"></span>工作区
-        </button>
-        <span class="foot-sep" aria-hidden="true"></span>
-        <span id="verLine">版本 —</span>
-        <span id="footNote" class="foot-note" hidden></span>
-        <span class="spacer"></span>
-        <!-- 仅在 Android 原生桥存在时显示：横屏模式下从本页也能切回竖屏，
-             否则一旦进了横屏、又回到电脑列表页，就没有按钮能退出了。 -->
-        <button id="orientBtn" class="btn link" hidden></button>
-        <!-- 嵌入模式开关：只在手机上出现（桌面端的原生 webview 分屏更彻底） -->
-        <button id="embedToggle" class="btn link" hidden>嵌入模式：关</button>
-        <button id="updBtn" class="btn link">检查更新</button>
-      </footer>
+        <main id="list" class="list"></main>
+
+        <section id="empty" class="empty" hidden>
+          <p class="big">还没有添加电脑</p>
+          <p class="muted">
+            在电脑上的 DSH「手机访问」设置里，用这里的「扫码添加」扫一下二维码；<br />
+            也可以手动填写内网 / 公网地址和访问密码。
+          </p>
+        </section>
+
+        <!-- 嵌入模式已退役：跨站 iframe 带不上登录凭据，统一走原生 webview 加载远程页。 -->
+        <p class="mode-note">普通模式：连接后直接加载远程页，顶栏与工作区抽屉由远程页自带。</p>
+
+        <footer class="foot">
+          <span id="verLine">版本 —</span>
+          <span id="footNote" class="foot-note" hidden></span>
+          <span class="spacer"></span>
+          <!-- 仅在 Android 原生桥存在时显示：横屏模式下从本页也能切回竖屏，
+               否则一旦进了横屏、又回到电脑列表页，就没有按钮能退出了。 -->
+          <button id="orientBtn" class="btn link" hidden></button>
+          <button id="updBtn" class="btn link">检查更新</button>
+        </footer>
+      </section>
     </div>
 
     <!-- 工作区抽屉：每台电脑 → 工作区 → 会话。点一条会话 = 切到那台电脑 +
-         让它的页面切到那个会话（脚本注入，不重载）。 -->
+         让它的页面切到那个会话（脚本注入，不重载）。抽屉是推送式：打开时正文整体
+         右移让位（body.drawer-open），不会盖一层暗色遮罩。 -->
     <div id="drawerMask" class="drawer-mask" hidden></div>
     <aside id="drawer" class="drawer" hidden aria-label="工作区">
       <div class="drawer-head">
@@ -92,23 +99,23 @@
         <button id="drawerRefresh" class="dz-icon" aria-label="刷新" title="刷新">
           <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round"><path d="M20 11a8 8 0 1 0-2.3 5.7"/><path d="M20 5v6h-6"/></svg>
         </button>
-        <button id="drawerSettings" class="dz-icon" aria-label="设置" title="设置">
-          <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.7" stroke-linecap="round"><circle cx="12" cy="12" r="3.2"/><path d="M19.4 15a1.7 1.7 0 0 0 .3 1.9l.1.1a2 2 0 1 1-2.8 2.8l-.1-.1a1.7 1.7 0 0 0-2.9 1.2 2 2 0 1 1-4 0 1.7 1.7 0 0 0-2.9-1.2l-.1.1a2 2 0 1 1-2.8-2.8l.1-.1A1.7 1.7 0 0 0 4.6 15a2 2 0 1 1 0-4 1.7 1.7 0 0 0 1.2-2.9l-.1-.1a2 2 0 1 1 2.8-2.8l.1.1A1.7 1.7 0 0 0 11.5 4a2 2 0 1 1 4 0 1.7 1.7 0 0 0 2.9 1.2l.1-.1a2 2 0 1 1 2.8 2.8l-.1.1A1.7 1.7 0 0 0 19.4 11a2 2 0 1 1 0 4Z"/></svg>
-        </button>
         <button id="drawerClose" class="dz-icon" aria-label="关闭" title="关闭">
           <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.9" stroke-linecap="round"><path d="M6 6l12 12M18 6L6 18"/></svg>
         </button>
       </div>
       <div id="drawerBody" class="drawer-body"></div>
+      <!-- 底部固定贴底的入口区：左边设置，右边添加电脑。列表再长也挤不走它。 -->
+      <div class="drawer-foot">
+        <button id="drawerSettings" class="drawer-foot-btn" type="button" aria-label="设置" title="设置">
+          <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.7" stroke-linecap="round"><circle cx="12" cy="12" r="3.2"/><path d="M19.4 15a1.7 1.7 0 0 0 .3 1.9l.1.1a2 2 0 1 1-2.8 2.8l-.1-.1a1.7 1.7 0 0 0-2.9 1.2 2 2 0 1 1-4 0 1.7 1.7 0 0 0-2.9-1.2l-.1.1a2 2 0 1 1-2.8-2.8l.1-.1A1.7 1.7 0 0 0 4.6 15a2 2 0 1 1 0-4 1.7 1.7 0 0 0 1.2-2.9l-.1-.1a2 2 0 1 1 2.8-2.8l.1.1A1.7 1.7 0 0 0 11.5 4a2 2 0 1 1 4 0 1.7 1.7 0 0 0 2.9 1.2l.1-.1a2 2 0 1 1 2.8 2.8l-.1.1A1.7 1.7 0 0 0 19.4 11a2 2 0 1 1 0 4Z"/></svg>
+          <span>设置</span>
+        </button>
+        <button id="drawerAdd" class="drawer-foot-btn drawer-foot-add" type="button" aria-label="添加电脑" title="添加电脑">
+          <span class="plus" aria-hidden="true"></span>
+          <span>添加电脑</span>
+        </button>
+      </div>
     </aside>
-
-    <!-- 嵌入模式的浮层：页面被 iframe 占满后，唯一的出口（回列表 / 开抽屉）在这里。 -->
-    <div id="embedBar" hidden>
-      <span id="embedTitle" class="embed-title"></span>
-      <span class="spacer"></span>
-      <button id="embedDrawer" class="btn text">工作区</button>
-      <button id="embedList" class="btn text">电脑</button>
-    </div>
 
     <dialog id="editor">
       <form method="dialog" id="form">

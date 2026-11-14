@@ -479,11 +479,14 @@ export const MOBILE_CSS = `
     min-height: 0 !important;
     padding: 0 !important;
   }
+  /* 宿主给标题行留了 30px 的行高（给图标按钮用），手机上把视图切换整行
+     去掉以后这 30px 只剩空白，顶栏白高一条——压成 0，让标题行按内容收。 */
   [data-mobile-nav="frame"] [data-phase] header [class$="_titleRow"] {
     width: 100% !important;
     box-sizing: border-box !important;
     padding: 0 !important;
     min-width: 0 !important;
+    min-height: 0 !important;
   }
   /* 会话头的视图切换（对话 / 轨迹 / 画廊 / 上下文 / 统计）整行隐藏。
      它是 claude-style 插件注入的控件，不是宿主自带的 tab：手机上五个 tab

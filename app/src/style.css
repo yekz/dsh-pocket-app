@@ -21,6 +21,8 @@
   --serif: "New York", "Iowan Old Style", "Songti SC", Georgia, "Times New Roman", serif;
   --sans: -apple-system, BlinkMacSystemFont, "SF Pro Text", "PingFang SC", "Segoe UI", system-ui, sans-serif;
   --mono: ui-monospace, "SF Mono", Menlo, "Cascadia Mono", monospace;
+  /* 抽屉宽：推送式抽屉靠它同时决定抽屉自身宽度和正文右移的位移量，两处共用一个值 */
+  --drawer-w: min(80vw, 320px);
   color-scheme: light dark;
 }
 
@@ -95,12 +97,11 @@ body {
   font: 600 14px/1 var(--serif);
   letter-spacing: .02em;
 }
-/* 右侧按钮组：分屏 + 扫码并排，窄屏收紧内边距，绝不折行 */
+/* 右侧按钮组：桌面端只有一个分屏键，窄屏收紧内边距，绝不折行 */
 .topbar .actions { display: flex; align-items: center; gap: 8px; flex: none; }
-/* 卡片里的 .actions 有一条上分隔线；标题行里的同名 class 不该带上它
-   （真机上表现为「扫码添加」上方凭空多一条横线）。 */
+/* 卡片里的 .actions 有一条上分隔线；标题行里的同名 class 不该带上它。 */
 .topbar .actions { border-top: 0; margin-top: 0; padding-top: 0; flex-wrap: nowrap; }
-/* 图标按钮：只放一个加号，文字留给 aria-label / title。 */
+/* 图标按钮：只放一个图形，文字留给 aria-label / title。 */
 .btn.icon-only { padding: 8px 11px; display: grid; place-items: center; }
 .plus { position: relative; width: 13px; height: 13px; display: block; }
 .plus::before, .plus::after {
@@ -116,20 +117,30 @@ body {
   .topbar .actions .btn { padding-left: 10px; padding-right: 10px; }
 }
 
-/* ---------- 首页（空态） ---------- */
-/* 打开 App 先落在这里：没有会话就只是一块空态，有上次的会话就自动接上。 */
-.home-view { display: grid; place-items: center; min-height: calc(100vh - 210px); }
-.home-inner { width: 100%; max-width: 340px; padding: 32px 20px 56px; text-align: center; }
-.home-mark {
+/* ---------- 会话页 / 设置页 ---------- */
+/* 两块视图共用同一套纵向框架：内容区撑满，页脚贴底（margin-top:auto）。 */
+.view:not([hidden]) { display: flex; flex-direction: column; flex: 1; min-height: 0; }
+
+/* 会话页空态：App 的落点，有上次的会话就不显示这块。 */
+.session-inner { width: 100%; max-width: 340px; margin: auto; padding: 40px 20px 48px; text-align: center; }
+.session-mark {
   width: 46px; height: 46px; margin: 0 auto 16px;
   display: grid; place-items: center; border-radius: 13px;
   background: var(--clay); color: #fff;
   font: 600 24px/1 var(--serif);
 }
-.home-title { margin: 0 0 8px; font: 600 19px/1.35 var(--serif); letter-spacing: .01em; }
-.home-sub { margin: 0 0 22px; color: var(--muted); font-size: 13.5px; line-height: 1.65; }
-.home-actions { display: flex; flex-direction: column; align-items: stretch; gap: 10px; }
-.home-actions .btn { min-height: 42px; }
+.session-title { margin: 0 0 8px; font: 600 19px/1.35 var(--serif); letter-spacing: .01em; }
+.session-sub { margin: 0 0 22px; color: var(--muted); font-size: 13.5px; line-height: 1.65; }
+.session-actions { display: flex; flex-direction: column; align-items: stretch; gap: 10px; }
+.session-actions .btn { min-height: 42px; }
+/* 空态居中已经吃掉剩余空间，页脚不再抢一份 auto 外边距 */
+.session-foot { margin-top: 0; }
+
+/* 设置页顶部返回行：左边「← 设置」回会话页，右边加号扫码添加 */
+.settings-head { display: flex; align-items: center; gap: 8px; margin: -2px 0 16px; min-height: 36px; }
+.settings-head .spacer { flex: 1; }
+.settings-back { padding: 6px 0; font: 600 16px/1.3 var(--serif); color: var(--ink); letter-spacing: .01em; }
+.settings-back:hover { color: var(--clay-deep); }
 
 /* ---------- 列表 ---------- */
 .list { display: grid; gap: 12px; grid-template-columns: minmax(0, 1fr); align-content: start; }
@@ -332,14 +343,22 @@ input:focus { outline: 2px solid color-mix(in oklab, var(--clay) 45%, transparen
 
 /* ---------- 工作区抽屉 ----------
    数据来自各机器插件的本地端点（经 Rust 聚合后推过来），与远程页面无关：
-   所以抽屉在「还没连任何电脑」时也能列出所有机器的会话。 */
-.drawer-mask { position: fixed; inset: 0; background: rgba(0, 0, 0, .42); z-index: 40; }
+   所以抽屉在「还没连任何电脑」时也能列出所有机器的会话。
+
+   推送式：打开时正文整体右移让位（顶栏、视图、底栏一起平移），不压暗、不盖住
+   用户刚才看的地方。位移量与抽屉宽共用 --drawer-w，两端一定对齐。 */
+.topbar, .page { transition: transform .2s cubic-bezier(.2, .7, .3, 1); }
+body.drawer-open .topbar,
+body.drawer-open .page { transform: translateX(var(--drawer-w)); }
+/* 透明命中层：只剩「点抽屉外面关掉」的作用，不产生灰层。
+   z-index 低于抽屉、高于正文，所以点被推出去的正文也是关抽屉。 */
+.drawer-mask { position: fixed; inset: 0; background: transparent; z-index: 40; }
 /* 抽屉照 DSH 自己侧栏的版式做：头部 logo + 圆形图标键，机器段、工作区行、会话行
    都由「左图标 + 文字 + 右次要信息」三列组成，行高与字号跟宿主一致。
    颜色一律走主题变量，深色/浅色都成立。 */
 .drawer {
   position: fixed; top: 0; bottom: 0; left: 0; z-index: 41;
-  width: min(88vw, 340px); display: flex; flex-direction: column;
+  width: var(--drawer-w); display: flex; flex-direction: column;
   background: var(--surface); border-right: 1px solid var(--line);
   transform: translateX(-100%); transition: transform .2s cubic-bezier(.2, .7, .3, 1);
 }
@@ -359,7 +378,8 @@ input:focus { outline: 2px solid color-mix(in oklab, var(--clay) 45%, transparen
 }
 .dz-icon:hover { color: var(--ink); background: color-mix(in srgb, var(--ink) 12%, transparent); }
 .dz-icon svg { width: 17px; height: 17px; display: block; }
-.drawer-body { overflow-y: auto; padding: 2px 6px calc(16px + env(safe-area-inset-bottom)); }
+/* 列表是抽屉里唯一的滚动区：占满头部与底部入口区之间的高度。 */
+.drawer-body { flex: 1 1 auto; min-height: 0; overflow-y: auto; padding: 2px 6px 10px; }
 
 /* 一级：机器。图标列窄、名字最重、右侧线路/离线原因用等宽小字 */
 .drawer-machine { display: flex; align-items: center; gap: 9px; padding: 12px 10px 10px; }
@@ -411,33 +431,26 @@ input:focus { outline: 2px solid color-mix(in oklab, var(--clay) 45%, transparen
 .drawer-session .live { display: none; }
 .drawer-empty { margin: 8px 14px 2px; font-size: 12.5px; color: var(--faint); line-height: 1.6; }
 
-/* 嵌入模式的浮层底栏：贴着 iframe 底部，是远程页面里唯一的出口 */
-/* 嵌入舞台：每台电脑一个常驻 iframe，切机器只切显隐。
-   不给 #stage 定位样式时它只是一个普通 div，iframe 会按默认 300×150 直接插在列表上方。 */
-#stage { position: fixed; inset: 0; z-index: 30; background: var(--paper); display: none; }
-#stage:not([hidden]) { display: block; }
-#stage iframe { position: absolute; inset: 0; width: 100%; height: 100%; border: 0; display: block; background: var(--paper); }
-#stage iframe.hidden { display: none; }
-
-#embedBar {
-  position: fixed;
-  top: 0;
-  left: 0;
-  right: 0;
-  z-index: 31;
-  display: flex;
-  align-items: center;
-  gap: 6px;
-  padding: calc(env(safe-area-inset-top, 0px) + 6px) 10px 6px;
+/* 底部入口区：固定贴底，列表再长也挤不走。左边设置，右边添加电脑。 */
+.drawer-foot {
+  display: flex; align-items: center; gap: 4px;
+  margin-top: auto;
+  padding: 8px 10px calc(8px + env(safe-area-inset-bottom));
+  border-top: 1px solid var(--line);
   background: var(--surface);
-  border-bottom: 1px solid var(--line);
-  font-size: 13px;
 }
-#embedBar[hidden] { display: none; }
-#embedBar .embed-title {
-  font-weight: 600;
+.drawer-foot-btn {
+  flex: 1 1 0; min-width: 0;
+  display: inline-flex; align-items: center; justify-content: center; gap: 7px;
+  padding: 9px 8px; border: 0; border-radius: 10px;
+  background: transparent; color: var(--ink-2);
+  font: 500 13.5px/1.2 var(--sans);
   white-space: nowrap;
-  overflow: hidden;
-  text-overflow: ellipsis;
-  max-width: 45%;
 }
+.drawer-foot-btn:hover { background: color-mix(in srgb, var(--ink) 7%, transparent); color: var(--ink); }
+.drawer-foot-btn svg { width: 17px; height: 17px; flex: none; }
+.drawer-foot-add { color: var(--clay-deep); }
+.drawer-foot-add .plus { width: 12px; height: 12px; }
+
+/* 设置页的模式说明：嵌入模式已退役，点明走的是普通模式。 */
+.mode-note { margin: 0 0 6px; color: var(--faint); font-size: 12px; line-height: 1.6; }

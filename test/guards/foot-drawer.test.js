@@ -6,17 +6,22 @@ const html = readFileSync(new URL('../../app/index.html', import.meta.url), 'utf
 const main = readFileSync(new URL('../../app/src/main.js', import.meta.url), 'utf8');
 const css = readFileSync(new URL('../../app/src/style.css', import.meta.url), 'utf8');
 
-test('抽屉入口在页脚最左边，且是同一个按钮开与关', () => {
-  const foot = html.slice(html.indexOf('<footer class="foot">'), html.indexOf('</footer>'));
-  const drawerAt = foot.indexOf('id="footDrawer"');
-  const verAt = foot.indexOf('id="verLine"');
-  assert.ok(drawerAt !== -1, '页脚必须有抽屉入口');
-  assert.ok(drawerAt < verAt, '入口要在「版本」之前（用户要求的「底栏左边」）');
+test('会话页页脚只有抽屉入口，且是同一个按钮开与关', () => {
+  const foot = html.slice(html.indexOf('<footer class="foot session-foot">'), html.indexOf('</footer>'));
+  assert.ok(foot.indexOf('id="footDrawer"') !== -1, '会话页页脚必须有抽屉入口');
+  assert.equal(foot.indexOf('id="verLine"'), -1, '版本号属于设置页页脚，会话页不放');
   assert.match(main, /#footDrawer'\)\?\.addEventListener\('click', toggleDrawer\)/, '入口点击必须走 toggleDrawer');
   assert.match(main, /function toggleDrawer\(\)/, 'toggleDrawer 必须存在');
   // 开关状态要能反映到无障碍属性上，读屏与自动化都靠它判断抽屉开没开
   assert.match(main, /aria-expanded', 'true'/, '打开抽屉时要把 aria-expanded 置 true');
   assert.match(main, /aria-expanded', 'false'/, '关闭抽屉时要把 aria-expanded 置 false');
+});
+
+test('版本号在设置页页脚，检查更新也在一起', () => {
+  const settings = html.slice(html.indexOf('<section id="settings"'));
+  const foot = settings.slice(settings.indexOf('<footer class="foot">'), settings.indexOf('</footer>'));
+  assert.match(foot, /id="verLine"/, '设置页页脚要有版本号');
+  assert.match(foot, /id="updBtn"/, '设置页页脚要有检查更新');
 });
 
 test('线路行的结果列有上限，不能把地址列挤没', () => {

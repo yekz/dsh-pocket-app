@@ -1387,6 +1387,14 @@ fn open_view(app: &AppHandle, shared: &Shared, id: &str, channel: &str, url: &st
                                 let _ = connect_to(&app, shared, &id, None);
                             }
                         }
+                        // 抽屉底部的两个入口：收起会话页、亮出 App，再让本地页自己切那一屏。
+                        // 只做视图切换，不重新加载——用户回来时会话还在原处。
+                        "settings" | "add" => {
+                            exit_split(&app, &shared);
+                            hide_views(&app);
+                            open_app_view_in_app(&app, host.as_str());
+                            show_main(app);
+                        }
                         _ => {}
                     });
                     false
@@ -2448,9 +2456,12 @@ fn control_bar(
     const ACCENT: &str = "var(--bar-lan)"; // 内网
     const WARM: &str = "var(--bar-wan)"; // 公网
 
-    // 一台机器一个胶囊：名字 + 它实际走的那条线的延迟。
-    // 胶囊本身就是链接，横向排开就能切机器；放不下就左右滑，不必先点开下拉。
-    let mut pills = String::new();
+    // 换机器只在工作区抽屉里做（底栏不再有机器胶囊）：一行一台电脑。
+    // href 必须由 Rust 决定——远程页自己不知道别的机器地址：
+    //   桌面端 → dshpocket://switch?id=…，由子 webview 的 on_navigation 拦下、只切视图不重载；
+    //   手机端 → 那台机器的入口地址，点一下整页导航过去（只有一个 WebView）。
+    // 当前这台带 data-cur，点了只收起抽屉，不重新加载。
+    let mut machines = String::new();
     for s in servers {
         let st = status.get(&s.id).cloned();
         let current = s.id == active_id;
@@ -2464,25 +2475,14 @@ fn control_bar(
         } else {
             ""
         };
-        let (label, ms) = match used {
-            "wan" => ("公", st.as_ref().map(|x| x.wan_ms).unwrap_or(0)),
-            "lan" => ("内", st.as_ref().map(|x| x.lan_ms).unwrap_or(0)),
-            _ => ("", 0),
-        };
-        // 一枚胶囊 = 一台电脑：圆点标线路（内网绿 / 公网琥珀 / 离线红），后面跟当前线路的延迟。
+        // 圆点标线路（内网绿 / 公网琥珀 / 离线红），后面跟当前线路的延迟。
         let (dot, detail) = match used {
-            "" => ("off", "<span class=\"dm\">离线</span>".to_string()),
-            _ => (used, format!("<span class=\"dm\">{label} {ms}ms</span>")),
+            "" => ("off", "离线".to_string()),
+            "wan" => ("wan", format!("公网 {} ms", st.as_ref().map(|x| x.wan_ms).unwrap_or(0))),
+            _ => ("lan", format!("内网 {} ms", st.as_ref().map(|x| x.lan_ms).unwrap_or(0))),
         };
-        let class = if current { "cur" } else { "" };
-        let inner = format!(
-            "<span class=\"dot {dot}\"></span><span class=\"nm\">{}</span>{detail}",
-            esc_html(&s.name)
-        );
-        // 桌面端：链接指向 App 内部伪协议，点它只做视图切换（不重新加载）；
-        // 移动端只有一个 webview，只能导航过去。
         // 离线/没探测到的机器也给可点的链接——点了会重新探一次并说清原因，
-        // 比一个点不动的胶囊好（那看起来像界面卡死）。
+        // 比一行点不动的死项好（那看起来像界面卡死）。
         let href = if cfg!(desktop) {
             Some(format!("dshpocket://switch?id={}", urlencode(&s.id)))
         } else if !used.is_empty() {
@@ -2494,10 +2494,15 @@ fn control_bar(
         } else {
             None
         };
-        // 当前这台带 data-cur，点击由脚本拦下（不靠渲染时判断，
-        // 免得状态没同步时点自己又重载一遍）
+        let class = if current { "pd-m cur" } else { "pd-m" };
+        let inner = format!(
+            "<span class=\"dot {dot}\"></span><span class=\"mt\">{name}</span><span class=\"mm\">{detail}</span>",
+            dot = dot,
+            name = esc_html(&s.name),
+            detail = esc_html(&detail),
+        );
         match href {
-            Some(href) => pills.push_str(&format!(
+            Some(href) => machines.push_str(&format!(
                 r#"<a class="{class}" data-cur="{cur}" href="{href}" title="{title}">{inner}</a>"#,
                 class = class,
                 cur = if current { 1 } else { 0 },
@@ -2505,17 +2510,19 @@ fn control_bar(
                 title = esc_attr(&s.name),
                 inner = inner,
             )),
-            None => pills.push_str(&format!(
-                r#"<span class="pill {class}" title="{title}">{inner}</span>"#,
+            None => machines.push_str(&format!(
+                r#"<div class="{class}" data-cur="{cur}" title="{title}">{inner}</div>"#,
                 class = class,
+                cur = if current { 1 } else { 0 },
                 title = esc_attr(&s.name),
                 inner = inner,
             )),
         }
     }
 
-    // 右侧两个图标：菜单（展开/收起 DSH 自己的侧边栏）+ 设置。
-    // 手机上那个侧边栏按钮常常被状态栏压住点不到，这里给一个永远够得着的入口。
+    // 底栏只剩工具键，左边抽屉 + 侧栏，右边右侧栏（横竖屏按钮由 ORIENT_JS 插在它右边）。
+    // 机器列表与设置都搬进抽屉：底栏上再放一份，用户就要在两处猜哪份才是真的。
+    // 侧栏键是「左栏面板」图标（矩形 + 左侧竖线），抽屉键是三条等长横线，两枚不会认混。
     let menu = "<svg width=\"15\" height=\"15\" viewBox=\"0 0 24 24\" fill=\"none\" stroke=\"currentColor\" \
 stroke-width=\"1.7\" stroke-linecap=\"round\" stroke-linejoin=\"round\"><rect x=\"3\" y=\"4\" width=\"18\" height=\"16\" \
 rx=\"2\"/><path d=\"M9 4v16\"/></svg>";
@@ -2525,33 +2532,17 @@ rx=\"2\"/><path d=\"M9 4v16\"/></svg>";
 stroke-width=\"1.7\" stroke-linecap=\"round\" stroke-linejoin=\"round\"><rect x=\"3\" y=\"4\" width=\"18\" height=\"16\" \
 rx=\"2\"/><path d=\"M15 4v16\"/></svg>";
 
-    // 右侧只留一个设置图标：电脑列表 / 添加 / 改端口 / PIN 全在那一页
-    let gear = "<svg width=\"15\" height=\"15\" viewBox=\"0 0 24 24\" fill=\"none\" stroke=\"currentColor\" \
-stroke-width=\"1.7\" stroke-linecap=\"round\" stroke-linejoin=\"round\"><circle cx=\"12\" cy=\"12\" r=\"3\"/>\
-<path d=\"M19.4 15a1.65 1.65 0 0 0 .33 1.82l.06.06a2 2 0 1 1-2.83 2.83l-.06-.06a1.65 1.65 0 0 0-1.82-.33 \
-1.65 1.65 0 0 0-1 1.51V21a2 2 0 1 1-4 0v-.09A1.65 1.65 0 0 0 9 19.4a1.65 1.65 0 0 0-1.82.33l-.06.06a2 2 0 1 1\
--2.83-2.83l.06-.06a1.65 1.65 0 0 0 .33-1.82 1.65 1.65 0 0 0-1.51-1H3a2 2 0 1 1 0-4h.09A1.65 1.65 0 0 0 4.6 9a1.65 \
-1.65 0 0 0-.33-1.82l-.06-.06a2 2 0 1 1 2.83-2.83l.06.06A1.65 1.65 0 0 0 9 4.6a1.65 1.65 0 0 0 1-1.51V3a2 2 0 1 1 \
-4 0v.09a1.65 1.65 0 0 0 1 1.51 1.65 1.65 0 0 0 1.82-.33l.06-.06a2 2 0 1 1 2.83 2.83l-.06.06A1.65 1.65 0 0 0 19.4 \
-9a1.65 1.65 0 0 0 1.51 1H21a2 2 0 1 1 0 4h-.09a1.65 1.65 0 0 0-1.51 1z\"/></svg>";
-
-    // 工作区抽屉键：三条横线（中间短），挂在现有底栏右侧工具组里，不另造底栏。
+    // 工作区抽屉键：三条等长横线（标准 menu 图标）
     let drawer_icon = "<svg width=\"15\" height=\"15\" viewBox=\"0 0 24 24\" fill=\"none\" \
 stroke=\"currentColor\" stroke-width=\"1.7\" stroke-linecap=\"round\" stroke-linejoin=\"round\">\
-<path d=\"M4 6h16M4 12h9M4 18h16\"/></svg>";
+<path d=\"M4 6h16M4 12h16M4 18h16\"/></svg>";
 
-    // 桌面端点齿轮是「把电脑页面收起来、露出 App 列表」，同样不重新加载
-    let gear_href = if cfg!(desktop) { "dshpocket://list".to_string() } else { origin.to_string() };
     let html = format!(
-        "<div class=\"pbl\"><button class=\"gear\" id=\"__pocket_menu\" type=\"button\" title=\"侧边栏\" aria-label=\"侧边栏\">{menu}</button>\
-<div class=\"pp\">{pills}</div></div>\
-<div class=\"pbr\">\
+        "<div class=\"pbl\">\
 <button class=\"gear\" id=\"__pocket_drawer_btn\" type=\"button\" title=\"工作区\" aria-label=\"工作区\">{drawer}</button>\
-<button class=\"gear\" id=\"__pocket_right\" type=\"button\" title=\"右侧栏\" aria-label=\"右侧栏\">{panel}</button>\
-<a class=\"gear\" href=\"{origin}\" title=\"电脑列表与设置\" aria-label=\"设置\">{gear}</a></div>",
-        pills = pills,
-        origin = esc_attr(&gear_href),
-        gear = gear,
+<button class=\"gear\" id=\"__pocket_menu\" type=\"button\" title=\"侧边栏\" aria-label=\"侧边栏\">{menu}</button></div>\
+<div class=\"pbr\">\
+<button class=\"gear\" id=\"__pocket_right\" type=\"button\" title=\"右侧栏\" aria-label=\"右侧栏\">{panel}</button></div>",
         drawer = drawer_icon,
         menu = menu,
         panel = panel,
@@ -2589,19 +2580,63 @@ stroke=\"currentColor\" stroke-width=\"1.7\" stroke-linecap=\"round\" stroke-lin
         .unwrap_or_default();
     let pin_lit = serde_json::to_string(&pin).unwrap_or_else(|_| "\"\"".into());
 
+    // 抽屉里的电脑列表与底部两个入口也是 Rust 侧生成的：远程页不知道别的机器地址，
+    // 也拿不到 App 的页面地址，这两件事只有壳知道。
+    let machines_lit = serde_json::to_string(&machines).unwrap_or_else(|_| "\"\"".into());
+    let facade = REMOTE_FACADE_JS
+        .replace("__MACHINES__", &machines_lit)
+        .replace("__APP_SETTINGS__", &esc_attr(&app_link(origin, "settings")))
+        .replace("__APP_ADD__", &esc_attr(&app_link(origin, "add")));
+
     // 脚本用占位符替换拼装：不再经过 format!，所以 JS 里的 {} 不用成对转义，
     // 也不需要把整段 CSS 塞进 JS 字符串字面量里——那两种写法都很容易写断。
     INJECT_JS
         .replace("__CSS__", &css_lit)
         .replace("__HTML__", &html_lit)
         .replace("__TOP__", &top_lit)
-        .replace("__FACADE__", REMOTE_FACADE_JS)
+        .replace("__FACADE__", &facade)
         .replace("__PIN__", &pin_lit)
         .replace("__DESKTOP__", if cfg!(desktop) { "true" } else { "false" })
         .replace("__BG__", BG)
         .replace("__FG__", FG)
         .replace("__LINE__", LINE)
-        .replace("__ORIGIN__", &serde_json::to_string(&gear_href).unwrap_or_else(|_| "\"\"".into()))
+}
+
+/// 抽屉底部的「设置 / 添加电脑」要回到 App 自己的页面——那不是远程页的一屏。
+///
+/// 桌面端：子 webview 的 `on_navigation` 能拦自定义协议，点一下只切视图、不重载页面。
+/// 手机端：主 webview 由 `tauri.conf.json` 建，挂不上导航钩子（`on_navigation` 只在
+/// builder 上），所以只能真导航回本地页并带上 `?pocket_view=`，由 `on_page_load`
+/// 在 App 页里补一次点击——跨文档导航才会触发 page load，用 `#hash` 是空操作。
+fn app_link(origin: &str, view: &str) -> String {
+    if cfg!(desktop) { format!("dshpocket://{view}") } else { format!("{origin}?pocket_view={view}") }
+}
+
+/// 从 App 页地址里认出「要打开哪一屏」。只认 `pocket_view=settings|add` 两个值，
+/// 别的查询串一概不理——远程页也可能带 query，别把用户正常打开的会话抢走。
+fn app_view_from_url(url: &Url) -> Option<&'static str> {
+    url.query_pairs()
+        .find(|(k, _)| k == "pocket_view")
+        .and_then(|(_, v)| match v.as_ref() {
+            "settings" => Some("settings"),
+            "add" => Some("add"),
+            _ => None,
+        })
+}
+
+/// 在 App 的本地页里「点一下」设置 / 添加电脑。页面自己的按钮已经有完整逻辑
+/// （刷新状态、打开编辑框、返回栈），复用它比在壳里手搓一份视图可靠。
+/// 按钮是页面模块里绑的，on_page_load 可能比脚本晚到，所以带重试。
+fn open_app_view_in_app(app: &AppHandle, view: &str) {
+    let id = if view == "add" { "drawerAdd" } else { "drawerSettings" };
+    let js = format!(
+        "(function(){{var n=0;function go(){{var b=document.getElementById('{id}');\
+if(b&&typeof b.click==='function'){{b.click();return;}}\
+if(++n<30)setTimeout(go,100);}}go();}})()"
+    );
+    if let Some(w) = app.get_webview_window("main") {
+        let _ = w.eval(&js);
+    }
 }
 
 /// 老 WebView 的 ECMAScript 补丁：MuMu 等模拟器内置的 Android System WebView 只有
@@ -2730,44 +2765,6 @@ const INJECT_JS: &str = r#"
   window.addEventListener('orientationchange', function () { setTimeout(syncLand, 150); });
   window.addEventListener('resize', function () { syncLand(); });
 
-  // 切到别的电脑 = 整页重新加载（手机只有一个 WebView）。点了立刻盖一层说明，
-  // 12 秒还没走就改成「服务器没响应」并给一条回列表的路。
-  function overlay(name, origin) {
-    var o = document.createElement('div');
-    o.id = '__pocket_switch';
-    o.innerHTML = '<div class="sp"></div><div class="t"></div>'
-      + '<div class="s">手机上切换电脑要重新加载页面。</div>';
-    o.querySelector('.t').textContent = '正在打开 ' + name + '…';
-    document.documentElement.appendChild(o);
-    // 兜底：切换没成功时这层会一直盖着，整页点不动（「新会话没反应」就是这样）。
-    setTimeout(function () { if (o.parentNode) o.parentNode.removeChild(o); }, 15000);
-    window.addEventListener('pagehide', function () { if (o.parentNode) o.parentNode.removeChild(o); });
-    setTimeout(function () {
-      if (!o.parentNode) return;
-      var sp = o.querySelector('.sp');
-      if (sp) sp.style.display = 'none';
-      o.querySelector('.t').textContent = '还在打开 ' + name + '…';
-      var s = o.querySelector('.s');
-      if (s) s.textContent = '服务器可能没响应，或这台电脑上的 DSH 没起来。';
-      if (origin) {
-        var a = document.createElement('a');
-        a.className = 'a';
-        a.href = origin;
-        a.textContent = '回电脑列表';
-        o.appendChild(a);
-      }
-    }, 12000);
-  }
-
-  // 点当前那台的胶囊不重载；点别的胶囊才切过去。
-  host.addEventListener('click', function (ev) {
-    var a = ev.target && ev.target.closest ? ev.target.closest('a.pill') : null;
-    if (!a) return;
-    var isCurrent = a.getAttribute('data-cur') === '1' || a.getAttribute('href') === location.href;
-    if (isCurrent) { ev.preventDefault(); return; }
-    overlay(a.getAttribute('title') || '这台电脑', __ORIGIN__);
-  });
-
   // 右侧栏开关：只点「可见」的那颗按钮——隐藏元素 click() 在 React 里常常什么都不发生。
   function clickLabel(labels) {
     for (var i = 0; i < labels.length; i++) {
@@ -2857,27 +2854,13 @@ body{padding-bottom:calc(40px + env(safe-area-inset-bottom,0px)) !important;box-
 #root{height:100% !important;max-height:100% !important;box-sizing:border-box !important}
 #root>*{height:100% !important;max-height:100% !important}
 
-/* ---------- 竖屏底栏：左侧菜单 + 机器胶囊（可横滚）/ 右侧工具 ---------- */
+/* ---------- 竖屏底栏：左侧抽屉键 + 侧栏键 / 右侧工具 ---------- */
 #__pocket_bar{display:flex;align-items:center;gap:8px;pointer-events:none}
 #__pocket_bar .pbl,#__pocket_bar .pbr{pointer-events:auto}
 #__pocket_bar .pbl{display:flex;align-items:center;gap:6px;flex:1 1 auto;min-width:0}
 #__pocket_bar .pbr{display:flex;align-items:center;gap:4px;flex:0 0 auto;position:relative;padding-left:8px}
 #__pocket_bar .pbr::before{content:"";position:absolute;left:0;top:50%;transform:translateY(-50%);width:1px;height:18px;background:var(--bar-line)}
-#__pocket_bar .pp{display:flex;align-items:center;gap:6px;min-width:0;flex:1 1 auto;overflow-x:auto;overflow-y:hidden;scrollbar-width:none;-webkit-overflow-scrolling:touch;padding:1px 0}
-#__pocket_bar .pp::-webkit-scrollbar{display:none}
 
-/* 机器胶囊：一枚 = 一台电脑，圆点表示走的哪条线 */
-#__pocket_bar .pp a,#__pocket_bar .pp .pill{flex:0 0 auto;display:inline-flex;align-items:center;gap:6px;padding:4px 10px 4px 8px;border-radius:999px;border:1px solid var(--bar-line);background:transparent;color:var(--bar-ink);text-decoration:none;font-size:12px;line-height:1.35;white-space:nowrap;letter-spacing:.01em}
-#__pocket_bar .pp a:active{background:var(--bar-current)}
-#__pocket_bar .pp .cur{background:var(--bar-current);border-color:var(--bar-line);font-weight:600}
-#__pocket_bar .pp a[data-cur="1"]{cursor:default}
-#__pocket_bar .pp .dm{color:var(--bar-dim);font-variant-numeric:tabular-nums;font-family:ui-monospace,"SF Mono",Menlo,monospace;font-size:11px;letter-spacing:0}
-#__pocket_bar .pp .nm{max-width:7.6em;overflow:hidden;text-overflow:ellipsis;white-space:nowrap}
-#__pocket_bar .pp .pill{opacity:.72}
-#__pocket_bar .pp .dot{flex:0 0 auto;width:6px;height:6px;border-radius:50%;background:var(--bar-dim)}
-#__pocket_bar .pp .dot.lan{background:var(--bar-lan)}
-#__pocket_bar .pp .dot.wan{background:var(--bar-wan)}
-#__pocket_bar .pp .dot.off{background:var(--bar-off)}
 
 /* 工具键：无边框、圆形热区，按下只有一层极淡的陶土色 */
 #__pocket_bar .gear{flex:0 0 auto;display:inline-flex;align-items:center;justify-content:center;width:var(--bar-hit);height:var(--bar-hit);border-radius:10px;border:0;background:none;padding:0;color:var(--bar-dim);text-decoration:none;cursor:pointer;-webkit-tap-highlight-color:transparent;transition:background .12s ease,color .12s ease}
@@ -2897,21 +2880,14 @@ html[data-pocket-land="1"] #__pocket_bar .pbl,html[data-pocket-land="1"] #__pock
 html[data-pocket-land="1"] #__pocket_bar .pbl{left:0;border-right:1px solid var(--bar-line)}
 html[data-pocket-land="1"] #__pocket_bar .pbr{right:0;left:auto;border-left:1px solid var(--bar-line);padding-left:3px;justify-content:flex-end}
 html[data-pocket-land="1"] #__pocket_bar .pbr::before{display:none}
-html[data-pocket-land="1"] #__pocket_bar .pp{flex-direction:column;align-items:center;gap:8px;flex:1 1 auto;min-height:0;overflow-x:visible;overflow-y:auto;max-height:none;padding:2px 0;margin-bottom:8px;scrollbar-width:none}
-html[data-pocket-land="1"] #__pocket_bar .pp::-webkit-scrollbar{display:none}
-html[data-pocket-land="1"] #__pocket_bar .pp a,html[data-pocket-land="1"] #__pocket_bar .pp .pill{writing-mode:vertical-rl;text-orientation:mixed;gap:6px;padding:11px 7px;max-height:180px;overflow:hidden;text-overflow:ellipsis;border-radius:999px;font-size:11.5px}
-html[data-pocket-land="1"] #__pocket_bar .pp .dot{width:5px;height:5px}
-html[data-pocket-land="1"] #__pocket_bar .pp .dm{font-size:10.5px}
 /* 最常用的「侧边栏」放在左栏最下——单手握机时正好落在拇指上 */
 /* 横屏时页面右上角自带侧边栏按钮，底栏这颗就不需要了 */
 html[data-pocket-land="1"] #__pocket_bar #__pocket_menu{display:none!important}
 html[data-pocket-land="1"] #__pocket_bar .pbl{justify-content:flex-start;padding-top:14px}
 html[data-pocket-land="1"] #__pocket_bar .pbr{justify-content:center}
 html[data-pocket-land="1"] #__pocket_bar .pbr .gear{width:44px;height:44px;border-radius:13px}
-/* 横屏只有一条右栏：机器胶囊搬到右侧（上段），右下角是按钮（下段），
-   两者合成同一条 56px 的竖栏；左栏不再独立存在。 */
+/* 横屏只有一条 56px 的竖栏：上面是工具键，右下角是左栏那颗抽屉/侧栏键。 */
 html[data-pocket-land="1"] #__pocket_bar .pbl{left:auto!important;right:0!important;top:0!important;bottom:0!important;width:var(--bar-rail)!important;display:flex!important;flex-direction:column;align-items:center;justify-content:flex-start;gap:8px;padding:14px 3px 84px!important;background:var(--bar-solid);border-left:1px solid var(--bar-line);border-right:0!important;box-sizing:border-box;pointer-events:none}
-html[data-pocket-land="1"] #__pocket_bar .pbl .pp{flex:1 1 auto;min-height:0;overflow-y:auto;pointer-events:auto}
 html[data-pocket-land="1"] #__pocket_bar .pbr{top:auto!important;bottom:0!important;height:auto!important;padding:6px 3px 14px!important;background:transparent!important;border-left:0!important;justify-content:center;z-index:2}
 /* 右栏要真占位：不能靠 body padding —— DSH 的页面骨架用 100vw 铺满，padding 挤不动它，
    栏就变成浮在页面上的浮层盖住右侧（用户点了没反应就是这个）。改成直接把页面骨架的宽度算窄 56px。 */
@@ -2930,14 +2906,12 @@ html[data-pocket-land="1"] [data-mobile-nav="frame"] > [class*="_sidebarCol"]{pa
    因为 INJECT_JS 在桌面端把 data-pocket-land 钉成了 "0"。 */
 
 /* ---------- 分屏：每格只有约 1/N 屏宽，底栏必须瘦身 ---------- */
-/* 6 格横排时一格可能只有 200px：菜单键 + 胶囊 + 右栏键 + 设置键加起来要 160px 以上，
-   再算上胶囊自己的文字就全挤成省略号了。分屏时只留「当前这台」的胶囊
-   （Rust 侧已按 compact 只生成一枚）和设置键，右栏键交给页面自己的按钮。 */
+/* 6 格横排时一格可能只有 200px：抽屉键 + 侧栏键 + 右栏键就占掉 100px 以上，
+   分屏时右栏键交给页面自己的按钮，只留抽屉键（换机器/换会话的唯一入口）。 */
 html[data-pocket-split="1"] #__pocket_bar{padding:0 4px;gap:4px}
 html[data-pocket-split="1"] #__pocket_bar #__pocket_right{display:none!important}
 html[data-pocket-split="1"] #__pocket_bar .pbr::before{display:none}
 html[data-pocket-split="1"] #__pocket_bar .pbr{padding-left:2px}
-html[data-pocket-split="1"] #__pocket_bar .pp .nm{max-width:5.5em}
 html[data-pocket-split="1"] #__pocket_bar .gear{width:30px;height:30px;border-radius:8px}
 html[data-pocket-split="1"] #__pocket_bar{--bar-hit:30px}
 /* 分屏底栏只有 34px 高，页面底部留白要跟着收——否则底栏下方多出 6px 白带。 */
@@ -2967,10 +2941,22 @@ body{padding-top:var(--pocket-top-h) !important}
 [data-mobile-nav="frame"]{padding-top:0 !important}
 [data-mobile-nav="frame"] > [class*="_header"],[data-mobile-nav="frame"] > [class*="_top"]{padding-top:0 !important}
 
-#__pocket_mask{position:fixed;inset:0;z-index:2147483647;display:none;background:rgba(20,20,19,.34)}
+/* 抽屉宽度同时决定「正文被推开多少」，所以只在这里定义一次 */
+html{--pd-w:min(80vw,320px)}
+/* 推送式抽屉：推开的是正文本身，遮罩只负责接「点一下就关」，不再压暗——
+   暗色遮罩会把用户刚看的位置盖掉，也让人误以为被弹窗占了。 */
+#__pocket_mask{position:fixed;inset:0;z-index:2147483646;display:none;background:none}
 #__pocket_mask.open{display:block}
-#__pocket_drawer{position:fixed;top:0;bottom:0;left:0;z-index:2147483647;width:min(86vw,340px);display:flex;flex-direction:column;box-sizing:border-box;padding-top:env(safe-area-inset-top,0px);background:var(--bar-solid);border-right:1px solid var(--bar-line);color:var(--bar-ink);transform:translateX(-100%);transition:transform .18s ease;font:13px/1.5 -apple-system,BlinkMacSystemFont,"Segoe UI",system-ui,sans-serif}
-#__pocket_drawer.open{transform:none}
+#__pocket_drawer{position:fixed;top:0;bottom:0;left:0;z-index:2147483647;width:var(--pd-w);display:flex;flex-direction:column;box-sizing:border-box;padding-top:env(safe-area-inset-top,0px);background:var(--bar-solid);border-right:1px solid var(--bar-line);color:var(--bar-ink);transform:translateX(-100%);transition:transform .2s ease;font:13px/1.5 -apple-system,BlinkMacSystemFont,"Segoe UI",system-ui,sans-serif}
+html.pd-open #__pocket_drawer{transform:none}
+/* 推送位移落在 body 的顶层子节点上（DSH 的页面骨架就是 body 下的那一个根）。 */
+body > *{transition:transform .2s ease}
+html.pd-open body > *{transform:translateX(var(--pd-w))}
+/* 顶栏/底栏是 fixed 的，不跟 body 走；宽度同时收窄，否则右侧那半截
+   （线路状态、右栏键）被推出屏幕外，既看不见也点不到。 */
+html.pd-open #__pocket_bar,html.pd-open #__pocket_top{width:calc(100% - var(--pd-w));transition:transform .2s ease,width .2s ease;transform:translateX(var(--pd-w))}
+/* 抽屉打开时页面本身不再左右滑，避免 iOS 上跟手势抢（DSH 的横向滚动容器不受影响） */
+html.pd-open,html.pd-open body{overflow-x:hidden}
 .pd-head{display:flex;align-items:center;gap:2px;padding:10px 8px 8px 14px;border-bottom:1px solid var(--bar-line)}
 .pd-head h2{margin:0;font:600 14px/1.4 "Songti SC",Georgia,serif}
 .pd-gap{flex:1 1 auto}
@@ -2991,6 +2977,18 @@ body{padding-top:var(--pocket-top-h) !important}
 .pd-s .live{flex:0 0 auto;width:6px;height:6px;border-radius:50%;background:var(--bar-clay)}
 .pd-s .m{flex:0 0 auto;font:11px/1.4 ui-monospace,SFMono-Regular,Menlo,monospace;color:var(--bar-dim);font-variant-numeric:tabular-nums}
 .pd-empty{padding:18px 14px;color:var(--bar-dim);font-size:12.5px}
+/* 电脑列表：一行一台，当前那台用陶土色名字 + 线路圆点标色 */
+.pd-mach{padding:4px 0 2px;border-bottom:1px solid var(--bar-line)}
+a.pd-m{color:inherit;text-decoration:none}
+.pd-m:active{background:var(--bar-current)}
+.pd-m.cur .mt{color:var(--bar-clay)}
+.pd-m .dot.lan{background:var(--bar-lan)}
+.pd-m .dot.wan{background:var(--bar-wan)}
+.pd-m .dot.off{background:var(--bar-off)}
+/* 抽屉底部两个入口固定贴底：会话列表再长也挤不走 */
+.pd-foot{display:flex;gap:8px;padding:10px 12px calc(10px + env(safe-area-inset-bottom,0px));border-top:1px solid var(--bar-line)}
+.pd-foot-btn{flex:1 1 0;display:flex;align-items:center;justify-content:center;gap:6px;padding:9px 8px;border-radius:10px;background:var(--bar-wash);color:var(--bar-ink);text-decoration:none;font:500 13px/1.3 inherit;-webkit-tap-highlight-color:transparent}
+.pd-foot-btn:active{color:var(--bar-clay)}
 /* 顶栏只在「一整屏看一台机器」时出现：分屏格子、手机横屏、桌面窗口都让位给内容。 */
 html[data-pocket-split="1"] #__pocket_top,html[data-pocket-land="1"] #__pocket_top,html[data-pocket-desktop="1"] #__pocket_top{display:none!important}
 html[data-pocket-split="1"] body,html[data-pocket-land="1"] body,html[data-pocket-desktop="1"] body{padding-top:0!important}
@@ -3012,12 +3010,22 @@ const REMOTE_FACADE_JS: &str = r#"
   drawer.id = '__pocket_drawer';
   drawer.setAttribute('aria-label', '工作区');
   drawer.setAttribute('aria-hidden', 'true');
+  // 三级结构从上到下：电脑列表（Rust 生成，含别的机器地址）→ 工作区/会话 → 底部入口。
+  // 底部两个入口是导航链接，不是命令：壳能拦自定义协议/认出 app 页的查询串，
+  // 远程页拿不到 App 的内部状态，所以「跳转」这件事只能交给壳。
   drawer.innerHTML = '<div class="pd-head"><h2>工作区</h2><span class="pd-gap"></span>'
     + '<button type="button" class="pd-link" data-pd="refresh">刷新</button>'
     + '<button type="button" class="pd-link" data-pd="close">关闭</button></div>'
-    + '<div class="pd-body"></div>';
+    + '<div class="pd-mach"></div>'
+    + '<div class="pd-body"></div>'
+    + '<div class="pd-foot">'
+    + '<a class="pd-foot-btn" data-pd="settings" href="__APP_SETTINGS__">设置</a>'
+    + '<a class="pd-foot-btn" data-pd="add" href="__APP_ADD__">添加电脑</a>'
+    + '</div>';
   document.documentElement.appendChild(drawer);
 
+  var mach = drawer.querySelector('.pd-mach');
+  mach.innerHTML = __MACHINES__;
   var list = drawer.querySelector('.pd-body');
   var isOpen = false;
   var loadedAt = 0;
@@ -3027,19 +3035,6 @@ const REMOTE_FACADE_JS: &str = r#"
     if (cls) el.className = cls;
     if (value !== undefined) el.textContent = value;
     return el;
-  }
-
-  // 顶栏是「当前是哪台电脑、走的哪条线」的唯一真相：抽屉标题直接读它，
-  // 免得两处各算一套线路文案，状态刷新后对不上。
-  function machineRow() {
-    var name = document.querySelector('#__pocket_top .nm');
-    var meta = document.querySelector('#__pocket_top .meta');
-    var offline = !meta || String(meta.className).indexOf('off') >= 0;
-    var row = text('div', 'pd-m' + (offline ? '' : ' on'));
-    row.appendChild(text('span', 'dot', ''));
-    row.appendChild(text('span', 'mt', name ? name.textContent : '这台电脑'));
-    row.appendChild(text('span', 'mm', meta ? meta.textContent : '离线'));
-    return row;
   }
 
   function rel(ts) {
@@ -3080,7 +3075,6 @@ const REMOTE_FACADE_JS: &str = r#"
 
   function render(data) {
     list.textContent = '';
-    list.appendChild(machineRow());
     var workspaces = (data && data.workspaces) || [];
     if (!workspaces.length) { list.appendChild(text('div', 'pd-empty', '这台电脑还没有工作区。')); return; }
     for (var i = 0; i < workspaces.length; i++) {
@@ -3110,11 +3104,20 @@ const REMOTE_FACADE_JS: &str = r#"
       });
   }
 
+  // 推送式：打开时给根元素加 pd-open，CSS 负责把正文与顶底栏一起右移。
+  // Android 的系统返回手势由原生 Activity 接管：抽屉开着时返回先收抽屉，而不是退页面。
+  // 桥只在 Android 宿主里存在，iOS/桌面照旧走 try/catch 兜住。
+  function tellNative(open) {
+    try { if (window.PocketUI && window.PocketUI.setDrawerOpen) window.PocketUI.setDrawerOpen(open); } catch (e) {}
+  }
+
   function openDrawer() {
     isOpen = true;
     drawer.classList.add('open');
     mask.classList.add('open');
+    document.documentElement.classList.add('pd-open');
     drawer.setAttribute('aria-hidden', 'false');
+    tellNative(true);
     if (Date.now() - loadedAt > 15000) loadSessions();
   }
 
@@ -3122,8 +3125,13 @@ const REMOTE_FACADE_JS: &str = r#"
     isOpen = false;
     drawer.classList.remove('open');
     mask.classList.remove('open');
+    document.documentElement.classList.remove('pd-open');
     drawer.setAttribute('aria-hidden', 'true');
+    tellNative(false);
   }
+
+  // 原生返回手势按下时调它（名字是壳与页面之间的契约，别改）。
+  window.__pocketCloseDrawer = closeDrawer;
 
   var btn = document.getElementById('__pocket_drawer_btn');
   if (btn) btn.addEventListener('click', function (ev) {
@@ -3131,6 +3139,14 @@ const REMOTE_FACADE_JS: &str = r#"
     if (isOpen) closeDrawer(); else openDrawer();
   });
   mask.addEventListener('click', closeDrawer);
+  // 电脑列表：点当前这台只收起，点别的机器交给链接自己走
+  // （手机端整页导航；桌面端 dshpocket:// 由子 webview 的 on_navigation 拦下切视图）。
+  mach.addEventListener('click', function (ev) {
+    var a = ev.target && ev.target.closest ? ev.target.closest('a.pd-m') : null;
+    if (!a) return;
+    if (a.getAttribute('data-cur') === '1') { ev.preventDefault(); closeDrawer(); return; }
+    closeDrawer();
+  });
   drawer.addEventListener('click', function (ev) {
     var hit = ev.target && ev.target.closest ? ev.target.closest('[data-pd]') : null;
     if (!hit) return;
@@ -3141,14 +3157,19 @@ const REMOTE_FACADE_JS: &str = r#"
   // 抽屉手势只认「屏幕左缘」：收起状态下从左缘往右拉是开，抽屉开着时往左推是关。
   // 页面中部的横滑不再动抽屉——那是页面自己的手势（会话切换、代码块横滚），抢了会打架。
   // 只有确认是横向时才 preventDefault；纵向滚动一律放行，否则会话列表滚不动。
-  var EDGE_PX = 24;
+  // 32px 起手区：24px 实测会被 Android 系统返回手势吃掉（那是系统的专属边缘区），
+  // 手指刚往右挪一点页面就退了，「左滑没反应」其实就是这一条。
+  var EDGE_PX = 32;
   var touch = null;
+  // 监听挂在**捕获阶段**：DSH 的手机布局自己也接管横滑，冒泡阶段的监听一旦被
+  // stopPropagation 就永远收不到（实测表现为整页完全不触发）。捕获阶段先看到事件，
+  // 只在确认是横向时才 preventDefault，纵向滚动照旧放行给页面。
   document.addEventListener('touchstart', function (ev) {
     if (ev.touches.length !== 1) { touch = null; return; }
     var t = ev.touches[0];
     if (!isOpen && t.clientX > EDGE_PX) { touch = null; return; }
     touch = { startX: t.clientX, startY: t.clientY, dx: 0, dy: 0, lock: '' };
-  }, { passive: false });
+  }, { passive: false, capture: true });
   document.addEventListener('touchmove', function (ev) {
     if (!touch || ev.touches.length !== 1) return;
     var t = ev.touches[0];
@@ -3163,18 +3184,26 @@ const REMOTE_FACADE_JS: &str = r#"
     if (!isOpen && dx <= 0) return;
     if (isOpen && dx >= 0) return;
     ev.preventDefault();
-  }, { passive: false });
+  }, { passive: false, capture: true });
   document.addEventListener('touchend', function () {
     if (!touch) return;
     var t = touch;
     touch = null;
     if (t.lock !== 'x') return;
     if (!isOpen) {
-      if (t.dx > 40 && Math.abs(t.dx) > Math.abs(t.dy) * 1.5) openDrawer();
-    } else if (t.dx < -30 && Math.abs(t.dx) > Math.abs(t.dy) * 1.5) {
+      if (t.dx > 48 && Math.abs(t.dx) > Math.abs(t.dy) * 1.5) openDrawer();
+    } else if (t.dx < -40 && Math.abs(t.dx) > Math.abs(t.dy) * 1.5) {
       closeDrawer();
     }
-  });
+  }, { capture: true });
+  document.addEventListener('touchcancel', function () { touch = null; }, { capture: true });
+
+  // 真机排查用：壳侧 tap 不到这些闭包，留在页面上才能一眼看出「手势到底进来没有」。
+  window.__pocketDrawer = {
+    open: openDrawer,
+    close: closeDrawer,
+    state: function () { return { open: isOpen, edge: EDGE_PX, touched: !!touch }; }
+  };
 })();
 "#;
 
@@ -3188,8 +3217,9 @@ const ORIENT_JS: &str = r##"
     if (!bridge) return;                        // 非 Android / 旧版 App：不插按钮
     var bar = document.getElementById('__pocket_bar');
     if (!bar || document.getElementById('__pocket_orient')) return;
-    var gear = bar.querySelector('a.gear[aria-label="设置"]') || bar.querySelector('a.gear');
-    if (!gear) return;
+    // 挂在右侧栏键右边：底栏最后两颗是「右侧栏 / 横竖屏」，与设计稿顺序一致。
+    var right = bar.querySelector('#__pocket_right') || bar.querySelector('.pbr .gear');
+    if (!right) return;
 
     var btn = document.createElement('button');
     btn.id = '__pocket_orient';
@@ -3219,7 +3249,7 @@ const ORIENT_JS: &str = r##"
     btn.addEventListener('click', function () {
       try { bridge.toggle(); } catch (e) {}      // 原生侧会重载页面，图标由下次注入同步
     });
-    gear.parentNode.insertBefore(btn, gear);     // 设置按钮旁
+    right.insertAdjacentElement('afterend', btn);
     sync();
   } catch (e) { if (window.console) console.warn('pocket orient failed', e); }
 })();
@@ -3304,8 +3334,17 @@ pub fn run() {
         })
         .on_page_load(|webview, payload| {
             let url = payload.url().as_str().to_string();
-            if !(url.starts_with("http://") || url.starts_with("https://")) || url.contains("tauri.localhost") {
+            if url.contains("tauri.localhost") || url.starts_with("tauri://localhost") {
+                // 抽屉底部点了「设置 / 添加电脑」：导航回本地页后替用户点一下那颗按钮
+                // （手机端主 webview 挂不上导航钩子，只能先落地再切屏）。
+                if let Some(view) = app_view_from_url(payload.url()) {
+                    let app = webview.app_handle().clone();
+                    open_app_view_in_app(&app, view);
+                }
                 return; // 自己的页面不注入
+            }
+            if !(url.starts_with("http://") || url.starts_with("https://")) {
+                return; // 非网页（自定义协议、about:blank 等）不注入
             }
             if embed_proxy::is_panel_url(&url) {
                 return; // 搬到 127.0.0.1 的面板页也是自己的页面，抽屉由前端自己画
@@ -3745,6 +3784,187 @@ mod tests {
         assert_eq!(initial_of("我的电脑"), "我");
         assert_eq!(initial_of("  mac"), "M", "首字母要大写，前后空格不算");
         assert_eq!(initial_of(""), "?", "空名称也要有个占位，不能渲染成空白方块");
+    }
+
+    /// 源码文本：注入脚本是字符串常量，结构断言只能对着源码读（与 JS 侧的守卫同思路）。
+    fn source() -> String {
+        std::fs::read_to_string(concat!(env!("CARGO_MANIFEST_DIR"), "/src/lib.rs")).expect("读 lib.rs")
+    }
+
+    /// 左缘手势起手区必须比系统返回手势的专属区宽：24px 时真机上常被系统吃掉，
+    /// 用户看到的就是「左滑没反应」。32px 是实测能抢到起手的宽度。
+    #[test]
+    fn facade_gesture_edge_is_32px() {
+        assert!(
+            REMOTE_FACADE_JS.contains("var EDGE_PX = 32;"),
+            "左缘起手区必须写成 EDGE_PX = 32（24px 会被 Android 系统返回手势吃掉）"
+        );
+        assert!(
+            !REMOTE_FACADE_JS.contains("var EDGE_PX = 24;"),
+            "不要再有 24px 的旧宽度"
+        );
+    }
+
+    /// 手势监听要挂在捕获阶段：页面自己的 touch 处理（DSH 的手机布局有横滑）一旦
+    /// stopPropagation，冒泡到 document 的监听就再也收不到，表现为「完全不触发」。
+    #[test]
+    fn facade_gesture_listens_in_capture_phase() {
+        assert!(
+            REMOTE_FACADE_JS.contains("capture: true"),
+            "touchstart/touchmove 必须在捕获阶段监听，避免被页面自己的手势拦掉"
+        );
+        assert!(
+            REMOTE_FACADE_JS.contains("passive: false"),
+            "不声明 passive:false 就 preventDefault 不了，横向手势会被当成页面滚动"
+        );
+    }
+
+    /// 抽屉底部是「设置 / 添加电脑」两个入口：会话页上不再有第二个设置入口。
+    #[test]
+    fn facade_drawer_has_settings_and_add_entries() {
+        assert!(
+            REMOTE_FACADE_JS.contains("data-pd=\"settings\""),
+            "抽屉底部要有「设置」入口"
+        );
+        assert!(
+            REMOTE_FACADE_JS.contains("data-pd=\"add\""),
+            "抽屉底部要有「添加电脑」入口"
+        );
+        assert!(
+            REMOTE_FACADE_JS.contains("__APP_SETTINGS__") && REMOTE_FACADE_JS.contains("__APP_ADD__"),
+            "两个入口的地址由壳填（远程页不知道 App 页在哪）"
+        );
+    }
+
+    /// 两个入口走自定义协议/App 页查询串：桌面端由 on_navigation 拦下切视图，
+    /// 手机端导航回本地页再补一次点击。
+    #[test]
+    fn app_links_and_navigation_intercept_exist() {
+        let src = source();
+        assert!(src.contains("dshpocket://{view}"), "桌面端要发自定义协议");
+        assert!(
+            src.contains("?pocket_view={view}"),
+            "手机端要带 pocket_view 查询串（跨文档导航才会触发 page load）"
+        );
+        assert!(
+            src.contains("\"settings\" | \"add\" =>"),
+            "on_navigation 必须有 settings/add 拦截分支"
+        );
+        assert!(
+            src.contains("open_app_view_in_app"),
+            "本地页要替用户点那颗按钮（设置/添加电脑的完整逻辑都在页面里）"
+        );
+    }
+
+    #[test]
+    fn app_link_points_at_the_app_page() {
+        let link = app_link("http://tauri.localhost/", "settings");
+        if cfg!(desktop) {
+            assert_eq!(link, "dshpocket://settings");
+        } else {
+            assert_eq!(link, "http://tauri.localhost/?pocket_view=settings");
+        }
+    }
+
+    #[test]
+    fn app_view_from_url_only_accepts_known_views() {
+        let hit = Url::parse("http://tauri.localhost/?pocket_view=settings").unwrap();
+        assert_eq!(app_view_from_url(&hit), Some("settings"));
+        let add = Url::parse("http://tauri.localhost/?pocket_view=add").unwrap();
+        assert_eq!(app_view_from_url(&add), Some("add"));
+        let plain = Url::parse("http://tauri.localhost/").unwrap();
+        assert_eq!(app_view_from_url(&plain), None, "普通打开不要抢用户的会话");
+        let junk = Url::parse("http://tauri.localhost/?pocket_view=nope").unwrap();
+        assert_eq!(app_view_from_url(&junk), None, "未知视图一律不理");
+    }
+
+    /// 抽屉是推送式：打开时正文整体右移，不盖一层灰。遮罩只保留「点一下就关」，
+    /// 不能再有暗色 background —— 那会把用户刚看的位置盖掉。
+    #[test]
+    fn facade_drawer_pushes_body_without_dim_mask() {
+        assert!(
+            REMOTE_FACADE_CSS.contains("html.pd-open"),
+            "推送位移要有专门的打开态类（html.pd-open）"
+        );
+        assert!(
+            REMOTE_FACADE_CSS.contains("html.pd-open body > *"),
+            "正文的顶层子节点要整体右移，而不是只挪抽屉"
+        );
+        assert!(
+            REMOTE_FACADE_JS.contains("classList.add('pd-open')"),
+            "打开抽屉时要把打开态类加到根元素上"
+        );
+        assert!(
+            !REMOTE_FACADE_CSS.contains("rgba(20,20,19,.34)"),
+            "遮罩不能再有暗色背景"
+        );
+        assert!(
+            REMOTE_FACADE_CSS.contains("--pd-w:min(80vw,320px)"),
+            "抽屉宽 min(80vw, 320px)，正文位移量与它同一个变量"
+        );
+        assert!(
+            REMOTE_FACADE_CSS.contains("html.pd-open #__pocket_bar,html.pd-open #__pocket_top"),
+            "fixed 的顶栏/底栏要跟着一起平移，否则抽屉打开时它们还停在原位"
+        );
+    }
+
+    /// Android 的返回手势由原生 Activity 接管，注入侧只负责上报抽屉开合与暴露关闭钩子。
+    #[test]
+    fn facade_reports_drawer_state_to_native_back_handler() {
+        assert!(
+            REMOTE_FACADE_JS.contains("window.PocketUI.setDrawerOpen(open)"),
+            "开合抽屉要告诉原生，否则返回手势不知道抽屉是否盖在上面"
+        );
+        assert!(
+            REMOTE_FACADE_JS.contains("catch (e) {}"),
+            "桥只在 Android 存在，其它平台必须被 try/catch 兜住"
+        );
+        assert!(
+            REMOTE_FACADE_JS.contains("window.__pocketCloseDrawer = closeDrawer;"),
+            "原生返回手势调的是 window.__pocketCloseDrawer"
+        );
+        let open_at = REMOTE_FACADE_JS.find("function openDrawer()").expect("要有 openDrawer");
+        let tell_open = REMOTE_FACADE_JS.find("tellNative(true)").expect("open 要上报");
+        assert!(open_at < tell_open, "上报要发生在抽屉状态改成打开之后");
+    }
+
+    /// 底栏不再有机器胶囊与设置齿轮：换机器走抽屉，设置走抽屉底部。
+    #[test]
+    fn bottom_bar_keeps_only_tool_keys() {
+        // Rust 内联 HTML 是转义过的字符串，先还原引号再找标签（与 JS 侧守卫同做法）。
+        let src = source().replace("\\\"", "\"");
+        assert!(!BAR_CSS.contains(".pp"), "机器胶囊的样式要删干净，不能留死代码");
+        assert!(
+            !src.contains(concat!("class=", "\"pp\"")),
+            "底栏模板里不能再输出胶囊容器"
+        );
+        // 断言串用 concat! 拼，避免把断言自己的字面量也算进源码里（否则永远为真）。
+        assert!(
+            !src.contains(concat!("closest('a", ".pill')")),
+            "胶囊的点击逻辑要跟着删（底栏不再有机器切换）"
+        );
+        let drawer = src.find("id=\"__pocket_drawer_btn\"").expect("抽屉键必须在底栏");
+        let menu = src.find("id=\"__pocket_menu\"").expect("侧栏键必须在底栏");
+        assert!(drawer < menu, "抽屉键要排在最左边，侧栏键在它之后");
+        assert!(
+            src.contains("M4 6h16M4 12h16M4 18h16"),
+            "抽屉图标是三条等长横线，与侧栏键（矩形+左竖线）区分开"
+        );
+        assert!(
+            !src.contains(concat!("M4 6h16M4 12h9", "M4 18h16")),
+            "抽屉图标不能再用「中间短」的三条线"
+        );
+    }
+
+    /// 嵌入模式的面板页由前端自己画 UI（on_page_load 对它直接 return）：
+    /// 注入只作用于顶层远程页，跨源 iframe 里的内容收不到。这条钉住边界，
+    /// 免得以后有人以为「iframe 里也会被注入」而删掉面板页的兜底。
+    #[test]
+    fn panel_page_is_not_facade_injected() {
+        assert!(
+            source().contains("embed_proxy::is_panel_url(&url)"),
+            "on_page_load 必须显式跳过面板页"
+        );
     }
 
     /// 顶栏线路文案只看首选线路与探测结果：通的给「内网/公网 + 延迟」，不通统一「离线」。
