@@ -167,3 +167,4 @@
 - **根因**：`app/src/main.js` 的 `lineRow`（首次渲染）与 `updateCard`（增量更新）各写了一套文本算法。某次合并把增量分支改成 `dd.textContent = \`${r.url}  ·  ${tail}\``、并把 `dd.className` 清成 `''` / `'bad'`——URL 挤进结果列、`.line-tail` 类丢失（`app/src/style.css:140` 靠这个类保证结果列不被省略）。
 - **判据**：`test/line-cells.test.js` 的源码守卫用例；界面上「地址」「结果」两列必须始终分离。
 - **姿势**：三列文本只由 `app/src/line-cells.js` 的 `lineCells()` 产出，`lineRow` 与增量更新都调它（SSOT，铁律 §1.3）；改渲染别在两处各写一遍算法。
+- **第二次（2026-11-14）**：文本没问题了，但 `.lines .line-tail` 是 `grid` 的 `auto` 列且 `white-space:nowrap; overflow:visible`——「不通 · 网络不可达（多半不在同一个 Wi-Fi）」这种长原因按内容撑开，把中间的地址列压成 `h`。**判据**：`test/guards/foot-drawer.test.js` 断言 `.line-tail` 必须有 `max-width` 且允许折行、不得有 `overflow: visible`。**姿势**：auto 列永远只是「短结果」（ms / 状态词），长原因一律允许折行并给上限（`min(30ch, 52vw)`），地址列保底 `5ch`。

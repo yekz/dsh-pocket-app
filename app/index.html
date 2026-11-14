@@ -2,7 +2,9 @@
 <html lang="zh-CN">
 <head>
   <meta charset="utf-8" />
-  <meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover" />
+  <!-- 关掉缩放：Android WebView 默认允许双指缩放，App 里一捏整页就跟着变大；
+       同时固定缩放比例，避免 WebView 在键盘/滚动条出现时改缩放导致「大小自己闪」。 -->
+  <meta name="viewport" content="width=device-width, initial-scale=1, maximum-scale=1, minimum-scale=1, user-scalable=no, viewport-fit=cover" />
   <meta name="color-scheme" content="light dark" />
   <title>DSH Pocket</title>
   <link rel="stylesheet" href="/src/style.css" />
@@ -20,8 +22,7 @@
         </div>
         <div class="actions">
           <!-- 工作区抽屉：会话列表由各机器的插件推送，不从远程页面里抓。 -->
-          <button id="drawerBtn" class="btn" aria-label="工作区">工作区</button>
-          <!-- 一键分屏：桌面端才有（手机只有一个 WebView，分屏无从谈起）。
+            <!-- 一键分屏：桌面端才有（手机只有一个 WebView，分屏无从谈起）。
                默认隐藏，由 main.js 拿到 app_platform 后再显示。 -->
           <button id="splitBtn" class="btn" hidden>分屏</button>
           <button id="scanBtn" class="btn">扫码添加</button>
@@ -45,6 +46,12 @@
       </section>
 
       <footer class="foot">
+        <!-- 抽屉入口放页脚最左边：这是列表页唯一的常驻横条，图标和「工作区」二字
+             都要占位够大（38px 命中区），拇指点得到。 -->
+        <button id="footDrawer" class="btn link foot-drawer" aria-label="工作区" aria-expanded="false">
+          <span class="foot-drawer-icon" aria-hidden="true"></span>工作区
+        </button>
+        <span class="foot-sep" aria-hidden="true"></span>
         <span id="verLine">版本 —</span>
         <span id="footNote" class="foot-note" hidden></span>
         <span class="spacer"></span>

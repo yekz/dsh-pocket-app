@@ -612,6 +612,8 @@ function openDrawer() {
   if (!drawer) return;
   drawer.hidden = false;
   mask.hidden = false;
+  const trigger = $('#footDrawer');
+  if (trigger) trigger.setAttribute('aria-expanded', 'true');
   // 下一帧再加 .open：hidden 上的 transition 不会触发，直接开会「跳」出来
   requestAnimationFrame(() => drawer.classList.add('open'));
   renderDrawer();
@@ -628,6 +630,8 @@ function closeDrawer() {
   if (!drawer) return;
   drawer.classList.remove('open');
   mask.hidden = true;
+  const trigger = $('#footDrawer');
+  if (trigger) trigger.setAttribute('aria-expanded', 'false');
   // 等过渡结束再 hidden，否则会「唰」地消失
   setTimeout(() => { drawer.hidden = true; }, 180);
 }
@@ -1087,7 +1091,15 @@ $('#embedToggle')?.addEventListener('click', () => {
 });
 
 // 抽屉入口：按钮开、遮罩/关闭/Esc 收
-$('#drawerBtn')?.addEventListener('click', openDrawer);
+/** 页脚左边的抽屉入口：同一个按钮负责开与关（用户要的是「点击展开收起」）。 */
+function toggleDrawer() {
+  const drawer = $('#drawer');
+  if (!drawer) return;
+  if (!drawer.hidden) closeDrawer();
+  else openDrawer();
+}
+
+$('#footDrawer')?.addEventListener('click', toggleDrawer);
 $('#drawerClose')?.addEventListener('click', closeDrawer);
 $('#drawerMask')?.addEventListener('click', closeDrawer);
 $('#drawerRefresh')?.addEventListener('click', () => {

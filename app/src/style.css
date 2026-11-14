@@ -46,7 +46,10 @@
 }
 
 * { box-sizing: border-box; -webkit-tap-highlight-color: transparent; }
-html, body { margin: 0; height: 100%; }
+/* text-size-adjust 留 auto 时，WebView 会按「内容宽度/字号」重新做文字自动放大，
+   布局一变就重算一次——表现就是整页文字在两种大小之间来回闪。钉死成 100%。 */
+html { -webkit-text-size-adjust: 100%; text-size-adjust: 100%; }
+html, body { margin: 0; height: 100%; overflow-x: hidden; }
 body {
   background: var(--paper);
   color: var(--ink);
@@ -137,7 +140,10 @@ h1 { margin: 0; font: 500 22px/1.2 var(--serif); letter-spacing: .01em; }
 .lines dd.bad { color: var(--off); }
 /* 地址会很长（公网是 https://d0438e6bf4e.dsh-pocket.chonghuo.vip:8443），
    压缩它、但「198 ms」这一列永不省略——否则用户看不到公网探测结果。 */
-.lines .line-tail { white-space: nowrap; overflow: visible; text-overflow: clip; text-align: right; font-variant-numeric: tabular-nums; }
+/* 结果列给上限、允许折行：像「不通 · 网络不可达（多半不在同一个 Wi-Fi）」这种长原因
+   若按内容撑开，会把中间的地址列挤成 "h"。地址列保底 5ch，原因列最多 52vw。 */
+.lines .line-tail { white-space: normal; overflow-wrap: anywhere; max-width: min(30ch, 52vw); text-align: right; font-variant-numeric: tabular-nums; }
+.lines .line-url { min-width: 5ch; }
 .lines .line-tail.bad { color: var(--off); }
 
 .step { display: flex; align-items: center; gap: 8px; font-size: 12px; color: var(--muted); min-width: 0; }
@@ -203,6 +209,22 @@ button { font: inherit; color: inherit; cursor: pointer; border-radius: 10px; }
   color: var(--faint); font: 11.5px/1.5 var(--mono);
 }
 .foot .spacer { flex: 1; }
+/* 页脚是单行横条：任何一项都不许折行，否则 390px 宽的屏幕上会看到「横屏 / 模式」
+   这种断词。挤不下时由「版本」先省略。 */
+.foot > * { white-space: nowrap; }
+#verLine { min-width: 0; overflow: hidden; text-overflow: ellipsis; }
+.foot-drawer { display: inline-flex; align-items: center; gap: 6px; padding: 4px 8px; margin-left: -6px; border-radius: 8px; color: var(--ink); }
+.foot-drawer:hover { background: color-mix(in srgb, var(--ink) 6%, transparent); }
+/* 三条横线画成抽屉图标（不引外部图标字体） */
+.foot-drawer-icon { width: 14px; height: 10px; position: relative; display: inline-block; }
+.foot-drawer-icon::before,
+.foot-drawer-icon::after,
+.foot-drawer-icon { border-top: 1.4px solid currentColor; }
+.foot-drawer-icon::before,
+.foot-drawer-icon::after { content: ""; position: absolute; left: 0; right: 0; }
+.foot-drawer-icon::before { top: 4px; }
+.foot-drawer-icon::after { top: 8.5px; }
+.foot-sep { width: 1px; height: 12px; background: var(--line); flex: none; }
 /* 「已是最新版本」这类没营养的反馈放页脚，一闪而过；不再占一整行卡片。 */
 .foot-note { color: var(--faint); transition: opacity .25s ease; }
 .foot-note[data-tone="ok"] { color: var(--clay-deep); }
