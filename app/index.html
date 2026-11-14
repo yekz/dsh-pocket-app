@@ -11,24 +11,23 @@
 </head>
 <body>
   <div id="app">
-    <div class="page">
-      <header class="topbar">
-        <div class="brand">
-          <span class="mark" aria-hidden="true">d</span>
-          <div>
-            <h1>DSH Pocket</h1>
-            <p class="sub">口袋里的 DeepSeek Harness</p>
-          </div>
-        </div>
+    <!-- 标题行：App 级的一条导航横条，吸顶。早先这块是正文里的大标题
+         （衬线大字号 + 副标题），滚动时既占地方又会被卡片顶走，现在只在这里出现一次。 -->
+    <header class="topbar">
+      <div class="topbar-inner">
+        <span class="mark" aria-hidden="true">d</span>
+        <h1 class="app-title">DSH Pocket</h1>
+        <span class="spacer"></span>
         <div class="actions">
-          <!-- 工作区抽屉：会话列表由各机器的插件推送，不从远程页面里抓。 -->
-            <!-- 一键分屏：桌面端才有（手机只有一个 WebView，分屏无从谈起）。
+          <!-- 一键分屏：桌面端才有（手机只有一个 WebView，分屏无从谈起）。
                默认隐藏，由 main.js 拿到 app_platform 后再显示。 -->
           <button id="splitBtn" class="btn" hidden>分屏</button>
           <button id="scanBtn" class="btn">扫码添加</button>
         </div>
-      </header>
+      </div>
+    </header>
 
+    <div class="page">
       <p id="note" class="note" hidden></p>
 
       <!-- 嵌入模式（手机）：每台电脑一个 iframe，切机器只 show/hide，不重载。

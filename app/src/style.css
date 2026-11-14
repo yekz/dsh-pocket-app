@@ -64,28 +64,44 @@ body {
   width: 100%;
   max-width: 1040px;
   margin: 0 auto;
-  padding: max(22px, env(safe-area-inset-top)) 20px calc(22px + env(safe-area-inset-bottom));
+  padding: 16px 20px calc(22px + env(safe-area-inset-bottom));
   display: flex;
   flex-direction: column;
   flex: 1;
 }
 
-/* ---------- 顶栏 ---------- */
-.topbar { display: flex; align-items: flex-start; justify-content: space-between; gap: 16px; margin-bottom: 22px; }
-/* 顶栏右侧按钮组：分屏 + 扫码并排，窄窗口时自动换行不挤成一团 */
-.topbar .actions { display: flex; align-items: center; gap: 8px; flex-wrap: wrap; justify-content: flex-end; }
-.brand { display: flex; align-items: center; gap: 12px; min-width: 0; }
+/* ---------- 标题行 ---------- */
+/* 吸顶横条。这里刻意不用 backdrop-filter：安卓低端机上全宽模糊会把合成线程打满
+   （PITFALLS §3.3 记过同一类问题的代价），改用不透明底色 + 1px 分隔线。 */
+.topbar {
+  position: sticky; top: 0; z-index: 20;
+  padding-top: env(safe-area-inset-top);
+  background: var(--paper);
+  border-bottom: 1px solid var(--line);
+}
+.topbar-inner {
+  width: 100%; max-width: 1040px; margin: 0 auto;
+  display: flex; align-items: center; gap: 10px;
+  min-height: 52px; padding: 0 20px;
+}
+.topbar .spacer { flex: 1; }
+.app-title { margin: 0; font: 600 16px/1.25 var(--serif); letter-spacing: .01em; white-space: nowrap; }
 .mark {
-  width: 30px; height: 30px; flex: none;
+  width: 26px; height: 26px; flex: none;
   display: grid; place-items: center;
-  border-radius: 9px;
+  border-radius: 8px;
   background: var(--clay);
   color: #fff;
-  font: 600 16px/1 var(--serif);
+  font: 600 14px/1 var(--serif);
   letter-spacing: .02em;
 }
-h1 { margin: 0; font: 500 22px/1.2 var(--serif); letter-spacing: .01em; }
-.sub { margin: 3px 0 0; color: var(--muted); font-size: 12.5px; letter-spacing: .01em; }
+/* 右侧按钮组：分屏 + 扫码并排，窄屏收紧内边距，绝不折行 */
+.topbar .actions { display: flex; align-items: center; gap: 8px; flex: none; }
+.topbar .actions .btn { white-space: nowrap; }
+@media (max-width: 420px) {
+  .topbar-inner { padding: 0 14px; gap: 8px; }
+  .topbar .actions .btn { padding-left: 10px; padding-right: 10px; }
+}
 
 /* ---------- 列表 ---------- */
 .list { display: grid; gap: 12px; grid-template-columns: minmax(0, 1fr); align-content: start; }
@@ -145,6 +161,12 @@ h1 { margin: 0; font: 500 22px/1.2 var(--serif); letter-spacing: .01em; }
 .lines .line-tail { white-space: normal; overflow-wrap: anywhere; max-width: min(30ch, 52vw); text-align: right; font-variant-numeric: tabular-nums; }
 .lines .line-url { min-width: 5ch; }
 .lines .line-tail.bad { color: var(--off); }
+/* 窄屏把结果挪到地址下面一行：像「不通 · 网络不可达（多半不在同一个 Wi-Fi）」这种长原因
+   与地址抢同一行时，地址会被压成「http://1…」，两行各占一半反而都读得全。 */
+@media (max-width: 520px) {
+  .lines > div { grid-template-columns: 34px minmax(0, 1fr); row-gap: 2px; }
+  .lines .line-tail { grid-column: 2; text-align: right; max-width: none; }
+}
 
 .step { display: flex; align-items: center; gap: 8px; font-size: 12px; color: var(--muted); min-width: 0; }
 .step span { overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
