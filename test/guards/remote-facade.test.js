@@ -77,15 +77,17 @@ test('会话行单行省略：标题可缩、时间不缩、时间用等宽数�
   assert.match(css, /\.pd-s \.t\s*\{[^}]*white-space:\s*nowrap/, '会话标题只允许一行');
 });
 
-test('整页左右滑：左缘 32px 起手、捕获阶段监听、只在真横向时拦默认滚动', () => {
+test('整页左右滑：左半屏起手、捕获阶段监听、只在真横向时拦默认滚动', () => {
   const js = cssBlock('REMOTE_FACADE_JS');
   assert.match(js, /touchstart/, '用触摸事件（移动端 WebView 上 pointer 事件的 preventDefault 不可靠）');
   assert.match(js, /touchmove/, '滑动过程要能拦下纵向滚动');
   assert.match(js, /passive:\s*false/, '不声明 passive:false 就 preventDefault 不了');
   assert.match(js, /preventDefault\(\)/, '真横向时才拦，纵向要放行给页面滚动');
-  assert.match(js, /EDGE_PX = 32/, '手势只认屏幕左缘 32px 内起手（24px 会被系统返回手势吃掉）');
+  assert.match(js, /START_RATIO = 0\.5/, '起手区放宽到左半屏：只认最左一条会被系统返回手势抢走');
+  assert.match(js, /t\.clientX > window\.innerWidth \* START_RATIO/, '起手判定按视口比例，不是固定像素');
+  assert.match(js, /inHorizontalScroller\(ev\.target\)/, '落在可横滚元素里不起手，那是页面自己的手势');
+  assert.match(js, /EDGE_PX = 32/, '最边缘那条仍记录为 32px，供真机排查与原生豁免对齐');
   assert.doesNotMatch(js, /EDGE_PX = 24/, '不要退回 24px');
-  assert.match(js, /!isOpen && t\.clientX > EDGE_PX/, '页面中部的横滑不要再动抽屉，那是页面自己的手势');
   assert.match(js, /capture:\s*true/, '监听要挂在捕获阶段，避免被页面自己的手势 stopPropagation 掉');
   assert.match(js, /Math\.abs\(dy\)\s*\*\s*1\.5/, '横向要明显大于纵向，避免斜着滚一下就把抽屉带出来');
   assert.match(js, /window\.__pocketDrawer/, '留一个真机可查的句柄（手势到底有没有进来）');

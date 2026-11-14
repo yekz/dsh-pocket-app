@@ -56,12 +56,12 @@
            嵌入模式开关、检查更新都在这一页。 -->
       <section id="settings" class="view settings-view" hidden>
         <div class="settings-head">
-          <button id="settingsBack" class="btn text settings-back" aria-label="返回会话">← 设置</button>
-          <span class="spacer"></span>
-          <!-- 加号图标保持不变，只是从标题行搬进设置页的返回行右侧 -->
-          <button id="scanBtn" class="btn icon-only" aria-label="扫码添加" title="扫码添加"><span class="plus" aria-hidden="true"></span></button>
+          <button id="settingsBack" class="set-back" type="button" aria-label="返回会话">‹ 返回</button>
+          <h1 class="set-title">设置</h1>
+          <button id="scanBtn" class="set-add" type="button" aria-label="扫码添加" title="扫码添加"><span class="plus" aria-hidden="true"></span></button>
         </div>
 
+        <p class="set-group">电脑</p>
         <main id="list" class="list"></main>
 
         <section id="empty" class="empty" hidden>
@@ -72,18 +72,24 @@
           </p>
         </section>
 
-        <!-- 嵌入模式已退役：跨站 iframe 带不上登录凭据，统一走原生 webview 加载远程页。 -->
-        <p class="mode-note">普通模式：连接后直接加载远程页，顶栏与工作区抽屉由远程页自带。</p>
-
-        <footer class="foot">
-          <span id="verLine">版本 —</span>
-          <span id="footNote" class="foot-note" hidden></span>
-          <span class="spacer"></span>
+        <!-- 设置项：一行一件事，右边是当前值。检查更新点整行就查（原来只有右边几个小字可点）。 -->
+        <div class="set-rows">
+          <button id="updBtn" class="set-row" type="button">
+            <span class="set-row-label">检查更新</span>
+            <span class="set-row-value" id="verLine">—</span>
+          </button>
+          <div class="set-row" id="footNoteRow" hidden>
+            <span class="set-row-label foot-note" id="footNote"></span>
+          </div>
           <!-- 仅在 Android 原生桥存在时显示：横屏模式下从本页也能切回竖屏，
                否则一旦进了横屏、又回到电脑列表页，就没有按钮能退出了。 -->
-          <button id="orientBtn" class="btn link" hidden></button>
-          <button id="updBtn" class="btn link">检查更新</button>
-        </footer>
+          <button id="orientBtn" class="set-row" type="button" hidden>
+            <span class="set-row-label">屏幕方向</span>
+            <span class="set-row-value" id="orientValue">切换</span>
+          </button>
+        </div>
+
+        <p class="set-hint">设置只有这一个入口：会话抽屉底部。会话页上不再有第二个入口。</p>
       </section>
     </div>
 
@@ -104,15 +110,11 @@
         </button>
       </div>
       <div id="drawerBody" class="drawer-body"></div>
-      <!-- 底部固定贴底的入口区：左边设置，右边添加电脑。列表再长也挤不走它。 -->
+      <!-- 底部固定贴底的入口区：只有一颗设置图标（添加电脑在设置页的加号里）。
+           列表再长也挤不走它。 -->
       <div class="drawer-foot">
         <button id="drawerSettings" class="drawer-foot-btn" type="button" aria-label="设置" title="设置">
           <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.7" stroke-linecap="round"><circle cx="12" cy="12" r="3.2"/><path d="M19.4 15a1.7 1.7 0 0 0 .3 1.9l.1.1a2 2 0 1 1-2.8 2.8l-.1-.1a1.7 1.7 0 0 0-2.9 1.2 2 2 0 1 1-4 0 1.7 1.7 0 0 0-2.9-1.2l-.1.1a2 2 0 1 1-2.8-2.8l.1-.1A1.7 1.7 0 0 0 4.6 15a2 2 0 1 1 0-4 1.7 1.7 0 0 0 1.2-2.9l-.1-.1a2 2 0 1 1 2.8-2.8l.1.1A1.7 1.7 0 0 0 11.5 4a2 2 0 1 1 4 0 1.7 1.7 0 0 0 2.9 1.2l.1-.1a2 2 0 1 1 2.8 2.8l-.1.1A1.7 1.7 0 0 0 19.4 11a2 2 0 1 1 0 4Z"/></svg>
-          <span>设置</span>
-        </button>
-        <button id="drawerAdd" class="drawer-foot-btn drawer-foot-add" type="button" aria-label="添加电脑" title="添加电脑">
-          <span class="plus" aria-hidden="true"></span>
-          <span>添加电脑</span>
         </button>
       </div>
     </aside>

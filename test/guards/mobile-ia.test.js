@@ -50,7 +50,7 @@ test('设置页是独立视图：顶部有返回会话的入口，右侧保留�
   assert.match(main, /function openSettings\(\) \{[^}]*closeDrawer\(\)[^}]*showView\('settings'\)/, '设置只能从抽屉进来');
 });
 
-test('抽屉底部固定两个入口：设置与添加电脑，三级列表结构不动', () => {
+test('抽屉底部只有一颗设置图标：添加电脑改去设置页的加号', () => {
   const drawer = block(html, '<aside id="drawer"', 'aside');
   const bodyAt = drawer.indexOf('id="drawerBody"');
   const footAt = drawer.indexOf('class="drawer-foot"');
@@ -58,16 +58,38 @@ test('抽屉底部固定两个入口：设置与添加电脑，三级列表结�
   assert.ok(footAt !== -1, '抽屉要有底部入口区');
   assert.ok(footAt > bodyAt, '入口区要在列表之后（固定贴底）');
   const foot = drawer.slice(footAt);
-  assert.match(foot, /id="drawerSettings"/, '左：设置');
-  assert.match(foot, /id="drawerAdd"/, '右：添加电脑');
-  assert.match(foot, /设置/, '设置入口要有可见文字');
-  assert.match(foot, /添加电脑/, '添加入口要有可见文字');
+  assert.match(foot, /id="drawerSettings"/, '底部只留设置');
+  assert.match(foot, /aria-label="设置"/, '图标按钮要有可读名字');
+  assert.doesNotMatch(foot, /id="drawerAdd"/, '添加电脑不在抽屉里，改去设置页的加号');
+  assert.doesNotMatch(foot, /添加电脑/, '抽屉不再有「添加电脑」文字入口');
   assert.doesNotMatch(drawer.slice(0, bodyAt), /id="drawerSettings"/, '设置入口只在底部，抽屉头部不留第二个');
   assert.match(main, /#drawerSettings'\)\?\.addEventListener\('click', openSettings\)/, '抽屉的设置走 openSettings');
-  assert.match(main, /#drawerAdd'\)\?\.addEventListener\('click', addComputer\)/, '添加电脑走扫码流程');
-  assert.match(main, /function addComputer\(\) \{[^}]*startScan\(\)/, 'addComputer 打开扫码');
+  assert.doesNotMatch(main, /function addComputer\(/, 'addComputer 已随抽屉入口一起删掉');
   assert.match(main, /function renderDrawer\(/, '三级列表由 renderDrawer 画');
   assert.match(main, /drawer-session/, '三级列表的会话行样式不变');
+});
+
+test('设置页按设计稿排版：返回 / 标题 / 加号一行，电脑分组，设置项一行一件事', () => {
+  const settings = block(html, '<section id="settings"', 'section');
+  assert.match(settings, /class="set-back"[^>]*>‹ 返回</, '左上角是「‹ 返回」');
+  assert.match(settings, /<h1 class="set-title">设置<\/h1>/, '标题居中');
+  assert.match(settings, /class="set-add"/, '右上角是圆形加号');
+  assert.match(settings, /<p class="set-group">电脑<\/p>/, '机器列表上面有「电脑」分组标签');
+  assert.match(settings, /<div class="set-rows">/, '设置项区域独立成块');
+  assert.match(settings, /id="updBtn" class="set-row"/, '检查更新是整行可点的设置项');
+  assert.match(css, /\.set-title \{[^}]*position: absolute;[^}]*left: 50%/, '标题绝对居中，不被两侧按钮推歪');
+  assert.match(css, /\.set-row \{[^}]*justify-content: space-between/, '设置项左边标题、右边当前值');
+});
+
+test('每台电脑的会话挂在它自己名下，机器行显示两行线路延迟', () => {
+  assert.match(main, /const group = el\('div', \{ class: `drawer-group/, '一台电脑一个分组容器');
+  assert.match(main, /group\.append\(head\)/, '机器行进分组');
+  assert.match(main, /group\.append\(el\('div', \{ class: 'drawer-ws' \}/, '工作区跟着机器走');
+  assert.match(main, /function metaLines\(server\)/, '机器行右侧两行线路');
+  assert.match(main, /one\('内网', server\.lanMs, 'lan'\)/, '内网一行取 lanMs');
+  assert.match(main, /one\('公网', server\.wanMs, 'wan'\)/, '公网一行取 wanMs');
+  assert.match(css, /\.drawer-group \{[^}]*border-bottom: 1px solid var\(--line\)/, '分组之间一条细线');
+  assert.match(css, /\.drawer-machine \.dm-meta \{[^}]*flex-direction: column/, '延迟两行竖排');
 });
 
 test('showView 只认会话页与设置页，旧 home 分支清零', () => {
@@ -103,7 +125,8 @@ test('嵌入模式已退役：本地壳不再有 iframe 池或第二套顶栏', 
   assert.doesNotMatch(html, /id="stage"/, 'iframe 池容器要删掉');
   assert.doesNotMatch(html, /id="embedBar"/, '嵌入模式的独立顶栏要删掉');
   assert.doesNotMatch(html, /id="embedToggle"/, '嵌入模式开关要删掉');
-  assert.match(html, /class="mode-note"/, '设置页要留一行普通模式说明');
+  assert.doesNotMatch(html, /class="mode-note"/, '退役的「普通模式」说明行一并删掉');
+  assert.match(html, /设置只有这一个入口/, '设置页用一句说明收尾');
   assert.doesNotMatch(main, /pocket\.embedShell/, '本地壳不再读写嵌入开关');
   assert.doesNotMatch(main, /shell-embed\.js/, 'main.js 不再接线 iframe 池');
   assert.doesNotMatch(css, /#stage/, '舞台样式一并删除');
@@ -115,12 +138,22 @@ test('记住上次的会话：启动时续上，续不上就留在会话页空�
   assert.match(main, /function rememberLast\(/, '打开会话时要记住');
   assert.match(main, /rememberLast\(\{ serverId: server\.id, sessionId: sess\.id \}\)/, '记的是机器 id 与会话 id');
   assert.match(main, /function resumeLast\(/, '启动时续上次的会话');
-  assert.match(main, /await invoke\('open_session', \{ id: server\.id, sessionId: last\.sessionId \}\)/, '续上就是切换到那个会话');
+  assert.match(main, /await invoke\('open_session', \{ id: server\.id, sessionId: viewed\.sessionId \}\)/, '续上就是切换到那个会话');
   const session = block(html, '<section id="session"', 'section');
   assert.match(session, /还没有打开的会话/, '会话页空态要有一句话');
   assert.match(session, /id="sessionPick"/, '空态要有「选择电脑」');
   assert.match(session, /id="footDrawer"/, '空态页脚仍能开抽屉');
   assert.match(css, /\.session-inner \{[^}]*margin:\s*auto/, '空态在会话页里居中，不是独立视图');
+});
+
+test('启动续会话可被用户打断：点抽屉或设置后不再把人拽回会话页', () => {
+  assert.match(main, /let autoResumeCancelled = false/, '要有取消标志');
+  assert.match(main, /function cancelAutoResume\(\)/, '取消函数');
+  assert.match(main, /autoResumeTimer = setTimeout\(\(\) => \{[\s\S]{0,200}?if \(!autoResumeCancelled\) void resumeLast\(\);/, '定时续会话前先看有没有被取消');
+  const openSettings = main.slice(main.indexOf('function openSettings('), main.indexOf('function closeSettings('));
+  assert.match(openSettings, /cancelAutoResume\(\)/, '进设置页就取消自动续会话');
+  const openDrawer = main.slice(main.indexOf('function openDrawer('), main.indexOf('function closeDrawer('));
+  assert.match(openDrawer, /cancelAutoResume\(\)/, '开抽屉同样取消');
 });
 
 test('Android 返回键接管：抽屉开关状态同步给原生桥，并暴露关闭钩子', () => {
@@ -132,4 +165,44 @@ test('Android 返回键接管：抽屉开关状态同步给原生桥，并暴露
   assert.match(close, /try \{[\s\S]{0,160}?window\.PocketUI && window\.PocketUI\.setDrawerOpen\(false\)/, '关闭抽屉要告诉原生桥');
   // 原生侧按返回时调 window.__pocketCloseDrawer，所以本地页必须把它挂到 window 上。
   assert.match(main, /window\.__pocketCloseDrawer = closeDrawer;/, '返回键关闭抽屉的钩子要挂到 window');
+});
+
+test('自动续会话只认「这台设备真看过」的那条，不同步别的设备的当前会话', () => {
+  // 用户原话：三台设备同时看不同会话时，启动不该跳到别的设备正在看的会话。
+  // 判据：本机自带一份「看过」的记录（机器 id:会话 id → 时间戳），续会话只从这份里挑最新的。
+  assert.match(main, /const VIEWERS_KEY = 'pocket\.sessionViewers'/, '本机观看记录要有独立存储键');
+  assert.match(main, /function noteViewed\(serverId, sessionId\)/, '看过就记一笔');
+  assert.match(main, /function lastViewed\(\)/, '按最近时间挑一条');
+  assert.match(main, /function seedViewers\(\)/, '旧版本只留了 lastSession，升级时要补记');
+  assert.match(main, /function forgetViewed\(serverId, sessionId\)/, '会话没了要忘掉，别每次启动都失败');
+
+  const resume = main.slice(main.indexOf('async function resumeLast()'), main.indexOf('async function toggleSplit('));
+  assert.match(resume, /const viewed = lastViewed\(\);/, '续会话从观看记录取');
+  assert.match(resume, /if \(!viewed\) return false;/, '本机没看过就停空态，不自作主张跳走');
+  assert.doesNotMatch(resume, /readLast\(\)/, '续会话不能再用 readLast（那是别的设备也会覆盖的全局值）');
+  assert.match(resume, /forgetViewed\(viewed\.serverId, viewed\.sessionId\)/, '失败就忘掉这条，下次试更新的');
+
+  const pick = main.slice(main.indexOf('async function pickSession('), main.indexOf('const LAST_KEY'));
+  assert.match(pick, /noteViewed\(server\.id, sess\.id\)/, '手动点会话也要记成「看过」');
+
+  const boot = main.slice(main.indexOf('seedViewers();'), main.indexOf('// Rust 侧后台轮询会推线路状态'));
+  assert.match(boot, /const viewed = lastViewed\(\);/, '启动时从观看记录里取一条');
+  assert.match(boot, /if \(viewed && !bootView\)/, '有记录才排自动续会话；从远程页跳设置回来时不续');
+  assert.match(boot, /autoResumeTimer = setTimeout/, '仍然延时一拍，留给用户先点设置或抽屉');
+});
+
+test('远程页点「设置」必须回到本地设置页，不能被弹回会话', () => {
+  // 手机端主 webview 挂不上导航钩子，所以只能真导航回本地页并带 pocket_view。
+  // 曾经的 bug：链接用的是远程 origin，服务端不认识这个参数，等于原地刷新远程页——
+  // 用户看到的正是「点设置就被跳转回会话」。
+  const src = read('app/src-tauri/src/lib.rs');
+  assert.match(src, /const APP_PAGE: &str = "http:\/\/tauri\.localhost\/"/, '手机端本地页地址要写死成 Tauri 的 host');
+  const link = src.slice(src.indexOf('fn app_link('), src.indexOf('/** 从 App 页地址里认出'));
+  assert.match(link, /format!\("\{APP_PAGE\}\?pocket_view=\{view\}"\)/, '手机端链接必须指向本地页');
+  assert.doesNotMatch(link, /format!\(\{origin\}\?pocket_view/, '不能用远程 origin 拼参数');
+
+  // 本地页一落地就切设置页，并且在 bootView 存在时不再自动续会话
+  assert.match(main, /new URLSearchParams\(location\.search\)\.get\('pocket_view'\)/, '本地页要读 pocket_view');
+  assert.match(main, /if \(bootView === 'settings' \|\| bootView === 'add'\) \{[\s\S]{0,120}?cancelAutoResume\(\);/, '切设置页同时取消自动续会话');
+  assert.match(main, /if \(viewed && !bootView\)/, '带 pocket_view 启动不排自动续会话');
 });

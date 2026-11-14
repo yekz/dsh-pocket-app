@@ -137,10 +137,18 @@ body {
 .session-foot { margin-top: 0; }
 
 /* 设置页顶部返回行：左边「← 设置」回会话页，右边加号扫码添加 */
-.settings-head { display: flex; align-items: center; gap: 8px; margin: -2px 0 16px; min-height: 36px; }
-.settings-head .spacer { flex: 1; }
-.settings-back { padding: 6px 0; font: 600 16px/1.3 var(--serif); color: var(--ink); letter-spacing: .01em; }
-.settings-back:hover { color: var(--clay-deep); }
+/* 设置页头：左「‹ 返回」、中标题、右圆形加号。标题绝对居中，
+   两侧按钮宽度不同也不会把标题推歪。 */
+.settings-head { position: relative; display: flex; align-items: center; justify-content: space-between; gap: 8px; margin: 2px 0 6px; min-height: 40px; }
+.set-back { flex: none; padding: 6px 2px; border: 0; background: none; font: 400 15px/1.3 var(--sans); color: var(--muted); }
+.set-back:hover { color: var(--ink); }
+.set-title { position: absolute; left: 50%; transform: translateX(-50%); margin: 0; font: 600 16.5px/1.3 var(--serif); color: var(--ink); letter-spacing: .02em; }
+.set-add { flex: none; width: 30px; height: 30px; padding: 0; border: 1px solid var(--line); border-radius: 50%; background: var(--surface-2); display: grid; place-items: center; }
+.set-add:hover { border-color: var(--line-strong); }
+.set-add .plus { width: 13px; height: 13px; }
+
+/* 分组标签：一页里只有「电脑」一组，但分组是将来加「通知 / 外观」的位置 */
+.set-group { margin: 14px 2px 8px; color: var(--faint); font: 500 12px/1.4 var(--sans); letter-spacing: .04em; }
 
 /* ---------- 列表 ---------- */
 .list { display: grid; gap: 12px; grid-template-columns: minmax(0, 1fr); align-content: start; }
@@ -158,7 +166,7 @@ body {
   display: flex; flex-direction: column; gap: 12px;
 }
 .card-head { display: flex; align-items: center; justify-content: space-between; gap: 10px; min-width: 0; }
-.card h3 { min-width: 0; margin: 0; font: 600 16px/1.3 var(--sans); letter-spacing: .01em; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+.card h3 { min-width: 0; margin: 0; font: 600 16px/1.3 var(--serif); letter-spacing: .01em; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
 
 .pill {
   flex: none;
@@ -189,23 +197,20 @@ body {
 }
 
 .lines { margin: 0; display: grid; gap: 5px; min-width: 0; }
+/* 标签 + 地址两列。延迟不在这行：通的线路延迟在右上角胶囊里，不通的原因在下面红字行。 */
 .lines > div { display: grid; grid-template-columns: 34px minmax(0, 1fr) auto; gap: 8px; align-items: baseline; min-width: 0; }
 .lines dt { color: var(--faint); font-size: 11.5px; letter-spacing: .04em; }
 .lines dd { margin: 0; min-width: 0; font: 12px/1.5 var(--mono); color: var(--muted); overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
 .lines dd.bad { color: var(--off); }
-/* 地址会很长（公网是 https://d0438e6bf4e.dsh-pocket.chonghuo.vip:8443），
-   压缩它、但「198 ms」这一列永不省略——否则用户看不到公网探测结果。 */
-/* 结果列给上限、允许折行：像「不通 · 网络不可达（多半不在同一个 Wi-Fi）」这种长原因
-   若按内容撑开，会把中间的地址列挤成 "h"。地址列保底 5ch，原因列最多 52vw。 */
-.lines .line-tail { white-space: normal; overflow-wrap: anywhere; max-width: min(30ch, 52vw); text-align: right; font-variant-numeric: tabular-nums; }
+/* 公网地址很长（https://d0438e6bf4e.dsh-pocket.chonghuo.vip:8443）：
+   让地址自己省略，不换行、不撑宽卡片，也不把别的东西挤走。 */
 .lines .line-url { min-width: 5ch; }
-.lines .line-tail.bad { color: var(--off); }
-/* 窄屏把结果挪到地址下面一行：像「不通 · 网络不可达（多半不在同一个 Wi-Fi）」这种长原因
-   与地址抢同一行时，地址会被压成「http://1…」，两行各占一半反而都读得全。 */
-@media (max-width: 520px) {
-  .lines > div { grid-template-columns: 34px minmax(0, 1fr); row-gap: 2px; }
-  .lines .line-tail { grid-column: 2; text-align: right; max-width: none; }
-}
+/* 结果列：通写延迟、不通写「不通」。宽度随内容、绝不折行——它一旦换行就会
+   孤零零掉到地址下面（这块踩过两次，见 PITFALLS §5.4）。 */
+.lines .line-ms { white-space: nowrap; text-align: right; font-size: 12.5px; color: var(--muted); font-variant-numeric: tabular-nums; }
+.lines .line-ms.bad { color: var(--off); }
+/* 不通的原因：地址下面单独一行红字，允许折行（「网络不可达（多半不在同一个 Wi-Fi）」很长） */
+.lines .line-note { grid-column: 2; margin: 2px 0 0; color: var(--off); font-size: 12px; line-height: 1.5; overflow-wrap: anywhere; }
 
 .step { display: flex; align-items: center; gap: 8px; font-size: 12px; color: var(--muted); min-width: 0; }
 .step span { overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
@@ -223,7 +228,10 @@ body {
 .card-hint { margin-top: 3px; color: var(--muted); font-size: 12px; }
 .card.is-busy { border-color: color-mix(in oklab, var(--clay) 28%, var(--line)); }
 
-.actions { display: flex; align-items: center; gap: 6px; margin-top: auto; padding-top: 10px; border-top: 1px solid var(--line); flex-wrap: wrap; }
+.actions { display: flex; align-items: center; gap: 6px; margin-top: auto; padding-top: 11px; border-top: 1px solid var(--line); flex-wrap: wrap; }
+/* 「打开」是主操作，单独一颗描边按钮；探测/编辑/删除是次要文字链接，靠右排 */
+.actions .btn { font-size: 13px; }
+.actions .btn.text { padding: 4px 6px; border: 0; background: none; }
 .actions .spacer { flex: 1; }
 
 /* ---------- 按钮 ---------- */
@@ -383,7 +391,11 @@ body.drawer-open .page { transform: translateX(var(--drawer-w)); }
 
 /* 一级：机器。图标列窄、名字最重、右侧线路/离线原因用等宽小字 */
 .drawer-machine { display: flex; align-items: center; gap: 9px; padding: 12px 10px 10px; }
-.drawer-machine + .drawer-machine { border-top: 1px solid var(--line); margin-top: 2px; }
+/* 一台电脑一组：组与组之间一条细线，组内的会话缩进在机器名下 */
+.drawer-group { border-bottom: 1px solid var(--line); padding-bottom: 6px; }
+.drawer-group:last-child { border-bottom: 0; padding-bottom: 0; }
+.drawer-group .drawer-ws { padding-left: 22px; }
+.drawer-group .drawer-session { padding-left: 43px; }
 .dm-ico {
   width: 15px; height: 11px; flex: none; position: relative;
   border: 1.4px solid currentColor; border-radius: 2.5px; color: var(--faint);
@@ -394,9 +406,12 @@ body.drawer-open .page { transform: translateX(var(--drawer-w)); }
 }
 .drawer-machine.online .dm-ico { color: var(--ink-2); }
 .drawer-machine .dm-name { font: 600 14.5px/1.3 var(--sans); color: var(--ink); }
-.drawer-machine .dm-meta { margin-left: auto; font: 11.5px/1.3 var(--mono); color: var(--faint); }
-.drawer-machine .dm-meta:empty { display: none; }
-.drawer-machine:not(.online) .dm-meta { color: var(--off); }
+.drawer-machine .dm-meta { margin-left: auto; display: flex; flex-direction: column; align-items: flex-end; gap: 1px; font: 11.5px/1.3 var(--mono); color: var(--faint); }
+.drawer-machine .dm-meta .dm-line { display: flex; align-items: center; gap: 5px; white-space: nowrap; font-variant-numeric: tabular-nums; }
+.drawer-machine .dm-meta .dot { width: 5px; height: 5px; border-radius: 50%; background: currentColor; }
+.drawer-machine .dm-meta .dm-line.lan { color: var(--lan); }
+.drawer-machine .dm-meta .dm-line.wan { color: var(--wan); }
+.drawer-machine .dm-meta .dm-line.off { color: var(--faint); }
 
 /* 二级：工作区。文件夹图标 + 名字 + 右侧会话数 */
 .drawer-ws {
@@ -438,6 +453,8 @@ body.drawer-open .page { transform: translateX(var(--drawer-w)); }
   padding: 8px 10px calc(8px + env(safe-area-inset-bottom));
   border-top: 1px solid var(--line);
   background: var(--surface);
+  /* 只有一颗设置键时也靠左：它和其它入口一样是「从这里出去」，不是居中装饰 */
+  justify-content: flex-start;
 }
 .drawer-foot-btn {
   flex: 1 1 0; min-width: 0;
@@ -449,8 +466,11 @@ body.drawer-open .page { transform: translateX(var(--drawer-w)); }
 }
 .drawer-foot-btn:hover { background: color-mix(in srgb, var(--ink) 7%, transparent); color: var(--ink); }
 .drawer-foot-btn svg { width: 17px; height: 17px; flex: none; }
-.drawer-foot-add { color: var(--clay-deep); }
-.drawer-foot-add .plus { width: 12px; height: 12px; }
 
-/* 设置页的模式说明：嵌入模式已退役，点明走的是普通模式。 */
-.mode-note { margin: 0 0 6px; color: var(--faint); font-size: 12px; line-height: 1.6; }
+/* ---------- 设置项（检查更新 / 屏幕方向） ---------- */
+.set-rows { margin: 18px 0 0; border-top: 1px solid var(--line); }
+.set-row { display: flex; align-items: center; justify-content: space-between; gap: 12px; width: 100%; padding: 14px 2px; border: 0; border-bottom: 1px solid var(--line); background: none; text-align: left; }
+button.set-row:hover { color: var(--clay-deep); }
+.set-row-label { font: 400 14.5px/1.4 var(--sans); color: var(--ink); }
+.set-row-value { font: 13px/1.4 var(--mono); color: var(--muted); font-variant-numeric: tabular-nums; }
+.set-hint { margin: 14px 2px 0; color: var(--faint); font-size: 12px; line-height: 1.6; }

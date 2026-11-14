@@ -15,7 +15,8 @@ test('本地页没有 iframe 池、浮层出口与嵌入开关', () => {
   assert.doesNotMatch(html, /id="embedBar"/, '嵌入模式的第二套顶栏不能加回来');
   assert.doesNotMatch(html, /id="embedList"/, '浮层的「电脑」按钮要一起删');
   assert.doesNotMatch(html, /id="embedToggle"/, '嵌入开关不能加回来');
-  assert.match(html, /class="mode-note"/, '设置页要留一行说明走的是普通模式');
+  assert.doesNotMatch(html, /class="mode-note"/, '退役的「普通模式」说明行一并删掉');
+  assert.match(html, /设置只有这一个入口/, '设置页用一句说明收尾，别再挂模式开关');
 });
 
 test('main.js 不再接线 iframe 池', () => {

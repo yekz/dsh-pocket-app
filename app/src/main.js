@@ -155,16 +155,16 @@ async function runFallback(id, st, s) {
 /** 一行线路：探测中 / x ms / 不通 · 原因。原因必须写出来，否则用户不知道去查什么。 */
 function lineRow(label, url, ms, ok, note, busy) {
   if (!url) return null;
-  // 地址和延迟分两列：公网地址很长（https://d0438e6bf4e.dsh-pocket.chonghuo.vip:8443），
-  // 拼成一行时会被省略号截断在「…」处，把后面的「198 ms」整个吃掉——
-  // 看起来像公网没探测到结果。现在只让地址省略，延迟列固定可见。
-  // 文本与增量更新共用 lineCells，避免合并时再次写飘。
+  // 一行三列：标签 / 地址 / 结果（延迟或「不通」）。内网、公网各一行，两条都显示。
+  // 结果列不许折行，地址自己省略；不通的原因另起一行红字，别把地址挤没。
   const c = lineCells({ url, ms, ok, note }, busy);
-  return el('div', { class: 'line' },
+  const row = el('div', { class: 'line' },
     el('dt', { text: label }),
     el('dd', { class: 'line-url', title: c.urlTitle, text: c.urlText }),
-    el('dd', { class: c.tailClass, title: c.tailTitle, text: c.tailText }),
+    el('dd', { class: c.msClass, text: c.msText }),
   );
+  if (c.noteText) row.append(el('p', { class: c.noteClass, text: c.noteText }));
+  return row;
 }
 
 /** 卡片里那条「现在在做什么」：连接过程的每一步都写在这里，而不是让按钮沉默。 */
@@ -299,12 +299,20 @@ function updateCard(cache, s) {
       const c = lineCells(r, busy);
       const row = cache.lines.children[i];
       const urlDd = row.children[1];
-      const tailDd = row.children[2];
+      const msDd = row.children[2];
       if (urlDd.textContent !== c.urlText) urlDd.textContent = c.urlText;
       if (urlDd.title !== c.urlTitle) urlDd.title = c.urlTitle;
-      if (tailDd.textContent !== c.tailText) tailDd.textContent = c.tailText;
-      if (tailDd.title !== c.tailTitle) tailDd.title = c.tailTitle;
-      if (tailDd.className !== c.tailClass) tailDd.className = c.tailClass;
+      if (msDd && msDd.textContent !== c.msText) msDd.textContent = c.msText;
+      if (msDd && msDd.className !== c.msClass) msDd.className = c.msClass;
+      // 红字行按需出现/消失：有原因就补一行，通了就删掉，不留空行吃掉间距
+      const noteEl = row.querySelector('.line-note');
+      if (!c.noteText) {
+        if (noteEl) noteEl.remove();
+      } else if (!noteEl) {
+        row.append(el('p', { class: c.noteClass, text: c.noteText }));
+      } else if (noteEl.textContent !== c.noteText) {
+        noteEl.textContent = c.noteText;
+      }
     });
   }
 
@@ -426,23 +434,38 @@ function renderDrawer() {
     return;
   }
 
+  /** 右侧两行线路：内网 xx ms / 公网 xx ms，没探到就画「—」。 */
+  function metaLines(server) {
+    const one = (label, value, tone) => {
+      const known = Number.isFinite(value) && value > 0;
+      return el('span', { class: `dm-line ${known ? tone : 'off'}` },
+        el('span', { class: 'dot', 'aria-hidden': 'true' }),
+        `${label} ${known ? `${value} ms` : '—'}`,
+      );
+    };
+    return el('span', { class: 'dm-meta' },
+      one('内网', server.lanMs, 'lan'),
+      one('公网', server.wanMs, 'wan'),
+    );
+  }
+
   let rendered = 0;
   for (const server of servers) {
-    // 机器行：机器图标 + 名字 + 右侧「内网 27 ms」/「离线」。版式对齐 DSH 侧栏。
-    const ms = typeof server.ms === 'number' ? server.ms : null;
-    const meta = server.online
-      ? [server.channel === 'wan' ? '公网' : '内网', ms === null ? '' : `${ms} ms`].filter(Boolean).join(' ')
-      : (server.error ? '离线' : '离线');
-    const head = el('div', { class: `drawer-machine${server.online ? ' online' : ''}`, title: server.error || '' },
+    // 一台电脑一组：机器行之后紧跟它自己的工作区与会话，缩进在机器名下，
+    // 这样两台的会话不会混成一张平铺的列表。
+    const group = el('div', { class: `drawer-group${server.online ? ' online' : ''}` });
+    body.append(group);
+    const head = el('div', { class: 'drawer-machine', title: server.error || '' },
       el('span', { class: 'dm-ico' }),
       el('span', { class: 'dm-name', text: server.name || server.id }),
-      el('span', { class: 'dm-meta', text: meta }),
+      metaLines(server),
     );
-    body.append(head);
+    group.append(head);
 
     const workspaces = Array.isArray(server.workspaces) ? server.workspaces : [];
     if (!server.online || workspaces.length === 0) {
-      if (server.online) body.append(el('p', { class: 'drawer-empty', text: '这台电脑还没有会话' }));
+      if (server.online) group.append(el('p', { class: 'drawer-empty', text: '这台电脑还没有会话' }));
+      else if (server.error) group.append(el('p', { class: 'drawer-empty', text: server.error }));
       continue;
     }
 
@@ -450,13 +473,13 @@ function renderDrawer() {
       const sessions = Array.isArray(ws.sessions) ? ws.sessions : [];
       if (sessions.length === 0) continue;
       // 三级：电脑 → 工作区 → 会话。工作区把会话包进 .drawer-sess，右侧竖线把层级钉住
-      body.append(el('div', { class: 'drawer-ws' },
+      group.append(el('div', { class: 'drawer-ws' },
         el('span', { class: 'dz-folder' }),
         el('span', { class: 'ws-name', text: ws.title || ws.path || '工作区' }),
         el('span', { class: 'cnt', text: String(sessions.length) }),
       ));
       const list = el('div', { class: 'drawer-sess' });
-      body.append(list);
+      group.append(list);
       for (const sess of sessions) {
         const title = sess.displayTitle || sess.title || sess.id;
         const when = agoText(sess.updatedAt);
@@ -475,8 +498,7 @@ function renderDrawer() {
     }
     if (workspaces.length > 0 && server.online) {
       // 有工作区但一条会话都没画出来（全是空会话/已归档）时给一句解释
-      const before = body.children.length;
-      if (before === 0) body.append(el('p', { class: 'drawer-empty', text: '还没有可显示的会话' }));
+      if (group.children.length === 1) group.append(el('p', { class: 'drawer-empty', text: '还没有可显示的会话' }));
     }
   }
 
@@ -494,6 +516,8 @@ function openDrawer() {
   // 推送式：正文（顶栏 / 视图 / 底栏）整体右移让出抽屉的位置，由 CSS 的
   // body.drawer-open 驱动；遮罩只是透明的「点外面关掉」命中区，不压暗。
   document.body.classList.add('drawer-open');
+  // 抽屉一开就说明用户要自己选，别让启动时的自动续会话把他拽走
+  cancelAutoResume();
   // Android 的系统返回由 MainActivity.kt 的 OnBackPressedCallback 接管：它得知道抽屉开着，
   // 才会把「返回」消费成「关抽屉」。iOS / 桌面没有这颗桥，缺桥时静默跳过。
   try { window.PocketUI && window.PocketUI.setDrawerOpen(true); } catch (e) { /* 没有原生桥 */ }
@@ -532,6 +556,7 @@ async function pickSession(server, sess) {
   closeDrawer();
   showView('session');
   rememberLast({ serverId: server.id, sessionId: sess.id });
+  noteViewed(server.id, sess.id);
   const target = servers.find((s) => s.id === server.id) ?? { id: server.id, name: server.name };
   try {
     await connect(target);
@@ -564,6 +589,65 @@ function readLast() {
   }
 }
 
+// 「这台设备看过哪些会话」：键 `机器 id:会话 id`，值是最近一次打开的时间戳。
+// 为什么不只看 lastSession：那只是「最后点过的那一条」，别的设备在别处开会话不会经过本机；
+// 反过来启动自动跳转必须是本机真看过的那条（用户要的），所以两件事分开记。
+// 只存本机 localStorage，不上传；保留最近 30 条，多的自然淘汰。
+const VIEWERS_KEY = 'pocket.sessionViewers';
+
+function readViewers() {
+  try {
+    const raw = localStorage.getItem(VIEWERS_KEY);
+    const v = raw ? JSON.parse(raw) : {};
+    return v && typeof v === 'object' && !Array.isArray(v) ? v : {};
+  } catch (e) {
+    return {};
+  }
+}
+
+function noteViewed(serverId, sessionId) {
+  if (!serverId || !sessionId) return;
+  try {
+    const all = readViewers();
+    all[`${serverId}:${sessionId}`] = Date.now();
+    const kept = Object.entries(all)
+      .filter(([k, ts]) => k.includes(':') && typeof ts === 'number' && Number.isFinite(ts))
+      .sort((a, b) => b[1] - a[1])
+      .slice(0, 30);
+    localStorage.setItem(VIEWERS_KEY, JSON.stringify(Object.fromEntries(kept)));
+  } catch (e) { /* 隐私模式写不进去就退化成「每次手动选」 */ }
+}
+
+/** 从旧版本升上来时 `lastSession` 已经有值、`viewers` 还是空：
+ *  把那条补记成「本机看过」，否则升级后第一次启动会白白丢掉自动续会话。 */
+function seedViewers() {
+  if (Object.keys(readViewers()).length) return;
+  const last = readLast();
+  if (last?.serverId && last.sessionId) noteViewed(last.serverId, last.sessionId);
+}
+
+/** 会话没了/被归档：删掉这条记录，下次启动去试更新的一条，而不是一直卡在失败上。 */
+function forgetViewed(serverId, sessionId) {
+  try {
+    const all = readViewers();
+    delete all[`${serverId}:${sessionId}`];
+    localStorage.setItem(VIEWERS_KEY, JSON.stringify(all));
+  } catch (e) { /* 写不进去也会在下次启动再试一次，不影响当前使用 */ }
+}
+
+/** 本机最近看过的那条会话（跨机器取最新），没有就 null。 */
+function lastViewed() {
+  const all = readViewers();
+  let best = null;
+  for (const [key, ts] of Object.entries(all)) {
+    if (typeof ts !== 'number' || !Number.isFinite(ts)) continue;
+    const cut = key.indexOf(':');
+    if (cut <= 0) continue;
+    if (!best || ts > best.at) best = { serverId: key.slice(0, cut), sessionId: key.slice(cut + 1), at: ts };
+  }
+  return best;
+}
+
 /** 本地壳只有两块视图：会话页（默认）与设置页。其它名字一律忽略。 */
 const VIEWS = new Set(['session', 'settings']);
 
@@ -578,6 +662,7 @@ function showView(name) {
 
 /** 设置页只有一个入口：抽屉底部的那颗「设置」。 */
 function openSettings() {
+  cancelAutoResume();
   closeDrawer();
   showView('settings');
 }
@@ -585,25 +670,39 @@ function openSettings() {
 /** 设置页的返回：回到会话页。 */
 function closeSettings() {
   showView('session');
+  // 手机端只有一个 webview：进设置页时远程会话页已经不在屏上了，
+  // 返回会话页必须把它接回来（接本机看过的最新那条；没有就停在空态让用户自己挑）。
+  void resumeLast();
 }
 
-/** 抽屉底部的「添加电脑」：和设置页头部的加号走同一条扫码流程。 */
-function addComputer() {
-  openSettings();
-  void startScan();
+/** 启动时的「自动续上次会话」可以被用户打断：他一点抽屉或设置，就不再把他拽回去。
+ *  没有这个开关时会出现「点了设置，过几百毫秒又被自动续会话顶回会话页」。 */
+let autoResumeTimer = 0;
+let autoResumeCancelled = false;
+function cancelAutoResume() {
+  autoResumeCancelled = true;
+  if (autoResumeTimer) {
+    clearTimeout(autoResumeTimer);
+    autoResumeTimer = 0;
+  }
 }
 
-/** 续上次的会话：找到那台机器就直接连过去并切到会话，找不到就留在会话页空态。 */
+/** 续上次的会话：只认「这台设备真看过」的那条。
+ *  别的设备在别处开的会话不经过本机，擅自跳过去像被抢了屏幕；
+ *  本机没看过任何会话时停空态，等用户自己挑。 */
 async function resumeLast() {
-  const last = readLast();
-  if (!last?.sessionId) return false;
-  const server = servers.find((s) => s.id === last.serverId);
+  const viewed = lastViewed();
+  if (!viewed) return false;
+  const server = servers.find((s) => s.id === viewed.serverId);
   if (!server) return false;
   try {
     await connect(server);
-    await invoke('open_session', { id: server.id, sessionId: last.sessionId });
+    await invoke('open_session', { id: server.id, sessionId: viewed.sessionId });
+    rememberLast({ serverId: server.id, sessionId: viewed.sessionId });
     return true;
   } catch (err) {
+    // 记的会话可能已经被删或被归档：忘掉它，下次启动试更新的一条，别每次启动都失败一遍
+    forgetViewed(viewed.serverId, viewed.sessionId);
     setNote(`继续上次的会话失败：${err?.message ?? err}`, true);
     return false;
   }
@@ -935,7 +1034,8 @@ async function startScan() {
 async function showVersion() {
   let v = '0.1.0';
   try { v = await invoke('app_version'); } catch { /* 浏览器里预览时没有 IPC */ }
-  $('#verLine').textContent = `版本 ${v}`;
+  // 这一行左边是「检查更新」，右边只放版本号本身，别重复写「版本」二字
+  $('#verLine').textContent = v;
   $('#updBtn').onclick = (ev) => { ev.preventDefault(); void checkUpdate(true); };
 
   // 远程页有底栏按钮，本页（电脑列表 / 设置）没有——横屏被强制后，从这页
@@ -946,7 +1046,8 @@ async function showVersion() {
     const sync = () => {
       let on = false;
       try { on = !!bridge.isLandscape(); } catch { /* noop */ }
-      ob.textContent = on ? '切回竖屏' : '横屏模式';
+      const label = $('#orientValue');
+      if (label) label.textContent = on ? '切回竖屏' : '横屏模式';
       ob.title = on ? '切回竖屏并恢复手机版页面' : '切到横屏并使用电脑版页面';
     };
     ob.hidden = false;
@@ -992,14 +1093,33 @@ try {
   /* 非 Tauri 环境下忽略 */
 }
 await refresh();
+// Rust 侧一启动就拉一轮所有机器的会话，但那一次 emit 可能早于本地页挂监听：
+// 这里主动取一次快照，抽屉第一次拉开就是全的（之后靠 pocket://sessions 增量）。
+void invoke('sessions_refresh').catch(() => {});
 // 分屏按钮只给桌面端显示；同时把 Rust 侧的分屏状态捞回来（从远端页回列表时本地状态已丢）
 void syncSplitVisibility();
 // App 启动就停在会话页：有上次的会话就直接接上，没有就显示会话页的空态。
-showView('session');
-const last = readLast();
+// 远程页点「设置」时壳会把本页导航成 `?pocket_view=settings`：
+// 一落地就直接切到设置页，并且**不许再自动续会话**（那正是「点设置又被弹回会话」）。
+const bootView = new URLSearchParams(location.search).get('pocket_view');
+if (bootView === 'settings' || bootView === 'add') {
+  showView('settings');
+  cancelAutoResume();
+}
+showView(bootView === 'settings' || bootView === 'add' ? 'settings' : 'session');
+// 先补记旧版本留下的 lastSession，再判断「这台设备看过什么」
+seedViewers();
+const viewed = lastViewed();
 const resumeBtn = $('#sessionResume');
-if (resumeBtn) resumeBtn.hidden = !(last && last.sessionId);
-if (last && last.sessionId) void resumeLast();
+if (resumeBtn) resumeBtn.hidden = !viewed;
+if (viewed && !bootView) {
+  // 等一拍再连：冷启动时用户往往第一下就去点「设置」或抽屉，
+  // 那一拍里被取消掉，就不会出现「刚进设置页又被顶回会话」。
+  autoResumeTimer = setTimeout(() => {
+    autoResumeTimer = 0;
+    if (!autoResumeCancelled) void resumeLast();
+  }, 800);
+}
 
 // Rust 侧后台轮询会推线路状态
 if (window.__TAURI__?.event) {
@@ -1046,7 +1166,6 @@ $('#sessionResume')?.addEventListener('click', () => { void resumeLast(); });
 // 设置只有一条入口：抽屉底部。返回键回会话页。
 $('#settingsBack')?.addEventListener('click', closeSettings);
 $('#drawerSettings')?.addEventListener('click', openSettings);
-$('#drawerAdd')?.addEventListener('click', addComputer);
 $('#footDrawer')?.addEventListener('click', toggleDrawer);
 $('#drawerClose')?.addEventListener('click', closeDrawer);
 $('#drawerMask')?.addEventListener('click', closeDrawer);

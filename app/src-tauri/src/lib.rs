@@ -715,6 +715,40 @@ fn sessions_line(server: &Server, status: Option<&LineStatus>) -> Option<(&'stat
     None
 }
 
+/// 拉一台机器会话时要试的线路，按可能性排序。
+///
+/// 抽屉要「一次显示所有能连上的电脑」，所以不能只看缓存里的探测结论：
+/// 某台机器还没探过（或上次探测失败但这次其实通了）时，照样按内网 → 公网的顺序试一遍，
+/// 哪条先拉到就用哪条。缓存结论只用来决定先试哪条，不用来决定「能不能拉」。
+fn sessions_candidates(server: &Server, status: Option<&LineStatus>) -> Vec<(&'static str, String, String)> {
+    let lan = || {
+        (!server.lan_url.trim().is_empty() && !server.lan_pin.trim().is_empty())
+            .then(|| ("lan", server.lan_url.clone(), server.lan_pin.clone()))
+    };
+    let wan = || {
+        (!server.wan_url.trim().is_empty() && !server.wan_pin.trim().is_empty())
+            .then(|| ("wan", server.wan_url.clone(), server.wan_pin.clone()))
+    };
+    let mut out: Vec<(&'static str, String, String)> = Vec::new();
+    let mut push = |item: Option<(&'static str, String, String)>| {
+        if let Some(it) = item {
+            if !out.iter().any(|e| e.0 == it.0) {
+                out.push(it);
+            }
+        }
+    };
+    // 先按探测结论排序（通的排前面），没有结论就内网优先
+    let lan_first = status.map(|s| s.lan_ok || !s.wan_ok).unwrap_or(true);
+    if lan_first {
+        push(lan());
+        push(wan());
+    } else {
+        push(wan());
+        push(lan());
+    }
+    out
+}
+
 /// 单台机器的一格：离线时带上原因，抽屉据此显示「离线」而不是假装没数据。
 fn session_entry_json(
     server: &Server,
@@ -745,8 +779,16 @@ fn fetch_sessions(channel: &str, base: &str, pin: &str) -> Result<serde_json::Va
     let agent = build_probe_agent(SESSIONS_TIMEOUT_MS);
     let res = agent.get(&sessions_url(base, pin)).call().map_err(|e| why_failed(&e, SESSIONS_TIMEOUT_MS))?;
     let code = res.status();
+    // 404 是个特殊信号：线路是通的，但这台电脑的插件还没有会话推送接口（版本旧）。
+    // 说清楚比让用户以为「没会话」有用——升级插件后抽屉里才会出现它。
+    if code == 404 {
+        return Err(format!(
+            "{} 线路通了，但这台电脑的插件还没有会话推送接口；把它的 dsh-pocket 插件升级到 0.3.63 以上",
+            if channel == "lan" { "内网" } else { "公网" }
+        ));
+    }
     if code >= 400 {
-        return Err(format!("{channel} 线路回了 {code}"));
+        return Err(format!("{} 线路回了 {code}", if channel == "lan" { "内网" } else { "公网" }));
     }
     let body = res.into_string().map_err(|e| format!("读快照失败：{e}"))?;
     serde_json::from_str(&body).map_err(|e| format!("快照不是合法 JSON：{e}"))
@@ -754,31 +796,49 @@ fn fetch_sessions(channel: &str, base: &str, pin: &str) -> Result<serde_json::Va
 
 /// 聚合一次所有机器的快照。纯取数，不发事件（测试直接调它）。
 fn collect_sessions(shared: &Shared) -> serde_json::Value {
-    let (servers, statuses) = {
+    let (servers, statuses, lan_capable) = {
         let st = shared.lock().unwrap();
-        (st.servers.clone(), st.status.clone())
+        let capable = st.lan_capable;
+        (st.servers.clone(), st.status.clone(), capable)
     };
     let entries: Vec<serde_json::Value> = servers
         .iter()
         .map(|server| {
             let status = statuses.get(&server.id);
-            let line = sessions_line(server, status);
-            match line.clone() {
-                Some((channel, base, pin)) => match fetch_sessions(channel, &base, &pin) {
-                    Ok(snapshot) => session_entry_json(server, line, Some(snapshot), None),
-                    Err(err) => session_entry_json(server, line, None, Some(err)),
-                },
-                None => session_entry_json(server, None, None, None),
+            // 手机明确没连 Wi-Fi 时不试内网：每条内网线都要等满超时，
+            // 而结果注定不通，纯浪费射频（和探测那边 `lan_capable` 同一个判断）。
+            let mut candidates = sessions_candidates(server, status);
+            if !lan_capable {
+                candidates.retain(|c| c.0 != "lan");
             }
+            if candidates.is_empty() {
+                return session_entry_json(server, None, None, None);
+            }
+            // 逐条线试：一条拉到就停（抽屉要的是「能连上的都显示出来」，
+            // 不是「等探测结论说通了才去拉」——那会让没探测过的机器永远空白）。
+            let mut last_err: Option<String> = None;
+            for (channel, base, pin) in candidates {
+                match fetch_sessions(channel, &base, &pin) {
+                    Ok(snapshot) => {
+                        return session_entry_json(server, Some((channel, base, pin)), Some(snapshot), None)
+                    }
+                    Err(err) => last_err = Some(err),
+                }
+            }
+            let line = sessions_line(server, status);
+            session_entry_json(server, line, None, last_err)
         })
         .map(|mut entry| {
-            // 抽屉右侧要显示「内网 27 ms」，延迟取自同一次线路探测，不另发请求。
-            let ms = statuses.get(entry["id"].as_str().unwrap_or("")).and_then(|s| {
-                let v = if s.lan_ok { s.lan_ms } else { s.wan_ms };
-                if v > 0 { Some(v) } else { None }
-            });
-            if let Some(ms) = ms {
-                entry["ms"] = serde_json::json!(ms);
+            // 抽屉右侧的机器行要显示「内网 27 ms / 公网 31 ms」两行，两条线各取自己的
+            // 探测结果；没探到就留空，别编一个 0ms。延迟来自同一次线路探测，不另发请求。
+            let st = statuses.get(entry["id"].as_str().unwrap_or(""));
+            let lan = st.map(|s| if s.lan_ok && s.lan_ms > 0 { s.lan_ms } else { 0 }).unwrap_or(0);
+            let wan = st.map(|s| if s.wan_ok && s.wan_ms > 0 { s.wan_ms } else { 0 }).unwrap_or(0);
+            let active = st.map(|s| if s.lan_ok { s.lan_ms } else { s.wan_ms }).unwrap_or(0);
+            entry["lanMs"] = serde_json::json!(lan);
+            entry["wanMs"] = serde_json::json!(wan);
+            if active > 0 {
+                entry["ms"] = serde_json::json!(active);
             }
             entry
         })
@@ -794,17 +854,19 @@ fn spawn_sessions_sync(app: AppHandle, shared: Shared) {
     std::thread::spawn(move || {
         let mut last = String::new();
         loop {
+            // 先拉再睡：App 一打开抽屉就该有内容，不该先干等一个周期。
+            // 拉不上的机器留在列表里带原因，下一轮（[`SESSIONS_SYNC_SECS`] 后）自动重试，
+            // 所以「没连上的电脑」也会在它恢复的那一轮自己长出来。
+            let paused = shared.lock().unwrap().polling_paused;
+            if !paused {
+                let payload = collect_sessions(&shared);
+                let text = payload.to_string();
+                if text != last {
+                    last = text;
+                    let _ = app.emit("pocket://sessions", payload);
+                }
+            }
             std::thread::sleep(Duration::from_secs(SESSIONS_SYNC_SECS));
-            // App 在后台就不打扰：抽屉没人看，拉数据纯浪费射频。
-            if shared.lock().unwrap().polling_paused {
-                continue;
-            }
-            let payload = collect_sessions(&shared);
-            let text = payload.to_string();
-            if text != last {
-                last = text;
-                let _ = app.emit("pocket://sessions", payload);
-            }
         }
     });
 }
@@ -2426,6 +2488,20 @@ fn initial_of(name: &str) -> String {
         .unwrap_or_else(|| "?".into())
 }
 
+/// 顶栏里的一行线路：`内网 16 ms` 或 `内网 —`。
+/// 两条线各占一行，用户一眼能看出「现在走哪条、另一条通不通」，不用点开抽屉。
+fn meta_line(label: &str, ok: bool, ms: u64, tone: &str) -> String {
+    let known = ok && ms > 0;
+    let text = if known { format!("{ms} ms") } else { "—".to_string() };
+    let class = if known { tone } else { "off" };
+    format!(
+        "<span class=\"line {class}\"><span class=\"dot\"></span>{label} {text}</span>",
+        class = class,
+        label = label,
+        text = text,
+    )
+}
+
 /// 顶栏的线路文案：只看首选线路 + 最近一次探测结果。
 /// 返回（文案, 延迟毫秒, 是否离线）。没探测过也算离线，不能编一个 0ms。
 fn facade_line(channel: &str, st: Option<&LineStatus>) -> (String, Option<u64>, bool) {
@@ -2550,26 +2626,21 @@ stroke=\"currentColor\" stroke-width=\"1.7\" stroke-linecap=\"round\" stroke-lin
 
     let html_lit = serde_json::to_string(&html).unwrap_or_else(|_| "''".into());
 
-    // 顶部标题行：机器首字母 + 名称 + 线路状态。远程页没有 App 的一级标题，
-    // 用户要知道「现在看的是哪台电脑、走的哪条线」。不透明吸顶，避免内容透上来。
+    // 顶部标题行：机器首字母 + 名称 + 两条线路的延迟。远程页没有 App 的一级标题，
+    // 用户要知道「现在看的是哪台电脑、内网和公网各多少」。不透明吸顶，避免内容透上来。
     let cur = servers.iter().find(|s| s.id == active_id);
     let st = status.get(active_id);
-    let (line, ms, offline) = facade_line(channel, st);
-    let meta_cls = if offline { "off" } else if channel == "wan" { "wan" } else { "lan" };
-    let meta_text = match (offline, ms) {
-        (true, _) => "离线".to_string(),
-        (false, Some(ms)) => format!("{line} {ms} ms"),
-        (false, None) => line.clone(),
-    };
+    let lan = meta_line("内网", st.map(|s| s.lan_ok).unwrap_or(false), st.map(|s| s.lan_ms).unwrap_or(0), "lan");
+    let wan = meta_line("公网", st.map(|s| s.wan_ok).unwrap_or(false), st.map(|s| s.wan_ms).unwrap_or(0), "wan");
     // 标题位由脚本填当前会话标题（document.title 去掉产品名），拿不到才退回机器名。
     let top = format!(
         "<span class=\"av\" title=\"{name}\">{initial}</span>\
 <span class=\"nm\" data-pd-title data-pd-fallback=\"{name}\">{name}</span>\
-<span class=\"meta {meta_cls}\"><span class=\"dot\"></span><span class=\"ms\">{meta_text}</span></span>",
+<span class=\"meta\">{lan}{wan}</span>",
         initial = esc_html(&initial_of(cur.map(|s| s.name.as_str()).unwrap_or(""))),
         name = esc_html(cur.map(|s| s.name.as_str()).unwrap_or("")),
-        meta_cls = meta_cls,
-        meta_text = esc_html(&meta_text),
+        lan = lan,
+        wan = wan,
     );
     let top_lit = serde_json::to_string(&top).unwrap_or_else(|_| "\"\"".into());
     let css_lit = serde_json::to_string(&format!("{BAR_CSS}\n{REMOTE_FACADE_CSS}"))
@@ -2608,9 +2679,18 @@ stroke=\"currentColor\" stroke-width=\"1.7\" stroke-linecap=\"round\" stroke-lin
 /// 手机端：主 webview 由 `tauri.conf.json` 建，挂不上导航钩子（`on_navigation` 只在
 /// builder 上），所以只能真导航回本地页并带上 `?pocket_view=`，由 `on_page_load`
 /// 在 App 页里补一次点击——跨文档导航才会触发 page load，用 `#hash` 是空操作。
-fn app_link(origin: &str, view: &str) -> String {
-    if cfg!(desktop) { format!("dshpocket://{view}") } else { format!("{origin}?pocket_view={view}") }
+fn app_link(_origin: &str, view: &str) -> String {
+    if cfg!(desktop) {
+        format!("dshpocket://{view}")
+    } else {
+        // 手机端要**真导航回 App 自己的页面**：远程页 origin 上加 query 只会原地刷新
+        // 远程页（服务端不认识 pocket_view），看起来就像「点设置被弹回会话」。
+        format!("{APP_PAGE}?pocket_view={view}")
+    }
 }
+
+/// App 本地页在手机 WebView 里的地址（Tauri Android 固定用这个 host 供资源）。
+const APP_PAGE: &str = "http://tauri.localhost/";
 
 /// 从 App 页地址里认出「要打开哪一屏」。只认 `pocket_view=settings|add` 两个值，
 /// 别的查询串一概不理——远程页也可能带 query，别把用户正常打开的会话抢走。
@@ -2927,15 +3007,18 @@ html[data-pocket-split="1"] body{padding-bottom:34px !important}
 /// 颜色全部复用 --bar-* 变量：远程页没有 App 本地页的 --paper/--ink。
 const REMOTE_FACADE_CSS: &str = r#"
 /* ---------- 远程页 App 立面：顶部标题行 + 工作区抽屉 ---------- */
-html{--pocket-top-h:calc(44px + env(safe-area-inset-top,0px))}
-#__pocket_top{position:fixed;top:0;left:0;right:0;z-index:2147483646;display:flex;align-items:center;gap:9px;height:var(--pocket-top-h);box-sizing:border-box;padding:env(safe-area-inset-top,0px) 14px 0;background:var(--bar-solid);border-bottom:1px solid var(--bar-line);color:var(--bar-ink);font:12px/1.3 -apple-system,BlinkMacSystemFont,"Segoe UI",system-ui,sans-serif}
+/* 标题行只留必要的一点点顶部留白：安全区再减 10px，剩下的刚好压住状态栏文字。 */
+html{--pocket-top-h:calc(44px + max(0px, env(safe-area-inset-top,0px) - 10px))}
+#__pocket_top{position:fixed;top:0;left:0;right:0;z-index:2147483646;display:flex;align-items:center;gap:9px;height:var(--pocket-top-h);box-sizing:border-box;padding:max(0px, env(safe-area-inset-top,0px) - 10px) 14px 0;background:var(--bar-solid);border-bottom:1px solid var(--bar-line);color:var(--bar-ink);font:12px/1.3 -apple-system,BlinkMacSystemFont,"Segoe UI",system-ui,sans-serif}
 #__pocket_top .av{flex:0 0 auto;width:26px;height:26px;border-radius:8px;display:grid;place-items:center;background:var(--bar-clay);color:#fff;font:600 12px/1 "Songti SC",Georgia,serif}
 #__pocket_top .nm{flex:0 1 auto;min-width:0;overflow:hidden;text-overflow:ellipsis;white-space:nowrap;font:600 14.5px/1.3 "Songti SC",Georgia,serif}
-#__pocket_top .meta{flex:0 0 auto;margin-left:auto;display:flex;align-items:center;gap:5px;font:11.5px/1.3 ui-monospace,SFMono-Regular,Menlo,monospace;color:var(--bar-dim)}
-#__pocket_top .meta .dot{width:6px;height:6px;border-radius:50%;background:currentColor}
-#__pocket_top .meta.lan{color:var(--bar-lan)}
-#__pocket_top .meta.wan{color:var(--bar-wan)}
-#__pocket_top .meta.off{color:var(--bar-off)}
+/* 内网/公网各一行，右对齐：两条线的延迟同时可见，不用点开抽屉才知道另一条通不通 */
+#__pocket_top .meta{flex:0 0 auto;margin-left:auto;display:flex;flex-direction:column;align-items:flex-end;gap:1px;font:10.5px/1.25 ui-monospace,SFMono-Regular,Menlo,monospace;color:var(--bar-dim)}
+#__pocket_top .meta .line{display:flex;align-items:center;gap:4px;white-space:nowrap}
+#__pocket_top .meta .dot{width:5px;height:5px;border-radius:50%;background:currentColor}
+#__pocket_top .meta .line.lan{color:var(--bar-lan)}
+#__pocket_top .meta .line.wan{color:var(--bar-wan)}
+#__pocket_top .meta .line.off{color:var(--bar-off)}
 body{padding-top:var(--pocket-top-h) !important}
 /* DSH 自己的手机头部已经让位给这条标题行，它若再留一份安全区就是双份留白 */
 [data-mobile-nav="frame"]{padding-top:0 !important}
@@ -3154,20 +3237,30 @@ const REMOTE_FACADE_JS: &str = r#"
     else closeDrawer();
   });
 
-  // 抽屉手势只认「屏幕左缘」：收起状态下从左缘往右拉是开，抽屉开着时往左推是关。
-  // 页面中部的横滑不再动抽屉——那是页面自己的手势（会话切换、代码块横滚），抢了会打架。
-  // 只有确认是横向时才 preventDefault；纵向滚动一律放行，否则会话列表滚不动。
-  // 32px 起手区：24px 实测会被 Android 系统返回手势吃掉（那是系统的专属边缘区），
-  // 手指刚往右挪一点页面就退了，「左滑没反应」其实就是这一条。
+  // 抽屉手势的起手区是「左半屏」，不再只认最左那一条：
+  // Android 的系统返回手势只占屏幕最左约 24dp，手指落在那条之外，事件就完整归页面，
+  // 于是「左滑开抽屉」不依赖原生豁免也能成立；原生那边仍申请 setSystemGestureExclusionRects，
+  // 让真·最边缘也能起手。落在可横滚元素里（代码块、表格）不起手，那是页面自己的手势。
+  // 只有确认是横向时才 preventDefault；纵向滚动一律放行，否则会话滚不动。
   var EDGE_PX = 32;
+  var START_RATIO = 0.5;
   var touch = null;
+  function inHorizontalScroller(node) {
+    for (var i = 0; node && node.nodeType === 1 && i < 6; i++, node = node.parentNode) {
+      if (node.scrollWidth > node.clientWidth + 4) return true;
+    }
+    return false;
+  }
   // 监听挂在**捕获阶段**：DSH 的手机布局自己也接管横滑，冒泡阶段的监听一旦被
   // stopPropagation 就永远收不到（实测表现为整页完全不触发）。捕获阶段先看到事件，
   // 只在确认是横向时才 preventDefault，纵向滚动照旧放行给页面。
   document.addEventListener('touchstart', function (ev) {
     if (ev.touches.length !== 1) { touch = null; return; }
     var t = ev.touches[0];
-    if (!isOpen && t.clientX > EDGE_PX) { touch = null; return; }
+    if (!isOpen) {
+      if (t.clientX > window.innerWidth * START_RATIO) { touch = null; return; }
+      if (inHorizontalScroller(ev.target)) { touch = null; return; }
+    }
     touch = { startX: t.clientX, startY: t.clientY, dx: 0, dy: 0, lock: '' };
   }, { passive: false, capture: true });
   document.addEventListener('touchmove', function (ev) {
@@ -3202,7 +3295,7 @@ const REMOTE_FACADE_JS: &str = r#"
   window.__pocketDrawer = {
     open: openDrawer,
     close: closeDrawer,
-    state: function () { return { open: isOpen, edge: EDGE_PX, touched: !!touch }; }
+    state: function () { return { open: isOpen, edge: EDGE_PX, ratio: START_RATIO, touched: !!touch }; }
   };
 })();
 "#;
@@ -3649,6 +3742,33 @@ mod tests {
     }
 
     #[test]
+    fn sessions_candidates_tries_every_configured_line() {
+        // 抽屉要一次列出所有能连上的电脑：没探测结论时也要试，内网优先
+        let s = server();
+        let none = sessions_candidates(&s, None);
+        assert_eq!(none.len(), 2, "两条线都配了就该都试");
+        assert_eq!(none[0].0, "lan");
+        assert_eq!(none[1].0, "wan");
+        // 探测说只有公网通 → 公网先试，内网仍然兜底（可能刚回到同一 Wi-Fi）
+        let wan_only = sessions_candidates(&s, Some(&status(false, true)));
+        assert_eq!(wan_only[0].0, "wan");
+        assert_eq!(wan_only.len(), 2);
+        // 内网通 → 内网先试
+        assert_eq!(sessions_candidates(&s, Some(&status(true, false)))[0].0, "lan");
+        // 没密码的线不试（必然 401）
+        let mut no_lan = server();
+        no_lan.lan_pin = String::new();
+        let only_wan = sessions_candidates(&no_lan, None);
+        assert_eq!(only_wan.len(), 1);
+        assert_eq!(only_wan[0].0, "wan");
+        // 两条都没密码 → 一个都不试
+        let mut bare = server();
+        bare.lan_pin = String::new();
+        bare.wan_pin = String::new();
+        assert!(sessions_candidates(&bare, None).is_empty());
+    }
+
+    #[test]
     fn session_entry_offline_keeps_empty_workspaces_and_reason() {
         let s = server();
         let entry = session_entry_json(&s, Some(("lan", "http://x".into(), "p".into())), None, Some("超时".into()));
@@ -3791,17 +3911,26 @@ mod tests {
         std::fs::read_to_string(concat!(env!("CARGO_MANIFEST_DIR"), "/src/lib.rs")).expect("读 lib.rs")
     }
 
-    /// 左缘手势起手区必须比系统返回手势的专属区宽：24px 时真机上常被系统吃掉，
-    /// 用户看到的就是「左滑没反应」。32px 是实测能抢到起手的宽度。
+    /// 左缘手势起手区：只认最左一条时，手指落在系统返回手势的专属区里，
+    /// 事件先被系统吃掉，用户看到的就是「左滑变成 WebView 返回」。所以起手区放宽到
+    /// 左半屏（`innerWidth * START_RATIO`），并在可横滚元素里不起手。
     #[test]
-    fn facade_gesture_edge_is_32px() {
+    fn facade_gesture_starts_in_left_half() {
         assert!(
-            REMOTE_FACADE_JS.contains("var EDGE_PX = 32;"),
-            "左缘起手区必须写成 EDGE_PX = 32（24px 会被 Android 系统返回手势吃掉）"
+            REMOTE_FACADE_JS.contains("var START_RATIO = 0.5;"),
+            "起手区要放宽到左半屏：只认最左一条会被系统返回手势抢走"
         );
         assert!(
-            !REMOTE_FACADE_JS.contains("var EDGE_PX = 24;"),
-            "不要再有 24px 的旧宽度"
+            REMOTE_FACADE_JS.contains("t.clientX > window.innerWidth * START_RATIO"),
+            "起手判定必须按视口宽度比例，不能是固定像素"
+        );
+        assert!(
+            REMOTE_FACADE_JS.contains("inHorizontalScroller(ev.target)"),
+            "落在可横滚元素（代码块、表格）里不能起手，那是页面自己的手势"
+        );
+        assert!(
+            REMOTE_FACADE_JS.contains("var EDGE_PX = 32;"),
+            "最边缘那条仍按 EDGE_PX = 32 记录，供真机排查与原生豁免对齐"
         );
     }
 
@@ -3858,10 +3987,11 @@ mod tests {
 
     #[test]
     fn app_link_points_at_the_app_page() {
-        let link = app_link("http://tauri.localhost/", "settings");
+        let link = app_link("http://192.168.1.46:3081", "settings");
         if cfg!(desktop) {
             assert_eq!(link, "dshpocket://settings");
         } else {
+            // 关键：不能用远程 origin（那只会刷新远程页），必须回本地页
             assert_eq!(link, "http://tauri.localhost/?pocket_view=settings");
         }
     }
