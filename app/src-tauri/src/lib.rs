@@ -8,13 +8,14 @@
 
 use serde::{Deserialize, Serialize};
 use std::collections::HashMap;
+use std::io::Read;
 use std::path::PathBuf;
-use std::sync::{Arc, Mutex};
+use std::sync::{Arc, Condvar, Mutex};
 use std::time::{Duration, Instant};
 
 mod embed_proxy;
 
-use tauri::webview::WebviewBuilder;
+use tauri::webview::{PageLoadEvent, WebviewBuilder};
 use tauri::{AppHandle, Emitter, LogicalPosition, LogicalSize, Manager, Url, WebviewUrl};
 
 pub const POLL_SECS: u64 = 10;
@@ -284,6 +285,70 @@ impl ProbeMemory {
     }
 }
 
+/// SSE 推流信号总线：把「任一机器来了一帧」合并成一次聚合，把「地址簿 / 网络 / 前台变了」
+/// 广播给订阅线程重连。两个 Condvar 分开，推流帧只唤醒聚合线程，不惊动订阅线程。
+pub(crate) struct SessionsBus {
+    state: Mutex<SessionsBusState>,
+    wake_agg: Condvar,
+    wake_sub: Condvar,
+}
+
+struct SessionsBusState {
+    /// 有待聚合的推流信号。一次改名会来好几帧，合并成一次重算。
+    dirty: bool,
+    /// 地址簿 / 网络 / 前台状态版本。订阅线程发现自己那条 gen 过期就收线退出。
+    gen: u64,
+}
+
+impl SessionsBus {
+    fn new() -> Self {
+        Self {
+            state: Mutex::new(SessionsBusState { dirty: false, gen: 0 }),
+            wake_agg: Condvar::new(),
+            wake_sub: Condvar::new(),
+        }
+    }
+
+    fn gen(&self) -> u64 {
+        self.state.lock().unwrap().gen
+    }
+
+    /// 推流来了一帧：只置 dirty 并唤醒聚合线程，订阅线程不必动。
+    fn signal(&self) {
+        let mut s = self.state.lock().unwrap();
+        s.dirty = true;
+        self.wake_agg.notify_one();
+    }
+
+    /// 地址簿 / 网络 / 前台状态变了：订阅线程按新 gen 重连，聚合线程也立刻跑一轮。
+    fn bump_gen(&self) {
+        {
+            let mut s = self.state.lock().unwrap();
+            s.gen = s.gen.wrapping_add(1);
+            s.dirty = true;
+        }
+        self.wake_agg.notify_one();
+        self.wake_sub.notify_all();
+    }
+
+    /// 聚合线程：有 dirty 就消费掉立刻返回，否则等推流信号或兜底超时。
+    fn wait(&self, timeout: Duration) {
+        let mut guard = self.state.lock().unwrap();
+        if guard.dirty {
+            guard.dirty = false;
+            return;
+        }
+        let (mut guard, _) = self.wake_agg.wait_timeout(guard, timeout).unwrap();
+        guard.dirty = false;
+    }
+
+    /// 订阅线程：等 gen 变化 / 前台恢复的信号，超时也返回好重新检查状态。
+    fn wait_signal(&self, timeout: Duration) {
+        let guard = self.state.lock().unwrap();
+        let _ = self.wake_sub.wait_timeout(guard, timeout).unwrap();
+    }
+}
+
 pub(crate) struct AppState {
     servers: Vec<Server>,
     /// 当前连的是哪台、走哪条线
@@ -348,6 +413,8 @@ pub(crate) struct AppState {
     overview_edges: Vec<f64>,
     /// 用户手动关掉的全览格 key；同步时这些格子不再被自动补回来。
     overview_closed: Vec<String>,
+    /// 会话推流信号总线。AppState 只持有引用，线程间共享同一条总线。
+    sessions_bus: Arc<SessionsBus>,
 }
 
 impl Default for AppState {
@@ -375,6 +442,7 @@ impl Default for AppState {
             overview: Vec::new(),
             overview_edges: Vec::new(),
             overview_closed: Vec::new(),
+            sessions_bus: Arc::new(SessionsBus::new()),
         }
     }
 }
@@ -759,9 +827,24 @@ pub(crate) fn urlencode(s: &str) -> String {
 
 /// 会话快照端点路径（与 lib/sessions.mjs 的 SESSIONS_PATH 同值，守卫测试盯着）。
 const SESSIONS_PATH: &str = "/__dsh-pocket/sessions";
+/// 会话推流端点（与 lib/sessions.mjs 的 SESSIONS_STREAM_PATH 同值，守卫测试盯着）。
+const SESSIONS_STREAM_PATH: &str = "/__dsh-pocket/sessions/stream";
 
-/// 抽屉的刷新节奏（秒）：不是实时看板，10 秒足够，也避免多台机器同时高频往返。
-const SESSIONS_SYNC_SECS: u64 = 10;
+/// 兜底聚合的间隔（秒）。改名/新建会话由 SSE 长连接即时唤醒，这里只兜住
+/// 「订阅断了还没重连上」的那段窗口，不再靠 10 秒轮询撑实时性。
+const SESSIONS_SYNC_SECS: u64 = 30;
+/// SSE 长连接的连上超时（秒）：一条线连不上就换下一条试试。
+const SESSIONS_STREAM_CONNECT_SECS: u64 = 5;
+/// SSE 长连接的单次读超时（秒）。插件每 20 秒发一次 `: ping` 心跳，读超时要大于它，
+/// 否则连接会被误判断开。超时返回当作「这一拍没数据」继续读，不拆线。
+const SESSIONS_STREAM_READ_SECS: u64 = 30;
+/// 一条 SSE 流断开后的重连退避（秒）：插件重启时要给它时间回来，也不该空转猛连。
+const SESSIONS_STREAM_RETRY_SECS: u64 = 3;
+/// 插件没有推流端点（404）时的退避（秒）：这类机器由 30 秒兜底轮询覆盖，
+/// 订阅线程按这个间隔慢重试，升级插件后一个周期内就能接上，绝不空转猛连。
+const SESSIONS_STREAM_OLD_PLUGIN_RETRY_SECS: u64 = 60;
+/// 订阅线程等待「地址簿/网络/前台变化」的周期（秒）：即使没信号也定期回看状态。
+const SESSIONS_SUB_IDLE_SECS: u64 = 5;
 
 /// 单台机器拉快照的超时（毫秒）。内网抖一下不该让抽屉等三秒。
 const SESSIONS_TIMEOUT_MS: u64 = 2500;
@@ -886,6 +969,11 @@ fn sessions_url(base: &str, pin: &str) -> String {
     format!("{}{}?token={}", base.trim_end_matches('/'), SESSIONS_PATH, urlencode(pin.trim()))
 }
 
+/// 订阅推流的地址：同样带 `?token=<PIN>`。SSE 是长连接，PIN 只在建连时校验一次。
+fn sessions_stream_url(base: &str, pin: &str) -> String {
+    format!("{}{}?token={}", base.trim_end_matches('/'), SESSIONS_STREAM_PATH, urlencode(pin.trim()))
+}
+
 /// 这轮该走哪条线拉快照：内网优先（快、不花流量），否则公网；都不在线就不拉。
 fn sessions_line(server: &Server, status: Option<&LineStatus>) -> Option<(&'static str, String, String)> {
     let st = status?;
@@ -985,8 +1073,9 @@ fn platform_icon(platform: &str) -> &'static str {
 /// 拉一台机器的快照（阻塞；调用方在后台线程里跑）。
 fn fetch_sessions(channel: &str, base: &str, pin: &str) -> Result<serde_json::Value, (u16, String)> {
     let agent = build_probe_agent(SESSIONS_TIMEOUT_MS);
-    let res = agent
-        .get(&sessions_url(base, pin))
+    // App 后台请求带 x-dsh-pocket-app：代理据此不算「猜密码」，否则 PIN 过期时
+    // 每轮 ?token= 都记一次失败，能把 IP 锁在限速窗里（源码安全审计）。
+    let res = app_tagged(agent.get(&sessions_url(base, pin)))
         .call()
         .map_err(|e| (0, why_failed(&e, SESSIONS_TIMEOUT_MS)))?;
     let code = res.status();
@@ -1094,30 +1183,209 @@ fn collect_sessions(shared: &Shared) -> serde_json::Value {
     serde_json::json!({ "at": now_ms(), "servers": entries })
 }
 
-/// 后台线程：每 [`SESSIONS_SYNC_SECS`] 聚合一次所有机器，内容变了才广播。
-///
-/// 为什么按「变了才发」：抽屉只是列表，绝大多数轮内容一模一样；无条件 emit 会让本地页
-/// 每 10 秒整块重画一次（和线路状态广播同一个教训，见 `emit_status_if_changed`）。
+/// 真 diff 用的签名：去掉每轮都变的 `at`，只比 servers 内容。
+/// 用 `at: now_ms()` 的整串比「变了才发」会恒真，本地页因此被无条件重画。
+fn sessions_signature(payload: &serde_json::Value) -> String {
+    let mut v = payload.clone();
+    if let Some(obj) = v.as_object_mut() {
+        obj.remove("at");
+    }
+    v.to_string()
+}
+
+/// 远程页抽屉没有 Tauri IPC：把全量快照 eval 进 `window.__pocketSessions`，
+/// 立面的 setter 接住就重画。与 `push_update_info` 同一套补推范式。
+fn push_sessions_snapshot(app: &AppHandle, payload: &serde_json::Value) {
+    let lit = serde_json::to_string(payload).unwrap_or_else(|_| "null".to_string());
+    let js = format!("window.__pocketSessions = {lit};");
+    #[cfg(desktop)]
+    {
+        if let Some(window) = app.get_window("main") {
+            for webview in window.webviews() {
+                let _ = webview.eval(&js);
+            }
+        } else {
+            for webview in app.webview_windows().values() {
+                let _ = webview.eval(&js);
+            }
+        }
+    }
+    #[cfg(mobile)]
+    {
+        if let Some(webview) = app.get_webview("main") {
+            let _ = webview.eval(&js);
+        }
+    }
+}
+
+/// 聚合的唯一出口：collect → 真 diff → 写回 → emit → eval 补推。
+/// SSE 来帧、兜底轮询、用户点刷新、配置变更都只调它，不再各写一份 emit。
+fn recompute_sessions(app: &AppHandle, shared: &Shared) {
+    let payload = collect_sessions(shared);
+    {
+        let mut st = shared.lock().unwrap();
+        if sessions_signature(&payload) == sessions_signature(&st.sessions_snapshot) {
+            return;
+        }
+        st.sessions_snapshot = payload.clone();
+    }
+    #[cfg(desktop)]
+    sync_overview(app, shared, &payload);
+    let _ = app.emit("pocket://sessions", payload.clone());
+    push_sessions_snapshot(app, &payload);
+}
+
+/// 后台聚合线程：等 SSE 信号或低频兜底，醒来就委托给 [`recompute_sessions`]。
+/// 一次改名会连来好几帧，[`SessionsBus::signal`] 把它们合并成一次重算。
 fn spawn_sessions_sync(app: AppHandle, shared: Shared) {
-    std::thread::spawn(move || {
-        let mut last = String::new();
-        loop {
-            // 先拉再睡：App 一打开抽屉就该有内容，不该先干等一个周期。
-            // 拉不上的机器留在列表里带原因，下一轮（[`SESSIONS_SYNC_SECS`] 后）自动重试，
-            // 所以「没连上的电脑」也会在它恢复的那一轮自己长出来。
-            let paused = shared.lock().unwrap().polling_paused;
-            if !paused {
-                let payload = collect_sessions(&shared);
-                shared.lock().unwrap().sessions_snapshot = payload.clone();
-                #[cfg(desktop)]
-                sync_overview(&app, &shared, &payload);
-                let text = payload.to_string();
-                if text != last {
-                    last = text;
-                    let _ = app.emit("pocket://sessions", payload);
+    let bus = shared.lock().unwrap().sessions_bus.clone();
+    std::thread::spawn(move || loop {
+        if !shared.lock().unwrap().polling_paused {
+            recompute_sessions(&app, &shared);
+        }
+        bus.wait(Duration::from_secs(SESSIONS_SYNC_SECS));
+    });
+}
+
+/// 一条 SSE 长连接跑完之后的去向。
+enum StreamOutcome {
+    /// 地址簿 / 网络 / 前台变了：订阅线程收线退出，管理线程按新 gen 重开。
+    Stop,
+    /// 404：这台机器的插件还没有推流端点。长退避，别每 3 秒猛连。
+    Unsupported,
+    /// 断线或读错：短退避重连。
+    Broken,
+}
+
+/// 每台机器选一条当前该订的线。SSE 是长连接，不像快照聚合那样「逐条试到通为止」，
+/// 所以只挑一条：内网优先，尊重 `lan_capable`，密码冷却期内的机器先不建连。
+fn sessions_targets(shared: &Shared) -> Vec<(String, String, String)> {
+    let (servers, statuses, lan_capable, holds) = {
+        let st = shared.lock().unwrap();
+        (st.servers.clone(), st.status.clone(), st.lan_capable, st.session_auth_hold.clone())
+    };
+    let now = Instant::now();
+    let mut out = Vec::new();
+    for server in &servers {
+        if let Some(until) = holds.get(&server.id) {
+            if *until > now {
+                continue;
+            }
+        }
+        for (channel, base, pin) in sessions_candidates(server, statuses.get(&server.id)) {
+            if channel == "lan" && !lan_capable {
+                continue;
+            }
+            if !base.trim().is_empty() && !pin.trim().is_empty() {
+                out.push((server.id.clone(), base, pin));
+                break;
+            }
+        }
+    }
+    out
+}
+
+/// 一条 SSE 长连接。只读「有没有来数据」，不解析帧里的内容：
+/// 主机标识、lan/wan、auth_hold 全在 [`collect_sessions`] 里算（SSOT），这里再算一份必然漂移。
+/// 来一帧就 signal 一次，由 [`spawn_sessions_sync`] 合并成一次全局聚合。
+fn stream_sessions(shared: &Shared, base: &str, pin: &str, gen: u64) -> StreamOutcome {
+    // SSE 绝不能设整体 .timeout()：那是整个请求的截止时间，长连接几分钟后会被掐断。
+    // 只设连上超时与单次读超时，靠插件每 20 秒的 `: ping` 心跳续命。
+    let agent = ureq::AgentBuilder::new()
+        .timeout_connect(Duration::from_secs(SESSIONS_STREAM_CONNECT_SECS))
+        .timeout_read(Duration::from_secs(SESSIONS_STREAM_READ_SECS))
+        .redirects(0)
+        .build();
+    // 每次重连都带 ?token=<PIN>：带上 x-dsh-pocket-app，代理才不把它记成「猜密码」，
+    // 否则 PIN 过期时重连风暴会把 IP 锁在限速窗里（源码安全审计）。
+    // ureq 把非 2xx 作为 Err(Error::Status(code, _)) 返回，所以 404 要在 Err 分支里认，
+    // 不能等 Ok 之后再判 status——那样永远走不到。
+    let res = match app_tagged(agent.get(&sessions_stream_url(base, pin)))
+        .set("accept", "text/event-stream")
+        .call()
+    {
+        Ok(res) => res,
+        Err(ureq::Error::Status(404, _)) => return StreamOutcome::Unsupported,
+        Err(_) => return StreamOutcome::Broken,
+    };
+    let bus = shared.lock().unwrap().sessions_bus.clone();
+    let mut reader = res.into_reader();
+    let mut buf = [0u8; 2048];
+    let mut quiet = 0u32;
+    loop {
+        // 地址簿 / 网络 / 前台一变就收线：管理线程会按新 gen 重连。
+        {
+            let st = shared.lock().unwrap();
+            if st.polling_paused || bus.gen() != gen {
+                return StreamOutcome::Stop;
+            }
+        }
+        match reader.read(&mut buf) {
+            Ok(0) => return StreamOutcome::Broken,
+            Ok(_) => {
+                quiet = 0;
+                bus.signal();
+            }
+            Err(e) if matches!(e.kind(), std::io::ErrorKind::TimedOut | std::io::ErrorKind::WouldBlock) => {
+                // 一拍没数据不算断线：心跳 20 秒一次，读超时只是等得久一点。
+                quiet += 1;
+                if quiet >= 3 {
+                    return StreamOutcome::Broken; // 90 秒没动静，当作死线重连
                 }
             }
-            std::thread::sleep(Duration::from_secs(SESSIONS_SYNC_SECS));
+            Err(_) => return StreamOutcome::Broken,
+        }
+    }
+}
+
+/// 一台机器一条长连接的订阅线程。断线退避重连，配置一变就收线退出。
+fn subscribe_sessions(shared: Shared, bus: Arc<SessionsBus>, base: String, pin: String, gen: u64) {
+    loop {
+        // 后台挂起时收线：用户看不见时不占着一条长连接。回到前台由 bump_gen 唤醒重连。
+        let paused = shared.lock().unwrap().polling_paused;
+        if paused || bus.gen() != gen {
+            return;
+        }
+        match stream_sessions(&shared, &base, &pin, gen) {
+            StreamOutcome::Stop => return,
+            StreamOutcome::Unsupported => {
+                std::thread::sleep(Duration::from_secs(SESSIONS_STREAM_OLD_PLUGIN_RETRY_SECS));
+            }
+            StreamOutcome::Broken => {
+                std::thread::sleep(Duration::from_secs(SESSIONS_STREAM_RETRY_SECS));
+            }
+        }
+    }
+}
+
+/// 订阅连接池管理线程：按地址簿给每台机器起一条 SSE 长连接。
+/// 地址簿 / 网络 / 前台状态一变（[`SessionsBus::bump_gen`]），旧线程发现自己那条 gen
+/// 过期就收线退出，这里按新状态重新起一套。增删机器、lan/wan 切换、后台挂起都走这一条路。
+fn spawn_sessions_subscribers(shared: Shared) {
+    let bus = shared.lock().unwrap().sessions_bus.clone();
+    std::thread::spawn(move || {
+        let mut spawned: HashMap<String, u64> = HashMap::new();
+        loop {
+            let gen = bus.gen();
+            if shared.lock().unwrap().polling_paused {
+                spawned.clear();
+                bus.wait_signal(Duration::from_secs(SESSIONS_SUB_IDLE_SECS));
+                continue;
+            }
+            let mut live: Vec<String> = Vec::new();
+            for (id, base, pin) in sessions_targets(&shared) {
+                live.push(id.clone());
+                if spawned.get(&id) == Some(&gen) {
+                    continue;
+                }
+                let s = shared.clone();
+                let b = bus.clone();
+                std::thread::spawn(move || subscribe_sessions(s, b, base, pin, gen));
+                spawned.insert(id, gen);
+            }
+            // 地址簿删掉的机器：从表里摘掉，它的线程会在 gen 变化时自己退出。
+            spawned.retain(|id, _| live.contains(id));
+            bus.wait_signal(Duration::from_secs(SESSIONS_SUB_IDLE_SECS));
         }
     });
 }
@@ -1145,7 +1413,14 @@ fn open_session_js(session_id: &str) -> String {
     return false;
   }}
   (function tick() {{
-    if (tryOpen() || --left <= 0) return;
+    if (tryOpen() || --left <= 0) {{
+      // 过渡层按 dsh-pocket-pending 藏住了首页：钩子已点开会话，或重试耗尽，
+      // 都该揭盖。普通导航没有这段脚本时揭开函数不存在，直接跳过。
+      if (typeof window.__dshPocketReveal === 'function') {{
+        try {{ window.__dshPocketReveal(); }} catch (e) {{}}
+      }}
+      return;
+    }}
     setTimeout(tick, 300);
   }})();
 }})();"#
@@ -1162,7 +1437,7 @@ fn open_session(app: AppHandle, state: tauri::State<Shared>, id: String, session
     if session_id.trim().is_empty() {
         return Err("会话 id 不能为空".into());
     }
-    let label = {
+    let (label, pending_key) = {
         let st = state.lock().unwrap();
         let server = st
             .servers
@@ -1175,7 +1450,7 @@ fn open_session(app: AppHandle, state: tauri::State<Shared>, id: String, session
             .get(&server.id)
             .and_then(|s| if s.lan_ok { Some("lan") } else if s.wan_ok { Some("wan") } else { None })
             .unwrap_or("lan");
-        view_label(&server.id, channel)
+        (view_label(&server.id, channel), pending_label(&server.id, channel))
     };
 
     #[cfg(desktop)]
@@ -1189,7 +1464,7 @@ fn open_session(app: AppHandle, state: tauri::State<Shared>, id: String, session
         }
     }
 
-    state.lock().unwrap().pending_sessions.insert(label, session_id);
+    state.lock().unwrap().pending_sessions.insert(pending_key, session_id);
     Ok(())
 }
 
@@ -1266,10 +1541,12 @@ fn notify_set(
 }
 
 /// 立刻聚合一次并广播：抽屉首次打开、用户点「刷新」时用，不必等下一轮。
+/// 走聚合出口，保证本地页 emit 与远程页 eval 补推拿到的是同一份、且会更新缓存。
 #[tauri::command]
 fn sessions_refresh(app: AppHandle, state: tauri::State<Shared>) -> serde_json::Value {
-    let payload = collect_sessions(&state);
-    let _ = app.emit("pocket://sessions", payload.clone());
+    let shared = state.inner().clone();
+    recompute_sessions(&app, &shared);
+    let payload = shared.lock().unwrap().sessions_snapshot.clone();
     payload
 }
 
@@ -1303,6 +1580,19 @@ fn app_origin(app: &AppHandle) -> String {
 /// 移动端只有一个 webview，那里仍走导航（见 [`open_view`] 的 `cfg(mobile)` 分支）。
 fn view_label(id: &str, channel: &str) -> String {
     format!("pocket-{id}-{channel}")
+}
+
+/// 待办会话按 webview label 排队：手机端只有一个主 webview，label 恒为 "main"；
+/// 桌面端每台机器每条线一个 webview，沿用 view_label。on_page_load 用 webview.label()
+/// 取待办，两边必须对齐，否则跨机器切会话会停在首页。
+#[cfg(mobile)]
+fn pending_label(_id: &str, _channel: &str) -> String {
+    "main".to_string()
+}
+
+#[cfg(desktop)]
+fn pending_label(id: &str, channel: &str) -> String {
+    view_label(id, channel)
 }
 
 /// 从 webview label 反解出 (电脑 id, 线路)。
@@ -2395,7 +2685,7 @@ fn open_view_labeled(
                                         .pending_sessions
                                         .insert(view_label(&id, ch), sid);
                                 }
-                                let _ = connect_to(&app, shared, &id, None);
+                                let _ = connect_to(&app, shared, &id, None, false);
                             }
                         }
                         // 抽屉底部的两个入口：收起会话页、亮出 App，再让本地页自己切那一屏。
@@ -2603,7 +2893,7 @@ fn enter_split(app: &AppHandle, shared: &Shared) -> Result<Vec<String>, String> 
     Ok(labels)
 }
 
-pub(crate) fn connect_to(app: &AppHandle, shared: Shared, id: &str, channel: Option<String>) -> Result<String, String> {
+pub(crate) fn connect_to(app: &AppHandle, shared: Shared, id: &str, channel: Option<String>, desktop_layout: bool) -> Result<String, String> {
     let server = {
         let st = shared.lock().unwrap();
         st.servers.iter().find(|s| s.id == id).cloned().ok_or_else(|| "电脑不存在".to_string())?
@@ -2821,6 +3111,26 @@ pub(crate) fn connect_to(app: &AppHandle, shared: Shared, id: &str, channel: Opt
         }
     }
     notify("open", format!("正在打开（{}）…", if chosen == "wan" { "公网" } else { "内网" }));
+    // 跨机器切会话：有 pending 就让目标页在 document-start 藏住首页，等
+    // open_session_js 点开会话再揭。横屏还要把布局写死在 URL 里，否则首帧
+    // 会按窄视口回落成手机版（用户看到「电脑版变手机版」）。
+    {
+        let st = shared.lock().unwrap();
+        let has_pending = st.pending_sessions.contains_key(&pending_label(id, &chosen))
+            || st.pending_sessions.contains_key(&view_label(id, "lan"))
+            || st.pending_sessions.contains_key(&view_label(id, "wan"));
+        let mut params: Vec<&str> = Vec::new();
+        if has_pending {
+            params.push("dsh-pocket-pending=1");
+        }
+        if desktop_layout {
+            params.push("dsh-layout=desktop");
+        }
+        for p in params {
+            url.push_str(if url.contains('?') { "&" } else { "?" });
+            url.push_str(p);
+        }
+    }
     open_view(app, &shared, id, &chosen, &url)?;
 
     let mut st = shared.lock().unwrap();
@@ -3063,7 +3373,7 @@ fn spawn_watcher(app: AppHandle, shared: Shared) {
                 if let Some((id, _)) = active.clone() {
                     // 回切本身就是一次导航，属于「用户会看见的变化」，此处不额外 emit，
                     // 由 connect_to 内部按需广播。
-                    let _ = connect_to(&app, shared.clone(), &id, Some(ch));
+                    let _ = connect_to(&app, shared.clone(), &id, Some(ch), false);
                 }
             }
 
@@ -3089,6 +3399,8 @@ fn save_server(app: AppHandle, state: tauri::State<Shared>, mut server: Server) 
         None => st.servers.push(server.clone()),
     }
     let servers = st.servers.clone();
+    // 地址簿一改，订阅连接池要按新列表重连、聚合线程也立刻跑一轮。
+    st.sessions_bus.bump_gen();
     write_servers(&app, &servers)?;
     // 地址/密码一改，反代的上游就得跟着换；新机器则在这里拿到本机端口。
     let _ = embed_proxy::sync(&app, &servers);
@@ -3118,6 +3430,8 @@ fn delete_server(app: AppHandle, state: tauri::State<Shared>, id: String) -> Res
     let split_changed = st.split.len() != before;
     let split_now = st.split.clone();
     let servers = st.servers.clone();
+    // 地址簿一改，订阅连接池要按新列表重连、聚合线程也立刻跑一轮。
+    st.sessions_bus.bump_gen();
     drop(st);
     write_servers(&app, &servers)?;
     // 删掉的机器要释放本机端口，否则同 id 重新加回来会撞在自己身上。
@@ -3237,6 +3551,8 @@ fn open_external(app: AppHandle, url: String) -> Result<(), String> {
 fn notify_network_changed(state: tauri::State<Shared>, reason: Option<String>) {
     let mut st = state.lock().unwrap();
     mark_network_changed(&mut st);
+    // lan/wan 可能变了：订阅连接池按新线路重连、聚合线程立刻跑一轮。
+    st.sessions_bus.bump_gen();
     drop(st);
     if let Some(r) = reason {
         // 手机上没有可看的地方，留一行日志给用户反馈问题时抓
@@ -3265,6 +3581,8 @@ fn set_lan_capable(app: AppHandle, state: tauri::State<Shared>, capable: bool) -
         changed
     };
     if changed {
+        // 内网可达性一变，订阅连接池要换线重连（lan/wan 切换）。
+        state.lock().unwrap().sessions_bus.bump_gen();
         let shared = state.inner().clone();
         emit_status_if_changed(&app, &shared);
     }
@@ -3284,6 +3602,8 @@ fn set_polling_paused(state: tauri::State<Shared>, paused: bool) {
             mem.fail_streak = 0;
         }
     }
+    // 后台挂起要收掉所有 SSE 长连接；回到前台按新 gen 重连并立刻补一轮聚合。
+    st.sessions_bus.bump_gen();
 }
 
 /// 立刻重探一台电脑的两条线路：新增/编辑后马上调，不必等 10 秒轮询，
@@ -3321,8 +3641,8 @@ fn probe_now(app: AppHandle, state: tauri::State<Shared>, id: String) -> Result<
 }
 
 #[tauri::command]
-fn connect(app: AppHandle, state: tauri::State<Shared>, id: String, channel: Option<String>) -> Result<String, String> {
-    connect_to(&app, state.inner().clone(), &id, channel)
+fn connect(app: AppHandle, state: tauri::State<Shared>, id: String, channel: Option<String>, desktop_layout: Option<bool>) -> Result<String, String> {
+    connect_to(&app, state.inner().clone(), &id, channel, desktop_layout.unwrap_or(false))
 }
 
 /// 一键分屏：地址簿里每台电脑各占一格，横向等分。
@@ -3867,13 +4187,17 @@ const INJECT_JS: &str = r#"
     } catch (e) {}
     // 不再为了切布局去重载页面：插件自己监听 (max-width:1023px) 的变化并挂载/卸载手机样式，
     // 我们只改 layout viewport 宽度就够了；重载才是「横切竖后底栏很久才出来」的原因。
+    // 布局参数与 localStorage 都跟着方向写死：插件的 resolveLayout 三个来源
+    // （URL > localStorage > matchMedia）必须一致。只删参数又清记忆，首帧就会
+    // 按窄视口回落成手机版——横屏切机器就是这样「电脑版变手机版」的。
     try {
+      var want = on ? 'desktop' : 'mobile';
       var u = new URL(location.href);
-      if (u.searchParams.has('dsh-layout')) {
-        u.searchParams.delete('dsh-layout');
+      if (u.searchParams.get('dsh-layout') !== want) {
+        u.searchParams.set('dsh-layout', want);
         history.replaceState(null, '', u.toString());
       }
-      localStorage.removeItem('dsh-pocket.layout');
+      localStorage.setItem('dsh-pocket.layout', want);
     } catch (e) {}
   }
   syncLand();
@@ -4060,8 +4384,8 @@ const INJECT_JS: &str = r#"
 
 /// 底栏与页面布局的样式：整段序列化成 JS 字符串注入，因此这里可以正常换行、写引号。
 const BAR_CSS: &str = r#"
-#__pocket_bar,#__pocket_top,#__pocket_drawer,.pd-sheet{--bar-bg:#f0eee6;--bar-solid:#f0eee6;--bar-ink:#141413;--bar-dim:#6f6b62;--bar-line:#e2ddd0;--bar-lan:#3f7a5a;--bar-wan:#a06f2c;--bar-off:#a8493a;--bar-clay:#d97757;--bar-wash:rgba(217,119,87,.12);--bar-current:rgba(20,20,19,.05);--bar-rail:56px;--bar-hit:38px}
-@media (prefers-color-scheme:dark){#__pocket_bar,#__pocket_top,#__pocket_drawer,.pd-sheet{--bar-bg:#262624;--bar-solid:#262624;--bar-ink:#f5f4ef;--bar-dim:#a9a69b;--bar-line:#3a3a36;--bar-lan:#7fb894;--bar-wan:#d9ac6d;--bar-off:#e0938a;--bar-clay:#e08a67;--bar-wash:rgba(224,138,103,.16);--bar-current:rgba(245,244,239,.07)}}
+#__pocket_bar,#__pocket_top,#__pocket_drawer,.pd-sheet{--bar-bg:#f0eee6;--bar-solid:#f0eee6;--bar-ink:#141413;--bar-dim:#6f6b62;--bar-line:#e2ddd0;--bar-lan:#3f7a5a;--bar-wan:#a06f2c;--bar-off:#a8493a;--bar-clay:#d97757;--bar-wash:rgba(217,119,87,.24);--bar-current:rgba(20,20,19,.05);--bar-rail:56px;--bar-hit:38px}
+@media (prefers-color-scheme:dark){#__pocket_bar,#__pocket_top,#__pocket_drawer,.pd-sheet{--bar-bg:#262624;--bar-solid:#262624;--bar-ink:#f5f4ef;--bar-dim:#a9a69b;--bar-line:#3a3a36;--bar-lan:#7fb894;--bar-wan:#d9ac6d;--bar-off:#e0938a;--bar-clay:#e08a67;--bar-wash:rgba(224,138,103,.24);--bar-current:rgba(245,244,239,.07)}}
 html,body{height:100% !important;overflow:hidden !important}
 body{padding-bottom:calc(40px + env(safe-area-inset-bottom,0px)) !important;box-sizing:border-box !important}
 #root{height:100% !important;max-height:100% !important;box-sizing:border-box !important}
@@ -4199,6 +4523,10 @@ html{--pd-w:min(80vw,320px)}
    暗色遮罩会把用户刚看的位置盖掉，也让人误以为被弹窗占了。 */
 #__pocket_mask{position:fixed;inset:0;z-index:2147483646;display:none;background:none}
 #__pocket_mask.open{display:block}
+/* 桌面窗口天然横屏，用户在 DSH 视窗里点一下是常事（选中文字 / 点输入框）。
+   这层「点外面关」的透明命中层不能盖在正文上，否则点视窗就会把抽屉收掉。
+   只有手机竖屏的推送式抽屉需要它；桌面端整层不显示。 */
+html[data-pocket-desktop="1"] #__pocket_mask{display:none!important}
 #__pocket_drawer{position:fixed;top:0;bottom:0;left:0;z-index:2147483647;width:var(--pd-w);display:flex;flex-direction:column;box-sizing:border-box;padding-top:env(safe-area-inset-top,0px);background:var(--bar-solid);border-right:1px solid var(--bar-line);color:var(--bar-ink);transform:translateX(-100%);transition:transform .2s ease;font:13px/1.5 -apple-system,BlinkMacSystemFont,"Segoe UI",system-ui,sans-serif}
 html.pd-open #__pocket_drawer{transform:none}
 /* 推送位移落在 body 的顶层子节点上（DSH 的页面骨架就是 body 下的那一个根）。 */
@@ -4224,7 +4552,7 @@ html.pd-dock [data-mobile-nav="frame"]{box-sizing:border-box!important;padding-l
 html.pd-dock *:has(> [data-shell-overlay]){box-sizing:border-box!important;padding-left:var(--pd-w)!important;transition:padding-left .2s ease}
 /* 抽屉本体已经吃过一次安全区，这里只补到「顶栏标题所在的高度」：多补一截就是那条空白 */
 .pd-body{flex:1 1 auto;min-height:0;overflow-y:auto;padding:0 0 12px}
-.pd-m{display:flex;align-items:center;gap:8px;flex-wrap:wrap;padding:6px 14px 6px}
+.pd-m{display:flex;align-items:center;gap:8px;flex-wrap:wrap;padding:4px 14px 4px}
 .pd-m .mt{flex:1 1 auto;min-width:0;overflow:hidden;text-overflow:ellipsis;white-space:nowrap;font:600 13.5px/1.3 var(--pd-serif)}
 /* 线路延迟占满整行、两条各一行：标签贴左、数值贴右，形成两列，扫读时不用来回找 */
 /* 机器图标（远程页抽屉）：与本地页同一套形状，mask + currentColor 跟随深浅主题 */
@@ -4247,11 +4575,10 @@ html.pd-dock *:has(> [data-shell-overlay]){box-sizing:border-box!important;paddi
 .pd-m .ln.off .dot{background:var(--bar-off)}
 .pd-m .ln.off .v{color:var(--bar-off)}
 /* 一台电脑一组：组之间一条细线，工作区与会话缩进，层级一眼可读。 */
-.pd-g{border-bottom:1px solid var(--bar-line);padding-bottom:6px}
+.pd-g{border-bottom:1px solid var(--bar-line);padding-bottom:4px}
 .pd-g:last-child{border-bottom:0}
-.pd-g .pd-ws{padding-left:24px}
-.pd-g .pd-s{padding-left:44px}
-.pd-ws{display:flex;align-items:center;gap:8px;margin:14px 0 2px;padding:0 14px 0 12px;font:500 12.5px/1.5 inherit;color:var(--bar-dim);white-space:nowrap}
+.pd-g .pd-ws{padding-left:20px}
+.pd-ws{display:flex;align-items:center;gap:8px;margin:8px 0 2px;padding:0 14px 0 12px;font:500 12.5px/1.5 inherit;color:var(--bar-dim);white-space:nowrap}
 .pd-ws .name{flex:1 1 auto;min-width:0;overflow:hidden;text-overflow:ellipsis}
 .pd-ws .n{flex:0 0 auto;font:11px/1.5 var(--pd-mono);color:var(--bar-dim)}
 /* 工作区（项目）行可折叠：一台电脑下十几个项目时，摊开一屏装不下。
@@ -4260,21 +4587,22 @@ html.pd-dock *:has(> [data-shell-overlay]){box-sizing:border-box!important;paddi
 .pd-ws:active{background:var(--bar-current)}
 .pd-ws .car{flex:0 0 auto;width:6px;height:6px;margin-right:1px;border-right:1.6px solid currentColor;border-bottom:1.6px solid currentColor;transform:rotate(45deg);opacity:.7;transition:transform .12s ease}
 .pd-ws.fold .car{transform:rotate(-45deg)}
-.pd-s{display:flex;align-items:center;gap:8px;width:100%;border:0;background:none;text-align:left;padding:7px 14px 7px 20px;color:var(--bar-dim);font:13px/1.5 inherit;cursor:pointer;-webkit-tap-highlight-color:transparent}
+.pd-s{display:flex;align-items:center;gap:8px;width:100%;border:0;background:none;text-align:left;padding:5px 14px 5px 28px;color:var(--bar-dim);font:13px/1.5 inherit;cursor:pointer;-webkit-tap-highlight-color:transparent}
 .pd-s:active{background:var(--bar-current)}
-/* 当前打开的那条会话：一层淡底色，和「进行中」的圆点是两回事——一个是你在哪，一个是它在跑 */
+/* 前导状态点：空闲空心、进行中实心绿——和本地页同一套表达 */
+.pd-s .dot{flex:0 0 auto;width:8px;height:8px;border-radius:50%;border:1.6px solid var(--bar-dim)}
+.pd-s.running .dot{border-color:var(--bar-lan);background:var(--bar-lan)}
+/* 当前打开的那条会话：一层看得见的底色 + 主题色标题，和「进行中」的实心点区分开 */
 .pd-s.cur{background:var(--bar-wash)}
 .pd-s.cur .t{color:var(--bar-clay)}
-/* 标题与模型两行：标题一行省略，模型行更小更淡，跟在标题下面 */
-.pd-s .body{flex:1 1 auto;min-width:0;display:flex;flex-direction:column;gap:1px}
+/* 标题与缩写模型标签同一行：标题占满剩余宽度并省略，模型标签贴右、不压不折 */
+.pd-s .body{flex:1 1 auto;min-width:0;display:flex;flex-direction:row;align-items:center;gap:6px}
 .pd-s .t{flex:1 1 auto;min-width:0;overflow:hidden;text-overflow:ellipsis;white-space:nowrap;color:var(--bar-ink);font-size:13px}
-/* 模型行：品牌 mark 12px + 模型名，整行不折、超长省略 */
-.pd-s .model{display:flex;align-items:center;gap:5px;min-width:0;font:10.5px/1.3 var(--pd-mono);color:var(--bar-dim)}
+/* 模型标签：品牌 mark 12px + 缩写名，整行不折 */
+.pd-s .model{display:flex;align-items:center;gap:5px;flex:0 0 auto;max-width:46%;font:10.5px/1.3 var(--pd-mono);color:var(--bar-dim);white-space:nowrap}
 .pd-s .mk{flex:0 0 auto;display:inline-flex;align-items:center;justify-content:center;width:12px;height:12px;font:600 9px/1 var(--pd-mono)}
 .pd-s .mk svg{display:block;width:12px;height:12px}
 .pd-s .mname{min-width:0;overflow:hidden;text-overflow:ellipsis;white-space:nowrap}
-.pd-s .live{flex:0 0 auto;width:6px;height:6px;border-radius:50%;background:var(--bar-clay)}
-.pd-s .m{flex:0 0 auto;font:11px/1.4 var(--pd-mono);color:var(--bar-dim);font-variant-numeric:tabular-nums}
 .pd-empty{padding:18px 14px;color:var(--bar-dim);font-size:12.5px}
 /* 电脑列表：一行一台，当前那台用陶土色名字 + 线路圆点标色 */
 a.pd-m{color:inherit;text-decoration:none}
@@ -4320,6 +4648,10 @@ const REMOTE_FACADE_JS: &str = r#"
   var mask = document.createElement('div');
   mask.id = '__pocket_mask';
   document.documentElement.appendChild(mask);
+  // 壳在注入这段脚本之前就给桌面窗口的 <html> 打了 data-pocket-desktop="1"。
+  // 桌面端不挂「点外面关」的透明命中层：窗口天然横屏，用户在 DSH 视窗里
+  // 点一下（选中文字、点输入框）是常事，不该因此把抽屉收掉。
+  var DESKTOP_NO_MASK = document.documentElement.getAttribute('data-pocket-desktop') === '1';
 
   var drawer = document.createElement('aside');
   drawer.id = '__pocket_drawer';
@@ -4358,9 +4690,18 @@ const REMOTE_FACADE_JS: &str = r#"
   var loadedAt = 0;
   // 两份数据都由壳注入：LINKS = 每台电脑的名字/延迟/可点地址，SNAPSHOT = 所有电脑的会话。
   // 远程页自己只读得到「这台机器」的会话，别台要连过去才知道——分组需要全局视角，
-  // 只有壳有。代价是注入那一刻的快照，不是实时流。
+  // 只有壳有。会话有变化由壳 eval 补推 window.__pocketSessions，setter 接住即刻重画。
   var LINKS = __LINKS__;
   var SNAPSHOT = __SESSIONS__;
+  // 壳算出新快照后用 eval 写 window.__pocketSessions：远程页没有 Tauri IPC，
+  // 这是把多机聚合结果送进这一页的唯一通道。setter 接住立刻重画，不用等整页重载。
+  Object.defineProperty(window, '__pocketSessions', {
+    set: function (next) {
+      if (!next) return;
+      SNAPSHOT = next;
+      if (isOpen) render();
+    }
+  });
   // 更新清单由壳取好注进来（清单服务器没有 CORS，页面自己 fetch 会被挡）。
   // 点版本号是纯本地判断：不跳页、不发请求，结论当场显示。
   var UPDATE = __UPDATE_INFO__;
@@ -4379,17 +4720,17 @@ const REMOTE_FACADE_JS: &str = r#"
     return el;
   }
 
-  function rel(ts) {
-    var t = Number(ts) || 0;
-    if (!t) return '';
-    var d = Date.now() - t;
-    if (d < 60000) return '刚刚';
-    if (d < 3600000) return Math.floor(d / 60000) + ' 分钟前';
-    if (d < 86400000) return Math.floor(d / 3600000) + ' 小时前';
-    if (d < 172800000) return '昨天';
-    if (d < 604800000) return Math.floor(d / 86400000) + ' 天前';
-    var at = new Date(t);
-    return (at.getMonth() + 1) + ' 月 ' + at.getDate() + ' 日';
+  // 行内模型标签：品牌图标已经说明厂商，名字里那段前缀省掉，给标题腾宽度。
+  // deepseek-v4.1-flash → v4.1-flash。全名不丢——会话行 title 仍带 model.model。
+  function shortModel(name, brand) {
+    if (!name) return '';
+    var mark = BRANDS[brand] || {};
+    var word = String(mark.word || '').toLowerCase();
+    if (word && name.toLowerCase().indexOf(word) === 0) {
+      var rest = name.slice(word.length).replace(/^[-_.\s]+/, '');
+      if (rest) return rest;
+    }
+    return name;
   }
 
   function openSession(id) {
@@ -4404,6 +4745,26 @@ const REMOTE_FACADE_JS: &str = r#"
     for (var i = 0; i < rows.length; i++) {
       if (rows[i].getAttribute('data-session-id') === id) { rows[i].click(); return; }
     }
+  }
+
+  // 切到别台电脑是整页导航：旧远程页 → 本地页 → 目标 DSH 页，中间会露出
+  // 「上一台电脑的最后画面」和本地页的会话列表。导航前先盖一层不透明的过渡层，
+  // 把旧画面的残影挡住；三段文档各自盖一层同款，看起来就是连续的一块。
+  function coverForSwitch(name) {
+    try {
+      var c = document.getElementById('__pocket_jump');
+      if (!c) {
+        c = document.createElement('div');
+        c.id = '__pocket_jump';
+        c.style.cssText = 'position:fixed;inset:0;z-index:2147483647;display:flex;'
+          + 'align-items:center;justify-content:center;text-align:center;padding:24px;'
+          + 'box-sizing:border-box;background:var(--bar-solid,#f0eee6);color:var(--bar-ink,#333);'
+          + 'font:14px/1.6 -apple-system,BlinkMacSystemFont,"Segoe UI",system-ui,sans-serif';
+        document.documentElement.appendChild(c);
+      }
+      c.textContent = '正在切到「' + (name || '另一台电脑') + '」…';
+      c.style.display = 'flex';
+    } catch (e) {}
   }
 
   /** 别台电脑的会话：桌面端把会话 id 捎在切换链接上，壳切过去后再点开它。 */
@@ -4467,28 +4828,32 @@ const REMOTE_FACADE_JS: &str = r#"
       if (model.color) badge.style.color = model.color;
     }
     row.appendChild(badge);
-    row.appendChild(text('span', 'mname', model.model));
+    row.appendChild(text('span', 'mname', shortModel(model.model, model.brand)));
     return row;
   }
 
   function sessionRow(m, s) {
-    var row = text('button', 'pd-s' + (m.cur && s.id === currentSessionId() ? ' cur' : ''));
+    var row = text('button', 'pd-s' + (s.running ? ' running' : '') + (m.cur && s.id === currentSessionId() ? ' cur' : ''));
     row.type = 'button';
     // 没有标题的会话叫「新会话」：拿工作区名顶会让同一个目录下几条会话看起来一模一样。
     var label = s.untitled ? '新会话' : (s.displayTitle || s.title || '未命名会话');
+    row.title = s.model ? label + ' · ' + s.model.model : label;
+    row.appendChild(text('span', 'dot'));
     var body = text('span', 'body');
     body.appendChild(text('span', 't', label));
     var model = modelLine(s.model);
     if (model) body.appendChild(model);
     row.appendChild(body);
-    if (s.running) row.appendChild(text('span', 'live', ''));
-    row.appendChild(text('span', 'm', rel(s.updatedAt)));
     row.addEventListener('click', function () {
       if (m.cur) { openSession(s.id); return; }
       // 这台电脑现在不通：没有可点的地址，点了也只会跳到打不通的地方
       //（或落到别人家的密码页）。保持不动，让抽屉里的原因说话。
       var href = otherHref(m, s.id);
-      if (href) { if (!docked) closeDrawer(); location.href = href; }
+      if (href) {
+        if (!docked) closeDrawer();
+        coverForSwitch(m.name);
+        location.href = href;
+      }
     });
     return row;
   }
@@ -4540,7 +4905,13 @@ const REMOTE_FACADE_JS: &str = r#"
         head = document.createElement('a');
         head.className = 'pd-m';
         head.href = m.href;
-        head.addEventListener('click', function () { if (!docked) closeDrawer(); });
+        // 机器名按当前这一台捕获：循环是 for(var k)，直接在闭包里读 m.name 会拿到最后一台。
+        (function (label) {
+          head.addEventListener('click', function () {
+            if (!docked) closeDrawer();
+            coverForSwitch(label);
+          });
+        })(m.name || m.id || '');
       } else {
         head = text('div', 'pd-m' + (m.cur ? ' cur' : '') + (offline ? ' off' : ''));
       }
@@ -4596,7 +4967,10 @@ const REMOTE_FACADE_JS: &str = r#"
     if (!any) list.appendChild(text('div', 'pd-empty', '还没有添加电脑'));
   }
 
-  /** 刷新只重取当前这台（同源）；别的电脑要等壳下一轮注入。 */
+  /** 刷新只重取当前这台（同源）；别的电脑由壳 eval 补推，不用等下一轮注入。
+   *  插件原始快照只有 workspaces/host，没有壳 entry 的 id/online。整块替换会让
+   *  byId[m.id] 落空、render 判 !online，把整台机器塌成「这台电脑现在连不上」。
+   *  这里只把会话数据合回当前那台，保留 id/online 等壳字段。 */
   function loadSessions() {
     var curId = '';
     for (var i = 0; i < LINKS.length; i++) if (LINKS[i].cur) curId = LINKS[i].id;
@@ -4609,7 +4983,11 @@ const REMOTE_FACADE_JS: &str = r#"
       .then(function (data) {
         var servers = (SNAPSHOT && SNAPSHOT.servers) || [];
         for (var i = 0; i < servers.length; i++) {
-          if (servers[i].id === curId) { servers[i] = data; break; }
+          if (servers[i].id === curId) {
+            servers[i].workspaces = data.workspaces;
+            if (data.host) servers[i].host = data.host;
+            break;
+          }
         }
         render();
       })
@@ -4641,7 +5019,7 @@ const REMOTE_FACADE_JS: &str = r#"
       document.documentElement.classList.add('pd-dock');
     } else {
       document.documentElement.classList.remove('pd-dock');
-      mask.classList.add('open');
+      if (!DESKTOP_NO_MASK) mask.classList.add('open');
       document.documentElement.classList.add('pd-open');
     }
     tellNative(true);
@@ -4690,7 +5068,8 @@ const REMOTE_FACADE_JS: &str = r#"
     ev.preventDefault();
     if (isOpen) closeDrawer(); else openDrawer();
   });
-  mask.addEventListener('click', closeDrawer);
+  // 桌面端不挂遮罩的点击命中层（CSS 里也强制 display:none）：点 DSH 视窗不该收抽屉。
+  if (!DESKTOP_NO_MASK) mask.addEventListener('click', closeDrawer);
   drawer.addEventListener('click', function (ev) {
     var hit = ev.target && ev.target.closest ? ev.target.closest('[data-pd]') : null;
     if (!hit) return;
@@ -4990,6 +5369,7 @@ pub fn run() {
                 }
                 spawn_watcher(app.handle().clone(), shared.clone());
                 spawn_sessions_sync(app.handle().clone(), shared.clone());
+                spawn_sessions_subscribers(shared.clone());
                 spawn_update_check(app.handle().clone(), shared.clone());
                 // 窗口是 visible:false 起的（避免白闪），正常由前端 ready 后调 show_main。
                 // 前端脚本一旦崩了没人调，窗口就永远不出现 —— 兜底 4 秒后强制显示。
@@ -5009,6 +5389,11 @@ pub fn run() {
             }
         })
         .on_page_load(|webview, payload| {
+            // Started 与 Finished 都会触发：Started 时 DOM 还没换页，eval 会丢。
+            // 只认 Finished，顺带免掉「点设置」的视图切换被跑两遍。
+            if !matches!(payload.event(), PageLoadEvent::Finished) {
+                return;
+            }
             let url = payload.url().as_str().to_string();
             if url.contains("tauri.localhost") || url.starts_with("tauri://localhost") {
                 // 抽屉底部点了「设置 / 添加电脑」：导航回本地页后替用户点一下那颗按钮
@@ -5671,6 +6056,76 @@ mod tests {
         assert!(sessions_candidates(&bare, None).is_empty());
     }
 
+    /// 推流订阅走的端点必须与快照端点同根，带同一个 PIN 过鉴权。
+    #[test]
+    fn sessions_stream_url_matches_stream_path_and_token() {
+        assert_eq!(
+            sessions_stream_url("http://192.168.1.5:3081/", "ab 12"),
+            "http://192.168.1.5:3081/__dsh-pocket/sessions/stream?token=ab%2012"
+        );
+        assert!(sessions_stream_url("https://fixed.example.com", "p1").contains(SESSIONS_STREAM_PATH));
+    }
+
+    /// 推流帧只唤醒聚合线程：signal 置的 dirty 被一次 wait 消费，不等兜底超时。
+    #[test]
+    fn sessions_bus_signal_consumes_dirty_once() {
+        let bus = SessionsBus::new();
+        let started = Instant::now();
+        bus.signal();
+        bus.signal(); // 一次改名来好几帧，合并成一次
+        bus.wait(Duration::from_secs(30));
+        assert!(started.elapsed() < Duration::from_secs(1), "有信号必须立刻返回，不能等 30 秒兜底");
+        // dirty 已被消费：下一拍没有新信号，gen 不变。
+        assert_eq!(bus.gen(), 0, "推流帧不改订阅 gen");
+    }
+
+    /// 地址簿/网络/前台变更改 gen 并置 dirty：订阅线程重连，聚合线程也立刻跑一轮。
+    #[test]
+    fn sessions_bus_bump_gen_wakes_both_sides() {
+        let bus = SessionsBus::new();
+        let started = Instant::now();
+        bus.bump_gen();
+        bus.wait(Duration::from_secs(30));
+        assert_eq!(bus.gen(), 1, "每次变更 gen 加一");
+        assert!(started.elapsed() < Duration::from_secs(1), "变更也要立刻补一轮聚合");
+    }
+
+    /// 真 diff 必须忽略 at：否则每轮 now_ms() 都变，抽屉会被无变化地反复重画。
+    #[test]
+    fn sessions_signature_ignores_generated_at_only() {
+        let a = serde_json::json!({ "at": 1, "servers": [{ "id": "s1", "workspaces": [] }] });
+        let b = serde_json::json!({ "at": 999999, "servers": [{ "id": "s1", "workspaces": [] }] });
+        assert_eq!(sessions_signature(&a), sessions_signature(&b));
+        let c = serde_json::json!({ "at": 999999, "servers": [{ "id": "s1", "workspaces": [{}] }] });
+        assert_ne!(sessions_signature(&a), sessions_signature(&c));
+    }
+
+    /// 连接池每台机器只订一条线：内网优先、尊重 lan_capable、密码冷却期不建连。
+    #[test]
+    fn sessions_targets_picks_one_line_per_machine() {
+        let shared = Shared::default();
+        {
+            let mut st = shared.lock().unwrap();
+            st.lan_capable = true;
+            st.servers.push(server());
+            st.status.insert("s1".into(), status(true, true));
+        }
+        let one = sessions_targets(&shared);
+        assert_eq!(one.len(), 1, "一台机器只开一条长连接");
+        assert_eq!(one[0].0, "s1");
+        assert_eq!(one[0].1, "http://192.168.1.5:3081", "内网通就订内网");
+
+        // 内网不可达：跳过 lan 线，改订公网。
+        shared.lock().unwrap().lan_capable = false;
+        let wan = sessions_targets(&shared);
+        assert_eq!(wan[0].1, "https://fixed.example.com");
+
+        // 密码冷却期内的机器先不建连，免得把代理限速锁续期。
+        shared.lock().unwrap().session_auth_hold
+            .insert("s1".into(), Instant::now() + Duration::from_secs(120));
+        assert!(sessions_targets(&shared).is_empty());
+    }
+
     #[test]
     fn session_entry_offline_keeps_empty_workspaces_and_reason() {
         let s = server();
@@ -5993,6 +6448,28 @@ mod tests {
         assert!(
             REMOTE_FACADE_JS.contains("new MutationObserver(syncLandDock)"),
             "转屏由壳的 syncLand 打标记，晚 150ms 才跑；只认标记变化才不会被时序坑"
+        );
+    }
+
+    /// 桌面窗口里点 DSH 视窗不该把抽屉收起：那层「点外面关」的透明遮罩
+    /// 在桌面端必须整个摘掉，否则选文字/点输入框都先命中遮罩。
+    #[test]
+    fn facade_desktop_drawer_has_no_click_to_close_mask() {
+        assert!(
+            REMOTE_FACADE_CSS.contains(r#"html[data-pocket-desktop="1"] #__pocket_mask{display:none!important}"#),
+            "桌面端要按 data-pocket-desktop 把遮罩强制藏起来"
+        );
+        assert!(
+            REMOTE_FACADE_JS.contains("getAttribute('data-pocket-desktop')"),
+            "抽屉脚本要认桌面标记，决定遮罩参不参与"
+        );
+        assert!(
+            REMOTE_FACADE_JS.contains("if (!DESKTOP_NO_MASK) mask.classList.add('open')"),
+            "桌面端开抽屉不给遮罩挂 open 类"
+        );
+        assert!(
+            REMOTE_FACADE_JS.contains("if (!DESKTOP_NO_MASK) mask.addEventListener('click', closeDrawer)"),
+            "遮罩的点击关闭只在非桌面端绑定"
         );
     }
 

@@ -76,13 +76,15 @@ test('抽屉按电脑分组：每台的目录与会话挂在自己名下', () =>
   assert.match(rust, /dshpocket:\/\/switch\?id=/, '桌面端切机器走自定义协议，由壳拦下切视图');
 });
 
-test('会话行单行省略：标题可缩、时间不缩、时间用等宽数字', () => {
+test('会话行单行省略：标题可缩、模型标签不缩、标题与模型同一行', () => {
   const css = cssBlock('REMOTE_FACADE_CSS');
   assert.match(css, /\.pd-s \.t\s*\{[^}]*flex:\s*1 1 auto/, '标题占满剩余宽度');
   assert.match(css, /\.pd-s \.t\s*\{[^}]*min-width:\s*0/, 'min-width:0 是省略号生效的前提');
-  assert.match(css, /\.pd-s \.m\s*\{[^}]*flex:\s*0 0 auto/, '相对时间不能被压扁');
-  assert.match(css, /\.pd-s \.m\s*\{[^}]*tabular-nums/, '时间用等宽数字，避免每行抖动');
   assert.match(css, /\.pd-s \.t\s*\{[^}]*white-space:\s*nowrap/, '会话标题只允许一行');
+  assert.match(css, /\.pd-s \.model\{[^}]*flex:0 0 auto/, '缩写模型标签不能被压扁');
+  assert.match(css, /\.pd-s \.model\{[^}]*white-space:nowrap/, '模型标签只允许一行');
+  assert.match(css, /\.pd-s \.body\{[^}]*flex-direction:row/, '标题与模型挤在同一行');
+  assert.doesNotMatch(css, /\.pd-s \.m\{/, '时间列整列删：不再画相对时间');
 });
 
 test('整页左右滑：左半屏起手、捕获阶段监听、只在真横向时拦默认滚动', () => {
@@ -167,13 +169,35 @@ test('宿主标题让位、当前会话高亮、离线机器不乱跳', () => {
   assert.match(rust, /window\.__pocketCurrentSession = id/, '壳打开会话时要记下当前这条');
   assert.match(js, /if \(window\.__pocketCurrentSession\) return String\(window\.__pocketCurrentSession\)/, '高亮要认壳记的这条');
   assert.match(js, /data-session-id\]\[aria-current="true"\]/, '也要认宿主标出的当前行');
-  assert.match(js, /'pd-s' \+ \(m\.cur && s\.id === currentSessionId\(\) \? ' cur' : ''\)/, '当前会话要有选中态');
+  assert.match(js, /'pd-s' \+ \(s\.running \? ' running' : ''\) \+ \(m\.cur && s\.id === currentSessionId\(\) \? ' cur' : ''\)/, '当前会话要有选中态');
   // 手机端切机器必须走壳：远程页自己 location.href 过去，就绕过了壳的线路/PIN 判断，
   // 一条过期线路的 PIN 敲下去就是「要输密码」，跳到密码页后还回不来。
   assert.match(rust, /\{APP_PAGE\}\?pocket_view=session&pocket_server=\{\}/, '手机端 link 指向本地页的切换入口');
   assert.doesNotMatch(rust, /else if !used\.is_empty\(\) \{\s*entry_url\(s, used\)/, '不再直接把别的机器地址当链接');
   assert.match(js, /m\.href\.indexOf\('pocket_server='\) >= 0/, '会话 id 用壳认的参数名捎过去');
   assert.match(js, /var offline = !m\.href;/, '机器不可点时要能在样式上标出来');
+});
+
+// 远程页抽屉过去烘死在注入那一刻的 SNAPSHOT：改名/新建会话要过很久（甚至切机器整页重载）才出现。
+// 壳用 eval 把全量快照补推到 window.__pocketSessions，setter 接住即刻重画——远程页没有 Tauri IPC，
+// 这是最后一公里唯一的走法（复用 __pocketUpdate 的 eval 补推范式）。
+test('壳补推会话快照：window.__pocketSessions 的 setter 接住就重画', () => {
+  const js = cssBlock('REMOTE_FACADE_JS');
+  assert.match(js, /Object\.defineProperty\(window, '__pocketSessions'/, '必须挂 setter，不能只是个静态变量');
+  assert.match(js, /set: function \(next\)/, 'setter 接收壳 eval 进来的新快照');
+  assert.match(js, /SNAPSHOT = next/, 'setter 要把新值写回抽屉用的那份快照');
+  assert.match(js, /if \(isOpen\) render\(\)/, '抽屉开着就立刻重画，不等用户重新点开');
+  assert.match(rust, /window\.__pocketSessions = /, '壳侧要用 eval 写进 window.__pocketSessions');
+});
+
+// 旧版 loadSessions 把壳 entry {id,online,workspaces} 整块换成插件原始快照（没有 id/online），
+// 于是 byId[m.id] 落空 → render 判 !snap.online → 整台机器塌成「这台电脑现在连不上」。
+test('点刷新只合并 workspaces，保留壳 entry 的 id/online，不再误报连不上', () => {
+  const js = cssBlock('REMOTE_FACADE_JS');
+  assert.match(js, /fetch\('\/__dsh-pocket\/sessions'/, '刷新仍取同源端点（当前这台）');
+  assert.doesNotMatch(js, /servers\[i\] = data/, '不许整块替换壳 entry（会丢 id/online）');
+  assert.match(js, /servers\[i\]\.workspaces = data\.workspaces/, '只把会话数据合并进当前那台');
+  assert.match(js, /\.catch\(/, '拉不到会话时兜底，不留空白');
 });
 
 test('点版本号：清单跟随重定向取回，取晚了也能就地出结论', () => {

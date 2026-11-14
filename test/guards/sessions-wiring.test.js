@@ -58,3 +58,41 @@ test('中枢里的取数走宿主服务，且对老版本降级而不是抛错',
   assert.match(sessions, /archivedSessionIds/, '归档过滤必须用注册表的归档集合');
   assert.equal(/archivedSessionIds[^\n]*\.push|archiveSession\(/.test(sessions), false, '插件不主动归档，只读');
 });
+
+// 方案 B：壳作为客户端订阅每台机器的 SSE 推流。整条链路过去没人消费（抽屉冻在注入快照），
+// 这里钉住「消费端存在」这件事——只钉服务端接线、不钉消费端，正是旧守卫全绿却功能坏掉的原因。
+test('壳订阅每台机器的推流端点：跨语言 SSOT + token + app 头 + 只设读超时', () => {
+  const sessions = read('lib/sessions.mjs');
+  const declared = sessions.match(/export const SESSIONS_STREAM_PATH = '([^']+)'/)?.[1];
+  assert.ok(declared, 'lib/sessions.mjs 必须声明推流端点');
+  const rust = read('app/src-tauri/src/lib.rs');
+  assert.equal(
+    rust.match(/const SESSIONS_STREAM_PATH: &str = "([^"]+)"/)?.[1], declared,
+    'Rust 订阅的路径必须与插件推流端点一致（改了要两边一起改）'
+  );
+  assert.match(rust, /fn sessions_stream_url\(base: &str, pin: &str\)/, '推流地址要由壳拼、带 ?token=<PIN>');
+  assert.match(rust, /fn spawn_sessions_subscribers\(/, '要有订阅连接池的管理线程（按地址簿增删/切网重连）');
+  assert.match(rust, /fn subscribe_sessions\(/, '每台机器一条长连接订阅线程');
+  const subBody = rust.slice(rust.indexOf('fn subscribe_sessions('));
+  assert.match(subBody.slice(0, 1400), /polling_paused/, '后台挂起时订阅线程要收流/不连');
+
+  // §1.12：?token= 重连会重复携带 PIN，必须带 x-dsh-pocket-app 把 App 后台请求排除在密码限速外，
+  // 否则 PIN 过期时重连风暴会把 IP 锁死（源码安全审计「?token= 计入密码尝试」）。
+  const streamBody = rust.slice(rust.indexOf('fn stream_sessions('));
+  assert.match(streamBody.slice(0, 900), /app_tagged\(/, '订阅请求必须带 x-dsh-pocket-app 头');
+  assert.match(streamBody.slice(0, 900), /timeout_read\(/, 'SSE agent 只设读超时，靠 20s 心跳续命');
+  assert.match(streamBody.slice(0, 900), /timeout_connect\(/, 'SSE agent 要设连上超时');
+  assert.doesNotMatch(streamBody.slice(0, 900), /\.timeout\(Duration::from_millis\(SESSIONS/, '绝不能给 SSE 长连接设整体 .timeout()（会掐断流）');
+});
+
+test('聚合收口到一处：SSE 信号触发真 diff，补推到远程页 window.__pocketSessions', () => {
+  const rust = read('app/src-tauri/src/lib.rs');
+  assert.match(rust, /fn recompute_sessions\(/, 'collect → diff → 写回 → emit → eval 补推只在这一处');
+  assert.match(rust, /fn sessions_signature\(/, '真 diff 要去掉每轮都变的 at，否则「变了才发」恒真');
+  assert.match(rust, /fn push_sessions_snapshot\(/, '远程页没有 Tauri IPC，必须用 eval 补推全量快照');
+  assert.match(rust, /window\.__pocketSessions = /, '补推写进 window.__pocketSessions');
+  const sync = rust.slice(rust.indexOf('fn spawn_sessions_sync('));
+  assert.match(sync.slice(0, 900), /recompute_sessions\(/, '同步循环只委托给聚合点，不自己拼 emit');
+  assert.match(sync.slice(0, 900), /bus\.wait\(/, '同步循环等 SSE 信号或低频兜底，不再死睡 10s');
+  assert.doesNotMatch(rust, /let text = payload\.to_string\(\);\s*\n\s*if text != last/, '不许再用带 at 的整串比 diff');
+});

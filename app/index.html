@@ -8,8 +8,18 @@
   <meta name="color-scheme" content="light dark" />
   <title>DSH Pocket</title>
   <link rel="stylesheet" href="/src/style.css" />
+  <script>
+    // 跨机器切会话会先把本页导航成 ?pocket_server=…；模块脚本要等解析完才跑，
+    // 这一帧先由 <html> 上的标记把会话列表藏住，别让用户先看到旧画面。
+    if (new URLSearchParams(location.search).has('pocket_server')) {
+      document.documentElement.setAttribute('data-boot-cover', '1');
+    }
+  </script>
 </head>
 <body>
+  <!-- 跨机器切会话的本地过渡层：上面的脚本按 pocket_server 参数挂标记，
+       整页导航走之前一直盖着，失败或兜底超时由 main.js 揭开。 -->
+  <div id="bootCover" role="status" aria-live="polite"><span id="bootCoverText">正在切换…</span></div>
   <div id="app">
     <!-- 标题行：App 级的一条导航横条，吸顶。分屏按钮只在桌面端出现，由 main.js
          拿到 app_platform 后再显示；手机端这一行只留 App 标识。 -->

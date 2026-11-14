@@ -236,6 +236,8 @@
 
 **判据/姿势**：`curl -sS -o /dev/null -w '%{http_code} -> %{redirect_url}\n' <清单地址>`——出现 301 就要用跟随重定向的 agent（`ureq::AgentBuilder::new().timeout(..).build()`，默认跟 5 跳），别复用探测 agent。注入型的常量一律配一条「取到之后 eval 补推」（这里是 `window.__pocketUpdate`），点击处理优先读后推的那份；取不到时提示「正在检查更新…」，不要说成「没配服务器」——那是两回事。
 
+- **第二次（2026-11-15）：`__SESSIONS__` 又把注入常量当实时流用** —— 远程页 App 立面的 `var SNAPSHOT = __SESSIONS__` 也是注入那一刻烘进来的常量，却没有补推通道，于是改名 / 新建会话后抽屉永远停在首帧（用户 m00001/m00050）。同一批还暴露两个「只做了一半」：插件 `/__dsh-pocket/sessions/stream` 的 SSE 推流（snapshot + patch + 20s 心跳）整条 `app/` 侧零消费者，壳退回 10s 轮询且 `pocket://sessions` 只到本地页；点 `data-pd="refresh"` 把壳 entry `{id,online,workspaces}` 整块换成插件原始快照（后者没有 `id`/`online`），`byId[m.id]` 落空就误报「这台电脑现在连不上」。`collect_sessions` 的 `at: now_ms()` 还让「变了才发」的 `text != last` 恒真，每轮全量重画。**判据**：`grep -rn 'sessions/stream' app/` 必须命中消费端；`test/guards/sessions-wiring.test.js` 钉「端点 SSOT + 消费端存在 + 聚合收口 `recompute_sessions` + eval 补推 `window.__pocketSessions`」、`test/guards/remote-facade.test.js` 钉「setter 接住即重画 + 刷新只合并 `workspaces`」；`cargo test --lib` 的 `sessions_signature_ignores_generated_at_only` 钉真 diff。**姿势**：注入型常量一律配 `webview.eval` 补推（远程 http(s) webview 没有 Tauri IPC）；一份 SSE 只推单机、多机聚合只能在 Rust 壳，推流帧只当「信号」唤醒一次 `recompute_sessions`，主机标识 / lan-wan / 鉴权只在 `collect_sessions` 一个家（SSOT，铁律 §1.3）；`sessions_signature` 去掉 `at` 再比；刷新只**合并** `workspaces` / `host`，别整块替换壳 entry；守卫不能只钉服务端接线，必须钉消费端存在（铁律 §1.18 改 A 查 B/C/D）。
+
 ### 5.11 分屏 / 会话全览两格之间 8px 拖拽区「透底」
 
 - **现象**：一键分屏或会话全览铺开后，相邻格子之间的 8–10px 缝里能看见主窗口本地页的内容（按钮/文字露一条），用户描述为「拖拽区透底」；拖动把手只有中间 2px 细线是实心的。
@@ -249,3 +251,10 @@
 - **根因**：`lib/proxy.mjs` 的入口 URL 不是直接返回 DSH 应用页，而是一张握手过渡页（`x-dsh-pocket-handshake: transition`，558B + meta refresh；限流时是 `blocked` 文档）；Tauri `Builder::on_page_load` 对**每个新文档**都会触发。旧实现把「这一格该打开哪条会话」记进 `pending_sessions` 并由 `take_pending` 在第一跳 `remove` 掉，`open_session_js` 打在还没有 `__dshPocketOpenSession` / `[data-session-id]` 的过渡页上，重试定时器随 meta refresh 销毁；第二跳加载真正 DSH 页面时待办已空，格子回落到宿主默认/上次会话，多格同源就看起来是「同一个会话」。
 - **判据**：Rust 单元测试 `overview_session_survives_handshake_transition_page_load`（第一跳、真正应用页、第二格、退出全览）与 `ordinary_view_consumes_pending_once`（抽屉单次待办仍取完即删）要绿；守卫 `test/guards/overview-wiring.test.js` 锁住 `on_page_load` 调 `session_for_page_load`、`open_overview_cell` 不再排 `pending_sessions`。
 - **姿势**：全览期间把 `st.overview` 当真源，`session_for_page_load` 按 label 只读地回表取 `OverviewCell.session_id`，每次 `on_page_load` 都补跳自己的会话；只有普通机器页/抽屉仍走 `take_pending` 的一次性语义。不要在 URL 上猜「是不是过渡页」——第一跳、限流页、后续重连都可能换形态，而 `st.overview` 本来就是会话全览的唯一真源。
+
+### 5.13 手机横屏切机器后掉回手机版（布局参数与记忆被同一段脚本清掉）
+
+- **现象**：App 里手动开了「横屏模式」，从抽屉切到别台电脑的会话后，目标 DSH 页变回窄屏手机版布局（用户 m00453）；同一次切换还会闪一帧上一台机器的对话页、再先露一屏会话首页才进对话（m00463 / m00522）。
+- **根因**：横屏的电脑版由插件按 `?dsh-layout=desktop` 判定（`resolveLayout` 优先级 URL > localStorage > matchMedia），只有点「横竖屏」按钮那次 `loadUrl(withLayout(...))` 会带参数；跨机器切换是 WebView 导航，不会重跑它。而 `syncLand`（`app/src-tauri/src/lib.rs`）在手机端每次都删掉 URL 里的 `dsh-layout` 并 `localStorage.removeItem('dsh-pocket.layout')`，三个来源一起失效，下一帧按窄屏媒体查询判手机版。这是横屏布局第二次栽在同一段脚本手里（第一次是停靠抽屉）。另外三段整页导航（远程页 → 本地页 → 目标 DSH 页）没有过渡层，DSH 又没有 `?session=` 深链，首页必须先渲染完才能 eval 点开会话。
+- **判据**：切机器的目标 URL 必须带 `dsh-layout=desktop`（token 握手两跳原样透传）；`grep syncLand lib.rs` 里不应再有 `searchParams.delete('dsh-layout')` 或 `removeItem('dsh-pocket.layout')`；`test/guards/switch-transition.test.js` 钉三层过渡与 `withPendingParam` 透传。
+- **姿势**：布局状态按方向写死到 URL 与 localStorage 两处，让插件三个来源一致；切机器的导航 URL 自己带参数，别指望按钮那次重载。三段导航各盖一层不透明过渡，目标页用 document-start 注入按 `dsh-pocket-pending` 藏正文、`open_session_js` 成功后揭盖并留 8 秒硬兜底；`pending_sessions` 的键与 webview label 对齐（手机恒 `main`），`on_page_load` 只认加载完成事件。

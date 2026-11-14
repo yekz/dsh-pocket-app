@@ -13,6 +13,20 @@ import marks from './brand-marks.json';
 const invoke = window.__TAURI__?.core?.invoke ?? (() => Promise.reject(new Error('不在 Tauri 里运行')));
 
 const $ = (sel) => document.querySelector(sel);
+
+// 跨机器切会话的本地过渡层：整页导航前一直盖住旧画面。
+// 目标不存在 / 连不上时揭开，别把用户卡在空白页；兜底超时同样揭开。
+function showBootCover(text) {
+  const root = document.documentElement;
+  root.setAttribute('data-boot-cover', '1');
+  const label = $('#bootCoverText');
+  if (label && text) label.textContent = text;
+}
+function hideBootCover() {
+  document.documentElement.removeAttribute('data-boot-cover');
+}
+setTimeout(hideBootCover, 8000);
+
 const el = (tag, props = {}, ...kids) => {
   const n = document.createElement(tag);
   for (const [k, v] of Object.entries(props)) {
@@ -416,7 +430,11 @@ async function connect(s) {
   setNote('');
   render();
   try {
-    const url = await invoke('connect', { id: s.id, channel: null });
+    // 横屏时把「电脑版」写进目标页 URL：跨机器导航不会走 MainActivity.applyMode()
+    // 的 loadUrl(withLayout(...))，不带这个参数首帧会按窄视口回落成手机版。
+    let landscape = false;
+    try { landscape = !!window.PocketOrientation?.isLandscape?.(); } catch {}
+    const url = await invoke('connect', { id: s.id, channel: null, desktopLayout: landscape });
     conn[s.id] = { text: '已打开，正在跳转…', done: true };
     render();
     // Rust 侧已经 navigate 过一次；Android WebView 上它可能不生效，
@@ -435,18 +453,19 @@ async function connect(s) {
 // 也会把「已归档」的判定复制一份到壳里（归档集合是注册表的事，只有插件有）。
 let sessionsData = { at: 0, servers: [] };
 
-/** 时间：抽屉里只显示「几天前 / 几小时前」，精确到分钟没意义还占宽度。 */
-function agoText(ms) {
-  if (!Number.isFinite(ms) || ms <= 0) return '';
-  const diff = Math.max(0, Date.now() - ms);
-  const min = Math.floor(diff / 60000);
-  if (min < 1) return '刚刚';
-  if (min < 60) return `${min} 分钟前`;
-  const hour = Math.floor(min / 60);
-  if (hour < 24) return `${hour} 小时前`;
-  const day = Math.floor(hour / 24);
-  if (day < 30) return `${day} 天前`;
-  return new Date(ms).toLocaleDateString();
+/**
+ * 行内模型标签：品牌图标已经说明厂商，名字里那段前缀就省掉，给标题腾宽度。
+ * deepseek-v4.1-flash → v4.1-flash。全名不丢——会话行 title 仍带 model.model。
+ */
+function shortModel(name, brand) {
+  if (!name) return '';
+  const mark = marks[brand] || {};
+  const word = String(mark.word || '').toLowerCase();
+  if (word && name.toLowerCase().indexOf(word) === 0) {
+    const rest = name.slice(word.length).replace(/^[-_.\s]+/, '');
+    if (rest) return rest;
+  }
+  return name;
 }
 
 /** 画抽屉：机器 → 工作区 → 会话。空 / 离线都要说清楚原因，别只留一片空白。 */
@@ -501,7 +520,7 @@ function renderDrawer() {
       badge.textContent = model.mark || '?';
       if (model.color) badge.style.color = model.color;
     }
-    return el('span', { class: 'model' }, badge, el('span', { class: 'mname', text: model.model }));
+    return el('span', { class: 'model' }, badge, el('span', { class: 'mname', text: shortModel(model.model, model.brand) }));
   }
 
   /** 右侧两行线路：内网 xx ms / 公网 xx ms，没探到就画「—」。 */
@@ -579,7 +598,6 @@ function renderDrawer() {
       group.append(list);
       for (const sess of visible) {
         const title = sess.untitled ? '新会话' : (sess.displayTitle || sess.title || sess.id);
-        const when = agoText(sess.updatedAt);
         const key = `${server.id}:${sess.id}`;
         const model = modelLine(sess.model);
         list.append(el('button', {
@@ -593,7 +611,6 @@ function renderDrawer() {
             el('span', { class: 'title', text: title }),
             model,
           ),
-          when ? el('span', { class: 'when', text: when }) : null,
         ));
         rendered += 1;
       }
@@ -1422,20 +1439,31 @@ const bootSession = bootParams.get('pocket_session');
 if (bootServer) {
   // 参数用过就从地址栏抹掉：刷新页面不该再跳一次。
   try { history.replaceState(null, '', location.pathname); } catch {}
+  // 从远程页切过来时先盖住旧画面，别让用户先看到上一台的最后画面或本地会话列表。
+  showBootCover('正在切换…');
   void (async () => {
     await refresh();
     const target = servers.find((s) => s.id === bootServer);
-    if (!target) { showView('session'); setNote('那台电脑已经不在地址簿里了', true); return; }
+    if (!target) {
+      showView('session');
+      setNote('那台电脑已经不在地址簿里了', true);
+      hideBootCover();
+      return;
+    }
     cancelAutoResume();
     showView('session');
-    await connect(target);
+    // 先把会话登记进 pending：Rust 的 connect 会立刻导航，晚一拍登记就赶不上
+    // 目标页的 on_page_load，用户会停在首页。
     if (bootSession) {
       rememberLast({ serverId: target.id, sessionId: bootSession });
       noteViewed(target.id, bootSession);
       try { await invoke('open_session', { id: target.id, sessionId: bootSession }); } catch (err) {
         setNote(`打不开那条会话：${err}`, true);
+        hideBootCover();
+        return;
       }
     }
+    await connect(target);
   })();
 }
 

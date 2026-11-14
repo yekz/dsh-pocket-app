@@ -51,7 +51,10 @@ test('全览格跨握手过渡页仍按 overview 表认自己的会话', () => {
   assert.ok(rust.includes('fn session_for_page_load('), '要有按 label 取会话的统一入口');
   const hookAt = rust.indexOf('.on_page_load(|webview, payload|');
   assert.ok(hookAt > 0, 'on_page_load 钩子要存在');
-  const hook = rust.slice(hookAt, hookAt + 1400);
+  // 按闭包实际边界切，别用固定字符数：钩子会因门控 / 注释变长，
+  // 固定窗口会把末尾的 session_for_page_load 调用挤出去造成假红。
+  const hookEnd = rust.indexOf('\n        })', hookAt);
+  const hook = rust.slice(hookAt, hookEnd > hookAt ? hookEnd : hookAt + 1400);
   assert.match(
     hook,
     /session_for_page_load\(&mut shared\.lock\(\)\.unwrap\(\), webview\.label\(\)\)/,
