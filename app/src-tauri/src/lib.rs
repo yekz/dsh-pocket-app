@@ -318,6 +318,11 @@ pub(crate) struct AppState {
     /// 远程页里的抽屉只能由壳注入（页面拿不到别的机器地址，也收不到 Tauri 事件），
     /// 所以它们渲染时用的就是这份快照——注入那一刻的内容，不是实时流。
     sessions_snapshot: serde_json::Value,
+    /// 最近一次取到的更新清单（原样保存在内存里）。
+    ///
+    /// 为什么要壳去取：远程页的注入立面没有 Tauri IPC，而更新清单服务器没有 CORS 头，
+    /// 页面自己 fetch 会被浏览器挡掉。壳取到之后注进立面，「点版本号」就是纯本地判断。
+    update_info: serde_json::Value,
     /// 桌面端 webview 池的最近使用顺序（label，越靠后越新），用于 LRU 淘汰。
     view_lru: Vec<String>,
     /// 分屏模式：按顺序横向平铺的页面 label。空 = 单屏（只露一个）。
@@ -349,6 +354,7 @@ impl Default for AppState {
             net_rev: 0,
             session_auth_hold: HashMap::new(),
             sessions_snapshot: serde_json::json!({ "at": 0, "servers": [] }),
+            update_info: serde_json::Value::Null,
             view_lru: Vec::new(),
             split: Vec::new(),
             split_edges: Vec::new(),
@@ -719,6 +725,49 @@ const SESSIONS_TIMEOUT_MS: u64 = 2500;
 /// 必须比代理的限速窗口（60 秒滑动窗口）长，否则冷却一结束就又被自己锁回去。
 const SESSION_AUTH_HOLD: Duration = Duration::from_secs(180);
 
+/// 更新清单地址：构建时从 app/.env 的 VITE_UPDATE_URL 烘进来（见 src-tauri/build.rs）。
+///
+/// 客户端 update.js 读的是同一个键，所以这里不会出现第二份写死的地址。
+const UPDATE_URL: &str = env!("DSH_POCKET_UPDATE_URL");
+/// 更新清单的复查间隔（秒）：清单一天最多变几次，6 小时足够，别拿它当轮询。
+const UPDATE_CHECK_SECS: u64 = 6 * 60 * 60;
+/// 取清单的超时（毫秒）：慢网也不该把启动拖住，它跑在后台线程里。
+const UPDATE_TIMEOUT_MS: u64 = 8000;
+
+/// 取一次更新清单；没配地址或网络失败都返回 None（保持上一次的缓存）。
+///
+/// 只做「取回来放着」，比版本号、挑哪个包这些判断留给用它的地方——
+/// 壳只需要知道「最新版本号是多少、这一端该下哪个文件」。
+fn fetch_update_info() -> Option<serde_json::Value> {
+    if UPDATE_URL.is_empty() {
+        return None;
+    }
+    let agent = build_probe_agent(UPDATE_TIMEOUT_MS);
+    let res = agent
+        .get(UPDATE_URL)
+        .set("user-agent", concat!("dsh-pocket-app/", env!("CARGO_PKG_VERSION")))
+        .call()
+        .ok()?;
+    let body = res.into_string().ok()?;
+    let data: serde_json::Value = serde_json::from_str(&body).ok()?;
+    if !data.get("version").is_some_and(|v| v.is_string()) {
+        return None;
+    }
+    Some(data)
+}
+
+/// 后台线程：启动时取一次，之后每 6 小时复查一次。
+///
+/// 取到就写进 state，注入立面时再带给页面——这样「点版本号」不需要任何网络往返。
+fn spawn_update_check(shared: Shared) {
+    std::thread::spawn(move || loop {
+        if let Some(info) = fetch_update_info() {
+            shared.lock().unwrap().update_info = info;
+        }
+        std::thread::sleep(Duration::from_secs(UPDATE_CHECK_SECS));
+    });
+}
+
 /// 当前时间（毫秒）。抽屉快照里的 `at` 用它，前端据此判断数据新旧。
 fn now_ms() -> u64 {
     use std::time::{SystemTime, UNIX_EPOCH};
@@ -976,6 +1025,9 @@ fn open_session_js(session_id: &str) -> String {
     format!(
         r#";(function(){{
   var id = {quoted}, left = 20;
+  // 抽屉里「当前这条」的高亮靠它：壳打开会话走的是 eval，地址栏不会出现 ?session=，
+  // 只按 location.search 判断就永远高亮不到任何一条。
+  window.__pocketCurrentSession = id;
   function tryOpen() {{
     var hook = window.__dshPocketOpenSession;
     if (typeof hook === 'function') {{ try {{ hook(id); return true; }} catch (e) {{}} }}
@@ -1495,8 +1547,11 @@ fn inject_bar(app: &AppHandle, shared: &Shared, webview: &tauri::Webview) {
     }
     let origin = app_origin(app);
     let snapshot = shared.lock().unwrap().sessions_snapshot.clone();
+    let update = shared.lock().unwrap().update_info.clone();
     let version = app.package_info().version.to_string();
-    let script = control_bar(&servers, &active_id, &channel, &status, &origin, &snapshot, &version);
+    let script = control_bar(
+        &servers, &active_id, &channel, &status, &origin, &snapshot, &update, &version,
+    );
     // 分屏状态在页面生命周期里会变（进分屏 / 退分屏），而注入是幂等的
     // （`#__pocket_bar` 已存在就直接 return），所以状态不能只靠模板替换传进去。
     // 改成每次重画时调一次运行时钩子，由它自己切 DOM 形态。
@@ -2698,6 +2753,8 @@ fn control_bar(
     // 所有电脑的会话快照：远程页的抽屉要按「电脑 → 工作区 → 会话」分组，
     // 只有壳有全局视角，所以由注入带进去（注入那一刻的内容）。
     snapshot: &serde_json::Value,
+    // 最近一次取到的更新清单：远程页点版本号时用它就地判断，不再发请求。
+    update: &serde_json::Value,
     // App 自己的版本号：远程页抽屉底部要显示它，并作为「检查更新」的入口。
     version: &str,
 ) -> String {
@@ -2732,18 +2789,23 @@ fn control_bar(
         } else {
             ""
         };
-        // 离线/没探测到的机器也给可点的地址——点了会重新探一次并说清原因，
-        // 比一行点不动的死项好（那看起来像界面卡死）。
+        // 手机端只给「探测说通」的那条线路的地址。
+        //
+        // 以前离线时也猜一条线（内网优先）让用户点，结果是跳到打不通的地址；
+        // 更糟的是那个内网 IP 可能已被别的设备占用——对方用同一套代理，于是
+        // 拿着这台机器的 PIN 去敲别人家的门，浏览器里就是「密码错误 / 尝试次数过多」，
+        // 还会把人家的限速计数打上去。宁可这一行点不动并写明原因。
+        // 手机端：把「去哪台、看哪条」交回本地页，由壳 connect（验 PIN、必要时换线）
+        // 之后再打开会话。直接给别的机器的入口地址是错的——远程页 navigation 带不了
+        // 我们那套线路判断，一条过期线路的 PIN 敲下去就是「要输密码」，而且跳到密码页
+        // 之后再也回不来（那里没有抽屉）。
         let href = if cfg!(desktop) {
             Some(format!("dshpocket://switch?id={}", urlencode(&s.id)))
-        } else if !used.is_empty() {
-            entry_url(s, used)
-        } else if !s.lan_url.trim().is_empty() {
-            entry_url(s, "lan")
-        } else if !s.wan_url.trim().is_empty() {
-            entry_url(s, "wan")
         } else {
-            None
+            Some(format!(
+                "{APP_PAGE}?pocket_view=session&pocket_server={}",
+                urlencode(&s.id)
+            ))
         };
         links.push(serde_json::json!({
             "id": s.id,
@@ -2852,7 +2914,9 @@ stroke=\"currentColor\" stroke-width=\"1.7\" stroke-linecap=\"round\" stroke-lin
     // 会话快照：壳每 10 秒拉一次所有电脑，注进来的是「这一刻」的内容。
     let sessions_lit = serde_json::to_string(snapshot)
         .unwrap_or_else(|_| "{\"at\":0,\"servers\":[]}".into());
+    let update_lit = serde_json::to_string(update).unwrap_or_else(|_| "null".into());
     let facade = REMOTE_FACADE_JS
+        .replace("__UPDATE_INFO__", &update_lit)
         .replace("__LINKS__", &links_lit)
         .replace("__SESSIONS__", &sessions_lit)
         .replace("__APP_SETTINGS__", &esc_attr(&app_link(origin, "settings")))
@@ -3127,8 +3191,8 @@ const INJECT_JS: &str = r#"
 
 /// 底栏与页面布局的样式：整段序列化成 JS 字符串注入，因此这里可以正常换行、写引号。
 const BAR_CSS: &str = r#"
-#__pocket_bar,#__pocket_top,#__pocket_drawer{--bar-bg:#f0eee6;--bar-solid:#f0eee6;--bar-ink:#141413;--bar-dim:#6f6b62;--bar-line:#e2ddd0;--bar-lan:#3f7a5a;--bar-wan:#a06f2c;--bar-off:#a8493a;--bar-clay:#d97757;--bar-wash:rgba(217,119,87,.12);--bar-current:rgba(20,20,19,.05);--bar-rail:56px;--bar-hit:38px}
-@media (prefers-color-scheme:dark){#__pocket_bar,#__pocket_top,#__pocket_drawer{--bar-bg:#262624;--bar-solid:#262624;--bar-ink:#f5f4ef;--bar-dim:#a9a69b;--bar-line:#3a3a36;--bar-lan:#7fb894;--bar-wan:#d9ac6d;--bar-off:#e0938a;--bar-clay:#e08a67;--bar-wash:rgba(224,138,103,.16);--bar-current:rgba(245,244,239,.07)}}
+#__pocket_bar,#__pocket_top,#__pocket_drawer,.pd-sheet{--bar-bg:#f0eee6;--bar-solid:#f0eee6;--bar-ink:#141413;--bar-dim:#6f6b62;--bar-line:#e2ddd0;--bar-lan:#3f7a5a;--bar-wan:#a06f2c;--bar-off:#a8493a;--bar-clay:#d97757;--bar-wash:rgba(217,119,87,.12);--bar-current:rgba(20,20,19,.05);--bar-rail:56px;--bar-hit:38px}
+@media (prefers-color-scheme:dark){#__pocket_bar,#__pocket_top,#__pocket_drawer,.pd-sheet{--bar-bg:#262624;--bar-solid:#262624;--bar-ink:#f5f4ef;--bar-dim:#a9a69b;--bar-line:#3a3a36;--bar-lan:#7fb894;--bar-wan:#d9ac6d;--bar-off:#e0938a;--bar-clay:#e08a67;--bar-wash:rgba(224,138,103,.16);--bar-current:rgba(245,244,239,.07)}}
 html,body{height:100% !important;overflow:hidden !important}
 body{padding-bottom:calc(40px + env(safe-area-inset-bottom,0px)) !important;box-sizing:border-box !important}
 #root{height:100% !important;max-height:100% !important;box-sizing:border-box !important}
@@ -3219,7 +3283,7 @@ html{--pd-serif:"Tiempos Text","Copernicus","New York","Iowan Old Style","Source
 #__pocket_top{position:fixed;top:0;left:0;right:0;z-index:2147483646;display:flex;align-items:center;gap:9px;height:var(--pocket-top-h);box-sizing:border-box;padding:max(0px, env(safe-area-inset-top,0px) - 10px) 14px 0;background:var(--bar-solid);border-bottom:1px solid var(--bar-line);color:var(--bar-ink);font:12px/1.3 -apple-system,BlinkMacSystemFont,"Segoe UI",system-ui,sans-serif}
 /* 标题左边的平台图标：mac 苹果 / win 四格 / 未知显示器。mask + currentColor，
    深浅主题与离线态都自动跟随，不再用首字母方块。 */
-#__pocket_top .av{flex:0 0 auto;align-self:center;width:20px;height:20px;background:currentColor;color:var(--bar-ink);
+#__pocket_top .av{flex:0 0 auto;align-self:center;width:20px;height:20px;margin-top:1px;background:currentColor;color:var(--bar-ink);
   -webkit-mask-repeat:no-repeat;mask-repeat:no-repeat;-webkit-mask-position:center;mask-position:center;
   -webkit-mask-size:contain;mask-size:contain}
 #__pocket_top .av.mac{-webkit-mask-image:url("data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 24 24'%3E%3Cpath fill='black' d='M12.152 6.896c-.948 0-2.415-1.078-3.96-1.04-2.04.027-3.91 1.183-4.961 3.014-2.117 3.675-.546 9.103 1.519 12.09 1.013 1.454 2.208 3.09 3.792 3.039 1.52-.065 2.09-.987 3.935-.987 1.831 0 2.35.987 3.96.948 1.637-.026 2.676-1.48 3.676-2.948 1.156-1.688 1.636-3.325 1.662-3.415-.039-.013-3.182-1.221-3.22-4.857-.026-3.04 2.48-4.494 2.597-4.559-1.429-2.09-3.623-2.324-4.39-2.376-2-.156-3.675 1.09-4.61 1.09zM15.53 3.83c.843-1.012 1.4-2.427 1.245-3.83-1.207.052-2.662.805-3.532 1.818-.78.896-1.454 2.338-1.273 3.714 1.338.104 2.715-.688 3.559-1.701'/%3E%3C/svg%3E");mask-image:url("data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 24 24'%3E%3Cpath fill='black' d='M12.152 6.896c-.948 0-2.415-1.078-3.96-1.04-2.04.027-3.91 1.183-4.961 3.014-2.117 3.675-.546 9.103 1.519 12.09 1.013 1.454 2.208 3.09 3.792 3.039 1.52-.065 2.09-.987 3.935-.987 1.831 0 2.35.987 3.96.948 1.637-.026 2.676-1.48 3.676-2.948 1.156-1.688 1.636-3.325 1.662-3.415-.039-.013-3.182-1.221-3.22-4.857-.026-3.04 2.48-4.494 2.597-4.559-1.429-2.09-3.623-2.324-4.39-2.376-2-.156-3.675 1.09-4.61 1.09zM15.53 3.83c.843-1.012 1.4-2.427 1.245-3.83-1.207.052-2.662.805-3.532 1.818-.78.896-1.454 2.338-1.273 3.714 1.338.104 2.715-.688 3.559-1.701'/%3E%3C/svg%3E")}
@@ -3256,8 +3320,9 @@ html.pd-open body > *{transform:translateX(var(--pd-w))}
 html.pd-open #__pocket_bar,html.pd-open #__pocket_top{width:calc(100% - var(--pd-w));transition:transform .2s ease,width .2s ease;transform:translateX(var(--pd-w))}
 /* 抽屉打开时页面本身不再左右滑，避免 iOS 上跟手势抢（DSH 的横向滚动容器不受影响） */
 html.pd-open,html.pd-open body{overflow-x:hidden}
-.pd-body{flex:1 1 auto;min-height:0;overflow-y:auto;padding:4px 0 12px}
-.pd-m{display:flex;align-items:center;gap:8px;flex-wrap:wrap;padding:12px 14px 6px}
+/* 抽屉本体已经吃过一次安全区，这里只补到「顶栏标题所在的高度」：多补一截就是那条空白 */
+.pd-body{flex:1 1 auto;min-height:0;overflow-y:auto;padding:0 0 12px}
+.pd-m{display:flex;align-items:center;gap:8px;flex-wrap:wrap;padding:6px 14px 6px}
 .pd-m .mt{flex:1 1 auto;min-width:0;overflow:hidden;text-overflow:ellipsis;white-space:nowrap;font:600 13.5px/1.3 var(--pd-serif)}
 /* 线路延迟占满整行、两条各一行：标签贴左、数值贴右，形成两列，扫读时不用来回找 */
 /* 机器图标（远程页抽屉）：与本地页同一套形状，mask + currentColor 跟随深浅主题 */
@@ -3302,13 +3367,28 @@ a.pd-m{color:inherit;text-decoration:none}
 .pd-m.cur .mt{color:var(--bar-clay)}
 .pd-m .dot.off{background:var(--bar-off)}
 /* 抽屉底部两个入口固定贴底：会话列表再长也挤不走 */
-.pd-foot-ver{flex:0 0 auto;display:inline-flex;align-items:center;padding:0 6px;color:var(--bar-dim);font:12px/1.2 var(--pd-mono);text-decoration:none;font-variant-numeric:tabular-nums}
+.pd-foot-ver{flex:0 0 auto;display:inline-flex;align-items:center;padding:0 6px;color:var(--bar-dim);font:12px/1.2 var(--pd-mono);text-decoration:none;font-variant-numeric:tabular-nums;border:0;background:none;-webkit-appearance:none;appearance:none;cursor:pointer;-webkit-tap-highlight-color:transparent}
 .pd-foot-ver:active{color:var(--bar-clay)}
+/* 检查结论就地写在版本号上：主题色说明「已经查过了」，4 秒后自己换回去 */
+.pd-foot-ver.ok{color:var(--bar-clay);font-family:inherit}
 .pd-foot{display:flex;align-items:center;gap:2px;height:calc(40px + env(safe-area-inset-bottom,0px));box-sizing:border-box;padding:0 12px;border-top:1px solid var(--bar-line)}
 .pd-foot-ver{margin-right:auto}
 .pd-foot-btn{width:38px;height:38px;display:flex;align-items:center;justify-content:center;border:0;background:none;padding:0;margin:0;-webkit-appearance:none;appearance:none;font:inherit;border-radius:10px;color:var(--bar-ink);text-decoration:none;-webkit-tap-highlight-color:transparent}
 .pd-foot-btn svg{width:19px;height:19px}
 .pd-foot-btn:active{color:var(--bar-clay)}
+/* 更新弹层：画在远程页自己的 DOM 里，所以不需要 Tauri 的窗口/对话框能力 */
+.pd-sheet{position:fixed;inset:0;z-index:2147483647;display:flex;align-items:flex-end;padding:16px;background:rgba(0,0,0,.32)}
+.pd-sheet-card{width:100%;max-width:420px;margin:0 auto 12px;box-sizing:border-box;padding:16px 16px 12px;border-radius:14px;background:var(--bar-solid);color:var(--bar-ink);border:1px solid var(--bar-line);font:13px/1.55 -apple-system,BlinkMacSystemFont,"Segoe UI",system-ui,sans-serif}
+.pd-sheet-title{font:600 15px/1.4 var(--pd-serif);margin-bottom:6px}
+.pd-sheet-notes{color:var(--bar-dim);font-size:12.5px;white-space:pre-wrap;max-height:40vh;overflow-y:auto;margin-bottom:12px}
+.pd-sheet-actions{display:flex;align-items:center;gap:10px;margin-top:4px}
+.pd-sheet-go{flex:1 1 auto;text-align:center;text-decoration:none;padding:9px 14px;border-radius:9px;background:var(--bar-clay);color:#fff;font:500 13.5px/1.2 inherit}
+.pd-sheet-later{flex:0 0 auto;padding:9px 12px;border:0;background:none;color:var(--bar-dim);font:13px/1.2 inherit;cursor:pointer}
+.pd-sheet-hint{flex:1 1 auto;color:var(--bar-off);font-size:12.5px}
+/* 宿主自己的会话标题与我们注入的顶栏重复：手机上一行只留它的按钮，标题让位。
+   只认手机壳（data-mobile-nav="frame"），桌面版标题栏是它自己的信息架构，不动。 */
+[data-mobile-nav="frame"] [class*="_titleCluster"]{display:none!important}
+[data-mobile-nav="frame"] [class*="_titleRow"]{padding-inline-start:0!important;justify-content:flex-end;gap:0}
 /* 顶栏只在「一整屏看一台机器」时出现：分屏格子、手机横屏、桌面窗口都让位给内容。 */
 html[data-pocket-split="1"] #__pocket_top,html[data-pocket-land="1"] #__pocket_top,html[data-pocket-desktop="1"] #__pocket_top{display:none!important}
 html[data-pocket-split="1"] body,html[data-pocket-land="1"] body,html[data-pocket-desktop="1"] body{padding-top:0!important}
@@ -3340,7 +3420,7 @@ const REMOTE_FACADE_JS: &str = r#"
     + '<div class="pd-foot">'
     // 版本号在远程页只做展示：点它去本地页查更新等于「点了就跳走」，
     // 用户要的是「有没有更新」当场答复，而远程页没有查更新的能力。
-    + '<span class="pd-foot-ver">__APP_VERSION__</span>'
+    + '<button type="button" class="pd-foot-ver" data-pd="update" aria-label="检查更新">__APP_VERSION__</button>'
     + '<button type="button" class="pd-foot-btn" data-pd="refresh" aria-label="刷新" title="刷新">'
     + '<svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" aria-hidden="true">'
     + '<path d="M21 12a9 9 0 1 1-2.64-6.36"/><path d="M21 3.2v5.6h-5.6"/>'
@@ -3364,6 +3444,10 @@ const REMOTE_FACADE_JS: &str = r#"
   // 只有壳有。代价是注入那一刻的快照，不是实时流。
   var LINKS = __LINKS__;
   var SNAPSHOT = __SESSIONS__;
+  // 更新清单由壳取好注进来（清单服务器没有 CORS，页面自己 fetch 会被挡）。
+  // 点版本号是纯本地判断：不跳页、不发请求，结论当场显示。
+  var UPDATE = __UPDATE_INFO__;
+  var VERSION = '__APP_VERSION__';
 
   function text(tag, cls, value) {
     var el = document.createElement(tag);
@@ -3402,6 +3486,8 @@ const REMOTE_FACADE_JS: &str = r#"
   function otherHref(m, sid) {
     if (!m.href) return '';
     if (m.href.indexOf('dshpocket://') === 0) return m.href + '&session=' + encodeURIComponent(sid);
+    // 手机端：壳的入口是本地页，会话 id 用壳认的参数名捎过去。
+    if (m.href.indexOf('pocket_server=') >= 0) return m.href + '&pocket_session=' + encodeURIComponent(sid);
     return m.href;
   }
 
@@ -3423,8 +3509,16 @@ const REMOTE_FACADE_JS: &str = r#"
     return row;
   }
 
-  // 当前正在看的那条会话：地址栏的 session= 就是它，抽屉里给它一层底色。
+  // 当前正在看的那条会话，抽屉里给它一层底色。三个来源按可靠性排：
+  //   ① 壳打开会话时写的 window.__pocketCurrentSession（走 eval，地址栏不会有 session=）
+  //   ② 地址栏的 session=（从抽屉点别的电脑的会话时会带上）
+  //   ③ 宿主自己标成当前行的那条（用户直接在 DSH 侧栏里换会话）
   function currentSessionId() {
+    // 宿主标出的当前行最可信（用户直接在 DSH 侧栏换会话时它会立刻变），
+    // 它没有标记时才用壳写的值，最后才看地址栏。
+    var marked = document.querySelector('[data-session-id][aria-current="true"],[data-session-id][aria-selected="true"],[data-session-id].active');
+    if (marked) return marked.getAttribute('data-session-id') || '';
+    if (window.__pocketCurrentSession) return String(window.__pocketCurrentSession);
     var q = String(location.search || '').replace(/^\?/, '');
     var parts = q ? q.split('&') : [];
     for (var i = 0; i < parts.length; i++) {
@@ -3444,6 +3538,8 @@ const REMOTE_FACADE_JS: &str = r#"
     row.appendChild(text('span', 'm', rel(s.updatedAt)));
     row.addEventListener('click', function () {
       if (m.cur) { openSession(s.id); return; }
+      // 这台电脑现在不通：没有可点的地址，点了也只会跳到打不通的地方
+      //（或落到别人家的密码页）。保持不动，让抽屉里的原因说话。
       var href = otherHref(m, s.id);
       if (href) { closeDrawer(); location.href = href; }
     });
@@ -3466,13 +3562,14 @@ const REMOTE_FACADE_JS: &str = r#"
       var group = text('div', 'pd-g' + (m.online ? ' on' : ''));
       // 机器行：当前这台点了只收抽屉；别的电脑整行可点（切换线路/换机器）。
       var head;
+      var offline = !m.href;
       if (!m.cur && m.href) {
         head = document.createElement('a');
         head.className = 'pd-m';
         head.href = m.href;
         head.addEventListener('click', function () { closeDrawer(); });
       } else {
-        head = text('div', 'pd-m' + (m.cur ? ' cur' : ''));
+        head = text('div', 'pd-m' + (m.cur ? ' cur' : '') + (offline ? ' off' : ''));
       }
       head.appendChild(text('span', 'pf ' + platformClass(m.platform)));
       head.appendChild(text('span', 'mt', m.name || m.id || ''));
@@ -3568,9 +3665,84 @@ const REMOTE_FACADE_JS: &str = r#"
   drawer.addEventListener('click', function (ev) {
     var hit = ev.target && ev.target.closest ? ev.target.closest('[data-pd]') : null;
     if (!hit) return;
-    if (hit.getAttribute('data-pd') === 'refresh') { loadedAt = 0; loadSessions(); }
-    else closeDrawer();
+    var kind = hit.getAttribute('data-pd');
+    if (kind === 'refresh') { loadedAt = 0; loadSessions(); return; }
+    if (kind === 'update') { checkUpdate(); return; }
+    closeDrawer();
   });
+
+  // ---------- 检查更新：就地出结论，不离开这一页 ----------
+  // 版本号比较按点分段，避免 "0.3.9" > "0.3.10" 这种字符串比较的错。
+  function cmpVersion(a, b) {
+    var pa = String(a || '').split('.');
+    var pb = String(b || '').split('.');
+    for (var i = 0; i < Math.max(pa.length, pb.length); i++) {
+      var x = parseInt(pa[i] || '0', 10) || 0;
+      var y = parseInt(pb[i] || '0', 10) || 0;
+      if (x !== y) return x > y ? 1 : -1;
+    }
+    return 0;
+  }
+
+  function pickFile(info) {
+    var files = info && info.files && typeof info.files === 'object' ? info.files : {};
+    var want = /Android/i.test(navigator.userAgent) ? 'android'
+      : /Win/i.test(navigator.userAgent) ? 'windows'
+      : /Macintosh|Mac OS X/i.test(navigator.userAgent) ? 'macos' : '';
+    return (want && files[want]) || null;
+  }
+
+  // 结论写在版本号原地（主题色），4 秒后换回版本号：用户点的就是它，答案也该在它身上。
+  var verTimer = 0;
+  function flashVer(msg) {
+    var btn = drawer.querySelector('.pd-foot-ver');
+    if (!btn) return;
+    if (!btn.getAttribute('data-label')) btn.setAttribute('data-label', VERSION);
+    btn.textContent = msg;
+    btn.classList.add('ok');
+    if (verTimer) clearTimeout(verTimer);
+    verTimer = setTimeout(function () {
+      verTimer = 0;
+      btn.textContent = btn.getAttribute('data-label') || VERSION;
+      btn.classList.remove('ok');
+    }, 4000);
+  }
+
+  function showUpdate(info) {
+    var old = document.getElementById('__pocket_update_sheet');
+    if (old) old.remove();
+    var file = pickFile(info);
+    var sheet = text('div', 'pd-sheet');
+    sheet.id = '__pocket_update_sheet';
+    var card = text('div', 'pd-sheet-card');
+    card.appendChild(text('div', 'pd-sheet-title', '发现新版本 ' + String(info.version)));
+    if (info.notes) card.appendChild(text('div', 'pd-sheet-notes', String(info.notes)));
+    var row = text('div', 'pd-sheet-actions');
+    if (file && file.url) {
+      var go = text('a', 'pd-sheet-go', '下载并安装');
+      // 直链走系统下载器：Android 上会拉起「安装」界面，桌面上是浏览器下载。
+      go.href = String(file.url);
+      go.target = '_blank';
+      go.rel = 'noreferrer';
+      row.appendChild(go);
+    } else {
+      row.appendChild(text('div', 'pd-sheet-hint', '清单里没有这一端的安装包'));
+    }
+    var later = text('button', 'pd-sheet-later', '稍后');
+    later.type = 'button';
+    later.addEventListener('click', function () { sheet.remove(); });
+    row.appendChild(later);
+    card.appendChild(row);
+    sheet.appendChild(card);
+    sheet.addEventListener('click', function (ev) { if (ev.target === sheet) sheet.remove(); });
+    document.documentElement.appendChild(sheet);
+  }
+
+  function checkUpdate() {
+    if (!UPDATE || !UPDATE.version) { flashVer('还没配更新服务器'); return; }
+    if (cmpVersion(UPDATE.version, VERSION) <= 0) { flashVer('已是最新版本'); return; }
+    showUpdate(UPDATE);
+  }
 
   // 抽屉手势的起手区是「左半屏」，不再只认最左那一条：
   // Android 的系统返回手势只占屏幕最左约 24dp，手指落在那条之外，事件就完整归页面，
@@ -3743,6 +3915,7 @@ pub fn run() {
                 }
                 spawn_watcher(app.handle().clone(), shared.clone());
                 spawn_sessions_sync(app.handle().clone(), shared.clone());
+                spawn_update_check(shared.clone());
                 // 窗口是 visible:false 起的（避免白闪），正常由前端 ready 后调 show_main。
                 // 前端脚本一旦崩了没人调，窗口就永远不出现 —— 兜底 4 秒后强制显示。
                 let handle = app.handle().clone();

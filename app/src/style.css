@@ -518,9 +518,14 @@ body.drawer-open .page { transform: translateX(var(--drawer-w)); }
      比 space-between 更稳——三颗子项均分会让图标浮到中间 */
   justify-content: flex-start;
 }
+/* 左边一组成组：版本号 + 检查结论。用容器吃下 margin-right:auto，
+   结论出现/消失都不会把右边两颗图标挤动。 */
+.drawer-foot-left { display: flex; align-items: center; gap: 6px; margin-right: auto; min-width: 0; }
+/* 检查更新的结论：主题色，写在版本号旁边，4 秒后自己消失 */
+.drawer-foot-note { color: var(--clay-deep); font: 12px/1.2 var(--sans); white-space: nowrap; }
+.drawer-foot-note.bad { color: var(--off); }
 /* 版本号兼「检查更新」入口：平时是一行淡字，有更新时由脚本加上 .has 变陶土色。 */
 .drawer-foot-ver {
-  margin-right: auto;
   border: 0; background: none; padding: 0 6px;
   -webkit-appearance: none; appearance: none; box-shadow: none;
   color: var(--faint); font: 12px/1.2 var(--mono); font-variant-numeric: tabular-nums;

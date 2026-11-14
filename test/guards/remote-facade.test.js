@@ -125,7 +125,7 @@ test('顶栏标题跟着会话标题走，机器名退成头像提示', () => {
   assert.match(rust, /--pocket-top-h:calc\(44px/, '标题行高度按 44px 基准，安全区只补 env()');
 });
 
-test('远程页抽屉底部：版本号在左、齿轮在右，版本号只展示不跳转', () => {
+test('远程页抽屉底部：版本号在左、齿轮在右，点版本号就地出结论', () => {
   const js = cssBlock('REMOTE_FACADE_JS');
   const css = cssBlock('REMOTE_FACADE_CSS');
   const verAt = js.indexOf('pd-foot-ver');
@@ -133,10 +133,14 @@ test('远程页抽屉底部：版本号在左、齿轮在右，版本号只展�
   assert.ok(verAt > 0, '底部要有版本号');
   assert.ok(setAt > verAt, '齿轮排在版本号右边');
   assert.match(js, /__APP_VERSION__/, '版本号由壳填（远程页不知道 App 版本）');
-  // 远程页没有查更新的能力，点它只会「跳走」。用户要的是当场答复，
-  // 所以远程页的版本号是纯文本，查更新只在本地抽屉里做。
+  // 点版本号要当场给结论（用户 2026-11-14 明确要求）：没有更新时在版本号原地
+  // 用主题色写「已是最新版本」，有更新时在当前页弹更新层——都不许跳走。
   assert.doesNotMatch(js, /pd-foot-ver[^>]*href=/, '远程页版本号不许带跳转链接');
-  assert.match(js, /<span class="pd-foot-ver">__APP_VERSION__<\/span>/, '版本号用 span 展示');
+  assert.match(js, /<button type="button" class="pd-foot-ver" data-pd="update"/, '版本号是可点的按钮');
+  assert.match(js, /var UPDATE = __UPDATE_INFO__/, '更新清单由壳注入（清单服务器没有 CORS）');
+  assert.match(js, /flashVer\('已是最新版本'\)/, '没有更新时就地写结论');
+  assert.match(js, /function showUpdate\(info\)/, '有更新时在当前页弹更新层');
+  assert.match(css, /\.pd-foot-ver\.ok\{color:var\(--bar-clay\)/, '结论用主题色');
   assert.match(css, /\.pd-foot-ver\s*\{[^}]*margin-right:\s*auto/, '版本号靠左、图标成组靠右');
 });
 
@@ -146,9 +150,28 @@ test('手机立面：底栏无竖分割线、抽屉底栏与底栏同高、抽�
   // 抽屉底栏与页面底栏同高，两处并排才是一条线：用固定高度而不是 padding 撑。
   assert.match(rust, /\.pd-foot\{[^}]*height:calc\(40px \+ env\(safe-area-inset-bottom,0px\)\)/, '抽屉底栏高度对齐底栏');
   // 抽屉本体已经留过顶部安全区，内容区再叠一份就是一大片空白。
-  assert.match(rust, /\.pd-body\{[^}]*padding:4px 0 12px\}/, '抽屉内容区不再叠安全区');
+  assert.match(rust, /\.pd-body\{[^}]*padding:0 0 12px\}/, '抽屉内容区不再留多余空白');
   assert.doesNotMatch(rust, /\.pd-body\{[^}]*env\(safe-area-inset-top/, '抽屉内容区不得再叠顶部安全区');
   // <button> 自带灰底与描边，底栏按钮要清干净，只留图形。
   assert.match(rust, /\.pd-foot-btn\{[^}]*-webkit-appearance:none/, '底栏按钮要清掉浏览器默认外观');
   assert.match(rust, /\.pd-foot-btn\{[^}]*border:0;background:none/, '底栏按钮无边框无底色');
+});
+
+test('宿主标题让位、当前会话高亮、离线机器不乱跳', () => {
+  const js = cssBlock('REMOTE_FACADE_JS');
+  const css = cssBlock('REMOTE_FACADE_CSS');
+  // 我们已经有顶栏标题，宿主那一行标题重复；只留它的按钮，把横向空间还给按钮组。
+  assert.match(css, /\[data-mobile-nav="frame"\] \[class\*="_titleCluster"\]\{display:none!important\}/, '宿主会话标题要隐藏');
+  assert.match(css, /\[data-mobile-nav="frame"\] \[class\*="_titleRow"\]\{[^}]*justify-content:flex-end/, '标题行让给右侧按钮组');
+  // 壳打开会话走 eval，地址栏没有 session=，只按查询串判断就永远高亮不到。
+  assert.match(rust, /window\.__pocketCurrentSession = id/, '壳打开会话时要记下当前这条');
+  assert.match(js, /if \(window\.__pocketCurrentSession\) return String\(window\.__pocketCurrentSession\)/, '高亮要认壳记的这条');
+  assert.match(js, /data-session-id\]\[aria-current="true"\]/, '也要认宿主标出的当前行');
+  assert.match(js, /'pd-s' \+ \(m\.cur && s\.id === currentSessionId\(\) \? ' cur' : ''\)/, '当前会话要有选中态');
+  // 手机端切机器必须走壳：远程页自己 location.href 过去，就绕过了壳的线路/PIN 判断，
+  // 一条过期线路的 PIN 敲下去就是「要输密码」，跳到密码页后还回不来。
+  assert.match(rust, /\{APP_PAGE\}\?pocket_view=session&pocket_server=\{\}/, '手机端 link 指向本地页的切换入口');
+  assert.doesNotMatch(rust, /else if !used\.is_empty\(\) \{\s*entry_url\(s, used\)/, '不再直接把别的机器地址当链接');
+  assert.match(js, /m\.href\.indexOf\('pocket_server='\) >= 0/, '会话 id 用壳认的参数名捎过去');
+  assert.match(js, /var offline = !m\.href;/, '机器不可点时要能在样式上标出来');
 });

@@ -191,7 +191,7 @@ test('自动续会话只认「这台设备真看过」的那条，不同步别�
 
   const boot = main.slice(main.indexOf('seedViewers();'), main.indexOf('// Rust 侧后台轮询会推线路状态'));
   assert.match(boot, /const viewed = lastViewed\(\);/, '启动时从观看记录里取一条');
-  assert.match(boot, /if \(viewed && startView === 'session' && !bootView\)/, '有记录、且落在会话页时才排自动续会话');
+  assert.match(boot, /if \(viewed && startView === 'session' && !bootView && !bootServer\)/, '有记录、且落在会话页时才排自动续会话');
   assert.match(boot, /autoResumeTimer = setTimeout/, '仍然延时一拍，留给用户先点设置或抽屉');
 });
 
@@ -208,7 +208,7 @@ test('远程页点「设置」必须回到本地设置页，不能被弹回会�
   // 本地页一落地就切设置页，并且在 bootView 存在时不再自动续会话
   assert.match(main, /new URLSearchParams\(location\.search\)\.get\('pocket_view'\)/, '本地页要读 pocket_view');
   assert.match(main, /if \(startView !== 'session'\) cancelAutoResume\(\);/, '落到设置页就取消自动续会话');
-  assert.match(main, /if \(viewed && startView === 'session' && !bootView\)/, '不在会话页（或带 pocket_view）时不排自动续会话');
+  assert.match(main, /if \(viewed && startView === 'session' && !bootView && !bootServer\)/, '不在会话页（或带 pocket_view）时不排自动续会话');
 });
 
 test('启动落哪一屏：壳的跳转参数 > 上次退出时的屏 > 会话页', () => {
@@ -217,7 +217,7 @@ test('启动落哪一屏：壳的跳转参数 > 上次退出时的屏 > 会话�
   assert.match(js, /const savedView = \(\(\) => \{ try \{ return localStorage\.getItem\(VIEW_KEY\)/, '启动读回上次那一屏');
   assert.match(js, /savedView === 'settings' \? 'settings' : 'session'/, '上次停在设置页就回设置页');
   assert.match(js, /if \(startView !== 'session'\) cancelAutoResume\(\)/, '停在设置页时不许自动续会话');
-  assert.match(js, /if \(viewed && startView === 'session' && !bootView\)/, '只有会话页才自动续上次会话');
+  assert.match(js, /if \(viewed && startView === 'session' && !bootView && !bootServer\)/, '只有会话页才自动续上次会话');
 });
 
 test('抽屉底部：版本号在左当检查更新入口，设置齿轮在右', () => {
@@ -229,13 +229,16 @@ test('抽屉底部：版本号在左当检查更新入口，设置齿轮在右',
   const setAt = foot.indexOf('id="drawerSettings"');
   assert.ok(verAt > 0, '抽屉底部要有版本号');
   assert.ok(setAt > verAt, '设置齿轮排在版本号右边');
-  assert.match(css, /\.drawer-foot-ver\s*\{[^}]*margin-right:\s*auto/, '版本号靠左、图标成组靠右');
+  assert.match(css, /\.drawer-foot-left\s*\{[^}]*margin-right:\s*auto/, '左边一组成组、图标成组靠右');
   assert.match(css, /\.drawer-foot-ver\s*\{[^}]*font:[^;]*mono/, '版本号用等宽字体，数字不抖');
   assert.match(js, /const foot = \$\('#footVer'\)/, '版本号要接上点击');
   // 点版本号当场给结论（检查中… → 已是最新 / 暂无安装包），不再只往设置页写一行看不见的提示。
   assert.match(js, /foot\.onclick = async \(ev\) => \{/, '点版本号就是查更新');
-  assert.match(js, /foot\.textContent = '检查中…'/, '查询期间要有进行中的反馈');
-  assert.match(js, /已是最新/, '查完要告诉用户结果');
+  // 结论写在版本号旁边（#footVerNote），版本号本身不动：改成结论再换回来像闪一下。
+  assert.match(js, /showVerNote\('检查中…'\)/, '查询期间要有进行中的反馈');
+  assert.match(js, /已是最新版本/, '查完要告诉用户结果');
+  assert.match(html, /id="footVerNote"/, '结论要有自己的位置（在版本号旁边）');
+  assert.match(css, /\.drawer-foot-note\s*\{[^}]*var\(--clay-deep\)/, '结论用主题色');
 });
 
 test('启动路径上用到的辅助函数必须是模块级，不能缩在别的函数里', () => {
@@ -251,4 +254,16 @@ test('点版本号：手动检查会清掉「稍后提醒」并当场弹更新�
   assert.match(main, /dismissed\.clear\(\)/, '手动检查前清掉「稍后提醒」');
   assert.match(main, /await checkUpdate\(true\)/, '版本号点击要按手动检查走');
   assert.doesNotMatch(main, /foot\.onclick[\s\S]{0,400}checkUpdate\(false\)/, '版本号点击不能再用静默检查');
+});
+
+test('远程页点别的电脑的会话：走壳切换，不自己导航', () => {
+  const js = read('app/src/main.js');
+  // 远程页把「去哪台、看哪条」交给本地页，由壳 connect（验 PIN、必要时换线）再打开。
+  assert.match(js, /bootParams\.get\('pocket_server'\)/, '本地页要收下发来的机器');
+  assert.match(js, /bootParams\.get\('pocket_session'\)/, '本地页要收下发来的会话');
+  assert.match(js, /const target = servers\.find\(\(s\) => s\.id === bootServer\)/, '按 id 找回那台电脑');
+  assert.match(js, /await connect\(target\)/, '先让壳连上（会验 PIN、会换线）');
+  assert.match(js, /invoke\('open_session', \{ id: target\.id, sessionId: bootSession \}\)/, '再打开那条会话');
+  assert.match(js, /history\.replaceState\(null, '', location\.pathname\)/, '参数用完要从地址栏抹掉');
+  assert.match(js, /!bootServer/, '带着机器参数时不要同时自动续上次的会话');
 });

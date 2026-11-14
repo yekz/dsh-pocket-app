@@ -1085,11 +1085,27 @@ async function showVersion() {
     foot.textContent = v;
     // 点版本号当场给结论：以前只在页脚写一行「已是最新版本」，那行在设置页里，
     // 从会话页抽屉点的人根本看不到，体感就是「点了没反应」。
+    // 结论写在版本号**旁边**（主题色），版本号本身不动：用户点的是它，
+    // 把它自己改成结论再换回来，会出现「闪一下又变回去」的错觉。
+    const verNote = $('#footVerNote');
+    let verNoteTimer = 0;
+    const showVerNote = (msg, bad = false) => {
+      if (!verNote) return;
+      verNote.textContent = msg;
+      verNote.hidden = false;
+      verNote.classList.toggle('bad', bad);
+      if (verNoteTimer) clearTimeout(verNoteTimer);
+      verNoteTimer = setTimeout(() => {
+        verNoteTimer = 0;
+        verNote.hidden = true;
+        verNote.classList.remove('bad');
+      }, 4000);
+    };
     foot.onclick = async (ev) => {
       ev.preventDefault();
       if (foot.dataset.busy === '1') return;
       foot.dataset.busy = '1';
-      foot.textContent = '检查中…';
+      showVerNote('检查中…');
       let verdict = '最新';
       let tone = 'ok';
       try {
@@ -1106,13 +1122,9 @@ async function showVersion() {
       } finally {
         foot.dataset.busy = '';
       }
-      if (verdict) {
-        foot.textContent = verdict;
-        foot.classList.toggle('bad', tone === 'bad');
-      } else {
-        foot.textContent = v;
-      }
-      setTimeout(() => { foot.textContent = v; foot.classList.remove('bad'); }, 2600);
+      // 有更新时 checkUpdate 会自己弹更新窗口，这里不再补一句结论。
+      if (verdict) showVerNote(verdict === '已是最新' ? '已是最新版本' : verdict, tone === 'bad');
+      else if (verNote) verNote.hidden = true;
     };
   }
 
@@ -1239,12 +1251,40 @@ if (startView !== 'session') cancelAutoResume();
 if (bootView === 'update') {
   setTimeout(() => { void checkUpdate(true); }, 400);
 }
+// 远程页抽屉里点了「别的电脑的会话」：手机只有一个 webview，远程页不能自己
+// `location.href` 跳过去——那样既绕过了壳的线路选择，又可能拿着一条过期线路的
+// PIN 去敲门（浏览器里就是「要输密码 / 尝试次数过多」，而且跳到密码页后就回不来了）。
+// 所以远程页只把「去哪台、看哪条」交给本地页，由壳 `connect`（会验 PIN、会换线）
+// 再打开那条会话。
+const bootParams = new URLSearchParams(location.search);
+const bootServer = bootParams.get('pocket_server');
+const bootSession = bootParams.get('pocket_session');
+if (bootServer) {
+  // 参数用过就从地址栏抹掉：刷新页面不该再跳一次。
+  try { history.replaceState(null, '', location.pathname); } catch {}
+  void (async () => {
+    await refresh();
+    const target = servers.find((s) => s.id === bootServer);
+    if (!target) { showView('session'); setNote('那台电脑已经不在地址簿里了', true); return; }
+    cancelAutoResume();
+    showView('session');
+    await connect(target);
+    if (bootSession) {
+      rememberLast({ serverId: target.id, sessionId: bootSession });
+      noteViewed(target.id, bootSession);
+      try { await invoke('open_session', { id: target.id, sessionId: bootSession }); } catch (err) {
+        setNote(`打不开那条会话：${err}`, true);
+      }
+    }
+  })();
+}
+
 // 先补记旧版本留下的 lastSession，再判断「这台设备看过什么」
 seedViewers();
 const viewed = lastViewed();
 const resumeBtn = $('#sessionResume');
 if (resumeBtn) resumeBtn.hidden = !viewed;
-if (viewed && startView === 'session' && !bootView) {
+if (viewed && startView === 'session' && !bootView && !bootServer) {
   // 等一拍再连：冷启动时用户往往第一下就去点「设置」或抽屉，
   // 那一拍里被取消掉，就不会出现「刚进设置页又被顶回会话」。
   autoResumeTimer = setTimeout(() => {
@@ -1329,3 +1369,6 @@ invoke('show_main').catch(() => {});
 // 自动检查更新：改前传的是 10 分钟，配合 visibilitychange 实测能到 200+ 次/天。
 // 现在交给 update.js 的默认 6 小时（前台恢复时最多再补一次，见 startAutoCheck）。
 void startAutoCheck();
+// 打开 App 就查一次更新：以前只在 6 小时轮询里查，用户装完新版后要等很久
+// 才会看到「有新版本」。延后 1.5 秒让首屏先画完，查到了才弹窗，不打扰启动。
+setTimeout(() => { void checkUpdate(false); }, 1500);
