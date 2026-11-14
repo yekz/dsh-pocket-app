@@ -60,6 +60,10 @@ const SPLIT_GAP: f64 = 10.0;
 /// 拖动时每格的最小宽度（逻辑像素），除以窗口宽得到归一化最小占比。
 #[cfg(desktop)]
 const SPLIT_MIN_CELL_PX: f64 = 120.0;
+/// 会话全览最多铺几格。每格是一个完整 WebView（80–200 MB 常驻），
+/// 12 格已经很吃内存；再多的进行中会话等下一轮同步（关掉几格后）再补。
+#[cfg(desktop)]
+const OVERVIEW_MAX: usize = 12;
 /// 自动回切需要连续几次探测结果一致才动手（防抖）。
 /// 改之前一次探测抖动就整页 navigate，内网时通时不通时会每 10 秒重载一次。
 const SWITCH_STREAK: u32 = 2;
@@ -1083,6 +1087,8 @@ fn spawn_sessions_sync(app: AppHandle, shared: Shared) {
             if !paused {
                 let payload = collect_sessions(&shared);
                 shared.lock().unwrap().sessions_snapshot = payload.clone();
+                #[cfg(desktop)]
+                sync_overview(&app, &shared, &payload);
                 let text = payload.to_string();
                 if text != last {
                     last = text;
@@ -1374,6 +1380,49 @@ fn running_cells(payload: &serde_json::Value) -> Vec<OverviewCell> {
     out
 }
 
+/// 规划一轮同步后的全览格子：保留 current（含已结束的），把快照里新出现的 running 追加，
+/// 跳过用户手动关掉的，最多 max 格。只加不删，同步天然幂等。
+fn plan_overview_cells(
+    current: &[OverviewCell],
+    payload: &serde_json::Value,
+    closed: &[String],
+    max: usize,
+) -> Vec<OverviewCell> {
+    if max == 0 {
+        return Vec::new();
+    }
+    let mut out: Vec<OverviewCell> = current
+        .iter()
+        .filter(|c| !closed.iter().any(|key| key == &pending_key(c)))
+        .cloned()
+        .collect();
+    for cell in running_cells(payload) {
+        if out.len() >= max {
+            break;
+        }
+        if closed.iter().any(|key| key == &pending_key(&cell)) {
+            continue;
+        }
+        // 身份只看「机器 + 线路 + 会话」：标题会在快照间变（改名），不能因此造出第二格。
+        let key = pending_key(&cell);
+        if !out.iter().any(|c| pending_key(c) == key) {
+            out.push(cell);
+        }
+    }
+    out.truncate(max);
+    out
+}
+
+/// 全览格底栏的关闭按钮：只有这个会话已不在 running 集合里才允许关。
+///
+/// 关掉仍在进行中的会话没有意义——下一轮同步会按「新出现的 running」把它补回来，
+/// 用户会看到格子闪一下又回来。会话结束了才给关，关了才记进 overview_closed。
+fn can_close_cell(cell: &OverviewCell, payload: &serde_json::Value) -> bool {
+    !running_cells(payload).iter().any(|c| {
+        c.server_id == cell.server_id && c.channel == cell.channel && c.session_id == cell.session_id
+    })
+}
+
 /// 把每台电脑的页面（子 webview）对齐到主窗口当前尺寸（上游 56d8e96）。
 ///
 /// 子 webview 是**原生**控件，位置和大小在建的时候写死（见 connect_to 里的 add_child），
@@ -1450,9 +1499,9 @@ fn touch_view_lru(app: &AppHandle, shared: &Shared, label: &str) {
         let mut st = shared.lock().unwrap();
         st.view_lru.retain(|l| l != label);
         st.view_lru.push(label.to_string());
-        // 分屏期间「存活上限」由分屏自己说了算：这些页面正在同一屏里并排显示，
+        // 分屏/全览期间「存活上限」由它们自己说了算：这些页面正在同一屏里并排显示，
         // 按单屏的 2 个上限淘汰会直接把用户眼前的一格关掉。
-        if !st.split.is_empty() {
+        if !st.split.is_empty() || !st.overview.is_empty() {
             return;
         }
         if st.view_lru.len() <= MAX_POCKET_VIEWS {
@@ -1579,12 +1628,19 @@ fn grid_shape(n: usize) -> (usize, usize) {
     (cols, rows)
 }
 
-/// 把窗口切成 `n` 个网格格子；格子之间各让出 `gap/2` 的缝给分割条。
+/// 把窗口切成 `n` 个网格格子；列宽由 `edges`（归一化，cols-1 条）决定，行高等分。
 ///
 /// 与 [`split_bounds`] 的两点不同：这里按行列二维切，且对非有限的宽高先兜底成
 /// 1px——窗口最小化时 `inner_size` 可能给 0/NaN，原生 `set_size` 收到 NaN 会炸。
+/// 坏边界（长度不对 / 不递增 / 非有限）由 [`effective_split_edges`] 回落等分。
 #[cfg(any(desktop, test))]
-fn grid_bounds(width: f64, height: f64, n: usize, gap: f64) -> Vec<(f64, f64, f64, f64)> {
+fn grid_bounds_with_edges(
+    width: f64,
+    height: f64,
+    n: usize,
+    edges: &[f64],
+    gap: f64,
+) -> Vec<(f64, f64, f64, f64)> {
     if n == 0 {
         return Vec::new();
     }
@@ -1593,15 +1649,19 @@ fn grid_bounds(width: f64, height: f64, n: usize, gap: f64) -> Vec<(f64, f64, f6
     let gap = if gap.is_finite() && gap >= 0.0 { gap } else { 0.0 };
     let half = gap / 2.0;
     let (cols, rows) = grid_shape(n);
-    let col_w = w / cols as f64;
+    let norm = effective_split_edges(edges, cols);
+    let mut marks = Vec::with_capacity(cols + 1);
+    marks.push(0.0);
+    marks.extend(norm.iter().map(|e| e * w));
+    marks.push(w);
     let row_h = h / rows as f64;
     (0..n)
         .map(|i| {
             let col = i % cols;
             let row = i / cols;
-            let x0 = col as f64 * col_w;
+            let x0 = marks[col];
+            let x1 = marks[col + 1];
             let y0 = row as f64 * row_h;
-            let x1 = (col + 1) as f64 * col_w;
             let y1 = (row + 1) as f64 * row_h;
             let left_pad = if col == 0 { 0.0 } else { half };
             let right_pad = if col + 1 == cols { 0.0 } else { half };
@@ -1614,6 +1674,14 @@ fn grid_bounds(width: f64, height: f64, n: usize, gap: f64) -> Vec<(f64, f64, f6
             (x, y, cw, ch)
         })
         .collect()
+}
+
+/// 等分列的便捷版：测试与「边界全部失效」时用它。
+#[cfg(any(desktop, test))]
+#[allow(dead_code)]
+fn grid_bounds(width: f64, height: f64, n: usize, gap: f64) -> Vec<(f64, f64, f64, f64)> {
+    let (cols, _) = grid_shape(n);
+    grid_bounds_with_edges(width, height, n, &normalize_edges(cols), gap)
 }
 
 /// 窗口尺寸变化时重排，并把最新布局广播给前端重画分割条。
@@ -1643,6 +1711,357 @@ fn split_layout_payload(labels: &[String], edges: &[f64]) -> serde_json::Value {
         "minCell": SPLIT_MIN_CELL_PX
     })
 }
+
+/// 全览布局载荷：比横排分屏多带 cols/rows，前端据此把列分割条按列重画。
+/// edges 是「列」边界（cols-1 条），不是格子数减一；坏数据回落等分。
+#[cfg(desktop)]
+fn overview_layout_payload(labels: &[String], edges: &[f64]) -> serde_json::Value {
+    let (cols, rows) = grid_shape(labels.len());
+    serde_json::json!({
+        "labels": labels,
+        "edges": effective_split_edges(edges, cols),
+        "gap": SPLIT_GAP,
+        "minCell": SPLIT_MIN_CELL_PX,
+        "cols": cols,
+        "rows": rows
+    })
+}
+
+// ---------- 会话全览（每个进行中会话一格） ----------
+
+/// 全览格子的 webview label 列表（行优先，与 st.overview 一致）。
+#[cfg(desktop)]
+fn overview_labels(cells: &[OverviewCell]) -> Vec<String> {
+    cells.iter().map(pending_key).collect()
+}
+
+/// 每轮同步刷新「关闭分区」按钮的可用态：只有会话结束才亮。
+/// 前端钩子还没挂上时这段调用是安全的空操作（if(f) 守卫）。
+#[cfg(desktop)]
+fn set_cell_closable_js(closable: bool) -> String {
+    format!(
+        ";(function(){{var f=window.__pocketSetCellClosable;if(f)try{{f({});}}catch(e){{}}}})();",
+        closable
+    )
+}
+
+/// 给全览格按网格摆位：edges 是列边界（cols-1 条），行高等分。
+#[cfg(desktop)]
+fn set_grid_bounds(app: &AppHandle, labels: &[String], edges: &[f64]) -> Result<(), String> {
+    if labels.is_empty() {
+        return Ok(());
+    }
+    let window = app
+        .get_window("main")
+        .or_else(|| app.windows().values().next().cloned());
+    let Some(window) = window else { return Ok(()) };
+    let scale = window.scale_factor().unwrap_or(1.0);
+    let size = window
+        .inner_size()
+        .map(|s| s.to_logical::<f64>(scale))
+        .unwrap_or(LogicalSize::new(1024.0, 768.0));
+    let (cols, _) = grid_shape(labels.len());
+    let edges = effective_split_edges(edges, cols);
+    let cells = grid_bounds_with_edges(size.width, size.height, labels.len(), &edges, SPLIT_GAP);
+    for (label, (x, y, w, h)) in labels.iter().zip(cells) {
+        if let Some(view) = app.get_webview(label) {
+            let _ = view.set_position(LogicalPosition::new(x, y));
+            let _ = view.set_size(LogicalSize::new(w, h));
+            let _ = view.show();
+        }
+    }
+    Ok(())
+}
+
+/// 重排全览并把最新布局广播给前端重画列分割条。
+#[cfg(desktop)]
+fn relayout_overview(app: &AppHandle, shared: &Shared) -> Result<(), String> {
+    let (labels, edges) = {
+        let st = shared.lock().unwrap();
+        (overview_labels(&st.overview), st.overview_edges.clone())
+    };
+    if labels.is_empty() {
+        return Ok(());
+    }
+    let (cols, _) = grid_shape(labels.len());
+    let edges = effective_split_edges(&edges, cols);
+    set_grid_bounds(app, &labels, &edges)?;
+    let _ = app.emit("pocket://overview-layout", overview_layout_payload(&labels, &edges));
+    Ok(())
+}
+
+/// 广播全览的格子表与布局（进入 / 加格 / 关格 / 退出都走它）。
+#[cfg(desktop)]
+fn emit_overview(app: &AppHandle, shared: &Shared) {
+    let (labels, edges) = {
+        let st = shared.lock().unwrap();
+        (overview_labels(&st.overview), st.overview_edges.clone())
+    };
+    let (cols, _) = grid_shape(labels.len());
+    let edges = effective_split_edges(&edges, cols);
+    let _ = app.emit("pocket://overview", serde_json::json!({ "labels": labels }));
+    let _ = app.emit("pocket://overview-layout", overview_layout_payload(&labels, &edges));
+}
+
+/// 新建（或复用）一个会话格：排队待办 + 起一个带自定义 label 的 webview。
+#[cfg(desktop)]
+fn open_overview_cell(app: &AppHandle, shared: &Shared, cell: &OverviewCell) {
+    let label = pending_key(cell);
+    if let Some(view) = app.get_webview(&label) {
+        let _ = view.show();
+        return;
+    }
+    let url = shared
+        .lock()
+        .unwrap()
+        .servers
+        .iter()
+        .find(|s| s.id == cell.server_id)
+        .and_then(|s| entry_url(s, &cell.channel));
+    let Some(url) = url else { return };
+    // 页面加载完要直接打开这个会话；on_page_load 按 label 只消费自己那条。
+    shared
+        .lock()
+        .unwrap()
+        .pending_sessions
+        .insert(label.clone(), cell.session_id.clone());
+    if let Err(e) = open_view_labeled(app, shared, &label, &cell.server_id, &cell.channel, &url) {
+        eprintln!("打开全览格失败：{e}");
+    }
+}
+
+/// 进入会话全览：按当前快照把进行中的会话铺成自动网格。
+#[cfg(desktop)]
+fn enter_overview(app: &AppHandle, shared: &Shared) -> Result<Vec<String>, String> {
+    exit_split(app, shared);
+    let payload = collect_sessions(shared);
+    let cells = {
+        let mut st = shared.lock().unwrap();
+        st.sessions_snapshot = payload.clone();
+        st.overview_closed.clear();
+        plan_overview_cells(&[], &payload, &[], OVERVIEW_MAX)
+    };
+    if cells.is_empty() {
+        return Err("现在没有进行中的会话".to_string());
+    }
+    let (cols, _) = grid_shape(cells.len());
+    {
+        let mut st = shared.lock().unwrap();
+        st.overview = cells.clone();
+        st.overview_edges = normalize_edges(cols);
+    }
+    hide_views(app);
+    for cell in &cells {
+        open_overview_cell(app, shared, cell);
+    }
+    if let Err(e) = relayout_overview(app, shared) {
+        eprintln!("全览重排失败：{e}");
+    }
+    emit_overview(app, shared);
+    refresh_bars(app, shared);
+    Ok(overview_labels(&cells))
+}
+
+/// 每轮会话同步：只加不删。发现新的 running 会话就补一格；同时刷新关闭按钮可用态。
+#[cfg(desktop)]
+fn sync_overview(app: &AppHandle, shared: &Shared, payload: &serde_json::Value) {
+    let (cells, fresh) = {
+        let mut st = shared.lock().unwrap();
+        if st.overview.is_empty() {
+            return;
+        }
+        let before = st.overview.clone();
+        let planned = plan_overview_cells(&before, payload, &st.overview_closed, OVERVIEW_MAX);
+        let added: Vec<OverviewCell> = planned
+            .iter()
+            .filter(|c| !before.iter().any(|b| pending_key(b) == pending_key(c)))
+            .cloned()
+            .collect();
+        st.overview = planned.clone();
+        (planned, added)
+    };
+    for cell in &fresh {
+        open_overview_cell(app, shared, cell);
+    }
+    for cell in &cells {
+        let label = pending_key(cell);
+        let closable = can_close_cell(cell, payload);
+        if let Some(view) = app.get_webview(&label) {
+            let _ = view.eval(&set_cell_closable_js(closable));
+        }
+    }
+    if !fresh.is_empty() {
+        if let Err(e) = relayout_overview(app, shared) {
+            eprintln!("全览重排失败：{e}");
+        }
+        emit_overview(app, shared);
+    }
+}
+
+/// 关掉一个已结束会话的格子。进行中的会话不允许关（会被下一轮同步补回来）。
+#[cfg(desktop)]
+fn close_overview_cell(app: &AppHandle, shared: &Shared, label: &str) -> Result<(), String> {
+    let (cell, snapshot) = {
+        let st = shared.lock().unwrap();
+        (
+            st.overview.iter().find(|c| pending_key(c) == label).cloned(),
+            st.sessions_snapshot.clone(),
+        )
+    };
+    let Some(cell) = cell else {
+        return Err("这个分区不在全览里".to_string());
+    };
+    if !can_close_cell(&cell, &snapshot) {
+        return Err("会话还在进行中，等它结束再关".to_string());
+    }
+    {
+        let mut st = shared.lock().unwrap();
+        st.overview.retain(|c| pending_key(c) != label);
+        st.overview_closed.push(label.to_string());
+        st.pending_sessions.remove(label);
+    }
+    if let Some(view) = app.get_webview(label) {
+        let _ = view.hide();
+    }
+    if let Err(e) = relayout_overview(app, shared) {
+        eprintln!("全览重排失败：{e}");
+    }
+    emit_overview(app, shared);
+    Ok(())
+}
+
+/// 退出全览：清状态、收起所有全览格、回到单屏、广播空表。
+#[cfg(desktop)]
+fn exit_overview(app: &AppHandle, shared: &Shared) {
+    let labels = {
+        let mut st = shared.lock().unwrap();
+        st.overview_edges.clear();
+        overview_labels(&std::mem::take(&mut st.overview))
+    };
+    for label in &labels {
+        if let Some(view) = app.get_webview(label) {
+            let _ = view.hide();
+        }
+    }
+    if !labels.is_empty() {
+        if let Some((id, ch)) = shared.lock().unwrap().active.clone() {
+            let keep = view_label(&id, &ch);
+            hide_views_except(app, std::slice::from_ref(&keep));
+            if let Some(view) = app.get_webview(&keep) {
+                let _ = view.show();
+            }
+        } else {
+            hide_views(app);
+        }
+        emit_overview(app, shared);
+        refresh_bars(app, shared);
+    }
+}
+
+// ---------- 会话全览命令（桌面实现 / 移动端空实现） ----------
+
+#[cfg(desktop)]
+#[tauri::command]
+fn overview_all(app: AppHandle, state: tauri::State<Shared>) -> Result<Vec<String>, String> {
+    enter_overview(&app, state.inner())
+}
+
+#[cfg(desktop)]
+#[tauri::command]
+fn overview_exit(app: AppHandle, state: tauri::State<Shared>) {
+    exit_overview(&app, state.inner());
+}
+
+#[cfg(desktop)]
+#[tauri::command]
+fn overview_state(state: tauri::State<Shared>) -> Vec<String> {
+    overview_labels(&state.lock().unwrap().overview)
+}
+
+#[cfg(desktop)]
+#[tauri::command]
+fn overview_layout(state: tauri::State<Shared>) -> serde_json::Value {
+    let st = state.lock().unwrap();
+    let labels = overview_labels(&st.overview);
+    overview_layout_payload(&labels, &st.overview_edges)
+}
+
+#[cfg(desktop)]
+#[tauri::command]
+fn overview_resize(
+    app: AppHandle,
+    state: tauri::State<Shared>,
+    index: usize,
+    fraction: f64,
+) -> Result<serde_json::Value, String> {
+    let (labels, mut edges) = {
+        let st = state.lock().unwrap();
+        (overview_labels(&st.overview), st.overview_edges.clone())
+    };
+    if labels.is_empty() {
+        return Err("当前不在会话全览".to_string());
+    }
+    let (cols, _) = grid_shape(labels.len());
+    edges = effective_split_edges(&edges, cols);
+    if index >= edges.len() {
+        return Ok(overview_layout_payload(&labels, &edges));
+    }
+    let min_fraction = (SPLIT_MIN_CELL_PX / split_logical_width(&app)).min(0.45);
+    edges[index] = clamp_edge(&edges, index, fraction, min_fraction);
+    {
+        state.lock().unwrap().overview_edges = edges.clone();
+    }
+    set_grid_bounds(&app, &labels, &edges)?;
+    let payload = overview_layout_payload(&labels, &edges);
+    let _ = app.emit("pocket://overview-layout", payload.clone());
+    Ok(payload)
+}
+
+#[cfg(desktop)]
+#[tauri::command]
+fn overview_close(app: AppHandle, state: tauri::State<Shared>, label: String) -> Result<(), String> {
+    close_overview_cell(&app, state.inner(), &label)
+}
+
+#[cfg(mobile)]
+#[tauri::command]
+fn overview_all(_app: AppHandle, _state: tauri::State<Shared>) -> Result<Vec<String>, String> {
+    Err("手机上没有会话全览".to_string())
+}
+
+#[cfg(mobile)]
+#[tauri::command]
+fn overview_exit(_app: AppHandle, _state: tauri::State<Shared>) {}
+
+#[cfg(mobile)]
+#[tauri::command]
+fn overview_state(_state: tauri::State<Shared>) -> Vec<String> {
+    Vec::new()
+}
+
+#[cfg(mobile)]
+#[tauri::command]
+fn overview_layout(_state: tauri::State<Shared>) -> serde_json::Value {
+    serde_json::json!({ "labels": Vec::<String>::new(), "edges": Vec::<f64>::new(), "gap": 0, "minCell": 0, "cols": 0, "rows": 0 })
+}
+
+#[cfg(mobile)]
+#[tauri::command]
+fn overview_resize(
+    _app: AppHandle,
+    _state: tauri::State<Shared>,
+    _index: usize,
+    _fraction: f64,
+) -> Result<serde_json::Value, String> {
+    Err("手机上没有会话全览".to_string())
+}
+
+#[cfg(mobile)]
+#[tauri::command]
+fn overview_close(_app: AppHandle, _state: tauri::State<Shared>, _label: String) -> Result<(), String> {
+    Err("手机上没有会话全览".to_string())
+}
+
 
 /// 把 `labels` 按 `edges`（归一化）横铺窗口，边界处留出 `SPLIT_GAP` 的缝放分割条。
 ///
@@ -1685,6 +2104,8 @@ fn set_split_bounds(app: &AppHandle, labels: &[String], edges: &[f64]) -> Result
 /// 退出分屏：清空分屏表，把页面尺寸恢复成铺满窗口，只留当前这格可见。
 #[cfg(desktop)]
 fn exit_split(app: &AppHandle, shared: &Shared) {
+    // 分屏和会话全览互斥：任何「回单屏」的出口都顺便把全览收掉。
+    exit_overview(app, shared);
     let labels: Vec<String> = {
         let mut st = shared.lock().unwrap();
         st.split_edges.clear();
@@ -1794,11 +2215,14 @@ fn inject_bar(app: &AppHandle, shared: &Shared, webview: &tauri::Webview) {
 fn activate_view(app: &AppHandle, shared: &Shared, label: &str) -> Result<(), String> {
     // 分屏期间点某一格：**不退出分屏、也不把别的格藏起来**——那等于把分屏拆了。
     // 只把这格聚焦，并重画它的胶囊条（当前高亮要跟上）。
-    let in_split = {
+    let (in_split, in_overview) = {
         let st = shared.lock().unwrap();
-        st.split.iter().any(|l| l == label)
+        (
+            st.split.iter().any(|l| l == label),
+            st.overview.iter().any(|c| pending_key(c) == label),
+        )
     };
-    if in_split {
+    if in_split || in_overview {
         if let Some(view) = app.get_webview(label) {
             let _ = view.show();
             let _ = view.set_focus();
@@ -1811,6 +2235,9 @@ fn activate_view(app: &AppHandle, shared: &Shared, label: &str) -> Result<(), St
     // 状态和画面就对不上了（再点「退出分屏」会去恢复一堆看不见的页面）。
     if !shared.lock().unwrap().split.is_empty() {
         exit_split(app, shared);
+    }
+    if !shared.lock().unwrap().overview.is_empty() {
+        exit_overview(app, shared);
     }
     hide_views(app);
     let view = app
@@ -1835,8 +2262,20 @@ fn activate_view(_app: &AppHandle, _shared: &Shared, _label: &str) -> Result<(),
 /// 打开（或切到）某台电脑的某条线。已有页面就直接显隐，新建时才加载。
 fn open_view(app: &AppHandle, shared: &Shared, id: &str, channel: &str, url: &str) -> Result<(), String> {
     let label = view_label(id, channel);
-    if app.get_webview(&label).is_some() {
-        return activate_view(app, shared, &label);
+    open_view_labeled(app, shared, &label, id, channel, url)
+}
+
+/// 和 open_view 一样，但 webview 的 label 由调用方给（会话全览一格一个 label）。
+fn open_view_labeled(
+    app: &AppHandle,
+    shared: &Shared,
+    label: &str,
+    _id: &str,
+    _channel: &str,
+    url: &str,
+) -> Result<(), String> {
+    if app.get_webview(label).is_some() {
+        return activate_view(app, shared, label);
     }
 
     #[cfg(desktop)]
@@ -1844,11 +2283,9 @@ fn open_view(app: &AppHandle, shared: &Shared, id: &str, channel: &str, url: &st
         // 建 webview 会阻塞等主线程；命令可能就跑在主线程上，所以丢到后台线程去建。
         let app = app.clone();
         let shared = shared.clone();
-        let id = id.to_string();
-        let channel = channel.to_string();
+        let label = label.to_string();
         let url = url.to_string();
         std::thread::spawn(move || {
-            let label = view_label(&id, &channel);
             let window = match app.get_window("main").or_else(|| app.windows().values().next().cloned()) {
                 Some(w) => w,
                 None => return,
@@ -1900,8 +2337,11 @@ fn open_view(app: &AppHandle, shared: &Shared, id: &str, channel: &str, url: &st
                                         .get(&id)
                                         .map(|st| if st.lan_ok { "lan" } else { "wan" })
                                         .unwrap_or("lan");
-                                    shared.lock().unwrap().pending_session =
-                                        Some((view_label(&id, ch), sid));
+                                    shared
+                                        .lock()
+                                        .unwrap()
+                                        .pending_sessions
+                                        .insert(view_label(&id, ch), sid);
                                 }
                                 let _ = connect_to(&app, shared, &id, None);
                             }
@@ -1926,10 +2366,23 @@ fn open_view(app: &AppHandle, shared: &Shared, id: &str, channel: &str, url: &st
                 Ok(view) => {
                     // 分屏期间新建的页面：`enter_split` 会**预先**把 label 写进 split 表，
                     // 所以这里只要发现自己在表里，就重排一次让新格就位。
-                    let (in_split, splitting) = {
+                    let (in_split, splitting, in_overview, overviewing) = {
                         let st = shared.lock().unwrap();
-                        (st.split.iter().any(|l| l == &label), !st.split.is_empty())
+                        (
+                            st.split.iter().any(|l| l == &label),
+                            !st.split.is_empty(),
+                            st.overview.iter().any(|c| pending_key(c) == label),
+                            !st.overview.is_empty(),
+                        )
                     };
+                    if in_overview {
+                        let _ = view.show();
+                        if let Err(e) = relayout_overview(&app, &shared) {
+                            eprintln!("{e}");
+                        }
+                        touch_view_lru(&app, &shared, &label);
+                        return;
+                    }
                     if in_split {
                         let _ = view.show();
                         if let Err(e) = relayout_split(&app, &shared) {
@@ -1938,7 +2391,7 @@ fn open_view(app: &AppHandle, shared: &Shared, id: &str, channel: &str, url: &st
                         touch_view_lru(&app, &shared, &label);
                         return;
                     }
-                    if splitting {
+                    if splitting || overviewing {
                         // 分屏进行中、但这一格不在分屏里（用户从别处打开了另一台）：
                         // 不要让它盖满整屏把分屏顶掉，先收起来，等用户显式切过来。
                         let _ = view.hide();
@@ -2028,6 +2481,7 @@ fn recover_active_view(app: &AppHandle, id: &str, channel: &str, url: &str) {
 /// 真正的可达性由每个页面自己报错——那比一个转圈的总遮罩有用得多。
 #[cfg(desktop)]
 fn enter_split(app: &AppHandle, shared: &Shared) -> Result<Vec<String>, String> {
+    exit_overview(app, shared);
     let (servers, status) = {
         let st = shared.lock().unwrap();
         (st.servers.clone(), st.status.clone())
@@ -3135,6 +3589,9 @@ stroke=\"currentColor\" stroke-width=\"1.7\" stroke-linecap=\"round\" stroke-lin
         .replace("__UPDATE_INFO__", &update_lit)
         .replace("__LINKS__", &links_lit)
         .replace("__SESSIONS__", &sessions_lit)
+        // 品牌 mark 是随 App 打包的静态资源（构建期从 dsh-claude-style 裁好）：
+        // 抽屉在远程页里，跨插件拉图要过鉴权，实测 401，所以只能内联进来。
+        .replace("__BRANDS__", BRAND_MARKS)
         .replace("__APP_SETTINGS__", &esc_attr(&app_link(origin, "settings")))
         .replace("__APP_VERSION__", &esc_html(version))
         .replace("__APP_UPDATE__", &esc_attr(&app_link(origin, "update")));
@@ -3203,6 +3660,11 @@ if(++n<30)setTimeout(go,100);}}go();}})()"
 /// Chromium 110，缺 `Promise.withResolvers`（119 才有）。DSH 前端点会话时正好用它，
 /// 于是抛 TypeError、会话点不开。这里在每次页面加载后补上，缺什么补什么。
 const POLYFILL_JS: &str = include_str!("webview-polyfill.js");
+
+/// 模型品牌图标表：构建期从 dsh-claude-style（MIT）裁出来的 Lobe mark，随 App 打包。
+/// 抽屉跑在远程页里，没法跨插件拉图（要过鉴权），所以直接内联进注入脚本。
+/// 文件与 app/src/main.js 共用一份，格式校验在 test/guards/brand-marks.test.js。
+const BRAND_MARKS: &str = include_str!("../../src/brand-marks.json");
 
 /// 注入到远程页面的脚本（webview.eval 直接执行，所以这里就是普通 JS，不是字符串字面量）。
 const INJECT_JS: &str = r#"
@@ -3573,7 +4035,14 @@ html.pd-open,html.pd-open body{overflow-x:hidden}
 /* 当前打开的那条会话：一层淡底色，和「进行中」的圆点是两回事——一个是你在哪，一个是它在跑 */
 .pd-s.cur{background:var(--bar-wash)}
 .pd-s.cur .t{color:var(--bar-clay)}
+/* 标题与模型两行：标题一行省略，模型行更小更淡，跟在标题下面 */
+.pd-s .body{flex:1 1 auto;min-width:0;display:flex;flex-direction:column;gap:1px}
 .pd-s .t{flex:1 1 auto;min-width:0;overflow:hidden;text-overflow:ellipsis;white-space:nowrap;color:var(--bar-ink);font-size:13px}
+/* 模型行：品牌 mark 12px + 模型名，整行不折、超长省略 */
+.pd-s .model{display:flex;align-items:center;gap:5px;min-width:0;font:10.5px/1.3 var(--pd-mono);color:var(--bar-dim)}
+.pd-s .mk{flex:0 0 auto;display:inline-flex;align-items:center;justify-content:center;width:12px;height:12px;font:600 9px/1 var(--pd-mono)}
+.pd-s .mk svg{display:block;width:12px;height:12px}
+.pd-s .mname{min-width:0;overflow:hidden;text-overflow:ellipsis;white-space:nowrap}
 .pd-s .live{flex:0 0 auto;width:6px;height:6px;border-radius:50%;background:var(--bar-clay)}
 .pd-s .m{flex:0 0 auto;font:11px/1.4 var(--pd-mono);color:var(--bar-dim);font-variant-numeric:tabular-nums}
 .pd-empty{padding:18px 14px;color:var(--bar-dim);font-size:12.5px}
@@ -3667,6 +4136,9 @@ const REMOTE_FACADE_JS: &str = r#"
   // 注入那一刻的 UPDATE 还是 null。
   function updateInfo() { return window.__pocketUpdate || UPDATE; }
   var VERSION = '__APP_VERSION__';
+  // 模型品牌图标：构建期从 dsh-claude-style 的 Lobe mark 裁出来、随 App 打包。
+  // 抽屉跑在远程页里，跨插件去拉图要过鉴权（实测 401），只能内联进来。
+  var BRANDS = __BRANDS__;
 
   function text(tag, cls, value) {
     var el = document.createElement(tag);
@@ -3747,12 +4219,35 @@ const REMOTE_FACADE_JS: &str = r#"
     return '';
   }
 
+  // 会话用的模型：品牌图标 + 模型名。图标认不出就退回首字母色块——
+  // 这一行必须画得出东西，否则行高会在「有模型 / 没模型」之间跳。
+  function modelLine(model) {
+    if (!model || !model.model) return null;
+    var row = text('span', 'model');
+    var mark = BRANDS[model.brand];
+    var badge = text('span', 'mk');
+    if (mark) {
+      // 这些 SVG 是随包打进来的静态资源，不含用户输入，没有注入面。
+      badge.innerHTML = '<svg viewBox="' + mark.viewBox.join(' ') + '" width="12" height="12">' + mark.svg + '</svg>';
+    } else {
+      badge.textContent = model.mark || '?';
+      if (model.color) badge.style.color = model.color;
+    }
+    row.appendChild(badge);
+    row.appendChild(text('span', 'mname', model.model));
+    return row;
+  }
+
   function sessionRow(m, s) {
     var row = text('button', 'pd-s' + (m.cur && s.id === currentSessionId() ? ' cur' : ''));
     row.type = 'button';
     // 没有标题的会话叫「新会话」：拿工作区名顶会让同一个目录下几条会话看起来一模一样。
     var label = s.untitled ? '新会话' : (s.displayTitle || s.title || '未命名会话');
-    row.appendChild(text('span', 't', label));
+    var body = text('span', 'body');
+    body.appendChild(text('span', 't', label));
+    var model = modelLine(s.model);
+    if (model) body.appendChild(model);
+    row.appendChild(body);
     if (s.running) row.appendChild(text('span', 'live', ''));
     row.appendChild(text('span', 'm', rel(s.updatedAt)));
     row.addEventListener('click', function () {
@@ -3774,6 +4269,8 @@ const REMOTE_FACADE_JS: &str = r#"
     var snaps = (SNAPSHOT && SNAPSHOT.servers) || [];
     for (var i = 0; i < snaps.length; i++) byId[snaps[i].id] = snaps[i];
     var any = false;
+    // 当前打开的那条会话：空白会话只留这一条（见下面的过滤）。
+    var curSession = currentSessionId();
 
     for (var k = 0; k < LINKS.length; k++) {
       var m = LINKS[k] || {};
@@ -3802,14 +4299,22 @@ const REMOTE_FACADE_JS: &str = r#"
       var shown = 0;
       for (var j = 0; j < workspaces.length; j++) {
         var ws = workspaces[j] || {};
-        var sessions = ws.sessions || [];
+        var all = ws.sessions || [];
+        // 空白会话（还没发过一句）只在它就是当前打开的那条时出现：
+        // 和宿主的 sessionVisible 一致。否则同一个目录下会堆出一片一模一样的新会话。
+        var sessions = [];
+        for (var v = 0; v < all.length; v++) {
+          var one = all[v] || {};
+          if (one.blank && one.id !== curSession) continue;
+          sessions.push(one);
+        }
         if (!sessions.length) continue;
         shown += sessions.length;
         var wsRow = text('div', 'pd-ws');
         wsRow.appendChild(text('span', 'name', ws.title || ws.path || '未命名工作区'));
         wsRow.appendChild(text('span', 'n', String(sessions.length)));
         group.appendChild(wsRow);
-        for (var q = 0; q < sessions.length; q++) group.appendChild(sessionRow(m, sessions[q] || {}));
+        for (var q = 0; q < sessions.length; q++) group.appendChild(sessionRow(m, sessions[q]));
       }
       if (!shown) {
         var why = !snap || !snap.online
@@ -4101,6 +4606,12 @@ pub fn run() {
             split_state,
             split_layout,
             split_resize,
+            overview_all,
+            overview_exit,
+            overview_state,
+            overview_layout,
+            overview_resize,
+            overview_close,
             probe_now,
             sessions_refresh, notify_set,
             open_session,
@@ -4200,10 +4711,20 @@ pub fn run() {
                 let shared = app.state::<Shared>().inner().clone();
                 // 事件在窗口线程里派发，直接同步 set_size 在部分平台会死锁，丢到后台线程。
                 std::thread::spawn(move || {
-                    if shared.lock().unwrap().split.is_empty() {
+                    let (in_overview, in_split) = {
+                        let st = shared.lock().unwrap();
+                        (!st.overview.is_empty(), !st.split.is_empty())
+                    };
+                    if in_overview {
+                        if let Err(e) = relayout_overview(&app, &shared) {
+                            eprintln!("全览重排失败：{e}");
+                        }
+                    } else if in_split {
+                        if let Err(e) = relayout_split(&app, &shared) {
+                            eprintln!("分屏重排失败：{e}");
+                        }
+                    } else {
                         sync_views_to_window(&app);
-                    } else if let Err(e) = relayout_split(&app, &shared) {
-                        eprintln!("分屏重排失败：{e}");
                     }
                 });
             }
@@ -4221,6 +4742,49 @@ pub fn run() {
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    // ---------- 会话全览：列宽网格 / 布局载荷 / 关闭判据（Task 3，先红后绿） ----------
+
+    /// 网格的列边界要吃 overview_edges：拖宽第一列后，同列的格子 x/w 跟着变。
+    #[test]
+    fn overview_grid_bounds_with_edges_respects_column_widths() {
+        let equal = grid_bounds_with_edges(1200.0, 800.0, 6, &[1.0 / 3.0, 2.0 / 3.0], 10.0);
+        assert_eq!(equal.len(), 6);
+        // 等分时三列各 400；把第一条边界拖到 0.5，第一列变 600、后两列各 300。
+        let dragged = grid_bounds_with_edges(1200.0, 800.0, 6, &[0.5, 0.75], 10.0);
+        assert!(dragged[0].2 > equal[0].2, "第一列被拖宽后应变宽");
+        assert!(dragged[3].2 > equal[3].2, "同列第二行也要跟着变宽");
+        // 第 2 列起点 ≈ 0.5*1200 + 缝/2
+        assert!((dragged[1].0 - 605.0).abs() < 1.0, "第二列起点按新边界算");
+        for (x, y, w, h) in &dragged {
+            assert!(*x >= 0.0 && *y >= 0.0 && *x + *w <= 1200.001 && *y + *h <= 800.001);
+        }
+    }
+
+    /// 布局载荷要带 cols/rows，且 edges 按列数归一化（坏数据回落等分）。
+    #[test]
+    fn overview_layout_payload_reports_shape_and_normalized_edges() {
+        let labels: Vec<String> = (0..6).map(|i| format!("pocket-ov-s1-lan-{i:016x}")).collect();
+        let p = overview_layout_payload(&labels, &[0.5, 0.75]);
+        assert_eq!(p["cols"], 3);
+        assert_eq!(p["rows"], 2);
+        assert_eq!(p["labels"].as_array().unwrap().len(), 6);
+        assert_eq!(p["edges"].as_array().unwrap().len(), 2, "3 列只有 2 条边界");
+        assert_eq!(p["gap"], SPLIT_GAP);
+        let bad = overview_layout_payload(&labels, &[0.9, 0.1]);
+        let edges = bad["edges"].as_array().unwrap();
+        assert!(edges[0].as_f64().unwrap() < edges[1].as_f64().unwrap(), "坏边界回落成严格递增的等分");
+    }
+
+    /// 关闭判据：会话还在 running 就不许关；结束了（或快照里没有）才允许。
+    #[test]
+    fn overview_can_close_only_ended_cells() {
+        let running = overview_cell("s1", "sess-a");
+        assert!(!can_close_cell(&running, &sessions_fixture()), "sess-a 仍在进行中");
+        let ended = overview_cell("s1", "sess-b");
+        assert!(can_close_cell(&ended, &sessions_fixture()), "sess-b 已结束");
+        assert!(can_close_cell(&running, &serde_json::json!({})), "快照空时别把格子锁死");
+    }
 
     // ---------- 会话全览：网格 / 格子身份 / running 抽取（Task 1，先红后绿） ----------
 
@@ -4366,6 +4930,68 @@ mod tests {
         assert_eq!(pending_key(&a), overview_label("s1", "lan", "sess-a"));
         assert_ne!(pending_key(&a), pending_key(&b));
         assert_ne!(pending_key(&a), pending_key(&overview_cell("s2", "sess-a")));
+    }
+
+    // ---------- 会话全览：格子规划（Task 3，先红后绿） ----------
+
+    fn many_running(n: usize) -> serde_json::Value {
+        let sessions: Vec<serde_json::Value> = (0..n)
+            .map(|i| serde_json::json!({ "id": format!("sess-{i}"), "running": true }))
+            .collect();
+        serde_json::json!({
+            "servers": [{
+                "id": "s1", "channel": "lan", "online": true,
+                "workspaces": [{ "id": "ws1", "sessions": sessions }]
+            }]
+        })
+    }
+
+    /// 全览开着时每轮同步：只加不删。已有格顺序不动，新的 running 追加在后，
+    /// 同机双会话各占一格；已结束的旧格仍留在原位（等用户手动关）。
+    #[test]
+    fn overview_plan_appends_new_running_and_keeps_ended() {
+        let current = vec![overview_cell("s1", "sess-a")];
+        let plan = plan_overview_cells(&current, &sessions_fixture(), &[], 12);
+        let ids: Vec<&str> = plan.iter().map(|c| c.session_id.as_str()).collect();
+        assert_eq!(ids, vec!["sess-a", "sess-c"], "保留已有顺序，追加新 running（同机双会话各一格）");
+        // 已结束的旧格不被自动删
+        let ended = vec![overview_cell("s1", "sess-b")];
+        let plan = plan_overview_cells(&ended, &sessions_fixture(), &[], 12);
+        assert!(plan.iter().any(|c| c.session_id == "sess-b"), "只加不删：结束的格子留着");
+        assert!(plan.iter().any(|c| c.session_id == "sess-c"), "新 running 仍要加");
+    }
+
+    /// 用户关掉的格子记进 closed，之后每轮同步都不能再把它补回来，
+    /// 否则「仅结束可关」会和「自动显示进行中」打架。
+    #[test]
+    fn overview_plan_skips_closed_cells() {
+        let closed = vec![pending_key(&overview_cell("s1", "sess-a"))];
+        let plan = plan_overview_cells(&[], &sessions_fixture(), &closed, 12);
+        assert!(plan.iter().all(|c| c.session_id != "sess-a"), "已关闭的不再补");
+        assert!(plan.iter().any(|c| c.session_id == "sess-c"), "别的 running 照常加");
+        // 即使 closed 的格子还残留在 current 里，也要剔除
+        let plan = plan_overview_cells(&[overview_cell("s1", "sess-a")], &sessions_fixture(), &closed, 12);
+        assert!(plan.iter().all(|c| c.session_id != "sess-a"));
+    }
+
+    /// 上限：第 13 个 running 不进表，保护 WebView 数量。
+    #[test]
+    fn overview_plan_caps_at_max() {
+        let plan = plan_overview_cells(&[], &many_running(13), &[], 12);
+        assert_eq!(plan.len(), 12);
+        assert!(plan.iter().all(|c| c.session_id != "sess-12"), "第 13 个被截掉");
+        let plan = plan_overview_cells(&[], &many_running(13), &[], 0);
+        assert!(plan.is_empty(), "上限 0 不加格");
+    }
+
+    /// 同步是幂等的：拿上一轮结果当 current 再跑一次，不该重复或增删。
+    #[test]
+    fn overview_plan_is_idempotent() {
+        let first = plan_overview_cells(&[], &sessions_fixture(), &[], 12);
+        let second = plan_overview_cells(&first, &sessions_fixture(), &[], 12);
+        assert_eq!(first, second);
+        let third = plan_overview_cells(&second, &serde_json::json!({}), &[], 12);
+        assert_eq!(first, third, "快照空了也不删已有格（手机切网期间别把全览清空）");
     }
 
     /// 分级超时全靠这个判断：内网 800ms、公网 1.5s。判错只是慢一点，不能判反。
@@ -5023,6 +5649,42 @@ mod tests {
         assert!(
             REMOTE_FACADE_JS.contains("text('div', 'pd-g'"),
             "每台电脑是一个 .pd-g 分组"
+        );
+    }
+
+    /// 空白会话（还没发过一句）只在它就是当前打开那条时出现——和宿主 sessionVisible 一致。
+    /// 否则同一个工作区下会同时挂出好几条「新会话」，用户看到的是一模一样的行。
+    #[test]
+    fn facade_drawer_hides_blank_sessions_except_the_current_one() {
+        assert!(
+            REMOTE_FACADE_JS.contains("one.blank && one.id !== curSession"),
+            "空白会话要按「是不是当前这条」过滤，不能全放出来"
+        );
+        assert!(
+            REMOTE_FACADE_JS.contains("var curSession = currentSessionId();"),
+            "过滤要用当前会话 id，且只在重画时取一次"
+        );
+    }
+
+    /// 会话行下面显示它用的模型：品牌图标取自随包的 brand-marks.json。
+    #[test]
+    fn facade_drawer_shows_the_model_each_session_uses() {
+        assert!(
+            REMOTE_FACADE_JS.contains("var BRANDS = __BRANDS__"),
+            "品牌图标表要由壳注入，远程页自己拉不到插件的资源"
+        );
+        assert!(
+            REMOTE_FACADE_JS.contains("function modelLine(model)"),
+            "抽屉要能把 model 画成一行（图标 + 模型名）"
+        );
+        assert!(
+            REMOTE_FACADE_JS.contains("modelLine(s.model)"),
+            "会话行要真的用上 model 字段"
+        );
+        let marks: serde_json::Value = serde_json::from_str(BRAND_MARKS).expect("品牌图标表必须是合法 JSON");
+        assert!(
+            marks["deepseek"]["svg"].as_str().map_or(false, |s| s.contains("<path")),
+            "deepseek 的 mark 要真的是一段 svg"
         );
     }
 }

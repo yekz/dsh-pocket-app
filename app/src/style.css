@@ -495,10 +495,23 @@ body.drawer-open .page { transform: translateX(var(--drawer-w)); }
 .drawer-session.cur:hover { background: color-mix(in srgb, var(--clay) 20%, transparent); }
 .drawer-session .dot { width: 8px; height: 8px; flex: none; border-radius: 50%; border: 1.6px solid var(--faint); }
 .drawer-session.running .dot { border-color: var(--lan); background: var(--lan); }
+/* 标题与模型两行：标题一行省略，模型行更小更淡，跟在标题下面 */
+.drawer-session .body { flex: 1 1 auto; min-width: 0; display: flex; flex-direction: column; gap: 1px; }
 .drawer-session .title {
   flex: 1 1 auto; min-width: 0; font-size: 14.5px; line-height: 1.45;
   overflow: hidden; text-overflow: ellipsis; white-space: nowrap;
 }
+/* 模型行：品牌 mark 12px + 模型名，整行不折、超长省略 */
+.drawer-session .model {
+  display: flex; align-items: center; gap: 5px; min-width: 0;
+  font: 11.5px/1.35 var(--mono); color: var(--faint);
+}
+.drawer-session .mbadge {
+  flex: none; display: inline-flex; align-items: center; justify-content: center;
+  width: 12px; height: 12px; font: 600 9px/1 var(--mono);
+}
+.drawer-session .mbadge svg { display: block; width: 12px; height: 12px; }
+.drawer-session .mname { min-width: 0; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
 .drawer-session .when { flex: 0 0 auto; font: 11.5px/1.4 var(--mono); color: var(--faint); font-variant-numeric: tabular-nums; }
 /* 旧的进行中标签留在 DOM 里也没意义：单行版本用行首圆点表示 */
 .drawer-session .live { display: none; }

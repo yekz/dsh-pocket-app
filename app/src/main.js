@@ -6,6 +6,9 @@ import { checkUpdate, downloadAndInstall, setUpdHandler, startAutoCheck } from '
 import { effectiveStatus, webviewProbe, FALLBACK_TTL_MS } from './probe-fallback.js';
 import { lineCells } from './line-cells.js';
 import { pixelToFraction, edgesToHandles, clampFraction } from './split-layout.js';
+// 模型品牌图标：构建期从 dsh-claude-style 的 Lobe mark 裁好、随 App 一起打包。
+// 放 .json 而不是 .js 是为了让守卫测试直接 JSON.parse 校验（见 test/guards/brand-marks.test.js）。
+import marks from './brand-marks.json';
 
 const invoke = window.__TAURI__?.core?.invoke ?? (() => Promise.reject(new Error('不在 Tauri 里运行')));
 
@@ -454,6 +457,26 @@ function renderDrawer() {
     return;
   }
 
+  /**
+   * 会话用的模型：品牌图标 + 模型名。
+   * 图标是随包的 SVG（brand-marks.json），认不出的品牌退回首字母色块——
+   * 这一行必须画得出东西，否则行高会在有模型/没模型之间跳。
+   */
+  function modelLine(model) {
+    if (!model || !model.model) return null;
+    const mark = marks[model.brand];
+    const badge = el('span', { class: 'mbadge', 'aria-hidden': 'true' });
+    if (mark) {
+      // SVG 走 innerHTML：这些字符串是构建期从 claude-style 裁出来的静态资源，
+      // 不含用户输入，没有注入面。
+      badge.innerHTML = `<svg viewBox="${mark.viewBox.join(' ')}" width="12" height="12">${mark.svg}</svg>`;
+    } else {
+      badge.textContent = model.mark || '?';
+      if (model.color) badge.style.color = model.color;
+    }
+    return el('span', { class: 'model' }, badge, el('span', { class: 'mname', text: model.model }));
+  }
+
   /** 右侧两行线路：内网 xx ms / 公网 xx ms，没探到就画「—」。 */
   // 两条线路各占一行：标签靠左、耗时靠右，两行左右各自对齐成两列。
   // 以前把「内网 18 ms」整体右对齐，两行末尾的 ms 参差不齐，读数要来回跳。
@@ -499,26 +522,34 @@ function renderDrawer() {
     for (const ws of workspaces) {
       const sessions = Array.isArray(ws.sessions) ? ws.sessions : [];
       if (sessions.length === 0) continue;
+      // 空会话（开过、没发过消息）只在它就是当前打开的那条时才画——宿主也是这么过滤的：
+      // 点到别处之后它就该消失，否则同一个目录下会堆出一排同名的「新会话」。
+      const visible = sessions.filter((sess) => !sess.blank || `${server.id}:${sess.id}` === activeSession);
+      if (visible.length === 0) continue;
       // 三级：电脑 → 工作区 → 会话。工作区把会话包进 .drawer-sess，右侧竖线把层级钉住
       group.append(el('div', { class: 'drawer-ws' },
         el('span', { class: 'dz-folder' }),
         el('span', { class: 'ws-name', text: ws.title || ws.path || '工作区' }),
-        el('span', { class: 'cnt', text: String(sessions.length) }),
+        el('span', { class: 'cnt', text: String(visible.length) }),
       ));
       const list = el('div', { class: 'drawer-sess' });
       group.append(list);
-      for (const sess of sessions) {
+      for (const sess of visible) {
         const title = sess.untitled ? '新会话' : (sess.displayTitle || sess.title || sess.id);
         const when = agoText(sess.updatedAt);
         const key = `${server.id}:${sess.id}`;
+        const model = modelLine(sess.model);
         list.append(el('button', {
           class: `drawer-session${sess.running ? ' running' : ''}${key === activeSession ? ' cur' : ''}`,
           type: 'button',
-          title,
+          title: sess.model ? `${title} · ${sess.model.model}` : title,
           onclick: () => pickSession(server, sess),
         },
           el('span', { class: 'dot' }),
-          el('span', { class: 'title', text: title }),
+          el('span', { class: 'body' },
+            el('span', { class: 'title', text: title }),
+            model,
+          ),
           when ? el('span', { class: 'when', text: when }) : null,
         ));
         rendered += 1;
