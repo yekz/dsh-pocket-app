@@ -10,6 +10,7 @@ import {
   displayTitleOf,
   workspaceTitleOf,
   shouldHideSession,
+  brandOf,
   buildIndex,
   UNASSIGNED_WORKSPACE_ID,
   SESSIONS_MAX_PER_WORKSPACE,
@@ -17,6 +18,11 @@ import {
 
 const HOUR = 60 * 60 * 1000;
 const NOW = 1_800_000_000_000;
+
+/** 只取模型三元组：行里还带品牌徽标，深比较整块会把徽标也钉死。 */
+function pick(model) {
+  return model === null ? null : { provider: model.provider, model: model.model };
+}
 
 function session(id, extra = {}) {
   return {
@@ -42,22 +48,19 @@ test('workspaceTitleOf：去掉尾部斜杠，根目录回落原值', () => {
   assert.equal(workspaceTitleOf('/'), '/');
 });
 
-test('shouldHideSession：归档、子代理、24 小时前的空会话都要藏起来', () => {
+test('shouldHideSession：归档、子代理、带父会话的藏起来；空会话不在这里判死', () => {
   const archived = new Set(['session-archived']);
-  assert.equal(shouldHideSession(session('session-archived'), archived, NOW), true, '归档会话必须藏');
-  assert.equal(shouldHideSession(session('s1', { origin: 'subagent' }), archived, NOW), true, '子代理会话必须藏');
-  assert.equal(shouldHideSession(session('s2', { parentSessionId: 'session-parent' }), archived, NOW), true, '带父会话的必须藏');
+  assert.equal(shouldHideSession(session('session-archived'), archived), true, '归档会话必须藏');
+  assert.equal(shouldHideSession(session('s1', { origin: 'subagent' }), archived), true, '子代理会话必须藏');
+  assert.equal(shouldHideSession(session('s2', { parentSessionId: 'session-parent' }), archived), true, '带父会话的必须藏');
+  // 空会话只在「它就是当前那条」时可见，而当前会话是客户端本地状态，插件判不了：
+  // 所以不管它多久以前开的，这里都放行，由壳按自己的当前会话过滤。
   assert.equal(
-    shouldHideSession(session('s3', { blank: true, updatedAt: NOW - 25 * HOUR }), archived, NOW),
-    true,
-    '超过 24 小时的空会话必须藏',
-  );
-  assert.equal(
-    shouldHideSession(session('s4', { blank: true, updatedAt: NOW - 2 * HOUR }), archived, NOW),
+    shouldHideSession(session('s3', { blank: true, updatedAt: NOW - 25 * HOUR }), archived),
     false,
-    '刚打开的空会话要留着（用户可能正要发消息）',
+    '空会话不能按时间在这里藏（会误伤正在打开的那条）',
   );
-  assert.equal(shouldHideSession(session('s5'), archived, NOW), false);
+  assert.equal(shouldHideSession(session('s5'), archived), false);
 });
 
 test('buildIndex：按工作区归组，未登记的 cwd 落到「未分组」', () => {
@@ -131,6 +134,83 @@ test('buildIndex：标题取 projection，带 running/agentAvailable 供抽屉�
   assert.equal(row.displayTitle, '性能审计');
   assert.equal(row.running, true);
   assert.equal(row.agentAvailable, true);
+});
+
+test('buildIndex：空白会话如实下发 blank，由壳按「是不是当前这条」决定画不画', () => {
+  // 宿主语义（dsh-client-ui-workspace 的 sessionVisible）：blank 会话只在 id === current 时可见。
+  // 当前会话是每个客户端各自的本地状态，插件不知道，所以这里只上报 blank，不能替壳判死。
+  const index = buildIndex({
+    now: NOW,
+    summaries: [
+      session('real', { cwd: '/w', updatedAt: NOW - 60 * 1000 }),
+      session('blank-recent', { cwd: '/w', blank: true, updatedAt: NOW - HOUR }),
+    ],
+    workspaces: [{ id: 'w', title: 'W', path: '/w', status: 'ok' }],
+    archivedIds: [],
+    pinnedIds: [],
+  });
+
+  const rows = index.workspaces[0].sessions;
+  assert.deepEqual(rows.map((s) => s.id).sort(), ['blank-recent', 'real']);
+  assert.equal(rows.find((s) => s.id === 'blank-recent').blank, true, '空白会话要带 blank，壳才知道它只在当前时显示');
+  assert.equal(rows.find((s) => s.id === 'real').blank, false);
+});
+
+test('buildIndex：modelSelection 投影变成会话行的 model（provider + model）', () => {
+  const index = buildIndex({
+    now: NOW,
+    summaries: [
+      session('s1', {
+        cwd: '/w',
+        running: true,
+        projections: {
+          kind: 'cached',
+          asOfSeq: 4,
+          values: {
+            title: '性能审计',
+            // 宿主的 wire view：next 是待生效的选择，没有就是 lastUsed。
+            modelSelection: { lastUsed: { provider: 'workbuddy', model: 'hy4free' }, next: { provider: 'loomy', model: 'spark-x2.6' } },
+          },
+        },
+      }),
+      session('s2', {
+        cwd: '/w',
+        projections: { kind: 'cached', asOfSeq: 2, values: { modelSelection: { lastUsed: { provider: 'dsh-opencode-go', model: 'deepseek-v4.1-flash' }, next: null } } },
+      }),
+      session('s3', { cwd: '/w' }),
+    ],
+    workspaces: [{ id: 'w', title: 'W', path: '/w', status: 'ok' }],
+    archivedIds: [],
+    pinnedIds: [],
+  });
+
+  const byId = Object.fromEntries(index.workspaces[0].sessions.map((s) => [s.id, s]));
+  assert.deepEqual(pick(byId.s1.model), { provider: 'loomy', model: 'spark-x2.6' }, 'next 优先于 lastUsed');
+  assert.deepEqual(pick(byId.s2.model), { provider: 'dsh-opencode-go', model: 'deepseek-v4.1-flash' }, 'next 为空时回落到 lastUsed');
+  assert.equal(byId.s3.model, null, '没有模型投影就是 null，壳据此不画那一行');
+  assert.equal(byId.s1.model.brand, 'other', 'spark-x2.6 认不出品牌，走 provider 首字母兜底');
+  assert.equal(byId.s1.model.mark, 'L');
+  assert.equal(byId.s2.model.brand, 'deepseek', 'deepseek-v4.1-flash 认得出品牌');
+});
+
+test('brandOf：按模型名认品牌，认不出就用 provider 首字母兜底', () => {
+  assert.equal(brandOf('deepseek-v4.1-flash', 'dsh-opencode-go').brand, 'deepseek');
+  assert.equal(brandOf('hy4free', 'workbuddy').brand, 'tencent', 'hy4free 是混元');
+  assert.equal(brandOf('glm-5.3', 'workbuddy').brand, 'zai');
+  assert.equal(brandOf('kimi-k3.1-pro', 'workbuddy').brand, 'kimi');
+  assert.equal(brandOf('qwen3.8-max', 'qoder').brand, 'qwen');
+  assert.equal(brandOf('gpt-6-luna', 'workbuddy').brand, 'openai');
+  assert.equal(brandOf('claude-sonnet-4', 'x').brand, 'claude');
+  // 认不出的模型名：按 provider 关键字，再不行就 provider 首字母 + 中性色。
+  assert.equal(brandOf('spark-x2.6', 'loomy').mark, 'L');
+  assert.equal(brandOf('', 'workbuddy').mark, 'W');
+  assert.equal(brandOf(undefined, undefined).mark, '?');
+  // 每个品牌都要有可画的东西：一个字 + 一个颜色。
+  for (const [model, provider] of [['deepseek-v4-pro', 'a'], ['mimo-v2.5', 'b'], ['grok-4.7', 'c']]) {
+    const b = brandOf(model, provider);
+    assert.match(b.mark, /^\S$/, `${model} 的徽标必须是一个字`);
+    assert.match(b.color, /^#[0-9a-f]{6}$/i, `${model} 的品牌色必须是十六进制`);
+  }
 });
 
 test('buildIndex：归档会话一个都不出现，且不计入 truncated', () => {
