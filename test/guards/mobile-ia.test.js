@@ -235,3 +235,10 @@ test('抽屉底部：版本号在左当检查更新入口，设置齿轮在右',
   assert.match(js, /foot\.textContent = '检查中…'/, '查询期间要有进行中的反馈');
   assert.match(js, /已是最新/, '查完要告诉用户结果');
 });
+
+test('启动路径上用到的辅助函数必须是模块级，不能缩在别的函数里', () => {
+  // 回归：platformClass 曾被写进 renderDrawer() 里，而 buildCard() 在启动时的
+  // render() 里就要用它 → ReferenceError 把整个初始化打断，页面停在空态、点哪都没反应。
+  assert.match(main, /^function platformClass\(platform\)/m, 'platformClass 必须在模块顶层定义');
+  assert.doesNotMatch(main, /^ {2}function platformClass\(/m, '不能嵌在 renderDrawer 里');
+});

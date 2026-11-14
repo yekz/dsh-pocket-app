@@ -310,7 +310,31 @@ class MainActivity : TauriActivity() {
       strip,
       FrameLayout.LayoutParams(width, ViewGroup.LayoutParams.MATCH_PARENT, Gravity.START),
     )
+    strip.addOnLayoutChangeListener { v, _, _, _, _, _, _, _, _ -> applyEdgeExclusion(v) }
+    strip.post { applyEdgeExclusion(strip) }
     edgeStrip = strip
+  }
+
+  /**
+   * 只铺一条 View 还不够：系统手势区里的按下事件根本不投递给 App（被系统拿去起返回手势），
+   * 所以必须把这一段从「系统手势区」里排除出去。Android 对每条边最多只认
+   * systemGestureExclusionLimit 那么多高度（通常 200dp），所以排除区取竖直居中一条带，
+   * 正好落在拇指自然滑动的高度；带外的边缘仍然是系统的返回手势。
+   */
+  private fun applyEdgeExclusion(strip: View) {
+    val density = resources.displayMetrics.density
+    val edgeWidth = (EDGE_STRIP_DP * density).toInt().coerceAtLeast(1)
+    val bandWant = (EDGE_BAND_DP * density).toInt().coerceAtLeast(1)
+    val height = minOf(strip.height, bandWant)
+    if (height <= 0) return
+    val top = ((strip.height - height) / 2).coerceAtLeast(0)
+    val rect = android.graphics.Rect(0, top, edgeWidth, top + height)
+    strip.systemGestureExclusionRects = listOf(rect)
+    val accepted = strip.systemGestureExclusionRects
+    android.util.Log.i(
+      "DshPocket",
+      "edge-exclusion want=" + edgeWidth + "x" + height + "@" + top + " accepted=" + accepted.size,
+    )
   }
 
   private fun handleEdgeTouch(ev: MotionEvent): Boolean {
@@ -584,7 +608,8 @@ class MainActivity : TauriActivity() {
 
   private companion object {
     // 系统返回手势占最左约 20dp，接管条要盖住它才收得到事件
-    const val EDGE_STRIP_DP = 20.0
+    const val EDGE_STRIP_DP = 24.0
+    const val EDGE_BAND_DP = 200.0
     // 横拖超过这个距离才算「要开抽屉」，比页面里的 32dp 略小：边缘更难划
     const val EDGE_OPEN_DP = 24.0
     const val LOCAL_NETWORK_REQUEST = 4801

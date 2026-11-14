@@ -227,6 +227,19 @@ function hintFor(s) {
   return '内网要在同一个 Wi-Fi；公网隧道可能没开，或地址已变。';
 }
 
+/**
+ * 电脑是哪一家的：插件的快照里带 process.platform，只看图标形状不做品牌冒用。
+ * 必须放在模块顶层：buildCard（设置页卡片）和 renderDrawer 都要用它，
+ * 写进 renderDrawer 里会让启动时的 render() 抛 ReferenceError，
+ * 后面的监听器一个都挂不上——整页看起来「点哪都没反应」。
+ */
+function platformClass(platform) {
+  if (platform === 'darwin') return 'mac';
+  if (platform === 'win32') return 'win';
+  if (platform === 'linux') return 'linux';
+  return 'unknown';
+}
+
 // 增量渲染用的节点缓存：id → 该卡片的 DOM 引用。
 // 改前每次 render() 都 list.replaceChildren() 全量重建：后台每 10 秒广播一次状态，
 // 就意味着一天 8000+ 次整表 reflow（还会打断正在进行的点击/焦点）。
@@ -435,14 +448,6 @@ function renderDrawer() {
   /** 右侧两行线路：内网 xx ms / 公网 xx ms，没探到就画「—」。 */
   // 两条线路各占一行：标签靠左、耗时靠右，两行左右各自对齐成两列。
   // 以前把「内网 18 ms」整体右对齐，两行末尾的 ms 参差不齐，读数要来回跳。
-  // 电脑是哪一家的：插件的快照里带 process.platform，只看图标形状不做品牌冒用。
-  function platformClass(platform) {
-    if (platform === 'darwin') return 'mac';
-    if (platform === 'win32') return 'win';
-    if (platform === 'linux') return 'linux';
-    return 'unknown';
-  }
-
   function metaLines(server) {
     const one = (label, value, tone) => {
       const known = Number.isFinite(value) && value > 0;

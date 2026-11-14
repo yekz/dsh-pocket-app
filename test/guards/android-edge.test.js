@@ -27,3 +27,12 @@ test('远程页与本地页都把开抽屉挂到 window 上，壳才调得到', 
   const local = readFileSync(join(root, 'app', 'src', 'main.js'), 'utf8');
   assert.match(local, /window\.__pocketOpenDrawer = openDrawer;/, '本地页也要暴露，设置页/会话页同样能贴边滑');
 });
+
+test('左缘手势必须把那一带从系统手势区里排除出去', async () => {
+  // 只铺一条透明 View 是不够的：系统手势区里的按下事件不会投递给 App，
+  // 看起来就是「贴边滑照样是返回」。排除区有上限（约 200dp/边），所以用居中一条带。
+  const src = readFileSync(join(root, 'tools', 'patch-android-gradle.mjs'), 'utf8');
+  assert.match(src, /systemGestureExclusionRects = listOf/, '原生接管条要设置 systemGestureExclusionRects');
+  assert.match(src, /const val EDGE_BAND_DP = 200\.0/, '排除带高度作为常量暴露，便于调');
+  assert.match(src, /addOnLayoutChangeListener/, '布局变化后要重新申请排除区');
+});

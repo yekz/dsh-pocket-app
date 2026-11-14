@@ -199,6 +199,14 @@
 - **判据**：端点 200 且 `workspaces` 为空数组 → 服务没解析到；若 `workspaces` 有值而 `sessions` 为空，才去看归档/空会话/子代理的过滤规则。
 - **姿势**：宿主服务一律**按需解析**（`ctx.get(name)`，老宿主退回 `ctx[name]`），不要在 `apply` 阶段留引用；`test/sessions-source.test.js` 里有「服务晚于 apply 挂上也能取到」的用例守着。
 
+### 5.7 页面停在空态，点哪都没反应（启动期 ReferenceError）
+
+**现象**：App 打开就停在「还没有打开的会话 / 选择电脑」，点按钮、滑手势全无反应，像整个页面死了，但顶栏和布局都正常渲染。
+
+**根因**：`app/src/main.js` 里把 `platformClass()` 写进了 `renderDrawer()` 的函数体，而设置页卡片 `buildCard()` 在启动时的 `render()` 里就要调用它 → 模块求值阶段抛 `ReferenceError: platformClass is not defined`。`await refresh()` 因此 reject，它之后的代码（事件监听、按钮绑定、`pocket://sessions` 订阅）一条都没执行，页面只剩静态 HTML。
+
+**判据/姿势**：桌面浏览器打开 `app/index.html`（或临时桩掉 `window.__TAURI__`）就能在 console 看到那条 ReferenceError；启动路径上的辅助函数一律放模块顶层，别缩在渲染函数里。守卫 `test/guards/mobile-ia.test.js` 里有一条断言钉住 `platformClass` 必须是模块级定义。
+
 ### 5.6 用 headless Chrome 截图验收手机版式，看到「右侧被切」
 
 - **现象**：`--headless --window-size=390,844 --screenshot=...` 截出来的图，卡片右边、胶囊、动作按钮全被切掉，看起来像布局溢出；量 DOM 却报 `vw=500 sw=500`。
@@ -206,7 +214,7 @@
 - **判据**：截图前先量 `document.documentElement.clientWidth`（或在页面顶部打一行 `vw=… sw=…` 到截图里），不等于目标宽度就是被这个坑骗了。
 - **姿势**：目标 390 宽就外面套一层 `<iframe style="width:390px;height:820px">` 的 frame 页，用 `--window-size=520,880` 截整页；DOM 量测改用 `ego_cdp` 的 `Emulation.setDeviceMetricsOverride` 也不行（同样被 500 兜底），关系到像素时必须走 iframe。
 
-### 5.7 手机键盘弹起时想收起输入框下面两行，结果键盘弹不出来 / 收起来了但没贴底
+### 5.8 手机键盘弹起时想收起输入框下面两行，结果键盘弹不出来 / 收起来了但没贴底
 
 - **现象**：加 `:focus-within` 规则在点输入框那一刻收起模型行和 token 统计行，桌面和模拟器都正常；真机上「点输入框瞬间丢焦，键盘根本弹不起来」。改成「键盘真的展开后再改布局」后不丢焦了，但两行没收起来、输入卡离键盘还有一条缝。
 - **根因**：三条叠在一起。① `:focus-within` 命中同帧就改 composer 布局，Android WebView 重排 composer 并丢掉输入焦点；② Android 键盘使用 `resizes-visual`，**`window.innerHeight` 不缩**，只有 `visualViewport.height` 缩，用 `max(innerHeight, vv.height)` 判高度永远测不出「缩水」；③ 键盘态下手势条已被盖住，`body` 上那 40px 的底栏预留仍生效，输入卡就悬在键盘上方四五十像素处。
