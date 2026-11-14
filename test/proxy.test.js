@@ -1096,6 +1096,41 @@ test('issue #90：?token= 与 WS 的密码尝试同样计入限速（堵掉可�
   }
 });
 
+test('未登录时 favicon / manifest 这类装饰性资源回 204，不刷 401', async () => {
+  // 浏览器按规范匿名请求 web manifest（不带 cookie），favicon 也可能被无凭据预取。
+  // 之前这些路径回 401，控制台一片红，排查时会被误当成「页面坏了」。
+  const up = createServer((req, res) => {
+    res.writeHead(200, { 'content-type': 'text/html' });
+    res.end('<html><body>dsh</body></html>');
+  });
+  await new Promise((r) => up.listen(0, '127.0.0.1', r));
+  const proxy = await createPocketProxy({
+    port: 0, host: '127.0.0.1',
+    upstream: { host: '127.0.0.1', port: up.address().port },
+    auth: { getToken: () => '12345678', isProtected: () => true, sessionKey: 'k' },
+  });
+  const hit = (path) => new Promise((resolve, reject) => {
+    const req = httpRequest({ host: '127.0.0.1', port: proxy.port, path, headers: { Host: 'abc.trycloudflare.com' } }, (res) => {
+      res.resume();
+      res.on('end', () => resolve(res.statusCode));
+    });
+    req.on('error', reject);
+    req.end();
+  });
+
+  try {
+    for (const path of ['/manifest.webmanifest', '/favicon.ico', '/favicon-32x32.png', '/apple-touch-icon-precomposed.png']) {
+      assert.equal(await hit(path), 204, `${path} 未登录时回空 204，不报 401`);
+    }
+    // 真正的数据接口仍然要鉴权：放宽的只有装饰性静态资源
+    assert.equal(await hit('/api/sessions'), 401, 'API 未登录仍然 401');
+    assert.equal(await hit('/__dsh-pocket/sessions'), 401, '抽屉快照接口未登录仍然 401');
+  } finally {
+    await proxy.close();
+    await new Promise((r) => up.close(r));
+  }
+});
+
 test('issue #90：Host 头不可再伪造成本机——用 TCP 源地址给声明设下限（只收紧不放松）', async () => {
   const { policyHost, classifySource } = await import('../lib/proxy.mjs');
   const reqFrom = (addr) => ({ socket: { remoteAddress: addr } });
