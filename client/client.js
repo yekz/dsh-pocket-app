@@ -419,6 +419,12 @@ var __create=Object.create;var __defProp=Object.defineProperty;var __getOwnPropD
     justify-content: center !important;
   }
 
+  /* \u8F93\u5165\u533A\u7684\u6EDA\u52A8\u5BB9\u5668\u81EA\u5E26 16px \u4E0B\u5185\u8FB9\u8DDD\uFF08\u684C\u9762\u7559\u767D\uFF09\uFF0C\u624B\u673A\u4E0A\u8FD9\u6BB5\u7A7A\u767D\u843D\u5728
+     \u8F93\u5165\u6846\u4E0E\u5E95\u680F\u4E4B\u95F4\uFF0C\u628A\u4F1A\u8BDD\u5C3E\u90E8\u9876\u5F97\u5F88\u9AD8\u2014\u2014\u53BB\u6389\uFF0C\u53EA\u5269\u6A2A\u5411\u7559\u767D\u3002 */
+  [data-mobile-nav="frame"] [data-phase] [data-dsh-claude-part="input-scroll"] {
+    padding-bottom: 0 !important;
+  }
+
   /* --- Composer popups as bottom sheets on mobile ---
      Two composer-anchored popups break on phones (field: bottom + side
      cut, only part of the popup visible):

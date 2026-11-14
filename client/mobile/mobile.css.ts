@@ -421,6 +421,12 @@ export const MOBILE_CSS = `
     justify-content: center !important;
   }
 
+  /* 输入区的滚动容器自带 16px 下内边距（桌面留白），手机上这段空白落在
+     输入框与底栏之间，把会话尾部顶得很高——去掉，只剩横向留白。 */
+  [data-mobile-nav="frame"] [data-phase] [data-dsh-claude-part="input-scroll"] {
+    padding-bottom: 0 !important;
+  }
+
   /* --- Composer popups as bottom sheets on mobile ---
      Two composer-anchored popups break on phones (field: bottom + side
      cut, only part of the popup visible):
