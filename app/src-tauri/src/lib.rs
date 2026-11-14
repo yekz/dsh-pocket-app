@@ -754,8 +754,9 @@ const SESSION_AUTH_HOLD: Duration = Duration::from_secs(180);
 ///
 /// 客户端 update.js 读的是同一个键，所以这里不会出现第二份写死的地址。
 const UPDATE_URL: &str = env!("DSH_POCKET_UPDATE_URL");
-/// 更新清单的复查间隔（秒）：清单一天最多变几次，6 小时足够，别拿它当轮询。
-const UPDATE_CHECK_SECS: u64 = 6 * 60 * 60;
+/// 更新清单的复查间隔（秒）：清单本身很小（几百字节），两分钟一次换来的
+/// 是「点版本号说的就是当下」——间隔拉到几小时，刚发版时抽屉里必然说「已是最新」。
+const UPDATE_CHECK_SECS: u64 = 120;
 /// 取清单的超时（毫秒）：慢网也不该把启动拖住，它跑在后台线程里。
 const UPDATE_TIMEOUT_MS: u64 = 8000;
 
@@ -820,7 +821,8 @@ fn push_update_info(app: &AppHandle, shared: &Shared) {
     }
 }
 
-/// 后台线程：启动时取一次，失败就每分钟重试（最多一小时），成功之后每 6 小时复查一次。
+/// 后台线程：启动时取一次，失败就每分钟重试（最多一小时），成功之后按
+/// UPDATE_CHECK_SECS 复查，变了才推给已开页面。
 ///
 /// 取到就写进 state 并推给已开页面——这样「点版本号」不需要任何网络往返。
 fn spawn_update_check(app: AppHandle, shared: Shared) {
@@ -841,7 +843,7 @@ fn spawn_update_check(app: AppHandle, shared: Shared) {
                 tries = 0;
                 continue;
             }
-            // 刚开机没网、或清单服务器在重启：一分钟后再试，别直接放弃六小时。
+            // 刚开机没网、或清单服务器在重启：一分钟后再试，别直接放弃一个周期。
             tries += 1;
             if tries >= 60 {
                 std::thread::sleep(Duration::from_secs(UPDATE_CHECK_SECS));
@@ -4233,6 +4235,12 @@ html.pd-dock *:has(> [data-shell-overlay]){box-sizing:border-box!important;paddi
 .pd-ws{display:flex;align-items:center;gap:8px;margin:14px 0 2px;padding:0 14px 0 12px;font:500 12.5px/1.5 inherit;color:var(--bar-dim);white-space:nowrap}
 .pd-ws .name{flex:1 1 auto;min-width:0;overflow:hidden;text-overflow:ellipsis}
 .pd-ws .n{flex:0 0 auto;font:11px/1.5 var(--pd-mono);color:var(--bar-dim)}
+/* 工作区（项目）行可折叠：一台电脑下十几个项目时，摊开一屏装不下。
+   状态存在 sessionStorage（见 render 里的 FOLD），点一下就地展开，不重开抽屉。 */
+.pd-ws{cursor:pointer;-webkit-tap-highlight-color:transparent}
+.pd-ws:active{background:var(--bar-current)}
+.pd-ws .car{flex:0 0 auto;width:6px;height:6px;margin-right:1px;border-right:1.6px solid currentColor;border-bottom:1.6px solid currentColor;transform:rotate(45deg);opacity:.7;transition:transform .12s ease}
+.pd-ws.fold .car{transform:rotate(-45deg)}
 .pd-s{display:flex;align-items:center;gap:8px;width:100%;border:0;background:none;text-align:left;padding:7px 14px 7px 20px;color:var(--bar-dim);font:13px/1.5 inherit;cursor:pointer;-webkit-tap-highlight-color:transparent}
 .pd-s:active{background:var(--bar-current)}
 /* 当前打开的那条会话：一层淡底色，和「进行中」的圆点是两回事——一个是你在哪，一个是它在跑 */
@@ -4466,6 +4474,30 @@ const REMOTE_FACADE_JS: &str = r#"
     return row;
   }
 
+  // 折叠起来的工作区（项目）：键是「电脑 id|工作区」，存在 sessionStorage——
+  // 同一个页面里关掉抽屉再开还认得，换机器时才从空的一屏重新开始。
+  var FOLD = (function () {
+    try {
+      var list = JSON.parse(sessionStorage.getItem('pd-ws-fold') || '[]') || [];
+      var map = {};
+      for (var i = 0; i < list.length; i++) map[list[i]] = true;
+      return map;
+    } catch (e) { return {}; }
+  })();
+  function saveFold() {
+    try {
+      var list = [];
+      for (var k in FOLD) if (FOLD[k]) list.push(k);
+      sessionStorage.setItem('pd-ws-fold', JSON.stringify(list));
+    } catch (e) { /* 隐私模式写不进去，折叠只在这次开抽屉里有效 */ }
+  }
+  function toggleFold(key) {
+    if (!key) return;
+    if (FOLD[key]) delete FOLD[key]; else FOLD[key] = true;
+    saveFold();
+    render();
+  }
+
   function render() {
     list.textContent = '';
     // 重画后把滚动条拉回顶部：抽屉是复用的元素，滚到中途关掉再打开，
@@ -4516,10 +4548,21 @@ const REMOTE_FACADE_JS: &str = r#"
         }
         if (!sessions.length) continue;
         shown += sessions.length;
-        var wsRow = text('div', 'pd-ws');
+        var wsKey = (m.id || '') + '|' + (ws.id || ws.path || ws.title || String(j));
+        var folded = FOLD[wsKey] === true;
+        var wsRow = text('div', 'pd-ws' + (folded ? ' fold' : ''));
+        wsRow.setAttribute('role', 'button');
+        wsRow.setAttribute('aria-expanded', folded ? 'false' : 'true');
+        wsRow.appendChild(text('span', 'car'));
         wsRow.appendChild(text('span', 'name', ws.title || ws.path || '未命名工作区'));
         wsRow.appendChild(text('span', 'n', String(sessions.length)));
+        wsRow.addEventListener('click', function (key) {
+          return function () { toggleFold(key); };
+        }(wsKey));
         group.appendChild(wsRow);
+        // 折叠只收起会话行：计数仍留在工作区那一行上，
+        // 免得「折叠」看起来像「这个项目里的会话没了」。
+        if (folded) continue;
         for (var q = 0; q < sessions.length; q++) group.appendChild(sessionRow(m, sessions[q]));
       }
       if (!shown) {
@@ -4705,11 +4748,50 @@ const REMOTE_FACADE_JS: &str = r#"
     document.documentElement.appendChild(sheet);
   }
 
-  function checkUpdate() {
+  // 手上这份清单可能已经旧了：壳每两分钟取一次，只在**结果变化时**才把它 eval 成
+  // window.__pocketUpdate 补推过来（注入那一刻烘进去的 UPDATE 是个常量）。
+  // 所以点版本号时先看手上这份；没有新版本就再等几秒——那几秒里补推常常刚好到，
+  // 立刻说「已是最新」正是「刚发版却检查不到」的由来。
+  var SHOWN_KEY = 'pd-update-shown';
+  function newerInfo() {
     var info = updateInfo();
-    if (!info || !info.version) { flashVer('正在检查更新…'); return; }
-    if (cmpVersion(info.version, VERSION) <= 0) { flashVer('已是最新版本'); return; }
-    showUpdate(info);
+    if (!info || !info.version) return null;
+    return cmpVersion(info.version, VERSION) > 0 ? info : null;
+  }
+  function markShown(version) {
+    try { sessionStorage.setItem(SHOWN_KEY, String(version)); } catch (e) {}
+  }
+
+  // 打开 App 就该知道有新版本，而不是等人自己去点版本号：
+  // 壳推来一份更新的清单后自动弹一次，同一版本只弹一次（会话里记住）。
+  function autoNudge() {
+    var hit = newerInfo();
+    if (!hit) return;
+    try { if (sessionStorage.getItem(SHOWN_KEY) === String(hit.version)) return; } catch (e) {}
+    markShown(hit.version);
+    showUpdate(hit);
+  }
+  setTimeout(autoNudge, 1500);
+  setInterval(function () { if (!document.hidden) autoNudge(); }, 6000);
+  document.addEventListener('visibilitychange', function () {
+    if (!document.hidden) setTimeout(autoNudge, 800);
+  });
+
+  var waitTimer = 0;
+  function checkUpdate() {
+    var now = newerInfo();
+    if (now) { markShown(now.version); showUpdate(now); return; }
+    flashVer('正在检查更新…');
+    if (waitTimer) clearTimeout(waitTimer);
+    var waited = 0;
+    var step = function () {
+      var hit = newerInfo();
+      if (hit) { waitTimer = 0; markShown(hit.version); showUpdate(hit); return; }
+      waited += 700;
+      if (waited >= 9000) { waitTimer = 0; flashVer('已是最新版本'); return; }
+      waitTimer = setTimeout(step, 700);
+    };
+    waitTimer = setTimeout(step, 700);
   }
 
   // 抽屉手势的起手区是「左半屏」，不再只认最左那一条：
@@ -6003,6 +6085,68 @@ mod tests {
         assert!(
             marks["deepseek"]["svg"].as_str().map_or(false, |s| s.contains("<path")),
             "deepseek 的 mark 要真的是一段 svg"
+        );
+    }
+
+    /// 抽屉里的工作区（项目）行可以收起/展开：一台电脑下十几个项目摊开一屏装不下，
+    /// 折叠只收会话行、计数留在行上，状态记在 sessionStorage 里。
+    #[test]
+    fn facade_drawer_workspaces_collapse() {
+        assert!(
+            REMOTE_FACADE_JS.contains("var FOLD = (function ()"),
+            "折叠状态要有处存（sessionStorage 的 pd-ws-fold）"
+        );
+        assert!(
+            REMOTE_FACADE_JS.contains("sessionStorage.getItem('pd-ws-fold')")
+                && REMOTE_FACADE_JS.contains("sessionStorage.setItem('pd-ws-fold'"),
+            "折叠状态要读也要写，否则关掉抽屉再开就复位"
+        );
+        assert!(
+            REMOTE_FACADE_JS.contains("function toggleFold(key)")
+                && REMOTE_FACADE_JS.contains("toggleFold(key);"),
+            "工作区行点了要真的切换折叠态"
+        );
+        assert!(
+            REMOTE_FACADE_JS.contains("if (folded) continue;"),
+            "收起的项目不该再画它的会话行"
+        );
+        assert!(
+            REMOTE_FACADE_CSS.contains(".pd-ws .car{") && REMOTE_FACADE_CSS.contains(".pd-ws.fold .car{"),
+            "折叠箭头要有样式（展开朝下、收起朝右）"
+        );
+    }
+
+    /// 打开 App 就该被告知有新版本：壳推来更新的清单后自动弹窗，不必等人去点版本号。
+    #[test]
+    fn facade_update_sheet_pops_without_clicking() {
+        assert!(
+            REMOTE_FACADE_JS.contains("function autoNudge()"),
+            "要有「发现新版本就弹」的自动响应"
+        );
+        assert!(
+            REMOTE_FACADE_JS.contains("sessionStorage.getItem(SHOWN_KEY)"),
+            "同一版本只弹一次，否则每次打开都弹"
+        );
+        assert!(
+            REMOTE_FACADE_JS.contains("cmpVersion(info.version, VERSION) > 0"),
+            "自动弹窗只认「清单版本比当前新」"
+        );
+        assert!(
+            REMOTE_FACADE_JS.contains("waitTimer = setTimeout(step, 700);"),
+            "点版本号没有新版本时要再等一会儿（壳的补推可能刚好到），别立刻说已是最新"
+        );
+    }
+
+    /// 清单复查间隔要短到「刚发版之后点检查更新也说得准」：几小时一次等于永远滞后。
+    #[test]
+    fn update_check_interval_is_minutes() {
+        assert!(
+            UPDATE_CHECK_SECS <= 5 * 60,
+            "复查间隔 {UPDATE_CHECK_SECS}s 太长：刚发版时抽屉里会说「已是最新」"
+        );
+        assert!(
+            UPDATE_CHECK_SECS >= 60,
+            "复查间隔 {UPDATE_CHECK_SECS}s 太短，等于对清单服务器轮询"
         );
     }
 }

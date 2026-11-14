@@ -477,6 +477,18 @@ body.drawer-open .page { transform: translateX(var(--drawer-w)); }
   padding: 10px 10px 3px; font: 400 14.5px/1.35 var(--sans); color: var(--ink);
   overflow: hidden;
 }
+/* 工作区行是个按钮（点一下收起/展开这个项目）：摘掉按钮的原生底色与边框，只留布局 */
+button.drawer-ws {
+  width: 100%; border: 0; background: transparent; text-align: left;
+  cursor: pointer; -webkit-tap-highlight-color: transparent;
+}
+/* 折叠箭头：展开时朝下，收起后朝右 */
+.drawer-ws .ws-car {
+  width: 7px; height: 7px; flex: none; margin-left: -2px;
+  border-right: 1.5px solid currentColor; border-bottom: 1.5px solid currentColor;
+  transform: rotate(45deg); opacity: .5; transition: transform .12s ease;
+}
+.drawer-ws.fold .ws-car { transform: rotate(-45deg); }
 .drawer-ws .ws-name { min-width: 0; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
 .dz-folder { width: 15px; height: 11px; flex: none; position: relative; color: var(--faint); border: 1.4px solid currentColor; border-radius: 2.5px; }
 .dz-folder::before {

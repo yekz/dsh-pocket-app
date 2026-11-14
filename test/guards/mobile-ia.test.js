@@ -86,7 +86,9 @@ test('设置页按设计稿排版：返回 / 标题 / 加号一行，电脑分�
 test('每台电脑的会话挂在它自己名下，机器行显示两行线路延迟', () => {
   assert.match(main, /const group = el\('div', \{ class: `drawer-group/, '一台电脑一个分组容器');
   assert.match(main, /group\.append\(head\)/, '机器行进分组');
-  assert.match(main, /group\.append\(el\('div', \{ class: 'drawer-ws' \}/, '工作区跟着机器走');
+  // 工作区（项目）行是折叠开关：点一下收起它下面的会话，计数留在行上
+  assert.match(main, /el\('button', \{\s*class: `drawer-ws\$\{folded \? ' fold' : ''\}`/, '工作区跟着机器走，且是可点的折叠行');
+  assert.match(main, /if \(folded\) continue;/, '收起的项目不再画会话行');
   assert.match(main, /function metaLines\(server\)/, '机器行右侧两行线路');
   assert.match(main, /one\('内', server\.lanMs, 'lan'\)/, '内网一行取 lanMs（标签只写「内」）');
   assert.match(main, /one\('公', server\.wanMs, 'wan'\)/, '公网一行取 wanMs（标签只写「公」）');

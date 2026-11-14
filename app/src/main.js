@@ -450,6 +450,29 @@ function agoText(ms) {
 }
 
 /** 画抽屉：机器 → 工作区 → 会话。空 / 离线都要说清楚原因，别只留一片空白。 */
+/**
+ * 抽屉里折叠起来的工作区（项目）：键是 `电脑id:工作区`。
+ * 存 localStorage——「这台手机上我不想看的那几个项目」是跨启动的习惯，
+ * 不是一个页面里的临时状态。
+ */
+const FOLDED_WS_KEY = 'pocket.drawer.foldedWs';
+const foldedWs = (() => {
+  try {
+    const raw = localStorage.getItem(FOLDED_WS_KEY);
+    const list = raw ? JSON.parse(raw) : [];
+    return new Set(Array.isArray(list) ? list : []);
+  } catch {
+    return new Set();
+  }
+})();
+function saveFoldedWs() {
+  try {
+    localStorage.setItem(FOLDED_WS_KEY, JSON.stringify([...foldedWs]));
+  } catch {
+    /* 隐私模式写不进去：这次折叠仍然有效，只是重启后忘掉 */
+  }
+}
+
 function renderDrawer() {
   const body = $('#drawerBody');
   if (!body) return;
@@ -530,12 +553,28 @@ function renderDrawer() {
       // 点到别处之后它就该消失，否则同一个目录下会堆出一排同名的「新会话」。
       const visible = sessions.filter((sess) => !sess.blank || `${server.id}:${sess.id}` === activeSession);
       if (visible.length === 0) continue;
-      // 三级：电脑 → 工作区 → 会话。工作区把会话包进 .drawer-sess，右侧竖线把层级钉住
-      group.append(el('div', { class: 'drawer-ws' },
+      // 三级：电脑 → 工作区 → 会话。工作区把会话包进 .drawer-sess，右侧竖线把层级钉住。
+      // 工作区那一行可点：收起/展开自己下面那批会话（计数留在行上，别像是"会话没了"）。
+      const wsKey = `${server.id}:${ws.id || ws.path || ws.title || ''}`;
+      const folded = foldedWs.has(wsKey);
+      group.append(el('button', {
+        class: `drawer-ws${folded ? ' fold' : ''}`,
+        type: 'button',
+        'aria-expanded': folded ? 'false' : 'true',
+        title: folded ? '展开这个项目' : '收起这个项目',
+        onclick: () => {
+          if (foldedWs.has(wsKey)) foldedWs.delete(wsKey);
+          else foldedWs.add(wsKey);
+          saveFoldedWs();
+          renderDrawer();
+        },
+      },
+        el('span', { class: 'ws-car', 'aria-hidden': 'true' }),
         el('span', { class: 'dz-folder' }),
         el('span', { class: 'ws-name', text: ws.title || ws.path || '工作区' }),
         el('span', { class: 'cnt', text: String(visible.length) }),
       ));
+      if (folded) continue;
       const list = el('div', { class: 'drawer-sess' });
       group.append(list);
       for (const sess of visible) {

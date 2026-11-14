@@ -184,18 +184,19 @@ export { currentVersion };
 /**
  * 定时轮询：启动时先查一次，之后每 intervalMs 查一次。
  *
- * 改前是 10 分钟一次、**而且每次窗口重新可见都再查一次**（visibilitychange），
- * 实测一天可达 200+ 次清单请求；清单虽小，但蜂窝下每次都新建连接。
- * 现在：默认间隔拉到 6 小时，visibilitychange 只在「距上次检查超过 1 小时」时才补查。
+ * 间隔是「刚发版多久之后打开 App 能被告知」的下限：拉到几小时，发完版那阵子
+ * 打开 App 一律说「已是最新」。清单只有几百字节，15 分钟一次代价可以忽略；
+ * 每次窗口重新可见不再无脑再查，只在距上次超过 10 分钟时补一次，
+ * 那样来回切窗口也不会刷请求。
  */
-export async function startAutoCheck({ intervalMs = 6 * 60 * 60 * 1000 } = {}) {
+export async function startAutoCheck({ intervalMs = 15 * 60 * 1000 } = {}) {
   const run = () => { void checkUpdate(false); };
   run();
   const gap = Math.max(60 * 1000, intervalMs);
   const timer = setInterval(run, gap);
   document.addEventListener('visibilitychange', () => {
     // 回到前台只在真的隔了很久才补查，避免来回切窗口就刷一次
-    if (!document.hidden && Date.now() - lastCheckAt >= Math.min(gap, 60 * 60 * 1000)) run();
+    if (!document.hidden && Date.now() - lastCheckAt >= Math.min(gap, 10 * 60 * 1000)) run();
   });
   return () => clearInterval(timer);
 }
