@@ -453,11 +453,19 @@ body.drawer-open .page { transform: translateX(var(--drawer-w)); }
   padding: 8px 10px calc(8px + env(safe-area-inset-bottom));
   border-top: 1px solid var(--line);
   background: var(--surface);
-  /* 只有一颗设置键时也靠左：它和其它入口一样是「从这里出去」，不是居中装饰 */
-  justify-content: flex-start;
+  /* 左边版本号（点了查更新）、右边设置齿轮：一左一右，中间留空 */
+  justify-content: space-between;
 }
+/* 版本号兼「检查更新」入口：平时是一行淡字，有更新时由脚本加上 .has 变陶土色。 */
+.drawer-foot-ver {
+  border: 0; background: none; padding: 8px 6px;
+  color: var(--faint); font: 12px/1.2 var(--mono); font-variant-numeric: tabular-nums;
+  border-radius: 8px; white-space: nowrap;
+}
+.drawer-foot-ver:hover { color: var(--ink-2); background: color-mix(in srgb, var(--ink) 7%, transparent); }
+.drawer-foot-ver.has { color: var(--clay-deep); font-weight: 600; }
 .drawer-foot-btn {
-  flex: 1 1 0; min-width: 0;
+  flex: 0 0 auto;
   display: inline-flex; align-items: center; justify-content: center; gap: 7px;
   padding: 9px 8px; border: 0; border-radius: 10px;
   background: transparent; color: var(--ink-2);

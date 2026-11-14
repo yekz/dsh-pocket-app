@@ -49,23 +49,28 @@ test('遮罩只负责「点一下就关」，不再压暗', () => {
   assert.doesNotMatch(css, /rgba\(20,20,19/, '不能留暗色遮罩的旧值');
 });
 
-test('抽屉底部固定贴底：设置 + 添加电脑，走 App 的跳转地址', () => {
+test('抽屉底部固定贴底：只有一颗齿轮，走 App 的跳转地址', () => {
   const js = cssBlock('REMOTE_FACADE_JS');
   const css = cssBlock('REMOTE_FACADE_CSS');
   assert.match(js, /data-pd="settings"/, '底部要有「设置」入口');
-  assert.match(js, /data-pd="add"/, '底部要有「添加电脑」入口');
+  assert.doesNotMatch(js, /data-pd="add"/, '添加电脑归设置页，抽屉里不重复');
   assert.match(js, /__APP_SETTINGS__/, '设置入口的地址由 Rust 填（远程页不知道 App 页在哪）');
-  assert.match(js, /__APP_ADD__/, '添加电脑同理');
+  assert.doesNotMatch(js, /__APP_ADD__/, '抽屉不再有添加电脑的链接');
+  assert.match(js, /pd-foot-btn[^>]*>\s*'\s*\+\s*'<svg/, '设置画成图标，不写文字');
   assert.match(css, /\.pd-foot\s*\{[^}]*border-top/, '入口区与列表之间有分隔线');
   assert.match(css, /\.pd-foot\s*\{[^}]*env\(safe-area-inset-bottom/, '入口区要躲开 iPhone 底部横条');
 });
 
-test('抽屉列出所有电脑：Rust 生成机器行，当前那台点一下只收起', () => {
+test('抽屉按电脑分组：每台的目录与会话挂在自己名下', () => {
   const js = cssBlock('REMOTE_FACADE_JS');
-  assert.match(js, /__MACHINES__/, '机器列表由 Rust 生成（远程页不知道别的机器地址）');
-  assert.match(js, /data-cur=\\?"0\\?"|data-cur=\{cur\}|data-cur/, '机器行要标出当前那台');
+  const css = cssBlock('REMOTE_FACADE_CSS');
+  assert.match(js, /__LINKS__/, '机器表由壳注入（远程页不知道别的机器地址）');
+  assert.match(js, /__SESSIONS__/, '会话快照由壳注入（只有壳有所有电脑的视图）');
+  assert.match(js, /byId\[snaps\[i\]\.id\] = snaps\[i\]/, '会话按机器 id 归组');
+  assert.match(js, /'pd-g'/, '每台电脑一个分组');
+  assert.match(css, /\.pd-g\s*\{[^}]*border-bottom/, '分组之间有细线');
+  assert.match(css, /\.pd-g \.pd-ws\s*\{[^}]*padding-left/, '工作区缩进在机器名下');
   assert.match(rust, /dshpocket:\/\/switch\?id=/, '桌面端切机器走自定义协议，由壳拦下切视图');
-  assert.match(js, /closest\('a\.pd-m'\)/, '机器行的点击要单独处理');
 });
 
 test('会话行单行省略：标题可缩、时间不缩、时间用等宽数字', () => {
@@ -115,4 +120,16 @@ test('顶栏标题跟着会话标题走，机器名退成头像提示', () => {
   assert.match(rust, /function syncTitle\(\)/, '标题要由脚本同步，而不是注入时写死');
   assert.match(rust, /new MutationObserver\(syncTitle\)/, '切会话会改 document.title，要盯住 <title>');
   assert.match(rust, /--pocket-top-h:calc\(44px/, '标题行高度按 44px 基准，安全区只补 env()');
+});
+
+test('远程页抽屉底部：版本号在左、齿轮在右，版本号点了回本地页查更新', () => {
+  const js = cssBlock('REMOTE_FACADE_JS');
+  const css = cssBlock('REMOTE_FACADE_CSS');
+  const verAt = js.indexOf('pd-foot-ver');
+  const setAt = js.indexOf('data-pd="settings"');
+  assert.ok(verAt > 0, '底部要有版本号');
+  assert.ok(setAt > verAt, '齿轮排在版本号右边');
+  assert.match(js, /__APP_VERSION__/, '版本号由壳填（远程页不知道 App 版本）');
+  assert.match(js, /href="__APP_UPDATE__"/, '点版本号回本地页，由本地页去查更新');
+  assert.match(css, /\.pd-foot\s*\{[^}]*justify-content:\s*space-between/, '一左一右');
 });

@@ -187,7 +187,7 @@ test('自动续会话只认「这台设备真看过」的那条，不同步别�
 
   const boot = main.slice(main.indexOf('seedViewers();'), main.indexOf('// Rust 侧后台轮询会推线路状态'));
   assert.match(boot, /const viewed = lastViewed\(\);/, '启动时从观看记录里取一条');
-  assert.match(boot, /if \(viewed && !bootView\)/, '有记录才排自动续会话；从远程页跳设置回来时不续');
+  assert.match(boot, /if \(viewed && startView === 'session' && !bootView\)/, '有记录、且落在会话页时才排自动续会话');
   assert.match(boot, /autoResumeTimer = setTimeout/, '仍然延时一拍，留给用户先点设置或抽屉');
 });
 
@@ -203,6 +203,30 @@ test('远程页点「设置」必须回到本地设置页，不能被弹回会�
 
   // 本地页一落地就切设置页，并且在 bootView 存在时不再自动续会话
   assert.match(main, /new URLSearchParams\(location\.search\)\.get\('pocket_view'\)/, '本地页要读 pocket_view');
-  assert.match(main, /if \(bootView === 'settings' \|\| bootView === 'add'\) \{[\s\S]{0,120}?cancelAutoResume\(\);/, '切设置页同时取消自动续会话');
-  assert.match(main, /if \(viewed && !bootView\)/, '带 pocket_view 启动不排自动续会话');
+  assert.match(main, /if \(startView !== 'session'\) cancelAutoResume\(\);/, '落到设置页就取消自动续会话');
+  assert.match(main, /if \(viewed && startView === 'session' && !bootView\)/, '不在会话页（或带 pocket_view）时不排自动续会话');
+});
+
+test('启动落哪一屏：壳的跳转参数 > 上次退出时的屏 > 会话页', () => {
+  const js = read('app/src/main.js');
+  assert.match(js, /const VIEW_KEY = 'pocket\.lastView'/, '要记住上次停在哪一屏');
+  assert.match(js, /const savedView = \(\(\) => \{ try \{ return localStorage\.getItem\(VIEW_KEY\)/, '启动读回上次那一屏');
+  assert.match(js, /savedView === 'settings' \? 'settings' : 'session'/, '上次停在设置页就回设置页');
+  assert.match(js, /if \(startView !== 'session'\) cancelAutoResume\(\)/, '停在设置页时不许自动续会话');
+  assert.match(js, /if \(viewed && startView === 'session' && !bootView\)/, '只有会话页才自动续上次会话');
+});
+
+test('抽屉底部：版本号在左当检查更新入口，设置齿轮在右', () => {
+  const html = read('app/index.html');
+  const css = read('app/src/style.css');
+  const js = read('app/src/main.js');
+  const foot = html.slice(html.indexOf('<div class="drawer-foot">'), html.indexOf('</aside>'));
+  const verAt = foot.indexOf('id="footVer"');
+  const setAt = foot.indexOf('id="drawerSettings"');
+  assert.ok(verAt > 0, '抽屉底部要有版本号');
+  assert.ok(setAt > verAt, '设置齿轮排在版本号右边');
+  assert.match(css, /\.drawer-foot\s*\{[^}]*justify-content:\s*space-between/, '一左一右');
+  assert.match(css, /\.drawer-foot-ver\s*\{[^}]*font:[^;]*mono/, '版本号用等宽字体，数字不抖');
+  assert.match(js, /const foot = \$\('#footVer'\)/, '版本号要接上点击');
+  assert.match(js, /foot\.onclick = \(ev\) => \{[^}]*checkUpdate\(true\)/, '点版本号就是查更新');
 });

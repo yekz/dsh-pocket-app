@@ -651,6 +651,11 @@ function lastViewed() {
 /** 本地壳只有两块视图：会话页（默认）与设置页。其它名字一律忽略。 */
 const VIEWS = new Set(['session', 'settings']);
 
+/** 上次停在会话页还是设置页：下次打开 App 回到同一处。
+ *  没有这一条时，「自动续上次会话」和「进设置页」必然打架——用户明明在设置页退出，
+ *  再打开就被拽回会话。 */
+const VIEW_KEY = 'pocket.lastView';
+
 /** 只切会话页 / 设置页两块视图，不碰抽屉。 */
 function showView(name) {
   if (!VIEWS.has(name)) return;
@@ -658,6 +663,7 @@ function showView(name) {
   const settings = $('#settings');
   if (session) session.hidden = name !== 'session';
   if (settings) settings.hidden = name !== 'settings';
+  try { localStorage.setItem(VIEW_KEY, name); } catch (e) {}
 }
 
 /** 设置页只有一个入口：抽屉底部的那颗「设置」。 */
@@ -1037,6 +1043,13 @@ async function showVersion() {
   // 这一行左边是「检查更新」，右边只放版本号本身，别重复写「版本」二字
   $('#verLine').textContent = v;
   $('#updBtn').onclick = (ev) => { ev.preventDefault(); void checkUpdate(true); };
+  // 抽屉底部的版本号兼「检查更新」：手机大多数时间在会话页，抽屉才是随手能点到的地方，
+  // 让人为了看一眼有没有新版专门进设置页没有必要。
+  const foot = $('#footVer');
+  if (foot) {
+    foot.textContent = v;
+    foot.onclick = (ev) => { ev.preventDefault(); void checkUpdate(true); };
+  }
 
   // 远程页有底栏按钮，本页（电脑列表 / 设置）没有——横屏被强制后，从这页
   // 也得能切回竖屏，否则用户会被困在横屏。原生桥只在 Android 注入，其余端隐藏。
@@ -1070,6 +1083,8 @@ function openUpdDlg(info) {
   return true;
 }
 setUpdHandler((info) => {
+  // 抽屉底部的版本号顺手点亮：用户关掉弹窗后还能看见「有新版本」这条线索。
+  $('#footVer')?.classList.add('has');
   if (dismissed.has(info.latest)) return false;
   return openUpdDlg(info);
 });
@@ -1102,17 +1117,24 @@ void syncSplitVisibility();
 // 远程页点「设置」时壳会把本页导航成 `?pocket_view=settings`：
 // 一落地就直接切到设置页，并且**不许再自动续会话**（那正是「点设置又被弹回会话」）。
 const bootView = new URLSearchParams(location.search).get('pocket_view');
-if (bootView === 'settings' || bootView === 'add') {
-  showView('settings');
-  cancelAutoResume();
+// 三件事的优先级：壳给的跳转参数 > 上次退出时停的那一屏 > 会话页。
+const savedView = (() => { try { return localStorage.getItem(VIEW_KEY); } catch (e) { return null; } })();
+const startView = bootView === 'settings' || bootView === 'add' ? 'settings'
+  : savedView === 'settings' ? 'settings' : 'session';
+showView(startView);
+// 设置页里没有「自动续会话」这回事：一进就等于用户当场把续会话取消掉。
+if (startView !== 'session') cancelAutoResume();
+// 远程页抽屉底部的版本号把用户带到这里（`?pocket_view=update`）：立刻查一次更新。
+// 检查本身仍在本地页做——清单校验走 Rust 的 fetch_text，远程页拿不到这个能力。
+if (bootView === 'update') {
+  setTimeout(() => { void checkUpdate(true); }, 400);
 }
-showView(bootView === 'settings' || bootView === 'add' ? 'settings' : 'session');
 // 先补记旧版本留下的 lastSession，再判断「这台设备看过什么」
 seedViewers();
 const viewed = lastViewed();
 const resumeBtn = $('#sessionResume');
 if (resumeBtn) resumeBtn.hidden = !viewed;
-if (viewed && !bootView) {
+if (viewed && startView === 'session' && !bootView) {
   // 等一拍再连：冷启动时用户往往第一下就去点「设置」或抽屉，
   // 那一拍里被取消掉，就不会出现「刚进设置页又被顶回会话」。
   autoResumeTimer = setTimeout(() => {

@@ -303,6 +303,17 @@ pub(crate) struct AppState {
     /// 轮询线程本地记着上次见到的值，发现变了就清空 next_due、安排两次快速复探——
     /// 这样「切网」不必等某个 10 秒的轮询周期，也不必等 320 秒的退避。
     net_rev: u64,
+    /// 某台电脑的会话接口刚回过 401/429（密码不对或被临时锁）时的冷却到期时刻。
+    ///
+    /// 没有它就会变成自我锁定：App 每 10 秒拿同一个 `?token=` 去试，而代理把每次
+    /// 错误的 `?token=` 都算一次密码尝试——错一次锁一分钟，轮询不停就永远锁着，
+    /// 用户手动输对密码也进不去（真机上表现为「尝试次数过多，请 53 秒后再试」）。
+    session_auth_hold: HashMap<String, Instant>,
+    /// 最近一次拉到的「所有电脑的会话」快照。
+    ///
+    /// 远程页里的抽屉只能由壳注入（页面拿不到别的机器地址，也收不到 Tauri 事件），
+    /// 所以它们渲染时用的就是这份快照——注入那一刻的内容，不是实时流。
+    sessions_snapshot: serde_json::Value,
     /// 桌面端 webview 池的最近使用顺序（label，越靠后越新），用于 LRU 淘汰。
     view_lru: Vec<String>,
     /// 分屏模式：按顺序横向平铺的页面 label。空 = 单屏（只露一个）。
@@ -332,6 +343,8 @@ impl Default for AppState {
             switch_streak: 0,
             last_switch_at: None,
             net_rev: 0,
+            session_auth_hold: HashMap::new(),
+            sessions_snapshot: serde_json::json!({ "at": 0, "servers": [] }),
             view_lru: Vec::new(),
             split: Vec::new(),
             split_edges: Vec::new(),
@@ -691,6 +704,10 @@ const SESSIONS_SYNC_SECS: u64 = 10;
 
 /// 单台机器拉快照的超时（毫秒）。内网抖一下不该让抽屉等三秒。
 const SESSIONS_TIMEOUT_MS: u64 = 2500;
+/// 会话接口回了「要密码/被锁」之后，这台电脑多久不再自动去试。
+///
+/// 必须比代理的限速窗口（60 秒滑动窗口）长，否则冷却一结束就又被自己锁回去。
+const SESSION_AUTH_HOLD: Duration = Duration::from_secs(180);
 
 /// 当前时间（毫秒）。抽屉快照里的 `at` 用它，前端据此判断数据新旧。
 fn now_ms() -> u64 {
@@ -775,74 +792,114 @@ fn session_entry_json(
 }
 
 /// 拉一台机器的快照（阻塞；调用方在后台线程里跑）。
-fn fetch_sessions(channel: &str, base: &str, pin: &str) -> Result<serde_json::Value, String> {
+fn fetch_sessions(channel: &str, base: &str, pin: &str) -> Result<serde_json::Value, (u16, String)> {
     let agent = build_probe_agent(SESSIONS_TIMEOUT_MS);
-    let res = agent.get(&sessions_url(base, pin)).call().map_err(|e| why_failed(&e, SESSIONS_TIMEOUT_MS))?;
+    let res = agent
+        .get(&sessions_url(base, pin))
+        .call()
+        .map_err(|e| (0, why_failed(&e, SESSIONS_TIMEOUT_MS)))?;
     let code = res.status();
+    let line = if channel == "lan" { "内网" } else { "公网" };
     // 404 是个特殊信号：线路是通的，但这台电脑的插件还没有会话推送接口（版本旧）。
     // 说清楚比让用户以为「没会话」有用——升级插件后抽屉里才会出现它。
     if code == 404 {
-        return Err(format!(
-            "{} 线路通了，但这台电脑的插件还没有会话推送接口；把它的 dsh-pocket 插件升级到 0.3.63 以上",
-            if channel == "lan" { "内网" } else { "公网" }
-        ));
+        return Err((404, format!(
+            "{line} 线路通了，但这台电脑的插件还没有会话推送接口；把它的 dsh-pocket 插件升级到 0.3.63 以上"
+        )));
+    }
+    // 401/429：密码不对，或者刚被代理的限速锁住。调用方要据此进入冷却，
+    // 否则后台轮询会一直拿错密码去试，把 IP 锁死在「尝试次数过多」上。
+    if code == 401 || code == 403 || code == 429 {
+        return Err((code, format!("{line} 线路要求密码：密码可能已更新，或被多次尝试临时锁定")));
     }
     if code >= 400 {
-        return Err(format!("{} 线路回了 {code}", if channel == "lan" { "内网" } else { "公网" }));
+        return Err((code, format!("{line} 线路回了 {code}")));
     }
-    let body = res.into_string().map_err(|e| format!("读快照失败：{e}"))?;
-    serde_json::from_str(&body).map_err(|e| format!("快照不是合法 JSON：{e}"))
+    let body = res.into_string().map_err(|e| (0, format!("读快照失败：{e}")))?;
+    serde_json::from_str(&body).map_err(|e| (0, format!("快照不是合法 JSON：{e}")))
 }
 
 /// 聚合一次所有机器的快照。纯取数，不发事件（测试直接调它）。
 fn collect_sessions(shared: &Shared) -> serde_json::Value {
-    let (servers, statuses, lan_capable) = {
+    let (servers, statuses, lan_capable, holds) = {
         let st = shared.lock().unwrap();
-        let capable = st.lan_capable;
-        (st.servers.clone(), st.status.clone(), capable)
+        (st.servers.clone(), st.status.clone(), st.lan_capable, st.session_auth_hold.clone())
     };
-    let entries: Vec<serde_json::Value> = servers
-        .iter()
-        .map(|server| {
-            let status = statuses.get(&server.id);
-            // 手机明确没连 Wi-Fi 时不试内网：每条内网线都要等满超时，
-            // 而结果注定不通，纯浪费射频（和探测那边 `lan_capable` 同一个判断）。
-            let mut candidates = sessions_candidates(server, status);
-            if !lan_capable {
-                candidates.retain(|c| c.0 != "lan");
+    let now = Instant::now();
+    // 这一轮里新出现的「密码不对/被锁」要写回状态，下一轮直接跳过（见 session_auth_hold 注释）。
+    let mut hold_until: Vec<(String, Instant)> = Vec::new();
+    let mut entries: Vec<serde_json::Value> = Vec::with_capacity(servers.len());
+
+    for server in &servers {
+        let status = statuses.get(&server.id);
+        let line = sessions_line(server, status);
+        // 冷却期内不碰这台：继续拿同一个错密码去试，只会让限速锁一直续期。
+        if let Some(until) = holds.get(&server.id) {
+            if *until > now {
+                let left = (*until - now).as_secs().max(1);
+                entries.push(session_entry_json(
+                    server,
+                    line,
+                    None,
+                    Some(format!("密码不对或刚被临时锁定，{left} 秒后自动重试；也可以现在在设置里改掉密码")),
+                ));
+                continue;
             }
-            if candidates.is_empty() {
-                return session_entry_json(server, None, None, None);
-            }
-            // 逐条线试：一条拉到就停（抽屉要的是「能连上的都显示出来」，
-            // 不是「等探测结论说通了才去拉」——那会让没探测过的机器永远空白）。
-            let mut last_err: Option<String> = None;
-            for (channel, base, pin) in candidates {
-                match fetch_sessions(channel, &base, &pin) {
-                    Ok(snapshot) => {
-                        return session_entry_json(server, Some((channel, base, pin)), Some(snapshot), None)
+        }
+        // 手机明确没连 Wi-Fi 时不试内网：每条内网线都要等满超时，
+        // 而结果注定不通，纯浪费射频（和探测那边 `lan_capable` 同一个判断）。
+        let mut candidates = sessions_candidates(server, status);
+        if !lan_capable {
+            candidates.retain(|c| c.0 != "lan");
+        }
+        if candidates.is_empty() {
+            entries.push(session_entry_json(server, None, None, None));
+            continue;
+        }
+        // 逐条线试：一条拉到就停（抽屉要的是「能连上的都显示出来」，
+        // 不是「等探测结论说通了才去拉」——那会让没探测过的机器永远空白）。
+        let mut last_err: Option<String> = None;
+        let mut done = false;
+        for (channel, base, pin) in candidates {
+            match fetch_sessions(channel, &base, &pin) {
+                Ok(snapshot) => {
+                    entries.push(session_entry_json(server, Some((channel, base, pin)), Some(snapshot), None));
+                    done = true;
+                    break;
+                }
+                Err((code, err)) => {
+                    if matches!(code, 401 | 403 | 429) {
+                        hold_until.push((server.id.clone(), now + SESSION_AUTH_HOLD));
                     }
-                    Err(err) => last_err = Some(err),
+                    last_err = Some(err);
                 }
             }
-            let line = sessions_line(server, status);
-            session_entry_json(server, line, None, last_err)
-        })
-        .map(|mut entry| {
-            // 抽屉右侧的机器行要显示「内网 27 ms / 公网 31 ms」两行，两条线各取自己的
-            // 探测结果；没探到就留空，别编一个 0ms。延迟来自同一次线路探测，不另发请求。
-            let st = statuses.get(entry["id"].as_str().unwrap_or(""));
-            let lan = st.map(|s| if s.lan_ok && s.lan_ms > 0 { s.lan_ms } else { 0 }).unwrap_or(0);
-            let wan = st.map(|s| if s.wan_ok && s.wan_ms > 0 { s.wan_ms } else { 0 }).unwrap_or(0);
-            let active = st.map(|s| if s.lan_ok { s.lan_ms } else { s.wan_ms }).unwrap_or(0);
-            entry["lanMs"] = serde_json::json!(lan);
-            entry["wanMs"] = serde_json::json!(wan);
-            if active > 0 {
-                entry["ms"] = serde_json::json!(active);
-            }
-            entry
-        })
-        .collect();
+        }
+        if !done {
+            entries.push(session_entry_json(server, line, None, last_err));
+        }
+    }
+
+    if !hold_until.is_empty() {
+        let mut st = shared.lock().unwrap();
+        for (id, until) in hold_until {
+            st.session_auth_hold.insert(id, until);
+        }
+    }
+
+    for entry in &mut entries {
+        // 抽屉右侧的机器行要显示「内网 27 ms / 公网 31 ms」两行，两条线各取自己的
+        // 探测结果；没探到就留空，别编一个 0ms。延迟来自同一次线路探测，不另发请求。
+        let st = statuses.get(entry["id"].as_str().unwrap_or(""));
+        let lan = st.map(|s| if s.lan_ok && s.lan_ms > 0 { s.lan_ms } else { 0 }).unwrap_or(0);
+        let wan = st.map(|s| if s.wan_ok && s.wan_ms > 0 { s.wan_ms } else { 0 }).unwrap_or(0);
+        let active = st.map(|s| if s.lan_ok { s.lan_ms } else { s.wan_ms }).unwrap_or(0);
+        entry["lanMs"] = serde_json::json!(lan);
+        entry["wanMs"] = serde_json::json!(wan);
+        if active > 0 {
+            entry["ms"] = serde_json::json!(active);
+        }
+    }
     serde_json::json!({ "at": now_ms(), "servers": entries })
 }
 
@@ -860,6 +917,7 @@ fn spawn_sessions_sync(app: AppHandle, shared: Shared) {
             let paused = shared.lock().unwrap().polling_paused;
             if !paused {
                 let payload = collect_sessions(&shared);
+                shared.lock().unwrap().sessions_snapshot = payload.clone();
                 let text = payload.to_string();
                 if text != last {
                     last = text;
@@ -1329,7 +1387,9 @@ fn inject_bar(app: &AppHandle, shared: &Shared, webview: &tauri::Webview) {
         return; // 这台已经被删了
     }
     let origin = app_origin(app);
-    let script = control_bar(&servers, &active_id, &channel, &status, &origin);
+    let snapshot = shared.lock().unwrap().sessions_snapshot.clone();
+    let version = app.package_info().version.to_string();
+    let script = control_bar(&servers, &active_id, &channel, &status, &origin, &snapshot, &version);
     // 分屏状态在页面生命周期里会变（进分屏 / 退分屏），而注入是幂等的
     // （`#__pocket_bar` 已存在就直接 return），所以状态不能只靠模板替换传进去。
     // 改成每次重画时调一次运行时钩子，由它自己切 DOM 形态。
@@ -1436,6 +1496,12 @@ fn open_view(app: &AppHandle, shared: &Shared, id: &str, channel: &str, url: &st
                         .query_pairs()
                         .find(|(k, _)| k == "id")
                         .map(|(_, v)| v.to_string());
+                    // 抽屉里点「别的电脑的会话」时带着会话 id：切过去之后要直接打开它，
+                    // 否则用户点的是一个会话、看到的是那台电脑的默认页。
+                    let want_session = target
+                        .query_pairs()
+                        .find(|(k, _)| k == "session")
+                        .map(|(_, v)| v.to_string());
                     let app = nav_app.clone();
                     let shared = nav_shared.clone();
                     std::thread::spawn(move || match host.as_str() {
@@ -1446,6 +1512,19 @@ fn open_view(app: &AppHandle, shared: &Shared, id: &str, channel: &str, url: &st
                         }
                         "switch" => {
                             if let Some(id) = want {
+                                // 先记下「切过去要打开哪个会话」：页面加载完再消费，
+                                // 冷启动/换机器时立刻 eval 会打在还没有会话列表的空白页上。
+                                if let Some(sid) = want_session.clone() {
+                                    let ch = shared
+                                        .lock()
+                                        .unwrap()
+                                        .status
+                                        .get(&id)
+                                        .map(|st| if st.lan_ok { "lan" } else { "wan" })
+                                        .unwrap_or("lan");
+                                    shared.lock().unwrap().pending_session =
+                                        Some((view_label(&id, ch), sid));
+                                }
                                 let _ = connect_to(&app, shared, &id, None);
                             }
                         }
@@ -2502,26 +2581,17 @@ fn meta_line(label: &str, ok: bool, ms: u64, tone: &str) -> String {
     )
 }
 
-/// 顶栏的线路文案：只看首选线路 + 最近一次探测结果。
-/// 返回（文案, 延迟毫秒, 是否离线）。没探测过也算离线，不能编一个 0ms。
-fn facade_line(channel: &str, st: Option<&LineStatus>) -> (String, Option<u64>, bool) {
-    let Some(st) = st else { return ("离线".into(), None, true) };
-    if !st.reachable {
-        return ("离线".into(), None, true);
-    }
-    if channel == "wan" {
-        ("公网".into(), Some(st.wan_ms), false)
-    } else {
-        ("内网".into(), Some(st.lan_ms), false)
-    }
-}
-
 fn control_bar(
     servers: &[Server],
     active_id: &str,
     channel: &str,
     status: &HashMap<String, LineStatus>,
     origin: &str,
+    // 所有电脑的会话快照：远程页的抽屉要按「电脑 → 工作区 → 会话」分组，
+    // 只有壳有全局视角，所以由注入带进去（注入那一刻的内容）。
+    snapshot: &serde_json::Value,
+    // App 自己的版本号：远程页抽屉底部要显示它，并作为「检查更新」的入口。
+    version: &str,
 ) -> String {
     // 配色跟管理页同一套：奶油纸底 / 暖炭底由 prefers-color-scheme 切换，
     // 这里只引用变量，别在行内写死颜色（否则亮色 DSH 页面上会压一条黑带）。
@@ -2537,7 +2607,10 @@ fn control_bar(
     //   桌面端 → dshpocket://switch?id=…，由子 webview 的 on_navigation 拦下、只切视图不重载；
     //   手机端 → 那台机器的入口地址，点一下整页导航过去（只有一个 WebView）。
     // 当前这台带 data-cur，点了只收起抽屉，不重新加载。
-    let mut machines = String::new();
+    // 抽屉里每台电脑一行：名字 + 两条线路的延迟 + 「这一行点了去哪儿」。
+    // 这些必须是 JSON 而不是 HTML——远程页的抽屉要按「电脑 → 工作区 → 会话」分组渲染，
+    // 分组需要机器名/延迟/可点地址，拼好的 HTML 再也拆不开。
+    let mut links: Vec<serde_json::Value> = Vec::new();
     for s in servers {
         let st = status.get(&s.id).cloned();
         let current = s.id == active_id;
@@ -2551,13 +2624,7 @@ fn control_bar(
         } else {
             ""
         };
-        // 圆点标线路（内网绿 / 公网琥珀 / 离线红），后面跟当前线路的延迟。
-        let (dot, detail) = match used {
-            "" => ("off", "离线".to_string()),
-            "wan" => ("wan", format!("公网 {} ms", st.as_ref().map(|x| x.wan_ms).unwrap_or(0))),
-            _ => ("lan", format!("内网 {} ms", st.as_ref().map(|x| x.lan_ms).unwrap_or(0))),
-        };
-        // 离线/没探测到的机器也给可点的链接——点了会重新探一次并说清原因，
+        // 离线/没探测到的机器也给可点的地址——点了会重新探一次并说清原因，
         // 比一行点不动的死项好（那看起来像界面卡死）。
         let href = if cfg!(desktop) {
             Some(format!("dshpocket://switch?id={}", urlencode(&s.id)))
@@ -2570,30 +2637,15 @@ fn control_bar(
         } else {
             None
         };
-        let class = if current { "pd-m cur" } else { "pd-m" };
-        let inner = format!(
-            "<span class=\"dot {dot}\"></span><span class=\"mt\">{name}</span><span class=\"mm\">{detail}</span>",
-            dot = dot,
-            name = esc_html(&s.name),
-            detail = esc_html(&detail),
-        );
-        match href {
-            Some(href) => machines.push_str(&format!(
-                r#"<a class="{class}" data-cur="{cur}" href="{href}" title="{title}">{inner}</a>"#,
-                class = class,
-                cur = if current { 1 } else { 0 },
-                href = esc_attr(&href),
-                title = esc_attr(&s.name),
-                inner = inner,
-            )),
-            None => machines.push_str(&format!(
-                r#"<div class="{class}" data-cur="{cur}" title="{title}">{inner}</div>"#,
-                class = class,
-                cur = if current { 1 } else { 0 },
-                title = esc_attr(&s.name),
-                inner = inner,
-            )),
-        }
+        links.push(serde_json::json!({
+            "id": s.id,
+            "name": s.name,
+            "href": href.unwrap_or_default(),
+            "cur": current,
+            "online": !used.is_empty(),
+            "lanMs": st.as_ref().map(|x| if x.lan_ok { x.lan_ms } else { 0 }).unwrap_or(0),
+            "wanMs": st.as_ref().map(|x| if x.wan_ok { x.wan_ms } else { 0 }).unwrap_or(0),
+        }));
     }
 
     // 底栏只剩工具键，左边抽屉 + 侧栏，右边右侧栏（横竖屏按钮由 ORIENT_JS 插在它右边）。
@@ -2651,13 +2703,18 @@ stroke=\"currentColor\" stroke-width=\"1.7\" stroke-linecap=\"round\" stroke-lin
         .unwrap_or_default();
     let pin_lit = serde_json::to_string(&pin).unwrap_or_else(|_| "\"\"".into());
 
-    // 抽屉里的电脑列表与底部两个入口也是 Rust 侧生成的：远程页不知道别的机器地址，
+    // 抽屉里的电脑列表与底部那颗设置键也是 Rust 侧生成的：远程页不知道别的机器地址，
     // 也拿不到 App 的页面地址，这两件事只有壳知道。
-    let machines_lit = serde_json::to_string(&machines).unwrap_or_else(|_| "\"\"".into());
+    let links_lit = serde_json::to_string(&links).unwrap_or_else(|_| "[]".into());
+    // 会话快照：壳每 10 秒拉一次所有电脑，注进来的是「这一刻」的内容。
+    let sessions_lit = serde_json::to_string(snapshot)
+        .unwrap_or_else(|_| "{\"at\":0,\"servers\":[]}".into());
     let facade = REMOTE_FACADE_JS
-        .replace("__MACHINES__", &machines_lit)
+        .replace("__LINKS__", &links_lit)
+        .replace("__SESSIONS__", &sessions_lit)
         .replace("__APP_SETTINGS__", &esc_attr(&app_link(origin, "settings")))
-        .replace("__APP_ADD__", &esc_attr(&app_link(origin, "add")));
+        .replace("__APP_VERSION__", &esc_html(version))
+        .replace("__APP_UPDATE__", &esc_attr(&app_link(origin, "update")));
 
     // 脚本用占位符替换拼装：不再经过 format!，所以 JS 里的 {} 不用成对转义，
     // 也不需要把整段 CSS 塞进 JS 字符串字面量里——那两种写法都很容易写断。
@@ -3047,10 +3104,19 @@ html.pd-open,html.pd-open body{overflow-x:hidden}
 .pd-link:active{background:var(--bar-wash);color:var(--bar-clay)}
 .pd-body{flex:1 1 auto;min-height:0;overflow-y:auto;padding:2px 0 16px}
 .pd-m{display:flex;align-items:center;gap:8px;padding:12px 14px 8px}
-.pd-m .dot{flex:0 0 auto;width:6px;height:6px;border-radius:50%;background:var(--bar-dim)}
-.pd-m.on .dot{background:var(--bar-lan)}
 .pd-m .mt{flex:0 1 auto;min-width:0;overflow:hidden;text-overflow:ellipsis;white-space:nowrap;font:600 13.5px/1.3 "Songti SC",Georgia,serif}
-.pd-m .mm{flex:0 0 auto;margin-left:auto;font:11.5px/1.3 ui-monospace,SFMono-Regular,Menlo,monospace;color:var(--bar-dim)}
+.pd-m .mm{flex:0 0 auto;margin-left:auto;display:flex;flex-direction:column;align-items:flex-end;gap:1px;font:11px/1.3 ui-monospace,SFMono-Regular,Menlo,monospace;color:var(--bar-dim)}
+.pd-m .ln{display:flex;align-items:center;gap:4px;white-space:nowrap}
+.pd-m .ln .dot{width:5px;height:5px}
+.pd-m .ln.lan .dot{background:var(--bar-lan)}
+.pd-m .ln.wan .dot{background:var(--bar-wan)}
+.pd-m .ln.off{color:var(--bar-off)}
+.pd-m .ln.off .dot{background:var(--bar-off)}
+/* 一台电脑一组：组之间一条细线，工作区与会话缩进，层级一眼可读。 */
+.pd-g{border-bottom:1px solid var(--bar-line);padding-bottom:6px}
+.pd-g:last-child{border-bottom:0}
+.pd-g .pd-ws{padding-left:24px}
+.pd-g .pd-s{padding-left:44px}
 .pd-ws{display:flex;align-items:center;gap:8px;margin:14px 0 2px;padding:0 14px 0 12px;font:500 12.5px/1.5 inherit;color:var(--bar-dim);white-space:nowrap}
 .pd-ws .name{flex:1 1 auto;min-width:0;overflow:hidden;text-overflow:ellipsis}
 .pd-ws .n{flex:0 0 auto;font:11px/1.5 ui-monospace,SFMono-Regular,Menlo,monospace;color:var(--bar-dim)}
@@ -3061,16 +3127,16 @@ html.pd-open,html.pd-open body{overflow-x:hidden}
 .pd-s .m{flex:0 0 auto;font:11px/1.4 ui-monospace,SFMono-Regular,Menlo,monospace;color:var(--bar-dim);font-variant-numeric:tabular-nums}
 .pd-empty{padding:18px 14px;color:var(--bar-dim);font-size:12.5px}
 /* 电脑列表：一行一台，当前那台用陶土色名字 + 线路圆点标色 */
-.pd-mach{padding:4px 0 2px;border-bottom:1px solid var(--bar-line)}
 a.pd-m{color:inherit;text-decoration:none}
 .pd-m:active{background:var(--bar-current)}
 .pd-m.cur .mt{color:var(--bar-clay)}
-.pd-m .dot.lan{background:var(--bar-lan)}
-.pd-m .dot.wan{background:var(--bar-wan)}
 .pd-m .dot.off{background:var(--bar-off)}
 /* 抽屉底部两个入口固定贴底：会话列表再长也挤不走 */
-.pd-foot{display:flex;gap:8px;padding:10px 12px calc(10px + env(safe-area-inset-bottom,0px));border-top:1px solid var(--bar-line)}
-.pd-foot-btn{flex:1 1 0;display:flex;align-items:center;justify-content:center;gap:6px;padding:9px 8px;border-radius:10px;background:var(--bar-wash);color:var(--bar-ink);text-decoration:none;font:500 13px/1.3 inherit;-webkit-tap-highlight-color:transparent}
+.pd-foot-ver{flex:0 0 auto;display:inline-flex;align-items:center;padding:8px 6px;color:var(--bar-dim);font:12px/1.2 ui-monospace,SFMono-Regular,Menlo,monospace;text-decoration:none;font-variant-numeric:tabular-nums}
+.pd-foot-ver:active{color:var(--bar-clay)}
+.pd-foot{display:flex;align-items:center;justify-content:space-between;padding:10px 12px calc(10px + env(safe-area-inset-bottom,0px));border-top:1px solid var(--bar-line)}
+.pd-foot-btn{width:38px;height:38px;display:flex;align-items:center;justify-content:center;border-radius:10px;color:var(--bar-ink);text-decoration:none;-webkit-tap-highlight-color:transparent}
+.pd-foot-btn svg{width:19px;height:19px}
 .pd-foot-btn:active{color:var(--bar-clay)}
 /* 顶栏只在「一整屏看一台机器」时出现：分屏格子、手机横屏、桌面窗口都让位给内容。 */
 html[data-pocket-split="1"] #__pocket_top,html[data-pocket-land="1"] #__pocket_top,html[data-pocket-desktop="1"] #__pocket_top{display:none!important}
@@ -3094,24 +3160,29 @@ const REMOTE_FACADE_JS: &str = r#"
   drawer.setAttribute('aria-label', '工作区');
   drawer.setAttribute('aria-hidden', 'true');
   // 三级结构从上到下：电脑列表（Rust 生成，含别的机器地址）→ 工作区/会话 → 底部入口。
-  // 底部两个入口是导航链接，不是命令：壳能拦自定义协议/认出 app 页的查询串，
+  // 底部只有一颗齿轮：设置是导航链接，不是命令——壳能拦自定义协议/认出 app 页的查询串，
   // 远程页拿不到 App 的内部状态，所以「跳转」这件事只能交给壳。
+  // 添加电脑不在这里：那是设置页里的动作，抽屉只负责切换与跳转。
   drawer.innerHTML = '<div class="pd-head"><h2>工作区</h2><span class="pd-gap"></span>'
     + '<button type="button" class="pd-link" data-pd="refresh">刷新</button>'
     + '<button type="button" class="pd-link" data-pd="close">关闭</button></div>'
-    + '<div class="pd-mach"></div>'
     + '<div class="pd-body"></div>'
     + '<div class="pd-foot">'
-    + '<a class="pd-foot-btn" data-pd="settings" href="__APP_SETTINGS__">设置</a>'
-    + '<a class="pd-foot-btn" data-pd="add" href="__APP_ADD__">添加电脑</a>'
+    + '<a class="pd-foot-ver" data-pd="update" href="__APP_UPDATE__" aria-label="检查更新" title="检查更新">__APP_VERSION__</a>'
+    + '<a class="pd-foot-btn" data-pd="settings" href="__APP_SETTINGS__" aria-label="设置" title="设置">'
+    + '<svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.7" stroke-linecap="round" aria-hidden="true"><circle cx="12" cy="12" r="3.2"/><path d="M19.4 15a1.7 1.7 0 0 0 .3 1.9l.1.1a2 2 0 1 1-2.8 2.8l-.1-.1a1.7 1.7 0 0 0-2.9 1.2 2 2 0 1 1-4 0 1.7 1.7 0 0 0-2.9-1.2l-.1.1a2 2 0 1 1-2.8-2.8l.1-.1A1.7 1.7 0 0 0 4.6 15a2 2 0 1 1 0-4 1.7 1.7 0 0 0 1.2-2.9l-.1-.1a2 2 0 1 1 2.8-2.8l.1.1A1.7 1.7 0 0 0 11.5 4a2 2 0 1 1 4 0 1.7 1.7 0 0 0 2.9 1.2l.1-.1a2 2 0 1 1 2.8 2.8l-.1.1A1.7 1.7 0 0 0 19.4 11a2 2 0 1 1 0 4Z"/></svg>'
+    + '</a>'
     + '</div>';
   document.documentElement.appendChild(drawer);
 
-  var mach = drawer.querySelector('.pd-mach');
-  mach.innerHTML = __MACHINES__;
   var list = drawer.querySelector('.pd-body');
   var isOpen = false;
   var loadedAt = 0;
+  // 两份数据都由壳注入：LINKS = 每台电脑的名字/延迟/可点地址，SNAPSHOT = 所有电脑的会话。
+  // 远程页自己只读得到「这台机器」的会话，别台要连过去才知道——分组需要全局视角，
+  // 只有壳有。代价是注入那一刻的快照，不是实时流。
+  var LINKS = __LINKS__;
+  var SNAPSHOT = __SESSIONS__;
 
   function text(tag, cls, value) {
     var el = document.createElement(tag);
@@ -3146,45 +3217,106 @@ const REMOTE_FACADE_JS: &str = r#"
     }
   }
 
-  function sessionRow(s) {
-    var b = text('button', 'pd-s');
-    b.type = 'button';
-    b.appendChild(text('span', 't', s.displayTitle || s.title || '未命名会话'));
-    if (s.running) b.appendChild(text('span', 'live', ''));
-    b.appendChild(text('span', 'm', rel(s.updatedAt)));
-    b.addEventListener('click', function () { openSession(s.id); });
-    return b;
+  /** 别台电脑的会话：桌面端把会话 id 捎在切换链接上，壳切过去后再点开它。 */
+  function otherHref(m, sid) {
+    if (!m.href) return '';
+    if (m.href.indexOf('dshpocket://') === 0) return m.href + '&session=' + encodeURIComponent(sid);
+    return m.href;
   }
 
-  function render(data) {
+  function lineEl(label, ms, tone) {
+    var on = Number(ms) > 0;
+    var row = text('span', 'ln ' + (on ? tone : 'off'));
+    row.appendChild(text('span', 'dot'));
+    row.appendChild(document.createTextNode(label + ' ' + (on ? ms + ' ms' : '—')));
+    return row;
+  }
+
+  function sessionRow(m, s) {
+    var row = text('button', 'pd-s');
+    row.type = 'button';
+    row.appendChild(text('span', 't', s.displayTitle || s.title || '未命名会话'));
+    if (s.running) row.appendChild(text('span', 'live', ''));
+    row.appendChild(text('span', 'm', rel(s.updatedAt)));
+    row.addEventListener('click', function () {
+      if (m.cur) { openSession(s.id); return; }
+      var href = otherHref(m, s.id);
+      if (href) { closeDrawer(); location.href = href; }
+    });
+    return row;
+  }
+
+  function render() {
     list.textContent = '';
-    var workspaces = (data && data.workspaces) || [];
-    if (!workspaces.length) { list.appendChild(text('div', 'pd-empty', '这台电脑还没有工作区。')); return; }
-    for (var i = 0; i < workspaces.length; i++) {
-      var ws = workspaces[i] || {};
-      var sessions = ws.sessions || [];
-      var head = text('div', 'pd-ws');
-      head.appendChild(text('span', 'name', ws.title || ws.path || '未命名工作区'));
-      head.appendChild(text('span', 'n', String(sessions.length)));
-      list.appendChild(head);
-      for (var j = 0; j < sessions.length; j++) list.appendChild(sessionRow(sessions[j] || {}));
+    var byId = {};
+    var snaps = (SNAPSHOT && SNAPSHOT.servers) || [];
+    for (var i = 0; i < snaps.length; i++) byId[snaps[i].id] = snaps[i];
+    var any = false;
+
+    for (var k = 0; k < LINKS.length; k++) {
+      var m = LINKS[k] || {};
+      var snap = byId[m.id] || {};
+      var group = text('div', 'pd-g' + (m.online ? ' on' : ''));
+      // 机器行：当前这台点了只收抽屉；别的电脑整行可点（切换线路/换机器）。
+      var head;
+      if (!m.cur && m.href) {
+        head = document.createElement('a');
+        head.className = 'pd-m';
+        head.href = m.href;
+        head.addEventListener('click', function () { closeDrawer(); });
+      } else {
+        head = text('div', 'pd-m' + (m.cur ? ' cur' : ''));
+      }
+      head.appendChild(text('span', 'mt', m.name || m.id || ''));
+      var meta = text('span', 'mm');
+      meta.appendChild(lineEl('内网', m.lanMs, 'lan'));
+      meta.appendChild(lineEl('公网', m.wanMs, 'wan'));
+      head.appendChild(meta);
+      group.appendChild(head);
+
+      var workspaces = (snap && snap.workspaces) || [];
+      var shown = 0;
+      for (var j = 0; j < workspaces.length; j++) {
+        var ws = workspaces[j] || {};
+        var sessions = ws.sessions || [];
+        if (!sessions.length) continue;
+        shown += sessions.length;
+        var wsRow = text('div', 'pd-ws');
+        wsRow.appendChild(text('span', 'name', ws.title || ws.path || '未命名工作区'));
+        wsRow.appendChild(text('span', 'n', String(sessions.length)));
+        group.appendChild(wsRow);
+        for (var q = 0; q < sessions.length; q++) group.appendChild(sessionRow(m, sessions[q] || {}));
+      }
+      if (!shown) {
+        var why = !snap || !snap.online
+          ? (snap && snap.error) || '这台电脑现在连不上'
+          : '这台电脑还没有会话';
+        group.appendChild(text('div', 'pd-empty', why));
+      }
+      any = true;
+      list.appendChild(group);
     }
+    if (!any) list.appendChild(text('div', 'pd-empty', '还没有添加电脑'));
   }
 
+  /** 刷新只重取当前这台（同源）；别的电脑要等壳下一轮注入。 */
   function loadSessions() {
-    list.textContent = '';
-    list.appendChild(text('div', 'pd-empty', '正在读取会话…'));
+    var curId = '';
+    for (var i = 0; i < LINKS.length; i++) if (LINKS[i].cur) curId = LINKS[i].id;
+    if (!curId) { render(); return; }
     fetch('/__dsh-pocket/sessions', { cache: 'no-store', headers: { accept: 'application/json' } })
       .then(function (res) {
         if (!res.ok) throw new Error('HTTP ' + res.status);
         return res.json();
       })
-      .then(function (data) { loadedAt = Date.now(); render(data); })
-      .catch(function () {
-        loadedAt = 0;
-        list.textContent = '';
-        list.appendChild(text('div', 'pd-empty', '读不到会话列表：这台电脑可能没装新版插件，或网络刚断。'));
-      });
+      .then(function (data) {
+        var servers = (SNAPSHOT && SNAPSHOT.servers) || [];
+        for (var i = 0; i < servers.length; i++) {
+          if (servers[i].id === curId) { servers[i] = data; break; }
+        }
+        render();
+      })
+      .catch(function () { render(); });
   }
 
   // 推送式：打开时给根元素加 pd-open，CSS 负责把正文与顶底栏一起右移。
@@ -3201,7 +3333,8 @@ const REMOTE_FACADE_JS: &str = r#"
     document.documentElement.classList.add('pd-open');
     drawer.setAttribute('aria-hidden', 'false');
     tellNative(true);
-    if (Date.now() - loadedAt > 15000) loadSessions();
+    // 快照已在手里：先画出来，别让用户对着「正在读取会话…」等网络。
+    if (!loadedAt) { render(); loadedAt = Date.now(); }
   }
 
   function closeDrawer() {
@@ -3222,14 +3355,6 @@ const REMOTE_FACADE_JS: &str = r#"
     if (isOpen) closeDrawer(); else openDrawer();
   });
   mask.addEventListener('click', closeDrawer);
-  // 电脑列表：点当前这台只收起，点别的机器交给链接自己走
-  // （手机端整页导航；桌面端 dshpocket:// 由子 webview 的 on_navigation 拦下切视图）。
-  mach.addEventListener('click', function (ev) {
-    var a = ev.target && ev.target.closest ? ev.target.closest('a.pd-m') : null;
-    if (!a) return;
-    if (a.getAttribute('data-cur') === '1') { ev.preventDefault(); closeDrawer(); return; }
-    closeDrawer();
-  });
   drawer.addEventListener('click', function (ev) {
     var hit = ev.target && ev.target.closest ? ev.target.closest('[data-pd]') : null;
     if (!hit) return;
@@ -3948,20 +4073,24 @@ mod tests {
         );
     }
 
-    /// 抽屉底部是「设置 / 添加电脑」两个入口：会话页上不再有第二个设置入口。
+    /// 抽屉底部只有一颗齿轮图标：设置是导航链接；添加电脑归设置页，抽屉里不再重复。
     #[test]
-    fn facade_drawer_has_settings_and_add_entries() {
+    fn facade_drawer_has_one_settings_icon() {
         assert!(
             REMOTE_FACADE_JS.contains("data-pd=\"settings\""),
             "抽屉底部要有「设置」入口"
         );
         assert!(
-            REMOTE_FACADE_JS.contains("data-pd=\"add\""),
-            "抽屉底部要有「添加电脑」入口"
+            !REMOTE_FACADE_JS.contains("data-pd=\"add\""),
+            "添加电脑不该再出现在抽屉里（它在设置页）"
         );
         assert!(
-            REMOTE_FACADE_JS.contains("__APP_SETTINGS__") && REMOTE_FACADE_JS.contains("__APP_ADD__"),
-            "两个入口的地址由壳填（远程页不知道 App 页在哪）"
+            REMOTE_FACADE_JS.contains("__APP_SETTINGS__"),
+            "设置的地址由壳填（远程页不知道 App 页在哪）"
+        );
+        assert!(
+            REMOTE_FACADE_JS.contains("<svg viewBox=\"0 0 24 24\""),
+            "设置按钮画成图标，不写文字"
         );
     }
 
@@ -4097,17 +4226,62 @@ mod tests {
         );
     }
 
-    /// 顶栏线路文案只看首选线路与探测结果：通的给「内网/公网 + 延迟」，不通统一「离线」。
+    /// 顶栏两条线路各写各的：通的那条给延迟，不通的写「—」，不许把没探测到的编成 0 ms。
     #[test]
-    fn facade_line_label_matches_channel_and_status() {
-        let lan = LineStatus { reachable: true, lan_ok: true, lan_ms: 16, wan_ok: false, ..Default::default() };
-        assert_eq!(facade_line("lan", Some(&lan)), ("内网".into(), Some(16), false));
+    fn meta_line_writes_each_line_independently() {
+        let lan = meta_line("内网", true, 16, "lan");
+        assert!(lan.contains("内网 16 ms"), "通的内网写延迟：{lan}");
+        assert!(lan.contains("line lan"), "内网用 lan 配色：{lan}");
 
-        let wan = LineStatus { reachable: true, lan_ok: false, wan_ok: true, wan_ms: 42, ..Default::default() };
-        assert_eq!(facade_line("wan", Some(&wan)), ("公网".into(), Some(42), false));
+        let wan_off = meta_line("公网", false, 0, "wan");
+        assert!(wan_off.contains("公网 —"), "不通的公网写破折号：{wan_off}");
+        assert!(wan_off.contains("line off"), "不通的线路用 off 配色：{wan_off}");
 
-        let off = LineStatus { reachable: false, ..Default::default() };
-        assert_eq!(facade_line("lan", Some(&off)), ("离线".into(), None, true));
-        assert_eq!(facade_line("lan", None), ("离线".into(), None, true), "还没探测到时按离线算，不要编延迟");
+        let unknown = meta_line("内网", true, 0, "lan");
+        assert!(unknown.contains("内网 —"), "说通但没测到延迟时也不要编数字：{unknown}");
+    }
+
+    /// 会话接口回了「要密码」时进入冷却：后台轮询不能一直拿同一个错密码去试，
+    /// 那会把代理的限速锁一直续期，用户手动输对密码也进不来。
+    #[test]
+    fn auth_hold_stops_retrying_a_locked_machine() {
+        let shared = Shared::default();
+        {
+            let mut st = shared.lock().unwrap();
+            st.servers.push(Server {
+                id: "x".into(),
+                name: "X".into(),
+                lan_url: "http://192.0.2.9:3081".into(),
+                lan_pin: "11112222".into(),
+                ..Default::default()
+            });
+            st.session_auth_hold
+                .insert("x".into(), Instant::now() + Duration::from_secs(120));
+        }
+        let payload = collect_sessions(&shared);
+        let entry = &payload["servers"][0];
+        let error = entry["error"].as_str().unwrap_or_default();
+        assert!(error.contains("秒后自动重试"), "冷却期内直接说明还要等多久：{error}");
+        assert!(
+            error.contains("设置里改掉密码"),
+            "要给用户一条能自己解决的出路：{error}"
+        );
+    }
+
+    /// 远程页抽屉按「电脑 → 工作区 → 会话」分组：分组数据必须由壳注入（LINKS + SNAPSHOT）。
+    #[test]
+    fn facade_drawer_groups_sessions_under_each_machine() {
+        assert!(
+            REMOTE_FACADE_JS.contains("var LINKS = __LINKS__") && REMOTE_FACADE_JS.contains("var SNAPSHOT = __SESSIONS__"),
+            "抽屉需要壳注入的机器表与会话快照，否则只能显示当前这台"
+        );
+        assert!(
+            REMOTE_FACADE_JS.contains("byId[snaps[i].id] = snaps[i]"),
+            "会话要按机器 id 归到各自那一组"
+        );
+        assert!(
+            REMOTE_FACADE_JS.contains("text('div', 'pd-g'"),
+            "每台电脑是一个 .pd-g 分组"
+        );
     }
 }
