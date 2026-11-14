@@ -336,22 +336,25 @@ input:focus { outline: 2px solid color-mix(in oklab, var(--clay) 45%, transparen
   font: 500 12.5px/1.5 var(--sans); color: var(--ink-2);
   overflow: hidden; text-overflow: ellipsis; white-space: nowrap;
 }
-/* 三级：会话缩进挂在工作区下，进行中的小圆点钉在行尾 */
+/* 三级：会话缩进挂在工作区下；单行——标题占满、时间贴右、进行中钉一颗小圆点 */
 .drawer-sess { flex: 0 0 100%; }
 .drawer-session {
-  display: block; width: 100%; text-align: left; position: relative;
+  display: flex; align-items: center; gap: 8px; width: 100%; text-align: left;
   border: 0; background: transparent; color: var(--muted);
-  padding: 6px 16px 6px 20px; border-radius: 8px; cursor: pointer;
+  padding: 7px 14px 7px 20px; border-radius: 8px; cursor: pointer;
 }
 .drawer-session:hover { background: color-mix(in srgb, var(--ink) 5%, transparent); color: var(--ink); }
 .drawer-session .title {
-  display: block; font-size: 13px; line-height: 1.4; padding-right: 14px;
+  flex: 1 1 auto; min-width: 0; font-size: 13px; line-height: 1.5;
   overflow: hidden; text-overflow: ellipsis; white-space: nowrap;
 }
-.drawer-session .meta { display: flex; align-items: center; gap: 6px; margin-top: 1px; font: 11px/1.3 var(--mono); color: var(--faint); }
+.drawer-session .when {
+  flex: 0 0 auto; font: 11px/1.4 var(--mono); color: var(--faint);
+  font-variant-numeric: tabular-nums;
+}
 .drawer-session .live {
-  position: absolute; right: 8px; top: 50%; width: 6px; height: 6px; margin: 0;
-  border-radius: 50%; background: var(--clay); font-size: 0; transform: translateY(-50%);
+  flex: 0 0 auto; width: 6px; height: 6px; border-radius: 50%;
+  background: var(--clay); font-size: 0;
 }
 .drawer-session .live::before { display: none; }
 .drawer-empty { flex: 0 0 100%; margin: 6px 12px 2px; font-size: 12px; color: var(--faint); line-height: 1.5; }

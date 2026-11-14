@@ -6,7 +6,7 @@ import { checkUpdate, downloadAndInstall, setUpdHandler, startAutoCheck } from '
 import { effectiveStatus, webviewProbe, FALLBACK_TTL_MS } from './probe-fallback.js';
 import { lineCells } from './line-cells.js';
 import { pixelToFraction, edgesToHandles, clampFraction } from './split-layout.js';
-import { allowedOriginsOf, embedKey, embedSrc, parseEmbedMessage, pickEmbed, planEmbeds } from './shell-embed.js';
+import { allowedOriginsOf, embedKey, embedSrc, parseEmbedMessage, pickEmbed, planEmbeds, proxyEmbedTargets } from './shell-embed.js';
 
 const invoke = window.__TAURI__?.core?.invoke ?? (() => Promise.reject(new Error('不在 Tauri 里运行')));
 
@@ -39,6 +39,40 @@ const isMobileShell = /android|iphone|ipad|ipod/i.test(navigator.userAgent);
 
 let embedOn = false;
 try { embedOn = localStorage.getItem(EMBED_KEY) === '1'; } catch { /* 隐私模式下拿不到，保持默认 */ }
+
+/** 面板页（由 Rust 从 127.0.0.1 伺服）会在 HTML 里注入这个标记。
+ *  它和本地页不同源，localStorage 各自独立：面板存在的唯一目的就是嵌入，
+ *  所以在这里强制打开，否则搬过去反而没有嵌入。 */
+const ON_LOOPBACK_PANEL = Boolean(window.__POCKET_PANEL__);
+if (ON_LOOPBACK_PANEL) embedOn = true;
+
+/** 面板页探测失败时写进「本地页」这个 origin 的开关：下次别再往那边跳。 */
+const PANEL_OFF_KEY = 'pocket.loopbackPanel';
+
+/** 每台机器在本机反代上的端口（Rust `embed_proxy_state` 给）；没有内网 http 线路的机器不在表里。 */
+let proxyPorts = {};
+
+async function refreshProxyState() {
+  try {
+    const st = await invoke('embed_proxy_state');
+    proxyPorts = st?.ports && typeof st.ports === 'object' && !Array.isArray(st.ports) ? st.ports : {};
+  } catch {
+    proxyPorts = {}; // 老版本 App 没有这个命令：退回直连 iframe
+  }
+}
+
+/** invoke 在远程页上到底通不通：Tauri 2 的 ACL 不认这个来源时，IPC 会一直失败。 */
+async function ipcAlive() {
+  try {
+    await Promise.race([
+      invoke('app_version'),
+      new Promise((_, reject) => setTimeout(() => reject(new Error('ipc timeout')), 2500)),
+    ]);
+    return true;
+  } catch {
+    return false;
+  }
+}
 /** @type {Map<string, {frame: HTMLIFrameElement, usedAt: number, server: any, src: string}>} */
 const embeds = new Map();
 let embedActive = null;
@@ -58,12 +92,13 @@ function syncEmbedToggle() {
 function ensureEmbedPool() {
   const stage = $('#stage');
   if (!stage) return;
+  // 只收拿到反代端口的机器：公网 https 线路没法字节级转发，硬塞进 iframe
+  // 只会回到「跨站 cookie 带不上、停在登录页」。没内网线路的机器在卡片上标注。
+  const targets = proxyEmbedTargets(servers, proxyPorts);
   const wanted = [];
-  for (const s of servers) {
-    const id = embedKey(s);
-    const target = pickEmbed(s, statusMap?.[s.id]);
-    if (!id || !target) continue;
-    wanted.push({ id, usedAt: embeds.get(id)?.usedAt ?? Date.now() });
+  for (const t of targets) {
+    if (!statusMap?.[t.id]?.lanOk) continue;
+    wanted.push({ id: t.id, usedAt: embeds.get(t.id)?.usedAt ?? Date.now() });
   }
   const entries = [...embeds.entries()].map(([id, v]) => ({ id, usedAt: v.usedAt }));
   const plan = planEmbeds(entries, embedActive, EMBED_CAPACITY, wanted);
@@ -78,11 +113,12 @@ function ensureEmbedPool() {
 
   for (const id of plan.create) {
     const server = embedServer(id);
-    const target = server && pickEmbed(server, statusMap?.[server.id]);
-    if (!target) continue;
+    const target = targets.find((t) => t.id === id);
+    if (!server || !target) continue;
     const frame = document.createElement('iframe');
-    // 密码跟着选中的那条线走，不能拿 lanOk 去猜（配错线就会停在登录页）
-    frame.src = embedSrc(target.url, target.pin);
+    // 走本机反代：面板与 iframe 同为 127.0.0.1，cookie 才带得进去。
+    // PIN 仍拼在第一次请求上，由反代转发给上游换 cookie。
+    frame.src = embedSrc(target.src, target.pin);
     frame.className = 'hidden';
     frame.setAttribute('title', server.name || id);
     // 剪贴板与全屏要显式放行，否则会话页里「复制代码」会被静默拒绝
@@ -126,7 +162,11 @@ function openEmbed(server) {
   const id = embedKey(server);
   ensureEmbedPool();
   if (!embeds.has(id)) {
-    setNote('这台电脑现在连不上（内网与公网都不通），先检查一下？');
+    setNote(
+      proxyPorts?.[id]
+        ? '这台电脑现在连不上内网，先检查手机和电脑是不是同一个 Wi-Fi。'
+        : '这台电脑没有可用的内网线路，嵌入不可用（公网线路无法经反代转发）。',
+    );
     return false;
   }
   return activateEmbed(id);
@@ -213,6 +253,7 @@ function kickFallback() {
 }
 
 async function refresh() {
+  await refreshProxyState();
   servers = await invoke('list_servers');
   statusMap = await invoke('status_all');
   render();
@@ -418,6 +459,11 @@ function updateCard(cache, s) {
 
   // 胶囊内容会整块换掉（类名/文本都变），只在包装节点里替换，代价是几个小节点
   cache.pillSlot.replaceChildren(headPill(s, st));
+  // 嵌入模式开着、但这台机器没有内网 http 线路（或反代没起来）：
+  // 列表上直接标注，别等用户点进去才发现只能停在登录页。
+  if (embedOn && isMobileShell && s.lanUrl && !proxyPorts?.[s.id]) {
+    cache.pillSlot.append(el('span', { class: 'pill off', text: '嵌入不可用' }));
+  }
 
   // 线路行：两条地址固定，文本按状态更新
   const wanted = [];
@@ -507,8 +553,11 @@ function setNote(text, bad = false) {
 /** 连接：先在本卡内逐行报进度（探测内网 → 退公网 → 打开），
  *  点了就有反应，其它卡片也不受影响。 */
 async function connect(s) {
-  // 嵌入模式：不 navigate，建/显示 iframe（切机器不重载）
+  // 嵌入模式：不 navigate，建/显示 iframe（切机器不重载）。
+  // 嵌入不可用时**不要**回落到直连公网：跨站 iframe 必然停在登录页，
+  // 那比明确说一句「嵌不进去」更让人困惑。
   if (embedOn && isMobileShell && openEmbed(s)) return;
+  if (embedOn && isMobileShell) return;
   const prev = conn[s.id];
   if (prev && !prev.error && !prev.done) return;   // 已经在连，别叠第二次
   conn[s.id] = { text: '正在连接…' };
@@ -592,10 +641,8 @@ function renderDrawer() {
           onclick: () => pickSession(server, sess),
         },
           el('span', { class: 'title', text: title }),
-          el('span', { class: 'meta' },
-            sess.running ? el('span', { class: 'live', text: '进行中' }) : null,
-            when ? el('span', { text: when }) : null,
-          ),
+          sess.running ? el('span', { class: 'live', text: '进行中' }) : null,
+          when ? el('span', { class: 'when', text: when }) : null,
         ));
         rendered += 1;
       }
@@ -1040,6 +1087,32 @@ document.querySelector('#updNow').onclick = async () => {
   if (info) await downloadAndInstall(info);
 };
 
+/** 把面板搬到 127.0.0.1：嵌入模式开着、反代可用、这次没被关掉时才跳。
+ *  整页重载无法避免，所以放在首屏渲染之后——用户先看到列表，不会盯着白屏。 */
+async function enterLoopbackPanel() {
+  if (ON_LOOPBACK_PANEL || !isMobileShell || !embedOn) return;
+  let off = false;
+  try { off = localStorage.getItem(PANEL_OFF_KEY) === 'off'; } catch { /* 读不到就按开着处理 */ }
+  if (off) {
+    try { await invoke('set_loopback_panel', { enabled: false }); } catch { /* 老版本没有这个命令 */ }
+    return;
+  }
+  let st = null;
+  try { st = await invoke('embed_proxy_state'); } catch { return; }
+  const panelUrl = String(st?.panelUrl ?? '');
+  if (!st?.enabled || !panelUrl || location.href.startsWith(panelUrl)) return;
+  location.replace(panelUrl);
+}
+
+// 面板页（127.0.0.1）能不能调 Tauri 命令，全看远程 IPC 的 ACL 认不认这个来源。
+// 认不了时这一页的 invoke 全会失败：记下开关、回本地页，别把用户扔在一个空壳上。
+if (ON_LOOPBACK_PANEL && !(await ipcAlive())) {
+  try { localStorage.setItem(PANEL_OFF_KEY, 'off'); } catch { /* 存不了只是下次再试一遍 */ }
+  const back = String(window.__POCKET_PANEL_FALLBACK__ || '');
+  if (back) location.replace(back);
+  await new Promise(() => {}); // 跳转期间不继续初始化：这一页的命令都不可用
+}
+
 // 首屏只跑一轮：syncLanCapable 里已经会 refresh，改成「等它跑完再决定要不要补一次」。
 // 改前这里是 set_lan_capable → refresh → 末尾又一个 refresh，首屏白跑 3 次
 // 全量 render + 6 次 IPC。
@@ -1053,6 +1126,8 @@ await refresh();
 syncEmbedToggle();
 // 分屏按钮只给桌面端显示；同时把 Rust 侧的分屏状态捞回来（从远端页回列表时本地状态已丢）
 void syncSplitVisibility();
+// 首屏画完再决定要不要搬面板（已经在了就什么都不做）
+void enterLoopbackPanel();
 
 // Rust 侧后台轮询会推线路状态
 if (window.__TAURI__?.event) {
@@ -1093,6 +1168,7 @@ $('#embedToggle')?.addEventListener('click', () => {
   try { localStorage.setItem(EMBED_KEY, embedOn ? '1' : '0'); } catch { /* 存不了就只在本次会话生效 */ }
   syncEmbedToggle();
   if (!embedOn) leaveEmbed();
+  if (embedOn) void enterLoopbackPanel();
   setNote(embedOn ? '嵌入模式已开：连上后切机器不再重载' : '嵌入模式已关：回到原生页面');
 });
 
