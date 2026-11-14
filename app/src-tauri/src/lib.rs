@@ -12,6 +12,8 @@ use std::path::PathBuf;
 use std::sync::{Arc, Mutex};
 use std::time::{Duration, Instant};
 
+mod embed_proxy;
+
 use tauri::webview::WebviewBuilder;
 use tauri::{AppHandle, Emitter, LogicalPosition, LogicalSize, Manager, Url, WebviewUrl};
 
@@ -392,6 +394,38 @@ fn write_servers(app: &AppHandle, servers: &[Server]) -> Result<(), String> {
     Ok(())
 }
 
+/// App 自身的小开关，单独一个文件：和地址簿分开，避免改开关时把密码写坏。
+#[derive(Clone, Debug, serde::Serialize, serde::Deserialize)]
+#[serde(rename_all = "camelCase", default)]
+struct Settings {
+    /// 面板页是否搬到 127.0.0.1（嵌入模式同 site 的前提）。
+    loopback_panel: bool,
+}
+
+impl Default for Settings {
+    fn default() -> Self {
+        Self { loopback_panel: true }
+    }
+}
+
+fn settings_path(app: &AppHandle) -> Result<PathBuf, String> {
+    let mut p = store_path(app)?;
+    p.set_file_name("settings.json");
+    Ok(p)
+}
+
+fn load_settings(app: &AppHandle) -> Settings {
+    let Ok(p) = settings_path(app) else { return Settings::default() };
+    let Ok(raw) = std::fs::read_to_string(&p) else { return Settings::default() };
+    serde_json::from_str::<Settings>(&raw).unwrap_or_default()
+}
+
+fn write_settings(app: &AppHandle, settings: &Settings) -> Result<(), String> {
+    let p = settings_path(app)?;
+    let body = serde_json::to_string_pretty(settings).map_err(|e| e.to_string())?;
+    std::fs::write(&p, body).map_err(|e| format!("写设置失败：{e}"))
+}
+
 fn new_id() -> String {
     use std::time::{SystemTime, UNIX_EPOCH};
     let nanos = SystemTime::now().duration_since(UNIX_EPOCH).map(|d| d.as_nanos()).unwrap_or(0);
@@ -633,7 +667,7 @@ fn pin_line_valid(server: &Server, channel: &str) -> Option<bool> {
     pin_valid(base, pin)
 }
 
-fn urlencode(s: &str) -> String {
+pub(crate) fn urlencode(s: &str) -> String {
     let mut out = String::new();
     for b in s.bytes() {
         match b {
@@ -2005,6 +2039,8 @@ fn save_server(app: AppHandle, state: tauri::State<Shared>, mut server: Server) 
     }
     let servers = st.servers.clone();
     write_servers(&app, &servers)?;
+    // 地址/密码一改，反代的上游就得跟着换；新机器则在这里拿到本机端口。
+    let _ = embed_proxy::sync(&app, &servers);
     Ok(servers)
 }
 
@@ -2033,6 +2069,8 @@ fn delete_server(app: AppHandle, state: tauri::State<Shared>, id: String) -> Res
     let servers = st.servers.clone();
     drop(st);
     write_servers(&app, &servers)?;
+    // 删掉的机器要释放本机端口，否则同 id 重新加回来会撞在自己身上。
+    let _ = embed_proxy::sync(&app, &servers);
     #[cfg(desktop)]
     if split_changed {
         let shared = state.inner().clone();
@@ -2053,6 +2091,26 @@ fn status_all(state: tauri::State<Shared>) -> HashMap<String, LineStatus> {
     state.lock().unwrap().status.clone()
 }
 
+
+/// 嵌入反代状态：面板地址 + 每台机器的本机端口。前端据此决定 iframe 指向哪。
+#[tauri::command]
+fn embed_proxy_state(state: tauri::State<Shared>) -> serde_json::Value {
+    let servers = state.lock().unwrap().servers.clone();
+    embed_proxy::state_json(&servers)
+}
+
+/// 面板页搬到 127.0.0.1 的开关。远程 IPC 在真机上不成立时，前端把这个关掉，
+/// 下次启动就留在本地页（嵌入退回直连，至少不白屏）。
+#[tauri::command]
+fn set_loopback_panel(app: AppHandle, enabled: bool) -> Result<bool, String> {
+    let mut settings = load_settings(&app);
+    settings.loopback_panel = enabled;
+    write_settings(&app, &settings)?;
+    if !enabled {
+        embed_proxy::stop_panel();
+    }
+    Ok(settings.loopback_panel)
+}
 
 /// 当前 App 版本（来自 package_info，构建时由 Cargo.toml 注入）。
 #[tauri::command]
@@ -2878,7 +2936,9 @@ pub fn run() {
             app_version,
             app_platform,
             fetch_text,
-            open_external
+            open_external,
+            embed_proxy_state,
+            set_loopback_panel
         ])
         .setup({
             let shared = shared.clone();
@@ -2887,6 +2947,16 @@ pub fn run() {
                 {
                     let mut st = shared.lock().unwrap();
                     st.servers = servers;
+                }
+                // 先把每台机器的反代起好（拿到实际端口），面板静态服务再挑一个空位。
+                let machines = shared.lock().unwrap().servers.clone();
+                embed_proxy::sync(app.handle(), &machines);
+                // dev 下前端在 vite，打包资源可能是旧的：面板仍留 tauri.localhost，
+                // 嵌入照旧直连；只有真正的打包产物才搬。
+                if !cfg!(debug_assertions) && load_settings(app.handle()).loopback_panel {
+                    if embed_proxy::start_panel(app.handle().clone()).is_none() {
+                        eprintln!("面板静态服务端口分配失败，本次留在本地页");
+                    }
                 }
                 spawn_watcher(app.handle().clone(), shared.clone());
                 spawn_sessions_sync(app.handle().clone(), shared.clone());
@@ -2911,6 +2981,9 @@ pub fn run() {
             let url = payload.url().as_str().to_string();
             if !(url.starts_with("http://") || url.starts_with("https://")) || url.contains("tauri.localhost") {
                 return; // 自己的页面不注入
+            }
+            if embed_proxy::is_panel_url(&url) {
+                return; // 搬到 127.0.0.1 的面板页也是自己的页面，抽屉由前端自己画
             }
             let app = webview.app_handle().clone();
             let shared = app.state::<Shared>().inner().clone();
@@ -3240,4 +3313,105 @@ mod tests {
         assert_eq!(entry["workspaces"][0]["id"], serde_json::json!("w"));
         assert!(entry.get("error").is_none(), "成功时不该有 error 字段");
     }
+
+    fn taken_ports(ports: &[u16]) -> std::collections::BTreeSet<u16> {
+        ports.iter().copied().collect()
+    }
+
+    /// 端口必须对同一个 id 稳定：App 重启后 iframe 地址不变，前端缓存才有意义。
+    #[test]
+    fn embed_port_is_stable_per_id_and_in_range() {
+        let a = embed_proxy::embed_port_for("s1", &taken_ports(&[])).unwrap();
+        let b = embed_proxy::embed_port_for("s1", &taken_ports(&[])).unwrap();
+        let c = embed_proxy::embed_port_for("s2", &taken_ports(&[])).unwrap();
+        assert_eq!(a, b, "同一个 id 每次必须落在同一个端口");
+        assert!((39000..=39999).contains(&a), "端口必须落在反代区间：{a}");
+        assert!((39000..=39999).contains(&c));
+        assert_ne!(a, c, "不同 id 不应挤在同一个端口（哈希碰撞才顺延）");
+    }
+
+    /// 端口被占时顺延，且不会越出区间；整段占满时明确返回 None。
+    #[test]
+    fn embed_port_skips_taken_and_reports_exhaustion() {
+        let first = embed_proxy::embed_port_for("s1", &taken_ports(&[])).unwrap();
+        let second = embed_proxy::embed_port_for("s1", &taken_ports(&[first])).unwrap();
+        assert_ne!(first, second);
+        assert!((39000..=39999).contains(&second));
+        let all: std::collections::BTreeSet<u16> = (39000..=39999).collect();
+        assert_eq!(embed_proxy::embed_port_for("s1", &all), None, "端口用尽要如实返回");
+    }
+
+    /// 只有内网 http 线路能走字节级转发；公网 https 不能在这里终结 TLS。
+    #[test]
+    fn embed_upstream_only_accepts_intranet_http() {
+        assert_eq!(
+            embed_proxy::parse_http_upstream("http://192.168.1.5:3081/path"),
+            Some(("192.168.1.5".to_string(), 3081))
+        );
+        assert_eq!(
+            embed_proxy::parse_http_upstream("http://mymac:3081"),
+            Some(("mymac".to_string(), 3081))
+        );
+        assert_eq!(
+            embed_proxy::parse_http_upstream("http://mymac"),
+            Some(("mymac".to_string(), 80))
+        );
+        assert_eq!(embed_proxy::parse_http_upstream("https://x.example.com"), None);
+        assert_eq!(embed_proxy::parse_http_upstream("不是地址"), None);
+        assert_eq!(embed_proxy::parse_http_upstream(""), None);
+        assert!(embed_proxy::upstream_for("http://192.168.1.5:3081", "  ").is_none(), "没 PIN 没法替用户登录");
+        let up = embed_proxy::upstream_for("http://192.168.1.5:3081", " pin-1 ").unwrap();
+        assert_eq!(up.host, "192.168.1.5");
+        assert_eq!(up.port, 3081);
+        assert_eq!(up.token, "pin-1");
+    }
+
+    /// 首次请求补 `?token=`；Host 改上游；Origin/Referer 原样——改了可能触发上游校验。
+    #[test]
+    fn embed_rewrite_injects_token_and_host_but_keeps_origin() {
+        let up = embed_proxy::upstream_for("http://192.168.1.5:3081", "pin 1&2").unwrap();
+        let head = "GET /?x=1 HTTP/1.1\r\nHost: 127.0.0.1:39000\r\nCookie: a=1\r\nOrigin: http://127.0.0.1:39000\r\nReferer: http://127.0.0.1:39000/\r\n\r\n";
+        let out = embed_proxy::rewrite_request_head(head, &up);
+        assert!(
+            out.starts_with("GET /?x=1&token=pin%201%262 HTTP/1.1\r\n"),
+            "首次请求要带上编码后的 PIN：{out}"
+        );
+        assert!(out.contains("Host: 192.168.1.5:3081\r\n"), "Host 必须指向上游：{out}");
+        assert!(out.contains("Cookie: a=1; dsh_pocket_token=pin 1&2"), "cookie 要归一化到本机 PIN：{out}");
+        assert!(out.contains("Origin: http://127.0.0.1:39000\r\n"), "Origin 不能改：{out}");
+        assert!(out.contains("Referer: http://127.0.0.1:39000/\r\n"), "Referer 不能改：{out}");
+        assert!(out.ends_with("\r\n\r\n"), "头部终止符必须保留：{out}");
+    }
+
+    /// 已经有 token 查询串 / 已经带了 cookie 时不再往地址栏塞 token。
+    #[test]
+    fn embed_rewrite_does_not_duplicate_token() {
+        let up = embed_proxy::upstream_for("http://192.168.1.5:3081", "pin-1").unwrap();
+        let by_query = embed_proxy::rewrite_request_head(
+            "GET /p?token=other HTTP/1.1\r\nHost: h\r\n\r\n",
+            &up,
+        );
+        assert!(by_query.starts_with("GET /p?token=other HTTP/1.1\r\n"), "已有 token 查询串不改写：{by_query}");
+
+        let by_cookie = embed_proxy::rewrite_request_head(
+            "GET /p HTTP/1.1\r\nHost: h\r\nCookie: dsh_pocket_token=old; b=2\r\n\r\n",
+            &up,
+        );
+        assert!(by_cookie.starts_with("GET /p HTTP/1.1\r\n"), "已带 cookie 时不加查询串：{by_cookie}");
+        assert!(by_cookie.contains("Cookie: b=2; dsh_pocket_token=pin-1"), "旧值必须换成本机 PIN：{by_cookie}");
+    }
+
+    /// 没有 Cookie 头时补一条；响应/请求里的其它头按原顺序保留。
+    #[test]
+    fn embed_rewrite_adds_cookie_when_missing() {
+        let up = embed_proxy::upstream_for("http://192.168.1.5:3081", "pin-1").unwrap();
+        let out = embed_proxy::rewrite_request_head(
+            "POST /api HTTP/1.1\r\nHost: h\r\nContent-Length: 0\r\n\r\n",
+            &up,
+        );
+        assert!(out.contains("\r\nCookie: dsh_pocket_token=pin-1\r\n"), "缺 Cookie 头要补：{out}");
+        assert!(out.contains("\r\nContent-Length: 0\r\n"), "其它头不能被吞：{out}");
+        assert!(out.starts_with("POST /api?token=pin-1 HTTP/1.1\r\n"), "首次请求补 token：{out}");
+    }
+
 }

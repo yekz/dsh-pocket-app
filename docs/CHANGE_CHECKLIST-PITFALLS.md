@@ -138,6 +138,20 @@
 - **判据**：构建日志里出现 `[patch-android] ...` 之后紧跟 `ReferenceError`；单独跑 `node tools/patch-android-gradle.mjs` 可立刻复现。
 - **姿势**：`test/guards/patch-android.test.js` 已锁住「调用 → 必须 import」与「missing 非空必须抛错」。跑构建时不要把输出接管道再看退出码，或直接看 `/tmp/build-android.log` 的 `exit=`。
 
+### §4.7 嵌入模式的 iframe 里登录成功，还是绕回登录页
+
+- **现象**：手机上开「嵌入模式」，在 iframe 的登录页输对密码，页面刷新一下又回到登录页；直连同一地址（不在 iframe 里）却正常。
+- **根因**：面板页在 `tauri.localhost`，iframe 指向 `http://192.168.x.x:3081`，两者**跨站**，`SameSite=Lax` 的登录 cookie 不会被带上；改 `SameSite=None` 必须同时 `Secure`，局域网明文 http 会被 Chromium 直接拒收。这不是密码错，也不是插件鉴权坏。
+- **判据**：DevTools 里 iframe 请求的 `Cookie` 头为空；`Set-Cookie` 带 `SameSite=Lax`（或 `None; Secure` 在 http 上被标黄/丢弃）；把同一页面用新标签直接打开（同站）就正常。
+- **姿势**：不要试图在 http 局域网上调 cookie 属性。让面板与被嵌入的机器同 site：App 用 Rust 本机反代把两者都放到 `127.0.0.1` 的不同端口（IP 做 site 时端口不算），见 `app/src-tauri/src/embed_proxy.rs` 与 `docs/ARCHITECTURE.md` §3 app/；公网 https 线路不进 iframe 池，列表里标「嵌入不可用」。
+
+### §4.8 Tauri 2 配置里写 `dangerousRemoteDomainIpcAccess` 直接启动失败
+
+- **现象**：为了给 `http://127.0.0.1:<port>` 的面板页开 IPC，往 `tauri.conf.json` 的 `app.security` 里加 `dangerousRemoteDomainIpcAccess`，App 起不来（配置解析报 unknown field）。
+- **根因**：那是 Tauri **v1** 的键；v2 的 `SecurityConfig` 用 `deny_unknown_fields`，且 v2 改成了「capability + remote URL 模式」。照 v1 文档抄必然踩。
+- **判据**：`tauri-utils` 的 `SecurityConfig` 里没有该字段；错误信息是 `unknown field 'dangerousRemoteDomainIpcAccess'`。
+- **姿势**：v2 用 `src-tauri/capabilities/*.json` 的 `remote: { urls: ["http://127.0.0.1:*"] }` + `local: false` + 显式 permissions，并且每个 App 命令要在 `src-tauri/permissions/*.toml` 里 `commands.allow` 列出（漏一个就那一块功能全瘫）；`test/guards/embed-proxy.test.js` 已锁住「能力只匹配 loopback」与「权限覆盖 generate_handler 全部命令」。
+
 ## §5 测试与文档
 
 ### §5.1 测试里用 `fetch` 发不出自定义 `Host`

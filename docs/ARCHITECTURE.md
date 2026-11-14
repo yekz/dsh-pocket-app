@@ -94,7 +94,11 @@ Tauri 壳：`src-tauri/` 是 Rust 配置与权限，`dist/` 是构建产物（�
 
 「工作区」抽屉的数据不经过页面：`lib/sessions.mjs` 从宿主 `ctx.sessionController` / `ctx.workspaceRegistry` 算出一份未归档的会话索引，`/__dsh-pocket/sessions` 出快照、`/stream` 出 SSE；壳侧 `spawn_sessions_sync` 每 `SESSIONS_SYNC_SECS` 用各机器自己的 `?token=<PIN>` 拉一遍，内容有变化才 `pocket://sessions` 广播给本地页面。壳不认识「会话/工作区」的语义，只搬运 JSON；哪些算未归档只有插件能判断，而把页面切到某个会话只有页面自己能做——所以点一条会话时壳先 `connect` 切机器，再往目标 webview 注入 `open_session_js`（优先页面里的 `__dshPocketOpenSession`，退化成点 `[data-session-id]`，页面还没加载完就记在 `pending_session` 等 `on_page_load` 补）。抽屉画在本地页上，因为远程内容在桌面是覆盖整窗的原生子 webview、在手机是直接导航——想在远程页里也开抽屉，得等 iframe 池那一阶段。
 
-手机端另有「嵌入模式」（`app/src/shell-embed.js` + `app/index.html` 的 `#stage`）：每台电脑一个 iframe，切机器只切 `visibility`，页面活着，会话/草稿/SSE 都不重连——原生 `open_view` 在移动端只能 `navigate`，等于整页重载。池容量 3、`planEmbeds` 按使用时间回收且绝不回收当前页；`?token=<PIN>` 换 cookie 后加载，父页只接受白名单 origin（`allowedOriginsOf`）的 `postMessage`。桌面端不开：那里有真正的多 webview 分屏。
+手机端另有「嵌入模式」（`app/src/shell-embed.js` + `app/index.html` 的 `#stage`）：每台电脑一个 iframe，切机器只切 `visibility`，页面活着，会话/草稿/SSE 都不重连——原生 `open_view` 在移动端只能 `navigate`，等于整页重载。池容量 3、`planEmbeds` 按使用时间回收且绝不回收当前页；父页只接受白名单 origin（`allowedOriginsOf`）的 `postMessage`。桌面端不开：那里有真正的多 webview 分屏。
+
+嵌入模式必须解决「跨站」：面板页在 `tauri.localhost`，iframe 指向 `http://192.168.x.x:3081`，两者跨站，`SameSite=Lax` 的登录 cookie 不会被带上；改 `SameSite=None` 又必须配 `Secure`，局域网明文 http 会被 Chromium 直接拒收——结果是登录后仍绕回登录页。所以 App 在 Rust 里为每台机器起一个本机反代（`app/src-tauri/src/embed_proxy.rs`），把面板页与全部 iframe 都放到 `127.0.0.1` 的不同端口：IP 做 site 时端口不算，于是它们同站，浏览器愿意带 cookie。反代按 `server.id` 稳定哈希到 `39000-39999`（被占则顺延，实际端口由 `embed_proxy_state` 报告），只监听 loopback、只转发地址簿里的内网 http 线路（字节级转发不能终结 TLS，公网 https 不参与）；首次请求既无 `token=` 也无登录 cookie 时补 `?token=<PIN>` 并改写 `Host`，上游种下的 cookie 之后由浏览器自己带。`Origin` / `Referer` 原样转发——上游靠它们判断请求来源，改写只会触发它自己的跨站校验。面板页由同一套监听代码从 `asset_resolver()` 伺服打包资源，并在 `</head>` 前注入 `__POCKET_PANEL__` 与回退地址。
+
+**远程 IPC 的边界**：面板页来源是 `http://127.0.0.1:<port>`，不再是 Tauri 的本地来源，默认拿不到命令授权。`capabilities/remote-panel.json` 的 `remote.urls` 只匹配 `http://127.0.0.1:*`（不匹配 https、不匹配其它主机、`local: false`），并通过 `permissions/remote-embed.toml` 逐条列出 App 命令；两者缺一个，面板上的 `invoke` 就会全部失败。注意 Tauri 2 **没有** `app.security.dangerousRemoteDomainIpcAccess`（那是 v1 的键，v2 的 `SecurityConfig` 拒绝未知字段，写进去直接解析失败）。若某个平台实测远程 IPC 不成立，前端会写 `settings.json` 的 `loopbackPanel=false` 并整页回退到本地页（回退地址由面板 HTML 注入），Rust 侧的机器反代与静态服务保留不删。
 
 ## 4. 关键链路
 
@@ -118,7 +122,8 @@ Tauri 壳：`src-tauri/` 是 Rust 配置与权限，`dist/` 是构建产物（�
 | 代理默认端口 3081、被占顺延 | `lib/proxy.mjs` `createPocketProxy` + `lib/service.mjs` 重试循环 | 不要在别处写「固定 3081」 |
 | PIN 规则 `^[a-zA-Z0-9]{8,64}$` | `lib/index.js` `PIN_RE` | CLI 只校验长度（`MIN_PIN_LENGTH`） |
 | 自动 PIN 长度/字符表 | `lib/pin.mjs` `PIN_LENGTH` / `PIN_ALPHABET` | 测试与文档引用常量，不抄数字 |
-| cookie 名与 30 天有效期 | `lib/proxy.mjs` `TOKEN_COOKIE` / `COOKIE_MAX_AGE` | 不要在测试里另造 cookie 名 |
+| cookie 名与 30 天有效期 | `lib/proxy.mjs` `TOKEN_COOKIE` / `COOKIE_MAX_AGE` | Rust 反代是消费者（`embed_proxy.rs` 的同名常量），`test/guards/embed-proxy.test.js` 比对两边；不要在测试里另造 cookie 名 |
+| 本机反代端口区间 | `app/src-tauri/src/embed_proxy.rs` `EMBED_PORT_BASE` / `EMBED_PORT_SPAN` | 前端不自己算端口，只读 `embed_proxy_state` |
 | 失败限流参数 | `lib/proxy.mjs` `DEFAULT_RATE_LIMIT` | 单 IP + 全局两层 |
 | 通知端点 | `lib/notify.mjs` `NOTIFY_PATH` | 代理与注入脚本都引用它 |
 | 会话快照端点 | `lib/sessions.mjs` `SESSIONS_PATH` / `SESSIONS_STREAM_PATH` | 代理、壳侧拉取方都引用它，不硬编码路径 |
@@ -139,6 +144,7 @@ Tauri 壳：`src-tauri/` 是 Rust 配置与权限，`dist/` 是构建产物（�
 | `lib → client` | `lib/web-rpc.js` import `../client/api.js` | RPC 端点表必须前后端共用一个定义，否则漂移 | 白名单放行，其余 lib→client 一律失败 |
 | `server → lib` | `server/relay.mjs` import `../lib/relay-protocol.mjs` | 帧协议只有一个实现 | 只允许这一个文件 |
 | `tools → lib` | `tools/relay-tunnel.mjs` import `../lib/relay-client.mjs` | 本地联调工具复用隧道客户端 | 仅 tools 允许 |
+| `app(Rust) → lib(JS)` | 无 import，只有契约复制 | 反代需要与插件一致；`embed_proxy.rs` 的未使用开销（端口区间）由此而来 | 不做构建期耦合（Rust 不能 import ESM），靠 `test/guards/embed-proxy.test.js` 比对 cookie 名与上游只认 http |
 
 ## 7. 构建与产物
 

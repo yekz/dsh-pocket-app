@@ -1,0 +1,31 @@
+# 面板页搬到 127.0.0.1 后，窗口里的页面来源变了：Tauri 2 不认「本地页」那套
+# 隐式命令授权，必须显式把 App 自己的命令列成权限，再由 capabilities 授予
+# 这个 loopback 来源。没有这一条，面板上的 invoke 全会失败（列表都读不出来）。
+[[permission]]
+identifier = "remote-embed-panel"
+description = "127.0.0.1 面板页可调用的 App 命令（与本地页同一套地址簿/连接能力）。"
+commands.allow = [
+  "list_servers",
+  "save_server",
+  "delete_server",
+  "status_all",
+  "connect",
+  "split_all",
+  "split_exit",
+  "split_state",
+  "split_layout",
+  "split_resize",
+  "probe_now",
+  "sessions_refresh",
+  "open_session",
+  "set_lan_capable",
+  "notify_network_changed",
+  "set_polling_paused",
+  "show_main",
+  "app_version",
+  "app_platform",
+  "fetch_text",
+  "open_external",
+  "embed_proxy_state",
+  "set_loopback_panel"
+]

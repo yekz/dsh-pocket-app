@@ -11,6 +11,8 @@ import {
   pickEmbed,
   pickEmbedUrl,
   planEmbeds,
+  embedProxySrc,
+  proxyEmbedTargets,
 } from '../app/src/shell-embed.js';
 
 const srv = (over = {}) => ({
@@ -159,4 +161,41 @@ test('allowedOriginsOf 去掉路径、去重、跳过填歪的地址', () => {
   );
   assert.deepEqual(allowedOriginsOf(srv({ lanUrl: '不是地址', wanUrl: '' })), []);
   assert.deepEqual(allowedOriginsOf(null), []);
+});
+
+test('embedProxySrc 只接受合法端口，输出同 site 的 127.0.0.1 地址', () => {
+  assert.equal(embedProxySrc(39123), 'http://127.0.0.1:39123/');
+  assert.equal(embedProxySrc('39123'), 'http://127.0.0.1:39123/');
+  assert.equal(embedProxySrc(0), '', '端口 0 表示还没分配，不能拼出可用地址');
+  assert.equal(embedProxySrc(-1), '');
+  assert.equal(embedProxySrc(65536), '');
+  assert.equal(embedProxySrc('abc'), '');
+  assert.equal(embedProxySrc(undefined), '');
+});
+
+test('proxyEmbedTargets 只给拿到反代端口的机器建 iframe', () => {
+  const targets = proxyEmbedTargets(
+    [
+      srv({ id: 'a', name: 'A' }),
+      srv({ id: 'b', name: 'B', lanUrl: '', wanUrl: 'https://b.example.com' }),
+      srv({ id: 'c', name: 'C' }),
+    ],
+    { a: 39001, b: 0 },
+  );
+  assert.deepEqual(targets.map((t) => t.id), ['a'], '没有内网 http 线路 / 没有端口的不进池');
+  assert.equal(targets[0].src, 'http://127.0.0.1:39001/');
+  assert.equal(targets[0].port, 39001);
+  assert.deepEqual(proxyEmbedTargets(null, { a: 1 }), []);
+});
+
+test('allowedOriginsOf 额外放行反代来源，且去重', () => {
+  assert.deepEqual(allowedOriginsOf(srv(), 'http://127.0.0.1:39001'), [
+    'http://127.0.0.1:39001',
+    'http://192.168.1.5:3081',
+  ]);
+  assert.deepEqual(allowedOriginsOf(srv(), 'http://127.0.0.1:39001', 'http://127.0.0.1:39001'), [
+    'http://127.0.0.1:39001',
+    'http://192.168.1.5:3081',
+  ]);
+  assert.deepEqual(allowedOriginsOf(srv({ lanUrl: '不是地址' }), '不是来源'), []);
 });

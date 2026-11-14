@@ -53,6 +53,35 @@ export function embedSrc(url, pin) {
 }
 
 /**
+ * 本机反代的 iframe 地址：面板与所有机器都从 127.0.0.1 打开（IP 做 site 时端口
+ * 不算），`SameSite=Lax` 的登录 cookie 才带得进 iframe。端口 0 / 越界表示这台
+ * 机器还没分配（没有内网 http 线路），返回空串让调用方跳过。
+ */
+export function embedProxySrc(port) {
+  const n = Number(port);
+  if (!Number.isInteger(n) || n < 1 || n > 65535) return '';
+  return `http://127.0.0.1:${n}/`;
+}
+
+/**
+ * 这一轮该建哪些反代 iframe：只收拿到端口的机器（公网 https 线路没法字节级转发）。
+ * `ports` 来自 Rust 的 `embed_proxy_state`，键是机器 id。
+ */
+export function proxyEmbedTargets(servers, ports) {
+  const out = [];
+  const table = ports && typeof ports === 'object' ? ports : {};
+  for (const server of Array.isArray(servers) ? servers : []) {
+    const id = embedKey(server);
+    if (!id) continue;
+    const port = Number(table[server?.id ?? '']);
+    const src = embedProxySrc(port);
+    if (!src) continue;
+    out.push({ id, src, port, pin: String(server?.lanPin ?? '') });
+  }
+  return out;
+}
+
+/**
  * 决定这一轮 iframe 池的增删。
  *
  * - `activeId` 永不回收：正在看的页面被回收等于当着用户的面闪一下白屏。
@@ -137,9 +166,22 @@ export function parseEmbedMessage(data, allowedOrigins = []) {
   return null;
 }
 
-/** 允许的来源：一台机器配了哪几条线就允许哪几条（去掉路径，只比 origin）。 */
-export function allowedOriginsOf(server) {
+/**
+ * 允许的来源：反代来源（iframe 实际所在的 127.0.0.1）排最前，再加这台机器配的线。
+ * 反代页里的消息来自 127.0.0.1:<port>，不放行它，页面里的「打开会话」就被拒。
+ */
+export function allowedOriginsOf(server, ...extraOrigins) {
   const out = [];
+  for (const raw of extraOrigins) {
+    const value = String(raw ?? '').trim();
+    if (!value) continue;
+    try {
+      const u = new URL(value);
+      if (u.origin && u.origin !== 'null') out.push(u.origin);
+    } catch {
+      // 忽略填歪的来源
+    }
+  }
   for (const raw of [server?.lanUrl, server?.wanUrl]) {
     const value = String(raw ?? '').trim();
     if (!value) continue;

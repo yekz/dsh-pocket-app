@@ -21,7 +21,8 @@ test('main.js 用纯函数算 iframe 池，不自己发明裁剪规则', () => {
   assert.match(main, /planEmbeds\(/, '容量裁剪必须走 planEmbeds');
   assert.match(main, /embedSrc\(/, '带 PIN 换 cookie 必须走 embedSrc');
   assert.equal(/postMessage\([^)]*['"]\*['"]/.test(main), false, 'postMessage 不许用通配来源');
-  assert.match(main, /pickEmbed\(/, '线路与密码必须一起选（pickEmbed）');
+  assert.match(main, /proxyEmbedTargets\(/, 'iframe 只收拿到本机反代端口的机器');
+  assert.match(main, /embedSrc\(target\.src/, 'iframe 指向 127.0.0.1 反代，PIN 由反代注入');
 });
 
 test('iframe 里的页面能收到父页的切会话消息，且只认 window.parent', () => {
