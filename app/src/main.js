@@ -611,10 +611,15 @@ function renderDrawer() {
 
   let rendered = 0;
   for (const server of servers) {
-    const head = el('div', { class: `drawer-machine${server.online ? ' online' : ''}` },
-      el('span', { class: 'dot' }),
+    // 机器行：机器图标 + 名字 + 右侧「内网 27 ms」/「离线」。版式对齐 DSH 侧栏。
+    const ms = typeof server.ms === 'number' ? server.ms : null;
+    const meta = server.online
+      ? [server.channel === 'wan' ? '公网' : '内网', ms === null ? '' : `${ms} ms`].filter(Boolean).join(' ')
+      : (server.error ? '离线' : '离线');
+    const head = el('div', { class: `drawer-machine${server.online ? ' online' : ''}`, title: server.error || '' },
+      el('span', { class: 'dm-ico' }),
       el('span', { class: 'dm-name', text: server.name || server.id }),
-      el('span', { class: 'dm-meta', text: server.online ? '' : (server.error ? `离线 · ${server.error}` : '离线') }),
+      el('span', { class: 'dm-meta', text: meta }),
     );
     body.append(head);
 
@@ -628,20 +633,24 @@ function renderDrawer() {
       const sessions = Array.isArray(ws.sessions) ? ws.sessions : [];
       if (sessions.length === 0) continue;
       // 三级：电脑 → 工作区 → 会话。工作区把会话包进 .drawer-sess，右侧竖线把层级钉住
-      body.append(el('div', { class: 'drawer-ws', text: `${ws.title || ws.path || '工作区'} · ${sessions.length}` }));
+      body.append(el('div', { class: 'drawer-ws' },
+        el('span', { class: 'dz-folder' }),
+        el('span', { class: 'ws-name', text: ws.title || ws.path || '工作区' }),
+        el('span', { class: 'cnt', text: String(sessions.length) }),
+      ));
       const list = el('div', { class: 'drawer-sess' });
       body.append(list);
       for (const sess of sessions) {
         const title = sess.displayTitle || sess.title || sess.id;
         const when = agoText(sess.updatedAt);
         list.append(el('button', {
-          class: 'drawer-session',
+          class: `drawer-session${sess.running ? ' running' : ''}`,
           type: 'button',
           title,
           onclick: () => pickSession(server, sess),
         },
+          el('span', { class: 'dot' }),
           el('span', { class: 'title', text: title }),
-          sess.running ? el('span', { class: 'live', text: '进行中' }) : null,
           when ? el('span', { class: 'when', text: when }) : null,
         ));
         rendered += 1;
@@ -692,6 +701,7 @@ function closeDrawer() {
 /** 点一条会话：先切到那台电脑，再让它的页面切到那个会话。 */
 async function pickSession(server, sess) {
   closeDrawer();
+  rememberLast({ serverId: server.id, sessionId: sess.id });
   const target = servers.find((s) => s.id === server.id) ?? { id: server.id, name: server.name };
   try {
     // 嵌入模式：页面已经在内存里（或刚建好），直接发消息让它切会话，不重载
@@ -711,6 +721,53 @@ async function pickSession(server, sess) {
     await invoke('open_session', { id: server.id, sessionId: sess.id });
   } catch (err) {
     setNote(`打开会话失败：${err?.message ?? err}`, true);
+  }
+}
+
+// ---------- 首页 / 设置 与「上次的会话」 ----------
+// 首页是 App 的落点：没有上次的会话就一块空态，有就自动接着上次那台机器那个会话。
+// 记住的是「机器 + 会话」，只存在本机页面（localStorage），不上传、不进地址簿。
+const LAST_KEY = 'pocket.lastSession';
+
+function rememberLast(value) {
+  try {
+    localStorage.setItem(LAST_KEY, JSON.stringify({ ...value, at: Date.now() }));
+  } catch (e) { /* 隐私模式写不进去就算了，不影响本次使用 */ }
+}
+
+function readLast() {
+  try {
+    const raw = localStorage.getItem(LAST_KEY);
+    if (!raw) return null;
+    const v = JSON.parse(raw);
+    return v && typeof v.serverId === 'string' ? v : null;
+  } catch (e) {
+    return null;
+  }
+}
+
+/** 只看首页/设置两块视图，不动嵌入舞台与抽屉。 */
+function showView(name) {
+  const home = $('#home');
+  const settings = $('#settings');
+  const isSettings = name === 'settings';
+  if (home) home.hidden = isSettings;
+  if (settings) settings.hidden = !isSettings;
+}
+
+/** 续上次的会话：找到那台机器就直接连过去并切到会话，找不到就回首页。 */
+async function resumeLast() {
+  const last = readLast();
+  if (!last?.sessionId) return false;
+  const server = servers.find((s) => s.id === last.serverId);
+  if (!server) return false;
+  try {
+    await connect(server);
+    await invoke('open_session', { id: server.id, sessionId: last.sessionId });
+    return true;
+  } catch (err) {
+    setNote(`继续上次的会话失败：${err?.message ?? err}`, true);
+    return false;
   }
 }
 
@@ -1126,6 +1183,11 @@ await refresh();
 syncEmbedToggle();
 // 分屏按钮只给桌面端显示；同时把 Rust 侧的分屏状态捞回来（从远端页回列表时本地状态已丢）
 void syncSplitVisibility();
+  // 有上次的会话就直接接上；没有就停在首页空态（并把「继续上次」收起来）。
+  const last = readLast();
+  const resumeBtn = $('#homeResume');
+  if (resumeBtn) resumeBtn.hidden = !(last && last.sessionId);
+  if (last && last.sessionId) void resumeLast();
 // 首屏画完再决定要不要搬面板（已经在了就什么都不做）
 void enterLoopbackPanel();
 
@@ -1181,6 +1243,9 @@ function toggleDrawer() {
   else openDrawer();
 }
 
+$('#homeBrowse')?.addEventListener('click', () => showView('settings'));
+$('#homeResume')?.addEventListener('click', () => { void resumeLast(); });
+$('#drawerSettings')?.addEventListener('click', () => { closeDrawer(); showView('settings'); });
 $('#footDrawer')?.addEventListener('click', toggleDrawer);
 $('#drawerClose')?.addEventListener('click', closeDrawer);
 $('#drawerMask')?.addEventListener('click', closeDrawer);

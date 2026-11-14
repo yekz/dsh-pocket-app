@@ -22,12 +22,28 @@
           <!-- 一键分屏：桌面端才有（手机只有一个 WebView，分屏无从谈起）。
                默认隐藏，由 main.js 拿到 app_platform 后再显示。 -->
           <button id="splitBtn" class="btn" hidden>分屏</button>
-          <button id="scanBtn" class="btn">扫码添加</button>
+          <!-- 只放一个加号：标题行右侧空间要给分屏按钮，文字按钮在窄屏上会挤掉标题 -->
+          <button id="scanBtn" class="btn icon-only" aria-label="扫码添加" title="扫码添加"><span class="plus" aria-hidden="true"></span></button>
         </div>
       </div>
     </header>
 
     <div class="page">
+      <!-- 首页：App 打开时先看到它。没有「上次的会话」就是一块空态，
+           有的话脚本会自动接着上次那台电脑那个会话往下走。 -->
+      <section id="home" class="view home-view">
+        <div class="home-inner">
+          <span class="home-mark" aria-hidden="true">d</span>
+          <h2 class="home-title">还没有打开的会话</h2>
+          <p class="home-sub">从工作区挑一台电脑开始，或继续上次的会话。</p>
+          <div class="home-actions">
+            <button id="homeResume" class="btn primary" hidden>继续上次的会话</button>
+            <button id="homeBrowse" class="btn">选择电脑</button>
+          </div>
+        </div>
+      </section>
+
+      <section id="settings" class="view" hidden>
       <p id="note" class="note" hidden></p>
 
       <!-- 嵌入模式（手机）：每台电脑一个 iframe，切机器只 show/hide，不重载。
@@ -42,6 +58,8 @@
           在电脑上的 DSH「手机访问」设置里，用这里的「扫码添加」扫一下二维码；<br />
           也可以手动填写内网 / 公网地址和访问密码。
         </p>
+      </section>
+
       </section>
 
       <footer class="foot">
@@ -68,10 +86,18 @@
     <div id="drawerMask" class="drawer-mask" hidden></div>
     <aside id="drawer" class="drawer" hidden aria-label="工作区">
       <div class="drawer-head">
+        <span class="dz-mark" aria-hidden="true">d</span>
         <h2>工作区</h2>
         <span class="spacer"></span>
-        <button id="drawerRefresh" class="btn text">刷新</button>
-        <button id="drawerClose" class="btn text">关闭</button>
+        <button id="drawerRefresh" class="dz-icon" aria-label="刷新" title="刷新">
+          <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round"><path d="M20 11a8 8 0 1 0-2.3 5.7"/><path d="M20 5v6h-6"/></svg>
+        </button>
+        <button id="drawerSettings" class="dz-icon" aria-label="设置" title="设置">
+          <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.7" stroke-linecap="round"><circle cx="12" cy="12" r="3.2"/><path d="M19.4 15a1.7 1.7 0 0 0 .3 1.9l.1.1a2 2 0 1 1-2.8 2.8l-.1-.1a1.7 1.7 0 0 0-2.9 1.2 2 2 0 1 1-4 0 1.7 1.7 0 0 0-2.9-1.2l-.1.1a2 2 0 1 1-2.8-2.8l.1-.1A1.7 1.7 0 0 0 4.6 15a2 2 0 1 1 0-4 1.7 1.7 0 0 0 1.2-2.9l-.1-.1a2 2 0 1 1 2.8-2.8l.1.1A1.7 1.7 0 0 0 11.5 4a2 2 0 1 1 4 0 1.7 1.7 0 0 0 2.9 1.2l.1-.1a2 2 0 1 1 2.8 2.8l-.1.1A1.7 1.7 0 0 0 19.4 11a2 2 0 1 1 0 4Z"/></svg>
+        </button>
+        <button id="drawerClose" class="dz-icon" aria-label="关闭" title="关闭">
+          <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.9" stroke-linecap="round"><path d="M6 6l12 12M18 6L6 18"/></svg>
+        </button>
       </div>
       <div id="drawerBody" class="drawer-body"></div>
     </aside>

@@ -55,7 +55,9 @@ test('整页左右滑：只在真横向时拦默认滚动，右滑开、左滑�
   assert.match(js, /touchmove/, '滑动过程要能拦下纵向滚动');
   assert.match(js, /passive:\s*false/, '不声明 passive:false 就 preventDefault 不了');
   assert.match(js, /preventDefault\(\)/, '真横向时才拦，纵向要放行给页面滚动');
-  assert.match(js, /startX\s*<\s*24/, '从屏幕左缘起手就能拉开');
+  assert.match(js, /EDGE_PX\s*=\s*24/, '手势只认屏幕左缘 24px 内起手');
+  assert.match(js, /!isOpen && t\.clientX > EDGE_PX/, '页面中部的横滑不要再动抽屉，那是页面自己的手势');
+  assert.ok(!/dx > 48 && Math\.abs\(t\.dx\)/.test(js), '不能被「任意位置长横滑」重新打开抽屉');
   assert.match(js, /48/, '横向位移超过 48px 才算一次手势');
   assert.match(js, /Math\.abs\(dy\)\s*\*\s*1\.5/, '横向要明显大于纵向，避免斜着滚一下就把抽屉带出来');
 });
@@ -66,4 +68,14 @@ test('抽屉数据走同源端点，失败要有兜底，点会话优先走桥�
   assert.match(js, /\.catch\(/, '拉不到会话时要给一句说明，不能留空白抽屉');
   assert.match(js, /__dshPocketOpenSession/, '点会话优先调用插件注入的打开函数');
   assert.match(js, /data-session-id/, '没有桥接函数时退到点页面上同 id 的会话行');
+});
+
+// 标题行要放「当前会话标题」，不是机器名：DSH 把会话标题写进 document.title。
+test('顶栏标题跟着会话标题走，机器名退成头像提示', () => {
+  const rs = readFileSync(new URL('../../app/src-tauri/src/lib.rs', import.meta.url), 'utf8');
+  assert.match(rs, /data-pd-title/, '标题位要有可被脚本改写的标记');
+  assert.match(rs, /data-pd-fallback/, '拿不到会话标题时要有机器名兜底');
+  assert.match(rs, /function syncTitle\(\)/, '标题要由脚本同步，而不是注入时写死');
+  assert.match(rs, /new MutationObserver\(syncTitle\)/, '切会话会改 document.title，要盯住 <title>');
+  assert.match(rs, /--pocket-top-h:calc\(44px/, '标题行高度按 44px 基准，安全区只补 env()');
 });

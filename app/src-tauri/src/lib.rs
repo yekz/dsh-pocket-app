@@ -771,6 +771,17 @@ fn collect_sessions(shared: &Shared) -> serde_json::Value {
                 None => session_entry_json(server, None, None, None),
             }
         })
+        .map(|mut entry| {
+            // 抽屉右侧要显示「内网 27 ms」，延迟取自同一次线路探测，不另发请求。
+            let ms = statuses.get(entry["id"].as_str().unwrap_or("")).and_then(|s| {
+                let v = if s.lan_ok { s.lan_ms } else { s.wan_ms };
+                if v > 0 { Some(v) } else { None }
+            });
+            if let Some(ms) = ms {
+                entry["ms"] = serde_json::json!(ms);
+            }
+            entry
+        })
         .collect();
     serde_json::json!({ "at": now_ms(), "servers": entries })
 }
@@ -2559,8 +2570,10 @@ stroke=\"currentColor\" stroke-width=\"1.7\" stroke-linecap=\"round\" stroke-lin
         (false, Some(ms)) => format!("{line} {ms} ms"),
         (false, None) => line.clone(),
     };
+    // 标题位由脚本填当前会话标题（document.title 去掉产品名），拿不到才退回机器名。
     let top = format!(
-        "<span class=\"av\">{initial}</span><span class=\"nm\">{name}</span>\
+        "<span class=\"av\" title=\"{name}\">{initial}</span>\
+<span class=\"nm\" data-pd-title data-pd-fallback=\"{name}\">{name}</span>\
 <span class=\"meta {meta_cls}\"><span class=\"dot\"></span><span class=\"ms\">{meta_text}</span></span>",
         initial = esc_html(&initial_of(cur.map(|s| s.name.as_str()).unwrap_or(""))),
         name = esc_html(cur.map(|s| s.name.as_str()).unwrap_or("")),
@@ -2625,6 +2638,25 @@ const INJECT_JS: &str = r#"
   top.id = '__pocket_top';
   top.innerHTML = __TOP__;
   document.documentElement.appendChild(top);
+
+  // 标题行放的是**当前会话标题**：DSH 会把它写进 document.title（`标题 — 产品名`），
+  // 这里剥掉产品名再用；切会话时 title 会变，所以盯住 <title> 而不是只读一次。
+  var titleEl = top.querySelector('[data-pd-title]');
+  function syncTitle() {
+    if (!titleEl) return;
+    var raw = (document.title || '').trim();
+    var cut = raw.split(/\s+[—\-|·]\s+/)[0].trim();
+    var fallback = titleEl.getAttribute('data-pd-fallback') || '';
+    var next = cut || fallback;
+    if (next && titleEl.textContent !== next) titleEl.textContent = next;
+  }
+  syncTitle();
+  try {
+    var headObs = new MutationObserver(syncTitle);
+    headObs.observe(document.head, { subtree: true, childList: true, characterData: true });
+    document.addEventListener('pagehide', function () { headObs.disconnect(); });
+  } catch (e) {}
+  setTimeout(syncTitle, 800);
   // 分屏形态开关：注入是幂等的（已有 #__pocket_bar 就 return），
   // 而「进/退分屏」发生在页面已经活着之后，所以形态必须能被重复调用切换。
   window.__pocketSetSplit = function (on) {
@@ -2921,7 +2953,7 @@ html[data-pocket-split="1"] body{padding-bottom:34px !important}
 /// 颜色全部复用 --bar-* 变量：远程页没有 App 本地页的 --paper/--ink。
 const REMOTE_FACADE_CSS: &str = r#"
 /* ---------- 远程页 App 立面：顶部标题行 + 工作区抽屉 ---------- */
-html{--pocket-top-h:calc(50px + env(safe-area-inset-top,0px))}
+html{--pocket-top-h:calc(44px + env(safe-area-inset-top,0px))}
 #__pocket_top{position:fixed;top:0;left:0;right:0;z-index:2147483646;display:flex;align-items:center;gap:9px;height:var(--pocket-top-h);box-sizing:border-box;padding:env(safe-area-inset-top,0px) 14px 0;background:var(--bar-solid);border-bottom:1px solid var(--bar-line);color:var(--bar-ink);font:12px/1.3 -apple-system,BlinkMacSystemFont,"Segoe UI",system-ui,sans-serif}
 #__pocket_top .av{flex:0 0 auto;width:26px;height:26px;border-radius:8px;display:grid;place-items:center;background:var(--bar-clay);color:#fff;font:600 12px/1 "Songti SC",Georgia,serif}
 #__pocket_top .nm{flex:0 1 auto;min-width:0;overflow:hidden;text-overflow:ellipsis;white-space:nowrap;font:600 14.5px/1.3 "Songti SC",Georgia,serif}
@@ -2931,6 +2963,9 @@ html{--pocket-top-h:calc(50px + env(safe-area-inset-top,0px))}
 #__pocket_top .meta.wan{color:var(--bar-wan)}
 #__pocket_top .meta.off{color:var(--bar-off)}
 body{padding-top:var(--pocket-top-h) !important}
+/* DSH 自己的手机头部已经让位给这条标题行，它若再留一份安全区就是双份留白 */
+[data-mobile-nav="frame"]{padding-top:0 !important}
+[data-mobile-nav="frame"] > [class*="_header"],[data-mobile-nav="frame"] > [class*="_top"]{padding-top:0 !important}
 
 #__pocket_mask{position:fixed;inset:0;z-index:2147483647;display:none;background:rgba(20,20,19,.34)}
 #__pocket_mask.open{display:block}
@@ -3103,12 +3138,15 @@ const REMOTE_FACADE_JS: &str = r#"
     else closeDrawer();
   });
 
-  // 整页左右滑：右滑拉开（左缘起手、或足够长的横向位移），左滑收起。
+  // 抽屉手势只认「屏幕左缘」：收起状态下从左缘往右拉是开，抽屉开着时往左推是关。
+  // 页面中部的横滑不再动抽屉——那是页面自己的手势（会话切换、代码块横滚），抢了会打架。
   // 只有确认是横向时才 preventDefault；纵向滚动一律放行，否则会话列表滚不动。
+  var EDGE_PX = 24;
   var touch = null;
   document.addEventListener('touchstart', function (ev) {
     if (ev.touches.length !== 1) { touch = null; return; }
     var t = ev.touches[0];
+    if (!isOpen && t.clientX > EDGE_PX) { touch = null; return; }
     touch = { startX: t.clientX, startY: t.clientY, dx: 0, dy: 0, lock: '' };
   }, { passive: false });
   document.addEventListener('touchmove', function (ev) {
@@ -3132,7 +3170,7 @@ const REMOTE_FACADE_JS: &str = r#"
     touch = null;
     if (t.lock !== 'x') return;
     if (!isOpen) {
-      if (t.startX < 24 || (t.dx > 48 && Math.abs(t.dx) > Math.abs(t.dy) * 1.5)) openDrawer();
+      if (t.dx > 40 && Math.abs(t.dx) > Math.abs(t.dy) * 1.5) openDrawer();
     } else if (t.dx < -30 && Math.abs(t.dx) > Math.abs(t.dy) * 1.5) {
       closeDrawer();
     }
