@@ -31,3 +31,13 @@ test('iframe 里的页面能收到父页的切会话消息，且只认 window.pa
   assert.match(client, /event\.source !== globalThis\.parent/, '只认父页发来的消息');
   assert.match(client, /pocket-open-session/, '协议名要与壳侧一致');
 });
+
+// 嵌入池的 iframe 必须由 CSS 完全接管显示：`#stage` 没有样式时，
+// 它就是一个普通 div，iframe 用默认 300×150 直接插在列表上方（真机上表现为一坨黑框）。
+test('嵌入舞台与 iframe 的显示由 CSS 接管', () => {
+  const css = readFileSync(new URL('../../app/src/style.css', import.meta.url), 'utf8');
+  assert.match(css, /#stage\s*\{[^}]*position:\s*fixed/, '#stage 要脱离文档流');
+  assert.match(css, /#stage\s*\{[^}]*inset:\s*0/, '#stage 要铺满窗口');
+  assert.match(css, /#stage\s+iframe\s*\{[^}]*position:\s*absolute/, 'iframe 要绝对定位铺满舞台');
+  assert.match(css, /#stage\s+iframe\.hidden\s*\{[^}]*display:\s*none/, '非当前机器的 iframe 要真正隐藏');
+});
