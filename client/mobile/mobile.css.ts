@@ -190,16 +190,22 @@ export const MOBILE_CSS = `
 
   /* 主内容列（对话区）在官方样式里有显式 grid-column: 2——网格被压缩成
      [1fr, 0, 0] 后它会落在 0px 的第 2 轨，整个主界面被挤出视口（只剩背景
-     图）。必须显式把它拉回第 1 轨（issue #5）。
+     图）。必须显式把它拉回来：用 1 / -1 横跨所有轨道，而不是钉在第 1 轨。
+
+     为什么不用 grid-column: 1：网格每列多宽不由我们独占。这里的主题
+     （dsh-claude-style 0.21.1 起）在 <768 时会用更高特异性的规则把 frame
+     改写成 [0, 1fr, 0]（侧栏收成 0、主列放第 2 轨），此时「钉第 1 轨」
+     正好落进 0px 的轨道，手机上表现为整个内容区白屏（2026-11-14 复现）。
+     横跨全部轨道后，无论网格是 [1fr, 0, 0] 还是 [0, 1fr, 0]，主列都拿到
+     整行宽度。
 
      选择器按列名（CSS Modules 的 xxx_centerCol 后缀）取，不能用
      :nth-child(2)：DSH 0.2.2 起 viewport < 768 时 AppFrame 在 sidebarCol
      之前多渲染了一个 [data-sidebar-mask]（宿主抽屉遮罩），子元素整体后移
      一位 —— :nth-child(2) 于是命中 sidebarCol、centerCol 反而没人管，
-     留在 0px 轨里被挤出视口，手机上表现为「只剩侧边栏、对话区空白」。
-     第 3 列（details）保持 0 轨即可，无需处理。 */
+     留在 0px 轨里被挤出视口，手机上表现为「只剩侧边栏、对话区空白」。 */
   [data-mobile-nav="frame"] > [class*="_centerCol"] {
-    grid-column: 1 !important;
+    grid-column: 1 / -1 !important;
     grid-row: 1 !important;
     min-width: 0 !important;
   }

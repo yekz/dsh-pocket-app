@@ -86,3 +86,15 @@ test('样式只在移动端生效的前提下挂载', () => {
   const stats = `宿主 class 选择器 ${hostClassBlocks.length} 条 / 选择器块 ${blocks.length} 个`;
   console.log(`  ${stats}`);
 });
+
+test('主内容列横跨全部轨道，不钉在单条轨道上', () => {
+  // 主题（dsh-claude-style ≥ 0.21.1）在 <768 时会用更高特异性的规则把
+  // frame 的网格改写成 [0, 1fr, 0]。若这里写成 grid-column: 1，主列就落进
+  // 0px 轨道，手机上整块内容区白屏（2026-11-14 现场）。横跨全部轨道
+  // （1 / -1）对 [1fr, 0, 0] 与 [0, 1fr, 0] 两种列定义都成立。
+  const center = blocks.find((b) => /_centerCol/.test(b.text));
+  assert.ok(center, '应存在 [class*="_centerCol"] 主内容列规则');
+  // 选择器块只截到 {" 所在行，声明体要顺着行号往下取。
+  const body = codeLines.slice(center.line, center.line + 8).join('\n');
+  assert.match(body, /grid-column:\s*1\s*\/\s*-1\s*!important/, '主内容列必须 grid-column: 1 / -1，不能钉在单条轨道');
+});

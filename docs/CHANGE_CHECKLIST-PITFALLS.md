@@ -220,3 +220,10 @@
 - **根因**：三条叠在一起。① `:focus-within` 命中同帧就改 composer 布局，Android WebView 重排 composer 并丢掉输入焦点；② Android 键盘使用 `resizes-visual`，**`window.innerHeight` 不缩**，只有 `visualViewport.height` 缩，用 `max(innerHeight, vv.height)` 判高度永远测不出「缩水」；③ 键盘态下手势条已被盖住，`body` 上那 40px 的底栏预留仍生效，输入卡就悬在键盘上方四五十像素处。
 - **判据**：`body[data-dsh-keyboard="open"]` 是否真的被写上（`visualViewport.height` 缩水 > 150px 才算开）；标签/日志里 `innerHeight` 与 `vv.height` 同时打出来对比；收起两行后输入卡底边应等于 `visualViewport.height + offsetTop`（差值 ≤ 4px）。
 - **姿势**：键盘检测只认 `visualViewport.height`（`mobile-apply.tsx` 的 `'dsh-mobile-nav: keyboard inset'` effect），判定结果落到 `body[data-dsh-keyboard]`，**布局改动一律挂在这个属性上**，不要在 focus 事件里改布局；键盘态同时清 `body` / `[data-mobile-nav=frame]` / `composerSeat` / `composerStack` 的下内边距。
+
+### 5.9 手机上整个内容区白屏，DOM 里主列宽度是 0
+
+- **现象**：手机上能进 App、能看见顶栏和输入框的壳，中间对话/内容区一片白；桌面同宽度正常。量 DOM：`[data-mobile-nav="frame"]` 的 `grid-template-columns` 是 `0px 500px 0px`，而 `[class*="_centerCol"]` 的宽度是 0。
+- **根因**：主列的落点由两条规则同时决定。pocket 把网格压成 `[1fr, 0, 0]` 并把主列钉在第 1 轨（`grid-column: 1`）；主题 dsh-claude-style ≥ 0.21.1 在 `data-dsh-claude-page-under-768` 下用**更高特异性**的规则把同一个 frame 改写成 `[0, 1fr, 0]`（侧栏收成 0、主列让到第 2 轨）。两条都是 `!important`，主题赢，于是主列被钉进那条 0px 轨道，宽 0。
+- **判据**：`getComputedStyle(frame).gridTemplateColumns` 的第 1 轨是不是 0px；把主列临时改成 `grid-column: 1 / -1 !important` 若立刻恢复宽度，就是这个冲突（而不是数据没取到）。
+- **姿势**：主列一律 `grid-column: 1 / -1 !important`（横跨所有轨道），不要假设网格是 `[1fr, 0, 0]`——列定义可能被主题改写。守卫 `test/guards/mobile-css.test.js` 里有一条断言钉住 `1 / -1`。
