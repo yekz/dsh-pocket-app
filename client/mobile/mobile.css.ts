@@ -405,6 +405,21 @@ export const MOBILE_CSS = `
     min-width: 0 !important;
   }
 
+  /* 底栏的模型信息（积分 / 模型名 / reasoning）单独占一行并水平居中。
+     右半区 trailing 里还嵌着一层 standardControls（模型的真正容器）：
+     留在 trailing 里居中只会相对右侧那一小块居中，所以把 trailing 改成
+     display:contents，让 standardControls 直接参与 row 的 flex 布局，
+     才有整行宽度可用。order:3 + basis 100% 把它压到第二行；工具区留在
+     第一行，发送键是绝对定位，不受影响。 */
+  [data-phase] [data-composer-card="true"] > [class$="_row"] > [class$="_trailing"] {
+    display: contents !important;
+  }
+  [data-phase] [data-composer-card="true"] > [class$="_row"] [class$="_standardControls"] {
+    order: 3 !important;
+    flex: 1 1 100% !important;
+    justify-content: center !important;
+  }
+
   /* --- Composer popups as bottom sheets on mobile ---
      Two composer-anchored popups break on phones (field: bottom + side
      cut, only part of the popup visible):
@@ -469,9 +484,13 @@ export const MOBILE_CSS = `
     padding: 0 !important;
     min-width: 0 !important;
   }
+  /* 会话头的视图切换（对话 / 轨迹 / 画廊 / 上下文 / 统计）整行隐藏。
+     它是 claude-style 插件注入的控件，不是宿主自带的 tab：手机上五个 tab
+     挤不下，只剩前三个 + 一个「⋯」，点开又是一层压在会话上的浮层；而移动端
+     切视图本来就有更顺手的地方（桌面端 / ?dsh-layout=desktop）。整行去掉
+     后标题行只剩标题和图标，顶栏不再占两行。 */
   [data-mobile-nav="frame"] [data-phase] header [class$="_tabs"] {
-    width: 100% !important;
-    min-width: 0 !important;
+    display: none !important;
   }
   [data-mobile-nav="frame"] [data-phase] header [class$="_crumbs"] {
     max-width: 100% !important;
@@ -498,7 +517,8 @@ export const MOBILE_CSS = `
   [data-phase] header [class$="_crumbs"] {
     min-width: 0 !important;
   }
-     标题就被挤成「dsh…」。钉住图标区最多占 46% 且横向滚动，标题优先。 */
+  /* 顶栏图标区（headerUtilities）和标题抢宽度：不限宽时标题被挤成
+     「dsh…」。钉住图标区最多占 46% 且横向滚动，标题优先。 */
   [data-mobile-nav="frame"] [data-phase] header [class$="_headerUtilities"] {
     flex: 0 1 auto !important;
     max-width: 46% !important;

@@ -403,6 +403,21 @@ var __create=Object.create;var __defProp=Object.defineProperty;var __getOwnPropD
     min-width: 0 !important;
   }
 
+  /* \u5E95\u680F\u7684\u6A21\u578B\u4FE1\u606F\uFF08\u79EF\u5206 / \u6A21\u578B\u540D / reasoning\uFF09\u5355\u72EC\u5360\u4E00\u884C\u5E76\u6C34\u5E73\u5C45\u4E2D\u3002
+     \u53F3\u534A\u533A trailing \u91CC\u8FD8\u5D4C\u7740\u4E00\u5C42 standardControls\uFF08\u6A21\u578B\u7684\u771F\u6B63\u5BB9\u5668\uFF09\uFF1A
+     \u7559\u5728 trailing \u91CC\u5C45\u4E2D\u53EA\u4F1A\u76F8\u5BF9\u53F3\u4FA7\u90A3\u4E00\u5C0F\u5757\u5C45\u4E2D\uFF0C\u6240\u4EE5\u628A trailing \u6539\u6210
+     display:contents\uFF0C\u8BA9 standardControls \u76F4\u63A5\u53C2\u4E0E row \u7684 flex \u5E03\u5C40\uFF0C
+     \u624D\u6709\u6574\u884C\u5BBD\u5EA6\u53EF\u7528\u3002order:3 + basis 100% \u628A\u5B83\u538B\u5230\u7B2C\u4E8C\u884C\uFF1B\u5DE5\u5177\u533A\u7559\u5728
+     \u7B2C\u4E00\u884C\uFF0C\u53D1\u9001\u952E\u662F\u7EDD\u5BF9\u5B9A\u4F4D\uFF0C\u4E0D\u53D7\u5F71\u54CD\u3002 */
+  [data-phase] [data-composer-card="true"] > [class$="_row"] > [class$="_trailing"] {
+    display: contents !important;
+  }
+  [data-phase] [data-composer-card="true"] > [class$="_row"] [class$="_standardControls"] {
+    order: 3 !important;
+    flex: 1 1 100% !important;
+    justify-content: center !important;
+  }
+
   /* --- Composer popups as bottom sheets on mobile ---
      Two composer-anchored popups break on phones (field: bottom + side
      cut, only part of the popup visible):
@@ -467,9 +482,13 @@ var __create=Object.create;var __defProp=Object.defineProperty;var __getOwnPropD
     padding: 0 !important;
     min-width: 0 !important;
   }
+  /* \u4F1A\u8BDD\u5934\u7684\u89C6\u56FE\u5207\u6362\uFF08\u5BF9\u8BDD / \u8F68\u8FF9 / \u753B\u5ECA / \u4E0A\u4E0B\u6587 / \u7EDF\u8BA1\uFF09\u6574\u884C\u9690\u85CF\u3002
+     \u5B83\u662F claude-style \u63D2\u4EF6\u6CE8\u5165\u7684\u63A7\u4EF6\uFF0C\u4E0D\u662F\u5BBF\u4E3B\u81EA\u5E26\u7684 tab\uFF1A\u624B\u673A\u4E0A\u4E94\u4E2A tab
+     \u6324\u4E0D\u4E0B\uFF0C\u53EA\u5269\u524D\u4E09\u4E2A + \u4E00\u4E2A\u300C\u22EF\u300D\uFF0C\u70B9\u5F00\u53C8\u662F\u4E00\u5C42\u538B\u5728\u4F1A\u8BDD\u4E0A\u7684\u6D6E\u5C42\uFF1B\u800C\u79FB\u52A8\u7AEF
+     \u5207\u89C6\u56FE\u672C\u6765\u5C31\u6709\u66F4\u987A\u624B\u7684\u5730\u65B9\uFF08\u684C\u9762\u7AEF / ?dsh-layout=desktop\uFF09\u3002\u6574\u884C\u53BB\u6389
+     \u540E\u6807\u9898\u884C\u53EA\u5269\u6807\u9898\u548C\u56FE\u6807\uFF0C\u9876\u680F\u4E0D\u518D\u5360\u4E24\u884C\u3002 */
   [data-mobile-nav="frame"] [data-phase] header [class$="_tabs"] {
-    width: 100% !important;
-    min-width: 0 !important;
+    display: none !important;
   }
   [data-mobile-nav="frame"] [data-phase] header [class$="_crumbs"] {
     max-width: 100% !important;
@@ -496,7 +515,8 @@ var __create=Object.create;var __defProp=Object.defineProperty;var __getOwnPropD
   [data-phase] header [class$="_crumbs"] {
     min-width: 0 !important;
   }
-     \u6807\u9898\u5C31\u88AB\u6324\u6210\u300Cdsh\u2026\u300D\u3002\u9489\u4F4F\u56FE\u6807\u533A\u6700\u591A\u5360 46% \u4E14\u6A2A\u5411\u6EDA\u52A8\uFF0C\u6807\u9898\u4F18\u5148\u3002 */
+  /* \u9876\u680F\u56FE\u6807\u533A\uFF08headerUtilities\uFF09\u548C\u6807\u9898\u62A2\u5BBD\u5EA6\uFF1A\u4E0D\u9650\u5BBD\u65F6\u6807\u9898\u88AB\u6324\u6210
+     \u300Cdsh\u2026\u300D\u3002\u9489\u4F4F\u56FE\u6807\u533A\u6700\u591A\u5360 46% \u4E14\u6A2A\u5411\u6EDA\u52A8\uFF0C\u6807\u9898\u4F18\u5148\u3002 */
   [data-mobile-nav="frame"] [data-phase] header [class$="_headerUtilities"] {
     flex: 0 1 auto !important;
     max-width: 46% !important;
