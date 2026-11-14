@@ -564,8 +564,8 @@ function renderDrawer() {
   for (const server of servers) {
     const head = el('div', { class: `drawer-machine${server.online ? ' online' : ''}` },
       el('span', { class: 'dot' }),
-      el('span', { text: server.name || server.id }),
-      server.online ? null : el('span', { text: server.error ? `离线 · ${server.error}` : '离线' }),
+      el('span', { class: 'dm-name', text: server.name || server.id }),
+      el('span', { class: 'dm-meta', text: server.online ? '' : (server.error ? `离线 · ${server.error}` : '离线') }),
     );
     body.append(head);
 
@@ -581,7 +581,7 @@ function renderDrawer() {
       body.append(el('div', { class: 'drawer-ws', text: ws.title || ws.path || '工作区' }));
       for (const sess of sessions) {
         const title = sess.displayTitle || sess.title || sess.id;
-        const meta = [sess.running ? '进行中' : '', agoText(sess.updatedAt)].filter(Boolean).join(' · ');
+        const when = agoText(sess.updatedAt);
         body.append(el('button', {
           class: 'drawer-session',
           type: 'button',
@@ -589,7 +589,10 @@ function renderDrawer() {
           onclick: () => pickSession(server, sess),
         },
           el('span', { class: 'title', text: title }),
-          meta ? el('span', { class: 'meta', text: meta }) : null,
+          el('span', { class: 'meta' },
+            sess.running ? el('span', { class: 'live', text: '进行中' }) : null,
+            when ? el('span', { text: when }) : null,
+          ),
         ));
         rendered += 1;
       }

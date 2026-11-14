@@ -305,137 +305,48 @@ input:focus { outline: 2px solid color-mix(in oklab, var(--clay) 45%, transparen
 /* ---------- 工作区抽屉 ----------
    数据来自各机器插件的本地端点（经 Rust 聚合后推过来），与远程页面无关：
    所以抽屉在「还没连任何电脑」时也能列出所有机器的会话。 */
-.drawer-mask {
-  position: fixed;
-  inset: 0;
-  background: rgba(0, 0, 0, 0.32);
-  z-index: 40;
-  border: none;
-  padding: 0;
-}
-.drawer-mask[hidden] { display: none; }
-
+.drawer-mask { position: fixed; inset: 0; background: rgba(20, 20, 19, .34); z-index: 40; }
 .drawer {
-  position: fixed;
-  top: 0;
-  bottom: 0;
-  left: 0;
-  width: min(86vw, 360px);
-  background: var(--surface);
-  color: var(--ink);
-  border-right: 1px solid var(--line);
-  box-shadow: var(--shadow);
-  z-index: 41;
-  display: flex;
-  flex-direction: column;
-  /* 抽屉进出用 transform：走合成层，不触发重排，低端机也不掉帧 */
-  transform: translateX(-100%);
-  transition: transform 180ms ease;
+  position: fixed; top: 0; bottom: 0; left: 0; z-index: 41;
+  width: min(86vw, 340px); display: flex; flex-direction: column;
+  background: var(--paper); border-right: 1px solid var(--line);
+  transform: translateX(-100%); transition: transform .18s ease;
 }
-.drawer[hidden] { display: none; }
-.drawer.open { transform: translateX(0); }
-
+.drawer.open { transform: none; }
 .drawer-head {
-  display: flex;
-  align-items: center;
-  gap: 8px;
-  padding: 14px 14px 10px;
+  display: flex; align-items: center; gap: 6px;
+  padding: calc(14px + env(safe-area-inset-top)) 12px 12px 18px;
   border-bottom: 1px solid var(--line);
 }
-.drawer-head h2 {
-  font-family: var(--serif);
-  font-size: 17px;
-  margin: 0;
-}
-
-.drawer-body {
-  flex: 1;
-  overflow-y: auto;
-  padding: 8px 0 16px;
-  -webkit-overflow-scrolling: touch;
-}
-
-/* 机器分组：名字 + 在线状态 */
-.drawer-machine {
-  padding: 10px 14px 4px;
-  font-size: 12px;
-  color: var(--muted);
-  display: flex;
-  align-items: center;
-  gap: 6px;
-}
-.drawer-machine .dot {
-  width: 6px;
-  height: 6px;
-  border-radius: 50%;
-  background: var(--off);
-}
-.drawer-machine.online .dot { background: var(--lan); }
-
-/* 工作区标题 */
+.drawer-head h2 { margin: 0; font: 600 16px/1.2 var(--serif); }
+.drawer-head .spacer { flex: 1; }
+.drawer-body { overflow-y: auto; padding: 4px 8px calc(20px + env(safe-area-inset-bottom)); }
+/* 一台电脑一段：段与段之间用细线分开，比「每台一个卡片」省一层容器 */
+.drawer-machine { padding: 12px 6px 8px; border-bottom: 1px solid color-mix(in srgb, var(--line) 60%, transparent); display: flex; align-items: center; gap: 8px; flex-wrap: wrap; }
+.drawer-machine:last-child { border-bottom: 0; }
+.drawer-machine .dot { width: 7px; height: 7px; border-radius: 50%; background: var(--faint); flex: none; }
+.drawer-machine.online .dot { background: var(--lan); box-shadow: 0 0 0 3px color-mix(in srgb, var(--lan) 16%, transparent); }
+.drawer-machine .dm-name { font: 600 13.5px/1.3 var(--sans); letter-spacing: .01em; }
+.drawer-machine .dm-meta { margin-left: auto; font: 11.5px/1.3 var(--mono); color: var(--faint); }
+.drawer-machine .dm-meta:empty { display: none; }
+.drawer-machine .dm-meta:not(:empty) { color: var(--off); }
 .drawer-ws {
-  padding: 6px 14px 2px;
-  font-size: 12px;
-  color: var(--faint);
-  letter-spacing: 0.02em;
+  flex: 0 0 100%; margin: 8px 0 2px; padding: 0 12px;
+  font: 500 11.5px/1.4 var(--mono); color: var(--faint); letter-spacing: .03em;
+  overflow: hidden; text-overflow: ellipsis; white-space: nowrap;
 }
-
-/* 会话行：整行可点，两行文本（标题 + 时间/运行态） */
 .drawer-session {
-  display: block;
-  width: 100%;
-  text-align: left;
-  border: none;
-  background: none;
-  color: var(--ink);
-  font: inherit;
-  padding: 9px 14px;
-  cursor: pointer;
+  flex: 0 0 100%; display: block; width: 100%; text-align: left;
+  border: 0; background: transparent; color: var(--ink);
+  padding: 8px 12px; border-radius: 9px; cursor: pointer;
 }
-.drawer-session:hover,
-.drawer-session:focus-visible { background: var(--clay-wash); }
-.drawer-session .title {
-  display: block;
-  font-size: 14px;
-  line-height: 1.35;
-  white-space: nowrap;
-  overflow: hidden;
-  text-overflow: ellipsis;
-}
-.drawer-session .meta {
-  display: block;
-  font-size: 11px;
-  color: var(--muted);
-  margin-top: 2px;
-}
-.drawer-empty {
-  padding: 18px 14px;
-  font-size: 13px;
-  color: var(--muted);
-}
-
-/* ---------- 嵌入模式：一层 iframe 池 + 一条浮层 ----------
-   手机只有一个 WebView，原生多视图不成立；每台电脑一个 iframe 才能做到
-   切机器不重载（会话、滚动位置、SSE 都活着）。 */
-#stage {
-  position: fixed;
-  inset: 0;
-  z-index: 30;
-  background: var(--surface);
-}
-#stage[hidden] { display: none; }
-#stage iframe {
-  position: absolute;
-  inset: 0;
-  width: 100%;
-  height: 100%;
-  border: 0;
-  background: var(--surface);
-}
-/* 非当前页用 visibility 而不是 display:none：display 会让页面布局塌成 0，
-   回到前台要重排一次，长会话上肉眼可见地抖一下。 */
-#stage iframe.hidden { visibility: hidden; }
-
+.drawer-session:hover { background: color-mix(in srgb, var(--ink) 5%, transparent); }
+.drawer-session .title { display: block; font-size: 13.5px; line-height: 1.35; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+.drawer-session .meta { display: flex; align-items: center; gap: 6px; margin-top: 2px; font: 11.5px/1.3 var(--mono); color: var(--faint); }
+.drawer-session .live { color: var(--clay-deep); display: inline-flex; align-items: center; gap: 5px; }
+.drawer-session .live::before { content: ""; width: 5px; height: 5px; border-radius: 50%; background: var(--clay); }
+.drawer-empty { flex: 0 0 100%; margin: 6px 12px 2px; font-size: 12px; color: var(--faint); line-height: 1.5; }
+/* 嵌入模式的浮层底栏：贴着 iframe 底部，是远程页面里唯一的出口 */
 #embedBar {
   position: fixed;
   top: 0;
