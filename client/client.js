@@ -487,15 +487,6 @@ var __create=Object.create;var __defProp=Object.defineProperty;var __getOwnPropD
     padding-bottom: 0 !important;
   }
 
-  /* \u7A84\u5C4F\u53BB\u6389\u6807\u7B7E\u6362\u5B57\uFF08swap\uFF09\u7684 blur\uFF1A\u5408\u6210\u5668\u4E0A\u6BCF\u5E27\u90FD\u8981\u91CD\u5EFA filter \u94FE\uFF0C\u4F4E\u7AEF\u673A
-     \u4E00\u8FDB\u6765\u5C31\u6389\u5E27\uFF1B\u4F4D\u79FB + \u900F\u660E\u5EA6\u5DF2\u7ECF\u8DB3\u591F\u8868\u8FBE\u300C\u6362\u4E86\u4E2A\u5B57\u300D\uFF0Cblur \u53EA\u662F\u9526\u4E0A\u6DFB\u82B1\u3002
-     \u4E24\u4E2A\u53D8\u91CF\u7531 claude-style \u63D2\u4EF6\u66B4\u9732\u5728 body \u4E0A\uFF0C\u7A84\u5C4F\u65F6\u5B83\u81EA\u5DF1\u4F1A\u5199
-     data-dsh-claude-page-under-480\uFF0C\u8FD9\u91CC\u53EA\u628A\u6A21\u7CCA\u534A\u5F84\u5F52\u96F6\u3002 */
-  body[data-dsh-claude-style][data-dsh-claude-page-under-480] {
-    --dsh-claude-swap-blur: 0px;
-    --dsh-claude-blur-enter: 0px;
-  }
-
   /* --- Composer popups as bottom sheets on mobile ---
      Two composer-anchored popups break on phones (field: bottom + side
      cut, only part of the popup visible):

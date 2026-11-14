@@ -489,15 +489,6 @@ export const MOBILE_CSS = `
     padding-bottom: 0 !important;
   }
 
-  /* 窄屏去掉标签换字（swap）的 blur：合成器上每帧都要重建 filter 链，低端机
-     一进来就掉帧；位移 + 透明度已经足够表达「换了个字」，blur 只是锦上添花。
-     两个变量由 claude-style 插件暴露在 body 上，窄屏时它自己会写
-     data-dsh-claude-page-under-480，这里只把模糊半径归零。 */
-  body[data-dsh-claude-style][data-dsh-claude-page-under-480] {
-    --dsh-claude-swap-blur: 0px;
-    --dsh-claude-blur-enter: 0px;
-  }
-
   /* --- Composer popups as bottom sheets on mobile ---
      Two composer-anchored popups break on phones (field: bottom + side
      cut, only part of the popup visible):
