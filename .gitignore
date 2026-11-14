@@ -28,3 +28,6 @@ app/src-tauri/gen/
 app/package-lock.json
 app/.env
 tools/publish-update.json
+
+# 编排状态（omd / 其他 agent 的 scratch）
+.omd/
