@@ -441,7 +441,12 @@ export const MOBILE_CSS = `
   }
 
   /* 键盘展开时底部不能再垫 env(safe-area-inset-bottom)：手势条已被键盘盖住，
-     再留就是输入区与键盘之间那条空隙。 */
+     再留就是输入区与键盘之间那条空隙。手机上实测 body 还带 40px 下内边距
+     （宿主给底栏预留的手势条高度），键盘态一并清掉，否则输入卡悬在键盘上方
+     四十来像素处。 */
+  body[data-dsh-keyboard="open"] {
+    padding-bottom: 0 !important;
+  }
   body[data-dsh-keyboard="open"] [data-mobile-nav="frame"] {
     padding-bottom: 0 !important;
   }

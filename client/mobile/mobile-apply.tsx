@@ -92,7 +92,10 @@ export function mobileApply(ctx): void {
   // visualViewport.resize 都监听，覆盖 adjustResize 与浮层两种键盘实现。
   ctx.effect(() => {
     const vv = window.visualViewport
-    const height = (): number => Math.max(window.innerHeight, vv?.height ?? 0)
+    // 键盘展开时 Android/iOS 的布局视口（innerHeight）都不缩，只有
+    // visualViewport.height 缩——所以必须用 vv 的高度，取 max(innerHeight, vv)
+    // 会让「缩水」永远测不出来（innerHeight 一直是全屏高）。
+    const height = (): number => (vv ? vv.height : window.innerHeight)
     const inComposer = (el: Element | null): boolean =>
       !!el && !!el.closest('[data-composer-card="true"]')
     let base = 0

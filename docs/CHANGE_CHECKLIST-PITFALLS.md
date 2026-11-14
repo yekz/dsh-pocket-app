@@ -190,9 +190,25 @@
 - **姿势**：三列文本只由 `app/src/line-cells.js` 的 `lineCells()` 产出，`lineRow` 与增量更新都调它（SSOT，铁律 §1.3）；改渲染别在两处各写一遍算法。
 - **第二次（2026-11-14）**：文本没问题了，但 `.lines .line-tail` 是 `grid` 的 `auto` 列且 `white-space:nowrap; overflow:visible`——「不通 · 网络不可达（多半不在同一个 Wi-Fi）」这种长原因按内容撑开，把中间的地址列压成 `h`。**判据**：`test/guards/foot-drawer.test.js` 断言 `.line-tail` 必须有 `max-width` 且允许折行、不得有 `overflow: visible`。**姿势**：auto 列永远只是「短结果」（ms / 状态词），长原因一律允许折行并给上限（`min(30ch, 52vw)`），地址列保底 `5ch`。
 
+- **第三次（2026-11-14）**：长原因不挤地址了，但把 `ms` 放在第三列没锁 `white-space`——窄屏下「73 ms」被折到地址下面，用户原话「换行了 太丑了」。**判据**：`test/guards/foot-drawer.test.js` 断言 css 里不再有 `.line-tail`、`.line-ms` 必须 `white-space: nowrap`、`.line-note` 有 `grid-column: 2` 与 `color: var(--off)`。**姿势**：三列 = 「标签 / 地址 / 结果」，结果列只放短结论（`16 ms` / `通` / `不通`）且永不折行，地址列 `minmax(0,1fr)` 自己省略；长原因永远另起一行，不要塞回数据行里。内网、公网各一行，两条都要显示（只显示当前生效那条，用户会问「另一条呢」）。
+
 ### 5.5 工作区抽屉里一台电脑都没有会话（「这台电脑还没有会话」）
 
 - **现象**：机器卡片显示已连上，点「工作区」抽屉里却只有机器名和「这台电脑还没有会话」；`curl 'http://127.0.0.1:3081/__dsh-pocket/sessions?token=<PIN>'` 回 200 但 `{"workspaces":[]}`。
 - **根因**：`lib/sessions.mjs` 的 `hostSessionsSource(ctx)` 在插件 `apply` 期间就把 `ctx.sessionController` / `ctx.workspaceRegistry` 抓进闭包，而插件 `inject` 只声明了 `connection` / `webServer`——这两个服务当时根本没挂上，闭包里是 `undefined`，取数于是永远返回空（连工作区注册表也为空，这正是与「过滤规则把会话藏了」区分开的关键判据）。
 - **判据**：端点 200 且 `workspaces` 为空数组 → 服务没解析到；若 `workspaces` 有值而 `sessions` 为空，才去看归档/空会话/子代理的过滤规则。
 - **姿势**：宿主服务一律**按需解析**（`ctx.get(name)`，老宿主退回 `ctx[name]`），不要在 `apply` 阶段留引用；`test/sessions-source.test.js` 里有「服务晚于 apply 挂上也能取到」的用例守着。
+
+### 5.6 用 headless Chrome 截图验收手机版式，看到「右侧被切」
+
+- **现象**：`--headless --window-size=390,844 --screenshot=...` 截出来的图，卡片右边、胶囊、动作按钮全被切掉，看起来像布局溢出；量 DOM 却报 `vw=500 sw=500`。
+- **根因**：headless 的 CSS 视口有 500px 最小宽度，`--window-size` 小于它时窗口按 500 布局、截图仍按 390 裁。
+- **判据**：截图前先量 `document.documentElement.clientWidth`（或在页面顶部打一行 `vw=… sw=…` 到截图里），不等于目标宽度就是被这个坑骗了。
+- **姿势**：目标 390 宽就外面套一层 `<iframe style="width:390px;height:820px">` 的 frame 页，用 `--window-size=520,880` 截整页；DOM 量测改用 `ego_cdp` 的 `Emulation.setDeviceMetricsOverride` 也不行（同样被 500 兜底），关系到像素时必须走 iframe。
+
+### 5.7 手机键盘弹起时想收起输入框下面两行，结果键盘弹不出来 / 收起来了但没贴底
+
+- **现象**：加 `:focus-within` 规则在点输入框那一刻收起模型行和 token 统计行，桌面和模拟器都正常；真机上「点输入框瞬间丢焦，键盘根本弹不起来」。改成「键盘真的展开后再改布局」后不丢焦了，但两行没收起来、输入卡离键盘还有一条缝。
+- **根因**：三条叠在一起。① `:focus-within` 命中同帧就改 composer 布局，Android WebView 重排 composer 并丢掉输入焦点；② Android 键盘使用 `resizes-visual`，**`window.innerHeight` 不缩**，只有 `visualViewport.height` 缩，用 `max(innerHeight, vv.height)` 判高度永远测不出「缩水」；③ 键盘态下手势条已被盖住，`body` 上那 40px 的底栏预留仍生效，输入卡就悬在键盘上方四五十像素处。
+- **判据**：`body[data-dsh-keyboard="open"]` 是否真的被写上（`visualViewport.height` 缩水 > 150px 才算开）；标签/日志里 `innerHeight` 与 `vv.height` 同时打出来对比；收起两行后输入卡底边应等于 `visualViewport.height + offsetTop`（差值 ≤ 4px）。
+- **姿势**：键盘检测只认 `visualViewport.height`（`mobile-apply.tsx` 的 `'dsh-mobile-nav: keyboard inset'` effect），判定结果落到 `body[data-dsh-keyboard]`，**布局改动一律挂在这个属性上**，不要在 focus 事件里改布局；键盘态同时清 `body` / `[data-mobile-nav=frame]` / `composerSeat` / `composerStack` 的下内边距。
