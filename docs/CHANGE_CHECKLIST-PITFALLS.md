@@ -182,3 +182,10 @@
 - **判据**：`test/line-cells.test.js` 的源码守卫用例；界面上「地址」「结果」两列必须始终分离。
 - **姿势**：三列文本只由 `app/src/line-cells.js` 的 `lineCells()` 产出，`lineRow` 与增量更新都调它（SSOT，铁律 §1.3）；改渲染别在两处各写一遍算法。
 - **第二次（2026-11-14）**：文本没问题了，但 `.lines .line-tail` 是 `grid` 的 `auto` 列且 `white-space:nowrap; overflow:visible`——「不通 · 网络不可达（多半不在同一个 Wi-Fi）」这种长原因按内容撑开，把中间的地址列压成 `h`。**判据**：`test/guards/foot-drawer.test.js` 断言 `.line-tail` 必须有 `max-width` 且允许折行、不得有 `overflow: visible`。**姿势**：auto 列永远只是「短结果」（ms / 状态词），长原因一律允许折行并给上限（`min(30ch, 52vw)`），地址列保底 `5ch`。
+
+### 5.5 工作区抽屉里一台电脑都没有会话（「这台电脑还没有会话」）
+
+- **现象**：机器卡片显示已连上，点「工作区」抽屉里却只有机器名和「这台电脑还没有会话」；`curl 'http://127.0.0.1:3081/__dsh-pocket/sessions?token=<PIN>'` 回 200 但 `{"workspaces":[]}`。
+- **根因**：`lib/sessions.mjs` 的 `hostSessionsSource(ctx)` 在插件 `apply` 期间就把 `ctx.sessionController` / `ctx.workspaceRegistry` 抓进闭包，而插件 `inject` 只声明了 `connection` / `webServer`——这两个服务当时根本没挂上，闭包里是 `undefined`，取数于是永远返回空（连工作区注册表也为空，这正是与「过滤规则把会话藏了」区分开的关键判据）。
+- **判据**：端点 200 且 `workspaces` 为空数组 → 服务没解析到；若 `workspaces` 有值而 `sessions` 为空，才去看归档/空会话/子代理的过滤规则。
+- **姿势**：宿主服务一律**按需解析**（`ctx.get(name)`，老宿主退回 `ctx[name]`），不要在 `apply` 阶段留引用；`test/sessions-source.test.js` 里有「服务晚于 apply 挂上也能取到」的用例守着。
