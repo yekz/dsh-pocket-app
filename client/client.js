@@ -492,6 +492,13 @@ var __create=Object.create;var __defProp=Object.defineProperty;var __getOwnPropD
   [data-mobile-nav="frame"] [data-phase] header [class$="_headerCorner"] {
     margin-right: 6px !important;
   }
+
+  /* \u4F1A\u8BDD\u8FD0\u884C\u4E2D\uFF0Cflow \u91CC\u6BCF\u4E2A\u6B65\u9AA4\u4E4B\u95F4\u7684\u95F4\u8DDD\u7531\u5BBF\u4E3B\u5728 .tnXGgG_running \u4E0A\u7528
+     --dsh-chat-flow-gap \u63A7\u5236\uFF08\u5BBF\u4E3B\u6309\u65AD\u70B9\u53D6\u4E0D\u540C\u503C\uFF0C\u8FD9\u91CC\u8BFB\u5230\u7684\u662F 27px\uFF09\u3002
+     \u624B\u673A\u7AEF\u7EDF\u4E00\u9489\u6210 27px\uFF0C\u907F\u514D\u7A84\u5C4F\u88AB\u6362\u6210\u66F4\u5C0F\u7684\u4E00\u6863\u540E\u6B65\u9AA4\u6324\u6210\u4E00\u7247\u3002 */
+  [data-mobile-nav="frame"] [data-chat-running="true"] {
+    --dsh-chat-flow-gap: 27px !important;
+  }
   [data-mobile-nav="frame"] [data-phase] header > :first-child {
     min-height: 0 !important;
     padding: 0 !important;

@@ -494,6 +494,13 @@ export const MOBILE_CSS = `
   [data-mobile-nav="frame"] [data-phase] header [class$="_headerCorner"] {
     margin-right: 6px !important;
   }
+
+  /* 会话运行中，flow 里每个步骤之间的间距由宿主在 .tnXGgG_running 上用
+     --dsh-chat-flow-gap 控制（宿主按断点取不同值，这里读到的是 27px）。
+     手机端统一钉成 27px，避免窄屏被换成更小的一档后步骤挤成一片。 */
+  [data-mobile-nav="frame"] [data-chat-running="true"] {
+    --dsh-chat-flow-gap: 27px !important;
+  }
   [data-mobile-nav="frame"] [data-phase] header > :first-child {
     min-height: 0 !important;
     padding: 0 !important;
