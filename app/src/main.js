@@ -578,11 +578,14 @@ function renderDrawer() {
     for (const ws of workspaces) {
       const sessions = Array.isArray(ws.sessions) ? ws.sessions : [];
       if (sessions.length === 0) continue;
-      body.append(el('div', { class: 'drawer-ws', text: ws.title || ws.path || '工作区' }));
+      // 三级：电脑 → 工作区 → 会话。工作区把会话包进 .drawer-sess，右侧竖线把层级钉住
+      body.append(el('div', { class: 'drawer-ws', text: `${ws.title || ws.path || '工作区'} · ${sessions.length}` }));
+      const list = el('div', { class: 'drawer-sess' });
+      body.append(list);
       for (const sess of sessions) {
         const title = sess.displayTitle || sess.title || sess.id;
         const when = agoText(sess.updatedAt);
-        body.append(el('button', {
+        list.append(el('button', {
           class: 'drawer-session',
           type: 'button',
           title,
