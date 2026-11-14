@@ -242,3 +242,10 @@
 - **根因**：`#splitHandles .split-handle` 只给了 `width:var(--split-gap,10px)` 与 `pointer-events:auto`，**没有 `background`**；`::after` 才画 2px 提示线。缝本身是主窗口本地页露出来的，子 webview 的 DOM 事件互不连通，所以只有主窗口能画把手——透明的那 8px 就一直透着底色。深浅色切换时更明显（`--paper` 与 `--surface` 不一致）。
 - **判据**：守卫 `test/guards/overview-wiring.test.js` 断言 `#splitHandles .split-handle {` 规则体内有 `background:`；目测缝里除中间 2px 线外不应出现任何本地页文字/按钮。
 - **姿势**：给整条把手铺 `background: var(--surface)`（`--surface` 在 `app/src/style.css` 的 `:root` 与 dark 覆盖里都有定义，深浅色自动跟随），`::after` 仍只负责 2px 提示线；不要把背景画在 `::after` 上，那只能盖住 2px。
+
+### 5.12 会话全览最后两格打开同一个会话（握手过渡页吃掉一次性待办）
+
+- **现象**：新增一条进行中会话触发全览自动补格后，最后两格没有各自打开自己的会话，而是显示同一个会话。
+- **根因**：`lib/proxy.mjs` 的入口 URL 不是直接返回 DSH 应用页，而是一张握手过渡页（`x-dsh-pocket-handshake: transition`，558B + meta refresh；限流时是 `blocked` 文档）；Tauri `Builder::on_page_load` 对**每个新文档**都会触发。旧实现把「这一格该打开哪条会话」记进 `pending_sessions` 并由 `take_pending` 在第一跳 `remove` 掉，`open_session_js` 打在还没有 `__dshPocketOpenSession` / `[data-session-id]` 的过渡页上，重试定时器随 meta refresh 销毁；第二跳加载真正 DSH 页面时待办已空，格子回落到宿主默认/上次会话，多格同源就看起来是「同一个会话」。
+- **判据**：Rust 单元测试 `overview_session_survives_handshake_transition_page_load`（第一跳、真正应用页、第二格、退出全览）与 `ordinary_view_consumes_pending_once`（抽屉单次待办仍取完即删）要绿；守卫 `test/guards/overview-wiring.test.js` 锁住 `on_page_load` 调 `session_for_page_load`、`open_overview_cell` 不再排 `pending_sessions`。
+- **姿势**：全览期间把 `st.overview` 当真源，`session_for_page_load` 按 label 只读地回表取 `OverviewCell.session_id`，每次 `on_page_load` 都补跳自己的会话；只有普通机器页/抽屉仍走 `take_pending` 的一次性语义。不要在 URL 上猜「是不是过渡页」——第一跳、限流页、后续重连都可能换形态，而 `st.overview` 本来就是会话全览的唯一真源。

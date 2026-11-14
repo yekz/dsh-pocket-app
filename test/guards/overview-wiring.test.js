@@ -46,3 +46,20 @@ test('进行中会话的关闭键禁用：运行时钩子 + CSS disabled 态由 
   assert.ok(rust.includes('set_cell_closable_js'), '注入时要把权威判据推给页面');
   assert.match(rust, /can_close_cell\(/, '关闭与否由 can_close_cell 判据决定');
 });
+
+test('全览格跨握手过渡页仍按 overview 表认自己的会话', () => {
+  assert.ok(rust.includes('fn session_for_page_load('), '要有按 label 取会话的统一入口');
+  const hookAt = rust.indexOf('.on_page_load(|webview, payload|');
+  assert.ok(hookAt > 0, 'on_page_load 钩子要存在');
+  const hook = rust.slice(hookAt, hookAt + 1400);
+  assert.match(
+    hook,
+    /session_for_page_load\(&mut shared\.lock\(\)\.unwrap\(\), webview\.label\(\)\)/,
+    'on_page_load 必须走 session_for_page_load，不能再用 take_pending',
+  );
+  assert.doesNotMatch(hook, /take_pending\(/, 'on_page_load 不能一次性消费全览待办');
+  const cellAt = rust.indexOf('fn open_overview_cell(');
+  assert.ok(cellAt > 0, 'open_overview_cell 要存在');
+  const cell = rust.slice(cellAt, rust.indexOf('/// 进入会话全览', cellAt));
+  assert.doesNotMatch(cell, /pending_sessions/, '全览格不能往一次性 pending 表排队');
+});

@@ -339,7 +339,8 @@ pub(crate) struct AppState {
     /// 抽屉点了「某台机器的某个会话」，但这台机器的页面还没加载完时的待办。
     ///
     /// 会话全览会一次新建多个格子，单条 `Option<(label,sid)>` 会被后一个覆盖，
-    /// 所以按 webview label 排队；on_page_load 只消费自己那一格。
+    /// 所以按 webview label 排队；on_page_load 只消费自己那一格。全览格不用这张表：
+    /// 它每次加载都按 label 回 `overview` 读自己的会话（见 `session_for_page_load`）。
     pending_sessions: HashMap<String, String>,
     /// 会话全览模式：按行优先排列的格子。空 = 没在全览（与 st.split 互斥）。
     overview: Vec<OverviewCell>,
@@ -388,6 +389,25 @@ fn pending_key(cell: &OverviewCell) -> String {
 /// 页面加载完成后取走这一格自己的待办；取完即删，别的格不受影响。
 fn take_pending(st: &mut AppState, label: &str) -> Option<String> {
     st.pending_sessions.remove(label)
+}
+
+/// 一次页面加载该补跳到哪条会话。
+///
+/// 全览格与抽屉的单次待办不同：入口 URL 先落一张握手过渡页（meta refresh），
+/// 真正的 DSH 应用页是后续加载，两跳都会触发 on_page_load。全览格若把会话
+/// 当成一次性待办，第一跳就把 id 消费掉、脚本打在没有会话列表的过渡页上，
+/// 第二跳起每格都回落到默认会话；所以全览期间按 label 回到 `overview` 表
+/// 里读自己的那条（不删除），退出/关闭全览后自然不再补跳。普通机器页仍走
+/// [`take_pending`] 的一次性语义。
+fn session_for_page_load(st: &mut AppState, label: &str) -> Option<String> {
+    if is_overview_label(label) {
+        return st
+            .overview
+            .iter()
+            .find(|c| pending_key(c) == label)
+            .map(|c| c.session_id.clone());
+    }
+    take_pending(st, label)
 }
 
 /// 广播线路状态——但只在**真的变了**的时候。
@@ -1804,7 +1824,12 @@ fn emit_overview(app: &AppHandle, shared: &Shared) {
     let _ = app.emit("pocket://overview-layout", overview_layout_payload(&labels, &edges));
 }
 
-/// 新建（或复用）一个会话格：排队待办 + 起一个带自定义 label 的 webview。
+/// 新建（或复用）一个会话格：起一个带自定义 label 的 webview。
+///
+/// 「这一格该打开哪条会话」的真源是 `st.overview`（`enter_overview` / `sync_overview`
+/// 都在建 webview 前写好），`session_for_page_load` 每次加载按 label 回去读，跨得过
+/// 握手过渡页那一次多余的 on_page_load；这里不再往 `pending_sessions` 排队，
+/// 免得留下一批永不被消费、退出全览也没人清的死条目。
 #[cfg(desktop)]
 fn open_overview_cell(app: &AppHandle, shared: &Shared, cell: &OverviewCell) {
     let label = pending_key(cell);
@@ -1820,12 +1845,6 @@ fn open_overview_cell(app: &AppHandle, shared: &Shared, cell: &OverviewCell) {
         .find(|s| s.id == cell.server_id)
         .and_then(|s| entry_url(s, &cell.channel));
     let Some(url) = url else { return };
-    // 页面加载完要直接打开这个会话；on_page_load 按 label 只消费自己那条。
-    shared
-        .lock()
-        .unwrap()
-        .pending_sessions
-        .insert(label.clone(), cell.session_id.clone());
     if let Err(e) = open_view_labeled(app, shared, &label, &cell.server_id, &cell.channel, &url) {
         eprintln!("打开全览格失败：{e}");
     }
@@ -5012,9 +5031,10 @@ pub fn run() {
             let _ = webview.eval(POLYFILL_JS);
             inject_bar(&app, &shared, webview);
             // 抽屉点了「这台机器的某个会话」，但页面刚加载完：补上这一跳。
-            // 全览会同时加载多个格子，所以只取走本 label 自己的那条待办。
-            let pending = take_pending(&mut shared.lock().unwrap(), webview.label());
-            if let Some(sid) = pending {
+            // 全览会同时加载多个格子，每格按 label 认自己那条；全览格要跨握手
+            // 过渡页的第二跳继续补跳（见 session_for_page_load），不能一次消费掉。
+            let sid = session_for_page_load(&mut shared.lock().unwrap(), webview.label());
+            if let Some(sid) = sid {
                 let _ = webview.eval(&open_session_js(&sid));
             }
         })
@@ -5211,7 +5231,7 @@ mod tests {
         assert!(running_cells(&serde_json::json!(null)).is_empty());
     }
 
-    // ---------- 会话全览：pending 按 label 排队（Task 2，先红后绿） ----------
+    // ---------- 会话全览：抽屉单次待办仍按 label 排队（Task 2，先红后绿） ----------
 
     fn overview_cell(server_id: &str, session_id: &str) -> OverviewCell {
         OverviewCell {
@@ -5245,6 +5265,48 @@ mod tests {
         st.pending_sessions.insert(a.clone(), "sess-a".to_string());
         assert_eq!(take_pending(&mut st, "pocket-ov-nope"), None);
         assert_eq!(st.pending_sessions.get(&a).map(String::as_str), Some("sess-a"));
+    }
+
+    /// 回归（issue：新会话补格后最后两格打开同一个会话）：入口 URL 会先落一张
+    /// 558 字节的握手过渡页（meta refresh），真正的 DSH 应用页是后续加载，两者都会触发
+    /// on_page_load。全览格不能把「该打开哪条会话」当成一次性待办消费掉：每一次加载
+    /// 都要按 label 回到 overview 表里读自己的那条，否则第二跳起每格都回落到默认会话。
+    #[test]
+    fn overview_session_survives_handshake_transition_page_load() {
+        let a = overview_label("s1", "lan", "sess-a");
+        let b = overview_label("s1", "lan", "sess-b");
+        let mut st = AppState::default();
+        st.overview = vec![
+            overview_cell("s1", "sess-a"),
+            overview_cell("s1", "sess-b"),
+        ];
+        // 第一跳：过渡页，没有 __dshPocketOpenSession、没有会话行，脚本静默失败。
+        assert_eq!(session_for_page_load(&mut st, &a), Some("sess-a".to_string()));
+        // 第二跳：真正的 DSH 页面，仍要补跳自己的会话。
+        assert_eq!(
+            session_for_page_load(&mut st, &a),
+            Some("sess-a".to_string()),
+            "过渡页不能把这一格的会话待办吃掉"
+        );
+        assert_eq!(
+            session_for_page_load(&mut st, &b),
+            Some("sess-b".to_string()),
+            "每格只认自己的会话，不能都落到同一个"
+        );
+        // 退出全览后不再补跳。
+        st.overview.clear();
+        assert_eq!(session_for_page_load(&mut st, &a), None);
+    }
+
+    /// 普通机器页（抽屉点某台机器的某个会话）仍是一次性待办：取完即删，不重复补跳。
+    #[test]
+    fn ordinary_view_consumes_pending_once() {
+        let label = view_label("s1", "lan");
+        let mut st = AppState::default();
+        st.pending_sessions
+            .insert(label.clone(), "sess-x".to_string());
+        assert_eq!(session_for_page_load(&mut st, &label), Some("sess-x".to_string()));
+        assert_eq!(session_for_page_load(&mut st, &label), None);
     }
 
     /// pending_key 就是格子的 webview label：同机双会话不能撞 key。
