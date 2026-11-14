@@ -479,6 +479,19 @@ var __create=Object.create;var __defProp=Object.defineProperty;var __getOwnPropD
   [data-mobile-nav="frame"] [data-phase] header > [class$="_headerLeading"] {
     display: none !important;
   }
+
+  /* \u5BBF\u4E3B\u7ED9\u7A84\u5C4F\u4F1A\u8BDD\u5934\u7559\u4E86 76px \u6700\u5C0F\u9AD8\u5EA6\uFF08\u539F\u672C\u8981\u540C\u65F6\u653E\u6807\u9898\u884C\u548C\u89C6\u56FE\u5207\u6362\u4E24\u4E2A
+     \u884C\u9AD8\uFF09\u3002\u624B\u673A\u4E0A\u89C6\u56FE\u5207\u6362\u6574\u884C\u9690\u85CF\u540E\u8FD9 76px \u53EA\u5269\u7A7A\u767D\uFF0C\u538B\u6210 0\uFF0C\u8BA9\u5934\u90E8\u6309\u5185\u5BB9
+     \uFF086px \u4E0A\u5185\u8FB9\u8DDD + 28px \u6807\u9898\u884C\uFF09\u6536\u9AD8\u3002 */
+  [data-mobile-nav="frame"] [data-phase] header[class$="_header"] {
+    min-height: 0 !important;
+  }
+  /* \u6700\u53F3\u90A3\u9897\u300C\u6253\u5F00\u53F3\u4FA7\u8FB9\u680F\u300D\u6309\u94AE\uFF1A\u5BBF\u4E3B\u7528 margin-right:-16px \u8BA9\u5B83\u5728\u5BBD\u5C4F\u8D34\u5230
+     \u9762\u677F\u8FB9\u7F18\uFF0C\u624B\u673A\u4E0A\u5C31\u538B\u51FA\u5C4F\u5E55\uFF08\u53F3\u4FA7\u6EA2\u51FA 6px\uFF09\u3002\u6536\u56DE 6px\uFF0C\u4E0E\u5934\u90E8 10px \u5185\u8FB9\u8DDD
+     \u76F8\u52A0\u7559\u51FA 16px \u7684\u547C\u5438\u8DDD\u79BB\u3002 */
+  [data-mobile-nav="frame"] [data-phase] header [class$="_headerCorner"] {
+    margin-right: 6px !important;
+  }
   [data-mobile-nav="frame"] [data-phase] header > :first-child {
     min-height: 0 !important;
     padding: 0 !important;

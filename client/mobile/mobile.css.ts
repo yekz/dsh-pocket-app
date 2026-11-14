@@ -481,6 +481,19 @@ export const MOBILE_CSS = `
   [data-mobile-nav="frame"] [data-phase] header > [class$="_headerLeading"] {
     display: none !important;
   }
+
+  /* 宿主给窄屏会话头留了 76px 最小高度（原本要同时放标题行和视图切换两个
+     行高）。手机上视图切换整行隐藏后这 76px 只剩空白，压成 0，让头部按内容
+     （6px 上内边距 + 28px 标题行）收高。 */
+  [data-mobile-nav="frame"] [data-phase] header[class$="_header"] {
+    min-height: 0 !important;
+  }
+  /* 最右那颗「打开右侧边栏」按钮：宿主用 margin-right:-16px 让它在宽屏贴到
+     面板边缘，手机上就压出屏幕（右侧溢出 6px）。收回 6px，与头部 10px 内边距
+     相加留出 16px 的呼吸距离。 */
+  [data-mobile-nav="frame"] [data-phase] header [class$="_headerCorner"] {
+    margin-right: 6px !important;
+  }
   [data-mobile-nav="frame"] [data-phase] header > :first-child {
     min-height: 0 !important;
     padding: 0 !important;
