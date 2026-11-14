@@ -579,13 +579,6 @@ export const MOBILE_CSS = `
   [data-mobile-nav="frame"] [data-phase] header [class$="_crumbs"] {
     max-width: 100% !important;
   }
-  /* 大肥鱼军械库（dsh-armory）在页面右下角挂的那颗 50px 悬浮圆钮：
-     手机上它正好压在输入区上沿、会挡住「+」和模型行，而且它的面板在窄屏
-     里本来就是整屏浮层、用底栏进不去——直接收掉，需要时走桌面端。 */
-  [data-mobile-nav="frame"] .dsh-mcp-fab {
-    display: none !important;
-  }
-
   /* 底栏已经有菜单键了，左上角这个浮动的侧边栏按钮就去掉——
      它既压标题、又在状态栏底下点不到。 */
   [data-mobile-nav="frame"] [data-mobile-nav="toggle"] {
