@@ -50,6 +50,8 @@ class NativeShell(
 
   private var drawerOpen = false
   private var settingsOpen = false
+  /** 桥上下文还没就绪时的重试次数，就绪后归零。 */
+  private var bridgeReadyTries = 0
 
   /** 最近一次线路状态与快照，供各层重画。 */
   var statuses: List<LineStatus> = emptyList()
@@ -68,6 +70,21 @@ class NativeShell(
   fun syncLanCapable() {
     val capable = lanCapableNow()
     NativeShellBridge.submit("shell.setLanCapable", JSONObject().put("capable", capable).toString())
+      .whenComplete { raw, _ -> if (bridgeNotReady(raw)) retryBridge({ syncLanCapable() }) }
+  }
+
+  /**
+   * Rust 的 `setup` 在原生壳挂载之后才注册桥的上下文，冷启动时第一批调用
+   * （bootstrap / status / setLanCapable）会拿到 `{"error":"shell not installed"}`。
+   * 这些调用原来失败就没人再发，于是抽屉永远「还没有添加电脑」、顶栏永远空着——
+   * 真机上就是这个现象。这里退避重试到上下文就绪为止。
+   */
+  private fun bridgeNotReady(raw: String?): Boolean = raw?.contains("shell not installed") == true
+
+  private fun retryBridge(again: () -> Unit) {
+    if (bridgeReadyTries >= BRIDGE_READY_TRIES) return
+    bridgeReadyTries += 1
+    mainHandler.postDelayed(again, BRIDGE_READY_DELAY_MS)
   }
 
   /** 现在是不是 Wi-Fi/有线。读不到网络就按「没有内网」处理：宁可多试一次公网。 */
@@ -185,8 +202,16 @@ class NativeShell(
 
   fun refreshBootstrap() {
     NativeShellBridge.submit("shell.bootstrap").whenComplete { raw, err ->
-      if (err != null || raw == null) return@whenComplete
+      if (err != null || raw == null) {
+        retryBridge { refreshBootstrap() }
+        return@whenComplete
+      }
+      if (bridgeNotReady(raw)) {
+        retryBridge { refreshBootstrap() }
+        return@whenComplete
+      }
       val parsed = SessionParser.parseBootstrap(raw) ?: return@whenComplete
+      bridgeReadyTries = 0
       activity.runOnUiThread {
         bootstrap = parsed
         topBar?.render(parsed, statuses)
@@ -199,6 +224,10 @@ class NativeShell(
   fun refreshStatus() {
     NativeShellBridge.submit("shell.status").whenComplete { raw, err ->
       if (err != null || raw == null) return@whenComplete
+      if (bridgeNotReady(raw)) {
+        retryBridge { refreshStatus() }
+        return@whenComplete
+      }
       val parsed = SessionParser.parseStatus(raw)
       if (parsed.isEmpty()) return@whenComplete
       activity.runOnUiThread {
@@ -546,6 +575,9 @@ class NativeShell(
   // ---- 事件 ----
 
   override fun onEvent(kind: String, payloadJson: String) {
+    // 一行 logcat 只为证明「Rust 的事件真到了」。这类 JNI 投递失败是静默的：
+    // 曾经 `find_class` 在原生线程上找不到 sink 类，status/sessions 全丢，界面看起来只是「一直空着」。
+    android.util.Log.d("DshPocket", "shell event: $kind")
     when (kind) {
       NativeShellSink.KIND_STATUS -> {
         val parsed = SessionParser.parseStatus(payloadJson)
@@ -560,6 +592,12 @@ class NativeShell(
         settings?.render()
       }
       NativeShellSink.KIND_UPDATE -> settings?.render()
+      NativeShellSink.KIND_READY -> {
+        // Rust 侧桥上下文注册好了：把之前扑空的调用立刻补一遍，别等轮询。
+        bridgeReadyTries = 0
+        syncLanCapable()
+        refreshBootstrap()
+      }
       NativeShellSink.KIND_VIEW -> {
         val view = try { org.json.JSONObject(payloadJson).optString("view") } catch (e: Throwable) { "" }
         if (view == "settings") openSettings()
@@ -571,5 +609,8 @@ class NativeShell(
     const val ANIM_MS = 180L
     /** 会话读取多久没回来就直说，别让抽屉一直挂着「正在读取会话…」。 */
     const val SESSIONS_SLOW_MS = 5000L
+    /** 桥上下文就绪的重试间隔与上限：25 × 200ms = 5s，覆盖 setup 的启动窗口；就绪事件会提前结束。 */
+    const val BRIDGE_READY_DELAY_MS = 200L
+    const val BRIDGE_READY_TRIES = 25
   }
 }

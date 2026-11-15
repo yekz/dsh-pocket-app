@@ -18,9 +18,10 @@ use std::sync::{Mutex, OnceLock};
 
 /// 内存里留多少行。日志页只显示最近一批，早期内容落盘可查。
 const CAP: usize = 600;
-
 /// 落盘文件超过这个字节数就从头重写，避免无限长。
 const FILE_CAP: u64 = 512 * 1024;
+/// 冷启动时从文件里装回多少行旧尾巴——只为了让人看得见上次崩在哪，不必全量。
+const OLD_TAIL_LINES: usize = 120;
 
 static LINES: Mutex<VecDeque<String>> = Mutex::new(VecDeque::new());
 static FILE: OnceLock<PathBuf> = OnceLock::new();
@@ -32,19 +33,39 @@ pub fn attach(app: &tauri::AppHandle) {
     let _ = fs::create_dir_all(&dir);
     let path = dir.join("pocket-log.txt");
     let _ = FILE.set(path.clone());
-    // 上一次运行留下的尾巴先装回内存：闪退之后重开，日志页里要能看到崩溃前那几行。
-    if let Ok(raw) = fs::read_to_string(&path) {
-        let tail: Vec<&str> = raw.lines().rev().take(120).collect();
-        if let Ok(mut lines) = LINES.lock() {
-            for line in tail.into_iter().rev() {
-                if lines.len() == CAP {
-                    lines.pop_front();
-                }
-                lines.push_back(line.to_string());
+    // 本进程在 attach 之前写过的行（桥调用、别的子系统）只在内存里：那一刻 FILE 还没设，
+    // 落盘是空转。它们比文件里的旧尾巴新，合并顺序必须是「旧尾巴 → 本进程前几行」。
+    let early: Vec<String> = {
+        let Ok(mut lines) = LINES.lock() else { return };
+        lines.drain(..).collect()
+    };
+    let old = fs::read_to_string(&path).unwrap_or_default();
+    let merged = merge_tail(&old, &early, CAP, OLD_TAIL_LINES);
+    if let Ok(mut lines) = LINES.lock() {
+        lines.clear();
+        for line in merged {
+            if lines.len() == CAP {
+                lines.pop_front();
             }
+            lines.push_back(line);
         }
     }
+    // 早期那些行补进文件，下次冷启动还能看到它们。
+    for line in &early {
+        write_file(line);
+    }
     log("日志已就绪");
+}
+
+/// 上一次运行留下的尾巴 + 本进程 attach 前的行，按时间顺序合并，最多留 `cap` 行。
+fn merge_tail(file_text: &str, early: &[String], cap: usize, old_max: usize) -> Vec<String> {
+    let tail: Vec<&str> = file_text.lines().rev().take(old_max).collect();
+    let mut merged: Vec<String> = tail.into_iter().rev().map(str::to_string).collect();
+    merged.extend(early.iter().cloned());
+    if merged.len() > cap {
+        merged.drain(..merged.len() - cap);
+    }
+    merged
 }
 
 /// 记一行。时间戳用本机秒数，排障够用，也不引入依赖。
@@ -124,5 +145,29 @@ mod tests {
         log("甲");
         let text = dump();
         assert!(text.contains('甲'), "导出里应该带上刚写的行");
+    }
+
+    #[test]
+    fn merge_tail_puts_old_file_tail_before_this_run_lines() {
+        let merged = merge_tail(
+            "旧一\n旧二\n",
+            &["早期一".to_string(), "早期二".to_string()],
+            600,
+            120,
+        );
+        assert_eq!(
+            merged,
+            vec!["旧一", "旧二", "早期一", "早期二"],
+            "文件里的旧尾巴在前、本进程 attach 前的行在后，才是时间顺序"
+        );
+    }
+
+    #[test]
+    fn merge_tail_keeps_only_old_tail_window_and_cap() {
+        let old = (0..200).map(|i| format!("行{i}")).collect::<Vec<_>>().join("\n");
+        let merged = merge_tail(&old, &["新".to_string()], 10, 120);
+        assert_eq!(merged.len(), 10, "总长不超过 cap");
+        assert_eq!(merged.last().map(String::as_str), Some("新"), "最新的行留在末尾");
+        assert_eq!(merged.first().map(String::as_str), Some("行191"), "只取文件末尾 120 行，再按 cap 截头");
     }
 }

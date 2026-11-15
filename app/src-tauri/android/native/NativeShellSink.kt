@@ -17,6 +17,14 @@ object NativeShellSink {
   const val KIND_UPDATE = "update"
   const val KIND_VIEW = "view"
 
+  /**
+   * Rust 侧桥上下文注册完成。
+   *
+   * 壳挂载在 `setup` 之前，冷启动时第一批 bootstrap/status 会拿到 `shell not installed`；
+   * 光靠 Kotlin 轮询要么白等要么错过窗口。Rust 注册完就发这一条，壳收到立刻重拉。
+   */
+  const val KIND_READY = "ready"
+
   fun interface Listener {
     fun onEvent(kind: String, payloadJson: String)
   }

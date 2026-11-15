@@ -34,6 +34,9 @@ static CTX: OnceLock<Ctx> = OnceLock::new();
 /// 由 `run()` 的 setup 调用一次。重复调用无副作用。
 pub fn install(app: AppHandle, shared: Shared) {
     let _ = CTX.set(Ctx { app, shared });
+    // 原生壳挂载早于 setup，冷启动时它发的 bootstrap/status 会拿到 `shell not installed`
+    // 然后就此作废（抽屉空的、顶栏空着）。注册完主动通知一声，壳立刻重拉。
+    push_event("ready", &serde_json::json!({}));
 }
 
 /// 地址簿的字段名：`shell.saveServer` 的 JSON、原生添加/编辑对话框、Rust 的 `Server` 三处同名。
@@ -153,6 +156,14 @@ fn live_servers(ctx: &Ctx) -> Vec<crate::Server> {
         return mem;
     }
     let disk = crate::load_servers(&ctx.app);
+    if disk.is_empty() {
+        // 兜底也没读到：把找过的路径和文件在不在写进日志，省得下次又从头猜「抽屉为什么是空的」。
+        let said = match crate::store_path(&ctx.app) {
+            Ok(p) => format!("{}（{}）", p.display(), if p.exists() { "存在但没解析出机器" } else { "不存在" }),
+            Err(e) => format!("路径不可用：{e}"),
+        };
+        crate::native_log::log(format!("地址簿兜底：0 台，{said}"));
+    }
     if !disk.is_empty() {
         let mut st = ctx.shared.lock().unwrap_or_else(|e| e.into_inner());
         if st.servers.is_empty() {
@@ -217,7 +228,9 @@ fn dispatch_inner(method: &str, params: &str) -> String {
     };
     match kind {
         Method::Bootstrap => {
-            let servers = crate::load_servers(&ctx.app);
+            // 走 live_servers：内存里有就立刻回，内存空（安卓冷启动读在数据目录就绪前）
+            // 才回落到盘，和 status / sessions 同一条兜底，抽屉才不会和设置页各说各话。
+            let servers = live_servers(ctx);
             let version = crate::app_version(ctx.app.clone());
             let settings = to_value(&crate::load_settings(&ctx.app));
             bootstrap_payload(&servers, &version, &crate::app_platform(), &settings).to_string()
@@ -406,14 +419,30 @@ pub fn push_event(kind: &str, payload: &Value) {
 mod android_sink {
     use std::sync::OnceLock;
 
-    use jni::objects::{JClass, JString, JValue};
+    use jni::objects::{GlobalRef, JClass, JObject, JString, JValue};
     use jni::sys::jstring;
     use jni::{JNIEnv, JavaVM};
     use serde_json::Value;
 
     static VM: OnceLock<JavaVM> = OnceLock::new();
 
+    /// 缓存下来的 sink 类。Rust 线程是原生线程，直接 `find_class` 走的是系统类加载器，
+    /// 找不到 app 的类（静默失败、事件全丢）；所以趁 JNI 调用进来的那一刻（调用方是 Java 线程）
+    /// 先取一次全局引用存着。真机现象：Rust 推的 status/sessions 事件根本到不了壳。
+    static SINK_CLASS: OnceLock<GlobalRef> = OnceLock::new();
+
     const SINK: &str = "com/yekz/dshpocket/native/NativeShellSink";
+
+    fn cache_sink(env: &mut JNIEnv) {
+        if SINK_CLASS.get().is_some() {
+            return;
+        }
+        if let Ok(class) = env.find_class(SINK) {
+            if let Ok(global) = env.new_global_ref(class) {
+                let _ = SINK_CLASS.set(global);
+            }
+        }
+    }
 
     fn read(env: &mut JNIEnv, s: &JString) -> String {
         env.get_string(s).map(String::from).unwrap_or_default()
@@ -435,6 +464,7 @@ mod android_sink {
                 let _ = VM.set(vm);
             }
         }
+        cache_sink(&mut env);
         let name = read(&mut env, &method);
         let args = read(&mut env, &params);
         let out = super::dispatch(&name, &args);
@@ -449,7 +479,14 @@ mod android_sink {
         let Ok(mut env) = vm.attach_current_thread() else {
             return;
         };
-        let Ok(class) = env.find_class(SINK) else { return };
+        if SINK_CLASS.get().is_none() {
+            cache_sink(&mut env);
+        }
+        let Some(sink) = SINK_CLASS.get() else { return };
+        let Ok(local) = env.new_local_ref(sink.as_obj()) else {
+            return;
+        };
+        let class = JClass::from(JObject::from(local));
         let Ok(k) = env.new_string(kind) else { return };
         let Ok(p) = env.new_string(payload.to_string()) else {
             return;
