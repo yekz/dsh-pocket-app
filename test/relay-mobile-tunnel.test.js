@@ -204,3 +204,33 @@ test('中转同时接得住 pocket 与 dsh-mobile-plugin：/tunnel 别名、按�
   assert.equal(ack.ok, true);
   assert.equal(ack.revoked, 0);
 });
+
+// dsh-mobile-plugin 判「这个地址是不是一台中转」要过两步：`<relayUrl>/healthz` 回 2xx，
+// 再 `/api/mobile/v1/health` 回 `service: 'dsh-mobile-relay'`。这两条问的是中转本身，
+// 而基域名下「哪条隧道」根本没有答案（多台在线时是 503），所以必须由中转自己答。
+test('中转自己答两步探活；设备地址上的同名路径仍交给那台电脑', async (t) => {
+  const relay = await startRelay(t);
+  const plugin = await connectPluginTunnel({
+    url: `ws://127.0.0.1:${relay.busyPort}/tunnel`,
+    instanceId: 'mobile-instance',
+    label: 'mobile-upstream',
+  });
+  t.after(() => { try { plugin.ws.close(); } catch { /* 忽略 */ } });
+
+  const registered = await waitFor(() => plugin.seen.registered, { label: '插件的 REGISTERED' });
+  const deviceHost = new URL(registered.publicUrl).hostname;
+
+  // 基域名（Host 是部署域名而不是设备子域）：由中转本地答，不能因为「不知道转给谁」变 503
+  const healthz = await request(relay.busyPort, { path: '/healthz' });
+  assert.equal(healthz.status, 200);
+  assert.equal(JSON.parse(healthz.body).service, 'dsh-pocket-relay');
+
+  const who = await request(relay.busyPort, { path: '/api/mobile/v1/health' });
+  assert.equal(who.status, 200);
+  // 这一步只认这一个字样：换个名字插件就判「不是中转」，手机面板显示「中转入口未响应」
+  assert.equal(JSON.parse(who.body).service, 'dsh-mobile-relay');
+
+  // 设备地址上的同名路径不能被中转截胡：手机对某台电脑的探活走的就是设备地址
+  const viaDevice = await request(relay.busyPort, { path: '/healthz', headers: { host: deviceHost } });
+  assert.equal(viaDevice.body, 'mobile-upstream');
+});

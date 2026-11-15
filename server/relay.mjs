@@ -71,6 +71,13 @@ const CONTROL_PATH = '/_relay/connect';
 // 业务口上把 `/tunnel` 的 upgrade 也当控制连接接管（线上 nginx 未给该路径转发时用它）。
 const MOBILE_TUNNEL_PATH = '/tunnel';
 const TUNNEL_PATHS = new Set([CONTROL_PATH, MOBILE_TUNNEL_PATH]);
+// dsh-mobile-plugin 与手机 App 判「这个地址是不是一台中转」的两步探活（见该插件
+// lib/routes/control-plane.js 的 probe-relays 与 lib/mobile/relay-control.js）：
+// 先 `<relayUrl>/healthz` 要 2xx，再 `/api/mobile/v1/health` 且 `service` 必须恰好是
+// `dsh-mobile-relay`——只看 /healthz 的话任何静态站都能冒充中转。这两条问的是**中转自己**
+// 的对外地址，所以在业务口上本地应答，不穿过隧道。
+const MOBILE_HEALTH_PATHS = new Set(['/healthz', '/api/mobile/v1/health']);
+const MOBILE_HEALTH_SERVICE = 'dsh-mobile-relay';
 const REGISTER_TIMEOUT_MS = 10_000;
 const MAX_FAILED_REGISTRATIONS_PER_MIN = 5;
 
@@ -366,9 +373,22 @@ function pickTunnel(hostHeader, instanceHeader) {
   return null;
 }
 
+/**
+ * Host 头是不是某台已注册设备的地址。
+ *
+ * 探活类路径（`/healthz`、`/api/mobile/v1/health`）问的是「中转本身」，只在**不是设备地址**
+ * 时由中转自己答；设备地址上的同名路径照旧穿过隧道交给那台电脑 —— 手机对某台机器的探活
+ * 走的就是设备地址，不能被中转截胡。
+ */
+function isDeviceHost(hostHeader) {
+  const host = String(hostHeader ?? '').toLowerCase().replace(/:\d+$/, '');
+  if (host === '') return false;
+  for (const t of tunnels.values()) if (t.hostname && t.hostname === host) return true;
+  return false;
+}
+
 // 多台在线却用主域名访问时的提示（把各自的设备地址列出来，方便对照）
-function multiDeviceHint() {
-  return [...tunnels.values()]
+function multiDeviceHint() {  return [...tunnels.values()]
     .filter((t) => t.slug)
     .map((t) => `  ${t.name}：${t.publicUrl}`)
     .join('\n');
@@ -427,6 +447,17 @@ control.on('upgrade', (req, socket, head) => {
     onTunnelSocket(ws, ip);
   });
 });
+
+// 我们只实现线协议的一个子集：dsh-mobile-plugin 每 5 秒推一帧 SYNC（0x17），另有 APNs
+// 推送、搬家、加密 blob 等我们明确不支持的帧。丢掉它们是设计里认下的损失（见
+// docs/方案/2026-11-12-自建中转.md），但按帧打日志会一分钟刷十几行，冲掉真正要看的事件，
+// 所以每种类型只提一次。
+const warnedFrameTypes = new Set();
+function warnUnknownFrame(type) {
+  if (warnedFrameTypes.has(type)) return;
+  warnedFrameTypes.add(type);
+  warn('unknown frame type from tunnel:', type, '（同类帧后续不再重复提示）');
+}
 
 function onTunnelSocket(ws, ip) {
   let tunnel = null;
@@ -535,7 +566,7 @@ function onTunnelSocket(ws, ip) {
         tunnel.sendJson(TYPE.REVOKE_ALL_ACK, id, { ok: true, revoked: 0 });
         return;
       default:
-        warn('unknown frame type from tunnel:', type);
+        warnUnknownFrame(type);
     }
   }, {
     onError: (err) => warn('frame error:', err?.message ?? err),
@@ -682,6 +713,20 @@ const busy = http.createServer((req, res) => {
     });
     res.writeHead(200, { 'content-type': 'application/json; charset=utf-8', 'cache-control': 'no-store' });
     res.end(`${body}\n`);
+    return;
+  }
+
+  // 手机 / 桌面判「这个地址是不是一台中转」的两步探活（见 MOBILE_HEALTH_PATHS 的注释）。
+  // 只在不是设备地址时本地应答：设备地址上的同名路径要交给那台电脑。
+  const probePath = (req.url ?? '/').split('?')[0];
+  if ((req.method === 'GET' || req.method === 'HEAD')
+    && MOBILE_HEALTH_PATHS.has(probePath)
+    && !isDeviceHost(req.headers.host)) {
+    const payload = probePath === '/healthz'
+      ? { ok: true, service: 'dsh-pocket-relay', uptimeSec: Math.round(process.uptime()), tunnels: tunnels.size }
+      : { ok: true, service: MOBILE_HEALTH_SERVICE, version: 'dsh-pocket-relay' };
+    res.writeHead(200, { 'content-type': 'application/json; charset=utf-8', 'cache-control': 'no-store' });
+    res.end(`${JSON.stringify(payload)}\n`);
     return;
   }
 
