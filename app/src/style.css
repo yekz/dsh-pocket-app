@@ -524,8 +524,11 @@ button.drawer-ws {
 .drawer-session.cur { background: color-mix(in srgb, var(--clay) 24%, transparent); }
 .drawer-session.cur .title { color: var(--clay); }
 .drawer-session.cur:hover { background: color-mix(in srgb, var(--clay) 30%, transparent); }
-.drawer-session .dot { width: 8px; height: 8px; flex: none; border-radius: 50%; border: 1.6px solid var(--faint); }
-.drawer-session.running .dot { border-color: var(--lan); background: var(--lan); }
+/* 前导状态点：空闲空心、进行中实心主题色。
+   类名带 s 前缀是因为 `.dot` 是个被用烂的类名——抽屉要和宿主共用一份文档，
+   同名规则后到者赢，真机上这个点就被宿主的规则压成了圆角方块。 */
+.drawer-session .sdot { width: 8px; height: 8px; flex: none; border-radius: 50%; border: 1.6px solid var(--faint); }
+.drawer-session.running .sdot { border-color: var(--clay); background: var(--clay); }
 /* 标题与模型同一行：标题占满剩余宽度并省略，模型标签贴右、不压不折 */
 .drawer-session .body { flex: 1 1 auto; min-width: 0; display: flex; flex-direction: row; align-items: center; gap: 6px; }
 .drawer-session .title {

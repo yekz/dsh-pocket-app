@@ -67,12 +67,24 @@ test('方案 B：两份抽屉的会话行都把标题 / 短模型 / 状态点挤
 test('方案 B：两端状态表达统一为前导点，不再画行尾橙点', () => {
   assert.match(local, /drawer-session\$\{sess\.running \? ' running' : ''\}/, '本机页进行中要点亮前导点');
   assert.match(facade, /'pd-s' \+ \(s\.running \? ' running' : ''\)/, '远程页进行中要点亮前导点');
-  assert.match(facade, /row\.appendChild\(text\('span', 'dot'\)\);[\s\S]{0,120}var body = text\('span', 'body'\)/, '远程页会话行第一个孩子是状态点');
+  assert.match(facade, /var dot = text\('span', 'sdot'\);[\s\S]{0,120}row\.appendChild\(dot\);[\s\S]{0,160}var body = text\('span', 'body'\)/, '远程页会话行第一个孩子是状态点');
   assert.doesNotMatch(facade, /text\('span', 'live', ''\)/, '远程页不再画行尾橙点');
   assert.doesNotMatch(facadeCss, /\.pd-s \.live\{/, '远程页行尾橙点样式要删');
   assert.doesNotMatch(style, /\.drawer-session \.live\s*\{/, '本机页旧的进行中标签死样式要删');
-  assert.match(facadeCss, /\.pd-s \.dot\{/, '远程页前导点要有样式');
-  assert.match(facadeCss, /\.pd-s\.running \.dot\{/, '远程页进行中点要变实心绿');
+});
+
+// 真机上这个点被画成了圆角方块（用户 2026-11-15 指出）。远程页和宿主共用一份文档，
+// `.dot` 又是被用烂的类名：宿主后加载的样式表按「后到者赢」把它覆盖成方角。
+// 换命名空间 + 内联圆角双保险；「进行中」也从绿色改成主题色——它表达「正在跑」，
+// 不是网络通断，同一个绿色在别处已经被用来表示线路状态了。
+test('会话行状态点：类名避开宿主 .dot、圆角双保险、进行中用主题色', () => {
+  assert.match(local, /el\('span', \{ class: 'sdot' \}\)/, '本机页状态点要换到 sdot 命名空间');
+  assert.doesNotMatch(style, /\.drawer-session \.dot\s*\{/, '本机页不再对 .dot 下规则（会被宿主覆盖）');
+  assert.match(style, /\.drawer-session \.sdot\s*\{[^}]*border-radius:\s*50%/, '本机页 sdot 必须是正圆');
+  assert.match(style, /\.drawer-session\.running \.sdot\s*\{[^}]*background:\s*var\(--clay\)/, '本机页进行中用主题色');
+  assert.match(facadeCss, /\.pd-s \.sdot\{[^}]*border-radius:50%/, '远程页 sdot 必须是正圆');
+  assert.match(facadeCss, /\.pd-s\.running \.sdot\{[^}]*background:var\(--bar-clay\)/, '远程页进行中用主题色');
+  assert.match(facade, /dot\.style\.borderRadius = '50%'/, '远程页再内联一份圆角，宿主的样式表压不动它');
 });
 
 test('当前会话高亮加强、整体间距收紧、两端缩进对齐', () => {

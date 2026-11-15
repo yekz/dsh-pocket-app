@@ -265,3 +265,17 @@
 - **根因**：`pocketCurrentSession()`（`app/src-tauri/src/lib.rs` 的注入脚本）当时按「侧栏有 `aria-current` 的行 → `window.__pocketCurrentSession` → `localStorage['dsh.sessions.current']` → 地址栏」取会话。① 这一版宿主不给侧栏行打 `aria-current`/`aria-selected`/`.active`；② `__pocketCurrentSession` 只在壳 eval 打开会话那一刻写进页面，页面一刷新就没了；③ `dsh.sessions.current` 是宿主 `UiWorkspaceService.selection` 的持久化，它只在**在侧栏点会话**时更新，从抽屉/链接进别的会话时不动，于是停在好几条之前那条上。取到的 id 还在、`/live` 也返回 200，只是读的是别人的会话，于是「命中」了一条永远 0 任务的路径。
 - **判据**：在真实页面上把 `localStorage['dsh.sessions.current']` 故意写成别的会话，`pocketCurrentSession()` 仍要返回 `[data-conversation-session]` 那条，且 `/live` 的 `todos.total` 与屏幕上的 pill 一致。守卫：Rust 用例 `current_session_reads_the_visible_conversation`（`querySelector('[data-conversation-session]')` 必须出现，且位置在 `getItem('dsh.sessions.current')` 之前）。
 - **姿势**：判断「用户现在看的是哪条会话」只认**对话容器上的标记**（`data-conversation-session`）。带持久化的「上次选择」只能当兜底——它天生会落后，而落后的代价是安静地显示别人的数字，比显示「—」更难查。凡是「沉默的错误数字」，都要让它在界面上留下可分辨的痕迹（0.3.84 起胶囊从不留白就是这条的产物）。
+
+### 5.15 抽屉的会话点是圆角方块、当前会话高亮停在旧那条
+
+- **现象**：真机上抽屉会话行前面的状态点不是圆，是圆角方块（用户 m00424）；另外「当前会话」的底色有时停在上一条上，切了会话再拉开抽屉也不跟（m00444）。
+- **根因**：两件事。① 注入脚本给点用的类名是 `.dot`——`REMOTE_FACADE_JS` 跑在 DSH 页面里，和宿主共用一份文档，`.dot` 这种被用烂的类名撞上宿主的同名规则，同为类选择器时后加载的样式表按「后到者赢」把 `border-radius:50%` 覆盖成方角。样式表里写了圆角并不等于渲染出来是圆的。② `openDrawer()` 里是 `if (!loadedAt) { render(); }`：只在**第一次**拉开时画列表，之后切会话（点宿主侧栏、壳 eval 跳转）都不重画，`.cur` 冻在首帧，看着就是「高亮不跟手」。
+- **判据**：远程页的状态点类名不是 `dot`（吃自己的命名空间），且脚本对元素再内联一次 `border-radius`（Inline style 压得住样式表，只有 `!important` 能反过来压它）；`openDrawer()` 里每次都有一次 `render()` 调用、`loadedAt` 这个变量不再存在。守卫 `test/guards/drawer-session-row.test.js` 的「会话行状态点」与 `test/guards/remote-facade.test.js` 的「每次拉开都重算签名」锁这两条。
+- **姿势**：注入进宿主页面的元素，类名一律带自己的前缀（`pd-` / `sdot` 这种），不要赌宿主的类名不会被占用；关键几何属性（圆形、尺寸）再内联一份兜底。列表类视图不要在「首次打开」时画一次就走幂等早退——让每次打开都算一遍签名，签名没变时那只是一次字符串比较，比「错了再查为什么错」便宜得多。
+
+### 5.16 远程页更新层的「下载并安装」点了没反应（Android）
+
+- **现象**：手机上抽屉点版本号弹「发现新版本」，点「下载并安装」什么都不会发生（用户 m00459）。同一个按钮在桌面端是好的。
+- **根因**：那是个 `<a target="_blank" href="安装包直链">`。桌面窗口是完整浏览器，直链能下载；Android WebView 既没有 `DownloadListener`（`grep DownloadListener app/src-tauri/gen/android` 零命中），也没开 `supportMultipleWindows`，于是 `target=_blank` 既不导航也不下载，点下去就是静默。远程页里也没有 Tauri IPC（`grep __TAURI__|invoke(` 于注入段零命中），所以「本地页那套 `invoke('open_external')`」在远程页直接调不到。
+- **判据**：手机端打开更新层后点按钮必须发生一次导航，落在 `http://tauri.localhost/?pocket_view=update`，由本地页的 `checkUpdate(true)` → `downloadAndInstall` → `open_external` 拉起系统下载器；桌面端（`dshpocket://` 协议入口）保留直链，不把用户从会话页拽回主窗口。守卫：`test/guards/remote-facade.test.js` 的「更新下载」用例；`__APP_UPDATE__` 必须是 **JS 字面量**注入（`serde_json::to_string`），走 `esc_attr` 会把 `&` 转义成 `&amp;` 拼出坏地址。
+- **姿势**：远程页里凡是「要真的干一件事」的按钮，都得先问「这一页有没有做这件事的能力」。拿不到 IPC 就走壳的入口（自定义协议或本地页查询串）回本地页复用已有逻辑，不要在远程页里造第二条实现。渲染成链接的按钮尤其危险：`target=_blank` 在桌面是功能，在 Android WebView 是静默失败。

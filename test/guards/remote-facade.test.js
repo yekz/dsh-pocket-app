@@ -202,6 +202,27 @@ test('点刷新只合并 workspaces，保留壳 entry 的 id/online，不再误�
   assert.match(js, /\.catch\(/, '拉不到会话时兜底，不留空白');
 });
 
+// 当前会话那条高亮只在「第一次拉开抽屉」时画过一次：之后切会话（点宿主侧栏、壳 eval 跳转）
+// 都不重画，.cur 就冻结在首帧 —— 用户看到的是「高亮停在旧那一条」。
+// render() 自己按签名幂等（pdSig 里已经含 currentSessionId），所以每次都走一遍几乎不花钱。
+test('抽屉每次拉开都重算签名：当前会话高亮跟着切会话走', () => {
+  const js = cssBlock('REMOTE_FACADE_JS');
+  assert.doesNotMatch(js, /if \(!loadedAt\) \{ render\(\)/, '不许只在首次打开时画一次（高亮会冻结在首帧）');
+  assert.doesNotMatch(js, /var loadedAt = 0;/, 'loadedAt 只服务「只画一次」的早退，随它一起删掉');
+  assert.match(js, /function openDrawer\(\)[\s\S]{0,1200}render\(\);/, '每次拉开都走一次 render（签名没变就只是一次字符串比较）');
+});
+
+// 远程页点「下载并安装」没反应：Android WebView 既没有 DownloadListener 也没有多窗口，
+// target=_blank 的直链什么都不会发生（真机上就是「点了没动静」）。
+// 手机端改成导航回本地页，由 Rust 侧的 open_external 落地（ACTION_VIEW → 系统下载器）。
+test('更新下载：手机端回本地页走 open_external，桌面端保留直链', () => {
+  const js = cssBlock('REMOTE_FACADE_JS');
+  assert.match(js, /var APP_UPDATE = __APP_UPDATE__;/, '更新入口地址要由壳填成 JS 字面量');
+  assert.match(js, /\^dshpocket:/, '按桌面端的自定义协议分流');
+  assert.match(js, /go\.href = APP_UPDATE/, '手机端把下载按钮指向本地页的更新入口');
+  assert.match(rust, /serde_json::to_string\(&app_link\(origin, "update"\)\)/, '__APP_UPDATE__ 要按 JS 字面量转义，不能按 HTML 属性转义');
+});
+
 test('点版本号：清单跟随重定向取回，取晚了也能就地出结论', () => {
   const js = cssBlock('REMOTE_FACADE_JS');
   // 清单地址在服务器上是一次 301；探测那套 agent 是 redirects(0)，用它取就永远取不到。

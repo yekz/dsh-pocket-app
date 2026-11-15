@@ -636,7 +636,7 @@ function renderDrawer() {
           title: sess.model ? `${title} · ${sess.model.model}` : title,
           onclick: () => pickSession(server, sess),
         },
-          el('span', { class: 'dot' }),
+          el('span', { class: 'sdot' }),
           el('span', { class: 'body' },
             el('span', { class: 'title', text: title }),
             model,

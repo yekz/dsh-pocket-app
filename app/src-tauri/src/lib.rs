@@ -3994,7 +3994,13 @@ stroke-width=\"1.7\" stroke-linecap=\"round\" stroke-linejoin=\"round\"><path d=
         .replace("__BRANDS__", BRAND_MARKS)
         .replace("__APP_SETTINGS__", &esc_attr(&app_link(origin, "settings")))
         .replace("__APP_VERSION__", &esc_html(version))
-        .replace("__APP_UPDATE__", &esc_attr(&app_link(origin, "update")));
+        // 更新入口按 **JS 字面量** 注入（serde_json 带引号）：远程页要拿它当 href 用，
+        // 走 esc_attr 的话 `&` 会变成 `&amp;`，拼进脚本里就是个坏地址。
+        .replace(
+            "__APP_UPDATE__",
+            &serde_json::to_string(&app_link(origin, "update"))
+                .unwrap_or_else(|_| "\"\"".to_string()),
+        );
 
     // 脚本用占位符替换拼装：不再经过 format!，所以 JS 里的 {} 不用成对转义，
     // 也不需要把整段 CSS 塞进 JS 字符串字面量里——那两种写法都很容易写断。
@@ -4655,9 +4661,11 @@ html.pd-dock *:has(> [data-shell-overlay]){box-sizing:border-box!important;paddi
 .pd-sess.fold{display:none}
 .pd-s{display:flex;align-items:center;gap:8px;width:100%;border:0;background:none;text-align:left;padding:5px 14px 5px 28px;color:var(--bar-dim);font:13px/1.5 inherit;cursor:pointer;-webkit-tap-highlight-color:transparent}
 .pd-s:active{background:var(--bar-current)}
-/* 前导状态点：空闲空心、进行中实心绿——和本地页同一套表达 */
-.pd-s .dot{flex:0 0 auto;width:8px;height:8px;border-radius:50%;border:1.6px solid var(--bar-dim)}
-.pd-s.running .dot{border-color:var(--bar-lan);background:var(--bar-lan)}
+/* 前导状态点：空闲空心、进行中实心主题色——和本地页同一套表达。
+   类名带 s 前缀：`.dot` 也是宿主在用的类名，同名规则后到者赢，
+   真机上这个点被压成了圆角方块。抽屉脚本再内联一份圆角兜底。 */
+.pd-s .sdot{flex:0 0 auto;width:8px;height:8px;border-radius:50%;border:1.6px solid var(--bar-dim)}
+.pd-s.running .sdot{border-color:var(--bar-clay);background:var(--bar-clay)}
 /* 当前打开的那条会话：一层看得见的底色 + 主题色标题，和「进行中」的实心点区分开 */
 .pd-s.cur{background:var(--bar-wash)}
 .pd-s.cur .t{color:var(--bar-clay)}
@@ -4753,7 +4761,6 @@ const REMOTE_FACADE_JS: &str = r#"
   var isOpen = false;
   // 横屏停靠态：抽屉固定在左边、正文收窄让位；竖屏仍是推送式。
   var docked = false;
-  var loadedAt = 0;
   // 两份数据都由壳注入：LINKS = 每台电脑的名字/延迟/可点地址，SNAPSHOT = 所有电脑的会话。
   // 远程页自己只读得到「这台机器」的会话，别台要连过去才知道——分组需要全局视角，
   // 只有壳有。会话有变化由壳 eval 补推 window.__pocketSessions，setter 接住即刻重画。
@@ -4775,6 +4782,10 @@ const REMOTE_FACADE_JS: &str = r#"
   // 注入那一刻的 UPDATE 还是 null。
   function updateInfo() { return window.__pocketUpdate || UPDATE; }
   var VERSION = '__APP_VERSION__';
+  // 更新下载要回 App 自己的页面做：清单校验走 Rust 的 fetch_text，安装包交给
+  // open_external（Android 上是 ACTION_VIEW → 系统下载器），远程页两样都拿不到。
+  // 桌面端这里是 dshpocket://update，手机端是本地页的 ?pocket_view=update。
+  var APP_UPDATE = __APP_UPDATE__;
   // 模型品牌图标：构建期从 dsh-claude-style 的 Lobe mark 裁出来、随 App 打包。
   // 抽屉跑在远程页里，跨插件去拉图要过鉴权（实测 401），只能内联进来。
   var BRANDS = __BRANDS__;
@@ -4891,7 +4902,10 @@ const REMOTE_FACADE_JS: &str = r#"
     // 没有标题的会话叫「新会话」：拿工作区名顶会让同一个目录下几条会话看起来一模一样。
     var label = s.untitled ? '新会话' : (s.displayTitle || s.title || '未命名会话');
     row.title = s.model ? label + ' · ' + s.model.model : label;
-    row.appendChild(text('span', 'dot'));
+    var dot = text('span', 'sdot');
+    // 内联圆角是第二道保险：宿主若有更强的规则压下来，这一句仍然把它按回正圆。
+    dot.style.borderRadius = '50%';
+    row.appendChild(dot);
     var body = text('span', 'body');
     body.appendChild(text('span', 't', label));
     var model = modelLine(s.model);
@@ -5102,8 +5116,10 @@ const REMOTE_FACADE_JS: &str = r#"
       document.documentElement.classList.add('pd-open');
     }
     tellNative(true);
-    // 快照已在手里：先画出来，别让用户对着「正在读取会话…」等网络。
-    if (!loadedAt) { render(); loadedAt = Date.now(); }
+    // 每次拉开都走一遍 render：当前会话说不好是抽屉关着时切过去的（点宿主侧栏、壳 eval
+    // 跳转、底栏胶囊），只画首次那一帧会把 .cur 冻在旧那条上，看着就是「高亮不跟手」。
+    // render 本身按签名幂等（pdSig 里已含 currentSessionId），没变化时只是一次字符串比较。
+    render();
   }
 
   function closeDrawer() {
@@ -5153,7 +5169,7 @@ const REMOTE_FACADE_JS: &str = r#"
     var hit = ev.target && ev.target.closest ? ev.target.closest('[data-pd]') : null;
     if (!hit) return;
     var kind = hit.getAttribute('data-pd');
-    if (kind === 'refresh') { loadedAt = 0; loadSessions(); return; }
+    if (kind === 'refresh') { loadSessions(); return; }
     if (kind === 'update') { checkUpdate(); return; }
     closeDrawer();
   });
@@ -5207,10 +5223,17 @@ const REMOTE_FACADE_JS: &str = r#"
     var row = text('div', 'pd-sheet-actions');
     if (file && file.url) {
       var go = text('a', 'pd-sheet-go', '下载并安装');
-      // 直链走系统下载器：Android 上会拉起「安装」界面，桌面上是浏览器下载。
-      go.href = String(file.url);
-      go.target = '_blank';
-      go.rel = 'noreferrer';
+      // 桌面端窗口就是完整浏览器：直链交给系统下载器即可，别把用户从会话页拽回主窗口。
+      // 手机端的 WebView 既没有 DownloadListener 也没有多窗口支持，target=_blank 的直链
+      // 什么都不会发生（真机上就是「点了没反应」）。所以手机端改成导航回本地页，
+      // 由 App 自己走 checkUpdate → downloadAndInstall → open_external。
+      if (/^dshpocket:/.test(APP_UPDATE)) {
+        go.href = String(file.url);
+        go.target = '_blank';
+        go.rel = 'noreferrer';
+      } else {
+        go.href = APP_UPDATE || String(file.url);
+      }
       row.appendChild(go);
     } else {
       row.appendChild(text('div', 'pd-sheet-hint', '清单里没有这一端的安装包'));
