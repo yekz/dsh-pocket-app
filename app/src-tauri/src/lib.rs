@@ -1503,6 +1503,17 @@ pub(crate) fn open_session_inner(
     }
 
     shared.lock().unwrap().pending_sessions.insert(pending_key, session_id.to_string());
+
+    // 手机端只有一个 webview，而且它开机时停在本地列表页：只记 pending 没有任何人
+    // 会去加载那台电脑，抽屉里点会话就变成「点了没反应」。这里顺着待办导航过去，
+    // `dsh-pocket-pending=1` 会让目标页在 document-start 先藏住首页，等
+    // on_page_load 把这条会话点开再揭。
+    #[cfg(mobile)]
+    {
+        connect_to(app, shared.clone(), id, None, false)
+            .map_err(|e| format!("打开这条会话失败：{e}"))?;
+    }
+
     Ok(())
 }
 

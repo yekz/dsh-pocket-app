@@ -6,6 +6,7 @@ import android.graphics.Color
 import android.net.ConnectivityManager
 import android.net.Network
 import android.net.NetworkCapabilities
+import android.os.SystemClock
 import android.view.Gravity
 import android.view.View
 import android.view.ViewGroup
@@ -61,6 +62,15 @@ class NativeShell(
   var bootstrap: Bootstrap = Bootstrap()
     private set
 
+  /** 同一时刻只留一份 bootstrap / status 在飞，短时间内重复调用直接丢掉（见 refreshBootstrap）。 */
+  private var bootstrapInFlight = false
+  private var statusInFlight = false
+  private var bootstrapAtMs = 0L
+  /** 成功拉到过一次地址簿（就绪事件据此决定还要不要补一遍）。 */
+  private var bootstrapped = false
+  /** 重试链是否已排上（同一时刻只留一条）。 */
+  private var retryScheduled = false
+
   /**
    * 把「现在是不是 Wi-Fi」告诉 Rust。
    *
@@ -70,7 +80,7 @@ class NativeShell(
   fun syncLanCapable() {
     val capable = lanCapableNow()
     NativeShellBridge.submit("shell.setLanCapable", JSONObject().put("capable", capable).toString())
-      .whenComplete { raw, _ -> if (bridgeNotReady(raw)) retryBridge({ syncLanCapable() }) }
+      .whenComplete { raw, _ -> if (bridgeNotReady(raw)) scheduleBridgeRetry() }
   }
 
   /**
@@ -81,10 +91,23 @@ class NativeShell(
    */
   private fun bridgeNotReady(raw: String?): Boolean = raw?.contains("shell not installed") == true
 
-  private fun retryBridge(again: () -> Unit) {
-    if (bridgeReadyTries >= BRIDGE_READY_TRIES) return
+  /**
+   * 桥还没就绪：排**一条**重试链，就绪后把三件事一起补一遍。
+   *
+   * 原来每个失败的调用各排各的（bootstrap 一条、status 一条、setLanCapable 一条），
+   * 冷启动那一段就变成三条链同时每 200ms 重试，一次启动打出十几条「shell not installed」。
+   * 三个调用要的是同一个前提（上下文注册好），补也该一起补。
+   */
+  private fun scheduleBridgeRetry() {
+    if (retryScheduled || bridgeReadyTries >= BRIDGE_READY_TRIES) return
+    retryScheduled = true
     bridgeReadyTries += 1
-    mainHandler.postDelayed(again, BRIDGE_READY_DELAY_MS)
+    mainHandler.postDelayed({
+      retryScheduled = false
+      syncLanCapable()
+      refreshBootstrap(true)
+      refreshStatus(true)
+    }, BRIDGE_READY_DELAY_MS)
   }
 
   /** 现在是不是 Wi-Fi/有线。读不到网络就按「没有内网」处理：宁可多试一次公网。 */
@@ -200,18 +223,33 @@ class NativeShell(
 
   // ---- 数据 ----
 
-  fun refreshBootstrap() {
+  /**
+   * 拉一次地址簿（顺带刷状态）。
+   *
+   * 冷启动那一下会同时被三条路叫醒：挂载时、桥就绪事件、以及失败后的退避重试。
+   * 三条都发就是三份 bootstrap + 三份 status，真机上还会连带四次「拉会话」——
+   * 界面看着一样，但每次冷启动都白烧一轮逐台机器探测。所以同一时刻只留一份在飞，
+   * 短时间内重复调用直接丢掉；真正需要补一遍的（重试、就绪事件）走 `force`。
+   */
+  fun refreshBootstrap(force: Boolean = false) {
+    if (bootstrapInFlight) return
+    val now = SystemClock.elapsedRealtime()
+    if (!force && now - bootstrapAtMs < REFRESH_DEDUPE_MS) return
+    bootstrapInFlight = true
+    bootstrapAtMs = now
     NativeShellBridge.submit("shell.bootstrap").whenComplete { raw, err ->
+      bootstrapInFlight = false
       if (err != null || raw == null) {
-        retryBridge { refreshBootstrap() }
+        scheduleBridgeRetry()
         return@whenComplete
       }
       if (bridgeNotReady(raw)) {
-        retryBridge { refreshBootstrap() }
+        scheduleBridgeRetry()
         return@whenComplete
       }
       val parsed = SessionParser.parseBootstrap(raw) ?: return@whenComplete
       bridgeReadyTries = 0
+      bootstrapped = true
       activity.runOnUiThread {
         bootstrap = parsed
         topBar?.render(parsed, statuses)
@@ -221,11 +259,18 @@ class NativeShell(
     refreshStatus()
   }
 
-  fun refreshStatus() {
+  fun refreshStatus(force: Boolean = false) {
+    if (statusInFlight) return
+    if (!force && SystemClock.elapsedRealtime() - bootstrapAtMs > STATUS_FRESH_MS) {
+      // 刚跟着 bootstrap 刷过就不再补一次：一次冷启动只要一份状态。
+      return
+    }
+    statusInFlight = true
     NativeShellBridge.submit("shell.status").whenComplete { raw, err ->
+      statusInFlight = false
       if (err != null || raw == null) return@whenComplete
       if (bridgeNotReady(raw)) {
-        retryBridge { refreshStatus() }
+        scheduleBridgeRetry()
         return@whenComplete
       }
       val parsed = SessionParser.parseStatus(raw)
@@ -244,8 +289,7 @@ class NativeShell(
       val failure = when {
         err != null -> err.message ?: err.javaClass.simpleName
         text.isEmpty() -> "桥没有返回内容"
-        text.contains("\"error\"") -> reasonOf(text)
-        else -> ""
+        else -> errorOf(text) ?: ""
       }
       val parsed = if (failure.isEmpty()) SessionParser.parseSessions(text) else SessionSnapshot()
       activity.runOnUiThread {
@@ -304,8 +348,8 @@ class NativeShell(
       .toString()
     NativeShellBridge.submit("shell.openSession", body).whenComplete { raw, err ->
       val text = raw ?: ""
-      if (err != null || text.contains("\"error\"")) {
-        val why = if (err != null) err.message ?: "打不开这条会话" else text
+      val why = if (err != null) (err.message ?: "打不开这条会话") else errorOf(text)
+      if (why != null) {
         activity.runOnUiThread { flash(why) }
       }
     }
@@ -317,7 +361,7 @@ class NativeShell(
     val body = JSONObject().put("url", url).toString()
     NativeShellBridge.submit("shell.openExternal", body).whenComplete { raw, err ->
       val text = raw ?: ""
-      if (err != null || text.contains("\"error\"")) {
+      if (err != null || errorOf(text) != null) {
         activity.runOnUiThread { flash("打不开这个链接") }
       }
     }
@@ -330,7 +374,7 @@ class NativeShell(
   fun checkUpdate(done: (UpdateDialog.UpdateInfo?) -> Unit) {
     NativeShellBridge.submit("shell.checkUpdate").whenComplete { raw, err ->
       val text = raw ?: ""
-      val info = if (err == null && !text.contains("\"error\"")) parseUpdate(text) else null
+      val info = if (err == null && errorOf(text) == null) parseUpdate(text) else null
       val newer = info != null && compareVersion(info.latest, bootstrap.version) > 0
       activity.runOnUiThread { done(if (newer) info else null) }
     }
@@ -382,7 +426,7 @@ class NativeShell(
       .toString()
     NativeShellBridge.submit("shell.notifySet", body).whenComplete { raw, err ->
       val text = raw ?: ""
-      val ok = err == null && !text.contains("\"error\"")
+      val ok = err == null && errorOf(text) == null
       activity.runOnUiThread {
         if (!ok) {
           flash(if (err != null) (err.message ?: "改不动这台电脑的通知开关") else reasonOf(text))
@@ -393,12 +437,26 @@ class NativeShell(
     }
   }
 
-  /** 从一块 `{"error":"..."}` 里挑出给人看的那半句；拿不到就原样返回。 */
-  private fun reasonOf(text: String): String {
-    val cut = text.indexOf("\"error\"")
-    if (cut < 0) return text
-    return text.substring(cut + 8).trim().trim('"', '}', ' ')
+  /**
+   * 桥的回包是不是一块 `{"error": "..."}`。
+   *
+   * 只认**顶层**的 `error` 键：正文里出现「error」这几个字不算失败——会话标题、模型名、
+   * 甚至 `errors: []` 都能带出这个词，按字样判会把正常的会话列表说成读取失败，然后把
+   * 整串 JSON 塞进抽屉。
+   */
+  private fun errorOf(text: String): String? {
+    val trimmed = text.trim()
+    if (!trimmed.startsWith("{")) return null
+    return try {
+      JSONObject(trimmed).optString("error", "").ifEmpty { null }
+    } catch (e: Throwable) {
+      null
+    }
   }
+
+  /** 失败原因给人看的那半句；确实没有 `error` 就退到原文前一段，别把整串 JSON 摊出来。 */
+  private fun reasonOf(text: String): String =
+    errorOf(text) ?: text.trim().take(REASON_MAX_CHARS)
 
   /**
    * 横竖屏。走 MainActivity 已有的 `applyMode()`——方向是 Activity 的属性，
@@ -594,9 +652,13 @@ class NativeShell(
       NativeShellSink.KIND_UPDATE -> settings?.render()
       NativeShellSink.KIND_READY -> {
         // Rust 侧桥上下文注册好了：把之前扑空的调用立刻补一遍，别等轮询。
+        // 已经成功拉到过地址簿就不再重复（就绪事件可能先于/晚于首次成功各来一次）。
         bridgeReadyTries = 0
-        syncLanCapable()
-        refreshBootstrap()
+        retryScheduled = false
+        if (!bootstrapped) {
+          syncLanCapable()
+          refreshBootstrap(true)
+        }
       }
       NativeShellSink.KIND_VIEW -> {
         val view = try { org.json.JSONObject(payloadJson).optString("view") } catch (e: Throwable) { "" }
@@ -612,5 +674,11 @@ class NativeShell(
     /** 桥上下文就绪的重试间隔与上限：25 × 200ms = 5s，覆盖 setup 的启动窗口；就绪事件会提前结束。 */
     const val BRIDGE_READY_DELAY_MS = 200L
     const val BRIDGE_READY_TRIES = 25
+    /** 短时间内的重复刷新直接丢掉；重试与就绪事件用 force 绕过。 */
+    const val REFRESH_DEDUPE_MS = 800L
+    /** 状态多新算「刚跟着 bootstrap 刷过」，不必再来一份。 */
+    const val STATUS_FRESH_MS = 800L
+    /** 没有 `error` 键时，错误提示最多展示这么多个字（整串 JSON 对用户没有意义）。 */
+    const val REASON_MAX_CHARS = 120
   }
 }
