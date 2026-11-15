@@ -130,6 +130,36 @@ pub fn status_payload(
     json!({ "servers": list })
 }
 
+/// 内存里的地址簿条数。只给诊断用，不参与判断。
+fn mem_server_count(ctx: &Ctx) -> usize {
+    let st = ctx.shared.lock().unwrap_or_else(|e| e.into_inner());
+    st.servers.len()
+}
+
+/// 桥调用要用的地址簿：内存为准，内存空了就从盘上兜一次并写回。
+///
+/// 安卓冷启动时 setup 里的 `load_servers` 可能读在数据目录就绪之前，读到空；
+/// 之后除了用户增删机器再没人写 `st.servers`，于是状态与会话会一直是空的
+/// （真机表现：设置页两台机器有延迟，抽屉却说「还没有添加电脑」）。
+/// 有内存数据时仍以内存为准——刚保存完要立刻看到，不能等盘。
+fn live_servers(ctx: &Ctx) -> Vec<crate::Server> {
+    let mem = {
+        let st = ctx.shared.lock().unwrap_or_else(|e| e.into_inner());
+        st.servers.clone()
+    };
+    if !mem.is_empty() {
+        return mem;
+    }
+    let disk = crate::load_servers(&ctx.app);
+    if !disk.is_empty() {
+        let mut st = ctx.shared.lock().unwrap_or_else(|e| e.into_inner());
+        if st.servers.is_empty() {
+            st.servers = disk.clone();
+        }
+    }
+    disk
+}
+
 /// 同步分发。返回 JSON 字符串；任何失败都退化成 `{"error": "..."}`，
 /// 让 Kotlin 侧能显示原因，而不是拿一个空串猜。
 pub fn dispatch(method: &str, params: &str) -> String {
@@ -168,21 +198,30 @@ pub fn dispatch(method: &str, params: &str) -> String {
         Method::Status => {
             // 只回缓存，不许在这里探网：原生那次调用是同步的，探一台就要几百毫秒，
             // 两台加起来界面就停在「探测中」。真要新的就让后台去探，探完会推事件。
-            let (servers, statuses) = {
+            let mem = mem_server_count(ctx);
+            let servers = live_servers(ctx);
+            let statuses = {
                 let st = ctx.shared.lock().unwrap_or_else(|e| e.into_inner());
-                (st.servers.clone(), st.status.clone())
+                st.status.clone()
             };
-            let payload = status_payload(&servers, &statuses).to_string();
+            let mut payload = status_payload(&servers, &statuses);
+            // 真机排查用：内存里的地址簿和盘上的可能不一致，带上两个数字就不用再猜。
+            if let Some(obj) = payload.as_object_mut() {
+                obj.insert("mem".to_string(), json!(mem));
+                obj.insert("count".to_string(), json!(servers.len()));
+            }
             spawn_throttled(&STATUS_PROBE_AT, 1200, {
                 let app = ctx.app.clone();
                 let shared = ctx.shared.clone();
                 move || crate::probe_every_server(&app, &shared)
             });
-            payload
+            payload.to_string()
         }
         Method::Sessions => {
             // 同上：`collect_sessions` 会逐台机器发 HTTP。放进 JNI 里同步跑，
             // 抽屉就永远停着「正在读取会话…」。回上一份快照，后台重算完再推。
+            // 地址簿自愈要在取快照之前：内存空的时候重算出来的也还是空。
+            live_servers(ctx);
             let cached = {
                 let st = ctx.shared.lock().unwrap_or_else(|e| e.into_inner());
                 st.sessions_snapshot.clone()

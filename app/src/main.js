@@ -659,6 +659,11 @@ function renderDrawer() {
 }
 
 function openDrawer() {
+  // 安卓上是原生壳画抽屉：本地页那一份被 .native-shell 规则藏起来了。
+  // 不转给原生就会「点了没反应」——按钮还在，抽屉却永远不出现。
+  if (window.PocketUI && window.PocketUI.openDrawer) {
+    try { window.PocketUI.openDrawer(); return; } catch (e) { /* 桥坏了，退回本地抽屉 */ }
+  }
   const drawer = $('#drawer');
   const mask = $('#drawerMask');
   if (!drawer) return;

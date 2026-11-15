@@ -440,6 +440,26 @@ class MainActivity : TauriActivity() {
         edgeStrip?.visibility = if (drawerOpen) View.GONE else View.VISIBLE
       }
     }
+
+    /**
+     * 本地页的「选择电脑」按钮：本地抽屉在安卓上被藏了，点了会没反应，
+     * 所以让页面把这一下转给原生抽屉。
+     */
+    @JavascriptInterface
+    fun openDrawer() {
+      runOnUiThread {
+        val s = shell ?: return@runOnUiThread
+        s.openDrawer()
+        drawerOpen = true
+        edgeStrip?.visibility = View.GONE
+      }
+    }
+
+    /** 同上：设置页也只有原生这一份。 */
+    @JavascriptInterface
+    fun openSettings() {
+      runOnUiThread { shell?.openSettings() }
+    }
   }
 
   /** 深度优先找第一个 WebView（Tauri 的 RustWebView 继承自 android.webkit.WebView）。 */
