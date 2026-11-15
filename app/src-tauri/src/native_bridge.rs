@@ -1,0 +1,481 @@
+//! 安卓原生壳的数据桥（Kotlin ↔ Rust）。
+//!
+//! 原生壳不再渲染本地页，顶栏、抽屉、设置全在 Kotlin 里画。它们要的数据
+//! （地址簿、线路延迟、会话快照）都在这个文件里通过 JNI 同步取走。
+//!
+//! 两条铁律：
+//!
+//! 1. **只能在后台线程调**。`shell.sessions` 会真去连每台电脑（同步 HTTP），
+//!    放主线程就是卡死。Kotlin 侧必须包一层线程池。
+//! 2. **不许 panic**。发布档是 `panic = "abort"`，`catch_unwind` 在那种构建里
+//!    拦不住，一次 panic 直接把 App 带走。所以这里全用 `Result` 与 `unwrap_or`，
+//!    禁止下标、`unwrap`、`expect`。
+//!
+//! 方法名与返回结构见 `docs/方案/2026-11-15-安卓原生化壳.md` §3。
+
+use std::collections::HashMap;
+use std::sync::OnceLock;
+
+use serde::Serialize;
+use serde_json::{json, Value};
+use tauri::AppHandle;
+
+use crate::Shared;
+
+/// 壳的运行期上下文。`install` 在 `run()` 的 setup 里写一次，之后只读。
+struct Ctx {
+    app: AppHandle,
+    shared: Shared,
+}
+
+static CTX: OnceLock<Ctx> = OnceLock::new();
+
+/// 由 `run()` 的 setup 调用一次。重复调用无副作用。
+pub fn install(app: AppHandle, shared: Shared) {
+    let _ = CTX.set(Ctx { app, shared });
+}
+
+/// 地址簿的字段名：`shell.saveServer` 的 JSON、原生添加/编辑对话框、Rust 的 `Server` 三处同名。
+///
+/// 抽出来是为了能测——两端各自手写字符串时，漏一个字段的表现是「编辑后密码没了」
+/// 或「改了名顶栏不变」，都不会报错。
+pub const SERVER_FIELDS: [&str; 7] = ["id", "name", "lanUrl", "lanPin", "wanUrl", "wanPin", "platform"];
+
+/// 抽屉的层级：机器 → 工作区 → 会话。原生 DrawerView 与方案文档共用这一份顺序。
+pub const DRAWER_LEVELS: [&str; 3] = ["server", "workspace", "session"];
+
+/// 桥方法。字符串到方法的映射单独抽出来，桌面上就能测，不用真机。
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub enum Method {
+    /// 首屏：平台、版本、地址簿、设置。
+    Bootstrap,
+    /// 每台电脑的线路状态（顶栏那两行延迟）。
+    Status,
+    /// 会话快照（抽屉三级列表）。
+    Sessions,
+    /// 新增或改一台电脑。参数就是 `Server` 本体。
+    SaveServer,
+    /// 删一台电脑。参数 `{"id": "..."}`。
+    DeleteServer,
+    /// 切到某条会话。参数 `{"serverId": "...", "sessionId": "..."}`。
+    OpenSession,
+    /// 交系统打开链接（更新包、文档）。参数 `{"url": "..."}`。
+    OpenExternal,
+    /// 取一次更新清单，取不到回 `{"info": null}`。
+    CheckUpdate,
+    /// 改某台电脑插件里的任务通知开关。参数 `{"id": "...", "on": true}`。
+    NotifySet,
+}
+
+pub fn route(method: &str) -> Option<Method> {
+    match method {
+        "shell.bootstrap" => Some(Method::Bootstrap),
+        "shell.status" => Some(Method::Status),
+        "shell.sessions" => Some(Method::Sessions),
+        "shell.saveServer" => Some(Method::SaveServer),
+        "shell.deleteServer" => Some(Method::DeleteServer),
+        "shell.openSession" => Some(Method::OpenSession),
+        "shell.openExternal" => Some(Method::OpenExternal),
+        "shell.checkUpdate" => Some(Method::CheckUpdate),
+        "shell.notifySet" => Some(Method::NotifySet),
+        _ => None,
+    }
+}
+
+fn to_value<T: Serialize>(value: &T) -> Value {
+    serde_json::to_value(value).unwrap_or(Value::Null)
+}
+
+/// 首屏载荷。`settings` 由调用方传值，避免这里再依赖设置结构的字段名。
+pub fn bootstrap_payload(
+    servers: &[crate::Server],
+    version: &str,
+    platform: &str,
+    settings: &Value,
+) -> Value {
+    json!({
+        "version": version,
+        "platform": platform,
+        "servers": to_value(&servers),
+        "settings": settings,
+    })
+}
+
+/// 顶栏用的线路状态。只带原生壳要用的字段，整份 `LineStatus` 留给桌面端。
+pub fn status_payload(
+    servers: &[crate::Server],
+    statuses: &HashMap<String, crate::LineStatus>,
+) -> Value {
+    let mut list: Vec<Value> = Vec::with_capacity(servers.len());
+    for server in servers {
+        let status = statuses.get(&server.id);
+        list.push(json!({
+            "id": server.id,
+            "name": server.name,
+            "online": status.map(|s| s.reachable).unwrap_or(false),
+            "channel": status.map(|s| s.channel.clone()).unwrap_or_else(|| "offline".to_string()),
+            "lanOk": status.map(|s| s.lan_ok).unwrap_or(false),
+            "lanMs": status.map(|s| s.lan_ms).unwrap_or(0),
+            "wanOk": status.map(|s| s.wan_ok).unwrap_or(false),
+            "wanMs": status.map(|s| s.wan_ms).unwrap_or(0),
+            "lanNote": status.map(|s| s.lan_note.clone()).unwrap_or_default(),
+            "wanNote": status.map(|s| s.wan_note.clone()).unwrap_or_default(),
+        }));
+    }
+    json!({ "servers": list })
+}
+
+/// 同步分发。返回 JSON 字符串；任何失败都退化成 `{"error": "..."}`，
+/// 让 Kotlin 侧能显示原因，而不是拿一个空串猜。
+pub fn dispatch(method: &str, params: &str) -> String {
+    let Some(kind) = route(method) else {
+        return json!({ "error": format!("unknown method: {method}") }).to_string();
+    };
+    // 参数校验放在查上下文之前：参数据错是调用方的错，报错要指向调用方，
+    // 不能因为「壳还没装好」就把「你没传 url」这种明确的错盖成一句 shell not installed。
+    match kind {
+        Method::DeleteServer if field(params, "id").is_empty() => {
+            return json!({ "error": "id 不能为空" }).to_string();
+        }
+        Method::OpenExternal if field(params, "url").is_empty() => {
+            return json!({ "error": "url 不能为空" }).to_string();
+        }
+        Method::NotifySet if field(params, "id").is_empty() => {
+            return json!({ "error": "id 不能为空" }).to_string();
+        }
+        Method::OpenSession
+            if field(params, "serverId").is_empty() || field(params, "sessionId").is_empty() =>
+        {
+            return json!({ "error": "serverId 与 sessionId 都不能为空" }).to_string();
+        }
+        _ => {}
+    }
+    let Some(ctx) = CTX.get() else {
+        return json!({ "error": "shell not installed" }).to_string();
+    };
+    match kind {
+        Method::Bootstrap => {
+            let servers = crate::load_servers(&ctx.app);
+            let version = crate::app_version(ctx.app.clone());
+            let settings = to_value(&crate::load_settings(&ctx.app));
+            bootstrap_payload(&servers, &version, &crate::app_platform(), &settings).to_string()
+        }
+        Method::Status => {
+            let (servers, statuses) = {
+                let st = ctx.shared.lock().unwrap_or_else(|e| e.into_inner());
+                (st.servers.clone(), st.status.clone())
+            };
+            status_payload(&servers, &statuses).to_string()
+        }
+        Method::Sessions => crate::collect_sessions(&ctx.shared).to_string(),
+        Method::SaveServer => {
+            let parsed: Result<crate::Server, _> = serde_json::from_str(params);
+            match parsed {
+                // 密码框留空表示「不改这一项」：编辑已有机器时解析侧拿不到旧密码，
+                // 直接写空串会把用户之前填的密码清掉。
+                Ok(mut server) => {
+                    // 密码框留空＝不改这一项：编辑时前端拿不到旧密码（也不该拿到明文回填），
+                    // 直接写空串会把用户之前填的密码清掉。
+                    if server.id.trim().is_empty() {
+                        // 新增：没有 id 说明是新机器，空密码就是真的没有密码。
+                    } else {
+                        let old = {
+                            let st = ctx.shared.lock().unwrap_or_else(|e| e.into_inner());
+                            st.servers.iter().find(|s| s.id == server.id).cloned()
+                        };
+                        if let Some(old) = old {
+                            if server.lan_pin.is_empty() {
+                                server.lan_pin = old.lan_pin;
+                            }
+                            if server.wan_pin.is_empty() {
+                                server.wan_pin = old.wan_pin;
+                            }
+                            if server.platform.is_empty() {
+                                server.platform = old.platform;
+                            }
+                        }
+                    }
+                    match crate::save_server_inner(&ctx.app, &ctx.shared, server) {
+                        Ok(servers) => to_value(&servers).to_string(),
+                        Err(e) => json!({ "error": e }).to_string(),
+                    }
+                }
+                Err(e) => json!({ "error": format!("参数不是合法的一台电脑：{e}") }).to_string(),
+            }
+        }
+        Method::DeleteServer => {
+            let id = field(params, "id");
+            if id.is_empty() {
+                return json!({ "error": "id 不能为空" }).to_string();
+            }
+            match crate::delete_server_inner(&ctx.app, &ctx.shared, &id) {
+                Ok(servers) => to_value(&servers).to_string(),
+                Err(e) => json!({ "error": e }).to_string(),
+            }
+        }
+        Method::OpenSession => {
+            let server_id = field(params, "serverId");
+            let session_id = field(params, "sessionId");
+            match crate::open_session_inner(&ctx.app, &ctx.shared, &server_id, &session_id) {
+                Ok(()) => json!({ "ok": true }).to_string(),
+                Err(e) => json!({ "error": e }).to_string(),
+            }
+        }
+        Method::OpenExternal => {
+            let url = field(params, "url");
+            if url.is_empty() {
+                return json!({ "error": "url 不能为空" }).to_string();
+            }
+            match crate::open_external(ctx.app.clone(), url) {
+                Ok(()) => json!({ "ok": true }).to_string(),
+                Err(e) => json!({ "error": e }).to_string(),
+            }
+        }
+        Method::CheckUpdate => json!({ "info": crate::fetch_update_info() }).to_string(),
+        Method::NotifySet => {
+            let id = field(params, "id");
+            let on = serde_json::from_str::<Value>(params)
+                .ok()
+                .and_then(|v| v.get("on").and_then(|x| x.as_bool()))
+                .unwrap_or(false);
+            match crate::notify_set_inner(&ctx.app, &ctx.shared, &id, on) {
+                Ok(enabled) => json!({ "notify": enabled }).to_string(),
+                Err(e) => json!({ "error": e }).to_string(),
+            }
+        }
+    }
+}
+
+/// 从参数 JSON 里取一个字符串字段，取不到回空串（不 panic、不 unwrap）。
+fn field(params: &str, key: &str) -> String {
+    serde_json::from_str::<Value>(params)
+        .ok()
+        .and_then(|v| v.get(key).and_then(|x| x.as_str()).map(str::to_string))
+        .unwrap_or_default()
+}
+
+/// 推一次线路状态给原生顶栏。形状与 `shell.status` 完全一致，原生侧同一个解析器。
+pub fn push_status(shared: &Shared) {
+    let (servers, statuses) = {
+        let st = shared.lock().unwrap_or_else(|e| e.into_inner());
+        (st.servers.clone(), st.status.clone())
+    };
+    push_event("status", &status_payload(&servers, &statuses));
+}
+
+/// 把事件推回 Kotlin（`NativeShellSink.onEvent`）。
+///
+/// 桌面端没有这个 sink，调用即空转——所以 `lib.rs` 里推送点可以无条件调。
+pub fn push_event(kind: &str, payload: &Value) {
+    #[cfg(target_os = "android")]
+    android_sink::push(kind, payload);
+    #[cfg(not(target_os = "android"))]
+    {
+        let _ = (kind, payload);
+    }
+}
+
+#[cfg(target_os = "android")]
+mod android_sink {
+    use std::sync::OnceLock;
+
+    use jni::objects::{JClass, JString, JValue};
+    use jni::sys::jstring;
+    use jni::{JNIEnv, JavaVM};
+    use serde_json::Value;
+
+    static VM: OnceLock<JavaVM> = OnceLock::new();
+
+    const SINK: &str = "com/yekz/dshpocket/native/NativeShellSink";
+
+    fn read(env: &mut JNIEnv, s: &JString) -> String {
+        env.get_string(s).map(String::from).unwrap_or_default()
+    }
+
+    /// `NativeShellBridge.call(method, params)` 的 JNI 入口。
+    ///
+    /// 安全说明：Kotlin 侧保证两个参数都是非空字符，且只在后台线程调用。
+    /// 这里不放 `catch_unwind`——发布档 `panic = "abort"`，拦不住，正确做法是别 panic。
+    #[no_mangle]
+    pub extern "system" fn Java_com_yekz_dshpocket_native_NativeShellBridge_call<'l>(
+        mut env: JNIEnv<'l>,
+        _class: JClass<'l>,
+        method: JString<'l>,
+        params: JString<'l>,
+    ) -> jstring {
+        if VM.get().is_none() {
+            if let Ok(vm) = env.get_java_vm() {
+                let _ = VM.set(vm);
+            }
+        }
+        let name = read(&mut env, &method);
+        let args = read(&mut env, &params);
+        let out = super::dispatch(&name, &args);
+        match env.new_string(out) {
+            Ok(s) => s.into_raw(),
+            Err(_) => std::ptr::null_mut(),
+        }
+    }
+
+    pub fn push(kind: &str, payload: &Value) {
+        let Some(vm) = VM.get() else { return };
+        let Ok(mut env) = vm.attach_current_thread() else {
+            return;
+        };
+        let Ok(class) = env.find_class(SINK) else { return };
+        let Ok(k) = env.new_string(kind) else { return };
+        let Ok(p) = env.new_string(payload.to_string()) else {
+            return;
+        };
+        let args = [JValue::Object(&k), JValue::Object(&p)];
+        let _ = env.call_static_method(
+            class,
+            "onEvent",
+            "(Ljava/lang/String;Ljava/lang/String;)V",
+            &args,
+        );
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+    use crate::{LineStatus, Server};
+
+    fn server(id: &str, name: &str) -> Server {
+        Server {
+            id: id.to_string(),
+            name: name.to_string(),
+            ..Default::default()
+        }
+    }
+
+    #[test]
+    fn route_maps_every_shell_method_the_native_views_call() {
+        assert_eq!(route("shell.bootstrap"), Some(Method::Bootstrap));
+        assert_eq!(route("shell.status"), Some(Method::Status));
+        assert_eq!(route("shell.sessions"), Some(Method::Sessions));
+        // 设置页与抽屉会调下面这些：漏一个，真机上就是「点了没反应」。
+        assert_eq!(route("shell.saveServer"), Some(Method::SaveServer));
+        assert_eq!(route("shell.deleteServer"), Some(Method::DeleteServer));
+        assert_eq!(route("shell.openSession"), Some(Method::OpenSession));
+        assert_eq!(route("shell.openExternal"), Some(Method::OpenExternal));
+        assert_eq!(route("shell.checkUpdate"), Some(Method::CheckUpdate));
+        assert_eq!(route("shell.notifySet"), Some(Method::NotifySet));
+    }
+
+    #[test]
+    fn notify_set_without_id_reports_the_reason() {
+        // 空 id 会一路走到「这台电脑不存在」，报错指不到调用方；先拦在这里。
+        let out = dispatch("shell.notifySet", "{}");
+        assert!(out.contains("id 不能为空"), "{out}");
+    }
+
+    #[test]
+    fn delete_server_without_id_reports_the_reason() {
+        // 空 id 不该走到真删那一步：`retain(|s| s.id != "")` 会把没有 id 的机器全清掉。
+        let out = dispatch("shell.deleteServer", "{}");
+        assert!(out.contains("id 不能为空"), "{out}");
+    }
+
+    #[test]
+    fn open_external_without_url_reports_the_reason() {
+        let out = dispatch("shell.openExternal", "{}");
+        assert!(out.contains("url 不能为空"), "{out}");
+    }
+
+    #[test]
+    fn route_names_match_the_kotlin_bridge_calls() {
+        // Kotlin 侧 `NativeShellBridge.submit("shell.xxx", ...)` 的字面量必须都能路由到，
+        // 否则 JNI 那条路会静默返回 unknown method。
+        for name in [
+            "shell.bootstrap",
+            "shell.status",
+            "shell.sessions",
+            "shell.saveServer",
+            "shell.deleteServer",
+            "shell.openSession",
+            "shell.openExternal",
+            "shell.checkUpdate",
+            "shell.notifySet",
+        ] {
+            assert!(route(name).is_some(), "Kotlin 调了 {name}，Rust 这边没这条路由");
+        }
+    }
+
+    #[test]
+    fn server_fields_are_one_list_for_both_ends() {
+        // 原生对话框拼 JSON 用的键必须就是这份清单：多一个少一个都会静默丢数据。
+        assert_eq!(
+            SERVER_FIELDS,
+            ["id", "name", "lanUrl", "lanPin", "wanUrl", "wanPin", "platform"]
+        );
+        assert_eq!(DRAWER_LEVELS, ["server", "workspace", "session"]);
+    }
+
+    #[test]
+    fn route_rejects_unknown_method() {
+        assert_eq!(route("shell.nope"), None);
+        assert_eq!(route(""), None);
+    }
+
+    #[test]
+    fn dispatch_without_install_reports_the_reason() {
+        // 不 install：不能静默返回空串，得让原生侧看见原因。
+        let raw = dispatch("shell.bootstrap", "{}");
+        assert!(
+            raw.contains("shell not installed"),
+            "未安装时应报 shell not installed，实际：{raw}"
+        );
+    }
+
+    #[test]
+    fn dispatch_rejects_unknown_method_before_touching_state() {
+        let raw = dispatch("shell.nope", "{}");
+        assert!(
+            raw.contains("unknown method"),
+            "未知方法要直接报错，实际：{raw}"
+        );
+    }
+
+    #[test]
+    fn status_payload_keeps_one_entry_per_server_even_offline() {
+        let servers = vec![server("a", "书房"), server("b", "客厅")];
+        let mut statuses = HashMap::new();
+        statuses.insert(
+            "a".to_string(),
+            LineStatus {
+                channel: "lan".to_string(),
+                reachable: true,
+                ms: 12,
+                lan_ok: true,
+                lan_ms: 12,
+                wan_ok: false,
+                wan_ms: 0,
+                lan_note: String::new(),
+                wan_note: "超时".to_string(),
+                ..Default::default()
+            },
+        );
+        let payload = status_payload(&servers, &statuses);
+        let list = payload
+            .get("servers")
+            .and_then(|v| v.as_array())
+            .expect("servers 必须是数组");
+        assert_eq!(list.len(), 2, "离线机器也要占位，否则顶栏会漏机器");
+        assert_eq!(list[0]["online"], json!(true));
+        assert_eq!(list[0]["lanMs"], json!(12));
+        assert_eq!(list[1]["online"], json!(false));
+        assert_eq!(list[1]["channel"], json!("offline"));
+    }
+
+    #[test]
+    fn bootstrap_payload_carries_version_platform_and_servers() {
+        let servers = vec![server("a", "书房")];
+        let payload = bootstrap_payload(&servers, "0.3.86", "android", &json!({ "notify": true }));
+        assert_eq!(payload["version"], json!("0.3.86"));
+        assert_eq!(payload["platform"], json!("android"));
+        assert_eq!(payload["settings"]["notify"], json!(true));
+        assert_eq!(payload["servers"].as_array().map(|a| a.len()), Some(1));
+    }
+}

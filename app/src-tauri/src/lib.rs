@@ -14,6 +14,8 @@ use std::sync::{Arc, Condvar, Mutex};
 use std::time::{Duration, Instant};
 
 mod embed_proxy;
+/// 安卓原生壳的数据桥（Kotlin ↔ Rust）。见 docs/方案/2026-11-15-安卓原生化壳.md。
+mod native_bridge;
 
 use tauri::webview::{PageLoadEvent, WebviewBuilder};
 use tauri::{AppHandle, Emitter, LogicalPosition, LogicalSize, Manager, Url, WebviewUrl};
@@ -500,6 +502,10 @@ fn emit_status_if_changed(app: &AppHandle, shared: &Shared) {
     };
     if changed {
         if let Some(payload) = payload {
+            // 原生壳没有页面，`emit` 走不到它，单独推一条给 JNI。
+            // 形状与 `shell.status` 一致（每台机器一条），别把裸 HashMap 推过去：
+            // 原生侧的解析器按 `servers` 数组读，推错形状它会静默丢包。
+            native_bridge::push_status(shared);
             let _ = app.emit("pocket://status", payload);
         }
     }
@@ -867,7 +873,7 @@ const UPDATE_TIMEOUT_MS: u64 = 8000;
 ///
 /// 只做「取回来放着」，比版本号、挑哪个包这些判断留给用它的地方——
 /// 壳只需要知道「最新版本号是多少、这一端该下哪个文件」。
-fn fetch_update_info() -> Option<serde_json::Value> {
+pub(crate) fn fetch_update_info() -> Option<serde_json::Value> {
     if UPDATE_URL.is_empty() {
         return None;
     }
@@ -1231,6 +1237,8 @@ fn recompute_sessions(app: &AppHandle, shared: &Shared) {
     }
     #[cfg(desktop)]
     sync_overview(app, shared, &payload);
+    // 同上：原生抽屉吃这一条，页面那条也照旧。
+    native_bridge::push_event("sessions", &payload);
     let _ = app.emit("pocket://sessions", payload.clone());
     push_sessions_snapshot(app, &payload);
 }
@@ -1434,11 +1442,24 @@ fn open_session_js(session_id: &str) -> String {
 /// 由 `on_page_load` 在加载完成后补这一跳——这样既不丢点击，也不用轮询等加载。
 #[tauri::command]
 fn open_session(app: AppHandle, state: tauri::State<Shared>, id: String, session_id: String) -> Result<(), String> {
+    let shared = state.inner().clone();
+    open_session_inner(&app, &shared, &id, &session_id)
+}
+
+/// `open_session` 的实体。抽出来是因为原生壳（JNI 桥）也要走这一条：
+/// 复制一份逻辑迟早和 IPC 那条分叉，两边行为一旦不一样，真机上就会出现
+/// 「点会话没反应，但从页面点就正常」这种最难查的错。
+pub(crate) fn open_session_inner(
+    app: &AppHandle,
+    shared: &Shared,
+    id: &str,
+    session_id: &str,
+) -> Result<(), String> {
     if session_id.trim().is_empty() {
         return Err("会话 id 不能为空".into());
     }
     let (label, pending_key) = {
-        let st = state.lock().unwrap();
+        let st = shared.lock().unwrap();
         let server = st
             .servers
             .iter()
@@ -1457,14 +1478,13 @@ fn open_session(app: AppHandle, state: tauri::State<Shared>, id: String, session
     {
         // 页面已在内存里：直接切过去 + 注入。没有这个 label 就说明还没连过这台。
         if let Some(view) = app.get_webview(&label) {
-            let _ = view.eval(&open_session_js(&session_id));
-            let shared = state.inner().clone();
-            activate_view(&app, &shared, &label)?;
+            let _ = view.eval(&open_session_js(session_id));
+            activate_view(app, shared, &label)?;
             return Ok(());
         }
     }
 
-    state.lock().unwrap().pending_sessions.insert(pending_key, session_id);
+    shared.lock().unwrap().pending_sessions.insert(pending_key, session_id.to_string());
     Ok(())
 }
 
@@ -1478,15 +1498,27 @@ fn notify_set(
     id: String,
     on: bool,
 ) -> Result<bool, String> {
+    let shared = state.inner().clone();
+    notify_set_inner(&app, &shared, &id, on)
+}
+
+/// `notify_set` 的实体。JNI 桥（原生设置页）与 IPC 命令都转发到这里——
+/// 复制一份实现迟早分叉，症状是「原生点了没反应、页面点正常」。
+pub(crate) fn notify_set_inner(
+    app: &AppHandle,
+    shared: &Shared,
+    id: &str,
+    on: bool,
+) -> Result<bool, String> {
     let (server, status) = {
-        let st = state.lock().unwrap();
+        let st = shared.lock().unwrap();
         let server = st
             .servers
             .iter()
             .find(|s| s.id == id)
             .cloned()
             .ok_or_else(|| "电脑不存在".to_string())?;
-        (server, st.status.get(&id).cloned())
+        (server, st.status.get(id).cloned())
     };
     let (channel, base, pin) = sessions_candidates(&server, status.as_ref())
         .into_iter()
@@ -1522,14 +1554,14 @@ fn notify_set(
         .unwrap_or(on);
     // 缓存里同步一份，抽屉/设置页不必等下一轮 10s 同步就能显示新状态。
     let payload = {
-        let mut st = state.lock().unwrap();
+        let mut st = shared.lock().unwrap();
         if let Some(list) = st
             .sessions_snapshot
             .get_mut("servers")
             .and_then(|v| v.as_array_mut())
         {
             for entry in list.iter_mut() {
-                if entry.get("id").and_then(|v| v.as_str()) == Some(id.as_str()) {
+                if entry.get("id").and_then(|v| v.as_str()) == Some(id) {
                     entry["notify"] = serde_json::Value::Bool(enabled);
                 }
             }
@@ -3389,29 +3421,52 @@ fn list_servers(state: tauri::State<Shared>) -> Vec<Server> {
 }
 
 #[tauri::command]
-fn save_server(app: AppHandle, state: tauri::State<Shared>, mut server: Server) -> Result<Vec<Server>, String> {
+fn save_server(app: AppHandle, state: tauri::State<Shared>, server: Server) -> Result<Vec<Server>, String> {
+    let shared = state.inner().clone();
+    save_server_inner(&app, &shared, server)
+}
+
+/// `save_server` 的实体，理由同 [`open_session_inner`]：原生设置页与 IPC 共用一条。
+pub(crate) fn save_server_inner(
+    app: &AppHandle,
+    shared: &Shared,
+    mut server: Server,
+) -> Result<Vec<Server>, String> {
     if server.id.trim().is_empty() {
         server.id = new_id();
     }
-    let mut st = state.lock().unwrap();
-    match st.servers.iter_mut().find(|s| s.id == server.id) {
-        Some(existing) => *existing = server.clone(),
-        None => st.servers.push(server.clone()),
-    }
-    let servers = st.servers.clone();
-    // 地址簿一改，订阅连接池要按新列表重连、聚合线程也立刻跑一轮。
-    st.sessions_bus.bump_gen();
-    write_servers(&app, &servers)?;
+    let servers = {
+        let mut st = shared.lock().unwrap();
+        match st.servers.iter_mut().find(|s| s.id == server.id) {
+            Some(existing) => *existing = server.clone(),
+            None => st.servers.push(server.clone()),
+        }
+        let servers = st.servers.clone();
+        // 地址簿一改，订阅连接池要按新列表重连、聚合线程也立刻跑一轮。
+        st.sessions_bus.bump_gen();
+        servers
+    };
+    write_servers(app, &servers)?;
     // 地址/密码一改，反代的上游就得跟着换；新机器则在这里拿到本机端口。
-    let _ = embed_proxy::sync(&app, &servers);
+    let _ = embed_proxy::sync(app, &servers);
     Ok(servers)
 }
 
 #[tauri::command]
 fn delete_server(app: AppHandle, state: tauri::State<Shared>, id: String) -> Result<Vec<Server>, String> {
-    let mut st = state.lock().unwrap();
+    let shared = state.inner().clone();
+    delete_server_inner(&app, &shared, &id)
+}
+
+/// `delete_server` 的实体，理由同 [`open_session_inner`]。
+pub(crate) fn delete_server_inner(
+    app: &AppHandle,
+    shared: &Shared,
+    id: &str,
+) -> Result<Vec<Server>, String> {
+    let mut st = shared.lock().unwrap();
     st.servers.retain(|s| s.id != id);
-    st.status.remove(&id);
+    st.status.remove(id);
     if matches!(&st.active, Some((aid, _)) if aid == &id) {
         st.active = None;
     }
@@ -3433,16 +3488,15 @@ fn delete_server(app: AppHandle, state: tauri::State<Shared>, id: String) -> Res
     // 地址簿一改，订阅连接池要按新列表重连、聚合线程也立刻跑一轮。
     st.sessions_bus.bump_gen();
     drop(st);
-    write_servers(&app, &servers)?;
+    write_servers(app, &servers)?;
     // 删掉的机器要释放本机端口，否则同 id 重新加回来会撞在自己身上。
-    let _ = embed_proxy::sync(&app, &servers);
+    let _ = embed_proxy::sync(app, &servers);
     #[cfg(desktop)]
     if split_changed {
-        let shared = state.inner().clone();
         let edges = shared.lock().unwrap().split_edges.clone();
         if split_now.is_empty() {
-            exit_split(&app, &shared);
-        } else if let Err(e) = set_split_bounds(&app, &split_now, &edges) {
+            exit_split(app, shared);
+        } else if let Err(e) = set_split_bounds(app, &split_now, &edges) {
             eprintln!("分屏重排失败：{e}");
         }
         let _ = app.emit("pocket://split", serde_json::json!({ "labels": split_now }));
@@ -3970,7 +4024,10 @@ stroke-width=\"1.7\" stroke-linecap=\"round\" stroke-linejoin=\"round\"><path d=
         wan = wan,
     );
     let top_lit = serde_json::to_string(&top).unwrap_or_else(|_| "\"\"".into());
-    let css_lit = serde_json::to_string(&format!("{BAR_CSS}\n{REMOTE_FACADE_CSS}"))
+    // 安卓上顶栏、底栏、抽屉都由原生 View 画（`docs/方案/2026-11-15-安卓原生化壳.md`）。
+    // 注入的这一套仍然要打过去——桌面端靠它，而且删掉它等于重写一遍注入脚本与十几条
+    // Rust 断言；所以在安卓上只是「打过去但藏起来」，加一层 CSS 比删代码风险低得多。
+    let css_lit = serde_json::to_string(&format!("{BAR_CSS}\n{REMOTE_FACADE_CSS}{NATIVE_SHELL_CSS}"))
         .unwrap_or_else(|_| "\"\"".into());
     let active = servers.iter().find(|s| s.id == active_id);
     let pin = active
@@ -4554,6 +4611,29 @@ html[data-pocket-cell="1"] #__pocket_bar .cell-close{display:inline-flex}
 
 /// 远程页 App 立面的样式（顶栏 + 抽屉）。只会追加在底栏样式后面，
 /// 颜色全部复用 --bar-* 变量：远程页没有 App 本地页的 --paper/--ink。
+/// 安卓原生壳接管 UI 之后，注入的顶栏 / 底栏 / 抽屉整体隐藏。
+///
+/// 只藏不删：桌面端还在用同一份注入，且删注入要同步改十几条钉字面量的 Rust 断言。
+/// `display:none` 之后这些节点不再参与布局与合成，页面只剩 DSH 自己的内容。
+/// 不写 `transform`，避免动 DSH 自己的合成层。
+/// 落到本地页（`tauri.localhost`）时挂的标记：让 `app/src/style.css` 收起尚未原生的
+/// 那一圈 Web 壳（顶栏、抽屉、遮罩），只留下页面本体。
+#[cfg(mobile)]
+const NATIVE_SHELL_LOCAL_JS: &str = "document.documentElement.classList.add('native-shell');";
+
+#[cfg(mobile)]
+const NATIVE_SHELL_CSS: &str = r#"
+#__pocket_top,#__pocket_bar,#__pocket_live,#__pocket_drawer,#__pocket_mask{display:none!important}
+html.pd-open body > *{transform:none!important}
+"#;
+
+#[cfg(not(mobile))]
+const NATIVE_SHELL_CSS: &str = "";
+
+/// 安卓上是空的常量，桌面端不用；加这个只为让 `eval` 的调用点两边都能编译。
+#[cfg(not(mobile))]
+const NATIVE_SHELL_LOCAL_JS: &str = "";
+
 const REMOTE_FACADE_CSS: &str = r#"
 /* ---------- 远程页 App 立面：顶部标题行 + 工作区抽屉 ---------- */
 /* 标题行只留必要的一点点顶部留白：安全区再减 10px，剩下的刚好压住状态栏文字。 */
@@ -5475,6 +5555,8 @@ pub fn run() {
         .setup({
             let shared = shared.clone();
             move |app| {
+                // 安卓原生壳要能反查后端：地址簿、线路状态、会话快照都从这条桥取。
+                native_bridge::install(app.handle().clone(), shared.clone());
                 let servers = load_servers(app.handle());
                 {
                     let mut st = shared.lock().unwrap();
@@ -5524,6 +5606,12 @@ pub fn run() {
                 if let Some(view) = app_view_from_url(payload.url()) {
                     let app = webview.app_handle().clone();
                     open_app_view_in_app(&app, view);
+                }
+                #[cfg(mobile)]
+                {
+                    // 安卓的顶栏、抽屉、设置已经是原生 View：本地页再画一份就是两套壳叠着。
+                    // 每次落到本地页都重挂一次标记——远程页那次导航会把整篇文档换掉。
+                    let _ = webview.eval(NATIVE_SHELL_LOCAL_JS);
                 }
                 return; // 自己的页面不注入
             }

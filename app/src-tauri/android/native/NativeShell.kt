@@ -1,0 +1,397 @@
+package com.yekz.dshpocket.native
+
+import android.app.Activity
+import android.graphics.Color
+import android.view.Gravity
+import android.view.View
+import android.view.ViewGroup
+import android.webkit.WebView
+import android.widget.FrameLayout
+import android.widget.TextView
+import com.yekz.dshpocket.MainActivity
+import org.json.JSONObject
+
+/**
+ * 原生壳的宿主：所有原生层挂在这个 FrameLayout 上，位于 WebView 之上。
+ *
+ * 关键取舍：**抽屉是覆盖式的，不推页面**。
+ * 旧方案（app/src/style.css:412-413 与 lib.rs:4598）把正文 translateX 让位，
+ * 而 DSH 的正文在 fixed / portal 容器里，推不动——真机上就是「右侧内容没跟着动、
+ * 像被裁掉左半」。覆盖式没有这个问题，也省掉每帧一次整页合成。
+ *
+ * 层级（自下而上）：WebView（Tauri 的）→ scrim → drawer → settings → topBar → snack。
+ */
+class NativeShell(
+  private val activity: Activity,
+  private val decor: ViewGroup,
+) : NativeShellSink.Listener {
+
+  /** 所有原生层的容器。加进 decorView 后就在 WebView 之上。 */
+  private val host = FrameLayout(activity)
+
+  private val scrim = View(activity)
+  private val snack = Theme.text(activity, 13f, Color.WHITE).apply {
+    setPadding(Theme.dp(activity, 16f), Theme.dp(activity, 10f), Theme.dp(activity, 16f), Theme.dp(activity, 10f))
+    visibility = View.GONE
+  }
+
+  private var topBar: TopBarView? = null
+  private var drawer: DrawerView? = null
+  private var settings: SettingsView? = null
+  private var webView: WebView? = null
+
+  private var drawerOpen = false
+  private var settingsOpen = false
+
+  /** 最近一次线路状态与快照，供各层重画。 */
+  var statuses: List<LineStatus> = emptyList()
+    private set
+  var snapshot: SessionSnapshot = SessionSnapshot()
+    private set
+  var bootstrap: Bootstrap = Bootstrap()
+    private set
+
+  fun mount() {
+    if (host.parent != null) return
+    host.setBackgroundColor(Color.TRANSPARENT)
+    decor.addView(
+      host,
+      FrameLayout.LayoutParams(ViewGroup.LayoutParams.MATCH_PARENT, ViewGroup.LayoutParams.MATCH_PARENT),
+    )
+
+    scrim.setBackgroundColor(0x66141413)
+    scrim.visibility = View.GONE
+    scrim.setOnClickListener { closeDrawer() }
+    host.addView(scrim, FrameLayout.LayoutParams(ViewGroup.LayoutParams.MATCH_PARENT, ViewGroup.LayoutParams.MATCH_PARENT))
+
+    val bar = TopBarView(activity, this)
+    host.addView(
+      bar,
+      FrameLayout.LayoutParams(ViewGroup.LayoutParams.MATCH_PARENT, ViewGroup.LayoutParams.WRAP_CONTENT, Gravity.TOP),
+    )
+    topBar = bar
+
+    val panel = DrawerView(activity, this)
+    host.addView(
+      panel,
+      FrameLayout.LayoutParams(Theme.drawerWidth(activity), ViewGroup.LayoutParams.MATCH_PARENT, Gravity.START),
+    )
+    panel.translationX = -Theme.drawerWidth(activity).toFloat()
+    panel.visibility = View.GONE
+    drawer = panel
+
+    val settingsPanel = SettingsView(activity, this)
+    host.addView(
+      settingsPanel,
+      FrameLayout.LayoutParams(ViewGroup.LayoutParams.MATCH_PARENT, ViewGroup.LayoutParams.MATCH_PARENT),
+    )
+    settingsPanel.visibility = View.GONE
+    settings = settingsPanel
+
+    host.addView(
+      snack,
+      FrameLayout.LayoutParams(ViewGroup.LayoutParams.WRAP_CONTENT, ViewGroup.LayoutParams.WRAP_CONTENT, Gravity.BOTTOM or Gravity.CENTER_HORIZONTAL).apply {
+        bottomMargin = Theme.dp(activity, 88f)
+      },
+    )
+
+    NativeShellSink.add(this)
+    refreshBootstrap()
+  }
+
+  fun unmount() {
+    NativeShellSink.remove(this)
+    (host.parent as? ViewGroup)?.removeView(host)
+  }
+
+  fun attachWebView(view: WebView) {
+    webView = view
+    refreshBootstrap()
+  }
+
+  fun currentWebView(): WebView? = webView
+
+  // ---- 数据 ----
+
+  fun refreshBootstrap() {
+    NativeShellBridge.submit("shell.bootstrap").whenComplete { raw, err ->
+      if (err != null || raw == null) return@whenComplete
+      val parsed = SessionParser.parseBootstrap(raw) ?: return@whenComplete
+      activity.runOnUiThread {
+        bootstrap = parsed
+        topBar?.render(parsed, statuses)
+        settings?.render()
+      }
+    }
+    refreshStatus()
+  }
+
+  fun refreshStatus() {
+    NativeShellBridge.submit("shell.status").whenComplete { raw, err ->
+      if (err != null || raw == null) return@whenComplete
+      val parsed = SessionParser.parseStatus(raw)
+      if (parsed.isEmpty()) return@whenComplete
+      activity.runOnUiThread {
+        statuses = parsed
+        topBar?.render(bootstrap, statuses)
+      }
+    }
+  }
+
+  fun refreshSessions() {
+    NativeShellBridge.submit("shell.sessions").whenComplete { raw, err ->
+      if (err != null || raw == null) return@whenComplete
+      val parsed = SessionParser.parseSessions(raw)
+      activity.runOnUiThread {
+        snapshot = parsed
+        if (drawerOpen) drawer?.render(parsed)
+        settings?.render()
+      }
+    }
+  }
+
+  fun servers(): List<ServerInfo> = bootstrap.servers
+
+  fun saveServer(json: String, done: (String) -> Unit) {
+    NativeShellBridge.submit("shell.saveServer", json).whenComplete { raw, err ->
+      activity.runOnUiThread { done(if (err != null) "{\"error\":\"$err\"}" else (raw ?: "")) }
+      refreshBootstrap()
+    }
+  }
+
+  fun deleteServer(id: String, done: (String) -> Unit) {
+    NativeShellBridge.submit("shell.deleteServer", "{\"id\":\"$id\"}").whenComplete { raw, err ->
+      activity.runOnUiThread { done(if (err != null) "{\"error\":\"$err\"}" else (raw ?: "")) }
+      refreshBootstrap()
+    }
+  }
+
+  /**
+   * 切到某条会话。走 Rust 的 `open_session_inner`，和远程页里点会话是同一条逻辑：
+   * 页面还没加载就先记 pending，加载完由 on_page_load 补那一跳。
+   */
+  fun openSession(serverId: String, sessionId: String) {
+    if (serverId.isEmpty() || sessionId.isEmpty()) return
+    val body = JSONObject()
+      .put("serverId", serverId)
+      .put("sessionId", sessionId)
+      .toString()
+    NativeShellBridge.submit("shell.openSession", body).whenComplete { raw, err ->
+      val text = raw ?: ""
+      if (err != null || text.contains("\"error\"")) {
+        val why = if (err != null) err.message ?: "打不开这条会话" else text
+        activity.runOnUiThread { flash(why) }
+      }
+    }
+  }
+
+  /** 交系统打开链接（更新包直链）。 */
+  fun openExternal(url: String) {
+    if (url.isEmpty()) return
+    val body = JSONObject().put("url", url).toString()
+    NativeShellBridge.submit("shell.openExternal", body).whenComplete { raw, err ->
+      val text = raw ?: ""
+      if (err != null || text.contains("\"error\"")) {
+        activity.runOnUiThread { flash("打不开这个链接") }
+      }
+    }
+  }
+
+  /**
+   * 查一次更新。清单里有比当前更新的版本就回调那份信息，否则回调 null。
+   * 版本比较只认数字段：`0.3.10` 必须大于 `0.3.9`，字符串比较会判反。
+   */
+  fun checkUpdate(done: (UpdateDialog.UpdateInfo?) -> Unit) {
+    NativeShellBridge.submit("shell.checkUpdate").whenComplete { raw, err ->
+      val text = raw ?: ""
+      val info = if (err == null && !text.contains("\"error\"")) parseUpdate(text) else null
+      val newer = info != null && compareVersion(info.latest, bootstrap.version) > 0
+      activity.runOnUiThread { done(if (newer) info else null) }
+    }
+  }
+
+  private fun parseUpdate(raw: String): UpdateDialog.UpdateInfo? {
+    val root = try {
+      JSONObject(raw)
+    } catch (e: Throwable) {
+      return null
+    }
+    val info = root.optJSONObject("info") ?: return null
+    val latest = info.optString("version", "")
+    if (latest.isEmpty()) return null
+    val files = info.optJSONObject("files")
+    val android = files?.optJSONObject("android")
+    return UpdateDialog.UpdateInfo(
+      latest = latest,
+      notes = info.optString("notes", ""),
+      url = android?.optString("url", "") ?: "",
+    )
+  }
+
+  /** 逐段比数字：`0.3.9` < `0.3.10`，`1.0` > `0.99.99`。段数不同按 0 补齐。 */
+  private fun compareVersion(a: String, b: String): Int {
+    if (b.isEmpty()) return 1
+    val left = a.split('.')
+    val right = b.split('.')
+    for (i in 0 until maxOf(left.size, right.size)) {
+      val x = left.getOrNull(i)?.takeWhile { it.isDigit() }?.toIntOrNull() ?: 0
+      val y = right.getOrNull(i)?.takeWhile { it.isDigit() }?.toIntOrNull() ?: 0
+      if (x != y) return if (x > y) 1 else -1
+    }
+    return 0
+  }
+
+  /**
+   * 改「那台电脑插件」里的任务通知开关。和页面设置页改的是同一个值：
+   * 通知由页面里的插件弹，App 本地存一份没有意义，所以必须写回远端。
+   */
+  fun notifySet(serverId: String, on: Boolean, done: (Boolean) -> Unit) {
+    if (serverId.isEmpty()) {
+      flash("先挑一台在线的电脑")
+      return
+    }
+    val body = JSONObject()
+      .put("id", serverId)
+      .put("on", on)
+      .toString()
+    NativeShellBridge.submit("shell.notifySet", body).whenComplete { raw, err ->
+      val text = raw ?: ""
+      val ok = err == null && !text.contains("\"error\"")
+      activity.runOnUiThread {
+        if (!ok) {
+          flash(if (err != null) (err.message ?: "改不动这台电脑的通知开关") else reasonOf(text))
+        }
+        done(ok && text.contains("\"notify\":true"))
+      }
+      if (ok) refreshSessions()
+    }
+  }
+
+  /** 从一块 `{"error":"..."}` 里挑出给人看的那半句；拿不到就原样返回。 */
+  private fun reasonOf(text: String): String {
+    val cut = text.indexOf("\"error\"")
+    if (cut < 0) return text
+    return text.substring(cut + 8).trim().trim('"', '}', ' ')
+  }
+
+  /**
+   * 横竖屏。走 MainActivity 已有的 `applyMode()`——方向是 Activity 的属性，
+   * 写在自己的 SharedPreferences 里，壳这边只转一次手。
+   */
+  fun setLandscape(on: Boolean) {
+    val target = activity as? MainActivity ?: run {
+      flash("这个宿主不支持切换方向")
+      return
+    }
+    target.setLandscape(on)
+    settings?.render()
+  }
+
+  fun isLandscape(): Boolean = (activity as? MainActivity)?.isLandscape() ?: false
+
+  // ---- 抽屉 ----
+
+  fun openDrawer() {
+    if (drawerOpen) return
+    val panel = drawer ?: return
+    drawerOpen = true
+    panel.visibility = View.VISIBLE
+    scrim.visibility = View.VISIBLE
+    scrim.alpha = 0f
+    panel.animate().translationX(0f).setDuration(ANIM_MS).start()
+    scrim.animate().alpha(1f).setDuration(ANIM_MS).start()
+    panel.render(snapshot)
+    refreshSessions()
+  }
+
+  fun closeDrawer() {
+    if (!drawerOpen) return
+    val panel = drawer ?: return
+    drawerOpen = false
+    val width = Theme.drawerWidth(activity).toFloat()
+    panel.animate().translationX(-width).setDuration(ANIM_MS).withEndAction {
+      if (!drawerOpen) panel.visibility = View.GONE
+    }.start()
+    scrim.animate().alpha(0f).setDuration(ANIM_MS).withEndAction {
+      if (!drawerOpen) scrim.visibility = View.GONE
+    }.start()
+  }
+
+  fun isDrawerOpen(): Boolean = drawerOpen
+
+  // ---- 设置页 ----
+
+  fun openSettings() {
+    if (settingsOpen) return
+    val panel = settings ?: return
+    closeDrawer()
+    settingsOpen = true
+    panel.render()
+    panel.visibility = View.VISIBLE
+  }
+
+  fun closeSettings() {
+    if (!settingsOpen) return
+    settings?.visibility = View.GONE
+    settingsOpen = false
+  }
+
+  fun isSettingsOpen(): Boolean = settingsOpen
+
+  /** 返回键：设置页 → 抽屉 → 交给系统。返回 true 表示已消费。 */
+  fun handleBack(): Boolean {
+    if (settingsOpen) {
+      closeSettings()
+      return true
+    }
+    if (drawerOpen) {
+      closeDrawer()
+      return true
+    }
+    return false
+  }
+
+  // ---- 轻提示 ----
+
+  fun flash(message: String) {
+    snack.text = message
+    snack.setBackgroundDrawable(Theme.rounded(Theme.palette(activity).ink, Theme.dp(activity, 8f).toFloat()))
+    snack.visibility = View.VISIBLE
+    snack.alpha = 0f
+    snack.animate().alpha(1f).setDuration(120).start()
+    snack.removeCallbacks(hideSnack)
+    snack.postDelayed(hideSnack, 2200)
+  }
+
+  private val hideSnack = Runnable {
+    snack.animate().alpha(0f).setDuration(160).withEndAction { snack.visibility = View.GONE }.start()
+  }
+
+  // ---- 事件 ----
+
+  override fun onEvent(kind: String, payloadJson: String) {
+    when (kind) {
+      NativeShellSink.KIND_STATUS -> {
+        val parsed = SessionParser.parseStatus(payloadJson)
+        if (parsed.isNotEmpty()) {
+          statuses = parsed
+          topBar?.render(bootstrap, statuses)
+        }
+      }
+      NativeShellSink.KIND_SESSIONS -> {
+        snapshot = SessionParser.parseSessions(payloadJson)
+        if (drawerOpen) drawer?.render(snapshot)
+        settings?.render()
+      }
+      NativeShellSink.KIND_UPDATE -> settings?.render()
+      NativeShellSink.KIND_VIEW -> {
+        val view = try { org.json.JSONObject(payloadJson).optString("view") } catch (e: Throwable) { "" }
+        if (view == "settings") openSettings()
+      }
+    }
+  }
+
+  private companion object {
+    const val ANIM_MS = 180L
+  }
+}

@@ -1,0 +1,225 @@
+package com.yekz.dshpocket.native
+
+import org.json.JSONArray
+import org.json.JSONObject
+
+/**
+ * 原生壳的数据模型。字段来源见 docs/方案/2026-11-15-安卓原生化壳.md §3。
+ *
+ * 全部字段都有默认值：Rust 端的快照会随版本增减字段，缺一个字段不该让整个抽屉白屏。
+ * 解析一律走 [Json] 里的容错读法，禁止直接 `getString`。
+ */
+
+data class ServerInfo(
+  val id: String = "",
+  val name: String = "",
+  val lanUrl: String = "",
+  val lanPin: String = "",
+  val wanUrl: String = "",
+  val wanPin: String = "",
+  val platform: String = "",
+)
+
+data class LineStatus(
+  val id: String = "",
+  val name: String = "",
+  val online: Boolean = false,
+  val channel: String = "offline",
+  val lanOk: Boolean = false,
+  val lanMs: Long = 0,
+  val wanOk: Boolean = false,
+  val wanMs: Long = 0,
+  val lanNote: String = "",
+  val wanNote: String = "",
+)
+
+data class ModelTag(val model: String = "", val brand: String = "")
+
+data class SessionRow(
+  val id: String = "",
+  val title: String = "",
+  val running: Boolean = false,
+  /** 空会话：没有内容也没在跑。抽屉里除了当前那条都不显示。 */
+  val blank: Boolean = false,
+  val model: ModelTag = ModelTag(),
+)
+
+data class WorkspaceRow(
+  val id: String = "",
+  val path: String = "",
+  val title: String = "",
+  val sessions: List<SessionRow> = emptyList(),
+) {
+  /** 折叠态持久化用的键。与本地页旧键语义一致：机器 + 工作区标识。 */
+  fun foldKey(serverId: String): String = serverId + ":" + (id.ifEmpty { path.ifEmpty { title } })
+}
+
+data class ServerSessions(
+  val id: String = "",
+  val name: String = "",
+  val platform: String = "",
+  val online: Boolean = false,
+  val channel: String = "",
+  val notify: Boolean? = null,
+  val error: String = "",
+  val workspaces: List<WorkspaceRow> = emptyList(),
+)
+
+data class SessionSnapshot(
+  val at: Long = 0,
+  val servers: List<ServerSessions> = emptyList(),
+)
+
+data class Bootstrap(
+  val version: String = "",
+  val platform: String = "",
+  val servers: List<ServerInfo> = emptyList(),
+)
+
+/** 容错 JSON 读法：字段缺失或类型不对都退到默认值，不抛异常。 */
+internal object Json {
+  fun str(o: JSONObject?, key: String, fallback: String = ""): String {
+    if (o == null) return fallback
+    val v = o.opt(key) ?: return fallback
+    if (v is String) return v
+    if (v == JSONObject.NULL) return fallback
+    return v.toString()
+  }
+
+  fun bool(o: JSONObject?, key: String, fallback: Boolean = false): Boolean {
+    if (o == null) return fallback
+    return o.optBoolean(key, fallback)
+  }
+
+  fun long(o: JSONObject?, key: String, fallback: Long = 0L): Long {
+    if (o == null) return fallback
+    return o.optLong(key, fallback)
+  }
+
+  fun obj(o: JSONObject?, key: String): JSONObject? =
+    if (o == null) null else o.optJSONObject(key)
+
+  fun arr(o: JSONObject?, key: String): JSONArray? =
+    if (o == null) null else o.optJSONArray(key)
+
+  fun parseObject(raw: String): JSONObject? =
+    try {
+      if (raw.isBlank()) null else JSONObject(raw)
+    } catch (e: Throwable) {
+      null
+    }
+}
+
+object SessionParser {
+  fun parseBootstrap(raw: String): Bootstrap? {
+    val root = Json.parseObject(raw) ?: return null
+    if (root.has("error")) return null
+    val servers = ArrayList<ServerInfo>()
+    val arr = Json.arr(root, "servers")
+    if (arr != null) {
+      for (i in 0 until arr.length()) {
+        val o = arr.optJSONObject(i) ?: continue
+        servers.add(
+          ServerInfo(
+            id = Json.str(o, "id"),
+            name = Json.str(o, "name"),
+            lanUrl = Json.str(o, "lanUrl"),
+            lanPin = Json.str(o, "lanPin"),
+            wanUrl = Json.str(o, "wanUrl"),
+            wanPin = Json.str(o, "wanPin"),
+            platform = Json.str(o, "platform"),
+          ),
+        )
+      }
+    }
+    return Bootstrap(
+      version = Json.str(root, "version"),
+      platform = Json.str(root, "platform"),
+      servers = servers,
+    )
+  }
+
+  fun parseStatus(raw: String): List<LineStatus> {
+    val root = Json.parseObject(raw) ?: return emptyList()
+    val arr = Json.arr(root, "servers") ?: return emptyList()
+    val out = ArrayList<LineStatus>(arr.length())
+    for (i in 0 until arr.length()) {
+      val o = arr.optJSONObject(i) ?: continue
+      out.add(
+        LineStatus(
+          id = Json.str(o, "id"),
+          name = Json.str(o, "name"),
+          online = Json.bool(o, "online"),
+          channel = Json.str(o, "channel", "offline"),
+          lanOk = Json.bool(o, "lanOk"),
+          lanMs = Json.long(o, "lanMs"),
+          wanOk = Json.bool(o, "wanOk"),
+          wanMs = Json.long(o, "wanMs"),
+          lanNote = Json.str(o, "lanNote"),
+          wanNote = Json.str(o, "wanNote"),
+        ),
+      )
+    }
+    return out
+  }
+
+  fun parseSessions(raw: String): SessionSnapshot {
+    val root = Json.parseObject(raw) ?: return SessionSnapshot()
+    val servers = ArrayList<ServerSessions>()
+    val arr = Json.arr(root, "servers")
+    if (arr != null) {
+      for (i in 0 until arr.length()) {
+        val o = arr.optJSONObject(i) ?: continue
+        servers.add(
+          ServerSessions(
+            id = Json.str(o, "id"),
+            name = Json.str(o, "name"),
+            platform = Json.str(o, "platform"),
+            online = Json.bool(o, "online"),
+            channel = Json.str(o, "channel"),
+            notify = if (o.has("notify")) Json.bool(o, "notify") else null,
+            error = Json.str(o, "error"),
+            workspaces = parseWorkspaces(Json.arr(o, "workspaces")),
+          ),
+        )
+      }
+    }
+    return SessionSnapshot(at = Json.long(root, "at"), servers = servers)
+  }
+
+  private fun parseWorkspaces(arr: JSONArray?): List<WorkspaceRow> {
+    if (arr == null) return emptyList()
+    val out = ArrayList<WorkspaceRow>(arr.length())
+    for (i in 0 until arr.length()) {
+      val o = arr.optJSONObject(i) ?: continue
+      out.add(
+        WorkspaceRow(
+          id = Json.str(o, "id"),
+          path = Json.str(o, "path"),
+          title = Json.str(o, "title"),
+          sessions = parseSessionsRows(Json.arr(o, "sessions")),
+        ),
+      )
+    }
+    return out
+  }
+
+  private fun parseSessionsRows(arr: JSONArray?): List<SessionRow> {
+    if (arr == null) return emptyList()
+    val out = ArrayList<SessionRow>(arr.length())
+    for (i in 0 until arr.length()) {
+      val o = arr.optJSONObject(i) ?: continue
+      val m = Json.obj(o, "model")
+      out.add(
+        SessionRow(
+          id = Json.str(o, "id"),
+          title = Json.str(o, "title"),
+          running = Json.bool(o, "running"),
+          blank = Json.bool(o, "blank"),
+          model = ModelTag(model = Json.str(m, "model"), brand = Json.str(m, "brand")),
+        ),
+      )
+    }
+    return out
+  }
+}

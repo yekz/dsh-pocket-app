@@ -1,0 +1,133 @@
+import test from 'node:test';
+import assert from 'node:assert/strict';
+import { readFileSync, readdirSync } from 'node:fs';
+
+const read = (rel) => readFileSync(new URL(`../../${rel}`, import.meta.url), 'utf8');
+const NATIVE_DIR = 'app/src-tauri/android/native';
+
+const nativeFiles = () => readdirSync(new URL(`../../${NATIVE_DIR}`, import.meta.url)).filter((f) => f.endsWith('.kt'));
+const nativeSource = () => nativeFiles().map((f) => read(`${NATIVE_DIR}/${f}`)).join('\n');
+
+test('原生壳的 Kotlin 源码放在入库目录里，不在 gen/ 下', () => {
+  const files = nativeFiles();
+  // gen/ 整个目录在 .gitignore 里，且每次 npm run android 由 patch-android-gradle.mjs 重新铺开。
+  // 写在那儿等于下次构建就消失，所以源码必须有一份入库的家。
+  assert.ok(files.length >= 10, `原生壳至少要有十个 Kotlin 文件，实际 ${files.length}`);
+  for (const need of [
+    'NativeShell.kt',
+    'NativeShellBridge.kt',
+    'NativeShellSink.kt',
+    'TopBarView.kt',
+    'DrawerView.kt',
+    'SettingsView.kt',
+    'AddServerDialog.kt',
+    'UpdateDialog.kt',
+    'Models.kt',
+    'Theme.kt',
+  ]) {
+    assert.ok(files.includes(need), `${NATIVE_DIR} 里缺 ${need}`);
+  }
+});
+
+test('构建脚本把原生壳源码铺进 gen/，并清掉源目录已不存在的类', () => {
+  const script = read('tools/patch-android-gradle.mjs');
+  assert.ok(script.includes('android/native'), '构建脚本要读 app/src-tauri/android/native');
+  assert.ok(script.includes('readdirSync'), '构建脚本要枚举源目录，而不是写死文件名清单');
+  assert.ok(
+    script.includes('rmSync') || script.includes('unlinkSync'),
+    '源目录里删掉的类必须同步从 gen/ 删掉，否则旧类会跟着打包',
+  );
+  assert.ok(script.includes('原生壳 Kotlin 同步完成'), '构建脚本要有可核对的输出行');
+});
+
+test('JNI 符号与反射入口不会被混淆', () => {
+  const pro = read('tools/patch-android-gradle.mjs');
+  assert.ok(
+    pro.includes('com.yekz.dshpocket.native.NativeShellBridge'),
+    'proguard 必须保住 NativeShellBridge：JNI 按类名 + 方法名找符号，改名就找不到',
+  );
+  assert.ok(
+    pro.includes('com.yekz.dshpocket.native.NativeShellSink'),
+    'proguard 必须保住 NativeShellSink：Rust 用反射调它的静态 onEvent',
+  );
+  const sink = read(`${NATIVE_DIR}/NativeShellSink.kt`);
+  assert.ok(sink.includes('fun onEvent'), 'NativeShellSink 要有静态 onEvent 供 Rust 反射调用');
+  assert.ok(sink.includes('Looper.getMainLooper()'), 'Rust 从后台线程来，回调必须切回主线程');
+});
+
+test('Kotlin 调用的每个 shell 方法，Rust 侧都能路由', () => {
+  const bridge = read('app/src-tauri/src/native_bridge.rs');
+  const routed = new Set([...bridge.matchAll(/"(shell\.[A-Za-z]+)"\s*=>/g)].map((m) => m[1]));
+  const called = new Set(
+    [...nativeSource().matchAll(/submit\(\s*"(shell\.[A-Za-z]+)"/g)].map((m) => m[1]),
+  );
+  assert.ok(called.size > 0, 'Kotlin 侧至少要真的调一个 shell 方法');
+  for (const name of called) {
+    assert.ok(routed.has(name), `Kotlin 调了 ${name}，但 native_bridge::route 不认它——点了会没反应`);
+  }
+});
+
+test('原生顶栏与抽屉由 MainActivity 挂到 decorView 上', () => {
+  const script = read('tools/patch-android-gradle.mjs');
+  // MainActivity.kt 是脚本里的一段模板字符串，改 gen/ 里的实体文件下次构建就被冲掉。
+  assert.ok(script.includes('installNativeShell'), 'MainActivity 模板要挂原生壳');
+  assert.ok(script.includes('NativeShell('), 'MainActivity 模板要 new 一个 NativeShell');
+  assert.ok(script.includes('shell?.openDrawer()'), '左边缘手势要开原生抽屉');
+  assert.ok(script.includes('shell?.handleBack()'), '返回键要先问原生壳（抽屉、设置优先）');
+});
+
+test('安卓上把注入的 Web 立面藏起来，桌面照旧', () => {
+  const rust = read('app/src-tauri/src/lib.rs');
+  assert.ok(rust.includes('#__pocket_drawer'), '移动端要藏掉注入的 Web 抽屉');
+  assert.ok(rust.includes('#__pocket_bar'), '移动端要藏掉注入的 Web 底栏');
+  assert.ok(
+    rust.includes('const NATIVE_SHELL_LOCAL_JS'),
+    '落到本地页时要挂 native-shell 标记，否则原生顶栏下面还压着一条 Web 顶栏',
+  );
+  assert.ok(
+    /#\[cfg\(not\(mobile\)\)\][\s\S]{0,120}const NATIVE_SHELL_(CSS|LOCAL_JS): &str = "";/.test(rust),
+    '桌面端必须是空串：桌面仍用注入那套壳，藏了就什么都没有了',
+  );
+});
+
+test('原生视图只用框架控件，不引入第二套 UI 栈', () => {
+  // 注释里提到某个控件名不算使用，先去掉行注释再判。
+  const src = nativeSource().replace(/\/\/.*$/gm, '').replace(/\/\*[\s\S]*?\*\//g, '');
+  for (const banned of ['RecyclerView', 'ConstraintLayout', 'com.google.android.material', 'AlertDialog']) {
+    assert.ok(!src.includes(banned), `原生壳里不要用 ${banned}：多一套依赖就多一份体积和一份不一致`);
+  }
+});
+
+test('抽屉与设置的重绘是幂等的，不看每轮都变的字段', () => {
+  const drawer = read(`${NATIVE_DIR}/DrawerView.kt`);
+  assert.ok(/fun signature\(/.test(drawer), '抽屉要有签名比较，而不是每次都整树重建');
+  assert.ok(/lastSig/.test(drawer), '抽屉要记住上一次的签名，相同就早返回');
+  const sig = drawer.slice(drawer.indexOf('private fun signature'));
+  assert.ok(!/snapshot\.at/.test(sig.slice(0, 400)), '签名里不能含 snapshot.at：它每轮都变，等于没有签名');
+  const settings = read(`${NATIVE_DIR}/SettingsView.kt`);
+  assert.ok(settings.includes('cardsBox'), '设置页重绘只该重建卡片区');
+});
+
+test('地址簿字段与抽屉层级只有一份清单', () => {
+  const rust = read('app/src-tauri/src/native_bridge.rs');
+  const fields = rust.match(/pub const SERVER_FIELDS: \[&str; \d+\] = \[([^\]]+)\]/);
+  assert.ok(fields, 'native_bridge 要导出 SERVER_FIELDS，两端都读它');
+  const names = [...fields[1].matchAll(/"([^"]+)"/g)].map((m) => m[1]);
+
+  // 原生添加/编辑对话框拼的 JSON 键必须与清单逐字一致：漏一个的表现是
+  // 「编辑后密码没了」或「改了名顶栏不变」，都不会报错。
+  const dialog = read(`${NATIVE_DIR}/AddServerDialog.kt`);
+  const written = [...dialog.matchAll(/put\("([^"]+)"/g)].map((m) => m[1]);
+  for (const name of names) {
+    assert.ok(written.includes(name), `原生对话框没写 ${name}，这个字段会在保存时丢掉`);
+  }
+  for (const name of written) {
+    assert.ok(names.includes(name), `原生对话框写了 ${name}，但 SERVER_FIELDS 里没有——Rust 那边不认`);
+  }
+
+  assert.match(
+    rust,
+    /pub const DRAWER_LEVELS: \[&str; 3\] = \["server", "workspace", "session"\]/,
+    '抽屉层级要有一份清单（机器 → 工作区 → 会话）',
+  );
+});

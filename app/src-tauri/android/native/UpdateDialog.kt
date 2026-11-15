@@ -1,0 +1,103 @@
+package com.yekz.dshpocket.native
+
+import android.app.Activity
+import android.app.Dialog
+import android.view.Gravity
+import android.view.ViewGroup
+import android.widget.LinearLayout
+import android.widget.TextView
+
+/**
+ * 更新提示：版本号 + 变更说明 + 稍后 / 立即更新。
+ *
+ * 什么时候弹由壳决定（Rust 推 `update` 事件、或用户点「检查更新」），
+ * 这个类只负责把已知信息摆出来，不自己去查有没有新版本。
+ *
+ * 变更说明现在是常量：Rust 侧还没有一份带下载地址与条目列表的更新信息载荷。
+ */
+class UpdateDialog(
+  private val activity: Activity,
+  private val shell: NativeShell,
+  private val info: UpdateInfo = UpdateInfo("", "", ""),
+) : Dialog(activity) {
+
+  /** 一次检查的结果。空字段表示那份清单里没有对应内容，界面就不假装有。 */
+  data class UpdateInfo(val latest: String, val notes: String, val url: String)
+
+  private val palette: Theme.Palette get() = Theme.palette(context)
+
+  init {
+    build()
+  }
+
+  override fun show() {
+    val w = window
+    // 先去掉主题自带的窗口背景再显示：后设会闪一帧默认的方角白底。
+    w?.setBackgroundDrawableResource(android.R.color.transparent)
+    super.show()
+    w?.setLayout(
+      (activity.resources.displayMetrics.widthPixels * 0.9f).toInt(),
+      ViewGroup.LayoutParams.WRAP_CONTENT,
+    )
+  }
+
+  private fun build() {
+    val p = palette
+    val box = LinearLayout(activity).apply {
+      orientation = LinearLayout.VERTICAL
+      setPadding(dp(20f), dp(18f), dp(20f), dp(10f))
+      background = Theme.rounded(p.surface, dp(16f).toFloat())
+    }
+
+    box.addView(Theme.text(activity, 16f, p.ink, bold = true).apply { text = "发现新版本" })
+
+    // 版本号取自启动快照。它可能还没到（空串），那种情况别写「新版本 」后面空着。
+    val version = shell.bootstrap.version.ifBlank { "未知" }
+    box.addView(Theme.text(activity, 13f, p.muted).apply {
+      text = if (info.latest.isBlank()) "当前版本 $version" else "当前 $version → 最新 ${info.latest}"
+      setPadding(0, dp(6f), 0, 0)
+    })
+
+    // 清单里有说明就照抄，没有就说清「这次没有说明」，不编条目。
+    box.addView(Theme.text(activity, 13f, p.ink2).apply {
+      text = info.notes.ifBlank { "这次的更新清单里没有写变更说明。" }
+      setPadding(0, dp(12f), 0, 0)
+      setLineSpacing(dp(4f).toFloat(), 1.2f)
+    })
+
+    val bar = LinearLayout(activity).apply {
+      orientation = LinearLayout.HORIZONTAL
+      gravity = Gravity.END
+      setPadding(0, dp(14f), 0, 0)
+    }
+    bar.addView(button("稍后", p.ink2, bold = false) { dismiss() })
+    bar.addView(
+      button("立即更新", p.clay, bold = true) {
+        if (info.url.isBlank()) {
+          shell.flash("清单里没有下载地址")
+        } else {
+          // 交给系统下载器：壳不自己下 APK，安装时还要走系统的未知来源确认。
+          shell.openExternal(info.url)
+        }
+        dismiss()
+      },
+      LinearLayout.LayoutParams(ViewGroup.LayoutParams.WRAP_CONTENT, ViewGroup.LayoutParams.WRAP_CONTENT).apply {
+        leftMargin = dp(8f)
+      },
+    )
+    box.addView(bar)
+
+    setContentView(box)
+  }
+
+  private fun button(label: String, color: Int, bold: Boolean, onClick: () -> Unit): TextView =
+    Theme.text(activity, 14f, color, bold).apply {
+      text = label
+      gravity = Gravity.CENTER
+      setPadding(dp(12f), dp(8f), dp(12f), dp(8f))
+      setOnClickListener { onClick() }
+    }
+
+  private fun dp(value: Float): Int = Theme.dp(activity, value)
+
+}

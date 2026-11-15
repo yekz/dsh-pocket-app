@@ -92,22 +92,10 @@
             <span class="set-row-label">检查更新</span>
             <span class="set-row-value" id="verLine">—</span>
           </button>
-          <!-- 通知开关改的是「那台电脑插件」里的任务通知：通知本来由页面里的插件弹，
-               存一份在 App 本地没有意义。当前操作哪台，开关就代表哪台。 -->
-          <div class="set-row" id="notifyRow" hidden>
-            <span class="set-row-label">任务通知<em class="set-row-note" id="notifyWho"></em></span>
-            <button id="notifyBtn" class="set-switch" type="button" role="switch" aria-checked="true">
-              <span class="set-switch-knob"></span>
-            </button>
-          </div>
           <!-- 检查更新的结果不再挂在设置页里：那行只在设置页可见，
                而版本号是从会话页的抽屉里点的。改由 App 级轻提示 #footNote 报。 -->
-          <!-- 仅在 Android 原生桥存在时显示：横屏模式下从本页也能切回竖屏，
-               否则一旦进了横屏、又回到电脑列表页，就没有按钮能退出了。 -->
-          <button id="orientBtn" class="set-row" type="button" hidden>
-            <span class="set-row-label">屏幕方向</span>
-            <span class="set-row-value" id="orientValue">切换</span>
-          </button>
+          <!-- 任务通知与屏幕方向两行已从本页撤掉：安卓上它们由原生设置页承担
+               （Kotlin 的 SettingsView），一页两套壳同一件事只会给出两个开关、两份状态。 -->
         </div>
 
         <p class="set-hint">设置只有这一个入口：会话抽屉底部。会话页上不再有第二个入口。</p>

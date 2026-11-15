@@ -1337,67 +1337,9 @@ async function showVersion() {
     };
   }
 
-  // 远程页有底栏按钮，本页（电脑列表 / 设置）没有——横屏被强制后，从这页
-  // 也得能切回竖屏，否则用户会被困在横屏。原生桥只在 Android 注入，其余端隐藏。
-  const bridge = window.PocketOrientation;
-  // 任务通知：开的是「当前这台电脑」插件里的开关。没有正在用的电脑时整行隐藏，
-  // 免得用户以为点了能关掉所有机器的通知。
-  const notifyRow = $('#notifyRow');
-  const notifyBtn = $('#notifyBtn');
-  if (notifyRow && notifyBtn) {
-    const target = () => {
-      const viewed = lastViewed();
-      const servers = Array.isArray(sessionsData.servers) ? sessionsData.servers : [];
-      if (viewed) {
-        const hit = servers.find((s) => s.id === viewed.serverId);
-        if (hit) return hit;
-      }
-      return servers.find((s) => s.online) || null;
-    };
-    const paint = () => {
-      const server = target();
-      if (!server) { notifyRow.hidden = true; return; }
-      notifyRow.hidden = false;
-      const who = $('#notifyWho');
-      if (who) who.textContent = server.name || server.id;
-      const on = server.notify !== false;
-      notifyBtn.setAttribute('aria-checked', on ? 'true' : 'false');
-      notifyBtn.dataset.on = on ? '1' : '0';
-      notifyBtn.disabled = !server.online;
-      notifyBtn.title = server.online ? '' : '这台电脑现在连不上';
-    };
-    paint();
-    window.__pocketPaintNotify = paint;
-    notifyBtn.onclick = async () => {
-      const server = target();
-      if (!server || notifyBtn.disabled) return;
-      const next = server.notify === false;
-      notifyBtn.disabled = true;
-      try {
-        const actual = await invoke('notify_set', { id: server.id, on: next });
-        server.notify = actual !== false;
-      } catch (err) {
-        setNote(`改不了通知：${err}`, true);
-      } finally {
-        notifyBtn.disabled = !server.online;
-        paint();
-      }
-    };
-  }
-
-  const ob = $('#orientBtn');
-  if (bridge && ob) {
-    const sync = () => {
-      let on = false;
-      try { on = !!bridge.isLandscape(); } catch { /* noop */ }
-      const label = $('#orientValue');
-      if (label) label.textContent = on ? '切回竖屏' : '横屏模式';
-      ob.title = on ? '切回竖屏并恢复手机版页面' : '切到横屏并使用电脑版页面';
-    };
-    ob.hidden = false;
-    sync();
-    ob.onclick = () => { try { bridge.toggle(); setTimeout(sync, 400); } catch { /* noop */ } };
-  }
+  // 屏幕方向与任务通知两行已经从本地页撤掉：安卓上它们由原生设置页承担
+  // （Kotlin 的 SettingsView，见 docs/方案/2026-11-15-安卓原生化壳.md）。
+  // 一页两套壳同一件事，用户看到的是两个开关、两份状态。
 }
 // 有更新就弹窗：定时检查与手动检查共用。同一个版本关掉后不再反复弹。
 const dismissed = new Set();
@@ -1547,8 +1489,6 @@ if (window.__TAURI__?.event) {
   window.__TAURI__.event.listen('pocket://sessions', (e) => {
     sessionsData = e.payload ?? sessionsData;
     if ($('#drawer') && !$('#drawer').hidden) renderDrawer();
-    // 设置页的通知开关跟着刷新：另一台机器连上/断开、手动切过开关都要即时反应。
-    window.__pocketPaintNotify?.();
   });
 }
 

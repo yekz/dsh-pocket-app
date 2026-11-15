@@ -514,6 +514,16 @@ button.drawer-ws {
 /* 三级：会话单行——状态点 + 标题 + 缩写模型标签，全挤一行 */
 .drawer-sess { display: block; }
 .drawer-sess.fold { display: none; }
+
+/* 安卓已经把顶栏、抽屉、遮罩换成原生 View（见 docs/方案/2026-11-15-安卓原生化壳.md）。
+   本地页仍要留着会话页与设置页做冷启动兜底，但这一圈 Web 壳必须收起来——
+   否则原生顶栏下面再压一条 Web 顶栏，看起来就是两套壳。
+   标记由 Rust 在每次落到 tauri.localhost 时挂上（lib.rs 的 NATIVE_SHELL_LOCAL_JS）。 */
+html.native-shell .topbar,
+html.native-shell .drawer,
+html.native-shell .drawer-mask {
+  display: none !important;
+}
 .drawer-session {
   display: flex; align-items: center; gap: 9px; width: 100%; text-align: left;
   border: 0; background: transparent; color: var(--muted);

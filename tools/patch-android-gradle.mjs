@@ -21,7 +21,7 @@
  *  6. proguard-dshpocket.pro：保住横屏 / 通知 JS 桥的 @JavascriptInterface 方法不被 R8 删改。
  *  7. res/drawable/ic_pocket_notify.xml：通知栏小图标（纯白铃铛剪影）。
  */
-import { existsSync, readFileSync, writeFileSync, mkdirSync } from 'node:fs';
+import { existsSync, readFileSync, writeFileSync, mkdirSync, readdirSync, rmSync } from 'node:fs';
 import { dirname, join } from 'node:path';
 import { fileURLToPath } from 'node:url';
 import { ensurePermissions } from './manifest-permissions.mjs';
@@ -178,6 +178,7 @@ import androidx.core.content.ContextCompat
 import androidx.core.view.WindowCompat
 import androidx.core.view.WindowInsetsCompat
 import androidx.core.view.WindowInsetsControllerCompat
+import com.yekz.dshpocket.native.NativeShell
 import java.util.concurrent.atomic.AtomicInteger
 
 class MainActivity : TauriActivity() {
@@ -198,6 +199,8 @@ class MainActivity : TauriActivity() {
   private var edgeStartY = 0f
   private var edgeTracking = false
   private var backHandler: OnBackPressedCallback? = null
+  /** 原生壳：顶栏、抽屉、设置全在它上面画，WebView 只留远程 DSH 页。 */
+  private var shell: NativeShell? = null
 
   override fun onCreate(savedInstanceState: Bundle?) {
     enableEdgeToEdge()
@@ -262,6 +265,26 @@ class MainActivity : TauriActivity() {
     view.addJavascriptInterface(UiBridge(), "PocketUI")
     installBackHandler()
     installEdgeStrip()
+    installNativeShell(view)
+  }
+
+  /**
+   * 原生层叠在 WebView 之上。走的是和边缘接管条同一条路：
+   * window.decorView 是 FrameLayout，后加的 View 在上面。
+   *
+   * WebView 由 wry 自己塞进 decorView 并铺满，所以这里不动它，只挂自己的层。
+   */
+  private fun installNativeShell(view: WebView) {
+    val decor = window.decorView as? ViewGroup ?: return
+    val kept = shell
+    if (kept != null) {
+      kept.attachWebView(view)
+      return
+    }
+    val created = NativeShell(this, decor)
+    created.mount()
+    created.attachWebView(view)
+    shell = created
   }
 
   /**
@@ -271,6 +294,12 @@ class MainActivity : TauriActivity() {
     if (backHandler != null) return
     val cb = object : OnBackPressedCallback(true) {
       override fun handleOnBackPressed() {
+        // 原生层的返回优先级：设置页 → 抽屉 → 交回系统。
+        if (shell?.handleBack() == true) {
+          drawerOpen = false
+          edgeStrip?.visibility = View.VISIBLE
+          return
+        }
         if (drawerOpen) {
           drawerOpen = false
           edgeStrip?.visibility = View.VISIBLE
@@ -368,15 +397,28 @@ class MainActivity : TauriActivity() {
   }
 
   private fun openDrawerFromEdge() {
-    webView?.evaluateJavascript("window.__pocketOpenDrawer && window.__pocketOpenDrawer()", null)
+    // 抽屉已经是原生层了，不再往页面里喊话。
+    shell?.openDrawer()
   }
 
   /** 页面回报抽屉开关：抽屉一开，边缘条就让路，否则它会挡住抽屉自己的左边缘。 */
   inner class UiBridge {
+    /**
+     * 远程页仍会回报抽屉开关（它自己那份立面在桌面端还活着）。
+     * 这里转给原生抽屉，保证「页面说开了」和「原生真的开了」不会打架。
+     */
     @JavascriptInterface
     fun setDrawerOpen(open: Boolean) {
       drawerOpen = open
-      runOnUiThread { edgeStrip?.visibility = if (open) View.GONE else View.VISIBLE }
+      runOnUiThread {
+        val s = shell
+        if (s == null) {
+          edgeStrip?.visibility = if (open) View.GONE else View.VISIBLE
+          return@runOnUiThread
+        }
+        if (open) s.openDrawer() else s.closeDrawer()
+        edgeStrip?.visibility = if (s.isDrawerOpen()) View.GONE else View.VISIBLE
+      }
     }
   }
 
@@ -428,6 +470,18 @@ class MainActivity : TauriActivity() {
     }
   }
 
+  /**
+   * 原生设置页的「屏幕方向」入口。和底栏那颗方向键、OrientationBridge 走同一条路：
+   * 写进 SharedPreferences 再 applyMode()，布局参数与 UA 一起跟着切。
+   */
+  fun setLandscape(on: Boolean) {
+    landscapeMode = on
+    getSharedPreferences(PREFS, MODE_PRIVATE).edit().putBoolean(KEY_LANDSCAPE, on).apply()
+    applyMode()
+  }
+
+  fun isLandscape(): Boolean = landscapeMode == true
+
   private fun applyMode() {
     applyOrientation()
     applyImmersive(landscapeMode == true)
@@ -462,12 +516,7 @@ class MainActivity : TauriActivity() {
 
     @JavascriptInterface
     fun toggle() {
-      runOnUiThread {
-        val next = !(landscapeMode ?: false)
-        landscapeMode = next
-        getSharedPreferences(PREFS, MODE_PRIVATE).edit().putBoolean(KEY_LANDSCAPE, next).apply()
-        applyMode()
-      }
+      runOnUiThread { setLandscape(!(landscapeMode ?: false)) }
     }
   }
 
@@ -634,6 +683,33 @@ class MainActivity : TauriActivity() {
   }
 }
 
+// ---------- 原生壳 Kotlin 源码 ----------
+// gen/ 整个目录在 gitignore 里（tauri 会重新生成），所以原生壳的 Kotlin 不能只活在 gen 里：
+// 源文件放在 app/src-tauri/android/native/（入库），每次 patch 逐字拷进 gen。
+// 改这些文件请改源目录，改 gen 里的会被这次拷贝冲掉。
+const nativeSrcDir = join(appDir, 'src-tauri', 'android', 'native');
+const nativeDstDir = join(genDir, 'src', 'main', 'java', 'com', 'yekz', 'dshpocket', 'native');
+if (existsSync(nativeSrcDir)) {
+  mkdirSync(nativeDstDir, { recursive: true });
+  const wanted = readdirSync(nativeSrcDir).filter((f) => f.endsWith('.kt'));
+  let copied = 0;
+  for (const name of wanted) {
+    const from = join(nativeSrcDir, name);
+    const to = join(nativeDstDir, name);
+    const body = readFileSync(from, 'utf8');
+    if (!existsSync(to) || readFileSync(to, 'utf8') !== body) {
+      writeFileSync(to, body);
+      copied += 1;
+    }
+  }
+  // 源目录里没有的（改过名、删过）从 gen 里清掉，否则旧类会和新的并存。
+  for (const name of readdirSync(nativeDstDir)) {
+    if (!name.endsWith('.kt')) continue;
+    if (!wanted.includes(name)) rmSync(join(nativeDstDir, name), { force: true });
+  }
+  console.log(`[patch-android] 原生壳 Kotlin 同步完成（${wanted.length} 个文件，其中 ${copied} 个更新）`);
+}
+
 // ---------- 横屏 JS 桥的 R8 keep 规则 ----------
 // release 开了 R8（optimization.enable），@JavascriptInterface 方法默认会被裁掉或改名，
 // 那样底栏的「横竖屏」按钮点了就没反应。build.gradle.kts 用 fileTree("**/*.pro") 收集
@@ -649,6 +725,14 @@ const proguard = `# dsh-pocket 横屏模式：保住 PocketOrientation 这个 JS
 -keep class com.yekz.dshpocket.MainActivity$NotifyBridge {
   public <init>(...);
   @android.webkit.JavascriptInterface public <methods>;
+}
+# dsh-pocket 原生壳：Rust 侧反射调 NativeShellSink.onEvent，R8 改名字就找不到方法。
+# NativeShellBridge.call 是 native 方法，类名被改则 JNI 符号对不上，App 直接起不来。
+-keep class com.yekz.dshpocket.native.NativeShellSink {
+  public static void onEvent(java.lang.String, java.lang.String);
+}
+-keep class com.yekz.dshpocket.native.NativeShellBridge {
+  native <methods>;
 }
 # dsh-pocket 抽屉状态：保住 PocketUI 这个 JS 桥（返回键与边缘条靠它同步）
 -keep class com.yekz.dshpocket.MainActivity$UiBridge {
