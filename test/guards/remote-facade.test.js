@@ -167,8 +167,10 @@ test('宿主标题让位、当前会话高亮、离线机器不乱跳', () => {
   assert.match(css, /\[data-mobile-nav="frame"\] \[class\*="_titleRow"\]\{[^}]*justify-content:flex-end/, '标题行让给右侧按钮组');
   // 壳打开会话走 eval，地址栏没有 session=，只按查询串判断就永远高亮不到。
   assert.match(rust, /window\.__pocketCurrentSession = id/, '壳打开会话时要记下当前这条');
-  assert.match(js, /if \(window\.__pocketCurrentSession\) return String\(window\.__pocketCurrentSession\)/, '高亮要认壳记的这条');
-  assert.match(js, /data-session-id\]\[aria-current="true"\]/, '也要认宿主标出的当前行');
+  // 取会话只有一处实现（底栏那段），抽屉只转发：两份实现会各错各的。
+  assert.match(js, /function currentSessionId\(\) \{\s*return pocketCurrentSession\(\);/, '抽屉高亮要转发到唯一那处实现');
+  assert.match(rust, /if \(window\.__pocketCurrentSession\) return String\(window\.__pocketCurrentSession\)/, '要认壳记的这条');
+  assert.match(rust, /data-session-id\]\[aria-current="true"\]/, '也要认宿主标出的当前行');
   assert.match(js, /'pd-s' \+ \(s\.running \? ' running' : ''\) \+ \(m\.cur && s\.id === currentSessionId\(\) \? ' cur' : ''\)/, '当前会话要有选中态');
   // 手机端切机器必须走壳：远程页自己 location.href 过去，就绕过了壳的线路/PIN 判断，
   // 一条过期线路的 PIN 敲下去就是「要输密码」，跳到密码页后还回不来。

@@ -55,3 +55,14 @@ test('取数走宿主投影，且对老宿主降级而不是抛错', () => {
   assert.match(live, /Symbol\.dispose/, 'observeSession 是租约，必须释放');
   assert.equal(/archivedSessionIds|archiveSession\(/.test(live), false, '计数只读，不碰归档');
 });
+
+// 当前会话 id 只认宿主的持久化键，且只读一处。改坏的表现是「底栏胶囊整颗不出现」，
+// 而端点、投影、接线全都正常——只看后端读数查不出来。
+test('当前会话来自宿主持久化的键，且只读一处', () => {
+  const rust = read('app/src-tauri/src/lib.rs');
+  const readOnce = "localStorage.getItem('dsh.sessions.current')";
+  const hits = rust.split(readOnce).length - 1;
+  assert.equal(hits, 1, '宿主 localStorage 键是跨版本契约，只能在一处读，改了要一起改');
+  assert.match(rust, /JSON\.parse\(raw\)/, '读出来是 {"sessionId":…}，要解析');
+});
+

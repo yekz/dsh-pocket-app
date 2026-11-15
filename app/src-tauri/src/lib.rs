@@ -4276,13 +4276,26 @@ const INJECT_JS: &str = r#"
   var liveSig = '';
   var liveTimer = 0;
 
-  function pocketSessionId() {
+  /* 当前正在看的那条会话。四个来源按可靠性排（抽屉高亮与底栏计数都用它）：
+       ① 宿主自己标成当前行的那条（有标记时最可信，但它这一版没有）
+       ② 壳打开会话时写的 window.__pocketCurrentSession（走 eval，地址栏不会有 session=）
+          分屏时每格各写各的，所以它排在持久化来源之前
+       ③ 宿主持久化的 dsh.sessions.current —— 页面刷新后只剩这一条还在
+          （UiWorkspaceService 的 selection 存 localStorage，每次换主视图就写）
+       ④ 地址栏的 session=（从抽屉点别的电脑的会话时会带上）
+     只留这一处实现：抽屉与胶囊各写一份就会各错各的。 */
+  function pocketCurrentSession() {
     try {
-      var el = document.querySelector('[data-session-id][aria-current="true"],[data-session-id][aria-selected="true"],[data-session-id].active');
-      var id = el && el.getAttribute('data-session-id');
+      var marked = document.querySelector('[data-session-id][aria-current="true"],[data-session-id][aria-selected="true"],[data-session-id].active');
+      var id = marked && marked.getAttribute('data-session-id');
       if (id) return id;
     } catch (e) {}
     if (window.__pocketCurrentSession) return String(window.__pocketCurrentSession);
+    try {
+      var raw = window.localStorage ? localStorage.getItem('dsh.sessions.current') : '';
+      var saved = raw ? JSON.parse(raw) : null;
+      if (saved && saved.sessionId) return String(saved.sessionId);
+    } catch (e) {}
     try {
       var m = /[?&]session=([^&#]+)/.exec(location.search || '');
       if (m) return decodeURIComponent(m[1]);
@@ -4322,11 +4335,21 @@ const INJECT_JS: &str = r#"
     }
   }
 
+  // 认不出当前会话时只挂一个「—」：既不给上一个会话的旧数字，也不整颗消失。
+  // 消失和「真没有任务」长得一模一样，线上只能靠猜是哪一端断了。
+  function pocketLiveDash() {
+    if (!liveBox || liveSig === '?') return;
+    liveSig = '?';
+    liveBox.removeAttribute('hidden');
+    liveTodo.removeAttribute('hidden');
+    liveTodo.textContent = '—';
+    liveAgent.setAttribute('hidden', '');
+  }
+
   function pocketLiveTick() {
-    var sid = pocketSessionId();
+    var sid = pocketCurrentSession();
     if (!sid) {
-      // 还没定到会话（首屏 / 切会话的空档）：先收起胶囊，别显示上一个会话的数字
-      pocketLiveRender(null);
+      pocketLiveDash();
       return;
     }
     try {
@@ -4794,23 +4817,10 @@ const REMOTE_FACADE_JS: &str = r#"
     return row;
   }
 
-  // 当前正在看的那条会话，抽屉里给它一层底色。三个来源按可靠性排：
-  //   ① 壳打开会话时写的 window.__pocketCurrentSession（走 eval，地址栏不会有 session=）
-  //   ② 地址栏的 session=（从抽屉点别的电脑的会话时会带上）
-  //   ③ 宿主自己标成当前行的那条（用户直接在 DSH 侧栏里换会话）
+  // 当前正在看的那条会话：实现在底栏那段（pocketCurrentSession），这里只转发。
+  // 抽屉高亮与底栏计数认的必须是同一条，两份实现就会各错各的。
   function currentSessionId() {
-    // 宿主标出的当前行最可信（用户直接在 DSH 侧栏换会话时它会立刻变），
-    // 它没有标记时才用壳写的值，最后才看地址栏。
-    var marked = document.querySelector('[data-session-id][aria-current="true"],[data-session-id][aria-selected="true"],[data-session-id].active');
-    if (marked) return marked.getAttribute('data-session-id') || '';
-    if (window.__pocketCurrentSession) return String(window.__pocketCurrentSession);
-    var q = String(location.search || '').replace(/^\?/, '');
-    var parts = q ? q.split('&') : [];
-    for (var i = 0; i < parts.length; i++) {
-      var kv = parts[i].split('=');
-      if (kv[0] === 'session') return decodeURIComponent(kv.slice(1).join('=') || '');
-    }
-    return '';
+    return pocketCurrentSession();
   }
 
   // 会话用的模型：品牌图标 + 模型名。图标认不出就退回首字母色块——
@@ -5910,6 +5920,31 @@ mod tests {
         assert!(
             BAR_CSS.contains(r#"html[data-pocket-land="1"] #__pocket_bar .pbc"#),
             "横屏是左右两条竖栏，中间没有横条，胶囊必须藏掉"
+        );
+    }
+
+    /// 当前会话 id 只有一个实现，且必须认得出自带刷新也不丢的来源。
+    ///
+    /// 本版宿主（0.2.2-rc.3）的会话行没有 aria-current / aria-selected / .active，
+    /// 壳写进页面的 `__pocketCurrentSession` 在页面刷新后也没了——只靠这两条时，
+    /// 远程页刷新一次就认不出自己在看哪条会话，底栏胶囊整颗不出现。
+    #[test]
+    fn current_session_survives_a_reload() {
+        assert!(
+            INJECT_JS.contains("dsh.sessions.current"),
+            "要读宿主持久化的「当前会话」（UiWorkspaceService 的 selection 落在 localStorage）"
+        );
+        assert!(
+            INJECT_JS.contains("function pocketCurrentSession()"),
+            "取当前会话只能有一处实现，抽屉与胶囊各写一份就会各错各的"
+        );
+        assert!(
+            !INJECT_JS.contains("function pocketSessionId()"),
+            "胶囊不该再有第二份取会话逻辑，改成调 pocketCurrentSession()"
+        );
+        assert!(
+            INJECT_JS.contains("'—'"),
+            "认不出会话时胶囊要显示一个「—」：和「真没有任务」区分开，否则下一个人还是在盲猜"
         );
     }
 
