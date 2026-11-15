@@ -27,6 +27,8 @@ class NativeShell(
 ) : NativeShellSink.Listener {
 
   /** 所有原生层的容器。加进 decorView 后就在 WebView 之上。 */
+  private val mainHandler = android.os.Handler(android.os.Looper.getMainLooper())
+
   private val host = FrameLayout(activity)
 
   private val scrim = View(activity)
@@ -139,18 +141,45 @@ class NativeShell(
   }
 
   fun refreshSessions() {
+    val startedAt = System.currentTimeMillis()
     NativeShellBridge.submit("shell.sessions").whenComplete { raw, err ->
-      if (err != null || raw == null) return@whenComplete
-      val parsed = SessionParser.parseSessions(raw)
+      val text = raw ?: ""
+      val failure = when {
+        err != null -> err.message ?: err.javaClass.simpleName
+        text.isEmpty() -> "桥没有返回内容"
+        text.contains("\"error\"") -> reasonOf(text)
+        else -> ""
+      }
+      val parsed = if (failure.isEmpty()) SessionParser.parseSessions(text) else SessionSnapshot()
       activity.runOnUiThread {
+        sessionsNote = when {
+          failure.isNotEmpty() -> "读取失败：$failure"
+          parsed.servers.isEmpty() -> "这次没有取到会话（点 ↻ 重试）"
+          else -> ""
+        }
         snapshot = parsed
-        if (drawerOpen) drawer?.render(parsed)
+        if (drawerOpen) drawer?.render(snapshot)
         settings?.render()
       }
     }
+    // 五秒还没回来就把话说明白：抽屉里一直「正在读取会话…」等于不说。
+    // 真机上这段等待来自逐台机器的 HTTP 超时，不看着点会被当成卡死。
+    mainHandler.postDelayed({
+      if (sessionsNote.isEmpty() &&
+        snapshot.servers.isEmpty() &&
+        System.currentTimeMillis() - startedAt >= SESSIONS_SLOW_MS
+      ) {
+        sessionsNote = "读取还没回来（已 ${(System.currentTimeMillis() - startedAt) / 1000} 秒），点 ↻ 重试"
+        if (drawerOpen) drawer?.render(snapshot)
+      }
+    }, SESSIONS_SLOW_MS)
   }
 
   fun servers(): List<ServerInfo> = bootstrap.servers
+
+  /** 抽屉骨架行要说的话：空串表示正在读，非空就把原因写出来。 */
+  var sessionsNote: String = ""
+    private set
 
   fun saveServer(json: String, done: (String) -> Unit) {
     NativeShellBridge.submit("shell.saveServer", json).whenComplete { raw, err ->
@@ -304,6 +333,54 @@ class NativeShell(
     refreshSessions()
   }
 
+  /**
+   * 跟着手指走一小步。`dx` 是相对起点的水平位移（正的往右）。
+   *
+   * 关着时从 -宽度 起步，开着时从 0 起步；夹在 [-宽度, 0]，拖过头也不露空白。
+   * 全程不碰 `drawerOpen`：那要等松手吸附完才定型，否则中途松手会把状态写错。
+   */
+  fun dragBy(dx: Int) {
+    val panel = drawer ?: return
+    val width = Theme.drawerWidth(activity).toFloat()
+    val base = if (drawerOpen) 0f else -width
+    val px = (base + dx).coerceIn(-width, 0f)
+    panel.animate().cancel()
+    scrim.animate().cancel()
+    panel.visibility = View.VISIBLE
+    scrim.visibility = View.VISIBLE
+    panel.translationX = px
+    scrim.alpha = (px + width) / width
+  }
+
+  /** 松手吸附。open 为真就展开（并拉一次会话），否则收回。 */
+  fun settle(open: Boolean) {
+    val panel = drawer ?: return
+    val width = Theme.drawerWidth(activity).toFloat()
+    if (open) {
+      if (!drawerOpen) {
+        drawerOpen = true
+        panel.visibility = View.VISIBLE
+        scrim.visibility = View.VISIBLE
+        panel.render(snapshot)
+        refreshSessions()
+      }
+      panel.animate().translationX(0f).setDuration(ANIM_MS).start()
+      scrim.animate().alpha(1f).setDuration(ANIM_MS).start()
+      return
+    }
+    if (drawerOpen) {
+      closeDrawer()
+      return
+    }
+    // 没开成：滑回原处，别停在半开。
+    panel.animate().translationX(-width).setDuration(ANIM_MS)
+      .withEndAction { if (!drawerOpen) panel.visibility = View.GONE }
+      .start()
+    scrim.animate().alpha(0f).setDuration(ANIM_MS)
+      .withEndAction { if (!drawerOpen) scrim.visibility = View.GONE }
+      .start()
+  }
+
   fun closeDrawer() {
     if (!drawerOpen) return
     val panel = drawer ?: return
@@ -393,5 +470,7 @@ class NativeShell(
 
   private companion object {
     const val ANIM_MS = 180L
+    /** 会话读取多久没回来就直说，别让抽屉一直挂着「正在读取会话…」。 */
+    const val SESSIONS_SLOW_MS = 5000L
   }
 }

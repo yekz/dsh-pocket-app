@@ -5411,6 +5411,14 @@ const REMOTE_FACADE_JS: &str = r#"
     }
     touch = { startX: t.clientX, startY: t.clientY, dx: 0, dy: 0, lock: '' };
   }, { passive: false, capture: true });
+  // 安卓原生壳：抽屉是原生 View，页面里那份已经藏起来了。手指位移要交给原生层，
+  // 否则「贴指」只能贴那个看不见的 div。PocketUI.drawerDrag 由 MainActivity 提供。
+  function nativeDrag() {
+    try {
+      if (window.PocketUI && typeof window.PocketUI.drawerDrag === 'function') return window.PocketUI;
+    } catch (e) {}
+    return null;
+  }
   document.addEventListener('touchmove', function (ev) {
     if (!touch || ev.touches.length !== 1) return;
     var t = ev.touches[0];
@@ -5422,6 +5430,16 @@ const REMOTE_FACADE_JS: &str = r#"
       touch.lock = Math.abs(dx) > Math.abs(dy) * 1.5 ? 'x' : 'y';
     }
     if (touch.lock !== 'x') return;
+    // 原生壳这条路上只听「往右拉」：收起由原生抽屉自己接（它盖着屏幕，
+    // 页面根本收不到那段触摸），这里再判一次只会两头打架。
+    var nat = nativeDrag();
+    if (nat) {
+      if (dx <= 0) return;
+      ev.preventDefault();
+      nat.drawerDrag(Math.round(dx));
+      touch.dragged = true;
+      return;
+    }
     if (!isOpen && dx <= 0) return;
     if (isOpen && dx >= 0) return;
     ev.preventDefault();
@@ -5438,6 +5456,12 @@ const REMOTE_FACADE_JS: &str = r#"
     var t = touch;
     touch = null;
     if (t.lock !== 'x') return;
+    var nat = nativeDrag();
+    if (nat) {
+      // 过了一半就开，否则回弹：和原生抽屉自己的吸附阈值一致。
+      nat.drawerSettle(!!t.dragged && t.dx > window.innerWidth * 0.2);
+      return;
+    }
     // 先清掉内联 transform 交还 CSS：下面的 open/close 改类后由 .2s 过渡吸附，
     // 拖动期写的 translateX 若不先清，会一直盖住终态。
     if (t.dragged) clearDrag();
@@ -5447,7 +5471,12 @@ const REMOTE_FACADE_JS: &str = r#"
       closeDrawer();
     }
   }, { capture: true });
-  document.addEventListener('touchcancel', function () { touch = null; clearDrag(); }, { capture: true });
+  document.addEventListener('touchcancel', function () {
+    touch = null;
+    var nat = nativeDrag();
+    if (nat) { nat.drawerSettle(false); return; }
+    clearDrag();
+  }, { capture: true });
 
   // 真机排查用：壳侧 tap 不到这些闭包，留在页面上才能一眼看出「手势到底进来没有」。
   window.__pocketDrawer = {

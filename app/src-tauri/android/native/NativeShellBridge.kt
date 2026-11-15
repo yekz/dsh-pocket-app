@@ -21,8 +21,16 @@ object NativeShellBridge {
   @JvmStatic
   private external fun call(method: String, paramsJson: String): String
 
-  /** 单线程足够：请求本来就该串行，多线程只会把同一台电脑探三遍。 */
-  private val worker = Executors.newSingleThreadExecutor { r ->
+  /**
+   * 一次调用一个线程，不排队。
+   *
+   * 起先这里是单线程：请求「本来就该串行」，还能避免同一台电脑被探三遍。
+   * 真机上这条路会死人——一条 `connect` 卡在不可达的上游时，后面所有调用
+   * （抽屉的 sessions、设置页保存、点头打开会话）全排在它后面，界面表现是
+   * 「抽屉永远空着 / 点了没反应」，而卡住的其实只是一个请求。
+   * Rust 侧状态本来就有锁，并发调用安全；重复探测的代价远小于整条桥堵死。
+   */
+  private val worker = Executors.newCachedThreadPool { r ->
     Thread(r, "native-shell-bridge").apply { isDaemon = true }
   }
 

@@ -420,6 +420,26 @@ class MainActivity : TauriActivity() {
         edgeStrip?.visibility = if (s.isDrawerOpen()) View.GONE else View.VISIBLE
       }
     }
+
+    /**
+     * 页面跟着手指实时报位移：抽屉是原生 View，页面自己那份 transform 推不动它。
+     * 每帧一次 JS→Java 调用，比在页面里写 style 还便宜。
+     */
+    @JavascriptInterface
+    fun drawerDrag(dx: Int) {
+      runOnUiThread { shell?.dragBy(dx) }
+    }
+
+    /** 松手：过阈值就展开，否则回弹。 */
+    @JavascriptInterface
+    fun drawerSettle(open: Boolean) {
+      runOnUiThread {
+        val s = shell ?: return@runOnUiThread
+        s.settle(open)
+        drawerOpen = s.isDrawerOpen()
+        edgeStrip?.visibility = if (drawerOpen) View.GONE else View.VISIBLE
+      }
+    }
   }
 
   /** 深度优先找第一个 WebView（Tauri 的 RustWebView 继承自 android.webkit.WebView）。 */

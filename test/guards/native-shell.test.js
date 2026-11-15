@@ -131,3 +131,16 @@ test('地址簿字段与抽屉层级只有一份清单', () => {
     '抽屉层级要有一份清单（机器 → 工作区 → 会话）',
   );
 });
+
+test('数据桥不排队：一条卡住的请求不挡住后面的所有调用', () => {
+  const bridge = read(`${NATIVE_DIR}/NativeShellBridge.kt`);
+  // 单线程执行器曾经让真机表现成「抽屉永远空着、点了没反应」：
+  // 一条连不上上游的 connect 卡住，抽屉的 sessions 就排它后面。
+  assert.match(bridge, /Executors\.newCachedThreadPool/, '桥要用并发执行器');
+  assert.doesNotMatch(bridge, /newSingleThreadExecutor/, '桥不能再退回单线程');
+
+  const drawer = read(`${NATIVE_DIR}/DrawerView.kt`);
+  // 地址簿里有机器、会话还没拉回来时，不能写「还没有添加电脑」——那是假消息。
+  assert.match(drawer, /pendingServer\(/, '空快照时要画机器骨架行');
+  assert.match(drawer, /正在读取会话/, '骨架行要说明在等什么');
+});

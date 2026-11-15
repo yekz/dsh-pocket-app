@@ -63,8 +63,11 @@ pub enum Method {
     OpenExternal,
     /// 取一次更新清单，取不到回 `{"info": null}`。
     CheckUpdate,
-    /// 改某台电脑插件里的任务通知开关。参数 `{"id": "...", "on": true}`。
+    /// 改「那台电脑插件」里的任务通知开关。参数 `{"id": "...", "on": true}`。
     NotifySet,
+    /// 手机现在有没有 Wi-Fi。参数 `{"capable": true}`。没有就别去试内网线，
+    /// 每条内网线都要等满超时，抽屉会一直转圈。
+    SetLanCapable,
 }
 
 pub fn route(method: &str) -> Option<Method> {
@@ -78,6 +81,7 @@ pub fn route(method: &str) -> Option<Method> {
         "shell.openExternal" => Some(Method::OpenExternal),
         "shell.checkUpdate" => Some(Method::CheckUpdate),
         "shell.notifySet" => Some(Method::NotifySet),
+        "shell.setLanCapable" => Some(Method::SetLanCapable),
         _ => None,
     }
 }
@@ -242,6 +246,22 @@ pub fn dispatch(method: &str, params: &str) -> String {
                 Ok(enabled) => json!({ "notify": enabled }).to_string(),
                 Err(e) => json!({ "error": e }).to_string(),
             }
+        }
+        Method::SetLanCapable => {
+            // 手机切到蜂窝后还去试每条内网线的话，每台机器都要等满超时，
+            // 抽屉里就是「正在读取会话…」一直不结束。这里把网络类型告诉后端。
+            let capable = serde_json::from_str::<Value>(params)
+                .ok()
+                .and_then(|v| v.get("capable").and_then(|x| x.as_bool()))
+                .unwrap_or(true);
+            let mut st = ctx.shared.lock().unwrap();
+            let changed = st.lan_capable != capable;
+            st.lan_capable = capable;
+            if changed {
+                st.lan_capable_at = Some(std::time::Instant::now());
+                st.lan_fail_streak = 0;
+            }
+            json!({ "capable": capable }).to_string()
         }
     }
 }

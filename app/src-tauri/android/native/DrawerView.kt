@@ -121,7 +121,19 @@ class DrawerView(activity: Activity, private val shell: NativeShell) : FrameLayo
 
     val p = Theme.palette(context)
     if (snapshot.servers.isEmpty()) {
-      list.addView(note("还没有添加电脑", p), wrap())
+      // 会话快照还没回来（Rust 正在逐台拉），但地址簿里已经有机器了。
+      // 这时写「还没有添加电脑」是假消息：用户明明刚在设置页看到两台。
+      val machines = shell.servers()
+      if (machines.isEmpty()) {
+        list.addView(note("还没有添加电脑", p), wrap())
+        return
+      }
+      machines.forEachIndexed { index, machine ->
+        if (index > 0) {
+          list.addView(separator(p.line), LinearLayout.LayoutParams(ViewGroup.LayoutParams.MATCH_PARENT, dp(1f)))
+        }
+        list.addView(pendingServer(machine.name.ifBlank { machine.id }, p))
+      }
       return
     }
 
@@ -314,6 +326,11 @@ class DrawerView(activity: Activity, private val shell: NativeShell) : FrameLayo
    */
   private fun signature(snapshot: SessionSnapshot): String {
     val sb = StringBuilder()
+    // 空快照时画的是地址簿里的机器名：名字变了也要重画，否则一直停在旧骨架里。
+    if (snapshot.servers.isEmpty()) {
+      for (machine in shell.servers()) sb.append('~').append(machine.id).append(machine.name)
+      return sb.toString()
+    }
     for (server in snapshot.servers) {
       sb.append('|').append(server.id).append(server.online).append(server.name).append(server.error)
       for (ws in server.workspaces) {
@@ -442,6 +459,19 @@ class DrawerView(activity: Activity, private val shell: NativeShell) : FrameLayo
 
   private fun separator(color: Int): View =
     View(context).apply { setBackgroundDrawable(Theme.rounded(color)) }
+
+  /** 机器已收录、会话还没拉回来时占的那一行。 */
+  private fun pendingServer(name: String, p: Theme.Palette): View =
+    LinearLayout(context).apply {
+      orientation = LinearLayout.VERTICAL
+      setPadding(dp(10f), dp(10f), dp(10f), dp(10f))
+      addView(Theme.text(context, 13.5f, p.ink, bold = true).apply { text = name })
+      addView(Theme.text(context, 12.5f, p.faint).apply {
+        // 正在读就写正在读；读失败/超时就把原因写出来，别让人对着同一句话等。
+        text = shell.sessionsNote.ifBlank { "正在读取会话…" }
+        setPadding(0, dp(3f), 0, 0)
+      })
+    }
 
   private fun note(message: String, p: Theme.Palette): TextView =
     Theme.text(context, 12.5f, p.faint).apply {
