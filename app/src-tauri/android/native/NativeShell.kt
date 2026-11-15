@@ -1,7 +1,11 @@
 package com.yekz.dshpocket.native
 
 import android.app.Activity
+import android.content.Context
 import android.graphics.Color
+import android.net.ConnectivityManager
+import android.net.Network
+import android.net.NetworkCapabilities
 import android.view.Gravity
 import android.view.View
 import android.view.ViewGroup
@@ -53,6 +57,29 @@ class NativeShell(
   var bootstrap: Bootstrap = Bootstrap()
     private set
 
+  /**
+   * 把「现在是不是 Wi-Fi」告诉 Rust。
+   *
+   * 手机在蜂窝上时，每条内网线注定连不通，却要等满超时才算完；不告诉后端，
+   * 抽屉就会一直停在「正在读取会话…」。网络一切换就重报一次。
+   */
+  fun syncLanCapable() {
+    val capable = lanCapableNow()
+    NativeShellBridge.submit("shell.setLanCapable", JSONObject().put("capable", capable).toString())
+  }
+
+  /** 现在是不是 Wi-Fi/有线。读不到网络就按「没有内网」处理：宁可多试一次公网。 */
+  fun lanCapableNow(): Boolean {
+    val cm = activity.getSystemService(Context.CONNECTIVITY_SERVICE) as? ConnectivityManager ?: return false
+    val network = cm.activeNetwork ?: return false
+    val caps = cm.getNetworkCapabilities(network) ?: return false
+    return caps.hasTransport(NetworkCapabilities.TRANSPORT_WIFI) ||
+      caps.hasTransport(NetworkCapabilities.TRANSPORT_ETHERNET)
+  }
+
+  /** 只在 mount 期间注册；卸载要注销，否则 Activity 泄漏。 */
+  private var networkCallback: ConnectivityManager.NetworkCallback? = null
+
   fun mount() {
     if (host.parent != null) return
     host.setBackgroundColor(Color.TRANSPARENT)
@@ -98,12 +125,43 @@ class NativeShell(
     )
 
     NativeShellSink.add(this)
+    // 先报网络类型再拉数据：手机上走蜂窝时，内网那条线注定白等一个超时。
+    syncLanCapable()
+    registerNetworkWatch()
     refreshBootstrap()
+    refreshStatus()
   }
 
   fun unmount() {
     NativeShellSink.remove(this)
+    unregisterNetworkWatch()
     (host.parent as? ViewGroup)?.removeView(host)
+  }
+
+  private fun registerNetworkWatch() {
+    if (networkCallback != null) return
+    val cm = activity.getSystemService(Context.CONNECTIVITY_SERVICE) as? ConnectivityManager ?: return
+    val cb = object : ConnectivityManager.NetworkCallback() {
+      override fun onAvailable(network: Network) = syncLanCapable()
+      override fun onLost(network: Network) = syncLanCapable()
+      override fun onCapabilitiesChanged(network: Network, caps: NetworkCapabilities) = syncLanCapable()
+    }
+    try {
+      cm.registerDefaultNetworkCallback(cb)
+      networkCallback = cb
+    } catch (e: Throwable) {
+      // 没权限或系统太老：退化成「开抽屉时再报一次」。
+    }
+  }
+
+  private fun unregisterNetworkWatch() {
+    val cb = networkCallback ?: return
+    networkCallback = null
+    val cm = activity.getSystemService(Context.CONNECTIVITY_SERVICE) as? ConnectivityManager ?: return
+    try {
+      cm.unregisterNetworkCallback(cb)
+    } catch (e: Throwable) {
+    }
   }
 
   fun attachWebView(view: WebView) {

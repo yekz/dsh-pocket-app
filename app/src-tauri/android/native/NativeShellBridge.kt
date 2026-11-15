@@ -1,5 +1,6 @@
 package com.yekz.dshpocket.native
 
+import java.util.Collections
 import java.util.concurrent.CompletableFuture
 import java.util.concurrent.Executors
 
@@ -34,8 +35,35 @@ object NativeShellBridge {
     Thread(r, "native-shell-bridge").apply { isDaemon = true }
   }
 
+  /**
+   * 最近几次桥调用的形状：方法、耗时、返回的前一小段。
+   *
+   * 真机上「点了没反应」光靠猜没用，也没有 adb：把这条记录挂在设置页最下面，
+   * 截一张图就能看出到底是没调用到、超时了，还是返回了 error。
+   */
+  private val recent = Collections.synchronizedList(ArrayList<String>())
+
+  fun recentCalls(): List<String> = synchronized(recent) { ArrayList(recent) }
+
+  private fun record(method: String, startedAt: Long, result: String) {
+    val head = result.replace('\n', ' ').trim().take(120)
+    synchronized(recent) {
+      recent.add("$method · ${System.currentTimeMillis() - startedAt}ms · $head")
+      while (recent.size > 6) recent.removeAt(0)
+    }
+  }
+
   fun submit(method: String, paramsJson: String = "{}"): CompletableFuture<String> =
-    CompletableFuture.supplyAsync({ call(method, paramsJson) }, worker)
+    CompletableFuture.supplyAsync({
+      val startedAt = System.currentTimeMillis()
+      val out = try {
+        call(method, paramsJson)
+      } catch (e: Throwable) {
+        "{\"error\":\"bridge: " + (e.message ?: e.javaClass.simpleName) + "\"}"
+      }
+      record(method, startedAt, out)
+      out
+    }, worker)
 
   fun callSync(method: String, paramsJson: String = "{}"): String =
     try {

@@ -34,6 +34,9 @@ class SettingsView(
   /** 顶栏、卡片区、底栏各只建一次，[render] 不动它们本身。 */
   private val header = FrameLayout(activity)
   private val cardsBox = LinearLayout(activity)
+
+  /** 设置页最下面的桥诊断区（见 renderDiag）。 */
+  private val diagBox = LinearLayout(activity)
   private val footer = LinearLayout(activity)
 
   /** 底栏右侧的当前值：跟着数据变，所以提出来单独改文本。 */
@@ -106,6 +109,10 @@ class SettingsView(
       cardsBox,
       LinearLayout.LayoutParams(ViewGroup.LayoutParams.MATCH_PARENT, ViewGroup.LayoutParams.WRAP_CONTENT),
     )
+    content.addView(
+      diagBox.apply { orientation = LinearLayout.VERTICAL },
+      LinearLayout.LayoutParams(ViewGroup.LayoutParams.MATCH_PARENT, ViewGroup.LayoutParams.WRAP_CONTENT),
+    )
     scroller.addView(
       content,
       FrameLayout.LayoutParams(ViewGroup.LayoutParams.MATCH_PARENT, ViewGroup.LayoutParams.WRAP_CONTENT),
@@ -172,6 +179,7 @@ class SettingsView(
   fun render() {
     renderCards()
     renderFooter()
+    renderDiag()
   }
 
   // ---- 卡片区 ----
@@ -319,6 +327,31 @@ class SettingsView(
   }
 
   // ---- 底栏 ----
+
+  /**
+   * 最下面这块是给排障看的：桥到底有没有被调用、花了多久、返回了什么。
+   *
+   * 真机没有 adb、也不能连 logcat 的时候，这一块就是唯一的证据，
+   * 别删；等这一轮问题定案再考虑收进设置页的二级页。
+   */
+  private fun renderDiag() {
+    diagBox.removeAllViews()
+    val p = Theme.palette(activity)
+    val calls = NativeShellBridge.recentCalls()
+    val lines = ArrayList<String>()
+    lines.add("网络：" + (if (shell.lanCapableNow()) "Wi-Fi/有线" else "蜂窝"))
+    lines.add("会话：" + (shell.sessionsNote.ifBlank { "—" }))
+    if (calls.isEmpty()) lines.add("桥：还没有调用记录")
+    for (call in calls) lines.add(call)
+    for (line in lines) {
+      diagBox.addView(
+        Theme.text(activity, 11f, p.faint).apply {
+          text = line
+          setPadding(Theme.dp(activity, 2f), Theme.dp(activity, 1f), Theme.dp(activity, 2f), Theme.dp(activity, 1f))
+        },
+      )
+    }
+  }
 
   private fun renderFooter() {
     val version = shell.bootstrap.version

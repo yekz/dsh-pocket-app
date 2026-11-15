@@ -14,6 +14,7 @@
 //! 方法名与返回结构见 `docs/方案/2026-11-15-安卓原生化壳.md` §3。
 
 use std::collections::HashMap;
+use std::sync::atomic::{AtomicU64, Ordering};
 use std::sync::OnceLock;
 
 use serde::Serialize;
@@ -165,13 +166,34 @@ pub fn dispatch(method: &str, params: &str) -> String {
             bootstrap_payload(&servers, &version, &crate::app_platform(), &settings).to_string()
         }
         Method::Status => {
+            // 只回缓存，不许在这里探网：原生那次调用是同步的，探一台就要几百毫秒，
+            // 两台加起来界面就停在「探测中」。真要新的就让后台去探，探完会推事件。
             let (servers, statuses) = {
                 let st = ctx.shared.lock().unwrap_or_else(|e| e.into_inner());
                 (st.servers.clone(), st.status.clone())
             };
-            status_payload(&servers, &statuses).to_string()
+            let payload = status_payload(&servers, &statuses).to_string();
+            spawn_throttled(&STATUS_PROBE_AT, 1200, {
+                let app = ctx.app.clone();
+                let shared = ctx.shared.clone();
+                move || crate::probe_every_server(&app, &shared)
+            });
+            payload
         }
-        Method::Sessions => crate::collect_sessions(&ctx.shared).to_string(),
+        Method::Sessions => {
+            // 同上：`collect_sessions` 会逐台机器发 HTTP。放进 JNI 里同步跑，
+            // 抽屉就永远停着「正在读取会话…」。回上一份快照，后台重算完再推。
+            let cached = {
+                let st = ctx.shared.lock().unwrap_or_else(|e| e.into_inner());
+                st.sessions_snapshot.clone()
+            };
+            spawn_throttled(&SESSIONS_AT, 800, {
+                let app = ctx.app.clone();
+                let shared = ctx.shared.clone();
+                move || crate::recompute_sessions(&app, &shared)
+            });
+            cached.to_string()
+        }
         Method::SaveServer => {
             let parsed: Result<crate::Server, _> = serde_json::from_str(params);
             match parsed {
@@ -264,6 +286,24 @@ pub fn dispatch(method: &str, params: &str) -> String {
             json!({ "capable": capable }).to_string()
         }
     }
+}
+
+/// 上一次后台刷新是什么时候（毫秒时间戳）。连点刷新不该把每台机器探三遍。
+static STATUS_PROBE_AT: AtomicU64 = AtomicU64::new(0);
+static SESSIONS_AT: AtomicU64 = AtomicU64::new(0);
+
+/// 距上次不足 `every_ms` 就跳过，否则在后台线程跑一次。
+fn spawn_throttled(slot: &AtomicU64, every_ms: u64, job: impl FnOnce() + Send + 'static) {
+    let now = std::time::SystemTime::now()
+        .duration_since(std::time::UNIX_EPOCH)
+        .map(|d| d.as_millis() as u64)
+        .unwrap_or(0);
+    let last = slot.load(Ordering::Relaxed);
+    if now.saturating_sub(last) < every_ms {
+        return;
+    }
+    slot.store(now, Ordering::Relaxed);
+    std::thread::spawn(job);
 }
 
 /// 从参数 JSON 里取一个字符串字段，取不到回空串（不 panic、不 unwrap）。

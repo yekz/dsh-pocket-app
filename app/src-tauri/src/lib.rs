@@ -3694,6 +3694,38 @@ fn probe_now(app: AppHandle, state: tauri::State<Shared>, id: String) -> Result<
     Ok(ls)
 }
 
+/// 后台把每台机器重新探一遍，写回状态再推给页面/原生壳。
+///
+/// 抽出来是给 JNI 用的：原生壳点「刷新」时不能同步探（探一台就要几百毫秒到几秒，
+/// 原生那次调用会把 Kotlin 的线程占住，界面就成了「探测中」一直不动）。
+pub(crate) fn probe_every_server(app: &AppHandle, shared: &Shared) {
+    let servers = {
+        let st = shared.lock().unwrap();
+        st.servers.clone()
+    };
+    let lan_capable = lan_capable_now(&shared.lock().unwrap());
+    let probed: Vec<(String, LineStatus)> = std::thread::scope(|scope| {
+        let handles: Vec<_> = servers
+            .iter()
+            .map(|s| {
+                let s = s.clone();
+                scope.spawn(move || {
+                    let st = LineStatus::probe_server(&s, lan_capable);
+                    (s.id, st)
+                })
+            })
+            .collect();
+        handles.into_iter().filter_map(|h| h.join().ok()).collect()
+    });
+    {
+        let mut st = shared.lock().unwrap();
+        for (id, ls) in probed {
+            st.status.insert(id, ls);
+        }
+    }
+    emit_status_if_changed(app, shared);
+}
+
 #[tauri::command]
 fn connect(app: AppHandle, state: tauri::State<Shared>, id: String, channel: Option<String>, desktop_layout: Option<bool>) -> Result<String, String> {
     connect_to(&app, state.inner().clone(), &id, channel, desktop_layout.unwrap_or(false))
