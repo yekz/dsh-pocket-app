@@ -717,10 +717,13 @@ const busy = http.createServer((req, res) => {
   }
 
   // 手机 / 桌面判「这个地址是不是一台中转」的两步探活（见 MOBILE_HEALTH_PATHS 的注释）。
-  // 只在不是设备地址时本地应答：设备地址上的同名路径要交给那台电脑。
+  // 只在**没有指名实例**、且 Host 不是设备地址时本地应答：指名了 `X-Dsh-Instance` 就是
+  // 手机在检查「那台电脑通不通」，必须交给那台电脑答——本地顶一句「我是中转」会让手机
+  // 把在线的主机判成离线（表现：「设备连接 连接失败」「没能保存：这台电脑没有连上中转」）。
   const probePath = (req.url ?? '/').split('?')[0];
   if ((req.method === 'GET' || req.method === 'HEAD')
     && MOBILE_HEALTH_PATHS.has(probePath)
+    && String(req.headers['x-dsh-instance'] ?? '').trim() === ''
     && !isDeviceHost(req.headers.host)) {
     const payload = probePath === '/healthz'
       ? { ok: true, service: 'dsh-pocket-relay', uptimeSec: Math.round(process.uptime()), tunnels: tunnels.size }

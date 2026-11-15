@@ -233,4 +233,12 @@ test('中转自己答两步探活；设备地址上的同名路径仍交给那�
   // 设备地址上的同名路径不能被中转截胡：手机对某台电脑的探活走的就是设备地址
   const viaDevice = await request(relay.busyPort, { path: '/healthz', headers: { host: deviceHost } });
   assert.equal(viaDevice.body, 'mobile-upstream');
+
+  // 点名了实例的探活同样要交给那台电脑：手机据此判「电脑在不在线」，
+  // 中转顶一句「我是中转」会让在线的主机被当成离线
+  const viaInstance = await request(relay.busyPort, {
+    path: '/api/mobile/v1/health',
+    headers: { 'x-dsh-instance': 'mobile-instance' },
+  });
+  assert.equal(viaInstance.body, 'mobile-upstream');
 });
