@@ -66,6 +66,11 @@ const MAX_TUNNEL_BUFFERED_BYTES = 16 * 1024 * 1024;
 const MAX_HTTP_PENDING_BYTES = 8 * 1024 * 1024;
 const MAX_CONCURRENT_STREAMS = 64;
 const CONTROL_PATH = '/_relay/connect';
+// dsh-mobile-plugin 把隧道地址写死成 `<relayUrl>/tunnel`（该插件 lib/relay/core.js），
+// 而本中转的控制口在 `/_relay/connect`。两个路径都收：控制口上直接认，
+// 业务口上把 `/tunnel` 的 upgrade 也当控制连接接管（线上 nginx 未给该路径转发时用它）。
+const MOBILE_TUNNEL_PATH = '/tunnel';
+const TUNNEL_PATHS = new Set([CONTROL_PATH, MOBILE_TUNNEL_PATH]);
 const REGISTER_TIMEOUT_MS = 10_000;
 const MAX_FAILED_REGISTRATIONS_PER_MIN = 5;
 
@@ -330,10 +335,23 @@ function isSafePath(path) {
   return !/[\r\n\0 ]/.test(path);
 }
 
-/** 按 Host 找到该服务的隧道；只有一条隧道时不看 Host（常见单机部署）。 */
-function pickTunnel(hostHeader) {
+/**
+ * 按请求头选隧道。
+ * ① `X-Dsh-Instance`（dsh-mobile-plugin 走中转时每个请求都带，值取自配对回包的
+ *    instanceId）→ 精确命中那台机器；指名了却不在线时**不退回**其它隧道，
+ *    猜错就是串台，宁可 503 让手机重连。头里只有"已注册隧道的 instanceId"能命中，
+ *    所以它只在本中转的隧道集合里选路，不构成新入口（设备访问仍要宿主侧凭据）。
+ * ② 设备自己的子域：`<slug>.dsh-pocket.chonghuo.vip` → 精确命中那台机器
+ * ③ 主域名：只有一条隧道在线时直接用它（兼容单设备的老地址/二维码）
+ * ④ 注册时自带 hostname 的按 hostname 兜底
+ */
+function pickTunnel(hostHeader, instanceHeader) {
+  const wanted = typeof instanceHeader === 'string' ? instanceHeader.trim() : '';
+  if (wanted !== '') {
+    const hit = tunnels.get(wanted);
+    return hit && hit.alive ? hit : null;
+  }
   const host = String(hostHeader ?? '').toLowerCase().replace(/:\d+$/, '');
-  // ① 设备自己的子域：<slug>.dsh-pocket.chonghuo.vip → 精确命中那台机器
   if (host.endsWith(DEVICE_SUFFIX)) {
     const slug = host.slice(0, -DEVICE_SUFFIX.length);
     if (slug && !slug.includes('.')) {
@@ -341,7 +359,6 @@ function pickTunnel(hostHeader) {
     }
     return null;
   }
-  // ② 主域名：只有一台在线时直接用它（兼容单设备的老地址/二维码）
   if (tunnels.size === 1) return [...tunnels.values()][0];
   for (const t of tunnels.values()) {
     if (t.hostname && t.hostname === host) return t;
@@ -394,7 +411,7 @@ const wss = new WebSocketServer({ noServer: true, maxPayload: MAX_FRAME_BYTES })
 
 control.on('upgrade', (req, socket, head) => {
   const path = (req.url ?? '').split('?')[0];
-  if (path !== CONTROL_PATH) {
+  if (!TUNNEL_PATHS.has(path)) {
     socket.write('HTTP/1.1 404 Not Found\r\n\r\n');
     socket.destroy();
     return;
@@ -473,7 +490,9 @@ function onTunnelSocket(ws, ip) {
       }
       tunnels.set(instanceId, tunnel);
       clearTimeout(registerTimer);
-      tunnel.sendJson(TYPE.REGISTERED, 0, { publicUrl, instanceId, slug });
+      // `mirror:false` 是 dsh-mobile-plugin 读的开关：它据此认定中转不存镜像，
+      // 于是只推摘要、不推离线镜像帧（那类帧我们收到只会当未知帧丢掉）。
+      tunnel.sendJson(TYPE.REGISTERED, 0, { publicUrl, instanceId, slug, mirror: false });
       log('tunnel registered:', instanceId, tunnel.name, 'from', ip, '→', publicUrl);
       return;
     }
@@ -510,6 +529,10 @@ function onTunnelSocket(ws, ip) {
         return;
       case TYPE.WS_ERROR:
         onWsError(tunnel, id, payload);
+        return;
+      case TYPE.REVOKE_ALL:
+        // 授权名单在宿主侧，中转没有可撤的设备：回一条空回执，免得它等满 10 秒报超时。
+        tunnel.sendJson(TYPE.REVOKE_ALL_ACK, id, { ok: true, revoked: 0 });
         return;
       default:
         warn('unknown frame type from tunnel:', type);
@@ -662,12 +685,15 @@ const busy = http.createServer((req, res) => {
     return;
   }
 
-  const tunnel = pickTunnel(req.headers.host);
+  const tunnel = pickTunnel(req.headers.host, req.headers['x-dsh-instance']);
   if (!tunnel || !tunnel.alive) {
+    const wanted = String(req.headers['x-dsh-instance'] ?? '').trim();
     res.writeHead(503, { 'content-type': 'text/plain; charset=utf-8', 'retry-after': '5' });
-    res.end(tunnels.size > 1
-      ? `多台设备同时在线，请用各自的中转地址访问 | multiple devices online, use the device URL\n${multiDeviceHint()}\n`
-      : 'dsh-pocket 未连接（手机端请确认电脑上的公网访问已开启） | no device is connected\n');
+    res.end(wanted !== ''
+      ? `指定的实例未连接：${wanted} | instance not connected\n`
+      : (tunnels.size > 1
+        ? `多台设备同时在线，请用各自的中转地址访问 | multiple devices online, use the device URL\n${multiDeviceHint()}\n`
+        : 'dsh-pocket 未连接（手机端请确认电脑上的公网访问已开启） | no device is connected\n'));
     return;
   }
   if (tunnel.streams.size >= MAX_CONCURRENT_STREAMS) {
@@ -755,7 +781,24 @@ const busy = http.createServer((req, res) => {
 const wsBusy = new WebSocketServer({ noServer: true, maxPayload: MAX_FRAME_BYTES });
 
 busy.on('upgrade', (req, socket, head) => {
-  const tunnel = pickTunnel(req.headers.host);
+  // dsh-mobile-plugin 把隧道地址写死成 `<relayUrl>/tunnel`。线上 nginx 只给
+  // `/_relay/connect` 单开了到控制口的路，其余路径都落到业务口 —— 所以在业务口也认
+  // 这个路径，把这条连接直接当「控制连接」接管。注册仍要 RELAY_SECRET、并走同一套
+  // 按 IP 的注册限流，与从控制口进来的完全等价（两个端口都只在 127.0.0.1 上，
+  // 公网侧都经过同一个 TLS 监听与同一份密钥），不需要改 nginx。
+  const upgradePath = (req.url ?? '').split('?')[0];
+  if (upgradePath === MOBILE_TUNNEL_PATH) {
+    const ip = clientIpOf(req);
+    if (!registrationAllowed(ip)) {
+      warn('registration rate-limited for', ip);
+      socket.write('HTTP/1.1 429 Too Many Requests\r\n\r\n');
+      socket.destroy();
+      return;
+    }
+    wss.handleUpgrade(req, socket, head, (ws) => onTunnelSocket(ws, ip));
+    return;
+  }
+  const tunnel = pickTunnel(req.headers.host, req.headers['x-dsh-instance']);
   if (!tunnel || !tunnel.alive) {
     socket.write('HTTP/1.1 503 Service Unavailable\r\n\r\n');
     socket.destroy();
