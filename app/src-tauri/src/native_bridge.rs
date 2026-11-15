@@ -48,6 +48,7 @@ pub const DRAWER_LEVELS: [&str; 3] = ["server", "workspace", "session"];
 /// 桥方法。字符串到方法的映射单独抽出来，桌面上就能测，不用真机。
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
 pub enum Method {
+    Log,
     /// 首屏：平台、版本、地址簿、设置。
     Bootstrap,
     /// 每台电脑的线路状态（顶栏那两行延迟）。
@@ -83,6 +84,7 @@ pub fn route(method: &str) -> Option<Method> {
         "shell.checkUpdate" => Some(Method::CheckUpdate),
         "shell.notifySet" => Some(Method::NotifySet),
         "shell.setLanCapable" => Some(Method::SetLanCapable),
+        "shell.log" => Some(Method::Log),
         _ => None,
     }
 }
@@ -163,6 +165,31 @@ fn live_servers(ctx: &Ctx) -> Vec<crate::Server> {
 /// 同步分发。返回 JSON 字符串；任何失败都退化成 `{"error": "..."}`，
 /// 让 Kotlin 侧能显示原因，而不是拿一个空串猜。
 pub fn dispatch(method: &str, params: &str) -> String {
+    let started = std::time::Instant::now();
+    crate::native_log::log(format!("→ {method} {}", clip(params, 120)));
+    let out = dispatch_inner(method, params);
+    crate::native_log::log(format!(
+        "← {method} {}ms {}",
+        started.elapsed().as_millis(),
+        clip(&out, 160)
+    ));
+    out
+}
+
+/// 取前 `max` 个字符，日志里不需要整份 JSON（会话快照能有几十 KB）。
+fn clip(text: &str, max: usize) -> String {
+    let mut out = String::new();
+    for (i, ch) in text.chars().enumerate() {
+        if i >= max {
+            out.push('…');
+            return out;
+        }
+        out.push(ch);
+    }
+    out
+}
+
+fn dispatch_inner(method: &str, params: &str) -> String {
     let Some(kind) = route(method) else {
         return json!({ "error": format!("unknown method: {method}") }).to_string();
     };
@@ -217,6 +244,7 @@ pub fn dispatch(method: &str, params: &str) -> String {
             });
             payload.to_string()
         }
+        Method::Log => json!({ "text": crate::native_log::dump() }).to_string(),
         Method::Sessions => {
             // 同上：`collect_sessions` 会逐台机器发 HTTP。放进 JNI 里同步跑，
             // 抽屉就永远停着「正在读取会话…」。回上一份快照，后台重算完再推。

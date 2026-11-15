@@ -460,6 +460,22 @@ class MainActivity : TauriActivity() {
     fun openSettings() {
       runOnUiThread { shell?.openSettings() }
     }
+
+    /** 扫码添加：页面里那份 jsQR 已经能用，原生只负责把窗口让出来。 */
+    @JavascriptInterface
+    fun scanAdd() {
+      runOnUiThread { this@MainActivity.scanAdd() }
+    }
+  }
+
+  /**
+   * 扫码添加：页面里那份 jsQR 一直在（app/src/main.js 的 startScan），
+   * 原生设置页只把这一下转过去，别在 Kotlin 里再引一个二维码库。
+   */
+  fun scanAdd() {
+    runOnUiThread {
+      webView?.evaluateJavascript("window.__pocketScanAdd && window.__pocketScanAdd()", null)
+    }
   }
 
   /** 深度优先找第一个 WebView（Tauri 的 RustWebView 继承自 android.webkit.WebView）。 */

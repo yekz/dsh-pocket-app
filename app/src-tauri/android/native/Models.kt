@@ -139,6 +139,12 @@ object SessionParser {
     )
   }
 
+  /** `shell.log` 的返回：`{"text": "..."}`。 */
+  fun parseLog(raw: String): String {
+    val root = Json.parseObject(raw) ?: return ""
+    return Json.str(root, "text")
+  }
+
   fun parseStatus(raw: String): List<LineStatus> {
     val root = Json.parseObject(raw) ?: return emptyList()
     val arr = Json.arr(root, "servers") ?: return emptyList()

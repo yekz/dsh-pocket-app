@@ -16,6 +16,7 @@ use std::time::{Duration, Instant};
 mod embed_proxy;
 /// 安卓原生壳的数据桥（Kotlin ↔ Rust）。见 docs/方案/2026-11-15-安卓原生化壳.md。
 mod native_bridge;
+mod native_log;
 
 use tauri::webview::{PageLoadEvent, WebviewBuilder};
 use tauri::{AppHandle, Emitter, LogicalPosition, LogicalSize, Manager, Url, WebviewUrl};
@@ -1146,6 +1147,12 @@ fn collect_sessions(shared: &Shared) -> serde_json::Value {
         // 不是「等探测结论说通了才去拉」——那会让没探测过的机器永远空白）。
         let mut last_err: Option<String> = None;
         let mut done = false;
+        crate::native_log::log(format!(
+            "拉会话 {} 线={} 内网开关={}",
+            server.name,
+            candidates.len(),
+            lan_capable
+        ));
         for (channel, base, pin) in candidates {
             match fetch_sessions(channel, &base, &pin) {
                 Ok(snapshot) => {
@@ -1154,6 +1161,10 @@ fn collect_sessions(shared: &Shared) -> serde_json::Value {
                     break;
                 }
                 Err((code, err)) => {
+                    crate::native_log::log(format!(
+                        "拉会话失败 {name} {channel} {base} -> {code} {err}",
+                        name = server.name
+                    ));
                     if matches!(code, 401 | 403 | 429) {
                         hold_until.push((server.id.clone(), now + SESSION_AUTH_HOLD));
                     }
@@ -1228,13 +1239,20 @@ fn push_sessions_snapshot(app: &AppHandle, payload: &serde_json::Value) {
 /// SSE 来帧、兜底轮询、用户点刷新、配置变更都只调它，不再各写一份 emit。
 fn recompute_sessions(app: &AppHandle, shared: &Shared) {
     let payload = collect_sessions(shared);
+    let count = payload
+        .get("servers")
+        .and_then(|v| v.as_array())
+        .map(|a| a.len())
+        .unwrap_or(0);
     {
         let mut st = shared.lock().unwrap();
         if sessions_signature(&payload) == sessions_signature(&st.sessions_snapshot) {
+            crate::native_log::log(format!("会话重算：内容没变（{count} 台），不重推"));
             return;
         }
         st.sessions_snapshot = payload.clone();
     }
+    crate::native_log::log(format!("会话快照已更新：{count} 台"));
     #[cfg(desktop)]
     sync_overview(app, shared, &payload);
     // 同上：原生抽屉吃这一条，页面那条也照旧。
@@ -5617,6 +5635,8 @@ pub fn run() {
             let shared = shared.clone();
             move |app| {
                 // 安卓原生壳要能反查后端：地址簿、线路状态、会话快照都从这条桥取。
+                native_log::install_panic_hook();
+                native_log::attach(app.handle());
                 native_bridge::install(app.handle().clone(), shared.clone());
                 let servers = load_servers(app.handle());
                 {

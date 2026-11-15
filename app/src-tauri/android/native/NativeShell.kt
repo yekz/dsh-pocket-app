@@ -44,6 +44,8 @@ class NativeShell(
   private var topBar: TopBarView? = null
   private var drawer: DrawerView? = null
   private var settings: SettingsView? = null
+  private var logView: LogView? = null
+  private var logOpen = false
   private var webView: WebView? = null
 
   private var drawerOpen = false
@@ -116,6 +118,14 @@ class NativeShell(
     )
     settingsPanel.visibility = View.GONE
     settings = settingsPanel
+
+    val logs = LogView(activity, this)
+    host.addView(
+      logs,
+      FrameLayout.LayoutParams(ViewGroup.LayoutParams.MATCH_PARENT, ViewGroup.LayoutParams.MATCH_PARENT),
+    )
+    logs.visibility = View.GONE
+    logView = logs
 
     host.addView(
       snack,
@@ -473,8 +483,39 @@ class NativeShell(
 
   fun isSettingsOpen(): Boolean = settingsOpen
 
+  // ---- 日志页 ----
+
+  fun openLog() {
+    if (logOpen) return
+    val panel = logView ?: return
+    closeDrawer()
+    closeSettings()
+    logOpen = true
+    panel.visibility = View.VISIBLE
+    panel.reload()
+  }
+
+  fun closeLog() {
+    if (!logOpen) return
+    logView?.visibility = View.GONE
+    logOpen = false
+  }
+
+  fun isLogOpen(): Boolean = logOpen
+
+  /** 扫码添加：交给页面里那份实现（jsQR 已在页面里，原生不重复引二维码库）。 */
+  fun scanAdd() {
+    closeSettings()
+    val host = activity as? com.yekz.dshpocket.MainActivity ?: return
+    host.scanAdd()
+  }
+
   /** 返回键：设置页 → 抽屉 → 交给系统。返回 true 表示已消费。 */
   fun handleBack(): Boolean {
+    if (logOpen) {
+      closeLog()
+      return true
+    }
     if (settingsOpen) {
       closeSettings()
       return true

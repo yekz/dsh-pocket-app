@@ -162,6 +162,14 @@ class SettingsView(
       }
     }
     footer.addView(notifyRow, LinearLayout.LayoutParams(ViewGroup.LayoutParams.MATCH_PARENT, ViewGroup.LayoutParams.WRAP_CONTENT))
+    footer.addView(divider())
+
+    // 诊断日志：真机上拿不到 logcat，出了问题得能在这里看到桥与聚合走到哪一步。
+    val logValue = rowValue()
+    logValue.text = "查看"
+    val logRow = settingRow("诊断日志", logValue)
+    logRow.setOnClickListener { shell.openLog() }
+    footer.addView(logRow, LinearLayout.LayoutParams(ViewGroup.LayoutParams.MATCH_PARENT, ViewGroup.LayoutParams.WRAP_CONTENT))
 
     val column = LinearLayout(activity).apply { orientation = LinearLayout.VERTICAL }
     column.addView(header, LinearLayout.LayoutParams(ViewGroup.LayoutParams.MATCH_PARENT, ViewGroup.LayoutParams.WRAP_CONTENT))

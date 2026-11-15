@@ -80,6 +80,13 @@ class AddServerDialog(
       setPadding(0, dp(4f), 0, 0)
     })
 
+    // 新增才给「扫码 / 粘贴配置串」：编辑一台已有机器时这些字段已经填好了，
+    // 再来一个配置串只会覆盖掉用户刚改的内容。
+    if (existing == null) {
+      box.addView(pairBar())
+      box.addView(pairInput())
+    }
+
     nameInput = addField(box, "名称", existing?.name ?: "", "例如 家里的 Mac", password = false)
     lanUrlInput = addField(box, "内网地址", existing?.lanUrl ?: "", "http://192.168.1.10:3081", password = false)
     lanPinInput = addField(box, "内网密码", "", "没有就留空", password = true)
@@ -109,6 +116,70 @@ class AddServerDialog(
       )
     }
     setContentView(scroller)
+  }
+
+  private lateinit var pairBox: EditText
+
+  /** 扫码 / 粘贴的两颗按钮，和旧版 Web 壳的入口一一对应。 */
+  private fun pairBar(): View {
+    val p = palette
+    val row = LinearLayout(activity).apply {
+      orientation = LinearLayout.HORIZONTAL
+      gravity = Gravity.CENTER_VERTICAL
+      setPadding(0, dp(12f), 0, 0)
+    }
+    row.addView(
+      button("扫码添加", p.clay, bold = true) { scan() },
+      LinearLayout.LayoutParams(ViewGroup.LayoutParams.WRAP_CONTENT, ViewGroup.LayoutParams.WRAP_CONTENT),
+    )
+    row.addView(Theme.text(activity, 12f, p.muted).apply {
+      text = "扫码打不开就把配置串粘到下面"
+      setPadding(dp(10f), 0, 0, 0)
+    }, LinearLayout.LayoutParams(0, ViewGroup.LayoutParams.WRAP_CONTENT, 1f))
+    return row
+  }
+
+  /** 配置串输入框 + 「填入表单」。旧版是粘完直接解析，这里多一步让用户看得见结果。 */
+  private fun pairInput(): View {
+    val p = palette
+    val wrap = LinearLayout(activity).apply { orientation = LinearLayout.VERTICAL }
+    val input = EditText(activity).apply {
+      hint = "dshpocket://add?v=1&name=…&lan=…&lpin=…&wan=…&wpin=…"
+      setTextSize(TypedValue.COMPLEX_UNIT_SP, 13f)
+      setPadding(dp(10f), dp(8f), dp(10f), dp(8f))
+      maxLines = 3
+      minLines = 1
+      setBackground(Theme.rounded(p.surface2, dp(10f).toFloat(), p.line, dp(1f).toFloat()))
+    }
+    pairBox = input
+    wrap.addView(input, LinearLayout.LayoutParams(ViewGroup.LayoutParams.MATCH_PARENT, ViewGroup.LayoutParams.WRAP_CONTENT))
+    wrap.addView(
+      button("填入表单", p.ink2, bold = false) { fillFromPair() },
+      LinearLayout.LayoutParams(ViewGroup.LayoutParams.WRAP_CONTENT, ViewGroup.LayoutParams.WRAP_CONTENT).apply {
+        topMargin = dp(6f)
+      },
+    )
+    return wrap
+  }
+
+  /** 扫码交给页面里那份实现（jsQR 已经在那儿，别在原生里再引一个二维码库）。 */
+  private fun scan() {
+    dismiss()
+    shell.scanAdd()
+  }
+
+  private fun fillFromPair() {
+    val pair = Pairing.parse(pairBox.text?.toString().orEmpty())
+    if (pair == null) {
+      shell.flash("这不是配置串：要 dshpocket://add?… 或 https://…/?token=…")
+      return
+    }
+    nameInput.setText(pair.name)
+    lanUrlInput.setText(pair.lanUrl)
+    lanPinInput.setText(pair.lanPin)
+    wanUrlInput.setText(pair.wanUrl)
+    wanPinInput.setText(pair.wanPin)
+    shell.flash("已填入，确认后保存")
   }
 
   private fun addField(

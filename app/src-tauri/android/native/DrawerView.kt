@@ -88,6 +88,7 @@ class DrawerView(activity: Activity, private val shell: NativeShell) : FrameLayo
     foot.addView(Space(activity), LinearLayout.LayoutParams(0, dp(1f), 1f))
     foot.addView(iconButton("↻", "刷新会话") { shell.refreshSessions() }, wrap())
     foot.addView(iconButton("⚙", "设置") { shell.openSettings() }, wrap())
+    foot.addView(iconButton("!", "日志") { shell.openLog() }, wrap())
 
     root.addView(handle, LinearLayout.LayoutParams(ViewGroup.LayoutParams.MATCH_PARENT, dp(HANDLE_DP)))
     root.addView(scroll, LinearLayout.LayoutParams(ViewGroup.LayoutParams.MATCH_PARENT, 0, 1f))

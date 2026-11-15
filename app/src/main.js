@@ -1179,6 +1179,9 @@ async function syncSplitVisibility() {
 }
 
 $('#scanBtn').addEventListener('click', () => startScan());
+// 安卓原生设置页的「扫码添加」走这里：原生壳在页面之上，只有页面自己能开这个
+// <dialog>。名字固定，MainActivity.scanAdd 直接 eval 它。
+window.__pocketScanAdd = () => { openEditor(); startScan(); };
 $('#splitBtn').addEventListener('click', () => void toggleSplit());
 $('#overviewBtn').addEventListener('click', () => void toggleOverview());
 
