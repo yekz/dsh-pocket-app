@@ -424,6 +424,10 @@ body.drawer-open .page { transform: translateX(var(--drawer-w)); }
   padding-top: env(safe-area-inset-top);
   background: var(--surface); border-right: 1px solid var(--line);
   transform: translateX(-100%); transition: transform .2s cubic-bezier(.2, .7, .3, 1);
+  /* 抽屉是本地页自己的元素，不与远程页 portaled 的 fixed 弹层共祖先：单独提一层
+     合成层，让开关动画与列表重绘不每帧回主层重画整页。远程页 #__pocket_drawer
+     不能这么做（见 client/mobile/mobile.css.ts：会变成 fixed 后代的 containing block）。 */
+  will-change: transform;
 }
 .drawer.open { transform: none; }
 .dz-mark {
@@ -509,6 +513,7 @@ button.drawer-ws {
 
 /* 三级：会话单行——状态点 + 标题 + 缩写模型标签，全挤一行 */
 .drawer-sess { display: block; }
+.drawer-sess.fold { display: none; }
 .drawer-session {
   display: flex; align-items: center; gap: 9px; width: 100%; text-align: left;
   border: 0; background: transparent; color: var(--muted);

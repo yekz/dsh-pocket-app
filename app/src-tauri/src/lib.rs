@@ -4286,15 +4286,21 @@ const INJECT_JS: &str = r#"
     return !!liveBox;
   }
 
-  /* 当前正在看的那条会话。四个来源按可靠性排（抽屉高亮与底栏计数都用它）：
-       ① 宿主自己标成当前行的那条（有标记时最可信，但它这一版没有）
-       ② 壳打开会话时写的 window.__pocketCurrentSession（走 eval，地址栏不会有 session=）
+  /* 当前正在看的那条会话。按可靠性排（抽屉高亮与底栏计数都用它）：
+       ① 宿主标在对话容器上的 data-conversation-session —— 屏幕上看的是谁就是谁
+       ② 侧栏里被标成当前行的那条（这一版没有标记，留着防宿主以后加回来）
+       ③ 壳打开会话时写的 window.__pocketCurrentSession（走 eval，地址栏不会有 session=）
           分屏时每格各写各的，所以它排在持久化来源之前
-       ③ 宿主持久化的 dsh.sessions.current —— 页面刷新后只剩这一条还在
-          （UiWorkspaceService 的 selection 存 localStorage，每次换主视图就写）
-       ④ 地址栏的 session=（从抽屉点别的电脑的会话时会带上）
+       ④ 宿主持久化的 dsh.sessions.current
+          它只是「上次在侧栏点过谁」，从抽屉或链接进别的会话时不更新，会落后
+       ⑤ 地址栏的 session=（从抽屉点别的电脑的会话时会带上）
      只留这一处实现：抽屉与胶囊各写一份就会各错各的。 */
   function pocketCurrentSession() {
+    try {
+      var shown = document.querySelector('[data-conversation-session]');
+      var shownId = shown && shown.getAttribute('data-conversation-session');
+      if (shownId) return String(shownId);
+    } catch (e) {}
     try {
       var marked = document.querySelector('[data-session-id][aria-current="true"],[data-session-id][aria-selected="true"],[data-session-id].active');
       var id = marked && marked.getAttribute('data-session-id');
@@ -4645,6 +4651,8 @@ html.pd-dock *:has(> [data-shell-overlay]){box-sizing:border-box!important;paddi
 .pd-ws:active{background:var(--bar-current)}
 .pd-ws .car{flex:0 0 auto;width:6px;height:6px;margin-right:1px;border-right:1.6px solid currentColor;border-bottom:1.6px solid currentColor;transform:rotate(45deg);opacity:.7;transition:transform .12s ease}
 .pd-ws.fold .car{transform:rotate(-45deg)}
+/* 折叠态整块隐藏会话容器：不再靠跳过建行，折叠切换只切 class，不整表重建 */
+.pd-sess.fold{display:none}
 .pd-s{display:flex;align-items:center;gap:8px;width:100%;border:0;background:none;text-align:left;padding:5px 14px 5px 28px;color:var(--bar-dim);font:13px/1.5 inherit;cursor:pointer;-webkit-tap-highlight-color:transparent}
 .pd-s:active{background:var(--bar-current)}
 /* 前导状态点：空闲空心、进行中实心绿——和本地页同一套表达 */
@@ -4913,6 +4921,11 @@ const REMOTE_FACADE_JS: &str = r#"
       return map;
     } catch (e) { return {}; }
   })();
+  var saveFoldTimer = 0;
+  function scheduleSaveFold() {
+    clearTimeout(saveFoldTimer);
+    saveFoldTimer = setTimeout(function () { saveFold(); }, 150);
+  }
   function saveFold() {
     try {
       var list = [];
@@ -4920,15 +4933,34 @@ const REMOTE_FACADE_JS: &str = r#"
       sessionStorage.setItem('pd-ws-fold', JSON.stringify(list));
     } catch (e) { /* 隐私模式写不进去，折叠只在这次开抽屉里有效 */ }
   }
-  function toggleFold(key) {
+  // 只取会改变画面的几样：整包 SNAPSHOT 里的 at 每轮都变，算进去「变了才画」就恒真。
+  function pdSig() {
+    return JSON.stringify([
+      LINKS,
+      (SNAPSHOT && SNAPSHOT.servers) || [],
+      currentSessionId(),
+      Object.keys(FOLD).filter(function (k) { return FOLD[k]; }).sort()
+    ]);
+  }
+  var pdSigCache = '';
+  function toggleFold(key, row, box) {
     if (!key) return;
-    if (FOLD[key]) delete FOLD[key]; else FOLD[key] = true;
-    saveFold();
-    render();
+    var folded = !FOLD[key];
+    if (folded) FOLD[key] = true; else delete FOLD[key];
+    if (row) {
+      row.className = 'pd-ws' + (folded ? ' fold' : '');
+      row.setAttribute('aria-expanded', folded ? 'false' : 'true');
+    }
+    if (box) box.className = 'pd-sess' + (folded ? ' fold' : '');
+    pdSigCache = pdSig();
+    scheduleSaveFold();
   }
 
   function render() {
-    list.textContent = '';
+    var sig = pdSig();
+    if (sig === pdSigCache && list.firstChild) return;
+    pdSigCache = sig;
+    var frag = document.createDocumentFragment();
     // 重画后把滚动条拉回顶部：抽屉是复用的元素，滚到中途关掉再打开，
     // 上次的位置会留着，第一台电脑的机器行就被推到看不见的地方。
     list.scrollTop = 0;
@@ -4991,14 +5023,15 @@ const REMOTE_FACADE_JS: &str = r#"
         wsRow.appendChild(text('span', 'car'));
         wsRow.appendChild(text('span', 'name', ws.title || ws.path || '未命名工作区'));
         wsRow.appendChild(text('span', 'n', String(sessions.length)));
-        wsRow.addEventListener('click', function (key) {
-          return function () { toggleFold(key); };
-        }(wsKey));
+        var box = text('div', 'pd-sess' + (folded ? ' fold' : ''));
+        wsRow.addEventListener('click', function (key, row, box) {
+          return function () { toggleFold(key, row, box); };
+        }(wsKey, wsRow, box));
         group.appendChild(wsRow);
-        // 折叠只收起会话行：计数仍留在工作区那一行上，
-        // 免得「折叠」看起来像「这个项目里的会话没了」。
-        if (folded) continue;
-        for (var q = 0; q < sessions.length; q++) group.appendChild(sessionRow(m, sessions[q]));
+        // 折叠只切容器：会话行始终建好，收起时由 .pd-sess.fold 整块隐藏，
+        // 计数仍留在工作区那一行上，免得「折叠」看起来像「会话没了」。
+        for (var q = 0; q < sessions.length; q++) box.appendChild(sessionRow(m, sessions[q]));
+        group.appendChild(box);
       }
       if (!shown) {
         var why = !snap || !snap.online
@@ -5007,9 +5040,10 @@ const REMOTE_FACADE_JS: &str = r#"
         group.appendChild(text('div', 'pd-empty', why));
       }
       any = true;
-      list.appendChild(group);
+      frag.appendChild(group);
     }
-    if (!any) list.appendChild(text('div', 'pd-empty', '还没有添加电脑'));
+    if (!any) frag.appendChild(text('div', 'pd-empty', '还没有添加电脑'));
+    list.replaceChildren(frag);
   }
 
   /** 刷新只重取当前这台（同源）；别的电脑由壳 eval 补推，不用等下一轮注入。
@@ -5245,6 +5279,17 @@ const REMOTE_FACADE_JS: &str = r#"
   var EDGE_PX = 32;
   var START_RATIO = 0.5;
   var touch = null;
+  // 拖动期把位移实时写进内联 transform：关掉 CSS 过渡，手指到哪抽屉到哪；
+  // 松手再清掉内联值交还 CSS，补一段 .2s 吸附到开/关终态（见 clearDrag）。
+  // 内联样式优先级高于 html.pd-open 的样式表规则，所以拖动中不必改类。
+  function setDrag(px) {
+    drawer.style.transition = 'none';
+    drawer.style.transform = 'translateX(' + px + 'px)';
+  }
+  function clearDrag() {
+    drawer.style.transition = '';
+    drawer.style.transform = '';
+  }
   function inHorizontalScroller(node) {
     for (var i = 0; node && node.nodeType === 1 && i < 6; i++, node = node.parentNode) {
       if (node.scrollWidth > node.clientWidth + 4) return true;
@@ -5277,19 +5322,29 @@ const REMOTE_FACADE_JS: &str = r#"
     if (!isOpen && dx <= 0) return;
     if (isOpen && dx >= 0) return;
     ev.preventDefault();
+    // 抽屉当前位置 = 终态 + 手指位移。开着时终态是 0（左缘 = -w），
+    // 关着时终态是 -w；夹在 [-w, 0] 之间，免得拖过头露出空白。
+    var w = drawer.getBoundingClientRect().width || window.innerWidth * 0.8;
+    var base = isOpen ? 0 : -w;
+    var px = Math.max(-w, Math.min(0, base + dx));
+    setDrag(px);
+    touch.dragged = true;
   }, { passive: false, capture: true });
   document.addEventListener('touchend', function () {
     if (!touch) return;
     var t = touch;
     touch = null;
     if (t.lock !== 'x') return;
+    // 先清掉内联 transform 交还 CSS：下面的 open/close 改类后由 .2s 过渡吸附，
+    // 拖动期写的 translateX 若不先清，会一直盖住终态。
+    if (t.dragged) clearDrag();
     if (!isOpen) {
       if (t.dx > 48 && Math.abs(t.dx) > Math.abs(t.dy) * 1.5) openDrawer();
     } else if (t.dx < -40 && Math.abs(t.dx) > Math.abs(t.dy) * 1.5) {
       closeDrawer();
     }
   }, { capture: true });
-  document.addEventListener('touchcancel', function () { touch = null; }, { capture: true });
+  document.addEventListener('touchcancel', function () { touch = null; clearDrag(); }, { capture: true });
 
   // 真机排查用：壳侧 tap 不到这些闭包，留在页面上才能一眼看出「手势到底进来没有」。
   window.__pocketDrawer = {
@@ -6013,6 +6068,26 @@ mod tests {
         );
     }
 
+    /// 屏幕上看的那条会话优先：宿主把会话 id 挂在对话容器上，
+    /// 而 localStorage 的 dsh.sessions.current 只是「上次在侧栏点过谁」，会落后。
+    #[test]
+    fn current_session_reads_the_visible_conversation() {
+        assert!(
+            INJECT_JS.contains("[data-conversation-session]"),
+            "宿主在对话容器上标了当前会话（data-conversation-session），屏幕上看的是它，要先读它"
+        );
+        let visible = INJECT_JS
+            .find("querySelector('[data-conversation-session]')")
+            .unwrap_or(usize::MAX);
+        let persisted = INJECT_JS
+            .find("getItem('dsh.sessions.current')")
+            .unwrap_or(0);
+        assert!(
+            visible < persisted,
+            "可见会话的判断要排在 localStorage 之前：手机上的 dsh.sessions.current 会停在上次侧栏点的那条"
+        );
+    }
+
     /// 端点路径跨语言同值：插件里是 lib/live.mjs 的常量，壳里的注入脚本写的字面量。
     #[test]
     fn live_path_matches_plugin_endpoint() {
@@ -6728,7 +6803,7 @@ mod tests {
     }
 
     /// 抽屉里的工作区（项目）行可以收起/展开：一台电脑下十几个项目摊开一屏装不下，
-    /// 折叠只收会话行、计数留在行上，状态记在 sessionStorage 里。
+    /// 折叠只切会话容器的 class、不整表重建，状态记在 sessionStorage 里且延迟落盘。
     #[test]
     fn facade_drawer_workspaces_collapse() {
         assert!(
@@ -6741,13 +6816,18 @@ mod tests {
             "折叠状态要读也要写，否则关掉抽屉再开就复位"
         );
         assert!(
-            REMOTE_FACADE_JS.contains("function toggleFold(key)")
-                && REMOTE_FACADE_JS.contains("toggleFold(key);"),
-            "工作区行点了要真的切换折叠态"
+            REMOTE_FACADE_JS.contains("function toggleFold(key, row, box)")
+                && REMOTE_FACADE_JS.contains("toggleFold(key, row, box);"),
+            "工作区行点了要真的切换折叠态，并把行与容器一起交给局部切换"
         );
         assert!(
-            REMOTE_FACADE_JS.contains("if (folded) continue;"),
-            "收起的项目不该再画它的会话行"
+            REMOTE_FACADE_JS.contains("function scheduleSaveFold()"),
+            "折叠持久化要挪出点击路径（延迟合并写）"
+        );
+        assert!(
+            !REMOTE_FACADE_JS.contains("if (folded) continue;")
+                && REMOTE_FACADE_CSS.contains(".pd-sess.fold{display:none}"),
+            "收起的项目靠隐藏容器实现，不能再跳过建行（否则切不回来）"
         );
         assert!(
             REMOTE_FACADE_CSS.contains(".pd-ws .car{") && REMOTE_FACADE_CSS.contains(".pd-ws.fold .car{"),

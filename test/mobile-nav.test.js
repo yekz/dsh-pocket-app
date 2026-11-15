@@ -100,8 +100,8 @@ test('选择器常量与 MobileNavOverlay 的用法保持一致', () => {
     '触摸导航路径必须限定在 touch/pen，桌面鼠标不能受影响',
   );
   assert.ok(
-    src.includes("attributeFilter: ['aria-selected']"),
-    '触摸会话行必须等 aria-selected 变化后再关闭抽屉',
+    src.includes("names: ['aria-selected']") && src.includes('navUnsubscribe = subscribeDom('),
+    '触摸会话行必须等 aria-selected 变化后再关闭抽屉，由共享调度器订阅该属性',
   );
   assert.ok(
     src.includes('pendingTouchRow !== null') && src.includes('&& isPendingTouchClick(event)'),

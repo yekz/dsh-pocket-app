@@ -159,15 +159,15 @@ export function MobileNavOverlay({ toggleSidebar, t }: MobileNavOverlayProps) {
     let pendingTouchRow: Element | null = null
     let selectedRowAtArm: Element | null = null
     let navClickArrived = false
-    let navObserver: MutationObserver | null = null
+    let navUnsubscribe: (() => void) | null = null
     let navTimer: number | null = null
 
     const drawerRoot = (): HTMLElement | null =>
       document.querySelector<HTMLElement>(DRAWER_SELECTOR)
 
     const disarmNav = (): void => {
-      navObserver?.disconnect()
-      navObserver = null
+      navUnsubscribe?.()
+      navUnsubscribe = null
       if (navTimer !== null) window.clearTimeout(navTimer)
       navTimer = null
       pendingTouchRow = null
@@ -181,7 +181,10 @@ export function MobileNavOverlay({ toggleSidebar, t }: MobileNavOverlayProps) {
       const drawer = drawerRoot()
       selectedRowAtArm = drawer?.querySelector('[role="treeitem"][aria-selected="true"]') ?? null
       if (drawer === null) return
-      navObserver = new MutationObserver(() => {
+      // 选中态的变化原来靠 armNav 自己 new 一个全子树 MutationObserver 盯着抽屉，
+      // 每次点按都挂一个、两秒后才拆。改接共享调度器：childList 与 aria-selected
+      // 两类事件一帧合并成一次 check，最后一个订阅注销时调度器自动断开观察者。
+      const check = (): void => {
         const frame = document.querySelector('[data-mobile-nav="frame"]')
         if (frame === null || frame.hasAttribute('data-sidebar-collapsed')) {
           disarmNav()
@@ -192,12 +195,13 @@ export function MobileNavOverlay({ toggleSidebar, t }: MobileNavOverlayProps) {
           disarmNav()
           toggleSidebar()
         }
-      })
-      navObserver.observe(drawer, {
-        childList: true,
-        subtree: true,
-        attributes: true,
-        attributeFilter: ['aria-selected'],
+      }
+      navUnsubscribe = subscribeDom({
+        content: () => check(),
+        attributes: {
+          names: ['aria-selected'],
+          run: () => check(),
+        },
       })
       navTimer = window.setTimeout(disarmNav, 2000)
     }

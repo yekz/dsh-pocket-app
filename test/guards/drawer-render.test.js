@@ -1,0 +1,108 @@
+// 守卫：抽屉的两条渲染链路（本机页 app/src/main.js、注入远程页
+// app/src-tauri/src/lib.rs 的 REMOTE_FACADE_JS）都必须按「签名幂等 + 离屏构建 +
+// 折叠局部切换 + 延迟持久化」重画；远程注入页的横滑要实时跟指；窄屏 client 的
+// 导航观察者要并入 domScheduler。
+//
+// 为什么全是文本断言：注入脚本与 Tauri 页面都没有 DOM 测试运行环境，
+// 这些是静态结构守卫，钉住「别再退回整表重建 / 同步写 / 全树 observer」。
+// 复发记录见 docs/CHANGE_CHECKLIST-PITFALLS.md §3。
+
+import test from 'node:test';
+import assert from 'node:assert/strict';
+import { readFileSync } from 'node:fs';
+
+const read = (rel) => readFileSync(new URL(`../../${rel}`, import.meta.url), 'utf8');
+
+const local = read('app/src/main.js');
+const style = read('app/src/style.css');
+const rust = read('app/src-tauri/src/lib.rs');
+const overlay = read('client/mobile/MobileNavOverlay.tsx');
+
+const block = (name) => {
+  const m = rust.match(new RegExp(`const ${name}: &str = r#"([\\s\\S]*?)"#;`));
+  assert.ok(m, `lib.rs 里找不到 ${name}`);
+  return m[1].replace(/\\"/g, '"');
+};
+const facade = block('REMOTE_FACADE_JS');
+
+// ---------- 本机页：签名幂等 ----------
+
+test('本机页：抽屉重画先比签名，内容没变直接返回（覆盖所有调用方）', () => {
+  assert.match(local, /function drawerSig\(\)/, '缺签名函数');
+  assert.match(local, /let drawerSigCache = ''/, '缺签名缓存');
+  // 早返回必须落在 renderDrawer 里：open 的二次刷新、pocket://sessions 推送、
+  // #drawerRefresh 都过这道门，才不会 PITFALLS §3 复发。
+  assert.match(local, /if \(sig === drawerSigCache && body\.firstChild\) return;/, '缺幂等早返回');
+});
+
+test('本机页：签名只取会改变画面的三样，别把每轮都变的 at 算进去', () => {
+  const m = local.match(/function drawerSig\(\)\s*\{([\s\S]*?)\n\}/);
+  assert.ok(m, '找不到 drawerSig 函数体');
+  const sigBody = m[1];
+  assert.match(sigBody, /sessionsData\.servers/, '会话数据要进签名');
+  assert.match(sigBody, /activeSession/, '当前会话高亮也影响画面');
+  assert.match(sigBody, /foldedWs/, '折叠态影响画面');
+  assert.doesNotMatch(sigBody, /JSON\.stringify\(\s*sessionsData\s*\)/, '整包 stringify 会把 at 带进来，只取 servers');
+});
+
+// ---------- 本机页：离屏构建 + 折叠局部切换 + 延迟持久化 ----------
+
+test('本机页：离屏 fragment 一次挂载，不再往 live DOM 逐节点插入', () => {
+  assert.match(local, /document\.createDocumentFragment\(\)/, '缺离屏 fragment');
+  assert.match(local, /body\.replaceChildren\(frag\)/, '缺一次性替换');
+  assert.doesNotMatch(local, /body\.replaceChildren\(\);/, '还在零参清空整表');
+  assert.doesNotMatch(local, /body\.append\(group\)/, '组还挂在 live DOM 上会逐次重排');
+});
+
+test('本机页：折叠只切会话容器的 fold 类，不整表重建', () => {
+  assert.match(local, /function toggleWsFold\(/, '缺折叠局部切换函数');
+  assert.match(local, /list\.classList\.toggle\('fold', folded\)/, '折叠要切本地容器');
+  assert.doesNotMatch(local, /if \(folded\) continue;/, '折叠时跳过建行就没法只切容器');
+  assert.doesNotMatch(local, /saveFoldedWs\(\);\s*renderDrawer\(\);/, '折叠还在同步写 + 整表重建');
+});
+
+test('本机页：折叠持久化挪出点击路径，用定时器合并', () => {
+  assert.match(local, /function scheduleSaveFoldedWs\(\)/, '缺延迟持久化调度');
+  assert.match(local, /onclick: \(\) => toggleWsFold\(wsKey, head, list\)/, '折叠按钮要走局部切换');
+});
+
+// ---------- 本机页 CSS：合成层 + 折叠隐藏 ----------
+
+test('本机页：抽屉单独提合成层，折叠容器能整块隐藏', () => {
+  assert.match(style, /\.drawer\s*\{[^}]*will-change:\s*transform/, '.drawer 缺 will-change');
+  assert.match(style, /\.drawer-sess\.fold\s*\{[^}]*display:\s*none/, '.drawer-sess.fold 缺 display:none');
+});
+
+// ---------- 注入远程页：与本机的对称改造 ----------
+
+test('远程页：render 先比签名，内容没变直接返回', () => {
+  assert.match(facade, /function pdSig\(\)/, '缺签名函数');
+  assert.match(facade, /var pdSigCache = ''/, '缺签名缓存');
+  assert.match(facade, /if \(sig === pdSigCache && list\.firstChild\) return;/, '缺幂等早返回');
+});
+
+test('远程页：离屏 fragment 一次挂载，不再整表清空重建', () => {
+  assert.match(facade, /document\.createDocumentFragment\(\)/, '缺离屏 fragment');
+  assert.match(facade, /list\.replaceChildren\(frag\)/, '缺一次性替换');
+  assert.doesNotMatch(facade, /list\.textContent\s*=\s*''/, '还在用 textContent 清空');
+});
+
+test('远程页：折叠只切会话容器，不整表重建、持久化挪出点击路径', () => {
+  assert.match(facade, /function scheduleSaveFold\(\)/, '缺延迟持久化调度');
+  assert.doesNotMatch(facade, /saveFold\(\);\s*render\(\);/, '折叠还在同步写 + 整表重建');
+  assert.doesNotMatch(facade, /if \(folded\) continue;/, '折叠时跳过建行就没法只切容器');
+});
+
+test('远程页：横滑拖动期把位移实时写进 transform，松手交还 CSS', () => {
+  assert.match(facade, /function setDrag\(/, '缺实时位移函数');
+  assert.match(facade, /drawer\.style\.transform/, '缺 transform 写入');
+  assert.match(facade, /function clearDrag\(/, '松手要清掉内联 transform 交还 CSS');
+});
+
+// ---------- 窄屏 client：导航观察者并入 domScheduler ----------
+
+test('窄屏导航：点按后的选中态观察改走 subscribeDom，不再自建全树 observer', () => {
+  assert.match(overlay, /names:\s*\['aria-selected'/, 'armNav 没接入 subscribeDom 的属性订阅');
+  assert.doesNotMatch(overlay, /navObserver\.observe\(/, '还在自建观察 drawer 全子树');
+  assert.doesNotMatch(overlay, /attributeFilter:\s*\['aria-selected'\]/, '旧的专用 observer 字面量还在');
+});

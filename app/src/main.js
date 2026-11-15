@@ -491,15 +491,49 @@ function saveFoldedWs() {
     /* 隐私模式写不进去：这次折叠仍然有效，只是重启后忘掉 */
   }
 }
+// 折叠只切 DOM，持久化用定时器合并：Android WebView 的 localStorage 是主线程同步
+// IPC，写在点击回调里会让「点一下」卡一下；连点几次只在最后一次落盘。
+let saveFoldedWsTimer = 0;
+function scheduleSaveFoldedWs() {
+  clearTimeout(saveFoldedWsTimer);
+  saveFoldedWsTimer = setTimeout(() => { saveFoldedWs(); }, 150);
+}
+// 抽屉画面的签名：只取会改变像素的三样，别把每轮都变的 sessionsData.at 算进来
+// （PITFALLS §3 记过这个坑：整包 stringify 让「变了才画」恒真，每轮全量重画）。
+function drawerSig() {
+  return JSON.stringify([
+    sessionsData.servers,
+    activeSession,
+    [...foldedWs].sort(),
+  ]);
+}
+let drawerSigCache = '';
+// 折叠是局部切换：改 Set、切按钮与会话容器的 class、对齐签名缓存，不整表重建。
+function toggleWsFold(wsKey, head, list) {
+  const folded = !foldedWs.has(wsKey);
+  if (folded) foldedWs.add(wsKey);
+  else foldedWs.delete(wsKey);
+  head.classList.toggle('fold', folded);
+  head.setAttribute('aria-expanded', folded ? 'false' : 'true');
+  head.title = folded ? '展开这个项目' : '收起这个项目';
+  list.classList.toggle('fold', folded);
+  // DOM 已经切到新折叠态，把缓存对齐：下一次真有会话数据变化才重建。
+  drawerSigCache = drawerSig();
+  scheduleSaveFoldedWs();
+}
 
 function renderDrawer() {
   const body = $('#drawerBody');
   if (!body) return;
-  body.replaceChildren();
+  const sig = drawerSig();
+  if (sig === drawerSigCache && body.firstChild) return;
+  drawerSigCache = sig;
+  const frag = document.createDocumentFragment();
 
   const servers = Array.isArray(sessionsData.servers) ? sessionsData.servers : [];
   if (servers.length === 0) {
-    body.append(el('p', { class: 'drawer-empty', text: '还没有添加电脑' }));
+    frag.append(el('p', { class: 'drawer-empty', text: '还没有添加电脑' }));
+    body.replaceChildren(frag);
     return;
   }
 
@@ -548,15 +582,15 @@ function renderDrawer() {
     // 一台电脑一组：机器行之后紧跟它自己的工作区与会话，缩进在机器名下，
     // 这样两台的会话不会混成一张平铺的列表。
     const group = el('div', { class: `drawer-group${server.online ? ' online' : ''}` });
-    body.append(group);
-    const head = el('div', { class: 'drawer-machine', title: server.error || '' },
+    frag.append(group);
+    const machineHead = el('div', { class: 'drawer-machine', title: server.error || '' },
       ...(platformClass(server.platform) === 'unknown'
         ? []
         : [el('span', { class: `dm-ico ${platformClass(server.platform)}`, 'aria-hidden': 'true' })]),
       el('span', { class: 'dm-name', text: server.name || server.id }),
       metaLines(server),
     );
-    group.append(head);
+    group.append(machineHead);
 
     const workspaces = Array.isArray(server.workspaces) ? server.workspaces : [];
     if (!server.online || workspaces.length === 0) {
@@ -576,25 +610,21 @@ function renderDrawer() {
       // 工作区那一行可点：收起/展开自己下面那批会话（计数留在行上，别像是"会话没了"）。
       const wsKey = `${server.id}:${ws.id || ws.path || ws.title || ''}`;
       const folded = foldedWs.has(wsKey);
-      group.append(el('button', {
+      // 折叠态只切 class，不整表重建：会话容器始终建好，收起时由 CSS 整块隐藏。
+      const head = el('button', {
         class: `drawer-ws${folded ? ' fold' : ''}`,
         type: 'button',
         'aria-expanded': folded ? 'false' : 'true',
         title: folded ? '展开这个项目' : '收起这个项目',
-        onclick: () => {
-          if (foldedWs.has(wsKey)) foldedWs.delete(wsKey);
-          else foldedWs.add(wsKey);
-          saveFoldedWs();
-          renderDrawer();
-        },
+        onclick: () => toggleWsFold(wsKey, head, list),
       },
         el('span', { class: 'ws-car', 'aria-hidden': 'true' }),
         el('span', { class: 'dz-folder' }),
         el('span', { class: 'ws-name', text: ws.title || ws.path || '工作区' }),
         el('span', { class: 'cnt', text: String(visible.length) }),
-      ));
-      if (folded) continue;
-      const list = el('div', { class: 'drawer-sess' });
+      );
+      group.append(head);
+      const list = el('div', { class: `drawer-sess${folded ? ' fold' : ''}` });
       group.append(list);
       for (const sess of visible) {
         const title = sess.untitled ? '新会话' : (sess.displayTitle || sess.title || sess.id);
@@ -621,9 +651,11 @@ function renderDrawer() {
     }
   }
 
-  if (rendered === 0 && !body.querySelector('.drawer-empty')) {
-    body.append(el('p', { class: 'drawer-empty', text: '还没有可显示的会话（已归档的不在这里）' }));
+  if (rendered === 0 && !frag.querySelector('.drawer-empty')) {
+    frag.append(el('p', { class: 'drawer-empty', text: '还没有可显示的会话（已归档的不在这里）' }));
   }
+  // 离屏构建完一次性挂载：不再每建一个节点就触发一次 live DOM 重排。
+  body.replaceChildren(frag);
 }
 
 function openDrawer() {
