@@ -4275,6 +4275,16 @@ const INJECT_JS: &str = r#"
   var liveAgent = document.getElementById('__pocket_live_agent');
   var liveSig = '';
   var liveTimer = 0;
+  var liveHttp = 0;
+
+  // 每拍重新抓一次节点：底栏 HTML 与这段脚本谁先落地不该由时序决定。
+  // 抓不到就返回 false，下一拍再说——绝不在这一拍里把定时器弄死。
+  function pocketLiveBoxes() {
+    liveBox = document.getElementById('__pocket_live');
+    liveTodo = document.getElementById('__pocket_live_todo');
+    liveAgent = document.getElementById('__pocket_live_agent');
+    return !!liveBox;
+  }
 
   /* 当前正在看的那条会话。四个来源按可靠性排（抽屉高亮与底栏计数都用它）：
        ① 宿主自己标成当前行的那条（有标记时最可信，但它这一版没有）
@@ -4303,7 +4313,17 @@ const INJECT_JS: &str = r#"
     return '';
   }
 
-  function pocketLiveRender(data) {
+  // 取不到数字时也要说话：「—」是没有会话，「!401」/「!net」是请求没成，
+  // 「任务 0·1a2b3c」是请求成了但会话说没有任务（带上 id 末六位，能看出认成了哪条）。
+  // 这三种都藏起来的话，线上只能对着一个空格子猜。
+  function pocketLiveNote(note) {
+    liveBox.removeAttribute('hidden');
+    liveTodo.removeAttribute('hidden');
+    liveTodo.textContent = note;
+    liveAgent.setAttribute('hidden', '');
+  }
+
+  function pocketLiveRender(data, sid, status) {
     if (!liveBox) return;
     var todos = (data && data.todos) || null;
     var agents = (data && data.agents) || null;
@@ -4311,11 +4331,14 @@ const INJECT_JS: &str = r#"
     var tDone = todos ? todos.completed | 0 : 0;
     var aTotal = agents ? agents.total | 0 : 0;
     var aRun = agents ? agents.running | 0 : 0;
-    var sig = ((data && data.sessionId) || '') + '|' + tTotal + '|' + tDone + '|' + aTotal + '|' + aRun;
+    var note = '';
+    if (!data) note = '!' + (status || 'net');
+    else if (!tTotal && !aTotal) note = '任务 0·' + String(data.sessionId || sid || '').slice(-6);
+    var sig = note + '|' + tTotal + '|' + tDone + '|' + aTotal + '|' + aRun;
     if (sig === liveSig) return; // 没变就不动 DOM：每 4s 改文本会让安卓的排版一直重算
     liveSig = sig;
-    if (!tTotal && !aTotal) {
-      liveBox.setAttribute('hidden', '');
+    if (note) {
+      pocketLiveNote(note);
       return;
     }
     liveBox.removeAttribute('hidden');
@@ -4338,15 +4361,13 @@ const INJECT_JS: &str = r#"
   // 认不出当前会话时只挂一个「—」：既不给上一个会话的旧数字，也不整颗消失。
   // 消失和「真没有任务」长得一模一样，线上只能靠猜是哪一端断了。
   function pocketLiveDash() {
-    if (!liveBox || liveSig === '?') return;
-    liveSig = '?';
-    liveBox.removeAttribute('hidden');
-    liveTodo.removeAttribute('hidden');
-    liveTodo.textContent = '—';
-    liveAgent.setAttribute('hidden', '');
+    if (liveSig === '—') return;
+    liveSig = '—';
+    pocketLiveNote('—');
   }
 
   function pocketLiveTick() {
+    if (!pocketLiveBoxes()) return;
     var sid = pocketCurrentSession();
     if (!sid) {
       pocketLiveDash();
@@ -4358,11 +4379,17 @@ const INJECT_JS: &str = r#"
         cache: 'no-store',
         headers: { accept: 'application/json' }
       }).then(function (r) {
+        liveHttp = r ? r.status : 0;
         return r && r.ok ? r.json() : null;
       }).then(function (d) {
-        pocketLiveRender(d);
-      }).catch(function () {});
-    } catch (e) {}
+        pocketLiveRender(d, sid, liveHttp);
+      }).catch(function () {
+        liveHttp = 0;
+        pocketLiveRender(null, sid, 'net');
+      });
+    } catch (e) {
+      pocketLiveRender(null, sid, 'net');
+    }
   }
 
   function pocketLiveStart() {
@@ -4371,6 +4398,14 @@ const INJECT_JS: &str = r#"
     liveTimer = setInterval(pocketLiveTick, 4000);
   }
 
+  pocketLiveBoxes();
+  // 先摆一个「…」：它证明这段脚本确实跑到了底栏这一步。
+  // 手机上一片空白时，有没有这个字直接分成两种故障——脚本没跑到，还是请求没成。
+  if (liveBox && !liveSig) pocketLiveNote('…');
+  if (!liveBox) {
+    // 底栏还没落地：半秒后再试一次，别让整颗胶囊因为一次时序错过就永远不出现。
+    setTimeout(function () { if (pocketLiveBoxes()) pocketLiveStart(); }, 500);
+  }
   if (liveBox) {
     pocketLiveStart();
     // 页面在后台（锁屏、切走）时停表：安卓 WebView 里定时器照跑，白烧电
@@ -5928,6 +5963,36 @@ mod tests {
     /// 本版宿主（0.2.2-rc.3）的会话行没有 aria-current / aria-selected / .active，
     /// 壳写进页面的 `__pocketCurrentSession` 在页面刷新后也没了——只靠这两条时，
     /// 远程页刷新一次就认不出自己在看哪条会话，底栏胶囊整颗不出现。
+    #[test]
+    fn live_capsule_never_hides_silently() {
+        // 三次「底栏没数字」都查不出是哪一端断的，因为胶囊把所有失败都藏成了空白。
+        // 现在三种失败各有说法：没有会话「—」、请求没成「!状态码/!net」、拿到全 0 带上 id 末六位。
+        assert!(
+            INJECT_JS.contains("function pocketLiveNote("),
+            "取不到数字也要说话，不能把格子留白"
+        );
+        assert!(
+            INJECT_JS.contains("note = '!' + (status || 'net')"),
+            "请求失败要把状态码摆出来（401 / 404 / net）"
+        );
+        assert!(
+            INJECT_JS.contains("'任务 0·' + String(data.sessionId || sid || '').slice(-6)"),
+            "请求成了但全是 0，要带上认成的那条会话，才看得出是不是认错了会话"
+        );
+        assert!(
+            INJECT_JS.contains("function pocketLiveBoxes()"),
+            "每一拍重新抓节点：底栏与脚本谁先落地不该由时序决定"
+        );
+        assert!(
+            INJECT_JS.contains("if (liveBox && !liveSig) pocketLiveNote('…')"),
+            "脚本跑到这一步要留个「…」：一片空白时才能分出是没跑到还是请求没成"
+        );
+        assert!(
+            INJECT_JS.contains("setTimeout(function () { if (pocketLiveBoxes()) pocketLiveStart(); }, 500)"),
+            "首帧没抓到底栏时要有一次补试，否则一次时序错过就永远没有胶囊"
+        );
+    }
+
     #[test]
     fn current_session_survives_a_reload() {
         assert!(
