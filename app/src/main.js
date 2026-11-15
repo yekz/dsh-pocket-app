@@ -659,10 +659,12 @@ function renderDrawer() {
 }
 
 function openDrawer() {
-  // 安卓上是原生壳画抽屉：本地页那一份被 .native-shell 规则藏起来了。
-  // 不转给原生就会「点了没反应」——按钮还在，抽屉却永远不出现。
+  // 安卓上如果原生壳接管了抽屉，按钮要转给它；没接管（0.3.92 起默认交回页面）
+  // 桥会返回 false，这时继续往下开页面自己那一份，否则就是「点了没反应」。
   if (window.PocketUI && window.PocketUI.openDrawer) {
-    try { window.PocketUI.openDrawer(); return; } catch (e) { /* 桥坏了，退回本地抽屉 */ }
+    try {
+      if (window.PocketUI.openDrawer() === true) return;
+    } catch (e) { /* 桥坏了，退回本地抽屉 */ }
   }
   const drawer = $('#drawer');
   const mask = $('#drawerMask');
@@ -719,10 +721,16 @@ async function pickSession(server, sess) {
   activeSession = `${server.id}:${sess.id}`;
   const target = servers.find((s) => s.id === server.id) ?? { id: server.id, name: server.name };
   try {
-    await connect(target);
+    // 直接点名要哪条会话：Rust 那边会带上 dsh-pocket-pending=1 导航，宿主页加载完
+    // 由 on_page_load 把它点开。不能先 connect() 再 open_session——connect() 有一发
+    // 500ms 的兜底跳转，会把带 pending 的那次导航盖成首页（屏幕上是「Welcome back」）。
     await invoke('open_session', { id: server.id, sessionId: sess.id });
   } catch (err) {
-    setNote(`打开会话失败：${err?.message ?? err}`, true);
+    try {
+      await connect(target);
+    } catch (err2) {
+      setNote(`打开会话失败：${err2?.message ?? err2}`, true);
+    }
   }
 }
 

@@ -175,6 +175,7 @@ import androidx.core.app.ActivityCompat
 import androidx.core.app.NotificationCompat
 import androidx.core.app.NotificationManagerCompat
 import androidx.core.content.ContextCompat
+import androidx.core.view.ViewCompat
 import androidx.core.view.WindowCompat
 import androidx.core.view.WindowInsetsCompat
 import androidx.core.view.WindowInsetsControllerCompat
@@ -203,7 +204,10 @@ class MainActivity : TauriActivity() {
   private var shell: NativeShell? = null
 
   override fun onCreate(savedInstanceState: Bundle?) {
-    enableEdgeToEdge()
+    // 不再 enableEdgeToEdge()：那一版是为原生顶栏铺到状态栏下面准备的。现在顶栏由
+    // 本地页画，页面的 env(safe-area-inset-top) 在 WebView 里拿到的是 0，
+    // 再叠一层 edge-to-edge 就变成状态栏压在「DSH Pocket」上（模拟器实测）。
+    // 让系统把状态栏的位置留出来，页面自己那条 padding-top 就正好是 0。
     super.onCreate(savedInstanceState)
     val prefs = getSharedPreferences(PREFS, MODE_PRIVATE)
     landscapeMode = if (prefs.contains(KEY_LANDSCAPE)) prefs.getBoolean(KEY_LANDSCAPE, false) else null
@@ -231,6 +235,8 @@ class MainActivity : TauriActivity() {
   override fun onResume() {
     super.onResume()
     if (webView == null) window.decorView.post { findWebView(window.decorView)?.let { bindWebView(it) } }
+    // 边距按当前系统栏重算一遍：转屏、进出全屏之后 insets 会变。
+    window.decorView.post { applyBarsPaddingNow() }
   }
 
   /**
@@ -242,6 +248,29 @@ class MainActivity : TauriActivity() {
   override fun onPause() {
     super.onPause()
     webView?.resumeTimers()
+  }
+
+  /**
+   * Android 15 起 targetSdk≥35 强制 edge-to-edge，setDecorFitsSystemWindows 不再生效：
+   * WebView 铺满整屏，页面里的 env(safe-area-inset-*) 又是 0，状态栏就压在顶栏文字上。
+   * 这里按系统栏实际高度给 WebView 留边，本地页与远程页一起解决。
+   */
+  private fun applyBarsPadding(view: View, insets: WindowInsetsCompat) {
+    // WebView 的 setPadding 不搬内容（内容层自己铺满），只能改外边距：
+    // 视口真的缩掉一块，顶栏才真的落到状态栏下面。
+    val bars = insets.getInsets(WindowInsetsCompat.Type.systemBars())
+    val lp = view.layoutParams as? ViewGroup.MarginLayoutParams ?: return
+    if (lp.topMargin == bars.top && lp.bottomMargin == bars.bottom) return
+    lp.topMargin = bars.top
+    lp.bottomMargin = bars.bottom
+    view.layoutParams = lp
+  }
+
+  /** 把当前系统栏高度直接用到 WebView 上（不依赖 insets 回调的时机）。 */
+  private fun applyBarsPaddingNow() {
+    val wv = webView ?: return
+    val insets = ViewCompat.getRootWindowInsets(window.decorView) ?: return
+    applyBarsPadding(wv, insets)
   }
 
   private fun bindWebView(view: WebView) {
@@ -263,6 +292,15 @@ class MainActivity : TauriActivity() {
     // 抽屉开关状态由页面回报（window.PocketUI.setDrawerOpen）：
     // 返回键要据此先收抽屉，左边缘接管条在抽屉打开时要让路。
     view.addJavascriptInterface(UiBridge(), "PocketUI")
+    // Android 15 对 targetSdk 35 强制 edge-to-edge：WebView 铺满整块屏幕，
+    // 页面里的 env(safe-area-inset-*) 又拿到 0，于是状态栏直接压在顶栏文字上。
+    // 用系统栏的实际高度给 WebView 留边——这样本地页和远程页一起解决，
+    // 不需要每一页各自算一遍（远程页不是我们的，改不了它）。
+    ViewCompat.setOnApplyWindowInsetsListener(view) { v, insets ->
+      applyBarsPadding(v, insets)
+      insets
+    }
+    view.post { ViewCompat.requestApplyInsets(view) }
     installBackHandler()
     installEdgeStrip()
     installNativeShell(view)
@@ -275,6 +313,12 @@ class MainActivity : TauriActivity() {
    * WebView 由 wry 自己塞进 decorView 并铺满，所以这里不动它，只挂自己的层。
    */
   private fun installNativeShell(view: WebView) {
+    clearStaleWebCache(view)
+    // 原生那套顶栏 / 工作区抽屉 / 设置页暂时不挂：用户要的是 0.3.81 的设计——
+    // 顶栏、底栏、工作区抽屉都由本地页自己画（style.css 的那一套）。
+    // 页面侧在 Rust 里也不再挂 .native-shell 标记，所以本地页的 Web 壳是完整可见的。
+    // 要恢复原生壳：把 NATIVE_CHROME_ENABLED 改回 true，并在 lib.rs 恢复 NATIVE_SHELL_LOCAL_JS。
+    if (!NATIVE_CHROME_ENABLED) return
     val decor = window.decorView as? ViewGroup ?: return
     val kept = shell
     if (kept != null) {
@@ -285,6 +329,24 @@ class MainActivity : TauriActivity() {
     created.mount()
     created.attachWebView(view)
     shell = created
+  }
+
+  /**
+   * 换包之后 WebView 可能还捧着上一版 index.html：它的 URL 没变（http://tauri.localhost/），
+   * 本地资源协议不强制重验证，于是重新装好、点开还是旧界面——代码明明改了、屏幕纹丝不动，
+   * 日志也干净，最容易被当成「改了没生效」。版本号变了就清一次缓存。
+   */
+  @Suppress("DEPRECATION")
+  private fun clearStaleWebCache(view: WebView) {
+    val prefs = getSharedPreferences(PREFS, MODE_PRIVATE)
+    val code = try {
+      packageManager.getPackageInfo(packageName, 0).versionCode
+    } catch (e: Exception) {
+      return
+    }
+    if (prefs.getInt(KEY_ASSET_VERSION_CODE, 0) == code) return
+    view.clearCache(true)
+    prefs.edit().putInt(KEY_ASSET_VERSION_CODE, code).apply()
   }
 
   /**
@@ -442,17 +504,19 @@ class MainActivity : TauriActivity() {
     }
 
     /**
-     * 本地页的「选择电脑」按钮：本地抽屉在安卓上被藏了，点了会没反应，
-     * 所以让页面把这一下转给原生抽屉。
+     * 本地页的「选择电脑」按钮：原生壳接管抽屉时转给它。
+     * 返回 true 表示「这一下我接了」，页面就别再自己开那份被藏起来的抽屉；
+     * 返回 false（原生壳没挂，见 NATIVE_CHROME_ENABLED）则由页面自己开。
      */
     @JavascriptInterface
-    fun openDrawer() {
+    fun openDrawer(): Boolean {
+      val s = shell ?: return false
       runOnUiThread {
-        val s = shell ?: return@runOnUiThread
         s.openDrawer()
         drawerOpen = true
         edgeStrip?.visibility = View.GONE
       }
+      return true
     }
 
     /** 同上：设置页也只有原生这一份。 */
@@ -541,6 +605,7 @@ class MainActivity : TauriActivity() {
   private fun applyMode() {
     applyOrientation()
     applyImmersive(landscapeMode == true)
+    window.decorView.post { applyBarsPaddingNow() }
     applyUserAgent()
     val wv = webView ?: return
     val url = wv.url
@@ -714,6 +779,8 @@ class MainActivity : TauriActivity() {
   private companion object {
     // 系统返回手势占最左约 20dp，接管条要盖住它才收得到事件
     const val EDGE_STRIP_DP = 24.0
+  /** 原生顶栏 / 抽屉 / 设置页是否接管页面（0.3.81 那套是网页自己画的，先交回网页）。 */
+  const val NATIVE_CHROME_ENABLED = false
     const val EDGE_BAND_DP = 200.0
     // 横拖超过这个距离才算「要开抽屉」，比页面里的 32dp 略小：边缘更难划
     const val EDGE_OPEN_DP = 24.0
@@ -721,6 +788,7 @@ class MainActivity : TauriActivity() {
     const val NOTIFY_REQUEST = 4802
     const val PREFS = "dsh_pocket"
     const val KEY_LANDSCAPE = "landscape"
+    const val KEY_ASSET_VERSION_CODE = "asset_version_code"
     const val KEY_NOTIFY_ASKED = "notify_asked"
     const val CHANNEL_ID = "dsh_pocket_task"
     const val CHANNEL_NAME = "任务通知"

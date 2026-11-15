@@ -5701,9 +5701,11 @@ pub fn run() {
                 }
                 #[cfg(mobile)]
                 {
-                    // 安卓的顶栏、抽屉、设置已经是原生 View：本地页再画一份就是两套壳叠着。
-                    // 每次落到本地页都重挂一次标记——远程页那次导航会把整篇文档换掉。
-                    let _ = webview.eval(NATIVE_SHELL_LOCAL_JS);
+                    // 本地页保留自己的顶栏、底栏、工作区抽屉与设置页——那是 0.3.81 的设计，
+                    // 用户要的就是这一套。原生壳只在系统层做事（安全区、返回键、通知、诊断日志），
+                    // 不再往页面上挂 .native-shell：挂上就等于把这一圈 Web 壳全部 display:none。
+                    // 标记本身留在 style.css 里（NATIVE_SHELL_CSS），将来真要原生画顶栏时再开。
+                    let _ = &webview;
                 }
                 return; // 自己的页面不注入
             }
