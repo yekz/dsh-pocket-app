@@ -79,6 +79,8 @@ class DrawerView(activity: Activity, private val shell: NativeShell) : FrameLayo
   private var dragStartX = 0f
   private var downY = 0f
   private var dragStartTx = 0f
+  /** 按下那一刻抽屉是不是开着：决定松手时走「拉开」还是「收起」的判据。 */
+  private var dragStartOpen = false
   private var dragging = false
   private var tracker: VelocityTracker? = null
 
@@ -86,13 +88,29 @@ class DrawerView(activity: Activity, private val shell: NativeShell) : FrameLayo
     val p = Theme.palette(activity)
 
     root.orientation = LinearLayout.VERTICAL
-    root.setBackgroundDrawable(Theme.rounded(p.surface))
+    // 圆弧只在贴正文那一侧（右上 / 右下）：左侧贴屏幕边，圆了会露出底下的正文。
+    // 同时给整块抽屉设同一份圆角背景并 clipToOutline，底部那行版本号与分隔线
+    // 才不会在角上戳出去。
+    val shape = Theme.rounded(p.surface, DRAWER_RADIUS_DP).apply {
+      cornerRadii = floatArrayOf(
+        0f, 0f,
+        dp(DRAWER_RADIUS_DP).toFloat(), dp(DRAWER_RADIUS_DP).toFloat(),
+        dp(DRAWER_RADIUS_DP).toFloat(), dp(DRAWER_RADIUS_DP).toFloat(),
+        0f, 0f,
+      )
+    }
+    root.setBackgroundDrawable(shape)
+    background = shape
+    clipToOutline = true
 
     list.orientation = LinearLayout.VERTICAL
     // 顶部只留一点点：0.3.85 的抽屉没有把手，第一行机器名直接顶着状态栏下面。
     list.setPadding(0, dp(TOP_DP), 0, dp(8f))
 
     val scroll = ScrollView(activity).apply {
+      // 滚动条永久不显示：手机上它只是一条灰线，内容照样能滚（用户明确要求）。
+      isVerticalScrollBarEnabled = false
+      isHorizontalScrollBarEnabled = false
       addView(
         list,
         FrameLayout.LayoutParams(ViewGroup.LayoutParams.MATCH_PARENT, ViewGroup.LayoutParams.WRAP_CONTENT),
@@ -723,6 +741,7 @@ class DrawerView(activity: Activity, private val shell: NativeShell) : FrameLayo
         dragStartX = ev.rawX
         downY = ev.rawY
         dragStartTx = translationX
+        dragStartOpen = shell.isDrawerOpen()
         dragging = false
         tracker?.recycle()
         tracker = VelocityTracker.obtain().also { it.addMovement(ev) }
@@ -770,6 +789,11 @@ class DrawerView(activity: Activity, private val shell: NativeShell) : FrameLayo
           tracker = null
           val settleOpen = if (ev.actionMasked == MotionEvent.ACTION_CANCEL) {
             shell.isDrawerOpen()
+          } else if (dragStartOpen) {
+            // 开着时往左拖过就会进到这里（拦截条件只认左拖）。松手即收，不再要求
+            // 划够 OPEN_RATIO —— 用户短划一下会弹回，得反复划几次才关得掉。
+            // 只有拖回原位（等于没动）才保持开着。
+            translationX >= -CLOSE_PX
           } else {
             when {
               velocityX < -FLING_PX_PER_S -> false
@@ -935,6 +959,10 @@ class DrawerView(activity: Activity, private val shell: NativeShell) : FrameLayo
     const val SETTLE_MS = 160L
     /** 判定为横甩的最小位移；太小会把列表里的轻微横向抖动当成关门。 */
     const val TOUCH_SLOP_DP = 24f
+    /** 贴正文那一侧的圆角，与远程页 CSS 的 18px 对齐。 */
+    const val DRAWER_RADIUS_DP = 18f
+    /** 开着时「真往左拖了」的像素容差：小于它算没动，松手保持开着。 */
+    const val CLOSE_PX = 0.5f
     /** 「进行中」右侧的计时器刷新间隔：秒级足够，再密就白烧电。 */
     const val TICK_MS = 1000L
     /** 会话行右侧模型列的固定宽度：图标 12 + 间距 5 + 名字上限 74 再加余量。 */

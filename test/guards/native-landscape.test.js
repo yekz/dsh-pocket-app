@@ -65,12 +65,18 @@ test('横屏时顶栏隐藏（0.3.85 把 #__pocket_top 整个 display:none）', 
     shell.indexOf('private fun renderTopBar'),
     shell.indexOf('\n  }', shell.indexOf('private fun renderTopBar')),
   );
+  // 可见性只有一处实现：顶栏重画时直接用它，右侧积分面板打开时也用它判断「藏完再露出来该是什么」。
+  const visibility = shell.slice(
+    shell.indexOf('private fun topBarVisibility'),
+    shell.indexOf('\n  }', shell.indexOf('private fun topBarVisibility')),
+  );
   assert.match(
-    renderTopBar,
+    visibility,
     /isLandscape\(\)/,
     '顶栏可见性要跟着方向走：横屏是电脑布局，留着手机顶栏会挡住页面',
   );
-  assert.match(renderTopBar, /View\.GONE/, '横屏时顶栏要 GONE');
+  assert.match(visibility, /View\.GONE/, '横屏时顶栏要 GONE');
+  assert.match(renderTopBar, /topBarVisibility\(\)/, '重画顶栏要按方向取可见性，别绕过它');
 });
 
 test('切方向后要重画两条栏，否则图标还停在旧状态', () => {

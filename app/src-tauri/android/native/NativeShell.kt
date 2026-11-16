@@ -13,6 +13,8 @@ import android.view.ViewGroup
 import android.webkit.WebView
 import android.widget.FrameLayout
 import android.widget.TextView
+import androidx.core.view.ViewCompat
+import androidx.core.view.WindowInsetsCompat
 import com.yekz.dshpocket.MainActivity
 import org.json.JSONObject
 
@@ -514,7 +516,7 @@ class NativeShell(
   private fun renderTopBar() {
     // 横屏整屏都给页面用：0.3.85 在横屏把 #__pocket_top 整个 display:none 掉，
     // 因为那时正文已经是电脑版布局，机器名与延时没有位置也不该抢高度。
-    topBar?.visibility = if (isLandscape()) View.GONE else View.VISIBLE
+    topBar?.visibility = topBarVisibility()
     topBar?.render(bootstrap, statuses, sessionTitle(), snapshotPlatform())
   }
 
@@ -871,6 +873,38 @@ class NativeShell(
   }
 
   fun isDrawerOpen(): Boolean = drawerOpen
+
+  // ---- 右侧栏（积分面板）----
+  //
+  // 面板本身画在远程页里（同一份代码桌面端也用，且能同源读插件写的数据）。
+  // 但顶栏与底栏是原生 View，页面 CSS 藏不到它们：面板打开时由这里让位，
+  // 面板才贴满全高、左上角那条圆弧才露得出来。状态栏/导航栏的像素高度
+  // 同步 eval 给页面（安卓 WebView 的 env(safe-area-inset-*) 常年是 0）。
+
+  /** 右侧积分面板是否打开：返回键据此决定「先收面板」还是退页。 */
+  private var rightOpen = false
+
+  fun markRightDrawer(open: Boolean) {
+    rightOpen = open
+  }
+
+  fun isRightDrawerOpen(): Boolean = rightOpen
+
+  fun setChromeHidden(hidden: Boolean) {
+    topBar?.visibility = if (hidden) View.GONE else topBarVisibility()
+    footBar?.visibility = if (hidden) View.GONE else View.VISIBLE
+    val insets = try {
+      ViewCompat.getRootWindowInsets(activity.window.decorView)
+    } catch (e: Throwable) {
+      null
+    }
+    val top = insets?.getInsets(WindowInsetsCompat.Type.statusBars())?.top ?: 0
+    val bottom = insets?.getInsets(WindowInsetsCompat.Type.navigationBars())?.bottom ?: 0
+    evalScript("window.__pocketChrome && window.__pocketChrome({top:$top,bottom:$bottom});")
+  }
+
+  /** 顶栏该不该显示只看一件事：竖屏才出现（横屏整屏让给页面）。 */
+  private fun topBarVisibility(): Int = if (isLandscape()) View.GONE else View.VISIBLE
 
   // ---- 设置页 ----
 

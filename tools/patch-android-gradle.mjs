@@ -194,6 +194,8 @@ class MainActivity : TauriActivity() {
   private val notifyId = AtomicInteger(1000)
   /** 抽屉开着的状态：返回键与左边缘接管条都要据此决定行为。 */
   @Volatile private var drawerOpen = false
+  /** 右侧积分面板开着：返回键先收它（面板画在页面里，原生只记状态）。 */
+  @Volatile private var rightDrawerOpen = false
   /** 左边缘那条透明接管条：系统手势区里的触摸根本到不了 WebView，只能原生先接。 */
   private var edgeStrip: View? = null
   private var edgeStartX = 0f
@@ -362,6 +364,13 @@ class MainActivity : TauriActivity() {
           edgeStrip?.visibility = View.VISIBLE
           return
         }
+        // 右侧积分面板是覆盖式的一层，压在抽屉之上：先收它。
+        if (rightDrawerOpen) {
+          rightDrawerOpen = false
+          shell?.markRightDrawer(false)
+          webView?.evaluateJavascript("window.__pocketCloseRightDrawer && window.__pocketCloseRightDrawer()", null)
+          return
+        }
         if (drawerOpen) {
           drawerOpen = false
           edgeStrip?.visibility = View.VISIBLE
@@ -523,6 +532,26 @@ class MainActivity : TauriActivity() {
     @JavascriptInterface
     fun openSettings() {
       runOnUiThread { shell?.openSettings() }
+    }
+
+    /**
+     * 右侧积分面板开关：面板自己画在页面里，这里只记状态并让原生顶栏/底栏让位。
+     * 页面随后用 window.__pocketChrome 拿到状态栏/导航栏的像素高度。
+     */
+    @JavascriptInterface
+    fun setRightDrawerOpen(open: Boolean) {
+      rightDrawerOpen = open
+      runOnUiThread {
+        shell?.markRightDrawer(open)
+        // 面板开着时左边缘那条接管条要让开，否则贴边滑动会被它吃掉。
+        edgeStrip?.visibility = if (open || drawerOpen) View.GONE else View.VISIBLE
+      }
+    }
+
+    /** 面板打开时把原生顶栏/底栏藏起来：面板才贴满全高、左上角那条圆弧才露得出来。 */
+    @JavascriptInterface
+    fun setChromeHidden(hidden: Boolean) {
+      runOnUiThread { shell?.setChromeHidden(hidden) }
     }
 
     /** 扫码添加：页面里那份 jsQR 已经能用，原生只负责把窗口让出来。 */

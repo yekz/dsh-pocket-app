@@ -4694,8 +4694,8 @@ const INJECT_JS: &str = r#"
 
 /// 底栏与页面布局的样式：整段序列化成 JS 字符串注入，因此这里可以正常换行、写引号。
 const BAR_CSS: &str = r#"
-#__pocket_bar,#__pocket_top,#__pocket_drawer,.pd-sheet{--bar-bg:#f0eee6;--bar-solid:#f0eee6;--bar-ink:#141413;--bar-dim:#6f6b62;--bar-line:#e2ddd0;--bar-lan:#3f7a5a;--bar-wan:#a06f2c;--bar-off:#a8493a;--bar-clay:#d97757;--bar-wash:rgba(217,119,87,.24);--bar-current:rgba(20,20,19,.05);--bar-rail:56px;--bar-hit:38px}
-@media (prefers-color-scheme:dark){#__pocket_bar,#__pocket_top,#__pocket_drawer,.pd-sheet{--bar-bg:#262624;--bar-solid:#262624;--bar-ink:#f5f4ef;--bar-dim:#a9a69b;--bar-line:#3a3a36;--bar-lan:#7fb894;--bar-wan:#d9ac6d;--bar-off:#e0938a;--bar-clay:#e08a67;--bar-wash:rgba(224,138,103,.24);--bar-current:rgba(245,244,239,.07)}}
+#__pocket_bar,#__pocket_top,#__pocket_drawer,#__pocket_credits,.pd-sheet{--bar-bg:#f0eee6;--bar-solid:#f0eee6;--bar-ink:#141413;--bar-dim:#6f6b62;--bar-line:#e2ddd0;--bar-lan:#3f7a5a;--bar-wan:#a06f2c;--bar-off:#a8493a;--bar-clay:#d97757;--bar-wash:rgba(217,119,87,.24);--bar-current:rgba(20,20,19,.05);--bar-rail:56px;--bar-hit:38px}
+@media (prefers-color-scheme:dark){#__pocket_bar,#__pocket_top,#__pocket_drawer,#__pocket_credits,.pd-sheet{--bar-bg:#262624;--bar-solid:#262624;--bar-ink:#f5f4ef;--bar-dim:#a9a69b;--bar-line:#3a3a36;--bar-lan:#7fb894;--bar-wan:#d9ac6d;--bar-off:#e0938a;--bar-clay:#e08a67;--bar-wash:rgba(224,138,103,.24);--bar-current:rgba(245,244,239,.07)}}
 html,body{height:100% !important;overflow:hidden !important}
 body{padding-bottom:calc(40px + env(safe-area-inset-bottom,0px)) !important;box-sizing:border-box !important}
 #root{height:100% !important;max-height:100% !important;box-sizing:border-box !important}
@@ -4868,7 +4868,7 @@ html{--pd-w:min(80vw,320px)}
    这层「点外面关」的透明命中层不能盖在正文上，否则点视窗就会把抽屉收掉。
    只有手机竖屏的推送式抽屉需要它；桌面端整层不显示。 */
 html[data-pocket-desktop="1"] #__pocket_mask{display:none!important}
-#__pocket_drawer{position:fixed;top:0;bottom:0;left:0;z-index:2147483647;width:var(--pd-w);display:flex;flex-direction:column;box-sizing:border-box;padding-top:env(safe-area-inset-top,0px);background:var(--bar-solid);border-right:1px solid var(--bar-line);color:var(--bar-ink);transform:translateX(-100%);transition:transform .2s ease;font:13px/1.5 -apple-system,BlinkMacSystemFont,"Segoe UI",system-ui,sans-serif}
+#__pocket_drawer{position:fixed;top:0;bottom:0;left:0;z-index:2147483647;width:var(--pd-w);display:flex;flex-direction:column;box-sizing:border-box;padding-top:env(safe-area-inset-top,0px);background:var(--bar-solid);border-right:1px solid var(--bar-line);border-radius:0 18px 18px 0;overflow:hidden;color:var(--bar-ink);transform:translateX(-100%);transition:transform .2s ease;font:13px/1.5 -apple-system,BlinkMacSystemFont,"Segoe UI",system-ui,sans-serif}
 html.pd-open #__pocket_drawer{transform:none}
 /* 推送位移落在 body 的顶层子节点上（DSH 的页面骨架就是 body 下的那一个根）。 */
 body > *{transition:transform .2s ease}
@@ -4892,7 +4892,9 @@ html.pd-dock body > *{transform:none!important}
 html.pd-dock [data-mobile-nav="frame"]{box-sizing:border-box!important;padding-left:var(--pd-w)!important;transition:padding-left .2s ease}
 html.pd-dock *:has(> [data-shell-overlay]){box-sizing:border-box!important;padding-left:var(--pd-w)!important;transition:padding-left .2s ease}
 /* 抽屉本体已经吃过一次安全区，这里只补到「顶栏标题所在的高度」：多补一截就是那条空白 */
-.pd-body{flex:1 1 auto;min-height:0;overflow-y:auto;padding:0 0 12px}
+.pd-body{flex:1 1 auto;min-height:0;overflow-y:auto;scrollbar-width:none;-ms-overflow-style:none;padding:0 0 12px}
+/* 抽屉里的滚动条永久不显示：手机上它只是一条灰色细线，挡不挡事都碍眼（用户明确要求） */
+#__pocket_drawer .pd-body::-webkit-scrollbar{width:0;height:0;display:none}
 .pd-m{display:flex;align-items:center;gap:8px;flex-wrap:wrap;padding:4px 14px 4px}
 .pd-m .mt{flex:1 1 auto;min-width:0;overflow:hidden;text-overflow:ellipsis;white-space:nowrap;font:600 13.5px/1.3 var(--pd-serif)}
 /* 线路延迟占满整行、两条各一行：标签贴左、数值贴右，形成两列，扫读时不用来回找 */
@@ -4981,6 +4983,46 @@ a.pd-m{color:inherit;text-decoration:none}
 html[data-pocket-split="1"] #__pocket_top,html[data-pocket-land="1"] #__pocket_top,html[data-pocket-desktop="1"] #__pocket_top{display:none!important}
 html[data-pocket-split="1"] body,html[data-pocket-land="1"] body,html[data-pocket-desktop="1"] body{padding-top:0!important}
 html[data-pocket-split="1"] #__pocket_bar #__pocket_drawer_btn{display:none!important}
+
+/* ---------- 右侧栏：积分（向左滑拉开、向右滑关闭，跟手） ---------- */
+/* 宽度只在这里写一次：面板宽与跟手位移的距离都按它算。 */
+html{--pd-rw:min(86vw,420px);--pr-top:0px;--pr-bottom:0px}
+/* 遮罩只负责接「点一下就关」：左侧抽屉是推送式不压暗，右侧栏是覆盖式，压一点点让面板浮起来。 */
+#__pocket_cmask{position:fixed;inset:0;z-index:2147483646;display:none;background:rgba(0,0,0,.32)}
+#__pocket_cmask.open{display:block}
+/* 面板贴屏幕右缘铺满全高：圆的是左上 / 左下两个角，右缘不动。
+   内部留白用 max(原生给的状态栏/导航栏像素, env())。安卓 WebView 的 env() 不可靠，
+   所以原生壳打开时会把真实像素通过 PocketUI 送进来，见 __pocketChrome。 */
+#__pocket_credits{position:fixed;top:0;right:0;bottom:0;z-index:2147483647;width:var(--pd-rw);display:flex;flex-direction:column;box-sizing:border-box;background:var(--bar-solid);border-left:1px solid var(--bar-line);border-radius:20px 0 0 20px;overflow:hidden;color:var(--bar-ink);transform:translateX(100%);transition:transform .2s ease;padding-top:max(var(--pr-top,0px),env(safe-area-inset-top,0px));padding-bottom:max(var(--pr-bottom,0px),env(safe-area-inset-bottom,0px));font:13px/1.5 -apple-system,BlinkMacSystemFont,"Segoe UI",system-ui,sans-serif}
+#__pocket_credits.open{transform:none}
+/* 打开时 App 立面自己的顶底栏让位：面板贴满全高，左上角那条圆弧才露得出来。
+   安卓原生壳里这两条是原生 View，藏由 PocketUI.setChromeHidden 负责。 */
+html.pd-rdraw #__pocket_top,html.pd-rdraw #__pocket_bar{display:none!important}
+.pr-head{flex:0 0 auto;display:flex;align-items:center;gap:8px;padding:12px 10px 8px 16px}
+.pr-head .t{flex:1 1 auto;min-width:0;overflow:hidden;text-overflow:ellipsis;white-space:nowrap;font:600 15.5px/1.2 var(--pd-serif)}
+.pr-head .at{flex:0 0 auto;font:10px/1 var(--pd-mono);color:var(--bar-dim);font-variant-numeric:tabular-nums}
+.pr-x{flex:0 0 auto;width:30px;height:30px;display:flex;align-items:center;justify-content:center;border:0;border-radius:9px;background:none;padding:0;color:var(--bar-dim);font:18px/1 var(--pd-sans);cursor:pointer;-webkit-appearance:none;appearance:none;-webkit-tap-highlight-color:transparent}
+.pr-x:active{background:var(--bar-wash);color:var(--bar-clay)}
+/* 面板自己的滚动区：滚动条永久不显示，只剩内容在滚 */
+.pr-body{flex:1 1 auto;min-height:0;overflow-y:auto;overscroll-behavior:contain;padding:2px 16px 16px;scrollbar-width:none;-ms-overflow-style:none}
+.pr-body::-webkit-scrollbar{width:0;height:0;display:none}
+.pr-sum{display:grid;grid-template-columns:repeat(3,minmax(0,1fr));gap:6px;padding:2px 0 12px;border-bottom:1px solid var(--bar-line)}
+.pr-cell{display:flex;flex-direction:column;gap:3px;min-width:0}
+.pr-cell .k{font:10.5px/1.2 var(--pd-sans);color:var(--bar-dim)}
+.pr-cell .v{font:600 17px/1.1 var(--pd-mono);font-variant-numeric:tabular-nums;overflow:hidden;text-overflow:ellipsis;white-space:nowrap}
+.pr-g{padding:10px 0 0}
+.pr-gh{display:flex;align-items:baseline;gap:6px;padding:0 0 2px}
+.pr-gh .n{flex:1 1 auto;min-width:0;overflow:hidden;text-overflow:ellipsis;white-space:nowrap;font:10.5px/1.3 var(--pd-sans);letter-spacing:.06em;color:var(--bar-dim)}
+.pr-gh .v{flex:0 0 auto;font:600 11.5px/1 var(--pd-mono);color:var(--bar-dim);font-variant-numeric:tabular-nums}
+.pr-a{display:flex;align-items:center;gap:8px;padding:7px 0;border-top:1px solid var(--bar-line)}
+.pr-a .dot{flex:0 0 auto;width:6px;height:6px;border-radius:50%;background:var(--bar-line)}
+.pr-a.cur .dot{background:var(--bar-clay)}
+.pr-a .n{flex:1 1 auto;min-width:0;overflow:hidden;text-overflow:ellipsis;white-space:nowrap;font:12.5px/1.3 var(--pd-sans)}
+.pr-a .lim{flex:0 0 auto;max-width:96px;overflow:hidden;text-overflow:ellipsis;white-space:nowrap;font:9.5px/1 var(--pd-mono);color:var(--bar-wan)}
+.pr-a .ex{flex:0 0 auto;font:9.5px/1.1 var(--pd-mono);color:var(--bar-clay)}
+.pr-a .v{flex:0 0 auto;min-width:46px;text-align:right;font:600 13px/1 var(--pd-mono);font-variant-numeric:tabular-nums}
+.pr-empty{padding:20px 0 0;color:var(--bar-dim);font:12.5px/1.65 var(--pd-sans)}
+.pr-note{padding:6px 0 0;color:var(--bar-dim);font:11.5px/1.5 var(--pd-sans)}
 "#;
 
 /// 远程页抽屉的脚本：注入到 DSH 页面里，直接操作 DOM。
@@ -5372,6 +5414,8 @@ const REMOTE_FACADE_JS: &str = r#"
   }
 
   function openDrawer() {
+    // 两个抽屉互斥：右侧栏开着时拉开左侧，右侧必须先收，否则两层面板叠在一起。
+    if (rOpen) closeRight();
     isOpen = true;
     docked = isLand();
     drawer.classList.add('open');
@@ -5572,6 +5616,9 @@ const REMOTE_FACADE_JS: &str = r#"
   // 只有确认是横向时才 preventDefault；纵向滚动一律放行，否则会话滚不动。
   var EDGE_PX = 32;
   var START_RATIO = 0.5;
+  // 收起阈值：飞过 40px 才关，短划一下会弹回开着的状态，用户得反复划几次才关得掉。
+  // 现在只要真往左拉了一下（8px 已能过横向锁定）松手就收。
+  var CLOSE_SLOP_PX = 8;
   var touch = null;
   // 拖动期把位移实时写进内联 transform：关掉 CSS 过渡，手指到哪抽屉到哪；
   // 松手再清掉内联值交还 CSS，补一段 .2s 吸附到开/关终态（见 clearDrag）。
@@ -5658,7 +5705,7 @@ const REMOTE_FACADE_JS: &str = r#"
     if (t.dragged) clearDrag();
     if (!isOpen) {
       if (t.dx > 48 && Math.abs(t.dx) > Math.abs(t.dy) * 1.5) openDrawer();
-    } else if (t.dx < -40 && Math.abs(t.dx) > Math.abs(t.dy) * 1.5) {
+    } else if (t.dx < -CLOSE_SLOP_PX && Math.abs(t.dx) > Math.abs(t.dy) * 1.5) {
       closeDrawer();
     }
   }, { capture: true });
@@ -5675,6 +5722,262 @@ const REMOTE_FACADE_JS: &str = r#"
     close: closeDrawer,
     state: function () { return { open: isOpen, edge: EDGE_PX, ratio: START_RATIO, touched: !!touch }; }
   };
+
+  // ---------- 右侧栏：积分（向左滑拉开、向右滑关闭，跟手） ----------
+  // 数据只读 dsh-connect-credits 自己写在 window.__DCC_CREDITS__ 上的结构化快照
+  // （它每次渲染都刷新一次，带 at 时间戳）。这里不重拉任何接口：积分要过宿主同源鉴权、
+  // 还有账号级的限流语义，自己再算一遍必然和宿主面板对不上。
+  // 面板开着时每 2 秒比一次 at，变了就重画；关掉就停表，不留定时器。
+  var RD_START_RATIO = 0.5;   // 起手区：右半屏。左半屏归左侧抽屉，两边不抢同一段手势
+  var RD_SLOP_PX = 8;         // 横向锁定阈值，与左侧抽屉同一个数
+  var RD_OPEN_RATIO = 0.2;    // 关着时拉开超过面板宽度的这个比例才停在开，否则回弹
+  var RD_CREDITS_MS = 2000;
+  var rOpen = false;
+  var rtouch = null;
+  var rTimer = 0;
+  var rSig = '';
+
+  var rMask = document.createElement('div');
+  rMask.id = '__pocket_cmask';
+  var rDrawer = document.createElement('aside');
+  rDrawer.id = '__pocket_credits';
+  rDrawer.setAttribute('aria-hidden', 'true');
+  var rHead = text('div', 'pr-head');
+  var rHeadAt = text('span', 'at');
+  var rCloseBtn = text('button', 'pr-x', '×');
+  rCloseBtn.type = 'button';
+  rCloseBtn.dataset.pr = 'close';
+  rCloseBtn.setAttribute('aria-label', '关闭积分面板');
+  rHead.appendChild(text('span', 't', '积分'));
+  rHead.appendChild(rHeadAt);
+  rHead.appendChild(rCloseBtn);
+  var rBody = text('div', 'pr-body');
+  rDrawer.appendChild(rHead);
+  rDrawer.appendChild(rBody);
+  // 挂在 documentElement 上（与遮罩一致）：body 的顶层子节点会被左侧抽屉的
+  // 推送位移整块右移，fixed 的右面板挂在那里也会跟着动。
+  document.documentElement.appendChild(rMask);
+  document.documentElement.appendChild(rDrawer);
+
+  /** 千分位；没有数值（插件还没读到）写破折号，不写 0——0 是「真的没积分」。 */
+  function num(n) {
+    if (n === null || n === undefined || n === '' || isNaN(n)) return '—';
+    return String(Math.round(Number(n))).replace(/\B(?=(\d{3})+(?!\d))/g, ',');
+  }
+  function clockTime(ms) {
+    var d = ms ? new Date(ms) : null;
+    if (!d || isNaN(d.getTime())) return '';
+    return ('0' + d.getHours()).slice(-2) + ':' + ('0' + d.getMinutes()).slice(-2);
+  }
+  function metric(label, value) {
+    var cell = text('div', 'pr-cell');
+    cell.appendChild(text('span', 'k', label));
+    cell.appendChild(text('span', 'v', value));
+    return cell;
+  }
+
+  function renderCredits() {
+    var data = window.__DCC_CREDITS__;
+    if (!data || !data.totals) {
+      rSig = '';
+      rHeadAt.textContent = '';
+      rBody.textContent = '';
+      var empty = text('div', 'pr-empty');
+      empty.appendChild(document.createTextNode('还没有读到积分数据。'));
+      empty.appendChild(document.createElement('br'));
+      empty.appendChild(document.createTextNode('这台机器没装 dsh-connect-credits，或者插件还没加载完。'));
+      rBody.appendChild(empty);
+      return;
+    }
+    var at = data.at || 0;
+    var sig = at + '|' + (data.status || '');
+    if (sig === rSig) return;
+    rSig = sig;
+    rHeadAt.textContent = clockTime(at);
+
+    var totals = data.totals || {};
+    rBody.textContent = '';
+    var sum = text('div', 'pr-sum');
+    sum.appendChild(metric('总积分', totals.hasCredits === false ? '—' : num(totals.credits)));
+    sum.appendChild(metric('临期', totals.expiringSoon ? num(totals.expiringSoon) : '—'));
+    sum.appendChild(metric('限流', totals.limited ? totals.limited + ' 个' : '—'));
+    rBody.appendChild(sum);
+
+    var groups = data.groups || [];
+    for (var gi = 0; gi < groups.length; gi++) {
+      var g = groups[gi] || {};
+      var accounts = g.accounts || [];
+      var groupSum = 0;
+      var known = false;
+      for (var ai = 0; ai < accounts.length; ai++) {
+        var c = accounts[ai] ? accounts[ai].credits : null;
+        if (c !== null && c !== undefined && !isNaN(c)) { groupSum += Number(c); known = true; }
+      }
+      var box = text('div', 'pr-g');
+      var head = text('div', 'pr-gh');
+      head.appendChild(text('span', 'n', g.name || '未命名渠道'));
+      head.appendChild(text('span', 'v', known ? num(groupSum) : '—'));
+      box.appendChild(head);
+      if (!accounts.length) box.appendChild(text('div', 'pr-note', '没有可显示的账号'));
+      for (var bi = 0; bi < accounts.length; bi++) {
+        var a = accounts[bi] || {};
+        var row = text('div', 'pr-a' + (a.current ? ' cur' : ''));
+        row.appendChild(text('span', 'dot'));
+        // 文字都走 textContent：渠道名与账号名来自宿主，按 HTML 拼会被当成标签。
+        row.appendChild(text('span', 'n', a.name || '账号'));
+        if (a.limit) row.appendChild(text('span', 'lim', String(a.limit)));
+        if (a.expiringSoon > 0) row.appendChild(text('span', 'ex', '临期 ' + num(a.expiringSoon)));
+        row.appendChild(text('span', 'v', num(a.credits)));
+        box.appendChild(row);
+      }
+      rBody.appendChild(box);
+    }
+    if (!groups.length) rBody.appendChild(text('div', 'pr-note', '插件正在读取积分，稍等会自动刷新。'));
+  }
+
+  // 安卓原生壳的顶栏/底栏是原生 View，页面 CSS 藏不到它们：请原生让位，
+  // 顺便把状态栏/导航栏的像素高度要回来——安卓 WebView 的 env(safe-area-inset-*) 常是 0。
+  function nativeChrome() {
+    try {
+      if (window.PocketUI && typeof window.PocketUI.setChromeHidden === 'function') return window.PocketUI;
+    } catch (e) {}
+    return null;
+  }
+  // 原生藏完顶底栏后用 eval 回调这里：真实像素落到 CSS 变量上，面板内部留白才对。
+  window.__pocketChrome = function (box) {
+    try {
+      var root = document.documentElement;
+      root.style.setProperty('--pr-top', ((box && box.top) || 0) + 'px');
+      root.style.setProperty('--pr-bottom', ((box && box.bottom) || 0) + 'px');
+    } catch (e) {}
+  };
+  function setChrome(hidden) {
+    var root = document.documentElement;
+    if (!hidden) {
+      root.style.setProperty('--pr-top', '0px');
+      root.style.setProperty('--pr-bottom', '0px');
+      var back = nativeChrome();
+      if (back) { try { back.setChromeHidden(false); } catch (e) {} }
+      return;
+    }
+    // 桌面 / iOS：顶底栏是页面里那两条，先量高度再藏（藏完就是 0）。
+    if (!nativeChrome()) {
+      var top = document.getElementById('__pocket_top');
+      var bar = document.getElementById('__pocket_bar');
+      root.style.setProperty('--pr-top', (top ? Math.round(top.getBoundingClientRect().height) : 0) + 'px');
+      root.style.setProperty('--pr-bottom', (bar ? Math.round(bar.getBoundingClientRect().height) : 0) + 'px');
+    }
+    var nat = nativeChrome();
+    if (nat) { try { nat.setChromeHidden(true); } catch (e) {} }
+  }
+  // 安卓返回键：原生侧靠这个标记决定「先收积分面板」还是退页。
+  function tellRight(open) {
+    try { if (window.PocketUI && window.PocketUI.setRightDrawerOpen) window.PocketUI.setRightDrawerOpen(!!open); } catch (e) {}
+  }
+
+  function openRight() {
+    if (rOpen) return;
+    setChrome(true);
+    rOpen = true;
+    rDrawer.classList.add('open');
+    rDrawer.setAttribute('aria-hidden', 'false');
+    rMask.classList.add('open');
+    document.documentElement.classList.add('pd-rdraw');
+    tellRight(true);
+    rSig = '';              // 打开先画一帧：关着时插件可能已经刷新过好几次
+    renderCredits();
+    if (!rTimer) rTimer = setInterval(function () { if (rOpen) renderCredits(); }, RD_CREDITS_MS);
+  }
+  function closeRight() {
+    if (!rOpen) return;
+    rOpen = false;
+    rDrawer.classList.remove('open');
+    rDrawer.setAttribute('aria-hidden', 'true');
+    rMask.classList.remove('open');
+    document.documentElement.classList.remove('pd-rdraw');
+    tellRight(false);
+    setChrome(false);
+    if (rTimer) { clearInterval(rTimer); rTimer = 0; }
+  }
+
+  function rightWidth() {
+    return rDrawer.getBoundingClientRect().width || window.innerWidth * 0.86;
+  }
+  function setRightDrag(px) {
+    rDrawer.style.transition = 'none';
+    rDrawer.style.transform = 'translateX(' + px + 'px)';
+  }
+  function clearRightDrag() {
+    rDrawer.style.transition = '';
+    rDrawer.style.transform = '';
+  }
+
+  // 与左侧抽屉同一套判定：捕获阶段听、确认横向才 preventDefault、纵向滚动照旧放行。
+  document.addEventListener('touchstart', function (ev) {
+    if (ev.touches.length !== 1 || isOpen) { rtouch = null; return; }
+    var t = ev.touches[0];
+    if (!rOpen) {
+      // 关着时只在右半屏起手：左半屏是左侧抽屉的地盘，两边各占一半不互相抢。
+      if (t.clientX < window.innerWidth * (1 - RD_START_RATIO)) { rtouch = null; return; }
+      if (inHorizontalScroller(ev.target)) { rtouch = null; return; }
+    }
+    rtouch = { startX: t.clientX, startY: t.clientY, dx: 0, dy: 0, lock: '' };
+  }, { passive: false, capture: true });
+  document.addEventListener('touchmove', function (ev) {
+    if (!rtouch || ev.touches.length !== 1) return;
+    var t = ev.touches[0];
+    var dx = t.clientX - rtouch.startX;
+    var dy = t.clientY - rtouch.startY;
+    rtouch.dx = dx;
+    rtouch.dy = dy;
+    if (!rtouch.lock && (Math.abs(dx) > RD_SLOP_PX || Math.abs(dy) > RD_SLOP_PX)) {
+      rtouch.lock = Math.abs(dx) > Math.abs(dy) * 1.5 ? 'x' : 'y';
+    }
+    if (rtouch.lock !== 'x') return;
+    if (!rOpen && dx >= 0) return;   // 关着时只认往左拉
+    if (rOpen && dx <= 0) return;    // 开着时只认往右拉
+    ev.preventDefault();
+    var w = rightWidth();
+    var base = rOpen ? 0 : w;        // 终态：开着在 0，关着在屏幕右边外面
+    setRightDrag(Math.max(0, Math.min(w, base + dx)));
+    rtouch.dragged = true;
+  }, { passive: false, capture: true });
+  document.addEventListener('touchend', function () {
+    if (!rtouch) return;
+    var t = rtouch;
+    rtouch = null;
+    if (t.lock !== 'x') return;
+    if (t.dragged) clearRightDrag();
+    if (!rOpen) {
+      // 拉开够多才停在开：与左侧抽屉同一个比例，短划一下回弹。
+      if (-t.dx > rightWidth() * RD_OPEN_RATIO || t.dx < -RD_SLOP_PX * 4) openRight();
+    } else if (t.dx > RD_SLOP_PX) {
+      // 开着时往右一拉、松手就关，不要求划够多少距离。
+      closeRight();
+    }
+  }, { capture: true });
+  document.addEventListener('touchcancel', function () {
+    if (!rtouch) return;
+    rtouch = null;
+    clearRightDrag();
+  }, { capture: true });
+
+  rMask.addEventListener('click', closeRight);
+  rCloseBtn.addEventListener('click', function (ev) {
+    ev.preventDefault();
+    ev.stopPropagation();
+    closeRight();
+  });
+  // 面板里点任何地方都不该穿到下面那层页面。
+  rDrawer.addEventListener('click', function (ev) { ev.stopPropagation(); });
+
+  // 真机排查用：与左侧抽屉同一套入口，Shell 侧也能直接开关。
+  window.__pocketRightDrawer = {
+    open: openRight,
+    close: closeRight,
+    state: function () { return { open: rOpen, ratio: RD_START_RATIO, sig: rSig, touched: !!rtouch }; }
+  };
+  window.__pocketCloseRightDrawer = closeRight;
 })();
 "#;
 
@@ -7187,6 +7490,119 @@ mod tests {
         assert!(
             REMOTE_FACADE_JS.contains("waitTimer = setTimeout(step, 700);"),
             "点版本号没有新版本时要再等一会儿（壳的补推可能刚好到），别立刻说已是最新"
+        );
+    }
+
+    /// 左侧会话抽屉改圆弧：贴正文的那一侧圆角，贴屏幕边的那一侧保持直角。
+    /// 只圆一侧是为了让「这一层是浮起来的」看得出来，同时不把屏幕边缘切出一条缝。
+    #[test]
+    fn facade_left_drawer_rounds_its_right_corners() {
+        assert!(
+            REMOTE_FACADE_CSS.contains("#__pocket_drawer{"),
+            "左侧抽屉那块规则还在才谈得上圆角"
+        );
+        assert!(
+            REMOTE_FACADE_CSS.contains("border-radius:0 18px 18px 0"),
+            "左侧抽屉要圆右上 / 右下两个角，左边两个角贴屏幕边保持直角"
+        );
+    }
+
+    /// 右侧栏（积分面板）：贴右缘全高铺开，圆左上 / 左下两个角，关着时停在屏幕外。
+    #[test]
+    fn facade_right_drawer_rounds_its_left_corners() {
+        assert!(
+            REMOTE_FACADE_CSS.contains("#__pocket_credits{"),
+            "右侧栏要有自己的面板规则"
+        );
+        assert!(
+            REMOTE_FACADE_CSS.contains("border-radius:20px 0 0 20px"),
+            "右侧栏贴屏幕右缘，圆的是左上 / 左下两个角"
+        );
+        assert!(
+            REMOTE_FACADE_CSS.contains("transform:translateX(100%)"),
+            "关着的右侧栏要停在屏幕右边外面，不能留一条边"
+        );
+        assert!(
+            REMOTE_FACADE_CSS.contains("html.pd-rdraw #__pocket_top,html.pd-rdraw #__pocket_bar"),
+            "右侧栏打开时 App 立面自己的顶底栏要让位，否则面板顶到状态栏下面、圆弧被盖住"
+        );
+    }
+
+    /// 右侧栏手势：右半屏起手、向左拉开；开着时向右一拉松手就关。
+    /// 起手区与左侧栏的左半屏互补，两个抽屉不会抢同一段手势。
+    #[test]
+    fn facade_right_drawer_swipes_from_right_half() {
+        assert!(
+            REMOTE_FACADE_JS.contains("var RD_START_RATIO = 0.5;"),
+            "起手区要按视口比例算，不能写死像素"
+        );
+        assert!(
+            REMOTE_FACADE_JS.contains("t.clientX < window.innerWidth * (1 - RD_START_RATIO)"),
+            "关着时只在右半屏起手：左半屏归左侧栏"
+        );
+        assert!(
+            REMOTE_FACADE_JS.contains("function closeRight("),
+            "点遮罩 / 返回键 / 向右滑三条路都要走同一个收起函数"
+        );
+        assert!(
+            REMOTE_FACADE_JS.contains("t.dx > RD_SLOP_PX"),
+            "开着时向右一拉、松手就关，不要求划够多少距离"
+        );
+        assert!(
+            REMOTE_FACADE_JS.contains("function setRightDrag("),
+            "跟手拖动要把位移实时写进面板 transform"
+        );
+    }
+
+    /// 积分数值来自 dsh-connect-credits 发布到 window 的快照；面板开着时按 at 轮询刷新。
+    #[test]
+    fn facade_right_drawer_reads_credits_snapshot() {
+        assert!(
+            REMOTE_FACADE_JS.contains("window.__DCC_CREDITS__"),
+            "积分数据只能读插件写的全局快照，抽屉里不该自己再拉一遍接口"
+        );
+        assert!(
+            REMOTE_FACADE_JS.contains("var RD_CREDITS_MS = 2000;"),
+            "面板开着时要按秒级轮询 at，数据一变就重画"
+        );
+        assert!(
+            REMOTE_FACADE_JS.contains("还没有读到积分数据"),
+            "插件没装 / 没加载完要给可见说明，不能留一块空白"
+        );
+        assert!(
+            REMOTE_FACADE_JS.contains("data.pr === 'close'") || REMOTE_FACADE_JS.contains("dataset.pr"),
+            "面板要有一颗自己的关闭键"
+        );
+    }
+
+    /// 抽屉里的滚动条永久不显示（用户明确要求）：只剩内容在滚。
+    #[test]
+    fn facade_drawer_scrollbars_are_hidden() {
+        assert!(
+            REMOTE_FACADE_CSS.contains("#__pocket_drawer .pd-body::-webkit-scrollbar"),
+            "左侧抽屉的滚动条要藏掉"
+        );
+        assert!(
+            REMOTE_FACADE_CSS.contains(".pr-body::-webkit-scrollbar"),
+            "右侧栏的滚动条也要藏掉"
+        );
+        assert!(
+            REMOTE_FACADE_CSS.contains("scrollbar-width:none"),
+            "Firefox 那条路用 scrollbar-width:none，只写 webkit 不够"
+        );
+    }
+
+    /// 左侧抽屉：开着时往左拉一下、松手就收起。
+    /// 旧判据要求划够 40px 才关，短距离松手会弹回开着的状态。
+    #[test]
+    fn facade_left_drawer_closes_on_any_left_release() {
+        assert!(
+            REMOTE_FACADE_JS.contains("var CLOSE_SLOP_PX = 8;"),
+            "收起的位移阈值要小到「一拉就关」"
+        );
+        assert!(
+            REMOTE_FACADE_JS.contains("t.dx < -CLOSE_SLOP_PX"),
+            "判据要用上面那个小阈值，不再是 -40"
         );
     }
 
