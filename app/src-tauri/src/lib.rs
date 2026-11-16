@@ -4424,7 +4424,12 @@ const INJECT_JS: &str = r#"
       var wantMeta;
       if (on) {
         var screenW = (window.screen && screen.width) ? screen.width : innerWidth;
-        var fit = Math.min(1, Math.round((screenW / 1280) * 10000) / 10000);
+        // 原生壳横屏右侧有一条 56px 的竖轨压在上面。缩放要按「屏幕宽减竖轨」算，
+        // 1280 CSS px 才会映射到真正的可视宽度，右边那条才不是被盖住半截
+        // （视口本身窄不掉：宿主每轮布局都会把 WebView 铺回整屏，实测）。
+        var rail = Number(window.__pocketRailCss) || 0;
+        var avail = Math.max(320, screenW - rail);
+        var fit = Math.min(1, Math.round((avail / 1280) * 10000) / 10000);
         wantMeta = 'width=1280, initial-scale=' + fit + ', maximum-scale=' + fit;
       } else {
         wantMeta = 'width=device-width, initial-scale=1, viewport-fit=cover';
@@ -4447,6 +4452,10 @@ const INJECT_JS: &str = r#"
     } catch (e) {}
   }
   syncLand();
+  // 原生壳横屏要让出右侧竖轨时，得让页面按「屏幕宽 - 竖轨」重算 initial-scale 再跑一次。
+  // 函数定义在这个闭包里，外面调不到（实测远程页上 typeof syncLand === 'undefined'），
+  // 所以挂一个入口出去；名字带 pocket 前缀，避免和宿主自己的全局撞车。
+  window.__pocketSyncLand = syncLand;
   window.addEventListener('orientationchange', function () { setTimeout(syncLand, 150); });
   window.addEventListener('resize', function () { syncLand(); });
 

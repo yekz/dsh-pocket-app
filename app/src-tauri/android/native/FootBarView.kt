@@ -21,10 +21,14 @@ class FootBarView(activity: Activity, private val shell: NativeShell) : FrameLay
 
   private val left: LinearLayout
   private val right: LinearLayout
+  private val row: LinearLayout
   private val capsule: LinearLayout
   private val todoLabel: TextView
   private val agentLabel: TextView
   private val divider: View
+
+  /** 横屏时这条栏收成右侧一条竖轨；竖屏是底部一条横栏。 */
+  private var landscape = false
 
   /** 底栏那颗横竖屏键的图标。要按当前方向换形状，所以要留住引用。 */
   private val orientGlyph: Glyphs.Orient
@@ -98,6 +102,7 @@ class FootBarView(activity: Activity, private val shell: NativeShell) : FrameLay
       // 两个子组的 LayoutParams 在下面显式建：本类继承 FrameLayout，裸写
       // LayoutParams 会被解析成 FrameLayout 的那一份，addView 重载就对不上。
     }
+    this.row = row
     val leftLp = LinearLayout.LayoutParams(0, ViewGroup.LayoutParams.WRAP_CONTENT, 1f)
     val rightLp = LinearLayout.LayoutParams(ViewGroup.LayoutParams.WRAP_CONTENT, ViewGroup.LayoutParams.WRAP_CONTENT)
     row.addView(left, leftLp)
@@ -120,15 +125,85 @@ class FootBarView(activity: Activity, private val shell: NativeShell) : FrameLay
       val bottom = insets.getInsets(WindowInsetsCompat.Type.navigationBars()).bottom
       if (bottom != insetBottom) {
         insetBottom = bottom
-        row.layoutParams = (row.layoutParams as FrameLayout.LayoutParams).apply {
-          height = dp(BAR_DP) + bottom
-        }
-        setPadding(0, 0, 0, bottom)
-        requestLayout()
+        applyLayout()
       }
       insets
     }
     ViewCompat.requestApplyInsets(this)
+  }
+
+  /**
+   * 竖屏是一条吸底的横栏，横屏收成右侧一条竖轨。
+   *
+   * 横屏下底部横栏会把本来就矮的可视高度再切掉 40dp，而右侧一条 56dp 的竖轨
+   * 只占宽度：横屏最不值钱的就是横向空间。0.3.85 横屏也是把底栏拆成左右两条
+   * 56px 竖轨（`--bar-rail`），这里合成右边一条。
+   */
+  fun setLandscape(on: Boolean) {
+    if (landscape == on) return
+    landscape = on
+    applyLayout()
+  }
+
+  private fun applyLayout() {
+    val barHeight = dp(BAR_DP) + (if (insetBottom > 0) insetBottom else 0)
+    if (landscape) {
+      row.orientation = LinearLayout.VERTICAL
+      row.gravity = Gravity.TOP or Gravity.CENTER_HORIZONTAL
+      row.setPadding(dp(3f), dp(10f), dp(3f), dp(12f))
+      // 横屏是电脑版：工作区抽屉与 DSH 自带的左侧栏重复，收起来；
+      // 竖轨只留「右侧栏」和「横竖屏」——后者必须留着，否则没法切回竖屏。
+      left.visibility = GONE
+      right.orientation = LinearLayout.VERTICAL
+      (right.layoutParams as? LinearLayout.LayoutParams)?.apply {
+        width = ViewGroup.LayoutParams.MATCH_PARENT
+        height = ViewGroup.LayoutParams.WRAP_CONTENT
+        weight = 0f
+      }
+      // 竖轨上的键放大到 44dp：横屏时手指落点比竖屏更不准。
+      sizeGears(right, GEAR_LAND_DP, vertical = true)
+      row.layoutParams = FrameLayout.LayoutParams(ViewGroup.LayoutParams.MATCH_PARENT, ViewGroup.LayoutParams.MATCH_PARENT)
+      capsule.visibility = GONE
+      divider.layoutParams = FrameLayout.LayoutParams(dp(1f), ViewGroup.LayoutParams.MATCH_PARENT, Gravity.START)
+      setPadding(0, 0, 0, 0)
+      layoutParams = FrameLayout.LayoutParams(dp(RAIL_DP), ViewGroup.LayoutParams.MATCH_PARENT, Gravity.END or Gravity.CENTER_VERTICAL)
+    } else {
+      row.orientation = LinearLayout.HORIZONTAL
+      row.gravity = Gravity.CENTER_VERTICAL
+      row.setPadding(dp(PAD_H_DP), 0, dp(PAD_H_DP), 0)
+      left.visibility = VISIBLE
+      left.orientation = LinearLayout.HORIZONTAL
+      right.orientation = LinearLayout.HORIZONTAL
+      (left.layoutParams as? LinearLayout.LayoutParams)?.apply {
+        width = 0
+        height = ViewGroup.LayoutParams.WRAP_CONTENT
+        weight = 1f
+      }
+      (right.layoutParams as? LinearLayout.LayoutParams)?.apply {
+        width = ViewGroup.LayoutParams.WRAP_CONTENT
+        height = ViewGroup.LayoutParams.WRAP_CONTENT
+        weight = 0f
+      }
+      sizeGears(left, HIT_DP, vertical = false)
+      sizeGears(right, HIT_DP, vertical = false)
+      row.layoutParams = FrameLayout.LayoutParams(ViewGroup.LayoutParams.MATCH_PARENT, barHeight)
+      divider.layoutParams = FrameLayout.LayoutParams(ViewGroup.LayoutParams.MATCH_PARENT, dp(1f), Gravity.TOP)
+      setPadding(0, 0, 0, if (insetBottom > 0) insetBottom else 0)
+      layoutParams = FrameLayout.LayoutParams(ViewGroup.LayoutParams.MATCH_PARENT, ViewGroup.LayoutParams.WRAP_CONTENT, Gravity.BOTTOM)
+    }
+    requestLayout()
+  }
+
+  private fun sizeGears(group: LinearLayout, sizeDp: Float, vertical: Boolean) {
+    for (i in 0 until group.childCount) {
+      val lp = group.getChildAt(i).layoutParams as? LinearLayout.LayoutParams ?: continue
+      lp.width = dp(sizeDp)
+      lp.height = dp(sizeDp)
+      // 竖轨里用上间距拉开：横排时用 leftMargin，两套不能共用同一个字段。
+      lp.leftMargin = if (vertical) 0 else if (i == 0) 0 else dp(GAP_LEFT_DP)
+      lp.topMargin = if (vertical && i > 0) dp(GAP_LEFT_DP) else 0
+      group.getChildAt(i).layoutParams = lp
+    }
   }
 
   /** 主题切换或重绘时重上一次颜色。子 View 复用，不重建。 */
@@ -142,6 +217,7 @@ class FootBarView(activity: Activity, private val shell: NativeShell) : FrameLay
     agentLabel.setTextColor(p.faint)
     // 方向可能在别处被改（设置页的「屏幕方向」），每次重绘都对一次形状。
     orientGlyph.setLandscape(shell.isLandscape())
+    setLandscape(shell.isLandscape())
   }
 
   /**
@@ -245,6 +321,9 @@ class FootBarView(activity: Activity, private val shell: NativeShell) : FrameLay
   companion object {
     const val BAR_DP = 40f
     const val HIT_DP = 38f
+    /** 横屏右侧竖轨的宽度，与 0.3.85 的 `--bar-rail:56px` 对齐。 */
+    const val RAIL_DP = 56f
+    private const val GEAR_LAND_DP = 44f
     private const val PAD_H_DP = 8f
     private const val GAP_LEFT_DP = 6f
     private const val CAPSULE_GAP_DP = 9f
