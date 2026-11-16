@@ -78,6 +78,21 @@ test('任务通知默认开启，可关闭并持久化', () => withHome(async ()
   assert.equal(setNotifyEnabled(true), true, '可再次开启');
 }));
 
+test('逐类型通知开关：缺项视为开启，可单独关闭并持久化，未知类型拒绝', () => withHome(async () => {
+  const { notifyKinds, setNotifyKind, settingsPath } = await import('../lib/settings.mjs');
+  const all = ['ask', 'plan', 'approval', 'done', 'error'];
+  assert.deepEqual(notifyKinds(all), { ask: true, plan: true, approval: true, done: true, error: true }, '默认全开');
+
+  assert.equal(setNotifyKind('approval', false, all), false, '返回该类新状态');
+  assert.equal(notifyKinds(all).approval, false, '关闭立即生效');
+  assert.equal(notifyKinds(all).done, true, '其它类不受影响');
+  const raw = JSON.parse(readFileSync(settingsPath(), 'utf8'));
+  assert.equal(raw.notifyKinds.approval, false, 'settings.json 内容正确');
+
+  assert.equal(setNotifyKind('nope', false, all), undefined, '未知类型拒绝');
+  assert.equal(setNotifyKind('approval', true, all), true, '可再次开启');
+}));
+
 test('局域网地址覆盖：默认自动，设置/清除持久化，非法 IPv4 拒绝', () => withHome(async () => {
   const { lanIpOverride, setLanIpOverride, settingsPath } = await import('../lib/settings.mjs');
   assert.equal(lanIpOverride(), '', '默认自动');

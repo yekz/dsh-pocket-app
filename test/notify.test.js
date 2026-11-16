@@ -303,6 +303,12 @@ test('注入脚本：Android App 里优先走原生 PocketNotify 桥', async () 
   assert.match(script, /if\(bridge\(\)\)return;/, '有桥就不折腾 Service Worker');
 });
 
+test('注入脚本：投递原生桥时带上事件类型，原生才能按类型分渠道', async () => {
+  const { notifyScript } = await import('../lib/notify.mjs');
+  const script = notifyScript();
+  assert.match(script, /b\.post\(it\.title[^)]*it\.kind/, '原生桥调用要把 kind 一起传过去');
+});
+
 test('注入脚本：Android App 一打开就请求通知权限（浏览器不自动问）', async () => {
   const script = notifyScript();
   // 原生桥的权限框没有「拒了就永久拒」的副作用，App 里应该主动问一次；
@@ -434,4 +440,79 @@ test('代理：注入的通知脚本出现在页面 HTML 里（判重、不与 p
     await proxy.close();
     await new Promise((r) => up.close(r));
   }
+});
+
+// ---------- 事件类型补全：待审批 / 计划评审（宿主事件契约见 docs/方案） ----------
+// 宿主的审批事件是 approval/asked + approval/decided（dsh-user-approval），
+// 计划评审没有独立事件，只表现为 tool/call name='exit_plan_mode'（dsh-plan-mode 走 userQuestions）。
+
+test('approval/asked → 待审批通知，同 id 只通知一次，decided 后可再通知', () => {
+  const sent = [];
+  const hub = createNotifyHub({ sendNative: (item) => sent.push(item) });
+  const asked = (id) => ({
+    type: 'approval/asked',
+    data: { id, toolName: 'bash', callId: 'call-1', reason: '要执行 rm -rf 清理构建目录' },
+  });
+
+  hub.onSessionEvent(session(), asked('ap-1'));
+  hub.onSessionEvent(session(), asked('ap-1')); // 同一审批重复事件不重复通知
+  assert.equal(sent.length, 1);
+  assert.equal(sent[0].kind, 'approval');
+  assert.match(sent[0].title, /待审批/);
+  assert.match(sent[0].body, /bash/);
+
+  // 裁决后释放，同一个 id 再出现（重试）应能再通知
+  hub.onSessionEvent(session(), { type: 'approval/decided', data: { id: 'ap-1', outcome: 'allowed-once' } });
+  hub.onSessionEvent(session(), asked('ap-1'));
+  assert.equal(sent.length, 2);
+});
+
+test('exit_plan_mode → 计划评审通知，正文取计划首个标题', () => {
+  const sent = [];
+  const hub = createNotifyHub({ sendNative: (item) => sent.push(item) });
+  hub.onSessionEvent(session(), {
+    type: 'tool/call',
+    data: {
+      turn: 1,
+      step: 1,
+      callId: 'p1',
+      name: 'exit_plan_mode',
+      arguments: JSON.stringify({ plan: '# 重构通知链路\n\n## 步骤\n1. 加事件\n2. 加渠道' }),
+    },
+  });
+
+  assert.equal(sent.length, 1);
+  assert.equal(sent[0].kind, 'plan');
+  assert.match(sent[0].title, /计划评审/);
+  assert.match(sent[0].body, /重构通知链路/);
+});
+
+test('计划评审不再重复发「需要你回答」（exit_plan_mode 归 plan 不归 ask）', () => {
+  const sent = [];
+  const hub = createNotifyHub({ sendNative: (item) => sent.push(item) });
+  hub.onSessionEvent(session(), {
+    type: 'tool/call',
+    data: { turn: 1, step: 1, callId: 'p1', name: 'exit_plan_mode', arguments: JSON.stringify({ plan: '# 计划' }) },
+  });
+  assert.equal(sent.length, 1, '只发一条');
+  assert.equal(sent[0].kind, 'plan');
+});
+
+test('按事件类型关闭某一类后，该类不再生成通知（其它类不受影响）', () => {
+  const sent = [];
+  let kinds = { done: true, error: true, approval: false, ask: true, plan: true };
+  const hub = createNotifyHub({ sendNative: (item) => sent.push(item), getKinds: () => kinds });
+
+  hub.onSessionEvent(session(), { type: 'approval/asked', data: { id: 'ap-1', toolName: 'bash' } });
+  assert.equal(hub.size(), 0, '审批类被关掉');
+
+  hub.onSessionEvent(session(), { type: 'turn/end', data: { turn: 1, reason: { kind: 'completed' } } });
+  assert.equal(hub.size(), 1, '完成类仍可通知');
+  assert.equal(sent[0].kind, 'done');
+
+  kinds = { ...kinds, approval: true, done: false };
+  hub.onSessionEvent(session(), { type: 'approval/asked', data: { id: 'ap-2', toolName: 'bash' } });
+  hub.onSessionEvent(session(), { type: 'turn/end', data: { turn: 2, reason: { kind: 'completed' } } });
+  assert.equal(hub.size(), 2, '只多了审批那条');
+  assert.equal(sent[1].kind, 'approval');
 });

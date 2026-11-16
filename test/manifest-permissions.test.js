@@ -6,6 +6,7 @@ import assert from 'node:assert/strict';
 import {
   ensurePermissions,
   declaredPermissions,
+  ensureServiceDeclaration,
   REQUIRED_PERMISSIONS,
 } from '../tools/manifest-permissions.mjs';
 
@@ -22,11 +23,14 @@ const TAURI_TEMPLATE = `<?xml version="1.0" encoding="utf-8"?>
 
 const ALL = REQUIRED_PERMISSIONS.map(([perm]) => `android.permission.${perm}`);
 
-test('模板里没有 CAMERA 行时，四条权限都要补进清单', () => {
+test('模板里没有 CAMERA 行时，所有必需权限都要补进清单', () => {
   const { xml } = ensurePermissions(TAURI_TEMPLATE);
   const have = declaredPermissions(xml);
   const missing = ALL.filter((p) => !have.includes(p));
-  assert.deepEqual(missing, [], '这四个权限缺一个，手机上就是内网不通 / 不弹通知');
+  assert.deepEqual(missing, [], '权限缺一个，手机上就是内网不通 / 不弹通知 / 后台被冻结');
+  // 前台服务两条缺一不可：Android 14 起 dataSync 类型必须单独声明，漏了会直接 SecurityException 崩。
+  assert.ok(have.includes('android.permission.FOREGROUND_SERVICE'));
+  assert.ok(have.includes('android.permission.FOREGROUND_SERVICE_DATA_SYNC'));
 });
 
 test('补权限不动清单里原有的东西', () => {
@@ -60,4 +64,22 @@ test('清单结构不认识时不假装成功，把缺失的报出来', () => {
 test('declaredPermissions 解析出清单里已有的权限', () => {
   const have = declaredPermissions(TAURI_TEMPLATE);
   assert.deepEqual(have, ['android.permission.INTERNET']);
+});
+
+test('前台服务声明写进 application，且带 dataSync 类型', () => {
+  const { xml, added } = ensureServiceDeclaration(TAURI_TEMPLATE, {
+    name: '.NotifyKeepAliveService',
+    type: 'dataSync',
+  });
+  assert.equal(added, true);
+  assert.match(xml, /<service android:name="\.NotifyKeepAliveService"[^>]*android:foregroundServiceType="dataSync"[^>]*\/>/);
+  // <service> 必须落在 <application> 里，不能挂在 manifest 根上。
+  assert.ok(xml.indexOf('<service') > xml.indexOf('<application'));
+});
+
+test('前台服务声明幂等，重复跑不会堆叠', () => {
+  const once = ensureServiceDeclaration(TAURI_TEMPLATE, { name: '.NotifyKeepAliveService', type: 'dataSync' }).xml;
+  const second = ensureServiceDeclaration(once, { name: '.NotifyKeepAliveService', type: 'dataSync' });
+  assert.equal(second.added, false);
+  assert.equal(second.xml, once);
 });

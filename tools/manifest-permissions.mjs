@@ -17,6 +17,8 @@ export const REQUIRED_PERMISSIONS = [
   ['ACCESS_NETWORK_STATE', '判断「现在是不是连着 Wi-Fi」要用 navigator.connection.type'],
   ['ACCESS_WIFI_STATE', '查 Wi-Fi 细节要它'],
   ['POST_NOTIFICATIONS', 'Android 13+：不声明就永远拿不到通知权限，任务通知一条都弹不出来'],
+  ['FOREGROUND_SERVICE', 'Android 9+：前台服务的基础权限，不声明就起不了后台保活'],
+  ['FOREGROUND_SERVICE_DATA_SYNC', 'Android 14+：dataSync 类型前台服务必需，退到后台靠它躲过冻结继续收通知'],
 ];
 
 const INTERNET_LINE =
@@ -60,4 +62,20 @@ export function declaredPermissions(manifest) {
   let m;
   while ((m = re.exec(String(manifest ?? ''))) !== null) out.add(m[1]);
   return [...out];
+}
+
+/**
+ * 前台服务声明：权限给了还不够，<service> 没写进 <application> 一样起不来，
+ * 而且 Android 9+ 起必须带 android:foregroundServiceType，否则 dataSync 类型会被系统拒。
+ * 幂等：已有同名 service 就不动，避免每次 patch 堆叠一堆。
+ * @param {string} manifest 清单原文
+ * @param {{name: string, type: string}} svc 服务类名（相对 applicationId 的 . 前缀写法）与类型
+ * @returns {{xml: string, added: boolean}}
+ */
+export function ensureServiceDeclaration(manifest, { name, type } = {}) {
+  let xml = String(manifest ?? '');
+  if (!name || xml.includes(`android:name="${name}"`)) return { xml, added: false };
+  const tag = `    <service android:name="${name}" android:exported="false" android:foregroundServiceType="${type}" />`;
+  let next = xml.replace(/(<application\b[^>]*>)/, (open) => `${open}\n${tag}`);
+  return next.includes(tag) ? { xml: next, added: true } : { xml, added: false };
 }
