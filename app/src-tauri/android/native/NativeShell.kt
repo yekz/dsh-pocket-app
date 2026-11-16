@@ -370,6 +370,16 @@ class NativeShell(
     private set
 
   /**
+   * 当前正在看的是哪台机器：顶栏的平台图标、标题兜底与内/公两行读数都靠它。
+   *
+   * 顶栏以前拿 `statuses` 里「第一个在线的」当当前机器——地址簿第一台是 Mac 时，
+   * 点开另一台的会话，图标和延迟还停在 Mac 上。哪台是当前机器只有 [openSession]
+   * 的入参知道，快照与状态里都没有这个字段。
+   */
+  var currentServerId: String = ""
+    private set
+
+  /**
    * 上一次写给页面的视口形态（`mobile` 或 `desktop:<fit>`）。
    *
    * 只在形态变化时重写一遍 meta，避免每次布局回调都往页面里塞脚本——
@@ -539,7 +549,7 @@ class NativeShell(
     // 横屏整屏都给页面用：0.3.85 在横屏把 #__pocket_top 整个 display:none 掉，
     // 因为那时正文已经是电脑版布局，机器名与延时没有位置也不该抢高度。
     topBar?.visibility = topBarVisibility()
-    topBar?.render(bootstrap, statuses, sessionTitle(), snapshotPlatform())
+    topBar?.render(bootstrap, statuses, sessionTitle(), snapshotPlatform(), currentServerId)
   }
 
   /**
@@ -550,8 +560,11 @@ class NativeShell(
    * 顶栏图标认不出平台就画方框，所以这里必须兜这一层。
    */
   private fun snapshotPlatform(): String {
-    val current = statuses.firstOrNull { it.online }?.id
-      ?: statuses.firstOrNull()?.id
+    // 优先用「当前正在看的这台」：没有就退回第一个在线的，再退回第一条，
+    // 与顶栏选机器用的是同一套顺序，两处不能各猜各的。
+    val current = currentServerId.ifEmpty {
+      statuses.firstOrNull { it.online }?.id ?: statuses.firstOrNull()?.id ?: ""
+    }
     return snapshot.servers.firstOrNull { it.id == current && it.platform.isNotEmpty() }?.platform
       ?: snapshot.servers.firstOrNull { it.platform.isNotEmpty() }?.platform
       ?: ""
@@ -647,6 +660,7 @@ class NativeShell(
       // 记下当前会话：顶栏标题与抽屉高亮都靠它。放在成功分支里——
       // 打不开的会话若也记下来，顶栏会显示一条根本没打开的标题。
       activity.runOnUiThread {
+        currentServerId = serverId
         currentSessionId = sessionId
         // 点开就算看过了：蓝色待查看点要当场消掉，不能等下一次快照刷新。
         // 时间戳取这条会话当前的 updatedAt，之后它再更新才会重新变蓝。

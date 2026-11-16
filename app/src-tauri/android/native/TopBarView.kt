@@ -98,13 +98,20 @@ class TopBarView(activity: Activity, private val shell: NativeShell) : FrameLayo
     statuses: List<LineStatus>,
     sessionTitle: String? = null,
     hostPlatform: String = "",
+    serverId: String = "",
   ) {
     val p = Theme.palette(context)
     setBackgroundDrawable(Theme.rounded(p.surface))
     title.setTextColor(p.ink)
 
-    val current = statuses.firstOrNull { it.online } ?: statuses.firstOrNull()
-    val saved = bootstrap.servers.firstOrNull { it.id == current?.id }
+    // 顶栏说的是「当前正在看的这台」。早先取 `statuses` 里第一个在线的机器，
+    // 地址簿第一台是 Mac 时，点开别的机器会话，图标和两条线路读数都还停在 Mac 上。
+    // [serverId] 为空（还没打开过任何机器）才退回「第一个在线」。
+    val current = statuses.firstOrNull { it.id == serverId }
+      ?: statuses.firstOrNull { it.online }
+      ?: statuses.firstOrNull()
+    val saved = bootstrap.servers.firstOrNull { it.id == serverId }
+      ?: bootstrap.servers.firstOrNull { it.id == current?.id }
       ?: bootstrap.servers.firstOrNull()
 
     // 扫码添加的机器在地址簿里没有 platform（只有 id / 名字 / 两条线路），

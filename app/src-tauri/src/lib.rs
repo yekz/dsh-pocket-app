@@ -4207,6 +4207,13 @@ stroke-width=\"1.7\" stroke-linecap=\"round\" stroke-linejoin=\"round\"><path d=
         wan = wan,
     );
     let top_lit = serde_json::to_string(&top).unwrap_or_else(|_| "\"\"".into());
+    // 注入是幂等的（`#__pocket_bar` 已存在就 return），而切机器时主 webview 通常
+    // 复用同一个文档：顶栏图标是首次注入时写死的 class，不跟着重算就一直停在
+    // 上一台电脑上（标题有 MutationObserver 兜着会自己变，图标没有，于是看起来
+    // 像「名字换了图标没换」）。这两个字面量就是给重入时对齐用的。
+    let platform_lit = serde_json::to_string(cur_platform).unwrap_or_else(|_| "\"unknown\"".into());
+    let name_lit = serde_json::to_string(cur.map(|s| s.name.as_str()).unwrap_or(""))
+        .unwrap_or_else(|_| "\"\"".into());
     // 安卓上顶栏、底栏、抽屉都由原生 View 画（`docs/方案/2026-11-15-安卓原生化壳.md`）。
     // 注入的这一套仍然要打过去——桌面端靠它，而且删掉它等于重写一遍注入脚本与十几条
     // Rust 断言；所以在安卓上只是「打过去但藏起来」，加一层 CSS 比删代码风险低得多。
@@ -4248,6 +4255,8 @@ stroke-width=\"1.7\" stroke-linecap=\"round\" stroke-linejoin=\"round\"><path d=
         .replace("__CSS__", &css_lit)
         .replace("__HTML__", &html_lit)
         .replace("__TOP__", &top_lit)
+        .replace("__PLATFORM_LIT__", &platform_lit)
+        .replace("__NAME_LIT__", &name_lit)
         .replace("__FACADE__", &facade)
         .replace("__PIN__", &pin_lit)
         .replace("__DESKTOP__", if cfg!(desktop) { "true" } else { "false" })
@@ -4316,6 +4325,20 @@ const BRAND_MARKS: &str = include_str!("../../src/brand-marks.json");
 /// 注入到远程页面的脚本（webview.eval 直接执行，所以这里就是普通 JS，不是字符串字面量）。
 const INJECT_JS: &str = r#"
 (function () {
+  // 切机器时主 webview 常常复用同一个文档，而注入是幂等的（下面 `#__pocket_bar`
+  // 已存在就 return）。顶栏标题有 MutationObserver 盯着 <title> 会自己刷新，平台
+  // 图标却只在首次注入时写过一次——不重算就会一直画着上一台电脑的图标。所以先对齐
+  // 图标与兜底机器名，再走幂等分支。
+  var priorTop = document.getElementById('__pocket_top');
+  if (priorTop) {
+    var priorPlatform = __PLATFORM_LIT__;
+    var priorAv = priorTop.querySelector('.av');
+    if (priorAv && priorPlatform) priorAv.className = 'av ' + priorPlatform;
+    var priorName = __NAME_LIT__;
+    var priorNm = priorTop.querySelector('[data-pd-title]');
+    // 会话标题会盖掉这个兜底，但切到没有会话标题的机器时要靠它。
+    if (priorNm && priorName) priorNm.setAttribute('data-pd-fallback', priorName);
+  }
   if (document.getElementById('__pocket_bar')) return;
   // 桌面端（Mac / Windows 的 Tauri 窗口）标记：由 Rust 侧按 cfg!(desktop) 注入。
   // 桌面窗口永远是「横向」，不能再用 matchMedia 判断形态。
@@ -7417,6 +7440,28 @@ mod tests {
         assert!(
             source().contains("embed_proxy::is_panel_url(&url)"),
             "on_page_load 必须显式跳过面板页"
+        );
+    }
+
+    /// 切机器时主 webview 复用同一个文档，注入是幂等的：`#__pocket_bar` 已存在就
+    /// 直接 return。顶栏标题有 MutationObserver 兜着会跟着刷新，平台图标没有——
+    /// 于是「切过去了，图标还是上一台」。这条钉住对齐图标必须发生在幂等 return 之前。
+    #[test]
+    fn reinject_refreshes_top_icon_before_early_return() {
+        let src = source();
+        let icon_update = src
+            .find("priorAv.className")
+            .expect("注入脚本要有重入时对齐平台图标的分支");
+        let early_return = src
+            .find("if (document.getElementById('__pocket_bar')) return;")
+            .expect("注入脚本要保留幂等 return");
+        assert!(
+            icon_update < early_return,
+            "对齐图标必须写在幂等 return 之前，否则切机器后图标停在上一台"
+        );
+        assert!(
+            src.contains("__PLATFORM_LIT__") && src.contains("__NAME_LIT__"),
+            "control_bar 要把这次的平台与机器名当字面量交给注入脚本"
         );
     }
 
