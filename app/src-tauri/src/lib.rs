@@ -5770,6 +5770,10 @@ const REMOTE_FACADE_JS: &str = r#"
     rOpen = st.charAt(1) === '1';
   }
 
+  // 手机上有原生接管时页面这套就不装：两套同时活着，同一只手会被各算一次，
+  // 表现就是「打架」。页面只留下上报锁横滑那一条（见下）。
+  var NATIVE_PANELS = !!(nativeDrag() && nativeRight());
+  if (!NATIVE_PANELS) {
   // 整页手势只有这一套。监听必须挂在**捕获阶段**：DSH 的手机布局自己也接管横滑，
   // 冒泡阶段的监听一旦被 stopPropagation 就永远收不到（实测表现为整页完全不触发）。
   // 捕获阶段先看到事件，只在确认是横向时才 preventDefault，纵向滚动照旧放行给页面。
@@ -5818,6 +5822,17 @@ const REMOTE_FACADE_JS: &str = r#"
     if (d.dragged) panelClear(d.side);
     panelSettle(d.side, 0);
   }, { capture: true });
+  }
+
+  // 有原生接管时页面只剩这一件事：这一指落在横向可滚元素里就立刻告诉壳，别抢这一手。
+  // 必须同步报——壳在 ACTION_MOVE 就已经判定接管了，晚一帧它就吃掉了。
+  if (NATIVE_PANELS) {
+    document.addEventListener('touchstart', function (ev) {
+      var ui = nativeDrag();
+      if (!ui || typeof ui.lockSwipe !== 'function') return;
+      try { ui.lockSwipe(!!inHorizontalScroller(ev.target)); } catch (e) {}
+    }, { passive: true, capture: true });
+  }
 
   // 哪块板该接这段手势：已经开着的那块优先（它盖在最上面），都关着就按方向选。
   // 这就是互斥的全部实现——一个值，不需要两侧各写一条「另一块开着就别跟」。
@@ -5853,8 +5868,10 @@ const REMOTE_FACADE_JS: &str = r#"
       return;
     }
     var rw = rightWidth();
-    var rbase = rOpen ? 0 : rw;
-    var px = Math.max(0, Math.min(rw, rbase + dx));
+    // 手指左移（dx 负）面板才进来：关着从 0 起、开着从满宽起，再减掉位移。
+    // 写成 base + dx 的话，关着时轻轻一拉就是「几乎全开」，开着时一推就跳到「几乎全关」。
+    var rbase = rOpen ? rw : 0;
+    var px = Math.max(0, Math.min(rw, rbase - dx));
     shownRight = px;
     setRightDrag(px);
   }
@@ -7340,10 +7357,17 @@ mod tests {
             REMOTE_FACADE_JS.contains("var PANEL_SETTLE_RATIO = 1 / 3;"),
             "松手阈值只有一份，且按面板宽度而非视口宽度算"
         );
+        // 两条 touchstart：一条是网页版/桌面端的跟手（手机上有原生接管时整体不装，
+        // 见 NATIVE_PANELS），另一条只把「这一指落在横向可滚元素里」报给原生壳。
+        // 真正算位移的只有前者，所以仍是一套。
         assert_eq!(
             REMOTE_FACADE_JS.matches("addEventListener('touchstart'").count(),
-            1,
-            "整页只能有一套 touchstart"
+            2,
+            "跟手只有一套 touchstart，外加一条锁横滑上报"
+        );
+        assert!(
+            REMOTE_FACADE_JS.contains("if (!NATIVE_PANELS) {"),
+            "手机上有原生接管时页面这套不装：两套同时活着就是打架的来源"
         );
         assert_eq!(
             REMOTE_FACADE_JS.matches("addEventListener('touchmove'").count(),

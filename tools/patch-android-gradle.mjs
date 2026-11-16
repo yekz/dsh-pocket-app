@@ -242,6 +242,9 @@ class NotifyKeepAliveService : Service() {
 }
 
 class MainActivity : TauriActivity() {
+  /** 判定成横向滑动的最小位移。小于它只当点击手抖。 */
+  private val SWIPE_SLOP_DP = 10f
+
   /**
    * 横屏模式：强制横屏 + 把 WebView 的 UA 换成桌面 UA，让远程 DSH 出电脑版页面。
    * null = 还没切换过（跟随系统，保持旧版行为）；true = 横屏；false = 竖屏。
@@ -265,6 +268,17 @@ class MainActivity : TauriActivity() {
   private var shell: NativeShell? = null
   /** 上一次见到的系统日夜状态：用来判断 uiMode 有没有真的变。 */
   private var lastNight = false
+  /**
+   * 画布手势的起点与归属。左右滑动在 Activity 这一层就判定并接管，
+   * 页面（WebView）只在判定成纵向时继续收事件。
+   */
+  private var swipeStartX = 0f
+  private var swipeStartY = 0f
+  private var swipeTook = false
+  private var swipeSide = 0
+  private var swipeInPanel = false
+  /** 页面报上来的「这一指落在横向可滚元素里」：那种横向不该被画布手势吃掉。 */
+  @Volatile private var swipeLocked = false
 
   override fun onCreate(savedInstanceState: Bundle?) {
     // 不再 enableEdgeToEdge()：那一版是为原生顶栏铺到状态栏下面准备的。现在顶栏由
@@ -280,6 +294,70 @@ class MainActivity : TauriActivity() {
     startKeepAlive()
     requestLocalNetworkPermission()
     lastNight = isNightMode()
+  }
+
+  /**
+   * 画布手势：整个屏幕的左右滑动先由 App 判定，判定成横向才接管，页面从此收不到 move。
+   *
+   * 页面在 WebView 里量 clientX，而拖动期正文自己也在平移（applyShift），手指走一份
+   * 只读到半份——发涩、半路停住、松手回弹都是这么来的。这里用 rawX（屏幕坐标）算位移，
+   * 与正文平移无关，判定一次就接管到底，页面连滚都不用滚。
+   *
+   * 判定成纵向就原样透传，滚动、点击、缩放全不受影响。
+   */
+  override fun dispatchTouchEvent(ev: MotionEvent): Boolean {
+    val s = shell ?: return super.dispatchTouchEvent(ev)
+    when (ev.actionMasked) {
+      MotionEvent.ACTION_DOWN -> {
+        swipeTook = false
+        swipeSide = 0
+        swipeStartX = ev.rawX
+        swipeStartY = ev.rawY
+        // 面板开着时，落在面板自己身上的触摸归面板（它能滚），不算画布手势。
+        swipeInPanel = s.touchesPanel(ev.rawX, ev.rawY)
+      }
+      MotionEvent.ACTION_MOVE -> {
+        val dx = ev.rawX - swipeStartX
+        val dy = ev.rawY - swipeStartY
+        if (!swipeTook) {
+          if (swipeInPanel || swipeLocked || ev.pointerCount > 1) return super.dispatchTouchEvent(ev)
+          val slop = SWIPE_SLOP_DP * resources.displayMetrics.density
+          if (Math.abs(dx) <= slop || Math.abs(dx) <= Math.abs(dy) * 1.5f) {
+            return super.dispatchTouchEvent(ev)
+          }
+          val side = s.panelSideFor(dx)
+          if (side == 0) return super.dispatchTouchEvent(ev)
+          swipeSide = side
+          swipeTook = true
+          cancelWebViewTouch(ev)
+        }
+        if (swipeSide < 0) s.dragBy(Math.round(dx).toInt()) else s.dragPanelRightBy(dx)
+        return true
+      }
+      MotionEvent.ACTION_UP, MotionEvent.ACTION_CANCEL -> {
+        if (swipeTook) {
+          val dx = ev.rawX - swipeStartX
+          // 取消时按 0 传：停在原状，不因为手指被系统抢走就顺手关掉面板。
+          s.settleByDrag(swipeSide, if (ev.actionMasked == MotionEvent.ACTION_CANCEL) 0f else dx)
+          swipeTook = false
+          swipeSide = 0
+          return true
+        }
+      }
+    }
+    return super.dispatchTouchEvent(ev)
+  }
+
+  /**
+   * 接管时要先把页面已经起手的那一段收掉。
+   *
+   * 不补这一下，WebView 会以为手指还在，继续跟着滚，表现成抽屉在动、正文也在动。
+   */
+  private fun cancelWebViewTouch(ev: MotionEvent) {
+    val cancel = MotionEvent.obtain(ev)
+    cancel.action = MotionEvent.ACTION_CANCEL
+    super.dispatchTouchEvent(cancel)
+    cancel.recycle()
   }
 
   /**
@@ -593,6 +671,15 @@ class MainActivity : TauriActivity() {
     @JavascriptInterface
     fun drawerDrag(dx: Int) {
       runOnUiThread { shell?.dragBy(dx) }
+    }
+
+    /**
+     * 页面说这一指落在横向可滚的元素里（代码块、表格）：那一手的横向留给页面。
+     * 必须在 ACTION_DOWN 那一刻同步报，等移动了再报就晚了——壳已经接管。
+     */
+    @JavascriptInterface
+    fun lockSwipe(locked: Boolean) {
+      swipeLocked = locked
     }
 
     /** 松手：过阈值就展开，否则回弹。 */

@@ -191,3 +191,56 @@ test('页面回报当前会话：壳不再只认「点开过的那条」', () =>
     '只报变化：每 4 秒一次的 tick 不该每次都过一趟 JS→Java',
   );
 });
+
+test('横向手势由壳先接：判定横向后，页面再也收不到跟手 move', () => {
+  const patch = readFileSync(join(root, 'tools', 'patch-android-gradle.mjs'), 'utf8');
+  const shell = read('NativeShell.kt');
+  const facade = libRs();
+  // 页面在 WebView 里拿 clientX 量位移，而拖动期正文自己也在平移（applyShift），
+  // 手指走 1 份只读到半份：表现就是发涩、半路停住、松手回弹。别的 App 丝滑是因为
+  // 它们在 Activity 这一层就用屏幕坐标接管，页面根本不参与。
+  assert.ok(
+    patch.includes('override fun dispatchTouchEvent(ev: MotionEvent): Boolean'),
+    '接管点必须在 Activity：这是唯一在页面之前看到触摸的地方',
+  );
+  assert.ok(
+    patch.includes('MotionEvent.ACTION_CANCEL'),
+    '接管时要把页面已经起手的那一段收掉，否则它跟着一起滚',
+  );
+  assert.ok(
+    patch.includes('fun lockSwipe(locked: Boolean)'),
+    '手指落在横向可滚元素里时，页面要能告诉壳这次别接管',
+  );
+  assert.ok(
+    facade.includes('ui.lockSwipe('),
+    '注入立面要在 touchstart 那一刻同步报，不能等移动了再报',
+  );
+  assert.ok(
+    shell.includes('fun panelSideFor(dx: Float): Int'),
+    '出哪块板由壳按露出量与方向定，页面不参与',
+  );
+  assert.ok(
+    shell.includes('fun dragPanelRightBy(dx: Float)'),
+    '右面板跟手要把手指位移换算成可见宽度，换算归壳',
+  );
+  assert.ok(
+    shell.includes('fun touchesPanel(x: Float, y: Float): Boolean'),
+    '手指落在面板自己身上时不能接管，否则面板里滚不动',
+  );
+});
+
+test('有原生桥时页面不挂手势：两套监听是「打架」的根', () => {
+  const facade = libRs();
+  assert.ok(
+    facade.includes('var NATIVE_PANELS = '),
+    '要先问清楚有没有原生接管，再决定装不装页面那套',
+  );
+  assert.ok(
+    facade.includes('if (!NATIVE_PANELS)'),
+    '手机上有壳时页面只保留锁横滑上报，不再自己算面板位移',
+  );
+  assert.ok(
+    facade.includes('rOpen ? rw : 0') && facade.includes('rbase - dx'),
+    '网页版那条路径的方向也要修正：手指左移面板才进来',
+  );
+});

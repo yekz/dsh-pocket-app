@@ -97,8 +97,11 @@ test('整页左右滑：整屏都是起手区、捕获阶段监听、只在真�
   assert.match(js, /PANEL_SETTLE_RATIO = 1 \/ 3/, '松手阈值只有一份，取面板宽度的 1/3：超过就补完，否则回弹');
   assert.match(js, /function panelSettle\(side, dx\)/, '松手判定左右共用同一个函数，不按视口宽度算');
   assert.match(js, /function pickPanel\(dx\)/, '出哪块板只有一个判断入口');
-  assert.equal(js.match(/addEventListener\('touchstart'/g).length, 1, '整页只能有一套 touchstart：两侧各一套时互斥只能靠人写 if');
+  // 两条 touchstart：一条是网页版/桌面端的跟手（手机上整体不装），另一条只把
+  // 「这一指落在横向可滚元素里」报给原生壳。真正算位移的只有前者，所以仍然是一套。
+  assert.equal(js.match(/addEventListener\('touchstart'/g).length, 2, '整页只能有一套跟手 touchstart，外加一条锁横滑上报');
   assert.equal(js.match(/addEventListener\('touchmove'/g).length, 1, '整页只能有一套 touchmove');
+  assert.match(js, /if \(!NATIVE_PANELS\) \{/, '手机上有原生接管时，页面这套整体不装：两套同时活着就是「打架」');
   assert.match(js, /inHorizontalScroller\(ev\.target\)/, '落在可横滚元素里不起手，那是页面自己的手势');
   assert.match(js, /EDGE_PX = 32/, '最边缘那条仍记录为 32px，供真机排查与原生豁免对齐');
   assert.doesNotMatch(js, /EDGE_PX = 24/, '不要退回 24px');

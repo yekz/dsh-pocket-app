@@ -1128,6 +1128,63 @@ class NativeShell(
     panel.translationX = px
   }
 
+  /**
+   * 这一手该由哪块板跟：左 = -1、右 = 1、不该接 = 0。
+   *
+   * 顺序是「已露出来的量 → 开合状态 → 方向」。只认布尔的话，半开的一侧不算可见，
+   * 另一侧就会把这一手抢走，表现成两块板同时往外露。
+   */
+  fun panelSideFor(dx: Float): Int {
+    if (leftPx > VISIBLE_PX) return -1
+    if (rightPx > VISIBLE_PX) return 1
+    if (drawerOpen) return -1
+    if (rightOpen) return 1
+    if (dx > 0f) return -1
+    if (dx < 0f) return 1
+    return 0
+  }
+
+  /**
+   * 右面板跟手：`dx` 是手指相对起点的位移（左负右正）。
+   *
+   * 关着时从 0 起、开着时从满宽起，再减掉位移，夹在 [0, 宽]。换算必须落在壳里：
+   * 页面拿去换算就会踩到「正文自己也在平移」的坐标反馈环。
+   */
+  fun dragPanelRightBy(dx: Float) {
+    val width = Theme.drawerWidth(activity).toFloat()
+    val base = if (rightOpen) width else 0f
+    dragRight((base - dx).toInt())
+  }
+
+  /**
+   * 松手吸附：按面板宽度的三分之一定去留。
+   *
+   * 关着要拖过三分之一才拉开；开着时往回收方向一推就收，不用再拖三分之一。
+   */
+  fun settleByDrag(side: Int, dx: Float) {
+    if (side == 0) return
+    val limit = Theme.drawerWidth(activity) / 3f
+    if (side < 0) {
+      if (drawerOpen) settle(dx >= 0f) else settle(dx > limit)
+      return
+    }
+    if (rightOpen) settleRight(dx <= 0f) else settleRight(-dx > limit)
+  }
+
+  /** 这一指是否落在某块板自己身上。落在板上就不该被当成画布手势接走。 */
+  fun touchesPanel(x: Float, y: Float): Boolean {
+    val loc = IntArray(2)
+    fun inside(view: View?): Boolean {
+      val v = view ?: return false
+      if (v.visibility != View.VISIBLE) return false
+      v.getLocationOnScreen(loc)
+      return x >= loc[0] && x <= loc[0] + v.width && y >= loc[1] && y <= loc[1] + v.height
+    }
+    if (drawerOpen && inside(drawer)) return true
+    if (rightOpen && inside(rightDrawer)) return true
+    return false
+  }
+
   /** 松手吸附。open 为真就展开（并拉一次会话），否则收回。 */
   fun settle(open: Boolean) {
     val panel = drawer ?: return
@@ -1178,6 +1235,8 @@ class NativeShell(
   /** 左右两份位移各自停在多少；落到 View 上的只有它们的差，见 [applyShift]。 */
   private var leftPx = 0f
   private var rightPx = 0f
+  /** 露出量超过它就算「这块板已经在场上」，另一侧不许抢手势。 */
+  private val VISIBLE_PX = 1f
 
   /** 右侧抽屉是否打开：返回键据此决定「先收面板」还是退页。 */
   private var rightOpen = false
