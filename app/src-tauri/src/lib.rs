@@ -4428,7 +4428,11 @@ const INJECT_JS: &str = r#"
         // 1280 CSS px 才会映射到真正的可视宽度，右边那条才不是被盖住半截
         // （视口本身窄不掉：宿主每轮布局都会把 WebView 铺回整屏，实测）。
         var rail = Number(window.__pocketRailCss) || 0;
-        var avail = Math.max(320, screenW - rail);
+        // 抽屉拉开时正文还要让出左边那一条：横屏下宿主不让 WebView 变窄（实测边距、
+        // 宽度、padding 全被布局覆盖），只能让 1280 CSS px 映射到更窄的一段，
+        // 再整体右移抽屉的宽度——这样正文正好落在抽屉右侧、竖轨左侧。
+        var drawer = Number(window.__pocketDrawerCss) || 0;
+        var avail = Math.max(320, screenW - rail - drawer);
         var fit = Math.min(1, Math.round((avail / 1280) * 10000) / 10000);
         wantMeta = 'width=1280, initial-scale=' + fit + ', maximum-scale=' + fit;
       } else {

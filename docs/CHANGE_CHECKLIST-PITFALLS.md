@@ -159,6 +159,17 @@
 - **判据**：`tauri-utils` 的 `SecurityConfig` 里没有该字段；错误信息是 `unknown field 'dangerousRemoteDomainIpcAccess'`。
 - **姿势**：v2 用 `src-tauri/capabilities/*.json` 的 `remote: { urls: ["http://127.0.0.1:*"] }` + `local: false` + 显式 permissions，并且每个 App 命令要在 `src-tauri/permissions/*.toml` 里 `commands.allow` 列出（漏一个就那一块功能全瘫）；`test/guards/embed-proxy.test.js` 已锁住「能力只匹配 loopback」与「权限覆盖 generate_handler 全部命令」。
 
+### §4.9 Windows 上打安卓包：符号链接被拒 + 打好的 APK 被清理脚本删掉
+
+- **现象**：Windows 上 `npm run android` 走两步才死。第一步 `cargo: 无法将"cargo"项识别为...`（在 bash/PowerShell 的 PATH 里没有 `%USERPROFILE%\.cargo\bin`）。补上后第二步 `failed to build Android app: Failed to create a symbolic link ... Creation symbolic link is not allowed for this system.` 更糟的是：`tools/clean-build.mjs --collect` 随后仍跑完并 `removed app/src-tauri/gen/android/app/build (0.17 GB)`，刚打好的 APK 一起没了。
+- **根因**：`tauri android build` 把 `target/<abi>/release/lib*.so` 符号链接进 `gen/android/app/src/main/jniLibs/<abi>/`，Windows 建符号链接要管理员权限或开发者模式。`clean-build.mjs --collect` 的白名单只认 `apk/universal/release/app-universal-release.apk`，`assembleArm64Release` 产出在 `apk/arm64/release/`，不在名单里被静默跳过，然后整个 `build/` 目录被删。
+- **判据**：构建日志出现 `Creation symbolic link is not allowed`；`gradlew` 能编译 Kotlin 但卡在 rust 任务；`dist/` 里 APK 的 `LastWriteTime` 早于本轮构建时间。
+- **姿势**：跳过 gradle 的 rust 任务，产物自己搬。
+  ① `cargo build --release --target aarch64-linux-android --lib` 或先跑一次 `npm run android` 让它编出 `.so`；
+  ② `Copy-Item app/src-tauri/target/aarch64-linux-android/release/libdsh_pocket_app_lib.so app/src-tauri/gen/android/app/src/main/jniLibs/arm64-v8a/`；
+  ③ 在 `app/src-tauri/gen/android` 跑 `.\gradlew.bat assembleArm64Release -x rustBuildArm64Release --console=plain`（`-x` 必须，否则 rust 任务会去 `require('.../src-tauri/tauri')` 报 MODULE_NOT_FOUND）；
+  ④ **先** `Copy-Item .../apk/arm64/release/app-arm64-release.apk dist/dsh-pocket-android-arm64.apk`，**再**单独跑 `node tools/clean-build.mjs` 清理。顺序反了就要重打一遍（25 s，不致命但会白等）。
+
 ## §5 测试与文档
 
 ### §5.1 测试里用 `fetch` 发不出自定义 `Host`

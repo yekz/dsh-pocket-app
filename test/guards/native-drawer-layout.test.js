@@ -1,0 +1,81 @@
+import { test } from 'node:test';
+import assert from 'node:assert/strict';
+import { readFileSync } from 'node:fs';
+
+const read = (rel) => readFileSync(new URL(`../../${rel}`, import.meta.url), 'utf8');
+const NATIVE_DIR = 'app/src-tauri/android/native';
+
+test('系统日夜切换时原生壳会重挂，不会停在旧主题', () => {
+  const script = read('tools/patch-android-gradle.mjs');
+  // AndroidManifest 的 configChanges 带着 uiMode，Activity 不重建：
+  // 不在 onConfigurationChanged 里处理，抽屉会一直是切换前的配色。
+  assert.ok(script.includes('onConfigurationChanged'), 'MainActivity 模板要覆写 onConfigurationChanged');
+  assert.ok(
+    script.includes('Configuration.UI_MODE_NIGHT_MASK'),
+    '要按 uiMode 判断日夜，而不是读一次就缓存住',
+  );
+  assert.ok(script.includes('shell?.unmount()'), '换主题要拆掉旧壳，否则旧调色板一直在');
+  assert.ok(
+    script.includes('installNativeShell(web)'),
+    '拆掉之后必须重挂，否则抽屉直接消失',
+  );
+});
+
+test('抽屉左轨只有一条竖线：机器名、工作区、状态点都落在 34dp', () => {
+  const drawer = read(`${NATIVE_DIR}/DrawerView.kt`);
+  // 机器头：12 内边距 + 15 图标 + 7=> 名字落在 34。
+  assert.ok(drawer.includes('setPadding(dp(12f), 0, dp(14f), 0)'), '机器头内边距要 12 起手');
+  assert.ok(drawer.includes('dp(15f), dp(15f)).apply { rightMargin = dp(7f) }'), '机器名要落在 34dp');
+  // 工作区抬头与会话状态点同一条线，会话标题再右一档（34 + 12 + 8 = 54）。
+  assert.ok(drawer.includes('setPadding(dp(34f), 0, dp(14f), 0)'), '工作区与会话行共用 34dp 左轨');
+  assert.ok(
+    drawer.includes('LinearLayout.LayoutParams(dp(12f), dp(12f)).apply { rightMargin = dp(8f) }'),
+    '状态点 12dp + 8dp 间距，标题才落在 54dp',
+  );
+  // 进行中行：平台图标吃最左留白，状态点照样 12 + 10 = 34。
+  assert.ok(
+    drawer.includes('setPadding(dp(12f), 0, dp(14f), 0)'),
+    '进行中行要让平台图标进最左留白',
+  );
+  assert.ok(
+    drawer.includes('dp(12f), dp(12f)).apply { rightMargin = dp(10f) }'),
+    '进行中行的状态点也要落在 34dp',
+  );
+});
+
+test('行高由常量定死，内容撑不动行', () => {
+  const drawer = read(`${NATIVE_DIR}/DrawerView.kt`);
+  for (const name of ['HEAD_DP', 'WS_ROW_DP', 'ROW_DP', 'ACTIVE_DP']) {
+    assert.ok(drawer.includes(`const val ${name}`), `抽屉要有 ${name}，行高不能靠内容撑`);
+  }
+  assert.ok(
+    drawer.includes('wrap().apply { height = dp(ROW_DP) }'),
+    '会话行要显式给 height：带 emoji 的行不能比别的行高',
+  );
+});
+
+test('模型名去掉版本 v 与连接符，右缘整块对齐', () => {
+  const drawer = read(`${NATIVE_DIR}/DrawerView.kt`);
+  assert.ok(drawer.includes('private fun tidyModel'), '模型名要有统一改写函数');
+  assert.ok(
+    drawer.includes("raw.replace('-', ' ')"),
+    '连接符改空格：v4.1-flash 读作 4.1 flash',
+  );
+  assert.ok(
+    drawer.includes("text[0] == 'v' || text[0] == 'V'") && drawer.includes('text[1].isDigit()'),
+    '只削 v 紧跟数字的那一个，别把 vibe 削成 ibe',
+  );
+  // 图标和名字当作一整块贴右：名字不能再吃 weight，否则中间留出弹性空洞。
+  assert.ok(!drawer.includes('MODEL_COL_DP'), '模型列不再定宽，96dp 的固定列会撕出空洞');
+  assert.ok(
+    drawer.includes('row.addView(name, wrap())'),
+    '名字要 wrap 宽度贴图标，别再 rank 满整列',
+  );
+});
+
+test('当前会话标题用 clayText，clay 本色对比度不够', () => {
+  const theme = read(`${NATIVE_DIR}/Theme.kt`);
+  const drawer = read(`${NATIVE_DIR}/DrawerView.kt`);
+  assert.ok(theme.includes('val clayText: Int,'), '调色板要有 clayText 一档');
+  assert.ok(drawer.includes('p.clayText'), '当前会话标题要用 clayText');
+});

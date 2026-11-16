@@ -158,6 +158,7 @@ import android.app.PendingIntent
 import android.content.Intent
 import android.content.pm.ActivityInfo
 import android.content.pm.PackageManager
+import android.content.res.Configuration
 import android.graphics.Color
 import android.os.Build
 import android.os.Bundle
@@ -204,6 +205,8 @@ class MainActivity : TauriActivity() {
   private var backHandler: OnBackPressedCallback? = null
   /** 原生壳：顶栏、抽屉、设置全在它上面画，WebView 只留远程 DSH 页。 */
   private var shell: NativeShell? = null
+  /** 上一次见到的系统日夜状态：用来判断 uiMode 有没有真的变。 */
+  private var lastNight = false
 
   override fun onCreate(savedInstanceState: Bundle?) {
     // 不再 enableEdgeToEdge()：那一版是为原生顶栏铺到状态栏下面准备的。现在顶栏由
@@ -217,7 +220,28 @@ class MainActivity : TauriActivity() {
     applyImmersive(landscapeMode == true)
     createNotifyChannel()
     requestLocalNetworkPermission()
+    lastNight = isNightMode()
   }
+
+  /**
+   * 系统日夜切换。AndroidManifest 的 configChanges 里带着 uiMode，Activity 不会重建，
+   * 原生壳的调色板就会一直停在旧主题（抽屉还是白的，或者反过来）。
+   * 这里把整套壳拆掉重挂一遍：重建比给每个 View 逐个换色可靠，切换本身也不频繁。
+   */
+  override fun onConfigurationChanged(newConfig: Configuration) {
+    super.onConfigurationChanged(newConfig)
+    val night = (newConfig.uiMode and Configuration.UI_MODE_NIGHT_MASK) == Configuration.UI_MODE_NIGHT_YES
+    if (night == lastNight) return
+    lastNight = night
+    val web = webView ?: return
+    shell?.unmount()
+    shell = null
+    drawerOpen = false
+    installNativeShell(web)
+  }
+
+  private fun isNightMode(): Boolean =
+    (resources.configuration.uiMode and Configuration.UI_MODE_NIGHT_MASK) == Configuration.UI_MODE_NIGHT_YES
 
   /**
    * wry 在「初次导航之前」回调 setWebView → onWebViewCreate（与 WebView 同一个主线程）。
@@ -808,13 +832,14 @@ class MainActivity : TauriActivity() {
   }
 
   private companion object {
-    // 系统返回手势占最左约 20dp，接管条要盖住它才收得到事件
-    const val EDGE_STRIP_DP = 24.0
+    // 系统返回手势占最左约 20dp，接管条要盖住它才收得到事件。
+    // 24dp 只能蹭着最边上划，拇指常常落在条外面被系统吃掉；32dp 覆盖习惯的落点。
+    const val EDGE_STRIP_DP = 32.0
   /** 原生顶栏 / 抽屉 / 设置页是否接管页面（0.3.81 那套是网页自己画的，先交回网页）。 */
   const val NATIVE_CHROME_ENABLED = true
     const val EDGE_BAND_DP = 200.0
-    // 横拖超过这个距离才算「要开抽屉」，比页面里的 32dp 略小：边缘更难划
-    const val EDGE_OPEN_DP = 24.0
+    // 横拖超过这个距离就算「要开抽屉」。原来 24dp，划短了不动；14dp 大约是指腹抖一下的幅度。
+    const val EDGE_OPEN_DP = 14.0
     const val LOCAL_NETWORK_REQUEST = 4801
     const val NOTIFY_REQUEST = 4802
     const val PREFS = "dsh_pocket"

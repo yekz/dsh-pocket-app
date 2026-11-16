@@ -132,8 +132,8 @@ class DrawerView(activity: Activity, private val shell: NativeShell) : FrameLayo
 
     foot.orientation = LinearLayout.HORIZONTAL
     foot.gravity = Gravity.CENTER_VERTICAL
-    foot.setPadding(dp(12f), 0, dp(12f), 0)
-    version = Theme.text(activity, 12f, p.faint, Theme.Face.MONO).apply { text = "" }
+    foot.setPadding(dp(14f), 0, dp(14f), 0)
+    version = Theme.text(activity, 10.5f, p.muted, Theme.Face.MONO).apply { text = "" }
     foot.addView(version, LinearLayout.LayoutParams(0, ViewGroup.LayoutParams.WRAP_CONTENT, 1f))
     // 刷新按钮自己带反馈：点一下图标转起来并变主题色，等会话回来再停。
     // 不靠底部 toast 之外的任何控件——抽屉里没有可以变「忙」的状态位，
@@ -234,12 +234,12 @@ class DrawerView(activity: Activity, private val shell: NativeShell) : FrameLayo
     val head = LinearLayout(context).apply {
       orientation = LinearLayout.HORIZONTAL
       gravity = Gravity.CENTER_VERTICAL
-      setPadding(dp(12f), dp(8f), dp(14f), dp(2f))
+      setPadding(dp(12f), 0, dp(14f), 0)
     }
-    val glyph = Glyphs.Platform(context, tone, topKind(server.platform), 16f)
-    head.addView(glyph, LinearLayout.LayoutParams(dp(16f), dp(16f)).apply { rightMargin = dp(8f) })
+    val glyph = Glyphs.Platform(context, tone, topKind(server.platform), 15f)
+    head.addView(glyph, LinearLayout.LayoutParams(dp(15f), dp(15f)).apply { rightMargin = dp(7f) })
 
-    val nameView = Theme.text(context, 14f, tone, Theme.Face.SERIF_BOLD).apply {
+    val nameView = Theme.text(context, 15f, tone, Theme.Face.SERIF_BOLD).apply {
       maxLines = 1
       ellipsize = TextUtils.TruncateAt.END
       text = server.name.takeIf { it.isNotEmpty() } ?: server.id
@@ -248,13 +248,10 @@ class DrawerView(activity: Activity, private val shell: NativeShell) : FrameLayo
 
     // 机器行右侧给一组 内/公 读数：0.3.85 的抽屉里有，切机器前先看哪条线通。
     val line = shell.statuses.firstOrNull { it.id == server.id }
-    // 延时列占固定右列宽度：0.3.85 的 `.pd-m .mm{margin-left:auto}` 是「甩到最右并自成两列」，
-    // 直接 wrap 的话它会紧贴机器名，看着像名字的一部分。
-    head.addView(
-      lineNote(server, line, p),
-      LinearLayout.LayoutParams(dp(LINE_COL_DP), ViewGroup.LayoutParams.WRAP_CONTENT),
-    )
-    group.addView(head, match())
+    // 读数并排挂在机器名右边：机器名吃掉剩余宽度，读数自然被顶到行尾，
+    // 所以它自己 wrap、靠外层行尾对齐，不会贴着机器名读成名字的一部分。
+    head.addView(lineNote(line, p), wrap())
+    group.addView(head, match().apply { height = dp(HEAD_DP) })
 
     if (!server.online) {
       // 离线组的会话是上一轮缓存，画出来只会让人点进一条连不上的会话。
@@ -269,6 +266,7 @@ class DrawerView(activity: Activity, private val shell: NativeShell) : FrameLayo
     }
 
     var rendered = 0
+    var wsIndex = 0
     for (ws in server.workspaces) {
       // 空会话（开过、一句话没发）除了当前那条都藏起来：一屏全是没内容的行，
       // 找会话只能靠滑。当前那条要留——用户点回来就是为了接着看它。
@@ -278,17 +276,13 @@ class DrawerView(activity: Activity, private val shell: NativeShell) : FrameLayo
       val key = ws.foldKey(server.id)
       val isFolded = folded.contains(key)
 
-      val wsName = Theme.text(context, 12.5f, p.muted).apply {
+      val wsName = Theme.text(context, 11.5f, p.muted).apply {
         maxLines = 1
         ellipsize = TextUtils.TruncateAt.END
         text = ws.title.takeIf { it.isNotEmpty() }
           ?: ws.path.takeIf { it.isNotEmpty() }
           ?: "工作区"
       }
-      val count = Theme.text(context, 11f, p.faint, Theme.Face.MONO).apply {
-        text = sessions.size.toString()
-      }
-
       val body = LinearLayout(context).apply {
         orientation = LinearLayout.VERTICAL
         visibility = if (isFolded) View.GONE else View.VISIBLE
@@ -296,19 +290,17 @@ class DrawerView(activity: Activity, private val shell: NativeShell) : FrameLayo
       val wsRow = LinearLayout(context).apply {
         orientation = LinearLayout.HORIZONTAL
         gravity = Gravity.CENTER_VERTICAL
-        // 0.3.85 的 `.pd-g .pd-ws{padding-left:20px}`：工作区行靠 20dp 缩进跟机器行分档，
-        // 不再靠箭头图标分档。点整行仍然折叠/展开，只是没有视觉标记。
-        setPadding(dp(20f), dp(6f), dp(14f), dp(2f))
+        // 0.3.85 的 `.pd-g .pd-ws{padding-left:20px}` 也是缩进分档，不再靠箭头图标分档。
+        // 点整行仍然折叠/展开，只是没有视觉标记。
+        // 工作区抬头挂到 34dp 那条竖线上：比会话标题靠左 20dp，是「一组的抬头」，
+        // 不是又一条会话。层级只靠缩进和字号，不加箭头不加底色。
+        setPadding(dp(34f), 0, dp(14f), 0)
         isClickable = true
         isFocusable = true
       }
-      // 名字吃满剩余宽度、计数贴右：0.3.85 的 `.pd-ws .name{flex:1 1 auto}` + `.n{flex:0 0 auto}`，
-      // 逐行右缘对齐才看得出「哪些分组里有几条」。
+      // 名字吃满剩余宽度（0.3.85 的 `.pd-ws .name{flex:1 1 auto}`），抬头只留名字。
+      // 右侧不再挂计数：那一列数字会跟「还有 N 条」抢同一块注意力。
       wsRow.addView(wsName, LinearLayout.LayoutParams(0, ViewGroup.LayoutParams.WRAP_CONTENT, 1f))
-      // 留一点空，别让「dsh-pocket」和「2」粘成「dsh-pocket2」。
-      wsRow.addView(count, LinearLayout.LayoutParams(ViewGroup.LayoutParams.WRAP_CONTENT, ViewGroup.LayoutParams.WRAP_CONTENT).apply {
-        leftMargin = dp(6f)
-      })
       wsRow.contentDescription = foldLabel(wsName.text.toString(), isFolded)
       wsRow.setOnClickListener {
         // 只切子容器的可见性，不重建列表：重建会卡一下，还会把滚动位置弹回顶部。
@@ -319,9 +311,19 @@ class DrawerView(activity: Activity, private val shell: NativeShell) : FrameLayo
         saveFolded()
       }
 
-      group.addView(wsRow, match())
-      for (session in sessions) body.addView(sessionRow(server.id, session, p), wrap())
+      group.addView(
+        wsRow,
+        match().apply {
+          height = dp(WS_ROW_DP)
+          // 抬头离自己第一行 4dp、离上一组末行 9dp：组内紧、组外松，分组才读得出来。
+          topMargin = dp(if (wsIndex == 0) 4f else 9f)
+        },
+      )
+      for (session in sessions) {
+        body.addView(sessionRow(server.id, session, p), wrap().apply { height = dp(ROW_DP) })
+      }
       group.addView(body, match())
+      wsIndex++
       rendered += sessions.size
     }
 
@@ -356,14 +358,14 @@ class DrawerView(activity: Activity, private val shell: NativeShell) : FrameLayo
     }
     activeBox.visibility = View.VISIBLE
     listed.take(ACTIVE_MAX).forEach { (serverId, platform, session) ->
-      activeList.addView(activeRow(serverId, platform, session, p), match())
+      activeList.addView(activeRow(serverId, platform, session, p), match().apply { height = dp(ACTIVE_DP) })
     }
     val rest = listed.size - ACTIVE_MAX
     if (rest > 0) {
       activeList.addView(
         Theme.text(context, 11f, p.faint, Theme.Face.MONO).apply {
           text = "还有 $rest 条待处理"
-          setPadding(dp(28f), dp(2f), dp(14f), dp(4f))
+          setPadding(dp(34f), dp(3f), dp(14f), dp(5f))
         },
         match(),
       )
@@ -392,12 +394,14 @@ class DrawerView(activity: Activity, private val shell: NativeShell) : FrameLayo
     }
   }
 
-  /** 「进行中」里的一行：比列表里的行更淡，一眼区分「这是置顶摘要」。 */
+  /** 「进行中」里的一行：和会话行同一套左轨与字号，只是标题不再是当前态。 */
   private fun activeRow(serverId: String, platform: String, session: SessionRow, p: Theme.Palette): View {
     val row = LinearLayout(context).apply {
       orientation = LinearLayout.HORIZONTAL
       gravity = Gravity.CENTER_VERTICAL
-      setPadding(dp(28f), dp(4f), dp(14f), dp(4f))
+      // 平台图标吃最左那段留白：状态点仍落在 34dp、标题仍落在 54dp，
+      // 和下面列表逐列对齐，两处的标题不会差出半格。
+      setPadding(dp(12f), 0, dp(14f), 0)
       isClickable = true
       isFocusable = true
     }
@@ -405,15 +409,15 @@ class DrawerView(activity: Activity, private val shell: NativeShell) : FrameLayo
     // 不带机器标记的话，一眼分不出这条是在哪台机器上跑的。
     val kind = topKind(platform)
     row.addView(
-      Glyphs.Platform(context, p.faint, kind, 12f),
-      LinearLayout.LayoutParams(dp(12f), dp(12f)).apply { rightMargin = dp(6f) },
+      Glyphs.Platform(context, p.muted, kind, 12f),
+      LinearLayout.LayoutParams(dp(12f), dp(12f)).apply { rightMargin = dp(10f) },
     )
     // 和下面会话列表用的是同一个状态图标，两处的颜色/形状不能各画一套。
     row.addView(
       stateIcon(session, p),
       LinearLayout.LayoutParams(dp(12f), dp(12f)).apply { rightMargin = dp(8f) },
     )
-    val label = Theme.text(context, 12.5f, p.ink2).apply {
+    val label = Theme.text(context, 13.5f, p.ink2).apply {
       maxLines = 1
       ellipsize = TextUtils.TruncateAt.END
       text = session.title.takeIf { it.isNotEmpty() } ?: session.id
@@ -422,11 +426,14 @@ class DrawerView(activity: Activity, private val shell: NativeShell) : FrameLayo
 
     // 模型只画品牌图标、不写名字：这一行右侧还要放已进行时间，两样都写会把标题挤到只剩省略号。
     if (session.model.model.isNotEmpty() || session.model.brand.isNotEmpty()) {
-      row.addView(modelMark(session.model, p), LinearLayout.LayoutParams(dp(12f), dp(12f)).apply { rightMargin = dp(8f) })
+      row.addView(modelMark(session.model, p), LinearLayout.LayoutParams(dp(12f), dp(12f)).apply {
+        leftMargin = dp(10f)
+        rightMargin = dp(10f)
+      })
     }
 
     // 已进行时间：等宽数字，每行右侧一条直线；由 ticker 每秒刷新文本。
-    val clock = Theme.text(context, 10.5f, p.faint, Theme.Face.MONO).apply {
+    val clock = Theme.text(context, 10.5f, p.muted, Theme.Face.MONO).apply {
       text = elapsedOf(session, System.currentTimeMillis())
       gravity = Gravity.END
       includeFontPadding = false
@@ -467,7 +474,15 @@ class DrawerView(activity: Activity, private val shell: NativeShell) : FrameLayo
    */
   private fun addGroup(group: View, p: Theme.Palette) {
     if (list.childCount > 0) {
-      list.addView(separator(p.line), LinearLayout.LayoutParams(ViewGroup.LayoutParams.MATCH_PARENT, dp(1f)))
+      // 机器与机器之间：12dp 空 + 1dp 线 + 6dp 空。线用 lineStrong，
+      // 用 line 在浅色主题里几乎看不见，读起来像「间距变大了」而不是「换机器了」。
+      list.addView(
+        separator(p.lineStrong),
+        LinearLayout.LayoutParams(ViewGroup.LayoutParams.MATCH_PARENT, dp(1f)).apply {
+          topMargin = dp(12f)
+          bottomMargin = dp(6f)
+        },
+      )
     }
     list.addView(group, match())
   }
@@ -477,8 +492,9 @@ class DrawerView(activity: Activity, private val shell: NativeShell) : FrameLayo
     val row = LinearLayout(context).apply {
       orientation = LinearLayout.HORIZONTAL
       gravity = Gravity.CENTER_VERTICAL
-      // 左侧 28dp 缩进是 0.3.85 的 `.pd-s` 值：比工作区行再深一档，层级一眼分得开。
-      setPadding(dp(28f), dp(5f), dp(14f), dp(5f))
+      // 状态点中心落在 40dp、标题落在 54dp：工作区抬头挂在 34dp 上，缩进只差一层。
+      // 行高在调用方定死 30dp，带 emoji 的行也就不会再比别的行高出一截。
+      setPadding(dp(34f), 0, dp(14f), 0)
       isClickable = true
       isFocusable = true
       if (isCurrent) setBackgroundDrawable(Theme.rounded(p.current))
@@ -491,7 +507,7 @@ class DrawerView(activity: Activity, private val shell: NativeShell) : FrameLayo
     row.addView(stateIcon(session, p), LinearLayout.LayoutParams(dp(12f), dp(12f)).apply { rightMargin = dp(8f) })
 
     val label = session.title.takeIf { it.isNotEmpty() } ?: session.id
-    val title = Theme.text(context, 13.5f, if (isCurrent) p.clay else p.ink2).apply {
+    val title = Theme.text(context, 13.5f, if (isCurrent) p.clayText else p.ink2).apply {
       maxLines = 1
       ellipsize = TextUtils.TruncateAt.END
       text = label
@@ -499,12 +515,9 @@ class DrawerView(activity: Activity, private val shell: NativeShell) : FrameLayo
     row.addView(title, LinearLayout.LayoutParams(0, ViewGroup.LayoutParams.WRAP_CONTENT, 1f))
 
     if (session.model.model.isNotEmpty() || session.model.brand.isNotEmpty()) {
-      // 模型列固定宽度并靠右：每行 chip 宽度随名字长短变，不定宽的话右缘会参差不齐，
-      // 一整列「模型」看起来像被谁咬过一口。宽度 = 图标 12 + 间距 5 + 名字上限 74。
+      // 图标和名字当作一整块贴右：右缘由行尾统一，行内不再撕出空洞。
       val chip = modelChip(session.model, p)
-      row.addView(chip, LinearLayout.LayoutParams(dp(MODEL_COL_DP), ViewGroup.LayoutParams.WRAP_CONTENT).apply {
-        leftMargin = dp(6f)
-      })
+      row.addView(chip, wrap().apply { leftMargin = dp(10f) })
     }
 
     row.contentDescription = label
@@ -542,10 +555,7 @@ class DrawerView(activity: Activity, private val shell: NativeShell) : FrameLayo
   private fun modelChip(model: ModelTag, p: Theme.Palette): View {
     val row = LinearLayout(context).apply {
       orientation = LinearLayout.HORIZONTAL
-      // 列宽固定（调用方给的 96dp）已经保证「整块」贴在最右边；这里再拆成两段：
-      // 图标固定宽度贴左、名字吃掉剩余宽度贴右。只给整体 END 的话，短名字（hy4free）
-      // 会把图标一路推到右边，跟长名字（v4.1-flash）那行的图标错开半格，
-      // 一列读下来像被谁咬过一口。
+      // 图标 12 + 5dp + 名字是一整块，靠行尾贴右：中间不留弹性空隙。
       gravity = Gravity.CENTER_VERTICAL
     }
     // 品牌图形来自 app/src/brand-marks.json（claude-style 那份数据的同一个源），
@@ -563,13 +573,12 @@ class DrawerView(activity: Activity, private val shell: NativeShell) : FrameLayo
       }
       row.addView(letter, LinearLayout.LayoutParams(dp(12f), dp(12f)).apply { rightMargin = dp(5f) })
     }
-    val name = Theme.text(context, 10.5f, p.faint, Theme.Face.MONO).apply {
+    val name = Theme.text(context, 10.5f, p.muted, Theme.Face.MONO).apply {
       text = shortModel(model.model)
       maxLines = 1
       ellipsize = TextUtils.TruncateAt.END
-      gravity = Gravity.END
     }
-    row.addView(name, LinearLayout.LayoutParams(0, ViewGroup.LayoutParams.WRAP_CONTENT, 1f))
+    row.addView(name, wrap())
     return row
   }
 
@@ -618,56 +627,66 @@ class DrawerView(activity: Activity, private val shell: NativeShell) : FrameLayo
     )
     for (prefix in prefixes) {
       if (body.startsWith(prefix, ignoreCase = true)) {
-        return body.substring(prefix.length).ifEmpty { body }
+        return tidyModel(body.substring(prefix.length).ifEmpty { body })
       }
     }
-    return body
+    return tidyModel(body)
   }
 
-  /** 机器行右侧那组线路读数：`内 39 · 公 173`，不通的写 `—`。 */
-  private fun lineNote(server: ServerSessions, line: LineStatus?, p: Theme.Palette): View {
-    // 与顶栏同一套写法：两行纵向、标签吃剩余宽度、数值贴右（space-between 的等价写法）。
-    // 早先是并排横排的「●内 — ●公 —」，既和顶栏长得不一样，两台机器的小字还会挤成一片。
-    //
-    // 每行必须撑满列宽，否则「内 —」比「公 56ms」窄一截，两行的右缘对不齐——
-    // 列宽在外层给定（见 addServer 的 LINE_COL_DP），这里只负责把行铺满。
-    val column = LinearLayout(context).apply {
-      orientation = LinearLayout.VERTICAL
+  /**
+   * 版本号的 `v` 与连接符 `-` 都不携带信息：`v4.1-flash` 读作 `4.1 flash`。
+   *
+   * 这一列只有 10.5sp 等宽，每省一个字符就多留一点给真正的型号。
+   * 只削「v 紧跟数字」的那一个 v：`vibe` 这种真以 v 开头的名字不能被削掉首字母。
+   */
+  private fun tidyModel(raw: String): String {
+    val text = raw.replace('-', ' ').replace(Regex("\\s+"), " ").trim()
+    if (text.length > 1 && (text[0] == 'v' || text[0] == 'V') && text[1].isDigit()) {
+      return text.substring(1)
+    }
+    return text
+  }
+
+  /** 机器行右侧那组线路读数：`● 内 17ms ● 公 125ms`，不通的那半段写 `—`。 */
+  private fun lineNote(line: LineStatus?, p: Theme.Palette): View {
+    // 一条横排：`● 内 17ms ● 公 125ms`。两行竖排会在机器名右边撑出一块空，
+    // 而这一行的宽度足够把两组读数并排放；数值等宽，右缘自然是对齐的。
+    val row = LinearLayout(context).apply {
+      orientation = LinearLayout.HORIZONTAL
       gravity = Gravity.CENTER_VERTICAL
     }
 
-    fun add(label: String, ok: Boolean, ms: Long, color: Int) {
-      val row = LinearLayout(context).apply {
+    fun add(label: String, ok: Boolean, ms: Long, color: Int, first: Boolean) {
+      val known = ok && ms > 0
+      val tone = if (known) color else p.off
+      val cline = LinearLayout(context).apply {
         orientation = LinearLayout.HORIZONTAL
         gravity = Gravity.CENTER_VERTICAL
       }
-      val known = ok && ms > 0
-      val tone = if (known) color else p.off
-      row.addView(Glyphs.Dot(context, tone, 5f), LinearLayout.LayoutParams(dp(5f), dp(5f)).apply { rightMargin = dp(3f) })
-      val key = Theme.text(context, 9.5f, p.faint, Theme.Face.MONO).apply {
+      cline.addView(
+        Glyphs.Dot(context, tone, 5f),
+        LinearLayout.LayoutParams(dp(5f), dp(5f)).apply { rightMargin = dp(3f) },
+      )
+      cline.addView(Theme.text(context, 10.5f, p.muted, Theme.Face.MONO).apply {
         text = label
         maxLines = 1
-      }
-      row.addView(key, LinearLayout.LayoutParams(0, ViewGroup.LayoutParams.WRAP_CONTENT, 1f))
-      val value = Theme.text(context, 9.5f, tone, Theme.Face.MONO).apply {
-        text = if (known) "${ms}ms" else "—"
+      })
+      cline.addView(Theme.text(context, 10.5f, if (known) p.muted else p.off, Theme.Face.MONO).apply {
+        // 前后各留一点：等宽字挤在一起，「内17ms」读起来像一串编号。
+        text = if (known) " ${ms}ms" else " —"
         maxLines = 1
-        gravity = Gravity.END
-      }
-      row.addView(value, LinearLayout.LayoutParams(ViewGroup.LayoutParams.WRAP_CONTENT, ViewGroup.LayoutParams.WRAP_CONTENT))
-      column.addView(
-        row,
-        LinearLayout.LayoutParams(ViewGroup.LayoutParams.MATCH_PARENT, ViewGroup.LayoutParams.WRAP_CONTENT),
+      })
+      row.addView(
+        cline,
+        LinearLayout.LayoutParams(ViewGroup.LayoutParams.WRAP_CONTENT, ViewGroup.LayoutParams.WRAP_CONTENT).apply {
+          if (!first) leftMargin = dp(9f)
+        },
       )
     }
 
-    add("内", line?.lanOk ?: false, line?.lanMs ?: 0, p.lan)
-    add("公", line?.wanOk ?: false, line?.wanMs ?: 0, p.wan)
-    if (line == null || (!line.lanOk && !line.wanOk && server.online)) {
-      // 有机器但两条线都没读出毫秒：给一个静止的空态，不要留一排 0ms 假数据。
-      column.alpha = 0.9f
-    }
-    return column
+    add("内", line?.lanOk ?: false, line?.lanMs ?: 0, p.lan, true)
+    add("公", line?.wanOk ?: false, line?.wanMs ?: 0, p.wan, false)
+    return row
   }
 
   private fun topKind(platform: String): String {
@@ -1000,7 +1019,12 @@ class DrawerView(activity: Activity, private val shell: NativeShell) : FrameLayo
     const val PREFS = "dsh_pocket"
     const val KEY_FOLDED = "pocket.drawer.foldedWs"
     /** 抽屉顶部留白：0.3.85 没有把手，只留一点点呼吸。 */
-    const val TOP_DP = 8f
+    const val TOP_DP = 2f
+    /** 四档行高：机器头 / 工作区抬头 / 会话行 / 进行中行。行高定死，内容撑不动它。 */
+    const val HEAD_DP = 30f
+    const val WS_ROW_DP = 24f
+    const val ROW_DP = 30f
+    const val ACTIVE_DP = 28f
     /** 抽屉底栏高度：与 0.3.85 的 `.pd-foot` 40px 对齐。 */
     const val FOOT_DP = 40f
     const val HIT_DP = 38f
@@ -1016,10 +1040,6 @@ class DrawerView(activity: Activity, private val shell: NativeShell) : FrameLayo
     const val CLOSE_PX = 0.5f
     /** 「进行中」右侧的计时器刷新间隔：秒级足够，再密就白烧电。 */
     const val TICK_MS = 1000L
-    /** 会话行右侧模型列的固定宽度：图标 12 + 间距 5 + 名字上限 74 再加余量。 */
-    const val MODEL_COL_DP = 96f
-    /** 机器行右侧延时列宽：两行「内 / 公」在这条宽度里贴右对齐。 */
-    const val LINE_COL_DP = 62f
 
     /** 「进行中」那一列最多列几条：再多就把抽屉顶掉一半。 */
     const val ACTIVE_MAX = 3
