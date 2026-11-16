@@ -988,10 +988,25 @@ export function apply(ctx) {
   // App 壳的「打开某个会话」入口：抽屉点了某台机器的一个会话，壳在自己的 webview 里
   // eval 这个钩子。uiWorkspace 不是公开契约（不在 client/contract），所以只特性检测：
   // 拿不到就退化成点会话列表里的那一项；再拿不到壳会用当前会话兜底，不报错。
+  //
+  // 必须用 ctx.inject(['uiWorkspace']) 拿作用域，不能直接读 ctx.uiWorkspace：
+  // cordis 的 ctx 代理在「没声明 inject」时读取会抛
+  // `cannot get property "uiWorkspace" without inject`，而这个抛错发生在调用时，
+  // 外层 try/catch 只包住赋值那一下，钩子被壳调用时照样炸。
+  // 也不能把 uiWorkspace 写进模块顶部的 inject 数组：宿主没有这个服务时，
+  // 整个插件会装不上——为了一个可选入口赔上整个设置页不值得。
+  let workspace = null;
+  try {
+    ctx.inject(['uiWorkspace'], (scoped) => {
+      workspace = scoped.uiWorkspace ?? null;
+    });
+  } catch {
+    // 老宿主没有 uiWorkspace 服务：保持 null，钩子退化成点 DOM
+  }
   try {
     globalThis.__dshPocketOpenSession = (id) => {
       if (!id) return;
-      const ws = ctx.uiWorkspace;
+      const ws = workspace;
       if (ws && typeof ws.openSession === 'function') {
         ws.openSession(id);
         return;

@@ -774,6 +774,47 @@ fn entry_url(server: &Server, channel: &str) -> Option<String> {
     })
 }
 
+/// 两个地址是不是同一个来源（scheme + host + port）。
+///
+/// 只比这三样，不比完整 URL：页面进了 DSH 之后地址栏是
+/// `https://<slug>.dsh-pocket.chonghuo.vip:8443/?token=…&dsh-pocket-pending=1`，
+/// 而 `entry_url` 拼出来的还带着 token、没有 pending，拿整串比永远不等。
+/// 反过来 scheme 也要比：同一台机器 http 与 https 是两个 cookie 域，
+/// 认错了会直接注入到一个没登录的页面上，症状是「点了没反应」。
+fn same_origin(a: &Url, b: &Url) -> bool {
+    a.scheme() == b.scheme()
+        && a.host_str() == b.host_str()
+        && a.port_or_known_default() == b.port_or_known_default()
+}
+
+/// 手机端：当前那一个 webview 是不是已经停在这台电脑的某个页面上。
+///
+/// 命中就该原地注入切会话，而不是再导航一次——手机只有一个 webview，
+/// 导航一次等于整页重载：白屏、会话列表重拉、没发出去的草稿被冲掉。
+/// 只在当前页面是 http/https 时才认：停在本地列表页（`tauri.localhost`）时
+/// 必须走导航，否则脚本打在自己写的页面上，什么也不会发生。
+#[cfg(mobile)]
+fn mobile_page_on_server(app: &AppHandle, server: &Server) -> bool {
+    let Some(view) = app
+        .get_webview_window("main")
+        .or_else(|| app.webview_windows().values().next().cloned())
+    else {
+        return false;
+    };
+    let Ok(cur) = view.url() else {
+        return false;
+    };
+    if !matches!(cur.scheme(), "http" | "https") {
+        return false;
+    }
+    ["lan", "wan"].iter().any(|ch| {
+        entry_url(server, ch)
+            .and_then(|u| Url::parse(&u).ok())
+            .is_some_and(|entry| same_origin(&cur, &entry))
+    })
+}
+
+
 /// 断线/重启恢复（issue：关掉或重启 dsh web 后 pocket 静默死亡）：
 /// 判断「该对正在使用的这条线路做一次重导航恢复」是否成立。
 ///
@@ -1466,23 +1507,39 @@ fn open_session_js(session_id: &str) -> String {
     let quoted = serde_json::to_string(session_id).unwrap_or_else(|_| "\"\"".to_string());
     // 重试：页面刚加载时客户端模块还可能没挂上钩子、会话列表也还没渲染，
     // 一次性注入会静默失败。300ms × 20 次（6 秒）足够覆盖冷启动。
+    //
+    // 判断切成功只认屏幕上那个 `[data-conversation-session]` 标记，不看钩子的返回值：
+    // 钩子可能是旧版（内部直接读 ctx.uiWorkspace，调用即抛），也可能根本不返回值，
+    // 两者的行为都不代表页面真的换了会话。屏幕标记是唯一可信的事实。
     format!(
         r#";(function(){{
   var id = {quoted}, left = 20;
   // 抽屉里「当前这条」的高亮靠它：壳打开会话走的是 eval，地址栏不会出现 ?session=，
   // 只按 location.search 判断就永远高亮不到任何一条。
   window.__pocketCurrentSession = id;
-  function tryOpen() {{
+  function opened() {{
+    var el = document.querySelector('[data-conversation-session]');
+    return !!el && el.getAttribute('data-conversation-session') === id;
+  }}
+  function trigger() {{
     var hook = window.__dshPocketOpenSession;
-    if (typeof hook === 'function') {{ try {{ hook(id); return true; }} catch (e) {{}} }}
+    if (typeof hook === 'function') {{ try {{ hook(id); }} catch (e) {{}} }}
+    if (opened()) return;
     var el = document.querySelector('[data-session-id="' + id.replace(/"/g, '\\"') + '"]');
-    if (el && typeof el.click === 'function') {{ el.click(); return true; }}
-    return false;
+    if (el && typeof el.click === 'function') el.click();
   }}
   (function tick() {{
-    if (tryOpen() || --left <= 0) {{
-      // 过渡层按 dsh-pocket-pending 藏住了首页：钩子已点开会话，或重试耗尽，
-      // 都该揭盖。普通导航没有这段脚本时揭开函数不存在，直接跳过。
+    if (opened()) {{
+      // 过渡层按 dsh-pocket-pending 藏住了首页：会话已切过去，可以揭盖了。
+      if (typeof window.__dshPocketReveal === 'function') {{
+        try {{ window.__dshPocketReveal(); }} catch (e) {{}}
+      }}
+      return;
+    }}
+    trigger();
+    if (--left <= 0) {{
+      // 重试耗尽：钩子与列表都没点开。原地注入这条路走不通时也不能把用户
+      // 钉在过渡层上，先揭盖，让他自己点一下。
       if (typeof window.__dshPocketReveal === 'function') {{
         try {{ window.__dshPocketReveal(); }} catch (e) {{}}
       }}
@@ -1540,6 +1597,30 @@ pub(crate) fn open_session_inner(
             let _ = view.eval(&open_session_js(session_id));
             activate_view(app, shared, &label)?;
             return Ok(());
+        }
+    }
+
+    // 手机端只有一个 webview。它已经停在这台电脑上时，再导航一次就是整页重载：
+    // 白屏、会话列表重拉、没发出去的草稿被冲掉。所以先看当前页在不在同一来源上，
+    // 在就直接同源注入——和桌面端「切到已有页面」是同一个意思。
+    #[cfg(mobile)]
+    {
+        let on_this_server = {
+            let st = shared.lock().unwrap();
+            st.servers
+                .iter()
+                .find(|s| s.id == id)
+                .map(|server| mobile_page_on_server(app, server))
+                .unwrap_or(false)
+        };
+        if on_this_server {
+            if let Some(view) = app
+                .get_webview_window("main")
+                .or_else(|| app.webview_windows().values().next().cloned())
+            {
+                let _ = view.eval(&open_session_js(session_id));
+                return Ok(());
+            }
         }
     }
 

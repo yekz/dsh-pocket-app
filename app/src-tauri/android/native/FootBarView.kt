@@ -26,6 +26,9 @@ class FootBarView(activity: Activity, private val shell: NativeShell) : FrameLay
   private val agentLabel: TextView
   private val divider: View
 
+  /** 底栏那颗横竖屏键的图标。要按当前方向换形状，所以要留住引用。 */
+  private val orientGlyph: Glyphs.Orient
+
   private var insetBottom = -1
 
   init {
@@ -56,6 +59,13 @@ class FootBarView(activity: Activity, private val shell: NativeShell) : FrameLay
       Gear(activity, Glyphs.Panel(activity, p.muted, right = true, sizeDp = 15f), "右侧栏") {
         shell.toggleRightbar()
       },
+      LinearLayout.LayoutParams(dp(HIT_DP), dp(HIT_DP)),
+    )
+    // 横竖屏切换：0.3.85 的 ORIENT_JS 把这颗插在右侧栏键右边，这里就是那个位置。
+    // 它换的是 Activity 的方向 + 桌面 UA + ?dsh-layout=，三样都由 MainActivity 负责。
+    orientGlyph = Glyphs.Orient(activity, p.muted, 15f).apply { setLandscape(shell.isLandscape()) }
+    right.addView(
+      Gear(activity, orientGlyph, "切换横竖屏") { shell.setLandscape(!shell.isLandscape()) },
       LinearLayout.LayoutParams(dp(HIT_DP), dp(HIT_DP)),
     )
 
@@ -126,6 +136,8 @@ class FootBarView(activity: Activity, private val shell: NativeShell) : FrameLay
     applyColors(right, p)
     todoLabel.setTextColor(p.faint)
     agentLabel.setTextColor(p.faint)
+    // 方向可能在别处被改（设置页的「屏幕方向」），每次重绘都对一次形状。
+    orientGlyph.setLandscape(shell.isLandscape())
   }
 
   /**
@@ -191,6 +203,7 @@ class FootBarView(activity: Activity, private val shell: NativeShell) : FrameLay
       when (glyph) {
         is Glyphs.Menu -> glyph.setColor(normal)
         is Glyphs.Panel -> glyph.setColor(normal)
+        is Glyphs.Orient -> glyph.setColor(normal)
         else -> Unit
       }
       // 按下态用 selector 会多一个 drawable 文件；这里用状态列表的最小等价物：
@@ -219,6 +232,7 @@ class FootBarView(activity: Activity, private val shell: NativeShell) : FrameLay
       when (glyph) {
         is Glyphs.Menu -> glyph.setColor(color)
         is Glyphs.Panel -> glyph.setColor(color)
+        is Glyphs.Orient -> glyph.setColor(color)
         else -> Unit
       }
     }

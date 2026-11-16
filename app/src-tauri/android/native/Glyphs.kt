@@ -3,11 +3,13 @@ package com.yekz.dshpocket.native
 import android.content.Context
 import android.graphics.Canvas
 import android.graphics.Color
+import android.graphics.Matrix
 import android.graphics.Paint
 import android.graphics.Path
 import android.graphics.RectF
 import android.util.TypedValue
 import android.view.View
+import androidx.core.graphics.PathParser
 
 /**
  * 自绘图标。
@@ -105,6 +107,10 @@ object Glyphs {
   /**
    * 平台标记：苹果剪影 / Windows 四格 / 其余一个描边方框。
    *
+   * 形状直接用 0.3.85 那两条 mask path（`REMOTE_FACADE_CSS` 里 `.av.mac` / `.av.win`
+   * 的 `mask-image`，24×24 viewBox），一个字不改地交给 [PathParser] 解析——手抄成
+   * 贝塞尔曲线时肩宽和四格的缝宽对不齐，20dp 上看就是两套图标。
+   *
    * [kind] 是 `mac`、`win`、`linux`、`unknown`。切机器时要能换形，所以画笔是 var：
    * 构造时按 unknown 建的是描边笔，切到 win 必须换成填充笔，否则 20dp 下糊成一块。
    */
@@ -115,7 +121,10 @@ object Glyphs {
     private var kind: String = kind
     private var stroke = strokePaint(color, size.toFloat(), 1.5f)
     private var fill = fillPaint(color)
-    private val path = Path()
+    private val macPath = PathParser.createPathFromPathData(MAC_PATH)
+    private val winPath = PathParser.createPathFromPathData(WIN_PATH)
+    private val matrix = Matrix()
+    private val box = RectF()
 
     fun setKind(next: String) {
       if (next == kind) return
@@ -136,49 +145,30 @@ object Glyphs {
     override fun onDraw(canvas: Canvas) {
       val s = scaleFor(size.toFloat())
       when (kind) {
-        "mac" -> drawApple(canvas, s)
-        "win" -> drawWindows(canvas, s)
+        "mac" -> draw(macPath, canvas)
+        "win" -> draw(winPath, canvas)
         else -> drawBox(canvas, s)
       }
     }
 
-    /** 苹果：一个圆润的果身 + 一片斜叶。用两段 close 的 path 比硬拼贝塞尔稳。 */
-    private fun drawApple(canvas: Canvas, s: Float) {
-      path.reset()
-      // 果身：上沿中间收一点，左右各一个肩，底部收圆。
-      path.moveTo(12f * s, 7.4f * s)
-      path.cubicTo(10.2f * s, 5.6f * s, 6.4f * s, 6.2f * s, 5.6f * s, 10.2f * s)
-      path.cubicTo(4.9f * s, 13.9f * s, 7.4f * s, 18.6f * s, 9.6f * s, 18.6f * s)
-      path.cubicTo(10.8f * s, 18.6f * s, 11.2f * s, 18f * s, 12f * s, 18f * s)
-      path.cubicTo(12.8f * s, 18f * s, 13.2f * s, 18.6f * s, 14.4f * s, 18.6f * s)
-      path.cubicTo(16.6f * s, 18.6f * s, 19.1f * s, 13.9f * s, 18.4f * s, 10.2f * s)
-      path.cubicTo(17.6f * s, 6.2f * s, 13.8f * s, 5.6f * s, 12f * s, 7.4f * s)
-      path.close()
-      canvas.drawPath(path, fill)
-      // 叶子
-      path.reset()
-      path.moveTo(12.2f * s, 6.6f * s)
-      path.cubicTo(12.6f * s, 4.4f * s, 14.4f * s, 3.4f * s, 16f * s, 3.2f * s)
-      path.cubicTo(16f * s, 5.2f * s, 14.4f * s, 6.6f * s, 12.2f * s, 6.6f * s)
-      path.close()
-      canvas.drawPath(path, fill)
-    }
-
-    /** Windows：四格，中间留一条缝。0.3.85 用同一条 mask path。 */
-    private fun drawWindows(canvas: Canvas, s: Float) {
-      val gap = 1.1f * s
-      val left = 4f * s
-      val right = 20f * s
-      val top = 4.6f * s
-      val bottom = 19.4f * s
-      val midX = (left + right) / 2f
-      val midY = (top + bottom) / 2f
-      val w = midX - left - gap
-      val h = midY - top - gap
-      canvas.drawRect(left, top, left + w, top + h, fill)
-      canvas.drawRect(midX + gap, top, right, top + h, fill)
-      canvas.drawRect(left, midY + gap, left + w, bottom, fill)
-      canvas.drawRect(midX + gap, midY + gap, right, bottom, fill)
+    /**
+     * 把 24×24 的 path 等比铺满边长。
+     *
+     * 苹果那条 path 的实际范围是 `y 0..21.6`、`x 4.9..19.1`，Windows 是 `x 0..24`、
+     * `y 0..24`。统一按 24 的框缩放会让苹果偏小偏上，所以按 path 的 bounds 求一个
+     * 等比缩放 + 居中偏移——和网页端 `mask-size:contain` 的观感一致。
+     */
+    private fun draw(path: Path, canvas: Canvas) {
+      val b = RectF()
+      path.computeBounds(b, true)
+      if (b.isEmpty) return
+      val k = minOf(size / b.width(), size / b.height())
+      matrix.reset()
+      matrix.postScale(k, k)
+      matrix.postTranslate(-b.left * k + (size - b.width() * k) / 2f, -b.top * k + (size - b.height() * k) / 2f)
+      val scaled = Path()
+      path.transform(matrix, scaled)
+      canvas.drawPath(scaled, fill)
     }
 
     /** linux / unknown：一个描边方框。方框比果身矮一截、视觉重量才对得上。 */
@@ -191,7 +181,22 @@ object Glyphs {
       canvas.drawRoundRect(box, radius, radius, stroke)
     }
 
-    private val box = RectF()
+    private companion object {
+      /** 与 0.3.85 的 `.av.mac` mask 逐字一致。 */
+      const val MAC_PATH =
+        "M12.152 6.896c-.948 0-2.415-1.078-3.96-1.04-2.04.027-3.91 1.183-4.961 3.014" +
+          "-2.117 3.675-.546 9.103 1.519 12.09 1.013 1.454 2.208 3.09 3.792 3.039" +
+          "1.52-.065 2.09-.987 3.935-.987 1.831 0 2.35.987 3.96.948 1.637-.026 2.676-1.48 " +
+          "3.676-2.948 1.156-1.688 1.636-3.325 1.662-3.415-.039-.013-3.182-1.221-3.22-4.857" +
+          "-.026-3.04 2.48-4.494 2.597-4.559-1.429-2.09-3.623-2.324-4.39-2.376-2-.156-3.675 " +
+          "1.09-4.61 1.09zM15.53 3.83c.843-1.012 1.4-2.427 1.245-3.83-1.207.052-2.662.805" +
+          "-3.532 1.818-.78.896-1.454 2.338-1.273 3.714 1.338.104 2.715-.688 3.559-1.701"
+
+      /** 与 0.3.85 的 `.av.win` mask 逐字一致。 */
+      const val WIN_PATH =
+        "M0 3.449L9.75 2.1v9.451H0m10.949-9.602L24 0v11.4H10.949M0 12.6h9.75v9.451L0 20.699" +
+          "M10.949 12.6H24V24l-12.9-1.801"
+    }
   }
 
   /** 圆箭头：刷新。0.3.85 的抽屉底栏用它。 */
@@ -224,6 +229,58 @@ object Glyphs {
     }
 
     private val path = Path()
+  }
+
+  /**
+   * 横竖屏切换：一台手机 + 一道旋转箭头，手机朝哪个方向躺由 [landscape] 决定。
+   *
+   * 与 0.3.85 的 `ORIENT_JS` 里那颗按钮同一形状（`<rect rx=2>` + 两段弧箭头），
+   * 竖屏画成竖着的手机、横屏画成躺倒的——用户看图标就知道「点下去会变成哪样」，
+   * 比一个固定的旋转箭头好认。
+   */
+  class Orient(context: Context, color: Int, sizeDp: Float = 15f, weightDp: Float = 1.7f) :
+    View(context) {
+
+    private val size = dp(context, sizeDp)
+    private val paint = strokePaint(color, size.toFloat(), weightDp)
+    private var landscape = false
+
+    // 弧 + 箭头两条 path 直接照抄 0.3.85 的 ORIENT_JS，坐标是 24 的 viewBox。
+    private val arc = PathParser.createPathFromPathData("M17 3.5A8 8 0 0 1 20.5 7")
+    private val head = PathParser.createPathFromPathData("M20.5 3.5v3.5H17")
+
+    /** 当前是不是横屏。只为换形状重画，不参与点击。 */
+    fun setLandscape(next: Boolean) {
+      if (next == landscape) return
+      landscape = next
+      invalidate()
+    }
+
+    fun isLandscape(): Boolean = landscape
+
+    fun setColor(next: Int) {
+      paint.color = next
+      invalidate()
+    }
+
+    override fun onMeasure(widthMeasureSpec: Int, heightMeasureSpec: Int) {
+      setMeasuredDimension(size, size)
+    }
+
+    override fun onDraw(canvas: Canvas) {
+      val s = scaleFor(size.toFloat())
+      val body = RectF()
+      // 横屏把手机躺倒、竖屏立起来：点之前就能看出结果朝向。
+      if (landscape) body.set(2f * s, 7f * s, 22f * s, 17f * s)
+      else body.set(7f * s, 2f * s, 17f * s, 22f * s)
+      canvas.drawRoundRect(body, 2f * s, 2f * s, paint)
+
+      canvas.save()
+      canvas.scale(s, s)
+      canvas.drawPath(arc, paint)
+      canvas.drawPath(head, paint)
+      canvas.restore()
+    }
   }
 
   /** 两根滑杆：设置。比齿轮更像 0.3.85 那颗，也比齿轮少一半路径。 */

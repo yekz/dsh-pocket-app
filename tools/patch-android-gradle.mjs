@@ -626,7 +626,9 @@ class MainActivity : TauriActivity() {
     val base = if (q >= 0) noHash.substring(0, q) else noHash
     val query = if (q >= 0) noHash.substring(q + 1) else ""
     val kept = query.split('&').filter { it.isNotEmpty() && !it.startsWith("dsh-layout=") }
-    val merged = (kept + "dsh-layout=" + layout).joinToString("&")
+    // 括号不能省：kept 是 List，kept + "dsh-layout=" + layout 会先把 "dsh-layout=" 当成
+    // 一个元素、再把 layout 当成另一个元素追加，拼出 ?dsh-layout=&desktop 这种两段参数。
+    val merged = (kept + ("dsh-layout=" + layout)).joinToString("&")
     return base + "?" + merged + hash
   }
 

@@ -50,8 +50,8 @@ class TopBarView(activity: Activity, private val shell: NativeShell) : FrameLayo
     meta = LinearLayout(activity).apply {
       orientation = LinearLayout.VERTICAL
       gravity = Gravity.CENTER_VERTICAL or Gravity.END
-      addView(lanRow, LinearLayout.LayoutParams(ViewGroup.LayoutParams.WRAP_CONTENT, ViewGroup.LayoutParams.WRAP_CONTENT))
-      addView(wanRow, LinearLayout.LayoutParams(ViewGroup.LayoutParams.WRAP_CONTENT, ViewGroup.LayoutParams.WRAP_CONTENT))
+      addView(lanRow, LinearLayout.LayoutParams(ViewGroup.LayoutParams.MATCH_PARENT, ViewGroup.LayoutParams.WRAP_CONTENT))
+      addView(wanRow, LinearLayout.LayoutParams(ViewGroup.LayoutParams.MATCH_PARENT, ViewGroup.LayoutParams.WRAP_CONTENT))
     }
 
     val row = LinearLayout(activity).apply {
@@ -142,10 +142,12 @@ class TopBarView(activity: Activity, private val shell: NativeShell) : FrameLayo
   private fun dp(value: Float): Int = Theme.dp(context, value)
 
   /**
-   * 一行线路读数：`● 内   39ms`。
+   * 一行线路读数：`● 内          39ms`。
    *
-   * 圆点 5dp、与标签 3dp、标签与数值 6dp，数值右对齐成两列——两个数字末尾对齐，
-   * 一眼能比出内外网差多少。离线写 `—` 而不是 0ms，「没测到」不能冒充「0 毫秒」。
+   * 标签靠左、数值靠右，两端撑满整列（0.3.85 的 `.meta` 是两列 grid，`justify-content:end`
+   * 加 `justify-self:end` 的数值列）——这样「内 39ms」和「公 173ms」的数字末尾对齐，
+   * 一眼能比出内外网差多少；标签也跟着左对齐成一条竖线。离线写 `—` 而不是 0ms，
+   * 「没测到」不能冒充「0 毫秒」。
    */
   private class LaneRow(context: android.content.Context, label: String, private val lan: Boolean) :
     LinearLayout(context) {
@@ -166,10 +168,11 @@ class TopBarView(activity: Activity, private val shell: NativeShell) : FrameLayo
       value = Theme.text(context, 9.5f, p.faint, Theme.Face.MONO).apply {
         text = "—"
         maxLines = 1
-        gravity = Gravity.END
+        gravity = Gravity.END or Gravity.CENTER_VERTICAL
       }
-      addView(dot, LayoutParams(dp(context, 5f), dp(context, 5f)).apply { rightMargin = dp(context, 3f) })
-      addView(key, LayoutParams(LayoutParams.WRAP_CONTENT, LayoutParams.WRAP_CONTENT).apply { rightMargin = dp(context, 6f) })
+      addView(dot, LayoutParams(dp(context, 5f), LayoutParams.WRAP_CONTENT).apply { rightMargin = dp(context, 3f) })
+      // 标签吃掉剩余宽度，数值贴右——这就是 space-between 的等价写法。
+      addView(key, LayoutParams(0, LayoutParams.WRAP_CONTENT, 1f))
       addView(value, LayoutParams(LayoutParams.WRAP_CONTENT, LayoutParams.WRAP_CONTENT))
     }
 

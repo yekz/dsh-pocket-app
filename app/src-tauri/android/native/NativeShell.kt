@@ -360,6 +360,9 @@ class NativeShell(
 
   /** 顶栏标题与内/公两行一起重画。所有 render 调用点都走这里，别各写一份参数。 */
   private fun renderTopBar() {
+    // 横屏整屏都给页面用：0.3.85 在横屏把 #__pocket_top 整个 display:none 掉，
+    // 因为那时正文已经是电脑版布局，机器名与延时没有位置也不该抢高度。
+    topBar?.visibility = if (isLandscape()) View.GONE else View.VISIBLE
     topBar?.render(bootstrap, statuses, sessionTitle())
   }
 
@@ -597,6 +600,10 @@ class NativeShell(
       return
     }
     target.setLandscape(on)
+    // 切换方向时 MainActivity 会重载页面（换 UA + dsh-layout），本机这层要跟着重画：
+    // 底栏图标换成对应朝向，顶栏在横屏没有位置（见 renderTopBar）。
+    footBar?.render()
+    renderTopBar()
     settings?.render()
   }
 

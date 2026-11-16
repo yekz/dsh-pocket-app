@@ -198,7 +198,6 @@ class DrawerView(activity: Activity, private val shell: NativeShell) : FrameLayo
       val key = ws.foldKey(server.id)
       val isFolded = folded.contains(key)
 
-      val caret = Glyphs.Caret(context, p.muted, 9f).apply { setExpanded(!isFolded) }
       val wsName = Theme.text(context, 12.5f, p.muted).apply {
         maxLines = 1
         ellipsize = TextUtils.TruncateAt.END
@@ -217,20 +216,20 @@ class DrawerView(activity: Activity, private val shell: NativeShell) : FrameLayo
       val wsRow = LinearLayout(context).apply {
         orientation = LinearLayout.HORIZONTAL
         gravity = Gravity.CENTER_VERTICAL
-        setPadding(dp(12f), dp(6f), dp(14f), dp(2f))
+        // 0.3.85 的 `.pd-g .pd-ws{padding-left:20px}`：工作区行靠 20dp 缩进跟机器行分档，
+        // 不再靠箭头图标分档。点整行仍然折叠/展开，只是没有视觉标记。
+        setPadding(dp(20f), dp(6f), dp(14f), dp(2f))
         isClickable = true
         isFocusable = true
       }
-      wsRow.addView(caret, LinearLayout.LayoutParams(dp(18f), dp(18f)).apply { rightMargin = dp(2f) })
       wsRow.addView(wsName, LinearLayout.LayoutParams(0, ViewGroup.LayoutParams.WRAP_CONTENT, 1f))
       wsRow.addView(count, LinearLayout.LayoutParams(ViewGroup.LayoutParams.WRAP_CONTENT, ViewGroup.LayoutParams.WRAP_CONTENT))
       wsRow.contentDescription = foldLabel(wsName.text.toString(), isFolded)
       wsRow.setOnClickListener {
-        // 只切子容器的可见性与箭头，不重建列表：重建会卡一下，还会把滚动位置弹回顶部。
+        // 只切子容器的可见性，不重建列表：重建会卡一下，还会把滚动位置弹回顶部。
         val nowFolded = !folded.contains(key)
         if (nowFolded) folded.add(key) else folded.remove(key)
         body.visibility = if (nowFolded) View.GONE else View.VISIBLE
-        caret.setExpanded(!nowFolded)
         wsRow.contentDescription = foldLabel(wsName.text.toString(), nowFolded)
         saveFolded()
       }
@@ -305,13 +304,21 @@ class DrawerView(activity: Activity, private val shell: NativeShell) : FrameLayo
       orientation = LinearLayout.HORIZONTAL
       gravity = Gravity.CENTER_VERTICAL
     }
-    val mark = Theme.text(context, 10f, p.clayDeep, Theme.Face.MONO).apply {
-      text = brandLetter(model)
-      gravity = Gravity.CENTER
-      includeFontPadding = false
-      setBackgroundDrawable(Theme.rounded(p.current, dp(3f).toFloat()))
+    // 品牌图形来自 app/src/brand-marks.json（claude-style 那份数据的同一个源），
+    // 由 tools/android-brand-marks.mjs 在打包时生成成 BrandMarks.kt。认不出的品牌退回
+    // 首字母方块——留个空位比画错一个别家的 logo 好。
+    val mark = BrandMark(context, model.brand.ifEmpty { model.model }, p.ink, 12f)
+    if (mark.hasMark()) {
+      row.addView(mark, LinearLayout.LayoutParams(dp(12f), dp(12f)).apply { rightMargin = dp(5f) })
+    } else {
+      val letter = Theme.text(context, 10f, p.clayDeep, Theme.Face.MONO).apply {
+        text = brandLetter(model)
+        gravity = Gravity.CENTER
+        includeFontPadding = false
+        setBackgroundDrawable(Theme.rounded(p.current, dp(3f).toFloat()))
+      }
+      row.addView(letter, LinearLayout.LayoutParams(dp(12f), dp(12f)).apply { rightMargin = dp(5f) })
     }
-    row.addView(mark, LinearLayout.LayoutParams(dp(12f), dp(12f)).apply { rightMargin = dp(5f) })
     val name = Theme.text(context, 10.5f, p.faint, Theme.Face.MONO).apply {
       text = shortModel(model.model)
       maxLines = 1
