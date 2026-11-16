@@ -220,7 +220,7 @@ fn dispatch_inner(method: &str, params: &str) -> String {
         Method::OpenExternal if field(params, "url").is_empty() => {
             return json!({ "error": "url 不能为空" }).to_string();
         }
-        Method::NotifySet if field(params, "id").is_empty() => {
+        Method::NotifySet | Method::NotifySetKind if field(params, "id").is_empty() => {
             return json!({ "error": "id 不能为空" }).to_string();
         }
         Method::OpenSession
