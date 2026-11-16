@@ -8,6 +8,7 @@ import android.graphics.Paint
 import android.graphics.RadialGradient
 import android.graphics.Shader
 import android.text.TextUtils
+import android.util.TypedValue
 import android.view.Gravity
 import android.view.MotionEvent
 import android.view.VelocityTracker
@@ -64,12 +65,18 @@ class DrawerView(activity: Activity, private val shell: NativeShell) : FrameLayo
   private var version: TextView? = null
 
   /** 「进行中」行右侧的已进行时间：每秒重写一次文本，不重画整棵树。 */
-  private val activeTicks = ArrayList<Pair<TextView, SessionRow>>()
+  /**
+   * 每秒要重算的一格时间：值是起点时刻。
+   *
+   * 行尾那格从「最后一次提问」算，树上那几格从「那个子代理自己开始跑」算——
+   * 两种起点，同一个算式，所以这里只存起点，不存会话。
+   */
+  private val activeTicks = ArrayList<Pair<TextView, Long>>()
   private val ticker = object : Runnable {
     override fun run() {
       if (activeTicks.isEmpty()) return
       val now = System.currentTimeMillis()
-      activeTicks.forEach { (view, session) -> view.text = elapsedOf(session, now) }
+      activeTicks.forEach { (view, startAt) -> view.text = elapsedSince(startAt, now) }
       postDelayed(this, TICK_MS)
     }
   }
@@ -379,14 +386,13 @@ class DrawerView(activity: Activity, private val shell: NativeShell) : FrameLayo
     footLine?.visibility = View.GONE
     // 全部列出来，不截断：截到三条时剩下的只能靠「还有 N 条」猜，猜不到是哪件。
     listed.forEach { (serverId, platform, session) ->
-      val tall = (session.tasks?.total ?: 0) > 0
       activeList.addView(
         activeRow(serverId, platform, session, p),
-        match().apply { height = dp(if (tall) ACTIVE_TASK_DP else ACTIVE_DP) },
+        match().apply { height = dp(activeHeight(session)) },
       )
     }
     // 条目多到吃掉列表时，这一列自己滚；否则按内容撑高。
-    val rowsPx = listed.sumOf { if ((it.third.tasks?.total ?: 0) > 0) dp(ACTIVE_TASK_DP) else dp(ACTIVE_DP) }
+    val rowsPx = listed.sumOf { dp(activeHeight(it.third)) }
     val capPx = (resources.displayMetrics.heightPixels * ACTIVE_CAP_RATIO).toInt()
     (activeScroll.layoutParams as LinearLayout.LayoutParams).height =
       if (rowsPx > capPx) capPx else ViewGroup.LayoutParams.WRAP_CONTENT
@@ -402,8 +408,14 @@ class DrawerView(activity: Activity, private val shell: NativeShell) : FrameLayo
    * 是唯一能当起点的时刻——它就是你按下回车的那一刻。取不到就退回 `updatedAt`，
    * 再取不到写空串（宁可少一行信息，也别写出「已进行 56 年」）。
    */
-  private fun elapsedOf(session: SessionRow, now: Long): String {
-    val start = if (session.promptAt > 0) session.promptAt else session.updatedAt
+  private fun elapsedOf(session: SessionRow, now: Long): String = elapsedSince(startOf(session), now)
+
+  /** 这一行的计时起点：提问时刻优先，没有就退回最后更新时间。 */
+  private fun startOf(session: SessionRow): Long =
+    if (session.promptAt > 0) session.promptAt else session.updatedAt
+
+  /** 起点 → `m:ss`（过一小时写 `h:mm:ss`）。起点取不到或还没到，写空串。 */
+  private fun elapsedSince(start: Long, now: Long): String {
     if (start <= 0 || now <= start) return ""
     val total = (now - start) / 1000
     val h = total / 3600
@@ -446,26 +458,45 @@ class DrawerView(activity: Activity, private val shell: NativeShell) : FrameLayo
     row.addView(label, LinearLayout.LayoutParams(0, ViewGroup.LayoutParams.WRAP_CONTENT, 1f))
 
     // 模型只画品牌图标、不写名字：这一行右侧还要放已进行时间，两样都写会把标题挤到只剩省略号。
-    if (session.model.model.isNotEmpty() || session.model.brand.isNotEmpty()) {
+    // 有子代理徽标时品牌图标让位：行尾同时塞徽标、任务计数、时钟时标题只剩四五字，
+    // 而品牌是装饰信息、徽标是状态信息——该让的是前者。
+    val hasAgents = (session.agents?.total ?: 0) > 0
+    if (!hasAgents && (session.model.model.isNotEmpty() || session.model.brand.isNotEmpty())) {
       row.addView(modelMark(session.model, p), LinearLayout.LayoutParams(dp(12f), dp(12f)).apply {
         leftMargin = dp(10f)
         rightMargin = dp(10f)
       })
     }
 
+    // 子代理：一共几个、现在几个在干活。徽标排在任务计数左边，两枚图标同一套笔画，
+    // 读起来是「任务 2/5 · 子代理 1/5」一句话。没有子代理的会话这里什么都不加。
+    session.agents?.takeIf { it.total > 0 }?.let { agents ->
+      row.addView(agentBadge(agents, p), wrap().apply { rightMargin = dp(8f) })
+    }
+
     // 任务进度：完成的件数 / 总件数。进度条已经画出形状，这个数字给的是准确值，
     // 两条信息不重复——格数多到看不出差一件时，只有数字说得清。
     session.tasks?.takeIf { it.total > 0 }?.let { tasks ->
-      val count = Theme.text(
-        context,
-        10.5f,
-        if (tasks.completed > 0) SegmentBar.DONE_COLOR else p.faint,
-        Theme.Face.MONO,
-      ).apply {
-        text = "${tasks.completed}/${tasks.total}"
-        includeFontPadding = false
+      // 数字前的图标不是装饰：两枚计数挨在一起时，只有图标能立刻分开「哪两个是任务、
+      // 哪两个是子代理」。颜色跟着数字走，完成过几件就转绿。
+      val badge = LinearLayout(context).apply {
+        orientation = LinearLayout.HORIZONTAL
+        gravity = Gravity.CENTER_VERTICAL
       }
-      row.addView(count, wrap().apply { rightMargin = dp(8f) })
+      // 数字用 lan 而不是 SegmentBar.DONE_COLOR：那颗绿压在浅色纸上只有 2.02:1，
+      // 当色块够用、当文字读不清。进度条的格块仍用 DONE_COLOR，形状一个像素不动。
+      val tone = if (tasks.completed > 0) p.lan else p.muted
+      badge.addView(
+        Glyphs.TaskList(context, tone, COUNT_ICON_DP),
+        LinearLayout.LayoutParams(dp(COUNT_ICON_DP), dp(COUNT_ICON_DP)).apply { rightMargin = dp(3f) },
+      )
+      badge.addView(
+        Theme.text(context, 10.5f, tone, Theme.Face.MONO).apply {
+          text = "${tasks.completed}/${tasks.total}"
+          includeFontPadding = false
+        },
+      )
+      row.addView(badge, wrap().apply { rightMargin = dp(8f) })
     }
 
     // 已进行时间：等宽数字，每行右侧一条直线；由 ticker 每秒刷新文本。
@@ -475,16 +506,67 @@ class DrawerView(activity: Activity, private val shell: NativeShell) : FrameLayo
       includeFontPadding = false
     }
     row.addView(clock, wrap())
-    activeTicks.add(clock to session)
+    activeTicks.add(clock to startOf(session))
 
     row.contentDescription = label.text.toString()
     row.setOnClickListener {
       shell.closeDrawer()
       shell.openSession(serverId, session.id)
     }
-    val tasks = session.tasks
-    if (tasks == null || tasks.total <= 0) return row
-    return withProgress(row, tasks, p)
+    return withExtras(row, session, p)
+  }
+
+  /** 徽标：人形图标 + `在跑/总数`。有人干活时用 lan，全闲下来就灰掉。 */
+  private fun agentBadge(agents: AgentProgress, p: Theme.Palette): View {
+    val tone = if (agents.working > 0) p.lan else p.muted
+    return LinearLayout(context).apply {
+      orientation = LinearLayout.HORIZONTAL
+      gravity = Gravity.CENTER_VERTICAL
+      contentDescription = "子代理 ${agents.working}/${agents.total}"
+      // 这一颗不是按钮，只是把行尾那串数字念清楚。
+      importantForAccessibility = IMPORTANT_FOR_ACCESSIBILITY_YES
+      addView(
+        Glyphs.Team(context, tone, COUNT_ICON_DP),
+        LinearLayout.LayoutParams(dp(COUNT_ICON_DP), dp(COUNT_ICON_DP)).apply { rightMargin = dp(3f) },
+      )
+      addView(
+        Theme.text(context, 10.5f, tone, Theme.Face.MONO).apply {
+          text = "${agents.working}/${agents.total}"
+          includeFontPadding = false
+        },
+      )
+    }
+  }
+
+  /**
+   * 这一行该多高：标题按下 28dp 起算，有进度条加一层，有树再加几层。
+   *
+   * 高度必须在这里算一次、由 [renderActive] 原样设给行，别让容器自己 wrap——
+   * 抽屉的滚动区域按累加的行高定高，两处各算一遍迟早差出几像素。
+   */
+  private fun activeHeight(session: SessionRow): Float {
+    var height = ACTIVE_DP
+    if ((session.tasks?.total ?: 0) > 0) height += ACTIVE_TASK_DP - ACTIVE_DP
+    height += treeHeightOf(session)
+    return height
+  }
+
+  /** 树上要画几行：在跑的最多 [AGENT_TREE_MAX] 条，剩下的人折成一行「还有 N 个已结束」…… */
+  private fun treeRowsOf(session: SessionRow): Pair<List<AgentRow>, Int> {
+    val agents = session.agents ?: return emptyList<AgentRow>() to 0
+    if (agents.total <= 0) return emptyList<AgentRow>() to 0
+    val listed = agents.rows.take(AGENT_TREE_MAX)
+    // 没在跑的那些（跑完了的）不占树上的位置，只在末尾报个数：
+    // 树是「现在谁在干」的答案，不是整份子代理账单。
+    val finished = agents.total - listed.size
+    return listed to maxOf(finished, 0)
+  }
+
+  private fun treeHeightOf(session: SessionRow): Float {
+    val (rows, finished) = treeRowsOf(session)
+    if (rows.isEmpty()) return 0f
+    val lines = rows.size + if (finished > 0) 1 else 0
+    return ACTIVE_TREE_GAP_DP + lines * ACTIVE_TREE_DP
   }
 
   /**
@@ -494,10 +576,14 @@ class DrawerView(activity: Activity, private val shell: NativeShell) : FrameLayo
    * 条左边与标题对齐（12 内边距 + 12 图标 + 10 间距 = 34dp），右边与行内边距对齐：
    * 这样它读起来是标题的下一行，而不是横跨整块牌面的一条装饰线。
    */
-  private fun withProgress(line: View, tasks: TaskProgress, p: Theme.Palette): View {
+  private fun withExtras(line: View, session: SessionRow, p: Theme.Palette): View {
+    val tasks = session.tasks?.takeIf { it.total > 0 }
+    val (rows, finished) = treeRowsOf(session)
+    // 没有进度条也没有树：把标题行原样交给调用方，多包一层容器白多一次测量。
+    if (tasks == null && rows.isEmpty()) return line
     val col = LinearLayout(context).apply {
       orientation = LinearLayout.VERTICAL
-      // 进度条那一层也在点击区里：块高了之后，点在条上没反应会很像坏掉。
+      // 进度条与树也在点击区里：块高了之后，点在条上没反应会很像坏掉。
       // 动作只有一份，转发给标题行，不复制第二处 openSession。
       isClickable = true
       isFocusable = true
@@ -505,21 +591,98 @@ class DrawerView(activity: Activity, private val shell: NativeShell) : FrameLayo
       setOnClickListener { line.performClick() }
     }
     col.addView(line, LinearLayout.LayoutParams(ViewGroup.LayoutParams.MATCH_PARENT, dp(ACTIVE_DP)))
-    val bar = SegmentBar(context).apply {
-      colors(SegmentBar.DONE_COLOR, p.clay, p.lineStrong)
-      setCounts(tasks.total, tasks.completed, tasks.inProgress)
-      // 画出来的进度对读屏没有意义，数字已经在行尾念过一遍了。
-      importantForAccessibility = IMPORTANT_FOR_ACCESSIBILITY_NO
+    if (tasks != null) {
+      val bar = SegmentBar(context).apply {
+        colors(SegmentBar.DONE_COLOR, p.clay, p.lineStrong)
+        setCounts(tasks.total, tasks.completed, tasks.inProgress)
+        // 画出来的进度对读屏没有意义，数字已经在行尾念过一遍了。
+        importantForAccessibility = IMPORTANT_FOR_ACCESSIBILITY_NO
+      }
+      col.addView(
+        bar,
+        LinearLayout.LayoutParams(ViewGroup.LayoutParams.MATCH_PARENT, dp(ACTIVE_BAR_DP)).apply {
+          leftMargin = dp(TREE_INDENT_DP)
+          rightMargin = dp(14f)
+          topMargin = dp(2f)
+        },
+      )
     }
-    col.addView(
-      bar,
-      LinearLayout.LayoutParams(ViewGroup.LayoutParams.MATCH_PARENT, dp(ACTIVE_BAR_DP)).apply {
-        leftMargin = dp(34f)
-        rightMargin = dp(14f)
-        topMargin = dp(2f)
-      },
-    )
+    if (rows.isNotEmpty()) {
+      var gap = dp(ACTIVE_TREE_GAP_DP)
+      col.addView(View(context), LinearLayout.LayoutParams(ViewGroup.LayoutParams.MATCH_PARENT, gap))
+      rows.forEachIndexed { index, agent ->
+        val last = index == rows.size - 1 && finished <= 0
+        col.addView(
+          treeRow(agent.label, agent.startAt, last, p),
+          LinearLayout.LayoutParams(ViewGroup.LayoutParams.MATCH_PARENT, dp(ACTIVE_TREE_DP)),
+        )
+      }
+      if (finished > 0) {
+        col.addView(
+          treeMoreRow(finished, p),
+          LinearLayout.LayoutParams(ViewGroup.LayoutParams.MATCH_PARENT, dp(ACTIVE_TREE_DP)),
+        )
+      }
+    }
     return col
+  }
+
+  /**
+   * 树上的一行：主干竖线 + 肘形拐角 + 名字 + 已经干了多久。
+   *
+   * 竖线走在 34dp（和标题左沿同一条线），横段走 10dp 接到名字；
+   * 最后一行只画上半段，树才有个收口而不是一直垂到屏幕外。
+   */
+  private fun treeRow(label: String, startAt: Long, last: Boolean, p: Theme.Palette): View {
+    val row = LinearLayout(context).apply {
+      orientation = LinearLayout.HORIZONTAL
+      gravity = Gravity.CENTER_VERTICAL
+    }
+    row.addView(
+      TreeElbow(context, p.lineStrong, last, dp(TREE_INDENT_DP), dp(10f)),
+      LinearLayout.LayoutParams(dp(TREE_INDENT_DP + 10f), ViewGroup.LayoutParams.MATCH_PARENT),
+    )
+    row.addView(
+      Glyphs.Pulse(context, p.lan, 5f, true),
+      LinearLayout.LayoutParams(dp(5f), dp(5f)).apply { rightMargin = dp(7f) },
+    )
+    row.addView(
+      Theme.text(context, 11.5f, p.ink2).apply {
+        text = label
+        maxLines = 1
+        ellipsize = TextUtils.TruncateAt.END
+      },
+      LinearLayout.LayoutParams(0, ViewGroup.LayoutParams.WRAP_CONTENT, 1f),
+    )
+    // 从它自己开始的那一刻算，不是从父会话提问算：树上每一行说的是「这个人干了多久」。
+    if (startAt > 0) {
+      val clock = Theme.text(context, 10.5f, p.muted, Theme.Face.MONO).apply {
+        text = elapsedSince(startAt, System.currentTimeMillis())
+        includeFontPadding = false
+        gravity = Gravity.END
+      }
+      row.addView(clock, wrap().apply { rightMargin = dp(14f) })
+      activeTicks.add(clock to startAt)
+    }
+    row.contentDescription = label
+    return row
+  }
+
+  /** 树的收口：还有几个子代理已经跑完了，不占树上每一行。 */
+  private fun treeMoreRow(finished: Int, p: Theme.Palette): View {
+    val row = LinearLayout(context).apply {
+      orientation = LinearLayout.HORIZONTAL
+      gravity = Gravity.CENTER_VERTICAL
+    }
+    row.addView(
+      TreeElbow(context, p.lineStrong, true, dp(TREE_INDENT_DP), dp(10f)),
+      LinearLayout.LayoutParams(dp(TREE_INDENT_DP + 10f), ViewGroup.LayoutParams.MATCH_PARENT),
+    )
+    row.addView(
+      Theme.text(context, 11.5f, p.muted).apply { text = "还有 $finished 个已结束" },
+      LinearLayout.LayoutParams(0, ViewGroup.LayoutParams.WRAP_CONTENT, 1f),
+    )
+    return row
   }
 
   /**
@@ -1112,6 +1275,16 @@ class DrawerView(activity: Activity, private val shell: NativeShell) : FrameLayo
     const val ACTIVE_TASK_DP = 38f
     /** 分格进度条的条高。 */
     const val ACTIVE_BAR_DP = 3f
+    /** 树上每一行的高度（名字 11.5sp 放得下）。 */
+    const val ACTIVE_TREE_DP = 20f
+    /** 标题行与树之间的空隙：紧一点才读得出「这几行属于上面那条会话」。 */
+    const val ACTIVE_TREE_GAP_DP = 2f
+    /** 树的左沿：与标题左边界同一条线（12 内边距 + 12 图标 + 10 间距）。 */
+    const val TREE_INDENT_DP = 34f
+    /** 树上最多画几个在跑的；再多就把这一列吃掉。 */
+    const val AGENT_TREE_MAX = 3
+    /** 计数徽标前那枚图标的边长：和行尾 12dp 的平台/模型图标同一档，略小一圈不抢戏。 */
+    const val COUNT_ICON_DP = 11f
     /** 抽屉底栏高度：与 0.3.85 的 `.pd-foot` 40px 对齐。 */
     const val FOOT_DP = 40f
     const val HIT_DP = 38f
@@ -1131,5 +1304,38 @@ class DrawerView(activity: Activity, private val shell: NativeShell) : FrameLayo
     const val ACTIVE_GAP_DP = 10f
     /** 这一列最多占屏高的多少：再多就自己滚，别把下面的会话列表挤没。 */
     const val ACTIVE_CAP_RATIO = 0.45f
+  }
+}
+
+/**
+ * 树上的一段连线：主干竖线 + 到名字那一段的肘形横线。
+ *
+ * 竖线走在 [trunkX]（与标题左沿同一条线），横线从那里走到 `trunkX + elbowLen`，
+ * 交点在该行中线。最后一行只画上半段竖线，树才有收口。
+ *
+ * 线宽固定 1dp：树是背景结构，不该和文字抢注意力。
+ */
+private class TreeElbow(
+  context: Context,
+  color: Int,
+  private val last: Boolean,
+  private val trunkX: Int,
+  private val elbowLen: Int,
+) : View(context) {
+
+  private val paint = Paint(Paint.ANTI_ALIAS_FLAG).apply {
+    this.color = color
+    strokeWidth = TypedValue.applyDimension(
+      TypedValue.COMPLEX_UNIT_DIP,
+      1f,
+      context.resources.displayMetrics,
+    )
+  }
+
+  override fun onDraw(canvas: Canvas) {
+    val x = trunkX.toFloat()
+    val mid = height / 2f
+    canvas.drawLine(x, 0f, x, if (last) mid else height.toFloat(), paint)
+    canvas.drawLine(x, mid, x + elbowLen, mid, paint)
   }
 }

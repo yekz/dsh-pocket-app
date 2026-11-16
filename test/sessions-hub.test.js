@@ -150,3 +150,24 @@ test('宿主取数抛错时降级为空列表，不把端点打挂', async () =>
   const body = JSON.parse(res.body);
   assert.deepEqual(body.workspaces, []);
 });
+
+// 子代理明细跟着会话行一起下发：壳解析 `agents` 才知道那一行下面要不要画树。
+test('快照里带子代理明细：没读到时是 null，读到就原样下发', async () => {
+  const hub = createSessionsHub({
+    now: () => NOW,
+    listSummaries: async () => [summary('s1'), summary('s2')],
+    listWorkspaces: () => [{ id: 'w1', title: 'Alpha', path: '/work/alpha', status: 'ok' }],
+    listTasks: async () => ({ s1: { total: 2, completed: 1, inProgress: 1, pending: 0 } }),
+    listAgents: async () => ({ s1: { total: 3, working: 1, rows: [{ id: 'c1', label: '画设计稿', startAt: 5 }] } }),
+    archivedIds: () => [],
+    pinnedIds: () => [],
+  });
+  const res = fakeRes();
+  await hub.handleRequest(fakeReq(SESSIONS_PATH), res);
+  const body = JSON.parse(res.body);
+  const rows = body.workspaces.flatMap((w) => w.sessions);
+  const s1 = rows.find((r) => r.id === 's1');
+  const s2 = rows.find((r) => r.id === 's2');
+  assert.deepEqual(s1.agents, { total: 3, working: 1, rows: [{ id: 'c1', label: '画设计稿', startAt: 5 }] });
+  assert.equal(s2.agents, null, '没有明细就是 null，壳据此不画树');
+});

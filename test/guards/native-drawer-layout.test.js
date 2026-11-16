@@ -126,17 +126,53 @@ test('进行中行有任务清单时摞一条分格进度条，行高多出那�
     drawer.includes('const val ACTIVE_TASK_DP = 38f') && drawer.includes('const val ACTIVE_BAR_DP = 3f'),
     '有清单的行 38dp：28dp 标题行 + 一层进度条',
   );
-  assert.ok(drawer.includes('return withProgress(row, tasks, p)'), '有清单才摞进度条');
+  assert.ok(drawer.includes('return withExtras(row, session, p)'), '有清单或有子代理才多包一层');
   assert.ok(
-    drawer.includes('leftMargin = dp(34f)'),
-    '进度条左边与标题对齐（12 内边距 + 12 图标 + 10 间距 = 34dp）',
+    drawer.includes('const val TREE_INDENT_DP = 34f'),
+    '树的左沿与标题对齐（12 内边距 + 12 图标 + 10 间距 = 34dp）',
   );
   assert.ok(
-    drawer.includes('if (tall) ACTIVE_TASK_DP else ACTIVE_DP'),
-    '没有清单的行仍是 28dp，不要为所有行都留一条空轨',
+    drawer.includes('leftMargin = dp(TREE_INDENT_DP)'),
+    '进度条走同一根左边线，两种块不该差出半格',
+  );
+  assert.ok(
+    drawer.includes('height = dp(activeHeight(session))'),
+    '行高按「标题 + 进度条 + 树」一次算清，容器不许自己 wrap',
+  );
+  assert.ok(
+    drawer.includes('if (tasks == null && rows.isEmpty()) return line'),
+    '两样都没有的行仍是 28dp，不要为所有行都多包一层容器',
   );
   assert.ok(
     drawer.includes('SegmentBar(context)'),
     '抽屉要复用同一个 SegmentBar，不另画一套',
+  );
+});
+
+test('进行中行接子代理：徽标在前，树只列在跑的', () => {
+  const drawer = read(`${NATIVE_DIR}/DrawerView.kt`);
+  const models = read(`${NATIVE_DIR}/Models.kt`);
+  const glyphs = read(`${NATIVE_DIR}/Glyphs.kt`);
+  // 数据面：插件下发 agents{total,working,rows}，壳解析成 SessionRow.agents。
+  assert.ok(models.includes('data class AgentProgress('), '会话行要带子代理明细');
+  assert.ok(models.includes('val agents: AgentProgress? = null'), '没有子代理就是 null，整行不动');
+  // 徽标 = 人形图标 + `在跑/总数`，位置在任务计数左边。
+  assert.ok(glyphs.includes('class Team('), '徽标前要有那枚人形图标');
+  assert.ok(glyphs.includes('class TaskList('), '任务计数前也要一枚图标，两枚成对');
+  assert.ok(drawer.includes('text = "${agents.working}/${agents.total}"'), '徽标写的是在跑/总数');
+  assert.ok(
+    drawer.indexOf('agentBadge(agents, p)') < drawer.indexOf('Glyphs.TaskList(context, tone'),
+    '子代理徽标排在任务计数左边',
+  );
+  // 树：缩进、每行高度、最多几行、收口那一行。
+  assert.ok(drawer.includes('const val ACTIVE_TREE_DP = 20f'), '树行 20dp');
+  assert.ok(drawer.includes('const val AGENT_TREE_MAX = 3'), '树上最多 3 行');
+  assert.ok(drawer.includes('还有 $finished 个已结束'), '跑完的折成一行，不占树上位置');
+  assert.ok(drawer.includes('private class TreeElbow('), '连线是自绘的肘形，不是字符图');
+  assert.ok(drawer.includes('elapsedSince(startAt'), '树上每行按它自己的开始时刻计时');
+  // 颜色：浅色下 DONE_COLOR 当文字只有 2.02:1，计数改用 lan。
+  assert.ok(
+    drawer.includes('val tone = if (tasks.completed > 0) p.lan else p.muted'),
+    '计数文字用 lan，进度条格块仍用 DONE_COLOR',
   );
 });

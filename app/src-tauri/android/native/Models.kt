@@ -48,6 +48,30 @@ data class TaskProgress(
   val pending: Int = 0,
 )
 
+/**
+ * 一个正在干活的子代理。
+ *
+ * `label` 是宿主给子会话起的标题（干的是什么），取不到时退回 id；
+ * `startAt` 是它开始的那一刻，抽屉用它在树上写「已经干了多久」。
+ */
+data class AgentRow(
+  val id: String = "",
+  val label: String = "",
+  val startAt: Long = 0L,
+)
+
+/**
+ * 一条会话的子代理：一共几个、现在几个在干活、干活的都是谁。
+ *
+ * 与 [TaskProgress] 同一个来源（`subagentCatalog` 投影 + agents 服务的运行态），
+ * 只是底栏只要两个数、抽屉要的是明细。没有子代理的会话这一项是 null。
+ */
+data class AgentProgress(
+  val total: Int = 0,
+  val working: Int = 0,
+  val rows: List<AgentRow> = emptyList(),
+)
+
 data class SessionRow(
   val id: String = "",
   val title: String = "",
@@ -63,6 +87,8 @@ data class SessionRow(
   val model: ModelTag = ModelTag(),
   /** 任务清单计数；null 表示这条会话没有清单（或这次没给它读）。 */
   val tasks: TaskProgress? = null,
+  /** 子代理；null 表示这条会话没有子代理（或这次没给它读）。 */
+  val agents: AgentProgress? = null,
 )
 
 /**
@@ -264,6 +290,23 @@ object SessionParser {
     return out
   }
 
+  /** 树上的行：顺序由插件给（开始得早的在前），壳不再排一次。 */
+  private fun parseAgentRows(arr: JSONArray?): List<AgentRow> {
+    if (arr == null) return emptyList()
+    val out = ArrayList<AgentRow>(arr.length())
+    for (i in 0 until arr.length()) {
+      val o = arr.optJSONObject(i) ?: continue
+      out.add(
+        AgentRow(
+          id = Json.str(o, "id"),
+          label = Json.str(o, "label"),
+          startAt = Json.long(o, "startAt"),
+        ),
+      )
+    }
+    return out
+  }
+
   private fun parseSessionsRows(arr: JSONArray?): List<SessionRow> {
     if (arr == null) return emptyList()
     val out = ArrayList<SessionRow>(arr.length())
@@ -271,6 +314,7 @@ object SessionParser {
       val o = arr.optJSONObject(i) ?: continue
       val m = Json.obj(o, "model")
       val t = Json.obj(o, "tasks")
+      val ag = Json.obj(o, "agents")
       out.add(
         SessionRow(
           id = Json.str(o, "id"),
@@ -281,6 +325,13 @@ object SessionParser {
           promptAt = Json.long(o, "promptAt"),
           waiting = Json.str(o, "waiting"),
           model = ModelTag(model = Json.str(m, "model"), brand = Json.str(m, "brand")),
+          agents = ag?.let {
+            AgentProgress(
+              total = it.optInt("total", 0),
+              working = it.optInt("working", 0),
+              rows = parseAgentRows(Json.arr(it, "rows")),
+            )
+          },
           tasks = t?.let {
             TaskProgress(
               total = it.optInt("total", 0),

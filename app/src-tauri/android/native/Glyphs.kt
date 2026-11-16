@@ -502,6 +502,83 @@ object Glyphs {
     }
   }
 
+  /**
+   * 两个人：抽屉「进行中」行尾那颗子代理徽标。
+   *
+   * 几何是常见的 users 图标（viewBox 24、`stroke-width 1.8`）：一个整人 + 一个
+   * 只露半边的跟随者。线条与 [Orient]、[Refresh] 同一套画法——path 先用 Matrix
+   * 缩到像素坐标，描边宽度只乘一次，12dp 下不会糊成一块。
+   */
+  class Team(context: Context, color: Int, sizeDp: Float = 12f, weightDp: Float = 1.8f) :
+    View(context) {
+
+    private val size = dp(context, sizeDp)
+    private val paint = strokePaint(color, size.toFloat(), weightDp)
+    private val toPx = Matrix().apply {
+      val k = size.toFloat() / 24f
+      setScale(k, k)
+    }
+    private val head = scaledPath("M16 21v-2a4 4 0 0 0-4-4H6a4 4 0 0 0-4 4v2")
+    private val face = scaledPath("M9 3a4 4 0 1 1 0 8 4 4 0 0 1 0-8Z")
+    private val follower = scaledPath("M22 21v-2a4 4 0 0 0-3-3.87")
+    private val followerHead = scaledPath("M16 3.13a4 4 0 0 1 0 7.75")
+
+    private fun scaledPath(d: String): Path =
+      Path().also { PathParser.createPathFromPathData(d)?.transform(toPx, it) }
+
+    fun setColor(next: Int) {
+      paint.color = next
+      invalidate()
+    }
+
+    override fun onMeasure(widthMeasureSpec: Int, heightMeasureSpec: Int) {
+      setMeasuredDimension(size, size)
+    }
+
+    override fun onDraw(canvas: Canvas) {
+      canvas.drawPath(head, paint)
+      canvas.drawPath(face, paint)
+      canvas.drawPath(follower, paint)
+      canvas.drawPath(followerHead, paint)
+    }
+  }
+
+  /**
+   * 清单方块加一道勾：任务计数前那枚图标。
+   *
+   * 与 [Team] 成对出现（任务在左、子代理在右），所以线宽、viewBox、描边风格一致，
+   * 两枚图标在一条水平线上看起来是同一套笔画。
+   */
+  class TaskList(context: Context, color: Int, sizeDp: Float = 12f, weightDp: Float = 1.8f) :
+    View(context) {
+
+    private val size = dp(context, sizeDp)
+    private val paint = strokePaint(color, size.toFloat(), weightDp)
+    private val toPx = Matrix().apply {
+      val k = size.toFloat() / 24f
+      setScale(k, k)
+    }
+    private val box = scaledPath("M21 11.5V19a2 2 0 0 1-2 2H5a2 2 0 0 1-2-2V5a2 2 0 0 1 2-2h11")
+    private val check = scaledPath("M8.5 11.5l3 3L22 4")
+
+    private fun scaledPath(d: String): Path =
+      Path().also { PathParser.createPathFromPathData(d)?.transform(toPx, it) }
+
+    fun setColor(next: Int) {
+      paint.color = next
+      invalidate()
+    }
+
+    override fun onMeasure(widthMeasureSpec: Int, heightMeasureSpec: Int) {
+      setMeasuredDimension(size, size)
+    }
+
+    override fun onDraw(canvas: Canvas) {
+      canvas.drawPath(box, paint)
+      canvas.drawPath(check, paint)
+    }
+  }
+
   private fun dp(context: Context, value: Float): Int =
     TypedValue.applyDimension(TypedValue.COMPLEX_UNIT_DIP, value, context.resources.displayMetrics).toInt()
 

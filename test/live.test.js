@@ -5,7 +5,7 @@
 import test from 'node:test';
 import assert from 'node:assert/strict';
 
-import { createLiveHub, emptyLive, summarizeLive, LIVE_PATH } from '../lib/live.mjs';
+import { createLiveHub, emptyLive, summarizeAgents, summarizeLive, LIVE_PATH } from '../lib/live.mjs';
 
 test('折叠：任务按状态计数，总数含认不出的状态', () => {
   const counts = summarizeLive({
@@ -132,3 +132,32 @@ function fakeRes() {
     end(chunk = '') { this.body = String(chunk); },
   };
 }
+
+// ---- 子代理明细（抽屉「进行中」行下面的树）----
+// 底栏只要两个数，抽屉要的是「谁在跑、叫他什么、跑了多久」。
+// 判据与底栏同一份投影与同一个 agents 服务，不可能两处各报一个数。
+
+test('明细：只列在跑的，按 startedAt 升序，叫不出名字的用 id', () => {
+  const out = summarizeAgents({
+    catalog: [
+      { id: 'a2', label: '复核交互', createdAt: 2_000 },
+      { id: 'a1', createdAt: 1_000 },
+      { id: 'a3', label: '已收工', createdAt: 500 },
+    ],
+    runningIds: ['a2', 'a1'],
+    now: 10_000,
+  });
+  assert.equal(out.total, 3);
+  assert.equal(out.working, 2);
+  assert.deepEqual(out.rows.map((r) => r.label), ['a1', '复核交互'], '在跑的按开始时间排，名字缺就退回 id');
+  assert.deepEqual(out.rows.map((r) => r.startAt), [1_000, 2_000]);
+});
+
+test('明细：读不到 catalog 时给空数组，不抛错', () => {
+  for (const input of [undefined, {}, { catalog: null }, { catalog: 'x' }]) {
+    const out = summarizeAgents(input);
+    assert.equal(out.total, 0);
+    assert.equal(out.working, 0);
+    assert.deepEqual(out.rows, []);
+  }
+});

@@ -182,3 +182,54 @@ test('单条会话读失败只丢它自己：一条坏了不能拖垮整列进�
   assert.equal(tasks['s-bad'], undefined);
   assert.deepEqual(tasks['s-ok'], { total: 1, completed: 1, inProgress: 0, pending: 0 });
 });
+
+// ---- 子代理明细：抽屉「进行中」行下面那棵树的数据 ----
+// 与任务进度同一份投影、同一次租约：两朵信息来自同一次 observeSession，
+// 各读一次会让抽屉每 30 秒重建索引时把每条会话翻两遍。
+
+test('子代理明细：只列在跑的，总数含跑完的', async () => {
+  const src = hostSessionsSource({
+    sessionQuery: {
+      observeSession: async () => ({
+        projections: {
+          values: {
+            subagentCatalog: [
+              { id: 'c1', label: '画设计稿', createdAt: 1_000 },
+              { id: 'c2', createdAt: 2_000 },
+              { id: 'c3', label: '已收工', createdAt: 500 },
+            ],
+          },
+        },
+      }),
+    },
+    agents: { get: (id) => ({ id, status: id === 'c3' ? 'idle' : 'running' }) },
+  });
+  const agents = await src.listAgents([{ sessionId: 's1', updatedAt: 1, running: true }]);
+  assert.equal(agents.s1.total, 3);
+  assert.equal(agents.s1.working, 2);
+  assert.deepEqual(agents.s1.rows.map((r) => r.label), ['画设计稿', 'c2']);
+});
+
+test('子代理明细：和任务进度共用同一次观察，不重复开租约', async () => {
+  let leases = 0;
+  const src = hostSessionsSource({
+    sessionQuery: {
+      observeSession: async () => {
+        leases += 1;
+        return {
+          projections: { values: { todos: [{ content: 'a', status: 'pending' }], subagentCatalog: [{ id: 'c1' }] } },
+        };
+      },
+    },
+    agents: { get: () => ({ status: 'running' }) },
+  });
+  const rows = [{ sessionId: 's1', updatedAt: 1, running: true }];
+  await src.listTasks(rows);
+  await src.listAgents(rows);
+  assert.equal(leases, 1, '两条读数出自同一次观察');
+});
+
+test('子代理明细：宿主没挂 sessionQuery 时退化成空对象', async () => {
+  const src = hostSessionsSource({});
+  assert.deepEqual(await src.listAgents([{ sessionId: 's1', updatedAt: 1, running: true }]), {});
+});
