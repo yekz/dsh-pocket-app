@@ -327,12 +327,16 @@ class MainActivity : TauriActivity() {
         val dx = ev.rawX - swipeStartX
         val dy = ev.rawY - swipeStartY
         if (!swipeTook) {
-          if (swipeInPanel || swipeLocked || ev.pointerCount > 1) return super.dispatchTouchEvent(ev)
+          if (swipeLocked || ev.pointerCount > 1) return super.dispatchTouchEvent(ev)
           val slop = SWIPE_SLOP_DP * resources.displayMetrics.density
           if (Math.abs(dx) <= slop || Math.abs(dx) <= Math.abs(dy) * 1.5f) {
             return super.dispatchTouchEvent(ev)
           }
           val side = s.panelSideFor(dx)
+          // 指头落在已经拉开的板上：只放行「把它推回去」这一个方向，其余交回面板
+          // （面板里要能上下滚、也能横向滚自己的内容）。整块面板一刀锁死的话，
+          // 用户从面板里往回滑就没有任何反应。
+          if (swipeInPanel && !s.panelPushesBack(side, dx)) return super.dispatchTouchEvent(ev)
           if (side == 0) return super.dispatchTouchEvent(ev)
           swipeSide = side
           swipeTook = true

@@ -1222,6 +1222,18 @@ class NativeShell(
     if (rightOpen) settleRight(dx <= 0f) else settleRight(-dx > limit)
   }
 
+  /**
+   * 落在已经拉开的板里时，这一手是不是在把它推回去。
+   *
+   * 只放行关闭方向：左板往左推、右板往右推。反方向（往正文里拖）交回面板，
+   * 免得从面板里一划就把另一块板拉出来。
+   */
+  fun panelPushesBack(side: Int, dx: Float): Boolean {
+    if (side < 0) return drawerOpen && dx < 0f
+    if (side > 0) return rightOpen && dx > 0f
+    return false
+  }
+
   /** 这一指是否落在某块板自己身上。落在板上就不该被当成画布手势接走。 */
   fun touchesPanel(x: Float, y: Float): Boolean {
     val loc = IntArray(2)

@@ -269,3 +269,26 @@ test('起手自愈：按面板真实位移对齐开合与露出量', () => {
   assert.ok(shell.includes('width - r.translationX'), '右面板露出量 = 宽度 - 位移');
   assert.ok(patch.includes('syncPanelVisibility()'), '起手要调它，否则残留在下一次也不会自愈');
 });
+
+test('落在已拉开的面板里，仍能把它推回去', () => {
+  const patch = readFileSync(join(root, 'tools', 'patch-android-gradle.mjs'), 'utf8');
+  const shell = read('NativeShell.kt');
+  // 现象：0.3.109 之后从面板内部往回滑没有任何反应——起手落在板上就整手交回给
+  // 面板（为了让它能滚），关闭方向也被一起挡掉了。
+  assert.ok(
+    patch.includes('s.panelPushesBack(side, dx)'),
+    '面板内的起手要按方向放行，不能整手锁死',
+  );
+  assert.ok(
+    shell.includes('fun panelPushesBack(side: Int, dx: Float): Boolean'),
+    '放行规则写在壳里，与 panelSideFor 同一处',
+  );
+  assert.ok(
+    shell.includes('if (side < 0) return drawerOpen && dx < 0f'),
+    '左板往左推才是关闭',
+  );
+  assert.ok(
+    shell.includes('if (side > 0) return rightOpen && dx > 0f'),
+    '右板往右推才是关闭',
+  );
+});

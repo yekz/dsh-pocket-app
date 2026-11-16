@@ -249,3 +249,16 @@ test('右侧栏四角是直角', () => {
     '网页版那份同理：面板是整块画布，圆角会在屏幕边缘切出缝',
   );
 });
+
+test('积分空态要能分辨「通路没通」和「没数据」', () => {
+  const facade = read('app/src-tauri/src/lib.rs');
+  const view = read(`${NATIVE_DIR}/RightDrawerView.kt`);
+  // 空白面板分不清是桥断了还是数据源没发布。页面推一个可辨认的标记，
+  // 原生按它写不同说明，真机上才有判据。
+  assert.ok(
+    facade.includes('nat.rightSet(\'{"nodata":true}\')'),
+    '没有 __DCC_CREDITS__ 时推 nodata 标记，不推空串',
+  );
+  assert.ok(view.includes('fun nodataNote()'), '原生要有对应的一段说明');
+  assert.ok(view.includes('optBoolean("nodata"'), '按标记分流');
+});

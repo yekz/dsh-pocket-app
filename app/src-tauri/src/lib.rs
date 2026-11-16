@@ -6169,9 +6169,11 @@ const REMOTE_FACADE_JS: &str = r#"
       // 真原生面板才是可见的那一份：整份快照推过去，页面这边一个节点都不碰。
       // 去重仍用 at|status 这套签名，所以「2 秒一拍」不会变成「2 秒推一次同样的东西」。
       if (!data || !data.totals) {
-        if (rSig === '') return;
-        rSig = '';
-        try { nat.rightSet(''); } catch (e) {}
+        // 推一个可辨认的空态标记，不要推空串：空白面板分不清「通路没通」和
+        // 「通路通了但没有数据」，真机上只能靠猜。原生侧按这个标记写说明。
+        if (rSig === 'nodata') return;
+        rSig = 'nodata';
+        try { nat.rightSet('{"nodata":true}'); } catch (e) {}
         return;
       }
       // 去重交给原生：它按「内容」比对，内容没变就只换时间、不重建列表。

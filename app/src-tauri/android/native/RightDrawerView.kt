@@ -116,6 +116,13 @@ class RightDrawerView(context: Context, private val shell: NativeShell) : FrameL
       null
     }
     val totals = data?.optJSONObject("totals")
+    if (data != null && data.optBoolean("nodata", false)) {
+      signature = ""
+      atText.text = ""
+      body.removeAllViews()
+      body.addView(nodataNote())
+      return
+    }
     if (data == null || totals == null) {
       signature = ""
       atText.text = ""
@@ -245,6 +252,12 @@ class RightDrawerView(context: Context, private val shell: NativeShell) : FrameL
   private fun note(text: String): View = Theme.text(context, 11f, p.faint, Theme.Face.SANS).apply {
     this.text = text
     setPadding(Theme.dp(context, 12f), Theme.dp(context, 2f), Theme.dp(context, 12f), Theme.dp(context, 6f))
+  }
+
+  /** 通路是通的，但页面里没有 `__DCC_CREDITS__`：说明缺的是数据源，不是桥。 */
+  private fun nodataNote(): View = Theme.text(context, 12f, p.muted, Theme.Face.SANS).apply {
+    text = "还没有读到积分数据。\n页面没有发布 __DCC_CREDITS__：dsh-connect-credits 没装、或还没渲染过。"
+    setPadding(Theme.dp(context, 12f), Theme.dp(context, 8f), Theme.dp(context, 12f), Theme.dp(context, 8f))
   }
 
   private fun emptyNote(): View = Theme.text(context, 12f, p.muted, Theme.Face.SANS).apply {
