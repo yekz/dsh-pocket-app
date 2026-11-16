@@ -135,9 +135,9 @@ class FootBarView(activity: Activity, private val shell: NativeShell) : FrameLay
   /**
    * 竖屏是一条吸底的横栏，横屏收成右侧一条竖轨。
    *
-   * 横屏下底部横栏会把本来就矮的可视高度再切掉 40dp，而右侧一条 56dp 的竖轨
-   * 只占宽度：横屏最不值钱的就是横向空间。0.3.85 横屏也是把底栏拆成左右两条
-   * 56px 竖轨（`--bar-rail`），这里合成右边一条。
+   * 横屏下底部横栏会把本来就矮的可视高度再切掉 40dp，而右侧一条细竖轨只占宽度：
+   * 横屏最不值钱的就是横向空间。0.3.85 横屏也是把底栏拆成左右两条 56 CSS px 的
+   * 竖轨（`--bar-rail`），这里合成右边一条；宽度换算见 `RAIL_DP` 的注释。
    */
   fun setLandscape(on: Boolean) {
     if (landscape == on) return
@@ -150,6 +150,8 @@ class FootBarView(activity: Activity, private val shell: NativeShell) : FrameLay
     if (landscape) {
       row.orientation = LinearLayout.VERTICAL
       row.gravity = Gravity.TOP or Gravity.CENTER_HORIZONTAL
+      // 关键:左右各 3dp + 26dp 的键 = 32dp,正好等于竖轨宽度。
+      // 早先 RAIL_DP 是 56 时这里写 3dp 无所谓,收窄到 32 之后多留 1dp 就会把键挤出去。
       row.setPadding(dp(3f), dp(10f), dp(3f), dp(12f))
       // 横屏是电脑版：工作区抽屉与 DSH 自带的左侧栏重复，收起来；
       // 竖轨只留「右侧栏」和「横竖屏」——后者必须留着，否则没法切回竖屏。
@@ -321,9 +323,18 @@ class FootBarView(activity: Activity, private val shell: NativeShell) : FrameLay
   companion object {
     const val BAR_DP = 40f
     const val HIT_DP = 38f
-    /** 横屏右侧竖轨的宽度，与 0.3.85 的 `--bar-rail:56px` 对齐。 */
-    const val RAIL_DP = 56f
-    private const val GEAR_LAND_DP = 44f
+    /**
+     * 横屏右侧竖轨的宽度。
+     *
+     * 0.3.85 的 `--bar-rail:56px` 是**页面里的 CSS px**，不是 dp：横屏时页面按
+     * `width=1280` 缩放，屏幕上 1 CSS px ≈ 0.48dp，56 CSS px 实际只有 27dp 左右。
+     * 早先这里照抄数字写成 56dp（336 物理像素），视觉上直接粗了一倍。
+     * 网页版那颗键只有 44 CSS px ≈ 21dp，手指够不着，所以竖轨比原版略宽一档取
+     * 32dp，换 26dp 的可点面积。
+     */
+    const val RAIL_DP = 32f
+    /** 竖轨上的键：26dp + 左右各 3dp 内边距 = 32dp，正好填满竖轨。 */
+    private const val GEAR_LAND_DP = 26f
     private const val PAD_H_DP = 8f
     private const val GAP_LEFT_DP = 6f
     private const val CAPSULE_GAP_DP = 9f
