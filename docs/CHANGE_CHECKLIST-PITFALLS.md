@@ -334,3 +334,15 @@
 - **根因**：① `app/vite.config.mjs:21` 强制要求 `VITE_UPDATE_URL`，而 `app/.env` 在仓库里不存在（被 .gitignore 排除），clone 后直接构建必失败；② 本机 `Administrator` 不在管理员组、Windows 开发者模式未开，Gradle 解压 AAR 时要建符号链接就被拒；③ Tauri 的 `BuildTask.kt:26` 用 `Command.create("npm", …)`，Windows 上只有 `npm.cmd`；④ AGP 9.3.1 + Gradle 9.6.1 的 `expandUniversalReleaseArtProfileWildcards` 要求 `app/src/main/baselineProfiles/baseline-prof.txt` 存在，即使没配 baselineProfile 也要。
 - **判据**：`cd app/src-tauri/gen/android && .\gradlew.bat assembleUniversalRelease -x rustBuild* --no-daemon` 打出 APK；产物 `app/src-tauri/gen/android/app/build/outputs/apk/universal/release/app-universal-release.apk` 的 `LastWriteTime` 晚于本次开始时间。
 - **姿势**：① `app/.env` 写 `VITE_UPDATE_URL=https://dsh-pocket.chonghuo.vip/update.json`（正式站确实有这个清单，见 `tools/deploy-server/nginx.conf` 的 `location = /update.json`）；② 用 `-x rustBuildArm64Release -x rustBuildUniversalRelease -x rustBuildArmRelease -x rustBuildX86Release -x rustBuildX86_64Release` 跳过调 npm 的 rust 任务，Rust 侧先单独 `cargo build --release --target aarch64-linux-android`；③ 手写一个空 `baseline-prof.txt`；④ 手工把 `app/dist/*` 拷进 `gen/android/app/src/main/assets`、把 `libdsh_pocket_app_lib.so` 拷进 `jniLibs/arm64-v8a/` 之后再跑 gradle。`gen/` 里这三样（assets、jniLibs、baselineProfiles）都是手工 stage 的，`preandroid`（`tools/patch-android-gradle.mjs` 重铺）会把它们冲掉，长期应写进那个脚本。
+
+### 4.10 工作区 `.git` 只剩 objects/refs 时，仓库是「可修」不是「没了」
+
+**现象**：`git status` 报 `fatal: not a git repository`，但 `.git/objects` 与 `.git/refs` 都在。
+
+**根因**：`.git` 顶层缺 `HEAD`、`config`、`index`。三者任一缺失，Git 就不认这个目录是仓库，报错看起来像整个仓库被删。
+
+**判据与姿势**：
+1. 先看 `.git` 顶层：只剩 `objects`、`refs`、`packed-refs`、`ORIG_HEAD` 就是这种情况，**对象库完好，别重新 clone**。
+2. 复制 `.git` 到临时目录，补一个 `HEAD`（`ref: refs/heads/main`）和最小 `config`（`[core]` + `[remote "origin"]`），就能读历史，确认 `refs/heads/main` 指向的提交仍在。
+3. 确认无误后回写真实目录：`HEAD`、`config`（origin/镜像两个 remote + `user.name`/`user.email`，缺身份会 `unable to auto-detect email address`），再 `git reset --quiet` 重建 `index`。`git status` 恢复成「只有真实改动」即修好。
+4. `tools/publish-update.json`、`~/.dsh/pocket-app.keystore` 这类被 `.gitignore` 的本地文件不会随仓库恢复，逐项重建。
