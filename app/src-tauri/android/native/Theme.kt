@@ -145,18 +145,24 @@ object Theme {
    * 颜色带 alpha 时不能直接用 GradientDrawable.setColor——那会把半透明色和纸色混在
    * 一起看不出来；这里保持原样，由父视图的底色透上来。
    */
-  fun rounded(fill: Int, radiusDp: Float = 0f, stroke: Int = Color.TRANSPARENT, strokeDp: Float = 0f): GradientDrawable {
+  fun rounded(fill: Int, radiusPx: Float = 0f, stroke: Int = Color.TRANSPARENT, strokeDp: Float = 0f): GradientDrawable {
     val d = GradientDrawable()
     d.shape = GradientDrawable.RECTANGLE
     d.setColor(fill)
-    d.cornerRadius = radiusDp
+    // radiusPx 是像素：调用方自己 dp()，这里不再换算。旧名字叫 radiusDp，容易误传 dp 值。
+    d.cornerRadius = radiusPx
     if (stroke != Color.TRANSPARENT && strokeDp > 0f) d.setStroke(strokeDp.toInt(), stroke)
     return d
   }
 
   /** 空心圆：空闲会话的状态点。0.3.85 用 border 画，不是实心点。 */
-  fun ring(context: Context, stroke: Int, strokeDp: Float = 1.6f, radiusDp: Float): GradientDrawable =
-    rounded(Color.TRANSPARENT, radiusDp, stroke, dp(context, strokeDp).toFloat())
+  fun ring(context: Context, stroke: Int, strokeDp: Float = 1.5f): GradientDrawable = GradientDrawable().apply {
+    // 用 OVAL，不用「圆角 = 半边长」的矩形：矩形那套一旦视图尺寸变了
+    // （12dp 槽 → 10dp 图标），半径就跟不上，圈会画成圆角方块。
+    shape = GradientDrawable.OVAL
+    setColor(Color.TRANSPARENT)
+    setStroke(dp(context, strokeDp).toInt(), stroke)
+  }
 
   /** 屏幕阅读器与自动化测试都靠这个找节点，别省。 */
   fun tag(view: View, name: String): View {

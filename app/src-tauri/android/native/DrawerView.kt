@@ -91,7 +91,7 @@ class DrawerView(activity: Activity, private val shell: NativeShell) : FrameLayo
     // 圆弧只在贴正文那一侧（右上 / 右下）：左侧贴屏幕边，圆了会露出底下的正文。
     // 同时给整块抽屉设同一份圆角背景并 clipToOutline，底部那行版本号与分隔线
     // 才不会在角上戳出去。
-    val shape = Theme.rounded(p.surface, DRAWER_RADIUS_DP).apply {
+    val shape = Theme.rounded(p.surface).apply {
       cornerRadii = floatArrayOf(
         0f, 0f,
         dp(DRAWER_RADIUS_DP).toFloat(), dp(DRAWER_RADIUS_DP).toFloat(),
@@ -142,6 +142,8 @@ class DrawerView(activity: Activity, private val shell: NativeShell) : FrameLayo
     // 「进行中」区固定在滚动区之下、版本行之上：不随列表滚走，
     // 正在跑的东西始终在视野里。它自己最多占三行，多了给个「还有 N 条」。
     activeBox.orientation = LinearLayout.VERTICAL
+    // 进行中区上下各留 3dp：三行钉在列表底与底栏线之间，贴太死读起来像被挤扁。
+    activeBox.setPadding(0, dp(3f), 0, dp(3f))
     activeBox.visibility = View.GONE
     // 顶上那条线把「进行中」和下面的会话列表分开。它挂在 activeBox 里面，
     // 所以整块隐藏时线也一起消失，不会留下一条悬空的横线。
@@ -307,7 +309,7 @@ class DrawerView(activity: Activity, private val shell: NativeShell) : FrameLayo
         },
       )
       for (session in sessions) {
-        body.addView(sessionRow(server.id, session, p), wrap().apply { height = dp(ROW_DP) })
+        body.addView(sessionRow(server.id, session, p), match().apply { height = dp(ROW_DP) })
       }
       group.addView(body, match())
       wsIndex++
@@ -352,7 +354,7 @@ class DrawerView(activity: Activity, private val shell: NativeShell) : FrameLayo
       activeList.addView(
         Theme.text(context, 11f, p.faint, Theme.Face.MONO).apply {
           text = "还有 $rest 条待处理"
-          setPadding(dp(34f), dp(3f), dp(14f), dp(5f))
+          setPadding(dp(34f), dp(5f), dp(14f), dp(6f))
         },
         match(),
       )
@@ -442,15 +444,25 @@ class DrawerView(activity: Activity, private val shell: NativeShell) : FrameLayo
    * 尺寸统一 12dp（圆点本身 8dp，问号占满 12dp），这样两处行首的图标
    * 在一条竖线上对齐，不会因为一种是圆点一种是字而错开。
    */
-  private fun stateIcon(session: SessionRow, p: Theme.Palette): View =
-    when (shell.stateOf(session)) {
-      SessionState.RUNNING -> Glyphs.Pulse(context, p.clay, 8f, true)
+  private fun stateIcon(session: SessionRow, p: Theme.Palette): View {
+    val state = shell.stateOf(session)
+    // 四种画法统一 10dp 外径（问号是字，占满 12dp 才不显小）：同一个位置上
+    // 谁都不该比谁大一圈。之前空心圈铺满 12dp 槽、实心点只有 8dp，
+    // 一列扫下去像是两种尺寸的图标混排。
+    val glyphSize = if (state == SessionState.ASK) 12f else 10f
+    val glyph: View = when (state) {
+      SessionState.RUNNING -> Glyphs.Pulse(context, p.clay, 10f, true)
       SessionState.ASK -> Glyphs.Ask(context, p.off, 12f)
-      SessionState.REVIEW -> Glyphs.Dot(context, p.blue, 8f)
+      SessionState.REVIEW -> Glyphs.Dot(context, p.blue, 10f)
       SessionState.IDLE -> View(context).apply {
-        setBackgroundDrawable(Theme.ring(context, p.muted, 1.6f, dp(4f).toFloat()))
+        setBackgroundDrawable(Theme.ring(context, p.muted, 1.5f))
       }
     }
+    // 外层仍是 12dp 槽，标题左边界靠它固定；视觉尺寸交给里面的 glyph。
+    val slot = FrameLayout(context)
+    slot.addView(glyph, FrameLayout.LayoutParams(dp(glyphSize), dp(glyphSize), Gravity.CENTER))
+    return slot
+  }
 
   /**
    * 把一台电脑整个加进列表，并在它**上面**补一条分割线（第一台不加）。
@@ -621,17 +633,17 @@ class DrawerView(activity: Activity, private val shell: NativeShell) : FrameLayo
   }
 
   /**
-   * 版本号的 `v` 与连接符 `-` 都不携带信息：`v4.1-flash` 读作 `4.1 flash`。
+   * 版本号、连接符、词间空格、`flash` 后缀都可以省：`v4.1-flash` 读作 `4.1f`。
    *
    * 这一列只有 10.5sp 等宽，每省一个字符就多留一点给真正的型号。
    * 只削「v 紧跟数字」的那一个 v：`vibe` 这种真以 v 开头的名字不能被削掉首字母。
    */
   private fun tidyModel(raw: String): String {
-    val text = raw.replace('-', ' ').replace(Regex("\\s+"), " ").trim()
+    var text = raw.replace("-", "").replace(Regex("\\s+"), "")
     if (text.length > 1 && (text[0] == 'v' || text[0] == 'V') && text[1].isDigit()) {
-      return text.substring(1)
+      text = text.substring(1)
     }
-    return text
+    return Regex("flash", RegexOption.IGNORE_CASE).replace(text, "f")
   }
 
   /** 机器行右侧那组线路读数：`● 内 17ms ● 公 125ms`，不通的那半段写 `—`。 */
@@ -975,7 +987,7 @@ class DrawerView(activity: Activity, private val shell: NativeShell) : FrameLayo
     const val HEAD_DP = 30f
     const val WS_ROW_DP = 24f
     const val ROW_DP = 30f
-    const val ACTIVE_DP = 28f
+    const val ACTIVE_DP = 32f
     /** 抽屉底栏高度：与 0.3.85 的 `.pd-foot` 40px 对齐。 */
     const val FOOT_DP = 40f
     const val HIT_DP = 38f

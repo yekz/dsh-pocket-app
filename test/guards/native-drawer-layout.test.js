@@ -49,8 +49,12 @@ test('行高由常量定死，内容撑不动行', () => {
     assert.ok(drawer.includes(`const val ${name}`), `抽屉要有 ${name}，行高不能靠内容撑`);
   }
   assert.ok(
-    drawer.includes('wrap().apply { height = dp(ROW_DP) }'),
+    drawer.includes('match().apply { height = dp(ROW_DP) }'),
     '会话行要显式给 height：带 emoji 的行不能比别的行高',
+  );
+  assert.ok(
+    !drawer.includes('sessionRow(server.id, session, p), wrap()'),
+    '会话行宽度必须撑满：wrap 宽度下标题的 weight 拿不到剩余空间，模型贴不到右缘',
   );
 });
 
@@ -58,8 +62,12 @@ test('模型名去掉版本 v 与连接符，右缘整块对齐', () => {
   const drawer = read(`${NATIVE_DIR}/DrawerView.kt`);
   assert.ok(drawer.includes('private fun tidyModel'), '模型名要有统一改写函数');
   assert.ok(
-    drawer.includes("raw.replace('-', ' ')"),
-    '连接符改空格：v4.1-flash 读作 4.1 flash',
+    drawer.includes('raw.replace("-", "")'),
+    '连接符与词间空格一起去掉：v4.1-flash 读作 4.1flash',
+  );
+  assert.ok(
+    drawer.includes('Regex("flash", RegexOption.IGNORE_CASE)') && drawer.includes('replace(text, "f")'),
+    'flash 缩成一个 f：4.1flash 读作 4.1f',
   );
   assert.ok(
     drawer.includes("text[0] == 'v' || text[0] == 'V'") && drawer.includes('text[1].isDigit()'),
