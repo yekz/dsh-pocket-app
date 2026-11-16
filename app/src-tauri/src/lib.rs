@@ -4877,7 +4877,18 @@ html{--pd-w:min(80vw,320px)}
    这层「点外面关」的透明命中层不能盖在正文上，否则点视窗就会把抽屉收掉。
    只有手机竖屏的推送式抽屉需要它；桌面端整层不显示。 */
 html[data-pocket-desktop="1"] #__pocket_mask{display:none!important}
-#__pocket_drawer{position:fixed;top:0;bottom:0;left:0;z-index:2147483647;width:var(--pd-w);display:flex;flex-direction:column;box-sizing:border-box;padding-top:env(safe-area-inset-top,0px);background:var(--bar-solid);border-right:1px solid var(--bar-line);border-radius:0 18px 18px 0;overflow:hidden;color:var(--bar-ink);transform:translateX(-100%);transition:transform .2s ease;font:13px/1.5 -apple-system,BlinkMacSystemFont,"Segoe UI",system-ui,sans-serif}
+#__pocket_drawer{position:fixed;top:0;bottom:0;left:0;z-index:2147483647;width:var(--pd-w);display:flex;flex-direction:column;box-sizing:border-box;padding-top:env(safe-area-inset-top,0px);background:var(--bar-solid);border-right:1px solid var(--bar-line);color:var(--bar-ink);transform:translateX(-100%);transition:transform .2s ease;font:13px/1.5 -apple-system,BlinkMacSystemFont,"Segoe UI",system-ui,sans-serif}
+/* 圆角属于中间那块 DSH 视窗，不属于抽屉。抽屉贴着屏幕左缘，直角才不会把屏幕
+   边缘切出一条缝；拉开后要圆的是视窗靠抽屉那一侧的左上 / 左下两个角。
+   做法是在抽屉右缘外侧挂两枚角楔（18px 方块抠掉贴视窗那侧的四分之一圆，
+   圆外那点面积涂成抽屉底色），它们随抽屉一起移动，于是视窗在圆内、
+   角楔在圆外，看上去就是视窗被切了角。
+   角楔贴在抽屉外面（right:-18px），所以抽屉那条规则不能有 overflow:hidden。 */
+#__pocket_drawer::before,#__pocket_drawer::after{content:'';position:absolute;right:-18px;width:18px;height:18px;display:none;pointer-events:none}
+html.pd-open #__pocket_drawer::before,html.pd-open #__pocket_drawer::after,
+html.pd-dock #__pocket_drawer::before,html.pd-dock #__pocket_drawer::after{display:block}
+#__pocket_drawer::before{top:0;background:radial-gradient(circle at 100% 100%,transparent 17.5px,var(--bar-solid) 18px)}
+#__pocket_drawer::after{bottom:0;background:radial-gradient(circle at 100% 0,transparent 17.5px,var(--bar-solid) 18px)}
 html.pd-open #__pocket_drawer{transform:none}
 /* 推送位移落在 body 的顶层子节点上（DSH 的页面骨架就是 body 下的那一个根）。 */
 body > *{transition:transform .2s ease}
@@ -7502,17 +7513,42 @@ mod tests {
         );
     }
 
-    /// 左侧会话抽屉改圆弧：贴正文的那一侧圆角，贴屏幕边的那一侧保持直角。
-    /// 只圆一侧是为了让「这一层是浮起来的」看得出来，同时不把屏幕边缘切出一条缝。
+    /// 圆角属于中间那块 DSH 视窗，不属于抽屉：抽屉拉开后视窗靠抽屉那一侧的
+    /// 上下两个角变圆，抽屉自己贴屏幕边保持直角。
+    ///
+    /// 0.3.98 把圆角画在抽屉上，结果圆角把抽屉自己咬掉一块、露出底下白页，
+    /// 看起来像「白页被切了个角」，方向正好反了。这里改用两枚角楔：正方形
+    /// 抠掉贴视窗那一侧的四分之一圆，挂在抽屉右缘外侧，拖动时跟着抽屉走。
     #[test]
-    fn facade_left_drawer_rounds_its_right_corners() {
+    fn facade_viewport_rounds_its_left_corners_not_the_drawer() {
         assert!(
             REMOTE_FACADE_CSS.contains("#__pocket_drawer{"),
-            "左侧抽屉那块规则还在才谈得上圆角"
+            "左侧抽屉那块规则还在，才谈得上「它自己保持直角」"
         );
         assert!(
-            REMOTE_FACADE_CSS.contains("border-radius:0 18px 18px 0"),
-            "左侧抽屉要圆右上 / 右下两个角，左边两个角贴屏幕边保持直角"
+            !REMOTE_FACADE_CSS.contains("border-radius:0 18px 18px 0"),
+            "抽屉贴屏幕左缘、保持直角；圆角要画在正文视窗上"
+        );
+        assert!(
+            REMOTE_FACADE_CSS.contains("radial-gradient(circle at 100% 100%,transparent 17.5px,var(--bar-solid) 18px)")
+                && REMOTE_FACADE_CSS.contains("radial-gradient(circle at 100% 0,transparent 17.5px,var(--bar-solid) 18px)"),
+            "视窗左上 / 左下两个圆角用角楔画：正方形抠掉四分之一圆，两个角楔的圆心分别在抽屉右缘的底端与顶端"
+        );
+        assert!(
+            REMOTE_FACADE_CSS.contains("html.pd-open #__pocket_drawer::after")
+                && REMOTE_FACADE_CSS.contains("html.pd-dock #__pocket_drawer::before"),
+            "角楔只在抽屉拉开 / 横屏停靠时露出来，收起时贴着屏幕左缘不能有米色残影"
+        );
+        // 抽屉自己不能再裁子元素：角楔贴在右缘外侧（right:-18px），
+        // 一旦规则里有 overflow:hidden 就会被切掉一半。
+        let drawer_rule = REMOTE_FACADE_CSS
+            .split("#__pocket_drawer{")
+            .nth(1)
+            .and_then(|rest| rest.split('}').next())
+            .unwrap_or_default();
+        assert!(
+            !drawer_rule.contains("overflow:hidden"),
+            "抽屉不能裁自己的子元素，否则右缘外侧那两枚角楔会被切掉"
         );
     }
 
