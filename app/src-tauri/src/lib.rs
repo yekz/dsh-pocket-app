@@ -1103,6 +1103,11 @@ fn session_entry_json(
         if let Some(notify) = host.get("notifyEnabled").and_then(|v| v.as_bool()) {
             entry["notify"] = serde_json::Value::Bool(notify);
         }
+        // 逐类型开关（ask/plan/approval/done/error）也随快照带给原生设置页回显。
+        // host.notifyKinds 是插件下发的 {kind: bool}，缺项由插件侧 notifyKinds() 补成全开。
+        if let Some(kinds) = host.get("notifyKinds").filter(|v| v.is_object()) {
+            entry["notifyKinds"] = kinds.clone();
+        }
     }
     if let Some(err) = error {
         entry["error"] = serde_json::Value::String(err);
@@ -1714,6 +1719,97 @@ pub(crate) fn notify_set_inner(
             for entry in list.iter_mut() {
                 if entry.get("id").and_then(|v| v.as_str()) == Some(id) {
                     entry["notify"] = serde_json::Value::Bool(enabled);
+                }
+            }
+        }
+        st.sessions_snapshot.clone()
+    };
+    let _ = app.emit("pocket://sessions", payload);
+    Ok(enabled)
+}
+
+/// 设置页「逐类型通知」开关：改的是**那台电脑插件**里的 notifyKinds[kind]。
+/// 与 notify_set 同一条 RPC 通道、同一份“.setEnabled”以外的 notify.setKind 端点；
+/// 复制一份转发逻辑会让原生页与网页设置页逐渐分叉，因此共用 sessions_candidates 等出口。
+#[tauri::command]
+fn notify_set_kind(
+    app: AppHandle,
+    state: tauri::State<Shared>,
+    id: String,
+    kind: String,
+    on: bool,
+) -> Result<bool, String> {
+    let shared = state.inner().clone();
+    notify_set_kind_inner(&app, &shared, &id, &kind, on)
+}
+
+/// `notify_set_kind` 的实体。JNI 桥（原生设置页）与 IPC 命令都转发到这里。
+pub(crate) fn notify_set_kind_inner(
+    app: &AppHandle,
+    shared: &Shared,
+    id: &str,
+    kind: &str,
+    on: bool,
+) -> Result<bool, String> {
+    let (server, status) = {
+        let st = shared.lock().unwrap();
+        let server = st
+            .servers
+            .iter()
+            .find(|s| s.id == id)
+            .cloned()
+            .ok_or_else(|| "电脑不存在".to_string())?;
+        (server, st.status.get(id).cloned())
+    };
+    let (channel, base, pin) = sessions_candidates(&server, status.as_ref())
+        .into_iter()
+        .next()
+        .ok_or_else(|| "这台电脑还没填地址或密码".to_string())?;
+    let line = if channel == "lan" { "内网" } else { "公网" };
+    let url = format!(
+        "{}/dsh-pocket/notify.setKind?token={}",
+        base.trim_end_matches('/'),
+        urlencode(pin.trim())
+    );
+    let body = serde_json::json!({
+        "rpcId": format!("pocket-app-{}", now_ms()),
+        "method": "notify.setKind",
+        "payload": { "kind": kind, "on": on },
+    });
+    let res = app_tagged(build_probe_agent(SESSIONS_TIMEOUT_MS)
+        .post(&url))
+        .set("content-type", "application/json")
+        .send_string(&body.to_string())
+        .map_err(|e| format!("{line}线路不通：{}", why_failed(&e, SESSIONS_TIMEOUT_MS)))?;
+    let code = res.status();
+    if code >= 400 {
+        return Err(format!("{line}线路回了 {code}"));
+    }
+    let text = res.into_string().map_err(|e| format!("读回包失败：{e}"))?;
+    let value: serde_json::Value =
+        serde_json::from_str(&text).map_err(|_| "回包不是合法 JSON".to_string())?;
+    let enabled = value
+        .get("value")
+        .and_then(|v| v.get("on"))
+        .and_then(|v| v.as_bool())
+        .unwrap_or(on);
+    // 缓存里同步一份，原生设置页不必等下一轮 10s 同步就能显示新状态。
+    let payload = {
+        let mut st = shared.lock().unwrap();
+        if let Some(list) = st
+            .sessions_snapshot
+            .get_mut("servers")
+            .and_then(|v| v.as_array_mut())
+        {
+            for entry in list.iter_mut() {
+                if entry.get("id").and_then(|v| v.as_str()) == Some(id) {
+                    let kinds = entry
+                        .as_object_mut()
+                        .and_then(|e| e.get_mut("notifyKinds"))
+                        .and_then(|v| v.as_object_mut());
+                    if let Some(kinds) = kinds {
+                        kinds.insert(kind.to_string(), serde_json::Value::Bool(enabled));
+                    }
                 }
             }
         }
@@ -6338,7 +6434,7 @@ pub fn run() {
             overview_resize,
             overview_close,
             probe_now,
-            sessions_refresh, notify_set,
+            sessions_refresh, notify_set, notify_set_kind,
             open_session,
             set_lan_capable,
             notify_network_changed,

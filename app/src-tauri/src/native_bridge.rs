@@ -73,6 +73,8 @@ pub enum Method {
     Live,
     /// 改「那台电脑插件」里的任务通知开关。参数 `{"id": "...", "on": true}`。
     NotifySet,
+    /// 改逐类型通知开关。参数 `{"id": "...", "kind": "ask", "on": true}`。
+    NotifySetKind,
     /// 手机现在有没有 Wi-Fi。参数 `{"capable": true}`。没有就别去试内网线，
     /// 每条内网线都要等满超时，抽屉会一直转圈。
     SetLanCapable,
@@ -90,6 +92,7 @@ pub fn route(method: &str) -> Option<Method> {
         "shell.checkUpdate" => Some(Method::CheckUpdate),
         "shell.live" => Some(Method::Live),
         "shell.notifySet" => Some(Method::NotifySet),
+        "shell.notifySetKind" => Some(Method::NotifySetKind),
         "shell.setLanCapable" => Some(Method::SetLanCapable),
         "shell.log" => Some(Method::Log),
         _ => None,
@@ -361,6 +364,18 @@ fn dispatch_inner(method: &str, params: &str) -> String {
                 Err(e) => json!({ "error": e }).to_string(),
             }
         }
+        Method::NotifySetKind => {
+            let id = field(params, "id");
+            let kind = field(params, "kind");
+            let on = serde_json::from_str::<Value>(params)
+                .ok()
+                .and_then(|v| v.get("on").and_then(|x| x.as_bool()))
+                .unwrap_or(false);
+            match crate::notify_set_kind_inner(&ctx.app, &ctx.shared, &id, &kind, on) {
+                Ok(enabled) => json!({ "on": enabled }).to_string(),
+                Err(e) => json!({ "error": e }).to_string(),
+            }
+        }
         Method::SetLanCapable => {
             // 手机切到蜂窝后还去试每条内网线的话，每台机器都要等满超时，
             // 抽屉里就是「正在读取会话…」一直不结束。这里把网络类型告诉后端。
@@ -538,12 +553,15 @@ mod tests {
         assert_eq!(route("shell.openExternal"), Some(Method::OpenExternal));
         assert_eq!(route("shell.checkUpdate"), Some(Method::CheckUpdate));
         assert_eq!(route("shell.notifySet"), Some(Method::NotifySet));
+        assert_eq!(route("shell.notifySetKind"), Some(Method::NotifySetKind));
     }
 
     #[test]
     fn notify_set_without_id_reports_the_reason() {
         // 空 id 会一路走到「这台电脑不存在」，报错指不到调用方；先拦在这里。
         let out = dispatch("shell.notifySet", "{}");
+        assert!(out.contains("id 不能为空"), "{out}");
+        let out = dispatch("shell.notifySetKind", "{}");
         assert!(out.contains("id 不能为空"), "{out}");
     }
 
@@ -574,6 +592,7 @@ mod tests {
             "shell.openExternal",
             "shell.checkUpdate",
             "shell.notifySet",
+            "shell.notifySetKind",
             "shell.live",
         ] {
             assert!(route(name).is_some(), "Kotlin 调了 {name}，Rust 这边没这条路由");
