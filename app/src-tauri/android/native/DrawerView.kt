@@ -518,7 +518,11 @@ class DrawerView(activity: Activity, private val shell: NativeShell) : FrameLayo
 
   /** 徽标：人形图标 + `在跑/总数`。有人干活时用 lan，全闲下来就灰掉。 */
   private fun agentBadge(agents: AgentProgress, p: Theme.Palette): View {
-    val tone = if (agents.working > 0) p.lan else p.muted
+    // 有人在跑时图标用陶土色、数字用墨色：绿（lan）已经归任务徽标表示「完成过几件」，
+    // 两枚徽标都用绿就分不清哪一个在说任务、哪一个在说人。陶土是壳里表示「正在活动」的那一色。
+    val running = agents.working > 0
+    val iconTone = if (running) p.clayText else p.muted
+    val textTone = if (running) p.ink2 else p.muted
     return LinearLayout(context).apply {
       orientation = LinearLayout.HORIZONTAL
       gravity = Gravity.CENTER_VERTICAL
@@ -526,11 +530,11 @@ class DrawerView(activity: Activity, private val shell: NativeShell) : FrameLayo
       // 这一颗不是按钮，只是把行尾那串数字念清楚。
       importantForAccessibility = IMPORTANT_FOR_ACCESSIBILITY_YES
       addView(
-        Glyphs.Team(context, tone, COUNT_ICON_DP),
+        Glyphs.Team(context, iconTone, COUNT_ICON_DP),
         LinearLayout.LayoutParams(dp(COUNT_ICON_DP), dp(COUNT_ICON_DP)).apply { rightMargin = dp(3f) },
       )
       addView(
-        Theme.text(context, 10.5f, tone, Theme.Face.MONO).apply {
+        Theme.text(context, 10.5f, textTone, Theme.Face.MONO).apply {
           text = "${agents.working}/${agents.total}"
           includeFontPadding = false
         },
@@ -551,22 +555,30 @@ class DrawerView(activity: Activity, private val shell: NativeShell) : FrameLayo
     return height
   }
 
-  /** 树上要画几行：在跑的最多 [AGENT_TREE_MAX] 条，剩下的人折成一行「还有 N 个已结束」…… */
-  private fun treeRowsOf(session: SessionRow): Pair<List<AgentRow>, Int> {
-    val agents = session.agents ?: return emptyList<AgentRow>() to 0
-    if (agents.total <= 0) return emptyList<AgentRow>() to 0
+  /**
+   * 树的分层：在跑的最多 [AGENT_TREE_MAX] 条，挤不下的折成末尾一行。
+   *
+   * 树只回答「现在谁在干」。已经跑完的人一条都不上树，也不报数：徽标的分母
+   * 已经写清了总数，再补一行跑完多少是把账单塞进答案里，读起来像还有活没干完。
+   * 挤不下的在跑者必须单独报数，否则「5 个在跑只画 3 行」会让人以为只派了 3 个人。
+   */
+  private class TreePlan(val listed: List<AgentRow>, val hiddenRunning: Int) {
+    val more: String get() = if (hiddenRunning > 0) "还有 $hiddenRunning 个在跑" else ""
+
+    val lines: Int get() = listed.size + if (more.isEmpty()) 0 else 1
+  }
+
+  private fun treePlanOf(session: SessionRow): TreePlan {
+    val agents = session.agents ?: return TreePlan(emptyList(), 0)
+    if (agents.total <= 0) return TreePlan(emptyList(), 0)
     val listed = agents.rows.take(AGENT_TREE_MAX)
-    // 没在跑的那些（跑完了的）不占树上的位置，只在末尾报个数：
-    // 树是「现在谁在干」的答案，不是整份子代理账单。
-    val finished = agents.total - listed.size
-    return listed to maxOf(finished, 0)
+    return TreePlan(listed, maxOf(agents.working - listed.size, 0))
   }
 
   private fun treeHeightOf(session: SessionRow): Float {
-    val (rows, finished) = treeRowsOf(session)
-    if (rows.isEmpty()) return 0f
-    val lines = rows.size + if (finished > 0) 1 else 0
-    return ACTIVE_TREE_GAP_DP + lines * ACTIVE_TREE_DP
+    val plan = treePlanOf(session)
+    if (plan.listed.isEmpty()) return 0f
+    return ACTIVE_TREE_GAP_DP + plan.lines * ACTIVE_TREE_DP
   }
 
   /**
@@ -578,9 +590,9 @@ class DrawerView(activity: Activity, private val shell: NativeShell) : FrameLayo
    */
   private fun withExtras(line: View, session: SessionRow, p: Theme.Palette): View {
     val tasks = session.tasks?.takeIf { it.total > 0 }
-    val (rows, finished) = treeRowsOf(session)
+    val plan = treePlanOf(session)
     // 没有进度条也没有树：把标题行原样交给调用方，多包一层容器白多一次测量。
-    if (tasks == null && rows.isEmpty()) return line
+    if (tasks == null && plan.listed.isEmpty()) return line
     val col = LinearLayout(context).apply {
       orientation = LinearLayout.VERTICAL
       // 进度条与树也在点击区里：块高了之后，点在条上没反应会很像坏掉。
@@ -607,19 +619,19 @@ class DrawerView(activity: Activity, private val shell: NativeShell) : FrameLayo
         },
       )
     }
-    if (rows.isNotEmpty()) {
-      var gap = dp(ACTIVE_TREE_GAP_DP)
+    if (plan.listed.isNotEmpty()) {
+      val gap = dp(ACTIVE_TREE_GAP_DP)
       col.addView(View(context), LinearLayout.LayoutParams(ViewGroup.LayoutParams.MATCH_PARENT, gap))
-      rows.forEachIndexed { index, agent ->
-        val last = index == rows.size - 1 && finished <= 0
+      plan.listed.forEachIndexed { index, agent ->
+        val last = index == plan.listed.size - 1 && plan.more.isEmpty()
         col.addView(
           treeRow(agent.label, agent.startAt, last, p),
           LinearLayout.LayoutParams(ViewGroup.LayoutParams.MATCH_PARENT, dp(ACTIVE_TREE_DP)),
         )
       }
-      if (finished > 0) {
+      if (plan.more.isNotEmpty()) {
         col.addView(
-          treeMoreRow(finished, p),
+          treeMoreRow(plan.more, p),
           LinearLayout.LayoutParams(ViewGroup.LayoutParams.MATCH_PARENT, dp(ACTIVE_TREE_DP)),
         )
       }
@@ -668,8 +680,8 @@ class DrawerView(activity: Activity, private val shell: NativeShell) : FrameLayo
     return row
   }
 
-  /** 树的收口：还有几个子代理已经跑完了，不占树上每一行。 */
-  private fun treeMoreRow(finished: Int, p: Theme.Palette): View {
+  /** 树的收口：挤不下的在跑者折成一行字，不各占一行。 */
+  private fun treeMoreRow(text: String, p: Theme.Palette): View {
     val row = LinearLayout(context).apply {
       orientation = LinearLayout.HORIZONTAL
       gravity = Gravity.CENTER_VERTICAL
@@ -679,7 +691,7 @@ class DrawerView(activity: Activity, private val shell: NativeShell) : FrameLayo
       LinearLayout.LayoutParams(dp(TREE_INDENT_DP + 10f), ViewGroup.LayoutParams.MATCH_PARENT),
     )
     row.addView(
-      Theme.text(context, 11.5f, p.muted).apply { text = "还有 $finished 个已结束" },
+      Theme.text(context, 11.5f, p.muted).apply { this.text = text },
       LinearLayout.LayoutParams(0, ViewGroup.LayoutParams.WRAP_CONTENT, 1f),
     )
     return row
@@ -995,6 +1007,14 @@ class DrawerView(activity: Activity, private val shell: NativeShell) : FrameLayo
             // 状态图标还依赖这两样：待答正文变了要重画问号、更新时间变了要重算待查看。
             // promptAt 是「进行中」那行计时的起点，它变了要重新挂时钟。
             .append(session.waiting).append(session.updatedAt).append(session.promptAt)
+            // 进行中那一列的徽标/树/进度条都来自投影读数，它们变化不改 updatedAt：
+            // 签名漏掉它们，子代理起来或任务勾掉之后抽屉会一直停在旧数字上。
+            .append(session.tasks?.let { "${it.completed}/${it.total}/${it.inProgress}" } ?: '-')
+            .append(
+              session.agents?.let { a ->
+                "${a.working}/${a.total}:" + a.rows.joinToString(",") { it.id + '@' + it.startAt }
+              } ?: '-',
+            )
         }
       }
     }
