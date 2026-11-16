@@ -101,6 +101,12 @@ class RightDrawerView(context: Context, private val shell: NativeShell) : FrameL
 
   private fun optNum(o: JSONObject?, key: String): Double = o?.optDouble(key, Double.NaN) ?: Double.NaN
 
+  /** JSON 里的 null 经 optString 会变成字符串 "null"（会原样画到屏幕上），统一当空看。 */
+  private fun str(o: JSONObject?, key: String): String {
+    val v = o?.optString(key, "") ?: ""
+    return if (v == "null" || v == "NULL") "" else v
+  }
+
   /**
    * 画一份快照。传 null 或空串就是空态。
    *
@@ -122,10 +128,12 @@ class RightDrawerView(context: Context, private val shell: NativeShell) : FrameL
       return
     }
     val at = data.optLong("at", 0L)
-    val sig = at.toString() + "|" + data.optString("status", "")
+    if (at > 0L) atText.text = "更新 " + SimpleDateFormat("HH:mm", Locale.getDefault()).format(Date(at))
+    // 签名只看内容，不看 at：插件 2 秒刷一次时间戳，按 at 比对就是 2 秒整屏重建一次，
+    // 屏幕上表现为不停闪。时间戳单独更新，不牵动列表。
+    val sig = totals.toString() + "|" + (data.optJSONArray("groups")?.toString() ?: "") + "|" + str(data, "status")
     if (sig == signature) return
     signature = sig
-    atText.text = if (at > 0L) "更新 " + SimpleDateFormat("HH:mm", Locale.getDefault()).format(Date(at)) else ""
 
     val keepY = scroll.scrollY
     body.removeAllViews()
@@ -135,7 +143,7 @@ class RightDrawerView(context: Context, private val shell: NativeShell) : FrameL
     for (gi in 0 until groups.length()) {
       val g = groups.optJSONObject(gi) ?: continue
       val accounts = g.optJSONArray("accounts") ?: JSONArray()
-      body.addView(groupHead(g.optString("name", ""), accounts))
+      body.addView(groupHead(str(g, "name"), accounts))
       if (accounts.length() == 0) body.addView(note("没有可显示的账号"))
       for (ai in 0 until accounts.length()) {
         val a = accounts.optJSONObject(ai) ?: continue
@@ -208,14 +216,14 @@ class RightDrawerView(context: Context, private val shell: NativeShell) : FrameL
       rightMargin = Theme.dp(context, 6f)
     })
     val n = Theme.text(context, 12f, if (current) p.clayText else p.ink, Theme.Face.SANS)
-    n.text = a.optString("name", "").ifBlank { "账号" }
+    n.text = str(a, "name").ifBlank { "账号" }
     n.isSingleLine = true
     n.ellipsize = android.text.TextUtils.TruncateAt.END
     row.addView(n, LinearLayout.LayoutParams(0, LayoutParams.WRAP_CONTENT, 1f).apply {
       rightMargin = Theme.dp(context, 6f)
     })
 
-    val limit = a.optString("limit", "")
+    val limit = str(a, "limit")
     if (limit.isNotBlank()) {
       val lim = Theme.text(context, 10f, p.faint, Theme.Face.MONO)
       lim.text = limit

@@ -157,3 +157,49 @@ test('正文视窗的圆角画在抽屉右缘外侧的角楔上，抽屉自己�
   assert.match(drawer, /rightMargin = -dp\(WEDGE_DP\)/, '角楔要压在抽屉右缘外侧，不能占抽屉自己的宽度');
   assert.match(drawer, /const val WEDGE_DP = 18f/, '角楔边长要与远程页 CSS 的 18px 对齐');
 });
+
+test('两侧抽屉互斥，位移合成一条落到 View 上', () => {
+  const shell = read(`${NATIVE_DIR}/NativeShell.kt`);
+  // 各推各的 translationX 时后写的会顶掉先写的：两个抽屉同时开着就只剩一边生效，
+  // 另一边看着像「盖住」。所以位移必须先合成成 leftPx - rightPx 再落 View。
+  assert.ok(shell.includes('if (rightOpen) closeRightDrawer()'), '开左侧抽屉要先收起右侧面板');
+  assert.ok(shell.includes('if (drawerOpen) closeDrawer()'), '开右侧面板要先收起左侧抽屉');
+  assert.ok(shell.includes('private fun applyShift('), '两侧位移要合成一条再落 View');
+  assert.ok(shell.includes('private var leftPx'), '左侧位移要单独记着');
+  assert.ok(shell.includes('private var rightPx'), '右侧位移要单独记着');
+  assert.ok(
+    /fun pushRight\(px: Float[\s\S]{0,200}rightPx = px\.coerceIn[\s\S]{0,80}applyShift\(durationMs\)/.test(shell),
+    'pushRight 只记右位移并交给 applyShift，不要自己写 translationX',
+  );
+  assert.ok(
+    /fun pushDrawer\(px: Float[\s\S]{0,200}leftPx = px\.coerceIn/.test(shell),
+    'pushDrawer 只记左位移并交给 applyShift',
+  );
+});
+
+test('原生关掉右抽屉时把页面开关状态一起收回', () => {
+  const shell = read(`${NATIVE_DIR}/NativeShell.kt`);
+  // 返回键与面板上的 × 都是从原生直接关的，不回调页面的话 rOpen 会一直是 true，
+  // 之后再想拉开会被 openRight() 的提前 return 挡住，表现成「点了没反应」。
+  assert.ok(shell.includes('__pocketRightDrawer&&window.__pocketRightDrawer.sync(false)'), '原生关闭要通知页面');
+  const facade = read('app/src-tauri/src/lib.rs');
+  assert.ok(facade.includes('sync: function (open)'), '页面要提供 sync 供原生回调');
+  assert.ok(facade.includes('rDrawer.style.display = \'none\''), '原生面板在画时，网页版那份要用内联样式藏掉');
+});
+
+test('积分面板按内容去重，锁屏时长的秒级刷新不会整屏重建', () => {
+  const view = read(`${NATIVE_DIR}/RightDrawerView.kt`);
+  assert.ok(view.includes('totals.toString()'), '签名要基于内容');
+  assert.ok(!view.includes('at.toString() + "|"'), '签名不能基于 at：插件 2 秒刷一次时间戳，按它比对就是 2 秒整屏重建一次');
+  assert.ok(
+    view.indexOf('atText.text = "更新 "') < view.indexOf('if (sig == signature) return'),
+    '时间戳要在去重之前更新，否则内容没变时面板上的时间会冻住',
+  );
+});
+
+test('limit 为 JSON null 时不把字面量 null 画到屏幕上', () => {
+  const view = read(`${NATIVE_DIR}/RightDrawerView.kt`);
+  assert.ok(view.includes('private fun str('), '要有把 JSON null 归一成空串的读取函数');
+  assert.ok(view.includes('if (v == "null"'), 'optString 遇到 JSON null 会返回字符串 null');
+  assert.ok(view.includes('val limit = str(a, "limit")'), 'limit 必须走归一化读取');
+});

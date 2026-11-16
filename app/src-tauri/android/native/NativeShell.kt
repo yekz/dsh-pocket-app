@@ -860,21 +860,21 @@ class NativeShell(
       lastViewportKey = ""
       lastDrawerCss = -1
     }
-    // 竖屏把两个横向边距与内边距都清掉（可能刚从横屏切回来），同时把平移归零。
+    // 竖屏把两个横向边距与内边距都清掉（可能刚从横屏切回来），位移则按当前开合重新落一次。
     if (!isLandscape()) {
-      wv.translationX = 0f
-      topBar?.translationX = 0f
-      footBar?.translationX = 0f
       setMargin(0, 0, 0L)
       applyContentInset(wv, 0)
       lastDrawerCss = -1
+      // 不能直接写 0f：那样会把正开着的抽屉的位移一起抹掉，正文弹回原位、
+      // 面板照样铺在屏幕上，看起来又变回「盖住」。
+      applyShift(0L)
       return
     }
     // 横屏：竖轨那条靠缩放让出来（见 applyContentInset），抽屉那条靠整体右移，
     // 平移量要按当前开合状态重新对一次，否则从竖屏切回来会停在旧位移上。
-    wv.translationX = if (drawerOpen) Theme.drawerWidth(activity).toFloat() else 0f
     setMargin(lp.leftMargin, 0, 0L)
     applyContentInset(wv, railPx(), if (drawerOpen) Theme.drawerWidth(activity) else 0)
+    applyShift(0L)
   }
 
   /**
@@ -1036,6 +1036,8 @@ class NativeShell(
   fun openDrawer() {
     if (drawerOpen) return
     val panel = drawer ?: return
+    // 两边不能同时开：各推各的位移会互相顶掉，正文只往一边走，另一边就成了「盖住」。
+    if (rightOpen) closeRightDrawer()
     drawerOpen = true
     panel.visibility = View.VISIBLE
     scrim.visibility = View.GONE
@@ -1061,17 +1063,26 @@ class NativeShell(
    * `durationMs > 0` 时走动画，跟抽屉面板同时起同时停；拖动时传 0 直接落位。
    */
   fun pushDrawer(px: Float, durationMs: Long = 0L) {
-    val offset = px.coerceIn(0f, Theme.drawerWidth(activity).toFloat())
-    if (isLandscape()) {
-      applyPageDrawerInset(offset, durationMs)
-      return
-    }
+    leftPx = px.coerceIn(0f, Theme.drawerWidth(activity).toFloat())
+    if (isLandscape()) applyPageDrawerInset(leftPx, durationMs)
+    applyShift(durationMs)
+  }
+
+  /**
+   * 两个抽屉的位移合成一条再落到 View 上。
+   *
+   * 左边推 +x、右边推 -x，各自记住自己那一份。分开写 translationX 的话后写的会顶掉
+   * 先写的，只剩最后那一下生效，看着就是「一边推开了、另一边却盖在上面」。
+   * 横屏左边那份由视口缩放实现（[applyPageDrawerInset]），这里只补右边那份。
+   */
+  private fun applyShift(durationMs: Long) {
+    val shift = leftPx - rightPx
     val targets = listOfNotNull(webView, topBar, footBar)
     if (durationMs <= 0L) {
-      targets.forEach { it.translationX = offset }
+      targets.forEach { it.translationX = shift }
       return
     }
-    targets.forEach { it.animate().translationX(offset).setDuration(durationMs).start() }
+    targets.forEach { it.animate().translationX(shift).setDuration(durationMs).start() }
   }
 
   /**
@@ -1139,6 +1150,10 @@ class NativeShell(
   // 面板盖住的那条右侧竖条由面板自己填满。网页版面板做不到这件事：它被 WebView
   // 的上下边距裁着，够不到顶底栏那两行，只能反过来把顶底栏藏掉。
 
+  /** 左右两份位移各自停在多少；落到 View 上的只有它们的差，见 [applyShift]。 */
+  private var leftPx = 0f
+  private var rightPx = 0f
+
   /** 右侧抽屉是否打开：返回键据此决定「先收面板」还是退页。 */
   private var rightOpen = false
   /** 顶底栏是否已为网页版面板让位（只给不认识新桥的旧页面用，见 setChromeHidden）。 */
@@ -1158,6 +1173,8 @@ class NativeShell(
   /** 开到全开。重复调用只是再吸附一次——跟手拖到半开又松手时要靠这个回位。 */
   fun openRightDrawer() {
     val panel = rightDrawer ?: return
+    // 与左侧互斥：同时开着两边各推各的，正文会只往一边走。
+    if (drawerOpen) closeDrawer()
     rightOpen = true
     panel.visibility = View.VISIBLE
     panel.animate().translationX(0f).setDuration(ANIM_MS).start()
@@ -1173,6 +1190,9 @@ class NativeShell(
       if (!rightOpen) panel.visibility = View.GONE
     }.start()
     pushRight(0f, ANIM_MS)
+    // 返回键和面板上的 × 都是从这边直接关的，页面那边的开关状态得跟着收回来，
+    // 不然它还以为面板开着，之后再想拉开会直接 return，表现成「点了没反应」。
+    evalScript("try{window.__pocketRightDrawer&&window.__pocketRightDrawer.sync(false)}catch(e){}")
   }
 
   /** 跟手：`visiblePx` 是面板从右缘露出来的宽度。拖动期每帧进来一次，传 0 不带动画。 */
@@ -1197,13 +1217,8 @@ class NativeShell(
    * 右侧抽屉是最后加进来的一层，横屏那条右侧竖轨本来就被面板盖住，不必再缩视口。
    */
   fun pushRight(px: Float, durationMs: Long = 0L) {
-    val offset = px.coerceIn(0f, Theme.drawerWidth(activity).toFloat())
-    val targets = listOfNotNull(webView, topBar, footBar)
-    if (durationMs <= 0L) {
-      targets.forEach { it.translationX = -offset }
-      return
-    }
-    targets.forEach { it.animate().translationX(-offset).setDuration(durationMs).start() }
+    rightPx = px.coerceIn(0f, Theme.drawerWidth(activity).toFloat())
+    applyShift(durationMs)
   }
 
   /**

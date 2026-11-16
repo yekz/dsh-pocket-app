@@ -5950,9 +5950,9 @@ const REMOTE_FACADE_JS: &str = r#"
         try { nat.rightSet(''); } catch (e) {}
         return;
       }
-      var nsig = (data.at || 0) + '|' + (data.status || '');
-      if (nsig === rSig) return;
-      rSig = nsig;
+      // 去重交给原生：它按「内容」比对，内容没变就只换时间、不重建列表。
+      // 这边若按 at|status 去重，原生每 2 秒收到的就是一次全量重建，看着就是闪。
+      rSig = 'live';
       try { nat.rightSet(JSON.stringify(data)); } catch (e) {}
       return;
     }
@@ -6011,7 +6011,13 @@ const REMOTE_FACADE_JS: &str = r#"
   }
   // 面板由原生画时，页面里这一份连同遮罩一起藏掉。不删节点：桌面端、以及还没装
   // 新壳的旧版本仍然靠它们，删了会在那些场合变成「点了没反应」。
-  if (nativeRight()) document.documentElement.classList.add('pd-ncred');
+  if (nativeRight()) {
+    document.documentElement.classList.add('pd-ncred');
+    // 类名有可能被页面自己整串重写（换主题那类操作），内联样式不会。
+    // 两条都上，网页版面板就不会在某一刻又冒出来盖在上面。
+    rDrawer.style.display = 'none';
+    rMask.style.display = 'none';
+  }
   function setChrome(hidden) {
     // 真原生面板不藏顶底栏：它们跟着位移走，藏了反而和左侧不对称。
     if (nativeRight()) return;
@@ -6164,6 +6170,12 @@ const REMOTE_FACADE_JS: &str = r#"
   window.__pocketRightDrawer = {
     open: openRight,
     close: closeRight,
+    // 原生那边自己收起来时（返回键、面板上的 ×）回调这个：不同步的话页面还当它开着，
+    // 之后再想拉开会因为 rOpen 为真直接 return，看起来就是「点了没反应」。
+    sync: function (open) {
+      rOpen = !!open;
+      if (!rOpen && rTimer) { clearInterval(rTimer); rTimer = 0; }
+    },
     state: function () { return { open: rOpen, ratio: RD_START_RATIO, sig: rSig, touched: !!rtouch }; }
   };
   window.__pocketCloseRightDrawer = closeRight;
@@ -7816,9 +7828,17 @@ mod tests {
             assert!(REMOTE_FACADE_JS.contains(call), "原生分支要调 {call}");
         }
         assert!(
-            REMOTE_FACADE_JS
-                .contains("if (nativeRight()) document.documentElement.classList.add('pd-ncred')"),
+            REMOTE_FACADE_JS.contains("document.documentElement.classList.add('pd-ncred')"),
             "面板由原生画时，页面里这一份要藏掉，否则两份同时可见"
+        );
+        // 类名有可能被页面自己的主题切换整串重写，所以内联样式也要上一条。
+        assert!(
+            REMOTE_FACADE_JS.contains("rDrawer.style.display = 'none'"),
+            "网页版那份面板要用内联样式再藏一层，类名被重写时不会又冒出来盖住"
+        );
+        assert!(
+            REMOTE_FACADE_JS.contains("rMask.style.display = 'none'"),
+            "遮罩也要一起藏掉"
         );
         assert!(
             REMOTE_FACADE_CSS.contains("html.pd-ncred #__pocket_credits"),
@@ -7827,6 +7847,21 @@ mod tests {
         assert!(
             REMOTE_FACADE_JS.contains("if (nativeRight()) return;"),
             "真原生面板下不许再藏顶底栏：它们要跟着正文一起位移"
+        );
+        // 返回键与面板上的 × 都是由原生直接关的，页面得能被回调清状态。
+        assert!(
+            REMOTE_FACADE_JS.contains("sync: function (open)"),
+            "页面要提供 sync 供原生回调，否则原生关了它还以为开着，再拉会「点了没反应」"
+        );
+        assert!(
+            REMOTE_FACADE_JS.contains("rOpen = !!open;"),
+            "sync 要真的把开关状态写回去"
+        );
+        // 页面每 2 秒刷一次 at，若这边按 at|status 去重，原生收到的就是「每 2 秒整屏重建」，
+        // 屏幕上表现为一直闪。去重改由原生按内容做（见 RightDrawerView 的 signature）。
+        assert!(
+            REMOTE_FACADE_JS.contains("rSig = 'live';"),
+            "原生分支不要自己按时间戳去重，交给原生按内容比对"
         );
     }
 
