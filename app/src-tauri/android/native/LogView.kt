@@ -5,12 +5,15 @@ import android.content.ClipData
 import android.content.ClipboardManager
 import android.content.Context
 import android.view.Gravity
+import android.view.MotionEvent
 import android.view.View
 import android.view.ViewGroup
 import android.widget.FrameLayout
 import android.widget.LinearLayout
 import android.widget.ScrollView
 import android.widget.TextView
+import androidx.core.view.ViewCompat
+import androidx.core.view.WindowInsetsCompat
 
 /**
  * 诊断日志页：把 Rust 侧记的桥调用、会话聚合过程、失败原因原样显示出来。
@@ -28,6 +31,9 @@ class LogView(private val activity: android.app.Activity, private val shell: Nat
   private val title = TextView(activity)
   private var text = ""
 
+  /** 状态栏高度：整页从它下面开始画，否则标题栏会钻到通知栏底下。 */
+  private var insetTop = 0
+
   init {
     setBackgroundColor(Theme.palette(activity).surface)
     addView(header(), FrameLayout.LayoutParams(
@@ -38,9 +44,32 @@ class LogView(private val activity: android.app.Activity, private val shell: Nat
     body.typeface = android.graphics.Typeface.MONOSPACE
     body.setPadding(Theme.dp(activity, 12f), Theme.dp(activity, 8f), Theme.dp(activity, 12f), Theme.dp(activity, 24f))
     scroller.addView(body, ViewGroup.LayoutParams(ViewGroup.LayoutParams.MATCH_PARENT, ViewGroup.LayoutParams.WRAP_CONTENT))
-    val lp = FrameLayout.LayoutParams(ViewGroup.LayoutParams.MATCH_PARENT, ViewGroup.LayoutParams.MATCH_PARENT)
-    lp.topMargin = Theme.dp(activity, 52f)
-    addView(scroller, lp)
+    addView(scroller, FrameLayout.LayoutParams(ViewGroup.LayoutParams.MATCH_PARENT, ViewGroup.LayoutParams.MATCH_PARENT))
+
+    // 横屏时状态栏被隐藏、inset 归零；竖屏时它至少有一截。
+    // 这个页没有顶栏兜底，不自己让出这块就会被系统栏压住第一行。
+    // 用 ViewCompat 那一套，与 SettingsView / DrawerView 保持同一口径。
+    ViewCompat.setOnApplyWindowInsetsListener(this) { _, insets ->
+      applyInsets(insets.getInsets(WindowInsetsCompat.Type.statusBars()).top)
+      insets
+    }
+    ViewCompat.requestApplyInsets(this)
+    addSwipeBack()
+  }
+
+  fun applyInsets(top: Int) {
+    if (top == insetTop) return
+    insetTop = top
+    val headerBar = getChildAt(0)
+    (headerBar?.layoutParams as? FrameLayout.LayoutParams)?.let {
+      it.topMargin = top
+      headerBar.layoutParams = it
+    }
+    val scroll = getChildAt(1)
+    (scroll?.layoutParams as? FrameLayout.LayoutParams)?.let {
+      it.topMargin = top + Theme.dp(activity, 52f)
+      scroll.layoutParams = it
+    }
   }
 
   private fun header(): View {
@@ -104,5 +133,54 @@ class LogView(private val activity: android.app.Activity, private val shell: Nat
     val cm = activity.getSystemService(Context.CLIPBOARD_SERVICE) as? ClipboardManager ?: return
     cm.setPrimaryClip(ClipData.newPlainText("dsh-pocket 日志", text))
     shell.flash("日志已复制")
+  }
+
+  /**
+   * 右滑返回：从屏幕左缘起手、向右拖过半屏就退出这一页。
+   *
+   * 只认「起手点落在左缘 40dp 内」的横向拖动，否则会和日志正文的上下滚动打架。
+   * 不给手势加动画：这一页是一次性诊断视图，直接收起比滑回过渡更省事。
+   */
+  private fun addSwipeBack() {
+    val edge = Theme.dp(activity, 40f)
+    val threshold = resources.displayMetrics.widthPixels * 0.5f
+    var startX = 0f
+    var startY = 0f
+    var dragging = false
+    setOnTouchListener { view, ev ->
+      when (ev.actionMasked) {
+        MotionEvent.ACTION_DOWN -> {
+          startX = ev.rawX
+          startY = ev.rawY
+          dragging = startX <= edge
+          false
+        }
+        MotionEvent.ACTION_MOVE -> {
+          if (!dragging) {
+            false
+          } else {
+            val dx = ev.rawX - startX
+            // 只要横向位移压过纵向，就吃掉这次手势，避免正文跟着滚。
+            if (dx > 0f && dx > kotlin.math.abs(ev.rawY - startY)) {
+              view.parent?.requestDisallowInterceptTouchEvent(true)
+              true
+            } else {
+              false
+            }
+          }
+        }
+        MotionEvent.ACTION_UP -> {
+          val goBack = dragging && ev.rawX - startX > threshold
+          dragging = false
+          if (goBack) shell.closeLog()
+          goBack
+        }
+        MotionEvent.ACTION_CANCEL -> {
+          dragging = false
+          false
+        }
+        else -> false
+      }
+    }
   }
 }

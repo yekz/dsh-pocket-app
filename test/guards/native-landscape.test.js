@@ -38,13 +38,25 @@ test('底栏要有横竖屏键，点了走壳的 setLandscape', () => {
   );
 });
 
-test('横竖屏图标是手机外框 + 旋转箭头，两条 path 与 0.3.85 一致', () => {
+test('横竖屏图标是手机外框 + 旋转箭头，机身随方向横竖变化', () => {
   const glyphs = read('Glyphs.kt');
-  assert.match(glyphs, /class\s+Orient/, 'Glyphs 里要有 Orient 这个图标');
-  assert.match(glyphs, /M17 3\.5A8 8 0 0 1 20\.5 7/, '旋转箭头弧线要与 0.3.85 的 ORIENT_JS 逐字一致');
-  assert.match(glyphs, /M20\.5 3\.5v3\.5H17/, '箭头头部要与 0.3.85 的 ORIENT_JS 逐字一致');
-  assert.match(glyphs, /2f\s*\*\s*s\s*,\s*7f\s*\*\s*s\s*,\s*22f\s*\*\s*s\s*,\s*17f\s*\*\s*s/, '横屏时外框应是横向矩形（宽 20、高 10）');
-  assert.match(glyphs, /7f\s*\*\s*s\s*,\s*2f\s*\*\s*s\s*,\s*17f\s*\*\s*s\s*,\s*22f\s*\*\s*s/, '竖屏时外框应是纵向矩形（宽 10、高 20）');
+  const orient = glyphs.slice(
+    glyphs.indexOf('class Orient'),
+    glyphs.indexOf('\n  }', glyphs.indexOf('override fun onDraw', glyphs.indexOf('class Orient'))),
+  );
+  assert.ok(orient, 'Glyphs 里要有 Orient 这个图标');
+  // 不再逐字照抄 0.3.85 那两条 path：那是给网页里 20px 的 SVG 用的，
+  // 缩到 15dp 后弧线与箭头糊成一团，用户嫌丑。这里只钉住行为——
+  // 机身是横竖两个方向的圆角矩形，另有一段弧 + 箭头表示「转一下」。
+  assert.match(orient, /if \(landscape\) body\.set\(/, '横屏与竖屏要画两种机身');
+  assert.match(orient, /drawPath\(arc/, '要有那段旋转箭头弧线');
+  assert.match(orient, /drawPath\(head/, '箭头是个折角');
+  const portrait = orient.slice(orient.indexOf('else body.set'), orient.indexOf('canvas.drawRoundRect'));
+  const [px1, py1, px2, py2] = portrait.match(/-?\d+(?:\.\d+)?f \* s/g).map((v) => parseFloat(v));
+  assert.ok(py2 - py1 > px2 - px1, '竖屏机身要是纵向的（高 > 宽）');
+  const land = orient.slice(orient.indexOf('if (landscape) body.set'), orient.indexOf('else body.set'));
+  const [lx1, ly1, lx2, ly2] = land.match(/-?\d+(?:\.\d+)?f \* s/g).map((v) => parseFloat(v));
+  assert.ok(lx2 - lx1 > ly2 - ly1, '横屏机身要是横向的（宽 > 高）');
 });
 
 test('横屏时顶栏隐藏（0.3.85 把 #__pocket_top 整个 display:none）', () => {

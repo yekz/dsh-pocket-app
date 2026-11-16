@@ -4848,7 +4848,15 @@ html{--pd-serif:"Tiempos Text","Copernicus","New York","Iowan Old Style","Source
 body{padding-top:var(--pocket-top-h) !important}
 /* DSH 自己的手机头部已经让位给这条标题行，它若再留一份安全区就是双份留白 */
 [data-mobile-nav="frame"]{padding-top:0 !important}
-[data-mobile-nav="frame"] > [class*="_header"],[data-mobile-nav="frame"] > [class*="_top"]{padding-top:0 !important}
+/* 标题被藏掉之后那块高度必须一起收掉，否则顶部留一条空白带。
+   注意不能用 `>`：宿主的 header 在 frame > centerCol > mainPanel > header，
+   隔着两层，子选择器一个都匹配不到——这正是之前「标题删了、位置还在」的原因。 */
+[data-mobile-nav="frame"] [class*="_header"],
+[data-mobile-nav="frame"] [class*="_top"]{padding-top:0 !important;padding-bottom:0 !important;min-height:0 !important}
+[data-mobile-nav="frame"] [class*="_header"]:empty,
+[data-mobile-nav="frame"] [class*="_headerBlank"]{display:none !important}
+[data-mobile-nav="frame"] [class*="_headerLeading"],
+[data-mobile-nav="frame"] [class*="_titleRow"]{margin:0 !important}
 
 /* 抽屉宽度同时决定「正文被推开多少」，所以只在这里定义一次 */
 html{--pd-w:min(80vw,320px)}

@@ -1,5 +1,6 @@
 package com.yekz.dshpocket.native
 
+import android.animation.ValueAnimator
 import android.content.Context
 import android.graphics.Canvas
 import android.graphics.Color
@@ -200,12 +201,29 @@ object Glyphs {
   }
 
   /** 圆箭头：刷新。0.3.85 的抽屉底栏用它。 */
+  /**
+   * 刷新：一段缺口圆环 + 右上角一个折角箭头。
+   *
+   * 几何逐字照抄 0.3.85 抽屉底部那颗（`viewBox 0 0 24 24`、`stroke-width 1.8`）：
+   * `<path d="M21 12a9 9 0 1 1-2.64-6.36"/><path d="M21 3.2v5.6h-5.6"/>`。
+   * 早先自己拼的 arc + 三角箭头，箭头是个歪的三角形，和网页版一比就不对。
+   * 与 [Orient] 同一手法：path 先用 Matrix 缩到像素坐标，两段共用一个描边宽度。
+   */
   class Refresh(context: Context, color: Int, sizeDp: Float = 19f, weightDp: Float = 1.8f) :
     View(context) {
 
     private val size = dp(context, sizeDp)
     private val paint = strokePaint(color, size.toFloat(), weightDp)
-    private val arc = RectF()
+
+    private val toPx = Matrix().apply {
+      val k = size.toFloat() / 24f
+      setScale(k, k)
+    }
+    private val ring = scaledPath("M21 12a9 9 0 1 1-2.64-6.36")
+    private val cap = scaledPath("M21 3.2v5.6h-5.6")
+
+    private fun scaledPath(d: String): Path =
+      Path().also { PathParser.createPathFromPathData(d)?.transform(toPx, it) }
 
     fun setColor(next: Int) {
       paint.color = next
@@ -217,18 +235,9 @@ object Glyphs {
     }
 
     override fun onDraw(canvas: Canvas) {
-      val s = scaleFor(size.toFloat())
-      arc.set(4.4f * s, 4.4f * s, 19.6f * s, 19.6f * s)
-      // 缺口留在右上，箭头从缺口顺势画出去。
-      canvas.drawArc(arc, -60f, 300f, false, paint)
-      path.reset()
-      path.moveTo(15.2f * s, 3.4f * s)
-      path.lineTo(19.8f * s, 5.4f * s)
-      path.lineTo(15.6f * s, 8.2f * s)
-      canvas.drawPath(path, paint)
+      canvas.drawPath(ring, paint)
+      canvas.drawPath(cap, paint)
     }
-
-    private val path = Path()
   }
 
   /**
@@ -238,16 +247,36 @@ object Glyphs {
    * 竖屏画成竖着的手机、横屏画成躺倒的——用户看图标就知道「点下去会变成哪样」，
    * 比一个固定的旋转箭头好认。
    */
+  /**
+   * 横竖屏切换：手机外框 + 右上角一段旋转箭头。
+   *
+   * 几何逐字照抄 0.3.85 的 `ORIENT_JS`：机身是 `<rect x=7 y=2 w=10 h=20 rx=2>`
+   * （横屏换成 `x=2 y=7 w=20 h=10`），箭头是 `M17 3.5A8 8 0 0 1 20.5 7` 与
+   * `M20.5 3.5v3.5H17` 两段 path，坐标系都是 viewBox 24。
+   *
+   * 之前看着不像原版，不是 path 抄错，是画法错了：那两段 path 是在
+   * `canvas.scale(s,s)` 里画的，而描边宽度已经按 dp 算过一遍，缩放又乘了一次 s，
+   * 15dp 下实际只剩 0.66px，于是机身粗、箭头细，糊成一团「方块 + 小勾」。
+   * 现在把 path 先用 Matrix 缩到像素坐标再和机身一起画，三者共用一个描边宽度。
+   */
   class Orient(context: Context, color: Int, sizeDp: Float = 15f, weightDp: Float = 1.7f) :
     View(context) {
 
     private val size = dp(context, sizeDp)
     private val paint = strokePaint(color, size.toFloat(), weightDp)
     private var landscape = false
+    private val body = RectF()
 
-    // 弧 + 箭头两条 path 直接照抄 0.3.85 的 ORIENT_JS，坐标是 24 的 viewBox。
-    private val arc = PathParser.createPathFromPathData("M17 3.5A8 8 0 0 1 20.5 7")
-    private val head = PathParser.createPathFromPathData("M20.5 3.5v3.5H17")
+    /** 24 单位坐标系 → 像素。只算一次，path 也只变换一次。 */
+    private val toPx = Matrix().apply {
+      val k = size.toFloat() / 24f
+      setScale(k, k)
+    }
+    private val arc = scaledPath("M17 3.5A8 8 0 0 1 20.5 7")
+    private val head = scaledPath("M20.5 3.5v3.5H17")
+
+    private fun scaledPath(d: String): Path =
+      Path().also { PathParser.createPathFromPathData(d)?.transform(toPx, it) }
 
     /** 当前是不是横屏。只为换形状重画，不参与点击。 */
     fun setLandscape(next: Boolean) {
@@ -269,17 +298,13 @@ object Glyphs {
 
     override fun onDraw(canvas: Canvas) {
       val s = scaleFor(size.toFloat())
-      val body = RectF()
+      val r = 2f * s
       // 横屏把手机躺倒、竖屏立起来：点之前就能看出结果朝向。
       if (landscape) body.set(2f * s, 7f * s, 22f * s, 17f * s)
       else body.set(7f * s, 2f * s, 17f * s, 22f * s)
-      canvas.drawRoundRect(body, 2f * s, 2f * s, paint)
-
-      canvas.save()
-      canvas.scale(s, s)
+      canvas.drawRoundRect(body, r, r, paint)
       canvas.drawPath(arc, paint)
       canvas.drawPath(head, paint)
-      canvas.restore()
     }
   }
 
@@ -327,6 +352,112 @@ object Glyphs {
 
     override fun onDraw(canvas: Canvas) {
       canvas.drawCircle(size / 2f, size / 2f, size / 2f, paint)
+    }
+  }
+
+  /**
+   * 会话状态点：空闲是空心圈，跑起来是主题色实心点 + 呼吸。
+   *
+   * 为什么不用 [Dot]：呼吸要改透明度，[Dot] 的 paint 没有对外暴露 alpha；
+   * 而且这个动画必须能**停**——抽屉里几十行会话，全部开着 ValueAnimator
+   * 会一直占着绘制回调，锁屏后也在跑。所以只在 running 时 start，
+   * 变回空闲时 cancel，并且 onDetachedFromWindow 兜底 cancel。
+   *
+   * 节奏参照「人一眼能看出在动但不烦」：1.2 秒一个来回，alpha 在 0.35↔1.0 之间。
+   */
+  class Pulse(
+    context: Context,
+    color: Int,
+    sizeDp: Float = 8f,
+    private val pulsing: Boolean = false,
+  ) : View(context) {
+
+    private val size = dp(context, sizeDp)
+    private val paint = fillPaint(color)
+    private var animator: ValueAnimator? = null
+
+    init {
+      if (pulsing) startPulse()
+    }
+
+    private fun startPulse() {
+      animator = ValueAnimator.ofFloat(1f, 0.35f).apply {
+        duration = 1200L
+        repeatMode = ValueAnimator.REVERSE
+        repeatCount = ValueAnimator.INFINITE
+        interpolator = android.view.animation.AccelerateDecelerateInterpolator()
+        addUpdateListener {
+          paint.alpha = ((it.animatedValue as Float) * 255f).toInt()
+          invalidate()
+        }
+        start()
+      }
+    }
+
+    /** 运行状态变了：跑起来就呼吸，停下来就恢复常亮。 */
+    fun setRunning(running: Boolean) {
+      if (running == (animator != null)) return
+      if (running) {
+        startPulse()
+      } else {
+        animator?.cancel()
+        animator = null
+        paint.alpha = 255
+        invalidate()
+      }
+    }
+
+    fun setColor(next: Int) {
+      paint.color = next
+      invalidate()
+    }
+
+    override fun onMeasure(widthMeasureSpec: Int, heightMeasureSpec: Int) {
+      setMeasuredDimension(size, size)
+    }
+
+    override fun onDraw(canvas: Canvas) {
+      canvas.drawCircle(size / 2f, size / 2f, size / 2f, paint)
+    }
+
+    // 抽屉行会被整体移除重建；不移除动画会一直挂在主线程的绘制回路上。
+    override fun onDetachedFromWindow() {
+      animator?.cancel()
+      animator = null
+      super.onDetachedFromWindow()
+    }
+  }
+
+  /**
+   * 一个问号：Agent 卡在等人回答时用它。
+   *
+   * 为什么不用字符控件：TextView 的字形在 12dp 下会被 font padding 顶歪，
+   * 和旁边的 8dp 圆点在一条竖线上对不齐。这里自己量基线、自己摆。
+   */
+  class Ask(context: Context, color: Int, sizeDp: Float = 12f) : View(context) {
+
+    private val size = dp(context, sizeDp)
+    private val paint = Paint(Paint.ANTI_ALIAS_FLAG).apply {
+      this.color = color
+      style = Paint.Style.FILL
+      textSize = size.toFloat()
+      typeface = android.graphics.Typeface.DEFAULT_BOLD
+      textAlign = Paint.Align.CENTER
+    }
+
+    fun setColor(next: Int) {
+      paint.color = next
+      invalidate()
+    }
+
+    override fun onMeasure(widthMeasureSpec: Int, heightMeasureSpec: Int) {
+      setMeasuredDimension(size, size)
+    }
+
+    override fun onDraw(canvas: Canvas) {
+      // 基线取「字形中心对齐视图中心」：ascent 是负数，两者一平均就是视觉中心。
+      val base = size / 2f - (paint.ascent() + paint.descent()) / 2f
+      canvas.drawText("?", size / 2f, base, paint)
     }
   }
 

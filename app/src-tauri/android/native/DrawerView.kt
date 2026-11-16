@@ -40,7 +40,32 @@ class DrawerView(activity: Activity, private val shell: NativeShell) : FrameLayo
   private val root = LinearLayout(activity)
   private val list = LinearLayout(activity)
   private val foot = LinearLayout(activity)
+
+  /**
+   * 「进行中」区：跑着的会话单独拎一列，钉在版本行上方。
+   *
+   * 为什么要有：抽屉里按工作区分组，正在跑的那条可能在任何一组里，
+   * 得滚着找。这一列把 running 的全捞出来排在最上面，一眼能看到还有几件事在跑。
+   * 没有 running 时整块 GONE，不留一条空标题占位置。
+   */
+  private val activeBox = LinearLayout(activity)
+  private val activeList = LinearLayout(activity)
   private var version: TextView? = null
+
+  /** 「进行中」行右侧的已进行时间：每秒重写一次文本，不重画整棵树。 */
+  private val activeTicks = ArrayList<Pair<TextView, SessionRow>>()
+  private val ticker = object : Runnable {
+    override fun run() {
+      if (activeTicks.isEmpty()) return
+      val now = System.currentTimeMillis()
+      activeTicks.forEach { (view, session) -> view.text = elapsedOf(session, now) }
+      postDelayed(this, TICK_MS)
+    }
+  }
+
+  /** 刷新图标：点下去转起来，会话回来后停。 */
+  private var refreshGlyph: Glyphs.Refresh? = null
+  private var spinAnim: android.animation.ObjectAnimator? = null
 
   /** 上一次画出来的数据签名，见 [signature]。 */
   private var lastSig: String? = null
@@ -56,9 +81,6 @@ class DrawerView(activity: Activity, private val shell: NativeShell) : FrameLayo
   private var dragStartTx = 0f
   private var dragging = false
   private var tracker: VelocityTracker? = null
-
-  /** 遮罩是宿主里的兄弟 View，按需找一次；找不到就只动抽屉自己（拖动仍然可用）。 */
-  private var scrim: View? = null
 
   init {
     val p = Theme.palette(activity)
@@ -82,8 +104,16 @@ class DrawerView(activity: Activity, private val shell: NativeShell) : FrameLayo
     foot.setPadding(dp(12f), 0, dp(12f), 0)
     version = Theme.text(activity, 12f, p.faint, Theme.Face.MONO).apply { text = "" }
     foot.addView(version, LinearLayout.LayoutParams(0, ViewGroup.LayoutParams.WRAP_CONTENT, 1f))
+    // 刷新按钮自己带反馈：点一下图标转起来并变主题色，等会话回来再停。
+    // 不靠底部 toast 之外的任何控件——抽屉里没有可以变「忙」的状态位，
+    // 用户点完看不到变化就会连点，一连点就是几次逐台 HTTP 重拉。
+    refreshGlyph = Glyphs.Refresh(activity, p.muted, 19f)
+    val refresh = refreshGlyph!!
     foot.addView(
-      FootButton(activity, Glyphs.Refresh(activity, p.muted, 19f), "刷新会话") { shell.refreshSessions() },
+      FootButton(activity, refresh, "刷新会话") {
+        spinRefresh()
+        shell.refreshSessions { stopRefresh() }
+      },
       LinearLayout.LayoutParams(dp(HIT_DP), dp(HIT_DP)),
     )
     foot.addView(
@@ -91,7 +121,19 @@ class DrawerView(activity: Activity, private val shell: NativeShell) : FrameLayo
       LinearLayout.LayoutParams(dp(HIT_DP), dp(HIT_DP)).apply { leftMargin = dp(2f) },
     )
 
+    // 「进行中」区固定在滚动区之下、版本行之上：不随列表滚走，
+    // 正在跑的东西始终在视野里。它自己最多占三行，多了给个「还有 N 条」。
+    activeBox.orientation = LinearLayout.VERTICAL
+    activeBox.visibility = View.GONE
+    // 顶上那条线把「进行中」和下面的会话列表分开。它挂在 activeBox 里面，
+    // 所以整块隐藏时线也一起消失，不会留下一条悬空的横线。
+    activeBox.addView(separator(p.line), LinearLayout.LayoutParams(ViewGroup.LayoutParams.MATCH_PARENT, dp(1f)))
+    // 不写「进行中」三个字：这一区靠那条线、靠呼吸点、靠它在滚动区之外的固定位置
+    // 已经能认出来，再加一行标题就是把本来就不宽的地方又切一刀。
+    activeList.orientation = LinearLayout.VERTICAL
+    activeBox.addView(activeList, LinearLayout.LayoutParams(ViewGroup.LayoutParams.MATCH_PARENT, ViewGroup.LayoutParams.WRAP_CONTENT))
     root.addView(scroll, LinearLayout.LayoutParams(ViewGroup.LayoutParams.MATCH_PARENT, 0, 1f))
+    root.addView(activeBox, LinearLayout.LayoutParams(ViewGroup.LayoutParams.MATCH_PARENT, ViewGroup.LayoutParams.WRAP_CONTENT))
     root.addView(separator(p.line), LinearLayout.LayoutParams(ViewGroup.LayoutParams.MATCH_PARENT, dp(1f)))
     root.addView(foot, LinearLayout.LayoutParams(ViewGroup.LayoutParams.MATCH_PARENT, dp(FOOT_DP)))
 
@@ -137,6 +179,8 @@ class DrawerView(activity: Activity, private val shell: NativeShell) : FrameLayo
       return
     }
 
+    renderActive(snapshot, p)
+
     var rendered = 0
     snapshot.servers.forEach { server ->
       rendered += addServer(server, p)
@@ -146,7 +190,7 @@ class DrawerView(activity: Activity, private val shell: NativeShell) : FrameLayo
     }
   }
 
-  /** 抽屉自己吃掉空白处的触摸：不接的话点空白会穿到下面的 scrim，顺手把抽屉关了。 */
+  /** 抽屉自己吃掉空白处的触摸：不接的话点空白会穿到下面的正文，顺手把抽屉关了。 */
   override fun onTouchEvent(ev: MotionEvent): Boolean = true
 
   // ---- 列表 ----
@@ -173,8 +217,13 @@ class DrawerView(activity: Activity, private val shell: NativeShell) : FrameLayo
 
     // 机器行右侧给一组 内/公 读数：0.3.85 的抽屉里有，切机器前先看哪条线通。
     val line = shell.statuses.firstOrNull { it.id == server.id }
-    head.addView(lineNote(server, line, p), wrap())
-    group.addView(head, wrap())
+    // 延时列占固定右列宽度：0.3.85 的 `.pd-m .mm{margin-left:auto}` 是「甩到最右并自成两列」，
+    // 直接 wrap 的话它会紧贴机器名，看着像名字的一部分。
+    head.addView(
+      lineNote(server, line, p),
+      LinearLayout.LayoutParams(dp(LINE_COL_DP), ViewGroup.LayoutParams.WRAP_CONTENT),
+    )
+    group.addView(head, match())
 
     if (!server.online) {
       // 离线组的会话是上一轮缓存，画出来只会让人点进一条连不上的会话。
@@ -184,7 +233,7 @@ class DrawerView(activity: Activity, private val shell: NativeShell) : FrameLayo
         wrap(),
       )
       noteShown = true
-      list.addView(group, wrap())
+      addGroup(group, p)
       return 0
     }
 
@@ -222,8 +271,13 @@ class DrawerView(activity: Activity, private val shell: NativeShell) : FrameLayo
         isClickable = true
         isFocusable = true
       }
+      // 名字吃满剩余宽度、计数贴右：0.3.85 的 `.pd-ws .name{flex:1 1 auto}` + `.n{flex:0 0 auto}`，
+      // 逐行右缘对齐才看得出「哪些分组里有几条」。
       wsRow.addView(wsName, LinearLayout.LayoutParams(0, ViewGroup.LayoutParams.WRAP_CONTENT, 1f))
-      wsRow.addView(count, LinearLayout.LayoutParams(ViewGroup.LayoutParams.WRAP_CONTENT, ViewGroup.LayoutParams.WRAP_CONTENT))
+      // 留一点空，别让「dsh-pocket」和「2」粘成「dsh-pocket2」。
+      wsRow.addView(count, LinearLayout.LayoutParams(ViewGroup.LayoutParams.WRAP_CONTENT, ViewGroup.LayoutParams.WRAP_CONTENT).apply {
+        leftMargin = dp(6f)
+      })
       wsRow.contentDescription = foldLabel(wsName.text.toString(), isFolded)
       wsRow.setOnClickListener {
         // 只切子容器的可见性，不重建列表：重建会卡一下，还会把滚动位置弹回顶部。
@@ -234,14 +288,157 @@ class DrawerView(activity: Activity, private val shell: NativeShell) : FrameLayo
         saveFolded()
       }
 
-      group.addView(wsRow, wrap())
+      group.addView(wsRow, match())
       for (session in sessions) body.addView(sessionRow(server.id, session, p), wrap())
-      group.addView(body, wrap())
+      group.addView(body, match())
       rendered += sessions.size
     }
 
-    list.addView(group, wrap())
+    addGroup(group, p)
     return rendered
+  }
+
+  /**
+   * 画「进行中」那一列：所有 running 的会话，跨机器、跨工作区。
+   *
+   * 上限三条：再多就把抽屉顶掉一半，而用户要的是「一眼看到还在跑」，不是列全。
+   * 超出的写一行「还有 N 条正在跑」，点它跳回列表（列表本来就有全部）。
+   * 点条目仍然是 [openSession] 那条路，和列表里的行没有分叉。
+   */
+  private fun renderActive(snapshot: SessionSnapshot, p: Theme.Palette) {
+    activeList.removeAllViews()
+    activeTicks.clear()
+    removeCallbacks(ticker)
+    val listed = ArrayList<Triple<String, String, SessionRow>>()
+    snapshot.servers.forEach { server ->
+      server.workspaces.forEach { ws ->
+        ws.sessions.forEach { s ->
+          // 「进行中」这一列收的不是「正在跑」，而是「还没轮到你处理」：
+          // 跑着的、跑完没看过的、卡在等你回答的，都该浮到这里来。
+          if (!s.blank && shell.stateOf(s) != SessionState.IDLE) listed.add(Triple(server.id, server.platform, s))
+        }
+      }
+    }
+    if (listed.isEmpty()) {
+      activeBox.visibility = View.GONE
+      return
+    }
+    activeBox.visibility = View.VISIBLE
+    listed.take(ACTIVE_MAX).forEach { (serverId, platform, session) ->
+      activeList.addView(activeRow(serverId, platform, session, p), match())
+    }
+    val rest = listed.size - ACTIVE_MAX
+    if (rest > 0) {
+      activeList.addView(
+        Theme.text(context, 11f, p.faint, Theme.Face.MONO).apply {
+          text = "还有 $rest 条待处理"
+          setPadding(dp(28f), dp(2f), dp(14f), dp(4f))
+        },
+        match(),
+      )
+    }
+    // 有时间可显示才起表：全是没有起点的会话（比如只跑了没提过问）就别每秒钟空转一次。
+    if (activeTicks.isNotEmpty()) postDelayed(ticker, TICK_MS)
+  }
+
+  /**
+   * 「进行中」行右侧的时间：从最后一次人工提问算到现在。
+   *
+   * 宿主没有「本轮开始时间」这种东西，`promptAt`（sessionListMetadata.lastPromptAt）
+   * 是唯一能当起点的时刻——它就是你按下回车的那一刻。取不到就退回 `updatedAt`，
+   * 再取不到写空串（宁可少一行信息，也别写出「已进行 56 年」）。
+   */
+  private fun elapsedOf(session: SessionRow, now: Long): String {
+    val start = if (session.promptAt > 0) session.promptAt else session.updatedAt
+    if (start <= 0 || now <= start) return ""
+    val total = (now - start) / 1000
+    val h = total / 3600
+    val m = (total % 3600) / 60
+    val s = total % 60
+    return when {
+      h > 0 -> "%d:%02d:%02d".format(h, m, s)
+      else -> "%d:%02d".format(m, s)
+    }
+  }
+
+  /** 「进行中」里的一行：比列表里的行更淡，一眼区分「这是置顶摘要」。 */
+  private fun activeRow(serverId: String, platform: String, session: SessionRow, p: Theme.Palette): View {
+    val row = LinearLayout(context).apply {
+      orientation = LinearLayout.HORIZONTAL
+      gravity = Gravity.CENTER_VERTICAL
+      setPadding(dp(28f), dp(4f), dp(14f), dp(4f))
+      isClickable = true
+      isFocusable = true
+    }
+    // 行首先是这台电脑的平台图标，再是会话状态：这一区把不同机器的会话混在一起排，
+    // 不带机器标记的话，一眼分不出这条是在哪台机器上跑的。
+    val kind = topKind(platform)
+    row.addView(
+      Glyphs.Platform(context, p.faint, kind, 12f),
+      LinearLayout.LayoutParams(dp(12f), dp(12f)).apply { rightMargin = dp(6f) },
+    )
+    // 和下面会话列表用的是同一个状态图标，两处的颜色/形状不能各画一套。
+    row.addView(
+      stateIcon(session, p),
+      LinearLayout.LayoutParams(dp(12f), dp(12f)).apply { rightMargin = dp(8f) },
+    )
+    val label = Theme.text(context, 12.5f, p.ink2).apply {
+      maxLines = 1
+      ellipsize = TextUtils.TruncateAt.END
+      text = session.title.takeIf { it.isNotEmpty() } ?: session.id
+    }
+    row.addView(label, LinearLayout.LayoutParams(0, ViewGroup.LayoutParams.WRAP_CONTENT, 1f))
+
+    // 模型只画品牌图标、不写名字：这一行右侧还要放已进行时间，两样都写会把标题挤到只剩省略号。
+    if (session.model.model.isNotEmpty() || session.model.brand.isNotEmpty()) {
+      row.addView(modelMark(session.model, p), LinearLayout.LayoutParams(dp(12f), dp(12f)).apply { rightMargin = dp(8f) })
+    }
+
+    // 已进行时间：等宽数字，每行右侧一条直线；由 ticker 每秒刷新文本。
+    val clock = Theme.text(context, 10.5f, p.faint, Theme.Face.MONO).apply {
+      text = elapsedOf(session, System.currentTimeMillis())
+      gravity = Gravity.END
+      includeFontPadding = false
+    }
+    row.addView(clock, wrap())
+    activeTicks.add(clock to session)
+
+    row.contentDescription = label.text.toString()
+    row.setOnClickListener {
+      shell.closeDrawer()
+      shell.openSession(serverId, session.id)
+    }
+    return row
+  }
+
+  /**
+   * 会话状态图标：四种状态一套画法，「进行中」区和下面的会话列表共用。
+   *
+   * 尺寸统一 12dp（圆点本身 8dp，问号占满 12dp），这样两处行首的图标
+   * 在一条竖线上对齐，不会因为一种是圆点一种是字而错开。
+   */
+  private fun stateIcon(session: SessionRow, p: Theme.Palette): View =
+    when (shell.stateOf(session)) {
+      SessionState.RUNNING -> Glyphs.Pulse(context, p.clay, 8f, true)
+      SessionState.ASK -> Glyphs.Ask(context, p.off, 12f)
+      SessionState.REVIEW -> Glyphs.Dot(context, p.blue, 8f)
+      SessionState.IDLE -> View(context).apply {
+        setBackgroundDrawable(Theme.ring(context, p.muted, 1.6f, dp(4f).toFloat()))
+      }
+    }
+
+  /**
+   * 把一台电脑整个加进列表，并在它**上面**补一条分割线（第一台不加）。
+   *
+   * 0.3.85 的 `.pd-g{border-bottom:1px solid var(--bar-line)}` 是画在分组下方的；
+   * 这里改成「除第一台外先插一条线」，视觉一样，但最后那台不会在列表底部多出一根
+   * 悬空的线——抽屉底部本来就有一条给脚注用的分隔。
+   */
+  private fun addGroup(group: View, p: Theme.Palette) {
+    if (list.childCount > 0) {
+      list.addView(separator(p.line), LinearLayout.LayoutParams(ViewGroup.LayoutParams.MATCH_PARENT, dp(1f)))
+    }
+    list.addView(group, match())
   }
 
   private fun sessionRow(serverId: String, session: SessionRow, p: Theme.Palette): View {
@@ -256,18 +453,11 @@ class DrawerView(activity: Activity, private val shell: NativeShell) : FrameLayo
       if (isCurrent) setBackgroundDrawable(Theme.rounded(p.current))
     }
 
-    // 状态点：空闲是空心圈、跑起来是实心绿。0.3.85 用 border 画空心，
-    // 这里同样不给底色，只描一圈 — 实心点会被误读成「有新消息」。
-    val dot = View(context).apply {
-      setBackgroundDrawable(
-        if (session.running) {
-          Theme.rounded(p.lan, dp(4f).toFloat())
-        } else {
-          Theme.ring(context, p.muted, 1.6f, dp(4f).toFloat())
-        },
-      )
-    }
-    row.addView(dot, LinearLayout.LayoutParams(dp(8f), dp(8f)).apply { rightMargin = dp(8f) })
+    // 状态点：空闲是空心圈、跑起来是主题色实心点并呼吸、跑完没看过是蓝点、
+    // 卡在等人回答是红色问号。四种状态一套画法，见 [stateIcon]。
+    // 呼吸用 Glyphs.Pulse 而不是给 View 换背景：它自己管动画的启停，
+    // 抽屉里几十行会话全开着动画会一直占绘制回路，空闲时必须停。
+    row.addView(stateIcon(session, p), LinearLayout.LayoutParams(dp(12f), dp(12f)).apply { rightMargin = dp(8f) })
 
     val label = session.title.takeIf { it.isNotEmpty() } ?: session.id
     val title = Theme.text(context, 13.5f, if (isCurrent) p.clay else p.ink2).apply {
@@ -278,8 +468,10 @@ class DrawerView(activity: Activity, private val shell: NativeShell) : FrameLayo
     row.addView(title, LinearLayout.LayoutParams(0, ViewGroup.LayoutParams.WRAP_CONTENT, 1f))
 
     if (session.model.model.isNotEmpty() || session.model.brand.isNotEmpty()) {
+      // 模型列固定宽度并靠右：每行 chip 宽度随名字长短变，不定宽的话右缘会参差不齐，
+      // 一整列「模型」看起来像被谁咬过一口。宽度 = 图标 12 + 间距 5 + 名字上限 74。
       val chip = modelChip(session.model, p)
-      row.addView(chip, LinearLayout.LayoutParams(ViewGroup.LayoutParams.WRAP_CONTENT, ViewGroup.LayoutParams.WRAP_CONTENT).apply {
+      row.addView(chip, LinearLayout.LayoutParams(dp(MODEL_COL_DP), ViewGroup.LayoutParams.WRAP_CONTENT).apply {
         leftMargin = dp(6f)
       })
     }
@@ -299,10 +491,29 @@ class DrawerView(activity: Activity, private val shell: NativeShell) : FrameLayo
    *
    * 0.3.85 不给它加底框——抽屉里每行都带一个浅色小胶囊，整列看起来像被切碎的表格。
    */
+  /**
+   * 「进行中」行右侧只画品牌图标，不带模型名。
+   *
+   * 和 [modelChip] 用同一份品牌数据（BrandMarks.kt），只是省掉名字那半截——
+   * 那一行的右边要留给已进行时间。认不出的品牌仍退回首字母方块。
+   */
+  private fun modelMark(model: ModelTag, p: Theme.Palette): View {
+    val mark = BrandMark(context, model.brand.ifEmpty { model.model }, p.ink, 12f)
+    if (mark.hasMark()) return mark
+    return Theme.text(context, 10f, p.clayDeep, Theme.Face.MONO).apply {
+      text = brandLetter(model)
+      gravity = Gravity.CENTER
+      includeFontPadding = false
+      setBackgroundDrawable(Theme.rounded(p.current, dp(3f).toFloat()))
+    }
+  }
+
   private fun modelChip(model: ModelTag, p: Theme.Palette): View {
     val row = LinearLayout(context).apply {
       orientation = LinearLayout.HORIZONTAL
-      gravity = Gravity.CENTER_VERTICAL
+      // 整列靠右：图标 + 名字在固定宽的列里贴右缘，短名字不会往左飘，
+      // 一列读下来右边界是一条直线。
+      gravity = Gravity.CENTER_VERTICAL or Gravity.END
     }
     // 品牌图形来自 app/src/brand-marks.json（claude-style 那份数据的同一个源），
     // 由 tools/android-brand-marks.mjs 在打包时生成成 BrandMarks.kt。认不出的品牌退回
@@ -323,7 +534,7 @@ class DrawerView(activity: Activity, private val shell: NativeShell) : FrameLayo
       text = shortModel(model.model)
       maxLines = 1
       ellipsize = TextUtils.TruncateAt.END
-      maxWidth = dp(96f)
+      maxWidth = dp(74f)
     }
     row.addView(name, wrap())
     return row
@@ -382,37 +593,48 @@ class DrawerView(activity: Activity, private val shell: NativeShell) : FrameLayo
 
   /** 机器行右侧那组线路读数：`内 39 · 公 173`，不通的写 `—`。 */
   private fun lineNote(server: ServerSessions, line: LineStatus?, p: Theme.Palette): View {
-    val row = LinearLayout(context).apply {
-      orientation = LinearLayout.HORIZONTAL
+    // 与顶栏同一套写法：两行纵向、标签吃剩余宽度、数值贴右（space-between 的等价写法）。
+    // 早先是并排横排的「●内 — ●公 —」，既和顶栏长得不一样，两台机器的小字还会挤成一片。
+    //
+    // 每行必须撑满列宽，否则「内 —」比「公 56ms」窄一截，两行的右缘对不齐——
+    // 列宽在外层给定（见 addServer 的 LINE_COL_DP），这里只负责把行铺满。
+    val column = LinearLayout(context).apply {
+      orientation = LinearLayout.VERTICAL
       gravity = Gravity.CENTER_VERTICAL
     }
+
     fun add(label: String, ok: Boolean, ms: Long, color: Int) {
-      val dot = LinearLayout.LayoutParams(dp(5f), dp(5f))
+      val row = LinearLayout(context).apply {
+        orientation = LinearLayout.HORIZONTAL
+        gravity = Gravity.CENTER_VERTICAL
+      }
+      val known = ok && ms > 0
+      val tone = if (known) color else p.off
+      row.addView(Glyphs.Dot(context, tone, 5f), LinearLayout.LayoutParams(dp(5f), dp(5f)).apply { rightMargin = dp(3f) })
       val key = Theme.text(context, 9.5f, p.faint, Theme.Face.MONO).apply {
         text = label
         maxLines = 1
       }
-      val value = Theme.text(context, 9.5f, if (ok && ms > 0) color else p.off, Theme.Face.MONO).apply {
-        text = if (ok && ms > 0) "${ms}ms" else "—"
+      row.addView(key, LinearLayout.LayoutParams(0, ViewGroup.LayoutParams.WRAP_CONTENT, 1f))
+      val value = Theme.text(context, 9.5f, tone, Theme.Face.MONO).apply {
+        text = if (known) "${ms}ms" else "—"
         maxLines = 1
+        gravity = Gravity.END
       }
-      val dotView = Glyphs.Dot(context, if (ok && ms > 0) color else p.off, 5f)
-      row.addView(dotView, dot)
-      row.addView(key, LinearLayout.LayoutParams(ViewGroup.LayoutParams.WRAP_CONTENT, ViewGroup.LayoutParams.WRAP_CONTENT).apply {
-        leftMargin = dp(3f)
-        rightMargin = dp(3f)
-      })
-      row.addView(value, LinearLayout.LayoutParams(ViewGroup.LayoutParams.WRAP_CONTENT, ViewGroup.LayoutParams.WRAP_CONTENT).apply {
-        rightMargin = dp(6f)
-      })
+      row.addView(value, LinearLayout.LayoutParams(ViewGroup.LayoutParams.WRAP_CONTENT, ViewGroup.LayoutParams.WRAP_CONTENT))
+      column.addView(
+        row,
+        LinearLayout.LayoutParams(ViewGroup.LayoutParams.MATCH_PARENT, ViewGroup.LayoutParams.WRAP_CONTENT),
+      )
     }
+
     add("内", line?.lanOk ?: false, line?.lanMs ?: 0, p.lan)
     add("公", line?.wanOk ?: false, line?.wanMs ?: 0, p.wan)
     if (line == null || (!line.lanOk && !line.wanOk && server.online)) {
       // 有机器但两条线都没读出毫秒：给一个静止的空态，不要留一排 0ms 假数据。
-      row.alpha = 0.9f
+      column.alpha = 0.9f
     }
-    return row
+    return column
   }
 
   private fun topKind(platform: String): String {
@@ -472,6 +694,9 @@ class DrawerView(activity: Activity, private val shell: NativeShell) : FrameLayo
         for (session in ws.sessions) {
           sb.append(',').append(session.id).append(session.title)
             .append(session.running).append(session.blank).append(session.model.model)
+            // 状态图标还依赖这两样：待答正文变了要重画问号、更新时间变了要重算待查看。
+            // promptAt 是「进行中」那行计时的起点，它变了要重新挂时钟。
+            .append(session.waiting).append(session.updatedAt).append(session.promptAt)
         }
       }
     }
@@ -484,7 +709,15 @@ class DrawerView(activity: Activity, private val shell: NativeShell) : FrameLayo
    * 拖动只从列表区左边缘接手势？不需要：抽屉是自己的一块面板，任意位置按下都应该
    * 能往右甩出去关掉。列表本身的滚动由 ScrollView 处理，这里只认横向位移。
    */
-  override fun dispatchTouchEvent(ev: MotionEvent): Boolean {
+  /**
+   * 横向滑动的接管判定。
+   *
+   * 方向是分状态的：关着时只有往右拖才是「拉开」，开着时只有往左拖才是「收起」。
+   * 早先只认往右（`dx > slop`），于是抽屉打开后往左怎么推都不动，只能点遮罩关。
+   * 判定放在拦截里而不是派发里：一旦接管，列表会收到 ACTION_CANCEL，
+   * 不会出现「抽屉跟着手指走、列表同时在滚」这种双份位移。
+   */
+  override fun onInterceptTouchEvent(ev: MotionEvent): Boolean {
     when (ev.actionMasked) {
       MotionEvent.ACTION_DOWN -> {
         dragStartX = ev.rawX
@@ -498,100 +731,104 @@ class DrawerView(activity: Activity, private val shell: NativeShell) : FrameLayo
         tracker?.addMovement(ev)
         val dx = ev.rawX - dragStartX
         val dy = ev.rawY - downY
-        // 只有明确往右甩才接管：纵向滑动是列表滚动，横向左滑没有动作。
-        if (!dragging && dx > Theme.dp(context, TOUCH_SLOP_DP) && kotlin.math.abs(dx) > kotlin.math.abs(dy)) {
+        val slop = Theme.dp(context, TOUCH_SLOP_DP)
+        val wants = if (shell.isDrawerOpen()) dx < -slop else dx > slop
+        if (!dragging && wants && kotlin.math.abs(dx) > kotlin.math.abs(dy)) {
           dragging = true
           animate().cancel()
-          scrimView()?.animate()?.cancel()
-        }
-        if (dragging) {
-          val width = drawerWidth()
-          val tx = (dragStartTx + dx).coerceIn(-width, 0f)
-          translationX = tx
-          applyScrim(tx, width)
-          return true
         }
       }
       MotionEvent.ACTION_UP, MotionEvent.ACTION_CANCEL -> {
-        tracker?.addMovement(ev)
         if (!dragging) {
           tracker?.recycle()
           tracker = null
-          return super.dispatchTouchEvent(ev)
         }
-        dragging = false
-        tracker?.computeCurrentVelocity(1000)
-        val velocityX = tracker?.xVelocity ?: 0f
-        tracker?.recycle()
-        tracker = null
-        val settleOpen = if (ev.actionMasked == MotionEvent.ACTION_CANCEL) {
-          shell.isDrawerOpen()
-        } else {
-          when {
-            velocityX < -FLING_PX_PER_S -> false
-            velocityX > FLING_PX_PER_S -> true
-            else -> (translationX + drawerWidth()) > drawerWidth() * OPEN_RATIO
-          }
-        }
-        settle(settleOpen)
-        return true
       }
+    }
+    return dragging
+  }
+
+  override fun dispatchTouchEvent(ev: MotionEvent): Boolean {
+    if (dragging) {
+      when (ev.actionMasked) {
+        MotionEvent.ACTION_MOVE -> {
+          tracker?.addMovement(ev)
+          val dx = ev.rawX - dragStartX
+          val width = drawerWidth()
+          val tx = (dragStartTx + dx).coerceIn(-width, 0f)
+          translationX = tx
+          // 正文跟手：抽屉露出多少，正文就被推开多少。
+          shell.pushDrawer(tx + width)
+          return true
+        }
+        MotionEvent.ACTION_UP, MotionEvent.ACTION_CANCEL -> {
+          tracker?.addMovement(ev)
+          dragging = false
+          tracker?.computeCurrentVelocity(1000)
+          val velocityX = tracker?.xVelocity ?: 0f
+          tracker?.recycle()
+          tracker = null
+          val settleOpen = if (ev.actionMasked == MotionEvent.ACTION_CANCEL) {
+            shell.isDrawerOpen()
+          } else {
+            when {
+              velocityX < -FLING_PX_PER_S -> false
+              velocityX > FLING_PX_PER_S -> true
+              else -> (translationX + drawerWidth()) > drawerWidth() * OPEN_RATIO
+            }
+          }
+          settle(settleOpen)
+          return true
+        }
+      }
+      return true
     }
     return super.dispatchTouchEvent(ev)
   }
 
   private fun settle(open: Boolean) {
     animate().cancel()
+    val width = drawerWidth()
     if (open) {
       shell.openDrawer()
       animate().translationX(0f).setDuration(SETTLE_MS).start()
-      scrimView()?.let { panel ->
-        panel.visibility = View.VISIBLE
-        panel.animate().alpha(1f).setDuration(SETTLE_MS).start()
-      }
+      shell.pushDrawer(width.toFloat())
       return
     }
     if (shell.isDrawerOpen()) {
-      // 交给宿主从当前位置收回去，隐藏与遮罩渐隐都由它负责。
+      // 交给宿主从当前位置收回去：面板滑回、正文回到原位，都由它一处负责。
       shell.closeDrawer()
     } else {
-      animate().translationX(-drawerWidth()).setDuration(SETTLE_MS).withEndAction {
+      animate().translationX(-width).setDuration(SETTLE_MS).withEndAction {
         visibility = View.GONE
       }.start()
+      shell.pushDrawer(0f)
     }
-  }
-
-  /** 跟手改遮罩深浅：全开是 1，全关是 0。找不到遮罩就跳过，不影响拖动。 */
-  private fun applyScrim(translation: Float, width: Float) {
-    if (width <= 0f) return
-    val panel = scrimView() ?: return
-    panel.visibility = View.VISIBLE
-    panel.alpha = ((translation + width) / width).coerceIn(0f, 1f)
-  }
-
-  /**
-   * 宿主把遮罩作为兄弟 View 铺满整块，画在最底层；这里按「纯 View + 铺满」认它。
-   * 认不出来就返回 null——拖动只动抽屉自己，是明确允许的降级。
-   */
-  private fun scrimView(): View? {
-    scrim?.let { if (it.parent != null) return it }
-    val host = parent as? ViewGroup ?: return null
-    for (i in 0 until host.childCount) {
-      val child = host.getChildAt(i)
-      if (child === this) continue
-      val lp = child.layoutParams ?: continue
-      if (child.javaClass == View::class.java &&
-        lp.width == ViewGroup.LayoutParams.MATCH_PARENT &&
-        lp.height == ViewGroup.LayoutParams.MATCH_PARENT
-      ) {
-        scrim = child
-        return child
-      }
-    }
-    return null
   }
 
   // ---- 小工具 ----
+
+  /**
+   * 抽屉收起时停表。
+   *
+   * 计时器只负责把几行 TextView 的文字改掉，但抽屉看不见时每秒重排一次纯属白烧电，
+   * 而且它自己会一直 `postDelayed` 续命，不停就永远醒着。
+   */
+  fun stopTicker() {
+    removeCallbacks(ticker)
+  }
+
+  /**
+   * 抽屉展开时重新起表。
+   *
+   * 单独开这个入口是因为 [render] 会按签名早返回：重新打开抽屉时数据没变，
+   * 它一个子 View 都不重建，也就不会走到 [renderActive] 里那行起表代码。
+   */
+  fun resumeTicker() {
+    if (activeTicks.isEmpty()) return
+    removeCallbacks(ticker)
+    postDelayed(ticker, TICK_MS)
+  }
 
   private fun applyInsets(top: Int, bottom: Int) {
     if (top == insetTop && bottom == insetBottom) return
@@ -648,8 +885,39 @@ class DrawerView(activity: Activity, private val shell: NativeShell) : FrameLayo
     }
   }
 
+  /**
+   * 刷新反馈：图标转起来 + 变主题色。
+   *
+   * 用 ObjectAnimator 转 rotation 而不是换图：一次拖动请求就能让系统拿到新矩阵，
+   * 不必每帧重画 path。停下时把角度复位，避免下一轮从歪掉的角度继续。
+   */
+  fun spinRefresh() {
+    val glyph = refreshGlyph ?: return
+    glyph.setColor(Theme.palette(context).clay)
+    spinAnim?.cancel()
+    spinAnim = android.animation.ObjectAnimator.ofFloat(glyph, "rotation", 0f, 360f).apply {
+      duration = 900L
+      repeatCount = android.animation.ValueAnimator.INFINITE
+      interpolator = android.view.animation.LinearInterpolator()
+      start()
+    }
+  }
+
+  fun stopRefresh() {
+    spinAnim?.cancel()
+    spinAnim = null
+    refreshGlyph?.let {
+      it.rotation = 0f
+      it.setColor(Theme.palette(context).muted)
+    }
+  }
+
   private fun wrap(): LinearLayout.LayoutParams =
     LinearLayout.LayoutParams(ViewGroup.LayoutParams.WRAP_CONTENT, ViewGroup.LayoutParams.WRAP_CONTENT)
+
+  /** 撑满抽屉宽度：分组行与它的子块都要铺满，靠右的计数/延时才有「右」可对齐。 */
+  private fun match(): LinearLayout.LayoutParams =
+    LinearLayout.LayoutParams(ViewGroup.LayoutParams.MATCH_PARENT, ViewGroup.LayoutParams.WRAP_CONTENT)
 
   private fun dp(value: Float): Int = Theme.dp(context, value)
 
@@ -667,5 +935,14 @@ class DrawerView(activity: Activity, private val shell: NativeShell) : FrameLayo
     const val SETTLE_MS = 160L
     /** 判定为横甩的最小位移；太小会把列表里的轻微横向抖动当成关门。 */
     const val TOUCH_SLOP_DP = 24f
+    /** 「进行中」右侧的计时器刷新间隔：秒级足够，再密就白烧电。 */
+    const val TICK_MS = 1000L
+    /** 会话行右侧模型列的固定宽度：图标 12 + 间距 5 + 名字上限 74 再加余量。 */
+    const val MODEL_COL_DP = 96f
+    /** 机器行右侧延时列宽：两行「内 / 公」在这条宽度里贴右对齐。 */
+    const val LINE_COL_DP = 62f
+
+    /** 「进行中」那一列最多列几条：再多就把抽屉顶掉一半。 */
+    const val ACTIVE_MAX = 3
   }
 }

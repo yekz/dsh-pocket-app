@@ -131,7 +131,8 @@ class NativeShell(
       FrameLayout.LayoutParams(ViewGroup.LayoutParams.MATCH_PARENT, ViewGroup.LayoutParams.MATCH_PARENT),
     )
 
-    scrim.setBackgroundColor(0x66141413)
+    // 抽屉是「推开」而不是「盖住」，所以这层不压暗——它只负责接「点一下关」。
+    scrim.setBackgroundColor(Color.TRANSPARENT)
     scrim.visibility = View.GONE
     scrim.setOnClickListener { closeDrawer() }
     host.addView(scrim, FrameLayout.LayoutParams(ViewGroup.LayoutParams.MATCH_PARENT, ViewGroup.LayoutParams.MATCH_PARENT))
@@ -295,7 +296,13 @@ class NativeShell(
     }
   }
 
-  fun refreshSessions() {
+  /**
+   * 拉一遍会话快照。
+   *
+   * [done] 在 UI 线程回调，且**无论成功失败都会调**：抽屉里那颗刷新图标靠它停下来，
+   * 漏调一次就是图标永远在转，比没有反馈更糟。
+   */
+  fun refreshSessions(done: (() -> Unit)? = null) {
     val startedAt = System.currentTimeMillis()
     NativeShellBridge.submit("shell.sessions").whenComplete { raw, err ->
       val text = raw ?: ""
@@ -312,12 +319,18 @@ class NativeShell(
           else -> ""
         }
         snapshot = parsed
+        // 第一次见到的会话按当前时间当作「已看过」：不这么做，冷启动那几十条
+        // 历史会话会全部变成蓝色待查看，一眼看过去全在闪。
+        seedSeen(parsed)
+        // 冷启动第一份快照只铺底不弹窗（见 primeAlerts），之后的快照才抓变化。
+        if (!alertsPrimed) primeAlerts(parsed) else maybeAlert(parsed)
         if (drawerOpen) drawer?.render(snapshot)
         settings?.render()
         // 会话标题与底栏计数都从会话快照来得：快照更新了就得跟着刷一遍，
         // 否则标题停在旧会话、底栏计数也不动。
         renderTopBar()
         refreshLive()
+        done?.invoke()
       }
     }
     // 五秒还没回来就把话说明白：抽屉里一直「正在读取会话…」等于不说。
@@ -344,6 +357,133 @@ class NativeShell(
   var currentSessionId: String = ""
     private set
 
+  /**
+   * 已经跑完、但用户还没点开看过的会话（抽屉「进行中」区里的蓝色那类）。
+   *
+   * 判据只用一件事：这条会话的 `updatedAt` 比上次点开它时更晚。
+   * 不去读宿主的「已读」状态——那条信息不在会话快照里，硬猜会把没看过的
+   * 显示成看过了。看过就把它记进 seenAt，updatedAt 再变才会重新变蓝。
+   */
+  private val seenAt = HashMap<String, Long>()
+
+  /** 一条会话是不是「已完成待查看」。 */
+  fun awaitingReview(session: SessionRow): Boolean {
+    if (session.running || session.blank) return false
+    // 当前正在看的那条不算待查看：屏幕上就是它的内容。
+    if (session.id == currentSessionId) return false
+    val stamp = session.updatedAt
+    if (stamp <= 0L) return false
+    return stamp > (seenAt[session.id] ?: 0L)
+  }
+
+  /** 记下「这条看过了」：点开它、或者它自己的更新被我们看到时调用。 */
+  fun markSeen(sessionId: String, stamp: Long) {
+    if (sessionId.isEmpty() || stamp <= 0L) return
+    val old = seenAt[sessionId] ?: 0L
+    if (stamp > old) seenAt[sessionId] = stamp
+  }
+
+  /**
+   * 一条会话此刻该画成哪种状态。
+   *
+   * 判定顺序就是紧急程度：卡在等人回答 > 正在跑 > 跑完没看过 > 空闲。
+   * 一个人同时只能看一条会话，所以「正在看的这条」永远不算待查看——
+   * 屏幕上就是它的内容，再标蓝等于让人反复确认自己正在看的东西。
+   */
+  fun stateOf(session: SessionRow): SessionState = when {
+    session.waiting.isNotEmpty() -> SessionState.ASK
+    session.running -> SessionState.RUNNING
+    awaitingReview(session) -> SessionState.REVIEW
+    else -> SessionState.IDLE
+  }
+
+  /**
+   * 已经就哪种状态提醒过：会话 id → 那次的签名。
+   *
+   * 提醒只针对「变化」，不对「状态」反复响：同一条会话一直卡在等人回答，
+   * 每次快照刷新都弹一次是骚扰。签名变了（换了个问题、或者又跑完一轮）才算新事件。
+   *
+   * 磁盘上的记录不跨进程保存：重启 App 后先按第一份快照铺一遍底（见 [primeAlerts]），
+   * 之后才是变化。
+   */
+  private val announced = HashMap<String, String>()
+
+  /** 同一时刻只弹一个提醒；关掉之前来的新事件留到下一次快照再说。 */
+  private var alertShowing = false
+
+  /** 第一份快照只铺底不弹窗：冷启动时把历史待答全弹一遍等于一次弹了十条。 */
+  private var alertsPrimed = false
+
+  /**
+   * 把「现在就有待答/待查看」的会话记成「已提醒过」，不弹窗。
+   *
+   * 只铺一遍底，之后靠 [maybeAlert] 抓变化。不这么做的话，冷启动第一次快照里
+   * 几条历史待答会在启动瞬间连着弹。
+   */
+  private fun primeAlerts(next: SessionSnapshot) {
+    for (server in next.servers) {
+      for (ws in server.workspaces) {
+        for (session in ws.sessions) {
+          val sig = alertSignature(session) ?: continue
+          announced[session.id] = sig
+        }
+      }
+    }
+    alertsPrimed = true
+  }
+
+  /** 这条会话「值得提醒」时的签名；空闲或正在跑返回 null（跑完了才算一件事）。 */
+  private fun alertSignature(session: SessionRow): String? = when (stateOf(session)) {
+    SessionState.ASK -> "ask:${session.waiting}"
+    SessionState.REVIEW -> "review:${session.updatedAt}"
+    else -> null
+  }
+
+  /**
+   * 检查这一份快照里有没有「刚发生」的待处理事件，有就弹一次窗。
+   *
+   * 只看别人：当前正在看的那条会话不提醒——人就在它里面，还弹窗说「有条会话跑完了」
+   * 只会挡住他自己正在读的内容。
+   */
+  private fun maybeAlert(next: SessionSnapshot) {
+    if (!alertsPrimed) {
+      primeAlerts(next)
+      return
+    }
+    if (alertShowing) return
+    for (server in next.servers) {
+      for (ws in server.workspaces) {
+        for (session in ws.sessions) {
+          if (session.blank || session.id == currentSessionId) continue
+          val sig = alertSignature(session) ?: continue
+          if (announced[session.id] == sig) continue
+          announced[session.id] = sig
+          alertShowing = true
+          val asking = stateOf(session) == SessionState.ASK
+          SessionNoticeDialog(activity, this, server.id, session, asking) { alertShowing = false }.show()
+          return
+        }
+      }
+    }
+  }
+
+  /**
+   * 第一次见到一条会话时，把它当前的时间当作「已看过」。
+   *
+   * 不做这一步，冷启动第一条快照里的几十条历史会话会全部变成待查看——
+   * 用户看到的是一片蓝，而不是「哪几条刚跑完」。代价是重启后看不到
+   * 上一次会话留下的待查看标记，这个取舍比满屏蓝色好。
+   */
+  private fun seedSeen(next: SessionSnapshot) {
+    for (server in next.servers) {
+      for (ws in server.workspaces) {
+        for (session in ws.sessions) {
+          if (!seenAt.containsKey(session.id)) seenAt[session.id] = session.updatedAt
+        }
+      }
+    }
+  }
+
   /** 当前会话的标题，取不到就空串（顶栏退回机器名）。 */
   fun sessionTitle(): String? {
     val id = currentSessionId
@@ -358,12 +498,39 @@ class NativeShell(
     return null
   }
 
+  /** 一条会话在快照里的更新时间，取不到就 0（意味着「没有可比的基准」）。 */
+  private fun updatedAtOf(sessionId: String): Long {
+    for (server in snapshot.servers) {
+      for (ws in server.workspaces) {
+        for (session in ws.sessions) {
+          if (session.id == sessionId) return session.updatedAt
+        }
+      }
+    }
+    return 0L
+  }
+
   /** 顶栏标题与内/公两行一起重画。所有 render 调用点都走这里，别各写一份参数。 */
   private fun renderTopBar() {
     // 横屏整屏都给页面用：0.3.85 在横屏把 #__pocket_top 整个 display:none 掉，
     // 因为那时正文已经是电脑版布局，机器名与延时没有位置也不该抢高度。
     topBar?.visibility = if (isLandscape()) View.GONE else View.VISIBLE
-    topBar?.render(bootstrap, statuses, sessionTitle())
+    topBar?.render(bootstrap, statuses, sessionTitle(), snapshotPlatform())
+  }
+
+  /**
+   * 从会话快照里取「这台机器是什么系统」。
+   *
+   * 扫码添加只写 id / 名字 / 两条线路，`platform` 是空的；真值只有等 Rust 拉到
+   * 会话快照才带回来（`ServerSessions.platform` 来自宿主的 `host.platform`）。
+   * 顶栏图标认不出平台就画方框，所以这里必须兜这一层。
+   */
+  private fun snapshotPlatform(): String {
+    val current = statuses.firstOrNull { it.online }?.id
+      ?: statuses.firstOrNull()?.id
+    return snapshot.servers.firstOrNull { it.id == current && it.platform.isNotEmpty() }?.platform
+      ?: snapshot.servers.firstOrNull { it.platform.isNotEmpty() }?.platform
+      ?: ""
   }
 
   /**
@@ -453,6 +620,9 @@ class NativeShell(
       // 打不开的会话若也记下来，顶栏会显示一条根本没打开的标题。
       activity.runOnUiThread {
         currentSessionId = sessionId
+        // 点开就算看过了：蓝色待查看点要当场消掉，不能等下一次快照刷新。
+        // 时间戳取这条会话当前的 updatedAt，之后它再更新才会重新变蓝。
+        markSeen(sessionId, updatedAtOf(sessionId))
         renderTopBar()
         drawer?.render(snapshot)
         refreshLive()
@@ -616,12 +786,32 @@ class NativeShell(
     val panel = drawer ?: return
     drawerOpen = true
     panel.visibility = View.VISIBLE
-    scrim.visibility = View.VISIBLE
-    scrim.alpha = 0f
+    scrim.visibility = View.GONE
     panel.animate().translationX(0f).setDuration(ANIM_MS).start()
-    scrim.animate().alpha(1f).setDuration(ANIM_MS).start()
+    pushDrawer(Theme.drawerWidth(activity).toFloat(), ANIM_MS)
+    panel.resumeTicker()
     panel.render(snapshot)
     refreshSessions()
+  }
+
+  /**
+   * 抽屉推开的位移落在正文上，而不是拿遮罩把它压暗盖住。
+   *
+   * 0.3.85 的做法是给 `body > *` 加 `translateX(--pd-w)`，正文整块右移、顶底栏跟着移；
+   * 原生壳里正文是 Tauri 的 WebView、顶栏底栏是自己的 View，所以三样一起挪。
+   * 抽屉拖动时也要跟着走，所以对外公开给 DrawerView 调（名字取 pushDrawer，免得
+   * 和抽屉自身 translationX 混淆）。
+   *
+   * `durationMs > 0` 时走动画，跟抽屉面板同时起同时停；拖动时传 0 直接落位。
+   */
+  fun pushDrawer(px: Float, durationMs: Long = 0L) {
+    val offset = px.coerceIn(0f, Theme.drawerWidth(activity).toFloat())
+    val targets = listOfNotNull(webView, topBar, footBar)
+    if (durationMs <= 0L) {
+      targets.forEach { it.translationX = offset }
+      return
+    }
+    targets.forEach { it.animate().translationX(offset).setDuration(durationMs).start() }
   }
 
   /**
@@ -636,11 +826,10 @@ class NativeShell(
     val base = if (drawerOpen) 0f else -width
     val px = (base + dx).coerceIn(-width, 0f)
     panel.animate().cancel()
-    scrim.animate().cancel()
     panel.visibility = View.VISIBLE
-    scrim.visibility = View.VISIBLE
+    // 正文跟手：抽屉露多少，正文就被推开多少。
+    pushDrawer(px + width)
     panel.translationX = px
-    scrim.alpha = (px + width) / width
   }
 
   /** 松手吸附。open 为真就展开（并拉一次会话），否则收回。 */
@@ -651,12 +840,11 @@ class NativeShell(
       if (!drawerOpen) {
         drawerOpen = true
         panel.visibility = View.VISIBLE
-        scrim.visibility = View.VISIBLE
         panel.render(snapshot)
         refreshSessions()
       }
       panel.animate().translationX(0f).setDuration(ANIM_MS).start()
-      scrim.animate().alpha(1f).setDuration(ANIM_MS).start()
+      pushDrawer(width, ANIM_MS)
       return
     }
     if (drawerOpen) {
@@ -667,22 +855,19 @@ class NativeShell(
     panel.animate().translationX(-width).setDuration(ANIM_MS)
       .withEndAction { if (!drawerOpen) panel.visibility = View.GONE }
       .start()
-    scrim.animate().alpha(0f).setDuration(ANIM_MS)
-      .withEndAction { if (!drawerOpen) scrim.visibility = View.GONE }
-      .start()
+    pushDrawer(0f, ANIM_MS)
   }
 
   fun closeDrawer() {
     if (!drawerOpen) return
     val panel = drawer ?: return
     drawerOpen = false
+    panel.stopTicker()
     val width = Theme.drawerWidth(activity).toFloat()
     panel.animate().translationX(-width).setDuration(ANIM_MS).withEndAction {
       if (!drawerOpen) panel.visibility = View.GONE
     }.start()
-    scrim.animate().alpha(0f).setDuration(ANIM_MS).withEndAction {
-      if (!drawerOpen) scrim.visibility = View.GONE
-    }.start()
+    pushDrawer(0f, ANIM_MS)
   }
 
   fun isDrawerOpen(): Boolean = drawerOpen
@@ -782,6 +967,9 @@ class NativeShell(
       }
       NativeShellSink.KIND_SESSIONS -> {
         snapshot = SessionParser.parseSessions(payloadJson)
+        // 先补「已看过」的基准，再判要不要提醒：顺序反了会把刚记录的已读当成新事件。
+        seedSeen(snapshot)
+        maybeAlert(snapshot)
         if (drawerOpen) drawer?.render(snapshot)
         settings?.render()
       }

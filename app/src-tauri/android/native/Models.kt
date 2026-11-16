@@ -41,8 +41,34 @@ data class SessionRow(
   val running: Boolean = false,
   /** 空会话：没有内容也没在跑。抽屉里除了当前那条都不显示。 */
   val blank: Boolean = false,
+  /** 最后一次更新时间（毫秒）。「已完成待查看」靠它跟上次点开时比。 */
+  val updatedAt: Long = 0L,
+  /** 最后一次人工提问的时间（毫秒）。更新晚于它就是「跑完了还没点开过」。 */
+  val promptAt: Long = 0L,
+  /** 非空表示 Agent 卡在等人回答上，内容是这个问题的正文。 */
+  val waiting: String = "",
   val model: ModelTag = ModelTag(),
 )
+
+/**
+ * 一条会话在抽屉里该画成什么样子。
+ *
+ * 四种状态互斥，判定顺序就是紧急程度：卡在等人回答的优先，
+ * 其次是正在跑，再其次是跑完没看过的。都没占就是普通空闲。
+ */
+enum class SessionState {
+  /** Agent 正在干活：主题色实心点 + 呼吸。 */
+  RUNNING,
+
+  /** 卡在等你回答：红色问号。 */
+  ASK,
+
+  /** 跑完了但还没点开看过：蓝色实心点。 */
+  REVIEW,
+
+  /** 空闲：空心圈。 */
+  IDLE,
+}
 
 data class WorkspaceRow(
   val id: String = "",
@@ -222,6 +248,9 @@ object SessionParser {
           title = Json.str(o, "title"),
           running = Json.bool(o, "running"),
           blank = Json.bool(o, "blank"),
+          updatedAt = Json.long(o, "updatedAt"),
+          promptAt = Json.long(o, "promptAt"),
+          waiting = Json.str(o, "waiting"),
           model = ModelTag(model = Json.str(m, "model"), brand = Json.str(m, "brand")),
         ),
       )

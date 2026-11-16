@@ -45,7 +45,11 @@ class FootBarView(activity: Activity, private val shell: NativeShell) : FrameLay
     }
 
     left.addView(
-      Gear(activity, Glyphs.Menu(activity, p.muted, 15f), "工作区") { shell.openDrawer() },
+      Gear(activity, Glyphs.Menu(activity, p.muted, 15f), "工作区") {
+        // 开关同一颗键：抽屉开着时再点是收起。早先只有 openDrawer，
+        // 抽屉打开后想收起来只能点面板外那一条，很容易点空。
+        if (shell.isDrawerOpen()) shell.closeDrawer() else shell.openDrawer()
+      },
       LinearLayout.LayoutParams(dp(HIT_DP), dp(HIT_DP)),
     )
     left.addView(

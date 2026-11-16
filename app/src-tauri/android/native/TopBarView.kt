@@ -93,7 +93,12 @@ class TopBarView(activity: Activity, private val shell: NativeShell) : FrameLayo
    * [sessionTitle] 非空说明正在看某条会话，标题换成会话名——0.3.85 里顶栏标题
    * 会跟着 `document.title` 走，那正是会话标题。
    */
-  fun render(bootstrap: Bootstrap, statuses: List<LineStatus>, sessionTitle: String? = null) {
+  fun render(
+    bootstrap: Bootstrap,
+    statuses: List<LineStatus>,
+    sessionTitle: String? = null,
+    hostPlatform: String = "",
+  ) {
     val p = Theme.palette(context)
     setBackgroundDrawable(Theme.rounded(p.surface))
     title.setTextColor(p.ink)
@@ -102,8 +107,15 @@ class TopBarView(activity: Activity, private val shell: NativeShell) : FrameLayo
     val saved = bootstrap.servers.firstOrNull { it.id == current?.id }
       ?: bootstrap.servers.firstOrNull()
 
+    // 扫码添加的机器在地址簿里没有 platform（只有 id / 名字 / 两条线路），
+    // 但会话快照里那台机器带 platform——抽屉的机器行能画对图标就是靠它。
+    // 顶栏早先只读地址簿，于是这类机器一律落到 unknown（方框）。
+    val platform = saved?.platform?.takeIf { it.isNotEmpty() }
+      ?: hostPlatform.takeIf { it.isNotEmpty() }
+      ?: bootstrap.platform
+
     icon.setColor(p.ink)
-    icon.setKind(platformKind(saved?.platform.orEmpty()))
+    icon.setKind(platformKind(platform))
 
     title.text = when {
       !sessionTitle.isNullOrEmpty() -> sessionTitle

@@ -260,3 +260,68 @@ test('buildIndex：没有 cwd 的会话也保留在未分组里', () => {
   assert.equal(index.workspaces[0].title, '未分组');
   assert.deepEqual(index.workspaces[0].sessions.map((s) => s.id), ['s1']);
 });
+
+test('buildIndex：sessionListMetadata.lastPromptAt 透成 promptAt，供壳判断「跑完了没看过」', () => {
+  // 宿主没有已读态：会话列表里没有 lastReadAt / seenAt。
+  // 唯一可用的基准是「最后一次人工提问的时间」——更新比它更晚，就是跑完没人看。
+  const promptedAt = NOW - 30 * 60 * 1000;
+  const index = buildIndex({
+    now: NOW,
+    summaries: [
+      session('s1', {
+        cwd: '/w',
+        projections: {
+          kind: 'cached',
+          asOfSeq: 1,
+          values: { sessionListMetadata: { blank: false, lastPromptAt: promptedAt } },
+        },
+      }),
+    ],
+    workspaces: [{ id: 'w', title: 'W', path: '/w', status: 'ok' }],
+    archivedIds: [],
+    pinnedIds: [],
+  });
+
+  assert.equal(index.workspaces[0].sessions[0].promptAt, promptedAt);
+});
+
+test('buildIndex：userQuestions 投影里有待答提问时透成 waiting，正文取第一个问题', () => {
+  const index = buildIndex({
+    now: NOW,
+    summaries: [
+      session('s1', {
+        cwd: '/w',
+        projections: {
+          kind: 'cached',
+          asOfSeq: 1,
+          values: {
+            userQuestions: {
+              active: [{ callId: 'c1', state: 'open', questions: [{ question: '要继续吗？' }] }],
+              settled: [],
+            },
+          },
+        },
+      }),
+      session('s2', {
+        cwd: '/w',
+        projections: {
+          kind: 'cached',
+          asOfSeq: 1,
+          values: {
+            userQuestions: {
+              active: [{ callId: 'c2', state: 'continued', questions: [{ question: '已经答过了' }] }],
+              settled: [{ callId: 'c2', answers: [] }],
+            },
+          },
+        },
+      }),
+    ],
+    workspaces: [{ id: 'w', title: 'W', path: '/w', status: 'ok' }],
+    archivedIds: [],
+    pinnedIds: [],
+  });
+
+  const rows = index.workspaces[0].sessions;
+  assert.equal(rows.find((s) => s.id === 's1').waiting, '要继续吗？', '还有 open 的提问就要透出正文');
+  assert.equal(rows.find((s) => s.id === 's2').waiting, '', 'continued 的不再算待答，别让问号一直亮着');
+});

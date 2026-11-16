@@ -34,6 +34,8 @@ object Theme {
     val lan: Int,
     val wan: Int,
     val off: Int,
+    /** 已完成、但还没被打开看过：蓝色。和「进行中」的陶土色分得开，不和错误红撞。 */
+    val blue: Int,
   )
 
   private val light = Palette(
@@ -55,6 +57,7 @@ object Theme {
     lan = 0xFF3F7A5A.toInt(),
     wan = 0xFFA06F2C.toInt(),
     off = 0xFFA8493A.toInt(),
+    blue = 0xFF3B6EA5.toInt(),
   )
 
   private val dark = Palette(
@@ -74,6 +77,7 @@ object Theme {
     lan = 0xFF7FB894.toInt(),
     wan = 0xFFD9AC6D.toInt(),
     off = 0xFFE0938A.toInt(),
+    blue = 0xFF7FA9D8.toInt(),
   )
 
   /**
