@@ -108,3 +108,35 @@ test('当前会话标题用 clayText，clay 本色对比度不够', () => {
   assert.ok(theme.includes('val clayText: Int,'), '调色板要有 clayText 一档');
   assert.ok(drawer.includes('p.clayText'), '当前会话标题要用 clayText');
 });
+
+test('进行中行有任务清单时摞一条分格进度条，行高多出那一层', () => {
+  const drawer = read(`${NATIVE_DIR}/DrawerView.kt`);
+  const bar = read(`${NATIVE_DIR}/SegmentBar.kt`);
+  // 格数就是任务总数：7 件任务画 7 格，完成的填绿、进行中的填主题色。
+  assert.ok(bar.includes('const val MAX_SEGMENTS = 14'), '超过 14 格退回连续条，再细分就糊成虚线');
+  assert.ok(
+    bar.includes('const val DONE_COLOR = 0xFF29C258.toInt()'),
+    '完成格用需求指定的绿，深浅两套主题共用同一个值',
+  );
+  assert.ok(
+    bar.includes('i < completed -> doneColor') && bar.includes('i < completed + inProgress -> nowColor'),
+    '前 completed 格填完成色，接着 inProgress 格填主题色，其余留轨',
+  );
+  assert.ok(
+    drawer.includes('const val ACTIVE_TASK_DP = 38f') && drawer.includes('const val ACTIVE_BAR_DP = 3f'),
+    '有清单的行 38dp：28dp 标题行 + 一层进度条',
+  );
+  assert.ok(drawer.includes('return withProgress(row, tasks, p)'), '有清单才摞进度条');
+  assert.ok(
+    drawer.includes('leftMargin = dp(34f)'),
+    '进度条左边与标题对齐（12 内边距 + 12 图标 + 10 间距 = 34dp）',
+  );
+  assert.ok(
+    drawer.includes('if (tall) ACTIVE_TASK_DP else ACTIVE_DP'),
+    '没有清单的行仍是 28dp，不要为所有行都留一条空轨',
+  );
+  assert.ok(
+    drawer.includes('SegmentBar(context)'),
+    '抽屉要复用同一个 SegmentBar，不另画一套',
+  );
+});

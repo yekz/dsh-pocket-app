@@ -49,7 +49,8 @@ test('取数走宿主投影，且对老宿主降级而不是抛错', () => {
   assert.match(index, /hostLiveSource\(ctx\)/, 'index 必须用适配层接宿主，不自己拼取数逻辑');
 
   const live = read('lib/live.mjs');
-  assert.match(live, /svc\('sessionQuery'\)/, '任务与子代理目录来自 sessionQuery 的完整投影');
+  // 取法两种都算数：直接在适配层里 svc('sessionQuery')，或走共用的 serviceOf(ctx) 助手。
+  assert.match(live, /\('sessionQuery'\)/, '任务与子代理目录来自 sessionQuery 的完整投影');
   assert.match(live, /projectionMode: 'all'/, '不读完整投影就拿不到 todos');
   assert.match(live, /svc\('agents'\)/, '运行态必须取 agents 服务的 status（与会话列表同源）');
   assert.match(live, /Symbol\.dispose/, 'observeSession 是租约，必须释放');

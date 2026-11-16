@@ -325,3 +325,21 @@ test('buildIndex：userQuestions 投影里有待答提问时透成 waiting，正
   assert.equal(rows.find((s) => s.id === 's1').waiting, '要继续吗？', '还有 open 的提问就要透出正文');
   assert.equal(rows.find((s) => s.id === 's2').waiting, '', 'continued 的不再算待答，别让问号一直亮着');
 });
+
+test('buildIndex：有任务清单的会话带 tasks 计数，没有的给 null', () => {
+  const index = buildIndex({
+    now: NOW,
+    summaries: [session('s1'), session('s2')],
+    workspaces: [],
+    archivedIds: [],
+    pinnedIds: [],
+    tasks: { s1: { total: 7, completed: 3, inProgress: 1, pending: 3 } },
+  });
+  const rows = index.workspaces[0].sessions;
+  assert.deepEqual(
+    rows.find((r) => r.id === 's1').tasks,
+    { total: 7, completed: 3, inProgress: 1, pending: 3 },
+    '进行中的会话要带整份计数，壳靠 total 定格数',
+  );
+  assert.equal(rows.find((r) => r.id === 's2').tasks, null, '没有清单就是 null，壳据此不画进度条');
+});

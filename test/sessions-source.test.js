@@ -85,3 +85,100 @@ test('服务按需从 ctx.get() 解析，而不是在 apply 时抓一次', async
   assert.deepEqual([...src.archivedIds()], ['session-old']);
   assert.deepEqual([...src.pinnedIds()], ['session-late']);
 });
+
+// 「进行中」一列的分格进度条要按会话读任务清单。todos 投影声明了 summary:false，
+// 会话列表里根本没有它，只能对每条候选会话单独取一次完整投影。
+test('任务进度只读「进行中」那一列：跑着的、等回答的、跑完没看过的', async () => {
+  const observed = [];
+  const src = hostSessionsSource({
+    sessionQuery: {
+      observeSession: async (id) => {
+        observed.push(id);
+        return { projections: { values: { todos: [{ content: 'a', status: 'completed' }] } } };
+      },
+    },
+  });
+  const tasks = await src.listTasks([
+    { sessionId: 's-run', updatedAt: 100, running: true },
+    { sessionId: 's-idle', updatedAt: 100, running: false },
+    { sessionId: 's-blank', updatedAt: 100, running: true, blank: true },
+    {
+      sessionId: 's-ask',
+      updatedAt: 100,
+      running: false,
+      projections: { values: { userQuestions: { active: [{ state: 'open', questions: [{ question: '选哪个' }] }] } } },
+    },
+    {
+      sessionId: 's-review',
+      updatedAt: 200,
+      running: false,
+      projections: { values: { sessionListMetadata: { lastPromptAt: 100 } } },
+    },
+  ]);
+  assert.deepEqual(observed.sort(), ['s-ask', 's-review', 's-run'], '空闲的与空会话不该被观察');
+  assert.deepEqual(tasks['s-run'], { total: 1, completed: 1, inProgress: 0, pending: 0 });
+  assert.equal(tasks['s-idle'], undefined, '没有候选就没有条目，壳据此不画进度条');
+});
+
+test('同一会话的进度按最短间隔重读：一处跑起来不会每 300 毫秒读一次完整投影', async () => {
+  let calls = 0;
+  let clock = 10_000;
+  const src = hostSessionsSource(
+    {
+      sessionQuery: {
+        observeSession: async () => {
+          calls += 1;
+          return { projections: { values: { todos: [{ content: 'a', status: 'pending' }] } } };
+        },
+      },
+    },
+    { now: () => clock },
+  );
+  await src.listTasks([{ sessionId: 's1', updatedAt: 1000, running: true }]);
+  assert.equal(calls, 1);
+  clock += 300;
+  await src.listTasks([{ sessionId: 's1', updatedAt: 2000, running: true }]);
+  assert.equal(calls, 1, '刚读过不到 1.2 秒，状态变了也先复用旧读数，晚一格看不出来');
+  clock += 2000;
+  await src.listTasks([{ sessionId: 's1', updatedAt: 3000, running: true }]);
+  assert.equal(calls, 2, '过了最短间隔才重读');
+  clock += 1000;
+  await src.listTasks([{ sessionId: 's1', updatedAt: 3000, running: true }]);
+  assert.equal(calls, 2, '状态没变就一直复用，不白读');
+});
+
+test('观察用完即释放：不释放会把冷会话钉在宿主缓存里', async () => {
+  let released = 0;
+  const src = hostSessionsSource({
+    sessionQuery: {
+      observeSession: async () => ({
+        projections: { values: { todos: [] } },
+        [Symbol.dispose]: () => { released += 1; },
+      }),
+    },
+  });
+  await src.listTasks([{ sessionId: 's1', updatedAt: 1, running: true }]);
+  assert.equal(released, 1);
+});
+
+test('宿主没挂 sessionQuery 时任务进度退化成空对象，抽屉照常出', async () => {
+  const src = hostSessionsSource({});
+  assert.deepEqual(await src.listTasks([{ sessionId: 's1', updatedAt: 1, running: true }]), {});
+});
+
+test('单条会话读失败只丢它自己：一条坏了不能拖垮整列进度', async () => {
+  const src = hostSessionsSource({
+    sessionQuery: {
+      observeSession: async (id) => {
+        if (id === 's-bad') throw new Error('boom');
+        return { projections: { values: { todos: [{ content: 'a', status: 'completed' }] } } };
+      },
+    },
+  });
+  const tasks = await src.listTasks([
+    { sessionId: 's-bad', updatedAt: 1, running: true },
+    { sessionId: 's-ok', updatedAt: 1, running: true },
+  ]);
+  assert.equal(tasks['s-bad'], undefined);
+  assert.deepEqual(tasks['s-ok'], { total: 1, completed: 1, inProgress: 0, pending: 0 });
+});

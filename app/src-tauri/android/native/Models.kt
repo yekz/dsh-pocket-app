@@ -35,6 +35,19 @@ data class LineStatus(
 
 data class ModelTag(val model: String = "", val brand: String = "")
 
+/**
+ * 一条会话的任务清单计数（宿主 `todos` 投影折出来的四档）。
+ *
+ * `todos` 投影声明了 `summary:false`，会话列表摘要里读不到，插件按需单独观察后下发；
+ * 没有清单的会话这一项是 null，抽屉据此不画进度条。
+ */
+data class TaskProgress(
+  val total: Int = 0,
+  val completed: Int = 0,
+  val inProgress: Int = 0,
+  val pending: Int = 0,
+)
+
 data class SessionRow(
   val id: String = "",
   val title: String = "",
@@ -48,6 +61,8 @@ data class SessionRow(
   /** 非空表示 Agent 卡在等人回答上，内容是这个问题的正文。 */
   val waiting: String = "",
   val model: ModelTag = ModelTag(),
+  /** 任务清单计数；null 表示这条会话没有清单（或这次没给它读）。 */
+  val tasks: TaskProgress? = null,
 )
 
 /**
@@ -242,6 +257,7 @@ object SessionParser {
     for (i in 0 until arr.length()) {
       val o = arr.optJSONObject(i) ?: continue
       val m = Json.obj(o, "model")
+      val t = Json.obj(o, "tasks")
       out.add(
         SessionRow(
           id = Json.str(o, "id"),
@@ -252,6 +268,14 @@ object SessionParser {
           promptAt = Json.long(o, "promptAt"),
           waiting = Json.str(o, "waiting"),
           model = ModelTag(model = Json.str(m, "model"), brand = Json.str(m, "brand")),
+          tasks = t?.let {
+            TaskProgress(
+              total = it.optInt("total", 0),
+              completed = it.optInt("completed", 0),
+              inProgress = it.optInt("inProgress", 0),
+              pending = it.optInt("pending", 0),
+            )
+          },
         ),
       )
     }
