@@ -690,6 +690,15 @@ class MainActivity : TauriActivity() {
       }
     }
 
+    /**
+     * 页面报「现在看的是哪条会话」。壳只在点开会话时才记这条，于是直连、
+     * 切机器、或在宿主里自己切过会话之后，底栏进度一直空着。
+     */
+    @JavascriptInterface
+    fun noteSession(id: String) {
+      runOnUiThread { shell?.notePageSession(id) }
+    }
+
     /** 整份快照（JSON 字符串，空串＝空态）。页面每 2 秒比一次 at，变了才推。 */
     @JavascriptInterface
     fun rightSet(json: String) {

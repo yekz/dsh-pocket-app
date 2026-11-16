@@ -87,14 +87,18 @@ test('会话行单行省略：标题可缩、模型标签不缩、标题与模�
   assert.doesNotMatch(css, /\.pd-s \.m\{/, '时间列整列删：不再画相对时间');
 });
 
-test('整页左右滑：左半屏起手、捕获阶段监听、只在真横向时拦默认滚动', () => {
+test('整页左右滑：整屏都是起手区、捕获阶段监听、只在真横向时拦默认滚动', () => {
   const js = cssBlock('REMOTE_FACADE_JS');
   assert.match(js, /touchstart/, '用触摸事件（移动端 WebView 上 pointer 事件的 preventDefault 不可靠）');
   assert.match(js, /touchmove/, '滑动过程要能拦下纵向滚动');
   assert.match(js, /passive:\s*false/, '不声明 passive:false 就 preventDefault 不了');
   assert.match(js, /preventDefault\(\)/, '真横向时才拦，纵向要放行给页面滚动');
-  assert.match(js, /START_RATIO = 0\.5/, '起手区放宽到左半屏：只认最左一条会被系统返回手势抢走');
-  assert.match(js, /t\.clientX > window\.innerWidth \* START_RATIO/, '起手判定按视口比例，不是固定像素');
+  assert.doesNotMatch(js, /START_RATIO/, '整屏都是起手区：不再按 clientX 判左右半屏');
+  assert.match(js, /PANEL_SETTLE_RATIO = 1 \/ 3/, '松手阈值只有一份，取面板宽度的 1/3：超过就补完，否则回弹');
+  assert.match(js, /function panelSettle\(side, dx\)/, '松手判定左右共用同一个函数，不按视口宽度算');
+  assert.match(js, /function pickPanel\(dx\)/, '出哪块板只有一个判断入口');
+  assert.equal(js.match(/addEventListener\('touchstart'/g).length, 1, '整页只能有一套 touchstart：两侧各一套时互斥只能靠人写 if');
+  assert.equal(js.match(/addEventListener\('touchmove'/g).length, 1, '整页只能有一套 touchmove');
   assert.match(js, /inHorizontalScroller\(ev\.target\)/, '落在可横滚元素里不起手，那是页面自己的手势');
   assert.match(js, /EDGE_PX = 32/, '最边缘那条仍记录为 32px，供真机排查与原生豁免对齐');
   assert.doesNotMatch(js, /EDGE_PX = 24/, '不要退回 24px');
@@ -231,4 +235,27 @@ test('点版本号：清单跟随重定向取回，取晚了也能就地出结�
   assert.match(rust, /window\.__pocketUpdate = /, '推送写进页面');
   assert.match(js, /function updateInfo\(\) \{ return window\.__pocketUpdate \|\| UPDATE; \}/, '点击时优先读后推的那份');
   assert.match(js, /flashVer\('正在检查更新…'\)/, '还没取到清单时给「正在检查」而不是「没配服务器」');
+});
+
+test('底栏任务计数可点：点一下展开/收起页面里的任务清单', () => {
+  const css = cssBlock('BAR_CSS');
+  const js = cssBlock('INJECT_JS');
+  // 需求：进度就摆在眼前，点一下数字就能展开，不必先开抽屉再滑回对话。
+  assert.match(
+    css,
+    /#__pocket_bar \.pbc\{[^}]*pointer-events:auto/,
+    '胶囊要接点击：底栏本体是 pointer-events:none，子元素必须自己打开',
+  );
+  assert.doesNotMatch(
+    css,
+    /#__pocket_bar \.pbc\{[^}]*pointer-events:none/,
+    '再写回 none 就点不动了',
+  );
+  assert.match(js, /window\.__pocketToggleTodos/, '要留一个可被原生壳调用的钩子');
+  assert.match(
+    js,
+    /\[data-testid="todo-panel"\] button/,
+    '只认宿主的 data-testid：CSS module 的哈希类名每次升级都会变',
+  );
+  assert.match(js, /liveBox\.addEventListener\('click'/, '网页壳里点胶囊走同一套展开/收起');
 });

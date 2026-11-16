@@ -128,3 +128,42 @@ test('底栏上沿把 1dp 分隔线换成整宽分格进度条', () => {
   );
   assert.ok(bar.includes('class SegmentBar(context: Context) : View(context)'), '两处共用一个画法');
 });
+
+test('底栏任务计数可点：点一下展开/收起页面里的任务清单', () => {
+  const foot = read('FootBarView.kt');
+  const shell = read('NativeShell.kt');
+  // 需求：进度就摆在眼前，不该为了看一眼它先开抽屉再滑回对话。
+  assert.ok(
+    foot.includes('setOnClickListener { shell.toggleTodos() }'),
+    '计数胶囊要接点击，并转给壳（清单是宿主的插件面板，只有页面自己点得到）',
+  );
+  assert.ok(
+    !foot.includes('isClickable = false'),
+    '不能再声明「计数是只读状态」：点了没反应才是真 bug',
+  );
+  assert.ok(shell.includes('fun toggleTodos()'), '壳要有一个转调入口');
+  assert.ok(
+    shell.includes('window.__pocketToggleTodos'),
+    '具体怎么点由注入立面决定：宿主类名是构建哈希，只有 data-testid 稳定',
+  );
+});
+
+test('页面回报当前会话：壳不再只认「点开过的那条」', () => {
+  const shell = read('NativeShell.kt');
+  const patch = readFileSync(join(root, 'tools', 'patch-android-gradle.mjs'), 'utf8');
+  const facade = libRs();
+  // 现象：直连或切机器进来的页面，底栏进度要等去抽屉里点一下那条会话才有数。
+  assert.ok(shell.includes('fun notePageSession(sessionId: String)'), '壳要接收页面报上来的会话 id');
+  assert.ok(
+    patch.includes('fun noteSession(id: String)') && patch.includes('.notePageSession(id)'),
+    'PocketUI 要有 noteSession 桥，事件线程转到 UI 线程',
+  );
+  assert.ok(
+    facade.includes('ui.noteSession(sid)'),
+    '注入立面认出当前会话后要报一次，且相同 id 不重复喊',
+  );
+  assert.ok(
+    facade.includes('var liveSidSent = ') ,
+    '只报变化：每 4 秒一次的 tick 不该每次都过一趟 JS→Java',
+  );
+});

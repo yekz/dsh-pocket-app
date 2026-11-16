@@ -4654,6 +4654,20 @@ const INJECT_JS: &str = r#"
     pocketLiveNote('—');
   }
 
+  // 页面认出「现在看的是哪条会话」就报给原生。壳原来只在点开会话时才记这条，
+  // 于是直连、切机器、或在宿主里自己切过之后，底栏进度一直空着——要等用户
+  // 去抽屉里点一下那条会话才有数。只报变化，不每次 tick 都喊一嗓子。
+  var liveSidSent = '';
+  function pocketNoteSession(sid) {
+    if (!sid || sid === liveSidSent) return;
+    var ui = window.PocketUI;
+    if (!ui || typeof ui.noteSession !== 'function') return;
+    try {
+      ui.noteSession(sid);
+      liveSidSent = sid;
+    } catch (e) {}
+  }
+
   function pocketLiveTick() {
     if (!pocketLiveBoxes()) return;
     var sid = pocketCurrentSession();
@@ -4661,6 +4675,7 @@ const INJECT_JS: &str = r#"
       pocketLiveDash();
       return;
     }
+    pocketNoteSession(sid);
     try {
       fetch('/__dsh-pocket/live?session=' + encodeURIComponent(sid), {
         credentials: 'same-origin',
@@ -4680,6 +4695,21 @@ const INJECT_JS: &str = r#"
     }
   }
 
+  // 底栏那颗计数胶囊点一下 = 展开/收起页面里的任务清单：进度就摆在眼前，
+  // 不该为了看一眼它先开抽屉再滑回去。钩子只认宿主自己的 data-testid，
+  // CSS module 的哈希类名每次升级都会变（见 AGENTS.md 移动端样式钩子）。
+  var TODO_PANEL_SELECTOR = '[data-testid="todo-panel"] button';
+  window.__pocketToggleTodos = function () {
+    try {
+      var btn = document.querySelector(TODO_PANEL_SELECTOR);
+      if (!btn) return false;
+      btn.click();
+      return true;
+    } catch (e) {
+      return false;
+    }
+  };
+
   function pocketLiveStart() {
     if (liveTimer || !liveBox) return;
     pocketLiveTick();
@@ -4695,6 +4725,13 @@ const INJECT_JS: &str = r#"
     setTimeout(function () { if (pocketLiveBoxes()) pocketLiveStart(); }, 500);
   }
   if (liveBox) {
+    // 原生壳里这颗胶囊被隐藏（底栏归原画画），点击从 FootBarView 走进来，
+    // 走的是同一个 window.__pocketToggleTodos。
+    liveBox.addEventListener('click', function (ev) {
+      ev.preventDefault();
+      ev.stopPropagation();
+      window.__pocketToggleTodos();
+    });
     pocketLiveStart();
     // 页面在后台（锁屏、切走）时停表：安卓 WebView 里定时器照跑，白烧电
     document.addEventListener('visibilitychange', function () {
@@ -4748,7 +4785,7 @@ body{padding-bottom:calc(40px + env(safe-area-inset-bottom,0px)) !important;box-
 
 /* 底栏中间：当前会话的任务/子代理计数。绝对居中——左边两个键、右边一个键，
    靠 flex 居中会偏出半个图标宽；不接收点击，任何情况下都不抢两侧工具键的触摸。 */
-#__pocket_bar .pbc{position:absolute;left:50%;top:50%;transform:translate(-50%,-50%);display:flex;align-items:center;gap:9px;max-width:calc(100% - 150px);overflow:hidden;pointer-events:none;color:var(--bar-dim);font-variant-numeric:tabular-nums}
+#__pocket_bar .pbc{position:absolute;left:50%;top:50%;transform:translate(-50%,-50%);display:flex;align-items:center;gap:9px;max-width:calc(100% - 150px);overflow:hidden;pointer-events:auto;cursor:pointer;-webkit-tap-highlight-color:transparent;color:var(--bar-dim);font-variant-numeric:tabular-nums}
 #__pocket_bar .pbc[hidden]{display:none}
 #__pocket_bar .pbc-i{flex:0 0 auto;font-size:11px;line-height:1;white-space:nowrap;letter-spacing:.01em}
 #__pocket_bar .pbc-i[hidden]{display:none}
@@ -5672,23 +5709,30 @@ const REMOTE_FACADE_JS: &str = r#"
     waitTimer = setTimeout(step, 700);
   }
 
-  // 抽屉手势的起手区是「左半屏」，不再只认最左那一条：
-  // Android 的系统返回手势只占屏幕最左约 24dp，手指落在那条之外，事件就完整归页面，
-  // 于是「左滑开抽屉」不依赖原生豁免也能成立；原生那边仍申请 setSystemGestureExclusionRects，
-  // 让真·最边缘也能起手。落在可横滚元素里（代码块、表格）不起手，那是页面自己的手势。
-  // 只有确认是横向时才 preventDefault；纵向滚动一律放行，否则会话滚不动。
+  // 整页是一张画布：左右两块面板各在画布一端，正文在中间。往右拉露出左侧抽屉、
+  // 往左拉露出右侧栏，出哪块板由位移方向决定，不看手指落在屏幕哪一半。
+  // 所以起手区是整屏，没有 clientX 门槛。落在可横滚元素里（代码块、表格）不起手，
+  // 那是页面自己的手势。只有确认是横向时才 preventDefault；纵向滚动一律放行。
   var EDGE_PX = 32;
-  var START_RATIO = 0.5;
-  // 收起阈值：飞过 40px 才关，短划一下会弹回开着的状态，用户得反复划几次才关得掉。
-  // 现在只要真往左拉了一下（8px 已能过横向锁定）松手就收。
-  var CLOSE_SLOP_PX = 8;
-  var touch = null;
+  // 两块板共用一套松手规则：面板宽度的 1/3。够过就补完，够不到就回弹到原状。
+  // 按面板宽度算而不是视口宽度——同一段位移在宽屏上会突然变得好拉。
+  var PANEL_SETTLE_RATIO = 1 / 3;
+  var PANEL_LEFT = 'left';
+  var PANEL_RIGHT = 'right';
+  // 一次拖动只认一块板。以前左右各存一份拖动状态（touch / rtouch），互斥全靠人写 if，
+  // 漏一条就是两块板一起动；现在只有这一个 drag，出哪块板在锁定横向那一刻定死。
+  var drag = null;
   // 拖动期把位移实时写进内联 transform：关掉 CSS 过渡，手指到哪抽屉到哪；
   // 松手再清掉内联值交还 CSS，补一段 .2s 吸附到开/关终态（见 clearDrag）。
   // 内联样式优先级高于 html.pd-open 的样式表规则，所以拖动中不必改类。
   function setDrag(px) {
     drawer.style.transition = 'none';
     drawer.style.transform = 'translateX(' + px + 'px)';
+  }
+  // 侧栏宽度口径与 CSS 的 --pd-w 一致（min(80vw, 320px)）：松手阈值按它算，
+  // 不按视口宽度——同一段位移在宽屏上更容易够到比例，手感会不一致。
+  function panelWidth() {
+    return Math.min(window.innerWidth * 0.8, 320);
   }
   function clearDrag() {
     drawer.style.transition = '';
@@ -5700,18 +5744,6 @@ const REMOTE_FACADE_JS: &str = r#"
     }
     return false;
   }
-  // 监听挂在**捕获阶段**：DSH 的手机布局自己也接管横滑，冒泡阶段的监听一旦被
-  // stopPropagation 就永远收不到（实测表现为整页完全不触发）。捕获阶段先看到事件，
-  // 只在确认是横向时才 preventDefault，纵向滚动照旧放行给页面。
-  document.addEventListener('touchstart', function (ev) {
-    if (ev.touches.length !== 1) { touch = null; return; }
-    var t = ev.touches[0];
-    if (!isOpen) {
-      if (t.clientX > window.innerWidth * START_RATIO) { touch = null; return; }
-      if (inHorizontalScroller(ev.target)) { touch = null; return; }
-    }
-    touch = { startX: t.clientX, startY: t.clientY, dx: 0, dy: 0, lock: '' };
-  }, { passive: false, capture: true });
   // 安卓原生壳：抽屉是原生 View，页面里那份已经藏起来了。手指位移要交给原生层，
   // 否则「贴指」只能贴那个看不见的 div。PocketUI.drawerDrag 由 MainActivity 提供。
   function nativeDrag() {
@@ -5720,70 +5752,115 @@ const REMOTE_FACADE_JS: &str = r#"
     } catch (e) {}
     return null;
   }
+  // 整页手势只有这一套。监听必须挂在**捕获阶段**：DSH 的手机布局自己也接管横滑，
+  // 冒泡阶段的监听一旦被 stopPropagation 就永远收不到（实测表现为整页完全不触发）。
+  // 捕获阶段先看到事件，只在确认是横向时才 preventDefault，纵向滚动照旧放行给页面。
+  document.addEventListener('touchstart', function (ev) {
+    if (ev.touches.length !== 1) { drag = null; return; }
+    // 两块板都关着时才让页面自己的横滑先走；开着的那块板盖在页面上，没有元素要抢。
+    if (!isOpen && !rOpen && inHorizontalScroller(ev.target)) { drag = null; return; }
+    drag = { x: ev.touches[0].clientX, y: ev.touches[0].clientY, dx: 0, dy: 0, lock: '', side: '' };
+  }, { passive: false, capture: true });
   document.addEventListener('touchmove', function (ev) {
-    if (!touch || ev.touches.length !== 1) return;
+    if (!drag || ev.touches.length !== 1) return;
     var t = ev.touches[0];
-    var dx = t.clientX - touch.startX;
-    var dy = t.clientY - touch.startY;
-    touch.dx = dx;
-    touch.dy = dy;
-    if (!touch.lock && (Math.abs(dx) > 8 || Math.abs(dy) > 8)) {
-      touch.lock = Math.abs(dx) > Math.abs(dy) * 1.5 ? 'x' : 'y';
+    var dx = t.clientX - drag.x;
+    var dy = t.clientY - drag.y;
+    drag.dx = dx;
+    drag.dy = dy;
+    if (!drag.lock && (Math.abs(dx) > 8 || Math.abs(dy) > 8)) {
+      drag.lock = Math.abs(dx) > Math.abs(dy) * 1.5 ? 'x' : 'y';
+      if (drag.lock === 'x') drag.side = pickPanel(dx);
     }
-    if (touch.lock !== 'x') return;
-    // 原生壳这条路上只听「往右拉」：收起由原生抽屉自己接（它盖着屏幕，
-    // 页面根本收不到那段触摸），这里再判一次只会两头打架。
-    var nat = nativeDrag();
-    if (nat) {
-      if (dx <= 0) return;
-      ev.preventDefault();
-      nat.drawerDrag(Math.round(dx));
-      touch.dragged = true;
-      return;
-    }
-    if (!isOpen && dx <= 0) return;
-    if (isOpen && dx >= 0) return;
+    if (drag.lock !== 'x' || !drag.side) return;
+    var step = panelStep(drag.side, dx);
+    if (!step) return;
     ev.preventDefault();
-    // 抽屉当前位置 = 终态 + 手指位移。开着时终态是 0（左缘 = -w），
-    // 关着时终态是 -w；夹在 [-w, 0] 之间，免得拖过头露出空白。
-    var w = drawer.getBoundingClientRect().width || window.innerWidth * 0.8;
-    var base = isOpen ? 0 : -w;
-    var px = Math.max(-w, Math.min(0, base + dx));
-    setDrag(px);
-    touch.dragged = true;
+    panelDragTo(drag.side, step);
+    drag.dragged = true;
   }, { passive: false, capture: true });
   document.addEventListener('touchend', function () {
-    if (!touch) return;
-    var t = touch;
-    touch = null;
-    if (t.lock !== 'x') return;
-    var nat = nativeDrag();
-    if (nat) {
-      // 过了一半就开，否则回弹：和原生抽屉自己的吸附阈值一致。
-      nat.drawerSettle(!!t.dragged && t.dx > window.innerWidth * 0.2);
-      return;
-    }
-    // 先清掉内联 transform 交还 CSS：下面的 open/close 改类后由 .2s 过渡吸附，
-    // 拖动期写的 translateX 若不先清，会一直盖住终态。
-    if (t.dragged) clearDrag();
-    if (!isOpen) {
-      if (t.dx > 48 && Math.abs(t.dx) > Math.abs(t.dy) * 1.5) openDrawer();
-    } else if (t.dx < -CLOSE_SLOP_PX && Math.abs(t.dx) > Math.abs(t.dy) * 1.5) {
-      closeDrawer();
-    }
+    if (!drag) return;
+    var d = drag;
+    drag = null;
+    if (d.lock !== 'x' || !d.side) return;
+    if (d.dragged) panelClear(d.side);
+    panelSettle(d.side, d.dragged ? panelStep(d.side, d.dx) : 0);
   }, { capture: true });
   document.addEventListener('touchcancel', function () {
-    touch = null;
-    var nat = nativeDrag();
-    if (nat) { nat.drawerSettle(false); return; }
-    clearDrag();
+    if (!drag) return;
+    var d = drag;
+    drag = null;
+    if (d.lock !== 'x' || !d.side) return;
+    if (d.dragged) panelClear(d.side);
+    panelSettle(d.side, 0);
   }, { capture: true });
+
+  // 哪块板该接这段手势：已经开着的那块优先（它盖在最上面），都关着就按方向选。
+  // 这就是互斥的全部实现——一个值，不需要两侧各写一条「另一块开着就别跟」。
+  function pickPanel(dx) {
+    if (isOpen) return PANEL_LEFT;
+    if (rOpen) return PANEL_RIGHT;
+    if (dx > 0) return PANEL_LEFT;
+    if (dx < 0) return PANEL_RIGHT;
+    return '';
+  }
+  // 关着时只认「拉出来」的方向、开着时只认「推回去」的方向：反方向的位移当 0，
+  // 另一块板才有机会接住同一段手势。
+  function panelStep(side, dx) {
+    var open = side === PANEL_LEFT ? isOpen : rOpen;
+    if (side === PANEL_LEFT) return open ? Math.min(0, dx) : Math.max(0, dx);
+    return open ? Math.max(0, dx) : Math.min(0, dx);
+  }
+  // 拖动期把位移套到那块板上。原生壳两侧入口本来就不同（左侧传位移、右侧传
+  // 面板露出多少），差异只留在这一个函数里，手势层不再分开写。
+  function panelDragTo(side, dx) {
+    if (side === PANEL_LEFT) {
+      var nat = nativeDrag();
+      if (nat) { try { nat.drawerDrag(Math.round(dx)); } catch (e) {} return; }
+      var w = panelWidth();
+      var base = isOpen ? 0 : -w;
+      setDrag(Math.max(-w, Math.min(0, base + dx)));
+      return;
+    }
+    var rw = rightWidth();
+    var rbase = rOpen ? 0 : rw;
+    setRightDrag(Math.max(0, Math.min(rw, rbase + dx)));
+  }
+  function panelClear(side) {
+    if (side === PANEL_LEFT) clearDrag(); else clearRightDrag();
+  }
+  // 松手：关着时要够过 1/3 才算「拉出来」，够不到回弹；开着时往回收方向一推就收——
+  // 收回去不该也要求划够 1/3，那会变成得划两三次才关得掉。左右共用这一条规则。
+  function panelSettle(side, dx) {
+    var open = side === PANEL_LEFT ? isOpen : rOpen;
+    var wantOpen = side === PANEL_LEFT ? dx > 0 : dx < 0;
+    var limit = (side === PANEL_LEFT ? panelWidth() : rightWidth()) * PANEL_SETTLE_RATIO;
+    var next;
+    if (open) {
+      // dx === 0 是手势被取消（touchend 没拖动、touchcancel）：停在原状。
+      next = wantOpen || dx === 0;
+    } else {
+      next = wantOpen && Math.abs(dx) > limit;
+    }
+    if (side === PANEL_LEFT) {
+      var nat = nativeDrag();
+      if (nat) { try { nat.drawerSettle(next); } catch (e) {} return; }
+      if (next === open) return;
+      if (next) openDrawer(); else closeDrawer();
+      return;
+    }
+    var natRight = nativeRight();
+    if (natRight) { try { natRight.rightSettle(next); } catch (e) {} return; }
+    if (next === open) return;
+    if (next) openRight(); else closeRight();
+  }
 
   // 真机排查用：壳侧 tap 不到这些闭包，留在页面上才能一眼看出「手势到底进来没有」。
   window.__pocketDrawer = {
     open: openDrawer,
     close: closeDrawer,
-    state: function () { return { open: isOpen, edge: EDGE_PX, ratio: START_RATIO, touched: !!touch }; }
+    state: function () { return { open: isOpen, edge: EDGE_PX, ratio: PANEL_SETTLE_RATIO, touched: !!drag }; }
   };
 
   // ---------- 右侧栏：积分（向左滑拉开、向右滑关闭，跟手） ----------
@@ -5791,12 +5868,10 @@ const REMOTE_FACADE_JS: &str = r#"
   // （它每次渲染都刷新一次，带 at 时间戳）。这里不重拉任何接口：积分要过宿主同源鉴权、
   // 还有账号级的限流语义，自己再算一遍必然和宿主面板对不上。
   // 面板开着时每 2 秒比一次 at，变了就重画；关掉就停表，不留定时器。
-  var RD_START_RATIO = 0.5;   // 起手区：右半屏。左半屏归左侧抽屉，两边不抢同一段手势
-  var RD_SLOP_PX = 8;         // 横向锁定阈值，与左侧抽屉同一个数
-  var RD_OPEN_RATIO = 0.2;    // 关着时拉开超过面板宽度的这个比例才停在开，否则回弹
+  // 面板自己的状态只留两样：开着没有、以及积分快照的签名。拖动与阈值都在上面
+  // 那套共用控制器里，这里不再存第二份拖动状态。
   var RD_CREDITS_MS = 2000;
   var rOpen = false;
-  var rtouch = null;
   var rTimer = 0;
   var rSig = '';
 
@@ -6094,69 +6169,6 @@ const REMOTE_FACADE_JS: &str = r#"
     rDrawer.style.transform = '';
   }
 
-  // 松手时把没划过阈值的位移收回去。网页版撤掉内联位移就回到 CSS 终态；
-  // 原生那边面板停在哪就是哪，得显式让它吸附一次，否则会卡在半开。
-  function settleRight(open) {
-    var nat = nativeRight();
-    if (nat) { try { nat.rightSettle(!!open); } catch (e) {} return; }
-    if (open) openRight();
-  }
-
-  // 与左侧抽屉同一套判定：捕获阶段听、确认横向才 preventDefault、纵向滚动照旧放行。
-  document.addEventListener('touchstart', function (ev) {
-    if (ev.touches.length !== 1 || isOpen) { rtouch = null; return; }
-    var t = ev.touches[0];
-    if (!rOpen) {
-      // 关着时只在右半屏起手：左半屏是左侧抽屉的地盘，两边各占一半不互相抢。
-      if (t.clientX < window.innerWidth * (1 - RD_START_RATIO)) { rtouch = null; return; }
-      if (inHorizontalScroller(ev.target)) { rtouch = null; return; }
-    }
-    rtouch = { startX: t.clientX, startY: t.clientY, dx: 0, dy: 0, lock: '' };
-  }, { passive: false, capture: true });
-  document.addEventListener('touchmove', function (ev) {
-    if (!rtouch || ev.touches.length !== 1) return;
-    var t = ev.touches[0];
-    var dx = t.clientX - rtouch.startX;
-    var dy = t.clientY - rtouch.startY;
-    rtouch.dx = dx;
-    rtouch.dy = dy;
-    if (!rtouch.lock && (Math.abs(dx) > RD_SLOP_PX || Math.abs(dy) > RD_SLOP_PX)) {
-      rtouch.lock = Math.abs(dx) > Math.abs(dy) * 1.5 ? 'x' : 'y';
-    }
-    if (rtouch.lock !== 'x') return;
-    if (!rOpen && dx >= 0) return;   // 关着时只认往左拉
-    if (rOpen && dx <= 0) return;    // 开着时只认往右拉
-    ev.preventDefault();
-    var w = rightWidth();
-    var base = rOpen ? 0 : w;        // 终态：开着在 0，关着在屏幕右边外面
-    setRightDrag(Math.max(0, Math.min(w, base + dx)));
-    rtouch.dragged = true;
-  }, { passive: false, capture: true });
-  document.addEventListener('touchend', function () {
-    if (!rtouch) return;
-    var t = rtouch;
-    rtouch = null;
-    if (t.lock !== 'x') return;
-    if (t.dragged) clearRightDrag();
-    if (!rOpen) {
-      // 拉开够多才停在开：与左侧抽屉同一个比例，短划一下回弹。
-      if (-t.dx > rightWidth() * RD_OPEN_RATIO || t.dx < -RD_SLOP_PX * 4) openRight();
-      else if (t.dragged) settleRight(false);
-    } else if (t.dx > RD_SLOP_PX) {
-      // 开着时往右一拉、松手就关，不要求划够多少距离。
-      closeRight();
-    } else if (t.dragged) {
-      settleRight(true);   // 开着时往左蹭了一下又松手：回到全开
-    }
-  }, { capture: true });
-  document.addEventListener('touchcancel', function () {
-    if (!rtouch) return;
-    var t = rtouch;
-    rtouch = null;
-    if (t.dragged) clearRightDrag();
-    if (t.lock === 'x' && t.dragged) settleRight(rOpen);
-  }, { capture: true });
-
   rMask.addEventListener('click', closeRight);
   rCloseBtn.addEventListener('click', function (ev) {
     ev.preventDefault();
@@ -6176,7 +6188,7 @@ const REMOTE_FACADE_JS: &str = r#"
       rOpen = !!open;
       if (!rOpen && rTimer) { clearInterval(rTimer); rTimer = 0; }
     },
-    state: function () { return { open: rOpen, ratio: RD_START_RATIO, sig: rSig, touched: !!rtouch }; }
+    state: function () { return { open: rOpen, ratio: PANEL_SETTLE_RATIO, sig: rSig, touched: !!drag }; }
   };
   window.__pocketCloseRightDrawer = closeRight;
 })();
@@ -7282,18 +7294,41 @@ mod tests {
         std::fs::read_to_string(concat!(env!("CARGO_MANIFEST_DIR"), "/src/lib.rs")).expect("读 lib.rs")
     }
 
-    /// 左缘手势起手区：只认最左一条时，手指落在系统返回手势的专属区里，
-    /// 事件先被系统吃掉，用户看到的就是「左滑变成 WebView 返回」。所以起手区放宽到
-    /// 左半屏（`innerWidth * START_RATIO`），并在可横滚元素里不起手。
+    /// 整页是一张画布：左右两块面板共用一套手势状态机。手指落在屏幕哪一侧都算起手，
+    /// 由位移方向决定露出哪块板；松手阈值按面板宽度的 1/3 算，不看视口宽度。
+    /// 两侧各写一套时互斥只能靠人写 if，漏一条就是两块板一起动——所以这里钉「只有一个入口」。
     #[test]
-    fn facade_gesture_starts_in_left_half() {
+    fn facade_gesture_is_one_shared_controller() {
         assert!(
-            REMOTE_FACADE_JS.contains("var START_RATIO = 0.5;"),
-            "起手区要放宽到左半屏：只认最左一条会被系统返回手势抢走"
+            !REMOTE_FACADE_JS.contains("START_RATIO"),
+            "起手区是整屏：不能再留按 clientX 判半屏的门槛"
         );
         assert!(
-            REMOTE_FACADE_JS.contains("t.clientX > window.innerWidth * START_RATIO"),
-            "起手判定必须按视口宽度比例，不能是固定像素"
+            REMOTE_FACADE_JS.contains("var PANEL_SETTLE_RATIO = 1 / 3;"),
+            "松手阈值只有一份，且按面板宽度而非视口宽度算"
+        );
+        assert_eq!(
+            REMOTE_FACADE_JS.matches("addEventListener('touchstart'").count(),
+            1,
+            "整页只能有一套 touchstart"
+        );
+        assert_eq!(
+            REMOTE_FACADE_JS.matches("addEventListener('touchmove'").count(),
+            1,
+            "整页只能有一套 touchmove"
+        );
+        assert_eq!(
+            REMOTE_FACADE_JS.matches("addEventListener('touchend'").count(),
+            1,
+            "整页只能有一套 touchend"
+        );
+        assert!(
+            REMOTE_FACADE_JS.contains("function pickPanel(dx)"),
+            "出哪块板只能有一个判断入口"
+        );
+        assert!(
+            REMOTE_FACADE_JS.contains("function panelSettle(side, dx)"),
+            "松手开不开，左右共用同一个函数"
         );
         assert!(
             REMOTE_FACADE_JS.contains("inHorizontalScroller(ev.target)"),
@@ -7866,27 +7901,37 @@ mod tests {
     }
 
 
+    /// 右面板与左抽屉共用那一套：起手区、锁定、阈值、互斥都不再各写一遍，
+    /// 只保留「怎么把位移画到右面板上」这一件它自己的事。
     #[test]
-    fn facade_right_drawer_swipes_from_right_half() {
+    fn facade_right_panel_shares_the_gesture() {
         assert!(
-            REMOTE_FACADE_JS.contains("var RD_START_RATIO = 0.5;"),
-            "起手区要按视口比例算，不能写死像素"
+            !REMOTE_FACADE_JS.contains("RD_OPEN_RATIO"),
+            "右面板不再有自己的阈值常量"
         );
         assert!(
-            REMOTE_FACADE_JS.contains("t.clientX < window.innerWidth * (1 - RD_START_RATIO)"),
-            "关着时只在右半屏起手：左半屏归左侧栏"
+            !REMOTE_FACADE_JS.contains("RD_SLOP_PX"),
+            "横向锁定阈值也只有一份"
+        );
+        assert!(
+            !REMOTE_FACADE_JS.contains("var rtouch"),
+            "一次拖动只有一个 drag：不再存第二份拖动状态"
+        );
+        assert!(
+            !REMOTE_FACADE_JS.contains("-RD_SLOP_PX * 4"),
+            "轻扫兜底与 1/3 阈值互相矛盾，已删"
         );
         assert!(
             REMOTE_FACADE_JS.contains("function closeRight("),
-            "点遮罩 / 返回键 / 向右滑三条路都要走同一个收起函数"
-        );
-        assert!(
-            REMOTE_FACADE_JS.contains("t.dx > RD_SLOP_PX"),
-            "开着时向右一拉、松手就关，不要求划够多少距离"
+            "遮罩 / 返回键 / 右滑三条路都要走同一个收起函数"
         );
         assert!(
             REMOTE_FACADE_JS.contains("function setRightDrag("),
             "跟手拖动要把位移实时写进面板 transform"
+        );
+        assert!(
+            REMOTE_FACADE_JS.contains("if (side === PANEL_LEFT) clearDrag(); else clearRightDrag();"),
+            "收回内联位移也只留一个入口"
         );
     }
 
@@ -7985,17 +8030,17 @@ mod tests {
         );
     }
 
-    /// 左侧抽屉：开着时往左拉一下、松手就收起。
-    /// 旧判据要求划够 40px 才关，短距离松手会弹回开着的状态。
+    /// 松手规则是**不对称**的：关着时要够过 1/3 才算拉出来，开着时往回收方向一推就收。
+    /// 两边都要求 1/3，用户就得划两三次才关得掉；两边都一推就开/关，抽屉会变得一碰就跑。
     #[test]
-    fn facade_left_drawer_closes_on_any_left_release() {
+    fn facade_drawer_closes_on_a_push_back() {
         assert!(
-            REMOTE_FACADE_JS.contains("var CLOSE_SLOP_PX = 8;"),
-            "收起的位移阈值要小到「一拉就关」"
+            REMOTE_FACADE_JS.contains("next = wantOpen || dx === 0;"),
+            "开着时往回收方向一推就收，只有手势被取消（dx=0）才停在开"
         );
         assert!(
-            REMOTE_FACADE_JS.contains("t.dx < -CLOSE_SLOP_PX"),
-            "判据要用上面那个小阈值，不再是 -40"
+            REMOTE_FACADE_JS.contains("next = wantOpen && Math.abs(dx) > limit;"),
+            "关着时才要求够过阈值，且必须是最新方向的位移"
         );
     }
 

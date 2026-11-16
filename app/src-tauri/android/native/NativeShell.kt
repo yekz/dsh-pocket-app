@@ -696,6 +696,31 @@ class NativeShell(
   }
 
   /**
+   * 展开/收起页面里的任务清单（点底栏那颗计数胶囊）。
+   *
+   * 清单是宿主的插件面板，只有页面自己点得到；钩子在注入立面里（`data-testid`
+   * 这条稳定标记），壳这边不按类名猜。本地页没有这颗面板，调用就是空转。
+   */
+  fun toggleTodos() {
+    evalScript("(function(){try{return window.__pocketToggleTodos?window.__pocketToggleTodos():false}catch(e){return false}})()")
+  }
+
+  /**
+   * 页面报上「现在看的是哪条会话」。
+   *
+   * 壳原来只在 [openSession] 里记当前会话，于是直连、切机器、或用户自己在宿主里
+   * 切了会话时，底栏进度一直空着——要等去抽屉里点一下那条会话才有数。
+   */
+  fun notePageSession(sessionId: String) {
+    if (sessionId.isEmpty() || sessionId == currentSessionId) return
+    currentSessionId = sessionId
+    activity.runOnUiThread {
+      renderTopBar()
+      refreshLive()
+    }
+  }
+
+  /**
    * 在页面里跑一段脚本。
    *
    * 侧栏与右侧栏的按钮在远程页里，宿主没给公开接口，只能按 aria-label 找；

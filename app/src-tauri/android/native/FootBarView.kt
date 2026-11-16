@@ -84,10 +84,13 @@ class FootBarView(activity: Activity, private val shell: NativeShell) : FrameLay
     capsule = LinearLayout(activity).apply {
       orientation = LinearLayout.HORIZONTAL
       gravity = Gravity.CENTER_VERTICAL
-      // 计数是只读状态：不接事件，点它不该被当成按钮。
-      isClickable = false
-      isFocusable = false
+      // 点一下 = 展开/收起页面里的任务清单。为了看一眼进度先开抽屉、再滑回对话，
+      // 是这颗胶囊最没道理的地方。四周留 10×6 的空白把点击区撑到手指够得着。
+      isClickable = true
+      isFocusable = true
+      setPadding(dp(10f), dp(6f), dp(10f), dp(6f))
       visibility = GONE
+      setOnClickListener { shell.toggleTodos() }
       addView(todoLabel, LinearLayout.LayoutParams(ViewGroup.LayoutParams.WRAP_CONTENT, ViewGroup.LayoutParams.WRAP_CONTENT))
       addView(
         agentLabel,

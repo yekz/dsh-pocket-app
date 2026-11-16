@@ -335,6 +335,13 @@
 - **判据**：`cd app/src-tauri/gen/android && .\gradlew.bat assembleUniversalRelease -x rustBuild* --no-daemon` 打出 APK；产物 `app/src-tauri/gen/android/app/build/outputs/apk/universal/release/app-universal-release.apk` 的 `LastWriteTime` 晚于本次开始时间。
 - **姿势**：① `app/.env` 写 `VITE_UPDATE_URL=https://dsh-pocket.chonghuo.vip/update.json`（正式站确实有这个清单，见 `tools/deploy-server/nginx.conf` 的 `location = /update.json`）；② 用 `-x rustBuildArm64Release -x rustBuildUniversalRelease -x rustBuildArmRelease -x rustBuildX86Release -x rustBuildX86_64Release` 跳过调 npm 的 rust 任务，Rust 侧先单独 `cargo build --release --target aarch64-linux-android`；③ 手写一个空 `baseline-prof.txt`；④ 手工把 `app/dist/*` 拷进 `gen/android/app/src/main/assets`、把 `libdsh_pocket_app_lib.so` 拷进 `jniLibs/arm64-v8a/` 之后再跑 gradle。`gen/` 里这三样（assets、jniLibs、baselineProfiles）都是手工 stage 的，`preandroid`（`tools/patch-android-gradle.mjs` 重铺）会把它们冲掉，长期应写进那个脚本。
 
+### 5.23 改了插件代码，真机上那个功能就是不出现（宿主进程加载的是旧插件模块）
+
+- **现象**：抽屉「进行中」行的任务进度条在 0.3.105 真机上一次都没画出来，会话行与底栏都是空的；同一时刻 `/__dsh-pocket/sessions` 的行对象里也没有 `tasks` 字段。
+- **根因**：`lib/sessions.mjs` 的 `listTasks` 是当天 21:12 才写进磁盘的，而宿主进程（DeepSeek Harness 桌面端，pid 48884）19:56 就启动了，插件 ESM 模块在启动时已加载进内存。`~/.dsh/profiles/desktop/node_modules/dsh-pocket` 虽然是指向源码的软链，**改磁盘文件不会热替换已加载的模块实例**。于是插件跑的是旧 `rowOf`，行对象天然没有 `tasks`，原生侧 `session.tasks == null` 就不画条——看起来像原生写错了。
+- **判据**：`ps -o lstart= -p <宿主pid>` 早于 `stat -f %Sm lib/sessions.mjs`；且此时会话端点的行里缺新字段。软链 `readlink -f` 指向源码**不能**证明运行态是新的。
+- **姿势**：① 判断「新代码生效没有」先比宿主启动时间与文件 mtime，别先怀疑原生；② 改 `lib/**` 或 `client/**` 之后必须重启宿主——`npm run check` 与 `cargo test` 都碰不到运行态；③ 别拿端点 401 当链路故障，`x-dsh-pocket-app` 与 `?token=` 都可能被拒，那只说明取不到读数；④ 与 §5.18 同族：客户端的 rev 缓存、服务端的模块加载，两处都能让「改完看不见」。
+
 ### 4.10 工作区 `.git` 只剩 objects/refs 时，仓库是「可修」不是「没了」
 
 **现象**：`git status` 报 `fatal: not a git repository`，但 `.git/objects` 与 `.git/refs` 都在。
