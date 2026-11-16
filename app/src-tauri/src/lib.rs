@@ -5722,6 +5722,10 @@ const REMOTE_FACADE_JS: &str = r#"
   // 一次拖动只认一块板。以前左右各存一份拖动状态（touch / rtouch），互斥全靠人写 if，
   // 漏一条就是两块板一起动；现在只有这一个 drag，出哪块板在锁定横向那一刻定死。
   var drag = null;
+  // 两块板各自露出多少像素。一块板只要露出一点，这一下手势就归它——半开的板不算
+  // 「关着」，否则往回收的那一下会先被当成另一侧的开手势，看着就是两块板一起动。
+  var shownLeft = 0;
+  var shownRight = 0;
   // 拖动期把位移实时写进内联 transform：关掉 CSS 过渡，手指到哪抽屉到哪；
   // 松手再清掉内联值交还 CSS，补一段 .2s 吸附到开/关终态（见 clearDrag）。
   // 内联样式优先级高于 html.pd-open 的样式表规则，所以拖动中不必改类。
@@ -5759,13 +5763,17 @@ const REMOTE_FACADE_JS: &str = r#"
     if (ev.touches.length !== 1) { drag = null; return; }
     // 两块板都关着时才让页面自己的横滑先走；开着的那块板盖在页面上，没有元素要抢。
     if (!isOpen && !rOpen && inHorizontalScroller(ev.target)) { drag = null; return; }
-    drag = { x: ev.touches[0].clientX, y: ev.touches[0].clientY, dx: 0, dy: 0, lock: '', side: '' };
+    // 坐标取 screenX/screenY 而不是 clientX/clientY：抽屉跟手时正文会被一起推开
+    // （原生壳平移 webView），客户端坐标随视图缩水，手指走 1 份只读到半份。
+    drag = { x: ev.touches[0].screenX, y: ev.touches[0].screenY, dx: 0, dy: 0, lock: '', side: '' };
+    shownLeft = isOpen ? panelWidth() : 0;
+    shownRight = rOpen ? rightWidth() : 0;
   }, { passive: false, capture: true });
   document.addEventListener('touchmove', function (ev) {
     if (!drag || ev.touches.length !== 1) return;
     var t = ev.touches[0];
-    var dx = t.clientX - drag.x;
-    var dy = t.clientY - drag.y;
+    var dx = t.screenX - drag.x;
+    var dy = t.screenY - drag.y;
     drag.dx = dx;
     drag.dy = dy;
     if (!drag.lock && (Math.abs(dx) > 8 || Math.abs(dy) > 8)) {
@@ -5799,6 +5807,10 @@ const REMOTE_FACADE_JS: &str = r#"
   // 哪块板该接这段手势：已经开着的那块优先（它盖在最上面），都关着就按方向选。
   // 这就是互斥的全部实现——一个值，不需要两侧各写一条「另一块开着就别跟」。
   function pickPanel(dx) {
+    // 露出量优先于开合布尔：拖到一半松手没够阈值时，那块板已经回弹，
+    // 但拖动当下的露出量仍是它，手势必须继续归它，不能再被另一侧接走。
+    if (shownLeft > 1) return PANEL_LEFT;
+    if (shownRight > 1) return PANEL_RIGHT;
     if (isOpen) return PANEL_LEFT;
     if (rOpen) return PANEL_RIGHT;
     if (dx > 0) return PANEL_LEFT;
@@ -5816,16 +5828,20 @@ const REMOTE_FACADE_JS: &str = r#"
   // 面板露出多少），差异只留在这一个函数里，手势层不再分开写。
   function panelDragTo(side, dx) {
     if (side === PANEL_LEFT) {
+      var w = panelWidth();
+      // 露出量按「面板宽度 + 位移」算：开着时画布已被推到底，再往回收就递减。
+      shownLeft = Math.max(0, Math.min(w, dx + (isOpen ? w : 0)));
       var nat = nativeDrag();
       if (nat) { try { nat.drawerDrag(Math.round(dx)); } catch (e) {} return; }
-      var w = panelWidth();
       var base = isOpen ? 0 : -w;
       setDrag(Math.max(-w, Math.min(0, base + dx)));
       return;
     }
     var rw = rightWidth();
     var rbase = rOpen ? 0 : rw;
-    setRightDrag(Math.max(0, Math.min(rw, rbase + dx)));
+    var px = Math.max(0, Math.min(rw, rbase + dx));
+    shownRight = px;
+    setRightDrag(px);
   }
   function panelClear(side) {
     if (side === PANEL_LEFT) clearDrag(); else clearRightDrag();
@@ -5844,12 +5860,14 @@ const REMOTE_FACADE_JS: &str = r#"
       next = wantOpen && Math.abs(dx) > limit;
     }
     if (side === PANEL_LEFT) {
+      shownLeft = next ? panelWidth() : 0;
       var nat = nativeDrag();
       if (nat) { try { nat.drawerSettle(next); } catch (e) {} return; }
       if (next === open) return;
       if (next) openDrawer(); else closeDrawer();
       return;
     }
+    shownRight = next ? rightWidth() : 0;
     var natRight = nativeRight();
     if (natRight) { try { natRight.rightSettle(next); } catch (e) {} return; }
     if (next === open) return;
@@ -8041,6 +8059,47 @@ mod tests {
         assert!(
             REMOTE_FACADE_JS.contains("next = wantOpen && Math.abs(dx) > limit;"),
             "关着时才要求够过阈值，且必须是最新方向的位移"
+        );
+    }
+
+    /// 跟手位移按屏幕坐标量。正文会跟着抽屉一起被推开（applyShift 平移 webView），
+    /// 客户端坐标随之缩水：用 clientX 求位移时手指走 1 份只读到半份，右侧面板永远够不到
+    /// 1/3 阈值，松手就回弹——真机上表现为「拖到一半就拖不动、自己往回跑」。
+    #[test]
+    fn facade_gesture_measures_screen_coordinates() {
+        assert!(
+            REMOTE_FACADE_JS.contains("var dx = t.screenX - drag.x;"),
+            "位移要用屏幕横坐标之差：正文被推开时 clientX 会跟着缩水，跟手只剩一半"
+        );
+        assert!(
+            !REMOTE_FACADE_JS.contains("t.clientX - drag.x"),
+            "不要退回 clientX，那是被正文推送带偏的坐标系"
+        );
+        assert!(
+            REMOTE_FACADE_JS.contains("x: ev.touches[0].screenX"),
+            "起点也必须取屏幕坐标，两端同口径"
+        );
+    }
+
+    /// 一侧露出一点，另一侧就不接手势：半开的板不算「关着」，否则同一下拉会先把它推回，
+    /// 再被当成另一侧的开手势，看着就是两块板一起动。
+    #[test]
+    fn facade_visible_panel_owns_the_gesture() {
+        assert!(
+            REMOTE_FACADE_JS.contains("var shownLeft = 0;"),
+            "要记左板当前露出多少像素"
+        );
+        assert!(
+            REMOTE_FACADE_JS.contains("var shownRight = 0;"),
+            "要记右板当前露出多少像素"
+        );
+        assert!(
+            REMOTE_FACADE_JS.contains("if (shownLeft > 1) return PANEL_LEFT;"),
+            "左板只要露出一点，手势就归左板"
+        );
+        assert!(
+            REMOTE_FACADE_JS.contains("if (shownRight > 1) return PANEL_RIGHT;"),
+            "右板只要露出一点，手势就归右板"
         );
     }
 

@@ -342,6 +342,13 @@
 - **判据**：`ps -o lstart= -p <宿主pid>` 早于 `stat -f %Sm lib/sessions.mjs`；且此时会话端点的行里缺新字段。软链 `readlink -f` 指向源码**不能**证明运行态是新的。
 - **姿势**：① 判断「新代码生效没有」先比宿主启动时间与文件 mtime，别先怀疑原生；② 改 `lib/**` 或 `client/**` 之后必须重启宿主——`npm run check` 与 `cargo test` 都碰不到运行态；③ 别拿端点 401 当链路故障，`x-dsh-pocket-app` 与 `?token=` 都可能被拒，那只说明取不到读数；④ 与 §5.18 同族：客户端的 rev 缓存、服务端的模块加载，两处都能让「改完看不见」。
 
+### 5.24 抽屉跟手「发涩、拖到一半拖不动、松手往回跑」（拿被推开的坐标系量位移）
+
+- **现象**：0.3.105 与 0.3.106 真机上都报「左右面板拖拽打架」；右面板更明显，拖到一半就停住，松手回弹。左边看着像跟不上手指。
+- **根因**：`NativeShell.dragBy` 每帧调 `pushDrawer(px + width)`，`applyShift` 把 `webView.translationX` 设成 `leftPx - rightPx`——正文（含 WebView）跟着抽屉一起被推开。注入脚本却用 `ev.touches[0].clientX` 求位移，而 `clientX` 是**视图内坐标**，视图一平移，同一根手指对应的 `clientX` 就反向缩水。设手指走 `F`、已推开 `s`，页面读到 `dx = F − s`，面板跟到 `s = F/2`：跟手只剩一半速度。右面板宽 320dp，要拖到 640dp 才够 1/3 阈值，屏幕没那么宽，于是「拖到一定程度就拖不动」，松手回弹。
+- **判据**：把 `dx` 临时改成 `screenX` 之差即恢复 1:1；或拖动时用 `adb shell input swipe` 走固定像素，面板位移恰好是一半。
+- **姿势**：① 跟手位移一律取 `screenX/screenY`（屏幕绝对坐标），`clientX/clientY` 只在视图不动的前提下才等价；② 凡是「一边动、另一边跟着平移」的布局，都别用视口坐标算反馈量——这类正反馈在真机上表现为发涩，在代码里看不出来；③ 与 §5.23 一样属于「代码看起来对、真机手感不对」那一族，改完必须真机滑一遍，`cargo test` 断言不了手感。
+
 ### 4.10 工作区 `.git` 只剩 objects/refs 时，仓库是「可修」不是「没了」
 
 **现象**：`git status` 报 `fatal: not a git repository`，但 `.git/objects` 与 `.git/refs` 都在。

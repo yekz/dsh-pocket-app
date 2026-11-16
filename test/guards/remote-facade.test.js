@@ -107,6 +107,22 @@ test('整页左右滑：整屏都是起手区、捕获阶段监听、只在真�
   assert.match(js, /window\.__pocketDrawer/, '留一个真机可查的句柄（手势到底有没有进来）');
 });
 
+test('跟手位移按屏幕坐标量，不被正文推送带偏', () => {
+  const js = cssBlock('REMOTE_FACADE_JS');
+  assert.match(js, /var dx = t\.screenX - drag\.x/, '位移要用屏幕横坐标之差：正文跟着推开时客户端坐标会缩水，跟手只剩一半');
+  assert.doesNotMatch(js, /t\.clientX - drag\.x/, '不再用 clientX 求位移');
+  assert.match(js, /x: ev\.touches\[0\]\.screenX/, '起点也取屏幕坐标，两端同口径');
+  assert.match(js, /y: ev\.touches\[0\]\.screenY/, '纵向同样按屏幕坐标，否则横纵比会算错');
+});
+
+test('一侧露出一点，另一侧就不接手势', () => {
+  const js = cssBlock('REMOTE_FACADE_JS');
+  assert.match(js, /var shownLeft = 0/, '要记左板当前露出多少像素');
+  assert.match(js, /var shownRight = 0/, '要记右板当前露出多少像素');
+  assert.match(js, /if \(shownLeft > 1\) return PANEL_LEFT/, '左板露出就只认左板');
+  assert.match(js, /if \(shownRight > 1\) return PANEL_RIGHT/, '右板露出就只认右板');
+});
+
 test('抽屉开合上报原生，返回手势收抽屉而不是退页面（Android）', () => {
   const js = cssBlock('REMOTE_FACADE_JS');
   assert.match(js, /window\.PocketUI\.setDrawerOpen\(open\)/, '开合要同步给原生 Activity');
