@@ -836,6 +836,8 @@ pub(crate) fn urlencode(s: &str) -> String {
 const SESSIONS_PATH: &str = "/__dsh-pocket/sessions";
 /// 会话推流端点（与 lib/sessions.mjs 的 SESSIONS_STREAM_PATH 同值，守卫测试盯着）。
 const SESSIONS_STREAM_PATH: &str = "/__dsh-pocket/sessions/stream";
+/// 任务/子代理计数端点（与 lib/live.mjs 的 LIVE_PATH 同值，守卫测试盯着）。
+const LIVE_PATH: &str = "/__dsh-pocket/live";
 
 /// 兜底聚合的间隔（秒）。改名/新建会话由 SSE 长连接即时唤醒，这里只兜住
 /// 「订阅断了还没重连上」的那段窗口，不再靠 10 秒轮询撑实时性。
@@ -1077,6 +1079,45 @@ fn platform_icon(platform: &str) -> &'static str {
     }
 }
 
+/// 读一台机器当前会话的任务/子代理计数（底栏胶囊用）。
+///
+/// 与 [collect_sessions] 不同，这里**不聚合全网**：底栏要的是「我现在看的这条会话
+/// 有没有东西在跑」，逐台机器试一遍会让每 3 秒的轮询变成一串超时。所以先按地址簿
+/// 里的服务器顺序试，第一条能连上的就返回，全失败回 `None`（底栏保持原样，不闪）。
+pub(crate) fn fetch_live_counts(shared: &Shared, session_id: &str) -> Option<serde_json::Value> {
+    if session_id.trim().is_empty() {
+        return None;
+    }
+    let (servers, statuses) = {
+        let st = shared.lock().unwrap_or_else(|e| e.into_inner());
+        (st.servers.clone(), st.status.clone())
+    };
+    let agent = build_probe_agent(SESSIONS_TIMEOUT_MS);
+    for server in &servers {
+        for (channel, base, pin) in sessions_candidates(server, statuses.get(&server.id)) {
+            let url = format!(
+                "{}{}?session={}&token={}",
+                base.trim_end_matches('/'),
+                LIVE_PATH,
+                urlencode(session_id.trim()),
+                urlencode(pin.trim())
+            );
+            let Ok(res) = app_tagged(agent.get(&url)).call() else { continue };
+            if res.status() >= 400 {
+                // 401/429 说明这条线要密码或被锁：换下一条线试，别在这里停下。
+                continue;
+            }
+            let Ok(body) = res.into_string() else { continue };
+            let Ok(mut doc) = serde_json::from_str::<serde_json::Value>(&body) else { continue };
+            if let Some(obj) = doc.as_object_mut() {
+                // 带上是哪条线回的：底栏目前不用，排障时能一眼看出走的哪条。
+                obj.insert("channel".to_string(), serde_json::Value::String(channel.to_string()));
+            }
+            return Some(doc);
+        }
+    }
+    None
+}
 /// 拉一台机器的快照（阻塞；调用方在后台线程里跑）。
 fn fetch_sessions(channel: &str, base: &str, pin: &str) -> Result<serde_json::Value, (u16, String)> {
     let agent = build_probe_agent(SESSIONS_TIMEOUT_MS);
@@ -5701,11 +5742,10 @@ pub fn run() {
                 }
                 #[cfg(mobile)]
                 {
-                    // 本地页保留自己的顶栏、底栏、工作区抽屉与设置页——那是 0.3.81 的设计，
-                    // 用户要的就是这一套。原生壳只在系统层做事（安全区、返回键、通知、诊断日志），
-                    // 不再往页面上挂 .native-shell：挂上就等于把这一圈 Web 壳全部 display:none。
-                    // 标记本身留在 style.css 里（NATIVE_SHELL_CSS），将来真要原生画顶栏时再开。
-                    let _ = &webview;
+                    // 原生壳接管顶栏、底栏、工作区抽屉与设置页之后，本地页这一套必须收起，
+                    // 否则真机上会同时出现两个抽屉、两个设置入口。`NATIVE_SHELL_LOCAL_JS`
+                    // 给 html 挂 .native-shell，style.css 据此把页面自带的 chrome 藏掉。
+                    let _ = webview.eval(NATIVE_SHELL_LOCAL_JS);
                 }
                 return; // 自己的页面不注入
             }

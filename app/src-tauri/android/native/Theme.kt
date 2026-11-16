@@ -30,6 +30,7 @@ object Theme {
     val clay: Int,
     val clayDeep: Int,
     val clayWash: Int,
+    val current: Int,
     val lan: Int,
     val wan: Int,
     val off: Int,
@@ -37,8 +38,8 @@ object Theme {
 
   private val light = Palette(
     paper = 0xFFF0EEE6.toInt(),
-    surface = 0xFFFAF9F5.toInt(),
-    surface2 = 0xFFFFFFFF.toInt(),
+    surface = 0xFFF0EEE6.toInt(),
+    surface2 = 0xFFFAF9F5.toInt(),
     ink = 0xFF141413.toInt(),
     ink2 = 0xFF3D3B36.toInt(),
     muted = 0xFF6F6B62.toInt(),
@@ -47,14 +48,17 @@ object Theme {
     lineStrong = 0xFFD3CCBA.toInt(),
     clay = 0xFFD97757.toInt(),
     clayDeep = 0xFFC2603F.toInt(),
-    clayWash = 0xFFF7E7DF.toInt(),
+    // 0.3.85 的 --bar-wash 是半透明叠色，不是实色：压在纸色上要能透出纸色，
+    // 写死成 #F7E7DF 在深色和分栏底色上就是一块脏斑。
+    clayWash = 0x3DD97757,
+    current = 0x0D141413,
     lan = 0xFF3F7A5A.toInt(),
     wan = 0xFFA06F2C.toInt(),
     off = 0xFFA8493A.toInt(),
   )
 
   private val dark = Palette(
-    paper = 0xFF1F1E1C.toInt(),
+    paper = 0xFF262624.toInt(),
     surface = 0xFF262624.toInt(),
     surface2 = 0xFF2C2B28.toInt(),
     ink = 0xFFF5F4EF.toInt(),
@@ -65,11 +69,22 @@ object Theme {
     lineStrong = 0xFF4A4943.toInt(),
     clay = 0xFFE08A67.toInt(),
     clayDeep = 0xFFEF9A76.toInt(),
-    clayWash = 0xFF3A2A24.toInt(),
+    clayWash = 0x3DE08A67,
+    current = 0x14F5F4EF,
     lan = 0xFF7FB894.toInt(),
     wan = 0xFFD9AC6D.toInt(),
-    off = 0xFFD98A7C.toInt(),
+    off = 0xFFE0938A.toInt(),
   )
+
+  /**
+   * 三套字面：衬线标题、无衬线正文、等宽数字。
+   *
+   * 安卓没有 Tiempos/Styrene，落到系统自带的 serif / sans-serif / monospace；
+   * 关键是不让标题跟着正文一起变成无衬线——0.3.85 的层次感一半来自这个对比。
+   */
+  private val serif: Typeface = Typeface.create("serif", Typeface.NORMAL)
+  private val serifBold: Typeface = Typeface.create("serif", Typeface.BOLD)
+  private val mono: Typeface = Typeface.MONOSPACE
 
   fun palette(context: Context): Palette =
     if (isDark(context)) dark else light
@@ -88,15 +103,35 @@ object Theme {
     return minOf((screen * 0.8f).toInt(), dp(context, 320f))
   }
 
-  fun text(context: Context, sizeSp: Float, color: Int, bold: Boolean = false): TextView {
+  fun text(context: Context, sizeSp: Float, color: Int, bold: Boolean = false): TextView =
+    text(context, sizeSp, color, if (bold) Face.SANS_BOLD else Face.SANS)
+
+  /** 带字面选择的正文：标题走衬线、内/公两行走等宽，视觉层次靠它而不是靠粗细。 */
+  fun text(context: Context, sizeSp: Float, color: Int, face: Face): TextView {
     val tv = TextView(context)
     tv.setTextSize(TypedValue.COMPLEX_UNIT_SP, sizeSp)
     tv.setTextColor(color)
-    tv.typeface = if (bold) Typeface.DEFAULT_BOLD else Typeface.DEFAULT
+    tv.typeface = when (face) {
+      Face.SANS -> Typeface.DEFAULT
+      Face.SANS_BOLD -> Typeface.DEFAULT_BOLD
+      Face.SERIF -> serif
+      Face.SERIF_BOLD -> serifBold
+      Face.MONO -> mono
+    }
     tv.setLineSpacing(0f, 1.25f)
+    tv.includeFontPadding = false
     return tv
   }
 
+  /** 三套字面，调用方只说「这是标题 / 这是数字」。 */
+  enum class Face { SANS, SANS_BOLD, SERIF, SERIF_BOLD, MONO }
+
+  /**
+   * 圆角底。
+   *
+   * 颜色带 alpha 时不能直接用 GradientDrawable.setColor——那会把半透明色和纸色混在
+   * 一起看不出来；这里保持原样，由父视图的底色透上来。
+   */
   fun rounded(fill: Int, radiusDp: Float = 0f, stroke: Int = Color.TRANSPARENT, strokeDp: Float = 0f): GradientDrawable {
     val d = GradientDrawable()
     d.shape = GradientDrawable.RECTANGLE
@@ -105,6 +140,10 @@ object Theme {
     if (stroke != Color.TRANSPARENT && strokeDp > 0f) d.setStroke(strokeDp.toInt(), stroke)
     return d
   }
+
+  /** 空心圆：空闲会话的状态点。0.3.85 用 border 画，不是实心点。 */
+  fun ring(context: Context, stroke: Int, strokeDp: Float = 1.6f, radiusDp: Float): GradientDrawable =
+    rounded(Color.TRANSPARENT, radiusDp, stroke, dp(context, strokeDp).toFloat())
 
   /** 屏幕阅读器与自动化测试都靠这个找节点，别省。 */
   fun tag(view: View, name: String): View {

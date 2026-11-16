@@ -1,10 +1,7 @@
 package com.yekz.dshpocket.native
 
 import android.app.Activity
-import android.text.Spannable
-import android.text.SpannableString
 import android.text.TextUtils
-import android.text.style.ForegroundColorSpan
 import android.view.Gravity
 import android.view.MotionEvent
 import android.view.View
@@ -16,16 +13,22 @@ import androidx.core.view.ViewCompat
 import androidx.core.view.WindowInsetsCompat
 
 /**
- * 吸顶的原生顶栏：汉堡 → 当前机器名与内/公线路 → 刷新。
+ * 吸顶的原生顶栏：平台标记 → 标题 → 内/公两行线路。
  *
- * 子 View 在构造时一次建好，[render] 只换文字与颜色。线路状态每几秒推一次，
- * 重建整条会让顶栏闪一下，也要多付一次测量与布局
- * （方案 §4.1 的判据：切机器时名字与延迟同步）。
+ * 版式与 0.3.85 的 `#__pocket_top` 对齐：条高 44dp（安全区只吃超出 10dp 的部分），
+ * 左右各 14dp，三块之间 9dp；平台标记 20dp、标题衬线 600/14.5sp、线路两行右对齐
+ * 等宽 9.5sp，每行一颗 5dp 圆点。
+ *
+ * 子 View 在构造时一次建好，[render] 只换文字、颜色与字形。线路状态每几秒推一次，
+ * 重建整条会让顶栏闪一下，也要多付一次测量与布局。
  */
 class TopBarView(activity: Activity, private val shell: NativeShell) : FrameLayout(activity) {
 
-  private val name: TextView
-  private val lines: TextView
+  private val icon: Glyphs.Platform
+  private val title: TextView
+  private val meta: LinearLayout
+  private val lanRow: LaneRow
+  private val wanRow: LaneRow
 
   /** 已经加进 padding 的状态栏高度。挡掉重复派发，避免每来一次 inset 就重排一遍。 */
   private var insetTop = -1
@@ -34,105 +37,89 @@ class TopBarView(activity: Activity, private val shell: NativeShell) : FrameLayo
     val p = Theme.palette(activity)
     setBackgroundDrawable(Theme.rounded(p.surface))
 
-    val burger = Theme.text(activity, 22f, p.ink).apply {
-      text = "≡"
-      gravity = Gravity.CENTER
-      includeFontPadding = false
-      setPadding(dp(14f), 0, dp(12f), 0)
-      isClickable = true
-      isFocusable = true
-      setOnClickListener { shell.openDrawer() }
-    }
-    Theme.tag(burger, "工作区")
+    icon = Glyphs.Platform(activity, p.ink, "unknown", ICON_DP)
 
-    name = Theme.text(activity, 14.5f, p.ink, bold = true).apply {
-      maxLines = 1
-      ellipsize = TextUtils.TruncateAt.END
-    }
-    lines = Theme.text(activity, 11.5f, p.faint).apply {
+    title = Theme.text(activity, 14.5f, p.ink, Theme.Face.SERIF_BOLD).apply {
       maxLines = 1
       ellipsize = TextUtils.TruncateAt.END
     }
 
-    val center = LinearLayout(activity).apply {
+    lanRow = LaneRow(activity, "内", lan = true)
+    wanRow = LaneRow(activity, "公", lan = false)
+
+    meta = LinearLayout(activity).apply {
       orientation = LinearLayout.VERTICAL
-      gravity = Gravity.CENTER_VERTICAL
-      addView(
-        name,
-        LinearLayout.LayoutParams(ViewGroup.LayoutParams.MATCH_PARENT, ViewGroup.LayoutParams.WRAP_CONTENT),
-      )
-      addView(
-        lines,
-        LinearLayout.LayoutParams(ViewGroup.LayoutParams.MATCH_PARENT, ViewGroup.LayoutParams.WRAP_CONTENT),
-      )
+      gravity = Gravity.CENTER_VERTICAL or Gravity.END
+      addView(lanRow, LinearLayout.LayoutParams(ViewGroup.LayoutParams.WRAP_CONTENT, ViewGroup.LayoutParams.WRAP_CONTENT))
+      addView(wanRow, LinearLayout.LayoutParams(ViewGroup.LayoutParams.WRAP_CONTENT, ViewGroup.LayoutParams.WRAP_CONTENT))
     }
-
-    val refresh = Theme.text(activity, 18f, p.muted).apply {
-      text = "↻"
-      gravity = Gravity.CENTER
-      includeFontPadding = false
-      setPadding(dp(10f), 0, dp(14f), 0)
-      isClickable = true
-      isFocusable = true
-      setOnClickListener {
-        // 两个一起刷：线路与服务器列表来自不同接口，只刷一个会出现
-        // 「顶栏说离线、抽屉里却是新会话」这种自相矛盾的画面。
-        shell.refreshStatus()
-        shell.refreshSessions()
-      }
-    }
-    Theme.tag(refresh, "刷新")
 
     val row = LinearLayout(activity).apply {
       orientation = LinearLayout.HORIZONTAL
       gravity = Gravity.CENTER_VERTICAL
+      setPadding(dp(PAD_H_DP), 0, dp(PAD_H_DP), 0)
+      addView(icon, LinearLayout.LayoutParams(dp(ICON_DP), dp(ICON_DP)))
       addView(
-        burger,
-        LinearLayout.LayoutParams(ViewGroup.LayoutParams.WRAP_CONTENT, ViewGroup.LayoutParams.MATCH_PARENT),
+        title,
+        LinearLayout.LayoutParams(0, ViewGroup.LayoutParams.WRAP_CONTENT, 1f).apply {
+          leftMargin = dp(GAP_DP)
+          rightMargin = dp(GAP_DP)
+        },
       )
-      addView(center, LinearLayout.LayoutParams(0, ViewGroup.LayoutParams.WRAP_CONTENT, 1f))
-      addView(
-        refresh,
-        LinearLayout.LayoutParams(ViewGroup.LayoutParams.WRAP_CONTENT, ViewGroup.LayoutParams.MATCH_PARENT),
-      )
+      addView(meta, LinearLayout.LayoutParams(ViewGroup.LayoutParams.WRAP_CONTENT, ViewGroup.LayoutParams.WRAP_CONTENT))
     }
     addView(row, FrameLayout.LayoutParams(ViewGroup.LayoutParams.MATCH_PARENT, dp(BAR_DP)))
 
     val divider = View(activity).apply { setBackgroundDrawable(Theme.rounded(p.line)) }
     addView(divider, FrameLayout.LayoutParams(ViewGroup.LayoutParams.MATCH_PARENT, dp(1f), Gravity.BOTTOM))
 
-    // 状态栏高度直接顶进 padding：竖屏由系统让位时 inset 是 0，
-    // 横屏沉浸时状态栏本来就不显示、inset 也是 0，两种情况都不用分支。
+    // 安全区只吃超出 10dp 的那部分：状态栏本身约 24dp，全吃进去整个顶栏会高出一截，
+    // 和 0.3.85 的量出来的 44dp 对不上。横屏沉浸时 inset 为 0，同一个式子仍然成立。
     ViewCompat.setOnApplyWindowInsetsListener(this) { _, insets ->
       val top = insets.getInsets(WindowInsetsCompat.Type.statusBars()).top
+      val extra = (top - dp(10f)).coerceAtLeast(0)
       if (top != insetTop) {
         insetTop = top
-        setPadding(paddingLeft, top, paddingRight, paddingBottom)
+        setPadding(paddingLeft, extra, paddingRight, paddingBottom)
       }
       insets
     }
     ViewCompat.requestApplyInsets(this)
   }
 
-  /** 同一份数据重复调用只改文字，不增删子 View；一台机器都没有时也不白屏。 */
-  fun render(bootstrap: Bootstrap, statuses: List<LineStatus>) {
+  /**
+   * 同一份数据重复调用只改文字，不增删子 View；一台机器都没有时也不白屏。
+   *
+   * [sessionTitle] 非空说明正在看某条会话，标题换成会话名——0.3.85 里顶栏标题
+   * 会跟着 `document.title` 走，那正是会话标题。
+   */
+  fun render(bootstrap: Bootstrap, statuses: List<LineStatus>, sessionTitle: String? = null) {
     val p = Theme.palette(context)
-    val current = statuses.firstOrNull { it.online } ?: statuses.firstOrNull()
+    setBackgroundDrawable(Theme.rounded(p.surface))
+    title.setTextColor(p.ink)
 
-    if (current == null) {
-      // 已经加过机器、只是还没探到线路时，先拿保存的名字占位。
-      // 一律写「还没有添加电脑」会让「正在连」看成「机器丢了」。
-      name.setTextColor(p.ink)
-      name.text = bootstrap.servers.firstOrNull()?.name?.takeIf { it.isNotEmpty() } ?: "还没有添加电脑"
-      lines.text = ""
-      return
+    val current = statuses.firstOrNull { it.online } ?: statuses.firstOrNull()
+    val saved = bootstrap.servers.firstOrNull { it.id == current?.id }
+      ?: bootstrap.servers.firstOrNull()
+
+    icon.setColor(p.ink)
+    icon.setKind(platformKind(saved?.platform.orEmpty()))
+
+    title.text = when {
+      !sessionTitle.isNullOrEmpty() -> sessionTitle
+      current != null -> current.name.takeIf { it.isNotEmpty() } ?: saved?.name?.takeIf { it.isNotEmpty() } ?: current.id
+      else -> saved?.name?.takeIf { it.isNotEmpty() } ?: "还没有添加电脑"
     }
 
-    name.setTextColor(p.ink)
-    name.text = current.name.takeIf { it.isNotEmpty() }
-      ?: bootstrap.servers.firstOrNull { it.id == current.id }?.name?.takeIf { it.isNotEmpty() }
-      ?: current.id
-    lines.text = lineText(current, p)
+    if (current == null) {
+      // 已经加过机器、只是还没探到线路：两行都挂空，圆点退成 off 色。
+      // 不写「不通」——「还没测」和「测了不通」是两件事。
+      lanRow.update(false, 0)
+      wanRow.update(false, 0)
+      return
+    }
+    lanRow.update(current.lanOk, current.lanMs)
+    wanRow.update(current.wanOk, current.wanMs)
   }
 
   /**
@@ -141,41 +128,67 @@ class TopBarView(activity: Activity, private val shell: NativeShell) : FrameLayo
    */
   override fun onTouchEvent(ev: MotionEvent): Boolean = true
 
-  /** 「内 18ms · 公 42ms」。两个读数各自上色，整行底色是 faint，标签跟着淡下去。 */
-  private fun lineText(status: LineStatus, p: Theme.Palette): CharSequence {
-    val sb = StringBuilder()
-    sb.append("内 ")
-    val lanStart = sb.length
-    sb.append(valueText(status.lanOk, status.lanMs, status.lanNote))
-    val lanEnd = sb.length
-    sb.append("  · 公 ")
-    val wanStart = sb.length
-    sb.append(valueText(status.wanOk, status.wanMs, status.wanNote))
-    val wanEnd = sb.length
-
-    val out = SpannableString(sb.toString())
-    out.setSpan(
-      ForegroundColorSpan(if (status.lanOk) p.lan else p.faint),
-      lanStart,
-      lanEnd,
-      Spannable.SPAN_EXCLUSIVE_EXCLUSIVE,
-    )
-    out.setSpan(
-      ForegroundColorSpan(if (status.wanOk) p.wan else p.faint),
-      wanStart,
-      wanEnd,
-      Spannable.SPAN_EXCLUSIVE_EXCLUSIVE,
-    )
-    return out
+  /** 平台字段五花八门：`darwin`/`macos`/`MacIntel` 都算 mac，`win32`/`Windows_NT` 都算 win。 */
+  private fun platformKind(platform: String): String {
+    val v = platform.lowercase()
+    return when {
+      v.contains("mac") || v.contains("darwin") || v.contains("apple") || v.contains("ios") -> "mac"
+      v.contains("win") -> "win"
+      v.contains("linux") || v.contains("android") -> "linux"
+      else -> "unknown"
+    }
   }
-
-  /** 通就写毫秒。没通优先用后端给的说明（可能是「隧道没起」这类），再退「不通」。 */
-  private fun valueText(ok: Boolean, ms: Long, note: String): String =
-    if (ok) ms.toString() + "ms" else note.takeIf { it.isNotEmpty() } ?: "不通"
 
   private fun dp(value: Float): Int = Theme.dp(context, value)
 
+  /**
+   * 一行线路读数：`● 内   39ms`。
+   *
+   * 圆点 5dp、与标签 3dp、标签与数值 6dp，数值右对齐成两列——两个数字末尾对齐，
+   * 一眼能比出内外网差多少。离线写 `—` 而不是 0ms，「没测到」不能冒充「0 毫秒」。
+   */
+  private class LaneRow(context: android.content.Context, label: String, private val lan: Boolean) :
+    LinearLayout(context) {
+
+    private val dot: Glyphs.Dot
+    private val key: TextView
+    private val value: TextView
+
+    init {
+      orientation = HORIZONTAL
+      gravity = Gravity.CENTER_VERTICAL
+      val p = Theme.palette(context)
+      dot = Glyphs.Dot(context, p.off, 5f)
+      key = Theme.text(context, 9.5f, p.faint, Theme.Face.MONO).apply {
+        text = label
+        maxLines = 1
+      }
+      value = Theme.text(context, 9.5f, p.faint, Theme.Face.MONO).apply {
+        text = "—"
+        maxLines = 1
+        gravity = Gravity.END
+      }
+      addView(dot, LayoutParams(dp(context, 5f), dp(context, 5f)).apply { rightMargin = dp(context, 3f) })
+      addView(key, LayoutParams(LayoutParams.WRAP_CONTENT, LayoutParams.WRAP_CONTENT).apply { rightMargin = dp(context, 6f) })
+      addView(value, LayoutParams(LayoutParams.WRAP_CONTENT, LayoutParams.WRAP_CONTENT))
+    }
+
+    fun update(ok: Boolean, ms: Long) {
+      val p = Theme.palette(context)
+      val known = ok && ms > 0
+      dot.setColor(if (known) (if (lan) p.lan else p.wan) else p.off)
+      key.setTextColor(if (known) p.muted else p.faint)
+      value.setTextColor(if (known) p.ink2 else p.off)
+      value.text = if (known) ms.toString() + "ms" else "—"
+    }
+
+    private fun dp(context: android.content.Context, value: Float): Int = Theme.dp(context, value)
+  }
+
   private companion object {
-    const val BAR_DP = 52f
+    const val BAR_DP = 44f
+    const val PAD_H_DP = 14f
+    const val GAP_DP = 9f
+    const val ICON_DP = 20f
   }
 }

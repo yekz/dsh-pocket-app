@@ -1,0 +1,109 @@
+import { test } from 'node:test';
+import assert from 'node:assert/strict';
+import { readFileSync, existsSync } from 'node:fs';
+import { fileURLToPath } from 'node:url';
+import { dirname, join } from 'node:path';
+
+/**
+ * 原生壳两条栏的结构守卫。
+ *
+ * 判据来自 docs/方案/2026-11-16-原生壳两条栏.md：顶栏 44dp + 安全区减 10dp，
+ * 底栏 40dp + 安全区，中间胶囊绝对居中。这些都是「照着 0.3.85 截图复刻」的数值，
+ * 改错不会报错、只会让真机上差几个 dp，所以钉在这里。
+ *
+ * 只查结构与数值，不查 Kotlin 语法（那由 gradle 负责）。
+ */
+
+const root = join(dirname(fileURLToPath(import.meta.url)), '..', '..');
+const native = join(root, 'app', 'src-tauri', 'android', 'native');
+
+function read(name) {
+  const path = join(native, name);
+  assert.ok(existsSync(path), `${name} 必须存在：底栏与图标是原生壳的一部分，删了就退回网页壳`);
+  return readFileSync(path, 'utf8');
+}
+
+function libRs() {
+  return readFileSync(join(root, 'app', 'src-tauri', 'src', 'lib.rs'), 'utf8');
+}
+
+function bridgeRs() {
+  return readFileSync(join(root, 'app', 'src-tauri', 'src', 'native_bridge.rs'), 'utf8');
+}
+
+test('顶栏高度是 44dp，安全区要减掉 10dp 再进 padding', () => {
+  const bar = read('TopBarView.kt');
+  assert.match(bar, /BAR_DP\s*=\s*44f/, '顶栏基准高度应为 44dp（0.3.85 的 calc(44px + max(0, safeTop-10px))）');
+  assert.match(
+    bar,
+    /coerceAtLeast\(\s*0\s*\)/,
+    '安全区要按 max(0, top - 10dp) 收缩：直接吃满状态栏会让顶栏比参照高一整条',
+  );
+  assert.match(bar, /dp\(10f\)/, '减掉的量是 10dp');
+});
+
+test('顶栏有平台图标槽位，并且按 mac / win / 其余三种形态画', () => {
+  const bar = read('TopBarView.kt');
+  assert.match(bar, /Glyphs\.Platform/, '平台图标必须是 Glyphs.Platform，不是文字或 emoji');
+  const glyphs = read('Glyphs.kt');
+  assert.match(glyphs, /mac/, '要区分苹果');
+  assert.match(glyphs, /win/, '要区分 Windows');
+  // 认「切形态的入口 + 描边画法」而不是某个具体方法名：0.3.85 里 linux/unknown
+  // 是 1.5px 描边圆角方框（填充会糊成一块实心方块），mac/win 才是实心。
+  assert.match(glyphs, /setKind/, '平台图标要能在 mac / win / linux 之间切换形态');
+  assert.match(glyphs, /strokePaint/, 'linux / unknown 是描边方框，不是填充');
+});
+
+test('内/公两行各自带圆点，离线写破折号而不是「不通」', () => {
+  const bar = read('TopBarView.kt');
+  assert.match(bar, /内/, '标签文本是「内」');
+  assert.match(bar, /公/, '标签文本是「公」');
+  assert.match(bar, /—/, '没通时值位写 —（与参照一致）；写「不通」会把两行的宽度撑得不齐');
+  assert.match(bar, /LaneRow|lanRow|wanRow/, '两行是两个独立单元，不能拼成一行字符串');
+});
+
+test('底栏高度 40dp 并让出底部安全区', () => {
+  const foot = read('FootBarView.kt');
+  assert.match(foot, /BAR_DP\s*=\s*40f/, '底栏基准高度应为 40dp');
+  assert.match(foot, /navigationBars|insets|applyInsets/, '底部安全区要进高度或 padding，否则手势条会压住按钮');
+});
+
+test('底栏左组两颗键：抽屉与侧栏，中间胶囊绝对居中', () => {
+  const foot = read('FootBarView.kt');
+  assert.match(foot, /Glyphs\.Menu/, '抽屉键是三条等长横线');
+  assert.match(foot, /Glyphs\.Panel/, '侧栏键是方框加一条竖线');
+  assert.match(foot, /gravity = Gravity\.CENTER/, '计数胶囊绝对居中：左右两组用 weight 会把它挤出中轴');
+  assert.match(foot, /任务/, '任务计数文案');
+  assert.match(foot, /子代理/, '子代理计数文案');
+});
+
+test('底栏工具键是 38dp 热区，计数读的是插件本地端点', () => {
+  const foot = read('FootBarView.kt');
+  assert.match(foot, /HIT_DP\s*=\s*38f/, '工具键 38×38dp：手指按得准，和参照一致');
+  const ls = libRs();
+  assert.match(ls, /LIVE_PATH/, 'Rust 侧要有 live 端点常量，否则壳拿不到任务计数');
+  assert.match(ls, /fn fetch_live_counts/, '要有取计数的函数');
+  assert.match(bridgeRs(), /shell\.live/, '桥要暴露 shell.live 给 Kotlin');
+});
+
+test('壳每 3 秒拉一次计数，卸载时停表', () => {
+  const shell = read('NativeShell.kt');
+  assert.match(shell, /LIVE_POLL_MS\s*=\s*3\d{3}L/, '轮询间隔按秒级，别用毫秒级空转');
+  assert.match(shell, /fun refreshLive\(/, '要有 refreshLive');
+  assert.match(shell, /removeCallbacks/, 'unmount 必须撤掉轮询，否则界面销毁后还在发请求');
+});
+
+test('抽屉的会话状态点是空心 / 进行中实心，当前那条要高亮', () => {
+  const drawer = read('DrawerView.kt');
+  assert.match(drawer, /currentSessionId|currentSession/, '抽屉要知道当前会话是谁，否则高亮不到');
+  assert.match(drawer, /p\.current/, '当前会话一层底色（主题的 current，不是写死的灰）');
+});
+
+test('原生壳总开关打开：否则以上全部是死代码', () => {
+  const patch = readFileSync(join(root, 'tools', 'patch-android-gradle.mjs'), 'utf8');
+  assert.match(
+    patch,
+    /NATIVE_CHROME_ENABLED\s*=\s*true/,
+    'NATIVE_CHROME_ENABLED 必须是 true：它 false 时 installNativeShell 直接 return，改多少 dp 都不会上真机',
+  );
+});

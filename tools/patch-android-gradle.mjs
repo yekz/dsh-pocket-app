@@ -780,7 +780,7 @@ class MainActivity : TauriActivity() {
     // 系统返回手势占最左约 20dp，接管条要盖住它才收得到事件
     const val EDGE_STRIP_DP = 24.0
   /** 原生顶栏 / 抽屉 / 设置页是否接管页面（0.3.81 那套是网页自己画的，先交回网页）。 */
-  const val NATIVE_CHROME_ENABLED = false
+  const val NATIVE_CHROME_ENABLED = true
     const val EDGE_BAND_DP = 200.0
     // 横拖超过这个距离才算「要开抽屉」，比页面里的 32dp 略小：边缘更难划
     const val EDGE_OPEN_DP = 24.0

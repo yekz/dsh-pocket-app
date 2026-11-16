@@ -68,6 +68,9 @@ pub enum Method {
     OpenExternal,
     /// 取一次更新清单，取不到回 `{"info": null}`。
     CheckUpdate,
+    /// 当前会话的任务/子代理计数（底栏胶囊）。参数 `{"sessionId": "..."}`。
+    /// 只读插件那条本地端点，不碰宿主。
+    Live,
     /// 改「那台电脑插件」里的任务通知开关。参数 `{"id": "...", "on": true}`。
     NotifySet,
     /// 手机现在有没有 Wi-Fi。参数 `{"capable": true}`。没有就别去试内网线，
@@ -85,6 +88,7 @@ pub fn route(method: &str) -> Option<Method> {
         "shell.openSession" => Some(Method::OpenSession),
         "shell.openExternal" => Some(Method::OpenExternal),
         "shell.checkUpdate" => Some(Method::CheckUpdate),
+        "shell.live" => Some(Method::Live),
         "shell.notifySet" => Some(Method::NotifySet),
         "shell.setLanCapable" => Some(Method::SetLanCapable),
         "shell.log" => Some(Method::Log),
@@ -337,7 +341,15 @@ fn dispatch_inner(method: &str, params: &str) -> String {
                 Err(e) => json!({ "error": e }).to_string(),
             }
         }
-        Method::CheckUpdate => json!({ "info": crate::fetch_update_info() }).to_string(),
+        Method::Live => {
+            // 底栏那颗计数：只读插件端点，连不上就回 error 让 Kotlin 静默跳过，
+            // 别把「读不到」画成「0 个任务」——那是在撒谎。
+            let session_id = field(params, "sessionId");
+            match crate::fetch_live_counts(&ctx.shared, &session_id) {
+                Some(doc) => doc.to_string(),
+                None => json!({ "error": "读取任务计数失败" }).to_string(),
+            }
+        }        Method::CheckUpdate => json!({ "info": crate::fetch_update_info() }).to_string(),
         Method::NotifySet => {
             let id = field(params, "id");
             let on = serde_json::from_str::<Value>(params)
@@ -562,6 +574,7 @@ mod tests {
             "shell.openExternal",
             "shell.checkUpdate",
             "shell.notifySet",
+            "shell.live",
         ] {
             assert!(route(name).is_some(), "Kotlin 调了 {name}，Rust 这边没这条路由");
         }

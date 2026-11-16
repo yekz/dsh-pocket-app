@@ -43,6 +43,7 @@ class NativeShell(
   }
 
   private var topBar: TopBarView? = null
+  private var footBar: FootBarView? = null
   private var drawer: DrawerView? = null
   private var settings: SettingsView? = null
   private var logView: LogView? = null
@@ -142,6 +143,15 @@ class NativeShell(
     )
     topBar = bar
 
+    // 底栏要先于抽屉加进来：抽屉打开时整屏铺开、自己带版本号与两颗工具的脚注，
+    // 要把它底下那条底栏完全盖住。加在后面就变成「抽屉盖不住底栏」，底边露两条。
+    val foot = FootBarView(activity, this)
+    host.addView(
+      foot,
+      FrameLayout.LayoutParams(ViewGroup.LayoutParams.MATCH_PARENT, ViewGroup.LayoutParams.WRAP_CONTENT, Gravity.BOTTOM),
+    )
+    footBar = foot
+
     val panel = DrawerView(activity, this)
     host.addView(
       panel,
@@ -180,11 +190,14 @@ class NativeShell(
     registerNetworkWatch()
     refreshBootstrap()
     refreshStatus()
+    // 计数只在挂着的时候轮询；没有当前会话时 refreshLive 自己跳过。
+    mainHandler.postDelayed(livePoller, LIVE_POLL_MS)
   }
 
   fun unmount() {
     NativeShellSink.remove(this)
     unregisterNetworkWatch()
+    mainHandler.removeCallbacks(livePoller)
     (host.parent as? ViewGroup)?.removeView(host)
   }
 
@@ -252,7 +265,7 @@ class NativeShell(
       bootstrapped = true
       activity.runOnUiThread {
         bootstrap = parsed
-        topBar?.render(parsed, statuses)
+        renderTopBar()
         settings?.render()
       }
     }
@@ -277,7 +290,7 @@ class NativeShell(
       if (parsed.isEmpty()) return@whenComplete
       activity.runOnUiThread {
         statuses = parsed
-        topBar?.render(bootstrap, statuses)
+        renderTopBar()
       }
     }
   }
@@ -301,6 +314,10 @@ class NativeShell(
         snapshot = parsed
         if (drawerOpen) drawer?.render(snapshot)
         settings?.render()
+        // 会话标题与底栏计数都从会话快照来得：快照更新了就得跟着刷一遍，
+        // 否则标题停在旧会话、底栏计数也不动。
+        renderTopBar()
+        refreshLive()
       }
     }
     // 五秒还没回来就把话说明白：抽屉里一直「正在读取会话…」等于不说。
@@ -317,6 +334,82 @@ class NativeShell(
   }
 
   fun servers(): List<ServerInfo> = bootstrap.servers
+
+  /**
+   * 当前正在看的那条会话：顶栏标题、抽屉里的高亮都靠它。
+   *
+   * 由 [openSession] 成功时记下，切机器或回本地页时清空。不从会话快照里猜——
+   * 快照里没有「哪条是当前的」这个字段，猜错就会把另一条高亮起来。
+   */
+  var currentSessionId: String = ""
+    private set
+
+  /** 当前会话的标题，取不到就空串（顶栏退回机器名）。 */
+  fun sessionTitle(): String? {
+    val id = currentSessionId
+    if (id.isEmpty()) return null
+    for (server in snapshot.servers) {
+      for (ws in server.workspaces) {
+        for (session in ws.sessions) {
+          if (session.id == id) return session.title.takeIf { it.isNotEmpty() }
+        }
+      }
+    }
+    return null
+  }
+
+  /** 顶栏标题与内/公两行一起重画。所有 render 调用点都走这里，别各写一份参数。 */
+  private fun renderTopBar() {
+    topBar?.render(bootstrap, statuses, sessionTitle())
+  }
+
+  /**
+   * 拉一次任务/子代理计数，喂给底栏胶囊。
+   *
+   * 这是壳唯一主动轮询的东西：计数变化没有任何事件可订阅，而底栏那颗是
+   * 「现在有没有东西在跑」的唯一提示。频次压到 3 秒，没有会话时不发。
+   */
+  fun refreshLive() {
+    val sessionId = currentSessionId
+    if (sessionId.isEmpty()) {
+      footBar?.renderLive(null, null)
+      return
+    }
+    val body = JSONObject().put("sessionId", sessionId).toString()
+    NativeShellBridge.submit("shell.live", body).whenComplete { raw, err ->
+      if (err != null || raw == null) return@whenComplete
+      val text = raw.trim()
+      if (!text.startsWith("{")) return@whenComplete
+      val todo: LiveCount
+      val agent: LiveCount
+      try {
+        val root = JSONObject(text)
+        if (root.optString("error", "").isNotEmpty()) return@whenComplete
+        val t = root.optJSONObject("todos")
+        val a = root.optJSONObject("agents")
+        todo = LiveCount(
+          total = t?.optInt("total", 0) ?: 0,
+          completed = t?.optInt("completed", 0) ?: 0,
+          inProgress = t?.optInt("inProgress", 0) ?: 0,
+        )
+        agent = LiveCount(
+          total = a?.optInt("total", 0) ?: 0,
+          running = a?.optInt("running", 0) ?: 0,
+        )
+      } catch (e: Throwable) {
+        return@whenComplete
+      }
+      activity.runOnUiThread { footBar?.renderLive(todo, agent) }
+    }
+  }
+
+  /** 底栏计数的表：只在挂着的时候跑，卸载时一定要摘，否则 Activity 泄漏。 */
+  private val livePoller = object : Runnable {
+    override fun run() {
+      refreshLive()
+      mainHandler.postDelayed(this, LIVE_POLL_MS)
+    }
+  }
 
   /** 抽屉骨架行要说的话：空串表示正在读，非空就把原因写出来。 */
   var sessionsNote: String = ""
@@ -351,6 +444,42 @@ class NativeShell(
       val why = if (err != null) (err.message ?: "打不开这条会话") else errorOf(text)
       if (why != null) {
         activity.runOnUiThread { flash(why) }
+        return@whenComplete
+      }
+      // 记下当前会话：顶栏标题与抽屉高亮都靠它。放在成功分支里——
+      // 打不开的会话若也记下来，顶栏会显示一条根本没打开的标题。
+      activity.runOnUiThread {
+        currentSessionId = sessionId
+        renderTopBar()
+        drawer?.render(snapshot)
+        refreshLive()
+      }
+    }
+  }
+
+  /** 侧边栏（宿主的左侧会话列表）开关：点宿主那颗按钮，别自己画一套。 */
+  fun toggleSidebar() {
+    evalScript(SIDEBAR_JS)
+  }
+
+  /** 右侧栏（文件 / 子代理面板）开关。宿主两套结构不同，判据写在脚本里。 */
+  fun toggleRightbar() {
+    evalScript(RIGHTBAR_JS)
+  }
+
+  /**
+   * 在页面里跑一段脚本。
+   *
+   * 侧栏与右侧栏的按钮在远程页里，宿主没给公开接口，只能按 aria-label 找；
+   * 找不到时静默——弹「找不到按钮」比什么都不做更烦人。
+   */
+  private fun evalScript(script: String) {
+    val view = webView ?: return
+    view.post {
+      try {
+        view.evaluateJavascript(script, null)
+      } catch (e: Throwable) {
+        // 页面正在换页时 evaluate 会抛，下一次点还有机会。
       }
     }
   }
@@ -641,7 +770,7 @@ class NativeShell(
         val parsed = SessionParser.parseStatus(payloadJson)
         if (parsed.isNotEmpty()) {
           statuses = parsed
-          topBar?.render(bootstrap, statuses)
+          renderTopBar()
         }
       }
       NativeShellSink.KIND_SESSIONS -> {
@@ -667,8 +796,50 @@ class NativeShell(
     }
   }
 
+
   private companion object {
     const val ANIM_MS = 180L
+    /**
+     * 侧边栏开关：宿主没给公开接口，只能点它自己那颗按钮。
+     *
+     * 候选串按「开/收」两种态都写一遍——按钮的 aria-label 会随状态变，
+     * 只写一个的话收起状态下就点不动。全都找不到时什么也不做（见 evalScript）。
+     */
+    private const val SIDEBAR_JS = """
+      (function(){
+        var names=['打开侧边栏','展开侧边栏','收起侧边栏','打开左侧边栏','收起左侧边栏'];
+        for (var i=0;i<names.length;i++){
+          var b=document.querySelector('button[aria-label="'+names[i]+'"]');
+          if(b){ b.click(); return; }
+        }
+      })();
+    """
+
+    /**
+     * 右侧栏开关：宿主有两套结构（移动壳的 frame 全屏标记 / 桌面式的列容器），
+     * 先按标记判当前是开还是关，再点对应那颗按钮；判不出来就点「打开」，
+     * 一个都没找到时发 Esc 让宿自己收起。
+     */
+    private const val RIGHTBAR_JS = """
+      (function(){
+        var open=false;
+        var p=document.querySelector('[data-sidebar-right-panel]');
+        if(p&&p.hasAttribute('data-sidebar-right-open'))open=true;
+        var f=document.querySelector('[data-mobile-nav="frame"]');
+        if(f&&f.hasAttribute('data-rightbar-fullscreen'))open=true;
+        var col=document.querySelector('[data-rightbar-col]');
+        if(col&&col.getBoundingClientRect().width>4)open=true;
+        var names=open?['收起右侧边栏','收起右侧栏']:['打开右侧边栏','展开右侧栏','打开右侧栏','展开右侧栏'];
+        for(var i=0;i<names.length;i++){
+          var b=document.querySelector('button[aria-label="'+names[i]+'"]');
+          if(b){ b.click(); return; }
+        }
+        if(open){ document.dispatchEvent(new KeyboardEvent('keydown',{key:'Escape',bubbles:true})); }
+      })();
+    """
+
+    /** 底栏计数的轮询间隔：计数没有可订阅的事件，3 秒够用又不浪费。 */
+    const val LIVE_POLL_MS = 3000L
     /** 会话读取多久没回来就直说，别让抽屉一直挂着「正在读取会话…」。 */
     const val SESSIONS_SLOW_MS = 5000L
     /** 桥上下文就绪的重试间隔与上限：25 × 200ms = 5s，覆盖 setup 的启动窗口；就绪事件会提前结束。 */

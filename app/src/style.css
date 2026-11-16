@@ -675,7 +675,10 @@ button.set-row:hover { color: var(--clay-deep); }
    壳自己画了顶栏、工作区抽屉、设置页，本地页这一层再画一遍就是两个抽屉、
    两个设置入口——真机上真会出现「两个设置页」。这里只留连接前的空态与提示，
    其余重复的 chrome 一律不显示。桌面端没有这个类，照旧。 */
+/* 底栏也要藏：原生底栏接管「工作区 / 侧边栏 / 任务计数 / 右侧栏」，
+   留着页面这份就是两条底栏叠在一起。首页空态的「选择电脑」按钮仍在正文里。 */
 .native-shell .drawer,
 .native-shell .drawer-mask,
 .native-shell #settings,
-.native-shell .session-foot { display: none !important; }
+.native-shell .session-foot,
+.native-shell .foot { display: none !important; }
