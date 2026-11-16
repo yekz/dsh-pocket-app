@@ -44,6 +44,18 @@ class SettingsView(
   private val notifyValue = rowValue()
   private var orientValueRef: TextView? = null
 
+  /** 逐类型通知开关：kind → 中文标签，与网页设置页同一套类型，只是原生页不接 i18n。 */
+  private val notifyKindRows = listOf(
+    "ask" to "等你回答",
+    "plan" to "计划评审",
+    "approval" to "待审批",
+    "done" to "任务完成",
+    "error" to "任务失败",
+  )
+
+  /** 每行的当前值 TextView：build 时建一次，render 时只改文本，不重建（保住滚动位置与点击）。 */
+  private val notifyKindValues = HashMap<String, TextView>()
+
   init {
     // 不透明底色：这一层要盖住下面的 WebView。半透明会把远程页透出来。
     setBackgroundColor(Theme.palette(activity).paper)
@@ -109,6 +121,32 @@ class SettingsView(
       cardsBox,
       LinearLayout.LayoutParams(ViewGroup.LayoutParams.MATCH_PARENT, ViewGroup.LayoutParams.WRAP_CONTENT),
     )
+
+    // 逐类型通知开关放在滚动区：底栏空间有限，5 行塞进去会把「方向/检查更新」挤出屏幕。
+    // 语义与网页设置页一致：改的是当前那台在线电脑插件的 notifyKinds，App 本地不存。
+    content.addView(groupLabel("按事件类型通知"))
+    for ((kind, label) in notifyKindRows) {
+      val value = rowValue()
+      notifyKindValues[kind] = value
+      val row = settingRow(label, value)
+      row.setOnClickListener {
+        val target = shell.snapshot.servers.firstOrNull { it.online }
+        if (target == null) {
+          shell.flash("没有在线的电脑，先连上一台再改通知")
+          return@setOnClickListener
+        }
+        // 快照没带到这一项时按「全开」兜底（与插件 notifyKinds() 的缺省一致）。
+        val current = target.notifyKinds[kind] ?: true
+        val next = !current
+        value.text = if (next) "开" else "关"
+        shell.notifySetKind(target.id, kind, next) { ok ->
+          if (!ok) value.text = "—"
+        }
+      }
+      content.addView(row, LinearLayout.LayoutParams(ViewGroup.LayoutParams.MATCH_PARENT, ViewGroup.LayoutParams.WRAP_CONTENT))
+      content.addView(divider())
+    }
+
     content.addView(
       diagBox.apply { orientation = LinearLayout.VERTICAL },
       LinearLayout.LayoutParams(ViewGroup.LayoutParams.MATCH_PARENT, ViewGroup.LayoutParams.WRAP_CONTENT),
@@ -373,6 +411,18 @@ class SettingsView(
       true -> "开"
       false -> "关"
       null -> "—"
+    }
+
+    // 逐类型开关：和总开关取同一台在线电脑；没在线时显示「—」，不假装某个值。
+    // 快照缺项按「全开」回显，与插件 notifyKinds() 的全键缺省保持一致。
+    val target = shell.snapshot.servers.firstOrNull { it.online }
+    for ((kind, _) in notifyKindRows) {
+      val value = notifyKindValues[kind] ?: continue
+      value.text = when (target?.notifyKinds?.get(kind)) {
+        true -> "开"
+        false -> "关"
+        null -> if (target == null) "—" else "开"
+      }
     }
 
     // 方向是 Activity 的属性，不是远端设置：直接问一次，别在这里再存一份。

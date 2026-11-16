@@ -820,6 +820,35 @@ class NativeShell(
   }
 
   /**
+   * 改「那台电脑插件」里某一类通知的开关。与 [notifySet] 同一个远端设置，只是粒度到事件类型。
+   * 写回后刷一次快照，原生设置页下一帧就能拿到新的 notifyKinds 回显。
+   */
+  fun notifySetKind(serverId: String, kind: String, on: Boolean, done: (Boolean) -> Unit) {
+    if (serverId.isEmpty()) {
+      flash("先挑一台在线的电脑")
+      return
+    }
+    val body = JSONObject()
+      .put("id", serverId)
+      .put("kind", kind)
+      .put("on", on)
+      .toString()
+    NativeShellBridge.submit("shell.notifySetKind", body).whenComplete { raw, err ->
+      val text = raw ?: ""
+      val ok = err == null && errorOf(text) == null
+      activity.runOnUiThread {
+        if (!ok) {
+          flash(if (err != null) (err.message ?: "改不动这台电脑的通知开关") else reasonOf(text))
+        }
+        // Rust 桥回 {"on": true/false}；用 opt 读，回包还没升级时不至于误判成关。
+        val applied = Json.bool(Json.parseObject(text), "on", on)
+        done(ok && applied)
+      }
+      if (ok) refreshSessions()
+    }
+  }
+
+  /**
    * 桥的回包是不是一块 `{"error": "..."}`。
    *
    * 只认**顶层**的 `error` 键：正文里出现「error」这几个字不算失败——会话标题、模型名、

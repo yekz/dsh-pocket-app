@@ -102,6 +102,8 @@ data class ServerSessions(
   val online: Boolean = false,
   val channel: String = "",
   val notify: Boolean? = null,
+  /** 逐类型通知开关（ask/plan/approval/done/error）。空 Map 表示快照还没带到，设置页按「全开」兜底。 */
+  val notifyKinds: Map<String, Boolean> = emptyMap(),
   val error: String = "",
   val workspaces: List<WorkspaceRow> = emptyList(),
 )
@@ -139,6 +141,16 @@ internal object Json {
 
   fun obj(o: JSONObject?, key: String): JSONObject? =
     if (o == null) null else o.optJSONObject(key)
+
+  /** 把 {"ask":true,...} 读成 Map；字段缺失或类型不对都退到空 Map，不抛异常。 */
+  fun boolMap(o: JSONObject?): Map<String, Boolean> {
+    if (o == null) return emptyMap()
+    val out = HashMap<String, Boolean>(o.length())
+    for (key in o.keys()) {
+      out[key] = o.optBoolean(key, true)
+    }
+    return out
+  }
 
   fun arr(o: JSONObject?, key: String): JSONArray? =
     if (o == null) null else o.optJSONArray(key)
@@ -225,6 +237,7 @@ object SessionParser {
             online = Json.bool(o, "online"),
             channel = Json.str(o, "channel"),
             notify = if (o.has("notify")) Json.bool(o, "notify") else null,
+            notifyKinds = Json.boolMap(Json.obj(o, "notifyKinds")),
             error = Json.str(o, "error"),
             workspaces = parseWorkspaces(Json.arr(o, "workspaces")),
           ),

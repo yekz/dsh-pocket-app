@@ -18,6 +18,7 @@ commands.allow = [
   "probe_now",
   "sessions_refresh",
   "notify_set",
+  "notify_set_kind",
   "open_session",
   # 会话全览：格子列表与布局。命令在壳侧，远端页面用不到，
   # 但守卫要求 generate_handler 里登记过的命令都在这张表里（漏一个就有一块功能瘫掉）。
