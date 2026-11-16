@@ -1207,7 +1207,22 @@ class NativeShell(
   }
 
   fun settleRight(open: Boolean) {
-    if (open) openRightDrawer() else closeRightDrawer()
+    if (open) {
+      openRightDrawer()
+      return
+    }
+    if (rightOpen) {
+      closeRightDrawer()
+      return
+    }
+    // 拖了一下没拉够：滑回屏幕外，别停在半开。这条不能并进 closeRightDrawer——
+    // 它开头就按「本来就开着」提前返回，拖动期 `rightOpen` 一直是 false，并进去就漏了。
+    val panel = rightDrawer ?: return
+    val width = Theme.drawerWidth(activity).toFloat()
+    panel.animate().translationX(width).setDuration(ANIM_MS)
+      .withEndAction { if (!rightOpen) panel.visibility = View.GONE }
+      .start()
+    pushRight(0f, ANIM_MS)
   }
 
   /**

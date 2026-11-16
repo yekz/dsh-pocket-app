@@ -177,6 +177,21 @@ test('两侧抽屉互斥，位移合成一条落到 View 上', () => {
   );
 });
 
+test('拖动没过阈值时面板滑回去，不停成半开', () => {
+  const shell = read(`${NATIVE_DIR}/NativeShell.kt`);
+  // 拖动期 rightOpen 一直是 false（避免中途写错状态），所以松手没过阈值时
+  // settleRight(false) 不能直接转给 closeRightDrawer——它开头按「本来就开着」提前返回，
+  // 面板就停在半开状态。这条分支必须自己把面板 animate 回屏外并收起。
+  assert.ok(
+    /fun settleRight\(open: Boolean\)[\s\S]{0,900}panel\.animate\(\)\.translationX\(width\)/.test(shell),
+    'settleRight 要能把半开的面板滑回屏外',
+  );
+  assert.ok(
+    /panel\.animate\(\)\.translationX\(width\)[\s\S]{0,200}visibility = View\.GONE/.test(shell),
+    '滑回屏外之后要收起来',
+  );
+});
+
 test('原生关掉右抽屉时把页面开关状态一起收回', () => {
   const shell = read(`${NATIVE_DIR}/NativeShell.kt`);
   // 返回键与面板上的 × 都是从原生直接关的，不回调页面的话 rOpen 会一直是 true，
