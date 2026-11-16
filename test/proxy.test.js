@@ -1627,6 +1627,71 @@ test('上游 401：丢掉过期的 dsh-auth cookie，补 launch token 重试一�
     assert.match(String(res.headers.get('set-cookie') ?? ''), /dsh-auth-x=v1\.fresh/, '上游新 cookie 必须透传');
   } finally {
     await proxy.close();
+    up.closeAllConnections?.();
+    await new Promise((r) => up.close(r));
+  }
+});
+
+// 上游「先挂住一个连接、再正常响应」：代理必须在响应头超时后清掉坏连接并重发一次，
+// 而不是一路挂到调用方（中转 30 秒）自己的超时才报 upstream timeout。
+test('上游挂住响应头时，代理超时清池并重发一次后成功', async () => {
+  let hits = 0;
+  const up = createServer((req, res) => {
+    hits += 1;
+    if (hits === 1) return; // 第一次故意不给响应头，模拟半死连接
+    res.writeHead(200, { 'content-type': 'text/html; charset=utf-8' });
+    res.end('<html><body>upstream-ok</body></html>');
+  });
+  await new Promise((r) => up.listen(0, '127.0.0.1', r));
+  const proxy = await createPocketProxy({
+    port: 0,
+    host: '127.0.0.1',
+    upstream: { host: '127.0.0.1', port: up.address().port },
+    upstreamHeaderTimeoutMs: 300,
+  });
+  const startedAt = Date.now();
+  try {
+    const res = await Promise.race([
+      fetch(`http://127.0.0.1:${proxy.port}/`, { headers: { Accept: 'text/html' } }),
+      new Promise((_, reject) => setTimeout(() => reject(new Error('不得挂在等待响应头上')), 3000)),
+    ]);
+    const elapsed = Date.now() - startedAt;
+    assert.equal(res.status, 200, '重发后应拿到上游的正常响应');
+    assert.equal(hits, 2, '应当恰好重发一次');
+    assert.ok(elapsed < 2000, `总耗时 ${elapsed}ms 应远小于挂死时长`);
+    assert.match(await res.text(), /upstream-ok/);
+  } finally {
+    await proxy.close();
+    up.closeAllConnections?.();
+    await new Promise((r) => up.close(r));
+  }
+});
+
+// 两次都拿不到响应头时必须尽快回 502，并把原因写进响应头，而不是静默挂住。
+test('上游两次都不给响应头时，代理按超时回 502 而不是挂住', async () => {
+  let hits = 0;
+  const up = createServer(() => { hits += 1; }); // 永不回响应
+  await new Promise((r) => up.listen(0, '127.0.0.1', r));
+  const proxy = await createPocketProxy({
+    port: 0,
+    host: '127.0.0.1',
+    upstream: { host: '127.0.0.1', port: up.address().port },
+    upstreamHeaderTimeoutMs: 300,
+  });
+  const startedAt = Date.now();
+  try {
+    const res = await Promise.race([
+      fetch(`http://127.0.0.1:${proxy.port}/`, { headers: { Accept: 'text/html' } }),
+      new Promise((_, reject) => setTimeout(() => reject(new Error('不得挂在等待响应头上')), 3000)),
+    ]);
+    const elapsed = Date.now() - startedAt;
+    assert.equal(res.status, 502, '拿不到响应头时必须快速失败');
+    assert.equal(res.headers.get('x-dsh-pocket-upstream-header-timeout'), '1', '响应头标记超时来源');
+    assert.equal(hits, 2, '应当尝试两次');
+    assert.ok(elapsed < 2000, `总耗时 ${elapsed}ms 应远小于挂死时长`);
+  } finally {
+    await proxy.close();
+    up.closeAllConnections?.();
     await new Promise((r) => up.close(r));
   }
 });
