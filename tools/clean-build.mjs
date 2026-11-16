@@ -89,11 +89,17 @@ if (collect) {
   // 这里统一改成固定名字，update.json 里的 URL 才能跨版本稳定。
   const nsisDir = join(root, 'app/src-tauri/target/release/bundle/nsis')
   if (existsSync(nsisDir)) {
-    const exe = readdirSync(nsisDir).find((f) => f.endsWith('.exe'))
+    // 必须按修改时间取最新的那个：这个目录会攒下历史版本
+    // （`DSH Pocket_0.3.96_x64-setup.exe` 和 `0.3.97` 并存），
+    // 简单的 endsWith('.exe') 会稳定命中旧的那个，发布时把上一版当新版传上去。
+    const exe = readdirSync(nsisDir)
+      .filter((f) => f.endsWith('.exe'))
+      .map((f) => ({ f, at: statSync(join(nsisDir, f)).mtimeMs }))
+      .sort((a, b) => b.at - a.at)[0]?.f
     if (exe) {
       rmSync(join(distDir, 'dsh-pocket-windows-x64-setup.exe'), { force: true })
       cpSync(join(nsisDir, exe), join(distDir, 'dsh-pocket-windows-x64-setup.exe'))
-      console.log('collected dsh-pocket-windows-x64-setup.exe')
+      console.log(`collected dsh-pocket-windows-x64-setup.exe (${exe})`)
     }
   }
 }
