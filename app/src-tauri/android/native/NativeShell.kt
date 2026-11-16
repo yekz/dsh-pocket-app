@@ -879,8 +879,9 @@ class NativeShell(
     wv.post { wv.evaluateJavascript(js, null) }
   }
 
-  /** 横屏竖轨的像素宽度；竖屏为 0。 */
-  private fun railPx(): Int = if (isLandscape()) Theme.dp(activity, FootBarView.RAIL_DP) else 0
+  /** 横屏竖轨的像素宽度；竖屏与「顶底栏已让位」时为 0。 */
+  private fun railPx(): Int =
+    if (chromeHidden || !isLandscape()) 0 else Theme.dp(activity, FootBarView.RAIL_DP)
 
   /** 横屏时抽屉让正文左边缘往里收 px 像素；与右边缘的竖轨各管一头。 */
   private fun setContentLeftInset(px: Int, durationMs: Long = 0L) {
@@ -1057,6 +1058,8 @@ class NativeShell(
 
   /** 右侧积分面板是否打开：返回键据此决定「先收面板」还是退页。 */
   private var rightOpen = false
+  /** 顶底栏是否已为右侧积分面板让位（让位时横屏那条竖轨也一起收掉）。 */
+  private var chromeHidden = false
 
   fun markRightDrawer(open: Boolean) {
     rightOpen = open
@@ -1065,8 +1068,12 @@ class NativeShell(
   fun isRightDrawerOpen(): Boolean = rightOpen
 
   fun setChromeHidden(hidden: Boolean) {
+    chromeHidden = hidden
     topBar?.visibility = if (hidden) View.GONE else topBarVisibility()
     footBar?.visibility = if (hidden) View.GONE else View.VISIBLE
+    // 横屏时底栏是一条右侧竖轨，正文为它让出了宽度；面板打开要连那条宽度一起收掉，
+    // 否则积分面板右边会缺一块、页面也还是按窄视口排。
+    applyRailSpace()
     val insets = try {
       ViewCompat.getRootWindowInsets(activity.window.decorView)
     } catch (e: Throwable) {

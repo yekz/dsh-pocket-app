@@ -79,6 +79,14 @@ test('横屏时顶栏隐藏（0.3.85 把 #__pocket_top 整个 display:none）', 
   assert.match(renderTopBar, /topBarVisibility\(\)/, '重画顶栏要按方向取可见性，别绕过它');
 });
 
+test('右侧积分面板打开时，横屏那条竖轨一起收掉', () => {
+  const shell = read('NativeShell.kt');
+  const railPx = shell.slice(shell.indexOf('private fun railPx'), shell.indexOf('\n  }', shell.indexOf('private fun railPx')));
+  assert.match(railPx, /chromeHidden/, '让位时竖轨宽度必须归零：否则面板右边缺一块、页面还按窄视口排');
+  const hide = shell.slice(shell.indexOf('fun setChromeHidden'), shell.indexOf('\n  }', shell.indexOf('fun setChromeHidden')));
+  assert.match(hide, /applyRailSpace\(\)/, '藏完顶底栏要重算竖轨，视口宽度才会跟着变');
+});
+
 test('切方向后要重画两条栏，否则图标还停在旧状态', () => {
   const shell = read('NativeShell.kt');
   const setLandscape = shell.slice(
