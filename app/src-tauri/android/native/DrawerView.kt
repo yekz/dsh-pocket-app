@@ -529,9 +529,11 @@ class DrawerView(activity: Activity, private val shell: NativeShell) : FrameLayo
   private fun modelChip(model: ModelTag, p: Theme.Palette): View {
     val row = LinearLayout(context).apply {
       orientation = LinearLayout.HORIZONTAL
-      // 整列靠右：图标 + 名字在固定宽的列里贴右缘，短名字不会往左飘，
-      // 一列读下来右边界是一条直线。
-      gravity = Gravity.CENTER_VERTICAL or Gravity.END
+      // 列宽固定（调用方给的 96dp）已经保证「整块」贴在最右边；这里再拆成两段：
+      // 图标固定宽度贴左、名字吃掉剩余宽度贴右。只给整体 END 的话，短名字（hy4free）
+      // 会把图标一路推到右边，跟长名字（v4.1-flash）那行的图标错开半格，
+      // 一列读下来像被谁咬过一口。
+      gravity = Gravity.CENTER_VERTICAL
     }
     // 品牌图形来自 app/src/brand-marks.json（claude-style 那份数据的同一个源），
     // 由 tools/android-brand-marks.mjs 在打包时生成成 BrandMarks.kt。认不出的品牌退回
@@ -552,9 +554,9 @@ class DrawerView(activity: Activity, private val shell: NativeShell) : FrameLayo
       text = shortModel(model.model)
       maxLines = 1
       ellipsize = TextUtils.TruncateAt.END
-      maxWidth = dp(74f)
+      gravity = Gravity.END
     }
-    row.addView(name, wrap())
+    row.addView(name, LinearLayout.LayoutParams(0, ViewGroup.LayoutParams.WRAP_CONTENT, 1f))
     return row
   }
 

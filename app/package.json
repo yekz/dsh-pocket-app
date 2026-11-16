@@ -13,7 +13,8 @@
     "ios": "tauri ios build",
     "icon": "node ../tools/make-icon.mjs",
     "mac": "tauri build --bundles app && node ../tools/clean-build.mjs --collect",
-    "mac:dmg": "tauri build --bundles dmg && node ../tools/clean-build.mjs --collect"
+    "mac:dmg": "tauri build --bundles dmg && node ../tools/clean-build.mjs --collect",
+    "win": "tauri build --bundles nsis && node ../tools/clean-build.mjs --collect"
   },
   "dependencies": {
     "jsqr": "^1.4.0"

@@ -154,6 +154,8 @@ class NativeShell(
       FrameLayout.LayoutParams(ViewGroup.LayoutParams.MATCH_PARENT, ViewGroup.LayoutParams.WRAP_CONTENT, Gravity.BOTTOM),
     )
     footBar = foot
+    // 冷启动就是横屏时，建完立刻收成右侧竖轨（mount 里 addView 会覆盖 layoutParams）。
+    foot.setLandscape(isLandscape())
 
     val panel = DrawerView(activity, this)
     host.addView(
@@ -232,6 +234,16 @@ class NativeShell(
 
   fun attachWebView(view: WebView) {
     webView = view
+    // 冷启动就是横屏时，竖轨的宽度得在拿到 WebView 后立刻让出来。
+    applyRailSpace()
+    // 只在自己切方向时让一次不够：转屏、窗口重排、Tauri 重新挂布局参数都会把边距
+    // 抹回全屏（实测横屏下 WebView 边界仍是整屏 3840）。布局每变一次就再对一次，
+    // setMargin 里"值没变就不写"的短路保证不会自己触发自己。
+    view.addOnLayoutChangeListener { _, _, _, _, _, _, _, _, _ -> applyRailSpace() }
+    // 挂载那一刻 layoutParams 还是 null（日志里能看到），布局回调也不一定会来第二趟；
+    // 所以排队等一次消息循环，再补一拍兜底。
+    view.post { applyRailSpace() }
+    view.postDelayed({ applyRailSpace() }, 600L)
     refreshBootstrap()
   }
 
@@ -358,6 +370,16 @@ class NativeShell(
    */
   var currentSessionId: String = ""
     private set
+
+  /**
+   * 上一次注入给页面的右侧竖轨宽度（物理 px）。
+   *
+   * 只在值变化时重写一遍样式，避免每次布局回调都往页面里塞脚本——
+   * 布局回调节奏是每帧一次，注入脚本每次都建 style 标签会把主线程拖住。
+   */
+  private var lastRailPx: Int = -1
+  /** 上一次注入时所在的 URL；换页要作废 `lastRailPx`，否则新文档永远等不到注入。 */
+  private var lastRailUrl: String = ""
 
   /**
    * 已经跑完、但用户还没点开看过的会话（抽屉「进行中」区里的蓝色那类）。
@@ -773,10 +795,154 @@ class NativeShell(
     }
     target.setLandscape(on)
     // 切换方向时 MainActivity 会重载页面（换 UA + dsh-layout），本机这层要跟着重画：
-    // 底栏图标换成对应朝向，顶栏在横屏没有位置（见 renderTopBar）。
+    // 底栏换成右侧竖轨，顶栏在横屏没有位置（见 renderTopBar），正文要让出竖轨的宽度。
+    footBar?.setLandscape(on)
     footBar?.render()
     renderTopBar()
+    applyRailSpace()
     settings?.render()
+  }
+
+  /**
+   * 横屏时正文右侧让出一条竖轨的宽度。
+   *
+   * 竖轨是叠在 WebView 上面的，不让宽度就会被它压住一条，用户说的「视窗应该根据
+   * 页面上给了它多少就自适应多少」就是这个：视口本身要窄掉 56dp，页面才会按新
+   * 宽度重排（媒体查询/弹性布局都认视口宽度，不认别的东西）。
+   *
+   * 用外边距而不是 padding：WebView 的 padding 不搬内容层，只有外边距才真的缩视口。
+   * 上下的边距归 MainActivity 管（`applyBarsPadding`），它只写 top/bottom，这里写
+   * right 不会被打架——所以每次方向变化都要重设一次，别的地方会重置 layoutParams。
+   */
+  private fun applyRailSpace() {
+    val wv = webView ?: return
+    val lp = wv.layoutParams as? ViewGroup.MarginLayoutParams ?: run {
+      wv.postDelayed({ applyRailSpace() }, 200L)
+      return
+    }
+    // 换页了就把「上次注入过的宽度」作废：`lastRailPx` 是防重复注入的短路，
+    // 但它记的是上一份文档的状态。导航到新页面（本地页 → 远程 DSH）之后新文档里
+    // `window.__pocketRailCss` 是空的，短路会让注入永远不再发生。
+    val here = wv.url ?: ""
+    if (here != lastRailUrl) {
+      lastRailUrl = here
+      lastRailPx = -1
+    }
+    // 竖屏把两个横向边距与内边距都清掉（可能刚从横屏切回来），同时把平移归零。
+    if (!isLandscape()) {
+      wv.translationX = 0f
+      topBar?.translationX = 0f
+      footBar?.translationX = 0f
+      setMargin(0, 0, 0L)
+      applyContentInset(wv, 0)
+      return
+    }
+    setMargin(lp.leftMargin, railPx(), 0L)
+    // 宽高与边距都被宿主的下一次布局覆盖（实测写完 3504 仍是整屏），只有内边距是
+    // WebView 自己消费的：它按 padding 缩内容区，innerWidth 才会真的少一条。
+    applyContentInset(wv, railPx())
+  }
+
+  /**
+   * 横屏时让页面自己把右边那条让出来。
+   *
+   * 试过三条路都不行：给 WebView 加 rightMargin、改它自己的 layoutParams.width、
+   * 给父容器加 padding —— 宿主（wry 塞进 decorView 的 ContentFrameLayout）每轮布局
+   * 都把 WebView 铺回整屏 3840，`innerWidth` 始终是 640。
+   *
+   * 但页面本来就是靠 `<meta viewport width=1280 + initial-scale>` 缩出来的：缩放比
+   * 决定了 1280 CSS px 映射到多少物理宽。所以这里只把「可用宽度」告诉页面，让它的
+   * syncLand 按「屏幕宽 - 竖轨」重算 initial-scale —— 内容自然缩进竖轨左侧那条里，
+   * 右边留白就是竖轨本身。这是唯一不需要动宿主布局的做法。
+   */
+  private fun applyContentInset(wv: WebView, right: Int) {
+    if (right == lastRailPx) return
+    lastRailPx = right
+    val css = (right / activity.resources.displayMetrics.density).toInt()
+    // 注入时机不一定赶得上：页面可能还在导航中，注入到的是即将被替换的旧文档，
+    // 那一刻 `__pocketSyncLand` 还没定义。所以自己重试几次，等插件的注入脚本就位。
+    val js = """
+      (function () {
+        window.__pocketRailCss = $css;
+        var left = 20;
+        function step() {
+          if (typeof window.__pocketSyncLand === 'function') {
+            try { window.__pocketSyncLand(); } catch (e) {}
+            return;
+          }
+          if (--left <= 0) return;
+          setTimeout(step, 250);
+        }
+        step();
+      })();
+    """.trimIndent()
+    wv.post { wv.evaluateJavascript(js, null) }
+  }
+
+  /** 横屏竖轨的像素宽度；竖屏为 0。 */
+  private fun railPx(): Int = if (isLandscape()) Theme.dp(activity, FootBarView.RAIL_DP) else 0
+
+  /** 横屏时抽屉让正文左边缘往里收 px 像素；与右边缘的竖轨各管一头。 */
+  private fun setContentLeftInset(px: Int, durationMs: Long = 0L) {
+    setMargin(px, railPx(), durationMs)
+  }
+
+  /**
+   * 横向的两个边距：left 给抽屉让位，right 给竖轨让位。
+   *
+   * 上下的边距归 MainActivity 管（`applyBarsPadding` 只写 top/bottom），这里只碰
+   * 左右两个，互不覆盖。
+   */
+  private fun setMargin(left: Int, right: Int, durationMs: Long = 0L) {
+    val wv = webView ?: return
+    val start = wv.layoutParams as? ViewGroup.MarginLayoutParams ?: run {
+      android.util.Log.d("DshPocket", "rail: setMargin 时 layoutParams 还不是 MarginLayoutParams")
+      return
+    }
+    val fromL = start.leftMargin
+    // 宿主容器（ContentFrameLayout）布局时不看右外边距：实测把 rightMargin 写到 336 之后
+    // WebView 边界仍是整屏 3840。所以横屏改成直接写宽度——留出竖轨那一条，页面拿到的
+    // 视口才会真的窄掉（用户要的「给多少自适应多少」）。
+    val targetWidth = if (right > 0) parentWidth(wv) - right else ViewGroup.LayoutParams.MATCH_PARENT
+    android.util.Log.d(
+      "DshPocket",
+      "rail: setMargin 请求 left=$left right=$right width=$targetWidth 当前 width=${start.width}",
+    )
+    if (fromL == left && start.width == targetWidth) return
+    fun apply(l: Int, w: Int) {
+      val cur = wv.layoutParams as? ViewGroup.MarginLayoutParams ?: return
+      if (cur.leftMargin == l && cur.width == w) return
+      cur.leftMargin = l
+      cur.width = w
+      wv.layoutParams = cur
+    }
+    if (durationMs <= 0L) {
+      apply(left, targetWidth)
+      val cur = wv.layoutParams as? ViewGroup.MarginLayoutParams
+      android.util.Log.d(
+        "DshPocket",
+        "rail: 应用后 left=${cur?.leftMargin} width=${cur?.width} wv宽=${wv.width} 视口宽=${parentWidth(wv) - left - right}",
+      )
+      return
+    }
+    val fromW = start.width.takeIf { it > 0 } ?: parentWidth(wv)
+    val anim = android.animation.ValueAnimator.ofFloat(0f, 1f)
+    anim.duration = durationMs
+    anim.addUpdateListener { a ->
+      val t = a.animatedValue as Float
+      apply(
+        (fromL + (left - fromL) * t).toInt(),
+        (fromW + (targetWidth - fromW) * t).toInt(),
+      )
+    }
+    anim.start()
+  }
+
+  /** 父容器可用宽度（横屏写宽度做视口收窄时要拿它当基准）。 */
+  private fun parentWidth(wv: View): Int {
+    val parent = wv.parent as? View
+    val w = parent?.width ?: 0
+    return if (w > 0) w else activity.resources.displayMetrics.widthPixels
   }
 
   fun isLandscape(): Boolean = (activity as? MainActivity)?.isLandscape() ?: false
@@ -804,10 +970,18 @@ class NativeShell(
    * 抽屉拖动时也要跟着走，所以对外公开给 DrawerView 调（名字取 pushDrawer，免得
    * 和抽屉自身 translationX 混淆）。
    *
+   * 横屏另走一条路：那时视口本身就是「电脑版」，页面要按剩下来的宽度重排，
+   * 所以缩视口（左边距）而不是平移——平移只是把一屏 1280 宽的版心整体推出屏幕，
+   * 右边那片就永远看不到，也不会有任何重排。竖轨固定贴在右边缘不跟着挪。
+   *
    * `durationMs > 0` 时走动画，跟抽屉面板同时起同时停；拖动时传 0 直接落位。
    */
   fun pushDrawer(px: Float, durationMs: Long = 0L) {
     val offset = px.coerceIn(0f, Theme.drawerWidth(activity).toFloat())
+    if (isLandscape()) {
+      setContentLeftInset(offset.toInt(), durationMs)
+      return
+    }
     val targets = listOfNotNull(webView, topBar, footBar)
     if (durationMs <= 0L) {
       targets.forEach { it.translationX = offset }

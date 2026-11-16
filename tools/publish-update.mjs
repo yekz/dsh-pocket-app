@@ -59,6 +59,8 @@ if (!existsSync(apkPath)) {
 }
 const dmgName = 'dsh-pocket-macos-arm64.dmg';
 const dmgPath = join(root, 'dist', dmgName);
+const exeName = 'dsh-pocket-windows-x64-setup.exe';
+const exePath = join(root, 'dist', exeName);
 
 const shaOf = (p) => createHash('sha256').update(readFileSync(p)).digest('hex');
 const base = String(cfg.publicBase).replace(/\/$/, '');
@@ -67,9 +69,9 @@ const base = String(cfg.publicBase).replace(/\/$/, '');
 const files = {
   android: { url: `${base}/${apkName}?v=${version}`, size: statSync(apkPath).size, sha256: shaOf(apkPath) },
 };
-for (const [name, path] of [['macos', dmgPath]]) {
+for (const [name, path, remoteName] of [['macos', dmgPath, dmgName], ['windows', exePath, exeName]]) {
   if (!existsSync(path)) continue;
-  files[name] = { url: `${base}/${dmgName}?v=${version}`, size: statSync(path).size, sha256: shaOf(path) };
+  files[name] = { url: `${base}/${remoteName}?v=${version}`, size: statSync(path).size, sha256: shaOf(path) };
 }
 const manifest = { version, files, notes, publishedAt: new Date().toISOString() };
 
@@ -78,6 +80,7 @@ writeFileSync(manifestPath, JSON.stringify(manifest, null, 2) + '\n');
 console.log(`版本 ${version} · 平台 ${Object.keys(files).join(', ')}`);
 console.log(`APK sha256 ${files.android.sha256.slice(0, 16)}…`);
 if (files.macos) console.log(`dmg sha256 ${files.macos.sha256.slice(0, 16)}…`);
+if (files.windows) console.log(`exe sha256 ${files.windows.sha256.slice(0, 16)}…`);
 console.log(manifestPath);
 
 const target = `${cfg.sshTarget}:${String(cfg.remoteDir).replace(/\/$/, '')}/`;
@@ -95,6 +98,7 @@ const ensureDir = () => {
 ensureDir();
 push(apkPath, apkName);
 if (files.macos) push(dmgPath, dmgName);
+if (files.windows) push(exePath, exeName);
 push(manifestPath, 'update.json');
 
 console.log(dryRun ? '\n（dry-run，没有真的上传）' : '\n已上传。');

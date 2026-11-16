@@ -294,3 +294,17 @@
 - **根因**：`client/index.jsx` 注册的 `window.__dshPocketOpenSession` 里直接读 `ctx.uiWorkspace`，而该客户端模块的 `inject` 清单（`client/index.jsx:17`）不含 `uiWorkspace`，cordis 的 ctx 代理在**调用时**抛 `cannot get property "uiWorkspace" without inject`。外层 `try/catch` 只包住赋值，钩子内部照样炸。宿主把第三方客户端插件打成合并包按 rev 缓存（`/plugins/??…&rev=…`），改了本地 `client/client.js` 也不会自动刷新。
 - **判据**：设备 CDP 里 `String(window.__dshPocketOpenSession).length` 是旧值（298）且调用抛 inject 错误；页面 URL 上没有 `dsh-pocket-pending`；`[data-conversation-session]` 为空。
 - **姿势**：① 壳侧不要依赖钩子的返回值——切成功**只认屏幕上的 `[data-conversation-session]`**，钩子只负责触发并吞掉自己的异常；② 6 秒仍没切过去就写 `localStorage['dsh.sessions.current']` + 摘掉 `dsh-pocket-pending` + `location.reload()` 兜底（走宿主自己的「恢复上次会话」路径，不碰内部服务），用 `sessionStorage['__pocketSessionReloadedFor']` 防重复重载；③ 客户端钩子里用 `ctx.inject(['uiWorkspace'], scoped => …)` 可选注入，拿不到就退回 DOM 点 `[data-session-id]`，**不要**把 `uiWorkspace` 加进 `inject` 数组——宿主没有该服务时整块插件会装不上；④ 宿主 rev 缓存不可控时，壳的注入脚本才是唯一可控面。
+
+### 5.19 横屏想让 DSH 视口窄一条，改 WebView 的边距 / 宽度 / padding 全都不生效
+
+- **现象**：横屏右侧要留一条 56dp 竖轨，正文得缩进竖轨左侧。给 WebView 加 `rightMargin`、改它自己的 `layoutParams.width`、给父容器加 padding、给 WebView 自己加 padding——`uiautomator dump` 里 WebView 边界每次都是满屏（`[0,0][3840,2160]`），`innerWidth` 也一直是 640。
+- **根因**：宿主（wry 塞进 decorView 的 `ContentFrameLayout`）每轮布局都按 `MATCH_PARENT` 把 WebView 铺回整屏，外边距与 width 被覆盖；Android WebView 的左右 padding 不参与视口宽度计算。**只有页面自己的缩放比能决定 1280 CSS px 映射到多少物理宽**——横屏页面本来就是 `width=1280, initial-scale=<fit>` 缩出来的。
+- **判据**：横屏时 CDP 里 `innerWidth` 应等于「屏幕宽 − 竖轨」（MuMu 2160→640 屏，竖轨 56 → `584`），`meta[viewport]` 的 `initial-scale` ≈ 584/1280；竖屏应回到 `innerWidth = 屏幕宽`、`initial-scale=1`。
+- **姿势**：① 别跟 WebView 的框较劲，让页面重算缩放——Kotlin 侧把竖轨宽度折成 CSS px 写进 `window.__pocketRailCss` 再调一次 `syncLand()`；② `syncLand` 定义在注入脚本的闭包里，页面全局取不到（远程页上 `typeof syncLand === 'undefined'`），必须在 `lib.rs` 里挂 `window.__pocketSyncLand = syncLand`；③ 防重复注入的短路（`lastRailPx`）要跟 URL 绑定，否则本地页 → 远程页导航之后新文档永远等不到注入；④ 注入还可能要重试——导航途中注入会落到即将被替换的旧文档上，脚本自己 `setTimeout` 轮询等 `__pocketSyncLand` 就位。
+
+### 5.20 发布脚本把上一版安装包当成新版传上去
+
+- **现象**：`0.3.97` 打完包、`clean-build --collect` 也打印 `collected dsh-pocket-windows-x64-setup.exe`，但 `dist/` 里那个 exe 的字节数与修改时间跟上一版 `0.3.96` 一模一样。
+- **根因**：`tools/clean-build.mjs` 用 `readdirSync(nsisDir).find(f => f.endsWith('.exe'))` 取安装包，而 NSIS 输出目录会攒下历史版本（`DSH Pocket_0.3.96_x64-setup.exe` 与 `0.3.97` 并存），按目录序返回时先命中旧的那个。tauri 不会清理旧包。
+- **判据**：`dist/` 里 exe 的 `LastWriteTime` 应晚于本次打包开始时间；或直接看脚本打印的文件名与版本号对得上。
+- **姿势**：取 `*.exe` 时按 `statSync().mtimeMs` 倒序取最新，并把命中的文件名打进日志（`collected … (DSH Pocket_0.3.97_x64-setup.exe)`）——只打印固定别名的话，选错了也看不出来。

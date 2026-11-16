@@ -84,6 +84,24 @@ if (collect) {
       console.log('collected dsh-pocket-macos-arm64.dmg')
     }
   }
+  // Windows 只有 NSIS 安装包一个形态：.exe 自带卸载、能覆盖安装旧版，
+  // 比 msi 少一次「点两下才知道装哪」的选择。产物名里的架构由 tauri 定，
+  // 这里统一改成固定名字，update.json 里的 URL 才能跨版本稳定。
+  const nsisDir = join(root, 'app/src-tauri/target/release/bundle/nsis')
+  if (existsSync(nsisDir)) {
+    // 必须按修改时间取最新的那个：这个目录会攒下历史版本
+    // （`DSH Pocket_0.3.96_x64-setup.exe` 和 `0.3.97` 并存），
+    // 简单的 endsWith('.exe') 会稳定命中旧的那个，发布时把上一版当新版传上去。
+    const exe = readdirSync(nsisDir)
+      .filter((f) => f.endsWith('.exe'))
+      .map((f) => ({ f, at: statSync(join(nsisDir, f)).mtimeMs }))
+      .sort((a, b) => b.at - a.at)[0]?.f
+    if (exe) {
+      rmSync(join(distDir, 'dsh-pocket-windows-x64-setup.exe'), { force: true })
+      cpSync(join(nsisDir, exe), join(distDir, 'dsh-pocket-windows-x64-setup.exe'))
+      console.log(`collected dsh-pocket-windows-x64-setup.exe (${exe})`)
+    }
+  }
 }
 
 const gb = (n) => `${(n / 1024 ** 3).toFixed(2)} GB`
@@ -103,7 +121,7 @@ if (!keepDist) {
   // dist/ 只留最新的 app / apk / dmg：同名多份通常是重命名遗留
   const dist = join(root, 'dist')
   if (existsSync(dist)) {
-    const keep = new Set(['DSH Pocket.app', 'dsh-pocket-android-arm64.apk', 'dsh-pocket-macos-arm64.dmg'])
+    const keep = new Set(['DSH Pocket.app', 'dsh-pocket-android-arm64.apk', 'dsh-pocket-macos-arm64.dmg', 'dsh-pocket-windows-x64-setup.exe'])
     for (const name of readdirSync(dist)) {
       if (keep.has(name)) continue
       const p = join(dist, name)
