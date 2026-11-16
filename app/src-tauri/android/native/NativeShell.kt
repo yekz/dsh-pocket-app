@@ -45,6 +45,7 @@ class NativeShell(
   private var topBar: TopBarView? = null
   private var footBar: FootBarView? = null
   private var drawer: DrawerView? = null
+  private var rightDrawer: RightDrawerView? = null
   private var settings: SettingsView? = null
   private var logView: LogView? = null
   private var logOpen = false
@@ -163,6 +164,18 @@ class NativeShell(
     panel.translationX = -Theme.drawerWidth(activity).toFloat()
     panel.visibility = View.GONE
     drawer = panel
+
+    // 右侧抽屉：和左边对称的一层，贴在右缘。加在顶底栏之后、设置页之前——要盖住顶底栏，
+    // 又必须被全屏的设置页盖住。整屏高度是它存在的理由：面板要贴满全高、顶底栏跟着位移，
+    // 就不能像网页版那样被 WebView 的边距夹在中间。
+    val right = RightDrawerView(activity, this)
+    host.addView(
+      right,
+      FrameLayout.LayoutParams(Theme.drawerWidth(activity), ViewGroup.LayoutParams.MATCH_PARENT, Gravity.END),
+    )
+    right.translationX = Theme.drawerWidth(activity).toFloat()
+    right.visibility = View.GONE
+    rightDrawer = right
 
     val settingsPanel = SettingsView(activity, this)
     host.addView(
@@ -1119,16 +1132,16 @@ class NativeShell(
 
   fun isDrawerOpen(): Boolean = drawerOpen
 
-  // ---- 右侧栏（积分面板）----
+  // ---- 右侧抽屉（现在装的是积分面板）----
   //
-  // 面板本身画在远程页里（同一份代码桌面端也用，且能同源读插件写的数据）。
-  // 但顶栏与底栏是原生 View，页面 CSS 藏不到它们：面板打开时由这里让位，
-  // 面板才贴满全高、左上角那条圆弧才露得出来。状态栏/导航栏的像素高度
-  // 同步 eval 给页面（安卓 WebView 的 env(safe-area-inset-*) 常年是 0）。
+  // 与左侧反一个方向：左边推 +x，右边推 -x，两边都是「把正文推开」而不是盖上去。
+  // 面板自己是原生 View，所以顶底栏不用再藏——它们作为被推的目标一起左移，
+  // 面板盖住的那条右侧竖条由面板自己填满。网页版面板做不到这件事：它被 WebView
+  // 的上下边距裁着，够不到顶底栏那两行，只能反过来把顶底栏藏掉。
 
-  /** 右侧积分面板是否打开：返回键据此决定「先收面板」还是退页。 */
+  /** 右侧抽屉是否打开：返回键据此决定「先收面板」还是退页。 */
   private var rightOpen = false
-  /** 顶底栏是否已为右侧积分面板让位（让位时横屏那条竖轨也一起收掉）。 */
+  /** 顶底栏是否已为网页版面板让位（只给不认识新桥的旧页面用，见 setChromeHidden）。 */
   private var chromeHidden = false
 
   fun markRightDrawer(open: Boolean) {
@@ -1137,6 +1150,66 @@ class NativeShell(
 
   fun isRightDrawerOpen(): Boolean = rightOpen
 
+  /** 页面把整份快照推过来（JSON 字符串；空串＝空态）。数据口径仍在页面，这里只画。 */
+  fun renderRight(json: String?) {
+    rightDrawer?.render(json)
+  }
+
+  /** 开到全开。重复调用只是再吸附一次——跟手拖到半开又松手时要靠这个回位。 */
+  fun openRightDrawer() {
+    val panel = rightDrawer ?: return
+    rightOpen = true
+    panel.visibility = View.VISIBLE
+    panel.animate().translationX(0f).setDuration(ANIM_MS).start()
+    pushRight(Theme.drawerWidth(activity).toFloat(), ANIM_MS)
+  }
+
+  fun closeRightDrawer() {
+    if (!rightOpen) return
+    val panel = rightDrawer ?: return
+    rightOpen = false
+    val width = Theme.drawerWidth(activity).toFloat()
+    panel.animate().translationX(width).setDuration(ANIM_MS).withEndAction {
+      if (!rightOpen) panel.visibility = View.GONE
+    }.start()
+    pushRight(0f, ANIM_MS)
+  }
+
+  /** 跟手：`visiblePx` 是面板从右缘露出来的宽度。拖动期每帧进来一次，传 0 不带动画。 */
+  fun dragRight(visiblePx: Int) {
+    val panel = rightDrawer ?: return
+    val width = Theme.drawerWidth(activity).toFloat()
+    val px = visiblePx.coerceIn(0, width.toInt()).toFloat()
+    panel.animate().cancel()
+    panel.visibility = View.VISIBLE
+    panel.translationX = width - px
+    pushRight(px)
+  }
+
+  fun settleRight(open: Boolean) {
+    if (open) openRightDrawer() else closeRightDrawer()
+  }
+
+  /**
+   * 把正文与顶底栏整体左推 px。
+   *
+   * 与 [pushDrawer] 同一条路、反一个方向：竖屏平移三个 View 就够。横屏也走平移——
+   * 右侧抽屉是最后加进来的一层，横屏那条右侧竖轨本来就被面板盖住，不必再缩视口。
+   */
+  fun pushRight(px: Float, durationMs: Long = 0L) {
+    val offset = px.coerceIn(0f, Theme.drawerWidth(activity).toFloat())
+    val targets = listOfNotNull(webView, topBar, footBar)
+    if (durationMs <= 0L) {
+      targets.forEach { it.translationX = -offset }
+      return
+    }
+    targets.forEach { it.animate().translationX(-offset).setDuration(durationMs).start() }
+  }
+
+  /**
+   * 兼容旧页面：网页版面板还不认识 `PocketUI.rightOpen` 时，仍由这里把顶底栏藏掉，
+   * 面板才贴得到全高。新页面不调这个——面板是原生的，顶底栏跟着 [pushRight] 位移。
+   */
   fun setChromeHidden(hidden: Boolean) {
     chromeHidden = hidden
     topBar?.visibility = if (hidden) View.GONE else topBarVisibility()
@@ -1206,6 +1279,10 @@ class NativeShell(
     }
     if (settingsOpen) {
       closeSettings()
+      return true
+    }
+    if (rightOpen) {
+      closeRightDrawer()
       return true
     }
     if (drawerOpen) {

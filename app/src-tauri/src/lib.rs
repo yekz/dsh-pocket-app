@@ -5031,11 +5031,13 @@ html[data-pocket-split="1"] #__pocket_top,html[data-pocket-land="1"] #__pocket_t
 html[data-pocket-split="1"] body,html[data-pocket-land="1"] body,html[data-pocket-desktop="1"] body{padding-top:0!important}
 html[data-pocket-split="1"] #__pocket_bar #__pocket_drawer_btn{display:none!important}
 
-/* ---------- 右侧栏：积分（向左滑拉开、向右滑关闭，跟手） ---------- */
-/* 宽度只在这里写一次：面板宽与跟手位移的距离都按它算。 */
-html{--pd-rw:min(86vw,420px)}
-/* 遮罩只负责接「点一下就关」：左侧抽屉是推送式不压暗，右侧栏是覆盖式，压一点点让面板浮起来。 */
-#__pocket_cmask{position:fixed;inset:0;z-index:2147483646;display:none;background:rgba(0,0,0,.32)}
+/* ---------- 右侧栏：积分（向左滑拉开、向右滑关闭，跟手，推送式） ---------- */
+/* 宽度只在这里写一次：面板宽、跟手位移的距离、正文让开多少，全按它算。
+   与左抽屉的 min(80vw,320px) 同口径 —— 两边推开之后剩下的那条缝一样宽。 */
+html{--pd-rw:min(80vw,320px)}
+/* 遮罩只负责接「点一下就关」，跟左侧抽屉一样不压暗：
+   暗色遮罩会把用户刚看的位置盖掉，也让人误以为被弹窗占了。 */
+#__pocket_cmask{position:fixed;inset:0;z-index:2147483646;display:none;background:none}
 #__pocket_cmask.open{display:block}
 /* 面板贴屏幕右缘铺满全高：圆的是左上 / 左下两个角，右缘不动。
    上下留白一律 0：这个面板画在 WebView 的视口里，而 WebView 已经被
@@ -5044,16 +5046,28 @@ html{--pd-rw:min(86vw,420px)}
    真机上表现为面板顶上平白空出一大块（用户截图里那块 200 多 px 的空白）。 */
 #__pocket_credits{position:fixed;top:0;right:0;bottom:0;z-index:2147483647;width:var(--pd-rw);display:flex;flex-direction:column;box-sizing:border-box;background:var(--bar-solid);border-left:1px solid var(--bar-line);border-radius:20px 0 0 20px;overflow:hidden;color:var(--bar-ink);transform:translateX(100%);transition:transform .2s ease;padding:0;font:13px/1.5 -apple-system,BlinkMacSystemFont,"Segoe UI",system-ui,sans-serif}
 #__pocket_credits.open{transform:none}
-/* 打开时 App 立面自己的顶底栏让位：面板贴满全高，左上角那条圆弧才露得出来。
-   安卓原生壳里这两条是原生 View，藏由 PocketUI.setChromeHidden 负责。 */
-html.pd-rdraw #__pocket_top,html.pd-rdraw #__pocket_bar{display:none!important}
-.pr-head{flex:0 0 auto;display:flex;align-items:center;gap:8px;padding:12px 10px 8px 16px}
+/* ---------- 推送：正文整体让开一栏，与左侧抽屉同一套 ---------- */
+/* 位移量只定义一次。跟手拖动时 JS 改同一个变量，松手撤掉内联值就回到终态。
+   位移落在 body 的顶层子节点上：DSH 的页面骨架就是 body 下那一个根。
+   面板自己挂在 documentElement 上，所以不会被自己推走。 */
+html.pd-rdraw{--pd-rslide:calc(-1 * var(--pd-rw))}
+html.pd-rdraw body > *{transform:translateX(var(--pd-rslide))}
+/* 顶底栏是 fixed 的，不跟 body 走，要单独位移；宽度一起收窄，
+   否则被推出屏幕的那半截（线路状态、右栏键）既看不见也点不到。 */
+html.pd-rdraw #__pocket_bar,html.pd-rdraw #__pocket_top{width:calc(100% - var(--pd-rw));transition:transform .2s ease,width .2s ease;transform:translateX(var(--pd-rslide))}
+/* 跟手时不要那 0.2s 的补间，否则手指和面板之间会拖出一条缝 */
+html.pd-rdrag body > *,html.pd-rdrag #__pocket_bar,html.pd-rdrag #__pocket_top{transition:none}
+html.pd-rdraw,html.pd-rdraw body{overflow-x:hidden}
+/* 原生壳自己画右抽屉时，页面里这一份连同遮罩一起藏掉。不删节点：桌面端、
+   以及还没装新壳的旧版本仍然靠它们，删了会在那些场合变成「点了没反应」。 */
+html.pd-ncred #__pocket_credits,html.pd-ncred #__pocket_cmask{display:none!important}
+.pr-head{flex:0 0 auto;display:flex;align-items:center;gap:8px;padding:12px 8px 8px 12px}
 .pr-head .t{flex:1 1 auto;min-width:0;overflow:hidden;text-overflow:ellipsis;white-space:nowrap;font:600 15.5px/1.2 var(--pd-serif)}
 .pr-head .at{flex:0 0 auto;font:10px/1 var(--pd-mono);color:var(--bar-dim);font-variant-numeric:tabular-nums}
 .pr-x{flex:0 0 auto;width:30px;height:30px;display:flex;align-items:center;justify-content:center;border:0;border-radius:9px;background:none;padding:0;color:var(--bar-dim);font:18px/1 var(--pd-sans);cursor:pointer;-webkit-appearance:none;appearance:none;-webkit-tap-highlight-color:transparent}
 .pr-x:active{background:var(--bar-wash);color:var(--bar-clay)}
 /* 面板自己的滚动区：滚动条永久不显示，只剩内容在滚 */
-.pr-body{flex:1 1 auto;min-height:0;overflow-y:auto;overscroll-behavior:contain;padding:2px 16px 16px;scrollbar-width:none;-ms-overflow-style:none}
+.pr-body{flex:1 1 auto;min-height:0;overflow-y:auto;overscroll-behavior:contain;padding:2px 12px 12px;scrollbar-width:none;-ms-overflow-style:none}
 .pr-body::-webkit-scrollbar{width:0;height:0;display:none}
 .pr-sum{display:grid;grid-template-columns:repeat(3,minmax(0,1fr));gap:6px;padding:2px 0 12px;border-bottom:1px solid var(--bar-line)}
 .pr-cell{display:flex;flex-direction:column;gap:3px;min-width:0}
@@ -5063,11 +5077,11 @@ html.pd-rdraw #__pocket_top,html.pd-rdraw #__pocket_bar{display:none!important}
 .pr-gh{display:flex;align-items:baseline;gap:6px;padding:0 0 2px}
 .pr-gh .n{flex:1 1 auto;min-width:0;overflow:hidden;text-overflow:ellipsis;white-space:nowrap;font:10.5px/1.3 var(--pd-sans);letter-spacing:.06em;color:var(--bar-dim)}
 .pr-gh .v{flex:0 0 auto;font:600 11.5px/1 var(--pd-mono);color:var(--bar-dim);font-variant-numeric:tabular-nums}
-.pr-a{display:flex;align-items:center;gap:8px;padding:7px 0;border-top:1px solid var(--bar-line)}
+.pr-a{display:flex;align-items:center;gap:6px;padding:7px 0;border-top:1px solid var(--bar-line)}
 .pr-a .dot{flex:0 0 auto;width:6px;height:6px;border-radius:50%;background:var(--bar-line)}
 .pr-a.cur .dot{background:var(--bar-clay)}
 .pr-a .n{flex:1 1 auto;min-width:0;overflow:hidden;text-overflow:ellipsis;white-space:nowrap;font:12.5px/1.3 var(--pd-sans)}
-.pr-a .lim{flex:0 0 auto;max-width:96px;overflow:hidden;text-overflow:ellipsis;white-space:nowrap;font:9.5px/1 var(--pd-mono);color:var(--bar-wan)}
+.pr-a .lim{flex:0 0 auto;max-width:64px;overflow:hidden;text-overflow:ellipsis;white-space:nowrap;font:9.5px/1 var(--pd-mono);color:var(--bar-wan)}
 .pr-a .ex{flex:0 0 auto;font:9.5px/1.1 var(--pd-mono);color:var(--bar-clay)}
 .pr-a .v{flex:0 0 auto;min-width:46px;text-align:right;font:600 13px/1 var(--pd-mono);font-variant-numeric:tabular-nums}
 .pr-empty{padding:20px 0 0;color:var(--bar-dim);font:12.5px/1.65 var(--pd-sans)}
@@ -5926,6 +5940,22 @@ const REMOTE_FACADE_JS: &str = r#"
 
   function renderCredits() {
     var data = window.__DCC_CREDITS__;
+    var nat = nativeRight();
+    if (nat) {
+      // 真原生面板才是可见的那一份：整份快照推过去，页面这边一个节点都不碰。
+      // 去重仍用 at|status 这套签名，所以「2 秒一拍」不会变成「2 秒推一次同样的东西」。
+      if (!data || !data.totals) {
+        if (rSig === '') return;
+        rSig = '';
+        try { nat.rightSet(''); } catch (e) {}
+        return;
+      }
+      var nsig = (data.at || 0) + '|' + (data.status || '');
+      if (nsig === rSig) return;
+      rSig = nsig;
+      try { nat.rightSet(JSON.stringify(data)); } catch (e) {}
+      return;
+    }
     if (!data || !data.totals) {
       if (rSig === '') return;              // 空态也幂等：反复写会白白打断布局
       rSig = '';
@@ -5965,7 +5995,26 @@ const REMOTE_FACADE_JS: &str = r#"
     } catch (e) {}
     return null;
   }
+  /**
+   * 右侧抽屉由原生壳画的桥。
+   *
+   * 有它就说明可见的那一份面板不是页面里这个 DOM：开合、跟手、画像素都归原生，
+   * 页面只负责两件它才有的事——认手势、把快照推过去。之所以这么分，是因为
+   * 网页版面板被 WebView 的上下边距裁着，够不到顶底栏那两行，只能反过来把顶底栏
+   * 藏掉；原生那一份铺满全高，顶底栏就能跟正文一起被推开，和左侧抽屉对称。
+   */
+  function nativeRight() {
+    try {
+      if (window.PocketUI && typeof window.PocketUI.rightOpen === 'function') return window.PocketUI;
+    } catch (e) {}
+    return null;
+  }
+  // 面板由原生画时，页面里这一份连同遮罩一起藏掉。不删节点：桌面端、以及还没装
+  // 新壳的旧版本仍然靠它们，删了会在那些场合变成「点了没反应」。
+  if (nativeRight()) document.documentElement.classList.add('pd-ncred');
   function setChrome(hidden) {
+    // 真原生面板不藏顶底栏：它们跟着位移走，藏了反而和左侧不对称。
+    if (nativeRight()) return;
     var nat = nativeChrome();
     if (nat) { try { nat.setChromeHidden(!!hidden); } catch (e) {} }
   }
@@ -5976,13 +6025,18 @@ const REMOTE_FACADE_JS: &str = r#"
 
   function openRight() {
     if (rOpen) return;
-    setChrome(true);
     rOpen = true;
-    rDrawer.classList.add('open');
-    rDrawer.setAttribute('aria-hidden', 'false');
-    rMask.classList.add('open');
-    document.documentElement.classList.add('pd-rdraw');
-    tellRight(true);
+    var nat = nativeRight();
+    if (nat) {
+      try { nat.rightOpen(); } catch (e) {}
+    } else {
+      setChrome(true);
+      rDrawer.classList.add('open');
+      rDrawer.setAttribute('aria-hidden', 'false');
+      rMask.classList.add('open');
+      document.documentElement.classList.add('pd-rdraw');
+      tellRight(true);
+    }
     rSig = '';              // 打开先画一帧：关着时插件可能已经刷新过好几次
     renderCredits();
     if (!rTimer) rTimer = setInterval(function () { if (rOpen) renderCredits(); }, RD_CREDITS_MS);
@@ -5990,25 +6044,56 @@ const REMOTE_FACADE_JS: &str = r#"
   function closeRight() {
     if (!rOpen) return;
     rOpen = false;
-    rDrawer.classList.remove('open');
-    rDrawer.setAttribute('aria-hidden', 'true');
-    rMask.classList.remove('open');
-    document.documentElement.classList.remove('pd-rdraw');
-    tellRight(false);
-    setChrome(false);
+    var nat = nativeRight();
+    if (nat) {
+      try { nat.rightClose(); } catch (e) {}
+    } else {
+      rDrawer.classList.remove('open');
+      rDrawer.setAttribute('aria-hidden', 'true');
+      rMask.classList.remove('open');
+      document.documentElement.classList.remove('pd-rdraw');
+      tellRight(false);
+      setChrome(false);
+    }
     if (rTimer) { clearInterval(rTimer); rTimer = 0; }
   }
 
   function rightWidth() {
-    return rDrawer.getBoundingClientRect().width || window.innerWidth * 0.86;
+    // 原生面板的宽度由原生 Theme.drawerWidth 定：与 CSS 的 min(80vw, 320px) 同口径。
+    if (nativeRight()) return Math.min(window.innerWidth * 0.8, 320);
+    return rDrawer.getBoundingClientRect().width || window.innerWidth * 0.8;
   }
+  // 面板停在 translateX(px) 时，露出来的宽度是 w - px，正文就按这个让开。
+  // 关着时也能拖：pd-rdraw 在这一刻就挂上，位移量由内联变量顶住，所以从 0 长出来而不是跳一下。
   function setRightDrag(px) {
+    var nat = nativeRight();
+    if (nat) { try { nat.rightDrag(Math.round(px)); } catch (e) {} return; }
+    var w = rightWidth();
+    var root = document.documentElement;
+    root.classList.add('pd-rdrag');
+    root.style.setProperty('--pd-rslide', (-(w - px)) + 'px');
+    root.classList.add('pd-rdraw');
     rDrawer.style.transition = 'none';
     rDrawer.style.transform = 'translateX(' + px + 'px)';
   }
   function clearRightDrag() {
+    // 原生那边由 openRight / closeRight 自己吸附到底，页面没有内联位移要清。
+    if (nativeRight()) return;
+    var root = document.documentElement;
+    root.classList.remove('pd-rdrag');
+    root.style.removeProperty('--pd-rslide');
+    // 拖到一半取消、且本来就没开：把临时挂上的推送态一起撤掉
+    if (!rOpen) root.classList.remove('pd-rdraw');
     rDrawer.style.transition = '';
     rDrawer.style.transform = '';
+  }
+
+  // 松手时把没划过阈值的位移收回去。网页版撤掉内联位移就回到 CSS 终态；
+  // 原生那边面板停在哪就是哪，得显式让它吸附一次，否则会卡在半开。
+  function settleRight(open) {
+    var nat = nativeRight();
+    if (nat) { try { nat.rightSettle(!!open); } catch (e) {} return; }
+    if (open) openRight();
   }
 
   // 与左侧抽屉同一套判定：捕获阶段听、确认横向才 preventDefault、纵向滚动照旧放行。
@@ -6050,15 +6135,20 @@ const REMOTE_FACADE_JS: &str = r#"
     if (!rOpen) {
       // 拉开够多才停在开：与左侧抽屉同一个比例，短划一下回弹。
       if (-t.dx > rightWidth() * RD_OPEN_RATIO || t.dx < -RD_SLOP_PX * 4) openRight();
+      else if (t.dragged) settleRight(false);
     } else if (t.dx > RD_SLOP_PX) {
       // 开着时往右一拉、松手就关，不要求划够多少距离。
       closeRight();
+    } else if (t.dragged) {
+      settleRight(true);   // 开着时往左蹭了一下又松手：回到全开
     }
   }, { capture: true });
   document.addEventListener('touchcancel', function () {
     if (!rtouch) return;
+    var t = rtouch;
     rtouch = null;
-    clearRightDrag();
+    if (t.dragged) clearRightDrag();
+    if (t.lock === 'x' && t.dragged) settleRight(rOpen);
   }, { capture: true });
 
   rMask.addEventListener('click', closeRight);
@@ -7669,13 +7759,78 @@ mod tests {
             "关着的右侧栏要停在屏幕右边外面，不能留一条边"
         );
         assert!(
-            REMOTE_FACADE_CSS.contains("html.pd-rdraw #__pocket_top,html.pd-rdraw #__pocket_bar"),
-            "右侧栏打开时 App 立面自己的顶底栏要让位，否则面板顶到状态栏下面、圆弧被盖住"
+            REMOTE_FACADE_CSS.contains("html.pd-rdraw #__pocket_bar,html.pd-rdraw #__pocket_top"),
+            "顶底栏是 fixed 的，不跟 body 走，要单独位移"
         );
     }
 
-    /// 右侧栏手势：右半屏起手、向左拉开；开着时向右一拉松手就关。
-    /// 起手区与左侧栏的左半屏互补，两个抽屉不会抢同一段手势。
+    /// 右侧栏必须是推送式，跟左抽屉一样把正文让开，而不是压一层黑盖上去。
+    /// 用户原话：两边都应该是把东西往旁边推。
+    #[test]
+    fn facade_right_drawer_pushes_the_page_aside() {
+        assert!(
+            REMOTE_FACADE_CSS.contains("html{--pd-rw:min(80vw,320px)}"),
+            "右栏宽度要和左抽屉同口径，否则推开之后剩下那条缝没法用"
+        );
+        assert!(
+            REMOTE_FACADE_CSS.contains("html.pd-rdraw{--pd-rslide:calc(-1 * var(--pd-rw))}"),
+            "推送量只定义一次，跟手拖动时 JS 改同一个变量"
+        );
+        assert!(
+            REMOTE_FACADE_CSS.contains("html.pd-rdraw body > *{transform:translateX(var(--pd-rslide))}"),
+            "正文要真被推开，而不是被面板盖住"
+        );
+        assert!(
+            REMOTE_FACADE_CSS.contains("html.pd-rdrag body > *"),
+            "跟手时不能留那 0.2s 的补间，否则手指和面板之间拖出一条缝"
+        );
+        let cmask = REMOTE_FACADE_CSS
+            .split("#__pocket_cmask{")
+            .nth(1)
+            .and_then(|rest| rest.split('}').next())
+            .unwrap_or_default();
+        assert!(
+            cmask.contains("background:none"),
+            "推送式不压暗：暗色遮罩会盖掉用户刚看的位置，也和左侧抽屉对不上"
+        );
+    }
+
+    /// 面板搬成原生 View 之后：页面把开合、跟手、像素全交给 `PocketUI.right*`，
+    /// 自己只留手势与数据口径。只有这样才能和左侧抽屉对称——原生面板铺满全高，
+    /// 顶底栏跟着一起位移，而不是被藏掉。
+    #[test]
+    fn facade_right_drawer_hands_over_to_native_shell() {
+        assert!(
+            REMOTE_FACADE_JS.contains("function nativeRight()"),
+            "要有一个「这条桥在不在」的判定入口，旧壳与桌面端才能走回网页版"
+        );
+        assert!(
+            REMOTE_FACADE_JS.contains("typeof window.PocketUI.rightOpen === 'function'"),
+            "只能按方法在不在判：桥对象由 MainActivity 注入，旧版本没有这个方法"
+        );
+        for call in [
+            "nat.rightOpen()",
+            "nat.rightDrag(Math.round(px))",
+            "nat.rightSet(JSON.stringify(data))",
+        ] {
+            assert!(REMOTE_FACADE_JS.contains(call), "原生分支要调 {call}");
+        }
+        assert!(
+            REMOTE_FACADE_JS
+                .contains("if (nativeRight()) document.documentElement.classList.add('pd-ncred')"),
+            "面板由原生画时，页面里这一份要藏掉，否则两份同时可见"
+        );
+        assert!(
+            REMOTE_FACADE_CSS.contains("html.pd-ncred #__pocket_credits"),
+            "藏的那条规则要真的存在"
+        );
+        assert!(
+            REMOTE_FACADE_JS.contains("if (nativeRight()) return;"),
+            "真原生面板下不许再藏顶底栏：它们要跟着正文一起位移"
+        );
+    }
+
+
     #[test]
     fn facade_right_drawer_swipes_from_right_half() {
         assert!(

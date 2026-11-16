@@ -169,6 +169,7 @@
   ② `Copy-Item app/src-tauri/target/aarch64-linux-android/release/libdsh_pocket_app_lib.so app/src-tauri/gen/android/app/src/main/jniLibs/arm64-v8a/`；
   ③ 在 `app/src-tauri/gen/android` 跑 `.\gradlew.bat assembleArm64Release -x rustBuildArm64Release --console=plain`（`-x` 必须，否则 rust 任务会去 `require('.../src-tauri/tauri')` 报 MODULE_NOT_FOUND）；
   ④ **先** `Copy-Item .../apk/arm64/release/app-arm64-release.apk dist/dsh-pocket-android-arm64.apk`，**再**单独跑 `node tools/clean-build.mjs` 清理。顺序反了就要重打一遍（25 s，不致命但会白等）。
+- **连带发现（比上面更坑）**：`test/guards/native-*.test.js` 那类「读源码断言字符串」的守卫，在 Kotlin **根本编译不过**时照样全绿。本轮 `DrawerView.kt:162` 把 `dp()`（Int）直接喂给 `Theme.rounded(radiusPx: Float, strokeDp: Float)`，守卫断言的正是同一行字符串，于是测试 560 条全绿、包一个都打不出来，靠真编译才暴露。姿势：动 Kotlin 必跑一次真编译 `.\gradlew.bat :app:compileArmReleaseKotlin`（**任务名带 ABI**，写 `compileReleaseKotlin` 会 `Ambiguous matches: compileArmReleaseKotlin / compileUniversalReleaseKotlin`）。另外两条本机前置：`JAVA_HOME=E:\android-dev\jdk-17.0.21.0.2+1`（`java` 不在 PATH），以及 `npm` 要在 PATH 里——`assembleRelease` 不带 ABI 时会去建 x86 / armv7，`BuildTask.kt` 用 `Command.create("npm", …)`，缺了就报 `A problem occurred starting process 'command 'npm.bat''`，`-x` 掉那些 `rustBuild*` 任务即可。
 
 ## §5 测试与文档
 

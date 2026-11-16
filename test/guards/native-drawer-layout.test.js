@@ -71,8 +71,10 @@ test('进行中区不截断，松紧给在容器上', () => {
     '上下留白给在 activeBox 的 padding 上，不靠加行高',
   );
   assert.ok(
-    drawer.includes('Theme.rounded(p.clayWash, dp(ACTIVE_RADIUS_DP), p.clay, dp(1f))'),
-    '进行中区用主题色描一圈，才算从列表里拎出来',
+    drawer.includes(
+      'Theme.rounded(p.clayWash, dp(ACTIVE_RADIUS_DP).toFloat(), p.clay, dp(1f).toFloat())',
+    ),
+    '进行中区用主题色描一圈，才算从列表里拎出来（Theme.rounded 收 Float，dp 返回 Int）',
   );
 });
 

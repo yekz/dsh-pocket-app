@@ -642,10 +642,58 @@ class MainActivity : TauriActivity() {
       }
     }
 
-    /** 面板打开时把原生顶栏/底栏藏起来：面板才贴满全高、左上角那条圆弧才露得出来。 */
+    /**
+     * 兼容旧页面：网页版面板还不认识 [rightOpen] 时，仍由它自己喊「藏顶底栏」。
+     * 新页面不调这个——面板是原生的，顶底栏跟着位移。
+     */
     @JavascriptInterface
     fun setChromeHidden(hidden: Boolean) {
       runOnUiThread { shell?.setChromeHidden(hidden) }
+    }
+
+    /**
+     * 右侧抽屉（现在装的是积分面板）由原生画：页面只负责三件事——开、关、
+     * 拖动时报「露出来多宽」，外加把整份快照推过来。手势与数据口径都留在页面，
+     * 是因为那两样桌面端也要用，搬一次就多一份要同步的代码。
+     */
+    @JavascriptInterface
+    fun rightOpen() {
+      runOnUiThread {
+        shell?.openRightDrawer()
+        rightDrawerOpen = true
+        edgeStrip?.visibility = View.GONE
+      }
+    }
+
+    @JavascriptInterface
+    fun rightClose() {
+      runOnUiThread {
+        shell?.closeRightDrawer()
+        rightDrawerOpen = false
+        edgeStrip?.visibility = if (drawerOpen) View.GONE else View.VISIBLE
+      }
+    }
+
+    /** 拖动期页面每帧报一次「露出来多宽」，原生跟着挪；不报就停在 0，不会半开。 */
+    @JavascriptInterface
+    fun rightDrag(px: Int) {
+      runOnUiThread { shell?.dragRight(px) }
+    }
+
+    @JavascriptInterface
+    fun rightSettle(open: Boolean) {
+      runOnUiThread {
+        val s = shell ?: return@runOnUiThread
+        s.settleRight(open)
+        rightDrawerOpen = s.isRightDrawerOpen()
+        edgeStrip?.visibility = if (rightDrawerOpen || drawerOpen) View.GONE else View.VISIBLE
+      }
+    }
+
+    /** 整份快照（JSON 字符串，空串＝空态）。页面每 2 秒比一次 at，变了才推。 */
+    @JavascriptInterface
+    fun rightSet(json: String) {
+      runOnUiThread { shell?.renderRight(json) }
     }
 
     /** 扫码添加：页面里那份 jsQR 已经能用，原生只负责把窗口让出来。 */
