@@ -279,3 +279,18 @@
 - **根因**：那是个 `<a target="_blank" href="安装包直链">`。桌面窗口是完整浏览器，直链能下载；Android WebView 既没有 `DownloadListener`（`grep DownloadListener app/src-tauri/gen/android` 零命中），也没开 `supportMultipleWindows`，于是 `target=_blank` 既不导航也不下载，点下去就是静默。远程页里也没有 Tauri IPC（`grep __TAURI__|invoke(` 于注入段零命中），所以「本地页那套 `invoke('open_external')`」在远程页直接调不到。
 - **判据**：手机端打开更新层后点按钮必须发生一次导航，落在 `http://tauri.localhost/?pocket_view=update`，由本地页的 `checkUpdate(true)` → `downloadAndInstall` → `open_external` 拉起系统下载器；桌面端（`dshpocket://` 协议入口）保留直链，不把用户从会话页拽回主窗口。守卫：`test/guards/remote-facade.test.js` 的「更新下载」用例；`__APP_UPDATE__` 必须是 **JS 字面量**注入（`serde_json::to_string`），走 `esc_attr` 会把 `&` 转义成 `&amp;` 拼出坏地址。
 - **姿势**：远程页里凡是「要真的干一件事」的按钮，都得先问「这一页有没有做这件事的能力」。拿不到 IPC 就走壳的入口（自定义协议或本地页查询串）回本地页复用已有逻辑，不要在远程页里造第二条实现。渲染成链接的按钮尤其危险：`target=_blank` 在桌面是功能，在 Android WebView 是静默失败。
+
+### 5.17 `.git` 与整仓被插件自动更新清空（四次复发）
+
+- **现象**：`E:\projects\dsh-pocket` 里 `.git` 顶层元数据消失（`HEAD`/`config`/`index`/`logs`/`hooks` 全丢，只剩 `objects/` `refs/` `packed-refs`），或整个仓库连工作区一起被清空（2026-11-16 那次连 `.git`、37 个 tracked 文件、`app/node_modules`、`app/dist`、`app/.env`、`app/src-tauri/gen/android` 全没了）。`git status` 报 `not a git repository` 或 240 个 tracked 文件全 `D`。
+- **根因**：`@sueleven/dsh-auto-update` 在 `bundles` 里，每次启动检查更新后跑 `dsh plugin --profile desktop add <11 个包> --config.minimum-release-age=0 --save-exact`。profile 的 `package.json` 里 `dsh-pocket` 是 `link:E:/projects/dsh-pocket`，pnpm 把 link 目录当成要导入的包去搬运，输出 `dsh-pocket is linked to … from E:\projects\dsh-pocket` 后 `Packages: +29 -26`，最终 `ERR_PNPM_EPERM`（`rename …_tmp_...`）退出码 1——清空是这个过程的副作用，不是某条删除命令。同一轮还顺手把 `dsh-pocket` 的 link 拆成 registry 版、把它写进 `.dsh-market/state.json` 的 `disabled` 与 `cordis.patch.yml` 的 `disabled: true`，导致插件一直没被加载、中转报 `upstream timeout`。
+- **判据**：`%APPDATA%\..\profiles\desktop\node_modules\@sueleven\dsh-auto-update\logs\auto-update.log` 里出现 `dsh-pocket is linked to` 即命中；`git status --short` 出现整批 `D` 或 `.git/HEAD` 不存在即受害。
+- **姿势**：① 立刻把 `@sueleven/dsh-auto-update` 从 `dsh.profile.bundles` 移除（它会反复拆 link，`skipped` 里虽有「非 registry 依赖（link:…）」这条，但判定发生在 link 已被改写之后）；② 仓外留一份裸库 `E:/git-meta/dsh-pocket.git`，`.git` 写成 `gitdir: E:/git-meta/dsh-pocket.git` 指针文件，恢复时用 `git --git-dir=<bare> --work-tree=<dir> -c core.quotepath=false checkout -f HEAD -- .`（**不要用 `git archive | tar -x`**：中文路径会报 `Invalid empty pathname` 并生成 `docs/鎬ц兘` 这类乱码目录）；③ 恢复后核对 `app/.env`（`VITE_UPDATE_URL`，`.gitignore:29` 排除、不入库）、`app/node_modules`、`app/dist`、`app/src-tauri/gen/android` 这四样都不在库里。
+- **配套教训**：`gen/android` 里的 Kotlin 拷贝可能是唯一存活的版本（`tools/patch-android-gradle.mjs` 每次从 `app/src-tauri/android/native/` 逐字铺过去）。事故后若 `android/native/` 少了文件，先去 `gen/android/app/src/main/java/com/yekz/dshpocket/native/` 找。
+
+### 5.18 点抽屉里的会话停在 hero 首页（宿主编译包缓存了旧钩子）
+
+- **现象**：手机上从抽屉点一条会话，顶栏标题变了、URL 也跳了，但画面仍是宿主空态（`data-phase="hero"` 的巨型欢迎语 + 积分面板），会话没打开。
+- **根因**：`client/index.jsx` 注册的 `window.__dshPocketOpenSession` 里直接读 `ctx.uiWorkspace`，而该客户端模块的 `inject` 清单（`client/index.jsx:17`）不含 `uiWorkspace`，cordis 的 ctx 代理在**调用时**抛 `cannot get property "uiWorkspace" without inject`。外层 `try/catch` 只包住赋值，钩子内部照样炸。宿主把第三方客户端插件打成合并包按 rev 缓存（`/plugins/??…&rev=…`），改了本地 `client/client.js` 也不会自动刷新。
+- **判据**：设备 CDP 里 `String(window.__dshPocketOpenSession).length` 是旧值（298）且调用抛 inject 错误；页面 URL 上没有 `dsh-pocket-pending`；`[data-conversation-session]` 为空。
+- **姿势**：① 壳侧不要依赖钩子的返回值——切成功**只认屏幕上的 `[data-conversation-session]`**，钩子只负责触发并吞掉自己的异常；② 6 秒仍没切过去就写 `localStorage['dsh.sessions.current']` + 摘掉 `dsh-pocket-pending` + `location.reload()` 兜底（走宿主自己的「恢复上次会话」路径，不碰内部服务），用 `sessionStorage['__pocketSessionReloadedFor']` 防重复重载；③ 客户端钩子里用 `ctx.inject(['uiWorkspace'], scoped => …)` 可选注入，拿不到就退回 DOM 点 `[data-session-id]`，**不要**把 `uiWorkspace` 加进 `inject` 数组——宿主没有该服务时整块插件会装不上；④ 宿主 rev 缓存不可控时，壳的注入脚本才是唯一可控面。
