@@ -311,8 +311,15 @@ class MainActivity : TauriActivity() {
       MotionEvent.ACTION_DOWN -> {
         swipeTook = false
         swipeSide = 0
+        // 锁横滑只对当前这一手有效：页面在下面 super 分发时才上报，上 Y 手的残留
+        // 必须在这里清掉。不清的话，一次落在横向可滚元素里的起手会把后面所有滑动
+        // 一起锁死——表现就是「滑一阵忽然整屏不响应」。
+        swipeLocked = false
         swipeStartX = ev.rawX
         swipeStartY = ev.rawY
+        // 动画被打断或某个分支中途返回时，开合布尔会和真实位移对不上：明明关着却
+        // 当成开着，往那个方向滑什么也不动。起手按真实位移对齐一次。
+        s.syncPanelVisibility()
         // 面板开着时，落在面板自己身上的触摸归面板（它能滚），不算画布手势。
         swipeInPanel = s.touchesPanel(ev.rawX, ev.rawY)
       }
@@ -341,8 +348,11 @@ class MainActivity : TauriActivity() {
           s.settleByDrag(swipeSide, if (ev.actionMasked == MotionEvent.ACTION_CANCEL) 0f else dx)
           swipeTook = false
           swipeSide = 0
+          swipeLocked = false
           return true
         }
+        // 没接管过也清一次：落点在原生栏上时页面收不到 touchstart，没人来复位。
+        swipeLocked = false
       }
     }
     return super.dispatchTouchEvent(ev)

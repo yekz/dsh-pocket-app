@@ -244,3 +244,28 @@ test('有原生桥时页面不挂手势：两套监听是「打架」的根', ()
     '网页版那条路径的方向也要修正：手指左移面板才进来',
   );
 });
+
+test('锁横滑是一次性的：一手结束就复位，不能把后面的滑动一起锁死', () => {
+  const patch = readFileSync(join(root, 'tools', 'patch-android-gradle.mjs'), 'utf8');
+  // 现象：滑一阵之后整屏不再响应，左右多滑几次又自己好了。锁横滑是个只由页面
+  // 上报来复位的布尔，一旦某次落点是横向可滚元素，后面那些落在原生栏上的起手
+  // 就没人来复位它——整屏一直当成「这次别接管」。
+  const resets = (patch.match(/swipeLocked = false/g) || []).length;
+  assert.ok(resets >= 2, '起手与结束各复位一次，才不会有跨手势的残留');
+  assert.ok(
+    patch.includes('swipeLocked = false') && patch.indexOf('swipeLocked = false') < patch.indexOf('swipeInPanel = s.touchesPanel'),
+    '起手那一次要在把事件交给 WebView 之前复位：页面在 super 里才上报这一手',
+  );
+});
+
+test('起手自愈：按面板真实位移对齐开合与露出量', () => {
+  const shell = read('NativeShell.kt');
+  const patch = readFileSync(join(root, 'tools', 'patch-android-gradle.mjs'), 'utf8');
+  // 现象同上一条的另一半：动画被打断、或某个分支没落定，布尔与画面对不上，
+  // 于是「明明没开却当成开着」——往那个方向滑什么也不动。起手按 translationX
+  // 把两边对齐一次，任何残留都在下一次起手自愈。
+  assert.ok(shell.includes('fun syncPanelVisibility()'), '壳要有一个按真实位移对齐的入口');
+  assert.ok(shell.includes('d.translationX + width'), '抽屉露出量 = 位移 + 宽度');
+  assert.ok(shell.includes('width - r.translationX'), '右面板露出量 = 宽度 - 位移');
+  assert.ok(patch.includes('syncPanelVisibility()'), '起手要调它，否则残留在下一次也不会自愈');
+});

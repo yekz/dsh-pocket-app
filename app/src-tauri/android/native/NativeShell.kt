@@ -1129,6 +1129,26 @@ class NativeShell(
   }
 
   /**
+   * 按两块板的真实位移对齐「露出多少」。
+   *
+   * 卡片动画被打断、或者某个分支中途 return 时，布尔与画面对不上：明明关着却当成
+   * 开着，往那个方向滑就什么也不动。起手调一次，任何残留都在下一次自愈。
+   */
+  fun syncPanelVisibility() {
+    val width = Theme.drawerWidth(activity).toFloat()
+    drawer?.let { d ->
+      val px = (d.translationX + width).coerceIn(0f, width)
+      leftPx = px
+      if (px <= VISIBLE_PX && !drawerOpen) d.visibility = View.GONE
+    }
+    rightDrawer?.let { r ->
+      val px = (width - r.translationX).coerceIn(0f, width)
+      rightPx = px
+      if (px <= VISIBLE_PX && !rightOpen) r.visibility = View.GONE
+    }
+  }
+
+  /**
    * 这一手该由哪块板跟：左 = -1、右 = 1、不该接 = 0。
    *
    * 顺序是「已露出来的量 → 开合状态 → 方向」。只认布尔的话，半开的一侧不算可见，

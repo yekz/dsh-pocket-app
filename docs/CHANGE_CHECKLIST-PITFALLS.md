@@ -359,6 +359,8 @@
 
 **姿势**：① 判定与跟手放到 `MainActivity.dispatchTouchEvent`，用 `rawX`（屏幕绝对坐标）算位移，`ACTION_DOWN` 先透传、判成横向才接管并给 WebView 补 `ACTION_CANCEL`；② 出哪块板由「已露出的像素量」定，不用布尔推；③ 页面侧在有原生接管时（`NATIVE_PANELS`）把那套监听整体关掉，只留「这一指落在横向可滚元素里」的上报，且必须在 `ACTION_DOWN` 同步报——晚一帧壳已经吃掉了；④ 落在已开面板自身、多指、可横滚元素这三种不接管，否则面板里滚不动、缩放打架、表格拖不动。
 
+**复发（0.3.109 之后）**：搬到原生后手感对了，但出现「滑一阵忽然整屏不响应，左右多滑几次又自己好」。根因是**跨手势残留的锁**：`lockSwipe` 只由页面上报来复位，而落在原生顶/底栏或面板上的起手页面根本收不到 `touchstart`，锁就一直是 true。姿势补两条——⑤ 锁横滑做成一次性：`ACTION_DOWN` 在把事件交给 WebView **之前**复位（页面在 `super` 分发里才上报），`ACTION_UP`/`ACTION_CANCEL` 再复位一次；⑥ 起手按面板真实 `translationX` 对齐一次露出量与开合（`syncPanelVisibility`），动画被打断或分支中途 `return` 造成的错位由下一次起手自愈，不靠人记得去重置。判据：连续滑 20 次不应出现一次「滑了没反应」。
+
 ### 4.10 工作区 `.git` 只剩 objects/refs 时，仓库是「可修」不是「没了」
 
 **现象**：`git status` 报 `fatal: not a git repository`，但 `.git/objects` 与 `.git/refs` 都在。
