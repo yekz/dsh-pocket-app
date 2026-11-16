@@ -2,6 +2,11 @@ package com.yekz.dshpocket.native
 
 import android.app.Activity
 import android.content.Context
+import android.graphics.Canvas
+import android.graphics.Color
+import android.graphics.Paint
+import android.graphics.RadialGradient
+import android.graphics.Shader
 import android.text.TextUtils
 import android.view.Gravity
 import android.view.MotionEvent
@@ -88,20 +93,28 @@ class DrawerView(activity: Activity, private val shell: NativeShell) : FrameLayo
     val p = Theme.palette(activity)
 
     root.orientation = LinearLayout.VERTICAL
-    // 圆弧只在贴正文那一侧（右上 / 右下）：左侧贴屏幕边，圆了会露出底下的正文。
-    // 同时给整块抽屉设同一份圆角背景并 clipToOutline，底部那行版本号与分隔线
-    // 才不会在角上戳出去。
-    val shape = Theme.rounded(p.surface).apply {
-      cornerRadii = floatArrayOf(
-        0f, 0f,
-        dp(DRAWER_RADIUS_DP).toFloat(), dp(DRAWER_RADIUS_DP).toFloat(),
-        dp(DRAWER_RADIUS_DP).toFloat(), dp(DRAWER_RADIUS_DP).toFloat(),
-        0f, 0f,
+    // 抽屉自己保持直角：它贴着屏幕左缘，圆了只会把屏幕边缘切出一条缝。
+    // 要圆的是拉开后露出来的正文视窗（靠抽屉那一侧的左上 / 左下两个角），
+    // 具体由下面挂的两枚角楔负责。
+    root.setBackgroundColor(p.surface)
+    setBackgroundColor(p.surface)
+
+    // 视窗圆角的角楔：抽屉右缘外侧挂两枚 18dp 方块，抠掉贴视窗那侧的四分之一圆，
+    // 剩下的那点面积涂成抽屉底色。它们跟着抽屉一起平移，于是正文在圆内、
+    // 角楔在圆外，看上去就是正文视窗被切了角。
+    // 角楔画在抽屉右缘外侧，所以这一层不能裁子元素。
+    clipChildren = false
+    listOf(
+      CornerWedge(activity, p.surface, atTop = true) to Gravity.TOP,
+      CornerWedge(activity, p.surface, atTop = false) to Gravity.BOTTOM,
+    ).forEach { (wedge, gravity) ->
+      addView(
+        wedge,
+        FrameLayout.LayoutParams(dp(WEDGE_DP), dp(WEDGE_DP), gravity or Gravity.END).apply {
+          rightMargin = -dp(WEDGE_DP)
+        },
       )
     }
-    root.setBackgroundDrawable(shape)
-    background = shape
-    clipToOutline = true
 
     list.orientation = LinearLayout.VERTICAL
     // 顶部只留一点点：0.3.85 的抽屉没有把手，第一行机器名直接顶着状态栏下面。
@@ -978,6 +991,42 @@ class DrawerView(activity: Activity, private val shell: NativeShell) : FrameLayo
 
   private fun dp(value: Float): Int = Theme.dp(context, value)
 
+  /**
+   * 正文视窗的一枚圆角角楔：一个 18dp 方块，抠掉贴视窗那端半径为 18dp 的四分之一圆，
+   * 剩下的那点面积涂成抽屉底色。
+   *
+   * 为什么会在这里：正文是 WebView，它在原生层里位于抽屉之下；给 WebView 加
+   * clipToOutline 只能裁出直角，圆角缺口露出的是 WebView 自己的底色而不是抽屉。
+   * 所以改成在抽屉右缘外侧压一块「反向圆角」——圆内透明（看到正文）、圆外是抽屉色，
+   * 视觉上就是正文视窗被切掉了这个角。角楔随抽屉一起平移，拖动时不会脱位。
+   */
+  private class CornerWedge(context: Context, private val color: Int, private val atTop: Boolean) :
+    View(context) {
+
+    private val paint = Paint(Paint.ANTI_ALIAS_FLAG)
+
+    init {
+      // 角楔是纯装饰：不接事件，免得挡住底下正文的点击。
+      isClickable = false
+      isFocusable = false
+    }
+
+    override fun onDraw(canvas: Canvas) {
+      val r = minOf(width, height).toFloat()
+      if (r <= 0f) return
+      // 圆心取方块贴抽屉那一侧的内角：左上是「右下」，左下是「右上」。
+      // 圆内透明＝看到正文，圆外涂抽屉色＝正文视窗被切掉的那个角。
+      val cy = if (atTop) height.toFloat() else 0f
+      paint.shader = RadialGradient(
+        width.toFloat(), cy, r,
+        intArrayOf(Color.TRANSPARENT, color),
+        floatArrayOf(0.972f, 1f),
+        Shader.TileMode.CLAMP,
+      )
+      canvas.drawRect(0f, 0f, width.toFloat(), height.toFloat(), paint)
+    }
+  }
+
   private companion object {
     const val PREFS = "dsh_pocket"
     const val KEY_FOLDED = "pocket.drawer.foldedWs"
@@ -997,8 +1046,8 @@ class DrawerView(activity: Activity, private val shell: NativeShell) : FrameLayo
     const val SETTLE_MS = 160L
     /** 判定为横甩的最小位移；太小会把列表里的轻微横向抖动当成关门。 */
     const val TOUCH_SLOP_DP = 24f
-    /** 贴正文那一侧的圆角，与远程页 CSS 的 18px 对齐。 */
-    const val DRAWER_RADIUS_DP = 18f
+    /** 正文视窗圆角的外接方块边长，与远程页 CSS 的 18px 对齐。 */
+    const val WEDGE_DP = 18f
     /** 开着时「真往左拖了」的像素容差：小于它算没动，松手保持开着。 */
     const val CLOSE_PX = 0.5f
     /** 「进行中」右侧的计时器刷新间隔：秒级足够，再密就白烧电。 */

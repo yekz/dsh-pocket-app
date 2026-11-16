@@ -144,3 +144,16 @@ test('数据桥不排队：一条卡住的请求不挡住后面的所有调用',
   assert.match(drawer, /pendingServer\(/, '空快照时要画机器骨架行');
   assert.match(drawer, /正在读取会话/, '骨架行要说明在等什么');
 });
+
+test('正文视窗的圆角画在抽屉右缘外侧的角楔上，抽屉自己保持直角', () => {
+  const drawer = read(`${NATIVE_DIR}/DrawerView.kt`);
+  // 0.3.98 把圆角画在抽屉自己身上：抽屉贴屏幕左缘，圆了只会把屏幕边缘切出一条缝，
+  // 要圆的是拉开后露出来的正文视窗。现在改成抽屉直角 + 右缘外侧两枚角楔。
+  assert.doesNotMatch(drawer, /cornerRadii/, '抽屉不能再自己带圆角，圆角归正文视窗');
+  assert.doesNotMatch(drawer, /clipToOutline\s*=\s*true/, '抽屉不能整体裁剪：会把自己右缘外侧的角楔裁掉');
+  assert.match(drawer, /class CornerWedge\(/, '要有画角楔的那个 View');
+  assert.match(drawer, /RadialGradient\(/, '角楔用径向渐变抠出四分之一圆');
+  assert.match(drawer, /atTop = true[\s\S]*atTop = false/, '上下两枚角楔都要挂上');
+  assert.match(drawer, /rightMargin = -dp\(WEDGE_DP\)/, '角楔要压在抽屉右缘外侧，不能占抽屉自己的宽度');
+  assert.match(drawer, /const val WEDGE_DP = 18f/, '角楔边长要与远程页 CSS 的 18px 对齐');
+});

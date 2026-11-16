@@ -13,8 +13,6 @@ import android.view.ViewGroup
 import android.webkit.WebView
 import android.widget.FrameLayout
 import android.widget.TextView
-import androidx.core.view.ViewCompat
-import androidx.core.view.WindowInsetsCompat
 import com.yekz.dshpocket.MainActivity
 import org.json.JSONObject
 
@@ -1132,14 +1130,9 @@ class NativeShell(
     // 横屏时底栏是一条右侧竖轨，正文为它让出了宽度；面板打开要连那条宽度一起收掉，
     // 否则积分面板右边会缺一块、页面也还是按窄视口排。
     applyRailSpace()
-    val insets = try {
-      ViewCompat.getRootWindowInsets(activity.window.decorView)
-    } catch (e: Throwable) {
-      null
-    }
-    val top = insets?.getInsets(WindowInsetsCompat.Type.statusBars())?.top ?: 0
-    val bottom = insets?.getInsets(WindowInsetsCompat.Type.navigationBars())?.bottom ?: 0
-    evalScript("window.__pocketChrome && window.__pocketChrome({top:$top,bottom:$bottom});")
+    // 不再把状态栏 / 导航栏像素喂给页面：WebView 自己已经被 MainActivity.applyBarsPadding
+    // 让出了系统栏（topMargin / bottomMargin），视口顶端就在状态栏下沿。面板再叠一次
+    // inset 就是重复计算，真机上表现为面板顶上平白空掉一大块。
   }
 
   /** 顶栏该不该显示只看一件事：竖屏才出现（横屏整屏让给页面）。 */
