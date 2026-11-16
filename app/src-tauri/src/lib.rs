@@ -5010,14 +5010,16 @@ html[data-pocket-split="1"] #__pocket_bar #__pocket_drawer_btn{display:none!impo
 
 /* ---------- 右侧栏：积分（向左滑拉开、向右滑关闭，跟手） ---------- */
 /* 宽度只在这里写一次：面板宽与跟手位移的距离都按它算。 */
-html{--pd-rw:min(86vw,420px);--pr-top:0px;--pr-bottom:0px}
+html{--pd-rw:min(86vw,420px)}
 /* 遮罩只负责接「点一下就关」：左侧抽屉是推送式不压暗，右侧栏是覆盖式，压一点点让面板浮起来。 */
 #__pocket_cmask{position:fixed;inset:0;z-index:2147483646;display:none;background:rgba(0,0,0,.32)}
 #__pocket_cmask.open{display:block}
 /* 面板贴屏幕右缘铺满全高：圆的是左上 / 左下两个角，右缘不动。
-   内部留白用 max(原生给的状态栏/导航栏像素, env())。安卓 WebView 的 env() 不可靠，
-   所以原生壳打开时会把真实像素通过 PocketUI 送进来，见 __pocketChrome。 */
-#__pocket_credits{position:fixed;top:0;right:0;bottom:0;z-index:2147483647;width:var(--pd-rw);display:flex;flex-direction:column;box-sizing:border-box;background:var(--bar-solid);border-left:1px solid var(--bar-line);border-radius:20px 0 0 20px;overflow:hidden;color:var(--bar-ink);transform:translateX(100%);transition:transform .2s ease;padding-top:max(var(--pr-top,0px),env(safe-area-inset-top,0px));padding-bottom:max(var(--pr-bottom,0px),env(safe-area-inset-bottom,0px));font:13px/1.5 -apple-system,BlinkMacSystemFont,"Segoe UI",system-ui,sans-serif}
+   上下留白一律 0：这个面板画在 WebView 的视口里，而 WebView 已经被
+   MainActivity.applyBarsPadding 让出了系统栏（topMargin / bottomMargin），
+   视口顶端就在状态栏下沿。再叠一次 inset 或 env(safe-area-inset-*) 都是重复计算，
+   真机上表现为面板顶上平白空出一大块（用户截图里那块 200 多 px 的空白）。 */
+#__pocket_credits{position:fixed;top:0;right:0;bottom:0;z-index:2147483647;width:var(--pd-rw);display:flex;flex-direction:column;box-sizing:border-box;background:var(--bar-solid);border-left:1px solid var(--bar-line);border-radius:20px 0 0 20px;overflow:hidden;color:var(--bar-ink);transform:translateX(100%);transition:transform .2s ease;padding:0;font:13px/1.5 -apple-system,BlinkMacSystemFont,"Segoe UI",system-ui,sans-serif}
 #__pocket_credits.open{transform:none}
 /* 打开时 App 立面自己的顶底栏让位：面板贴满全高，左上角那条圆弧才露得出来。
    安卓原生壳里这两条是原生 View，藏由 PocketUI.setChromeHidden 负责。 */
@@ -5793,19 +5795,120 @@ const REMOTE_FACADE_JS: &str = r#"
     if (!d || isNaN(d.getTime())) return '';
     return ('0' + d.getHours()).slice(-2) + ':' + ('0' + d.getMinutes()).slice(-2);
   }
-  function metric(label, value) {
-    var cell = text('div', 'pr-cell');
-    cell.appendChild(text('span', 'k', label));
-    cell.appendChild(text('span', 'v', value));
-    return cell;
+  /** 文字没变就不赋值：赋值本身会打乱选区、也白算一次排版。 */
+  function setText(el, value) {
+    var s = String(value);
+    if (el.textContent !== s) el.textContent = s;
   }
+
+  /**
+   * 千分位快照 → 面板骨架。只在第一次（或渠道数量变了）调用；
+   * 之后 refreshCredits() 只按顺序改文字，节点不重建。
+   * 每 2 秒清空重画一次会让正在滚的列表跳回原位、几十个节点重建还会卡。
+   */
+  var rRows = { sum: [], groups: [] };
+  function buildCredits(data) {
+    var totals = data.totals || {};
+    var groups = data.groups || [];
+    rRows = { sum: [], groups: [] };
+
+    var sum = text('div', 'pr-sum');
+    [['总积分', '总积分'], ['临期', '临期'], ['限流', '限流']].forEach(function (pair) {
+      var cell = text('div', 'pr-cell');
+      var k = text('span', 'k', pair[0]);
+      var v = text('span', 'v');
+      cell.appendChild(k);
+      cell.appendChild(v);
+      sum.appendChild(cell);
+      rRows.sum.push(v);
+    });
+    rBody.appendChild(sum);
+
+    for (var gi = 0; gi < groups.length; gi++) {
+      var g = groups[gi] || {};
+      var accounts = g.accounts || [];
+      var box = text('div', 'pr-g');
+      var head = text('div', 'pr-gh');
+      var ghName = text('span', 'n');
+      var ghSum = text('span', 'v');
+      head.appendChild(ghName);
+      head.appendChild(ghSum);
+      box.appendChild(head);
+      var note = accounts.length ? null : text('div', 'pr-note', '没有可显示的账号');
+      if (note) box.appendChild(note);
+      var rows = [];
+      for (var bi = 0; bi < accounts.length; bi++) {
+        var row = text('div', 'pr-a');
+        row.appendChild(text('span', 'dot'));
+        // 文字都走 textContent：渠道名与账号名来自宿主，按 HTML 拼会被当成标签。
+        var rn = text('span', 'n');
+        var rlim = text('span', 'lim');
+        var rex = text('span', 'ex');
+        var rv = text('span', 'v');
+        row.appendChild(rn);
+        row.appendChild(rlim);
+        row.appendChild(rex);
+        row.appendChild(rv);
+        box.appendChild(row);
+        rows.push({ el: row, n: rn, lim: rlim, ex: rex, v: rv });
+      }
+      rBody.appendChild(box);
+      rRows.groups.push({ name: ghName, sum: ghSum, rows: rows });
+    }
+    if (!groups.length) rBody.appendChild(text('div', 'pr-note', '插件正在读取积分，稍等会自动刷新。'));
+  }
+
+  /** 骨架在、渠道数没变时只改文字。返回 false 表示得重建骨架。 */
+  function patchCredits(data) {
+    var groups = data.groups || [];
+    if (rRows.groups.length !== groups.length) return false;
+    var totals = data.totals || {};
+    var sumText = [
+      totals.hasCredits === false ? '—' : num(totals.credits),
+      totals.expiringSoon ? num(totals.expiringSoon) : '—',
+      totals.limited ? totals.limited + ' 个' : '—',
+    ];
+    for (var si = 0; si < sumText.length; si++) setText(rRows.sum[si], sumText[si]);
+
+    for (var gi = 0; gi < groups.length; gi++) {
+      var g = groups[gi] || {};
+      var accounts = g.accounts || [];
+      var slot = rRows.groups[gi];
+      if (slot.rows.length !== accounts.length) return false;
+      var groupSum = 0;
+      var known = false;
+      for (var ai = 0; ai < accounts.length; ai++) {
+        var c = accounts[ai] ? accounts[ai].credits : null;
+        if (c !== null && c !== undefined && !isNaN(c)) { groupSum += Number(c); known = true; }
+      }
+      setText(slot.name, g.name || '未命名渠道');
+      setText(slot.sum, known ? num(groupSum) : '—');
+      for (var bi = 0; bi < accounts.length; bi++) {
+        var a = accounts[bi] || {};
+        var r = slot.rows[bi];
+        if (a.current) r.el.classList.add('cur'); else r.el.classList.remove('cur');
+        setText(r.n, a.name || '账号');
+        setText(r.lim, a.limit ? String(a.limit) : '');
+        setText(r.ex, a.expiringSoon > 0 ? '临期 ' + num(a.expiringSoon) : '');
+        setText(r.v, num(a.credits));
+      }
+    }
+    return true;
+  }
+
+  /** 距上次手指滚动不足这么久就不刷新：手指刚走开别把列表从底下拽回来。 */
+  var R_SCROLL_HOLD_MS = 800;
+  var rScrollAt = 0;
+  rBody.addEventListener('scroll', function () { rScrollAt = Date.now(); }, { passive: true });
 
   function renderCredits() {
     var data = window.__DCC_CREDITS__;
     if (!data || !data.totals) {
+      if (rSig === '') return;              // 空态也幂等：反复写会白白打断布局
       rSig = '';
-      rHeadAt.textContent = '';
+      setText(rHeadAt, '');
       rBody.textContent = '';
+      rRows = { sum: [], groups: [] };
       var empty = text('div', 'pr-empty');
       empty.appendChild(document.createTextNode('还没有读到积分数据。'));
       empty.appendChild(document.createElement('br'));
@@ -5813,86 +5916,35 @@ const REMOTE_FACADE_JS: &str = r#"
       rBody.appendChild(empty);
       return;
     }
+    // 滚动期间这一拍直接跳过：2 秒一次的重排叠在惯性滚动上，手感就是「卡」。
+    if (Date.now() - rScrollAt < R_SCROLL_HOLD_MS) return;
     var at = data.at || 0;
     var sig = at + '|' + (data.status || '');
     if (sig === rSig) return;
-    rSig = sig;
-    rHeadAt.textContent = clockTime(at);
-
-    var totals = data.totals || {};
-    rBody.textContent = '';
-    var sum = text('div', 'pr-sum');
-    sum.appendChild(metric('总积分', totals.hasCredits === false ? '—' : num(totals.credits)));
-    sum.appendChild(metric('临期', totals.expiringSoon ? num(totals.expiringSoon) : '—'));
-    sum.appendChild(metric('限流', totals.limited ? totals.limited + ' 个' : '—'));
-    rBody.appendChild(sum);
-
-    var groups = data.groups || [];
-    for (var gi = 0; gi < groups.length; gi++) {
-      var g = groups[gi] || {};
-      var accounts = g.accounts || [];
-      var groupSum = 0;
-      var known = false;
-      for (var ai = 0; ai < accounts.length; ai++) {
-        var c = accounts[ai] ? accounts[ai].credits : null;
-        if (c !== null && c !== undefined && !isNaN(c)) { groupSum += Number(c); known = true; }
-      }
-      var box = text('div', 'pr-g');
-      var head = text('div', 'pr-gh');
-      head.appendChild(text('span', 'n', g.name || '未命名渠道'));
-      head.appendChild(text('span', 'v', known ? num(groupSum) : '—'));
-      box.appendChild(head);
-      if (!accounts.length) box.appendChild(text('div', 'pr-note', '没有可显示的账号'));
-      for (var bi = 0; bi < accounts.length; bi++) {
-        var a = accounts[bi] || {};
-        var row = text('div', 'pr-a' + (a.current ? ' cur' : ''));
-        row.appendChild(text('span', 'dot'));
-        // 文字都走 textContent：渠道名与账号名来自宿主，按 HTML 拼会被当成标签。
-        row.appendChild(text('span', 'n', a.name || '账号'));
-        if (a.limit) row.appendChild(text('span', 'lim', String(a.limit)));
-        if (a.expiringSoon > 0) row.appendChild(text('span', 'ex', '临期 ' + num(a.expiringSoon)));
-        row.appendChild(text('span', 'v', num(a.credits)));
-        box.appendChild(row);
-      }
-      rBody.appendChild(box);
+    var rebuilt = !rRows.sum.length;
+    if (!rebuilt) {
+      if (patchCredits(data)) { rSig = sig; setText(rHeadAt, clockTime(at)); return; }
+      rBody.textContent = '';
+      rRows = { sum: [], groups: [] };
     }
-    if (!groups.length) rBody.appendChild(text('div', 'pr-note', '插件正在读取积分，稍等会自动刷新。'));
+    rSig = sig;
+    setText(rHeadAt, clockTime(at));
+    buildCredits(data);
+    patchCredits(data);
   }
 
-  // 安卓原生壳的顶栏/底栏是原生 View，页面 CSS 藏不到它们：请原生让位，
-  // 顺便把状态栏/导航栏的像素高度要回来——安卓 WebView 的 env(safe-area-inset-*) 常是 0。
+  // 安卓原生壳的顶栏/底栏是原生 View，页面 CSS 藏不到它们：请原生让位。
+  // 上下留白不在这里算：WebView 已经被 MainActivity.applyBarsPadding 让出系统栏，
+  // 视口顶端就在状态栏下沿；面板再叠一次 inset 就是重复计算（面板顶上会空一大块）。
   function nativeChrome() {
     try {
       if (window.PocketUI && typeof window.PocketUI.setChromeHidden === 'function') return window.PocketUI;
     } catch (e) {}
     return null;
   }
-  // 原生藏完顶底栏后用 eval 回调这里：真实像素落到 CSS 变量上，面板内部留白才对。
-  window.__pocketChrome = function (box) {
-    try {
-      var root = document.documentElement;
-      root.style.setProperty('--pr-top', ((box && box.top) || 0) + 'px');
-      root.style.setProperty('--pr-bottom', ((box && box.bottom) || 0) + 'px');
-    } catch (e) {}
-  };
   function setChrome(hidden) {
-    var root = document.documentElement;
-    if (!hidden) {
-      root.style.setProperty('--pr-top', '0px');
-      root.style.setProperty('--pr-bottom', '0px');
-      var back = nativeChrome();
-      if (back) { try { back.setChromeHidden(false); } catch (e) {} }
-      return;
-    }
-    // 桌面 / iOS：顶底栏是页面里那两条，先量高度再藏（藏完就是 0）。
-    if (!nativeChrome()) {
-      var top = document.getElementById('__pocket_top');
-      var bar = document.getElementById('__pocket_bar');
-      root.style.setProperty('--pr-top', (top ? Math.round(top.getBoundingClientRect().height) : 0) + 'px');
-      root.style.setProperty('--pr-bottom', (bar ? Math.round(bar.getBoundingClientRect().height) : 0) + 'px');
-    }
     var nat = nativeChrome();
-    if (nat) { try { nat.setChromeHidden(true); } catch (e) {} }
+    if (nat) { try { nat.setChromeHidden(!!hidden); } catch (e) {} }
   }
   // 安卓返回键：原生侧靠这个标记决定「先收积分面板」还是退页。
   function tellRight(open) {
@@ -7621,6 +7673,63 @@ mod tests {
         assert!(
             REMOTE_FACADE_JS.contains("data.pr === 'close'") || REMOTE_FACADE_JS.contains("dataset.pr"),
             "面板要有一颗自己的关闭键"
+        );
+    }
+
+    /// 面板内容只建一次：快照每 2 秒换一个新 `at`，整块清空重画会让正在滚的列表跳一下，
+    /// 节点多了还会卡。所以节点留着、只改文字，滚动期间干脆跳过这一拍。
+    #[test]
+    fn facade_right_drawer_updates_in_place() {
+        assert!(
+            REMOTE_FACADE_JS.contains("function patchCredits("),
+            "要有「骨架在、只改文字」的那条路，否则每次刷新都是重建"
+        );
+        assert!(
+            REMOTE_FACADE_JS.contains("if (patchCredits(data))"),
+            "刷新先走就地更新，失败才退回重建骨架"
+        );
+        assert!(
+            REMOTE_FACADE_JS.matches("rBody.textContent = ''").count() <= 2,
+            "整块清空只允许出现在两条重建路径（空态、渠道数变了）；普通刷新清空就是卡顿来源"
+        );
+        assert!(
+            REMOTE_FACADE_JS.contains("function setText("),
+            "要有一处「文字没变就不赋值」的写入器"
+        );
+        assert!(
+            REMOTE_FACADE_JS.contains("rBody.addEventListener('scroll'"),
+            "要记录滚动时刻，滚动期间跳过自动刷新"
+        );
+        assert!(
+            REMOTE_FACADE_JS.contains("Date.now() - rScrollAt"),
+            "跳过判据按「距上次滚动多久」算，不能只看一眼标志位"
+        );
+    }
+
+    /// 面板上下留白必须是 0：WebView 已被原生让出系统栏，视口顶端就在状态栏下沿。
+    /// 再叠一次 inset / env() 就是重复计算，真机上表现为面板顶上平白空掉一大块。
+    #[test]
+    fn facade_right_drawer_has_no_double_inset() {
+        let panel = REMOTE_FACADE_CSS
+            .split("#__pocket_credits{")
+            .nth(1)
+            .and_then(|rest| rest.split('}').next())
+            .unwrap_or_default();
+        assert!(
+            panel.contains("padding:0;"),
+            "面板上下不留白：视口已经让过系统栏了"
+        );
+        assert!(
+            !panel.contains("safe-area-inset"),
+            "面板不该再读 env(safe-area-inset-*)：WebView 的视口已在状态栏下沿，再叠一次就是那块空白"
+        );
+        assert!(
+            !panel.contains("var(--pr-top"),
+            "面板不该再吃原生喂的 inset 变量，同理会叠成两倍留白"
+        );
+        assert!(
+            !REMOTE_FACADE_JS.contains("--pr-top"),
+            "喂 inset 的那条路整条去掉，别留着变量却没人读"
         );
     }
 
