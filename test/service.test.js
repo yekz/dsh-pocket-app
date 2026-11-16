@@ -341,6 +341,37 @@ test('RPC：notify.setEnabled 默认开启并回写到 status', async () => {
   await service.dispose();
 });
 
+test('RPC：notify.setKind 按事件类型开关，status 回全量类型', async () => {
+  const internals = stubInternals();
+  const kinds = { ask: true, plan: true, approval: true, done: true, error: true };
+  const service = createPocketService({ dshPort: 3080, port: 3081, internals });
+  const conn = fakeCtxConnection();
+  installPocketRpc({ connection: conn }, {
+    service,
+    getNotifyKinds: () => ({ ...kinds }),
+    setNotifyKind: (kind, on) => {
+      if (!(kind in kinds)) return undefined;
+      kinds[kind] = on === true;
+      return kinds[kind];
+    },
+    log: { error() {}, warn() {} },
+  });
+
+  const initial = await conn.handler(POCKET_ENDPOINTS.status, {});
+  assert.deepEqual(initial.value.notifyKinds, kinds, 'status 回全部类型');
+  assert.equal(initial.value.notifyKinds.approval, true, '默认开启');
+
+  const off = await conn.handler(POCKET_ENDPOINTS.notifySetKind, { kind: 'approval', on: false });
+  assert.equal(off.ok, true);
+  assert.equal(off.value.on, false, '关闭成功');
+  assert.equal((await conn.handler(POCKET_ENDPOINTS.status, {})).value.notifyKinds.approval, false, 'status 反映关闭');
+
+  const bad = await conn.handler(POCKET_ENDPOINTS.notifySetKind, { kind: 'nope', on: false });
+  assert.equal(bad.ok, false, '未知类型拒绝');
+
+  await service.dispose();
+});
+
 test('RPC：status 携带重启提示（restartNotice）', async () => {
   const internals = stubInternals();
   const service = createPocketService({ dshPort: 3080, port: 3081, internals });

@@ -24,7 +24,7 @@
 import { existsSync, readFileSync, writeFileSync, mkdirSync, readdirSync, rmSync } from 'node:fs';
 import { dirname, join } from 'node:path';
 import { fileURLToPath } from 'node:url';
-import { ensurePermissions } from './manifest-permissions.mjs';
+import { ensurePermissions, ensureServiceDeclaration } from './manifest-permissions.mjs';
 
 const here = dirname(fileURLToPath(import.meta.url));
 const appDir = join(here, '..', 'app');
@@ -112,9 +112,13 @@ if (existsSync(manifestPath)) {
   if (missing.length) {
     throw new Error(`[patch-android] 这些权限没能写进 AndroidManifest.xml：${missing.join('、')} —— 模板结构变了，先确认再继续`);
   }
-  if (xml !== manifest) writeFileSync(manifestPath, xml);
+  // 权限给了还不够：前台服务必须在 <application> 里声明，且带 dataSync 类型。
+  const svc = ensureServiceDeclaration(xml, { name: '.NotifyKeepAliveService', type: 'dataSync' });
+  const finalXml = svc.xml;
+  if (finalXml !== manifest) writeFileSync(manifestPath, finalXml);
   for (const perm of added) console.log(`[patch-android] AndroidManifest 已声明 ${perm}`);
-  if (!added.length) console.log('[patch-android] AndroidManifest 权限已是目标状态');
+  if (svc.added) console.log('[patch-android] AndroidManifest 已声明 NotifyKeepAliveService 前台服务');
+  if (!added.length && !svc.added) console.log('[patch-android] AndroidManifest 权限与服务已是目标状态');
 }
 
 // ---------- 通知栏小图标 ----------
@@ -152,9 +156,11 @@ if (existsSync(dirname(mainActivityPath))) {
   const activity = `package com.yekz.dshpocket
 
 import android.Manifest
+import android.app.Notification
 import android.app.NotificationChannel
 import android.app.NotificationManager
 import android.app.PendingIntent
+import android.app.Service
 import android.content.Intent
 import android.content.pm.ActivityInfo
 import android.content.pm.PackageManager
@@ -162,6 +168,7 @@ import android.content.res.Configuration
 import android.graphics.Color
 import android.os.Build
 import android.os.Bundle
+import android.os.IBinder
 import android.provider.Settings
 import android.view.Gravity
 import android.view.MotionEvent
@@ -182,6 +189,57 @@ import androidx.core.view.WindowInsetsCompat
 import androidx.core.view.WindowInsetsControllerCompat
 import com.yekz.dshpocket.native.NativeShell
 import java.util.concurrent.atomic.AtomicInteger
+
+// 后台保活前台服务的常亮通知。渠道单独一条（IMPORTANCE_LOW，不打断用户），
+// 与五条事件通知渠道分开：用户关掉某类事件提醒，不该把保活通知也一起关掉。
+private const val KEEPALIVE_CHANNEL_ID = "dsh_pocket_keepalive"
+private const val KEEPALIVE_CHANNEL_NAME = "后台通知保活"
+private const val KEEPALIVE_NOTIFY_ID = 2001
+
+/**
+ * 后台保活前台服务。
+ * wry 在 onPause 里停掉 WebView 的 JS 定时器，MainActivity 用 resumeTimers() 立刻开回来；
+ * 但进程被 Doze / ROM 冻结后，定时器拿不到 CPU，仍然弹不出通知。
+ * 这个服务只做一件事：把进程钉在「前台」优先级上不被冻结，让页面里那个 4 秒轮询
+ * 和 PocketNotify 原生桥能一直工作。它不持有 WebView 引用，不跟 Activity 生命周期互相拽着。
+ */
+class NotifyKeepAliveService : Service() {
+  override fun onBind(intent: Intent?): IBinder? = null
+
+  override fun onCreate() {
+    super.onCreate()
+    if (Build.VERSION.SDK_INT >= 26) {
+      val mgr = getSystemService(NotificationManager::class.java) ?: return
+      if (mgr.getNotificationChannel(KEEPALIVE_CHANNEL_ID) == null) {
+        val c = NotificationChannel(KEEPALIVE_CHANNEL_ID, KEEPALIVE_CHANNEL_NAME, NotificationManager.IMPORTANCE_LOW)
+        c.description = "让任务通知在后台和锁屏也能送达"
+        mgr.createNotificationChannel(c)
+      }
+    }
+  }
+
+  override fun onStartCommand(intent: Intent?, flags: Int, startId: Int): Int {
+    // 必须在 onStartCommand 里尽快 startForeground（Android 8+ 有 5 秒窗口），否则系统直接崩。
+    val open = Intent(this, MainActivity::class.java).apply {
+      // 不能用 flags = ...：onStartCommand 的 flags 参数在这里遮蔽了 Intent.flags（val 不能重赋值）。
+      addFlags(Intent.FLAG_ACTIVITY_SINGLE_TOP or Intent.FLAG_ACTIVITY_CLEAR_TOP)
+    }
+    val pending = PendingIntent.getActivity(
+      this, 0, open, PendingIntent.FLAG_UPDATE_CURRENT or PendingIntent.FLAG_IMMUTABLE,
+    )
+    val note = NotificationCompat.Builder(this, KEEPALIVE_CHANNEL_ID)
+      .setSmallIcon(R.drawable.ic_pocket_notify)
+      .setContentTitle("DSH Pocket 正在后台保持通知可达")
+      .setContentText("点开回到应用")
+      .setOngoing(true)
+      .setPriority(NotificationCompat.PRIORITY_LOW)
+      .setContentIntent(pending)
+      .build()
+    startForeground(KEEPALIVE_NOTIFY_ID, note)
+    // 被系统回收后自动重建：常驻服务不该因为一次内存紧张就永久消失。
+    return START_STICKY
+  }
+}
 
 class MainActivity : TauriActivity() {
   /**
@@ -218,7 +276,8 @@ class MainActivity : TauriActivity() {
     landscapeMode = if (prefs.contains(KEY_LANDSCAPE)) prefs.getBoolean(KEY_LANDSCAPE, false) else null
     applyOrientation()
     applyImmersive(landscapeMode == true)
-    createNotifyChannel()
+    createNotifyChannels()
+    startKeepAlive()
     requestLocalNetworkPermission()
     lastNight = isNightMode()
   }
@@ -274,6 +333,17 @@ class MainActivity : TauriActivity() {
   override fun onPause() {
     super.onPause()
     webView?.resumeTimers()
+  }
+
+  /**
+   * 通知权限刚被允许时，onCreate 已经跑过、那时还没权限所以没拉起保活服务。
+   * 在这里补一次：拿到 POST_NOTIFICATIONS 就立刻常驻，别的请求一律交回父类。
+   */
+  override fun onRequestPermissionsResult(requestCode: Int, permissions: Array<out String>, grantResults: IntArray) {
+    super.onRequestPermissionsResult(requestCode, permissions, grantResults)
+    if (requestCode != NOTIFY_REQUEST) return
+    val granted = grantResults.isNotEmpty() && grantResults[0] == PackageManager.PERMISSION_GRANTED
+    if (granted) startKeepAlive()
   }
 
   /**
@@ -733,6 +803,7 @@ class MainActivity : TauriActivity() {
           openNotificationSettings()
           return@runOnUiThread
         }
+        createNotifyChannels()
         prefs.edit().putBoolean(KEY_NOTIFY_ASKED, true).apply()
         ActivityCompat.requestPermissions(
           this@MainActivity, arrayOf(Manifest.permission.POST_NOTIFICATIONS), NOTIFY_REQUEST,
@@ -740,12 +811,19 @@ class MainActivity : TauriActivity() {
       }
     }
 
-    /** 真正弹通知。返回是否投递成功，脚本据此判断要不要再退回别的通道。 */
+    /**
+     * 真正弹通知。返回是否投递成功，脚本据此判断要不要再退回别的通道。
+     *
+     * [kind] 是事件类型（ask / plan / approval / done / error），决定走哪个通知渠道：
+     * Android 的「通知类别」就是渠道，用户在系统设置里能逐类静音，我们的设置页
+     * 那组「按事件类型」开关才有意义。旧版脚本只传两个参数，缺省按 done 处理。
+     */
     @JavascriptInterface
-    fun post(title: String, body: String): Boolean {
+    fun post(title: String, body: String, kind: String?): Boolean {
       if (!notificationsUsable()) return false
       return try {
-        createNotifyChannel()
+        val channel = channelOf(kind)
+        createNotifyChannel(channel)
         val intent = Intent(this@MainActivity, MainActivity::class.java).apply {
           flags = Intent.FLAG_ACTIVITY_SINGLE_TOP or Intent.FLAG_ACTIVITY_CLEAR_TOP
         }
@@ -753,13 +831,13 @@ class MainActivity : TauriActivity() {
           this@MainActivity, 0, intent,
           PendingIntent.FLAG_UPDATE_CURRENT or PendingIntent.FLAG_IMMUTABLE,
         )
-        val n = NotificationCompat.Builder(this@MainActivity, CHANNEL_ID)
+        val n = NotificationCompat.Builder(this@MainActivity, channel.id)
           .setSmallIcon(R.drawable.ic_pocket_notify)
           .setContentTitle(title.ifBlank { "DSH Pocket" })
           .setContentText(body)
           .setStyle(NotificationCompat.BigTextStyle().bigText(body))
           .setAutoCancel(true)
-          .setPriority(NotificationCompat.PRIORITY_HIGH)
+          .setPriority(channel.priority)
           .setContentIntent(pending)
           .build()
         NotificationManagerCompat.from(this@MainActivity).notify(notifyId.incrementAndGet(), n)
@@ -808,13 +886,48 @@ class MainActivity : TauriActivity() {
     }
   }
 
-  private fun createNotifyChannel() {
+  /**
+   * 事件类型 → 通知渠道。渠道名就是用户在系统设置里看到的「通知类别」，
+   * 所以名字要写人话（「等你回答」而不是 ask）。重要度：需要你处理的用 HIGH
+   * （锁屏弹横幅），跑完了的用 DEFAULT（只进通知栏，不打断手头的事）。
+   */
+  private fun channelOf(kind: String?): NotifyChannel = when (kind) {
+    "ask" -> NotifyChannel(CHANNEL_ASK, CHANNEL_ASK_NAME, CHANNEL_ASK_DESC, NotificationManager.IMPORTANCE_HIGH, NotificationCompat.PRIORITY_HIGH)
+    "plan" -> NotifyChannel(CHANNEL_PLAN, CHANNEL_PLAN_NAME, CHANNEL_PLAN_DESC, NotificationManager.IMPORTANCE_HIGH, NotificationCompat.PRIORITY_HIGH)
+    "approval" -> NotifyChannel(CHANNEL_APPROVAL, CHANNEL_APPROVAL_NAME, CHANNEL_APPROVAL_DESC, NotificationManager.IMPORTANCE_HIGH, NotificationCompat.PRIORITY_HIGH)
+    "error" -> NotifyChannel(CHANNEL_ERROR, CHANNEL_ERROR_NAME, CHANNEL_ERROR_DESC, NotificationManager.IMPORTANCE_HIGH, NotificationCompat.PRIORITY_HIGH)
+    else -> NotifyChannel(CHANNEL_DONE, CHANNEL_DONE_NAME, CHANNEL_DONE_DESC, NotificationManager.IMPORTANCE_DEFAULT, NotificationCompat.PRIORITY_DEFAULT)
+  }
+
+  /** 建一条渠道（幂等：已存在就直接返回）。 */
+  private fun createNotifyChannel(channel: NotifyChannel) {
     if (Build.VERSION.SDK_INT < 26) return
     val mgr = getSystemService(NotificationManager::class.java) ?: return
-    if (mgr.getNotificationChannel(CHANNEL_ID) != null) return
-    val channel = NotificationChannel(CHANNEL_ID, CHANNEL_NAME, NotificationManager.IMPORTANCE_HIGH)
-    channel.description = CHANNEL_DESC
-    mgr.createNotificationChannel(channel)
+    if (mgr.getNotificationChannel(channel.id) != null) return
+    val c = NotificationChannel(channel.id, channel.name, channel.importance)
+    c.description = channel.desc
+    mgr.createNotificationChannel(c)
+  }
+
+  /** 一次性把五条渠道都建出来：系统设置里要先有类别，用户才能逐类关。 */
+  private fun createNotifyChannels() {
+    for (kind in arrayOf("ask", "plan", "approval", "done", "error")) createNotifyChannel(channelOf(kind))
+  }
+
+  /**
+   * 拉起常驻前台服务：只有通知权限已经拿到（或被拒过、系统不会再弹框）时才拉。
+   * 没权限时拉一个只显示「后台保活」通知的服务毫无意义，反而惹人烦。
+   */
+  private fun startKeepAlive() {
+    val prefs = getSharedPreferences(PREFS, MODE_PRIVATE)
+    val usable = notificationsUsable()
+    val asked = prefs.getBoolean(KEY_NOTIFY_ASKED, false)
+    if (!usable && !(Build.VERSION.SDK_INT >= 33 && asked)) return
+    try {
+      ContextCompat.startForegroundService(this, Intent(this, NotifyKeepAliveService::class.java))
+    } catch (e: Throwable) {
+      // 部分 ROM 禁止自启前台服务，失败就退回 onPause 的 resumeTimers()，不至于崩溃。
+    }
   }
 
   /**
@@ -831,6 +944,15 @@ class MainActivity : TauriActivity() {
     }
   }
 
+  /** 一条通知渠道的全部定义（id / 系统设置里显示的名字 / 重要度）。 */
+  private data class NotifyChannel(
+    val id: String,
+    val name: String,
+    val desc: String,
+    val importance: Int,
+    val priority: Int,
+  )
+
   private companion object {
     // 系统返回手势占最左约 20dp，接管条要盖住它才收得到事件。
     // 24dp 只能蹭着最边上划，拇指常常落在条外面被系统吃掉；32dp 覆盖习惯的落点。
@@ -846,9 +968,23 @@ class MainActivity : TauriActivity() {
     const val KEY_LANDSCAPE = "landscape"
     const val KEY_ASSET_VERSION_CODE = "asset_version_code"
     const val KEY_NOTIFY_ASKED = "notify_asked"
-    const val CHANNEL_ID = "dsh_pocket_task"
-    const val CHANNEL_NAME = "任务通知"
-    const val CHANNEL_DESC = "Agent 完成任务、任务失败终止、或等你回答时提醒"
+    // 五条通知渠道：Android 的「通知类别」就是渠道，用户在系统设置里能逐类静音，
+    // 我们的设置页「按事件类型」那一组才有对应物。名字写人话，别写 kind 常量。
+    const val CHANNEL_ASK = "dsh_pocket_ask"
+    const val CHANNEL_ASK_NAME = "等你回答"
+    const val CHANNEL_ASK_DESC = "Agent 停下来等你的回答时提醒"
+    const val CHANNEL_PLAN = "dsh_pocket_plan"
+    const val CHANNEL_PLAN_NAME = "计划评审"
+    const val CHANNEL_PLAN_DESC = "Agent 提交了计划，等你批准后继续"
+    const val CHANNEL_APPROVAL = "dsh_pocket_approval"
+    const val CHANNEL_APPROVAL_NAME = "待审批"
+    const val CHANNEL_APPROVAL_DESC = "某个工具要你批准才能执行"
+    const val CHANNEL_DONE = "dsh_pocket_done"
+    const val CHANNEL_DONE_NAME = "任务完成"
+    const val CHANNEL_DONE_DESC = "Agent 跑完了任务"
+    const val CHANNEL_ERROR = "dsh_pocket_error"
+    const val CHANNEL_ERROR_NAME = "任务失败"
+    const val CHANNEL_ERROR_DESC = "任务失败或被终止"
     // 不含 Android / Mobile：远程 DSH 据此按桌面浏览器出电脑版布局
     const val DESKTOP_UA = "Mozilla/5.0 (Windows NT 10.0; Win64; x64) AppleWebKit/537.36 (KHTML, like Gecko) Chrome/120.0.0.0 Safari/537.36"
   }

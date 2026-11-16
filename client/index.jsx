@@ -13,6 +13,16 @@ import { POCKET_RPC_CHANNEL, POCKET_ENDPOINTS, MOBILE_RIGHTBAR_ATTRIBUTE, MOBILE
 import { mobileApply } from './mobile/mobile-apply.tsx';
 import { NS as POCKET_NS, zh as POCKET_ZH, en as POCKET_EN } from './pocket-locales.js';
 
+// 逐类型通知开关的行（kind → 词典 key）。顺序即设置页展示顺序，与 lib/notify.mjs 的
+// NOTIFY_KINDS 一致：先「在等你的」，后「跑完了的」。
+const NOTIFY_KIND_ROWS = [
+  ['ask', 'notifyKindAsk'],
+  ['plan', 'notifyKindPlan'],
+  ['approval', 'notifyKindApproval'],
+  ['done', 'notifyKindDone'],
+  ['error', 'notifyKindError'],
+];
+
 const name = 'dsh-pocket';
 const inject = ['slots', 'connection', 'layout', 'locale', 'sessionLogDownload'];
 
@@ -414,6 +424,19 @@ function PocketSettingsTab({ rpcCall, t }) {
       // 打开开关就顺手问一次权限：用户点这个开关的意图就是要收通知
       if (enabled && readNotifyPerm() === 'default') void requestNotifyPerm();
     } catch (err) {
+      setError(err.message);
+    }
+  };
+
+  // 逐类型开关：只关掉这一类事件，其它类照旧。乐观更新 + 失败回滚，
+  // 因为 RPC 往返期间用户已经在看开关的状态。
+  const setNotifyKind = async (kind, on) => {
+    const before = status?.notifyKinds ?? null;
+    setStatus((s) => (s ? { ...s, notifyKinds: { ...(s.notifyKinds ?? {}), [kind]: on } } : s));
+    try {
+      await call(POCKET_ENDPOINTS.notifySetKind, { kind, on });
+    } catch (err) {
+      setStatus((s) => (s ? { ...s, notifyKinds: before } : s));
       setError(err.message);
     }
   };
@@ -902,6 +925,21 @@ function PocketSettingsTab({ rpcCall, t }) {
                 : t('notifyAsk')),
         ),
     ),
+
+    // 按事件类型：逐类开关（对应 App 设置页那一组）。总开关关掉时这一组没有意义，一起灰掉。
+    status?.notifyKinds
+      ? h('div', { style: styles.block },
+        h('div', { style: { fontWeight: 600, fontSize: 13 } }, t('notifyKindsTitle')),
+        h('div', { style: { ...styles.muted, marginTop: 6 } }, t('notifyKindsHint')),
+        ...NOTIFY_KIND_ROWS.map(([kind, labelKey]) => h('div', { key: kind, style: { display: 'flex', alignItems: 'center', justifyContent: 'space-between', gap: 8, marginTop: 10 } },
+          h('span', { style: { fontSize: 13, opacity: status?.notifyEnabled === false ? 0.5 : 1 } }, t(labelKey)),
+          Switch(status?.notifyKinds?.[kind] !== false && status?.notifyEnabled !== false, () => {
+            if (status?.notifyEnabled === false) return;
+            setNotifyKind(kind, status?.notifyKinds?.[kind] === false);
+          }),
+        )),
+      )
+      : null,
 
     error ? h('div', { style: { color: 'var(--dsw-alias-state-error-primary,#dc2626)', fontSize: 12, marginTop: 8 } }, `❌ ${errText(error)}`) : null,
 
