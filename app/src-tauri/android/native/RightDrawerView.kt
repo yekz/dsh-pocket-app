@@ -86,6 +86,9 @@ class RightDrawerView(context: Context, private val shell: NativeShell) : FrameL
     column.addView(head, LinearLayout.LayoutParams(LayoutParams.MATCH_PARENT, LayoutParams.WRAP_CONTENT))
 
     column.addView(scroll, LinearLayout.LayoutParams(LayoutParams.MATCH_PARENT, 0, 1f))
+
+    // 先铺一帧空态。空面板看起来像「坏了」，有一句可见说明才知道是「还没收到数据」。
+    render(null)
   }
 
   /** 千分位；没有数值写破折号，不写 0——0 是「真的没积分」。 */
