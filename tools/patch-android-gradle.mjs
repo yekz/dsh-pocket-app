@@ -158,6 +158,7 @@ import android.app.PendingIntent
 import android.content.Intent
 import android.content.pm.ActivityInfo
 import android.content.pm.PackageManager
+import android.content.res.Configuration
 import android.graphics.Color
 import android.os.Build
 import android.os.Bundle
@@ -204,6 +205,8 @@ class MainActivity : TauriActivity() {
   private var backHandler: OnBackPressedCallback? = null
   /** 原生壳：顶栏、抽屉、设置全在它上面画，WebView 只留远程 DSH 页。 */
   private var shell: NativeShell? = null
+  /** 上一次见到的系统日夜状态：用来判断 uiMode 有没有真的变。 */
+  private var lastNight = false
 
   override fun onCreate(savedInstanceState: Bundle?) {
     // 不再 enableEdgeToEdge()：那一版是为原生顶栏铺到状态栏下面准备的。现在顶栏由
@@ -217,7 +220,28 @@ class MainActivity : TauriActivity() {
     applyImmersive(landscapeMode == true)
     createNotifyChannel()
     requestLocalNetworkPermission()
+    lastNight = isNightMode()
   }
+
+  /**
+   * 系统日夜切换。AndroidManifest 的 configChanges 里带着 uiMode，Activity 不会重建，
+   * 原生壳的调色板就会一直停在旧主题（抽屉还是白的，或者反过来）。
+   * 这里把整套壳拆掉重挂一遍：重建比给每个 View 逐个换色可靠，切换本身也不频繁。
+   */
+  override fun onConfigurationChanged(newConfig: Configuration) {
+    super.onConfigurationChanged(newConfig)
+    val night = (newConfig.uiMode and Configuration.UI_MODE_NIGHT_MASK) == Configuration.UI_MODE_NIGHT_YES
+    if (night == lastNight) return
+    lastNight = night
+    val web = webView ?: return
+    shell?.unmount()
+    shell = null
+    drawerOpen = false
+    installNativeShell(web)
+  }
+
+  private fun isNightMode(): Boolean =
+    (resources.configuration.uiMode and Configuration.UI_MODE_NIGHT_MASK) == Configuration.UI_MODE_NIGHT_YES
 
   /**
    * wry 在「初次导航之前」回调 setWebView → onWebViewCreate（与 WebView 同一个主线程）。

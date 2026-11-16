@@ -36,6 +36,13 @@ object Theme {
     val off: Int,
     /** 已完成、但还没被打开看过：蓝色。和「进行中」的陶土色分得开，不和错误红撞。 */
     val blue: Int,
+    /**
+     * 当前会话标题用的深一档陶土色。
+     *
+     * clay 直接压纸色只有 2.69:1，标题放大到 13.5sp 也读不清；这一档在浅色下 4.66:1，
+     * 深色下 5.6:1，两种主题都过 AA 正文档。
+     */
+    val clayText: Int,
   )
 
   private val light = Palette(
@@ -58,6 +65,7 @@ object Theme {
     wan = 0xFFA06F2C.toInt(),
     off = 0xFFA8493A.toInt(),
     blue = 0xFF3B6EA5.toInt(),
+    clayText = 0xFFA8502B.toInt(),
   )
 
   private val dark = Palette(
@@ -78,6 +86,7 @@ object Theme {
     wan = 0xFFD9AC6D.toInt(),
     off = 0xFFE0938A.toInt(),
     blue = 0xFF7FA9D8.toInt(),
+    clayText = 0xFFE08A67.toInt(),
   )
 
   /**
