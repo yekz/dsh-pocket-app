@@ -5756,6 +5756,20 @@ const REMOTE_FACADE_JS: &str = r#"
     } catch (e) {}
     return null;
   }
+  // 两侧开合壳也会直接改：底栏 ☰、左缘接管条、返回键、以及原生侧的互斥。页面这份
+  // isOpen / rOpen 只在它自己开关时才变，两份一岔开就出两种症状——真的有一块开着却
+  // 按方向去拉另一块，两块板同时露出来；或者页面以为某块开着、把它当成「往回收」，
+  // 滑屏幕中间毫无反应。起手那一刻问壳要一次真实状态（同步 JS→Java，只读两个布尔）。
+  function syncPanelState() {
+    var ui = nativeDrag() || nativeRight();
+    if (!ui || typeof ui.panelState !== 'function') return;
+    var st = '';
+    try { st = String(ui.panelState() || ''); } catch (e) { return; }
+    if (st.length < 2) return;
+    isOpen = st.charAt(0) === '1';
+    rOpen = st.charAt(1) === '1';
+  }
+
   // 整页手势只有这一套。监听必须挂在**捕获阶段**：DSH 的手机布局自己也接管横滑，
   // 冒泡阶段的监听一旦被 stopPropagation 就永远收不到（实测表现为整页完全不触发）。
   // 捕获阶段先看到事件，只在确认是横向时才 preventDefault，纵向滚动照旧放行给页面。
@@ -5766,6 +5780,7 @@ const REMOTE_FACADE_JS: &str = r#"
     // 坐标取 screenX/screenY 而不是 clientX/clientY：抽屉跟手时正文会被一起推开
     // （原生壳平移 webView），客户端坐标随视图缩水，手指走 1 份只读到半份。
     drag = { x: ev.touches[0].screenX, y: ev.touches[0].screenY, dx: 0, dy: 0, lock: '', side: '' };
+    syncPanelState();
     shownLeft = isOpen ? panelWidth() : 0;
     shownRight = rOpen ? rightWidth() : 0;
   }, { passive: false, capture: true });

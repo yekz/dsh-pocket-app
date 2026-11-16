@@ -115,6 +115,14 @@ test('跟手位移按屏幕坐标量，不被正文推送带偏', () => {
   assert.match(js, /y: ev\.touches\[0\]\.screenY/, '纵向同样按屏幕坐标，否则横纵比会算错');
 });
 
+test('起手先向原生对齐两侧开合状态', () => {
+  const js = cssBlock('REMOTE_FACADE_JS');
+  assert.match(js, /function syncPanelState\(\)/, '要有向原生对齐状态的入口');
+  assert.match(js, /ui\.panelState\(\)/, '问壳要「左,右」两位状态');
+  assert.match(js, /isOpen = st\.charAt\(0\) === '1'/, '第一位是左抽屉');
+  assert.match(js, /rOpen = st\.charAt\(1\) === '1'/, '第二位是右面板');
+});
+
 test('一侧露出一点，另一侧就不接手势', () => {
   const js = cssBlock('REMOTE_FACADE_JS');
   assert.match(js, /var shownLeft = 0/, '要记左板当前露出多少像素');

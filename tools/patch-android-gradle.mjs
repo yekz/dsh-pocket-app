@@ -691,6 +691,18 @@ class MainActivity : TauriActivity() {
     }
 
     /**
+     * 页面在起手那一刻问一次「哪块板现在是开着的」，两位字符串：左,右（'1' 开 / '0' 关）。
+     * 底栏 ☰、左缘接管条、返回键、以及原生侧的互斥都绕开页面直接开关面板，
+     * 页面那份 isOpen / rOpen 不知道。两份一岔开就表现成「两块板同时露出来」，
+     * 或者「页面以为某块开着、滑动被当成往回收，滑中间毫无反应」。
+     */
+    @JavascriptInterface
+    fun panelState(): String {
+      val s = shell ?: return "00"
+      return (if (s.isDrawerOpen()) "1" else "0") + (if (s.isRightDrawerOpen()) "1" else "0")
+    }
+
+    /**
      * 页面报「现在看的是哪条会话」。壳只在点开会话时才记这条，于是直连、
      * 切机器、或在宿主里自己切过会话之后，底栏进度一直空着。
      */

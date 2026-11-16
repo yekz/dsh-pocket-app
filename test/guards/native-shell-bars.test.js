@@ -148,6 +148,30 @@ test('底栏任务计数可点：点一下展开/收起页面里的任务清单'
   );
 });
 
+test('起手先问原生哪块板开着：壳会绕开页面直接开关面板', () => {
+  const patch = readFileSync(join(root, 'tools', 'patch-android-gradle.mjs'), 'utf8');
+  const facade = libRs();
+  // 底栏 ☰、左缘接管条、返回键、以及原生侧的互斥都由壳直接开关面板，页面那份
+  // isOpen / rOpen 只在它自己开关时才变。两份一岔开就是「两块板同时露出来」，
+  // 或者「页面以为某块开着、滑动被当成往回收，滑中间毫无反应」。
+  assert.ok(
+    patch.includes('fun panelState(): String'),
+    'PocketUI 要能把两侧开合借给页面查',
+  );
+  assert.ok(
+    facade.includes('function syncPanelState()'),
+    '起手时要有一个向原生对齐状态的入口',
+  );
+  assert.ok(
+    facade.includes('ui.panelState()'),
+    '对齐只能问壳要，不能靠自己那份布尔推',
+  );
+  assert.ok(
+    facade.includes("typeof ui.panelState !== 'function'"),
+    '没有桥（桌面端、网页版）时保持页面自己那份，别把开关锁死',
+  );
+});
+
 test('页面回报当前会话：壳不再只认「点开过的那条」', () => {
   const shell = read('NativeShell.kt');
   const patch = readFileSync(join(root, 'tools', 'patch-android-gradle.mjs'), 'utf8');
