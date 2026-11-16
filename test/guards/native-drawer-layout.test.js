@@ -70,12 +70,13 @@ test('进行中区不截断，松紧给在容器上', () => {
     drawer.includes('dp(ACTIVE_GAP_DP), 0, dp(ACTIVE_GAP_DP)'),
     '上下留白给在 activeBox 的 padding 上，不靠加行高',
   );
-  assert.ok(
-    drawer.includes(
-      'Theme.rounded(p.clayWash, dp(ACTIVE_RADIUS_DP).toFloat(), p.clay, dp(1f).toFloat())',
-    ),
-    '进行中区用主题色描一圈，才算从列表里拎出来（Theme.rounded 收 Float，dp 返回 Int）',
+  assert.equal(
+    (drawer.match(/\.addView\(separator\(p\.clay\)/g) ?? []).length,
+    2,
+    '进行中区只上下各一条 1dp 主题色线：不加整圈框，也不铺底色',
   );
+  assert.ok(!drawer.includes('ACTIVE_RADIUS_DP'), '不再用圆角外框');
+  assert.ok(!drawer.includes('ACTIVE_INSET_DP'), '外框不内缩，与列表同宽');
 });
 
 test('模型名去掉版本 v 与连接符，右缘整块对齐', () => {

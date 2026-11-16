@@ -57,6 +57,10 @@ class DrawerView(activity: Activity, private val shell: NativeShell) : FrameLayo
   private val activeList = LinearLayout(activity)
   /** 进行中列的外壳：条目多到吃紧时它自己滚，不把下面的会话列表压没。 */
   private val activeScroll = ScrollView(activity)
+  /** 进行中区内容层：上下留白给在这里，两条描边贴在它外侧。 */
+  private val activePad = LinearLayout(activity)
+  /** 底栏上方那条线：进行中区自己带下描边时它让位，免得两条线叠在一起。 */
+  private var footLine: View? = null
   private var version: TextView? = null
 
   /** 「进行中」行右侧的已进行时间：每秒重写一次文本，不重画整棵树。 */
@@ -157,14 +161,14 @@ class DrawerView(activity: Activity, private val shell: NativeShell) : FrameLayo
     // 「进行中」区固定在滚动区之下、版本行之上：不随列表滚走，
     // 正在跑的东西始终在视野里。有几件列几件，不截断。
     activeBox.orientation = LinearLayout.VERTICAL
-    // 这一区是「要你处理」的唯一入口，描一圈主题色把它从列表里拎出来。
-    // 描边与淡底都不占内容尺寸，行还是那些行，只是外面多了一层。
-    activeBox.background = Theme.rounded(p.clayWash, dp(ACTIVE_RADIUS_DP).toFloat(), p.clay, dp(1f).toFloat())
+    // 只上下各一条 1dp 主题色线：足够把这一列从列表里圈出来，又不加整圈框的沉重。
+    activeBox.addView(separator(p.clay), LinearLayout.LayoutParams(ViewGroup.LayoutParams.MATCH_PARENT, dp(1f)))
+    activeBox.visibility = View.GONE
     // 上下各留 10dp：几行钉在列表底与底栏线之间，贴太死读起来像被挤扁。
     // 松紧要给在容器上，不给行高：行高和列表一致，整列节奏才对得上。
-    activeBox.setPadding(0, dp(ACTIVE_GAP_DP), 0, dp(ACTIVE_GAP_DP))
-    activeBox.visibility = View.GONE
-    // 不写「进行中」三个字：这一区靠描边、靠呼吸点、靠它在滚动区之外的固定位置
+    activePad.orientation = LinearLayout.VERTICAL
+    activePad.setPadding(0, dp(ACTIVE_GAP_DP), 0, dp(ACTIVE_GAP_DP))
+    // 不写「进行中」三个字：这一区靠两条线、靠呼吸点、靠它在滚动区之外的固定位置
     // 已经能认出来，再加一行标题就是把本来就不宽的地方又切一刀。
     activeList.orientation = LinearLayout.VERTICAL
     activeScroll.isVerticalScrollBarEnabled = false
@@ -172,18 +176,13 @@ class DrawerView(activity: Activity, private val shell: NativeShell) : FrameLayo
       activeList,
       FrameLayout.LayoutParams(ViewGroup.LayoutParams.MATCH_PARENT, ViewGroup.LayoutParams.WRAP_CONTENT),
     )
-    activeBox.addView(activeScroll, LinearLayout.LayoutParams(ViewGroup.LayoutParams.MATCH_PARENT, ViewGroup.LayoutParams.WRAP_CONTENT))
+    activePad.addView(activeScroll, LinearLayout.LayoutParams(ViewGroup.LayoutParams.MATCH_PARENT, ViewGroup.LayoutParams.WRAP_CONTENT))
+    activeBox.addView(activePad, LinearLayout.LayoutParams(ViewGroup.LayoutParams.MATCH_PARENT, ViewGroup.LayoutParams.WRAP_CONTENT))
+    activeBox.addView(separator(p.clay), LinearLayout.LayoutParams(ViewGroup.LayoutParams.MATCH_PARENT, dp(1f)))
     root.addView(scroll, LinearLayout.LayoutParams(ViewGroup.LayoutParams.MATCH_PARENT, 0, 1f))
-    root.addView(
-      activeBox,
-      LinearLayout.LayoutParams(ViewGroup.LayoutParams.MATCH_PARENT, ViewGroup.LayoutParams.WRAP_CONTENT).apply {
-        leftMargin = dp(ACTIVE_INSET_DP)
-        rightMargin = dp(ACTIVE_INSET_DP)
-        topMargin = dp(6f)
-        bottomMargin = dp(4f)
-      },
-    )
-    root.addView(separator(p.line), LinearLayout.LayoutParams(ViewGroup.LayoutParams.MATCH_PARENT, dp(1f)))
+    root.addView(activeBox, LinearLayout.LayoutParams(ViewGroup.LayoutParams.MATCH_PARENT, ViewGroup.LayoutParams.WRAP_CONTENT))
+    footLine = separator(p.line)
+    root.addView(footLine, LinearLayout.LayoutParams(ViewGroup.LayoutParams.MATCH_PARENT, dp(1f)))
     root.addView(foot, LinearLayout.LayoutParams(ViewGroup.LayoutParams.MATCH_PARENT, dp(FOOT_DP)))
 
     addView(root, FrameLayout.LayoutParams(ViewGroup.LayoutParams.MATCH_PARENT, ViewGroup.LayoutParams.MATCH_PARENT))
@@ -372,9 +371,12 @@ class DrawerView(activity: Activity, private val shell: NativeShell) : FrameLayo
     }
     if (listed.isEmpty()) {
       activeBox.visibility = View.GONE
+      footLine?.visibility = View.VISIBLE
       return
     }
     activeBox.visibility = View.VISIBLE
+    // 这一区自己带了下描边，底栏那条线让位，否则两条线叠成一条粗线。
+    footLine?.visibility = View.GONE
     // 全部列出来，不截断：截到三条时剩下的只能靠「还有 N 条」猜，猜不到是哪件。
     listed.forEach { (serverId, platform, session) ->
       activeList.addView(activeRow(serverId, platform, session, p), match().apply { height = dp(ACTIVE_DP) })
@@ -1067,9 +1069,6 @@ class DrawerView(activity: Activity, private val shell: NativeShell) : FrameLayo
     const val TICK_MS = 1000L
     /** 「进行中」区的上下留白：松紧要给在容器上，不给行高。 */
     const val ACTIVE_GAP_DP = 10f
-    /** 主题色描边的圆角与左右内缩：描边贴着抽屉边会显得脏，内缩一点才像一块牌。 */
-    const val ACTIVE_RADIUS_DP = 10f
-    const val ACTIVE_INSET_DP = 10f
     /** 这一列最多占屏高的多少：再多就自己滚，别把下面的会话列表挤没。 */
     const val ACTIVE_CAP_RATIO = 0.45f
   }
