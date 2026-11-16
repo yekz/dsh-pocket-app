@@ -1,0 +1,119 @@
+package com.yekz.dshpocket.native
+
+import android.content.Context
+import android.graphics.Canvas
+import android.graphics.Color
+import android.graphics.Paint
+import android.graphics.RectF
+import android.view.View
+
+/**
+ * 分格进度条：一格一件事。
+ *
+ * 格数就是任务总数，前 `completed` 格填完成色、接着 `inProgress` 格填进行中色、
+ * 其余留轨。这样「跑了 3 件、共 7 件、第 4 件在跑」一眼就能读出来，
+ * 比一条按比例填充的连续条多一个信息：还剩几件。
+ *
+ * 格数超过 [MAX_SEGMENTS] 时退回连续条——再细分下去每格不足 3dp，
+ * 屏幕上只会糊成一条虚线，反而看不出进度。
+ *
+ * 抽屉「进行中」一列与底栏上沿共用这一个画法：两处图案必须是同一套语言。
+ */
+class SegmentBar(context: Context) : View(context) {
+
+  private var total = 0
+  private var completed = 0
+  private var inProgress = 0
+  private var doneColor = Color.TRANSPARENT
+  private var nowColor = Color.TRANSPARENT
+  private var trackColor = Color.TRANSPARENT
+  private val paint = Paint(Paint.ANTI_ALIAS_FLAG)
+  private val rect = RectF()
+
+  /**
+   * 三档颜色：完成格、进行中格、未到的轨。
+   *
+   * 由调用方按当前主题传进来，本类不读 Theme——底栏与抽屉的底色不同，
+   * 轨色要各自挑一个在这块底色上看得见的。
+   */
+  fun colors(done: Int, now: Int, track: Int): SegmentBar {
+    doneColor = done
+    nowColor = now
+    trackColor = track
+    invalidate()
+    return this
+  }
+
+  /** 更新计数；`total` 小于等于 0 时本视图什么也不画（调用方通常直接 GONE）。 */
+  fun setCounts(total: Int, completed: Int, inProgress: Int): SegmentBar {
+    val n = total.coerceAtLeast(0)
+    if (this.total == n && this.completed == completed && this.inProgress == inProgress) return this
+    this.total = n
+    this.completed = completed.coerceIn(0, n)
+    this.inProgress = inProgress.coerceIn(0, n - this.completed)
+    invalidate()
+    return this
+  }
+
+  override fun onDraw(canvas: Canvas) {
+    val n = total
+    val w = width.toFloat()
+    val h = height.toFloat()
+    if (n <= 0 || w <= 0f || h <= 0f) return
+    val radius = h / 2f
+    if (n > MAX_SEGMENTS) {
+      drawContinuous(canvas, n, w, h, radius)
+      return
+    }
+    val gap = GAP_DP * resources.displayMetrics.density
+    // 段数一多，间距先让步：宁可格窄一点，也不要把最后一格挤到负宽度。
+    val useGap = if (w - gap * (n - 1) < n * MIN_SEGMENT_DP * resources.displayMetrics.density) 0f else gap
+    val segW = (w - useGap * (n - 1)) / n
+    for (i in 0 until n) {
+      val left = i * (segW + useGap)
+      rect.set(left, 0f, left + segW, h)
+      paint.color = when {
+        i < completed -> doneColor
+        i < completed + inProgress -> nowColor
+        else -> trackColor
+      }
+      canvas.drawRoundRect(rect, radius, radius, paint)
+    }
+  }
+
+  /** 格太多时的退路：按比例切三段，读的是进度比例而不是第几件。 */
+  private fun drawContinuous(canvas: Canvas, n: Int, w: Float, h: Float, radius: Float) {
+    rect.set(0f, 0f, w, h)
+    paint.color = trackColor
+    canvas.drawRoundRect(rect, radius, radius, paint)
+    val doneEnd = w * completed / n
+    val nowEnd = w * (completed + inProgress) / n
+    // 用裁剪而不是三段圆角矩形：相邻两段各自带圆角会在接缝处啃掉一小块，
+    // 3dp 高的条上那点缺口非常显眼。
+    if (doneEnd > 0f) {
+      canvas.save()
+      canvas.clipRect(0f, 0f, doneEnd, h)
+      paint.color = doneColor
+      canvas.drawRoundRect(rect, radius, radius, paint)
+      canvas.restore()
+    }
+    if (nowEnd > doneEnd) {
+      canvas.save()
+      canvas.clipRect(doneEnd, 0f, nowEnd, h)
+      paint.color = nowColor
+      canvas.drawRoundRect(rect, radius, radius, paint)
+      canvas.restore()
+    }
+  }
+
+  companion object {
+    /** 分格上限：再多的格子每格不足 3dp，屏幕上会糊成虚线。 */
+    const val MAX_SEGMENTS = 14
+    /** 相邻两格的间距。 */
+    const val GAP_DP = 2f
+    /** 每格至少要有的宽度，低于它就先砍间距。 */
+    const val MIN_SEGMENT_DP = 3f
+    /** 完成格的颜色：取自需求给的「已完成」绿，深浅两套主题共用。 */
+    const val DONE_COLOR = 0xFF29C258.toInt()
+  }
+}

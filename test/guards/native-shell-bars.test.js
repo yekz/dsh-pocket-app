@@ -107,3 +107,24 @@ test('原生壳总开关打开：否则以上全部是死代码', () => {
     'NATIVE_CHROME_ENABLED 必须是 true：它 false 时 installNativeShell 直接 return，改多少 dp 都不会上真机',
   );
 });
+
+test('底栏上沿把 1dp 分隔线换成整宽分格进度条', () => {
+  const foot = read('FootBarView.kt');
+  const bar = read('SegmentBar.kt');
+  // 需求：底栏上沿做成格子进度表。没有任务清单时仍要有一条 1dp 线把底栏分开。
+  assert.ok(foot.includes('private val progress: SegmentBar'), '底栏要持有上沿进度条');
+  assert.ok(foot.includes('private const val PROGRESS_DP = 3f'), '条高 3dp：比 1dp 线厚，又不占底栏高度');
+  assert.ok(
+    foot.includes('FrameLayout.LayoutParams(ViewGroup.LayoutParams.MATCH_PARENT, dp(PROGRESS_DP), Gravity.TOP)'),
+    '进度条贴底栏上沿、铺满整宽',
+  );
+  assert.ok(
+    foot.includes('progress.visibility = VISIBLE') && foot.includes('divider.visibility = GONE'),
+    '有清单时进度条顶掉分隔线，两条线叠着会看成一条粗边',
+  );
+  assert.ok(
+    foot.includes('progress.visibility = GONE') && foot.includes('divider.visibility = VISIBLE'),
+    '没有清单时要退回那条 1dp 分隔线',
+  );
+  assert.ok(bar.includes('class SegmentBar(context: Context) : View(context)'), '两处共用一个画法');
+});

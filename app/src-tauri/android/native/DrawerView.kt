@@ -379,10 +379,14 @@ class DrawerView(activity: Activity, private val shell: NativeShell) : FrameLayo
     footLine?.visibility = View.GONE
     // 全部列出来，不截断：截到三条时剩下的只能靠「还有 N 条」猜，猜不到是哪件。
     listed.forEach { (serverId, platform, session) ->
-      activeList.addView(activeRow(serverId, platform, session, p), match().apply { height = dp(ACTIVE_DP) })
+      val tall = (session.tasks?.total ?: 0) > 0
+      activeList.addView(
+        activeRow(serverId, platform, session, p),
+        match().apply { height = dp(if (tall) ACTIVE_TASK_DP else ACTIVE_DP) },
+      )
     }
     // 条目多到吃掉列表时，这一列自己滚；否则按内容撑高。
-    val rowsPx = listed.size * dp(ACTIVE_DP)
+    val rowsPx = listed.sumOf { if ((it.third.tasks?.total ?: 0) > 0) dp(ACTIVE_TASK_DP) else dp(ACTIVE_DP) }
     val capPx = (resources.displayMetrics.heightPixels * ACTIVE_CAP_RATIO).toInt()
     (activeScroll.layoutParams as LinearLayout.LayoutParams).height =
       if (rowsPx > capPx) capPx else ViewGroup.LayoutParams.WRAP_CONTENT
@@ -449,6 +453,21 @@ class DrawerView(activity: Activity, private val shell: NativeShell) : FrameLayo
       })
     }
 
+    // 任务进度：完成的件数 / 总件数。进度条已经画出形状，这个数字给的是准确值，
+    // 两条信息不重复——格数多到看不出差一件时，只有数字说得清。
+    session.tasks?.takeIf { it.total > 0 }?.let { tasks ->
+      val count = Theme.text(
+        context,
+        10.5f,
+        if (tasks.completed > 0) SegmentBar.DONE_COLOR else p.faint,
+        Theme.Face.MONO,
+      ).apply {
+        text = "${tasks.completed}/${tasks.total}"
+        includeFontPadding = false
+      }
+      row.addView(count, wrap().apply { rightMargin = dp(8f) })
+    }
+
     // 已进行时间：等宽数字，每行右侧一条直线；由 ticker 每秒刷新文本。
     val clock = Theme.text(context, 10.5f, p.muted, Theme.Face.MONO).apply {
       text = elapsedOf(session, System.currentTimeMillis())
@@ -463,7 +482,44 @@ class DrawerView(activity: Activity, private val shell: NativeShell) : FrameLayo
       shell.closeDrawer()
       shell.openSession(serverId, session.id)
     }
-    return row
+    val tasks = session.tasks
+    if (tasks == null || tasks.total <= 0) return row
+    return withProgress(row, tasks, p)
+  }
+
+  /**
+   * 把标题行和它下面的分格进度条摞成一块。
+   *
+   * 有任务清单的行比别的行高（28dp → 38dp），多出来的是进度条那一层。
+   * 条左边与标题对齐（12 内边距 + 12 图标 + 10 间距 = 34dp），右边与行内边距对齐：
+   * 这样它读起来是标题的下一行，而不是横跨整块牌面的一条装饰线。
+   */
+  private fun withProgress(line: View, tasks: TaskProgress, p: Theme.Palette): View {
+    val col = LinearLayout(context).apply {
+      orientation = LinearLayout.VERTICAL
+      // 进度条那一层也在点击区里：块高了之后，点在条上没反应会很像坏掉。
+      // 动作只有一份，转发给标题行，不复制第二处 openSession。
+      isClickable = true
+      isFocusable = true
+      contentDescription = line.contentDescription
+      setOnClickListener { line.performClick() }
+    }
+    col.addView(line, LinearLayout.LayoutParams(ViewGroup.LayoutParams.MATCH_PARENT, dp(ACTIVE_DP)))
+    val bar = SegmentBar(context).apply {
+      colors(SegmentBar.DONE_COLOR, p.clay, p.lineStrong)
+      setCounts(tasks.total, tasks.completed, tasks.inProgress)
+      // 画出来的进度对读屏没有意义，数字已经在行尾念过一遍了。
+      importantForAccessibility = IMPORTANT_FOR_ACCESSIBILITY_NO
+    }
+    col.addView(
+      bar,
+      LinearLayout.LayoutParams(ViewGroup.LayoutParams.MATCH_PARENT, dp(ACTIVE_BAR_DP)).apply {
+        leftMargin = dp(34f)
+        rightMargin = dp(14f)
+        topMargin = dp(2f)
+      },
+    )
+    return col
   }
 
   /**
@@ -1052,6 +1108,10 @@ class DrawerView(activity: Activity, private val shell: NativeShell) : FrameLayo
     const val WS_ROW_DP = 24f
     const val ROW_DP = 30f
     const val ACTIVE_DP = 28f
+    /** 带任务进度的行高：28dp 标题行 + 10dp 进度条那一层。 */
+    const val ACTIVE_TASK_DP = 38f
+    /** 分格进度条的条高。 */
+    const val ACTIVE_BAR_DP = 3f
     /** 抽屉底栏高度：与 0.3.85 的 `.pd-foot` 40px 对齐。 */
     const val FOOT_DP = 40f
     const val HIT_DP = 38f

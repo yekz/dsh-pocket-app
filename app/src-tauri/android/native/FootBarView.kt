@@ -26,6 +26,8 @@ class FootBarView(activity: Activity, private val shell: NativeShell) : FrameLay
   private val todoLabel: TextView
   private val agentLabel: TextView
   private val divider: View
+  /** 上沿的分格进度条：顶替那条 1dp 分隔线，把「还剩几件」画在最显眼的一条线上。 */
+  private val progress: SegmentBar
 
   /** 横屏时这条栏收成右侧一条竖轨；竖屏是底部一条横栏。 */
   private var landscape = false
@@ -118,6 +120,12 @@ class FootBarView(activity: Activity, private val shell: NativeShell) : FrameLay
 
     divider = View(activity).apply { setBackgroundDrawable(Theme.rounded(p.line)) }
     addView(divider, FrameLayout.LayoutParams(ViewGroup.LayoutParams.MATCH_PARENT, dp(1f), Gravity.TOP))
+    // 有任务清单时这条进度条顶掉上面那条线：两条线叠着会看成一条 4dp 的粗边。
+    progress = SegmentBar(activity).apply { visibility = GONE }
+    addView(
+      progress,
+      FrameLayout.LayoutParams(ViewGroup.LayoutParams.MATCH_PARENT, dp(PROGRESS_DP), Gravity.TOP),
+    )
 
     // 底栏高度 = 40dp + 手势条高度。安全区在这里是「整段吃进去」而不是像顶栏那样
     // 减掉一截：手势条压着的地方不能放可点的键。
@@ -237,6 +245,17 @@ class FootBarView(activity: Activity, private val shell: NativeShell) : FrameLay
       if (count.total <= 0) "" else if (count.running > 0) "子代理 ${count.running}/${count.total}" else "子代理 ${count.total}"
     } ?: ""
 
+    val total = todo?.total ?: 0
+    if (total > 0) {
+      progress.colors(SegmentBar.DONE_COLOR, p.clay, p.lineStrong)
+      progress.setCounts(total, todo?.completed ?: 0, todo?.inProgress ?: 0)
+      progress.visibility = VISIBLE
+      divider.visibility = GONE
+    } else {
+      progress.visibility = GONE
+      divider.visibility = VISIBLE
+    }
+
     todoLabel.text = todoText
     agentLabel.text = agentText
     todoLabel.visibility = if (todoText.isEmpty()) GONE else VISIBLE
@@ -338,6 +357,8 @@ class FootBarView(activity: Activity, private val shell: NativeShell) : FrameLay
     private const val PAD_H_DP = 8f
     private const val GAP_LEFT_DP = 6f
     private const val CAPSULE_GAP_DP = 9f
+    /** 上沿进度条的条高：比 1dp 分隔线厚一点才看得见格子，又不至于占掉底栏的高度。 */
+    private const val PROGRESS_DP = 3f
   }
 }
 
