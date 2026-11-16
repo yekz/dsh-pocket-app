@@ -55,6 +55,8 @@ class DrawerView(activity: Activity, private val shell: NativeShell) : FrameLayo
    */
   private val activeBox = LinearLayout(activity)
   private val activeList = LinearLayout(activity)
+  /** 进行中列的外壳：条目多到吃紧时它自己滚，不把下面的会话列表压没。 */
+  private val activeScroll = ScrollView(activity)
   private var version: TextView? = null
 
   /** 「进行中」行右侧的已进行时间：每秒重写一次文本，不重画整棵树。 */
@@ -153,20 +155,34 @@ class DrawerView(activity: Activity, private val shell: NativeShell) : FrameLayo
     )
 
     // 「进行中」区固定在滚动区之下、版本行之上：不随列表滚走，
-    // 正在跑的东西始终在视野里。它自己最多占三行，多了给个「还有 N 条」。
+    // 正在跑的东西始终在视野里。有几件列几件，不截断。
     activeBox.orientation = LinearLayout.VERTICAL
-    // 进行中区上下各留 3dp：三行钉在列表底与底栏线之间，贴太死读起来像被挤扁。
-    activeBox.setPadding(0, dp(3f), 0, dp(3f))
+    // 这一区是「要你处理」的唯一入口，描一圈主题色把它从列表里拎出来。
+    // 描边与淡底都不占内容尺寸，行还是那些行，只是外面多了一层。
+    activeBox.background = Theme.rounded(p.clayWash, dp(ACTIVE_RADIUS_DP).toFloat(), p.clay, dp(1f).toFloat())
+    // 上下各留 10dp：几行钉在列表底与底栏线之间，贴太死读起来像被挤扁。
+    // 松紧要给在容器上，不给行高：行高和列表一致，整列节奏才对得上。
+    activeBox.setPadding(0, dp(ACTIVE_GAP_DP), 0, dp(ACTIVE_GAP_DP))
     activeBox.visibility = View.GONE
-    // 顶上那条线把「进行中」和下面的会话列表分开。它挂在 activeBox 里面，
-    // 所以整块隐藏时线也一起消失，不会留下一条悬空的横线。
-    activeBox.addView(separator(p.line), LinearLayout.LayoutParams(ViewGroup.LayoutParams.MATCH_PARENT, dp(1f)))
-    // 不写「进行中」三个字：这一区靠那条线、靠呼吸点、靠它在滚动区之外的固定位置
+    // 不写「进行中」三个字：这一区靠描边、靠呼吸点、靠它在滚动区之外的固定位置
     // 已经能认出来，再加一行标题就是把本来就不宽的地方又切一刀。
     activeList.orientation = LinearLayout.VERTICAL
-    activeBox.addView(activeList, LinearLayout.LayoutParams(ViewGroup.LayoutParams.MATCH_PARENT, ViewGroup.LayoutParams.WRAP_CONTENT))
+    activeScroll.isVerticalScrollBarEnabled = false
+    activeScroll.addView(
+      activeList,
+      FrameLayout.LayoutParams(ViewGroup.LayoutParams.MATCH_PARENT, ViewGroup.LayoutParams.WRAP_CONTENT),
+    )
+    activeBox.addView(activeScroll, LinearLayout.LayoutParams(ViewGroup.LayoutParams.MATCH_PARENT, ViewGroup.LayoutParams.WRAP_CONTENT))
     root.addView(scroll, LinearLayout.LayoutParams(ViewGroup.LayoutParams.MATCH_PARENT, 0, 1f))
-    root.addView(activeBox, LinearLayout.LayoutParams(ViewGroup.LayoutParams.MATCH_PARENT, ViewGroup.LayoutParams.WRAP_CONTENT))
+    root.addView(
+      activeBox,
+      LinearLayout.LayoutParams(ViewGroup.LayoutParams.MATCH_PARENT, ViewGroup.LayoutParams.WRAP_CONTENT).apply {
+        leftMargin = dp(ACTIVE_INSET_DP)
+        rightMargin = dp(ACTIVE_INSET_DP)
+        topMargin = dp(6f)
+        bottomMargin = dp(4f)
+      },
+    )
     root.addView(separator(p.line), LinearLayout.LayoutParams(ViewGroup.LayoutParams.MATCH_PARENT, dp(1f)))
     root.addView(foot, LinearLayout.LayoutParams(ViewGroup.LayoutParams.MATCH_PARENT, dp(FOOT_DP)))
 
@@ -337,7 +353,7 @@ class DrawerView(activity: Activity, private val shell: NativeShell) : FrameLayo
    * 画「进行中」那一列：所有 running 的会话，跨机器、跨工作区。
    *
    * 上限三条：再多就把抽屉顶掉一半，而用户要的是「一眼看到还在跑」，不是列全。
-   * 超出的写一行「还有 N 条正在跑」，点它跳回列表（列表本来就有全部）。
+   * 有几件列几件；行数多到吃紧时这一列自己滚，不挤列表。
    * 点条目仍然是 [openSession] 那条路，和列表里的行没有分叉。
    */
   private fun renderActive(snapshot: SessionSnapshot, p: Theme.Palette) {
@@ -359,19 +375,16 @@ class DrawerView(activity: Activity, private val shell: NativeShell) : FrameLayo
       return
     }
     activeBox.visibility = View.VISIBLE
-    listed.take(ACTIVE_MAX).forEach { (serverId, platform, session) ->
+    // 全部列出来，不截断：截到三条时剩下的只能靠「还有 N 条」猜，猜不到是哪件。
+    listed.forEach { (serverId, platform, session) ->
       activeList.addView(activeRow(serverId, platform, session, p), match().apply { height = dp(ACTIVE_DP) })
     }
-    val rest = listed.size - ACTIVE_MAX
-    if (rest > 0) {
-      activeList.addView(
-        Theme.text(context, 11f, p.faint, Theme.Face.MONO).apply {
-          text = "还有 $rest 条待处理"
-          setPadding(dp(34f), dp(5f), dp(14f), dp(6f))
-        },
-        match(),
-      )
-    }
+    // 条目多到吃掉列表时，这一列自己滚；否则按内容撑高。
+    val rowsPx = listed.size * dp(ACTIVE_DP)
+    val capPx = (resources.displayMetrics.heightPixels * ACTIVE_CAP_RATIO).toInt()
+    (activeScroll.layoutParams as LinearLayout.LayoutParams).height =
+      if (rowsPx > capPx) capPx else ViewGroup.LayoutParams.WRAP_CONTENT
+    activeScroll.requestLayout()
     // 有时间可显示才起表：全是没有起点的会话（比如只跑了没提过问）就别每秒钟空转一次。
     if (activeTicks.isNotEmpty()) postDelayed(ticker, TICK_MS)
   }
@@ -1036,7 +1049,7 @@ class DrawerView(activity: Activity, private val shell: NativeShell) : FrameLayo
     const val HEAD_DP = 30f
     const val WS_ROW_DP = 24f
     const val ROW_DP = 30f
-    const val ACTIVE_DP = 32f
+    const val ACTIVE_DP = 28f
     /** 抽屉底栏高度：与 0.3.85 的 `.pd-foot` 40px 对齐。 */
     const val FOOT_DP = 40f
     const val HIT_DP = 38f
@@ -1052,8 +1065,12 @@ class DrawerView(activity: Activity, private val shell: NativeShell) : FrameLayo
     const val CLOSE_PX = 0.5f
     /** 「进行中」右侧的计时器刷新间隔：秒级足够，再密就白烧电。 */
     const val TICK_MS = 1000L
-
-    /** 「进行中」那一列最多列几条：再多就把抽屉顶掉一半。 */
-    const val ACTIVE_MAX = 3
+    /** 「进行中」区的上下留白：松紧要给在容器上，不给行高。 */
+    const val ACTIVE_GAP_DP = 10f
+    /** 主题色描边的圆角与左右内缩：描边贴着抽屉边会显得脏，内缩一点才像一块牌。 */
+    const val ACTIVE_RADIUS_DP = 10f
+    const val ACTIVE_INSET_DP = 10f
+    /** 这一列最多占屏高的多少：再多就自己滚，别把下面的会话列表挤没。 */
+    const val ACTIVE_CAP_RATIO = 0.45f
   }
 }

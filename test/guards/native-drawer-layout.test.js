@@ -58,6 +58,24 @@ test('行高由常量定死，内容撑不动行', () => {
   );
 });
 
+test('进行中区不截断，松紧给在容器上', () => {
+  const drawer = read(`${NATIVE_DIR}/DrawerView.kt`);
+  assert.ok(!drawer.includes('ACTIVE_MAX'), '不按条数截断：有几件列几件');
+  assert.ok(
+    !drawer.includes('条待处理'),
+    '不再显示「还有 N 条待处理」：条目全部列出来',
+  );
+  assert.ok(drawer.includes('const val ACTIVE_DP = 28f'), '进行中行高与列表一致 28dp');
+  assert.ok(
+    drawer.includes('dp(ACTIVE_GAP_DP), 0, dp(ACTIVE_GAP_DP)'),
+    '上下留白给在 activeBox 的 padding 上，不靠加行高',
+  );
+  assert.ok(
+    drawer.includes('Theme.rounded(p.clayWash, dp(ACTIVE_RADIUS_DP), p.clay, dp(1f))'),
+    '进行中区用主题色描一圈，才算从列表里拎出来',
+  );
+});
+
 test('模型名去掉版本 v 与连接符，右缘整块对齐', () => {
   const drawer = read(`${NATIVE_DIR}/DrawerView.kt`);
   assert.ok(drawer.includes('private fun tidyModel'), '模型名要有统一改写函数');
