@@ -218,3 +218,34 @@ test('limit 为 JSON null 时不把字面量 null 画到屏幕上', () => {
   assert.ok(view.includes('if (v == "null"'), 'optString 遇到 JSON null 会返回字符串 null');
   assert.ok(view.includes('val limit = str(a, "limit")'), 'limit 必须走归一化读取');
 });
+
+test('右面板打开要通知页面：积分只由页面推给壳，不通知就是空面板', () => {
+  const shell = read(`${NATIVE_DIR}/NativeShell.kt`);
+  const facade = read('app/src-tauri/src/lib.rs');
+  // 现象：App 级手势接管后右抽屉拉得开，里面空白、也不能滚。积分快照只由页面
+  // renderCredits() 经 rightSet() 推过来，而页面并不知道原生把它拉开了。
+  assert.ok(
+    shell.includes('window.__pocketRightDrawer.sync(true)'),
+    'openRightDrawer 要回调页面，否则 rOpen 一直是 false、定时器也不起',
+  );
+  assert.ok(
+    shell.includes('window.__pocketDrawer.sync(true)') &&
+      shell.includes('window.__pocketDrawer.sync(false)'),
+    '左抽屉同理：页面布尔要跟着原生开关走',
+  );
+  assert.ok(
+    facade.includes('renderCredits();') && facade.includes('rTimer = setInterval'),
+    'sync(true) 要补一帧并起表，不然面板要等 2 秒才有内容',
+  );
+});
+
+test('右侧栏四角是直角', () => {
+  const view = read(`${NATIVE_DIR}/RightDrawerView.kt`);
+  const facade = read('app/src-tauri/src/lib.rs');
+  assert.ok(!view.includes('leftRounded'), '原生面板不再画圆角');
+  assert.ok(!view.includes('setCornerRadii'), '连圆角数组也不留');
+  assert.ok(
+    !facade.includes('border-left:1px solid var(--bar-line);border-radius'),
+    '网页版那份同理：面板是整块画布，圆角会在屏幕边缘切出缝',
+  );
+});

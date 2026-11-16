@@ -5081,7 +5081,7 @@ html{--pd-rw:min(80vw,320px)}
    MainActivity.applyBarsPadding 让出了系统栏（topMargin / bottomMargin），
    视口顶端就在状态栏下沿。再叠一次 inset 或 env(safe-area-inset-*) 都是重复计算，
    真机上表现为面板顶上平白空出一大块（用户截图里那块 200 多 px 的空白）。 */
-#__pocket_credits{position:fixed;top:0;right:0;bottom:0;z-index:2147483647;width:var(--pd-rw);display:flex;flex-direction:column;box-sizing:border-box;background:var(--bar-solid);border-left:1px solid var(--bar-line);border-radius:20px 0 0 20px;overflow:hidden;color:var(--bar-ink);transform:translateX(100%);transition:transform .2s ease;padding:0;font:13px/1.5 -apple-system,BlinkMacSystemFont,"Segoe UI",system-ui,sans-serif}
+#__pocket_credits{position:fixed;top:0;right:0;bottom:0;z-index:2147483647;width:var(--pd-rw);display:flex;flex-direction:column;box-sizing:border-box;background:var(--bar-solid);border-left:1px solid var(--bar-line);overflow:hidden;color:var(--bar-ink);transform:translateX(100%);transition:transform .2s ease;padding:0;font:13px/1.5 -apple-system,BlinkMacSystemFont,"Segoe UI",system-ui,sans-serif}
 #__pocket_credits.open{transform:none}
 /* ---------- 推送：正文整体让开一栏，与左侧抽屉同一套 ---------- */
 /* 位移量只定义一次。跟手拖动时 JS 改同一个变量，松手撤掉内联值就回到终态。
@@ -5910,6 +5910,9 @@ const REMOTE_FACADE_JS: &str = r#"
   window.__pocketDrawer = {
     open: openDrawer,
     close: closeDrawer,
+    // 原生自己开关时（底栏 ☰、左缘接管条、返回键、App 级手势）回调这个：
+    // 不同步的话页面还当它关着，下一手会去拉另一块板。
+    sync: function (open) { isOpen = !!open; shownLeft = isOpen ? panelWidth() : 0; },
     state: function () { return { open: isOpen, edge: EDGE_PX, ratio: PANEL_SETTLE_RATIO, touched: !!drag }; }
   };
 
@@ -6236,7 +6239,17 @@ const REMOTE_FACADE_JS: &str = r#"
     // 之后再想拉开会因为 rOpen 为真直接 return，看起来就是「点了没反应」。
     sync: function (open) {
       rOpen = !!open;
-      if (!rOpen && rTimer) { clearInterval(rTimer); rTimer = 0; }
+      if (!rOpen) {
+        if (rTimer) { clearInterval(rTimer); rTimer = 0; }
+        return;
+      }
+      // App 级手势、返回键、面板上的 × 都直接开关原生面板，页面并不知道。
+      // 这里补一帧并起表：不补的话面板拉得开、里面永远是空的（积分只由页面推给壳）。
+      rSig = '';
+      renderCredits();
+      if (!rTimer) {
+        rTimer = setInterval(function () { if (rOpen) renderCredits(); }, RD_CREDITS_MS);
+      }
     },
     state: function () { return { open: rOpen, ratio: PANEL_SETTLE_RATIO, sig: rSig, touched: !!drag }; }
   };
@@ -7847,16 +7860,16 @@ mod tests {
         );
     }
 
-    /// 右侧栏（积分面板）：贴右缘全高铺开，圆左上 / 左下两个角，关着时停在屏幕外。
+    /// 右侧栏（积分面板）：贴右缘全高铺开，四角都是直角，关着时停在屏幕外。
     #[test]
-    fn facade_right_drawer_rounds_its_left_corners() {
+    fn facade_right_drawer_keeps_square_corners() {
         assert!(
             REMOTE_FACADE_CSS.contains("#__pocket_credits{"),
             "右侧栏要有自己的面板规则"
         );
         assert!(
-            REMOTE_FACADE_CSS.contains("border-radius:20px 0 0 20px"),
-            "右侧栏贴屏幕右缘，圆的是左上 / 左下两个角"
+            !REMOTE_FACADE_CSS.contains("border-radius:20px 0 0 20px"),
+            "右侧栏不圆角：面板是整块画布，圆角会在屏幕上切出缝"
         );
         assert!(
             REMOTE_FACADE_CSS.contains("transform:translateX(100%)"),

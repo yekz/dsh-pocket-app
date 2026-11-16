@@ -48,7 +48,8 @@ class RightDrawerView(context: Context, private val shell: NativeShell) : FrameL
   init {
     // 面板铺满全高，会盖到顶底栏那两行，也就会压到状态栏下面；让系统栏的 inset 变成内边距。
     fitsSystemWindows = true
-    setBackgroundDrawable(leftRounded(p.surface, Theme.dp(context, 20f).toFloat()))
+    // 四角直角：面板是整块画布的一部分，圆角只会在屏幕边缘切出一条缝。
+    setBackgroundDrawable(Theme.rounded(p.surface))
 
     addView(
       View(context).apply { setBackgroundColor(p.line) },
@@ -85,14 +86,6 @@ class RightDrawerView(context: Context, private val shell: NativeShell) : FrameL
     column.addView(head, LinearLayout.LayoutParams(LayoutParams.MATCH_PARENT, LayoutParams.WRAP_CONTENT))
 
     column.addView(scroll, LinearLayout.LayoutParams(LayoutParams.MATCH_PARENT, 0, 1f))
-  }
-
-  /** 只圆左边两个角：面板贴屏幕右缘，右边圆了反而在屏幕边缘切出一条缝。 */
-  private fun leftRounded(fill: Int, radius: Float): GradientDrawable = GradientDrawable().apply {
-    shape = GradientDrawable.RECTANGLE
-    setColor(fill)
-    // 顺序是「左上 x, 左上 y, 右上 x, 右上 y, 右下 x, 右下 y, 左下 x, 左下 y」。
-    setCornerRadii(floatArrayOf(radius, radius, 0f, 0f, 0f, 0f, radius, radius))
   }
 
   /** 千分位；没有数值写破折号，不写 0——0 是「真的没积分」。 */

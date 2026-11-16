@@ -1071,6 +1071,8 @@ class NativeShell(
     panel.resumeTicker()
     panel.render(snapshot)
     refreshSessions()
+    // 同右侧：底栏 ☰、左缘接管条、返回键都从这里开，页面布尔得跟着走。
+    evalScript("try{window.__pocketDrawer&&window.__pocketDrawer.sync(true)}catch(e){}")
   }
 
   /**
@@ -1241,6 +1243,7 @@ class NativeShell(
       if (!drawerOpen) panel.visibility = View.GONE
     }.start()
     pushDrawer(0f, ANIM_MS)
+    evalScript("try{window.__pocketDrawer&&window.__pocketDrawer.sync(false)}catch(e){}")
   }
 
   fun isDrawerOpen(): Boolean = drawerOpen
@@ -1283,6 +1286,9 @@ class NativeShell(
     panel.visibility = View.VISIBLE
     panel.animate().translationX(0f).setDuration(ANIM_MS).start()
     pushRight(Theme.drawerWidth(activity).toFloat(), ANIM_MS)
+    // 打开也要通知页面：App 级手势、网页版以外的一切开合都从这边发起，而积分快照
+    // 只由页面推过来（renderCredits → rightSet）。不通知就一直是一块空面板。
+    evalScript("try{window.__pocketRightDrawer&&window.__pocketRightDrawer.sync(true)}catch(e){}")
   }
 
   fun closeRightDrawer() {
