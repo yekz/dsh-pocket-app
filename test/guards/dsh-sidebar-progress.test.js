@@ -1,5 +1,6 @@
 // 守卫：侧栏行内「任务进度 + 子代理树」的取数与简化逻辑
 // 被测对象是 backup/dsh-core/repack/sidebar-progress.js —— 它同时被注入 DSH 的 client bundle。
+// 口径：每一行都展开，没有任务与子代理就计数显 0。
 import test from 'node:test';
 import assert from 'node:assert/strict';
 
@@ -21,17 +22,37 @@ function listOf(sessions) {
   return { projectionsBySession, byId };
 }
 
-test('任务进度只统计未删除的任务，分成完成与进行中', () => {
+test('待办清单优先作为任务来源，完成与进行中分别计数', () => {
   const list = listOf({
     s1: {
       values: {
+        todos: [
+          { content: '定位侧栏源码', status: 'completed' },
+          { content: '写补丁', status: 'in_progress' },
+          { content: '重打包验证', status: 'pending' },
+        ],
+      },
+    },
+  });
+
+  const progress = dspProgressOf({ id: 's1' }, list, new Map(), () => undefined);
+
+  assert.equal(progress.total, 3, '总格数等于待办条数');
+  assert.equal(progress.done, 1, '完成格数等于 completed 待办数');
+  assert.equal(progress.active, 1, '进行中格数等于 in_progress 待办数');
+});
+
+test('没有待办才退回团队任务，两者不重复计数', () => {
+  const list = listOf({
+    s1: {
+      values: {
+        todos: [],
         agentTeam: {
           enabled: true,
           tasks: [
             { id: 't1', status: 'completed' },
             { id: 't2', status: 'in_progress' },
-            { id: 't3', status: 'pending' },
-            { id: 't4', status: 'deleted' },
+            { id: 't3', status: 'deleted' },
           ],
         },
       },
@@ -40,7 +61,7 @@ test('任务进度只统计未删除的任务，分成完成与进行中', () =>
 
   const progress = dspProgressOf({ id: 's1' }, list, new Map(), () => undefined);
 
-  assert.equal(progress.total, 3, '删除的任务不计入总格数');
+  assert.equal(progress.total, 2, '退回团队任务时删除的任务不计入总格数');
   assert.equal(progress.done, 1, '完成格数等于 completed 任务数');
   assert.equal(progress.active, 1, '进行中格数等于 in_progress 任务数');
 });
@@ -74,7 +95,32 @@ test('external 模式的子代理不进树也不计入分母', () => {
 
   const progress = dspProgressOf({ id: 's1' }, list, new Map(), () => undefined);
 
-  assert.equal(progress, undefined, '没有任务、没有在跑子代理、没有提问时整行保持原样');
+  assert.equal(progress.subTotal, 0, 'external 子代理不进分母');
+  assert.equal(progress.subs.length, 0, 'external 子代理不上树');
+});
+
+test('在跑但没有任务的会话也展开，计数显 0', () => {
+  const list = listOf({
+    s1: { values: {}, summary: { id: 's1', running: true } },
+  });
+
+  const progress = dspProgressOf({ id: 's1', running: true }, list, new Map(), () => undefined);
+
+  assert.equal(progress.running, true, '运行态从状态表或摘要带到行上');
+  assert.equal(progress.total, 0, '没有任务时总数显 0');
+  assert.equal(progress.hasWork, false, '没有任务也没有在跑子代理时 hasWork 为 false');
+});
+
+test('空闲会话同样展开，任务与子代理计数都显 0', () => {
+  const list = listOf({
+    s1: { values: {}, summary: { id: 's1', running: false } },
+  });
+
+  const progress = dspProgressOf({ id: 's1' }, list, new Map(), () => undefined);
+
+  assert.equal(progress.total, 0, '空闲行任务总数 0');
+  assert.equal(progress.subTotal, 0, '空闲行子代理分母 0');
+  assert.equal(progress.subs.length, 0, '空闲行没有树节点');
 });
 
 test('等你回答的会话即使没有任务也要展开', () => {
@@ -86,11 +132,10 @@ test('等你回答的会话即使没有任务也要展开', () => {
   assert.equal(progress.ask, true, '挂起提问要让这一行浮出来');
 });
 
-test('在跑会话带出当前模型，优先 next 再退 lastUsed', () => {
+test('会话带出当前模型，优先 next 再退 lastUsed', () => {
   const list = listOf({
     s1: {
       values: {
-        agentTeam: { enabled: true, tasks: [{ id: 't1', status: 'completed' }] },
         modelSelection: { next: null, lastUsed: { provider: 'workbuddy', model: 'hy4flash-free' } },
       },
       summary: { id: 's1' },
@@ -117,4 +162,9 @@ test('时长文案分秒与分:秒两档', () => {
 test('已进行时长以当前时刻减去起点，起点缺失时不显示', () => {
   assert.equal(dspElapsedMs({ since: 1000 }, 5000), 4000);
   assert.equal(dspElapsedMs({}, 5000), -1);
+});
+
+test('投影读不到时返回 undefined，行退回原样', () => {
+  assert.equal(dspProgressOf({ id: 's1' }, undefined, new Map(), () => undefined), undefined);
+  assert.equal(dspProgressOf({ id: 's1' }, { projectionsBySession: {}, byId: {} }, new Map(), () => undefined), undefined);
 });

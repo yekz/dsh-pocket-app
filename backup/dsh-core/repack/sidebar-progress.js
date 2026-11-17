@@ -44,11 +44,12 @@ export function dspElapsedMs(sub, now) {
 
 /**
  * 从会话列表快照算出这一行要展示的进度。
- * @param summary 会话摘要（含 id）
+ * 每一行都展开，没有任务与子代理时计数为 0。
+ * 任务首选待办清单（todos 投影，todo_write 写的），没有待办才退回团队任务。
+ * @param summary 会话摘要（含 id、可选 running）
  * @param list 列表快照（projectionsBySession / byId）
  * @param statuses 会话状态 Map
  * @param resolvePending 判定「等你回答」的回调，传入 pendingInteraction.kind，返回可见类型或 undefined
- * @returns 无内容时返回 undefined，让行保持原样
  */
 export function dspProgressOf(summary, list, statuses, resolvePending) {
   try {
@@ -57,22 +58,33 @@ export function dspProgressOf(summary, list, statuses, resolvePending) {
     if (bag === undefined || bag.values === undefined) return undefined;
     const values = bag.values;
     const status = statuses === undefined ? undefined : statuses.get(summary.id);
+    const running =
+      status !== undefined && status.running !== undefined ? status.running === true : summary.running === true;
     const ask =
       status !== undefined &&
       status.pendingInteraction !== undefined &&
       typeof resolvePending === 'function' &&
       resolvePending(status.pendingInteraction.kind) !== undefined;
 
-    const taskList =
-      values.agentTeam !== undefined && Array.isArray(values.agentTeam.tasks) ? values.agentTeam.tasks : [];
     let total = 0;
     let done = 0;
     let active = 0;
-    for (const task of taskList) {
-      if (task.status === 'deleted') continue;
-      total += 1;
-      if (task.status === 'completed') done += 1;
-      else if (task.status === 'in_progress') active += 1;
+    const todos = Array.isArray(values.todos) ? values.todos : [];
+    if (todos.length > 0) {
+      total = todos.length;
+      for (const todo of todos) {
+        if (todo.status === 'completed') done += 1;
+        else if (todo.status === 'in_progress') active += 1;
+      }
+    } else {
+      const taskList =
+        values.agentTeam !== undefined && Array.isArray(values.agentTeam.tasks) ? values.agentTeam.tasks : [];
+      for (const task of taskList) {
+        if (task.status === 'deleted') continue;
+        total += 1;
+        if (task.status === 'completed') done += 1;
+        else if (task.status === 'in_progress') active += 1;
+      }
     }
 
     const catalog = Array.isArray(values.subagentCatalog) ? values.subagentCatalog : [];
@@ -81,7 +93,7 @@ export function dspProgressOf(summary, list, statuses, resolvePending) {
     for (const entry of catalog) {
       if (entry.mode === 'external') continue;
       subTotal += 1;
-      const child = list.byId[entry.id];
+      const child = list.byId === undefined ? undefined : list.byId[entry.id];
       const childStatus = statuses === undefined ? undefined : statuses.get(entry.id);
       const runningFlag =
         childStatus !== undefined && childStatus.running !== undefined
@@ -90,7 +102,12 @@ export function dspProgressOf(summary, list, statuses, resolvePending) {
       if (!runningFlag) continue;
       const timing =
         child !== undefined && child.projectionValues !== undefined ? child.projectionValues.subagentTiming : undefined;
-      const since = timing !== undefined && timing.active !== undefined ? timing.active.since : child !== undefined ? child.createdAt : undefined;
+      const since =
+        timing !== undefined && timing.active !== undefined
+          ? timing.active.since
+          : child !== undefined
+            ? child.createdAt
+            : undefined;
       subs.push({
         id: entry.id,
         name: entry.name !== undefined ? entry.name : entry.label !== undefined ? entry.label : entry.id,
@@ -100,11 +117,8 @@ export function dspProgressOf(summary, list, statuses, resolvePending) {
       });
     }
 
-    const hasWork = total > 0 || subs.length > 0;
-    if (!hasWork && !ask) return undefined;
-
     let modelInfo;
-    if (hasWork && values.modelSelection !== undefined) {
+    if (values.modelSelection !== undefined) {
       const next = values.modelSelection.next;
       const selection = next !== undefined && next !== null ? next : values.modelSelection.lastUsed;
       if (selection !== undefined && selection !== null) {
@@ -112,7 +126,7 @@ export function dspProgressOf(summary, list, statuses, resolvePending) {
       }
     }
 
-    return { total, done, active, subTotal, subs, model: modelInfo, ask };
+    return { total, done, active, subTotal, subs, model: modelInfo, ask, running, hasWork: total > 0 || subs.length > 0 };
   } catch {
     return undefined;
   }
