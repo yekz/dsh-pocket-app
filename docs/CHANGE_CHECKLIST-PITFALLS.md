@@ -307,13 +307,14 @@
 - **判据**：设备 CDP 里 `String(window.__dshPocketOpenSession).length` 是旧值（298）且调用抛 inject 错误；页面 URL 上没有 `dsh-pocket-pending`；`[data-conversation-session]` 为空。
 - **姿势**：① 壳侧不要依赖钩子的返回值——切成功**只认屏幕上的 `[data-conversation-session]`**，钩子只负责触发并吞掉自己的异常；② 6 秒仍没切过去就写 `localStorage['dsh.sessions.current']` + 摘掉 `dsh-pocket-pending` + `location.reload()` 兜底（走宿主自己的「恢复上次会话」路径，不碰内部服务），用 `sessionStorage['__pocketSessionReloadedFor']` 防重复重载；③ 客户端钩子里用 `ctx.inject(['uiWorkspace'], scoped => …)` 可选注入，拿不到就退回 DOM 点 `[data-session-id]`，**不要**把 `uiWorkspace` 加进 `inject` 数组——宿主没有该服务时整块插件会装不上；④ 宿主 rev 缓存不可控时，壳的注入脚本才是唯一可控面。
 
-### 5.19 横屏想让 DSH 视口窄一条：动态改 meta viewport 不生效，必须物理收窄 WebView
+### 5.19 横屏：抽屉一参与视口宽度，页面就重排成白洞；抽屉要覆盖在正文上
 
 - **现象 A（0.3.104 前）**：横屏写 `width=1280` + 算出来的 `initial-scale` 指望缩放把 1280 CSS 塞进可用宽度，结果左侧黑带、抽屉打开时正文整块被推出屏幕、切回竖屏留一条被裁的侧栏残片。
-- **现象 B（0.3.114，真机复现）**：改成把可用宽度拼进 `meta[viewport]` 的 `width` 后，878 CSS 宽的横屏设备抽屉一开，抽屉与正文之间露出一条约 320 CSS 宽的**纯白带**（抽屉关着没有）；640 CSS 宽设备因 `coerceAtLeast(320f)` 兜底恰好互补，掩盖了问题。
-- **根因**：Android WebView 对**页面加载后动态改出来的 `<meta viewport>` 一律不重新应用** —— `initial-scale` 不算，`width` 也不算。现象 A 里页面仍按 1280 CSS 全宽排版；现象 B 里页面仍按整屏 CSS 宽排版，壳又用 `translationX` 把 WebView 右推抽屉宽 —— 「视口扣宽度 + 整体平移」双让位，中间就露白。另外页面注入脚本 `syncLand` 监听 `resize`，物理窄化一触发就把 meta 抢回 `width=1280`，与壳互相打架。
-- **判据**：横屏真机/模拟器（MuMu density 700 → 3840/4.375 = 878 CSS）抽屉开：抽屉约占 36%、其后**无白带**、正文直接铺到竖轨左侧；白带 lum≈255、带内最暗点仍 >247（纯空白）。`innerWidth` 应等于 WebView 的物理宽折算的 CSS 宽（已扣竖轨与抽屉）。640 CSS 宽**不足以复现**，须用 ~878 CSS 宽设备。
-- **姿势**：① 让视口**物理**变窄——横屏把 WebView 的 `layoutParams.width` 写成「父宽 − max(竖轨, 右抽屉) − 左抽屉」（`NativeShell.applyLandscapeFrame` 经 `setMargin` 落宽），再 `translationX` 右移左抽屉宽；宿主每轮布局的重置由 `attachWebView` 里既有的 `addOnLayoutChangeListener` 重放 `applyRailSpace→applyShift` 兜住；② meta 横竖屏都只写 `width=device-width, initial-scale=1`，不再拼任何数字宽度；③ 壳在页面里立 `window.__pocketNativeViewport=1`、`documentElement[data-pocket-native=1]`，注入脚本 `syncLand` 据此跳过 meta 抢写、CSS 的 `width:calc(100vw - var(--bar-rail))` 双扣规则据此豁免（物理窄后 100vw 已是可用宽度，再扣 56px 会在右侧留缝）；④ 不调页面闭包里的 `syncLand()`（远程页上全局取不到，原地切会话 / 导航赶在文档就绪前都会等空）；⑤ 防重复注入的短路（`lastViewportKey`）要跟 URL 绑定，否则本地页 → 远程页导航之后新文档永远等不到注入；⑥ 切换视口形态时清一次 `window.scrollX`，否则上一份视口的横向滚动位置会被浏览器保留，切回来只看得到页面中间一段。
+- **现象 B（0.3.114）**：把可用宽度拼进 `meta[viewport]` 的 `width` 后，878 CSS 宽的横屏设备抽屉一开，抽屉与正文之间露出一条约 320 CSS 宽的**纯白带**（抽屉关着没有）；640 CSS 宽设备因 `coerceAtLeast(320f)` 兜底恰好互补，掩盖了问题。
+- **现象 C（0.3.117，真机 m02204）**：改成物理收窄 WebView 宽度后，横屏左侧出现约 30–40% 宽的**纯白空洞**，正文被挤成右侧窄列，抽屉展开时同样留浅色空带；比 0.3.114 更坏。
+- **根因**：三条叠在一起。① Android WebView 对**页面加载后动态改出来的 `<meta viewport>` 一律不重新应用**（`initial-scale` 与 `width` 都不算），所以靠 meta 缩视口无效；② **抽屉一参与视口宽度，DSH 页面就得重排**，而布局模式只按方向判（`syncLand` 里 `matchMedia('(orientation: landscape)')` → `?dsh-layout=desktop`），窄视口里的电脑版布局把正文推到右侧、左边留白；③ 页面注入脚本 `syncLand` 监听 `resize`，视口一变就把 meta 抢回 `width=1280`，与壳互相打架。
+- **判据**：横屏模拟器（MuMu `wm density 450` → 853 CSS，或 526 → 730 CSS）打开抽屉：抽屉覆盖在正文之上（0–约 1200px 奶油色 236），其后整屏被压暗到约 142（`#66000000` 叠在 236 上 = 236×0.6），纯白段点数 **0**；关掉抽屉后正文铺满全宽、无空带。`logcat` 里 `rail: setMargin 请求 left=0 right=90 width=3750`（density 450；right 只等于竖轨 32dp，不含抽屉）。
+- **姿势**：① 横屏抽屉走**覆盖式**——抽屉是浮层，背景压一层 `#66000000` scrim，正文**不缩宽、不平移**（`NativeShell.applyShift` 横屏分支只做 `setMargin(0, railPx(), 0L)`）；视口宽度只让竖轨，抽屉开合不改变布局宽度，页面因此不重排；② `setMargin` 写的是 `layoutParams.width`；宿主每轮布局的重置由 `attachWebView` 里既有的 `addOnLayoutChangeListener` 重放 `applyRailSpace→applyShift` 兜住；③ meta 横竖屏都只写 `width=device-width, initial-scale=1`，不拼任何数字宽度；④ 壳在页面里立 `window.__pocketNativeViewport=1`、`documentElement[data-pocket-native=1]`，注入脚本 `syncLand` 据此跳过 meta 抢写、CSS 的 `width:calc(100vw - var(--bar-rail))` 双扣规则据此豁免；⑤ 不调页面闭包里的 `syncLand()`（远程页上全局取不到，原地切会话 / 导航赶在文档就绪前都会等空）；⑥ 防重复注入的短路（`lastViewportKey`）要跟 URL 绑定，否则本地页 → 远程页导航之后新文档永远等不到注入；⑦ 切换视口形态时清一次 `window.scrollX`，否则上一份视口的横向滚动位置会被浏览器保留，切回来只看得到页面中间一段。
 
 ### 5.20 发布脚本把上一版安装包当成新版传上去
 
@@ -361,6 +362,18 @@
 **姿势**：① 判定与跟手放到 `MainActivity.dispatchTouchEvent`，用 `rawX`（屏幕绝对坐标）算位移，`ACTION_DOWN` 先透传、判成横向才接管并给 WebView 补 `ACTION_CANCEL`；② 出哪块板由「已露出的像素量」定，不用布尔推；③ 页面侧在有原生接管时（`NATIVE_PANELS`）把那套监听整体关掉，只留「这一指落在横向可滚元素里」的上报，且必须在 `ACTION_DOWN` 同步报——晚一帧壳已经吃掉了；④ 落在已开面板自身、多指、可横滚元素这三种不接管，否则面板里滚不动、缩放打架、表格拖不动。
 
 **复发（0.3.109 之后）**：搬到原生后手感对了，但出现「滑一阵忽然整屏不响应，左右多滑几次又自己好」。根因是**跨手势残留的锁**：`lockSwipe` 只由页面上报来复位，而落在原生顶/底栏或面板上的起手页面根本收不到 `touchstart`，锁就一直是 true。姿势补两条——⑤ 锁横滑做成一次性：`ACTION_DOWN` 在把事件交给 WebView **之前**复位（页面在 `super` 分发里才上报），`ACTION_UP`/`ACTION_CANCEL` 再复位一次；⑥ 起手按面板真实 `translationX` 对齐一次露出量与开合（`syncPanelVisibility`），动画被打断或分支中途 `return` 造成的错位由下一次起手自愈，不靠人记得去重置。判据：连续滑 20 次不应出现一次「滑了没反应」。
+
+### 5.26 源码字符串守卫的字面量跟着实现签名漂移，改一处红一片
+
+**现象**：改了一个 Kotlin 函数签名（或多加一个 `.toFloat()`），`npm run check` 立刻红，报的却是 `test/guards/native-*.test.js` 里「点过的终态会话要能降回 IDLE」「点进行中区那行要记 ack」这类行为断言。看着像功能坏了，实际功能是对的。
+
+**根因**：`test/guards/native-*.test.js` 用「读源码 + 正则/`includes` 匹配字符串」来钉原生行为。断言里写的是调用的**字面形状**（`wasActioned(session.id)`、`Theme.rounded(p.clayWash, dp(ACTIVE_RADIUS_DP), ...)`），实现一变（参数从 1 个变 2 个、`dp()` 后面补 `.toFloat()`），字面量对不上就红——红的不是行为，是拼写。
+
+**判据**：失败信息是 `AssertionError: <中文行为描述>` 且报在 `test/guards/native-*.test.js`，同时肉眼看实现里的行为仍成立；`grep` 到断言里的调用写法与实现里的调用写法不一致，就是这一类。
+
+**姿势**：① 断言钉行为语义，不钉实现的字面形状；真有签名变化时，改断言去匹配**真实调用**（`shell.includes('wasActioned(session.id, session.updatedAt)')`），绝不为迁就断言把实现退回错的样子——`updatedAt` 是「新一轮作废旧 ack」的依据，退掉就是功能退化；② 守卫绿不等于能编译（见 §5.1 那条「Kotlin 编译不过守卫照样绿」），动了原生必须两道都跑：`node --test test/guards/native-*.test.js` 加 `:app:compileArmDebugKotlin`；③ 编译报 `Argument type mismatch: actual type is 'SessionRow', but 'String' was expected` 时，先 `grep -n 'wasActioned\|markActioned'` 全文件扫一遍调用点，签名一改往往漏一处（本轮就漏在 `renderActive` 的过滤条件里）。
+
+**复发（2026-11-17，第二次）**：第一次是 `Theme.rounded` 的 `radiusPx: Float` 要求补 `.toFloat()`，第二次是 `wasActioned` / `markActioned` 从收 `SessionRow` 改成收 `(sessionId, stamp)`。两次都是实现先改、守卫后红，解法都是「让断言跟上真实调用」。
 
 ### 4.10 工作区 `.git` 只剩 objects/refs 时，仓库是「可修」不是「没了」
 

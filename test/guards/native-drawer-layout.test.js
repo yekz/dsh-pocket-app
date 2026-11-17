@@ -206,3 +206,17 @@ test('工作区抬头右侧挂新建会话加号，点击不误触折叠', () =>
     '壳要有 newSession 转发入口',
   );
 });
+
+test('失败态画红叉；完成/失败点过一次才移出进行中', () => {
+  const drawer = read(`${NATIVE_DIR}/DrawerView.kt`);
+  const glyphs = read(`${NATIVE_DIR}/Glyphs.kt`);
+  assert.ok(glyphs.includes('class Error('), 'Glyphs 要有红叉控件');
+  assert.ok(
+    /SessionState\.ERROR\s*->\s*Glyphs\.Error/.test(drawer),
+    'stateIcon 给失败态画红叉，和下面会话列表共用',
+  );
+  assert.ok(
+    /row\.setOnClickListener\s*\{[\s\S]{0,220}markActioned\(session\.id, session\.updatedAt\)/.test(drawer),
+    '点进行中区那行要记 ack，完成/失败后才移出',
+  );
+});

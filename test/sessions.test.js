@@ -343,3 +343,36 @@ test('buildIndex：有任务清单的会话带 tasks 计数，没有的给 null'
   );
   assert.equal(rows.find((r) => r.id === 's2').tasks, null, '没有清单就是 null，壳据此不画进度条');
 });
+
+test('buildIndex：signals 覆盖 waiting 并带出 error（抽屉问号与失败图标的数据源）', () => {
+  const index = buildIndex({
+    now: NOW,
+    summaries: [session('s1'), session('s2')],
+    workspaces: [],
+    archivedIds: [],
+    pinnedIds: [],
+    signals: {
+      // 审批/计划评审不进 userQuestions 投影，靠事件流信号补上问号
+      s1: { waiting: '有工具要你批准', error: '' },
+      // 失败态：turn/end error 记下，供原生画红叉
+      s2: { waiting: '', error: 'LLM 连接超时' },
+    },
+  });
+  const rows = index.workspaces[0].sessions;
+  assert.equal(rows.find((r) => r.id === 's1').waiting, '有工具要你批准', '事件流信号优先于投影');
+  assert.equal(rows.find((r) => r.id === 's2').error, 'LLM 连接超时', '失败摘要透到会话行');
+  assert.equal(rows.find((r) => r.id === 's1').error, '', '没失败就是空串');
+});
+
+test('buildIndex：没有 signals 时 error 回落空串，waiting 仍读投影（老宿主兼容）', () => {
+  const index = buildIndex({
+    now: NOW,
+    summaries: [session('s1', { projections: { values: { userQuestions: { active: [{ state: 'open', questions: [{ question: '投影里的提问？' }] }] } } } })],
+    workspaces: [],
+    archivedIds: [],
+    pinnedIds: [],
+  });
+  const row = index.workspaces[0].sessions[0];
+  assert.equal(row.waiting, '投影里的提问？', '没事件流信号时仍读投影，老功能不退化');
+  assert.equal(row.error, '', '没有 signals 时失败字段也要有，原生判据统一');
+});

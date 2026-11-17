@@ -381,8 +381,12 @@ class DrawerView(activity: Activity, private val shell: NativeShell) : FrameLayo
       server.workspaces.forEach { ws ->
         ws.sessions.forEach { s ->
           // 「进行中」这一列收的不是「正在跑」，而是「还没轮到你处理」：
-          // 跑着的、跑完没看过的、卡在等你回答的，都该浮到这里来。
-          if (!s.blank && shell.stateOf(s) != SessionState.IDLE) listed.add(Triple(server.id, server.platform, s))
+          // 跑着的、跑完没看过的、卡在等你回答的、上一轮失败的，都该浮到这里来。
+          // 终态（完成/失败）的会话只要还没点过一次，就一直留在这里——点过那一下
+          // 才算处理完、才移出。这样一条跑完就掉出抽屉的任务不会被漏看。
+          if (!s.blank && (shell.stateOf(s) != SessionState.IDLE || !shell.wasActioned(s.id, s.updatedAt))) {
+            listed.add(Triple(server.id, server.platform, s))
+          }
         }
       }
     }
@@ -520,6 +524,10 @@ class DrawerView(activity: Activity, private val shell: NativeShell) : FrameLayo
 
     row.contentDescription = label.text.toString()
     row.setOnClickListener {
+      // 点过这一次才算处理完：失败/待查看的终态会话一直留在「进行中」里，
+      // 直到用户点开它一下才移出。记的是 updatedAt，新一轮任务更新时间一变、
+      // 旧的那次点击就作废，重新算没点过。
+      shell.markActioned(session.id, session.updatedAt)
       shell.closeDrawer()
       shell.openSession(serverId, session.id)
     }
@@ -715,14 +723,15 @@ class DrawerView(activity: Activity, private val shell: NativeShell) : FrameLayo
    */
   private fun stateIcon(session: SessionRow, p: Theme.Palette): View {
     val state = shell.stateOf(session)
-    // 四种画法统一 10dp 外径（问号是字，占满 12dp 才不显小）：同一个位置上
+    // 各画法统一 10dp 外径（问号是字，占满 12dp 才不显小）：同一个位置上
     // 谁都不该比谁大一圈。之前空心圈铺满 12dp 槽、实心点只有 8dp，
-    // 一列扫下去像是两种尺寸的图标混排。
-    val glyphSize = if (state == SessionState.ASK) 12f else 10f
+    // 一列扫下去像是两种尺寸的图标混排。失败红叉同为字宽，也取 12dp。
+    val glyphSize = if (state == SessionState.ASK || state == SessionState.ERROR) 12f else 10f
     val glyph: View = when (state) {
       SessionState.RUNNING -> Glyphs.Pulse(context, p.clay, 10f, true)
       SessionState.ASK -> Glyphs.Ask(context, p.off, 12f)
       SessionState.REVIEW -> Glyphs.Dot(context, p.blue, 10f)
+      SessionState.ERROR -> Glyphs.Error(context, p.off, 12f)
       SessionState.IDLE -> View(context).apply {
         setBackgroundDrawable(Theme.ring(context, p.muted, 1.5f))
       }

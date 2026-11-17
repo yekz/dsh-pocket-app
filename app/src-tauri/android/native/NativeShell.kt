@@ -135,8 +135,9 @@ class NativeShell(
       FrameLayout.LayoutParams(ViewGroup.LayoutParams.MATCH_PARENT, ViewGroup.LayoutParams.MATCH_PARENT),
     )
 
-    // 抽屉是「推开」而不是「盖住」，所以这层不压暗——它只负责接「点一下关」。
-    scrim.setBackgroundColor(Color.TRANSPARENT)
+    // 竖屏是「推开」：这层不压暗，只负责接「点一下关」。
+    // 横屏是「盖住」：抽屉压在正文上，这层要真的压暗，否则用户看不出哪里是被盖住的正文。
+    scrim.setBackgroundColor(SCRIM_COLOR)
     scrim.visibility = View.GONE
     scrim.setOnClickListener { closeDrawer() }
     host.addView(scrim, FrameLayout.LayoutParams(ViewGroup.LayoutParams.MATCH_PARENT, ViewGroup.LayoutParams.MATCH_PARENT))
@@ -441,14 +442,39 @@ class NativeShell(
   }
 
   /**
+   * 已经点过一次的终态会话：进行中区「点过才移出」用的 ack 集合。
+   *
+   * key 是会话 id（终态里 updatedAt 不再变，单凭 id 就够）。任务完成或失败后
+   * 只要没点过，就一直留在「进行中」里让人看见；点过那一下才真正移出。
+   */
+  private val actionedAt = HashMap<String, Long>()
+
+  /** 这条会话的终态是不是已经点过一次（点过就该从「进行中」移出了）。 */
+  fun wasActioned(sessionId: String, stamp: Long): Boolean {
+    val seen = actionedAt[sessionId] ?: return false
+    // updatedAt 变了就是新一轮、算没点过：旧的那次点击只对那一轮的终态作数。
+    return stamp > 0L && stamp <= seen
+  }
+
+  /** 记下「这条点过了」：从抽屉点开它时调用。 */
+  fun markActioned(sessionId: String, stamp: Long) {
+    if (sessionId.isEmpty() || stamp <= 0L) return
+    val old = actionedAt[sessionId] ?: 0L
+    if (stamp > old) actionedAt[sessionId] = stamp
+  }
+
+  /**
    * 一条会话此刻该画成哪种状态。
    *
-   * 判定顺序就是紧急程度：卡在等人回答 > 正在跑 > 跑完没看过 > 空闲。
-   * 一个人同时只能看一条会话，所以「正在看的这条」永远不算待查看——
+   * 判定顺序就是紧急程度：卡在等人回答 > 失败没看过 > 正在跑 > 跑完没看过 > 空闲。
+   * 失败排在「正在跑」之前：error 是上一轮 turn/end 带回来的终态信号，跑新一轮会清掉，
+   * 不会跟在跑里的任务抢。一个人同时只能看一条会话，所以「正在看的这条」永远不算待查看——
    * 屏幕上就是它的内容，再标蓝等于让人反复确认自己正在看的东西。
    */
   fun stateOf(session: SessionRow): SessionState = when {
     session.waiting.isNotEmpty() -> SessionState.ASK
+    // 失败信号：只在「没点过」时亮红叉，点开一次就降下去，别让人反复看同一个错。
+    session.error.isNotEmpty() && !wasActioned(session.id, session.updatedAt) -> SessionState.ERROR
     session.running -> SessionState.RUNNING
     awaitingReview(session) -> SessionState.REVIEW
     else -> SessionState.IDLE
@@ -954,8 +980,9 @@ class NativeShell(
       applyShift(0L)
       return
     }
-    // 横屏：物理收窄 WebView（右侧竖轨/右抽屉、左侧抽屉），页面按 device-width 自己重排。
-    // 位移量要按当前开合状态重新对一次，否则从竖屏切回来会停在旧位移上。
+    // 横屏：视口只让出右侧竖轨。抽屉是覆盖式，不参与视口宽度 ——
+    // 宽度一旦随抽屉变化，页面就要重排，正文被挤成窄列、抽屉旁留白（真机 0.3.117 报告）。
+    setMargin(0, railPx(), 0L)
     applyContentInset(wv, true)
     applyShift(0L)
   }
@@ -963,14 +990,14 @@ class NativeShell(
   /**
    * 声明视口主权：viewport 由原生壳决定，页面注入脚本不要再抢写。
    *
-   * 横屏靠物理收窄 WebView 的 layoutParams.width 让视口真变窄（见 [applyLandscapeFrame]），
+   * 横屏视口 = 屏幕宽 − 右侧竖轨（见 [applyRailSpace]），抽屉是覆盖式、不参与宽度。
    * 页面按 device-width 自己重排。这条 meta 横竖屏都一样，只写一次即可。
    *
    * `__pocketNativeViewport` 给页面里的 `syncLand` 看：它原本在 resize/orientationchange
-   * 时把 meta 抢回 `width=1280` —— 物理收窄必然触发 resize，一旦被抢回，Android WebView
+   * 时把 meta 抢回 `width=1280` —— 视口一变必然触发 resize，一旦被抢回，Android WebView
    * 不重新应用那个动态 initial-scale，页面又按 1280 CSS 全宽排版，抽屉与正文之间就露出
    * 一条白带（用户真机 0.3.114 报告）。`data-pocket-native` 给页面 CSS 看：横屏那条
-   * `width:calc(100vw - var(--bar-rail))` 的双扣规则要豁免，物理窄后 100vw 已是可用宽度。
+   * `width:calc(100vw - var(--bar-rail))` 的双扣规则要豁免，原生壳的 100vw 已是可用宽度。
    *
    * 不调页面里的 `__pocketSyncLand`：它是注入脚本闭包里的函数，注入没跑到这份文档时
    * 根本不存在，等它等于永远等不到 —— 这正是之前横屏时好时坏的原因。
@@ -1083,7 +1110,9 @@ class NativeShell(
     if (rightOpen) closeRightDrawer()
     drawerOpen = true
     panel.visibility = View.VISIBLE
-    scrim.visibility = View.GONE
+    // 横屏是覆盖式：抽屉压在正文上，其余正文要压暗，点一下收回去。
+    // 竖屏是推开式：正文自己让开了，压暗反而多余。
+    scrim.visibility = if (isLandscape()) View.VISIBLE else View.GONE
     panel.animate().translationX(0f).setDuration(ANIM_MS).start()
     pushDrawer(Theme.drawerWidth(activity).toFloat(), ANIM_MS)
     panel.resumeTicker()
@@ -1094,41 +1123,43 @@ class NativeShell(
   }
 
   /**
-   * 抽屉推开的位移落在正文上，而不是拿遮罩把它压暗盖住。
+   * 抽屉开合的位移落在正文上，而不是拿遮罩把它压暗盖住。
    *
    * 0.3.85 的做法是给 `body > *` 加 `translateX(--pd-w)`，正文整块右移、顶底栏跟着移；
    * 原生壳里正文是 Tauri 的 WebView、顶栏底栏是自己的 View，所以三样一起挪。
    * 抽屉拖动时也要跟着走，所以对外公开给 DrawerView 调（名字取 pushDrawer，免得
    * 和抽屉自身 translationX 混淆）。
    *
-   * 横屏走物理窄化：WebView 宽度收成「父宽 − 竖轨 − 抽屉」，再右移抽屉宽，让重排
-   * 后的正文正好贴在抽屉右侧、竖轨左侧（见 [applyLandscapeFrame]）。只平移不缩视口
-   * 是不行的 —— 正文会整块被推出屏幕，右边那片永远看不到，也不会重排。
-   * 竖轨固定在屏幕右缘，不跟着挪。
+   * 横屏例外：抽屉是覆盖式，盖在正文上，正文既不收窄也不位移（见 [applyShift]）。
+   * 左抽屉那时由遮罩压暗其余正文，遮罩点一下就收。
    *
    * `durationMs > 0` 时走动画，跟抽屉面板同时起同时停；拖动时传 0 直接落位。
    */
   fun pushDrawer(px: Float, durationMs: Long = 0L) {
     leftPx = px.coerceIn(0f, Theme.drawerWidth(activity).toFloat())
-    // 横竖都由 applyShift 落位：横屏转物理窄化（见 applyLandscapeFrame），竖屏平移。
+    // 横竖都由 applyShift 落位：竖屏平移三件套，横屏只对竖轨宽度。
     applyShift(durationMs)
   }
 
   /**
-   * 把左右抽屉的开合落到正文上：横屏走物理窄化，竖屏走平移。
+   * 把左右抽屉的开合落到正文上：竖屏平移，横屏什么都不动。
    *
-   * 横屏不再用 translationX 推 WebView —— 那会和「meta 扣宽度」叠成双让位，抽屉与正文
-   * 之间露出白带（用户真机 0.3.114 报告）。改为直接收窄 WebView 的 layoutParams.width：
-   * 父宽 − 竖轨（或右抽屉，取大者）− 左抽屉；再把 WebView 右移左抽屉宽，落在
-   *「抽屉右侧、竖轨左侧」。视口真变窄，页面按 device-width 自己重排。
+   * 横屏曾试过两种「让正文跟着抽屉变」的做法，都出过白带：
+   * 1. meta 扣抽屉宽 + WebView 整体右移 —— Android WebView 不重新应用动态改的
+   *    meta，页面仍按整屏排版，抽屉与正文之间露白（真机 0.3.114 报告）。
+   * 2. 物理收窄 WebView 宽度，页面确实重排了，但布局模式仍按「横屏=电脑版」钉死，
+   *    窄视口里的电脑版布局把正文挤到右侧、左边留出三成纯白（真机 0.3.117 报告）。
+   *
+   * 所以横屏改成覆盖式：视口宽度只由竖轨决定，抽屉和右面板都盖在正文上面。
+   * 宽度不变就不会重排，也就没有白带可言。
    * 竖屏保持原样：整屏宽，正文与顶底栏一起平移 leftPx−rightPx。
    *
-   * 顶栏横屏本就 GONE，跟着推无害；竖轨是原生 FootBarView，固定在右缘不推，
+   * 顶栏横屏本就 GONE；竖轨是原生 FootBarView，固定在右缘不推，
    * 否则右缘会凭空多出一条与页面无关的空白。
    */
   private fun applyShift(durationMs: Long) {
     if (isLandscape()) {
-      applyLandscapeFrame(durationMs)
+      setMargin(0, railPx(), 0L)
       return
     }
     val shift = leftPx - rightPx
@@ -1138,31 +1169,6 @@ class NativeShell(
       return
     }
     targets.forEach { it.animate().translationX(shift).setDuration(durationMs).start() }
-  }
-
-  /**
-   * 横屏：物理收窄 WebView，并把视图整体右移左抽屉宽。
-   *
-   * 右侧让位取「竖轨」与「右抽屉」的较大者：右面板本来就盖住竖轨，两个都扣会重复。
-   * 左侧让位就是左抽屉露出的宽度（跟手拖动时是中间值）。
-   * 宿主每轮布局会重置 layoutParams，attachWebView 里的 addOnLayoutChangeListener
-   * 会重放 applyRailSpace→applyShift，所以这里的宽度写入不会被覆盖掉。
-   */
-  private fun applyLandscapeFrame(durationMs: Long) {
-    val wv = webView ?: return
-    val rail = railPx()
-    val right = maxOf(rail, Math.round(rightPx))
-    val left = Math.round(leftPx)
-    setMargin(0, right + left, durationMs)
-    // WebView 视图右移左抽屉宽：与收窄后的宽度配合，正文正好贴在抽屉右侧。
-    val shift = leftPx
-    if (durationMs <= 0L) {
-      wv.translationX = shift
-      topBar?.translationX = shift
-    } else {
-      wv.animate().translationX(shift).setDuration(durationMs).start()
-      topBar?.animate()?.translationX(shift)?.setDuration(durationMs)?.start()
-    }
   }
 
   /**
@@ -1178,7 +1184,9 @@ class NativeShell(
     val px = (base + dx).coerceIn(-width, 0f)
     panel.animate().cancel()
     panel.visibility = View.VISIBLE
-    // 正文跟手：抽屉露多少，正文就被推开多少。
+    // 横屏覆盖式：跟手时遮罩也要一起亮，松手吸附再由 settle 收尾。
+    if (isLandscape() && px > -width) scrim.visibility = View.VISIBLE
+    // 竖屏正文跟手：抽屉露多少，正文就被推开多少。
     pushDrawer(px + width)
     panel.translationX = px
   }
@@ -1292,6 +1300,7 @@ class NativeShell(
       return
     }
     // 没开成：滑回原处，别停在半开。
+    scrim.visibility = View.GONE
     panel.animate().translationX(-width).setDuration(ANIM_MS)
       .withEndAction { if (!drawerOpen) panel.visibility = View.GONE }
       .start()
@@ -1303,6 +1312,7 @@ class NativeShell(
     val panel = drawer ?: return
     drawerOpen = false
     panel.stopTicker()
+    scrim.visibility = View.GONE
     val width = Theme.drawerWidth(activity).toFloat()
     panel.animate().translationX(-width).setDuration(ANIM_MS).withEndAction {
       if (!drawerOpen) panel.visibility = View.GONE
@@ -1579,6 +1589,8 @@ class NativeShell(
 
   private companion object {
     const val ANIM_MS = 180L
+    /** 覆盖式抽屉的遮罩：横屏抽屉压在正文上时用它压暗其余正文，40% 黑足够看清又不挡读。 */
+    val SCRIM_COLOR = Color.parseColor("#66000000")
     /**
      * 侧边栏开关：宿主没给公开接口，只能点它自己那颗按钮。
      *

@@ -84,6 +84,8 @@ data class SessionRow(
   val promptAt: Long = 0L,
   /** 非空表示 Agent 卡在等人回答上，内容是这个问题的正文。 */
   val waiting: String = "",
+  /** 非空表示上一轮异常终止，内容是失败摘要。抽屉据此画红叉，点开就降回空闲。 */
+  val error: String = "",
   val model: ModelTag = ModelTag(),
   /** 任务清单计数；null 表示这条会话没有清单（或这次没给它读）。 */
   val tasks: TaskProgress? = null,
@@ -106,6 +108,9 @@ enum class SessionState {
 
   /** 跑完了但还没点开看过：蓝色实心点。 */
   REVIEW,
+
+  /** 上一轮异常终止还没点开过：红色叉。点开就降回空闲。 */
+  ERROR,
 
   /** 空闲：空心圈。 */
   IDLE,
@@ -324,6 +329,7 @@ object SessionParser {
           updatedAt = Json.long(o, "updatedAt"),
           promptAt = Json.long(o, "promptAt"),
           waiting = Json.str(o, "waiting"),
+          error = Json.str(o, "error"),
           model = ModelTag(model = Json.str(m, "model"), brand = Json.str(m, "brand")),
           agents = ag?.let {
             AgentProgress(
