@@ -753,6 +753,19 @@ class MainActivity : TauriActivity() {
     }
 
     /**
+     * 页面点「立即更新」直接起系统下载器。
+     *
+     * 早先页面是导航回本地页的更新入口，再让原生弹一次对话框——同一件事问两遍。
+     * 这里只把直链交给 openExternal（ACTION_VIEW），安装仍由系统的未知来源确认把关。
+     */
+    @JavascriptInterface
+    fun update(url: String): Boolean {
+      if (url.isBlank()) return false
+      runOnUiThread { shell?.openExternal(url) }
+      return true
+    }
+
+    /**
      * 右侧积分面板开关：面板自己画在页面里，这里只记状态并让原生顶栏/底栏让位。
      * 页面随后用 window.__pocketChrome 拿到状态栏/导航栏的像素高度。
      */

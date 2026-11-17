@@ -345,6 +345,10 @@ test('底栏抽屉键旁边是进行中会话数，只有数字', () => {
   assert.ok(drawerAt > -1 && countAt > drawerAt, '计数要加在抽屉键之后');
   const sidebarAt = foot.indexOf('Glyphs.Panel(activity, p.muted, right = false');
   assert.ok(sidebarAt > countAt, '计数要排在侧栏键之前，才算「抽屉键旁边」');
+  // 真机看着「放得随意」：sizeGears 会把这一组每个孩子都撑成 38dp 方格子，
+  // 数字跟着撑就成一个空格子、字贴左上角。数字不是键，不能被它按格子撑。
+  assert.match(foot, /if \(child !is Gear\) continue/, 'sizeGears 只撑键，别把进行中数字也拉成方格子');
+  assert.match(foot, /gravity = Gravity\.CENTER\b/, '数字自己居中，别靠格子撑');
 });
 
 test('抽屉与底栏共用同一份进行中清单', () => {

@@ -112,6 +112,76 @@ pub struct LineStatus {
     /// 有这句提示，用户才知道是「没连同一个 Wi-Fi」还是「服务没开」。
     pub lan_note: String,
     pub wan_note: String,
+    /// 心跳窗口：最近 BEAT_WINDOW 次探测，一格一次。抽屉画最近 16 格，
+    /// 诊断面板按时间窗画 5 分钟折线。空表示还没探过。
+    pub beat: Vec<BeatSample>,
+}
+
+/// 一格心跳。一次探测一格，**不是**每次轮询一格的近似值——探不通也记一格。
+///
+/// `level` 由延迟断定，三档：`BEAT_FAST` 畅通、`BEAT_SLOW` 延时高、`BEAT_DOWN` 不通。
+/// 判定放在 Rust 一处，Kotlin 与网页都只认 level，不再各写一份阈值。
+#[derive(Clone, Debug, Default, Serialize, PartialEq)]
+#[serde(rename_all = "camelCase")]
+pub struct BeatSample {
+    /// 探测时刻（毫秒时间戳）。面板据此把格子放回真实时间轴上。
+    pub at: u64,
+    /// 这次探测的延迟。探不通是 `None`（序列化成 null）——不能写 0，0ms 会被读成「极快」。
+    pub ms: Option<u64>,
+    /// 这次走的线路：lan | wan | offline。
+    pub ch: String,
+    /// 三档：BEAT_FAST | BEAT_SLOW | BEAT_DOWN。
+    pub level: u8,
+}
+
+/// 心跳窗口长度：最近 60 次探测。按 10 秒一轮算是 10 分钟，够面板画 5 分钟还有余量。
+pub const BEAT_WINDOW: usize = 60;
+/// 延迟不超过它就记作畅通。超过就降一档，但不代表不通。
+pub const BEAT_FAST_MS: u64 = 80;
+/// 畅通。
+pub const BEAT_FAST: u8 = 2;
+/// 通了但慢。
+pub const BEAT_SLOW: u8 = 1;
+/// 探不通。
+pub const BEAT_DOWN: u8 = 0;
+
+/// 把一格记进窗口，超过窗口长度就丢最旧的。环形语义靠这一处，别处不再裁。
+pub fn beat_push(beat: &mut Vec<BeatSample>, sample: BeatSample) {
+    beat.push(sample);
+    if beat.len() > BEAT_WINDOW {
+        let drop = beat.len() - BEAT_WINDOW;
+        beat.drain(0..drop);
+    }
+}
+
+/// 由一次探测结果造一格：通的记延迟，不通的留空并降到底档。
+pub fn beat_sample(st: &LineStatus, at: u64) -> BeatSample {
+    let level = if !st.reachable {
+        BEAT_DOWN
+    } else if st.ms <= BEAT_FAST_MS {
+        BEAT_FAST
+    } else {
+        BEAT_SLOW
+    };
+    BeatSample {
+        at,
+        ms: st.reachable.then_some(st.ms),
+        ch: st.channel.clone(),
+        level,
+    }
+}
+
+/// 探完把结果写回状态，顺手记一格心跳。
+///
+/// 看门狗、手动重探、整轮重探三处共用：三处都自己写，就会有一处忘了带历史，
+/// 抽屉里的心跳条会在那次重探后凭空变短。
+fn store_probe(st: &mut AppState, id: &str, ls: LineStatus) -> LineStatus {
+    let mut next = ls;
+    next.beat = st.status.get(id).map(|p| p.beat.clone()).unwrap_or_default();
+    let sample = beat_sample(&next, now_ms());
+    beat_push(&mut next.beat, sample);
+    st.status.insert(id.to_string(), next.clone());
+    next
 }
 
 impl LineStatus {
@@ -3681,9 +3751,10 @@ fn spawn_watcher(app: AppHandle, shared: Shared) {
                     st.lan_capable_at = Some(Instant::now());
                 }
 
-                // 旧状态里没被本轮探到的机器原样保留（错峰轮询时它们还没到点）
+                // 旧状态里没被本轮探到的机器原样保留（错峰轮询时它们还没到点）。
+                // 探到的顺手记一格心跳，历史跟着状态一起留着。
                 for (id, ls) in &probed {
-                    st.status.insert(id.clone(), ls.clone());
+                    store_probe(&mut st, id, ls.clone());
                 }
                 next_status = st.status.clone();
             }
@@ -4034,10 +4105,11 @@ fn probe_now(app: AppHandle, state: tauri::State<Shared>, id: String) -> Result<
     // 与看门狗 / connect 保持一致：界面说没 Wi-Fi 也只信 capability_ttl 这么久，
     // 过期后仍要真探一次。改前这里读原始布尔，手动「重新探测」在省电期内会一直跳过内网。
     let lan_capable = lan_capable_now(&state.lock().unwrap());
-    let ls = LineStatus::probe_server(&server, lan_capable);
+    let probed = LineStatus::probe_server(&server, lan_capable);
+    let ls;
     {
         let mut st = state.lock().unwrap();
-        st.status.insert(id.clone(), ls.clone());
+        ls = store_probe(&mut st, &id, probed);
         // 手动重探等于「用户想要最新结果」：把退避计数清零，
         // 免得某台刚恢复的机器还挂着 320s 的长间隔不回来。
         if let Some(mem) = st.probe_mem.get_mut(&id) {
@@ -4079,7 +4151,7 @@ pub(crate) fn probe_every_server(app: &AppHandle, shared: &Shared) {
     {
         let mut st = shared.lock().unwrap();
         for (id, ls) in probed {
-            st.status.insert(id, ls);
+            store_probe(&mut st, &id, ls);
         }
     }
     emit_status_if_changed(app, shared);
@@ -5257,14 +5329,15 @@ a.pd-m{color:inherit;text-decoration:none}
 .pd-foot-btn svg{width:19px;height:19px}
 .pd-foot-btn:active{color:var(--bar-clay)}
 /* 更新弹层：画在远程页自己的 DOM 里，所以不需要 Tauri 的窗口/对话框能力 */
-.pd-sheet{position:fixed;inset:0;z-index:2147483647;display:flex;align-items:flex-end;padding:16px;background:rgba(0,0,0,.32)}
-.pd-sheet-card{width:100%;max-width:420px;margin:0 auto 12px;box-sizing:border-box;padding:16px 16px 12px;border-radius:14px;background:var(--bar-solid);color:var(--bar-ink);border:1px solid var(--bar-line);font:13px/1.55 -apple-system,BlinkMacSystemFont,"Segoe UI",system-ui,sans-serif}
-.pd-sheet-title{font:600 15px/1.4 var(--pd-serif);margin-bottom:6px}
-.pd-sheet-notes{color:var(--bar-dim);font-size:12.5px;white-space:pre-wrap;max-height:40vh;overflow-y:auto;margin-bottom:12px}
-.pd-sheet-actions{display:flex;align-items:center;gap:10px;margin-top:4px}
-.pd-sheet-go{flex:1 1 auto;text-align:center;text-decoration:none;padding:9px 14px;border-radius:9px;background:var(--bar-clay);color:#fff;font:500 13.5px/1.2 inherit}
-.pd-sheet-later{flex:0 0 auto;padding:9px 12px;border:0;background:none;color:var(--bar-dim);font:13px/1.2 inherit;cursor:pointer}
-.pd-sheet-hint{flex:1 1 auto;color:var(--bar-off);font-size:12.5px}
+.pd-sheet{position:fixed;inset:0;z-index:2147483647;display:flex;align-items:center;justify-content:center;padding:20px;background:rgba(0,0,0,.36)}
+.pd-sheet-card{width:100%;max-width:400px;box-sizing:border-box;padding:18px 18px 12px;border-radius:16px;background:var(--bar-solid);color:var(--bar-ink);border:1px solid var(--bar-line);font:13px/1.55 -apple-system,BlinkMacSystemFont,"Segoe UI",system-ui,sans-serif}
+.pd-sheet-title{font:600 16px/1.4 var(--pd-serif)}
+.pd-sheet-ver{color:var(--bar-dim);font-size:13px;margin-top:6px}
+.pd-sheet-notes{color:var(--bar-ink2,var(--bar-ink));font-size:13px;white-space:pre-wrap;max-height:36vh;overflow-y:auto;margin-top:12px}
+.pd-sheet-actions{display:flex;align-items:center;justify-content:flex-end;gap:8px;margin-top:14px}
+.pd-sheet-go{flex:0 0 auto;padding:9px 16px;border:0;border-radius:9px;background:var(--bar-clay);color:#fff;font:600 14px/1.2 inherit;cursor:pointer}
+.pd-sheet-later{flex:0 0 auto;padding:9px 12px;border:0;background:none;color:var(--bar-ink2,var(--bar-dim));font:14px/1.2 inherit;cursor:pointer}
+.pd-sheet-hint{flex:1 1 auto;color:var(--bar-off);font-size:12.5px;text-align:left}
 /* 宿主自己的会话标题与我们注入的顶栏重复：手机上一行只留它的按钮，标题让位。
    只认手机壳（data-mobile-nav="frame"），桌面版标题栏是它自己的信息架构，不动。 */
 [data-mobile-nav="frame"] [class*="_titleCluster"]{display:none!important}
@@ -5839,30 +5912,39 @@ const REMOTE_FACADE_JS: &str = r#"
     var sheet = text('div', 'pd-sheet');
     sheet.id = '__pocket_update_sheet';
     var card = text('div', 'pd-sheet-card');
-    card.appendChild(text('div', 'pd-sheet-title', '发现新版本 ' + String(info.version)));
-    if (info.notes) card.appendChild(text('div', 'pd-sheet-notes', String(info.notes)));
+    // 标题、版本行、按钮顺序都跟原生对话框（android/native/UpdateDialog.kt）同一套：
+    // 两处各写一套，同一件事就会用两种样子问两遍。
+    card.appendChild(text('div', 'pd-sheet-title', '发现新版本'));
+    card.appendChild(text('div', 'pd-sheet-ver', '当前 ' + VERSION + ' → 最新 ' + String(info.version)));
+    card.appendChild(text('div', 'pd-sheet-notes', info.notes ? String(info.notes) : '这次的更新清单里没有写变更说明。'));
     var row = text('div', 'pd-sheet-actions');
-    if (file && file.url) {
-      var go = text('a', 'pd-sheet-go', '下载并安装');
-      // 桌面端窗口就是完整浏览器：直链交给系统下载器即可，别把用户从会话页拽回主窗口。
-      // 手机端的 WebView 既没有 DownloadListener 也没有多窗口支持，target=_blank 的直链
-      // 什么都不会发生（真机上就是「点了没反应」）。所以手机端改成导航回本地页，
-      // 由 App 自己走 checkUpdate → downloadAndInstall → open_external。
-      if (/^dshpocket:/.test(APP_UPDATE)) {
-        go.href = String(file.url);
-        go.target = '_blank';
-        go.rel = 'noreferrer';
-      } else {
-        go.href = APP_UPDATE || String(file.url);
-      }
-      row.appendChild(go);
-    } else {
-      row.appendChild(text('div', 'pd-sheet-hint', '清单里没有这一端的安装包'));
-    }
     var later = text('button', 'pd-sheet-later', '稍后');
     later.type = 'button';
     later.addEventListener('click', function () { sheet.remove(); });
     row.appendChild(later);
+    if (file && file.url) {
+      var go = text('button', 'pd-sheet-go', '立即更新');
+      go.type = 'button';
+      // 点了就地开始下载：手机端让壳直接起系统下载器（ACTION_VIEW）。
+      // 早先是导航回本地页 ?pocket_view=update，结果跳一下又弹一个原生对话框——
+      // 同一件事问两遍，样式和按钮顺序还不一样。
+      go.addEventListener('click', function () {
+        var url = String(file.url);
+        try {
+          if (window.PocketUI && window.PocketUI.update && window.PocketUI.update(url)) {
+            sheet.remove();
+            return;
+          }
+        } catch (e) {}
+        // 桌面端（窗口就是完整浏览器）或没有原生桥：仍是直链，交给系统下载器。
+        if (/^dshpocket:/.test(APP_UPDATE)) window.open(url, '_blank', 'noreferrer');
+        else if (APP_UPDATE) window.location.href = APP_UPDATE;
+        sheet.remove();
+      });
+      row.appendChild(go);
+    } else {
+      row.appendChild(text('div', 'pd-sheet-hint', '清单里没有这一端的安装包'));
+    }
     card.appendChild(row);
     sheet.appendChild(card);
     sheet.addEventListener('click', function (ev) { if (ev.target === sheet) sheet.remove(); });
@@ -8379,5 +8461,65 @@ mod tests {
             UPDATE_CHECK_SECS >= 60,
             "复查间隔 {UPDATE_CHECK_SECS}s 太短，等于对清单服务器轮询"
         );
+    }
+
+    /// 心跳窗口是环形缓冲：超过 BEAT_WINDOW 就丢最旧的那几格，不能无限长。
+    #[test]
+    fn beat_push_keeps_window_and_drops_oldest() {
+        let mut beat: Vec<BeatSample> = Vec::new();
+        for i in 0..(BEAT_WINDOW as u64 + 5) {
+            beat_push(&mut beat, sample_at(i, Some(5)));
+        }
+        assert_eq!(beat.len(), BEAT_WINDOW, "窗口长度必须封顶");
+        assert_eq!(beat[0].at, 5, "挤掉的应是最旧的五格");
+        assert_eq!(beat[BEAT_WINDOW - 1].at, BEAT_WINDOW as u64 + 4, "最后一格是最新那一次");
+    }
+
+    /// 三档由延迟断定：≤BEAT_FAST_MS 畅通，更高是延时高，探不通是不通。
+    #[test]
+    fn beat_sample_levels_follow_latency() {
+        let mut st = LineStatus { reachable: true, ms: 5, channel: "lan".into(), lan_ok: true, lan_ms: 5, ..Default::default() };
+        let fast = beat_sample(&st, 1);
+        assert_eq!(fast.level, BEAT_FAST, "5ms 是畅通");
+        assert_eq!(fast.ms, Some(5));
+        assert_eq!(fast.ch, "lan");
+
+        st.lan_ms = BEAT_FAST_MS + 1;
+        st.ms = BEAT_FAST_MS + 1;
+        assert_eq!(beat_sample(&st, 2).level, BEAT_SLOW, "刚过阈值就该算延时高");
+
+        st.reachable = false;
+        st.channel = "offline".into();
+        let down = beat_sample(&st, 3);
+        assert_eq!(down.level, BEAT_DOWN, "探不通是不通");
+        assert_eq!(down.ms, None, "不通没有延迟可写，留 null");
+        assert_eq!(down.ch, "offline");
+    }
+
+    /// 三处探完都要记一格：看门狗、手动重探、整轮重探共用 store_probe。
+    #[test]
+    fn store_probe_appends_sample_and_keeps_history() {
+        let mut st = AppState::default();
+        let mut first = LineStatus { reachable: true, ms: 5, channel: "lan".into(), lan_ok: true, lan_ms: 5, ..Default::default() };
+        first.beat = Vec::new();
+        store_probe(&mut st, "s1", first.clone());
+        store_probe(&mut st, "s1", first.clone());
+        let beat = &st.status.get("s1").unwrap().beat;
+        assert_eq!(beat.len(), 2, "每次探测记一格，且不能把上一次覆盖掉");
+        assert_eq!(beat[1].level, BEAT_FAST);
+    }
+
+    /// 线上形状：camelCase，探不通时 ms 是 null 而不是 0（0ms 会被读成「极快」）。
+    #[test]
+    fn beat_sample_serializes_camel_case() {
+        let down = BeatSample { at: 7, ms: None, ch: "offline".into(), level: BEAT_DOWN };
+        assert_eq!(
+            serde_json::to_string(&down).unwrap(),
+            r#"{"at":7,"ms":null,"ch":"offline","level":0}"#,
+        );
+    }
+
+    fn sample_at(at: u64, ms: Option<u64>) -> BeatSample {
+        BeatSample { at, ms, ch: "lan".into(), level: BEAT_FAST }
     }
 }

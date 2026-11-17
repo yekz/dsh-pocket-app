@@ -167,7 +167,8 @@ export async function checkUpdate(manual = false) {
       const btn = document.createElement('button');
       btn.className = 'btn primary';
       btn.style.marginLeft = '10px';
-      btn.textContent = (await isAndroid()) ? '下载并安装' : '打开下载页';
+      // 与远程页、原生对话框同一个词：三处弹窗说的是同一件事，叫法别分叉。
+      btn.textContent = (await isAndroid()) ? '立即更新' : '打开下载页';
       btn.onclick = () => void downloadAndInstall(info);
       box.append(btn);
       updateBtn = btn;

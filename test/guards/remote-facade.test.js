@@ -246,12 +246,28 @@ test('抽屉每次拉开都重算签名：当前会话高亮跟着切会话走',
 // 远程页点「下载并安装」没反应：Android WebView 既没有 DownloadListener 也没有多窗口，
 // target=_blank 的直链什么都不会发生（真机上就是「点了没动静」）。
 // 手机端改成导航回本地页，由 Rust 侧的 open_external 落地（ACTION_VIEW → 系统下载器）。
-test('更新下载：手机端回本地页走 open_external，桌面端保留直链', () => {
+test('更新下载：点「立即更新」就地起下载，不再跳页再弹一个', () => {
   const js = cssBlock('REMOTE_FACADE_JS');
-  assert.match(js, /var APP_UPDATE = __APP_UPDATE__;/, '更新入口地址要由壳填成 JS 字面量');
-  assert.match(js, /\^dshpocket:/, '按桌面端的自定义协议分流');
-  assert.match(js, /go\.href = APP_UPDATE/, '手机端把下载按钮指向本地页的更新入口');
-  assert.match(rust, /serde_json::to_string\(&app_link\(origin, "update"\)\)/, '__APP_UPDATE__ 要按 JS 字面量转义，不能按 HTML 属性转义');
+  // 真机路径曾经是「点按钮 → 跳 ?pocket_view=update → 又弹一个原生对话框」，
+  // 用户看到两个样式与按钮顺序都不一样的框，等于同一件事问两遍。
+  assert.match(js, /PocketUI\.update\(/, '手机端直接让壳起系统下载器');
+  assert.doesNotMatch(js, /go\.href = APP_UPDATE/, '不许再把按钮做成跳本地页的链接');
+  assert.match(js, /\^dshpocket:/, '桌面端仍然按自定义协议分流');
+  const patch = readFileSync(new URL('../../tools/patch-android-gradle.mjs', import.meta.url), 'utf8');
+  assert.match(patch, /fun update\(url: String\): Boolean/, 'PocketUI 桥要暴露 update(url)');
+  assert.match(patch, /fun update\(url: String\): Boolean[\s\S]{0,200}openExternal\(url\)/, '桥里交给 openExternal（ACTION_VIEW → 系统下载器）');
+});
+
+test('更新弹窗两种形态：居中、标题与按钮顺序一致', () => {
+  const css = cssBlock('REMOTE_FACADE_CSS');
+  const js = cssBlock('REMOTE_FACADE_JS');
+  assert.match(css, /\.pd-sheet\{[^}]*align-items:center/, '远程页这一框要居中，不能贴底');
+  assert.match(css, /\.pd-sheet\{[^}]*justify-content:center/, '水平方向也居中');
+  assert.match(js, /pd-sheet-title', '发现新版本'/, '标题与原生对话框同一句');
+  assert.match(js, /'立即更新'/, '主按钮文案与原生对话框一致');
+  const laterAt = js.indexOf("'稍后'");
+  const goAt = js.indexOf("pd-sheet-go', '立即更新'");
+  assert.ok(laterAt > -1 && goAt > laterAt, '按钮顺序与原生一致：先稍后，再立即更新');
 });
 
 test('点版本号：清单跟随重定向取回，取晚了也能就地出结论', () => {

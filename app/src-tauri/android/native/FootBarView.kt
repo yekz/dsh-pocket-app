@@ -60,17 +60,17 @@ class FootBarView(activity: Activity, private val shell: NativeShell) : FrameLay
       LinearLayout.LayoutParams(dp(HIT_DP), dp(HIT_DP)),
     )
     // 进行中的会话数：只要数字，紧挨抽屉键。作用是「不用拉开抽屉也知道有几条在等你」。
-    activeCount = Theme.text(activity, 10.5f, p.faint, Theme.Face.MONO).apply {
+    // 高度取整颗键高、文字自己居中：交给 layout gravity 居中时，字号小、行距 1.25，
+    // 数字会贴着格子顶边，看着像页面上飘着一颗杂字。
+    activeCount = Theme.text(activity, 11f, p.muted, Theme.Face.MONO).apply {
       visibility = View.GONE
       includeFontPadding = false
       maxLines = 1
+      gravity = Gravity.CENTER
     }
     left.addView(
       activeCount,
-      LinearLayout.LayoutParams(
-        ViewGroup.LayoutParams.WRAP_CONTENT,
-        ViewGroup.LayoutParams.WRAP_CONTENT,
-      ).apply {
+      LinearLayout.LayoutParams(ViewGroup.LayoutParams.WRAP_CONTENT, dp(HIT_DP)).apply {
         gravity = Gravity.CENTER_VERTICAL
         leftMargin = dp(2f)
         rightMargin = dp(2f)
@@ -227,13 +227,17 @@ class FootBarView(activity: Activity, private val shell: NativeShell) : FrameLay
 
   private fun sizeGears(group: LinearLayout, sizeDp: Float, vertical: Boolean) {
     for (i in 0 until group.childCount) {
-      val lp = group.getChildAt(i).layoutParams as? LinearLayout.LayoutParams ?: continue
+      // 只有键才按 38dp 的方格子撑。进行中数字也挂在这一组里，跟着撑就会被拉成
+      // 一个 38dp 的空格子，数字贴在格子左上角。
+      val child = group.getChildAt(i)
+      if (child !is Gear) continue
+      val lp = child.layoutParams as? LinearLayout.LayoutParams ?: continue
       lp.width = dp(sizeDp)
       lp.height = dp(sizeDp)
       // 竖轨里用上间距拉开：横排时用 leftMargin，两套不能共用同一个字段。
       lp.leftMargin = if (vertical) 0 else if (i == 0) 0 else dp(GAP_LEFT_DP)
       lp.topMargin = if (vertical && i > 0) dp(GAP_LEFT_DP) else 0
-      group.getChildAt(i).layoutParams = lp
+      child.layoutParams = lp
     }
   }
 
@@ -244,7 +248,7 @@ class FootBarView(activity: Activity, private val shell: NativeShell) : FrameLay
     divider.setBackgroundDrawable(Theme.rounded(p.line))
     applyColors(left, p)
     applyColors(right, p)
-    activeCount.setTextColor(p.faint)
+    activeCount.setTextColor(p.muted)
     todoLabel.setTextColor(p.faint)
     agentLabel.setTextColor(p.faint)
     // 方向可能在别处被改（设置页的「屏幕方向」），每次重绘都对一次形状。

@@ -28,6 +28,13 @@ function activitySrc() {
   return readFileSync(join(root, 'tools', 'patch-android-gradle.mjs'), 'utf8');
 }
 
+// 方向是 Activity 的属性，用户改的时候人就在屏幕前——底栏那颗键够了。
+// 设置页再列一行「屏幕方向」，等于把同一个开关摆两处。
+test('设置页不再列屏幕方向', () => {
+  const settings = read('SettingsView.kt');
+  assert.doesNotMatch(settings, /屏幕方向/, '设置页不该再有这一行');
+});
+
 test('底栏要有横竖屏键，点了走壳的 setLandscape', () => {
   const bar = read('FootBarView.kt');
   assert.match(bar, /Glyphs\.Orient/, '底栏右侧组要有一枚横竖屏图标（0.3.85 的 #__pocket_orient）');

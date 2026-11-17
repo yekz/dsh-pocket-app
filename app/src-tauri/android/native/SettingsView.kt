@@ -39,7 +39,6 @@ class SettingsView(
   /** 底栏右侧的当前值：跟着数据变，所以提出来单独改文本。 */
   private val versionValue = rowValue()
   private val notifyValue = rowValue()
-  private var orientValueRef: TextView? = null
 
   init {
     // 不透明底色：这一层要盖住下面的 WebView。半透明会把远程页透出来。
@@ -127,17 +126,6 @@ class SettingsView(
       }
     }
     footer.addView(updateRow, LinearLayout.LayoutParams(ViewGroup.LayoutParams.MATCH_PARENT, ViewGroup.LayoutParams.WRAP_CONTENT))
-    footer.addView(divider())
-
-    val orientValue = rowValue()
-    orientValueRef = orientValue
-    val orientRow = settingRow("屏幕方向", orientValue)
-    orientRow.setOnClickListener {
-      // 两态切换，和底栏那颗方向键、远程页那颗是同一个属性（MainActivity.landscapeMode）。
-      shell.setLandscape(!shell.isLandscape())
-      orientValue.text = if (shell.isLandscape()) "横屏（电脑版）" else "竖屏（手机版）"
-    }
-    footer.addView(orientRow, LinearLayout.LayoutParams(ViewGroup.LayoutParams.MATCH_PARENT, ViewGroup.LayoutParams.WRAP_CONTENT))
     footer.addView(divider())
 
     val notifyRow = settingRow("通知与权限", notifyValue)
@@ -322,9 +310,6 @@ class SettingsView(
 
     // 通知是 App 级偏好，显示的是本地总开关，和当前连着哪台电脑无关。
     notifyValue.text = if (NotifyPrefs.enabled(activity)) "已开" else "已关"
-
-    // 方向是 Activity 的属性，不是远端设置：直接问一次，别在这里再存一份。
-    orientValueRef?.text = if (shell.isLandscape()) "横屏（电脑版）" else "竖屏（手机版）"
   }
 
   private fun settingRow(label: String, value: TextView): LinearLayout {
