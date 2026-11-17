@@ -77,3 +77,19 @@ test('两个 remote 页的用例都不受影响：pending 只在真导航那一�
   assert.match(rust, /dsh-pocket-pending/, '跨机器导航仍要靠 pending 让目标页先藏住首页');
   assert.match(rust, /fn pending_label/, '手机端待办的 label 仍然落在 main');
 });
+
+test('注入脚本用 MutationObserver 即时揭盖，不靠 300ms 下一拍', () => {
+  const js = (() => {
+    const sig = rust.indexOf('fn open_session_js(');
+    assert.ok(sig >= 0, 'lib.rs 里找不到 open_session_js');
+    return sliceTopLevel(sig);
+  })();
+  assert.match(js, /new MutationObserver\(/, '标记一出现就揭盖，别让用户平均多等 150ms、最坏 300ms');
+  assert.match(js, /attributeFilter/, 'Observer 要按属性过滤，别被无关 DOM 变化触发');
+  assert.match(
+    js,
+    /attributeFilter:\s*\[[^\]]*data-conversation-session/,
+    'attributeFilter 要盯住 data-conversation-session 这个切成功标记',
+  );
+  assert.match(js, /setTimeout\(tick, 300\)/, 'Observer 之外仍保留 300ms 轮询兜底：钩子挂得晚时不能静默失败');
+});

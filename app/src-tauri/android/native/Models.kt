@@ -183,6 +183,9 @@ data class Bootstrap(
   val version: String = "",
   val platform: String = "",
   val servers: List<ServerInfo> = emptyList(),
+  // 视图模式唯一权威在 Rust settings.json。它随 bootstrap 的 settings 子对象下发，
+  // 顶栏据此显示「原生 / 网页」按钮文案。默认 web 保持既有网页版行为。
+  val viewMode: String = "web",
 )
 
 /** 容错 JSON 读法：字段缺失或类型不对都退到默认值，不抛异常。 */
@@ -252,10 +255,14 @@ object SessionParser {
         )
       }
     }
+    // viewMode 在 settings 子对象里（Rust bootstrap_payload 把整个 settings 塞进
+    // "settings" 键，字段名 camelCase），不是 bootstrap 顶层。缺失退回 web。
+    val mode = Json.str(Json.obj(root, "settings"), "viewMode", "web")
     return Bootstrap(
       version = Json.str(root, "version"),
       platform = Json.str(root, "platform"),
       servers = servers,
+      viewMode = if (mode == "native") "native" else "web",
     )
   }
 

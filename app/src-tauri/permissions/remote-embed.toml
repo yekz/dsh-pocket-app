@@ -40,5 +40,12 @@ commands.allow = [
   "fetch_text",
   "open_external",
   "embed_proxy_state",
-  "set_loopback_panel"
+  "set_loopback_panel",
+  # AG-UI 流式桥：本地页经 IPC 把 POST /__dsh-pocket/agui/run 交给 Rust 转发，
+  # SSE 用 Channel 逐块回流。本命令由 app/src/ipc-fetch.js 调用。
+  "pocket_fetch_stream",
+  # 视图模式：本地页启动从 Rust 读权威模式（网页模式下 WebView 停在远程页，
+  # 本地页的 localStorage 加载不到，只有壳侧那份持久）。桌面顶栏按钮写回同一处。
+  "get_view_mode",
+  "set_view_mode"
 ]

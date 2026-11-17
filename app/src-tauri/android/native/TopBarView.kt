@@ -31,6 +31,8 @@ class TopBarView(activity: Activity, private val shell: NativeShell) : FrameLayo
   private val title: TextView
   private val meta: LinearLayout
   private val laneRow: LaneRow
+  /** 原生/网页模式切换：文案显示「下一个模式」（当前原生→显示网页），点击经壳切换。 */
+  private val modeBtn: TextView
 
   /** 已经加进 padding 的状态栏高度。挡掉重复派发，避免每来一次 inset 就重排一遍。 */
   private var insetTop = -1
@@ -48,6 +50,16 @@ class TopBarView(activity: Activity, private val shell: NativeShell) : FrameLayo
     }
 
     laneRow = LaneRow(activity)
+
+    // 模式按钮放在 meta（线路读数）右侧。用 TextView 而非自绘，点击区补 padding
+    // 撑到手指够得着；顶栏 onTouchEvent 吞空白处触摸，但按钮自身的 OnClick 照常触发。
+    modeBtn = Theme.text(activity, 11f, p.clayDeep, Theme.Face.SANS_BOLD).apply {
+      text = "网页"
+      isClickable = true
+      isFocusable = true
+      setPadding(dp(8f), dp(4f), dp(4f), dp(4f))
+      setOnClickListener { shell.toggleViewMode() }
+    }
 
     meta = LinearLayout(activity).apply {
       orientation = LinearLayout.VERTICAL
@@ -68,6 +80,12 @@ class TopBarView(activity: Activity, private val shell: NativeShell) : FrameLayo
         },
       )
       addView(meta, LinearLayout.LayoutParams(ViewGroup.LayoutParams.WRAP_CONTENT, ViewGroup.LayoutParams.WRAP_CONTENT))
+      addView(
+        modeBtn,
+        LinearLayout.LayoutParams(ViewGroup.LayoutParams.WRAP_CONTENT, ViewGroup.LayoutParams.WRAP_CONTENT).apply {
+          leftMargin = dp(GAP_DP)
+        },
+      )
     }
     addView(row, FrameLayout.LayoutParams(ViewGroup.LayoutParams.MATCH_PARENT, dp(BAR_DP)))
 
@@ -104,6 +122,9 @@ class TopBarView(activity: Activity, private val shell: NativeShell) : FrameLayo
     val p = Theme.palette(context)
     setBackgroundDrawable(Theme.rounded(p.surface))
     title.setTextColor(p.ink)
+    // 文案显示「下一个模式」：当前原生 → 可切网页；当前网页 → 可切原生。
+    // 权威值来自 Rust settings.json，随 bootstrap.viewMode 下发。
+    modeBtn.text = if (bootstrap.viewMode == "native") "网页" else "原生"
 
     // 顶栏说的是「当前正在看的这台」。早先取 `statuses` 里第一个在线的机器，
     // 地址簿第一台是 Mac 时，点开别的机器会话，图标和两条线路读数都还停在 Mac 上。

@@ -727,17 +727,30 @@ fn write_servers(app: &AppHandle, servers: &[Server]) -> Result<(), String> {
     Ok(())
 }
 
+/// 视图模式的唯一合法取值。native=本地页渲染聊天正文，web=WebView 打开远程整页。
+///
+/// 存成字符串而非 enum：老 settings.json 没有这个字段，serde 缺字段走 default；
+/// 手改坏的值在读写两端都用同一个函数归一，不让 App 停在半截状态。
+pub(crate) fn normalize_view_mode(s: &str) -> String {
+    match s {
+        "native" | "web" => s.to_string(),
+        _ => "web".to_string(),
+    }
+}
+
 /// App 自身的小开关，单独一个文件：和地址簿分开，避免改开关时把密码写坏。
 #[derive(Clone, Debug, serde::Serialize, serde::Deserialize)]
 #[serde(rename_all = "camelCase", default)]
 struct Settings {
     /// 面板页是否搬到 127.0.0.1（嵌入模式同 site 的前提）。
     loopback_panel: bool,
+    /// 视图模式：'native' 本地聊天 / 'web' 远程整页。缺省 web。
+    view_mode: String,
 }
 
 impl Default for Settings {
     fn default() -> Self {
-        Self { loopback_panel: true }
+        Self { loopback_panel: true, view_mode: "web".to_string() }
     }
 }
 
@@ -750,7 +763,10 @@ fn settings_path(app: &AppHandle) -> Result<PathBuf, String> {
 fn load_settings(app: &AppHandle) -> Settings {
     let Ok(p) = settings_path(app) else { return Settings::default() };
     let Ok(raw) = std::fs::read_to_string(&p) else { return Settings::default() };
-    serde_json::from_str::<Settings>(&raw).unwrap_or_default()
+    let mut s = serde_json::from_str::<Settings>(&raw).unwrap_or_default();
+    // 磁盘上的坏值（手改、旧版本残留）在这里归一，别让下游拿到第三种状态。
+    s.view_mode = normalize_view_mode(&s.view_mode);
+    s
 }
 
 fn write_settings(app: &AppHandle, settings: &Settings) -> Result<(), String> {
@@ -1171,6 +1187,19 @@ const SESSIONS_PATH: &str = "/__dsh-pocket/sessions";
 const SESSIONS_STREAM_PATH: &str = "/__dsh-pocket/sessions/stream";
 /// 任务/子代理计数端点（与 lib/live.mjs 的 LIVE_PATH 同值，守卫测试盯着）。
 const LIVE_PATH: &str = "/__dsh-pocket/live";
+/// AG-UI run 端点路径（与 lib/agui.mjs 的 AGUI_RUN_PATH 同值，守卫测试盯着）。
+const AGUI_RUN_PATH: &str = "/__dsh-pocket/agui/run";
+
+/// IPC 流式桥只放行本插件自己的 AG-UI 路径。
+/// 这个是安全边界：command 从前端收 path，不校验就会被当成任意 URL 的代理。
+fn agui_path_allowed(path: &str) -> bool {
+    path.starts_with("/__dsh-pocket/agui/")
+}
+
+/// AG-UI 转发地址：带 `?token=<PIN>` 一次性过鉴权，与 sessions_url 同构。
+fn agui_stream_url(base: &str, pin: &str, path: &str) -> String {
+    format!("{}{}?token={}", base.trim_end_matches('/'), path, urlencode(pin.trim()))
+}
 
 /// 兜底聚合的间隔（秒）。改名/新建会话由 SSE 长连接即时唤醒，这里只兜住
 /// 「订阅断了还没重连上」的那段窗口，不再靠 10 秒轮询撑实时性。
@@ -1182,6 +1211,9 @@ const SESSIONS_STREAM_CONNECT_SECS: u64 = 5;
 const SESSIONS_STREAM_READ_SECS: u64 = 30;
 /// 一条 SSE 流断开后的重连退避（秒）：插件重启时要给它时间回来，也不该空转猛连。
 const SESSIONS_STREAM_RETRY_SECS: u64 = 3;
+/// AG-UI 转发读超时（秒）。lib/agui.mjs 一轮最长 120s，这里留足余量；
+/// SSE 是流式响应，不能设整体 timeout，只设单次读超时。
+const AGUI_READ_TIMEOUT_SECS: u64 = 130;
 /// 插件没有推流端点（404）时的退避（秒）：这类机器由 30 秒兜底轮询覆盖，
 /// 订阅线程按这个间隔慢重试，升级插件后一个周期内就能接上，绝不空转猛连。
 const SESSIONS_STREAM_OLD_PLUGIN_RETRY_SECS: u64 = 60;
@@ -1835,13 +1867,21 @@ fn open_session_js(session_id: &str) -> String {
     // 两者的行为都不代表页面真的换了会话。屏幕标记是唯一可信的事实。
     format!(
         r#";(function(){{
-  var id = {quoted}, left = 20;
+  var id = {quoted}, left = 20, observer = null;
   // 抽屉里「当前这条」的高亮靠它：壳打开会话走的是 eval，地址栏不会出现 ?session=，
   // 只按 location.search 判断就永远高亮不到任何一条。
   window.__pocketCurrentSession = id;
   function opened() {{
     var el = document.querySelector('[data-conversation-session]');
     return !!el && el.getAttribute('data-conversation-session') === id;
+  }}
+  function reveal() {{
+    // 过渡层按 dsh-pocket-pending 藏住了首页：会话切过去后揭盖。
+    // Observer 与 tick 都可能触发；__dshPocketReveal 内部有幂等保护。
+    if (typeof window.__dshPocketReveal === 'function') {{
+      try {{ window.__dshPocketReveal(); }} catch (e) {{}}
+    }}
+    if (observer) {{ try {{ observer.disconnect(); }} catch (e) {{}} observer = null; }}
   }}
   function trigger() {{
     var hook = window.__dshPocketOpenSession;
@@ -1850,21 +1890,23 @@ fn open_session_js(session_id: &str) -> String {
     var el = document.querySelector('[data-session-id="' + id.replace(/"/g, '\\"') + '"]');
     if (el && typeof el.click === 'function') el.click();
   }}
+  // 标记一出现就揭盖，不必等下一次 300ms 轮询：省掉平均 150ms、最坏 300ms 的固定延迟。
+  // Observer 盯 property 变化，不依赖上游钩子按时调用；300ms 轮询留作兜底。
+  try {{
+    observer = new MutationObserver(function() {{
+      if (opened()) reveal();
+    }});
+    observer.observe(document.documentElement, {{
+      subtree: true, attributes: true, attributeFilter: ['data-conversation-session']
+    }});
+  }} catch (e) {{}}
   (function tick() {{
-    if (opened()) {{
-      // 过渡层按 dsh-pocket-pending 藏住了首页：会话已切过去，可以揭盖了。
-      if (typeof window.__dshPocketReveal === 'function') {{
-        try {{ window.__dshPocketReveal(); }} catch (e) {{}}
-      }}
-      return;
-    }}
+    if (opened()) {{ reveal(); return; }}
     trigger();
     if (--left <= 0) {{
       // 重试耗尽：钩子与列表都没点开。原地注入这条路走不通时也不能把用户
       // 钉在过渡层上，先揭盖，让他自己点一下。
-      if (typeof window.__dshPocketReveal === 'function') {{
-        try {{ window.__dshPocketReveal(); }} catch (e) {{}}
-      }}
+      reveal();
       return;
     }}
     setTimeout(tick, 300);
@@ -4234,6 +4276,31 @@ fn set_loopback_panel(app: AppHandle, enabled: bool) -> Result<bool, String> {
     Ok(settings.loopback_panel)
 }
 
+/// 读视图模式。本地页启动时从这里同步 localStorage——网页模式下 WebView 停在远程页，
+/// 读不到本地页的存储，所以 Rust 这一份才是权威。
+#[tauri::command]
+fn get_view_mode(app: AppHandle) -> String {
+    load_settings(&app).view_mode
+}
+
+/// 写视图模式的共用实现。command 与原生桥都走这里，归一逻辑只有一份。
+pub(crate) fn set_view_mode_inner(app: &AppHandle, mode: &str) -> String {
+    let mut settings = load_settings(app);
+    settings.view_mode = normalize_view_mode(mode);
+    // 写盘失败不让内存状态跟着回退：模式切换本身要在本次运行生效，
+    // 落盘失败只是「重启后可能丢」，那由日志与下次读取兜底。
+    if let Err(e) = write_settings(app, &settings) {
+        eprintln!("写视图模式失败：{e}");
+    }
+    settings.view_mode
+}
+
+/// 写视图模式。只接受 native / web，其余归一为 web。返回值是实际写入值。
+#[tauri::command]
+fn set_view_mode(app: AppHandle, mode: String) -> Result<String, String> {
+    Ok(set_view_mode_inner(&app, &mode))
+}
+
 /// 当前 App 版本（来自 package_info，构建时由 Cargo.toml 注入）。
 #[tauri::command]
 fn app_version(app: AppHandle) -> String {
@@ -4288,6 +4355,97 @@ fn fetch_text(url: String, timeout_ms: Option<u64>) -> Result<String, String> {
         .call()
         .map_err(|e| format!("拉取失败：{e}"))?;
     res.into_string().map_err(|e| format!("读取失败：{e}"))
+}
+
+/// AG-UI 流式桥：把本地页的 POST /__dsh-pocket/agui/run 转发到插件端点，
+/// 再把 SSE 响应用 Channel 逐块推回前端。
+///
+/// 动机与 fetch_text 相同（本地页在 tauri://localhost，直接 fetch 跨站会被 CORS 拦），
+/// 但 AG-UI 是 SSE 长连接，不能像 fetch_text 那样整段返回，必须边读边推。
+///
+/// - path 只放行本插件 AG-UI 路径，杜绝被当成任意 URL 代理；
+/// - 认证沿用 ?token=<PIN> + x-dsh-pocket-app（与会话快照同一套）；
+/// - 线路按 lan → tailcat → relay 排序，先通先用。
+#[tauri::command]
+fn pocket_fetch_stream(
+    state: tauri::State<Shared>,
+    id: String,
+    path: String,
+    body: String,
+    on_chunk: tauri::ipc::Channel<tauri::ipc::InvokeResponseBody>,
+) -> Result<(), String> {
+    if !agui_path_allowed(&path) {
+        return Err(format!("路径不在白名单：{path}"));
+    }
+    let candidates: Vec<(String, String, String)> = {
+        let st = state.lock().unwrap();
+        let server = st
+            .servers
+            .iter()
+            .find(|s| s.id == id)
+            .cloned()
+            .ok_or_else(|| "电脑不存在".to_string())?;
+        sessions_candidates(&server, st.status.get(&server.id))
+            .into_iter()
+            .map(|(channel, base, pin)| (channel.to_string(), base, pin))
+            .collect()
+    };
+    if candidates.is_empty() {
+        return Err("这台电脑当前没有可用线路".into());
+    }
+
+    let agent = ureq::AgentBuilder::new()
+        .timeout_connect(Duration::from_secs(SESSIONS_STREAM_CONNECT_SECS))
+        .timeout_read(Duration::from_secs(AGUI_READ_TIMEOUT_SECS))
+        .redirects(0)
+        .build();
+
+    let mut last_err = String::new();
+    for (channel, base, pin) in candidates {
+        let url = agui_stream_url(&base, &pin, &path);
+        let res = match app_tagged(agent.post(&url))
+            .set("content-type", "application/json")
+            .set("accept", "text/event-stream")
+            .send_string(&body)
+        {
+            Ok(res) => res,
+            Err(ureq::Error::Status(code, _)) => {
+                last_err = format!("{channel} HTTP {code}");
+                continue;
+            }
+            Err(e) => {
+                last_err = format!("{channel} {e}");
+                continue;
+            }
+        };
+        // 读到第一块就认为这条线可用，之后把整条流推完。
+        let mut reader = res.into_reader();
+        let mut buf = [0u8; 4096];
+        let mut got_any = false;
+        loop {
+            match reader.read(&mut buf) {
+                Ok(0) => break,
+                Ok(n) => {
+                    got_any = true;
+                    if on_chunk
+                        .send(tauri::ipc::InvokeResponseBody::Raw(buf[..n].to_vec()))
+                        .is_err()
+                    {
+                        return Ok(()); // 前端已断开（比如取消发送），停止推送。
+                    }
+                }
+                Err(e) if matches!(e.kind(), std::io::ErrorKind::TimedOut | std::io::ErrorKind::WouldBlock) => continue,
+                Err(e) => {
+                    if !got_any {
+                        last_err = format!("{channel} 读失败：{e}");
+                    }
+                    break;
+                }
+            }
+        }
+        return Ok(());
+    }
+    Err(format!("AG-UI 转发失败：{last_err}"))
 }
 
 /// 交给系统打开链接：Android 上是 ACTION_VIEW（.apk 会先下载再拉起安装器）。
@@ -4973,7 +5131,7 @@ stroke-width=\"1.7\" stroke-linecap=\"round\" stroke-linejoin=\"round\"><path d=
 /// 手机端：主 webview 由 `tauri.conf.json` 建，挂不上导航钩子（`on_navigation` 只在
 /// builder 上），所以只能真导航回本地页并带上 `?pocket_view=`，由 `on_page_load`
 /// 在 App 页里补一次点击——跨文档导航才会触发 page load，用 `#hash` 是空操作。
-fn app_link(_origin: &str, view: &str) -> String {
+pub(crate) fn app_link(_origin: &str, view: &str) -> String {
     if cfg!(desktop) {
         format!("dshpocket://{view}")
     } else {
@@ -4994,6 +5152,7 @@ fn app_view_from_url(url: &Url) -> Option<&'static str> {
         .and_then(|(_, v)| match v.as_ref() {
             "settings" => Some("settings"),
             "add" => Some("add"),
+            "chat" => Some("chat"),
             _ => None,
         })
 }
@@ -7079,9 +7238,12 @@ pub fn run() {
             app_version,
             app_platform,
             fetch_text,
+            pocket_fetch_stream,
             open_external,
             embed_proxy_state,
-            set_loopback_panel
+            set_loopback_panel,
+            get_view_mode,
+            set_view_mode
         ])
         .setup({
             let shared = shared.clone();
@@ -7222,6 +7384,28 @@ pub fn run() {
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    // ---------- 视图模式：模式白名单 + 老配置回落（步骤D，先红后绿） ----------
+
+    /// 模式只认 native / web。settings.json 被手改坏、桥传了意外值，
+    /// 归一到 web 而不是让 App 起不来或停在半截状态。
+    #[test]
+    fn normalize_view_mode_accepts_only_native_and_web() {
+        assert_eq!(normalize_view_mode("native"), "native");
+        assert_eq!(normalize_view_mode("web"), "web");
+        assert_eq!(normalize_view_mode(""), "web");
+        assert_eq!(normalize_view_mode("NATIVE"), "web");
+        assert_eq!(normalize_view_mode("garbage"), "web");
+    }
+
+    /// 老 settings.json 没有 viewMode 字段：serde default 必须让它回落 web。
+    #[test]
+    fn settings_deserialize_defaults_view_mode_to_web() {
+        let s: Settings = serde_json::from_str(r#"{"loopbackPanel":true}"#).unwrap();
+        assert_eq!(s.view_mode, "web", "老配置没有 viewMode 时要回落 web");
+        let s2: Settings = serde_json::from_str(r#"{"viewMode":"native"}"#).unwrap();
+        assert_eq!(s2.view_mode, "native");
+    }
 
     // ---------- 会话全览：列宽网格 / 布局载荷 / 关闭判据（Task 3，先红后绿） ----------
 
@@ -7908,6 +8092,26 @@ mod tests {
         bare.lan_pin = String::new();
         bare.wan_pin = String::new();
         assert!(sessions_candidates(&bare, None).is_empty());
+    }
+
+    /// AG-UI 转发只放行本插件路径，杜绝被当成任意 URL 代理。
+    #[test]
+    fn agui_path_allowed_only_plugin_prefix() {
+        assert!(agui_path_allowed("/__dsh-pocket/agui/run"));
+        assert!(agui_path_allowed("/__dsh-pocket/agui/anything"));
+        assert!(!agui_path_allowed("/api/health"));
+        assert!(!agui_path_allowed("/__dsh-pocket/sessions"));
+        assert!(!agui_path_allowed("https://evil.example/__dsh-pocket/agui/run"));
+        assert!(!agui_path_allowed(""));
+    }
+
+    /// AG-UI 转发地址带PIN且编码，与 sessions_url 同构。
+    #[test]
+    fn agui_stream_url_carries_encoded_pin_and_path() {
+        assert_eq!(
+            agui_stream_url("http://192.168.1.5:3081/", "ab 12", AGUI_RUN_PATH),
+            "http://192.168.1.5:3081/__dsh-pocket/agui/run?token=ab%2012"
+        );
     }
 
     /// 推流订阅走的端点必须与快照端点同根，带同一个 PIN 过鉴权。

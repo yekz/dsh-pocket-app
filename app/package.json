@@ -17,10 +17,17 @@
     "win": "tauri build --bundles nsis && node ../tools/clean-build.mjs --collect"
   },
   "dependencies": {
-    "jsqr": "^1.4.0"
+    "@ag-ui/client": "^1.0.4",
+    "@ag-ui/core": "^1.0.4",
+    "@copilotkit/react-core": "^1.88.0",
+    "@copilotkit/react-ui": "^1.88.0",
+    "jsqr": "^1.4.0",
+    "react": "^19.3.1",
+    "react-dom": "^19.3.1"
   },
   "devDependencies": {
     "@tauri-apps/cli": "^2.1.0",
+    "@vitejs/plugin-react": "^4.7.0",
     "vite": "^5.4.0"
   }
 }

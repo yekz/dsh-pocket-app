@@ -1145,6 +1145,34 @@ class NativeShell(
     errorOf(text) ?: text.trim().take(REASON_MAX_CHARS)
 
   /**
+   * 原生/网页模式切换。权威在 Rust settings.json——网页模式下 WebView 停在远程页，
+   * 本地页的 localStorage 根本加载不到，所以只有壳侧能可靠地读写并让顶栏显示。
+   *
+   * 写模式后拿 Rust 回的 url（app_link 是唯一拼 URL 的地方）真导航 WebView：
+   * 切原生落本地页 ?pocket_view=chat 开原生聊天页；切网页落会话页由 resumeLast
+   * 连回远程 DSH。切完重拉一次 bootstrap，顶栏按钮文案跟着新模式变。
+   */
+  fun toggleViewMode() {
+    val next = if (bootstrap.viewMode == "native") "web" else "native"
+    val body = JSONObject().put("mode", next).toString()
+    NativeShellBridge.submit("shell.viewMode", body).whenComplete { raw, err ->
+      val text = raw ?: ""
+      if (err != null || errorOf(text) != null) {
+        activity.runOnUiThread { flash("切换模式失败") }
+        return@whenComplete
+      }
+      val root = try { JSONObject(text) } catch (e: Throwable) { null } ?: return@whenComplete
+      val url = root.optString("url", "")
+      if (url.isEmpty()) return@whenComplete
+      activity.runOnUiThread {
+        // 与远程页设置按钮同一条 location.href 路径，跨文档导航才真正换页。
+        evalScript("location.href=" + JSONObject.quote(url))
+        refreshBootstrap(force = true)
+      }
+    }
+  }
+
+  /**
    * 横竖屏。走 MainActivity 已有的 `applyMode()`——方向是 Activity 的属性，
    * 写在自己的 SharedPreferences 里，壳这边只转一次手。
    */

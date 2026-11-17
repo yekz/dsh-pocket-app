@@ -6,6 +6,7 @@ import { checkUpdate, downloadAndInstall, setUpdHandler, startAutoCheck } from '
 import { effectiveStatus, webviewProbe, FALLBACK_TTL_MS } from './probe-fallback.js';
 import { lineCells } from './line-cells.js';
 import { pixelToFraction, edgesToHandles, clampFraction } from './split-layout.js';
+import { readViewMode, writeViewMode } from './chat-config.js';
 // 模型品牌图标：构建期从 dsh-claude-style 的 Lobe mark 裁好、随 App 一起打包。
 // 放 .json 而不是 .js 是为了让守卫测试直接 JSON.parse 校验（见 test/guards/brand-marks.test.js）。
 import marks from './brand-marks.json';
@@ -737,13 +738,20 @@ function closeDrawer() {
 // 状态必须走同一条 closeDrawer，才不会出现「原生以为关了、页面还开着」。
 window.__pocketCloseDrawer = closeDrawer;
 
-/** 点一条会话：先切到那台电脑，再让它的页面切到那个会话。 */
+/** 点一条会话：先切到那台电脑，再让它的页面切到那个会话。
+ *  原生模式下不导航远程整页，直接开本地 CopilotKit 聊天页。 */
 async function pickSession(server, sess) {
   closeDrawer();
-  showView('session');
   rememberLast({ serverId: server.id, sessionId: sess.id });
   noteViewed(server.id, sess.id);
   activeSession = `${server.id}:${sess.id}`;
+
+  if (readViewMode() === 'native') {
+    void openChatView(server.id, sess.id);
+    return;
+  }
+
+  showView('session');
   const target = servers.find((s) => s.id === server.id) ?? { id: server.id, name: server.name };
   try {
     // 直接点名要哪条会话：Rust 那边会带上 dsh-pocket-pending=1 导航，宿主页加载完
@@ -841,24 +849,82 @@ function lastViewed() {
   return best;
 }
 
-/** 本地壳只有两块视图：会话页（默认）与设置页。其它名字一律忽略。 */
-const VIEWS = new Set(['session', 'settings']);
+/** 本地壳视图：会话页（默认）、设置页、原生聊天页。其它名字一律忽略。 */
+const VIEWS = new Set(['session', 'settings', 'chat']);
 
 /** 上次停在会话页还是设置页：下次打开 App 回到同一处。
  *  没有这一条时，「自动续上次会话」和「进设置页」必然打架——用户明明在设置页退出，
  *  再打开就被拽回会话。 */
 const VIEW_KEY = 'pocket.lastView';
 
-/** 只切会话页 / 设置页两块视图，不碰抽屉。 */
+// 原生聊天页由 chat.jsx（React + CopilotKit v2）挂载。动态 import 避免网页模式下
+// 也下载 React/CopilotKit 这一大包——只有用户真正切到原生聊天才加载。
+let chatUnmount = null;
+let chatTarget = null;
+
+/** 只切会话页 / 设置页 / 聊天页三块视图，不碰抽屉。 */
 function showView(name) {
   if (!VIEWS.has(name)) return;
   const session = $('#session');
   const settings = $('#settings');
+  const chat = $('#chat');
   if (session) session.hidden = name !== 'session';
   if (settings) settings.hidden = name !== 'settings';
+  if (chat) chat.hidden = name !== 'chat';
+  // 离开聊天页就卸载 React，省得后台 CopilotKit 还挂着 SSE 订阅。
+  if (name !== 'chat' && chatUnmount) {
+    try { chatUnmount(); } catch { /* 卸载失败不影响切页 */ }
+    chatUnmount = null;
+  }
   // 设置页自带「‹ 返回 / 设置 / +」那一条头，再叠一条 App 的「d DSH Pocket」就是两个标题打架
   document.body.dataset.view = name;
   try { localStorage.setItem(VIEW_KEY, name); } catch (e) {}
+}
+
+/** 在原生聊天页打开一条会话：记下目标，切视图，再动态挂载 React。
+ *  import 失败要能退回网页模式，不能让用户卡在一块空白聊天页上。 */
+async function openChatView(serverId, sessionId) {
+  chatTarget = { serverId, sessionId };
+  showView('chat');
+  const root = $('#chatRoot');
+  if (!root) return;
+  try {
+    const { mountChat } = await import('./chat.jsx');
+    // 挂载期间用户可能已经切走了：以当前视图为准，别把聊天页又亮出来。
+    if (document.body.dataset.view !== 'chat' || !chatTarget) return;
+    if (chatUnmount) chatUnmount();
+    chatUnmount = mountChat(root, chatTarget);
+  } catch (err) {
+    setNote(`原生聊天加载失败，已切回网页：${err?.message ?? err}`, true);
+    writeViewMode('web');
+    updateModeBtn();
+    showView('session');
+    void resumeLast();
+  }
+}
+
+/** 顶栏「原生 / 网页」模式按钮：文案显示「将要切到」的模式。 */
+function updateModeBtn() {
+  const btn = $('#modeBtn');
+  if (!btn) return;
+  const native = readViewMode() === 'native';
+  btn.textContent = native ? '网页' : '原生';
+  btn.title = native ? '切回网页版会话' : '用本地原生页看会话（免下载远程整页）';
+}
+
+/** 切换模式：记住选择。切到原生时若有最近看过的会话就直接开聊天页。 */
+function toggleMode() {
+  const next = readViewMode() === 'native' ? 'web' : 'native';
+  writeViewMode(next);
+  updateModeBtn();
+  if (next === 'native') {
+    const viewed = lastViewed();
+    if (viewed) void openChatView(viewed.serverId, viewed.sessionId);
+    else { showView('session'); setNote('先从工作区挑一台电脑，再点一条会话'); }
+  } else {
+    showView('session');
+    void resumeLast();
+  }
 }
 
 /** 设置页只有一个入口：抽屉底部的那颗「设置」。 */
@@ -896,6 +962,12 @@ async function resumeLast() {
   if (!viewed) return false;
   const server = servers.find((s) => s.id === viewed.serverId);
   if (!server) return false;
+  // 原生模式：不连远程整页，直接开本地聊天页。没有服务器记录也要能开——
+  // 聊天页靠 id 转发，服务器是否在地址簿里由端点握手时报错。
+  if (readViewMode() === 'native') {
+    void openChatView(viewed.serverId, viewed.sessionId);
+    return true;
+  }
   try {
     await connect(server);
     await invoke('open_session', { id: server.id, sessionId: viewed.sessionId });
@@ -1432,11 +1504,28 @@ void syncSplitVisibility();
 // 远程页点「设置」时壳会把本页导航成 `?pocket_view=settings`：
 // 一落地就直接切到设置页，并且**不许再自动续会话**（那正是「点设置又被弹回会话」）。
 const bootView = new URLSearchParams(location.search).get('pocket_view');
+// 视图模式的唯一权威在 Rust settings.json：网页模式下 WebView 停在远程页，本地页的
+// localStorage 根本加载不到，只有壳侧那份持久。启动先读回来同步进本地页，
+// 顶栏按钮与原生聊天页才有一致的模式判断。读不到（非 Tauri / 老版本壳）就沿用本地值。
+try {
+  const authoritative = await invoke('get_view_mode');
+  if (authoritative === 'native' || authoritative === 'web') writeViewMode(authoritative);
+} catch (e) { /* 非 Tauri 环境用本地 localStorage 的缺省值 */ }
 // 三件事的优先级：壳给的跳转参数 > 上次退出时停的那一屏 > 会话页。
 const savedView = (() => { try { return localStorage.getItem(VIEW_KEY); } catch (e) { return null; } })();
 const startView = bootView === 'settings' || bootView === 'add' ? 'settings'
+  : bootView === 'chat' ? 'chat'
   : savedView === 'settings' ? 'settings' : 'session';
-showView(startView);
+// 顶栏模式按钮：缺省 web，保持既有网页版行为；记住用户选择。
+updateModeBtn();
+// ?pocket_view=chat 是壳切原生时给的落地参数：直接开原生聊天页，接本机最近看的那条。
+if (startView === 'chat') {
+  const target = lastViewed();
+  if (target) void openChatView(target.serverId, target.sessionId);
+  else { showView('session'); setNote('先从工作区挑一台电脑，再点一条会话'); }
+} else {
+  showView(startView);
+}
 // 设置页里没有「自动续会话」这回事：一进就等于用户当场把续会话取消掉。
 if (startView !== 'session') cancelAutoResume();
 // 远程页抽屉底部的版本号把用户带到这里（`?pocket_view=update`）：立刻查一次更新。
@@ -1546,6 +1635,9 @@ function toggleDrawer() {
 // 会话页空态 → 打开抽屉挑电脑；「继续上次」只在有记录时出现。
 $('#sessionPick')?.addEventListener('click', openDrawer);
 $('#sessionResume')?.addEventListener('click', () => { void resumeLast(); });
+// 顶栏模式切换 + 原生聊天页的抽屉入口（和会话页底栏那颗等价）。
+$('#modeBtn')?.addEventListener('click', toggleMode);
+$('#chatDrawer')?.addEventListener('click', openDrawer);
 // 设置只有一条入口：抽屉底部。返回键回会话页。
 $('#settingsBack')?.addEventListener('click', closeSettings);
 $('#drawerSettings')?.addEventListener('click', openSettings);
