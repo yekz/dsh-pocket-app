@@ -72,6 +72,16 @@ if (!gradle.includes('signingConfig = signingConfigs.getByName("release")')) {
   );
 }
 
+// 只打包 arm64-v8a：真机全是 arm64，x86_64 的 .so 是 cargo 交叉编译带进来的，
+// 用户用不到还白占一半体积。用 abiFilters 从源头挡掉，别靠手工删 gen 目录
+// （preandroid 重铺会把它带回来）。
+if (!gradle.includes('abiFilters')) {
+  gradle = gradle.replace(
+    '    defaultConfig {',
+    '    defaultConfig {\n        ndk {\n            // 真机全是 arm64；x86_64 用不到，白占体积\n            abiFilters += listOf("arm64-v8a")\n        }',
+  );
+}
+
 if (gradle !== original) {
   writeFileSync(gradlePath, gradle);
   console.log('[patch-android] build.gradle.kts 已补上 release 签名与明文 http 放行');
@@ -192,6 +202,7 @@ import androidx.core.view.WindowCompat
 import androidx.core.view.WindowInsetsCompat
 import androidx.core.view.WindowInsetsControllerCompat
 import com.yekz.dshpocket.native.NativeShell
+import com.yekz.dshpocket.native.NotifyPrefs
 import java.util.concurrent.atomic.AtomicInteger
 
 // 后台保活前台服务的常亮通知。渠道单独一条（IMPORTANCE_LOW，不打断用户），
@@ -1000,6 +1011,8 @@ class MainActivity : TauriActivity() {
     @JavascriptInterface
     fun post(title: String, body: String, kind: String?): Boolean {
       if (!notificationsUsable()) return false
+      // 通知是 App 级偏好：总开关或该类关掉就不弹，和连着哪台电脑无关。
+      if (!NotifyPrefs.shouldPost(this@MainActivity, kind)) return false
       return try {
         val channel = channelOf(kind)
         createNotifyChannel(channel)
@@ -1132,7 +1145,9 @@ class MainActivity : TauriActivity() {
     val priority: Int,
   )
 
-  private companion object {
+  // companion object 不能 private：通知设置页（NotifyStatus）要读下面的 CHANNEL_* 常量，
+  // 渠道 id 只有这一处定义（SSOT），设页不再抄一份字符串。
+  companion object {
     // 系统返回手势占最左约 20dp，接管条要盖住它才收得到事件。
     // 24dp 只能蹭着最边上划，拇指常常落在条外面被系统吃掉；32dp 覆盖习惯的落点。
     const val EDGE_STRIP_DP = 32.0

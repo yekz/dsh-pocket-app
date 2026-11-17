@@ -34,27 +34,12 @@ class SettingsView(
   /** 顶栏、卡片区、底栏各只建一次，[render] 不动它们本身。 */
   private val header = FrameLayout(activity)
   private val cardsBox = LinearLayout(activity)
-
-  /** 设置页最下面的桥诊断区（见 renderDiag）。 */
-  private val diagBox = LinearLayout(activity)
   private val footer = LinearLayout(activity)
 
   /** 底栏右侧的当前值：跟着数据变，所以提出来单独改文本。 */
   private val versionValue = rowValue()
   private val notifyValue = rowValue()
   private var orientValueRef: TextView? = null
-
-  /** 逐类型通知开关：kind → 中文标签，与网页设置页同一套类型，只是原生页不接 i18n。 */
-  private val notifyKindRows = listOf(
-    "ask" to "等你回答",
-    "plan" to "计划评审",
-    "approval" to "待审批",
-    "done" to "任务完成",
-    "error" to "任务失败",
-  )
-
-  /** 每行的当前值 TextView：build 时建一次，render 时只改文本，不重建（保住滚动位置与点击）。 */
-  private val notifyKindValues = HashMap<String, TextView>()
 
   init {
     // 不透明底色：这一层要盖住下面的 WebView。半透明会把远程页透出来。
@@ -121,36 +106,6 @@ class SettingsView(
       cardsBox,
       LinearLayout.LayoutParams(ViewGroup.LayoutParams.MATCH_PARENT, ViewGroup.LayoutParams.WRAP_CONTENT),
     )
-
-    // 逐类型通知开关放在滚动区：底栏空间有限，5 行塞进去会把「方向/检查更新」挤出屏幕。
-    // 语义与网页设置页一致：改的是当前那台在线电脑插件的 notifyKinds，App 本地不存。
-    content.addView(groupLabel("按事件类型通知"))
-    for ((kind, label) in notifyKindRows) {
-      val value = rowValue()
-      notifyKindValues[kind] = value
-      val row = settingRow(label, value)
-      row.setOnClickListener {
-        val target = shell.snapshot.servers.firstOrNull { it.online }
-        if (target == null) {
-          shell.flash("没有在线的电脑，先连上一台再改通知")
-          return@setOnClickListener
-        }
-        // 快照没带到这一项时按「全开」兜底（与插件 notifyKinds() 的缺省一致）。
-        val current = target.notifyKinds[kind] ?: true
-        val next = !current
-        value.text = if (next) "开" else "关"
-        shell.notifySetKind(target.id, kind, next) { ok ->
-          if (!ok) value.text = "—"
-        }
-      }
-      content.addView(row, LinearLayout.LayoutParams(ViewGroup.LayoutParams.MATCH_PARENT, ViewGroup.LayoutParams.WRAP_CONTENT))
-      content.addView(divider())
-    }
-
-    content.addView(
-      diagBox.apply { orientation = LinearLayout.VERTICAL },
-      LinearLayout.LayoutParams(ViewGroup.LayoutParams.MATCH_PARENT, ViewGroup.LayoutParams.WRAP_CONTENT),
-    )
     scroller.addView(
       content,
       FrameLayout.LayoutParams(ViewGroup.LayoutParams.MATCH_PARENT, ViewGroup.LayoutParams.WRAP_CONTENT),
@@ -185,20 +140,8 @@ class SettingsView(
     footer.addView(orientRow, LinearLayout.LayoutParams(ViewGroup.LayoutParams.MATCH_PARENT, ViewGroup.LayoutParams.WRAP_CONTENT))
     footer.addView(divider())
 
-    val notifyRow = settingRow("任务通知", notifyValue)
-    notifyRow.setOnClickListener {
-      // 改的是「那台电脑插件」里的开关：通知由页面里的插件弹，App 本地存一份没有意义。
-      val target = shell.snapshot.servers.firstOrNull { it.online }
-      if (target == null) {
-        shell.flash("没有在线的电脑，先连上一台再改通知")
-        return@setOnClickListener
-      }
-      val next = target.notify != true
-      notifyValue.text = if (next) "开" else "关"
-      shell.notifySet(target.id, next) { ok ->
-        if (!ok) notifyValue.text = "—"
-      }
-    }
+    val notifyRow = settingRow("通知与权限", notifyValue)
+    notifyRow.setOnClickListener { shell.openNotifySettings() }
     footer.addView(notifyRow, LinearLayout.LayoutParams(ViewGroup.LayoutParams.MATCH_PARENT, ViewGroup.LayoutParams.WRAP_CONTENT))
     footer.addView(divider())
 
@@ -225,7 +168,6 @@ class SettingsView(
   fun render() {
     renderCards()
     renderFooter()
-    renderDiag()
   }
 
   // ---- 卡片区 ----
@@ -374,56 +316,12 @@ class SettingsView(
 
   // ---- 底栏 ----
 
-  /**
-   * 最下面这块是给排障看的：桥到底有没有被调用、花了多久、返回了什么。
-   *
-   * 真机没有 adb、也不能连 logcat 的时候，这一块就是唯一的证据，
-   * 别删；等这一轮问题定案再考虑收进设置页的二级页。
-   */
-  private fun renderDiag() {
-    diagBox.removeAllViews()
-    val p = Theme.palette(activity)
-    val calls = NativeShellBridge.recentCalls()
-    val lines = ArrayList<String>()
-    lines.add("网络：" + (if (shell.lanCapableNow()) "Wi-Fi/有线" else "蜂窝"))
-    lines.add("会话：" + (shell.sessionsNote.ifBlank { "—" }))
-    if (calls.isEmpty()) lines.add("桥：还没有调用记录")
-    for (call in calls) lines.add(call)
-    for (line in lines) {
-      diagBox.addView(
-        Theme.text(activity, 11f, p.faint).apply {
-          text = line
-          setPadding(Theme.dp(activity, 2f), Theme.dp(activity, 1f), Theme.dp(activity, 2f), Theme.dp(activity, 1f))
-        },
-      )
-    }
-  }
-
   private fun renderFooter() {
     val version = shell.bootstrap.version
     versionValue.text = if (version.isBlank()) "—" else version
 
-    // 任务通知开关改的是「那台电脑插件」里的设置，不是 App 本地的开关，
-    // 所以显示哪台的值取决于当前操作的那台：取第一台在线的机器。
-    // 一台都没在线时显示「—」，不假装「关」——否则用户会以为已经关掉了。
-    val notify = shell.snapshot.servers.firstOrNull { it.online }?.notify
-    notifyValue.text = when (notify) {
-      true -> "开"
-      false -> "关"
-      null -> "—"
-    }
-
-    // 逐类型开关：和总开关取同一台在线电脑；没在线时显示「—」，不假装某个值。
-    // 快照缺项按「全开」回显，与插件 notifyKinds() 的全键缺省保持一致。
-    val target = shell.snapshot.servers.firstOrNull { it.online }
-    for ((kind, _) in notifyKindRows) {
-      val value = notifyKindValues[kind] ?: continue
-      value.text = when (target?.notifyKinds?.get(kind)) {
-        true -> "开"
-        false -> "关"
-        null -> if (target == null) "—" else "开"
-      }
-    }
+    // 通知是 App 级偏好，显示的是本地总开关，和当前连着哪台电脑无关。
+    notifyValue.text = if (NotifyPrefs.enabled(activity)) "已开" else "已关"
 
     // 方向是 Activity 的属性，不是远端设置：直接问一次，别在这里再存一份。
     orientValueRef?.text = if (shell.isLandscape()) "横屏（电脑版）" else "竖屏（手机版）"

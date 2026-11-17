@@ -60,6 +60,18 @@ test('patch-android 把 adjustResize 写进 MainActivity', () => {
   );
 });
 
+// 只打包 arm64：真机都是 arm64，x86_64 的 .so 是 cargo 交叉编译带进来的，
+// 用户用不到还白占一半 APK 体积。abiFilters 必须写进 patch 脚本，否则
+// preandroid 重铺 build.gradle.kts 后 x86_64 又会混进来。
+test('patch-android 用 abiFilters 把 APK 限制在 arm64-v8a', () => {
+  assert.match(src, /abiFilters/, 'patch-android 必须给 build.gradle.kts 写 abiFilters 只留 arm64');
+  assert.match(
+    src,
+    /abiFilters\s*\+=?\s*listOf\(\s*["']arm64-v8a["']\s*\)/,
+    'abiFilters 的值只能是 arm64-v8a，不能把 x86_64 也放进来',
+  );
+});
+
 // 方案 B：WebView 用 bottomMargin 让位键盘，但 adjustResize 已经把窗口缩小了。
 // 若把 ime.bottom 直接加到 bars.bottom 上就是双重扣减，输入框上方会多出一块空白。
 // 正确姿势是两者取较大值：键盘收起时 ime.bottom=0 用系统栏高度，弹出时用键盘高度。
