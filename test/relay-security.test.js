@@ -9,7 +9,7 @@ import http from 'node:http';
 import net from 'node:net';
 import path from 'node:path';
 import test from 'node:test';
-import { fileURLToPath } from 'node:url';
+import { fileURLToPath, pathToFileURL } from 'node:url';
 
 import { WebSocket } from 'ws';
 
@@ -229,7 +229,8 @@ test('uncaughtException → 打日志后以退出码 1 退出', async (t) => {
   const preload = path.join(ROOT, 'test', '.relay-crash-preload.mjs');
   fs.writeFileSync(preload, "setTimeout(() => { throw new Error('boom-security-test'); }, 100);\n");
   t.after(() => { try { fs.unlinkSync(preload); } catch { /* 忽略 */ } });
-  const child = spawn(process.execPath, ['--import', preload, 'server/relay.mjs'], {
+  // --import 只认 URL：Windows 裸路径 E:\... 会被 ESM loader 当成协议 e:，子进程直接死在加载阶段。
+  const child = spawn(process.execPath, ['--import', pathToFileURL(preload).href, 'server/relay.mjs'], {
     cwd: ROOT,
     env: {
       ...process.env,
