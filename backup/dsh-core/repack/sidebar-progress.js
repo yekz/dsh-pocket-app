@@ -1,0 +1,119 @@
+// DSH 侧栏行内「任务进度 + 子代理树」的纯逻辑
+// 这份文件是唯一实现：patch.mjs 读它并把 export 去掉注入 client.js，测试直接 import 它。
+// 设计口径见 E:\projects\dsh-pocket\.huashu-design\proto\02-inline.html
+
+/** 两位补零 */
+export function dspPad2(value) {
+  return value < 10 ? `0${value}` : `${value}`;
+}
+
+/** 毫秒转「12s」/「1:05」 */
+export function dspDurText(ms) {
+  if (!(ms >= 0)) return '';
+  const totalSeconds = Math.floor(ms / 1000);
+  if (totalSeconds < 60) return `${totalSeconds}s`;
+  const minutes = Math.floor(totalSeconds / 60);
+  return `${minutes}:${dspPad2(totalSeconds % 60)}`;
+}
+
+/** 模型名简化：去 provider 前缀、去品牌前缀、削版本 v、后续词取首字母 */
+export function dspShortModel(rawName) {
+  if (typeof rawName !== 'string' || rawName === '') return '';
+  let name = rawName;
+  const cut = Math.max(name.lastIndexOf('/'), name.lastIndexOf(':'));
+  if (cut >= 0) name = name.slice(cut + 1);
+  name = name.replace(
+    /^(deepseek|anthropic|claude|openai|gpt|google|gemini|qwen|aliyun|zhipu|glm|moonshot|kimi|xai|grok|tencent|hunyuan|baidu|ernie|minimax|bytedance|doubao|volcengine|stepfun|sensenova|workbuddy)[-_]/i,
+    ''
+  );
+  if (/^v\d/.test(name)) name = name.slice(1);
+  const parts = name.split(/[-_ ]+/).filter(Boolean);
+  if (parts.length === 0) return '';
+  if (parts.length === 1) return parts[0].slice(0, 12);
+  let tail = '';
+  for (let i = 1; i < parts.length; i += 1) tail += parts[i].charAt(0);
+  return parts[0] + tail;
+}
+
+/** 在跑子代理已进行时长 */
+export function dspElapsedMs(sub, now) {
+  if (typeof sub.since !== 'number') return -1;
+  const end = typeof now === 'number' ? now : Date.now();
+  return Math.max(0, end - sub.since);
+}
+
+/**
+ * 从会话列表快照算出这一行要展示的进度。
+ * @param summary 会话摘要（含 id）
+ * @param list 列表快照（projectionsBySession / byId）
+ * @param statuses 会话状态 Map
+ * @param resolvePending 判定「等你回答」的回调，传入 pendingInteraction.kind，返回可见类型或 undefined
+ * @returns 无内容时返回 undefined，让行保持原样
+ */
+export function dspProgressOf(summary, list, statuses, resolvePending) {
+  try {
+    if (list === undefined || list.projectionsBySession === undefined) return undefined;
+    const bag = list.projectionsBySession[summary.id];
+    if (bag === undefined || bag.values === undefined) return undefined;
+    const values = bag.values;
+    const status = statuses === undefined ? undefined : statuses.get(summary.id);
+    const ask =
+      status !== undefined &&
+      status.pendingInteraction !== undefined &&
+      typeof resolvePending === 'function' &&
+      resolvePending(status.pendingInteraction.kind) !== undefined;
+
+    const taskList =
+      values.agentTeam !== undefined && Array.isArray(values.agentTeam.tasks) ? values.agentTeam.tasks : [];
+    let total = 0;
+    let done = 0;
+    let active = 0;
+    for (const task of taskList) {
+      if (task.status === 'deleted') continue;
+      total += 1;
+      if (task.status === 'completed') done += 1;
+      else if (task.status === 'in_progress') active += 1;
+    }
+
+    const catalog = Array.isArray(values.subagentCatalog) ? values.subagentCatalog : [];
+    const subs = [];
+    let subTotal = 0;
+    for (const entry of catalog) {
+      if (entry.mode === 'external') continue;
+      subTotal += 1;
+      const child = list.byId[entry.id];
+      const childStatus = statuses === undefined ? undefined : statuses.get(entry.id);
+      const runningFlag =
+        childStatus !== undefined && childStatus.running !== undefined
+          ? childStatus.running === true
+          : child !== undefined && child.running === true;
+      if (!runningFlag) continue;
+      const timing =
+        child !== undefined && child.projectionValues !== undefined ? child.projectionValues.subagentTiming : undefined;
+      const since = timing !== undefined && timing.active !== undefined ? timing.active.since : child !== undefined ? child.createdAt : undefined;
+      subs.push({
+        id: entry.id,
+        name: entry.name !== undefined ? entry.name : entry.label !== undefined ? entry.label : entry.id,
+        since,
+        settled: timing !== undefined && typeof timing.settledMs === 'number' ? timing.settledMs : 0,
+        through: timing !== undefined && timing.active !== undefined ? timing.active.through : undefined,
+      });
+    }
+
+    const hasWork = total > 0 || subs.length > 0;
+    if (!hasWork && !ask) return undefined;
+
+    let modelInfo;
+    if (hasWork && values.modelSelection !== undefined) {
+      const next = values.modelSelection.next;
+      const selection = next !== undefined && next !== null ? next : values.modelSelection.lastUsed;
+      if (selection !== undefined && selection !== null) {
+        modelInfo = { provider: selection.provider, model: selection.model };
+      }
+    }
+
+    return { total, done, active, subTotal, subs, model: modelInfo, ask };
+  } catch {
+    return undefined;
+  }
+}

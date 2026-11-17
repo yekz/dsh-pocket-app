@@ -34,3 +34,11 @@ tools/publish-update.json
 
 # 本机排查临时产物（真机截图 / uiautomator dump）
 .tmp/
+
+# DSH 核心包备份里的整包二进制：单文件 209 MB，超托管上限。
+# 可回退性由「原版 client.js + repack 脚本」保证，见 backup/dsh-core/README.md。
+backup/dsh-core/original/app.asar.original
+# work/ 只保留补丁输入与产物（含 209 MB 的 app.asar.patched 不在此列），其余取证 scratch 不入库
+backup/dsh-core/work/*
+!backup/dsh-core/work/client.js.current
+!backup/dsh-core/work/client.js.patched

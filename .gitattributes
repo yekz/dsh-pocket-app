@@ -1,0 +1,3 @@
+# DSH 核心包备份必须逐字节保真：asar 里每个文件带整文件与分块 SHA256，
+# 补丁产物一旦被换行转换，重打包校验就会 MATCH=false。
+backup/dsh-core/** -text
