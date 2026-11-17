@@ -147,7 +147,8 @@ object Glyphs {
       val s = scaleFor(size.toFloat())
       when (kind) {
         "mac" -> draw(macPath, canvas)
-        "win" -> draw(winPath, canvas)
+        // Windows 缩一点再画：见 WIN_SCALE。
+        "win" -> draw(winPath, canvas, WIN_SCALE)
         else -> drawBox(canvas, s)
       }
     }
@@ -159,14 +160,18 @@ object Glyphs {
      * `y 0..24`。统一按 24 的框缩放会让苹果偏小偏上，所以按 path 的 bounds 求一个
      * 等比缩放 + 居中偏移——和网页端 `mask-size:contain` 的观感一致。
      */
-    private fun draw(path: Path, canvas: Canvas) {
+    private fun draw(path: Path, canvas: Canvas, shrink: Float = 1f) {
       val b = RectF()
       path.computeBounds(b, true)
       if (b.isEmpty) return
-      val k = minOf(size / b.width(), size / b.height())
+      // 目标格按 shrink 收一圈，再在整格里居中——缩完的位置仍与原格同心。
+      val box = size * shrink
+      val k = minOf(box / b.width(), box / b.height())
+      val dx = (size - box) / 2f
+      val dy = (size - box) / 2f
       matrix.reset()
       matrix.postScale(k, k)
-      matrix.postTranslate(-b.left * k + (size - b.width() * k) / 2f, -b.top * k + (size - b.height() * k) / 2f)
+      matrix.postTranslate(-b.left * k + dx + (box - b.width() * k) / 2f, -b.top * k + dy + (box - b.height() * k) / 2f)
       val scaled = Path()
       path.transform(matrix, scaled)
       canvas.drawPath(scaled, fill)
@@ -193,6 +198,15 @@ object Glyphs {
           "1.09-4.61 1.09zM15.53 3.83c.843-1.012 1.4-2.427 1.245-3.83-1.207.052-2.662.805" +
           "-3.532 1.818-.78.896-1.454 2.338-1.273 3.714 1.338.104 2.715-.688 3.559-1.701"
 
+      /**
+       * Windows 图标的额外缩小系数。
+       *
+       * 两条 path 的包围盒不同：苹果是 `x 4.9..19.1`、`y 0..21.6`（细长），
+       * Windows 是 `x 0..24`、`y 0..24`（满格四个方块）。两者都按「等比铺满边长」画时，
+       * Windows 四条边全贴格、实心面积也大，看上去比苹果大一圈。缩到 0.86 后
+       * 两者视觉重量接近，同一行里不再一高一低。
+       */
+      const val WIN_SCALE = 0.86f
       /** 与 0.3.85 的 `.av.win` mask 逐字一致。 */
       const val WIN_PATH =
         "M0 3.449L9.75 2.1v9.451H0m10.949-9.602L24 0v11.4H10.949M0 12.6h9.75v9.451L0 20.699" +

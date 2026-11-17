@@ -308,3 +308,14 @@ test('落在已拉开的面板里，仍能把它推回去', () => {
     '右板往右推才是关闭',
   );
 });
+
+test('Windows 图标要单独缩一点，四块方块铺满整格比苹果显大', () => {
+  const glyphs = read('Glyphs.kt');
+  // Windows 那条 path 是 0..24 满格，苹果只有 x 4.9..19.1、y 0..21.6；
+  // 同样按「等比铺满边长」画，Windows 四条边全贴格，看起来比苹果大一圈。
+  const scale = glyphs.match(/WIN_SCALE\s*=\s*([\d.]+)f/);
+  assert.ok(scale, 'Windows 需要一份自己的缩放常量');
+  const k = Number(scale[1]);
+  assert.ok(k > 0.7 && k < 1, `Windows 缩放要略小于 1 又别太小，当前 ${k}`);
+  assert.match(glyphs, /draw\(winPath, canvas, WIN_SCALE\)/, '画 Windows 时用这份缩放');
+});
