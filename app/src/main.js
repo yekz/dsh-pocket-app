@@ -159,7 +159,7 @@ async function runFallback(id, st, s) {
     ['wan', s.wanUrl, st.wanOk],
   ].filter(([kind, url, ok]) => kind && url && !ok);
   if (!jobs.length) return;
-  const key = `${id}:${st.channel}:${st.lanNote}:${st.wanNote}`;
+  const key = `${id}:${st.channel}:${st.lanNote}:${st.wanNote}:${st.lanMs}:${st.wanMs}:${st.ms}`;
   const fresh = (fallbackProbes[id]?.at ?? 0) + FALLBACK_TTL_MS > Date.now();
   if (fresh && fallbackProbes[id]?.sig === key) return;
   if (fallbackPending.has(key)) return;
@@ -171,6 +171,26 @@ async function runFallback(id, st, s) {
     for (const [kind, r] of results) if (r.ok) entry[kind] = r;
     fallbackProbes[id] = entry;
     render();
+    // 有线路被复核补判为通，就把合并后的状态回写 Rust。Rust 据此记一格心跳，
+    // 面板（读心跳档位）与卡片（读 effectiveStatus）才不会一个写不可用、一个写可达。
+    // 回写失败只记日志：卡片已经用 effectiveStatus 显示，IPC 失败不该让它退回离线。
+    if (results.some(([, r]) => r.ok)) {
+      const merged = effectiveStatus(st, fallbackProbes[id]);
+      void invoke('apply_webview_probe', {
+        id,
+        patch: {
+          channel: merged.channel,
+          reachable: merged.reachable,
+          ms: merged.ms,
+          lanOk: merged.lanOk,
+          lanMs: merged.lanMs,
+          wanOk: merged.wanOk,
+          wanMs: merged.wanMs,
+          lanNote: merged.lanNote,
+          wanNote: merged.wanNote,
+        },
+      }).catch((e) => console.warn('[dsh-pocket] WebView 复核回写失败', e));
+    }
   } finally {
     fallbackPending.delete(key);
   }

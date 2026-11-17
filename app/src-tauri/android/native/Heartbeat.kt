@@ -32,6 +32,12 @@ object Beat {
   /** 面板的时间窗：5 分钟。 */
   const val PANEL_WINDOW_MS = 5 * 60 * 1000L
 
+  /**
+   * 面板最多展示的最近格数。窗口有 60 格，退避后能跨五个多小时；
+   * 面板只取最近这一段，再按真实时间戳裁到 [PANEL_WINDOW_MS]，不把整段全画。
+   */
+  const val PANEL_CELLS = 30
+
   const val CELL_DP = 2.6f
   const val CELL_HEIGHT_DP = 3.5f
   const val GAP_DP = 1.4f

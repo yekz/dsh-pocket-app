@@ -422,17 +422,31 @@ fn dispatch_inner(method: &str, params: &str) -> String {
 static STATUS_PROBE_AT: AtomicU64 = AtomicU64::new(0);
 static SESSIONS_AT: AtomicU64 = AtomicU64::new(0);
 
+/// 原子认领一个节流窗口：距上次不足 `every_ms` 返回 false；否则把 slot 更新为
+/// `now` 并返回 true。`compare_exchange_weak` 保证并发调用只有一个赢家，
+/// 避免 load→store 之间被抢占导致同轮起多份探测。
+fn try_claim(slot: &AtomicU64, now: u64, every_ms: u64) -> bool {
+    let mut last = slot.load(Ordering::Relaxed);
+    loop {
+        if now.saturating_sub(last) < every_ms {
+            return false;
+        }
+        match slot.compare_exchange_weak(last, now, Ordering::AcqRel, Ordering::Relaxed) {
+            Ok(_) => return true,
+            Err(observed) => last = observed,
+        }
+    }
+}
+
 /// 距上次不足 `every_ms` 就跳过，否则在后台线程跑一次。
 fn spawn_throttled(slot: &AtomicU64, every_ms: u64, job: impl FnOnce() + Send + 'static) {
     let now = std::time::SystemTime::now()
         .duration_since(std::time::UNIX_EPOCH)
         .map(|d| d.as_millis() as u64)
         .unwrap_or(0);
-    let last = slot.load(Ordering::Relaxed);
-    if now.saturating_sub(last) < every_ms {
+    if !try_claim(slot, now, every_ms) {
         return;
     }
-    slot.store(now, Ordering::Relaxed);
     std::thread::spawn(job);
 }
 
@@ -562,6 +576,38 @@ mod tests {
             name: name.to_string(),
             ..Default::default()
         }
+    }
+
+    #[test]
+    fn try_claim_lets_exactly_one_of_sixteen_threads_win_a_slot() {
+        use std::sync::atomic::{AtomicU64, Ordering};
+        use std::sync::{Arc, Barrier};
+
+        let slot = Arc::new(AtomicU64::new(0));
+        let barrier = Arc::new(Barrier::new(16));
+        let winners = Arc::new(AtomicU64::new(0));
+        let now = 10_000u64;
+        let every_ms = 1_200u64;
+        let mut handles = Vec::new();
+        for _ in 0..16 {
+            let slot = slot.clone();
+            let barrier = barrier.clone();
+            let winners = winners.clone();
+            handles.push(std::thread::spawn(move || {
+                barrier.wait();
+                if try_claim(slot.as_ref(), now, every_ms) {
+                    winners.fetch_add(1, Ordering::Relaxed);
+                }
+            }));
+        }
+        for h in handles {
+            h.join().unwrap();
+        }
+        assert_eq!(
+            winners.load(Ordering::Relaxed),
+            1,
+            "16 线程同时认领同一 slot 必须恰好 1 个成功"
+        );
     }
 
     #[test]

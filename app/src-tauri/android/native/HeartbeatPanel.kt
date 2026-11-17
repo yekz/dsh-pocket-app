@@ -54,7 +54,9 @@ class HeartbeatPanel(
   /** 每隔几秒探一次，面板开着就别让读数停在打开那一刻。 */
   fun refresh(status: LineStatus) {
     current = status
-    val known = status.reachable
+    // ms=0 是探测没拿到延迟，不是「极快」。reachable 为真但 ms=0 时也算没通，
+    // 不点亮、不写「· 0 ms」，免得把一次探测失败读成瞬时最快。
+    val known = status.reachable && status.ms > 0
     val tone = if (known) Beat.tone(status.channel, p) else p.off
     stateDot.setColor(tone)
 
@@ -67,8 +69,12 @@ class HeartbeatPanel(
     state.setTextColor(if (known) p.muted else p.off)
 
     val now = System.currentTimeMillis()
-    val window = status.beat.filter { it.at >= now - Beat.PANEL_WINDOW_MS }
-    chart.bind(status.beat, now, status.channel)
+    // 窗口最多 60 格、退避后能跨五个多小时。先取最近一段，再按真实时间戳裁到 5 分钟，
+    // 面板与折线只画这段时间里的采样，不把整段历史全铺上来。
+    val window = status.beat
+      .takeLast(Beat.PANEL_CELLS)
+      .filter { it.at >= now - Beat.PANEL_WINDOW_MS }
+    chart.bind(window, now, status.channel)
     bindStats(window)
     bindLast(status, now)
     bindDetail(status, window)

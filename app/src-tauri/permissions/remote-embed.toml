@@ -16,6 +16,9 @@ commands.allow = [
   "split_layout",
   "split_resize",
   "probe_now",
+  # WebView 复核回写：探针在 WebView 里补判通后，把字段白名单结果写回 Rust 心跳。
+  # 与 probe_now 同级，守卫要求 generate_handler 里的命令都列在这张表。
+  "apply_webview_probe",
   "sessions_refresh",
   "notify_set",
   "notify_set_kind",

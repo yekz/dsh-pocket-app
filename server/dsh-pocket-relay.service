@@ -2,6 +2,8 @@
 #
 # 安装：
 #   sudo cp dsh-pocket-relay.service /etc/systemd/system/
+#   # 用专用账号运行，不用共享的 www（审计 F12）。系统无 relay 用户时先建：
+#   sudo useradd --system --no-create-home --shell /usr/sbin/nologin relay
 #   sudo cp dsh-pocket-relay.env.example /etc/dsh-pocket-relay.env   # 填密钥
 #   sudo chmod 600 /etc/dsh-pocket-relay.env
 #   sudo systemctl daemon-reload && sudo systemctl enable --now dsh-pocket-relay
@@ -20,8 +22,8 @@ Wants=network-online.target
 
 [Service]
 Type=simple
-User=www
-Group=www
+User=relay
+Group=relay
 WorkingDirectory=/www/wwwroot/dsh-pocket-relay/server
 EnvironmentFile=/etc/dsh-pocket-relay.env
 Environment=NODE_ENV=production

@@ -837,7 +837,7 @@ test('公网隧道自动恢复：dispose（进程退出/重启）保留标记，
   await fsp.rm(home, { recursive: true, force: true });
 });
 
-test('RPC：局域网密码独立于公网；lanTokenRefresh 刷新并返回新密码（issue #18）', async () => {
+test('RPC：status 不下发明文密码，只带 tokenSet 布尔；revealPin 按需取明文（安全修复 P0）', async () => {
   const internals = stubInternals();
   const service = createPocketService({ dshPort: 3080, port: 3081, internals });
   const conn = fakeCtxConnection();
@@ -852,14 +852,55 @@ test('RPC：局域网密码独立于公网；lanTokenRefresh 刷新并返回新�
   await service.startProxy();
 
   const s = await conn.handler(POCKET_ENDPOINTS.status, {});
-  assert.equal(s.value.accessToken, '99999999', '公网密码');
-  assert.equal(s.value.lanToken, '11111111', '局域网密码独立');
+  assert.equal(s.value.tokenSet, true, '公网密码只报布尔');
+  assert.equal(s.value.lanTokenSet, true, '局域网密码只报布尔');
+  assert.equal(s.value.accessToken, undefined, 'status 不含公网密码明文');
+  assert.equal(s.value.lanToken, undefined, 'status 不含局域网密码明文');
+  assert.equal(s.value.addQr, undefined, 'status 不再内嵌组合二维码（含明文 PIN）');
+  assert.equal(s.value.addPayload, undefined, 'status 不再内嵌组合二维码载荷（含明文 PIN）');
+  const raw = JSON.stringify(s.value);
+  assert.ok(!raw.includes('99999999'), 'status 序列化后不含公网密码');
+  assert.ok(!raw.includes('11111111'), 'status 序列化后不含局域网密码');
+
+  const pub = await conn.handler(POCKET_ENDPOINTS.revealPin, { which: 'public' });
+  assert.equal(pub.ok, true);
+  assert.equal(pub.value.pin, '99999999', 'revealPin 可取公网密码');
+  const lan1 = await conn.handler(POCKET_ENDPOINTS.revealPin, { which: 'lan' });
+  assert.equal(lan1.ok, true);
+  assert.equal(lan1.value.pin, '11111111', 'revealPin 可取局域网密码');
+  const bad = await conn.handler(POCKET_ENDPOINTS.revealPin, { which: 'other' });
+  assert.equal(bad.ok, false, 'revealPin 拒绝未知类型');
 
   const r = await conn.handler(POCKET_ENDPOINTS.lanTokenRefresh, {});
   assert.equal(r.ok, true);
   assert.equal(r.value.lanToken, '22222222', '刷新返回新密码');
-  const s2 = await conn.handler(POCKET_ENDPOINTS.status, {});
-  assert.equal(s2.value.lanToken, '22222222', 'status 反映新密码');
+  const lan2 = await conn.handler(POCKET_ENDPOINTS.revealPin, { which: 'lan' });
+  assert.equal(lan2.value.pin, '22222222', 'revealPin 反映刷新后的密码');
+
+  await service.dispose();
+});
+
+test('RPC：addQr 端点按需生成组合二维码，status 内不再带二维码（安全修复 P0）', async () => {
+  const internals = stubInternals();
+  const service = createPocketService({ dshPort: 3080, port: 3081, internals });
+  const conn = fakeCtxConnection();
+  installPocketRpc({ connection: conn }, {
+    service,
+    getToken: () => '99999999',
+    getLanToken: () => '11111111',
+    log: { error() {}, warn() {} },
+  });
+  await service.startProxy();
+
+  const qr = await conn.handler(POCKET_ENDPOINTS.addQr, {});
+  assert.equal(qr.ok, true, 'addQr 端点可用');
+  assert.match(qr.value.addPayload, /^dshpocket:\/\/add\?/, '返回组合二维码载荷');
+  assert.ok(qr.value.addPayload.includes('lpin=11111111'), '载荷含局域网 PIN');
+  assert.ok(qr.value.addQr, '返回二维码图片');
+
+  const s = await conn.handler(POCKET_ENDPOINTS.status, {});
+  assert.equal(s.value.addQr, undefined, 'status 不再带组合二维码');
+  assert.equal(s.value.addPayload, undefined, 'status 不再带组合二维码载荷');
 
   await service.dispose();
 });

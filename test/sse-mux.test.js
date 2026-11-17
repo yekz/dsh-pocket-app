@@ -98,6 +98,90 @@ test('合流服务端：一条 WS 订阅多条 SSE，事件、结束、错误各
   assert.ok(!received.some((m) => m.id === 'd' && m.op === 'open'));
 });
 
+test('满额时同 id 重订阅应放行，不能被误判为超出订阅上限', async (t) => {
+  // 上游只回 200 且保持连接，避免 res 'end' 把订阅删掉影响计数。
+  const upstream = http.createServer((req, res) => {
+    res.writeHead(200, { 'content-type': 'text/event-stream' });
+    res.write('data: keep\n\n');
+  });
+  await new Promise((r) => upstream.listen(0, '127.0.0.1', r));
+  const upPort = upstream.address().port;
+
+  const received = [];
+  const handlers = {};
+  const ws = {
+    readyState: 1,
+    on: (ev, fn) => { handlers[ev] = fn; },
+    send: (raw) => { received.push(JSON.parse(raw)); },
+    close: () => {},
+  };
+  const session = createSseMuxSession({ ws, req: { headers: {} }, upstream: { host: '127.0.0.1', port: upPort } });
+  const emit = (obj) => handlers.message(JSON.stringify(obj));
+  t.after(() => {
+    try { session.close(); } catch {}
+    upstream.closeAllConnections?.();
+    upstream.close();
+  });
+
+  for (let i = 0; i < 48; i++) emit({ op: 'sub', id: `s${i}`, path: '/sse' });
+  assert.equal(session.subscriptions(), 48, '应正好占满 48 路');
+
+  emit({ op: 'sub', id: 's0', path: '/sse' });
+  await delay(50);
+  assert.ok(
+    !received.some((m) => m.id === 's0' && m.op === 'err' && m.message === 'too many subscriptions'),
+    '满额时同 id 重订阅是替换，不该被误判为超出订阅上限',
+  );
+  assert.equal(session.subscriptions(), 48, '同 id 替换后订阅数不变');
+});
+
+test('取消订阅会清掉上游响应头定时器，不留残留', async (t) => {
+  // spy 出「长定时器」（响应头超时），验证 unsub 后它被清掉。
+  const origSet = globalThis.setTimeout;
+  const origClear = globalThis.clearTimeout;
+  const longTimers = new Set();
+  globalThis.setTimeout = (fn, ms, ...args) => {
+    const handle = origSet(fn, ms, ...args);
+    if (typeof ms === 'number' && ms >= 10_000) longTimers.add(handle);
+    return handle;
+  };
+  globalThis.clearTimeout = (handle) => {
+    longTimers.delete(handle);
+    return origClear(handle);
+  };
+  t.after(() => {
+    globalThis.setTimeout = origSet;
+    globalThis.clearTimeout = origClear;
+  });
+
+  const upstream = http.createServer(() => {}); // 一直不回响应头
+  await new Promise((r) => upstream.listen(0, '127.0.0.1', r));
+  const handlers = {};
+  const ws = {
+    readyState: 1,
+    on: (ev, fn) => { handlers[ev] = fn; },
+    send: () => {},
+    close: () => {},
+  };
+  const session = createSseMuxSession({
+    ws, req: { headers: {} }, upstream: { host: '127.0.0.1', port: upstream.address().port },
+  });
+  t.after(() => {
+    try { session.close(); } catch {}
+    upstream.closeAllConnections?.();
+    upstream.close();
+  });
+
+  const emit = (obj) => handlers.message(JSON.stringify(obj));
+  const before = longTimers.size;
+  emit({ op: 'sub', id: 's1', path: '/slow' });
+  await delay(50);
+  assert.equal(longTimers.size, before + 1, '订阅应挂一个响应头超时定时器');
+
+  emit({ op: 'unsub', id: 's1' });
+  assert.equal(longTimers.size, before, '取消订阅应清掉定时器，不留残留');
+});
+
 test('注入脚本：把 6 条 EventSource 收敛到 1 条 WebSocket，并保留事件语义', async (t) => {
   // 用假的 self / WebSocket 跑一遍 shim，验证它真的只开一条连接、订阅逐条下推、
   // 事件能派发到 onmessage / addEventListener，close 之后不再收。

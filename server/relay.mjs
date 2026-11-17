@@ -78,7 +78,7 @@ const TUNNEL_PATHS = new Set([CONTROL_PATH, MOBILE_TUNNEL_PATH]);
 // 的对外地址，所以在业务口上本地应答，不穿过隧道。
 const MOBILE_HEALTH_PATHS = new Set(['/healthz', '/api/mobile/v1/health']);
 const MOBILE_HEALTH_SERVICE = 'dsh-mobile-relay';
-const REGISTER_TIMEOUT_MS = 10_000;
+const REGISTER_TIMEOUT_MS = 5_000;
 const MAX_FAILED_REGISTRATIONS_PER_MIN = 5;
 
 if (!PUBLIC_HOST) fail('缺少 RELAY_PUBLIC_HOST（公网主机名，用于重建 Host 头）');
@@ -330,10 +330,32 @@ function sanitizeInbound(raw, clientIp) {
   return { headers, hostile };
 }
 
+// IP 字面量校验（IPv4 / IPv6）。F2：X-Real-IP 只认合法 IP，非法值一律当没带。
+// 这里不 import lib/relay-headers.mjs——AGENTS §4 规定 server/ 只许 import relay-protocol.mjs。
+function isIpLiteral(value) {
+  if (typeof value !== 'string' || !value) return false;
+  const s = value.trim();
+  if (/^\d{1,3}(?:\.\d{1,3}){3}$/.test(s)) {
+    return s.split('.').every((part) => Number(part) >= 0 && Number(part) <= 255);
+  }
+  return s.includes(':') && /^[0-9a-fA-F:.]+$/.test(s);
+}
+
+function isLoopbackAddress(addr) {
+  if (typeof addr !== 'string') return false;
+  const s = addr.trim();
+  return s === '127.0.0.1' || s === '::1' || s === '::ffff:127.0.0.1';
+}
+
+// F2：只有对端是 loopback（nginx 本机转发）时才采信 X-Real-IP，且值必须是合法 IP 字面量。
+// 非 loopback 对端伪造该头无效，退化为 socket 对端地址。
 function clientIpOf(req) {
+  const remote = req.socket.remoteAddress ?? '';
   const fromNginx = req.headers['x-real-ip'];
-  if (typeof fromNginx === 'string' && fromNginx) return fromNginx.trim();
-  return req.socket.remoteAddress ?? '';
+  if (isLoopbackAddress(remote) && typeof fromNginx === 'string' && isIpLiteral(fromNginx)) {
+    return fromNginx.trim();
+  }
+  return remote;
 }
 
 function isSafePath(path) {
@@ -515,7 +537,11 @@ function onTunnelSocket(ws, ip) {
       // F5：同一实例重复注册 = 旧连接已死或被顶替，踢掉旧的（1012 = service restart）
       const previous = tunnels.get(instanceId);
       if (previous && previous.ws !== ws) {
-        warn('replacing stale tunnel for instance', instanceId);
+        // F5：顶替日志必须记 旧IP / 存活时长 / 新IP，便于事后定位是谁把谁踢了；只记 IP，不记密钥。
+        const oldIp = previous.remoteIp ?? '?';
+        const uptimeSec = Math.round((Date.now() - previous.connectedAt) / 1000);
+        warn('replacing stale tunnel for instance', instanceId,
+          `oldIp=${oldIp}`, `uptimeSec=${uptimeSec}`, `newIp=${ip}`);
         tunnels.delete(instanceId);
         try { previous.ws.close(1012, 'replaced by a new connection'); } catch { /* 忽略 */ }
       }
@@ -762,8 +788,15 @@ const busy = http.createServer((req, res) => {
   }
   const { headers, hostile } = sanitizeInbound(req.headers, clientIpOf(req));
   if (hostile) {
-    res.writeHead(400, { 'content-type': 'text/plain; charset=utf-8' });
+    // F6：CL+TE 走私不能软结束——必须带 Connection: close 并立刻断流，
+    // 否则同一条 keep-alive 连接上残留的字节会被当成下一条请求解析。
+    res.writeHead(400, {
+      'content-type': 'text/plain; charset=utf-8',
+      'connection': 'close',
+    });
     res.end('conflicting content-length and transfer-encoding\n');
+    try { req.destroy(); } catch { /* 忽略 */ }
+    try { res.destroy(); } catch { /* 忽略 */ }
     return;
   }
 
@@ -858,7 +891,13 @@ busy.on('upgrade', (req, socket, head) => {
     socket.destroy();
     return;
   }
-  const { headers } = sanitizeInbound(req.headers, clientIpOf(req));
+  const { headers, hostile } = sanitizeInbound(req.headers, clientIpOf(req));
+  if (hostile) {
+    // F6：WS 升级同样拒绝 CL+TE 走私——与业务口 HTTP 路径保持一致，回 400 后断流。
+    socket.write('HTTP/1.1 400 Bad Request\r\nconnection: close\r\ncontent-length: 0\r\n\r\n');
+    socket.destroy();
+    return;
+  }
   const id = tunnel.allocId();
   const s = new Stream(tunnel, id, 'ws');
   s.socket = socket;
@@ -951,10 +990,12 @@ function shutdown(signal) {
 process.on('SIGTERM', () => shutdown('SIGTERM'));
 process.on('SIGINT', () => shutdown('SIGINT'));
 
-// 兜底：别让一次异常把中转打死（systemd 也会重启，但少重启一次就少断一次）
+// 兜底：异常状态已不可信，记录后主动退出，让 systemd 按 Restart=always 拉起一个干净进程。
 process.on('uncaughtException', (err) => {
   console.error('[relay] uncaught exception:', err?.stack ?? err);
+  process.exit(1);
 });
 process.on('unhandledRejection', (err) => {
   console.error('[relay] unhandled rejection:', err?.stack ?? err);
+  process.exit(1);
 });

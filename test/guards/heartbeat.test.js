@@ -32,8 +32,8 @@ test('心跳跟探测结果一起写回，三个入口都走 store_probe', () =>
     3,
     '看门狗 / 手动重探 / 整轮重探三处都要记心跳，少一处条就会凭空变短',
   );
-  // 探不通必须留空，不能写 0：0 ms 读起来是「极快」。
-  assert.ok(rust.includes('ms: st.reachable.then_some(st.ms)'), '探不通的格要留 null');
+  // 探不通、或没探到延迟（ms=0）都要留空：0 ms 读起来是「极快」。
+  assert.ok(rust.includes('(st.reachable && st.ms > 0).then_some(st.ms)'), '探不通或 0ms 的格要留 null');
 });
 
 test('原生壳读得到心跳：字段、null、三档', () => {
@@ -72,4 +72,44 @@ test('面板只画采集得到的项，不编诊断结论', () => {
   }
   assert.ok(panel.includes('shell.bootstrap.version'), '插件版本读真实版本');
   assert.ok(panel.includes('Beat.PANEL_WINDOW_MS'), '折线窗口与别处共用同一个常量');
+  assert.ok(panel.includes('takeLast(Beat.PANEL_CELLS)'), '面板取最近 N 格，不把 60 格全画');
+});
+
+test('状态新鲜判断：刚刷过就跳过，比较符用 <', () => {
+  const shell = read(`${NATIVE_DIR}/NativeShell.kt`);
+  const m = shell.match(/if \(!force && SystemClock\.elapsedRealtime\(\) - bootstrapAtMs\s*([<>])\s*STATUS_FRESH_MS\)/);
+  assert.ok(m, '要找到 STATUS_FRESH_MS 的新鲜判断');
+  assert.equal(m[1], '<', 'elapsed 小（刚刷过）时应跳过补刷，比较符必须是 <');
+});
+
+test('面板按最近 N 格 + 真实时间戳裁剪，不被固定 60 格全画', () => {
+  const beat = read(`${NATIVE_DIR}/Heartbeat.kt`);
+  assert.ok(/const val PANEL_CELLS\s*=/.test(beat), '要有面板展示格数常量');
+  const panel = read(`${NATIVE_DIR}/HeartbeatPanel.kt`);
+  assert.ok(/takeLast\(Beat\.PANEL_CELLS\)/.test(panel), '面板要取最近 N 格');
+  assert.ok(/it\.at\s*>=\s*now\s*-\s*Beat\.PANEL_WINDOW_MS/.test(panel), '仍要按真实时间戳裁剪');
+});
+
+test('面板状态：ms 为 0 时不当成探通，不显示「· 0 ms」', () => {
+  const panel = read(`${NATIVE_DIR}/HeartbeatPanel.kt`);
+  const m = panel.match(/val known = ([^\n]+)/);
+  assert.ok(m, 'refresh 里要有 known 的计算');
+  assert.ok(/status\.reachable\s*&&\s*status\.ms\s*>\s*0/.test(m[1]),
+    `known 必须同时要求 reachable 且 ms>0，当前是「${m[1]}」`);
+});
+
+test('Kotlin 与 Rust 的三档数值一致', () => {
+  const rust = read('app/src-tauri/src/lib.rs');
+  const beat = read(`${NATIVE_DIR}/Heartbeat.kt`);
+  const val = (text, re) => {
+    const m = text.match(re);
+    assert.ok(m, `没找到档位常量：${re}`);
+    return Number(m[1]);
+  };
+  // 三组数值必须在 Kotlin 与 Rust 两处相等；一处改了另一处没跟就会在这里红。
+  for (const [k, r] of [['DOWN', 'BEAT_DOWN'], ['SLOW', 'BEAT_SLOW'], ['FAST', 'BEAT_FAST']]) {
+    const kVal = val(beat, new RegExp(`const val ${k} = (\\d+)`));
+    const rVal = val(rust, new RegExp(`pub const ${r}: u8 = (\\d+)`));
+    assert.equal(kVal, rVal, `档位 ${k}：Kotlin=${kVal} 与 Rust=${rVal} 不一致，需协调`);
+  }
 });

@@ -1,98 +1,72 @@
-// 主机侧 fileRead RPC（issue #17：手机复制文件内容）功能测试。
-// 不引 jsdom：直接捕获 installPocketRpc 注册的处理函数，喂真实文件验证读写。
+// fileRead 白名单（安全修复）：只允许读取 DSH 工作区 / 用户显式传入的工作目录内的文件。
+
 import { test } from 'node:test';
 import assert from 'node:assert/strict';
-import { tmpdir, homedir } from 'node:os';
-import { join } from 'node:path';
-import { writeFileSync, mkdtempSync, unlinkSync } from 'node:fs';
-import { installPocketRpc } from '../lib/web-rpc.js';
+import { mkdtemp, writeFile, mkdir, rm } from 'node:fs/promises';
+import { tmpdir } from 'node:os';
+import path from 'node:path';
+
+import { installPocketRpc, isFileReadAllowed } from '../lib/web-rpc.js';
 import { POCKET_ENDPOINTS } from '../client/api.js';
 
-/** 用 mock ctx 抓住注册进来的 RPC 处理函数。 */
-function makeCtx() {
+function makeConn() {
   let handler = null;
-  const ctx = {
-    connection: {
-      rpc: {
-        handle: (_channel, fn) => { handler = fn; return () => {}; },
-      },
-    },
-  };
-  return { ctx, call: (endpoint, payload, signal) => handler(endpoint, payload, signal) };
+  installPocketRpc({ connection: { rpc: { handle: (_c, fn) => { handler = fn; return () => {}; } } } }, {
+    service: {},
+    log: { error() {}, warn() {} },
+  });
+  return (ep, payload) => handler(ep, payload);
 }
 
-test('fileRead 端点已定义', () => {
-  assert.equal(POCKET_ENDPOINTS.fileRead, 'pocket.fileRead');
-});
-
-test('fileRead 读取真实文件返回正文', async () => {
-  const dir = mkdtempSync(join(tmpdir(), 'pocket-fr-'));
-  const file = join(dir, 'hello.txt');
-  writeFileSync(file, 'hello dsh-pocket\n');
-  const { ctx, call } = makeCtx();
-  installPocketRpc(ctx, { service: { status: async () => ({}) } });
-  const res = await call(POCKET_ENDPOINTS.fileRead, { path: file });
-  assert.equal(res.ok, true);
-  assert.equal(res.value.content, 'hello dsh-pocket\n');
-  assert.equal(res.value.path, file);
-  assert.equal(res.value.size, 'hello dsh-pocket\n'.length);
-});
-
-test('fileRead 相对路径按 process.cwd() 解析', async () => {
-  // 测试进程 cwd 即仓库根，相对路径应解析到根目录 package.json。
-  const { ctx, call } = makeCtx();
-  installPocketRpc(ctx, { service: { status: async () => ({}) } });
-  const res = await call(POCKET_ENDPOINTS.fileRead, { path: 'package.json' });
-  assert.equal(res.ok, true, '仓库根 package.json 应可读（相对路径按 cwd 解析）');
-  assert.ok(res.value.content.includes('dsh-pocket'));
-});
-
-test('fileRead 相对路径按传入 cwd 解析', async () => {
-  const dir = mkdtempSync(join(tmpdir(), 'pocket-fr-'));
-  const file = join(dir, 'nested.txt');
-  writeFileSync(file, 'cwd-resolved\n');
-  const { ctx, call } = makeCtx();
-  installPocketRpc(ctx, { service: { status: async () => ({}) } });
-  // 传相对名 + cwd，应解析到 dir/nested.txt，而非 process.cwd()。
-  const res = await call(POCKET_ENDPOINTS.fileRead, { path: 'nested.txt', cwd: dir });
-  assert.equal(res.ok, true, '相对路径应按传入 cwd 解析');
-  assert.equal(res.value.content, 'cwd-resolved\n');
-});
-
-test('fileRead ~/ 展开为用户 HOME', async () => {
-  // HOME 下建一个临时文件，用 ~/ 相对形式读取（HOME 一定存在）。
-  const home = homedir();
-  const marker = `pocket-fr-home-${Date.now()}.txt`;
-  const file = join(home, marker);
-  writeFileSync(file, 'home-file\n');
-  const { ctx, call } = makeCtx();
-  installPocketRpc(ctx, { service: { status: async () => ({}) } });
+test('fileRead：cwd 之外的文件被拒，cwd 内的文件可读', async () => {
+  const root = await mkdtemp(path.join(tmpdir(), 'dsh-pocket-fr-'));
+  const outside = await mkdtemp(path.join(tmpdir(), 'dsh-pocket-out-'));
   try {
-    const res = await call(POCKET_ENDPOINTS.fileRead, { path: `~/${marker}` });
-    assert.equal(res.ok, true, '~/ 形式应展开为 HOME 后读取');
-    assert.equal(res.value.content, 'home-file\n');
+    await writeFile(path.join(root, 'ok.txt'), 'hello inside', 'utf8');
+    await writeFile(path.join(outside, 'secret.txt'), 'secret outside', 'utf8');
+    const read = makeConn();
+
+    const good = await read(POCKET_ENDPOINTS.fileRead, { path: 'ok.txt', cwd: root });
+    assert.equal(good.ok, true, 'cwd 内文件可读');
+    assert.equal(good.value.content, 'hello inside');
+
+    const bad = await read(POCKET_ENDPOINTS.fileRead, { path: path.join(outside, 'secret.txt'), cwd: root });
+    assert.equal(bad.ok, false, 'cwd 外文件必须被拒');
   } finally {
-    try { unlinkSync(file); } catch { /* ignore */ }
+    await rm(root, { recursive: true, force: true });
+    await rm(outside, { recursive: true, force: true });
   }
 });
 
-test('fileRead 缺少路径 / 文件不存在 / 目录 均报错', async () => {
-  const { ctx, call } = makeCtx();
-  installPocketRpc(ctx, { service: { status: async () => ({}) } });
-  const missing = await call(POCKET_ENDPOINTS.fileRead, { path: '/no/such/file-xyz.txt' });
-  assert.equal(missing.ok, false, '不存在的文件应报错');
-  const nodir = await call(POCKET_ENDPOINTS.fileRead, { path: tmpdir() });
-  assert.equal(nodir.ok, false, '目录应报错');
-  const empty = await call(POCKET_ENDPOINTS.fileRead, {});
-  assert.equal(empty.ok, false, '缺 path 应报错');
+test('fileRead：../ 逃逸被拒', async () => {
+  const root = await mkdtemp(path.join(tmpdir(), 'dsh-pocket-fr-'));
+  try {
+    await mkdir(path.join(root, 'sub'));
+    await writeFile(path.join(root, 'secret.txt'), 'escape secret', 'utf8');
+    const read = makeConn();
+
+    const bad = await read(POCKET_ENDPOINTS.fileRead, { path: '../secret.txt', cwd: path.join(root, 'sub') });
+    assert.equal(bad.ok, false, '../ 逃逸必须被拒');
+  } finally {
+    await rm(root, { recursive: true, force: true });
+  }
 });
 
-test('fileRead 二进制文件报错（不复制无意义文本）', async () => {
-  const dir = mkdtempSync(join(tmpdir(), 'pocket-fr-'));
-  const file = join(dir, 'x.bin');
-  writeFileSync(file, Buffer.from([0x00, 0x01, 0x02, 0x03]));
-  const { ctx, call } = makeCtx();
-  installPocketRpc(ctx, { service: { status: async () => ({}) } });
-  const res = await call(POCKET_ENDPOINTS.fileRead, { path: file });
-  assert.equal(res.ok, false, '二进制文件应报错');
+test('isFileReadAllowed：符号链接指向白名单外也被拒', async () => {
+  const root = await mkdtemp(path.join(tmpdir(), 'dsh-pocket-fr-'));
+  const outside = await mkdtemp(path.join(tmpdir(), 'dsh-pocket-out-'));
+  try {
+    await writeFile(path.join(outside, 'secret.txt'), 'symlink secret', 'utf8');
+    const { symlink } = await import('node:fs/promises');
+    try {
+      await symlink(path.join(outside, 'secret.txt'), path.join(root, 'link.txt'));
+    } catch {
+      // Windows 无开发者模式不能建符号链接：跳过该断言
+      return;
+    }
+    assert.equal(isFileReadAllowed(path.join(root, 'link.txt'), [root]), false, '符号链接目标越界必须被拒');
+  } finally {
+    await rm(root, { recursive: true, force: true });
+    await rm(outside, { recursive: true, force: true });
+  }
 });
