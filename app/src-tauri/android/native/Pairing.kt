@@ -19,6 +19,7 @@ object Pairing {
     val lanPin: String,
     val wanUrl: String,
     val wanPin: String,
+    val tailcatUrl: String = "",
   )
 
   /** 解析失败回 null：调用方该提示「这不是配置串」，而不是存一条空记录。 */
@@ -37,6 +38,7 @@ object Pairing {
         lanPin = q["lpin"].orEmpty(),
         wanUrl = wanUrl,
         wanPin = q["wpin"].orEmpty(),
+        tailcatUrl = q["tc"].orEmpty(),
       )
     }
     return legacy(text)

@@ -17,6 +17,8 @@ data class ServerInfo(
   val lanPin: String = "",
   val wanUrl: String = "",
   val wanPin: String = "",
+  /** Tailcat 直连地址（`tc...`），电脑端起隧道后给你，App 用它直连不走中转。 */
+  val tailcatUrl: String = "",
   val platform: String = "",
 )
 
@@ -49,6 +51,11 @@ data class LineStatus(
    */
   val lanConnMs: Long? = null,
   val wanConnMs: Long? = null,
+  /** Tailcat 直连线路的读数。连通性、延迟、当前路径（直连/中转回退）都在这里。 */
+  val tailcatOk: Boolean = false,
+  val tailcatMs: Long = 0,
+  val tailcatNote: String = "",
+  val tailcatConnMs: Long? = null,
   val lanOk: Boolean = false,
   val lanMs: Long = 0,
   val wanOk: Boolean = false,
@@ -239,6 +246,7 @@ object SessionParser {
             lanPin = Json.str(o, "lanPin"),
             wanUrl = Json.str(o, "wanUrl"),
             wanPin = Json.str(o, "wanPin"),
+            tailcatUrl = Json.str(o, "tailcatUrl"),
             platform = Json.str(o, "platform"),
           ),
         )
@@ -291,6 +299,10 @@ object SessionParser {
           ms = Json.long(o, "ms"),
           lanConnMs = if (o.isNull("lanConnMs")) null else Json.long(o, "lanConnMs"),
           wanConnMs = if (o.isNull("wanConnMs")) null else Json.long(o, "wanConnMs"),
+          tailcatOk = Json.bool(o, "tailcatOk"),
+          tailcatMs = Json.long(o, "tailcatMs"),
+          tailcatNote = Json.str(o, "tailcatNote"),
+          tailcatConnMs = if (o.isNull("tailcatConnMs")) null else Json.long(o, "tailcatConnMs"),
           lanOk = Json.bool(o, "lanOk"),
           lanMs = Json.long(o, "lanMs"),
           wanOk = Json.bool(o, "wanOk"),

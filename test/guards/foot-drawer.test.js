@@ -36,11 +36,14 @@ test('线路行：结果列写延迟/不通且不折行，原因在下面一行�
   // 原因行按设计稿的语法：另起一行、标签列留空，原因落在地址那一列下面
   assert.match(css, /\.lines > div\.bad dd \{[^}]*var\(--off\)/, '原因行用警示色');
   assert.match(css, /\.lines > div\.bad dd \{[^}]*overflow-wrap:\s*anywhere/, '长原因要能折行，别撑爆卡片');
-  // 两条线各一行：内网、公网都要画（label 是循环里给的，这里守住两个标签都在）
+  // 三条线各一行：内网、中转、Tailcat 都要画（m01912 定的称呼）。
+  // 旧「公网」改名「中转」，第三条线用协议名 Tailcat 而非「直连」。
   assert.match(main, /label: '内网'/, '内网一行');
-  assert.match(main, /label: '公网'/, '公网一行');
+  assert.match(main, /label: '中转'/, '中转一行');
+  assert.match(main, /label: 'Tailcat'/, 'Tailcat 一行');
   assert.match(main, /if \(s\.lanUrl\) wanted\.push/, '内网有地址就画');
-  assert.match(main, /if \(s\.wanUrl\) wanted\.push/, '公网有地址就画');
+  assert.match(main, /if \(s\.wanUrl\) wanted\.push/, '中转有地址就画');
+  assert.match(main, /if \(s\.tailcatUrl\) wanted\.push/, 'Tailcat 有地址就画');
 });
 
 test('页脚是单行横条，任何一项都不折行', () => {

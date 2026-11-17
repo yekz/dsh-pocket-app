@@ -29,6 +29,11 @@ export const POCKET_ENDPOINTS = Object.freeze({
   // 两个端点与 status 同源、共用 RPC 鉴权栅栏；只有显式请求才下发敏感值。
   revealPin: 'pin.reveal',
   addQr: 'pocket.addQr',
+  // 直连隧道（tailcat）：开关、开配对窗口、吊销白名单。
+  // 身份串与手机公钥永不经 RPC 回显——status 里只有布尔与计数。
+  tailcatSetEnabled: 'tailcat.setEnabled',
+  tailcatPair: 'tailcat.pair',
+  tailcatRevoke: 'tailcat.revoke',
 });
 
 /** 语义化版本比较：a > b 返回正数，相等 0，a < b 负数（数字段 + 预发布后缀）。 */
@@ -81,5 +86,17 @@ export function redactStatus(s) {
     tunnelConfig: s?.tunnelConfig
       ?? { mode: 'quick', hostname: '', tokenSet: false, relayUrl: '', relaySecretSet: false },
     dshPort: s?.dshPort ?? null,
+    // 直连隧道：只有可读状态（没有身份串、没有手机公钥）
+    tailcat: s?.tailcat
+      ? {
+        available: s.tailcat.available === true,
+        enabled: s.tailcat.enabled === true,
+        running: s.tailcat.running === true,
+        ready: s.tailcat.ready === true,
+        address: typeof s.tailcat.address === 'string' ? s.tailcat.address : '',
+        paired: Number.isInteger(s.tailcat.paired) ? s.tailcat.paired : 0,
+        error: typeof s.tailcat.error === 'string' ? s.tailcat.error : null,
+      }
+      : null,
   };
 }

@@ -55,11 +55,13 @@ export function parseQr(raw) {
     const name = q.get('name') || '我的电脑';
     const lanUrl = q.get('lan') || '';
     const wanUrl = q.get('wan') || '';
-    if (!lanUrl && !wanUrl) return null;
+    const tailcatUrl = q.get('tc') || '';
+    if (!lanUrl && !wanUrl && !tailcatUrl) return null;
     return {
       id: '', name,
       lanUrl, lanPin: q.get('lpin') || '',
       wanUrl, wanPin: q.get('wpin') || '',
+      tailcatUrl,
     };
   }
   // 旧码：链接里带 ?token=
@@ -75,6 +77,7 @@ export function parseQr(raw) {
       id: '', name: u.hostname,
       lanUrl: isLan ? base : '', lanPin: isLan ? pin : '',
       wanUrl: isLan ? '' : base, wanPin: isLan ? '' : pin,
+      tailcatUrl: '',
     };
   } catch { return null; }
 }
@@ -345,7 +348,7 @@ function buildCard(s) {
 
 /** 结构签名：只有这些字段变了才需要重建卡片（名字、两条地址）。 */
 function cardSig(s) {
-  return `${s.name}\u0000${s.lanUrl ?? ''}\u0000${s.wanUrl ?? ''}`;
+  return `${s.name}\u0000${s.lanUrl ?? ''}\u0000${s.wanUrl ?? ''}\u0000${s.tailcatUrl ?? ''}`;
 }
 
 /** 把最新状态刷进已有的卡片节点，不新建节点、不重建列表。 */
@@ -365,9 +368,11 @@ function updateCard(cache, s) {
   cache.pillSlot.replaceChildren(headPill(s, st));
 
   // 线路行：两条地址固定，文本按状态更新
+  // 三条线路按统一称呼（m01912）：内网 / 中转 / Tailcat。
   const wanted = [];
   if (s.lanUrl) wanted.push({ label: '内网', url: s.lanUrl, ms: st?.lanMs, ok: st?.lanOk, note: st?.lanNote });
-  if (s.wanUrl) wanted.push({ label: '公网', url: s.wanUrl, ms: st?.wanMs, ok: st?.wanOk, note: st?.wanNote });
+  if (s.wanUrl) wanted.push({ label: '中转', url: s.wanUrl, ms: st?.wanMs, ok: st?.wanOk, note: st?.wanNote });
+  if (s.tailcatUrl) wanted.push({ label: 'Tailcat', url: s.tailcatUrl.slice(0, 24) + '…', ms: st?.tailcatMs, ok: st?.tailcatOk, note: st?.tailcatNote });
   // 线路区整块按需重建：不通行会多出一条原因行，行数随状态变，
   // 用「按索引改文本」要维护两套结构，得不偿失。一次状态刷新只建几个小节点。
   const rows = wanted.flatMap((r) => lineRow(r.label, r.url, r.ms, r.ok, r.note, busy));
@@ -1139,7 +1144,7 @@ addEventListener('resize', renderSplitHandles);
 async function saveAndProbe(server) {
   servers = await invoke('save_server', { server });
   render();
-  const saved = servers.find((x) => x.lanUrl === server.lanUrl && x.wanUrl === server.wanUrl);
+  const saved = servers.find((x) => x.lanUrl === server.lanUrl && x.wanUrl === server.wanUrl && x.tailcatUrl === server.tailcatUrl);
   if (saved) void probeOne(saved.id);
 }
 
@@ -1159,9 +1164,9 @@ async function removeServer(s) {
 }
 
 function openEditor(seed) {
-  editing = seed ?? { id: '', name: '', lanUrl: '', lanPin: '', wanUrl: '', wanPin: '' };
+  editing = seed ?? { id: '', name: '', lanUrl: '', lanPin: '', wanUrl: '', wanPin: '', tailcatUrl: '' };
   const f = $('#form');
-  for (const k of ['name', 'lanUrl', 'lanPin', 'wanUrl', 'wanPin']) f.elements[k].value = editing[k] ?? '';
+  for (const k of ['name', 'lanUrl', 'lanPin', 'wanUrl', 'wanPin', 'tailcatUrl']) f.elements[k].value = editing[k] ?? '';
   $('#editorTitle').textContent = editing.id ? '编辑电脑' : '添加电脑';
   $('#editor').showModal();
 }
@@ -1176,8 +1181,9 @@ $('#form').addEventListener('submit', async (e) => {
     lanPin: f.elements.lanPin.value.trim(),
     wanUrl: f.elements.wanUrl.value.trim(),
     wanPin: f.elements.wanPin.value.trim(),
+    tailcatUrl: f.elements.tailcatUrl.value.trim(),
   };
-  if (!data.lanUrl && !data.wanUrl) { e.preventDefault(); alert('内网和公网至少填一个'); return; }
+  if (!data.lanUrl && !data.wanUrl && !data.tailcatUrl) { e.preventDefault(); alert('内网、中转、Tailcat 至少填一个'); return; }
   await saveAndProbe(data);
 });
 
