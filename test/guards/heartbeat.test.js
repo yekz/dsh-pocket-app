@@ -32,8 +32,8 @@ test('心跳跟探测结果一起写回，三个入口都走 store_probe', () =>
     3,
     '看门狗 / 手动重探 / 整轮重探三处都要记心跳，少一处条就会凭空变短',
   );
-  // 探不通必须留空，不能写 0：0 ms 读起来是「极快」。
-  assert.ok(rust.includes('ms: st.reachable.then_some(st.ms)'), '探不通的格要留 null');
+  // 探不通、或没探到延迟（ms=0）都要留空：0 ms 读起来是「极快」。
+  assert.ok(rust.includes('(st.reachable && st.ms > 0).then_some(st.ms)'), '探不通或 0ms 的格要留 null');
 });
 
 test('原生壳读得到心跳：字段、null、三档', () => {
@@ -72,4 +72,88 @@ test('面板只画采集得到的项，不编诊断结论', () => {
   }
   assert.ok(panel.includes('shell.bootstrap.version'), '插件版本读真实版本');
   assert.ok(panel.includes('Beat.PANEL_WINDOW_MS'), '折线窗口与别处共用同一个常量');
+  assert.ok(panel.includes('takeLast(Beat.PANEL_CELLS)'), '面板取最近 N 格，不把 60 格全画');
+});
+
+test('状态新鲜判断：刚刷过就跳过，比较符用 <', () => {
+  const shell = read(`${NATIVE_DIR}/NativeShell.kt`);
+  const m = shell.match(/if \(!force && SystemClock\.elapsedRealtime\(\) - bootstrapAtMs\s*([<>])\s*STATUS_FRESH_MS\)/);
+  assert.ok(m, '要找到 STATUS_FRESH_MS 的新鲜判断');
+  assert.equal(m[1], '<', 'elapsed 小（刚刷过）时应跳过补刷，比较符必须是 <');
+});
+
+test('面板按最近 N 格 + 真实时间戳裁剪，不被固定 60 格全画', () => {
+  const beat = read(`${NATIVE_DIR}/Heartbeat.kt`);
+  assert.ok(/const val PANEL_CELLS\s*=/.test(beat), '要有面板展示格数常量');
+  const panel = read(`${NATIVE_DIR}/HeartbeatPanel.kt`);
+  assert.ok(/takeLast\(Beat\.PANEL_CELLS\)/.test(panel), '面板要取最近 N 格');
+  assert.ok(/it\.at\s*>=\s*now\s*-\s*Beat\.PANEL_WINDOW_MS/.test(panel), '仍要按真实时间戳裁剪');
+});
+
+test('面板状态：ms 为 0 时不当成探通，不显示「· 0 ms」', () => {
+  const panel = read(`${NATIVE_DIR}/HeartbeatPanel.kt`);
+  const m = panel.match(/val known = ([^\n]+)/);
+  assert.ok(m, 'refresh 里要有 known 的计算');
+  assert.ok(/status\.reachable\s*&&\s*status\.ms\s*>\s*0/.test(m[1]),
+    `known 必须同时要求 reachable 且 ms>0，当前是「${m[1]}」`);
+});
+
+test('Kotlin 与 Rust 的三档数值一致', () => {
+  const rust = read('app/src-tauri/src/lib.rs');
+  const beat = read(`${NATIVE_DIR}/Heartbeat.kt`);
+  const val = (text, re) => {
+    const m = text.match(re);
+    assert.ok(m, `没找到档位常量：${re}`);
+    return Number(m[1]);
+  };
+  // 三组数值必须在 Kotlin 与 Rust 两处相等；一处改了另一处没跟就会在这里红。
+  for (const [k, r] of [['DOWN', 'BEAT_DOWN'], ['SLOW', 'BEAT_SLOW'], ['FAST', 'BEAT_FAST']]) {
+    const kVal = val(beat, new RegExp(`const val ${k} = (\\d+)`));
+    const rVal = val(rust, new RegExp(`pub const ${r}: u8 = (\\d+)`));
+    assert.equal(kVal, rVal, `档位 ${k}：Kotlin=${kVal} 与 Rust=${rVal} 不一致，需协调`);
+  }
+});
+
+// 「纯链路延时」＝只量 TCP 握手那一圈，不含 TLS、不含 HTTP。
+// 它和「完整请求耗时」并排显示，用户才看得出慢在链路还是慢在服务。
+
+test('纯链路延时只量 TCP 握手，Rust 一处算', () => {
+  const rust = read('app/src-tauri/src/lib.rs');
+  assert.ok(rust.includes('pub fn tcp_connect_ms'), 'TCP 握手计时要在 Rust 里定义一次');
+  assert.ok(rust.includes('pub lan_conn_ms: Option<u64>'), '内网纯链路耗时要进 LineStatus');
+  assert.ok(rust.includes('pub wan_conn_ms: Option<u64>'), '公网纯链路耗时要进 LineStatus');
+  const production = rust.split('mod tests')[0];
+  assert.ok(!/TlsConnector|rustls/.test(production), '计时不许沾 TLS：沾了就又变回完整请求');
+});
+
+test('纯链路延时能到达原生壳：桥上带、模型读、面板显示', () => {
+  const bridge = read('app/src-tauri/src/native_bridge.rs');
+  assert.ok(bridge.includes('"lanConnMs"'), '状态快照要带 lanConnMs，漏了面板只能写「—」');
+  assert.ok(bridge.includes('"wanConnMs"'), '状态快照要带 wanConnMs');
+
+  const models = read(`${NATIVE_DIR}/Models.kt`);
+  assert.ok(models.includes('val lanConnMs: Long?'), '模型要带可空 lanConnMs');
+  assert.ok(models.includes('val wanConnMs: Long?'), '模型要带可空 wanConnMs');
+  assert.ok(models.includes('lanConnMs = '), '解析要读 lanConnMs');
+
+  const panel = read(`${NATIVE_DIR}/HeartbeatPanel.kt`);
+  assert.ok(panel.includes('纯链路'), '诊断面板要把纯链路延时单独列一行');
+});
+
+// 三档同源一个绿。改前按线路分色（内网绿、公网琥珀），21 ms 这种好读数旁边挂着
+// 琥珀点，被用户读成「延时告警」——线路由「内 / 公」两个字说，颜色只说好不好。
+
+test('心跳与读数统一用一个绿，不按线路分色', () => {
+  const theme = read(`${NATIVE_DIR}/Theme.kt`);
+  assert.ok(theme.includes('val pulse: Int'), '底色板要有统一的心跳绿');
+  assert.ok(!/val wan: Int/.test(theme), '线路分色用的 wan 应当删掉，留着就会被再引一次');
+
+  const beat = read(`${NATIVE_DIR}/Heartbeat.kt`);
+  assert.ok(beat.includes('fun tone(p: Theme.Palette): Int = p.pulse'), '三档取色只认 pulse');
+  assert.ok(!/p\.wan/.test(beat), '心跳不许再引用线路分色');
+
+  for (const f of ['DrawerView.kt', 'TopBarView.kt', 'HeartbeatPanel.kt']) {
+    const src = read(`${NATIVE_DIR}/${f}`);
+    assert.ok(!/p\.wan/.test(src), `${f} 里的读数圆点也要统一绿`);
+  }
 });

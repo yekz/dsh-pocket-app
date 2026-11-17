@@ -123,6 +123,10 @@ function PocketSettingsTab({ rpcCall, t }) {
   // 只要本次页面注入成功就能读到）。设置页只负责「问一次权限」+ 展示当前状态。
   const [notifyPerm, setNotifyPerm] = useState('unknown');
   const [now, setNow] = useState(Date.now()); // 每秒 tick，驱动倒计时
+  // 明文 PIN 与组合二维码按需从独立 RPC 端点取（安全修复 P0）：
+  // status 每 3 秒轮询一次，只回 tokenSet/lanTokenSet 布尔，不再携带明文或二维码。
+  const [pins, setPins] = useState({ public: '', lan: '' });
+  const [addInfo, setAddInfo] = useState(null);
 
   // 进行中操作的「已等待 X 秒」倒计时。
   // 性能修复 P0-2：改前这里是依赖 [] 的 setInterval(() => setNow(Date.now()), 1000)
@@ -147,6 +151,21 @@ function PocketSettingsTab({ rpcCall, t }) {
     const res = await rpcCall(endpoint, payload);
     if (!res?.ok) throw new Error(res?.error?.message ?? 'RPC failed');
     return res.value;
+  };
+
+  // 明文 PIN 与组合二维码走独立 RPC 端点（安全修复 P0）。
+  // 这三个值不再出现在 3 秒一次的状态轮询里；地址变化（隧道开/关）时重新取一次，
+  // 保证二维码与密码跟着当前地址走。
+  const loadSecrets = async () => {
+    try {
+      const [pub, lan, qr] = await Promise.all([
+        call(POCKET_ENDPOINTS.revealPin, { which: 'public' }).catch(() => null),
+        call(POCKET_ENDPOINTS.revealPin, { which: 'lan' }).catch(() => null),
+        call(POCKET_ENDPOINTS.addQr, {}).catch(() => null),
+      ]);
+      setPins({ public: pub?.pin ?? '', lan: lan?.pin ?? '' });
+      setAddInfo(qr);
+    } catch { /* 忽略瞬时失败 */ }
   };
 
   const load = async () => {
@@ -187,6 +206,7 @@ function PocketSettingsTab({ rpcCall, t }) {
   // 迟到，但页面重新可见时那次立即 load() 会把它补上，行为不丢。
   useEffect(() => {
     load();
+    loadSecrets();
     const t = setInterval(() => {
       if (typeof document !== 'undefined' && document.hidden) return;
       load();
@@ -379,11 +399,14 @@ function PocketSettingsTab({ rpcCall, t }) {
     }
   };
 
-  // 刷新局域网访问密码（旧密码立即作废）
+  // 刷新局域网访问密码（旧密码立即作废）：新明文直接进本地 pins，不写 status
   const refreshLanPin = async () => {
     try {
       const r = await call(POCKET_ENDPOINTS.lanTokenRefresh, {});
-      setStatus((s) => ({ ...s, lanToken: r.lanToken }));
+      setPins((p) => ({ ...p, lan: r.lanToken ?? '' }));
+      // 组合二维码里带旧密码，一起刷新
+      const qr = await call(POCKET_ENDPOINTS.addQr, {}).catch(() => null);
+      setAddInfo(qr);
     } catch { /* 忽略 */ }
   };
 
@@ -485,11 +508,15 @@ function PocketSettingsTab({ rpcCall, t }) {
       const r = await call(POCKET_ENDPOINTS.pinSetCustom, { which, value: customPin?.value ?? '' });
       setStatus((s) => ({
         ...s,
-        accessToken: which === 'public' ? r.pin : s.accessToken,
-        lanToken: which === 'lan' ? r.pin : s.lanToken,
         publicPinCustom: which === 'public' ? true : s.publicPinCustom,
         lanPinCustom: which === 'lan' ? true : s.lanPinCustom,
       }));
+      // 自定义后的明文进本地 pins，不写 status（安全修复 P0）
+      if (which === 'public' || which === 'lan') {
+        setPins((p) => ({ ...p, [which]: r.pin ?? '' }));
+      }
+      const qr = await call(POCKET_ENDPOINTS.addQr, {}).catch(() => null);
+      setAddInfo(qr);
       setCustomPin(null);
     } catch (err) {
       setCustomPin((c) => ({ ...c, err: err.message }));
@@ -518,6 +545,29 @@ function PocketSettingsTab({ rpcCall, t }) {
   const lanUrl = status?.lanUrl;
   const tunnelUrl = status?.tunnelUrl;
   const tunnelPhase = tunnelState?.phase ?? 'idle';
+
+  // 地址变了（隧道开/关、局域网地址切换）就重取一次明文与二维码（安全修复 P0）：
+  // 组合二维码里带当前地址与密码，不能沿用旧值。
+  const addrKey = `${lanUrl ?? ''}|${tunnelUrl ?? ''}`;
+  const lastAddrKey = useRef(null);
+  useEffect(() => {
+    if (lastAddrKey.current === null) { lastAddrKey.current = addrKey; return; }
+    if (lastAddrKey.current === addrKey) return;
+    lastAddrKey.current = addrKey;
+    loadSecrets();
+  }, [addrKey]);
+
+  // 退出登录：清掉代理签发的会话 Cookie，再刷新页面回到登录态。
+  // 路径与 lib/proxy.mjs 的本地端点一致（写死，不走 RPC）。
+  const logout = async () => {
+    try {
+      const res = await fetch('/__dsh-pocket/logout', { method: 'POST', credentials: 'same-origin' });
+      if (!res.ok) throw new Error(`HTTP ${res.status}`);
+      try { location.reload(); } catch { /* 忽略 */ }
+    } catch (err) {
+      setError(err.message);
+    }
+  };
   const tunnelStarting = ['downloading', 'starting', 'registering'].includes(tunnelPhase);
   const tunnelStateDetail = tunnelState?.detail ?? '';
   const tunnelStateStarted = tunnelState?.startedAt ?? null;
@@ -660,14 +710,14 @@ function PocketSettingsTab({ rpcCall, t }) {
 
     // 手机 App「添加这台电脑」组合二维码：内网 + 公网两套地址与密码一次配齐，
     // 扫一次就不用再手填（载荷 dshpocket://add?v=1&…，见 lib/web-rpc.js buildAddPayload）。
-    status?.addQr
+    addInfo?.addQr
       ? h('div', { style: styles.block },
         h('div', { style: { fontWeight: 600, fontSize: 13 } }, t('addQrTitle')),
         h('div', { style: styles.muted }, t('addQrHint')),
         h('div', { style: { background: 'var(--dsw-alias-bg-layer-2,#f3f4f6)', borderRadius: 10, padding: '10px 12px', textAlign: 'center', margin: '10px 0' } },
           // 第三张 base64 二维码（~5 KB）：同样走 memo 化的 QrImage，父组件别的原因
           // 重渲染时不会重建 <img>（性能修复 P0-3）。
-          h(QrImage, { src: status.addQr, alt: 'App QR', style: styles.qr }),
+          h(QrImage, { src: addInfo.addQr, alt: 'App QR', style: styles.qr }),
           h('div', { style: styles.muted }, status?.tunnelUrl ? t('addQrScanBoth') : t('addQrScanLan'))),
         // 电脑上没法扫码：把载荷原文给出来，一键复制/全选，粘到 App 的粘贴框即可
         h('div', { style: { marginTop: 8 } },
@@ -675,7 +725,7 @@ function PocketSettingsTab({ rpcCall, t }) {
           h('div', { style: { display: 'flex', gap: 8, alignItems: 'stretch' } },
             h('input', {
               readOnly: true,
-              value: status.addPayload ?? '',
+              value: addInfo?.addPayload ?? '',
               'aria-label': t('addPayload'),
               onFocus: (ev) => ev.target.select(),
               onClick: (ev) => ev.target.select(),
@@ -684,7 +734,7 @@ function PocketSettingsTab({ rpcCall, t }) {
             h('button', {
               style: { ...styles.btn, height: 32, padding: '0 12px', fontSize: 12, flexShrink: 0 },
               onClick: async () => {
-                const text = status.addPayload ?? '';
+                const text = addInfo?.addPayload ?? '';
                 try {
                   await navigator.clipboard.writeText(text);
                 } catch {
@@ -715,7 +765,7 @@ function PocketSettingsTab({ rpcCall, t }) {
                 : (customPin?.which === 'lan'
                   ? customPinRow('lan')
                   : h('div', { style: { marginTop: 6, display: 'flex', alignItems: 'center', gap: 8, flexWrap: 'wrap' } },
-                    h('span', { style: { fontFamily: 'ui-monospace,Menlo,monospace', fontSize: 13, letterSpacing: 1 } }, status.lanToken),
+                    h('span', { style: { fontFamily: 'ui-monospace,Menlo,monospace', fontSize: 13, letterSpacing: 1 } }, pins.lan || '••••••••'),
                     h('button', { style: { ...styles.btn, height: 26, padding: '0 10px', fontSize: 12 }, onClick: refreshLanPin }, t('refresh')),
                     customBtn('lan'),
                     status?.lanPinCustom ? h('span', { style: { fontSize: 11, color: 'var(--dsw-alias-state-warn-primary,#b45309)' } }, t('pinCustomHint')) : null,
@@ -882,12 +932,12 @@ function PocketSettingsTab({ rpcCall, t }) {
             ),
           ),
           // 访问密码行：值 + 自定义（自定义输入态整体替换）
-          status.accessToken
+          status.tokenSet
             ? row(t('pinLabel'),
               customPin?.which === 'public'
                 ? null
                 : h('span', { style: { display: 'inline-flex', alignItems: 'center', gap: 8 } },
-                  h('span', { style: { fontFamily: 'ui-monospace,Menlo,monospace', fontSize: 13, letterSpacing: 1 } }, status.accessToken),
+                  h('span', { style: { fontFamily: 'ui-monospace,Menlo,monospace', fontSize: 13, letterSpacing: 1 } }, pins.public || '••••••••'),
                   customBtn('public')),
               h('div', { style: { marginTop: 6 } },
                 customPin?.which === 'public' ? customPinRow('public') : null,
@@ -1002,10 +1052,13 @@ function PocketSettingsTab({ rpcCall, t }) {
       ),
     ) : null,
 
-    // 页面最底部：反馈入口
+    // 页面最底部：反馈入口 + 退出登录
     h('div', { style: { ...styles.block, textAlign: 'center' } },
       h('a', { href: 'https://github.com/shaobeichen/dsh-pocket/issues', target: '_blank', rel: 'noreferrer', style: { fontSize: 12, color: 'var(--dsw-alias-label-secondary,#6b7280)', textDecoration: 'none' } },
         t('feedback')),
+      h('div', { style: { marginTop: 10 } },
+        h('button', { style: { ...styles.btn, height: 28, padding: '0 12px', fontSize: 12 }, onClick: logout }, '退出登录'),
+      ),
     ),
   );
 }

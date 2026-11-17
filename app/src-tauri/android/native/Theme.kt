@@ -32,7 +32,14 @@ object Theme {
     val clayWash: Int,
     val current: Int,
     val lan: Int,
-    val wan: Int,
+    /**
+     * 心跳格、折线与线路读数的统一绿。
+     *
+     * 改前按线路分色（内网绿、公网琥珀），结果 21 ms 这种很好的读数旁边挂着琥珀点，
+     * 被读成「延时告警」。线路由「内 / 公」两个字说明，颜色只表示好事：
+     * 通着是这抹绿，不通是 off。浅色主题用深一档，纸色上才够看清。
+     */
+    val pulse: Int,
     val off: Int,
     /** 已完成、但还没被打开看过：蓝色。和「进行中」的陶土色分得开，不和错误红撞。 */
     val blue: Int,
@@ -62,7 +69,7 @@ object Theme {
     clayWash = 0x3DD97757,
     current = 0x0D141413,
     lan = 0xFF3F7A5A.toInt(),
-    wan = 0xFFA06F2C.toInt(),
+    pulse = 0xFF2FA85B.toInt(),
     off = 0xFFA8493A.toInt(),
     blue = 0xFF3B6EA5.toInt(),
     clayText = 0xFFA8502B.toInt(),
@@ -83,7 +90,8 @@ object Theme {
     clayWash = 0x3DE08A67,
     current = 0x14F5F4EF,
     lan = 0xFF7FB894.toInt(),
-    wan = 0xFFD9AC6D.toInt(),
+    // 暗色主题用参考稿实测的亮绿（1380 px 截图上取到的 #3AC56A 一带）。
+    pulse = 0xFF3AC56A.toInt(),
     off = 0xFFE0938A.toInt(),
     blue = 0xFF7FA9D8.toInt(),
     clayText = 0xFFE08A67.toInt(),

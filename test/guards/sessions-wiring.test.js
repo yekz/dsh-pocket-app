@@ -24,7 +24,7 @@ test('插件把中枢接进代理：createSessionsHub → createPocketService �
   assert.match(index, /import \{[^}]*createSessionsHub[^}]*\} from '\.\/sessions\.mjs'/, 'index 必须 import 中枢工厂');
   assert.match(index, /createSessionsHub\(\{/, 'index 必须真的创建中枢');
   assert.match(index, /sessions: sessionsHub/, '中枢必须传给 createPocketService');
-  assert.match(index, /sessionsHub\.touch\(\)/, 'session/event 必须触发快照刷新');
+  assert.match(index, /sessionsHub\.touch\(event\)/, 'session/event 必须把事件传给中枢，子代理/任务事件才能清进度缓存');
 
   const service = read('lib/service.mjs');
   assert.match(service, /sessions = null/, 'service 必须接收 sessions 选项');

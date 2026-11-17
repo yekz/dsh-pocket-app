@@ -215,13 +215,14 @@ class TopBarView(activity: Activity, private val shell: NativeShell) : FrameLayo
      * 换一行的内容。
      *
      * [label] 是「内」或「公」，取不到线路时给空串（只剩圆点与破折号）。
-     * [lan] 决定圆点颜色：内网绿、公网琥珀，和设置页线路读数同一套语义色。
+     * 圆点颜色只看通不通：通是 [Theme.Palette.pulse]，不通是 off。改前按线路分色，
+     * 公网的琥珀被读成告警色。`lan` 参数保留只为对齐调用方签名，不再参与取色。
      */
     fun update(label: String, ok: Boolean, ms: Long, lan: Boolean) {
       val p = Theme.palette(context)
       val known = ok && ms > 0
       key.text = label
-      dot.setColor(if (known) (if (lan) p.lan else p.wan) else p.off)
+      dot.setColor(if (known) p.pulse else p.off)
       key.setTextColor(if (known) p.muted else p.faint)
       value.setTextColor(if (known) p.ink2 else p.off)
       value.text = if (known) ms.toString() + "ms" else "—"

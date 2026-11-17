@@ -41,8 +41,14 @@ data class LineStatus(
   val channel: String = "offline",
   /** 首选线路通不通。读数行画 `—` 还是画毫秒，看的是 lanOk/wanOk。 */
   val reachable: Boolean = false,
-  /** 首选线路的延迟，也就是顶栏与面板标题上那个数。 */
+  /** 首选线路的延迟，也就是顶栏与面板标题上那个数。通着时它等于 connMs（纯链路）。 */
   val ms: Long = 0,
+  /**
+   * 纯链路延时：只量 TCP 握手那一圈，不含 TLS、不含 HTTP。两条线路各一份，
+   * 抽屉里「内 / 公」两格显示的就是它们。回环入口量不出有意义的数，此时是 null。
+   */
+  val lanConnMs: Long? = null,
+  val wanConnMs: Long? = null,
   val lanOk: Boolean = false,
   val lanMs: Long = 0,
   val wanOk: Boolean = false,
@@ -283,6 +289,8 @@ object SessionParser {
           channel = Json.str(o, "channel", "offline"),
           reachable = Json.bool(o, "reachable"),
           ms = Json.long(o, "ms"),
+          lanConnMs = if (o.isNull("lanConnMs")) null else Json.long(o, "lanConnMs"),
+          wanConnMs = if (o.isNull("wanConnMs")) null else Json.long(o, "wanConnMs"),
           lanOk = Json.bool(o, "lanOk"),
           lanMs = Json.long(o, "lanMs"),
           wanOk = Json.bool(o, "wanOk"),

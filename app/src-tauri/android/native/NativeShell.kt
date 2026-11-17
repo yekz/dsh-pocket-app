@@ -319,7 +319,7 @@ class NativeShell(
 
   fun refreshStatus(force: Boolean = false) {
     if (statusInFlight) return
-    if (!force && SystemClock.elapsedRealtime() - bootstrapAtMs > STATUS_FRESH_MS) {
+    if (!force && SystemClock.elapsedRealtime() - bootstrapAtMs < STATUS_FRESH_MS) {
       // 刚跟着 bootstrap 刷过就不再补一次：一次冷启动只要一份状态。
       return
     }

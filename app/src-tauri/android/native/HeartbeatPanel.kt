@@ -30,7 +30,7 @@ class HeartbeatPanel(
   private val p = Theme.palette(activity)
 
   private val head = Theme.text(activity, 16f, p.ink, Theme.Face.SERIF_BOLD)
-  private val stateDot = Glyphs.Dot(activity, p.lan, 5f)
+  private val stateDot = Glyphs.Dot(activity, p.pulse, 5f)
   private val state = Theme.text(activity, 10.5f, p.muted, Theme.Face.MONO)
   private val chart = BeatChart(activity)
   private val stats = ArrayList<TextView>(3)
@@ -54,8 +54,10 @@ class HeartbeatPanel(
   /** 每隔几秒探一次，面板开着就别让读数停在打开那一刻。 */
   fun refresh(status: LineStatus) {
     current = status
-    val known = status.reachable
-    val tone = if (known) Beat.tone(status.channel, p) else p.off
+    // ms=0 是探测没拿到延迟，不是「极快」。reachable 为真但 ms=0 时也算没通，
+    // 不点亮、不写「· 0 ms」，免得把一次探测失败读成瞬时最快。
+    val known = status.reachable && status.ms > 0
+    val tone = if (known) Beat.tone(p) else p.off
     stateDot.setColor(tone)
 
     val channel = when (status.channel) {
@@ -67,8 +69,12 @@ class HeartbeatPanel(
     state.setTextColor(if (known) p.muted else p.off)
 
     val now = System.currentTimeMillis()
-    val window = status.beat.filter { it.at >= now - Beat.PANEL_WINDOW_MS }
-    chart.bind(status.beat, now, status.channel)
+    // 窗口最多 60 格、退避后能跨五个多小时。先取最近一段，再按真实时间戳裁到 5 分钟，
+    // 面板与折线只画这段时间里的采样，不把整段历史全铺上来。
+    val window = status.beat
+      .takeLast(Beat.PANEL_CELLS)
+      .filter { it.at >= now - Beat.PANEL_WINDOW_MS }
+    chart.bind(window, now, status.channel)
     bindStats(window)
     bindLast(status, now)
     bindDetail(status, window)
@@ -190,8 +196,12 @@ class HeartbeatPanel(
     if (window.isNotEmpty()) row("近五分钟采样", "成功 $ok/${window.size} 次")
     row("设备连接", if (status.reachable) "可用" else "不可用")
 
-    row("内网", lineValue(status.lanOk, status.lanMs, status.lanNote))
-    row("公网", lineValue(status.wanOk, status.wanMs, status.wanNote))
+    // 纯链路延时是默认读数（标题、折线、统计都用它）；完整请求耗时往后排，
+    // 它含 TLS 与宿主处理，比链路大一截，两个数并排才看得出慢在哪一段。
+    val conn = if (status.channel == "lan") status.lanConnMs else status.wanConnMs
+    row("纯链路", conn?.let { "$it ms" } ?: "—")
+    row("完整请求 · 内网", lineValue(status.lanOk, status.lanMs, status.lanNote))
+    row("完整请求 · 公网", lineValue(status.wanOk, status.wanMs, status.wanNote))
 
     val version = shell.bootstrap.version
     if (version.isNotEmpty()) row("App 版本", version)

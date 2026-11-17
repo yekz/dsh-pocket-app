@@ -9,6 +9,7 @@
 use serde::{Deserialize, Serialize};
 use std::collections::HashMap;
 use std::io::Read;
+use std::net::ToSocketAddrs;
 use std::path::PathBuf;
 use std::sync::{Arc, Condvar, Mutex};
 use std::time::{Duration, Instant};
@@ -27,6 +28,9 @@ pub const POLL_SECS: u64 = 10;
 pub const PROBE_TIMEOUT_LAN_MS: u64 = 800;
 /// 公网探测超时。要过中转（外网 RTT + TLS 握手），给 1.5 秒。
 pub const PROBE_TIMEOUT_WAN_MS: u64 = 1500;
+/// 纯链路延时（TCP 握手）的超时。握手比完整请求早结束，给一半就够，
+/// 免得后台轮询因为一个连不上的地址卡住整轮探测。
+pub const PROBE_TIMEOUT_CONN_MS: u64 = 800;
 /// 一次「打开」从点击到发出导航的总预算。改前最坏是「探内网 3s + 验本线密码 3s +
 /// 验另一条线 3s」的串行 9 秒，用户只看到转圈。并发之后正常情况 ≤3s，
 /// 这里再兜一条总时限：超过它就不再为了「换条线试试」继续追加等待。
@@ -112,6 +116,11 @@ pub struct LineStatus {
     /// 有这句提示，用户才知道是「没连同一个 Wi-Fi」还是「服务没开」。
     pub lan_note: String,
     pub wan_note: String,
+    /// 纯链路延时：只量 TCP 握手那一圈，不含 TLS、不含 HTTP。两条线路各量一次——
+    /// 抽屉里「内 / 公」两格都要显示链路数，混着完整请求会读不懂。
+    /// 量不到是 `None`（回环地址不量），面板写「—」，不写 0。
+    pub lan_conn_ms: Option<u64>,
+    pub wan_conn_ms: Option<u64>,
     /// 心跳窗口：最近 BEAT_WINDOW 次探测，一格一次。抽屉画最近 16 格，
     /// 诊断面板按时间窗画 5 分钟折线。空表示还没探过。
     pub beat: Vec<BeatSample>,
@@ -165,23 +174,103 @@ pub fn beat_sample(st: &LineStatus, at: u64) -> BeatSample {
     };
     BeatSample {
         at,
-        ms: st.reachable.then_some(st.ms),
+        // reachable=true 但还没量到延迟时 ms=0；0ms 不能显示成「极快」，留 null。
+        ms: (st.reachable && st.ms > 0).then_some(st.ms),
         ch: st.channel.clone(),
         level,
     }
+}
+
+/// 给一次探测领单调序号。必须在网络 I/O **之前**调用：
+/// 锁外并发探测的完成顺序不等于发起顺序，写回时再领号就分不出新旧了。
+fn reserve_probe_seq(st: &mut AppState) -> u64 {
+    st.probe_seq_next = st.probe_seq_next.wrapping_add(1);
+    st.probe_seq_next
 }
 
 /// 探完把结果写回状态，顺手记一格心跳。
 ///
 /// 看门狗、手动重探、整轮重探三处共用：三处都自己写，就会有一处忘了带历史，
 /// 抽屉里的心跳条会在那次重探后凭空变短。
-fn store_probe(st: &mut AppState, id: &str, ls: LineStatus) -> LineStatus {
+///
+/// `seq` 是发起探测时领的序号。慢的旧探测可能比新探测晚写回；序号小的
+/// 不覆盖大的，也不记心跳格，否则界面会从新结果倒退回去。
+fn store_probe(st: &mut AppState, id: &str, ls: LineStatus, seq: u64) -> LineStatus {
+    if let Some(&last) = st.probe_seq.get(id) {
+        if seq < last {
+            return st.status.get(id).cloned().unwrap_or_default();
+        }
+    }
+    st.probe_seq.insert(id.to_string(), seq);
     let mut next = ls;
     next.beat = st.status.get(id).map(|p| p.beat.clone()).unwrap_or_default();
     let sample = beat_sample(&next, now_ms());
     beat_push(&mut next.beat, sample);
     st.status.insert(id.to_string(), next.clone());
     next
+}
+
+/// WebView 复核回写的字段白名单。只接受这些键，前端多塞的字段一律被 serde 丢弃，
+/// 防止页面把后端内部状态（如心跳窗口）整表替换掉。camelCase 与 LineStatus 线上形状一致。
+#[derive(Debug, Deserialize, Default)]
+#[serde(rename_all = "camelCase")]
+pub struct ProbeStatusPatch {
+    #[serde(default)]
+    pub channel: String,
+    #[serde(default)]
+    pub reachable: bool,
+    #[serde(default)]
+    pub ms: u64,
+    #[serde(default)]
+    pub lan_ok: bool,
+    #[serde(default)]
+    pub lan_ms: u64,
+    #[serde(default)]
+    pub wan_ok: bool,
+    #[serde(default)]
+    pub wan_ms: u64,
+    #[serde(default)]
+    pub lan_note: String,
+    #[serde(default)]
+    pub wan_note: String,
+}
+
+/// WebView 复核回写的核心逻辑。以 st.status 现有值为基底，只覆盖白名单字段，
+/// 再走 reserve_probe_seq + store_probe 参与 H7 序号仲裁并记一格心跳，
+/// 让面板（读心跳）与卡片（读 effectiveStatus）看到一致的可达性。
+fn apply_webview_fallback(st: &mut AppState, id: &str, patch: ProbeStatusPatch) -> Result<LineStatus, String> {
+    if !st.servers.iter().any(|s| s.id == id) {
+        return Err("电脑不存在".to_string());
+    }
+    let mut next = st.status.get(id).cloned().unwrap_or_default();
+    next.channel = patch.channel;
+    next.reachable = patch.reachable;
+    next.ms = patch.ms;
+    next.lan_ok = patch.lan_ok;
+    next.lan_ms = patch.lan_ms;
+    next.wan_ok = patch.wan_ok;
+    next.wan_ms = patch.wan_ms;
+    next.lan_note = patch.lan_note;
+    next.wan_note = patch.wan_note;
+    let seq = reserve_probe_seq(st);
+    Ok(store_probe(st, id, next, seq))
+}
+
+/// WebView 侧 fetch 复核的结果回写 Rust 状态与心跳。
+///
+/// 安全边界（当前态）：Tauri v1 没有 per-command ACL，generate_handler 注册的命令
+/// 对已加载的 webview 都可调用——本命令与 probe_now / set_lan_capable 同级，
+/// 没有新增任何网络监听面。安全靠三件事：id 必须在地址簿存在、字段白名单
+/// （ProbeStatusPatch）、以及 store_probe 的序号仲裁（慢的旧回写不覆盖新探测）。
+/// 不在应用层做 token 校验：现有命令都没有，引入会造成不一致。
+#[tauri::command]
+fn apply_webview_probe(app: AppHandle, state: tauri::State<Shared>, id: String, patch: ProbeStatusPatch) -> Result<LineStatus, String> {
+    let ls = {
+        let mut st = state.lock().unwrap();
+        apply_webview_fallback(&mut st, &id, patch)?
+    };
+    emit_status_if_changed(&app, state.inner());
+    Ok(ls)
 }
 
 impl LineStatus {
@@ -250,6 +339,33 @@ impl LineStatus {
         } else {
             st.channel = "offline".into();
         }
+        // 纯链路延时：两条线路各量一次 TCP 握手。探不通也量——
+        // 中转还在而宿主掉了，这时链路数照样有意义（面板据此区分「网断」和「机没开」）。
+        // 两个地址在同一个 scope 里并行量，整轮探测不会因为多测一次而变慢一倍。
+        let (lan_conn, wan_conn) = std::thread::scope(|scope| {
+            let lan_handle = (!lan_url.trim().is_empty() && !is_loopback_base(&lan_url)).then(|| {
+                let u = lan_url.clone();
+                scope.spawn(move || tcp_connect_ms(&u))
+            });
+            let wan_handle = (!wan_url.trim().is_empty() && !is_loopback_base(&wan_url)).then(|| {
+                let u = wan_url.clone();
+                scope.spawn(move || tcp_connect_ms(&u))
+            });
+            let lan = lan_handle.and_then(|h| h.join().unwrap_or(None));
+            let wan = wan_handle.and_then(|h| h.join().unwrap_or(None));
+            (lan, wan)
+        });
+        st.lan_conn_ms = lan_conn;
+        st.wan_conn_ms = wan_conn;
+        // 通着的时候，界面显示与心跳档位都用纯链路延时：用户问的是网快不快。
+        // 完整请求耗时没丢，留在 lan_ms / wan_ms 里给诊断面板。
+        // 探不通时不覆盖，否则离线机器会顶着一个好看的链路数装成在线。
+        if st.reachable {
+            let conn = if st.channel == "lan" { st.lan_conn_ms } else { st.wan_conn_ms };
+            if let Some(conn) = conn {
+                st.ms = conn;
+            }
+        }
         st
     }
 }
@@ -293,6 +409,20 @@ fn next_lan_fail_streak(prev: u32, lan_ok: bool, lan_probed: bool) -> u32 {
     if lan_ok {
         0
     } else if lan_probed {
+        prev.saturating_add(1)
+    } else {
+        prev
+    }
+}
+
+/// 一轮里所有机器的内网结果合成一个全局 streak，结果与机器遍历顺序无关。
+/// 每项是本机的 (lan_ok, lan_probed)。只要有一台内网通就归零（说明 Wi-Fi 还在）；
+/// 否则只要有机器真探过内网失败就加一（整轮算一次，不按机器数累加）；
+/// 全是被跳过的探测则信息不足，保持原值。
+fn fold_lan_fail_streak(prev: u32, results: &[(bool, bool)]) -> u32 {
+    if results.iter().any(|&(lan_ok, _)| lan_ok) {
+        0
+    } else if results.iter().any(|&(_, lan_probed)| lan_probed) {
         prev.saturating_add(1)
     } else {
         prev
@@ -488,6 +618,10 @@ pub(crate) struct AppState {
     overview_closed: Vec<String>,
     /// 会话推流信号总线。AppState 只持有引用，线程间共享同一条总线。
     sessions_bus: Arc<SessionsBus>,
+    /// 每次探测发起时领的单调序号（网络 I/O 前领，写回时按它仲裁新旧）。
+    probe_seq_next: u64,
+    /// 每台机器最近一次写回的探测序号；序号小的结果不能覆盖它。
+    probe_seq: HashMap<String, u64>,
 }
 
 impl Default for AppState {
@@ -516,6 +650,8 @@ impl Default for AppState {
             overview_edges: Vec::new(),
             overview_closed: Vec::new(),
             sessions_bus: Arc::new(SessionsBus::new()),
+            probe_seq_next: 0,
+            probe_seq: HashMap::new(),
         }
     }
 }
@@ -766,6 +902,79 @@ fn probe_timeout_for(base: &str) -> u64 {
         PROBE_TIMEOUT_LAN_MS
     } else {
         PROBE_TIMEOUT_WAN_MS
+    }
+}
+
+/// 从入口地址里拆出 (主机, 端口)。端口按协议取默认值：https 443、http 80。
+///
+/// 只做够用的事：接受 `scheme://host:port/path`，裸主机名按 http 处理。
+/// 拆不出来返回 None——量不到纯链路延时，面板就写「—」，不猜。
+fn host_port_of(base: &str) -> Option<(String, u16)> {
+    let trimmed = base.trim();
+    if trimmed.is_empty() {
+        return None;
+    }
+    let (scheme, rest) = match trimmed.split_once("://") {
+        Some((s, r)) => (s.to_ascii_lowercase(), r),
+        None => ("http".to_string(), trimmed),
+    };
+    let hostport = rest.split(['/', '?', '#']).next().unwrap_or("");
+    if hostport.is_empty() {
+        return None;
+    }
+    let default_port = if scheme == "https" { 443 } else { 80 };
+    // 带方括号的 IPv6 字面量：[fe80::1]:3081
+    if let Some(end) = hostport.find(']') {
+        let host = hostport[1..end].to_string();
+        let port = hostport[end + 1..]
+            .strip_prefix(':')
+            .and_then(|p| p.parse::<u16>().ok())
+            .unwrap_or(default_port);
+        return (!host.is_empty()).then_some((host, port));
+    }
+    match hostport.rsplit_once(':') {
+        Some((host, port)) => match port.parse::<u16>() {
+            Ok(p) => (!host.is_empty()).then_some((host.to_string(), p)),
+            Err(_) => None,
+        },
+        None => Some((hostport.to_string(), default_port)),
+    }
+}
+
+/// 纯链路延时：DNS 解析在计时前做完，只量 TCP 握手（SYN → SYN/ACK）那一圈。
+///
+/// 数按毫秒向上取整：低于 1 ms 一律记 1，免得面板上出现 `0 ms` 这种读起来像
+/// 「没用时间」的读数。连上立刻关，不发 HTTP、不做 TLS——那两样属于完整请求，
+/// 由 `probe_detail` 单独给数。
+pub fn tcp_connect_ms(base: &str) -> Option<u64> {
+    let (host, port) = host_port_of(base)?;
+    let addrs: Vec<std::net::SocketAddr> = (host.as_str(), port)
+        .to_socket_addrs()
+        .ok()?
+        .collect();
+    let addr = *addrs.first()?;
+    let started = std::time::Instant::now();
+    let timeout = Duration::from_millis(PROBE_TIMEOUT_CONN_MS);
+    let stream = std::net::TcpStream::connect_timeout(&addr, timeout).ok()?;
+    let ms = started.elapsed().as_millis().max(1) as u64;
+    drop(stream);
+    Some(ms)
+}
+
+/// 这个入口是不是本机回环。回环的 TCP 连接不经过网卡，量出来是 0 ms，
+/// 对「网络快不快」没有任何信息量，所以干脆不给数。
+fn is_loopback_base(base: &str) -> bool {
+    match host_port_of(base) {
+        Some((host, _)) => {
+            if host.eq_ignore_ascii_case("localhost") {
+                return true;
+            }
+            match host.parse::<std::net::IpAddr>() {
+                Ok(ip) => ip.is_loopback(),
+                Err(_) => false,
+            }
+        }
+        None => false,
     }
 }
 
@@ -1440,6 +1649,20 @@ enum StreamOutcome {
     Broken,
 }
 
+/// 一条 SSE 连接该不该收线，抽成纯函数便于验证「gen 一变就收」。
+/// 前台挂起或 gen 过期返回 Stop（管理线程按新 gen 重开）；
+/// 连续 quiet 次读超时返回 Broken；否则 None 表示继续读。
+#[allow(non_snake_case)]
+fn shouldDropStream(polling_paused: bool, gen_changed: bool, quiet: u32) -> Option<StreamOutcome> {
+    if polling_paused || gen_changed {
+        return Some(StreamOutcome::Stop);
+    }
+    if quiet >= 1 {
+        return Some(StreamOutcome::Broken);
+    }
+    None
+}
+
 /// 每台机器选一条当前该订的线。SSE 是长连接，不像快照聚合那样「逐条试到通为止」，
 /// 所以只挑一条：内网优先，尊重 `lan_capable`，密码冷却期内的机器先不建连。
 fn sessions_targets(shared: &Shared) -> Vec<(String, String, String)> {
@@ -1496,12 +1719,14 @@ fn stream_sessions(shared: &Shared, base: &str, pin: &str, gen: u64) -> StreamOu
     let mut buf = [0u8; 2048];
     let mut quiet = 0u32;
     loop {
-        // 地址簿 / 网络 / 前台一变就收线：管理线程会按新 gen 重连。
-        {
+        // 每拍读之前重新判定：gen 一变（或前台挂起）就立刻收线，管理线程按新 gen 重开。
+        // 读超时只累加 quiet，下一拍的 shouldDropStream 立刻收线，不给新订阅留双连窗口。
+        let drop = {
             let st = shared.lock().unwrap();
-            if st.polling_paused || bus.gen() != gen {
-                return StreamOutcome::Stop;
-            }
+            shouldDropStream(st.polling_paused, bus.gen() != gen, quiet)
+        };
+        if let Some(outcome) = drop {
+            return outcome;
         }
         match reader.read(&mut buf) {
             Ok(0) => return StreamOutcome::Broken,
@@ -1510,11 +1735,7 @@ fn stream_sessions(shared: &Shared, base: &str, pin: &str, gen: u64) -> StreamOu
                 bus.signal();
             }
             Err(e) if matches!(e.kind(), std::io::ErrorKind::TimedOut | std::io::ErrorKind::WouldBlock) => {
-                // 一拍没数据不算断线：心跳 20 秒一次，读超时只是等得久一点。
                 quiet += 1;
-                if quiet >= 3 {
-                    return StreamOutcome::Broken; // 90 秒没动静，当作死线重连
-                }
             }
             Err(_) => return StreamOutcome::Broken,
         }
@@ -3701,6 +3922,12 @@ fn spawn_watcher(app: AppHandle, shared: Shared) {
                 continue;
             }
 
+            // 网络 I/O 前给每台机器领序号：并发探测的完成顺序不等于发起顺序，
+            // 写回时用序号仲裁，慢的旧探测不能覆盖新的。
+            let probe_seqs: HashMap<String, u64> = {
+                let mut st = shared.lock().unwrap();
+                due.iter().map(|s| (s.id.clone(), reserve_probe_seq(&mut st))).collect()
+            };
             // 多台电脑并发探，整体耗时 ≈ 最慢的那台（原来是相加）
             let probed: Vec<(String, LineStatus)> = std::thread::scope(|scope| {
                 let handles: Vec<_> = due
@@ -3719,6 +3946,20 @@ fn spawn_watcher(app: AppHandle, shared: Shared) {
             let next_status: HashMap<String, LineStatus>;
             {
                 let mut st = shared.lock().unwrap();
+                // 网络 I/O 乱序完成：序号落后于已写回结果的那批直接丢掉，
+                // 既避免旧状态覆盖新状态，也避免旧结果污染退避计数。
+                let probed: Vec<(String, LineStatus)> = probed
+                    .iter()
+                    .filter(|(id, _)| {
+                        let seq = probe_seqs.get(id).copied().unwrap_or(0);
+                        st.probe_seq.get(id).map(|&last| seq >= last).unwrap_or(true)
+                    })
+                    .cloned()
+                    .collect();
+                // 先把每台的内网结果收齐，整轮一次性 fold。
+                // 逐台直接写全局 streak 会互相串味：A 失败 +1 后被 B 成功清零，
+                // 或者反过来，结论跟着机器遍历顺序变。
+                let mut lan_results: Vec<(bool, bool)> = Vec::with_capacity(probed.len());
                 for (id, ls) in &probed {
                     // 连续失败计数：内网与公网各自看，用来算退避与 CAPABILITY 时长
                     let mem = st.probe_mem.entry(id.clone()).or_default();
@@ -3737,12 +3978,9 @@ fn spawn_watcher(app: AppHandle, shared: Shared) {
                         .find(|s| &s.id == id)
                         .map(|s| !s.lan_url.trim().is_empty())
                         .unwrap_or(false);
-                    st.lan_fail_streak = next_lan_fail_streak(
-                        st.lan_fail_streak,
-                        ls.lan_ok,
-                        lan_capable && has_lan_url,
-                    );
+                    lan_results.push((ls.lan_ok, lan_capable && has_lan_url));
                 }
+                st.lan_fail_streak = fold_lan_fail_streak(st.lan_fail_streak, &lan_results);
                 // 连续三轮内网都不通，就承认「现在没 Wi-Fi」：进入 CAPABILITY_TTL 的
                 // 省电逻辑（每 25–300s 才再试一次），不再每轮白付一次内网超时。
                 // 万一判断错了也不怕：换网指纹一变就会把这个结论作废并立刻重探。
@@ -3754,7 +3992,8 @@ fn spawn_watcher(app: AppHandle, shared: Shared) {
                 // 旧状态里没被本轮探到的机器原样保留（错峰轮询时它们还没到点）。
                 // 探到的顺手记一格心跳，历史跟着状态一起留着。
                 for (id, ls) in &probed {
-                    store_probe(&mut st, id, ls.clone());
+                    let seq = probe_seqs.get(id).copied().unwrap_or(0);
+                    store_probe(&mut st, id, ls.clone(), seq);
                 }
                 next_status = st.status.clone();
             }
@@ -4105,11 +4344,16 @@ fn probe_now(app: AppHandle, state: tauri::State<Shared>, id: String) -> Result<
     // 与看门狗 / connect 保持一致：界面说没 Wi-Fi 也只信 capability_ttl 这么久，
     // 过期后仍要真探一次。改前这里读原始布尔，手动「重新探测」在省电期内会一直跳过内网。
     let lan_capable = lan_capable_now(&state.lock().unwrap());
+    // 网络 I/O 前领序号：写回时用序号仲裁，慢的旧探测不覆盖新结果。
+    let probe_seq = {
+        let mut st = state.lock().unwrap();
+        reserve_probe_seq(&mut st)
+    };
     let probed = LineStatus::probe_server(&server, lan_capable);
     let ls;
     {
         let mut st = state.lock().unwrap();
-        ls = store_probe(&mut st, &id, probed);
+        ls = store_probe(&mut st, &id, probed, probe_seq);
         // 手动重探等于「用户想要最新结果」：把退避计数清零，
         // 免得某台刚恢复的机器还挂着 320s 的长间隔不回来。
         if let Some(mem) = st.probe_mem.get_mut(&id) {
@@ -4135,6 +4379,11 @@ pub(crate) fn probe_every_server(app: &AppHandle, shared: &Shared) {
         st.servers.clone()
     };
     let lan_capable = lan_capable_now(&shared.lock().unwrap());
+    // 网络 I/O 前给每台机器领序号：写回时用序号仲裁，慢的旧探测不覆盖新结果。
+    let probe_seqs: HashMap<String, u64> = {
+        let mut st = shared.lock().unwrap();
+        servers.iter().map(|s| (s.id.clone(), reserve_probe_seq(&mut st))).collect()
+    };
     let probed: Vec<(String, LineStatus)> = std::thread::scope(|scope| {
         let handles: Vec<_> = servers
             .iter()
@@ -4151,7 +4400,8 @@ pub(crate) fn probe_every_server(app: &AppHandle, shared: &Shared) {
     {
         let mut st = shared.lock().unwrap();
         for (id, ls) in probed {
-            store_probe(&mut st, &id, ls);
+            let seq = probe_seqs.get(&id).copied().unwrap_or(0);
+            store_probe(&mut st, &id, ls, seq);
         }
     }
     emit_status_if_changed(app, shared);
@@ -6648,6 +6898,7 @@ pub fn run() {
             overview_resize,
             overview_close,
             probe_now,
+            apply_webview_probe,
             sessions_refresh, notify_set, notify_set_kind,
             open_session,
             set_lan_capable,
@@ -7141,6 +7392,35 @@ mod tests {
         assert_eq!(next_lan_fail_streak(3, true, false), 0);
     }
 
+    /// H6：一轮里多台机器的内网结果聚合成全局 streak，必须与机器遍历顺序无关。
+    /// 之前按机器顺序逐条 fold：A 失败(+1)再 B 成功(归零) 得 0，反过来得 1，
+    /// 同一批结果因顺序不同结论不同。
+    #[test]
+    fn fold_lan_fail_streak_is_order_independent() {
+        let prev = 2u32;
+        // 一台失败、一台成功：任何顺序都归零（有人有 Wi-Fi）。
+        let mixed = [(false, true), (true, true)];
+        let mut mixed_rev = mixed;
+        mixed_rev.reverse();
+        assert_eq!(fold_lan_fail_streak(prev, &mixed), 0);
+        assert_eq!(fold_lan_fail_streak(prev, &mixed_rev), 0);
+
+        // 两台都真失败：一轮只加一，不能因为两台就 +2。
+        let both_fail = [(false, true), (false, true)];
+        assert_eq!(fold_lan_fail_streak(prev, &both_fail), 3);
+
+        // 全跳过：信息不足，保持原值。
+        let all_skipped = [(false, false), (false, false)];
+        assert_eq!(fold_lan_fail_streak(prev, &all_skipped), 2);
+
+        // 失败 + 跳过混合：仍是一轮 +1，与顺序无关。
+        let fail_skip = [(false, true), (false, false)];
+        let mut fail_skip_rev = fail_skip;
+        fail_skip_rev.reverse();
+        assert_eq!(fold_lan_fail_streak(prev, &fail_skip), 3);
+        assert_eq!(fold_lan_fail_streak(prev, &fail_skip_rev), 3);
+    }
+
     // 断线/重启恢复（issue：关掉或重启 dsh web 后 pocket 静默死亡）：
     // 看门狗探到「active 线路 offline→online」跃变时，用带 PIN 的 entry_url
     // 重新导航一次，就能重新种下登录 cookie、把僵死的页面救回来。
@@ -7491,6 +7771,26 @@ mod tests {
         bus.wait(Duration::from_secs(30));
         assert_eq!(bus.gen(), 1, "每次变更 gen 加一");
         assert!(started.elapsed() < Duration::from_secs(1), "变更也要立刻补一轮聚合");
+    }
+
+    /// H9：gen 一变就收线，不等 3 次读超时。read 被 timeout_read 阻塞时，
+    /// 管理线程已按新 gen 起新订阅，旧线多等一拍就和它双连。
+    #[test]
+    fn should_drop_stream_on_gen_change_without_waiting_for_quiet() {
+        // gen 变了：立刻收线（Stop），不等 quiet 累加。
+        assert!(
+            matches!(shouldDropStream(false, true, 0), Some(StreamOutcome::Stop)),
+            "gen 变更必须即时收线，不给新订阅留双连窗口"
+        );
+        // 前台挂起也立刻收线。
+        assert!(matches!(shouldDropStream(true, false, 0), Some(StreamOutcome::Stop)));
+        // 健康连接不收线。
+        assert!(shouldDropStream(false, false, 0).is_none());
+        // 一次读超时就收线（Broken），不再等 3 次。
+        assert!(
+            matches!(shouldDropStream(false, false, 1), Some(StreamOutcome::Broken)),
+            "一次超时就收线，不能再等 3 次共 90 秒"
+        );
     }
 
     /// 真 diff 必须忽略 at：否则每轮 now_ms() 都变，抽屉会被无变化地反复重画。
@@ -8516,17 +8816,95 @@ mod tests {
         assert_eq!(down.ch, "offline");
     }
 
+    /// connect_to 会把 reachable=true 且 ms=0 写进来（还没量到延迟）。
+    /// 0ms 不能在心跳条上显示成「极快」，必须留 null。
+    #[test]
+    fn beat_sample_zero_ms_keeps_none() {
+        let st = LineStatus { reachable: true, ms: 0, channel: "lan".into(), ..Default::default() };
+        let sample = beat_sample(&st, 9);
+        assert_eq!(sample.ms, None, "reachable=true 但 ms=0 时不能显示延迟");
+    }
+
     /// 三处探完都要记一格：看门狗、手动重探、整轮重探共用 store_probe。
     #[test]
     fn store_probe_appends_sample_and_keeps_history() {
         let mut st = AppState::default();
         let mut first = LineStatus { reachable: true, ms: 5, channel: "lan".into(), lan_ok: true, lan_ms: 5, ..Default::default() };
         first.beat = Vec::new();
-        store_probe(&mut st, "s1", first.clone());
-        store_probe(&mut st, "s1", first.clone());
+        let s1 = reserve_probe_seq(&mut st);
+        let s2 = reserve_probe_seq(&mut st);
+        store_probe(&mut st, "s1", first.clone(), s1);
+        store_probe(&mut st, "s1", first.clone(), s2);
         let beat = &st.status.get("s1").unwrap().beat;
         assert_eq!(beat.len(), 2, "每次探测记一格，且不能把上一次覆盖掉");
         assert_eq!(beat[1].level, BEAT_FAST);
+    }
+
+    /// 网络 I/O 在锁外，慢的旧探测可能比新探测晚写回。
+    /// 序号小的结果不能覆盖序号大的，否则界面从「通」倒退回「不通」。
+    #[test]
+    fn stale_probe_write_does_not_overwrite_newer_status() {
+        let mut st = AppState::default();
+        let fresh = LineStatus { reachable: true, ms: 5, channel: "lan".into(), lan_ok: true, lan_ms: 5, ..Default::default() };
+        let stale = LineStatus { reachable: false, ms: 0, channel: "wan".into(), ..Default::default() };
+        // 后启动的探测（序号 2）先写回
+        store_probe(&mut st, "s1", fresh, 2);
+        // 先启动的探测（序号 1）后写回，不能把新结果改掉
+        store_probe(&mut st, "s1", stale, 1);
+        let cur = st.status.get("s1").unwrap();
+        assert!(cur.reachable, "旧序号不能把刚探通的结果改回不通");
+        assert_eq!(cur.channel, "lan", "旧序号不能覆盖新结果的线路");
+        // 更新的序号仍能正常写回
+        let newer = LineStatus { reachable: true, ms: 9, channel: "wan".into(), ..Default::default() };
+        store_probe(&mut st, "s1", newer, 3);
+        assert_eq!(st.status.get("s1").unwrap().channel, "wan");
+    }
+
+    /// 「纯链路延时」只量 TCP 握手那一圈：DNS 解析在计时前做完，
+    /// 握手之后立刻关连接，不发 HTTP、不做 TLS。返回的是这一段往返的毫秒数。
+    #[test]
+    fn tcp_connect_ms_measures_a_listening_port() {
+        let listener = std::net::TcpListener::bind("127.0.0.1:0").unwrap();
+        listener.set_nonblocking(true).unwrap();
+        let addr = listener.local_addr().unwrap();
+
+        let ms = tcp_connect_ms(&format!("http://{addr}"));
+
+        assert!(ms.is_some(), "本机有监听，应该量到耗时");
+        // 真连上过才算：只算地址不连接也会得到一个「成功」，那测的就不是链路。
+        let mut accepted = false;
+        for _ in 0..100 {
+            if listener.accept().is_ok() {
+                accepted = true;
+                break;
+            }
+            std::thread::sleep(Duration::from_millis(5));
+        }
+        assert!(accepted, "返回耗时前必须真的建立了连接");
+    }
+
+    /// 解析不出主机、或端口没人听时返回 None——面板据此写「—」，
+    /// 不能写 0 ms，0 ms 看起来像「快到不用时间」。
+    ///
+    /// 这里不用「域名不存在」做用例：本机常挂 DNS 劫持式的代理（TUN/Clash），
+    /// 任何域名都能解析到假网段，连接还会「成功」——那样的断言在本机能过、
+    /// 换一台机器就红。用本机一个先绑后放的端口，拒绝连接是确定行为。
+    #[test]
+    fn tcp_connect_ms_returns_none_when_host_is_unusable() {
+        assert_eq!(tcp_connect_ms(""), None);
+        let closed_port = {
+            let l = std::net::TcpListener::bind("127.0.0.1:0").unwrap();
+            l.local_addr().unwrap().port()
+        };
+        assert_eq!(tcp_connect_ms(&format!("http://127.0.0.1:{closed_port}")), None, "没人听的端口必须给 None");
+    }
+
+    #[test]
+    fn host_port_of_parses_default_and_explicit_port() {
+        assert_eq!(host_port_of("https://a.example.com/x?y=1"), Some(("a.example.com".to_string(), 443)));
+        assert_eq!(host_port_of("https://a.example.com:8443/x"), Some(("a.example.com".to_string(), 8443)));
+        assert_eq!(host_port_of("http://127.0.0.1:3081"), Some(("127.0.0.1".to_string(), 3081)));
+        assert_eq!(host_port_of(""), None);
     }
 
     /// 线上形状：camelCase，探不通时 ms 是 null 而不是 0（0ms 会被读成「极快」）。
@@ -8537,6 +8915,67 @@ mod tests {
             serde_json::to_string(&down).unwrap(),
             r#"{"at":7,"ms":null,"ch":"offline","level":0}"#,
         );
+    }
+
+    // ---------- WebView 复核回写（H4，先红后绿） ----------
+
+    fn state_with_server(id: &str, base: LineStatus) -> AppState {
+        let mut st = AppState::default();
+        st.servers.push(Server { id: id.into(), ..Default::default() });
+        st.status.insert(id.into(), base);
+        st
+    }
+
+    /// 非法 id 必须返回 Err，且不写任何状态。
+    #[test]
+    fn webview_fallback_rejects_unknown_id() {
+        let mut st = AppState::default();
+        let patch = ProbeStatusPatch { reachable: true, channel: "lan".into(), ..Default::default() };
+        let r = apply_webview_fallback(&mut st, "nope", patch);
+        assert!(r.is_err(), "不存在的 id 必须返回 Err");
+        assert!(st.status.is_empty(), "非法 id 不许写任何状态");
+    }
+
+    /// 合法回写只覆盖白名单字段；不在白名单里的字段（心跳窗口）由基底保留，不被污染。
+    #[test]
+    fn webview_fallback_overrides_only_whitelisted_fields() {
+        let base = LineStatus {
+            channel: "offline".into(), reachable: false, ms: 0,
+            lan_ok: false, lan_ms: 0, wan_ok: false, wan_ms: 0,
+            lan_note: "原内网备注".into(), wan_note: "原公网备注".into(),
+            lan_conn_ms: None, wan_conn_ms: None,
+            beat: vec![sample_at(1, Some(7))],
+        };
+        let mut st = state_with_server("s1", base);
+        // 前端塞进来的 evil 与 beat 都不在白名单结构里，serde 必须丢弃：
+        // beat 尤其不能被页面整表替换，否则心跳历史会被清空。
+        let patch: ProbeStatusPatch = serde_json::from_str(
+            r#"{"channel":"lan","reachable":true,"ms":12,"lanOk":true,"lanMs":12,"wanNote":"WebView 可达","evil":"x","beat":[{"at":999,"ms":1,"ch":"lan","level":2}]}"#,
+        ).unwrap();
+        let out = apply_webview_fallback(&mut st, "s1", patch).unwrap();
+        assert!(out.lan_ok && out.lan_ms == 12, "白名单字段应被覆盖");
+        assert_eq!(out.channel, "lan");
+        assert_eq!(out.reachable, true);
+        assert_eq!(out.ms, 12);
+        assert_eq!(out.wan_note, "WebView 可达", "带了的白名单字段应被覆盖");
+        // 基底里那一格必须还在，且新回写记了一格；页面传来的 beat 没进来。
+        let beat = &st.status.get("s1").unwrap().beat;
+        assert_eq!(beat.len(), 2, "回写也要记一格，且保留历史");
+        assert_eq!(beat[0].at, 1, "基底的历史心跳不能被页面注入的 beat 覆盖");
+    }
+
+    /// 回写参与 H7 序号仲裁：旧序号不能覆盖已写回的新探测。
+    #[test]
+    fn webview_fallback_respects_probe_seq_arbitration() {
+        let mut st = AppState::default();
+        st.servers.push(Server { id: "s1".into(), ..Default::default() });
+        let fresh = LineStatus { reachable: true, ms: 5, channel: "wan".into(), ..Default::default() };
+        store_probe(&mut st, "s1", fresh, 100); // 新探测用高序号写回
+        st.probe_seq_next = 0; // 让本次回写领到的序号（1）小于已写回的 100
+        let patch = ProbeStatusPatch { channel: "lan".into(), reachable: true, ms: 9, ..Default::default() };
+        let out = apply_webview_fallback(&mut st, "s1", patch).unwrap();
+        assert_eq!(out.channel, "wan", "旧序号回写不能把新探测覆盖掉");
+        assert_eq!(st.status.get("s1").unwrap().channel, "wan");
     }
 
     fn sample_at(at: u64, ms: Option<u64>) -> BeatSample {

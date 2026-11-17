@@ -4,8 +4,12 @@
 
 import test from 'node:test';
 import assert from 'node:assert/strict';
+import { readFileSync } from 'node:fs';
+import { fileURLToPath } from 'node:url';
 
 import { hostSessionsSource } from '../lib/sessions.mjs';
+
+const SESSIONS_SOURCE = readFileSync(fileURLToPath(new URL('../lib/sessions.mjs', import.meta.url)), 'utf8');
 
 test('宿主没有会话服务时返回空列表，不抛错', async () => {
   const src = hostSessionsSource({});
@@ -294,6 +298,28 @@ test('观察偶发失败时沿用上一次成功读数，行不会塌成空', as
 
 // 子代理会话也会「在跑」，但它永远不上可见行。让它占候选名额，
 // 被挤掉的是一条真正要显示的父会话，那条行会连徽标带树一起消失。
+test('观察连续失败三次后清掉陈旧进度，不再当当前读数返回', async () => {
+  let clock = 10_000;
+  let fail = false;
+  const src = hostSessionsSource({
+    sessionQuery: {
+      observeSession: async () => {
+        if (fail) throw new Error('observe boom');
+        return { projections: { values: { todos: [{ content: 'a', status: 'completed' }] } } };
+      },
+    },
+  }, { now: () => clock });
+  const rows = [{ sessionId: 's1', updatedAt: 1, running: true }];
+  assert.equal((await src.listTasks(rows)).s1.completed, 1, '首次观察成功');
+  fail = true;
+  clock += 1_300;
+  assert.equal((await src.listTasks(rows)).s1.completed, 1, '第 1 次失败沿用旧读数');
+  clock += 1_300;
+  assert.equal((await src.listTasks(rows)).s1.completed, 1, '第 2 次失败仍沿用');
+  clock += 1_300;
+  assert.equal((await src.listTasks(rows)).s1, undefined, '连续 3 次失败后清缓存，不再返回陈旧进度');
+});
+
 test('子代理会话不占进度候选名额', async () => {
   const seen = [];
   const src = hostSessionsSource({
@@ -315,4 +341,31 @@ test('子代理会话不占进度候选名额', async () => {
 test('子代理明细：宿主没挂 sessionQuery 时退化成空对象', async () => {
   const src = hostSessionsSource({});
   assert.deepEqual(await src.listAgents([{ sessionId: 's1', updatedAt: 1, running: true }]), {});
+});
+
+test('慢轮 24 条候选各取一次时钟：轮首 at 高估不会把刚读过的会话误判成过期', async () => {
+  let clock = 10_000;
+  let leases = 0;
+  const src = hostSessionsSource({
+    sessionQuery: {
+      observeSession: async () => {
+        leases += 1;
+        clock += 800; // 模拟每条观察耗时 800ms：24 条串行 ≈ 19.2s
+        return { projections: { values: { todos: [{ content: 'a', status: 'pending' }] } } };
+      },
+    },
+  }, { now: () => clock });
+  // updatedAt 递增 → 进度候选按降序读，s0 最后一条观察（此刻 ≈ 10_000 + 23×800）。
+  const rows = Array.from({ length: 24 }, (_, i) => ({ sessionId: `s${i}`, updatedAt: 1_000 + i, running: true }));
+  await src.listTasks(rows);
+  assert.equal(leases, 24, '第一轮每条会话观察一次');
+  // 紧接着只读第一条观察（s0）：轮首 at 把它记成 19.2 秒前读的，误判过期再读一遍；
+  // 逐条取 at 则记成 800ms 前，复用缓存。
+  await src.listAgents([rows[0]]); // s0 是第一轮最后观察的一条
+  assert.equal(leases, 24, '轮首 at 会把最后观察的一条误判成过期；逐条取 at 则复用缓存');
+});
+
+test('createSessionsHub 不保留只写不读的 latest 死缓存', () => {
+  const body = SESSIONS_SOURCE.slice(SESSIONS_SOURCE.indexOf('export function createSessionsHub'));
+  assert.equal(/\blatest\b/.test(body), false, 'build() 应直接返回 buildIndex 结果，不再写从未读取的 latest 变量');
 });
