@@ -94,6 +94,9 @@ pub enum Method {
     /// `{"connected":true,"localPort":12345,"path":"direct","error":""}`。
     /// 只写内存，不探网；后台轮询据此把 Tailcat 当第三条线路探。
     TailcatStatus,
+    /// Kotlin 侧上报本机稳定的 tailcat nodekey。参数 `{"nodekey":"nodekey:<64hex>"}`。
+    /// 只写内存；后台探测据此向已连通的电脑注册白名单。
+    TailcatIdentity,
 }
 
 pub fn route(method: &str) -> Option<Method> {
@@ -112,6 +115,7 @@ pub fn route(method: &str) -> Option<Method> {
         "shell.notifySetKind" => Some(Method::NotifySetKind),
         "shell.setLanCapable" => Some(Method::SetLanCapable),
         "shell.tailcatStatus" => Some(Method::TailcatStatus),
+        "shell.tailcatIdentity" => Some(Method::TailcatIdentity),
         "shell.log" => Some(Method::Log),
         _ => None,
     }
@@ -456,6 +460,24 @@ fn dispatch_inner(method: &str, params: &str) -> String {
                 move || crate::probe_every_server(&app, &shared)
             });
             to_value(&parsed).to_string()
+        }
+        Method::TailcatIdentity => {
+            // 本机 nodekey 由 Kotlin 持久化后上报。只写内存，不探网，避免每次
+            // bootstrap 刷新都发一遍注册；探测循环会据此自动 enroll。
+            let key = field(params, "nodekey");
+            if !key.starts_with("nodekey:") {
+                return json!({ "ok": false }).to_string();
+            }
+            {
+                let mut st = ctx.shared.lock().unwrap();
+                st.tailcat_nodekey = key.clone();
+            }
+            spawn_throttled(&STATUS_PROBE_AT, 1200, {
+                let app = ctx.app.clone();
+                let shared = ctx.shared.clone();
+                move || crate::probe_every_server(&app, &shared)
+            });
+            json!({ "ok": true, "nodekey": key }).to_string()
         }
     }
 }

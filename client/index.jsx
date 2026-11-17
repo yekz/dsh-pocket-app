@@ -475,6 +475,17 @@ function PocketSettingsTab({ rpcCall, t }) {
     }
   };
 
+  // Tailcat 直连隧道开关。全自动配对：手机连上内网/公网后自行注册 nodekey，
+  // 设置页只管开与关，不需要配对码/白名单 UI（地址与身份不经过这里）。
+  const setTailcat = async (on) => {
+    try {
+      const r = await call(POCKET_ENDPOINTS.tailcatSetEnabled, { on });
+      setStatus((s) => ({ ...s, tailcat: { ...(s?.tailcat ?? {}), enabled: r.enabled === true } }));
+    } catch (err) {
+      setError(err.message);
+    }
+  };
+
   // 局域网访问总开关：关闭后局域网扫码/链接直接失效（公网不受影响）。
   // 切换前弹窗确认（弹窗提醒）；服务端用 setLanEnabled 持久化，代理按 Host 实时拦截。
   const [lanToggleOpen, setLanToggleOpen] = useState(null); // null | true | false（目标 on 状态）
@@ -946,6 +957,15 @@ function PocketSettingsTab({ rpcCall, t }) {
             : null,
         )
         : null,
+    ),
+
+    // Tailcat 直连隧道：只留开关。手机连上内网/公网后全自动配对，无需配对码。
+    h('div', { style: styles.block },
+      row(
+        t('tailcatTitle'),
+        Switch(status?.tailcat?.enabled === true, () => setTailcat(status?.tailcat?.enabled !== true)),
+        h('div', { style: { ...styles.muted, marginTop: 6 } }, t('tailcatHint')),
+      ),
     ),
 
     h('div', { style: styles.block },

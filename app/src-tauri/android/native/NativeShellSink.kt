@@ -16,6 +16,8 @@ object NativeShellSink {
   const val KIND_SESSIONS = "sessions"
   const val KIND_UPDATE = "update"
   const val KIND_VIEW = "view"
+  /** Rust 全自动配对成功、tc 地址已写回地址簿，壳据此重拉触发自动建隧道。 */
+  const val KIND_TAILCAT_ENROLLED = "tailcatEnrolled"
 
   /**
    * Rust 侧桥上下文注册完成。
