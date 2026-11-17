@@ -39,12 +39,13 @@ export function dspShortModel(rawName) {
 export function dspElapsedMs(sub, now) {
   if (typeof sub.since !== 'number') return -1;
   const end = typeof now === 'number' ? now : Date.now();
-  return Math.max(0, end - sub.since);
+  const settled = typeof sub.settled === 'number' && sub.settled > 0 ? sub.settled : 0;
+  return Math.max(0, settled + (end - sub.since));
 }
 
 /**
  * 从会话列表快照算出这一行要展示的进度。
- * 每一行都展开，没有任务与子代理时计数为 0。
+ * 只给进行中的行与等你回答的行加第二行，其余行不加。
  * 任务首选待办清单（todos 投影，todo_write 写的），没有待办才退回团队任务。
  * @param summary 会话摘要（含 id、可选 running）
  * @param list 列表快照（projectionsBySession / byId）
