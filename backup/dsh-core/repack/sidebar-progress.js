@@ -126,6 +126,10 @@ export function dspProgressOf(summary, list, statuses, resolvePending) {
       }
     }
 
+    // 只有「进行中」与「等你回答」的行才展开：跑着的会话要看还剩几件事、卡在哪。
+    // 空闲行保持原生高度，不加第二行。
+    if (running !== true && ask !== true && subs.length === 0) return undefined;
+
     return { total, done, active, subTotal, subs, model: modelInfo, ask, running, hasWork: total > 0 || subs.length > 0 };
   } catch {
     return undefined;

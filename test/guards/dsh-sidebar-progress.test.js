@@ -35,7 +35,7 @@ test('待办清单优先作为任务来源，完成与进行中分别计数', ()
     },
   });
 
-  const progress = dspProgressOf({ id: 's1' }, list, new Map(), () => undefined);
+  const progress = dspProgressOf({ id: 's1', running: true }, list, new Map(), () => undefined);
 
   assert.equal(progress.total, 3, '总格数等于待办条数');
   assert.equal(progress.done, 1, '完成格数等于 completed 待办数');
@@ -59,7 +59,7 @@ test('没有待办才退回团队任务，两者不重复计数', () => {
     },
   });
 
-  const progress = dspProgressOf({ id: 's1' }, list, new Map(), () => undefined);
+  const progress = dspProgressOf({ id: 's1', running: true }, list, new Map(), () => undefined);
 
   assert.equal(progress.total, 2, '退回团队任务时删除的任务不计入总格数');
   assert.equal(progress.done, 1, '完成格数等于 completed 任务数');
@@ -93,7 +93,7 @@ test('external 模式的子代理不进树也不计入分母', () => {
     s1: { values: { subagentCatalog: [{ id: 'x1', mode: 'external' }] }, summary: { id: 's1' } },
   });
 
-  const progress = dspProgressOf({ id: 's1' }, list, new Map(), () => undefined);
+  const progress = dspProgressOf({ id: 's1', running: true }, list, new Map(), () => undefined);
 
   assert.equal(progress.subTotal, 0, 'external 子代理不进分母');
   assert.equal(progress.subs.length, 0, 'external 子代理不上树');
@@ -111,16 +111,14 @@ test('在跑但没有任务的会话也展开，计数显 0', () => {
   assert.equal(progress.hasWork, false, '没有任务也没有在跑子代理时 hasWork 为 false');
 });
 
-test('空闲会话同样展开，任务与子代理计数都显 0', () => {
+test('空闲会话不展开，行保持原生高度', () => {
   const list = listOf({
     s1: { values: {}, summary: { id: 's1', running: false } },
   });
 
-  const progress = dspProgressOf({ id: 's1' }, list, new Map(), () => undefined);
+  const progress = dspProgressOf({ id: 's1', running: false }, list, new Map(), () => undefined);
 
-  assert.equal(progress.total, 0, '空闲行任务总数 0');
-  assert.equal(progress.subTotal, 0, '空闲行子代理分母 0');
-  assert.equal(progress.subs.length, 0, '空闲行没有树节点');
+  assert.equal(progress, undefined, '不在跑也没卡在提问的会话不加第二行');
 });
 
 test('等你回答的会话即使没有任务也要展开', () => {
@@ -142,7 +140,7 @@ test('会话带出当前模型，优先 next 再退 lastUsed', () => {
     },
   });
 
-  const progress = dspProgressOf({ id: 's1' }, list, new Map(), () => undefined);
+  const progress = dspProgressOf({ id: 's1', running: true }, list, new Map(), () => undefined);
 
   assert.equal(progress.model.model, 'hy4flash-free');
 });

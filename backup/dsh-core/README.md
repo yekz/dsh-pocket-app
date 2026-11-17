@@ -13,8 +13,8 @@
 | `original/src/Rows.module.css.original` | 同包样式（只读参考，运行时不用） |
 | `original/src/tree.ts.original` | 同包投影类型与 SessionNode 定义（只读参考） |
 | `work/client.js.current` | 从 asar 提取的目标文件（与 original 同内容，补丁输入） |
-| `work/client.js.patched` | 打完补丁的目标文件，215425 B，SHA256 `06b17ea7353b6f6d7180d33d8bcd735cdf2b51ad9b6fc011e8eccf00e19b3923` |
-| `work/app.asar.patched` | 打完补丁并重打包的 asar，209032376 B，SHA256 `48C9AA14A1C9552E418CD35DF450139FDF4FF6D38E477D2CAA9D143121BEFE3D`（当前已装进安装目录的就是这一份） |
+| `work/client.js.patched` | 打完补丁的目标文件，215671 B，SHA256 `c43db29dd113083b1df7012cd1c9b0a67a684eb3e666fd08dad3acbc5b1ca8a1` |
+| `work/app.asar.patched` | 打完补丁并重打包的 asar，209032622 B，SHA256 `9F258CB10FF7261C203A37A0EE4554FC8CE478B5F884346D42BDBF3E983DD652`（当前已装进安装目录的就是这一份） |
 | `repack/asar.mjs` | 自建 asar 读写工具（info / extract / pack / verify） |
 | `repack/patch.mjs` | 补丁脚本：client.js.current → client.js.patched |
 | `repack/sidebar-progress.js` | 补丁的唯一实现（纯逻辑，被 patch.mjs 内联进产物） |
