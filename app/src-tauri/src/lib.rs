@@ -4464,8 +4464,10 @@ fn enroll_tailcat(app: &AppHandle, shared: &Shared) {
                 notes.push(format!("{}: 无可用线路(地址/密码未填)", server.name));
                 continue;
             };
+            // 走代理本地短路端点：它认 ?token=<PIN>（与会话/通知同一套鉴权），
+            // 而 /dsh-pocket/* RPC 通道只认浏览器 cookie，纯 PIN 的 App 必然 401。
             let url = format!(
-                "{}/dsh-pocket/tailcat.enroll?token={}",
+                "{}/__dsh-pocket/tailcat-enroll?token={}",
                 base.trim_end_matches('/'),
                 urlencode(pin.trim())
             );

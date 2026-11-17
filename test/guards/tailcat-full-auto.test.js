@@ -32,8 +32,8 @@ test('Rust：接收并保存手机 nodekey', () => {
 
 test('Rust：探测通内网/公网后自动 POST tailcat.enroll 并写回 tc 地址', () => {
   const src = read(RUST);
-  // 注册走与 notify.setEnabled 相同的已认证 RPC 范式。
-  assert.match(src, /tailcat\.enroll/, '要 POST tailcat.enroll 端点');
+  // 注册走代理本地短路端点（认 ?token=），不是 /dsh-pocket/* RPC 通道（只认浏览器 cookie，会 401）。
+  assert.match(src, /__dsh-pocket\/tailcat-enroll/, '要 POST 本地短路端点 tailcat-enroll');
   assert.match(src, /nodekey/, 'POST 载荷带 nodekey');
   assert.match(src, /tailcat_url\s*=\s*addr|tailcatUrl/, 'enroll 回的 tc 地址要写回 server.tailcatUrl');
 });
