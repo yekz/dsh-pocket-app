@@ -12,7 +12,7 @@ const srcPath = fileURLToPath(new URL('../../tools/patch-android-gradle.mjs', im
 const src = readFileSync(srcPath, 'utf8');
 
 test('patch-android 调用的列表权限函数必须从 manifest-permissions 导入', () => {
-  const calls = src.match(/\b(ensurePermissions|declaredPermissions|ensureServiceDeclaration|REQUIRED_PERMISSIONS)\b/g) ?? [];
+  const calls = src.match(/\b(ensurePermissions|declaredPermissions|ensureServiceDeclaration|ensureWindowSoftInputMode|REQUIRED_PERMISSIONS)\b/g) ?? [];
   const used = new Set(calls.filter((name) => !/^\s*\/\//.test(name)));
   assert.ok(used.size > 0, 'patch-android 应当用 manifest-permissions 的规则表处理清单权限');
 
@@ -48,4 +48,26 @@ test('前台保活服务在模板里成类、拉起、且带 dataSync 声明', (
   );
   assert.match(src, /\.NotifyKeepAliveService/, 'Manifest 里声明的服务名要与 Kotlin 类对上');
   assert.match(src, /['"]dataSync['"]/, 'Android 14+ 的 dataSync 前台服务类型必须声明');
+});
+
+// 输入法遮挡输入框：manifest 要在 MainActivity 声明 adjustResize，键盘弹起时窗口才缩小。
+// 只改 insets 不改 manifest 不生效（默认 adjustPan 不缩窗口），所以必须真的接线调用。
+test('patch-android 把 adjustResize 写进 MainActivity', () => {
+  assert.match(
+    src,
+    /ensureWindowSoftInputMode\(/,
+    'patch-android 必须调用 ensureWindowSoftInputMode 给 activity 声明 adjustResize',
+  );
+});
+
+// 方案 B：WebView 用 bottomMargin 让位键盘，但 adjustResize 已经把窗口缩小了。
+// 若把 ime.bottom 直接加到 bars.bottom 上就是双重扣减，输入框上方会多出一块空白。
+// 正确姿势是两者取较大值：键盘收起时 ime.bottom=0 用系统栏高度，弹出时用键盘高度。
+test('applyBarsPadding 取系统栏与键盘 insets 的较大值，避免双重扣减', () => {
+  assert.match(src, /WindowInsetsCompat\.Type\.ime\(\)/, '要读 ime() insets 才知道键盘高度');
+  assert.match(
+    src,
+    /maxOf\s*\(\s*bars\.bottom\s*,/,
+    'bottomMargin 必须取 bars.bottom 与 ime.bottom 的较大值（maxOf），不能相加（相加 = adjustResize + ime 双重扣减）',
+  );
 });

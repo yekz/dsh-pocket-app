@@ -79,3 +79,30 @@ export function ensureServiceDeclaration(manifest, { name, type } = {}) {
   let next = xml.replace(/(<application\b[^>]*>)/, (open) => `${open}\n${tag}`);
   return next.includes(tag) ? { xml: next, added: true } : { xml, added: false };
 }
+
+const ACTIVITY_TAG = /(<activity\b[^>]*?)(\/?>)/;
+
+/**
+ * 让键盘弹起时窗口缩小，而不是整窗上移把输入框推到屏幕外。
+ * WebView 在 manifest 没声明时默认 adjustPan：键盘一起就平移窗口，输入框照样被盖。
+ * 幂等：已是 adjustResize 不动；是别的值（如 adjustPan）就改掉并回报 added。
+ * @param {string} manifest 清单原文
+ * @returns {{xml: string, added: boolean}}
+ */
+export function ensureWindowSoftInputMode(manifest) {
+  const xml = String(manifest ?? '');
+  const m = xml.match(ACTIVITY_TAG);
+  if (!m) return { xml, added: false };
+  const tag = m[0];
+  if (/android:windowSoftInputMode="adjustResize"/.test(tag)) return { xml, added: false };
+  const replaced = /android:windowSoftInputMode="[^"]*"/.test(tag)
+    ? tag.replace(/android:windowSoftInputMode="[^"]*"/, 'android:windowSoftInputMode="adjustResize"')
+    : `${m[1]} android:windowSoftInputMode="adjustResize" ${m[2]}`;
+  return { xml: xml.replace(tag, replaced), added: true };
+}
+
+/** 回读 activity 上声明的软键盘模式，给测试与校验用。 */
+export function declaredSoftInputMode(manifest) {
+  const m = String(manifest ?? '').match(/android:windowSoftInputMode="([^"]*)"/);
+  return m ? m[1] : null;
+}

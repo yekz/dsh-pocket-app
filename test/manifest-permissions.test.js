@@ -7,6 +7,8 @@ import {
   ensurePermissions,
   declaredPermissions,
   ensureServiceDeclaration,
+  ensureWindowSoftInputMode,
+  declaredSoftInputMode,
   REQUIRED_PERMISSIONS,
 } from '../tools/manifest-permissions.mjs';
 
@@ -82,4 +84,31 @@ test('前台服务声明幂等，重复跑不会堆叠', () => {
   const second = ensureServiceDeclaration(once, { name: '.NotifyKeepAliveService', type: 'dataSync' });
   assert.equal(second.added, false);
   assert.equal(second.xml, once);
+});
+
+// 输入法遮挡输入框：manifest 没声明 windowSoftInputMode 时 WebView 默认 adjustPan，
+// 键盘弹出不缩窗口、输入框被盖。adjustResize 让窗口随键盘缩小，输入框才有机会滚进可视区。
+test('MainActivity 声明 adjustResize，键盘弹起时窗口会缩小', () => {
+  const { xml, added } = ensureWindowSoftInputMode(TAURI_TEMPLATE);
+  assert.equal(added, true);
+  assert.equal(declaredSoftInputMode(xml), 'adjustResize');
+  assert.match(xml, /<activity[^>]*android:windowSoftInputMode="adjustResize"[^>]*>/);
+});
+
+test('windowSoftInputMode 幂等，重复跑不会堆叠或改成别的值', () => {
+  const once = ensureWindowSoftInputMode(TAURI_TEMPLATE).xml;
+  const second = ensureWindowSoftInputMode(once);
+  assert.equal(second.added, false);
+  assert.equal(second.xml, once);
+  assert.equal(declaredSoftInputMode(second.xml), 'adjustResize');
+});
+
+test('已有别的 windowSoftInputMode 时改成 adjustResize，避免 adjustPan 继续盖输入框', () => {
+  const withPan = TAURI_TEMPLATE.replace(
+    '<activity android:name=".MainActivity" />',
+    '<activity android:name=".MainActivity" android:windowSoftInputMode="adjustPan" />',
+  );
+  const { xml, added } = ensureWindowSoftInputMode(withPan);
+  assert.equal(declaredSoftInputMode(xml), 'adjustResize');
+  assert.equal(added, true, '值被改动了要回报 added，方便调用方打印');
 });

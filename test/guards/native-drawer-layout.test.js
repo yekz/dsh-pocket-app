@@ -140,7 +140,7 @@ test('进行中行有任务清单时摞一条分格进度条，行高多出那�
     '行高按「标题 + 进度条 + 树」一次算清，容器不许自己 wrap',
   );
   assert.ok(
-    drawer.includes('if (tasks == null && rows.isEmpty()) return line'),
+    drawer.includes('if (tasks == null && plan.listed.isEmpty()) return line'),
     '两样都没有的行仍是 28dp，不要为所有行都多包一层容器',
   );
   assert.ok(
@@ -167,7 +167,10 @@ test('进行中行接子代理：徽标在前，树只列在跑的', () => {
   // 树：缩进、每行高度、最多几行、收口那一行。
   assert.ok(drawer.includes('const val ACTIVE_TREE_DP = 20f'), '树行 20dp');
   assert.ok(drawer.includes('const val AGENT_TREE_MAX = 3'), '树上最多 3 行');
-  assert.ok(drawer.includes('还有 $finished 个已结束'), '跑完的折成一行，不占树上位置');
+  assert.ok(drawer.includes('还有 $hiddenRunning 个在跑'), '挤不下的在跑者单独报数');
+  // 树上只说「谁在干」：跑完的人不占行、也不报数（用户 2026-11-17 要求）。
+  assert.ok(!drawer.includes('个已结束'), '已结束的不上树，也不写一行字');
+  assert.ok(drawer.includes('maxOf(agents.working - listed.size, 0)'), '只数挤不下的在跑者');
   assert.ok(drawer.includes('private class TreeElbow('), '连线是自绘的肘形，不是字符图');
   assert.ok(drawer.includes('elapsedSince(startAt'), '树上每行按它自己的开始时刻计时');
   // 颜色：浅色下 DONE_COLOR 当文字只有 2.02:1，计数改用 lan。

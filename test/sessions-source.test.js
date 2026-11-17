@@ -229,6 +229,89 @@ test('子代理明细：和任务进度共用同一次观察，不重复开租�
   assert.equal(leases, 1, '两条读数出自同一次观察');
 });
 
+// 抽屉徽标 4/4、底栏「子代理 5/5」——同一个会话两个读数对不上。根因是跑着的会话
+// 在 stamp（updatedAt:running:waitingQuestion）没变时一直吃 15 秒缓存，
+// 而子代理起来并不改会话的 updatedAt。
+test('跑着的会话越过去抖窗口就重读，不吃满缓存窗口', async () => {
+  let clock = 10_000;
+  let calls = 0;
+  const src = hostSessionsSource({
+    sessionQuery: {
+      observeSession: async () => {
+        calls += 1;
+        return {
+          projections: {
+            values: { subagentCatalog: calls === 1 ? [{ id: 'c1' }, { id: 'c2' }] : [{ id: 'c1' }, { id: 'c2' }, { id: 'c3' }] },
+          },
+        };
+      },
+    },
+    agents: { get: () => ({ status: 'running' }) },
+  }, { now: () => clock });
+  const rows = [{ sessionId: 's1', updatedAt: 1, running: true }];
+  assert.equal((await src.listAgents(rows)).s1.total, 2);
+  // stamp 一个字没改，只把时间推过去抖窗口：读数必须跟上来。
+  clock += 1_300;
+  assert.equal((await src.listAgents(rows)).s1.total, 3, '跑着的会话不能停在旧读数');
+});
+
+test('没在跑的会话在缓存窗口内复用旧读数，不多开租约', async () => {
+  let clock = 10_000;
+  let calls = 0;
+  const src = hostSessionsSource({
+    sessionQuery: {
+      observeSession: async () => {
+        calls += 1;
+        return { projections: { values: { todos: [{ content: 'a', status: 'pending' }] } } };
+      },
+    },
+  }, { now: () => clock });
+  const rows = [{ sessionId: 's1', updatedAt: 5_000, running: false, projections: { values: { sessionListMetadata: { lastPromptAt: 1_000 } } } }];
+  await src.listTasks(rows);
+  clock += 1_300;
+  await src.listTasks(rows);
+  assert.equal(calls, 1, '状态没变就不重读');
+});
+
+test('观察偶发失败时沿用上一次成功读数，行不会塌成空', async () => {
+  let clock = 10_000;
+  let fail = false;
+  const src = hostSessionsSource({
+    sessionQuery: {
+      observeSession: async () => {
+        if (fail) throw new Error('observe boom');
+        return { projections: { values: { todos: [{ content: 'a', status: 'completed' }] } } };
+      },
+    },
+  }, { now: () => clock });
+  const rows = [{ sessionId: 's1', updatedAt: 1, running: true }];
+  assert.equal((await src.listTasks(rows)).s1.completed, 1);
+  fail = true;
+  clock += 1_300;
+  const after = await src.listTasks(rows);
+  assert.equal(after.s1.completed, 1, '读失败不该把已知的进度清空');
+});
+
+// 子代理会话也会「在跑」，但它永远不上可见行。让它占候选名额，
+// 被挤掉的是一条真正要显示的父会话，那条行会连徽标带树一起消失。
+test('子代理会话不占进度候选名额', async () => {
+  const seen = [];
+  const src = hostSessionsSource({
+    sessionQuery: {
+      observeSession: async (id) => {
+        seen.push(id);
+        return { projections: { values: {} } };
+      },
+    },
+  });
+  await src.listTasks([
+    { sessionId: 'child', running: true, origin: 'subagent' },
+    { sessionId: 'nested', running: true, parentSessionId: 'main' },
+    { sessionId: 'main', running: true },
+  ]);
+  assert.deepEqual(seen, ['main']);
+});
+
 test('子代理明细：宿主没挂 sessionQuery 时退化成空对象', async () => {
   const src = hostSessionsSource({});
   assert.deepEqual(await src.listAgents([{ sessionId: 's1', updatedAt: 1, running: true }]), {});
