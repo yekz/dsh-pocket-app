@@ -1,0 +1,237 @@
+package com.yekz.dshpocket.native
+
+import android.app.Activity
+import android.app.Dialog
+import android.view.Gravity
+import android.view.View
+import android.view.ViewGroup
+import android.widget.LinearLayout
+import android.widget.TextView
+import java.util.Calendar
+
+/**
+ * 点机器行的心跳条弹出来的诊断面板：先给结论，诊断按需展开。
+ *
+ * 版面照参考稿：机器名 + 当前线路读数 → 5 分钟折线 → 最快/平均/最慢 → 最近连接
+ * → 「诊断」可展开。默认收起诊断，因为**平时只想看「现在通不通、快不快」**，
+ * 十几行体检项摊在首屏会把这条结论挤到看不见。
+ *
+ * 所有诊断项都读真实数据（心跳窗口、线路结果、插件版本、宿主平台）。
+ * 没有采集到的项宁可不画，也不编一个「正常」——诊断面板写假读数，比没有面板更糟。
+ */
+class HeartbeatPanel(
+  private val activity: Activity,
+  private val shell: NativeShell,
+  private val serverId: String,
+  private val machineName: String,
+  private val platform: String,
+) : Dialog(activity) {
+
+  private val p = Theme.palette(activity)
+
+  private val head = Theme.text(activity, 16f, p.ink, Theme.Face.SERIF_BOLD)
+  private val stateDot = Glyphs.Dot(activity, p.lan, 5f)
+  private val state = Theme.text(activity, 10.5f, p.muted, Theme.Face.MONO)
+  private val chart = BeatChart(activity)
+  private val stats = ArrayList<TextView>(3)
+  private val lastLine = Theme.text(activity, 11f, p.faint, Theme.Face.MONO)
+  private val detail = LinearLayout(activity).apply { orientation = LinearLayout.VERTICAL }
+  private val chevron = Theme.text(activity, 12.5f, p.faint)
+
+  private var expanded = false
+  private var current: LineStatus? = null
+
+  init {
+    head.text = machineName
+    build()
+  }
+
+  override fun show() {
+    DialogStyle.sizeWindow(activity, this)
+    super.show()
+  }
+
+  /** 每隔几秒探一次，面板开着就别让读数停在打开那一刻。 */
+  fun refresh(status: LineStatus) {
+    current = status
+    val known = status.reachable
+    val tone = if (known) Beat.tone(status.channel, p) else p.off
+    stateDot.setColor(tone)
+
+    val channel = when (status.channel) {
+      "lan" -> "内网"
+      "wan" -> "公网"
+      else -> "不通"
+    }
+    state.text = if (known) "$channel · ${status.ms} ms" else channel
+    state.setTextColor(if (known) p.muted else p.off)
+
+    val now = System.currentTimeMillis()
+    val window = status.beat.filter { it.at >= now - Beat.PANEL_WINDOW_MS }
+    chart.bind(status.beat, now, status.channel)
+    bindStats(window)
+    bindLast(status, now)
+    bindDetail(status, window)
+  }
+
+  // ---- 版面 ----
+
+  private fun build() {
+    val card = DialogStyle.card(activity)
+
+    val top = LinearLayout(activity).apply {
+      orientation = LinearLayout.HORIZONTAL
+      gravity = Gravity.CENTER_VERTICAL
+      addView(head, LinearLayout.LayoutParams(0, ViewGroup.LayoutParams.WRAP_CONTENT, 1f))
+      addView(stateDot, LinearLayout.LayoutParams(dp(5f), dp(5f)).apply { rightMargin = dp(4f) })
+      addView(state, LinearLayout.LayoutParams(ViewGroup.LayoutParams.WRAP_CONTENT, ViewGroup.LayoutParams.WRAP_CONTENT))
+    }
+    card.addView(top, LinearLayout.LayoutParams(ViewGroup.LayoutParams.MATCH_PARENT, ViewGroup.LayoutParams.WRAP_CONTENT))
+
+    card.addView(
+      chart,
+      LinearLayout.LayoutParams(ViewGroup.LayoutParams.MATCH_PARENT, dp(56f)).apply { topMargin = dp(10f) },
+    )
+
+    val axis = LinearLayout(activity).apply {
+      orientation = LinearLayout.HORIZONTAL
+      addView(Theme.text(activity, 10.5f, p.faint).apply { text = "5 分钟前" },
+        LinearLayout.LayoutParams(0, ViewGroup.LayoutParams.WRAP_CONTENT, 1f))
+      addView(Theme.text(activity, 10.5f, p.faint).apply { text = "现在" },
+        LinearLayout.LayoutParams(ViewGroup.LayoutParams.WRAP_CONTENT, ViewGroup.LayoutParams.WRAP_CONTENT))
+    }
+    card.addView(axis, LinearLayout.LayoutParams(ViewGroup.LayoutParams.MATCH_PARENT, ViewGroup.LayoutParams.WRAP_CONTENT).apply { topMargin = dp(4f) })
+
+    val statRow = LinearLayout(activity).apply { orientation = LinearLayout.HORIZONTAL }
+    for (label in listOf("最快", "平均", "最慢")) {
+      val cell = LinearLayout(activity).apply {
+        orientation = LinearLayout.VERTICAL
+        addView(Theme.text(activity, 10.5f, p.faint).apply { text = label })
+        val value = Theme.text(activity, 15f, p.ink, Theme.Face.MONO).apply { text = "—" }
+        stats.add(value)
+        addView(value, LinearLayout.LayoutParams(ViewGroup.LayoutParams.WRAP_CONTENT, ViewGroup.LayoutParams.WRAP_CONTENT))
+      }
+      statRow.addView(cell, LinearLayout.LayoutParams(0, ViewGroup.LayoutParams.WRAP_CONTENT, 1f))
+    }
+    card.addView(statRow, LinearLayout.LayoutParams(ViewGroup.LayoutParams.MATCH_PARENT, ViewGroup.LayoutParams.WRAP_CONTENT).apply { topMargin = dp(12f) })
+
+    card.addView(lastLine, LinearLayout.LayoutParams(ViewGroup.LayoutParams.MATCH_PARENT, ViewGroup.LayoutParams.WRAP_CONTENT).apply { topMargin = dp(12f) })
+
+    card.addView(
+      View(activity).apply { setBackgroundDrawable(Theme.rounded(p.line)) },
+      LinearLayout.LayoutParams(ViewGroup.LayoutParams.MATCH_PARENT, dp(1f)).apply { topMargin = dp(14f) },
+    )
+
+    val toggle = LinearLayout(activity).apply {
+      orientation = LinearLayout.HORIZONTAL
+      gravity = Gravity.CENTER_VERTICAL
+      setPadding(0, dp(12f), 0, dp(10f))
+      addView(Theme.text(activity, 12.5f, p.ink2).apply { text = "诊断" },
+        LinearLayout.LayoutParams(0, ViewGroup.LayoutParams.WRAP_CONTENT, 1f))
+      chevron.text = "⌄"
+      addView(chevron, LinearLayout.LayoutParams(ViewGroup.LayoutParams.WRAP_CONTENT, ViewGroup.LayoutParams.WRAP_CONTENT))
+      isClickable = true
+      setOnClickListener {
+        expanded = !expanded
+        detail.visibility = if (expanded) View.VISIBLE else View.GONE
+        chevron.text = if (expanded) "⌃" else "⌄"
+        current?.let(::refresh)
+      }
+    }
+    card.addView(toggle, LinearLayout.LayoutParams(ViewGroup.LayoutParams.MATCH_PARENT, ViewGroup.LayoutParams.WRAP_CONTENT))
+
+    detail.visibility = View.GONE
+    card.addView(detail, LinearLayout.LayoutParams(ViewGroup.LayoutParams.MATCH_PARENT, ViewGroup.LayoutParams.WRAP_CONTENT))
+
+    val bar = DialogStyle.actionBar(activity)
+    bar.addView(DialogStyle.button(activity, "关闭", p.ink2, bold = false) { dismiss() })
+    card.addView(bar)
+
+    setContentView(card)
+  }
+
+  // ---- 内容 ----
+
+  private fun bindStats(window: List<BeatSample>) {
+    val known = window.mapNotNull { it.ms }
+    if (known.isEmpty()) {
+      for (v in stats) v.text = "—"
+      return
+    }
+    stats[0].text = "${known.min()} ms"
+    stats[1].text = "${known.sum() / known.size} ms"
+    stats[2].text = "${known.max()} ms"
+  }
+
+  private fun bindLast(status: LineStatus, now: Long) {
+    val last = status.beat.lastOrNull { it.ms != null }
+    if (last == null) {
+      lastLine.text = "最近连接 —"
+      return
+    }
+    val channel = when (last.ch) {
+      "lan" -> "内网"
+      "wan" -> "公网"
+      else -> "不通"
+    }
+    lastLine.text = "最近连接 ${hhmm(last.at)} · $channel"
+  }
+
+  /**
+   * 诊断项。仓库里能读到的才写，读不到的整行不出现：
+   * 参考稿里的「列表推送」「Tailcat 隧道」这些本壳没有采集，不画。
+   */
+  private fun bindDetail(status: LineStatus, window: List<BeatSample>) {
+    detail.removeAllViews()
+
+    val first = status.beat.firstOrNull()
+    if (first != null) row("检测开始于", hhmm(first.at))
+    val ok = window.count { it.ms != null }
+    if (window.isNotEmpty()) row("近五分钟采样", "成功 $ok/${window.size} 次")
+    row("设备连接", if (status.reachable) "可用" else "不可用")
+
+    row("内网", lineValue(status.lanOk, status.lanMs, status.lanNote))
+    row("公网", lineValue(status.wanOk, status.wanMs, status.wanNote))
+
+    val version = shell.bootstrap.version
+    if (version.isNotEmpty()) row("插件版本", version)
+    if (platform.isNotEmpty()) row("电脑系统", platform)
+  }
+
+  private fun lineValue(ok: Boolean, ms: Long, note: String): String = when {
+    ok && ms > 0 -> "$ms ms"
+    note.isNotEmpty() -> note
+    else -> "未配置"
+  }
+
+  /** 一行「左边标签、右边读数」。标签淡一档，读数能对上位数就靠右缘。 */
+  private fun row(label: String, value: String) {
+    val line = LinearLayout(activity).apply {
+      orientation = LinearLayout.HORIZONTAL
+      gravity = Gravity.CENTER_VERTICAL
+      setPadding(0, dp(4f), 0, dp(4f))
+      addView(
+        Theme.text(activity, 11.5f, p.muted).apply { text = label },
+        LinearLayout.LayoutParams(0, ViewGroup.LayoutParams.WRAP_CONTENT, 1f),
+      )
+      addView(
+        Theme.text(activity, 11.5f, p.ink2).apply {
+          text = value
+          maxLines = 2
+        },
+        LinearLayout.LayoutParams(ViewGroup.LayoutParams.WRAP_CONTENT, ViewGroup.LayoutParams.WRAP_CONTENT).apply {
+          leftMargin = dp(12f)
+        },
+      )
+    }
+    detail.addView(line, LinearLayout.LayoutParams(ViewGroup.LayoutParams.MATCH_PARENT, ViewGroup.LayoutParams.WRAP_CONTENT))
+  }
+
+  private fun hhmm(at: Long): String {
+    if (at <= 0) return "—"
+    val c = Calendar.getInstance().apply { timeInMillis = at }
+    return "%02d:%02d".format(c.get(Calendar.HOUR_OF_DAY), c.get(Calendar.MINUTE))
+  }
+
+  private fun dp(value: Float): Int = Theme.dp(activity, value)
+}

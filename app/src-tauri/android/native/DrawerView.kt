@@ -35,7 +35,7 @@ import org.json.JSONArray
  *
  * 列表按数据签名跳过重画：Rust 每几秒推一次快照，签名不变时一个子 View 都不动。
  */
-class DrawerView(activity: Activity, private val shell: NativeShell) : FrameLayout(activity) {
+class DrawerView(private val activity: Activity, private val shell: NativeShell) : FrameLayout(activity) {
 
   /** 与 MainActivity 同一个偏好文件；折叠键沿用旧本地页的名字，语义照抄。 */
   private val prefs = activity.getSharedPreferences(PREFS, Context.MODE_PRIVATE)
@@ -46,6 +46,14 @@ class DrawerView(activity: Activity, private val shell: NativeShell) : FrameLayo
   private val root = LinearLayout(activity)
   private val list = LinearLayout(activity)
   private val foot = LinearLayout(activity)
+
+  /**
+   * 已画出来的心跳条，按机器 id 登记。
+   *
+   * 状态推送比会话快照勤（看门狗几秒一轮，快照要等列表变化），只在渲染时绑一次
+   * 会让条停在上一次重画那一刻。这里只回填条本身，不动列表结构。
+   */
+  private val strips = ArrayList<Pair<String, BeatStrip>>()
 
   /**
    * 「进行中」区：跑着的会话单独拎一列，钉在版本行上方。
@@ -216,6 +224,7 @@ class DrawerView(activity: Activity, private val shell: NativeShell) : FrameLayo
     lastSig = sig
     noteShown = false
     list.removeAllViews()
+    strips.clear()
 
     val p = Theme.palette(context)
     version?.text = shell.bootstrap.version.takeIf { it.isNotEmpty() }?.let { "v$it" } ?: ""
@@ -274,7 +283,7 @@ class DrawerView(activity: Activity, private val shell: NativeShell) : FrameLayo
     val line = shell.statuses.firstOrNull { it.id == server.id }
     // 读数并排挂在机器名右边：机器名吃掉剩余宽度，读数自然被顶到行尾，
     // 所以它自己 wrap、靠外层行尾对齐，不会贴着机器名读成名字的一部分。
-    head.addView(lineNote(line, p), wrap())
+    head.addView(lineNote(server, line, p), wrap())
     group.addView(head, match().apply { height = dp(HEAD_DP) })
 
     if (!server.online) {
@@ -923,7 +932,14 @@ class DrawerView(activity: Activity, private val shell: NativeShell) : FrameLayo
   }
 
   /** 机器行右侧那组线路读数：`● 内 17ms ● 公 125ms`，不通的那半段写 `—`。 */
-  private fun lineNote(line: LineStatus?, p: Theme.Palette): View {
+  /**
+   * 机器行右侧那一块：一行 内/公 读数，下面挂一条心跳。
+   *
+   * 条挂在读数正下方、右缘对齐：它是这一行走过的时间，贴整块右缘比贴某一列
+   * 下面更站得住——两台机器的条才能在抽屉里上下对齐成一条竖线。
+   * 整块可点，点开就是这台机器的诊断面板。
+   */
+  private fun lineNote(server: ServerSessions, line: LineStatus?, p: Theme.Palette): View {
     // 一条横排：`● 内 17ms ● 公 125ms`。两行竖排会在机器名右边撑出一块空，
     // 而这一行的宽度足够把两组读数并排放；数值等宽，右缘自然是对齐的。
     val row = LinearLayout(context).apply {
@@ -961,7 +977,45 @@ class DrawerView(activity: Activity, private val shell: NativeShell) : FrameLayo
 
     add("内", line?.lanOk ?: false, line?.lanMs ?: 0, p.lan, true)
     add("公", line?.wanOk ?: false, line?.wanMs ?: 0, p.wan, false)
-    return row
+
+    val strip = BeatStrip(context) { openHeartbeat(server) }.apply {
+      bind(line?.beat ?: emptyList(), line?.channel ?: "offline")
+    }
+    strips.add(server.id to strip)
+
+    return LinearLayout(context).apply {
+      orientation = LinearLayout.VERTICAL
+      gravity = Gravity.END
+      addView(row, wrap())
+      addView(
+        strip,
+        LinearLayout.LayoutParams(ViewGroup.LayoutParams.WRAP_CONTENT, ViewGroup.LayoutParams.WRAP_CONTENT).apply {
+          topMargin = dp(1.5f)
+          gravity = Gravity.END
+        },
+      )
+      isClickable = true
+      setOnClickListener { openHeartbeat(server) }
+    }
+  }
+
+  /** 状态推送回来了就回填条，不重画列表。机器离线时条停在上次的窗口，不清空。 */
+  fun refreshLines() {
+    if (strips.isEmpty()) return
+    for ((id, strip) in strips) {
+      val line = shell.statuses.firstOrNull { it.id == id } ?: continue
+      strip.bind(line.beat, line.channel)
+    }
+  }
+
+  private fun openHeartbeat(server: ServerSessions) {
+    val line = shell.statuses.firstOrNull { it.id == server.id } ?: return
+    shell.showHeartbeat(
+      server.id,
+      server.name.takeIf { it.isNotEmpty() } ?: server.id,
+      server.platform,
+      line,
+    )
   }
 
   private fun topKind(platform: String): String {

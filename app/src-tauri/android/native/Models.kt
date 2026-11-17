@@ -20,17 +20,37 @@ data class ServerInfo(
   val platform: String = "",
 )
 
+/**
+ * 一格心跳。一次探测一格，探不通也记一格。
+ *
+ * [level] 与阈值都算在 Rust（`beat_sample`），这里只照抄：两处各定一份阈值，
+ * 改一处就会在抽屉与面板之间对不上。[ms] 为 null 表示这次没探通，
+ * 不能写 0——0 毫秒读起来是「极快」。
+ */
+data class BeatSample(
+  val at: Long = 0L,
+  val ms: Long? = null,
+  val ch: String = "",
+  val level: Int = 0,
+)
+
 data class LineStatus(
   val id: String = "",
   val name: String = "",
   val online: Boolean = false,
   val channel: String = "offline",
+  /** 首选线路通不通。读数行画 `—` 还是画毫秒，看的是 lanOk/wanOk。 */
+  val reachable: Boolean = false,
+  /** 首选线路的延迟，也就是顶栏与面板标题上那个数。 */
+  val ms: Long = 0,
   val lanOk: Boolean = false,
   val lanMs: Long = 0,
   val wanOk: Boolean = false,
   val wanMs: Long = 0,
   val lanNote: String = "",
   val wanNote: String = "",
+  /** 最近 BEAT_WINDOW 次探测，旧在前。抽屉画末 16 格，面板按时间窗画折线。 */
+  val beat: List<BeatSample> = emptyList(),
 )
 
 data class ModelTag(val model: String = "", val brand: String = "")
@@ -231,6 +251,24 @@ object SessionParser {
     return Json.str(root, "text")
   }
 
+  /** 读机器的心跳窗口。缺字段或坏一格都跳过，不让一条脏数据整屏都不画。 */
+  private fun beats(server: JSONObject): List<BeatSample> {
+    val arr = Json.arr(server, "beat") ?: return emptyList()
+    val out = ArrayList<BeatSample>(arr.length())
+    for (i in 0 until arr.length()) {
+      val o = arr.optJSONObject(i) ?: continue
+      out.add(
+        BeatSample(
+          at = Json.long(o, "at"),
+          ms = if (o.isNull("ms")) null else Json.long(o, "ms"),
+          ch = Json.str(o, "ch"),
+          level = Json.long(o, "level").toInt(),
+        ),
+      )
+    }
+    return out
+  }
+
   fun parseStatus(raw: String): List<LineStatus> {
     val root = Json.parseObject(raw) ?: return emptyList()
     val arr = Json.arr(root, "servers") ?: return emptyList()
@@ -243,12 +281,15 @@ object SessionParser {
           name = Json.str(o, "name"),
           online = Json.bool(o, "online"),
           channel = Json.str(o, "channel", "offline"),
+          reachable = Json.bool(o, "reachable"),
+          ms = Json.long(o, "ms"),
           lanOk = Json.bool(o, "lanOk"),
           lanMs = Json.long(o, "lanMs"),
           wanOk = Json.bool(o, "wanOk"),
           wanMs = Json.long(o, "wanMs"),
           lanNote = Json.str(o, "lanNote"),
           wanNote = Json.str(o, "wanNote"),
+          beat = beats(o),
         ),
       )
     }
