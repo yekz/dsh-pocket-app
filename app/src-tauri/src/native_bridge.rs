@@ -466,12 +466,18 @@ fn dispatch_inner(method: &str, params: &str) -> String {
             // bootstrap 刷新都发一遍注册；探测循环会据此自动 enroll。
             let key = field(params, "nodekey");
             if !key.starts_with("nodekey:") {
+                crate::native_log::log(format!(
+                    "[tailcat] 上报的 nodekey 非法: {}",
+                    key.chars().take(40).collect::<String>()
+                ));
                 return json!({ "ok": false }).to_string();
             }
             {
                 let mut st = ctx.shared.lock().unwrap();
                 st.tailcat_nodekey = key.clone();
             }
+            let preview: String = key.chars().take(20).collect();
+            crate::native_log::log(format!("[tailcat] 收到手机 nodekey: {preview}…"));
             spawn_throttled(&STATUS_PROBE_AT, 1200, {
                 let app = ctx.app.clone();
                 let shared = ctx.shared.clone();

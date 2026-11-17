@@ -4413,6 +4413,18 @@ fn probe_now(app: AppHandle, state: tauri::State<Shared>, id: String) -> Result<
 /// （助手可能还没就绪）。用一次性标记保证同一时刻只有一条 enroll 在飞。
 static ENROLL_IN_FLIGHT: std::sync::atomic::AtomicBool = std::sync::atomic::AtomicBool::new(false);
 
+/// enroll 诊断日志：探测循环每 10s 调一次，逐条记会刷屏。同一分钟只落一行汇总。
+static LAST_ENROLL_LOG_MS: std::sync::atomic::AtomicU64 = std::sync::atomic::AtomicU64::new(0);
+fn enroll_log(msg: String) {
+    use std::sync::atomic::Ordering;
+    let now = now_ms();
+    let last = LAST_ENROLL_LOG_MS.load(Ordering::Relaxed);
+    if last == 0 || now.saturating_sub(last) >= 60_000 {
+        LAST_ENROLL_LOG_MS.store(now, Ordering::Relaxed);
+        crate::native_log::log(format!("[tailcat-enroll] {msg}"));
+    }
+}
+
 fn enroll_tailcat(app: &AppHandle, shared: &Shared) {
     use std::sync::atomic::Ordering;
     if ENROLL_IN_FLIGHT
@@ -4433,16 +4445,23 @@ fn enroll_tailcat(app: &AppHandle, shared: &Shared) {
             .filter(|s| s.tailcat_url.trim().is_empty())
             .collect()
     };
+    if nodekey.is_empty() {
+        enroll_log("跳过：手机还没上报 nodekey（App 是否刷新过 bootstrap？）".to_string());
+    }
     if targets.is_empty() {
         ENROLL_IN_FLIGHT.store(false, Ordering::Release);
         return;
     }
+    let key_preview: String = nodekey.chars().take(20).collect();
     let app = app.clone();
     let shared = shared.clone();
     std::thread::spawn(move || {
+        let mut notes: Vec<String> = Vec::new();
+        notes.push(format!("nodekey={key_preview}… 待配={} 台", targets.len()));
         for server in targets {
             let status = statuses.get(&server.id);
-            let Some((_channel, base, pin)) = sessions_candidates(&server, status).into_iter().next() else {
+            let Some((channel, base, pin)) = sessions_candidates(&server, status).into_iter().next() else {
+                notes.push(format!("{}: 无可用线路(地址/密码未填)", server.name));
                 continue;
             };
             let url = format!(
@@ -4460,18 +4479,34 @@ fn enroll_tailcat(app: &AppHandle, shared: &Shared) {
                 .send_string(&body.to_string())
             {
                 Ok(r) => r,
-                Err(_) => continue,
+                Err(e) => {
+                    notes.push(format!(
+                        "{}[{channel}]: POST失败 {}",
+                        server.name,
+                        why_failed(&e, SESSIONS_TIMEOUT_MS)
+                    ));
+                    continue;
+                }
             };
-            if res.status() >= 400 {
+            let code = res.status();
+            if code >= 400 {
+                notes.push(format!("{}[{channel}]: HTTP {code}", server.name));
                 continue;
             }
             let text = match res.into_string() {
                 Ok(t) => t,
-                Err(_) => continue,
+                Err(e) => {
+                    notes.push(format!("{}[{channel}]: 读回包失败 {e}", server.name));
+                    continue;
+                }
             };
             let value: serde_json::Value = match serde_json::from_str(&text) {
                 Ok(v) => v,
-                Err(_) => continue,
+                Err(_) => {
+                    let preview: String = text.chars().take(200).collect();
+                    notes.push(format!("{}[{channel}]: 回包非JSON {preview}", server.name));
+                    continue;
+                }
             };
             let addr = value
                 .get("value")
@@ -4480,6 +4515,8 @@ fn enroll_tailcat(app: &AppHandle, shared: &Shared) {
                 .unwrap_or("")
                 .to_string();
             if addr.is_empty() {
+                let preview: String = text.chars().take(200).collect();
+                notes.push(format!("{}[{channel}]: 回包无address(助手可能未就绪) {preview}", server.name));
                 continue;
             }
             // 写回地址簿（唯一真源），再通知壳重拉，触发 ensureTailcatFromBootstrap 自动连。
@@ -4490,8 +4527,12 @@ fn enroll_tailcat(app: &AppHandle, shared: &Shared) {
                     "tailcatEnrolled",
                     &serde_json::json!({ "id": server.id, "address": addr }),
                 );
+                notes.push(format!("{}[{channel}]: 成功写入 {addr}", server.name));
+            } else {
+                notes.push(format!("{}[{channel}]: 拿到地址但写回失败", server.name));
             }
         }
+        enroll_log(notes.join(" | "));
         ENROLL_IN_FLIGHT.store(false, Ordering::Release);
     });
 }
