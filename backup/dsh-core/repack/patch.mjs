@@ -33,7 +33,15 @@ function dspBar(prog){const total=prog.total;if(!(total>0))return null;const con
 function dspExtras(prog,now,onOpen){try{dspEnsureStyle();const children=[];const meta=[];if(prog.ask)meta.push((0,react_jsx_runtime.jsx)('span',{className:'dspAsk'},'meta-ask',[(0,react_jsx_runtime.jsx)('i',{},'ask-tri'),'等你回答']));if(prog.total>=0)meta.push((0,react_jsx_runtime.jsxs)('span',{},'meta-task',['任务 ',(0,react_jsx_runtime.jsx)('b',{},'task-num',prog.done+'/'+prog.total)]));if(prog.subTotal>=0)meta.push((0,react_jsx_runtime.jsxs)('span',{},'meta-sub',['子代理 ',(0,react_jsx_runtime.jsx)('b',{},'sub-num',prog.subs.length+'/'+prog.subTotal)]));if(prog.model!==void 0&&prog.model!==null){const shortName=dspShortModel(prog.model.model);if(shortName!=='')meta.push((0,react_jsx_runtime.jsxs)('span',{},'meta-model',['模型 ',(0,react_jsx_runtime.jsx)('b',{},'model-num',shortName)]))}if(meta.length>0){const metaChildren=[];for(let i=0;i<meta.length;i++){if(i>0)metaChildren.push((0,react_jsx_runtime.jsx)('span',{'aria-hidden':true},'meta-dot'+i,'·'));metaChildren.push(meta[i])}children.push((0,react_jsx_runtime.jsx)('div',{className:'dspMeta'},'meta',metaChildren))}const bar=dspBar(prog);if(bar!==null)children.push(bar);if(prog.subs.length>0){const rows=prog.subs.map(function(sub,index){const elapsed=dspElapsedMs(sub,now);const clock=elapsed>=0?(0,react_jsx_runtime.jsx)('span',{className:'dspDur'},'dur'+index,dspDurText(elapsed)):null;return (0,react_jsx_runtime.jsxs)('div',{className:'dspNode',role:'button',tabIndex:0,title:sub.name,onClick:function(event){event.stopPropagation();onOpen(sub.id)},onKeyDown:function(event){if(event.key!=='Enter'&&event.key!==' ')return;event.preventDefault();event.stopPropagation();onOpen(sub.id)}},'node'+index,[(0,react_jsx_runtime.jsx)('span',{className:'dspElbow','aria-hidden':true},'elbow'+index),(0,react_jsx_runtime.jsx)('span',{className:'dspPulse','aria-hidden':true},'pulse'+index),(0,react_jsx_runtime.jsx)('span',{className:'dspName'},'name'+index,sub.name),clock])});children.push((0,react_jsx_runtime.jsx)('div',{className:'dspTree'},'tree',rows))}return (0,react_jsx_runtime.jsx)('div',{className:'dspExtras'},'extras',children)}catch(error){return null}}
 `;
 
-const helpers = `\n${logicSource}\n${renderSource}\n`;
+// jsx/jsxs 的签名是 (type, props, key)，children 必须放进 props；本文件统一用 dspH 映射成 createElement。
+// 直接按 jsx 的三段式写法把 children 当第四个参数传，children 会被丢弃，界面上只剩空壳。
+const jsxShim =
+  'function dspH(type,props,key,children){const p=props===void 0?{}:props;if(key!==void 0&&p.key===void 0)p.key=key;return children===void 0?react.createElement(type,p):react.createElement(type,p,children)}';
+const renderFixed = renderSource
+  .replaceAll('(0,react_jsx_runtime.jsxs)', 'dspH')
+  .replaceAll('(0,react_jsx_runtime.jsx)', 'dspH');
+
+const helpers = `\n${jsxShim}\n${logicSource}\n${renderFixed}\n`;
 
 // ---------- 3. 注入辅助函数（放在 sessionNode 定义前） ----------
 const sessionNodeAnchor = 'function sessionNode(s,list,statuses,pinned,archived){';

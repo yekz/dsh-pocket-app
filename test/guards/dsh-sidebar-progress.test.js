@@ -168,3 +168,18 @@ test('投影读不到时返回 undefined，行退回原样', () => {
   assert.equal(dspProgressOf({ id: 's1' }, undefined, new Map(), () => undefined), undefined);
   assert.equal(dspProgressOf({ id: 's1' }, { projectionsBySession: {}, byId: {} }, new Map(), () => undefined), undefined);
 });
+
+test('注入的渲染代码用 dspH 传 children，不直接用 jsx 三段式', async () => {
+  const { readFile } = await import('node:fs/promises');
+  const bundle = await readFile(new URL('../../backup/dsh-core/work/client.js.patched', import.meta.url), 'utf8');
+
+  assert.ok(bundle.includes('function dspH(type,props,key,children)'), '注入段必须带 dspH 适配层');
+  const start = bundle.indexOf('function dspH(type,props,key,children)');
+  const end = bundle.indexOf('function sessionNode(', start);
+  const injected = bundle.slice(start, end);
+  assert.equal(
+    injected.includes('react_jsx_runtime.jsx('),
+    false,
+    'jsx 的 children 在 props 里，按四段式传会被丢弃，注入段只能走 dspH'
+  );
+});
