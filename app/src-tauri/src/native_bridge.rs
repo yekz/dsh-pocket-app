@@ -94,6 +94,9 @@ pub enum Method {
     /// `{"connected":true,"localPort":12345,"path":"direct","error":""}`。
     /// 只写内存，不探网；后台轮询据此把 Tailcat 当第三条线路探。
     TailcatStatus,
+    /// 读或写视图模式。参数 `{"mode":"native"|"web"}`：带 mode 就是写，
+    /// 不带就是读。返回值 `{"mode":"..."}` 是当前（写入后的）模式。
+    ViewMode,
 }
 
 pub fn route(method: &str) -> Option<Method> {
@@ -112,6 +115,7 @@ pub fn route(method: &str) -> Option<Method> {
         "shell.notifySetKind" => Some(Method::NotifySetKind),
         "shell.setLanCapable" => Some(Method::SetLanCapable),
         "shell.tailcatStatus" => Some(Method::TailcatStatus),
+        "shell.viewMode" => Some(Method::ViewMode),
         "shell.log" => Some(Method::Log),
         _ => None,
     }
@@ -457,6 +461,21 @@ fn dispatch_inner(method: &str, params: &str) -> String {
             });
             to_value(&parsed).to_string()
         }
+        Method::ViewMode => {
+            // 带 mode 就是写，不带就是读。写入走 set_view_mode 同一份归一逻辑，
+            // 读回来的是归一后的当前值——Kotlin 按钮显示的就是它。
+            let requested = field(params, "mode");
+            let mode = if requested.is_empty() {
+                crate::load_settings(&ctx.app).view_mode
+            } else {
+                crate::set_view_mode_inner(&ctx.app, &requested)
+            };
+            // 落地链接由 Rust 算（app_link 是唯一拼 URL 的地方），Kotlin 只管导航。
+            // 切原生落本地页的聊天屏；切网页落会话屏，由本地页 resumeLast 连回远程。
+            let view = if mode == "native" { "chat" } else { "session" };
+            let url = crate::app_link("", view);
+            json!({ "mode": mode, "url": url }).to_string()
+        }
     }
 }
 
@@ -666,6 +685,8 @@ mod tests {
         assert_eq!(route("shell.checkUpdate"), Some(Method::CheckUpdate));
         assert_eq!(route("shell.notifySet"), Some(Method::NotifySet));
         assert_eq!(route("shell.notifySetKind"), Some(Method::NotifySetKind));
+        // 顶栏模式按钮：Kotlin 读写视图模式都走这一条。
+        assert_eq!(route("shell.viewMode"), Some(Method::ViewMode));
     }
 
     #[test]
@@ -706,6 +727,7 @@ mod tests {
             "shell.notifySet",
             "shell.notifySetKind",
             "shell.live",
+            "shell.viewMode",
         ] {
             assert!(route(name).is_some(), "Kotlin 调了 {name}，Rust 这边没这条路由");
         }

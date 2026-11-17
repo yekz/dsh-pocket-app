@@ -39,6 +39,14 @@ test('本地页：带 pocket_server 启动时第一帧盖住，别先露出会�
   assert.match(mainJs, /hideBootCover\(/, '目标不存在或失败时要揭开，不能把用户卡在空白页');
 });
 
+test('reveal 延迟要短：揭盖不等 120ms 的过渡', () => {
+  const hit = /function reveal\(\)\{if\(revealed\)return;revealed=true;\s*setTimeout\(function\(\)\{[\s\S]*?\},(\d+)\);\}/.exec(proxy);
+  assert.ok(hit, '找不到 PENDING_COVER_SHIM 里的 reveal 延迟结构');
+  const ms = Number(hit[1]);
+  assert.ok(Number.isFinite(ms) && ms <= 50, `reveal 延迟应 ≤50ms，当前 ${ms}ms 偏慢`);
+  assert.match(proxy, /setTimeout\(reveal,/, '硬超时兜底不能被改掉');
+});
+
 test('目标 DSH 页：document-start 按 pending 标记藏首页，成功后才揭', () => {
   assert.match(proxy, /PENDING_COVER_SHIM/, '代理要在 <head> 注入一段 document-start 脚本');
   assert.match(proxy, /dsh-pocket-pending/, 'pending 标记是 URL 参数，inject 脚本据此决定是否藏内容');

@@ -682,3 +682,28 @@ button.set-row:hover { color: var(--clay-deep); }
 .native-shell #settings,
 .native-shell .session-foot,
 .native-shell .foot { display: none !important; }
+
+/* ---------- 原生聊天页（CopilotKit v2）----------
+   本地页在 tauri.localhost，聊天 UI 随 App 打包不经过网络。CopilotChat 自带
+   滚动容器，这里只给外壳高度，消息气泡样式交给 v2 的 styles.css。 */
+.chat-root {
+  flex: 1;
+  min-height: 0;
+  display: flex;
+  flex-direction: column;
+  overflow: hidden;
+}
+.chat-root .chat-panel {
+  flex: 1;
+  min-height: 0;
+  height: 100%;
+}
+/* Agent 提问卡：useInterrupt 渲染器挂进 CopilotChat 的消息流。 */
+.chat-interrupt {
+  padding: 10px 12px;
+  border: 1px solid var(--clay);
+  border-radius: 10px;
+  background: var(--clay-wash);
+}
+.chat-interrupt-msg { margin: 0 0 10px; color: var(--ink); line-height: 1.5; }
+.chat-interrupt-actions { display: flex; flex-wrap: wrap; gap: 8px; }

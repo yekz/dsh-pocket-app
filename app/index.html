@@ -29,6 +29,8 @@
         <h1 class="app-title">DSH Pocket</h1>
         <span class="spacer"></span>
         <div class="actions">
+          <!-- 原生（本地聊天页）/ 网页（远程整页）模式切换，记住用户选择。 -->
+          <button id="modeBtn" class="btn" type="button" hidden>原生</button>
           <!-- 一键分屏 / 会话全览：都只在桌面端出现（手机只有一个 WebView，并排无从谈起）。 -->
           <button id="splitBtn" class="btn" hidden>分屏</button>
           <button id="overviewBtn" class="btn" hidden>会话全览</button>
@@ -60,6 +62,18 @@
         <!-- 会话页的底栏只有抽屉键，和远程页底栏的 ☰ 等价 -->
         <footer class="foot session-foot">
           <button id="footDrawer" class="btn link foot-drawer" aria-label="工作区" aria-expanded="false">
+            <span class="foot-drawer-icon" aria-hidden="true"></span>工作区
+          </button>
+          <span class="spacer"></span>
+        </footer>
+      </section>
+
+      <!-- 原生聊天页：CopilotKit v2 挂载点。本地模式点开会话时由 main.js 显示，
+           React 把聊天 UI 渲染进 #chatRoot；不经过网络加载远程整页。 -->
+      <section id="chat" class="view chat-view" hidden>
+        <div id="chatRoot" class="chat-root"></div>
+        <footer class="foot chat-foot">
+          <button id="chatDrawer" class="btn link foot-drawer" type="button" aria-label="工作区" aria-expanded="false">
             <span class="foot-drawer-icon" aria-hidden="true"></span>工作区
           </button>
           <span class="spacer"></span>
