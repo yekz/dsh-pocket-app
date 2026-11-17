@@ -15,6 +15,8 @@ use std::sync::{Arc, Condvar, Mutex};
 use std::time::{Duration, Instant};
 
 mod embed_proxy;
+/// 三条连接线路（内网 / 中转 / Tailcat）的统一抽象。见 docs/方案/2026-11-18-连接线路统一抽象.md。
+mod line;
 /// 安卓原生壳的数据桥（Kotlin ↔ Rust）。见 docs/方案/2026-11-15-安卓原生化壳.md。
 mod native_bridge;
 mod native_log;
@@ -92,6 +94,12 @@ pub struct Server {
     pub wan_url: String,
     #[serde(default)]
     pub wan_pin: String,
+    /// 直连隧道的 `tc…` 地址（电脑端 tailcat 助手生成，扫码或粘贴得到）。
+    ///
+    /// 空串＝这台电脑没开直连隧道，App 就不去试这条线。地址本身既是定位器
+    /// 也是凭据（内含 WireGuard 预共享密钥），所以按密码对待，不进日志。
+    #[serde(default)]
+    pub tailcat_url: String,
     // 这台电脑是什么系统：`darwin` / `win32` / `linux`，空串表示「自动」。
     // 地址簿里存一份是因为图标和通知开关都要它，而机器离线时拿不到它的会话快照。
     #[serde(default)]
@@ -116,11 +124,21 @@ pub struct LineStatus {
     /// 有这句提示，用户才知道是「没连同一个 Wi-Fi」还是「服务没开」。
     pub lan_note: String,
     pub wan_note: String,
-    /// 纯链路延时：只量 TCP 握手那一圈，不含 TLS、不含 HTTP。两条线路各量一次——
-    /// 抽屉里「内 / 公」两格都要显示链路数，混着完整请求会读不懂。
+    /// 纯链路延时：只量 TCP 握手那一圈，不含 TLS、不含 HTTP。各线路量一次——
+    /// 抽屉里每格都要显示链路数，混着完整请求会读不懂。
     /// 量不到是 `None`（回环地址不量），面板写「—」，不写 0。
     pub lan_conn_ms: Option<u64>,
     pub wan_conn_ms: Option<u64>,
+    /// Tailcat 直连线路。三层次序固定：内网 / 中转 / Tailcat。
+    /// 这条线由 Kotlin 侧的 TailcatBridge 起隧道后在回环开转发口，
+    /// Rust 探的是那个回环口——探通了就说明「手机 ↔ 电脑」的直连可用。
+    pub tailcat_ok: bool,
+    pub tailcat_ms: u64,
+    pub tailcat_note: String,
+    pub tailcat_conn_ms: Option<u64>,
+    /// Tailcat 转发在回环上的入口（`http://127.0.0.1:<port>`）。空串＝隧道没起。
+    /// 会话层与页面入口据此把 tailcat 当一条可拉的线路，地址由 Kotlin 上报的端口生成。
+    pub tailcat_base: String,
     /// 心跳窗口：最近 BEAT_WINDOW 次探测，一格一次。抽屉画最近 16 格，
     /// 诊断面板按时间窗画 5 分钟折线。空表示还没探过。
     pub beat: Vec<BeatSample>,
@@ -281,90 +299,48 @@ impl LineStatus {
     ///
     /// 内网、公网两路**并发**探（改前是串行：1 台机器最坏 3s+3s=6s，3 台就 18s，
     /// 比 10 秒轮询间隔还长，看门狗线程永远不空闲）。并发后最坏仍是 3s。
-    fn probe_server(server: &Server, lan_capable: bool) -> Self {
-        let lan_skip = if server.lan_url.trim().is_empty() {
-            Some((false, 0, String::new()))
-        } else if !lan_capable {
-            Some((false, 0, LAN_NO_WIFI_NOTE.to_string()))
-        } else {
-            None
+    fn probe_server(server: &Server, lan_capable: bool, tailcat: &line::TailcatState) -> Self {
+        // 三条线路统一走 LineAdapter：加线路只改 line::lines_for，这里不再按线路
+        // 写 if/else。每个 adapter 自己说清入口、密码、跳过理由和怎么探。
+        use line::{LineAdapter, ProbeCtx};
+        let ctx = ProbeCtx {
+            lan_capable,
+            tailcat,
         };
-        let lan_url = server.lan_url.clone();
-        let wan_url = server.wan_url.clone();
+        let lines = line::lines_for(server);
+        let probes = line::measure_all(&lines, &ctx);
 
-        let (lan_res, wan_res) = std::thread::scope(|scope| {
-            let lan_handle = lan_skip.is_none().then(|| {
-                let u = lan_url.clone();
-                scope.spawn(move || {
-                    let (ok, ms, _, note) = probe_detail(&u);
-                    (ok, ms, note)
-                })
-            });
-            let wan_handle = (!wan_url.trim().is_empty()).then(|| {
-                let u = wan_url.clone();
-                scope.spawn(move || {
-                    let (ok, ms, _, note) = probe_detail(&u);
-                    (ok, ms, note)
-                })
-            });
-            let lan = match lan_skip {
-                Some(v) => v,
-                None => lan_handle.unwrap().join().unwrap_or((false, 0, String::new())),
-            };
-            let wan = match wan_handle {
-                Some(h) => h.join().unwrap_or((false, 0, String::new())),
-                None => (false, 0, String::new()),
-            };
-            (lan, wan)
-        });
-        let (lan_ok, lan_ms, lan_note) = lan_res;
-        let (wan_ok, wan_ms, wan_note) = wan_res;
-        let mut st = Self {
-            lan_ok,
-            lan_ms,
-            wan_ok,
-            wan_ms,
-            lan_note,
-            wan_note,
-            ..Default::default()
-        };
-        if lan_ok {
-            st.channel = "lan".into();
-            st.reachable = true;
-            st.ms = lan_ms;
-        } else if wan_ok {
-            st.channel = "wan".into();
-            st.reachable = true;
-            st.ms = wan_ms;
-        } else {
-            st.channel = "offline".into();
+        let mut st = Self::default();
+        // wire 字段保留：Kotlin/网页还按 lan/wan 读，tailcat 走自己的一列。
+        // 统一来源只有上面那次 adapter 探测，不再有第二套 if 分支。
+        let lan = probes.get(&line::LineId::Lan).cloned().unwrap_or_default();
+        let relay = probes.get(&line::LineId::Relay).cloned().unwrap_or_default();
+        let tail = probes.get(&line::LineId::Tailcat).cloned().unwrap_or_default();
+        st.lan_ok = lan.ok;
+        st.lan_ms = lan.ms;
+        st.lan_note = lan.note;
+        st.wan_ok = relay.ok;
+        st.wan_ms = relay.ms;
+        st.wan_note = relay.note;
+        st.tailcat_ok = tail.ok;
+        st.tailcat_ms = tail.ms;
+        st.tailcat_note = tail.note;
+        st.lan_conn_ms = lan.conn_ms;
+        st.wan_conn_ms = relay.conn_ms;
+        st.tailcat_conn_ms = tail.conn_ms;
+
+        // Tailcat 的回环入口：隧道连着且有转发端口时才生成，会话层据此拉流。
+        if tailcat.connected && tailcat.local_port > 0 {
+            st.tailcat_base = format!("http://127.0.0.1:{}", tailcat.local_port);
         }
-        // 纯链路延时：两条线路各量一次 TCP 握手。探不通也量——
-        // 中转还在而宿主掉了，这时链路数照样有意义（面板据此区分「网断」和「机没开」）。
-        // 两个地址在同一个 scope 里并行量，整轮探测不会因为多测一次而变慢一倍。
-        let (lan_conn, wan_conn) = std::thread::scope(|scope| {
-            let lan_handle = (!lan_url.trim().is_empty() && !is_loopback_base(&lan_url)).then(|| {
-                let u = lan_url.clone();
-                scope.spawn(move || tcp_connect_ms(&u))
-            });
-            let wan_handle = (!wan_url.trim().is_empty() && !is_loopback_base(&wan_url)).then(|| {
-                let u = wan_url.clone();
-                scope.spawn(move || tcp_connect_ms(&u))
-            });
-            let lan = lan_handle.and_then(|h| h.join().unwrap_or(None));
-            let wan = wan_handle.and_then(|h| h.join().unwrap_or(None));
-            (lan, wan)
-        });
-        st.lan_conn_ms = lan_conn;
-        st.wan_conn_ms = wan_conn;
-        // 通着的时候，界面显示与心跳档位都用纯链路延时：用户问的是网快不快。
-        // 完整请求耗时没丢，留在 lan_ms / wan_ms 里给诊断面板。
-        // 探不通时不覆盖，否则离线机器会顶着一个好看的链路数装成在线。
-        if st.reachable {
-            let conn = if st.channel == "lan" { st.lan_conn_ms } else { st.wan_conn_ms };
-            if let Some(conn) = conn {
-                st.ms = conn;
+        match line::pick_channel(&probes) {
+            Some(id) => {
+                let chosen = probes.get(&id).cloned().unwrap_or_default();
+                st.channel = id.as_str().to_string();
+                st.reachable = true;
+                st.ms = chosen.conn_ms.unwrap_or(chosen.ms);
             }
+            None => st.channel = "offline".into(),
         }
         st
     }
@@ -622,6 +598,9 @@ pub(crate) struct AppState {
     probe_seq_next: u64,
     /// 每台机器最近一次写回的探测序号；序号小的结果不能覆盖它。
     probe_seq: HashMap<String, u64>,
+    /// Tailcat 直连隧道状态，由 Kotlin 侧 TailcatBridge 经 JNI 桥上报。
+    /// Rust 只读，不自己起隧道（客户端是 Kotlin 库）。
+    tailcat: line::TailcatState,
 }
 
 impl Default for AppState {
@@ -652,6 +631,7 @@ impl Default for AppState {
             sessions_bus: Arc::new(SessionsBus::new()),
             probe_seq_next: 0,
             probe_seq: HashMap::new(),
+            tailcat: line::TailcatState::default(),
         }
     }
 }
@@ -963,7 +943,7 @@ pub fn tcp_connect_ms(base: &str) -> Option<u64> {
 
 /// 这个入口是不是本机回环。回环的 TCP 连接不经过网卡，量出来是 0 ms，
 /// 对「网络快不快」没有任何信息量，所以干脆不给数。
-fn is_loopback_base(base: &str) -> bool {
+pub(crate) fn is_loopback_base(base: &str) -> bool {
     match host_port_of(base) {
         Some((host, _)) => {
             if host.eq_ignore_ascii_case("localhost") {
@@ -1037,8 +1017,15 @@ pub fn probe(base: &str) -> (bool, u64, u16) {
 }
 
 fn entry_url(server: &Server, channel: &str) -> Option<String> {
+    entry_url_with_base(server, channel, "")
+}
+
+/// `entry_url` 的可注入底稿版本：第三条线路 Tailcat 的回环入口不在地址簿里，
+/// 而在探测状态里（Kotlin 上报的转发端口）。传空 base 时行为与原来一致。
+fn entry_url_with_base(server: &Server, channel: &str, tailcat_base: &str) -> Option<String> {
     let (base, pin) = match channel {
-        "wan" => (&server.wan_url, &server.wan_pin),
+        "relay" | "wan" => (&server.wan_url, &server.wan_pin),
+        "tailcat" => return Some(tailcat_entry(tailcat_base, &server.wan_pin)),
         _ => (&server.lan_url, &server.lan_pin),
     };
     if base.trim().is_empty() {
@@ -1051,6 +1038,25 @@ fn entry_url(server: &Server, channel: &str) -> Option<String> {
         // ?token= 在服务端会种 cookie，手机上就不用再输密码
         format!("{base}/?token={}", urlencode(pin.trim()))
     })
+}
+
+/// Tailcat 隧道的页面入口。回环转发口由 Kotlin 上报，没起来就返回空串
+/// （调用方据此判「这条线没配置」，不导航到一个空地址）。
+/// 隧道流量在代理眼里算公网，所以带的是中转那套密码。
+fn tailcat_entry(tailcat_base: &str, pin: &str) -> String {
+    let base = tailcat_base.trim().trim_end_matches('/');
+    if base.is_empty() {
+        return String::new();
+    }
+    // 空入口和空 base 都回空串，调用方用 `is_empty` 判定，不会误导航。
+    if base.trim().is_empty() {
+        return String::new();
+    }
+    if pin.trim().is_empty() {
+        format!("{base}/")
+    } else {
+        format!("{base}/?token={}", urlencode(pin.trim()))
+    }
 }
 
 /// 两个地址是不是同一个来源（scheme + host + port）。
@@ -1130,7 +1136,10 @@ fn recovery_target(
 /// 某条线上存的密码还认不认：拿它去问代理（见 [`pin_valid`]）。
 fn pin_line_valid(server: &Server, channel: &str) -> Option<bool> {
     let (base, pin) = match channel {
-        "wan" => (&server.wan_url, &server.wan_pin),
+        "relay" | "wan" => (&server.wan_url, &server.wan_pin),
+        // Tailcat 走回环转发口，没法拿地址簿里的公网 base 去校验 PIN；
+        // 它的连通性由 probe 那条线自己判（连上了就是通了）。
+        "tailcat" => return None,
         _ => (&server.lan_url, &server.lan_pin),
     };
     pin_valid(base, pin)
@@ -1306,11 +1315,15 @@ fn sessions_stream_url(base: &str, pin: &str) -> String {
 /// 这轮该走哪条线拉快照：内网优先（快、不花流量），否则公网；都不在线就不拉。
 fn sessions_line(server: &Server, status: Option<&LineStatus>) -> Option<(&'static str, String, String)> {
     let st = status?;
+    // 按 LineId::PREFERENCE 取第一条通的：内网 → Tailcat → 中转。
     if st.lan_ok && !server.lan_url.trim().is_empty() && !server.lan_pin.trim().is_empty() {
         return Some(("lan", server.lan_url.clone(), server.lan_pin.clone()));
     }
+    if st.tailcat_ok && !st.tailcat_base.trim().is_empty() {
+        return Some(("tailcat", st.tailcat_base.clone(), server.wan_pin.clone()));
+    }
     if st.wan_ok && !server.wan_url.trim().is_empty() && !server.wan_pin.trim().is_empty() {
-        return Some(("wan", server.wan_url.clone(), server.wan_pin.clone()));
+        return Some(("relay", server.wan_url.clone(), server.wan_pin.clone()));
     }
     None
 }
@@ -1327,7 +1340,13 @@ fn sessions_candidates(server: &Server, status: Option<&LineStatus>) -> Vec<(&'s
     };
     let wan = || {
         (!server.wan_url.trim().is_empty() && !server.wan_pin.trim().is_empty())
-            .then(|| ("wan", server.wan_url.clone(), server.wan_pin.clone()))
+            .then(|| ("relay", server.wan_url.clone(), server.wan_pin.clone()))
+    };
+    // 第三条线：Tailcat 的回环入口在探测状态里，不在地址簿里。
+    let tailcat = || {
+        status
+            .filter(|s| !s.tailcat_base.trim().is_empty())
+            .map(|s| ("tailcat", s.tailcat_base.clone(), server.wan_pin.clone()))
     };
     let mut out: Vec<(&'static str, String, String)> = Vec::new();
     let mut push = |item: Option<(&'static str, String, String)>| {
@@ -1337,12 +1356,15 @@ fn sessions_candidates(server: &Server, status: Option<&LineStatus>) -> Vec<(&'s
             }
         }
     };
-    // 先按探测结论排序（通的排前面），没有结论就内网优先
-    let lan_first = status.map(|s| s.lan_ok || !s.wan_ok).unwrap_or(true);
+    // 按 LineId::PREFERENCE 排序：内网 → Tailcat → 中转。
+    // 通的排前面（没探过时 lan 优先），但顺序骨架固定，避免候选顺序乱跳。
+    let lan_first = status.map(|s| s.lan_ok || (!s.wan_ok && !s.tailcat_ok)).unwrap_or(true);
     if lan_first {
         push(lan());
+        push(tailcat());
         push(wan());
     } else {
+        push(tailcat());
         push(wan());
         push(lan());
     }
@@ -3929,13 +3951,15 @@ fn spawn_watcher(app: AppHandle, shared: Shared) {
                 due.iter().map(|s| (s.id.clone(), reserve_probe_seq(&mut st))).collect()
             };
             // 多台电脑并发探，整体耗时 ≈ 最慢的那台（原来是相加）
+            let tailcat = shared.lock().unwrap().tailcat.clone();
             let probed: Vec<(String, LineStatus)> = std::thread::scope(|scope| {
                 let handles: Vec<_> = due
                     .iter()
                     .map(|s| {
                         let s = s.clone();
+                        let tailcat = tailcat.clone();
                         scope.spawn(move || {
-                            let st = LineStatus::probe_server(&s, lan_capable);
+                            let st = LineStatus::probe_server(&s, lan_capable, &tailcat);
                             (s.id, st)
                         })
                     })
@@ -4034,40 +4058,46 @@ fn spawn_watcher(app: AppHandle, shared: Shared) {
                 }
             }
 
-            // 回切判定：加连续计数 + 冷却静默
+            // 回切判定：加连续计数 + 冷却静默。
+            // 三条线路（内网 / 中转 / Tailcat）统一按 LineId::PREFERENCE 选，
+            // 这里不再逐条写 if：哪条成了首选、且不是当前线路，就考虑切过去。
             let mut switch_to: Option<String> = None;
             if !did_recover {
                 if let Some((id, channel)) = &active {
-                let lan_ok = next_status.get(id).map(|s| s.lan_ok).unwrap_or(false);
-                let want = match channel.as_str() {
-                    // 用着公网、内网又通了 → 切回内网（回家自动直连）
-                    "wan" if lan_ok => Some("lan"),
-                    // 用着内网、内网断了 → 退到公网
-                    "lan" if !lan_ok => servers
-                        .iter()
-                        .find(|s| &s.id == id)
-                        .filter(|s| !s.wan_url.trim().is_empty())
-                        .map(|_| "wan"),
-                    _ => None,
-                };
-                let mut st = shared.lock().unwrap();
-                let cooling = st
-                    .last_switch_at
-                    .map(|t| t.elapsed() < Duration::from_secs(SWITCH_COOLDOWN_SECS))
-                    .unwrap_or(false);
-                match want {
-                    Some(ch) if !cooling => {
-                        st.switch_streak = st.switch_streak.saturating_add(1);
-                        if st.switch_streak >= SWITCH_STREAK {
-                            st.switch_streak = 0;
-                            st.last_switch_at = Some(Instant::now());
-                            switch_to = Some(ch.to_string());
-                        }
+                    let current = line::LineId::parse(channel);
+                    let ls = next_status.get(id);
+                    // 用当前的状态重建三条线的探测结果，交给统一选线器判定。
+                    let mut probes = line::LineProbes::new();
+                    if let Some(s) = ls {
+                        probes.insert(line::LineId::Lan, line::to_line_probe(s.lan_ok, s.lan_ms, &s.lan_note, s.lan_conn_ms));
+                        probes.insert(line::LineId::Relay, line::to_line_probe(s.wan_ok, s.wan_ms, &s.wan_note, s.wan_conn_ms));
+                        probes.insert(line::LineId::Tailcat, line::to_line_probe(s.tailcat_ok, s.tailcat_ms, &s.tailcat_note, s.tailcat_conn_ms));
                     }
-                    Some(_) => st.switch_streak = 0, // 冷却中，不累计
-                    None => st.switch_streak = 0,
+                    let best = line::pick_channel(&probes);
+                    let want = match (current, best) {
+                        // 有更优线路、且它和当前不同 → 想切。排序里靠前的才算「更优」，
+                        // pick_channel 已按 PREFERENCE 取第一条通的，不会出现来回弹。
+                        (Some(cur), Some(best)) if best != cur => Some(best.as_str().to_string()),
+                        _ => None,
+                    };
+                    let mut st = shared.lock().unwrap();
+                    let cooling = st
+                        .last_switch_at
+                        .map(|t| t.elapsed() < Duration::from_secs(SWITCH_COOLDOWN_SECS))
+                        .unwrap_or(false);
+                    match want {
+                        Some(ch) if !cooling => {
+                            st.switch_streak = st.switch_streak.saturating_add(1);
+                            if st.switch_streak >= SWITCH_STREAK {
+                                st.switch_streak = 0;
+                                st.last_switch_at = Some(Instant::now());
+                                switch_to = Some(ch);
+                            }
+                        }
+                        Some(_) => st.switch_streak = 0, // 冷却中，不累计
+                        None => st.switch_streak = 0,
+                    }
                 }
-            }
             }
 
             if let Some(ch) = switch_to {
@@ -4349,7 +4379,8 @@ fn probe_now(app: AppHandle, state: tauri::State<Shared>, id: String) -> Result<
         let mut st = state.lock().unwrap();
         reserve_probe_seq(&mut st)
     };
-    let probed = LineStatus::probe_server(&server, lan_capable);
+    let tailcat = state.lock().unwrap().tailcat.clone();
+    let probed = LineStatus::probe_server(&server, lan_capable, &tailcat);
     let ls;
     {
         let mut st = state.lock().unwrap();
@@ -4384,13 +4415,15 @@ pub(crate) fn probe_every_server(app: &AppHandle, shared: &Shared) {
         let mut st = shared.lock().unwrap();
         servers.iter().map(|s| (s.id.clone(), reserve_probe_seq(&mut st))).collect()
     };
+    let tailcat = shared.lock().unwrap().tailcat.clone();
     let probed: Vec<(String, LineStatus)> = std::thread::scope(|scope| {
         let handles: Vec<_> = servers
             .iter()
             .map(|s| {
                 let s = s.clone();
+                let tailcat = tailcat.clone();
                 scope.spawn(move || {
-                    let st = LineStatus::probe_server(&s, lan_capable);
+                    let st = LineStatus::probe_server(&s, lan_capable, &tailcat);
                     (s.id, st)
                 })
             })
@@ -7693,9 +7726,9 @@ mod tests {
         let lan = sessions_line(&s, Some(&status(true, true))).expect("内网在线必须能拉");
         assert_eq!(lan.0, "lan");
         assert_eq!(lan.1, "http://192.168.1.5:3081");
-        // 只有公网通 → 走公网
-        let wan = sessions_line(&s, Some(&status(false, true))).expect("公网在线必须能拉");
-        assert_eq!(wan.0, "wan");
+        // 只有中转通 → 走中转
+        let relay = sessions_line(&s, Some(&status(false, true))).expect("中转在线必须能拉");
+        assert_eq!(relay.0, "relay");
         // 都不通 / 没探测过 → 不拉
         assert!(sessions_line(&s, Some(&status(false, false))).is_none());
         assert!(sessions_line(&s, None).is_none());
@@ -7706,8 +7739,8 @@ mod tests {
         // 没配密码的机器拉不到数据（会 401），不如直接跳过
         let mut no_pin = server();
         no_pin.lan_pin = String::new();
-        let line = sessions_line(&no_pin, Some(&status(true, true))).expect("内网没密码就退到公网");
-        assert_eq!(line.0, "wan");
+        let line = sessions_line(&no_pin, Some(&status(true, true))).expect("内网没密码就退到中转");
+        assert_eq!(line.0, "relay");
         no_pin.wan_pin = String::new();
         assert!(sessions_line(&no_pin, Some(&status(true, true))).is_none(), "两条线都没密码就不拉");
     }
@@ -7719,10 +7752,10 @@ mod tests {
         let none = sessions_candidates(&s, None);
         assert_eq!(none.len(), 2, "两条线都配了就该都试");
         assert_eq!(none[0].0, "lan");
-        assert_eq!(none[1].0, "wan");
-        // 探测说只有公网通 → 公网先试，内网仍然兜底（可能刚回到同一 Wi-Fi）
+        assert_eq!(none[1].0, "relay");
+        // 探测说只有中转通 → 中转先试，内网仍然兜底（可能刚回到同一 Wi-Fi）
         let wan_only = sessions_candidates(&s, Some(&status(false, true)));
-        assert_eq!(wan_only[0].0, "wan");
+        assert_eq!(wan_only[0].0, "relay");
         assert_eq!(wan_only.len(), 2);
         // 内网通 → 内网先试
         assert_eq!(sessions_candidates(&s, Some(&status(true, false)))[0].0, "lan");
@@ -7731,7 +7764,7 @@ mod tests {
         no_lan.lan_pin = String::new();
         let only_wan = sessions_candidates(&no_lan, None);
         assert_eq!(only_wan.len(), 1);
-        assert_eq!(only_wan[0].0, "wan");
+        assert_eq!(only_wan[0].0, "relay");
         // 两条都没密码 → 一个都不试
         let mut bare = server();
         bare.lan_pin = String::new();
@@ -8944,6 +8977,8 @@ mod tests {
             lan_ok: false, lan_ms: 0, wan_ok: false, wan_ms: 0,
             lan_note: "原内网备注".into(), wan_note: "原公网备注".into(),
             lan_conn_ms: None, wan_conn_ms: None,
+            tailcat_ok: false, tailcat_ms: 0, tailcat_note: String::new(),
+            tailcat_conn_ms: None, tailcat_base: String::new(),
             beat: vec![sample_at(1, Some(7))],
         };
         let mut st = state_with_server("s1", base);

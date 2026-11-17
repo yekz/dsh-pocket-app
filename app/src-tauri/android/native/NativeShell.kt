@@ -93,6 +93,26 @@ class NativeShell(
   }
 
   /**
+   * 把 Tailcat 隧道状态上报给 Rust，让它把直连当第三条线路探。
+   *
+   * 连接建立的动作在 [TailcatBridge]；这里只负责把结果搬过 JNI 桥。
+   * `stateJson()` 已经是 `{available,address,port,path,error}`，Rust 侧
+   * 认的是 `{connected,localPort,path,error}`，字段名对不上，这里做一次转换。
+   */
+  fun syncTailcatState() {
+    val state = Json.parseObject(TailcatBridge.status()) ?: return
+    val port = Json.long(state, "port").toInt()
+    val connected = Json.bool(state, "available") && port > 0
+    val body = JSONObject()
+      .put("connected", connected)
+      .put("localPort", port)
+      .put("path", Json.str(state, "path", "idle"))
+      .put("error", Json.str(state, "error"))
+    NativeShellBridge.submit("shell.tailcatStatus", body.toString())
+      .whenComplete { raw, _ -> if (bridgeNotReady(raw)) scheduleBridgeRetry() }
+  }
+
+  /**
    * Rust 的 `setup` 在原生壳挂载之后才注册桥的上下文，冷启动时第一批调用
    * （bootstrap / status / setLanCapable）会拿到 `{"error":"shell not installed"}`。
    * 这些调用原来失败就没人再发，于是抽屉永远「还没有添加电脑」、顶栏永远空着——
@@ -313,8 +333,47 @@ class NativeShell(
         renderTopBar()
         settings?.render()
       }
+      // Tailcat 是 App 内自己实现的直连隧道：哪台电脑配了 tc 地址，
+      // 就在这里建一条隧道并把状态报给 Rust，让它把直连当第三条线路探。
+      // 没配的电脑不会动，避免每次冷启动都白连一遍。
+      ensureTailcatFromBootstrap(parsed.servers)
     }
     refreshStatus()
+  }
+
+  /**
+   * 给地址簿里第一台配了 tailcatUrl 的电脑建直连隧道。
+   *
+   * 隧道是「电脑 ↔ App」一对一的：TailcatBridge 只持有一个 client，
+   * 所以只连第一台配了的。多台的取舍是——先连用户最近在用的那台；
+   * 当前实现按地址簿顺序，配置页把常用电脑放前面即可。
+   *
+   * 建完（或失败）都要 syncTailcatState，让 Rust/面板看到连通或错误原因。
+   */
+  private fun ensureTailcatFromBootstrap(servers: List<ServerInfo>) {
+    val withTunnel = servers.firstOrNull { it.tailcatUrl.isNotBlank() } ?: run {
+      // 一台都没配：也要上报一次「未连接」，清掉可能残留的旧状态。
+      syncTailcatState()
+      return
+    }
+    val addr = withTunnel.tailcatUrl.trim()
+    // 已经连着同一地址就不重连：TailcatBridge.connect 内部也认这个，这里先挡一道
+    // 省掉每次 bootstrap 都走一遍握手。
+    if (TailcatBridge.status().contains(addr)) {
+      syncTailcatState()
+      return
+    }
+    java.util.concurrent.Executors.newSingleThreadExecutor { t ->
+      Thread(t, "tailcat-connect").apply { isDaemon = true }
+    }.execute {
+      try {
+        TailcatBridge.connect(addr)
+      } catch (e: Throwable) {
+        android.util.Log.w("DshPocket", "tailcat connect failed: ${e.message}")
+      } finally {
+        activity.runOnUiThread { syncTailcatState() }
+      }
+    }
   }
 
   fun refreshStatus(force: Boolean = false) {

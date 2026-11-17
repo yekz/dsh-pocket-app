@@ -38,6 +38,7 @@ class AddServerDialog(
   private lateinit var lanPinInput: EditText
   private lateinit var wanUrlInput: EditText
   private lateinit var wanPinInput: EditText
+  private lateinit var tailcatUrlInput: EditText
 
   /** 保存是异步的：不挡一下，连点两下会加出两台一样的电脑。 */
   private var saving = false
@@ -90,8 +91,9 @@ class AddServerDialog(
     nameInput = addField(box, "名称", existing?.name ?: "", "例如 家里的 Mac", password = false)
     lanUrlInput = addField(box, "内网地址", existing?.lanUrl ?: "", "http://192.168.1.10:3081", password = false)
     lanPinInput = addField(box, "内网密码", "", "没有就留空", password = true)
-    wanUrlInput = addField(box, "公网地址", existing?.wanUrl ?: "", "https://xxx.dsh-pocket.vip:8443", password = false)
-    wanPinInput = addField(box, "公网密码", "", "没有就留空", password = true)
+    wanUrlInput = addField(box, "中转地址", existing?.wanUrl ?: "", "https://xxx.dsh-pocket.vip:8443", password = false)
+    wanPinInput = addField(box, "中转密码", "", "没有就留空", password = true)
+    tailcatUrlInput = addField(box, "Tailcat 直连", existing?.tailcatUrl ?: "", "tc...（扫码获取，可留空）", password = false)
 
     val bar = LinearLayout(activity).apply {
       orientation = LinearLayout.HORIZONTAL
@@ -179,6 +181,7 @@ class AddServerDialog(
     lanPinInput.setText(pair.lanPin)
     wanUrlInput.setText(pair.wanUrl)
     wanPinInput.setText(pair.wanPin)
+    tailcatUrlInput.setText(pair.tailcatUrl)
     shell.flash("已填入，确认后保存")
   }
 
@@ -230,13 +233,14 @@ class AddServerDialog(
     val name = nameInput.text.toString().trim()
     val lanUrl = lanUrlInput.text.toString().trim()
     val wanUrl = wanUrlInput.text.toString().trim()
+    val tailcatUrl = tailcatUrlInput.text.toString().trim()
     if (name.isEmpty()) {
       shell.flash("请填写名称")
       nameInput.requestFocus()
       return
     }
-    if (lanUrl.isEmpty() && wanUrl.isEmpty()) {
-      shell.flash("内网、公网至少要填一条地址")
+    if (lanUrl.isEmpty() && wanUrl.isEmpty() && tailcatUrl.isEmpty()) {
+      shell.flash("内网、中转、Tailcat 至少要填一条地址")
       lanUrlInput.requestFocus()
       return
     }
@@ -249,6 +253,7 @@ class AddServerDialog(
       put("lanPin", lanPinInput.text.toString())
       put("wanUrl", wanUrl)
       put("wanPin", wanPinInput.text.toString())
+      put("tailcatUrl", tailcatUrl)
       put("platform", existing?.platform ?: "")
     }
 

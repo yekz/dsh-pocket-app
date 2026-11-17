@@ -43,7 +43,16 @@ pub fn install(app: AppHandle, shared: Shared) {
 ///
 /// 抽出来是为了能测——两端各自手写字符串时，漏一个字段的表现是「编辑后密码没了」
 /// 或「改了名顶栏不变」，都不会报错。
-pub const SERVER_FIELDS: [&str; 7] = ["id", "name", "lanUrl", "lanPin", "wanUrl", "wanPin", "platform"];
+pub const SERVER_FIELDS: [&str; 8] = [
+    "id",
+    "name",
+    "lanUrl",
+    "lanPin",
+    "wanUrl",
+    "wanPin",
+    "tailcatUrl",
+    "platform",
+];
 
 /// 抽屉的层级：机器 → 工作区 → 会话。原生 DrawerView 与方案文档共用这一份顺序。
 pub const DRAWER_LEVELS: [&str; 3] = ["server", "workspace", "session"];
@@ -81,6 +90,10 @@ pub enum Method {
     /// 手机现在有没有 Wi-Fi。参数 `{"capable": true}`。没有就别去试内网线，
     /// 每条内网线都要等满超时，抽屉会一直转圈。
     SetLanCapable,
+    /// Kotlin 侧 TailcatBridge 上报隧道状态。参数即 TailcatState：
+    /// `{"connected":true,"localPort":12345,"path":"direct","error":""}`。
+    /// 只写内存，不探网；后台轮询据此把 Tailcat 当第三条线路探。
+    TailcatStatus,
 }
 
 pub fn route(method: &str) -> Option<Method> {
@@ -98,6 +111,7 @@ pub fn route(method: &str) -> Option<Method> {
         "shell.notifySet" => Some(Method::NotifySet),
         "shell.notifySetKind" => Some(Method::NotifySetKind),
         "shell.setLanCapable" => Some(Method::SetLanCapable),
+        "shell.tailcatStatus" => Some(Method::TailcatStatus),
         "shell.log" => Some(Method::Log),
         _ => None,
     }
@@ -150,6 +164,11 @@ pub fn status_payload(
             // lanMs / wanMs 里给诊断。量不到就是 null——0 ms 读起来像「快到不用时间」。
             "lanConnMs": status.and_then(|s| s.lan_conn_ms),
             "wanConnMs": status.and_then(|s| s.wan_conn_ms),
+            // Tailcat 直连线路：诊断面板据此显示连通性与路径（直连/中转回退）。
+            "tailcatOk": status.map(|s| s.tailcat_ok).unwrap_or(false),
+            "tailcatMs": status.map(|s| s.tailcat_ms).unwrap_or(0),
+            "tailcatNote": status.map(|s| s.tailcat_note.clone()).unwrap_or_default(),
+            "tailcatConnMs": status.and_then(|s| s.tailcat_conn_ms),
             "beat": status.map(|s| s.beat.clone()).unwrap_or_default(),
         }));
     }
@@ -325,6 +344,9 @@ fn dispatch_inner(method: &str, params: &str) -> String {
                             if server.platform.is_empty() {
                                 server.platform = old.platform;
                             }
+                            if server.tailcat_url.is_empty() {
+                                server.tailcat_url = old.tailcat_url;
+                            }
                         }
                     }
                     match crate::save_server_inner(&ctx.app, &ctx.shared, server) {
@@ -418,6 +440,22 @@ fn dispatch_inner(method: &str, params: &str) -> String {
                 st.lan_fail_streak = 0;
             }
             json!({ "capable": capable }).to_string()
+        }
+        Method::TailcatStatus => {
+            // Kotlin 的 TailcatBridge 在连接/断开/路径变化时上报。只写内存状态，
+            // 立刻触发一次后台重探，让面板和选线尽快看到这条线。
+            let parsed: crate::line::TailcatState = serde_json::from_str(params)
+                .unwrap_or_default();
+            {
+                let mut st = ctx.shared.lock().unwrap();
+                st.tailcat = parsed.clone();
+            }
+            spawn_throttled(&STATUS_PROBE_AT, 1200, {
+                let app = ctx.app.clone();
+                let shared = ctx.shared.clone();
+                move || crate::probe_every_server(&app, &shared)
+            });
+            to_value(&parsed).to_string()
         }
     }
 }
@@ -678,7 +716,16 @@ mod tests {
         // 原生对话框拼 JSON 用的键必须就是这份清单：多一个少一个都会静默丢数据。
         assert_eq!(
             SERVER_FIELDS,
-            ["id", "name", "lanUrl", "lanPin", "wanUrl", "wanPin", "platform"]
+            [
+                "id",
+                "name",
+                "lanUrl",
+                "lanPin",
+                "wanUrl",
+                "wanPin",
+                "tailcatUrl",
+                "platform"
+            ]
         );
         assert_eq!(DRAWER_LEVELS, ["server", "workspace", "session"]);
     }

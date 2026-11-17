@@ -132,8 +132,9 @@
         <label>名称<input name="name" placeholder="我的 Mac" required /></label>
         <label>内网地址<input name="lanUrl" placeholder="http://192.168.1.5:3081" /></label>
         <label>内网密码<input name="lanPin" placeholder="访问密码" /></label>
-        <label>公网地址（可选）<input name="wanUrl" placeholder="https://xxx.trycloudflare.com" /></label>
-        <label>公网密码（可选）<input name="wanPin" placeholder="访问密码" /></label>
+        <label>中转地址（可选）<input name="wanUrl" placeholder="https://xxx.dsh-pocket.vip:8443" /></label>
+        <label>中转密码（可选）<input name="wanPin" placeholder="访问密码" /></label>
+        <label>Tailcat 直连（可选）<input name="tailcatUrl" placeholder="tc...（扫码获取，可留空）" /></label>
         <p class="muted small">连上后内网优先；内网不通自动走公网，并在后台探测内网，通了自动切回（连续两次确认才切，避免抖动）。</p>
         <div class="row">
           <button value="cancel" class="btn text" formnovalidate>取消</button>

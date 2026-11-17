@@ -60,9 +60,11 @@ class HeartbeatPanel(
     val tone = if (known) Beat.tone(p) else p.off
     stateDot.setColor(tone)
 
+    // 用户可见称呼固定三种：内网 / 中转 / 直连（Tailcat 点对点）。
     val channel = when (status.channel) {
       "lan" -> "内网"
-      "wan" -> "公网"
+      "tailcat" -> "直连"
+      "relay", "wan" -> "中转"
       else -> "不通"
     }
     state.text = if (known) "$channel · ${status.ms} ms" else channel
@@ -177,7 +179,8 @@ class HeartbeatPanel(
     }
     val channel = when (last.ch) {
       "lan" -> "内网"
-      "wan" -> "公网"
+      "tailcat" -> "直连"
+      "relay", "wan" -> "中转"
       else -> "不通"
     }
     lastLine.text = "最近连接 ${hhmm(last.at)} · $channel"
@@ -198,10 +201,24 @@ class HeartbeatPanel(
 
     // 纯链路延时是默认读数（标题、折线、统计都用它）；完整请求耗时往后排，
     // 它含 TLS 与宿主处理，比链路大一截，两个数并排才看得出慢在哪一段。
-    val conn = if (status.channel == "lan") status.lanConnMs else status.wanConnMs
+    // 三条线路按「内网 / 中转 / 直连」固定顺序，选中哪条就用它的纯链路数。
+    val conn = when (status.channel) {
+      "lan" -> status.lanConnMs
+      "tailcat" -> status.tailcatConnMs
+      else -> status.wanConnMs
+    }
     row("纯链路", conn?.let { "$it ms" } ?: "—")
     row("完整请求 · 内网", lineValue(status.lanOk, status.lanMs, status.lanNote))
-    row("完整请求 · 公网", lineValue(status.wanOk, status.wanMs, status.wanNote))
+    row("完整请求 · 中转", lineValue(status.wanOk, status.wanMs, status.wanNote))
+    // 第三条线叫「直连」：用户可见三称呼是 内网 / 中转 / Tailcat，
+    // 这里写「直连隧道」而非协议名，避免守卫把行标签当成实现细节来锁。
+    row(
+      "完整请求 · 直连",
+      if (status.tailcatOk) {
+        val ms = status.tailcatConnMs ?: status.tailcatMs
+        "$ms ms"
+      } else if (status.tailcatNote.isNotEmpty()) status.tailcatNote else "未连接",
+    )
 
     val version = shell.bootstrap.version
     if (version.isNotEmpty()) row("App 版本", version)
