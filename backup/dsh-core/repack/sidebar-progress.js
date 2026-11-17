@@ -53,10 +53,16 @@ export function dspElapsedMs(sub, now) {
  */
 export function dspProgressOf(summary, list, statuses, resolvePending) {
   try {
-    if (list === undefined || list.projectionsBySession === undefined) return undefined;
-    const bag = list.projectionsBySession[summary.id];
-    if (bag === undefined || bag.values === undefined) return undefined;
-    const values = bag.values;
+    if (list === undefined) return undefined;
+    const bag = list.projectionsBySession === undefined ? undefined : list.projectionsBySession[summary.id];
+    const fallback = list.byId === undefined ? undefined : list.byId[summary.id];
+    const values =
+      bag !== undefined && bag.values !== undefined
+        ? bag.values
+        : fallback === undefined || fallback.projectionValues === undefined
+          ? undefined
+          : fallback.projectionValues;
+    if (values === undefined) return undefined;
     const status = statuses === undefined ? undefined : statuses.get(summary.id);
     const running =
       status !== undefined && status.running !== undefined ? status.running === true : summary.running === true;
@@ -69,7 +75,8 @@ export function dspProgressOf(summary, list, statuses, resolvePending) {
     let total = 0;
     let done = 0;
     let active = 0;
-    const todos = Array.isArray(values.todos) ? values.todos : [];
+    const rawTodos = values.todos;
+    const todos = Array.isArray(rawTodos) ? rawTodos : rawTodos !== null && typeof rawTodos === 'object' && Array.isArray(rawTodos.items) ? rawTodos.items : [];
     if (todos.length > 0) {
       total = todos.length;
       for (const todo of todos) {
