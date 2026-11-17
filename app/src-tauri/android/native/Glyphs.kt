@@ -462,6 +462,43 @@ object Glyphs {
   }
 
   /**
+   * 一个红叉：抽屉「进行中」里的失败标记。
+   *
+   * 上一轮异常终止还没点开过的会话画它。用 path 画两条对角线而不是「✕」字符：
+   * 那个字符在不同字体里居中偏、字号偏，跟旁边的问号摆不齐。线宽随 size 缩放，
+   * 问号那边是粗体字形，这里取同样的视觉分量（约 size 的 1/7）。
+   */
+  class Error(context: Context, color: Int, sizeDp: Float = 10f) : View(context) {
+
+    private val size = dp(context, sizeDp)
+    private val paint = Paint(Paint.ANTI_ALIAS_FLAG).apply {
+      this.color = color
+      style = Paint.Style.STROKE
+      strokeCap = Paint.Cap.ROUND
+      strokeJoin = Paint.Join.ROUND
+    }
+
+    fun setColor(next: Int) {
+      paint.color = next
+      invalidate()
+    }
+
+    override fun onMeasure(widthMeasureSpec: Int, heightMeasureSpec: Int) {
+      setMeasuredDimension(size, size)
+    }
+
+    override fun onDraw(canvas: Canvas) {
+      // 线端各留一点内边距（约 1/5 边长），叉不顶着视图边缘。
+      val pad = size / 5f
+      paint.strokeWidth = size / 7f
+      val a = pad
+      val b = size - pad
+      canvas.drawLine(a, a, b, b, paint)
+      canvas.drawLine(b, a, a, b, paint)
+    }
+  }
+
+  /**
    * 一个小尖角：工作区折叠行的箭头。
    *
    * [expanded] 为 true 时朝下、false 时朝右。用 path 而不是「›」字符：

@@ -83,3 +83,29 @@ test('applyBarsPadding 取系统栏与键盘 insets 的较大值，避免双重�
     'bottomMargin 必须取 bars.bottom 与 ime.bottom 的较大值（maxOf），不能相加（相加 = adjustResize + ime 双重扣减）',
   );
 });
+
+// 用户要求「任务完成」也弹横幅（原来 done 走 DEFAULT 只进通知栏）。
+// 渠道重要度决定会不会弹横幅，done 必须升到 HIGH，和 ask/plan/approval/error 一致。
+test('任务完成 done 渠道用 IMPORTANCE_HIGH，弹横幅', () => {
+  assert.match(
+    src,
+    /"done"\s*->\s*NotifyChannel\(CHANNEL_DONE,[^\n]*IMPORTANCE_HIGH,[^\n]*PRIORITY_HIGH\)/,
+    'done 渠道必须 HIGH 重要度 + HIGH 优先级，才会像其它事件一样抬头弹通知',
+  );
+});
+
+// Android 的 NotificationChannel 一旦创建，重要度就无法再改。老用户升级前 done 是
+// DEFAULT，只在 channelOf 里改 importance 不生效（createNotifyChannel 幂等直接返回）。
+// 必须检测已有渠道重要度不符时删除重建，否则升级装完还是不弹，用户会以为没修。
+test('已有渠道重要度变了就删除重建，老用户升级后也能弹', () => {
+  assert.match(
+    src,
+    /existing\.importance\s*!=\s*channel\.importance/,
+    '要对比已有渠道的重要度与目标值，不一致才重建',
+  );
+  assert.match(
+    src,
+    /deleteNotificationChannel\(channel\.id\)/,
+    '重要度不符时删除旧渠道，才能按新 importance 重建（系统不允许原地改）',
+  );
+});

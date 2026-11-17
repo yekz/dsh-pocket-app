@@ -363,6 +363,18 @@
 
 **复发（0.3.109 之后）**：搬到原生后手感对了，但出现「滑一阵忽然整屏不响应，左右多滑几次又自己好」。根因是**跨手势残留的锁**：`lockSwipe` 只由页面上报来复位，而落在原生顶/底栏或面板上的起手页面根本收不到 `touchstart`，锁就一直是 true。姿势补两条——⑤ 锁横滑做成一次性：`ACTION_DOWN` 在把事件交给 WebView **之前**复位（页面在 `super` 分发里才上报），`ACTION_UP`/`ACTION_CANCEL` 再复位一次；⑥ 起手按面板真实 `translationX` 对齐一次露出量与开合（`syncPanelVisibility`），动画被打断或分支中途 `return` 造成的错位由下一次起手自愈，不靠人记得去重置。判据：连续滑 20 次不应出现一次「滑了没反应」。
 
+### 5.26 源码字符串守卫的字面量跟着实现签名漂移，改一处红一片
+
+**现象**：改了一个 Kotlin 函数签名（或多加一个 `.toFloat()`），`npm run check` 立刻红，报的却是 `test/guards/native-*.test.js` 里「点过的终态会话要能降回 IDLE」「点进行中区那行要记 ack」这类行为断言。看着像功能坏了，实际功能是对的。
+
+**根因**：`test/guards/native-*.test.js` 用「读源码 + 正则/`includes` 匹配字符串」来钉原生行为。断言里写的是调用的**字面形状**（`wasActioned(session.id)`、`Theme.rounded(p.clayWash, dp(ACTIVE_RADIUS_DP), ...)`），实现一变（参数从 1 个变 2 个、`dp()` 后面补 `.toFloat()`），字面量对不上就红——红的不是行为，是拼写。
+
+**判据**：失败信息是 `AssertionError: <中文行为描述>` 且报在 `test/guards/native-*.test.js`，同时肉眼看实现里的行为仍成立；`grep` 到断言里的调用写法与实现里的调用写法不一致，就是这一类。
+
+**姿势**：① 断言钉行为语义，不钉实现的字面形状；真有签名变化时，改断言去匹配**真实调用**（`shell.includes('wasActioned(session.id, session.updatedAt)')`），绝不为迁就断言把实现退回错的样子——`updatedAt` 是「新一轮作废旧 ack」的依据，退掉就是功能退化；② 守卫绿不等于能编译（见 §5.1 那条「Kotlin 编译不过守卫照样绿」），动了原生必须两道都跑：`node --test test/guards/native-*.test.js` 加 `:app:compileArmDebugKotlin`；③ 编译报 `Argument type mismatch: actual type is 'SessionRow', but 'String' was expected` 时，先 `grep -n 'wasActioned\|markActioned'` 全文件扫一遍调用点，签名一改往往漏一处（本轮就漏在 `renderActive` 的过滤条件里）。
+
+**复发（2026-11-17，第二次）**：第一次是 `Theme.rounded` 的 `radiusPx: Float` 要求补 `.toFloat()`，第二次是 `wasActioned` / `markActioned` 从收 `SessionRow` 改成收 `(sessionId, stamp)`。两次都是实现先改、守卫后红，解法都是「让断言跟上真实调用」。
+
 ### 4.10 工作区 `.git` 只剩 objects/refs 时，仓库是「可修」不是「没了」
 
 **现象**：`git status` 报 `fatal: not a git repository`，但 `.git/objects` 与 `.git/refs` 都在。

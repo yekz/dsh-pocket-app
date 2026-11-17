@@ -516,3 +516,56 @@ test('按事件类型关闭某一类后，该类不再生成通知（其它类�
   assert.equal(hub.size(), 2, '只多了审批那条');
   assert.equal(sent[1].kind, 'approval');
 });
+
+// ── 会话状态信号（抽屉问号/失败图标用）─────────────────────────────
+// 通知队列是「发过就消费」的，抽屉要的却是「当前这一刻卡在哪」——
+// 同一份 session/event 再折出一份可查询的每会话状态，供 /sessions 快照读取。
+
+test('listSignals：ask_user_question 挂起给出 waiting，tool/result 后清空', () => {
+  const hub = createNotifyHub({ sendNative: () => {} });
+  hub.onSessionEvent(session(), {
+    type: 'tool/call',
+    data: { turn: 1, step: 1, callId: 'a1', name: 'ask_user_question', arguments: JSON.stringify({ questions: [{ header: '确认', question: '继续吗？' }] }) },
+  });
+  assert.match(hub.listSignals()[SID].waiting, /继续吗/, '普通提问要进 waiting，让抽屉亮问号');
+  hub.onSessionEvent(session(), { type: 'tool/result', data: { callId: 'a1' } });
+  assert.equal(hub.listSignals()[SID].waiting, '', '工具结束后问号要灭');
+});
+
+test('listSignals：exit_plan_mode 与 approval/asked 也算 waiting，各自被 decided/result 清掉', () => {
+  const hub = createNotifyHub({ sendNative: () => {} });
+  hub.onSessionEvent(session(), {
+    type: 'tool/call',
+    data: { turn: 1, step: 1, callId: 'p1', name: 'exit_plan_mode', arguments: JSON.stringify({ plan: '# 计划标题' }) },
+  });
+  assert.match(hub.listSignals()[SID].waiting, /计划标题/, '计划评审要进 waiting');
+  hub.onSessionEvent(session(), { type: 'tool/result', data: { callId: 'p1' } });
+  assert.equal(hub.listSignals()[SID].waiting, '', '计划评审结束问号灭');
+
+  hub.onSessionEvent(session(), { type: 'approval/asked', data: { id: 'ap-1', toolName: 'bash' } });
+  assert.notEqual(hub.listSignals()[SID].waiting, '', '审批要进 waiting');
+  hub.onSessionEvent(session(), { type: 'approval/decided', data: { id: 'ap-1', outcome: 'allowed-once' } });
+  assert.equal(hub.listSignals()[SID].waiting, '', '审批决定后问号灭');
+});
+
+test('listSignals：turn/end error 记 error，下一轮 turn/start 清掉', () => {
+  const hub = createNotifyHub({ sendNative: () => {} });
+  hub.onSessionEvent(session(), {
+    type: 'turn/end',
+    data: { turn: 1, reason: { kind: 'error', error: { message: 'LLM 超时' } } },
+  });
+  assert.match(hub.listSignals()[SID].error, /LLM 超时/, '失败要进 error，让抽屉画红叉');
+  hub.onSessionEvent(session(), { type: 'turn/start', data: { turn: 2 } });
+  assert.equal(hub.listSignals()[SID].error, '', '新一轮开始后失败标记要清掉');
+});
+
+test('listSignals：turn/end completed 清掉 waiting，不误留问号', () => {
+  const hub = createNotifyHub({ sendNative: () => {} });
+  hub.onSessionEvent(session(), {
+    type: 'tool/call',
+    data: { turn: 1, step: 1, callId: 'a1', name: 'ask_user_question', arguments: JSON.stringify({ questions: [{ question: '继续吗？' }] }) },
+  });
+  assert.notEqual(hub.listSignals()[SID].waiting, '', '先有问号');
+  hub.onSessionEvent(session(), { type: 'turn/end', data: { turn: 1, reason: { kind: 'completed' } } });
+  assert.equal(hub.listSignals()[SID].waiting, '', '完成时要清掉残留问号');
+});

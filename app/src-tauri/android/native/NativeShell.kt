@@ -442,14 +442,39 @@ class NativeShell(
   }
 
   /**
+   * 已经点过一次的终态会话：进行中区「点过才移出」用的 ack 集合。
+   *
+   * key 是会话 id（终态里 updatedAt 不再变，单凭 id 就够）。任务完成或失败后
+   * 只要没点过，就一直留在「进行中」里让人看见；点过那一下才真正移出。
+   */
+  private val actionedAt = HashMap<String, Long>()
+
+  /** 这条会话的终态是不是已经点过一次（点过就该从「进行中」移出了）。 */
+  fun wasActioned(sessionId: String, stamp: Long): Boolean {
+    val seen = actionedAt[sessionId] ?: return false
+    // updatedAt 变了就是新一轮、算没点过：旧的那次点击只对那一轮的终态作数。
+    return stamp > 0L && stamp <= seen
+  }
+
+  /** 记下「这条点过了」：从抽屉点开它时调用。 */
+  fun markActioned(sessionId: String, stamp: Long) {
+    if (sessionId.isEmpty() || stamp <= 0L) return
+    val old = actionedAt[sessionId] ?: 0L
+    if (stamp > old) actionedAt[sessionId] = stamp
+  }
+
+  /**
    * 一条会话此刻该画成哪种状态。
    *
-   * 判定顺序就是紧急程度：卡在等人回答 > 正在跑 > 跑完没看过 > 空闲。
-   * 一个人同时只能看一条会话，所以「正在看的这条」永远不算待查看——
+   * 判定顺序就是紧急程度：卡在等人回答 > 失败没看过 > 正在跑 > 跑完没看过 > 空闲。
+   * 失败排在「正在跑」之前：error 是上一轮 turn/end 带回来的终态信号，跑新一轮会清掉，
+   * 不会跟在跑里的任务抢。一个人同时只能看一条会话，所以「正在看的这条」永远不算待查看——
    * 屏幕上就是它的内容，再标蓝等于让人反复确认自己正在看的东西。
    */
   fun stateOf(session: SessionRow): SessionState = when {
     session.waiting.isNotEmpty() -> SessionState.ASK
+    // 失败信号：只在「没点过」时亮红叉，点开一次就降下去，别让人反复看同一个错。
+    session.error.isNotEmpty() && !wasActioned(session.id, session.updatedAt) -> SessionState.ERROR
     session.running -> SessionState.RUNNING
     awaitingReview(session) -> SessionState.REVIEW
     else -> SessionState.IDLE

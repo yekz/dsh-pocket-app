@@ -288,3 +288,20 @@ test('积分空态要能分辨「通路没通」和「没数据」', () => {
   assert.ok(view.includes('fun nodataNote()'), '原生要有对应的一段说明');
   assert.ok(view.includes('optBoolean("nodata"'), '按标记分流');
 });
+
+test('会话失败信号：error 进 ERROR 态，点过后降回 IDLE', () => {
+  const models = read(`${NATIVE_DIR}/Models.kt`);
+  const shell = read(`${NATIVE_DIR}/NativeShell.kt`);
+  assert.ok(/enum class SessionState\s*\{[^}]*\bERROR\b/.test(models), 'SessionState 要有 ERROR 失败态');
+  assert.ok(models.includes('val error: String'), 'SessionRow 要带 error 字段');
+  assert.ok(models.includes('error = Json.str(o, "error")'), '解析快照时读出 error');
+  assert.ok(
+    /session\.error\.isNotEmpty\(\)[\s\S]{0,160}SessionState\.ERROR/.test(shell),
+    'stateOf 要按 error 判 ERROR',
+  );
+  assert.ok(
+    shell.includes('wasActioned(session.id, session.updatedAt)'),
+    '点过的终态会话要能降回 IDLE',
+  );
+  assert.ok(shell.includes('fun markActioned('), '要有记「点过」的入口');
+});

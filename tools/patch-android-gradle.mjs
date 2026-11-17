@@ -1080,22 +1080,30 @@ class MainActivity : TauriActivity() {
 
   /**
    * 事件类型 → 通知渠道。渠道名就是用户在系统设置里看到的「通知类别」，
-   * 所以名字要写人话（「等你回答」而不是 ask）。重要度：需要你处理的用 HIGH
-   * （锁屏弹横幅），跑完了的用 DEFAULT（只进通知栏，不打断手头的事）。
+   * 所以名字要写人话（「等你回答」而不是 ask）。五类一律 HIGH：用户要求任务完成
+   * 也弹横幅，不能只悄悄进通知栏；逐类静音交给系统设置里的渠道开关。
    */
   private fun channelOf(kind: String?): NotifyChannel = when (kind) {
     "ask" -> NotifyChannel(CHANNEL_ASK, CHANNEL_ASK_NAME, CHANNEL_ASK_DESC, NotificationManager.IMPORTANCE_HIGH, NotificationCompat.PRIORITY_HIGH)
     "plan" -> NotifyChannel(CHANNEL_PLAN, CHANNEL_PLAN_NAME, CHANNEL_PLAN_DESC, NotificationManager.IMPORTANCE_HIGH, NotificationCompat.PRIORITY_HIGH)
     "approval" -> NotifyChannel(CHANNEL_APPROVAL, CHANNEL_APPROVAL_NAME, CHANNEL_APPROVAL_DESC, NotificationManager.IMPORTANCE_HIGH, NotificationCompat.PRIORITY_HIGH)
     "error" -> NotifyChannel(CHANNEL_ERROR, CHANNEL_ERROR_NAME, CHANNEL_ERROR_DESC, NotificationManager.IMPORTANCE_HIGH, NotificationCompat.PRIORITY_HIGH)
-    else -> NotifyChannel(CHANNEL_DONE, CHANNEL_DONE_NAME, CHANNEL_DONE_DESC, NotificationManager.IMPORTANCE_DEFAULT, NotificationCompat.PRIORITY_DEFAULT)
+    "done" -> NotifyChannel(CHANNEL_DONE, CHANNEL_DONE_NAME, CHANNEL_DONE_DESC, NotificationManager.IMPORTANCE_HIGH, NotificationCompat.PRIORITY_HIGH)
+    else -> NotifyChannel(CHANNEL_DONE, CHANNEL_DONE_NAME, CHANNEL_DONE_DESC, NotificationManager.IMPORTANCE_HIGH, NotificationCompat.PRIORITY_HIGH)
   }
 
-  /** 建一条渠道（幂等：已存在就直接返回）。 */
+  /**
+   * 建一条渠道（幂等）。Android 不允许原地改已建渠道的重要度：老版本 done 是
+   * DEFAULT，升级后 importance 改了也不生效。这里对比已有渠道，重要度不符就
+   * 删掉重建，否则老用户装完新版还是不弹横幅。
+   */
   private fun createNotifyChannel(channel: NotifyChannel) {
     if (Build.VERSION.SDK_INT < 26) return
     val mgr = getSystemService(NotificationManager::class.java) ?: return
-    if (mgr.getNotificationChannel(channel.id) != null) return
+    val existing = mgr.getNotificationChannel(channel.id)
+    if (existing != null && existing.importance != channel.importance) {
+      mgr.deleteNotificationChannel(channel.id)
+    } else if (existing != null) return
     val c = NotificationChannel(channel.id, channel.name, channel.importance)
     c.description = channel.desc
     mgr.createNotificationChannel(c)
