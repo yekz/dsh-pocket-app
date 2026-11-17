@@ -61,6 +61,10 @@ class NativeShell(
 
   /** 最近一次线路状态与快照，供各层重画。 */
   var statuses: List<LineStatus> = emptyList()
+
+  /** 开着的诊断面板，以及它显示的那台机器。状态推送来了只回填这一张。 */
+  private var heartbeat: HeartbeatPanel? = null
+  private var heartbeatId: String = ""
     private set
   var snapshot: SessionSnapshot = SessionSnapshot()
     private set
@@ -329,10 +333,7 @@ class NativeShell(
       }
       val parsed = SessionParser.parseStatus(raw)
       if (parsed.isEmpty()) return@whenComplete
-      activity.runOnUiThread {
-        statuses = parsed
-        renderTopBar()
-      }
+      activity.runOnUiThread { applyStatuses(parsed) }
     }
   }
 
@@ -342,6 +343,36 @@ class NativeShell(
    * [done] 在 UI 线程回调，且**无论成功失败都会调**：抽屉里那颗刷新图标靠它停下来，
    * 漏调一次就是图标永远在转，比没有反馈更糟。
    */
+  /**
+   * 线路状态到齐后统一落地。
+   *
+   * 三处都得跟着动：顶栏读数、抽屉里的心跳条、开着的诊断面板。分散在两处推送回调里各写一遍，
+   * 加一处就漏一处——之前顶栏与抽屉的读数就是这样短暂对不上的。
+   */
+  private fun applyStatuses(parsed: List<LineStatus>) {
+    statuses = parsed
+    renderTopBar()
+    drawer?.refreshLines()
+    val panel = heartbeat
+    if (panel != null && panel.isShowing) {
+      parsed.firstOrNull { it.id == heartbeatId }?.let(panel::refresh)
+    }
+  }
+
+  /**
+   * 打开某台机器的诊断面板。
+   *
+   * 同一时刻只留一个：连点两下不该叠出两层卡片，第二层还会盖住第一层的关闭按钮。
+   */
+  fun showHeartbeat(serverId: String, name: String, platform: String, line: LineStatus) {
+    heartbeat?.takeIf { it.isShowing }?.dismiss()
+    heartbeatId = serverId
+    heartbeat = HeartbeatPanel(activity, this, serverId, name, platform).also {
+      it.refresh(line)
+      it.show()
+    }
+  }
+
   fun refreshSessions(done: (() -> Unit)? = null) {
     val startedAt = System.currentTimeMillis()
     NativeShellBridge.submit("shell.sessions").whenComplete { raw, err ->
@@ -1663,10 +1694,7 @@ class NativeShell(
     when (kind) {
       NativeShellSink.KIND_STATUS -> {
         val parsed = SessionParser.parseStatus(payloadJson)
-        if (parsed.isNotEmpty()) {
-          statuses = parsed
-          renderTopBar()
-        }
+        if (parsed.isNotEmpty()) applyStatuses(parsed)
       }
       NativeShellSink.KIND_SESSIONS -> {
         snapshot = SessionParser.parseSessions(payloadJson)
