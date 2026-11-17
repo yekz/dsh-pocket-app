@@ -72,6 +72,16 @@ if (!gradle.includes('signingConfig = signingConfigs.getByName("release")')) {
   );
 }
 
+// 只打包 arm64-v8a：真机全是 arm64，x86_64 的 .so 是 cargo 交叉编译带进来的，
+// 用户用不到还白占一半体积。用 abiFilters 从源头挡掉，别靠手工删 gen 目录
+// （preandroid 重铺会把它带回来）。
+if (!gradle.includes('abiFilters')) {
+  gradle = gradle.replace(
+    '    defaultConfig {',
+    '    defaultConfig {\n        ndk {\n            // 真机全是 arm64；x86_64 用不到，白占体积\n            abiFilters += listOf("arm64-v8a")\n        }',
+  );
+}
+
 if (gradle !== original) {
   writeFileSync(gradlePath, gradle);
   console.log('[patch-android] build.gradle.kts 已补上 release 签名与明文 http 放行');
