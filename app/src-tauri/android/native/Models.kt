@@ -84,6 +84,8 @@ data class SessionRow(
   val promptAt: Long = 0L,
   /** 非空表示 Agent 卡在等人回答上，内容是这个问题的正文。 */
   val waiting: String = "",
+  /** waiting 的类型：ask / plan / approval；空串表示老插件没给（按 ask 处理）。 */
+  val waitKind: String = "",
   /** 非空表示上一轮异常终止，内容是失败摘要。抽屉据此画红叉，点开就降回空闲。 */
   val error: String = "",
   val model: ModelTag = ModelTag(),
@@ -329,6 +331,7 @@ object SessionParser {
           updatedAt = Json.long(o, "updatedAt"),
           promptAt = Json.long(o, "promptAt"),
           waiting = Json.str(o, "waiting"),
+          waitKind = Json.str(o, "waitKind"),
           error = Json.str(o, "error"),
           model = ModelTag(model = Json.str(m, "model"), brand = Json.str(m, "brand")),
           agents = ag?.let {

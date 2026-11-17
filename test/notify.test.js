@@ -569,3 +569,26 @@ test('listSignals：turn/end completed 清掉 waiting，不误留问号', () => 
   hub.onSessionEvent(session(), { type: 'turn/end', data: { turn: 1, reason: { kind: 'completed' } } });
   assert.equal(hub.listSignals()[SID].waiting, '', '完成时要清掉残留问号');
 });
+
+test('listSignals：每条信号带 kind，跨机器通知才分得清该走哪个渠道', () => {
+  const hub = createNotifyHub({ sendNative: () => {} });
+  hub.onSessionEvent(session(), {
+    type: 'tool/call',
+    data: { turn: 1, step: 1, callId: 'a9', name: 'ask_user_question', arguments: JSON.stringify({ questions: [{ question: '继续吗？' }] }) },
+  });
+  assert.equal(hub.listSignals()[SID].kind, 'ask', '普通提问按 ask 渠道');
+  hub.onSessionEvent(session(), { type: 'tool/result', data: { callId: 'a9' } });
+  assert.equal(hub.listSignals()[SID].kind, '', '问题答完后类型要一起清掉，别留在下一条事件上');
+
+  hub.onSessionEvent(session(), {
+    type: 'tool/call',
+    data: { turn: 2, step: 1, callId: 'p9', name: 'exit_plan_mode', arguments: JSON.stringify({ plan: '# 计划' }) },
+  });
+  assert.equal(hub.listSignals()[SID].kind, 'plan', '计划评审按 plan 渠道');
+  hub.onSessionEvent(session(), { type: 'tool/result', data: { callId: 'p9' } });
+
+  hub.onSessionEvent(session(), { type: 'approval/asked', data: { id: 'ap9', toolName: 'bash' } });
+  assert.equal(hub.listSignals()[SID].kind, 'approval', '审批按 approval 渠道');
+  hub.onSessionEvent(session(), { type: 'approval/decided', data: { id: 'ap9', outcome: 'allowed' } });
+  assert.equal(hub.listSignals()[SID].kind, '', '审批结束后类型清空');
+});

@@ -376,3 +376,35 @@ test('buildIndex：没有 signals 时 error 回落空串，waiting 仍读投影�
   assert.equal(row.waiting, '投影里的提问？', '没事件流信号时仍读投影，老功能不退化');
   assert.equal(row.error, '', '没有 signals 时失败字段也要有，原生判据统一');
 });
+
+test('buildIndex：signals 的 kind 透成 waitKind，壳按它选通知渠道', () => {
+  const index = buildIndex({
+    now: NOW,
+    summaries: [session('s1'), session('s2')],
+    workspaces: [],
+    archivedIds: [],
+    pinnedIds: [],
+    signals: {
+      // 计划评审与审批各自有独立渠道，壳不能一律按「等你回答」发
+      s1: { waiting: '计划评审', kind: 'plan', error: '' },
+      s2: { waiting: '有工具要你批准', kind: 'approval', error: '' },
+    },
+  });
+  const rows = index.workspaces[0].sessions;
+  assert.equal(rows.find((r) => r.id === 's1').waitKind, 'plan', '计划评审带出 plan');
+  assert.equal(rows.find((r) => r.id === 's2').waitKind, 'approval', '审批带出 approval');
+});
+
+test('buildIndex：没有 signals 或 kind 缺失时 waitKind 是空串', () => {
+  const index = buildIndex({
+    now: NOW,
+    summaries: [session('s1'), session('s2')],
+    workspaces: [],
+    archivedIds: [],
+    pinnedIds: [],
+    signals: { s1: { waiting: '老插件只有 waiting' } },
+  });
+  const rows = index.workspaces[0].sessions;
+  assert.equal(rows.find((r) => r.id === 's1').waitKind, '', 'kind 缺失时留空，壳回落到 ask');
+  assert.equal(rows.find((r) => r.id === 's2').waitKind, '', '没有信号也是空串');
+});

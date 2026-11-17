@@ -426,6 +426,8 @@ class MainActivity : TauriActivity() {
    */
   override fun onResume() {
     super.onResume()
+    // 前台标记：前台由对话框提醒，后台才发系统通知（见 NativeShell.maybeAlert）。
+    shell?.setForeground(true)
     if (webView == null) window.decorView.post { findWebView(window.decorView)?.let { bindWebView(it) } }
     // 边距按当前系统栏重算一遍：转屏、进出全屏之后 insets 会变。
     window.decorView.post { applyBarsPaddingNow() }
@@ -440,6 +442,7 @@ class MainActivity : TauriActivity() {
   override fun onPause() {
     super.onPause()
     webView?.resumeTimers()
+    shell?.setForeground(false)
   }
 
   /**

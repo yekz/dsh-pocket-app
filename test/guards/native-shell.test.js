@@ -305,3 +305,36 @@ test('会话失败信号：error 进 ERROR 态，点过后降回 IDLE', () => {
   );
   assert.ok(shell.includes('fun markActioned('), '要有记「点过」的入口');
 });
+
+test('跨机器通知：后台时按事件类型发系统通知，前台仍走对话框', () => {
+  const files = nativeFiles();
+  assert.ok(files.includes('NoticePost.kt'), '壳自己发通知的入口要单独成文件（渠道与偏好都在这儿）');
+  const notice = read(`${NATIVE_DIR}/NoticePost.kt`);
+  // 渠道 id 只从 MainActivity 的常量取，通知偏好走 App 级开关：两处都是 SSOT，不能抄字符串。
+  assert.ok(notice.includes('object NoticePost'), '要有一个可复用的投递入口');
+  assert.ok(notice.includes('NotifyPrefs.shouldPost'), '投递前先过 App 级开关');
+  assert.ok(notice.includes('areNotificationsEnabled'), '系统里整体关掉通知时不要硬弹');
+  assert.ok(notice.includes('MainActivity.CHANNEL_ASK'), '渠道 id 从 MainActivity 的常量取');
+
+  const shell = read(`${NATIVE_DIR}/NativeShell.kt`);
+  assert.ok(shell.includes('fun setForeground('), '壳要知道自己在不在前台');
+  assert.ok(/SessionState\.ERROR\s*->\s*"error:/.test(shell), '失败也要发一次通知，别只在抽屉里画红叉');
+  assert.ok(/fun noticeKindOf\(/.test(shell), 'ASK 要按 waitKind 分流到 ask/plan/approval 三个渠道');
+  assert.ok(/NoticePost\.post\(/.test(shell), 'maybeAlert 命中后要真发系统通知');
+  assert.ok(
+    /!foreground[\s\S]{0,400}NoticePost\.post\(/.test(shell),
+    '只有 App 在后台才发系统通知：前台已经弹了对话框，再响一次是重复提醒',
+  );
+  assert.ok(
+    /server\.id != currentServerId[\s\S]{0,300}NoticePost\.post\(/.test(shell),
+    '正在看的那台交给页面自己的轮询，壳不要发第二条',
+  );
+
+  const models = read(`${NATIVE_DIR}/Models.kt`);
+  assert.ok(models.includes('val waitKind: String'), 'SessionRow 要带 waiting 的类型');
+  assert.ok(models.includes('waitKind = Json.str(o, "waitKind")'), '解析快照时读出 waitKind');
+
+  const activity = read('tools/patch-android-gradle.mjs');
+  assert.ok(/onResume\(\)[\s\S]{0,400}setForeground\(true\)/.test(activity), 'onResume 置前台');
+  assert.ok(/onPause\(\)[\s\S]{0,300}setForeground\(false\)/.test(activity), 'onPause 置后台');
+});

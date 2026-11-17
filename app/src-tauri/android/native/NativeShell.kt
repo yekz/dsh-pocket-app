@@ -360,6 +360,7 @@ class NativeShell(
         // 第一次见到的会话按当前时间当作「已看过」：不这么做，冷启动那几十条
         // 历史会话会全部变成蓝色待查看，一眼看过去全在闪。
         seedSeen(parsed)
+        trackEngaged(parsed)
         // 冷启动第一份快照只铺底不弹窗（见 primeAlerts），之后的快照才抓变化。
         if (!alertsPrimed) primeAlerts(parsed) else maybeAlert(parsed)
         if (drawerOpen) drawer?.render(snapshot)
@@ -449,18 +450,45 @@ class NativeShell(
    */
   private val actionedAt = HashMap<String, Long>()
 
-  /** 这条会话的终态是不是已经点过一次（点过就该从「进行中」移出了）。 */
-  fun wasActioned(sessionId: String, stamp: Long): Boolean {
-    val seen = actionedAt[sessionId] ?: return false
-    // updatedAt 变了就是新一轮、算没点过：旧的那次点击只对那一轮的终态作数。
-    return stamp > 0L && stamp <= seen
+  /**
+   * 本轮 App 运行期间「见过它非空闲」的会话。
+   *
+   * 「进行中」区留的是「我看着它跑完、还没点开」，前提是本轮真的跑过它。冷启动时
+   * 抽屉里几十条历史会话逐条都是终态，只按「没点过」判的话会一次性全涌进进行中
+   * （0.3.119 真机就这么炸的）。所以只有这里登记过的会话，跑完才有资格留一次。
+   */
+  private val engaged = HashSet<String>()
+
+  /** 这条会话本轮跑过没有（跑过才谈得上「跑完还没点」）。 */
+  fun wasEngaged(sessionId: String): Boolean = engaged.contains(sessionId)
+
+  /** 每份新快照登记一次：算出非空闲就算本轮跑过，登记一次就够。 */
+  private fun trackEngaged(next: SessionSnapshot) {
+    for (server in next.servers) {
+      for (ws in server.workspaces) {
+        for (session in ws.sessions) {
+          if (session.id.isNotEmpty() && stateOf(session) != SessionState.IDLE) engaged.add(session.id)
+        }
+      }
+    }
   }
 
-  /** 记下「这条点过了」：从抽屉点开它时调用。 */
+  /** 这条会话的终态是不是已经点过一次（点过就该从「进行中」移出了）。
+   *
+   * 没有记录 = 没点过。有记录时按 updatedAt 比：新一轮的 updatedAt 更大，旧的那次
+   * 点击就作废、重新算没点过。`updatedAt` 取不到（0）时按 0 比——0 不大于记录，
+   * 于是「点过」成立；旧写法要求 `stamp > 0L`，这类会话点多少次都出不去。
+   */
+  fun wasActioned(sessionId: String, stamp: Long): Boolean {
+    val seen = actionedAt[sessionId] ?: return false
+    return stamp <= seen
+  }
+
+  /** 记下「这条点过了」：从抽屉点开它时调用。只留更大的 stamp，别让旧轮次把新轮次盖掉。 */
   fun markActioned(sessionId: String, stamp: Long) {
-    if (sessionId.isEmpty() || stamp <= 0L) return
-    val old = actionedAt[sessionId] ?: 0L
-    if (stamp > old) actionedAt[sessionId] = stamp
+    if (sessionId.isEmpty()) return
+    val old = actionedAt[sessionId]
+    if (old == null || stamp > old) actionedAt[sessionId] = stamp
   }
 
   /**
@@ -498,6 +526,20 @@ class NativeShell(
   private var alertsPrimed = false
 
   /**
+   * App 是否在前台。
+   *
+   * 前台时新的待办已经用 [SessionNoticeDialog] 挡在屏幕上了，再发一条系统通知
+   * 是同一件事响两次；后台或锁屏时没人看着界面，只有系统通知能叫人回来。
+   * 由 MainActivity 的 onResume / onPause 更新。
+   */
+  private var foreground = true
+
+  /** MainActivity 的生命周期回调入口。 */
+  fun setForeground(on: Boolean) {
+    foreground = on
+  }
+
+  /**
    * 把「现在就有待答/待查看」的会话记成「已提醒过」，不弹窗。
    *
    * 只铺一遍底，之后靠 [maybeAlert] 抓变化。不这么做的话，冷启动第一次快照里
@@ -519,7 +561,35 @@ class NativeShell(
   private fun alertSignature(session: SessionRow): String? = when (stateOf(session)) {
     SessionState.ASK -> "ask:${session.waiting}"
     SessionState.REVIEW -> "review:${session.updatedAt}"
+    // 跑挂了也得叫一声：只在抽屉里画个红叉，人得自己想起来去翻。
+    SessionState.ERROR -> "error:${session.updatedAt}"
     else -> null
+  }
+
+  /**
+   * 这次提醒该走哪个通知渠道。
+   *
+   * 卡在等人回答时类型来自插件（审批 / 计划评审 / 普通提问各占一个渠道），
+   * 老插件不报 waitKind，一律按 ask 处理——那是最需要立刻看的一类。
+   */
+  private fun noticeKindOf(session: SessionRow): String = when (stateOf(session)) {
+    SessionState.ASK -> session.waitKind.ifEmpty { "ask" }
+    SessionState.REVIEW -> "done"
+    SessionState.ERROR -> "error"
+    else -> "done"
+  }
+
+  /** 通知的标题与正文：机器名进标题，会话标题进正文，锁屏上一眼分得清是哪台在叫。 */
+  private fun noticeText(server: ServerSessions, session: SessionRow, kind: String): Pair<String, String> {
+    val host = server.name.ifEmpty { "DSH Pocket" }
+    val title = session.title.ifEmpty { "未命名会话" }
+    return when (kind) {
+      "ask" -> "$host · 等你回答" to "$title：${session.waiting}"
+      "plan" -> "$host · 计划评审" to "$title：${session.waiting}"
+      "approval" -> "$host · 待审批" to "$title：${session.waiting}"
+      "error" -> "$host · 任务失败" to "$title：${session.error}"
+      else -> "$host · 任务完成" to "$title：跑完了，点开看结果"
+    }
   }
 
   /**
@@ -543,6 +613,14 @@ class NativeShell(
           announced[session.id] = sig
           alertShowing = true
           val asking = stateOf(session) == SessionState.ASK
+          // 后台只有系统通知能叫人，前台已经有对话框，不重复响。
+          // 正在看的那台也不发：页面自己那条轮询通道（MainActivity.NotifyBridge）
+          // 已经为它发过了，壳再发一次就是同一件事两条通知。
+          if (!foreground && server.id != currentServerId) {
+            val kind = noticeKindOf(session)
+            val text = noticeText(server, session, kind)
+            NoticePost.post(activity, kind, text.first, text.second)
+          }
           SessionNoticeDialog(activity, this, server.id, session, asking) { alertShowing = false }.show()
           return
         }
@@ -1564,6 +1642,7 @@ class NativeShell(
         snapshot = SessionParser.parseSessions(payloadJson)
         // 先补「已看过」的基准，再判要不要提醒：顺序反了会把刚记录的已读当成新事件。
         seedSeen(snapshot)
+        trackEngaged(snapshot)
         maybeAlert(snapshot)
         if (drawerOpen) drawer?.render(snapshot)
         settings?.render()

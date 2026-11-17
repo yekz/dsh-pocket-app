@@ -381,10 +381,14 @@ class DrawerView(activity: Activity, private val shell: NativeShell) : FrameLayo
       server.workspaces.forEach { ws ->
         ws.sessions.forEach { s ->
           // 「进行中」这一列收的不是「正在跑」，而是「还没轮到你处理」：
-          // 跑着的、跑完没看过的、卡在等你回答的、上一轮失败的，都该浮到这里来。
-          // 终态（完成/失败）的会话只要还没点过一次，就一直留在这里——点过那一下
-          // 才算处理完、才移出。这样一条跑完就掉出抽屉的任务不会被漏看。
-          if (!s.blank && (shell.stateOf(s) != SessionState.IDLE || !shell.wasActioned(s.id, s.updatedAt))) {
+          // 跑着的、卡在等你回答的、上一轮失败的，都该浮到这里来。
+          // 终态（完成/失败）要留到点过一次才移出，但前提是本轮真的跑过它——
+          // 冷启动那一屏历史会话逐条都是终态，不设这道闸就全涌进来把列表挤掉。
+          if (!s.blank && (
+              shell.stateOf(s) != SessionState.IDLE ||
+                (shell.wasEngaged(s.id) && !shell.wasActioned(s.id, s.updatedAt))
+              )
+          ) {
             listed.add(Triple(server.id, server.platform, s))
           }
         }
