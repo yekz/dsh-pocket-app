@@ -1104,8 +1104,9 @@ class NativeShell(
    * `__pocketNativeViewport` 给页面里的 `syncLand` 看：它原本在 resize/orientationchange
    * 时把 meta 抢回 `width=1280` —— 视口一变必然触发 resize，一旦被抢回，Android WebView
    * 不重新应用那个动态 initial-scale，页面又按 1280 CSS 全宽排版，抽屉与正文之间就露出
-   * 一条白带（用户真机 0.3.114 报告）。`data-pocket-native` 给页面 CSS 看：横屏那条
-   * `width:calc(100vw - var(--bar-rail))` 的双扣规则要豁免，原生壳的 100vw 已是可用宽度。
+   * 一条白带（用户真机 0.3.114 报告）。`data-pocket-native` 是「原生壳接管」标记，
+   * 横竖屏都打：横屏豁免页面那条 `width:calc(100vw - var(--bar-rail))` 的双扣规则，
+   * 两种方向都让页面立面不再给抽屉垫内边距（原生抽屉是覆盖层，垫出来就是白条）。
    *
    * 不调页面里的 `__pocketSyncLand`：它是注入脚本闭包里的函数，注入没跑到这份文档时
    * 根本不存在，等它等于永远等不到 —— 这正是之前横屏时好时坏的原因。
@@ -1138,7 +1139,7 @@ class NativeShell(
         var m = document.querySelector('meta[name="viewport"]');
         if (m) m.setAttribute('content', want);
         document.documentElement.removeAttribute('data-pocket-land');
-        document.documentElement.removeAttribute('data-pocket-native');
+        document.documentElement.setAttribute('data-pocket-native', '1');
         if (window.scrollX) window.scrollTo(0, window.scrollY);
       })();
     """.trimIndent()

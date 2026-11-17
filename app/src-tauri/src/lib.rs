@@ -5087,6 +5087,10 @@ const NATIVE_SHELL_LOCAL_JS: &str = "document.documentElement.classList.add('nat
 const NATIVE_SHELL_CSS: &str = r#"
 #__pocket_top,#__pocket_bar,#__pocket_live,#__pocket_drawer,#__pocket_mask{display:none!important}
 html.pd-open body > *{transform:none!important}
+/* 原生抽屉是覆盖层，另画在 WebView 之外：页面骨架一旦按 pd-dock 垫出 --pd-w，
+   那一条内边距就是纯空白（抽屉本体已 display:none）。真机横屏左侧 320px 白条即此。
+   原生壳开关抽屉只调 __pocketDrawer.sync()，不摘 pd-dock 类，所以这里必须归零。 */
+html.pd-dock [data-mobile-nav="frame"],html.pd-dock *:has(> [data-shell-overlay]){padding-left:0!important}
 "#;
 
 #[cfg(not(mobile))]
@@ -5719,11 +5723,18 @@ const REMOTE_FACADE_JS: &str = r#"
     return document.documentElement.getAttribute('data-pocket-land') === '1';
   }
 
+  /** 原生壳接管了这个页面：抽屉、位移、视口全由原生层负责，页面这套只留 DOM。 */
+  function nativeShell() {
+    return document.documentElement.getAttribute('data-pocket-native') === '1';
+  }
+
   function openDrawer() {
     // 两个抽屉互斥：右侧栏开着时拉开左侧，右侧必须先收，否则两层面板叠在一起。
     if (rOpen) closeRight();
     isOpen = true;
-    docked = isLand();
+    // 停靠（正文收窄让位）只属于网页版：原生壳自己画覆盖式抽屉，页面再垫一条
+    // 内边距就是白条，且壳关抽屉时不摘类，空白会一直留着。
+    docked = isLand() && !nativeShell();
     drawer.classList.add('open');
     drawer.setAttribute('aria-hidden', 'false');
     if (docked) {
@@ -6118,7 +6129,16 @@ const REMOTE_FACADE_JS: &str = r#"
     close: closeDrawer,
     // 原生自己开关时（底栏 ☰、左缘接管条、返回键、App 级手势）回调这个：
     // 不同步的话页面还当它关着，下一手会去拉另一块板。
-    sync: function (open) { isOpen = !!open; shownLeft = isOpen ? panelWidth() : 0; },
+    sync: function (open) {
+      isOpen = !!open;
+      shownLeft = isOpen ? panelWidth() : 0;
+      // 原生壳是唯一的开关入口，它不会走 openDrawer/closeDrawer：上一次竖屏
+      // 推送或横屏停靠留下的类要在这里摘掉，否则页面一直少一块宽度。
+      if (nativeShell()) {
+        document.documentElement.classList.remove('pd-dock');
+        document.documentElement.classList.remove('pd-open');
+      }
+    },
     state: function () { return { open: isOpen, edge: EDGE_PX, ratio: PANEL_SETTLE_RATIO, touched: !!drag }; }
   };
 
