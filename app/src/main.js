@@ -368,11 +368,11 @@ function updateCard(cache, s) {
   cache.pillSlot.replaceChildren(headPill(s, st));
 
   // 线路行：两条地址固定，文本按状态更新
-  // 三条线路按统一称呼：内网 / 中转 / 直连（Tailcat 点对点）。
+  // 三条线路按统一称呼（m01912）：内网 / 中转 / Tailcat。
   const wanted = [];
   if (s.lanUrl) wanted.push({ label: '内网', url: s.lanUrl, ms: st?.lanMs, ok: st?.lanOk, note: st?.lanNote });
-  if (s.tailcatUrl) wanted.push({ label: '直连', url: s.tailcatUrl.slice(0, 24) + '…', ms: st?.tailcatMs, ok: st?.tailcatOk, note: st?.tailcatNote });
   if (s.wanUrl) wanted.push({ label: '中转', url: s.wanUrl, ms: st?.wanMs, ok: st?.wanOk, note: st?.wanNote });
+  if (s.tailcatUrl) wanted.push({ label: 'Tailcat', url: s.tailcatUrl.slice(0, 24) + '…', ms: st?.tailcatMs, ok: st?.tailcatOk, note: st?.tailcatNote });
   // 线路区整块按需重建：不通行会多出一条原因行，行数随状态变，
   // 用「按索引改文本」要维护两套结构，得不偿失。一次状态刷新只建几个小节点。
   const rows = wanted.flatMap((r) => lineRow(r.label, r.url, r.ms, r.ok, r.note, busy));
@@ -1183,7 +1183,7 @@ $('#form').addEventListener('submit', async (e) => {
     wanPin: f.elements.wanPin.value.trim(),
     tailcatUrl: f.elements.tailcatUrl.value.trim(),
   };
-  if (!data.lanUrl && !data.wanUrl && !data.tailcatUrl) { e.preventDefault(); alert('内网、中转、直连至少填一个'); return; }
+  if (!data.lanUrl && !data.wanUrl && !data.tailcatUrl) { e.preventDefault(); alert('内网、中转、Tailcat 至少填一个'); return; }
   await saveAndProbe(data);
 });
 

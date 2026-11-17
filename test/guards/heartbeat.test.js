@@ -67,9 +67,12 @@ test('状态落地只有一处：顶栏、心跳条、面板一起回填', () =>
 
 test('面板只画采集得到的项，不编诊断结论', () => {
   const panel = read(`${NATIVE_DIR}/HeartbeatPanel.kt`);
-  for (const invented of ['Tailcat', '列表推送', '服务器中转', 'IPv6 直连']) {
+  // Tailcat 现在真的采集了（tailcatOk/tailcatMs/tailcatNote 随状态下发），
+  // 所以当正常行画；其余没采集的不许编。
+  for (const invented of ['列表推送', '服务器中转', 'IPv6 直连']) {
     assert.ok(!panel.includes(`row("${invented}`), `「${invented}」本壳没有采集，不许画成正常`);
   }
+  assert.match(panel, /row\(\s*"完整请求 · Tailcat"/, 'Tailcat 线路已采集，要画成正常行');
   assert.ok(panel.includes('shell.bootstrap.version'), '插件版本读真实版本');
   assert.ok(panel.includes('Beat.PANEL_WINDOW_MS'), '折线窗口与别处共用同一个常量');
   assert.ok(panel.includes('takeLast(Beat.PANEL_CELLS)'), '面板取最近 N 格，不把 60 格全画');

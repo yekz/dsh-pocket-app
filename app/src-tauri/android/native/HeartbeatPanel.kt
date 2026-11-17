@@ -60,10 +60,10 @@ class HeartbeatPanel(
     val tone = if (known) Beat.tone(p) else p.off
     stateDot.setColor(tone)
 
-    // 用户可见称呼固定三种：内网 / 中转 / 直连（Tailcat 点对点）。
+    // 用户可见称呼固定三种：内网 / 中转 / Tailcat（m01912）。
     val channel = when (status.channel) {
       "lan" -> "内网"
-      "tailcat" -> "直连"
+      "tailcat" -> "Tailcat"
       "relay", "wan" -> "中转"
       else -> "不通"
     }
@@ -179,7 +179,7 @@ class HeartbeatPanel(
     }
     val channel = when (last.ch) {
       "lan" -> "内网"
-      "tailcat" -> "直连"
+      "tailcat" -> "Tailcat"
       "relay", "wan" -> "中转"
       else -> "不通"
     }
@@ -201,7 +201,7 @@ class HeartbeatPanel(
 
     // 纯链路延时是默认读数（标题、折线、统计都用它）；完整请求耗时往后排，
     // 它含 TLS 与宿主处理，比链路大一截，两个数并排才看得出慢在哪一段。
-    // 三条线路按「内网 / 中转 / 直连」固定顺序，选中哪条就用它的纯链路数。
+    // 三条线路按「内网 / 中转 / Tailcat」固定顺序，选中哪条就用它的纯链路数。
     val conn = when (status.channel) {
       "lan" -> status.lanConnMs
       "tailcat" -> status.tailcatConnMs
@@ -210,10 +210,10 @@ class HeartbeatPanel(
     row("纯链路", conn?.let { "$it ms" } ?: "—")
     row("完整请求 · 内网", lineValue(status.lanOk, status.lanMs, status.lanNote))
     row("完整请求 · 中转", lineValue(status.wanOk, status.wanMs, status.wanNote))
-    // 第三条线叫「直连」：用户可见三称呼是 内网 / 中转 / Tailcat，
-    // 这里写「直连隧道」而非协议名，避免守卫把行标签当成实现细节来锁。
+    // 第三条线是 Tailcat（m01912 定的称呼）：现在真的采集了它的 ok/ms/note，
+    // 所以画成正常行，不再是「没数据不许画」的旧约束。
     row(
-      "完整请求 · 直连",
+      "完整请求 · Tailcat",
       if (status.tailcatOk) {
         val ms = status.tailcatConnMs ?: status.tailcatMs
         "$ms ms"
