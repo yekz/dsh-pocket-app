@@ -1222,6 +1222,9 @@ const SESSIONS_SUB_IDLE_SECS: u64 = 5;
 
 /// 单台机器拉快照的超时（毫秒）。内网抖一下不该让抽屉等三秒。
 const SESSIONS_TIMEOUT_MS: u64 = 2500;
+/// enroll POST 的超时（毫秒）。服务端要推助手重载节点再等它产出隧道地址，
+/// 预算与 tailcat-session 的 ENROLL_TIMEOUT_MS（6 秒）对齐，不能沿用 2500ms 的快照超时。
+const ENROLL_HTTP_TIMEOUT_MS: u64 = 8_000;
 /// 会话接口回了「要密码/被锁」之后，这台电脑多久不再自动去试。
 ///
 /// 必须比代理的限速窗口（60 秒滑动窗口）长，否则冷却一结束就又被自己锁回去。
@@ -4634,7 +4637,7 @@ fn enroll_tailcat(app: &AppHandle, shared: &Shared) {
                 "method": "tailcat.enroll",
                 "payload": { "nodekey": nodekey },
             });
-            let res = match app_tagged(build_probe_agent(SESSIONS_TIMEOUT_MS).post(&url))
+            let res = match app_tagged(build_probe_agent(ENROLL_HTTP_TIMEOUT_MS).post(&url))
                 .set("content-type", "application/json")
                 .send_string(&body.to_string())
             {
@@ -4643,7 +4646,7 @@ fn enroll_tailcat(app: &AppHandle, shared: &Shared) {
                     notes.push(format!(
                         "{}[{channel}]: POST失败 {}",
                         server.name,
-                        why_failed(&e, SESSIONS_TIMEOUT_MS)
+                        why_failed(&e, ENROLL_HTTP_TIMEOUT_MS)
                     ));
                     continue;
                 }
