@@ -34,6 +34,11 @@ class NativeShell(
   /** 所有原生层的容器。加进 decorView 后就在 WebView 之上。 */
   private val mainHandler = android.os.Handler(android.os.Looper.getMainLooper())
 
+  init {
+    // 私钥要落 SharedPreferences，先把 context 交给 TailcatBridge。
+    TailcatBridge.init(activity)
+  }
+
   private val host = FrameLayout(activity)
 
   private val scrim = View(activity)
@@ -109,6 +114,18 @@ class NativeShell(
       .put("path", Json.str(state, "path", "idle"))
       .put("error", Json.str(state, "error"))
     NativeShellBridge.submit("shell.tailcatStatus", body.toString())
+      .whenComplete { raw, _ -> if (bridgeNotReady(raw)) scheduleBridgeRetry() }
+  }
+
+  /**
+   * 把本机稳定的 tailcat nodekey 报给 Rust。Rust 在探测到内网/公网通后，
+   * 用这个 key 经已认证 RPC 向电脑注册白名单，拿回 tc 地址并完成全自动建隧道。
+   * 私钥在 TailcatBridge 里持久化，nodekey 跨重连稳定，只需上报一次。
+   */
+  fun syncTailcatIdentity() {
+    val key = TailcatBridge.nodekey()
+    val body = JSONObject().put("nodekey", key)
+    NativeShellBridge.submit("shell.tailcatIdentity", body.toString())
       .whenComplete { raw, _ -> if (bridgeNotReady(raw)) scheduleBridgeRetry() }
   }
 
@@ -337,6 +354,8 @@ class NativeShell(
       // 就在这里建一条隧道并把状态报给 Rust，让它把直连当第三条线路探。
       // 没配的电脑不会动，避免每次冷启动都白连一遍。
       ensureTailcatFromBootstrap(parsed.servers)
+      // 全自动配对：先上报本机 nodekey，Rust 探测到内网/公网通后据此注册白名单。
+      syncTailcatIdentity()
     }
     refreshStatus()
   }
@@ -1854,6 +1873,10 @@ class NativeShell(
       NativeShellSink.KIND_VIEW -> {
         val view = try { org.json.JSONObject(payloadJson).optString("view") } catch (e: Throwable) { "" }
         if (view == "settings") openSettings()
+      }
+      NativeShellSink.KIND_TAILCAT_ENROLLED -> {
+        // tc 地址已由 Rust 写回地址簿：重拉一次，ensureTailcatFromBootstrap 据此自动建隧道。
+        refreshBootstrap(true)
       }
     }
   }

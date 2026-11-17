@@ -29,9 +29,11 @@ export const POCKET_ENDPOINTS = Object.freeze({
   // 两个端点与 status 同源、共用 RPC 鉴权栅栏；只有显式请求才下发敏感值。
   revealPin: 'pin.reveal',
   addQr: 'pocket.addQr',
-  // 直连隧道（tailcat）：开关、开配对窗口、吊销白名单。
-  // 身份串与手机公钥永不经 RPC 回显——status 里只有布尔与计数。
+  // 直连隧道（tailcat）：开关 + 全自动注册。
+  // 手机经已认证的 lan/wan 通道报 nodekey，电脑加白名单后回 tc 地址。
+  // 身份串与手机公钥永不经 status 回显——status 里只有布尔与计数。
   tailcatSetEnabled: 'tailcat.setEnabled',
+  tailcatEnroll: 'tailcat.enroll',
   tailcatPair: 'tailcat.pair',
   tailcatRevoke: 'tailcat.revoke',
 });

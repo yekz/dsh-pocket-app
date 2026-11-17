@@ -97,6 +97,9 @@ pub enum Method {
     /// 读或写视图模式。参数 `{"mode":"native"|"web"}`：带 mode 就是写，
     /// 不带就是读。返回值 `{"mode":"..."}` 是当前（写入后的）模式。
     ViewMode,
+    /// Kotlin 侧上报本机稳定的 tailcat nodekey。参数 `{"nodekey":"nodekey:<64hex>"}`。
+    /// 只写内存；后台探测据此向已连通的电脑注册白名单。
+    TailcatIdentity,
 }
 
 pub fn route(method: &str) -> Option<Method> {
@@ -116,6 +119,7 @@ pub fn route(method: &str) -> Option<Method> {
         "shell.setLanCapable" => Some(Method::SetLanCapable),
         "shell.tailcatStatus" => Some(Method::TailcatStatus),
         "shell.viewMode" => Some(Method::ViewMode),
+        "shell.tailcatIdentity" => Some(Method::TailcatIdentity),
         "shell.log" => Some(Method::Log),
         _ => None,
     }
@@ -475,6 +479,30 @@ fn dispatch_inner(method: &str, params: &str) -> String {
             let view = if mode == "native" { "chat" } else { "session" };
             let url = crate::app_link("", view);
             json!({ "mode": mode, "url": url }).to_string()
+        }
+        Method::TailcatIdentity => {
+            // 本机 nodekey 由 Kotlin 持久化后上报。只写内存，不探网，避免每次
+            // bootstrap 刷新都发一遍注册；探测循环会据此自动 enroll。
+            let key = field(params, "nodekey");
+            if !key.starts_with("nodekey:") {
+                crate::native_log::log(format!(
+                    "[tailcat] 上报的 nodekey 非法: {}",
+                    key.chars().take(40).collect::<String>()
+                ));
+                return json!({ "ok": false }).to_string();
+            }
+            {
+                let mut st = ctx.shared.lock().unwrap();
+                st.tailcat_nodekey = key.clone();
+            }
+            let preview: String = key.chars().take(20).collect();
+            crate::native_log::log(format!("[tailcat] 收到手机 nodekey: {preview}…"));
+            spawn_throttled(&STATUS_PROBE_AT, 1200, {
+                let app = ctx.app.clone();
+                let shared = ctx.shared.clone();
+                move || crate::probe_every_server(&app, &shared)
+            });
+            json!({ "ok": true, "nodekey": key }).to_string()
         }
     }
 }

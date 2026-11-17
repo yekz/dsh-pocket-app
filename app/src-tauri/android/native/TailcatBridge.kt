@@ -1,6 +1,7 @@
 package com.yekz.dshpocket.native
 
 import io.tailcat.ConnectionPath
+import io.tailcat.NodePrivateKey
 import io.tailcat.TailcatClient
 import org.json.JSONObject
 import java.net.InetAddress
@@ -33,8 +34,44 @@ object TailcatBridge {
   private var lastError: String = ""
   private val running = AtomicBoolean(false)
 
+  // 持久化的设备私钥：nodekey 由它算出，跨重连稳定。电脑端白名单按这个 key 认设备，
+  // 每次现生成会让白名单随重连失效，所以必须存住。
+  private var context: android.content.Context? = null
+  private var cachedPrivateKey: NodePrivateKey? = null
+
   private val pump = Executors.newCachedThreadPool { r ->
     Thread(r, "tailcat-pipe").apply { isDaemon = true }
+  }
+
+  /** 由 Activity 注入 context，用于读写持久化私钥。必须在 connect/nodekey 前调。 */
+  fun init(context: android.content.Context) {
+    this.context = context.applicationContext
+  }
+
+  private fun prefs() = context?.getSharedPreferences("dshpocket_tailcat", android.content.Context.MODE_PRIVATE)
+
+  /** 稳定的设备私钥：首次生成并落盘，之后复用同一份。失败时退回内存态（本次稳定）。 */
+  private fun nodePrivateKey(): NodePrivateKey = synchronized(lock) {
+    cachedPrivateKey?.let { return@synchronized it }
+    val saved = prefs()?.getString("privateKey", null)
+    val key = try {
+      if (!saved.isNullOrEmpty()) NodePrivateKey(unhex(saved)) else NodePrivateKey.generate()
+    } catch (_: Throwable) {
+      NodePrivateKey.generate()
+    }
+    prefs()?.edit()?.putString("privateKey", hex(key.rawValue))?.apply()
+    cachedPrivateKey = key
+    key
+  }
+
+  /** 上报给电脑白名单的设备标识，格式 nodekey:<64hex>。 */
+  fun nodekey(): String = nodePrivateKey().publicKey.toString()
+
+  private fun hex(bytes: ByteArray): String = bytes.joinToString("") { "%02x".format(it.toInt() and 0xff) }
+
+  private fun unhex(text: String): ByteArray {
+    require(text.length % 2 == 0 && text.length == 64) { "bad private key hex" }
+    return ByteArray(text.length / 2) { i -> text.substring(i * 2, i * 2 + 2).toInt(16).toByte() }
   }
 
   /** 现在走的路径：direct / relay / idle。面板与自动切换读它。 */
@@ -57,7 +94,11 @@ object TailcatBridge {
     closeLocked()
     address = want
     return try {
-      val c = TailcatClient.connect(want, io.tailcat.ClientConfiguration(connectTimeoutMillis = timeoutMs))
+      val cfg = io.tailcat.ClientConfiguration(
+        privateKey = nodePrivateKey(),
+        connectTimeoutMillis = timeoutMs,
+      )
+      val c = TailcatClient.connect(want, cfg)
       val ss = ServerSocket(0, 16, InetAddress.getByName("127.0.0.1"))
       localPort = ss.localPort
       server = ss
