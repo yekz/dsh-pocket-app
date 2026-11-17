@@ -683,6 +683,28 @@ class NativeShell(
     }
   }
 
+  /**
+   * 工作区加号：在某台机器的某工作区新建会话。走 Rust 的 `new_session_inner`，
+   * 和 openSession 同源——页面不在那台机器时先切过去，加载完补建，不丢点击。
+   */
+  fun newSession(serverId: String, workspaceId: String) {
+    if (serverId.isEmpty() || workspaceId.isEmpty()) return
+    val body = JSONObject()
+      .put("serverId", serverId)
+      .put("workspaceId", workspaceId)
+      .toString()
+    NativeShellBridge.submit("shell.newSession", body).whenComplete { raw, err ->
+      val text = raw ?: ""
+      val why = if (err != null) (err.message ?: "新建会话失败") else errorOf(text)
+      if (why != null) {
+        activity.runOnUiThread { flash(why) }
+        return@whenComplete
+      }
+      // 新建期间抽屉会被原生收起；成功后再铺一帧，让会话列表刷新出来。
+      activity.runOnUiThread { drawer?.render(snapshot); refreshLive() }
+    }
+  }
+
   /** 侧边栏（宿主的左侧会话列表）开关：点宿主那颗按钮，别自己画一套。 */
   fun toggleSidebar() {
     evalScript(SIDEBAR_JS)

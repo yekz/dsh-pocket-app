@@ -179,3 +179,30 @@ test('进行中行接子代理：徽标在前，树只列在跑的', () => {
     '计数文字用 lan，进度条格块仍用 DONE_COLOR',
   );
 });
+
+test('工作区抬头右侧挂新建会话加号，点击不误触折叠', () => {
+  const drawer = read(`${NATIVE_DIR}/DrawerView.kt`);
+  const glyphs = read(`${NATIVE_DIR}/Glyphs.kt`);
+  const shell = read(`${NATIVE_DIR}/NativeShell.kt`);
+  // 加号是自绘图标，和别的字形同一套 dp/配色口径。
+  assert.ok(glyphs.includes('class Plus('), 'Glyphs 要有加号控件');
+  // 工作区行的名字左侧占满、右侧再挂加号：weight=1 的名字要给按钮留位。
+  assert.ok(
+    drawer.includes('wsRow.addView(plus,'),
+    '工作区抬头要把加号 addView 进去，不画在名字外',
+  );
+  assert.ok(
+    drawer.indexOf('wsRow.addView(wsName,') < drawer.indexOf('wsRow.addView(plus,'),
+    '名字在左、加号在右的顺序不能反',
+  );
+  // 点加号只新建会话，不能顺着冒泡把工作区折叠/展开 toggle 掉。
+  assert.ok(
+    /plus\.setOnClickListener\s*\{/.test(drawer),
+    '加号要有自己的点击处理',
+  );
+  // 转发给壳：带上机器 id 与工作区 id，跨机器由壳决定先切后建。
+  assert.ok(
+    shell.includes('fun newSession(serverId: String, workspaceId: String)'),
+    '壳要有 newSession 转发入口',
+  );
+});

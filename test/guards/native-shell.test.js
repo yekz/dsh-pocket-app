@@ -67,6 +67,32 @@ test('Kotlin 调用的每个 shell 方法，Rust 侧都能路由', () => {
   }
 });
 
+test('新建会话桥：Kotlin 转发、Rust 路由、跨机器先切后建都齐', () => {
+  const bridge = read('app/src-tauri/src/native_bridge.rs');
+  const rust = read('app/src-tauri/src/lib.rs');
+  const shell = read(`${NATIVE_DIR}/NativeShell.kt`);
+  // Kotlin 侧转发到 shell.newSession。
+  assert.ok(
+    /submit\(\s*"shell\.newSession"/.test(shell),
+    '新建会话要走 shell.newSession 桥',
+  );
+  // Rust 侧能路由。
+  assert.ok(
+    /"shell\.newSession"\s*=>\s*Some\(Method::NewSession\)/.test(bridge),
+    'native_bridge 要路由 shell.newSession',
+  );
+  // 跨机器：new_session_inner 里，页面不在目标机器时走 connect_to 导航过去，
+  // 并把「新建会话」待办排在 pending 里，等页面加载完由 on_page_load 补建。
+  assert.ok(
+    /fn new_session_inner\(/.test(rust),
+    'Rust 要有新建会话实体，与 open_session_inner 同源',
+  );
+  assert.ok(
+    /new_session_js\(/.test(rust),
+    '页面加载完要注入新建会话脚本',
+  );
+});
+
 test('原生顶栏与抽屉由 MainActivity 挂到 decorView 上', () => {
   const script = read('tools/patch-android-gradle.mjs');
   // MainActivity.kt 是脚本里的一段模板字符串，改 gen/ 里的实体文件下次构建就被冲掉。

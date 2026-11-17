@@ -322,9 +322,19 @@ class DrawerView(activity: Activity, private val shell: NativeShell) : FrameLayo
         isClickable = true
         isFocusable = true
       }
-      // 名字吃满剩余宽度（0.3.85 的 `.pd-ws .name{flex:1 1 auto}`），抬头只留名字。
-      // 右侧不再挂计数：那一列数字会跟「还有 N 条」抢同一块注意力。
+      // 名字吃满剩余宽度（0.3.85 的 `.pd-ws .name{flex:1 1 auto}`），
+      // 右侧挂新建会话加号：weight=1 的名字把按钮顶到行尾。
       wsRow.addView(wsName, LinearLayout.LayoutParams(0, ViewGroup.LayoutParams.WRAP_CONTENT, 1f))
+      // 加号自绘，独立点击处理：只新建会话，不能顺着冒泡把工作区折叠起来。
+      // 点非当前机器的加号时由壳先切到那台机器，再新建（见 newSession）。
+      val plus = Glyphs.Plus(context, p.muted, 14f).apply {
+        contentDescription = "在此工作区新建会话"
+        isClickable = true
+        isFocusable = true
+      }
+      // 点加号只新建会话；它是 wsRow 的子 View，消费掉点击就不会冒泡触发整行折叠。
+      plus.setOnClickListener { shell.newSession(server.id, ws.id) }
+      wsRow.addView(plus, wrap().apply { leftMargin = dp(8f) })
       wsRow.contentDescription = foldLabel(wsName.text.toString(), isFolded)
       wsRow.setOnClickListener {
         // 只切子容器的可见性，不重建列表：重建会卡一下，还会把滚动位置弹回顶部。

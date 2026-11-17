@@ -1556,6 +1556,46 @@ fn open_session_js(session_id: &str) -> String {
     )
 }
 
+/// 「新建会话」待办在 `pending_sessions` 里的值前缀。
+///
+/// 会话切换存的是会话 id（十六进制，不含冒号），这里加一个不会撞的前缀标记，
+/// 让 on_page_load 能区分「补切已有会话」和「补建新会话」，共用一张待办表，
+/// 不必再往 AppState 加一张 map。
+const PENDING_NEW_SESSION_PREFIX: &str = "pending-new-session:";
+
+/// 在页面里于某工作区新建一条会话的脚本。
+///
+/// 走页面的 `__dshPocketNewSession` 钩子（它拿得到 `uiWorkspace.startSession`）。
+/// 冷启动时钩子可能还没挂上，所以等它出现；一旦出现只调一次——和「切会话」不同，
+/// 新建重复调用会建出多条会话，绝不能靠反复试。
+fn new_session_js(workspace_id: &str) -> String {
+    let quoted = serde_json::to_string(workspace_id).unwrap_or_else(|_| "\"\"".to_string());
+    format!(
+        r#";(function(){{
+  var wid = {quoted}, left = 20;
+  (function tick() {{
+    var hook = window.__dshPocketNewSession;
+    if (typeof hook === 'function') {{
+      try {{ hook(wid); }} catch (e) {{}}
+      // 跨机器切页时过渡层按 dsh-pocket-pending 藏住了首页；新会话已发起，
+      // 揭盖让宿主把它显示出来。同源注入时没有过渡层，这个调用是空转。
+      if (typeof window.__dshPocketReveal === 'function') {{
+        try {{ window.__dshPocketReveal(); }} catch (e) {{}}
+      }}
+      return; // 钩子出现就调这一次，不再重试，避免建出多条
+    }}
+    if (--left <= 0) {{
+      if (typeof window.__dshPocketReveal === 'function') {{
+        try {{ window.__dshPocketReveal(); }} catch (e) {{}}
+      }}
+      return;
+    }}
+    setTimeout(tick, 300);
+  }})();
+}})();"#
+    )
+}
+
 /// 抽屉点了一条会话：切到那台机器并把页面切到那个会话。
 ///
 /// 页面已经在内存里（桌面端每台机器每个一条线一个 webview）就直接注入脚本，不重载；
@@ -1639,6 +1679,78 @@ pub(crate) fn open_session_inner(
     {
         connect_to(app, shared.clone(), id, None, false)
             .map_err(|e| format!("打开这条会话失败：{e}"))?;
+    }
+
+    Ok(())
+}
+
+/// 抽屉工作区右侧的加号：切到那台机器，并在该工作区新建一条会话。
+///
+/// 与 `open_session_inner` 同构：页面已在内存里就直接注入新建脚本；页面还没加载
+/// （手机端只有一个 webview、首次进某台机器）就记一条带前缀的待办，让
+/// `on_page_load` 在加载完补建——这样点非当前机器的加号时能「先切后建」，不丢点击。
+pub(crate) fn new_session_inner(
+    app: &AppHandle,
+    shared: &Shared,
+    id: &str,
+    workspace_id: &str,
+) -> Result<(), String> {
+    if workspace_id.trim().is_empty() {
+        return Err("工作区 id 不能为空".into());
+    }
+    let (label, pending_key) = {
+        let st = shared.lock().unwrap();
+        let server = st
+            .servers
+            .iter()
+            .find(|s| s.id == id)
+            .cloned()
+            .ok_or_else(|| "电脑不存在".to_string())?;
+        let channel = st
+            .status
+            .get(&server.id)
+            .and_then(|s| if s.lan_ok { Some("lan") } else if s.wan_ok { Some("wan") } else { None })
+            .unwrap_or("lan");
+        (view_label(&server.id, channel), pending_label(&server.id, channel))
+    };
+
+    #[cfg(desktop)]
+    {
+        if let Some(view) = app.get_webview(&label) {
+            let _ = view.eval(&new_session_js(workspace_id));
+            activate_view(app, shared, &label)?;
+            return Ok(());
+        }
+    }
+
+    #[cfg(mobile)]
+    {
+        let on_this_server = {
+            let st = shared.lock().unwrap();
+            st.servers
+                .iter()
+                .find(|s| s.id == id)
+                .map(|server| mobile_page_on_server(app, server))
+                .unwrap_or(false)
+        };
+        if on_this_server {
+            if let Some(view) = app
+                .get_webview_window("main")
+                .or_else(|| app.webview_windows().values().next().cloned())
+            {
+                let _ = view.eval(&new_session_js(workspace_id));
+                return Ok(());
+            }
+        }
+    }
+
+    let pending = format!("{PENDING_NEW_SESSION_PREFIX}{workspace_id}");
+    shared.lock().unwrap().pending_sessions.insert(pending_key, pending);
+
+    #[cfg(mobile)]
+    {
+        connect_to(app, shared.clone(), id, None, false)
+            .map_err(|e| format!("新建会话失败：{e}"))?;
     }
 
     Ok(())
@@ -6531,7 +6643,12 @@ pub fn run() {
             // 过渡页的第二跳继续补跳（见 session_for_page_load），不能一次消费掉。
             let sid = session_for_page_load(&mut shared.lock().unwrap(), webview.label());
             if let Some(sid) = sid {
-                let _ = webview.eval(&open_session_js(&sid));
+                // 抽屉加号排的待办带前缀：补建新会话，而不是切到既有会话。
+                if let Some(wid) = sid.strip_prefix(PENDING_NEW_SESSION_PREFIX) {
+                    let _ = webview.eval(&new_session_js(wid));
+                } else {
+                    let _ = webview.eval(&open_session_js(&sid));
+                }
             }
         })
         .on_window_event(|window, event| {

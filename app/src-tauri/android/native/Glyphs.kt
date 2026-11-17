@@ -579,6 +579,34 @@ object Glyphs {
     }
   }
 
+  /**
+   * 加号：工作区抬头右侧「新建会话」。两条正交的线，中心相交。
+   * 用 stroke 而非字符「+」，和 [Menu] 同一套笔触，换手机不变形。
+   */
+  class Plus(context: Context, color: Int, sizeDp: Float = 15f, weightDp: Float = 1.8f) :
+    View(context) {
+
+    private val size = dp(context, sizeDp)
+    private val paint = strokePaint(color, size.toFloat(), weightDp)
+
+    fun setColor(next: Int) {
+      paint.color = next
+      invalidate()
+    }
+
+    override fun onMeasure(widthMeasureSpec: Int, heightMeasureSpec: Int) {
+      setMeasuredDimension(size, size)
+    }
+
+    override fun onDraw(canvas: Canvas) {
+      val s = scaleFor(size.toFloat())
+      val c = 12f * s
+      val r = 5f * s
+      canvas.drawLine(c - r, c, c + r, c, paint)
+      canvas.drawLine(c, c - r, c, c + r, paint)
+    }
+  }
+
   private fun dp(context: Context, value: Float): Int =
     TypedValue.applyDimension(TypedValue.COMPLEX_UNIT_DIP, value, context.resources.displayMetrics).toInt()
 

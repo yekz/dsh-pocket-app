@@ -38,6 +38,17 @@ test('远程页仍暴露切会话钩子，且只认 window.parent', () => {
   assert.match(client, /pocket-open-session/, '协议名要与壳侧一致');
 });
 
+test('远程页暴露新建会话钩子，走 uiWorkspace.startSession', () => {
+  const client = read('client/index.jsx');
+  assert.match(client, /__dshPocketNewSession/, '页面必须暴露新建会话的钩子');
+  assert.match(
+    client,
+    /ws\.startSession\(/,
+    '新建会话走 uiWorkspace.startSession，不要用 DOM 兜底伪造',
+  );
+  assert.match(client, /pocket-new-session/, '新建会话的 postMessage 协议名要与壳侧一致');
+});
+
 test('CSS 里不再有舞台样式', () => {
   const css = read('app/src/style.css');
   assert.doesNotMatch(css, /#stage/, '#stage 的定位与 iframe 规则要一起删');

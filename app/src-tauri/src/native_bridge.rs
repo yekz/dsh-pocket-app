@@ -64,6 +64,9 @@ pub enum Method {
     DeleteServer,
     /// 切到某条会话。参数 `{"serverId": "...", "sessionId": "..."}`。
     OpenSession,
+    /// 在某台机器的某工作区新建一条会话。参数 `{"serverId": "...", "workspaceId": "..."}`。
+    /// 页面不在那台机器时先切过去，加载完再补建（跨机器「先切后建」）。
+    NewSession,
     /// 交系统打开链接（更新包、文档）。参数 `{"url": "..."}`。
     OpenExternal,
     /// 取一次更新清单，取不到回 `{"info": null}`。
@@ -88,6 +91,7 @@ pub fn route(method: &str) -> Option<Method> {
         "shell.saveServer" => Some(Method::SaveServer),
         "shell.deleteServer" => Some(Method::DeleteServer),
         "shell.openSession" => Some(Method::OpenSession),
+        "shell.newSession" => Some(Method::NewSession),
         "shell.openExternal" => Some(Method::OpenExternal),
         "shell.checkUpdate" => Some(Method::CheckUpdate),
         "shell.live" => Some(Method::Live),
@@ -228,6 +232,11 @@ fn dispatch_inner(method: &str, params: &str) -> String {
         {
             return json!({ "error": "serverId 与 sessionId 都不能为空" }).to_string();
         }
+        Method::NewSession
+            if field(params, "serverId").is_empty() || field(params, "workspaceId").is_empty() =>
+        {
+            return json!({ "error": "serverId 与 workspaceId 都不能为空" }).to_string();
+        }
         _ => {}
     }
     let Some(ctx) = CTX.get() else {
@@ -330,6 +339,14 @@ fn dispatch_inner(method: &str, params: &str) -> String {
             let server_id = field(params, "serverId");
             let session_id = field(params, "sessionId");
             match crate::open_session_inner(&ctx.app, &ctx.shared, &server_id, &session_id) {
+                Ok(()) => json!({ "ok": true }).to_string(),
+                Err(e) => json!({ "error": e }).to_string(),
+            }
+        }
+        Method::NewSession => {
+            let server_id = field(params, "serverId");
+            let workspace_id = field(params, "workspaceId");
+            match crate::new_session_inner(&ctx.app, &ctx.shared, &server_id, &workspace_id) {
                 Ok(()) => json!({ "ok": true }).to_string(),
                 Err(e) => json!({ "error": e }).to_string(),
             }
@@ -550,6 +567,7 @@ mod tests {
         assert_eq!(route("shell.saveServer"), Some(Method::SaveServer));
         assert_eq!(route("shell.deleteServer"), Some(Method::DeleteServer));
         assert_eq!(route("shell.openSession"), Some(Method::OpenSession));
+        assert_eq!(route("shell.newSession"), Some(Method::NewSession));
         assert_eq!(route("shell.openExternal"), Some(Method::OpenExternal));
         assert_eq!(route("shell.checkUpdate"), Some(Method::CheckUpdate));
         assert_eq!(route("shell.notifySet"), Some(Method::NotifySet));

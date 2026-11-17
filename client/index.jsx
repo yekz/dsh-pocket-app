@@ -1060,13 +1060,41 @@ export function apply(ctx) {
   // 嵌在 App 壳的 iframe 里时，父页用 postMessage 请求「切到某个会话」。
   // 只认 window.parent 发来的：页面本身没有别的跨窗口来源，`event.source` 比 origin 更准。
   try {
+    // 新建会话：工作区加号走 uiWorkspace.startSession(workspaceId)，让宿主在该工作区
+    // 开一条新会话；没有工作区 id 就不动手——否则会在错误的地方开一条空会话。
+    globalThis.__dshPocketNewSession = (workspaceId) => {
+      if (!workspaceId) return false;
+      const ws = globalThis.__dshPocketWorkspace ?? workspace;
+      if (ws && typeof ws.startSession === 'function') {
+        try {
+          ws.startSession(String(workspaceId));
+          return true;
+        } catch {
+          return false;
+        }
+      }
+      return false;
+    };
+  } catch {
+    // 老宿主没有 uiWorkspace：钩子保持未定义，壳侧会提示
+  }
+
+  // 嵌在 App 壳的 iframe 里时，父页用 postMessage 请求「切会话 / 新建会话」。
+  // 只认 window.parent 发来的：页面本身没有别的跨窗口来源，`event.source` 比 origin 更准。
+  try {
     globalThis.addEventListener?.('message', (event) => {
       if (event.source !== globalThis.parent) return;
       const payload = event.data;
       if (!payload || typeof payload !== 'object') return;
-      if (payload.type !== 'pocket-open-session') return;
-      const open = globalThis.__dshPocketOpenSession;
-      if (typeof open === 'function') open(String(payload.sessionId ?? ''));
+      if (payload.type === 'pocket-open-session') {
+        const open = globalThis.__dshPocketOpenSession;
+        if (typeof open === 'function') open(String(payload.sessionId ?? ''));
+        return;
+      }
+      if (payload.type === 'pocket-new-session') {
+        const fresh = globalThis.__dshPocketNewSession;
+        if (typeof fresh === 'function') fresh(String(payload.workspaceId ?? ''));
+      }
     });
   } catch {
     // 拿不到 window（非浏览器环境）：跳过，壳那边会退化成当前会话
