@@ -58,8 +58,9 @@ test('横屏视口只让出右侧竖轨，抽屉不再改页面宽度', () => {
   assert.ok(!/drawerWidth/.test(rail), '视口宽度不能随抽屉宽度变：宽度一变就重排，白带就是这么来的');
 
   const shift = body('private fun applyShift');
-  assert.match(shift, /if \(isLandscape\(\)\) \{\s*\n\s*setMargin\(0, railPx\(\), 0L\)\s*\n\s*return/,
-    'applyShift 横屏分支只对一次竖轨宽度，正文不位移');
+  const land = shift.slice(shift.indexOf('if (isLandscape())'), shift.indexOf('val shift ='));
+  assert.match(land, /setMargin\(0, railPx\(\), 0L\)/, 'applyShift 横屏分支只对一次竖轨宽度，正文不位移');
+  assert.match(land, /return/, '横屏分支到 setMargin 就结束，不进位移那段');
   assert.match(shift, /listOfNotNull\(webView, topBar, footBar\)/, '竖屏仍要三样一起推');
 });
 
@@ -78,7 +79,7 @@ test('横屏抽屉是覆盖式：不位移 WebView、不物理窄化', () => {
   );
   const shift = body('private fun applyShift');
   const land = shift.slice(shift.indexOf('if (isLandscape())'), shift.indexOf('val shift ='));
-  assert.ok(!/webView/.test(land), '横屏分支不能碰 webView.translationX：抽屉盖上去，正文不许动');
+  assert.ok(!/translationX/.test(land), '横屏分支不能挪 WebView：抽屉盖上去，正文不许动');
 });
 
 test('横屏开抽屉压一层遮罩，点遮罩或返回键都能收', () => {
@@ -110,4 +111,37 @@ test('页面 CSS 的 100vw 双扣规则豁免原生壳', () => {
   const selector = rust.slice(lineStart, rust.indexOf('{', at));
   assert.match(selector, /:not\(\[data-pocket-native\]\)/,
     '原生壳的视口已经是可用宽度；这条 CSS 再扣 56px 会在正文右侧留一条缝');
+});
+
+// 0.3.128：真机横屏「页面只占左侧四成、右边一大片窗口底色」。
+// 壳用父容器宽度算 WebView 宽度，转屏那一轮父容器拿到的还是旧方向的宽度，
+// 算出来的 WebView 就短一截，短出来的那段没人画，露成一片纯底色。
+// 钉住三件事：基准取窗口实宽、旧值不再把宽度冻住、落定后还会自己纠正一次。
+test('横屏宽度以窗口实宽为基准，不读父容器宽度', () => {
+  const fn = body('private fun setMargin');
+  assert.match(fn, /windowWidthPx\(\)/,
+    '宽度基准要用窗口实宽：转屏那一轮父容器可能还是旧方向的宽度，拿它算就短一截');
+  assert.ok(!/parentWidth\(/.test(fn), 'setMargin 不能再读父容器宽度');
+  assert.ok(!shell.includes('private fun parentWidth'),
+    'parentWidth（读父容器的宽度）已退役：它正是「右边一条空白」的来源');
+  const win = body('private fun windowWidthPx');
+  assert.match(win, /decorView/, '窗口实宽取 decorView.width，拿不到时回落 displayMetrics');
+});
+
+test('宽度算错时不被旧值冻住', () => {
+  const fn = body('private fun setMargin');
+  assert.ok(!/start\.width == targetWidth\) return/.test(fn),
+    '不能只比 layoutParams 里的宽度就短路：宿主回填过旧宽度之后，再算也进不来');
+});
+
+test('布局落定后自愈一次：WebView 实际宽度对不上窗口就重算', () => {
+  const heal = body('private fun healRailWidth');
+  assert.match(heal, /windowWidthPx\(\)/, '自愈的目标宽度以窗口实宽为基准');
+  assert.match(heal, /- railPx\(\)/, '目标宽度 = 窗口实宽 − 竖轨');
+  assert.match(heal, /setMargin\(0, railPx\(\), 0L\)/, '对不上就重算一次');
+  assert.match(heal, /expect - 1/, '写回同一个宽度不会触发尺寸变化，要先顶掉 1 px');
+  assert.match(heal, /requestLayout\(\)/, '改完要请求重新布局，否则下一轮还是旧宽度');
+  const shift = body('private fun applyShift');
+  const land = shift.slice(shift.indexOf('if (isLandscape())'), shift.indexOf('val shift ='));
+  assert.match(land, /healRailWidth/, '横屏落完位要排一次自愈核对');
 });

@@ -1197,12 +1197,23 @@ class NativeShell(
     // 宿主容器（ContentFrameLayout）布局时不看右外边距：实测把 rightMargin 写到 336 之后
     // WebView 边界仍是整屏 3840。所以横屏改成直接写宽度——留出竖轨那一条，页面拿到的
     // 视口才会真的窄掉（用户要的「给多少自适应多少」）。
-    val targetWidth = if (right > 0) parentWidth(wv) - right else ViewGroup.LayoutParams.MATCH_PARENT
+    //
+    // 基准只能用窗口实宽（见 [windowWidthPx]）：转屏那一轮父容器可能还是旧方向的宽度，
+    // 拿它算出来的宽度会短一截，短出来的那段没人画，露成一片窗口底色（真机 0.3.127）。
+    // 下限留 60%：宿主回填过旧宽度之后，一次次按「窗口 − 竖轨」重算也不会把它减没。
+    val windowW = windowWidthPx()
+    val targetWidth = if (right > 0) {
+      (windowW - left - right).coerceIn(windowW * 3 / 5, windowW)
+    } else {
+      ViewGroup.LayoutParams.MATCH_PARENT
+    }
     android.util.Log.d(
       "DshPocket",
-      "rail: setMargin 请求 left=$left right=$right width=$targetWidth 当前 width=${start.width}",
+      "rail: setMargin 请求 left=$left right=$right width=$targetWidth 当前 width=${start.width} 窗口宽=$windowW",
     )
-    if (fromL == left && start.width == targetWidth) return
+    // 只看 layoutParams 里的宽度会踩到旧值：宿主回填过宽度之后这个值一直「等于目标」，
+    // 真正的 wv.width 却还是错的，于是永远进不来。改成对一次实宽。
+    if (fromL == left && wv.width == targetWidth) return
     fun apply(l: Int, w: Int) {
       val cur = wv.layoutParams as? ViewGroup.MarginLayoutParams ?: return
       if (cur.leftMargin == l && cur.width == w) return
@@ -1215,11 +1226,11 @@ class NativeShell(
       val cur = wv.layoutParams as? ViewGroup.MarginLayoutParams
       android.util.Log.d(
         "DshPocket",
-        "rail: 应用后 left=${cur?.leftMargin} width=${cur?.width} wv宽=${wv.width} 视口宽=${parentWidth(wv) - left - right}",
+        "rail: 应用后 left=${cur?.leftMargin} width=${cur?.width} wv宽=${wv.width} 视口宽=$windowW",
       )
       return
     }
-    val fromW = start.width.takeIf { it > 0 } ?: parentWidth(wv)
+    val fromW = start.width.takeIf { it > 0 } ?: windowW
     val anim = android.animation.ValueAnimator.ofFloat(0f, 1f)
     anim.duration = durationMs
     anim.addUpdateListener { a ->
@@ -1232,11 +1243,44 @@ class NativeShell(
     anim.start()
   }
 
-  /** 父容器可用宽度（横屏写宽度做视口收窄时要拿它当基准）。 */
-  private fun parentWidth(wv: View): Int {
-    val parent = wv.parent as? View
-    val w = parent?.width ?: 0
+  /**
+   * 窗口实宽。
+   *
+   * 不能读 WebView 的父容器：转屏那一轮父容器可能还带着旧方向的宽度，
+   * 按它算出来的 WebView 宽度就短一截，右边露出一片窗口底色（真机 0.3.127 报告）。
+   * decorView 跟着窗口走，转屏后这一轮就是新宽度。
+   */
+  private fun windowWidthPx(): Int {
+    val w = activity.window?.decorView?.width ?: 0
     return if (w > 0) w else activity.resources.displayMetrics.widthPixels
+  }
+
+  /**
+   * 横屏宽度落定后核对一次：WebView 实际宽度必须等于「窗口宽 − 竖轨」。
+   *
+   * 宿主在转屏过程中会用旧方向（竖屏）的宽度把 WebView 铺过一遍，之后再没人改它，
+   * 用户看到的就是「页面只占左侧四成、右边一大片空」（真机 0.3.127 报告）。
+   * 实测此刻祖先链都已是整窗宽，症结在 WebView 自己：**把宽度写回同一个值不会触发
+   * 一次尺寸变化**，它便一直停在旧方向那一版（例：2160）。所以先把宽度顶掉 1 px，
+   * 下一轮再写回目标值，逼它重新测量。最多纠正 4 轮，宽度对了就停。
+   */
+  private fun healRailWidth(attempt: Int = 0) {
+    val wv = webView ?: return
+    if (!isLandscape() || chromeHidden) return
+    val expect = windowWidthPx() - railPx()
+    if (kotlin.math.abs(wv.width - expect) <= 2) return
+    if (attempt >= 4) {
+      android.util.Log.w("DshPocket", "rail: 自愈 4 轮后仍是 wv宽=${wv.width} 期望=$expect")
+      return
+    }
+    val lp = wv.layoutParams
+    if (lp != null && lp.width == expect) {
+      lp.width = expect - 1
+      wv.layoutParams = lp
+      wv.requestLayout()
+    }
+    setMargin(0, railPx(), 0L)
+    wv.postDelayed({ healRailWidth(attempt + 1) }, 250L)
   }
 
   fun isLandscape(): Boolean = (activity as? MainActivity)?.isLandscape() ?: false
@@ -1300,6 +1344,8 @@ class NativeShell(
   private fun applyShift(durationMs: Long) {
     if (isLandscape()) {
       setMargin(0, railPx(), 0L)
+      // 宿主可能在转屏中用旧宽度铺过一遍，这里排一次核对把宽度拉回（见 healRailWidth）。
+      webView?.postDelayed({ healRailWidth() }, 250L)
       return
     }
     val shift = leftPx - rightPx
