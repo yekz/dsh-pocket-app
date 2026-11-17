@@ -309,10 +309,10 @@
 
 ### 5.19 横屏想让 DSH 视口窄一条，改 WebView 的边距 / 宽度 / padding 全都不生效
 
-- **现象**：横屏右侧要留一条 56dp 竖轨，正文得缩进竖轨左侧。给 WebView 加 `rightMargin`、改它自己的 `layoutParams.width`、给父容器加 padding、给 WebView 自己加 padding——`uiautomator dump` 里 WebView 边界每次都是满屏（`[0,0][3840,2160]`），`innerWidth` 也一直是 640。
-- **根因**：宿主（wry 塞进 decorView 的 `ContentFrameLayout`）每轮布局都按 `MATCH_PARENT` 把 WebView 铺回整屏，外边距与 width 被覆盖；Android WebView 的左右 padding 不参与视口宽度计算。**只有页面自己的缩放比能决定 1280 CSS px 映射到多少物理宽**——横屏页面本来就是 `width=1280, initial-scale=<fit>` 缩出来的。
-- **判据**：横屏时 CDP 里 `innerWidth` 应等于「屏幕宽 − 竖轨」（MuMu 2160→640 屏，竖轨 56 → `584`），`meta[viewport]` 的 `initial-scale` ≈ 584/1280；竖屏应回到 `innerWidth = 屏幕宽`、`initial-scale=1`。
-- **姿势**：① 别跟 WebView 的框较劲，让页面重算缩放——Kotlin 侧把竖轨宽度折成 CSS px 写进 `window.__pocketRailCss` 再调一次 `syncLand()`；② `syncLand` 定义在注入脚本的闭包里，页面全局取不到（远程页上 `typeof syncLand === 'undefined'`），必须在 `lib.rs` 里挂 `window.__pocketSyncLand = syncLand`；③ 防重复注入的短路（`lastRailPx`）要跟 URL 绑定，否则本地页 → 远程页导航之后新文档永远等不到注入；④ 注入还可能要重试——导航途中注入会落到即将被替换的旧文档上，脚本自己 `setTimeout` 轮询等 `__pocketSyncLand` 就位。
+- **现象**：横屏右侧要留一条竖轨，正文得缩进竖轨左侧。给 WebView 加 `rightMargin`、改它自己的 `layoutParams.width`、给父容器加 padding、给 WebView 自己加 padding——`uiautomator dump` 里 WebView 边界每次都是满屏（`[0,0][3840,2160]`），`innerWidth` 也一直是整屏 CSS 宽。
+- **根因**：宿主（wry 塞进 decorView 的 `ContentFrameLayout`）每轮布局都按 `MATCH_PARENT` 把 WebView 铺回整屏，外边距与 width 被覆盖；Android WebView 的左右 padding 不参与视口宽度计算。**只有页面自己的 `<meta viewport>` 能决定布局宽度**。早先写 `width=1280` + 算出来的 `initial-scale` 指望缩放塞进可用宽度，但 Android WebView **不重新应用动态改出来的 `initial-scale`**：页面仍按 1280 CSS 排版，窗口只显示其中一段，表现为左侧黑带、抽屉打开时整块推出屏幕。
+- **判据**：横屏时 CDP 里 `innerWidth` 应等于「屏幕 CSS 宽 − 竖轨 CSS 宽 − 抽屉 CSS 宽」（MuMu 3840 物理、density 6 → 640 CSS；竖轨 32dp → `608`），`meta[viewport]` 的 `width` = 那个可用 CSS 宽、`initial-scale` = 1；竖屏应回到 `width=device-width`、`initial-scale=1`。页面内容应铺满 WebView、无横向滚动，竖屏切回来不留左移残片。
+- **姿势**：① 别跟 WebView 的框较劲，让页面按真实视口重排——Kotlin 侧把可用宽度（`NativeShell.availOf`）直接写进 `meta[viewport]` 的 `width`，`initial-scale` 固定 1，不再拼动态比例；② 自己算、自己写 meta，不调页面闭包里的 `syncLand()`（远程页上全局取不到，原地切会话 / 导航赶在文档就绪前都会等空）；③ 防重复注入的短路（`lastViewportKey`）要跟 URL 绑定，否则本地页 → 远程页导航之后新文档永远等不到注入；④ 切换视口形态时清一次 `window.scrollX`，否则上一份视口的横向滚动位置会被浏览器保留，切回来只看得到页面中间一段。
 
 ### 5.20 发布脚本把上一版安装包当成新版传上去
 

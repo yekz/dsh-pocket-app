@@ -31,3 +31,6 @@ tools/publish-update.json
 
 # 编排状态（omd / 其他 agent 的 scratch）
 .omd/
+
+# 本机排查临时产物（真机截图 / uiautomator dump）
+.tmp/

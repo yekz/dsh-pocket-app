@@ -465,11 +465,11 @@ class MainActivity : TauriActivity() {
     if (webView === view) return
     webView = view
     defaultUserAgent = view.settings.userAgentString
-    // 允许页面自己决定布局宽度：配合注入的 <meta viewport content="width=1280">，
-    // 横屏才是真正的桌面版渲染（等价 Chrome「请求桌面网站」），而不是手机 2x 拉伸。
+    // 允许页面自己决定布局宽度：横屏时壳把可用 CSS 宽写进 <meta viewport>，
+    // 页面按真实视口重排（见 NativeShell.availOf），而不是手机 2x 拉伸。
     view.settings.useWideViewPort = true
     // overview 缩放会让整页先按缩小后的尺寸低分辨率栅格化再拉伸（文字发虚）。
-    // 桌面视口用 useWideViewPort + 精确 initial-scale 自己算，这里必须关掉。
+    // 横屏视口由壳按可用宽度写死、initial-scale 固定 1，不靠 overview 兜底，这里必须关掉。
     view.settings.loadWithOverviewMode = false
     applyUserAgent()
     view.addJavascriptInterface(OrientationBridge(), "PocketOrientation")
