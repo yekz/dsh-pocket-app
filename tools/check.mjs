@@ -8,12 +8,27 @@ import { fileURLToPath } from 'node:url';
 const root = fileURLToPath(new URL('..', import.meta.url));
 const SKIP = new Set(['node_modules', 'dist', '.git', 'target', 'gen']);
 
+// 被 .gitignore 挡住的临时文件（backup/dsh-core/work 下的取证 scratch、打包中间产物等）
+// 不是源码，里面可能是半截导出，语法扫描会把它当成红线条目，挡住真正的错。
+// 已经入库的文件（含 backup 下被刻意跟踪的重打包材料）照旧扫描。
+function ignoredFiles() {
+  const listed = spawnSync('git', ['ls-files', '-o', '-i', '--exclude-standard', '-z'], {
+    cwd: root,
+    encoding: 'utf8',
+    maxBuffer: 64 * 1024 * 1024,
+  });
+  if (listed.status !== 0 || !listed.stdout) return new Set();
+  return new Set(listed.stdout.split('\0').filter(Boolean).map((f) => join(root, f)));
+}
+
+const ignored = ignoredFiles();
+
 function walk(dir, out = []) {
   for (const name of readdirSync(dir)) {
     if (SKIP.has(name)) continue;
     const p = join(dir, name);
     if (statSync(p).isDirectory()) walk(p, out);
-    else out.push(p);
+    else if (!ignored.has(p)) out.push(p);
   }
   return out;
 }
