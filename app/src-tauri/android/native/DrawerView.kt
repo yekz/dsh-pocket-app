@@ -376,24 +376,10 @@ class DrawerView(activity: Activity, private val shell: NativeShell) : FrameLayo
     activeList.removeAllViews()
     activeTicks.clear()
     removeCallbacks(ticker)
-    val listed = ArrayList<Triple<String, String, SessionRow>>()
-    snapshot.servers.forEach { server ->
-      server.workspaces.forEach { ws ->
-        ws.sessions.forEach { s ->
-          // 「进行中」这一列收的不是「正在跑」，而是「还没轮到你处理」：
-          // 跑着的、卡在等你回答的、上一轮失败的，都该浮到这里来。
-          // 终态（完成/失败）要留到点过一次才移出，但前提是本轮真的跑过它——
-          // 冷启动那一屏历史会话逐条都是终态，不设这道闸就全涌进来把列表挤掉。
-          if (!s.blank && (
-              shell.stateOf(s) != SessionState.IDLE ||
-                (shell.wasEngaged(s.id) && !shell.wasActioned(s.id, s.updatedAt))
-              )
-          ) {
-            listed.add(Triple(server.id, server.platform, s))
-          }
-        }
-      }
-    }
+    // 收哪些由 shell.activeSessions() 说了算（底栏那个数字读的也是它）：
+    // 判定写两遍，两处迟早对不上——一处改了另一处忘改，就是「抽屉里有 3 条、
+    // 底栏写 2」这种没法解释的错。
+    val listed = shell.activeSessions()
     if (listed.isEmpty()) {
       activeBox.visibility = View.GONE
       footLine?.visibility = View.VISIBLE

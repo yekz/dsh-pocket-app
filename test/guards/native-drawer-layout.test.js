@@ -232,8 +232,11 @@ test('启动即是空闲的老会话不进进行中，只有本轮跑过的才�
     /fun trackEngaged\([\s\S]{0,400}stateOf\(session\) != SessionState\.IDLE[\s\S]{0,120}engaged\.add/.test(shell),
     '非空闲才登记，一直空闲的老会话不该登记',
   );
+  // 过滤已经搬到 shell.activeSessions()：抽屉与底栏数字共用一份判定，
+  // 两处各写一遍迟早会「抽屉 3 条、底栏写 2」。
+  assert.ok(drawer.includes('shell.activeSessions()'), '抽屉那一列要走共用清单');
   assert.ok(
-    /SessionState\.IDLE\s*\|\|\s*\(shell\.wasEngaged\(s\.id\)\s*&&\s*!shell\.wasActioned\(s\.id, s\.updatedAt\)\)/.test(drawer),
+    /SessionState\.IDLE\s*\|\|\s*\(\s*wasEngaged\(s\.id\)\s*&&\s*!wasActioned\(s\.id, s\.updatedAt\)\)/.test(shell),
     '进行中过滤器要先过 engaged，再看点没点过',
   );
 });

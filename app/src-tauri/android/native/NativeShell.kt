@@ -159,6 +159,8 @@ class NativeShell(
     footBar = foot
     // 冷启动就是横屏时，建完立刻收成右侧竖轨（mount 里 addView 会覆盖 layoutParams）。
     foot.setLandscape(isLandscape())
+    // 快照还没回来时先写 0：底栏那颗数字不能挂着上一次进程留下的数。
+    foot.renderActive(0)
 
     val panel = DrawerView(activity, this)
     host.addView(
@@ -364,6 +366,7 @@ class NativeShell(
         // 冷启动第一份快照只铺底不弹窗（见 primeAlerts），之后的快照才抓变化。
         if (!alertsPrimed) primeAlerts(parsed) else maybeAlert(parsed)
         if (drawerOpen) drawer?.render(snapshot)
+        footBar?.renderActive(activeSessions().size)
         settings?.render()
         // 会话标题与底栏计数都从会话快照来得：快照更新了就得跟着刷一遍，
         // 否则标题停在旧会话、底栏计数也不动。
@@ -383,6 +386,33 @@ class NativeShell(
         if (drawerOpen) drawer?.render(snapshot)
       }
     }, SESSIONS_SLOW_MS)
+  }
+
+  /**
+   * 「进行中」清单：抽屉那一列与底栏的数字共用这一份判定。
+   *
+   * 收的不是「正在跑」，而是「还没轮到你处理」：跑着的、卡在等你回答的、
+   * 上一轮失败的都算。终态要留到点过一次才移出，但前提是本轮真的跑过它——
+   * 冷启动那一屏历史会话逐条都是终态，不设这道闸就全涌进来。
+   *
+   * 判定只写这一处：抽屉按它铺行、底栏按它的条数写数字，两处各算一遍迟早对不上。
+   */
+  fun activeSessions(): List<Triple<String, String, SessionRow>> {
+    val out = ArrayList<Triple<String, String, SessionRow>>()
+    for (server in snapshot.servers) {
+      for (ws in server.workspaces) {
+        for (s in ws.sessions) {
+          if (!s.blank && (
+              stateOf(s) != SessionState.IDLE ||
+                (wasEngaged(s.id) && !wasActioned(s.id, s.updatedAt))
+              )
+          ) {
+            out.add(Triple(server.id, server.platform, s))
+          }
+        }
+      }
+    }
+    return out
   }
 
   fun servers(): List<ServerInfo> = bootstrap.servers
@@ -1645,6 +1675,7 @@ class NativeShell(
         trackEngaged(snapshot)
         maybeAlert(snapshot)
         if (drawerOpen) drawer?.render(snapshot)
+        footBar?.renderActive(activeSessions().size)
         settings?.render()
       }
       NativeShellSink.KIND_UPDATE -> settings?.render()

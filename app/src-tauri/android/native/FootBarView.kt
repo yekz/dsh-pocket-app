@@ -23,6 +23,7 @@ class FootBarView(activity: Activity, private val shell: NativeShell) : FrameLay
   private val right: LinearLayout
   private val row: LinearLayout
   private val capsule: LinearLayout
+  private val activeCount: TextView
   private val todoLabel: TextView
   private val agentLabel: TextView
   private val divider: View
@@ -57,6 +58,23 @@ class FootBarView(activity: Activity, private val shell: NativeShell) : FrameLay
         if (shell.isDrawerOpen()) shell.closeDrawer() else shell.openDrawer()
       },
       LinearLayout.LayoutParams(dp(HIT_DP), dp(HIT_DP)),
+    )
+    // 进行中的会话数：只要数字，紧挨抽屉键。作用是「不用拉开抽屉也知道有几条在等你」。
+    activeCount = Theme.text(activity, 10.5f, p.faint, Theme.Face.MONO).apply {
+      visibility = View.GONE
+      includeFontPadding = false
+      maxLines = 1
+    }
+    left.addView(
+      activeCount,
+      LinearLayout.LayoutParams(
+        ViewGroup.LayoutParams.WRAP_CONTENT,
+        ViewGroup.LayoutParams.WRAP_CONTENT,
+      ).apply {
+        gravity = Gravity.CENTER_VERTICAL
+        leftMargin = dp(2f)
+        rightMargin = dp(2f)
+      },
     )
     left.addView(
       Gear(activity, Glyphs.Panel(activity, p.muted, right = false, sizeDp = 15f), "侧边栏") {
@@ -226,6 +244,7 @@ class FootBarView(activity: Activity, private val shell: NativeShell) : FrameLay
     divider.setBackgroundDrawable(Theme.rounded(p.line))
     applyColors(left, p)
     applyColors(right, p)
+    activeCount.setTextColor(p.faint)
     todoLabel.setTextColor(p.faint)
     agentLabel.setTextColor(p.faint)
     // 方向可能在别处被改（设置页的「屏幕方向」），每次重绘都对一次形状。
@@ -239,6 +258,18 @@ class FootBarView(activity: Activity, private val shell: NativeShell) : FrameLay
    * 文案与 0.3.85 一致：「任务 完成/总数」，未完成时只写总数；「子代理 运行中/总数」。
    * 两者都空就整颗隐藏——没有会话时留一颗「任务 0」是噪音。
    */
+  /**
+   * 底栏那颗「进行中」数字。
+   *
+   * 条数由壳算好后推过来（`NativeShell.activeSessions().size`），底栏不自己判：
+   * 抽屉那一列和这个数字必须是同一份清单，否则拉开来数一数就对不上。
+   * 0 条时整颗收起来，不留一个「0」在那占位。
+   */
+  fun renderActive(count: Int) {
+    activeCount.text = count.toString()
+    activeCount.visibility = if (count > 0) View.VISIBLE else View.GONE
+  }
+
   fun renderLive(todo: LiveCount?, agent: LiveCount?) {
     val p = Theme.palette(context)
     val todoText = todo?.let { count ->

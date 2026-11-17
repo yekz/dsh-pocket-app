@@ -317,5 +317,41 @@ test('Windows 图标要单独缩一点，四块方块铺满整格比苹果显大
   assert.ok(scale, 'Windows 需要一份自己的缩放常量');
   const k = Number(scale[1]);
   assert.ok(k > 0.7 && k < 1, `Windows 缩放要略小于 1 又别太小，当前 ${k}`);
-  assert.match(glyphs, /draw\(winPath, canvas, WIN_SCALE\)/, '画 Windows 时用这份缩放');
+  assert.match(glyphs, /draw\(winPath, canvas, WIN_SCALE/, '画 Windows 时用这份缩放');
+});
+
+test('Windows 图标要往下挪一点，缩完以后重心比标题高', () => {
+  const glyphs = read('Glyphs.kt');
+  // 真机量过：苹果那条 path 细长（宽 14.2 / 高 21.6），Windows 是满格四块。
+  // 同样缩到 <1 之后，Windows 的方块整体比中文标题的光学中线高约 1.4dp，
+  // 看上去像浮在字上面。按格高的固定比例往下推，不按 dp 写死，
+  // 这样图标尺寸再调时偏移会跟着变。
+  const dy = glyphs.match(/WIN_DY\s*=\s*([\d.]+)f/);
+  assert.ok(dy, 'Windows 需要一份垂直补偿');
+  const k = Number(dy[1]);
+  assert.ok(k > 0 && k < 0.2, `补偿量按格高的比例给，别超过 0.2，当前 ${k}`);
+  assert.match(glyphs, /WIN_SCALE,\s*WIN_DY/, '画 Windows 时把补偿一起传进去');
+});
+
+test('底栏抽屉键旁边是进行中会话数，只有数字', () => {
+  const foot = read('FootBarView.kt');
+  assert.match(foot, /private val activeCount: TextView/, '要有专门的计数单元');
+  assert.match(foot, /renderActive\(/, '计数由壳推过来，不在底栏自己算');
+  assert.match(foot, /activeCount\.text = /, '写的是纯数字');
+  assert.doesNotMatch(foot, /activeCount\.text = .*进行中/, '只要数字，不再带「进行中」这种文案');
+  // 数字必须紧挨抽屉键，不能飘到胶囊那边。
+  const drawerAt = foot.indexOf('Glyphs.Menu');
+  const countAt = foot.indexOf('// 进行中的会话数');
+  assert.ok(drawerAt > -1 && countAt > drawerAt, '计数要加在抽屉键之后');
+  const sidebarAt = foot.indexOf('Glyphs.Panel(activity, p.muted, right = false');
+  assert.ok(sidebarAt > countAt, '计数要排在侧栏键之前，才算「抽屉键旁边」');
+});
+
+test('抽屉与底栏共用同一份进行中清单', () => {
+  const shell = read('NativeShell.kt');
+  assert.match(shell, /fun activeSessions\(\)/, '判定要有单一出处，两处各写一套必然漂移');
+  const drawer = read('DrawerView.kt');
+  assert.match(drawer, /shell\.activeSessions\(\)/, '抽屉那一列要用这份清单');
+  assert.doesNotMatch(drawer, /wasEngaged\(s\.id\)/, '抽屉里不该再自己算一遍');
+  assert.match(shell, /footBar\?\.renderActive\(activeSessions\(\)\.size\)/, '底栏数字读的是同一份清单');
 });
