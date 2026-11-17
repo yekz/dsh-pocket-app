@@ -933,70 +933,59 @@ class NativeShell(
    */
   private fun applyRailSpace() {
     val wv = webView ?: return
-    val lp = wv.layoutParams as? ViewGroup.MarginLayoutParams ?: run {
+    if (wv.layoutParams !is ViewGroup.MarginLayoutParams) {
       wv.postDelayed({ applyRailSpace() }, 200L)
       return
     }
     // 换页了就把上次的视口形态作废：它记的是上一份文档的状态。
     // 导航到新页面（本地页 → 远程 DSH）之后新文档的 meta 是默认手机视口，
-    // 短路会让注入永远不再发生 —— 横屏下就成了「页面按 640 宽排版、右边空一大块」。
+    // 短路会让注入永远不再发生 —— 横屏下就成了「页面按整屏宽排版、右边空一条」。
     val here = wv.url ?: ""
     if (here != lastRailUrl) {
       lastRailUrl = here
       lastViewportKey = ""
     }
-    // 竖屏把两个横向边距与内边距都清掉（可能刚从横屏切回来），位移则按当前开合重新落一次。
     if (!isLandscape()) {
+      // 竖屏恢复整屏宽（可能刚从横屏切回来），位移按当前开合重新落一次。
       setMargin(0, 0, 0L)
-      applyContentInset(wv, 0)
+      applyContentInset(wv, false)
       // 不能直接写 0f：那样会把正开着的抽屉的位移一起抹掉，正文弹回原位、
       // 面板照样铺在屏幕上，看起来又变回「盖住」。
       applyShift(0L)
       return
     }
-    // 横屏：竖轨与抽屉那两条都靠可用宽度让出来（见 applyContentInset），
+    // 横屏：物理收窄 WebView（右侧竖轨/右抽屉、左侧抽屉），页面按 device-width 自己重排。
     // 位移量要按当前开合状态重新对一次，否则从竖屏切回来会停在旧位移上。
-    setMargin(lp.leftMargin, 0, 0L)
-    applyContentInset(wv, railPx(), if (drawerOpen) Theme.drawerWidth(activity) else 0)
+    applyContentInset(wv, true)
     applyShift(0L)
   }
 
   /**
-   * 横屏时让页面自己把右边那条让出来。
+   * 声明视口主权：viewport 由原生壳决定，页面注入脚本不要再抢写。
    *
-   * 试过三条路都不行：给 WebView 加 rightMargin、改它自己的 layoutParams.width、
-   * 给父容器加 padding —— 宿主（wry 塞进 decorView 的 ContentFrameLayout）每轮布局
-   * 都把 WebView 铺回整屏，`innerWidth` 始终是整屏宽。
+   * 横屏靠物理收窄 WebView 的 layoutParams.width 让视口真变窄（见 [applyLandscapeFrame]），
+   * 页面按 device-width 自己重排。这条 meta 横竖屏都一样，只写一次即可。
    *
-   * 但页面认 `<meta viewport width=...>`：写多少 CSS 宽，它就用多少宽排版（媒体查询、
-   * 弹性布局全认视口宽度）。所以这里把「可用宽度」直接写进 width，页面按真实视口重排。
+   * `__pocketNativeViewport` 给页面里的 `syncLand` 看：它原本在 resize/orientationchange
+   * 时把 meta 抢回 `width=1280` —— 物理收窄必然触发 resize，一旦被抢回，Android WebView
+   * 不重新应用那个动态 initial-scale，页面又按 1280 CSS 全宽排版，抽屉与正文之间就露出
+   * 一条白带（用户真机 0.3.114 报告）。`data-pocket-native` 给页面 CSS 看：横屏那条
+   * `width:calc(100vw - var(--bar-rail))` 的双扣规则要豁免，物理窄后 100vw 已是可用宽度。
    *
-   * 早先写的是固定 1280 CSS 宽 + 一个算出来的 initial-scale 比例，指望缩放把 1280 塞
-   * 进可用宽度。Android WebView 不重新应用动态改出来的 initial-scale —— 页面仍按 1280
-   * CSS 排版（640 CSS 屏上就是 7680 px 物理宽），窗口只显示其中一段，真机上就是左侧
-   * 黑带、抽屉打开时正文被整体推出屏幕。initial-scale 因此固定为 1，不再参与排版。
+   * 不调页面里的 `__pocketSyncLand`：它是注入脚本闭包里的函数，注入没跑到这份文档时
+   * 根本不存在，等它等于永远等不到 —— 这正是之前横屏时好时坏的原因。
    */
-  private fun applyContentInset(wv: WebView, railPx: Int, drawerPx: Int = 0) {
-    val key = viewportKey(railPx, drawerPx)
+  private fun applyContentInset(wv: WebView, landscape: Boolean) {
+    val key = if (landscape) "land-native" else "port-native"
     if (key == lastViewportKey) return
     lastViewportKey = key
-    // 自己算、自己写 meta，不去调页面里那个 `__pocketSyncLand`：它是插件注入脚本
-    // 闭包里的函数，注入脚本没跑到这一份文档上时（原地切会话、导航赶在文档就绪前、
-    // 页面自己做了 history.replaceState）它根本不存在，等它等于永远等不到 —— 这正是
-    // 之前横屏时好时坏的原因。
-    val availCss = if (railPx <= 0) 0 else availOf(railPx, drawerPx)
     // 两种形态都要清一次横向滚动：上一份视口的 scrollX 会被浏览器保留下来，
     // 竖屏切回来只看得到页面中间一段（真机上表现为左侧一列被裁的侧栏残片）。
-    val js = if (availCss <= 0) """
+    val js = if (landscape) """
       (function () {
-        var m = document.querySelector('meta[name="viewport"]');
-        if (m) m.setAttribute('content', 'width=device-width, initial-scale=1, viewport-fit=cover');
-        document.documentElement.removeAttribute('data-pocket-land');
-        if (window.scrollX) window.scrollTo(0, window.scrollY);
-      })();
-    """.trimIndent() else """
-      (function () {
-        var want = 'width=' + $availCss + ', initial-scale=1, maximum-scale=1, viewport-fit=cover';
+        window.__pocketNativeViewport = 1;
+        document.documentElement.setAttribute('data-pocket-native', '1');
+        var want = 'width=device-width, initial-scale=1, maximum-scale=1, viewport-fit=cover';
         var m = document.querySelector('meta[name="viewport"]');
         if (!m) {
           m = document.createElement('meta');
@@ -1007,46 +996,23 @@ class NativeShell(
         document.documentElement.setAttribute('data-pocket-land', '1');
         if (window.scrollX) window.scrollTo(0, window.scrollY);
       })();
+    """.trimIndent() else """
+      (function () {
+        window.__pocketNativeViewport = 1;
+        var want = 'width=device-width, initial-scale=1, viewport-fit=cover';
+        var m = document.querySelector('meta[name="viewport"]');
+        if (m) m.setAttribute('content', want);
+        document.documentElement.removeAttribute('data-pocket-land');
+        document.documentElement.removeAttribute('data-pocket-native');
+        if (window.scrollX) window.scrollTo(0, window.scrollY);
+      })();
     """.trimIndent()
     wv.post { wv.evaluateJavascript(js, null) }
   }
 
-  /**
-   * 横屏时页面该按多宽的视口排版（CSS px）。
-   *
-   * 屏幕 CSS 宽扣掉右侧竖轨、和（抽屉开着时）左侧抽屉，剩下的才是正文能用的宽度。
-   * 下限 320：再窄页面就没法排了，宁可按 320 排让它横向滚动，也不要排成 0 宽。
-   */
-  private fun availOf(railPx: Int, drawerPx: Int): Int {
-    val dm = activity.resources.displayMetrics
-    val screenCss = dm.widthPixels / dm.density
-    val avail = (screenCss - railPx / dm.density - drawerPx / dm.density).coerceAtLeast(320f)
-    return Math.round(avail)
-  }
-
-  private fun viewportKey(railPx: Int, drawerPx: Int): String =
-    if (railPx <= 0) "mobile" else "desktop:${availOf(railPx, drawerPx)}"
-
   /** 横屏竖轨的像素宽度；竖屏与「顶底栏已让位」时为 0。 */
   private fun railPx(): Int =
     if (chromeHidden || !isLandscape()) 0 else Theme.dp(activity, FootBarView.RAIL_DP)
-
-  /**
-   * 横屏抽屉拉开时，让正文落在「抽屉右侧、竖轨左侧」那一段里。
-   *
-   * 只做一件事：把抽屉占的 CSS 宽也扣进可用宽度，页面按更窄的视口重排（见
-   * [applyContentInset]）。位移不在这里落 —— 它和右侧抽屉共用同一个 translationX，
-   * 统一由 [applyShift] 写；两处各写一次会互相顶掉，抽屉拖到一半正文就会跳一下。
-   */
-  private fun applyPageDrawerInset(offset: Float, durationMs: Long = 0L) {
-    val wv = webView ?: return
-    val density = activity.resources.displayMetrics.density
-    // 拖动时每帧都会进来，meta 按 16 CSS px 一档取整，一整套拖动最多重写十几次；
-    // 松手吸附时（durationMs > 0）再落到精确值。
-    val step = if (durationMs > 0L) 1 else 16
-    val drawerCss = ((offset / density).toInt() / step) * step
-    applyContentInset(wv, railPx(), Math.round(drawerCss * density))
-  }
 
   /**
    * 横向的两个边距：left 给抽屉让位，right 给竖轨让位。
@@ -1135,36 +1101,68 @@ class NativeShell(
    * 抽屉拖动时也要跟着走，所以对外公开给 DrawerView 调（名字取 pushDrawer，免得
    * 和抽屉自身 translationX 混淆）。
    *
-   * 横屏两手配合：视口宽度扣掉抽屉，让页面按「屏幕 − 竖轨 − 抽屉」重排（见
-   * [applyPageDrawerInset]）；同时把 WebView 右移抽屉宽，让重排后的正文正好贴在
-   * 抽屉右侧、竖轨左侧。只平移不缩视口是不行的——正文会整块被推出屏幕，右边那片
-   * 永远看不到，也不会重排。竖轨固定在屏幕右缘，不跟着挪（见 [applyShift]）。
+   * 横屏走物理窄化：WebView 宽度收成「父宽 − 竖轨 − 抽屉」，再右移抽屉宽，让重排
+   * 后的正文正好贴在抽屉右侧、竖轨左侧（见 [applyLandscapeFrame]）。只平移不缩视口
+   * 是不行的 —— 正文会整块被推出屏幕，右边那片永远看不到，也不会重排。
+   * 竖轨固定在屏幕右缘，不跟着挪。
    *
    * `durationMs > 0` 时走动画，跟抽屉面板同时起同时停；拖动时传 0 直接落位。
    */
   fun pushDrawer(px: Float, durationMs: Long = 0L) {
     leftPx = px.coerceIn(0f, Theme.drawerWidth(activity).toFloat())
-    if (isLandscape()) applyPageDrawerInset(leftPx, durationMs)
+    // 横竖都由 applyShift 落位：横屏转物理窄化（见 applyLandscapeFrame），竖屏平移。
     applyShift(durationMs)
   }
 
   /**
-   * 两个抽屉的位移合成一条再落到 View 上。
+   * 把左右抽屉的开合落到正文上：横屏走物理窄化，竖屏走平移。
    *
-   * 左边推 +x、右边推 -x，各自记住自己那一份。分开写 translationX 的话后写的会顶掉
-   * 先写的，只剩最后那一下生效，看着就是「一边推开了、另一边却盖在上面」。
-   * 横屏不推底栏：那时它是一条贴在屏幕右缘的竖轨，页面靠视口宽度给它让位
-   * （见 [applyContentInset]）；竖轨跟着挪的话，右缘会凭空多出一条与页面无关的空白。
+   * 横屏不再用 translationX 推 WebView —— 那会和「meta 扣宽度」叠成双让位，抽屉与正文
+   * 之间露出白带（用户真机 0.3.114 报告）。改为直接收窄 WebView 的 layoutParams.width：
+   * 父宽 − 竖轨（或右抽屉，取大者）− 左抽屉；再把 WebView 右移左抽屉宽，落在
+   *「抽屉右侧、竖轨左侧」。视口真变窄，页面按 device-width 自己重排。
+   * 竖屏保持原样：整屏宽，正文与顶底栏一起平移 leftPx−rightPx。
+   *
+   * 顶栏横屏本就 GONE，跟着推无害；竖轨是原生 FootBarView，固定在右缘不推，
+   * 否则右缘会凭空多出一条与页面无关的空白。
    */
   private fun applyShift(durationMs: Long) {
+    if (isLandscape()) {
+      applyLandscapeFrame(durationMs)
+      return
+    }
     val shift = leftPx - rightPx
-    val targets = if (isLandscape()) listOfNotNull(webView, topBar)
-    else listOfNotNull(webView, topBar, footBar)
+    val targets = listOfNotNull(webView, topBar, footBar)
     if (durationMs <= 0L) {
       targets.forEach { it.translationX = shift }
       return
     }
     targets.forEach { it.animate().translationX(shift).setDuration(durationMs).start() }
+  }
+
+  /**
+   * 横屏：物理收窄 WebView，并把视图整体右移左抽屉宽。
+   *
+   * 右侧让位取「竖轨」与「右抽屉」的较大者：右面板本来就盖住竖轨，两个都扣会重复。
+   * 左侧让位就是左抽屉露出的宽度（跟手拖动时是中间值）。
+   * 宿主每轮布局会重置 layoutParams，attachWebView 里的 addOnLayoutChangeListener
+   * 会重放 applyRailSpace→applyShift，所以这里的宽度写入不会被覆盖掉。
+   */
+  private fun applyLandscapeFrame(durationMs: Long) {
+    val wv = webView ?: return
+    val rail = railPx()
+    val right = maxOf(rail, Math.round(rightPx))
+    val left = Math.round(leftPx)
+    setMargin(0, right + left, durationMs)
+    // WebView 视图右移左抽屉宽：与收窄后的宽度配合，正文正好贴在抽屉右侧。
+    val shift = leftPx
+    if (durationMs <= 0L) {
+      wv.translationX = shift
+      topBar?.translationX = shift
+    } else {
+      wv.animate().translationX(shift).setDuration(durationMs).start()
+      topBar?.animate()?.translationX(shift)?.setDuration(durationMs)?.start()
+    }
   }
 
   /**

@@ -351,7 +351,7 @@ class FootBarView(activity: Activity, private val shell: NativeShell) : FrameLay
      * 0.3.85 的 `--bar-rail:56px` 是**页面里的 CSS px**，不是 dp：那个版本横屏靠
      * `width=1280` + initial-scale 缩放，屏幕上 1 CSS px ≈ 0.48dp，56 CSS px 只有
      * 27dp 左右。早先这里照抄数字写成 56dp（336 物理像素），视觉上直接粗了一倍。
-     * 现在横屏改成按可用宽度排版（见 NativeShell.availOf），竖轨固定 32dp。
+     * 现在横屏靠物理收窄 WebView（见 NativeShell.applyLandscapeFrame），竖轨固定 32dp。
      * 网页版那颗键只有 44 CSS px ≈ 21dp，手指够不着，所以竖轨比原版略宽一档取
      * 32dp，换 26dp 的可点面积。
      */

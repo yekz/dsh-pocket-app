@@ -4642,35 +4642,33 @@ const INJECT_JS: &str = r#"
     // 强行改成 1280 + 缩放会让页面按手机宽度重新栅格化，字变小、布局变窄，
     // 还会把用户 URL 里的 dsh-layout 悄悄删掉。
     if (IS_DESKTOP) return;
-    try {
-      var meta = document.querySelector('meta[name="viewport"]');
-      if (!meta) {
-        meta = document.createElement('meta');
-        meta.setAttribute('name', 'viewport');
-        (document.head || document.documentElement).appendChild(meta);
-      }
-      // 横屏要桌面布局：layout viewport 设成 1280（插件按 >1023px 判为桌面）。
-      // initial-scale 精确算成 屏幕宽/1280，让 1280 CSS px 正好铺满物理宽度；
-      // 配合 WebView 侧关掉 loadWithOverviewMode，就不会再「低分辨率栅格化后拉伸」→ 不发糊。
-      var wantMeta;
-      if (on) {
-        var screenW = (window.screen && screen.width) ? screen.width : innerWidth;
-        // 原生壳横屏右侧有一条 56px 的竖轨压在上面。缩放要按「屏幕宽减竖轨」算，
-        // 1280 CSS px 才会映射到真正的可视宽度，右边那条才不是被盖住半截
-        // （视口本身窄不掉：宿主每轮布局都会把 WebView 铺回整屏，实测）。
-        var rail = Number(window.__pocketRailCss) || 0;
-        // 抽屉拉开时正文还要让出左边那一条：横屏下宿主不让 WebView 变窄（实测边距、
-        // 宽度、padding 全被布局覆盖），只能让 1280 CSS px 映射到更窄的一段，
-        // 再整体右移抽屉的宽度——这样正文正好落在抽屉右侧、竖轨左侧。
-        var drawer = Number(window.__pocketDrawerCss) || 0;
-        var avail = Math.max(320, screenW - rail - drawer);
-        var fit = Math.min(1, Math.round((avail / 1280) * 10000) / 10000);
-        wantMeta = 'width=1280, initial-scale=' + fit + ', maximum-scale=' + fit;
-      } else {
-        wantMeta = 'width=device-width, initial-scale=1, viewport-fit=cover';
-      }
-      if (meta.getAttribute('content') !== wantMeta) meta.setAttribute('content', wantMeta);
-    } catch (e) {}
+    // 原生壳（安卓 App）自己管视口：横屏靠物理收窄 WebView 让页面按 device-width 重排。
+    // 这里若再把 meta 抢回 width=1280，物理收窄触发的 resize 会调用 syncLand，
+    // Android WebView 不重新应用动态 initial-scale，页面又按 1280 CSS 全宽排版，
+    // 抽屉与正文之间就露出白带（用户真机 0.3.114 报告）。布局参数/localStorage 段照常写。
+    if (!window.__pocketNativeViewport) {
+      try {
+        var meta = document.querySelector('meta[name="viewport"]');
+        if (!meta) {
+          meta = document.createElement('meta');
+          meta.setAttribute('name', 'viewport');
+          (document.head || document.documentElement).appendChild(meta);
+        }
+        var wantMeta;
+        if (on) {
+          var screenW = (window.screen && screen.width) ? screen.width : innerWidth;
+          // Web 版（非原生壳）没有物理窄化的能力，仍用 1280 + 缩放这一套。
+          var rail = Number(window.__pocketRailCss) || 0;
+          var drawer = Number(window.__pocketDrawerCss) || 0;
+          var avail = Math.max(320, screenW - rail - drawer);
+          var fit = Math.min(1, Math.round((avail / 1280) * 10000) / 10000);
+          wantMeta = 'width=1280, initial-scale=' + fit + ', maximum-scale=' + fit;
+        } else {
+          wantMeta = 'width=device-width, initial-scale=1, viewport-fit=cover';
+        }
+        if (meta.getAttribute('content') !== wantMeta) meta.setAttribute('content', wantMeta);
+      } catch (e) {}
+    }
     // 不再为了切布局去重载页面：插件自己监听 (max-width:1023px) 的变化并挂载/卸载手机样式，
     // 我们只改 layout viewport 宽度就够了；重载才是「横切竖后底栏很久才出来」的原因。
     // 布局参数与 localStorage 都跟着方向写死：插件的 resolveLayout 三个来源
@@ -5034,7 +5032,7 @@ html[data-pocket-land="1"] #__pocket_bar .pbr{top:auto!important;bottom:0!import
 /* 右栏要真占位：不能靠 body padding —— DSH 的页面骨架用 100vw 铺满，padding 挤不动它，
    栏就变成浮在页面上的浮层盖住右侧（用户点了没反应就是这个）。改成直接把页面骨架的宽度算窄 56px。 */
 html[data-pocket-land="1"] body{padding-left:0!important;padding-right:0!important;padding-bottom:0!important;overflow-x:hidden!important}
-html[data-pocket-land="1"] body > #root,html[data-pocket-land="1"] body > #root > [data-mobile-nav="frame"],html[data-pocket-land="1"] [data-mobile-nav="frame"],html[data-pocket-land="1"] body > .PIRFFq_frame{width:calc(100vw - var(--bar-rail))!important;max-width:calc(100vw - var(--bar-rail))!important;margin-right:0!important;margin-left:0!important;overflow-x:hidden!important}
+html[data-pocket-land="1"]:not([data-pocket-native]) body > #root,html[data-pocket-land="1"]:not([data-pocket-native]) body > #root > [data-mobile-nav="frame"],html[data-pocket-land="1"]:not([data-pocket-native]) [data-mobile-nav="frame"],html[data-pocket-land="1"]:not([data-pocket-native]) body > .PIRFFq_frame{width:calc(100vw - var(--bar-rail))!important;max-width:calc(100vw - var(--bar-rail))!important;margin-right:0!important;margin-left:0!important;overflow-x:hidden!important}
 /* 双保险：栏本身不吃点击，只有栏里的按钮才吃 —— 万一还有元素压到栏下面，也照样点得到。 */
 html[data-pocket-land="1"] #__pocket_bar .pbr{pointer-events:none}
 html[data-pocket-land="1"] #__pocket_bar .pbr > *{pointer-events:auto}

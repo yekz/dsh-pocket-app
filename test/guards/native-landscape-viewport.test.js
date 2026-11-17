@@ -1,12 +1,16 @@
-// 横屏视口宽度的契约守卫。
+// 横屏视口的契约守卫（0.3.117 起：物理窄化 WebView）。
 //
-// 背景：横屏曾用 `width=1280, initial-scale=<fit>` 把 1280 CSS 缩进可用宽度。Android
-// WebView 不重新应用动态改出来的 initial-scale，页面始终按 1280 CSS 排版（640 CSS 屏
-// 上就是 7680 px 物理宽），窗口只显示其中一段 —— 真机上表现为左侧一条黑带、抽屉打开
-// 时正文被整体推出屏幕、关掉抽屉后仍有残留留白。
+// 背景分两层：
+// 1. 横屏曾用 `width=1280, initial-scale=<fit>` 指望缩放把 1280 CSS 塞进可用宽度。
+//    Android WebView 不重新应用动态改出来的 initial-scale，页面始终按 1280 CSS 排版。
+// 2. 0.3.114 改成把「可用宽度」拼进 meta width，但 Android WebView 对页面加载后
+//    动态改的 `<meta viewport width=...>` 同样不重新应用 —— 页面仍按整屏宽排版，
+//    壳又用 translationX 把 WebView 右推抽屉宽，抽屉与正文之间就露出一条白带
+//    （用户真机 0.3.114 报告；878 CSS 宽设备复现，640 CSS 宽因 320 下限兜底被掩盖）。
 //
-// 现在改成把「可用宽度」直接写进 width，让页面按真实视口重排；initial-scale 固定为 1，
-// 不再靠缩放承担排版。这里钉住四件事，任何一条回退都会让上面那三个现象回来。
+// 现在改成物理窄化：横屏把 WebView 的 layoutParams.width 写成「父宽 − 竖轨 − 抽屉」，
+// 视口真的变窄，页面按 device-width 自己重排；meta 不再拼任何数字宽度。
+// 这里钉住这些事，任何一条回退白带就会回来。
 import { test } from 'node:test';
 import assert from 'node:assert/strict';
 import { readFileSync } from 'node:fs';
@@ -15,6 +19,7 @@ import { dirname, join } from 'node:path';
 
 const root = join(dirname(fileURLToPath(import.meta.url)), '..', '..');
 const shell = readFileSync(join(root, 'app', 'src-tauri', 'android', 'native', 'NativeShell.kt'), 'utf8');
+const rust = readFileSync(join(root, 'app', 'src-tauri', 'src', 'lib.rs'), 'utf8');
 
 /** 取一个 Kotlin 函数体（到第一个「两空格缩进的右花括号」为止）。 */
 function body(name) {
@@ -24,67 +29,66 @@ function body(name) {
   return shell.slice(at, end === -1 ? undefined : end);
 }
 
-test('横屏视口按可用宽度排版，不再写死 1280 让 initial-scale 去缩', () => {
+test('横屏视口用 device-width，meta 不再拼任何数字宽度', () => {
   const fn = body('private fun applyContentInset');
   assert.ok(
     !/width=1280/.test(fn),
-    '横屏不能再用 width=1280：Android WebView 不重新应用动态改出来的 initial-scale，'
-      + '页面会按 1280 CSS 全宽排版，窗口只能显示其中一段（左侧黑带 + 正文被推出屏幕）',
+    '不能再用 width=1280：Android WebView 不重新应用动态改出来的 initial-scale',
   );
-  assert.match(
-    fn,
-    /width=' \+ \$availCss/,
-    '横屏要把可用宽度拼进 viewport 的 width，页面才会按真实视口重排（媒体查询认视口宽度）',
+  assert.ok(
+    !/width=' \+/.test(fn),
+    '不能把算出来的可用宽度拼进 meta：Android WebView 对加载后动态改的 width 同样不重新应用，'
+      + '页面仍按整屏宽排版，壳再平移 WebView 就露出白带（用户真机 0.3.114 报告）',
   );
+  assert.match(fn, /width=device-width/, '横屏要写 device-width：视口宽度由物理窄化的 WebView 决定');
+  assert.match(fn, /initial-scale=1/, 'initial-scale 固定 1，缩放不参与排版');
 });
 
-test('横屏的 initial-scale 固定为 1，缩放不参与排版', () => {
+test('壳声明视口主权：__pocketNativeViewport + data-pocket-native', () => {
   const fn = body('private fun applyContentInset');
-  assert.match(fn, /initial-scale=1/, '横屏要写死 initial-scale=1');
-  assert.ok(
-    !/initial-scale=' \+ \$(fit|ratio|scale)/.test(fn),
-    'initial-scale 不能再拼一个算出来的比例：动态值不生效，看着就是「设了等于没设」',
-  );
+  assert.match(fn, /__pocketNativeViewport/, '壳要在页面里立标志，声明 viewport 由原生壳接管');
+  assert.match(fn, /data-pocket-native/, '壳要在 documentElement 挂属性，页面 CSS 据此豁免双扣规则');
 });
 
-test('可用宽度 = 屏幕 CSS 宽 − 竖轨 − 抽屉，且不折算成 1280 的比例', () => {
-  const fn = body('private fun availOf');
-  assert.match(fn, /widthPixels \/ dm\.density/, '可用宽度要从屏幕物理宽折算 CSS 宽');
-  assert.match(fn, /railPx \/ dm\.density/, '要扣掉竖轨占的 CSS 宽');
-  assert.match(fn, /drawerPx \/ dm\.density/, '要扣掉抽屉占的 CSS 宽');
-  assert.match(fn, /coerceAtLeast\(320f\)/, '下限 320 CSS：再窄页面就没法排了');
-  assert.ok(
-    !/\/ 1280f/.test(fn),
-    '可用宽度不能再折算成「相对 1280 的缩放比」：那个比值正是 initial-scale 不生效时被丢掉的东西',
-  );
+test('横屏物理窄化 WebView 宽度：父宽 − max(竖轨, 右抽屉) − 左抽屉', () => {
+  const fn = body('private fun applyLandscapeFrame');
+  assert.match(fn, /val rail = railPx\(\)/, '先取竖轨宽度');
+  assert.match(fn, /maxOf\(rail, Math\.round\(rightPx\)\)/, '右侧让位取竖轨与右抽屉的较大者：右面板本来就盖住竖轨');
+  assert.match(fn, /setMargin\(0,/, '宽度经 setMargin 落到 layoutParams.width，视口才真变窄');
+  assert.match(fn, /translationX/, 'WebView 视图仍要右移左抽屉的量，落在「抽屉右侧、竖轨左侧」');
 });
 
-test('横屏位移不推右侧竖轨：竖轨固定贴屏幕右缘', () => {
-  const fn = body('private fun applyShift');
-  assert.match(fn, /val shift = leftPx - rightPx/, '两份位移仍要合成一条，否则后写的会顶掉先写的');
-  assert.match(
-    fn,
-    /if \(isLandscape\(\)\)[\s\S]{0,240}?listOfNotNull\(webView, topBar\)/,
-    '横屏只推正文（顶栏横屏本就 GONE，留着无害）：竖轨是给页面让位用的标尺，'
-      + '被推走就会在右缘留下一条与页面无关的空白',
+test('横屏不再走「缩视口 meta + 整体平移」双让位', () => {
+  assert.ok(
+    !shell.includes('private fun applyPageDrawerInset'),
+    'applyPageDrawerInset（把抽屉扣进 meta 宽度）已退役：重排由物理窄化完成',
   );
-  assert.match(
-    fn,
-    /listOfNotNull\(webView, topBar, footBar\)/,
-    '竖屏仍要三样一起推：顶底栏跟着正文走，抽屉才不会「盖住」',
+  assert.ok(
+    !shell.includes('private fun availOf'),
+    'availOf（把可用宽度拼进 meta）已退役：meta 只写 device-width',
   );
+  const push = body('fun pushDrawer');
+  assert.ok(!/applyPageDrawerInset/.test(push), 'pushDrawer 横屏只经 applyShift 落物理窄化，不再改 meta 宽度');
+  const shift = body('private fun applyShift');
+  assert.match(shift, /if \(isLandscape\(\)\) \{\s*\n\s*applyLandscapeFrame\(durationMs\)\s*\n\s*return/,
+    'applyShift 横屏分支转物理窄化；竖屏保持整屏宽 + 平移三件套');
+  assert.match(shift, /listOfNotNull\(webView, topBar, footBar\)/, '竖屏仍要三样一起推');
 });
 
-test('横屏抽屉只改可用宽度，不再额外整体平移正文', () => {
-  const fn = body('private fun applyPageDrawerInset');
-  assert.ok(
-    !/translationX/.test(fn),
-    '抽屉开合的位移由 applyShift 统一落：这里再写一次 translationX 会和它抢同一个属性，'
-      + '表现为抽屉拖到一半正文跳一下',
-  );
-  assert.match(
-    fn,
-    /applyContentInset\(wv, railPx\(\), Math\.round\(drawerCss \* density\)\)/,
-    '抽屉开着时要把抽屉的 CSS 宽也扣掉，页面才会重排成更窄的可用宽度',
-  );
+test('注入脚本 syncLand 认壳的标志，不再抢写 width=1280', () => {
+  const at = rust.indexOf('function syncLand()');
+  assert.notEqual(at, -1, 'lib.rs 要有 syncLand');
+  const fn = rust.slice(at, at + 4000);
+  assert.match(fn, /__pocketNativeViewport/,
+    '壳物理窄化 WebView 会触发 resize，syncLand 若把 meta 抢回 width=1280，页面又按 1280 CSS 全宽排版 → 白带回来');
+  assert.ok(/if \(!window\.__pocketNativeViewport\)/.test(fn), 'meta 段要包在取反门里');
+});
+
+test('页面 CSS 的 100vw 双扣规则豁免原生壳', () => {
+  const at = rust.indexOf('width:calc(100vw - var(--bar-rail))!important');
+  assert.notEqual(at, -1, 'BAR_CSS 里仍有横屏扣竖轨的规则');
+  const lineStart = rust.lastIndexOf('\n', at) + 1;
+  const selector = rust.slice(lineStart, rust.indexOf('{', at));
+  assert.match(selector, /:not\(\[data-pocket-native\]\)/,
+    '原生壳已物理窄化视口，100vw 就是可用宽度；这条 CSS 再扣 56px 会在正文右侧留一条缝');
 });

@@ -307,12 +307,13 @@
 - **判据**：设备 CDP 里 `String(window.__dshPocketOpenSession).length` 是旧值（298）且调用抛 inject 错误；页面 URL 上没有 `dsh-pocket-pending`；`[data-conversation-session]` 为空。
 - **姿势**：① 壳侧不要依赖钩子的返回值——切成功**只认屏幕上的 `[data-conversation-session]`**，钩子只负责触发并吞掉自己的异常；② 6 秒仍没切过去就写 `localStorage['dsh.sessions.current']` + 摘掉 `dsh-pocket-pending` + `location.reload()` 兜底（走宿主自己的「恢复上次会话」路径，不碰内部服务），用 `sessionStorage['__pocketSessionReloadedFor']` 防重复重载；③ 客户端钩子里用 `ctx.inject(['uiWorkspace'], scoped => …)` 可选注入，拿不到就退回 DOM 点 `[data-session-id]`，**不要**把 `uiWorkspace` 加进 `inject` 数组——宿主没有该服务时整块插件会装不上；④ 宿主 rev 缓存不可控时，壳的注入脚本才是唯一可控面。
 
-### 5.19 横屏想让 DSH 视口窄一条，改 WebView 的边距 / 宽度 / padding 全都不生效
+### 5.19 横屏想让 DSH 视口窄一条：动态改 meta viewport 不生效，必须物理收窄 WebView
 
-- **现象**：横屏右侧要留一条竖轨，正文得缩进竖轨左侧。给 WebView 加 `rightMargin`、改它自己的 `layoutParams.width`、给父容器加 padding、给 WebView 自己加 padding——`uiautomator dump` 里 WebView 边界每次都是满屏（`[0,0][3840,2160]`），`innerWidth` 也一直是整屏 CSS 宽。
-- **根因**：宿主（wry 塞进 decorView 的 `ContentFrameLayout`）每轮布局都按 `MATCH_PARENT` 把 WebView 铺回整屏，外边距与 width 被覆盖；Android WebView 的左右 padding 不参与视口宽度计算。**只有页面自己的 `<meta viewport>` 能决定布局宽度**。早先写 `width=1280` + 算出来的 `initial-scale` 指望缩放塞进可用宽度，但 Android WebView **不重新应用动态改出来的 `initial-scale`**：页面仍按 1280 CSS 排版，窗口只显示其中一段，表现为左侧黑带、抽屉打开时整块推出屏幕。
-- **判据**：横屏时 CDP 里 `innerWidth` 应等于「屏幕 CSS 宽 − 竖轨 CSS 宽 − 抽屉 CSS 宽」（MuMu 3840 物理、density 6 → 640 CSS；竖轨 32dp → `608`），`meta[viewport]` 的 `width` = 那个可用 CSS 宽、`initial-scale` = 1；竖屏应回到 `width=device-width`、`initial-scale=1`。页面内容应铺满 WebView、无横向滚动，竖屏切回来不留左移残片。
-- **姿势**：① 别跟 WebView 的框较劲，让页面按真实视口重排——Kotlin 侧把可用宽度（`NativeShell.availOf`）直接写进 `meta[viewport]` 的 `width`，`initial-scale` 固定 1，不再拼动态比例；② 自己算、自己写 meta，不调页面闭包里的 `syncLand()`（远程页上全局取不到，原地切会话 / 导航赶在文档就绪前都会等空）；③ 防重复注入的短路（`lastViewportKey`）要跟 URL 绑定，否则本地页 → 远程页导航之后新文档永远等不到注入；④ 切换视口形态时清一次 `window.scrollX`，否则上一份视口的横向滚动位置会被浏览器保留，切回来只看得到页面中间一段。
+- **现象 A（0.3.104 前）**：横屏写 `width=1280` + 算出来的 `initial-scale` 指望缩放把 1280 CSS 塞进可用宽度，结果左侧黑带、抽屉打开时正文整块被推出屏幕、切回竖屏留一条被裁的侧栏残片。
+- **现象 B（0.3.114，真机复现）**：改成把可用宽度拼进 `meta[viewport]` 的 `width` 后，878 CSS 宽的横屏设备抽屉一开，抽屉与正文之间露出一条约 320 CSS 宽的**纯白带**（抽屉关着没有）；640 CSS 宽设备因 `coerceAtLeast(320f)` 兜底恰好互补，掩盖了问题。
+- **根因**：Android WebView 对**页面加载后动态改出来的 `<meta viewport>` 一律不重新应用** —— `initial-scale` 不算，`width` 也不算。现象 A 里页面仍按 1280 CSS 全宽排版；现象 B 里页面仍按整屏 CSS 宽排版，壳又用 `translationX` 把 WebView 右推抽屉宽 —— 「视口扣宽度 + 整体平移」双让位，中间就露白。另外页面注入脚本 `syncLand` 监听 `resize`，物理窄化一触发就把 meta 抢回 `width=1280`，与壳互相打架。
+- **判据**：横屏真机/模拟器（MuMu density 700 → 3840/4.375 = 878 CSS）抽屉开：抽屉约占 36%、其后**无白带**、正文直接铺到竖轨左侧；白带 lum≈255、带内最暗点仍 >247（纯空白）。`innerWidth` 应等于 WebView 的物理宽折算的 CSS 宽（已扣竖轨与抽屉）。640 CSS 宽**不足以复现**，须用 ~878 CSS 宽设备。
+- **姿势**：① 让视口**物理**变窄——横屏把 WebView 的 `layoutParams.width` 写成「父宽 − max(竖轨, 右抽屉) − 左抽屉」（`NativeShell.applyLandscapeFrame` 经 `setMargin` 落宽），再 `translationX` 右移左抽屉宽；宿主每轮布局的重置由 `attachWebView` 里既有的 `addOnLayoutChangeListener` 重放 `applyRailSpace→applyShift` 兜住；② meta 横竖屏都只写 `width=device-width, initial-scale=1`，不再拼任何数字宽度；③ 壳在页面里立 `window.__pocketNativeViewport=1`、`documentElement[data-pocket-native=1]`，注入脚本 `syncLand` 据此跳过 meta 抢写、CSS 的 `width:calc(100vw - var(--bar-rail))` 双扣规则据此豁免（物理窄后 100vw 已是可用宽度，再扣 56px 会在右侧留缝）；④ 不调页面闭包里的 `syncLand()`（远程页上全局取不到，原地切会话 / 导航赶在文档就绪前都会等空）；⑤ 防重复注入的短路（`lastViewportKey`）要跟 URL 绑定，否则本地页 → 远程页导航之后新文档永远等不到注入；⑥ 切换视口形态时清一次 `window.scrollX`，否则上一份视口的横向滚动位置会被浏览器保留，切回来只看得到页面中间一段。
 
 ### 5.20 发布脚本把上一版安装包当成新版传上去
 
