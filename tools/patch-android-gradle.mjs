@@ -1244,6 +1244,42 @@ if (existsSync(nativeSrcDir)) {
   console.log(`[patch-android] 原生壳 Kotlin 同步完成（${wanted.length} 个文件，其中 ${copied} 个更新）`);
 }
 
+// ---------- vendored tailcat-kotlin 源码 ----------
+// tailcat-kotlin 未发布到 Maven Central，只能 vendor 源码（来源与裁剪见源目录 PROVENANCE.md）。
+// 它保留上游的 io/tailcat 包路径与目录层级，所以这里递归整棵拷进 gen 的 src/main/java。
+// 源目录里删掉的文件也要从 gen 清掉，否则旧类会和新的并存导致编译冲突。
+const tailcatSrcDir = join(appDir, 'src-tauri', 'android', 'tailcat');
+const tailcatDstDir = join(genDir, 'src', 'main', 'java');
+function listKotlinFiles(root, prefix = '') {
+  if (!existsSync(root)) return [];
+  const found = [];
+  for (const entry of readdirSync(root, { withFileTypes: true })) {
+    const rel = prefix ? `${prefix}/${entry.name}` : entry.name;
+    if (entry.isDirectory()) found.push(...listKotlinFiles(join(root, entry.name), rel));
+    else if (entry.name.endsWith('.kt')) found.push(rel);
+  }
+  return found;
+}
+if (existsSync(tailcatSrcDir)) {
+  const wanted = listKotlinFiles(join(tailcatSrcDir, 'io'));
+  let copied = 0;
+  for (const rel of wanted) {
+    const from = join(tailcatSrcDir, 'io', rel);
+    const to = join(tailcatDstDir, 'io', rel);
+    mkdirSync(dirname(to), { recursive: true });
+    const body = readFileSync(from, 'utf8');
+    if (!existsSync(to) || readFileSync(to, 'utf8') !== body) {
+      writeFileSync(to, body);
+      copied += 1;
+    }
+  }
+  const wantedSet = new Set(wanted.map((rel) => `io/${rel}`));
+  for (const rel of listKotlinFiles(join(tailcatDstDir, 'io'))) {
+    if (!wantedSet.has(`io/${rel}`)) rmSync(join(tailcatDstDir, 'io', rel), { force: true });
+  }
+  console.log(`[patch-android] tailcat Kotlin 同步完成（${wanted.length} 个文件，其中 ${copied} 个更新）`);
+}
+
 // ---------- 横屏 JS 桥的 R8 keep 规则 ----------
 // release 开了 R8（optimization.enable），@JavascriptInterface 方法默认会被裁掉或改名，
 // 那样底栏的「横竖屏」按钮点了就没反应。build.gradle.kts 用 fileTree("**/*.pro") 收集
