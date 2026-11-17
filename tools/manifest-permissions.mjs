@@ -19,6 +19,7 @@ export const REQUIRED_PERMISSIONS = [
   ['POST_NOTIFICATIONS', 'Android 13+：不声明就永远拿不到通知权限，任务通知一条都弹不出来'],
   ['FOREGROUND_SERVICE', 'Android 9+：前台服务的基础权限，不声明就起不了后台保活'],
   ['FOREGROUND_SERVICE_DATA_SYNC', 'Android 14+：dataSync 类型前台服务必需，退到后台靠它躲过冻结继续收通知'],
+  ['REQUEST_IGNORE_BATTERY_OPTIMIZATIONS', '通知设置页跳省电策略「无限制」必需，不声明该系统页会拒绝打开'],
 ];
 
 const INTERNET_LINE =

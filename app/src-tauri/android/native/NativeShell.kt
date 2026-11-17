@@ -49,6 +49,9 @@ class NativeShell(
   private var settings: SettingsView? = null
   private var logView: LogView? = null
   private var logOpen = false
+  /** 通知与权限二级页：挂在设置页之上，返回键先消费它。 */
+  private var notifyView: NotifySettingsView? = null
+  private var notifyOpen = false
   private var webView: WebView? = null
 
   private var drawerOpen = false
@@ -192,6 +195,15 @@ class NativeShell(
     )
     logs.visibility = View.GONE
     logView = logs
+
+    // 通知与权限页最后建、层级最高：从设置页点进来要盖住它。
+    val notifyPanel = NotifySettingsView(activity, this)
+    host.addView(
+      notifyPanel,
+      FrameLayout.LayoutParams(ViewGroup.LayoutParams.MATCH_PARENT, ViewGroup.LayoutParams.MATCH_PARENT),
+    )
+    notifyPanel.visibility = View.GONE
+    notifyView = notifyPanel
 
     host.addView(
       snack,
@@ -1437,6 +1449,25 @@ class NativeShell(
 
   fun isLogOpen(): Boolean = logOpen
 
+  // ---- 通知与权限二级页 ----
+
+  fun openNotifySettings() {
+    if (notifyOpen) return
+    val panel = notifyView ?: return
+    // 不 closeSettings：返回时回到设置页，符合「二级页」的层级预期。
+    notifyOpen = true
+    panel.render()
+    panel.visibility = View.VISIBLE
+  }
+
+  fun closeNotifySettings() {
+    if (!notifyOpen) return
+    notifyView?.visibility = View.GONE
+    notifyOpen = false
+  }
+
+  fun isNotifyOpen(): Boolean = notifyOpen
+
   /** 扫码添加：交给页面里那份实现（jsQR 已在页面里，原生不重复引二维码库）。 */
   fun scanAdd() {
     closeSettings()
@@ -1444,8 +1475,12 @@ class NativeShell(
     host.scanAdd()
   }
 
-  /** 返回键：设置页 → 抽屉 → 交给系统。返回 true 表示已消费。 */
+  /** 返回键：通知页 → 日志页 → 设置页 → 右抽屉 → 左抽屉 → 交给系统。返回 true 表示已消费。 */
   fun handleBack(): Boolean {
+    if (notifyOpen) {
+      closeNotifySettings()
+      return true
+    }
     if (logOpen) {
       closeLog()
       return true
