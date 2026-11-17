@@ -24,7 +24,7 @@
 import { existsSync, readFileSync, writeFileSync, mkdirSync, readdirSync, rmSync } from 'node:fs';
 import { dirname, join } from 'node:path';
 import { fileURLToPath } from 'node:url';
-import { ensurePermissions, ensureServiceDeclaration } from './manifest-permissions.mjs';
+import { ensurePermissions, ensureServiceDeclaration, ensureWindowSoftInputMode } from './manifest-permissions.mjs';
 
 const here = dirname(fileURLToPath(import.meta.url));
 const appDir = join(here, '..', 'app');
@@ -114,11 +114,15 @@ if (existsSync(manifestPath)) {
   }
   // 权限给了还不够：前台服务必须在 <application> 里声明，且带 dataSync 类型。
   const svc = ensureServiceDeclaration(xml, { name: '.NotifyKeepAliveService', type: 'dataSync' });
-  const finalXml = svc.xml;
+  // 输入法遮挡输入框：MainActivity 不声明 windowSoftInputMode 时 WebView 默认 adjustPan
+  // （键盘弹起只平移窗口，输入框照样被盖）。adjustResize 让窗口随键盘缩小。
+  const softInput = ensureWindowSoftInputMode(svc.xml);
+  const finalXml = softInput.xml;
   if (finalXml !== manifest) writeFileSync(manifestPath, finalXml);
   for (const perm of added) console.log(`[patch-android] AndroidManifest 已声明 ${perm}`);
   if (svc.added) console.log('[patch-android] AndroidManifest 已声明 NotifyKeepAliveService 前台服务');
-  if (!added.length && !svc.added) console.log('[patch-android] AndroidManifest 权限与服务已是目标状态');
+  if (softInput.added) console.log('[patch-android] MainActivity 已声明 adjustResize，键盘弹起时窗口会缩小');
+  if (!added.length && !svc.added && !softInput.added) console.log('[patch-android] AndroidManifest 权限与服务已是目标状态');
 }
 
 // ---------- 通知栏小图标 ----------
@@ -447,10 +451,15 @@ class MainActivity : TauriActivity() {
     // WebView 的 setPadding 不搬内容（内容层自己铺满），只能改外边距：
     // 视口真的缩掉一块，顶栏才真的落到状态栏下面。
     val bars = insets.getInsets(WindowInsetsCompat.Type.systemBars())
+    // 键盘弹起时 ime() 给出键盘高度。取系统栏与键盘的较大值，不能相加：
+    // manifest 已声明 adjustResize，窗口会随键盘缩小，相加等于扣两次，
+    // 输入框上方会多出一块空白。键盘收起时 ime.bottom=0，沿用系统栏高度。
+    val ime = insets.getInsets(WindowInsetsCompat.Type.ime())
+    val bottom = maxOf(bars.bottom, ime.bottom)
     val lp = view.layoutParams as? ViewGroup.MarginLayoutParams ?: return
-    if (lp.topMargin == bars.top && lp.bottomMargin == bars.bottom) return
+    if (lp.topMargin == bars.top && lp.bottomMargin == bottom) return
     lp.topMargin = bars.top
-    lp.bottomMargin = bars.bottom
+    lp.bottomMargin = bottom
     view.layoutParams = lp
   }
 
