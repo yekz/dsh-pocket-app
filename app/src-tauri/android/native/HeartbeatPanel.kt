@@ -16,7 +16,7 @@ import java.util.Calendar
  * → 「诊断」可展开。默认收起诊断，因为**平时只想看「现在通不通、快不快」**，
  * 十几行体检项摊在首屏会把这条结论挤到看不见。
  *
- * 所有诊断项都读真实数据（心跳窗口、线路结果、插件版本、宿主平台）。
+ * 所有诊断项都读真实数据（心跳窗口、线路结果、App 版本、宿主平台）。
  * 没有采集到的项宁可不画，也不编一个「正常」——诊断面板写假读数，比没有面板更糟。
  */
 class HeartbeatPanel(
@@ -194,7 +194,7 @@ class HeartbeatPanel(
     row("公网", lineValue(status.wanOk, status.wanMs, status.wanNote))
 
     val version = shell.bootstrap.version
-    if (version.isNotEmpty()) row("插件版本", version)
+    if (version.isNotEmpty()) row("App 版本", version)
     if (platform.isNotEmpty()) row("电脑系统", platform)
   }
 

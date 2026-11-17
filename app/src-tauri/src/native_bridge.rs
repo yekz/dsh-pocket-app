@@ -141,6 +141,12 @@ pub fn status_payload(
             "wanMs": status.map(|s| s.wan_ms).unwrap_or(0),
             "lanNote": status.map(|s| s.lan_note.clone()).unwrap_or_default(),
             "wanNote": status.map(|s| s.wan_note.clone()).unwrap_or_default(),
+            // 诊断面板与心跳条要的三样：首选线路通没通、它的延迟、最近 60 次探测。
+            // 漏一个字段界面上不会报错——条画不出来、面板写「不可用」，
+            // 看起来像网络真断，实际只是桥没带。
+            "reachable": status.map(|s| s.reachable).unwrap_or(false),
+            "ms": status.map(|s| s.ms).unwrap_or(0),
+            "beat": status.map(|s| s.beat.clone()).unwrap_or_default(),
         }));
     }
     json!({ "servers": list })
@@ -681,6 +687,36 @@ mod tests {
         assert_eq!(list[0]["lanMs"], json!(12));
         assert_eq!(list[1]["online"], json!(false));
         assert_eq!(list[1]["channel"], json!("offline"));
+    }
+
+    #[test]
+    fn status_payload_carries_reachable_ms_and_beat() {
+        let servers = vec![server("a", "书房")];
+        let mut statuses = HashMap::new();
+        statuses.insert(
+            "a".to_string(),
+            LineStatus {
+                channel: "lan".to_string(),
+                reachable: true,
+                ms: 7,
+                lan_ok: true,
+                lan_ms: 7,
+                beat: vec![crate::BeatSample {
+                    at: 1_700_000_000_000,
+                    ms: Some(7),
+                    ch: "lan".to_string(),
+                    level: crate::BEAT_FAST,
+                }],
+                ..Default::default()
+            },
+        );
+        let list = status_payload(&servers, &statuses)["servers"].clone();
+        // 少这三样，原生壳心跳条画不出来、面板把「通着」写成「不可用」。
+        assert_eq!(list[0]["reachable"], json!(true));
+        assert_eq!(list[0]["ms"], json!(7));
+        assert_eq!(list[0]["beat"][0]["level"], json!(2));
+        assert_eq!(list[0]["beat"][0]["ms"], json!(7));
+        assert_eq!(list[0]["beat"][0]["ch"], json!("lan"));
     }
 
     #[test]
