@@ -975,8 +975,10 @@ class DrawerView(private val activity: Activity, private val shell: NativeShell)
       )
     }
 
-    add("内", line?.lanOk ?: false, line?.lanMs ?: 0, p.lan, true)
-    add("公", line?.wanOk ?: false, line?.wanMs ?: 0, p.wan, false)
+    // 读数优先用纯链路延时（TCP 握手），量不到（回环入口）才退回完整请求耗时。
+    // 用户问「网快不快」，答的是链路；完整请求那一位留在诊断面板里。
+    add("内", line?.lanOk ?: false, line?.lanConnMs ?: line?.lanMs ?: 0, p.lan, true)
+    add("公", line?.wanOk ?: false, line?.wanConnMs ?: line?.wanMs ?: 0, p.wan, false)
 
     val strip = BeatStrip(context) { openHeartbeat(server) }.apply {
       bind(line?.beat ?: emptyList(), line?.channel ?: "offline")

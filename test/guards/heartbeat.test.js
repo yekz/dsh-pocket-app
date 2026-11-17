@@ -113,3 +113,29 @@ test('Kotlin 与 Rust 的三档数值一致', () => {
     assert.equal(kVal, rVal, `档位 ${k}：Kotlin=${kVal} 与 Rust=${rVal} 不一致，需协调`);
   }
 });
+
+// 「纯链路延时」＝只量 TCP 握手那一圈，不含 TLS、不含 HTTP。
+// 它和「完整请求耗时」并排显示，用户才看得出慢在链路还是慢在服务。
+
+test('纯链路延时只量 TCP 握手，Rust 一处算', () => {
+  const rust = read('app/src-tauri/src/lib.rs');
+  assert.ok(rust.includes('pub fn tcp_connect_ms'), 'TCP 握手计时要在 Rust 里定义一次');
+  assert.ok(rust.includes('pub lan_conn_ms: Option<u64>'), '内网纯链路耗时要进 LineStatus');
+  assert.ok(rust.includes('pub wan_conn_ms: Option<u64>'), '公网纯链路耗时要进 LineStatus');
+  const production = rust.split('mod tests')[0];
+  assert.ok(!/TlsConnector|rustls/.test(production), '计时不许沾 TLS：沾了就又变回完整请求');
+});
+
+test('纯链路延时能到达原生壳：桥上带、模型读、面板显示', () => {
+  const bridge = read('app/src-tauri/src/native_bridge.rs');
+  assert.ok(bridge.includes('"lanConnMs"'), '状态快照要带 lanConnMs，漏了面板只能写「—」');
+  assert.ok(bridge.includes('"wanConnMs"'), '状态快照要带 wanConnMs');
+
+  const models = read(`${NATIVE_DIR}/Models.kt`);
+  assert.ok(models.includes('val lanConnMs: Long?'), '模型要带可空 lanConnMs');
+  assert.ok(models.includes('val wanConnMs: Long?'), '模型要带可空 wanConnMs');
+  assert.ok(models.includes('lanConnMs = '), '解析要读 lanConnMs');
+
+  const panel = read(`${NATIVE_DIR}/HeartbeatPanel.kt`);
+  assert.ok(panel.includes('纯链路'), '诊断面板要把纯链路延时单独列一行');
+});

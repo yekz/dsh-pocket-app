@@ -146,6 +146,10 @@ pub fn status_payload(
             // 看起来像网络真断，实际只是桥没带。
             "reachable": status.map(|s| s.reachable).unwrap_or(false),
             "ms": status.map(|s| s.ms).unwrap_or(0),
+            // 纯链路延时（TCP 握手）：抽屉的读数与面板顶部用它，完整请求耗时留在
+            // lanMs / wanMs 里给诊断。量不到就是 null——0 ms 读起来像「快到不用时间」。
+            "lanConnMs": status.and_then(|s| s.lan_conn_ms),
+            "wanConnMs": status.and_then(|s| s.wan_conn_ms),
             "beat": status.map(|s| s.beat.clone()).unwrap_or_default(),
         }));
     }
@@ -763,6 +767,44 @@ mod tests {
         assert_eq!(list[0]["beat"][0]["level"], json!(2));
         assert_eq!(list[0]["beat"][0]["ms"], json!(7));
         assert_eq!(list[0]["beat"][0]["ch"], json!("lan"));
+    }
+
+    /// 面板要和「完整请求耗时」并排显示「纯链路延时」。
+    /// 漏了这一样，面板只能写「—」，用户会以为没测到。
+    #[test]
+    fn status_payload_carries_conn_ms() {
+        let servers = vec![server("a", "书房")];
+        let mut statuses = HashMap::new();
+        statuses.insert(
+            "a".to_string(),
+            LineStatus {
+                channel: "wan".to_string(),
+                reachable: true,
+                ms: 108,
+                wan_ok: true,
+                wan_ms: 108,
+                lan_conn_ms: None,
+                wan_conn_ms: Some(62),
+                ..Default::default()
+            },
+        );
+        let list = status_payload(&servers, &statuses)["servers"].clone();
+        assert_eq!(list[0]["wanConnMs"], json!(62));
+        assert_eq!(list[0]["lanConnMs"], json!(null), "回环不量，就该是 null");
+    }
+
+    /// 量不到就是 null：写 0 ms 在面板上读起来像「快到不用时间」。
+    #[test]
+    fn status_payload_keeps_conn_ms_null_when_unmeasured() {
+        let servers = vec![server("a", "书房")];
+        let mut statuses = HashMap::new();
+        statuses.insert(
+            "a".to_string(),
+            LineStatus { channel: "offline".to_string(), ..Default::default() },
+        );
+        let list = status_payload(&servers, &statuses)["servers"].clone();
+        assert_eq!(list[0]["wanConnMs"], json!(null));
+        assert_eq!(list[0]["lanConnMs"], json!(null));
     }
 
     #[test]

@@ -9,6 +9,7 @@
 use serde::{Deserialize, Serialize};
 use std::collections::HashMap;
 use std::io::Read;
+use std::net::ToSocketAddrs;
 use std::path::PathBuf;
 use std::sync::{Arc, Condvar, Mutex};
 use std::time::{Duration, Instant};
@@ -27,6 +28,9 @@ pub const POLL_SECS: u64 = 10;
 pub const PROBE_TIMEOUT_LAN_MS: u64 = 800;
 /// 公网探测超时。要过中转（外网 RTT + TLS 握手），给 1.5 秒。
 pub const PROBE_TIMEOUT_WAN_MS: u64 = 1500;
+/// 纯链路延时（TCP 握手）的超时。握手比完整请求早结束，给一半就够，
+/// 免得后台轮询因为一个连不上的地址卡住整轮探测。
+pub const PROBE_TIMEOUT_CONN_MS: u64 = 800;
 /// 一次「打开」从点击到发出导航的总预算。改前最坏是「探内网 3s + 验本线密码 3s +
 /// 验另一条线 3s」的串行 9 秒，用户只看到转圈。并发之后正常情况 ≤3s，
 /// 这里再兜一条总时限：超过它就不再为了「换条线试试」继续追加等待。
@@ -112,6 +116,11 @@ pub struct LineStatus {
     /// 有这句提示，用户才知道是「没连同一个 Wi-Fi」还是「服务没开」。
     pub lan_note: String,
     pub wan_note: String,
+    /// 纯链路延时：只量 TCP 握手那一圈，不含 TLS、不含 HTTP。两条线路各量一次——
+    /// 抽屉里「内 / 公」两格都要显示链路数，混着完整请求会读不懂。
+    /// 量不到是 `None`（回环地址不量），面板写「—」，不写 0。
+    pub lan_conn_ms: Option<u64>,
+    pub wan_conn_ms: Option<u64>,
     /// 心跳窗口：最近 BEAT_WINDOW 次探测，一格一次。抽屉画最近 16 格，
     /// 诊断面板按时间窗画 5 分钟折线。空表示还没探过。
     pub beat: Vec<BeatSample>,
@@ -329,6 +338,33 @@ impl LineStatus {
             st.ms = wan_ms;
         } else {
             st.channel = "offline".into();
+        }
+        // 纯链路延时：两条线路各量一次 TCP 握手。探不通也量——
+        // 中转还在而宿主掉了，这时链路数照样有意义（面板据此区分「网断」和「机没开」）。
+        // 两个地址在同一个 scope 里并行量，整轮探测不会因为多测一次而变慢一倍。
+        let (lan_conn, wan_conn) = std::thread::scope(|scope| {
+            let lan_handle = (!lan_url.trim().is_empty() && !is_loopback_base(&lan_url)).then(|| {
+                let u = lan_url.clone();
+                scope.spawn(move || tcp_connect_ms(&u))
+            });
+            let wan_handle = (!wan_url.trim().is_empty() && !is_loopback_base(&wan_url)).then(|| {
+                let u = wan_url.clone();
+                scope.spawn(move || tcp_connect_ms(&u))
+            });
+            let lan = lan_handle.and_then(|h| h.join().unwrap_or(None));
+            let wan = wan_handle.and_then(|h| h.join().unwrap_or(None));
+            (lan, wan)
+        });
+        st.lan_conn_ms = lan_conn;
+        st.wan_conn_ms = wan_conn;
+        // 通着的时候，界面显示与心跳档位都用纯链路延时：用户问的是网快不快。
+        // 完整请求耗时没丢，留在 lan_ms / wan_ms 里给诊断面板。
+        // 探不通时不覆盖，否则离线机器会顶着一个好看的链路数装成在线。
+        if st.reachable {
+            let conn = if st.channel == "lan" { st.lan_conn_ms } else { st.wan_conn_ms };
+            if let Some(conn) = conn {
+                st.ms = conn;
+            }
         }
         st
     }
@@ -866,6 +902,79 @@ fn probe_timeout_for(base: &str) -> u64 {
         PROBE_TIMEOUT_LAN_MS
     } else {
         PROBE_TIMEOUT_WAN_MS
+    }
+}
+
+/// 从入口地址里拆出 (主机, 端口)。端口按协议取默认值：https 443、http 80。
+///
+/// 只做够用的事：接受 `scheme://host:port/path`，裸主机名按 http 处理。
+/// 拆不出来返回 None——量不到纯链路延时，面板就写「—」，不猜。
+fn host_port_of(base: &str) -> Option<(String, u16)> {
+    let trimmed = base.trim();
+    if trimmed.is_empty() {
+        return None;
+    }
+    let (scheme, rest) = match trimmed.split_once("://") {
+        Some((s, r)) => (s.to_ascii_lowercase(), r),
+        None => ("http".to_string(), trimmed),
+    };
+    let hostport = rest.split(['/', '?', '#']).next().unwrap_or("");
+    if hostport.is_empty() {
+        return None;
+    }
+    let default_port = if scheme == "https" { 443 } else { 80 };
+    // 带方括号的 IPv6 字面量：[fe80::1]:3081
+    if let Some(end) = hostport.find(']') {
+        let host = hostport[1..end].to_string();
+        let port = hostport[end + 1..]
+            .strip_prefix(':')
+            .and_then(|p| p.parse::<u16>().ok())
+            .unwrap_or(default_port);
+        return (!host.is_empty()).then_some((host, port));
+    }
+    match hostport.rsplit_once(':') {
+        Some((host, port)) => match port.parse::<u16>() {
+            Ok(p) => (!host.is_empty()).then_some((host.to_string(), p)),
+            Err(_) => None,
+        },
+        None => Some((hostport.to_string(), default_port)),
+    }
+}
+
+/// 纯链路延时：DNS 解析在计时前做完，只量 TCP 握手（SYN → SYN/ACK）那一圈。
+///
+/// 数按毫秒向上取整：低于 1 ms 一律记 1，免得面板上出现 `0 ms` 这种读起来像
+/// 「没用时间」的读数。连上立刻关，不发 HTTP、不做 TLS——那两样属于完整请求，
+/// 由 `probe_detail` 单独给数。
+pub fn tcp_connect_ms(base: &str) -> Option<u64> {
+    let (host, port) = host_port_of(base)?;
+    let addrs: Vec<std::net::SocketAddr> = (host.as_str(), port)
+        .to_socket_addrs()
+        .ok()?
+        .collect();
+    let addr = *addrs.first()?;
+    let started = std::time::Instant::now();
+    let timeout = Duration::from_millis(PROBE_TIMEOUT_CONN_MS);
+    let stream = std::net::TcpStream::connect_timeout(&addr, timeout).ok()?;
+    let ms = started.elapsed().as_millis().max(1) as u64;
+    drop(stream);
+    Some(ms)
+}
+
+/// 这个入口是不是本机回环。回环的 TCP 连接不经过网卡，量出来是 0 ms，
+/// 对「网络快不快」没有任何信息量，所以干脆不给数。
+fn is_loopback_base(base: &str) -> bool {
+    match host_port_of(base) {
+        Some((host, _)) => {
+            if host.eq_ignore_ascii_case("localhost") {
+                return true;
+            }
+            match host.parse::<std::net::IpAddr>() {
+                Ok(ip) => ip.is_loopback(),
+                Err(_) => false,
+            }
+        }
+        None => false,
     }
 }
 
@@ -8751,6 +8860,53 @@ mod tests {
         assert_eq!(st.status.get("s1").unwrap().channel, "wan");
     }
 
+    /// 「纯链路延时」只量 TCP 握手那一圈：DNS 解析在计时前做完，
+    /// 握手之后立刻关连接，不发 HTTP、不做 TLS。返回的是这一段往返的毫秒数。
+    #[test]
+    fn tcp_connect_ms_measures_a_listening_port() {
+        let listener = std::net::TcpListener::bind("127.0.0.1:0").unwrap();
+        listener.set_nonblocking(true).unwrap();
+        let addr = listener.local_addr().unwrap();
+
+        let ms = tcp_connect_ms(&format!("http://{addr}"));
+
+        assert!(ms.is_some(), "本机有监听，应该量到耗时");
+        // 真连上过才算：只算地址不连接也会得到一个「成功」，那测的就不是链路。
+        let mut accepted = false;
+        for _ in 0..100 {
+            if listener.accept().is_ok() {
+                accepted = true;
+                break;
+            }
+            std::thread::sleep(Duration::from_millis(5));
+        }
+        assert!(accepted, "返回耗时前必须真的建立了连接");
+    }
+
+    /// 解析不出主机、或端口没人听时返回 None——面板据此写「—」，
+    /// 不能写 0 ms，0 ms 看起来像「快到不用时间」。
+    ///
+    /// 这里不用「域名不存在」做用例：本机常挂 DNS 劫持式的代理（TUN/Clash），
+    /// 任何域名都能解析到假网段，连接还会「成功」——那样的断言在本机能过、
+    /// 换一台机器就红。用本机一个先绑后放的端口，拒绝连接是确定行为。
+    #[test]
+    fn tcp_connect_ms_returns_none_when_host_is_unusable() {
+        assert_eq!(tcp_connect_ms(""), None);
+        let closed_port = {
+            let l = std::net::TcpListener::bind("127.0.0.1:0").unwrap();
+            l.local_addr().unwrap().port()
+        };
+        assert_eq!(tcp_connect_ms(&format!("http://127.0.0.1:{closed_port}")), None, "没人听的端口必须给 None");
+    }
+
+    #[test]
+    fn host_port_of_parses_default_and_explicit_port() {
+        assert_eq!(host_port_of("https://a.example.com/x?y=1"), Some(("a.example.com".to_string(), 443)));
+        assert_eq!(host_port_of("https://a.example.com:8443/x"), Some(("a.example.com".to_string(), 8443)));
+        assert_eq!(host_port_of("http://127.0.0.1:3081"), Some(("127.0.0.1".to_string(), 3081)));
+        assert_eq!(host_port_of(""), None);
+    }
+
     /// 线上形状：camelCase，探不通时 ms 是 null 而不是 0（0ms 会被读成「极快」）。
     #[test]
     fn beat_sample_serializes_camel_case() {
@@ -8787,6 +8943,7 @@ mod tests {
             channel: "offline".into(), reachable: false, ms: 0,
             lan_ok: false, lan_ms: 0, wan_ok: false, wan_ms: 0,
             lan_note: "原内网备注".into(), wan_note: "原公网备注".into(),
+            lan_conn_ms: None, wan_conn_ms: None,
             beat: vec![sample_at(1, Some(7))],
         };
         let mut st = state_with_server("s1", base);

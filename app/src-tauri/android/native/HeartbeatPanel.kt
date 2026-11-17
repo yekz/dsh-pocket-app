@@ -196,8 +196,12 @@ class HeartbeatPanel(
     if (window.isNotEmpty()) row("近五分钟采样", "成功 $ok/${window.size} 次")
     row("设备连接", if (status.reachable) "可用" else "不可用")
 
-    row("内网", lineValue(status.lanOk, status.lanMs, status.lanNote))
-    row("公网", lineValue(status.wanOk, status.wanMs, status.wanNote))
+    // 纯链路延时是默认读数（标题、折线、统计都用它）；完整请求耗时往后排，
+    // 它含 TLS 与宿主处理，比链路大一截，两个数并排才看得出慢在哪一段。
+    val conn = if (status.channel == "lan") status.lanConnMs else status.wanConnMs
+    row("纯链路", conn?.let { "$it ms" } ?: "—")
+    row("完整请求 · 内网", lineValue(status.lanOk, status.lanMs, status.lanNote))
+    row("完整请求 · 公网", lineValue(status.wanOk, status.wanMs, status.wanNote))
 
     val version = shell.bootstrap.version
     if (version.isNotEmpty()) row("App 版本", version)
