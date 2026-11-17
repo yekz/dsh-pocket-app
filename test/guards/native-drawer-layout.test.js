@@ -246,3 +246,22 @@ test('updatedAt 取不到的会话，点过一次也要能移出', () => {
     '点过的判定不能因为 stamp 为 0 就恒假',
   );
 });
+
+test('正在看的会话在「进行中」里也要高亮，两处用的是同一套当前态样式', () => {
+  const drawer = read(`${NATIVE_DIR}/DrawerView.kt`);
+  // 只取 activeRow 的函数体：会话行里也有一模一样的写法，全局搜等于没验。
+  const body = drawer.match(/private fun activeRow\([\s\S]*?\n  \}/)?.[0] ?? '';
+  assert.ok(body.length > 200, `要能定位到 activeRow 的函数体，实际取到 ${body.length} 字符`);
+  assert.ok(
+    /val isCurrent = session\.id == shell\.currentSessionId/.test(body),
+    '「进行中」那行也要知道自己是不是当前会话',
+  );
+  assert.ok(
+    /if \(isCurrent\) setBackgroundDrawable\(Theme\.rounded\(p\.current\)\)/.test(body),
+    '当前会话要有底衬，和下面会话列表同一个 p.current',
+  );
+  assert.ok(
+    /if \(isCurrent\) p\.clayText else p\.ink2/.test(body),
+    '当前会话标题用 clayText，和会话行同色',
+  );
+});

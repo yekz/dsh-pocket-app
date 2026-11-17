@@ -13,11 +13,14 @@ import androidx.core.view.ViewCompat
 import androidx.core.view.WindowInsetsCompat
 
 /**
- * 吸顶的原生顶栏：平台标记 → 标题 → 内/公两行线路。
+ * 吸顶的原生顶栏：平台标记 → 标题 → 当前线路的延时。
  *
  * 版式与 0.3.85 的 `#__pocket_top` 对齐：条高 44dp（安全区只吃超出 10dp 的部分），
- * 左右各 14dp，三块之间 9dp；平台标记 20dp、标题衬线 600/14.5sp、线路两行右对齐
- * 等宽 9.5sp，每行一颗 5dp 圆点。
+ * 左右各 14dp，三块之间 9dp；平台标记 15dp、标题衬线 600/14.5sp、线路一行右对齐
+ * 等宽 9.5sp，带一颗 5dp 圆点。
+ *
+ * 线路只显示一条：线路状态里已经有「现在走的是哪条」（`LineStatus.channel`），
+ * 并排两行要人自己比哪行亮着，还白占一行高度、把标题挤窄。
  *
  * 子 View 在构造时一次建好，[render] 只换文字、颜色与字形。线路状态每几秒推一次，
  * 重建整条会让顶栏闪一下，也要多付一次测量与布局。
@@ -27,8 +30,7 @@ class TopBarView(activity: Activity, private val shell: NativeShell) : FrameLayo
   private val icon: Glyphs.Platform
   private val title: TextView
   private val meta: LinearLayout
-  private val lanRow: LaneRow
-  private val wanRow: LaneRow
+  private val laneRow: LaneRow
 
   /** 已经加进 padding 的状态栏高度。挡掉重复派发，避免每来一次 inset 就重排一遍。 */
   private var insetTop = -1
@@ -37,21 +39,20 @@ class TopBarView(activity: Activity, private val shell: NativeShell) : FrameLayo
     val p = Theme.palette(activity)
     setBackgroundDrawable(Theme.rounded(p.surface))
 
-    icon = Glyphs.Platform(activity, p.ink, "unknown", ICON_DP)
+    // 平台图标只是「这是台什么机器」的标记，用次要色 + 小尺寸，别和标题抢视线。
+    icon = Glyphs.Platform(activity, p.muted, "unknown", ICON_DP)
 
     title = Theme.text(activity, 14.5f, p.ink, Theme.Face.SERIF_BOLD).apply {
       maxLines = 1
       ellipsize = TextUtils.TruncateAt.END
     }
 
-    lanRow = LaneRow(activity, "内", lan = true)
-    wanRow = LaneRow(activity, "公", lan = false)
+    laneRow = LaneRow(activity)
 
     meta = LinearLayout(activity).apply {
       orientation = LinearLayout.VERTICAL
       gravity = Gravity.CENTER_VERTICAL or Gravity.END
-      addView(lanRow, LinearLayout.LayoutParams(ViewGroup.LayoutParams.MATCH_PARENT, ViewGroup.LayoutParams.WRAP_CONTENT))
-      addView(wanRow, LinearLayout.LayoutParams(ViewGroup.LayoutParams.MATCH_PARENT, ViewGroup.LayoutParams.WRAP_CONTENT))
+      addView(laneRow, LinearLayout.LayoutParams(ViewGroup.LayoutParams.MATCH_PARENT, ViewGroup.LayoutParams.WRAP_CONTENT))
     }
 
     val row = LinearLayout(activity).apply {
@@ -121,7 +122,7 @@ class TopBarView(activity: Activity, private val shell: NativeShell) : FrameLayo
       ?: hostPlatform.takeIf { it.isNotEmpty() }
       ?: bootstrap.platform
 
-    icon.setColor(p.ink)
+    icon.setColor(p.muted)
     icon.setKind(platformKind(platform))
 
     title.text = when {
@@ -131,14 +132,30 @@ class TopBarView(activity: Activity, private val shell: NativeShell) : FrameLayo
     }
 
     if (current == null) {
-      // 已经加过机器、只是还没探到线路：两行都挂空，圆点退成 off 色。
+      // 已经加过机器、只是还没探到线路：读数挂空，圆点退成 off 色。
       // 不写「不通」——「还没测」和「测了不通」是两件事。
-      lanRow.update(false, 0)
-      wanRow.update(false, 0)
+      laneRow.update("", false, 0, false)
       return
     }
-    lanRow.update(current.lanOk, current.lanMs)
-    wanRow.update(current.wanOk, current.wanMs)
+    // 只显示正在用的那条：channel 是线路选择的结果（lan / wan / offline），
+    // 不是我们自己猜「哪个数小就用哪个」——实际走的路由由它决定。
+    val onLan = current.channel == "lan"
+    val onWan = current.channel == "wan"
+    val ok = when {
+      onLan -> current.lanOk
+      onWan -> current.wanOk
+      else -> false
+    }
+    laneRow.update(
+      when {
+        onLan -> "内"
+        onWan -> "公"
+        else -> ""
+      },
+      ok,
+      if (onWan) current.wanMs else current.lanMs,
+      onLan,
+    )
   }
 
   /**
@@ -168,8 +185,7 @@ class TopBarView(activity: Activity, private val shell: NativeShell) : FrameLayo
    * 一眼能比出内外网差多少；标签也跟着左对齐成一条竖线。离线写 `—` 而不是 0ms，
    * 「没测到」不能冒充「0 毫秒」。
    */
-  private class LaneRow(context: android.content.Context, label: String, private val lan: Boolean) :
-    LinearLayout(context) {
+  private class LaneRow(context: android.content.Context) : LinearLayout(context) {
 
     private val dot: Glyphs.Dot
     private val key: TextView
@@ -181,7 +197,7 @@ class TopBarView(activity: Activity, private val shell: NativeShell) : FrameLayo
       val p = Theme.palette(context)
       dot = Glyphs.Dot(context, p.off, 5f)
       key = Theme.text(context, 9.5f, p.faint, Theme.Face.MONO).apply {
-        text = label
+        text = ""
         maxLines = 1
       }
       value = Theme.text(context, 9.5f, p.faint, Theme.Face.MONO).apply {
@@ -195,9 +211,16 @@ class TopBarView(activity: Activity, private val shell: NativeShell) : FrameLayo
       addView(value, LayoutParams(LayoutParams.WRAP_CONTENT, LayoutParams.WRAP_CONTENT))
     }
 
-    fun update(ok: Boolean, ms: Long) {
+    /**
+     * 换一行的内容。
+     *
+     * [label] 是「内」或「公」，取不到线路时给空串（只剩圆点与破折号）。
+     * [lan] 决定圆点颜色：内网绿、公网琥珀，和设置页线路读数同一套语义色。
+     */
+    fun update(label: String, ok: Boolean, ms: Long, lan: Boolean) {
       val p = Theme.palette(context)
       val known = ok && ms > 0
+      key.text = label
       dot.setColor(if (known) (if (lan) p.lan else p.wan) else p.off)
       key.setTextColor(if (known) p.muted else p.faint)
       value.setTextColor(if (known) p.ink2 else p.off)
@@ -211,6 +234,6 @@ class TopBarView(activity: Activity, private val shell: NativeShell) : FrameLayo
     const val BAR_DP = 44f
     const val PAD_H_DP = 14f
     const val GAP_DP = 9f
-    const val ICON_DP = 20f
+    const val ICON_DP = 15f
   }
 }

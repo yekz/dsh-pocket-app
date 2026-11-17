@@ -445,8 +445,15 @@ class DrawerView(activity: Activity, private val shell: NativeShell) : FrameLayo
     }
   }
 
-  /** 「进行中」里的一行：和会话行同一套左轨与字号，只是标题不再是当前态。 */
+  /**
+   * 「进行中」里的一行：和会话行同一套左轨与字号。
+   *
+   * 正在看的那条也要在这里认出来：这一区按紧急程度排序，当前会话常常排在中间，
+   * 不标出来就分不清「我手上这条」和「别的机器在等我」。底衬与标题色跟下面
+   * 会话列表用同一对（`p.current` / `p.clayText`），两处不许各画一套。
+   */
   private fun activeRow(serverId: String, platform: String, session: SessionRow, p: Theme.Palette): View {
+    val isCurrent = session.id == shell.currentSessionId
     val row = LinearLayout(context).apply {
       orientation = LinearLayout.HORIZONTAL
       gravity = Gravity.CENTER_VERTICAL
@@ -455,6 +462,7 @@ class DrawerView(activity: Activity, private val shell: NativeShell) : FrameLayo
       setPadding(dp(12f), 0, dp(14f), 0)
       isClickable = true
       isFocusable = true
+      if (isCurrent) setBackgroundDrawable(Theme.rounded(p.current))
     }
     // 行首先是这台电脑的平台图标，再是会话状态：这一区把不同机器的会话混在一起排，
     // 不带机器标记的话，一眼分不出这条是在哪台机器上跑的。
@@ -468,7 +476,7 @@ class DrawerView(activity: Activity, private val shell: NativeShell) : FrameLayo
       stateIcon(session, p),
       LinearLayout.LayoutParams(dp(12f), dp(12f)).apply { rightMargin = dp(8f) },
     )
-    val label = Theme.text(context, 13.5f, p.ink2).apply {
+    val label = Theme.text(context, 13.5f, if (isCurrent) p.clayText else p.ink2).apply {
       maxLines = 1
       ellipsize = TextUtils.TruncateAt.END
       text = session.title.takeIf { it.isNotEmpty() } ?: session.id

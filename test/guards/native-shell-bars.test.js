@@ -54,12 +54,28 @@ test('顶栏有平台图标槽位，并且按 mac / win / 其余三种形态画'
   assert.match(glyphs, /strokePaint/, 'linux / unknown 是描边方框，不是填充');
 });
 
-test('内/公两行各自带圆点，离线写破折号而不是「不通」', () => {
+test('顶栏只显示当前正在用的那条线路的延时', () => {
   const bar = read('TopBarView.kt');
-  assert.match(bar, /内/, '标签文本是「内」');
-  assert.match(bar, /公/, '标签文本是「公」');
-  assert.match(bar, /—/, '没通时值位写 —（与参照一致）；写「不通」会把两行的宽度撑得不齐');
-  assert.match(bar, /LaneRow|lanRow|wanRow/, '两行是两个独立单元，不能拼成一行字符串');
+  // 两行并排时，人得自己判断「现在走的是哪条」，而且标题被挤窄。
+  // 线路状态里已经有选中的 channel（lan / wan / offline），直接按它显示一行。
+  assert.equal(
+    (bar.match(/addView\(laneRow/g) ?? []).length,
+    1,
+    '顶栏只留一行线路读数，不要再并排两行',
+  );
+  assert.doesNotMatch(bar, /wanRow\s*=\s*LaneRow/, '内/公不再各建一行');
+  assert.match(bar, /channel == "lan"/, '按选中的 channel 判断当前线路');
+  assert.match(bar, /channel == "wan"/, '公网同样按 channel 判断');
+  assert.match(bar, /—/, '没通时值位写 —（与参照一致），不能写「不通」');
+  assert.match(bar, /LaneRow/, '线路读数仍是一个独立单元，不能拼成一行字符串');
+});
+
+test('顶栏平台图标要收小、用次要色，别抢标题', () => {
+  const bar = read('TopBarView.kt');
+  const size = bar.match(/ICON_DP\s*=\s*([\d.]+)f/);
+  assert.ok(size, '平台图标尺寸要有常量');
+  assert.ok(Number(size[1]) <= 16, `平台图标 20dp 太显眼，收到 16dp 以内，当前 ${size[1]}`);
+  assert.match(bar, /icon\.setColor\(p\.muted\)/, '平台图标用次要色，不用正文 ink');
 });
 
 test('底栏高度 40dp 并让出底部安全区', () => {
