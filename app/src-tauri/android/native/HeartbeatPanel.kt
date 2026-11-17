@@ -30,7 +30,7 @@ class HeartbeatPanel(
   private val p = Theme.palette(activity)
 
   private val head = Theme.text(activity, 16f, p.ink, Theme.Face.SERIF_BOLD)
-  private val stateDot = Glyphs.Dot(activity, p.lan, 5f)
+  private val stateDot = Glyphs.Dot(activity, p.pulse, 5f)
   private val state = Theme.text(activity, 10.5f, p.muted, Theme.Face.MONO)
   private val chart = BeatChart(activity)
   private val stats = ArrayList<TextView>(3)
@@ -57,7 +57,7 @@ class HeartbeatPanel(
     // ms=0 是探测没拿到延迟，不是「极快」。reachable 为真但 ms=0 时也算没通，
     // 不点亮、不写「· 0 ms」，免得把一次探测失败读成瞬时最快。
     val known = status.reachable && status.ms > 0
-    val tone = if (known) Beat.tone(status.channel, p) else p.off
+    val tone = if (known) Beat.tone(p) else p.off
     stateDot.setColor(tone)
 
     val channel = when (status.channel) {

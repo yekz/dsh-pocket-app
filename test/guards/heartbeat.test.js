@@ -139,3 +139,21 @@ test('纯链路延时能到达原生壳：桥上带、模型读、面板显示',
   const panel = read(`${NATIVE_DIR}/HeartbeatPanel.kt`);
   assert.ok(panel.includes('纯链路'), '诊断面板要把纯链路延时单独列一行');
 });
+
+// 三档同源一个绿。改前按线路分色（内网绿、公网琥珀），21 ms 这种好读数旁边挂着
+// 琥珀点，被用户读成「延时告警」——线路由「内 / 公」两个字说，颜色只说好不好。
+
+test('心跳与读数统一用一个绿，不按线路分色', () => {
+  const theme = read(`${NATIVE_DIR}/Theme.kt`);
+  assert.ok(theme.includes('val pulse: Int'), '底色板要有统一的心跳绿');
+  assert.ok(!/val wan: Int/.test(theme), '线路分色用的 wan 应当删掉，留着就会被再引一次');
+
+  const beat = read(`${NATIVE_DIR}/Heartbeat.kt`);
+  assert.ok(beat.includes('fun tone(p: Theme.Palette): Int = p.pulse'), '三档取色只认 pulse');
+  assert.ok(!/p\.wan/.test(beat), '心跳不许再引用线路分色');
+
+  for (const f of ['DrawerView.kt', 'TopBarView.kt', 'HeartbeatPanel.kt']) {
+    const src = read(`${NATIVE_DIR}/${f}`);
+    assert.ok(!/p\.wan/.test(src), `${f} 里的读数圆点也要统一绿`);
+  }
+});

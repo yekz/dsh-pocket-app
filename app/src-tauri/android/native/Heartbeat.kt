@@ -42,17 +42,19 @@ object Beat {
   const val CELL_HEIGHT_DP = 3.5f
   const val GAP_DP = 1.4f
 
-  /** 走哪条线就用哪条线的颜色：内网绿、公网琥珀。条与读数同色，不必再标「这是哪条」。 */
-  fun tone(channel: String, p: Theme.Palette): Int = if (channel == "wan") p.wan else p.lan
+  /**
+   * 三档共用一个绿（[Theme.Palette.pulse]），不按线路分色。
+   *
+   * 改前内网绿、公网琥珀：公网 21 ms 是很正常的读数，旁边的琥珀却被读成「延时告警」。
+   * 线路是哪条由「内 / 公」两个字说，颜色只说一件事——这条线此刻好不好。
+   */
+  fun tone(p: Theme.Palette): Int = p.pulse
 
   /** 「延时高」降透明度而不是换色：三档同源，一眼能看出是同一件事的强弱。 */
-  fun fill(level: Int, channel: String, p: Theme.Palette): Int {
-    val tone = tone(channel, p)
-    return when (level) {
-      FAST -> tone
-      SLOW -> (tone and 0x00FFFFFF) or 0x66000000
-      else -> 0
-    }
+  fun fill(level: Int, p: Theme.Palette): Int = when (level) {
+    FAST -> p.pulse
+    SLOW -> (p.pulse and 0x00FFFFFF) or 0x66000000
+    else -> 0
   }
 }
 
@@ -110,7 +112,7 @@ class BeatStrip(
     val startX = width - (cells.size * cellW + (cells.size - 1) * gap)
     for ((i, s) in cells.withIndex()) {
       val x = (startX + i * (cellW + gap)).toFloat()
-      val fill = Beat.fill(s.level, if (s.ch.isNotEmpty()) s.ch else channel, p)
+      val fill = Beat.fill(s.level, p)
       if (fill == 0) {
         paint.style = Paint.Style.STROKE
         paint.strokeWidth = Theme.dp(context, 1f).toFloat()
@@ -161,7 +163,7 @@ class BeatChart(context: Context) : View(context) {
     val visible = samples.filter { it.at >= from && it.at <= now }
     if (visible.isEmpty()) return
 
-    paint.color = Beat.tone(channel, p)
+    paint.color = Beat.tone(p)
     val peak = visible.mapNotNull { it.ms }.maxOrNull() ?: 0L
     // 顶上留一档余量，抖动才看得出起伏；全平的时候也不至于一条直线贴死顶部。
     val yMax = max(20L, peak * 3 / 2)

@@ -947,9 +947,10 @@ class DrawerView(private val activity: Activity, private val shell: NativeShell)
       gravity = Gravity.CENTER_VERTICAL
     }
 
-    fun add(label: String, ok: Boolean, ms: Long, color: Int, first: Boolean) {
+    fun add(label: String, ok: Boolean, ms: Long, first: Boolean) {
       val known = ok && ms > 0
-      val tone = if (known) color else p.off
+      // 读数圆点与心跳格同色：通着是绿，不通是 off。线路由「内 / 公」说明，不靠颜色。
+      val tone = if (known) p.pulse else p.off
       val cline = LinearLayout(context).apply {
         orientation = LinearLayout.HORIZONTAL
         gravity = Gravity.CENTER_VERTICAL
@@ -977,8 +978,8 @@ class DrawerView(private val activity: Activity, private val shell: NativeShell)
 
     // 读数优先用纯链路延时（TCP 握手），量不到（回环入口）才退回完整请求耗时。
     // 用户问「网快不快」，答的是链路；完整请求那一位留在诊断面板里。
-    add("内", line?.lanOk ?: false, line?.lanConnMs ?: line?.lanMs ?: 0, p.lan, true)
-    add("公", line?.wanOk ?: false, line?.wanConnMs ?: line?.wanMs ?: 0, p.wan, false)
+    add("内", line?.lanOk ?: false, line?.lanConnMs ?: line?.lanMs ?: 0, true)
+    add("公", line?.wanOk ?: false, line?.wanConnMs ?: line?.wanMs ?: 0, false)
 
     val strip = BeatStrip(context) { openHeartbeat(server) }.apply {
       bind(line?.beat ?: emptyList(), line?.channel ?: "offline")
