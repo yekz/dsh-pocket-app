@@ -116,3 +116,54 @@ test('插件换代自动失效：电脑端报版本哈希，手机端比对后�
   assert.match(cache, /fun clear\(machine: String\): String/);
   assert.match(cache, /val owner = File\(d, "machine"\)\.takeIf \{ it\.isFile \}/);
 });
+
+test('桥就绪后必须补送中继端口：漏了这一步整页都会绕过中继', () => {
+  const shell = read('app/src-tauri/android/native/NativeShell.kt');
+  const retry = shell.slice(shell.indexOf('private fun scheduleBridgeRetry()'));
+  const body = retry.slice(0, retry.indexOf('}, BRIDGE_READY_DELAY_MS)'));
+  // 冷启动 init 早于桥就绪：端口没补送，Rust 的 relay_port 会一直是 0，
+  // 页面就开到线路真实地址上——插件缓存永不命中，用户看到的就是「每次都重下十来秒」。
+  assert.match(body, /startLineRelay\(\)/, '重试链里要有 startLineRelay');
+  assert.ok(
+    body.indexOf('startLineRelay()') < body.indexOf('syncLanCapable()'),
+    '端口要在其他补送之前送到',
+  );
+  const relay = read('app/src-tauri/android/native/LineRelay.kt');
+  assert.match(relay, /fun start\(\): Int = synchronized\(lock\) \{/, '中继的 start 要能反复调');
+  assert.match(relay, /server\?\.let \{ return it\.localPort \}/, 'start 必须幂等：重试链与 init 都会调它');
+});
+
+test('打开页面的那一步写出目标地址：绕过中继时一眼能看出来', () => {
+  const rust = read('app/src-tauri/src/lib.rs');
+  assert.match(rust, /let where_to = host_port_of\(&url\)/);
+  assert.match(rust, /format!\("打开「\{\}」的页面…（\{where_to\}）", server\.name\)/);
+});
+
+test('端口自愈：状态里带着 Rust 认的中继口，是 0 就补送', () => {
+  const bridge = read('app/src-tauri/src/native_bridge.rs');
+  // 冷启动时壳可能先于桥就绪，init 那一次提交会丢。靠状态把端口带回来核对，
+  // 比「排一次重试」可靠：重试也会丢，而状态每次都会读。
+  assert.match(bridge, /"lineRelayPort": crate::relay_port\(\)/);
+  const shell = read('app/src-tauri/android/native/NativeShell.kt');
+  assert.match(shell, /private fun statusPort\(raw: String\): Int/);
+  assert.match(shell, /if \(statusPort\(raw\) == 0\) startLineRelay\(\)/);
+});
+
+test('桥还没装好时 submit 包出的是 bridge: 错误，必须也判成未就绪', () => {
+  const shell = read('app/src-tauri/android/native/NativeShell.kt');
+  // submit() 把异常包成 {"error":"bridge: …"}；只认 "shell not installed" 会漏掉这一类，
+  // 那次提交（比如中继端口）就石沉大海——整页从此开在真实线路上。
+  assert.match(shell, /raw\?\.contains\("\\"error\\":\\"bridge"\) == true/);
+});
+
+test('端口必须由 Rust 回执确认，回错误就重排', () => {
+  const shell = read('app/src-tauri/android/native/NativeShell.kt');
+  assert.match(shell, /if \(err != null \|\| text\.contains\("\\"error\\""\)\) \{\s*\n\s*relayPort = 0\s*\n\s*scheduleBridgeRetry\(\)/);
+  assert.match(shell, /relayPort = port\s*\n\s*\}/, '成功才记账');
+});
+
+test('诊断面板显示页面到底开在哪里', () => {
+  const panel = read('app/src-tauri/android/native/HeartbeatPanel.kt');
+  assert.match(panel, /val port = shell\.relayPort/);
+  assert.match(panel, /"未走中继（真实线路）"/);
+});

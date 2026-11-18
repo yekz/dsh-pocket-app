@@ -61,7 +61,16 @@ class NativeShell(
     if (!LineRelay.steady()) flash("中继端口被占用，本次缓存不复用")
     val body = JSONObject().put("port", port)
     NativeShellBridge.submit("shell.lineRelayPort", body.toString())
-      .whenComplete { raw, _ -> if (bridgeNotReady(raw)) scheduleBridgeRetry() }
+      .whenComplete { raw, err ->
+        val text = raw ?: ""
+        // 只有 Rust 回 {"port":N} 才算送到；回错误说明这一趟丢了，必须再排一次。
+        if (err != null || text.contains("\"error\"")) {
+          relayPort = 0
+          scheduleBridgeRetry()
+          return@whenComplete
+        }
+        relayPort = port
+      }
   }
 
   private val host = FrameLayout(activity)
@@ -187,7 +196,10 @@ class NativeShell(
    * 这些调用原来失败就没人再发，于是抽屉永远「还没有添加电脑」、顶栏永远空着——
    * 真机上就是这个现象。这里退避重试到上下文就绪为止。
    */
-  private fun bridgeNotReady(raw: String?): Boolean = raw?.contains("shell not installed") == true
+  // submit() 在桥还没装好时会把异常包成 {"error":"bridge: …"}，
+  // 只认 "shell not installed" 会漏掉这一类，那次提交就石沉大海。
+  private fun bridgeNotReady(raw: String?): Boolean =
+    raw?.contains("shell not installed") == true || raw?.contains("\"error\":\"bridge") == true
 
   /**
    * 桥还没就绪：排**一条**重试链，就绪后把三件事一起补一遍。
@@ -202,6 +214,9 @@ class NativeShell(
     bridgeReadyTries += 1
     mainHandler.postDelayed({
       retryScheduled = false
+      // 中继端口必须先补：冷启动时 init 早于桥就绪，端口没送到 Rust 的话，页面会直接开到
+      // 线路真实地址上——看起来一切正常，实际整页绕过中继：插件缓存永不命中、换网要重载。
+      startLineRelay()
       syncLanCapable()
       refreshBootstrap(true)
       refreshStatus(true)
@@ -461,6 +476,9 @@ class NativeShell(
       // 转发目标跟着状态一起来：换线后 Rust 把新目标写进 status，
       // 这里一应用，新连接就走新线路，页面本身不动。
       applyRelayTarget(raw)
+      // 端口自愈：桥比壳晚就绪时，init 里那次提交会石沉大海。这里拿 Rust 认的端口核对，
+      // 是 0 就代表整页还开着真实线路地址（插件缓存不命中、换网要重载），当场补送。
+      if (statusPort(raw) == 0) startLineRelay()
       val parsed = SessionParser.parseStatus(raw)
       if (parsed.isEmpty()) return@whenComplete
       activity.runOnUiThread { applyStatuses(parsed) }
@@ -487,6 +505,17 @@ class NativeShell(
    */
   /** 上一轮看到的换网版本号。-1 表示还没见过，第一次只记不动作。 */
   private var lastNetworkRev: Long = -1
+  /** Rust 认的中继端口：0 表示没送到，页面正开在真实线路上。诊断面板据此显示。 */
+  var relayPort: Int = 0
+    private set
+
+  /** 状态里 Rust 记住的中继端口；读不到按 0 处理。 */
+  private fun statusPort(raw: String): Int {
+    val obj = Json.parseObject(raw) ?: return 0
+    val port = Json.long(obj, "lineRelayPort").toInt()
+    relayPort = port
+    return port
+  }
 
   private fun applyRelayTarget(raw: String) {
     try {
@@ -1068,9 +1097,12 @@ class NativeShell(
     if (serverId.isEmpty() || sessionId.isEmpty()) return
     // 先在本地把名字凑出来铺一层进度：跨机器要导航，页面换掉以后这份标题就再也取不到了。
     // 拿不到名字就留空，进度层自己写「另一台电脑」——猜一个名字比空着更糟。
+    // 同一台电脑里换会话不铺进度层：页面不换、注入在几百毫秒内完成，
+    // 盖一层遮罩只是闪一下，比不加还吵。
+    val crossMachine = serverId != currentServerId
     PluginCache.resetStats()
-  LineRelay.resetTraffic()
-  openProgress?.begin(nameOfServer(serverId), titleOfSession(serverId, sessionId))
+    LineRelay.resetTraffic()
+    if (crossMachine) openProgress?.begin(nameOfServer(serverId), titleOfSession(serverId, sessionId))
     val body = JSONObject()
       .put("serverId", serverId)
       .put("sessionId", sessionId)
@@ -1107,9 +1139,11 @@ class NativeShell(
   fun newSession(serverId: String, workspaceId: String) {
     if (serverId.isEmpty() || workspaceId.isEmpty()) return
     // 新建和切会话走同一条连接链路（探测、验密码、导航），等待也一样长，所以同一层进度。
+    // 同一台电脑里新建不铺：页面不换，注入在几百毫秒内完成。
+    val crossMachine = serverId != currentServerId
     PluginCache.resetStats()
     LineRelay.resetTraffic()
-    openProgress?.begin(nameOfServer(serverId), "新建会话")
+    if (crossMachine) openProgress?.begin(nameOfServer(serverId), "新建会话")
     val body = JSONObject()
       .put("serverId", serverId)
       .put("workspaceId", workspaceId)

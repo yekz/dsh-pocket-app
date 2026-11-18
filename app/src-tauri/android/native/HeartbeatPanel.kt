@@ -212,6 +212,10 @@ class HeartbeatPanel(
     } else {
       row("纯链路", conn?.let { "$it ms" } ?: "—")
     }
+    // 中继口是页面到底开在哪里的判据：未启动就说明整页开在真实线路上，
+    // 插件缓存不命中、换网会重载——这一行让那类问题不用再猜。
+    val port = shell.relayPort
+    row("页面地址", if (port > 0) "127.0.0.1:$port" else "未走中继（真实线路）")
     row("完整请求 · 内网", lineValue(status.lanOk, status.lanMs, status.lanNote))
     row("完整请求 · 中转", lineValue(status.wanOk, status.wanMs, status.wanNote))
     // 第三条线是 Tailcat（m01912 定的称呼）：现在真的采集了它的 ok/ms/note，

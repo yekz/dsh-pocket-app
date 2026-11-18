@@ -4043,7 +4043,7 @@ pub(crate) fn connect_to(
             .and_then(line::LineId::parse)
             .map(|l| l.label().to_string())
             .unwrap_or_else(|| "已知线路".to_string());
-        report_open_progress(app, "connect", format!("不探测，直接用「{label}」连"));
+        report_open_progress(app, "connect", format!("当前网络：{label}"));
     }
 
     // 「打开」改前最坏要串三刀、每刀 3 秒：探内网 3s → 验本线路密码 3s →
@@ -4288,7 +4288,10 @@ pub(crate) fn connect_to(
     // 手机端已经停在回环口时不再导航：换线只换中继的转发目标，页面的
     // SSE / WebSocket 自己重连，正在跑的会话视图和草稿都留着。
     if !page_on_relay(app) {
-        report_open_progress(app, "navigate", format!("打开「{}」的页面…", server.name));
+        // 把目标地址一起写出来：中继端口没送到时会静默退回真实线路，页面照样打开，
+        // 只是整页绕过中继（插件缓存不命中、换网要重载）。有这行一眼能看出开的是哪条地址。
+        let where_to = host_port_of(&url).map(|(h, p)| format!("{h}:{p}")).unwrap_or_else(|| url.clone());
+        report_open_progress(app, "navigate", format!("打开「{}」的页面…（{where_to}）", server.name));
         open_view(app, &shared, id, &chosen, &url)?;
     } else {
         // 已经停在回环口：不导航，页面自己换数据源。这一步没有「加载页面」，
