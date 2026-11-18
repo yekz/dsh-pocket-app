@@ -30,7 +30,9 @@ class OpenProgressOverlay(private val activity: Activity) : FrameLayout(activity
   private val card = LinearLayout(activity)
   private val head = Theme.text(activity, 11f, p.muted, Theme.Face.MONO)
   private val title = Theme.text(activity, 17f, p.ink, Theme.Face.SERIF_BOLD)
-  private val current = Theme.text(activity, 13.5f, p.ink2)
+  // 这一行写「打开的是哪个会话」，一辈子只写一次。别拿它显进度：进度在步骤行里，
+  // 两处写同一句话，用户会以为是两条不同的信息。
+  private val subtitle = Theme.text(activity, 13.5f, p.ink2)
   private val steps = LinearLayout(activity)
   private val foot = Theme.text(activity, 11f, p.faint, Theme.Face.MONO)
 
@@ -73,7 +75,7 @@ class OpenProgressOverlay(private val activity: Activity) : FrameLayout(activity
     head.text = "正在打开"
     card.addView(head, lp())
     card.addView(title, lp(top = 4f))
-    card.addView(current, lp(top = 10f))
+    card.addView(subtitle, lp(top = 4f))
 
     steps.orientation = LinearLayout.VERTICAL
     card.addView(steps, lp(top = 14f))
@@ -109,8 +111,8 @@ class OpenProgressOverlay(private val activity: Activity) : FrameLayout(activity
     rows.clear()
     startedAt = System.currentTimeMillis()
     title.text = if (server.isBlank()) "另一台电脑" else server
-    current.text = if (session.isBlank()) "正在准备…" else session
-    foot.text = "已用 0.0 s"
+    subtitle.text = if (session.isBlank()) "" else session
+    foot.text = "已用 0 ms"
     visibility = View.VISIBLE
     alpha = 1f
     main.post(tick)
@@ -135,13 +137,12 @@ class OpenProgressOverlay(private val activity: Activity) : FrameLayout(activity
           it.dot.text = "✓"
           it.dot.setTextColor(p.lan)
           it.label.setTextColor(p.ink2)
-          it.elapsed.text = secs(now - it.at)
+          it.elapsed.text = millis(now - it.at)
         }
         val row = addRow(stage, text, now)
         rows.add(row)
       }
     }
-    current.text = text
     paintElapsed()
     if (stage == STAGE_OPEN) main.postDelayed({ finish() }, OPEN_GRACE_MS)
     if (stage == STAGE_DONE || stage == STAGE_FAIL) {
@@ -194,11 +195,15 @@ class OpenProgressOverlay(private val activity: Activity) : FrameLayout(activity
   private fun paintElapsed() {
     if (startedAt <= 0L) return
     val now = System.currentTimeMillis()
-    rows.lastOrNull()?.elapsed?.text = secs(now - rows.last().at)
-    foot.text = "已用 ${secs(now - startedAt)}"
+    rows.lastOrNull()?.elapsed?.text = millis(now - rows.last().at)
+    foot.text = "已用 ${millis(now - startedAt)}"
   }
 
-  private fun secs(ms: Long): String = String.format(java.util.Locale.US, "%.1f s", ms / 1000.0)
+  /**
+   * 一律写毫秒。秒的小数位会把「0.4 秒」和「4 秒」写成同一量级的两个数，
+   * 而这几步真正要分辨的正是几百毫秒的差别。
+   */
+  private fun millis(ms: Long): String = "${ms} ms"
 
   private fun lp(top: Float = 0f) = LinearLayout.LayoutParams(
     ViewGroup.LayoutParams.MATCH_PARENT,

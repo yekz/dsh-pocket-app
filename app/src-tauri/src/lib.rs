@@ -2237,7 +2237,7 @@ pub(crate) fn open_session_inner(
     if session_id.trim().is_empty() {
         return Err("会话 id 不能为空".into());
     }
-    let (label, pending_key, machine) = {
+    let (label, pending_key, _machine) = {
         let st = shared.lock().unwrap();
         let server = st
             .servers
@@ -2260,7 +2260,6 @@ pub(crate) fn open_session_inner(
             .unwrap_or("lan");
         (view_label(&server.id, channel), pending_label(&server.id, channel), server.name)
     };
-    report_open_progress(app, "queue", format!("收到点击，准备连接「{machine}」"));
 
     #[cfg(desktop)]
     {
@@ -2309,7 +2308,7 @@ pub(crate) fn open_session_inner(
     // on_page_load 把这条会话点开再揭。
     #[cfg(mobile)]
     {
-        connect_to(app, shared.clone(), id, None, false)
+        connect_to(app, shared.clone(), id, None, false, false)
             .map_err(|e| format!("打开这条会话失败：{e}"))?;
     }
 
@@ -2330,7 +2329,7 @@ pub(crate) fn new_session_inner(
     if workspace_id.trim().is_empty() {
         return Err("工作区 id 不能为空".into());
     }
-    let (label, pending_key, machine) = {
+    let (label, pending_key, _machine) = {
         let st = shared.lock().unwrap();
         let server = st
             .servers
@@ -2353,7 +2352,6 @@ pub(crate) fn new_session_inner(
             .unwrap_or("lan");
         (view_label(&server.id, channel), pending_label(&server.id, channel), server.name)
     };
-    report_open_progress(app, "queue", format!("收到新建请求，准备连接「{machine}」"));
 
     #[cfg(desktop)]
     {
@@ -2393,7 +2391,7 @@ pub(crate) fn new_session_inner(
 
     #[cfg(mobile)]
     {
-        connect_to(app, shared.clone(), id, None, false)
+        connect_to(app, shared.clone(), id, None, false, false)
             .map_err(|e| format!("新建会话失败：{e}"))?;
     }
 
@@ -3728,7 +3726,7 @@ fn open_view_labeled(
                                         .pending_sessions
                                         .insert(view_label(&id, ch), sid);
                                 }
-                                let _ = connect_to(&app, shared, &id, None, false);
+                                let _ = connect_to(&app, shared, &id, None, false, false);
                             }
                         }
                         // 抽屉底部的两个入口：收起会话页、亮出 App，再让本地页自己切那一屏。
@@ -3945,11 +3943,45 @@ fn enter_split(app: &AppHandle, shared: &Shared) -> Result<Vec<String>, String> 
     Ok(labels)
 }
 
-pub(crate) fn connect_to(app: &AppHandle, shared: Shared, id: &str, channel: Option<String>, desktop_layout: bool) -> Result<String, String> {
+/// 打开会话时挑一条「现在就能用」的线路，只读状态、不发请求。
+///
+/// 优先 `active`：用户眼前这条就是他刚在用的那条，换了会让上下文（密码、
+/// 转发目标）对不上。其次按 `LineId::PREFERENCE` 取第一条探测过的通的线。
+fn known_line(shared: &Shared, id: &str) -> Option<String> {
+    let st = shared.lock().unwrap();
+    let status = st.status.get(id);
+    if let Some((aid, ch)) = &st.active {
+        if aid == id {
+            if let Some(l) = line::LineId::parse(ch) {
+                if status.map(|s| s.ok_for(l)).unwrap_or(false) {
+                    return Some(l.as_str().to_string());
+                }
+            }
+        }
+    }
+    line::LineId::PREFERENCE
+        .iter()
+        .copied()
+        .find(|l| status.map(|s| s.ok_for(*l)).unwrap_or(false))
+        .map(|l| l.as_str().to_string())
+}
+
+pub(crate) fn connect_to(
+    app: &AppHandle,
+    shared: Shared,
+    id: &str,
+    channel: Option<String>,
+    desktop_layout: bool,
+    probe_lines: bool,
+) -> Result<String, String> {
     let server = {
         let st = shared.lock().unwrap();
         st.servers.iter().find(|s| s.id == id).cloned().ok_or_else(|| "电脑不存在".to_string())?
     };
+
+    // 打开会话（probe_lines = false）不重新选线：状态里已经有结论，直接沿用现在这条。
+    // 选线是看门狗与状态推送的职责——点开一个会话不该再白等一轮探测。
+    let channel = if probe_lines { channel } else { channel.or_else(|| known_line(&shared, id)) };
 
     // 已经打开过的页面：直接切过去（状态、滚动位置都还在），不必再探测或验密码
     #[cfg(desktop)]
@@ -3984,13 +4016,23 @@ pub(crate) fn connect_to(app: &AppHandle, shared: Shared, id: &str, channel: Opt
 
     // 每一步都往界面推一句：探测最长 3 秒，用户必须知道「现在在等什么」。
     notify("start", format!("正在连接「{}」…", server.name));
-    report_open_progress(app, "probe", "探测线路：内网 / 中转 / Tailcat");
+    if probe_lines {
+        report_open_progress(app, "probe", "探测线路：内网 / 中转 / Tailcat");
+    } else {
+        // 打开会话这条路不探测：线路刚测过、密码刚验过，再问一遍就是白等一次往返。
+        let label = channel
+            .as_deref()
+            .and_then(line::LineId::parse)
+            .map(|l| l.label().to_string())
+            .unwrap_or_else(|| "已知线路".to_string());
+        report_open_progress(app, "connect", format!("不探测，直接用「{label}」连"));
+    }
 
     // 「打开」改前最坏要串三刀、每刀 3 秒：探内网 3s → 验本线路密码 3s →
     // 验另一条线密码 3s，一次点击白等最多 9 秒，中途还没有任何取消手段。
     // 现在把这三件事一起并发丢出去，最坏只剩一刀（3s）；整体再由
     // CONNECT_DEADLINE_MS 兜一条总时限，超了就不再追加等待。
-    let want_probe_lan = channel.is_none() && !server.lan_url.trim().is_empty();
+    let want_probe_lan = probe_lines && channel.is_none() && !server.lan_url.trim().is_empty();
     let lan_capable = if want_probe_lan {
         lan_capable_now(&shared.lock().unwrap())
     } else {
@@ -4036,20 +4078,23 @@ pub(crate) fn connect_to(app: &AppHandle, shared: Shared, id: &str, channel: Opt
             let _ = tx.send(Pre::LanProbe(ok, ms));
         });
     }
-    // 三条线都要预检：漏了 tailcat，从 Tailcat 打开时就没有密码结论，
-    // 只能等页面自己 401，用户看到的是「密码错误」而不是「改走另一条线」。
-    for ch in ["lan", "relay", "tailcat"] {
-        if !pin_expected(ch) {
-            continue;
+    if probe_lines {
+        // 三条线都要预检：漏了 tailcat，从 Tailcat 打开时就没有密码结论，
+        // 只能等页面自己 401，用户看到的是「密码错误」而不是「改走另一条线」。
+        // 打开会话这条路不预检：密码刚验过，链路刚通过；再问一遍就是白等一次往返。
+        for ch in ["lan", "relay", "tailcat"] {
+            if !pin_expected(ch) {
+                continue;
+            }
+            pending += 1;
+            let tx = tx.clone();
+            let s = server.clone();
+            std::thread::spawn(move || {
+                let v = pin_line_valid(&s, ch);
+                let wan_pin = uses_wan_pin(ch);
+                let _ = tx.send(if wan_pin { Pre::PinWan(v) } else { Pre::PinLan(v) });
+            });
         }
-        pending += 1;
-        let tx = tx.clone();
-        let s = server.clone();
-        std::thread::spawn(move || {
-            let v = pin_line_valid(&s, ch);
-            let wan_pin = uses_wan_pin(ch);
-            let _ = tx.send(if wan_pin { Pre::PinWan(v) } else { Pre::PinLan(v) });
-        });
     }
     drop(tx);
 
@@ -4531,7 +4576,7 @@ fn spawn_watcher(app: AppHandle, shared: Shared) {
                 if let Some((id, _)) = active.clone() {
                     // 回切本身就是一次导航，属于「用户会看见的变化」，此处不额外 emit，
                     // 由 connect_to 内部按需广播。
-                    let _ = connect_to(&app, shared.clone(), &id, Some(ch), false);
+                    let _ = connect_to(&app, shared.clone(), &id, Some(ch), false, false);
                 }
             }
 
@@ -5125,7 +5170,7 @@ pub(crate) fn probe_every_server(app: &AppHandle, shared: &Shared) {
 
 #[tauri::command]
 fn connect(app: AppHandle, state: tauri::State<Shared>, id: String, channel: Option<String>, desktop_layout: Option<bool>) -> Result<String, String> {
-    connect_to(&app, state.inner().clone(), &id, channel, desktop_layout.unwrap_or(false))
+    connect_to(&app, state.inner().clone(), &id, channel, desktop_layout.unwrap_or(false), true)
 }
 
 /// 一键分屏：地址簿里每台电脑各占一格，横向等分。
