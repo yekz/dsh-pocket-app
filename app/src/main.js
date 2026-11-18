@@ -1752,6 +1752,12 @@ const syncPollingPaused = () => {
 document.addEventListener('visibilitychange', syncPollingPaused);
 syncPollingPaused();
 
+// Kotlin 原生抽屉/「跑完」通知在 native 模式点会话时经 evalScript 调它开本地聊天页，
+// 不再走 shell.openSession 的远程整页导航（那样会回网页）。挂模块顶层而不是 openDrawer
+// 里——通知弹窗可能在没开过抽屉时就出现，桥必须一直存在。openChatView 是函数声明、
+// 已提升，这里引用安全；参数原样透传，模式权威仍在 Rust settings.json。
+window.__pocketOpenChatView = (serverId, sessionId) => { void openChatView(serverId, sessionId); };
+
 // 首屏已经画出来了，把窗口亮出来（窗口以 visible:false 启动，避免白闪）
 invoke('show_main').catch(() => {});
 
