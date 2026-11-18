@@ -136,7 +136,8 @@ test('桥就绪后必须补送中继端口：漏了这一步整页都会绕过�
 test('打开页面的那一步写出目标地址：绕过中继时一眼能看出来', () => {
   const rust = read('app/src-tauri/src/lib.rs');
   assert.match(rust, /let where_to = host_port_of\(&url\)/);
-  assert.match(rust, /format!\("打开「\{\}」的页面…（\{where_to\}）", server\.name\)/);
+  // 换电脑时要写成「换电脑，重新载入「X」的页面…（地址）」，同机仍写「打开」。
+  assert.match(rust, /format!\("\{verb\}「\{\}」的页面…（\{where_to\}）", server\.name\)/);
 });
 
 test('端口自愈：状态里带着 Rust 认的中继口，是 0 就补送', () => {
