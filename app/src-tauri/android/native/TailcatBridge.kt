@@ -2,6 +2,8 @@ package com.yekz.dshpocket.native
 
 import io.tailcat.ConnectionPath
 import io.tailcat.NodePrivateKey
+import io.tailcat.StartupTrace
+import io.tailcat.TailcatAddress
 import io.tailcat.TailcatClient
 import org.json.JSONObject
 import java.net.InetAddress
@@ -98,7 +100,15 @@ object TailcatBridge {
         privateKey = nodePrivateKey(),
         connectTimeoutMillis = timeoutMs,
       )
-      val c = TailcatClient.connect(want, cfg)
+      // 自己构造 trace 再走 connectTraced：TailcatClient.connect 内部固定传 null，
+      // 走它就等于把 vendor 层埋好的 derpReady / wgEstablished / directValidated
+      // 全部丢掉，超时只剩兜底的 timeout:connect-overall，定位不到卡在哪一层。
+      val trace = StartupTrace()
+      val c = try {
+        TailcatClient.connectTraced(TailcatAddress.parse(want), cfg, trace)
+      } finally {
+        reportTrace(trace, timeoutMs)
+      }
       val ss = ServerSocket(0, 16, InetAddress.getByName("127.0.0.1"))
       localPort = ss.localPort
       server = ss
@@ -111,6 +121,25 @@ object TailcatBridge {
       lastError = e.message ?: e.javaClass.simpleName
       closeLocked()
       stateJson(error = lastError)
+    }
+  }
+
+  /**
+   * 把这次连接的打点快照送进电脑侧日志。
+   *
+   * Kotlin 侧没有直写 native_log 的通道，只能经桥上报，由 Rust 落到同一份日志。
+   * 上报失败不影响连接本身——打点是诊断用的，不能反过来把主流程搞挂。
+   */
+  private fun reportTrace(trace: StartupTrace, timeoutMs: Long) {
+    try {
+      val events = trace.snapshot()
+      if (events.isEmpty()) return
+      val parts = events.joinToString(" → ") { "${it.name}@${it.atMillis}ms" }
+      val body = JSONObject()
+        .put("budget", timeoutMs)
+        .put("events", parts)
+      NativeShellBridge.submit("shell.tailcatTrace", body.toString())
+    } catch (_: Throwable) {
     }
   }
 

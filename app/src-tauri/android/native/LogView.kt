@@ -64,6 +64,8 @@ class LogView(private val activity: android.app.Activity, private val shell: Nat
     body.setTextColor(Theme.palette(activity).ink)
     body.textSize = 11f
     body.typeface = android.graphics.Typeface.MONOSPACE
+    // 长按选中一段日志再复制：整页复制拿不到「就这一条错误」，排查时要的是那几行。
+    body.setTextIsSelectable(true)
     body.setPadding(Theme.dp(activity, 12f), Theme.dp(activity, 8f), Theme.dp(activity, 12f), Theme.dp(activity, 24f))
     scroller.addView(body, ViewGroup.LayoutParams(ViewGroup.LayoutParams.MATCH_PARENT, ViewGroup.LayoutParams.WRAP_CONTENT))
     addView(scroller, FrameLayout.LayoutParams(ViewGroup.LayoutParams.MATCH_PARENT, ViewGroup.LayoutParams.MATCH_PARENT))

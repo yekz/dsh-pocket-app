@@ -100,6 +100,9 @@ pub enum Method {
     /// Kotlin 侧上报本机稳定的 tailcat nodekey。参数 `{"nodekey":"nodekey:<64hex>"}`。
     /// 只写内存；后台探测据此向已连通的电脑注册白名单。
     TailcatIdentity,
+    /// Kotlin 侧上报一次连接的分层打点快照。参数 `{"budget":30000,"events":"a@1ms → b@2ms"}`。
+    /// 只写日志，供手机侧定位 connect-overall 卡在哪一层。
+    TailcatTrace,
 }
 
 pub fn route(method: &str) -> Option<Method> {
@@ -120,6 +123,7 @@ pub fn route(method: &str) -> Option<Method> {
         "shell.tailcatStatus" => Some(Method::TailcatStatus),
         "shell.viewMode" => Some(Method::ViewMode),
         "shell.tailcatIdentity" => Some(Method::TailcatIdentity),
+        "shell.tailcatTrace" => Some(Method::TailcatTrace),
         "shell.log" => Some(Method::Log),
         _ => None,
     }
@@ -503,6 +507,17 @@ fn dispatch_inner(method: &str, params: &str) -> String {
                 move || crate::probe_every_server(&app, &shared)
             });
             json!({ "ok": true, "nodekey": key }).to_string()
+        }
+        Method::TailcatTrace => {
+            // 分层打点快照。Kotlin 侧没有直写日志的通道，只能经桥转进来。
+            // 有这一行才能判断 30 秒预算耗在哪一层：DERP 就绪、WG 握手、还是直连探测。
+            let events = field(params, "events");
+            let budget = field(params, "budget");
+            crate::native_log::log(format!(
+                "[tailcat-trace] 预算 {budget}ms | {}",
+                if events.is_empty() { "无打点" } else { &events }
+            ));
+            json!({ "ok": true }).to_string()
         }
     }
 }

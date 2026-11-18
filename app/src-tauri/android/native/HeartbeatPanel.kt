@@ -244,6 +244,8 @@ class HeartbeatPanel(
         Theme.text(activity, 11.5f, p.ink2).apply {
           text = value
           maxLines = 2
+          // 延迟、错误、地址这些值正是要贴出去问人的，允许长按选中一段。
+          setTextIsSelectable(true)
         },
         LinearLayout.LayoutParams(ViewGroup.LayoutParams.WRAP_CONTENT, ViewGroup.LayoutParams.WRAP_CONTENT).apply {
           leftMargin = dp(12f)
