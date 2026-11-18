@@ -1071,9 +1071,12 @@ class NativeShell(
     if (serverId.isEmpty() || sessionId.isEmpty()) return
     // 先在本地把名字凑出来铺一层进度：跨机器要导航，页面换掉以后这份标题就再也取不到了。
     // 拿不到名字就留空，进度层自己写「另一台电脑」——猜一个名字比空着更糟。
+    // 同一台电脑里换会话不铺进度层：页面不换、注入在几百毫秒内完成，
+    // 盖一层遮罩只是闪一下，比不加还吵。
+    val crossMachine = serverId != currentServerId
     PluginCache.resetStats()
-  LineRelay.resetTraffic()
-  openProgress?.begin(nameOfServer(serverId), titleOfSession(serverId, sessionId))
+    LineRelay.resetTraffic()
+    if (crossMachine) openProgress?.begin(nameOfServer(serverId), titleOfSession(serverId, sessionId))
     val body = JSONObject()
       .put("serverId", serverId)
       .put("sessionId", sessionId)
@@ -1110,9 +1113,11 @@ class NativeShell(
   fun newSession(serverId: String, workspaceId: String) {
     if (serverId.isEmpty() || workspaceId.isEmpty()) return
     // 新建和切会话走同一条连接链路（探测、验密码、导航），等待也一样长，所以同一层进度。
+    // 同一台电脑里新建不铺：页面不换，注入在几百毫秒内完成。
+    val crossMachine = serverId != currentServerId
     PluginCache.resetStats()
     LineRelay.resetTraffic()
-    openProgress?.begin(nameOfServer(serverId), "新建会话")
+    if (crossMachine) openProgress?.begin(nameOfServer(serverId), "新建会话")
     val body = JSONObject()
       .put("serverId", serverId)
       .put("workspaceId", workspaceId)

@@ -34,7 +34,10 @@ class OpenProgressOverlay(private val activity: Activity) : FrameLayout(activity
   // 两处写同一句话，用户会以为是两条不同的信息。
   private val subtitle = Theme.text(activity, 13.5f, p.ink2)
   private val steps = LinearLayout(activity)
-  private val foot = Theme.text(activity, 11f, p.faint, Theme.Face.MONO)
+  // 右对齐：总用时是读数，跟在句尾容易看成一行的最后几个字。
+  private val foot = Theme.text(activity, 11f, p.faint, Theme.Face.MONO).apply {
+    gravity = Gravity.END
+  }
 
   /** 步骤行，按到达顺序追加；最后一行是「正在做」。 */
   private val rows = ArrayList<Row>()

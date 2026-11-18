@@ -4043,7 +4043,7 @@ pub(crate) fn connect_to(
             .and_then(line::LineId::parse)
             .map(|l| l.label().to_string())
             .unwrap_or_else(|| "已知线路".to_string());
-        report_open_progress(app, "connect", format!("不探测，直接用「{label}」连"));
+        report_open_progress(app, "connect", format!("当前网络：{label}"));
     }
 
     // 「打开」改前最坏要串三刀、每刀 3 秒：探内网 3s → 验本线路密码 3s →

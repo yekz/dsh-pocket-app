@@ -92,3 +92,24 @@ test('同一个 stage 连着报只更新文案，不重复插行', () => {
   assert.match(overlay, /if \(stage == STAGE_OPEN\) main\.postDelayed\(\{ finish\(\) \}, OPEN_GRACE_MS\)/);
   assert.match(overlay, /if \(stage == STAGE_DONE \|\| stage == STAGE_FAIL\)/);
 });
+
+test('同一台电脑里切会话不铺进度层：页面不换，遮罩只是闪一下', () => {
+  const shell = read('app/src-tauri/android/native/NativeShell.kt');
+  // 跨机器才导航，才值得盖一层；同机器注入几百毫秒就完，闪一下比不加还吵。
+  assert.match(shell, /val crossMachine = serverId != currentServerId/);
+  assert.match(shell, /if \(crossMachine\) openProgress\?\.begin\(/);
+  const overlay = read('app/src-tauri/android/native/OpenProgressOverlay.kt');
+  assert.match(overlay, /fun stage\(stage: String, text: String\) \{\s*\n\s*if \(startedAt <= 0L\) return/,
+    '没 begin 过就收不到 stage，避免同机器切会话时被 Rust 的进度事件点亮');
+});
+
+test('总用时右对齐', () => {
+  const overlay = read('app/src-tauri/android/native/OpenProgressOverlay.kt');
+  assert.match(overlay, /private val foot = Theme\.text\(activity, 11f, p\.faint, Theme\.Face\.MONO\)\.apply \{\s*\n\s*gravity = Gravity\.END/);
+});
+
+test('连通那一步写「当前网络：」，不再写「不探测」', () => {
+  const rust = read('app/src-tauri/src/lib.rs');
+  assert.match(rust, /report_open_progress\(app, "connect", format!\("当前网络：\{label\}"\)\)/);
+  assert.doesNotMatch(rust, /不探测，直接用/);
+});
