@@ -55,7 +55,12 @@ class NativeShell(
    */
   private fun startLineRelay() {
     val port = LineRelay.start()
-    if (port <= 0) return
+    if (port <= 0) {
+      // 起不来就别装作起来了：面板要能写出原因，否则「页面为什么开在真实线路上」无从查。
+      relayPort = 0
+      relayNote = "中继起不来：${LineRelay.errorText().ifEmpty { "端口不可用" }}"
+      return
+    }
     // 端口不固定就等于换了 origin，WebView 的 HTTP 缓存整片作废：首屏要重拉十几 MB
     // 插件 bundle。这里只有一件事要做——把原因记下来，别让「今天怎么这么慢」无从查。
     if (!LineRelay.steady()) flash("中继端口被占用，本次缓存不复用")
@@ -66,10 +71,12 @@ class NativeShell(
         // 只有 Rust 回 {"port":N} 才算送到；回错误说明这一趟丢了，必须再排一次。
         if (err != null || text.contains("\"error\"")) {
           relayPort = 0
+          relayNote = "端口没送到：${text.take(80).ifEmpty { err?.message ?: "未知错误" }}"
           scheduleBridgeRetry()
           return@whenComplete
         }
         relayPort = port
+        relayNote = ""
       }
   }
 
@@ -507,6 +514,10 @@ class NativeShell(
   private var lastNetworkRev: Long = -1
   /** Rust 认的中继端口：0 表示没送到，页面正开在真实线路上。诊断面板据此显示。 */
   var relayPort: Int = 0
+    private set
+
+  /** 端口这条路的最后一句结论：空串表示一切正常。 */
+  var relayNote: String = ""
     private set
 
   /** 状态里 Rust 记住的中继端口；读不到按 0 处理。 */

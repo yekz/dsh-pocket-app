@@ -85,6 +85,9 @@ object LineRelay {
   private var localPort = 0
   private var lastError = ""
 
+  /** 起不来时的原因：诊断面板要能说清「为什么页面没走中继」。 */
+  fun errorText(): String = lastError
+
   @Volatile
   private var target: Target? = null
 

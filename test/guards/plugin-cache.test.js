@@ -158,12 +158,22 @@ test('桥还没装好时 submit 包出的是 bridge: 错误，必须也判成未
 
 test('端口必须由 Rust 回执确认，回错误就重排', () => {
   const shell = read('app/src-tauri/android/native/NativeShell.kt');
-  assert.match(shell, /if \(err != null \|\| text\.contains\("\\"error\\""\)\) \{\s*\n\s*relayPort = 0\s*\n\s*scheduleBridgeRetry\(\)/);
-  assert.match(shell, /relayPort = port\s*\n\s*\}/, '成功才记账');
+  assert.match(shell, /if \(err != null \|\| text\.contains\("\\"error\\""\)\) \{\s*\n\s*relayPort = 0\s*\n\s*relayNote = "端口没送到：/);
+  assert.match(shell, /relayPort = port\s*\n\s*relayNote = ""/, '成功才记账，并清掉上一次的失败说明');
 });
 
 test('诊断面板显示页面到底开在哪里', () => {
   const panel = read('app/src-tauri/android/native/HeartbeatPanel.kt');
   assert.match(panel, /val port = shell\.relayPort/);
   assert.match(panel, /"未走中继（真实线路）"/);
+});
+
+test('中继起不来或端口没送到时，面板要说清原因', () => {
+  const relay = read('app/src-tauri/android/native/LineRelay.kt');
+  assert.match(relay, /fun errorText\(\): String = lastError/);
+  const shell = read('app/src-tauri/android/native/NativeShell.kt');
+  assert.match(shell, /relayNote = "中继起不来：\$\{LineRelay\.errorText\(\)/);
+  assert.match(shell, /relayNote = "端口没送到：/);
+  const panel = read('app/src-tauri/android/native/HeartbeatPanel.kt');
+  assert.match(panel, /shell\.relayNote\.takeIf/);
 });
