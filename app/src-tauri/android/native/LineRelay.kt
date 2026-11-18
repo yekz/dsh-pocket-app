@@ -69,6 +69,9 @@ object LineRelay {
   /** 速率采样间隔：顶栏每 600ms 读一次，这里比它稍小一点就够。 */
   private const val RATE_WINDOW_MS = 400L
 
+  /** 与 lib/proxy.mjs 的 TOKEN_COOKIE 同名：上游靠它认「已经登录过」。 */
+  private const val TOKEN_COOKIE = "dsh_pocket_token"
+
   private data class Target(
     /** 线路名：lan / relay / tailcat，只用于显示与排障。 */
     val line: String,
@@ -217,7 +220,27 @@ object LineRelay {
     val next = parse(json) ?: return false
     if (next == target) return false
     target = next
+    seedTokenCookie(next)
     return true
+  }
+
+  /**
+   * 换线后把这台线路的访问密码写进 WebView 的 cookie。
+   *
+   * 页面永远停在回环口，cookie 是这个 origin 的唯一凭据。不换掉的话，换到另一台
+   * 电脑时带的是上一台的口令：上游会回登录页（不致命，但也进不去）。
+   * 直接写 cookie，比在 URL 里带 `?token=` 稳——后者会被上游 302 到干净地址，
+   * 而我们每个请求又补一次，来回就是 ERR_TOO_MANY_REDIRECTS。
+   */
+  private fun seedTokenCookie(t: Target) {
+    if (t.token.isEmpty()) return
+    val port = server?.localPort ?: return
+    if (port <= 0) return
+    try {
+      android.webkit.CookieManager.getInstance()
+        .setCookie("http://127.0.0.1:$port/", "$TOKEN_COOKIE=${t.token}; Path=/")
+    } catch (_: Throwable) {
+    }
   }
 
   /**
@@ -745,7 +768,10 @@ object LineRelay {
    */
   private fun rewriteRequest(head: Head, t: Target): String {
     val sb = StringBuilder()
-    sb.append(head.method).append(' ').append(withToken(head.path, t.token)).append(" HTTP/1.1\r\n")
+    val cookie = head.header("cookie") ?: ""
+    sb.append(head.method).append(' ')
+      .append(withToken(head.path, t.token, cookie.contains("$TOKEN_COOKIE=")))
+      .append(" HTTP/1.1\r\n")
     var sawHost = false
     for (line in head.lines.drop(1)) {
       if (line.isEmpty()) continue
@@ -796,14 +822,23 @@ object LineRelay {
     return if (rest.startsWith("/")) rest else "/$rest"
   }
 
-  private fun withToken(path: String, token: String): String {
-    if (token.isEmpty()) return path
+  /**
+   * 只在还没有凭据 cookie 时才把 `?token=` 补进地址。
+   *
+   * 上游对带 token 的请求是「种 cookie + 302 到干净地址」。我们每个请求都补 token，
+   * 那个 302 就永远收敛不了——页面直接 ERR_TOO_MANY_REDIRECTS。
+   * cookie 已经在身上时把 token 摘掉：地址干净，上游不再跳。
+   */
+  private fun withToken(path: String, token: String, hasCookie: Boolean): String {
     val q = path.indexOf('?')
     val base = if (q >= 0) path.substring(0, q) else path
     val kept = if (q >= 0) {
       path.substring(q + 1).split('&').filter { it.isNotEmpty() && !it.startsWith("token=") }
     } else {
       emptyList()
+    }
+    if (hasCookie || token.isEmpty()) {
+      return if (kept.isEmpty()) base else base + "?" + kept.joinToString("&")
     }
     return base + "?" + (kept + "token=$token").joinToString("&")
   }

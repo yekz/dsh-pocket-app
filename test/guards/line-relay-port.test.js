@@ -62,3 +62,26 @@ test('端口没送到 Rust 时，靠连一下默认端口兜住', () => {
   assert.match(lib, /view_entry_with\(effective_relay_port\(\), server, channel, tailcat_base\)/);
   assert.match(lib, /let port = effective_relay_port\(\);/);
 });
+
+test('带 token 的请求只在没有 cookie 时补，否则上游 302 会打转', () => {
+  const relay = read('app/src-tauri/android/native/LineRelay.kt');
+  const proxy = read('lib/proxy.mjs');
+  const kotlinCookie = /TOKEN_COOKIE = "([^"]+)"/.exec(relay);
+  const proxyCookie = /const TOKEN_COOKIE = '([^']+)'/.exec(proxy);
+  assert.ok(kotlinCookie && proxyCookie, '两边都要有 cookie 名常量');
+  assert.equal(kotlinCookie[1], proxyCookie[1], '中继与代理的 cookie 名必须一致');
+  // 上游对 ?token= 的回法是「种 cookie + 302 到干净地址」。每个请求都补 token，
+  // 那个 302 就永远收敛不了——真机上是 ERR_TOO_MANY_REDIRECTS。
+  assert.match(relay, /fun withToken\(path: String, token: String, hasCookie: Boolean\): String/);
+  assert.match(relay, /if \(hasCookie \|\| token\.isEmpty\(\)\) \{/);
+  assert.match(relay, /cookie\.contains\("\$TOKEN_COOKIE="\)/);
+});
+
+test('换线时把这台线路的口令写进回环口的 cookie', () => {
+  const relay = read('app/src-tauri/android/native/LineRelay.kt');
+  // 页面永远停在回环口，cookie 是这个 origin 唯一的凭据。换到另一台电脑还带着
+  // 上一台的口令，上游只会回登录页。
+  assert.match(relay, /private fun seedTokenCookie\(t: Target\)/);
+  assert.match(relay, /CookieManager\.getInstance\(\)\s*\n\s*\.setCookie\("http:\/\/127\.0\.0\.1:\$port\/"/);
+  assert.match(relay, /target = next\s*\n\s*seedTokenCookie\(next\)/);
+});

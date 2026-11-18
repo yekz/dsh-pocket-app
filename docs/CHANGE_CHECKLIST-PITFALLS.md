@@ -406,3 +406,9 @@
 1. 中继改写请求头时必须把 `Host` 写成**上游自己的** `host[:port]`（`LineRelay.rewriteRequest` 里那条 `"host" ->`）。判据：上游日志里看到的是 `192.168.x.x:3081` / `<slug>.dsh-pocket.chonghuo.vip:8443`，不是 `127.0.0.1:<中继端口>`。
 2. 顺带补两样：每请求重写 `token=<当前线路的密码>`（换线后旧 cookie 已作废），以及把上游响应里指向自己绝对地址的 `Location` 改回相对路径（否则浏览器一离开回环口，页面又绑死在当前线路上）。
 3. 这条坑与 `docs/待办.md` 里那条「Host 头伪造绕过公网密码」是同一个机制的第二次出现：那边是**客户端**伪造 Host，这边是**自己的中继**无意中伪造。测 Host 相关的逻辑时先问一句「这次请求的 Host 是谁写的」。
+
+### 5.30 中继给每个请求都补 `?token=`，上游的「种 cookie + 302」永远收敛不了
+
+- 现象：页面停在 `http://127.0.0.1:47821/` 时报 `net::ERR_TOO_MANY_REDIRECTS`，整页白屏。
+- 根因：`lib/proxy.mjs` 对带 `?token=` 的请求先种 cookie 再 302 到干净地址（`maybeSeedAuthCookie` + 302）。`LineRelay.withToken()` 无条件把 token 补回每个请求，302 后又被补一次，循环到浏览器放弃。
+- 判据：① 中继只在请求**没有** `dsh_pocket_token` cookie 时才补 token，有 cookie 时反而把 token 摘掉；② 换线时由 `LineRelay.seedTokenCookie()` 直接改 WebView 的 cookie，不动 URL；③ 守卫 `test/guards/line-relay-port.test.js` 断言 `withToken(path, token, hasCookie)` 与 cookie 名和 `lib/proxy.mjs` 的 `TOKEN_COOKIE` 一致。
