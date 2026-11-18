@@ -54,6 +54,9 @@ class NativeShell(
   private fun startLineRelay() {
     val port = LineRelay.start()
     if (port <= 0) return
+    // 端口不固定就等于换了 origin，WebView 的 HTTP 缓存整片作废：首屏要重拉十几 MB
+    // 插件 bundle。这里只有一件事要做——把原因记下来，别让「今天怎么这么慢」无从查。
+    if (!LineRelay.steady()) flash("中继端口被占用，本次缓存不复用")
     val body = JSONObject().put("port", port)
     NativeShellBridge.submit("shell.lineRelayPort", body.toString())
       .whenComplete { raw, _ -> if (bridgeNotReady(raw)) scheduleBridgeRetry() }
@@ -76,6 +79,11 @@ class NativeShell(
   private var logOpen = false
   /** 通知与权限二级页：挂在设置页之上，返回键先消费它。 */
   private var notifyView: NotifySettingsView? = null
+
+  /**
+   * 打开会话时的进度层，层级最高：导航期间页面不在，只有它能显示「现在在等什么」。
+   */
+  private var openProgress: OpenProgressOverlay? = null
   private var notifyOpen = false
   private var webView: WebView? = null
 
@@ -288,6 +296,14 @@ class NativeShell(
     notifyPanel.visibility = View.GONE
     notifyView = notifyPanel
 
+    // 进度层最后加：跨机器切会话要导航，页面一换本地页的 JS 就没了，这段等待只有原生层能画。
+    val progress = OpenProgressOverlay(activity)
+    host.addView(
+      progress,
+      FrameLayout.LayoutParams(ViewGroup.LayoutParams.MATCH_PARENT, ViewGroup.LayoutParams.MATCH_PARENT),
+    )
+    openProgress = progress
+
     host.addView(
       snack,
       FrameLayout.LayoutParams(ViewGroup.LayoutParams.WRAP_CONTENT, ViewGroup.LayoutParams.WRAP_CONTENT, Gravity.BOTTOM or Gravity.CENTER_HORIZONTAL).apply {
@@ -464,12 +480,27 @@ class NativeShell(
    * 解析失败就当没有目标（中继会对新连接回 503），不抛：状态推送是高频路径，
    * 一次坏包不该把原生壳带崩。
    */
+  /** 上一轮看到的换网版本号。-1 表示还没见过，第一次只记不动作。 */
+  private var lastNetworkRev: Long = -1
+
   private fun applyRelayTarget(raw: String) {
     try {
       val obj = Json.parseObject(raw) ?: return
-      val relay = obj.optJSONObject("lineRelay") ?: return
-      // 目标真的变了才断现有连接：每次状态推送都断一次，页面会一直在重连。
-      if (LineRelay.setTarget(relay.toString())) LineRelay.dropConnections()
+      val rev = Json.long(obj, "networkRev")
+      val relay = obj.optJSONObject("lineRelay")
+      var drop = false
+      if (relay != null && LineRelay.setTarget(relay.toString())) {
+        // 换了线路：旧连接还挂在旧线路上，必须断。
+        drop = true
+      }
+      if (lastNetworkRev >= 0 && rev != lastNetworkRev) {
+        // 换了网但目标没变（中转 → 中转，同一个域名）：地址看不出来，可那条 TCP
+        // 已经不可能活着了。不断的话页面那条 SSE 会一直阻塞在 read 上，消息流
+        // 就冻在那里，等下一轮心跳也等不到——中间断的链路不会发 FIN。
+        drop = true
+      }
+      lastNetworkRev = rev
+      if (drop) LineRelay.dropConnections()
     } catch (_: Throwable) {
     }
   }
@@ -857,6 +888,25 @@ class NativeShell(
     return 0L
   }
 
+  /** 电脑名。快照优先（用户改过名就是最新的），地址簿兜底（会话快照还没回来时）。 */
+  private fun nameOfServer(serverId: String): String {
+    snapshot.servers.firstOrNull { it.id == serverId }?.name?.takeIf { it.isNotEmpty() }?.let { return it }
+    return bootstrap.servers.firstOrNull { it.id == serverId }?.name ?: ""
+  }
+
+  /** 会话标题，取不到就空——进度层拿空标题只写「正在准备…」。 */
+  private fun titleOfSession(serverId: String, sessionId: String): String {
+    for (server in snapshot.servers) {
+      if (server.id != serverId) continue
+      for (ws in server.workspaces) {
+        for (session in ws.sessions) {
+          if (session.id == sessionId) return session.title
+        }
+      }
+    }
+    return ""
+  }
+
   /** 顶栏标题与内/公两行一起重画。所有 render 调用点都走这里，别各写一份参数。 */
   private fun renderTopBar() {
     // 横屏整屏都给页面用：0.3.85 在横屏把 #__pocket_top 整个 display:none 掉，
@@ -963,6 +1013,9 @@ class NativeShell(
    */
   fun openSession(serverId: String, sessionId: String) {
     if (serverId.isEmpty() || sessionId.isEmpty()) return
+    // 先在本地把名字凑出来铺一层进度：跨机器要导航，页面换掉以后这份标题就再也取不到了。
+    // 拿不到名字就留空，进度层自己写「另一台电脑」——猜一个名字比空着更糟。
+    openProgress?.begin(nameOfServer(serverId), titleOfSession(serverId, sessionId))
     val body = JSONObject()
       .put("serverId", serverId)
       .put("sessionId", sessionId)
@@ -971,6 +1024,9 @@ class NativeShell(
       val text = raw ?: ""
       val why = if (err != null) (err.message ?: "打不开这条会话") else errorOf(text)
       if (why != null) {
+        // 连电脑都没找到这类失败根本走不到导航，进度层收不到任何 stage；
+        // 不在这里把结论写出来，用户只会看到遮罩一闪而过。
+        activity.runOnUiThread { openProgress?.fail(why) }
         activity.runOnUiThread { flash(why) }
         return@whenComplete
       }
@@ -995,6 +1051,8 @@ class NativeShell(
    */
   fun newSession(serverId: String, workspaceId: String) {
     if (serverId.isEmpty() || workspaceId.isEmpty()) return
+    // 新建和切会话走同一条连接链路（探测、验密码、导航），等待也一样长，所以同一层进度。
+    openProgress?.begin(nameOfServer(serverId), "新建会话")
     val body = JSONObject()
       .put("serverId", serverId)
       .put("workspaceId", workspaceId)
@@ -1003,6 +1061,7 @@ class NativeShell(
       val text = raw ?: ""
       val why = if (err != null) (err.message ?: "新建会话失败") else errorOf(text)
       if (why != null) {
+        activity.runOnUiThread { openProgress?.fail(why) }
         activity.runOnUiThread { flash(why) }
         return@whenComplete
       }
@@ -2025,9 +2084,29 @@ class NativeShell(
         // tc 地址已由 Rust 写回地址簿：重拉一次，ensureTailcatFromBootstrap 据此自动建隧道。
         refreshBootstrap(true)
       }
+      NativeShellSink.KIND_OPEN_PROGRESS -> applyOpenProgress(payloadJson)
     }
   }
 
+
+  /**
+   * 打开会话的进度。Rust 只推「到了哪一步、这一步在干什么」，怎么画归进度层自己。
+   *
+   * 名字仍以本地快照为准：`openSession` 已经把标题铺进进度层了，这里不再覆盖——
+   * 跨机器时快照是上一台电脑的，用事件里的名字反而会让标题闪一下。
+   */
+  private fun applyOpenProgress(raw: String) {
+    val o = Json.parseObject(raw) ?: return
+    val stage = Json.str(o, "stage")
+    if (stage.isEmpty()) return
+    val text = Json.str(o, "text")
+    val overlay = openProgress ?: return
+    if (stage == "fail") {
+      overlay.fail(text.ifEmpty { "打不开这条会话" })
+      return
+    }
+    overlay.stage(stage, text.ifEmpty { stage })
+  }
 
   private companion object {
     const val ANIM_MS = 180L

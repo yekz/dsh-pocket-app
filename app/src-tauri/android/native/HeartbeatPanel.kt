@@ -216,13 +216,9 @@ class HeartbeatPanel(
     row("完整请求 · 中转", lineValue(status.wanOk, status.wanMs, status.wanNote))
     // 第三条线是 Tailcat（m01912 定的称呼）：现在真的采集了它的 ok/ms/note，
     // 所以画成正常行，不再是「没数据不许画」的旧约束。
-    row(
-      "完整请求 · Tailcat",
-      if (status.tailcatOk) {
-        val ms = status.tailcatConnMs ?: status.tailcatMs
-        "$ms ms"
-      } else if (status.tailcatNote.isNotEmpty()) status.tailcatNote else "未连接",
-    )
+    // 完整请求看 tailcatMs。以前这里取 `tailcatConnMs ?: tailcatMs`，把纯链路
+    // 当成完整请求写，和上两行的口径不一致，同一栏里出现两个量。
+    row("完整请求 · Tailcat", lineValue(status.tailcatOk, status.tailcatMs, status.tailcatNote))
 
     val version = shell.bootstrap.version
     if (version.isNotEmpty()) row("App 版本", version)

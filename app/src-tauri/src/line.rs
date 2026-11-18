@@ -11,7 +11,10 @@ use std::collections::BTreeMap;
 
 use serde::{Deserialize, Serialize};
 
-use crate::{is_loopback_base, probe_detail, tcp_connect_ms, Server, LAN_NO_WIFI_NOTE};
+use crate::{
+    is_loopback_base, probe_detail, probe_detail_with, tcp_connect_ms, Server, LAN_NO_WIFI_NOTE,
+    PROBE_TIMEOUT_WAN_MS,
+};
 
 /// 线路标识。序列化成 `"lan"` / `"relay"` / `"tailcat"`，
 /// 桥、Kotlin、网页都用这三个字符串认线路。
@@ -256,8 +259,12 @@ impl LineAdapter for TailcatLine {
 
     fn probe(&self, ctx: &ProbeCtx) -> LineProbe {
         match self.entry(ctx) {
-            // 回环入口量不出链路延时，`http_probe` 里会跳过 tcp_connect_ms。
-            Some(url) => http_probe(&url),
+            // 回环入口量不出链路延时，`http_probe_with` 里会跳过 tcp_connect_ms。
+            //
+            // 超时按公网那档给：入口虽然是 127.0.0.1，背后是隧道。按内网 800ms 判，
+            // 隧道一慢就被判成超时，`ok` 翻一次就触发一次换线——那正是「中转和
+            // Tailcat 谁快切谁」的抖动来源之一。
+            Some(url) => http_probe_with(&url, Some(PROBE_TIMEOUT_WAN_MS)),
             None => LineProbe::default(),
         }
     }
@@ -285,7 +292,15 @@ pub fn lines_for(server: &Server) -> Vec<Box<dyn LineAdapter>> {
 
 /// 探一个 HTTP 入口：完整请求耗时 + 纯链路延时。
 fn http_probe(entry: &str) -> LineProbe {
-    let (ok, ms, _code, note) = probe_detail(entry);
+    http_probe_with(entry, None)
+}
+
+/// 同上，但可以指定探测超时。`None` 表示按入口地址自动选（内网 800ms / 公网 1500ms）。
+fn http_probe_with(entry: &str, timeout_ms: Option<u64>) -> LineProbe {
+    let (ok, ms, _code, note) = match timeout_ms {
+        Some(timeout) => probe_detail_with(entry, timeout),
+        None => probe_detail(entry),
+    };
     let conn_ms = if is_loopback_base(entry) {
         None
     } else {

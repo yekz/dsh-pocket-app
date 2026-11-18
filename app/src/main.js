@@ -147,8 +147,9 @@ function headPill(s, st) {
   if (c && !c.error) return el('span', { class: `pill busy`, text: c.done ? '已连接' : '连接中' });
   if (probing[s.id]) return el('span', { class: 'pill busy', text: '探测中' });
   if (!st) return el('span', { class: 'pill', text: '未探测' });
-  if (st.lanOk) return linePill('内', st.lanMs, 'lan');
-  if (st.wanOk) return linePill('公', st.wanMs, 'wan');
+  // 纯链路耗时（conn）与顶栏、抽屉、设置页同一个口径；旧插件不带 conn 时退回完整请求。
+  if (st.lanOk) return linePill('内', st.lanConnMs ?? st.lanMs, 'lan');
+  if (st.wanOk) return linePill('公', st.wanConnMs ?? st.wanMs, 'wan');
   return el('span', { class: 'pill off', text: '离线' });
 }
 
@@ -371,9 +372,10 @@ function updateCard(cache, s) {
   // 线路行：两条地址固定，文本按状态更新
   // 三条线路按统一称呼（m01912）：内网 / 中转 / Tailcat。
   const wanted = [];
-  if (s.lanUrl) wanted.push({ label: '内网', url: s.lanUrl, ms: st?.lanMs, ok: st?.lanOk, note: st?.lanNote });
-  if (s.wanUrl) wanted.push({ label: '中转', url: s.wanUrl, ms: st?.wanMs, ok: st?.wanOk, note: st?.wanNote });
-  if (s.tailcatUrl) wanted.push({ label: 'Tailcat', url: s.tailcatUrl.slice(0, 24) + '…', ms: st?.tailcatMs, ok: st?.tailcatOk, note: st?.tailcatNote });
+  // 每行给的是这条线自己的纯链路耗时；旧插件不带 conn 时退回完整请求。
+  if (s.lanUrl) wanted.push({ label: '内网', url: s.lanUrl, ms: st?.lanConnMs ?? st?.lanMs, ok: st?.lanOk, note: st?.lanNote });
+  if (s.wanUrl) wanted.push({ label: '中转', url: s.wanUrl, ms: st?.wanConnMs ?? st?.wanMs, ok: st?.wanOk, note: st?.wanNote });
+  if (s.tailcatUrl) wanted.push({ label: 'Tailcat', url: s.tailcatUrl.slice(0, 24) + '…', ms: st?.tailcatConnMs ?? st?.tailcatMs, ok: st?.tailcatOk, note: st?.tailcatNote });
   // 线路区整块按需重建：不通行会多出一条原因行，行数随状态变，
   // 用「按索引改文本」要维护两套结构，得不偿失。一次状态刷新只建几个小节点。
   const rows = wanted.flatMap((r) => lineRow(r.label, r.url, r.ms, r.ok, r.note, busy));
@@ -606,12 +608,17 @@ function renderDrawer() {
     );
   }
 
-  /** 线路名 → 三称呼与配色。只认这三个名字，别的（含旧的 wan）一律当没线路。 */
+  /**
+   * 线路名 → 三称呼与配色。只认这三个名字，别的（含旧的 wan）一律当没线路。
+   *
+   * 延时一律取 st.ms（当前线路的纯链路耗时）。按线路各读一套完整请求字段时，
+   * 同一时刻顶栏、抽屉、诊断面板会显示三个不同的数（真机出现过 890 与 23）。
+   */
   function lineOf(st) {
     const ch = st.channel;
-    if (ch === 'lan') return { label: '内网', tone: 'lan', ms: st.lanMs };
-    if (ch === 'relay' || ch === 'wan') return { label: '中转', tone: 'relay', ms: st.wanMs };
-    if (ch === 'tailcat') return { label: 'Tailcat', tone: 'tailcat', ms: st.tailcatMs };
+    if (ch === 'lan') return { label: '内网', tone: 'lan', ms: st.ms };
+    if (ch === 'relay' || ch === 'wan') return { label: '中转', tone: 'relay', ms: st.ms };
+    if (ch === 'tailcat') return { label: 'Tailcat', tone: 'tailcat', ms: st.ms };
     return null;
   }
   function toneOfLabel(label) {

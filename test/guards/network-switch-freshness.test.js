@@ -9,6 +9,7 @@ const read = (p) => readFileSync(new URL(`../../${p}`, import.meta.url), 'utf8')
 const bridge = read('app/src-tauri/src/native_bridge.rs');
 const lib = read('app/src-tauri/src/lib.rs');
 const main = read('app/src/main.js');
+const policy = read('app/src-tauri/src/switch.rs');
 
 test('JNI 上报网络变化要清退避并立刻补探', () => {
   const start = bridge.indexOf('Method::SetLanCapable =>');
@@ -58,7 +59,9 @@ test('三条线路的入口查找与密码预检都不能只认 lan/wan', () => 
 test('换网后不重载页面：同 origin 只让页面自己重连', () => {
   // 换线路 = 换 origin = 必须重新导航，草稿与滚动位置全丢。所以同 origin 的恢复
   // 一律交给页面自己的 SSE / WebSocket 重连，不走导航。
-  assert.match(lib, /fn switch_decision\(/, '选线判定抽成纯函数才可测');
+  // 选线判定抽成独立纯函数（src/switch.rs）才可测：时间轴由调用方传入。
+  assert.match(lib, /switch::decide\(/, '选线判定抽成独立纯函数才可测');
+  assert.match(policy, /pub fn decide\(/, '判定本身就是个纯函数');
   const recover = lib.slice(lib.indexOf('fn recover_active_view'), lib.indexOf('fn recover_active_view') + 2600);
   const sameOrigin = (recover.match(/same_origin\(&?cur, &parsed\)/g) ?? []).length;
   assert.ok(sameOrigin >= 2, '桌面端与移动端都要在同 origin 时跳过导航');
@@ -67,21 +70,21 @@ test('换网后不重载页面：同 origin 只让页面自己重连', () => {
 test('页面停在回环口时按偏好回切，不再只认「当前线路断了」', () => {
   // 页面固定在 127.0.0.1 之后，换线只是换中继的转发目标，不导航、不丢视图。
   // 这时还按「只有断了才换」办，Wi-Fi 回来会永远停在次优的中转线上。
-  assert.match(lib, /seamless: bool/, '要能区分「切一下不重载」与「切一下整页重载」');
-  assert.match(
-    lib,
-    /\(Some\(cur\), Some\(best\)\) if best != cur && \(!current_ok \|\| seamless\) => Some\(best\)/,
-    '断线必换；无缝时可为了偏好而换',
-  );
+  //
+  // 现在「什么时候值得换」整块搬进了 src/switch.rs 的七条规则，看门狗只负责喂数据；
+  // 所以这里断言的是接入方式，不再断言那个带 seamless 参数的旧判定式。
+  assert.match(policy, /SwitchReason::Upgrade/, '偏好更高且明显更快的线可用时要能升级');
+  assert.match(policy, /UPGRADE_HOLD_MS/, '升级前要稳住一段时间，避免抖');
   const from = lib.indexOf('let mut switch_to');
   // 截到「真的去切」为止：这一段就是全部判定逻辑，不走字面长度猜。
   const wd = lib.slice(from, lib.indexOf('if let Some(ch) = switch_to', from));
-  assert.match(wd, /page_on_relay\(/, '是否无缝由「页面在不在回环口」决定');
-  assert.match(wd, /switch_decision\(current, current_ok, best, seamless\)/, '判定要吃无缝标记');
-  // 冷却是为「导航一次代价很大」设的；无缝切换要能立刻回切，否则拔插 Wi-Fi 要等 90 秒。
-  assert.match(wd, /let cooling = !seamless/, '无缝切换不受冷却约束');
+  assert.match(wd, /switch::decide\(/, '看门狗把这一轮探测结果交给统一策略');
+  assert.match(wd, /switch::Probe/, '三条线路的结果都喂进去，不需要谁先谁后');
+  // 「页面在不在回环口」只影响这次切换要不要重新导航，不再当豁免条件。
+  assert.match(wd, /navigate=\{navigates\}/, '只记录这次切换会不会重新导航');
+  assert.doesNotMatch(wd, /page_on_relay\(&app\)[\s\S]{0,120}switch_to = None/, '页面在不在回环口不影响是否换线');
   // 目标那条线没存密码时切过去只会换来 401 登录页，比留在能用的线上更糟。
-  assert.match(wd, /lan_pin\.trim\(\)\.is_empty\(\)/, '升级前要有密码，否则不切');
+  assert.match(wd, /lan_pin/, '升级前要有密码，否则那条线不当候选');
 });
 
 test('原生壳常驻监听网络变化，且抽屉开着时补拉状态', () => {
@@ -93,10 +96,12 @@ test('原生壳常驻监听网络变化，且抽屉开着时补拉状态', () =>
   assert.match(shell, /if \(drawer != null\) refreshStatus\(\)/, '抽屉开着时用低频轮询兜住丢失的状态推送');
 });
 
-test('抽屉与顶栏显示同一个数：都取纯链路延时', () => {
+test('抽屉与顶栏显示同一个数：都取 status.ms（当前线路纯链路）', () => {
+  // 以前两边各按 channel 挑一套字段，同一时刻能显示两个数（真机 890 与 23）。
+  // 现在统一读 status.ms：一处算、多处读。
   const drawer = read('app/src-tauri/android/native/DrawerView.kt');
-  assert.doesNotMatch(drawer, /lanConnMs \?:/, '抽屉不能改用完整请求耗时，否则与顶栏两个数');
-  assert.match(drawer, /"lan" -> add\("内网", line\.lanOk, line\.lanMs, true, switching\)/, '抽屉取纯链路');
+  assert.match(drawer, /val switching = next\?\.switching == true/, '抽屉按当前状态重算读数');
+  assert.doesNotMatch(drawer, /line\.lanMs|line\.wanMs|line\.tailcatMs/, '抽屉不按线路各取一套');
   const top = read('app/src-tauri/android/native/TopBarView.kt');
-  assert.match(top, /"lan" -> current\.lanMs/, '顶栏取纯链路');
+  assert.match(top, /val ms = current\.ms\b/, '顶栏取 status.ms');
 });

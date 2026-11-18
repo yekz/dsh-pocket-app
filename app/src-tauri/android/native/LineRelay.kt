@@ -41,6 +41,31 @@ object LineRelay {
 
   private const val BUF = 16 * 1024
 
+  /**
+   * 一条连接空闲多久就认定它已经死了。
+   *
+   * SSE 心跳 20 秒一次，WebSocket 也有 ping。超过两轮心跳一个字节都没收到，
+   * 只能是那条 TCP 已经在中间断了——关 Wi-Fi 时对端不会发 RST，`read` 会
+   * 永远阻塞，页面永远等不到 EOF，消息流就冻在那里。这时必须自己关掉两端。
+   */
+  private const val READ_TIMEOUT_MS = 45_000L
+
+  /** 空闲看门狗的检查间隔。 */
+  private const val IDLE_TICK_MS = 5_000L
+
+  /**
+   * 固定监听口。
+   *
+   * 页面 origin 就是 `http://127.0.0.1:<port>`，而 WebView 的 HTTP 缓存按 origin 分区：
+   * 端口每次都随机，等于每次冷启动都换一个 origin，上一次已经下好的插件 bundle 全部作废。
+   * 首屏要拉 55 个插件的 client bundle（未压缩 23.9 MB，gzip 后约 7.5 MB），中转出口
+   * 只有 2.7 Mbps 时这就是二十几秒的流量。端口固定下来，同一台电脑的第二次打开就只剩
+   * 几次 304。
+   *
+   * 被别的进程占了就退回系统分配——宁可这次不省流量，也不能起不来。
+   */
+  private const val PREFERRED_PORT = 47821
+
   private data class Target(
     /** 线路名：lan / relay / tailcat，只用于显示与排障。 */
     val line: String,
@@ -66,6 +91,24 @@ object LineRelay {
   /** 正在服务的页面连接：换线时全关掉，让页面按同源重连、自然走新线路。 */
   private val live = ConcurrentHashMap.newKeySet<Socket>()
 
+  /** 正在用的上游连接。换线/超时要连它一起关——只关页面侧唤不醒阻塞在上游读的线程。 */
+  private val liveUpstreams = ConcurrentHashMap.newKeySet<Upstream>()
+
+  /** 每条页面连接的空闲时刻，供看门狗判断。 */
+  private val links = ConcurrentHashMap<Socket, Link>()
+
+  /** 一条页面连接 + 它此刻的上游。 */
+  private class Link(val client: Socket) {
+    @Volatile
+    var upstream: Upstream? = null
+
+    @Volatile
+    var lastReadAt: Long = nowMs()
+
+    @Volatile
+    var closed: Boolean = false
+  }
+
   private val pool = Executors.newCachedThreadPool { r ->
     Thread(r, "line-relay").apply { isDaemon = true }
   }
@@ -73,12 +116,26 @@ object LineRelay {
   /** 起中继并返回端口。重复调用返回同一个端口；起不来返回 0。 */
   fun start(): Int = synchronized(lock) {
     server?.let { return it.localPort }
+    val loopback = InetAddress.getByName("127.0.0.1")
+    // 先试固定口：缓存能不能跨启动复用，全看这一个数字。
+    val steadyServer = try {
+      ServerSocket(PREFERRED_PORT, 64, loopback)
+    } catch (e: Throwable) {
+      null
+    }
+    val ss = steadyServer ?: try {
+      ServerSocket(0, 64, loopback)
+    } catch (e: Throwable) {
+      lastError = e.message ?: e.javaClass.simpleName
+      return 0
+    }
     return try {
-      val ss = ServerSocket(0, 64, InetAddress.getByName("127.0.0.1"))
       server = ss
       localPort = ss.localPort
+      steady = steadyServer != null
       running.set(true)
       pool.execute { acceptLoop(ss) }
+      pool.execute { idleWatch() }
       localPort
     } catch (e: Throwable) {
       lastError = e.message ?: e.javaClass.simpleName
@@ -86,7 +143,12 @@ object LineRelay {
     }
   }
 
+  /** 这次是不是绑在固定口上。false 表示缓存跨启动不会复用。 */
+  fun steady(): Boolean = steady
+
   /** 端口，0 表示中继没起来。Rust 用它拼页面地址。 */
+  @Volatile private var steady = false
+
   fun port(): Int = localPort
 
   /**
@@ -111,10 +173,53 @@ object LineRelay {
    * 甚至一条已经断了的线还在「流」。
    */
   fun dropConnections() {
+    for (link in links.values.toList()) {
+      closeBoth(link)
+    }
     for (s in live.toList()) {
       try { s.close() } catch (_: Throwable) {}
     }
+    for (up in liveUpstreams.toList()) {
+      try { up.close() } catch (_: Throwable) {}
+    }
     live.clear()
+    liveUpstreams.clear()
+  }
+
+  /**
+   * 两端一起关。
+   *
+   * 只关页面侧不够：`pipeBoth` 的下载线程阻塞在 `uin.read` 上，页面侧 socket
+   * 关掉唤不醒它（它读的是上游），那条线程会带着上游连接一直挂着，下次换线
+   * 又叠一条。关上游才会让 `read` 返回 -1 或抛异常，循环退出。
+   */
+  private fun closeBoth(link: Link) {
+    if (link.closed) return
+    link.closed = true
+    val up = link.upstream
+    link.upstream = null
+    if (up != null) {
+      liveUpstreams.remove(up)
+      try { up.close() } catch (_: Throwable) {}
+    }
+    try { link.client.close() } catch (_: Throwable) {}
+    live.remove(link.client)
+    links.remove(link.client)
+  }
+
+  /** 空闲看门狗：一条连接太久没读到任何字节，就认为它已经断了。 */
+  private fun idleWatch() {
+    while (running.get()) {
+      try { Thread.sleep(IDLE_TICK_MS) } catch (_: Throwable) { break }
+      val now = nowMs()
+      for (link in links.values.toList()) {
+        val idle = now - link.lastReadAt
+        if (idle > READ_TIMEOUT_MS) {
+          lastError = "连接空闲 ${idle}ms，已断开"
+          closeBoth(link)
+        }
+      }
+    }
   }
 
   fun status(): String {
@@ -183,14 +288,17 @@ object LineRelay {
   private fun acceptLoop(ss: ServerSocket) {
     while (running.get()) {
       val socket = try { ss.accept() } catch (_: Throwable) { break }
+      val link = Link(socket)
       live.add(socket)
-      pool.execute { serve(socket) }
+      links[socket] = link
+      pool.execute { serve(link) }
     }
   }
 
   // ── 一条页面连接 ────────────────────────────────────────────────────────
 
-  private fun serve(client: Socket) {
+  private fun serve(link: Link) {
+    val client = link.client
     var up: Upstream? = null
     try {
       client.tcpNoDelay = true
@@ -211,7 +319,9 @@ object LineRelay {
         }
         // 目标变了（换线）：旧上游整条扔掉，用新线路重开。
         if (up != null && upTarget != t) {
+          liveUpstreams.remove(up)
           up?.close()
+          link.upstream = null
           up = null
           uin = null
           uout = null
@@ -224,6 +334,8 @@ object LineRelay {
           }
           up = fresh
           upTarget = t
+          link.upstream = fresh
+          liveUpstreams.add(fresh)
           uin = BufferedInputStream(fresh.input)
           uout = fresh.output
         }
@@ -232,13 +344,14 @@ object LineRelay {
         if (!copyBody(cin, uout, req, response = false)) break
 
         val rawResp = readHead(uin) ?: break
+        link.lastReadAt = nowMs()
         val resp = Head(rawResp)
         if (resp.start.isEmpty()) break
         cout.write(rewriteResponse(resp, t).toByteArray(Charsets.ISO_8859_1))
         cout.flush()
         if (resp.status == 101) {
           // 升级成功之后是裸字节流（WebSocket），再按 HTTP 解析就会把它撕碎。
-          pipeBoth(client, cin, cout, uin, uout)
+          pipeBoth(link, cin, cout, uin, uout)
           break
         }
         if (!copyBody(uin, cout, resp, response = true)) break
@@ -248,25 +361,30 @@ object LineRelay {
     } catch (_: Throwable) {
       // 页面断开、换线时被关、上游失败：都是常态，不记日志刷屏。
     } finally {
+      if (up != null) liveUpstreams.remove(up)
       up?.close()
+      link.upstream = null
       live.remove(client)
+      links.remove(client)
       try { client.close() } catch (_: Throwable) {}
     }
   }
 
   private fun pipeBoth(
-    client: Socket,
+    link: Link,
     cin: InputStream,
     cout: OutputStream,
     uin: InputStream,
     uout: OutputStream,
   ) {
+    val client = link.client
     val upTask = pool.submit {
       try {
         val buf = ByteArray(BUF)
         while (true) {
           val n = cin.read(buf)
           if (n < 0) break
+          link.lastReadAt = nowMs()
           uout.write(buf, 0, n)
           uout.flush()
         }
@@ -280,6 +398,8 @@ object LineRelay {
       while (true) {
         val n = uin.read(buf)
         if (n < 0) break
+        // 每收到一段就记一次：SSE 心跳一到就续命，真断了才让看门狗动手。
+        link.lastReadAt = nowMs()
         cout.write(buf, 0, n)
         cout.flush()
       }
@@ -317,6 +437,8 @@ object LineRelay {
       val raw = Socket()
       raw.tcpNoDelay = true
       raw.connect(InetSocketAddress(t.host, t.port), CONNECT_TIMEOUT_MS)
+      // 直连的上游自己会超时（隧道连接没有这个 API，靠看门狗兜）。
+      raw.soTimeout = READ_TIMEOUT_MS.toInt()
       val sock: Socket = if (t.tls) wrapTls(raw, t) else raw
       object : Upstream() {
         override val input: InputStream = sock.getInputStream()
@@ -392,6 +514,9 @@ object LineRelay {
     val path: String
       get() = start.split(' ').getOrNull(1) ?: "/"
   }
+
+  /** 单调毫秒，看门狗与活跃时刻共用。 */
+  private fun nowMs(): Long = android.os.SystemClock.elapsedRealtime()
 
   /** 读到空行为止（含空行）。对端提前关就返回 null。 */
   private fun readHead(input: InputStream): String? {

@@ -53,7 +53,20 @@ class DrawerView(private val activity: Activity, private val shell: NativeShell)
    * 状态推送比会话快照勤（看门狗几秒一轮，快照要等列表变化），只在渲染时绑一次
    * 会让条停在上一次重画那一刻。这里只回填条本身，不动列表结构。
    */
-  private val strips = ArrayList<Pair<String, BeatStrip>>()
+  /**
+   * 一台机器右侧的「当前线路读数 + 心跳条」。
+   *
+   * 读数要能就地重写：整行重建会闪，也会把条目重建一遍。只重绑心跳条是不够的——
+   * 那样文字会永远停在最后一次整页渲染时的值（真机上出现过「抽屉写中转 890ms、
+   * 诊断面板写 23ms」，两个数一个是陈旧的旧探测值、一个是当下的真值）。
+   */
+  private class LineSlot(
+    val id: String,
+    val strip: BeatStrip,
+    val apply: (LineStatus?) -> Unit,
+  )
+
+  private val slots = ArrayList<LineSlot>()
 
   /**
    * 「进行中」区：跑着的会话单独拎一列，钉在版本行上方。
@@ -224,7 +237,7 @@ class DrawerView(private val activity: Activity, private val shell: NativeShell)
     lastSig = sig
     noteShown = false
     list.removeAllViews()
-    strips.clear()
+    slots.clear()
 
     val p = Theme.palette(context)
     version?.text = shell.bootstrap.version.takeIf { it.isNotEmpty() }?.let { "v$it" } ?: ""
@@ -940,63 +953,63 @@ class DrawerView(private val activity: Activity, private val shell: NativeShell)
    * 整块可点，点开就是这台机器的诊断面板。
    */
   private fun lineNote(server: ServerSessions, line: LineStatus?, p: Theme.Palette): View {
-    // 一条横排：`● 内 17ms ● 公 125ms`。两行竖排会在机器名右边撑出一块空，
-    // 而这一行的宽度足够把两组读数并排放；数值等宽，右缘自然是对齐的。
-    val row = LinearLayout(context).apply {
-      orientation = LinearLayout.HORIZONTAL
-      gravity = Gravity.CENTER_VERTICAL
-    }
-
-    fun add(label: String, ok: Boolean, ms: Long, first: Boolean, switching: Boolean = false) {
-      val known = ok && ms > 0 && !switching
-      // 读数圆点与心跳格同色：通着是绿，不通与切换中都是 off。线路由名字说明，不靠颜色。
-      val tone = if (known) p.pulse else p.off
-      val cline = LinearLayout(context).apply {
-        orientation = LinearLayout.HORIZONTAL
-        gravity = Gravity.CENTER_VERTICAL
-      }
-      cline.addView(
-        Glyphs.Dot(context, tone, 5f),
-        LinearLayout.LayoutParams(dp(5f), dp(5f)).apply { rightMargin = dp(3f) },
-      )
-      cline.addView(Theme.text(context, 10.5f, p.muted, Theme.Face.MONO).apply {
-        text = label
-        maxLines = 1
-      })
-      cline.addView(Theme.text(context, 10.5f, if (known) p.muted else p.off, Theme.Face.MONO).apply {
-        // 前后各留一点：等宽字挤在一起，「内网17ms」读起来像一串编号。
-        // 换网中写「切换中」：此刻真实发生的是换网，旧数字留着会骗人。
-        text = when {
-          switching -> " 切换中"
-          known -> " ${ms}ms"
-          else -> " —"
-        }
-        maxLines = 1
-      })
-      row.addView(
-        cline,
-        LinearLayout.LayoutParams(ViewGroup.LayoutParams.WRAP_CONTENT, ViewGroup.LayoutParams.WRAP_CONTENT).apply {
-          if (!first) leftMargin = dp(9f)
-        },
-      )
-    }
+    val dot = Glyphs.Dot(context, p.off, 5f)
+    val labelView = Theme.text(context, 10.5f, p.muted, Theme.Face.MONO).apply { maxLines = 1 }
+    val valueView = Theme.text(context, 10.5f, p.off, Theme.Face.MONO).apply { maxLines = 1 }
 
     // 只显示**当前正在走**那条线：三条线各画一格时，用户得自己在读数里猜
     // 「现在走哪条」，切网那几秒里还全是上一张网的旧数字。
-    // 读数一律用纯链路延时（TCP 握手）。顶栏、设置页、诊断面板的「纯链路」都是这个数；
-    // 这里若改用完整请求耗时，同一时刻同一台机器在抽屉和顶栏会显示两个不同的数。
-    val switching = line?.switching == true
-    when (line?.channel) {
-      "lan" -> add("内网", line.lanOk, line.lanMs, true, switching)
-      "tailcat" -> add("Tailcat", line.tailcatOk, line.tailcatMs, true, switching)
-      "relay", "wan" -> add("中转", line.wanOk, line.wanMs, true, switching)
-      else -> add("线路", false, 0, true, switching)
+    // 读数取 status.ms（当前线路的纯链路耗时），和顶栏、设置页、诊断面板同一个来源；
+    // 各挑一套完整请求字段时，同一时刻同一台机器会显示几个不同的数（真机出现过 890 与 23）。
+    fun apply(next: LineStatus?) {
+      val label = when (next?.channel) {
+        "lan" -> "内网"
+        "tailcat" -> "Tailcat"
+        "relay", "wan" -> "中转"
+        else -> "线路"
+      }
+      val ok = when (next?.channel) {
+        "lan" -> next.lanOk
+        "tailcat" -> next.tailcatOk
+        "relay", "wan" -> next.wanOk
+        else -> false
+      }
+      val switching = next?.switching == true
+      val known = ok && (next?.ms ?: 0L) > 0 && !switching
+      // 读数圆点与心跳格同色：通着是绿，不通与切换中都是 off。线路由名字说明，不靠颜色。
+      dot.setColor(if (known) p.pulse else p.off)
+      labelView.text = label
+      // 前后各留一点：等宽字挤在一起，「内网17ms」读起来像一串编号。
+      // 换网中写「切换中」：此刻真实发生的是换网，旧数字留着会骗人。
+      valueView.text = when {
+        switching -> " 切换中"
+        known -> " ${next?.ms}ms"
+        else -> " —"
+      }
+      valueView.setTextColor(if (known) p.muted else p.off)
+    }
+    apply(line)
+
+    val cline = LinearLayout(context).apply {
+      orientation = LinearLayout.HORIZONTAL
+      gravity = Gravity.CENTER_VERTICAL
+      addView(dot, LinearLayout.LayoutParams(dp(5f), dp(5f)).apply { rightMargin = dp(3f) })
+      addView(labelView)
+      addView(valueView)
+    }
+    val row = LinearLayout(context).apply {
+      orientation = LinearLayout.HORIZONTAL
+      gravity = Gravity.CENTER_VERTICAL
+      addView(
+        cline,
+        LinearLayout.LayoutParams(ViewGroup.LayoutParams.WRAP_CONTENT, ViewGroup.LayoutParams.WRAP_CONTENT),
+      )
     }
 
     val strip = BeatStrip(context) { openHeartbeat(server) }.apply {
       bind(line?.beat ?: emptyList(), line?.channel ?: "offline")
     }
-    strips.add(server.id to strip)
+    slots.add(LineSlot(server.id, strip, ::apply))
 
     return LinearLayout(context).apply {
       orientation = LinearLayout.VERTICAL
@@ -1016,10 +1029,12 @@ class DrawerView(private val activity: Activity, private val shell: NativeShell)
 
   /** 状态推送回来了就回填条，不重画列表。机器离线时条停在上次的窗口，不清空。 */
   fun refreshLines() {
-    if (strips.isEmpty()) return
-    for ((id, strip) in strips) {
-      val line = shell.statuses.firstOrNull { it.id == id } ?: continue
-      strip.bind(line.beat, line.channel)
+    if (slots.isEmpty()) return
+    for (slot in slots) {
+      val line = shell.statuses.firstOrNull { it.id == slot.id } ?: continue
+      // 读数和条一起更新：只重绑条会让文字停在最后一次整页渲染的值。
+      slot.apply(line)
+      slot.strip.bind(line.beat, line.channel)
     }
   }
 

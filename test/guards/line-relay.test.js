@@ -16,7 +16,12 @@ const rust = () => read('app/src-tauri/src/lib.rs');
 
 test('Kotlin 只监听 127.0.0.1 起一个本机端口，不对外', () => {
   const src = relay();
-  assert.match(src, /ServerSocket\(0,\s*\d+,\s*InetAddress\.getByName\("127\.0\.0\.1"\)\)/, '必须绑回环地址：绑 0.0.0.0 等于把免登录入口开给同网段');
+  // 端口从「每次随机」改成「先试固定、再退回随机」，绑的仍然是回环地址：
+  // 绑 0.0.0.0 等于把免登录入口开给同网段，这条不许松。
+  assert.match(src, /val loopback = InetAddress\.getByName\("127\.0\.0\.1"\)/, '必须先算出回环地址');
+  assert.match(src, /ServerSocket\(PREFERRED_PORT,\s*\d+,\s*loopback\)/, '固定口也要绑回环');
+  assert.match(src, /ServerSocket\(0,\s*\d+,\s*loopback\)/, '退回随机口同样绑回环');
+  assert.doesNotMatch(src, /ServerSocket\([^)]*"0\.0\.0\.0"/, '不许绑全地址');
   assert.match(src, /fun port\(\)/, 'Rust 要拿这个端口拼页面地址');
   assert.match(src, /fun setTarget\(/, '换线只换目标，靠这一个入口');
 });
