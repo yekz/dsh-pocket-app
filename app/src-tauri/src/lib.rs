@@ -2353,11 +2353,7 @@ pub(crate) fn open_session_inner(
         }
     }
 
-    shared
-        .lock()
-        .unwrap()
-        .pending_sessions
-        .insert(pending_key.clone(), session_id.to_string());
+    shared.lock().unwrap().pending_sessions.insert(pending_key.clone(), session_id.to_string());
 
     // 手机端只有一个 webview，而且它开机时停在本地列表页：只记 pending 没有任何人
     // 会去加载那台电脑，抽屉里点会话就变成「点了没反应」。这里顺着待办导航过去，
@@ -2458,11 +2454,7 @@ pub(crate) fn new_session_inner(
     }
 
     let pending = format!("{PENDING_NEW_SESSION_PREFIX}{workspace_id}");
-    shared
-        .lock()
-        .unwrap()
-        .pending_sessions
-        .insert(pending_key.clone(), pending);
+    shared.lock().unwrap().pending_sessions.insert(pending_key.clone(), pending);
 
     #[cfg(mobile)]
     {
