@@ -431,3 +431,11 @@
 - 现象：页面能正常加载、静态资源也下得来（HTTP 全通），但点工作区一直显示「正在加载工作区…」，点会话也打不开。诊断面板速率有几 KB/s 的 HTTP 往返，看不出断。
 - 根因：`LineRelay.rewriteRequest` 为保活把所有 `connection` 头统一改写成 `keep-alive`。WebSocket 的握手靠 `Connection: Upgrade` + `Upgrade: websocket`，被改写后上游按普通请求处理，永远不回 `101`，浏览器就一直等——HTTP 能通、WS 全废，表现成「页面活着但什么都不工作」。
 - 判据：① `rewriteRequest` 遇到 `connection` 里带 `upgrade` 时必须原样透传那一行，只有普通请求才补 `keep-alive`；② 守卫 `test/guards/line-relay.test.js` 的「中继转发 WebSocket 升级请求时必须原样保留 Connection: Upgrade」；③ 排障顺序：HTTP 通但功能全废，先怀疑握手头被改写，别先怀疑证书或路由。
+### 5.33 用 `uiWorkspace.connectWorkspace` 去「把工作区连上」，结果它新建了一条空会话
+
+现象：跨电脑/跨工作区点会话，抽屉里冒出一条标题就是 `session-<uuid>` 的空条目；点开会话落到首页或空页面。诊断日志里有 `sessions.retain: unknown session`、`cannot get required service "remote" in inactive context`。
+
+根因：`uiWorkspace.connectWorkspace(workspaceId)` 的语义是「在这个工作区**新建**一条空白会话」，不是「加载这个工作区的会话目录」。DSH 的 `sessions.retain` 只在本机会话目录里查，目录没拉到就判未知会话。
+
+判据/姿势：要让某条会话能被 `openSession` 打开，先把目录拉新——`sessions.refresh()`（`dsh-api-session-controller` 的 `refreshList`，复用 in-flight 拉取），再 `openSession`。不要在开会话的路径上调 `connectWorkspace`。同一条链上壳侧要 300ms 重试到目录就绪（页面重载后插件包要十几秒才跑完）。
+

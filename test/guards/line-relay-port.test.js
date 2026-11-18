@@ -104,7 +104,7 @@ test('只有没导航时点开会话才自己消费待办，避免和 on_page_lo
   assert.match(opens, /Some\(&mut navigated\)/);
   assert.match(opens, /if !navigated \{/);
   assert.match(opens, /pending_sessions\.remove\(&pending_key\)/);
-  assert.match(opens, /view\.eval\(&open_session_js\(session_id\)\)/);
+  assert.match(opens, /view\.eval\(&open_session_js\(session_id, workspace\)\)/);
   const news = lib.split('fn new_session_inner')[1] ?? '';
   assert.match(news, /let mut navigated = false/);
   assert.match(news, /Some\(&mut navigated\)/);

@@ -1125,6 +1125,19 @@ export function apply(ctx) {
   } catch {
     // 老宿主：不置标记，壳侧的超时兜底会照旧尝试
   }
+  // 会话目录：换电脑后页面是整页重载的，DSH 的新页只拉回「上次那个工作区」的
+  // 会话目录。用户点的会话若属于另一个工作区，`openSession` 会被判成未知会话
+  // （`sessions.retain: unknown session`），界面留在首页。`sessions.refresh()`
+  // 重拉一次真实目录，目录里有这条了，开就会成功。
+  let sessionsSvc = null;
+  try {
+    ctx.inject(['sessions'], (scoped) => {
+      sessionsSvc = scoped.sessions ?? null;
+      globalThis.__dshPocketReady = true;
+    });
+  } catch {
+    // 老宿主没有 sessions 服务：不置标记，壳侧的超时兜底会照旧尝试
+  }
   try {
     globalThis.__dshPocketOpenSession = (id) => {
       if (!id) return;
@@ -1139,6 +1152,42 @@ export function apply(ctx) {
     };
   } catch {
     // 老宿主没有 uiWorkspace：钩子保持未定义，壳侧会落到 DOM 兜底 / 当前会话
+  }
+
+  // 换电脑/跨工作区开会话：先把会话目录拉新，再开会话。
+  //
+  // 不用 connectWorkspace：它会在这个工作区里新建一条空白会话（抽屉里出现的
+  // `session-<uuid>` 空条目就是它留下的），用户要的是打开已有那条。
+  // 壳侧每 300ms 调一次，这里靠 inFlight 去重，别把刷新请求打成连发。
+  let catalogRefresh = null;
+  try {
+    globalThis.__dshPocketOpenInWorkspace = async (workspaceId, id) => {
+      const ws = workspace;
+      if (!ws || !id) return false;
+      void workspaceId;
+      if (sessionsSvc && typeof sessionsSvc.refresh === 'function') {
+        if (catalogRefresh === null) {
+          catalogRefresh = Promise.resolve()
+            .then(() => sessionsSvc.refresh())
+            .catch(() => {})
+            .finally(() => {
+              catalogRefresh = null;
+            });
+        }
+        await catalogRefresh;
+      }
+      try {
+        if (typeof ws.openSession === 'function') {
+          await ws.openSession(id);
+          return true;
+        }
+      } catch {
+        // 目录还没就绪：交给壳侧的 300ms 重试，这一轮不算成功
+      }
+      return false;
+    };
+  } catch {
+    // 老宿主没有 uiWorkspace：钩子保持未定义，壳侧退化成 __dshPocketOpenSession
   }
 
   // 嵌在 App 壳的 iframe 里时，父页用 postMessage 请求「切到某个会话」。

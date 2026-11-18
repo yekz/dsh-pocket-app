@@ -59,7 +59,7 @@ test('原地注入的分支排在写待办之前', () => {
 });
 
 test('原地注入走的是同一份注入脚本，不是另抄一份', () => {
-  const calls = inner.match(/open_session_js\(session_id\)/g) ?? [];
+  const calls = inner.match(/open_session_js\(session_id, workspace\)/g) ?? [];
   assert.ok(calls.length >= 2, '桌面端与手机端都要用 open_session_js，抄第二份迟早分叉');
 });
 

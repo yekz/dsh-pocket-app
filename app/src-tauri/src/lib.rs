@@ -656,6 +656,10 @@ pub(crate) struct AppState {
     /// 所以按 webview label 排队；on_page_load 只消费自己那一格。全览格不用这张表：
     /// 它每次加载都按 label 回 `overview` 读自己的会话（见 `session_for_page_load`）。
     pending_sessions: HashMap<String, String>,
+    /// 与 `pending_sessions` 同键：那条待办会话属于哪个工作区。
+    /// 换电脑后页面是新载入的，工作区还没连接，直接 openSession 会报
+    /// `sessions.retain: unknown session`——必须先 connectWorkspace。
+    pending_workspaces: HashMap<String, String>,
     /// 会话全览模式：按行优先排列的格子。空 = 没在全览（与 st.split 互斥）。
     overview: Vec<OverviewCell>,
     /// 全览网格的列边界（0..1），窗口 resize 时按比例保形。
@@ -699,6 +703,7 @@ impl Default for AppState {
             split: Vec::new(),
             split_edges: Vec::new(),
             pending_sessions: HashMap::new(),
+            pending_workspaces: HashMap::new(),
             overview: Vec::new(),
             overview_edges: Vec::new(),
             overview_closed: Vec::new(),
@@ -720,7 +725,13 @@ fn pending_key(cell: &OverviewCell) -> String {
 
 /// 页面加载完成后取走这一格自己的待办；取完即删，别的格不受影响。
 fn take_pending(st: &mut AppState, label: &str) -> Option<String> {
+    st.pending_workspaces.remove(label);
     st.pending_sessions.remove(label)
+}
+
+/// 看一眼待办会话属于哪个工作区（不消费，供 `session_for_page_load` 的调用点配用）。
+fn peek_pending_workspace<'a>(st: &'a AppState, label: &str) -> &'a str {
+    st.pending_workspaces.get(label).map(|s| s.as_str()).unwrap_or("")
 }
 
 /// 一次页面加载该补跳到哪条会话。
@@ -2223,8 +2234,9 @@ const WEBVIEW_POLYFILL_JS: &str = r#";(function(){
   def(g, 'structuredClone', function(v){ return g.JSON.parse(g.JSON.stringify(v)); });
 })();"#;
 
-fn open_session_js(session_id: &str) -> String {
+fn open_session_js(session_id: &str, workspace: &str) -> String {
     let quoted = serde_json::to_string(session_id).unwrap_or_else(|_| "\"\"".to_string());
+    let quoted_ws = serde_json::to_string(workspace).unwrap_or_else(|_| "\"\"".to_string());
     // 重试：页面刚加载时客户端模块还可能没挂上钩子、会话列表也还没渲染，
     // 一次性注入会静默失败。300ms × 20 次（6 秒）足够覆盖冷启动。
     //
@@ -2233,7 +2245,7 @@ fn open_session_js(session_id: &str) -> String {
     // 两者的行为都不代表页面真的换了会话。屏幕标记是唯一可信的事实。
     format!(
         r#"{polyfill};(function(){{
-  var id = {quoted}, left = 20, observer = null;
+  var id = {quoted}, ws = {quoted_ws}, left = 66, observer = null;
   // 抽屉里「当前这条」的高亮靠它：壳打开会话走的是 eval，地址栏不会出现 ?session=，
   // 只按 location.search 判断就永远高亮不到任何一条。
   window.__pocketCurrentSession = id;
@@ -2267,11 +2279,18 @@ fn open_session_js(session_id: &str) -> String {
     var el = document.querySelector('[data-session-id="' + id.replace(/"/g, '\\"') + '"]');
     // 两件事都要等到：页面服务装好了，且列表里已经有这一条。
     // 等不到也不能一直不点，最后几轮放开，交给用户自己看。
-    var ticks = 20 - left;
+    var ticks = 66 - left;
     var waitedLongEnough = ticks >= 8;
     var canOpen = ready() && (el || ticks >= 12);
-    if ((canOpen || waitedLongEnough && ticks >= 16) && typeof hook === 'function') {{
-      try {{ hook(id); }} catch (e) {{}}
+    // 先连工作区再开会话：换电脑后页面是重新载入的，那条会话所在的工作区
+    // 还没接上，直接 openSession 会被 DSH 判成未知会话，留下的就是空会话。
+    var inWs = window.__dshPocketOpenInWorkspace;
+    if ((canOpen || waitedLongEnough && ticks >= 16)) {{
+      if (ws && typeof inWs === 'function') {{
+        try {{ inWs(ws, id); }} catch (e) {{}}
+      }} else if (typeof hook === 'function') {{
+        try {{ hook(id); }} catch (e) {{}}
+      }}
     }}
     if (opened()) return;
     if (el && typeof el.click === 'function') el.click();
@@ -2349,9 +2368,16 @@ fn new_session_js(workspace_id: &str) -> String {
 /// 页面还没加载（首次进、手机端只有一个 webview）就记进 `pending_sessions`，
 /// 由 `on_page_load` 在加载完成后补这一跳——这样既不丢点击，也不用轮询等加载。
 #[tauri::command]
-fn open_session(app: AppHandle, state: tauri::State<Shared>, id: String, session_id: String) -> Result<(), String> {
+fn open_session(
+    app: AppHandle,
+    state: tauri::State<Shared>,
+    id: String,
+    session_id: String,
+    workspace_id: Option<String>,
+) -> Result<(), String> {
     let shared = state.inner().clone();
-    open_session_inner(&app, &shared, &id, &session_id)
+    let workspace = workspace_id.unwrap_or_default();
+    open_session_inner(&app, &shared, &id, &session_id, &workspace)
 }
 
 /// `open_session` 的实体。抽出来是因为原生壳（JNI 桥）也要走这一条：
@@ -2362,6 +2388,7 @@ pub(crate) fn open_session_inner(
     shared: &Shared,
     id: &str,
     session_id: &str,
+    workspace: &str,
 ) -> Result<(), String> {
     if session_id.trim().is_empty() {
         return Err("会话 id 不能为空".into());
@@ -2394,7 +2421,7 @@ pub(crate) fn open_session_inner(
     {
         // 页面已在内存里：直接切过去 + 注入。没有这个 label 就说明还没连过这台。
         if let Some(view) = app.get_webview(&label) {
-            let _ = view.eval(&open_session_js(session_id));
+            let _ = view.eval(&open_session_js(session_id, workspace));
             activate_view(app, shared, &label)?;
             return Ok(());
         }
@@ -2423,13 +2450,17 @@ pub(crate) fn open_session_inner(
             {
                 // 同一台电脑、页面就在眼前：不导航，直接注入点开。进度层只留一句就走。
                 report_open_progress(app, "open", "页面已在当前电脑上，直接点开会话…");
-                let _ = view.eval(&open_session_js(session_id));
+                let _ = view.eval(&open_session_js(session_id, workspace));
                 return Ok(());
             }
         }
     }
 
-    shared.lock().unwrap().pending_sessions.insert(pending_key.clone(), session_id.to_string());
+    {
+        let mut st = shared.lock().unwrap();
+        st.pending_sessions.insert(pending_key.clone(), session_id.to_string());
+        st.pending_workspaces.insert(pending_key.clone(), workspace.to_string());
+    }
 
     // 手机端只有一个 webview，而且它开机时停在本地列表页：只记 pending 没有任何人
     // 会去加载那台电脑，抽屉里点会话就变成「点了没反应」。这里顺着待办导航过去，
@@ -2452,7 +2483,7 @@ pub(crate) fn open_session_inner(
                     .or_else(|| app.webview_windows().values().next().cloned())
                 {
                     report_open_progress(app, "open", "正在点开会话…");
-                    let _ = view.eval(&open_session_js(session_id));
+                    let _ = view.eval(&open_session_js(session_id, workspace));
                 }
             }
         }
@@ -8021,7 +8052,13 @@ pub fn run() {
             // 页面的 load 事件到了：JS 与插件 bundle 已经下载并执行完，「Loading plugins…」
             // 之后的等待全在宿主自己那边。进度层到这一步就能说清楚还差什么。
             report_open_progress(&app, "boot", "页面已加载，正在等插件就绪…");
-            let sid = session_for_page_load(&mut shared.lock().unwrap(), webview.label());
+            let (sid, ws) = {
+                let mut st = shared.lock().unwrap();
+                let label = webview.label().to_string();
+                let sid = session_for_page_load(&mut st, &label);
+                let ws = if sid.is_some() { peek_pending_workspace(&st, &label).to_string() } else { String::new() };
+                (sid, ws)
+            };
             if let Some(sid) = sid {
                 // 抽屉加号排的待办带前缀：补建新会话，而不是切到既有会话。
                 if let Some(wid) = sid.strip_prefix(PENDING_NEW_SESSION_PREFIX) {
@@ -8029,7 +8066,7 @@ pub fn run() {
                     let _ = webview.eval(&new_session_js(wid));
                 } else {
                     report_open_progress(&app, "open", "正在点开会话…");
-                    let _ = webview.eval(&open_session_js(&sid));
+                    let _ = webview.eval(&open_session_js(&sid, &ws));
                 }
             } else {
                 // 没有待办会话（直接打开某台电脑的首页）：页面已经到了，进度层该撤。
@@ -9059,10 +9096,14 @@ mod tests {
     #[test]
     fn open_session_js_escapes_the_id() {
         // 会话 id 来自远端 JSON，直接拼进 JS 字符串会被引号截断。
-        let js = open_session_js("session-\"x\"");
+        let js = open_session_js("session-\"x\"", "ws-1");
         assert!(js.contains(r#"session-\"x\""#), "id 必须按 JSON 字符串转义后注入：{js}");
-        assert!(js.contains("left = 20"), "冷启动时钩子可能还没挂，必须带重试");
+        assert!(js.contains("left = 66"), "冷启动时钩子可能还没挂，必须带重试");
         assert!(js.contains("data-session-id"), "钩子缺失时要能退化成点列表项");
+        assert!(
+            js.contains("__dshPocketOpenInWorkspace") && js.contains(r#""ws-1""#),
+            "有工作区时要先连工作区再开会话：换电脑后工作区没接上，直接开会话是空会话"
+        );
     }
 
     #[test]
