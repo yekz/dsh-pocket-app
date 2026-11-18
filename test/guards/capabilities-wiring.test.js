@@ -26,6 +26,14 @@ test('工具条覆盖模型/命令/图片/文件四种入口', () => {
   assert.match(jsx, /fileToBase64/, '附件读成 base64');
 });
 
+test('模型扁平化要带 provider：组的 id 就是宿主 provider 名', () => {
+  const jsx = read('app/src/chat.jsx');
+  // 宿主 models.list 返回 groups[{id:provider, models:[{id}]}]，模型 id 本身不带 provider 前缀。
+  // 扁平化时不把 g.id 带成 provider，切换模型就会把模型 id 当 provider 传，宿主回
+  // "Select an available model before sending a message"。
+  assert.match(jsx, /provider:\s*g\.id/, '扁平化必须把组 id 记成 provider');
+});
+
 test('后端 executor 透传 content parts（文本+图片）', () => {
   const agui = read('lib/agui.mjs');
   assert.match(agui, /export function contentPartsOf/, '必须导出 contentPartsOf');

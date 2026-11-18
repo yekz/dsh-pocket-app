@@ -172,7 +172,14 @@ function ChatToolbar({ capabilities, pendingRef, log }) {
     try {
       const r = await capabilities.listModels();
       if (r.ok) {
-        setModels((r.groups ?? []).flatMap((g) => (g.models ?? []).map((m) => ({ ...m, group: g.name ?? g.id ?? '' }))));
+        // 组的 id 就是宿主 provider 名（models.list 的 groups[].id），模型 id 自身
+        // 不带前缀。漏了 provider 就会把模型 id 当 provider 传给 selectModel，
+        // 宿主回 "Select an available model before sending a message"。
+        setModels((r.groups ?? []).flatMap((g) => (g.models ?? []).map((m) => ({
+          ...m,
+          provider: g.id ?? '',
+          group: g.name ?? g.id ?? '',
+        }))));
         if (r.current) setCurrent(`${r.current.provider}/${r.current.model}`);
       }
     } catch { /* 静默 */ }
