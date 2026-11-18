@@ -31,6 +31,19 @@ test('chat.jsx 贴底与上拉监听用同一条轮询，避免长消息渲染�
   assert.doesNotMatch(chat, /tries > 90/, '不许再有 90 帧就放弃的短轮询');
 });
 
+test('attachScroll 挂在稳定的 root 上（捕获阶段），不挂会被重建的滚动节点', () => {
+  // CopilotKit 历史刷新会重建滚动 DOM 节点，挂在旧节点上的 onscroll 随节点作废
+  // ——真机表现为「贴底成功、视觉能滚，但 scroll 回调一次都不触发」。
+  const scrolljs = readFileSync(new URL('../../app/src/chat-scroll.js', import.meta.url), 'utf8');
+  assert.match(scrolljs, /addEventListener\('scroll',\s*onScrollCapture,\s*true\)/, '在 root 上用捕获阶段监听');
+  assert.match(scrolljs, /removeEventListener\('scroll'/, 'detach 要摘掉监听');
+  assert.doesNotMatch(scrolljs, /\.onscroll\s*=/, '不许再直接挂节点上的 onscroll');
+  // chat.jsx 调用处必须传 root，而不是 findScrollEl 找到的 el
+  const call = chat.match(/detach = attachScroll\([\s\S]*?\}\);/);
+  assert.ok(call, '要找得到 attachScroll 调用');
+  assert.match(call[0], /attachScroll\(root,/, '传稳定的 root，不传会被重建的 el');
+});
+
 test('chat.jsx 上拉加载用 beforeSeq 游标并显式传 maxMessages', () => {
   assert.match(chat, /beforeSeq:/, '请求体要带 beforeSeq 游标');
   assert.match(chat, /maxMessages:/, '首屏与上拉都要显式 maxMessages');

@@ -80,7 +80,9 @@ function ScrollController({ rootRef, agent, onLoadOlder, stateRef, log }) {
       if (disposed || (didAttach && didInitialScroll)) return;
       const el = findScrollEl(root);
       if (el && !didAttach) {
-        detach = attachScroll(el, {
+        // 传 root 而不是 el：CopilotKit 历史刷新会重建滚动节点，挂在旧节点上的
+        // onscroll 会作废；attachScroll 现在在稳定的 root 上用捕获阶段监听。
+        detach = attachScroll(root, {
           onLoadOlder,
           isLoading: () => stateRef.loading,
           log,

@@ -50,21 +50,34 @@ export function mergeOlderMessages(older, current) {
 }
 
 /**
- * 给滚动容器挂上「上滚到顶加载更早」的监听。
- * 用边沿触发（once）：到顶触发一次，离开顶部再回来才允许下一次。
+ * 在稳定的 root 容器上用捕获阶段监听 scroll，实现「上滚到顶加载更早」。
+ *
+ * 为什么不直接挂 el.onscroll：CopilotKit 的 StickToBottom 会在历史后台刷新后
+ * 重建滚动 DOM 节点（hasMounted false→true 结构也变），挂在旧节点上的监听随节点
+ * 一起作废——真机表现为「贴底成功、视觉能滚，但 scroll 回调一次都不触发」。
+ * scroll 不冒泡，但捕获阶段能拿到任意后代的 scroll；root（#chatRoot）是 React
+ * 挂载容器，本身不会被 React 替换，监听挂在它上面最稳。
+ *
+ * 用边沿触发：到顶触发一次，离开顶部再回来才允许下一次。
  * isLoading() 返回 true 时不触发，避免重复请求。返回 detach 函数。
  */
-export function attachScroll(el, { onLoadOlder, isLoading, log, topThreshold = 80 } = {}) {
-  if (!el || typeof onLoadOlder !== 'function') return () => {};
+export function attachScroll(root, { onLoadOlder, isLoading, log, topThreshold = 80 } = {}) {
+  if (!root || typeof root.addEventListener !== 'function' || typeof onLoadOlder !== 'function') {
+    return () => {};
+  }
   let armed = true;
   let sawScroll = false;
   const notify = (level, msg) => {
     try { log?.(level, msg); } catch { /* 忽略 */ }
   };
-  const onScroll = () => {
+  const onScrollCapture = (event) => {
+    const el = event?.target;
+    if (!el || el.nodeType !== 1 || typeof el.scrollTop !== 'number') return;
+    const range = el.scrollHeight - el.clientHeight;
+    if (range < 50) return; // 只认真正可滚动的容器，过滤掉无关滚动
     if (!sawScroll) {
       sawScroll = true;
-      notify('info', `chat-scroll: 滚动监听生效 scrollTop=${el.scrollTop}/${el.scrollHeight - el.clientHeight}`);
+      notify('info', `chat-scroll: 滚动监听生效 scrollTop=${el.scrollTop}/${range}`);
     }
     if (typeof isLoading === 'function' && isLoading()) return;
     if (!isAtTop(el, topThreshold)) {
@@ -76,8 +89,6 @@ export function attachScroll(el, { onLoadOlder, isLoading, log, topThreshold = 8
     notify('info', `chat-scroll: 上滚到顶，加载更早消息 scrollTop=${el.scrollTop}`);
     onLoadOlder();
   };
-  el.onscroll = onScroll;
-  return () => {
-    if (el.onscroll === onScroll) el.onscroll = null;
-  };
+  root.addEventListener('scroll', onScrollCapture, true);
+  return () => root.removeEventListener('scroll', onScrollCapture, true);
 }

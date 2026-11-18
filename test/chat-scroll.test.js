@@ -88,44 +88,79 @@ test('mergeOlderMessages 容忍空输入', () => {
   assert.deepEqual(mergeOlderMessages(null, undefined), []);
 });
 
-test('attachScroll 上滚到顶触发 onLoadOlder，且只在边沿触发一次', () => {
-  const el = fakeEl({ scrollTop: 200 });
+// 假 root：稳定的挂载容器，用捕获阶段监听后代 scroll。
+// CopilotKit 历史刷新会重建滚动节点，监听必须挂在不会被替换的 root 上。
+function fakeRoot() {
+  const listeners = [];
+  return {
+    listeners,
+    addEventListener(type, fn, capture) { listeners.push({ type, fn, capture }); },
+    removeEventListener(type, fn, capture) {
+      const i = listeners.findIndex((l) => l.type === type && l.fn === fn && l.capture === capture);
+      if (i >= 0) listeners.splice(i, 1);
+    },
+    dispatch(el) {
+      for (const l of [...listeners]) {
+        if (l.type === 'scroll') l.fn({ target: el });
+      }
+    },
+  };
+}
+
+test('attachScroll 在 root 捕获阶段监听，上滚到顶触发 onLoadOlder 且只在边沿触发一次', () => {
+  const root = fakeRoot();
+  const el = fakeEl({ scrollHeight: 900, clientHeight: 300, scrollTop: 200 });
+  el.nodeType = 1;
   let loads = 0;
-  const detach = attachScroll(el, { onLoadOlder: () => { loads += 1; }, log: () => {} });
-  assert.equal(typeof el.onscroll, 'function', '要挂 scroll 监听');
+  const detach = attachScroll(root, { onLoadOlder: () => { loads += 1; }, log: () => {} });
+  assert.equal(root.listeners.length, 1, '要在 root 上挂一个监听');
+  assert.equal(root.listeners[0].capture, true, '必须是捕获阶段（scroll 不冒泡）');
 
   el.scrollTop = 10;
-  el.onscroll();
+  root.dispatch(el);
   assert.equal(loads, 1, '到顶触发一次加载更早');
-  el.onscroll();
+  root.dispatch(el);
   assert.equal(loads, 1, '还在顶部时不重复触发');
 
   el.scrollTop = 200;
-  el.onscroll();
+  root.dispatch(el);
   el.scrollTop = 5;
-  el.onscroll();
+  root.dispatch(el);
   assert.equal(loads, 2, '离开顶部再回来，允许再次触发');
 
   detach();
-  assert.equal(el.onscroll, null, 'detach 要摘掉监听');
+  assert.equal(root.listeners.length, 0, 'detach 要摘掉 root 上的监听');
+});
+
+test('attachScroll 忽略不可滚动节点与非元素 target', () => {
+  const root = fakeRoot();
+  const flat = fakeEl({ scrollHeight: 300, clientHeight: 300, scrollTop: 0 });
+  flat.nodeType = 1;
+  let loads = 0;
+  attachScroll(root, { onLoadOlder: () => { loads += 1; }, log: () => {} });
+  root.dispatch(flat);
+  root.dispatch({ nodeType: 3, scrollTop: 0, scrollHeight: 900, clientHeight: 300 });
+  assert.equal(loads, 0, '不可滚动容器和文本节点都不触发');
 });
 
 test('attachScroll 正在加载时不重复触发', () => {
-  const el = fakeEl({ scrollTop: 200 });
+  const root = fakeRoot();
+  const el = fakeEl({ scrollHeight: 900, clientHeight: 300, scrollTop: 200 });
+  el.nodeType = 1;
   let loads = 0;
   let inFlight = false;
-  attachScroll(el, {
+  attachScroll(root, {
     onLoadOlder: () => { loads += 1; },
     isLoading: () => inFlight,
     log: () => {},
   });
   el.scrollTop = 0;
-  el.onscroll();
+  root.dispatch(el);
   assert.equal(loads, 1);
   inFlight = true;
   el.scrollTop = 100;
-  el.onscroll();
+  root.dispatch(el);
   el.scrollTop = 0;
-  el.onscroll();
+  root.dispatch(el);
   assert.equal(loads, 1, '加载中不重复请求');
 });
