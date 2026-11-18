@@ -202,6 +202,9 @@ class NativeShell(
     bridgeReadyTries += 1
     mainHandler.postDelayed({
       retryScheduled = false
+      // 中继端口必须先补：冷启动时 init 早于桥就绪，端口没送到 Rust 的话，页面会直接开到
+      // 线路真实地址上——看起来一切正常，实际整页绕过中继：插件缓存永不命中、换网要重载。
+      startLineRelay()
       syncLanCapable()
       refreshBootstrap(true)
       refreshStatus(true)

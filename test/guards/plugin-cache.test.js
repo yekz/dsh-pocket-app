@@ -116,3 +116,25 @@ test('插件换代自动失效：电脑端报版本哈希，手机端比对后�
   assert.match(cache, /fun clear\(machine: String\): String/);
   assert.match(cache, /val owner = File\(d, "machine"\)\.takeIf \{ it\.isFile \}/);
 });
+
+test('桥就绪后必须补送中继端口：漏了这一步整页都会绕过中继', () => {
+  const shell = read('app/src-tauri/android/native/NativeShell.kt');
+  const retry = shell.slice(shell.indexOf('private fun scheduleBridgeRetry()'));
+  const body = retry.slice(0, retry.indexOf('}, BRIDGE_READY_DELAY_MS)'));
+  // 冷启动 init 早于桥就绪：端口没补送，Rust 的 relay_port 会一直是 0，
+  // 页面就开到线路真实地址上——插件缓存永不命中，用户看到的就是「每次都重下十来秒」。
+  assert.match(body, /startLineRelay\(\)/, '重试链里要有 startLineRelay');
+  assert.ok(
+    body.indexOf('startLineRelay()') < body.indexOf('syncLanCapable()'),
+    '端口要在其他补送之前送到',
+  );
+  const relay = read('app/src-tauri/android/native/LineRelay.kt');
+  assert.match(relay, /fun start\(\): Int = synchronized\(lock\) \{/, '中继的 start 要能反复调');
+  assert.match(relay, /server\?\.let \{ return it\.localPort \}/, 'start 必须幂等：重试链与 init 都会调它');
+});
+
+test('打开页面的那一步写出目标地址：绕过中继时一眼能看出来', () => {
+  const rust = read('app/src-tauri/src/lib.rs');
+  assert.match(rust, /let where_to = host_port_of\(&url\)/);
+  assert.match(rust, /format!\("打开「\{\}」的页面…（\{where_to\}）", server\.name\)/);
+});
