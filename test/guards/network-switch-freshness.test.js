@@ -54,3 +54,34 @@ test('三条线路的入口查找与密码预检都不能只认 lan/wan', () => 
   assert.match(lib, /let uses_wan_pin = \|ch: &str\|/, '密码归属抽成一个判据，Tailcat 与中转共用');
   assert.match(lib, /Some\(line::LineId::Relay\) \| Some\(line::LineId::Tailcat\)/, 'Tailcat 吃中转那套密码');
 });
+
+test('换网后不重载页面：同 origin 只让页面自己重连，只有断线才换线路', () => {
+  // 换线路 = 换 origin = 必须重新导航，草稿与滚动位置全丢。所以：
+  // ① 当前线路还通就别切（哪怕有条更优的）；② 同 origin 的恢复不导航。
+  assert.match(lib, /fn switch_decision\(/, '选线判定抽成纯函数才可测');
+  assert.match(
+    lib,
+    /\(Some\(cur\), Some\(best\)\) if !current_ok && best != cur => Some\(best\)/,
+    '只有当前线路不通才换',
+  );
+  const recover = lib.slice(lib.indexOf('fn recover_active_view'), lib.indexOf('fn recover_active_view') + 2600);
+  const sameOrigin = (recover.match(/same_origin\(&?cur, &parsed\)/g) ?? []).length;
+  assert.ok(sameOrigin >= 2, '桌面端与移动端都要在同 origin 时跳过导航');
+});
+
+test('原生壳常驻监听网络变化，且抽屉开着时补拉状态', () => {
+  const shell = read('app/src-tauri/android/native/NativeShell.kt');
+  // init 里注册：只在 mount 里注册的话，用户停在会话页拔 Wi-Fi 没人通知 Rust。
+  const init = shell.slice(shell.indexOf('init {'), shell.indexOf('init {') + 400);
+  assert.match(init, /registerNetworkWatch\(\)/, '网络监听要在构造时注册，不依赖抽屉是否打开');
+  assert.doesNotMatch(shell, /fun unmount\(\)[\s\S]{0,200}unregisterNetworkWatch/, '卸载不再注销监听');
+  assert.match(shell, /if \(drawer != null\) refreshStatus\(\)/, '抽屉开着时用低频轮询兜住丢失的状态推送');
+});
+
+test('抽屉与顶栏显示同一个数：都取纯链路延时', () => {
+  const drawer = read('app/src-tauri/android/native/DrawerView.kt');
+  assert.doesNotMatch(drawer, /lanConnMs \?:/, '抽屉不能改用完整请求耗时，否则与顶栏两个数');
+  assert.match(drawer, /"lan" -> add\("内网", line\.lanOk, line\.lanMs, true, switching\)/, '抽屉取纯链路');
+  const top = read('app/src-tauri/android/native/TopBarView.kt');
+  assert.match(top, /"lan" -> current\.lanMs/, '顶栏取纯链路');
+});

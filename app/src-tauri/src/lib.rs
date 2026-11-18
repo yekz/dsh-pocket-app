@@ -1157,6 +1157,24 @@ fn mobile_page_on_server(app: &AppHandle, server: &Server) -> bool {
 }
 
 
+/// 该不该把 active 线路换掉。
+///
+/// 只在**当前线路已经不通**时才换。换线等于换 origin，页面必须重新导航一次，
+/// 草稿、滚动位置、正在跑的会话视图全丢。所以「有条更优的线」不是理由——
+/// 内网恢复时正在走中转也用得好好的，切过去只会让用户看到「会话又自己重载了」。
+///
+/// 纯函数：只吃判定结果，便于单测覆盖。
+fn switch_decision(
+    current: Option<line::LineId>,
+    current_ok: bool,
+    best: Option<line::LineId>,
+) -> Option<line::LineId> {
+    match (current, best) {
+        (Some(cur), Some(best)) if !current_ok && best != cur => Some(best),
+        _ => None,
+    }
+}
+
 /// 断线/重启恢复（issue：关掉或重启 dsh web 后 pocket 静默死亡）：
 /// 判断「该对正在使用的这条线路做一次重导航恢复」是否成立。
 ///
@@ -3620,6 +3638,12 @@ fn recover_active_view(app: &AppHandle, id: &str, channel: &str, url: &str) {
         if let Some(view) = app.get_webview(&label) {
             match Url::parse(url) {
                 Ok(parsed) => {
+                    // 同一个 origin 就不导航：页面的 SSE / WebSocket 自己会重连，
+                    // 导航一次等于整页重载，草稿和滚动位置全丢。只有必须换 origin
+                    //（内网 ↔ 中转 / Tailcat）时才值得付这个代价。
+                    if view.url().map(|cur| same_origin(&cur, &parsed)).unwrap_or(false) {
+                        return;
+                    }
                     let _ = view.navigate(parsed);
                 }
                 Err(e) => eprintln!("recover navigate failed (bad url): {e}"),
@@ -3643,6 +3667,11 @@ fn recover_active_view(app: &AppHandle, id: &str, channel: &str, url: &str) {
             if matches!(cur.scheme(), "http" | "https") {
                 match Url::parse(url) {
                     Ok(parsed) => {
+                        // 同 origin 不导航，交给页面自己重连；只有跨 origin（内网 ↔ 中转
+                        // / Tailcat）才不得不重载。
+                        if same_origin(&cur, &parsed) {
+                            return;
+                        }
                         let _ = w.navigate(parsed);
                     }
                     Err(e) => eprintln!("recover navigate failed (bad url): {e}"),
@@ -4218,12 +4247,15 @@ fn spawn_watcher(app: AppHandle, shared: Shared) {
                         probes.insert(line::LineId::Tailcat, line::to_line_probe(s.tailcat_ok, s.tailcat_ms, &s.tailcat_note, s.tailcat_conn_ms));
                     }
                     let best = line::pick_channel(&probes);
-                    let want = match (current, best) {
-                        // 有更优线路、且它和当前不同 → 想切。排序里靠前的才算「更优」，
-                        // pick_channel 已按 PREFERENCE 取第一条通的，不会出现来回弹。
-                        (Some(cur), Some(best)) if best != cur => Some(best.as_str().to_string()),
-                        _ => None,
+                    // 只在当前线路真的断了才换：换线路等于换 origin，页面必须重新导航，
+                    // 草稿、滚动位置、正在跑的会话视图全丢。当前线路还通时切到「更优」
+                    // 的线是纯亏——用户看到的就是「会话刚加载完又自己重载了」。
+                    let current_ok = match (current, ls) {
+                        (Some(cur), Some(s)) => s.ok_for(cur),
+                        _ => false,
                     };
+                    let want = switch_decision(current, current_ok, best)
+                        .map(|l| l.as_str().to_string());
                     let mut st = shared.lock().unwrap();
                     let cooling = st
                         .last_switch_at
@@ -8109,6 +8141,36 @@ mod tests {
             "lib/live.mjs 的端点常量改了，这里要一起改"
         );
         assert!(INJECT_JS.contains("/__dsh-pocket/live"), "注入脚本必须拉插件那条端点");
+    }
+
+    #[test]
+    fn switch_decision_keeps_working_line() {
+        // 正在走中转、内网也恢复了：内网更优先，但切过去要重载页面，纯亏。
+        assert_eq!(
+            switch_decision(Some(line::LineId::Relay), true, Some(line::LineId::Lan)),
+            None,
+            "当前线路还通时不能为了「更优」去换线"
+        );
+    }
+
+    #[test]
+    fn switch_decision_moves_off_dead_line() {
+        assert_eq!(
+            switch_decision(Some(line::LineId::Lan), false, Some(line::LineId::Relay)),
+            Some(line::LineId::Relay),
+            "内网断了必须切到还能用的线"
+        );
+    }
+
+    #[test]
+    fn switch_decision_ignores_same_and_unknown() {
+        assert_eq!(
+            switch_decision(Some(line::LineId::Lan), false, Some(line::LineId::Lan)),
+            None,
+            "同一条线不算切换"
+        );
+        assert_eq!(switch_decision(Some(line::LineId::Lan), false, None), None, "没得选就不动");
+        assert_eq!(switch_decision(None, false, Some(line::LineId::Lan)), None, "没有当前线路时不动");
     }
 
     #[test]

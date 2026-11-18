@@ -983,12 +983,13 @@ class DrawerView(private val activity: Activity, private val shell: NativeShell)
 
     // 只显示**当前正在走**那条线：三条线各画一格时，用户得自己在读数里猜
     // 「现在走哪条」，切网那几秒里还全是上一张网的旧数字。
-    // 读数优先用纯链路延时（TCP 握手），量不到（回环入口）才退回完整请求耗时。
+    // 读数一律用纯链路延时（TCP 握手）。顶栏、设置页、诊断面板的「纯链路」都是这个数；
+    // 这里若改用完整请求耗时，同一时刻同一台机器在抽屉和顶栏会显示两个不同的数。
     val switching = line?.switching == true
     when (line?.channel) {
-      "lan" -> add("内网", line.lanOk, line.lanConnMs ?: line.lanMs, true, switching)
-      "tailcat" -> add("Tailcat", line.tailcatOk, line.tailcatConnMs ?: line.tailcatMs, true, switching)
-      "relay", "wan" -> add("中转", line.wanOk, line.wanConnMs ?: line.wanMs, true, switching)
+      "lan" -> add("内网", line.lanOk, line.lanMs, true, switching)
+      "tailcat" -> add("Tailcat", line.tailcatOk, line.tailcatMs, true, switching)
+      "relay", "wan" -> add("中转", line.wanOk, line.wanMs, true, switching)
       else -> add("线路", false, 0, true, switching)
     }
 
