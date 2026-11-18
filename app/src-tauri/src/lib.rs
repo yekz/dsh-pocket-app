@@ -1104,8 +1104,8 @@ pub(crate) fn is_loopback_base(base: &str) -> bool {
 }
 
 /// 探一个入口：返回 (是否通, 耗时 ms, HTTP 状态码, 不通的原因)。
-pub fn probe_detail(base: &str) -> (bool, u64, u16, String, String) {
-    probe_detail_with(base, probe_timeout_for(base))
+pub fn probe_detail(base: &str, pin: &str) -> (bool, u64, u16, String, String) {
+    probe_detail_with(base, pin, probe_timeout_for(base))
 }
 
 /// [`probe_detail`] 的显式超时版。
@@ -1119,7 +1119,7 @@ pub fn probe_detail(base: &str) -> (bool, u64, u16, String, String) {
 ///
 /// 最后一个值是 `x-dsh-pocket-plugin-rev`：代理在 `?pocket-check=1` 上顺手带回。
 /// 手机端拿它判「插件包换代了没有」——换代才清缓存，本地重新打包不算换代。
-pub fn probe_detail_with(base: &str, timeout_ms: u64) -> (bool, u64, u16, String, String) {
+pub fn probe_detail_with(base: &str, pin: &str, timeout_ms: u64) -> (bool, u64, u16, String, String) {
     let started = std::time::Instant::now();
     // 先自己解一次域名：解不出来立刻判不通，别把几十秒交给系统解析器。
     if let Some((host, port)) = host_port_of(base) {
@@ -1136,7 +1136,14 @@ pub fn probe_detail_with(base: &str, timeout_ms: u64) -> (bool, u64, u16, String
     //
     // 不带 token 时这个请求不会走进「密码尝试」计数（服务端只在带 ?token= 时才记一次），
     // 所以后台探测不会把用户的 IP 探进限流锁定里。
-    let url = format!("{}/?pocket-check=1", base.trim_end_matches('/'));
+    // 预检在密码门之后：不带 token 只会拿到登录页（200 HTML），哈希头也就不会出现。
+    // 带对的 token 时代理回 204 + `x-dsh-pocket-plugin-rev`，那才是我们要的那一跳。
+    let mut url = format!("{}/?pocket-check=1", base.trim_end_matches('/'));
+    let pin = pin.trim();
+    if !pin.is_empty() {
+        url.push_str("&token=");
+        url.push_str(&urlencode(pin));
+    }
     let res = app_tagged(agent_for_timeout(timeout_ms).get(&url)).call();
     let ms = started.elapsed().as_millis() as u64;
     match res {
@@ -1182,7 +1189,8 @@ fn pin_valid(base: &str, pin: &str) -> Option<bool> {
 }
 
 pub fn probe(base: &str) -> (bool, u64, u16) {
-    let (ok, ms, code, _, _) = probe_detail(base);
+    // 不传密码：这条只用来问「地址通不通」，不关心插件包哈希。
+    let (ok, ms, code, _, _) = probe_detail(base, "");
     (ok, ms, code)
 }
 
@@ -2241,11 +2249,22 @@ fn open_session_js(session_id: &str) -> String {
     }}
     if (observer) {{ try {{ observer.disconnect(); }} catch (e) {{}} observer = null; }}
   }}
+  function listed() {{
+    // 页面自己的会话列表里有没有这一条。切到另一台电脑时会话列表要等同步，
+    // 这时候调钩子会在 DSH 里开出一条「只有 id、没有内容」的空会话。
+    try {{
+      return !!document.querySelector('[data-session-id="' + id.replace(/"/g, '\\"') + '"]');
+    }} catch (e) {{ return false; }}
+  }}
   function trigger() {{
     var hook = window.__dshPocketOpenSession;
-    if (typeof hook === 'function') {{ try {{ hook(id); }} catch (e) {{}} }}
-    if (opened()) return;
     var el = document.querySelector('[data-session-id="' + id.replace(/"/g, '\\"') + '"]');
+    // 列表里还没有它就先等（最多 2.4 秒），等的就是这一步，别急着开空会话。
+    var waitedLongEnough = (20 - left) >= 8;
+    if ((el || waitedLongEnough) && typeof hook === 'function') {{
+      try {{ hook(id); }} catch (e) {{}}
+    }}
+    if (opened()) return;
     if (el && typeof el.click === 'function') el.click();
   }}
   // 标记一出现就揭盖，不必等下一次 300ms 轮询：省掉平均 150ms、最坏 300ms 的固定延迟。
