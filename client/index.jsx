@@ -1114,6 +1114,17 @@ export function apply(ctx) {
   } catch {
     // 老宿主没有 uiWorkspace 服务：保持 null，钩子退化成点 DOM
   }
+  // 「这个页面能开会话了吗」：客户端服务是异步装上的，会话视图会在 sessions 服务
+  // 还没注册时就渲染出来，此时点开会话会抛 `conversation.input: sessions service
+  // unavailable`，界面留下一条空会话或半截页面。壳侧等到这个标记再调钩子。
+  // 只声明注入、不读值：宿主没有 sessions 服务时也不会让整个插件装不上。
+  try {
+    ctx.inject(['sessions'], () => {
+      globalThis.__dshPocketReady = true;
+    });
+  } catch {
+    // 老宿主：不置标记，壳侧的超时兜底会照旧尝试
+  }
   try {
     globalThis.__dshPocketOpenSession = (id) => {
       if (!id) return;

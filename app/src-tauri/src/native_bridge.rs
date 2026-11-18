@@ -109,6 +109,9 @@ pub enum Method {
     /// Kotlin 侧上报本机中继的端口。参数 `{"port":41234}`，0 表示中继没起来。
     /// Rust 据此把页面地址换成回环口：页面停在这个口上，换网就不用重载。
     LineRelayPort,
+    /// Kotlin 侧上报本机时区偏移，让日志时间与手机系统时间一致。
+    /// 参数 `{"offsetMinutes":480}`（东八区），负值表示西半球。
+    LogTz,
 }
 
 pub fn route(method: &str) -> Option<Method> {
@@ -131,6 +134,7 @@ pub fn route(method: &str) -> Option<Method> {
         "shell.tailcatIdentity" => Some(Method::TailcatIdentity),
         "shell.tailcatTrace" => Some(Method::TailcatTrace),
         "shell.lineRelayPort" => Some(Method::LineRelayPort),
+        "shell.logTz" => Some(Method::LogTz),
         "shell.log" => Some(Method::Log),
         "shell.logWrite" => Some(Method::LogWrite),
         _ => None,
@@ -419,6 +423,11 @@ fn dispatch_inner(method: &str, params: &str) -> String {
             // 端口一到就推一次状态：手机端要拿它拼页面地址，等下一轮探测太慢。
             push_status(&ctx.shared);
             json!({ "port": crate::relay_port() }).to_string()
+        }
+        Method::LogTz => {
+            let minutes = field(params, "offsetMinutes").parse::<i32>().unwrap_or(0);
+            crate::native_log::set_tz_offset_minutes(minutes);
+            json!({ "offsetMinutes": minutes }).to_string()
         }
         Method::Log => json!({ "text": crate::native_log::dump() }).to_string(),
         Method::LogWrite => {

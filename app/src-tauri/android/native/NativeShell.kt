@@ -45,6 +45,7 @@ class NativeShell(
     // 本机中继要和进程一样长寿：它在，页面就永远停在 http://127.0.0.1:<端口>，
     // 换网只换它的转发目标，不用重载页面。等用户点开抽屉才起就晚了。
     startLineRelay()
+    reportLogTimezone()
   }
 
   /**
@@ -53,6 +54,13 @@ class NativeShell(
    * 端口必须在页面加载前到 Rust 手里：Rust 拿它拼页面地址，晚到一步页面就会
    * 先开到某条线路的真实地址上，之后再换回回环口又是一次重载。
    */
+  // 日志时间必须和手机系统时间一致：排障的人先看「几点出的问题」。
+  // 时区只有手机侧知道，Rust 侧不猜，启动时报一次。
+  private fun reportLogTimezone() {
+    val minutes = java.util.TimeZone.getDefault().getOffset(System.currentTimeMillis()) / 60_000
+    NativeShellBridge.submit("shell.logTz", JSONObject().put("offsetMinutes", minutes).toString())
+  }
+
   private fun startLineRelay() {
     val port = LineRelay.start()
     if (port <= 0) {
@@ -224,6 +232,7 @@ class NativeShell(
       // 中继端口必须先补：冷启动时 init 早于桥就绪，端口没送到 Rust 的话，页面会直接开到
       // 线路真实地址上——看起来一切正常，实际整页绕过中继：插件缓存永不命中、换网要重载。
       startLineRelay()
+      reportLogTimezone()
       syncLanCapable()
       refreshBootstrap(true)
       refreshStatus(true)

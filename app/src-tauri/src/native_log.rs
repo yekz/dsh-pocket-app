@@ -12,6 +12,7 @@
 
 use std::collections::VecDeque;
 use std::fs::{self, OpenOptions};
+use std::sync::atomic::{AtomicI32, Ordering};
 use std::io::Write;
 use std::path::PathBuf;
 use std::sync::{Mutex, OnceLock};
@@ -140,13 +141,31 @@ fn write_file(line: &str) {
     }
 }
 
+/// 本机时区偏移（分钟）。由手机侧启动时用 `shell.logTz` 报上来。
+/// 没报过时按 UTC 记，并在日志里不额外标注——排障的人先看时间对不对齐。
+static TZ_OFFSET_MINUTES: AtomicI32 = AtomicI32::new(i32::MIN);
+
+/// 记下本机时区偏移。手机与电脑都在进程里调一次即可。
+pub fn set_tz_offset_minutes(minutes: i32) {
+    TZ_OFFSET_MINUTES.store(minutes, Ordering::Relaxed);
+}
+
 fn stamp() -> String {
     let secs = std::time::SystemTime::now()
         .duration_since(std::time::UNIX_EPOCH)
-        .map(|d| d.as_secs())
+        .map(|d| d.as_secs() as i64)
         .unwrap_or(0);
+    // 用户看到的时间必须和手机系统时间一致：日志是给人排障用的，
+    // 差 8 小时会把「几点出的问题」对错。偏移由手机侧报上来，
+    // 没报过就退回 UTC（不猜时区，猜错更糟）。
+    let offset = TZ_OFFSET_MINUTES.load(Ordering::Relaxed);
+    let local = if offset == i32::MIN {
+        secs
+    } else {
+        secs + offset as i64 * 60
+    };
     // 只取时分秒，手机屏幕上够看；日期对排障没帮助。
-    let s = secs % 86_400;
+    let s = local.rem_euclid(86_400);
     format!("{:02}:{:02}:{:02}", s / 3600, (s % 3600) / 60, s % 60)
 }
 

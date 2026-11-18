@@ -2256,12 +2256,21 @@ fn open_session_js(session_id: &str) -> String {
       return !!document.querySelector('[data-session-id="' + id.replace(/"/g, '\\"') + '"]');
     }} catch (e) {{ return false; }}
   }}
+  function ready() {{
+    // 客户端服务是异步装上的。会话视图会在 sessions 服务还没注册时就画出来，
+    // 这时点开会话会抛 `conversation.input: sessions service unavailable`，
+    // 界面留下一条空会话或半截页面。插件装好后才置这个标记。
+    return window.__dshPocketReady === true;
+  }}
   function trigger() {{
     var hook = window.__dshPocketOpenSession;
     var el = document.querySelector('[data-session-id="' + id.replace(/"/g, '\\"') + '"]');
-    // 列表里还没有它就先等（最多 2.4 秒），等的就是这一步，别急着开空会话。
-    var waitedLongEnough = (20 - left) >= 8;
-    if ((el || waitedLongEnough) && typeof hook === 'function') {{
+    // 两件事都要等到：页面服务装好了，且列表里已经有这一条。
+    // 等不到也不能一直不点，最后几轮放开，交给用户自己看。
+    var ticks = 20 - left;
+    var waitedLongEnough = ticks >= 8;
+    var canOpen = ready() && (el || ticks >= 12);
+    if ((canOpen || waitedLongEnough && ticks >= 16) && typeof hook === 'function') {{
       try {{ hook(id); }} catch (e) {{}}
     }}
     if (opened()) return;
@@ -4414,6 +4423,11 @@ pub(crate) fn connect_to(
             url.push_str(p);
         }
     }
+    // 换的是不是同一台电脑：决定要不要重新载入页面（见下面那段注释）。
+    let same_machine = {
+        let st = shared.lock().unwrap();
+        matches!(&st.active, Some((aid, _)) if aid == id)
+    };
     // 先记 active 再导航：手机端中继的转发目标由它算出来，记晚了页面第一个请求
     // 就会吃一个「还没目标」的 503——那是一次白屏，而且不会自动重试。
     {
@@ -4422,13 +4436,18 @@ pub(crate) fn connect_to(
     }
     report_open_progress(app, "switch", format!("切到「{}」，正在换转发目标", server.name));
     emit_status_if_changed(app, &shared);
-    // 手机端已经停在回环口时不再导航：换线只换中继的转发目标，页面的
-    // SSE / WebSocket 自己重连，正在跑的会话视图和草稿都留着。
-    if !page_on_relay(app) {
+    // 页面停在回环口时，「换线不重载」只对同一台电脑成立：换线只是把中继的转发目标
+    // 换成这台电脑的另一条线路，后端还是同一个，SSE / WebSocket 自己重连，会话视图
+    // 和草稿都留着。换电脑则是换了一整套后端——会话目录、工作区、鉴权 cookie 全不一样，
+    // 页面里的客户端实例仍属于上一台电脑，点它的会话只会开出一条空会话或半截白页
+    // （实测报 `conversation.input: sessions service unavailable`）。所以换电脑必须重载。
+    let must_reload = !page_on_relay(app) || !same_machine;
+    if must_reload {
         // 把目标地址一起写出来：中继端口没送到时会静默退回真实线路，页面照样打开，
         // 只是整页绕过中继（插件缓存不命中、换网要重载）。有这行一眼能看出开的是哪条地址。
         let where_to = host_port_of(&url).map(|(h, p)| format!("{h}:{p}")).unwrap_or_else(|| url.clone());
-        report_open_progress(app, "navigate", format!("打开「{}」的页面…（{where_to}）", server.name));
+        let verb = if same_machine { "打开" } else { "换电脑，重新载入" };
+        report_open_progress(app, "navigate", format!("{verb}「{}」的页面…（{where_to}）", server.name));
         open_view(app, &shared, id, &chosen, &url)?;
         if let Some(flag) = did_navigate { *flag = true; }
     } else {
