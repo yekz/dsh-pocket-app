@@ -204,6 +204,7 @@ import androidx.core.view.WindowInsetsControllerCompat
 import com.yekz.dshpocket.native.NativeShell
 import com.yekz.dshpocket.native.NativeShellBridge
 import com.yekz.dshpocket.native.NotifyPrefs
+import com.yekz.dshpocket.native.WebViewConfigurator
 import org.json.JSONObject
 import java.util.concurrent.atomic.AtomicInteger
 
@@ -447,6 +448,12 @@ class MainActivity : TauriActivity() {
     shell?.setForeground(false)
   }
 
+  /** 系统内存紧张：让常驻池回收除当前外的页，避免进程被整个杀掉。 */
+  override fun onLowMemory() {
+    super.onLowMemory()
+    shell?.onLowMemory()
+  }
+
   /**
    * 通知权限刚被允许时，onCreate 已经跑过、那时还没权限所以没拉起保活服务。
    * 在这里补一次：拿到 POST_NOTIFICATIONS 就立刻常驻，别的请求一律交回父类。
@@ -517,6 +524,25 @@ class MainActivity : TauriActivity() {
     installBackHandler()
     installEdgeStrip()
     installNativeShell(view)
+    // 常驻 WebView 池要按主页同样的方式配置自建页（三座桥是 MainActivity 的 inner class）。
+    shell?.configureResidentPool(WebViewConfigurator { v -> bindResidentWebView(v) })
+  }
+
+  /** 自建的常驻 WebView（B 槽）走与主页相同的初始化，但不接管主页的边缘条/返回键。 */
+  private fun bindResidentWebView(view: WebView) {
+    view.settings.useWideViewPort = true
+    view.settings.loadWithOverviewMode = false
+    view.settings.javaScriptEnabled = true
+    view.settings.domStorageEnabled = true
+    view.settings.userAgentString = defaultUserAgent ?: view.settings.userAgentString
+    view.addJavascriptInterface(OrientationBridge(), "PocketOrientation")
+    view.addJavascriptInterface(NotifyBridge(), "PocketNotify")
+    view.addJavascriptInterface(UiBridge(), "PocketUI")
+    ViewCompat.setOnApplyWindowInsetsListener(view) { v, insets ->
+      applyBarsPadding(v, insets)
+      insets
+    }
+    view.post { ViewCompat.requestApplyInsets(view) }
   }
 
   /**

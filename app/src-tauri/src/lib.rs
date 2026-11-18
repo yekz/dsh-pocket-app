@@ -1266,17 +1266,37 @@ pub(crate) fn relay_port() -> u16 {
 /// `test/guards/line-relay-port.test.js` 对着两处字面量做等值断言，改一边就必须改另一边。
 pub const RELAY_PORT: u16 = 47821;
 
+/// 每台电脑一个常驻 WebView 时，两个槽位各占一个回环 IP + 端口。
+///
+/// 为什么必须换 IP：cookie 按域名存、不按端口存（RFC 6265）。只换端口的话
+/// 两台电脑共用一个 cookie 罐子，A 机的 token 会发给 B 机，验不过就进登录页。
+/// 127.0.0.0/8 整段在本机回环都可达，两个 IP + 两个端口 ⇒ cookie 与缓存天然分开。
+pub const RELAY_IP_A: &str = "127.0.0.1";
+pub const RELAY_PORT_A: u16 = 47821;
+pub const RELAY_IP_B: &str = "127.0.0.2";
+pub const RELAY_PORT_B: u16 = 47822;
+
+/// 端口 → 回环 IP。Kotlin 只报端口（它自己知道绑哪个 IP），这里按端口推 IP。
+/// 非 47822 一律当 A 槽——单中继的历史路径也落在 A。
+fn relay_ip_for_port(port: u16) -> &'static str {
+    if port == RELAY_PORT_B { RELAY_IP_B } else { RELAY_IP_A }
+}
+
 /// 回环中继此刻是否真的能连上。
 ///
 /// 端口原本只靠 Kotlin 通过 `shell.lineRelayPort` 报上来。那条路依赖 JNI 桥的时序：
 /// 壳先起来、桥后就绪时提交会丢，端口就永远停在 0——页面于是开在真实线路上，
 /// 插件缓存不命中、换网必重载，症状看起来像「中继没生效」。
 /// 与其信一个可能没送到的数字，不如直接连一下本机回环：连不上就是没起，连得上就能用。
-fn relay_reachable(port: u16) -> bool {
+fn relay_reachable(ip: &str, port: u16) -> bool {
     if port == 0 {
         return false;
     }
-    let addr = std::net::SocketAddr::from(([127, 0, 0, 1], port));
+    let mut octets = [127u8, 0, 0, 1];
+    for (i, part) in ip.split('.').enumerate().take(4) {
+        octets[i] = part.parse().unwrap_or(1);
+    }
+    let addr = std::net::SocketAddr::from((octets, port));
     std::net::TcpStream::connect_timeout(&addr, std::time::Duration::from_millis(300)).is_ok()
 }
 
@@ -1284,18 +1304,75 @@ fn relay_reachable(port: u16) -> bool {
 /// 其次试默认端口（桥丢包时靠这一步兜住），两条都不通就是 0。
 pub(crate) fn effective_relay_port() -> u16 {
     let reported = relay_port();
-    if relay_reachable(reported) {
+    if relay_reachable(relay_ip_for_port(reported), reported) {
         return reported;
     }
-    if relay_reachable(RELAY_PORT) {
-        return RELAY_PORT;
+    if relay_reachable(RELAY_IP_A, RELAY_PORT_A) {
+        return RELAY_PORT_A;
     }
     0
+}
+
+/// 按机器算它该用的中继端口。常驻槽位表里登记了就用那个，否则退回全局端口。
+///
+/// 这样 A、B 两台电脑各走各的回环口：切机器时只切前台 WebView，不导航，
+/// 也不串 cookie（两个 IP + 两个端口 = 两个独立 origin）。
+pub(crate) fn relay_port_for(machine: &str) -> u16 {
+    let slots = RELAY_SLOTS.lock().unwrap_or_else(|e| e.into_inner());
+    if let Some(slot) = slots.iter().find(|(id, _)| id == machine) {
+        return slot.1;
+    }
+    drop(slots);
+    effective_relay_port()
+}
+
+/// 按机器算它该用的完整回环地址（IP + 端口），不验活。
+/// 布局判断（页面是不是停在回环口）要的是「该在哪个地址」，不是「现在连不连得上」。
+pub(crate) fn relay_addr_for(machine: &str) -> (String, u16) {
+    let slots = RELAY_SLOTS.lock().unwrap_or_else(|e| e.into_inner());
+    match slots.iter().find(|(id, _)| id == machine) {
+        Some((_, p)) => (relay_ip_for_port(*p).to_string(), *p),
+        None => {
+            let p = effective_relay_port();
+            (relay_ip_for_port(p).to_string(), p)
+        }
+    }
+}
+
+/// 按机器算它该用的回环地址，验活后再给。不拿一个没起来的口糊页面。
+pub(crate) fn effective_relay_addr(machine: &str) -> Option<(String, u16)> {
+    let (ip, port) = relay_addr_for(machine);
+    if relay_reachable(&ip, port) {
+        Some((ip, port))
+    } else {
+        None
+    }
 }
 
 /// Kotlin 上报中继端口。重复上报同一个值无副作用。
 pub(crate) fn set_relay_port(port: u16) {
     LINE_RELAY_PORT.store(port, std::sync::atomic::Ordering::Relaxed);
+}
+
+/// 首次登记一台机器的槽位端口。resident_target 算地址前调，避免异步 relaySlots
+/// 还没到就算成 A 的地址。已有记录时更新端口。
+pub(crate) fn remember_relay_port(machine: &str, port: u16) {
+    let mut slots = RELAY_SLOTS.lock().unwrap_or_else(|e| e.into_inner());
+    if let Some(slot) = slots.iter_mut().find(|(id, _)| id == machine) {
+        slot.1 = port;
+    } else {
+        slots.push((machine.to_string(), port));
+    }
+}
+
+/// 常驻 WebView 槽位表：(machine id, 端口)。Kotlin 建/淘汰 WebView 后报上来。
+/// 端口决定 IP（见 relay_ip_for_port），这里只存端口。
+static RELAY_SLOTS: std::sync::Mutex<Vec<(String, u16)>> = std::sync::Mutex::new(Vec::new());
+
+/// Kotlin 侧槽位分配变化时整表替换。重复上报同一个分配无副作用。
+pub(crate) fn set_relay_slots(slots: Vec<(String, u16)>) {
+    let mut cur = RELAY_SLOTS.lock().unwrap_or_else(|e| e.into_inner());
+    *cur = slots;
 }
 
 /// 手机端页面的地址：有中继就停在回环口，没有就直连该线路。
@@ -1321,10 +1398,11 @@ fn relay_entry(port: u16, server: &Server, channel: &str) -> Option<String> {
     if base.trim().is_empty() {
         return None;
     }
+    let ip = relay_ip_for_port(port);
     Some(if pin.trim().is_empty() {
-        format!("http://127.0.0.1:{port}/")
+        format!("http://{ip}:{port}/")
     } else {
-        format!("http://127.0.0.1:{port}/?token={}", urlencode(pin.trim()))
+        format!("http://{ip}:{port}/?token={}", urlencode(pin.trim()))
     })
 }
 
@@ -1342,21 +1420,20 @@ fn view_entry_with(
 }
 
 /// 页面该去的地址（导航用）。探测不走这里：探的是线路本身，不能穿过中继。
+///
+/// 按机器取槽位：每台常驻电脑各有一个回环口，切回去不导航、也不串 cookie。
+/// 没有槽位登记（单中继历史路径 / 桌面端）就退回全局端口。
 fn view_entry(server: &Server, channel: &str, tailcat_base: &str) -> Option<String> {
-    // 用连得上的那个端口，而不是「理论上报过的那个」：报过但进程里没起来一样用不了。
-    view_entry_with(effective_relay_port(), server, channel, tailcat_base)
+    let port = relay_port_for(&server.id);
+    view_entry_with(port, server, channel, tailcat_base)
 }
 
-/// 手机端那个唯一的 webview 是不是已经停在本机回环口。
+/// 当前页是不是停在本机回环口。两个槽位的地址都认。
 ///
-/// 是的话换线不必导航：Kotlin 侧收到新的转发目标，新开的连接走新线路，
-/// 老连接断掉后页面自己重连。导航一次等于整页重载，这是要避免的那件事。
+/// 「这台电脑的页面该停在哪个地址」由机器槽位决定；这里只判断当前页是不是
+/// 落在任一槽位上——换线时据此决定要不要导航。
 #[cfg(mobile)]
 fn page_on_relay(app: &AppHandle) -> bool {
-    let port = effective_relay_port();
-    if port == 0 {
-        return false;
-    }
     let Some(view) = app
         .get_webview_window("main")
         .or_else(|| app.webview_windows().values().next().cloned())
@@ -1366,9 +1443,13 @@ fn page_on_relay(app: &AppHandle) -> bool {
     let Ok(cur) = view.url() else {
         return false;
     };
-    cur.scheme() == "http"
-        && cur.host_str() == Some("127.0.0.1")
-        && cur.port_or_known_default() == Some(port)
+    if cur.scheme() != "http" {
+        return false;
+    }
+    let host = cur.host_str().unwrap_or_default();
+    let port = cur.port_or_known_default().unwrap_or(0);
+    // 两个槽位都算中继页；单个全局端口（槽位还没登记时）也要认。
+    host == RELAY_IP_A || host == RELAY_IP_B || effective_relay_port() == port && host == "127.0.0.1"
 }
 
 /// 桌面端没有中继，这个判定恒假。
@@ -1413,11 +1494,12 @@ fn mobile_page_on_server(app: &AppHandle, server: &Server) -> bool {
     // 有中继时页面永远停在 127.0.0.1:<端口>，三条线的真实入口都不在这个地址上，
     // 拿它们比一个也不等。能不能原地注入由调用方按「active 是不是这台」判，
     // 这里只确认页面确实是那张远程页，不是本地列表页。
-    let port = relay_port();
-    if port != 0
-        && cur.scheme() == "http"
-        && cur.host_str() == Some("127.0.0.1")
-        && cur.port_or_known_default() == Some(port)
+    // 常驻槽位下，每台电脑各有一个回环口。认任一槽位地址即可——「是不是这台」
+    // 由调用方的 active 判定，这里只确认页面确实停在本机中继上。
+    let (slot_ip, slot_port) = relay_addr_for(&server.id);
+    if cur.scheme() == "http"
+        && cur.host_str() == Some(slot_ip.as_str())
+        && cur.port_or_known_default() == Some(slot_port)
     {
         return true;
     }
@@ -2326,6 +2408,49 @@ fn open_session_js(session_id: &str, workspace: &str) -> String {
 /// 会话切换存的是会话 id（十六进制，不含冒号），这里加一个不会撞的前缀标记，
 /// 让 on_page_load 能区分「补切已有会话」和「补建新会话」，共用一张待办表，
 /// 不必再往 AppState 加一张 map。
+/// 常驻 WebView 切机器时算目标：回环地址 + 点开会话的脚本，但不导航。
+///
+/// 由 `shell.residentTarget` 调用。页面已经加载在这台机器的 WebView 上，
+/// 只需把它提到前台并执行这段 JS；导航会整页重载，正是要避免的那件事。
+pub(crate) fn resident_target(
+    shared: &Shared,
+    server_id: &str,
+    session_id: &str,
+    workspace: &str,
+) -> (String, String) {
+    let (servers, status, tailcat_base) = {
+        let st = shared.lock().unwrap_or_else(|e| e.into_inner());
+        (
+            st.servers.clone(),
+            st.status.get(server_id).cloned().unwrap_or_default(),
+            st.status.get(server_id).map(|x| x.tailcat_base.clone()).unwrap_or_default(),
+        )
+    };
+    // 选这台机器当前通的线路（优先级顺序），常驻页不二次探测。
+    let channel = line::LineId::PREFERENCE
+        .iter()
+        .copied()
+        .find(|l| status.ok_for(*l))
+        .map(|l| l.as_str().to_string())
+        .unwrap_or_else(|| "lan".to_string());
+    let url = servers.iter()
+        .find(|s| &s.id == server_id)
+        .and_then(|s| view_entry(s, &channel, &tailcat_base))
+        .unwrap_or_default();
+    // 记 active：中继的转发目标由它算出来。记晚了 B 槽页面第一个请求吃 503。
+    {
+        let mut st = shared.lock().unwrap_or_else(|e| e.into_inner());
+        st.active = Some((server_id.to_string(), channel.clone()));
+    }
+    let js = if session_id.is_empty() {
+        new_session_js(workspace)
+    } else {
+        open_session_js(session_id, workspace)
+    };
+    let _ = channel;
+    (url, js)
+}
+
 const PENDING_NEW_SESSION_PREFIX: &str = "pending-new-session:";
 
 /// 在页面里于某工作区新建一条会话的脚本。

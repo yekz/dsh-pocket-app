@@ -117,6 +117,27 @@ class NativeShell(
   private var webView: WebView? = null
 
   /**
+   * 每台电脑一个常驻 WebView 的池。由 MainActivity 在 bindWebView 时通过
+   * [configureResidentPool] 注入配置器（三座桥是它的 inner class，壳够不着）。
+   * 没配置时保持单 WebView 老行为。
+   */
+  private var residentPool: ResidentWebViewPool? = null
+
+  /** MainActivity 建好配置器后调：把常驻池接进来。 */
+  fun configureResidentPool(configurator: WebViewConfigurator) {
+    if (residentPool != null) return
+    residentPool = ResidentWebViewPool(activity, configurator, this) { slots ->
+      val body = org.json.JSONObject()
+        .put("slots", org.json.JSONArray().also { arr ->
+          slots.forEach { (id, slot) -> arr.put(org.json.JSONObject().put("id", id).put("port", if (slot == 1) RELAY_PORT_B else RELAY_PORT_A)) }
+        })
+        .toString()
+      NativeShellBridge.submit("shell.relaySlots", body)
+        .whenComplete { raw, _ -> if (bridgeNotReady(raw)) scheduleBridgeRetry() }
+    }
+  }
+
+  /**
    * 切走前那张远程网页的地址。网页模式下 WebView 停在远程 DSH 页，本地页不可见；
    * 切回网页要**直接**回到这张页，不能先落本地 session 屏再 resumeLast 二次跳。
    * 存 SharedPreferences，冷启动后仍在原生模式时也能回去。
@@ -396,6 +417,69 @@ class NativeShell(
 
   fun currentWebView(): WebView? = webView
 
+  /**
+   * 常驻路径：切到这台机器的 WebView（首次则登记槽位并加载它的回环地址），
+   * 然后让 Rust 算「点开会话」的脚本注入进去——整条路不导航，页面不重载。
+   */
+  private fun openResident(
+    serverId: String,
+    sessionId: String,
+    workspaceId: String,
+    pool: ResidentWebViewPool,
+    isNew: Boolean,
+  ) {
+    val wasResident = pool.hasResident(serverId)
+    // 首次：必须先选槽位，才能把端口一起告诉 Rust，否则它算的是 A 的地址。
+    // ensure 不依赖 url（B 槽的 loadUrl 挪到拿到 Rust 回环地址之后）。
+    val slot = if (wasResident) pool.slotOf(serverId) else pool.ensure(serverId)
+    val portHint = if (slot == 1) RELAY_PORT_B else RELAY_PORT_A
+    val body = JSONObject()
+      .put("serverId", serverId)
+      .put("sessionId", sessionId)
+      .put("workspaceId", workspaceId)
+      .put("port", portHint)
+      .toString()
+    // Rust 记 active + 算回环地址和注入脚本。不导航。
+    NativeShellBridge.submit("shell.residentTarget", body).whenComplete { raw, err ->
+      if (err != null) {
+        activity.runOnUiThread { flash("打不开这条会话：${err.message ?: "未知错误"}") }
+        return@whenComplete
+      }
+      val obj = try { Json.parseObject(raw ?: "") } catch (_: Throwable) { null }
+      val script = obj?.optString("js", "") ?: ""
+      if (script.isEmpty()) {
+        activity.runOnUiThread { flash("打不开这条会话：没拿到页面脚本") }
+        return@whenComplete
+      }
+      activity.runOnUiThread {
+        // 首次：用 Rust 算出的回环地址加载这台机器的页面。已常驻：无需 loadUrl。
+        if (!wasResident) {
+          val url = obj?.optString("url", "") ?: ""
+          if (!url.isNullOrEmpty()) pool.loadIntoSlot(serverId, url)
+        }
+        pool.activate(serverId)
+        currentServerId = serverId
+        if (!isNew && sessionId.isNotEmpty()) {
+          currentSessionId = sessionId
+          markSeen(sessionId, updatedAtOf(sessionId))
+        }
+        renderTopBar()
+        drawer?.render(snapshot)
+        // 等页面把会话钩子挂上再注入；脚本自带重试。
+        pool.evaluate(serverId, script)
+        refreshLive()
+      }
+    }
+  }
+
+  /** 这台电脑是不是已经常驻。常驻就走切页，不导航。 */
+  fun hasResident(machine: String): Boolean = residentPool?.hasResident(machine) == true
+
+  /** 内存告警：回收非当前的常驻页。 */
+  fun onLowMemory() {
+    residentPool?.releaseAllButCurrent()
+  }
+
   // ---- 数据 ----
 
   /**
@@ -543,7 +627,10 @@ class NativeShell(
       val rev = Json.long(obj, "networkRev")
       val relay = obj.optJSONObject("lineRelay")
       var drop = false
-      if (relay != null && LineRelay.setTarget(relay.toString())) {
+      // 换目标/换网要断连接的那个实例：常驻多机按机器取，单机历史路径 machine 为空落默认 A 槽。
+      val machine = relay?.optString("machine", "") ?: ""
+      val instance = LineRelay.forMachine(machine)
+      if (relay != null && instance.setTarget(relay.toString())) {
         // 换了线路：旧连接还挂在旧线路上，必须断。
         drop = true
       }
@@ -554,7 +641,8 @@ class NativeShell(
         drop = true
       }
       lastNetworkRev = rev
-      if (drop) LineRelay.dropConnections()
+      // 换网影响所有常驻页：A/B 两台的 SSE 都可能卡在旧链路的 read 上，全断。
+      if (drop) LineRelay.dropConnectionsAll()
     } catch (_: Throwable) {
     }
   }
@@ -1183,6 +1271,16 @@ class NativeShell(
 
   fun openSession(serverId: String, sessionId: String) {
     if (serverId.isEmpty() || sessionId.isEmpty()) return
+
+    // 常驻多机：这台机器已经常驻就直接切过去 + 注入，不导航。页面、草稿、会话列表全在。
+    // 首次用这台机器则登记槽位、由 Rust 算回环地址，让页面加载在它自己的 WebView 上。
+    val pool = residentPool
+    if (pool != null) {
+      val workspaceId = workspaceOf(serverId, sessionId)
+      openResident(serverId, sessionId, workspaceId, pool, isNew = false)
+      return
+    }
+
     // 先在本地把名字凑出来铺一层进度：跨机器要导航，页面换掉以后这份标题就再也取不到了。
     // 拿不到名字就留空，进度层自己写「另一台电脑」——猜一个名字比空着更糟。
     // 同一台电脑里换会话不铺进度层：页面不换、注入在几百毫秒内完成，
@@ -1229,6 +1327,11 @@ class NativeShell(
    */
   fun newSession(serverId: String, workspaceId: String) {
     if (serverId.isEmpty() || workspaceId.isEmpty()) return
+    val pool = residentPool
+    if (pool != null) {
+      openResident(serverId, "", workspaceId, pool, isNew = true)
+      return
+    }
     // 新建和切会话走同一条连接链路（探测、验密码、导航），等待也一样长，所以同一层进度。
     // 同一台电脑里新建不铺：页面不换，注入在几百毫秒内完成。
     val crossMachine = serverId != currentServerId

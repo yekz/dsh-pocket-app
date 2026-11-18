@@ -15,6 +15,24 @@ import java.util.concurrent.atomic.AtomicBoolean
 import javax.net.ssl.SSLSocket
 import javax.net.ssl.SSLSocketFactory
 
+/** 常驻 WebView 的两个回环槽位。cookie 按域名共享，只换端口挡不住串味，必须换 IP。 */
+const val RELAY_IP_A = "127.0.0.1"
+const val RELAY_PORT_A = 47821
+const val RELAY_IP_B = "127.0.0.2"
+const val RELAY_PORT_B = 47822
+
+private const val CONNECT_TIMEOUT_MS = 10_000
+private const val HEAD_MAX = 32 * 1024
+private const val BUF = 16 * 1024
+private const val READ_TIMEOUT_MS = 45_000L
+private const val IDLE_TICK_MS = 5_000L
+private const val RATE_WINDOW_MS = 400L
+private const val TOKEN_COOKIE = "dsh_pocket_token"
+
+/** 单调毫秒，看门狗与活跃时刻共用。顶层函数，嵌套的 Link 也能调。 */
+private fun nowMs(): Long = android.os.SystemClock.elapsedRealtime()
+
+
 /**
  * 本机回环中继：页面永远停在 `http://127.0.0.1:<port>`，换线只换转发目标。
  *
@@ -31,15 +49,12 @@ import javax.net.ssl.SSLSocketFactory
  *    透传 127.0.0.1 会被当成回环来源而免登录。
  * 3. **每个请求补当前线路的 token**：换线后旧 cookie 已经作废，不补就是一片 401。
  */
-object LineRelay {
+class RelayInstance(val ip: String, val port: Int) {
 
   /** 连上游的超时。真机上内网直连与中转都在几十毫秒内，10 秒只用来兜住死网。 */
-  private const val CONNECT_TIMEOUT_MS = 10_000
 
   /** 请求头/响应头的上限。正常头几百字节，超过这个数只能是坏了。 */
-  private const val HEAD_MAX = 32 * 1024
 
-  private const val BUF = 16 * 1024
 
   /**
    * 一条连接空闲多久就认定它已经死了。
@@ -48,10 +63,8 @@ object LineRelay {
    * 只能是那条 TCP 已经在中间断了——关 Wi-Fi 时对端不会发 RST，`read` 会
    * 永远阻塞，页面永远等不到 EOF，消息流就冻在那里。这时必须自己关掉两端。
    */
-  private const val READ_TIMEOUT_MS = 45_000L
 
   /** 空闲看门狗的检查间隔。 */
-  private const val IDLE_TICK_MS = 5_000L
 
   /**
    * 固定监听口。
@@ -64,13 +77,9 @@ object LineRelay {
    *
    * 被别的进程占了就退回系统分配——宁可这次不省流量，也不能起不来。
    */
-  private const val PREFERRED_PORT = 47821
-
   /** 速率采样间隔：顶栏每 600ms 读一次，这里比它稍小一点就够。 */
-  private const val RATE_WINDOW_MS = 400L
 
   /** 与 lib/proxy.mjs 的 TOKEN_COOKIE 同名：上游靠它认「已经登录过」。 */
-  private const val TOKEN_COOKIE = "dsh_pocket_token"
 
   private data class Target(
     /** 线路名：lan / relay / tailcat，只用于显示与排障。 */
@@ -159,15 +168,15 @@ object LineRelay {
   /** 起中继并返回端口。重复调用返回同一个端口；起不来返回 0。 */
   fun start(): Int = synchronized(lock) {
     server?.let { return it.localPort }
-    val loopback = InetAddress.getByName("127.0.0.1")
-    // 先试固定口：缓存能不能跨启动复用，全看这一个数字。
+    val bindAddr = InetAddress.getByName(ip)
+    // 每个槽位绑自己的固定口：缓存能不能跨启动复用，全看这个数字。
     val steadyServer = try {
-      ServerSocket(PREFERRED_PORT, 64, loopback)
+      ServerSocket(port, 64, bindAddr)
     } catch (e: Throwable) {
       null
     }
     val ss = steadyServer ?: try {
-      ServerSocket(0, 64, loopback)
+      ServerSocket(0, 64, bindAddr)
     } catch (e: Throwable) {
       lastError = e.message ?: e.javaClass.simpleName
       return 0
@@ -238,7 +247,7 @@ object LineRelay {
     if (port <= 0) return
     try {
       android.webkit.CookieManager.getInstance()
-        .setCookie("http://127.0.0.1:$port/", "$TOKEN_COOKIE=; Path=/; Max-Age=0")
+        .setCookie("http://$ip:$port/", "$TOKEN_COOKIE=; Path=/; Max-Age=0")
     } catch (_: Throwable) {
     }
   }
@@ -607,9 +616,6 @@ object LineRelay {
       get() = start.split(' ').getOrNull(1) ?: "/"
   }
 
-  /** 单调毫秒，看门狗与活跃时刻共用。 */
-  private fun nowMs(): Long = android.os.SystemClock.elapsedRealtime()
-
   /** 读到空行为止（含空行）。对端提前关就返回 null。 */
   private fun readHead(input: InputStream): String? {
     val sb = StringBuilder()
@@ -863,4 +869,66 @@ object LineRelay {
     } catch (_: Throwable) {
     }
   }
+}
+
+/**
+ * 中继槽位门面。
+ *
+ * 单机历史路径只用 A 槽；常驻多 WebView 时按机器分 A/B。所有老调用点走
+ * 默认 A，因此这里对它们完全兼容；新增的多机逻辑用 [forMachine] 取实例。
+ */
+object LineRelay {
+  private val instances = java.util.concurrent.ConcurrentHashMap<String, RelayInstance>()
+  private val lock = Any()
+
+  /** 机器 → 槽位映射，由 NativeShell 在 WebView 建/淘汰后登记。 */
+  private val slotOfMachine = java.util.concurrent.ConcurrentHashMap<String, Int>()
+
+  /** 默认的 A 槽实例（单机历史路径）。 */
+  private val defaultInstance: RelayInstance by lazy { RelayInstance(RELAY_IP_A, RELAY_PORT_A) }
+
+  fun forMachine(machine: String): RelayInstance {
+    // A 槽就是历史单机那条中继：必须复用同一实例，否则两个实例抢绑 47821。
+    if (slotOfMachine[machine] != 1) return defaultInstance
+    return synchronized(lock) {
+      instances.computeIfAbsent(machine) { RelayInstance(RELAY_IP_B, RELAY_PORT_B) }
+    }
+  }
+
+  /** 换网时把所有实例的连接都断掉：两台常驻页的 SSE 都可能卡在旧链路的 read 上。 */
+  fun dropConnectionsAll() {
+    defaultInstance.dropConnections()
+    instances.values.forEach { it.dropConnections() }
+  }
+
+  /** 默认实例：单机历史路径与顶栏速率用。 */
+  private fun current(): RelayInstance = defaultInstance
+
+  /** 登记一台机器占哪个槽位（0=A，1=B），建/淘汰 WebView 时调。 */
+  fun assignSlot(machine: String, slot: Int) {
+    slotOfMachine[machine] = slot
+  }
+
+  /** 撤掉一台机器的槽位分配（LRU 淘汰时调），并关掉它的中继。 */
+  fun release(machine: String) {
+    val slot = slotOfMachine.remove(machine)
+    if (slot == 1) {
+      instances.remove(machine)?.stop()
+    }
+    // A 槽是共享的默认实例，不随单台机器淘汰而关闭。
+  }
+
+  // ── 兼容旧调用：全部转发到默认 A 槽 ──────────────────────────────────
+  fun start(): Int = current().start()
+  fun port(): Int = current().port()
+  fun errorText(): String = current().errorText()
+  fun steady(): Boolean = current().steady()
+  fun setTarget(json: String): Boolean = current().setTarget(json)
+  fun dropConnections() = current().dropConnections()
+  fun trafficText(): String = current().trafficText()
+  fun trafficRequests(): Int = current().trafficRequests()
+  fun resetTraffic() = current().resetTraffic()
+  fun bytesPerSecond(): Long = current().bytesPerSecond()
+  fun status(): String = current().status()
+  fun stop() = current().stop()
 }
