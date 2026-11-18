@@ -368,7 +368,7 @@ impl LineStatus {
                 let chosen = probes.get(&id).cloned().unwrap_or_default();
                 st.channel = id.as_str().to_string();
                 st.reachable = true;
-                st.ms = chosen.conn_ms.unwrap_or(chosen.ms);
+                st.ms = visible_ms(chosen.ms, chosen.conn_ms);
             }
             None => st.channel = "offline".into(),
         }
@@ -722,6 +722,15 @@ fn session_for_page_load(st: &mut AppState, label: &str) -> Option<String> {
 ///
 /// 判断用的是整份 HashMap 的 PartialEq：延迟数字变了也算变（用户看得到），
 /// 只是 `ms` 抖动 1ms 那种也会推一次——这可以接受，因为真实抖动不会每轮都发生。
+/// 界面上的「当前线路延时」取哪个数。
+///
+/// 取纯链路（只量 TCP 握手）。完整请求含 TLS、中转排队、宿主处理，
+/// 一轮抖动就能到几百毫秒，画在抽屉里会让人以为网络坏了。量不到纯链路
+/// （回环地址不量）时退回完整请求，宁可给个偏大的数，也别写 0。
+pub(crate) fn visible_ms(full_ms: u64, conn_ms: Option<u64>) -> u64 {
+    conn_ms.filter(|ms| *ms > 0).unwrap_or(full_ms)
+}
+
 pub(crate) fn emit_status_if_changed(app: &AppHandle, shared: &Shared) {
     let (payload, changed) = {
         let mut st = shared.lock().unwrap();
@@ -4152,12 +4161,21 @@ pub(crate) fn connect_to(app: &AppHandle, shared: Shared, id: &str, channel: Opt
     let mut ls = st.status.get(id).cloned().unwrap_or_default();
     ls.channel = chosen.clone();
     ls.reachable = true;
-    if chosen == "lan" {
-        ls.lan_ok = true;
-        ls.ms = ls.lan_ms;
-    } else {
-        ls.wan_ok = true;
-        ls.ms = ls.wan_ms;
+    // 界面读数 ms 只放纯链路耗时，和探测写回同一个口径；完整请求留在 *_ms 里，
+    // 诊断面板单独显示。手动连接走的也是这条，否则连一次就把读数换成另一个量。
+    match chosen.as_str() {
+        "lan" => {
+            ls.lan_ok = true;
+            ls.ms = visible_ms(ls.lan_ms, ls.lan_conn_ms);
+        }
+        "tailcat" => {
+            ls.tailcat_ok = true;
+            ls.ms = visible_ms(ls.tailcat_ms, ls.tailcat_conn_ms);
+        }
+        _ => {
+            ls.wan_ok = true;
+            ls.ms = visible_ms(ls.wan_ms, ls.wan_conn_ms);
+        }
     }
     st.status.insert(id.to_string(), ls);
     // 页面由 Rust 侧直接挂上（桌面端是独立 webview），前端不需要再跳转
@@ -8415,6 +8433,16 @@ mod tests {
             None,
             "要导航就不为了更优而切"
         );
+    }
+
+    #[test]
+    fn visible_ms_prefers_pure_link() {
+        // 抽屉/顶栏/设置页/面板标题读的都是这个数：纯链路优先。
+        // 真机上出现过抽屉写 890ms（完整请求）、面板写 23ms（纯链路），
+        // 两个数都对，但用户读不出「现在多快」。
+        assert_eq!(visible_ms(890, Some(23)), 23, "有纯链路就用纯链路");
+        assert_eq!(visible_ms(890, None), 890, "量不到纯链路才退回完整请求");
+        assert_eq!(visible_ms(890, Some(0)), 890, "0 是没量到，不是极快");
     }
 
     #[test]

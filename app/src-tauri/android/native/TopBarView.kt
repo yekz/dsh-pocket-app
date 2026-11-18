@@ -175,12 +175,9 @@ class TopBarView(activity: Activity, private val shell: NativeShell) : FrameLayo
       "tailcat" -> current.tailcatOk
       else -> false
     }
-    val ms = when (current.channel) {
-      "lan" -> current.lanMs
-      "relay", "wan" -> current.wanMs
-      "tailcat" -> current.tailcatMs
-      else -> 0L
-    }
+    // 读数取 status.ms（当前线路的纯链路耗时）。别在这里按 channel 各挑一套完整请求
+    // 字段：顶栏、抽屉、诊断面板各挑一次，同一时刻就会显示三个数，用户读不出「现在多快」。
+    val ms = current.ms
     laneRow.update(label, ok && !switching, ms, switching)
   }
 

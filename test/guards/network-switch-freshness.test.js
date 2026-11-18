@@ -93,10 +93,12 @@ test('原生壳常驻监听网络变化，且抽屉开着时补拉状态', () =>
   assert.match(shell, /if \(drawer != null\) refreshStatus\(\)/, '抽屉开着时用低频轮询兜住丢失的状态推送');
 });
 
-test('抽屉与顶栏显示同一个数：都取纯链路延时', () => {
+test('抽屉与顶栏显示同一个数：都取 status.ms（当前线路纯链路）', () => {
+  // 以前两边各按 channel 挑一套字段，同一时刻能显示两个数（真机 890 与 23）。
+  // 现在统一读 status.ms：一处算、多处读。
   const drawer = read('app/src-tauri/android/native/DrawerView.kt');
-  assert.doesNotMatch(drawer, /lanConnMs \?:/, '抽屉不能改用完整请求耗时，否则与顶栏两个数');
-  assert.match(drawer, /"lan" -> add\("内网", line\.lanOk, line\.lanMs, true, switching\)/, '抽屉取纯链路');
+  assert.match(drawer, /val switching = next\?\.switching == true/, '抽屉按当前状态重算读数');
+  assert.doesNotMatch(drawer, /line\.lanMs|line\.wanMs|line\.tailcatMs/, '抽屉不按线路各取一套');
   const top = read('app/src-tauri/android/native/TopBarView.kt');
-  assert.match(top, /"lan" -> current\.lanMs/, '顶栏取纯链路');
+  assert.match(top, /val ms = current\.ms\b/, '顶栏取 status.ms');
 });
