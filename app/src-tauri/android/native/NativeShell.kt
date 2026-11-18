@@ -61,7 +61,16 @@ class NativeShell(
     if (!LineRelay.steady()) flash("中继端口被占用，本次缓存不复用")
     val body = JSONObject().put("port", port)
     NativeShellBridge.submit("shell.lineRelayPort", body.toString())
-      .whenComplete { raw, _ -> if (bridgeNotReady(raw)) scheduleBridgeRetry() }
+      .whenComplete { raw, err ->
+        val text = raw ?: ""
+        // 只有 Rust 回 {"port":N} 才算送到；回错误说明这一趟丢了，必须再排一次。
+        if (err != null || text.contains("\"error\"")) {
+          relayPort = 0
+          scheduleBridgeRetry()
+          return@whenComplete
+        }
+        relayPort = port
+      }
   }
 
   private val host = FrameLayout(activity)
@@ -187,7 +196,10 @@ class NativeShell(
    * 这些调用原来失败就没人再发，于是抽屉永远「还没有添加电脑」、顶栏永远空着——
    * 真机上就是这个现象。这里退避重试到上下文就绪为止。
    */
-  private fun bridgeNotReady(raw: String?): Boolean = raw?.contains("shell not installed") == true
+  // submit() 在桥还没装好时会把异常包成 {"error":"bridge: …"}，
+  // 只认 "shell not installed" 会漏掉这一类，那次提交就石沉大海。
+  private fun bridgeNotReady(raw: String?): Boolean =
+    raw?.contains("shell not installed") == true || raw?.contains("\"error\":\"bridge") == true
 
   /**
    * 桥还没就绪：排**一条**重试链，就绪后把三件事一起补一遍。
@@ -493,11 +505,16 @@ class NativeShell(
    */
   /** 上一轮看到的换网版本号。-1 表示还没见过，第一次只记不动作。 */
   private var lastNetworkRev: Long = -1
+  /** Rust 认的中继端口：0 表示没送到，页面正开在真实线路上。诊断面板据此显示。 */
+  var relayPort: Int = 0
+    private set
 
   /** 状态里 Rust 记住的中继端口；读不到按 0 处理。 */
   private fun statusPort(raw: String): Int {
     val obj = Json.parseObject(raw) ?: return 0
-    return Json.long(obj, "lineRelayPort").toInt()
+    val port = Json.long(obj, "lineRelayPort").toInt()
+    relayPort = port
+    return port
   }
 
   private fun applyRelayTarget(raw: String) {

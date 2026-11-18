@@ -249,7 +249,10 @@ class DrawerView(private val activity: Activity, private val shell: NativeShell)
     slots.clear()
 
     val p = Theme.palette(context)
-    if (version?.text?.startsWith("v") != false) paintVersion()
+    // 有临时提示时不许覆盖它；没有就一律重画成版本号。
+    // 原来按「当前文本是不是以 v 开头」判断，一旦文本是空的（首次渲染时版本还没到），
+    // 条件恒假，于是整页重绘也永远画不出版本号——用户看到的就是「版本号不见了」。
+    if (!hinting) paintVersion()
 
     if (snapshot.servers.isEmpty()) {
       // 会话快照还没回来（Rust 正在逐台拉），但地址簿里已经有机器了。
@@ -1298,11 +1301,17 @@ class DrawerView(private val activity: Activity, private val shell: NativeShell)
   fun hint(text: String) {
     val view = version ?: return
     view.removeCallbacks(restoreVersion)
+    hinting = true
     view.text = text
     view.postDelayed(restoreVersion, 2600L)
   }
 
-  private val restoreVersion = Runnable { paintVersion() }
+  private var hinting = false
+
+  private val restoreVersion = Runnable {
+    hinting = false
+    paintVersion()
+  }
 
   private fun paintVersion() {
     version?.text = shell.bootstrap.version.takeIf { it.isNotEmpty() }?.let { "v$it" } ?: ""

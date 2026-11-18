@@ -29,7 +29,7 @@ test('抽屉自己的动作把反馈写在版本号那一行：底部提示条�
   assert.match(view, /view\.postDelayed\(restoreVersion, 2600L\)/);
   assert.match(view, /hint\("已是最新"\)/);
   // render() 会整页重绘，别让它在反馈期间把版本号写回去。
-  assert.match(view, /if \(version\?\.text\?\.startsWith\("v"\) != false\) paintVersion\(\)/);
+  assert.match(view, /if \(!hinting\) paintVersion\(\)/);
 });
 
 test('刷新按钮顺手清插件缓存，反馈走抽屉那一行', () => {
@@ -38,4 +38,15 @@ test('刷新按钮顺手清插件缓存，反馈走抽屉那一行', () => {
   assert.match(view, /hint\(PluginCache\.clear\(\) \+ "，下次打开重下"\)/);
   assert.match(view, /shell\.refreshSessions \{ stopRefresh\(\) \}/);
   assert.doesNotMatch(view, /shell\.flash\(PluginCache\.clear\(\)/, '抽屉盖住底部提示条，别再用它报缓存结果');
+});
+
+test('版本号不能被临时提示永久顶掉，也不能被首次空文本卡死', () => {
+  const drawer = read('app/src-tauri/android/native/DrawerView.kt');
+  // 曾经按「当前文本是否以 v 开头」决定要不要画：首帧文本是空的，条件恒假，
+  // 整页重绘也永远画不出版本号。
+  assert.doesNotMatch(drawer, /version\?\.text\?\.startsWith\("v"\)/);
+  assert.match(drawer, /if \(!hinting\) paintVersion\(\)/);
+  // 提示期间要记状态，2.6 秒后清了状态再画回版本号。
+  assert.match(drawer, /hinting = true/);
+  assert.match(drawer, /private val restoreVersion = Runnable \{\s*\n\s*hinting = false\s*\n\s*paintVersion\(\)/);
 });
