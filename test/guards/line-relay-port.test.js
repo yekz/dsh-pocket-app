@@ -46,3 +46,19 @@ test('这次是否复用了缓存要能问出来、也要能说清楚', () => {
   assert.match(shell, /LineRelay\.steady\(\)/, '启动后要读一次');
   assert.match(shell, /缓存/, '端口退回随机时要提示这次缓存不复用');
 });
+
+test('端口没送到 Rust 时，靠连一下默认端口兜住', () => {
+  const lib = read('app/src-tauri/src/lib.rs');
+  const kotlin = read('app/src-tauri/android/native/LineRelay.kt');
+  // 桥的时序靠不住：壳先起、桥后就绪时那次提交会丢。数字丢了可以再测，
+  // 端口丢了只能靠连一下——所以 Rust 必须自己判断中继能不能用。
+  const rustPort = /pub const RELAY_PORT: u16 = (\d+);/.exec(lib);
+  const kotlinPort = /PREFERRED_PORT = (\d+)/.exec(kotlin);
+  assert.ok(rustPort && kotlinPort, '两边都要有端口常量');
+  assert.equal(rustPort[1], kotlinPort[1], 'Rust 与 Kotlin 的端口必须是同一个数');
+  assert.match(lib, /fn relay_reachable\(port: u16\) -> bool/);
+  assert.match(lib, /TcpStream::connect_timeout\(&addr, .*from_millis\(300\)\)/);
+  assert.match(lib, /fn effective_relay_port\(\) -> u16/);
+  assert.match(lib, /view_entry_with\(effective_relay_port\(\), server, channel, tailcat_base\)/);
+  assert.match(lib, /let port = effective_relay_port\(\);/);
+});

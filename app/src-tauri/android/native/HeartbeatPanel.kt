@@ -215,7 +215,17 @@ class HeartbeatPanel(
     // 中继口是页面到底开在哪里的判据：未启动就说明整页开在真实线路上，
     // 插件缓存不命中、换网会重载——这一行让那类问题不用再猜。
     val port = shell.relayPort
-    row("页面地址", if (port > 0) "127.0.0.1:$port" else "未走中继（真实线路）")
+    row(
+      "页面地址",
+      if (port > 0) "127.0.0.1:$port"
+      else "未走中继（真实线路）" + shell.relayNote.takeIf { it.isNotEmpty() }?.let { " · $it" }.orEmpty(),
+    )
+    // 插件包哈希：手机按它决定清不清这台机器的缓存。显示出来才能判断
+    // 「缓存该不该失效」是插件没上报，还是哈希真的变了。
+    row(
+      "插件包哈希",
+      status.pluginRev.ifEmpty { "未上报（那台电脑的插件需更新）" },
+    )
     row("完整请求 · 内网", lineValue(status.lanOk, status.lanMs, status.lanNote))
     row("完整请求 · 中转", lineValue(status.wanOk, status.wanMs, status.wanNote))
     // 第三条线是 Tailcat（m01912 定的称呼）：现在真的采集了它的 ok/ms/note，
