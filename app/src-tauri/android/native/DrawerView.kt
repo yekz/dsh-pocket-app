@@ -561,7 +561,7 @@ class DrawerView(private val activity: Activity, private val shell: NativeShell)
       // 旧的那次点击就作废，重新算没点过。
       shell.markActioned(session.id, session.updatedAt)
       shell.closeDrawer()
-      shell.openSession(serverId, session.id)
+      shell.openSessionInMode(serverId, session.id)
     }
     return withExtras(row, session, p)
   }
@@ -834,7 +834,7 @@ class DrawerView(private val activity: Activity, private val shell: NativeShell)
       // 点会话就是真导航：原生壳收起来，Rust 那条 `open_session_inner` 与页面点
       // 走的是同一份逻辑，不会出现「原生点没反应、页面点正常」这种分叉。
       shell.closeDrawer()
-      shell.openSession(serverId, session.id)
+      shell.openSessionInMode(serverId, session.id)
     }
     return row
   }

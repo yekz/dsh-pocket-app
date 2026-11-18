@@ -1136,6 +1136,31 @@ class NativeShell(
   }
 
   /**
+   * 按当前视图模式打开会话。原生抽屉与「跑完」通知都走这里，不再无条件远程导航：
+   * native 模式下 WebView 停在本地页，调页面桥函数开聊天页；web 模式才走 shell.openSession。
+   * 否则切到原生后点会话，WebView 又被导航回远程 DSH 页。
+   */
+  fun openSessionInMode(serverId: String, sessionId: String) {
+    if (serverId.isEmpty() || sessionId.isEmpty()) return
+    if (bootstrap.viewMode == "native") {
+      // 点开这一刻就记下机器+会话并立即重画顶栏，不等 2 秒一轮的快照。
+      activity.runOnUiThread {
+        currentServerId = serverId
+        currentSessionId = sessionId
+        markSeen(sessionId, updatedAtOf(sessionId))
+        renderTopBar()
+        drawer?.render(snapshot)
+        refreshLive()
+      }
+      val sid = sessionId.replace("\\", "\\\\").replace("'", "\\'")
+      val srv = serverId.replace("\\", "\\\\").replace("'", "\\'")
+      evalScript("try{window.__pocketOpenChatView&&window.__pocketOpenChatView('$srv','$sid')}catch(e){}")
+      return
+    }
+    openSession(serverId, sessionId)
+  }
+
+  /**
    * 切到某条会话。走 Rust 的 `open_session_inner`，和远程页里点会话是同一条逻辑：
    * 页面还没加载就先记 pending，加载完由 on_page_load 补那一跳。
    */

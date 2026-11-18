@@ -56,7 +56,7 @@ class SessionNoticeDialog(
       DialogStyle.button(activity, "查看", p.clay, bold = true) {
         dismiss()
         shell.closeDrawer()
-        shell.openSession(serverId, session.id)
+        shell.openSessionInMode(serverId, session.id)
       },
       LinearLayout.LayoutParams(ViewGroup.LayoutParams.WRAP_CONTENT, ViewGroup.LayoutParams.WRAP_CONTENT).apply {
         leftMargin = DialogStyle.dp(activity, 8f)
