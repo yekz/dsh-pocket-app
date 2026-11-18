@@ -772,6 +772,18 @@ pub(crate) fn emit_status_if_changed(app: &AppHandle, shared: &Shared) {
     }
 }
 
+/// 打开会话的进度：原生进度层按 stage 逐条显示。
+///
+/// 两条通道都要发。网页侧那条（`pocket://progress`）给还在本地列表页的旧路径用；
+/// 原生那条（`openProgress`）给进度层用——跨机器切会话要导航，导航一走本地页的 JS
+/// 就没了，只有 JNI 这条路能一直把后半程报到 Kotlin。
+pub(crate) fn report_open_progress(app: &AppHandle, stage: &str, text: impl Into<String>) {
+    let text = text.into();
+    let payload = serde_json::json!({ "stage": stage, "text": text });
+    native_bridge::push_event("openProgress", &payload);
+    let _ = app.emit("pocket://open-progress", payload);
+}
+
 fn store_path(app: &AppHandle) -> Result<PathBuf, String> {
     let dir = app.path().app_config_dir().map_err(|e| format!("没有配置目录：{e}"))?;
     std::fs::create_dir_all(&dir).map_err(|e| format!("建目录失败：{e}"))?;
@@ -2225,7 +2237,7 @@ pub(crate) fn open_session_inner(
     if session_id.trim().is_empty() {
         return Err("会话 id 不能为空".into());
     }
-    let (label, pending_key) = {
+    let (label, pending_key, machine) = {
         let st = shared.lock().unwrap();
         let server = st
             .servers
@@ -2246,8 +2258,9 @@ pub(crate) fn open_session_inner(
                     .map(|l| l.as_str())
             })
             .unwrap_or("lan");
-        (view_label(&server.id, channel), pending_label(&server.id, channel))
+        (view_label(&server.id, channel), pending_label(&server.id, channel), server.name)
     };
+    report_open_progress(app, "queue", format!("收到点击，准备连接「{machine}」"));
 
     #[cfg(desktop)]
     {
@@ -2280,6 +2293,8 @@ pub(crate) fn open_session_inner(
                 .get_webview_window("main")
                 .or_else(|| app.webview_windows().values().next().cloned())
             {
+                // 同一台电脑、页面就在眼前：不导航，直接注入点开。进度层只留一句就走。
+                report_open_progress(app, "open", "页面已在当前电脑上，直接点开会话…");
                 let _ = view.eval(&open_session_js(session_id));
                 return Ok(());
             }
@@ -2315,7 +2330,7 @@ pub(crate) fn new_session_inner(
     if workspace_id.trim().is_empty() {
         return Err("工作区 id 不能为空".into());
     }
-    let (label, pending_key) = {
+    let (label, pending_key, machine) = {
         let st = shared.lock().unwrap();
         let server = st
             .servers
@@ -2336,8 +2351,9 @@ pub(crate) fn new_session_inner(
                     .map(|l| l.as_str())
             })
             .unwrap_or("lan");
-        (view_label(&server.id, channel), pending_label(&server.id, channel))
+        (view_label(&server.id, channel), pending_label(&server.id, channel), server.name)
     };
+    report_open_progress(app, "queue", format!("收到新建请求，准备连接「{machine}」"));
 
     #[cfg(desktop)]
     {
@@ -3968,6 +3984,7 @@ pub(crate) fn connect_to(app: &AppHandle, shared: Shared, id: &str, channel: Opt
 
     // 每一步都往界面推一句：探测最长 3 秒，用户必须知道「现在在等什么」。
     notify("start", format!("正在连接「{}」…", server.name));
+    report_open_progress(app, "probe", "探测线路：内网 / 中转 / Tailcat");
 
     // 「打开」改前最坏要串三刀、每刀 3 秒：探内网 3s → 验本线路密码 3s →
     // 验另一条线密码 3s，一次点击白等最多 9 秒，中途还没有任何取消手段。
@@ -4109,10 +4126,12 @@ pub(crate) fn connect_to(app: &AppHandle, shared: Shared, id: &str, channel: Opt
                     notify("lan-fail", "没连 Wi-Fi，直接走公网…".into());
                 } else {
                     notify("lan", "正在探测内网…".into());
+                    report_open_progress(app, "probe", "正在探测内网…");
                     if lan_probe.0 {
                         picked = Some(("lan".to_string(), lan_probe.1));
                     } else {
                         notify("lan-fail", "内网不通，改试公网…".into());
+                        report_open_progress(app, "probe", "内网不通，改试公网…");
                     }
                 }
             }
@@ -4131,6 +4150,7 @@ pub(crate) fn connect_to(app: &AppHandle, shared: Shared, id: &str, channel: Opt
                 None => {
                     if let Some(url) = view_entry(&server, "wan", &tailcat_base) {
                         notify("wan", "正在探测公网…".into());
+                        report_open_progress(app, "probe", "正在探测公网…");
                         ("wan".to_string(), url)
                     } else if let Some(url) = view_entry(&server, "lan", &tailcat_base) {
                         // 探测失败不等于打不开（手机刚切网、宿主刚重启、探测偶发超时都可能）。
@@ -4155,6 +4175,7 @@ pub(crate) fn connect_to(app: &AppHandle, shared: Shared, id: &str, channel: Opt
         match (view_entry(&server, other, &tailcat_base), pin_of(other)) {
             (Some(other_url), Some(true)) if !deadline_hit => {
                 notify("open", format!("这条线的密码变了，改走{other_label}…"));
+                report_open_progress(app, "pin", format!("这条线的密码变了，改走{other_label}…"));
                 chosen = other.to_string();
                 url = other_url;
             }
@@ -4167,6 +4188,11 @@ pub(crate) fn connect_to(app: &AppHandle, shared: Shared, id: &str, channel: Opt
         }
     }
     notify("open", format!("正在打开（{}）…", line::LineId::parse(&chosen).map_or("线路", |l| l.label())));
+    report_open_progress(
+        app,
+        "pin",
+        format!("访问密码已通过（{}）", line::LineId::parse(&chosen).map_or("线路", |l| l.label())),
+    );
     // 跨机器切会话：有 pending 就让目标页在 document-start 藏住首页，等
     // open_session_js 点开会话再揭。横屏还要把布局写死在 URL 里，否则首帧
     // 会按窄视口回落成手机版（用户看到「电脑版变手机版」）。
@@ -4194,11 +4220,17 @@ pub(crate) fn connect_to(app: &AppHandle, shared: Shared, id: &str, channel: Opt
         let mut st = shared.lock().unwrap();
         st.active = Some((id.to_string(), chosen.clone()));
     }
+    report_open_progress(app, "switch", format!("切到「{}」，正在换转发目标", server.name));
     emit_status_if_changed(app, &shared);
     // 手机端已经停在回环口时不再导航：换线只换中继的转发目标，页面的
     // SSE / WebSocket 自己重连，正在跑的会话视图和草稿都留着。
     if !page_on_relay(app) {
+        report_open_progress(app, "navigate", format!("打开「{}」的页面…", server.name));
         open_view(app, &shared, id, &chosen, &url)?;
+    } else {
+        // 已经停在回环口：不导航，页面自己换数据源。这一步没有「加载页面」，
+        // 直接收尾，进度层不留在屏幕上等一件不会发生的事。
+        report_open_progress(app, "done", "页面已在中继上，只换线路");
     }
 
     let mut st = shared.lock().unwrap();
@@ -7750,14 +7782,22 @@ pub fn run() {
             // 抽屉点了「这台机器的某个会话」，但页面刚加载完：补上这一跳。
             // 全览会同时加载多个格子，每格按 label 认自己那条；全览格要跨握手
             // 过渡页的第二跳继续补跳（见 session_for_page_load），不能一次消费掉。
+            // 页面的 load 事件到了：JS 与插件 bundle 已经下载并执行完，「Loading plugins…」
+            // 之后的等待全在宿主自己那边。进度层到这一步就能说清楚还差什么。
+            report_open_progress(&app, "boot", "页面已加载，正在等插件就绪…");
             let sid = session_for_page_load(&mut shared.lock().unwrap(), webview.label());
             if let Some(sid) = sid {
                 // 抽屉加号排的待办带前缀：补建新会话，而不是切到既有会话。
                 if let Some(wid) = sid.strip_prefix(PENDING_NEW_SESSION_PREFIX) {
+                    report_open_progress(&app, "open", "正在新建会话…");
                     let _ = webview.eval(&new_session_js(wid));
                 } else {
+                    report_open_progress(&app, "open", "正在点开会话…");
                     let _ = webview.eval(&open_session_js(&sid));
                 }
+            } else {
+                // 没有待办会话（直接打开某台电脑的首页）：页面已经到了，进度层该撤。
+                report_open_progress(&app, "done", "页面已打开");
             }
         })
         .on_window_event(|window, event| {

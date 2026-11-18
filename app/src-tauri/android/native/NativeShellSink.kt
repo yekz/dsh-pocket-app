@@ -20,6 +20,13 @@ object NativeShellSink {
   const val KIND_TAILCAT_ENROLLED = "tailcatEnrolled"
 
   /**
+   * 打开会话的进度：点击之后每一步走到了哪里。
+   *
+   * 走事件而不是让壳自己推：后半程（导航、页面启动、点开会话）只有 Rust 知道。
+   */
+  const val KIND_OPEN_PROGRESS = "openProgress"
+
+  /**
    * Rust 侧桥上下文注册完成。
    *
    * 壳挂载在 `setup` 之前，冷启动时第一批 bootstrap/status 会拿到 `shell not installed`；
