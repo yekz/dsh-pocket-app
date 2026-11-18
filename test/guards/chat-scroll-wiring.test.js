@@ -16,6 +16,16 @@ test('chat.jsx 用 chat-scroll 的 scrollToBottom/attachScroll/mergeOlderMessage
   assert.match(chat, /mergeOlderMessages\(/, '更早一页要 prepend 合并');
 });
 
+test('chat.jsx 首次贴底不依赖 onMessagesChanged 事件时序', () => {
+  // 历史是 connectAgent 里 setMessages 注入的，onMessagesChanged 是异步微任务，
+  // useEffect 订阅时首次事件可能已 flush。必须直接轮询 DOM 强制贴底。
+  const stick = chat.match(/const stickToBottom[\s\S]*?requestAnimationFrame\(stickToBottom\)/);
+  assert.ok(stick, '要有独立的贴底轮询函数');
+  assert.match(stick[0], /findScrollEl\(/, '贴底要找到滚动容器');
+  assert.match(stick[0], /scrollToBottom\(/, '贴底要真滚到底');
+  assert.match(stick[0], /copilot-scroll-content/, '要等内容节点真渲染出消息再滚');
+});
+
 test('chat.jsx 上拉加载用 beforeSeq 游标并显式传 maxMessages', () => {
   assert.match(chat, /beforeSeq:/, '请求体要带 beforeSeq 游标');
   assert.match(chat, /maxMessages:/, '首屏与上拉都要显式 maxMessages');
