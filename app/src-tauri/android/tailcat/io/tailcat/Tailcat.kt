@@ -159,7 +159,11 @@ class TailcatClient private constructor(private val engine: TailcatEngine) {
         init {
             startThread("tailcat-connect") {
                 val error = try {
+                    // engine.start 与 awaitConnected 是两段独立的等待，各自起止都打点：
+                    // 只打总耗时无法区分是卡在建链路还是卡在等握手。
+                    trace?.mark("engineStartBegin")
                     engine.start((deadline-monotonicMillis()).coerceAtLeast(1))
+                    trace?.mark("engineStartDone")
                     engine.awaitConnected((deadline-monotonicMillis()).coerceAtLeast(1)); null
                 } catch (error: Exception) { error }
                 lock.withLock { done = true; failure = error; lock.signalAll() }
@@ -302,6 +306,7 @@ internal class TailcatEngine(private val identity: NodePrivateKey, val address: 
             val remaining = end - monotonicMillis(); if (remaining <= 0) throw TailcatTimeoutException("timeout:wg-handshake"); lock.await(remaining)
         }
         if (closed) throw TailcatClosedException()
+        trace?.mark("awaitConnectedDone")
     }
     fun listenTCP(port: Int): TailcatListener = lock.withLock {
         if (closed) throw TailcatClosedException()

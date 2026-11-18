@@ -63,6 +63,42 @@ test('TailcatBridge 把 trace 快照经桥上报，落进 native_log', () => {
   );
 });
 
+test('engine.start 与 awaitConnected 各自有起止标记，能算出独立耗时', () => {
+  const tailcat = read('app/src-tauri/android/tailcat/io/tailcat/Tailcat.kt');
+
+  assert.ok(
+    tailcat.includes('engineStartBegin'),
+    'engine.start 前要打 engineStartBegin，否则算不出它自己的耗时',
+  );
+  assert.ok(
+    tailcat.includes('engineStartDone'),
+    'engine.start 后要打 engineStartDone',
+  );
+  assert.ok(
+    tailcat.includes('awaitConnectedDone'),
+    'awaitConnected 后要打 awaitConnectedDone；起点已有 awaitConnectedStart',
+  );
+
+  // engine.start 的标记夹住调用点（在 Attempt 里包住调用）。
+  const begin = tailcat.indexOf('engineStartBegin');
+  const done = tailcat.indexOf('engineStartDone');
+  assert.ok(begin > 0 && done > begin, 'engineStartBegin 必须在 engineStartDone 之前');
+  assert.ok(
+    tailcat.slice(begin, done).includes('engine.start('),
+    'engine.start 必须夹在 engineStartBegin 与 engineStartDone 之间',
+  );
+
+  // awaitConnected 的标记在函数体内，量的是实际等待而不是调用点。
+  const awaitStart = tailcat.indexOf('awaitConnectedStart');
+  const awaitDone = tailcat.indexOf('awaitConnectedDone');
+  assert.ok(awaitStart > 0 && awaitDone > awaitStart, 'awaitConnectedStart 必须在 awaitConnectedDone 之前');
+  const awaitBody = tailcat.slice(awaitStart, awaitDone);
+  assert.ok(
+    awaitBody.includes('timeout:wg-handshake'),
+    'awaitConnectedDone 要打在这个函数的等待循环之后',
+  );
+});
+
 test('日志页正文可长按选中复制', () => {
   const logView = read(`${NATIVE}/LogView.kt`);
   assert.match(
