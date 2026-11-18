@@ -19,16 +19,25 @@ import java.security.MessageDigest
  *
  * 1. **只缓存 `/plugins/` 的 GET**。URL 里带着由产物 mtime/ctime/size 算出的 `rev`，内容
  *    永远不会变，所以命中就是命中，不需要过期判断，也不需要向电脑侧确认。
- * 2. **键就是整条路径**。路径里已经带了 `rev`，而 `rev` 是从那台电脑上产物算出来的，所以
- *    机器的身份已经含在里面了。不能再把 Host 拼进键：同一台电脑三条线路的 Host 各不相同
- *    （内网 IP / 中转域名 / tc 地址），拼进去等于换线就丢缓存——而换线恰恰是最需要它的时候。
- * 3. **只认带 `rev=` 的请求**。没有 rev 的 `/plugins/` 路径内容可能变，缓存了就永远拿旧的。
+ * 2. **键 = 机器 id + 去掉 `rev` 的路径**。这是「强制缓存」：`rev` 一变（开发期重装插件、
+ *    复制插件目录）URL 就变，但那不代表内容真的变了。用户宁可看旧一版，也不想每次都重下
+ *    7.5 MB——要新内容时点「清空重下」。
+ * 3. **机器 id 而不是 Host**。同一台电脑三条线路的 Host 各不相同（内网 IP / 中转域名 /
+ *    tc 地址），用 Host 等于换线就丢缓存；`server.id` 才是不随线路变的那一个。
  * 4. **命中就完全不碰线路**。字节直接从磁盘写到页面，换线、弱网、中转断流都与它无关。
  *
  * 代价是磁盘：默认上限 256 MB，超了按最后使用时间淘汰最旧的。手动「清空并重新下载」删光
  * 所有条目——需要这条路，是因为 `rev` 只看文件元数据，插件重装可能让内容变了而 rev 没变。
  */
 object PluginCache {
+
+  /**
+   * 一次查缓存的结果。
+   *
+   * STALE 的意思是「本地有旧版」：页面立刻拿旧包开起来，后台再去把新版抓下来替换。
+   * 插件更新因此不需要用户点任何按钮，也不会让人对着转圈等十几秒。
+   */
+  enum class Hit { MISS, FRESH, STALE }
 
   private const val DIR_NAME = "plugin-cache"
 
@@ -52,14 +61,9 @@ object PluginCache {
     root = dir
   }
 
-  /**
-   * 只认插件包：`/plugins/` 下、带 `rev=` 的 GET。
-   *
-   * 页面、RPC、SSE 一律不缓存——它们随时变。没有 rev 的插件路径也不缓存：URL 不变而内容
-   * 可能变，缓存了就再也刷不掉。
-   */
+  /** 只认插件包：`/plugins/` 下的 GET。页面、RPC、SSE 一律不缓存——它们随时变。 */
   fun wants(method: String, path: String): Boolean =
-    method == "GET" && path.startsWith("/plugins/") && path.contains("rev=")
+    method == "GET" && path.startsWith("/plugins/")
 
   /**
    * 命中就写完整个响应并返回 true，调用方不要再碰上游。
@@ -67,17 +71,17 @@ object PluginCache {
    * 这里不处理 `If-None-Match`：字节本来就在本地，回 200 比回 304 更省事，也少一次往返的
    * 状态判断；页面拿到的内容完全一样。
    */
-  fun serve(path: String, out: OutputStream): Boolean {
-    val base = entry(path) ?: return false
+  fun serve(machine: String, path: String, out: OutputStream): Hit {
+    val base = entry(machine, path) ?: return Hit.MISS
     val body = File(base, "body")
     val head = File(base, "head")
-    if (!body.isFile || !head.isFile) return false
+    if (!body.isFile || !head.isFile) return Hit.MISS
     val lines = try {
       head.readLines(Charsets.ISO_8859_1)
     } catch (_: Throwable) {
-      return false
+      return Hit.MISS
     }
-    if (lines.isEmpty()) return false
+    if (lines.isEmpty()) return Hit.MISS
     return try {
       val size = body.length()
       val sb = StringBuilder()
@@ -93,16 +97,18 @@ object PluginCache {
       body.setLastModified(System.currentTimeMillis())
       hits += 1
       servedBytes += size
-      true
+      val cached = File(base, "rev").takeIf { it.isFile }?.readText()?.trim()
+      val wanted = revOf(path)
+      if (cached != null && wanted != null && cached != wanted) Hit.STALE else Hit.FRESH
     } catch (_: Throwable) {
-      false
+      Hit.MISS
     }
   }
 
   /** 落盘一份刚转发过的响应。只在完整读完、且不是分块之外的特殊响应时调。 */
-  fun store(path: String, statusLine: String, headers: List<String>, body: ByteArray) {
+  fun store(machine: String, path: String, statusLine: String, headers: List<String>, body: ByteArray) {
     if (body.isEmpty() || body.size > MAX_ENTRY_BYTES) return
-    val base = entry(path) ?: return
+    val base = entry(machine, path) ?: return
     try {
       base.mkdirs()
       val kept = headers.filter { line ->
@@ -116,6 +122,8 @@ object PluginCache {
       for (line in kept) sb.append(line).append('\n')
       File(base, "head").writeText(sb.toString(), Charsets.ISO_8859_1)
       File(base, "body").writeBytes(body)
+      File(base, "machine").writeText(machine)
+      revOf(path)?.let { File(base, "rev").writeText(it) }
       File(base, "body").setLastModified(System.currentTimeMillis())
       misses += 1
       fetchedBytes += body.size
@@ -131,6 +139,19 @@ object PluginCache {
    * 用户要分辨的是「重下」还是「解析」：命中为 0 次且下载为 0 字节，说明字节来自本地，
    * 那几秒是 JS 解析与插件激活；下载量接近 7.5 MB 才是真的重下。
    */
+  /** 缓存里最新一条写入的时间，给「多久没更新」的提示用。 */
+  fun newestAge(): String {
+    val bodies = entries().filter { it.name == "body" }
+    val newest = bodies.maxOfOrNull { it.lastModified() } ?: 0L
+    if (newest <= 0L) return "空"
+    val days = (System.currentTimeMillis() - newest) / (24L * 60 * 60 * 1000)
+    return when {
+      days <= 0 -> "今天更新"
+      days == 1L -> "昨天更新"
+      else -> "${days} 天前更新"
+    }
+  }
+
   fun summary(): String {
     val total = hits + misses
     if (total == 0) return "插件包全来自本地缓存"
@@ -166,6 +187,34 @@ object PluginCache {
     return "${all.size / 2} 个 · ${mb(bytes)}"
   }
 
+  /**
+   * 只清某一台电脑的缓存。
+   *
+   * 电脑端在探测响应里带回插件集合的版本哈希，变了就说明那台机器的插件包换代了——
+   * 这台机器旧包必须作废，另一台机器的不该跟着清。条目目录里存了 `machine` 才能反查。
+   */
+  fun clear(machine: String): String {
+    if (machine.isBlank()) return "没有机器标识，未清空"
+    synchronized(lock) {
+      val dir = root ?: return "缓存目录未就绪"
+      var count = 0
+      var bytes = 0L
+      for (d in dir.listFiles() ?: emptyArray()) {
+        if (!d.isDirectory) continue
+        val owner = File(d, "machine").takeIf { it.isFile }?.readText()?.trim()
+        if (owner != machine) continue
+        for (f in d.listFiles() ?: emptyArray()) bytes += f.length()
+        d.deleteRecursively()
+        count += 1
+      }
+      if (count > 0) {
+        resetStats()
+        return "已清掉「$machine」的插件包 $count 个（${mb(bytes)}）"
+      }
+      return "「$machine」没有插件缓存"
+    }
+  }
+
   /** 清空并让下一次打开重新下载。返回清掉了什么，给提示用。 */
   fun clear(): String {
     synchronized(lock) {
@@ -186,10 +235,57 @@ object PluginCache {
 
   // ── 内部 ────────────────────────────────────────────────────────────────
 
-  /** 一个条目 = 目录（head + body）。键就是整条路径：里面的 rev 已经绑死了内容与出处。 */
-  private fun entry(path: String): File? {
+  /** 一个条目 = 目录（head + body）。键 = 机器 + 去掉 rev 的路径（强制缓存）。 */
+  private fun entry(machine: String, path: String): File? {
     val dir = root ?: return null
-    return File(dir, sha1(path))
+    return File(dir, sha1("$machine\n${stablePath(path)}"))
+  }
+
+  /**
+   * 去掉查询串里的 `rev=`。
+   *
+   * 这是「强制缓存」的核心一步：rev 是产物元数据的哈希，重装/复制插件目录都会让它变，
+   * 而用户要的是「内容没变就别重下」。副作用是插件真升级了页面还是旧的——所以必须有一个
+   * 显眼的清空入口。`token=` 也一并去掉：同一台电脑换条线 token 会变。
+   */
+  private fun stablePath(path: String): String {
+    val q = path.indexOf('?')
+    if (q < 0) return path
+    val base = path.substring(0, q)
+    val kept = path.substring(q + 1)
+      .split('&')
+      .filter { it.isNotEmpty() && !it.startsWith("rev=") && !it.startsWith("token=") }
+    return if (kept.isEmpty()) base else "$base?" + kept.joinToString("&")
+  }
+
+  /** 从请求路径里取出 `rev=` 的值；没有就返回 null（这条请求不带版本信息）。 */
+  fun revOf(path: String): String? {
+    val q = path.indexOf('?')
+    if (q < 0) return null
+    for (part in path.substring(q + 1).split('&')) {
+      if (part.startsWith("rev=")) return part.removePrefix("rev=")
+    }
+    return null
+  }
+
+  /**
+   * 同一份包多久才允许后台重抓一次。
+   *
+   * 开发期 rev 每次构建都变，不设节流就会变成「每打开一次就偷偷下 7.5 MB」。
+   * 五分钟足够跟上真正的插件升级，也不至于把中转带宽吃掉。
+   */
+  private const val REFRESH_MIN_GAP_MS = 5L * 60 * 1000
+
+  private val refreshedAt = java.util.concurrent.ConcurrentHashMap<String, Long>()
+
+  /** 键刚被后台刷新过就返回 false，避免同一个包反复重抓。 */
+  fun mayRefresh(machine: String, path: String): Boolean {
+    val key = "$machine\n${stablePath(path)}"
+    val now = System.currentTimeMillis()
+    val last = refreshedAt[key] ?: 0L
+    if (now - last < REFRESH_MIN_GAP_MS) return false
+    refreshedAt[key] = now
+    return true
   }
 
   private fun entries(): List<File> {

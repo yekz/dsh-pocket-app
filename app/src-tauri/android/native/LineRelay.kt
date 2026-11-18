@@ -76,6 +76,8 @@ object LineRelay {
     val tls: Boolean,
     val hostHeader: String,
     val token: String,
+    /** 地址簿里的机器 id。插件缓存按它分桶：三条线路的 Host 各不相同，只有这个不变。 */
+    val machine: String,
   )
 
   private val lock = Any()
@@ -85,6 +87,13 @@ object LineRelay {
 
   @Volatile
   private var target: Target? = null
+
+  /** 经这条中继走过的请求数与响应字节数。进度层用它回答「那几秒到底有没有在传东西」。 */
+  @Volatile
+  private var requestCount = 0
+
+  @Volatile
+  private var responseBytes = 0L
 
   private val running = AtomicBoolean(false)
 
@@ -145,6 +154,20 @@ object LineRelay {
 
   /** 这次是不是绑在固定口上。false 表示缓存跨启动不会复用。 */
   fun steady(): Boolean = steady
+
+  /** 经中继走过的请求数与响应字节（只算真实转发的，不算本地缓存命中）。 */
+  fun trafficText(): String {
+    val bytes = responseBytes
+    val mb = String.format(java.util.Locale.US, "%.1f MB", bytes / (1024.0 * 1024.0))
+    return "$requestCount 次请求 · $mb"
+  }
+
+  fun trafficRequests(): Int = requestCount
+
+  fun resetTraffic() {
+    requestCount = 0
+    responseBytes = 0L
+  }
 
   /** 端口，0 表示中继没起来。Rust 用它拼页面地址。 */
   @Volatile private var steady = false
@@ -279,6 +302,7 @@ object LineRelay {
         tls = o.optBoolean("tls", false),
         hostHeader = o.optString("hostHeader", host),
         token = o.optString("token", ""),
+        machine = o.optString("machine", o.optString("hostHeader", host)),
       )
     }
   } catch (_: Throwable) {
@@ -312,6 +336,7 @@ object LineRelay {
         val rawHead = readHead(cin)
         if (rawHead.isNullOrEmpty()) break
         val req = Head(rawHead)
+        requestCount += 1
         val t = currentTarget()
         if (t == null) {
           fallback(cout, "线路尚未就绪")
@@ -341,7 +366,7 @@ object LineRelay {
         }
         // 插件包命中本地缓存：字节直接从磁盘写给页面，这条请求连上游都不开。
         val cached = PluginCache.wants(req.method, req.path)
-        if (cached && PluginCache.serve(req.path, cout)) {
+        if (cached && PluginCache.serve(t.machine, req.path, cout) != PluginCache.Hit.MISS) {
           cout.flush()
           link.lastReadAt = nowMs()
           continue
@@ -363,9 +388,10 @@ object LineRelay {
         }
         // 插件包没命中：转发的同时捞一份完整 body，读完再落盘。异常大的响应不进内存。
         val sink = if (cached && resp.status == 200) BodySink(PluginCache.MAX_ENTRY_BYTES) else null
-        if (!copyBody(uin, cout, resp, response = true, sink = sink)) break
+        // 响应体走一层计数流：进度层要能看到「这几秒到底传了多少字节」。
+        if (!copyBody(uin, CountingOut(cout) { n -> responseBytes += n }, resp, response = true, sink = sink)) break
         if (sink != null && !sink.overflow) {
-          PluginCache.store(req.path, resp.start, resp.lines.drop(1), sink.bytes())
+          PluginCache.store(t.machine, req.path, resp.start, resp.lines.drop(1), sink.bytes())
         }
         cout.flush()
         if (!keepAlive(req, resp)) break
@@ -631,6 +657,26 @@ object LineRelay {
    *
    * 超过上限就丢弃并置 overflow——宁可这次不缓存，也不能为了缓存把几百 MB 搬进内存。
    */
+  /** 把写出去的字节记到 [responseBytes]，其余照常透传。 */
+  private class CountingOut(
+    private val inner: OutputStream,
+    private val onCount: (Int) -> Unit,
+  ) : OutputStream() {
+    override fun write(b: Int) {
+      inner.write(b)
+      onCount(1)
+    }
+
+    override fun write(b: ByteArray, off: Int, len: Int) {
+      inner.write(b, off, len)
+      onCount(len)
+    }
+
+    override fun flush() {
+      inner.flush()
+    }
+  }
+
   private class BodySink(private val cap: Int) {
     private val out = java.io.ByteArrayOutputStream()
 

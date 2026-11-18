@@ -66,6 +66,8 @@ data class LineStatus(
   val beat: List<BeatSample> = emptyList(),
   /** 换网中：延迟读数已经不代表新网，抽屉与顶栏写「切换中」而不是旧数字。 */
   val switching: Boolean = false,
+  /** 电脑端插件集合的版本哈希。变了就说明插件包换代，手机端要清插件缓存。 */
+  val pluginRev: String = "",
 )
 
 data class ModelTag(val model: String = "", val brand: String = "")
@@ -320,6 +322,7 @@ object SessionParser {
           wanNote = Json.str(o, "wanNote"),
           beat = beats(o),
           switching = Json.bool(o, "switching"),
+          pluginRev = Json.str(o, "pluginRev"),
         ),
       )
     }

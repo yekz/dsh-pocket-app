@@ -25,24 +25,26 @@ const panel = read('app/src-tauri/android/native/HeartbeatPanel.kt');
 
 test('只缓存 /plugins/ 的 GET：别的路径每一字节都要真实穿过线路', () => {
   assert.match(cache, /fun wants\(method: String, path: String\): Boolean/);
-  assert.match(cache, /method == "GET" && path\.startsWith\("\/plugins\/"\) && path\.contains\("rev="\)/);
+  assert.match(cache, /method == "GET" && path\.startsWith\("\/plugins\/"\)/);
   // 页面、RPC、SSE 都不该进缓存：它们随时变，缓存了就是把旧状态给用户。
   assert.doesNotMatch(cache, /startsWith\("\/api/);
 });
 
-test('键就是整条路径（含 rev）：机器身份已在 rev 里，拼 Host 会让换线丢缓存', () => {
-  assert.match(cache, /private fun entry\(path: String\): File\?/);
-  assert.match(cache, /sha1\(path\)/);
-  // 三条线路的 Host 各不相同；拼进键就变成换线即失效，而那正是最需要命中的时候。
-  assert.doesNotMatch(cache, /sha1\("\$machine/);
-  assert.match(cache, /只认带 `rev=` 的请求|path\.contains\("rev="\)/);
+test('强制缓存：键 = 机器 id + 去掉 rev 与 token 的路径（rev 变了也照旧命中）', () => {
+  assert.match(cache, /private fun entry\(machine: String, path: String\): File\?/);
+  assert.match(cache, /sha1\("\$machine\\n\$\{stablePath\(path\)\}"\)/);
+  assert.match(cache, /private fun stablePath\(path: String\): String/);
+  assert.match(cache, /!it\.startsWith\("rev="\) && !it\.startsWith\("token="\)/);
+  // 用机器 id 而不是 Host：三条线路 Host 不同，用 Host 等于换线丢缓存。
+  assert.match(relay, /PluginCache\.serve\(t\.machine, req\.path, cout\)/);
+  assert.match(read('app/src-tauri/src/native_bridge.rs'), /"machine": server\.id\.as_str\(\)/);
 });
 
 test('命中就写完整个响应并让调用方跳过上游', () => {
-  assert.match(cache, /fun serve\(path: String, out: OutputStream\): Boolean/);
+  assert.match(cache, /fun serve\(machine: String, path: String, out: OutputStream\): Hit/);
   assert.match(cache, /sb\.append\("Content-Length: "\)\.append\(size\)\.append\("\\r\\n\\r\\n"\)/);
   // 顺序上必须在改写请求之前拦：改写之后字节就发给上游了。
-  const atServe = relay.indexOf('PluginCache.serve(req.path, cout)');
+  const atServe = relay.indexOf('PluginCache.serve(t.machine, req.path, cout)');
   const atRewrite = relay.indexOf('uout.write(rewriteRequest(req, t)');
   assert.ok(atServe > 0 && atRewrite > atServe, '缓存命中必须在发往上游之前判定');
   assert.match(relay, /cout\.flush\(\)\s*\n\s*link\.lastReadAt = nowMs\(\)\s*\n\s*continue/, '命中要直接下一个请求，不开上游');
@@ -51,8 +53,8 @@ test('命中就写完整个响应并让调用方跳过上游', () => {
 test('未命中时边转发边捞一份 body，读完再落盘', () => {
   assert.match(relay, /val cached = PluginCache\.wants\(req\.method, req\.path\)/);
   assert.match(relay, /BodySink\(PluginCache\.MAX_ENTRY_BYTES\)/);
-  assert.match(relay, /copyBody\(uin, cout, resp, response = true, sink = sink\)/);
-  assert.match(relay, /PluginCache\.store\(req\.path, resp\.start, resp\.lines\.drop\(1\), sink\.bytes\(\)\)/);
+  assert.match(relay, /copyBody\(uin, CountingOut\(cout\) \{ n -> responseBytes \+= n \}, resp, response = true, sink = sink\)/);
+  assert.match(relay, /PluginCache\.store\(t\.machine, req\.path, resp\.start, resp\.lines\.drop\(1\), sink\.bytes\(\)\)/);
   assert.match(relay, /if \(out\.size\(\) \+ len > cap\) \{\s*\n\s*overflow = true/, '超过上限要丢弃，不许把大响应搬进内存');
 });
 
@@ -72,6 +74,11 @@ test('能手动清空重下：rev 只看文件元数据，重装插件可能内�
   assert.match(shell, /PluginCache\.init\(activity\)/, '启动时就要把 cacheDir 交给缓存');
   assert.match(panel, /rowAction\("插件缓存"/);
   assert.match(panel, /PluginCache\.clear\(\)/);
+  // 抽屉底栏那颗刷新按钮就是最顺手的入口：缓存是强制的，刷新=拿新版本。
+  const drawer = read('app/src-tauri/android/native/DrawerView.kt');
+  assert.match(drawer, /"刷新会话并清插件缓存"/);
+  // 抽屉盖住了底部提示条，反馈要写在抽屉自己那一行（版本号位置）。
+  assert.match(drawer, /hint\(PluginCache\.clear\(\) \+ "，下次打开重下"\)/);
 });
 
 test('每次打开会话清零统计，并把本次插件流量摊在「页面已加载」那步', () => {
@@ -79,4 +86,33 @@ test('每次打开会话清零统计，并把本次插件流量摊在「页面�
   assert.match(shell, /PluginCache\.summary\(\)/);
   assert.match(cache, /if \(total == 0\) return "插件包全来自本地缓存"/, '0 次请求是缓存命中，不是没数据');
   assert.match(cache, /插件包 下载 \$\{mb\(fetchedBytes\)\}，命中 \$\{hits\} 次/);
+});
+
+test('插件换代自动失效：电脑端报版本哈希，手机端比对后只清那台机器', () => {
+  // 电脑端：按插件包版本号算哈希，挂在探测响应上（不额外发请求）。
+  const rev = read('lib/plugin-rev.mjs');
+  assert.match(rev, /export const PLUGIN_REV_HEADER = 'x-dsh-pocket-plugin-rev';/);
+  assert.match(rev, /export function hashOfVersions\(pairs\)/);
+  assert.match(rev, /\.map\(\(\[name, version\]\) => `\$\{name\}@\$\{version\}`\)/, '只按 name@version，不看文件时间');
+  assert.match(read('lib/proxy.mjs'), /const pluginRev = pluginSetHash\(\);/, 'pocket-check 响应要顺手带上，别让 App 多发一次请求');
+
+  // Rust：探测把这个头带回状态里。
+  const rust = read('app/src-tauri/src/lib.rs');
+  assert.match(rust, /pub const PLUGIN_REV_HEADER: &str = "x-dsh-pocket-plugin-rev";/);
+  assert.match(rust, /let rev = r\.header\(PLUGIN_REV_HEADER\)/);
+  assert.match(rust, /pub plugin_rev: String,/);
+  assert.match(read('app/src-tauri/src/native_bridge.rs'), /"pluginRev": status\.map\(\|s\| s\.plugin_rev\.clone\(\)\)/);
+
+  // 手机端：只有「上次见过且不一样」才清，第一次见到只记录。
+  const shell = read('app/src-tauri/android/native/NativeShell.kt');
+  assert.match(shell, /private fun syncPluginRevs\(parsed: List<LineStatus>\)/);
+  assert.match(shell, /if \(st\.pluginRev\.isEmpty\(\)\) continue/);
+  assert.match(shell, /if \(last != null && last != st\.pluginRev\) PluginCache\.clear\(st\.id\)/);
+  assert.match(shell, /prefs\.edit\(\)\.putString\(st\.id, st\.pluginRev\)\.apply\(\)/);
+
+  // 按机器清：条目里记了 machine，别把另一台机器的缓存一起清掉。
+  const cache = read('app/src-tauri/android/native/PluginCache.kt');
+  assert.match(cache, /File\(base, "machine"\)\.writeText\(machine\)/);
+  assert.match(cache, /fun clear\(machine: String\): String/);
+  assert.match(cache, /val owner = File\(d, "machine"\)\.takeIf \{ it\.isFile \}/);
 });

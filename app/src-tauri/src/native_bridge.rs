@@ -189,6 +189,8 @@ pub fn status_payload(
             "tailcatConnMs": status.and_then(|s| s.tailcat_conn_ms),
             // 换网中：抽屉与顶栏据此写「切换中」，不再显示上一张网的旧读数。
             "switching": status.map(|s| s.switching).unwrap_or(false),
+            // 插件集合版本：手机端比对上一次见到的值，换代了就清插件缓存。
+            "pluginRev": status.map(|s| s.plugin_rev.clone()).unwrap_or_default(),
             "beat": status.map(|s| s.beat.clone()).unwrap_or_default(),
         }));
     }
@@ -253,6 +255,8 @@ pub fn relay_target(
         "tls": tls,
         "hostHeader": host_header,
         "token": token,
+        // 插件缓存按机器分桶：同一台电脑三条线路的 Host 各不相同，只有 server.id 不变。
+        "machine": server.id.as_str(),
         "localPort": crate::relay_port(),
     })
 }

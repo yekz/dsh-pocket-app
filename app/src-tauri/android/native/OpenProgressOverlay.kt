@@ -55,6 +55,9 @@ class OpenProgressOverlay(private val activity: Activity) : FrameLayout(activity
 
   private class Row(val stage: String, val label: TextView, val elapsed: TextView, val dot: TextView) {
     var at: Long = 0L
+
+    /** 这一步的原始文案。实时尾巴（已传多少字节）只追加在它后面，不动原文。 */
+    var base: String = ""
   }
 
   init {
@@ -129,6 +132,7 @@ class OpenProgressOverlay(private val activity: Activity) : FrameLayout(activity
     val last = rows.lastOrNull()
     when {
       last != null && last.stage == stage -> {
+        last.base = text
         last.label.text = text
       }
       else -> {
@@ -148,6 +152,18 @@ class OpenProgressOverlay(private val activity: Activity) : FrameLayout(activity
     if (stage == STAGE_DONE || stage == STAGE_FAIL) {
       main.postDelayed({ finish() }, if (stage == STAGE_FAIL) FAIL_GRACE_MS else 160L)
     }
+  }
+
+  /**
+   * 给最后一行挂一条实时尾巴（比如「3 次请求 · 0.4 MB」）。
+   *
+   * 用户要分辨的是「这几秒在下载」还是「这几秒在解析」：字节在涨就是下载，字节不动就是
+   * 页面自己在算。这只能边等边看，事后报一个总数反而让人怀疑是不是漏计。
+   */
+  fun tail(suffix: String) {
+    if (startedAt <= 0L) return
+    val row = rows.lastOrNull() ?: return
+    row.label.text = if (suffix.isEmpty()) row.base else "${row.base} · $suffix"
   }
 
   /** 收掉遮罩。幂等：重复调用只做一次淡出。 */
@@ -188,7 +204,10 @@ class OpenProgressOverlay(private val activity: Activity) : FrameLayout(activity
     line.addView(line1, LinearLayout.LayoutParams(0, ViewGroup.LayoutParams.WRAP_CONTENT, 1f))
     line.addView(elapsed, LinearLayout.LayoutParams(ViewGroup.LayoutParams.WRAP_CONTENT, ViewGroup.LayoutParams.WRAP_CONTENT))
     steps.addView(line, LinearLayout.LayoutParams(ViewGroup.LayoutParams.MATCH_PARENT, ViewGroup.LayoutParams.WRAP_CONTENT))
-    return Row(stage, line1, elapsed, dot).also { it.at = now }
+    return Row(stage, line1, elapsed, dot).also {
+      it.at = now
+      it.base = label
+    }
   }
 
   /** 当前行显示「已经等了多久」，底部显示总耗时。 */

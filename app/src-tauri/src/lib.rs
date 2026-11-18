@@ -42,6 +42,11 @@ pub const PROBE_TIMEOUT_CONN_MS: u64 = 800;
 /// 十几秒。那段时间里「切换中」就一直挂着，用户看到的是「拔了网半分钟没反应」。
 /// 这里自己给解析设上限，超了就当这条线不通并写清原因。
 pub const PROBE_TIMEOUT_DNS_MS: u64 = 1_200;
+
+/// 电脑端在 `?pocket-check=1` 响应上带回来的插件集合版本头。
+///
+/// 与 `lib/plugin-rev.mjs` 的 `PLUGIN_REV_HEADER` 是同一份契约，改名要两边一起改。
+pub const PLUGIN_REV_HEADER: &str = "x-dsh-pocket-plugin-rev";
 /// 一次「打开」从点击到发出导航的总预算。改前最坏是「探内网 3s + 验本线密码 3s +
 /// 验另一条线 3s」的串行 9 秒，用户只看到转圈。并发之后正常情况 ≤3s，
 /// 这里再兜一条总时限：超过它就不再为了「换条线试试」继续追加等待。
@@ -148,6 +153,9 @@ pub struct LineStatus {
     /// Tailcat 转发在回环上的入口（`http://127.0.0.1:<port>`）。空串＝隧道没起。
     /// 会话层与页面入口据此把 tailcat 当一条可拉的线路，地址由 Kotlin 上报的端口生成。
     pub tailcat_base: String,
+    /// 电脑端插件集合的版本哈希。手机端拿它判「插件包换代了没有」：变了就清插件缓存。
+    /// 空串＝老版本插件不报，此时不动缓存（宁可用旧，也不要每次清空重下）。
+    pub plugin_rev: String,
     /// 心跳窗口：最近 BEAT_WINDOW 次探测，一格一次。抽屉画最近 16 格，
     /// 诊断面板按时间窗画 5 分钟折线。空表示还没探过。
     pub beat: Vec<BeatSample>,
@@ -364,6 +372,10 @@ impl LineStatus {
         st.tailcat_ok = tail.ok;
         st.tailcat_ms = tail.ms;
         st.tailcat_note = tail.note;
+        st.plugin_rev = [lan.plugin_rev.clone(), relay.plugin_rev.clone(), tail.plugin_rev.clone()]
+            .into_iter()
+            .find(|rev| !rev.is_empty())
+            .unwrap_or_default();
         st.lan_conn_ms = lan.conn_ms;
         st.wan_conn_ms = relay.conn_ms;
         st.tailcat_conn_ms = tail.conn_ms;
@@ -1092,7 +1104,7 @@ pub(crate) fn is_loopback_base(base: &str) -> bool {
 }
 
 /// 探一个入口：返回 (是否通, 耗时 ms, HTTP 状态码, 不通的原因)。
-pub fn probe_detail(base: &str) -> (bool, u64, u16, String) {
+pub fn probe_detail(base: &str) -> (bool, u64, u16, String, String) {
     probe_detail_with(base, probe_timeout_for(base))
 }
 
@@ -1103,14 +1115,18 @@ pub fn probe_detail(base: &str) -> (bool, u64, u16, String) {
 ///
 /// 两段计时分开记：DNS 有上界（见 [`resolve_bounded`]），连接与首字节由 agent 的
 /// 超时各自管住，所以最坏耗时是 `DNS 上界 + 请求超时`，不再是无上限。
-pub fn probe_detail_with(base: &str, timeout_ms: u64) -> (bool, u64, u16, String) {
+/// 探测结果：通没通、耗时、状态码、原因、以及电脑端插件集合的版本哈希。
+///
+/// 最后一个值是 `x-dsh-pocket-plugin-rev`：代理在 `?pocket-check=1` 上顺手带回。
+/// 手机端拿它判「插件包换代了没有」——换代才清缓存，本地重新打包不算换代。
+pub fn probe_detail_with(base: &str, timeout_ms: u64) -> (bool, u64, u16, String, String) {
     let started = std::time::Instant::now();
     // 先自己解一次域名：解不出来立刻判不通，别把几十秒交给系统解析器。
     if let Some((host, port)) = host_port_of(base) {
         let literal = host.parse::<std::net::IpAddr>().is_ok();
         if !literal && !host.eq_ignore_ascii_case("localhost") && resolve_bounded(&host, port, PROBE_TIMEOUT_DNS_MS).is_none() {
             let ms = started.elapsed().as_millis() as u64;
-            return (false, ms, 0, "域名解析超时".to_string());
+            return (false, ms, 0, "域名解析超时".to_string(), String::new());
         }
     }
     // `?pocket-check=1` 是代理专门留的廉价探针：不转发上游、不返回首页大 HTML。
@@ -1127,16 +1143,18 @@ pub fn probe_detail_with(base: &str, timeout_ms: u64) -> (bool, u64, u16, String
         Ok(r) => {
             let code = r.status();
             let ok = code < 500;
+            let rev = r.header(PLUGIN_REV_HEADER).unwrap_or("").to_string();
             let note = if ok { String::new() } else { bad_status_note(code, r) };
-            (ok, ms, code, note)
+            (ok, ms, code, note, rev)
         }
         // 3xx/4xx 会被 ureq 当成 Err(Status)；能拿到状态码说明线路是通的
         Err(ureq::Error::Status(code, resp)) => {
             let ok = code < 500;
+            let rev = resp.header(PLUGIN_REV_HEADER).unwrap_or("").to_string();
             let note = if ok { String::new() } else { bad_status_note(code, resp) };
-            (ok, ms, code, note)
+            (ok, ms, code, note, rev)
         }
-        Err(e) => (false, ms, 0, why_failed(&e, timeout_ms)),
+        Err(e) => (false, ms, 0, why_failed(&e, timeout_ms), String::new()),
     }
 }
 
@@ -1164,7 +1182,7 @@ fn pin_valid(base: &str, pin: &str) -> Option<bool> {
 }
 
 pub fn probe(base: &str) -> (bool, u64, u16) {
-    let (ok, ms, code, _) = probe_detail(base);
+    let (ok, ms, code, _, _) = probe_detail(base);
     (ok, ms, code)
 }
 
@@ -9995,6 +10013,7 @@ mod tests {
             lan_conn_ms: None, wan_conn_ms: None,
             tailcat_ok: false, tailcat_ms: 0, tailcat_note: String::new(),
             tailcat_conn_ms: None, tailcat_base: String::new(),
+            plugin_rev: String::new(),
             beat: vec![sample_at(1, Some(7))],
             switching: false,
         };
