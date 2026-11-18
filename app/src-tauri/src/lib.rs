@@ -1513,6 +1513,11 @@ const SESSIONS_STREAM_RETRY_SECS: u64 = 3;
 /// AG-UI 转发读超时（秒）。lib/agui.mjs 一轮最长 120s，这里留足余量；
 /// SSE 是流式响应，不能设整体 timeout，只设单次读超时。
 const AGUI_READ_TIMEOUT_SECS: u64 = 130;
+/// Channel 每次 send 的载荷上限。Tauri 2 对 >=1024 字节的 InvokeResponseBody::Raw
+/// 走 fetch 通道（plugin:__TAURI_CHANNEL__|fetch），Android WebView 本地页上该通道
+/// 取不到数据，块会静默丢失（真机实测：后端读完 12670 字节，前端只拿到 195 字节）。
+/// 切成 <1024 强制走 eval 直注通道，该通道已在真机验证可用。
+const MAX_CHANNEL_CHUNK: usize = 512;
 /// 插件没有推流端点（404）时的退避（秒）：这类机器由 30 秒兜底轮询覆盖，
 /// 订阅线程按这个间隔慢重试，升级插件后一个周期内就能接上，绝不空转猛连。
 const SESSIONS_STREAM_OLD_PLUGIN_RETRY_SECS: u64 = 60;
@@ -4902,6 +4907,7 @@ fn pocket_fetch_stream(
     if candidates.is_empty() {
         return Err("这台电脑当前没有可用线路".into());
     }
+    crate::native_log::log(format!("[agui桥] 进入 path={path} id={id} 候选线路={}", candidates.len()));
 
     let agent = ureq::AgentBuilder::new()
         .timeout_connect(Duration::from_secs(SESSIONS_STREAM_CONNECT_SECS))
@@ -4928,19 +4934,28 @@ fn pocket_fetch_stream(
             }
         };
         // 读到第一块就认为这条线可用，之后把整条流推完。
+        let http_status = res.status();
         let mut reader = res.into_reader();
         let mut buf = [0u8; 4096];
         let mut got_any = false;
+        let mut total = 0usize;
         loop {
             match reader.read(&mut buf) {
                 Ok(0) => break,
                 Ok(n) => {
                     got_any = true;
-                    if on_chunk
-                        .send(tauri::ipc::InvokeResponseBody::Raw(buf[..n].to_vec()))
-                        .is_err()
-                    {
-                        return Ok(()); // 前端已断开（比如取消发送），停止推送。
+                    total += n;
+                    // 强制切成 <1024 的小块走 eval 直注通道：>=1024 的块走 fetch 通道，
+                    // 在 Android WebView 本地页会整块丢失（真机实测丢 12475/12670 字节）。
+                    // 前端按字节拼回流，碎片落在 SSE 行中间也不影响解析，只要顺序不变。
+                    for piece in buf[..n].chunks(MAX_CHANNEL_CHUNK) {
+                        if on_chunk
+                            .send(tauri::ipc::InvokeResponseBody::Raw(piece.to_vec()))
+                            .is_err()
+                        {
+                            crate::native_log::log(format!("[agui桥] {channel} 前端已断开，停止推送（累计 {total} 字节）"));
+                            return Ok(()); // 前端已断开（比如取消发送），停止推送。
+                        }
                     }
                 }
                 Err(e) if matches!(e.kind(), std::io::ErrorKind::TimedOut | std::io::ErrorKind::WouldBlock) => continue,
@@ -4952,6 +4967,9 @@ fn pocket_fetch_stream(
                 }
             }
         }
+        crate::native_log::log(format!(
+            "[agui桥] {channel} 读完 HTTP {http_status}，累计 {total} 字节，got_any={got_any}"
+        ));
         return Ok(());
     }
     Err(format!("AG-UI 转发失败：{last_err}"))

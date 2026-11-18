@@ -7,7 +7,7 @@ import assert from 'node:assert/strict';
 
 import { createAguiRunExecutor } from '../lib/agui.mjs';
 
-function fakeCtx({ sessionId = 'session-1', withResume = true } = {}) {
+function fakeCtx({ sessionId = 'session-1', withResume = true, activeAgent = null } = {}) {
   const calls = { followup: [], steer: [], listeners: {}, offCount: 0, resumeArgs: [], disposeCount: 0 };
   const agent = {
     followup: async (m) => calls.followup.push(m),
@@ -36,7 +36,9 @@ function fakeCtx({ sessionId = 'session-1', withResume = true } = {}) {
       lock.owned = true;
       return handle;
     },
-    get: () => null,
+    // 热会话：agents.get 返回 registry 里已存在的活跃 agent（宿主 resolveAgent 复用它，
+    // 不抢写锁）。冷会话返回 null，走 resume 加载持久化会话。
+    get: (id) => (id === sessionId ? activeAgent : null),
   };
   const ctx = {
     listeners: calls.listeners,
@@ -46,7 +48,7 @@ function fakeCtx({ sessionId = 'session-1', withResume = true } = {}) {
       return () => { calls.offCount += 1; };
     },
   };
-  return { ctx, calls, sessionId, handle };
+  return { ctx, calls, sessionId, handle, agent };
 }
 
 function fire(ctx, agentId, frame) {
@@ -145,4 +147,68 @@ test('每轮 run 结束都 dispose handle 释放 write 锁，同会话才能连�
   fire(ctx, sessionId, { type: 'end' });
   await done2;
   assert.equal(calls.disposeCount, 2, '第二轮结束也要 dispose');
+});
+
+test('followup 的消息是完整 UserMessage：带 id 与 role，否则写入日志校验失败（seq 502 根因）', async () => {
+  const { ctx, calls, sessionId } = fakeCtx();
+  const executor = createAguiRunExecutor(ctx);
+  const done = executor(
+    { threadId: sessionId, runId: 'shape-1', text: '带身份的消息', messages: [] },
+    () => {},
+  );
+  await tick();
+  assert.equal(calls.followup.length, 1);
+  const msg = calls.followup[0];
+  // 宿主 dsh-session/src/index.ts:344-348 校验 user/message 必须有非空 id、role='user'、source.kind。
+  // followup 原样透传（agent.ts:180），裸对象 {content,source} 会写出缺 id 的脏事件，
+  // 下次 resume 报 "session event at seq N lacks an identified message"。
+  assert.equal(typeof msg.id, 'string', '消息必须有 id 字符串');
+  assert.ok(msg.id.length > 0, '消息 id 不能为空');
+  assert.equal(msg.role, 'user', '消息必须有 role=user');
+  assert.equal(msg.source?.kind, 'user', '消息 source.kind 必须是 user');
+  // 收尾
+  for (const cb of ctx.listeners['agent/assistant-stream'] ?? []) {
+    cb({ agent: { id: sessionId }, frame: { type: 'start' } });
+    cb({ agent: { id: sessionId }, frame: { type: 'end' } });
+  }
+  await done;
+});
+
+test('热会话复用 agents.get 的活跃 agent，不 resume 抢写锁（线上 already-owned 根因）', async () => {
+  // 宿主 session.prompt 用 resolveAgent：先 agents.get 复用活跃 agent，拿不到才 resume。
+  // 无条件 resume 会对已有 agent 的会话撞 "already owned by an active write handle"。
+  const activeAgent = {
+    followup: async (m) => callsHot.followup.push(m),
+    steer: async (m) => callsHot.steer.push(m),
+  };
+  const callsHot = { followup: [], resumeArgs: [], disposeCount: 0 };
+  const agents = {
+    get: (id) => (id === 'session-hot' ? activeAgent : null),
+    resume: async (opts) => {
+      callsHot.resumeArgs.push(opts);
+      throw new Error('不应走到 resume：热会话应复用 agents.get 的活跃 agent');
+    },
+  };
+  const listeners = {};
+  const ctx = {
+    get: (name) => (name === 'agents' ? agents : null),
+    on: (name, cb) => { (listeners[name] ??= []).push(cb); return () => {}; },
+  };
+  const executor = createAguiRunExecutor(ctx);
+  const done = executor(
+    { threadId: 'session-hot', runId: 'hot-1', text: '热会话发消息', messages: [] },
+    () => {},
+  );
+  await tick();
+  assert.equal(callsHot.resumeArgs.length, 0, '热会话不应调用 resume（避免抢写锁）');
+  assert.equal(callsHot.followup.length, 1, '应直接对活跃 agent followup');
+  assert.equal(callsHot.followup[0].content[0].text, '热会话发消息');
+  assert.ok(callsHot.followup[0].id, '热会话消息同样要带 id（完整 UserMessage）');
+  assert.equal(callsHot.followup[0].role, 'user');
+  // 收尾：投递本会话的流让 run 结束。
+  for (const cb of listeners['agent/assistant-stream'] ?? []) {
+    cb({ agent: { id: 'session-hot' }, frame: { type: 'start' } });
+    cb({ agent: { id: 'session-hot' }, frame: { type: 'end' } });
+  }
+  await done;
 });

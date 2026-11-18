@@ -8,6 +8,7 @@ import { CopilotKit, CopilotChat, useInterrupt, HttpAgent } from '@copilotkit/re
 import '@copilotkit/react-core/v2/styles.css';
 import { createIpcFetch } from './ipc-fetch.js';
 import { parseMessagesSnapshot } from './history.js';
+import { createHistoryAgent } from './history-agent.js';
 import {
   AGENT_ID,
   aguiAgentUrl,
@@ -55,43 +56,54 @@ function ChatInner() {
  * 返回卸载函数，供切回网页模式时清理 React root。
  */
 export function mountChat(mountEl, { serverId, sessionId }) {
+  try { window.PocketUI?.logWrite?.('info', `mountChat 进入 el=${!!mountEl} server=${serverId} session=${sessionId}`); } catch { /* 忽略 */ }
   if (!mountEl) return () => {};
   const invoke = window.__TAURI__?.core?.invoke;
   const Channel = window.__TAURI__?.core?.Channel;
+  // release WebView 吞 console，把 ipc-fetch 的分级日志经 PocketUI 桥写到
+  // Rust native_log（App 内「诊断日志」页可见）。没有桥时 createIpcFetch
+  // 自动降级到 console.info/warn/error，开发环境照样看得到。
+  const logToNative = (level, message) => {
+    try { window.PocketUI?.logWrite?.(level, String(message)); } catch { /* 没有原生桥时忽略 */ }
+  };
   const ipcFetch = createIpcFetch({
     invoke,
     Channel,
     machineId: serverId,
     sessionId,
+    log: logToNative,
   });
 
-  const agent = new HttpAgent({
-    url: aguiAgentUrl(),
-    fetch: ipcFetch,
-  });
-
-  // 历史回放：挂载时先发一次 historyOnly 请求，把 DSH 已提交的消息灌进 agent。
-  // 服务端回 MESSAGES_SNAPSHOT（不发消息、不占写锁），前端解析后用 setMessages 注入。
-  // 失败/空历史静默忽略——不挡聊天页渲染。
   const threadId = threadIdOf(serverId, sessionId);
-  (async () => {
-    try {
-      const res = await ipcFetch(aguiAgentUrl(), {
-        method: 'POST',
-        headers: { 'content-type': 'application/json' },
-        body: JSON.stringify({
-          threadId,
-          runId: `history-${threadId}`,
-          sessionId,
-          historyOnly: true,
-          messages: [],
-        }),
-      });
-      const messages = parseMessagesSnapshot(await res.text());
-      if (messages.length) agent.setMessages(messages);
-    } catch { /* 历史加载失败不影响发消息 */ }
-  })();
 
+  // 历史回放：CopilotKit core 首次 connectAgent 会无条件 setMessages([]) 清空
+  // （core/dist/index.mjs 约 4430 行，isFreshRestore 分支）。挂载前的 fire-and-forget
+  // 注入必被覆盖，这正是「历史不渲染」的真凶。改用 createHistoryAgent：覆盖
+  // connectAgent，在 super 返回后（清空已发生）再 setMessages(历史)，确保最后一次
+  // 写入是历史。服务端 historyOnly 回 MESSAGES_SNAPSHOT，不发消息、不占写锁。
+  const loadHistory = async () => {
+    const res = await ipcFetch(aguiAgentUrl(), {
+      method: 'POST',
+      headers: { 'content-type': 'application/json' },
+      body: JSON.stringify({
+        threadId,
+        runId: `history-${threadId}`,
+        sessionId,
+        historyOnly: true,
+        messages: [],
+      }),
+    });
+    return parseMessagesSnapshot(await res.text());
+  };
+
+  const agent = createHistoryAgent({
+    AgentClass: HttpAgent,
+    url: aguiAgentUrl(),
+    fetchImpl: ipcFetch,
+    loadHistory,
+  });
+
+  try { window.PocketUI?.logWrite?.('info', `mountChat 构造 agent 完成，准备 root.render thread=${threadId}`); } catch { /* 忽略 */ }
   const root = createRoot(mountEl);
   root.render(
     <CopilotKit

@@ -43,3 +43,36 @@ test('搜索框加在正文之上，正文顶距要把搜索框高度算进去',
     '正文顶距 = 状态栏 + 顶栏 + 搜索框，否则搜索框会压住第一行日志',
   );
 });
+
+// 日志分级：Rust 每行写 [INFO]/[WARN]/[ERROR]，日志页据此筛选与分色。
+// 等级名必须与 Rust native_log.rs 的 Level::tag()、ipc-fetch.js 的 emit 同值。
+
+test('日志页按 [LEVEL] 分级筛选，可切换全部/info/warn/error', () => {
+  const log = read('app/src-tauri/android/native/LogView.kt');
+  assert.ok(/LEVEL_TAGS/.test(log), '要有一份等级标签清单');
+  assert.ok(/"INFO"\s*,\s*"WARN"\s*,\s*"ERROR"/.test(log)
+    || /listOf\([^)]*"INFO"[^)]*"WARN"[^)]*"ERROR"/.test(log),
+    '等级清单要认识 Rust 写出的 INFO/WARN/ERROR 三种标签');
+  assert.ok(/levelFilter/.test(log), '要有当前等级筛选状态');
+  assert.ok(/setLevelFilter|levelFilter\s*=/.test(log), '要能切换等级筛选');
+});
+
+test('分级日志按等级上色：warn 琥珀、error 红、info 中性', () => {
+  const log = read('app/src-tauri/android/native/LogView.kt');
+  assert.ok(/SpannableString|ForegroundColorSpan/.test(log), '用 Spannable 给等级标签上色');
+  assert.ok(/p\.off|p\.clayDeep/.test(log), 'error/warn 用主题里已有的暖色/错误色');
+  assert.ok(/"WARN"\s*to\s*"clayDeep"/.test(log), 'WARN 映射到 clayDeep 琥珀色');
+  assert.ok(/"ERROR"\s*to\s*"off"/.test(log), 'ERROR 映射到 off 错误红');
+  assert.ok(/colorForTag/.test(log), '按等级取色的映射函数要在渲染时被调用');
+});
+
+test('ipc-fetch 与 Rust native_log 的等级名一致（info/warn/error）', () => {
+  const js = read('app/src/ipc-fetch.js');
+  const rs = read('app/src-tauri/src/native_log.rs');
+  for (const level of ['info', 'warn', 'error']) {
+    assert.ok(js.includes(`'${level}'`), `ipc-fetch 要用 '${level}' 等级`);
+  }
+  assert.ok(/"warn" \| "warning"/.test(rs), 'Rust 解析要认 warn/warning');
+  assert.ok(/"error" \| "err"/.test(rs), 'Rust 解析要认 error/err');
+  assert.ok(/Level::Info => "INFO"/.test(rs), 'Rust info 标签是 INFO');
+});
