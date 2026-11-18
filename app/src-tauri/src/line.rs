@@ -89,6 +89,8 @@ pub struct LineProbe {
     /// 纯链路延时：只量 TCP 握手，不含 TLS、不含 HTTP。
     /// 量不到是 `None`（回环地址不量，回环是 0 ms 没有信息量），界面写「—」不写 0。
     pub conn_ms: Option<u64>,
+    /// 电脑端插件集合的版本哈希（代理在 `?pocket-check=1` 上带回）。老版本插件给空串。
+    pub plugin_rev: String,
 }
 
 /// Tailcat 直连隧道的当前状态。客户端在 Kotlin 侧（那是 Kotlin 库），
@@ -149,6 +151,7 @@ pub trait LineAdapter: Send + Sync {
                 ms: 0,
                 note,
                 conn_ms: None,
+                plugin_rev: String::new(),
             };
         }
         self.probe(ctx)
@@ -297,7 +300,7 @@ fn http_probe(entry: &str) -> LineProbe {
 
 /// 同上，但可以指定探测超时。`None` 表示按入口地址自动选（内网 800ms / 公网 1500ms）。
 fn http_probe_with(entry: &str, timeout_ms: Option<u64>) -> LineProbe {
-    let (ok, ms, _code, note) = match timeout_ms {
+    let (ok, ms, _code, note, plugin_rev) = match timeout_ms {
         Some(timeout) => probe_detail_with(entry, timeout),
         None => probe_detail(entry),
     };
@@ -311,6 +314,7 @@ fn http_probe_with(entry: &str, timeout_ms: Option<u64>) -> LineProbe {
         ms,
         note,
         conn_ms,
+        plugin_rev,
     }
 }
 
@@ -327,6 +331,7 @@ pub fn to_line_probe(ok: bool, ms: u64, note: &str, conn_ms: Option<u64>) -> Lin
         ms,
         note: note.to_string(),
         conn_ms,
+        plugin_rev: String::new(),
     }
 }
 

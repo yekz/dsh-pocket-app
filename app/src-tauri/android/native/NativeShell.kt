@@ -37,6 +37,8 @@ class NativeShell(
   init {
     // 私钥要落 SharedPreferences，先把 context 交给 TailcatBridge。
     TailcatBridge.init(activity)
+    // 插件缓存要落到 app 的 cacheDir，同样先拿到 context。
+    PluginCache.init(activity)
     // 网络变化要常驻监听：只在抽屉挂载时注册的话，用户停在会话页里拔 Wi-Fi
     // 就没人告诉 Rust，退避最长会等 320 秒，表现是「半天没反应」。
     registerNetworkWatch()
@@ -84,6 +86,9 @@ class NativeShell(
    * 打开会话时的进度层，层级最高：导航期间页面不在，只有它能显示「现在在等什么」。
    */
   private var openProgress: OpenProgressOverlay? = null
+
+  /** 导航期间的流量刷新器。收尾或失败都要停，否则遮罩撤了还在跑。 */
+  private var trafficTick: Runnable? = null
   private var notifyOpen = false
   private var webView: WebView? = null
 
@@ -507,11 +512,30 @@ class NativeShell(
 
   private fun applyStatuses(parsed: List<LineStatus>) {
     statuses = parsed
+    syncPluginRevs(parsed)
     renderTopBar()
     drawer?.refreshLines()
     val panel = heartbeat
     if (panel != null && panel.isShowing) {
       parsed.firstOrNull { it.id == heartbeatId }?.let(panel::refresh)
+    }
+  }
+
+  /**
+   * 电脑端报上来的插件集合版本变了，就清掉那台机器的插件缓存。
+   *
+   * 只认「上一次见过且非空」的比较：第一次见到只做记录，不当成换代——否则每次冷启动
+   * 都会把缓存清一遍，等于没有缓存。空串表示老版本插件不报，不动缓存。
+   */
+  private fun syncPluginRevs(parsed: List<LineStatus>) {
+    val prefs = activity.getSharedPreferences("dshpocket_cache_rev", android.content.Context.MODE_PRIVATE)
+    for (st in parsed) {
+      if (st.pluginRev.isEmpty()) continue
+      if (st.id.isEmpty()) continue
+      val last = prefs.getString(st.id, null)
+      // 换代就静默清掉：这是后台自愈，不打断正在看的页面，也没有需要用户决定的事。
+      if (last != null && last != st.pluginRev) PluginCache.clear(st.id)
+      if (last != st.pluginRev) prefs.edit().putString(st.id, st.pluginRev).apply()
     }
   }
 
@@ -889,6 +913,35 @@ class NativeShell(
   }
 
   /** 电脑名。快照优先（用户改过名就是最新的），地址簿兜底（会话快照还没回来时）。 */
+  /**
+   * 导航期间每 0.5 秒把「已传多少」贴到最后一行。
+   *
+   * 这一步最容易被误读：缓存命中时页面根本不发请求，等待全在 JS 解析与插件激活上；
+   * 只有肉眼看到字节在涨，才能确认是在下载。
+   */
+  private fun startTrafficTick(overlay: OpenProgressOverlay) {
+    stopTrafficTick()
+    val tick = object : Runnable {
+      override fun run() {
+        overlay.tail(LineRelay.trafficText())
+        mainHandler.postDelayed(this, 500L)
+      }
+    }
+    trafficTick = tick
+    mainHandler.postDelayed(tick, 500L)
+  }
+
+  private fun stopTrafficTick() {
+    trafficTick?.let { mainHandler.removeCallbacks(it) }
+    trafficTick = null
+  }
+
+  /** 本次打开的流量结论：0 次请求说明这一页压根没经过中继，别谎报「命中缓存」。 */
+  private fun trafficSummary(): String {
+    if (LineRelay.trafficRequests() == 0) return "本页没有经过中继的请求"
+    return "经中继 " + LineRelay.trafficText() + " · " + PluginCache.summary()
+  }
+
   private fun nameOfServer(serverId: String): String {
     snapshot.servers.firstOrNull { it.id == serverId }?.name?.takeIf { it.isNotEmpty() }?.let { return it }
     return bootstrap.servers.firstOrNull { it.id == serverId }?.name ?: ""
@@ -1015,7 +1068,9 @@ class NativeShell(
     if (serverId.isEmpty() || sessionId.isEmpty()) return
     // 先在本地把名字凑出来铺一层进度：跨机器要导航，页面换掉以后这份标题就再也取不到了。
     // 拿不到名字就留空，进度层自己写「另一台电脑」——猜一个名字比空着更糟。
-    openProgress?.begin(nameOfServer(serverId), titleOfSession(serverId, sessionId))
+    PluginCache.resetStats()
+  LineRelay.resetTraffic()
+  openProgress?.begin(nameOfServer(serverId), titleOfSession(serverId, sessionId))
     val body = JSONObject()
       .put("serverId", serverId)
       .put("sessionId", sessionId)
@@ -1052,6 +1107,8 @@ class NativeShell(
   fun newSession(serverId: String, workspaceId: String) {
     if (serverId.isEmpty() || workspaceId.isEmpty()) return
     // 新建和切会话走同一条连接链路（探测、验密码、导航），等待也一样长，所以同一层进度。
+    PluginCache.resetStats()
+    LineRelay.resetTraffic()
     openProgress?.begin(nameOfServer(serverId), "新建会话")
     val body = JSONObject()
       .put("serverId", serverId)
@@ -2105,10 +2162,20 @@ class NativeShell(
       overlay.fail(text.ifEmpty { "打不开这条会话" })
       return
     }
+    if (stage == STAGE_NAVIGATE) startTrafficTick(overlay)
+    // 「页面已加载」这一步把本次流量摊开：字节在涨才是重下，字节不动就是页面自己在算。
+    if (stage == "boot") {
+      stopTrafficTick()
+      overlay.stage(stage, text.ifEmpty { stage } + "（" + trafficSummary() + "）")
+      return
+    }
+    if (stage == "done" || stage == "fail") stopTrafficTick()
     overlay.stage(stage, text.ifEmpty { stage })
   }
 
   private companion object {
+    const val STAGE_NAVIGATE = "navigate"
+
     const val ANIM_MS = 180L
     /** 覆盖式抽屉的遮罩：横屏抽屉压在正文上时用它压暗其余正文，40% 黑足够看清又不挡读。 */
     val SCRIM_COLOR = Color.parseColor("#66000000")

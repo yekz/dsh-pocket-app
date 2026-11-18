@@ -167,16 +167,25 @@ class DrawerView(private val activity: Activity, private val shell: NativeShell)
     foot.orientation = LinearLayout.HORIZONTAL
     foot.gravity = Gravity.CENTER_VERTICAL
     foot.setPadding(dp(14f), 0, dp(14f), 0)
-    version = Theme.text(activity, 10.5f, p.muted, Theme.Face.MONO).apply { text = "" }
+    version = Theme.text(activity, 10.5f, p.muted, Theme.Face.MONO).apply {
+      text = ""
+      // 版本号兼作抽屉里的反馈面：shell.flash 弹在底部、被抽屉盖住，用户点了什么都看不到。
+      // 这一行常驻可见，临时改写它 2.6 秒再说回版本号，反馈才落得下眼。
+      setOnClickListener { checkUpdate() }
+    }
     foot.addView(version, LinearLayout.LayoutParams(0, ViewGroup.LayoutParams.WRAP_CONTENT, 1f))
     // 刷新按钮自己带反馈：点一下图标转起来并变主题色，等会话回来再停。
     // 不靠底部 toast 之外的任何控件——抽屉里没有可以变「忙」的状态位，
     // 用户点完看不到变化就会连点，一连点就是几次逐台 HTTP 重拉。
+    //
+    // 它同时清插件缓存：缓存是「强制缓存」（不看 rev），所以「刷新」就是这里唯一能拿到新
+    // 插件版本的动作。两件事一起做才说得通——刷了会话却还给旧 bundle，用户会以为刷新没用。
     refreshGlyph = Glyphs.Refresh(activity, p.muted, 19f)
     val refresh = refreshGlyph!!
     foot.addView(
-      FootButton(activity, refresh, "刷新会话") {
+      FootButton(activity, refresh, "刷新会话并清插件缓存") {
         spinRefresh()
+        hint(PluginCache.clear() + "，下次打开重下")
         shell.refreshSessions { stopRefresh() }
       },
       LinearLayout.LayoutParams(dp(HIT_DP), dp(HIT_DP)),
@@ -240,7 +249,7 @@ class DrawerView(private val activity: Activity, private val shell: NativeShell)
     slots.clear()
 
     val p = Theme.palette(context)
-    version?.text = shell.bootstrap.version.takeIf { it.isNotEmpty() }?.let { "v$it" } ?: ""
+    if (version?.text?.startsWith("v") != false) paintVersion()
 
     if (snapshot.servers.isEmpty()) {
       // 会话快照还没回来（Rust 正在逐台拉），但地址簿里已经有机器了。
@@ -1279,6 +1288,38 @@ class DrawerView(private val activity: Activity, private val shell: NativeShell)
         setPadding(0, dp(3f), 0, 0)
       })
     }
+
+  /**
+   * 临时把版本号位置写成一句话，2.6 秒后说回版本号。
+   *
+   * 抽屉盖住了 shell.flash 的底部提示条，所以抽屉自己的动作必须在这里给反馈，
+   * 否则用户只会觉得「点了没反应」而连点。
+   */
+  fun hint(text: String) {
+    val view = version ?: return
+    view.removeCallbacks(restoreVersion)
+    view.text = text
+    view.postDelayed(restoreVersion, 2600L)
+  }
+
+  private val restoreVersion = Runnable { paintVersion() }
+
+  private fun paintVersion() {
+    version?.text = shell.bootstrap.version.takeIf { it.isNotEmpty() }?.let { "v$it" } ?: ""
+  }
+
+  /** 点版本号＝检查更新。有新版直接弹更新框，没有就把结论写在这一行。 */
+  private fun checkUpdate() {
+    hint("检查中…")
+    shell.checkUpdate { info ->
+      if (info == null) {
+        hint("已是最新")
+      } else {
+        paintVersion()
+        UpdateDialog(activity!!, shell, info).show()
+      }
+    }
+  }
 
   private fun note(message: String, p: Theme.Palette): TextView =
     Theme.text(context, 12.5f, p.faint).apply {

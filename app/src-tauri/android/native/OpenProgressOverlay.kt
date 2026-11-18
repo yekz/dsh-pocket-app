@@ -30,7 +30,9 @@ class OpenProgressOverlay(private val activity: Activity) : FrameLayout(activity
   private val card = LinearLayout(activity)
   private val head = Theme.text(activity, 11f, p.muted, Theme.Face.MONO)
   private val title = Theme.text(activity, 17f, p.ink, Theme.Face.SERIF_BOLD)
-  private val current = Theme.text(activity, 13.5f, p.ink2)
+  // 这一行写「打开的是哪个会话」，一辈子只写一次。别拿它显进度：进度在步骤行里，
+  // 两处写同一句话，用户会以为是两条不同的信息。
+  private val subtitle = Theme.text(activity, 13.5f, p.ink2)
   private val steps = LinearLayout(activity)
   private val foot = Theme.text(activity, 11f, p.faint, Theme.Face.MONO)
 
@@ -53,6 +55,9 @@ class OpenProgressOverlay(private val activity: Activity) : FrameLayout(activity
 
   private class Row(val stage: String, val label: TextView, val elapsed: TextView, val dot: TextView) {
     var at: Long = 0L
+
+    /** 这一步的原始文案。实时尾巴（已传多少字节）只追加在它后面，不动原文。 */
+    var base: String = ""
   }
 
   init {
@@ -73,7 +78,7 @@ class OpenProgressOverlay(private val activity: Activity) : FrameLayout(activity
     head.text = "正在打开"
     card.addView(head, lp())
     card.addView(title, lp(top = 4f))
-    card.addView(current, lp(top = 10f))
+    card.addView(subtitle, lp(top = 4f))
 
     steps.orientation = LinearLayout.VERTICAL
     card.addView(steps, lp(top = 14f))
@@ -109,8 +114,8 @@ class OpenProgressOverlay(private val activity: Activity) : FrameLayout(activity
     rows.clear()
     startedAt = System.currentTimeMillis()
     title.text = if (server.isBlank()) "另一台电脑" else server
-    current.text = if (session.isBlank()) "正在准备…" else session
-    foot.text = "已用 0.0 s"
+    subtitle.text = if (session.isBlank()) "" else session
+    foot.text = "已用 0 ms"
     visibility = View.VISIBLE
     alpha = 1f
     main.post(tick)
@@ -127,6 +132,7 @@ class OpenProgressOverlay(private val activity: Activity) : FrameLayout(activity
     val last = rows.lastOrNull()
     when {
       last != null && last.stage == stage -> {
+        last.base = text
         last.label.text = text
       }
       else -> {
@@ -135,18 +141,29 @@ class OpenProgressOverlay(private val activity: Activity) : FrameLayout(activity
           it.dot.text = "✓"
           it.dot.setTextColor(p.lan)
           it.label.setTextColor(p.ink2)
-          it.elapsed.text = secs(now - it.at)
+          it.elapsed.text = millis(now - it.at)
         }
         val row = addRow(stage, text, now)
         rows.add(row)
       }
     }
-    current.text = text
     paintElapsed()
     if (stage == STAGE_OPEN) main.postDelayed({ finish() }, OPEN_GRACE_MS)
     if (stage == STAGE_DONE || stage == STAGE_FAIL) {
       main.postDelayed({ finish() }, if (stage == STAGE_FAIL) FAIL_GRACE_MS else 160L)
     }
+  }
+
+  /**
+   * 给最后一行挂一条实时尾巴（比如「3 次请求 · 0.4 MB」）。
+   *
+   * 用户要分辨的是「这几秒在下载」还是「这几秒在解析」：字节在涨就是下载，字节不动就是
+   * 页面自己在算。这只能边等边看，事后报一个总数反而让人怀疑是不是漏计。
+   */
+  fun tail(suffix: String) {
+    if (startedAt <= 0L) return
+    val row = rows.lastOrNull() ?: return
+    row.label.text = if (suffix.isEmpty()) row.base else "${row.base} · $suffix"
   }
 
   /** 收掉遮罩。幂等：重复调用只做一次淡出。 */
@@ -187,18 +204,25 @@ class OpenProgressOverlay(private val activity: Activity) : FrameLayout(activity
     line.addView(line1, LinearLayout.LayoutParams(0, ViewGroup.LayoutParams.WRAP_CONTENT, 1f))
     line.addView(elapsed, LinearLayout.LayoutParams(ViewGroup.LayoutParams.WRAP_CONTENT, ViewGroup.LayoutParams.WRAP_CONTENT))
     steps.addView(line, LinearLayout.LayoutParams(ViewGroup.LayoutParams.MATCH_PARENT, ViewGroup.LayoutParams.WRAP_CONTENT))
-    return Row(stage, line1, elapsed, dot).also { it.at = now }
+    return Row(stage, line1, elapsed, dot).also {
+      it.at = now
+      it.base = label
+    }
   }
 
   /** 当前行显示「已经等了多久」，底部显示总耗时。 */
   private fun paintElapsed() {
     if (startedAt <= 0L) return
     val now = System.currentTimeMillis()
-    rows.lastOrNull()?.elapsed?.text = secs(now - rows.last().at)
-    foot.text = "已用 ${secs(now - startedAt)}"
+    rows.lastOrNull()?.elapsed?.text = millis(now - rows.last().at)
+    foot.text = "已用 ${millis(now - startedAt)}"
   }
 
-  private fun secs(ms: Long): String = String.format(java.util.Locale.US, "%.1f s", ms / 1000.0)
+  /**
+   * 一律写毫秒。秒的小数位会把「0.4 秒」和「4 秒」写成同一量级的两个数，
+   * 而这几步真正要分辨的正是几百毫秒的差别。
+   */
+  private fun millis(ms: Long): String = "${ms} ms"
 
   private fun lp(top: Float = 0f) = LinearLayout.LayoutParams(
     ViewGroup.LayoutParams.MATCH_PARENT,

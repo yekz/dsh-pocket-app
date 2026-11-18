@@ -42,6 +42,11 @@ pub const PROBE_TIMEOUT_CONN_MS: u64 = 800;
 /// 十几秒。那段时间里「切换中」就一直挂着，用户看到的是「拔了网半分钟没反应」。
 /// 这里自己给解析设上限，超了就当这条线不通并写清原因。
 pub const PROBE_TIMEOUT_DNS_MS: u64 = 1_200;
+
+/// 电脑端在 `?pocket-check=1` 响应上带回来的插件集合版本头。
+///
+/// 与 `lib/plugin-rev.mjs` 的 `PLUGIN_REV_HEADER` 是同一份契约，改名要两边一起改。
+pub const PLUGIN_REV_HEADER: &str = "x-dsh-pocket-plugin-rev";
 /// 一次「打开」从点击到发出导航的总预算。改前最坏是「探内网 3s + 验本线密码 3s +
 /// 验另一条线 3s」的串行 9 秒，用户只看到转圈。并发之后正常情况 ≤3s，
 /// 这里再兜一条总时限：超过它就不再为了「换条线试试」继续追加等待。
@@ -148,6 +153,9 @@ pub struct LineStatus {
     /// Tailcat 转发在回环上的入口（`http://127.0.0.1:<port>`）。空串＝隧道没起。
     /// 会话层与页面入口据此把 tailcat 当一条可拉的线路，地址由 Kotlin 上报的端口生成。
     pub tailcat_base: String,
+    /// 电脑端插件集合的版本哈希。手机端拿它判「插件包换代了没有」：变了就清插件缓存。
+    /// 空串＝老版本插件不报，此时不动缓存（宁可用旧，也不要每次清空重下）。
+    pub plugin_rev: String,
     /// 心跳窗口：最近 BEAT_WINDOW 次探测，一格一次。抽屉画最近 16 格，
     /// 诊断面板按时间窗画 5 分钟折线。空表示还没探过。
     pub beat: Vec<BeatSample>,
@@ -364,6 +372,10 @@ impl LineStatus {
         st.tailcat_ok = tail.ok;
         st.tailcat_ms = tail.ms;
         st.tailcat_note = tail.note;
+        st.plugin_rev = [lan.plugin_rev.clone(), relay.plugin_rev.clone(), tail.plugin_rev.clone()]
+            .into_iter()
+            .find(|rev| !rev.is_empty())
+            .unwrap_or_default();
         st.lan_conn_ms = lan.conn_ms;
         st.wan_conn_ms = relay.conn_ms;
         st.tailcat_conn_ms = tail.conn_ms;
@@ -1092,7 +1104,7 @@ pub(crate) fn is_loopback_base(base: &str) -> bool {
 }
 
 /// 探一个入口：返回 (是否通, 耗时 ms, HTTP 状态码, 不通的原因)。
-pub fn probe_detail(base: &str) -> (bool, u64, u16, String) {
+pub fn probe_detail(base: &str) -> (bool, u64, u16, String, String) {
     probe_detail_with(base, probe_timeout_for(base))
 }
 
@@ -1103,14 +1115,18 @@ pub fn probe_detail(base: &str) -> (bool, u64, u16, String) {
 ///
 /// 两段计时分开记：DNS 有上界（见 [`resolve_bounded`]），连接与首字节由 agent 的
 /// 超时各自管住，所以最坏耗时是 `DNS 上界 + 请求超时`，不再是无上限。
-pub fn probe_detail_with(base: &str, timeout_ms: u64) -> (bool, u64, u16, String) {
+/// 探测结果：通没通、耗时、状态码、原因、以及电脑端插件集合的版本哈希。
+///
+/// 最后一个值是 `x-dsh-pocket-plugin-rev`：代理在 `?pocket-check=1` 上顺手带回。
+/// 手机端拿它判「插件包换代了没有」——换代才清缓存，本地重新打包不算换代。
+pub fn probe_detail_with(base: &str, timeout_ms: u64) -> (bool, u64, u16, String, String) {
     let started = std::time::Instant::now();
     // 先自己解一次域名：解不出来立刻判不通，别把几十秒交给系统解析器。
     if let Some((host, port)) = host_port_of(base) {
         let literal = host.parse::<std::net::IpAddr>().is_ok();
         if !literal && !host.eq_ignore_ascii_case("localhost") && resolve_bounded(&host, port, PROBE_TIMEOUT_DNS_MS).is_none() {
             let ms = started.elapsed().as_millis() as u64;
-            return (false, ms, 0, "域名解析超时".to_string());
+            return (false, ms, 0, "域名解析超时".to_string(), String::new());
         }
     }
     // `?pocket-check=1` 是代理专门留的廉价探针：不转发上游、不返回首页大 HTML。
@@ -1127,16 +1143,18 @@ pub fn probe_detail_with(base: &str, timeout_ms: u64) -> (bool, u64, u16, String
         Ok(r) => {
             let code = r.status();
             let ok = code < 500;
+            let rev = r.header(PLUGIN_REV_HEADER).unwrap_or("").to_string();
             let note = if ok { String::new() } else { bad_status_note(code, r) };
-            (ok, ms, code, note)
+            (ok, ms, code, note, rev)
         }
         // 3xx/4xx 会被 ureq 当成 Err(Status)；能拿到状态码说明线路是通的
         Err(ureq::Error::Status(code, resp)) => {
             let ok = code < 500;
+            let rev = resp.header(PLUGIN_REV_HEADER).unwrap_or("").to_string();
             let note = if ok { String::new() } else { bad_status_note(code, resp) };
-            (ok, ms, code, note)
+            (ok, ms, code, note, rev)
         }
-        Err(e) => (false, ms, 0, why_failed(&e, timeout_ms)),
+        Err(e) => (false, ms, 0, why_failed(&e, timeout_ms), String::new()),
     }
 }
 
@@ -1164,7 +1182,7 @@ fn pin_valid(base: &str, pin: &str) -> Option<bool> {
 }
 
 pub fn probe(base: &str) -> (bool, u64, u16) {
-    let (ok, ms, code, _) = probe_detail(base);
+    let (ok, ms, code, _, _) = probe_detail(base);
     (ok, ms, code)
 }
 
@@ -2237,7 +2255,7 @@ pub(crate) fn open_session_inner(
     if session_id.trim().is_empty() {
         return Err("会话 id 不能为空".into());
     }
-    let (label, pending_key, machine) = {
+    let (label, pending_key, _machine) = {
         let st = shared.lock().unwrap();
         let server = st
             .servers
@@ -2260,7 +2278,6 @@ pub(crate) fn open_session_inner(
             .unwrap_or("lan");
         (view_label(&server.id, channel), pending_label(&server.id, channel), server.name)
     };
-    report_open_progress(app, "queue", format!("收到点击，准备连接「{machine}」"));
 
     #[cfg(desktop)]
     {
@@ -2309,7 +2326,7 @@ pub(crate) fn open_session_inner(
     // on_page_load 把这条会话点开再揭。
     #[cfg(mobile)]
     {
-        connect_to(app, shared.clone(), id, None, false)
+        connect_to(app, shared.clone(), id, None, false, false)
             .map_err(|e| format!("打开这条会话失败：{e}"))?;
     }
 
@@ -2330,7 +2347,7 @@ pub(crate) fn new_session_inner(
     if workspace_id.trim().is_empty() {
         return Err("工作区 id 不能为空".into());
     }
-    let (label, pending_key, machine) = {
+    let (label, pending_key, _machine) = {
         let st = shared.lock().unwrap();
         let server = st
             .servers
@@ -2353,7 +2370,6 @@ pub(crate) fn new_session_inner(
             .unwrap_or("lan");
         (view_label(&server.id, channel), pending_label(&server.id, channel), server.name)
     };
-    report_open_progress(app, "queue", format!("收到新建请求，准备连接「{machine}」"));
 
     #[cfg(desktop)]
     {
@@ -2393,7 +2409,7 @@ pub(crate) fn new_session_inner(
 
     #[cfg(mobile)]
     {
-        connect_to(app, shared.clone(), id, None, false)
+        connect_to(app, shared.clone(), id, None, false, false)
             .map_err(|e| format!("新建会话失败：{e}"))?;
     }
 
@@ -3728,7 +3744,7 @@ fn open_view_labeled(
                                         .pending_sessions
                                         .insert(view_label(&id, ch), sid);
                                 }
-                                let _ = connect_to(&app, shared, &id, None, false);
+                                let _ = connect_to(&app, shared, &id, None, false, false);
                             }
                         }
                         // 抽屉底部的两个入口：收起会话页、亮出 App，再让本地页自己切那一屏。
@@ -3945,11 +3961,45 @@ fn enter_split(app: &AppHandle, shared: &Shared) -> Result<Vec<String>, String> 
     Ok(labels)
 }
 
-pub(crate) fn connect_to(app: &AppHandle, shared: Shared, id: &str, channel: Option<String>, desktop_layout: bool) -> Result<String, String> {
+/// 打开会话时挑一条「现在就能用」的线路，只读状态、不发请求。
+///
+/// 优先 `active`：用户眼前这条就是他刚在用的那条，换了会让上下文（密码、
+/// 转发目标）对不上。其次按 `LineId::PREFERENCE` 取第一条探测过的通的线。
+fn known_line(shared: &Shared, id: &str) -> Option<String> {
+    let st = shared.lock().unwrap();
+    let status = st.status.get(id);
+    if let Some((aid, ch)) = &st.active {
+        if aid == id {
+            if let Some(l) = line::LineId::parse(ch) {
+                if status.map(|s| s.ok_for(l)).unwrap_or(false) {
+                    return Some(l.as_str().to_string());
+                }
+            }
+        }
+    }
+    line::LineId::PREFERENCE
+        .iter()
+        .copied()
+        .find(|l| status.map(|s| s.ok_for(*l)).unwrap_or(false))
+        .map(|l| l.as_str().to_string())
+}
+
+pub(crate) fn connect_to(
+    app: &AppHandle,
+    shared: Shared,
+    id: &str,
+    channel: Option<String>,
+    desktop_layout: bool,
+    probe_lines: bool,
+) -> Result<String, String> {
     let server = {
         let st = shared.lock().unwrap();
         st.servers.iter().find(|s| s.id == id).cloned().ok_or_else(|| "电脑不存在".to_string())?
     };
+
+    // 打开会话（probe_lines = false）不重新选线：状态里已经有结论，直接沿用现在这条。
+    // 选线是看门狗与状态推送的职责——点开一个会话不该再白等一轮探测。
+    let channel = if probe_lines { channel } else { channel.or_else(|| known_line(&shared, id)) };
 
     // 已经打开过的页面：直接切过去（状态、滚动位置都还在），不必再探测或验密码
     #[cfg(desktop)]
@@ -3984,13 +4034,23 @@ pub(crate) fn connect_to(app: &AppHandle, shared: Shared, id: &str, channel: Opt
 
     // 每一步都往界面推一句：探测最长 3 秒，用户必须知道「现在在等什么」。
     notify("start", format!("正在连接「{}」…", server.name));
-    report_open_progress(app, "probe", "探测线路：内网 / 中转 / Tailcat");
+    if probe_lines {
+        report_open_progress(app, "probe", "探测线路：内网 / 中转 / Tailcat");
+    } else {
+        // 打开会话这条路不探测：线路刚测过、密码刚验过，再问一遍就是白等一次往返。
+        let label = channel
+            .as_deref()
+            .and_then(line::LineId::parse)
+            .map(|l| l.label().to_string())
+            .unwrap_or_else(|| "已知线路".to_string());
+        report_open_progress(app, "connect", format!("不探测，直接用「{label}」连"));
+    }
 
     // 「打开」改前最坏要串三刀、每刀 3 秒：探内网 3s → 验本线路密码 3s →
     // 验另一条线密码 3s，一次点击白等最多 9 秒，中途还没有任何取消手段。
     // 现在把这三件事一起并发丢出去，最坏只剩一刀（3s）；整体再由
     // CONNECT_DEADLINE_MS 兜一条总时限，超了就不再追加等待。
-    let want_probe_lan = channel.is_none() && !server.lan_url.trim().is_empty();
+    let want_probe_lan = probe_lines && channel.is_none() && !server.lan_url.trim().is_empty();
     let lan_capable = if want_probe_lan {
         lan_capable_now(&shared.lock().unwrap())
     } else {
@@ -4036,20 +4096,23 @@ pub(crate) fn connect_to(app: &AppHandle, shared: Shared, id: &str, channel: Opt
             let _ = tx.send(Pre::LanProbe(ok, ms));
         });
     }
-    // 三条线都要预检：漏了 tailcat，从 Tailcat 打开时就没有密码结论，
-    // 只能等页面自己 401，用户看到的是「密码错误」而不是「改走另一条线」。
-    for ch in ["lan", "relay", "tailcat"] {
-        if !pin_expected(ch) {
-            continue;
+    if probe_lines {
+        // 三条线都要预检：漏了 tailcat，从 Tailcat 打开时就没有密码结论，
+        // 只能等页面自己 401，用户看到的是「密码错误」而不是「改走另一条线」。
+        // 打开会话这条路不预检：密码刚验过，链路刚通过；再问一遍就是白等一次往返。
+        for ch in ["lan", "relay", "tailcat"] {
+            if !pin_expected(ch) {
+                continue;
+            }
+            pending += 1;
+            let tx = tx.clone();
+            let s = server.clone();
+            std::thread::spawn(move || {
+                let v = pin_line_valid(&s, ch);
+                let wan_pin = uses_wan_pin(ch);
+                let _ = tx.send(if wan_pin { Pre::PinWan(v) } else { Pre::PinLan(v) });
+            });
         }
-        pending += 1;
-        let tx = tx.clone();
-        let s = server.clone();
-        std::thread::spawn(move || {
-            let v = pin_line_valid(&s, ch);
-            let wan_pin = uses_wan_pin(ch);
-            let _ = tx.send(if wan_pin { Pre::PinWan(v) } else { Pre::PinLan(v) });
-        });
     }
     drop(tx);
 
@@ -4531,7 +4594,7 @@ fn spawn_watcher(app: AppHandle, shared: Shared) {
                 if let Some((id, _)) = active.clone() {
                     // 回切本身就是一次导航，属于「用户会看见的变化」，此处不额外 emit，
                     // 由 connect_to 内部按需广播。
-                    let _ = connect_to(&app, shared.clone(), &id, Some(ch), false);
+                    let _ = connect_to(&app, shared.clone(), &id, Some(ch), false, false);
                 }
             }
 
@@ -5125,7 +5188,7 @@ pub(crate) fn probe_every_server(app: &AppHandle, shared: &Shared) {
 
 #[tauri::command]
 fn connect(app: AppHandle, state: tauri::State<Shared>, id: String, channel: Option<String>, desktop_layout: Option<bool>) -> Result<String, String> {
-    connect_to(&app, state.inner().clone(), &id, channel, desktop_layout.unwrap_or(false))
+    connect_to(&app, state.inner().clone(), &id, channel, desktop_layout.unwrap_or(false), true)
 }
 
 /// 一键分屏：地址簿里每台电脑各占一格，横向等分。
@@ -9950,6 +10013,7 @@ mod tests {
             lan_conn_ms: None, wan_conn_ms: None,
             tailcat_ok: false, tailcat_ms: 0, tailcat_note: String::new(),
             tailcat_conn_ms: None, tailcat_base: String::new(),
+            plugin_rev: String::new(),
             beat: vec![sample_at(1, Some(7))],
             switching: false,
         };

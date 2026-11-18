@@ -61,7 +61,8 @@ test('点开会话先铺进度层，失败要把结论写出来', () => {
 });
 
 test('Rust 把每一步都报出来：探测、密码、换目标、导航、页面、点开会话', () => {
-  for (const stage of ['queue', 'probe', 'pin', 'switch', 'navigate', 'boot', 'open', 'done']) {
+  // 没有 queue：点了之后第一步就是探测，再单写一行「收到点击」只是多一行噪音。
+  for (const stage of ['connect', 'probe', 'pin', 'switch', 'navigate', 'boot', 'open', 'done']) {
     assert.match(lib, new RegExp(`report_open_progress\\([^)]*"${stage}"`), `缺少 stage=${stage} 的上报`);
   }
   // 两条通道都要发：网页侧那条给还在本地列表页的旧路径用，JNI 那条给原生层用
@@ -72,6 +73,18 @@ test('Rust 把每一步都报出来：探测、密码、换目标、导航、页
 test('页面已在中继上时不导航，也要收尾（否则遮罩等一件不会发生的事）', () => {
   assert.match(lib, /"done", "页面已在中继上，只换线路"/);
   assert.match(lib, /"done", "页面已打开"/, '没有待办会话时页面加载完就该撤');
+});
+
+test('步骤行只写进度，标题行只写会话名（同一句话不写两遍）', () => {
+  assert.doesNotMatch(overlay, /current\.text = text/, '进度写在步骤行里；副标题再写一遍，用户会当成两条信息');
+  assert.match(overlay, /private val subtitle = Theme\.text\(activity, 13\.5f, p\.ink2\)/);
+  assert.match(overlay, /subtitle\.text = if \(session\.isBlank\(\)\) "" else session/);
+});
+
+test('耗时一律写毫秒', () => {
+  assert.match(overlay, /private fun millis\(ms: Long\): String = "\$\{ms\} ms"/, '秒的小数位会把 0.4 秒和 4 秒写成同一量级');
+  assert.doesNotMatch(overlay, /%.1f s/, '不许再留秒的格式');
+  assert.match(overlay, /foot\.text = "已用 \$\{millis\(now - startedAt\)\}"/);
 });
 
 test('同一个 stage 连着报只更新文案，不重复插行', () => {
