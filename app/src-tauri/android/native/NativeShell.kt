@@ -1078,7 +1078,42 @@ class NativeShell(
       // 而注入时机与 `onPageFinished` 谁先谁后没有保证。这里按 3 秒一拍的
       // 低频轮询补一次，命中 `lastViewportKey` 短路时只做一次字符串比较。
       applyRailSpace()
+      // 旧 WebView（这台模拟器是 Chrome 95）缺 AbortSignal.throwIfAborted，
+      // DSH 的 replaceMain 一进来就调它，缺了就抛 TypeError，点会话/工作区全废。
+      // 代理侧 lib/proxy.mjs 已注入，但要重启 DSH 才生效；这里兜一道，
+      // APK 更新即刻生效，不依赖电脑端代理版本。3 秒一拍覆盖换页后的新文档。
+      ensureWebPolyfills()
       mainHandler.postDelayed(this, LIVE_POLL_MS)
+    }
+  }
+
+  /**
+   * 给页面补上旧 WebView 缺的 API。每次都跑（JS 自身幂等），
+   * 因为换页/重载后是新 document，原型补丁随之丢失。logcat 只在首次真装上记一行。
+   */
+  private var webPolyfillLogged = false
+  private fun ensureWebPolyfills() {
+    val js = """
+      (function(){
+        try {
+          if (self.AbortSignal && !self.AbortSignal.prototype.throwIfAborted) {
+            self.AbortSignal.prototype.throwIfAborted = function(){
+              if (this.aborted) { throw this.reason; }
+            };
+            return 'installed';
+          }
+          return 'present';
+        } catch (e) { return 'error:' + e; }
+      })()
+    """.trimIndent()
+    evalWithResult(js) { r ->
+      val v = r?.trim('"') ?: "null"
+      if (v == "installed" && !webPolyfillLogged) {
+        webPolyfillLogged = true
+        android.util.Log.d("DshPocket", "webPolyfill: throwIfAborted installed")
+      } else if (v != "installed" && v != "present") {
+        android.util.Log.d("DshPocket", "webPolyfill: result=$r")
+      }
     }
   }
 

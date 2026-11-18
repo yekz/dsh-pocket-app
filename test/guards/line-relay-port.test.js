@@ -77,24 +77,40 @@ test('带 token 的请求只在没有 cookie 时补，否则上游 302 会打转
   assert.match(relay, /cookie\.contains\("\$TOKEN_COOKIE="\)/);
 });
 
-test('换线时把这台线路的口令写进回环口的 cookie', () => {
+test('换线时清掉回环口的凭据 cookie，不自己写口令', () => {
   const relay = read('app/src-tauri/android/native/LineRelay.kt');
-  // 页面永远停在回环口，cookie 是这个 origin 唯一的凭据。换到另一台电脑还带着
-  // 上一台的口令，上游只会回登录页。
-  assert.match(relay, /private fun seedTokenCookie\(t: Target\)/);
-  assert.match(relay, /CookieManager\.getInstance\(\)\s*\n\s*\.setCookie\("http:\/\/127\.0\.0\.1:\$port\/"/);
-  assert.match(relay, /target = next\s*\n\s*seedTokenCookie\(next\)/);
+  const proxy = read('lib/proxy.mjs');
+  // 上游的 cookie 存的不是明文口令，是 sha256(口令:sessionKey)（proxy.mjs 的 cookieFor）。
+  // 自己把明文写进去，authCheck 一个都对不上：页面停在登录页，几十次失败后还被限流锁
+  // 60 秒——真机上就是这个现象。正确的做法是删掉 cookie，让 ?token= 那条路重新种一次。
+  assert.match(proxy, /function cookieFor\(token, sessionKey\)/);
+  assert.match(proxy, /createHash\('sha256'\)\.update\(`\$\{token\}:\$\{sessionKey\}`\)/);
+  assert.match(relay, /private fun resetTokenCookie\(\)/);
+  assert.match(relay, /"\$TOKEN_COOKIE=; Path=\/; Max-Age=0"/);
+  assert.match(relay, /target = next\s*\n\s*resetTokenCookie\(\)/);
+  assert.doesNotMatch(relay, /seedTokenCookie/, '不能自己往 cookie 里写口令');
 });
 
-test('页面停在回环口时，点开会话要自己把待办消费掉', () => {
+test('只有没导航时点开会话才自己消费待办，避免和 on_page_load 抢', () => {
   const lib = read('app/src-tauri/src/lib.rs');
-  // 换线不导航 = 没有页面加载 = 没人消费 pending_sessions。缺这一步的后果是
-  // 「抽屉里怎么点都是首页」，而不是点点没反应。
+  // 竞态：connect_to 决定导航（page_on_relay 当时为假），待办留给 on_page_load；
+  // 但它返回后页面已变成回环口，open_session_inner 再查 page_on_relay 就成真，
+  // 于是把待办抢走、脚本打在即将销毁的旧页上（current=null），新页 on_page_load
+  // 发现待办没了就只报「页面已打开」——会话永远停在 hero。
+  // 所以判定必须用 connect_to 的实际导航结果（navigated），不是事后重查的页面地址。
+  assert.match(lib, /did_navigate: Option<&mut bool>/, 'connect_to 要把导航结果回传');
   const opens = lib.split('fn open_session_inner')[1]?.split('fn new_session_inner')[0] ?? '';
-  assert.match(opens, /if page_on_relay\(app\) \{/);
+  assert.match(opens, /let mut navigated = false/);
+  assert.match(opens, /Some\(&mut navigated\)/);
+  assert.match(opens, /if !navigated \{/);
   assert.match(opens, /pending_sessions\.remove\(&pending_key\)/);
   assert.match(opens, /view\.eval\(&open_session_js\(session_id\)\)/);
   const news = lib.split('fn new_session_inner')[1] ?? '';
-  assert.match(news, /if page_on_relay\(app\) \{/);
+  assert.match(news, /let mut navigated = false/);
+  assert.match(news, /Some\(&mut navigated\)/);
+  assert.match(news, /if !navigated \{/);
   assert.match(news, /view\.eval\(&new_session_js\(workspace_id\)\)/);
+  // connect_to 真的导航了才回 true——标志必须在 open_view 之后写。
+  const conn = lib.split('pub(crate) fn connect_to(')[1]?.split('/// 后台轮询')[0] ?? '';
+  assert.match(conn, /if let Some\(flag\) = did_navigate \{\s*\*flag = true;\s*\}/);
 });

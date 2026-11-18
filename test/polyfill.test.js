@@ -78,6 +78,41 @@ test('polyfill（issue #53）：缺失 AbortSignal.any 时安装且行为正确'
   }
 });
 
+test('polyfill：注入内容包含 AbortSignal.prototype.throwIfAborted 补丁', () => {
+  assert.ok(
+    RANDOM_UUID_POLYFILL.includes('throwIfAborted'),
+    '旧 WebView（Chrome <112）没有 throwIfAborted，DSH 导航第一行就调它'
+  );
+});
+
+test('polyfill（旧 WebView）：缺失 throwIfAborted 时安装，已中止抛 reason、未中绝不抛', () => {
+  // DSH 的 workspaceNavigation.replaceMain() 第一行 signal.throwIfAborted()，
+  // MuMu 的旧 Android WebView 没有这个 API → 点会话/点工作区都在第一行抛
+  // TypeError: signal.throwIfAborted is not a function，页面停在 hero。
+  const proto = AbortSignal.prototype;
+  const orig = proto.throwIfAborted;
+  try {
+    delete proto.throwIfAborted;
+    runPolyfill();
+    assert.equal(typeof proto.throwIfAborted, 'function', '缺失时安装 throwIfAborted');
+
+    const live = new AbortController();
+    assert.doesNotThrow(() => live.signal.throwIfAborted(), '未中止不抛');
+
+    const done = new AbortController();
+    const reason = new Error('stop-now');
+    done.abort(reason);
+    assert.throws(() => done.signal.throwIfAborted(), e => e === reason, '已中止抛原样 reason');
+
+    const plain = new AbortController();
+    plain.abort();
+    assert.throws(() => plain.signal.throwIfAborted(), '无 reason 时也会抛');
+  } finally {
+    if (orig === undefined) delete proto.throwIfAborted;
+    else proto.throwIfAborted = orig;
+  }
+});
+
 test('polyfill：randomUUID 在缺失时安装（非安全上下文场景）', () => {
   const { crypto } = globalThis;
   if (!crypto) return; // node 22 有 webcrypto；无则跳过
@@ -93,3 +128,129 @@ test('polyfill：randomUUID 在缺失时安装（非安全上下文场景）', (
   }
 });
 
+
+// ---- 旧 WebView 缺 ES2022–ES2024 API：真机日志实测的报错清单 ----
+// 证据（0.3.164 真机 + MuMu 模拟器，logcat [WEB] 行）：
+//   Uncaught TypeError: Promise.withResolvers is not a function @ http://127.0.0.1:47821/:344
+//   Uncaught TypeError: e is not iterable（插件 combo 包）
+//   unhandledrejection TypeError: rows.toSorted is not a function
+// 这些 API 在旧 Android WebView（Chrome < 119）里都没有，DSH 页面一执行就崩。
+
+test('polyfill：注入内容覆盖真机缺的 ES2022–ES2024 API', () => {
+  for (const name of [
+    'withResolvers',
+    'toSorted',
+    'toReversed',
+    'toSpliced',
+    'findLast',
+    'findLastIndex',
+    'groupBy',
+    'structuredClone',
+    'hasOwn',
+    'isWellFormed',
+    'toWellFormed',
+  ]) {
+    assert.ok(RANDOM_UUID_POLYFILL.includes(name), `polyfill 必须覆盖 ${name}（真机报错清单里的）`);
+  }
+});
+
+test('polyfill（旧 WebView）：缺失 Promise.withResolvers 时安装且语义正确', async () => {
+  const orig = Promise.withResolvers;
+  try {
+    delete Promise.withResolvers;
+    runPolyfill();
+    assert.equal(typeof Promise.withResolvers, 'function', '缺失时安装');
+    const { promise, resolve, reject } = Promise.withResolvers();
+    assert.ok(promise instanceof Promise, '返回 promise');
+    assert.equal(typeof resolve, 'function');
+    assert.equal(typeof reject, 'function');
+    resolve('ok');
+    assert.equal(await promise, 'ok');
+  } finally {
+    if (orig === undefined) delete Promise.withResolvers;
+    else Promise.withResolvers = orig;
+  }
+});
+
+test('polyfill（旧 WebView）：缺失 toSorted/toReversed/toSpliced/with 时安装且不改原数组', () => {
+  const saved = {};
+  for (const name of ['toSorted', 'toReversed', 'toSpliced', 'with']) {
+    saved[name] = Array.prototype[name];
+    delete Array.prototype[name];
+  }
+  try {
+    runPolyfill();
+    const src = [3, 1, 2];
+    assert.deepEqual(src.toSorted(), [1, 2, 3], 'toSorted 升序');
+    assert.deepEqual(src.toSorted((a, b) => b - a), [3, 2, 1], 'toSorted 接受比较器');
+    assert.deepEqual(src, [3, 1, 2], '不改原数组');
+    assert.deepEqual(src.toReversed(), [2, 1, 3], 'toReversed');
+    assert.deepEqual(src.toSpliced(1, 1), [3, 2], 'toSpliced 删除');
+    assert.deepEqual(src.with(0, 9), [9, 1, 2], 'with 替换');
+    assert.deepEqual(src, [3, 1, 2], 'with 不改原数组');
+  } finally {
+    for (const [name, fn] of Object.entries(saved)) {
+      if (fn === undefined) delete Array.prototype[name];
+      else Array.prototype[name] = fn;
+    }
+  }
+});
+
+test('polyfill（旧 WebView）：缺失 findLast/findLastIndex/Object.groupBy/Map.groupBy 时安装', () => {
+  const savedFindLast = Array.prototype.findLast;
+  const savedFindLastIndex = Array.prototype.findLastIndex;
+  const savedObjGroupBy = Object.groupBy;
+  const savedMapGroupBy = Map.groupBy;
+  try {
+    delete Array.prototype.findLast;
+    delete Array.prototype.findLastIndex;
+    delete Object.groupBy;
+    delete Map.groupBy;
+    runPolyfill();
+    assert.equal([1, 2, 3].findLast((n) => n < 3), 2, 'findLast 从后往前找');
+    assert.equal([1, 2, 3].findLastIndex((n) => n < 3), 1, 'findLastIndex');
+    const grouped = Object.groupBy([1, 2, 3, 4], (n) => (n % 2 ? 'odd' : 'even'));
+    assert.deepEqual(grouped.odd, [1, 3], 'Object.groupBy 分组');
+    assert.deepEqual(grouped.even, [2, 4], 'Object.groupBy 分组');
+    const mapGrouped = Map.groupBy([1, 2, 3, 4], (n) => (n % 2 ? 'odd' : 'even'));
+    assert.deepEqual(mapGrouped.get('odd'), [1, 3], 'Map.groupBy 返回 Map');
+  } finally {
+    if (savedFindLast === undefined) delete Array.prototype.findLast;
+    else Array.prototype.findLast = savedFindLast;
+    if (savedFindLastIndex === undefined) delete Array.prototype.findLastIndex;
+    else Array.prototype.findLastIndex = savedFindLastIndex;
+    if (savedObjGroupBy === undefined) delete Object.groupBy;
+    else Object.groupBy = savedObjGroupBy;
+    if (savedMapGroupBy === undefined) delete Map.groupBy;
+    else Map.groupBy = savedMapGroupBy;
+  }
+});
+
+test('polyfill（旧 WebView）：缺失 structuredClone/Object.hasOwn/String.isWellFormed 时安装', () => {
+  const savedClone = globalThis.structuredClone;
+  const savedHasOwn = Object.hasOwn;
+  const savedIsWellFormed = String.prototype.isWellFormed;
+  const savedToWellFormed = String.prototype.toWellFormed;
+  try {
+    delete globalThis.structuredClone;
+    delete Object.hasOwn;
+    delete String.prototype.isWellFormed;
+    delete String.prototype.toWellFormed;
+    runPolyfill();
+    assert.deepEqual(globalThis.structuredClone({ a: [1, { b: 2 }] }), { a: [1, { b: 2 }] }, '深拷贝普通对象');
+    assert.equal(Object.hasOwn({ x: 1 }, 'x'), true, 'hasOwn 自有属性');
+    assert.equal(Object.hasOwn({}, 'toString'), false, 'hasOwn 不算原型链');
+    assert.equal('abc'.isWellFormed(), true, '正常字符串 isWellFormed');
+    assert.equal('\uD800'.isWellFormed(), false, '孤立代理项 not well formed');
+    assert.equal('\uD800'.toWellFormed(), '\uFFFD', 'toWellFormed 替换孤立代理项');
+  } finally {
+    if (savedClone === undefined) delete globalThis.structuredClone;
+    else globalThis.structuredClone = savedClone;
+    if (savedHasOwn === undefined) delete Object.hasOwn;
+    else Object.hasOwn = savedHasOwn;
+    if (savedIsWellFormed === undefined) delete String.prototype.isWellFormed;
+    else String.prototype.isWellFormed = savedIsWellFormed;
+    if (savedToWellFormed === undefined) delete String.prototype.toWellFormed;
+    else String.prototype.toWellFormed = savedToWellFormed;
+  }
+});

@@ -1104,8 +1104,8 @@ pub(crate) fn is_loopback_base(base: &str) -> bool {
 }
 
 /// 探一个入口：返回 (是否通, 耗时 ms, HTTP 状态码, 不通的原因)。
-pub fn probe_detail(base: &str) -> (bool, u64, u16, String, String) {
-    probe_detail_with(base, probe_timeout_for(base))
+pub fn probe_detail(base: &str, pin: &str) -> (bool, u64, u16, String, String) {
+    probe_detail_with(base, pin, probe_timeout_for(base))
 }
 
 /// [`probe_detail`] 的显式超时版。
@@ -1119,7 +1119,7 @@ pub fn probe_detail(base: &str) -> (bool, u64, u16, String, String) {
 ///
 /// 最后一个值是 `x-dsh-pocket-plugin-rev`：代理在 `?pocket-check=1` 上顺手带回。
 /// 手机端拿它判「插件包换代了没有」——换代才清缓存，本地重新打包不算换代。
-pub fn probe_detail_with(base: &str, timeout_ms: u64) -> (bool, u64, u16, String, String) {
+pub fn probe_detail_with(base: &str, pin: &str, timeout_ms: u64) -> (bool, u64, u16, String, String) {
     let started = std::time::Instant::now();
     // 先自己解一次域名：解不出来立刻判不通，别把几十秒交给系统解析器。
     if let Some((host, port)) = host_port_of(base) {
@@ -1136,7 +1136,14 @@ pub fn probe_detail_with(base: &str, timeout_ms: u64) -> (bool, u64, u16, String
     //
     // 不带 token 时这个请求不会走进「密码尝试」计数（服务端只在带 ?token= 时才记一次），
     // 所以后台探测不会把用户的 IP 探进限流锁定里。
-    let url = format!("{}/?pocket-check=1", base.trim_end_matches('/'));
+    // 预检在密码门之后：不带 token 只会拿到登录页（200 HTML），哈希头也就不会出现。
+    // 带对的 token 时代理回 204 + `x-dsh-pocket-plugin-rev`，那才是我们要的那一跳。
+    let mut url = format!("{}/?pocket-check=1", base.trim_end_matches('/'));
+    let pin = pin.trim();
+    if !pin.is_empty() {
+        url.push_str("&token=");
+        url.push_str(&urlencode(pin));
+    }
     let res = app_tagged(agent_for_timeout(timeout_ms).get(&url)).call();
     let ms = started.elapsed().as_millis() as u64;
     match res {
@@ -1182,7 +1189,8 @@ fn pin_valid(base: &str, pin: &str) -> Option<bool> {
 }
 
 pub fn probe(base: &str) -> (bool, u64, u16) {
-    let (ok, ms, code, _, _) = probe_detail(base);
+    // 不传密码：这条只用来问「地址通不通」，不关心插件包哈希。
+    let (ok, ms, code, _, _) = probe_detail(base, "");
     (ok, ms, code)
 }
 
@@ -2174,6 +2182,47 @@ fn spawn_sessions_subscribers(shared: Shared) {
 /// 两条路：首选插件的客户端模块挂上的 `__dshPocketOpenSession`（它拿得到 `uiWorkspace`，
 /// 走的是页面自己的路由，不重载）；宿主/插件版本旧、钩子不在时退化成点会话列表里的那一项
 /// （`[data-session-id]`），再退就是什么都不做——调用方据此提示。
+/// 旧 Android WebView（Chrome 95）缺 AbortSignal.throwIfAborted（Chrome 112+ 才有）。
+/// DSH 的 workspaceNavigation.replaceMain 第一行就调它，缺了就抛 TypeError——而
+/// open/new_session_js 里 `try { hook(id) } catch(e){}` 会把异常吞掉，界面停在 hero、
+/// logcat 也看不到错。所以在调 hook 的同一个 eval 里同步装补丁，不等 3 秒轮询。
+///
+/// 权威定义在 `lib/proxy.mjs` 的 `RANDOM_UUID_POLYFILL`（代理注入每个 HTML 的 head，
+/// 页面一加载就有）；这里是**兜底**：页面可能是在补丁加进代理之前载入的、或者命中
+/// WebView 缓存没经过代理，那种情况下只能靠这次 eval 现补。
+const WEBVIEW_POLYFILL_JS: &str = r#";(function(){
+  var g = self;
+  function def(o, k, v) { try { if (o && o[k] === undefined) { o[k] = v; } } catch (e) {} }
+  var A = g.Array && g.Array.prototype;
+  try {
+    if (g.AbortSignal && !g.AbortSignal.prototype.throwIfAborted) {
+      g.AbortSignal.prototype.throwIfAborted = function(){
+        if (this.aborted) { throw this.reason; }
+      };
+    }
+  } catch (e) {}
+  def(g.Promise, 'withResolvers', function(){
+    var res, rej;
+    var p = new g.Promise(function(a, b){ res = a; rej = b; });
+    return { promise: p, resolve: res, reject: rej };
+  });
+  if (A) {
+    def(A, 'toSorted', function(cmp){ var a = A.slice.call(this); a.sort(cmp); return a; });
+    def(A, 'toReversed', function(){ return A.slice.call(this).reverse(); });
+    def(A, 'toSpliced', function(){ var a = A.slice.call(this); var args = A.slice.call(arguments); a.splice.apply(a, args); return a; });
+    def(A, 'with', function(i, v){ var a = A.slice.call(this); var n = a.length; var k = i < 0 ? n + i : i; if (k < 0 || k >= n) { throw new RangeError('Invalid index'); } a[k] = v; return a; });
+    def(A, 'findLast', function(fn, t){ for (var i = this.length - 1; i >= 0; i--) { if (fn.call(t, this[i], i, this)) { return this[i]; } } });
+    def(A, 'findLastIndex', function(fn, t){ for (var i = this.length - 1; i >= 0; i--) { if (fn.call(t, this[i], i, this)) { return i; } } return -1; });
+  }
+  def(g.Object, 'hasOwn', function(o, k){ return g.Object.prototype.hasOwnProperty.call(o, k); });
+  def(g.Object, 'groupBy', function(items, fn){
+    var out = new g.Object(), it = g.Array.from(items), i = 0;
+    for (; i < it.length; i++) { var key = String(fn(it[i], i)); if (!g.Object.prototype.hasOwnProperty.call(out, key)) { out[key] = new g.Array(); } out[key].push(it[i]); }
+    return out;
+  });
+  def(g, 'structuredClone', function(v){ return g.JSON.parse(g.JSON.stringify(v)); });
+})();"#;
+
 fn open_session_js(session_id: &str) -> String {
     let quoted = serde_json::to_string(session_id).unwrap_or_else(|_| "\"\"".to_string());
     // 重试：页面刚加载时客户端模块还可能没挂上钩子、会话列表也还没渲染，
@@ -2183,7 +2232,7 @@ fn open_session_js(session_id: &str) -> String {
     // 钩子可能是旧版（内部直接读 ctx.uiWorkspace，调用即抛），也可能根本不返回值，
     // 两者的行为都不代表页面真的换了会话。屏幕标记是唯一可信的事实。
     format!(
-        r#";(function(){{
+        r#"{polyfill};(function(){{
   var id = {quoted}, left = 20, observer = null;
   // 抽屉里「当前这条」的高亮靠它：壳打开会话走的是 eval，地址栏不会出现 ?session=，
   // 只按 location.search 判断就永远高亮不到任何一条。
@@ -2200,11 +2249,22 @@ fn open_session_js(session_id: &str) -> String {
     }}
     if (observer) {{ try {{ observer.disconnect(); }} catch (e) {{}} observer = null; }}
   }}
+  function listed() {{
+    // 页面自己的会话列表里有没有这一条。切到另一台电脑时会话列表要等同步，
+    // 这时候调钩子会在 DSH 里开出一条「只有 id、没有内容」的空会话。
+    try {{
+      return !!document.querySelector('[data-session-id="' + id.replace(/"/g, '\\"') + '"]');
+    }} catch (e) {{ return false; }}
+  }}
   function trigger() {{
     var hook = window.__dshPocketOpenSession;
-    if (typeof hook === 'function') {{ try {{ hook(id); }} catch (e) {{}} }}
-    if (opened()) return;
     var el = document.querySelector('[data-session-id="' + id.replace(/"/g, '\\"') + '"]');
+    // 列表里还没有它就先等（最多 2.4 秒），等的就是这一步，别急着开空会话。
+    var waitedLongEnough = (20 - left) >= 8;
+    if ((el || waitedLongEnough) && typeof hook === 'function') {{
+      try {{ hook(id); }} catch (e) {{}}
+    }}
+    if (opened()) return;
     if (el && typeof el.click === 'function') el.click();
   }}
   // 标记一出现就揭盖，不必等下一次 300ms 轮询：省掉平均 150ms、最坏 300ms 的固定延迟。
@@ -2228,7 +2288,8 @@ fn open_session_js(session_id: &str) -> String {
     }}
     setTimeout(tick, 300);
   }})();
-}})();"#
+}})();"#,
+        polyfill = WEBVIEW_POLYFILL_JS,
     )
 }
 
@@ -2247,7 +2308,7 @@ const PENDING_NEW_SESSION_PREFIX: &str = "pending-new-session:";
 fn new_session_js(workspace_id: &str) -> String {
     let quoted = serde_json::to_string(workspace_id).unwrap_or_else(|_| "\"\"".to_string());
     format!(
-        r#";(function(){{
+        r#"{polyfill};(function(){{
   var wid = {quoted}, left = 20;
   (function tick() {{
     var hook = window.__dshPocketNewSession;
@@ -2268,7 +2329,8 @@ fn new_session_js(workspace_id: &str) -> String {
     }}
     setTimeout(tick, 300);
   }})();
-}})();"#
+}})();"#,
+        polyfill = WEBVIEW_POLYFILL_JS,
     )
 }
 
@@ -2366,11 +2428,14 @@ pub(crate) fn open_session_inner(
     // on_page_load 把这条会话点开再揭。
     #[cfg(mobile)]
     {
-        connect_to(app, shared.clone(), id, None, false, false)
+        let mut navigated = false;
+        connect_to(app, shared.clone(), id, None, false, false, Some(&mut navigated))
             .map_err(|e| format!("打开这条会话失败：{e}"))?;
-        // 页面停在回环口时换线不导航：没有任何一次页面加载来消费 pending，
-        // 待办就一直躺着，结果「怎么点都是首页」。这里把待办收回，直接在现有页面点开。
-        if page_on_relay(app) {
+        // 只有「没导航」时页面加载才会缺这一跳，需要自己消费待办。
+        // 导航了就交给新页的 on_page_load——那里已经 eval 了 open_session_js。
+        // 不能用 page_on_relay(app) 重查：导航异步，返回时页面可能已经变成回环口，
+        // 那样会把待办从新页底下抢走、脚本打在即将销毁的旧页上，会话永远停在 hero。
+        if !navigated {
             let dropped = shared.lock().unwrap().pending_sessions.remove(&pending_key);
             if dropped.is_some() {
                 if let Some(view) = app
@@ -2463,10 +2528,11 @@ pub(crate) fn new_session_inner(
 
     #[cfg(mobile)]
     {
-        connect_to(app, shared.clone(), id, None, false, false)
+        let mut navigated = false;
+        connect_to(app, shared.clone(), id, None, false, false, Some(&mut navigated))
             .map_err(|e| format!("新建会话失败：{e}"))?;
-        // 同上：页面不重载，就没有人消费「新建待办」，只在抽屉里点等于没反应。
-        if page_on_relay(app) {
+        // 同 open_session_inner：只有没导航才自己消费待办；导航了交给 on_page_load。
+        if !navigated {
             let dropped = shared.lock().unwrap().pending_sessions.remove(&pending_key);
             if dropped.is_some() {
                 if let Some(view) = app
@@ -3811,7 +3877,7 @@ fn open_view_labeled(
                                         .pending_sessions
                                         .insert(view_label(&id, ch), sid);
                                 }
-                                let _ = connect_to(&app, shared, &id, None, false, false);
+                                let _ = connect_to(&app, shared, &id, None, false, false, None);
                             }
                         }
                         // 抽屉底部的两个入口：收起会话页、亮出 App，再让本地页自己切那一屏。
@@ -4051,6 +4117,9 @@ fn known_line(shared: &Shared, id: &str) -> Option<String> {
         .map(|l| l.as_str().to_string())
 }
 
+/// `did_navigate` 回传「这次到底导没导航」。caller 靠它决定是否自己消费 pending：
+/// 导航了就交给新页的 on_page_load；没导航（页面已在回环口）才自己 eval。
+/// 事后重查 `page_on_relay(app)` 不行——导航是异步的，返回那一刻页面可能已经变了。
 pub(crate) fn connect_to(
     app: &AppHandle,
     shared: Shared,
@@ -4058,6 +4127,7 @@ pub(crate) fn connect_to(
     channel: Option<String>,
     desktop_layout: bool,
     probe_lines: bool,
+    did_navigate: Option<&mut bool>,
 ) -> Result<String, String> {
     let server = {
         let st = shared.lock().unwrap();
@@ -4360,6 +4430,7 @@ pub(crate) fn connect_to(
         let where_to = host_port_of(&url).map(|(h, p)| format!("{h}:{p}")).unwrap_or_else(|| url.clone());
         report_open_progress(app, "navigate", format!("打开「{}」的页面…（{where_to}）", server.name));
         open_view(app, &shared, id, &chosen, &url)?;
+        if let Some(flag) = did_navigate { *flag = true; }
     } else {
         // 已经停在回环口：不导航，页面自己换数据源。这一步没有「加载页面」，
         // 直接收尾，进度层不留在屏幕上等一件不会发生的事。
@@ -4664,7 +4735,7 @@ fn spawn_watcher(app: AppHandle, shared: Shared) {
                 if let Some((id, _)) = active.clone() {
                     // 回切本身就是一次导航，属于「用户会看见的变化」，此处不额外 emit，
                     // 由 connect_to 内部按需广播。
-                    let _ = connect_to(&app, shared.clone(), &id, Some(ch), false, false);
+                    let _ = connect_to(&app, shared.clone(), &id, Some(ch), false, false, None);
                 }
             }
 
@@ -5271,7 +5342,7 @@ pub(crate) fn probe_every_server(app: &AppHandle, shared: &Shared) {
 
 #[tauri::command]
 fn connect(app: AppHandle, state: tauri::State<Shared>, id: String, channel: Option<String>, desktop_layout: Option<bool>) -> Result<String, String> {
-    connect_to(&app, state.inner().clone(), &id, channel, desktop_layout.unwrap_or(false), true)
+    connect_to(&app, state.inner().clone(), &id, channel, desktop_layout.unwrap_or(false), true, None)
 }
 
 /// 一键分屏：地址簿里每台电脑各占一格，横向等分。

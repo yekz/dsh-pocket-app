@@ -45,6 +45,9 @@ object PluginCache {
   private const val MAX_TOTAL_BYTES = 256L * 1024 * 1024
 
   /** 单个响应上限。超过这个数只能是异常响应，别往内存里搬。 */
+  /** 条目格式版本：落盘方式改过就换这里，旧条目一律当没命中，不猜。 */
+  private const val FORMAT = "v2"
+
   const val MAX_ENTRY_BYTES = 24 * 1024 * 1024
 
   private val lock = Any()
@@ -76,6 +79,17 @@ object PluginCache {
     val body = File(base, "body")
     val head = File(base, "head")
     if (!body.isFile || !head.isFile) return Hit.MISS
+    // 条目格式与长度都要对得上：老版本写下的条目、或写到一半被中断的条目一旦被当成
+    // 命中，页面拿到的是一段坏 JS——白屏，而且看不出原因。宁可删掉重下。
+    if (File(base, "format").takeIf { it.isFile }?.readText()?.trim() != FORMAT) {
+      base.deleteRecursively()
+      return Hit.MISS
+    }
+    val recorded = File(base, "size").takeIf { it.isFile }?.readText()?.trim()?.toLongOrNull()
+    if (recorded == null || recorded != body.length()) {
+      base.deleteRecursively()
+      return Hit.MISS
+    }
     val lines = try {
       head.readLines(Charsets.ISO_8859_1)
     } catch (_: Throwable) {
@@ -123,6 +137,8 @@ object PluginCache {
       File(base, "head").writeText(sb.toString(), Charsets.ISO_8859_1)
       File(base, "body").writeBytes(body)
       File(base, "machine").writeText(machine)
+      File(base, "format").writeText(FORMAT)
+      File(base, "size").writeText(body.size.toString())
       revOf(path)?.let { File(base, "rev").writeText(it) }
       File(base, "body").setLastModified(System.currentTimeMillis())
       misses += 1

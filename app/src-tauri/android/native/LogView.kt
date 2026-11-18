@@ -49,6 +49,10 @@ class LogView(private val activity: android.app.Activity, private val shell: Nat
 
   /** 等级按钮，放在搜索行右侧；选中态用颜色区分。 */
   private val levelButtons = mutableListOf<TextView>()
+  /** 只看含 [WEB] 的行；与等级、搜索词叠加，三者同时满足才显示。 */
+  private var webOnly = false
+  /** 「网页错误」快捷按钮，放在等级按钮右侧；选中态用颜色区分。 */
+  private lateinit var webButton: TextView
 
   companion object {
     /** 搜索行高度：顶栏之下、正文之上，布局顶距与它对齐。 */
@@ -178,6 +182,15 @@ class LogView(private val activity: android.app.Activity, private val shell: Nat
       levelButtons.add(btn)
       bar.addView(btn, LinearLayout.LayoutParams(ViewGroup.LayoutParams.WRAP_CONTENT, ViewGroup.LayoutParams.WRAP_CONTENT))
     }
+
+    // 网页错误快捷按钮：点一下只显示含 [WEB] 的行，再点回全部。
+    webButton = TextView(activity)
+    webButton.text = "网页错误"
+    webButton.textSize = 10f
+    webButton.setTextColor(p.muted)
+    webButton.setPadding(Theme.dp(activity, 5f), Theme.dp(activity, 4f), Theme.dp(activity, 5f), Theme.dp(activity, 4f))
+    webButton.setOnClickListener { setWebOnly(!webOnly) }
+    bar.addView(webButton, LinearLayout.LayoutParams(ViewGroup.LayoutParams.WRAP_CONTENT, ViewGroup.LayoutParams.WRAP_CONTENT))
     return bar
   }
 
@@ -191,6 +204,15 @@ class LogView(private val activity: android.app.Activity, private val shell: Nat
       btn.setTextColor(if (selected) p.clayDeep else p.muted)
       btn.setTypeface(null, if (selected) android.graphics.Typeface.BOLD else android.graphics.Typeface.NORMAL)
     }
+    render()
+  }
+
+  /** 切换网页错误筛选并重绘；选中态参照等级按钮用 clay 底色强调。 */
+  private fun setWebOnly(on: Boolean) {
+    webOnly = on
+    val p = Theme.palette(activity)
+    webButton.setTextColor(if (on) p.clayDeep else p.muted)
+    webButton.setTypeface(null, if (on) android.graphics.Typeface.BOLD else android.graphics.Typeface.NORMAL)
     render()
   }
 
@@ -231,17 +253,23 @@ class LogView(private val activity: android.app.Activity, private val shell: Nat
   /** 从一行日志里取出 [LEVEL] 标签（INFO/WARN/ERROR），没有就是 null（老日志/普通行）。 */
   private fun levelOf(line: String): String? = LEVEL_TAGS.firstOrNull { "[$it]" in line }
 
-  /** 按搜索词 + 等级逐行过滤，再给等级标签上色；输入与点等级按钮都走这条，不拉日志。 */
+  /** 按搜索词 + 等级 + 网页错误逐行过滤，再给等级标签上色；输入与点筛选按钮都走这条，不拉日志。 */
   private fun render() {
     val q = search.text?.toString()?.trim().orEmpty()
     val total = rawText.lines().size
-    // 先按等级筛（levelFilter 为空=全部），再按搜索词筛；两个条件叠加。
+    // 三个条件叠加：等级筛（null=全部）、搜索词、网页错误（只看含 [WEB] 的行）。
     val lines = rawText.lines().filter {
       (levelFilter == null || levelOf(it) == levelFilter) &&
-        (q.isEmpty() || it.contains(q, ignoreCase = true))
+        (q.isEmpty() || it.contains(q, ignoreCase = true)) &&
+        (!webOnly || "[WEB]" in it)
     }
-    shownText = if (lines.isEmpty() && (q.isNotEmpty() || levelFilter != null)) "（没有匹配的行）" else lines.joinToString("\n")
+    val filtered = webOnly || q.isNotEmpty() || levelFilter != null
+    shownText = if (lines.isEmpty() && filtered) "（没有匹配的行）" else lines.joinToString("\n")
     val label = when {
+      webOnly && levelFilter != null && q.isNotEmpty() -> "日志 · $levelFilter 网页错误 命中 ${lines.size} / $total 行"
+      webOnly && levelFilter != null -> "日志 · $levelFilter 网页错误 ${lines.size} / $total 行"
+      webOnly && q.isNotEmpty() -> "日志 · 网页错误 命中 ${lines.size} / $total 行"
+      webOnly -> "日志 · 网页错误 ${lines.size} / $total 行"
       levelFilter != null && q.isNotEmpty() -> "日志 · $levelFilter 命中 ${lines.size} / $total 行"
       levelFilter != null -> "日志 · $levelFilter ${lines.size} / $total 行"
       q.isNotEmpty() -> "日志 · 命中 ${lines.size} / $total 行"
