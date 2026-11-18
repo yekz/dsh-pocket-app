@@ -223,12 +223,47 @@ class HeartbeatPanel(
     val version = shell.bootstrap.version
     if (version.isNotEmpty()) row("App 版本", version)
     if (platform.isNotEmpty()) row("电脑系统", platform)
+    rowAction("插件缓存", { "${PluginCache.describe()} · 清空重下" }) {
+      shell.flash(PluginCache.clear() + "，下次打开重新下载")
+    }
   }
 
   private fun lineValue(ok: Boolean, ms: Long, note: String): String = when {
     ok && ms > 0 -> "$ms ms"
     note.isNotEmpty() -> note
     else -> "未配置"
+  }
+
+  /**
+   * 一行「左边标签、右边读数」，读数可点，点完按 [fresh] 重算读数。
+   *
+   * 插件缓存是唯一需要用户动手的诊断项：`rev` 只看文件元数据，插件重装后内容可能变了而
+   * rev 没变，这时只能靠人点一下清空，让下一次打开重新下载。
+   */
+  private fun rowAction(label: String, fresh: () -> String, onClick: () -> Unit) {
+    val line = LinearLayout(activity).apply {
+      orientation = LinearLayout.HORIZONTAL
+      gravity = Gravity.CENTER_VERTICAL
+      setPadding(0, dp(4f), 0, dp(4f))
+      addView(
+        Theme.text(activity, 11.5f, p.muted).apply { text = label },
+        LinearLayout.LayoutParams(0, ViewGroup.LayoutParams.WRAP_CONTENT, 1f),
+      )
+    }
+    val action = Theme.text(activity, 11.5f, p.clay).apply { text = fresh() }
+    val tap = View.OnClickListener {
+      onClick()
+      action.text = fresh()
+    }
+    line.addView(
+      action,
+      LinearLayout.LayoutParams(ViewGroup.LayoutParams.WRAP_CONTENT, ViewGroup.LayoutParams.WRAP_CONTENT).apply {
+        leftMargin = dp(12f)
+      },
+    )
+    line.setOnClickListener(tap)
+    action.setOnClickListener(tap)
+    detail.addView(line, LinearLayout.LayoutParams(ViewGroup.LayoutParams.MATCH_PARENT, ViewGroup.LayoutParams.WRAP_CONTENT))
   }
 
   /** 一行「左边标签、右边读数」。标签淡一档，读数能对上位数就靠右缘。 */

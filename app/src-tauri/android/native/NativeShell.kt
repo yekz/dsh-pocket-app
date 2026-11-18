@@ -37,6 +37,8 @@ class NativeShell(
   init {
     // 私钥要落 SharedPreferences，先把 context 交给 TailcatBridge。
     TailcatBridge.init(activity)
+    // 插件缓存要落到 app 的 cacheDir，同样先拿到 context。
+    PluginCache.init(activity)
     // 网络变化要常驻监听：只在抽屉挂载时注册的话，用户停在会话页里拔 Wi-Fi
     // 就没人告诉 Rust，退避最长会等 320 秒，表现是「半天没反应」。
     registerNetworkWatch()
@@ -1015,7 +1017,8 @@ class NativeShell(
     if (serverId.isEmpty() || sessionId.isEmpty()) return
     // 先在本地把名字凑出来铺一层进度：跨机器要导航，页面换掉以后这份标题就再也取不到了。
     // 拿不到名字就留空，进度层自己写「另一台电脑」——猜一个名字比空着更糟。
-    openProgress?.begin(nameOfServer(serverId), titleOfSession(serverId, sessionId))
+    PluginCache.resetStats()
+  openProgress?.begin(nameOfServer(serverId), titleOfSession(serverId, sessionId))
     val body = JSONObject()
       .put("serverId", serverId)
       .put("sessionId", sessionId)
@@ -1052,6 +1055,7 @@ class NativeShell(
   fun newSession(serverId: String, workspaceId: String) {
     if (serverId.isEmpty() || workspaceId.isEmpty()) return
     // 新建和切会话走同一条连接链路（探测、验密码、导航），等待也一样长，所以同一层进度。
+    PluginCache.resetStats()
     openProgress?.begin(nameOfServer(serverId), "新建会话")
     val body = JSONObject()
       .put("serverId", serverId)
@@ -2083,6 +2087,12 @@ class NativeShell(
     val overlay = openProgress ?: return
     if (stage == "fail") {
       overlay.fail(text.ifEmpty { "打不开这条会话" })
+      return
+    }
+    // 「页面已加载」这一步把本次的插件流量摊开：命中为 0 次且下载 0 字节，说明那几秒是
+    // JS 解析与插件激活；下载接近 7.5 MB 才是真的重下。两种原因的处置完全不同。
+    if (stage == "boot") {
+      overlay.stage(stage, text.ifEmpty { stage } + "（" + PluginCache.summary() + "）")
       return
     }
     overlay.stage(stage, text.ifEmpty { stage })

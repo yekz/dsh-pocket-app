@@ -339,6 +339,13 @@ object LineRelay {
           uin = BufferedInputStream(fresh.input)
           uout = fresh.output
         }
+        // 插件包命中本地缓存：字节直接从磁盘写给页面，这条请求连上游都不开。
+        val cached = PluginCache.wants(req.method, req.path)
+        if (cached && PluginCache.serve(t.hostHeader, req.path, cout)) {
+          cout.flush()
+          link.lastReadAt = nowMs()
+          continue
+        }
         uout.write(rewriteRequest(req, t).toByteArray(Charsets.ISO_8859_1))
         uout.flush()
         if (!copyBody(cin, uout, req, response = false)) break
@@ -354,7 +361,12 @@ object LineRelay {
           pipeBoth(link, cin, cout, uin, uout)
           break
         }
-        if (!copyBody(uin, cout, resp, response = true)) break
+        // 插件包没命中：转发的同时捞一份完整 body，读完再落盘。异常大的响应不进内存。
+        val sink = if (cached && resp.status == 200) BodySink(PluginCache.MAX_ENTRY_BYTES) else null
+        if (!copyBody(uin, cout, resp, response = true, sink = sink)) break
+        if (sink != null && !sink.overflow) {
+          PluginCache.store(t.hostHeader, req.path, resp.start, resp.lines.drop(1), sink.bytes())
+        }
         cout.flush()
         if (!keepAlive(req, resp)) break
       }
@@ -555,10 +567,16 @@ object LineRelay {
    * 三种情况：有 `Content-Length` 就搬那么多；`Transfer-Encoding: chunked` 就按块搬；
    * 两个都没有时，请求没有 body、响应是「连到关」——后者搬完这条连接就作废。
    */
-  private fun copyBody(input: InputStream, out: OutputStream, head: Head, response: Boolean): Boolean {
-    if (head.isChunked) return copyChunked(input, out)
+  private fun copyBody(
+    input: InputStream,
+    out: OutputStream,
+    head: Head,
+    response: Boolean,
+    sink: BodySink? = null,
+  ): Boolean {
+    if (head.isChunked) return copyChunked(input, out, sink)
     val len = head.contentLength
-    if (len >= 0) return copyN(input, out, len)
+    if (len >= 0) return copyN(input, out, len, sink)
     if (!response) return true
     if (head.status == 204 || head.status == 304 || head.status / 100 == 1) return true
     val buf = ByteArray(BUF)
@@ -566,24 +584,26 @@ object LineRelay {
       val n = input.read(buf)
       if (n < 0) return true
       out.write(buf, 0, n)
+      sink?.write(buf, 0, n)
       out.flush()
     }
   }
 
-  private fun copyN(input: InputStream, out: OutputStream, count: Int): Boolean {
+  private fun copyN(input: InputStream, out: OutputStream, count: Int, sink: BodySink? = null): Boolean {
     var left = count
     val buf = ByteArray(BUF)
     while (left > 0) {
       val n = input.read(buf, 0, minOf(buf.size, left))
       if (n < 0) return false
       out.write(buf, 0, n)
+      sink?.write(buf, 0, n)
       out.flush()
       left -= n
     }
     return true
   }
 
-  private fun copyChunked(input: InputStream, out: OutputStream): Boolean {
+  private fun copyChunked(input: InputStream, out: OutputStream, sink: BodySink? = null): Boolean {
     while (true) {
       val line = readLine(input) ?: return false
       out.write((line + "\r\n").toByteArray(Charsets.ISO_8859_1))
@@ -598,12 +618,36 @@ object LineRelay {
           if (tail.isEmpty()) return true
         }
       }
-      if (!copyN(input, out, size)) return false
+      if (!copyN(input, out, size, sink)) return false
       // 每块数据后面跟着自己的 CRLF
       val gap = readLine(input) ?: return false
       out.write((gap + "\r\n").toByteArray(Charsets.ISO_8859_1))
       out.flush()
     }
+  }
+
+  /**
+   * 转发途中旁路一份完整 body，用来落盘进插件缓存。
+   *
+   * 超过上限就丢弃并置 overflow——宁可这次不缓存，也不能为了缓存把几百 MB 搬进内存。
+   */
+  private class BodySink(private val cap: Int) {
+    private val out = java.io.ByteArrayOutputStream()
+
+    @Volatile
+    var overflow = false
+      private set
+
+    fun write(buf: ByteArray, off: Int, len: Int) {
+      if (overflow) return
+      if (out.size() + len > cap) {
+        overflow = true
+        return
+      }
+      out.write(buf, off, len)
+    }
+
+    fun bytes(): ByteArray = out.toByteArray()
   }
 
   private fun keepAlive(req: Head, resp: Head): Boolean {
