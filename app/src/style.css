@@ -700,6 +700,34 @@ button.set-row:hover { color: var(--clay-deep); }
   min-height: 0;
   height: 100%;
 }
+/* 运行状态回显：RUN_ERROR 的失败原因常驻在消息区上方，用户可关闭。
+   不用 position:absolute 盖住输入框，走正常文档流把消息区压矮一点。 */
+.chat-run-error {
+  flex: none;
+  display: flex;
+  align-items: flex-start;
+  gap: 8px;
+  margin: 8px 12px 0;
+  padding: 9px 11px;
+  border: 1px solid color-mix(in oklab, var(--off) 40%, var(--line));
+  border-radius: 9px;
+  background: color-mix(in oklab, var(--off) 9%, var(--surface));
+  color: var(--off);
+  font: 12.5px/1.5 var(--sans);
+  word-break: break-word;
+}
+.chat-run-error-msg { flex: 1; min-width: 0; }
+.chat-run-error-close {
+  flex: none;
+  border: 0;
+  background: none;
+  color: inherit;
+  font: 400 20px/1 var(--sans);
+  cursor: pointer;
+  padding: 0 2px;
+  opacity: .75;
+}
+.chat-run-error-close:hover { opacity: 1; }
 /* 首屏骨架：CopilotKit 大包动态 import 期间先显示，React 挂载前移除。
    样式只用首屏 CSS 变量，不依赖 CopilotKit 的 styles.css（那时还没加载）。 */
 .chat-skeleton {

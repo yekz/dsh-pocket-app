@@ -2,7 +2,7 @@
 // HttpAgent 不直连插件端点（跨站无 CORS），而是注入 ipc-fetch.js 造的 fetch，
 // 经 Rust pocket_fetch_stream 转发 POST /__dsh-pocket/agui/run，SSE 逐块回流。
 // 会话 id 由 fetch 注入 body；CopilotKit 只认 threadId，两者分开。
-import React, { useEffect, useRef } from 'react';
+import React, { useEffect, useRef, useSyncExternalStore } from 'react';
 import { createRoot } from 'react-dom/client';
 import { CopilotKit, CopilotChat, useInterrupt, HttpAgent } from '@copilotkit/react-core/v2';
 import '@copilotkit/react-core/v2/styles.css';
@@ -10,6 +10,7 @@ import { createIpcFetch } from './ipc-fetch.js';
 import { parseHistoryPage } from './history.js';
 import { createHistoryCache } from './history-cache.js';
 import { createHistoryAgent } from './history-agent.js';
+import { createRunStatus } from './run-status.js';
 import {
   findScrollEl,
   isNearBottom,
@@ -124,15 +125,39 @@ function ScrollController({ rootRef, agent, onLoadOlder, stateRef, log }) {
   return null;
 }
 
-function ChatInner({ agent, rootRef, onLoadOlder, stateRef, log }) {
+/** 运行状态回显：CopilotKit 收到 RUN_ERROR 只触发重绘、不展示失败原因，
+ *  这里订阅 agent 事件自己渲染一条可关闭的错误条。 */
+function RunErrorBanner({ runStatus }) {
+  const state = useSyncExternalStore(runStatus.subscribe, runStatus.getSnapshot, runStatus.getSnapshot);
+  if (state.status !== 'error' || !state.message) return null;
+  return (
+    <div className="chat-run-error" role="alert">
+      <span className="chat-run-error-msg">{String(state.message)}</span>
+      <button type="button" className="chat-run-error-close" onClick={() => runStatus.reset()} aria-label="关闭错误提示">×</button>
+    </div>
+  );
+}
+
+function ChatInner({ agent, rootRef, onLoadOlder, stateRef, log, runStatus }) {
   // useInterrupt 必须在 CopilotKit provider 内调用。renderInChat 默认 true，
   // 元素会被发布进 CopilotChat 的消息流，不用手动放置。
   useInterrupt({
     agentId: AGENT_ID,
     render: (props) => <InterruptCard {...props} />,
   });
+  // 订阅 AG-UI 事件喂给运行状态机。onEvent 覆盖所有事件（RUN_* 在其中），
+  // 比单独 onRunErrorEvent 更全，还能记录 running→done 的迁移。
+  useEffect(() => {
+    const sub = agent?.subscribe?.({
+      onEvent: ({ event }) => {
+        try { runStatus.onEvent(event); } catch { /* 忽略 */ }
+      },
+    });
+    return () => sub?.unsubscribe?.();
+  }, [agent, runStatus]);
   return (
     <>
+      <RunErrorBanner runStatus={runStatus} />
       <ScrollController
         rootRef={rootRef}
         agent={agent}
@@ -169,6 +194,8 @@ export function mountChat(mountEl, { serverId, sessionId }) {
   });
 
   const threadId = threadIdOf(serverId, sessionId);
+  // 运行状态机：每个会话实例独立；订阅 agent 事件驱动错误条渲染。
+  const runStatus = createRunStatus();
   // 历史缓存种子：上次看过的内容同步注入首屏，网络刷新后台覆盖。
   // 模块级单例，跨多次 mountChat 复用；热路径读内存不读 localStorage。
   const historyCache = createHistoryCache();
@@ -275,6 +302,7 @@ export function mountChat(mountEl, { serverId, sessionId }) {
         onLoadOlder={onLoadOlder}
         stateRef={stateRef}
         log={logToNative}
+        runStatus={runStatus}
       />
     </CopilotKit>,
   );
