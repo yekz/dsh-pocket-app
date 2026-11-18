@@ -700,6 +700,38 @@ button.set-row:hover { color: var(--clay-deep); }
   min-height: 0;
   height: 100%;
 }
+/* 首屏骨架：CopilotKit 大包动态 import 期间先显示，React 挂载前移除。
+   样式只用首屏 CSS 变量，不依赖 CopilotKit 的 styles.css（那时还没加载）。 */
+.chat-skeleton {
+  flex: 1;
+  min-height: 0;
+  padding: 20px 16px;
+  display: flex;
+  flex-direction: column;
+  gap: 14px;
+  overflow: hidden;
+}
+.chat-skeleton-line {
+  height: 16px;
+  border-radius: 6px;
+  background: var(--line-wash, rgba(0, 0, 0, .06));
+  animation: chat-skeleton-pulse 1.2s ease-in-out infinite;
+}
+.chat-skeleton-line.short { width: 62%; }
+.chat-skeleton-line:nth-child(even) { width: 78%; margin-left: auto; }
+.chat-skeleton-hint {
+  margin: 8px 0 0;
+  color: var(--ink-muted, #888);
+  font-size: 13px;
+  text-align: center;
+}
+@keyframes chat-skeleton-pulse {
+  0%, 100% { opacity: .5; }
+  50% { opacity: 1; }
+}
+@media (prefers-reduced-motion: reduce) {
+  .chat-skeleton-line { animation: none; }
+}
 /* Agent 提问卡：useInterrupt 渲染器挂进 CopilotChat 的消息流。 */
 .chat-interrupt {
   padding: 10px 12px;

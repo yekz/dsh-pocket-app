@@ -86,38 +86,89 @@ test('非数组输入、坏 data 都不抛错', () => {
   assert.deepEqual(eventsToAguiMessages([null, {}, append('user/message', {})]), []);
 });
 
-test('createHistoryLoader 从 observeSession.events 读历史并映射，用完释放租约', async () => {
+const record = (event) => ({ type: 'event', event });
+const seqEvents = (events) => events.map((event, i) => record({ ...event, seq: i + 1 }));
+
+const apiCtx = (history) => ({
+  get: (name) => (name === 'apiProxy' ? { sessions: { history } } : undefined),
+});
+
+test('createHistoryLoader 走 apiProxy.sessions.history 拿首页，返回 messages/hasMore/oldestSeq 且显式传 signal', async () => {
+  let called = null;
+  const events = seqEvents([
+    append('user/message', { id: 'u1', source: { kind: 'user' }, content: [{ type: 'text', text: '你好' }] }, 100),
+    append('assistant/message', { message: { id: 'a1', content: '你好呀' } }, 200),
+  ]);
+  const ctx = apiCtx(async (req, signal) => {
+    called = { req, hasSignal: signal !== undefined };
+    return { result: { ok: true, value: { events, hasMore: true } } };
+  });
+  const load = createHistoryLoader(ctx);
+  const out = await load({ sessionId: 'session-x', maxMessages: 20 });
+  assert.deepEqual(out.messages, [
+    { id: 'u1', role: 'user', content: '你好', metadata: { timestamp: 100 } },
+    { id: 'a1', role: 'assistant', content: '你好呀', metadata: { timestamp: 200 } },
+  ]);
+  assert.equal(out.hasMore, true);
+  assert.equal(out.oldestSeq, 1, 'oldestSeq 是最小 event.seq，供上拉加载游标');
+  assert.equal(called.req.method, 'session.history');
+  assert.equal(called.req.payload.sessionId, 'session-x');
+  assert.equal(called.req.payload.maxMessages, 20);
+  assert.equal(called.hasSignal, true, 'signal 必须显式传，宿主直接读 signal.aborted');
+});
+
+test('createHistoryLoader 透传 beforeSeq 游标加载更早一页', async () => {
+  let payload = null;
+  const ctx = apiCtx(async (req) => {
+    payload = req.payload;
+    return { result: { ok: true, value: { events: [], hasMore: false } } };
+  });
+  const load = createHistoryLoader(ctx);
+  await load({ sessionId: 'x', beforeSeq: 42, maxMessages: 30 });
+  assert.equal(payload.beforeSeq, 42, 'beforeSeq 必须原样透传给宿主');
+  assert.equal(payload.maxMessages, 30);
+  assert.equal('beforeSeq' in payload, true);
+});
+
+test('首页请求不带 beforeSeq 字段（宿主语义：从最新往前）', async () => {
+  let payload = null;
+  const ctx = apiCtx(async (req) => {
+    payload = req.payload;
+    return { result: { ok: true, value: { events: [], hasMore: false } } };
+  });
+  await createHistoryLoader(ctx)({ sessionId: 'x', maxMessages: 20 });
+  assert.equal('beforeSeq' in payload, false, '首页不该带 beforeSeq');
+});
+
+test('createHistoryLoader 信封 ok:false 或缺服务回空结构不抛错', async () => {
+  const fail = createHistoryLoader(apiCtx(async () => ({ result: { ok: false, error: { code: 'E', message: 'bad' } } })));
+  const empty = createHistoryLoader({});
+  const blank = { messages: [], hasMore: false, oldestSeq: null };
+  assert.deepEqual(await fail({ sessionId: 'x' }), blank);
+  assert.deepEqual(await empty({ sessionId: 'x' }), blank);
+});
+
+test('createHistoryLoader 无 apiProxy 时退回 observeSession.events（旧宿主），hasMore=false，用完释放租约', async () => {
   let released = 0;
   let observedWith = null;
   const events = [
     append('user/message', { id: 'u1', source: { kind: 'user' }, content: [{ type: 'text', text: '你好' }] }, 100),
     append('assistant/message', { message: { id: 'a1', content: '你好呀' } }, 200),
   ];
-  const observation = {
-    events,
-    [Symbol.dispose]: () => { released += 1; },
-  };
+  const observation = { events, [Symbol.dispose]: () => { released += 1; } };
   const ctx = {
     get: (name) => (name === 'sessionQuery'
       ? { observeSession: async (id, opts) => { observedWith = { id, opts }; return observation; } }
       : undefined),
   };
   const load = createHistoryLoader(ctx);
-  const messages = await load({ sessionId: 'session-x' });
-  assert.deepEqual(messages, [
+  const out = await load({ sessionId: 'session-x', maxMessages: 20 });
+  assert.deepEqual(out.messages, [
     { id: 'u1', role: 'user', content: '你好', metadata: { timestamp: 100 } },
     { id: 'a1', role: 'assistant', content: '你好呀', metadata: { timestamp: 200 } },
   ]);
-  assert.equal(observedWith.id, 'session-x');
+  assert.equal(out.hasMore, false);
+  assert.equal(out.oldestSeq, null);
   assert.equal(observedWith.opts.projectionMode, 'none', 'history 只需 events，用 none 最省');
   assert.equal(released, 1, '租约必须释放，否则会话被钉在宿主投影缓存');
-});
-
-test('createHistoryLoader 缺服务或坏 sessionId 不抛错，回空数组', async () => {
-  const empty = createHistoryLoader({});
-  assert.deepEqual(await empty({ sessionId: 'x' }), []);
-  const noEvents = createHistoryLoader({
-    get: (name) => (name === 'sessionQuery' ? { observeSession: async () => ({}) } : undefined),
-  });
-  assert.deepEqual(await noEvents({ sessionId: 'x' }), []);
 });

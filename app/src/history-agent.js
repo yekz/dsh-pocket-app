@@ -1,31 +1,58 @@
-// 历史注入的时机修复。
+// 历史注入的时机修复 + 首屏提速。
 //
-// 背景：CopilotKit core 在首次 connectAgent 时无条件 `agent.setMessages([])`
+// 背景一（时机）：CopilotKit core 在首次 connectAgent 时无条件 `agent.setMessages([])`
 // （node_modules/@copilotkit/core/dist/index.mjs 约 4430 行，isFreshRestore 分支）。
 // chat.jsx 原来在挂载 React 之前发 historyOnly 请求、拿到就 setMessages——
 // 这一次注入必然被随后的清空覆盖，所以「历史会话流不渲染」。
 //
-// 修复：继承底层 agent，覆盖 connectAgent。super 返回时清空已经发生，
-// 这时再 setMessages(历史)，历史就是最后一次写入，不会被覆盖。
-// 加载失败静默忽略——不挡连接，也不挡发消息。
+// 背景二（速度）：旧实现在 connectAgent 里 `await loadHistory()`，首屏要等一次
+// 完整网络往返（几百毫秒到 2 秒）。super.connectAgent 其实不发网络（HttpAgent
+// 只 override run()，connect() 未实现被吞），等待全在 loadHistory 这一跳。
+//
+// 修复（两段式注入）：
+//   ① super 返回（清空已发生）后，同步注入缓存 getCached()——0 网络，首屏立刻有内容；
+//   ② 网络刷新 loadHistory() 放后台，返回后整体覆盖，并 saveCached() 回写。
+// 两段都在清空之后，语义正确；刷新失败保留缓存，不挡连接也不挡发消息。
 //
 // AgentClass 由调用方显式传入（chat.jsx 传 HttpAgent，单测传假类），
 // 这样本模块不 import React/CopilotKit，node:test 可以直接跑。
 
-export function createHistoryAgent({ AgentClass, url, fetchImpl, loadHistory }) {
+export function createHistoryAgent({ AgentClass, url, fetchImpl, loadHistory, getCached, saveCached }) {
   if (typeof AgentClass !== 'function') {
     throw new Error('history-agent: 需要底层 Agent 构造器');
   }
 
+  const readCached = () => {
+    try {
+      const cached = typeof getCached === 'function' ? getCached() : null;
+      return Array.isArray(cached) && cached.length ? cached : null;
+    } catch {
+      return null;
+    }
+  };
+
   class HistoryAgent extends AgentClass {
     async connectAgent(input, subscriber) {
       const result = await super.connectAgent(input, subscriber);
-      try {
-        const messages = await loadHistory();
-        if (Array.isArray(messages) && messages.length) this.setMessages(messages);
-      } catch {
-        /* 历史加载失败不影响连接与发消息 */
-      }
+
+      // 第一段：同步注入缓存（无 I/O）。CopilotKit 的清空发生在 super 之前，
+      // 这是清空后的第一次写入，首屏立刻看到上次的历史。
+      const cached = readCached();
+      if (cached) this.setMessages(cached);
+
+      // 第二段：网络刷新走后台，不 await。返回后整体覆盖（不是 merge），
+      // 最终态与后端一致；失败静默保留缓存。
+      Promise.resolve()
+        .then(loadHistory)
+        .then((fresh) => {
+          if (!Array.isArray(fresh) || !fresh.length) return;
+          this.setMessages(fresh);
+          try { saveCached?.(fresh); } catch { /* 写缓存失败不影响显示 */ }
+        })
+        .catch(() => {
+          /* 历史刷新失败：保留缓存，不影响连接与发消息 */
+        });
+
       return result;
     }
   }

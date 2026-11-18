@@ -2,19 +2,30 @@
 // HttpAgent 不直连插件端点（跨站无 CORS），而是注入 ipc-fetch.js 造的 fetch，
 // 经 Rust pocket_fetch_stream 转发 POST /__dsh-pocket/agui/run，SSE 逐块回流。
 // 会话 id 由 fetch 注入 body；CopilotKit 只认 threadId，两者分开。
-import React, { useMemo } from 'react';
+import React, { useEffect, useRef } from 'react';
 import { createRoot } from 'react-dom/client';
 import { CopilotKit, CopilotChat, useInterrupt, HttpAgent } from '@copilotkit/react-core/v2';
 import '@copilotkit/react-core/v2/styles.css';
 import { createIpcFetch } from './ipc-fetch.js';
-import { parseMessagesSnapshot } from './history.js';
+import { parseHistoryPage } from './history.js';
+import { createHistoryCache } from './history-cache.js';
 import { createHistoryAgent } from './history-agent.js';
+import {
+  findScrollEl,
+  isNearBottom,
+  scrollToBottom,
+  mergeOlderMessages,
+  attachScroll,
+} from './chat-scroll.js';
 import {
   AGENT_ID,
   aguiAgentUrl,
   threadIdOf,
   readViewMode,
 } from './chat-config.js';
+
+/** 首屏消息条数。移动端一屏约 6~10 条，16 条约 1~2 屏缓冲；上拉再补更早的。 */
+const FIRST_PAGE_SIZE = 16;
 
 /** 提问卡：CopilotKit 的 useInterrupt 渲染器。DSH 侧发 standard interrupt 时显示。
  *  结构做防御性读取——AG-UI 1.0/1.1 draft 的 interrupt payload 字段可能不同。 */
@@ -41,14 +52,82 @@ function InterruptCard({ interrupt, event, resolve, cancel }) {
   );
 }
 
-function ChatInner() {
+/**
+ * 滚动控制器：CopilotKit 内置 pin-to-bottom 管新消息追加，但异步注入历史时
+ * threadId 没变，内置不会强制滚到底。这里补两件事：
+ * ① 首次消息到达时强制贴底（之后交给内置，用户上滚的暂停语义不破坏）；
+ * ② 上滚到顶触发 onLoadOlder，并按新增高度修正 scrollTop 保持位置不跳。
+ */
+function ScrollController({ rootRef, agent, onLoadOlder, stateRef, log }) {
+  useEffect(() => {
+    const root = rootRef.current;
+    if (!root) return undefined;
+    let detach = () => {};
+    let raf = 0;
+    let didInitialScroll = false;
+
+    // CopilotChat 是异步渲染的，滚动容器可能还没出现，轮询几帧等它。
+    const tryAttach = () => {
+      const el = findScrollEl(root);
+      if (!el) return false;
+      detach = attachScroll(el, {
+        onLoadOlder,
+        isLoading: () => stateRef.loading,
+        log,
+      });
+      return true;
+    };
+    if (!tryAttach()) {
+      let tries = 0;
+      const poll = () => {
+        if (tryAttach() || ++tries > 90) return;
+        raf = requestAnimationFrame(poll);
+      };
+      raf = requestAnimationFrame(poll);
+    }
+
+    // 首次消息到达后贴底一次。之后流式增量由 CopilotKit 内置 pin-to-bottom 接管，
+    // 用户上滚后内置会暂停贴底，这里不再干预。
+    const sub = agent?.subscribe?.({
+      onMessagesChanged: ({ messages }) => {
+        if (didInitialScroll || !Array.isArray(messages) || !messages.length) return;
+        didInitialScroll = true;
+        raf = requestAnimationFrame(() => {
+          const el = findScrollEl(root);
+          // 只有用户还没上滚（原本就贴底）才强制拉到底，避免抢走阅读位置。
+          if (el && isNearBottom(el, 80)) scrollToBottom(el, 'instant');
+        });
+      },
+    });
+
+    return () => {
+      detach();
+      if (raf) cancelAnimationFrame(raf);
+      sub?.unsubscribe?.();
+    };
+  }, [rootRef, agent, onLoadOlder, stateRef, log]);
+  return null;
+}
+
+function ChatInner({ agent, rootRef, onLoadOlder, stateRef, log }) {
   // useInterrupt 必须在 CopilotKit provider 内调用。renderInChat 默认 true，
   // 元素会被发布进 CopilotChat 的消息流，不用手动放置。
   useInterrupt({
     agentId: AGENT_ID,
     render: (props) => <InterruptCard {...props} />,
   });
-  return <CopilotChat agentId={AGENT_ID} className="chat-panel" />;
+  return (
+    <>
+      <ScrollController
+        rootRef={rootRef}
+        agent={agent}
+        onLoadOlder={onLoadOlder}
+        stateRef={stateRef}
+        log={log}
+      />
+      <CopilotChat agentId={AGENT_ID} className="chat-panel" />
+    </>
+  );
 }
 
 /**
@@ -75,33 +154,97 @@ export function mountChat(mountEl, { serverId, sessionId }) {
   });
 
   const threadId = threadIdOf(serverId, sessionId);
+  // 历史缓存种子：上次看过的内容同步注入首屏，网络刷新后台覆盖。
+  // 模块级单例，跨多次 mountChat 复用；热路径读内存不读 localStorage。
+  const historyCache = createHistoryCache();
+  const rootRef = { current: mountEl };
+  // 分页游标与加载锁放在一个可变对象里，ScrollController 与 loadHistory 共享。
+  const stateRef = { oldestSeq: null, hasMore: false, loading: false };
 
-  // 历史回放：CopilotKit core 首次 connectAgent 会无条件 setMessages([]) 清空
-  // （core/dist/index.mjs 约 4430 行，isFreshRestore 分支）。挂载前的 fire-and-forget
-  // 注入必被覆盖，这正是「历史不渲染」的真凶。改用 createHistoryAgent：覆盖
-  // connectAgent，在 super 返回后（清空已发生）再 setMessages(历史)，确保最后一次
-  // 写入是历史。服务端 historyOnly 回 MESSAGES_SNAPSHOT，不发消息、不占写锁。
-  const loadHistory = async () => {
+  // historyOnly 拉一页：不占写锁、不发消息。beforeSeq 游标走真分页；
+  // 解析出的 hasMore/oldestSeq 存进 stateRef 供上拉加载。返回 messages 数组
+  // 给 createHistoryAgent（它在 connect 清空后 setMessages）。
+  const fetchHistoryPage = async ({ beforeSeq } = {}) => {
+    const body = {
+      threadId,
+      runId: `history-${threadId}-${beforeSeq ?? 'first'}`,
+      sessionId,
+      historyOnly: true,
+      messages: [],
+      maxMessages: FIRST_PAGE_SIZE,
+    };
+    if (beforeSeq != null) body.beforeSeq = beforeSeq;
     const res = await ipcFetch(aguiAgentUrl(), {
       method: 'POST',
       headers: { 'content-type': 'application/json' },
-      body: JSON.stringify({
-        threadId,
-        runId: `history-${threadId}`,
-        sessionId,
-        historyOnly: true,
-        messages: [],
-      }),
+      body: JSON.stringify(body),
     });
-    return parseMessagesSnapshot(await res.text());
+    return parseHistoryPage(await res.text());
   };
 
+  const loadHistory = async () => {
+    const page = await fetchHistoryPage();
+    stateRef.oldestSeq = page.oldestSeq;
+    stateRef.hasMore = page.hasMore;
+    return page.messages;
+  };
+
+  // CopilotKit core 首次 connectAgent 会无条件 setMessages([]) 清空
+  // （core/dist/index.mjs 约 4430 行，isFreshRestore 分支）。挂载前注入必被
+  // 覆盖。createHistoryAgent 覆盖 connectAgent，在 super 返回后（清空已发生）
+  // 再 setMessages(历史)，确保最后一次写入是历史。
   const agent = createHistoryAgent({
     AgentClass: HttpAgent,
     url: aguiAgentUrl(),
     fetchImpl: ipcFetch,
     loadHistory,
+    // 缓存命中时同步带出分页游标，让上拉加载不等网络刷新就能用。
+    getCached: () => {
+      const entry = historyCache.get(threadId);
+      if (!entry) return null;
+      if (Number.isSafeInteger(entry.oldestSeq)) stateRef.oldestSeq = entry.oldestSeq;
+      stateRef.hasMore = entry.hasMore === true;
+      return entry.messages;
+    },
+    saveCached: (messages) => historyCache.set(threadId, {
+      messages,
+      oldestSeq: stateRef.oldestSeq,
+      hasMore: stateRef.hasMore,
+    }),
   });
+
+  // 上拉到顶加载更早一页：beforeSeq 用首页回传的 oldestSeq，拉到后按 id 去重
+  // prepend 合并；保持滚动位置不跳（补上新内容增加的高度）。
+  const onLoadOlder = async () => {
+    if (stateRef.loading || !stateRef.hasMore || stateRef.oldestSeq == null) return;
+    const el = findScrollEl(mountEl);
+    const beforeHeight = el?.scrollHeight ?? 0;
+    const beforeTop = el?.scrollTop ?? 0;
+    stateRef.loading = true;
+    try {
+      const page = await fetchHistoryPage({ beforeSeq: stateRef.oldestSeq });
+      stateRef.hasMore = page.hasMore;
+      if (page.oldestSeq != null) stateRef.oldestSeq = page.oldestSeq;
+      if (page.messages.length) {
+        const current = Array.isArray(agent.messages) ? agent.messages : [];
+        agent.setMessages(mergeOlderMessages(page.messages, current));
+        logToNative('info', `chat-scroll: 上拉加载 ${page.messages.length} 条更早消息`);
+        // 内容在顶部变高，把 scrollTop 补上高度差，视觉停在同一条消息。
+        rafScroll(() => {
+          const el2 = findScrollEl(mountEl);
+          if (el2) el2.scrollTop = beforeTop + (el2.scrollHeight - beforeHeight);
+        });
+      }
+    } catch (err) {
+      logToNative('error', `chat-scroll: 加载更早消息失败：${err?.message ?? err}`);
+    } finally {
+      stateRef.loading = false;
+    }
+  };
+
+  // 移除首屏骨架（CopilotKit 尚未加载时由 index.html 的静态骨架占位）。
+  const skeleton = mountEl.querySelector?.('.chat-skeleton');
+  skeleton?.remove?.();
 
   try { window.PocketUI?.logWrite?.('info', `mountChat 构造 agent 完成，准备 root.render thread=${threadId}`); } catch { /* 忽略 */ }
   const root = createRoot(mountEl);
@@ -111,7 +254,13 @@ export function mountChat(mountEl, { serverId, sessionId }) {
       threadId={threadId}
       selfManagedAgents={{ [AGENT_ID]: agent }}
     >
-      <ChatInner />
+      <ChatInner
+        agent={agent}
+        rootRef={rootRef}
+        onLoadOlder={onLoadOlder}
+        stateRef={stateRef}
+        log={logToNative}
+      />
     </CopilotKit>,
   );
 
@@ -119,6 +268,12 @@ export function mountChat(mountEl, { serverId, sessionId }) {
     try { agent.abortRun?.(); } catch { /* 没有在跑就忽略 */ }
     root.unmount();
   };
+}
+
+/** 一次动画帧后执行，用于等 React 把新消息画进 DOM 再修正滚动。 */
+function rafScroll(fn) {
+  if (typeof requestAnimationFrame === 'function') requestAnimationFrame(fn);
+  else setTimeout(fn, 16);
 }
 
 /** 供 main.js 判定是否处于本地模式（读同一份持久化）。 */
