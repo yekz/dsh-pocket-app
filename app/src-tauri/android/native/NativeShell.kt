@@ -1037,6 +1037,26 @@ class NativeShell(
    * 壳原来只在 [openSession] 里记当前会话，于是直连、切机器、或用户自己在宿主里
    * 切了会话时，底栏进度一直空着——要等去抽屉里点一下那条会话才有数。
    */
+  /**
+   * 本地聊天页点会话的瞬间回报当前机器 + 会话。顶栏据此立即重画，不等会话快照。
+   *
+   * 与 [notePageSession] 的分工：那边只从远程页拿到会话 id，机器只能靠快照猜；
+   * 这边是本地页点侧边栏，机器 id 与会话 id 都是确切的，是「当前在看哪台哪条」的权威来源。
+   * 快照（[snapshotPlatform] / [sessionTitle] 的兜底）只在冷启动、还没有点击时生效。
+   */
+  fun noteCurrentTarget(serverId: String, sessionId: String) {
+    if (serverId.isEmpty() || sessionId.isEmpty()) return
+    val changed = serverId != currentServerId || sessionId != currentSessionId
+    currentServerId = serverId
+    currentSessionId = sessionId
+    if (!changed) return
+    activity.runOnUiThread {
+      markSeen(sessionId, updatedAtOf(sessionId))
+      renderTopBar()
+      refreshLive()
+    }
+  }
+
   fun notePageSession(sessionId: String) {
     if (sessionId.isEmpty() || sessionId == currentSessionId) return
     currentSessionId = sessionId

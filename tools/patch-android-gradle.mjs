@@ -202,7 +202,9 @@ import androidx.core.view.WindowCompat
 import androidx.core.view.WindowInsetsCompat
 import androidx.core.view.WindowInsetsControllerCompat
 import com.yekz.dshpocket.native.NativeShell
+import com.yekz.dshpocket.native.NativeShellBridge
 import com.yekz.dshpocket.native.NotifyPrefs
+import org.json.JSONObject
 import java.util.concurrent.atomic.AtomicInteger
 
 // 后台保活前台服务的常亮通知。渠道单独一条（IMPORTANCE_LOW，不打断用户），
@@ -846,6 +848,26 @@ class MainActivity : TauriActivity() {
     @JavascriptInterface
     fun noteSession(id: String) {
       runOnUiThread { shell?.notePageSession(id) }
+    }
+
+    /**
+     * 本地聊天页点会话瞬间回报机器 + 会话：顶栏立即重画，不等快照。
+     * 只报变化由 NativeShell.noteCurrentTarget 去重。
+     */
+    @JavascriptInterface
+    fun noteTarget(serverId: String, sessionId: String) {
+      runOnUiThread { shell?.noteCurrentTarget(serverId, sessionId) }
+    }
+
+    /**
+     * 本地页把一条分级日志写进电脑侧 native_log（日志页可见）。
+     * release WebView 吞 console，这是真机上拿到 ipc-fetch 诊断的唯一通道。
+     * 异步上报、失败不影响页面；参数用 JSON 传递 level 与 message。
+     */
+    @JavascriptInterface
+    fun logWrite(level: String, message: String) {
+      val body = JSONObject().put("level", level).put("message", message).toString()
+      NativeShellBridge.submit("shell.logWrite", body)
     }
 
     /** 整份快照（JSON 字符串，空串＝空态）。页面每 2 秒比一次 at，变了才推。 */

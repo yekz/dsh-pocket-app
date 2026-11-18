@@ -63,6 +63,50 @@ test('createIpcFetch: invoke 收到 path/body/channel，响应是 SSE 字节流'
   assert.equal(text, 'data: A\n\ndata: B\n\n');
 });
 
+test('createIpcFetch: 各阶段写分级日志，release WebView 吞 console 时仍可诊断', async () => {
+  const logs = [];
+  const log = (level, msg) => logs.push(`[${level}] ${msg}`);
+  class FakeChannel {
+    constructor(cb) { this.cb = cb; }
+    emit(data) { this.cb({ data }); }
+  }
+  const ipcFetch = createIpcFetch({
+    invoke: async (_cmd, args) => {
+      args.onChunk.emit(new TextEncoder().encode('data: hi\n\n'));
+      return null;
+    },
+    Channel: FakeChannel,
+    machineId: 'srv-9',
+    sessionId: 'sess-9',
+    log,
+  });
+  const res = await ipcFetch('https://x/__dsh-pocket/agui/run', { body: '{"messages":[]}' });
+  await new Response(res.body).text();
+  const joined = logs.join(' | ');
+  assert.match(joined, /ipc-fetch/, '日志带模块前缀，方便在日志页筛选');
+  assert.match(joined, /srv-9/, '日志带机器 id，定位是否绑到空机器');
+  assert.match(joined, /__dsh-pocket\/agui\/run/, '日志带 path');
+  assert.match(joined, /pocket_fetch_stream/, '日志带 invoke 的命令名');
+  assert.match(joined, /\[info\]/, '正常节点是 info 等级');
+});
+
+test('createIpcFetch: 机器 id 为空时 log 明确报出来，不静默抛', async () => {
+  const logs = [];
+  const ipcFetch = createIpcFetch({
+    invoke: async () => null,
+    Channel: class {},
+    machineId: '',
+    log: (level, msg) => logs.push(`[${level}] ${msg}`),
+  });
+  await assert.rejects(
+    () => ipcFetch('https://x/__dsh-pocket/agui/run', { body: '{}' }),
+    /没有选中的电脑/,
+  );
+  const joined = logs.join(' | ');
+  assert.match(joined, /没有选中的电脑|machineId.*空|id.*空/, '空 id 要写进日志');
+  assert.match(joined, /\[error\]/, '空 id 是 error 等级');
+});
+
 test('createIpcFetch: invoke 失败让响应流报错，不静默返回空', async () => {
   class FakeChannel {
     constructor(cb) {

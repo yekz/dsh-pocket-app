@@ -61,6 +61,9 @@ pub const DRAWER_LEVELS: [&str; 3] = ["server", "workspace", "session"];
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
 pub enum Method {
     Log,
+    /// 前端（本地聊天页 ipc-fetch 等）上报一行日志。参数 `{"level":"info|warn|error","message":"..."}`。
+    /// release WebView 吞 console，这是真机上唯一能拿到前端诊断的途径。
+    LogWrite,
     /// 首屏：平台、版本、地址簿、设置。
     Bootstrap,
     /// 每台电脑的线路状态（顶栏那两行延迟）。
@@ -129,6 +132,7 @@ pub fn route(method: &str) -> Option<Method> {
         "shell.tailcatTrace" => Some(Method::TailcatTrace),
         "shell.lineRelayPort" => Some(Method::LineRelayPort),
         "shell.log" => Some(Method::Log),
+        "shell.logWrite" => Some(Method::LogWrite),
         _ => None,
     }
 }
@@ -406,6 +410,14 @@ fn dispatch_inner(method: &str, params: &str) -> String {
             json!({ "port": crate::relay_port() }).to_string()
         }
         Method::Log => json!({ "text": crate::native_log::dump() }).to_string(),
+        Method::LogWrite => {
+            let level = crate::native_log::Level::parse(&field(params, "level"));
+            let message = field(params, "message");
+            if !message.is_empty() {
+                crate::native_log::log_at(level, message);
+            }
+            json!({ "ok": true }).to_string()
+        }
         Method::Sessions => {
             // 同上：`collect_sessions` 会逐台机器发 HTTP。放进 JNI 里同步跑，
             // 抽屉就永远停着「正在读取会话…」。回上一份快照，后台重算完再推。
@@ -858,6 +870,17 @@ mod tests {
         assert_eq!(route("shell.notifySetKind"), Some(Method::NotifySetKind));
         // 顶栏模式按钮：Kotlin 读写视图模式都走这一条。
         assert_eq!(route("shell.viewMode"), Some(Method::ViewMode));
+        // 前端日志上报通道：release WebView 吞 console，靠它把诊断送到日志页。
+        assert_eq!(route("shell.logWrite"), Some(Method::LogWrite));
+    }
+
+    #[test]
+    fn log_write_accepts_level_and_message() {
+        // logWrite 是把前端日志送进 native_log 的唯一通道；参数解析不能把它吞掉。
+        let out = dispatch("shell.logWrite", r#"{"level":"warn","message":"前端诊断测试"}"#);
+        assert!(out.contains("\"ok\""), "写入成功要回 ok：{out}");
+        let dump = crate::native_log::dump();
+        assert!(dump.contains("[WARN] 前端诊断测试"), "日志里要有带等级的那行：{dump}");
     }
 
     #[test]

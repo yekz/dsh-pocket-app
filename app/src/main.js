@@ -923,6 +923,10 @@ function showView(name) {
  *  import 失败要能退回网页模式，不能让用户卡在一块空白聊天页上。 */
 async function openChatView(serverId, sessionId) {
   chatTarget = { serverId, sessionId };
+  // 会话绑定单一权威源：点会话的这一刻就把机器+会话一次性报给原生壳。
+  // 顶栏的平台图标/标题据此立即重画，不再靠 2 秒一轮的快照慢慢猜——
+  // 快照只做冷启动兜底。改动要同步 tools/patch-android-gradle.mjs 的桥模板。
+  try { window.PocketUI?.noteTarget?.(serverId, sessionId); } catch (e) { /* 没有原生桥时忽略 */ }
   showView('chat');
   const root = $('#chatRoot');
   if (!root) return;

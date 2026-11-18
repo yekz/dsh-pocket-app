@@ -39,9 +39,21 @@ export function toBytes(data) {
  *   (url, init) => Promise<Response>
  * machineId 可为字符串或函数（切机器时动态取当前选中 id）。
  */
-export function createIpcFetch({ invoke, Channel, machineId, sessionId }) {
+export function createIpcFetch({ invoke, Channel, machineId, sessionId, log }) {
   const resolveId = typeof machineId === 'function' ? machineId : () => machineId;
   const resolveSession = typeof sessionId === 'function' ? sessionId : () => sessionId;
+  // release WebView 吞 console（Logger.shouldLog()=BuildConfig.DEBUG=false），
+  // 真机上「点了发送没回复」必须靠 log 回调把关键节点写到 Rust 的日志页。
+  // log 回调签名为 (level, message)，level ∈ info|warn|error，与 Rust native_log
+  // 和 Kotlin LogView 同口径。没有 log 时降级到对应等级的 console 方法。
+  const emit = typeof log === 'function'
+    ? log
+    : (level, msg) => {
+        try {
+          const fn = level === 'error' ? console.error : level === 'warn' ? console.warn : console.info;
+          (fn ?? console.log).call(console, msg);
+        } catch { /* 忽略 */ }
+      };
   if (typeof invoke !== 'function' || typeof Channel !== 'function') {
     throw new Error('ipc-fetch: 需要 Tauri 的 invoke 与 Channel');
   }
@@ -49,7 +61,12 @@ export function createIpcFetch({ invoke, Channel, machineId, sessionId }) {
   return async function ipcFetch(url, init = {}) {
     const path = aguiPathOf(url);
     const id = resolveId();
-    if (!id) throw new Error('ipc-fetch: 没有选中的电脑，无法转发 AG-UI 请求');
+    emit('info', `ipc-fetch: 请求 ${path} machineId=${id || '(空)'} sessionId=${resolveSession() || '(空)'}`);
+
+    if (!id) {
+      emit('error', 'ipc-fetch: 没有选中的电脑（machineId 为空），请求无法转发——顶栏/会话绑定可能没同步到原生页');
+      throw new Error('ipc-fetch: 没有选中的电脑，无法转发 AG-UI 请求');
+    }
 
     // HttpAgent 只发 AG-UI 标准 RunAgentInput（threadId/messages），不带 DSH 会话 id。
     // 端点要靠 sessionId 去 agents.resume 并把助手流归属到本会话，这里补上。
@@ -78,21 +95,31 @@ export function createIpcFetch({ invoke, Channel, machineId, sessionId }) {
     });
 
     // Channel 先建、回调先挂，再 invoke——Rust 可能在命令返回前就推来第一批字节。
+    let firstChunk = true;
     const channel = new Channel((message) => {
       if (!controller) return;
       const bytes = toBytes(message?.data);
-      if (bytes.length) controller.enqueue(bytes);
+      if (bytes.length) {
+        if (firstChunk) {
+          emit('info', `ipc-fetch: pocket_fetch_stream 回传首批 ${bytes.length} 字节`);
+          firstChunk = false;
+        }
+        controller.enqueue(bytes);
+      }
     });
 
+    emit('info', `ipc-fetch: invoke pocket_fetch_stream id=${id} path=${path}`);
     void Promise.resolve()
       .then(() => invoke('pocket_fetch_stream', { id, path, body, onChunk: channel }))
       .then(() => {
+        emit('info', `ipc-fetch: pocket_fetch_stream 返回，共${firstChunk ? '0' : '若干'}批字节，关闭流`);
         if (controller) {
           controller.close();
           controller = null;
         }
       })
       .catch((err) => {
+        emit('error', `ipc-fetch: pocket_fetch_stream 失败：${err?.message ?? err}`);
         if (controller) {
           controller.error(err);
           controller = null;

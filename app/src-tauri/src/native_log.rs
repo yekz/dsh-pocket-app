@@ -16,6 +16,35 @@ use std::io::Write;
 use std::path::PathBuf;
 use std::sync::{Mutex, OnceLock};
 
+/// 日志等级。前端（ipc-fetch 等）经桥上报时也走这套，日志页据此分色与筛选。
+/// 等级名与 Kotlin `LogView`、`app/src/ipc-fetch.js` 保持一致，守卫测试会钉住。
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub enum Level {
+    Info,
+    Warn,
+    Error,
+}
+
+impl Level {
+    /// 从字符串解析，非法值一律当 Info（日志不能因为拼错等级就丢掉）。
+    pub fn parse(s: &str) -> Self {
+        match s.trim().to_ascii_lowercase().as_str() {
+            "warn" | "warning" => Level::Warn,
+            "error" | "err" => Level::Error,
+            _ => Level::Info,
+        }
+    }
+
+    /// 日志行里的方括号标签，日志页按它识别颜色与筛选。
+    pub fn tag(self) -> &'static str {
+        match self {
+            Level::Info => "INFO",
+            Level::Warn => "WARN",
+            Level::Error => "ERROR",
+        }
+    }
+}
+
 /// 内存里留多少行。日志页只显示最近一批，早期内容落盘可查。
 const CAP: usize = 600;
 /// 落盘文件超过这个字节数就从头重写，避免无限长。
@@ -68,9 +97,15 @@ fn merge_tail(file_text: &str, early: &[String], cap: usize, old_max: usize) -> 
     merged
 }
 
-/// 记一行。时间戳用本机秒数，排障够用，也不引入依赖。
+/// 记一行 INFO。保留这个无等级签名，兼容全部既有调用点。
 pub fn log(msg: impl AsRef<str>) {
-    let line = format!("{} {}", stamp(), msg.as_ref());
+    log_at(Level::Info, msg);
+}
+
+/// 记一行带等级。时间戳用本机秒数，排障够用，也不引入依赖。
+/// 格式为 `HH:MM:SS [LEVEL] 正文`，日志页按 `[LEVEL]` 分色与筛选。
+pub fn log_at(level: Level, msg: impl AsRef<str>) {
+    let line = format!("{} [{}] {}", stamp(), level.tag(), msg.as_ref());
     {
         let Ok(mut lines) = LINES.lock() else { return };
         if lines.len() == CAP {
@@ -122,7 +157,7 @@ pub fn install_panic_hook() {
     let prev = std::panic::take_hook();
     std::panic::set_hook(Box::new(move |info| {
         let text = format!("PANIC {info}");
-        log(&text);
+        log_at(Level::Error, &text);
         prev(info);
     }));
 }
@@ -145,6 +180,18 @@ mod tests {
         log("甲");
         let text = dump();
         assert!(text.contains('甲'), "导出里应该带上刚写的行");
+    }
+
+    #[test]
+    fn level_tag_is_in_log_line_and_parse_is_case_insensitive() {
+        log_at(Level::Warn, "这是警告");
+        log_at(Level::Error, "这是错误");
+        let text = dump();
+        assert!(text.contains("[WARN] 这是警告"), "warn 行要带 [WARN] 标签");
+        assert!(text.contains("[ERROR] 这是错误"), "error 行要带 [ERROR] 标签");
+        assert_eq!(Level::parse("warn"), Level::Warn, "等级解析不分大小写");
+        assert_eq!(Level::parse("ERROR"), Level::Error);
+        assert_eq!(Level::parse("随便"), Level::Info, "非法等级回落 info，不丢日志");
     }
 
     #[test]

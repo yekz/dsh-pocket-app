@@ -5,6 +5,8 @@ import android.content.ClipData
 import android.content.ClipboardManager
 import android.content.Context
 import android.text.Editable
+import android.text.SpannableString
+import android.text.style.ForegroundColorSpan
 import android.text.TextWatcher
 import android.view.Gravity
 import android.view.MotionEvent
@@ -39,9 +41,26 @@ class LogView(private val activity: android.app.Activity, private val shell: Nat
   /** 当前显示给用户的正文（筛选后）。复制复制的就是它。 */
   private var shownText = ""
 
+  /**
+   * 等级筛选：null = 全部，其余为要显示的 [LEVEL] 标签（INFO/WARN/ERROR）。
+   * Rust 每行写 `HH:MM:SS [LEVEL] 正文`（native_log.rs），这里按 [LEVEL] 过滤与上色。
+   */
+  private var levelFilter: String? = null
+
+  /** 等级按钮，放在搜索行右侧；选中态用颜色区分。 */
+  private val levelButtons = mutableListOf<TextView>()
+
   companion object {
     /** 搜索行高度：顶栏之下、正文之上，布局顶距与它对齐。 */
     private const val SEARCH_BAR_DP = 48f
+    /** 等级标签清单，与 Rust Level::tag() 同值。顺序即按钮顺序。 */
+    private val LEVEL_TAGS = listOf("INFO", "WARN", "ERROR")
+    /** 每个等级对应的颜色取 Theme 的哪个字段——按名字在 palette 上取，避免写死色值。 */
+    private val LEVEL_COLORS = mapOf(
+      "INFO" to "muted",
+      "WARN" to "clayDeep",
+      "ERROR" to "off",
+    )
   }
 
   /** 状态栏高度：整页从它下面开始画，否则标题栏会钻到通知栏底下。 */
@@ -79,6 +98,8 @@ class LogView(private val activity: android.app.Activity, private val shell: Nat
     }
     ViewCompat.requestApplyInsets(this)
     addSwipeBack()
+    // 初始化等级按钮选中态（默认「全部」），并先渲染一次空正文。
+    setLevelFilter(null)
   }
 
   fun applyInsets(top: Int) {
@@ -146,7 +167,38 @@ class LogView(private val activity: android.app.Activity, private val shell: Nat
     search.setSingleLine(true)
     search.includeFontPadding = false
     bar.addView(search, LinearLayout.LayoutParams(0, ViewGroup.LayoutParams.WRAP_CONTENT, 1f))
+
+    // 等级筛选按钮：全部 / INFO / WARN / ERROR，点一下切到该等级，再点回全部。
+    for (tag in listOf("ALL") + LEVEL_TAGS) {
+      val btn = TextView(activity)
+      btn.text = tag
+      btn.textSize = 10f
+      btn.setPadding(Theme.dp(activity, 5f), Theme.dp(activity, 4f), Theme.dp(activity, 5f), Theme.dp(activity, 4f))
+      btn.setOnClickListener { setLevelFilter(if (tag == "ALL") null else tag) }
+      levelButtons.add(btn)
+      bar.addView(btn, LinearLayout.LayoutParams(ViewGroup.LayoutParams.WRAP_CONTENT, ViewGroup.LayoutParams.WRAP_CONTENT))
+    }
     return bar
+  }
+
+  /** 切换等级筛选并重绘；更新按钮选中态（选中项用 clay 底色强调）。 */
+  private fun setLevelFilter(level: String?) {
+    levelFilter = level
+    val p = Theme.palette(activity)
+    for (btn in levelButtons) {
+      val thisLevel = if (btn.text == "ALL") null else btn.text.toString()
+      val selected = thisLevel == level
+      btn.setTextColor(if (selected) p.clayDeep else p.muted)
+      btn.setTypeface(null, if (selected) android.graphics.Typeface.BOLD else android.graphics.Typeface.NORMAL)
+    }
+    render()
+  }
+
+  /** 按名字取主题色，避免把色值写死在日志页。 */
+  private fun colorForTag(tag: String, p: Theme.Palette): Int = when (LEVEL_COLORS[tag]) {
+    "clayDeep" -> p.clayDeep
+    "off" -> p.off
+    else -> p.muted
   }
 
   private fun action(label: String, run: () -> Unit): View {
@@ -176,20 +228,51 @@ class LogView(private val activity: android.app.Activity, private val shell: Nat
     }
   }
 
-  /** 按搜索词逐行过滤已加载的原文，刷新正文与标题；输入时走这条，不拉日志。 */
+  /** 从一行日志里取出 [LEVEL] 标签（INFO/WARN/ERROR），没有就是 null（老日志/普通行）。 */
+  private fun levelOf(line: String): String? = LEVEL_TAGS.firstOrNull { "[$it]" in line }
+
+  /** 按搜索词 + 等级逐行过滤，再给等级标签上色；输入与点等级按钮都走这条，不拉日志。 */
   private fun render() {
     val q = search.text?.toString()?.trim().orEmpty()
     val total = rawText.lines().size
-    if (q.isEmpty()) {
-      shownText = rawText
-      title.text = "日志 · $total 行"
-    } else {
-      val hits = rawText.lines().filter { it.contains(q, ignoreCase = true) }
-      shownText = if (hits.isEmpty()) "（没有匹配的行）" else hits.joinToString("\n")
-      title.text = "日志 · 命中 ${hits.size} / $total 行"
+    // 先按等级筛（levelFilter 为空=全部），再按搜索词筛；两个条件叠加。
+    val lines = rawText.lines().filter {
+      (levelFilter == null || levelOf(it) == levelFilter) &&
+        (q.isEmpty() || it.contains(q, ignoreCase = true))
     }
-    body.text = shownText
+    shownText = if (lines.isEmpty() && (q.isNotEmpty() || levelFilter != null)) "（没有匹配的行）" else lines.joinToString("\n")
+    val label = when {
+      levelFilter != null && q.isNotEmpty() -> "日志 · $levelFilter 命中 ${lines.size} / $total 行"
+      levelFilter != null -> "日志 · $levelFilter ${lines.size} / $total 行"
+      q.isNotEmpty() -> "日志 · 命中 ${lines.size} / $total 行"
+      else -> "日志 · $total 行"
+    }
+    title.text = label
+    body.text = colorizeLevels(shownText)
     scroller.post { scroller.fullScroll(View.FOCUS_DOWN) }
+  }
+
+  /** 给每行的 [LEVEL] 标签上色：ERROR 红、WARN 琥珀、INFO 中性。正文本身保持原色。 */
+  private fun colorizeLevels(text: String): SpannableString {
+    val span = SpannableString(text)
+    val p = Theme.palette(activity)
+    var from = 0
+    while (from < text.length) {
+      val eol = text.indexOf('\n', from).let { if (it < 0) text.length else it }
+      val level = levelOf(text.substring(from, eol))
+      if (level != null) {
+        val tagStart = text.indexOf("[$level]", from)
+        if (tagStart in from until eol) {
+          span.setSpan(
+            ForegroundColorSpan(colorForTag(level, p)),
+            tagStart, tagStart + level.length + 2,
+            android.text.Spanned.SPAN_EXCLUSIVE_EXCLUSIVE,
+          )
+        }
+      }
+      from = eol + 1
+    }
+    return span
   }
 
   private fun copy() {
