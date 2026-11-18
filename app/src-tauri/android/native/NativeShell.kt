@@ -37,6 +37,9 @@ class NativeShell(
   init {
     // 私钥要落 SharedPreferences，先把 context 交给 TailcatBridge。
     TailcatBridge.init(activity)
+    // 网络变化要常驻监听：只在抽屉挂载时注册的话，用户停在会话页里拔 Wi-Fi
+    // 就没人告诉 Rust，退避最长会等 320 秒，表现是「半天没反应」。
+    registerNetworkWatch()
   }
 
   private val host = FrameLayout(activity)
@@ -184,7 +187,7 @@ class NativeShell(
       caps.hasTransport(NetworkCapabilities.TRANSPORT_ETHERNET)
   }
 
-  /** 只在 mount 期间注册；卸载要注销，否则 Activity 泄漏。 */
+  /** 进程存活期间一直有效：Activity 与 NativeShell 同生命周期，不注销也不会泄漏。 */
   private var networkCallback: ConnectivityManager.NetworkCallback? = null
 
   fun mount() {
@@ -287,7 +290,6 @@ class NativeShell(
 
   fun unmount() {
     NativeShellSink.remove(this)
-    unregisterNetworkWatch()
     mainHandler.removeCallbacks(livePoller)
     (host.parent as? ViewGroup)?.removeView(host)
   }
@@ -305,16 +307,6 @@ class NativeShell(
       networkCallback = cb
     } catch (e: Throwable) {
       // 没权限或系统太老：退化成「开抽屉时再报一次」。
-    }
-  }
-
-  private fun unregisterNetworkWatch() {
-    val cb = networkCallback ?: return
-    networkCallback = null
-    val cm = activity.getSystemService(Context.CONNECTIVITY_SERVICE) as? ConnectivityManager ?: return
-    try {
-      cm.unregisterNetworkCallback(cb)
-    } catch (e: Throwable) {
     }
   }
 
@@ -899,6 +891,10 @@ class NativeShell(
   private val livePoller = object : Runnable {
     override fun run() {
       refreshLive()
+      // 抽屉开着时顺带补一次线路状态：Rust 只在「状态变了」时推，万一某次推送
+      // 丢了（桥没就绪、进程刚起），抽屉会一直挂着旧读数。这个调用自带节流，
+      // 三条线路都没变时只是一次本地比较。
+      if (drawer != null) refreshStatus()
       // 顺带兜一次视口：换页/重载之后新文档的 meta 是默认手机视口，
       // 而注入时机与 `onPageFinished` 谁先谁后没有保证。这里按 3 秒一拍的
       // 低频轮询补一次，命中 `lastViewportKey` 短路时只做一次字符串比较。

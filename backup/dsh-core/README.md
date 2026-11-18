@@ -1,35 +1,65 @@
 # DSH 核心包改动备份（backup/dsh-core）
 
 本目录保存「DSH 左侧会话列表行内进度条与子代理树」本次改动所碰过的原始文件、补丁源码与重打包工具。
-改动目标是安装目录里的 `D:\dsh\resources\app.asar`（Electron 归档，只读、原生工具读不了、asar 内路径不能用 Copy-Item）。
+
+## 零、一键应用（推荐）
+
+```bash
+node tools/apply-dsh-sidebar-patch.mjs            # 应用（已打过则直接退出）
+node tools/apply-dsh-sidebar-patch.mjs --check    # 只体检，不改文件
+node tools/apply-dsh-sidebar-patch.mjs --dry-run  # 生成补丁包到临时目录，不安装
+node tools/apply-dsh-sidebar-patch.mjs --restore  # 用上次备份回退
+node tools/apply-dsh-sidebar-patch.mjs --asar <app.asar 路径>
+```
+
+脚本自动完成：定位安装包 → 提取 `client.js` → 打补丁 → 重打包 → 校验 `MATCH=true` / `INTEGRITY_OK=true` → 备份 → 原子替换 → 安装后复核。备份落在 `original/app.asar.<sha8>.original` 与 `original/Info.plist.<sha8>.original`，清单是 `original/apply-manifest.json`，三者都被 `.gitignore` 忽略。
+
+macOS 多一步（Windows 不需要）：Electron 按 `Contents/Info.plist` 的 `ElectronAsarIntegrity` 校验 asar 头哈希。重打包后必须把该值改成新包头哈希，否则启动直接白屏。脚本已内置这一步，手工做时用：
+
+```bash
+plutil -replace 'ElectronAsarIntegrity.Resources/app\.asar.hash' -string <新包头 SHA256> "DeepSeek Harness.app/Contents/Info.plist"
+```
+
+重启：**必须完整退出 DSH 再打开**。只按 Cmd+R 重载窗口不行——运行中的主进程还持有旧 asar 的偏移表，会按旧长度读新文件，界面直接坏掉。
 
 ## 一、目录
 
+原始手工流程（Windows）保留如下，macOS 同样适用，只是 `app.asar` 路径改为 `/Applications/DeepSeek Harness.app/Contents/Resources/app.asar`，并补上上文的 `Info.plist` 哈希更新。改动目标是安装目录里的 `app.asar`（Electron 归档，原生工具读不了、asar 内路径不能用 Copy-Item）。
+
 | 路径 | 内容 |
 | --- | --- |
-| `original/app.asar.original` | 改动前的整包原版 asar，209021953 B，SHA256 `14CFD81C9135BF0AFB89417543C94F9ECFE09266574452A9B106890C698725AE` |
+| `../../tools/apply-dsh-sidebar-patch.mjs` | 一键应用 / 体检 / 试打 / 回退脚本，见第零节 |
+| `original/app.asar.<sha8>.original` | 一键脚本备份的原包；Windows 手工备份名是 `app.asar.original`，209021953 B，SHA256 `14CFD81C9135BF0AFB89417543C94F9ECFE09266574452A9B106890C698725AE` |
 | `original/src/workspace.client.js.original` | 目标文件改动前原文，205018 B，`@deepseek-ai/dsh-client-ui-workspace/lib/client.js` |
 | `original/src/Rows.tsx.original` | 同包 TSX 源码（只读参考，运行时不用） |
 | `original/src/Rows.module.css.original` | 同包样式（只读参考，运行时不用） |
 | `original/src/tree.ts.original` | 同包投影类型与 SessionNode 定义（只读参考） |
 | `work/client.js.current` | 从 asar 提取的目标文件（与 original 同内容，补丁输入） |
 | `work/client.js.patched` | 打完补丁的目标文件，215671 B，SHA256 `c43db29dd113083b1df7012cd1c9b0a67a684eb3e666fd08dad3acbc5b1ca8a1` |
-| `work/app.asar.patched` | 打完补丁并重打包的 asar，209032622 B，SHA256 `9F258CB10FF7261C203A37A0EE4554FC8CE478B5F884346D42BDBF3E983DD652`（当前已装进安装目录的就是这一份） |
+| `work/app.asar.patched` | Windows 手工流程的重打包产物，209032622 B，SHA256 `9F258CB10FF7261C203A37A0EE4554FC8CE478B5F884346D42BDBF3E983DD652`；macOS 一键脚本把补丁包写在临时目录，不落这里 |
 | `repack/asar.mjs` | 自建 asar 读写工具（info / extract / pack / verify） |
 | `repack/patch.mjs` | 补丁脚本：client.js.current → client.js.patched |
 | `repack/sidebar-progress.js` | 补丁的唯一实现（纯逻辑，被 patch.mjs 内联进产物） |
 | `work/probe.*.txt`、`work/*.client.js` | 调研期取样（数据形状、CSS、加载器），仅供追溯 |
 
-`.gitignore` 忽略 `original/app.asar.original` 与 `work/app.asar.patched`：单文件 209 MB，超过 Gitee 与常见 Git 托管的单文件上限。
+`.gitignore` 忽略 `original/app.asar*.original`、`original/Info.plist*.original`、`original/apply-manifest.json`：单文件 209 MB，超过 Gitee 与常见 Git 托管的单文件上限。
 两个大包留在本机磁盘即可，可回退性由「原版 client.js + 补丁脚本」保证——按下面第三节能从原版 client.js 重新生成完全相同的整包。
 
 ## 二、回退（30 秒）
+
+优先用一键脚本回退（会同时还原 Info.plist）：
+
+```bash
+node tools/apply-dsh-sidebar-patch.mjs --restore
+```
+
+手工回退（Windows 示例）：
 
 ```powershell
 Copy-Item 'E:\projects\dsh-pocket\backup\dsh-core\original\app.asar.original' 'D:\dsh\resources\app.asar' -Force
 ```
 
-然后重载界面（Ctrl+R 或重启 DSH）。校验原版 SHA256 应为 `14CFD81C…725AE`。
+macOS 手工回退还要把 `Info.plist` 的 asar 头哈希改回原值。回退后必须完整退出并重开 DSH，不要只按 Cmd+R。
 
 ## 三、从原版 client.js 重新生成补丁包
 

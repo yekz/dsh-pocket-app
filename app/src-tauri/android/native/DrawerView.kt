@@ -947,9 +947,9 @@ class DrawerView(private val activity: Activity, private val shell: NativeShell)
       gravity = Gravity.CENTER_VERTICAL
     }
 
-    fun add(label: String, ok: Boolean, ms: Long, first: Boolean) {
-      val known = ok && ms > 0
-      // 读数圆点与心跳格同色：通着是绿，不通是 off。线路由「内 / 公」说明，不靠颜色。
+    fun add(label: String, ok: Boolean, ms: Long, first: Boolean, switching: Boolean = false) {
+      val known = ok && ms > 0 && !switching
+      // 读数圆点与心跳格同色：通着是绿，不通与切换中都是 off。线路由名字说明，不靠颜色。
       val tone = if (known) p.pulse else p.off
       val cline = LinearLayout(context).apply {
         orientation = LinearLayout.HORIZONTAL
@@ -964,8 +964,13 @@ class DrawerView(private val activity: Activity, private val shell: NativeShell)
         maxLines = 1
       })
       cline.addView(Theme.text(context, 10.5f, if (known) p.muted else p.off, Theme.Face.MONO).apply {
-        // 前后各留一点：等宽字挤在一起，「内17ms」读起来像一串编号。
-        text = if (known) " ${ms}ms" else " —"
+        // 前后各留一点：等宽字挤在一起，「内网17ms」读起来像一串编号。
+        // 换网中写「切换中」：此刻真实发生的是换网，旧数字留着会骗人。
+        text = when {
+          switching -> " 切换中"
+          known -> " ${ms}ms"
+          else -> " —"
+        }
         maxLines = 1
       })
       row.addView(
@@ -976,10 +981,17 @@ class DrawerView(private val activity: Activity, private val shell: NativeShell)
       )
     }
 
-    // 读数优先用纯链路延时（TCP 握手），量不到（回环入口）才退回完整请求耗时。
-    // 用户问「网快不快」，答的是链路；完整请求那一位留在诊断面板里。
-    add("内", line?.lanOk ?: false, line?.lanConnMs ?: line?.lanMs ?: 0, true)
-    add("公", line?.wanOk ?: false, line?.wanConnMs ?: line?.wanMs ?: 0, false)
+    // 只显示**当前正在走**那条线：三条线各画一格时，用户得自己在读数里猜
+    // 「现在走哪条」，切网那几秒里还全是上一张网的旧数字。
+    // 读数一律用纯链路延时（TCP 握手）。顶栏、设置页、诊断面板的「纯链路」都是这个数；
+    // 这里若改用完整请求耗时，同一时刻同一台机器在抽屉和顶栏会显示两个不同的数。
+    val switching = line?.switching == true
+    when (line?.channel) {
+      "lan" -> add("内网", line.lanOk, line.lanMs, true, switching)
+      "tailcat" -> add("Tailcat", line.tailcatOk, line.tailcatMs, true, switching)
+      "relay", "wan" -> add("中转", line.wanOk, line.wanMs, true, switching)
+      else -> add("线路", false, 0, true, switching)
+    }
 
     val strip = BeatStrip(context) { openHeartbeat(server) }.apply {
       bind(line?.beat ?: emptyList(), line?.channel ?: "offline")

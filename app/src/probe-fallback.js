@@ -31,10 +31,14 @@ export function effectiveStatus(st, probes, now = Date.now()) {
     out.wanMs = probes.wan.ms;
     out.wanNote = 'WebView 可达';
   }
+  // 线路名统一走三称呼：lan / relay / tailcat（`wan` 只是中转的老线上名，
+  // 这里不再产出它——下游按 LineId 解析，写旧名会被当成另一条线）。
   if (out.lanOk) {
     out.channel = 'lan'; out.reachable = true; out.ms = out.lanMs;
+  } else if (out.tailcatOk) {
+    out.channel = 'tailcat'; out.reachable = true; out.ms = out.tailcatMs;
   } else if (out.wanOk) {
-    out.channel = 'wan'; out.reachable = true; out.ms = out.wanMs;
+    out.channel = 'relay'; out.reachable = true; out.ms = out.wanMs;
   } else {
     out.channel = 'offline'; out.reachable = false;
   }

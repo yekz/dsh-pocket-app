@@ -64,6 +64,8 @@ data class LineStatus(
   val wanNote: String = "",
   /** 最近 BEAT_WINDOW 次探测，旧在前。抽屉画末 16 格，面板按时间窗画折线。 */
   val beat: List<BeatSample> = emptyList(),
+  /** 换网中：延迟读数已经不代表新网，抽屉与顶栏写「切换中」而不是旧数字。 */
+  val switching: Boolean = false,
 )
 
 data class ModelTag(val model: String = "", val brand: String = "")
@@ -317,6 +319,7 @@ object SessionParser {
           lanNote = Json.str(o, "lanNote"),
           wanNote = Json.str(o, "wanNote"),
           beat = beats(o),
+          switching = Json.bool(o, "switching"),
         ),
       )
     }

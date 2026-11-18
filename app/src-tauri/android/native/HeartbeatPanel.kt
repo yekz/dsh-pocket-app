@@ -13,8 +13,7 @@ import java.util.Calendar
  * 点机器行的心跳条弹出来的诊断面板：先给结论，诊断按需展开。
  *
  * 版面照参考稿：机器名 + 当前线路读数 → 5 分钟折线 → 最快/平均/最慢 → 最近连接
- * → 「诊断」可展开。默认收起诊断，因为**平时只想看「现在通不通、快不快」**，
- * 十几行体检项摊在首屏会把这条结论挤到看不见。
+ * → 「诊断」可折叠。默认展开诊断：内容本就不多，首屏直接给全，不用再点一次。
  *
  * 所有诊断项都读真实数据（心跳窗口、线路结果、App 版本、宿主平台）。
  * 没有采集到的项宁可不画，也不编一个「正常」——诊断面板写假读数，比没有面板更糟。
@@ -38,7 +37,7 @@ class HeartbeatPanel(
   private val detail = LinearLayout(activity).apply { orientation = LinearLayout.VERTICAL }
   private val chevron = Theme.text(activity, 12.5f, p.faint)
 
-  private var expanded = false
+  private var expanded = true
   private var current: LineStatus? = null
 
   init {
@@ -136,7 +135,7 @@ class HeartbeatPanel(
       setPadding(0, dp(12f), 0, dp(10f))
       addView(Theme.text(activity, 12.5f, p.ink2).apply { text = "诊断" },
         LinearLayout.LayoutParams(0, ViewGroup.LayoutParams.WRAP_CONTENT, 1f))
-      chevron.text = "⌄"
+      chevron.text = "⌃"
       addView(chevron, LinearLayout.LayoutParams(ViewGroup.LayoutParams.WRAP_CONTENT, ViewGroup.LayoutParams.WRAP_CONTENT))
       isClickable = true
       setOnClickListener {
@@ -148,7 +147,7 @@ class HeartbeatPanel(
     }
     card.addView(toggle, LinearLayout.LayoutParams(ViewGroup.LayoutParams.MATCH_PARENT, ViewGroup.LayoutParams.WRAP_CONTENT))
 
-    detail.visibility = View.GONE
+    detail.visibility = View.VISIBLE
     card.addView(detail, LinearLayout.LayoutParams(ViewGroup.LayoutParams.MATCH_PARENT, ViewGroup.LayoutParams.WRAP_CONTENT))
 
     val bar = DialogStyle.actionBar(activity)
@@ -207,7 +206,12 @@ class HeartbeatPanel(
       "tailcat" -> status.tailcatConnMs
       else -> status.wanConnMs
     }
-    row("纯链路", conn?.let { "$it ms" } ?: "—")
+    // 换网中：这一栏的读数是上一张网的，写清楚在换网，别让它冒充当前值。
+    if (status.switching) {
+      row("当前线路", "切换中")
+    } else {
+      row("纯链路", conn?.let { "$it ms" } ?: "—")
+    }
     row("完整请求 · 内网", lineValue(status.lanOk, status.lanMs, status.lanNote))
     row("完整请求 · 中转", lineValue(status.wanOk, status.wanMs, status.wanNote))
     // 第三条线是 Tailcat（m01912 定的称呼）：现在真的采集了它的 ok/ms/note，
@@ -245,6 +249,8 @@ class HeartbeatPanel(
         Theme.text(activity, 11.5f, p.ink2).apply {
           text = value
           maxLines = 2
+          // 延迟、错误、地址这些值正是要贴出去问人的，允许长按选中一段。
+          setTextIsSelectable(true)
         },
         LinearLayout.LayoutParams(ViewGroup.LayoutParams.WRAP_CONTENT, ViewGroup.LayoutParams.WRAP_CONTENT).apply {
           leftMargin = dp(12f)

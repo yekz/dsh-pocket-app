@@ -216,8 +216,13 @@ class SettingsView(
     }
     card.addView(head, LinearLayout.LayoutParams(ViewGroup.LayoutParams.MATCH_PARENT, ViewGroup.LayoutParams.WRAP_CONTENT))
 
+    // 三条线路统一称呼：内网 / 中转 / Tailcat。以前第二条写「公网」，
+    // 与抽屉、诊断面板叫的不是同一个名字，用户要在两套词之间换算。
     card.addView(lineRow("内网", server.lanUrl, st?.lanOk, st?.lanMs ?: 0L))
-    card.addView(lineRow("公网", server.wanUrl, st?.wanOk, st?.wanMs ?: 0L))
+    card.addView(lineRow("中转", server.wanUrl, st?.wanOk, st?.wanMs ?: 0L))
+    if (server.tailcatUrl.isNotEmpty()) {
+      card.addView(lineRow("Tailcat", server.tailcatUrl, st?.tailcatOk, st?.tailcatMs ?: 0L))
+    }
 
     val actions = LinearLayout(activity).apply {
       orientation = LinearLayout.HORIZONTAL

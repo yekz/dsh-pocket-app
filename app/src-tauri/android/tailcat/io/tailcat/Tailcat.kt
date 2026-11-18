@@ -129,7 +129,7 @@ class TailcatClient private constructor(private val engine: TailcatEngine) {
                 trace?.mark("mapExpandStart")
                 configuration.mapProvider.expandSaved(address, cancelled)
             } catch (failure: Exception) {
-                if (monotonicMillis() >= deadline) throw TailcatTimeoutException()
+                if (monotonicMillis() >= deadline) throw TailcatTimeoutException("timeout:map-expand")
                 throw failure
             }
             require(regions.isNotEmpty()) { "No relay region" }
@@ -159,7 +159,11 @@ class TailcatClient private constructor(private val engine: TailcatEngine) {
         init {
             startThread("tailcat-connect") {
                 val error = try {
+                    // engine.start 与 awaitConnected 是两段独立的等待，各自起止都打点：
+                    // 只打总耗时无法区分是卡在建链路还是卡在等握手。
+                    trace?.mark("engineStartBegin")
                     engine.start((deadline-monotonicMillis()).coerceAtLeast(1))
+                    trace?.mark("engineStartDone")
                     engine.awaitConnected((deadline-monotonicMillis()).coerceAtLeast(1)); null
                 } catch (error: Exception) { error }
                 lock.withLock { done = true; failure = error; lock.signalAll() }
@@ -175,7 +179,11 @@ class TailcatClient private constructor(private val engine: TailcatEngine) {
             within(deadline)?.let { return it }
             val error = lock.withLock { failure }
             engine.close()
-            if (monotonicMillis() >= deadline || error == null) throw TailcatTimeoutException()
+            // 底层 Derp.kt / awaitConnected 的分级标记要带出去，否则只报通用超时无法定位卡在哪层。
+            if (monotonicMillis() >= deadline || error == null) {
+                val tag = error?.message?.takeIf { it.startsWith("timeout:") } ?: "timeout:connect-overall"
+                throw TailcatTimeoutException(tag)
+            }
             throw error
         }
         /** Closes the engine unless it connected meanwhile; then its client. */
@@ -295,9 +303,10 @@ internal class TailcatEngine(private val identity: NodePrivateKey, val address: 
         trace?.mark("awaitConnectedStart")
         val end = monotonicMillis() + timeoutMillis
         while (!closed && peers[address.serverPublicKey]?.wg?.isEstablished != true) {
-            val remaining = end - monotonicMillis(); if (remaining <= 0) throw TailcatTimeoutException(); lock.await(remaining)
+            val remaining = end - monotonicMillis(); if (remaining <= 0) throw TailcatTimeoutException("timeout:wg-handshake"); lock.await(remaining)
         }
         if (closed) throw TailcatClosedException()
+        trace?.mark("awaitConnectedDone")
     }
     fun listenTCP(port: Int): TailcatListener = lock.withLock {
         if (closed) throw TailcatClosedException()

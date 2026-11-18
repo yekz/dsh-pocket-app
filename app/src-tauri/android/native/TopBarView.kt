@@ -158,25 +158,30 @@ class TopBarView(activity: Activity, private val shell: NativeShell) : FrameLayo
       laneRow.update("", false, 0, false)
       return
     }
-    // 只显示正在用的那条：channel 是线路选择的结果（lan / wan / offline），
+    // 只显示正在用的那条：channel 是线路选择的结果（lan / relay / tailcat / offline），
     // 不是我们自己猜「哪个数小就用哪个」——实际走的路由由它决定。
-    val onLan = current.channel == "lan"
-    val onWan = current.channel == "wan"
-    val ok = when {
-      onLan -> current.lanOk
-      onWan -> current.wanOk
+    // 名字用全称（内网/中转/Tailcat），与抽屉、设置页同一套称呼。
+    // 换网中写「切换中」：此刻读数还是上一张网的，显示出来会骗人。
+    val switching = current.switching
+    val label = when (current.channel) {
+      "lan" -> "内网"
+      "relay", "wan" -> "中转"
+      "tailcat" -> "Tailcat"
+      else -> ""
+    }
+    val ok = when (current.channel) {
+      "lan" -> current.lanOk
+      "relay", "wan" -> current.wanOk
+      "tailcat" -> current.tailcatOk
       else -> false
     }
-    laneRow.update(
-      when {
-        onLan -> "内"
-        onWan -> "公"
-        else -> ""
-      },
-      ok,
-      if (onWan) current.wanMs else current.lanMs,
-      onLan,
-    )
+    val ms = when (current.channel) {
+      "lan" -> current.lanMs
+      "relay", "wan" -> current.wanMs
+      "tailcat" -> current.tailcatMs
+      else -> 0L
+    }
+    laneRow.update(label, ok && !switching, ms, switching)
   }
 
   /**
@@ -235,18 +240,23 @@ class TopBarView(activity: Activity, private val shell: NativeShell) : FrameLayo
     /**
      * 换一行的内容。
      *
-     * [label] 是「内」或「公」，取不到线路时给空串（只剩圆点与破折号）。
-     * 圆点颜色只看通不通：通是 [Theme.Palette.pulse]，不通是 off。改前按线路分色，
-     * 公网的琥珀被读成告警色。`lan` 参数保留只为对齐调用方签名，不再参与取色。
+     * [label] 是当前线路的全称（内网 / 中转 / Tailcat），取不到线路时给空串。
+     * [switching] 是换网中：此时读数还是上一张网的，写「切换中」而不写数字。
+     * 圆点颜色只看通不通：通是 [Theme.Palette.pulse]，不通是 off。
      */
-    fun update(label: String, ok: Boolean, ms: Long, lan: Boolean) {
+    fun update(label: String, ok: Boolean, ms: Long, switching: Boolean) {
       val p = Theme.palette(context)
-      val known = ok && ms > 0
+      val known = ok && ms > 0 && !switching
       key.text = label
       dot.setColor(if (known) p.pulse else p.off)
       key.setTextColor(if (known) p.muted else p.faint)
       value.setTextColor(if (known) p.ink2 else p.off)
-      value.text = if (known) ms.toString() + "ms" else "—"
+      // 换网中写「切换中」：旧数字还在，但那不是当前这张网的读数。
+      value.text = when {
+        switching -> "切换中"
+        known -> ms.toString() + "ms"
+        else -> "—"
+      }
     }
 
     private fun dp(context: android.content.Context, value: Float): Int = Theme.dp(context, value)

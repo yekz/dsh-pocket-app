@@ -100,6 +100,9 @@ pub enum Method {
     /// Kotlin 侧上报本机稳定的 tailcat nodekey。参数 `{"nodekey":"nodekey:<64hex>"}`。
     /// 只写内存；后台探测据此向已连通的电脑注册白名单。
     TailcatIdentity,
+    /// Kotlin 侧上报一次连接的分层打点快照。参数 `{"budget":30000,"events":"a@1ms → b@2ms"}`。
+    /// 只写日志，供手机侧定位 connect-overall 卡在哪一层。
+    TailcatTrace,
 }
 
 pub fn route(method: &str) -> Option<Method> {
@@ -120,6 +123,7 @@ pub fn route(method: &str) -> Option<Method> {
         "shell.tailcatStatus" => Some(Method::TailcatStatus),
         "shell.viewMode" => Some(Method::ViewMode),
         "shell.tailcatIdentity" => Some(Method::TailcatIdentity),
+        "shell.tailcatTrace" => Some(Method::TailcatTrace),
         "shell.log" => Some(Method::Log),
         _ => None,
     }
@@ -177,6 +181,8 @@ pub fn status_payload(
             "tailcatMs": status.map(|s| s.tailcat_ms).unwrap_or(0),
             "tailcatNote": status.map(|s| s.tailcat_note.clone()).unwrap_or_default(),
             "tailcatConnMs": status.and_then(|s| s.tailcat_conn_ms),
+            // 换网中：抽屉与顶栏据此写「切换中」，不再显示上一张网的旧读数。
+            "switching": status.map(|s| s.switching).unwrap_or(false),
             "beat": status.map(|s| s.beat.clone()).unwrap_or_default(),
         }));
     }
@@ -440,12 +446,42 @@ fn dispatch_inner(method: &str, params: &str) -> String {
                 .ok()
                 .and_then(|v| v.get("capable").and_then(|x| x.as_bool()))
                 .unwrap_or(true);
-            let mut st = ctx.shared.lock().unwrap();
-            let changed = st.lan_capable != capable;
-            st.lan_capable = capable;
+            let changed = {
+                let mut st = ctx.shared.lock().unwrap();
+                let changed = st.lan_capable != capable;
+                st.lan_capable = capable;
+                if changed {
+                    st.lan_capable_at = Some(std::time::Instant::now());
+                    st.lan_fail_streak = 0;
+                    // 手机切网只走这条 JNI 通道，不走网页的 online/offline 事件。
+                    // 以前这里只改一个布尔值：退避不动、net_rev 不动，于是关掉
+                    // Wi-Fi 后要等下一轮（最长 320 秒）才重探，就是「半天没反应」。
+                    // 现在按真实换网处理：清退避、作废旧读数、立刻补探。
+                    st.net_rev = st.net_rev.wrapping_add(1);
+                    st.switch_streak = 0;
+                    st.last_switch_at = None;
+                    for ls in st.status.values_mut() {
+                        ls.switching = true;
+                    }
+                    for mem in st.probe_mem.values_mut() {
+                        mem.ok = true;
+                        mem.fail_streak = 0;
+                    }
+                    // lan/wan 换了：订阅连接池按新线路重连、聚合线程立刻跑一轮。
+                    st.sessions_bus.bump_gen();
+                }
+                changed
+            };
             if changed {
-                st.lan_capable_at = Some(std::time::Instant::now());
-                st.lan_fail_streak = 0;
+                // 先把「切换中」推出去，别让界面挂着上一张网的读数等探测结果。
+                crate::emit_status_if_changed(&ctx.app, &ctx.shared);
+                // 再立刻补一轮探测。轮询线程自己也会在 1 秒内看到 net_rev 变化，
+                // 但它可能正卡在上一轮的网络 I/O 里；直接踢一脚最坏只多探一次。
+                spawn_throttled(&STATUS_PROBE_AT, 1200, {
+                    let app = ctx.app.clone();
+                    let shared = ctx.shared.clone();
+                    move || crate::probe_every_server(&app, &shared)
+                });
             }
             json!({ "capable": capable }).to_string()
         }
@@ -510,6 +546,17 @@ fn dispatch_inner(method: &str, params: &str) -> String {
                 move || crate::probe_every_server(&app, &shared)
             });
             json!({ "ok": true, "nodekey": key }).to_string()
+        }
+        Method::TailcatTrace => {
+            // 分层打点快照。Kotlin 侧没有直写日志的通道，只能经桥转进来。
+            // 有这一行才能判断 30 秒预算耗在哪一层：DERP 就绪、WG 握手、还是直连探测。
+            let events = field(params, "events");
+            let budget = field(params, "budget");
+            crate::native_log::log(format!(
+                "[tailcat-trace] 预算 {budget}ms | {}",
+                if events.is_empty() { "无打点" } else { &events }
+            ));
+            json!({ "ok": true }).to_string()
         }
     }
 }

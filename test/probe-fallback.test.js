@@ -75,3 +75,23 @@ test('webviewProbe：空 URL 判不通且不发请求', async () => {
   assert.equal(r.ok, false);
   assert.equal(called, false);
 });
+
+test('只有中转复核为通时，channel 写 relay 而不是旧的 wan', () => {
+  // 线路名只有三个：lan / relay / tailcat。写 wan 会让下游按 LineId::parse 解析失败，
+  // 于是「当前线路」落到兜底分支去读内网，切网时误判成线路恢复。
+  const st = { lanOk: false, wanOk: false, reachable: false, channel: 'offline' };
+  const out = effectiveStatus(st, { wan: { ok: true, ms: 40, at: NOW } }, NOW);
+  assert.equal(out.wanOk, true);
+  assert.equal(out.channel, 'relay');
+  assert.equal(out.ms, 40);
+});
+
+test('Tailcat 通时优先于中转，channel 写 tailcat', () => {
+  const st = { lanOk: false, wanOk: false, tailcatOk: false, reachable: false, channel: 'offline' };
+  const out = effectiveStatus(st, { wan: { ok: true, ms: 40, at: NOW } }, NOW);
+  // 复核只补 lan/wan；tailcat 的判定来自 Rust 探测本身
+  assert.equal(out.channel, 'relay');
+  const up = effectiveStatus({ ...st, tailcatOk: true, tailcatMs: 21 }, {}, NOW);
+  assert.equal(up.channel, 'tailcat');
+  assert.equal(up.ms, 21);
+});
