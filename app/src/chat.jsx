@@ -63,10 +63,14 @@ function ScrollController({ rootRef, agent, onLoadOlder, stateRef, log }) {
     const root = rootRef.current;
     if (!root) return undefined;
     let detach = () => {};
-    let raf = 0;
+    let attachRaf = 0;
+    let stickRaf = 0;
     let didInitialScroll = false;
+    let disposed = false;
+    let stickTries = 0;
 
-    // CopilotChat 是异步渲染的，滚动容器可能还没出现，轮询几帧等它。
+    // CopilotChat 异步渲染：滚动容器与消息内容可能都还没出现。分两条独立的
+    // rAF 轮询：一条挂上拉监听（容器一出现就挂），一条等消息真正渲染后强制贴底。
     const tryAttach = () => {
       const el = findScrollEl(root);
       if (!el) return false;
@@ -80,29 +84,46 @@ function ScrollController({ rootRef, agent, onLoadOlder, stateRef, log }) {
     if (!tryAttach()) {
       let tries = 0;
       const poll = () => {
-        if (tryAttach() || ++tries > 90) return;
-        raf = requestAnimationFrame(poll);
+        if (disposed || tryAttach() || ++tries > 90) return;
+        attachRaf = requestAnimationFrame(poll);
       };
-      raf = requestAnimationFrame(poll);
+      attachRaf = requestAnimationFrame(poll);
     }
 
-    // 首次消息到达后贴底一次。之后流式增量由 CopilotKit 内置 pin-to-bottom 接管，
-    // 用户上滚后内置会暂停贴底，这里不再干预。
+    // 首次贴底：不依赖 agent.subscribe 的事件。
+    // 原因：历史是 connectAgent 里 setMessages 注入的，onMessagesChanged 是异步
+    // 微任务，本 useEffect 订阅时那次事件可能已经 flush 掉，收不到。
+    // 直接轮询到「滚动容器出现且确实有消息内容」后强制滚到底（不看 isNearBottom，
+    // 首屏 scrollTop=0 的长内容本来就不在底部）。 polling 上限约 1.5s。
+    const stickToBottom = () => {
+      if (disposed || didInitialScroll) return;
+      const el = findScrollEl(root);
+      const content = root.querySelector?.('[data-testid="copilot-scroll-content"]');
+      const hasMessages = content && content.children.length > 0;
+      if (el && hasMessages) {
+        scrollToBottom(el, 'instant');
+        didInitialScroll = true;
+        try { log?.('info', 'chat-scroll: 首次贴底完成'); } catch { /* 忽略 */ }
+        return;
+      }
+      if (++stickTries > 120) return; // 空会话 / 无消息时别无限轮询
+      stickRaf = requestAnimationFrame(stickToBottom);
+    };
+    stickRaf = requestAnimationFrame(stickToBottom);
+
+    // 订阅仅作兜底：若首屏缓存为空、网络刷新回来后第一次有内容，补贴一次。
     const sub = agent?.subscribe?.({
       onMessagesChanged: ({ messages }) => {
         if (didInitialScroll || !Array.isArray(messages) || !messages.length) return;
-        didInitialScroll = true;
-        raf = requestAnimationFrame(() => {
-          const el = findScrollEl(root);
-          // 只有用户还没上滚（原本就贴底）才强制拉到底，避免抢走阅读位置。
-          if (el && isNearBottom(el, 80)) scrollToBottom(el, 'instant');
-        });
+        stickToBottom();
       },
     });
 
     return () => {
+      disposed = true;
       detach();
-      if (raf) cancelAnimationFrame(raf);
+      if (attachRaf) cancelAnimationFrame(attachRaf);
+      if (stickRaf) cancelAnimationFrame(stickRaf);
       sub?.unsubscribe?.();
     };
   }, [rootRef, agent, onLoadOlder, stateRef, log]);
