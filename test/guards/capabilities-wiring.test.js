@@ -1,0 +1,46 @@
+// 守卫：4 项能力前端接线必须齐——能力客户端/附件注入/工具条/提问卡。
+import test from 'node:test';
+import assert from 'node:assert/strict';
+import { readFileSync } from 'node:fs';
+
+const read = (p) => readFileSync(new URL(`../../${p}`, import.meta.url), 'utf8');
+
+test('chat.jsx 接了能力客户端、附件 fetch、工具条、提问卡', () => {
+  const jsx = read('app/src/chat.jsx');
+  assert.match(jsx, /import \{ createAttachmentFetch \}/, '必须引入附件 fetch');
+  assert.match(jsx, /createAttachmentFetch/, '包裹 fetch 注入附件');
+  assert.match(jsx, /import \{ createCapabilities \}/, '必须引入能力客户端');
+  assert.match(jsx, /createCapabilities\(/, '构造能力客户端');
+  assert.match(jsx, /<ChatToolbar/, '渲染工具条');
+  assert.match(jsx, /<QuestionCards/, '渲染提问卡');
+  assert.match(jsx, /pendingRef/, '待发附件引用贯通');
+});
+
+test('工具条覆盖模型/命令/图片/文件四种入口', () => {
+  const jsx = read('app/src/chat.jsx');
+  assert.match(jsx, /选择模型/, '模型下拉入口');
+  assert.match(jsx, /命令/, '命令菜单入口');
+  assert.match(jsx, /选图片/, '图片入口');
+  assert.match(jsx, /选文件/, '文件入口');
+  assert.match(jsx, /accept="image\/\*"/, '图片 input');
+  assert.match(jsx, /fileToBase64/, '附件读成 base64');
+});
+
+test('后端 executor 透传 content parts（文本+图片）', () => {
+  const agui = read('lib/agui.mjs');
+  assert.match(agui, /export function contentPartsOf/, '必须导出 contentPartsOf');
+  assert.match(agui, /contentPartsOf\(input\.messages/, 'executor 用 contentPartsOf');
+});
+
+test('index 接了能力端点与提问卡收集器', () => {
+  const idx = read('lib/index.js');
+  assert.match(idx, /createCapabilitiesHandler/, '构造能力 handler');
+  assert.match(idx, /createQuestionCardCollector/, '构造提问卡收集器');
+  assert.match(idx, /aguiCaps: aguiCapsHub/, '能力端点接入 service');
+});
+
+test('style.css 有工具条与提问卡样式', () => {
+  const css = read('app/src/style.css');
+  assert.match(css, /\.chat-toolbar/, '工具条样式');
+  assert.match(css, /\.chat-question-card/, '提问卡样式');
+});

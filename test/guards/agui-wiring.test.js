@@ -30,6 +30,22 @@ test('AG-UI run 端点跨语言同值：插件 / Rust 转发 / 本地页 shim', 
   assert.equal(cfgPath, declared, 'chat-config 的 AGUI_RUN_PATH 必须与插件端点一致');
 });
 
+test('AG-UI 能力端点跨语言同值：插件 / Rust 白名单 / 本地页前缀', () => {
+  const caps = read('lib/agui-capabilities.mjs');
+  const capPath = caps.match(/export const AGUI_CAP_PATH = '([^']+)'/)?.[1];
+  assert.ok(capPath, 'agui-capabilities 必须声明 AGUI_CAP_PATH');
+  assert.ok(capPath.startsWith('/__dsh-pocket/agui/'), '能力端点必须落在 agui 白名单前缀下');
+
+  // Rust 桥只放行 /__dsh-pocket/agui/*，能力端点必须落在这个前缀里，否则请求被拒。
+  const runPath = read('lib/agui.mjs').match(/export const AGUI_RUN_PATH = '([^']+)'/)?.[1];
+  const prefix = runPath.slice(0, runPath.lastIndexOf('/') + 1);
+  assert.ok(capPath.startsWith(prefix), '能力端点必须与 run 端点共享 agui 路径前缀');
+
+  // 前端 capabilities.js 也要用同一路径。
+  const client = read('app/src/capabilities.js');
+  assert.ok(client.includes('__dsh-pocket/agui/capabilities'), '前端 capabilities.js 必须指向同一端点');
+});
+
 test('插件把 AG-UI 中枢接进代理：createAguiHub → service → proxy 短路', () => {
   const index = read('lib/index.js');
   assert.match(index, /import \{[^}]*createAguiHub[^}]*\} from '\.\/agui\.mjs'/, 'index 必须 import AG-UI 中枢工厂');

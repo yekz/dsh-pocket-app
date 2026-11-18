@@ -769,3 +769,78 @@ button.set-row:hover { color: var(--clay-deep); }
 }
 .chat-interrupt-msg { margin: 0 0 10px; color: var(--ink); line-height: 1.5; }
 .chat-interrupt-actions { display: flex; flex-wrap: wrap; gap: 8px; }
+/* 工具条：模型下拉 / 命令菜单 / 图片·文件选择。固定在消息区下方、输入框上方，
+   走正常文档流，不遮挡 CopilotChat 输入框。 */
+.chat-toolbar {
+  flex: none;
+  position: relative;
+  border-top: 1px solid var(--line);
+  background: var(--surface);
+}
+.chat-toolbar-row {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 6px;
+  padding: 7px 10px;
+}
+.chat-toolbar-btn {
+  flex: 1 1 auto;
+  min-width: 68px;
+  padding: 7px 8px;
+  border: 1px solid var(--line-strong);
+  border-radius: 8px;
+  background: var(--surface-2);
+  color: var(--ink-2);
+  font: 12.5px/1.2 var(--sans);
+  cursor: pointer;
+  white-space: nowrap;
+  overflow: hidden;
+  text-overflow: ellipsis;
+}
+.chat-toolbar-btn:hover { border-color: var(--clay); color: var(--clay-deep); }
+.chat-toolbar-menu {
+  position: absolute;
+  bottom: 100%;
+  left: 8px;
+  right: 8px;
+  max-height: 45vh;
+  overflow-y: auto;
+  padding: 6px;
+  border: 1px solid var(--line-strong);
+  border-radius: 10px;
+  background: var(--surface-2);
+  box-shadow: var(--shadow);
+  z-index: 5;
+}
+.chat-toolbar-item {
+  display: block;
+  width: 100%;
+  padding: 9px 10px;
+  border: 0;
+  border-radius: 7px;
+  background: none;
+  color: var(--ink);
+  font: 13px/1.4 var(--sans);
+  text-align: left;
+  cursor: pointer;
+}
+.chat-toolbar-item:hover { background: var(--clay-wash); }
+.chat-toolbar-hint { padding: 10px; color: var(--muted); font: 12.5px/1.4 var(--sans); text-align: center; }
+/* 提问卡：轮询能力端点拿到的挂起提问，渲染成可点的选项按钮。 */
+.chat-question-cards {
+  flex: none;
+  display: flex;
+  flex-direction: column;
+  gap: 8px;
+  padding: 8px 12px;
+}
+.chat-question-card {
+  padding: 10px 12px;
+  border: 1px solid var(--clay);
+  border-radius: 10px;
+  background: var(--clay-wash);
+}
+.chat-question + .chat-question { margin-top: 10px; }
+.chat-question-header { color: var(--clay-deep); font: 600 12px/1.4 var(--sans); }
+.chat-question-text { color: var(--ink); font: 13px/1.5 var(--sans); margin: 3px 0 8px; }
+.chat-question-options { display: flex; flex-wrap: wrap; gap: 8px; }
