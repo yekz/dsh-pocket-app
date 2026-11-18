@@ -75,7 +75,7 @@ internal class DerpTransport(
             val deadline = monotonicMillis() + timeoutMillis
             while (!ready && !closed) {
                 val remaining = deadline - monotonicMillis()
-                if (remaining <= 0) throw TailcatTimeoutException()
+                if (remaining <= 0) throw TailcatTimeoutException("timeout:derp-ready")
                 lock.await(remaining)
             }
             if (closed) throw TailcatClosedException()

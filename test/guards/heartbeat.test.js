@@ -101,6 +101,12 @@ test('面板状态：ms 为 0 时不当成探通，不显示「· 0 ms」', () =
     `known 必须同时要求 reachable 且 ms>0，当前是「${m[1]}」`);
 });
 
+test('诊断面板默认展开：诊断明细首屏可见', () => {
+  const panel = read(`${NATIVE_DIR}/HeartbeatPanel.kt`);
+  assert.ok(/private var expanded = true/.test(panel), '诊断默认展开：expanded 初值必须是 true');
+  assert.ok(/detail\.visibility = View\.VISIBLE/.test(panel), '构建时诊断明细要设成 VISIBLE，不能默认 GONE');
+});
+
 test('Kotlin 与 Rust 的三档数值一致', () => {
   const rust = read('app/src-tauri/src/lib.rs');
   const beat = read(`${NATIVE_DIR}/Heartbeat.kt`);

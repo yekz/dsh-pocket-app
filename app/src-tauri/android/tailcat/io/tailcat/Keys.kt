@@ -7,7 +7,8 @@ import io.tailcat.platform.withLock
 
 open class TailcatException(message: String, cause: Throwable? = null) : Exception(message, cause)
 class TailcatClosedException : TailcatException("Tailcat is closed")
-class TailcatTimeoutException : TailcatException("Tailcat operation timed out")
+// message 带分级标记（如 timeout:derp-ready），让诊断能看出连接卡在哪一层；默认文案兼容旧调用。
+class TailcatTimeoutException(message: String = "Tailcat operation timed out") : TailcatException(message)
 class TailcatRejectedException : TailcatException("Peer rejected")
 
 /** Immutable WireGuard identity; its tunnel IP derives from its first ten bytes. */
