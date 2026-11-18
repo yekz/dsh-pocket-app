@@ -19,9 +19,11 @@ import java.security.MessageDigest
  *
  * 1. **只缓存 `/plugins/` 的 GET**。URL 里带着由产物 mtime/ctime/size 算出的 `rev`，内容
  *    永远不会变，所以命中就是命中，不需要过期判断，也不需要向电脑侧确认。
- * 2. **键里带电脑**。两台电脑可以有同名插件，`rev` 也可能撞上；机器名一起进键，才不会把
- *    A 的 bundle 喂给 B。
- * 3. **命中就完全不碰线路**。字节直接从磁盘写到页面，换线、弱网、中转断流都与它无关。
+ * 2. **键就是整条路径**。路径里已经带了 `rev`，而 `rev` 是从那台电脑上产物算出来的，所以
+ *    机器的身份已经含在里面了。不能再把 Host 拼进键：同一台电脑三条线路的 Host 各不相同
+ *    （内网 IP / 中转域名 / tc 地址），拼进去等于换线就丢缓存——而换线恰恰是最需要它的时候。
+ * 3. **只认带 `rev=` 的请求**。没有 rev 的 `/plugins/` 路径内容可能变，缓存了就永远拿旧的。
+ * 4. **命中就完全不碰线路**。字节直接从磁盘写到页面，换线、弱网、中转断流都与它无关。
  *
  * 代价是磁盘：默认上限 256 MB，超了按最后使用时间淘汰最旧的。手动「清空并重新下载」删光
  * 所有条目——需要这条路，是因为 `rev` 只看文件元数据，插件重装可能让内容变了而 rev 没变。
@@ -50,9 +52,14 @@ object PluginCache {
     root = dir
   }
 
-  /** 只认插件包：`/plugins/` 下的 GET。别的路径（页面、RPC、SSE）一律不缓存。 */
+  /**
+   * 只认插件包：`/plugins/` 下、带 `rev=` 的 GET。
+   *
+   * 页面、RPC、SSE 一律不缓存——它们随时变。没有 rev 的插件路径也不缓存：URL 不变而内容
+   * 可能变，缓存了就再也刷不掉。
+   */
   fun wants(method: String, path: String): Boolean =
-    method == "GET" && path.startsWith("/plugins/")
+    method == "GET" && path.startsWith("/plugins/") && path.contains("rev=")
 
   /**
    * 命中就写完整个响应并返回 true，调用方不要再碰上游。
@@ -60,8 +67,8 @@ object PluginCache {
    * 这里不处理 `If-None-Match`：字节本来就在本地，回 200 比回 304 更省事，也少一次往返的
    * 状态判断；页面拿到的内容完全一样。
    */
-  fun serve(machine: String, path: String, out: OutputStream): Boolean {
-    val base = entry(machine, path) ?: return false
+  fun serve(path: String, out: OutputStream): Boolean {
+    val base = entry(path) ?: return false
     val body = File(base, "body")
     val head = File(base, "head")
     if (!body.isFile || !head.isFile) return false
@@ -93,9 +100,9 @@ object PluginCache {
   }
 
   /** 落盘一份刚转发过的响应。只在完整读完、且不是分块之外的特殊响应时调。 */
-  fun store(machine: String, path: String, statusLine: String, headers: List<String>, body: ByteArray) {
+  fun store(path: String, statusLine: String, headers: List<String>, body: ByteArray) {
     if (body.isEmpty() || body.size > MAX_ENTRY_BYTES) return
-    val base = entry(machine, path) ?: return
+    val base = entry(path) ?: return
     try {
       base.mkdirs()
       val kept = headers.filter { line ->
@@ -179,10 +186,10 @@ object PluginCache {
 
   // ── 内部 ────────────────────────────────────────────────────────────────
 
-  /** 一个条目 = 目录（head + body）。键含机器名与整条路径（路径里已带 rev）。 */
-  private fun entry(machine: String, path: String): File? {
+  /** 一个条目 = 目录（head + body）。键就是整条路径：里面的 rev 已经绑死了内容与出处。 */
+  private fun entry(path: String): File? {
     val dir = root ?: return null
-    return File(dir, sha1("$machine\n$path"))
+    return File(dir, sha1(path))
   }
 
   private fun entries(): List<File> {

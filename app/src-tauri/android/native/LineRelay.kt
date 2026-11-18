@@ -341,7 +341,7 @@ object LineRelay {
         }
         // 插件包命中本地缓存：字节直接从磁盘写给页面，这条请求连上游都不开。
         val cached = PluginCache.wants(req.method, req.path)
-        if (cached && PluginCache.serve(t.hostHeader, req.path, cout)) {
+        if (cached && PluginCache.serve(req.path, cout)) {
           cout.flush()
           link.lastReadAt = nowMs()
           continue
@@ -365,7 +365,7 @@ object LineRelay {
         val sink = if (cached && resp.status == 200) BodySink(PluginCache.MAX_ENTRY_BYTES) else null
         if (!copyBody(uin, cout, resp, response = true, sink = sink)) break
         if (sink != null && !sink.overflow) {
-          PluginCache.store(t.hostHeader, req.path, resp.start, resp.lines.drop(1), sink.bytes())
+          PluginCache.store(req.path, resp.start, resp.lines.drop(1), sink.bytes())
         }
         cout.flush()
         if (!keepAlive(req, resp)) break
