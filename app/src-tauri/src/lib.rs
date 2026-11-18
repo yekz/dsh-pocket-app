@@ -2256,12 +2256,21 @@ fn open_session_js(session_id: &str) -> String {
       return !!document.querySelector('[data-session-id="' + id.replace(/"/g, '\\"') + '"]');
     }} catch (e) {{ return false; }}
   }}
+  function ready() {{
+    // 客户端服务是异步装上的。会话视图会在 sessions 服务还没注册时就画出来，
+    // 这时点开会话会抛 `conversation.input: sessions service unavailable`，
+    // 界面留下一条空会话或半截页面。插件装好后才置这个标记。
+    return window.__dshPocketReady === true;
+  }}
   function trigger() {{
     var hook = window.__dshPocketOpenSession;
     var el = document.querySelector('[data-session-id="' + id.replace(/"/g, '\\"') + '"]');
-    // 列表里还没有它就先等（最多 2.4 秒），等的就是这一步，别急着开空会话。
-    var waitedLongEnough = (20 - left) >= 8;
-    if ((el || waitedLongEnough) && typeof hook === 'function') {{
+    // 两件事都要等到：页面服务装好了，且列表里已经有这一条。
+    // 等不到也不能一直不点，最后几轮放开，交给用户自己看。
+    var ticks = 20 - left;
+    var waitedLongEnough = ticks >= 8;
+    var canOpen = ready() && (el || ticks >= 12);
+    if ((canOpen || waitedLongEnough && ticks >= 16) && typeof hook === 'function') {{
       try {{ hook(id); }} catch (e) {{}}
     }}
     if (opened()) return;
