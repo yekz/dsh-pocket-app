@@ -35,6 +35,33 @@ export function toBytes(data) {
 }
 
 /**
+ * 把 Tauri v2 Channel 的一次回调载荷解成字节。
+ *
+ * Tauri 2.12 的 Channel.onmessage 收到的是「载荷本身」，不是 { data } 包装：
+ * - < 1024 字节：Rust 侧 InvokeResponseBody::Raw 经 eval 注入成 ArrayBuffer；
+ * - >= 1024 字节：走 fetch 通道，收到 Response 对象，必须 await arrayBuffer()。
+ *
+ * 我们的 Rust 桥每次 read 4096 字节，全部走 Response 分支。旧版只取 message.data，
+ * 永远拿到 undefined，于是整条 SSE 被吞成「0 批字节」——这是真机上历史/回复不渲染的根因。
+ * 兼容 { data } 包装是为了老测试与未来可能的 JSON 通道。
+ */
+export async function payloadBytes(payload) {
+  if (!payload) return new Uint8Array(0);
+  if (typeof payload.arrayBuffer === 'function' && typeof payload.headers !== 'undefined') {
+    return toBytes(await payload.arrayBuffer());
+  }
+  if (
+    typeof payload === 'object'
+    && !(payload instanceof ArrayBuffer)
+    && !ArrayBuffer.isView(payload)
+    && 'data' in payload
+  ) {
+    return payloadBytes(payload.data);
+  }
+  return toBytes(payload);
+}
+
+/**
  * 造一个可注入 HttpAgent 的 fetch：
  *   (url, init) => Promise<Response>
  * machineId 可为字符串或函数（切机器时动态取当前选中 id）。
@@ -95,24 +122,35 @@ export function createIpcFetch({ invoke, Channel, machineId, sessionId, log }) {
     });
 
     // Channel 先建、回调先挂，再 invoke——Rust 可能在命令返回前就推来第一批字节。
+    // 大块载荷是 Response，需要 await 解包；用 promise 链串行保证字节顺序，
+    // 并让 close 排在所有块之后，避免 invoke 先返回就提前 close 把字节吞掉。
     let firstChunk = true;
-    const channel = new Channel((message) => {
-      if (!controller) return;
-      const bytes = toBytes(message?.data);
-      if (bytes.length) {
-        if (firstChunk) {
-          emit('info', `ipc-fetch: pocket_fetch_stream 回传首批 ${bytes.length} 字节`);
-          firstChunk = false;
+    let byteCount = 0;
+    let chain = Promise.resolve();
+    const channel = new Channel((payload) => {
+      chain = chain.then(async () => {
+        if (!controller) return;
+        const bytes = await payloadBytes(payload);
+        if (!controller) return;
+        if (bytes.length) {
+          byteCount += bytes.length;
+          if (firstChunk) {
+            emit('info', `ipc-fetch: pocket_fetch_stream 回传首批 ${bytes.length} 字节`);
+            firstChunk = false;
+          }
+          controller.enqueue(bytes);
         }
-        controller.enqueue(bytes);
-      }
+      }).catch((err) => {
+        emit('error', `ipc-fetch: 解包 Channel 字节失败：${err?.message ?? err}`);
+      });
     });
 
     emit('info', `ipc-fetch: invoke pocket_fetch_stream id=${id} path=${path}`);
     void Promise.resolve()
       .then(() => invoke('pocket_fetch_stream', { id, path, body, onChunk: channel }))
+      .then(() => chain)
       .then(() => {
-        emit('info', `ipc-fetch: pocket_fetch_stream 返回，共${firstChunk ? '0' : '若干'}批字节，关闭流`);
+        emit('info', `ipc-fetch: pocket_fetch_stream 返回，共 ${byteCount} 字节，关闭流`);
         if (controller) {
           controller.close();
           controller = null;

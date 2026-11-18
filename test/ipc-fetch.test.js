@@ -30,8 +30,10 @@ test('createIpcFetch: invoke 收到 path/body/channel，响应是 SSE 字节流'
       this.cb = cb;
       captured.channel = this;
     }
-    emit(data) {
-      this.cb({ data });
+    // Tauri v2 的 Channel.onmessage 收到的是载荷本身（ArrayBuffer / Response），
+    // 不是 { data } 包装。这里照真实语义直接把载荷交给回调。
+    emit(payload) {
+      this.cb(payload);
     }
   }
   const fakeInvoke = async (cmd, args) => {
@@ -61,6 +63,31 @@ test('createIpcFetch: invoke 收到 path/body/channel，响应是 SSE 字节流'
   assert.equal(JSON.parse(captured.args.body).threadId, 't1');
   const text = await new Response(res.body).text();
   assert.equal(text, 'data: A\n\ndata: B\n\n');
+});
+
+test('createIpcFetch: Tauri 大块载荷是 Response，需 await arrayBuffer 后按序拼装', async () => {
+  const logs = [];
+  // Tauri 对 >=1024 字节的块走 fetch 通道，onmessage 收到 Response 对象。
+  // Rust 桥每次 read 4096 字节，这正是真机上的实际情况。
+  const mkResponse = (text) => new Response(new TextEncoder().encode(text));
+  class FakeChannel {
+    constructor(cb) { this.cb = cb; }
+    emit(payload) { this.cb(payload); }
+  }
+  const ipcFetch = createIpcFetch({
+    invoke: async (_cmd, args) => {
+      args.onChunk.emit(mkResponse('data: FIRST\n\n'));
+      args.onChunk.emit(mkResponse('data: SECOND\n\n'));
+      return null;
+    },
+    Channel: FakeChannel,
+    machineId: 'srv-1',
+    log: (level, msg) => logs.push(`[${level}] ${msg}`),
+  });
+  const res = await ipcFetch('https://x/__dsh-pocket/agui/run', { body: '{}' });
+  const text = await new Response(res.body).text();
+  assert.equal(text, 'data: FIRST\n\ndata: SECOND\n\n', 'Response 载荷要解出字节且保持顺序');
+  assert.match(logs.join(' | '), /回传首批/, '首批字节要写日志');
 });
 
 test('createIpcFetch: 各阶段写分级日志，release WebView 吞 console 时仍可诊断', async () => {

@@ -4837,6 +4837,7 @@ fn pocket_fetch_stream(
     if candidates.is_empty() {
         return Err("这台电脑当前没有可用线路".into());
     }
+    crate::native_log::log(format!("[agui桥] 进入 path={path} id={id} 候选线路={}", candidates.len()));
 
     let agent = ureq::AgentBuilder::new()
         .timeout_connect(Duration::from_secs(SESSIONS_STREAM_CONNECT_SECS))
@@ -4863,18 +4864,22 @@ fn pocket_fetch_stream(
             }
         };
         // 读到第一块就认为这条线可用，之后把整条流推完。
+        let http_status = res.status();
         let mut reader = res.into_reader();
         let mut buf = [0u8; 4096];
         let mut got_any = false;
+        let mut total = 0usize;
         loop {
             match reader.read(&mut buf) {
                 Ok(0) => break,
                 Ok(n) => {
                     got_any = true;
+                    total += n;
                     if on_chunk
                         .send(tauri::ipc::InvokeResponseBody::Raw(buf[..n].to_vec()))
                         .is_err()
                     {
+                        crate::native_log::log(format!("[agui桥] {channel} 前端已断开，停止推送（累计 {total} 字节）"));
                         return Ok(()); // 前端已断开（比如取消发送），停止推送。
                     }
                 }
@@ -4887,6 +4892,9 @@ fn pocket_fetch_stream(
                 }
             }
         }
+        crate::native_log::log(format!(
+            "[agui桥] {channel} 读完 HTTP {http_status}，累计 {total} 字节，got_any={got_any}"
+        ));
         return Ok(());
     }
     Err(format!("AG-UI 转发失败：{last_err}"))
