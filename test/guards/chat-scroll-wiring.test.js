@@ -16,14 +16,19 @@ test('chat.jsx 用 chat-scroll 的 scrollToBottom/attachScroll/mergeOlderMessage
   assert.match(chat, /mergeOlderMessages\(/, '更早一页要 prepend 合并');
 });
 
-test('chat.jsx 首次贴底不依赖 onMessagesChanged 事件时序', () => {
+test('chat.jsx 贴底与上拉监听用同一条轮询，避免长消息渲染慢时漏挂监听', () => {
   // 历史是 connectAgent 里 setMessages 注入的，onMessagesChanged 是异步微任务，
-  // useEffect 订阅时首次事件可能已 flush。必须直接轮询 DOM 强制贴底。
-  const stick = chat.match(/const stickToBottom[\s\S]*?requestAnimationFrame\(stickToBottom\)/);
-  assert.ok(stick, '要有独立的贴底轮询函数');
-  assert.match(stick[0], /findScrollEl\(/, '贴底要找到滚动容器');
-  assert.match(stick[0], /scrollToBottom\(/, '贴底要真滚到底');
-  assert.match(stick[0], /copilot-scroll-content/, '要等内容节点真渲染出消息再滚');
+  // useEffect 订阅时首次事件可能已 flush。必须直接轮询 DOM。
+  // 贴底和上拉监听必须同一条轮询：原来拆成 90 帧挂监听 + 120 帧贴底，长消息
+  // 渲染慢时挂监听那条约 1.5s 就放弃，消息还没画出来 → 上拉监听永远没挂上。
+  const loop = chat.match(/const loop = \(\) => \{[\s\S]*?requestAnimationFrame\(loop\)/);
+  assert.ok(loop, '要有统一的轮询函数');
+  assert.match(loop[0], /findScrollEl\(/, '要找到滚动容器');
+  assert.match(loop[0], /attachScroll\(/, '同一条轮询里挂上拉监听');
+  assert.match(loop[0], /scrollToBottom\(/, '同一条轮询里贴底');
+  assert.match(loop[0], /copilot-scroll-content/, '要等内容节点真渲染出消息再贴底');
+  assert.match(loop[0], /240/, '轮询上限要覆盖超长消息（≥240 帧）');
+  assert.doesNotMatch(chat, /tries > 90/, '不许再有 90 帧就放弃的短轮询');
 });
 
 test('chat.jsx 上拉加载用 beforeSeq 游标并显式传 maxMessages', () => {

@@ -54,21 +54,26 @@ export function mergeOlderMessages(older, current) {
  * 用边沿触发（once）：到顶触发一次，离开顶部再回来才允许下一次。
  * isLoading() 返回 true 时不触发，避免重复请求。返回 detach 函数。
  */
-export function attachScroll(el, { onLoadOlder, isLoading, log } = {}) {
+export function attachScroll(el, { onLoadOlder, isLoading, log, topThreshold = 80 } = {}) {
   if (!el || typeof onLoadOlder !== 'function') return () => {};
   let armed = true;
+  let sawScroll = false;
   const notify = (level, msg) => {
     try { log?.(level, msg); } catch { /* 忽略 */ }
   };
   const onScroll = () => {
+    if (!sawScroll) {
+      sawScroll = true;
+      notify('info', `chat-scroll: 滚动监听生效 scrollTop=${el.scrollTop}/${el.scrollHeight - el.clientHeight}`);
+    }
     if (typeof isLoading === 'function' && isLoading()) return;
-    if (!isAtTop(el)) {
+    if (!isAtTop(el, topThreshold)) {
       armed = true;
       return;
     }
     if (!armed) return;
     armed = false;
-    notify('info', 'chat-scroll: 上滚到顶，加载更早消息');
+    notify('info', `chat-scroll: 上滚到顶，加载更早消息 scrollTop=${el.scrollTop}`);
     onLoadOlder();
   };
   el.onscroll = onScroll;

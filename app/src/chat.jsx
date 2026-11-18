@@ -63,67 +63,59 @@ function ScrollController({ rootRef, agent, onLoadOlder, stateRef, log }) {
     const root = rootRef.current;
     if (!root) return undefined;
     let detach = () => {};
-    let attachRaf = 0;
-    let stickRaf = 0;
+    let loopRaf = 0;
     let didInitialScroll = false;
+    let didAttach = false;
     let disposed = false;
-    let stickTries = 0;
+    let tries = 0;
 
-    // CopilotChat 异步渲染：滚动容器与消息内容可能都还没出现。分两条独立的
-    // rAF 轮询：一条挂上拉监听（容器一出现就挂），一条等消息真正渲染后强制贴底。
-    const tryAttach = () => {
+    // 一条统一轮询同时做两件事（原来拆成 90 帧挂监听 + 120 帧贴底两条，
+    // 长消息渲染慢时挂监听那条约 1.5s 就放弃了，消息还没画出来 → 上拉监听
+    // 永远没挂上，这正是「贴底成功但上拉无反应」的根因）：
+    //  ① 滚动容器一出现就挂上拉监听；
+    //  ② 消息内容一渲染出来就强制贴底（不看 isNearBottom，首屏 scrollTop=0
+    //     的长内容本就不在底部）。
+    // 上限 240 帧（约 4s），覆盖超长消息；两件事都完成后停。
+    const loop = () => {
+      if (disposed || (didAttach && didInitialScroll)) return;
       const el = findScrollEl(root);
-      if (!el) return false;
-      detach = attachScroll(el, {
-        onLoadOlder,
-        isLoading: () => stateRef.loading,
-        log,
-      });
-      return true;
-    };
-    if (!tryAttach()) {
-      let tries = 0;
-      const poll = () => {
-        if (disposed || tryAttach() || ++tries > 90) return;
-        attachRaf = requestAnimationFrame(poll);
-      };
-      attachRaf = requestAnimationFrame(poll);
-    }
-
-    // 首次贴底：不依赖 agent.subscribe 的事件。
-    // 原因：历史是 connectAgent 里 setMessages 注入的，onMessagesChanged 是异步
-    // 微任务，本 useEffect 订阅时那次事件可能已经 flush 掉，收不到。
-    // 直接轮询到「滚动容器出现且确实有消息内容」后强制滚到底（不看 isNearBottom，
-    // 首屏 scrollTop=0 的长内容本来就不在底部）。 polling 上限约 1.5s。
-    const stickToBottom = () => {
-      if (disposed || didInitialScroll) return;
-      const el = findScrollEl(root);
-      const content = root.querySelector?.('[data-testid="copilot-scroll-content"]');
-      const hasMessages = content && content.children.length > 0;
-      if (el && hasMessages) {
-        scrollToBottom(el, 'instant');
-        didInitialScroll = true;
-        try { log?.('info', 'chat-scroll: 首次贴底完成'); } catch { /* 忽略 */ }
+      if (el && !didAttach) {
+        detach = attachScroll(el, {
+          onLoadOlder,
+          isLoading: () => stateRef.loading,
+          log,
+        });
+        didAttach = true;
+        try { log?.('info', `chat-scroll: 上拉监听已挂载 h=${el.scrollHeight}/${el.clientHeight}`); } catch { /* 忽略 */ }
+      }
+      if (el && !didInitialScroll) {
+        const content = root.querySelector?.('[data-testid="copilot-scroll-content"]');
+        if (content && content.children.length > 0) {
+          scrollToBottom(el, 'instant');
+          didInitialScroll = true;
+          try { log?.('info', 'chat-scroll: 首次贴底完成'); } catch { /* 忽略 */ }
+        }
+      }
+      if (++tries > 240) {
+        try { log?.('warn', `chat-scroll: 轮询超时 attach=${didAttach} stick=${didInitialScroll}`); } catch { /* 忽略 */ }
         return;
       }
-      if (++stickTries > 120) return; // 空会话 / 无消息时别无限轮询
-      stickRaf = requestAnimationFrame(stickToBottom);
+      loopRaf = requestAnimationFrame(loop);
     };
-    stickRaf = requestAnimationFrame(stickToBottom);
+    loopRaf = requestAnimationFrame(loop);
 
     // 订阅仅作兜底：若首屏缓存为空、网络刷新回来后第一次有内容，补贴一次。
     const sub = agent?.subscribe?.({
       onMessagesChanged: ({ messages }) => {
         if (didInitialScroll || !Array.isArray(messages) || !messages.length) return;
-        stickToBottom();
+        loop();
       },
     });
 
     return () => {
       disposed = true;
       detach();
-      if (attachRaf) cancelAnimationFrame(attachRaf);
-      if (stickRaf) cancelAnimationFrame(stickRaf);
+      if (loopRaf) cancelAnimationFrame(loopRaf);
       sub?.unsubscribe?.();
     };
   }, [rootRef, agent, onLoadOlder, stateRef, log]);
