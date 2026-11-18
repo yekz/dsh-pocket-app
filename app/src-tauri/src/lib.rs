@@ -2245,7 +2245,7 @@ fn open_session_js(session_id: &str, workspace: &str) -> String {
     // 两者的行为都不代表页面真的换了会话。屏幕标记是唯一可信的事实。
     format!(
         r#"{polyfill};(function(){{
-  var id = {quoted}, ws = {quoted_ws}, left = 20, observer = null;
+  var id = {quoted}, ws = {quoted_ws}, left = 66, observer = null;
   // 抽屉里「当前这条」的高亮靠它：壳打开会话走的是 eval，地址栏不会出现 ?session=，
   // 只按 location.search 判断就永远高亮不到任何一条。
   window.__pocketCurrentSession = id;
@@ -2279,7 +2279,7 @@ fn open_session_js(session_id: &str, workspace: &str) -> String {
     var el = document.querySelector('[data-session-id="' + id.replace(/"/g, '\\"') + '"]');
     // 两件事都要等到：页面服务装好了，且列表里已经有这一条。
     // 等不到也不能一直不点，最后几轮放开，交给用户自己看。
-    var ticks = 20 - left;
+    var ticks = 66 - left;
     var waitedLongEnough = ticks >= 8;
     var canOpen = ready() && (el || ticks >= 12);
     // 先连工作区再开会话：换电脑后页面是重新载入的，那条会话所在的工作区
@@ -9098,7 +9098,7 @@ mod tests {
         // 会话 id 来自远端 JSON，直接拼进 JS 字符串会被引号截断。
         let js = open_session_js("session-\"x\"", "ws-1");
         assert!(js.contains(r#"session-\"x\""#), "id 必须按 JSON 字符串转义后注入：{js}");
-        assert!(js.contains("left = 20"), "冷启动时钩子可能还没挂，必须带重试");
+        assert!(js.contains("left = 66"), "冷启动时钩子可能还没挂，必须带重试");
         assert!(js.contains("data-session-id"), "钩子缺失时要能退化成点列表项");
         assert!(
             js.contains("__dshPocketOpenInWorkspace") && js.contains(r#""ws-1""#),
