@@ -505,7 +505,10 @@ fn dispatch_inner(method: &str, params: &str) -> String {
         Method::OpenSession => {
             let server_id = field(params, "serverId");
             let session_id = field(params, "sessionId");
-            match crate::open_session_inner(&ctx.app, &ctx.shared, &server_id, &session_id) {
+            // 这条会话属于哪个工作区：换电脑后页面重新载入，工作区还没接上，
+            // 直接 openSession 会被 DSH 判成未知会话，留下的就是空会话。
+            let workspace_id = field(params, "workspaceId");
+            match crate::open_session_inner(&ctx.app, &ctx.shared, &server_id, &session_id, &workspace_id) {
                 Ok(()) => json!({ "ok": true }).to_string(),
                 Err(e) => json!({ "error": e }).to_string(),
             }

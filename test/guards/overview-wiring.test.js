@@ -57,7 +57,7 @@ test('全览格跨握手过渡页仍按 overview 表认自己的会话', () => {
   const hook = rust.slice(hookAt, hookEnd > hookAt ? hookEnd : hookAt + 1400);
   assert.match(
     hook,
-    /session_for_page_load\(&mut shared\.lock\(\)\.unwrap\(\), webview\.label\(\)\)/,
+    /session_for_page_load\(&mut st, &label\)/,
     'on_page_load 必须走 session_for_page_load，不能再用 take_pending',
   );
   assert.doesNotMatch(hook, /take_pending\(/, 'on_page_load 不能一次性消费全览待办');

@@ -1137,6 +1137,36 @@ export function apply(ctx) {
       const row = document.querySelector(`[data-session-id="${escaped}"]`);
       if (row && typeof row.click === 'function') row.click();
     };
+  // 先连工作区、再开会话。
+  //
+  // 换电脑时页面是整页重载的：新页只恢复了「上次的工作区」，而用户点的那条会话
+  // 可能属于另一个工作区。此时直接 openSession，DSH 的会话管理器里没有这条，
+  // 抛 `sessions.retain: unknown session`，界面就留在首页或一条空会话上。
+  // 先 connectWorkspace 把那个工作区接上，会话才进得来。
+  try {
+    globalThis.__dshPocketOpenInWorkspace = async (workspaceId, id) => {
+      const ws = workspace;
+      if (!ws || !id) return false;
+      try {
+        if (workspaceId && typeof ws.connectWorkspace === 'function') {
+          await ws.connectWorkspace(workspaceId);
+        }
+      } catch {
+        // 已经连上、或这个宿主不认识工作区：继续试开会话，别在这里放弃
+      }
+      try {
+        if (typeof ws.openSession === 'function') {
+          await ws.openSession(id);
+          return true;
+        }
+      } catch {
+        // 会话仍未就绪：交给壳侧的 300ms 重试，这一轮不算成功
+      }
+      return false;
+    };
+  } catch {
+    // 老宿主没有 uiWorkspace：钩子保持未定义，壳侧退化成 __dshPocketOpenSession
+  }
   } catch {
     // 老宿主没有 uiWorkspace：钩子保持未定义，壳侧会落到 DOM 兜底 / 当前会话
   }

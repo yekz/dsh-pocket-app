@@ -1173,6 +1173,14 @@ class NativeShell(
    * 切到某条会话。走 Rust 的 `open_session_inner`，和远程页里点会话是同一条逻辑：
    * 页面还没加载就先记 pending，加载完由 on_page_load 补那一跳。
    */
+  // 会话落在哪个工作区。抽屉里的会话是按工作区分组的，这里反查一次即可；
+  // 查不到返回空串，Rust 侧会退回「只开会话」的老路。
+  private fun workspaceOf(serverId: String, sessionId: String): String {
+    val server = snapshot.servers.firstOrNull { it.id == serverId } ?: return ""
+    val ws = server.workspaces.firstOrNull { row -> row.sessions.any { it.id == sessionId } }
+    return ws?.id ?: ""
+  }
+
   fun openSession(serverId: String, sessionId: String) {
     if (serverId.isEmpty() || sessionId.isEmpty()) return
     // 先在本地把名字凑出来铺一层进度：跨机器要导航，页面换掉以后这份标题就再也取不到了。
@@ -1186,6 +1194,9 @@ class NativeShell(
     val body = JSONObject()
       .put("serverId", serverId)
       .put("sessionId", sessionId)
+      // 这条会话属于哪个工作区：换电脑后页面是重新载入的，工作区还没接上，
+      // 直接开会话会被 DSH 判成未知会话，留下的就是空会话。
+      .put("workspaceId", workspaceOf(serverId, sessionId))
       .toString()
     NativeShellBridge.submit("shell.openSession", body).whenComplete { raw, err ->
       val text = raw ?: ""
