@@ -31,13 +31,17 @@ test('chat.jsx 贴底与上拉监听用同一条轮询，避免长消息渲染�
   assert.doesNotMatch(chat, /tries > 90/, '不许再有 90 帧就放弃的短轮询');
 });
 
-test('attachScroll 挂在稳定的 root 上（捕获阶段），不挂会被重建的滚动节点', () => {
-  // CopilotKit 历史刷新会重建滚动 DOM 节点，挂在旧节点上的 onscroll 随节点作废
-  // ——真机表现为「贴底成功、视觉能滚，但 scroll 回调一次都不触发」。
+test('attachScroll 用轮询 scrollTop，不依赖 WebView 里不可靠的 scroll 事件', () => {
+  // 真机 MuMu WebView + CopilotKit：视觉能滚、贴底 scrollTo 生效，但
+  // onscroll / 捕获阶段 scroll 监听一次都不触发。唯一稳的信号是直接读 scrollTop。
   const scrolljs = readFileSync(new URL('../../app/src/chat-scroll.js', import.meta.url), 'utf8');
-  assert.match(scrolljs, /addEventListener\('scroll',\s*onScrollCapture,\s*true\)/, '在 root 上用捕获阶段监听');
-  assert.match(scrolljs, /removeEventListener\('scroll'/, 'detach 要摘掉监听');
-  assert.doesNotMatch(scrolljs, /\.onscroll\s*=/, '不许再直接挂节点上的 onscroll');
+  assert.match(scrolljs, /setTimer\(tick, intervalMs\)/, '要用定时器轮询');
+  assert.match(scrolljs, /setInterval\(fn, ms\)/, '定时器底层用 setInterval');
+  assert.match(scrolljs, /clearTimer\(timer\)/, 'detach 要清掉定时器');
+  assert.match(scrolljs, /findScrollEl\(root\)/, '每轮重新找滚动容器（节点会被重建）');
+  assert.match(scrolljs, /el\.scrollTop/, '直接读 scrollTop，不靠事件');
+  assert.doesNotMatch(scrolljs, /addEventListener\(['"]scroll['"]/, '不许再依赖 scroll 事件');
+  assert.doesNotMatch(scrolljs, /\.onscroll\s*=/, '不许再挂 onscroll');
   // chat.jsx 调用处必须传 root，而不是 findScrollEl 找到的 el
   const call = chat.match(/detach = attachScroll\([\s\S]*?\}\);/);
   assert.ok(call, '要找得到 attachScroll 调用');
