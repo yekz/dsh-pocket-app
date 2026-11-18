@@ -83,7 +83,7 @@ test('设置页按设计稿排版：返回 / 标题 / 加号一行，电脑分�
   assert.match(css, /\.set-row-value \{[^}]*margin-left: auto/, '设置项左边标题、右边当前值');
 });
 
-test('每台电脑的会话挂在它自己名下，机器行显示两行线路延迟', () => {
+test('每台电脑的会话挂在它自己名下，机器行只显示当前线路的延迟', () => {
   assert.match(main, /const group = el\('div', \{ class: `drawer-group/, '一台电脑一个分组容器');
   assert.match(main, /group\.append\(machineHead\)/, '机器行进分组');
   // 工作区（项目）行是折叠开关：点一下收起它下面的会话，计数留在行上
@@ -91,13 +91,17 @@ test('每台电脑的会话挂在它自己名下，机器行显示两行线路�
   // 折叠只切会话容器的 class，容器始终建好，由 CSS 整块隐藏（不整表重建、不跳过建行）
   assert.match(main, /list\.classList\.toggle\('fold', folded\)/, '折叠只切容器 class，不整表重建');
   assert.match(css, /\.drawer-sess\.fold \{[^}]*display: none/, '收起的项目由 CSS 整块隐藏会话容器');
-  assert.match(main, /function metaLines\(server\)/, '机器行右侧两行线路');
-  assert.match(main, /one\('内', server\.lanMs, 'lan'\)/, '内网一行取 lanMs（标签只写「内」）');
-  assert.match(main, /one\('公', server\.wanMs, 'wan'\)/, '公网一行取 wanMs（标签只写「公」）');
+  assert.match(main, /function metaLines\(server\)/, '机器行右侧画线路读数');
+  // 只画当前这条线：两条线各画一行时，用户得自己猜「现在走哪条」，
+  // 切网那几秒里两行还都是上一张网的旧读数。
+  assert.match(main, /const line = st \? lineOf\(st\) : null/, '线路读数优先取线路状态，会话快照只兜底');
+  assert.match(main, /if \(ch === 'relay' \|\| ch === 'wan'\) return \{ label: '中转'/, '中转叫「中转」，旧名 wan 也认');
+  assert.match(main, /if \(ch === 'tailcat'\) return \{ label: 'Tailcat'/, '第三条线叫「Tailcat」');
+  assert.match(main, /const text = switching \? '切换中'/, '切网中写「切换中」，不留旧数字');
   assert.match(css, /\.drawer-group \{[^}]*border-bottom: 1px solid var\(--line\)/, '分组之间一条细线');
-  // 两行延时用一个两列 grid：列宽都取内容（max-content），行内左右对齐又不外撑。
-  assert.match(css, /\.drawer-machine \.dm-meta \{[^}]*grid-template-columns: max-content max-content/, '延时两行按内容宽度两列排版');
-  assert.match(css, /\.drawer-machine \.dm-meta \.dm-line \.v \{[^}]*justify-self: end/, '数值列靠右对齐');
+  // 一条线一行：名字贴左、数值贴右，不再用两列 grid。
+  assert.match(css, /\.drawer-machine \.dm-meta \{[^}]*display: inline-flex/, '线路读数是一条内联行');
+  assert.match(css, /\.drawer-machine \.dm-meta \.dm-line \.v \{[^}]*tabular-nums/, '数值等宽对齐，读数跳动时不抖');
 });
 
 test('showView 只认会话页与设置页，旧 home 分支清零', () => {

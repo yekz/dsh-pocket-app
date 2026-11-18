@@ -64,9 +64,12 @@ test('顶栏只显示当前正在用的那条线路的延时', () => {
     '顶栏只留一行线路读数，不要再并排两行',
   );
   assert.doesNotMatch(bar, /wanRow\s*=\s*LaneRow/, '内/公不再各建一行');
-  assert.match(bar, /channel == "lan"/, '按选中的 channel 判断当前线路');
-  assert.match(bar, /channel == "wan"/, '公网同样按 channel 判断');
+  assert.match(bar, /"lan" -> "内网"/, '按选中的 channel 判断当前线路，名字用全称');
+  assert.match(bar, /"relay", "wan" -> "中转"/, '中转叫「中转」，旧线上名 wan 也认');
+  assert.match(bar, /"tailcat" -> "Tailcat"/, '第三条线叫「Tailcat」');
   assert.match(bar, /—/, '没通时值位写 —（与参照一致），不能写「不通」');
+  // 换网中：读数还是上一张网的，写「切换中」而不是继续显示旧数字。
+  assert.match(bar, /switching -> "切换中"/, '换网中要写「切换中」');
   assert.match(bar, /LaneRow/, '线路读数仍是一个独立单元，不能拼成一行字符串');
 });
 

@@ -1,0 +1,56 @@
+// 切网时效：手机只走 JNI 的 shell.setLanCapable，不走网页的 online/offline 事件。
+// 那条路径以前只改一个布尔值，退避不动、net_rev 不动，于是关掉 Wi-Fi 后
+// 要等下一轮（最长 320 秒）才重探——用户看到的就是「半天没反应」。
+import { test } from 'node:test';
+import assert from 'node:assert/strict';
+import { readFileSync } from 'node:fs';
+
+const read = (p) => readFileSync(new URL(`../../${p}`, import.meta.url), 'utf8');
+const bridge = read('app/src-tauri/src/native_bridge.rs');
+const lib = read('app/src-tauri/src/lib.rs');
+const main = read('app/src/main.js');
+
+test('JNI 上报网络变化要清退避并立刻补探', () => {
+  const start = bridge.indexOf('Method::SetLanCapable =>');
+  assert.ok(start !== -1, 'JNI 侧要处理 shell.setLanCapable');
+  const body = bridge.slice(start, start + 2600);
+  assert.match(body, /st\.net_rev = st\.net_rev\.wrapping_add\(1\)/, '换网要让轮询线程立刻到点');
+  assert.match(body, /for mem in st\.probe_mem\.values_mut\(\)/, '退避计数要清零，否则顶着 320 秒');
+  assert.match(body, /st\.sessions_bus\.bump_gen\(\)/, '线路变了，订阅连接池要重连');
+  assert.match(body, /spawn_throttled\(&STATUS_PROBE_AT/, '要直接踢一轮探测，不等轮询线程醒');
+  assert.match(body, /crate::emit_status_if_changed/, '要先把「切换中」推给界面');
+});
+
+test('换网要作废旧读数：所有线路标 switching，探测写回时清掉', () => {
+  const mark = lib.slice(lib.indexOf('fn mark_network_changed'));
+  assert.match(mark.slice(0, 900), /ls\.switching = true/, '换网后旧读数作废');
+  const store = lib.slice(lib.indexOf('fn store_probe'));
+  assert.match(store.slice(0, 1200), /switching = false/, '新一轮探测写回时清掉切换中');
+});
+
+test('网页侧网络事件也要清退避', () => {
+  assert.match(main, /invoke\('notify_network_changed'/, 'online/offline 要通知后端换网');
+  const notify = lib.slice(lib.indexOf('fn notify_network_changed'));
+  assert.match(notify.slice(0, 1200), /mark_network_changed/, '通知要走同一份换网处理');
+  assert.match(notify.slice(0, 1200), /emit_status_if_changed/, '立刻推状态，别等探测');
+});
+
+test('切网不能把「内网恢复」当成「当前线路恢复」', () => {
+  // 走中转时内网恒不通，Wi-Fi 回来内网 false→true 会被误判成当前线路恢复，
+  // 于是整页重载。恢复判定必须按 active 记的那条线取通断。
+  const recover = lib.slice(lib.indexOf('let mut did_recover = false'));
+  assert.match(recover.slice(0, 1400), /s\.ok_for\(line\)/, '按 active 那条线判通断');
+  assert.doesNotMatch(recover.slice(0, 1400), /== "wan"/, '不许再用字面量分支');
+});
+
+test('三条线路的入口查找与密码预检都不能只认 lan/wan', () => {
+  // 漏一条线的后果：从那条线打开的页再点同一台机器，认不出已有视图 → 整页重载；
+  // 待办会话排到错误 label；预检拿错密码去问另一条线。
+  assert.match(lib, /for ch in \["lan", "relay", "tailcat"\]/, '密码预检覆盖三条线');
+  const loops = lib.match(/for ch in \["lan", "relay", "tailcat"\]/g) ?? [];
+  assert.equal(loops.length, 2, '两处都要覆盖三条线：复用已有视图、密码预检');
+  const parse = lib.slice(lib.indexOf('fn parse_view_label'));
+  assert.match(parse.slice(0, 700), /line::LineId::parse\(ch\)\.is_none\(\)/, 'label 反解只认 LineId 认识的线路名');
+  assert.match(lib, /let uses_wan_pin = \|ch: &str\|/, '密码归属抽成一个判据，Tailcat 与中转共用');
+  assert.match(lib, /Some\(line::LineId::Relay\) \| Some\(line::LineId::Tailcat\)/, 'Tailcat 吃中转那套密码');
+});

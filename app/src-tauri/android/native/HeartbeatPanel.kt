@@ -206,7 +206,12 @@ class HeartbeatPanel(
       "tailcat" -> status.tailcatConnMs
       else -> status.wanConnMs
     }
-    row("纯链路", conn?.let { "$it ms" } ?: "—")
+    // 换网中：这一栏的读数是上一张网的，写清楚在换网，别让它冒充当前值。
+    if (status.switching) {
+      row("当前线路", "切换中")
+    } else {
+      row("纯链路", conn?.let { "$it ms" } ?: "—")
+    }
     row("完整请求 · 内网", lineValue(status.lanOk, status.lanMs, status.lanNote))
     row("完整请求 · 中转", lineValue(status.wanOk, status.wanMs, status.wanNote))
     // 第三条线是 Tailcat（m01912 定的称呼）：现在真的采集了它的 ok/ms/note，

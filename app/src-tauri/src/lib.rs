@@ -142,6 +142,12 @@ pub struct LineStatus {
     /// 心跳窗口：最近 BEAT_WINDOW 次探测，一格一次。抽屉画最近 16 格，
     /// 诊断面板按时间窗画 5 分钟折线。空表示还没探过。
     pub beat: Vec<BeatSample>,
+    /// 正在换网/等首次探测结论。抽屉据此把延迟换成「切换中」，
+    /// 而不是继续显示上一张网的旧读数。
+    ///
+    /// 由 [`mark_network_changed`] 置 true，该机下一轮探测写回时置 false。
+    /// 只有真信号才让界面说「切换中」——猜出来的进度会让用户以为卡住了。
+    pub switching: bool,
 }
 
 /// 一格心跳。一次探测一格，**不是**每次轮询一格的近似值——探不通也记一格。
@@ -221,6 +227,8 @@ fn store_probe(st: &mut AppState, id: &str, ls: LineStatus, seq: u64) -> LineSta
     }
     st.probe_seq.insert(id.to_string(), seq);
     let mut next = ls;
+    // 这一轮探测给了新网的结论，「切换中」到此结束。
+    next.switching = false;
     next.beat = st.status.get(id).map(|p| p.beat.clone()).unwrap_or_default();
     let sample = beat_sample(&next, now_ms());
     beat_push(&mut next.beat, sample);
@@ -292,6 +300,28 @@ fn apply_webview_probe(app: AppHandle, state: tauri::State<Shared>, id: String, 
 }
 
 impl LineStatus {
+    /// 某条线这一刻通没通。
+    ///
+    /// 线路判定只走这一处：以前调用方写 `if channel == "wan" { wan_ok } else { lan_ok }`，
+    /// 而线上名有 lan/relay/tailcat 三种——`relay` 与 `tailcat` 都落进 else 去读内网，
+    /// 于是「内网从不通变通」被误判成「当前线路恢复」，页面无故重载。
+    fn ok_for(&self, line: line::LineId) -> bool {
+        match line {
+            line::LineId::Lan => self.lan_ok,
+            line::LineId::Relay => self.wan_ok,
+            line::LineId::Tailcat => self.tailcat_ok,
+        }
+    }
+
+    /// 某条线这一刻的完整请求耗时。不通时是 0。
+    fn ms_for(&self, line: line::LineId) -> u64 {
+        match line {
+            line::LineId::Lan => self.lan_ms,
+            line::LineId::Relay => self.wan_ms,
+            line::LineId::Tailcat => self.tailcat_ms,
+        }
+    }
+
     /// 两条线都探一遍：内网优先，内网不通再看公网。两条都记下各自结果与失败原因。
     ///
     /// `lan_capable` 来自界面（手机没连 Wi-Fi 时是 false）：这种情况下内网绝对不可达，
@@ -421,6 +451,11 @@ fn mark_network_changed(st: &mut AppState) {
     st.lan_fail_streak = 0;
     st.switch_streak = 0;
     st.last_switch_at = None;
+    // 换了网，上一张网的延迟读数就作废了：抽屉与顶栏据此写「切换中」，
+    // 而不是继续显示旧数字骗用户「还是通的」。下一轮探测写回时清掉（见 store_probe）。
+    for ls in st.status.values_mut() {
+        ls.switching = true;
+    }
     for mem in st.probe_mem.values_mut() {
         mem.ok = true;
         mem.fail_streak = 0;
@@ -680,7 +715,7 @@ fn session_for_page_load(st: &mut AppState, label: &str) -> Option<String> {
 ///
 /// 判断用的是整份 HashMap 的 PartialEq：延迟数字变了也算变（用户看得到），
 /// 只是 `ms` 抖动 1ms 那种也会推一次——这可以接受，因为真实抖动不会每轮都发生。
-fn emit_status_if_changed(app: &AppHandle, shared: &Shared) {
+pub(crate) fn emit_status_if_changed(app: &AppHandle, shared: &Shared) {
     let (payload, changed) = {
         let mut st = shared.lock().unwrap();
         if st.status == st.last_emitted {
@@ -1112,8 +1147,10 @@ fn mobile_page_on_server(app: &AppHandle, server: &Server) -> bool {
     if !matches!(cur.scheme(), "http" | "https") {
         return false;
     }
-    ["lan", "wan"].iter().any(|ch| {
-        entry_url(server, ch)
+    // 三条线都要比：漏了 tailcat 的话，停在 Tailcat 页面时会被判成「不在
+    // 这台电脑的页面上」，于是再点一次就整页重载，草稿和滚动位置全丢。
+    line::LineId::ALL.iter().any(|line| {
+        entry_url(server, line.as_str())
             .and_then(|u| Url::parse(&u).ok())
             .is_some_and(|entry| same_origin(&cur, &entry))
     })
@@ -1141,15 +1178,22 @@ fn recovery_target(
         return None;
     }
     let (id, channel) = active.as_ref()?;
-    // 只认本轮确实探到的这条线路：active 记的 channel 决定看 lan_ok 还是 wan_ok
+    // 只认本轮确实探到的这条线路：active 记的 channel 决定看哪条线的通断。
+    // 走 LineId::parse 而不是比字面量——relay/tailcat 不是 "wan"，
+    // 按字面量分支会让它们读成内网，把「内网恢复」误当成「当前线路恢复」。
+    let line = line::LineId::parse(channel)?;
     let ls = cur.get(id)?;
-    let online = if channel == "wan" { ls.wan_ok } else { ls.lan_ok };
-    if !online {
+    if !ls.ok_for(line) {
         return None;
     }
     let server = servers.iter().find(|s| &s.id == id)?;
-    // 带 PIN 的地址重新导航 → 服务端重新种 cookie（无感恢复）
-    let url = entry_url(server, channel)?;
+    // 带 PIN 的地址重新导航 → 服务端重新种 cookie（无感恢复）。
+    // Tailcat 的入口不在地址簿里（是探测状态里的回环转发口），必须把 base 带进去，
+    // 否则算出来是空地址，恢复动作会把页面导航到空白。
+    let url = entry_url_with_base(server, channel, &ls.tailcat_base)?;
+    if url.trim().is_empty() {
+        return None;
+    }
     Some((id.clone(), url))
 }
 
@@ -1513,7 +1557,8 @@ fn fetch_sessions(channel: &str, base: &str, pin: &str) -> Result<serde_json::Va
         .call()
         .map_err(|e| (0, why_failed(&e, SESSIONS_TIMEOUT_MS)))?;
     let code = res.status();
-    let line = if channel == "lan" { "内网" } else { "公网" };
+    // 线路名只从 LineId 取：以前按 lan/else 二分，relay 与 tailcat 都被叫成「公网」。
+    let line = line::LineId::parse(channel).map_or("线路", |l| l.label());
     // 404 是个特殊信号：线路是通的，但这台电脑的插件还没有会话推送接口（版本旧）。
     // 说清楚比让用户以为「没会话」有用——升级插件后抽屉里才会出现它。
     if code == 404 {
@@ -1612,14 +1657,22 @@ fn collect_sessions(shared: &Shared) -> serde_json::Value {
     }
 
     for entry in &mut entries {
-        // 抽屉右侧的机器行要显示「内网 27 ms / 公网 31 ms」两行，两条线各取自己的
-        // 探测结果；没探到就留空，别编一个 0ms。延迟来自同一次线路探测，不另发请求。
+        // 抽屉的机器行只显示**当前这条线**的延迟：以前内网、公网各画一行，
+        // 用户要自己在两条读数里猜「现在到底走哪条」。线路名用全称（内网/中转/Tailcat）。
         let st = statuses.get(entry["id"].as_str().unwrap_or(""));
-        let lan = st.map(|s| if s.lan_ok && s.lan_ms > 0 { s.lan_ms } else { 0 }).unwrap_or(0);
-        let wan = st.map(|s| if s.wan_ok && s.wan_ms > 0 { s.wan_ms } else { 0 }).unwrap_or(0);
-        let active = st.map(|s| if s.lan_ok { s.lan_ms } else { s.wan_ms }).unwrap_or(0);
-        entry["lanMs"] = serde_json::json!(lan);
-        entry["wanMs"] = serde_json::json!(wan);
+        let line = entry["channel"]
+            .as_str()
+            .and_then(line::LineId::parse);
+        let active = match (st, line) {
+            (Some(s), Some(l)) if s.ok_for(l) && s.ms_for(l) > 0 => s.ms_for(l),
+            _ => 0,
+        };
+        entry["lanMs"] = serde_json::json!(st.map(|s| if s.lan_ok && s.lan_ms > 0 { s.lan_ms } else { 0 }).unwrap_or(0));
+        entry["wanMs"] = serde_json::json!(st.map(|s| if s.wan_ok && s.wan_ms > 0 { s.wan_ms } else { 0 }).unwrap_or(0));
+        entry["tailcatMs"] = serde_json::json!(st.map(|s| if s.tailcat_ok && s.tailcat_ms > 0 { s.tailcat_ms } else { 0 }).unwrap_or(0));
+        entry["lineLabel"] = serde_json::json!(line.map_or("", |l| l.label()));
+        // 切网中：延迟读数已经不代表新网了，界面要写「切换中」而不是继续显示旧数字。
+        entry["switching"] = serde_json::json!(st.map(|s| s.switching).unwrap_or(false));
         if active > 0 {
             entry["ms"] = serde_json::json!(active);
         }
@@ -1992,7 +2045,15 @@ pub(crate) fn open_session_inner(
         let channel = st
             .status
             .get(&server.id)
-            .and_then(|s| if s.lan_ok { Some("lan") } else if s.wan_ok { Some("wan") } else { None })
+            .and_then(|s| {
+                // 三条线按选线优先级取第一条通的；不再二分，否则 Tailcat
+                // 通着也会被记成内网，待办会话排到错误的 label 上。
+                line::LineId::PREFERENCE
+                    .iter()
+                    .copied()
+                    .find(|l| s.ok_for(*l))
+                    .map(|l| l.as_str())
+            })
             .unwrap_or("lan");
         (view_label(&server.id, channel), pending_label(&server.id, channel))
     };
@@ -2071,7 +2132,15 @@ pub(crate) fn new_session_inner(
         let channel = st
             .status
             .get(&server.id)
-            .and_then(|s| if s.lan_ok { Some("lan") } else if s.wan_ok { Some("wan") } else { None })
+            .and_then(|s| {
+                // 三条线按选线优先级取第一条通的；不再二分，否则 Tailcat
+                // 通着也会被记成内网，待办会话排到错误的 label 上。
+                line::LineId::PREFERENCE
+                    .iter()
+                    .copied()
+                    .find(|l| s.ok_for(*l))
+                    .map(|l| l.as_str())
+            })
             .unwrap_or("lan");
         (view_label(&server.id, channel), pending_label(&server.id, channel))
     };
@@ -2154,7 +2223,8 @@ pub(crate) fn notify_set_inner(
         .into_iter()
         .next()
         .ok_or_else(|| "这台电脑还没填地址或密码".to_string())?;
-    let line = if channel == "lan" { "内网" } else { "公网" };
+    // 线路名只从 LineId 取：以前按 lan/else 二分，relay 与 tailcat 都被叫成「公网」。
+    let line = line::LineId::parse(channel).map_or("线路", |l| l.label());
     let url = format!(
         "{}/dsh-pocket/notify.setEnabled?token={}",
         base.trim_end_matches('/'),
@@ -2239,7 +2309,8 @@ pub(crate) fn notify_set_kind_inner(
         .into_iter()
         .next()
         .ok_or_else(|| "这台电脑还没填地址或密码".to_string())?;
-    let line = if channel == "lan" { "内网" } else { "公网" };
+    // 线路名只从 LineId 取：以前按 lan/else 二分，relay 与 tailcat 都被叫成「公网」。
+    let line = line::LineId::parse(channel).map_or("线路", |l| l.label());
     let url = format!(
         "{}/dsh-pocket/notify.setKind?token={}",
         base.trim_end_matches('/'),
@@ -2355,7 +2426,8 @@ fn pending_label(id: &str, channel: &str) -> String {
 fn parse_view_label(label: &str) -> Option<(String, String)> {
     let rest = label.strip_prefix("pocket-")?;
     let (id, ch) = rest.rsplit_once('-')?;
-    if id.is_empty() || (ch != "lan" && ch != "wan") {
+    // 线路名只认 LineId 认识的那三个；`wan` 是旧线上名，同样接受（读旧数据容错）。
+    if id.is_empty() || line::LineId::parse(ch).is_none() {
         return None;
     }
     Some((id.to_string(), ch.to_string()))
@@ -3430,8 +3502,13 @@ fn open_view_labeled(
                                         .unwrap()
                                         .status
                                         .get(&id)
-                                        .map(|st| if st.lan_ok { "lan" } else { "wan" })
-                                        .unwrap_or("lan");
+                                        .and_then(|st| {
+                                            line::LineId::PREFERENCE
+                                                .iter()
+                                                .copied()
+                                                .find(|l| st.ok_for(*l))
+                                        })
+                                        .map_or("lan", |l| l.as_str());
                                     shared
                                         .lock()
                                         .unwrap()
@@ -3596,18 +3673,16 @@ fn enter_split(app: &AppHandle, shared: &Shared) -> Result<Vec<String>, String> 
         .take(SPLIT_MAX)
         .filter_map(|s| {
             let ls = status.get(&s.id);
-            // 线路优先级：内网通 > 公网通 > 有内网地址 > 有公网地址
-            let ch = if ls.map(|x| x.lan_ok).unwrap_or(false) && !s.lan_url.trim().is_empty() {
-                "lan"
-            } else if ls.map(|x| x.wan_ok).unwrap_or(false) && !s.wan_url.trim().is_empty() {
-                "wan"
-            } else if !s.lan_url.trim().is_empty() {
-                "lan"
-            } else if !s.wan_url.trim().is_empty() {
-                "wan"
-            } else {
-                return None;
-            };
+            // 线路优先级：先按选线顺序取「探测说通」的，再退到「配了地址」的。
+            // 三条线统一走 LineId，不再二分——否则 Tailcat 通着也用不上。
+            let has_url = |l: line::LineId| entry_url(s, l.as_str()).is_some();
+            let ok_line = line::LineId::PREFERENCE
+                .iter()
+                .copied()
+                .find(|l| ls.map(|x| x.ok_for(*l)).unwrap_or(false) && has_url(*l));
+            let any_line = line::LineId::PREFERENCE.iter().copied().find(|l| has_url(*l));
+            let line = ok_line.or(any_line)?;
+            let ch = line.as_str();
             let url = entry_url(s, ch)?;
             Some((s.id.clone(), ch.to_string(), url))
         })
@@ -3656,7 +3731,9 @@ pub(crate) fn connect_to(app: &AppHandle, shared: Shared, id: &str, channel: Opt
     #[cfg(desktop)]
     {
         let wanted = channel.clone().unwrap_or_default();
-        for ch in ["lan", "wan"] {
+        // 三条线都要找：漏了 tailcat 的话，从 Tailcat 打开的页再点同一台机器
+        // 会认不出已有视图，重新走一遍探测与验密码。
+        for ch in ["lan", "relay", "tailcat"] {
             if !wanted.is_empty() && wanted != ch {
                 continue;
             }
@@ -3708,13 +3785,22 @@ pub(crate) fn connect_to(app: &AppHandle, shared: Shared, id: &str, channel: Opt
     }
     let (tx, rx) = std::sync::mpsc::channel::<Pre>();
     let mut pending = 0usize;
+    // 线路名走 LineId：`wan` 只是中转的老线上名，Tailcat 也吃中转那套地址与密码。
     let pin_expected = |ch: &str| {
-        let (base, pin) = if ch == "wan" {
-            (&server.wan_url, &server.wan_pin)
-        } else {
-            (&server.lan_url, &server.lan_pin)
+        let (base, pin) = match line::LineId::parse(ch) {
+            Some(line::LineId::Lan) => (&server.lan_url, &server.lan_pin),
+            _ => (&server.wan_url, &server.wan_pin),
         };
         !(base.trim().is_empty() || pin.trim().is_empty())
+    };
+    // Tailcat 也吃中转那套密码（隧道流量在代理眼里算公网），所以「用中转密码」
+    // 这件事对 Relay 与 Tailcat 同时成立。以前只判 Relay，Tailcat 会拿内网密码
+    // 去问中转那条线，预检结论张冠李戴。
+    let uses_wan_pin = |ch: &str| {
+        matches!(
+            line::LineId::parse(ch),
+            Some(line::LineId::Relay) | Some(line::LineId::Tailcat)
+        )
     };
     if probe_lan {
         pending += 1;
@@ -3725,7 +3811,9 @@ pub(crate) fn connect_to(app: &AppHandle, shared: Shared, id: &str, channel: Opt
             let _ = tx.send(Pre::LanProbe(ok, ms));
         });
     }
-    for ch in ["lan", "wan"] {
+    // 三条线都要预检：漏了 tailcat，从 Tailcat 打开时就没有密码结论，
+    // 只能等页面自己 401，用户看到的是「密码错误」而不是「改走另一条线」。
+    for ch in ["lan", "relay", "tailcat"] {
         if !pin_expected(ch) {
             continue;
         }
@@ -3734,7 +3822,8 @@ pub(crate) fn connect_to(app: &AppHandle, shared: Shared, id: &str, channel: Opt
         let s = server.clone();
         std::thread::spawn(move || {
             let v = pin_line_valid(&s, ch);
-            let _ = tx.send(if ch == "wan" { Pre::PinWan(v) } else { Pre::PinLan(v) });
+            let wan_pin = uses_wan_pin(ch);
+            let _ = tx.send(if wan_pin { Pre::PinWan(v) } else { Pre::PinLan(v) });
         });
     }
     drop(tx);
@@ -3759,7 +3848,7 @@ pub(crate) fn connect_to(app: &AppHandle, shared: Shared, id: &str, channel: Opt
         if let Some(ch) = decided {
             let probe_ready = channel.is_some() || !probe_lan || lan_probe.is_some();
             let pin_ready = !pin_expected(ch)
-                || if ch == "wan" { pin_wan_done } else { pin_lan_done };
+                || if uses_wan_pin(ch) { pin_wan_done } else { pin_lan_done };
             if probe_ready && pin_ready {
                 break;
             }
@@ -3797,7 +3886,7 @@ pub(crate) fn connect_to(app: &AppHandle, shared: Shared, id: &str, channel: Opt
     );
 
     let (mut chosen, mut url) = match channel.as_deref() {
-        Some(c) => (c.to_string(), entry_url(&server, c).ok_or_else(|| format!("没有配置{}{}", if c == "wan" { "公网" } else { "内网" }, "地址"))?),
+        Some(c) => (c.to_string(), entry_url(&server, c).ok_or_else(|| format!("没有配置{}地址", line::LineId::parse(c).map_or("线路", |l| l.label())))?),
         None => {
             let mut picked = None;
             if want_probe_lan {
@@ -3844,11 +3933,11 @@ pub(crate) fn connect_to(app: &AppHandle, shared: Shared, id: &str, channel: Opt
     // 密码预检：插件重启、手动刷新、或换了自定义密码之后，存的 PIN 可能已经作废。
     // 先问一句再跳，别把用户丢进密码页——那看起来像「我明明配置好了」。
     // 结果来自上面那次并发，这里不再发请求。
-    let pin_of = |ch: &str| if ch == "wan" { pin_wan } else { pin_lan };
+    let pin_of = |ch: &str| if uses_wan_pin(ch) { pin_wan } else { pin_lan };
     let deadline_hit = precheck_started.elapsed() >= Duration::from_millis(CONNECT_DEADLINE_MS);
     if let Some(false) = pin_of(&chosen) {
-        let other = if chosen == "wan" { "lan" } else { "wan" };
-        let other_label = if other == "wan" { "公网" } else { "内网" };
+        let other = if matches!(line::LineId::parse(&chosen), Some(line::LineId::Relay)) { "lan" } else { "wan" };
+        let other_label = line::LineId::parse(other).map_or("另一条线", |l| l.label());
         match (entry_url(&server, other), pin_of(other)) {
             (Some(other_url), Some(true)) if !deadline_hit => {
                 notify("open", format!("这条线的密码变了，改走{other_label}…"));
@@ -3863,15 +3952,16 @@ pub(crate) fn connect_to(app: &AppHandle, shared: Shared, id: &str, channel: Opt
             }
         }
     }
-    notify("open", format!("正在打开（{}）…", if chosen == "wan" { "公网" } else { "内网" }));
+    notify("open", format!("正在打开（{}）…", line::LineId::parse(&chosen).map_or("线路", |l| l.label())));
     // 跨机器切会话：有 pending 就让目标页在 document-start 藏住首页，等
     // open_session_js 点开会话再揭。横屏还要把布局写死在 URL 里，否则首帧
     // 会按窄视口回落成手机版（用户看到「电脑版变手机版」）。
     {
         let st = shared.lock().unwrap();
         let has_pending = st.pending_sessions.contains_key(&pending_label(id, &chosen))
-            || st.pending_sessions.contains_key(&view_label(id, "lan"))
-            || st.pending_sessions.contains_key(&view_label(id, "wan"));
+            || line::LineId::ALL
+                .iter()
+                .any(|l| st.pending_sessions.contains_key(&view_label(id, l.as_str())));
         let mut params: Vec<&str> = Vec::new();
         if has_pending {
             params.push("dsh-pocket-pending=1");
@@ -4089,7 +4179,12 @@ fn spawn_watcher(app: AppHandle, shared: Shared) {
             if let Some((id, channel)) = active.as_ref() {
                 let key = (id.clone(), channel.clone());
                 let ls = next_status.get(id);
-                let online = ls.map(|s| if channel == "wan" { s.wan_ok } else { s.lan_ok }).unwrap_or(false);
+                // 按 active 记的那条线取通断。字面量比较会把 relay/tailcat 读成内网，
+                // 于是「内网 false→true」被当成「当前线路恢复」而误重载页面。
+                let online = match (ls, line::LineId::parse(channel)) {
+                    (Some(s), Some(line)) => s.ok_for(line),
+                    _ => false,
+                };
                 if last_active_key.as_ref() != Some(&key) {
                     // 换了机器或线路：基线作废重建，本轮不触发恢复（避免刚连上就误重载）
                     last_active_key = Some(key);
@@ -4466,12 +4561,18 @@ fn open_external(app: AppHandle, url: String) -> Result<(), String> {
 /// 4 秒后/8 秒后再补两次。改前这类事件只会更新 `lan_capable` 一个布尔值，
 /// 真正的重连仍要等下一个轮询周期（最长 320 秒）。
 #[tauri::command]
-fn notify_network_changed(state: tauri::State<Shared>, reason: Option<String>) {
-    let mut st = state.lock().unwrap();
-    mark_network_changed(&mut st);
-    // lan/wan 可能变了：订阅连接池按新线路重连、聚合线程立刻跑一轮。
-    st.sessions_bus.bump_gen();
-    drop(st);
+fn notify_network_changed(app: AppHandle, state: tauri::State<Shared>, reason: Option<String>) {
+    {
+        let mut st = state.lock().unwrap();
+        mark_network_changed(&mut st);
+        // lan/wan 可能变了：订阅连接池按新线路重连、聚合线程立刻跑一轮。
+        st.sessions_bus.bump_gen();
+    }
+    // 立刻推一次状态：mark_network_changed 已经把每条线标成「切换中」，
+    // 但探测要 1 秒后才跑、跑完才 emit。不在这里推的话，用户关掉 Wi-Fi 后
+    // 界面还挂着上一张网的读数，看起来就是「半天没反应」。
+    let shared = state.inner().clone();
+    emit_status_if_changed(&app, &shared);
     if let Some(r) = reason {
         // 手机上没有可看的地方，留一行日志给用户反馈问题时抓
         eprintln!("[dsh-pocket] 网络环境变化：{r}");
@@ -4879,14 +4980,41 @@ fn initial_of(name: &str) -> String {
 
 /// 顶栏里的一行线路：`内网 16 ms` 或 `内网 —`。
 /// 两条线各占一行，用户一眼能看出「现在走哪条、另一条通不通」，不用点开抽屉。
-fn meta_line(label: &str, ok: bool, ms: u64, tone: &str) -> String {
-    let known = ok && ms > 0;
-    // 数值与单位之间不留空格：顶栏两行窄，`16ms` 才不挤下一行。
-    let text = if known { format!("{ms}ms") } else { "—".to_string() };
-    let class = if known { tone } else { "off" };
+/// 顶栏那一行：当前线路名 + 延迟。
+///
+/// 只写一条线——两条线各写一行时，用户得自己判断「现在到底走哪条」，
+/// 而切网期间两行都是上一张网的旧读数。切网中写「切换中」，不写数字。
+fn meta_line(channel: &str, st: Option<&LineStatus>) -> String {
+    let line = line::LineId::parse(channel);
+    let label = line.map_or("线路", |l| l.label());
+    let switching = st.map(|s| s.switching).unwrap_or(false);
+    let ms = match (st, line) {
+        (Some(s), Some(l)) if s.ok_for(l) && s.ms_for(l) > 0 => s.ms_for(l),
+        _ => 0,
+    };
+    let known = ms > 0 && !switching;
+    // 数值与单位之间不留空格：顶栏一行窄，`16ms` 才不挤。
+    let text = if switching {
+        "切换中".to_string()
+    } else if known {
+        format!("{ms}ms")
+    } else {
+        "—".to_string()
+    };
+    let tone = if switching {
+        "switching"
+    } else if known {
+        line.map_or("off", |l| match l {
+            line::LineId::Lan => "lan",
+            line::LineId::Relay => "relay",
+            line::LineId::Tailcat => "tailcat",
+        })
+    } else {
+        "off"
+    };
     format!(
-        "<span class=\"line {class}\"><span class=\"k\"><span class=\"dot\"></span>{label}</span><span class=\"v\">{text}</span></span>",
-        class = class,
+        "<span class=\"line {tone}\"><span class=\"k\">{label}</span><span class=\"v\">{text}</span></span>",
+        tone = tone,
         label = label,
         text = text,
     )
@@ -4931,11 +5059,15 @@ fn control_bar(
         let current = s.id == active_id;
         // 当前这台按真实通道；其余取「能用的里最好的」：内网优先
         let used = if current {
-            if channel == "wan" { "wan" } else { "lan" }
-        } else if st.as_ref().map(|x| x.lan_ok).unwrap_or(false) {
-            "lan"
-        } else if st.as_ref().map(|x| x.wan_ok).unwrap_or(false) {
-            "wan"
+            // 当前这台按 active 记的真实线路名（lan/relay/tailcat），不再二分。
+            line::LineId::parse(channel).map_or("lan", |l| l.as_str())
+        } else if let Some(best) = st
+            .as_ref()
+            .and_then(|x| line::LineId::PREFERENCE.iter().copied().find(|l| x.ok_for(*l)))
+        {
+            // 其余机器取「探测说通」里最优的一条；以前只认内网与中转，
+            // Tailcat 通着也会显示成离线。
+            best.as_str()
         } else {
             ""
         };
@@ -5039,8 +5171,8 @@ stroke-width=\"1.7\" stroke-linecap=\"round\" stroke-linejoin=\"round\"><path d=
     // 用户要知道「现在看的是哪台电脑、内网和公网各多少」。不透明吸顶，避免内容透上来。
     let cur = servers.iter().find(|s| s.id == active_id);
     let st = status.get(active_id);
-    let lan = meta_line("内", st.map(|s| s.lan_ok).unwrap_or(false), st.map(|s| s.lan_ms).unwrap_or(0), "lan");
-    let wan = meta_line("公", st.map(|s| s.wan_ok).unwrap_or(false), st.map(|s| s.wan_ms).unwrap_or(0), "wan");
+    // 顶栏与抽屉同一套规则：只写当前这条线（内网/中转/Tailcat），切网中写「切换中」。
+    let current_line = meta_line(channel, st);
     // 标题位由脚本填当前会话标题（document.title 去掉产品名），拿不到才退回机器名。
     // 标题左边放这台电脑的平台图标（mac 苹果 / win 四格）：首字母方块对多台机器
     // 没有辨识度，而「现在看的是哪台」正是这行要回答的。平台取自会话快照。
@@ -5062,11 +5194,10 @@ stroke-width=\"1.7\" stroke-linecap=\"round\" stroke-linejoin=\"round\"><path d=
     let top = format!(
         "<span class=\"av {platform}\" title=\"{name}\" aria-label=\"{name}\"></span>\
 <span class=\"nm\" data-pd-title data-pd-fallback=\"{name}\">{name}</span>\
-<span class=\"meta\">{lan}{wan}</span>",
+<span class=\"meta\">{line}</span>",
         platform = cur_platform,
         name = esc_html(cur.map(|s| s.name.as_str()).unwrap_or("")),
-        lan = lan,
-        wan = wan,
+        line = current_line,
     );
     let top_lit = serde_json::to_string(&top).unwrap_or_else(|_| "\"\"".into());
     // 注入是幂等的（`#__pocket_bar` 已存在就 return），而切机器时主 webview 通常
@@ -5083,7 +5214,10 @@ stroke-width=\"1.7\" stroke-linecap=\"round\" stroke-linejoin=\"round\"><path d=
         .unwrap_or_else(|_| "\"\"".into());
     let active = servers.iter().find(|s| s.id == active_id);
     let pin = active
-        .map(|s| if channel == "wan" { s.wan_pin.clone() } else { s.lan_pin.clone() })
+        .map(|s| match line::LineId::parse(channel) {
+            Some(line::LineId::Lan) => s.lan_pin.clone(),
+            _ => s.wan_pin.clone(),
+        })
         .unwrap_or_default();
     let pin_lit = serde_json::to_string(&pin).unwrap_or_else(|_| "\"\"".into());
 
@@ -5628,8 +5762,8 @@ const INJECT_JS: &str = r#"
 
 /// 底栏与页面布局的样式：整段序列化成 JS 字符串注入，因此这里可以正常换行、写引号。
 const BAR_CSS: &str = r#"
-#__pocket_bar,#__pocket_top,#__pocket_drawer,#__pocket_credits,.pd-sheet{--bar-bg:#f0eee6;--bar-solid:#f0eee6;--bar-ink:#141413;--bar-dim:#6f6b62;--bar-line:#e2ddd0;--bar-lan:#3f7a5a;--bar-wan:#a06f2c;--bar-off:#a8493a;--bar-clay:#d97757;--bar-wash:rgba(217,119,87,.24);--bar-current:rgba(20,20,19,.05);--bar-rail:56px;--bar-hit:38px}
-@media (prefers-color-scheme:dark){#__pocket_bar,#__pocket_top,#__pocket_drawer,#__pocket_credits,.pd-sheet{--bar-bg:#262624;--bar-solid:#262624;--bar-ink:#f5f4ef;--bar-dim:#a9a69b;--bar-line:#3a3a36;--bar-lan:#7fb894;--bar-wan:#d9ac6d;--bar-off:#e0938a;--bar-clay:#e08a67;--bar-wash:rgba(224,138,103,.24);--bar-current:rgba(245,244,239,.07)}}
+#__pocket_bar,#__pocket_top,#__pocket_drawer,#__pocket_credits,.pd-sheet{--bar-bg:#f0eee6;--bar-solid:#f0eee6;--bar-ink:#141413;--bar-dim:#6f6b62;--bar-line:#e2ddd0;--bar-lan:#3f7a5a;--bar-wan:#a06f2c;--bar-relay:#3d6b9e;--bar-tailcat:#6a5acd;--bar-off:#a8493a;--bar-clay:#d97757;--bar-wash:rgba(217,119,87,.24);--bar-current:rgba(20,20,19,.05);--bar-rail:56px;--bar-hit:38px}
+@media (prefers-color-scheme:dark){#__pocket_bar,#__pocket_top,#__pocket_drawer,#__pocket_credits,.pd-sheet{--bar-bg:#262624;--bar-solid:#262624;--bar-ink:#f5f4ef;--bar-dim:#a9a69b;--bar-line:#3a3a36;--bar-lan:#7fb894;--bar-wan:#d9ac6d;--bar-relay:#82aede;--bar-tailcat:#a99cf0;--bar-off:#e0938a;--bar-clay:#e08a67;--bar-wash:rgba(224,138,103,.24);--bar-current:rgba(245,244,239,.07)}}
 html,body{height:100% !important;overflow:hidden !important}
 body{padding-bottom:calc(40px + env(safe-area-inset-bottom,0px)) !important;box-sizing:border-box !important}
 #root{height:100% !important;max-height:100% !important;box-sizing:border-box !important}
@@ -5775,14 +5909,16 @@ html{--pd-serif:"Tiempos Text","Copernicus","New York","Iowan Old Style","Source
 #__pocket_top .av.linux,#__pocket_top .av.unknown{border:1.5px solid currentColor;border-radius:3px;height:14px;background:none}
 #__pocket_top .nm{flex:0 1 auto;min-width:0;align-self:center;overflow:hidden;text-overflow:ellipsis;white-space:nowrap;font:600 14.5px/1.15 var(--pd-serif)}
 /* 内网/公网各一行，右对齐：两条线的延迟同时可见，不用点开抽屉才知道另一条通不通 */
-#__pocket_top .meta{display:grid;grid-template-columns:max-content max-content;column-gap:6px;row-gap:0;justify-content:end;align-items:center;align-self:center;font:9.5px/1.12 var(--pd-mono);color:var(--bar-dim);flex:0 0 auto;margin-left:auto}
-#__pocket_top .meta .line{display:contents}
-#__pocket_top .meta .line .v{justify-self:end;text-align:right;line-height:1;align-self:center}
-#__pocket_top .meta .line .k{display:inline-flex;align-items:center;gap:3px;line-height:1}
-#__pocket_top .meta .dot{width:5px;height:5px;border-radius:50%;background:currentColor}
+#__pocket_top .meta{display:inline-flex;align-items:center;gap:5px;justify-content:flex-end;align-self:center;font:9.5px/1.12 var(--pd-mono);color:var(--bar-dim);flex:0 0 auto;margin-left:auto;white-space:nowrap}
+#__pocket_top .meta .line{display:inline-flex;align-items:baseline;gap:4px}
+#__pocket_top .meta .line .v{text-align:right;line-height:1;font-variant-numeric:tabular-nums}
+#__pocket_top .meta .line .k{line-height:1;opacity:.75}
 #__pocket_top .meta .line.lan{color:var(--bar-lan)}
-#__pocket_top .meta .line.wan{color:var(--bar-wan)}
+#__pocket_top .meta .line.relay{color:var(--bar-relay)}
+#__pocket_top .meta .line.tailcat{color:var(--bar-tailcat)}
 #__pocket_top .meta .line.off{color:var(--bar-off)}
+#__pocket_top .meta .line.switching{color:var(--bar-dim)}
+#__pocket_top .meta .line.switching .v{opacity:.9}
 body{padding-top:var(--pocket-top-h) !important}
 /* DSH 自己的手机头部已经让位给这条标题行，它若再留一份安全区就是双份留白 */
 [data-mobile-nav="frame"]{padding-top:0 !important}
@@ -5854,18 +5990,17 @@ html.pd-dock *:has(> [data-shell-overlay]){box-sizing:border-box!important;paddi
 .pd-m .pf.mac{-webkit-mask-image:url("data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 24 24'%3E%3Cpath fill='black' d='M12.152 6.896c-.948 0-2.415-1.078-3.96-1.04-2.04.027-3.91 1.183-4.961 3.014-2.117 3.675-.546 9.103 1.519 12.09 1.013 1.454 2.208 3.09 3.792 3.039 1.52-.065 2.09-.987 3.935-.987 1.831 0 2.35.987 3.96.948 1.637-.026 2.676-1.48 3.676-2.948 1.156-1.688 1.636-3.325 1.662-3.415-.039-.013-3.182-1.221-3.22-4.857-.026-3.04 2.48-4.494 2.597-4.559-1.429-2.09-3.623-2.324-4.39-2.376-2-.156-3.675 1.09-4.61 1.09zM15.53 3.83c.843-1.012 1.4-2.427 1.245-3.83-1.207.052-2.662.805-3.532 1.818-.78.896-1.454 2.338-1.273 3.714 1.338.104 2.715-.688 3.559-1.701'/%3E%3C/svg%3E");mask-image:url("data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 24 24'%3E%3Cpath fill='black' d='M12.152 6.896c-.948 0-2.415-1.078-3.96-1.04-2.04.027-3.91 1.183-4.961 3.014-2.117 3.675-.546 9.103 1.519 12.09 1.013 1.454 2.208 3.09 3.792 3.039 1.52-.065 2.09-.987 3.935-.987 1.831 0 2.35.987 3.96.948 1.637-.026 2.676-1.48 3.676-2.948 1.156-1.688 1.636-3.325 1.662-3.415-.039-.013-3.182-1.221-3.22-4.857-.026-3.04 2.48-4.494 2.597-4.559-1.429-2.09-3.623-2.324-4.39-2.376-2-.156-3.675 1.09-4.61 1.09zM15.53 3.83c.843-1.012 1.4-2.427 1.245-3.83-1.207.052-2.662.805-3.532 1.818-.78.896-1.454 2.338-1.273 3.714 1.338.104 2.715-.688 3.559-1.701'/%3E%3C/svg%3E")}
 .pd-m .pf.win{-webkit-mask-image:url("data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 24 24'%3E%3Cpath fill='black' d='M0 3.449L9.75 2.1v9.451H0m10.949-9.602L24 0v11.4H10.949M0 12.6h9.75v9.451L0 20.699M10.949 12.6H24V24l-12.9-1.801'/%3E%3C/svg%3E");mask-image:url("data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 24 24'%3E%3Cpath fill='black' d='M0 3.449L9.75 2.1v9.451H0m10.949-9.602L24 0v11.4H10.949M0 12.6h9.75v9.451L0 20.699M10.949 12.6H24V24l-12.9-1.801'/%3E%3C/svg%3E")}
 .pd-m .pf.linux,.pd-m .pf.unknown{border:1.3px solid currentColor;border-radius:2px;height:10px;background:none}
-.pd-m .mm{flex:0 0 auto;margin-left:auto;display:grid;grid-template-columns:max-content max-content;column-gap:7px;row-gap:0;justify-content:end;align-items:baseline;font:10px/1.15 var(--pd-mono);color:var(--bar-dim)}
-.pd-m .ln{display:contents}
-.pd-m .ln .v{justify-self:end;text-align:right}
-.pd-m .ln .k{display:inline-flex;align-items:center;gap:4px}
-.pd-m .ln .k{flex:0 0 auto}
-.pd-m .ln .v{margin-left:auto;flex:0 0 auto;font-variant-numeric:tabular-nums}
-.pd-m .ln .dot{width:5px;height:5px;border-radius:50%;background:var(--bar-dim);flex:0 0 auto}
-/* 颜色只给 5px 圆点：11px 等宽字整行上色会读成告警 */
-.pd-m .ln.lan .dot{background:var(--bar-lan)}
-.pd-m .ln.wan .dot{background:var(--bar-wan)}
-.pd-m .ln.off .dot{background:var(--bar-off)}
-.pd-m .ln.off .v{color:var(--bar-off)}
+.pd-m .mm{flex:0 0 auto;margin-left:auto;display:inline-flex;align-items:baseline;gap:5px;justify-content:flex-end;font:10px/1.15 var(--pd-mono);color:var(--bar-dim);white-space:nowrap}
+.pd-m .ln{display:inline-flex;align-items:baseline;gap:4px}
+.pd-m .ln .k{flex:0 0 auto;line-height:1}
+.pd-m .ln .v{flex:0 0 auto;font-variant-numeric:tabular-nums;text-align:right}
+/* 只显示当前这条线的读数：内网/中转/Tailcat 各一色，不通与切换中退回灰 */
+.pd-m .ln.lan .k{color:var(--bar-lan)}
+.pd-m .ln.relay .k{color:var(--bar-relay)}
+.pd-m .ln.tailcat .k{color:var(--bar-tailcat)}
+.pd-m .ln.off .k,.pd-m .ln.off .v{color:var(--bar-off)}
+.pd-m .ln.switching .k{color:var(--bar-dim)}
+.pd-m .ln.switching .v{color:var(--bar-dim);opacity:.9}
 /* 一台电脑一组：组之间一条细线，工作区与会话缩进，层级一眼可读。 */
 .pd-g{border-bottom:1px solid var(--bar-line);padding-bottom:4px}
 .pd-g:last-child{border-bottom:0}
@@ -6139,15 +6274,27 @@ const REMOTE_FACADE_JS: &str = r#"
     return 'unknown';
   }
 
-  function lineEl(label, ms, tone) {
-    var on = Number(ms) > 0;
-    var row = text('span', 'ln ' + (on ? tone : 'off'));
-    var key = text('span', 'k');
-    key.appendChild(text('span', 'dot'));
-    key.appendChild(text('span', 'lbl', label));
-    row.appendChild(key);
-    row.appendChild(text('span', 'v', on ? ms + 'ms' : '—'));
+  // 机器行只显示**当前正在走**那条线的延迟：以前内网、公网各画一行带绿点，
+  // 用户得自己在两条读数里猜「现在走哪条」，而切网时两行都是旧读数。
+  // 切网中写「切换中」——那才是此刻真实发生的事，旧数字留着会骗人。
+  function lineEl(m) {
+    var label = m.lineLabel || '';
+    var switching = m.switching === true;
+    var ms = Number(m.ms) > 0 ? Number(m.ms) : 0;
+    var on = !!label && ms > 0 && !switching;
+    var row = text('span', 'ln ' + (switching ? 'switching' : on ? tone(m) : 'off'));
+    row.appendChild(text('span', 'lbl', label || '线路'));
+    row.appendChild(text('span', 'v', switching ? '切换中' : on ? ms + 'ms' : '—'));
     return row;
+  }
+
+  // 线路配色按名字选：lan 绿、relay 蓝、tailcat 紫，与底栏、诊断面板同一套。
+  function tone(m) {
+    var name = m.lineLabel || '';
+    if (name === '内网') return 'lan';
+    if (name === '中转') return 'relay';
+    if (name === 'Tailcat') return 'tailcat';
+    return 'off';
   }
 
   // 当前正在看的那条会话：实现在底栏那段（pocketCurrentSession），这里只转发。
@@ -6288,8 +6435,7 @@ const REMOTE_FACADE_JS: &str = r#"
       head.appendChild(text('span', 'pf ' + platformClass(m.platform)));
       head.appendChild(text('span', 'mt', m.name || m.id || ''));
       var meta = text('span', 'mm');
-      meta.appendChild(lineEl('内', m.lanMs, 'lan'));
-      meta.appendChild(lineEl('公', m.wanMs, 'wan'));
+      meta.appendChild(lineEl(m));
       head.appendChild(meta);
       group.appendChild(head);
 
@@ -7972,6 +8118,90 @@ mod tests {
         assert_eq!(recovery_target(Some(false), &Some(("gone".into(), "lan".into())), &cur, &[server()]), None);
     }
 
+    /// active 记的是 `relay` 时，恢复判定必须看中转那条线，不能落到内网。
+    ///
+    /// 现场症状（2026-11-18）：关掉 Wi-Fi 走中转，页面加载完过一会儿自己重载一次。
+    /// 根因就是这里把 `relay` 当成 else 分支读 `lan_ok`：Wi-Fi 一恢复 `lan_ok`
+    /// false→true，被判成「线路恢复」并重新导航，而中转那条线从头到尾都是通的。
+    #[test]
+    fn recovery_target_relay_channel_reads_relay_not_lan() {
+        // 中转通、内网不通：active=relay 不该因为内网离线而认为「没恢复」
+        let mut relay_up = HashMap::new();
+        relay_up.insert("s1".to_string(), status(false, true));
+        assert_eq!(
+            recovery_target(Some(false), &Some(("s1".into(), "relay".into())), &relay_up, &[server()]),
+            Some(("s1".to_string(), "https://fixed.example.com/?token=33334444".to_string())),
+            "中转通着就该用中转地址恢复"
+        );
+
+        // 中转不通、内网通：active=relay 时不能拿内网的通当作「中转恢复了」。
+        // 这正是误重载的成因——内网通了不等于当前这条中转线恢复了。
+        let mut lan_up = HashMap::new();
+        lan_up.insert("s1".to_string(), status(true, false));
+        assert_eq!(
+            recovery_target(Some(false), &Some(("s1".into(), "relay".into())), &lan_up, &[server()]),
+            None,
+            "内网通不等于中转恢复，不能触发重新导航"
+        );
+    }
+
+    /// `tailcat` 同理：恢复判定要读 tailcat 自己的通断。
+    #[test]
+    fn recovery_target_tailcat_channel_reads_tailcat() {
+        let mut st = status(false, false);
+        st.tailcat_ok = true;
+        st.tailcat_base = "http://127.0.0.1:49123".into();
+        let mut cur = HashMap::new();
+        cur.insert("s1".to_string(), st);
+        let got = recovery_target(Some(false), &Some(("s1".into(), "tailcat".into())), &cur, &[server()]);
+        assert_eq!(
+            got.map(|(id, url)| (id, url.contains("49123"))),
+            Some(("s1".to_string(), true)),
+            "Tailcat 通着就该用回环入口恢复"
+        );
+
+        // Tailcat 不通、内网通：同样不能误判成 Tailcat 恢复
+        let mut lan_up = HashMap::new();
+        lan_up.insert("s1".to_string(), status(true, false));
+        assert_eq!(
+            recovery_target(Some(false), &Some(("s1".into(), "tailcat".into())), &lan_up, &[server()]),
+            None,
+            "内网通不等于 Tailcat 恢复"
+        );
+    }
+
+    /// 线路名判定只能有一个入口：三处消费点都读 `LineId`，不许再写 `channel == "wan"`。
+    ///
+    /// 这是 SSOT 守卫：`wan` 只是老的线上名，新代码认它必须经 `LineId::parse`。
+    #[test]
+    fn no_line_branching_on_the_legacy_wan_literal() {
+        let src = include_str!("lib.rs");
+        // 允许出现在这两处：`LineId::parse` 的兼容映射在 line.rs，不在这里；
+        // 本文件只允许测试自身与注释提及 wan 字面量。
+        let hits: Vec<&str> = src
+            .lines()
+            .enumerate()
+            .filter(|(_, l)| {
+                let t = l.trim_start();
+                !t.starts_with("//") && l.contains("== \"wan\"")
+            })
+            .map(|(_, l)| l)
+            .collect();
+        assert!(
+            hits.is_empty(),
+            "线路判定必须走 LineId::parse，不能按 wan 字面量分支；仍有 {} 处：\n{}",
+            hits.len(),
+            hits.join("\n")
+        );
+    }
+
+    /// 切网后抽屉要显示「切换中」：状态里得有一个真实信号，不能靠前端猜。
+    #[test]
+    fn switching_flag_lives_on_line_status() {
+        let st = LineStatus::default();
+        assert!(!st.switching, "默认不在切换中");
+    }
+
     /// N 格分屏只有 N-1 条边界；边界数对不上时回到等分，别让旧状态把布局带歪。
     #[test]
     fn split_edges_are_normalized() {
@@ -8667,17 +8897,41 @@ mod tests {
 
     /// 顶栏两条线路各写各的：通的那条给延迟，不通的写「—」，不许把没探测到的编成 0 ms。
     #[test]
-    fn meta_line_writes_each_line_independently() {
-        let lan = meta_line("内", true, 16, "lan");
-        assert!(lan.contains(">内</span>") && lan.contains(">16ms</span>"), "通的内网写延迟：{lan}");
-        assert!(lan.contains("line lan"), "内网用 lan 配色：{lan}");
+    fn meta_line_writes_the_current_line_only() {
+        // 当前走内网：写「内网」+ 自己的延迟，配色 lan。
+        let mut lan = status(true, false);
+        lan.lan_ms = 16;
+        let got = meta_line("lan", Some(&lan));
+        assert!(got.contains(">内网</span>") && got.contains(">16ms</span>"), "通的内网写延迟：{got}");
+        assert!(got.contains("line lan"), "内网用 lan 配色：{got}");
 
-        let wan_off = meta_line("公网", false, 0, "wan");
-        assert!(wan_off.contains(">公网</span>") && wan_off.contains(">—</span>"), "不通的公网写破折号：{wan_off}");
-        assert!(wan_off.contains("line off"), "不通的线路用 off 配色：{wan_off}");
+        // 当前走中转：写「中转」，读的是中转自己的延迟，不是内网的。
+        let mut relay = status(false, true);
+        relay.wan_ms = 33;
+        let got = meta_line("relay", Some(&relay));
+        assert!(got.contains(">中转</span>") && got.contains(">33ms</span>"), "中转读自己的延迟：{got}");
+        assert!(got.contains("line relay"), "中转用 relay 配色：{got}");
 
-        let unknown = meta_line("内网", true, 0, "lan");
-        assert!(unknown.contains(">内网</span>") && unknown.contains(">—</span>"), "说通但没测到延迟时也不要编数字：{unknown}");
+        // 当前走 Tailcat：写「Tailcat」。
+        let mut tc = status(false, false);
+        tc.tailcat_ok = true;
+        tc.tailcat_ms = 21;
+        let got = meta_line("tailcat", Some(&tc));
+        assert!(got.contains(">Tailcat</span>") && got.contains(">21ms</span>"), "Tailcat 读自己的延迟：{got}");
+
+        // 切网中：写「切换中」，不写上一张网的旧数字。
+        let mut switching = status(true, false);
+        switching.lan_ms = 16;
+        switching.switching = true;
+        let got = meta_line("lan", Some(&switching));
+        assert!(got.contains(">切换中</span>"), "切网中要写切换中：{got}");
+        assert!(!got.contains("16ms"), "切网中不能继续显示旧延迟：{got}");
+
+        // 说通但没测到延迟：不要编数字。
+        let mut unknown = status(true, false);
+        unknown.lan_ms = 0;
+        let got = meta_line("lan", Some(&unknown));
+        assert!(got.contains(">内网</span>") && got.contains(">—</span>"), "没测到延迟时不要编数字：{got}");
     }
 
     /// 会话接口回了「要密码」时进入冷却：后台轮询不能一直拿同一个错密码去试，
@@ -9325,6 +9579,7 @@ mod tests {
             tailcat_ok: false, tailcat_ms: 0, tailcat_note: String::new(),
             tailcat_conn_ms: None, tailcat_base: String::new(),
             beat: vec![sample_at(1, Some(7))],
+            switching: false,
         };
         let mut st = state_with_server("s1", base);
         // 前端塞进来的 evil 与 beat 都不在白名单结构里，serde 必须丢弃：

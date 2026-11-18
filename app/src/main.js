@@ -583,24 +583,42 @@ function renderDrawer() {
     return el('span', { class: 'model' }, badge, el('span', { class: 'mname', text: shortModel(model.model, model.brand) }));
   }
 
-  /** 右侧两行线路：内网 xx ms / 公网 xx ms，没探到就画「—」。 */
-  // 两条线路各占一行：标签靠左、耗时靠右，两行左右各自对齐成两列。
-  // 以前把「内网 18 ms」整体右对齐，两行末尾的 ms 参差不齐，读数要来回跳。
+  /** 机器行右侧：只画**当前正在走**那条线的名字与延迟。 */
+  // 以前内网、公网各画一行带绿点，用户得自己在两条读数里猜「现在走哪条」；
+  // 切网期间两行都还是上一张网的旧读数，看着像「明明通着却很慢」。
+  // 现在一条线一行：名字用全称（内网/中转/Tailcat），切网中写「切换中」。
   function metaLines(server) {
-    const one = (label, value, tone) => {
-      const known = Number.isFinite(value) && value > 0;
-      return el('span', { class: `dm-line ${known ? tone : 'off'}` },
-        el('span', { class: 'k' },
-          el('span', { class: 'dot', 'aria-hidden': 'true' }),
-          el('span', { text: label }),
-        ),
-        el('span', { class: 'v', text: known ? `${value}ms` : '—' }),
-      );
-    };
+    // 线路读数优先取线路状态（每次探测就推一次），会话快照只是兜底：
+    // 会话快照 10 秒一轮，切网那几秒里它还是上一张网的旧数字。
+    const st = statusMap[server.id];
+    const line = st ? lineOf(st) : null;
+    const switching = st ? st.switching === true : server.switching === true;
+    const ms = line ? Number(line.ms) || 0 : Number(server.ms) || 0;
+    const label = line ? line.label : (server.lineLabel || '');
+    const known = !!label && ms > 0 && !switching;
+    const cls = switching ? 'switching' : known ? (line ? line.tone : toneOfLabel(label)) : 'off';
+    const text = switching ? '切换中' : known ? `${ms}ms` : '—';
     return el('span', { class: 'dm-meta' },
-      one('内', server.lanMs, 'lan'),
-      one('公', server.wanMs, 'wan'),
+      el('span', { class: `dm-line ${cls}` },
+        el('span', { class: 'k', text: label || '线路' }),
+        el('span', { class: 'v', text }),
+      ),
     );
+  }
+
+  /** 线路名 → 三称呼与配色。只认这三个名字，别的（含旧的 wan）一律当没线路。 */
+  function lineOf(st) {
+    const ch = st.channel;
+    if (ch === 'lan') return { label: '内网', tone: 'lan', ms: st.lanMs };
+    if (ch === 'relay' || ch === 'wan') return { label: '中转', tone: 'relay', ms: st.wanMs };
+    if (ch === 'tailcat') return { label: 'Tailcat', tone: 'tailcat', ms: st.tailcatMs };
+    return null;
+  }
+  function toneOfLabel(label) {
+    if (label === '内网') return 'lan';
+    if (label === '中转') return 'relay';
+    if (label === 'Tailcat') return 'tailcat';
+    return 'off';
   }
 
   let rendered = 0;
@@ -1591,6 +1609,12 @@ if (window.__TAURI__?.event) {
   window.__TAURI__.event.listen('pocket://status', (e) => {
     statusMap = e.payload ?? {};
     render();
+    // 抽屉里那行线路读数也来自线路状态：只重画主列表的话，切网后抽屉
+    // 会一直停在旧读数（抽屉重画以前只挂 pocket://sessions，最多等 30 秒）。
+    if ($('#drawer') && !$('#drawer').hidden) {
+      drawerSigCache = '';   // 线路状态不进 drawerSig，强制重建一次
+      renderDrawer();
+    }
     kickFallback();
   });
   // 连接过程的每一步（探测内网 / 内网不通 / 探测公网 / 正在打开）
