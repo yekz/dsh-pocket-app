@@ -929,6 +929,13 @@ function showView(name) {
 /** 在原生聊天页打开一条会话：记下目标，切视图，再动态挂载 React。
  *  import 失败要能退回网页模式，不能让用户卡在一块空白聊天页上。 */
 async function openChatView(serverId, sessionId) {
+  // release WebView 吞 console：进聊天页卡住/回退时，靠这条桥把参数与错误写到
+  // Rust 诊断日志页，才能区分「没进 openChatView」「invoke/Channel 缺失」「挂载抛错」。
+  const report = (level, msg) => {
+    try { window.PocketUI?.logWrite?.(level, String(msg)); } catch { /* 没有桥就忽略 */ }
+  };
+  report('info', `openChatView server=${serverId || '(空)'} session=${sessionId || '(空)'}`
+    + ` invoke=${typeof window.__TAURI__?.core?.invoke} Channel=${typeof window.__TAURI__?.core?.Channel}`);
   chatTarget = { serverId, sessionId };
   // 会话绑定单一权威源：点会话的这一刻就把机器+会话一次性报给原生壳。
   // 顶栏的平台图标/标题据此立即重画，不再靠 2 秒一轮的快照慢慢猜——
@@ -945,6 +952,7 @@ async function openChatView(serverId, sessionId) {
     chatUnmount = mountChat(root, chatTarget);
   } catch (err) {
     console.error('[chat] 原生聊天加载失败', err);
+    report('error', `[chat] 原生聊天加载失败：${err?.message ?? err}（stack=${String(err?.stack ?? '').slice(0, 300)}）`);
     writeViewMode('web');
     updateModeBtn();
     showView('session');

@@ -56,6 +56,7 @@ function ChatInner() {
  * 返回卸载函数，供切回网页模式时清理 React root。
  */
 export function mountChat(mountEl, { serverId, sessionId }) {
+  try { window.PocketUI?.logWrite?.('info', `mountChat 进入 el=${!!mountEl} server=${serverId} session=${sessionId}`); } catch { /* 忽略 */ }
   if (!mountEl) return () => {};
   const invoke = window.__TAURI__?.core?.invoke;
   const Channel = window.__TAURI__?.core?.Channel;
@@ -102,6 +103,7 @@ export function mountChat(mountEl, { serverId, sessionId }) {
     loadHistory,
   });
 
+  try { window.PocketUI?.logWrite?.('info', `mountChat 构造 agent 完成，准备 root.render thread=${threadId}`); } catch { /* 忽略 */ }
   const root = createRoot(mountEl);
   root.render(
     <CopilotKit
