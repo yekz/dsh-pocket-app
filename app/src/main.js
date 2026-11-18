@@ -1575,6 +1575,14 @@ try {
 } catch {
   /* 非 Tauri 环境用本地 localStorage 的缺省值 */
 }
+// 原生模式空闲预热：CopilotKit+React 大包只在进聊天页时动态 import，首次解析
+// 要几百毫秒。既然用户已经在原生模式，趁空闲先解析好；点会话时 import 直接命中
+// 缓存，省掉这段等待。ES module 缓存幂等，重复 import 无害。
+if (readViewMode() === 'native') {
+  const prewarmChat = () => { void import('./chat.jsx'); };
+  if (typeof requestIdleCallback === 'function') requestIdleCallback(prewarmChat, { timeout: 2500 });
+  else setTimeout(prewarmChat, 200);
+}
 // 三件事的优先级：壳给的跳转参数 > 上次退出时停的那一屏 > 会话页。
 const savedView = (() => { try { return localStorage.getItem(VIEW_KEY); } catch (e) { return null; } })();
 const startView = bootView === 'settings' || bootView === 'add' ? 'settings'

@@ -205,6 +205,48 @@ test('startRun 抛错：SSE 收到 RUN_ERROR，不等于成功结束', async () 
   }
 });
 
+test('AG-UI run 端点 historyOnly：MESSAGES_SNAPSHOT 回传分页游标 hasMore/oldestSeq，透传 beforeSeq/maxMessages', async () => {
+  let receivedInput = null;
+  const hub = createAguiHub({
+    loadHistory: async (input) => {
+      receivedInput = input;
+      return {
+        messages: [{ id: 'h1', role: 'user', content: '历史问题' }],
+        hasMore: true,
+        oldestSeq: 42,
+      };
+    },
+    startRun: async () => { throw new Error('historyOnly 不应发消息'); },
+  });
+  const up = createServer((req, res) => { res.writeHead(200); res.end('up'); });
+  await new Promise((r) => up.listen(0, '127.0.0.1', r));
+  const proxy = await createPocketProxy({
+    port: 0, host: '127.0.0.1',
+    upstream: { host: '127.0.0.1', port: up.address().port },
+    auth: { getToken: () => 't', isProtected: () => false, sessionKey: 'sk' },
+    agui: hub,
+  });
+  try {
+    const res = await runSse(proxy.port, {
+      headers: { Host: 'localhost', 'content-type': 'application/json' },
+      body: json({
+        threadId: 't1', runId: 'r-page', sessionId: 's-page', historyOnly: true,
+        beforeSeq: 100, maxMessages: 20, messages: [],
+      }),
+    });
+    assert.equal(receivedInput.beforeSeq, 100, 'beforeSeq 要透传给 loadHistory');
+    assert.equal(receivedInput.maxMessages, 20, 'maxMessages 要透传给 loadHistory');
+    assert.match(res.body, /"hasMore":true/, '快照要带 hasMore 供前端判断是否还有更早消息');
+    assert.match(res.body, /"oldestSeq":42/, '快照要带 oldestSeq 供上拉加载游标');
+    assert.match(res.body, /RUN_FINISHED/);
+    assert.doesNotMatch(res.body, /RUN_ERROR/);
+  } finally {
+    hub.stop();
+    await proxy.close();
+    await new Promise((r) => up.close(r));
+  }
+});
+
 test('AG-UI run 端点 historyOnly：回放 committed 历史为 MESSAGES_SNAPSHOT，不发消息不占写锁', async () => {
   const history = [
     { id: 'h1', role: 'user', content: '历史问题' },

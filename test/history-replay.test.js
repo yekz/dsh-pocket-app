@@ -4,7 +4,7 @@
 import test from 'node:test';
 import assert from 'node:assert/strict';
 
-import { parseMessagesSnapshot } from '../app/src/history.js';
+import { parseMessagesSnapshot, parseHistoryPage } from '../app/src/history.js';
 
 test('parseMessagesSnapshot 从 SSE 流里取出 MESSAGES_SNAPSHOT 的 messages', () => {
   const sse = [
@@ -41,4 +41,37 @@ test('没有 MESSAGES_SNAPSHOT 或非法 JSON 时返回空数组，不抛错', (
 test('MESSAGES_SNAPSHOT 但 messages 非数组时返回空数组', () => {
   const sse = 'data: {"type":"MESSAGES_SNAPSHOT","messages":"oops"}\n\n';
   assert.deepEqual(parseMessagesSnapshot(sse), []);
+});
+
+test('parseHistoryPage 解析分页元数据 hasMore/oldestSeq，供上拉加载', () => {
+  const sse = [
+    'event: RUN_STARTED',
+    'data: {"type":"RUN_STARTED"}',
+    '',
+    'event: MESSAGES_SNAPSHOT',
+    'data: {"type":"MESSAGES_SNAPSHOT","messages":[{"id":"h1","role":"user","content":"古老问题"}],"hasMore":true,"oldestSeq":42}',
+    '',
+    'event: RUN_FINISHED',
+    'data: {"type":"RUN_FINISHED"}',
+    '',
+  ].join('\n');
+  const page = parseHistoryPage(sse);
+  assert.deepEqual(page.messages, [{ id: 'h1', role: 'user', content: '古老问题' }]);
+  assert.equal(page.hasMore, true);
+  assert.equal(page.oldestSeq, 42);
+});
+
+test('parseHistoryPage 无分页元数据（旧宿主数组快照）时 hasMore=false/oldestSeq=null', () => {
+  const sse = 'data: {"type":"MESSAGES_SNAPSHOT","messages":[{"id":"h1","role":"user","content":"x"}]}\n\n';
+  const page = parseHistoryPage(sse);
+  assert.equal(page.hasMore, false);
+  assert.equal(page.oldestSeq, null);
+  assert.equal(page.messages.length, 1);
+});
+
+test('parseHistoryPage 无快照返回空结构，不抛错', () => {
+  const blank = { messages: [], hasMore: false, oldestSeq: null };
+  assert.deepEqual(parseHistoryPage(''), blank);
+  assert.deepEqual(parseHistoryPage(null), blank);
+  assert.deepEqual(parseHistoryPage('data: {bad\n\n'), blank);
 });
