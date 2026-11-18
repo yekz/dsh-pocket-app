@@ -395,3 +395,14 @@
 4. `tools/publish-update.json`、`~/.dsh/pocket-app.keystore` 这类被 `.gitignore` 的本地文件不会随仓库恢复，逐项重建。
 5. **修仓库之前先把工作区里未提交的文件抄到 `.tmp/preserve/`**（这次是 `app/src-tauri/src/lib.rs`、`app/src-tauri/android/native/NativeShell.kt`、新增守卫、`docs/CHANGE_CHECKLIST-PITFALLS.md`、四个版本文件）。重建仓库的 `git reset --hard origin/main` 会把工作区按远端覆盖，没抄出来的改动直接消失。
 6. 恢复备份时逐文件比 `git diff --no-index` 再看能不能整文件覆盖：远端可能已在你缺失的这段时间里改了同名文件（这次远端把 `NativeShell.kt` 加了 `activeSessions()` 与 `renderActive`，整文件覆盖会把它删掉）。差异只有自己那几处时才整文件覆盖，双方都动过就按 hunk 手抄。
+
+### 5.27 本机回环中继把 `Host: 127.0.0.1` 透传给上游，等于给电脑侧开了免登录入口
+
+**现象**：手机上页面经本机中继（`app/src-tauri/android/native/LineRelay.kt`）访问电脑，登录状态时有时无；有条线路永远进得去，有条线路一直 401。把中继换成直连，两条都正常。
+
+**根因**：电脑侧按 **Host** 判来源（`lib/proxy.mjs` 的 `classifyHost` / `policyHost`），`127.0.0.1` 与 `localhost` 被判成 loopback，落在「本机访问免密」那一支。中继自己监听 127.0.0.1，如果请求头原样透传，上游看到的就是 loopback——于是这条路径既是**绕过**（本该要密码的线不问了），也解释了「换线后有的 401 有的不 401」：401 的那条走了带 token 的 cookie 校验，免密的那条根本没校验。
+
+**判据与姿势**：
+1. 中继改写请求头时必须把 `Host` 写成**上游自己的** `host[:port]`（`LineRelay.rewriteRequest` 里那条 `"host" ->`）。判据：上游日志里看到的是 `192.168.x.x:3081` / `<slug>.dsh-pocket.chonghuo.vip:8443`，不是 `127.0.0.1:<中继端口>`。
+2. 顺带补两样：每请求重写 `token=<当前线路的密码>`（换线后旧 cookie 已作废），以及把上游响应里指向自己绝对地址的 `Location` 改回相对路径（否则浏览器一离开回环口，页面又绑死在当前线路上）。
+3. 这条坑与 `docs/待办.md` 里那条「Host 头伪造绕过公网密码」是同一个机制的第二次出现：那边是**客户端**伪造 Host，这边是**自己的中继**无意中伪造。测 Host 相关的逻辑时先问一句「这次请求的 Host 是谁写的」。

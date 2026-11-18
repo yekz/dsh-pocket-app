@@ -582,6 +582,12 @@ pub(crate) struct AppState {
     probe_mem: HashMap<String, ProbeMemory>,
     /// 上一次广播出去的 status 快照：和新的逐字段比，没变就不 emit。
     last_emitted: HashMap<String, LineStatus>,
+    /// 上一次广播出去时「当前在用哪台电脑的哪条线」。
+    ///
+    /// 单看 `status` 不够：换线后两条线的探测结果可能一模一样（都通、延迟接近），
+    /// 而手机端的转发目标跟着 active 走——漏比这一项，换了线却不推状态，
+    /// 中继就一直转旧线路，表现是「切了没反应」。
+    last_emitted_active: Option<(String, String)>,
     /// 自动回切的防抖计数与冷却时刻。
     switch_streak: u32,
     last_switch_at: Option<Instant>,
@@ -653,6 +659,7 @@ impl Default for AppState {
             polling_paused: false,
             probe_mem: HashMap::new(),
             last_emitted: HashMap::new(),
+            last_emitted_active: None,
             switch_streak: 0,
             last_switch_at: None,
             net_rev: 0,
@@ -718,11 +725,13 @@ fn session_for_page_load(st: &mut AppState, label: &str) -> Option<String> {
 pub(crate) fn emit_status_if_changed(app: &AppHandle, shared: &Shared) {
     let (payload, changed) = {
         let mut st = shared.lock().unwrap();
-        if st.status == st.last_emitted {
+        let active_changed = st.active != st.last_emitted_active;
+        if st.status == st.last_emitted && !active_changed {
             (None, false)
         } else {
             let payload = st.status.clone();
             st.last_emitted = payload.clone();
+            st.last_emitted_active = st.active.clone();
             (Some(payload), true)
         }
     };
@@ -1114,6 +1123,100 @@ fn tailcat_entry(tailcat_base: &str, pin: &str) -> String {
     }
 }
 
+/// 本机回环中继的端口，由 Kotlin 启动中继后上报（`shell.lineRelayPort`）。
+///
+/// 0 表示「没有中继」：桌面端永远是这个值，安卓上中继起不来时也是。
+/// 用它作开关，而不是布尔量——拼地址本来就要端口，两个状态合成一个，少一个能对不上的地方。
+static LINE_RELAY_PORT: std::sync::atomic::AtomicU16 = std::sync::atomic::AtomicU16::new(0);
+
+/// 当前的中继端口。0 ＝ 没有中继，调用方退回直连各线路的真实地址。
+pub(crate) fn relay_port() -> u16 {
+    LINE_RELAY_PORT.load(std::sync::atomic::Ordering::Relaxed)
+}
+
+/// Kotlin 上报中继端口。重复上报同一个值无副作用。
+pub(crate) fn set_relay_port(port: u16) {
+    LINE_RELAY_PORT.store(port, std::sync::atomic::Ordering::Relaxed);
+}
+
+/// 手机端页面的地址：有中继就停在回环口，没有就直连该线路。
+///
+/// 停在回环口是「换网不重载」的前提：页面地址不变，换线只换中继的转发目标，
+/// 页面里的 SSE / WebSocket 自己重连，草稿和滚动位置都不丢。
+///
+/// 端口单独传，是为了能单测——用全局量测等于测全局。
+fn relay_entry(port: u16, server: &Server, channel: &str) -> Option<String> {
+    if port == 0 {
+        return None;
+    }
+    let line = line::LineId::parse(channel)?;
+    let pin = match line {
+        line::LineId::Lan => &server.lan_pin,
+        _ => &server.wan_pin,
+    };
+    // 三条线都要配过地址才谈得上「能用这条线」：内网看 lan_url，其余看 wan_url。
+    let base = match line {
+        line::LineId::Lan => &server.lan_url,
+        _ => &server.wan_url,
+    };
+    if base.trim().is_empty() {
+        return None;
+    }
+    Some(if pin.trim().is_empty() {
+        format!("http://127.0.0.1:{port}/")
+    } else {
+        format!("http://127.0.0.1:{port}/?token={}", urlencode(pin.trim()))
+    })
+}
+
+/// `relay_entry` 的可注入版本：中继没起来时退回直连地址。
+fn view_entry_with(
+    port: u16,
+    server: &Server,
+    channel: &str,
+    tailcat_base: &str,
+) -> Option<String> {
+    if let Some(url) = relay_entry(port, server, channel) {
+        return Some(url);
+    }
+    entry_url_with_base(server, channel, tailcat_base)
+}
+
+/// 页面该去的地址（导航用）。探测不走这里：探的是线路本身，不能穿过中继。
+fn view_entry(server: &Server, channel: &str, tailcat_base: &str) -> Option<String> {
+    view_entry_with(relay_port(), server, channel, tailcat_base)
+}
+
+/// 手机端那个唯一的 webview 是不是已经停在本机回环口。
+///
+/// 是的话换线不必导航：Kotlin 侧收到新的转发目标，新开的连接走新线路，
+/// 老连接断掉后页面自己重连。导航一次等于整页重载，这是要避免的那件事。
+#[cfg(mobile)]
+fn page_on_relay(app: &AppHandle) -> bool {
+    let port = relay_port();
+    if port == 0 {
+        return false;
+    }
+    let Some(view) = app
+        .get_webview_window("main")
+        .or_else(|| app.webview_windows().values().next().cloned())
+    else {
+        return false;
+    };
+    let Ok(cur) = view.url() else {
+        return false;
+    };
+    cur.scheme() == "http"
+        && cur.host_str() == Some("127.0.0.1")
+        && cur.port_or_known_default() == Some(port)
+}
+
+/// 桌面端没有中继，这个判定恒假。
+#[cfg(desktop)]
+fn page_on_relay(_app: &AppHandle) -> bool {
+    false
+}
+
 /// 两个地址是不是同一个来源（scheme + host + port）。
 ///
 /// 只比这三样，不比完整 URL：页面进了 DSH 之后地址栏是
@@ -1146,6 +1249,17 @@ fn mobile_page_on_server(app: &AppHandle, server: &Server) -> bool {
     };
     if !matches!(cur.scheme(), "http" | "https") {
         return false;
+    }
+    // 有中继时页面永远停在 127.0.0.1:<端口>，三条线的真实入口都不在这个地址上，
+    // 拿它们比一个也不等。能不能原地注入由调用方按「active 是不是这台」判，
+    // 这里只确认页面确实是那张远程页，不是本地列表页。
+    let port = relay_port();
+    if port != 0
+        && cur.scheme() == "http"
+        && cur.host_str() == Some("127.0.0.1")
+        && cur.port_or_known_default() == Some(port)
+    {
+        return true;
     }
     // 三条线都要比：漏了 tailcat 的话，停在 Tailcat 页面时会被判成「不在
     // 这台电脑的页面上」，于是再点一次就整页重载，草稿和滚动位置全丢。
@@ -2093,10 +2207,13 @@ pub(crate) fn open_session_inner(
     {
         let on_this_server = {
             let st = shared.lock().unwrap();
+            // 停在本机回环口时，页面本身看不出是哪台电脑的——回环地址对每台都一样，
+            // 只有 active 记着。缺这一条就会把 B 机器的操作注入到 A 的页面上。
+            let same_active = matches!(&st.active, Some((aid, _)) if aid == &id);
             st.servers
                 .iter()
                 .find(|s| s.id == id)
-                .map(|server| mobile_page_on_server(app, server))
+                .map(|server| same_active && mobile_page_on_server(app, server))
                 .unwrap_or(false)
         };
         if on_this_server {
@@ -2176,10 +2293,13 @@ pub(crate) fn new_session_inner(
     {
         let on_this_server = {
             let st = shared.lock().unwrap();
+            // 停在本机回环口时，页面本身看不出是哪台电脑的——回环地址对每台都一样，
+            // 只有 active 记着。缺这一条就会把 B 机器的操作注入到 A 的页面上。
+            let same_active = matches!(&st.active, Some((aid, _)) if aid == &id);
             st.servers
                 .iter()
                 .find(|s| s.id == id)
-                .map(|server| mobile_page_on_server(app, server))
+                .map(|server| same_active && mobile_page_on_server(app, server))
                 .unwrap_or(false)
         };
         if on_this_server {
@@ -3914,8 +4034,14 @@ pub(crate) fn connect_to(app: &AppHandle, shared: Shared, id: &str, channel: Opt
         pin_wan,
     );
 
+    // 第三条线路的入口在探测状态里（Kotlin 上报的回环端口），不在地址簿。
+    // 页面地址统一走 `view_entry`：有中继就停在回环口，没有才直连该线路。
+    let tailcat_base = {
+        let st = shared.lock().unwrap();
+        st.status.get(id).map(|s| s.tailcat_base.clone()).unwrap_or_default()
+    };
     let (mut chosen, mut url) = match channel.as_deref() {
-        Some(c) => (c.to_string(), entry_url(&server, c).ok_or_else(|| format!("没有配置{}地址", line::LineId::parse(c).map_or("线路", |l| l.label())))?),
+        Some(c) => (c.to_string(), view_entry(&server, c, &tailcat_base).ok_or_else(|| format!("没有配置{}地址", line::LineId::parse(c).map_or("线路", |l| l.label())))?),
         None => {
             let mut picked = None;
             if want_probe_lan {
@@ -3941,13 +4067,13 @@ pub(crate) fn connect_to(app: &AppHandle, shared: Shared, id: &str, channel: Opt
                     ls.lan_ok = true;
                     ls.lan_ms = ms;
                     st.status.insert(id.to_string(), ls);
-                    (c, entry_url(&server, "lan").unwrap())
+                    (c, view_entry(&server, "lan", &tailcat_base).unwrap())
                 }
                 None => {
-                    if let Some(url) = entry_url(&server, "wan") {
+                    if let Some(url) = view_entry(&server, "wan", &tailcat_base) {
                         notify("wan", "正在探测公网…".into());
                         ("wan".to_string(), url)
-                    } else if let Some(url) = entry_url(&server, "lan") {
+                    } else if let Some(url) = view_entry(&server, "lan", &tailcat_base) {
                         // 探测失败不等于打不开（手机刚切网、宿主刚重启、探测偶发超时都可能）。
                         // 没有公网可退时仍按内网站点打开，让页面自己去报错，好过让按钮“没反应”。
                         ("lan".to_string(), url)
@@ -3967,7 +4093,7 @@ pub(crate) fn connect_to(app: &AppHandle, shared: Shared, id: &str, channel: Opt
     if let Some(false) = pin_of(&chosen) {
         let other = if matches!(line::LineId::parse(&chosen), Some(line::LineId::Relay)) { "lan" } else { "wan" };
         let other_label = line::LineId::parse(other).map_or("另一条线", |l| l.label());
-        match (entry_url(&server, other), pin_of(other)) {
+        match (view_entry(&server, other, &tailcat_base), pin_of(other)) {
             (Some(other_url), Some(true)) if !deadline_hit => {
                 notify("open", format!("这条线的密码变了，改走{other_label}…"));
                 chosen = other.to_string();
@@ -4003,10 +4129,20 @@ pub(crate) fn connect_to(app: &AppHandle, shared: Shared, id: &str, channel: Opt
             url.push_str(p);
         }
     }
-    open_view(app, &shared, id, &chosen, &url)?;
+    // 先记 active 再导航：手机端中继的转发目标由它算出来，记晚了页面第一个请求
+    // 就会吃一个「还没目标」的 503——那是一次白屏，而且不会自动重试。
+    {
+        let mut st = shared.lock().unwrap();
+        st.active = Some((id.to_string(), chosen.clone()));
+    }
+    emit_status_if_changed(app, &shared);
+    // 手机端已经停在回环口时不再导航：换线只换中继的转发目标，页面的
+    // SSE / WebSocket 自己重连，正在跑的会话视图和草稿都留着。
+    if !page_on_relay(app) {
+        open_view(app, &shared, id, &chosen, &url)?;
+    }
 
     let mut st = shared.lock().unwrap();
-    st.active = Some((id.to_string(), chosen.clone()));
     let mut ls = st.status.get(id).cloned().unwrap_or_default();
     ls.channel = chosen.clone();
     ls.reachable = true;
@@ -7974,6 +8110,52 @@ mod tests {
 
     fn status(lan_ok: bool, wan_ok: bool) -> LineStatus {
         LineStatus { lan_ok, wan_ok, ..Default::default() }
+    }
+
+    // 手机端统一回环口：页面地址永远是 http://127.0.0.1:<中继端口>，
+    // 换线只换中继的转发目标。这组用例盯的就是「换线后页面地址必须没变」。
+    #[test]
+    fn relay_entry_keeps_the_page_on_the_loopback_port() {
+        let url = relay_entry(41234, &server(), "lan").expect("内网配了地址就该有回环入口");
+        assert!(url.starts_with("http://127.0.0.1:41234/"), "页面必须停在回环口，实际 {url}");
+        assert!(url.contains("token=11112222"), "首次导航要带 PIN 种 cookie，实际 {url}");
+    }
+
+    #[test]
+    fn relay_entry_is_the_same_origin_for_all_three_lines() {
+        // 三条线换着走，页面地址的 scheme/host/port 必须一模一样——
+        // 只有这样 `same_origin` 才判得相等，页面才不会因为「换了个 source」被重载。
+        let mut s = server();
+        s.tailcat_url = "tcAAAA".into();
+        let mut statuses = HashMap::new();
+        statuses.insert(
+            "s1".to_string(),
+            LineStatus { tailcat_base: "http://127.0.0.1:45000".into(), ..Default::default() },
+        );
+        let lan = relay_entry(41234, &s, "lan").expect("内网");
+        let relay = relay_entry(41234, &s, "relay").expect("中转");
+        let tailcat = relay_entry(41234, &s, "tailcat").expect("Tailcat");
+        let parse = |u: &str| Url::parse(u).expect("回环地址必须能被解析");
+        assert!(same_origin(&parse(&lan), &parse(&relay)), "内网与中转必须同源：{lan} vs {relay}");
+        assert!(same_origin(&parse(&relay), &parse(&tailcat)), "中转与 Tailcat 必须同源");
+        assert!(relay.contains("token=33334444"), "三条线里只有内网用内网密码：{relay}");
+    }
+
+    #[test]
+    fn relay_entry_is_absent_without_a_relay_port() {
+        // 桌面端、以及安卓上中继起不来时端口是 0：必须退回直连，不能拼出 127.0.0.1:0。
+        assert_eq!(relay_entry(0, &server(), "lan"), None);
+        let url = view_entry_with(0, &server(), "lan", "");
+        assert_eq!(url.as_deref(), Some("http://192.168.1.5:3081/?token=11112222"));
+    }
+
+    #[test]
+    fn relay_entry_needs_that_line_configured() {
+        let mut s = server();
+        s.wan_url = String::new();
+        assert_eq!(relay_entry(41234, &s, "relay"), None, "没配中转地址就不该给出中转入口");
+        // 内网还配着，页面照样能开
+        assert!(relay_entry(41234, &s, "lan").is_some());
     }
 
     #[test]
