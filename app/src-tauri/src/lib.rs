@@ -17,6 +17,8 @@ use std::time::{Duration, Instant};
 mod embed_proxy;
 /// 三条连接线路（内网 / 中转 / Tailcat）的统一抽象。见 docs/方案/2026-11-18-连接线路统一抽象.md。
 mod line;
+
+mod switch;
 /// 安卓原生壳的数据桥（Kotlin ↔ Rust）。见 docs/方案/2026-11-15-安卓原生化壳.md。
 mod native_bridge;
 mod native_log;
@@ -33,6 +35,13 @@ pub const PROBE_TIMEOUT_WAN_MS: u64 = 1500;
 /// 纯链路延时（TCP 握手）的超时。握手比完整请求早结束，给一半就够，
 /// 免得后台轮询因为一个连不上的地址卡住整轮探测。
 pub const PROBE_TIMEOUT_CONN_MS: u64 = 800;
+
+/// DNS 解析的上界。
+///
+/// ureq 的 `.timeout()` 管不到 getaddrinfo：Wi-Fi 一断，系统解析器可能把一次查询挂
+/// 十几秒。那段时间里「切换中」就一直挂着，用户看到的是「拔了网半分钟没反应」。
+/// 这里自己给解析设上限，超了就当这条线不通并写清原因。
+pub const PROBE_TIMEOUT_DNS_MS: u64 = 1_200;
 /// 一次「打开」从点击到发出导航的总预算。改前最坏是「探内网 3s + 验本线密码 3s +
 /// 验另一条线 3s」的串行 9 秒，用户只看到转圈。并发之后正常情况 ≤3s，
 /// 这里再兜一条总时限：超过它就不再为了「换条线试试」继续追加等待。
@@ -332,7 +341,7 @@ impl LineStatus {
     fn probe_server(server: &Server, lan_capable: bool, tailcat: &line::TailcatState) -> Self {
         // 三条线路统一走 LineAdapter：加线路只改 line::lines_for，这里不再按线路
         // 写 if/else。每个 adapter 自己说清入口、密码、跳过理由和怎么探。
-        use line::{LineAdapter, ProbeCtx};
+        use line::ProbeCtx;
         let ctx = ProbeCtx {
             lan_capable,
             tailcat,
@@ -449,8 +458,12 @@ fn mark_network_changed(st: &mut AppState) {
     st.lan_capable = true;
     st.lan_capable_at = None;
     st.lan_fail_streak = 0;
-    st.switch_streak = 0;
-    st.last_switch_at = None;
+    // 换网：候选线路作废（旧线路的读数不可比），但冷却与频率窗口保留——
+    // 那是已经花掉的切换预算，不该因为换网就清零，否则双 WAN 起伏时防抖形同虚设。
+    for state in st.switch_state.values_mut() {
+        state.on_network_changed();
+    }
+    st.net_changed_pending = true;
     // 换了网，上一张网的延迟读数就作废了：抽屉与顶栏据此写「切换中」，
     // 而不是继续显示旧数字骗用户「还是通的」。下一轮探测写回时清掉（见 store_probe）。
     for ls in st.status.values_mut() {
@@ -588,9 +601,13 @@ pub(crate) struct AppState {
     /// 而手机端的转发目标跟着 active 走——漏比这一项，换了线却不推状态，
     /// 中继就一直转旧线路，表现是「切了没反应」。
     last_emitted_active: Option<(String, String)>,
-    /// 自动回切的防抖计数与冷却时刻。
-    switch_streak: u32,
-    last_switch_at: Option<Instant>,
+    /// 每台机器一份换线状态：候选线路、冷却、频率窗口都按机器隔离。
+    ///
+    /// 改前是一个全局 `switch_streak` + `last_switch_at`：两台机器同时在线时，
+    /// 一台的抖动会清掉另一台的计数，而且不校验「连续两轮是不是同一条目标线」。
+    switch_state: HashMap<String, switch::SwitchState>,
+    /// 这一轮是不是刚换过网。决策时读一次就清，避免同一件事反复触发「乐观切换」。
+    net_changed_pending: bool,
     /// 「网络环境变过几次」的版本号：系统/界面一报变更就 +1。
     ///
     /// 轮询线程本地记着上次见到的值，发现变了就清空 next_due、安排两次快速复探——
@@ -660,8 +677,8 @@ impl Default for AppState {
             probe_mem: HashMap::new(),
             last_emitted: HashMap::new(),
             last_emitted_active: None,
-            switch_streak: 0,
-            last_switch_at: None,
+            switch_state: HashMap::new(),
+            net_changed_pending: false,
             net_rev: 0,
             session_auth_hold: HashMap::new(),
             sessions_snapshot: serde_json::json!({ "at": 0, "servers": [] }),
@@ -950,6 +967,15 @@ fn probe_agent_for(base: &str) -> &'static ureq::Agent {
     }
 }
 
+/// 按超时取进程级 agent。只有两档（内网 / 公网），多出来的值落到公网那档再建一个。
+fn agent_for_timeout(timeout_ms: u64) -> &'static ureq::Agent {
+    if timeout_ms <= PROBE_TIMEOUT_LAN_MS {
+        probe_agent_lan()
+    } else {
+        probe_agent_wan()
+    }
+}
+
 fn probe_timeout_for(base: &str) -> u64 {
     if is_lan_base(base) {
         PROBE_TIMEOUT_LAN_MS
@@ -994,6 +1020,32 @@ fn host_port_of(base: &str) -> Option<(String, u16)> {
     }
 }
 
+/// 有上界的域名解析。
+///
+/// `to_socket_addrs` 自己没有超时：系统解析器在断网、DNS 服务器不可达、或上游只丢包
+/// 不回时会一路挂下去。这里把解析丢进线程，用通道等一个上界——超时就返回 None，
+/// 线程让它自己跑完（一次探测最多漏一个，跑完即回收，不会累积）。
+///
+/// IP 字面量直接返回，不走线程：`127.0.0.1`、`192.168.1.9` 这种不该付线程开销。
+pub(crate) fn resolve_bounded(host: &str, port: u16, timeout_ms: u64) -> Option<Vec<std::net::SocketAddr>> {
+    if let Ok(ip) = host.parse::<std::net::IpAddr>() {
+        return Some(vec![std::net::SocketAddr::new(ip, port)]);
+    }
+    let (tx, rx) = std::sync::mpsc::channel();
+    let target = host.to_string();
+    std::thread::spawn(move || {
+        let addrs: Vec<std::net::SocketAddr> = (target.as_str(), port)
+            .to_socket_addrs()
+            .map(|iter| iter.collect())
+            .unwrap_or_default();
+        let _ = tx.send(addrs);
+    });
+    match rx.recv_timeout(Duration::from_millis(timeout_ms)) {
+        Ok(addrs) if !addrs.is_empty() => Some(addrs),
+        _ => None,
+    }
+}
+
 /// 纯链路延时：DNS 解析在计时前做完，只量 TCP 握手（SYN → SYN/ACK）那一圈。
 ///
 /// 数按毫秒向上取整：低于 1 ms 一律记 1，免得面板上出现 `0 ms` 这种读起来像
@@ -1001,11 +1053,7 @@ fn host_port_of(base: &str) -> Option<(String, u16)> {
 /// 由 `probe_detail` 单独给数。
 pub fn tcp_connect_ms(base: &str) -> Option<u64> {
     let (host, port) = host_port_of(base)?;
-    let addrs: Vec<std::net::SocketAddr> = (host.as_str(), port)
-        .to_socket_addrs()
-        .ok()?
-        .collect();
-    let addr = *addrs.first()?;
+    let addr = *resolve_bounded(&host, port, PROBE_TIMEOUT_DNS_MS)?.first()?;
     let started = std::time::Instant::now();
     let timeout = Duration::from_millis(PROBE_TIMEOUT_CONN_MS);
     let stream = std::net::TcpStream::connect_timeout(&addr, timeout).ok()?;
@@ -1033,7 +1081,26 @@ pub(crate) fn is_loopback_base(base: &str) -> bool {
 
 /// 探一个入口：返回 (是否通, 耗时 ms, HTTP 状态码, 不通的原因)。
 pub fn probe_detail(base: &str) -> (bool, u64, u16, String) {
+    probe_detail_with(base, probe_timeout_for(base))
+}
+
+/// [`probe_detail`] 的显式超时版。
+///
+/// Tailcat 的入口是回环地址，但它背后是隧道：按「内网 800ms」判定会把还活着的隧道
+/// 判成超时，`ok` 一翻就触发换线。这类线路自己指定一档更宽的超时。
+///
+/// 两段计时分开记：DNS 有上界（见 [`resolve_bounded`]），连接与首字节由 agent 的
+/// 超时各自管住，所以最坏耗时是 `DNS 上界 + 请求超时`，不再是无上限。
+pub fn probe_detail_with(base: &str, timeout_ms: u64) -> (bool, u64, u16, String) {
     let started = std::time::Instant::now();
+    // 先自己解一次域名：解不出来立刻判不通，别把几十秒交给系统解析器。
+    if let Some((host, port)) = host_port_of(base) {
+        let literal = host.parse::<std::net::IpAddr>().is_ok();
+        if !literal && !host.eq_ignore_ascii_case("localhost") && resolve_bounded(&host, port, PROBE_TIMEOUT_DNS_MS).is_none() {
+            let ms = started.elapsed().as_millis() as u64;
+            return (false, ms, 0, "域名解析超时".to_string());
+        }
+    }
     // `?pocket-check=1` 是代理专门留的廉价探针：不转发上游、不返回首页大 HTML。
     // 带对的 ?token= 时回 204 空体；不带 token 时落到密码验证页（实测 200）。
     // 只要拿到 <500 的状态码就说明线路通，不依赖具体是 200 还是 204。
@@ -1042,7 +1109,7 @@ pub fn probe_detail(base: &str) -> (bool, u64, u16, String) {
     // 不带 token 时这个请求不会走进「密码尝试」计数（服务端只在带 ?token= 时才记一次），
     // 所以后台探测不会把用户的 IP 探进限流锁定里。
     let url = format!("{}/?pocket-check=1", base.trim_end_matches('/'));
-    let res = app_tagged(probe_agent_for(base).get(&url)).call();
+    let res = app_tagged(agent_for_timeout(timeout_ms).get(&url)).call();
     let ms = started.elapsed().as_millis() as u64;
     match res {
         Ok(r) => {
@@ -1057,7 +1124,7 @@ pub fn probe_detail(base: &str) -> (bool, u64, u16, String) {
             let note = if ok { String::new() } else { bad_status_note(code, resp) };
             (ok, ms, code, note)
         }
-        Err(e) => (false, ms, 0, why_failed(&e, probe_timeout_for(base))),
+        Err(e) => (false, ms, 0, why_failed(&e, timeout_ms)),
     }
 }
 
@@ -1279,30 +1346,6 @@ fn mobile_page_on_server(app: &AppHandle, server: &Server) -> bool {
     })
 }
 
-
-/// 该不该把 active 线路换掉。
-///
-/// 分两种情形：
-///
-/// - **不无缝**（桌面端，或手机页面还停在旧 origin）：换线等于换 origin，页面必须
-///   重新导航，草稿、滚动位置、正在跑的会话视图全丢。这时只有当前线路**已经不通**
-///   才值得付代价，解得再好也不换。
-/// - **无缝**（手机页面停在本地回环口，见 [`page_on_relay`]）：换线只是换中继的
-///   转发目标，不导航、不丢视图。这时按偏好换——Wi-Fi 回来了就该回内网，不能因为
-///   中转也还通就一直赖在中转上。
-///
-/// 纯函数：只吃判定结果，便于单测覆盖。
-fn switch_decision(
-    current: Option<line::LineId>,
-    current_ok: bool,
-    best: Option<line::LineId>,
-    seamless: bool,
-) -> Option<line::LineId> {
-    match (current, best) {
-        (Some(cur), Some(best)) if best != cur && (!current_ok || seamless) => Some(best),
-        _ => None,
-    }
-}
 
 /// 断线/重启恢复（issue：关掉或重启 dsh web 后 pocket 静默死亡）：
 /// 判断「该对正在使用的这条线路做一次重导航恢复」是否成立。
@@ -1527,6 +1570,7 @@ fn spawn_update_check(app: AppHandle, shared: Shared) {
 }
 
 /// 当前时间（毫秒）。抽屉快照里的 `at` 用它，前端据此判断数据新旧。
+/// 换线策略的冷却与频率窗口也用它——两处必须同一个时间基准，否则窗口算不准。
 fn now_ms() -> u64 {
     use std::time::{SystemTime, UNIX_EPOCH};
     SystemTime::now().duration_since(UNIX_EPOCH).map(|d| d.as_millis() as u64).unwrap_or(0)
@@ -4391,73 +4435,62 @@ fn spawn_watcher(app: AppHandle, shared: Shared) {
                 }
             }
 
-            // 回切判定：加连续计数 + 冷却静默。
-            // 三条线路（内网 / 中转 / Tailcat）统一按 LineId::PREFERENCE 选，
-            // 这里不再逐条写 if：哪条成了首选、且不是当前线路，就考虑切过去。
+            // 回切判定：交给 switch::decide 统一算。
+            //
+            // 七条规则（断线立即降级、换网乐观切换、粘性优先、显著更优、稳住 20 秒、
+            // 冷却、频率上限）都在那个纯函数里。这里只负责把这一轮的探测结果喂进去，
+            // 并把「换到哪条 + 为什么」写进日志——排障时先看原因，再看数字。
             let mut switch_to: Option<String> = None;
             if !did_recover {
                 if let Some((id, channel)) = &active {
                     let current = line::LineId::parse(channel);
                     let ls = next_status.get(id);
-                    // 用当前的状态重建三条线的探测结果，交给统一选线器判定。
-                    let mut probes = line::LineProbes::new();
+                    // 三条线这一轮的结果。ms 用纯链路：跟界面读数是同一个量，
+                    // 否则「界面显示 200ms 却没换线」这种对不上的事还会再来。
+                    let mut probes: Vec<switch::Probe> = Vec::new();
                     if let Some(s) = ls {
-                        probes.insert(line::LineId::Lan, line::to_line_probe(s.lan_ok, s.lan_ms, &s.lan_note, s.lan_conn_ms));
-                        probes.insert(line::LineId::Relay, line::to_line_probe(s.wan_ok, s.wan_ms, &s.wan_note, s.wan_conn_ms));
-                        probes.insert(line::LineId::Tailcat, line::to_line_probe(s.tailcat_ok, s.tailcat_ms, &s.tailcat_note, s.tailcat_conn_ms));
-                    }
-                    let best = line::pick_channel(&probes);
-                    // 只在当前线路真的断了才换：换线路等于换 origin，页面必须重新导航，
-                    // 草稿、滚动位置、正在跑的会话视图全丢。当前线路还通时切到「更优」
-                    // 的线是纯亏——用户看到的就是「会话刚加载完又自己重载了」。
-                    let current_ok = match (current, ls) {
-                        (Some(cur), Some(s)) => s.ok_for(cur),
-                        _ => false,
-                    };
-                    // 页面停在本地回环口时换线只是换转发目标，不导航——
-                    // 这时才允许「为了更优的线路」而切，否则只有断线才切。
-                    let seamless = page_on_relay(&app);
-                    let mut want = switch_decision(current, current_ok, best, seamless);
-                    // 无缝升级之前先确认目标那条线有密码：地址簿里没存密码就切过去，
-                    // 换来的只是一个 401 登录页——比留在能用的中转上更糟。
-                    if seamless && current_ok {
-                        if let Some(l) = want {
-                            let has_pin = {
-                                let st = shared.lock().unwrap();
-                                st.servers
-                                    .iter()
-                                    .find(|s| &s.id == id)
-                                    .map(|s| match l {
-                                        line::LineId::Lan => !s.lan_pin.trim().is_empty(),
-                                        _ => !s.wan_pin.trim().is_empty(),
-                                    })
-                                    .unwrap_or(false)
-                            };
-                            if !has_pin {
-                                want = None;
-                            }
+                        for (line, ok, ms) in [
+                            (line::LineId::Lan, s.lan_ok, visible_ms(s.lan_ms, s.lan_conn_ms)),
+                            (line::LineId::Relay, s.wan_ok, visible_ms(s.wan_ms, s.wan_conn_ms)),
+                            (line::LineId::Tailcat, s.tailcat_ok, visible_ms(s.tailcat_ms, s.tailcat_conn_ms)),
+                        ] {
+                            probes.push(switch::Probe { line, ok, ms });
                         }
                     }
-                    let want = want.map(|l| l.as_str().to_string());
                     let mut st = shared.lock().unwrap();
-                    // 冷却只约束「要导航的切换」：那是用户看得见的重载，抖动一次代价很大。
-                    // 无缝切换不该被它拦——拔 Wi-Fi 再插回来，用户等 90 秒才回内网是真的坏。
-                    let cooling = !seamless
-                        && st
-                            .last_switch_at
-                            .map(|t| t.elapsed() < Duration::from_secs(SWITCH_COOLDOWN_SECS))
-                            .unwrap_or(false);
-                    match want {
-                        Some(ch) if !cooling => {
-                            st.switch_streak = st.switch_streak.saturating_add(1);
-                            if st.switch_streak >= SWITCH_STREAK {
-                                st.switch_streak = 0;
-                                st.last_switch_at = Some(Instant::now());
-                                switch_to = Some(ch);
-                            }
+                    // 没存密码的线路切过去只会换回一个 401 登录页，当成不可用。
+                    // 当前线路不屏蔽：它已经带着 cookie 在工作。
+                    let (lan_pin, wan_pin) = st
+                        .servers
+                        .iter()
+                        .find(|s| &s.id == id)
+                        .map(|s| (!s.lan_pin.trim().is_empty(), !s.wan_pin.trim().is_empty()))
+                        .unwrap_or((false, false));
+                    for probe in probes.iter_mut() {
+                        if Some(probe.line) == current {
+                            continue;
                         }
-                        Some(_) => st.switch_streak = 0, // 冷却中，不累计
-                        None => st.switch_streak = 0,
+                        let has_pin = match probe.line {
+                            line::LineId::Lan => lan_pin,
+                            _ => wan_pin,
+                        };
+                        if !has_pin {
+                            probe.ok = false;
+                        }
+                    }
+                    let network_changed = std::mem::take(&mut st.net_changed_pending);
+                    let state = st.switch_state.entry(id.clone()).or_default();
+                    if let Some((line, reason)) = switch::decide(state, now_ms(), current, &probes, network_changed) {
+                        // 页面停在回环口时这次切换只是换转发目标，不重新导航；
+                        // 停在旧 origin 时页面地址会变。排障时两者要知道是哪种。
+                        let navigates = !page_on_relay(&app);
+                        crate::native_log::log(format!(
+                            "[switch] {id} {}→{} reason={} navigate={navigates}",
+                            channel,
+                            line.as_str(),
+                            reason.as_str()
+                        ));
+                        switch_to = Some(line.as_str().to_string());
                     }
                 }
             }
@@ -8400,42 +8433,7 @@ mod tests {
         assert!(INJECT_JS.contains("/__dsh-pocket/live"), "注入脚本必须拉插件那条端点");
     }
 
-    #[test]
-    fn switch_decision_keeps_working_line() {
-        // 正在走中转、内网也恢复了：内网更优先，但切过去要重载页面，纯亏。
-        assert_eq!(
-            switch_decision(Some(line::LineId::Relay), true, Some(line::LineId::Lan), false),
-            None,
-            "当前线路还通时不能为了「更优」去换线"
-        );
-    }
-
-    #[test]
-    fn switch_decision_moves_off_dead_line() {
-        assert_eq!(
-            switch_decision(Some(line::LineId::Lan), false, Some(line::LineId::Relay), false),
-            Some(line::LineId::Relay),
-            "内网断了必须切到还能用的线"
-        );
-    }
-
-    #[test]
-    fn switch_decision_upgrades_only_when_seamless() {
-        // 页面停在回环口：换线不导航，那么内网一回来就该回内网，不必等中转断。
-        assert_eq!(
-            switch_decision(Some(line::LineId::Relay), true, Some(line::LineId::Lan), true),
-            Some(line::LineId::Lan),
-            "无缝切换时按偏好回切"
-        );
-        // 不无缝：当前线路还通就别动，跨 origin 导航的代价用户看不见但感受得到。
-        assert_eq!(
-            switch_decision(Some(line::LineId::Relay), true, Some(line::LineId::Lan), false),
-            None,
-            "要导航就不为了更优而切"
-        );
-    }
-
-    #[test]
+                #[test]
     fn visible_ms_prefers_pure_link() {
         // 抽屉/顶栏/设置页/面板标题读的都是这个数：纯链路优先。
         // 真机上出现过抽屉写 890ms（完整请求）、面板写 23ms（纯链路），
@@ -8445,18 +8443,7 @@ mod tests {
         assert_eq!(visible_ms(890, Some(0)), 890, "0 是没量到，不是极快");
     }
 
-    #[test]
-    fn switch_decision_ignores_same_and_unknown() {
-        assert_eq!(
-            switch_decision(Some(line::LineId::Lan), false, Some(line::LineId::Lan), true),
-            None,
-            "同一条线不算切换"
-        );
-        assert_eq!(switch_decision(Some(line::LineId::Lan), false, None, false), None, "没得选就不动");
-        assert_eq!(switch_decision(None, false, Some(line::LineId::Lan), false), None, "没有当前线路时不动");
-    }
-
-    #[test]
+        #[test]
     fn recovery_target_unknown_server_does_not_fire() {
         let mut cur = HashMap::new();
         cur.insert("s1".to_string(), status(true, false));

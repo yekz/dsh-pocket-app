@@ -157,6 +157,7 @@ pub fn status_payload(
     servers: &[crate::Server],
     statuses: &HashMap<String, crate::LineStatus>,
     active: Option<&(String, String)>,
+    network_rev: u64,
 ) -> Value {
     let mut list: Vec<Value> = Vec::with_capacity(servers.len());
     for server in servers {
@@ -196,6 +197,9 @@ pub fn status_payload(
     json!({
         "servers": list,
         "lineRelay": relay_target(servers, statuses, active),
+        // 换网次数：原生侧据此主动断掉旧连接。地址不变时（中转→中转）看不出来，
+        // 但那条 TCP 已经不可能活着了。
+        "networkRev": network_rev,
     })
 }
 
@@ -381,11 +385,11 @@ fn dispatch_inner(method: &str, params: &str) -> String {
             // 两台加起来界面就停在「探测中」。真要新的就让后台去探，探完会推事件。
             let mem = mem_server_count(ctx);
             let servers = live_servers(ctx);
-            let (statuses, active) = {
+            let (statuses, active, network_rev) = {
                 let st = ctx.shared.lock().unwrap_or_else(|e| e.into_inner());
-                (st.status.clone(), st.active.clone())
+                (st.status.clone(), st.active.clone(), st.net_rev)
             };
-            let mut payload = status_payload(&servers, &statuses, active.as_ref());
+            let mut payload = status_payload(&servers, &statuses, active.as_ref(), network_rev);
             // 真机排查用：内存里的地址簿和盘上的可能不一致，带上两个数字就不用再猜。
             if let Some(obj) = payload.as_object_mut() {
                 obj.insert("mem".to_string(), json!(mem));
@@ -547,8 +551,11 @@ fn dispatch_inner(method: &str, params: &str) -> String {
                     // Wi-Fi 后要等下一轮（最长 320 秒）才重探，就是「半天没反应」。
                     // 现在按真实换网处理：清退避、作废旧读数、立刻补探。
                     st.net_rev = st.net_rev.wrapping_add(1);
-                    st.switch_streak = 0;
-                    st.last_switch_at = None;
+                    // 换网：候选线路作废；冷却与频率窗口保留（已花掉的切换预算）。
+                    for policy in st.switch_state.values_mut() {
+                        policy.on_network_changed();
+                    }
+                    st.net_changed_pending = true;
                     for ls in st.status.values_mut() {
                         ls.switching = true;
                     }
@@ -692,11 +699,11 @@ fn field(params: &str, key: &str) -> String {
 
 /// 推一次线路状态给原生顶栏。形状与 `shell.status` 完全一致，原生侧同一个解析器。
 pub fn push_status(shared: &Shared) {
-    let (servers, statuses, active) = {
+    let (servers, statuses, active, network_rev) = {
         let st = shared.lock().unwrap_or_else(|e| e.into_inner());
-        (st.servers.clone(), st.status.clone(), st.active.clone())
+        (st.servers.clone(), st.status.clone(), st.active.clone(), st.net_rev)
     };
-    push_event("status", &status_payload(&servers, &statuses, active.as_ref()));
+    push_event("status", &status_payload(&servers, &statuses, active.as_ref(), network_rev));
 }
 
 /// 把事件推回 Kotlin（`NativeShellSink.onEvent`）。
@@ -967,7 +974,7 @@ mod tests {
                 ..Default::default()
             },
         );
-        let payload = status_payload(&servers, &statuses, None);
+        let payload = status_payload(&servers, &statuses, None, 0);
         let list = payload
             .get("servers")
             .and_then(|v| v.as_array())
@@ -1000,7 +1007,7 @@ mod tests {
                 ..Default::default()
             },
         );
-        let list = status_payload(&servers, &statuses, None)["servers"].clone();
+        let list = status_payload(&servers, &statuses, None, 0)["servers"].clone();
         // 少这三样，原生壳心跳条画不出来、面板把「通着」写成「不可用」。
         assert_eq!(list[0]["reachable"], json!(true));
         assert_eq!(list[0]["ms"], json!(7));
@@ -1028,7 +1035,7 @@ mod tests {
                 ..Default::default()
             },
         );
-        let list = status_payload(&servers, &statuses, None)["servers"].clone();
+        let list = status_payload(&servers, &statuses, None, 0)["servers"].clone();
         assert_eq!(list[0]["wanConnMs"], json!(62));
         assert_eq!(list[0]["lanConnMs"], json!(null), "回环不量，就该是 null");
     }
@@ -1042,7 +1049,7 @@ mod tests {
             "a".to_string(),
             LineStatus { channel: "offline".to_string(), ..Default::default() },
         );
-        let list = status_payload(&servers, &statuses, None)["servers"].clone();
+        let list = status_payload(&servers, &statuses, None, 0)["servers"].clone();
         assert_eq!(list[0]["wanConnMs"], json!(null));
         assert_eq!(list[0]["lanConnMs"], json!(null));
     }

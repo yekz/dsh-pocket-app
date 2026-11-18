@@ -464,12 +464,27 @@ class NativeShell(
    * 解析失败就当没有目标（中继会对新连接回 503），不抛：状态推送是高频路径，
    * 一次坏包不该把原生壳带崩。
    */
+  /** 上一轮看到的换网版本号。-1 表示还没见过，第一次只记不动作。 */
+  private var lastNetworkRev: Long = -1
+
   private fun applyRelayTarget(raw: String) {
     try {
       val obj = Json.parseObject(raw) ?: return
-      val relay = obj.optJSONObject("lineRelay") ?: return
-      // 目标真的变了才断现有连接：每次状态推送都断一次，页面会一直在重连。
-      if (LineRelay.setTarget(relay.toString())) LineRelay.dropConnections()
+      val rev = Json.long(obj, "networkRev")
+      val relay = obj.optJSONObject("lineRelay")
+      var drop = false
+      if (relay != null && LineRelay.setTarget(relay.toString())) {
+        // 换了线路：旧连接还挂在旧线路上，必须断。
+        drop = true
+      }
+      if (lastNetworkRev >= 0 && rev != lastNetworkRev) {
+        // 换了网但目标没变（中转 → 中转，同一个域名）：地址看不出来，可那条 TCP
+        // 已经不可能活着了。不断的话页面那条 SSE 会一直阻塞在 read 上，消息流
+        // 就冻在那里，等下一轮心跳也等不到——中间断的链路不会发 FIN。
+        drop = true
+      }
+      lastNetworkRev = rev
+      if (drop) LineRelay.dropConnections()
     } catch (_: Throwable) {
     }
   }
