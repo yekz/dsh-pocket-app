@@ -474,10 +474,17 @@ fn dispatch_inner(method: &str, params: &str) -> String {
             } else {
                 crate::set_view_mode_inner(&ctx.app, &requested)
             };
-            // 落地链接由 Rust 算（app_link 是唯一拼 URL 的地方），Kotlin 只管导航。
-            // 切原生落本地页的聊天屏；切网页落会话屏，由本地页 resumeLast 连回远程。
-            let view = if mode == "native" { "chat" } else { "session" };
-            let url = crate::app_link("", view);
+            // 落地链接由 Rust 算（app_link / app_chat_link 是唯一拼 URL 的地方），
+            // Kotlin 只管导航。切原生落聊天屏，并带上从远程页 eval 来的机器/会话定位，
+            // 本地页据此直接开原生聊天页，不再开空态。切网页的链接 Kotlin 用不上
+            // （它直接回切走前缓存的远程 URL），这里仍给一个会话屏兜底。
+            let server_id = field(params, "serverId");
+            let session_id = field(params, "sessionId");
+            let url = if mode == "native" {
+                crate::app_chat_link(&server_id, &session_id)
+            } else {
+                crate::app_link("", "session")
+            };
             json!({ "mode": mode, "url": url }).to_string()
         }
         Method::TailcatIdentity => {

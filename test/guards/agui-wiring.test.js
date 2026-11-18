@@ -34,6 +34,7 @@ test('插件把 AG-UI 中枢接进代理：createAguiHub → service → proxy �
   const index = read('lib/index.js');
   assert.match(index, /import \{[^}]*createAguiHub[^}]*\} from '\.\/agui\.mjs'/, 'index 必须 import AG-UI 中枢工厂');
   assert.match(index, /createAguiHub\(\{/, 'index 必须真的创建 AG-UI 中枢');
+  assert.match(index, /loadHistory: createHistoryLoader\(ctx\)/, '中枢必须注入历史回放加载器');
   assert.match(index, /agui: aguiHub/, '中枢必须传给 createPocketService');
 
   const service = read('lib/service.mjs');

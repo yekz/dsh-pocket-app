@@ -849,6 +849,26 @@ function lastViewed() {
   return best;
 }
 
+/**
+ * 原生聊天页的会话兜底链：先本机最近看过的一条，再从会话快照里挑第一条可显示的会话。
+ * 网页模式下 WebView 停在远程 DSH 页，本地页没机会记「最近看过哪条」；壳从远程页
+ * eval 出会话 id 经落地参数带过来，拿不到时才走这里，保证原生页不空着。
+ * 只挑非 blank 的会话，跟抽屉的显示规则一致——空白新会话在原生页里没有内容可读。
+ */
+function fallbackSession() {
+  const seen = lastViewed();
+  if (seen) return { serverId: seen.serverId, sessionId: seen.sessionId };
+  const list = Array.isArray(sessionsData.servers) ? sessionsData.servers : [];
+  for (const server of list) {
+    for (const ws of (Array.isArray(server.workspaces) ? server.workspaces : [])) {
+      for (const sess of (Array.isArray(ws.sessions) ? ws.sessions : [])) {
+        if (!sess.blank && sess.id) return { serverId: server.id, sessionId: sess.id };
+      }
+    }
+  }
+  return null;
+}
+
 /** 本地壳视图：会话页（默认）、设置页、原生聊天页。其它名字一律忽略。 */
 const VIEWS = new Set(['session', 'settings', 'chat']);
 
@@ -895,7 +915,7 @@ async function openChatView(serverId, sessionId) {
     if (chatUnmount) chatUnmount();
     chatUnmount = mountChat(root, chatTarget);
   } catch (err) {
-    setNote(`原生聊天加载失败，已切回网页：${err?.message ?? err}`, true);
+    console.error('[chat] 原生聊天加载失败', err);
     writeViewMode('web');
     updateModeBtn();
     showView('session');
@@ -1497,7 +1517,12 @@ try {
 await refresh();
 // Rust 侧一启动就拉一轮所有机器的会话，但那一次 emit 可能早于本地页挂监听：
 // 这里主动取一次快照，抽屉第一次拉开就是全的（之后靠 pocket://sessions 增量）。
-void invoke('sessions_refresh').catch(() => {});
+// 原生聊天页的兜底链也要读这份快照——网页模式下 WebView 停在远程页、本地抽屉不开，
+// 若不在这里写回 sessionsData，切原生落地时 fallbackSession() 扫的还是初始空数组。
+// 存成 promise：网页模式不阻塞首屏，只有原生 chat 没带落地参数时才 await。
+const sessionsSnapshot = invoke('sessions_refresh')
+  .then((payload) => { sessionsData = payload || sessionsData; return payload; })
+  .catch(() => null);
 // 分屏按钮只给桌面端显示；同时把 Rust 侧的分屏状态捞回来（从远端页回列表时本地状态已丢）
 void syncSplitVisibility();
 // App 启动就停在会话页：有上次的会话就直接接上，没有就显示会话页的空态。
@@ -1510,19 +1535,38 @@ const bootView = new URLSearchParams(location.search).get('pocket_view');
 try {
   const authoritative = await invoke('get_view_mode');
   if (authoritative === 'native' || authoritative === 'web') writeViewMode(authoritative);
-} catch (e) { /* 非 Tauri 环境用本地 localStorage 的缺省值 */ }
+} catch {
+  /* 非 Tauri 环境用本地 localStorage 的缺省值 */
+}
 // 三件事的优先级：壳给的跳转参数 > 上次退出时停的那一屏 > 会话页。
 const savedView = (() => { try { return localStorage.getItem(VIEW_KEY); } catch (e) { return null; } })();
 const startView = bootView === 'settings' || bootView === 'add' ? 'settings'
   : bootView === 'chat' ? 'chat'
   : savedView === 'settings' ? 'settings' : 'session';
+// 先补记旧版本留下的 lastSession，再判断「这台设备看过什么」——
+// 原生聊天页要靠它兜底，必须早于下面的 chat 启动判定，否则刚补记的条目来不及被看到。
+seedViewers();
 // 顶栏模式按钮：缺省 web，保持既有网页版行为；记住用户选择。
 updateModeBtn();
-// ?pocket_view=chat 是壳切原生时给的落地参数：直接开原生聊天页，接本机最近看的那条。
+// ?pocket_view=chat 是壳切原生时给的落地参数。壳已从远程页 eval 出当前会话，
+// 经 pocket_server / pocket_session 带过来；有就直接开原生聊天页，**不 connect 远程整页**。
+// 落地参数缺失时按 lastViewed → sessionsData 兜底，保证原生页不空着。
 if (startView === 'chat') {
-  const target = lastViewed();
-  if (target) void openChatView(target.serverId, target.sessionId);
-  else { showView('session'); setNote('先从工作区挑一台电脑，再点一条会话'); }
+  const bootParams0 = new URLSearchParams(location.search);
+  const landServer = bootParams0.get('pocket_server');
+  const landSession = bootParams0.get('pocket_session');
+  if (landServer && landSession) {
+    // 壳已从远程页 eval 出当前会话，落地参数最准；不等快照，直接开。
+    try { history.replaceState(null, '', location.pathname); } catch {}
+    void openChatView(landServer, landSession);
+  } else {
+    // 没带落地参数（eval 拿 sid 失败的旧壳 / 冷启动）：等会话快照到位再兜底，
+    // 否则 fallbackSession() 扫的会是初始空数组，原生页必然空态。
+    await sessionsSnapshot;
+    const target = fallbackSession();
+    if (target) void openChatView(target.serverId, target.sessionId);
+    else { showView('session'); setNote('先从工作区挑一台电脑，再点一条会话'); }
+  }
 } else {
   showView(startView);
 }
@@ -1541,7 +1585,9 @@ if (bootView === 'update') {
 const bootParams = new URLSearchParams(location.search);
 const bootServer = bootParams.get('pocket_server');
 const bootSession = bootParams.get('pocket_session');
-if (bootServer) {
+// 原生聊天页落地（?pocket_view=chat 且 readViewMode 为 native）已在上面直接 openChatView，
+// 绝不能再走下面的 connect 远程整页——那正是「切原生却看到浏览器网页版」的病根。
+if (bootServer && !(startView === 'chat' && readViewMode() === 'native')) {
   // 参数用过就从地址栏抹掉：刷新页面不该再跳一次。
   try { history.replaceState(null, '', location.pathname); } catch {}
   // 从远程页切过来时先盖住旧画面，别让用户先看到上一台的最后画面或本地会话列表。
@@ -1572,8 +1618,7 @@ if (bootServer) {
   })();
 }
 
-// 先补记旧版本留下的 lastSession，再判断「这台设备看过什么」
-seedViewers();
+// seedViewers 已提前到 chat 启动判定之前；这里只用补记后的结果更新「继续上次」按钮。
 const viewed = lastViewed();
 const resumeBtn = $('#sessionResume');
 if (resumeBtn) resumeBtn.hidden = !viewed;

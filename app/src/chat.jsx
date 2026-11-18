@@ -7,6 +7,7 @@ import { createRoot } from 'react-dom/client';
 import { CopilotKit, CopilotChat, useInterrupt, HttpAgent } from '@copilotkit/react-core/v2';
 import '@copilotkit/react-core/v2/styles.css';
 import { createIpcFetch } from './ipc-fetch.js';
+import { parseMessagesSnapshot } from './history.js';
 import {
   AGENT_ID,
   aguiAgentUrl,
@@ -43,9 +44,10 @@ function ChatInner() {
   // useInterrupt 必须在 CopilotKit provider 内调用。renderInChat 默认 true，
   // 元素会被发布进 CopilotChat 的消息流，不用手动放置。
   useInterrupt({
+    agentId: AGENT_ID,
     render: (props) => <InterruptCard {...props} />,
   });
-  return <CopilotChat className="chat-panel" />;
+  return <CopilotChat agentId={AGENT_ID} className="chat-panel" />;
 }
 
 /**
@@ -68,11 +70,33 @@ export function mountChat(mountEl, { serverId, sessionId }) {
     fetch: ipcFetch,
   });
 
+  // 历史回放：挂载时先发一次 historyOnly 请求，把 DSH 已提交的消息灌进 agent。
+  // 服务端回 MESSAGES_SNAPSHOT（不发消息、不占写锁），前端解析后用 setMessages 注入。
+  // 失败/空历史静默忽略——不挡聊天页渲染。
+  const threadId = threadIdOf(serverId, sessionId);
+  (async () => {
+    try {
+      const res = await ipcFetch(aguiAgentUrl(), {
+        method: 'POST',
+        headers: { 'content-type': 'application/json' },
+        body: JSON.stringify({
+          threadId,
+          runId: `history-${threadId}`,
+          sessionId,
+          historyOnly: true,
+          messages: [],
+        }),
+      });
+      const messages = parseMessagesSnapshot(await res.text());
+      if (messages.length) agent.setMessages(messages);
+    } catch { /* 历史加载失败不影响发消息 */ }
+  })();
+
   const root = createRoot(mountEl);
   root.render(
     <CopilotKit
       agentId={AGENT_ID}
-      threadId={threadIdOf(serverId, sessionId)}
+      threadId={threadId}
       selfManagedAgents={{ [AGENT_ID]: agent }}
     >
       <ChatInner />

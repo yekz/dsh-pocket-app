@@ -1,6 +1,6 @@
 // AG-UI run 执行器：把一次 AG-UI run 桥接到 DSH 的真实宿主服务。
-// 用假 ctx 验证：发消息走 agents.resume + followup 对象参数；逐字流映射回 AG-UI 事件；
-// 只认本会话的 agent；无关会话的帧不能串进别人的 SSE。
+// 用假 ctx 验证：发消息走 agents.resume({resumeSessionId}) 拿 handle.agent 再 followup 对象参数；
+// 逐字流映射回 AG-UI 事件；只认本会话的 agent；无关会话的帧不能串进别人的 SSE。
 
 import test from 'node:test';
 import assert from 'node:assert/strict';
@@ -8,13 +8,34 @@ import assert from 'node:assert/strict';
 import { createAguiRunExecutor } from '../lib/agui.mjs';
 
 function fakeCtx({ sessionId = 'session-1', withResume = true } = {}) {
-  const calls = { followup: [], steer: [], listeners: {}, offCount: 0 };
-  const handle = {
+  const calls = { followup: [], steer: [], listeners: {}, offCount: 0, resumeArgs: [], disposeCount: 0 };
+  const agent = {
     followup: async (m) => calls.followup.push(m),
     steer: async (m) => calls.steer.push(m),
   };
+  // 真实 AgentHandle：agent 在 .agent 下（dsh-agent/README.zh.md:32、dsh-headless/src/index.ts:291）。
+  // dispose 释放 write 锁——真实宿主中 resume 拿到的 handle 独占会话写权限直到 dispose
+  // （dsh-agent-loop/src/index.ts:788-819），不释放则同会话后续 resume 全被拒。
+  const lock = { owned: false };
+  const handle = {
+    agent,
+    dispose: async () => { calls.disposeCount += 1; lock.owned = false; },
+  };
   const agents = {
-    resume: async (sid) => (withResume ? handle : null),
+    resume: async (opts) => {
+      calls.resumeArgs.push(opts);
+      if (!withResume) return null;
+      // 模拟真实 API：opts 必须是 {resumeSessionId} 对象。传裸字符串会崩（正是线上 bug）。
+      if (!opts || typeof opts !== 'object' || typeof opts.resumeSessionId !== 'string') {
+        throw new TypeError("Cannot read properties of undefined (reading 'length')");
+      }
+      // 模拟 write 锁独占：已有未释放的 handle 时，同会话 resume 被拒（线上 bug 复现）。
+      if (lock.owned) {
+        throw new Error(`session "${opts.resumeSessionId}" is already owned by an active write handle`);
+      }
+      lock.owned = true;
+      return handle;
+    },
     get: () => null,
   };
   const ctx = {
@@ -37,7 +58,7 @@ function fire(ctx, agentId, frame) {
 // 让 executor 的流等待循环跑起来后，再投递帧。
 function tick() { return new Promise((r) => setImmediate(r)); }
 
-test('executor 用 agents.resume + followup 对象参数发用户消息', async () => {
+test('executor 用 agents.resume({resumeSessionId}) 拿 handle.agent 再 followup 对象参数发用户消息', async () => {
   const { ctx, calls, sessionId } = fakeCtx();
   const executor = createAguiRunExecutor(ctx);
   const emitted = [];
@@ -46,7 +67,10 @@ test('executor 用 agents.resume + followup 对象参数发用户消息', async 
     (e) => emitted.push(e),
   );
   await tick();
-  assert.equal(calls.followup.length, 1, '应调用一次 followup');
+  assert.equal(calls.resumeArgs.length, 1, '应调用一次 resume');
+  assert.equal(typeof calls.resumeArgs[0], 'object', 'resume 参数必须是对象，不是裸字符串');
+  assert.equal(calls.resumeArgs[0].resumeSessionId, sessionId, 'resume 必须传 resumeSessionId');
+  assert.equal(calls.followup.length, 1, '应通过 handle.agent 调用一次 followup');
   assert.equal(calls.followup[0].content[0].text, '你好');
   assert.equal(calls.followup[0].source.kind, 'user');
 
@@ -92,4 +116,33 @@ test('executor 发不出用户消息时抛错，让 hub 走 RUN_ERROR', async ()
     executor({ threadId: sessionId, runId: 'r3', text: '你好', messages: [] }, () => {}),
     /发不出|send|resume|followup/i,
   );
+});
+
+test('每轮 run 结束都 dispose handle 释放 write 锁，同会话才能连续发第二条消息', async () => {
+  const { ctx, calls, sessionId } = fakeCtx();
+  const executor = createAguiRunExecutor(ctx);
+
+  // 第一轮：走完整流，结束后应 dispose。
+  const done1 = executor(
+    { threadId: sessionId, runId: 'lock-1', text: '第一条', messages: [] },
+    () => {},
+  );
+  await tick();
+  fire(ctx, sessionId, { type: 'start' });
+  fire(ctx, sessionId, { type: 'end' });
+  await done1;
+  assert.equal(calls.disposeCount, 1, '第一轮结束必须 dispose handle 释放 write 锁');
+
+  // 第二轮：若锁没释放，resume 会被拒 already owned——这正是线上 bug。
+  const done2 = executor(
+    { threadId: sessionId, runId: 'lock-2', text: '第二条', messages: [] },
+    () => {},
+  );
+  await tick();
+  assert.equal(calls.resumeArgs.length, 2, '第二轮应能再次 resume 同一会话（锁已释放）');
+  assert.equal(calls.followup.length, 2, '第二条消息应成功进入 agent');
+  fire(ctx, sessionId, { type: 'start' });
+  fire(ctx, sessionId, { type: 'end' });
+  await done2;
+  assert.equal(calls.disposeCount, 2, '第二轮结束也要 dispose');
 });

@@ -59,6 +59,25 @@ class NativeShell(
   private var notifyOpen = false
   private var webView: WebView? = null
 
+  /**
+   * 切走前那张远程网页的地址。网页模式下 WebView 停在远程 DSH 页，本地页不可见；
+   * 切回网页要**直接**回到这张页，不能先落本地 session 屏再 resumeLast 二次跳。
+   * 存 SharedPreferences，冷启动后仍在原生模式时也能回去。
+   */
+  private var cachedWebUrl: String = ""
+    get() {
+      if (field.isEmpty()) {
+        field = activity.getSharedPreferences("dsh_pocket", Context.MODE_PRIVATE)
+          .getString("pocket.webUrl", "") ?: ""
+      }
+      return field
+    }
+    set(value) {
+      field = value
+      activity.getSharedPreferences("dsh_pocket", Context.MODE_PRIVATE)
+        .edit().putString("pocket.webUrl", value).apply()
+    }
+
   private var drawerOpen = false
   private var settingsOpen = false
   /** 桥上下文还没就绪时的重试次数，就绪后归零。 */
@@ -1012,6 +1031,36 @@ class NativeShell(
     }
   }
 
+  /**
+   * 带返回值的 eval：切原生前从远程页读当前 URL 与会话 id。
+   * evaluateJavascript 的回调在主线程，用 withResolvers 风格的 CompletableFuture
+   * 接住；页面换页抛错时回 null，让调用方走兜底，不能卡住切换。
+   */
+  private fun evalWithResult(script: String, onResult: (String?) -> Unit) {
+    val view = webView
+    if (view == null) { onResult(null); return }
+    // evaluateJavascript 的回调在远程页跳转/重载时会永久丢失（实测切原生卡死在这一步，
+    // settings 都没写）。用 once 保证只回一次，并挂一个主线程超时兜底：
+    // 拿不到就回 null，让调用方走 lastViewed / sessionsData 兜底，绝不卡住切换。
+    var done = false
+    val once: (String?) -> Unit = { value ->
+      if (!done) { done = true; onResult(value) }
+    }
+    android.os.Handler(android.os.Looper.getMainLooper()).postDelayed({
+      if (!done) {
+        done = true
+        onResult(null)
+      }
+    }, 1500L)
+    view.post {
+      try {
+        view.evaluateJavascript(script) { value -> once(value) }
+      } catch (e: Throwable) {
+        once(null)
+      }
+    }
+  }
+
   /** 交系统打开链接（更新包直链）。 */
   fun openExternal(url: String) {
     if (url.isEmpty()) return
@@ -1154,19 +1203,65 @@ class NativeShell(
    */
   fun toggleViewMode() {
     val next = if (bootstrap.viewMode == "native") "web" else "native"
-    val body = JSONObject().put("mode", next).toString()
+    // 当前就在远程页（要切原生）：先把 URL 与当前会话读出来缓存。
+    // pocketCurrentSession 是注入脚本里的现成函数（屏幕标记 → localStorage → URL），
+    // 读不到就给空串，让 Rust/本地页走 lastViewed / sessionsData 兜底。
+    if (next == "native") {
+      evalWithResult(
+        "(function(){var u=location.href;var s=(typeof pocketCurrentSession==='function')?pocketCurrentSession():'';" +
+          "return JSON.stringify({url:u,sid:s||''})})()"
+      ) { value ->
+        val info = try {
+          val raw = JSONObject(value?.trim('"')?.replace("\\\"", "\"") ?: "{}")
+          raw
+        } catch (e: Throwable) { JSONObject() }
+        val url = info.optString("url", "")
+        if (url.startsWith("http")) cachedWebUrl = url
+        writeViewMode(next, info.optString("sid", ""))
+      }
+      return
+    }
+    // 切回网页：直接回切走前缓存的远程 URL，不再经本地 session 屏 resumeLast 二次跳。
+    val back = cachedWebUrl
+    if (back.isEmpty()) {
+      // 没有缓存（例如冷启动就在原生）：写模式后落到本地 session 屏，让本地页自己续。
+      writeViewMode(next, "")
+    } else {
+      writeViewMode(next, "", back)
+    }
+  }
+
+  /**
+   * 写视图模式并导航。serverId/sessionId 只在切原生时有值，交给 Rust 拼落地链接；
+   * targetOverride 只在切网页时有值，直接用缓存的远程 URL。
+   */
+  private fun writeViewMode(mode: String, sid: String, targetOverride: String = "") {
+    val body = JSONObject().put("mode", mode).put("serverId", currentServerId).put("sessionId", sid).toString()
     NativeShellBridge.submit("shell.viewMode", body).whenComplete { raw, err ->
       val text = raw ?: ""
       if (err != null || errorOf(text) != null) {
         activity.runOnUiThread { flash("切换模式失败") }
         return@whenComplete
       }
-      val root = try { JSONObject(text) } catch (e: Throwable) { null } ?: return@whenComplete
-      val url = root.optString("url", "")
+      val root = try { JSONObject(text) } catch (e: Throwable) { null } ?: run {
+        return@whenComplete
+      }
+      val url = if (targetOverride.isNotEmpty()) targetOverride else root.optString("url", "")
       if (url.isEmpty()) return@whenComplete
       activity.runOnUiThread {
-        // 与远程页设置按钮同一条 location.href 路径，跨文档导航才真正换页。
-        evalScript("location.href=" + JSONObject.quote(url))
+        // 远程 DSH 页是 SPA，注册了 beforeunload / 路由守卫，eval 里的
+        // location.href= 会被它吞掉（实测模式切了但页面没走）。壳直接持有
+        // WebView，用 loadUrl 是真导航，不受远程页 JS 环境影响。
+        val view = webView
+        if (view != null) {
+          try {
+            view.loadUrl(url)
+          } catch (e: Throwable) {
+            evalScript("location.href=" + JSONObject.quote(url))
+          }
+        } else {
+          evalScript("location.href=" + JSONObject.quote(url))
+        }
         refreshBootstrap(force = true)
       }
     }

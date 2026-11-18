@@ -65,5 +65,5 @@ test('threadId 由机器与会话拼接，稳定且能区分不同会话', () =>
 });
 
 test('Agent id 固定，供 selfManagedAgents 按名注入', () => {
-  assert.equal(AGENT_ID, 'dsh');
+  assert.equal(AGENT_ID, 'default');
 });

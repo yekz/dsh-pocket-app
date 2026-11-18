@@ -10,7 +10,11 @@ export const VIEW_MODE_KEY = 'pocket.viewMode';
 export const AGUI_RUN_PATH = '/__dsh-pocket/agui/run';
 
 /** selfManagedAgents 里注入的 agent id（CopilotKit 用 agentId 找它）。 */
-export const AGENT_ID = 'dsh';
+// CopilotKit v2 内部若干组件（如 interrupt 状态桥）会在 chat 配置作用域外
+// 调用无参 useAgent()，回落到 DEFAULT_AGENT_ID='default'。把注册 key 直接用
+// 'default'，让显式绑定和内部回落命中同一个 agent，避免
+// "useAgent: Agent 'default' not found (Known agents: [dsh])"。
+export const AGENT_ID = 'default';
 
 function defaultStorage() {
   try {

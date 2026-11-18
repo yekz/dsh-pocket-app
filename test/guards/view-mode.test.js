@@ -84,3 +84,72 @@ test('本地页启动时从 Rust 同步视图模式，并认 pocket_view=chat', 
     '启动要认 pocket_view=chat 并开原生聊天页',
   );
 });
+
+// ── MuMu 黑屏修复：切原生带会话定位、切网页直接回远程、兜底链 ──────────────
+
+test('切原生落地链接带 pocket_server/pocket_session 定位', () => {
+  const bridge = read('app/src-tauri/src/native_bridge.rs');
+  const rust = read('app/src-tauri/src/lib.rs');
+  assert.match(bridge, /field\(params,\s*"serverId"\)/, 'shell.viewMode 要收 serverId');
+  assert.match(bridge, /field\(params,\s*"sessionId"\)/, 'shell.viewMode 要收 sessionId');
+  assert.match(bridge, /app_chat_link/, '切原生落地链接走 app_chat_link，SSOT 留在 Rust');
+  assert.match(rust, /fn app_chat_link/, 'app_chat_link 是拼聊天落地链接的唯一处');
+  assert.match(rust, /pocket_server/, '落地链接要带机器定位，本地页才不开空态');
+  assert.match(rust, /pocket_session/, '落地链接要带会话定位，本地页才不开空态');
+});
+
+test('Kotlin 切原生前 eval 远程页拿 URL 与当前会话并缓存，切网页直接回缓存 URL', () => {
+  const shell = read('app/src-tauri/android/native/NativeShell.kt');
+  assert.match(shell, /cachedWebUrl/, '要缓存切走前的远程网页 URL');
+  assert.match(shell, /pocketCurrentSession/, 'eval 脚本要读远程页当前会话 id');
+  assert.match(
+    shell,
+    /evalWithResult/,
+    '要有带返回值的 eval 拿远程页读数',
+  );
+  // 切网页分支直接用缓存 URL 导航，不再经本地 session 屏 resumeLast 二次跳。
+  const toggle = shell.slice(shell.indexOf('fun toggleViewMode'));
+  assert.match(toggle, /cachedWebUrl/, '切网页分支要用缓存的远程 URL');
+});
+
+test('本地页原生启动：seedViewers 先补记、带 server/session 直接开聊天页、有兜底链', () => {
+  const main = read('app/src/main.js');
+  // seedViewers 必须在 chat 判定之前，否则刚补记的 lastSession 来不及被 lastViewed 看到。
+  const seedAt = main.indexOf('seedViewers()');
+  const chatAt = main.indexOf("startView === 'chat'");
+  assert.ok(seedAt >= 0 && chatAt >= 0 && seedAt < chatAt, 'seedViewers 要早于 chat 启动判定');
+  // 原生启动读落地参数 server/session，直接 openChatView，不走 connect 远程整页。
+  assert.match(main, /\bget\(['"]pocket_server['"]\)/, 'chat 启动要读 pocket_server');
+  assert.match(main, /\bget\(['"]pocket_session['"]\)/, 'chat 启动要读 pocket_session');
+  assert.match(main, /function fallbackSession|const fallbackSession/, '要有一条 sessionsData 兜底链');
+  assert.match(main, /sessionsData\.servers/, '兜底要扫会话快照里的机器');
+  // 带 server/session 落地的原生路径不能触发 connect 远程整页：
+  // bootParams 分支要用 startView/readViewMode 把原生 chat 排除掉。
+  const gate = main.slice(main.indexOf('const bootServer'));
+  const gated = gate.slice(0, gate.indexOf('{', gate.indexOf('if (bootServer')));
+  assert.match(
+    gated,
+    /startView\s*===\s*['"]chat['"]|readViewMode\(\)\s*===\s*['"]native['"]/,
+    '原生 chat 落地不能再走 connect 远程整页那条 bootParams 分支',
+  );
+});
+
+test('原生 chat 判定前先拉取会话快照写进 sessionsData，兜底链才有数据可扫', () => {
+  const main = read('app/src/main.js');
+  // 网页模式下 WebView 停在远程页，用户点会话不会开本地抽屉；只有启动区主动拉一次
+  // sessions_refresh 并写进 sessionsData，fallbackSession() 扫快照时才不会扑空。
+  // 断言限定在 chat 判定之前的那段启动代码里，避免把抽屉里的那次拉取算进来。
+  const chatAt = main.indexOf("startView === 'chat'");
+  const boot = main.slice(0, chatAt);
+  assert.match(
+    boot,
+    /invoke\(\s*['"]sessions_refresh['"]\s*\)[\s\S]{0,240}sessionsData\s*=/,
+    'chat 判定之前要拉 sessions_refresh 并把结果写进 sessionsData，否则原生页必然空态',
+  );
+  // 没带落地参数时，兜底前必须等快照到位——用 await invoke 直接拿，或存成 promise 再 await 都算。
+  assert.match(
+    main,
+    /await\s+(?:invoke\(\s*['"]sessions_refresh['"]\s*\)|sessionsSnapshot)/,
+    '兜底分支要等会话快照到位再扫，否则 fallbackSession 扫的仍是初始空数组',
+  );
+});

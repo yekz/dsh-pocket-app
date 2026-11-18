@@ -5144,6 +5144,31 @@ pub(crate) fn app_link(_origin: &str, view: &str) -> String {
     }
 }
 
+/// 切原生时聊天页的落地链接：带上机器与会话定位。
+/// 网页模式下 WebView 停在远程 DSH 页，本地页根本没机会记「最近看过哪条」；
+/// 壳从远程页 eval 出当前会话后经 shell.viewMode 传进来，本地页据此直接开聊天页。
+/// 拼 URL 的活仍只在这一处（SSOT），bridge 与 Kotlin 都不自己拼。
+pub(crate) fn app_chat_link(server_id: &str, session_id: &str) -> String {
+    let base = app_link("", "chat");
+    // serverId 是必须的（本地页要据此找机器）；sessionId 可以空——壳从远程页 eval
+    // 拿不到当前会话时（evaluateJavascript 回调丢失/欢迎页无标记），让本地页按
+    // lastViewed / sessionsData 兜底，而不是把 serverId 一起丢掉落回裸 chat 空态。
+    if server_id.is_empty() {
+        return base;
+    }
+    let mut link = format!(
+        "{}{}pocket_server={}",
+        base,
+        if base.contains('?') { "&" } else { "?" },
+        urlencode(server_id),
+    );
+    if !session_id.is_empty() {
+        link.push_str("&pocket_session=");
+        link.push_str(&urlencode(session_id));
+    }
+    link
+}
+
 /// App 本地页在手机 WebView 里的地址（Tauri Android 固定用这个 host 供资源）。
 const APP_PAGE: &str = "http://tauri.localhost/";
 

@@ -204,3 +204,48 @@ test('startRun 抛错：SSE 收到 RUN_ERROR，不等于成功结束', async () 
     await new Promise((r) => up.close(r));
   }
 });
+
+test('AG-UI run 端点 historyOnly：回放 committed 历史为 MESSAGES_SNAPSHOT，不发消息不占写锁', async () => {
+  const history = [
+    { id: 'h1', role: 'user', content: '历史问题' },
+    { id: 'h2', role: 'assistant', content: '历史回答' },
+  ];
+  let startRunCalls = 0;
+  let loadHistoryCalls = 0;
+  const hub = createAguiHub({
+    loadHistory: async (input) => {
+      loadHistoryCalls += 1;
+      assert.equal(input.sessionId, 's-history', 'loadHistory 要拿到 DSH 会话 id');
+      return history;
+    },
+    startRun: async () => { startRunCalls += 1; throw new Error('historyOnly 不应发消息'); },
+  });
+  let upstreamHits = 0;
+  const up = createServer((req, res) => { upstreamHits += 1; res.writeHead(200); res.end('up'); });
+  await new Promise((r) => up.listen(0, '127.0.0.1', r));
+  const proxy = await createPocketProxy({
+    port: 0, host: '127.0.0.1',
+    upstream: { host: '127.0.0.1', port: up.address().port },
+    agui: hub,
+  });
+  try {
+    const res = await runSse(proxy.port, {
+      headers: { Host: 'localhost', 'content-type': 'application/json' },
+      body: json({ threadId: 't1', runId: 'r-hist', sessionId: 's-history', historyOnly: true, messages: [] }),
+    });
+    assert.equal(res.status, 200);
+    assert.match(res.headers['content-type'], /text\/event-stream/);
+    assert.match(res.body, /event: MESSAGES_SNAPSHOT/, '历史回放要用 AG-UI 标准 MESSAGES_SNAPSHOT 事件');
+    assert.match(res.body, /"role":"user"/, '快照要带历史 user 消息');
+    assert.match(res.body, /历史回答/, '快照要带历史 assistant 消息');
+    assert.match(res.body, /RUN_FINISHED/);
+    assert.doesNotMatch(res.body, /RUN_ERROR/);
+    assert.equal(startRunCalls, 0, 'historyOnly 不能调 startRun（会发消息+占写锁）');
+    assert.equal(loadHistoryCalls, 1, 'historyOnly 必须调 loadHistory');
+    assert.equal(upstreamHits, 0, 'AG-UI 是本地端点，不转发上游');
+  } finally {
+    hub.stop();
+    await proxy.close();
+    await new Promise((r) => up.close(r));
+  }
+});
