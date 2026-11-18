@@ -103,6 +103,9 @@ pub enum Method {
     /// Kotlin 侧上报一次连接的分层打点快照。参数 `{"budget":30000,"events":"a@1ms → b@2ms"}`。
     /// 只写日志，供手机侧定位 connect-overall 卡在哪一层。
     TailcatTrace,
+    /// Kotlin 侧上报本机中继的端口。参数 `{"port":41234}`，0 表示中继没起来。
+    /// Rust 据此把页面地址换成回环口：页面停在这个口上，换网就不用重载。
+    LineRelayPort,
 }
 
 pub fn route(method: &str) -> Option<Method> {
@@ -124,6 +127,7 @@ pub fn route(method: &str) -> Option<Method> {
         "shell.viewMode" => Some(Method::ViewMode),
         "shell.tailcatIdentity" => Some(Method::TailcatIdentity),
         "shell.tailcatTrace" => Some(Method::TailcatTrace),
+        "shell.lineRelayPort" => Some(Method::LineRelayPort),
         "shell.log" => Some(Method::Log),
         _ => None,
     }
@@ -152,6 +156,7 @@ pub fn bootstrap_payload(
 pub fn status_payload(
     servers: &[crate::Server],
     statuses: &HashMap<String, crate::LineStatus>,
+    active: Option<&(String, String)>,
 ) -> Value {
     let mut list: Vec<Value> = Vec::with_capacity(servers.len());
     for server in servers {
@@ -186,7 +191,84 @@ pub fn status_payload(
             "beat": status.map(|s| s.beat.clone()).unwrap_or_default(),
         }));
     }
-    json!({ "servers": list })
+    // 本机中继的转发目标：手机端页面永远停在回环口，换线只换这一块。
+    // 没有中继（桌面端、中继起不来）时是 null，Kotlin 侧据此不做任何事。
+    json!({
+        "servers": list,
+        "lineRelay": relay_target(servers, statuses, active),
+    })
+}
+
+/// 中继要转发到哪条线路的哪个上游。
+///
+/// 三条线在这里收口：内网直连、中转 TLS、Tailcat 走隧道。手机端只认这一份，
+/// 换线就是换这一份——页面地址不变，所以不需要重载。
+///
+/// 密码跟着一起给：换线后旧 cookie 已作废，中继要在每个请求上补当前线路的 token。
+/// 这份载荷只在 JNI 里走（原生壳自己用），不进网页。
+pub fn relay_target(
+    servers: &[crate::Server],
+    statuses: &HashMap<String, crate::LineStatus>,
+    active: Option<&(String, String)>,
+) -> Value {
+    let Some((id, channel)) = active else {
+        return Value::Null;
+    };
+    let Some(server) = servers.iter().find(|s| &s.id == id) else {
+        return Value::Null;
+    };
+    let Some(line) = crate::line::LineId::parse(channel) else {
+        return Value::Null;
+    };
+    // Tailcat 的上游在探测状态里（隧道映射到本机的那个端口），内网与中转在地址簿里。
+    let base = match line {
+        crate::line::LineId::Lan => server.lan_url.trim().to_string(),
+        crate::line::LineId::Relay => server.wan_url.trim().to_string(),
+        crate::line::LineId::Tailcat => statuses
+            .get(id)
+            .map(|s| s.tailcat_base.trim().to_string())
+            .unwrap_or_default(),
+    };
+    if base.is_empty() {
+        return Value::Null;
+    }
+    let (host, port, tls, host_header) = match split_upstream(&base) {
+        Some(v) => v,
+        None => return Value::Null,
+    };
+    let token = match line {
+        crate::line::LineId::Lan => server.lan_pin.trim().to_string(),
+        _ => server.wan_pin.trim().to_string(),
+    };
+    json!({
+        "line": line.as_str(),
+        // tailcat 的 TCP 连接要经隧道拨，不是对 host:port 直连。
+        "mode": if matches!(line, crate::line::LineId::Tailcat) { "tailcat" } else { "direct" },
+        "host": host,
+        "port": port,
+        "tls": tls,
+        "hostHeader": host_header,
+        "token": token,
+        "localPort": crate::relay_port(),
+    })
+}
+
+/// 把线路地址拆成「连哪、Host 写什么」。
+///
+/// Host 必须写上游自己的名字：手机→上游这一段由中继发起，透传 127.0.0.1
+/// 会被电脑侧当成回环来源而免登录，那正是待办里那条 P0。
+fn split_upstream(base: &str) -> Option<(String, u16, bool, String)> {
+    let url = tauri::Url::parse(base).ok()?;
+    let host = url.host_str()?.to_string();
+    let tls = url.scheme() == "https";
+    let port = url.port_or_known_default()?;
+    let default_port = if tls { 443 } else { 80 };
+    let host_header = if port == default_port {
+        host.clone()
+    } else {
+        format!("{host}:{port}")
+    };
+    Some((host, port, tls, host_header))
 }
 
 /// 内存里的地址簿条数。只给诊断用，不参与判断。
@@ -299,11 +381,11 @@ fn dispatch_inner(method: &str, params: &str) -> String {
             // 两台加起来界面就停在「探测中」。真要新的就让后台去探，探完会推事件。
             let mem = mem_server_count(ctx);
             let servers = live_servers(ctx);
-            let statuses = {
+            let (statuses, active) = {
                 let st = ctx.shared.lock().unwrap_or_else(|e| e.into_inner());
-                st.status.clone()
+                (st.status.clone(), st.active.clone())
             };
-            let mut payload = status_payload(&servers, &statuses);
+            let mut payload = status_payload(&servers, &statuses, active.as_ref());
             // 真机排查用：内存里的地址簿和盘上的可能不一致，带上两个数字就不用再猜。
             if let Some(obj) = payload.as_object_mut() {
                 obj.insert("mem".to_string(), json!(mem));
@@ -315,6 +397,13 @@ fn dispatch_inner(method: &str, params: &str) -> String {
                 move || crate::probe_every_server(&app, &shared)
             });
             payload.to_string()
+        }
+        Method::LineRelayPort => {
+            let port = field(params, "port").parse::<u16>().unwrap_or(0);
+            crate::set_relay_port(port);
+            // 端口一到就推一次状态：手机端要拿它拼页面地址，等下一轮探测太慢。
+            push_status(&ctx.shared);
+            json!({ "port": crate::relay_port() }).to_string()
         }
         Method::Log => json!({ "text": crate::native_log::dump() }).to_string(),
         Method::Sessions => {
@@ -603,11 +692,11 @@ fn field(params: &str, key: &str) -> String {
 
 /// 推一次线路状态给原生顶栏。形状与 `shell.status` 完全一致，原生侧同一个解析器。
 pub fn push_status(shared: &Shared) {
-    let (servers, statuses) = {
+    let (servers, statuses, active) = {
         let st = shared.lock().unwrap_or_else(|e| e.into_inner());
-        (st.servers.clone(), st.status.clone())
+        (st.servers.clone(), st.status.clone(), st.active.clone())
     };
-    push_event("status", &status_payload(&servers, &statuses));
+    push_event("status", &status_payload(&servers, &statuses, active.as_ref()));
 }
 
 /// 把事件推回 Kotlin（`NativeShellSink.onEvent`）。
@@ -878,7 +967,7 @@ mod tests {
                 ..Default::default()
             },
         );
-        let payload = status_payload(&servers, &statuses);
+        let payload = status_payload(&servers, &statuses, None);
         let list = payload
             .get("servers")
             .and_then(|v| v.as_array())
@@ -911,7 +1000,7 @@ mod tests {
                 ..Default::default()
             },
         );
-        let list = status_payload(&servers, &statuses)["servers"].clone();
+        let list = status_payload(&servers, &statuses, None)["servers"].clone();
         // 少这三样，原生壳心跳条画不出来、面板把「通着」写成「不可用」。
         assert_eq!(list[0]["reachable"], json!(true));
         assert_eq!(list[0]["ms"], json!(7));
@@ -939,7 +1028,7 @@ mod tests {
                 ..Default::default()
             },
         );
-        let list = status_payload(&servers, &statuses)["servers"].clone();
+        let list = status_payload(&servers, &statuses, None)["servers"].clone();
         assert_eq!(list[0]["wanConnMs"], json!(62));
         assert_eq!(list[0]["lanConnMs"], json!(null), "回环不量，就该是 null");
     }
@@ -953,7 +1042,7 @@ mod tests {
             "a".to_string(),
             LineStatus { channel: "offline".to_string(), ..Default::default() },
         );
-        let list = status_payload(&servers, &statuses)["servers"].clone();
+        let list = status_payload(&servers, &statuses, None)["servers"].clone();
         assert_eq!(list[0]["wanConnMs"], json!(null));
         assert_eq!(list[0]["lanConnMs"], json!(null));
     }

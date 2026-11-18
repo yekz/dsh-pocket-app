@@ -1,0 +1,60 @@
+// 手机端统一本地回环口：页面永远停在 http://127.0.0.1:<port>，换线只换转发目标。
+//
+// 为什么值得一条守卫：这条链路的每一段单独看都「能跑」，缺一段就会退回旧行为，
+// 而旧行为的表现是「换网时整页重载」——不是报错，只是用户体验变差，测试不盯就没人发现。
+// 五段缺一不可：Kotlin 起中继、Rust 把目标推给它、Rust 导航时用回环地址、
+// 中继自己补 Host 与 token、中继保住 keep-alive。
+
+import { test } from 'node:test';
+import assert from 'node:assert/strict';
+import { readFileSync } from 'node:fs';
+
+const read = (p) => readFileSync(new URL(`../../${p}`, import.meta.url), 'utf8');
+const relay = () => read('app/src-tauri/android/native/LineRelay.kt');
+const shell = () => read('app/src-tauri/android/native/NativeShell.kt');
+const rust = () => read('app/src-tauri/src/lib.rs');
+
+test('Kotlin 只监听 127.0.0.1 起一个本机端口，不对外', () => {
+  const src = relay();
+  assert.match(src, /ServerSocket\(0,\s*\d+,\s*InetAddress\.getByName\("127\.0\.0\.1"\)\)/, '必须绑回环地址：绑 0.0.0.0 等于把免登录入口开给同网段');
+  assert.match(src, /fun port\(\)/, 'Rust 要拿这个端口拼页面地址');
+  assert.match(src, /fun setTarget\(/, '换线只换目标，靠这一个入口');
+});
+
+test('原生壳启动就起中继并上报端口，不等抽屉打开', () => {
+  const src = shell();
+  assert.match(src, /LineRelay\.start\(\)/, '中继要在构造时起来：等用户点开抽屉才起，第一次开页就没有回环口');
+  assert.match(src, /"shell\.lineRelayPort"/, '端口必须报给 Rust，否则 Rust 拼不出回环地址');
+});
+
+test('原生壳每次状态到齐都应用转发目标', () => {
+  const src = shell();
+  assert.match(src, /LineRelay\.setTarget\(/, '状态里的 lineRelay 是目标的唯一来源，漏应用就永远停在旧线路');
+  assert.match(src, /"lineRelay"/, '从 shell.status 里读目标');
+});
+
+test('中继自己补 Host 与 token，不把回环地址传给上游', () => {
+  const src = relay();
+  assert.match(src, /"Host"|Host:/i, '必须重写 Host：上游按 Host 判公网/内网，透传 127.0.0.1 会被当成回环免登录');
+  assert.match(src, /token=/, '每请求补 token：换线后旧 cookie 已作废');
+});
+
+test('中继保住 keep-alive：按 Content-Length 与 chunked 分帧，101 之后转字节管道', () => {
+  const src = relay();
+  assert.match(src, /content-length/i, '按长度分帧才能一个连接跑多个请求');
+  assert.match(src, /chunked/i, 'SSE 与分块响应都是 chunked');
+  assert.match(src, /101/, 'WebSocket 升级后必须停止解析、转原始字节');
+});
+
+test('换线不导航页面：回环模式下只更新 active，交给中继换目标', () => {
+  const src = rust();
+  assert.match(src, /fn relay_entry/, '页面地址要能换成回环口');
+  assert.match(src, /fn relay_port\(\)/, '回环口由 Kotlin 上报，Rust 只读');
+  assert.match(src, /fn page_on_relay/, '已停在回环口就不该再导航一次');
+});
+
+test('状态里带三条线路的转发目标（内网 / 中转 / Tailcat）', () => {
+  const src = read('app/src-tauri/src/native_bridge.rs');
+  assert.match(src, /"lineRelay"/, '原生壳靠这个字段换目标');
+  assert.match(src, /fn relay_target/, '目标由 Rust 算：三条线的地址与密码都在它手里');
+});

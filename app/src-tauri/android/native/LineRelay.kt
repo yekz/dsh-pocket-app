@@ -1,0 +1,581 @@
+package com.yekz.dshpocket.native
+
+import io.tailcat.TailcatConnection
+import org.json.JSONObject
+import java.io.BufferedInputStream
+import java.io.InputStream
+import java.io.OutputStream
+import java.net.InetAddress
+import java.net.InetSocketAddress
+import java.net.ServerSocket
+import java.net.Socket
+import java.util.concurrent.ConcurrentHashMap
+import java.util.concurrent.Executors
+import java.util.concurrent.atomic.AtomicBoolean
+import javax.net.ssl.SSLSocket
+import javax.net.ssl.SSLSocketFactory
+
+/**
+ * 本机回环中继：页面永远停在 `http://127.0.0.1:<port>`，换线只换转发目标。
+ *
+ * 为什么要有它：三条线路（内网 / 中转 / Tailcat）的地址互不相同，换网时
+ * 页面地址一变就得整页重载，草稿、滚动位置、正在跑的会话全丢。让页面停在
+ * 一个固定地址上，换线只是换这里转发到哪里，页面里的 SSE / WebSocket 自己
+ * 重连，用户看到的就是「网络切了一下，内容还在」。
+ *
+ * 三个必须自己做的决定：
+ *
+ * 1. **只监听 127.0.0.1**：这个口不做鉴权（鉴权在上游的电脑侧），绑 0.0.0.0
+ *    等于把免登录入口开给同网段。
+ * 2. **Host 必须写上游自己的名字**：电脑侧按 Host 判断「是不是公网来源」，
+ *    透传 127.0.0.1 会被当成回环来源而免登录。
+ * 3. **每个请求补当前线路的 token**：换线后旧 cookie 已经作废，不补就是一片 401。
+ */
+object LineRelay {
+
+  /** 连上游的超时。真机上内网直连与中转都在几十毫秒内，10 秒只用来兜住死网。 */
+  private const val CONNECT_TIMEOUT_MS = 10_000
+
+  /** 请求头/响应头的上限。正常头几百字节，超过这个数只能是坏了。 */
+  private const val HEAD_MAX = 32 * 1024
+
+  private const val BUF = 16 * 1024
+
+  private data class Target(
+    /** 线路名：lan / relay / tailcat，只用于显示与排障。 */
+    val line: String,
+    /** `direct` 直连 host:port；`tailcat` 经隧道拨。 */
+    val mode: String,
+    val host: String,
+    val port: Int,
+    val tls: Boolean,
+    val hostHeader: String,
+    val token: String,
+  )
+
+  private val lock = Any()
+  private var server: ServerSocket? = null
+  private var localPort = 0
+  private var lastError = ""
+
+  @Volatile
+  private var target: Target? = null
+
+  private val running = AtomicBoolean(false)
+
+  /** 正在服务的页面连接：换线时全关掉，让页面按同源重连、自然走新线路。 */
+  private val live = ConcurrentHashMap.newKeySet<Socket>()
+
+  private val pool = Executors.newCachedThreadPool { r ->
+    Thread(r, "line-relay").apply { isDaemon = true }
+  }
+
+  /** 起中继并返回端口。重复调用返回同一个端口；起不来返回 0。 */
+  fun start(): Int = synchronized(lock) {
+    server?.let { return it.localPort }
+    return try {
+      val ss = ServerSocket(0, 64, InetAddress.getByName("127.0.0.1"))
+      server = ss
+      localPort = ss.localPort
+      running.set(true)
+      pool.execute { acceptLoop(ss) }
+      localPort
+    } catch (e: Throwable) {
+      lastError = e.message ?: e.javaClass.simpleName
+      0
+    }
+  }
+
+  /** 端口，0 表示中继没起来。Rust 用它拼页面地址。 */
+  fun port(): Int = localPort
+
+  /**
+   * 换转发目标。Rust 每次状态刷新都会调一次，值没变就什么都不做
+   * （否则每秒重建一次连接，比不换还糟）。
+   *
+   * 这里只落目标，不动正在跑的连接：调用点可能就是那些连接自己的线程
+   *（首个请求同步取目标时就是这样），顺手关掉会把自己杀掉。
+   * 要断就由调用方显式调 [dropConnections]。
+   */
+  fun setTarget(json: String): Boolean {
+    val next = parse(json) ?: return false
+    if (next == target) return false
+    target = next
+    return true
+  }
+
+  /**
+   * 把正在跑的页面连接全关掉，逼它们按同源重连、自然走新线路。
+   *
+   * 换线后旧连接还挂在旧线路上：不关的话用户能看到半分钟的旧数据，
+   * 甚至一条已经断了的线还在「流」。
+   */
+  fun dropConnections() {
+    for (s in live.toList()) {
+      try { s.close() } catch (_: Throwable) {}
+    }
+    live.clear()
+  }
+
+  fun status(): String {
+    val t = target
+    val obj = JSONObject()
+    obj.put("port", localPort)
+    obj.put("line", t?.line ?: "")
+    obj.put("error", lastError)
+    return obj.toString()
+  }
+
+  fun stop() {
+    running.set(false)
+    try { server?.close() } catch (_: Throwable) {}
+    server = null
+    for (s in live) {
+      try { s.close() } catch (_: Throwable) {}
+    }
+    live.clear()
+  }
+
+  /**
+   * 当前转发目标。没有就同步问一次 Rust。
+   *
+   * 页面第一个请求可能比状态推送早到（导航发生在 active 落账的同一刻），
+   * 这时不能直接回 503——那是白屏，页面不会自己重试。这里在后台线程同步取一次，
+   * 取到就继续，取不到才认输。
+   */
+  private fun currentTarget(): Target? {
+    target?.let { return it }
+    val raw = try {
+      NativeShellBridge.callSync("shell.status")
+    } catch (_: Throwable) {
+      return null
+    }
+    val relay = try {
+      Json.parseObject(raw)?.optJSONObject("lineRelay")
+    } catch (_: Throwable) {
+      null
+    } ?: return null
+    setTarget(relay.toString())
+    return target
+  }
+
+  private fun parse(json: String): Target? = try {
+    val o = JSONObject(json)
+    val host = o.optString("host", "")
+    val port = o.optInt("port", 0)
+    if (host.isEmpty() || port <= 0) {
+      null
+    } else {
+      Target(
+        line = o.optString("line", ""),
+        mode = o.optString("mode", "direct"),
+        host = host,
+        port = port,
+        tls = o.optBoolean("tls", false),
+        hostHeader = o.optString("hostHeader", host),
+        token = o.optString("token", ""),
+      )
+    }
+  } catch (_: Throwable) {
+    null
+  }
+
+  private fun acceptLoop(ss: ServerSocket) {
+    while (running.get()) {
+      val socket = try { ss.accept() } catch (_: Throwable) { break }
+      live.add(socket)
+      pool.execute { serve(socket) }
+    }
+  }
+
+  // ── 一条页面连接 ────────────────────────────────────────────────────────
+
+  private fun serve(client: Socket) {
+    var up: Upstream? = null
+    try {
+      client.tcpNoDelay = true
+      val cin = BufferedInputStream(client.getInputStream())
+      val cout = client.getOutputStream()
+      var uin: BufferedInputStream? = null
+      var uout: OutputStream? = null
+      var upTarget: Target? = null
+
+      while (running.get()) {
+        val rawHead = readHead(cin)
+        if (rawHead.isNullOrEmpty()) break
+        val req = Head(rawHead)
+        val t = currentTarget()
+        if (t == null) {
+          fallback(cout, "线路尚未就绪")
+          break
+        }
+        // 目标变了（换线）：旧上游整条扔掉，用新线路重开。
+        if (up != null && upTarget != t) {
+          up?.close()
+          up = null
+          uin = null
+          uout = null
+        }
+        if (up == null || uin == null || uout == null) {
+          val fresh = connect(t)
+          if (fresh == null) {
+            fallback(cout, "线路连不上")
+            break
+          }
+          up = fresh
+          upTarget = t
+          uin = BufferedInputStream(fresh.input)
+          uout = fresh.output
+        }
+        uout.write(rewriteRequest(req, t).toByteArray(Charsets.ISO_8859_1))
+        uout.flush()
+        if (!copyBody(cin, uout, req, response = false)) break
+
+        val rawResp = readHead(uin) ?: break
+        val resp = Head(rawResp)
+        if (resp.start.isEmpty()) break
+        cout.write(rewriteResponse(resp, t).toByteArray(Charsets.ISO_8859_1))
+        cout.flush()
+        if (resp.status == 101) {
+          // 升级成功之后是裸字节流（WebSocket），再按 HTTP 解析就会把它撕碎。
+          pipeBoth(client, cin, cout, uin, uout)
+          break
+        }
+        if (!copyBody(uin, cout, resp, response = true)) break
+        cout.flush()
+        if (!keepAlive(req, resp)) break
+      }
+    } catch (_: Throwable) {
+      // 页面断开、换线时被关、上游失败：都是常态，不记日志刷屏。
+    } finally {
+      up?.close()
+      live.remove(client)
+      try { client.close() } catch (_: Throwable) {}
+    }
+  }
+
+  private fun pipeBoth(
+    client: Socket,
+    cin: InputStream,
+    cout: OutputStream,
+    uin: InputStream,
+    uout: OutputStream,
+  ) {
+    val upTask = pool.submit {
+      try {
+        val buf = ByteArray(BUF)
+        while (true) {
+          val n = cin.read(buf)
+          if (n < 0) break
+          uout.write(buf, 0, n)
+          uout.flush()
+        }
+      } catch (_: Throwable) {
+      } finally {
+        try { client.shutdownOutput() } catch (_: Throwable) {}
+      }
+    }
+    try {
+      val buf = ByteArray(BUF)
+      while (true) {
+        val n = uin.read(buf)
+        if (n < 0) break
+        cout.write(buf, 0, n)
+        cout.flush()
+      }
+    } catch (_: Throwable) {
+    } finally {
+      upTask.cancel(true)
+    }
+  }
+
+  // ── 上游 ────────────────────────────────────────────────────────────────
+
+  /** 上游连接：直连的 socket 与隧道连接都收成这一层，后面的读写就一种写法。 */
+  private abstract class Upstream {
+    abstract val input: InputStream
+    abstract val output: OutputStream
+    abstract fun close()
+  }
+
+  private fun connect(t: Target): Upstream? = try {
+    if (t.mode == "tailcat") {
+      val conn = TailcatBridge.dialTunnel()
+      if (conn == null) {
+        lastError = "隧道未连上"
+        null
+      } else {
+        object : Upstream() {
+          override val input: InputStream = TunnelInput(conn)
+          override val output: OutputStream = TunnelOutput(conn)
+          override fun close() {
+            try { conn.close() } catch (_: Throwable) {}
+          }
+        }
+      }
+    } else {
+      val raw = Socket()
+      raw.tcpNoDelay = true
+      raw.connect(InetSocketAddress(t.host, t.port), CONNECT_TIMEOUT_MS)
+      val sock: Socket = if (t.tls) wrapTls(raw, t) else raw
+      object : Upstream() {
+        override val input: InputStream = sock.getInputStream()
+        override val output: OutputStream = sock.getOutputStream()
+        override fun close() {
+          try { sock.close() } catch (_: Throwable) {}
+        }
+      }
+    }
+  } catch (e: Throwable) {
+    lastError = e.message ?: e.javaClass.simpleName
+    null
+  }
+
+  /** TLS 终结：页面那一段只能是 http（回环口装不上受信证书），加密只到上游这一段。 */
+  private fun wrapTls(raw: Socket, t: Target): Socket {
+    val factory = SSLSocketFactory.getDefault() as SSLSocketFactory
+    val ssl = factory.createSocket(raw, t.host, t.port, true) as SSLSocket
+    // 不校验主机名就等于给中间人开门；中转用的是真证书，能校验就该校验。
+    val params = ssl.sslParameters
+    params.endpointIdentificationAlgorithm = "HTTPS"
+    ssl.sslParameters = params
+    ssl.startHandshake()
+    return ssl
+  }
+
+  private class TunnelInput(private val conn: TailcatConnection) : InputStream() {
+    override fun read(): Int {
+      val one = ByteArray(1)
+      return if (conn.read(one, 0, 1, 0) <= 0) -1 else one[0].toInt() and 0xff
+    }
+
+    override fun read(b: ByteArray, off: Int, len: Int): Int = conn.read(b, off, len, 0)
+  }
+
+  private class TunnelOutput(private val conn: TailcatConnection) : OutputStream() {
+    override fun write(b: Int) {
+      write(byteArrayOf(b.toByte()), 0, 1)
+    }
+
+    override fun write(b: ByteArray, off: Int, len: Int) {
+      conn.write(b, off, len)
+    }
+
+    override fun flush() {}
+  }
+
+  // ── HTTP 头与分帧 ───────────────────────────────────────────────────────
+
+  private class Head(raw: String) {
+    val lines: List<String> = raw.split("\r\n")
+    val start: String = lines.firstOrNull().orEmpty()
+
+    private val pairs: List<Pair<String, String>> = lines.drop(1).filter { it.isNotEmpty() }.mapNotNull { line ->
+      val i = line.indexOf(':')
+      if (i <= 0) null else line.substring(0, i).trim().lowercase() to line.substring(i + 1).trim()
+    }
+
+    fun header(name: String): String? = pairs.firstOrNull { it.first == name.lowercase() }?.second
+
+    val isChunked: Boolean
+      get() = header("transfer-encoding")?.lowercase()?.contains("chunked") == true
+
+    val contentLength: Int
+      get() = header("content-length")?.toIntOrNull() ?: -1
+
+    val status: Int
+      get() = start.split(' ').getOrNull(1)?.toIntOrNull() ?: 0
+
+    val method: String
+      get() = start.substringBefore(' ')
+
+    val path: String
+      get() = start.split(' ').getOrNull(1) ?: "/"
+  }
+
+  /** 读到空行为止（含空行）。对端提前关就返回 null。 */
+  private fun readHead(input: InputStream): String? {
+    val sb = StringBuilder()
+    var state = 0
+    while (true) {
+      val b = input.read()
+      if (b < 0) return if (sb.isEmpty()) null else sb.toString()
+      sb.append(b.toChar())
+      state = when {
+        (state == 0 || state == 2) && b == 13 -> state + 1
+        (state == 1 || state == 3) && b == 10 -> state + 1
+        else -> if (b == 13) 1 else 0
+      }
+      if (state == 4) return sb.substring(0, sb.length - 2)
+      if (sb.length > HEAD_MAX) return sb.toString()
+    }
+  }
+
+  private fun readLine(input: InputStream): String? {
+    val sb = StringBuilder()
+    var last = -1
+    while (true) {
+      val b = input.read()
+      if (b < 0) return if (sb.isEmpty()) null else sb.toString()
+      if (last == 13 && b == 10) return sb.substring(0, sb.length - 1)
+      sb.append(b.toChar())
+      last = b
+      if (sb.length > HEAD_MAX) return sb.toString()
+    }
+  }
+
+  /**
+   * 按分帧规则搬 body。
+   *
+   * 三种情况：有 `Content-Length` 就搬那么多；`Transfer-Encoding: chunked` 就按块搬；
+   * 两个都没有时，请求没有 body、响应是「连到关」——后者搬完这条连接就作废。
+   */
+  private fun copyBody(input: InputStream, out: OutputStream, head: Head, response: Boolean): Boolean {
+    if (head.isChunked) return copyChunked(input, out)
+    val len = head.contentLength
+    if (len >= 0) return copyN(input, out, len)
+    if (!response) return true
+    if (head.status == 204 || head.status == 304 || head.status / 100 == 1) return true
+    val buf = ByteArray(BUF)
+    while (true) {
+      val n = input.read(buf)
+      if (n < 0) return true
+      out.write(buf, 0, n)
+      out.flush()
+    }
+  }
+
+  private fun copyN(input: InputStream, out: OutputStream, count: Int): Boolean {
+    var left = count
+    val buf = ByteArray(BUF)
+    while (left > 0) {
+      val n = input.read(buf, 0, minOf(buf.size, left))
+      if (n < 0) return false
+      out.write(buf, 0, n)
+      out.flush()
+      left -= n
+    }
+    return true
+  }
+
+  private fun copyChunked(input: InputStream, out: OutputStream): Boolean {
+    while (true) {
+      val line = readLine(input) ?: return false
+      out.write((line + "\r\n").toByteArray(Charsets.ISO_8859_1))
+      out.flush()
+      val size = line.substringBefore(';').trim().toIntOrNull(16) ?: return false
+      if (size == 0) {
+        // 末尾可能有 trailer，读到空行为止
+        while (true) {
+          val tail = readLine(input) ?: return false
+          out.write((tail + "\r\n").toByteArray(Charsets.ISO_8859_1))
+          out.flush()
+          if (tail.isEmpty()) return true
+        }
+      }
+      if (!copyN(input, out, size)) return false
+      // 每块数据后面跟着自己的 CRLF
+      val gap = readLine(input) ?: return false
+      out.write((gap + "\r\n").toByteArray(Charsets.ISO_8859_1))
+      out.flush()
+    }
+  }
+
+  private fun keepAlive(req: Head, resp: Head): Boolean {
+    if (resp.header("connection")?.lowercase()?.contains("close") == true) return false
+    if (req.header("connection")?.lowercase()?.contains("close") == true) return false
+    // 既没长度也没分块：只能读到对端关，那就没法在这个连接上再发下一个请求。
+    if (!resp.isChunked && resp.contentLength < 0 && resp.status != 204 && resp.status != 304 && resp.status / 100 != 1) {
+      return false
+    }
+    return true
+  }
+
+  /**
+   * 请求头改写：Host 换成上游的、连接保持、token 换成当前线路的。
+   *
+   * token 换掉是因为换线后旧 cookie 已经作废；页面里那些请求还带着旧地址上的
+   * 查询串，不换的话换线后一片 401，看起来像「换线把登录弄丢了」。
+   */
+  private fun rewriteRequest(head: Head, t: Target): String {
+    val sb = StringBuilder()
+    sb.append(head.method).append(' ').append(withToken(head.path, t.token)).append(" HTTP/1.1\r\n")
+    var sawHost = false
+    for (line in head.lines.drop(1)) {
+      if (line.isEmpty()) continue
+      val name = line.substringBefore(':').trim().lowercase()
+      when (name) {
+        "host" -> {
+          sb.append("Host: ").append(t.hostHeader).append("\r\n")
+          sawHost = true
+        }
+        // 浏览器给代理用的头，上游不认；透传有时还会让上游以为是隧道请求。
+        "proxy-connection" -> {}
+        "connection" -> sb.append("Connection: keep-alive\r\n")
+        else -> sb.append(line).append("\r\n")
+      }
+    }
+    if (!sawHost) sb.append("Host: ").append(t.hostHeader).append("\r\n")
+    sb.append("\r\n")
+    return sb.toString()
+  }
+
+  /**
+   * 响应头改写：只动绝对跳转地址。
+   *
+   * 上游把自己写成 `https://<自己>/?token=…` 时，浏览器会离开回环口——一离开，
+   * 页面就重新绑死在当前线路上，换网又得重载。改回相对路径就留在原地。
+   */
+  private fun rewriteResponse(head: Head, t: Target): String {
+    val sb = StringBuilder()
+    sb.append(head.start).append("\r\n")
+    for (line in head.lines.drop(1)) {
+      if (line.isEmpty()) continue
+      val name = line.substringBefore(':').trim().lowercase()
+      if (name == "location") {
+        sb.append("Location: ").append(relativize(line.substringAfter(':').trim(), t)).append("\r\n")
+      } else {
+        sb.append(line).append("\r\n")
+      }
+    }
+    sb.append("\r\n")
+    return sb.toString()
+  }
+
+  private fun relativize(value: String, t: Target): String {
+    val marker = "://" + t.hostHeader
+    val at = value.indexOf(marker)
+    if (at < 0) return value
+    val rest = value.substring(at + marker.length)
+    return if (rest.startsWith("/")) rest else "/$rest"
+  }
+
+  private fun withToken(path: String, token: String): String {
+    if (token.isEmpty()) return path
+    val q = path.indexOf('?')
+    val base = if (q >= 0) path.substring(0, q) else path
+    val kept = if (q >= 0) {
+      path.substring(q + 1).split('&').filter { it.isNotEmpty() && !it.startsWith("token=") }
+    } else {
+      emptyList()
+    }
+    return base + "?" + (kept + "token=$token").joinToString("&")
+  }
+
+  /** 目标还没有/连不上时回一个干脆的 503，让页面显示真实原因而不是一直转圈。 */
+  private fun fallback(out: OutputStream, reason: String) {
+    val body = reason.toByteArray(Charsets.UTF_8)
+    val head = StringBuilder()
+      .append("HTTP/1.1 503 Service Unavailable\r\n")
+      .append("Content-Type: text/plain; charset=utf-8\r\n")
+      .append("Content-Length: ").append(body.size).append("\r\n")
+      .append("Connection: close\r\n\r\n")
+      .toString()
+    try {
+      out.write(head.toByteArray(Charsets.ISO_8859_1))
+      out.write(body)
+      out.flush()
+    } catch (_: Throwable) {
+    }
+  }
+}

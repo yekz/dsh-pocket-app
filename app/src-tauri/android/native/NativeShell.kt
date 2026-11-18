@@ -40,6 +40,23 @@ class NativeShell(
     // 网络变化要常驻监听：只在抽屉挂载时注册的话，用户停在会话页里拔 Wi-Fi
     // 就没人告诉 Rust，退避最长会等 320 秒，表现是「半天没反应」。
     registerNetworkWatch()
+    // 本机中继要和进程一样长寿：它在，页面就永远停在 http://127.0.0.1:<端口>，
+    // 换网只换它的转发目标，不用重载页面。等用户点开抽屉才起就晚了。
+    startLineRelay()
+  }
+
+  /**
+   * 起本机回环中继并把端口报给 Rust。
+   *
+   * 端口必须在页面加载前到 Rust 手里：Rust 拿它拼页面地址，晚到一步页面就会
+   * 先开到某条线路的真实地址上，之后再换回回环口又是一次重载。
+   */
+  private fun startLineRelay() {
+    val port = LineRelay.start()
+    if (port <= 0) return
+    val body = JSONObject().put("port", port)
+    NativeShellBridge.submit("shell.lineRelayPort", body.toString())
+      .whenComplete { raw, _ -> if (bridgeNotReady(raw)) scheduleBridgeRetry() }
   }
 
   private val host = FrameLayout(activity)
@@ -420,6 +437,9 @@ class NativeShell(
         scheduleBridgeRetry()
         return@whenComplete
       }
+      // 转发目标跟着状态一起来：换线后 Rust 把新目标写进 status，
+      // 这里一应用，新连接就走新线路，页面本身不动。
+      applyRelayTarget(raw)
       val parsed = SessionParser.parseStatus(raw)
       if (parsed.isEmpty()) return@whenComplete
       activity.runOnUiThread { applyStatuses(parsed) }
@@ -438,6 +458,22 @@ class NativeShell(
    * 三处都得跟着动：顶栏读数、抽屉里的心跳条、开着的诊断面板。分散在两处推送回调里各写一遍，
    * 加一处就漏一处——之前顶栏与抽屉的读数就是这样短暂对不上的。
    */
+  /**
+   * 把 status 里的 `lineRelay` 交给中继。
+   *
+   * 解析失败就当没有目标（中继会对新连接回 503），不抛：状态推送是高频路径，
+   * 一次坏包不该把原生壳带崩。
+   */
+  private fun applyRelayTarget(raw: String) {
+    try {
+      val obj = Json.parseObject(raw) ?: return
+      val relay = obj.optJSONObject("lineRelay") ?: return
+      // 目标真的变了才断现有连接：每次状态推送都断一次，页面会一直在重连。
+      if (LineRelay.setTarget(relay.toString())) LineRelay.dropConnections()
+    } catch (_: Throwable) {
+    }
+  }
+
   private fun applyStatuses(parsed: List<LineStatus>) {
     statuses = parsed
     renderTopBar()

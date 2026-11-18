@@ -5,6 +5,7 @@ import io.tailcat.NodePrivateKey
 import io.tailcat.StartupTrace
 import io.tailcat.TailcatAddress
 import io.tailcat.TailcatClient
+import io.tailcat.TailcatConnection
 import org.json.JSONObject
 import java.net.InetAddress
 import java.net.ServerSocket
@@ -144,6 +145,23 @@ object TailcatBridge {
   }
 
   fun status(): String = synchronized(lock) { stateJson() }
+
+  /**
+   * 给本机中继用：开一条进隧道的连接（落到电脑侧代理）。
+   *
+   * 与 [connect] 里那条回环转发不同，这里不自己起监听口——中继已经是页面唯一的入口，
+   * 它按线路决定是直连上游还是经这条隧道拨。隧道没连上就返回 null，中继回 503，
+   * 页面显示「线路连不上」，不会静默把请求发到别的地方。
+   */
+  fun dialTunnel(): TailcatConnection? {
+    val c = synchronized(lock) { client } ?: return null
+    return try {
+      c.dialTCP(TUNNEL_PORT)
+    } catch (e: Throwable) {
+      lastError = e.message ?: e.javaClass.simpleName
+      null
+    }
+  }
 
   fun close(): String = synchronized(lock) {
     closeLocked()
