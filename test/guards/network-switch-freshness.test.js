@@ -55,18 +55,33 @@ test('三条线路的入口查找与密码预检都不能只认 lan/wan', () => 
   assert.match(lib, /Some\(line::LineId::Relay\) \| Some\(line::LineId::Tailcat\)/, 'Tailcat 吃中转那套密码');
 });
 
-test('换网后不重载页面：同 origin 只让页面自己重连，只有断线才换线路', () => {
-  // 换线路 = 换 origin = 必须重新导航，草稿与滚动位置全丢。所以：
-  // ① 当前线路还通就别切（哪怕有条更优的）；② 同 origin 的恢复不导航。
+test('换网后不重载页面：同 origin 只让页面自己重连', () => {
+  // 换线路 = 换 origin = 必须重新导航，草稿与滚动位置全丢。所以同 origin 的恢复
+  // 一律交给页面自己的 SSE / WebSocket 重连，不走导航。
   assert.match(lib, /fn switch_decision\(/, '选线判定抽成纯函数才可测');
-  assert.match(
-    lib,
-    /\(Some\(cur\), Some\(best\)\) if !current_ok && best != cur => Some\(best\)/,
-    '只有当前线路不通才换',
-  );
   const recover = lib.slice(lib.indexOf('fn recover_active_view'), lib.indexOf('fn recover_active_view') + 2600);
   const sameOrigin = (recover.match(/same_origin\(&?cur, &parsed\)/g) ?? []).length;
   assert.ok(sameOrigin >= 2, '桌面端与移动端都要在同 origin 时跳过导航');
+});
+
+test('页面停在回环口时按偏好回切，不再只认「当前线路断了」', () => {
+  // 页面固定在 127.0.0.1 之后，换线只是换中继的转发目标，不导航、不丢视图。
+  // 这时还按「只有断了才换」办，Wi-Fi 回来会永远停在次优的中转线上。
+  assert.match(lib, /seamless: bool/, '要能区分「切一下不重载」与「切一下整页重载」');
+  assert.match(
+    lib,
+    /\(Some\(cur\), Some\(best\)\) if best != cur && \(!current_ok \|\| seamless\) => Some\(best\)/,
+    '断线必换；无缝时可为了偏好而换',
+  );
+  const from = lib.indexOf('let mut switch_to');
+  // 截到「真的去切」为止：这一段就是全部判定逻辑，不走字面长度猜。
+  const wd = lib.slice(from, lib.indexOf('if let Some(ch) = switch_to', from));
+  assert.match(wd, /page_on_relay\(/, '是否无缝由「页面在不在回环口」决定');
+  assert.match(wd, /switch_decision\(current, current_ok, best, seamless\)/, '判定要吃无缝标记');
+  // 冷却是为「导航一次代价很大」设的；无缝切换要能立刻回切，否则拔插 Wi-Fi 要等 90 秒。
+  assert.match(wd, /let cooling = !seamless/, '无缝切换不受冷却约束');
+  // 目标那条线没存密码时切过去只会换来 401 登录页，比留在能用的线上更糟。
+  assert.match(wd, /lan_pin\.trim\(\)\.is_empty\(\)/, '升级前要有密码，否则不切');
 });
 
 test('原生壳常驻监听网络变化，且抽屉开着时补拉状态', () => {

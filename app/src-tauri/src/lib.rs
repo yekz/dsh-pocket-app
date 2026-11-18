@@ -1273,18 +1273,24 @@ fn mobile_page_on_server(app: &AppHandle, server: &Server) -> bool {
 
 /// 该不该把 active 线路换掉。
 ///
-/// 只在**当前线路已经不通**时才换。换线等于换 origin，页面必须重新导航一次，
-/// 草稿、滚动位置、正在跑的会话视图全丢。所以「有条更优的线」不是理由——
-/// 内网恢复时正在走中转也用得好好的，切过去只会让用户看到「会话又自己重载了」。
+/// 分两种情形：
+///
+/// - **不无缝**（桌面端，或手机页面还停在旧 origin）：换线等于换 origin，页面必须
+///   重新导航，草稿、滚动位置、正在跑的会话视图全丢。这时只有当前线路**已经不通**
+///   才值得付代价，解得再好也不换。
+/// - **无缝**（手机页面停在本地回环口，见 [`page_on_relay`]）：换线只是换中继的
+///   转发目标，不导航、不丢视图。这时按偏好换——Wi-Fi 回来了就该回内网，不能因为
+///   中转也还通就一直赖在中转上。
 ///
 /// 纯函数：只吃判定结果，便于单测覆盖。
 fn switch_decision(
     current: Option<line::LineId>,
     current_ok: bool,
     best: Option<line::LineId>,
+    seamless: bool,
 ) -> Option<line::LineId> {
     match (current, best) {
-        (Some(cur), Some(best)) if !current_ok && best != cur => Some(best),
+        (Some(cur), Some(best)) if best != cur && (!current_ok || seamless) => Some(best),
         _ => None,
     }
 }
@@ -4390,13 +4396,39 @@ fn spawn_watcher(app: AppHandle, shared: Shared) {
                         (Some(cur), Some(s)) => s.ok_for(cur),
                         _ => false,
                     };
-                    let want = switch_decision(current, current_ok, best)
-                        .map(|l| l.as_str().to_string());
+                    // 页面停在本地回环口时换线只是换转发目标，不导航——
+                    // 这时才允许「为了更优的线路」而切，否则只有断线才切。
+                    let seamless = page_on_relay(&app);
+                    let mut want = switch_decision(current, current_ok, best, seamless);
+                    // 无缝升级之前先确认目标那条线有密码：地址簿里没存密码就切过去，
+                    // 换来的只是一个 401 登录页——比留在能用的中转上更糟。
+                    if seamless && current_ok {
+                        if let Some(l) = want {
+                            let has_pin = {
+                                let st = shared.lock().unwrap();
+                                st.servers
+                                    .iter()
+                                    .find(|s| &s.id == id)
+                                    .map(|s| match l {
+                                        line::LineId::Lan => !s.lan_pin.trim().is_empty(),
+                                        _ => !s.wan_pin.trim().is_empty(),
+                                    })
+                                    .unwrap_or(false)
+                            };
+                            if !has_pin {
+                                want = None;
+                            }
+                        }
+                    }
+                    let want = want.map(|l| l.as_str().to_string());
                     let mut st = shared.lock().unwrap();
-                    let cooling = st
-                        .last_switch_at
-                        .map(|t| t.elapsed() < Duration::from_secs(SWITCH_COOLDOWN_SECS))
-                        .unwrap_or(false);
+                    // 冷却只约束「要导航的切换」：那是用户看得见的重载，抖动一次代价很大。
+                    // 无缝切换不该被它拦——拔 Wi-Fi 再插回来，用户等 90 秒才回内网是真的坏。
+                    let cooling = !seamless
+                        && st
+                            .last_switch_at
+                            .map(|t| t.elapsed() < Duration::from_secs(SWITCH_COOLDOWN_SECS))
+                            .unwrap_or(false);
                     match want {
                         Some(ch) if !cooling => {
                             st.switch_streak = st.switch_streak.saturating_add(1);
@@ -8329,7 +8361,7 @@ mod tests {
     fn switch_decision_keeps_working_line() {
         // 正在走中转、内网也恢复了：内网更优先，但切过去要重载页面，纯亏。
         assert_eq!(
-            switch_decision(Some(line::LineId::Relay), true, Some(line::LineId::Lan)),
+            switch_decision(Some(line::LineId::Relay), true, Some(line::LineId::Lan), false),
             None,
             "当前线路还通时不能为了「更优」去换线"
         );
@@ -8338,21 +8370,37 @@ mod tests {
     #[test]
     fn switch_decision_moves_off_dead_line() {
         assert_eq!(
-            switch_decision(Some(line::LineId::Lan), false, Some(line::LineId::Relay)),
+            switch_decision(Some(line::LineId::Lan), false, Some(line::LineId::Relay), false),
             Some(line::LineId::Relay),
             "内网断了必须切到还能用的线"
         );
     }
 
     #[test]
+    fn switch_decision_upgrades_only_when_seamless() {
+        // 页面停在回环口：换线不导航，那么内网一回来就该回内网，不必等中转断。
+        assert_eq!(
+            switch_decision(Some(line::LineId::Relay), true, Some(line::LineId::Lan), true),
+            Some(line::LineId::Lan),
+            "无缝切换时按偏好回切"
+        );
+        // 不无缝：当前线路还通就别动，跨 origin 导航的代价用户看不见但感受得到。
+        assert_eq!(
+            switch_decision(Some(line::LineId::Relay), true, Some(line::LineId::Lan), false),
+            None,
+            "要导航就不为了更优而切"
+        );
+    }
+
+    #[test]
     fn switch_decision_ignores_same_and_unknown() {
         assert_eq!(
-            switch_decision(Some(line::LineId::Lan), false, Some(line::LineId::Lan)),
+            switch_decision(Some(line::LineId::Lan), false, Some(line::LineId::Lan), true),
             None,
             "同一条线不算切换"
         );
-        assert_eq!(switch_decision(Some(line::LineId::Lan), false, None), None, "没得选就不动");
-        assert_eq!(switch_decision(None, false, Some(line::LineId::Lan)), None, "没有当前线路时不动");
+        assert_eq!(switch_decision(Some(line::LineId::Lan), false, None, false), None, "没得选就不动");
+        assert_eq!(switch_decision(None, false, Some(line::LineId::Lan), false), None, "没有当前线路时不动");
     }
 
     #[test]
