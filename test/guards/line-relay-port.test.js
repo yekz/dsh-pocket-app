@@ -26,13 +26,18 @@ const relay = read('app/src-tauri/android/native/LineRelay.kt');
 const shell = read('app/src-tauri/android/native/NativeShell.kt');
 
 test('中继先试固定端口，端口值只能有一处', () => {
-  assert.match(relay, /private const val PREFERRED_PORT = \d{4,5}/, '要有一个写死的端口常量');
-  assert.match(relay, /ServerSocket\(PREFERRED_PORT,/, '启动时先绑这个端口');
-  // 只许在常量处出现一次端口字面量：散落的数字迟早对不上
-  const port = relay.match(/PREFERRED_PORT = (\d{4,5})/)?.[1];
-  assert.ok(port, '常量里要有端口号');
-  const literals = relay.match(new RegExp(`\\b${port}\\b`, 'g')) ?? [];
-  assert.equal(literals.length, 1, `端口 ${port} 只该出现在常量定义里`);
+  assert.match(relay, /const val RELAY_PORT_A = \d{4,5}/, 'A 槽要有写死的端口常量');
+  assert.match(relay, /const val RELAY_PORT_B = \d{4,5}/, 'B 槽要有写死的端口常量');
+  // 每台电脑绑自己的固定口，端口数字各自只出现一次：散落的数字迟早对不上。
+  for (const name of ['RELAY_PORT_A', 'RELAY_PORT_B']) {
+    const port = relay.match(new RegExp(`const val ${name} = (\\d{4,5})`))?.[1];
+    assert.ok(port, `${name} 里要有端口号`);
+    // 注释里提数字是文档，不算散落；只看代码行（去掉 // 之后的部分）。
+    const code = relay.split('\n').map((l) => l.replace(/\/\/.*$/, '')).join('\n');
+    const literals = code.match(new RegExp(`\\b${port}\\b`, 'g')) ?? [];
+    assert.equal(literals.length, 1, `端口 ${port} 只该出现在常量定义里`);
+  }
+  assert.match(relay, /ServerSocket\(port,\s*\d+,\s*bindAddr\)/, '启动时先绑固定口');
 });
 
 test('固定端口被占时退回系统分配，不能因此起不来', () => {
@@ -52,15 +57,19 @@ test('端口没送到 Rust 时，靠连一下默认端口兜住', () => {
   const kotlin = read('app/src-tauri/android/native/LineRelay.kt');
   // 桥的时序靠不住：壳先起、桥后就绪时那次提交会丢。数字丢了可以再测，
   // 端口丢了只能靠连一下——所以 Rust 必须自己判断中继能不能用。
-  const rustPort = /pub const RELAY_PORT: u16 = (\d+);/.exec(lib);
-  const kotlinPort = /PREFERRED_PORT = (\d+)/.exec(kotlin);
-  assert.ok(rustPort && kotlinPort, '两边都要有端口常量');
-  assert.equal(rustPort[1], kotlinPort[1], 'Rust 与 Kotlin 的端口必须是同一个数');
-  assert.match(lib, /fn relay_reachable\(port: u16\) -> bool/);
+  // 两个槽位的端口 Rust 与 Kotlin 必须逐一对应，否则页面会打在没起中继的口上。
+  for (const [rustName, kotlinName] of [['RELAY_PORT_A', 'RELAY_PORT_A'], ['RELAY_PORT_B', 'RELAY_PORT_B']]) {
+    const rustPort = new RegExp(`pub const ${rustName}: u16 = (\\d+);`).exec(lib);
+    const kotlinPort = new RegExp(`const val ${kotlinName} = (\\d+)`).exec(kotlin);
+    assert.ok(rustPort && kotlinPort, `${rustName} 两边都要有常量`);
+    assert.equal(rustPort[1], kotlinPort[1], `${rustName} Rust 与 Kotlin 必须是同一个数`);
+  }
+  assert.match(lib, /fn relay_reachable\(ip: &str, port: u16\) -> bool/);
   assert.match(lib, /TcpStream::connect_timeout\(&addr, .*from_millis\(300\)\)/);
   assert.match(lib, /fn effective_relay_port\(\) -> u16/);
-  assert.match(lib, /view_entry_with\(effective_relay_port\(\), server, channel, tailcat_base\)/);
-  assert.match(lib, /let port = effective_relay_port\(\);/);
+  assert.match(lib, /fn relay_port_for\(machine: &str\) -> u16/);
+  assert.match(lib, /fn relay_addr_for\(machine: &str\)/);
+  assert.match(lib, /relay_port_for\(&server\.id\)/);
 });
 
 test('带 token 的请求只在没有 cookie 时补，否则上游 302 会打转', () => {

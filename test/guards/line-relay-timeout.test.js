@@ -47,5 +47,5 @@ test('换网时主动断连，不等下一次数据包', () => {
   assert.match(bridge, /networkRev/, '状态里要带上网络代号');
   assert.match(shell, /networkRev/, '原生壳要读网络代号');
   const apply = shell.slice(shell.indexOf('private fun applyRelayTarget'));
-  assert.match(apply.slice(0, 1200), /dropConnections\(\)/, '网络代号变了就断掉在跑连接');
+  assert.match(apply.slice(0, 1200), /dropConnections(All)?\(\)/, '网络代号变了就断掉在跑连接（多机要断全部实例）');
 });

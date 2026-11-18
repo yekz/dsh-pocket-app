@@ -112,6 +112,14 @@ pub enum Method {
     /// Kotlin 侧上报本机时区偏移，让日志时间与手机系统时间一致。
     /// 参数 `{"offsetMinutes":480}`（东八区），负值表示西半球。
     LogTz,
+    /// Kotlin 侧上报常驻 WebView 的槽位分配：哪台机器占哪个回环端口。
+    /// 参数 `{"slots":[{"id":"...","port":47821},...]}`。Rust 据此按机器拼页面地址。
+    RelaySlots,
+    /// 常驻 WebView 切到某台机器：设 active、算好回环入口与「点开会话」脚本，
+    /// 但**不导航**（Kotlin 那边直接切已加载的 WebView）。
+    /// 参数 `{"serverId":"...","sessionId":"...","workspaceId":"..."}`。
+    /// 回 `{"url":"...","js":"..."}`，让 Kotlin loadUrl（首次）与 evaluateJavascript。
+    ResidentTarget,
 }
 
 pub fn route(method: &str) -> Option<Method> {
@@ -134,6 +142,8 @@ pub fn route(method: &str) -> Option<Method> {
         "shell.tailcatIdentity" => Some(Method::TailcatIdentity),
         "shell.tailcatTrace" => Some(Method::TailcatTrace),
         "shell.lineRelayPort" => Some(Method::LineRelayPort),
+        "shell.relaySlots" => Some(Method::RelaySlots),
+        "shell.residentTarget" => Some(Method::ResidentTarget),
         "shell.logTz" => Some(Method::LogTz),
         "shell.log" => Some(Method::Log),
         "shell.logWrite" => Some(Method::LogWrite),
@@ -428,6 +438,44 @@ fn dispatch_inner(method: &str, params: &str) -> String {
             let minutes = field(params, "offsetMinutes").parse::<i32>().unwrap_or(0);
             crate::native_log::set_tz_offset_minutes(minutes);
             json!({ "offsetMinutes": minutes }).to_string()
+        }
+        Method::ResidentTarget => {
+            // 常驻 WebView 切机器时不导航：Rust 算出这台机器该用的回环地址与
+            // 「点开会话」脚本，Kotlin 直接把已加载的 WebView 提到前台并执行 JS。
+            let server_id = field(params, "serverId");
+            let session_id = field(params, "sessionId");
+            let workspace = field(params, "workspaceId");
+            // 首次登记：Kotlin 先选好槽位再问地址，把端口一起带过来。Rust 的槽位表
+            // 是在 WebView 建好后才由 shell.relaySlots 异步通知的，晚于这里——
+            // 不显式带上就会算成 A 的地址，B 槽页面加载在没起中继的口上白屏。
+            let port_hint = field(params, "port").parse::<u16>().unwrap_or(0);
+            if port_hint > 0 {
+                crate::remember_relay_port(&server_id, port_hint);
+            }
+            let computed = crate::resident_target(&ctx.shared, &server_id, &session_id, &workspace);
+            // resident_target 改了 active：立刻推一帧状态，让 Kotlin 按新 active 把
+            // 转发目标落到对应槽位的中继实例。等下一次周期推送的话，B 槽页面首个
+            // 请求可能吃 503（target 还停在旧机器）。
+            push_status(&ctx.shared);
+            json!({ "url": computed.0, "js": computed.1 }).to_string()
+        }
+        Method::RelaySlots => {
+            let mut slots: Vec<(String, u16)> = Vec::new();
+            if let Some(arr) = serde_json::from_str::<Value>(params)
+                .ok()
+                .and_then(|v| v.get("slots").and_then(|s| s.as_array()).cloned())
+            {
+                for item in arr {
+                    let id = item.get("id").and_then(|x| x.as_str()).unwrap_or_default();
+                    let port = item.get("port").and_then(|x| x.as_u64()).unwrap_or(0) as u16;
+                    if !id.is_empty() && port > 0 {
+                        slots.push((id.to_string(), port));
+                    }
+                }
+            }
+            crate::set_relay_slots(slots.clone());
+            push_status(&ctx.shared);
+            json!({ "slots": slots.iter().map(|(id, p)| json!({ "id": id, "port": p })).collect::<Vec<_>>() }).to_string()
         }
         Method::Log => json!({ "text": crate::native_log::dump() }).to_string(),
         Method::LogWrite => {
