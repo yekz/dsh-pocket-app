@@ -85,3 +85,16 @@ test('换线时把这台线路的口令写进回环口的 cookie', () => {
   assert.match(relay, /CookieManager\.getInstance\(\)\s*\n\s*\.setCookie\("http:\/\/127\.0\.0\.1:\$port\/"/);
   assert.match(relay, /target = next\s*\n\s*seedTokenCookie\(next\)/);
 });
+
+test('页面停在回环口时，点开会话要自己把待办消费掉', () => {
+  const lib = read('app/src-tauri/src/lib.rs');
+  // 换线不导航 = 没有页面加载 = 没人消费 pending_sessions。缺这一步的后果是
+  // 「抽屉里怎么点都是首页」，而不是点点没反应。
+  const opens = lib.split('fn open_session_inner')[1]?.split('fn new_session_inner')[0] ?? '';
+  assert.match(opens, /if page_on_relay\(app\) \{/);
+  assert.match(opens, /pending_sessions\.remove\(&pending_key\)/);
+  assert.match(opens, /view\.eval\(&open_session_js\(session_id\)\)/);
+  const news = lib.split('fn new_session_inner')[1] ?? '';
+  assert.match(news, /if page_on_relay\(app\) \{/);
+  assert.match(news, /view\.eval\(&new_session_js\(workspace_id\)\)/);
+});

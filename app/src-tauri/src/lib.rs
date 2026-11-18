@@ -2353,7 +2353,11 @@ pub(crate) fn open_session_inner(
         }
     }
 
-    shared.lock().unwrap().pending_sessions.insert(pending_key, session_id.to_string());
+    shared
+        .lock()
+        .unwrap()
+        .pending_sessions
+        .insert(pending_key.clone(), session_id.to_string());
 
     // 手机端只有一个 webview，而且它开机时停在本地列表页：只记 pending 没有任何人
     // 会去加载那台电脑，抽屉里点会话就变成「点了没反应」。这里顺着待办导航过去，
@@ -2363,6 +2367,20 @@ pub(crate) fn open_session_inner(
     {
         connect_to(app, shared.clone(), id, None, false, false)
             .map_err(|e| format!("打开这条会话失败：{e}"))?;
+        // 页面停在回环口时换线不导航：没有任何一次页面加载来消费 pending，
+        // 待办就一直躺着，结果「怎么点都是首页」。这里把待办收回，直接在现有页面点开。
+        if page_on_relay(app) {
+            let dropped = shared.lock().unwrap().pending_sessions.remove(&pending_key);
+            if dropped.is_some() {
+                if let Some(view) = app
+                    .get_webview_window("main")
+                    .or_else(|| app.webview_windows().values().next().cloned())
+                {
+                    report_open_progress(app, "open", "正在点开会话…");
+                    let _ = view.eval(&open_session_js(session_id));
+                }
+            }
+        }
     }
 
     Ok(())
@@ -2440,12 +2458,29 @@ pub(crate) fn new_session_inner(
     }
 
     let pending = format!("{PENDING_NEW_SESSION_PREFIX}{workspace_id}");
-    shared.lock().unwrap().pending_sessions.insert(pending_key, pending);
+    shared
+        .lock()
+        .unwrap()
+        .pending_sessions
+        .insert(pending_key.clone(), pending);
 
     #[cfg(mobile)]
     {
         connect_to(app, shared.clone(), id, None, false, false)
             .map_err(|e| format!("新建会话失败：{e}"))?;
+        // 同上：页面不重载，就没有人消费「新建待办」，只在抽屉里点等于没反应。
+        if page_on_relay(app) {
+            let dropped = shared.lock().unwrap().pending_sessions.remove(&pending_key);
+            if dropped.is_some() {
+                if let Some(view) = app
+                    .get_webview_window("main")
+                    .or_else(|| app.webview_windows().values().next().cloned())
+                {
+                    report_open_progress(app, "open", "正在新建会话…");
+                    let _ = view.eval(&new_session_js(workspace_id));
+                }
+            }
+        }
     }
 
     Ok(())
