@@ -53,6 +53,19 @@ object LineRelay {
   /** 空闲看门狗的检查间隔。 */
   private const val IDLE_TICK_MS = 5_000L
 
+  /**
+   * 固定监听口。
+   *
+   * 页面 origin 就是 `http://127.0.0.1:<port>`，而 WebView 的 HTTP 缓存按 origin 分区：
+   * 端口每次都随机，等于每次冷启动都换一个 origin，上一次已经下好的插件 bundle 全部作废。
+   * 首屏要拉 55 个插件的 client bundle（未压缩 23.9 MB，gzip 后约 7.5 MB），中转出口
+   * 只有 2.7 Mbps 时这就是二十几秒的流量。端口固定下来，同一台电脑的第二次打开就只剩
+   * 几次 304。
+   *
+   * 被别的进程占了就退回系统分配——宁可这次不省流量，也不能起不来。
+   */
+  private const val PREFERRED_PORT = 47821
+
   private data class Target(
     /** 线路名：lan / relay / tailcat，只用于显示与排障。 */
     val line: String,
@@ -103,10 +116,23 @@ object LineRelay {
   /** 起中继并返回端口。重复调用返回同一个端口；起不来返回 0。 */
   fun start(): Int = synchronized(lock) {
     server?.let { return it.localPort }
+    val loopback = InetAddress.getByName("127.0.0.1")
+    // 先试固定口：缓存能不能跨启动复用，全看这一个数字。
+    val steadyServer = try {
+      ServerSocket(PREFERRED_PORT, 64, loopback)
+    } catch (e: Throwable) {
+      null
+    }
+    val ss = steadyServer ?: try {
+      ServerSocket(0, 64, loopback)
+    } catch (e: Throwable) {
+      lastError = e.message ?: e.javaClass.simpleName
+      return 0
+    }
     return try {
-      val ss = ServerSocket(0, 64, InetAddress.getByName("127.0.0.1"))
       server = ss
       localPort = ss.localPort
+      steady = steadyServer != null
       running.set(true)
       pool.execute { acceptLoop(ss) }
       pool.execute { idleWatch() }
@@ -117,7 +143,12 @@ object LineRelay {
     }
   }
 
+  /** 这次是不是绑在固定口上。false 表示缓存跨启动不会复用。 */
+  fun steady(): Boolean = steady
+
   /** 端口，0 表示中继没起来。Rust 用它拼页面地址。 */
+  @Volatile private var steady = false
+
   fun port(): Int = localPort
 
   /**

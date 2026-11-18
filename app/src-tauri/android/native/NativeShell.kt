@@ -54,6 +54,9 @@ class NativeShell(
   private fun startLineRelay() {
     val port = LineRelay.start()
     if (port <= 0) return
+    // 端口不固定就等于换了 origin，WebView 的 HTTP 缓存整片作废：首屏要重拉十几 MB
+    // 插件 bundle。这里只有一件事要做——把原因记下来，别让「今天怎么这么慢」无从查。
+    if (!LineRelay.steady()) flash("中继端口被占用，本次缓存不复用")
     val body = JSONObject().put("port", port)
     NativeShellBridge.submit("shell.lineRelayPort", body.toString())
       .whenComplete { raw, _ -> if (bridgeNotReady(raw)) scheduleBridgeRetry() }
