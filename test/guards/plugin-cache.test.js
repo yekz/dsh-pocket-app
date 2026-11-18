@@ -177,3 +177,29 @@ test('中继起不来或端口没送到时，面板要说清原因', () => {
   const panel = read('app/src-tauri/android/native/HeartbeatPanel.kt');
   assert.match(panel, /shell\.relayNote\.takeIf/);
 });
+
+test('中继没启用时，进度层当场说出来', () => {
+  const shell = read('app/src-tauri/android/native/NativeShell.kt');
+  // 页面开在真实线路上时，缓存和换网都失去意义；这件事必须写在用户正看着的那一层，
+  // 而不是藏在诊断面板里。
+  assert.match(shell, /if \(relayPort <= 0\) \{\s*\n\s*val why = relayNote\.ifEmpty \{ "端口没到 Rust" \}/);
+  assert.match(shell, /" · 中继未启用（" \+ why \+ "）"/);
+});
+
+test('诊断面板显示这台机器的插件包哈希', () => {
+  const panel = read('app/src-tauri/android/native/HeartbeatPanel.kt');
+  // 手机按这个哈希决定要不要清缓存；看不到它就分不清「插件没上报」和「哈希真的变了」。
+  assert.match(panel, /"插件包哈希",\s*\n\s*status\.pluginRev\.ifEmpty \{ "未上报（那台电脑的插件需更新）" \}/);
+});
+
+test('顶栏在线路读数下面显示实时速率', () => {
+  const top = read('app/src-tauri/android/native/TopBarView.kt');
+  const relay = read('app/src-tauri/android/native/LineRelay.kt');
+  // 「现在到底在传什么」要能在顶栏直接看到：加载十几秒时，字节在动就是下载，
+  // 不动就是页面自己在解析。缓存的解释力全靠这一行。
+  assert.match(relay, /fun bytesPerSecond\(\): Long/);
+  assert.match(top, /speed\.text = speedText\(LineRelay\.bytesPerSecond\(\)\)/);
+  assert.match(top, /addView\(speed, LinearLayout\.LayoutParams\(ViewGroup\.LayoutParams\.MATCH_PARENT/);
+  assert.match(top, /"%.1f MB\/s"/);
+  assert.match(top, /"%.0f KB\/s"/);
+});

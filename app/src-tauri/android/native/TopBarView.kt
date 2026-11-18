@@ -31,6 +31,8 @@ class TopBarView(activity: Activity, private val shell: NativeShell) : FrameLayo
   private val title: TextView
   private val meta: LinearLayout
   private val laneRow: LaneRow
+  /** 实时下载速率：线路读数下面一行，安静的时候写 0 B/s。 */
+  private val speed: TextView
   /** 原生/网页模式切换：文案显示「下一个模式」（当前原生→显示网页），点击经壳切换。 */
   private val modeBtn: TextView
 
@@ -51,6 +53,11 @@ class TopBarView(activity: Activity, private val shell: NativeShell) : FrameLayo
 
     laneRow = LaneRow(activity)
 
+    speed = Theme.text(activity, 9.5f, p.faint, Theme.Face.MONO).apply {
+      gravity = Gravity.END
+      text = ""
+    }
+
     // 模式按钮放在 meta（线路读数）右侧。用 TextView 而非自绘，点击区补 padding
     // 撑到手指够得着；顶栏 onTouchEvent 吞空白处触摸，但按钮自身的 OnClick 照常触发。
     modeBtn = Theme.text(activity, 11f, p.clayDeep, Theme.Face.SANS_BOLD).apply {
@@ -65,6 +72,8 @@ class TopBarView(activity: Activity, private val shell: NativeShell) : FrameLayo
       orientation = LinearLayout.VERTICAL
       gravity = Gravity.CENTER_VERTICAL or Gravity.END
       addView(laneRow, LinearLayout.LayoutParams(ViewGroup.LayoutParams.MATCH_PARENT, ViewGroup.LayoutParams.WRAP_CONTENT))
+      // 速率紧贴在线路读数下面：想知道「现在到底在传什么」时，眼睛不用挪。
+      addView(speed, LinearLayout.LayoutParams(ViewGroup.LayoutParams.MATCH_PARENT, ViewGroup.LayoutParams.WRAP_CONTENT))
     }
 
     val row = LinearLayout(activity).apply {
@@ -208,6 +217,24 @@ class TopBarView(activity: Activity, private val shell: NativeShell) : FrameLayo
    * 一眼能比出内外网差多少；标签也跟着左对齐成一条竖线。离线写 `—` 而不是 0ms，
    * 「没测到」不能冒充「0 毫秒」。
    */
+  private val speedTick = object : Runnable {
+    override fun run() {
+      speed.text = speedText(LineRelay.bytesPerSecond())
+      postDelayed(this, SPEED_TICK_MS)
+    }
+  }
+
+  override fun onAttachedToWindow() {
+    super.onAttachedToWindow()
+    removeCallbacks(speedTick)
+    post(speedTick)
+  }
+
+  override fun onDetachedFromWindow() {
+    removeCallbacks(speedTick)
+    super.onDetachedFromWindow()
+  }
+
   private class LaneRow(context: android.content.Context) : LinearLayout(context) {
 
     private val dot: Glyphs.Dot
@@ -266,3 +293,12 @@ class TopBarView(activity: Activity, private val shell: NativeShell) : FrameLayo
     const val ICON_DP = 15f
   }
 }
+
+/** 速率写法：整段都按 KB/s、MB/s 折，别混着来，一眼能比大小。 */
+private fun speedText(bps: Long): String = when {
+  bps >= 1024L * 1024L -> String.format(java.util.Locale.US, "%.1f MB/s", bps / 1024.0 / 1024.0)
+  bps >= 1024L -> String.format(java.util.Locale.US, "%.0f KB/s", bps / 1024.0)
+  else -> "$bps B/s"
+}
+
+private const val SPEED_TICK_MS = 700L

@@ -66,6 +66,9 @@ object LineRelay {
    */
   private const val PREFERRED_PORT = 47821
 
+  /** 速率采样间隔：顶栏每 600ms 读一次，这里比它稍小一点就够。 */
+  private const val RATE_WINDOW_MS = 400L
+
   private data class Target(
     /** 线路名：lan / relay / tailcat，只用于显示与排障。 */
     val line: String,
@@ -84,6 +87,31 @@ object LineRelay {
   private var server: ServerSocket? = null
   private var localPort = 0
   private var lastError = ""
+
+  private val rateLock = Any()
+  private var rateAt = 0L
+  private var rateBytes = 0L
+  private var rate = 0L
+
+  /**
+   * 最近一段的下载速率（字节/秒）。
+   *
+   * 用两次采样之差算，不用滑动窗口：顶栏每 600ms 读一次，窗口再大也只是同一件事。
+   * 采样间隔不短于 400ms——更密的话字节数还不够大，数字会跳得看不出趋势。
+   */
+  fun bytesPerSecond(): Long = synchronized(rateLock) {
+    val now = nowMs()
+    val bytes = responseBytes
+    // 计数清零过（重新打开会话会 reset）：把基准一起挪到新值，别算出个负数。
+    if (bytes < rateBytes) rateBytes = bytes
+    val dt = now - rateAt
+    if (dt >= RATE_WINDOW_MS) {
+      if (dt > 0) rate = (bytes - rateBytes) * 1000 / dt
+      rateAt = now
+      rateBytes = bytes
+    }
+    rate
+  }
 
   /** 起不来时的原因：诊断面板要能说清「为什么页面没走中继」。 */
   fun errorText(): String = lastError

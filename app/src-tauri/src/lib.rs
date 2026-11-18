@@ -1240,6 +1240,40 @@ pub(crate) fn relay_port() -> u16 {
     LINE_RELAY_PORT.load(std::sync::atomic::Ordering::Relaxed)
 }
 
+/// 回环中继的默认端口。
+///
+/// 和 Kotlin 的 `LineRelay.PREFERRED_PORT` 是同一个数，两边各写一份是刻意的：
+/// Rust 读不到 Kotlin 的常量，反过来也一样。守卫
+/// `test/guards/line-relay-port.test.js` 对着两处字面量做等值断言，改一边就必须改另一边。
+pub const RELAY_PORT: u16 = 47821;
+
+/// 回环中继此刻是否真的能连上。
+///
+/// 端口原本只靠 Kotlin 通过 `shell.lineRelayPort` 报上来。那条路依赖 JNI 桥的时序：
+/// 壳先起来、桥后就绪时提交会丢，端口就永远停在 0——页面于是开在真实线路上，
+/// 插件缓存不命中、换网必重载，症状看起来像「中继没生效」。
+/// 与其信一个可能没送到的数字，不如直接连一下本机回环：连不上就是没起，连得上就能用。
+fn relay_reachable(port: u16) -> bool {
+    if port == 0 {
+        return false;
+    }
+    let addr = std::net::SocketAddr::from(([127, 0, 0, 1], port));
+    std::net::TcpStream::connect_timeout(&addr, std::time::Duration::from_millis(300)).is_ok()
+}
+
+/// 实际该用的中继端口：报上来的优先（它可能是抢占失败后换的随机口），
+/// 其次试默认端口（桥丢包时靠这一步兜住），两条都不通就是 0。
+pub(crate) fn effective_relay_port() -> u16 {
+    let reported = relay_port();
+    if relay_reachable(reported) {
+        return reported;
+    }
+    if relay_reachable(RELAY_PORT) {
+        return RELAY_PORT;
+    }
+    0
+}
+
 /// Kotlin 上报中继端口。重复上报同一个值无副作用。
 pub(crate) fn set_relay_port(port: u16) {
     LINE_RELAY_PORT.store(port, std::sync::atomic::Ordering::Relaxed);
@@ -1290,7 +1324,8 @@ fn view_entry_with(
 
 /// 页面该去的地址（导航用）。探测不走这里：探的是线路本身，不能穿过中继。
 fn view_entry(server: &Server, channel: &str, tailcat_base: &str) -> Option<String> {
-    view_entry_with(relay_port(), server, channel, tailcat_base)
+    // 用连得上的那个端口，而不是「理论上报过的那个」：报过但进程里没起来一样用不了。
+    view_entry_with(effective_relay_port(), server, channel, tailcat_base)
 }
 
 /// 手机端那个唯一的 webview 是不是已经停在本机回环口。
@@ -1299,7 +1334,7 @@ fn view_entry(server: &Server, channel: &str, tailcat_base: &str) -> Option<Stri
 /// 老连接断掉后页面自己重连。导航一次等于整页重载，这是要避免的那件事。
 #[cfg(mobile)]
 fn page_on_relay(app: &AppHandle) -> bool {
-    let port = relay_port();
+    let port = effective_relay_port();
     if port == 0 {
         return false;
     }

@@ -2187,7 +2187,16 @@ class NativeShell(
       overlay.fail(text.ifEmpty { "打不开这条会话" })
       return
     }
-    if (stage == STAGE_NAVIGATE) startTrafficTick(overlay)
+    if (stage == STAGE_NAVIGATE) {
+      startTrafficTick(overlay)
+      // 中继没启用时页面会开在真实线路上：这件事必须当场说出来，否则
+      // 「缓存不命中、每次重下十几秒」看起来像缓存坏了。
+      if (relayPort <= 0) {
+        val why = relayNote.ifEmpty { "端口没到 Rust" }
+        overlay.stage(stage, text.ifEmpty { stage } + " · 中继未启用（" + why + "）")
+        return
+      }
+    }
     // 「页面已加载」这一步把本次流量摊开：字节在涨才是重下，字节不动就是页面自己在算。
     if (stage == "boot") {
       stopTrafficTick()
