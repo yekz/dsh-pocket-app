@@ -203,3 +203,15 @@ test('顶栏在线路读数下面显示实时速率', () => {
   assert.match(top, /"%.1f MB\/s"/);
   assert.match(top, /"%.0f KB\/s"/);
 });
+
+test('缓存条目要校验格式与长度，坏条目当没命中', () => {
+  const cache = read('app/src-tauri/android/native/PluginCache.kt');
+  // 老版本写下的条目、或写到一半被中断的条目被当成命中，页面拿到的就是一段坏 JS：
+  // 白屏，而且从界面上看不出任何原因。所以命中前先核对格式版本与字节数。
+  assert.match(cache, /private const val FORMAT = "v2"/);
+  assert.match(cache, /File\(base, "format"\)\.takeIf \{ it\.isFile \}\?\.readText\(\)\?\.trim\(\) != FORMAT/);
+  assert.match(cache, /recorded != body\.length\(\)/);
+  assert.match(cache, /base\.deleteRecursively\(\)/);
+  assert.match(cache, /File\(base, "format"\)\.writeText\(FORMAT\)/);
+  assert.match(cache, /File\(base, "size"\)\.writeText\(body\.size\.toString\(\)\)/);
+});

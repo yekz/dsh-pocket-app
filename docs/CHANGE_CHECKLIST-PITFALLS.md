@@ -411,4 +411,23 @@
 
 - 现象：页面停在 `http://127.0.0.1:47821/` 时报 `net::ERR_TOO_MANY_REDIRECTS`，整页白屏。
 - 根因：`lib/proxy.mjs` 对带 `?token=` 的请求先种 cookie 再 302 到干净地址（`maybeSeedAuthCookie` + 302）。`LineRelay.withToken()` 无条件把 token 补回每个请求，302 后又被补一次，循环到浏览器放弃。
-- 判据：① 中继只在请求**没有** `dsh_pocket_token` cookie 时才补 token，有 cookie 时反而把 token 摘掉；② 换线时由 `LineRelay.seedTokenCookie()` 直接改 WebView 的 cookie，不动 URL；③ 守卫 `test/guards/line-relay-port.test.js` 断言 `withToken(path, token, hasCookie)` 与 cookie 名和 `lib/proxy.mjs` 的 `TOKEN_COOKIE` 一致。
+- 判据：① 中继只在请求**没有** `dsh_pocket_token` cookie 时才补 token，有 cookie 时反而把 token 摘掉；② 换线时由 `LineRelay.resetTokenCookie()` **删掉**这个 cookie（`Max-Age=0`），下一次请求重新走 `?token=` 让上游自己种；③ 守卫 `test/guards/line-relay-port.test.js` 断言 `withToken(path, token, hasCookie)` 与 cookie 名和 `lib/proxy.mjs` 的 `TOKEN_COOKIE` 一致。
+- **复发形态（2026-11-18，同一个坑的第二种写法）**：为了「换线不用再跳一次」，我写了 `seedTokenCookie(t)` 把**明文 PIN** 直接塞进 cookie。但上游 cookie 里存的是 `cookieFor(token, sessionKey)` = `sha256(口令:sessionKey)`（`lib/proxy.mjs:366`），`authCheck` 只拿哈希比对，明文永远对不上——每个请求都算一次失败，页面停在 DSH Pocket 登录页并显示「尝试次数过多，请 60 秒后再试」。判据：读到的是登录页而不是 401 页、诊断面板「页面地址」已经是 `127.0.0.1:<port>`；姿势：**不要自己造这个 cookie**，只删不写，让 `?token=` 那条路去种。
+- 同批还补了一条缓存侧的同型隐患：`PluginCache` 命中前必须核对条目格式（`v2`）与记录字节数，老版本或半截条目一律删掉重下——半个 bundle 被当成命中，页面就是白屏，界面上看不出任何原因。
+
+### 5.31 旧 Android WebView 缺 ES2022–ES2024 的 API，DSH 页面在 boot 阶段就崩
+
+- 现象：手机上（真机与 MuMu 模拟器都一样）点会话后顶栏标题变了、WebView 正文停在 hero「选择一个工作区」，点工作区也一直「正在加载工作区」。**浏览器控制台看不到任何报错**——因为页面根本没起来，报错死在原生壳的 WebView 里。
+- 根因：Android System WebView 版本跟着系统走，国产机与模拟器常年停在 Chrome 9x–10x。DSH 客户端用到 `Promise.withResolvers`（Chrome 119+）、`Array.prototype.toSorted/toReversed/toSpliced/with`（110+）、`Array.prototype.findLast`（97+）、`Object.groupBy`/`Map.groupBy`（117+）、`AbortSignal.prototype.throwIfAborted`（112+）——缺任意一个，页面主脚本第一行就抛 `TypeError: xxx is not a function`，后面的插件都注册不上。
+- 判据（真机 logcat 的 `[WEB]` 行，靠 `lib/proxy.mjs` 的 `WEB_ERROR_CAPTURE` 抓）：
+  - `Uncaught TypeError: Promise.withResolvers is not a function @ http://127.0.0.1:47821/:344`
+  - `unhandledrejection TypeError: rows.toSorted is not a function`
+  - `Uncaught TypeError: e is not iterable`（插件 combo 包，前面某个 API 缺失导致构造参数是 undefined）
+- 姿势：**不要按「某个 API 缺」一个个补**，一次把 ES2022–ES2024 里 DSH 用到的整组补进 `lib/proxy.mjs` 的 `RANDOM_UUID_POLYFILL`（代理注入每个 HTML 的 `<head>`，页面自己的脚本之前执行）；`app/src-tauri/src/lib.rs` 的 `WEBVIEW_POLYFILL_JS` 只作兜底（页面可能命中 WebView 缓存、没经过代理）。补丁只在 `=== undefined` 时安装，原生有就不覆盖。
+- 排障顺序：先用「诊断日志 → 网页错误」按钮看 `[WEB]` 行，再猜；没有这层捕获就只能看到「白屏/不动」，猜不出来。守卫 `test/polyfill.test.js` 逐个 API 在删掉原生的上下文里跑一遍，断言行为而不只是字符串存在。
+
+### 5.32 中继把 `Connection: Upgrade` 改写成 `keep-alive`，WebSocket 永远建不起来
+
+- 现象：页面能正常加载、静态资源也下得来（HTTP 全通），但点工作区一直显示「正在加载工作区…」，点会话也打不开。诊断面板速率有几 KB/s 的 HTTP 往返，看不出断。
+- 根因：`LineRelay.rewriteRequest` 为保活把所有 `connection` 头统一改写成 `keep-alive`。WebSocket 的握手靠 `Connection: Upgrade` + `Upgrade: websocket`，被改写后上游按普通请求处理，永远不回 `101`，浏览器就一直等——HTTP 能通、WS 全废，表现成「页面活着但什么都不工作」。
+- 判据：① `rewriteRequest` 遇到 `connection` 里带 `upgrade` 时必须原样透传那一行，只有普通请求才补 `keep-alive`；② 守卫 `test/guards/line-relay.test.js` 的「中继转发 WebSocket 升级请求时必须原样保留 Connection: Upgrade」；③ 排障顺序：HTTP 通但功能全废，先怀疑握手头被改写，别先怀疑证书或路由。

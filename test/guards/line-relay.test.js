@@ -63,3 +63,16 @@ test('状态里带三条线路的转发目标（内网 / 中转 / Tailcat）', (
   assert.match(src, /"lineRelay"/, '原生壳靠这个字段换目标');
   assert.match(src, /fn relay_target/, '目标由 Rust 算：三条线的地址与密码都在它手里');
 });
+
+test('中继转发 WebSocket 升级请求时必须原样保留 Connection: Upgrade', () => {
+  // 现象：页面能加载（HTTP 正常），但点工作区一直「正在加载工作区」、会话进不去。
+  // 根因：rewriteRequest 把所有 Connection 头改写成 keep-alive，上游因此不做协议升级，
+  // 浏览器等不到 101，WebSocket 永远建不起来。
+  const relay = read('app/src-tauri/android/native/LineRelay.kt');
+  assert.match(relay, /"connection"/, '有处理 connection 头的分支');
+  assert.ok(
+    /"connection"[\s\S]{0,240}contains\(\s*"upgrade"/i.test(relay),
+    'Connection 里带 upgrade 时要原样保留，不能改写成 keep-alive',
+  );
+  assert.ok(relay.includes('Connection: keep-alive'), '普通请求仍用 keep-alive');
+});

@@ -220,25 +220,25 @@ object LineRelay {
     val next = parse(json) ?: return false
     if (next == target) return false
     target = next
-    seedTokenCookie(next)
+    resetTokenCookie()
     return true
   }
 
   /**
-   * 换线后把这台线路的访问密码写进 WebView 的 cookie。
+   * 换线时清掉回环口的凭据 cookie，让下一次请求重新走 `?token=` 那条路。
    *
-   * 页面永远停在回环口，cookie 是这个 origin 的唯一凭据。不换掉的话，换到另一台
-   * 电脑时带的是上一台的口令：上游会回登录页（不致命，但也进不去）。
-   * 直接写 cookie，比在 URL 里带 `?token=` 稳——后者会被上游 302 到干净地址，
-   * 而我们每个请求又补一次，来回就是 ERR_TOO_MANY_REDIRECTS。
+   * 不能自己种：上游存的不是明文口令，是 `sha256(口令:sessionKey)`（lib/proxy.mjs 的
+   * cookieFor）。把明文写进去，`authCheck` 一个都对不上，之后每个请求都算一次失败，
+   * 页面停在登录页并很快被限流锁 60 秒。
+   * 清掉之后第一个请求没有 cookie，中继补 `?token=`，上游自己种正确的 cookie 并 302
+   * 到干净地址——那一跳只发生一次。
    */
-  private fun seedTokenCookie(t: Target) {
-    if (t.token.isEmpty()) return
+  private fun resetTokenCookie() {
     val port = server?.localPort ?: return
     if (port <= 0) return
     try {
       android.webkit.CookieManager.getInstance()
-        .setCookie("http://127.0.0.1:$port/", "$TOKEN_COOKIE=${t.token}; Path=/")
+        .setCookie("http://127.0.0.1:$port/", "$TOKEN_COOKIE=; Path=/; Max-Age=0")
     } catch (_: Throwable) {
     }
   }
@@ -783,7 +783,11 @@ object LineRelay {
         }
         // 浏览器给代理用的头，上游不认；透传有时还会让上游以为是隧道请求。
         "proxy-connection" -> {}
-        "connection" -> sb.append("Connection: keep-alive\r\n")
+        // WebSocket / SSE 升级请求必须原样保留：改写成 keep-alive 上游就不做协议升级，
+        // 浏览器等不到 101，页面停在「正在加载工作区」、会话也开不了。
+        "connection" ->
+          if (line.contains("upgrade", ignoreCase = true)) sb.append(line).append("\r\n")
+          else sb.append("Connection: keep-alive\r\n")
         else -> sb.append(line).append("\r\n")
       }
     }
