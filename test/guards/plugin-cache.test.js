@@ -138,3 +138,13 @@ test('打开页面的那一步写出目标地址：绕过中继时一眼能看�
   assert.match(rust, /let where_to = host_port_of\(&url\)/);
   assert.match(rust, /format!\("打开「\{\}」的页面…（\{where_to\}）", server\.name\)/);
 });
+
+test('端口自愈：状态里带着 Rust 认的中继口，是 0 就补送', () => {
+  const bridge = read('app/src-tauri/src/native_bridge.rs');
+  // 冷启动时壳可能先于桥就绪，init 那一次提交会丢。靠状态把端口带回来核对，
+  // 比「排一次重试」可靠：重试也会丢，而状态每次都会读。
+  assert.match(bridge, /"lineRelayPort": crate::relay_port\(\)/);
+  const shell = read('app/src-tauri/android/native/NativeShell.kt');
+  assert.match(shell, /private fun statusPort\(raw: String\): Int/);
+  assert.match(shell, /if \(statusPort\(raw\) == 0\) startLineRelay\(\)/);
+});

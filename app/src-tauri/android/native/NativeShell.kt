@@ -464,6 +464,9 @@ class NativeShell(
       // 转发目标跟着状态一起来：换线后 Rust 把新目标写进 status，
       // 这里一应用，新连接就走新线路，页面本身不动。
       applyRelayTarget(raw)
+      // 端口自愈：桥比壳晚就绪时，init 里那次提交会石沉大海。这里拿 Rust 认的端口核对，
+      // 是 0 就代表整页还开着真实线路地址（插件缓存不命中、换网要重载），当场补送。
+      if (statusPort(raw) == 0) startLineRelay()
       val parsed = SessionParser.parseStatus(raw)
       if (parsed.isEmpty()) return@whenComplete
       activity.runOnUiThread { applyStatuses(parsed) }
@@ -490,6 +493,12 @@ class NativeShell(
    */
   /** 上一轮看到的换网版本号。-1 表示还没见过，第一次只记不动作。 */
   private var lastNetworkRev: Long = -1
+
+  /** 状态里 Rust 记住的中继端口；读不到按 0 处理。 */
+  private fun statusPort(raw: String): Int {
+    val obj = Json.parseObject(raw) ?: return 0
+    return Json.long(obj, "lineRelayPort").toInt()
+  }
 
   private fun applyRelayTarget(raw: String) {
     try {
