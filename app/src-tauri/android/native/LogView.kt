@@ -30,7 +30,7 @@ import androidx.core.view.WindowInsetsCompat
  * 4. 能按关键字筛行，几百行里一眼找到 tailcat / timeout 那几行。
  */
 @SuppressLint("ViewConstructor")
-class LogView(private val activity: android.app.Activity, private val shell: NativeShell) : FrameLayout(activity) {
+class LogView(private val activity: android.app.Activity, private val shell: ShellActions) : FrameLayout(activity) {
 
   private val body = TextView(activity)
   private val scroller = ScrollView(activity)

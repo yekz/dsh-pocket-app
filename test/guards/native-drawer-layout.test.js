@@ -112,12 +112,14 @@ test('当前会话标题用 clayText，clay 本色对比度不够', () => {
 test('进行中行有任务清单时摞一条分格进度条，行高多出那一层', () => {
   const drawer = read(`${NATIVE_DIR}/DrawerView.kt`);
   const bar = read(`${NATIVE_DIR}/SegmentBar.kt`);
+  const theme = read(`${NATIVE_DIR}/Theme.kt`);
   // 格数就是任务总数：7 件任务画 7 格，完成的填绿、进行中的填主题色。
   assert.ok(bar.includes('const val MAX_SEGMENTS = 14'), '超过 14 格退回连续条，再细分就糊成虚线');
   assert.ok(
-    bar.includes('const val DONE_COLOR = 0xFF29C258.toInt()'),
-    '完成格用需求指定的绿，深浅两套主题共用同一个值',
+    theme.includes('val done: Int,') && theme.split('done = 0xFF29C258.toInt()').length === 3,
+    '完成绿只在调色板定义一次，深浅两套主题共用同一个值',
   );
+  assert.ok(!bar.includes('DONE_COLOR'), 'SegmentBar 不再自建颜色常量，统一走调色板');
   assert.ok(
     bar.includes('i < completed -> doneColor') && bar.includes('i < completed + inProgress -> nowColor'),
     '前 completed 格填完成色，接着 inProgress 格填主题色，其余留轨',
@@ -173,10 +175,10 @@ test('进行中行接子代理：徽标在前，树只列在跑的', () => {
   assert.ok(drawer.includes('maxOf(agents.working - listed.size, 0)'), '只数挤不下的在跑者');
   assert.ok(drawer.includes('private class TreeElbow('), '连线是自绘的肘形，不是字符图');
   assert.ok(drawer.includes('elapsedSince(startAt'), '树上每行按它自己的开始时刻计时');
-  // 颜色：浅色下 DONE_COLOR 当文字只有 2.02:1，计数改用 lan。
+  // 颜色：浅色下 done 当文字只有 2.02:1，计数改用 lan。
   assert.ok(
     drawer.includes('val tone = if (tasks.completed > 0) p.lan else p.muted'),
-    '计数文字用 lan，进度条格块仍用 DONE_COLOR',
+    '计数文字用 lan，进度条格块仍用调色板的 done',
   );
 });
 

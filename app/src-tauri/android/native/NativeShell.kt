@@ -29,7 +29,7 @@ import org.json.JSONObject
 class NativeShell(
   private val activity: Activity,
   private val decor: ViewGroup,
-) : NativeShellSink.Listener {
+) : NativeShellSink.Listener, ShellActions {
 
   /** 所有原生层的容器。加进 decorView 后就在 WebView 之上。 */
   private val mainHandler = android.os.Handler(android.os.Looper.getMainLooper())
@@ -134,6 +134,8 @@ class NativeShell(
   }
 
   private val host = FrameLayout(activity)
+  /** 二级面板（设置/日志/崩溃/通知）的开关与层级，见 PanelController。 */
+  private val panels = PanelController(activity, host, ::closeDrawer)
 
   private val scrim = View(activity)
   private val snack = Theme.text(activity, 13f, Color.WHITE).apply {
@@ -145,13 +147,6 @@ class NativeShell(
   private var footBar: FootBarView? = null
   private var drawer: DrawerView? = null
   private var rightDrawer: RightDrawerView? = null
-  private var settings: SettingsView? = null
-  private var logView: LogView? = null
-  private var crashView: CrashView? = null
-  private var logOpen = false
-  private var crashOpen = false
-  /** 通知与权限二级页：挂在设置页之上，返回键先消费它。 */
-  private var notifyView: NotifySettingsView? = null
 
   /**
    * 打开会话时的进度层，层级最高：导航期间页面不在，只有它能显示「现在在等什么」。
@@ -160,7 +155,6 @@ class NativeShell(
 
   /** 导航期间的流量刷新器。收尾或失败都要停，否则遮罩撤了还在跑。 */
   private var trafficTick: Runnable? = null
-  private var notifyOpen = false
   private var webView: WebView? = null
 
   /**
@@ -191,12 +185,11 @@ class NativeShell(
   }
 
   private var drawerOpen = false
-  private var settingsOpen = false
   /** 桥上下文还没就绪时的重试次数，就绪后归零。 */
   private var bridgeReadyTries = 0
 
   /** 最近一次线路状态与快照，供各层重画。 */
-  var statuses: List<LineStatus> = emptyList()
+  override var statuses: List<LineStatus> = emptyList()
 
   /** 开着的诊断面板，以及它显示的那台机器。状态推送来了只回填这一张。 */
   private var heartbeat: HeartbeatPanel? = null
@@ -204,7 +197,7 @@ class NativeShell(
     private set
   var snapshot: SessionSnapshot = SessionSnapshot()
     private set
-  var bootstrap: Bootstrap = Bootstrap()
+  override var bootstrap: Bootstrap = Bootstrap()
     private set
 
   /** 同一时刻只留一份 bootstrap / status 在飞，短时间内重复调用直接丢掉（见 refreshBootstrap）。 */
@@ -321,7 +314,7 @@ class NativeShell(
 
     // 竖屏是「推开」：这层不压暗，只负责接「点一下关」。
     // 横屏是「盖住」：抽屉压在正文上，这层要真的压暗，否则用户看不出哪里是被盖住的正文。
-    scrim.setBackgroundColor(SCRIM_COLOR)
+    scrim.setBackgroundColor(Theme.palette(activity).scrim)
     scrim.visibility = View.GONE
     scrim.setOnClickListener { closeDrawer() }
     host.addView(scrim, FrameLayout.LayoutParams(ViewGroup.LayoutParams.MATCH_PARENT, ViewGroup.LayoutParams.MATCH_PARENT))
@@ -367,38 +360,8 @@ class NativeShell(
     right.visibility = View.GONE
     rightDrawer = right
 
-    val settingsPanel = SettingsView(activity, this)
-    host.addView(
-      settingsPanel,
-      FrameLayout.LayoutParams(ViewGroup.LayoutParams.MATCH_PARENT, ViewGroup.LayoutParams.MATCH_PARENT),
-    )
-    settingsPanel.visibility = View.GONE
-    settings = settingsPanel
-
-    val logs = LogView(activity, this)
-    host.addView(
-      logs,
-      FrameLayout.LayoutParams(ViewGroup.LayoutParams.MATCH_PARENT, ViewGroup.LayoutParams.MATCH_PARENT),
-    )
-    logs.visibility = View.GONE
-    logView = logs
-
-    val crashes = CrashView(activity, this)
-    host.addView(
-      crashes,
-      FrameLayout.LayoutParams(ViewGroup.LayoutParams.MATCH_PARENT, ViewGroup.LayoutParams.MATCH_PARENT),
-    )
-    crashes.visibility = View.GONE
-    crashView = crashes
-
-    // 通知与权限页最后建、层级最高：从设置页点进来要盖住它。
-    val notifyPanel = NotifySettingsView(activity, this)
-    host.addView(
-      notifyPanel,
-      FrameLayout.LayoutParams(ViewGroup.LayoutParams.MATCH_PARENT, ViewGroup.LayoutParams.MATCH_PARENT),
-    )
-    notifyPanel.visibility = View.GONE
-    notifyView = notifyPanel
+    // 二级面板按层级挂载：设置 → 日志 → 崩溃 → 通知（通知盖在最上）。
+    panels.attach(this)
 
     // 进度层最后加：跨机器切会话要导航，页面一换本地页的 JS 就没了，这段等待只有原生层能画。
     val progress = OpenProgressOverlay(activity)
@@ -447,7 +410,7 @@ class NativeShell(
     }
   }
 
-  fun attachWebView(view: WebView) {
+  override fun attachWebView(view: WebView) {
     webView = view
     // 冷启动就是横屏时，竖轨的宽度得在拿到 WebView 后立刻让出来。
     applyRailSpace()
@@ -480,7 +443,7 @@ class NativeShell(
       .toString()
   }
 
-  fun currentWebView(): WebView? = webView
+  override fun currentWebView(): WebView? = webView
 
   /**
    * 常驻路径：切到这台机器的 WebView（首次则登记槽位并加载它的回环地址），
@@ -599,7 +562,7 @@ class NativeShell(
       activity.runOnUiThread {
         bootstrap = parsed
         renderTopBar()
-        settings?.render()
+        panels.renderSettings()
       }
       // Tailcat 是 App 内自己实现的直连隧道：哪台电脑配了 tc 地址，
       // 就在这里建一条隧道并把状态报给 Rust，让它把直连当第三条线路探。
@@ -694,11 +657,11 @@ class NativeShell(
   /** 上一轮看到的换网版本号。-1 表示还没见过，第一次只记不动作。 */
   private var lastNetworkRev: Long = -1
   /** Rust 认的中继端口：0 表示没送到，页面正开在真实线路上。诊断面板据此显示。 */
-  var relayPort: Int = 0
+  override var relayPort: Int = 0
     private set
 
   /** 端口这条路的最后一句结论：空串表示一切正常。 */
-  var relayNote: String = ""
+  override var relayNote: String = ""
     private set
 
   /** 状态里 Rust 记住的中继端口；读不到按 0 处理。 */
@@ -769,7 +732,7 @@ class NativeShell(
    *
    * 同一时刻只留一个：连点两下不该叠出两层卡片，第二层还会盖住第一层的关闭按钮。
    */
-  fun showHeartbeat(serverId: String, name: String, platform: String, line: LineStatus) {
+  override fun showHeartbeat(serverId: String, name: String, platform: String, line: LineStatus) {
     heartbeat?.takeIf { it.isShowing }?.dismiss()
     heartbeatId = serverId
     heartbeat = HeartbeatPanel(activity, this, serverId, name, platform).also {
@@ -778,7 +741,7 @@ class NativeShell(
     }
   }
 
-  fun refreshSessions(done: (() -> Unit)? = null) {
+  override fun refreshSessions(done: (() -> Unit)?) {
     val startedAt = System.currentTimeMillis()
     NativeShellBridge.submit("shell.sessions").whenComplete { raw, err ->
       val text = raw ?: ""
@@ -803,7 +766,7 @@ class NativeShell(
         if (!alertsPrimed) primeAlerts(parsed) else maybeAlert(parsed)
         if (drawerOpen) drawer?.render(snapshot)
         footBar?.renderActive(activeSessions().size)
-        settings?.render()
+        panels.renderSettings()
         // 会话标题与底栏计数都从会话快照来得：快照更新了就得跟着刷一遍，
         // 否则标题停在旧会话、底栏计数也不动。
         renderTopBar()
@@ -833,7 +796,7 @@ class NativeShell(
    *
    * 判定只写这一处：抽屉按它铺行、底栏按它的条数写数字，两处各算一遍迟早对不上。
    */
-  fun activeSessions(): List<Triple<String, String, SessionRow>> {
+  override fun activeSessions(): List<Triple<String, String, SessionRow>> {
     val out = ArrayList<Triple<String, String, SessionRow>>()
     for (server in snapshot.servers) {
       for (ws in server.workspaces) {
@@ -851,7 +814,7 @@ class NativeShell(
     return out
   }
 
-  fun servers(): List<ServerInfo> = bootstrap.servers
+  override fun servers(): List<ServerInfo> = bootstrap.servers
 
   /**
    * 当前正在看的那条会话：顶栏标题、抽屉里的高亮都靠它。
@@ -859,7 +822,7 @@ class NativeShell(
    * 由 [openSession] 成功时记下，切机器或回本地页时清空。不从会话快照里猜——
    * 快照里没有「哪条是当前的」这个字段，猜错就会把另一条高亮起来。
    */
-  var currentSessionId: String = ""
+  override var currentSessionId: String = ""
     private set
 
   /**
@@ -869,7 +832,7 @@ class NativeShell(
    * 点开另一台的会话，图标和延迟还停在 Mac 上。哪台是当前机器只有 [openSession]
    * 的入参知道，快照与状态里都没有这个字段。
    */
-  var currentServerId: String = ""
+  override var currentServerId: String = ""
     private set
 
   /**
@@ -951,7 +914,7 @@ class NativeShell(
   }
 
   /** 记下「这条点过了」：从抽屉点开它时调用。只留更大的 stamp，别让旧轮次把新轮次盖掉。 */
-  fun markActioned(sessionId: String, stamp: Long) {
+  override fun markActioned(sessionId: String, stamp: Long) {
     if (sessionId.isEmpty()) return
     val old = actionedAt[sessionId]
     if (old == null || stamp > old) actionedAt[sessionId] = stamp
@@ -965,7 +928,7 @@ class NativeShell(
    * 不会跟在跑里的任务抢。一个人同时只能看一条会话，所以「正在看的这条」永远不算待查看——
    * 屏幕上就是它的内容，再标蓝等于让人反复确认自己正在看的东西。
    */
-  fun stateOf(session: SessionRow): SessionState = when {
+  override fun stateOf(session: SessionRow): SessionState = when {
     session.waiting.isNotEmpty() -> SessionState.ASK
     // 失败信号：只在「没点过」时亮红叉，点开一次就降下去，别让人反复看同一个错。
     session.error.isNotEmpty() && !wasActioned(session.id, session.updatedAt) -> SessionState.ERROR
@@ -1304,17 +1267,17 @@ class NativeShell(
   }
 
   /** 抽屉骨架行要说的话：空串表示正在读，非空就把原因写出来。 */
-  var sessionsNote: String = ""
+  override var sessionsNote: String = ""
     private set
 
-  fun saveServer(json: String, done: (String) -> Unit) {
+  override fun saveServer(json: String, done: (String) -> Unit) {
     NativeShellBridge.submit("shell.saveServer", json).whenComplete { raw, err ->
       activity.runOnUiThread { done(if (err != null) "{\"error\":\"$err\"}" else (raw ?: "")) }
       refreshBootstrap()
     }
   }
 
-  fun deleteServer(id: String, done: (String) -> Unit) {
+  override fun deleteServer(id: String, done: (String) -> Unit) {
     NativeShellBridge.submit("shell.deleteServer", "{\"id\":\"$id\"}").whenComplete { raw, err ->
       activity.runOnUiThread { done(if (err != null) "{\"error\":\"$err\"}" else (raw ?: "")) }
       refreshBootstrap()
@@ -1326,7 +1289,7 @@ class NativeShell(
    * native 模式下 WebView 停在本地页，调页面桥函数开聊天页；web 模式才走 shell.openSession。
    * 否则切到原生后点会话，WebView 又被导航回远程 DSH 页。
    */
-  fun openSessionInMode(serverId: String, sessionId: String) {
+  override fun openSessionInMode(serverId: String, sessionId: String) {
     if (serverId.isEmpty() || sessionId.isEmpty()) return
     if (bootstrap.viewMode == "native") {
       // 点开这一刻就记下机器+会话并立即重画顶栏，不等 2 秒一轮的快照。
@@ -1422,7 +1385,7 @@ class NativeShell(
    * 工作区加号：在某台机器的某工作区新建会话。走 Rust 的 `new_session_inner`，
    * 和 openSession 同源——页面不在那台机器时先切过去，加载完补建，不丢点击。
    */
-  fun newSession(serverId: String, workspaceId: String) {
+  override fun newSession(serverId: String, workspaceId: String) {
     if (serverId.isEmpty() || workspaceId.isEmpty()) return
     val pool = residentPool
     if (pool != null) {
@@ -1461,12 +1424,12 @@ class NativeShell(
   }
 
   /** 侧边栏（宿主的左侧会话列表）开关：点宿主那颗按钮，别自己画一套。 */
-  fun toggleSidebar() {
+  override fun toggleSidebar() {
     evalScript(SIDEBAR_JS)
   }
 
   /** 右侧栏（文件 / 子代理面板）开关。宿主两套结构不同，判据写在脚本里。 */
-  fun toggleRightbar() {
+  override fun toggleRightbar() {
     evalScript(RIGHTBAR_JS)
   }
 
@@ -1476,7 +1439,7 @@ class NativeShell(
    * 清单是宿主的插件面板，只有页面自己点得到；钩子在注入立面里（`data-testid`
    * 这条稳定标记），壳这边不按类名猜。本地页没有这颗面板，调用就是空转。
    */
-  fun toggleTodos() {
+  override fun toggleTodos() {
     evalScript("(function(){try{return window.__pocketToggleTodos?window.__pocketToggleTodos():false}catch(e){return false}})()")
   }
 
@@ -1563,7 +1526,7 @@ class NativeShell(
   }
 
   /** 交系统打开链接（更新包直链）。 */
-  fun openExternal(url: String) {
+  override fun openExternal(url: String) {
     if (url.isEmpty()) return
     val body = JSONObject().put("url", url).toString()
     NativeShellBridge.submit("shell.openExternal", body).whenComplete { raw, err ->
@@ -1578,7 +1541,7 @@ class NativeShell(
    * 查一次更新。清单里有比当前更新的版本就回调那份信息，否则回调 null。
    * 版本比较只认数字段：`0.3.10` 必须大于 `0.3.9`，字符串比较会判反。
    */
-  fun checkUpdate(done: (UpdateDialog.UpdateInfo?) -> Unit) {
+  override fun checkUpdate(done: (UpdateDialog.UpdateInfo?) -> Unit) {
     NativeShellBridge.submit("shell.checkUpdate").whenComplete { raw, err ->
       val text = raw ?: ""
       val info = if (err == null && errorOf(text) == null) parseUpdate(text) else null
@@ -1640,7 +1603,7 @@ class NativeShell(
         }
         done(ok && text.contains("\"notify\":true"))
       }
-      if (ok) refreshSessions()
+      if (ok) refreshSessions(null)
     }
   }
 
@@ -1669,7 +1632,7 @@ class NativeShell(
         val applied = Json.bool(Json.parseObject(text), "on", on)
         done(ok && applied)
       }
-      if (ok) refreshSessions()
+      if (ok) refreshSessions(null)
     }
   }
 
@@ -1702,7 +1665,7 @@ class NativeShell(
    * 开原生聊天页；切网页经 openResident 回当前电脑的回环页——和点会话走同一条常驻路径，
    * 不再有缓存远程 URL 那条旁路（那条路会让网页模式实际停在远程真实地址，会话固定不动）。
    */
-  fun toggleViewMode() {
+  override fun toggleViewMode() {
     val next = if (bootstrap.viewMode == "native") "web" else "native"
     if (next == "native") {
       // 切原生：读远程页当前会话，落本地聊天页后直接开这条会话。
@@ -1787,7 +1750,7 @@ class NativeShell(
    * 横竖屏。走 MainActivity 已有的 `applyMode()`——方向是 Activity 的属性，
    * 写在自己的 SharedPreferences 里，壳这边只转一次手。
    */
-  fun setLandscape(on: Boolean) {
+  override fun setLandscape(on: Boolean) {
     val target = activity as? MainActivity ?: run {
       flash("这个宿主不支持切换方向")
       return
@@ -1799,7 +1762,7 @@ class NativeShell(
     footBar?.render()
     renderTopBar()
     applyRailSpace()
-    settings?.render()
+    panels.renderSettings()
   }
 
   /**
@@ -2000,11 +1963,11 @@ class NativeShell(
     wv.postDelayed({ healRailWidth(attempt + 1) }, 250L)
   }
 
-  fun isLandscape(): Boolean = (activity as? MainActivity)?.isLandscape() ?: false
+  override fun isLandscape(): Boolean = (activity as? MainActivity)?.isLandscape() ?: false
 
   // ---- 抽屉 ----
 
-  fun openDrawer() {
+  override fun openDrawer() {
     if (drawerOpen) return
     val panel = drawer ?: return
     // 两边不能同时开：各推各的位移会互相顶掉，正文只往一边走，另一边就成了「盖住」。
@@ -2018,7 +1981,7 @@ class NativeShell(
     pushDrawer(Theme.drawerWidth(activity).toFloat(), ANIM_MS)
     panel.resumeTicker()
     panel.render(snapshot)
-    refreshSessions()
+    refreshSessions(null)
     // 同右侧：底栏 ☰、左缘接管条、返回键都从这里开，页面布尔得跟着走。
     evalScript("try{window.__pocketDrawer&&window.__pocketDrawer.sync(true)}catch(e){}")
   }
@@ -2036,7 +1999,7 @@ class NativeShell(
    *
    * `durationMs > 0` 时走动画，跟抽屉面板同时起同时停；拖动时传 0 直接落位。
    */
-  fun pushDrawer(px: Float, durationMs: Long = 0L) {
+  override fun pushDrawer(px: Float, durationMs: Long) {
     leftPx = px.coerceIn(0f, Theme.drawerWidth(activity).toFloat())
     // 横竖都由 applyShift 落位：竖屏平移三件套，横屏只对竖轨宽度。
     applyShift(durationMs)
@@ -2090,7 +2053,7 @@ class NativeShell(
     // 横屏覆盖式：跟手时遮罩也要一起亮，松手吸附再由 settle 收尾。
     if (isLandscape() && px > -width) scrim.visibility = View.VISIBLE
     // 竖屏正文跟手：抽屉露多少，正文就被推开多少。
-    pushDrawer(px + width)
+    pushDrawer(px + width, 0L)
     panel.translationX = px
   }
 
@@ -2192,7 +2155,7 @@ class NativeShell(
         drawerOpen = true
         panel.visibility = View.VISIBLE
         panel.render(snapshot)
-        refreshSessions()
+        refreshSessions(null)
       }
       panel.animate().translationX(0f).setDuration(ANIM_MS).start()
       pushDrawer(width, ANIM_MS)
@@ -2210,7 +2173,7 @@ class NativeShell(
     pushDrawer(0f, ANIM_MS)
   }
 
-  fun closeDrawer() {
+  override fun closeDrawer() {
     if (!drawerOpen) return
     val panel = drawer ?: return
     drawerOpen = false
@@ -2224,7 +2187,7 @@ class NativeShell(
     evalScript("try{window.__pocketDrawer&&window.__pocketDrawer.sync(false)}catch(e){}")
   }
 
-  fun isDrawerOpen(): Boolean = drawerOpen
+  override fun isDrawerOpen(): Boolean = drawerOpen
 
   // ---- 右侧抽屉（现在装的是积分面板）----
   //
@@ -2343,87 +2306,23 @@ class NativeShell(
   /** 顶栏该不该显示只看一件事：竖屏才出现（横屏整屏让给页面）。 */
   private fun topBarVisibility(): Int = if (isLandscape()) View.GONE else View.VISIBLE
 
-  // ---- 设置页 ----
+  // ---- 二级面板：开关与层级交给 PanelController，这里只留对外入口 ----
 
-  fun openSettings() {
-    if (settingsOpen) return
-    val panel = settings ?: return
-    closeDrawer()
-    settingsOpen = true
-    panel.render()
-    panel.visibility = View.VISIBLE
-  }
-
-  fun closeSettings() {
-    if (!settingsOpen) return
-    settings?.visibility = View.GONE
-    settingsOpen = false
-  }
-
-  fun isSettingsOpen(): Boolean = settingsOpen
-
-  // ---- 日志页 ----
-
-  fun openLog() {
-    if (logOpen) return
-    val panel = logView ?: return
-    closeDrawer()
-    closeSettings()
-    logOpen = true
-    panel.visibility = View.VISIBLE
-    panel.reload()
-  }
-
-  fun closeLog() {
-    if (!logOpen) return
-    logView?.visibility = View.GONE
-    logOpen = false
-  }
-
-  fun isLogOpen(): Boolean = logOpen
-
-  // ---- 崩溃记录页（和诊断日志分开：一个看「崩之前干了什么」，一个看「怎么崩的」）----
-
-  fun openCrashes() {
-    if (crashOpen) return
-    val panel = crashView ?: return
-    closeDrawer()
-    closeSettings()
-    closeLog()
-    crashOpen = true
-    panel.visibility = View.VISIBLE
-    panel.reload()
-  }
-
-  fun closeCrashes() {
-    if (!crashOpen) return
-    crashView?.visibility = View.GONE
-    crashOpen = false
-  }
-
-  fun isCrashOpen(): Boolean = crashOpen
-
-  // ---- 通知与权限二级页 ----
-
-  fun openNotifySettings() {
-    if (notifyOpen) return
-    val panel = notifyView ?: return
-    // 不 closeSettings：返回时回到设置页，符合「二级页」的层级预期。
-    notifyOpen = true
-    panel.render()
-    panel.visibility = View.VISIBLE
-  }
-
-  fun closeNotifySettings() {
-    if (!notifyOpen) return
-    notifyView?.visibility = View.GONE
-    notifyOpen = false
-  }
-
-  fun isNotifyOpen(): Boolean = notifyOpen
+  override fun openSettings() = panels.openSettings()
+  override fun closeSettings() = panels.closeSettings()
+  fun isSettingsOpen(): Boolean = panels.isSettingsOpen()
+  override fun openLog() = panels.openLog()
+  override fun closeLog() = panels.closeLog()
+  fun isLogOpen(): Boolean = panels.isLogOpen()
+  override fun openCrashes() = panels.openCrashes()
+  override fun closeCrashes() = panels.closeCrashes()
+  fun isCrashOpen(): Boolean = panels.isCrashOpen()
+  override fun openNotifySettings() = panels.openNotifySettings()
+  override fun closeNotifySettings() = panels.closeNotifySettings()
+  fun isNotifyOpen(): Boolean = panels.isNotifyOpen()
 
   /** 扫码添加：交给页面里那份实现（jsQR 已在页面里，原生不重复引二维码库）。 */
-  fun scanAdd() {
+  override fun scanAdd() {
     closeSettings()
     val host = activity as? com.yekz.dshpocket.MainActivity ?: return
     host.scanAdd()
@@ -2431,18 +2330,7 @@ class NativeShell(
 
   /** 返回键：通知页 → 日志页 → 设置页 → 右抽屉 → 左抽屉 → 交给系统。返回 true 表示已消费。 */
   fun handleBack(): Boolean {
-    if (notifyOpen) {
-      closeNotifySettings()
-      return true
-    }
-    if (logOpen) {
-      closeLog()
-      return true
-    }
-    if (settingsOpen) {
-      closeSettings()
-      return true
-    }
+    if (panels.handleBack()) return true
     if (rightOpen) {
       closeRightDrawer()
       return true
@@ -2456,7 +2344,7 @@ class NativeShell(
 
   // ---- 轻提示 ----
 
-  fun flash(message: String) {
+  override fun flash(message: String) {
     snack.text = message
     snack.setBackgroundDrawable(Theme.rounded(Theme.palette(activity).ink, Theme.dp(activity, 8f).toFloat()))
     snack.visibility = View.VISIBLE
@@ -2489,7 +2377,7 @@ class NativeShell(
         maybeAlert(snapshot)
         if (drawerOpen) drawer?.render(snapshot)
         footBar?.renderActive(activeSessions().size)
-        settings?.render()
+        panels.renderSettings()
       }
       NativeShellSink.KIND_ARTIFACTS -> {
         // 产物快照从 Rust 推来。下载链接要能在系统浏览器里打开（ACTION_VIEW 没有
@@ -2503,7 +2391,7 @@ class NativeShell(
         val base = if (port > 0) "http://${instance.ip}:$port" else ""
         rightDrawer?.renderArtifacts(servers, base)
       }
-      NativeShellSink.KIND_UPDATE -> settings?.render()
+      NativeShellSink.KIND_UPDATE -> panels.renderSettings()
       NativeShellSink.KIND_READY -> {
         // Rust 侧桥上下文注册好了：把之前扑空的调用立刻补一遍，别等轮询。
         // 已经成功拉到过地址簿就不再重复（就绪事件可能先于/晚于首次成功各来一次）。
@@ -2595,8 +2483,6 @@ class NativeShell(
     const val STAGE_NAVIGATE = "navigate"
 
     const val ANIM_MS = 180L
-    /** 覆盖式抽屉的遮罩：横屏抽屉压在正文上时用它压暗其余正文，40% 黑足够看清又不挡读。 */
-    val SCRIM_COLOR = Color.parseColor("#66000000")
     /**
      * 侧边栏开关：宿主没给公开接口，只能点它自己那颗按钮。
      *

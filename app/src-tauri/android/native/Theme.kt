@@ -43,6 +43,10 @@ object Theme {
     val off: Int,
     /** 已完成、但还没被打开看过：蓝色。和「进行中」的陶土色分得开，不和错误红撞。 */
     val blue: Int,
+    /** 进度条完成格的绿。原是 SegmentBar 常量，两套主题共用，收进调色板统一出处。 */
+    val done: Int,
+    /** 横屏抽屉盖住正文时压暗的遮罩。40% 黑：看得清被盖住的正文，又不挡读。 */
+    val scrim: Int,
     /**
      * 当前会话标题用的深一档陶土色。
      *
@@ -73,6 +77,8 @@ object Theme {
     off = 0xFFA8493A.toInt(),
     blue = 0xFF3B6EA5.toInt(),
     clayText = 0xFFA8502B.toInt(),
+    done = 0xFF29C258.toInt(),
+    scrim = 0x66000000,
   )
 
   private val dark = Palette(
@@ -95,6 +101,8 @@ object Theme {
     off = 0xFFE0938A.toInt(),
     blue = 0xFF7FA9D8.toInt(),
     clayText = 0xFFE08A67.toInt(),
+    done = 0xFF29C258.toInt(),
+    scrim = 0x66000000,
   )
 
   /**

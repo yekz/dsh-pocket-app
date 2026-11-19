@@ -651,7 +651,7 @@ fn dispatch_inner(method: &str, params: &str) -> String {
                 .and_then(|v| v.get("capable").and_then(|x| x.as_bool()))
                 .unwrap_or(true);
             let changed = {
-                let mut st = ctx.shared.lock().unwrap();
+                let mut st = ctx.shared.lock().unwrap_or_else(|e| e.into_inner());
                 let changed = st.lan_capable != capable;
                 st.lan_capable = capable;
                 if changed {
@@ -699,7 +699,7 @@ fn dispatch_inner(method: &str, params: &str) -> String {
                 .or_else(|_| serde_json::from_str(params).map(|one| vec![one]))
                 .unwrap_or_default();
             {
-                let mut st = ctx.shared.lock().unwrap();
+                let mut st = ctx.shared.lock().unwrap_or_else(|e| e.into_inner());
                 crate::merge_tailcat_states(&mut st.tailcat_states, parsed.clone());
             }
             spawn_throttled(&STATUS_PROBE_AT, 1200, {
@@ -743,7 +743,7 @@ fn dispatch_inner(method: &str, params: &str) -> String {
                 return json!({ "ok": false }).to_string();
             }
             {
-                let mut st = ctx.shared.lock().unwrap();
+                let mut st = ctx.shared.lock().unwrap_or_else(|e| e.into_inner());
                 st.tailcat_nodekey = key.clone();
             }
             let preview: String = key.chars().take(20).collect();

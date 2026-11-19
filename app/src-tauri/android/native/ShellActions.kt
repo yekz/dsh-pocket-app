@@ -1,0 +1,65 @@
+package com.yekz.dshpocket.native
+
+import android.webkit.WebView
+
+/**
+ * 原生视图层能看到的壳能力。
+ *
+ * 视图原本各自持有整个 [NativeShell]，等于把桥、导航、隧道、日志全部暴露给每个按钮。
+ * 这里只声明视图真正用到的动作与只读状态：实现仍是同一个 NativeShell，行为不变；
+ * 差别在编译期——视图拿不到它不该碰的字段，日后壳内部重构也不会波及所有 View。
+ *
+ * 属性状态：视图只读 currentSessionId / bootstrap 这些状态；接口用 var 兼容壳内 var，视图侧不作为写入契约。
+ */
+interface ShellActions {
+  // ---- 状态属性（视图只读；statuses 为壳内 var，接口用 var 兼容） ----
+  val bootstrap: Bootstrap
+  val currentServerId: String
+  val currentSessionId: String
+  val relayNote: String
+  val relayPort: Int
+  val sessionsNote: String
+  var statuses: List<LineStatus>
+
+  // ---- 地址簿与会话 ----
+  fun servers(): List<ServerInfo>
+  fun activeSessions(): List<Triple<String, String, SessionRow>>
+  fun stateOf(session: SessionRow): SessionState
+  fun refreshSessions(done: (() -> Unit)? = null)
+  fun markActioned(sessionId: String, stamp: Long)
+  fun openSessionInMode(serverId: String, sessionId: String)
+  fun newSession(serverId: String, workspaceId: String)
+  fun saveServer(json: String, done: (String) -> Unit)
+  fun deleteServer(id: String, done: (String) -> Unit)
+
+  // ---- 抽屉与面板 ----
+  fun openDrawer()
+  fun closeDrawer()
+  fun isDrawerOpen(): Boolean
+  fun pushDrawer(px: Float, durationMs: Long = 0L)
+  fun openSettings()
+  fun closeSettings()
+  fun openLog()
+  fun closeLog()
+  fun openCrashes()
+  fun closeCrashes()
+  fun openNotifySettings()
+  fun closeNotifySettings()
+
+  // ---- 顶栏与页面 ----
+  fun toggleViewMode()
+  fun toggleSidebar()
+  fun toggleRightbar()
+  fun toggleTodos()
+  fun isLandscape(): Boolean
+  fun setLandscape(on: Boolean)
+  fun openExternal(url: String)
+  fun checkUpdate(done: (UpdateDialog.UpdateInfo?) -> Unit)
+  fun attachWebView(view: WebView)
+  fun currentWebView(): WebView?
+  fun scanAdd()
+  fun showHeartbeat(serverId: String, name: String, platform: String, line: LineStatus)
+
+  // ---- 反馈 ----
+  fun flash(message: String)
+}

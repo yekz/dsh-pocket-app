@@ -20,7 +20,7 @@ import java.util.Calendar
  */
 class HeartbeatPanel(
   private val activity: Activity,
-  private val shell: NativeShell,
+  private val shell: ShellActions,
   private val serverId: String,
   private val machineName: String,
   private val platform: String,

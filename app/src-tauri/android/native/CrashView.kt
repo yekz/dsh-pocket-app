@@ -19,7 +19,7 @@ import android.widget.TextView
  * 这一页回答「怎么崩的」。混在一起时，几百行桥调用会把那一段堆栈淹掉。
  */
 @SuppressLint("ViewConstructor")
-class CrashView(private val activity: android.app.Activity, private val shell: NativeShell) : FrameLayout(activity) {
+class CrashView(private val activity: android.app.Activity, private val shell: ShellActions) : FrameLayout(activity) {
 
   private val body = TextView(activity)
   private val scroller = ScrollView(activity)

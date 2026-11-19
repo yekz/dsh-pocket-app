@@ -123,10 +123,11 @@ test('NotifyStatus 只读真值，不缓存不假装改成功', () => {
 
 test('NativeShell 挂载二级页并处理返回键', () => {
   const shell = read('app/src-tauri/android/native/NativeShell.kt');
-  assert.match(shell, /NotifySettingsView\(activity, this\)/, 'mount 时创建二级页');
-  assert.match(shell, /fun openNotifySettings\(\)/, '有打开入口');
-  assert.match(shell, /fun closeNotifySettings\(\)/, '有关闭入口');
-  assert.match(shell, /if \(notifyOpen\)[\s\S]*closeNotifySettings\(\)/, '返回键先消费二级页');
+  const panel = read('app/src-tauri/android/native/PanelController.kt');
+  assert.match(panel, /NotifySettingsView\(activity, shell\)/, 'PanelController 挂载时创建二级页');
+  assert.match(shell, /fun openNotifySettings\(\) = panels\.openNotifySettings\(\)/, '有打开入口');
+  assert.match(shell, /fun closeNotifySettings\(\) = panels\.closeNotifySettings\(\)/, '有关闭入口');
+  assert.match(panel, /if \(notifyOpen\)[\s\S]*closeNotifySettings\(\)/, '返回键先消费二级页');
 });
 
 test('通知桥按 App 本地偏好过滤，不再无条件投递', () => {
