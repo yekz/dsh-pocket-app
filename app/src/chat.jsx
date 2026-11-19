@@ -2,12 +2,15 @@
 // HttpAgent 不直连插件端点（跨站无 CORS），而是注入 ipc-fetch.js 造的 fetch，
 // 经 Rust pocket_fetch_stream 转发 POST /__dsh-pocket/agui/run，SSE 逐块回流。
 // 会话 id 由 fetch 注入 body；CopilotKit 只认 threadId，两者分开。
+// 输入区用 CopilotKit v2 原生 slot（CopilotChatInput），不再自造工具条：
+// 加号菜单（命令/图片/文件）、附件队列、性能条都走框架，见 test/guards/chat-input-v2.test.js。
 import React, { useEffect, useRef, useState, useSyncExternalStore } from 'react';
 import { createRoot } from 'react-dom/client';
-import { CopilotKit, CopilotChat, useInterrupt, HttpAgent } from '@copilotkit/react-core/v2';
+import {
+  CopilotKit, CopilotChat, CopilotChatInput, useInterrupt, HttpAgent,
+} from '@copilotkit/react-core/v2';
 import '@copilotkit/react-core/v2/styles.css';
 import { createIpcFetch } from './ipc-fetch.js';
-import { createAttachmentFetch } from './attachment-fetch.js';
 import { createCapabilities } from './capabilities.js';
 import { parseHistoryPage } from './history.js';
 import { createHistoryCache } from './history-cache.js';
@@ -72,19 +75,10 @@ function ScrollController({ rootRef, agent, onLoadOlder, stateRef, log }) {
     let disposed = false;
     let tries = 0;
 
-    // 一条统一轮询同时做两件事（原来拆成 90 帧挂监听 + 120 帧贴底两条，
-    // 长消息渲染慢时挂监听那条约 1.5s 就放弃了，消息还没画出来 → 上拉监听
-    // 永远没挂上，这正是「贴底成功但上拉无反应」的根因）：
-    //  ① 滚动容器一出现就挂上拉监听；
-    //  ② 消息内容一渲染出来就强制贴底（不看 isNearBottom，首屏 scrollTop=0
-    //     的长内容本就不在底部）。
-    // 上限 240 帧（约 4s），覆盖超长消息；两件事都完成后停。
     const loop = () => {
       if (disposed || (didAttach && didInitialScroll)) return;
       const el = findScrollEl(root);
       if (el && !didAttach) {
-        // 传 root 而不是 el：CopilotKit 历史刷新会重建滚动节点，挂在旧节点上的
-        // onscroll 会作废；attachScroll 现在在稳定的 root 上用捕获阶段监听。
         detach = attachScroll(root, {
           onLoadOlder,
           isLoading: () => stateRef.loading,
@@ -109,7 +103,6 @@ function ScrollController({ rootRef, agent, onLoadOlder, stateRef, log }) {
     };
     loopRaf = requestAnimationFrame(loop);
 
-    // 订阅仅作兜底：若首屏缓存为空、网络刷新回来后第一次有内容，补贴一次。
     const sub = agent?.subscribe?.({
       onMessagesChanged: ({ messages }) => {
         if (didInitialScroll || !Array.isArray(messages) || !messages.length) return;
@@ -140,181 +133,184 @@ function RunErrorBanner({ runStatus }) {
   );
 }
 
-/** 把 File 读成内联 base64（宿主 prompt 只收内联，不收 uploadId）。 */
-function fileToBase64(file) {
-  return new Promise((resolve, reject) => {
-    const reader = new FileReader();
-    reader.onload = () => {
-      const result = String(reader.result ?? '');
-      const comma = result.indexOf(',');
-      resolve(comma >= 0 ? result.slice(comma + 1) : result); // 去掉 data:...;base64, 前缀
-    };
-    reader.onerror = () => reject(reader.error ?? new Error('读取文件失败'));
-    reader.readAsDataURL(file);
-  });
+/**
+ * 性能条：替换 CopilotKit 的免责声明。显示速度 / 缓存命中 / 上下文占用。
+ * 当前项目还没有 telemetry 端点，先显示占位"—"，接入数据源后再替换成真实读数。
+ * 绝不显示编造的固定数字误导用户。
+ */
+function PerfBar({ capabilities, log }) {
+  return (
+    <div className="chat-perf-wrap">
+      {/* 模型 chip 挂这里（disclaimer 区），真机可见；放 fixed 浮层 .chat-input-anchor
+          会被撑高的 .chat-root 顶到视口外，uiautomator 读到 [0,0][0,0]。 */}
+      <ModelChip capabilities={capabilities} log={log} />
+      <div className="chat-perf-bar" role="status" aria-label="会话性能指标">
+        <span>— tok/s</span>
+        <span aria-hidden="true">·</span>
+        <span>缓存命中 —</span>
+        <span aria-hidden="true">·</span>
+        <span>上下文 —</span>
+      </div>
+    </div>
+  );
 }
 
 /**
- * 工具条：模型下拉 / 加号命令菜单 / 图片·文件选择。
- * 能力调用走能力端点（capabilities），附件读成 base64 存进 pendingRef，
- * 下一次发消息时由 attachment-fetch 注入 run 请求体。
+ * 模型 chip：显示当前模型，点击展开列表切换。用能力端点（capabilities）。
+ * 挂在输入区 disclaimer 区（性能条上方），真机可见。
  */
-function ChatToolbar({ capabilities, pendingRef, log }) {
-  const [models, setModels] = useState([]);
+function ModelChip({ capabilities, log }) {
   const [current, setCurrent] = useState('');
-  const [commands, setCommands] = useState([]);
-  const [menu, setMenu] = useState(null); // 'models' | 'commands' | null
+  const [models, setModels] = useState([]);
+  const [open, setOpen] = useState(false);
   const [busy, setBusy] = useState(false);
-  // 命令执行结果：宿主 commands.execute 会回一段文本（acp-cache 报告能到几 KB）。
-  // 只写日志等于用户点了命令什么也看不到，所以留一个可关闭的结果面板。
-  const [commandResult, setCommandResult] = useState(null);
-  const imageInput = useRef(null);
-  const fileInput = useRef(null);
 
-  const refreshModels = async () => {
-    try {
-      const r = await capabilities.listModels();
-      if (r.ok) {
-        // 组的 id 就是宿主 provider 名（models.list 的 groups[].id），模型 id 自身
-        // 不带前缀。漏了 provider 就会把模型 id 当 provider 传给 selectModel，
-        // 宿主回 "Select an available model before sending a message"。
-        setModels((r.groups ?? []).flatMap((g) => (g.models ?? []).map((m) => ({
+  useEffect(() => {
+    let alive = true;
+    const tick = async () => {
+      try {
+        const r = await capabilities.listModels();
+        if (!alive || !r.ok) return;
+        const flat = (r.groups ?? []).flatMap((g) => (g.models ?? []).map((m) => ({
           ...m,
           provider: g.id ?? '',
-          group: g.name ?? g.id ?? '',
-        }))));
-        if (r.current) setCurrent(`${r.current.provider}/${r.current.model}`);
-      }
-    } catch { /* 静默 */ }
-  };
+        })));
+        setModels(flat);
+        if (r.current) setCurrent(r.current.model ?? `${r.current.provider ?? ''}/${r.current.model ?? ''}`);
+      } catch { /* 静默 */ }
+    };
+    void tick();
+    return () => { alive = false; };
+  }, [capabilities]);
 
-  const toggle = async (which) => {
-    if (menu === which) { setMenu(null); return; }
-    setMenu(which);
-    setBusy(true);
-    try {
-      if (which === 'models') await refreshModels();
-      if (which === 'commands') {
-        const r = await capabilities.listCommands();
-        if (r.ok) setCommands(r.items ?? []);
-      }
-    } catch { /* 静默 */ } finally { setBusy(false); }
-  };
-
-  const pickModel = async (m) => {
-    setMenu(null);
+  const pick = async (m) => {
+    setOpen(false);
     setBusy(true);
     try {
       const provider = m.provider ?? (m.id ?? '').split('/')[0];
       const model = m.model ?? ((m.id ?? '').split('/').slice(1).join('/') || m.id);
       const r = await capabilities.selectModel(provider, model);
-      if (r.ok) { setCurrent(`${provider}/${model}`); log?.('info', `已切换模型 ${provider}/${model}`); }
-      else log?.('warn', `切换模型失败：${r.error?.message ?? '?'}`);
+      if (r.ok) {
+        setCurrent(model);
+        log?.('info', `已切换模型 ${provider}/${model}`);
+      } else log?.('warn', `切换模型失败：${r.error?.message ?? '?'}`);
     } catch { /* 静默 */ } finally { setBusy(false); }
   };
 
+  return (
+    <div className="chat-model-chip">
+      {open && (
+        <div className="chat-model-menu" role="listbox" aria-label="选择模型">
+          {busy && <div className="chat-model-hint">切换中…</div>}
+          {!busy && models.length === 0 && <div className="chat-model-hint">没有可用模型</div>}
+          {models.map((m, i) => (
+            <button
+              key={`${m.id ?? m.name}-${i}`}
+              type="button"
+              role="option"
+              className="chat-model-item"
+              onClick={() => pick(m)}
+            >
+              {m.name ?? m.id ?? m.model}
+            </button>
+          ))}
+        </div>
+      )}
+      <button
+        type="button"
+        className="chat-model-btn"
+        aria-label="选择模型"
+        onClick={() => setOpen((v) => !v)}
+      >
+        {current || '模型'}
+      </button>
+    </div>
+  );
+}
+
+/**
+ * 命令结果面板：命令执行回文本（acp-cache 报告能到几 KB），要能读能滚能关。
+ * 绝对定位浮在输入区上方，同提问卡。
+ */
+function CommandResult({ result, onClose }) {
+  if (!result) return null;
+  return (
+    <div className={`chat-command-result${result.failed ? ' failed' : ''}`} role="status">
+      <div className="chat-command-result-head">
+        <span className="chat-command-result-name">/{result.name}</span>
+        <button type="button" className="chat-command-result-close" onClick={onClose} aria-label="关闭命令结果">×</button>
+      </div>
+      <pre className="chat-command-result-body">{result.text}</pre>
+    </div>
+  );
+}
+
+/**
+ * 框架原生输入区（input render function）：把命令/图片/文件放进加号菜单，
+ * 性能条替换免责声明，附件走框架队列（选择后即显示在输入框，发送后在消息流渲染）。
+ * 图片/文件入口通过触发框架隐藏的 file input 并动态设置 accept 实现，
+ * 这样附件进的是 CopilotKit 自己的队列，而不是我们手写的 pending base64。
+ */
+function NativeInput(props) {
+  const { capabilities, log, onCommandResult, ...inputProps } = props;
+  const [commands, setCommands] = useState([]);
+
+  const loadCommands = async () => {
+    try {
+      const r = await capabilities.listCommands();
+      if (r.ok) setCommands(r.items ?? []);
+      else log?.('warn', `加载命令失败：${r.error?.message ?? '?'}`);
+    } catch { /* 静默 */ }
+  };
+
   const runCommand = async (cmd) => {
-    setMenu(null);
-    setBusy(true);
     try {
       const hint = cmd.input?.hint ?? (cmd.name.startsWith('/') ? cmd.name : `/${cmd.name}`);
-      const r = await capabilities.executeCommand(hint === cmd.name ? `/${cmd.name}` : hint);
+      const r = await capabilities.executeCommand(hint);
       if (!r.ok) {
-        log?.('warn', `命令 ${cmd.name} 失败：${r.error?.message ?? '?'}`);
-        setCommandResult({ name: cmd.name, text: `执行失败：${r.error?.message ?? '?'}`, failed: true });
+        onCommandResult({ name: cmd.name, text: `执行失败：${r.error?.message ?? '?'}`, failed: true });
       } else {
-        // 宿主回 {execution:{commandId,result:{kind,text}}}；text 是要给用户看的内容。
         const text = r.execution?.result?.text;
-        setCommandResult({
+        onCommandResult({
           name: cmd.name,
           text: typeof text === 'string' && text.length > 0 ? text : '命令已执行（没有输出）',
           failed: r.execution?.result?.kind === 'error',
         });
       }
     } catch (err) {
-      log?.('warn', `命令 ${cmd.name} 异常：${err?.message ?? err}`);
-      setCommandResult({ name: cmd.name, text: `执行异常：${err?.message ?? err}`, failed: true });
-    } finally { setBusy(false); }
+      onCommandResult({ name: cmd.name, text: `执行异常：${err?.message ?? err}`, failed: true });
+    }
   };
 
-  const onFiles = async (e, type) => {
-    const files = Array.from(e.target.files ?? []);
-    for (const f of files) {
-      try {
-        const data = await fileToBase64(f);
-        pendingRef.current.push({
-          type,
-          data,
-          mediaType: f.type || (type === 'image' ? 'image/png' : 'application/octet-stream'),
-          name: f.name,
-        });
-        log?.('info', `已选择附件 ${f.name}`);
-      } catch (err) { log?.('warn', `读取附件失败：${err?.message ?? err}`); }
-    }
-    e.target.value = ''; // 允许重复选同一文件
+  // 触发框架隐藏的 file input：先改 accept 再调 onAddFile（它内部 .click()）。
+  // 框架的 file input 由 CopilotChatView 在 enabled 时渲染在 chat-panel 内。
+  const pickFiles = (accept) => {
+    const root = inputProps.containerRef?.current
+      ?? (typeof document !== 'undefined' ? document.querySelector('.chat-panel') : null);
+    const fileInput = root?.querySelector?.('input[type="file"]');
+    if (fileInput) fileInput.setAttribute('accept', accept);
+    if (typeof inputProps.onAddFile === 'function') inputProps.onAddFile();
   };
+
+  const toolsMenu = [
+    {
+      label: '命令',
+      items: commands.length > 0
+        ? [...commands.map((c) => ({ label: c.name, action: () => runCommand(c) })), '-', { label: '刷新命令列表', action: loadCommands }]
+        : [{ label: '加载命令…', action: loadCommands }],
+    },
+    '-',
+    { label: '图片', action: () => pickFiles('image/*') },
+    { label: '文件', action: () => pickFiles('*/*') },
+  ];
 
   return (
-    <div className="chat-toolbar">
-      {/* 提问卡浮在工具条上方：工具条是唯一贴着屏幕底的锚点，卡片绝对定位 bottom:100%
-          才能稳定可见。放进消息流会被 CopilotKit 的滚动区挤到视口外（真机 rect.y=-2507）。 */}
-      <QuestionCards capabilities={capabilities} log={log} />
-      {commandResult && (
-        <div className={`chat-command-result${commandResult.failed ? ' failed' : ''}`} role="status">
-          <div className="chat-command-result-head">
-            <span className="chat-command-result-name">/{commandResult.name}</span>
-            <button
-              type="button"
-              className="chat-command-result-close"
-              onClick={() => setCommandResult(null)}
-              aria-label="关闭命令结果"
-            >×</button>
-          </div>
-          <pre className="chat-command-result-body">{commandResult.text}</pre>
-        </div>
-      )}
-      {menu === 'models' && (
-        <div className="chat-toolbar-menu" role="listbox" aria-label="选择模型">
-          {busy && <div className="chat-toolbar-hint">加载模型…</div>}
-          {!busy && models.length === 0 && <div className="chat-toolbar-hint">没有可用模型</div>}
-          {models.map((m, i) => {
-            const key = `${m.id ?? m.name}-${i}`;
-            return (
-              <button key={key} type="button" role="option" className="chat-toolbar-item" onClick={() => pickModel(m)}>
-                {m.name ?? m.id ?? m.model}
-              </button>
-            );
-          })}
-        </div>
-      )}
-      {menu === 'commands' && (
-        <div className="chat-toolbar-menu" role="menu" aria-label="命令列表">
-          {busy && <div className="chat-toolbar-hint">加载命令…</div>}
-          {!busy && commands.length === 0 && <div className="chat-toolbar-hint">没有可用命令</div>}
-          {commands.map((c, i) => (
-            <button key={`${c.name}-${i}`} type="button" role="menuitem" className="chat-toolbar-item" onClick={() => runCommand(c)}>
-              {c.name}{c.description ? ` · ${c.description}` : ''}
-            </button>
-          ))}
-        </div>
-      )}
-      <div className="chat-toolbar-row">
-        <button type="button" className="chat-toolbar-btn" onClick={() => toggle('models')} aria-label="选择模型">
-          ⚙ {current || '模型'}
-        </button>
-        <button type="button" className="chat-toolbar-btn" onClick={() => toggle('commands')} aria-label="命令">
-          ＋ 命令
-        </button>
-        <button type="button" className="chat-toolbar-btn" onClick={() => imageInput.current?.click()} aria-label="选图片">
-          🖼 图片
-        </button>
-        <button type="button" className="chat-toolbar-btn" onClick={() => fileInput.current?.click()} aria-label="选文件">
-          📎 文件
-        </button>
-        <input ref={imageInput} type="file" accept="image/*" multiple hidden onChange={(e) => onFiles(e, 'image')} />
-        <input ref={fileInput} type="file" multiple hidden onChange={(e) => onFiles(e, 'file')} />
-      </div>
-    </div>
+    <CopilotChatInput
+      {...inputProps}
+      toolsMenu={toolsMenu}
+      disclaimer={(slotProps) => <PerfBar {...slotProps} capabilities={capabilities} log={log} />}
+      bottomAnchored
+    />
   );
 }
 
@@ -380,15 +376,14 @@ function QuestionCards({ capabilities, log }) {
   );
 }
 
-function ChatInner({ agent, rootRef, onLoadOlder, stateRef, log, runStatus, capabilities, pendingRef }) {
+function ChatInner({ agent, rootRef, onLoadOlder, stateRef, log, runStatus, capabilities }) {
   // useInterrupt 必须在 CopilotKit provider 内调用。renderInChat 默认 true，
   // 元素会被发布进 CopilotChat 的消息流，不用手动放置。
   useInterrupt({
     agentId: AGENT_ID,
     render: (props) => <InterruptCard {...props} />,
   });
-  // 订阅 AG-UI 事件喂给运行状态机。onEvent 覆盖所有事件（RUN_* 在其中），
-  // 比单独 onRunErrorEvent 更全，还能记录 running→done 的迁移。
+  // 订阅 AG-UI 事件喂给运行状态机。onEvent 覆盖所有事件（RUN_* 在其中）。
   useEffect(() => {
     const sub = agent?.subscribe?.({
       onEvent: ({ event }) => {
@@ -397,6 +392,17 @@ function ChatInner({ agent, rootRef, onLoadOlder, stateRef, log, runStatus, capa
     });
     return () => sub?.unsubscribe?.();
   }, [agent, runStatus]);
+
+  const [commandResult, setCommandResult] = useState(null);
+  const inputHandler = (props) => (
+    <NativeInput
+      {...props}
+      capabilities={capabilities}
+      log={log}
+      onCommandResult={setCommandResult}
+    />
+  );
+
   return (
     <>
       <RunErrorBanner runStatus={runStatus} />
@@ -407,10 +413,33 @@ function ChatInner({ agent, rootRef, onLoadOlder, stateRef, log, runStatus, capa
         stateRef={stateRef}
         log={log}
       />
-      <CopilotChat agentId={AGENT_ID} className="chat-panel" />
-      <ChatToolbar capabilities={capabilities} pendingRef={pendingRef} log={log} />
+      <CopilotChat
+        agentId={AGENT_ID}
+        className="chat-panel"
+        attachments={{ enabled: true }}
+        input={inputHandler}
+      />
+      {/* 绝对定位浮层都以这个锚点为参照：它贴在输入区下方，抽屉/提问卡浮在其上。
+          不能加 aria-hidden：里面有模型切换、提问卡选项等可交互控件。 */}
+      <div className="chat-input-anchor" role="group" aria-label="聊天输入辅助控件">
+        <QuestionCards capabilities={capabilities} log={log} />
+        <CommandResult result={commandResult} onClose={() => setCommandResult(null)} />
+      </div>
     </>
   );
+}
+
+/** 夜间模式：CopilotKit v2 的样式只认 .dark class（不是 prefers-color-scheme），
+ *  这里把系统偏好同步到 <html> 的 class，让它跟 app 自有主题一起切换。
+ *  普通函数（非 hook）：mountChat 不是 React 组件，不能在里面调用 hook。
+ *  返回清理函数，供卸载时摘监听。 */
+function syncDarkClass() {
+  if (typeof window === 'undefined' || !window.matchMedia) return () => {};
+  const mq = window.matchMedia('(prefers-color-scheme: dark)');
+  const apply = () => document.documentElement.classList.toggle('dark', mq.matches);
+  apply();
+  mq.addEventListener('change', apply);
+  return () => mq.removeEventListener('change', apply);
 }
 
 /**
@@ -420,6 +449,7 @@ function ChatInner({ agent, rootRef, onLoadOlder, stateRef, log, runStatus, capa
 export function mountChat(mountEl, { serverId, sessionId }) {
   try { window.PocketUI?.logWrite?.('info', `mountChat 进入 el=${!!mountEl} server=${serverId} session=${sessionId}`); } catch { /* 忽略 */ }
   if (!mountEl) return () => {};
+  const unhookDark = syncDarkClass();
   const invoke = window.__TAURI__?.core?.invoke;
   const Channel = window.__TAURI__?.core?.Channel;
   // release WebView 吞 console，把 ipc-fetch 的分级日志经 PocketUI 桥写到
@@ -428,20 +458,13 @@ export function mountChat(mountEl, { serverId, sessionId }) {
   const logToNative = (level, message) => {
     try { window.PocketUI?.logWrite?.(level, String(message)); } catch { /* 没有原生桥时忽略 */ }
   };
-  const baseFetch = createIpcFetch({
+  const ipcFetch = createIpcFetch({
     invoke,
     Channel,
     machineId: serverId,
     sessionId,
     log: logToNative,
   });
-  // 待发附件（工具栏选的图片/文件），发消息时由 attachmentFetch 一次性注入 run 请求。
-  const pendingRef = { current: [] };
-  const ipcFetch = createAttachmentFetch(
-    baseFetch,
-    () => pendingRef.current,
-    () => { pendingRef.current = []; },
-  );
   // 能力端点客户端：模型/命令/提问卡，复用同一 fetch 桥。
   const capabilities = createCapabilities(ipcFetch, {
     sessionId: () => sessionId,
@@ -459,8 +482,7 @@ export function mountChat(mountEl, { serverId, sessionId }) {
   const stateRef = { oldestSeq: null, hasMore: false, loading: false };
 
   // historyOnly 拉一页：不占写锁、不发消息。beforeSeq 游标走真分页；
-  // 解析出的 hasMore/oldestSeq 存进 stateRef 供上拉加载。返回 messages 数组
-  // 给 createHistoryAgent（它在 connect 清空后 setMessages）。
+  // 解析出的 hasMore/oldestSeq 存进 stateRef 供上拉加载。
   const fetchHistoryPage = async ({ beforeSeq } = {}) => {
     const body = {
       threadId,
@@ -526,7 +548,6 @@ export function mountChat(mountEl, { serverId, sessionId }) {
         const current = Array.isArray(agent.messages) ? agent.messages : [];
         agent.setMessages(mergeOlderMessages(page.messages, current));
         logToNative('info', `chat-scroll: 上拉加载 ${page.messages.length} 条更早消息`);
-        // 内容在顶部变高，把 scrollTop 补上高度差，视觉停在同一条消息。
         rafScroll(() => {
           const el2 = findScrollEl(mountEl);
           if (el2) el2.scrollTop = beforeTop + (el2.scrollHeight - beforeHeight);
@@ -559,13 +580,13 @@ export function mountChat(mountEl, { serverId, sessionId }) {
         log={logToNative}
         runStatus={runStatus}
         capabilities={capabilities}
-        pendingRef={pendingRef}
       />
     </CopilotKit>,
   );
 
   return () => {
     try { agent.abortRun?.(); } catch { /* 没有在跑就忽略 */ }
+    unhookDark();
     root.unmount();
   };
 }

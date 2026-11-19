@@ -914,3 +914,134 @@ button.set-row:hover { color: var(--clay-deep); }
 .chat-question-header { color: var(--clay-deep); font: 600 12px/1.4 var(--sans); }
 .chat-question-text { color: var(--ink); font: 13px/1.5 var(--sans); margin: 3px 0 8px; }
 .chat-question-options { display: flex; flex-wrap: wrap; gap: 8px; }
+
+/* ---------- 原生聊天输入区 v2：CopilotKit 原生 slot ----------
+   输入区用 CopilotChatInput（加号菜单/附件队列/性能条走框架），
+   这里只做「覆盖框架默认值」和「浮层定位」。参照 .huashu-design/chat-input-v2/chat-input-v2.html。 */
+
+/* 底部留白：native-shell 下 Kotlin FootBarView 覆盖在 WebView 之上，
+   输入区贴 WebView 底就会被盖住。--safe-bottom 是系统手势栏，另留 app 底栏高度。
+   --chat-foot-space 可在真机按实际底栏高度调（原生底栏约 124 物理 px）。 */
+.chat-root {
+  /* 原生底栏 40dp（≈42 CSS px）＋ 手势安全区；再加 34px 让性能条、输入区整体抬高，
+     真机曾因只留 42px 导致性能条落在 [1768,1854] 与底栏(y≥1789)重叠。 */
+  --chat-foot-space: calc(var(--safe-bottom) + 76px);
+}
+.chat-root .chat-panel {
+  padding-bottom: var(--chat-foot-space);
+}
+/* disclaimer 区：性能条 + 模型 chip 一起渲染在这条可见区域。
+   真机坐实 .chat-input-anchor（fixed）会被撑高的 .chat-root 顶出视口折叠成 0，
+   而 disclaimer 槽在输入区内、真机可见，所以模型 chip 挂这里。 */
+.chat-perf-wrap {
+  display: flex;
+  flex-direction: column;
+  align-items: stretch;
+  gap: 2px;
+}
+/* 性能条：替换框架的免责声明，单行显示。真机暂无 telemetry 端点，先显示 "—" 占位。 */
+.chat-perf-bar {
+  display: flex;
+  flex-wrap: nowrap;
+  justify-content: center;
+  gap: 8px;
+  padding: 5px 12px calc(5px + var(--safe-bottom));
+  color: var(--muted);
+  font: 11px/1.3 var(--sans);
+  white-space: nowrap;
+}
+/* 模型 chip：贴输入区上方右侧，点击展开列表切换。 */
+.chat-model-chip {
+  position: relative;
+  display: flex;
+  justify-content: flex-end;
+  padding: 0 10px 4px;
+  pointer-events: auto;
+}
+.chat-model-btn {
+  padding: 5px 10px;
+  border: 1px solid var(--line-strong);
+  border-radius: 999px;
+  background: var(--surface-2);
+  color: var(--ink-2);
+  font: 12px/1.2 var(--sans);
+  cursor: pointer;
+  max-width: 60vw;
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+.chat-model-btn:hover { border-color: var(--clay); color: var(--clay-deep); }
+.chat-model-menu {
+  position: absolute;
+  bottom: 100%;
+  right: 10px;
+  width: min(78vw, 320px);
+  max-height: 45vh;
+  overflow-y: auto;
+  padding: 6px;
+  border: 1px solid var(--line-strong);
+  border-radius: 10px;
+  background: var(--surface-2);
+  box-shadow: var(--shadow);
+  z-index: 7;
+}
+.chat-model-item {
+  display: block;
+  width: 100%;
+  padding: 9px 10px;
+  border: 0;
+  border-radius: 7px;
+  background: none;
+  color: var(--ink);
+  font: 13px/1.4 var(--sans);
+  text-align: left;
+  cursor: pointer;
+}
+.chat-model-item:hover { background: var(--clay-wash); }
+.chat-model-hint { padding: 10px; color: var(--muted); font: 12.5px/1.4 var(--sans); text-align: center; }
+/* 浮层容器：提问卡、命令结果都以输入区为锚浮在其上。框架输入区在 .chat-panel 内，
+   这里用 fixed 贴底并抬高一个输入区高度，避免盖住输入框。 */
+.chat-input-anchor {
+  position: fixed;
+  left: 0;
+  right: 0;
+  bottom: calc(var(--chat-foot-space) + 128px);
+  z-index: 6;
+  pointer-events: none;
+}
+.chat-input-anchor > * { pointer-events: auto; }
+.chat-input-anchor .chat-question-cards,
+.chat-input-anchor .chat-command-result {
+  position: static;
+  margin: 0 10px 6px;
+  max-height: 38vh;
+}
+
+/* 消息间距压缩：框架用户消息默认 pt-10（40px），改 12px。
+   cpk: 前缀冒号在 CSS 选择器里必须转义成 \: */
+.chat-root [data-testid="copilot-user-message"].copilotKitUserMessage {
+  padding-top: 12px !important;
+}
+.chat-root [data-testid="copilot-assistant-message"].copilotKitAssistantMessage {
+  padding-top: 12px !important;
+}
+/* 用户消息气泡：Claude 风格——暖灰底、圆角 16、无边框无尖角、文字左对齐。 */
+.chat-root [data-testid="copilot-user-message"] .cpk\:prose {
+  background: #eae6dc !important;
+  color: #141413 !important;
+  border: none !important;
+  border-radius: 16px !important;
+  box-shadow: none !important;
+  padding: 9px 13px !important;
+  text-align: left !important;
+}
+.chat-root [data-testid="copilot-user-message"] .cpk\:prose::before,
+.chat-root [data-testid="copilot-user-message"] .cpk\:prose::after {
+  display: none !important;
+}
+/* 夜间模式：CopilotKit 用 .dark class（不是媒体查询），气泡深色底跟随。 */
+:root.dark .chat-root [data-testid="copilot-user-message"] .cpk\:prose {
+  background: #34312d !important;
+  color: #f5f4ef !important;
+}

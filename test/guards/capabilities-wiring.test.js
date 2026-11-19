@@ -5,25 +5,34 @@ import { readFileSync } from 'node:fs';
 
 const read = (p) => readFileSync(new URL(`../../${p}`, import.meta.url), 'utf8');
 
-test('chat.jsx 接了能力客户端、附件 fetch、工具条、提问卡', () => {
+test('chat.jsx 接了能力客户端、IPC fetch、框架输入区、提问卡', () => {
   const jsx = read('app/src/chat.jsx');
-  assert.match(jsx, /import \{ createAttachmentFetch \}/, '必须引入附件 fetch');
-  assert.match(jsx, /createAttachmentFetch/, '包裹 fetch 注入附件');
+  // v2 重构：附件走 CopilotKit 框架队列（框架自带 content-part 注入），
+  // 不再有自造的 createAttachmentFetch / pendingRef / fileToBase64 / ChatToolbar。
+  assert.match(jsx, /import \{ createIpcFetch \}/, '必须引入 IPC fetch 桥');
+  assert.match(jsx, /createIpcFetch\(/, '构造 IPC fetch 桥');
   assert.match(jsx, /import \{ createCapabilities \}/, '必须引入能力客户端');
   assert.match(jsx, /createCapabilities\(/, '构造能力客户端');
-  assert.match(jsx, /<ChatToolbar/, '渲染工具条');
+  assert.match(jsx, /<CopilotChatInput/, '用框架原生输入区');
+  assert.match(jsx, /input=\{inputHandler\}/, '把输入区挂到 CopilotChat 的 input slot');
+  assert.match(jsx, /attachments=\{\{ enabled: true \}\}/, '启用框架附件队列');
   assert.match(jsx, /<QuestionCards/, '渲染提问卡');
-  assert.match(jsx, /pendingRef/, '待发附件引用贯通');
+  assert.doesNotMatch(jsx, /createAttachmentFetch/, '不得再手写附件 fetch');
+  assert.doesNotMatch(jsx, /pendingRef/, '不得再维护待发附件引用');
+  assert.doesNotMatch(jsx, /<ChatToolbar/, '不得再自造工具条');
 });
 
-test('工具条覆盖模型/命令/图片/文件四种入口', () => {
+test('加号菜单覆盖命令/图片/文件，模型 chip 贴发送键可切换', () => {
   const jsx = read('app/src/chat.jsx');
-  assert.match(jsx, /选择模型/, '模型下拉入口');
-  assert.match(jsx, /命令/, '命令菜单入口');
-  assert.match(jsx, /选图片/, '图片入口');
-  assert.match(jsx, /选文件/, '文件入口');
-  assert.match(jsx, /accept="image\/\*"/, '图片 input');
-  assert.match(jsx, /fileToBase64/, '附件读成 base64');
+  assert.match(jsx, /label:\s*'命令'/, '命令菜单入口');
+  assert.match(jsx, /label:\s*'图片'/, '图片入口');
+  assert.match(jsx, /label:\s*'文件'/, '文件入口');
+  assert.match(jsx, /pickFiles\('image\/\*'\)/, '图片走框架 file input 的 image accept');
+  assert.match(jsx, /pickFiles\('\*\/\*'\)/, '文件走框架 file input 的通配 accept');
+  assert.match(jsx, /<ModelChip/, '模型 chip 入口');
+  assert.match(jsx, /listModels\(/, '拉模型列表');
+  assert.match(jsx, /selectModel\(/, '切换模型');
+  assert.doesNotMatch(jsx, /fileToBase64/, '附件不得再手工读 base64');
 });
 
 test('模型扁平化要带 provider：组的 id 就是宿主 provider 名', () => {
@@ -64,16 +73,19 @@ test('提问卡浮在输入框上方，不能排在消息流之前的文档流�
   const css = read('app/src/style.css');
   // 真机坐实：QuestionCards 若作为 .chat-root 的第一个 flex 子元素，会排在
   // CopilotKit 滚动区之外的上方。会话越长 .chat-root 越高（实测 4346px），
-  // 卡片的 rect.y 就是 -2507，用户完全看不到。必须像命令结果面板那样绝对定位、
-  // bottom:100% 浮在工具条上方，并由工具条承载（工具条是唯一贴着屏幕底的锚点）。
-  const toolbarBody = jsx.match(/function ChatToolbar[\s\S]*?\nfunction QuestionCards/);
-  assert.ok(toolbarBody, '必须有 ChatToolbar 函数');
-  assert.match(toolbarBody[0], /<QuestionCards/, '提问卡必须由工具条承载，才能浮在输入框上方');
+  // 卡片的 rect.y 就是 -2507，用户完全看不到。v2 把提问卡/命令结果/模型 chip
+  // 都挂进 .chat-input-anchor 浮层容器，由它贴着输入区定位。
+  const anchorBody = jsx.match(/className="chat-input-anchor"[\s\S]*?<\/div>/);
+  assert.ok(anchorBody, '必须有 .chat-input-anchor 浮层容器');
+  assert.match(anchorBody[0], /<QuestionCards/, '提问卡必须挂在浮层容器里');
+  assert.match(anchorBody[0], /<CommandResult/, '命令结果也挂在浮层容器里');
 
+  const anchor = css.match(/\.chat-input-anchor\s*\{[^}]*\}/);
+  assert.ok(anchor, '必须有 .chat-input-anchor 规则块');
+  assert.match(anchor[0], /position:\s*fixed/, '浮层容器必须固定定位，脱离消息流');
+  assert.match(anchor[0], /bottom:/, '浮层容器必须贴底，上抬到输入区上方');
   const block = css.match(/\.chat-question-cards\s*\{[^}]*\}/);
   assert.ok(block, '必须有 .chat-question-cards 规则块');
-  assert.match(block[0], /position:\s*absolute/, '提问卡必须绝对定位');
-  assert.match(block[0], /bottom:\s*100%/, '提问卡必须浮在工具条上方');
   assert.match(block[0], /max-height/, '提问卡必须有高度上限才能滚');
 });
 
