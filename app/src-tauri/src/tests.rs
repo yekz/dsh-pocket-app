@@ -2445,3 +2445,52 @@ fn fresh_pending_is_consumed_normally() {
     assert_eq!(session_for_page_load(&mut st, "main").as_deref(), Some("sess-1"));
     assert!(st.pending_sessions.is_empty(), "正常待办取走即删");
 }
+
+// ---------- 平台名：学到一次就写回地址簿，离线图标靠它 ----------
+
+fn address_book(entries: &[(&str, &str)]) -> Vec<Server> {
+    entries
+        .iter()
+        .map(|(id, platform)| Server {
+            id: (*id).to_string(),
+            platform: (*platform).to_string(),
+            ..Default::default()
+        })
+        .collect()
+}
+
+#[test]
+fn adopt_platform_writes_only_when_value_changes() {
+    let mut servers = address_book(&[("mac", ""), ("inf", "")]);
+    assert!(adopt_platform(&mut servers, "mac", "darwin"), "第一次学到要写回");
+    assert_eq!(servers[0].platform, "darwin");
+    assert!(!adopt_platform(&mut servers, "mac", "darwin"), "同一个值不得重复写盘");
+    assert!(!adopt_platform(&mut servers, "nope", "win32"), "地址簿里没有的机器不新建条目");
+    assert_eq!(servers.len(), 2, "未知 id 不会多出一条");
+    assert!(!adopt_platform(&mut servers, "inf", "   "), "空平台不是真值");
+    assert_eq!(servers[1].platform, "", "空值不落盘");
+}
+
+#[test]
+fn keep_learned_platform_survives_web_save() {
+    let existing = Server {
+        id: "mac".into(),
+        platform: "darwin".into(),
+        ..Default::default()
+    };
+    let mut incoming = Server {
+        id: "mac".into(),
+        name: "Mac".into(),
+        ..Default::default()
+    };
+    keep_learned_platform(&mut incoming, &existing);
+    assert_eq!(incoming.platform, "darwin", "网页设置页不带 platform，不能把学到的清掉");
+
+    let mut explicit = Server {
+        id: "mac".into(),
+        platform: "win32".into(),
+        ..Default::default()
+    };
+    keep_learned_platform(&mut explicit, &existing);
+    assert_eq!(explicit.platform, "win32", "显式给了值就按给的存");
+}

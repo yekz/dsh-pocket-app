@@ -2176,6 +2176,34 @@ fn platform_icon(platform: &str) -> &'static str {
     }
 }
 
+/// 把快照里学到的系统名写回地址簿条目。
+///
+/// 地址簿是「这台电脑是什么系统」的唯一家：在线时快照的 `host.platform` 只是
+/// 当时的读数，机器一离线就拿不到快照，图标只能靠地址簿里这一份。
+/// 返回是否真的变了（没变不写盘）。
+fn adopt_platform(servers: &mut [Server], id: &str, platform: &str) -> bool {
+    let platform = platform.trim();
+    if platform.is_empty() {
+        return false;
+    }
+    let Some(server) = servers.iter_mut().find(|s| s.id == id) else {
+        return false;
+    };
+    if server.platform.trim() == platform {
+        return false;
+    }
+    server.platform = platform.to_string();
+    true
+}
+
+/// 网页设置页保存时载荷里没有 `platform`：空值不能覆盖已经学到的系统名，
+/// 否则改一次密码图标就打回方框。显式给了值（导入地址簿）才按给的存。
+fn keep_learned_platform(incoming: &mut Server, existing: &Server) {
+    if incoming.platform.trim().is_empty() {
+        incoming.platform = existing.platform.clone();
+    }
+}
+
 /// 读一台机器当前会话的任务/子代理计数（底栏胶囊用）。
 ///
 /// 与 [collect_sessions] 不同，这里**不聚合全网**：底栏要的是「我现在看的这条会话
@@ -2397,10 +2425,39 @@ fn push_sessions_snapshot(app: &AppHandle, payload: &serde_json::Value) {
     }
 }
 
+/// 把这一轮快照里学到的系统名写回地址簿。
+///
+/// 只在真的变了时落盘：正常轮询每几秒一轮，每次都写会把 settings.json 磨穿。
+/// `payload` 里的 `platform` 已按「地址簿优先、否则快照 host.platform」解析好。
+fn learn_platforms(app: &AppHandle, shared: &Shared, payload: &serde_json::Value) {
+    let changed = {
+        let mut st = shared.lock().unwrap_or_else(|e| e.into_inner());
+        let mut changed = false;
+        if let Some(entries) = payload.get("servers").and_then(|v| v.as_array()) {
+            for entry in entries {
+                let (Some(id), Some(platform)) = (
+                    entry.get("id").and_then(|v| v.as_str()),
+                    entry.get("platform").and_then(|v| v.as_str()),
+                ) else {
+                    continue;
+                };
+                changed |= adopt_platform(&mut st.servers, id, platform);
+            }
+        }
+        changed.then(|| st.servers.clone())
+    };
+    let Some(servers) = changed else { return };
+    if let Err(e) = write_servers(app, &servers) {
+        crate::native_log::log(format!("平台名写回地址簿失败：{e}"));
+    }
+}
+
 /// 聚合的唯一出口：collect → 真 diff → 写回 → emit → eval 补推。
 /// SSE 来帧、兜底轮询、用户点刷新、配置变更都只调它，不再各写一份 emit。
 fn recompute_sessions(app: &AppHandle, shared: &Shared) {
     let payload = collect_sessions(shared);
+    // 快照里带的系统名顺手写回地址簿：之后这台机器离线，图标还能画对。
+    learn_platforms(app, shared, &payload);
     let count = payload
         .get("servers")
         .and_then(|v| v.as_array())
@@ -5630,7 +5687,11 @@ pub(crate) fn save_server_inner(
     let servers = {
         let mut st = shared.lock().unwrap_or_else(|e| e.into_inner());
         match st.servers.iter_mut().find(|s| s.id == server.id) {
-            Some(existing) => *existing = server.clone(),
+            Some(existing) => {
+                // 载荷里没有 platform 时保住已学到的值，别把图标打回方框。
+                keep_learned_platform(&mut server, existing);
+                *existing = server.clone();
+            }
             None => st.servers.push(server.clone()),
         }
         let servers = st.servers.clone();

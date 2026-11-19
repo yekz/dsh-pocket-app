@@ -166,13 +166,13 @@ test('进行中行接子代理：徽标在前，树只列在跑的', () => {
     drawer.indexOf('agentBadge(agents, p)') < drawer.indexOf('Glyphs.TaskList(context, tone'),
     '子代理徽标排在任务计数左边',
   );
-  // 树：缩进、每行高度、最多几行、收口那一行。
+  // 树：缩进、每行高度、有几个在跑就列几行（用户 2026-11-20 要求去掉三条上限）。
   assert.ok(drawer.includes('const val ACTIVE_TREE_DP = 20f'), '树行 20dp');
-  assert.ok(drawer.includes('const val AGENT_TREE_MAX = 3'), '树上最多 3 行');
-  assert.ok(drawer.includes('还有 $hiddenRunning 个在跑'), '挤不下的在跑者单独报数');
+  assert.ok(!drawer.includes('AGENT_TREE_MAX'), '树不再按条数截断：有几个在跑就列几行');
+  assert.ok(!drawer.includes('还有 $hiddenRunning 个在跑'), '截断没了，收口那一行也一起删');
+  assert.ok(drawer.includes('TreePlan(agents.rows)'), '树直接吃全部在跑的行');
   // 树上只说「谁在干」：跑完的人不占行、也不报数（用户 2026-11-17 要求）。
   assert.ok(!drawer.includes('个已结束'), '已结束的不上树，也不写一行字');
-  assert.ok(drawer.includes('maxOf(agents.working - listed.size, 0)'), '只数挤不下的在跑者');
   assert.ok(drawer.includes('private class TreeElbow('), '连线是自绘的肘形，不是字符图');
   assert.ok(drawer.includes('elapsedSince(startAt'), '树上每行按它自己的开始时刻计时');
   // 颜色：浅色下 done 当文字只有 2.02:1，计数改用 lan。
@@ -240,6 +240,37 @@ test('启动即是空闲的老会话不进进行中，只有本轮跑过的才�
   assert.ok(
     /SessionState\.IDLE\s*\|\|\s*\(\s*wasEngaged\(s\.id\)\s*&&\s*!wasActioned\(s\.id, s\.updatedAt\)\)/.test(shell),
     '进行中过滤器要先过 engaged，再看点没点过',
+  );
+});
+
+test('离线机器的会话不进「进行中」：那一列只回答「现在还有什么在跑」', () => {
+  const shell = read(`${NATIVE_DIR}/NativeShell.kt`);
+  const body = shell.match(/override fun activeSessions\(\)[\s\S]*?\n  \}/)?.[0] ?? '';
+  assert.ok(body.length > 200, `要能定位到 activeSessions 的函数体，实际取到 ${body.length} 字符`);
+  // 离线时 Rust 只能回填上次的会话缓存（stale），里面的 RUNNING 是断开那刻的状态。
+  assert.ok(/if \(!server\.online\) continue/.test(body), '离线机器整台跳过，缓存里的状态不算现在');
+  assert.ok(
+    body.indexOf('server.online') < body.indexOf('stateOf(s)'),
+    '先跳过离线机器，再判会话状态',
+  );
+});
+
+test('平台上一次学到就写回地址簿：机器配置过，离线也画得出图标', () => {
+  const lib = read('app/src-tauri/src/lib.rs');
+  // 真值只有在线快照的 host.platform；离线时只剩地址簿这一份。
+  assert.ok(lib.includes('fn adopt_platform('), '要有把平台写回地址簿的入口');
+  assert.ok(
+    /fn adopt_platform\([\s\S]{0,600}server\.platform = platform/.test(lib),
+    '写的是地址簿条目的 platform 字段',
+  );
+  assert.ok(
+    /fn recompute_sessions\([\s\S]{0,400}learn_platforms\(/.test(lib),
+    '聚合收口里调用，别散在某个调用点',
+  );
+  assert.ok(lib.includes('fn keep_learned_platform('), '网页设置页的保存不带 platform，要保住学到的值');
+  assert.ok(
+    /Some\(existing\) => \{[\s\S]{0,240}keep_learned_platform/.test(lib),
+    'save_server_inner 命中已有条目时要先保住平台',
   );
 });
 

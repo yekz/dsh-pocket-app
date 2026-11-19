@@ -799,6 +799,9 @@ class NativeShell(
   override fun activeSessions(): List<Triple<String, String, SessionRow>> {
     val out = ArrayList<Triple<String, String, SessionRow>>()
     for (server in snapshot.servers) {
+      // 离线机器的列表是上次回填的缓存（stale），状态停在断开那一刻。
+      // 「进行中」回答的是「现在还有什么在跑」，缓存里的 RUNNING 不是现在的状态。
+      if (!server.online) continue
       for (ws in server.workspaces) {
         for (s in ws.sessions) {
           if (!s.blank && (

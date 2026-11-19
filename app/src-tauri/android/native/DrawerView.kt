@@ -402,8 +402,7 @@ class DrawerView(private val activity: Activity, private val shell: ShellActions
   /**
    * 画「进行中」那一列：所有 running 的会话，跨机器、跨工作区。
    *
-   * 上限三条：再多就把抽屉顶掉一半，而用户要的是「一眼看到还在跑」，不是列全。
-   * 有几件列几件；行数多到吃紧时这一列自己滚，不挤列表。
+   * 有几件列几件：条目多到吃紧时这一列自己滚，不挤列表。
    * 点条目仍然是 [openSession] 那条路，和列表里的行没有分叉。
    */
   private fun renderActive(snapshot: SessionSnapshot, p: Theme.Palette) {
@@ -422,7 +421,7 @@ class DrawerView(private val activity: Activity, private val shell: ShellActions
     activeBox.visibility = View.VISIBLE
     // 这一区自己带了下描边，底栏那条线让位，否则两条线叠成一条粗线。
     footLine?.visibility = View.GONE
-    // 全部列出来，不截断：截到三条时剩下的只能靠「还有 N 条」猜，猜不到是哪件。
+    // 全部列出来，不截断：截断后剩下的只能靠「还有 N 条」猜，猜不到是哪件。
     listed.forEach { (serverId, platform, session) ->
       activeList.addView(
         activeRow(serverId, platform, session, p),
@@ -606,17 +605,17 @@ class DrawerView(private val activity: Activity, private val shell: ShellActions
   }
 
 
+  /** 树只列「现在在跑」的人：有几个就列几个，不按条数截断（用户 2026-11-20 要求）。 */
   private fun treePlanOf(session: SessionRow): TreePlan {
-    val agents = session.agents ?: return TreePlan(emptyList(), 0)
-    if (agents.total <= 0) return TreePlan(emptyList(), 0)
-    val listed = agents.rows.take(AGENT_TREE_MAX)
-    return TreePlan(listed, maxOf(agents.working - listed.size, 0))
+    val agents = session.agents ?: return TreePlan(emptyList())
+    if (agents.total <= 0) return TreePlan(emptyList())
+    return TreePlan(agents.rows)
   }
 
   private fun treeHeightOf(session: SessionRow): Float {
     val plan = treePlanOf(session)
     if (plan.listed.isEmpty()) return 0f
-    return ACTIVE_TREE_GAP_DP + plan.lines * ACTIVE_TREE_DP
+    return ACTIVE_TREE_GAP_DP + plan.listed.size * ACTIVE_TREE_DP
   }
 
   /**
@@ -661,15 +660,8 @@ class DrawerView(private val activity: Activity, private val shell: ShellActions
       val gap = dp(ACTIVE_TREE_GAP_DP)
       col.addView(View(context), LinearLayout.LayoutParams(ViewGroup.LayoutParams.MATCH_PARENT, gap))
       plan.listed.forEachIndexed { index, agent ->
-        val last = index == plan.listed.size - 1 && plan.more.isEmpty()
         col.addView(
-          treeRow(agent.label, agent.startAt, last, p),
-          LinearLayout.LayoutParams(ViewGroup.LayoutParams.MATCH_PARENT, dp(ACTIVE_TREE_DP)),
-        )
-      }
-      if (plan.more.isNotEmpty()) {
-        col.addView(
-          treeMoreRow(plan.more, p),
+          treeRow(agent.label, agent.startAt, index == plan.listed.size - 1, p),
           LinearLayout.LayoutParams(ViewGroup.LayoutParams.MATCH_PARENT, dp(ACTIVE_TREE_DP)),
         )
       }
@@ -715,23 +707,6 @@ class DrawerView(private val activity: Activity, private val shell: ShellActions
       activeTicks.add(clock to startAt)
     }
     row.contentDescription = label
-    return row
-  }
-
-  /** 树的收口：挤不下的在跑者折成一行字，不各占一行。 */
-  private fun treeMoreRow(text: String, p: Theme.Palette): View {
-    val row = LinearLayout(context).apply {
-      orientation = LinearLayout.HORIZONTAL
-      gravity = Gravity.CENTER_VERTICAL
-    }
-    row.addView(
-      TreeElbow(context, p.lineStrong, true, dp(TREE_INDENT_DP), dp(10f)),
-      LinearLayout.LayoutParams(dp(TREE_INDENT_DP + 10f), ViewGroup.LayoutParams.MATCH_PARENT),
-    )
-    row.addView(
-      Theme.text(context, 11.5f, p.muted).apply { this.text = text },
-      LinearLayout.LayoutParams(0, ViewGroup.LayoutParams.WRAP_CONTENT, 1f),
-    )
     return row
   }
 
@@ -1417,8 +1392,6 @@ class DrawerView(private val activity: Activity, private val shell: ShellActions
     const val ACTIVE_TREE_GAP_DP = 2f
     /** 树的左沿：与标题左边界同一条线（12 内边距 + 12 图标 + 10 间距）。 */
     const val TREE_INDENT_DP = 34f
-    /** 树上最多画几个在跑的；再多就把这一列吃掉。 */
-    const val AGENT_TREE_MAX = 3
     /** 计数徽标前那枚图标的边长：和行尾 12dp 的平台/模型图标同一档，略小一圈不抢戏。 */
     const val COUNT_ICON_DP = 11f
     /** 抽屉底栏高度：与 0.3.85 的 `.pd-foot` 40px 对齐。 */
@@ -1458,17 +1431,12 @@ private class LineSlot(
 )
 
 /**
- * 树的分层：在跑的最多 [AGENT_TREE_MAX] 条，挤不下的折成末尾一行。
+ * 树的分层：在跑的几个就列几行。
  *
  * 树只回答「现在谁在干」。已经跑完的人一条都不上树，也不报数：徽标的分母
  * 已经写清了总数，再补一行跑完多少是把账单塞进答案里，读起来像还有活没干完。
- * 挤不下的在跑者必须单独报数，否则「5 个在跑只画 3 行」会让人以为只派了 3 个人。
  */
-private class TreePlan(val listed: List<AgentRow>, val hiddenRunning: Int) {
-  val more: String get() = if (hiddenRunning > 0) "还有 $hiddenRunning 个在跑" else ""
-
-  val lines: Int get() = listed.size + if (more.isEmpty()) 0 else 1
-}
+private class TreePlan(val listed: List<AgentRow>)
 
 /**
  * 抽屉底栏的一颗工具键：38×38、按下垫一层 wash。
