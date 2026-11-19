@@ -29,6 +29,9 @@ private const val IDLE_TICK_MS = 5_000L
 private const val RATE_WINDOW_MS = 400L
 private const val TOKEN_COOKIE = "dsh_pocket_token"
 
+/** 代理握手第二跳的标记参数，见 lib/proxy.mjs 的 HANDSHAKE_HOP_PARAM。 */
+private const val HANDSHAKE_HOP_PARAM = "dsh-pocket-hop"
+
 /** 单调毫秒，看门狗与活跃时刻共用。顶层函数，嵌套的 Link 也能调。 */
 private fun nowMs(): Long = android.os.SystemClock.elapsedRealtime()
 
@@ -384,6 +387,24 @@ class RelayInstance(val ip: String, val port: Int) {
 
   // ── 一条页面连接 ────────────────────────────────────────────────────────
 
+  /**
+   * 记一条页面导航到应用内日志（诊断面板可见）。
+   *
+   * 用户报「卡在某个页面」时，必须能看到页面到底请求了哪条地址、回来什么状态码、
+   * 以及代理有没有回握手过渡页——没有这三样就只能靠猜。
+   */
+  private fun note(message: String) = LineRelay.note(message)
+
+  /** 只记页面级导航：静态资源与 API 不记，否则一个首屏就是几十行。 */
+  private fun isNav(head: Head): Boolean {
+    if (head.method != "GET") return false
+    if (head.path.startsWith("/plugins/")) return false
+    val dest = head.header("sec-fetch-dest")
+    if (dest != null) return dest == "document"
+    val p = head.path.substringBefore('?')
+    return !p.contains('.') && !p.startsWith("/api") && !p.startsWith("/dsh-pocket")
+  }
+
   private fun serve(link: Link) {
     val client = link.client
     var up: Upstream? = null
@@ -400,11 +421,14 @@ class RelayInstance(val ip: String, val port: Int) {
         if (rawHead.isNullOrEmpty()) break
         val req = Head(rawHead)
         requestCount += 1
+        val nav = isNav(req)
         val t = currentTarget()
         if (t == null) {
+          if (nav) note("[nav] 线路尚未就绪 ${req.path}")
           fallback(cout, "线路尚未就绪")
           break
         }
+        if (nav) note("[nav] → http://$ip:$port${req.path} 经 ${t.line} ${t.host}:${t.port}")
         // 目标变了（换线）：旧上游整条扔掉，用新线路重开。
         if (up != null && upTarget != t) {
           liveUpstreams.remove(up)
@@ -417,6 +441,7 @@ class RelayInstance(val ip: String, val port: Int) {
         if (up == null || uin == null || uout == null) {
           val fresh = connect(t)
           if (fresh == null) {
+            if (nav) note("[nav] 线路连不上 ${req.path}")
             fallback(cout, "线路连不上")
             break
           }
@@ -442,6 +467,10 @@ class RelayInstance(val ip: String, val port: Int) {
         link.lastReadAt = nowMs()
         val resp = Head(rawResp)
         if (resp.start.isEmpty()) break
+        if (nav) {
+          val hs = resp.header("x-dsh-pocket-handshake")?.let { " handshake=$it" }.orEmpty()
+          note("[nav] ← ${resp.status}${hs} ${req.path}")
+        }
         cout.write(rewriteResponse(resp, t).toByteArray(Charsets.ISO_8859_1))
         cout.flush()
         if (resp.status == 101) {
@@ -847,7 +876,11 @@ class RelayInstance(val ip: String, val port: Int) {
     } else {
       emptyList()
     }
-    if (hasCookie || token.isEmpty()) {
+    // 第二跳（dsh-pocket-hop）要重新种 cookie，必须把 PIN 带回去：代理那边靠它
+    // 在同一个源里再发一次 Set-Cookie。这里跟着 cookie 一起摘掉的话，第二跳就变成
+    // 「没有 PIN、也没有新 cookie」的空转，页面会停在过渡页反复刷新。
+    val hop = kept.any { it.startsWith("$HANDSHAKE_HOP_PARAM=") }
+    if ((hasCookie && !hop) || token.isEmpty()) {
       return if (kept.isEmpty()) base else base + "?" + kept.joinToString("&")
     }
     return base + "?" + (kept + "token=$token").joinToString("&")
@@ -880,6 +913,20 @@ class RelayInstance(val ip: String, val port: Int) {
 object LineRelay {
   private val instances = java.util.concurrent.ConcurrentHashMap<String, RelayInstance>()
   private val lock = Any()
+
+  /**
+   * 记一条日志到应用内日志（诊断面板可见）。
+   *
+   * 真机排障只有这一条可见通道：页面卡住、渲染进程被回收、注入失败，都要留下痕迹，
+   * 否则只能靠猜。桥没装好时静默丢弃，绝不因为写日志把 App 带走。
+   */
+  fun note(message: String) {
+    try {
+      val text = message.replace("\\", "\\\\").replace("\"", "\\\"").replace("\n", " ")
+      NativeShellBridge.submit("shell.logWrite", "{\"level\":\"info\",\"message\":\"$text\"}")
+    } catch (_: Throwable) {
+    }
+  }
 
   /** 机器 → 槽位映射，由 NativeShell 在 WebView 建/淘汰后登记。 */
   private val slotOfMachine = java.util.concurrent.ConcurrentHashMap<String, Int>()

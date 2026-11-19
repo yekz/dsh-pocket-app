@@ -1375,6 +1375,7 @@ pub(crate) fn remember_relay_port(machine: &str, port: u16) {
 /// 端口决定 IP（见 relay_ip_for_port），这里只存端口。
 static RELAY_SLOTS: std::sync::Mutex<Vec<(String, u16)>> = std::sync::Mutex::new(Vec::new());
 
+
 /// Kotlin 侧槽位分配变化时整表替换。重复上报同一个分配无副作用。
 pub(crate) fn set_relay_slots(slots: Vec<(String, u16)>) {
     let mut cur = RELAY_SLOTS.lock().unwrap_or_else(|e| e.into_inner());
@@ -1452,10 +1453,9 @@ fn page_on_relay(app: &AppHandle) -> bool {
     if cur.scheme() != "http" {
         return false;
     }
+    // 页面停在中继上就是本机回环地址：换线只换转发目标，不重载页面。
     let host = cur.host_str().unwrap_or_default();
-    let port = cur.port_or_known_default().unwrap_or(0);
-    // 两个槽位都算中继页；单个全局端口（槽位还没登记时）也要认。
-    host == RELAY_IP_A || host == RELAY_IP_B || effective_relay_port() == port && host == "127.0.0.1"
+    host == RELAY_IP_A || host == RELAY_IP_B
 }
 
 /// 桌面端没有中继，这个判定恒假。
@@ -1500,8 +1500,6 @@ fn mobile_page_on_server(app: &AppHandle, server: &Server) -> bool {
     // 有中继时页面永远停在 127.0.0.1:<端口>，三条线的真实入口都不在这个地址上，
     // 拿它们比一个也不等。能不能原地注入由调用方按「active 是不是这台」判，
     // 这里只确认页面确实是那张远程页，不是本地列表页。
-    // 常驻槽位下，每台电脑各有一个回环口。认任一槽位地址即可——「是不是这台」
-    // 由调用方的 active 判定，这里只确认页面确实停在本机中继上。
     let (slot_ip, slot_port) = relay_addr_for(&server.id);
     if cur.scheme() == "http"
         && cur.host_str() == Some(slot_ip.as_str())

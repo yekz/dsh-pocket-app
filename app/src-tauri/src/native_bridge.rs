@@ -365,6 +365,17 @@ fn clip(text: &str, max: usize) -> String {
     out
 }
 
+/// 前端日志落盘。不需要壳上下文：冷启动时原生壳比 `setup` 早，主线程这一条
+/// 通道必须能写——否则真机上最该看的头几行日志一个字都留不下来。
+fn log_write(params: &str) -> String {
+    let level = crate::native_log::Level::parse(&field(params, "level"));
+    let message = field(params, "message");
+    if !message.is_empty() {
+        crate::native_log::log_at(level, message);
+    }
+    json!({ "ok": true }).to_string()
+}
+
 fn dispatch_inner(method: &str, params: &str) -> String {
     let Some(kind) = route(method) else {
         return json!({ "error": format!("unknown method: {method}") }).to_string();
@@ -392,6 +403,11 @@ fn dispatch_inner(method: &str, params: &str) -> String {
             return json!({ "error": "serverId 与 workspaceId 都不能为空" }).to_string();
         }
         _ => {}
+    }
+    // 日志先处理：它不读壳上下文，而原生壳挂载早于 setup，冷启动那几条日志
+    // 正好发生在 CTX 还没装好之前。放到下面对 CTX 的要求里就会被吞掉。
+    if matches!(kind, Method::LogWrite) {
+        return log_write(params);
     }
     let Some(ctx) = CTX.get() else {
         return json!({ "error": "shell not installed" }).to_string();
@@ -478,14 +494,7 @@ fn dispatch_inner(method: &str, params: &str) -> String {
             json!({ "slots": slots.iter().map(|(id, p)| json!({ "id": id, "port": p })).collect::<Vec<_>>() }).to_string()
         }
         Method::Log => json!({ "text": crate::native_log::dump() }).to_string(),
-        Method::LogWrite => {
-            let level = crate::native_log::Level::parse(&field(params, "level"));
-            let message = field(params, "message");
-            if !message.is_empty() {
-                crate::native_log::log_at(level, message);
-            }
-            json!({ "ok": true }).to_string()
-        }
+        Method::LogWrite => log_write(params),
         Method::Sessions => {
             // 同上：`collect_sessions` 会逐台机器发 HTTP。放进 JNI 里同步跑，
             // 抽屉就永远停着「正在读取会话…」。回上一份快照，后台重算完再推。

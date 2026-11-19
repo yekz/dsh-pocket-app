@@ -117,6 +117,17 @@ test('buildArtifactList 交付优先：同路径的 changed 被丢弃', () => {
   assert.equal(out[0].added, undefined);
 });
 
+test('buildArtifactList 同一路径多次交付：保留 seq 最新的一条', () => {
+  const delivered = [
+    { seq: 3, turn: 1, files: [{ path: '/w/report.txt', description: '第一版' }] },
+    { seq: 9, turn: 4, files: [{ path: '/w/report.txt', description: '第二版' }] },
+  ];
+  const out = buildArtifactList(delivered, []);
+  assert.equal(out.length, 1);
+  assert.equal(out[0].seq, 9, '必须保留最近一次交付，先到先得会留下旧版');
+  assert.equal(out[0].description, '第二版');
+});
+
 test('buildArtifactList 不同路径都保留且按 seq 降序', () => {
   const delivered = [{
     seq: 3,

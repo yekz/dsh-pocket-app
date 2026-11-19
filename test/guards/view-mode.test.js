@@ -189,3 +189,14 @@ test('原生 chat 判定前先拉取会话快照写进 sessionsData，兜底链�
     '兜底分支要等会话快照到位再扫，否则 fallbackSession 扫的仍是初始空数组',
   );
 });
+
+test('单 WebView 下切回网页要回这台电脑的页，不是本地会话屏', () => {
+  // 常驻池关掉以后，切网页不能落到 app_link("", "session")（本地会话列表），
+  // 那等于把人踢出会话。必须走 openSession 回当前机器的中继页。
+  const shell = read('app/src-tauri/android/native/NativeShell.kt');
+  const fn = shell.slice(shell.indexOf('private fun writeViewMode('));
+  assert.match(fn, /val backToMachine = mode == "web" && currentServerId\.isNotEmpty\(\)/,
+    '要判「切网页且当前有机器」');
+  assert.match(fn, /openSession\(currentServerId, sid\.ifEmpty \{ currentSessionId \}\)/,
+    '回机器页走 openSession');
+});

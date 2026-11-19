@@ -46,6 +46,27 @@ class NativeShell(
     // 换网只换它的转发目标，不用重载页面。等用户点开抽屉才起就晚了。
     startLineRelay()
     reportLogTimezone()
+    installCrashLog()
+  }
+
+  /**
+   * 未捕获异常先落日志，再交给系统默认处理。
+   *
+   * 真机闪退只有这一条线索：进程一死，界面上的东西全没了，日志面板也打不开。
+   * 写进应用内日志后，重启 App 就能在诊断里看到崩在哪一行。
+   */
+  private fun installCrashLog() {
+    val previous = Thread.getDefaultUncaughtExceptionHandler()
+    Thread.setDefaultUncaughtExceptionHandler { thread, error ->
+      try {
+        LineRelay.note(
+          "未捕获异常 ${thread.name}: ${error.javaClass.name}: ${error.message}\n" +
+            error.stackTraceToString().take(2000)
+        )
+      } catch (_: Throwable) {
+      }
+      previous?.uncaughtException(thread, error)
+    }
   }
 
   /**
@@ -117,14 +138,20 @@ class NativeShell(
   private var webView: WebView? = null
 
   /**
-   * 每台电脑一个常驻 WebView 的池。由 MainActivity 在 bindWebView 时通过
-   * [configureResidentPool] 注入配置器（三座桥是它的 inner class，壳够不着）。
-   * 没配置时保持单 WebView 老行为。
+   * 每台电脑一个常驻 WebView 的池（当前关闭，单 WebView 为主路径）。
+   *
+   * 关闭原因：池自建第二个 WebView 之后，槽位复用主 WebView、异步回包乱序、
+   * 渲染进程被回收这几处只能在真机上暴露，连着出「点 A 打开 B」「切过去闪退」
+   * 「网页模式显示本地骨架屏」。单 WebView 换电脑靠一次导航：慢一点，但稳。
+   *
+   * 重新打开时，`lib.rs` 的 `page_on_relay` 与 `mobile_page_on_server` 要一起
+   * 改回按机器判（现在是按主 WebView 的 URL 判，那是单 WebView 的判据）。
    */
   private var residentPool: ResidentWebViewPool? = null
 
   /** MainActivity 建好配置器后调：把常驻池接进来。 */
   fun configureResidentPool(configurator: WebViewConfigurator) {
+    if (!RESIDENT_WEBVIEWS) return
     if (residentPool != null) return
     residentPool = ResidentWebViewPool(activity, configurator, this) { slots ->
       val body = org.json.JSONObject()
@@ -402,6 +429,15 @@ class NativeShell(
    * 常驻路径：切到这台机器的 WebView（首次则登记槽位并加载它的回环地址），
    * 然后让 Rust 算「点开会话」的脚本注入进去——整条路不导航，页面不重载。
    */
+  /**
+   * 点开会话的请求序号。
+   *
+   * openResident 是异步的：rapid 点两台电脑的会话时，两次请求的回包到达顺序不保证。
+   * 没有序号就会出现「先点 A、后点 B，A 的回包最后到，把页面切回 A」，真机现象就是
+   * 「切另一台电脑的会话，最后打开的却是会话 B」。只有最新一次点击的回包能动手。
+   */
+  private var openSeq = 0
+
   private fun openResident(
     serverId: String,
     sessionId: String,
@@ -409,6 +445,7 @@ class NativeShell(
     pool: ResidentWebViewPool,
     isNew: Boolean,
   ) {
+    val seq = ++openSeq
     val wasResident = pool.hasResident(serverId)
     // 首次：必须先选槽位，才能把端口一起告诉 Rust，否则它算的是 A 的地址。
     // ensure 不依赖 url（B 槽的 loadUrl 挪到拿到 Rust 回环地址之后）。
@@ -422,22 +459,29 @@ class NativeShell(
       .toString()
     // Rust 记 active + 算回环地址和注入脚本。不导航。
     NativeShellBridge.submit("shell.residentTarget", body).whenComplete { raw, err ->
+      if (seq != openSeq) return@whenComplete
       if (err != null) {
-        activity.runOnUiThread { flash("打不开这条会话：${err.message ?: "未知错误"}") }
+        activity.runOnUiThread {
+          if (seq != openSeq) return@runOnUiThread
+          flash("打不开这条会话：${err.message ?: "未知错误"}")
+        }
         return@whenComplete
       }
       val obj = try { Json.parseObject(raw ?: "") } catch (_: Throwable) { null }
       val script = obj?.optString("js", "") ?: ""
       if (script.isEmpty()) {
-        activity.runOnUiThread { flash("打不开这条会话：没拿到页面脚本") }
+        activity.runOnUiThread {
+          if (seq != openSeq) return@runOnUiThread
+          flash("打不开这条会话：没拿到页面脚本")
+        }
         return@whenComplete
       }
       activity.runOnUiThread {
-        // 槽位 A 复用主 WebView，它会被本地会话页/原生聊天页借走。切原生再切回网页后，
-        // entries 里还记着这台机器「已常驻」，但 WebView 早已不在自己的回环页上。
-        // 这时若信 wasResident 跳过加载，activate 出来的是本地骨架屏「正在打开会话…」，
-        // 注入脚本也打在错页面上，永远等不到 [data-conversation-session]。
-        // 所以判据必须是「页面现在真的还在这台机器上」，不只是「登记过」。
+        // 回包回来时用户可能已经点了别的机器：那次点击会再取一个新序号，
+        // 这里的 seq 就过期了，直接丢弃，否则会把页面切回上一台。
+        if (seq != openSeq) return@runOnUiThread
+        // 页面是不是还停在这台机器自己的回环页上。渲染进程被回收过、或页面被
+        // 导航走（切模式）都会让这条为假，那就重新加载，而不是把错页面显示出来。
         val onPage = pool.isOnMachine(serverId)
         if (!onPage) {
           val url = obj?.optString("url", "") ?: ""
@@ -1620,6 +1664,10 @@ class NativeShell(
         return@whenComplete
       }
       activity.runOnUiThread {
+        // 切原生前先把池页全部退场、把壳的当前 WebView 换回主 WebView。
+        // 否则下面的 loadUrl 会打在池页上，把那台电脑的常驻页导航成本地聊天页，
+        // 再切回网页就得整页重载——常驻的意义全没了。
+        if (mode != "web") residentPool?.hide()
         // 空 sid（冷启动就在原生、还没开过会话）不能走 openResident：Rust 会把它当成
         // 「新建会话」造出一条空条目。这种情况退回 Rust 的会话屏落地页，让本地页自己续。
         val wentResident = if (mode == "web" && residentPool != null &&
@@ -1632,7 +1680,13 @@ class NativeShell(
         } else {
           false
         }
-        if (!wentResident) {
+        val backToMachine = mode == "web" && currentServerId.isNotEmpty() &&
+          sid.ifEmpty { currentSessionId }.isNotEmpty()
+        if (!wentResident && backToMachine) {
+          // 单 WebView：切回网页就是回这台电脑的页。走 openSession 才会按已知线路
+          // 算出中继地址（view_entry），比拿远程真实地址直连更稳，也不丢缓存。
+          openSession(currentServerId, sid.ifEmpty { currentSessionId })
+        } else if (!wentResident) {
           // 切原生落本地聊天页（app_chat_link），或没有当前机器的兜底：Rust 给的会话落地页。
           // 远程 DSH 页是 SPA，eval 的 location.href= 会被路由守卫吞掉，必须真 loadUrl。
           val url = root.optString("url", "")
@@ -2344,8 +2398,13 @@ class NativeShell(
       NativeShellSink.KIND_ARTIFACTS -> {
         // 产物快照从 Rust 推来。下载链接要能在系统浏览器里打开（ACTION_VIEW 没有
         // WebView cookie），所以用本机回环绝对地址；token 交给 LineRelay 自动补。
+        // 必须按当前机器取中继槽位：常驻多机时 A/B 各绑一个回环口（127.0.0.1 /
+        // 127.0.0.2），每台页面的 token 与目标都不同；用全局 relayPort 会把机器 B
+        // 的产物链接发进 A 槽，下错文件或 401。forMachine 空串回退默认 A（单机路径）。
         val servers = ArtifactParser.parseArtifacts(payloadJson)
-        val base = if (relayPort > 0) "http://127.0.0.1:$relayPort" else ""
+        val instance = LineRelay.forMachine(currentServerId)
+        val port = instance.port()
+        val base = if (port > 0) "http://${instance.ip}:$port" else ""
         rightDrawer?.renderArtifacts(servers, base)
       }
       NativeShellSink.KIND_UPDATE -> settings?.render()
@@ -2409,6 +2468,9 @@ class NativeShell(
   }
 
   private companion object {
+    /** 单 WebView 为默认：换电脑走一次导航，慢但稳（见 residentPool 注释）。 */
+    private const val RESIDENT_WEBVIEWS = false
+
     const val STAGE_NAVIGATE = "navigate"
 
     const val ANIM_MS = 180L

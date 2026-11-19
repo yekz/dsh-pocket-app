@@ -102,8 +102,11 @@ test('Rust 按机器算中继地址，page_on_relay 覆盖两个槽', () => {
   assert.match(lib, /fn relay_port_for\(/, '按机器取端口');
   assert.match(lib, /fn effective_relay_addr\(/, '要验活');
   assert.match(lib, /fn page_on_relay\(app: &AppHandle\) -> bool/, '仍保留同名判定');
+  // 单 WebView：页面停在哪个地址就是哪个地址，判定读主 WebView 的 URL。
+  // （常驻池关闭时这才是对的口径；池若重新打开，要改成按机器判。）
   const fn = lib.slice(lib.indexOf('fn page_on_relay(app: &AppHandle) -> bool'));
-  assert.match(fn.slice(0, 900), /RELAY_IP_B|relay_addr_for|127\.0\.0\.2/, '判定要覆盖 B 槽');
+  assert.match(fn.slice(0, 700), /host == RELAY_IP_A \|\| host == RELAY_IP_B/, '两个回环 IP 都要认');
+  assert.doesNotMatch(fn.slice(0, 700), /VIEW_MACHINE/, '单 WebView 下不靠 VIEW_MACHINE');
 });
 
 test('Kotlin 把槽位分配报给 Rust', () => {
@@ -121,4 +124,13 @@ test('换电脑时切到常驻页而不是导航', () => {
   const resident = lib.slice(lib.indexOf('pub(crate) fn resident_target('));
   const fn = resident.slice(0, resident.indexOf('\n}', resident.indexOf('{')) + 2);
   assert.match(fn, /open_session_js\(session_id, workspace\)/, '常驻切会话走点开脚本，不导航');
+});
+
+test('常驻池默认关闭，单 WebView 是主路径', () => {
+  // 池子留着（能再开），但默认必须关：开着时真机连出「点 A 打开 B」「切过去闪退」。
+  assert.match(shell, /private const val RESIDENT_WEBVIEWS = false/, '默认关');
+  assert.match(shell, /fun configureResidentPool\(configurator: WebViewConfigurator\) \{\s*\n\s*if \(!RESIDENT_WEBVIEWS\) return/,
+    '注入配置器时先看开关，关着就不建池');
+  const pool = shell.slice(shell.indexOf('val pool = residentPool'));
+  assert.match(pool, /if \(pool != null\)/, '没池就走原来的单 WebView 路径');
 });

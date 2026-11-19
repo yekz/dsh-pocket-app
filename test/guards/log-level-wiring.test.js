@@ -36,8 +36,11 @@ test('native_bridge 把 shell.logWrite 分发到 native_log', () => {
   const bridge = read('app/src-tauri/src/native_bridge.rs');
   const log = read('app/src-tauri/src/native_log.rs');
   assert.match(bridge, /"shell\.logWrite" => Some\(Method::LogWrite\)/, 'route 要认 shell.logWrite');
-  assert.match(bridge, /Method::LogWrite => \{[\s\S]{0,300}log_at\(level, message\)/,
-    '分发要写进 native_log 且带等级');
+  // 实现在 log_write() 里，两处调用点共用它：不依赖壳上下文（冷启动时 CTX 还没装好），
+  // 分发臂只转手。
+  assert.match(bridge, /Method::LogWrite => log_write\(params\)/, '分发臂转给 log_write');
+  assert.match(bridge, /fn log_write\(params: &str\) -> String \{[\s\S]{0,400}log_at\(level, message\)/,
+    'log_write 要写进 native_log 且带等级');
   assert.match(log, /pub fn log_at\(level: Level/, 'native_log 要有分级写入口');
   assert.match(log, /pub enum Level/, '等级枚举存在');
 });
