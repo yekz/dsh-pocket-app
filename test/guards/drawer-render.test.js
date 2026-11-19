@@ -106,3 +106,25 @@ test('窄屏导航：点按后的选中态观察改走 subscribeDom，不再自�
   assert.doesNotMatch(overlay, /navObserver\.observe\(/, '还在自建观察 drawer 全子树');
   assert.doesNotMatch(overlay, /attributeFilter:\s*\['aria-selected'\]/, '旧的专用 observer 字面量还在');
 });
+
+// ---------- 安卓原生右抽屉：产物区排在积分之上 ----------
+
+test('原生右抽屉：产物区插在积分卡之前、纳入签名、文件名可点下载', () => {
+  const view = read('app/src-tauri/android/native/RightDrawerView.kt');
+  // 用户要求「显示到积分面板上面」：产物区 addView 必须在 summary 之前。
+  const artifactsAt = view.indexOf('addView(artifactsSection');
+  const summaryAt = view.indexOf('body.addView(summary(totals))');
+  assert.ok(artifactsAt > 0 && summaryAt > 0, '产物区与积分卡都要追加到抽屉正文');
+  assert.ok(artifactsAt < summaryAt, '产物区必须排在积分卡之前');
+  // 产物变化要触发重画：签名必须纳入产物内容，否则 2 秒一次的积分刷新会漏掉产物变更。
+  const sig = view.slice(view.indexOf('val sig ='), view.indexOf('if (sig == signature) return'));
+  assert.ok(/artifact/i.test(sig), '签名要纳入产物，否则产物变了不重画');
+  // 产物行是 TextView 设点击 → 下载，不按 HTML 拼，也不引入新控件栈。
+  assert.ok(/fun artifactRow\(/.test(view), '要有产物行构造函数');
+  assert.ok(
+    /artifactRow[\s\S]{0,2000}setOnClickListener/.test(view) ||
+      /setOnClickListener[\s\S]{0,300}openExternal/.test(view),
+    '产物行点击要触发下载（shell.openExternal）',
+  );
+  assert.ok(/暂无产物/.test(view), '空态文案要有');
+});

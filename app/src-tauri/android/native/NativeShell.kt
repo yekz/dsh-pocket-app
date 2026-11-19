@@ -2341,6 +2341,13 @@ class NativeShell(
         footBar?.renderActive(activeSessions().size)
         settings?.render()
       }
+      NativeShellSink.KIND_ARTIFACTS -> {
+        // 产物快照从 Rust 推来。下载链接要能在系统浏览器里打开（ACTION_VIEW 没有
+        // WebView cookie），所以用本机回环绝对地址；token 交给 LineRelay 自动补。
+        val servers = ArtifactParser.parseArtifacts(payloadJson)
+        val base = if (relayPort > 0) "http://127.0.0.1:$relayPort" else ""
+        rightDrawer?.renderArtifacts(servers, base)
+      }
       NativeShellSink.KIND_UPDATE -> settings?.render()
       NativeShellSink.KIND_READY -> {
         // Rust 侧桥上下文注册好了：把之前扑空的调用立刻补一遍，别等轮询。

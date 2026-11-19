@@ -2,6 +2,7 @@ package com.yekz.dshpocket.native
 
 import android.content.Context
 import android.graphics.drawable.GradientDrawable
+import android.net.Uri
 import android.view.Gravity
 import android.view.View
 import android.widget.FrameLayout
@@ -34,6 +35,11 @@ import java.util.Locale
  */
 class RightDrawerView(context: Context, private val shell: NativeShell) : FrameLayout(context) {
 
+  companion object {
+    /** 与 lib/artifacts.mjs 的 FILE_DOWNLOAD_PATH 同值（SSOT 守卫不扫 .kt，这里手动对齐）。 */
+    const val FILE_DOWNLOAD_PATH = "/__dsh-pocket/file"
+  }
+
   private val p = Theme.palette(context)
   private val atText = Theme.text(context, 11f, p.faint, Theme.Face.MONO)
   private val body = LinearLayout(context).apply { orientation = LinearLayout.VERTICAL }
@@ -42,8 +48,13 @@ class RightDrawerView(context: Context, private val shell: NativeShell) : FrameL
     addView(body, LayoutParams(LayoutParams.MATCH_PARENT, LayoutParams.WRAP_CONTENT))
   }
 
-  /** 上一次画的快照签名（`at|status`）。一样就不重画，免得打断正在滚的列表。 */
+  /** 上一次画的快照签名（积分内容 + 产物内容）。一样就不重画，免得打断正在滚的列表。 */
   private var signature = ""
+  /** 两条数据路分别推进来：积分由页面推、产物由 Rust 事件推。各自存一份，合成一屏。 */
+  private var creditsJson: String? = null
+  private var artifactServers: List<ArtifactServer> = emptyList()
+  /** 下载链接的回环基址（http://127.0.0.1:<relayPort>），由宿主在拿到中继端口后设进来。 */
+  private var artifactBaseUrl: String = ""
 
   init {
     // 面板铺满全高，会盖到顶底栏那两行，也就会压到状态栏下面；让系统栏的 inset 变成内边距。
@@ -110,10 +121,47 @@ class RightDrawerView(context: Context, private val shell: NativeShell) : FrameL
    * 滚动位置自己存取，所以不会像网页那样必须「滚动中跳过刷新」。
    */
   fun render(json: String?) {
+    // 积分与产物两条数据路分别推进来，各存一份再合成一屏。
+    creditsJson = json
+    paint()
+  }
+
+  /**
+   * 产物事件入口（Rust push_event("artifacts") → NativeShell.onEvent → 这里）。
+   * [servers] 是整份快照里的机器行，[baseUrl] 是本机回环绝对地址（http://127.0.0.1:<端口>）；
+   * token 不在这里拼——LineRelay 会给每个请求自动补当前线路的 token。
+   */
+  fun renderArtifacts(servers: List<ArtifactServer>, baseUrl: String) {
+    artifactServers = servers
+    artifactBaseUrl = baseUrl
+    paint()
+  }
+
+  /** 当前这台机器的产物行：按宿主传来的当前机器 id 认，找不到取第一条非空的。 */
+  private fun currentArtifacts(): ArtifactServer? {
+    val want = shell.currentServerId
+    return artifactServers.firstOrNull { it.id == want && (it.artifacts.isNotEmpty() || it.error.isNotEmpty()) }
+      ?: artifactServers.firstOrNull { it.artifacts.isNotEmpty() || it.error.isNotEmpty() }
+  }
+
+  private fun paint() {
+    val json = creditsJson
     val data = try {
       if (json.isNullOrBlank()) null else JSONObject(json)
     } catch (e: Exception) {
       null
+    }
+    // 产物区独立于积分存在：积分还没推来时，产物也该能单独画。
+    val cur = currentArtifacts()
+    val artifactsSig = cur?.let { s ->
+      s.error + "|" + s.artifacts.joinToString("|") { it.path + ":" + it.name + ":" + it.source }
+    } ?: ""
+    if (data == null && cur == null) {
+      signature = ""
+      atText.text = ""
+      body.removeAllViews()
+      body.addView(emptyNote())
+      return
     }
     val totals = data?.optJSONObject("totals")
     if (data != null && data.optBoolean("nodata", false)) {
@@ -123,37 +171,98 @@ class RightDrawerView(context: Context, private val shell: NativeShell) : FrameL
       body.addView(nodataNote())
       return
     }
-    if (data == null || totals == null) {
-      signature = ""
-      atText.text = ""
-      body.removeAllViews()
-      body.addView(emptyNote())
-      return
-    }
-    val at = data.optLong("at", 0L)
+    val at = data?.optLong("at", 0L) ?: 0L
     if (at > 0L) atText.text = "更新 " + SimpleDateFormat("HH:mm", Locale.getDefault()).format(Date(at))
     // 签名只看内容，不看 at：插件 2 秒刷一次时间戳，按 at 比对就是 2 秒整屏重建一次，
-    // 屏幕上表现为不停闪。时间戳单独更新，不牵动列表。
-    val sig = totals.toString() + "|" + (data.optJSONArray("groups")?.toString() ?: "") + "|" + str(data, "status")
+    // 屏幕上表现为不停闪。时间戳单独更新，不牵动列表。产物也在签名里，改了就得重画。
+    val totalsStr = if (totals == null) "" else totals.toString()
+    val sig = totalsStr + "|" + (data?.optJSONArray("groups")?.toString() ?: "") +
+      "|" + (data?.let { str(it, "status") } ?: "") + "|A:" + artifactsSig
     if (sig == signature) return
     signature = sig
 
     val keepY = scroll.scrollY
     body.removeAllViews()
-    body.addView(summary(totals))
+    // 用户要求「显示到积分面板上面」：产物区排在积分卡之前。
+    val artifactsSection = artifactsSection(cur)
+    if (artifactsSection != null) body.addView(artifactsSection)
+    if (totals != null) {
+      body.addView(summary(totals))
 
-    val groups = data.optJSONArray("groups") ?: JSONArray()
-    for (gi in 0 until groups.length()) {
-      val g = groups.optJSONObject(gi) ?: continue
-      val accounts = g.optJSONArray("accounts") ?: JSONArray()
-      body.addView(groupHead(str(g, "name"), accounts))
-      if (accounts.length() == 0) body.addView(note("没有可显示的账号"))
-      for (ai in 0 until accounts.length()) {
-        val a = accounts.optJSONObject(ai) ?: continue
-        body.addView(accountRow(a))
+      val groups = data?.optJSONArray("groups") ?: JSONArray()
+      for (gi in 0 until groups.length()) {
+        val g = groups.optJSONObject(gi) ?: continue
+        val accounts = g.optJSONArray("accounts") ?: JSONArray()
+        body.addView(groupHead(str(g, "name"), accounts))
+        if (accounts.length() == 0) body.addView(note("没有可显示的账号"))
+        for (ai in 0 until accounts.length()) {
+          val a = accounts.optJSONObject(ai) ?: continue
+          body.addView(accountRow(a))
+        }
       }
     }
     scroll.post { scroll.scrollTo(0, keepY) }
+  }
+
+  /**
+   * 产物区：一张卡，标题 + 每台一行文件名（可点下载）。
+   * 全是原生 TextView，不按 HTML 拼；文件名来自 DSH 宿主，只走 setText。
+   */
+  private fun artifactsSection(cur: ArtifactServer?): View? {
+    if (cur == null) return null
+    val box = LinearLayout(context).apply {
+      orientation = LinearLayout.VERTICAL
+      setPadding(Theme.dp(context, 12f), Theme.dp(context, 4f), Theme.dp(context, 12f), Theme.dp(context, 10f))
+    }
+    val title = Theme.text(context, 11f, p.muted, Theme.Face.SANS_BOLD)
+    title.text = "会话产物"
+    box.addView(title)
+    if (cur.error.isNotEmpty()) {
+      box.addView(note(cur.error))
+      return box
+    }
+    if (cur.artifacts.isEmpty()) {
+      box.addView(note("暂无产物"))
+      return box
+    }
+    for (a in cur.artifacts) {
+      box.addView(artifactRow(a))
+    }
+    return box
+  }
+
+  /** 一行产物：左边文件名（点一下下载），右边来源 / 增删行数。 */
+  private fun artifactRow(a: Artifact): View {
+    val row = LinearLayout(context).apply {
+      orientation = LinearLayout.HORIZONTAL
+      gravity = Gravity.CENTER_VERTICAL
+      setPadding(0, Theme.dp(context, 5f), 0, Theme.dp(context, 5f))
+    }
+    val name = Theme.text(context, 12.5f, p.clayText, Theme.Face.SANS)
+    name.text = a.name.ifBlank { a.path.ifBlank { "产物" } }
+    name.isSingleLine = true
+    name.ellipsize = android.text.TextUtils.TruncateAt.END
+    row.addView(name, LinearLayout.LayoutParams(0, LayoutParams.WRAP_CONTENT, 1f))
+    val meta = when (a.source) {
+      "delivered" -> "交付"
+      "changed" -> if (a.added != 0 || a.deleted != 0) "改动 +${a.added} −${a.deleted}" else "改动"
+      else -> ""
+    }
+    if (meta.isNotEmpty()) {
+      val m = Theme.text(context, 10f, p.faint, Theme.Face.MONO)
+      m.text = meta
+      row.addView(m, LinearLayout.LayoutParams(LayoutParams.WRAP_CONTENT, LayoutParams.WRAP_CONTENT).apply {
+        leftMargin = Theme.dp(context, 6f)
+      })
+    }
+    // 点击交系统打开：open_external 在 Android 上是 ACTION_VIEW，指向文件的下载链接；
+    // content-disposition:attachment 让系统下载器接到文件。token 由 LineRelay 自动补。
+    if (a.path.isNotEmpty() && artifactBaseUrl.isNotEmpty()) {
+      val url = artifactBaseUrl.trimEnd('/') + FILE_DOWNLOAD_PATH +
+        "?path=" + Uri.encode(a.path) + "&name=" + Uri.encode(a.name.ifBlank { a.path })
+      row.setOnClickListener { shell.openExternal(url) }
+    }
+    return row
   }
 
   private fun summary(totals: JSONObject): View {
