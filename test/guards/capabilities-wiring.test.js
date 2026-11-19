@@ -67,3 +67,14 @@ test('style.css 有命令结果面板样式', () => {
   const css = read('app/src/style.css');
   assert.match(css, /\.chat-command-result/, '命令结果面板样式');
 });
+
+test('命令结果面板要向上浮起，不能在文档流里被挤出屏幕', () => {
+  const css = read('app/src/style.css');
+  // 工具条贴着屏幕底。面板若走文档流向下生长，标题栏留在屏内、正文全在屏外
+  // （acp-cache 报告几 KB，用户完全看不到）。必须像菜单一样绝对定位、bottom:100% 向上浮。
+  const block = css.match(/\.chat-command-result\s*\{[^}]*\}/);
+  assert.ok(block, '必须有 .chat-command-result 规则块');
+  assert.match(block[0], /position:\s*absolute/, '面板必须绝对定位');
+  assert.match(block[0], /bottom:\s*100%/, '面板必须浮在工具条上方');
+  assert.match(block[0], /max-height/, '面板必须有高度上限才能滚');
+});
