@@ -48,9 +48,14 @@ test('新建会话成功后要记下「当前在哪台电脑」，否则之后�
   );
 });
 
-test('新建会话跨机器时也要清页面缓存（与切会话同一条前置）', () => {
-  const body = kotlinFn(shell, 'fun newSession(');
-  assert.match(body, /if \(crossMachine\) dropStalePageCache\(\)/, '换电脑要重新取文档，缓存不清就还是上一台的 HTML');
+test('新建会话与切会话走同一条导航路径，一次性参数对新会话同样生效', () => {
+  // 两者都落到 connect_to，导航地址统一在这里加 dsh-pocket-nav；只要不在 Kotlin
+  // 里各写一套导航，新会话就不会漏掉防陈旧文档的那一层。
+  assert.match(lib, /fn new_session_inner\(/, '要有新建会话的入口');
+  const fn = lib.slice(lib.indexOf('fn new_session_inner('));
+  assert.match(fn.slice(0, 2500), /connect_to\(/, '新建会话也走 connect_to，别自己拼导航');
+  assert.doesNotMatch(shell.slice(shell.indexOf('fun newSession('), shell.indexOf('fun newSession(') + 2000),
+    /dropStalePageCache\(\)/, '新建会话不许整片清缓存');
 });
 
 test('没有标题的会话显示「新会话」，不显示 session-<uuid>', () => {

@@ -23,10 +23,14 @@ test('改写响应头时把 set-cookie 过一遍 relaxCookie', () => {
   assert.match(body, /relaxCookie\(/, 'set-cookie 要过 relaxCookie');
 });
 
-test('换电脑前清掉 WebView 的 HTTP 缓存', () => {
+test('换电脑不整片清 WebView 缓存：文档靠一次性参数区分，插件包靠中继本地缓存', () => {
+  // 曾经用 clearCache(true) 解决「换机器后拿到上一台 HTML」。代价是整片缓存丢掉，
+  // 每换一次机器就要重新取 2 MB 壳 + 7.9 MB 插件包——正是用户抱怨的「每次十来秒」。
+  // 现在文档地址每拍带 dsh-pocket-nav=<n>，URL 不同就不可能命中旧文档；
+  // 插件包按机器分键缓存在 PluginCache，换机器也能命中。
   const shell = read('app/src-tauri/android/native/NativeShell.kt');
-  assert.match(shell, /private fun dropStalePageCache\(\)/, '要有清缓存的函数');
-  assert.match(shell, /clearCache\(true\)/, '必须连磁盘缓存一起清，clearCache(false) 只清内存');
-  const fn = shell.slice(shell.indexOf('fun openSession(serverId: String, sessionId: String)'));
-  assert.match(fn.slice(0, 1200), /if \(crossMachine\) dropStalePageCache\(\)/, '换电脑才清，同机切会话不清');
+  const open = shell.slice(shell.indexOf('fun openSession(serverId: String, sessionId: String)'));
+  const fresh = shell.slice(shell.indexOf('fun newSession(serverId: String, workspaceId: String)'));
+  assert.doesNotMatch(open.slice(0, 2000), /dropStalePageCache\(\)/, '换电脑不许整片清缓存');
+  assert.doesNotMatch(fresh.slice(0, 2000), /dropStalePageCache\(\)/, '新建会话也不许整片清缓存');
 });

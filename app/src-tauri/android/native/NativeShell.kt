@@ -1328,13 +1328,6 @@ class NativeShell(
    * 旧 HTML 仍指向旧 rev，上游对过期 rev 回的是「200 + 空 body」，页面就报
    * `HTML did not preload @deepseek-ai/dsh-client-modules/client.js`。清掉之后重新拉一次页面。
    */
-  private fun dropStalePageCache() {
-    activity.runOnUiThread {
-      currentWebView()?.clearCache(true)
-      webView?.clearCache(true)
-    }
-  }
-
   fun openSession(serverId: String, sessionId: String) {
     if (serverId.isEmpty() || sessionId.isEmpty()) return
 
@@ -1354,8 +1347,6 @@ class NativeShell(
     val crossMachine = serverId != currentServerId
     PluginCache.resetStats()
     LineRelay.resetTraffic()
-    if (crossMachine) dropStalePageCache()
-
     if (crossMachine) openProgress?.begin(nameOfServer(serverId), titleOfSession(serverId, sessionId))
     val body = JSONObject()
       .put("serverId", serverId)
@@ -1407,7 +1398,6 @@ class NativeShell(
     LineRelay.resetTraffic()
     // 换电脑就等于换一份页面：不清缓存，取回来的还是上一台留下的 HTML，
     // 里面的插件 rev 属于上一台，页面会报「HTML did not preload」。
-    if (crossMachine) dropStalePageCache()
     if (crossMachine) openProgress?.begin(nameOfServer(serverId), "新建会话")
     val body = JSONObject()
       .put("serverId", serverId)
