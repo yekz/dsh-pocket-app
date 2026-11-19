@@ -48,3 +48,28 @@ test('hub Snapshot/SSE 帧格式钉死：snapshot / patch / 20s ping', () => {
   assert.match(artifacts, /HEARTBEAT_MS/, '心跳间隔必须用常量');
   assert.match(artifacts, /generatedAt/, '快照必须带 generatedAt');
 });
+
+test('空 session 时插件自己解析当前会话，per-machine SSE 才不会恒空', () => {
+  const index = read('lib/index.js');
+  assert.match(index, /resolveCurrentSession/, '无 session 参数时必须能解析当前会话');
+  assert.match(index, /setCurrentSession/, 'session/event 必须把当前会话告诉产物源');
+  assert.match(index, /sessionController/, '当前会话兜底来自 sessionController.list');
+});
+
+test('Rust 壳订阅、聚合与三路广播接线钉死（端点常量跨语言一致）', () => {
+  const rust = read('app/src-tauri/src/lib.rs');
+  assert.match(rust, /const ARTIFACTS_PATH: &str = "\/__dsh-pocket\/artifacts";/);
+  assert.match(rust, /const ARTIFACTS_STREAM_PATH: &str = "\/__dsh-pocket\/artifacts\/stream";/);
+  assert.match(rust, /fn artifacts_signature/, '签名去掉 generatedAt 才不会恒变');
+  assert.match(rust, /fn parse_artifacts_frames/, 'SSE 帧只取 snapshot/patch 的 data');
+  assert.match(rust, /fn collect_artifacts/, '聚合是唯一取数出口');
+  assert.match(rust, /fn recompute_artifacts/, '签名变更才广播');
+  assert.match(rust, /fn spawn_artifacts_subscribers/, '每台机器一条 SSE 订阅');
+  assert.match(rust, /fn stream_artifacts/, 'SSE 只读信号');
+  assert.match(rust, /fn push_artifacts_snapshot/, '远程页立面补推');
+  assert.match(rust, /push_event\(KIND_ARTIFACTS/, '原生抽屉走 push_event');
+  assert.match(rust, /app\.emit\("pocket:\/\/artifacts"/, 'Tauri 事件面');
+  assert.match(rust, /window\.__pocketArtifacts/, '立面 eval 面');
+  assert.match(rust, /artifacts_snapshot/, 'AppState 缓存快照');
+  assert.match(rust, /artifacts_bus/, 'AppState 订阅总线');
+});
