@@ -72,8 +72,10 @@
            React 把聊天 UI 渲染进 #chatRoot；不经过网络加载远程整页。 -->
       <section id="chat" class="view chat-view" hidden>
         <!-- 静态骨架：CopilotKit 大包是动态 import，await 期间 #chatRoot 是空的。
-             这里先画一屏占位，React 挂载前由 chat.jsx 移除，避免白屏。 -->
-        <div id="chatRoot" class="chat-root"><div class="chat-skeleton" aria-hidden="true"><div class="chat-skeleton-line"></div><div class="chat-skeleton-line"></div><div class="chat-skeleton-line short"></div><div class="chat-skeleton-line"></div><p class="chat-skeleton-hint">正在打开会话…</p></div></div>
+             这里先画一屏占位，React 挂载前由 chat.jsx 移除，避免白屏。
+             只画灰条，不写「正在打开会话…」之类的话：卡住时那句话像个假状态，
+             用户会以为在等一个永远不来的加载。 -->
+        <div id="chatRoot" class="chat-root"><div class="chat-skeleton" aria-hidden="true"><div class="chat-skeleton-line"></div><div class="chat-skeleton-line"></div><div class="chat-skeleton-line short"></div><div class="chat-skeleton-line"></div></div></div>
         <footer class="foot chat-foot">
           <button id="chatDrawer" class="btn link foot-drawer" type="button" aria-label="工作区" aria-expanded="false">
             <span class="foot-drawer-icon" aria-hidden="true"></span>工作区
