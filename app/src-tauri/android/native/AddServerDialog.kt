@@ -27,7 +27,7 @@ import org.json.JSONObject
  */
 class AddServerDialog(
   private val activity: Activity,
-  private val shell: NativeShell,
+  private val shell: ShellActions,
   private val existing: ServerInfo? = null,
 ) : Dialog(activity) {
 

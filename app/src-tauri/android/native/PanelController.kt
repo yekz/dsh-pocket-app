@@ -27,7 +27,7 @@ internal class PanelController(
   private var notifyOpen = false
 
   /** mount 里按层级挂载：通知页最后建，盖在设置页之上。 */
-  fun attach(shell: NativeShell) {
+  fun attach(shell: ShellActions) {
     val settingsPanel = SettingsView(activity, shell).also {
       host.addView(it, FrameLayout.LayoutParams(FrameLayout.LayoutParams.MATCH_PARENT, FrameLayout.LayoutParams.MATCH_PARENT))
       it.visibility = View.GONE

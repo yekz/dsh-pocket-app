@@ -18,7 +18,7 @@ import android.widget.LinearLayout
  */
 class SessionNoticeDialog(
   private val activity: Activity,
-  private val shell: NativeShell,
+  private val shell: ShellActions,
   private val serverId: String,
   private val session: SessionRow,
   private val asking: Boolean,

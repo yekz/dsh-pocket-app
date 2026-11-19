@@ -17,7 +17,7 @@ import android.widget.TextView
  */
 class UpdateDialog(
   private val activity: Activity,
-  private val shell: NativeShell,
+  private val shell: ShellActions,
   private val info: UpdateInfo = UpdateInfo("", "", ""),
 ) : Dialog(activity) {
 

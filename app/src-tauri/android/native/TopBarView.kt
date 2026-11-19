@@ -25,7 +25,7 @@ import androidx.core.view.WindowInsetsCompat
  * 子 View 在构造时一次建好，[render] 只换文字、颜色与字形。线路状态每几秒推一次，
  * 重建整条会让顶栏闪一下，也要多付一次测量与布局。
  */
-class TopBarView(activity: Activity, private val shell: NativeShell) : FrameLayout(activity) {
+class TopBarView(activity: Activity, private val shell: ShellActions) : FrameLayout(activity) {
 
   private val icon: Glyphs.Platform
   private val title: TextView

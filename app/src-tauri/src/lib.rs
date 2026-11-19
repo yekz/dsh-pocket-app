@@ -310,7 +310,7 @@ fn apply_webview_fallback(st: &mut AppState, id: &str, patch: ProbeStatusPatch) 
 #[tauri::command]
 fn apply_webview_probe(app: AppHandle, state: tauri::State<Shared>, id: String, patch: ProbeStatusPatch) -> Result<LineStatus, String> {
     let ls = {
-        let mut st = state.lock().unwrap();
+        let mut st = state.lock().unwrap_or_else(|e| e.into_inner());
         apply_webview_fallback(&mut st, &id, patch)?
     };
     emit_status_if_changed(&app, state.inner());
@@ -552,12 +552,12 @@ impl SessionsBus {
     }
 
     fn gen(&self) -> u64 {
-        self.state.lock().unwrap().gen
+        self.state.lock().unwrap_or_else(|e| e.into_inner()).gen
     }
 
     /// 推流来了一帧：只置 dirty 并唤醒聚合线程，订阅线程不必动。
     fn signal(&self) {
-        let mut s = self.state.lock().unwrap();
+        let mut s = self.state.lock().unwrap_or_else(|e| e.into_inner());
         s.dirty = true;
         self.wake_agg.notify_one();
     }
@@ -565,7 +565,7 @@ impl SessionsBus {
     /// 地址簿 / 网络 / 前台状态变了：订阅线程按新 gen 重连，聚合线程也立刻跑一轮。
     fn bump_gen(&self) {
         {
-            let mut s = self.state.lock().unwrap();
+            let mut s = self.state.lock().unwrap_or_else(|e| e.into_inner());
             s.gen = s.gen.wrapping_add(1);
             s.dirty = true;
         }
@@ -575,7 +575,7 @@ impl SessionsBus {
 
     /// 聚合线程：有 dirty 就消费掉立刻返回，否则等推流信号或兜底超时。
     fn wait(&self, timeout: Duration) {
-        let mut guard = self.state.lock().unwrap();
+        let mut guard = self.state.lock().unwrap_or_else(|e| e.into_inner());
         if guard.dirty {
             guard.dirty = false;
             return;
@@ -586,7 +586,7 @@ impl SessionsBus {
 
     /// 订阅线程：等 gen 变化 / 前台恢复的信号，超时也返回好重新检查状态。
     fn wait_signal(&self, timeout: Duration) {
-        let guard = self.state.lock().unwrap();
+        let guard = self.state.lock().unwrap_or_else(|e| e.into_inner());
         let _ = self.wake_sub.wait_timeout(guard, timeout).unwrap();
     }
 }
@@ -931,7 +931,7 @@ pub(crate) fn visible_ms(full_ms: u64, conn_ms: Option<u64>) -> u64 {
 
 pub(crate) fn emit_status_if_changed(app: &AppHandle, shared: &Shared) {
     let (payload, changed) = {
-        let mut st = shared.lock().unwrap();
+        let mut st = shared.lock().unwrap_or_else(|e| e.into_inner());
         let active_changed = st.active != st.last_emitted_active;
         if st.status == st.last_emitted && !active_changed {
             (None, false)
@@ -1844,7 +1844,7 @@ pub(crate) fn fetch_update_info() -> Option<serde_json::Value> {
 /// 那次 fetch 多半还没回来，页面里那份就是 null（点版本号只会说「还没配更新服务器」）。
 /// 所以取到之后要补推一次，立面的点击处理优先读 `window.__pocketUpdate`。
 fn push_update_info(app: &AppHandle, shared: &Shared) {
-    let info = shared.lock().unwrap().update_info.clone();
+    let info = shared.lock().unwrap_or_else(|e| e.into_inner()).update_info.clone();
     if info.is_null() {
         return;
     }
@@ -1881,7 +1881,7 @@ fn spawn_update_check(app: AppHandle, shared: Shared) {
         loop {
             if let Some(info) = fetch_update_info() {
                 let changed = {
-                    let mut st = shared.lock().unwrap();
+                    let mut st = shared.lock().unwrap_or_else(|e| e.into_inner());
                     let changed = st.update_info != info;
                     st.update_info = info;
                     changed
@@ -2248,7 +2248,7 @@ fn fetch_sessions(channel: &str, base: &str, pin: &str) -> Result<serde_json::Va
 /// 聚合一次所有机器的快照。纯取数，不发事件（测试直接调它）。
 fn collect_sessions(shared: &Shared) -> serde_json::Value {
     let (servers, statuses, lan_capable, holds, cached) = {
-        let st = shared.lock().unwrap();
+        let st = shared.lock().unwrap_or_else(|e| e.into_inner());
         // 用落盘过的缓存而不是上一轮快照：重启后第一轮就能回填上次的项目。
         let cached = st.session_cache.clone();
         (
@@ -2332,7 +2332,7 @@ fn collect_sessions(shared: &Shared) -> serde_json::Value {
     }
 
     if !hold_until.is_empty() {
-        let mut st = shared.lock().unwrap();
+        let mut st = shared.lock().unwrap_or_else(|e| e.into_inner());
         for (id, until) in hold_until {
             st.session_auth_hold.insert(id, until);
         }
@@ -2407,7 +2407,7 @@ fn recompute_sessions(app: &AppHandle, shared: &Shared) {
         .map(|a| a.len())
         .unwrap_or(0);
     let cache_to_save = {
-        let mut st = shared.lock().unwrap();
+        let mut st = shared.lock().unwrap_or_else(|e| e.into_inner());
         // 先记这一轮在线读到的东西：离线回填与重启后的列表都靠它。
         // 内容没变不写盘，所以正常轮询不会产生磁盘写。
         let dirty = remember_workspaces(&mut st.session_cache, &payload, now_ms());
@@ -2439,9 +2439,9 @@ fn recompute_sessions(app: &AppHandle, shared: &Shared) {
 /// 后台聚合线程：等 SSE 信号或低频兜底，醒来就委托给 [`recompute_sessions`]。
 /// 一次改名会连来好几帧，[`SessionsBus::signal`] 把它们合并成一次重算。
 fn spawn_sessions_sync(app: AppHandle, shared: Shared) {
-    let bus = shared.lock().unwrap().sessions_bus.clone();
+    let bus = shared.lock().unwrap_or_else(|e| e.into_inner()).sessions_bus.clone();
     std::thread::spawn(move || loop {
-        if !shared.lock().unwrap().polling_paused {
+        if !shared.lock().unwrap_or_else(|e| e.into_inner()).polling_paused {
             recompute_sessions(&app, &shared);
         }
         bus.wait(Duration::from_secs(SESSIONS_SYNC_SECS));
@@ -2476,7 +2476,7 @@ fn shouldDropStream(polling_paused: bool, gen_changed: bool, quiet: u32) -> Opti
 /// 所以只挑一条：内网优先，尊重 `lan_capable`，密码冷却期内的机器先不建连。
 fn sessions_targets(shared: &Shared) -> Vec<(String, String, String)> {
     let (servers, statuses, lan_capable, holds) = {
-        let st = shared.lock().unwrap();
+        let st = shared.lock().unwrap_or_else(|e| e.into_inner());
         (st.servers.clone(), st.status.clone(), st.lan_capable, st.session_auth_hold.clone())
     };
     let now = Instant::now();
@@ -2523,7 +2523,7 @@ fn stream_sessions(shared: &Shared, base: &str, pin: &str, gen: u64) -> StreamOu
         Err(ureq::Error::Status(404, _)) => return StreamOutcome::Unsupported,
         Err(_) => return StreamOutcome::Broken,
     };
-    let bus = shared.lock().unwrap().sessions_bus.clone();
+    let bus = shared.lock().unwrap_or_else(|e| e.into_inner()).sessions_bus.clone();
     let mut reader = res.into_reader();
     let mut buf = [0u8; 2048];
     let mut quiet = 0u32;
@@ -2531,7 +2531,7 @@ fn stream_sessions(shared: &Shared, base: &str, pin: &str, gen: u64) -> StreamOu
         // 每拍读之前重新判定：gen 一变（或前台挂起）就立刻收线，管理线程按新 gen 重开。
         // 读超时只累加 quiet，下一拍的 shouldDropStream 立刻收线，不给新订阅留双连窗口。
         let drop = {
-            let st = shared.lock().unwrap();
+            let st = shared.lock().unwrap_or_else(|e| e.into_inner());
             shouldDropStream(st.polling_paused, bus.gen() != gen, quiet)
         };
         if let Some(outcome) = drop {
@@ -2555,7 +2555,7 @@ fn stream_sessions(shared: &Shared, base: &str, pin: &str, gen: u64) -> StreamOu
 fn subscribe_sessions(shared: Shared, bus: Arc<SessionsBus>, base: String, pin: String, gen: u64) {
     loop {
         // 后台挂起时收线：用户看不见时不占着一条长连接。回到前台由 bump_gen 唤醒重连。
-        let paused = shared.lock().unwrap().polling_paused;
+        let paused = shared.lock().unwrap_or_else(|e| e.into_inner()).polling_paused;
         if paused || bus.gen() != gen {
             return;
         }
@@ -2575,12 +2575,12 @@ fn subscribe_sessions(shared: Shared, bus: Arc<SessionsBus>, base: String, pin: 
 /// 地址簿 / 网络 / 前台状态一变（[`SessionsBus::bump_gen`]），旧线程发现自己那条 gen
 /// 过期就收线退出，这里按新状态重新起一套。增删机器、lan/wan 切换、后台挂起都走这一条路。
 fn spawn_sessions_subscribers(shared: Shared) {
-    let bus = shared.lock().unwrap().sessions_bus.clone();
+    let bus = shared.lock().unwrap_or_else(|e| e.into_inner()).sessions_bus.clone();
     std::thread::spawn(move || {
         let mut spawned: HashMap<String, u64> = HashMap::new();
         loop {
             let gen = bus.gen();
-            if shared.lock().unwrap().polling_paused {
+            if shared.lock().unwrap_or_else(|e| e.into_inner()).polling_paused {
                 spawned.clear();
                 bus.wait_signal(Duration::from_secs(SESSIONS_SUB_IDLE_SECS));
                 continue;
@@ -2655,7 +2655,7 @@ fn artifact_entry_json(server: &Server, error: Option<String>, snapshot: Option<
 /// 聚合一次所有机器的产物快照。纯取数，不发事件（测试直接调它）。
 fn collect_artifacts(shared: &Shared) -> serde_json::Value {
     let (servers, statuses, lan_capable, holds) = {
-        let st = shared.lock().unwrap();
+        let st = shared.lock().unwrap_or_else(|e| e.into_inner());
         (st.servers.clone(), st.status.clone(), st.lan_capable, st.session_auth_hold.clone())
     };
     let now = Instant::now();
@@ -2701,7 +2701,7 @@ fn collect_artifacts(shared: &Shared) -> serde_json::Value {
     }
 
     if !hold_until.is_empty() {
-        let mut st = shared.lock().unwrap();
+        let mut st = shared.lock().unwrap_or_else(|e| e.into_inner());
         for (id, until) in hold_until {
             st.session_auth_hold.insert(id, until);
         }
@@ -2783,7 +2783,7 @@ fn recompute_artifacts(app: &AppHandle, shared: &Shared) {
         .map(|a| a.len())
         .unwrap_or(0);
     {
-        let mut st = shared.lock().unwrap();
+        let mut st = shared.lock().unwrap_or_else(|e| e.into_inner());
         if artifacts_signature(&payload) == artifacts_signature(&st.artifacts_snapshot) {
             return;
         }
@@ -2798,9 +2798,9 @@ fn recompute_artifacts(app: &AppHandle, shared: &Shared) {
 
 /// 产物兜底聚合线程：等 SSE 信号或低频兜底，醒来委托 [`recompute_artifacts`]。
 fn spawn_artifacts_sync(app: AppHandle, shared: Shared) {
-    let bus = shared.lock().unwrap().artifacts_bus.clone();
+    let bus = shared.lock().unwrap_or_else(|e| e.into_inner()).artifacts_bus.clone();
     std::thread::spawn(move || loop {
-        if !shared.lock().unwrap().polling_paused {
+        if !shared.lock().unwrap_or_else(|e| e.into_inner()).polling_paused {
             recompute_artifacts(&app, &shared);
         }
         bus.wait(Duration::from_secs(SESSIONS_SYNC_SECS));
@@ -2824,13 +2824,13 @@ fn stream_artifacts(shared: &Shared, base: &str, pin: &str, gen: u64) -> StreamO
         Err(ureq::Error::Status(404, _)) => return StreamOutcome::Unsupported,
         Err(_) => return StreamOutcome::Broken,
     };
-    let bus = shared.lock().unwrap().artifacts_bus.clone();
+    let bus = shared.lock().unwrap_or_else(|e| e.into_inner()).artifacts_bus.clone();
     let mut reader = res.into_reader();
     let mut buf = [0u8; 2048];
     let mut quiet = 0u32;
     loop {
         let drop = {
-            let st = shared.lock().unwrap();
+            let st = shared.lock().unwrap_or_else(|e| e.into_inner());
             shouldDropStream(st.polling_paused, bus.gen() != gen, quiet)
         };
         if let Some(outcome) = drop {
@@ -2853,7 +2853,7 @@ fn stream_artifacts(shared: &Shared, base: &str, pin: &str, gen: u64) -> StreamO
 /// 一台机器一条产物长连接。断线退避重连，配置一变就收线退出。
 fn subscribe_artifacts(shared: Shared, bus: Arc<SessionsBus>, base: String, pin: String, gen: u64) {
     loop {
-        let paused = shared.lock().unwrap().polling_paused;
+        let paused = shared.lock().unwrap_or_else(|e| e.into_inner()).polling_paused;
         if paused || bus.gen() != gen {
             return;
         }
@@ -2872,12 +2872,12 @@ fn subscribe_artifacts(shared: Shared, bus: Arc<SessionsBus>, base: String, pin:
 /// 产物订阅连接池管理线程：按地址簿给每台机器起一条 SSE 长连接。
 /// 复用 `sessions_targets`（同机器同线路选择规则），gen 变化收线重开。
 fn spawn_artifacts_subscribers(shared: Shared) {
-    let bus = shared.lock().unwrap().artifacts_bus.clone();
+    let bus = shared.lock().unwrap_or_else(|e| e.into_inner()).artifacts_bus.clone();
     std::thread::spawn(move || {
         let mut spawned: HashMap<String, u64> = HashMap::new();
         loop {
             let gen = bus.gen();
-            if shared.lock().unwrap().polling_paused {
+            if shared.lock().unwrap_or_else(|e| e.into_inner()).polling_paused {
                 spawned.clear();
                 bus.wait_signal(Duration::from_secs(SESSIONS_SUB_IDLE_SECS));
                 continue;
@@ -3153,7 +3153,7 @@ pub(crate) fn open_session_inner(
         return Err("会话 id 不能为空".into());
     }
     let (label, pending_key, _machine) = {
-        let st = shared.lock().unwrap();
+        let st = shared.lock().unwrap_or_else(|e| e.into_inner());
         let server = st
             .servers
             .iter()
@@ -3192,7 +3192,7 @@ pub(crate) fn open_session_inner(
     #[cfg(mobile)]
     {
         let on_this_server = {
-            let st = shared.lock().unwrap();
+            let st = shared.lock().unwrap_or_else(|e| e.into_inner());
             // 停在本机回环口时，页面本身看不出是哪台电脑的——回环地址对每台都一样，
             // 只有 active 记着。缺这一条就会把 B 机器的操作注入到 A 的页面上。
             let same_active = matches!(&st.active, Some((aid, _)) if aid == &id);
@@ -3216,7 +3216,7 @@ pub(crate) fn open_session_inner(
     }
 
     {
-        let mut st = shared.lock().unwrap();
+        let mut st = shared.lock().unwrap_or_else(|e| e.into_inner());
         st.pending_sessions.insert(pending_key.clone(), session_id.to_string());
         st.pending_workspaces.insert(pending_key.clone(), workspace.to_string());
     }
@@ -3235,7 +3235,7 @@ pub(crate) fn open_session_inner(
         // 不能用 page_on_relay(app) 重查：导航异步，返回时页面可能已经变成回环口，
         // 那样会把待办从新页底下抢走、脚本打在即将销毁的旧页上，会话永远停在 hero。
         if !navigated {
-            let dropped = shared.lock().unwrap().pending_sessions.remove(&pending_key);
+            let dropped = shared.lock().unwrap_or_else(|e| e.into_inner()).pending_sessions.remove(&pending_key);
             if dropped.is_some() {
                 if let Some(view) = app
                     .get_webview_window("main")
@@ -3266,7 +3266,7 @@ pub(crate) fn new_session_inner(
         return Err("工作区 id 不能为空".into());
     }
     let (label, pending_key, _machine) = {
-        let st = shared.lock().unwrap();
+        let st = shared.lock().unwrap_or_else(|e| e.into_inner());
         let server = st
             .servers
             .iter()
@@ -3301,7 +3301,7 @@ pub(crate) fn new_session_inner(
     #[cfg(mobile)]
     {
         let on_this_server = {
-            let st = shared.lock().unwrap();
+            let st = shared.lock().unwrap_or_else(|e| e.into_inner());
             // 停在本机回环口时，页面本身看不出是哪台电脑的——回环地址对每台都一样，
             // 只有 active 记着。缺这一条就会把 B 机器的操作注入到 A 的页面上。
             let same_active = matches!(&st.active, Some((aid, _)) if aid == &id);
@@ -3323,7 +3323,7 @@ pub(crate) fn new_session_inner(
     }
 
     let pending = format!("{PENDING_NEW_SESSION_PREFIX}{workspace_id}");
-    shared.lock().unwrap().pending_sessions.insert(pending_key.clone(), pending);
+    shared.lock().unwrap_or_else(|e| e.into_inner()).pending_sessions.insert(pending_key.clone(), pending);
 
     #[cfg(mobile)]
     {
@@ -3332,7 +3332,7 @@ pub(crate) fn new_session_inner(
             .map_err(|e| format!("新建会话失败：{e}"))?;
         // 同 open_session_inner：只有没导航才自己消费待办；导航了交给 on_page_load。
         if !navigated {
-            let dropped = shared.lock().unwrap().pending_sessions.remove(&pending_key);
+            let dropped = shared.lock().unwrap_or_else(|e| e.into_inner()).pending_sessions.remove(&pending_key);
             if dropped.is_some() {
                 if let Some(view) = app
                     .get_webview_window("main")
@@ -3371,7 +3371,7 @@ pub(crate) fn notify_set_inner(
     on: bool,
 ) -> Result<bool, String> {
     let (server, status) = {
-        let st = shared.lock().unwrap();
+        let st = shared.lock().unwrap_or_else(|e| e.into_inner());
         let server = st
             .servers
             .iter()
@@ -3415,7 +3415,7 @@ pub(crate) fn notify_set_inner(
         .unwrap_or(on);
     // 缓存里同步一份，抽屉/设置页不必等下一轮 10s 同步就能显示新状态。
     let payload = {
-        let mut st = shared.lock().unwrap();
+        let mut st = shared.lock().unwrap_or_else(|e| e.into_inner());
         if let Some(list) = st
             .sessions_snapshot
             .get_mut("servers")
@@ -3457,7 +3457,7 @@ pub(crate) fn notify_set_kind_inner(
     on: bool,
 ) -> Result<bool, String> {
     let (server, status) = {
-        let st = shared.lock().unwrap();
+        let st = shared.lock().unwrap_or_else(|e| e.into_inner());
         let server = st
             .servers
             .iter()
@@ -3501,7 +3501,7 @@ pub(crate) fn notify_set_kind_inner(
         .unwrap_or(on);
     // 缓存里同步一份，原生设置页不必等下一轮 10s 同步就能显示新状态。
     let payload = {
-        let mut st = shared.lock().unwrap();
+        let mut st = shared.lock().unwrap_or_else(|e| e.into_inner());
         if let Some(list) = st
             .sessions_snapshot
             .get_mut("servers")
@@ -3531,7 +3531,7 @@ pub(crate) fn notify_set_kind_inner(
 fn sessions_refresh(app: AppHandle, state: tauri::State<Shared>) -> serde_json::Value {
     let shared = state.inner().clone();
     recompute_sessions(&app, &shared);
-    let payload = shared.lock().unwrap().sessions_snapshot.clone();
+    let payload = shared.lock().unwrap_or_else(|e| e.into_inner()).sessions_snapshot.clone();
     payload
 }
 
@@ -3794,7 +3794,7 @@ fn hide_views_except(app: &AppHandle, keep: &[String]) {
 #[cfg(desktop)]
 fn touch_view_lru(app: &AppHandle, shared: &Shared, label: &str) {
     let victims: Vec<String> = {
-        let mut st = shared.lock().unwrap();
+        let mut st = shared.lock().unwrap_or_else(|e| e.into_inner());
         st.view_lru.retain(|l| l != label);
         st.view_lru.push(label.to_string());
         // 分屏/全览期间「存活上限」由它们自己说了算：这些页面正在同一屏里并排显示，
@@ -3986,7 +3986,7 @@ fn grid_bounds(width: f64, height: f64, n: usize, gap: f64) -> Vec<(f64, f64, f6
 #[cfg(desktop)]
 fn relayout_split(app: &AppHandle, shared: &Shared) -> Result<(), String> {
     let (labels, edges) = {
-        let st = shared.lock().unwrap();
+        let st = shared.lock().unwrap_or_else(|e| e.into_inner());
         (st.split.clone(), st.split_edges.clone())
     };
     if labels.is_empty() {
@@ -4074,7 +4074,7 @@ fn set_grid_bounds(app: &AppHandle, labels: &[String], edges: &[f64]) -> Result<
 #[cfg(desktop)]
 fn relayout_overview(app: &AppHandle, shared: &Shared) -> Result<(), String> {
     let (labels, edges) = {
-        let st = shared.lock().unwrap();
+        let st = shared.lock().unwrap_or_else(|e| e.into_inner());
         (overview_labels(&st.overview), st.overview_edges.clone())
     };
     if labels.is_empty() {
@@ -4091,7 +4091,7 @@ fn relayout_overview(app: &AppHandle, shared: &Shared) -> Result<(), String> {
 #[cfg(desktop)]
 fn emit_overview(app: &AppHandle, shared: &Shared) {
     let (labels, edges) = {
-        let st = shared.lock().unwrap();
+        let st = shared.lock().unwrap_or_else(|e| e.into_inner());
         (overview_labels(&st.overview), st.overview_edges.clone())
     };
     let (cols, _) = grid_shape(labels.len());
@@ -4132,7 +4132,7 @@ fn enter_overview(app: &AppHandle, shared: &Shared) -> Result<Vec<String>, Strin
     exit_split(app, shared);
     let payload = collect_sessions(shared);
     let cells = {
-        let mut st = shared.lock().unwrap();
+        let mut st = shared.lock().unwrap_or_else(|e| e.into_inner());
         st.sessions_snapshot = payload.clone();
         st.overview_closed.clear();
         plan_overview_cells(&[], &payload, &[], OVERVIEW_MAX)
@@ -4142,7 +4142,7 @@ fn enter_overview(app: &AppHandle, shared: &Shared) -> Result<Vec<String>, Strin
     }
     let (cols, _) = grid_shape(cells.len());
     {
-        let mut st = shared.lock().unwrap();
+        let mut st = shared.lock().unwrap_or_else(|e| e.into_inner());
         st.overview = cells.clone();
         st.overview_edges = normalize_edges(cols);
     }
@@ -4162,7 +4162,7 @@ fn enter_overview(app: &AppHandle, shared: &Shared) -> Result<Vec<String>, Strin
 #[cfg(desktop)]
 fn sync_overview(app: &AppHandle, shared: &Shared, payload: &serde_json::Value) {
     let (cells, fresh) = {
-        let mut st = shared.lock().unwrap();
+        let mut st = shared.lock().unwrap_or_else(|e| e.into_inner());
         if st.overview.is_empty() {
             return;
         }
@@ -4198,7 +4198,7 @@ fn sync_overview(app: &AppHandle, shared: &Shared, payload: &serde_json::Value) 
 #[cfg(desktop)]
 fn close_overview_cell(app: &AppHandle, shared: &Shared, label: &str) -> Result<(), String> {
     let (cell, snapshot) = {
-        let st = shared.lock().unwrap();
+        let st = shared.lock().unwrap_or_else(|e| e.into_inner());
         (
             st.overview.iter().find(|c| pending_key(c) == label).cloned(),
             st.sessions_snapshot.clone(),
@@ -4211,7 +4211,7 @@ fn close_overview_cell(app: &AppHandle, shared: &Shared, label: &str) -> Result<
         return Err("会话还在进行中，等它结束再关".to_string());
     }
     {
-        let mut st = shared.lock().unwrap();
+        let mut st = shared.lock().unwrap_or_else(|e| e.into_inner());
         st.overview.retain(|c| pending_key(c) != label);
         st.overview_closed.push(label.to_string());
         st.pending_sessions.remove(label);
@@ -4230,7 +4230,7 @@ fn close_overview_cell(app: &AppHandle, shared: &Shared, label: &str) -> Result<
 #[cfg(desktop)]
 fn exit_overview(app: &AppHandle, shared: &Shared) {
     let labels = {
-        let mut st = shared.lock().unwrap();
+        let mut st = shared.lock().unwrap_or_else(|e| e.into_inner());
         st.overview_edges.clear();
         overview_labels(&std::mem::take(&mut st.overview))
     };
@@ -4240,7 +4240,7 @@ fn exit_overview(app: &AppHandle, shared: &Shared) {
         }
     }
     if !labels.is_empty() {
-        if let Some((id, ch)) = shared.lock().unwrap().active.clone() {
+        if let Some((id, ch)) = shared.lock().unwrap_or_else(|e| e.into_inner()).active.clone() {
             let keep = view_label(&id, &ch);
             hide_views_except(app, std::slice::from_ref(&keep));
             if let Some(view) = app.get_webview(&keep) {
@@ -4271,13 +4271,13 @@ fn overview_exit(app: AppHandle, state: tauri::State<Shared>) {
 #[cfg(desktop)]
 #[tauri::command]
 fn overview_state(state: tauri::State<Shared>) -> Vec<String> {
-    overview_labels(&state.lock().unwrap().overview)
+    overview_labels(&state.lock().unwrap_or_else(|e| e.into_inner()).overview)
 }
 
 #[cfg(desktop)]
 #[tauri::command]
 fn overview_layout(state: tauri::State<Shared>) -> serde_json::Value {
-    let st = state.lock().unwrap();
+    let st = state.lock().unwrap_or_else(|e| e.into_inner());
     let labels = overview_labels(&st.overview);
     overview_layout_payload(&labels, &st.overview_edges)
 }
@@ -4291,7 +4291,7 @@ fn overview_resize(
     fraction: f64,
 ) -> Result<serde_json::Value, String> {
     let (labels, mut edges) = {
-        let st = state.lock().unwrap();
+        let st = state.lock().unwrap_or_else(|e| e.into_inner());
         (overview_labels(&st.overview), st.overview_edges.clone())
     };
     if labels.is_empty() {
@@ -4305,7 +4305,7 @@ fn overview_resize(
     let min_fraction = (SPLIT_MIN_CELL_PX / split_logical_width(&app)).min(0.45);
     edges[index] = clamp_edge(&edges, index, fraction, min_fraction);
     {
-        state.lock().unwrap().overview_edges = edges.clone();
+        state.lock().unwrap_or_else(|e| e.into_inner()).overview_edges = edges.clone();
     }
     set_grid_bounds(&app, &labels, &edges)?;
     let payload = overview_layout_payload(&labels, &edges);
@@ -4403,7 +4403,7 @@ fn exit_split(app: &AppHandle, shared: &Shared) {
     // 分屏和会话全览互斥：任何「回单屏」的出口都顺便把全览收掉。
     exit_overview(app, shared);
     let labels: Vec<String> = {
-        let mut st = shared.lock().unwrap();
+        let mut st = shared.lock().unwrap_or_else(|e| e.into_inner());
         st.split_edges.clear();
         std::mem::take(&mut st.split)
     };
@@ -4425,7 +4425,7 @@ fn exit_split(app: &AppHandle, shared: &Shared) {
         }
     }
     // 分屏结束后回到单屏语义：只留当前 active 那格，其余收起
-    if let Some((id, ch)) = shared.lock().unwrap().active.clone() {
+    if let Some((id, ch)) = shared.lock().unwrap_or_else(|e| e.into_inner()).active.clone() {
         let keep = view_label(&id, &ch);
         hide_views_except(app, std::slice::from_ref(&keep));
         if let Some(view) = app.get_webview(&keep) {
@@ -4465,7 +4465,7 @@ fn inject_bar(app: &AppHandle, shared: &Shared, webview: &tauri::Webview) {
     // 退回 st.active 会让全览里每一格都画成「当前那台」的工具条。
     let label = webview.label().to_string();
     let (servers, active_id, channel, status, snapshot, update, cell_label, closable) = {
-        let st = shared.lock().unwrap();
+        let st = shared.lock().unwrap_or_else(|e| e.into_inner());
         let (id, ch, cell_label, closable) = if is_overview_label(&label) {
             match st.overview.iter().find(|c| pending_key(c) == label) {
                 Some(cell) => (
@@ -4510,7 +4510,7 @@ fn inject_bar(app: &AppHandle, shared: &Shared, webview: &tauri::Webview) {
     // （`#__pocket_bar` 已存在就直接 return），所以状态不能只靠模板替换传进去。
     // 改成每次重画时调一次运行时钩子，由它自己切 DOM 形态。
     let split = {
-        let st = shared.lock().unwrap();
+        let st = shared.lock().unwrap_or_else(|e| e.into_inner());
         st.split.iter().any(|l| l == &label)
     };
     let mut script = format!(
@@ -4539,7 +4539,7 @@ fn activate_view(app: &AppHandle, shared: &Shared, label: &str) -> Result<(), St
     // 分屏期间点某一格：**不退出分屏、也不把别的格藏起来**——那等于把分屏拆了。
     // 只把这格聚焦，并重画它的胶囊条（当前高亮要跟上）。
     let (in_split, in_overview) = {
-        let st = shared.lock().unwrap();
+        let st = shared.lock().unwrap_or_else(|e| e.into_inner());
         (
             st.split.iter().any(|l| l == label),
             st.overview.iter().any(|c| pending_key(c) == label),
@@ -4556,10 +4556,10 @@ fn activate_view(app: &AppHandle, shared: &Shared, label: &str) -> Result<(), St
     // 在分屏里点了「不在分屏里」的另一台：先拆掉分屏再单屏显示。
     // 不拆的话 split 表还记着那几格，而它们已经被 hide_views 藏起来了，
     // 状态和画面就对不上了（再点「退出分屏」会去恢复一堆看不见的页面）。
-    if !shared.lock().unwrap().split.is_empty() {
+    if !shared.lock().unwrap_or_else(|e| e.into_inner()).split.is_empty() {
         exit_split(app, shared);
     }
-    if !shared.lock().unwrap().overview.is_empty() {
+    if !shared.lock().unwrap_or_else(|e| e.into_inner()).overview.is_empty() {
         exit_overview(app, shared);
     }
     hide_views(app);
@@ -4707,7 +4707,7 @@ fn open_view_labeled(
                     // 分屏期间新建的页面：`enter_split` 会**预先**把 label 写进 split 表，
                     // 所以这里只要发现自己在表里，就重排一次让新格就位。
                     let (in_split, splitting, in_overview, overviewing) = {
-                        let st = shared.lock().unwrap();
+                        let st = shared.lock().unwrap_or_else(|e| e.into_inner());
                         (
                             st.split.iter().any(|l| l == &label),
                             !st.split.is_empty(),
@@ -4834,7 +4834,7 @@ fn recover_active_view(app: &AppHandle, id: &str, channel: &str, url: &str) {
 fn enter_split(app: &AppHandle, shared: &Shared) -> Result<Vec<String>, String> {
     exit_overview(app, shared);
     let (servers, status) = {
-        let st = shared.lock().unwrap();
+        let st = shared.lock().unwrap_or_else(|e| e.into_inner());
         (st.servers.clone(), st.status.clone())
     };
     if servers.is_empty() {
@@ -4871,7 +4871,7 @@ fn enter_split(app: &AppHandle, shared: &Shared) -> Result<Vec<String>, String> 
         .collect();
     let edges = normalize_edges(labels.len());
     {
-        let mut st = shared.lock().unwrap();
+        let mut st = shared.lock().unwrap_or_else(|e| e.into_inner());
         st.split = labels.clone();
         st.split_edges = edges.clone();
     }
@@ -4898,7 +4898,7 @@ fn enter_split(app: &AppHandle, shared: &Shared) -> Result<Vec<String>, String> 
 /// 优先 `active`：用户眼前这条就是他刚在用的那条，换了会让上下文（密码、
 /// 转发目标）对不上。其次按 `LineId::PREFERENCE` 取第一条探测过的通的线。
 fn known_line(shared: &Shared, id: &str) -> Option<String> {
-    let st = shared.lock().unwrap();
+    let st = shared.lock().unwrap_or_else(|e| e.into_inner());
     let status = st.status.get(id);
     if let Some((aid, ch)) = &st.active {
         if aid == id {
@@ -4929,7 +4929,7 @@ pub(crate) fn connect_to(
     did_navigate: Option<&mut bool>,
 ) -> Result<String, String> {
     let server = {
-        let st = shared.lock().unwrap();
+        let st = shared.lock().unwrap_or_else(|e| e.into_inner());
         st.servers.iter().find(|s| s.id == id).cloned().ok_or_else(|| "电脑不存在".to_string())?
     };
 
@@ -4951,7 +4951,7 @@ pub(crate) fn connect_to(
             if app.get_webview(&label).is_some() {
                 activate_view(app, &shared, &label)?;
                 {
-                    let mut st = shared.lock().unwrap();
+                    let mut st = shared.lock().unwrap_or_else(|e| e.into_inner());
                     st.active = Some((id.to_string(), ch.to_string()));
                 }
                 // 状态没变就别推（改前这里无条件 emit，切一次机器就一次全量广播）
@@ -4988,7 +4988,7 @@ pub(crate) fn connect_to(
     // CONNECT_DEADLINE_MS 兜一条总时限，超了就不再追加等待。
     let want_probe_lan = probe_lines && channel.is_none() && !server.lan_url.trim().is_empty();
     let lan_capable = if want_probe_lan {
-        lan_capable_now(&shared.lock().unwrap())
+        lan_capable_now(&shared.lock().unwrap_or_else(|e| e.into_inner()))
     } else {
         true
     };
@@ -5112,7 +5112,7 @@ pub(crate) fn connect_to(
     // 第三条线路的入口在探测状态里（Kotlin 上报的回环端口），不在地址簿。
     // 页面地址统一走 `view_entry`：有中继就停在回环口，没有才直连该线路。
     let tailcat_base = {
-        let st = shared.lock().unwrap();
+        let st = shared.lock().unwrap_or_else(|e| e.into_inner());
         st.status.get(id).map(|s| s.tailcat_base.clone()).unwrap_or_default()
     };
     let (mut chosen, mut url) = match channel.as_deref() {
@@ -5136,7 +5136,7 @@ pub(crate) fn connect_to(
             }
             match picked {
                 Some((c, ms)) => {
-                    let mut st = shared.lock().unwrap();
+                    let mut st = shared.lock().unwrap_or_else(|e| e.into_inner());
                     let mut ls = st.status.get(id).cloned().unwrap_or_default();
                     ls.channel = c.clone();
                     ls.reachable = true;
@@ -5206,7 +5206,7 @@ pub(crate) fn connect_to(
         // 这个参数只给 WebView 认，中继转发前会摘掉，不进上游。
         static NAV_BUST: AtomicU64 = AtomicU64::new(1);
         let bust = NAV_BUST.fetch_add(1, Ordering::Relaxed);
-        let st = shared.lock().unwrap();
+        let st = shared.lock().unwrap_or_else(|e| e.into_inner());
         let has_pending = st.pending_sessions.contains_key(&pending_label(id, &chosen))
             || line::LineId::ALL
                 .iter()
@@ -5226,7 +5226,7 @@ pub(crate) fn connect_to(
     }
     // 换的是不是同一台电脑：决定要不要重新载入页面（见下面那段注释）。
     let same_machine = {
-        let st = shared.lock().unwrap();
+        let st = shared.lock().unwrap_or_else(|e| e.into_inner());
         matches!(&st.active, Some((aid, _)) if aid == id)
     };
     // 唯一权威：一次写 NavTarget + active 缓存 + 中继端口，拿到全局单调 seq。
@@ -5299,7 +5299,7 @@ pub(crate) fn connect_to(
         report_open_progress(app, "done", "页面已在中继上，只换线路");
     }
 
-    let mut st = shared.lock().unwrap();
+    let mut st = shared.lock().unwrap_or_else(|e| e.into_inner());
     let mut ls = st.status.get(id).cloned().unwrap_or_default();
     ls.channel = chosen.clone();
     ls.reachable = true;
@@ -5362,7 +5362,7 @@ fn spawn_watcher(app: AppHandle, shared: Shared) {
             // 直接把 CPU 与射频钉在高功率态（发烫的主因之一）。
             // 回到前台时不用特殊处理：next_due 里的旧时间点早就在过去了，
             // 下一跳会立刻把所有电脑判成「到点」。
-            let paused = shared.lock().unwrap().polling_paused;
+            let paused = shared.lock().unwrap_or_else(|e| e.into_inner()).polling_paused;
             if paused {
                 continue;
             }
@@ -5375,12 +5375,12 @@ fn spawn_watcher(app: AppHandle, shared: Shared) {
                 let fp = net_fingerprint();
                 if fp != last_fp {
                     last_fp = fp;
-                    mark_network_changed(&mut shared.lock().unwrap());
+                    mark_network_changed(&mut shared.lock().unwrap_or_else(|e| e.into_inner()));
                 }
             }
 
             let (servers, active, lan_capable, net_rev) = {
-                let st = shared.lock().unwrap();
+                let st = shared.lock().unwrap_or_else(|e| e.into_inner());
                 (
                     st.servers.clone(),
                     st.active.clone(),
@@ -5417,11 +5417,11 @@ fn spawn_watcher(app: AppHandle, shared: Shared) {
             // 网络 I/O 前给每台机器领序号：并发探测的完成顺序不等于发起顺序，
             // 写回时用序号仲裁，慢的旧探测不能覆盖新的。
             let probe_seqs: HashMap<String, u64> = {
-                let mut st = shared.lock().unwrap();
+                let mut st = shared.lock().unwrap_or_else(|e| e.into_inner());
                 due.iter().map(|s| (s.id.clone(), reserve_probe_seq(&mut st))).collect()
             };
             // 多台电脑并发探，整体耗时 ≈ 最慢的那台（原来是相加）
-            let tailcats: Vec<line::TailcatState> = shared.lock().unwrap().tailcat_states.clone();
+            let tailcats: Vec<line::TailcatState> = shared.lock().unwrap_or_else(|e| e.into_inner()).tailcat_states.clone();
             let probed: Vec<(String, LineStatus)> = std::thread::scope(|scope| {
                 let handles: Vec<_> = due
                     .iter()
@@ -5439,7 +5439,7 @@ fn spawn_watcher(app: AppHandle, shared: Shared) {
 
             let next_status: HashMap<String, LineStatus>;
             {
-                let mut st = shared.lock().unwrap();
+                let mut st = shared.lock().unwrap_or_else(|e| e.into_inner());
                 // 网络 I/O 乱序完成：序号落后于已写回结果的那批直接丢掉，
                 // 既避免旧状态覆盖新状态，也避免旧结果污染退避计数。
                 let probed: Vec<(String, LineStatus)> = probed
@@ -5555,7 +5555,7 @@ fn spawn_watcher(app: AppHandle, shared: Shared) {
                             probes.push(switch::Probe { line, ok, ms });
                         }
                     }
-                    let mut st = shared.lock().unwrap();
+                    let mut st = shared.lock().unwrap_or_else(|e| e.into_inner());
                     // 没存密码的线路切过去只会换回一个 401 登录页，当成不可用。
                     // 当前线路不屏蔽：它已经带着 cookie 在工作。
                     let (lan_pin, wan_pin) = st
@@ -5609,7 +5609,7 @@ fn spawn_watcher(app: AppHandle, shared: Shared) {
 
 #[tauri::command]
 fn list_servers(state: tauri::State<Shared>) -> Vec<Server> {
-    state.lock().unwrap().servers.clone()
+    state.lock().unwrap_or_else(|e| e.into_inner()).servers.clone()
 }
 
 #[tauri::command]
@@ -5628,7 +5628,7 @@ pub(crate) fn save_server_inner(
         server.id = new_id();
     }
     let servers = {
-        let mut st = shared.lock().unwrap();
+        let mut st = shared.lock().unwrap_or_else(|e| e.into_inner());
         match st.servers.iter_mut().find(|s| s.id == server.id) {
             Some(existing) => *existing = server.clone(),
             None => st.servers.push(server.clone()),
@@ -5657,7 +5657,7 @@ pub(crate) fn delete_server_inner(
     shared: &Shared,
     id: &str,
 ) -> Result<Vec<Server>, String> {
-    let mut st = shared.lock().unwrap();
+    let mut st = shared.lock().unwrap_or_else(|e| e.into_inner());
     st.servers.retain(|s| s.id != id);
     st.status.remove(id);
     if matches!(&st.active, Some((aid, _)) if aid == &id) {
@@ -5687,7 +5687,7 @@ pub(crate) fn delete_server_inner(
     let _ = embed_proxy::sync(app, &servers);
     #[cfg(desktop)]
     if split_changed {
-        let edges = shared.lock().unwrap().split_edges.clone();
+        let edges = shared.lock().unwrap_or_else(|e| e.into_inner()).split_edges.clone();
         if split_now.is_empty() {
             exit_split(app, shared);
         } else if let Err(e) = set_split_bounds(app, &split_now, &edges) {
@@ -5701,14 +5701,14 @@ pub(crate) fn delete_server_inner(
 
 #[tauri::command]
 fn status_all(state: tauri::State<Shared>) -> HashMap<String, LineStatus> {
-    state.lock().unwrap().status.clone()
+    state.lock().unwrap_or_else(|e| e.into_inner()).status.clone()
 }
 
 
 /// 嵌入反代状态：面板地址 + 每台机器的本机端口。前端据此决定 iframe 指向哪。
 #[tauri::command]
 fn embed_proxy_state(state: tauri::State<Shared>) -> serde_json::Value {
-    let servers = state.lock().unwrap().servers.clone();
+    let servers = state.lock().unwrap_or_else(|e| e.into_inner()).servers.clone();
     embed_proxy::state_json(&servers)
 }
 
@@ -5827,7 +5827,7 @@ fn pocket_fetch_stream(
         return Err(format!("路径不在白名单：{path}"));
     }
     let candidates: Vec<(String, String, String)> = {
-        let st = state.lock().unwrap();
+        let st = state.lock().unwrap_or_else(|e| e.into_inner());
         let server = st
             .servers
             .iter()
@@ -5927,7 +5927,7 @@ fn open_external(app: AppHandle, url: String) -> Result<(), String> {
 #[tauri::command]
 fn notify_network_changed(app: AppHandle, state: tauri::State<Shared>, reason: Option<String>) {
     {
-        let mut st = state.lock().unwrap();
+        let mut st = state.lock().unwrap_or_else(|e| e.into_inner());
         mark_network_changed(&mut st);
         // lan/wan 可能变了：订阅连接池按新线路重连、聚合线程立刻跑一轮。
         st.sessions_bus.bump_gen();
@@ -5949,7 +5949,7 @@ fn notify_network_changed(app: AppHandle, state: tauri::State<Shared>, reason: O
 #[tauri::command]
 fn set_lan_capable(app: AppHandle, state: tauri::State<Shared>, capable: bool) -> bool {
     let changed = {
-        let mut st = state.lock().unwrap();
+        let mut st = state.lock().unwrap_or_else(|e| e.into_inner());
         let changed = st.lan_capable != capable;
         if changed {
             st.lan_capable = capable;
@@ -5966,8 +5966,8 @@ fn set_lan_capable(app: AppHandle, state: tauri::State<Shared>, capable: bool) -
     };
     if changed {
         // 内网可达性一变，订阅连接池要换线重连（lan/wan 切换）。
-        state.lock().unwrap().sessions_bus.bump_gen();
-        state.lock().unwrap().artifacts_bus.bump_gen();
+        state.lock().unwrap_or_else(|e| e.into_inner()).sessions_bus.bump_gen();
+        state.lock().unwrap_or_else(|e| e.into_inner()).artifacts_bus.bump_gen();
         let shared = state.inner().clone();
         emit_status_if_changed(&app, &shared);
     }
@@ -5979,7 +5979,7 @@ fn set_lan_capable(app: AppHandle, state: tauri::State<Shared>, capable: bool) -
 /// 现在窗口不可见就整轮跳过，回到前台立刻恢复。
 #[tauri::command]
 fn set_polling_paused(state: tauri::State<Shared>, paused: bool) {
-    let mut st = state.lock().unwrap();
+    let mut st = state.lock().unwrap_or_else(|e| e.into_inner());
     st.polling_paused = paused;
     if !paused {
         // 恢复时清掉退避计数：前台用户期待马上看到准确状态
@@ -5997,7 +5997,7 @@ fn set_polling_paused(state: tauri::State<Shared>, paused: bool) {
 #[tauri::command]
 fn probe_now(app: AppHandle, state: tauri::State<Shared>, id: String) -> Result<LineStatus, String> {
     let server = {
-        let st = state.lock().unwrap();
+        let st = state.lock().unwrap_or_else(|e| e.into_inner());
         st.servers
             .iter()
             .find(|s| s.id == id)
@@ -6006,17 +6006,17 @@ fn probe_now(app: AppHandle, state: tauri::State<Shared>, id: String) -> Result<
     };
     // 与看门狗 / connect 保持一致：界面说没 Wi-Fi 也只信 capability_ttl 这么久，
     // 过期后仍要真探一次。改前这里读原始布尔，手动「重新探测」在省电期内会一直跳过内网。
-    let lan_capable = lan_capable_now(&state.lock().unwrap());
+    let lan_capable = lan_capable_now(&state.lock().unwrap_or_else(|e| e.into_inner()));
     // 网络 I/O 前领序号：写回时用序号仲裁，慢的旧探测不覆盖新结果。
     let probe_seq = {
-        let mut st = state.lock().unwrap();
+        let mut st = state.lock().unwrap_or_else(|e| e.into_inner());
         reserve_probe_seq(&mut st)
     };
-    let tailcats: Vec<line::TailcatState> = state.lock().unwrap().tailcat_states.clone();
+    let tailcats: Vec<line::TailcatState> = state.lock().unwrap_or_else(|e| e.into_inner()).tailcat_states.clone();
     let probed = LineStatus::probe_server(&server, lan_capable, &tailcats);
     let ls;
     {
-        let mut st = state.lock().unwrap();
+        let mut st = state.lock().unwrap_or_else(|e| e.into_inner());
         ls = store_probe(&mut st, &id, probed, probe_seq);
         // 手动重探等于「用户想要最新结果」：把退避计数清零，
         // 免得某台刚恢复的机器还挂着 320s 的长间隔不回来。
@@ -6063,7 +6063,7 @@ fn enroll_tailcat(app: &AppHandle, shared: &Shared) {
         return;
     }
     let (nodekey, servers, statuses) = {
-        let st = shared.lock().unwrap();
+        let st = shared.lock().unwrap_or_else(|e| e.into_inner());
         (st.tailcat_nodekey.clone(), st.servers.clone(), st.status.clone())
     };
     let targets: Vec<Server> = if nodekey.is_empty() {
@@ -6170,16 +6170,16 @@ fn enroll_tailcat(app: &AppHandle, shared: &Shared) {
 
 pub(crate) fn probe_every_server(app: &AppHandle, shared: &Shared) {
     let servers = {
-        let st = shared.lock().unwrap();
+        let st = shared.lock().unwrap_or_else(|e| e.into_inner());
         st.servers.clone()
     };
-    let lan_capable = lan_capable_now(&shared.lock().unwrap());
+    let lan_capable = lan_capable_now(&shared.lock().unwrap_or_else(|e| e.into_inner()));
     // 网络 I/O 前给每台机器领序号：写回时用序号仲裁，慢的旧探测不覆盖新结果。
     let probe_seqs: HashMap<String, u64> = {
-        let mut st = shared.lock().unwrap();
+        let mut st = shared.lock().unwrap_or_else(|e| e.into_inner());
         servers.iter().map(|s| (s.id.clone(), reserve_probe_seq(&mut st))).collect()
     };
-    let tailcats: Vec<line::TailcatState> = shared.lock().unwrap().tailcat_states.clone();
+    let tailcats: Vec<line::TailcatState> = shared.lock().unwrap_or_else(|e| e.into_inner()).tailcat_states.clone();
     let probed: Vec<(String, LineStatus)> = std::thread::scope(|scope| {
         let handles: Vec<_> = servers
             .iter()
@@ -6195,7 +6195,7 @@ pub(crate) fn probe_every_server(app: &AppHandle, shared: &Shared) {
         handles.into_iter().filter_map(|h| h.join().ok()).collect()
     });
     {
-        let mut st = shared.lock().unwrap();
+        let mut st = shared.lock().unwrap_or_else(|e| e.into_inner());
         for (id, ls) in probed {
             let seq = probe_seqs.get(&id).copied().unwrap_or(0);
             store_probe(&mut st, &id, ls, seq);
@@ -6230,14 +6230,14 @@ fn split_exit(app: AppHandle, state: tauri::State<Shared>) {
 #[cfg(desktop)]
 #[tauri::command]
 fn split_state(state: tauri::State<Shared>) -> Vec<String> {
-    state.lock().unwrap().split.clone()
+    state.lock().unwrap_or_else(|e| e.into_inner()).split.clone()
 }
 
 /// 前端首屏/重连时捞回完整布局：格数 + 归一化边界 + 常量，避免两套数字各写一份。
 #[cfg(desktop)]
 #[tauri::command]
 fn split_layout(state: tauri::State<Shared>) -> serde_json::Value {
-    let st = state.lock().unwrap();
+    let st = state.lock().unwrap_or_else(|e| e.into_inner());
     split_layout_payload(&st.split, &st.split_edges)
 }
 
@@ -6265,7 +6265,7 @@ fn split_resize(
     fraction: f64,
 ) -> Result<serde_json::Value, String> {
     let (labels, mut edges) = {
-        let st = state.lock().unwrap();
+        let st = state.lock().unwrap_or_else(|e| e.into_inner());
         (st.split.clone(), st.split_edges.clone())
     };
     if labels.is_empty() {
@@ -6278,7 +6278,7 @@ fn split_resize(
     let min_fraction = (SPLIT_MIN_CELL_PX / split_logical_width(&app)).min(0.45);
     edges[index] = clamp_edge(&edges, index, fraction, min_fraction);
     {
-        let mut st = state.lock().unwrap();
+        let mut st = state.lock().unwrap_or_else(|e| e.into_inner());
         st.split_edges = edges.clone();
     }
     set_split_bounds(&app, &labels, &edges)?;
@@ -8924,12 +8924,12 @@ pub fn run() {
                 // 会话缓存与地址簿同目录：重启后第一轮探测即使全失败，抽屉也能画出上次的项目。
                 let session_cache = load_sessions_cache(app.handle());
                 {
-                    let mut st = shared.lock().unwrap();
+                    let mut st = shared.lock().unwrap_or_else(|e| e.into_inner());
                     st.servers = servers;
                     st.session_cache = session_cache;
                 }
                 // 先把每台机器的反代起好（拿到实际端口），面板静态服务再挑一个空位。
-                let machines = shared.lock().unwrap().servers.clone();
+                let machines = shared.lock().unwrap_or_else(|e| e.into_inner()).servers.clone();
                 embed_proxy::sync(app.handle(), &machines);
                 // dev 下前端在 vite，打包资源可能是旧的：面板仍留 tauri.localhost，
                 // 嵌入照旧直连；只有真正的打包产物才搬。
@@ -9002,7 +9002,7 @@ pub fn run() {
             // 之后的等待全在宿主自己那边。进度层到这一步就能说清楚还差什么。
             report_open_progress(&app, "boot", "页面已加载，正在等插件就绪…");
             let (sid, ws) = {
-                let mut st = shared.lock().unwrap();
+                let mut st = shared.lock().unwrap_or_else(|e| e.into_inner());
                 let label = webview.label().to_string();
                 let sid = session_for_page_load(&mut st, &label);
                 let ws = if sid.is_some() { peek_pending_workspace(&st, &label).to_string() } else { String::new() };
@@ -9041,7 +9041,7 @@ pub fn run() {
                 // 事件在窗口线程里派发，直接同步 set_size 在部分平台会死锁，丢到后台线程。
                 std::thread::spawn(move || {
                     let (in_overview, in_split) = {
-                        let st = shared.lock().unwrap();
+                        let st = shared.lock().unwrap_or_else(|e| e.into_inner());
                         (!st.overview.is_empty(), !st.split.is_empty())
                     };
                     if in_overview {

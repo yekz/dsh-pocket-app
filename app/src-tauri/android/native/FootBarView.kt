@@ -17,7 +17,7 @@ import androidx.core.view.WindowInsetsCompat
  * 工具键 38×38 圆角 10dp、图标 19dp；中间那串计数**绝对居中**、不占布局位置——
  * 它是读出来的状态，不是按钮，用占位布局会挤压两侧键位。
  */
-class FootBarView(activity: Activity, private val shell: NativeShell) : FrameLayout(activity) {
+class FootBarView(activity: Activity, private val shell: ShellActions) : FrameLayout(activity) {
 
   private val left: LinearLayout
   private val right: LinearLayout

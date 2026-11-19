@@ -26,7 +26,7 @@ import androidx.core.view.WindowInsetsCompat
  */
 class SettingsView(
   private val activity: Activity,
-  private val shell: NativeShell,
+  private val shell: ShellActions,
 ) : FrameLayout(activity) {
 
   private val palette: Theme.Palette get() = Theme.palette(context)

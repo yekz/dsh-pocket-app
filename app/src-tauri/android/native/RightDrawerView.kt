@@ -33,7 +33,7 @@ import java.util.Locale
  * 由页面每 2 秒比对一次、变了就把整份快照 JSON 通过 `PocketUI.rightSet` 推过来，
  * 原生只负责画。这样积分口径只有一份，不会出现「原生算出来和宿主面板对不上」。
  */
-class RightDrawerView(context: Context, private val shell: NativeShell) : FrameLayout(context) {
+class RightDrawerView(context: Context, private val shell: ShellActions) : FrameLayout(context) {
 
   companion object {
     /** 与 lib/artifacts.mjs 的 FILE_DOWNLOAD_PATH 同值（SSOT 守卫不扫 .kt，这里手动对齐）。 */
@@ -435,4 +435,3 @@ class RightDrawerView(context: Context, private val shell: NativeShell) : FrameL
   }
 
 }
-

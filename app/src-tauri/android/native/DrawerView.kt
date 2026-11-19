@@ -35,7 +35,7 @@ import org.json.JSONArray
  *
  * 列表按数据签名跳过重画：Rust 每几秒推一次快照，签名不变时一个子 View 都不动。
  */
-class DrawerView(private val activity: Activity, private val shell: NativeShell) : FrameLayout(activity) {
+class DrawerView(private val activity: Activity, private val shell: ShellActions) : FrameLayout(activity) {
 
   /** 与 MainActivity 同一个偏好文件；折叠键沿用旧本地页的名字，语义照抄。 */
   private val prefs = activity.getSharedPreferences(PREFS, Context.MODE_PRIVATE)
@@ -1193,7 +1193,7 @@ class DrawerView(private val activity: Activity, private val shell: NativeShell)
           val tx = (dragStartTx + dx).coerceIn(-width, 0f)
           translationX = tx
           // 正文跟手：抽屉露出多少，正文就被推开多少。
-          shell.pushDrawer(tx + width)
+          shell.pushDrawer(tx + width, 0L)
           return true
         }
         MotionEvent.ACTION_UP, MotionEvent.ACTION_CANCEL -> {
@@ -1232,7 +1232,7 @@ class DrawerView(private val activity: Activity, private val shell: NativeShell)
     if (open) {
       shell.openDrawer()
       animate().translationX(0f).setDuration(SETTLE_MS).start()
-      shell.pushDrawer(width.toFloat())
+      shell.pushDrawer(width.toFloat(), 0L)
       return
     }
     if (shell.isDrawerOpen()) {
@@ -1242,7 +1242,7 @@ class DrawerView(private val activity: Activity, private val shell: NativeShell)
       animate().translationX(-width).setDuration(SETTLE_MS).withEndAction {
         visibility = View.GONE
       }.start()
-      shell.pushDrawer(0f)
+      shell.pushDrawer(0f, 0L)
     }
   }
 

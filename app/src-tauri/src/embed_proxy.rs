@@ -488,7 +488,7 @@ pub fn sync(app: &AppHandle, servers: &[Server]) -> HashMap<String, u16> {
     }
 
     let reg = registry();
-    let mut running = reg.machines.lock().unwrap();
+    let mut running = reg.machines.lock().unwrap_or_else(|e| e.into_inner());
     let wanted: HashSet<&String> = desired.iter().map(|(id, _)| id).collect();
     let stale: Vec<String> = running.keys().filter(|id| !wanted.contains(id)).cloned().collect();
     for id in stale {
@@ -527,7 +527,7 @@ pub fn sync(app: &AppHandle, servers: &[Server]) -> HashMap<String, u16> {
 /// 起面板静态服务；已在跑就直接复用。返回实际端口。
 pub fn start_panel(app: AppHandle) -> Option<u16> {
     let reg = registry();
-    let mut panel = reg.panel.lock().unwrap();
+    let mut panel = reg.panel.lock().unwrap_or_else(|e| e.into_inner());
     if let Some(p) = panel.as_ref() {
         return Some(p.port);
     }

@@ -41,7 +41,7 @@ fun interface WebViewConfigurator {
 class ResidentWebViewPool(
   private val activity: Activity,
   private val configurator: WebViewConfigurator,
-  private val shell: NativeShell,
+  private val shell: ShellActions,
   private val onSlotsChanged: (List<Pair<String, Int>>) -> Unit,
 ) {
   companion object {
