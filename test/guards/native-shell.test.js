@@ -232,10 +232,14 @@ test('积分面板按内容去重，锁屏时长的秒级刷新不会整屏重�
   const view = read(`${NATIVE_DIR}/RightDrawerView.kt`);
   assert.ok(view.includes('totals.toString()'), '签名要基于内容');
   assert.ok(!view.includes('at.toString() + "|"'), '签名不能基于 at：插件 2 秒刷一次时间戳，按它比对就是 2 秒整屏重建一次');
+  // B 版：时间下沉到两块标题行，各带各的（artifactAt / creditsAt），签名仍只看内容。
+  // 内容没变时走 refreshSectionTimes 单独刷两块时间，不再重建列表。
+  assert.ok(view.includes('artifactAt') && view.includes('creditsAt'), '两块标题各带自己的更新时间');
   assert.ok(
-    view.indexOf('atText.text = "更新 "') < view.indexOf('if (sig == signature) return'),
-    '时间戳要在去重之前更新，否则内容没变时面板上的时间会冻住',
+    /if \(sig == signature\)[\s\S]{0,200}refreshSectionTimes\(\)/.test(view),
+    '内容没变时也要刷两块时间，否则标题行的时间会冻住',
   );
+  assert.ok(!view.includes('atText'), '旧的共用顶栏时间 atText 要删掉');
 });
 
 test('limit 为 JSON null 时不把字面量 null 画到屏幕上', () => {

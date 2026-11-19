@@ -11,6 +11,7 @@ use std::collections::HashMap;
 use std::io::Read;
 use std::net::ToSocketAddrs;
 use std::path::PathBuf;
+use std::sync::atomic::{AtomicU64, Ordering};
 use std::sync::{Arc, Condvar, Mutex};
 use std::time::{Duration, Instant};
 
@@ -588,10 +589,43 @@ impl SessionsBus {
     }
 }
 
+/// 一次「打开某台电脑的某条会话」的唯一权威。
+///
+/// 以前这一个事实散在六处：st.active、pocket://status 推送、中继 target、URL 参数、
+/// pending_sessions（手机 key 恒 "main"）、页面 DOM 标记。切电脑时六处各自写，
+/// 任一处慢一拍就是白屏 / 错会话 / 卡几秒。现在只写这里一次，其余全是派生：
+///   - active = (server_id, channel) 只读缓存，仅在 set_nav_target 内同步；
+///   - 中继 target = f(server_id, channel)；端口 = relay_port；
+///   - URL 生成时就带齐 token/pending；pending 用 seq 做乱序 guard；
+///   - 页面 DOM 校验带 seq，旧回合的加载不能偷走新点击的待办。
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub(crate) struct NavTarget {
+    /// 单调递增。每次打开会话 +1，用来给异步回包 / 待办消费排序。
+    seq: u64,
+    server_id: String,
+    session_id: String,
+    workspace: String,
+    channel: String,
+    /// 这次导航用的回环端口（0 = 没经中继，走真实地址）。
+    relay_port: u16,
+    /// 已经拼好 token / pending 参数的完整入口地址。
+    url: String,
+}
+
 pub(crate) struct AppState {
     servers: Vec<Server>,
-    /// 当前连的是哪台、走哪条线
+    /// 当前连的是哪台、走哪条线（NavTarget 的派生只读缓存）。
     active: Option<(String, String)>, // (server id, channel)
+    /// 「当前打开哪台电脑的哪个会话」的唯一权威。见 NavTarget。
+    nav_target: Option<NavTarget>,
+    /// NavTarget 序号的单调源。
+    nav_seq_next: u64,
+    /// Kotlin 最近一次回执的 nav seq。验证钩子据此判断「导航目标已落地」，
+    /// 也能诊断「Rust 推了但 Kotlin 没收到」这类跨线程丢事件。
+    nav_acked_seq: u64,
+    /// 每个待办 label 最后接受的 nav seq。on_page_load 只消费 seq 匹配的待办，
+    /// 避免手机上恒 "main" 的 key 被后一次点击覆盖后，旧的加载回合把它偷走。
+    pending_seq: HashMap<String, u64>,
     status: HashMap<String, LineStatus>,
     /// 界面报告的「当前网络能不能到局域网」：手机连蜂窝时 false，探测前直接判内网不通。
     lan_capable: bool,
@@ -689,6 +723,10 @@ impl Default for AppState {
         Self {
             servers: Vec::new(),
             active: None,
+            nav_target: None,
+            nav_seq_next: 0,
+            nav_acked_seq: 0,
+            pending_seq: HashMap::new(),
             status: HashMap::new(),
             lan_capable: true,
             lan_capable_at: None,
@@ -724,6 +762,92 @@ impl Default for AppState {
 
 pub(crate) type Shared = Arc<Mutex<AppState>>;
 
+/// 写入唯一的 NavTarget 权威。一次调用里同步三处派生状态，杜绝「active 写了、
+/// 端口还没注册 / pending 还是旧 seq」这种半更新状态。
+///
+/// 返回分配到的 seq；调用方推给 Kotlin 的事件、页面待办都带同一个 seq。
+pub(crate) fn set_nav_target(
+    shared: &Shared,
+    server_id: String,
+    session_id: String,
+    workspace: String,
+    channel: String,
+    relay_port: u16,
+    url: String,
+) -> u64 {
+    let mut st = shared.lock().unwrap_or_else(|e| e.into_inner());
+    st.nav_seq_next = st.nav_seq_next.wrapping_add(1);
+    let seq = st.nav_seq_next;
+    st.nav_target = Some(NavTarget {
+        seq,
+        server_id: server_id.clone(),
+        session_id: session_id.clone(),
+        workspace: workspace.clone(),
+        channel: channel.clone(),
+        relay_port,
+        url: url.clone(),
+    });
+    // 派生 1：active 缓存。保留它只是为了顶栏/抽屉显示，写权只在 NavTarget。
+    st.active = Some((server_id.clone(), channel));
+    // 派生 2：注册这台机器的中继端口，页面首请求就不会绕过中继。
+    if relay_port > 0 {
+        drop(st);
+        remember_relay_port(&server_id, relay_port);
+    }
+    seq
+}
+
+/// Kotlin 把中继目标落地后回执。只接受 >= 当前值的 seq，避免旧事件迟到把序号倒退。
+pub(crate) fn note_nav_ack(shared: &Shared, seq: u64) {
+    let mut st = shared.lock().unwrap_or_else(|e| e.into_inner());
+    if seq >= st.nav_acked_seq {
+        st.nav_acked_seq = seq;
+    }
+}
+
+/// NavTarget 的结构化快照，给 shell.navState 验证钩子与事件下发共用。
+///
+/// `consistent` 表示派生状态是否都和权威对齐：任何一个派生写漏了，都能在 adb
+/// dump 里一眼看到，而不是靠真机白屏去猜。
+pub(crate) fn nav_state_payload(shared: &Shared) -> serde_json::Value {
+    let st = shared.lock().unwrap_or_else(|e| e.into_inner());
+    let authority = st.nav_target.as_ref().map(|t| serde_json::json!({
+        "seq": t.seq,
+        "serverId": t.server_id,
+        "sessionId": t.session_id,
+        "workspace": t.workspace,
+        "channel": t.channel,
+        "relayPort": t.relay_port,
+        "url": t.url,
+    }));
+    let (seq, target_server, target_channel, target_port) = match &st.nav_target {
+        Some(t) => (Some(t.seq), Some(t.server_id.as_str()), Some(t.channel.as_str()), t.relay_port),
+        None => (None, None, None, 0),
+    };
+    let active_matches = match (&st.active, target_server, target_channel) {
+        (Some((aid, ch)), Some(ts), Some(tc)) => aid == ts && ch == tc,
+        (None, None, None) => true,
+        _ => false,
+    };
+    let pending: serde_json::Map<String, serde_json::Value> = st.pending_seq.iter()
+        .map(|(k, v)| (k.clone(), serde_json::json!(v)))
+        .collect();
+    // 派生状态的中继目标由权威算出，和 status 事件用同一个 relay_target，
+    // adb dump 里 authority 与 lineRelay 对不上就是「权威写了、派生没跟上」。
+    let line_relay = crate::native_bridge::relay_target(&st.servers, &st.status, st.active.as_ref());
+    let consistent = active_matches && (seq.is_none() || !line_relay.is_null());
+    serde_json::json!({
+        "authority": authority,
+        "active": st.active,
+        "seq": seq,
+        "relayPort": target_port,
+        "lineRelay": line_relay,
+        "ackedSeq": st.nav_acked_seq,
+        "pending": pending,
+        "consistent": consistent,
+    })
+}
+
 /// 全览格子在 pending map / 关闭黑名单里的统一 key：就是它的 webview label。
 fn pending_key(cell: &OverviewCell) -> String {
     overview_label(&cell.server_id, &cell.channel, &cell.session_id)
@@ -755,6 +879,16 @@ fn session_for_page_load(st: &mut AppState, label: &str) -> Option<String> {
             .iter()
             .find(|c| pending_key(c) == label)
             .map(|c| c.session_id.clone());
+    }
+    // 乱序 guard：手机上这个 label 恒为 "main"，连续点两台电脑的会话时后一个会
+    // 覆盖前一个的 pending。旧页面那一次加载回合迟到这里，不能把新点击的待办
+    // 偷走——只有待办写入时的 seq 仍等于当前 NavTarget.seq 才消费。
+    if let (Some(registered), Some(target)) = (st.pending_seq.get(label), &st.nav_target) {
+        if *registered != target.seq {
+            st.pending_sessions.remove(label);
+            st.pending_workspaces.remove(label);
+            return None;
+        }
     }
     take_pending(st, label)
 }
@@ -1840,24 +1974,50 @@ fn sessions_candidates(server: &Server, status: Option<&LineStatus>) -> Vec<(&'s
     out
 }
 
-/// 单台机器的一格：离线时带上原因，抽屉据此显示「离线」而不是假装没数据。
+/// 上一轮快照里的工作区，按机器 id 索引。
+///
+/// 抽屉在离线时要继续显示上次读到的项目与会话，横幅只说明「现在连不上」。
+/// 拿掉这份缓存就是整块列表消失，用户会以为会话没了。
+fn workspaces_cache(snapshot: &serde_json::Value) -> std::collections::HashMap<String, serde_json::Value> {
+    snapshot
+        .get("servers")
+        .and_then(|v| v.as_array())
+        .map(|arr| {
+            arr.iter()
+                .filter_map(|entry| {
+                    let id = entry.get("id").and_then(|v| v.as_str())?;
+                    let workspaces = entry
+                        .get("workspaces")
+                        .cloned()
+                        .unwrap_or_else(|| serde_json::json!([]));
+                    Some((id.to_string(), workspaces))
+                })
+                .collect()
+        })
+        .unwrap_or_default()
+}
+
+/// 单台机器的一格：离线时带上原因与上一次的工作区，抽屉据此画横幅而不是清空列表。
 fn session_entry_json(
     server: &Server,
     channel: Option<(&'static str, String, String)>,
     snapshot: Option<serde_json::Value>,
+    cached_workspaces: Option<&serde_json::Value>,
     error: Option<String>,
 ) -> serde_json::Value {
+    let workspaces = snapshot
+        .as_ref()
+        .and_then(|s| s.get("workspaces"))
+        .or(cached_workspaces)
+        .cloned()
+        .unwrap_or_else(|| serde_json::json!([]));
     let mut entry = serde_json::json!({
         "id": server.id,
         "name": server.name,
         "channel": channel.as_ref().map(|(c, _, _)| *c).unwrap_or(""),
+        // 「离线」只看这一轮有没有拿到快照：有缓存内容也算离线，界面必须提示。
         "online": snapshot.is_some(),
-        // 没拿到快照时给空数组：抽屉画「离线」靠 online，不靠有没有工作区
-        "workspaces": snapshot
-            .as_ref()
-            .and_then(|s| s.get("workspaces"))
-            .cloned()
-            .unwrap_or_else(|| serde_json::json!([])),
+        "workspaces": workspaces,
     });
     // 这台电脑是谁：platform 决定抽屉/顶栏画 mac 还是 win 图标，
     // notify 是该机插件「任务通知」开关的当前值（设置页那一行直接用）。
@@ -1966,9 +2126,16 @@ fn fetch_sessions(channel: &str, base: &str, pin: &str) -> Result<serde_json::Va
 
 /// 聚合一次所有机器的快照。纯取数，不发事件（测试直接调它）。
 fn collect_sessions(shared: &Shared) -> serde_json::Value {
-    let (servers, statuses, lan_capable, holds) = {
+    let (servers, statuses, lan_capable, holds, cached) = {
         let st = shared.lock().unwrap();
-        (st.servers.clone(), st.status.clone(), st.lan_capable, st.session_auth_hold.clone())
+        let cached = workspaces_cache(&st.sessions_snapshot);
+        (
+            st.servers.clone(),
+            st.status.clone(),
+            st.lan_capable,
+            st.session_auth_hold.clone(),
+            cached,
+        )
     };
     let now = Instant::now();
     // 这一轮里新出现的「密码不对/被锁」要写回状态，下一轮直接跳过（见 session_auth_hold 注释）。
@@ -1986,6 +2153,7 @@ fn collect_sessions(shared: &Shared) -> serde_json::Value {
                     server,
                     line,
                     None,
+                    cached.get(&server.id),
                     Some(format!("密码不对或刚被临时锁定，{left} 秒后自动重试；也可以现在在设置里改掉密码")),
                 ));
                 continue;
@@ -1998,7 +2166,7 @@ fn collect_sessions(shared: &Shared) -> serde_json::Value {
             candidates.retain(|c| c.0 != "lan");
         }
         if candidates.is_empty() {
-            entries.push(session_entry_json(server, None, None, None));
+            entries.push(session_entry_json(server, None, None, cached.get(&server.id), None));
             continue;
         }
         // 逐条线试：一条拉到就停（抽屉要的是「能连上的都显示出来」，
@@ -2014,7 +2182,13 @@ fn collect_sessions(shared: &Shared) -> serde_json::Value {
         for (channel, base, pin) in candidates {
             match fetch_sessions(channel, &base, &pin) {
                 Ok(snapshot) => {
-                    entries.push(session_entry_json(server, Some((channel, base, pin)), Some(snapshot), None));
+                    entries.push(session_entry_json(
+                        server,
+                        Some((channel, base, pin)),
+                        Some(snapshot),
+                        cached.get(&server.id),
+                        None,
+                    ));
                     done = true;
                     break;
                 }
@@ -2031,7 +2205,7 @@ fn collect_sessions(shared: &Shared) -> serde_json::Value {
             }
         }
         if !done {
-            entries.push(session_entry_json(server, line, None, last_err));
+            entries.push(session_entry_json(server, line, None, cached.get(&server.id), last_err));
         }
     }
 
@@ -2640,14 +2814,16 @@ fn open_session_js(session_id: &str, workspace: &str) -> String {
     let quoted = serde_json::to_string(session_id).unwrap_or_else(|_| "\"\"".to_string());
     let quoted_ws = serde_json::to_string(workspace).unwrap_or_else(|_| "\"\"".to_string());
     // 重试：页面刚加载时客户端模块还可能没挂上钩子、会话列表也还没渲染，
-    // 一次性注入会静默失败。300ms × 20 次（6 秒）足够覆盖冷启动。
+    // 一次性注入会静默失败。走中继冷启动时插件包要十几秒才跑完
+    //（55 个插件、7.9 MB），窗口必须盖住它：300ms × 200 次（60 秒），
+    // 会话一开出来（`opened()` 为真）立刻停。
     //
     // 判断切成功只认屏幕上那个 `[data-conversation-session]` 标记，不看钩子的返回值：
     // 钩子可能是旧版（内部直接读 ctx.uiWorkspace，调用即抛），也可能根本不返回值，
     // 两者的行为都不代表页面真的换了会话。屏幕标记是唯一可信的事实。
     format!(
         r#"{polyfill};(function(){{
-  var id = {quoted}, ws = {quoted_ws}, left = 66, observer = null;
+  var id = {quoted}, ws = {quoted_ws}, left = 200, observer = null;
   // 抽屉里「当前这条」的高亮靠它：壳打开会话走的是 eval，地址栏不会出现 ?session=，
   // 只按 location.search 判断就永远高亮不到任何一条。
   window.__pocketCurrentSession = id;
@@ -2681,7 +2857,7 @@ fn open_session_js(session_id: &str, workspace: &str) -> String {
     var el = document.querySelector('[data-session-id="' + id.replace(/"/g, '\\"') + '"]');
     // 两件事都要等到：页面服务装好了，且列表里已经有这一条。
     // 等不到也不能一直不点，最后几轮放开，交给用户自己看。
-    var ticks = 66 - left;
+    var ticks = 200 - left;
     var waitedLongEnough = ticks >= 8;
     var canOpen = ready() && (el || ticks >= 12);
     // 先连工作区再开会话：换电脑后页面是重新载入的，那条会话所在的工作区
@@ -2772,6 +2948,9 @@ pub(crate) fn resident_target(
 }
 
 const PENDING_NEW_SESSION_PREFIX: &str = "pending-new-session:";
+/// 导航地址上的一次性参数：只给 WebView 认（强迫它重新取文档），
+/// 中继转发上游前会摘掉。
+const NAV_BUST_PARAM: &str = "dsh-pocket-nav";
 
 /// 在页面里于某工作区新建一条会话的脚本。
 ///
@@ -4882,21 +5061,32 @@ pub(crate) fn connect_to(
     // open_session_js 点开会话再揭。横屏还要把布局写死在 URL 里，否则首帧
     // 会按窄视口回落成手机版（用户看到「电脑版变手机版」）。
     {
+        // 每次导航都给地址加一个不同的一次性参数。
+        //
+        // 两台电脑共用同一个回环源，文档路径完全相同；地址不变，WebView 会
+        // 继续用上一台留下的那份文档，里面引用的插件 `rev` 属于上一台。新那台
+        // 不认识那个 rev，对插件请求回「200 + 空 body」，页面报
+        // `HTML did not preload @deepseek-ai/dsh-client-modules/client.js`。
+        // 换地址逼迫重新取文档，也顺带让代理的 304 路径不可能命中旧文档。
+        // 这个参数只给 WebView 认，中继转发前会摘掉，不进上游。
+        static NAV_BUST: AtomicU64 = AtomicU64::new(1);
+        let bust = NAV_BUST.fetch_add(1, Ordering::Relaxed);
         let st = shared.lock().unwrap();
         let has_pending = st.pending_sessions.contains_key(&pending_label(id, &chosen))
             || line::LineId::ALL
                 .iter()
                 .any(|l| st.pending_sessions.contains_key(&view_label(id, l.as_str())));
-        let mut params: Vec<&str> = Vec::new();
+        let mut params: Vec<String> = Vec::new();
+        params.push(format!("{NAV_BUST_PARAM}={bust}"));
         if has_pending {
-            params.push("dsh-pocket-pending=1");
+            params.push("dsh-pocket-pending=1".to_string());
         }
         if desktop_layout {
-            params.push("dsh-layout=desktop");
+            params.push("dsh-layout=desktop".to_string());
         }
         for p in params {
             url.push_str(if url.contains('?') { "&" } else { "?" });
-            url.push_str(p);
+            url.push_str(&p);
         }
     }
     // 换的是不是同一台电脑：决定要不要重新载入页面（见下面那段注释）。
@@ -4904,11 +5094,53 @@ pub(crate) fn connect_to(
         let st = shared.lock().unwrap();
         matches!(&st.active, Some((aid, _)) if aid == id)
     };
-    // 先记 active 再导航：手机端中继的转发目标由它算出来，记晚了页面第一个请求
-    // 就会吃一个「还没目标」的 503——那是一次白屏，而且不会自动重试。
+    // 唯一权威：一次写 NavTarget + active 缓存 + 中继端口，拿到全局单调 seq。
+    // 以前这里只写 st.active，端口与待办 seq 各自在别处补，导航又紧随其后——
+    // 跨线程推给 Kotlin 的中继目标常常晚于首个页面请求，表现为白屏 / 吃 503。
+    // session / workspace 从待办里取：connect_to 是共用的，打开会话这条路上
+    // open_session_inner 已经把它们按 pending_key 记好，这里读出来带进权威。
+    let (nav_session, nav_workspace) = {
+        let st = shared.lock().unwrap_or_else(|e| e.into_inner());
+        let sess = st.pending_sessions.values().next().cloned().unwrap_or_default();
+        let ws = st.pending_workspaces.values().next().cloned().unwrap_or_default();
+        (
+            sess.strip_prefix(PENDING_NEW_SESSION_PREFIX).unwrap_or(&sess).to_string(),
+            ws,
+        )
+    };
+    let nav_port = relay_port_for(id);
+    let nav_seq = set_nav_target(
+        &shared,
+        id.to_string(),
+        nav_session,
+        nav_workspace,
+        chosen.clone(),
+        nav_port,
+        url.clone(),
+    );
+    // 一次原子下发：把完整权威（含 seq）推给 Kotlin，它同步设中继目标后回执，
+    // 导航才真正开始。这样页面首请求拿到的目标一定是这一次的，不是上一台的。
     {
-        let mut st = shared.lock().unwrap();
-        st.active = Some((id.to_string(), chosen.clone()));
+        let mut st = shared.lock().unwrap_or_else(|e| e.into_inner());
+        // 本回合记下的待办都绑到这次的 seq，旧回合的加载回合据此被 session_for_page_load 挡掉。
+        for label in st.pending_sessions.keys().cloned().collect::<Vec<_>>() {
+            st.pending_seq.insert(label, nav_seq);
+        }
+        if let Some(t) = &st.nav_target {
+            // 权威 + 由它派生的中继目标同帧下发：Kotlin 收到后不需要再自己拼目标，
+            // 只按 lineRelay 落地即可（和验证钩子 navState 读的是同一份派生）。
+            let relay = crate::native_bridge::relay_target(&st.servers, &st.status, st.active.as_ref());
+            crate::native_bridge::push_event("nav", &serde_json::json!({
+                "seq": t.seq,
+                "serverId": t.server_id,
+                "sessionId": t.session_id,
+                "workspace": t.workspace,
+                "channel": t.channel,
+                "relayPort": t.relay_port,
+                "url": t.url,
+                "lineRelay": relay,
+            }));
+        }
     }
     report_open_progress(app, "switch", format!("切到「{}」，正在换转发目标", server.name));
     emit_status_if_changed(app, &shared);
@@ -7063,6 +7295,8 @@ html.pd-dock *:has(> [data-shell-overlay]){box-sizing:border-box!important;paddi
 .pd-s .mk svg{display:block;width:12px;height:12px}
 .pd-s .mname{min-width:0;overflow:hidden;text-overflow:ellipsis;white-space:nowrap}
 .pd-empty{padding:18px 14px;color:var(--bar-dim);font-size:12.5px}
+/* 离线横幅：机器行下方的红字淡底条，说明「现在连不上、下面是上次缓存」。 */
+.pd-err{margin:2px 14px 6px;padding:7px 10px;border-radius:7px;color:var(--bar-off);background:color-mix(in srgb,var(--bar-off) 12%,transparent);font-size:12.5px;line-height:1.5;overflow-wrap:anywhere}
 /* 电脑列表：一行一台，当前那台用陶土色名字 + 线路圆点标色 */
 a.pd-m{color:inherit;text-decoration:none}
 .pd-m:active{background:var(--bar-current)}
@@ -7127,20 +7361,21 @@ html.pd-rdraw,html.pd-rdraw body{overflow-x:hidden}
 /* 原生壳自己画右抽屉时，页面里这一份连同遮罩一起藏掉。不删节点：桌面端、
    以及还没装新壳的旧版本仍然靠它们，删了会在那些场合变成「点了没反应」。 */
 html.pd-ncred #__pocket_credits,html.pd-ncred #__pocket_cmask{display:none!important}
-/* 会话产物区：贴在右抽屉滚动区顶部、积分面板之前。独立一张卡，不复用积分的节点。 */
-#__pocket_artifacts{padding:2px 0 12px;border-bottom:1px solid var(--bar-line)}
-#__pocket_artifacts .pa-t{font:10.5px/1.3 var(--pd-sans);letter-spacing:.06em;color:var(--bar-dim);padding:2px 0 6px}
+/* B 版双章节：每章一道陶土短线 + 标题行（标题/时间/计数），两块同级，中间一条淡线。 */
+#__pocket_artifacts{padding:0}
+.pr-sec{padding:16px 0 10px}
+.pr-sec + .pr-sec{margin-top:10px;border-top:1px solid var(--bar-line)}
+.pr-dash{width:22px;height:2px;background:var(--bar-clay);margin-bottom:10px}
+.pr-srow{display:flex;align-items:baseline}
+.pr-stitle{font:600 15px/1.3 var(--pd-sans);color:var(--bar-ink)}
+.pr-time{font:10px/1 var(--pd-mono);color:var(--bar-dim);font-variant-numeric:tabular-nums;margin-left:8px}
+.pr-cnt{margin-left:auto;font:10px/1 var(--pd-mono);color:var(--bar-dim);font-variant-numeric:tabular-nums}
 #__pocket_artifacts .pa-row{display:flex;align-items:baseline;gap:6px;padding:6px 0;border-top:1px solid var(--bar-line)}
 /* 文件名是可点下载链接：点一下浏览器按 content-disposition 存到系统下载目录。 */
 #__pocket_artifacts .pa-name{flex:1 1 auto;min-width:0;overflow:hidden;text-overflow:ellipsis;white-space:nowrap;font:12.5px/1.3 var(--pd-sans);color:var(--bar-clay);text-decoration:none;-webkit-tap-highlight-color:transparent}
 #__pocket_artifacts .pa-name:active{text-decoration:underline}
 #__pocket_artifacts .pa-meta{flex:0 0 auto;font:9.5px/1.2 var(--pd-mono);color:var(--bar-dim)}
 #__pocket_artifacts .pa-empty{font:11.5px/1.4 var(--pd-sans);color:var(--bar-dim);padding:2px 0}
-.pr-head{flex:0 0 auto;display:flex;align-items:center;gap:8px;padding:12px 8px 8px 12px}
-.pr-head .t{flex:1 1 auto;min-width:0;overflow:hidden;text-overflow:ellipsis;white-space:nowrap;font:600 15.5px/1.2 var(--pd-serif)}
-.pr-head .at{flex:0 0 auto;font:10px/1 var(--pd-mono);color:var(--bar-dim);font-variant-numeric:tabular-nums}
-.pr-x{flex:0 0 auto;width:30px;height:30px;display:flex;align-items:center;justify-content:center;border:0;border-radius:9px;background:none;padding:0;color:var(--bar-dim);font:18px/1 var(--pd-sans);cursor:pointer;-webkit-appearance:none;appearance:none;-webkit-tap-highlight-color:transparent}
-.pr-x:active{background:var(--bar-wash);color:var(--bar-clay)}
 /* 面板自己的滚动区：滚动条永久不显示，只剩内容在滚 */
 .pr-body{flex:1 1 auto;min-height:0;overflow-y:auto;overscroll-behavior:contain;padding:2px 12px 12px;scrollbar-width:none;-ms-overflow-style:none}
 .pr-body::-webkit-scrollbar{width:0;height:0;display:none}
@@ -7476,6 +7711,12 @@ const REMOTE_FACADE_JS: &str = r#"
       head.appendChild(meta);
       group.appendChild(head);
 
+      // 离线不等于没有会话：上轮的项目与会话继续画，故障只写在机器下方这条横幅里。
+      // 缓存生效后 shown 会大于 0，只靠 pd-empty 的话旧内容会被静默当成当前状态。
+      if (snap && snap.online === false) {
+        group.appendChild(text('div', 'pd-err', snap.error || '这台电脑现在连不上'));
+      }
+
       var workspaces = (snap && snap.workspaces) || [];
       var shown = 0;
       for (var j = 0; j < workspaces.length; j++) {
@@ -7510,9 +7751,10 @@ const REMOTE_FACADE_JS: &str = r#"
         group.appendChild(box);
       }
       if (!shown) {
-        var why = !snap || !snap.online
-          ? (snap && snap.error) || '这台电脑现在连不上'
-          : '这台电脑还没有会话';
+        // 离线且缓存也是空的：横幅已经说过故障，这里只补一句「上次也没读到」。
+        var why = snap && snap.online === false
+          ? '上次也没有读到会话'
+          : (snap && snap.online ? '这台电脑还没有会话' : '这台电脑现在连不上');
         group.appendChild(text('div', 'pd-empty', why));
       }
       any = true;
@@ -8007,33 +8249,53 @@ const REMOTE_FACADE_JS: &str = r#"
   var rDrawer = document.createElement('aside');
   rDrawer.id = '__pocket_credits';
   rDrawer.setAttribute('aria-hidden', 'true');
-  var rHead = text('div', 'pr-head');
-  var rHeadAt = text('span', 'at');
-  var rCloseBtn = text('button', 'pr-x', '×');
-  rCloseBtn.type = 'button';
-  rCloseBtn.dataset.pr = 'close';
-  rCloseBtn.setAttribute('aria-label', '关闭积分面板');
-  rHead.appendChild(text('span', 't', '积分'));
-  rHead.appendChild(rHeadAt);
-  rHead.appendChild(rCloseBtn);
+  // B 版双章节：不设顶栏、不设 × 关闭按钮。产物与积分同级标题，关闭靠遮罩/宿主/拖拽。
   var rBody = text('div', 'pr-body');
-  rDrawer.appendChild(rHead);
   rDrawer.appendChild(rBody);
   // 挂在 documentElement 上（与遮罩一致）：body 的顶层子节点会被左侧抽屉的
   // 推送位移整块右移，fixed 的右面板挂在那里也会跟着动。
   document.documentElement.appendChild(rMask);
   document.documentElement.appendChild(rDrawer);
 
-  // ---- 会话产物区：贴在积分面板上方，数据由壳 eval 进 window.__pocketArtifacts ----
+  // ---- 会话产物章节（B 版）：与积分同级，数据由壳 eval 进 window.__pocketArtifacts ----
   // 形状 { at, servers:[{ id, name, platform?, artifacts:[{path,name,source,description?,added?,deleted?}], error? }] }。
   // 当前这一台由 LINKS 里的 .cur 认；远程页自己 fetch 的是同一台机器的同源代理，
   // 所以下载链接拼相对路径即可（FILE_DOWNLOAD_PATH 由壳注入，不在 JS 里硬编码）。
   var aBox = document.createElement('div');
   aBox.id = '__pocket_artifacts';
-  var aTitle = text('div', 'pa-t', '会话产物');
-  aBox.appendChild(aTitle);
-  rBody.appendChild(aBox); // 插在积分卡之前：后续 buildCredits 的 sum/groups 都追加在它后面
+  aBox.className = 'pr-sec';
+  var aDash = text('div', 'pr-dash');
+  aBox.appendChild(aDash);
+  var aHead = text('div', 'pr-srow');
+  aHead.appendChild(text('span', 'pr-stitle', '会话产物'));
+  var aTime = text('span', 'pr-time');
+  aHead.appendChild(aTime);
+  var aCount = text('span', 'pr-cnt');
+  aHead.appendChild(aCount);
+  aBox.appendChild(aHead);
+  rBody.appendChild(aBox); // 积分章节在其后，两块同级
   var aSig = '';
+
+  // 积分章节（B 版）：与产物同级。陶土短线 + 标题行（积分 / 时间 / 渠道数）+ 内容体。
+  var rCredits = text('div', 'pr-sec');
+  rCredits.appendChild(text('div', 'pr-dash'));
+  var rCreditsHead = text('div', 'pr-srow');
+  rCreditsHead.appendChild(text('span', 'pr-stitle', '积分'));
+  var rCreditsTime = text('span', 'pr-time');
+  rCreditsHead.appendChild(rCreditsTime);
+  var rCreditsCount = text('span', 'pr-cnt');
+  rCreditsHead.appendChild(rCreditsCount);
+  rCredits.appendChild(rCreditsHead);
+  var rCreditsBody = text('div', 'pr-cbody');
+  rCredits.appendChild(rCreditsBody);
+  rBody.appendChild(rCredits);
+
+  /** 重建正文时先把两块同级章节挂回去：清 rBody 会把它们一起清掉。 */
+  function resetBody() {
+    rBody.textContent = '';
+    rBody.appendChild(aBox);
+    rBody.appendChild(rCredits);
+  }
 
   /** 找到「当前这台机器」的产物行：按 LINKS 里标 .cur 的 id 取。 */
   function currentArtifacts(data) {
@@ -8057,11 +8319,15 @@ const REMOTE_FACADE_JS: &str = r#"
       sig += '|' + (artifacts[i].path || '') + ':' + (artifacts[i].name || '') + ':' + (artifacts[i].source || '');
     }
     sig += '#' + (cur && cur.error ? cur.error : '') + '#' + artifacts.length;
+    // 时间先刷：产物内容没变但快照 at 更新时，标题行的时间也该跟着走，不能冻住。
+    aTime.textContent = (data && data.at) ? clockTime(data.at) : '';
     if (sig === aSig) return;
     aSig = sig;
-    // 清掉旧行，保留标题节点。
+    // 清掉旧行，保留短线 + 标题行节点。
     aBox.textContent = '';
-    aBox.appendChild(aTitle);
+    aBox.appendChild(aDash);
+    aBox.appendChild(aHead);
+    aCount.textContent = (cur && cur.error) ? '' : artifacts.length + ' 项';
     if (cur && cur.error) {
       var err = text('div', 'pa-empty', cur.error);
       aBox.appendChild(err);
@@ -8125,6 +8391,8 @@ const REMOTE_FACADE_JS: &str = r#"
     var totals = data.totals || {};
     var groups = data.groups || [];
     rRows = { sum: [], groups: [] };
+    rCreditsCount.textContent = groups.length + ' 渠道';
+    rCreditsTime.textContent = data.at ? clockTime(data.at) : '';
 
     var sum = text('div', 'pr-sum');
     [['总积分', '总积分'], ['临期', '临期'], ['限流', '限流']].forEach(function (pair) {
@@ -8136,7 +8404,7 @@ const REMOTE_FACADE_JS: &str = r#"
       sum.appendChild(cell);
       rRows.sum.push(v);
     });
-    rBody.appendChild(sum);
+    rCreditsBody.appendChild(sum);
 
     for (var gi = 0; gi < groups.length; gi++) {
       var g = groups[gi] || {};
@@ -8166,10 +8434,10 @@ const REMOTE_FACADE_JS: &str = r#"
         box.appendChild(row);
         rows.push({ el: row, n: rn, lim: rlim, ex: rex, v: rv });
       }
-      rBody.appendChild(box);
+      rCreditsBody.appendChild(box);
       rRows.groups.push({ name: ghName, sum: ghSum, rows: rows });
     }
-    if (!groups.length) rBody.appendChild(text('div', 'pr-note', '插件正在读取积分，稍等会自动刷新。'));
+    if (!groups.length) rCreditsBody.appendChild(text('div', 'pr-note', '插件正在读取积分，稍等会自动刷新。'));
   }
 
   /** 骨架在、渠道数没变时只改文字。返回 false 表示得重建骨架。 */
@@ -8241,14 +8509,13 @@ const REMOTE_FACADE_JS: &str = r#"
     if (!data || !data.totals) {
       if (rSig === '') return;              // 空态也幂等：反复写会白白打断布局
       rSig = '';
-      setText(rHeadAt, '');
-      rBody.textContent = '';
-      rRows = { sum: [], groups: [] };
+      rCreditsTime.textContent = '';
+      resetBody();
       var empty = text('div', 'pr-empty');
       empty.appendChild(document.createTextNode('还没有读到积分数据。'));
       empty.appendChild(document.createElement('br'));
       empty.appendChild(document.createTextNode('这台机器没装 dsh-connect-credits，或者插件还没加载完。'));
-      rBody.appendChild(empty);
+      rCreditsBody.appendChild(empty);
       return;
     }
     // 滚动期间这一拍直接跳过：2 秒一次的重排叠在惯性滚动上，手感就是「卡」。
@@ -8258,12 +8525,15 @@ const REMOTE_FACADE_JS: &str = r#"
     if (sig === rSig) return;
     var rebuilt = !rRows.sum.length;
     if (!rebuilt) {
-      if (patchCredits(data)) { rSig = sig; setText(rHeadAt, clockTime(at)); return; }
-      rBody.textContent = '';
+      if (patchCredits(data)) {
+        rSig = sig;
+        rCreditsTime.textContent = at ? clockTime(at) : '';
+        return;
+      }
+      resetBody();
       rRows = { sum: [], groups: [] };
     }
     rSig = sig;
-    setText(rHeadAt, clockTime(at));
     buildCredits(data);
     patchCredits(data);
   }
@@ -8377,11 +8647,6 @@ const REMOTE_FACADE_JS: &str = r#"
   }
 
   rMask.addEventListener('click', closeRight);
-  rCloseBtn.addEventListener('click', function (ev) {
-    ev.preventDefault();
-    ev.stopPropagation();
-    closeRight();
-  });
   // 面板里点任何地方都不该穿到下面那层页面。
   rDrawer.addEventListener('click', function (ev) { ev.stopPropagation(); });
 
@@ -8662,6 +8927,7 @@ pub fn run() {
 
 
 #[cfg(test)]
+
 mod tests {
     use super::*;
 
@@ -9674,14 +9940,41 @@ mod tests {
     }
 
     #[test]
-    fn session_entry_offline_keeps_empty_workspaces_and_reason() {
+    fn session_entry_offline_keeps_cached_workspaces_and_reason() {
         let s = server();
-        let entry = session_entry_json(&s, Some(("lan", "http://x".into(), "p".into())), None, Some("超时".into()));
-        assert_eq!(entry["online"], serde_json::json!(false));
-        assert_eq!(entry["workspaces"], serde_json::json!([]));
-        assert_eq!(entry["error"], serde_json::json!("超时"));
+        let cached = serde_json::json!([{ "id": "w", "sessions": [{ "id": "a" }] }]);
+        let entry = session_entry_json(
+            &s,
+            Some(("lan", "http://x".into(), "p".into())),
+            None,
+            Some(&cached),
+            Some("超时（2500ms 没响应）".into()),
+        );
+        assert_eq!(entry["online"], serde_json::json!(false), "没拿到快照就是离线，抽屉要据此画横幅");
+        assert_eq!(entry["workspaces"][0]["id"], serde_json::json!("w"), "离线要保留上次读到的项目");
+        assert_eq!(entry["error"], serde_json::json!("超时（2500ms 没响应）"));
         assert_eq!(entry["name"], serde_json::json!("我的电脑"));
         assert_eq!(entry["channel"], serde_json::json!("lan"));
+    }
+
+    #[test]
+    fn session_entry_offline_without_cache_stays_empty() {
+        let s = server();
+        let entry = session_entry_json(&s, None, None, None, Some("连不上".into()));
+        assert_eq!(entry["online"], serde_json::json!(false));
+        assert_eq!(entry["workspaces"], serde_json::json!([]), "没有缓存时不能编造项目");
+        assert_eq!(entry["error"], serde_json::json!("连不上"));
+    }
+
+    #[test]
+    fn workspaces_cache_indexes_previous_snapshot_by_server_id() {
+        let snapshot = serde_json::json!({ "servers": [
+            { "id": "s1", "workspaces": [{ "id": "w1" }] },
+            { "id": "s2" }
+        ]});
+        let cache = workspaces_cache(&snapshot);
+        assert_eq!(cache["s1"][0]["id"], serde_json::json!("w1"));
+        assert_eq!(cache["s2"], serde_json::json!([]), "缺 workspaces 的机器按空数组兜底");
     }
 
     #[test]
@@ -9689,7 +9982,7 @@ mod tests {
         // 会话 id 来自远端 JSON，直接拼进 JS 字符串会被引号截断。
         let js = open_session_js("session-\"x\"", "ws-1");
         assert!(js.contains(r#"session-\"x\""#), "id 必须按 JSON 字符串转义后注入：{js}");
-        assert!(js.contains("left = 66"), "冷启动时钩子可能还没挂，必须带重试");
+        assert!(js.contains("left = 200"), "冷启动时钩子可能还没挂，必须带重试（窗口盖住中继上的十几秒 boot）");
         assert!(js.contains("data-session-id"), "钩子缺失时要能退化成点列表项");
         assert!(
             js.contains("__dshPocketOpenInWorkspace") && js.contains(r#""ws-1""#),
@@ -9701,7 +9994,7 @@ mod tests {
     fn session_entry_online_passes_workspaces_through() {
         let s = server();
         let snapshot = serde_json::json!({ "workspaces": [{ "id": "w", "sessions": [] }] });
-        let entry = session_entry_json(&s, None, Some(snapshot), None);
+        let entry = session_entry_json(&s, None, Some(snapshot), None, None);
         assert_eq!(entry["online"], serde_json::json!(true));
         assert_eq!(entry["workspaces"][0]["id"], serde_json::json!("w"));
         assert!(entry.get("error").is_none(), "成功时不该有 error 字段");
@@ -10508,8 +10801,12 @@ mod tests {
             "插件没装 / 没加载完要给可见说明，不能留一块空白"
         );
         assert!(
-            REMOTE_FACADE_JS.contains("data.pr === 'close'") || REMOTE_FACADE_JS.contains("dataset.pr"),
-            "面板要有一颗自己的关闭键"
+            !REMOTE_FACADE_JS.contains("rCloseBtn"),
+            "B 版双章节不设 × 关闭按钮：关闭交给遮罩 / 宿主 toggle / 拖拽"
+        );
+        assert!(
+            REMOTE_FACADE_JS.contains("pr-stitle") && REMOTE_FACADE_JS.contains("pr-dash"),
+            "产物与积分是两块同级章节：各带陶土短线 + 标题行"
         );
     }
 
@@ -10856,5 +11153,118 @@ mod tests {
 
     fn sample_at(at: u64, ms: Option<u64>) -> BeatSample {
         BeatSample { at, ms, ch: "lan".into(), level: BEAT_FAST }
+    }
+
+    // ---------- NavTarget SSOT：一次写入，派生对齐，序号单调 ----------
+
+    fn nav_shared() -> Shared {
+        let shared = Shared::default();
+        {
+            let mut st = shared.lock().unwrap();
+            for id in ["s-a", "s-b"] {
+                st.servers.push(Server {
+                    id: id.into(),
+                    name: id.into(),
+                    lan_url: format!("http://192.168.1.10:3081"),
+                    wan_url: format!("https://{id}.dsh-pocket.test:8443"),
+                    lan_pin: "12345678".into(),
+                    ..Default::default()
+                });
+            }
+        }
+        shared
+    }
+
+    #[test]
+    fn nav_target_is_the_single_writer_of_active_and_seq() {
+        let shared = nav_shared();
+        let s1 = set_nav_target(
+            &shared, "s-a".into(), "sess-1".into(), "ws-1".into(),
+            "lan".into(), 47821, "http://127.0.0.1:47821/?token=x".into(),
+        );
+        let s2 = set_nav_target(
+            &shared, "s-b".into(), "sess-2".into(), "".into(),
+            "relay".into(), 47822, "http://127.0.0.2:47822/?token=y".into(),
+        );
+        assert_eq!(s1, 1, "第一次导航序号从 1 起");
+        assert_eq!(s2, 2, "序号单调递增，且跨机器不重置");
+        let st = shared.lock().unwrap();
+        let t = st.nav_target.as_ref().unwrap();
+        assert_eq!(t.seq, s2, "权威存的是最新一次导航");
+        assert_eq!(t.server_id, "s-b");
+        assert_eq!(t.session_id, "sess-2");
+        assert_eq!(t.relay_port, 47822);
+        // active 是派生只读缓存：写权只在 set_nav_target，值必须和权威对齐。
+        assert_eq!(st.active, Some(("s-b".into(), "relay".into())));
+    }
+
+    #[test]
+    fn nav_state_payload_reports_consistent_when_derived_matches_authority() {
+        let shared = nav_shared();
+        set_nav_target(
+            &shared, "s-a".into(), "sess-1".into(), "".into(),
+            "lan".into(), 47821, "http://127.0.0.1:47821/".into(),
+        );
+        let v = nav_state_payload(&shared);
+        assert_eq!(v["consistent"], true, "派生与权威对齐时应报一致");
+        assert_eq!(v["seq"], 1);
+        assert_eq!(v["authority"]["serverId"], "s-a");
+        assert_eq!(v["active"][0], "s-a");
+        assert_eq!(v["relayPort"], 47821);
+    }
+
+    #[test]
+    fn nav_state_payload_detects_drift_between_authority_and_active() {
+        let shared = nav_shared();
+        set_nav_target(
+            &shared, "s-a".into(), "sess-1".into(), "".into(),
+            "lan".into(), 47821, "http://127.0.0.1:47821/".into(),
+        );
+        // 人为制造派生漂移：模拟「有人绕过唯一写入口改了 active」。
+        {
+            let mut st = shared.lock().unwrap();
+            st.active = Some(("s-b".into(), "lan".into()));
+        }
+        let v = nav_state_payload(&shared);
+        assert_eq!(v["consistent"], false, "权威与 active 不一致必须被验证钩子抓到");
+    }
+
+    #[test]
+    fn nav_ack_ignores_stale_seq() {
+        let shared = nav_shared();
+        set_nav_target(&shared, "s-a".into(), "s1".into(), "".into(), "lan".into(), 0, "".into());
+        set_nav_target(&shared, "s-a".into(), "s2".into(), "".into(), "lan".into(), 0, "".into());
+        note_nav_ack(&shared, 2);
+        note_nav_ack(&shared, 1); // 迟到的一版回执
+        let st = shared.lock().unwrap();
+        assert_eq!(st.nav_acked_seq, 2, "旧回执不能把确认序号倒退");
+    }
+
+    #[test]
+    fn stale_pending_is_dropped_instead_of_hijacking_new_navigation() {
+        let mut st = AppState::default();
+        // 手机 pending label 恒为 "main"：两次点击共用同一个 key。
+        st.pending_sessions.insert("main".into(), "sess-old".into());
+        st.pending_seq.insert("main".into(), 1);
+        // 权威已经是第二次导航（seq=2），旧页面这次加载才姗姗来迟。
+        st.nav_target = Some(NavTarget {
+            seq: 2, server_id: "s-b".into(), session_id: "sess-new".into(),
+            workspace: String::new(), channel: "lan".into(), relay_port: 0, url: String::new(),
+        });
+        assert_eq!(session_for_page_load(&mut st, "main"), None, "旧 seq 的待办不能被消费");
+        assert!(st.pending_sessions.is_empty(), "陈旧待办要被清掉，避免下次误命中");
+    }
+
+    #[test]
+    fn fresh_pending_is_consumed_normally() {
+        let mut st = AppState::default();
+        st.pending_sessions.insert("main".into(), "sess-1".into());
+        st.pending_seq.insert("main".into(), 1);
+        st.nav_target = Some(NavTarget {
+            seq: 1, server_id: "s-a".into(), session_id: "sess-1".into(),
+            workspace: String::new(), channel: "lan".into(), relay_port: 0, url: String::new(),
+        });
+        assert_eq!(session_for_page_load(&mut st, "main").as_deref(), Some("sess-1"));
+        assert!(st.pending_sessions.is_empty(), "正常待办取走即删");
     }
 }

@@ -439,3 +439,27 @@
 
 判据/姿势：要让某条会话能被 `openSession` 打开，先把目录拉新——`sessions.refresh()`（`dsh-api-session-controller` 的 `refreshList`，复用 in-flight 拉取），再 `openSession`。不要在开会话的路径上调 `connectWorkspace`。同一条链上壳侧要 300ms 重试到目录就绪（页面重载后插件包要十几秒才跑完）。
 
+
+### 5.34 导航时顺手关掉「别人的连接」，页面报 `net::ERR_EMPTY_RESPONSE`，一条会话都打不开
+
+现象：0.3.186 装到模拟器/真机后，点任何会话都停在 WebView 的「网页无法打开 / 位于 `http://127.0.0.1:47821/?token=…&dsh-pocket-nav=…&dsh-pocket-pending=…` 的网页无法加载，因为：`net::ERR_EMPTY_RESPONSE`」。用 `adb shell curl` 请求同一个 URL 却正常返回 200 过渡页，`pocket-log.txt` 里也只有过渡页那次 `[nav] ← 200 handshake=transition`，后续 hop 请求根本没出现。
+
+根因：`LineRelay.serve` 在文档导航这拍调 `closeOthers(link)`，把除当前请求之外的所有活动连接都关掉，想借此让旧页面的 SSE / WebSocket 早点断。但 Chrome 会预先开好一条空闲连接，过渡页的 `meta refresh` 正好复用它——我们在它复用之前把连接关了，页面拿到零字节连接，浏览器就报这个错。导航地址加了一次性参数后每次都是新文档，复现率变成 100%。
+
+判据/姿势：断连接只能发生在「换目标那一刻」（Kotlin 的 `applyNav` / `applyRelayTarget` 里 `LineRelay.dropConnectionsAll()`），不能塞在请求处理中途。旧页面自己的连接随导航销毁，不需要代理代为关闭。守卫 `test/guards/relay-nav-target.test.js` 第 2 例同时钉住「有 `dropConnections()`」与「不许 `if (nav) closeOthers(link)`」。
+
+### 5.35 换电脑时 `WebView.clearCache(true)`：修好了旧 HTML，代价是每次切机器都重下十几秒
+
+现象：跨电脑切会话要等十几秒才出内容，用户反复报「在有缓存的情况下还是要等好多秒」。
+
+根因：为修「换机器后拿到上一台的旧 HTML（指向上一台的插件 rev）」，`openSession` / `newSession` 在跨机器时调 `clearCache(true)`。这把整个 WebView 的 HTTP 缓存（2 MB 壳 + 7.9 MB 插件包）一次清空，换一次机器就重下一遍。
+
+判据/姿势：区分文档用「每次导航的一次性参数」——`NAV_BUST_PARAM = "dsh-pocket-nav"` 让文档 URL 每次都不同，旧文档不可能被复用；插件包按机器分键缓存在 `PluginCache`，跨机器也命中。两条都在时就不需要 `clearCache(true)`。守卫 `test/guards/relay-cookie-secure.test.js` 与 `test/guards/session-switch-ux.test.js` 钉住「换电脑不许整片清缓存」。
+
+### 5.36 「切电脑第一次点只到首页，第二次才进会话」：补开会话的重试窗口比页面 boot 还短
+
+现象：跨电脑点会话，第一次停在该电脑的工作区首页，再点同一条立刻进会话。
+
+根因：`open_session_js` 是注入式补跳，靠 `left` 轮询等页面「服务装好 + 会话列表里有这一条」。窗口原为 300 ms × 66 ≈ 20 s。走中继冷启动时 55 个插件的 bundle（7.9 MB）要十几秒才跑完，页面 `__dshPocketReady` 迟迟不为真，20 s 先耗尽 → 脚本放弃并揭盖，用户看到首页。第二次点击走同机注入路径，页面已经 boot 完，于是成功。
+
+判据/姿势：窗口要盖住最慢的冷启动，并且「开出来就停」——`left = 200`（300 ms × 200 = 60 s），`opened()` 为真立刻 reveal 返回。验证不靠点坐标：`adb shell am broadcast -a com.yekz.dshpocket.OPEN --es server <id> --es session <sid>` 点名开会话，`-a com.yekz.dshpocket.UISTATE` 落 `files/uistate.json` 读当前电脑/会话/URL。

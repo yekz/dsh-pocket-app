@@ -58,6 +58,11 @@ object PluginCache {
   @Volatile private var servedBytes = 0L
   @Volatile private var fetchedBytes = 0L
 
+  /** 上一次命中回给页面多少字节。只给日志用，省得为一行日志再查一次盘。 */
+  @Volatile private var lastServed = 0L
+
+  fun lastServedBytes(): Long = lastServed
+
   fun init(context: Context) {
     val dir = File(context.cacheDir, DIR_NAME)
     dir.mkdirs()
@@ -111,6 +116,7 @@ object PluginCache {
       body.setLastModified(System.currentTimeMillis())
       hits += 1
       servedBytes += size
+      lastServed = size
       val cached = File(base, "rev").takeIf { it.isFile }?.readText()?.trim()
       val wanted = revOf(path)
       if (cached != null && wanted != null && cached != wanted) Hit.STALE else Hit.FRESH
@@ -258,11 +264,13 @@ object PluginCache {
   }
 
   /**
-   * 去掉查询串里的 `rev=`。
+   * 去掉查询串里的 `token=`，保留 `rev=`。
    *
-   * 这是「强制缓存」的核心一步：rev 是产物元数据的哈希，重装/复制插件目录都会让它变，
-   * 而用户要的是「内容没变就别重下」。副作用是插件真升级了页面还是旧的——所以必须有一个
-   * 显眼的清空入口。`token=` 也一并去掉：同一台电脑换条线 token 会变。
+   * `rev` 必须进 key：DSH 给插件包下的是 `immutable` 且**不发 ETag / Last-Modified**，
+   * 没有条件请求可做；插件目录被重建（重装、复制、换构建）时内容真的会变，而 rev 是唯一
+   * 能反映这件事的信号。曾按「强制缓存」把 rev 从 key 里去掉，结果是换机器后拿到上一版
+   * 的 client-modules，页面报 `HTML did not preload @deepseek-ai/dsh-client-modules`。
+   * `token=` 要去掉：同一台电脑换条线（内网/中转/Tailcat）token 会变，内容不变。
    */
   private fun stablePath(path: String): String {
     val q = path.indexOf('?')
@@ -270,7 +278,7 @@ object PluginCache {
     val base = path.substring(0, q)
     val kept = path.substring(q + 1)
       .split('&')
-      .filter { it.isNotEmpty() && !it.startsWith("rev=") && !it.startsWith("token=") }
+      .filter { it.isNotEmpty() && !it.startsWith("token=") }
     return if (kept.isEmpty()) base else "$base?" + kept.joinToString("&")
   }
 

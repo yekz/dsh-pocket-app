@@ -22,6 +22,15 @@ object NativeShellSink {
   const val KIND_TAILCAT_ENROLLED = "tailcatEnrolled"
 
   /**
+   * 「当前打开哪台电脑的哪个会话」的唯一权威下发了。
+   *
+   * Rust 一次把 NavTarget（含 seq、机器、线路、回环端口、完整入口地址）原子推来。
+   * Kotlin 收到后必须**先**把中继目标落地并 navAck，Rust 才继续导航——消除
+   * 「active 写了但转发目标还是上一台」导致的白屏 / 503 / 点 A 打开 B。
+   */
+  const val KIND_NAV = "nav"
+
+  /**
    * 打开会话的进度：点击之后每一步走到了哪里。
    *
    * 走事件而不是让壳自己推：后半程（导航、页面启动、点开会话）只有 Rust 知道。

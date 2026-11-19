@@ -34,6 +34,11 @@ class NativeShell(
   /** 所有原生层的容器。加进 decorView 后就在 WebView 之上。 */
   private val mainHandler = android.os.Handler(android.os.Looper.getMainLooper())
 
+  private val announced = HashMap<String, String>()
+  private val announcedPrefs by lazy {
+    activity.getSharedPreferences("dsh_pocket_notice", android.content.Context.MODE_PRIVATE)
+  }
+
   init {
     // 私钥要落 SharedPreferences，先把 context 交给 TailcatBridge。
     TailcatBridge.init(activity)
@@ -47,6 +52,21 @@ class NativeShell(
     startLineRelay()
     reportLogTimezone()
     installCrashLog()
+  }
+
+  /** 落盘的去重表读回来一次。第一份快照之前调用即可：init 里这些属性还没初始化。 */
+  private var announcedLoaded = false
+  private fun ensureAnnouncedLoaded() {
+    if (announcedLoaded) return
+    announcedLoaded = true
+    announcedPrefs.all.forEach { (id, sig) -> if (sig is String) announced[id] = sig }
+  }
+
+  /** 记下「这个签名已经叫过」，同时落到磁盘，重启不再重放。 */
+  private fun rememberAnnounced(sessionId: String, sig: String) {
+    announced[sessionId] = sig
+    if (announcedPrefs.all.size > 400) announcedPrefs.edit().clear().apply()
+    announcedPrefs.edit().putString(sessionId, sig).apply()
   }
 
   /**
@@ -421,6 +441,24 @@ class NativeShell(
     view.post { applyRailSpace() }
     view.postDelayed({ applyRailSpace() }, 600L)
     refreshBootstrap()
+  }
+
+  /**
+   * 可编程验证用：把「当前在哪台电脑的哪条会话、页面停在哪、进度层是否盖着」写成一行 JSON。
+   *
+   * 模拟器里 `uiautomator dump` 会因为界面常驻动画报 `could not get idle state`，
+   * 截图又读不出地址与会话 id；这条通道让 adb 直接核对状态，不用点坐标。
+   */
+  fun debugState(): String {
+    val url = currentWebView()?.url.orEmpty()
+    return JSONObject()
+      .put("server", currentServerId)
+      .put("session", currentSessionId)
+      .put("url", url)
+      .put("onRelay", url.startsWith("http://127.0.0.1:"))
+      .put("relayPort", LineRelay.port())
+      .put("overlayVisible", openProgress?.visibility == android.view.View.VISIBLE)
+      .toString()
   }
 
   fun currentWebView(): WebView? = webView
@@ -925,7 +963,6 @@ class NativeShell(
    * 磁盘上的记录不跨进程保存：重启 App 后先按第一份快照铺一遍底（见 [primeAlerts]），
    * 之后才是变化。
    */
-  private val announced = HashMap<String, String>()
 
   /** 同一时刻只弹一个提醒；关掉之前来的新事件留到下一次快照再说。 */
   private var alertShowing = false
@@ -954,11 +991,12 @@ class NativeShell(
    * 几条历史待答会在启动瞬间连着弹。
    */
   private fun primeAlerts(next: SessionSnapshot) {
+    ensureAnnouncedLoaded()
     for (server in next.servers) {
       for (ws in server.workspaces) {
         for (session in ws.sessions) {
           val sig = alertSignature(session) ?: continue
-          announced[session.id] = sig
+          rememberAnnounced(session.id, sig)
         }
       }
     }
@@ -1012,13 +1050,14 @@ class NativeShell(
       return
     }
     if (alertShowing) return
+    ensureAnnouncedLoaded()
     for (server in next.servers) {
       for (ws in server.workspaces) {
         for (session in ws.sessions) {
           if (session.blank || session.id == currentSessionId) continue
           val sig = alertSignature(session) ?: continue
           if (announced[session.id] == sig) continue
-          announced[session.id] = sig
+          rememberAnnounced(session.id, sig)
           alertShowing = true
           val asking = stateOf(session) == SessionState.ASK
           // 后台只有系统通知能叫人，前台已经有对话框，不重复响。
@@ -1299,6 +1338,14 @@ class NativeShell(
     return ws?.id ?: ""
   }
 
+  /**
+   * 换电脑前把 WebView 的 HTTP 缓存清掉。
+   *
+   * 两台电脑共用同一个源（`http://127.0.0.1:47821`），缓存分区也是同一个。页面里的插件包地址带
+   * `rev=`，而 rev 按插件产物的元数据算：另一台电脑重建过插件目录时 rev 会变，缓存里留着的
+   * 旧 HTML 仍指向旧 rev，上游对过期 rev 回的是「200 + 空 body」，页面就报
+   * `HTML did not preload @deepseek-ai/dsh-client-modules/client.js`。清掉之后重新拉一次页面。
+   */
   fun openSession(serverId: String, sessionId: String) {
     if (serverId.isEmpty() || sessionId.isEmpty()) return
 
@@ -1367,6 +1414,8 @@ class NativeShell(
     val crossMachine = serverId != currentServerId
     PluginCache.resetStats()
     LineRelay.resetTraffic()
+    // 换电脑就等于换一份页面：不清缓存，取回来的还是上一台留下的 HTML，
+    // 里面的插件 rev 属于上一台，页面会报「HTML did not preload」。
     if (crossMachine) openProgress?.begin(nameOfServer(serverId), "新建会话")
     val body = JSONObject()
       .put("serverId", serverId)
@@ -1381,7 +1430,13 @@ class NativeShell(
         return@whenComplete
       }
       // 新建期间抽屉会被原生收起；成功后再铺一帧，让会话列表刷新出来。
-      activity.runOnUiThread { drawer?.render(snapshot); refreshLive() }
+      // 这一句必须写：不写的话「当前在哪台电脑」留在上一台，之后同一台上的
+      // 每次切会话都被判成跨机器，进度层就一直闪。
+      activity.runOnUiThread {
+        currentServerId = serverId
+        drawer?.render(snapshot)
+        refreshLive()
+      }
     }
   }
 
@@ -2427,6 +2482,31 @@ class NativeShell(
         refreshBootstrap(true)
       }
       NativeShellSink.KIND_OPEN_PROGRESS -> applyOpenProgress(payloadJson)
+      NativeShellSink.KIND_NAV -> applyNav(payloadJson)
+    }
+  }
+
+  /**
+   * Rust 下发的唯一权威 NavTarget。
+   *
+   * 收到后先把中继目标落地（导航首请求要读它），再回执。回执不是「阻塞导航的闸门」——
+   * JNI 事件投递到主线程是异步的，等它反而会把简单点击拖慢；它是一次可观测信号，
+   * adb dump 里 ackedSeq 追不上 seq 就能定位「Rust 推了但 Kotlin 没收到」。
+   */
+  private fun applyNav(raw: String) {
+    try {
+      val obj = Json.parseObject(raw) ?: return
+      val seq = Json.long(obj, "seq")
+      // Rust 同帧下发 lineRelay 对象；老插件若把它当字符串发来，兜底再解一次。
+      val relay = Json.obj(obj, "lineRelay")
+        ?: Json.parseObject(Json.str(obj, "lineRelay"))
+      if (relay != null) {
+        val machine = relay.optString("machine", "")
+        val instance = LineRelay.forMachine(machine)
+        if (instance.setTarget(relay.toString())) LineRelay.dropConnectionsAll()
+      }
+      NativeShellBridge.submit("shell.navAck", org.json.JSONObject().put("seq", seq).toString())
+    } catch (_: Throwable) {
     }
   }
 

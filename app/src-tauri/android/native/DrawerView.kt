@@ -312,15 +312,18 @@ class DrawerView(private val activity: Activity, private val shell: NativeShell)
     group.addView(head, match().apply { height = dp(HEAD_DP) })
 
     if (!server.online) {
-      // 离线组的会话是上一轮缓存，画出来只会让人点进一条连不上的会话。
-      // 留一句原因，比一屏全灰的行有用。
+      // 离线不等于没会话：上一轮读到的项目与会话继续画，故障只写在机器下方这条横幅里。
+      // 隐藏整块会让用户以为会话被删了，也失去离线时翻看上次内容的能力。
       group.addView(
-        note(server.error.takeIf { it.isNotEmpty() } ?: "连不上这台电脑", p),
-        wrap(),
+        offlineBanner(server.error.takeIf { it.isNotEmpty() } ?: "连不上这台电脑", p),
+        match().apply {
+          leftMargin = dp(14f)
+          rightMargin = dp(14f)
+          topMargin = dp(2f)
+          bottomMargin = dp(2f)
+        },
       )
       noteShown = true
-      addGroup(group, p)
-      return 0
     }
 
     var rendered = 0
@@ -393,6 +396,10 @@ class DrawerView(private val activity: Activity, private val shell: NativeShell)
       group.addView(body, match())
       wsIndex++
       rendered += sessions.size
+    }
+
+    if (!server.online && rendered == 0) {
+      group.addView(note("上次也没有读到会话", p), wrap())
     }
 
     addGroup(group, p)
@@ -499,7 +506,7 @@ class DrawerView(private val activity: Activity, private val shell: NativeShell)
     val label = Theme.text(context, 13.5f, if (isCurrent) p.clayText else p.ink2).apply {
       maxLines = 1
       ellipsize = TextUtils.TruncateAt.END
-      text = session.title.takeIf { it.isNotEmpty() } ?: session.id
+      text = displayTitle(session)
     }
     row.addView(label, LinearLayout.LayoutParams(0, ViewGroup.LayoutParams.WRAP_CONTENT, 1f))
 
@@ -748,6 +755,21 @@ class DrawerView(private val activity: Activity, private val shell: NativeShell)
   }
 
   /**
+   * 会话在列表里的名字。
+   *
+   * DSH 在会话有第一条消息之前不给标题，这时候原生列表拿到的 title 是空串。
+   * 直接把 id 画出来等于把 `session-8e20…` 这种内部标识泄给用户，所以空标题
+   * 统一显示「新会话」；标题万一就是那个 id（老插件会这么填），也当没标题。
+   */
+  private fun displayTitle(session: SessionRow): String {
+    val title = session.title.trim()
+    if (title.isEmpty()) return "新会话"
+    if (title == session.id) return "新会话"
+    if (title.startsWith("session-") && title.length >= 40) return "新会话"
+    return title
+  }
+
+  /**
    * 会话状态图标：四种状态一套画法，「进行中」区和下面的会话列表共用。
    *
    * 尺寸统一 12dp（圆点本身 8dp，问号占满 12dp），这样两处行首的图标
@@ -815,7 +837,7 @@ class DrawerView(private val activity: Activity, private val shell: NativeShell)
     // 抽屉里几十行会话全开着动画会一直占绘制回路，空闲时必须停。
     row.addView(stateIcon(session, p), LinearLayout.LayoutParams(dp(12f), dp(12f)).apply { rightMargin = dp(8f) })
 
-    val label = session.title.takeIf { it.isNotEmpty() } ?: session.id
+    val label = displayTitle(session)
     val title = Theme.text(context, 13.5f, if (isCurrent) p.clayText else p.ink2).apply {
       maxLines = 1
       ellipsize = TextUtils.TruncateAt.END
@@ -1335,6 +1357,24 @@ class DrawerView(private val activity: Activity, private val shell: NativeShell)
       text = message
       setPadding(dp(14f), dp(8f), dp(14f), dp(6f))
     }
+
+  /**
+   * 离线横幅：红字（p.off）配一层同色淡底，挂在机器行下方。
+   *
+   * 列表继续画缓存内容，横幅只回答「为什么现在是旧的」。
+   * 用红色是因为它表示故障，和普通空态（p.faint）读起来要有区别。
+   */
+  private fun offlineBanner(message: String, p: Theme.Palette): TextView {
+    val wash = Color.argb(0x1c, Color.red(p.off), Color.green(p.off), Color.blue(p.off))
+    return Theme.text(context, 12.5f, p.off).apply {
+      text = message
+      contentDescription = "连接故障：$message"
+      setPadding(dp(10f), dp(7f), dp(10f), dp(7f))
+      maxLines = 3
+      ellipsize = TextUtils.TruncateAt.END
+      background = Theme.rounded(wash, dp(7f).toFloat())
+    }
+  }
 
   /**
    * 抽屉底栏的一颗工具键：38×38、按下垫一层 wash。
