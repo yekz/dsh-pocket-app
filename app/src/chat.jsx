@@ -138,12 +138,9 @@ function RunErrorBanner({ runStatus }) {
  * 当前项目还没有 telemetry 端点，先显示占位"—"，接入数据源后再替换成真实读数。
  * 绝不显示编造的固定数字误导用户。
  */
-function PerfBar({ capabilities, log }) {
+function PerfBar() {
   return (
     <div className="chat-perf-wrap">
-      {/* 模型 chip 挂这里（disclaimer 区），真机可见；放 fixed 浮层 .chat-input-anchor
-          会被撑高的 .chat-root 顶到视口外，uiautomator 读到 [0,0][0,0]。 */}
-      <ModelChip capabilities={capabilities} log={log} />
       <div className="chat-perf-bar" role="status" aria-label="会话性能指标">
         <span>— tok/s</span>
         <span aria-hidden="true">·</span>
@@ -157,7 +154,7 @@ function PerfBar({ capabilities, log }) {
 
 /**
  * 模型 chip：显示当前模型，点击展开列表切换。用能力端点（capabilities）。
- * 挂在输入区 disclaimer 区（性能条上方），真机可见。
+ * 挂在发送按钮左侧（CopilotKit sendButton slot），真机可见。
  */
 function ModelChip({ capabilities, log }) {
   const [current, setCurrent] = useState('');
@@ -225,6 +222,21 @@ function ModelChip({ capabilities, log }) {
         {current || '模型'}
       </button>
     </div>
+  );
+}
+
+/**
+ * 发送按钮 slot：模型 chip 在左、框架原生发送按钮在右。
+ * CopilotKit 的 actions 容器是 flex（justify-end、gap-2），这里按 props 顺序
+ * 先渲染 chip 再渲染默认按钮，就会得到「chip → 发送键」的排列。
+ * capabilities / log 走闭包注入：renderSlot 只转发框架自己的 props。
+ */
+function SendButtonWithModel({ capabilities, log, ...buttonProps }) {
+  return (
+    <>
+      <ModelChip capabilities={capabilities} log={log} />
+      <CopilotChatInput.SendButton {...buttonProps} />
+    </>
   );
 }
 
@@ -304,11 +316,18 @@ function NativeInput(props) {
     { label: '文件', action: () => pickFiles('*/*') },
   ];
 
+  // 模型 chip 要在发送键左边：用 sendButton slot 一次渲染 chip + 框架默认按钮。
+  // 不能只靠 CSS 把 disclaimer 里的 chip 挪过去——那会脱离 flex 的 actions 容器。
+  const sendButton = (buttonProps) => (
+    <SendButtonWithModel {...buttonProps} capabilities={capabilities} log={log} />
+  );
+
   return (
     <CopilotChatInput
       {...inputProps}
       toolsMenu={toolsMenu}
-      disclaimer={(slotProps) => <PerfBar {...slotProps} capabilities={capabilities} log={log} />}
+      sendButton={sendButton}
+      disclaimer={() => <PerfBar />}
       bottomAnchored
     />
   );

@@ -39,20 +39,25 @@ test('附件走框架 attachments 配置，不再手工 base64 注入', () => {
   assert.doesNotMatch(c, /createAttachmentFetch/, '手写 fetch 注入要移除（框架自带 content-part 注入）');
 });
 
-// ④ 底栏留白：输入区预留下方空间，不被底栏盖住
-test('输入区预留底部空间（bottomAnchored + 安全区）', () => {
+// ④ 底栏留白：输入区预留下方空间，不被底栏盖住。
+//    浮层是 position:absolute;bottom:0，锚在面板 padding 框的底边；
+//    padding-bottom 不会抬高它，必须用 margin-bottom 缩小面板本身。
+test('输入区预留底部空间（bottomAnchored + 安全区 + 面板 margin）', () => {
   const c = chat();
   assert.match(c, /bottomAnchored/, '输入区要开 bottomAnchored 留白');
   const s = css();
   assert.match(s, /--safe-bottom/, '底部留白要用安全区变量');
-  assert.match(s, /chat-panel[\s\S]{0,400}padding-bottom/, 'chat 面板要留出底部 padding');
+  assert.match(s, /chat-panel[\s\S]{0,400}margin-bottom:\s*var\(--chat-foot-space\)/,
+    'chat 面板要用 margin-bottom 抬高 absolute 输入浮层');
 });
 
-// ⑤ 消息间距压缩到 12px
-test('消息间距压缩到 12px（覆盖框架默认 40px）', () => {
+// ⑤ 消息间距压缩到 12px，正文与网页版同档（12.5px / 20px 行高）
+test('消息间距压缩到 12px，正文与网页版同档（12.5px / 20px 行高）', () => {
   const s = css();
   assert.match(s, /copilot-user-message/, '要覆盖用户消息的框架样式');
   assert.match(s, /padding-top:\s*12px/, '消息顶部间距要压到 12px');
+  assert.match(s, /\.cpk\\:prose[\s\S]{0,220}font-size:\s*12\.5px/, '正文降到 12.5px，跟网页版一致');
+  assert.match(s, /\.cpk\\:prose[\s\S]{0,220}line-height:\s*20px/, '行高降到 20px，跟网页版一致');
 });
 
 // ⑥ 用户消息 Claude 风格气泡
@@ -91,18 +96,18 @@ test('输入区浮层容器不设 aria-hidden', () => {
   assert.doesNotMatch(anchor[0], /aria-hidden/, '浮层里有可交互控件，不能 aria-hidden');
 });
 
-// ⑪ 性能条不被底栏遮住：底栏 40dp，输入区要靠 chat-panel 的 padding 顶上去。
+// ⑪ 性能条不被底栏遮住：absolute 浮层靠面板 margin 抬高，留白盖住 40dp 底栏。
 //    真机坐实：性能条曾落在 [62,1768][1019,1854]，底栏从 y=1789 起，重叠 65px；
 //    原 42px 留白不够，需 ≥60px 才盖得住 40dp 底栏。
-test('性能条避开原生底栏（底栏留白足够高且被输入区使用）', () => {
+test('性能条避开原生底栏（底栏留白足够高且被面板 margin 使用）', () => {
   const s = css();
   const rootBlock = s.match(/\.chat-root\s*\{[^}]*--chat-foot-space[^}]*\}/);
   assert.ok(rootBlock, 'chat-root 要定义底栏留白变量');
   const m = rootBlock[0].match(/--chat-foot-space:\s*calc\(var\(--safe-bottom\)\s*\+\s*(\d+)px\)/);
   assert.ok(m, '留白变量要写成 calc(安全区 + 底栏高度)');
   assert.ok(Number(m[1]) >= 60, `底栏留白要盖住 40dp 底栏，当前 ${m[1]}px 太小`);
-  assert.match(s, /chat-panel[\s\S]{0,200}padding-bottom:\s*var\(--chat-foot-space\)/,
-    '输入区面板要用该变量留白');
+  assert.match(s, /chat-panel[\s\S]{0,200}margin-bottom:\s*var\(--chat-foot-space\)/,
+    '输入区面板要用该变量抬高浮层');
 });
 
 // ⑨ 夜间模式：CopilotKit 只认 .dark class，与系统偏好同步
@@ -113,17 +118,41 @@ test('夜间模式同步 .dark class 给 CopilotKit', () => {
   assert.match(c, /addEventListener\(\s*['\"]change['\"]/, '要监听偏好变化');
 });
 
-// ⑫ 模型 chip 必须真机可见：挂在 disclaimer 区（性能条），不放进会折叠的 fixed 浮层。
-//    真机坐实：模型 chip 放在 .chat-input-anchor（position:fixed，嵌在高度被消息撑开的
-//    .chat-root 内）时 bounds 全是 [0,0][0,0]，uiautomator 读不到、用户也看不见；
-//    同一位置的 disclaimer 槽（性能条）真机可见 [62,894][1019,979]。
-test('模型 chip 挂在可见的 disclaimer 区，不放在折叠的 fixed 浮层', () => {
+// ⑫ 模型 chip 放在发送按钮左侧：走 sendButton slot 自定义，不再挂 disclaimer 区。
+//    真机坐实：放 fixed 浮层会折叠成 0 看不见；disclaimer 区在输入 pill 下方也不符合
+//    「发送按钮左边」的要求。sendButton slot 在框架 actions 容器内、发送键前。
+test('模型 chip 挂在 sendButton slot，位于发送按钮左侧', () => {
   const c = chat();
-  const perfBar = c.match(/function PerfBar\([^)]*\)\s*\{[\s\S]*?\n\}/);
-  assert.ok(perfBar, '要有 PerfBar 组件');
-  assert.match(perfBar[0], /<ModelChip/, '模型 chip 必须渲染在 PerfBar（disclaimer 区）内');
-  assert.match(c, /disclaimer=\{[\s\S]{0,160}capabilities/,
-    'disclaimer 渲染函数要把 capabilities 传给 PerfBar');
+  assert.match(c, /sendButton\s*=\s*\{/, '要用框架 sendButton slot');
+  const send = c.match(/function SendButtonWithModel\([^)]*\)\s*\{[\s\S]*?\n\}/);
+  assert.ok(send, '要有自定义 SendButton 组件');
+  assert.match(send[0], /<ModelChip\b/, '模型 chip 必须在发送按钮组件内');
+  assert.match(send[0], /<CopilotChatInput\.SendButton\b/, '必须复用框架默认发送按钮');
+  const chipBeforeSend = send[0].indexOf('<ModelChip') < send[0].indexOf('<CopilotChatInput.SendButton');
+  assert.ok(chipBeforeSend, '模型 chip 必须渲染在发送按钮之前（左边）');
   const uses = c.match(/<ModelChip\b/g) || [];
   assert.equal(uses.length, 1, '模型 chip 只能在一处渲染（避免重复和浮层残留）');
+  const perfBar = c.match(/function PerfBar\([^)]*\)\s*\{[\s\S]*?\n\}/);
+  assert.ok(perfBar, '要有 PerfBar 组件');
+  assert.doesNotMatch(perfBar[0], /<ModelChip/, '模型 chip 不能再挂在性能条里');
+});
+
+// ⑬ 输入区铺满屏宽：覆盖框架内层 max-w-3xl 与 px-4。
+test('输入区铺满屏宽（去掉框架最大宽度与左右内边距）', () => {
+  const s = css();
+  assert.match(s, /\.chat-root[\s\S]{0,900}copilot-chat-input[\s\S]{0,400}max-width:\s*none/,
+    '输入区容器不能保留框架 max-w-3xl 限宽');
+  assert.match(s, /\.chat-root[\s\S]{0,900}copilot-chat-input[\s\S]{0,400}padding-inline:\s*0/,
+    '输入区内层不能保留框架 px-4');
+});
+
+// ⑭ 发送按钮 clay 配色，禁用态图标也看得见。
+test('发送按钮用 clay 背景/白色图标，禁用态图标仍可见', () => {
+  const s = css();
+  assert.match(s, /copilot-send-button[\s\S]{0,400}background:\s*var\(--clay\)/,
+    '启用态用 clay 背景');
+  assert.match(s, /copilot-send-button[\s\S]{0,600}opacity:\s*1/,
+    '禁用态不能套框架 base 的 opacity-50，图标要看得见');
+  assert.match(s, /copilot-send-button[\s\S]{0,600}color:\s*(#fff|white|var\(--surface-2\))/i,
+    '图标用白色，跟 clay 背景形成对比');
 });
