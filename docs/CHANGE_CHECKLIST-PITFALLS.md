@@ -471,3 +471,11 @@
 根因：Tauri 通过 `cargo:rustc-link-arg-bins` 把 v6 common-controls manifest 链到 bins（`TaskDialogIndirect` 等），但 `cargo test --lib` 的 test harness 不是 bin，拿不到 manifest，加载器退回 comctl32 v5，加载期就找不到入口。第一次尝试用 `cargo:rustc-link-arg-lib=resource.lib` 补 manifest，看似三目标全绿，其实是 target 缓存假象——`cargo:rustc-link-arg-lib` 不是 Cargo 可识别指令，会被静默忽略，重编后立刻复发。重复链 `resource.lib` 到所有 target 又会让 bins 触发 `CVT1100: 资源类型: VERSION`（同一份资源链两次）。
 
 判据/姿势：① 判断 build script 指令是否生效，读 `target/debug/build/<crate>-<hash>/output`，里面没有你发的那行指令就是被忽略了；② 断言"绿"之前 `touch build.rs` 强制 build script 重编，排除缓存假象；③ 给 test harness 补 v6 依赖用链接器参数 `/MANIFESTDEPENDENCY:type='win32' name='Microsoft.Windows.Common-Controls' version='6.0.0.0' processorArchitecture='*' publicKeyToken='6595b64144ccf1df' language='*'`（`app/src-tauri/build.rs` 的 `link_test_manifest_on_windows()`），它只生成外部 `.exe.manifest`，不引入 resource.lib，不会和 bins 资源冲突；④ 该函数用 `CARGO_CFG_TARGET_OS` 判断而非 `cfg!(target_os)`，后者是 build script 的编译主机，交叉编译 Android 时也等于 windows。
+
+### 5.38 源码文本守卫的固定字符切片：同一文件里切短了两次，断言目标落在切片外
+
+现象：改 `LogView.kt` 去掉 ALL 按钮后加守卫 `test/guards/level-files.test.js`。同一个文件里两次断言失败都是 `AssertionError`，报「切档后重新拉 ERROR 文件」这类。看源文件实现明明有 `reload()`，守卫却说找不到。两次都是把切片从 `slice(i, i+500)` 放宽到 `i+900` 才绿。
+
+根因：守卫靠 `indexOf('private fun reload(')` 定位再截固定字符数，切片只覆盖前 500 字符。`reload()` 与 `setWebOnly()` 函数体都超过 500 字符，断言的 `shell.logLevel` / `reload()` 落在切片外。源码没错，是守卫的取样窗口太短。
+
+判据/姿势：源码文本守卫靠固定切片取样，改源码时函数一长就漏。① 切片长度按函数体估算，宁可宽到 900–1200，别卡 500；② 断言前先读实际源码，确认目标确实在切片内；③ 更稳的做法是定位到下一个函数声明为止（`slice(i, nextFnIndex)`），但纯文本守卫图省事用放宽长度也可接受。守卫红灯先看「断言目标是不是根本没被切进来」，再怀疑实现。

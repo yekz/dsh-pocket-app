@@ -61,6 +61,9 @@ pub const DRAWER_LEVELS: [&str; 3] = ["server", "workspace", "session"];
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
 pub enum Method {
     Log,
+    /// 按等级读日志页内容。参数 `{"level":"info|warn|error"}`，返回 `{"text":"..."}`。
+    /// 只返回对应等级文件，不含其它等级：用户点哪个等级就看哪一份。
+    LogLevel,
     /// 前端（本地聊天页 ipc-fetch 等）上报一行日志。参数 `{"level":"info|warn|error","message":"..."}`。
     /// release WebView 吞 console，这是真机上唯一能拿到前端诊断的途径。
     LogWrite,
@@ -153,6 +156,7 @@ pub fn route(method: &str) -> Option<Method> {
         "shell.navState" => Some(Method::NavState),
         "shell.navAck" => Some(Method::NavAck),
         "shell.log" => Some(Method::Log),
+        "shell.logLevel" => Some(Method::LogLevel),
         "shell.logWrite" => Some(Method::LogWrite),
         _ => None,
     }
@@ -509,6 +513,10 @@ fn dispatch_inner(method: &str, params: &str) -> String {
             json!({ "seq": seq, "acked": true }).to_string()
         }
         Method::Log => json!({ "text": crate::native_log::dump() }).to_string(),
+        Method::LogLevel => {
+            let level = field(params, "level");
+            json!({ "text": crate::native_log::dump_level(&level) }).to_string()
+        }
         Method::LogWrite => log_write(params),
         Method::Sessions => {
             // 同上：`collect_sessions` 会逐台机器发 HTTP。放进 JNI 里同步跑，
@@ -994,6 +1002,8 @@ mod tests {
         assert_eq!(route("shell.viewMode"), Some(Method::ViewMode));
         // 前端日志上报通道：release WebView 吞 console，靠它把诊断送到日志页。
         assert_eq!(route("shell.logWrite"), Some(Method::LogWrite));
+        // 按等级读日志：日志页点哪个等级就读哪份文件。
+        assert_eq!(route("shell.logLevel"), Some(Method::LogLevel));
     }
 
     #[test]

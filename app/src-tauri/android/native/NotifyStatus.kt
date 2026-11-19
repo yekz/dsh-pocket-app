@@ -145,7 +145,12 @@ object NotifyStatus {
       intent.addFlags(Intent.FLAG_ACTIVITY_NEW_TASK)
       context.startActivity(intent)
     } catch (t: Throwable) {
-      try { fallback() } catch (ignored: Throwable) { }
+      try {
+        fallback()
+      } catch (ignored: Throwable) {
+        // 跳转与兜底都失败：原本是空 catch，用户点了没反应且没有任何日志可查。
+        LineRelay.noteWarn("跳转系统页失败，兜底也失败: ${t.message} / ${ignored.message}")
+      }
     }
   }
 }

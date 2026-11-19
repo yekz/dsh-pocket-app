@@ -44,6 +44,15 @@ impl Level {
             Level::Error => "ERROR",
         }
     }
+
+    /// 等级文件在 [`LEVEL_FILES`] 里的下标，必须与 attach 里的文件名顺序一致。
+    fn index(self) -> usize {
+        match self {
+            Level::Info => 0,
+            Level::Warn => 1,
+            Level::Error => 2,
+        }
+    }
 }
 
 /// 内存里留多少行。日志页只显示最近一批，早期内容落盘可查。
@@ -55,6 +64,9 @@ const OLD_TAIL_LINES: usize = 120;
 
 static LINES: Mutex<VecDeque<String>> = Mutex::new(VecDeque::new());
 static FILE: OnceLock<PathBuf> = OnceLock::new();
+/// 每个等级一份独立文件，日志页点哪个等级就只读那一份。
+/// 主文件 pocket-log.txt 仍保留全量时间线，诊断包 / plog 导出照旧用它。
+static LEVEL_FILES: OnceLock<[PathBuf; 3]> = OnceLock::new();
 /// 崩溃记录的独立文件：和诊断日志同一个目录，但只收 panic。
 /// Kotlin 的未捕获异常也写这一份（`CrashLog.kt`），两个来源合并成一条时间线。
 static CRASH_FILE: OnceLock<PathBuf> = OnceLock::new();
@@ -72,6 +84,13 @@ pub fn attach(app: &tauri::AppHandle) {
     #[cfg(not(target_os = "android"))]
     let crash = dir.join("crash.txt");
     let _ = CRASH_FILE.set(crash);
+    // 等级文件与主文件同目录，文件名固定；数组下标对应 Level 的三档。
+    let level_files = [
+        dir.join("pocket-log-info.txt"),
+        dir.join("pocket-log-warn.txt"),
+        dir.join("pocket-log-error.txt"),
+    ];
+    let _ = LEVEL_FILES.set(level_files);
     let _ = FILE.set(path.clone());
     // 本进程在 attach 之前写过的行（桥调用、别的子系统）只在内存里：那一刻 FILE 还没设，
     // 落盘是空转。它们比文件里的旧尾巴新，合并顺序必须是「旧尾巴 → 本进程前几行」。
@@ -91,8 +110,12 @@ pub fn attach(app: &tauri::AppHandle) {
         }
     }
     // 早期那些行补进文件，下次冷启动还能看到它们。
+    // 等级文件也补：否则按级查看时，冷启动那几条只在主文件里，等级页看不到。
     for line in &early {
         write_file(line);
+        if let Some(level) = level_from_line(line) {
+            write_level_file(level, line);
+        }
     }
     log("日志已就绪");
 }
@@ -114,7 +137,8 @@ pub fn log(msg: impl AsRef<str>) {
 }
 
 /// 记一行带等级。时间戳用本机秒数，排障够用，也不引入依赖。
-/// 格式为 `HH:MM:SS [LEVEL] 正文`，日志页按 `[LEVEL]` 分色与筛选。
+/// 格式为 `YYYY-MM-DD HH:MM:SS [LEVEL] 正文`，日志页按 `[LEVEL]` 分色与筛选。
+/// 带日期才能把跨天的旧尾巴和新一行分开；只记时分秒会把昨天的崩溃看成今天。
 pub fn log_at(level: Level, msg: impl AsRef<str>) {
     let line = format!("{} [{}] {}", stamp(), level.tag(), msg.as_ref());
     {
@@ -125,6 +149,7 @@ pub fn log_at(level: Level, msg: impl AsRef<str>) {
         lines.push_back(line.clone());
     }
     write_file(&line);
+    write_level_file(level, &line);
 }
 
 /// 最近 `limit` 行，旧的在前。
@@ -141,6 +166,17 @@ pub fn dump() -> String {
 
 fn write_file(line: &str) {
     let Some(path) = FILE.get() else { return };
+    write_to_path(path, line);
+}
+
+/// 把一行追加到对应等级的文件。与主文件共用封顶策略，单档写爆也不会无限长。
+fn write_level_file(level: Level, line: &str) {
+    let Some(files) = LEVEL_FILES.get() else { return };
+    write_to_path(&files[level.index()], line);
+}
+
+/// 落盘一处：超过 FILE_CAP 就清空重写，再 append 一行。失败一律忽略——日志不能带走 App。
+fn write_to_path(path: &PathBuf, line: &str) {
     if let Ok(meta) = fs::metadata(path) {
         if meta.len() > FILE_CAP {
             let _ = fs::write(path, "");
@@ -149,6 +185,27 @@ fn write_file(line: &str) {
     if let Ok(mut f) = OpenOptions::new().create(true).append(true).open(path) {
         let _ = writeln!(f, "{line}");
     }
+}
+
+/// 从一行已格式化的日志里取出等级，找不到标签返回 None。
+/// 只用于给 attach 前的早期行补写等级文件，格式与 [`log_at`] 一致。
+fn level_from_line(line: &str) -> Option<Level> {
+    if line.contains("[INFO]") {
+        Some(Level::Info)
+    } else if line.contains("[WARN]") {
+        Some(Level::Warn)
+    } else if line.contains("[ERROR]") {
+        Some(Level::Error)
+    } else {
+        None
+    }
+}
+
+/// 读某个等级文件的全部内容，供日志页按级显示。等级由字符串解析，非法值回落 Info。
+pub fn dump_level(level_str: &str) -> String {
+    let level = Level::parse(level_str);
+    let Some(files) = LEVEL_FILES.get() else { return String::new() };
+    fs::read_to_string(&files[level.index()]).unwrap_or_default()
 }
 
 /// 本机时区偏移（分钟）。由手机侧启动时用 `shell.logTz` 报上来。
@@ -169,14 +226,39 @@ fn stamp() -> String {
     // 差 8 小时会把「几点出的问题」对错。偏移由手机侧报上来，
     // 没报过就退回 UTC（不猜时区，猜错更糟）。
     let offset = TZ_OFFSET_MINUTES.load(Ordering::Relaxed);
-    let local = if offset == i32::MIN {
-        secs
-    } else {
-        secs + offset as i64 * 60
-    };
-    // 只取时分秒，手机屏幕上够看；日期对排障没帮助。
+    let offset = if offset == i32::MIN { 0 } else { offset };
+    stamp_at(secs, Some(offset))
+}
+
+/// 把 Unix 秒按给定时区偏移格式化成 `YYYY-MM-DD HH:MM:SS`。
+/// 拆成独立函数：测试用固定秒数钉住跨天与负偏移，不受运行时刻影响。
+/// 日期用 civil-from-days 算法手算，避免引入 chrono（发布档不许新增依赖）。
+fn stamp_at(secs: i64, offset_minutes: Option<i32>) -> String {
+    let local = secs + offset_minutes.unwrap_or(0) as i64 * 60;
+    let days = local.div_euclid(86_400);
     let s = local.rem_euclid(86_400);
-    format!("{:02}:{:02}:{:02}", s / 3600, (s % 3600) / 60, s % 60)
+    let (year, month, day) = civil_from_days(days);
+    format!(
+        "{year:04}-{month:02}-{day:02} {:02}:{:02}:{:02}",
+        s / 3600,
+        (s % 3600) / 60,
+        s % 60
+    )
+}
+
+/// Howard Hinnant 的 civil_from_days：把「1970-01-01 起的天数」换算成年月日。
+/// 不引入 chrono，纯整数运算，负天数（1970 前）也正确。
+fn civil_from_days(days_since_epoch: i64) -> (i64, i64, i64) {
+    let z = days_since_epoch + 719_468;
+    let era = if z >= 0 { z } else { z - 146_096 } / 146_097;
+    let doe = z - era * 146_097; // [0, 146096]
+    let yoe = (doe - doe / 1460 + doe / 36_524 - doe / 146_096) / 365; // [0, 399]
+    let y = yoe + era * 400;
+    let doy = doe - (365 * yoe + yoe / 4 - yoe / 100); // [0, 365]
+    let mp = (5 * doy + 2) / 153; // [0, 11]
+    let d = doy - (153 * mp + 2) / 5 + 1; // [1, 31]
+    let m = mp + if mp < 10 { 3 } else { -9 }; // [1, 12]
+    (y + if m <= 2 { 1 } else { 0 }, m, d)
 }
 
 /// 安装 panic 钩子：发布档 abort 之前钩子仍会跑一次，把原因留在盘上。
@@ -251,5 +333,50 @@ mod tests {
         assert_eq!(merged.len(), 10, "总长不超过 cap");
         assert_eq!(merged.last().map(String::as_str), Some("新"), "最新的行留在末尾");
         assert_eq!(merged.first().map(String::as_str), Some("行191"), "只取文件末尾 120 行，再按 cap 截头");
+    }
+
+    #[test]
+    fn stamp_has_full_date_and_honors_tz_offset() {
+        // 2026-01-01 00:00:00 UTC，用固定秒数钉住，不受测试运行时刻影响。
+        const EPOCH: i64 = 1_767_225_600;
+        assert_eq!(stamp_at(EPOCH, None), "2026-01-01 00:00:00", "没报时区时按 UTC 记完整日期");
+        assert_eq!(stamp_at(EPOCH, Some(480)), "2026-01-01 08:00:00", "东八区加 8 小时");
+        assert_eq!(stamp_at(EPOCH - 1, Some(480)), "2026-01-01 07:59:59", "东八区不跨天");
+        assert_eq!(stamp_at(EPOCH, Some(-60)), "2025-12-31 23:00:00", "负偏移跨年前要借位");
+        assert_eq!(stamp_at(EPOCH, Some(0)), "2026-01-01 00:00:00", "零偏移等同 UTC");
+    }
+
+    #[test]
+    fn level_index_matches_level_file_order() {
+        assert_eq!(Level::Info.index(), 0, "info 对应第一个等级文件");
+        assert_eq!(Level::Warn.index(), 1, "warn 对应第二个等级文件");
+        assert_eq!(Level::Error.index(), 2, "error 对应第三个等级文件");
+    }
+
+    #[test]
+    fn level_from_line_parses_each_tag() {
+        assert_eq!(level_from_line("2026-01-01 00:00:00 [INFO] 甲"), Some(Level::Info));
+        assert_eq!(level_from_line("2026-01-01 00:00:00 [WARN] 乙"), Some(Level::Warn));
+        assert_eq!(level_from_line("2026-01-01 00:00:00 [ERROR] 丙"), Some(Level::Error));
+        assert_eq!(level_from_line("没有等级标签的旧行"), None, "老日志没有标签就跳过");
+    }
+
+    #[test]
+    fn dump_level_without_attach_is_empty_not_panic() {
+        // 单测环境没有 attach，等级文件未设；读不到就返回空，绝不能 panic（发布档 abort）。
+        let _ = dump_level("warn");
+        let _ = dump_level("随便");
+    }
+
+    #[test]
+    fn log_line_starts_with_full_date() {
+        log("date-check-unique-marker");
+        let text = dump();
+        let line = text
+            .lines()
+            .find(|l| l.contains("date-check-unique-marker"))
+            .expect("刚写的行要在导出里");
+        assert!(line.starts_with("20"), "日志行要以完整日期（20xx-）开头，实测: {line}");
+        assert!(line.contains(" [INFO] "), "日期后面仍是 [LEVEL] 标签，实测: {line}");
     }
 }

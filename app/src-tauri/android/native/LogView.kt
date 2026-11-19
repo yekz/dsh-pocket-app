@@ -42,10 +42,10 @@ class LogView(private val activity: android.app.Activity, private val shell: Nat
   private var shownText = ""
 
   /**
-   * 等级筛选：null = 全部，其余为要显示的 [LEVEL] 标签（INFO/WARN/ERROR）。
-   * Rust 每行写 `HH:MM:SS [LEVEL] 正文`（native_log.rs），这里按 [LEVEL] 过滤与上色。
+   * 当前等级：INFO / WARN / ERROR 三选一，默认 INFO。
+   * 每个等级存独立文件，点按钮会重新拉对应文件；不再有 ALL 按钮。
    */
-  private var levelFilter: String? = null
+  private var levelFilter: String = "INFO"
 
   /** 等级按钮，放在搜索行右侧；选中态用颜色区分。 */
   private val levelButtons = mutableListOf<TextView>()
@@ -102,8 +102,8 @@ class LogView(private val activity: android.app.Activity, private val shell: Nat
     }
     ViewCompat.requestApplyInsets(this)
     addSwipeBack()
-    // 初始化等级按钮选中态（默认「全部」），并先渲染一次空正文。
-    setLevelFilter(null)
+    // 初始化等级按钮选中态（默认 INFO），并拉一次该等级文件。
+    setLevelFilter("INFO")
   }
 
   fun applyInsets(top: Int) {
@@ -172,13 +172,13 @@ class LogView(private val activity: android.app.Activity, private val shell: Nat
     search.includeFontPadding = false
     bar.addView(search, LinearLayout.LayoutParams(0, ViewGroup.LayoutParams.WRAP_CONTENT, 1f))
 
-    // 等级筛选按钮：全部 / INFO / WARN / ERROR，点一下切到该等级，再点回全部。
-    for (tag in listOf("ALL") + LEVEL_TAGS) {
+    // 等级按钮：INFO / WARN / ERROR，每个等级读自己的文件，没有 ALL。
+    for (tag in LEVEL_TAGS) {
       val btn = TextView(activity)
       btn.text = tag
       btn.textSize = 10f
       btn.setPadding(Theme.dp(activity, 5f), Theme.dp(activity, 4f), Theme.dp(activity, 5f), Theme.dp(activity, 4f))
-      btn.setOnClickListener { setLevelFilter(if (tag == "ALL") null else tag) }
+      btn.setOnClickListener { setLevelFilter(tag) }
       levelButtons.add(btn)
       bar.addView(btn, LinearLayout.LayoutParams(ViewGroup.LayoutParams.WRAP_CONTENT, ViewGroup.LayoutParams.WRAP_CONTENT))
     }
@@ -194,25 +194,37 @@ class LogView(private val activity: android.app.Activity, private val shell: Nat
     return bar
   }
 
-  /** 切换等级筛选并重绘；更新按钮选中态（选中项用 clay 底色强调）。 */
-  private fun setLevelFilter(level: String?) {
+  /** 切等级：更新选中态并重新拉对应等级文件（不再本地过滤全量）。 */
+  private fun setLevelFilter(level: String) {
     levelFilter = level
     val p = Theme.palette(activity)
     for (btn in levelButtons) {
-      val thisLevel = if (btn.text == "ALL") null else btn.text.toString()
-      val selected = thisLevel == level
+      val selected = btn.text.toString() == level
       btn.setTextColor(if (selected) p.clayDeep else p.muted)
       btn.setTypeface(null, if (selected) android.graphics.Typeface.BOLD else android.graphics.Typeface.NORMAL)
     }
-    render()
+    reload()
   }
 
-  /** 切换网页错误筛选并重绘；选中态参照等级按钮用 clay 底色强调。 */
+  /**
+   * 切换网页错误筛选。网页错误全以 error 级上报，所以要自动切到 ERROR 档并重新拉文件，
+   * 否则停在 INFO/WARN 档点它，看到的只会是空页。
+   */
   private fun setWebOnly(on: Boolean) {
     webOnly = on
     val p = Theme.palette(activity)
     webButton.setTextColor(if (on) p.clayDeep else p.muted)
     webButton.setTypeface(null, if (on) android.graphics.Typeface.BOLD else android.graphics.Typeface.NORMAL)
+    if (on && levelFilter != "ERROR") {
+      levelFilter = "ERROR"
+      for (btn in levelButtons) {
+        val selected = btn.text.toString() == "ERROR"
+        btn.setTextColor(if (selected) p.clayDeep else p.muted)
+        btn.setTypeface(null, if (selected) android.graphics.Typeface.BOLD else android.graphics.Typeface.NORMAL)
+      }
+      reload()
+      return
+    }
     render()
   }
 
@@ -234,14 +246,15 @@ class LogView(private val activity: android.app.Activity, private val shell: Nat
     return v
   }
 
-  /** 进页面就拉一次；桥是同步的，所以要挂到数据桥自己的线程上，别堵 UI。 */
+  /** 按当前等级拉对应文件；桥是同步的，挂到数据桥自己的线程上，别堵 UI。 */
   fun reload() {
-    title.text = "日志 · 读取中"
-    NativeShellBridge.submit("shell.log").whenComplete { raw, err ->
+    title.text = "日志 · $levelFilter 读取中"
+    val params = "{\"level\":\"${levelFilter.lowercase()}\"}"
+    NativeShellBridge.submit("shell.logLevel", params).whenComplete { raw, err ->
       val next = when {
         err != null -> "读日志失败：${err.message ?: err.toString()}"
         raw == null -> "读日志失败：空响应"
-        else -> SessionParser.parseLog(raw).ifEmpty { "（还没有日志）" }
+        else -> SessionParser.parseLog(raw).ifEmpty { "（还没有 $levelFilter 日志）" }
       }
       activity.runOnUiThread {
         rawText = next
@@ -253,27 +266,22 @@ class LogView(private val activity: android.app.Activity, private val shell: Nat
   /** 从一行日志里取出 [LEVEL] 标签（INFO/WARN/ERROR），没有就是 null（老日志/普通行）。 */
   private fun levelOf(line: String): String? = LEVEL_TAGS.firstOrNull { "[$it]" in line }
 
-  /** 按搜索词 + 等级 + 网页错误逐行过滤，再给等级标签上色；输入与点筛选按钮都走这条，不拉日志。 */
+  /** 按搜索词 + 网页错误逐行过滤已加载的等级文件，再给等级标签上色；输入与点筛选按钮都走这条，不拉日志。 */
   private fun render() {
     val q = search.text?.toString()?.trim().orEmpty()
     val total = rawText.lines().size
-    // 三个条件叠加：等级筛（null=全部）、搜索词、网页错误（只看含 [WEB] 的行）。
+    // 等级已经在拉文件时按文件分好，这里只叠搜索词与网页错误。
     val lines = rawText.lines().filter {
-      (levelFilter == null || levelOf(it) == levelFilter) &&
-        (q.isEmpty() || it.contains(q, ignoreCase = true)) &&
+      (q.isEmpty() || it.contains(q, ignoreCase = true)) &&
         (!webOnly || "[WEB]" in it)
     }
-    val filtered = webOnly || q.isNotEmpty() || levelFilter != null
+    val filtered = webOnly || q.isNotEmpty()
     shownText = if (lines.isEmpty() && filtered) "（没有匹配的行）" else lines.joinToString("\n")
     val label = when {
-      webOnly && levelFilter != null && q.isNotEmpty() -> "日志 · $levelFilter 网页错误 命中 ${lines.size} / $total 行"
-      webOnly && levelFilter != null -> "日志 · $levelFilter 网页错误 ${lines.size} / $total 行"
-      webOnly && q.isNotEmpty() -> "日志 · 网页错误 命中 ${lines.size} / $total 行"
-      webOnly -> "日志 · 网页错误 ${lines.size} / $total 行"
-      levelFilter != null && q.isNotEmpty() -> "日志 · $levelFilter 命中 ${lines.size} / $total 行"
-      levelFilter != null -> "日志 · $levelFilter ${lines.size} / $total 行"
-      q.isNotEmpty() -> "日志 · 命中 ${lines.size} / $total 行"
-      else -> "日志 · $total 行"
+      webOnly && q.isNotEmpty() -> "日志 · $levelFilter 网页错误 命中 ${lines.size} / $total 行"
+      webOnly -> "日志 · $levelFilter 网页错误 ${lines.size} / $total 行"
+      q.isNotEmpty() -> "日志 · $levelFilter 命中 ${lines.size} / $total 行"
+      else -> "日志 · $levelFilter $total 行"
     }
     title.text = label
     body.text = colorizeLevels(shownText)

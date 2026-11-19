@@ -187,6 +187,7 @@ class RelayInstance(val ip: String, val port: Int) {
       ServerSocket(0, 64, bindAddr)
     } catch (e: Throwable) {
       lastError = e.message ?: e.javaClass.simpleName
+      noteWarn("中继绑定失败 ip=$ip port=$port: $lastError")
       return 0
     }
     return try {
@@ -418,6 +419,9 @@ class RelayInstance(val ip: String, val port: Int) {
    * 以及代理有没有回握手过渡页——没有这三样就只能靠猜。
    */
   private fun note(message: String) = LineRelay.note(message)
+
+  /** WARN 通道的转发。start() 里绑口失败要靠它写日志，类内调用不能直接够到 object。 */
+  private fun noteWarn(message: String) = LineRelay.noteWarn(message)
 
   /** 只记页面级导航：静态资源与 API 不记，否则一个首屏就是几十行。 */
   private fun isNav(head: Head): Boolean {
@@ -1013,6 +1017,19 @@ object LineRelay {
     try {
       val text = message.replace("\\", "\\\\").replace("\"", "\\\"").replace("\n", " ")
       NativeShellBridge.submit("shell.logWrite", "{\"level\":\"info\",\"message\":\"$text\"}")
+    } catch (_: Throwable) {
+    }
+  }
+
+  /**
+   * 记一条 WARN：业务路径失败但被兜底接住时用，避免线上失败无声。
+   *
+   * 与 [note] 同理，桥没装好时静默丢弃——日志写入自身不许把 App 带走。
+   */
+  fun noteWarn(message: String) {
+    try {
+      val text = message.replace("\\", "\\\\").replace("\"", "\\\"").replace("\n", " ")
+      NativeShellBridge.submit("shell.logWrite", "{\"level\":\"warn\",\"message\":\"$text\"}")
     } catch (_: Throwable) {
     }
   }
