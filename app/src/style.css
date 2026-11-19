@@ -747,12 +747,6 @@ button.set-row:hover { color: var(--clay-deep); }
 }
 .chat-skeleton-line.short { width: 62%; }
 .chat-skeleton-line:nth-child(even) { width: 78%; margin-left: auto; }
-.chat-skeleton-hint {
-  margin: 8px 0 0;
-  color: var(--ink-muted, #888);
-  font-size: 13px;
-  text-align: center;
-}
 @keyframes chat-skeleton-pulse {
   0%, 100% { opacity: .5; }
   50% { opacity: 1; }
