@@ -221,7 +221,9 @@ class RightDrawerView(context: Context, private val shell: ShellActions) : Frame
   private fun creditsSection(data: JSONObject, totals: JSONObject): View {
     val box = LinearLayout(context).apply {
       orientation = LinearLayout.VERTICAL
-      setPadding(0, 0, 0, 0)
+      // 左缩进 12dp，与会话产物章节同轨：dash 与标题行都跟着对齐。
+      // 旧版 padding 为 0，横条与标题贴左，比会话产物那节偏了一截。
+      setPadding(Theme.dp(context, 12f), 0, 0, 0)
     }
     box.addView(dash())
     val groupCount = data.optJSONArray("groups")?.length() ?: 0
@@ -271,10 +273,9 @@ class RightDrawerView(context: Context, private val shell: ShellActions) : Frame
     if (countText.isNotEmpty()) {
       val cnt = Theme.text(context, 12f, p.muted, Theme.Face.MONO)
       cnt.text = countText
-      // 1f 权重把计数顶到最右：title + time 贴左，剩余空间全归计数前那段。
-      row.addView(cnt, LinearLayout.LayoutParams(
-        LinearLayout.LayoutParams.WRAP_CONTENT, LinearLayout.LayoutParams.WRAP_CONTENT, 1f,
-      ).apply { gravity = Gravity.END })
+      // 0dp + 1f 权重把计数顶到最右：WRAP_CONTENT 配权重拿不到剩余空间，gravity 会落空。
+      // 8dp 左间距避免时间紧跟计数时粘成「00:338渠道」。
+      row.addView(cnt, LinearLayout.LayoutParams(0, LinearLayout.LayoutParams.WRAP_CONTENT, 1f).apply { gravity = Gravity.END; leftMargin = Theme.dp(context, 8f) })
     }
     return row
   }

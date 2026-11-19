@@ -1086,6 +1086,16 @@ fn bad_status_note(code: u16, resp: ureq::Response) -> String {
     format!("HTTP {code}")
 }
 
+/// 取数（会话/产物）的 ureq 错误翻译：5xx 的正文带人话时用正文，其余沿用连通性判定。
+/// ureq 默认把 4xx/5xx 当 Err(Status) 返回，`.call()?` 会提前短路，
+/// 所以 503 不能靠下面的 `if code >= 400` 分支接住，必须在这里翻译。
+fn fetch_call_error(err: ureq::Error, timeout_ms: u64) -> (u16, String) {
+    match err {
+        ureq::Error::Status(code, resp) if code >= 500 => (code, bad_status_note(code, resp)),
+        other => (0, why_failed(&other, timeout_ms)),
+    }
+}
+
 /// 进程级复用的 HTTP agent：ureq 的 Agent 内部带连接池，同一台电脑的重复探测会复用
 /// 同一条 TCP+TLS 连接。
 ///
@@ -2250,7 +2260,7 @@ fn fetch_sessions(channel: &str, base: &str, pin: &str) -> Result<serde_json::Va
     // 每轮 ?token= 都记一次失败，能把 IP 锁在限速窗里（源码安全审计）。
     let res = app_tagged(agent.get(&sessions_url(base, pin)))
         .call()
-        .map_err(|e| (0, why_failed(&e, SESSIONS_TIMEOUT_MS)))?;
+        .map_err(|e| fetch_call_error(e, SESSIONS_TIMEOUT_MS))?;
     let code = res.status();
     // 线路名只从 LineId 取：以前按 lan/else 二分，relay 与 tailcat 都被叫成「公网」。
     let line = line::LineId::parse(channel).map_or("线路", |l| l.label());
@@ -2672,7 +2682,7 @@ fn fetch_artifacts(channel: &str, base: &str, pin: &str) -> Result<serde_json::V
     // 带 x-dsh-pocket-app：PIN 过期时不让每轮 ?token= 记一次猜密码（源码安全审计）。
     let res = app_tagged(agent.get(&artifacts_url(base, pin)))
         .call()
-        .map_err(|e| (0, why_failed(&e, SESSIONS_TIMEOUT_MS)))?;
+        .map_err(|e| fetch_call_error(e, SESSIONS_TIMEOUT_MS))?;
     let code = res.status();
     let line = line::LineId::parse(channel).map_or("线路", |l| l.label());
     // 旧插件没有产物端点：线路是通的，只是版本旧。说清楚比「没产物」有用。
@@ -2709,11 +2719,30 @@ fn artifact_entry_json(server: &Server, error: Option<String>, snapshot: Option<
     entry
 }
 
+/// 从上一轮快照里取某台机器的产物行，作为取数失败时的兜底。
+/// 只认「有产物且无 error」的行：上一轮若也是错误，拿来兜底只会把错误钉死在界面上。
+fn cached_artifacts<'a>(snapshot: &'a serde_json::Value, server_id: &str) -> Option<&'a serde_json::Value> {
+    let row = snapshot
+        .get("servers")?
+        .as_array()?
+        .iter()
+        .find(|e| e.get("id").and_then(|v| v.as_str()) == Some(server_id))?;
+    let has_artifacts = row.get("artifacts").and_then(|v| v.as_array()).map(|a| !a.is_empty()).unwrap_or(false);
+    let has_error = row.get("error").and_then(|v| v.as_str()).map(|s| !s.is_empty()).unwrap_or(false);
+    if has_artifacts && !has_error { Some(row) } else { None }
+}
+
 /// 聚合一次所有机器的产物快照。纯取数，不发事件（测试直接调它）。
 fn collect_artifacts(shared: &Shared) -> serde_json::Value {
-    let (servers, statuses, lan_capable, holds) = {
+    let (servers, statuses, lan_capable, holds, prev) = {
         let st = shared.lock().unwrap_or_else(|e| e.into_inner());
-        (st.servers.clone(), st.status.clone(), st.lan_capable, st.session_auth_hold.clone())
+        (
+            st.servers.clone(),
+            st.status.clone(),
+            st.lan_capable,
+            st.session_auth_hold.clone(),
+            st.artifacts_snapshot.clone(),
+        )
     };
     let now = Instant::now();
     let mut hold_until: Vec<(String, Instant)> = Vec::new();
@@ -2732,7 +2761,7 @@ fn collect_artifacts(shared: &Shared) -> serde_json::Value {
             candidates.retain(|c| c.0 != "lan");
         }
         if candidates.is_empty() {
-            entries.push(artifact_entry_json(server, None, None));
+            entries.push(artifact_entry_json(server, None, cached_artifacts(&prev, &server.id)));
             continue;
         }
         let mut last_err: Option<String> = None;
@@ -2753,7 +2782,13 @@ fn collect_artifacts(shared: &Shared) -> serde_json::Value {
             }
         }
         if !done {
-            entries.push(artifact_entry_json(server, last_err, None));
+            // 取数失败但上一轮有干净快照：继续显示产物，不写 error。
+            // 写了 error 界面会整块翻成错误行，就是用户看到的「一会儿 503，一会儿又出来」。
+            if let Some(cached) = cached_artifacts(&prev, &server.id) {
+                entries.push(artifact_entry_json(server, None, Some(cached)));
+            } else {
+                entries.push(artifact_entry_json(server, last_err, None));
+            }
         }
     }
 
