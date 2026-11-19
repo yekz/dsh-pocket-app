@@ -350,7 +350,7 @@ function QuestionCards({ capabilities, log }) {
 
   if (cards.length === 0) return null;
   return (
-    <div className="chat-question-cards" ref={diagRef}>
+    <div className="chat-question-cards">
       {cards.map((card) => (
         <div key={card.rpcId} className="chat-question-card" role="group" aria-label="Agent 提问">
           {card.questions.map((q, i) => {

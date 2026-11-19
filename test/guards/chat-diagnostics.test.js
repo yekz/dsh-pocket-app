@@ -34,3 +34,16 @@ test('mountChat 上报进入与 render 两个节点', () => {
   const hits = chat.match(/PocketUI\?\.logWrite\?\./g) ?? [];
   assert.ok(hits.length >= 2, '至少两处日志上报点');
 });
+
+// 诊断代码清理后残留过 ref={diagRef} 但定义已删：无卡时提前 return 不触发，
+// 一旦后端有卡，渲染到该 ref 抛 ReferenceError，React 整树卸载 → 提问卡页白屏。
+// 守卫：JSX 里每个 ref={x} 必有 const x = useRef(...) 定义。
+test('chat.jsx 的 JSX ref 必须都有 useRef 定义', () => {
+  const chat = read('app/src/chat.jsx');
+  const refs = [...chat.matchAll(/ref=\{(\w+)\}/g)].map((m) => m[1]);
+  assert.ok(refs.length > 0, '要扫得到 JSX ref');
+  for (const name of refs) {
+    assert.match(chat, new RegExp(`const\\s+${name}\\s*=\\s*useRef\\(`),
+      `ref={${name}} 必须有对应的 useRef 定义，否则有卡时白屏`);
+  }
+});
