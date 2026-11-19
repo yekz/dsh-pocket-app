@@ -361,8 +361,11 @@ class RelayInstance(val ip: String, val port: Int) {
    * 是「切电脑先卡几秒、然后跳回首页」。资源请求仍在导航之后，不必每条都问。
    */
   private fun refreshTarget(): Target? {
+    // 从唯一权威取目标：shell.navState 带着 NavTarget 与由它派生的 lineRelay。
+    // 早先读 shell.status 也可以，但那是「线路状态」事件，和导航权威是两份状态；
+    // 权威收敛后统一走这里，导航首请求拿到的目标一定来自同一个 NavTarget。
     val raw = try {
-      NativeShellBridge.callSync("shell.status")
+      NativeShellBridge.callSync("shell.navState")
     } catch (_: Throwable) {
       return target
     }
@@ -479,10 +482,16 @@ class RelayInstance(val ip: String, val port: Int) {
         }
         // 插件包命中本地缓存：字节直接从磁盘写给页面，这条请求连上游都不开。
         val cached = PluginCache.wants(req.method, req.path)
-        if (cached && PluginCache.serve(t.machine, req.path, cout) != PluginCache.Hit.MISS) {
-          cout.flush()
-          link.lastReadAt = nowMs()
-          continue
+        if (cached) {
+          val hit = PluginCache.serve(t.machine, req.path, cout)
+          // 打出来，因为「页面说插件包加载失败」时唯一能分辨的是：我们到底回了字节没有。
+          // 命中却仍失败 → 问题在页面侧；未命中 → 问题在取包那一段。
+          note("cache ${if (hit == PluginCache.Hit.MISS) "miss" else "hit"} ${if (hit == PluginCache.Hit.MISS) 0 else PluginCache.lastServedBytes()}B ${shortPath(req.path)}")
+          if (hit != PluginCache.Hit.MISS) {
+            cout.flush()
+            link.lastReadAt = nowMs()
+            continue
+          }
         }
         uout.write(rewriteRequest(req, t, nav).toByteArray(Charsets.ISO_8859_1))
         uout.flush()
@@ -953,6 +962,13 @@ class RelayInstance(val ip: String, val port: Int) {
   }
 
   /** 目标还没有/连不上时回一个干脆的 503，让页面显示真实原因而不是一直转圈。 */
+  /** 日志里的短路径：路径压到 44 字符，带一小段 rev，够对上缓存条目。 */
+  private fun shortPath(path: String): String {
+    val base = path.substringBefore('?')
+    val rev = path.substringAfter("rev=", "").take(12)
+    return if (rev.isEmpty()) base.take(60) else "${base.take(44)} rev=$rev"
+  }
+
   private fun fallback(out: OutputStream, reason: String) {
     val body = reason.toByteArray(Charsets.UTF_8)
     val head = StringBuilder()

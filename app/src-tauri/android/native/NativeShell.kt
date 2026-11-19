@@ -2465,6 +2465,31 @@ class NativeShell(
         refreshBootstrap(true)
       }
       NativeShellSink.KIND_OPEN_PROGRESS -> applyOpenProgress(payloadJson)
+      NativeShellSink.KIND_NAV -> applyNav(payloadJson)
+    }
+  }
+
+  /**
+   * Rust 下发的唯一权威 NavTarget。
+   *
+   * 收到后先把中继目标落地（导航首请求要读它），再回执。回执不是「阻塞导航的闸门」——
+   * JNI 事件投递到主线程是异步的，等它反而会把简单点击拖慢；它是一次可观测信号，
+   * adb dump 里 ackedSeq 追不上 seq 就能定位「Rust 推了但 Kotlin 没收到」。
+   */
+  private fun applyNav(raw: String) {
+    try {
+      val obj = Json.parseObject(raw) ?: return
+      val seq = Json.long(obj, "seq")
+      // Rust 同帧下发 lineRelay 对象；老插件若把它当字符串发来，兜底再解一次。
+      val relay = Json.obj(obj, "lineRelay")
+        ?: Json.parseObject(Json.str(obj, "lineRelay"))
+      if (relay != null) {
+        val machine = relay.optString("machine", "")
+        val instance = LineRelay.forMachine(machine)
+        if (instance.setTarget(relay.toString())) LineRelay.dropConnectionsAll()
+      }
+      NativeShellBridge.submit("shell.navAck", org.json.JSONObject().put("seq", seq).toString())
+    } catch (_: Throwable) {
     }
   }
 

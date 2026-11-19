@@ -588,10 +588,43 @@ impl SessionsBus {
     }
 }
 
+/// 一次「打开某台电脑的某条会话」的唯一权威。
+///
+/// 以前这一个事实散在六处：st.active、pocket://status 推送、中继 target、URL 参数、
+/// pending_sessions（手机 key 恒 "main"）、页面 DOM 标记。切电脑时六处各自写，
+/// 任一处慢一拍就是白屏 / 错会话 / 卡几秒。现在只写这里一次，其余全是派生：
+///   - active = (server_id, channel) 只读缓存，仅在 set_nav_target 内同步；
+///   - 中继 target = f(server_id, channel)；端口 = relay_port；
+///   - URL 生成时就带齐 token/pending；pending 用 seq 做乱序 guard；
+///   - 页面 DOM 校验带 seq，旧回合的加载不能偷走新点击的待办。
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub(crate) struct NavTarget {
+    /// 单调递增。每次打开会话 +1，用来给异步回包 / 待办消费排序。
+    seq: u64,
+    server_id: String,
+    session_id: String,
+    workspace: String,
+    channel: String,
+    /// 这次导航用的回环端口（0 = 没经中继，走真实地址）。
+    relay_port: u16,
+    /// 已经拼好 token / pending 参数的完整入口地址。
+    url: String,
+}
+
 pub(crate) struct AppState {
     servers: Vec<Server>,
-    /// 当前连的是哪台、走哪条线
+    /// 当前连的是哪台、走哪条线（NavTarget 的派生只读缓存）。
     active: Option<(String, String)>, // (server id, channel)
+    /// 「当前打开哪台电脑的哪个会话」的唯一权威。见 NavTarget。
+    nav_target: Option<NavTarget>,
+    /// NavTarget 序号的单调源。
+    nav_seq_next: u64,
+    /// Kotlin 最近一次回执的 nav seq。验证钩子据此判断「导航目标已落地」，
+    /// 也能诊断「Rust 推了但 Kotlin 没收到」这类跨线程丢事件。
+    nav_acked_seq: u64,
+    /// 每个待办 label 最后接受的 nav seq。on_page_load 只消费 seq 匹配的待办，
+    /// 避免手机上恒 "main" 的 key 被后一次点击覆盖后，旧的加载回合把它偷走。
+    pending_seq: HashMap<String, u64>,
     status: HashMap<String, LineStatus>,
     /// 界面报告的「当前网络能不能到局域网」：手机连蜂窝时 false，探测前直接判内网不通。
     lan_capable: bool,
@@ -689,6 +722,10 @@ impl Default for AppState {
         Self {
             servers: Vec::new(),
             active: None,
+            nav_target: None,
+            nav_seq_next: 0,
+            nav_acked_seq: 0,
+            pending_seq: HashMap::new(),
             status: HashMap::new(),
             lan_capable: true,
             lan_capable_at: None,
@@ -724,6 +761,92 @@ impl Default for AppState {
 
 pub(crate) type Shared = Arc<Mutex<AppState>>;
 
+/// 写入唯一的 NavTarget 权威。一次调用里同步三处派生状态，杜绝「active 写了、
+/// 端口还没注册 / pending 还是旧 seq」这种半更新状态。
+///
+/// 返回分配到的 seq；调用方推给 Kotlin 的事件、页面待办都带同一个 seq。
+pub(crate) fn set_nav_target(
+    shared: &Shared,
+    server_id: String,
+    session_id: String,
+    workspace: String,
+    channel: String,
+    relay_port: u16,
+    url: String,
+) -> u64 {
+    let mut st = shared.lock().unwrap_or_else(|e| e.into_inner());
+    st.nav_seq_next = st.nav_seq_next.wrapping_add(1);
+    let seq = st.nav_seq_next;
+    st.nav_target = Some(NavTarget {
+        seq,
+        server_id: server_id.clone(),
+        session_id: session_id.clone(),
+        workspace: workspace.clone(),
+        channel: channel.clone(),
+        relay_port,
+        url: url.clone(),
+    });
+    // 派生 1：active 缓存。保留它只是为了顶栏/抽屉显示，写权只在 NavTarget。
+    st.active = Some((server_id.clone(), channel));
+    // 派生 2：注册这台机器的中继端口，页面首请求就不会绕过中继。
+    if relay_port > 0 {
+        drop(st);
+        remember_relay_port(&server_id, relay_port);
+    }
+    seq
+}
+
+/// Kotlin 把中继目标落地后回执。只接受 >= 当前值的 seq，避免旧事件迟到把序号倒退。
+pub(crate) fn note_nav_ack(shared: &Shared, seq: u64) {
+    let mut st = shared.lock().unwrap_or_else(|e| e.into_inner());
+    if seq >= st.nav_acked_seq {
+        st.nav_acked_seq = seq;
+    }
+}
+
+/// NavTarget 的结构化快照，给 shell.navState 验证钩子与事件下发共用。
+///
+/// `consistent` 表示派生状态是否都和权威对齐：任何一个派生写漏了，都能在 adb
+/// dump 里一眼看到，而不是靠真机白屏去猜。
+pub(crate) fn nav_state_payload(shared: &Shared) -> serde_json::Value {
+    let st = shared.lock().unwrap_or_else(|e| e.into_inner());
+    let authority = st.nav_target.as_ref().map(|t| serde_json::json!({
+        "seq": t.seq,
+        "serverId": t.server_id,
+        "sessionId": t.session_id,
+        "workspace": t.workspace,
+        "channel": t.channel,
+        "relayPort": t.relay_port,
+        "url": t.url,
+    }));
+    let (seq, target_server, target_channel, target_port) = match &st.nav_target {
+        Some(t) => (Some(t.seq), Some(t.server_id.as_str()), Some(t.channel.as_str()), t.relay_port),
+        None => (None, None, None, 0),
+    };
+    let active_matches = match (&st.active, target_server, target_channel) {
+        (Some((aid, ch)), Some(ts), Some(tc)) => aid == ts && ch == tc,
+        (None, None, None) => true,
+        _ => false,
+    };
+    let pending: serde_json::Map<String, serde_json::Value> = st.pending_seq.iter()
+        .map(|(k, v)| (k.clone(), serde_json::json!(v)))
+        .collect();
+    // 派生状态的中继目标由权威算出，和 status 事件用同一个 relay_target，
+    // adb dump 里 authority 与 lineRelay 对不上就是「权威写了、派生没跟上」。
+    let line_relay = crate::native_bridge::relay_target(&st.servers, &st.status, st.active.as_ref());
+    let consistent = active_matches && (seq.is_none() || !line_relay.is_null());
+    serde_json::json!({
+        "authority": authority,
+        "active": st.active,
+        "seq": seq,
+        "relayPort": target_port,
+        "lineRelay": line_relay,
+        "ackedSeq": st.nav_acked_seq,
+        "pending": pending,
+        "consistent": consistent,
+    })
+}
+
 /// 全览格子在 pending map / 关闭黑名单里的统一 key：就是它的 webview label。
 fn pending_key(cell: &OverviewCell) -> String {
     overview_label(&cell.server_id, &cell.channel, &cell.session_id)
@@ -755,6 +878,16 @@ fn session_for_page_load(st: &mut AppState, label: &str) -> Option<String> {
             .iter()
             .find(|c| pending_key(c) == label)
             .map(|c| c.session_id.clone());
+    }
+    // 乱序 guard：手机上这个 label 恒为 "main"，连续点两台电脑的会话时后一个会
+    // 覆盖前一个的 pending。旧页面那一次加载回合迟到这里，不能把新点击的待办
+    // 偷走——只有待办写入时的 seq 仍等于当前 NavTarget.seq 才消费。
+    if let (Some(registered), Some(target)) = (st.pending_seq.get(label), &st.nav_target) {
+        if *registered != target.seq {
+            st.pending_sessions.remove(label);
+            st.pending_workspaces.remove(label);
+            return None;
+        }
     }
     take_pending(st, label)
 }
@@ -4904,11 +5037,53 @@ pub(crate) fn connect_to(
         let st = shared.lock().unwrap();
         matches!(&st.active, Some((aid, _)) if aid == id)
     };
-    // 先记 active 再导航：手机端中继的转发目标由它算出来，记晚了页面第一个请求
-    // 就会吃一个「还没目标」的 503——那是一次白屏，而且不会自动重试。
+    // 唯一权威：一次写 NavTarget + active 缓存 + 中继端口，拿到全局单调 seq。
+    // 以前这里只写 st.active，端口与待办 seq 各自在别处补，导航又紧随其后——
+    // 跨线程推给 Kotlin 的中继目标常常晚于首个页面请求，表现为白屏 / 吃 503。
+    // session / workspace 从待办里取：connect_to 是共用的，打开会话这条路上
+    // open_session_inner 已经把它们按 pending_key 记好，这里读出来带进权威。
+    let (nav_session, nav_workspace) = {
+        let st = shared.lock().unwrap_or_else(|e| e.into_inner());
+        let sess = st.pending_sessions.values().next().cloned().unwrap_or_default();
+        let ws = st.pending_workspaces.values().next().cloned().unwrap_or_default();
+        (
+            sess.strip_prefix(PENDING_NEW_SESSION_PREFIX).unwrap_or(&sess).to_string(),
+            ws,
+        )
+    };
+    let nav_port = relay_port_for(id);
+    let nav_seq = set_nav_target(
+        &shared,
+        id.to_string(),
+        nav_session,
+        nav_workspace,
+        chosen.clone(),
+        nav_port,
+        url.clone(),
+    );
+    // 一次原子下发：把完整权威（含 seq）推给 Kotlin，它同步设中继目标后回执，
+    // 导航才真正开始。这样页面首请求拿到的目标一定是这一次的，不是上一台的。
     {
-        let mut st = shared.lock().unwrap();
-        st.active = Some((id.to_string(), chosen.clone()));
+        let mut st = shared.lock().unwrap_or_else(|e| e.into_inner());
+        // 本回合记下的待办都绑到这次的 seq，旧回合的加载回合据此被 session_for_page_load 挡掉。
+        for label in st.pending_sessions.keys().cloned().collect::<Vec<_>>() {
+            st.pending_seq.insert(label, nav_seq);
+        }
+        if let Some(t) = &st.nav_target {
+            // 权威 + 由它派生的中继目标同帧下发：Kotlin 收到后不需要再自己拼目标，
+            // 只按 lineRelay 落地即可（和验证钩子 navState 读的是同一份派生）。
+            let relay = crate::native_bridge::relay_target(&st.servers, &st.status, st.active.as_ref());
+            crate::native_bridge::push_event("nav", &serde_json::json!({
+                "seq": t.seq,
+                "serverId": t.server_id,
+                "sessionId": t.session_id,
+                "workspace": t.workspace,
+                "channel": t.channel,
+                "relayPort": t.relay_port,
+                "url": t.url,
+                "lineRelay": relay,
+            }));
+        }
     }
     report_open_progress(app, "switch", format!("切到「{}」，正在换转发目标", server.name));
     emit_status_if_changed(app, &shared);
@@ -10856,5 +11031,118 @@ mod tests {
 
     fn sample_at(at: u64, ms: Option<u64>) -> BeatSample {
         BeatSample { at, ms, ch: "lan".into(), level: BEAT_FAST }
+    }
+
+    // ---------- NavTarget SSOT：一次写入，派生对齐，序号单调 ----------
+
+    fn nav_shared() -> Shared {
+        let shared = Shared::default();
+        {
+            let mut st = shared.lock().unwrap();
+            for id in ["s-a", "s-b"] {
+                st.servers.push(Server {
+                    id: id.into(),
+                    name: id.into(),
+                    lan_url: format!("http://192.168.1.10:3081"),
+                    wan_url: format!("https://{id}.dsh-pocket.test:8443"),
+                    lan_pin: "12345678".into(),
+                    ..Default::default()
+                });
+            }
+        }
+        shared
+    }
+
+    #[test]
+    fn nav_target_is_the_single_writer_of_active_and_seq() {
+        let shared = nav_shared();
+        let s1 = set_nav_target(
+            &shared, "s-a".into(), "sess-1".into(), "ws-1".into(),
+            "lan".into(), 47821, "http://127.0.0.1:47821/?token=x".into(),
+        );
+        let s2 = set_nav_target(
+            &shared, "s-b".into(), "sess-2".into(), "".into(),
+            "relay".into(), 47822, "http://127.0.0.2:47822/?token=y".into(),
+        );
+        assert_eq!(s1, 1, "第一次导航序号从 1 起");
+        assert_eq!(s2, 2, "序号单调递增，且跨机器不重置");
+        let st = shared.lock().unwrap();
+        let t = st.nav_target.as_ref().unwrap();
+        assert_eq!(t.seq, s2, "权威存的是最新一次导航");
+        assert_eq!(t.server_id, "s-b");
+        assert_eq!(t.session_id, "sess-2");
+        assert_eq!(t.relay_port, 47822);
+        // active 是派生只读缓存：写权只在 set_nav_target，值必须和权威对齐。
+        assert_eq!(st.active, Some(("s-b".into(), "relay".into())));
+    }
+
+    #[test]
+    fn nav_state_payload_reports_consistent_when_derived_matches_authority() {
+        let shared = nav_shared();
+        set_nav_target(
+            &shared, "s-a".into(), "sess-1".into(), "".into(),
+            "lan".into(), 47821, "http://127.0.0.1:47821/".into(),
+        );
+        let v = nav_state_payload(&shared);
+        assert_eq!(v["consistent"], true, "派生与权威对齐时应报一致");
+        assert_eq!(v["seq"], 1);
+        assert_eq!(v["authority"]["serverId"], "s-a");
+        assert_eq!(v["active"][0], "s-a");
+        assert_eq!(v["relayPort"], 47821);
+    }
+
+    #[test]
+    fn nav_state_payload_detects_drift_between_authority_and_active() {
+        let shared = nav_shared();
+        set_nav_target(
+            &shared, "s-a".into(), "sess-1".into(), "".into(),
+            "lan".into(), 47821, "http://127.0.0.1:47821/".into(),
+        );
+        // 人为制造派生漂移：模拟「有人绕过唯一写入口改了 active」。
+        {
+            let mut st = shared.lock().unwrap();
+            st.active = Some(("s-b".into(), "lan".into()));
+        }
+        let v = nav_state_payload(&shared);
+        assert_eq!(v["consistent"], false, "权威与 active 不一致必须被验证钩子抓到");
+    }
+
+    #[test]
+    fn nav_ack_ignores_stale_seq() {
+        let shared = nav_shared();
+        set_nav_target(&shared, "s-a".into(), "s1".into(), "".into(), "lan".into(), 0, "".into());
+        set_nav_target(&shared, "s-a".into(), "s2".into(), "".into(), "lan".into(), 0, "".into());
+        note_nav_ack(&shared, 2);
+        note_nav_ack(&shared, 1); // 迟到的一版回执
+        let st = shared.lock().unwrap();
+        assert_eq!(st.nav_acked_seq, 2, "旧回执不能把确认序号倒退");
+    }
+
+    #[test]
+    fn stale_pending_is_dropped_instead_of_hijacking_new_navigation() {
+        let mut st = AppState::default();
+        // 手机 pending label 恒为 "main"：两次点击共用同一个 key。
+        st.pending_sessions.insert("main".into(), "sess-old".into());
+        st.pending_seq.insert("main".into(), 1);
+        // 权威已经是第二次导航（seq=2），旧页面这次加载才姗姗来迟。
+        st.nav_target = Some(NavTarget {
+            seq: 2, server_id: "s-b".into(), session_id: "sess-new".into(),
+            workspace: String::new(), channel: "lan".into(), relay_port: 0, url: String::new(),
+        });
+        assert_eq!(session_for_page_load(&mut st, "main"), None, "旧 seq 的待办不能被消费");
+        assert!(st.pending_sessions.is_empty(), "陈旧待办要被清掉，避免下次误命中");
+    }
+
+    #[test]
+    fn fresh_pending_is_consumed_normally() {
+        let mut st = AppState::default();
+        st.pending_sessions.insert("main".into(), "sess-1".into());
+        st.pending_seq.insert("main".into(), 1);
+        st.nav_target = Some(NavTarget {
+            seq: 1, server_id: "s-a".into(), session_id: "sess-1".into(),
+            workspace: String::new(), channel: "lan".into(), relay_port: 0, url: String::new(),
+        });
+        assert_eq!(session_for_page_load(&mut st, "main").as_deref(), Some("sess-1"));
+        assert!(st.pending_sessions.is_empty(), "正常待办取走即删");
     }
 }

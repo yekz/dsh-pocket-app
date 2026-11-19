@@ -120,6 +120,11 @@ pub enum Method {
     /// 参数 `{"serverId":"...","sessionId":"...","workspaceId":"..."}`。
     /// 回 `{"url":"...","js":"..."}`，让 Kotlin loadUrl（首次）与 evaluateJavascript。
     ResidentTarget,
+    /// 可编程验证钩子：回 NavTarget 权威与所有派生状态的结构化快照。
+    /// adb 广播 com.yekz.dshpocket.NAVSTATE 触发同步读取并落盘，不靠截图。
+    NavState,
+    /// Kotlin 收到 nav 事件、把中继目标落地后回执。参数 `{"seq":N}`。
+    NavAck,
 }
 
 pub fn route(method: &str) -> Option<Method> {
@@ -145,6 +150,8 @@ pub fn route(method: &str) -> Option<Method> {
         "shell.relaySlots" => Some(Method::RelaySlots),
         "shell.residentTarget" => Some(Method::ResidentTarget),
         "shell.logTz" => Some(Method::LogTz),
+        "shell.navState" => Some(Method::NavState),
+        "shell.navAck" => Some(Method::NavAck),
         "shell.log" => Some(Method::Log),
         "shell.logWrite" => Some(Method::LogWrite),
         _ => None,
@@ -492,6 +499,12 @@ fn dispatch_inner(method: &str, params: &str) -> String {
             crate::set_relay_slots(slots.clone());
             push_status(&ctx.shared);
             json!({ "slots": slots.iter().map(|(id, p)| json!({ "id": id, "port": p })).collect::<Vec<_>>() }).to_string()
+        }
+        Method::NavState => crate::nav_state_payload(&ctx.shared).to_string(),
+        Method::NavAck => {
+            let seq = field_u64(params, "seq");
+            crate::note_nav_ack(&ctx.shared, seq);
+            json!({ "seq": seq, "acked": true }).to_string()
         }
         Method::Log => json!({ "text": crate::native_log::dump() }).to_string(),
         Method::LogWrite => log_write(params),

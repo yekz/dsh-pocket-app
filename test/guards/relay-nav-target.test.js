@@ -11,8 +11,10 @@ test('导航请求现问一次转发目标，不吃异步推送的旧值', () =>
   assert.match(relay, /val t = if \(nav\) refreshTarget\(\) else currentTarget\(\)/,
     '导航必须同步刷新目标');
   const fn = relay.slice(relay.indexOf('private fun refreshTarget()'));
-  assert.match(fn.slice(0, 400), /callSync\("shell\.status"\)/, '同步问壳要当前目标');
-  assert.match(fn.slice(0, 400), /setTarget\(relay\.toString\(\)\)/, '取到就换目标');
+  // SSOT 收敛后统一从权威 shell.navState 取（派生 lineRelay），不再是线路状态 shell.status；
+  // 两者都是「同步问壳要当前目标」，意图不变，只是来源换到唯一权威。
+  assert.match(fn.slice(0, 500), /callSync\("shell\.navState"\)/, '同步问壳要权威目标');
+  assert.match(fn.slice(0, 500), /setTarget\(relay\.toString\(\)\)/, '取到就换目标');
 });
 
 test('换电脑后旧页面的连接要跟着断', () => {

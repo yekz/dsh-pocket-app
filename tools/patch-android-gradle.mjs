@@ -298,7 +298,33 @@ class MainActivity : TauriActivity() {
   /** 页面报上来的「这一指落在横向可滚元素里」：那种横向不该被画布手势吃掉。 */
   @Volatile private var swipeLocked = false
 
+  /**
+   * 可编程验证钩子：adb 发一条广播，同步读 Rust 的 NavTarget 权威快照并落盘。
+   *
+   * 真机上「切电脑点 A 打开 B」这类竞态用截图抓不到（uiautomator 又因界面动画拿不到节点）。
+   * 这条通道把结构化 JSON 写到应用私有目录，adb root 直接 cat 就能核对「权威/派生/回执」
+   * 是否一致，切 A→B→A 全靠它验收，不靠肉眼看截图。
+   *   adb shell am broadcast -a com.yekz.dshpocket.NAVSTATE
+   *   adb shell cat /data/data/com.yekz.dshpocket/files/navstate.json
+   */
+  private val navStateReceiver = object : android.content.BroadcastReceiver() {
+    override fun onReceive(context: android.content.Context, intent: Intent) {
+      val out = NativeShellBridge.callSync("shell.navState", "{}")
+      try {
+        java.io.File(filesDir, "navstate.json").writeText(out)
+      } catch (e: Throwable) {
+        android.util.Log.w("DshPocket", "navstate dump failed: " + e.message)
+      }
+    }
+  }
+
   override fun onCreate(savedInstanceState: Bundle?) {
+    // NavTarget 可编程验证钩子：读权威快照落盘，真机靠它验收切电脑时序，不看截图。
+    try {
+      registerReceiver(navStateReceiver, android.content.IntentFilter(ACTION_NAVSTATE))
+    } catch (e: Throwable) {
+      android.util.Log.w("DshPocket", "navstate receiver failed: " + e.message)
+    }
     // 不再 enableEdgeToEdge()：那一版是为原生顶栏铺到状态栏下面准备的。现在顶栏由
     // 本地页画，页面的 env(safe-area-inset-top) 在 WebView 里拿到的是 0，
     // 再叠一层 edge-to-edge 就变成状态栏压在「DSH Pocket」上（模拟器实测）。
@@ -1226,6 +1252,8 @@ class MainActivity : TauriActivity() {
   /** 原生顶栏 / 抽屉 / 设置页是否接管页面（0.3.81 那套是网页自己画的，先交回网页）。 */
   const val NATIVE_CHROME_ENABLED = true
     const val EDGE_BAND_DP = 200.0
+    /** adb 可编程验证：发这条广播读 NavTarget 权威快照，见 navStateReceiver。 */
+    const val ACTION_NAVSTATE = "com.yekz.dshpocket.NAVSTATE"
     // 横拖超过这个距离就算「要开抽屉」。原来 24dp，划短了不动；14dp 大约是指腹抖一下的幅度。
     const val EDGE_OPEN_DP = 14.0
     const val LOCAL_NETWORK_REQUEST = 4801
