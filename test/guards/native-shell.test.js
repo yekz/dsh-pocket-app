@@ -382,8 +382,14 @@ test('原生产物下载路径与 Rust/JS 同源，且走已路由的 openExtern
     '产物行点击要交系统打开：复用已路由的 shell.openExternal',
   );
   // 绝对回环 URL：ACTION_VIEW 没有 WebView cookie，token 由 LineRelay 自动补。
+  // 多机时必须按机器取槽位（A=127.0.0.1 / B=127.0.0.2），不能用全局 relayPort，
+  // 否则机器 B 的产物链接打进 A 槽 → 下错文件或 401。
   assert.ok(
-    /127\.0\.0\.1:\$relayPort/.test(shell) || /artifactBaseUrl/.test(src),
-    '下载链接要用本机回环绝对地址，token 交给 LineRelay 注入',
+    /LineRelay\.forMachine\(currentServerId\)/.test(shell),
+    '下载链接要按当前机器取对应中继槽位，不能只用全局 relayPort',
+  );
+  assert.ok(
+    /http:\/\/\$\{instance\.ip\}:\$port/.test(shell),
+    '回环 URL 要用该机器槽位的 ip:port',
   );
 });

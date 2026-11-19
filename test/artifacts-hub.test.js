@@ -87,6 +87,31 @@ test('snapshot：loadEvents 抛错时降级为空列表并告警', async () => {
   hub.stop();
 });
 
+test('心跳：写失败的连接被清理（ping 发送分支）', async () => {
+  const originalSetInterval = globalThis.setInterval;
+  const captured = [];
+  globalThis.setInterval = (fn, ms) => { captured.push({ fn, ms }); return { unref() {} }; };
+  try {
+    const hub = makeHub();
+    const res = fakeRes();
+    // 首帧与 retry 正常写；只有心跳 ping 抛错，模拟连接已断。
+    const origWrite = res.write;
+    res.write = (chunk) => {
+      if (String(chunk).includes(': ping')) throw new Error('closed');
+      return origWrite(chunk);
+    };
+    await hub.handleRequest(fakeReq('/__dsh-pocket/artifacts/stream?session=hb'), res);
+    assert.equal(hub.subscriberCount, 1);
+    const hb = captured.find((c) => c.ms === 20000);
+    assert.ok(hb, '应创建 20s 心跳定时器');
+    hb.fn();
+    assert.equal(hub.subscriberCount, 0, 'ping 写失败的连接要从订阅者移除');
+    hub.stop();
+  } finally {
+    globalThis.setInterval = originalSetInterval;
+  }
+});
+
 test('handleRequest：快照端点出 JSON，未知路径出 404', async () => {
   const hub = makeHub({
     loadEvents: async () => [deliverableRec(1, 1, [{ path: '/w/a.txt' }])],
@@ -196,6 +221,35 @@ test('handleStream：snapshot 构建抛错时仍推空首帧', async () => {
   hub.stop();
 });
 
+test('snapshot：超过缓存上限时淘汰旧会话（LRU 分支）', async () => {
+  // cache 上限 200；连建 205 个会话触发淘汰分支，保证长驻插件的缓存不无限长。
+  const hub = makeHub({
+    loadEvents: async (sid) => [deliverableRec(1, 1, [{ path: `/w/${sid}.txt` }])],
+  });
+  for (let i = 0; i < 205; i += 1) await hub.snapshot(`sess-${i}`);
+  // 再取第一个：已被淘汰则重新构建，仍正常返回（不会因淘汰而损坏取数）。
+  const again = await hub.snapshot('sess-0');
+  assert.equal(again.artifacts[0].path, '/w/sess-0.txt');
+  hub.stop();
+});
+
+test('下载 handler：authCheck 拒绝回 401，不读文件字节', async () => {
+  const dir = mkdtempSync(path.join(tmpdir(), 'hubtest-'));
+  const file = path.join(dir, 'secret.txt');
+  writeFileSync(file, 'top-secret');
+  let audited = null;
+  const handler = createFileDownloadHandler({
+    isAllowed: () => true,
+    checkAuth: () => false,
+    log: { info(s) { audited = s; } },
+  });
+  const res = fakeRes();
+  await handler(fakeReq(`/__dsh-pocket/file?path=${encodeURIComponent(file)}`), res);
+  assert.equal(res.code, 401);
+  assert.ok(!res.written.includes('top-secret'), '401 不得回任何文件字节');
+  assert.ok(audited && audited.includes('unauthorized'), '401 要审计');
+});
+
 test('下载 handler：畸形 URL 返回 400，不读任何字节', async () => {
   const handler = createFileDownloadHandler({ isAllowed: () => true });
   const res = fakeRes();
@@ -220,6 +274,43 @@ test('下载 handler：文件名取 basename，空名回退到路径名', async 
   await handler(fakeReq(`/__dsh-pocket/file?path=${encodeURIComponent(file)}&name=`), emptyName);
   assert.equal(emptyName.code, 200);
   assert.match(emptyName.headers['content-disposition'], /real\.txt/);
+});
+
+test('下载 handler：name 含 CRLF/控制字符时净化，不抛 ERR_INVALID_CHAR', async () => {
+  const dir = mkdtempSync(path.join(tmpdir(), 'hubtest-'));
+  const file = path.join(dir, 'real.txt');
+  writeFileSync(file, 'data');
+  const handler = createFileDownloadHandler({ isAllowed: () => true });
+
+  // CRLF 注入：历史上 name 直接进 filename="..." 会让 writeHead 抛 ERR_INVALID_CHAR
+  // （async handler → rejected promise → 代理可能崩）。净化后必须仍能 200。
+  const injected = fakeRes();
+  const evilName = 'a.txt\r\nX-Injected: yes';
+  await handler(fakeReq(`/__dsh-pocket/file?path=${encodeURIComponent(file)}&name=${encodeURIComponent(evilName)}`), injected);
+  assert.equal(injected.code, 200);
+  const cd = injected.headers['content-disposition'];
+  assert.ok(!cd.includes('\r') && !cd.includes('\n'), '响应头不得含 CRLF');
+  // ASCII 回退里控制字符被换成下划线，filename* 里编码后的值也不含裸 CR/LF。
+  // 关键安全属性是「注入不出新的头行」；注入文本本身当文件名保留下来无害。
+  assert.match(cd, /filename="[^"\r\n]*"/);
+  assert.ok(!/filename="[^"]*[_\s]X-Injected\r/.test(cd), '不能形成新的响应头行');
+  assert.ok(!/%0[Dd]%0[Aa]/.test(cd), 'filename* 不能残留编码后的 CRLF');
+});
+
+test('下载 handler：读文件失败回 400 并审计（注入失败分支）', async () => {
+  const dir = mkdtempSync(path.join(tmpdir(), 'hubtest-'));
+  const file = path.join(dir, 'gone.txt');
+  writeFileSync(file, 'x');
+  let audited = '';
+  const handler = createFileDownloadHandler({
+    isAllowed: () => true,
+    readFile: async () => { throw new Error('EIO'); },
+    log: { info(s) { audited = s; } },
+  });
+  const res = fakeRes();
+  await handler(fakeReq(`/__dsh-pocket/file?path=${encodeURIComponent(file)}`), res);
+  assert.equal(res.code, 400);
+  assert.ok(audited.includes('read-failed'), '读失败要审计');
 });
 
 test('下载 handler：isAllowed 缺失或非函数一律 403', async () => {

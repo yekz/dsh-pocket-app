@@ -2344,8 +2344,13 @@ class NativeShell(
       NativeShellSink.KIND_ARTIFACTS -> {
         // 产物快照从 Rust 推来。下载链接要能在系统浏览器里打开（ACTION_VIEW 没有
         // WebView cookie），所以用本机回环绝对地址；token 交给 LineRelay 自动补。
+        // 必须按当前机器取中继槽位：常驻多机时 A/B 各绑一个回环口（127.0.0.1 /
+        // 127.0.0.2），每台页面的 token 与目标都不同；用全局 relayPort 会把机器 B
+        // 的产物链接发进 A 槽，下错文件或 401。forMachine 空串回退默认 A（单机路径）。
         val servers = ArtifactParser.parseArtifacts(payloadJson)
-        val base = if (relayPort > 0) "http://127.0.0.1:$relayPort" else ""
+        val instance = LineRelay.forMachine(currentServerId)
+        val port = instance.port()
+        val base = if (port > 0) "http://${instance.ip}:$port" else ""
         rightDrawer?.renderArtifacts(servers, base)
       }
       NativeShellSink.KIND_UPDATE -> settings?.render()
