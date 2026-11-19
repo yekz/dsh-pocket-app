@@ -283,12 +283,12 @@ test('点版本号：清单跟随重定向取回，取晚了也能就地出结�
 test('右侧抽屉产物区：排在积分之上、可读 __pocketArtifacts、文件名可点击下载', () => {
   const js = cssBlock('REMOTE_FACADE_JS');
   const css = cssBlock('REMOTE_FACADE_CSS');
-  // 产物区 DOM 必须在积分面板之前 append（用户要求「显示到积分面板上面」）。
-  // 比的是 DOM 插入顺序，不是节点创建顺序：积分卡在 buildCredits 里 append。
+  // 产物区 DOM 必须在积分面板之前（用户要求「显示到积分面板上面」）。
+  // B 版两块同级：resetBody 先挂 aBox 再挂 rCredits，积分内容进 rCreditsBody。
   const aAppend = js.indexOf('rBody.appendChild(aBox)');
-  const creditsAppend = js.indexOf('rBody.appendChild(sum)');
-  assert.ok(aAppend > 0 && creditsAppend > 0, '产物区与积分卡都要追加到抽屉正文');
-  assert.ok(aAppend < creditsAppend, '产物区 DOM 必须排在积分卡之前');
+  const creditsAppend = js.indexOf('rBody.appendChild(rCredits)');
+  assert.ok(aAppend > 0 && creditsAppend > 0, '产物章节与积分章节都要追加到抽屉正文');
+  assert.ok(aAppend < creditsAppend, '产物章节 DOM 必须排在积分章节之前');
   assert.match(css, /#__pocket_artifacts\s*\{/, '产物区要有自己的样式（不复用积分面板）');
   // 数据来自壳 eval 的 window.__pocketArtifacts，不自己拉接口。
   assert.match(js, /window\.__pocketArtifacts/, '产物数据只读壳补推的那份');
@@ -304,6 +304,31 @@ test('右侧抽屉产物区：排在积分之上、可读 __pocketArtifacts、�
   assert.match(js, /暂无产物/, '空态文案要有');
   // 文案与链接都走 textContent / setAttribute，不拼 HTML（文件名来自 DSH 宿主）。
   assert.match(js, /textContent/, '产物文字走 textContent，不能按 HTML 拼');
+});
+
+test('右抽屉 B 版双章节：产物与积分同级、各自标题行带时间/计数，无顶栏无关闭按钮', () => {
+  const js = cssBlock('REMOTE_FACADE_JS');
+  const css = cssBlock('REMOTE_FACADE_CSS');
+  // 用户要求「积分是积分，产物是产物，上下两块同级标题」，并去掉整个顶栏与 ×。
+  // 旧顶栏节点与关闭按钮必须消失；关闭只靠遮罩 / 宿主 toggle / 拖拽。
+  assert.doesNotMatch(js, /var rHead = text\('div', 'pr-head'\)/, '旧的「积分」顶栏节点要删掉');
+  assert.doesNotMatch(js, /var rCloseBtn = text\('button', 'pr-x'/, '旧的 × 关闭按钮要删掉');
+  assert.doesNotMatch(css, /\.pr-head\s*\{/, '顶栏样式要删掉');
+  assert.doesNotMatch(css, /\.pr-x\s*\{/, '关闭按钮样式要删掉');
+  // B 版：每章一道陶土短线 + 标题行（标题 / 时间 / 计数）。
+  assert.match(css, /\.pr-dash\s*\{[^}]*background:\s*var\(--bar-clay\)/, '每章要有陶土短线作签名');
+  assert.match(css, /\.pr-srow\s*\{[^}]*display:\s*flex/, '标题行要是 flex');
+  assert.match(css, /\.pr-time\s*\{[^}]*font-variant-numeric:\s*tabular-nums/, '时间要用等宽字形');
+  assert.match(css, /\.pr-sec\s*\+\s*\.pr-sec\s*\{[^}]*border-top:\s*1px solid var\(--bar-line\)/, '两块之间要有淡线分隔');
+  // 两块都挂上标题行：产物「会话产物」+ 积分「积分」，各带时间。
+  // 两块共用 pr-dash / pr-srow / pr-time / pr-cnt 一套结构类，只是容器不同。
+  assert.match(js, /aDash/, '产物区要有陶土短线节点');
+  assert.match(js, /aTime\.textContent = \(data && data\.at\) \? clockTime\(data\.at\)/, '产物标题行显示产物自己的更新时间');
+  assert.match(js, /rCreditsTime/, '积分标题行要显示积分自己的更新时间');
+  assert.match(js, /aCount\.textContent/, '产物标题行显示产物项数');
+  assert.match(js, /rCreditsCount\.textContent/, '积分标题行显示渠道数');
+  assert.match(js, /'会话产物'/, '产物模块标题保留');
+  assert.match(js, /'积分'/, '积分模块标题保留');
 });
 
 test('底栏任务计数可点：点一下展开/收起页面里的任务清单', () => {

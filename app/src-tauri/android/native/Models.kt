@@ -446,12 +446,13 @@ data class Artifact(
   val turn: Long = 0L,
 )
 
-/** 一台机器的产物行：机器 id/name + 产物列表 + 可选错误。 */
+/** 一台机器的产物行：机器 id/name + 产物列表 + 可选错误 + 快照时间（标题行右侧显示）。 */
 data class ArtifactServer(
   val id: String = "",
   val name: String = "",
   val artifacts: List<Artifact> = emptyList(),
   val error: String = "",
+  val at: Long = 0L,
 )
 
 /**
@@ -463,6 +464,8 @@ object ArtifactParser {
   fun parseArtifacts(raw: String): List<ArtifactServer> {
     val root = Json.parseObject(raw) ?: return emptyList()
     val arr = Json.arr(root, "servers") ?: return emptyList()
+    // 更新时间在快照顶层（{at,servers}），标题行右侧每台都显示同一时刻。
+    val at = root.optLong("at", 0L)
     val out = ArrayList<ArtifactServer>(arr.length())
     for (i in 0 until arr.length()) {
       val o = arr.optJSONObject(i) ?: continue
@@ -491,6 +494,7 @@ object ArtifactParser {
           name = Json.str(o, "name"),
           artifacts = items,
           error = Json.str(o, "error"),
+          at = at,
         ),
       )
     }

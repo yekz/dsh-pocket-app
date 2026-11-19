@@ -111,11 +111,12 @@ test('窄屏导航：点按后的选中态观察改走 subscribeDom，不再自�
 
 test('原生右抽屉：产物区插在积分卡之前、纳入签名、文件名可点下载', () => {
   const view = read('app/src-tauri/android/native/RightDrawerView.kt');
-  // 用户要求「显示到积分面板上面」：产物区 addView 必须在 summary 之前。
-  const artifactsAt = view.indexOf('addView(artifactsSection');
-  const summaryAt = view.indexOf('body.addView(summary(totals))');
-  assert.ok(artifactsAt > 0 && summaryAt > 0, '产物区与积分卡都要追加到抽屉正文');
-  assert.ok(artifactsAt < summaryAt, '产物区必须排在积分卡之前');
+  // 用户要求「显示到积分面板上面」：产物章节 addView 必须在积分章节之前。
+  // B 版两块同级，积分由 creditsSection 统一构建（不再直接 body.addView(summary)）。
+  const artifactsAt = view.indexOf('body.addView(artifactsSection');
+  const creditsAt = view.indexOf('body.addView(creditsSection');
+  assert.ok(artifactsAt > 0 && creditsAt > 0, '产物章节与积分章节都要追加到抽屉正文');
+  assert.ok(artifactsAt < creditsAt, '产物章节必须排在积分章节之前');
   // 产物变化要触发重画：签名必须纳入产物内容，否则 2 秒一次的积分刷新会漏掉产物变更。
   const sig = view.slice(view.indexOf('val sig ='), view.indexOf('if (sig == signature) return'));
   assert.ok(/artifact/i.test(sig), '签名要纳入产物，否则产物变了不重画');
@@ -127,4 +128,22 @@ test('原生右抽屉：产物区插在积分卡之前、纳入签名、文件�
     '产物行点击要触发下载（shell.openExternal）',
   );
   assert.ok(/暂无产物/.test(view), '空态文案要有');
+});
+
+test('原生右抽屉 B 版双章节：去顶栏/关闭按钮，两块同级标题各带时间/计数', () => {
+  const view = read('app/src-tauri/android/native/RightDrawerView.kt');
+  // 旧顶栏（标题「积分」+ × + closeRightDrawer 点击）必须删除，关闭交给拖拽/返回键。
+  // 只认 init 里那段独立的顶栏（后面紧跟 title.text = "积分"），别误伤 groupHead 的局部变量。
+  assert.doesNotMatch(view, /val head = LinearLayout\(context\).*?title\.text = "积分"\s*head\.addView\(title\)/s, '旧的顶栏容器要删掉');
+  assert.doesNotMatch(view, /close\.text = "×"/, '旧的 × 关闭按钮要删掉');
+  assert.doesNotMatch(view, /head\.addView\(title\)/, '旧顶栏「积分」标题要删掉');
+  // B 版：陶土短线 + 标题行（标题 / 时间 / 计数）+ 模块间淡线。
+  assert.ok(/fun dash\(/.test(view), '要有陶土短线构造函数');
+  assert.ok(/p\.clay/.test(view.slice(view.indexOf('fun dash('), view.indexOf('fun dash(') + 400)), '陶土短线用 clay 色');
+  assert.ok(/fun sectionHead\(/.test(view), '要有章节标题行构造函数');
+  assert.ok(/fun divider\(/.test(view), '要有模块间淡线构造函数');
+  // 两块标题各自带时间：产物时间来自快照 at，积分时间来自积分 at。
+  assert.ok(/artifactAt/.test(view), '产物模块要带自己的更新时间');
+  assert.ok(/creditsAt/.test(view), '积分模块要带自己的更新时间');
+  assert.ok(/fun clock\(/.test(view), '要有时间戳格式化函数');
 });

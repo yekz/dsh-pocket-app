@@ -7302,20 +7302,21 @@ html.pd-rdraw,html.pd-rdraw body{overflow-x:hidden}
 /* 原生壳自己画右抽屉时，页面里这一份连同遮罩一起藏掉。不删节点：桌面端、
    以及还没装新壳的旧版本仍然靠它们，删了会在那些场合变成「点了没反应」。 */
 html.pd-ncred #__pocket_credits,html.pd-ncred #__pocket_cmask{display:none!important}
-/* 会话产物区：贴在右抽屉滚动区顶部、积分面板之前。独立一张卡，不复用积分的节点。 */
-#__pocket_artifacts{padding:2px 0 12px;border-bottom:1px solid var(--bar-line)}
-#__pocket_artifacts .pa-t{font:10.5px/1.3 var(--pd-sans);letter-spacing:.06em;color:var(--bar-dim);padding:2px 0 6px}
+/* B 版双章节：每章一道陶土短线 + 标题行（标题/时间/计数），两块同级，中间一条淡线。 */
+#__pocket_artifacts{padding:0}
+.pr-sec{padding:16px 0 10px}
+.pr-sec + .pr-sec{margin-top:10px;border-top:1px solid var(--bar-line)}
+.pr-dash{width:22px;height:2px;background:var(--bar-clay);margin-bottom:10px}
+.pr-srow{display:flex;align-items:baseline}
+.pr-stitle{font:600 15px/1.3 var(--pd-sans);color:var(--bar-ink)}
+.pr-time{font:10px/1 var(--pd-mono);color:var(--bar-dim);font-variant-numeric:tabular-nums;margin-left:8px}
+.pr-cnt{margin-left:auto;font:10px/1 var(--pd-mono);color:var(--bar-dim);font-variant-numeric:tabular-nums}
 #__pocket_artifacts .pa-row{display:flex;align-items:baseline;gap:6px;padding:6px 0;border-top:1px solid var(--bar-line)}
 /* 文件名是可点下载链接：点一下浏览器按 content-disposition 存到系统下载目录。 */
 #__pocket_artifacts .pa-name{flex:1 1 auto;min-width:0;overflow:hidden;text-overflow:ellipsis;white-space:nowrap;font:12.5px/1.3 var(--pd-sans);color:var(--bar-clay);text-decoration:none;-webkit-tap-highlight-color:transparent}
 #__pocket_artifacts .pa-name:active{text-decoration:underline}
 #__pocket_artifacts .pa-meta{flex:0 0 auto;font:9.5px/1.2 var(--pd-mono);color:var(--bar-dim)}
 #__pocket_artifacts .pa-empty{font:11.5px/1.4 var(--pd-sans);color:var(--bar-dim);padding:2px 0}
-.pr-head{flex:0 0 auto;display:flex;align-items:center;gap:8px;padding:12px 8px 8px 12px}
-.pr-head .t{flex:1 1 auto;min-width:0;overflow:hidden;text-overflow:ellipsis;white-space:nowrap;font:600 15.5px/1.2 var(--pd-serif)}
-.pr-head .at{flex:0 0 auto;font:10px/1 var(--pd-mono);color:var(--bar-dim);font-variant-numeric:tabular-nums}
-.pr-x{flex:0 0 auto;width:30px;height:30px;display:flex;align-items:center;justify-content:center;border:0;border-radius:9px;background:none;padding:0;color:var(--bar-dim);font:18px/1 var(--pd-sans);cursor:pointer;-webkit-appearance:none;appearance:none;-webkit-tap-highlight-color:transparent}
-.pr-x:active{background:var(--bar-wash);color:var(--bar-clay)}
 /* 面板自己的滚动区：滚动条永久不显示，只剩内容在滚 */
 .pr-body{flex:1 1 auto;min-height:0;overflow-y:auto;overscroll-behavior:contain;padding:2px 12px 12px;scrollbar-width:none;-ms-overflow-style:none}
 .pr-body::-webkit-scrollbar{width:0;height:0;display:none}
@@ -8182,33 +8183,53 @@ const REMOTE_FACADE_JS: &str = r#"
   var rDrawer = document.createElement('aside');
   rDrawer.id = '__pocket_credits';
   rDrawer.setAttribute('aria-hidden', 'true');
-  var rHead = text('div', 'pr-head');
-  var rHeadAt = text('span', 'at');
-  var rCloseBtn = text('button', 'pr-x', '×');
-  rCloseBtn.type = 'button';
-  rCloseBtn.dataset.pr = 'close';
-  rCloseBtn.setAttribute('aria-label', '关闭积分面板');
-  rHead.appendChild(text('span', 't', '积分'));
-  rHead.appendChild(rHeadAt);
-  rHead.appendChild(rCloseBtn);
+  // B 版双章节：不设顶栏、不设 × 关闭按钮。产物与积分同级标题，关闭靠遮罩/宿主/拖拽。
   var rBody = text('div', 'pr-body');
-  rDrawer.appendChild(rHead);
   rDrawer.appendChild(rBody);
   // 挂在 documentElement 上（与遮罩一致）：body 的顶层子节点会被左侧抽屉的
   // 推送位移整块右移，fixed 的右面板挂在那里也会跟着动。
   document.documentElement.appendChild(rMask);
   document.documentElement.appendChild(rDrawer);
 
-  // ---- 会话产物区：贴在积分面板上方，数据由壳 eval 进 window.__pocketArtifacts ----
+  // ---- 会话产物章节（B 版）：与积分同级，数据由壳 eval 进 window.__pocketArtifacts ----
   // 形状 { at, servers:[{ id, name, platform?, artifacts:[{path,name,source,description?,added?,deleted?}], error? }] }。
   // 当前这一台由 LINKS 里的 .cur 认；远程页自己 fetch 的是同一台机器的同源代理，
   // 所以下载链接拼相对路径即可（FILE_DOWNLOAD_PATH 由壳注入，不在 JS 里硬编码）。
   var aBox = document.createElement('div');
   aBox.id = '__pocket_artifacts';
-  var aTitle = text('div', 'pa-t', '会话产物');
-  aBox.appendChild(aTitle);
-  rBody.appendChild(aBox); // 插在积分卡之前：后续 buildCredits 的 sum/groups 都追加在它后面
+  aBox.className = 'pr-sec';
+  var aDash = text('div', 'pr-dash');
+  aBox.appendChild(aDash);
+  var aHead = text('div', 'pr-srow');
+  aHead.appendChild(text('span', 'pr-stitle', '会话产物'));
+  var aTime = text('span', 'pr-time');
+  aHead.appendChild(aTime);
+  var aCount = text('span', 'pr-cnt');
+  aHead.appendChild(aCount);
+  aBox.appendChild(aHead);
+  rBody.appendChild(aBox); // 积分章节在其后，两块同级
   var aSig = '';
+
+  // 积分章节（B 版）：与产物同级。陶土短线 + 标题行（积分 / 时间 / 渠道数）+ 内容体。
+  var rCredits = text('div', 'pr-sec');
+  rCredits.appendChild(text('div', 'pr-dash'));
+  var rCreditsHead = text('div', 'pr-srow');
+  rCreditsHead.appendChild(text('span', 'pr-stitle', '积分'));
+  var rCreditsTime = text('span', 'pr-time');
+  rCreditsHead.appendChild(rCreditsTime);
+  var rCreditsCount = text('span', 'pr-cnt');
+  rCreditsHead.appendChild(rCreditsCount);
+  rCredits.appendChild(rCreditsHead);
+  var rCreditsBody = text('div', 'pr-cbody');
+  rCredits.appendChild(rCreditsBody);
+  rBody.appendChild(rCredits);
+
+  /** 重建正文时先把两块同级章节挂回去：清 rBody 会把它们一起清掉。 */
+  function resetBody() {
+    rBody.textContent = '';
+    rBody.appendChild(aBox);
+    rBody.appendChild(rCredits);
+  }
 
   /** 找到「当前这台机器」的产物行：按 LINKS 里标 .cur 的 id 取。 */
   function currentArtifacts(data) {
@@ -8232,11 +8253,15 @@ const REMOTE_FACADE_JS: &str = r#"
       sig += '|' + (artifacts[i].path || '') + ':' + (artifacts[i].name || '') + ':' + (artifacts[i].source || '');
     }
     sig += '#' + (cur && cur.error ? cur.error : '') + '#' + artifacts.length;
+    // 时间先刷：产物内容没变但快照 at 更新时，标题行的时间也该跟着走，不能冻住。
+    aTime.textContent = (data && data.at) ? clockTime(data.at) : '';
     if (sig === aSig) return;
     aSig = sig;
-    // 清掉旧行，保留标题节点。
+    // 清掉旧行，保留短线 + 标题行节点。
     aBox.textContent = '';
-    aBox.appendChild(aTitle);
+    aBox.appendChild(aDash);
+    aBox.appendChild(aHead);
+    aCount.textContent = (cur && cur.error) ? '' : artifacts.length + ' 项';
     if (cur && cur.error) {
       var err = text('div', 'pa-empty', cur.error);
       aBox.appendChild(err);
@@ -8300,6 +8325,8 @@ const REMOTE_FACADE_JS: &str = r#"
     var totals = data.totals || {};
     var groups = data.groups || [];
     rRows = { sum: [], groups: [] };
+    rCreditsCount.textContent = groups.length + ' 渠道';
+    rCreditsTime.textContent = data.at ? clockTime(data.at) : '';
 
     var sum = text('div', 'pr-sum');
     [['总积分', '总积分'], ['临期', '临期'], ['限流', '限流']].forEach(function (pair) {
@@ -8311,7 +8338,7 @@ const REMOTE_FACADE_JS: &str = r#"
       sum.appendChild(cell);
       rRows.sum.push(v);
     });
-    rBody.appendChild(sum);
+    rCreditsBody.appendChild(sum);
 
     for (var gi = 0; gi < groups.length; gi++) {
       var g = groups[gi] || {};
@@ -8341,10 +8368,10 @@ const REMOTE_FACADE_JS: &str = r#"
         box.appendChild(row);
         rows.push({ el: row, n: rn, lim: rlim, ex: rex, v: rv });
       }
-      rBody.appendChild(box);
+      rCreditsBody.appendChild(box);
       rRows.groups.push({ name: ghName, sum: ghSum, rows: rows });
     }
-    if (!groups.length) rBody.appendChild(text('div', 'pr-note', '插件正在读取积分，稍等会自动刷新。'));
+    if (!groups.length) rCreditsBody.appendChild(text('div', 'pr-note', '插件正在读取积分，稍等会自动刷新。'));
   }
 
   /** 骨架在、渠道数没变时只改文字。返回 false 表示得重建骨架。 */
@@ -8416,14 +8443,13 @@ const REMOTE_FACADE_JS: &str = r#"
     if (!data || !data.totals) {
       if (rSig === '') return;              // 空态也幂等：反复写会白白打断布局
       rSig = '';
-      setText(rHeadAt, '');
-      rBody.textContent = '';
-      rRows = { sum: [], groups: [] };
+      rCreditsTime.textContent = '';
+      resetBody();
       var empty = text('div', 'pr-empty');
       empty.appendChild(document.createTextNode('还没有读到积分数据。'));
       empty.appendChild(document.createElement('br'));
       empty.appendChild(document.createTextNode('这台机器没装 dsh-connect-credits，或者插件还没加载完。'));
-      rBody.appendChild(empty);
+      rCreditsBody.appendChild(empty);
       return;
     }
     // 滚动期间这一拍直接跳过：2 秒一次的重排叠在惯性滚动上，手感就是「卡」。
@@ -8433,12 +8459,15 @@ const REMOTE_FACADE_JS: &str = r#"
     if (sig === rSig) return;
     var rebuilt = !rRows.sum.length;
     if (!rebuilt) {
-      if (patchCredits(data)) { rSig = sig; setText(rHeadAt, clockTime(at)); return; }
-      rBody.textContent = '';
+      if (patchCredits(data)) {
+        rSig = sig;
+        rCreditsTime.textContent = at ? clockTime(at) : '';
+        return;
+      }
+      resetBody();
       rRows = { sum: [], groups: [] };
     }
     rSig = sig;
-    setText(rHeadAt, clockTime(at));
     buildCredits(data);
     patchCredits(data);
   }
@@ -8552,11 +8581,6 @@ const REMOTE_FACADE_JS: &str = r#"
   }
 
   rMask.addEventListener('click', closeRight);
-  rCloseBtn.addEventListener('click', function (ev) {
-    ev.preventDefault();
-    ev.stopPropagation();
-    closeRight();
-  });
   // 面板里点任何地方都不该穿到下面那层页面。
   rDrawer.addEventListener('click', function (ev) { ev.stopPropagation(); });
 
@@ -10683,8 +10707,12 @@ mod tests {
             "插件没装 / 没加载完要给可见说明，不能留一块空白"
         );
         assert!(
-            REMOTE_FACADE_JS.contains("data.pr === 'close'") || REMOTE_FACADE_JS.contains("dataset.pr"),
-            "面板要有一颗自己的关闭键"
+            !REMOTE_FACADE_JS.contains("rCloseBtn"),
+            "B 版双章节不设 × 关闭按钮：关闭交给遮罩 / 宿主 toggle / 拖拽"
+        );
+        assert!(
+            REMOTE_FACADE_JS.contains("pr-stitle") && REMOTE_FACADE_JS.contains("pr-dash"),
+            "产物与积分是两块同级章节：各带陶土短线 + 标题行"
         );
     }
 

@@ -41,7 +41,9 @@ class RightDrawerView(context: Context, private val shell: NativeShell) : FrameL
   }
 
   private val p = Theme.palette(context)
-  private val atText = Theme.text(context, 11f, p.faint, Theme.Face.MONO)
+  /** 两块标题行各自的时间：产物来自产物快照，积分来自积分快照。两条数据路各带各的。 */
+  private var artifactAt = 0L
+  private var creditsAt = 0L
   private val body = LinearLayout(context).apply { orientation = LinearLayout.VERTICAL }
   private val scroll = ScrollView(context).apply {
     isVerticalScrollBarEnabled = false
@@ -73,30 +75,9 @@ class RightDrawerView(context: Context, private val shell: NativeShell) : FrameL
     }
     addView(column, LayoutParams(LayoutParams.MATCH_PARENT, LayoutParams.MATCH_PARENT))
 
-    val head = LinearLayout(context).apply {
-      orientation = LinearLayout.HORIZONTAL
-      gravity = Gravity.CENTER_VERTICAL
-      setPadding(Theme.dp(context, 12f), Theme.dp(context, 12f), Theme.dp(context, 8f), Theme.dp(context, 8f))
-    }
-    val title = Theme.text(context, 15f, p.ink, Theme.Face.SERIF)
-    title.text = "积分"
-    head.addView(title)
-    head.addView(
-      atText,
-      LinearLayout.LayoutParams(0, LayoutParams.WRAP_CONTENT, 1f).apply {
-        leftMargin = Theme.dp(context, 8f)
-      },
-    )
-    val close = Theme.text(context, 20f, p.muted, Theme.Face.SANS)
-    close.text = "×"
-    close.gravity = Gravity.CENTER
-    close.setPadding(Theme.dp(context, 8f), 0, Theme.dp(context, 6f), 0)
-    Theme.tag(close, "关闭积分面板")
-    close.setOnClickListener { shell.closeRightDrawer() }
-    head.addView(close)
-    column.addView(head, LinearLayout.LayoutParams(LayoutParams.MATCH_PARENT, LayoutParams.WRAP_CONTENT))
-
-    column.addView(scroll, LinearLayout.LayoutParams(LayoutParams.MATCH_PARENT, 0, 1f))
+    // 右抽屉不设顶栏与关闭按钮：两块（产物、积分）是同级章节，标题直接起排。
+    // 关闭交给右缘拖拽手势 / Android 返回键（见 NativeShell.settleRight / onBackPressed）。
+    column.addView(scroll, LinearLayout.LayoutParams(LayoutParams.MATCH_PARENT, LayoutParams.MATCH_PARENT))
 
     // 先铺一帧空态。空面板看起来像「坏了」，有一句可见说明才知道是「还没收到数据」。
     render(null)
@@ -158,7 +139,6 @@ class RightDrawerView(context: Context, private val shell: NativeShell) : FrameL
     } ?: ""
     if (data == null && cur == null) {
       signature = ""
-      atText.text = ""
       body.removeAllViews()
       body.addView(emptyNote())
       return
@@ -166,57 +146,63 @@ class RightDrawerView(context: Context, private val shell: NativeShell) : FrameL
     val totals = data?.optJSONObject("totals")
     if (data != null && data.optBoolean("nodata", false)) {
       signature = ""
-      atText.text = ""
       body.removeAllViews()
       body.addView(nodataNote())
       return
     }
-    val at = data?.optLong("at", 0L) ?: 0L
-    if (at > 0L) atText.text = "更新 " + SimpleDateFormat("HH:mm", Locale.getDefault()).format(Date(at))
+    artifactAt = cur?.at ?: 0L
+    creditsAt = data?.optLong("at", 0L) ?: 0L
     // 签名只看内容，不看 at：插件 2 秒刷一次时间戳，按 at 比对就是 2 秒整屏重建一次，
     // 屏幕上表现为不停闪。时间戳单独更新，不牵动列表。产物也在签名里，改了就得重画。
     val totalsStr = if (totals == null) "" else totals.toString()
     val sig = totalsStr + "|" + (data?.optJSONArray("groups")?.toString() ?: "") +
       "|" + (data?.let { str(it, "status") } ?: "") + "|A:" + artifactsSig
-    if (sig == signature) return
+    if (sig == signature) {
+      // 内容没变也要刷新两块标题行的时间，否则时间会冻在上一次重画那一刻。
+      refreshSectionTimes()
+      return
+    }
     signature = sig
 
     val keepY = scroll.scrollY
     body.removeAllViews()
-    // 用户要求「显示到积分面板上面」：产物区排在积分卡之前。
+    // 两块同级：产物在上、积分在下，中间一条淡线。各自标题行 = 陶土短线 + 标题 + 时间 + 计数。
     val artifactsSection = artifactsSection(cur)
     if (artifactsSection != null) body.addView(artifactsSection)
     if (totals != null) {
-      body.addView(summary(totals))
-
-      val groups = data?.optJSONArray("groups") ?: JSONArray()
-      for (gi in 0 until groups.length()) {
-        val g = groups.optJSONObject(gi) ?: continue
-        val accounts = g.optJSONArray("accounts") ?: JSONArray()
-        body.addView(groupHead(str(g, "name"), accounts))
-        if (accounts.length() == 0) body.addView(note("没有可显示的账号"))
-        for (ai in 0 until accounts.length()) {
-          val a = accounts.optJSONObject(ai) ?: continue
-          body.addView(accountRow(a))
-        }
-      }
+      body.addView(divider())
+      body.addView(creditsSection(data, totals))
     }
     scroll.post { scroll.scrollTo(0, keepY) }
   }
 
+  /** 内容没变时只改两块标题行的时间TextView，不重建列表（避免 2 秒整屏闪）。 */
+  private fun refreshSectionTimes() {
+    artifactTimeView?.text = if (artifactAt > 0L) clock(artifactAt) else ""
+    creditsTimeView?.text = if (creditsAt > 0L) clock(creditsAt) else ""
+  }
+
+  private var artifactTimeView: android.widget.TextView? = null
+  private var creditsTimeView: android.widget.TextView? = null
+
+  /** 时间戳 → HH:mm。两条数据路各带各的，不再共用顶栏那一处。 */
+  private fun clock(ms: Long): String = SimpleDateFormat("HH:mm", Locale.getDefault()).format(Date(ms))
+
   /**
-   * 产物区：一张卡，标题 + 每台一行文件名（可点下载）。
-   * 全是原生 TextView，不按 HTML 拼；文件名来自 DSH 宿主，只走 setText。
+   * 产物章节（B 版）：陶土短线 + 标题行（会话产物 / 时间 / 项数）+ 每行文件名（可点下载）。
+   * 与下面的积分章节同级，不是它的子卡。全是原生 TextView，文件名只走 setText。
    */
   private fun artifactsSection(cur: ArtifactServer?): View? {
     if (cur == null) return null
     val box = LinearLayout(context).apply {
       orientation = LinearLayout.VERTICAL
-      setPadding(Theme.dp(context, 12f), Theme.dp(context, 4f), Theme.dp(context, 12f), Theme.dp(context, 10f))
+      setPadding(Theme.dp(context, 12f), Theme.dp(context, 18f), Theme.dp(context, 12f), Theme.dp(context, 10f))
     }
-    val title = Theme.text(context, 11f, p.muted, Theme.Face.SANS_BOLD)
-    title.text = "会话产物"
-    box.addView(title)
+    box.addView(dash())
+    val count = if (cur.error.isNotEmpty()) "" else "${cur.artifacts.size} 项"
+    artifactTimeView = Theme.text(context, 12f, p.muted, Theme.Face.MONO)
+    box.addView(sectionHead("会话产物", artifactTimeView!!, count))
+    artifactTimeView?.text = if (artifactAt > 0L) clock(artifactAt) else ""
     if (cur.error.isNotEmpty()) {
       box.addView(note(cur.error))
       return box
@@ -229,6 +215,80 @@ class RightDrawerView(context: Context, private val shell: NativeShell) : FrameL
       box.addView(artifactRow(a))
     }
     return box
+  }
+
+  /** 积分章节（B 版）：与产物同级，陶土短线 + 标题行（积分 / 时间 / 渠道数）+ 原积分内容。 */
+  private fun creditsSection(data: JSONObject, totals: JSONObject): View {
+    val box = LinearLayout(context).apply {
+      orientation = LinearLayout.VERTICAL
+      setPadding(0, 0, 0, 0)
+    }
+    box.addView(dash())
+    val groupCount = data.optJSONArray("groups")?.length() ?: 0
+    creditsTimeView = Theme.text(context, 12f, p.muted, Theme.Face.MONO)
+    box.addView(sectionHead("积分", creditsTimeView!!, "$groupCount 渠道"))
+    creditsTimeView?.text = if (creditsAt > 0L) clock(creditsAt) else ""
+    box.addView(summary(totals))
+    val groups = data.optJSONArray("groups") ?: JSONArray()
+    for (gi in 0 until groups.length()) {
+      val g = groups.optJSONObject(gi) ?: continue
+      val accounts = g.optJSONArray("accounts") ?: JSONArray()
+      box.addView(groupHead(str(g, "name"), accounts))
+      if (accounts.length() == 0) box.addView(note("没有可显示的账号"))
+      for (ai in 0 until accounts.length()) {
+        val a = accounts.optJSONObject(ai) ?: continue
+        box.addView(accountRow(a))
+      }
+    }
+    return box
+  }
+
+  /** 每章标题上方的一道陶土短线（22×2dp），B 版的签名细节。 */
+  private fun dash(): View = View(context).apply {
+    setBackgroundDrawable(GradientDrawable().apply {
+      setColor(p.clay)
+      shape = GradientDrawable.RECTANGLE
+    })
+  }.also {
+    it.layoutParams = LinearLayout.LayoutParams(Theme.dp(context, 22f), Theme.dp(context, 2f)).apply {
+      bottomMargin = Theme.dp(context, 10f)
+    }
+  }
+
+  /** 章节标题行：标题（15sp 粗 ink）+ 时间（等宽，紧跟）+ 计数（等宽，贴右）。 */
+  private fun sectionHead(titleText: String, timeView: android.widget.TextView, countText: String): View {
+    val row = LinearLayout(context).apply {
+      orientation = LinearLayout.HORIZONTAL
+      gravity = Gravity.CENTER_VERTICAL
+      setPadding(0, 0, 0, Theme.dp(context, 8f))
+    }
+    val title = Theme.text(context, 15f, p.ink, Theme.Face.SANS_BOLD)
+    title.text = titleText
+    row.addView(title)
+    row.addView(timeView, LinearLayout.LayoutParams(
+      LinearLayout.LayoutParams.WRAP_CONTENT, LinearLayout.LayoutParams.WRAP_CONTENT,
+    ).apply { leftMargin = Theme.dp(context, 8f) })
+    if (countText.isNotEmpty()) {
+      val cnt = Theme.text(context, 12f, p.muted, Theme.Face.MONO)
+      cnt.text = countText
+      // 1f 权重把计数顶到最右：title + time 贴左，剩余空间全归计数前那段。
+      row.addView(cnt, LinearLayout.LayoutParams(
+        LinearLayout.LayoutParams.WRAP_CONTENT, LinearLayout.LayoutParams.WRAP_CONTENT, 1f,
+      ).apply { gravity = Gravity.END })
+    }
+    return row
+  }
+
+  /** 模块之间的一条淡线。 */
+  private fun divider(): View = View(context).apply {
+    setBackgroundColor(p.line)
+  }.also {
+    it.layoutParams = LinearLayout.LayoutParams(
+      LinearLayout.LayoutParams.MATCH_PARENT, 1,
+    ).apply {
+      leftMargin = Theme.dp(context, 12f)
+      rightMargin = Theme.dp(context, 12f)
+    }
   }
 
   /** 一行产物：左边文件名（点一下下载），右边来源 / 增删行数。 */
