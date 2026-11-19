@@ -1,0 +1,187 @@
+// AG-UI 能力端点：把宿主的模型/命令/提问能力暴露给本地聊天页。
+// 契约来自 mobile plugin v0.5.73 源码调研（agent-11）：0.2.x 宿主全部走
+// typertGateway.invoke({namespace,method,args,signal})，旧 apiProxy 兼容桥仍在。
+// 本测验证：
+//   ① 路径常量；
+//   ② 6 个 action 各自的宿主调用形状（namespace/method/args 不能错）；
+//   ③ 信封 ok:false 归一成 JSON error；
+//   ④ 非法 action / 缺参返回 400。
+
+import test from 'node:test';
+import assert from 'node:assert/strict';
+
+import {
+  AGUI_CAP_PATH,
+  CAP_ACTIONS,
+  createCapabilitiesHandler,
+  normalizeModels,
+  normalizeCommands,
+} from '../lib/agui-capabilities.mjs';
+
+function readRes(res) {
+  let body = '';
+  let status = 0;
+  let headers = {};
+  return {
+    writeHead(s, h) { status = s; headers = h || {}; },
+    write(c) { body += c; },
+    end(c) { if (c) body += c; return { status, headers, body }; },
+    get headersSent() { return status > 0; },
+    result() { return { status, headers, body }; },
+  };
+}
+
+async function post(handler, input) {
+  const res = readRes();
+  const req = { url: AGUI_CAP_PATH, method: 'POST', async *[Symbol.asyncIterator]() { yield JSON.stringify(input); } };
+  await handler.handleRequest(req, res);
+  const { status, body } = res.result();
+  // 端点回 SSE：一个 AGUI_CAP_RESULT 事件的 data 行是 JSON。
+  const dataLine = String(body).split(/\r?\n/).find((l) => l.startsWith('data: '));
+  return { status, data: dataLine ? JSON.parse(dataLine.slice(6)) : null };
+}
+
+function harness({ gatewayImpl, apiProxy, questionCards } = {}) {
+  const calls = { gateway: [], api: [], respond: [] };
+  const gateway = {
+    invoke: gatewayImpl || (async (req) => {
+      calls.gateway.push(req);
+      if (req.method === 'list' && req.namespace === 'commands') return [{ name: 'model', description: '切换模型' }];
+      if (req.method === 'listProviders') return { providers: [{ id: 'p1', name: 'Provider1' }] };
+      return { ok: true };
+    }),
+  };
+  const sessions = {
+    models: async (req) => { calls.api.push({ name: 'models', req }); return { result: { ok: true, value: { groups: [{ id: 'g', models: [{ id: 'm1', name: 'Model1' }] }] } } }; },
+    selectModel: async (req) => { calls.api.push({ name: 'selectModel', req }); return { result: { ok: true, value: { selected: { provider: 'p1', model: 'm1' } } } }; },
+  };
+  const proxy = apiProxy === undefined
+    ? {
+        sessions,
+        // 提问回答：mobile plugin questions.js:392-403 回退路径，同步返回信封。
+        respond: async (req) => { calls.respond.push(req); return { result: { ok: true } }; },
+      }
+    : apiProxy;
+  const ctx = {
+    get: (name) => (name === 'typertGateway' ? gateway : name === 'apiProxy' ? proxy : null),
+  };
+  const handler = createCapabilitiesHandler(ctx, {
+    listQuestionCards: questionCards || (async () => []),
+  });
+  return { handler, calls, gateway, proxy };
+}
+
+test('路径常量与 action 清单稳定', () => {
+  assert.equal(AGUI_CAP_PATH, '/__dsh-pocket/agui/capabilities');
+  for (const a of ['models.list', 'models.select', 'commands.list', 'commands.execute', 'question.cards', 'question.answer']) {
+    assert.ok(CAP_ACTIONS.includes(a), `${a} 必须在 action 清单里`);
+  }
+});
+
+test('models.list 走 apiProxy.sessions.models，带回 sessionId', async () => {
+  const { handler, calls } = harness();
+  const { status, data } = await post(handler, { action: 'models.list', sessionId: 's1' });
+  assert.equal(status, 200);
+  assert.equal(data.ok, true);
+  assert.equal(calls.api.length, 1);
+  assert.equal(calls.api[0].name, 'models');
+  assert.equal(calls.api[0].req.payload.sessionId, 's1');
+  assert.ok(Array.isArray(data.groups), '返回里要带模型分组');
+});
+
+test('models.select 透传 provider/model/reasoningEffort', async () => {
+  const { handler, calls } = harness();
+  const { data } = await post(handler, { action: 'models.select', sessionId: 's1', provider: 'p1', model: 'm1', reasoningEffort: 'high' });
+  assert.equal(data.ok, true);
+  assert.equal(calls.api[0].name, 'selectModel');
+  assert.equal(calls.api[0].req.payload.provider, 'p1');
+  assert.equal(calls.api[0].req.payload.model, 'm1');
+  assert.equal(calls.api[0].req.payload.reasoningEffort, 'high');
+});
+
+test('commands.list 走 gateway，namespace=commands / args 用 agentId（不是 sessionId）', async () => {
+  const { handler, calls } = harness();
+  const { data } = await post(handler, { action: 'commands.list', sessionId: 's1' });
+  assert.equal(data.ok, true);
+  assert.equal(calls.gateway.length, 1);
+  assert.equal(calls.gateway[0].namespace, 'commands');
+  assert.equal(calls.gateway[0].method, 'list');
+  assert.equal(calls.gateway[0].args.agentId, 's1', '命令作用域键是宿主 descriptor 名 agentId');
+  assert.equal(calls.gateway[0].args.sessionId, undefined, '不能塞 sessionId，否则 arguments-invalid');
+  assert.ok(Array.isArray(data.items));
+  assert.equal(data.items[0].name, 'model');
+});
+
+test('commands.execute 传 line 与空 submittedAttachments', async () => {
+  const { handler, calls } = harness();
+  await post(handler, { action: 'commands.execute', sessionId: 's1', line: '/model m1' });
+  assert.equal(calls.gateway[0].method, 'execute');
+  assert.equal(calls.gateway[0].args.agentId, 's1');
+  assert.equal(calls.gateway[0].args.line, '/model m1');
+  assert.deepEqual(calls.gateway[0].args.submittedAttachments, []);
+});
+
+test('question.cards 从注入的 provider 拿，返回卡片数组', async () => {
+  const cards = [{ id: 'q1', sessionId: 's1', questions: [{ id: 'a', question: '选哪个？', options: ['A', 'B'] }] }];
+  const { handler } = harness({ questionCards: async () => cards });
+  const { data } = await post(handler, { action: 'question.cards', sessionId: 's1' });
+  assert.equal(data.ok, true);
+  assert.deepEqual(data.cards, cards);
+});
+
+test('question.answer 首选 apiProxy.respond 的 client-response 信封，answers 原样透传', async () => {
+  const { handler, calls } = harness();
+  const answers = { answers: [{ id: 'a', selected: ['A'] }] };
+  await post(handler, { action: 'question.answer', sessionId: 's1', rpcId: 'rpc1', answer: answers });
+  assert.equal(calls.respond.length, 1, '首选宿主 respond');
+  assert.equal(calls.respond[0].type, 'client-response');
+  assert.equal(calls.respond[0].rpcId, 'rpc1');
+  assert.deepEqual(calls.respond[0].result.value.answer, answers);
+});
+
+test('question.answer 无 apiProxy.respond 时回退 gateway', async () => {
+  const { handler, calls } = harness({
+    apiProxy: { sessions: { models: async () => ({ result: { ok: true, value: {} } }) } },
+  });
+  await post(handler, { action: 'question.answer', sessionId: 's1', rpcId: 'rpc2', answer: { answers: [] } });
+  assert.equal(calls.gateway.length, 1, '回退 gateway');
+  assert.equal(calls.gateway[0].namespace, 'client');
+});
+
+test('信封 ok:false 归一成 JSON error，不抛穿', async () => {
+  const { handler } = harness({ apiProxy: { sessions: {
+    models: async () => ({ result: { ok: false, error: { code: 'model-unavailable', message: '模型不可用' } } }),
+  } } });
+  const { status, data } = await post(handler, { action: 'models.list', sessionId: 's1' });
+  assert.equal(status, 200);
+  assert.equal(data.ok, false);
+  assert.equal(data.error.code, 'model-unavailable');
+});
+
+test('非法 action 回 SSE ok:false 带 invalid-input', async () => {
+  const { handler } = harness();
+  const { data } = await post(handler, { action: 'nope', sessionId: 's1' });
+  assert.equal(data.ok, false);
+  assert.equal(data.error.code, 'invalid-input');
+});
+
+test('缺 sessionId 回 SSE ok:false', async () => {
+  const { handler } = harness();
+  const { data } = await post(handler, { action: 'models.list' });
+  assert.equal(data.ok, false);
+  assert.equal(data.error.code, 'invalid-input');
+});
+
+test('normalizeModels 兼容 groups 与裸 models 两种形状', () => {
+  const grouped = normalizeModels({ groups: [{ id: 'g', name: 'G', models: [{ id: 'm1', name: 'M1' }] }] });
+  assert.equal(grouped.groups[0].models[0].id, 'm1');
+  const bare = normalizeModels({ models: [{ id: 'm2', name: 'M2' }] });
+  assert.equal(bare.groups[0].models[0].id, 'm2');
+});
+
+test('normalizeCommands 过滤无名命令并保留 input.hint', () => {
+  const items = normalizeCommands([{ name: 'model', description: '切换', input: { hint: '/model' } }, { description: '无名' }, null]);
+  assert.equal(items.length, 1);
+  assert.equal(items[0].name, 'model');
+  assert.equal(items[0].input.hint, '/model');
+});

@@ -888,7 +888,7 @@ object LineRelay {
   private val defaultInstance: RelayInstance by lazy { RelayInstance(RELAY_IP_A, RELAY_PORT_A) }
 
   fun forMachine(machine: String): RelayInstance {
-    // A 槽就是历史单机那条中继：必须复用同一实例，否则两个实例抢绑 47821。
+    // A 槽就是历史单机那条中继：必须复用同一实例，否则两个实例抢绑同一固定端口。
     if (slotOfMachine[machine] != 1) return defaultInstance
     return synchronized(lock) {
       instances.computeIfAbsent(machine) { RelayInstance(RELAY_IP_B, RELAY_PORT_B) }

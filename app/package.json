@@ -1,7 +1,7 @@
 {
   "name": "dsh-pocket-app",
   "private": true,
-  "version": "0.3.174",
+  "version": "0.3.178",
   "type": "module",
   "scripts": {
     "dev": "vite",
