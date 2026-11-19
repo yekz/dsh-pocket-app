@@ -58,6 +58,11 @@ object PluginCache {
   @Volatile private var servedBytes = 0L
   @Volatile private var fetchedBytes = 0L
 
+  /** 上一次命中回给页面多少字节。只给日志用，省得为一行日志再查一次盘。 */
+  @Volatile private var lastServed = 0L
+
+  fun lastServedBytes(): Long = lastServed
+
   fun init(context: Context) {
     val dir = File(context.cacheDir, DIR_NAME)
     dir.mkdirs()
@@ -111,6 +116,7 @@ object PluginCache {
       body.setLastModified(System.currentTimeMillis())
       hits += 1
       servedBytes += size
+      lastServed = size
       val cached = File(base, "rev").takeIf { it.isFile }?.readText()?.trim()
       val wanted = revOf(path)
       if (cached != null && wanted != null && cached != wanted) Hit.STALE else Hit.FRESH

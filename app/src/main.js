@@ -689,7 +689,9 @@ function renderDrawer() {
       const list = el('div', { class: `drawer-sess${folded ? ' fold' : ''}` });
       group.append(list);
       for (const sess of visible) {
-        const title = sess.untitled ? '新会话' : (sess.displayTitle || sess.title || sess.id);
+        // 空标题时不要画 session-<uuid>：那是内部标识，不是给用户看的名字。
+        const rawTitle = sess.displayTitle || sess.title || '';
+        const title = sess.untitled || !rawTitle || rawTitle === sess.id ? '新会话' : rawTitle;
         const key = `${server.id}:${sess.id}`;
         const model = modelLine(sess.model);
         list.append(el('button', {

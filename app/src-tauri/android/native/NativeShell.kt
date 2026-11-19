@@ -1405,6 +1405,9 @@ class NativeShell(
     val crossMachine = serverId != currentServerId
     PluginCache.resetStats()
     LineRelay.resetTraffic()
+    // 换电脑就等于换一份页面：不清缓存，取回来的还是上一台留下的 HTML，
+    // 里面的插件 rev 属于上一台，页面会报「HTML did not preload」。
+    if (crossMachine) dropStalePageCache()
     if (crossMachine) openProgress?.begin(nameOfServer(serverId), "新建会话")
     val body = JSONObject()
       .put("serverId", serverId)
@@ -1419,7 +1422,13 @@ class NativeShell(
         return@whenComplete
       }
       // 新建期间抽屉会被原生收起；成功后再铺一帧，让会话列表刷新出来。
-      activity.runOnUiThread { drawer?.render(snapshot); refreshLive() }
+      // 这一句必须写：不写的话「当前在哪台电脑」留在上一台，之后同一台上的
+      // 每次切会话都被判成跨机器，进度层就一直闪。
+      activity.runOnUiThread {
+        currentServerId = serverId
+        drawer?.render(snapshot)
+        refreshLive()
+      }
     }
   }
 

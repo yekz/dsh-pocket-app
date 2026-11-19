@@ -506,7 +506,7 @@ class DrawerView(private val activity: Activity, private val shell: NativeShell)
     val label = Theme.text(context, 13.5f, if (isCurrent) p.clayText else p.ink2).apply {
       maxLines = 1
       ellipsize = TextUtils.TruncateAt.END
-      text = session.title.takeIf { it.isNotEmpty() } ?: session.id
+      text = displayTitle(session)
     }
     row.addView(label, LinearLayout.LayoutParams(0, ViewGroup.LayoutParams.WRAP_CONTENT, 1f))
 
@@ -755,6 +755,21 @@ class DrawerView(private val activity: Activity, private val shell: NativeShell)
   }
 
   /**
+   * 会话在列表里的名字。
+   *
+   * DSH 在会话有第一条消息之前不给标题，这时候原生列表拿到的 title 是空串。
+   * 直接把 id 画出来等于把 `session-8e20…` 这种内部标识泄给用户，所以空标题
+   * 统一显示「新会话」；标题万一就是那个 id（老插件会这么填），也当没标题。
+   */
+  private fun displayTitle(session: SessionRow): String {
+    val title = session.title.trim()
+    if (title.isEmpty()) return "新会话"
+    if (title == session.id) return "新会话"
+    if (title.startsWith("session-") && title.length >= 40) return "新会话"
+    return title
+  }
+
+  /**
    * 会话状态图标：四种状态一套画法，「进行中」区和下面的会话列表共用。
    *
    * 尺寸统一 12dp（圆点本身 8dp，问号占满 12dp），这样两处行首的图标
@@ -822,7 +837,7 @@ class DrawerView(private val activity: Activity, private val shell: NativeShell)
     // 抽屉里几十行会话全开着动画会一直占绘制回路，空闲时必须停。
     row.addView(stateIcon(session, p), LinearLayout.LayoutParams(dp(12f), dp(12f)).apply { rightMargin = dp(8f) })
 
-    val label = session.title.takeIf { it.isNotEmpty() } ?: session.id
+    val label = displayTitle(session)
     val title = Theme.text(context, 13.5f, if (isCurrent) p.clayText else p.ink2).apply {
       maxLines = 1
       ellipsize = TextUtils.TruncateAt.END

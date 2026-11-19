@@ -11,6 +11,7 @@ use std::collections::HashMap;
 use std::io::Read;
 use std::net::ToSocketAddrs;
 use std::path::PathBuf;
+use std::sync::atomic::{AtomicU64, Ordering};
 use std::sync::{Arc, Condvar, Mutex};
 use std::time::{Duration, Instant};
 
@@ -2945,6 +2946,9 @@ pub(crate) fn resident_target(
 }
 
 const PENDING_NEW_SESSION_PREFIX: &str = "pending-new-session:";
+/// 导航地址上的一次性参数：只给 WebView 认（强迫它重新取文档），
+/// 中继转发上游前会摘掉。
+const NAV_BUST_PARAM: &str = "dsh-pocket-nav";
 
 /// 在页面里于某工作区新建一条会话的脚本。
 ///
@@ -5055,21 +5059,32 @@ pub(crate) fn connect_to(
     // open_session_js 点开会话再揭。横屏还要把布局写死在 URL 里，否则首帧
     // 会按窄视口回落成手机版（用户看到「电脑版变手机版」）。
     {
+        // 每次导航都给地址加一个不同的一次性参数。
+        //
+        // 两台电脑共用同一个回环源，文档路径完全相同；地址不变，WebView 会
+        // 继续用上一台留下的那份文档，里面引用的插件 `rev` 属于上一台。新那台
+        // 不认识那个 rev，对插件请求回「200 + 空 body」，页面报
+        // `HTML did not preload @deepseek-ai/dsh-client-modules/client.js`。
+        // 换地址逼迫重新取文档，也顺带让代理的 304 路径不可能命中旧文档。
+        // 这个参数只给 WebView 认，中继转发前会摘掉，不进上游。
+        static NAV_BUST: AtomicU64 = AtomicU64::new(1);
+        let bust = NAV_BUST.fetch_add(1, Ordering::Relaxed);
         let st = shared.lock().unwrap();
         let has_pending = st.pending_sessions.contains_key(&pending_label(id, &chosen))
             || line::LineId::ALL
                 .iter()
                 .any(|l| st.pending_sessions.contains_key(&view_label(id, l.as_str())));
-        let mut params: Vec<&str> = Vec::new();
+        let mut params: Vec<String> = Vec::new();
+        params.push(format!("{NAV_BUST_PARAM}={bust}"));
         if has_pending {
-            params.push("dsh-pocket-pending=1");
+            params.push("dsh-pocket-pending=1".to_string());
         }
         if desktop_layout {
-            params.push("dsh-layout=desktop");
+            params.push("dsh-layout=desktop".to_string());
         }
         for p in params {
             url.push_str(if url.contains('?') { "&" } else { "?" });
-            url.push_str(p);
+            url.push_str(&p);
         }
     }
     // 换的是不是同一台电脑：决定要不要重新载入页面（见下面那段注释）。

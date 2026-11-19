@@ -32,6 +32,9 @@ private const val TOKEN_COOKIE = "dsh_pocket_token"
 /** 代理握手第二跳的标记参数，见 lib/proxy.mjs 的 HANDSHAKE_HOP_PARAM。 */
 private const val HANDSHAKE_HOP_PARAM = "dsh-pocket-hop"
 
+/** 导航地址上的一次性参数，见 lib.rs 的 NAV_BUST_PARAM。转发上游前要摘掉。 */
+private const val NAV_BUST_PARAM = "dsh-pocket-nav"
+
 /** 单调毫秒，看门狗与活跃时刻共用。顶层函数，嵌套的 Link 也能调。 */
 private fun nowMs(): Long = android.os.SystemClock.elapsedRealtime()
 
@@ -946,8 +949,12 @@ class RelayInstance(val ip: String, val port: Int) {
   private fun withToken(path: String, token: String, hasCookie: Boolean): String {
     val q = path.indexOf('?')
     val base = if (q >= 0) path.substring(0, q) else path
+    // `token=` 由这里按当前线路补；`dsh-pocket-nav=` 是给我们自己看的导航标记
+    // （强迫 WebView 重新取文档），上游不认识它，留着只会让上游当成另一种请求。
     val kept = if (q >= 0) {
-      path.substring(q + 1).split('&').filter { it.isNotEmpty() && !it.startsWith("token=") }
+      path.substring(q + 1).split('&').filter {
+        it.isNotEmpty() && !it.startsWith("token=") && !it.startsWith("$NAV_BUST_PARAM=")
+      }
     } else {
       emptyList()
     }
