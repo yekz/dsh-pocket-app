@@ -201,6 +201,7 @@ import androidx.core.view.ViewCompat
 import androidx.core.view.WindowCompat
 import androidx.core.view.WindowInsetsCompat
 import androidx.core.view.WindowInsetsControllerCompat
+import com.yekz.dshpocket.native.ExitTracker
 import com.yekz.dshpocket.native.NativeShell
 import com.yekz.dshpocket.native.NativeShellBridge
 import com.yekz.dshpocket.native.NotifyPrefs
@@ -385,6 +386,7 @@ class MainActivity : TauriActivity() {
     // 再叠一层 edge-to-edge 就变成状态栏压在「DSH Pocket」上（模拟器实测）。
     // 让系统把状态栏的位置留出来，页面自己那条 padding-top 就正好是 0。
     super.onCreate(savedInstanceState)
+    ExitTracker.init(applicationContext)
     val prefs = getSharedPreferences(PREFS, MODE_PRIVATE)
     landscapeMode = if (prefs.contains(KEY_LANDSCAPE)) prefs.getBoolean(KEY_LANDSCAPE, false) else null
     applyOrientation()
@@ -527,6 +529,14 @@ class MainActivity : TauriActivity() {
     super.onPause()
     webView?.resumeTimers()
     shell?.setForeground(false)
+    // 记最后活跃时间：进程被系统杀 / SIGSEGV 没有堆栈时，至少知道几点还在用。
+    ExitTracker.markBackground()
+  }
+
+  /** 用户主动退出才算「正常」，被系统杀不会走这里，残留的运行标记即异常退出。 */
+  override fun onDestroy() {
+    if (isFinishing) ExitTracker.markNormalExit()
+    super.onDestroy()
   }
 
   /** 系统内存紧张：让常驻池回收除当前外的页，避免进程被整个杀掉。 */

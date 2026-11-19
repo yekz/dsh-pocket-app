@@ -194,10 +194,13 @@ Remove-Item Env:CARGO_HTTP_PROXY,Env:CARGO_HTTPS_PROXY -ErrorAction SilentlyCont
 已完成：
 
 1. `E:\android-dev\sdk\platform-tools` 与 `E:\android-dev\bin` 追加进用户 PATH（顺带修好 PATH 里一处条目录粘连 `...CodeBuddy CN\binC:\Users\...`）。
-2. `mumu.cmd` 快捷脚本（`E:\android-dev\bin\mumu.cmd`，CRLF + ASCII，cmd 才能正确解析）：
+2. `mumu.cmd` 快捷脚本（`E:\android-dev\bin\mumu.cmd`）：现在只是薄封装，转调仓库内的 `tools/mumu.mjs`。逻辑入库后能跟着 git 走，`mumu.cmd` 在仓库外只剩两行入口。跑 `mumu help` 看全部命令。
 
 | 命令 | 作用 |
 |---|---|
+| `mumu diag [outDir]` | 一键诊断包。先广播让设备落盘 navstate / uistate，再拉诊断日志、崩溃记录、两份状态、版本信息，写进带时间戳的目录 |
+| `mumu plog` | 一键打印 `pocket-log.txt` 与 `crash.txt`，省去手工敲多条 adb |
+| `mumu hook <action>` | 封装五个调试广播：`navstate` / `open` / `uistate` / `crashtest` / `crashpage`。action 取值由 `tools/patch-android-gradle.mjs` 定义，守卫钉一致 |
 | `mumu devices` | 列设备 |
 | `mumu connect` | 连接 127.0.0.1:16384 并等就绪 |
 | `mumu install [apk]` | 安装（默认 dist/dsh-pocket-android-arm64.apk） |
@@ -207,6 +210,8 @@ Remove-Item Env:CARGO_HTTP_PROXY,Env:CARGO_HTTPS_PROXY -ErrorAction SilentlyCont
 | `mumu shot [out.png]` | 截图到当前目录 |
 | `mumu shell CMD` | 设备内执行命令 |
 | `mumu uninstall` | 卸载 |
+
+诊断包拼装逻辑、命令清单、广播 action 都在 `tools/mumu.mjs`。`test/mumu.test.js` 钉命令拼装，`test/guards/mumu-wiring.test.js` 钉 action 与设备常量三端一致（patch 模板、gen 实体、mumu 工具）。
 
 3. 实测通过的调试动作：
 

@@ -95,12 +95,23 @@ class CrashView(private val activity: android.app.Activity, private val shell: S
   }
 
   fun reload() {
-    val text = CrashLog.read()
-    shownText = if (text.isBlank()) {
+    val parts = mutableListOf<String>()
+    // 异常退出提示放最前面：系统杀进程 / SIGSEGV 没有堆栈，这条线索最容易被漏掉。
+    val abnormal = ExitTracker.lastAbnormalInfo()
+    if (abnormal.isNotBlank()) {
+      parts += "上次异常退出\n$abnormal\n原因看下面的崩溃记录与诊断日志。系统杀进程或原生崩溃可能没有堆栈。"
+    }
+    val timeline = ExitTracker.timeline()
+    if (timeline.isNotBlank()) {
+      parts += "退出时间线\n$timeline"
+    }
+    val crash = CrashLog.read()
+    parts += if (crash.isBlank()) {
       "没有崩溃记录。\n\n这里只收未捕获异常与 Rust panic；进程被系统直接杀掉不会留下记录。"
     } else {
-      text
+      crash
     }
+    shownText = parts.joinToString("\n\n")
     body.text = shownText
   }
 

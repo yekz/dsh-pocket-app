@@ -274,7 +274,7 @@ object SessionParser {
     )
   }
 
-  /** `shell.log` 的返回：`{"text": "..."}`。 */
+  /** `shell.logLevel` 的返回：`{"text": "..."}`。 */
   fun parseLog(raw: String): String {
     val root = Json.parseObject(raw) ?: return ""
     return Json.str(root, "text")
