@@ -147,6 +147,7 @@ App 只走一条路径：原生 webview 加载远程页，再由 `lib.rs` 注入
 | SSE 合流端点 | `lib/sse-mux.mjs` `SSE_MUX_PATH` | 注入脚本用 JSON 拼入 |
 | AG-UI run 端点 | `lib/agui.mjs` `AGUI_RUN_PATH` | Rust 转发、本地页 fetch shim 都引用同一路径；跨语言三处由 `test/guards/agui-wiring.test.js` 比对 |
 | AG-UI 能力端点 | `lib/agui-capabilities.mjs` `AGUI_CAP_PATH` | 模型选择 / 命令列表与执行 / 提问卡 / 回答走同一 POST 单端点；前端 `app/src/capabilities.js` 与守卫 `test/guards/agui-wiring.test.js` 比对同值 |
+| 提问桥 | `lib/question-bridge.mjs` `createQuestionBridge` | 宿主 `user-questions/request` 是 waterfall 钩子，必须返回答案；桥自铸 `rpcId`、本地与下游竞速、`NO_PROVIDER` 不算结论。`lib/index.js` 以 `prepend+global` 订阅，`test/guards/capabilities-wiring.test.js` 钉住这两个选项 |
 | 视图模式权威 | `app/src-tauri/src/lib.rs` `Settings.view_mode`（settings.json） | Kotlin 经 `shell.viewMode` 读写，本地页启动经 `get_view_mode` 同步；localStorage 只是镜像，由 `test/guards/view-mode.test.js` 钉住 |
 | 页面轮询节拍 / 超时 / 隐藏降频 | `lib/poller.mjs` `pollerBody()` 里的 `TICK` / `TIMEOUT` / `HIDDEN_FACTOR` | 通知与恢复脚本只声明自己的间隔，不自建定时器 |
 | RPC 通道与端点表 | `client/api.js` `POCKET_RPC_CHANNEL` / `POCKET_ENDPOINTS` | `lib/web-rpc.js` 复用（跨层例外） |

@@ -41,8 +41,8 @@ async function post(handler, input) {
   return { status, data: dataLine ? JSON.parse(dataLine.slice(6)) : null };
 }
 
-function harness({ gatewayImpl, apiProxy, questionCards } = {}) {
-  const calls = { gateway: [], api: [], respond: [] };
+function harness({ gatewayImpl, apiProxy, questionCards, answerQuestion } = {}) {
+  const calls = { gateway: [], api: [], respond: [], answer: [] };
   const gateway = {
     invoke: gatewayImpl || (async (req) => {
       calls.gateway.push(req);
@@ -67,6 +67,9 @@ function harness({ gatewayImpl, apiProxy, questionCards } = {}) {
   };
   const handler = createCapabilitiesHandler(ctx, {
     listQuestionCards: questionCards || (async () => []),
+    answerQuestion: answerQuestion === undefined
+      ? undefined
+      : async (sessionId, rpcId, payload) => { calls.answer.push({ sessionId, rpcId, payload }); return answerQuestion(sessionId, rpcId, payload); },
   });
   return { handler, calls, gateway, proxy };
 }
@@ -129,7 +132,42 @@ test('question.cards 从注入的 provider 拿，返回卡片数组', async () =
   assert.deepEqual(data.cards, cards);
 });
 
-test('question.answer 首选 apiProxy.respond 的 client-response 信封，answers 原样透传', async () => {
+test('question.answer 首选提问桥：卡由本桥铸 rpcId，只有桥能答', async () => {
+  // 宿主 0.2.x 不再给可作答的帧级 rpcId，卡是本桥自己铸的。这种卡走 apiProxy.respond
+  // 一定 409，必须先把回答交回挂着的钩子。桥认这条 rpcId 才算答成功。
+  const { handler, calls } = harness({ answerQuestion: () => ({ ok: true }) });
+  const { data } = await post(handler, {
+    action: 'question.answer', sessionId: 's1', rpcId: 'q-1',
+    answer: { answers: [{ id: 'a', selected: ['A'] }] },
+  });
+  assert.equal(data.ok, true);
+  assert.equal(calls.answer.length, 1, '必须先交给提问桥');
+  assert.equal(calls.answer[0].rpcId, 'q-1');
+  assert.deepEqual(calls.answer[0].payload, { answers: [{ id: 'a', selected: ['A'] }] });
+  assert.equal(calls.respond.length, 0, '桥认领了就不能再打宿主 respond');
+});
+
+test('提问桥报 not-pending 时回退 apiProxy.respond（旧宿主帧级 rpcId 场景）', async () => {
+  const { handler, calls } = harness({
+    answerQuestion: () => { throw Object.assign(new Error('这条提问已经不在了'), { code: 'not-pending' }); },
+  });
+  await post(handler, { action: 'question.answer', sessionId: 's1', rpcId: 'rpc1', answer: { answers: [] } });
+  assert.equal(calls.answer.length, 1, '先问桥');
+  assert.equal(calls.respond.length, 1, '桥不认才回退宿主 respond');
+  assert.equal(calls.respond[0].rpcId, 'rpc1');
+});
+
+test('提问桥报 invalid-answer 时直接失败，不回退宿主', async () => {
+  // 答案形状错是调用方的问题，交给宿主也只会再崩一次（宿主工具内部读 .answers）。
+  const { handler, calls } = harness({
+    answerQuestion: () => { throw Object.assign(new Error('答案形状不对'), { code: 'invalid-answer' }); },
+  });
+  const { data } = await post(handler, { action: 'question.answer', sessionId: 's1', rpcId: 'q-1', answer: { answers: [] } });
+  assert.equal(data.ok, false);
+  assert.equal(data.error.code, 'invalid-answer');
+  assert.equal(calls.respond.length, 0, '形状错不能回退');
+});
+test('question.answer 桥不认时用 apiProxy.respond 的 client-response 信封，answers 原样透传', async () => {
   const { handler, calls } = harness();
   const answers = { answers: [{ id: 'a', selected: ['A'] }] };
   await post(handler, { action: 'question.answer', sessionId: 's1', rpcId: 'rpc1', answer: answers });
