@@ -429,3 +429,71 @@ object SessionParser {
     return out
   }
 }
+
+/**
+ * 会话产物项。字段与 lib/artifacts.mjs 的产物项一一对应：
+ * path 是绝对路径（下载端点定位用），name 是 basename（重名已加序号），
+ * source 只取 delivered / changed，改动项带 added/deleted 行数。
+ */
+data class Artifact(
+  val path: String = "",
+  val name: String = "",
+  val source: String = "",
+  val description: String = "",
+  val added: Int = 0,
+  val deleted: Int = 0,
+  val seq: Long = 0L,
+  val turn: Long = 0L,
+)
+
+/** 一台机器的产物行：机器 id/name + 产物列表 + 可选错误。 */
+data class ArtifactServer(
+  val id: String = "",
+  val name: String = "",
+  val artifacts: List<Artifact> = emptyList(),
+  val error: String = "",
+)
+
+/**
+ * Rust push_event("artifacts", json) 的载荷解析。
+ * 快照形状 { at, servers:[{id,name,artifacts:[...],error?}] }。
+ * 全部走 Json 容错读：一条坏数据不该把整个抽屉打白。
+ */
+object ArtifactParser {
+  fun parseArtifacts(raw: String): List<ArtifactServer> {
+    val root = Json.parseObject(raw) ?: return emptyList()
+    val arr = Json.arr(root, "servers") ?: return emptyList()
+    val out = ArrayList<ArtifactServer>(arr.length())
+    for (i in 0 until arr.length()) {
+      val o = arr.optJSONObject(i) ?: continue
+      val items = ArrayList<Artifact>()
+      val files = Json.arr(o, "artifacts")
+      if (files != null) {
+        for (j in 0 until files.length()) {
+          val f = files.optJSONObject(j) ?: continue
+          items.add(
+            Artifact(
+              path = Json.str(f, "path"),
+              name = Json.str(f, "name"),
+              source = Json.str(f, "source"),
+              description = Json.str(f, "description"),
+              added = f.optInt("added", 0),
+              deleted = f.optInt("deleted", 0),
+              seq = Json.long(f, "seq"),
+              turn = Json.long(f, "turn"),
+            ),
+          )
+        }
+      }
+      out.add(
+        ArtifactServer(
+          id = Json.str(o, "id"),
+          name = Json.str(o, "name"),
+          artifacts = items,
+          error = Json.str(o, "error"),
+        ),
+      )
+    }
+    return out
+  }
+}

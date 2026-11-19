@@ -1,7 +1,7 @@
 {
   "note": "npm run test:cov 的 all files 三项。只许升不许降；提升后 node tools/cov-baseline.mjs --update，并同步 docs/testing/测试体系.md §5。",
-  "updatedAt": "2026-11-14",
-  "line": 85.33,
+  "updatedAt": "2026-11-19",
+  "line": 85.71,
   "branch": 75.03,
-  "functions": 70.65
+  "functions": 74.06
 }

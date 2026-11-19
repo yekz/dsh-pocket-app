@@ -62,6 +62,7 @@
 | `notify.mjs` | 监听宿主 session 事件；页面轮询队列 + 本机系统通知；互斥规则 | 不发 Web Push |
 | `sessions.mjs` | 工作区抽屉的数据索引：宿主会话列表 + 工作区注册表合成一份快照（已归档在此过滤），端点 `SESSIONS_PATH` / `SESSIONS_STREAM_PATH` 本地短路；`hostSessionsSource(ctx)` 是宿主 API 的唯一适配处。会话行带 `blank`（还没发过一句）与 `model`（取自 `modelSelection` 投影 + `brandOf` 认品牌）：会话行还带 `tasks`（任务清单四档计数）与 `agents`（子代理：`{total, working, rows[{id,label,startAt}]}`，抽屉「进行中」行下面那棵树的数据）：`todos` 与 `subagentCatalog` 投影都声明了 `summary:false`，摘要里读不到，只能按候选项单独 `observeSession`——**两样出自同一次观察、共用一个缓存条目**（`listTasks` / `listAgents` 都走 `readProgress`）；候选＝正在跑 / 在等回答 / 刚有动作的，最多 24 条，同一会话最短 1.2 秒重读一次（一轮跑起来 `updatedAt` 几乎每个事件都变，抽屉每 300 毫秒重建一次索引，不压这一下每格进度都在开租约读全量投影），状态没变则最多复用 15 秒。**blank 不在这里藏**，与宿主 `sessionVisible` 一致，由壳按「是不是当前打开那条」过滤 | 不自己归档、不打开会话、不认识 UI |
 | `live.mjs` | 底栏中间那颗计数胶囊的数据源：一次 `sessionQuery.observeSession(id, { projectionMode:'all' })` 读出 `todos` 投影与 `subagentCatalog` 投影，运行数按 `ctx.get('agents').get(childId).status === 'running'` 判（与会话列表同源）；`summarizeAgents` 把同一份目录折成抽屉要的明细（`total` / `working` / 按开始时刻排的 `rows`），底栏的 `summarizeLive` 复用它的两个数，两处不可能各报一个值；端点 `LIVE_PATH` 本地短路，中枢带 1.5s 缓存、`touch()` 让下一次轮询重算，读失败降级为空计数并 warn | 不认识 UI；不写宿主状态；只数本会话的**直接子代理**，不递归子代理的子代理 |
+| `artifacts.mjs` | 会话产物：纯函数解析 `deliverables/presented` 与 `workspace/changes` 两类宿主事件（交付优先、同路径改动去重，上限 50），`createArtifactsHub` 出快照 / SSE（端点 `ARTIFACTS_PATH` / `ARTIFACTS_STREAM_PATH` 本地短路，帧 `snapshot`/`patch`/20s ping）；`createFileDownloadHandler` 出带鉴权的文件字节端点 `FILE_DOWNLOAD_PATH`，复用 `web-rpc.js` 的 `isFileReadAllowed`/`fileReadRoots` 白名单、限 50 MB、审计日志不记 token | 不存文件字节；不硬编码端点路径（三处 SSOT 由 `ssot.test.js` 守卫）；不绕过 proxy 统一鉴权 |
 | `settings.mjs` | `settings.json` 的读写与默认值；密码自定义开关等 | 不做网络 IO |
 | `pin.mjs` | PIN 生成（16 位、31 字符表、CSPRNG） | 不校验用户输入 |
 | `restart.js` | 以 detached 方式重启 `dsh web` | 不负责桌面端（桌面端禁用） |
@@ -143,6 +144,7 @@ App 只走一条路径：原生 webview 加载远程页，再由 `lib.rs` 注入
 | 失败限流参数 | `lib/proxy.mjs` `DEFAULT_RATE_LIMIT` | 单 IP + 全局两层 |
 | 通知端点 | `lib/notify.mjs` `NOTIFY_PATH` | 代理与注入脚本都引用它 |
 | 会话快照端点 | `lib/sessions.mjs` `SESSIONS_PATH` / `SESSIONS_STREAM_PATH` | 代理、壳侧拉取方都引用它，不硬编码路径 |
+| 产物快照 / 推送 / 下载端点 | `lib/artifacts.mjs` `ARTIFACTS_PATH` / `ARTIFACTS_STREAM_PATH` / `FILE_DOWNLOAD_PATH` | 代理短路、Rust 订阅与注入立面、Kotlin 抽屉都引用同一路径；跨四处由 `test/guards/ssot.test.js` 与 `test/guards/artifacts-wiring.test.js` 比对，不硬编码第二份 |
 | 底栏计数端点 | `lib/live.mjs` `LIVE_PATH` | 代理引用它；壳里注入脚本写的字面量由 `test/guards/live-wiring.test.js` 与 `app/src-tauri/src/lib.rs` 的 Rust 用例双向比对 |
 | SSE 合流端点 | `lib/sse-mux.mjs` `SSE_MUX_PATH` | 注入脚本用 JSON 拼入 |
 | AG-UI run 端点 | `lib/agui.mjs` `AGUI_RUN_PATH` | Rust 转发、本地页 fetch shim 都引用同一路径；跨语言三处由 `test/guards/agui-wiring.test.js` 比对 |

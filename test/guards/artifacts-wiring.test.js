@@ -1,0 +1,75 @@
+// 结构守卫：产物快照/SSE 端点常量与各层接线不能被合并静默拆掉。
+// 与 sessions-wiring.test.js 同款：端点是跨 artifacts/proxy/service/index 四处的接线，
+// 缺一处就表现为「右侧抽屉产物区永远空」，而单测各自都绿——所以钉住源码。
+
+import test from 'node:test';
+import assert from 'node:assert/strict';
+import { readFileSync } from 'node:fs';
+
+const read = (path) => readFileSync(new URL(`../../${path}`, import.meta.url), 'utf8');
+
+test('两个产物端点常量各只在 lib/artifacts.mjs 定义一次', () => {
+  const artifacts = read('lib/artifacts.mjs');
+  assert.match(artifacts, /export const ARTIFACTS_PATH = '\/__dsh-pocket\/artifacts'/);
+  assert.match(artifacts, /export const ARTIFACTS_STREAM_PATH = '\/__dsh-pocket\/artifacts\/stream'/);
+  // 连末尾引号一起数，避免 /artifacts 命中 /artifacts/stream 的子串。
+  for (const literal of ["'/__dsh-pocket/artifacts'", "'/__dsh-pocket/artifacts/stream'"]) {
+    const hits = artifacts.split(literal).length - 1;
+    assert.equal(hits, 1, `${literal} 在 artifacts.mjs 里必须只定义一次（SSOT）`);
+  }
+});
+
+test('proxy 从 artifacts.mjs import 两个常量并各有一条本地短路', () => {
+  const proxy = read('lib/proxy.mjs');
+  assert.match(proxy, /import \{[^}]*ARTIFACTS_PATH[^}]*\} from '\.\/artifacts\.mjs'/, 'proxy 必须 import ARTIFACTS_PATH');
+  assert.match(proxy, /ARTIFACTS_STREAM_PATH/, 'proxy 必须 import ARTIFACTS_STREAM_PATH');
+  assert.equal(proxy.includes("'/__dsh-pocket/artifacts'"), false, 'proxy 不许硬编码端点路径（SSOT）');
+  assert.match(proxy, /artifacts\.handleRequest\(req, res\)/, 'proxy 必须把请求交给产物中枢');
+  assert.match(proxy, /if \(artifacts\) \{/, 'proxy 必须有产物端点本地短路分支');
+});
+
+test('插件创建产物中枢、接进代理，并在 session/event 上 touch', () => {
+  const index = read('lib/index.js');
+  assert.match(index, /import \{[^}]*createArtifactsHub[^}]*\} from '\.\/artifacts\.mjs'/, 'index 必须 import 中枢工厂');
+  assert.match(index, /createArtifactsHub\(\{/, 'index 必须真的创建中枢');
+  assert.match(index, /artifacts: artifactsHub/, '中枢必须传给 createPocketService');
+  assert.match(index, /artifactsHub\.touch\(event\)/, 'session/event 必须把事件传给中枢');
+
+  const service = read('lib/service.mjs');
+  assert.match(service, /artifacts = null/, 'service 必须接收 artifacts 选项');
+  assert.match(service, /\.\.\.\(artifacts \? \{ artifacts \} : \{\}\)/, 'service 必须把中枢透传给代理');
+});
+
+test('hub Snapshot/SSE 帧格式钉死：snapshot / patch / 20s ping', () => {
+  const artifacts = read('lib/artifacts.mjs');
+  assert.match(artifacts, /event: snapshot\\ndata: /, '首帧必须是 snapshot');
+  assert.match(artifacts, /event: patch\\ndata: /, '变更帧必须是 patch');
+  assert.match(artifacts, /: ping\\n\\n/, '必须有 ping 心跳');
+  assert.match(artifacts, /HEARTBEAT_MS/, '心跳间隔必须用常量');
+  assert.match(artifacts, /generatedAt/, '快照必须带 generatedAt');
+});
+
+test('空 session 时插件自己解析当前会话，per-machine SSE 才不会恒空', () => {
+  const index = read('lib/index.js');
+  assert.match(index, /resolveCurrentSession/, '无 session 参数时必须能解析当前会话');
+  assert.match(index, /setCurrentSession/, 'session/event 必须把当前会话告诉产物源');
+  assert.match(index, /sessionController/, '当前会话兜底来自 sessionController.list');
+});
+
+test('Rust 壳订阅、聚合与三路广播接线钉死（端点常量跨语言一致）', () => {
+  const rust = read('app/src-tauri/src/lib.rs');
+  assert.match(rust, /const ARTIFACTS_PATH: &str = "\/__dsh-pocket\/artifacts";/);
+  assert.match(rust, /const ARTIFACTS_STREAM_PATH: &str = "\/__dsh-pocket\/artifacts\/stream";/);
+  assert.match(rust, /fn artifacts_signature/, '签名去掉 generatedAt 才不会恒变');
+  assert.match(rust, /fn parse_artifacts_frames/, 'SSE 帧只取 snapshot/patch 的 data');
+  assert.match(rust, /fn collect_artifacts/, '聚合是唯一取数出口');
+  assert.match(rust, /fn recompute_artifacts/, '签名变更才广播');
+  assert.match(rust, /fn spawn_artifacts_subscribers/, '每台机器一条 SSE 订阅');
+  assert.match(rust, /fn stream_artifacts/, 'SSE 只读信号');
+  assert.match(rust, /fn push_artifacts_snapshot/, '远程页立面补推');
+  assert.match(rust, /push_event\(KIND_ARTIFACTS/, '原生抽屉走 push_event');
+  assert.match(rust, /app\.emit\("pocket:\/\/artifacts"/, 'Tauri 事件面');
+  assert.match(rust, /window\.__pocketArtifacts/, '立面 eval 面');
+  assert.match(rust, /artifacts_snapshot/, 'AppState 缓存快照');
+  assert.match(rust, /artifacts_bus/, 'AppState 订阅总线');
+});

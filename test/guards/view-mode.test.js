@@ -98,18 +98,54 @@ test('切原生落地链接带 pocket_server/pocket_session 定位', () => {
   assert.match(rust, /pocket_session/, '落地链接要带会话定位，本地页才不开空态');
 });
 
-test('Kotlin 切原生前 eval 远程页拿 URL 与当前会话并缓存，切网页直接回缓存 URL', () => {
+test('Kotlin 切原生前 eval 远程页拿当前会话；切网页走常驻池回环页（不回缓存 URL）', () => {
   const shell = read('app/src-tauri/android/native/NativeShell.kt');
-  assert.match(shell, /cachedWebUrl/, '要缓存切走前的远程网页 URL');
   assert.match(shell, /pocketCurrentSession/, 'eval 脚本要读远程页当前会话 id');
   assert.match(
     shell,
     /evalWithResult/,
     '要有带返回值的 eval 拿远程页读数',
   );
-  // 切网页分支直接用缓存 URL 导航，不再经本地 session 屏 resumeLast 二次跳。
-  const toggle = shell.slice(shell.indexOf('fun toggleViewMode'));
-  assert.match(toggle, /cachedWebUrl/, '切网页分支要用缓存的远程 URL');
+  // 切网页必须与常驻池合一：网页模式永远停在当前电脑的回环页，不再回切远程真实地址。
+  const toggle = shell.slice(
+    shell.indexOf('fun toggleViewMode()'),
+    shell.indexOf('private fun writeViewMode'),
+  );
+  assert.doesNotMatch(
+    toggle,
+    /writeViewMode\(next,\s*"",\s*back\)/,
+    '不能再把缓存的远程 URL 传给 writeViewMode 去 loadUrl',
+  );
+  assert.doesNotMatch(
+    toggle,
+    /cachedWebUrl/,
+    '切网页不再读缓存的远程地址：网页模式永远停在当前电脑的回环页',
+  );
+  assert.match(shell, /openSession\(/, '切网页要借常驻入口回到当前会话的回环页');
+});
+
+test('writeViewMode 切网页时走 openResident，不再有 targetOverride 直连远程地址的旁路', () => {
+  const shell = read('app/src-tauri/android/native/NativeShell.kt');
+  const fn = shell.slice(
+    shell.indexOf('private fun writeViewMode'),
+    shell.indexOf('fun setLandscape'),
+  );
+  assert.ok(fn.length > 0, '要找到 writeViewMode 边界');
+  assert.doesNotMatch(
+    fn,
+    /targetOverride/,
+    '网页模式统一停回环口，writeViewMode 不该再有直接 loadUrl 远程地址的旁路',
+  );
+  assert.match(
+    fn,
+    /openResident\(/,
+    '切网页写模式成功后要走 openResident 回当前机器的回环页',
+  );
+  assert.match(
+    fn,
+    /sid\.isNotEmpty\(\)/,
+    '空会话 id 不能走 openResident：Rust 会当成新建会话造空条目，要退回会话屏',
+  );
 });
 
 test('本地页原生启动：seedViewers 先补记、带 server/session 直接开聊天页、有兜底链', () => {

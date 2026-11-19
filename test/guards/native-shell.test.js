@@ -338,3 +338,52 @@ test('跨机器通知：后台时按事件类型发系统通知，前台仍走�
   assert.ok(/onResume\(\)[\s\S]{0,400}setForeground\(true\)/.test(activity), 'onResume 置前台');
   assert.ok(/onPause\(\)[\s\S]{0,300}setForeground\(false\)/.test(activity), 'onPause 置后台');
 });
+
+// ---------- 会话产物：原生事件与解析 ----------
+
+test('产物事件从 Rust 到 Kotlin 全链路接线：kind、解析、抽屉刷新', () => {
+  const sink = read(`${NATIVE_DIR}/NativeShellSink.kt`);
+  const shell = read(`${NATIVE_DIR}/NativeShell.kt`);
+  const models = read(`${NATIVE_DIR}/Models.kt`);
+  // kind 常量必须与 Rust KIND_ARTIFACTS 同值，否则 push_event 发过来没人认。
+  assert.ok(
+    /const val KIND_ARTIFACTS = "artifacts"/.test(sink),
+    'NativeShellSink 要有 KIND_ARTIFACTS="artifacts"，与 Rust 同值',
+  );
+  // onEvent 要接住这条事件并解析、推给抽屉。
+  const ev = shell.slice(shell.indexOf('override fun onEvent'));
+  assert.ok(/KIND_ARTIFACTS ->/.test(ev), 'onEvent 要处理 KIND_ARTIFACTS');
+  assert.ok(/ArtifactParser\.parseArtifacts\(/.test(ev), '事件载荷要经 ArtifactParser 解析');
+  assert.ok(/renderArtifacts\(/.test(ev), '解析结果要推给右抽屉');
+  // 解析器字段与 Task 1 产物项一一对应；走容错的 Json helper，不裸 getString。
+  assert.ok(/object ArtifactParser/.test(models), 'Models.kt 要有 ArtifactParser');
+  assert.ok(/fun parseArtifacts\(/.test(models), 'ArtifactParser 要有 parseArtifacts');
+  assert.ok(/data class Artifact/.test(models), '要有产物的 data class');
+  for (const field of ['path', 'name', 'source']) {
+    assert.ok(
+      new RegExp(`Json\\.str\\([^,]+, "${field}"\\)`).test(models),
+      `解析器要用 Json.str 容错读 ${field}`,
+    );
+  }
+});
+
+test('原生产物下载路径与 Rust/JS 同源，且走已路由的 openExternal', () => {
+  const src = nativeSource();
+  const shell = read(`${NATIVE_DIR}/NativeShell.kt`);
+  const rust = read('app/src-tauri/src/lib.rs');
+  const js = read('lib/artifacts.mjs');
+  // 三处同一路径字面量：Rust 常量、JS 常量、Kotlin 常量。专门盯 Kotlin（SSOT 守卫不扫 .kt）。
+  assert.match(rust, /const FILE_DOWNLOAD_PATH: &str = "\/__dsh-pocket\/file";/);
+  assert.match(js, /FILE_DOWNLOAD_PATH\s*=\s*'\/__dsh-pocket\/file'/);
+  assert.match(src, /\/__dsh-pocket\/file/, 'Kotlin 侧下载路径要与 Rust/JS 同值');
+  // 点击用 openExternal（ACTION_VIEW → 系统下载器），不引入新路由 / 新权限。
+  assert.ok(
+    /shell\.openExternal\(/.test(src),
+    '产物行点击要交系统打开：复用已路由的 shell.openExternal',
+  );
+  // 绝对回环 URL：ACTION_VIEW 没有 WebView cookie，token 由 LineRelay 自动补。
+  assert.ok(
+    /127\.0\.0\.1:\$relayPort/.test(shell) || /artifactBaseUrl/.test(src),
+    '下载链接要用本机回环绝对地址，token 交给 LineRelay 注入',
+  );
+});

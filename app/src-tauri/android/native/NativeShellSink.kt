@@ -14,6 +14,8 @@ object NativeShellSink {
   /** 与 Rust 侧 `native_bridge::push_event` 的 kind 一致。 */
   const val KIND_STATUS = "status"
   const val KIND_SESSIONS = "sessions"
+  /** 会话产物快照：Rust 聚合完推过来，右抽屉画在积分面板上方。 */
+  const val KIND_ARTIFACTS = "artifacts"
   const val KIND_UPDATE = "update"
   const val KIND_VIEW = "view"
   /** Rust 全自动配对成功、tc 地址已写回地址簿，壳据此重拉触发自动建隧道。 */

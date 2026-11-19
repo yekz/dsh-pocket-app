@@ -636,6 +636,8 @@ pub(crate) struct AppState {
     /// 远程页里的抽屉只能由壳注入（页面拿不到别的机器地址，也收不到 Tauri 事件），
     /// 所以它们渲染时用的就是这份快照——注入那一刻的内容，不是实时流。
     sessions_snapshot: serde_json::Value,
+    /// 最近一次拉到的「所有电脑的产物」快照。远程页抽屉由壳 eval 注入这份快照。
+    artifacts_snapshot: serde_json::Value,
     /// 最近一次取到的更新清单（原样保存在内存里）。
     ///
     /// 为什么要壳去取：远程页的注入立面没有 Tauri IPC，而更新清单服务器没有 CORS 头，
@@ -668,6 +670,8 @@ pub(crate) struct AppState {
     overview_closed: Vec<String>,
     /// 会话推流信号总线。AppState 只持有引用，线程间共享同一条总线。
     sessions_bus: Arc<SessionsBus>,
+    /// 产物 SSE 推流信号总线（与 sessions_bus 同型，独立一条：产物帧不惊动会话聚合线程）。
+    artifacts_bus: Arc<SessionsBus>,
     /// 每次探测发起时领的单调序号（网络 I/O 前领，写回时按它仲裁新旧）。
     probe_seq_next: u64,
     /// 每台机器最近一次写回的探测序号；序号小的结果不能覆盖它。
@@ -698,6 +702,7 @@ impl Default for AppState {
             net_rev: 0,
             session_auth_hold: HashMap::new(),
             sessions_snapshot: serde_json::json!({ "at": 0, "servers": [] }),
+            artifacts_snapshot: serde_json::json!({ "at": 0, "servers": [] }),
             update_info: serde_json::Value::Null,
             view_lru: Vec::new(),
             split: Vec::new(),
@@ -708,6 +713,7 @@ impl Default for AppState {
             overview_edges: Vec::new(),
             overview_closed: Vec::new(),
             sessions_bus: Arc::new(SessionsBus::new()),
+            artifacts_bus: Arc::new(SessionsBus::new()),
             probe_seq_next: 0,
             probe_seq: HashMap::new(),
             tailcat: line::TailcatState::default(),
@@ -1585,6 +1591,15 @@ pub(crate) fn urlencode(s: &str) -> String {
 const SESSIONS_PATH: &str = "/__dsh-pocket/sessions";
 /// 会话推流端点（与 lib/sessions.mjs 的 SESSIONS_STREAM_PATH 同值，守卫测试盯着）。
 const SESSIONS_STREAM_PATH: &str = "/__dsh-pocket/sessions/stream";
+/// 会话产物快照端点（与 lib/artifacts.mjs 的 ARTIFACTS_PATH 同值，守卫测试盯着）。
+const ARTIFACTS_PATH: &str = "/__dsh-pocket/artifacts";
+/// 会话产物推流端点（与 lib/artifacts.mjs 的 ARTIFACTS_STREAM_PATH 同值，守卫测试盯着）。
+const ARTIFACTS_STREAM_PATH: &str = "/__dsh-pocket/artifacts/stream";
+/// 原生事件 kind：右侧抽屉产物区（Kotlin NativeShellSink.KIND_ARTIFACTS 同值）。
+const KIND_ARTIFACTS: &str = "artifacts";
+/// 产物文件下载端点（与 lib/artifacts.mjs 的 FILE_DOWNLOAD_PATH 同值）。
+/// 立面里的下载链接由壳注入这个值，不在 JS 里硬编码第二份（SSOT）。
+const FILE_DOWNLOAD_PATH: &str = "/__dsh-pocket/file";
 /// 任务/子代理计数端点（与 lib/live.mjs 的 LIVE_PATH 同值，守卫测试盯着）。
 const LIVE_PATH: &str = "/__dsh-pocket/live";
 /// AG-UI run 端点路径（与 lib/agui.mjs 的 AGUI_RUN_PATH 同值，守卫测试盯着）。
@@ -1755,6 +1770,17 @@ fn sessions_url(base: &str, pin: &str) -> String {
 /// 订阅推流的地址：同样带 `?token=<PIN>`。SSE 是长连接，PIN 只在建连时校验一次。
 fn sessions_stream_url(base: &str, pin: &str) -> String {
     format!("{}{}?token={}", base.trim_end_matches('/'), SESSIONS_STREAM_PATH, urlencode(pin.trim()))
+}
+
+/// 产物快照地址：带 `?token=<PIN>` 一次性通过鉴权。
+/// 不传 session 参数：插件侧会解析当前会话（Rust 壳带不出 sessionId）。
+fn artifacts_url(base: &str, pin: &str) -> String {
+    format!("{}{}?token={}", base.trim_end_matches('/'), ARTIFACTS_PATH, urlencode(pin.trim()))
+}
+
+/// 产物推流地址：SSE 长连接，PIN 只在建连时校验一次。
+fn artifacts_stream_url(base: &str, pin: &str) -> String {
+    format!("{}{}?token={}", base.trim_end_matches('/'), ARTIFACTS_STREAM_PATH, urlencode(pin.trim()))
 }
 
 /// 这轮该走哪条线拉快照：内网优先（快、不花流量），否则公网；都不在线就不拉。
@@ -2264,6 +2290,302 @@ fn spawn_sessions_subscribers(shared: Shared) {
                 spawned.insert(id, gen);
             }
             // 地址簿删掉的机器：从表里摘掉，它的线程会在 gen 变化时自己退出。
+            spawned.retain(|id, _| live.contains(id));
+            bus.wait_signal(Duration::from_secs(SESSIONS_SUB_IDLE_SECS));
+        }
+    });
+}
+
+// ---------- 右侧抽屉：从每台机器的插件拉会话产物 ----------
+//
+// 与会话快照同构：壳只做「聚合 + 转发」。产物列表由各机器插件
+// （lib/artifacts.mjs）从当前会话的 deliverables/presented + workspace/changes
+// 两类事件派生并去重，壳不理解交付/改动的语义，否则两处规则迟早漂移。
+
+/// 拉一台机器的产物快照（阻塞；调用方在后台线程里跑）。
+fn fetch_artifacts(channel: &str, base: &str, pin: &str) -> Result<serde_json::Value, (u16, String)> {
+    let agent = build_probe_agent(SESSIONS_TIMEOUT_MS);
+    // 带 x-dsh-pocket-app：PIN 过期时不让每轮 ?token= 记一次猜密码（源码安全审计）。
+    let res = app_tagged(agent.get(&artifacts_url(base, pin)))
+        .call()
+        .map_err(|e| (0, why_failed(&e, SESSIONS_TIMEOUT_MS)))?;
+    let code = res.status();
+    let line = line::LineId::parse(channel).map_or("线路", |l| l.label());
+    // 旧插件没有产物端点：线路是通的，只是版本旧。说清楚比「没产物」有用。
+    if code == 404 {
+        return Err((404, format!(
+            "{line} 线路通了，但这台电脑的插件没有产物端点；把 dsh-pocket 插件升级到最新版"
+        )));
+    }
+    if code == 401 || code == 403 || code == 429 {
+        return Err((code, format!("{line} 线路要求密码：密码可能已更新，或被多次尝试临时锁定")));
+    }
+    if code >= 400 {
+        return Err((code, format!("{line} 线路回了 {code}")));
+    }
+    let body = res.into_string().map_err(|e| (0, format!("读产物快照失败：{e}")))?;
+    serde_json::from_str(&body).map_err(|e| (0, format!("产物快照不是合法 JSON：{e}")))
+}
+
+/// 一台机器的产物行。快照里只取 artifacts 数组（generatedAt 每帧都变，不进 diff）。
+fn artifact_entry_json(server: &Server, error: Option<String>, snapshot: Option<&serde_json::Value>) -> serde_json::Value {
+    let mut entry = serde_json::json!({ "id": server.id, "name": server.name });
+    if !server.platform.trim().is_empty() {
+        entry["platform"] = serde_json::Value::String(server.platform.trim().to_string());
+    }
+    if let Some(err) = error {
+        entry["error"] = serde_json::Value::String(err);
+    }
+    let artifacts = snapshot
+        .and_then(|s| s.get("artifacts"))
+        .and_then(|v| v.as_array())
+        .cloned()
+        .unwrap_or_default();
+    entry["artifacts"] = serde_json::Value::Array(artifacts);
+    entry
+}
+
+/// 聚合一次所有机器的产物快照。纯取数，不发事件（测试直接调它）。
+fn collect_artifacts(shared: &Shared) -> serde_json::Value {
+    let (servers, statuses, lan_capable, holds) = {
+        let st = shared.lock().unwrap();
+        (st.servers.clone(), st.status.clone(), st.lan_capable, st.session_auth_hold.clone())
+    };
+    let now = Instant::now();
+    let mut hold_until: Vec<(String, Instant)> = Vec::new();
+    let mut entries: Vec<serde_json::Value> = Vec::with_capacity(servers.len());
+
+    for server in &servers {
+        if let Some(until) = holds.get(&server.id) {
+            if *until > now {
+                let left = (*until - now).as_secs().max(1);
+                entries.push(artifact_entry_json(server, Some(format!("密码不对或刚被临时锁定，{left} 秒后自动重试")), None));
+                continue;
+            }
+        }
+        let mut candidates = sessions_candidates(server, statuses.get(&server.id));
+        if !lan_capable {
+            candidates.retain(|c| c.0 != "lan");
+        }
+        if candidates.is_empty() {
+            entries.push(artifact_entry_json(server, None, None));
+            continue;
+        }
+        let mut last_err: Option<String> = None;
+        let mut done = false;
+        for (channel, base, pin) in candidates {
+            match fetch_artifacts(channel, &base, &pin) {
+                Ok(snapshot) => {
+                    entries.push(artifact_entry_json(server, None, Some(&snapshot)));
+                    done = true;
+                    break;
+                }
+                Err((code, err)) => {
+                    if matches!(code, 401 | 403 | 429) {
+                        hold_until.push((server.id.clone(), now + SESSION_AUTH_HOLD));
+                    }
+                    last_err = Some(err);
+                }
+            }
+        }
+        if !done {
+            entries.push(artifact_entry_json(server, last_err, None));
+        }
+    }
+
+    if !hold_until.is_empty() {
+        let mut st = shared.lock().unwrap();
+        for (id, until) in hold_until {
+            st.session_auth_hold.insert(id, until);
+        }
+    }
+    serde_json::json!({ "at": now_ms(), "servers": entries })
+}
+
+/// 真 diff 签名：去掉每轮都变的 at 与各产物项的 generatedAt，只比内容。
+fn artifacts_signature(payload: &serde_json::Value) -> String {
+    let mut v = payload.clone();
+    if let Some(obj) = v.as_object_mut() {
+        obj.remove("at");
+        obj.remove("generatedAt");
+        if let Some(servers) = obj.get_mut("servers").and_then(|s| s.as_array_mut()) {
+            for entry in servers {
+                if let Some(e) = entry.as_object_mut() {
+                    e.remove("generatedAt");
+                }
+            }
+        }
+    }
+    v.to_string()
+}
+
+/// 从一段 SSE 文本里只取 snapshot / patch 帧的 data 载荷（ping / retry 忽略）。
+/// 纯函数，便于用含多帧与噪声的文本直接红测。
+fn parse_artifacts_frames(text: &str) -> Vec<serde_json::Value> {
+    let mut out = Vec::new();
+    let mut event: Option<String> = None;
+    for raw in text.lines() {
+        let line = raw.trim_end_matches('\r');
+        if let Some(rest) = line.strip_prefix("event:") {
+            event = Some(rest.trim().to_string());
+        } else if let Some(rest) = line.strip_prefix("data:") {
+            if matches!(event.as_deref(), Some("snapshot") | Some("patch")) {
+                if let Ok(v) = serde_json::from_str::<serde_json::Value>(rest.trim()) {
+                    out.push(v);
+                }
+            }
+        } else if line.trim().is_empty() {
+            event = None; // 空行＝一帧结束
+        }
+    }
+    out
+}
+
+/// 远程页立面没有 Tauri IPC：把产物快照 eval 进 `window.__pocketArtifacts`，
+/// 立面的 setter 接住就重画。与 `push_sessions_snapshot` 同一套补推范式。
+fn push_artifacts_snapshot(app: &AppHandle, payload: &serde_json::Value) {
+    let lit = serde_json::to_string(payload).unwrap_or_else(|_| "null".to_string());
+    let js = format!("window.__pocketArtifacts = {lit};");
+    #[cfg(desktop)]
+    {
+        if let Some(window) = app.get_window("main") {
+            for webview in window.webviews() {
+                let _ = webview.eval(&js);
+            }
+        } else {
+            for webview in app.webview_windows().values() {
+                let _ = webview.eval(&js);
+            }
+        }
+    }
+    #[cfg(mobile)]
+    {
+        if let Some(webview) = app.get_webview("main") {
+            let _ = webview.eval(&js);
+        }
+    }
+}
+
+/// 产物聚合的唯一出口：collect → 真 diff → 写回 → 三路广播。
+/// SSE 来帧、兜底轮询、配置变更都只调它，不再各写一份 emit。
+fn recompute_artifacts(app: &AppHandle, shared: &Shared) {
+    let payload = collect_artifacts(shared);
+    let count = payload
+        .get("servers")
+        .and_then(|v| v.as_array())
+        .map(|a| a.len())
+        .unwrap_or(0);
+    {
+        let mut st = shared.lock().unwrap();
+        if artifacts_signature(&payload) == artifacts_signature(&st.artifacts_snapshot) {
+            return;
+        }
+        st.artifacts_snapshot = payload.clone();
+    }
+    crate::native_log::log(format!("产物快照已更新：{count} 台"));
+    // 三路：原生抽屉（Kotlin）、Tauri 事件（页面）、立面 eval（远程页）。
+    native_bridge::push_event(KIND_ARTIFACTS, &payload);
+    let _ = app.emit("pocket://artifacts", payload.clone());
+    push_artifacts_snapshot(app, &payload);
+}
+
+/// 产物兜底聚合线程：等 SSE 信号或低频兜底，醒来委托 [`recompute_artifacts`]。
+fn spawn_artifacts_sync(app: AppHandle, shared: Shared) {
+    let bus = shared.lock().unwrap().artifacts_bus.clone();
+    std::thread::spawn(move || loop {
+        if !shared.lock().unwrap().polling_paused {
+            recompute_artifacts(&app, &shared);
+        }
+        bus.wait(Duration::from_secs(SESSIONS_SYNC_SECS));
+    });
+}
+
+/// 一条产物 SSE 长连接。只读「有没有来数据」，不解析帧内容：
+/// 聚合全在 [`collect_artifacts`] 里算（SSOT），这里再算一份必然漂移。
+fn stream_artifacts(shared: &Shared, base: &str, pin: &str, gen: u64) -> StreamOutcome {
+    // 只设连上/单次读超时，绝不设整体 .timeout()（长连接会被掐断）。
+    let agent = ureq::AgentBuilder::new()
+        .timeout_connect(Duration::from_secs(SESSIONS_STREAM_CONNECT_SECS))
+        .timeout_read(Duration::from_secs(SESSIONS_STREAM_READ_SECS))
+        .redirects(0)
+        .build();
+    let res = match app_tagged(agent.get(&artifacts_stream_url(base, pin)))
+        .set("accept", "text/event-stream")
+        .call()
+    {
+        Ok(res) => res,
+        Err(ureq::Error::Status(404, _)) => return StreamOutcome::Unsupported,
+        Err(_) => return StreamOutcome::Broken,
+    };
+    let bus = shared.lock().unwrap().artifacts_bus.clone();
+    let mut reader = res.into_reader();
+    let mut buf = [0u8; 2048];
+    let mut quiet = 0u32;
+    loop {
+        let drop = {
+            let st = shared.lock().unwrap();
+            shouldDropStream(st.polling_paused, bus.gen() != gen, quiet)
+        };
+        if let Some(outcome) = drop {
+            return outcome;
+        }
+        match reader.read(&mut buf) {
+            Ok(0) => return StreamOutcome::Broken,
+            Ok(_) => {
+                quiet = 0;
+                bus.signal();
+            }
+            Err(e) if matches!(e.kind(), std::io::ErrorKind::TimedOut | std::io::ErrorKind::WouldBlock) => {
+                quiet += 1;
+            }
+            Err(_) => return StreamOutcome::Broken,
+        }
+    }
+}
+
+/// 一台机器一条产物长连接。断线退避重连，配置一变就收线退出。
+fn subscribe_artifacts(shared: Shared, bus: Arc<SessionsBus>, base: String, pin: String, gen: u64) {
+    loop {
+        let paused = shared.lock().unwrap().polling_paused;
+        if paused || bus.gen() != gen {
+            return;
+        }
+        match stream_artifacts(&shared, &base, &pin, gen) {
+            StreamOutcome::Stop => return,
+            StreamOutcome::Unsupported => {
+                std::thread::sleep(Duration::from_secs(SESSIONS_STREAM_OLD_PLUGIN_RETRY_SECS));
+            }
+            StreamOutcome::Broken => {
+                std::thread::sleep(Duration::from_secs(SESSIONS_STREAM_RETRY_SECS));
+            }
+        }
+    }
+}
+
+/// 产物订阅连接池管理线程：按地址簿给每台机器起一条 SSE 长连接。
+/// 复用 `sessions_targets`（同机器同线路选择规则），gen 变化收线重开。
+fn spawn_artifacts_subscribers(shared: Shared) {
+    let bus = shared.lock().unwrap().artifacts_bus.clone();
+    std::thread::spawn(move || {
+        let mut spawned: HashMap<String, u64> = HashMap::new();
+        loop {
+            let gen = bus.gen();
+            if shared.lock().unwrap().polling_paused {
+                spawned.clear();
+                bus.wait_signal(Duration::from_secs(SESSIONS_SUB_IDLE_SECS));
+                continue;
+            }
+            let mut live: Vec<String> = Vec::new();
+            for (id, base, pin) in sessions_targets(&shared) {
+                live.push(id.clone());
+                if spawned.get(&id) == Some(&gen) {
+                    continue;
+                }
+                let s = shared.clone();
+                let b = bus.clone();
+                std::thread::spawn(move || subscribe_artifacts(s, b, base, pin, gen));
+                spawned.insert(id, gen);
+            }
             spawned.retain(|id, _| live.contains(id));
             bus.wait_signal(Duration::from_secs(SESSIONS_SUB_IDLE_SECS));
         }
@@ -4949,6 +5271,7 @@ pub(crate) fn save_server_inner(
         let servers = st.servers.clone();
         // 地址簿一改，订阅连接池要按新列表重连、聚合线程也立刻跑一轮。
         st.sessions_bus.bump_gen();
+        st.artifacts_bus.bump_gen();
         servers
     };
     write_servers(app, &servers)?;
@@ -4992,6 +5315,7 @@ pub(crate) fn delete_server_inner(
     let servers = st.servers.clone();
     // 地址簿一改，订阅连接池要按新列表重连、聚合线程也立刻跑一轮。
     st.sessions_bus.bump_gen();
+    st.artifacts_bus.bump_gen();
     drop(st);
     write_servers(app, &servers)?;
     // 删掉的机器要释放本机端口，否则同 id 重新加回来会撞在自己身上。
@@ -5242,6 +5566,7 @@ fn notify_network_changed(app: AppHandle, state: tauri::State<Shared>, reason: O
         mark_network_changed(&mut st);
         // lan/wan 可能变了：订阅连接池按新线路重连、聚合线程立刻跑一轮。
         st.sessions_bus.bump_gen();
+        st.artifacts_bus.bump_gen();
     }
     // 立刻推一次状态：mark_network_changed 已经把每条线标成「切换中」，
     // 但探测要 1 秒后才跑、跑完才 emit。不在这里推的话，用户关掉 Wi-Fi 后
@@ -5277,6 +5602,7 @@ fn set_lan_capable(app: AppHandle, state: tauri::State<Shared>, capable: bool) -
     if changed {
         // 内网可达性一变，订阅连接池要换线重连（lan/wan 切换）。
         state.lock().unwrap().sessions_bus.bump_gen();
+        state.lock().unwrap().artifacts_bus.bump_gen();
         let shared = state.inner().clone();
         emit_status_if_changed(&app, &shared);
     }
@@ -5298,6 +5624,7 @@ fn set_polling_paused(state: tauri::State<Shared>, paused: bool) {
     }
     // 后台挂起要收掉所有 SSE 长连接；回到前台按新 gen 重连并立刻补一轮聚合。
     st.sessions_bus.bump_gen();
+    st.artifacts_bus.bump_gen();
 }
 
 /// 立刻重探一台电脑的两条线路：新增/编辑后马上调，不必等 10 秒轮询，
@@ -5907,6 +6234,9 @@ stroke-width=\"1.7\" stroke-linecap=\"round\" stroke-linejoin=\"round\"><path d=
         .replace("__UPDATE_INFO__", &update_lit)
         .replace("__LINKS__", &links_lit)
         .replace("__SESSIONS__", &sessions_lit)
+        // 产物下载路径由壳注入（与 lib/artifacts.mjs 的 FILE_DOWNLOAD_PATH 同源）：
+        // 立面拼下载链接时只读这个值，避免 Rust/JS 两处路径字面量漂移。
+        .replace("__FILE_DOWNLOAD_PATH__", FILE_DOWNLOAD_PATH)
         // 品牌 mark 是随 App 打包的静态资源（构建期从 dsh-claude-style 裁好）：
         // 抽屉在远程页里，跨插件拉图要过鉴权，实测 401，所以只能内联进来。
         .replace("__BRANDS__", BRAND_MARKS)
@@ -6799,6 +7129,15 @@ html.pd-rdraw,html.pd-rdraw body{overflow-x:hidden}
 /* 原生壳自己画右抽屉时，页面里这一份连同遮罩一起藏掉。不删节点：桌面端、
    以及还没装新壳的旧版本仍然靠它们，删了会在那些场合变成「点了没反应」。 */
 html.pd-ncred #__pocket_credits,html.pd-ncred #__pocket_cmask{display:none!important}
+/* 会话产物区：贴在右抽屉滚动区顶部、积分面板之前。独立一张卡，不复用积分的节点。 */
+#__pocket_artifacts{padding:2px 0 12px;border-bottom:1px solid var(--bar-line)}
+#__pocket_artifacts .pa-t{font:10.5px/1.3 var(--pd-sans);letter-spacing:.06em;color:var(--bar-dim);padding:2px 0 6px}
+#__pocket_artifacts .pa-row{display:flex;align-items:baseline;gap:6px;padding:6px 0;border-top:1px solid var(--bar-line)}
+/* 文件名是可点下载链接：点一下浏览器按 content-disposition 存到系统下载目录。 */
+#__pocket_artifacts .pa-name{flex:1 1 auto;min-width:0;overflow:hidden;text-overflow:ellipsis;white-space:nowrap;font:12.5px/1.3 var(--pd-sans);color:var(--bar-clay);text-decoration:none;-webkit-tap-highlight-color:transparent}
+#__pocket_artifacts .pa-name:active{text-decoration:underline}
+#__pocket_artifacts .pa-meta{flex:0 0 auto;font:9.5px/1.2 var(--pd-mono);color:var(--bar-dim)}
+#__pocket_artifacts .pa-empty{font:11.5px/1.4 var(--pd-sans);color:var(--bar-dim);padding:2px 0}
 .pr-head{flex:0 0 auto;display:flex;align-items:center;gap:8px;padding:12px 8px 8px 12px}
 .pr-head .t{flex:1 1 auto;min-width:0;overflow:hidden;text-overflow:ellipsis;white-space:nowrap;font:600 15.5px/1.2 var(--pd-serif)}
 .pr-head .at{flex:0 0 auto;font:10px/1 var(--pd-mono);color:var(--bar-dim);font-variant-numeric:tabular-nums}
@@ -7687,6 +8026,81 @@ const REMOTE_FACADE_JS: &str = r#"
   document.documentElement.appendChild(rMask);
   document.documentElement.appendChild(rDrawer);
 
+  // ---- 会话产物区：贴在积分面板上方，数据由壳 eval 进 window.__pocketArtifacts ----
+  // 形状 { at, servers:[{ id, name, platform?, artifacts:[{path,name,source,description?,added?,deleted?}], error? }] }。
+  // 当前这一台由 LINKS 里的 .cur 认；远程页自己 fetch 的是同一台机器的同源代理，
+  // 所以下载链接拼相对路径即可（FILE_DOWNLOAD_PATH 由壳注入，不在 JS 里硬编码）。
+  var aBox = document.createElement('div');
+  aBox.id = '__pocket_artifacts';
+  var aTitle = text('div', 'pa-t', '会话产物');
+  aBox.appendChild(aTitle);
+  rBody.appendChild(aBox); // 插在积分卡之前：后续 buildCredits 的 sum/groups 都追加在它后面
+  var aSig = '';
+
+  /** 找到「当前这台机器」的产物行：按 LINKS 里标 .cur 的 id 取。 */
+  function currentArtifacts(data) {
+    var servers = (data && data.servers) || [];
+    var curId = '';
+    for (var i = 0; i < LINKS.length; i++) if (LINKS[i].cur) curId = LINKS[i].id;
+    for (var j = 0; j < servers.length; j++) if (servers[j].id === curId) return servers[j];
+    return null;
+  }
+
+  /**
+   * 产物区刷新：只改文字与链接，不整块重建（滚动中不跳）。
+   * 文件名来自 DSH 宿主，一律走 textContent / setAttribute，不按 HTML 拼。
+   */
+  function renderArtifacts() {
+    var data = window.__pocketArtifacts;
+    var cur = currentArtifacts(data);
+    var artifacts = (cur && cur.artifacts) || [];
+    var sig = '';
+    for (var i = 0; i < artifacts.length; i++) {
+      sig += '|' + (artifacts[i].path || '') + ':' + (artifacts[i].name || '') + ':' + (artifacts[i].source || '');
+    }
+    sig += '#' + (cur && cur.error ? cur.error : '') + '#' + artifacts.length;
+    if (sig === aSig) return;
+    aSig = sig;
+    // 清掉旧行，保留标题节点。
+    aBox.textContent = '';
+    aBox.appendChild(aTitle);
+    if (cur && cur.error) {
+      var err = text('div', 'pa-empty', cur.error);
+      aBox.appendChild(err);
+      return;
+    }
+    if (!artifacts.length) {
+      aBox.appendChild(text('div', 'pa-empty', '暂无产物'));
+      return;
+    }
+    for (var k = 0; k < artifacts.length; k++) {
+      var a = artifacts[k] || {};
+      var row = text('div', 'pa-row');
+      // 下载链接：相对路径走同源代理，token 取页面里已注入的 PIN，path/name 都 URL 编码。
+      var href = '__FILE_DOWNLOAD_PATH__'
+        + '?path=' + encodeURIComponent(a.path || '')
+        + '&name=' + encodeURIComponent(a.name || '')
+        + '&token=' + encodeURIComponent(pin || '');
+      var link = document.createElement('a');
+      link.className = 'pa-name';
+      link.setAttribute('href', href);
+      link.setAttribute('download', a.name || '');
+      link.textContent = a.name || a.path || '产物';
+      row.appendChild(link);
+      var meta = '';
+      if (a.source === 'delivered') meta = '交付';
+      else if (a.source === 'changed') meta = '改动' + (a.added || a.deleted ? ' +' + (a.added || 0) + ' −' + (a.deleted || 0) : '');
+      if (meta) row.appendChild(text('span', 'pa-meta', meta));
+      aBox.appendChild(row);
+    }
+  }
+
+  // 壳算出新产物快照后用 eval 写 window.__pocketArtifacts，setter 接住立刻重画。
+  Object.defineProperty(window, '__pocketArtifacts', {
+    set: function (next) { if (!next) return; renderArtifacts(); },
+    configurable: true
+  });
+
   /** 千分位；没有数值（插件还没读到）写破折号，不写 0——0 是「真的没积分」。 */
   function num(n) {
     if (n === null || n === undefined || n === '' || isNaN(n)) return '—';
@@ -7804,6 +8218,9 @@ const REMOTE_FACADE_JS: &str = r#"
   rBody.addEventListener('scroll', function () { rScrollAt = Date.now(); }, { passive: true });
 
   function renderCredits() {
+    // 产物区与积分共用这一条 2 秒节拍：积分数据由页面拉、产物数据由壳 eval 补推，
+    // 但重画都在这里发生——不另起一个定时器，省得开合抽屉时两处状态对不上。
+    renderArtifacts();
     var data = window.__DCC_CREDITS__;
     var nat = nativeRight();
     if (nat) {
@@ -8119,6 +8536,8 @@ pub fn run() {
                 spawn_watcher(app.handle().clone(), shared.clone());
                 spawn_sessions_sync(app.handle().clone(), shared.clone());
                 spawn_sessions_subscribers(shared.clone());
+                spawn_artifacts_sync(app.handle().clone(), shared.clone());
+                spawn_artifacts_subscribers(shared.clone());
                 spawn_update_check(app.handle().clone(), shared.clone());
                 // 窗口是 visible:false 起的（避免白闪），正常由前端 ready 后调 show_main。
                 // 前端脚本一旦崩了没人调，窗口就永远不出现 —— 兜底 4 秒后强制显示。
@@ -9179,6 +9598,55 @@ mod tests {
         assert_eq!(sessions_signature(&a), sessions_signature(&b));
         let c = serde_json::json!({ "at": 999999, "servers": [{ "id": "s1", "workspaces": [{}] }] });
         assert_ne!(sessions_signature(&a), sessions_signature(&c));
+    }
+
+    /// 产物签名忽略 at 与 generatedAt：否则每帧的 generatedAt 都变，抽屉被无变化重画。
+    #[test]
+    fn artifacts_signature_ignores_timestamps() {
+        let a = serde_json::json!({
+            "at": 1,
+            "servers": [{ "id": "s1", "generatedAt": 111, "artifacts": [{ "path": "/a.txt", "name": "a.txt" }] }]
+        });
+        let b = serde_json::json!({
+            "at": 999999,
+            "servers": [{ "id": "s1", "generatedAt": 999, "artifacts": [{ "path": "/a.txt", "name": "a.txt" }] }]
+        });
+        assert_eq!(artifacts_signature(&a), artifacts_signature(&b));
+        let c = serde_json::json!({
+            "at": 999999,
+            "servers": [{ "id": "s1", "generatedAt": 999, "artifacts": [{ "path": "/b.txt", "name": "b.txt" }] }]
+        });
+        assert_ne!(artifacts_signature(&a), artifacts_signature(&c));
+    }
+
+    /// SSE 帧解析：从含 retry / ping / 两帧的文本里只取两条 data 载荷。
+    #[test]
+    fn parse_artifacts_frames_only_takes_snapshot_and_patch() {
+        let text = concat!(
+            "retry: 3000\n\n",
+            "event: snapshot\ndata: {\"generatedAt\":1,\"artifacts\":[{\"name\":\"a.txt\"}]}\n\n",
+            ": ping\n\n",
+            "event: patch\ndata: {\"generatedAt\":2,\"artifacts\":[{\"name\":\"b.txt\"}]}\n\n",
+            "event: heartbeat\ndata: {\"ignored\":true}\n\n",
+        );
+        let frames = parse_artifacts_frames(text);
+        assert_eq!(frames.len(), 2, "只取 snapshot 与 patch 两帧");
+        assert_eq!(frames[0]["artifacts"][0]["name"], "a.txt");
+        assert_eq!(frames[1]["artifacts"][0]["name"], "b.txt");
+    }
+
+    /// 一条 404、一条有数据：产物行只对有数据那条带 artifacts，404 那条带 error。
+    #[test]
+    fn artifact_entry_keeps_error_and_artifacts_separate() {
+        let s1 = Server { id: "s1".into(), name: "电脑一".into(), ..server() };
+        let s2 = Server { id: "s2".into(), name: "电脑二".into(), ..server() };
+        let snap = serde_json::json!({ "generatedAt": 1, "artifacts": [{ "name": "a.txt" }] });
+        let ok = artifact_entry_json(&s1, None, Some(&snap));
+        let err = artifact_entry_json(&s2, Some("旧插件".into()), None);
+        assert_eq!(ok["artifacts"][0]["name"], "a.txt");
+        assert_eq!(ok.get("error"), None);
+        assert_eq!(err["artifacts"].as_array().unwrap().len(), 0);
+        assert_eq!(err["error"], "旧插件");
     }
 
     /// 连接池每台机器只订一条线：内网优先、尊重 lan_capable、密码冷却期不建连。

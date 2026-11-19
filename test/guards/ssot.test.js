@@ -67,6 +67,12 @@ test('SSE 合流端点字符串只出现一次', () => {
   assertSingle("'/__dsh-pocket/sse-mux'", 'lib/sse-mux.mjs');
 });
 
+test('产物快照 / 推送 / 下载三个端点字符串各只定义一次', () => {
+  assertSingle("'/__dsh-pocket/artifacts'", 'lib/artifacts.mjs');
+  assertSingle("'/__dsh-pocket/artifacts/stream'", 'lib/artifacts.mjs');
+  assertSingle("'/__dsh-pocket/file'", 'lib/artifacts.mjs');
+});
+
 test('relay 帧常量只定义在 relay-protocol.mjs', () => {
   assertSingle('export const HEADER_LEN', 'lib/relay-protocol.mjs');
   assertSingle('export const MAX_FRAME_BYTES', 'lib/relay-protocol.mjs');
