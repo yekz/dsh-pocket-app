@@ -52,3 +52,18 @@ test('style.css 有工具条与提问卡样式', () => {
   assert.match(css, /\.chat-toolbar/, '工具条样式');
   assert.match(css, /\.chat-question-card/, '提问卡样式');
 });
+
+test('命令执行结果要显示出来，不能成功就丢', () => {
+  const jsx = read('app/src/chat.jsx');
+  // 宿主 commands.execute 会回一段文本（acp-cache 报告能到几 KB）。前端只写日志
+  // 等于用户点了命令什么也看不到。必须有结果面板渲染 execution.result.text。
+  assert.match(jsx, /commandResult/, '命令结果要有状态');
+  assert.match(jsx, /execution\?\.result/, '读取 execution.result');
+  assert.match(jsx, /chat-command-result/, '结果面板样式钩子');
+  assert.match(jsx, /setCommandResult/, '执行成功后写结果');
+});
+
+test('style.css 有命令结果面板样式', () => {
+  const css = read('app/src/style.css');
+  assert.match(css, /\.chat-command-result/, '命令结果面板样式');
+});

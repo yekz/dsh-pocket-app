@@ -165,6 +165,9 @@ function ChatToolbar({ capabilities, pendingRef, log }) {
   const [commands, setCommands] = useState([]);
   const [menu, setMenu] = useState(null); // 'models' | 'commands' | null
   const [busy, setBusy] = useState(false);
+  // 命令执行结果：宿主 commands.execute 会回一段文本（acp-cache 报告能到几 KB）。
+  // 只写日志等于用户点了命令什么也看不到，所以留一个可关闭的结果面板。
+  const [commandResult, setCommandResult] = useState(null);
   const imageInput = useRef(null);
   const fileInput = useRef(null);
 
@@ -216,8 +219,22 @@ function ChatToolbar({ capabilities, pendingRef, log }) {
     try {
       const hint = cmd.input?.hint ?? (cmd.name.startsWith('/') ? cmd.name : `/${cmd.name}`);
       const r = await capabilities.executeCommand(hint === cmd.name ? `/${cmd.name}` : hint);
-      if (!r.ok) log?.('warn', `命令 ${cmd.name} 失败：${r.error?.message ?? '?'}`);
-    } catch { /* 静默 */ } finally { setBusy(false); }
+      if (!r.ok) {
+        log?.('warn', `命令 ${cmd.name} 失败：${r.error?.message ?? '?'}`);
+        setCommandResult({ name: cmd.name, text: `执行失败：${r.error?.message ?? '?'}`, failed: true });
+      } else {
+        // 宿主回 {execution:{commandId,result:{kind,text}}}；text 是要给用户看的内容。
+        const text = r.execution?.result?.text;
+        setCommandResult({
+          name: cmd.name,
+          text: typeof text === 'string' && text.length > 0 ? text : '命令已执行（没有输出）',
+          failed: r.execution?.result?.kind === 'error',
+        });
+      }
+    } catch (err) {
+      log?.('warn', `命令 ${cmd.name} 异常：${err?.message ?? err}`);
+      setCommandResult({ name: cmd.name, text: `执行异常：${err?.message ?? err}`, failed: true });
+    } finally { setBusy(false); }
   };
 
   const onFiles = async (e, type) => {
@@ -239,6 +256,20 @@ function ChatToolbar({ capabilities, pendingRef, log }) {
 
   return (
     <div className="chat-toolbar">
+      {commandResult && (
+        <div className={`chat-command-result${commandResult.failed ? ' failed' : ''}`} role="status">
+          <div className="chat-command-result-head">
+            <span className="chat-command-result-name">/{commandResult.name}</span>
+            <button
+              type="button"
+              className="chat-command-result-close"
+              onClick={() => setCommandResult(null)}
+              aria-label="关闭命令结果"
+            >×</button>
+          </div>
+          <pre className="chat-command-result-body">{commandResult.text}</pre>
+        </div>
+      )}
       {menu === 'models' && (
         <div className="chat-toolbar-menu" role="listbox" aria-label="选择模型">
           {busy && <div className="chat-toolbar-hint">加载模型…</div>}

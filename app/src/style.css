@@ -826,6 +826,54 @@ button.set-row:hover { color: var(--clay-deep); }
 }
 .chat-toolbar-item:hover { background: var(--clay-wash); }
 .chat-toolbar-hint { padding: 10px; color: var(--muted); font: 12.5px/1.4 var(--sans); text-align: center; }
+/* 命令结果面板：宿主命令回文本（acp-cache 报告能到几 KB），要能读能滚能关。 */
+.chat-command-result {
+  margin: 6px 8px 0;
+  border: 1px solid var(--line-strong);
+  border-radius: 9px;
+  background: var(--surface-2);
+  overflow: hidden;
+}
+.chat-command-result.failed { border-color: color-mix(in oklab, var(--off) 45%, var(--line)); }
+.chat-command-result-head {
+  display: flex;
+  align-items: center;
+  gap: 8px;
+  padding: 6px 9px;
+  border-bottom: 1px solid var(--line);
+  background: color-mix(in srgb, var(--ink) 3%, transparent);
+}
+.chat-command-result-name {
+  flex: 1;
+  min-width: 0;
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+  color: var(--clay-deep);
+  font: 600 12px/1.3 var(--mono);
+}
+.chat-command-result-close {
+  flex: none;
+  width: 22px;
+  height: 22px;
+  padding: 0;
+  border: 0;
+  border-radius: 50%;
+  background: none;
+  color: var(--muted);
+  font: 15px/1 var(--sans);
+  cursor: pointer;
+}
+.chat-command-result-body {
+  margin: 0;
+  padding: 8px 9px;
+  max-height: 34vh;
+  overflow: auto;
+  color: var(--ink-2);
+  font: 11.5px/1.5 var(--mono);
+  white-space: pre-wrap;
+  word-break: break-word;
+}
 /* 提问卡：轮询能力端点拿到的挂起提问，渲染成可点的选项按钮。 */
 .chat-question-cards {
   flex: none;
