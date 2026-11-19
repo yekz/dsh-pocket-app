@@ -76,6 +76,26 @@ class ResidentWebViewPool(
     scheduleIdle()
   }
 
+  /**
+   * 这台机器现在真的停在它自己的回环页上吗。
+   *
+   * entries 登记只说明「分过槽位」，不等于页面还活着：槽位 A 复用 Tauri 主 WebView，
+   * 而主 WebView 同时被本地会话页、原生聊天页借用。切原生模式时它被导航到本地页，
+   * 切回网页若只看 hasResident，就会把那张本地页当成常驻页 activate 出来——
+   * 真机现象就是右上角写着「原生」（当前是网页模式）却显示本地聊天的骨架屏「正在打开会话…」。
+   *
+   * 判据用「WebView 当前 url 是否以这台机器自己的回环地址开头」，按机器取实例：
+   * A/B 两个槽位地址不同，写死 A 的端口会让 B 槽永远判不在自己页上。
+   */
+  fun isOnMachine(machine: String): Boolean {
+    val slot = synchronized(this) { entries[machine]?.slot ?: return false }
+    val instance = LineRelay.forMachine(machine)
+    val prefix = "http://${instance.ip}:${instance.port()}/"
+    val view = if (slot == 1) secondaryView else mainWebView
+    val url = view?.url ?: return false
+    return url.startsWith(prefix)
+  }
+
   /** 这台机器是不是已经常驻（可以直接切过去，不必导航）。 */
   fun hasResident(machine: String): Boolean = synchronized(this) { entries.containsKey(machine) }
 

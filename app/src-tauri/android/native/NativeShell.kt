@@ -137,25 +137,6 @@ class NativeShell(
     }
   }
 
-  /**
-   * 切走前那张远程网页的地址。网页模式下 WebView 停在远程 DSH 页，本地页不可见；
-   * 切回网页要**直接**回到这张页，不能先落本地 session 屏再 resumeLast 二次跳。
-   * 存 SharedPreferences，冷启动后仍在原生模式时也能回去。
-   */
-  private var cachedWebUrl: String = ""
-    get() {
-      if (field.isEmpty()) {
-        field = activity.getSharedPreferences("dsh_pocket", Context.MODE_PRIVATE)
-          .getString("pocket.webUrl", "") ?: ""
-      }
-      return field
-    }
-    set(value) {
-      field = value
-      activity.getSharedPreferences("dsh_pocket", Context.MODE_PRIVATE)
-        .edit().putString("pocket.webUrl", value).apply()
-    }
-
   private var drawerOpen = false
   private var settingsOpen = false
   /** 桥上下文还没就绪时的重试次数，就绪后归零。 */
@@ -452,8 +433,13 @@ class NativeShell(
         return@whenComplete
       }
       activity.runOnUiThread {
-        // 首次：用 Rust 算出的回环地址加载这台机器的页面。已常驻：无需 loadUrl。
-        if (!wasResident) {
+        // 槽位 A 复用主 WebView，它会被本地会话页/原生聊天页借走。切原生再切回网页后，
+        // entries 里还记着这台机器「已常驻」，但 WebView 早已不在自己的回环页上。
+        // 这时若信 wasResident 跳过加载，activate 出来的是本地骨架屏「正在打开会话…」，
+        // 注入脚本也打在错页面上，永远等不到 [data-conversation-session]。
+        // 所以判据必须是「页面现在真的还在这台机器上」，不只是「登记过」。
+        val onPage = pool.isOnMachine(serverId)
+        if (!onPage) {
           val url = obj?.optString("url", "") ?: ""
           if (!url.isNullOrEmpty()) pool.loadIntoSlot(serverId, url)
         }
@@ -1590,48 +1576,39 @@ class NativeShell(
     errorOf(text) ?: text.trim().take(REASON_MAX_CHARS)
 
   /**
-   * 原生/网页模式切换。权威在 Rust settings.json——网页模式下 WebView 停在远程页，
-   * 本地页的 localStorage 根本加载不到，所以只有壳侧能可靠地读写并让顶栏显示。
+   * 原生/网页模式切换。权威在 Rust settings.json——网页模式下 WebView 停在当前电脑的
+   * 回环页，本地页的 localStorage 根本加载不到，所以只有壳侧能可靠地读写并让顶栏显示。
    *
-   * 写模式后拿 Rust 回的 url（app_link 是唯一拼 URL 的地方）真导航 WebView：
-   * 切原生落本地页 ?pocket_view=chat 开原生聊天页；切网页落会话页由 resumeLast
-   * 连回远程 DSH。切完重拉一次 bootstrap，顶栏按钮文案跟着新模式变。
+   * 两条路都只写模式，落地页由 writeViewMode 统一决定：切原生落本地 ?pocket_view=chat
+   * 开原生聊天页；切网页经 openResident 回当前电脑的回环页——和点会话走同一条常驻路径，
+   * 不再有缓存远程 URL 那条旁路（那条路会让网页模式实际停在远程真实地址，会话固定不动）。
    */
   fun toggleViewMode() {
     val next = if (bootstrap.viewMode == "native") "web" else "native"
-    // 当前就在远程页（要切原生）：先把 URL 与当前会话读出来缓存。
-    // pocketCurrentSession 是注入脚本里的现成函数（屏幕标记 → localStorage → URL），
-    // 读不到就给空串，让 Rust/本地页走 lastViewed / sessionsData 兜底。
     if (next == "native") {
+      // 切原生：读远程页当前会话，落本地聊天页后直接开这条会话。
+      // pocketCurrentSession 是注入脚本里的现成函数（屏幕标记 → localStorage → URL），
+      // 读不到就给空串，让 Rust/本地页走 lastViewed / sessionsData 兜底。
       evalWithResult(
-        "(function(){var u=location.href;var s=(typeof pocketCurrentSession==='function')?pocketCurrentSession():'';" +
-          "return JSON.stringify({url:u,sid:s||''})})()"
+        "(function(){var s=(typeof pocketCurrentSession==='function')?pocketCurrentSession():'';" +
+          "return JSON.stringify({sid:s||''})})()"
       ) { value ->
         val info = try {
-          val raw = JSONObject(value?.trim('"')?.replace("\\\"", "\"") ?: "{}")
-          raw
+          JSONObject(value?.trim('"')?.replace("\\\"", "\"") ?: "{}")
         } catch (e: Throwable) { JSONObject() }
-        val url = info.optString("url", "")
-        if (url.startsWith("http")) cachedWebUrl = url
         writeViewMode(next, info.optString("sid", ""))
       }
       return
     }
-    // 切回网页：直接回切走前缓存的远程 URL，不再经本地 session 屏 resumeLast 二次跳。
-    val back = cachedWebUrl
-    if (back.isEmpty()) {
-      // 没有缓存（例如冷启动就在原生）：写模式后落到本地 session 屏，让本地页自己续。
-      writeViewMode(next, "")
-    } else {
-      writeViewMode(next, "", back)
-    }
+    // 切网页：只写模式，writeViewMode 走常驻池回当前会话的回环页。
+    writeViewMode(next, currentSessionId)
   }
 
   /**
-   * 写视图模式并导航。serverId/sessionId 只在切原生时有值，交给 Rust 拼落地链接；
-   * targetOverride 只在切网页时有值，直接用缓存的远程 URL。
+   * 写视图模式并决定落地页。serverId/sessionId 交给 Rust 拼原生聊天落地链接；
+   * 网页模式不再接远程地址旁路，统一经 openResident 回当前电脑的回环页。
    */
-  private fun writeViewMode(mode: String, sid: String, targetOverride: String = "") {
+  private fun writeViewMode(mode: String, sid: String) {
     val body = JSONObject().put("mode", mode).put("serverId", currentServerId).put("sessionId", sid).toString()
     NativeShellBridge.submit("shell.viewMode", body).whenComplete { raw, err ->
       val text = raw ?: ""
@@ -1642,21 +1619,35 @@ class NativeShell(
       val root = try { JSONObject(text) } catch (e: Throwable) { null } ?: run {
         return@whenComplete
       }
-      val url = if (targetOverride.isNotEmpty()) targetOverride else root.optString("url", "")
-      if (url.isEmpty()) return@whenComplete
       activity.runOnUiThread {
-        // 远程 DSH 页是 SPA，注册了 beforeunload / 路由守卫，eval 里的
-        // location.href= 会被它吞掉（实测模式切了但页面没走）。壳直接持有
-        // WebView，用 loadUrl 是真导航，不受远程页 JS 环境影响。
-        val view = webView
-        if (view != null) {
-          try {
-            view.loadUrl(url)
-          } catch (e: Throwable) {
-            evalScript("location.href=" + JSONObject.quote(url))
-          }
+        // 空 sid（冷启动就在原生、还没开过会话）不能走 openResident：Rust 会把它当成
+        // 「新建会话」造出一条空条目。这种情况退回 Rust 的会话屏落地页，让本地页自己续。
+        val wentResident = if (mode == "web" && residentPool != null &&
+          currentServerId.isNotEmpty() && sid.isNotEmpty()) {
+          // 网页模式与点会话合一条路：回当前电脑的回环页，会话列表/状态/子代理都走回环中继。
+          // openResident 会核对 WebView 是不是还在这台机器上，不是就重新加载回环地址。
+          val pool = residentPool!!
+          openResident(currentServerId, sid, workspaceOf(currentServerId, sid), pool, isNew = false)
+          true
         } else {
-          evalScript("location.href=" + JSONObject.quote(url))
+          false
+        }
+        if (!wentResident) {
+          // 切原生落本地聊天页（app_chat_link），或没有当前机器的兜底：Rust 给的会话落地页。
+          // 远程 DSH 页是 SPA，eval 的 location.href= 会被路由守卫吞掉，必须真 loadUrl。
+          val url = root.optString("url", "")
+          if (url.isNotEmpty()) {
+            val view = webView
+            if (view != null) {
+              try {
+                view.loadUrl(url)
+              } catch (e: Throwable) {
+                evalScript("location.href=" + JSONObject.quote(url))
+              }
+            } else {
+              evalScript("location.href=" + JSONObject.quote(url))
+            }
+          }
         }
         refreshBootstrap(force = true)
       }
