@@ -22,7 +22,30 @@ fn bake_update_url() {
     println!("cargo:rustc-env=DSH_POCKET_UPDATE_URL={url}");
 }
 
+/// Windows 的 test harness 也要声明 v6 common-controls 依赖。
+///
+/// 为什么需要：tauri_build 把 v6 manifest（TaskDialogIndirect 等）通过
+/// cargo:rustc-link-arg-bins 链到 bins。cargo test --lib 的 test harness 不是 bin，
+/// 拿不到 manifest，加载器退回 comctl32 v5，加载期报 0xc0000139
+/// （STATUS_ENTRYPOINT_NOT_FOUND）。这里用链接器的 /MANIFESTDEPENDENCY 给 target
+/// 补一条 v6 依赖声明。它只写 manifest，不引入 resource.lib，所以不会和 bins
+/// 已有的资源冲突（重复的 VERSION/RT_MANIFEST 会触发 CVT1100）。
+fn link_test_manifest_on_windows() {
+    // 用 CARGO_CFG_TARGET_OS 而非 cfg!(target_os)：后者是 build script 的编译主机，
+    // 交叉编译 Android 时它也等于 windows，会把 Windows 链接参数误加进 Android 目标。
+    let Ok(target_os) = std::env::var("CARGO_CFG_TARGET_OS") else {
+        return;
+    };
+    if target_os != "windows" {
+        return;
+    }
+    println!(
+        "cargo:rustc-link-arg=/MANIFESTDEPENDENCY:type='win32' name='Microsoft.Windows.Common-Controls' version='6.0.0.0' processorArchitecture='*' publicKeyToken='6595b64144ccf1df' language='*'"
+    );
+}
+
 fn main() {
     bake_update_url();
-    tauri_build::build()
+    tauri_build::build();
+    link_test_manifest_on_windows();
 }

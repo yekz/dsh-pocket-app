@@ -58,7 +58,7 @@ test('snapshot：交付事件解析成产物，命中缓存后不再读宿主', 
   const b = await hub.snapshot('s1');
   assert.equal(calls, 1, '命中缓存不应重复构建');
   assert.equal(a, b);
-  assert.deepEqual(a.artifacts.map((x) => x.path), ['/w/report.md']);
+  assert.deepEqual(a.artifacts.map((x) => x.path), [path.resolve('/w/report.md')]);
   assert.equal(a.generatedAt, 1000);
   hub.stop();
 });
@@ -121,7 +121,7 @@ test('handleRequest：快照端点出 JSON，未知路径出 404', async () => {
   assert.equal(ok.code, 200);
   assert.match(ok.headers['content-type'], /json/);
   const body = JSON.parse(ok.written);
-  assert.equal(body.artifacts[0].path, '/w/a.txt');
+  assert.equal(body.artifacts[0].path, path.resolve('/w/a.txt'));
 
   const missing = fakeRes();
   await hub.handleRequest(fakeReq('/__dsh-pocket/nope'), missing);
@@ -229,7 +229,7 @@ test('snapshot：超过缓存上限时淘汰旧会话（LRU 分支）', async ()
   for (let i = 0; i < 205; i += 1) await hub.snapshot(`sess-${i}`);
   // 再取第一个：已被淘汰则重新构建，仍正常返回（不会因淘汰而损坏取数）。
   const again = await hub.snapshot('sess-0');
-  assert.equal(again.artifacts[0].path, '/w/sess-0.txt');
+  assert.equal(again.artifacts[0].path, path.resolve('/w/sess-0.txt'));
   hub.stop();
 });
 

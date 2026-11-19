@@ -11,7 +11,6 @@ import { readFileSync, mkdtempSync, writeFileSync, mkdirSync } from 'node:fs';
 import { tmpdir } from 'node:os';
 import path from 'node:path';
 import test from 'node:test';
-import { pathToFileURL } from 'node:url';
 
 const root = new URL('../../', import.meta.url);
 function read(p) {
@@ -23,8 +22,8 @@ const artifactsSrc = read('lib/artifacts.mjs');
 const proxySrc = read('lib/proxy.mjs');
 const webRpcSrc = read('lib/web-rpc.js');
 
-const mod = await import(pathToFileURL(new URL('lib/artifacts.mjs', root).pathname).href);
-const { isFileReadAllowed } = await import(pathToFileURL(new URL('lib/web-rpc.js', root).pathname).href);
+const mod = await import(new URL('lib/artifacts.mjs', root).href);
+const { isFileReadAllowed } = await import(new URL('lib/web-rpc.js', root).href);
 
 test('路径常量与大小上限各只定义一次', () => {
   assert.equal(count("'/__dsh-pocket/file'", artifactsSrc), 1, 'FILE_DOWNLOAD_PATH 只在 artifacts.mjs 定义一次');
