@@ -1562,7 +1562,7 @@ test('握手过渡页：首次落地带回同源第二跳，第二跳之后能�
           const i = kv.indexOf('=');
           jar[kv.slice(0, i)] = kv.slice(i + 1);
         }
-        resolve({ status: res.statusCode, handshake: res.headers['x-dsh-pocket-handshake'], body });
+        resolve({ status: res.statusCode, handshake: res.headers['x-dsh-pocket-handshake'], headers: res.headers, body });
       });
     });
     req.on('error', reject);
@@ -1584,11 +1584,13 @@ test('握手过渡页：首次落地带回同源第二跳，第二跳之后能�
 
     for (const k of Object.keys(jar)) delete jar[k]; // 模拟 ITP 丢掉跨站那次的 cookie
 
-    // 2) 同源第二跳：重新种上 pocket cookie，并跳到干净根路径
+    // 2) 同源第二跳：重新种上 pocket cookie，并让浏览器自己跟上游的 303。
+    //    这一跳不再改写成过渡页：过渡页靠 meta refresh 自我跳转，第二跳再给过渡页
+    //    就会无限自我刷新，真机现象是停在「正在进入…」出不来（2026-11-19）。
     const second = await get(hopUrl);
-    assert.equal(second.status, 200);
+    assert.equal(second.status, 303, '第二跳直接把 303 透传给浏览器');
+    assert.equal(second.headers?.location ?? '/', '/', '仍回干净根路径');
     assert.ok(jar.dsh_pocket_token, '第二跳必须种下 pocket cookie');
-    assert.equal(nextOf(second.body), '/', '第二跳之后回干净根路径');
 
     // 3) 干净根路径：直接是真实页面
     const third = await get('/');

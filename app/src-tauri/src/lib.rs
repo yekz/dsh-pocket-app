@@ -1375,6 +1375,23 @@ pub(crate) fn remember_relay_port(machine: &str, port: u16) {
 /// 端口决定 IP（见 relay_ip_for_port），这里只存端口。
 static RELAY_SLOTS: std::sync::Mutex<Vec<(String, u16)>> = std::sync::Mutex::new(Vec::new());
 
+/// 当前显示的是哪台电脑的常驻页（空串＝页面在本地列表页/原生聊天页）。
+///
+/// 常驻页由 Kotlin 池自建，Rust 读不到它的 URL：`app.get_webview_window("main")`
+/// 拿到的主 WebView 平时显示本地页。所以「页面停在哪台机器上」只能由调用方上报：
+/// Kotlin 每次让某个槽位登场前先调 `shell.residentTarget`，那里记下机器 id；
+/// 一旦 Rust 自己导航（`open_view`），就说明页面不再是常驻页，清空。
+static VIEW_MACHINE: std::sync::Mutex<String> = std::sync::Mutex::new(String::new());
+
+pub(crate) fn set_view_machine(id: &str) {
+    let mut cur = VIEW_MACHINE.lock().unwrap_or_else(|e| e.into_inner());
+    *cur = id.to_string();
+}
+
+fn view_machine() -> String {
+    VIEW_MACHINE.lock().unwrap_or_else(|e| e.into_inner()).clone()
+}
+
 /// Kotlin 侧槽位分配变化时整表替换。重复上报同一个分配无副作用。
 pub(crate) fn set_relay_slots(slots: Vec<(String, u16)>) {
     let mut cur = RELAY_SLOTS.lock().unwrap_or_else(|e| e.into_inner());
@@ -1439,23 +1456,10 @@ fn view_entry(server: &Server, channel: &str, tailcat_base: &str) -> Option<Stri
 /// 「这台电脑的页面该停在哪个地址」由机器槽位决定；这里只判断当前页是不是
 /// 落在任一槽位上——换线时据此决定要不要导航。
 #[cfg(mobile)]
-fn page_on_relay(app: &AppHandle) -> bool {
-    let Some(view) = app
-        .get_webview_window("main")
-        .or_else(|| app.webview_windows().values().next().cloned())
-    else {
-        return false;
-    };
-    let Ok(cur) = view.url() else {
-        return false;
-    };
-    if cur.scheme() != "http" {
-        return false;
-    }
-    let host = cur.host_str().unwrap_or_default();
-    let port = cur.port_or_known_default().unwrap_or(0);
-    // 两个槽位都算中继页；单个全局端口（槽位还没登记时）也要认。
-    host == RELAY_IP_A || host == RELAY_IP_B || effective_relay_port() == port && host == "127.0.0.1"
+fn page_on_relay(_app: &AppHandle) -> bool {
+    // 常驻页是 Kotlin 自建的 WebView，Rust 读不到它的 URL；「当前有没有停在该机器
+    // 回环页上」由 resident_target / open_view 维护的 VIEW_MACHINE 说了算。
+    !view_machine().is_empty()
 }
 
 /// 桌面端没有中继，这个判定恒假。
@@ -1484,38 +1488,12 @@ fn same_origin(a: &Url, b: &Url) -> bool {
 /// 只在当前页面是 http/https 时才认：停在本地列表页（`tauri.localhost`）时
 /// 必须走导航，否则脚本打在自己写的页面上，什么也不会发生。
 #[cfg(mobile)]
-fn mobile_page_on_server(app: &AppHandle, server: &Server) -> bool {
-    let Some(view) = app
-        .get_webview_window("main")
-        .or_else(|| app.webview_windows().values().next().cloned())
-    else {
-        return false;
-    };
-    let Ok(cur) = view.url() else {
-        return false;
-    };
-    if !matches!(cur.scheme(), "http" | "https") {
-        return false;
-    }
-    // 有中继时页面永远停在 127.0.0.1:<端口>，三条线的真实入口都不在这个地址上，
-    // 拿它们比一个也不等。能不能原地注入由调用方按「active 是不是这台」判，
-    // 这里只确认页面确实是那张远程页，不是本地列表页。
-    // 常驻槽位下，每台电脑各有一个回环口。认任一槽位地址即可——「是不是这台」
-    // 由调用方的 active 判定，这里只确认页面确实停在本机中继上。
-    let (slot_ip, slot_port) = relay_addr_for(&server.id);
-    if cur.scheme() == "http"
-        && cur.host_str() == Some(slot_ip.as_str())
-        && cur.port_or_known_default() == Some(slot_port)
-    {
-        return true;
-    }
-    // 三条线都要比：漏了 tailcat 的话，停在 Tailcat 页面时会被判成「不在
-    // 这台电脑的页面上」，于是再点一次就整页重载，草稿和滚动位置全丢。
-    line::LineId::ALL.iter().any(|line| {
-        entry_url(server, line.as_str())
-            .and_then(|u| Url::parse(&u).ok())
-            .is_some_and(|entry| same_origin(&cur, &entry))
-    })
+fn mobile_page_on_server(_app: &AppHandle, server: &Server) -> bool {
+    // 常驻槽位下每台电脑各有一个池自建 WebView，Rust 读不到它的 URL。
+    // 「当前显示的是不是这台」由 resident_target / open_view 维护的 VIEW_MACHINE 说了算。
+    // 注意这里不再做 origin 比较：常驻页的地址永远是 http://<回环 IP>:<端口>，
+    // 拿三条线的真实入口去比一个也不等，只会把它判成「不在这一页」而白重载一次。
+    view_machine() == server.id
 }
 
 
@@ -2764,6 +2742,8 @@ pub(crate) fn resident_target(
         let mut st = shared.lock().unwrap_or_else(|e| e.into_inner());
         st.active = Some((server_id.to_string(), channel.clone()));
     }
+    // 页面马上要切到这台机器的常驻槽位上：Rust 之后要知道「当前显示的是谁」。
+    set_view_machine(server_id);
     let js = if session_id.is_empty() {
         new_session_js(workspace)
     } else {
@@ -4445,6 +4425,8 @@ fn open_view_labeled(
             .or_else(|| app.webview_windows().values().next().cloned())
             .ok_or_else(|| "找不到主窗口".to_string())?;
         let target = Url::parse(url).map_err(|e| format!("地址不合法：{e}"))?;
+        // 主 WebView 被导航到本地页（切原生）或别的机器的地址：常驻页不再是当前页。
+        set_view_machine("");
         if let Err(e) = webview.navigate(target) {
             eprintln!("navigate failed: {e}");
         }

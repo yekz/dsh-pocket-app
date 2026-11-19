@@ -82,8 +82,12 @@ test('带 token 的请求只在没有 cookie 时补，否则上游 302 会打转
   // 上游对 ?token= 的回法是「种 cookie + 302 到干净地址」。每个请求都补 token，
   // 那个 302 就永远收敛不了——真机上是 ERR_TOO_MANY_REDIRECTS。
   assert.match(relay, /fun withToken\(path: String, token: String, hasCookie: Boolean\): String/);
-  assert.match(relay, /if \(hasCookie \|\| token\.isEmpty\(\)\) \{/);
+  assert.match(relay, /if \(\(hasCookie && !hop\) \|\| token\.isEmpty\(\)\) \{/,
+    'cookie 在身上时摘 token，除非这一跳是握手第二跳');
   assert.match(relay, /cookie\.contains\("\$TOKEN_COOKIE="\)/);
+  // 第二跳要重新种 cookie，代理靠 PIN 在同一个源里再发一次 Set-Cookie；
+  // 跟着 cookie 一起摘掉就变成空转，页面停在过渡页反复刷新（2026-11-19 真机）。
+  assert.match(relay, /val hop = kept\.any \{ it\.startsWith\("\$HANDSHAKE_HOP_PARAM="\) \}/);
 });
 
 test('换线时清掉回环口的凭据 cookie，不自己写口令', () => {

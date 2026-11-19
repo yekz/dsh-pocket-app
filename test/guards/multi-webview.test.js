@@ -101,9 +101,14 @@ test('Rust 按机器算中继地址，page_on_relay 覆盖两个槽', () => {
   assert.match(lib, /fn relay_addr_for\(/, '按机器取 IP:端口');
   assert.match(lib, /fn relay_port_for\(/, '按机器取端口');
   assert.match(lib, /fn effective_relay_addr\(/, '要验活');
-  assert.match(lib, /fn page_on_relay\(app: &AppHandle\) -> bool/, '仍保留同名判定');
-  const fn = lib.slice(lib.indexOf('fn page_on_relay(app: &AppHandle) -> bool'));
-  assert.match(fn.slice(0, 900), /RELAY_IP_B|relay_addr_for|127\.0\.0\.2/, '判定要覆盖 B 槽');
+  assert.match(lib, /fn page_on_relay\(_?app: &AppHandle\) -> bool/, '仍保留同名判定');
+  // 丙 之后常驻页是 Kotlin 池自建的 WebView，Rust 读不到它的 URL：
+  // 判定改成看 VIEW_MACHINE（resident_target 写、open_view 清），不能再读主 WebView 地址。
+  const fn = lib.slice(lib.indexOf('fn page_on_relay'));
+  assert.match(fn.slice(0, 600), /!view_machine\(\)\.is_empty\(\)/, '按 VIEW_MACHINE 判');
+  assert.match(lib, /static VIEW_MACHINE: std::sync::Mutex<String>/, '要有这台机器的记录');
+  assert.match(lib, /set_view_machine\(server_id\);/, 'resident_target 要登记机器');
+  assert.match(lib, /set_view_machine\(""\);/, 'open_view 导航时要清空');
 });
 
 test('Kotlin 把槽位分配报给 Rust', () => {
