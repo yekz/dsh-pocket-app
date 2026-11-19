@@ -280,6 +280,32 @@ test('点版本号：清单跟随重定向取回，取晚了也能就地出结�
   assert.match(js, /flashVer\('正在检查更新…'\)/, '还没取到清单时给「正在检查」而不是「没配服务器」');
 });
 
+test('右侧抽屉产物区：排在积分之上、可读 __pocketArtifacts、文件名可点击下载', () => {
+  const js = cssBlock('REMOTE_FACADE_JS');
+  const css = cssBlock('REMOTE_FACADE_CSS');
+  // 产物区 DOM 必须在积分面板之前 append（用户要求「显示到积分面板上面」）。
+  // 比的是 DOM 插入顺序，不是节点创建顺序：积分卡在 buildCredits 里 append。
+  const aAppend = js.indexOf('rBody.appendChild(aBox)');
+  const creditsAppend = js.indexOf('rBody.appendChild(sum)');
+  assert.ok(aAppend > 0 && creditsAppend > 0, '产物区与积分卡都要追加到抽屉正文');
+  assert.ok(aAppend < creditsAppend, '产物区 DOM 必须排在积分卡之前');
+  assert.match(css, /#__pocket_artifacts\s*\{/, '产物区要有自己的样式（不复用积分面板）');
+  // 数据来自壳 eval 的 window.__pocketArtifacts，不自己拉接口。
+  assert.match(js, /window\.__pocketArtifacts/, '产物数据只读壳补推的那份');
+  assert.match(js, /Object\.defineProperty\(window, '__pocketArtifacts'/, '要挂 setter，壳 eval 进来就重画');
+  assert.match(js, /function renderArtifacts\(\)/, '要有独立的产物渲染入口');
+  // 下载 URL：路径常量由壳注入（不在 JS 里硬编码第二份），带 token 与 path。
+  assert.match(js, /__FILE_DOWNLOAD_PATH__/, '下载端点路径由壳注入，立面不硬编码');
+  assert.match(rust, /const FILE_DOWNLOAD_PATH: &str = "\/__dsh-pocket\/file";/, 'Rust 侧要有下载路径常量供立面注入');
+  assert.match(js, /__dsh-pocket\/file|FILE_DOWNLOAD/, '下载 URL 要指向下载端点');
+  assert.match(js, /download/, '链接带 download 属性/走下载语义');
+  assert.match(js, /token=/, '下载 URL 要带 token（与页面同源鉴权一致）');
+  assert.match(js, /encodeURIComponent/, 'path 与 name 要 URL 编码');
+  assert.match(js, /暂无产物/, '空态文案要有');
+  // 文案与链接都走 textContent / setAttribute，不拼 HTML（文件名来自 DSH 宿主）。
+  assert.match(js, /textContent/, '产物文字走 textContent，不能按 HTML 拼');
+});
+
 test('底栏任务计数可点：点一下展开/收起页面里的任务清单', () => {
   const css = cssBlock('BAR_CSS');
   const js = cssBlock('INJECT_JS');

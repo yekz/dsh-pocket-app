@@ -1597,6 +1597,9 @@ const ARTIFACTS_PATH: &str = "/__dsh-pocket/artifacts";
 const ARTIFACTS_STREAM_PATH: &str = "/__dsh-pocket/artifacts/stream";
 /// 原生事件 kind：右侧抽屉产物区（Kotlin NativeShellSink.KIND_ARTIFACTS 同值）。
 const KIND_ARTIFACTS: &str = "artifacts";
+/// 产物文件下载端点（与 lib/artifacts.mjs 的 FILE_DOWNLOAD_PATH 同值）。
+/// 立面里的下载链接由壳注入这个值，不在 JS 里硬编码第二份（SSOT）。
+const FILE_DOWNLOAD_PATH: &str = "/__dsh-pocket/file";
 /// 任务/子代理计数端点（与 lib/live.mjs 的 LIVE_PATH 同值，守卫测试盯着）。
 const LIVE_PATH: &str = "/__dsh-pocket/live";
 /// AG-UI run 端点路径（与 lib/agui.mjs 的 AGUI_RUN_PATH 同值，守卫测试盯着）。
@@ -6231,6 +6234,9 @@ stroke-width=\"1.7\" stroke-linecap=\"round\" stroke-linejoin=\"round\"><path d=
         .replace("__UPDATE_INFO__", &update_lit)
         .replace("__LINKS__", &links_lit)
         .replace("__SESSIONS__", &sessions_lit)
+        // 产物下载路径由壳注入（与 lib/artifacts.mjs 的 FILE_DOWNLOAD_PATH 同源）：
+        // 立面拼下载链接时只读这个值，避免 Rust/JS 两处路径字面量漂移。
+        .replace("__FILE_DOWNLOAD_PATH__", FILE_DOWNLOAD_PATH)
         // 品牌 mark 是随 App 打包的静态资源（构建期从 dsh-claude-style 裁好）：
         // 抽屉在远程页里，跨插件拉图要过鉴权，实测 401，所以只能内联进来。
         .replace("__BRANDS__", BRAND_MARKS)
@@ -7123,6 +7129,15 @@ html.pd-rdraw,html.pd-rdraw body{overflow-x:hidden}
 /* 原生壳自己画右抽屉时，页面里这一份连同遮罩一起藏掉。不删节点：桌面端、
    以及还没装新壳的旧版本仍然靠它们，删了会在那些场合变成「点了没反应」。 */
 html.pd-ncred #__pocket_credits,html.pd-ncred #__pocket_cmask{display:none!important}
+/* 会话产物区：贴在右抽屉滚动区顶部、积分面板之前。独立一张卡，不复用积分的节点。 */
+#__pocket_artifacts{padding:2px 0 12px;border-bottom:1px solid var(--bar-line)}
+#__pocket_artifacts .pa-t{font:10.5px/1.3 var(--pd-sans);letter-spacing:.06em;color:var(--bar-dim);padding:2px 0 6px}
+#__pocket_artifacts .pa-row{display:flex;align-items:baseline;gap:6px;padding:6px 0;border-top:1px solid var(--bar-line)}
+/* 文件名是可点下载链接：点一下浏览器按 content-disposition 存到系统下载目录。 */
+#__pocket_artifacts .pa-name{flex:1 1 auto;min-width:0;overflow:hidden;text-overflow:ellipsis;white-space:nowrap;font:12.5px/1.3 var(--pd-sans);color:var(--bar-clay);text-decoration:none;-webkit-tap-highlight-color:transparent}
+#__pocket_artifacts .pa-name:active{text-decoration:underline}
+#__pocket_artifacts .pa-meta{flex:0 0 auto;font:9.5px/1.2 var(--pd-mono);color:var(--bar-dim)}
+#__pocket_artifacts .pa-empty{font:11.5px/1.4 var(--pd-sans);color:var(--bar-dim);padding:2px 0}
 .pr-head{flex:0 0 auto;display:flex;align-items:center;gap:8px;padding:12px 8px 8px 12px}
 .pr-head .t{flex:1 1 auto;min-width:0;overflow:hidden;text-overflow:ellipsis;white-space:nowrap;font:600 15.5px/1.2 var(--pd-serif)}
 .pr-head .at{flex:0 0 auto;font:10px/1 var(--pd-mono);color:var(--bar-dim);font-variant-numeric:tabular-nums}
@@ -8011,6 +8026,81 @@ const REMOTE_FACADE_JS: &str = r#"
   document.documentElement.appendChild(rMask);
   document.documentElement.appendChild(rDrawer);
 
+  // ---- 会话产物区：贴在积分面板上方，数据由壳 eval 进 window.__pocketArtifacts ----
+  // 形状 { at, servers:[{ id, name, platform?, artifacts:[{path,name,source,description?,added?,deleted?}], error? }] }。
+  // 当前这一台由 LINKS 里的 .cur 认；远程页自己 fetch 的是同一台机器的同源代理，
+  // 所以下载链接拼相对路径即可（FILE_DOWNLOAD_PATH 由壳注入，不在 JS 里硬编码）。
+  var aBox = document.createElement('div');
+  aBox.id = '__pocket_artifacts';
+  var aTitle = text('div', 'pa-t', '会话产物');
+  aBox.appendChild(aTitle);
+  rBody.appendChild(aBox); // 插在积分卡之前：后续 buildCredits 的 sum/groups 都追加在它后面
+  var aSig = '';
+
+  /** 找到「当前这台机器」的产物行：按 LINKS 里标 .cur 的 id 取。 */
+  function currentArtifacts(data) {
+    var servers = (data && data.servers) || [];
+    var curId = '';
+    for (var i = 0; i < LINKS.length; i++) if (LINKS[i].cur) curId = LINKS[i].id;
+    for (var j = 0; j < servers.length; j++) if (servers[j].id === curId) return servers[j];
+    return null;
+  }
+
+  /**
+   * 产物区刷新：只改文字与链接，不整块重建（滚动中不跳）。
+   * 文件名来自 DSH 宿主，一律走 textContent / setAttribute，不按 HTML 拼。
+   */
+  function renderArtifacts() {
+    var data = window.__pocketArtifacts;
+    var cur = currentArtifacts(data);
+    var artifacts = (cur && cur.artifacts) || [];
+    var sig = '';
+    for (var i = 0; i < artifacts.length; i++) {
+      sig += '|' + (artifacts[i].path || '') + ':' + (artifacts[i].name || '') + ':' + (artifacts[i].source || '');
+    }
+    sig += '#' + (cur && cur.error ? cur.error : '') + '#' + artifacts.length;
+    if (sig === aSig) return;
+    aSig = sig;
+    // 清掉旧行，保留标题节点。
+    aBox.textContent = '';
+    aBox.appendChild(aTitle);
+    if (cur && cur.error) {
+      var err = text('div', 'pa-empty', cur.error);
+      aBox.appendChild(err);
+      return;
+    }
+    if (!artifacts.length) {
+      aBox.appendChild(text('div', 'pa-empty', '暂无产物'));
+      return;
+    }
+    for (var k = 0; k < artifacts.length; k++) {
+      var a = artifacts[k] || {};
+      var row = text('div', 'pa-row');
+      // 下载链接：相对路径走同源代理，token 取页面里已注入的 PIN，path/name 都 URL 编码。
+      var href = '__FILE_DOWNLOAD_PATH__'
+        + '?path=' + encodeURIComponent(a.path || '')
+        + '&name=' + encodeURIComponent(a.name || '')
+        + '&token=' + encodeURIComponent(pin || '');
+      var link = document.createElement('a');
+      link.className = 'pa-name';
+      link.setAttribute('href', href);
+      link.setAttribute('download', a.name || '');
+      link.textContent = a.name || a.path || '产物';
+      row.appendChild(link);
+      var meta = '';
+      if (a.source === 'delivered') meta = '交付';
+      else if (a.source === 'changed') meta = '改动' + (a.added || a.deleted ? ' +' + (a.added || 0) + ' −' + (a.deleted || 0) : '');
+      if (meta) row.appendChild(text('span', 'pa-meta', meta));
+      aBox.appendChild(row);
+    }
+  }
+
+  // 壳算出新产物快照后用 eval 写 window.__pocketArtifacts，setter 接住立刻重画。
+  Object.defineProperty(window, '__pocketArtifacts', {
+    set: function (next) { if (!next) return; renderArtifacts(); },
+    configurable: true
+  });
+
   /** 千分位；没有数值（插件还没读到）写破折号，不写 0——0 是「真的没积分」。 */
   function num(n) {
     if (n === null || n === undefined || n === '' || isNaN(n)) return '—';
@@ -8128,6 +8218,9 @@ const REMOTE_FACADE_JS: &str = r#"
   rBody.addEventListener('scroll', function () { rScrollAt = Date.now(); }, { passive: true });
 
   function renderCredits() {
+    // 产物区与积分共用这一条 2 秒节拍：积分数据由页面拉、产物数据由壳 eval 补推，
+    // 但重画都在这里发生——不另起一个定时器，省得开合抽屉时两处状态对不上。
+    renderArtifacts();
     var data = window.__DCC_CREDITS__;
     var nat = nativeRight();
     if (nat) {
