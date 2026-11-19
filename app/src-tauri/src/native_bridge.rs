@@ -60,7 +60,6 @@ pub const DRAWER_LEVELS: [&str; 3] = ["server", "workspace", "session"];
 /// 桥方法。字符串到方法的映射单独抽出来，桌面上就能测，不用真机。
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
 pub enum Method {
-    Log,
     /// 按等级读日志页内容。参数 `{"level":"info|warn|error"}`，返回 `{"text":"..."}`。
     /// 只返回对应等级文件，不含其它等级：用户点哪个等级就看哪一份。
     LogLevel,
@@ -155,7 +154,6 @@ pub fn route(method: &str) -> Option<Method> {
         "shell.logTz" => Some(Method::LogTz),
         "shell.navState" => Some(Method::NavState),
         "shell.navAck" => Some(Method::NavAck),
-        "shell.log" => Some(Method::Log),
         "shell.logLevel" => Some(Method::LogLevel),
         "shell.logWrite" => Some(Method::LogWrite),
         _ => None,
@@ -512,7 +510,6 @@ fn dispatch_inner(method: &str, params: &str) -> String {
             crate::note_nav_ack(&ctx.shared, seq);
             json!({ "seq": seq, "acked": true }).to_string()
         }
-        Method::Log => json!({ "text": crate::native_log::dump() }).to_string(),
         Method::LogLevel => {
             let level = field(params, "level");
             json!({ "text": crate::native_log::dump_level(&level) }).to_string()
