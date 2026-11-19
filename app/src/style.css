@@ -578,6 +578,12 @@ html.native-shell .drawer-mask {
   background: color-mix(in srgb, var(--off) 12%, transparent);
   overflow-wrap: anywhere;
 }
+/* 离线回填的列表：还在，但压暗成「上次读到的」，不和当前状态混为一谈。
+   hover 提亮，让用户确认这些行仍然可点、可翻。 */
+.drawer-group.stale .drawer-ws,
+.drawer-group.stale .drawer-session { opacity: .55; }
+.drawer-group.stale .drawer-ws:hover,
+.drawer-group.stale .drawer-session:hover { opacity: .85; }
 
 /* 底部入口区：固定贴底，列表再长也挤不走。左边设置，右边添加电脑。 */
 .drawer-foot {

@@ -347,13 +347,18 @@ impl LineStatus {
     ///
     /// 内网、公网两路**并发**探（改前是串行：1 台机器最坏 3s+3s=6s，3 台就 18s，
     /// 比 10 秒轮询间隔还长，看门狗线程永远不空闲）。并发后最坏仍是 3s。
-    fn probe_server(server: &Server, lan_capable: bool, tailcat: &line::TailcatState) -> Self {
+    /// `tailcat_states` 是手机侧各条隧道的上报，一条对应一台电脑；按地址找自己那条。
+    fn probe_server(server: &Server, lan_capable: bool, tailcat_states: &[line::TailcatState]) -> Self {
         // 三条线路统一走 LineAdapter：加线路只改 line::lines_for，这里不再按线路
         // 写 if/else。每个 adapter 自己说清入口、密码、跳过理由和怎么探。
         use line::ProbeCtx;
+        let want = server.tailcat_url.trim();
+        let fallback = line::TailcatState::default();
+        let own = tailcat_states.iter().find(|t| !want.is_empty() && t.address.trim() == want)
+            .unwrap_or(&fallback);
         let ctx = ProbeCtx {
             lan_capable,
-            tailcat,
+            tailcat: own,
         };
         let lines = line::lines_for(server);
         let probes = line::measure_all(&lines, &ctx);
@@ -381,9 +386,9 @@ impl LineStatus {
         st.wan_conn_ms = relay.conn_ms;
         st.tailcat_conn_ms = tail.conn_ms;
 
-        // Tailcat 的回环入口：隧道连着且有转发端口时才生成，会话层据此拉流。
-        if tailcat.connected && tailcat.local_port > 0 {
-            st.tailcat_base = format!("http://127.0.0.1:{}", tailcat.local_port);
+        // Tailcat 的回环入口只归给地址匹配的那台电脑；别的机器不能共用这个口。
+        if let Some(base) = resolve_tailcat_base(own, &server.tailcat_url) {
+            st.tailcat_base = base;
         }
         match line::pick_channel(&probes) {
             Some(id) => {
@@ -612,6 +617,18 @@ pub(crate) struct NavTarget {
     url: String,
 }
 
+/// 一台机器上一次成功读到的项目与会话，按机器 id 落盘保存。
+///
+/// 抽屉在断连后仍要画出「上次看到的项目和会话」：只靠上一轮内存快照的话，
+/// App 一重启就全空，用户会以为会话被删了。`at` 是读到它的时刻，界面据此说明
+/// 「这是缓存」而不是当前状态。
+#[derive(Clone, Debug, Default, serde::Serialize, serde::Deserialize)]
+#[serde(rename_all = "camelCase", default)]
+struct CachedWorkspaces {
+    at: u64,
+    workspaces: serde_json::Value,
+}
+
 pub(crate) struct AppState {
     servers: Vec<Server>,
     /// 当前连的是哪台、走哪条线（NavTarget 的派生只读缓存）。
@@ -670,6 +687,9 @@ pub(crate) struct AppState {
     /// 远程页里的抽屉只能由壳注入（页面拿不到别的机器地址，也收不到 Tauri 事件），
     /// 所以它们渲染时用的就是这份快照——注入那一刻的内容，不是实时流。
     sessions_snapshot: serde_json::Value,
+    /// 每台机器上一次成功读到的项目与会话。在线那轮写入，离线那轮回填并落盘，
+    /// 重启后从 sessions-cache.json 读回——抽屉不再因为「这台连不上」而整块消失。
+    session_cache: HashMap<String, CachedWorkspaces>,
     /// 最近一次拉到的「所有电脑的产物」快照。远程页抽屉由壳 eval 注入这份快照。
     artifacts_snapshot: serde_json::Value,
     /// 最近一次取到的更新清单（原样保存在内存里）。
@@ -710,9 +730,9 @@ pub(crate) struct AppState {
     probe_seq_next: u64,
     /// 每台机器最近一次写回的探测序号；序号小的结果不能覆盖它。
     probe_seq: HashMap<String, u64>,
-    /// Tailcat 直连隧道状态，由 Kotlin 侧 TailcatBridge 经 JNI 桥上报。
+    /// 每台电脑各一条 Tailcat 隧道的上报状态，按 address 区分。
     /// Rust 只读，不自己起隧道（客户端是 Kotlin 库）。
-    tailcat: line::TailcatState,
+    tailcat_states: Vec<line::TailcatState>,
     /// 本机稳定的 tailcat nodekey，由 Kotlin 经 shell.tailcatIdentity 上报。
     /// 探测到内网/公网通、且 tailcat 打开时，用它向电脑注册白名单换 tc 地址。
     tailcat_nodekey: String,
@@ -740,6 +760,7 @@ impl Default for AppState {
             net_rev: 0,
             session_auth_hold: HashMap::new(),
             sessions_snapshot: serde_json::json!({ "at": 0, "servers": [] }),
+            session_cache: HashMap::new(),
             artifacts_snapshot: serde_json::json!({ "at": 0, "servers": [] }),
             update_info: serde_json::Value::Null,
             view_lru: Vec::new(),
@@ -754,7 +775,7 @@ impl Default for AppState {
             artifacts_bus: Arc::new(SessionsBus::new()),
             probe_seq_next: 0,
             probe_seq: HashMap::new(),
-            tailcat: line::TailcatState::default(),
+            tailcat_states: Vec::new(),
             tailcat_nodekey: String::new(),
         }
     }
@@ -1915,6 +1936,47 @@ fn artifacts_stream_url(base: &str, pin: &str) -> String {
     format!("{}{}?token={}", base.trim_end_matches('/'), ARTIFACTS_STREAM_PATH, urlencode(pin.trim()))
 }
 
+/// 从手机上报的一批隧道里找出这台电脑自己那条；没配地址或没上报就用空状态。
+fn tailcat_state_for(states: &[line::TailcatState], address: &str) -> line::TailcatState {
+    let want = address.trim();
+    if want.is_empty() {
+        return line::TailcatState::default();
+    }
+    states.iter().find(|t| t.address.trim() == want)
+        .cloned()
+        .unwrap_or_default()
+}
+
+/// 把 Kotlin 上报的一批隧道状态合并进共享状态：同 address 的替换，其余保留。
+/// 空 address 的未连接状态不占条目（清掉该地址时用 connected=false 带 address 上报）。
+fn merge_tailcat_states(states: &mut Vec<line::TailcatState>, incoming: Vec<line::TailcatState>) {
+    for state in incoming {
+        let key = state.address.trim();
+        if key.is_empty() {
+            continue;
+        }
+        if let Some(old) = states.iter_mut().find(|s| s.address.trim() == key) {
+            *old = state;
+        } else {
+            states.push(state);
+        }
+    }
+}
+
+/// 把一条隧道的回环口归给地址匹配的电脑。
+///
+/// 多隧道并行时，每个 address 对应各自 `ServerSocket(0)` 的端口。地址空/没连/
+/// 端口为 0 都不算就绪，避免串台——宁可这条线不通，也不能拿别的电脑的口去拉流。
+fn resolve_tailcat_base(tailcat: &line::TailcatState, address: &str) -> Option<String> {
+    let want = address.trim();
+    let got = tailcat.address.trim();
+    if want.is_empty() || got.is_empty() || want != got {
+        return None;
+    }
+    (tailcat.connected && tailcat.local_port > 0)
+        .then(|| format!("http://127.0.0.1:{}", tailcat.local_port))
+}
+
 /// 这轮该走哪条线拉快照：内网优先（快、不花流量），否则公网；都不在线就不拉。
 fn sessions_line(server: &Server, status: Option<&LineStatus>) -> Option<(&'static str, String, String)> {
     let st = status?;
@@ -1974,43 +2036,101 @@ fn sessions_candidates(server: &Server, status: Option<&LineStatus>) -> Vec<(&'s
     out
 }
 
-/// 上一轮快照里的工作区，按机器 id 索引。
+/// 把这一轮的在线快照记进缓存，返回「缓存真的变了」（变了才写盘）。
 ///
-/// 抽屉在离线时要继续显示上次读到的项目与会话，横幅只说明「现在连不上」。
-/// 拿掉这份缓存就是整块列表消失，用户会以为会话没了。
-fn workspaces_cache(snapshot: &serde_json::Value) -> std::collections::HashMap<String, serde_json::Value> {
-    snapshot
-        .get("servers")
-        .and_then(|v| v.as_array())
-        .map(|arr| {
-            arr.iter()
-                .filter_map(|entry| {
-                    let id = entry.get("id").and_then(|v| v.as_str())?;
-                    let workspaces = entry
-                        .get("workspaces")
-                        .cloned()
-                        .unwrap_or_else(|| serde_json::json!([]));
-                    Some((id.to_string(), workspaces))
-                })
-                .collect()
-        })
-        .unwrap_or_default()
+/// 三条约定：只记 `online == true` 的（离线那格的 workspaces 是回填的旧缓存，
+/// 记它会刷新时间戳，让「上次读到」变成假话）；内容没变不刷新 `at`（否则每 10 秒
+/// 白写一次盘）；地址簿里删掉的机器要清掉，不在抽屉里留幽灵。
+fn remember_workspaces(
+    cache: &mut HashMap<String, CachedWorkspaces>,
+    payload: &serde_json::Value,
+    at: u64,
+) -> bool {
+    let Some(servers) = payload.get("servers").and_then(|v| v.as_array()) else {
+        return false;
+    };
+    let ids: Vec<&str> = servers
+        .iter()
+        .filter_map(|e| e.get("id").and_then(|v| v.as_str()))
+        .collect();
+    let before = cache.len();
+    cache.retain(|id, _| ids.contains(&id.as_str()));
+    let mut changed = cache.len() != before;
+    for entry in servers {
+        if entry.get("online") != Some(&serde_json::Value::Bool(true)) {
+            continue;
+        }
+        let Some(id) = entry.get("id").and_then(|v| v.as_str()) else {
+            continue;
+        };
+        let workspaces = entry
+            .get("workspaces")
+            .cloned()
+            .unwrap_or_else(|| serde_json::json!([]));
+        if cache.get(id).is_some_and(|c| c.workspaces == workspaces) {
+            continue;
+        }
+        cache.insert(id.to_string(), CachedWorkspaces { at, workspaces });
+        changed = true;
+    }
+    changed
+}
+
+/// 缓存文件的内容：坏文件（手改、截断）当作没有缓存，不能让 App 起不来。
+fn parse_sessions_cache(raw: &str) -> HashMap<String, CachedWorkspaces> {
+    serde_json::from_str(raw).unwrap_or_default()
+}
+
+fn sessions_cache_path(app: &AppHandle) -> Result<PathBuf, String> {
+    let mut p = store_path(app)?;
+    p.set_file_name("sessions-cache.json");
+    Ok(p)
+}
+
+fn load_sessions_cache(app: &AppHandle) -> HashMap<String, CachedWorkspaces> {
+    let Ok(p) = sessions_cache_path(app) else { return HashMap::new() };
+    let Ok(raw) = std::fs::read_to_string(&p) else { return HashMap::new() };
+    parse_sessions_cache(&raw)
+}
+
+fn write_sessions_cache(
+    app: &AppHandle,
+    cache: &HashMap<String, CachedWorkspaces>,
+) -> Result<(), String> {
+    let p = sessions_cache_path(app)?;
+    let body = serde_json::to_string_pretty(cache).map_err(|e| e.to_string())?;
+    std::fs::write(&p, body).map_err(|e| format!("写会话缓存失败：{e}"))?;
+    // 里面有项目路径与会话标题：仅本用户可读（与地址簿同一惯例）。
+    #[cfg(unix)]
+    {
+        use std::os::unix::fs::PermissionsExt;
+        let _ = std::fs::set_permissions(&p, std::fs::Permissions::from_mode(0o600));
+    }
+    Ok(())
 }
 
 /// 单台机器的一格：离线时带上原因与上一次的工作区，抽屉据此画横幅而不是清空列表。
+///
+/// 回填的内容打 `stale` / `staleAt`：渲染端据此灰显并说明「这是上次读到的」，
+/// 而不是把它当成当前状态。从没成功过的机器没有缓存，也就不标 stale。
 fn session_entry_json(
     server: &Server,
     channel: Option<(&'static str, String, String)>,
     snapshot: Option<serde_json::Value>,
-    cached_workspaces: Option<&serde_json::Value>,
+    cached: Option<&CachedWorkspaces>,
     error: Option<String>,
 ) -> serde_json::Value {
     let workspaces = snapshot
         .as_ref()
         .and_then(|s| s.get("workspaces"))
-        .or(cached_workspaces)
+        .or_else(|| cached.map(|c| &c.workspaces))
         .cloned()
         .unwrap_or_else(|| serde_json::json!([]));
+    let stale_at = if snapshot.is_none() && workspaces.as_array().is_some_and(|a| !a.is_empty()) {
+        cached.map(|c| c.at)
+    } else {
+        None
+    };
     let mut entry = serde_json::json!({
         "id": server.id,
         "name": server.name,
@@ -2038,6 +2158,10 @@ fn session_entry_json(
         if let Some(kinds) = host.get("notifyKinds").filter(|v| v.is_object()) {
             entry["notifyKinds"] = kinds.clone();
         }
+    }
+    if let Some(at) = stale_at {
+        entry["stale"] = serde_json::Value::Bool(true);
+        entry["staleAt"] = serde_json::json!(at);
     }
     if let Some(err) = error {
         entry["error"] = serde_json::Value::String(err);
@@ -2128,7 +2252,8 @@ fn fetch_sessions(channel: &str, base: &str, pin: &str) -> Result<serde_json::Va
 fn collect_sessions(shared: &Shared) -> serde_json::Value {
     let (servers, statuses, lan_capable, holds, cached) = {
         let st = shared.lock().unwrap();
-        let cached = workspaces_cache(&st.sessions_snapshot);
+        // 用落盘过的缓存而不是上一轮快照：重启后第一轮就能回填上次的项目。
+        let cached = st.session_cache.clone();
         (
             st.servers.clone(),
             st.status.clone(),
@@ -2284,13 +2409,26 @@ fn recompute_sessions(app: &AppHandle, shared: &Shared) {
         .and_then(|v| v.as_array())
         .map(|a| a.len())
         .unwrap_or(0);
-    {
+    let cache_to_save = {
         let mut st = shared.lock().unwrap();
-        if sessions_signature(&payload) == sessions_signature(&st.sessions_snapshot) {
-            crate::native_log::log(format!("会话重算：内容没变（{count} 台），不重推"));
-            return;
+        // 先记这一轮在线读到的东西：离线回填与重启后的列表都靠它。
+        // 内容没变不写盘，所以正常轮询不会产生磁盘写。
+        let dirty = remember_workspaces(&mut st.session_cache, &payload, now_ms());
+        let silent = sessions_signature(&payload) == sessions_signature(&st.sessions_snapshot);
+        if !silent {
+            st.sessions_snapshot = payload.clone();
         }
-        st.sessions_snapshot = payload.clone();
+        (silent, dirty.then(|| st.session_cache.clone()))
+    };
+    let (silent, cache) = cache_to_save;
+    if let Some(cache) = cache {
+        if let Err(e) = write_sessions_cache(app, &cache) {
+            eprintln!("写会话缓存失败：{e}");
+        }
+    }
+    if silent {
+        crate::native_log::log(format!("会话重算：内容没变（{count} 台），不重推"));
+        return;
     }
     crate::native_log::log(format!("会话快照已更新：{count} 台"));
     #[cfg(desktop)]
@@ -5286,15 +5424,15 @@ fn spawn_watcher(app: AppHandle, shared: Shared) {
                 due.iter().map(|s| (s.id.clone(), reserve_probe_seq(&mut st))).collect()
             };
             // 多台电脑并发探，整体耗时 ≈ 最慢的那台（原来是相加）
-            let tailcat = shared.lock().unwrap().tailcat.clone();
+            let tailcats: Vec<line::TailcatState> = shared.lock().unwrap().tailcat_states.clone();
             let probed: Vec<(String, LineStatus)> = std::thread::scope(|scope| {
                 let handles: Vec<_> = due
                     .iter()
                     .map(|s| {
                         let s = s.clone();
-                        let tailcat = tailcat.clone();
+                        let tailcats = tailcats.clone();
                         scope.spawn(move || {
-                            let st = LineStatus::probe_server(&s, lan_capable, &tailcat);
+                            let st = LineStatus::probe_server(&s, lan_capable, &tailcats);
                             (s.id, st)
                         })
                     })
@@ -5877,8 +6015,8 @@ fn probe_now(app: AppHandle, state: tauri::State<Shared>, id: String) -> Result<
         let mut st = state.lock().unwrap();
         reserve_probe_seq(&mut st)
     };
-    let tailcat = state.lock().unwrap().tailcat.clone();
-    let probed = LineStatus::probe_server(&server, lan_capable, &tailcat);
+    let tailcats: Vec<line::TailcatState> = state.lock().unwrap().tailcat_states.clone();
+    let probed = LineStatus::probe_server(&server, lan_capable, &tailcats);
     let ls;
     {
         let mut st = state.lock().unwrap();
@@ -6044,15 +6182,15 @@ pub(crate) fn probe_every_server(app: &AppHandle, shared: &Shared) {
         let mut st = shared.lock().unwrap();
         servers.iter().map(|s| (s.id.clone(), reserve_probe_seq(&mut st))).collect()
     };
-    let tailcat = shared.lock().unwrap().tailcat.clone();
+    let tailcats: Vec<line::TailcatState> = shared.lock().unwrap().tailcat_states.clone();
     let probed: Vec<(String, LineStatus)> = std::thread::scope(|scope| {
         let handles: Vec<_> = servers
             .iter()
             .map(|s| {
                 let s = s.clone();
-                let tailcat = tailcat.clone();
+                let tailcats = tailcats.clone();
                 scope.spawn(move || {
-                    let st = LineStatus::probe_server(&s, lan_capable, &tailcat);
+                    let st = LineStatus::probe_server(&s, lan_capable, &tailcats);
                     (s.id, st)
                 })
             })
@@ -7297,6 +7435,8 @@ html.pd-dock *:has(> [data-shell-overlay]){box-sizing:border-box!important;paddi
 .pd-empty{padding:18px 14px;color:var(--bar-dim);font-size:12.5px}
 /* 离线横幅：机器行下方的红字淡底条，说明「现在连不上、下面是上次缓存」。 */
 .pd-err{margin:2px 14px 6px;padding:7px 10px;border-radius:7px;color:var(--bar-off);background:color-mix(in srgb,var(--bar-off) 12%,transparent);font-size:12.5px;line-height:1.5;overflow-wrap:anywhere}
+        /* 离线回填的列表：压暗成「上次读到的」，不和当前状态混为一谈。 */
+        .pd-g.stale .pd-ws,.pd-g.stale .pd-sess{opacity:.55}
 /* 电脑列表：一行一台，当前那台用陶土色名字 + 线路圆点标色 */
 a.pd-m{color:inherit;text-decoration:none}
 .pd-m:active{background:var(--bar-current)}
@@ -7686,7 +7826,9 @@ const REMOTE_FACADE_JS: &str = r#"
     for (var k = 0; k < LINKS.length; k++) {
       var m = LINKS[k] || {};
       var snap = byId[m.id] || {};
-      var group = text('div', 'pd-g' + (m.online ? ' on' : ''));
+      // 离线回填：列表继续画，但压暗并保留横幅，明确「这是上次读到的」。
+      var stale = !!(snap && snap.stale);
+      var group = text('div', 'pd-g' + (m.online ? ' on' : '') + (stale ? ' stale' : ''));
       // 机器行：当前这台点了只收抽屉；别的电脑整行可点（切换线路/换机器）。
       var head;
       var offline = !m.href;
@@ -8782,9 +8924,12 @@ pub fn run() {
                 native_log::attach(app.handle());
                 native_bridge::install(app.handle().clone(), shared.clone());
                 let servers = load_servers(app.handle());
+                // 会话缓存与地址簿同目录：重启后第一轮探测即使全失败，抽屉也能画出上次的项目。
+                let session_cache = load_sessions_cache(app.handle());
                 {
                     let mut st = shared.lock().unwrap();
                     st.servers = servers;
+                    st.session_cache = session_cache;
                 }
                 // 先把每台机器的反代起好（拿到实际端口），面板静态服务再挑一个空位。
                 let machines = shared.lock().unwrap().servers.clone();
@@ -9753,6 +9898,48 @@ mod tests {
         assert!(sessions_line(&no_pin, Some(&status(true, true))).is_none(), "两条线都没密码就不拉");
     }
 
+    /// 一台电脑只能用自己那条隧道的回环口，地址不符宁可不通也不能串台。
+    #[test]
+    fn resolve_tailcat_base_uses_only_matching_address() {
+        use line::TailcatState;
+        let a = TailcatState {
+            connected: true,
+            local_port: 41001,
+            address: "tc://a".into(),
+            ..Default::default()
+        };
+        let b = TailcatState {
+            connected: true,
+            local_port: 41002,
+            address: "tc://b".into(),
+            ..Default::default()
+        };
+        assert_eq!(resolve_tailcat_base(&a, "tc://a"), Some("http://127.0.0.1:41001".into()));
+        assert_eq!(resolve_tailcat_base(&b, "tc://b"), Some("http://127.0.0.1:41002".into()));
+        assert_eq!(resolve_tailcat_base(&a, "tc://b"), None, "不能用别的电脑的口");
+        assert_eq!(resolve_tailcat_base(&a, ""), None, "没地址不归属");
+        let down = TailcatState { address: "tc://a".into(), ..Default::default() };
+        assert_eq!(resolve_tailcat_base(&down, "tc://a"), None, "没连上不归属");
+    }
+
+    /// 多台隧道上报按 address 合并：同地址替换，不同地址共存，空地址忽略。
+    #[test]
+    fn merge_tailcat_states_replaces_by_address() {
+        use line::TailcatState;
+        let mut states = vec![
+            TailcatState { address: "tc://a".into(), local_port: 41001, ..Default::default() },
+        ];
+        merge_tailcat_states(&mut states, vec![
+            TailcatState { address: "tc://a".into(), local_port: 41009, ..Default::default() },
+            TailcatState { address: "tc://b".into(), local_port: 41002, ..Default::default() },
+            TailcatState { address: String::new(), local_port: 41003, ..Default::default() },
+        ]);
+        assert_eq!(states.len(), 2);
+        assert_eq!(states[0].local_port, 41009, "同地址替换");
+        assert_eq!(states[1].address, "tc://b");
+        assert_eq!(states[1].local_port, 41002);
+    }
+
     #[test]
     fn sessions_candidates_tries_every_configured_line() {
         // 抽屉要一次列出所有能连上的电脑：没探测结论时也要试，内网优先
@@ -9864,6 +10051,68 @@ mod tests {
         assert_ne!(sessions_signature(&a), sessions_signature(&c));
     }
 
+    /// 离线回填的真正来源：在线成功的一轮落进缓存，离线那轮沿用；内容没变不算变更，
+    /// 否则每 10 秒白写一次盘。地址簿里删掉的机器要跟着清掉，不能留幽灵。
+    #[test]
+    fn remember_workspaces_only_records_online_machines_and_reports_changes() {
+        let mut cache: HashMap<String, CachedWorkspaces> = HashMap::new();
+        let payload = serde_json::json!({ "at": 7, "servers": [
+            { "id": "s1", "online": true, "workspaces": [{ "id": "w1" }] },
+            { "id": "s2", "online": false, "workspaces": [] },
+        ]});
+        assert!(remember_workspaces(&mut cache, &payload, 100), "第一次记在线机器要算变更");
+        assert_eq!(cache["s1"].at, 100);
+        assert_eq!(cache["s1"].workspaces, serde_json::json!([{ "id": "w1" }]));
+        assert!(!cache.contains_key("s2"), "离线机器的空列表不能写进缓存");
+
+        // 内容没变：不刷时间戳、不算变更——否则每轮都白写一次文件。
+        assert!(!remember_workspaces(&mut cache, &payload, 200), "内容没变不算变更");
+        assert_eq!(cache["s1"].at, 100, "内容没变时不要刷新时间戳");
+
+        // 在线却读到空列表：说明用户确实删光了，要覆盖，不能留着旧会话骗人。
+        let empty = serde_json::json!({ "at": 8, "servers": [{ "id": "s1", "online": true, "workspaces": [] }] });
+        assert!(remember_workspaces(&mut cache, &empty, 300));
+        assert_eq!(cache["s1"].workspaces, serde_json::json!([]));
+
+        // 地址簿删掉 s1：缓存跟着走。
+        let gone = serde_json::json!({ "at": 9, "servers": [] });
+        assert!(remember_workspaces(&mut cache, &gone, 400), "删掉机器要清缓存");
+        assert!(cache.is_empty());
+    }
+
+    /// 离线那一格要显式说「这是上次的缓存」：渲染端据此灰显，而不是当成当前状态。
+    #[test]
+    fn session_entry_marks_cached_workspaces_as_stale() {
+        let server = Server { id: "s1".into(), name: "S1".into(), ..Default::default() };
+        let cached = CachedWorkspaces {
+            at: 1730000000000,
+            workspaces: serde_json::json!([{ "id": "w1" }]),
+        };
+        let entry = session_entry_json(&server, None, None, Some(&cached), Some("超时".into()));
+        assert_eq!(entry["online"], serde_json::json!(false));
+        assert_eq!(entry["stale"], serde_json::json!(true), "离线回填要标 stale");
+        assert_eq!(entry["staleAt"], serde_json::json!(1730000000000u64), "要带上是何时读到的");
+        assert_eq!(entry["workspaces"], cached.workspaces);
+
+        // 从没成功过的机器：没有缓存，就不能编一个 stale。
+        let bare = session_entry_json(&server, None, None, None, Some("超时".into()));
+        assert!(bare.get("stale").is_none(), "没有缓存不该标 stale");
+
+        // 在线拿到的新快照不算缓存。
+        let snap = serde_json::json!({ "workspaces": [{ "id": "w2" }] });
+        let online = session_entry_json(&server, None, Some(snap), Some(&cached), None);
+        assert!(online.get("stale").is_none(), "在线快照不是 stale");
+    }
+
+    /// 缓存文件坏了（手改、截断）就当作没有缓存，不能让 App 起不来。
+    #[test]
+    fn parse_sessions_cache_tolerates_broken_file() {
+        assert!(parse_sessions_cache("not json").is_empty());
+        let ok = parse_sessions_cache(r#"{"s1":{"at":5,"workspaces":[{"id":"w"}]}}"#);
+        assert_eq!(ok["s1"].at, 5);
+        assert_eq!(ok["s1"].workspaces, serde_json::json!([{ "id": "w" }]));
+    }
+
     /// 产物签名忽略 at 与 generatedAt：否则每帧的 generatedAt 都变，抽屉被无变化重画。
     #[test]
     fn artifacts_signature_ignores_timestamps() {
@@ -9942,7 +10191,10 @@ mod tests {
     #[test]
     fn session_entry_offline_keeps_cached_workspaces_and_reason() {
         let s = server();
-        let cached = serde_json::json!([{ "id": "w", "sessions": [{ "id": "a" }] }]);
+        let cached = CachedWorkspaces {
+            at: 1,
+            workspaces: serde_json::json!([{ "id": "w", "sessions": [{ "id": "a" }] }]),
+        };
         let entry = session_entry_json(
             &s,
             Some(("lan", "http://x".into(), "p".into())),
@@ -9963,18 +10215,20 @@ mod tests {
         let entry = session_entry_json(&s, None, None, None, Some("连不上".into()));
         assert_eq!(entry["online"], serde_json::json!(false));
         assert_eq!(entry["workspaces"], serde_json::json!([]), "没有缓存时不能编造项目");
+        assert!(entry.get("stale").is_none(), "没有缓存就不是「上次读到的」，不能标 stale");
         assert_eq!(entry["error"], serde_json::json!("连不上"));
     }
 
     #[test]
-    fn workspaces_cache_indexes_previous_snapshot_by_server_id() {
-        let snapshot = serde_json::json!({ "servers": [
-            { "id": "s1", "workspaces": [{ "id": "w1" }] },
-            { "id": "s2" }
+    fn remember_workspaces_indexes_online_servers_and_defaults_missing_list() {
+        let payload = serde_json::json!({ "servers": [
+            { "id": "s1", "online": true, "workspaces": [{ "id": "w1" }] },
+            { "id": "s2", "online": true }
         ]});
-        let cache = workspaces_cache(&snapshot);
-        assert_eq!(cache["s1"][0]["id"], serde_json::json!("w1"));
-        assert_eq!(cache["s2"], serde_json::json!([]), "缺 workspaces 的机器按空数组兜底");
+        let mut cache: HashMap<String, CachedWorkspaces> = HashMap::new();
+        assert!(remember_workspaces(&mut cache, &payload, 5));
+        assert_eq!(cache["s1"].workspaces[0]["id"], serde_json::json!("w1"));
+        assert_eq!(cache["s2"].workspaces, serde_json::json!([]), "缺 workspaces 的机器按空数组兜底");
     }
 
     #[test]

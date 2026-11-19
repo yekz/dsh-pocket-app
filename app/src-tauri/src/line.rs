@@ -106,6 +106,9 @@ pub struct TailcatState {
     pub path: String,
     /// 连不上时的原因。
     pub error: String,
+    /// 当前隧道连着的电脑地址（TailcatBridge 上报的 tailcatUrl）。
+    /// 一台手机可能同时给多台电脑各开一条隧道；Rust 用它把回环口归给正确的电脑。
+    pub address: String,
 }
 
 /// 一次探测需要的环境。
@@ -469,6 +472,7 @@ mod tests {
             local_port: 0,
             path: "idle".into(),
             error: "打洞失败".into(),
+            address: "tc://a".into(),
         };
         let lines = lines_for(&server());
         let line = lines[1].as_ref();
@@ -484,6 +488,7 @@ mod tests {
             local_port: 54321,
             path: "direct".into(),
             error: String::new(),
+            address: "tc://a".into(),
         };
         let lines = lines_for(&server());
         let line = lines[1].as_ref();

@@ -632,7 +632,9 @@ function renderDrawer() {
   for (const server of servers) {
     // 一台电脑一组：机器行之后紧跟它自己的工作区与会话，缩进在机器名下，
     // 这样两台的会话不会混成一张平铺的列表。
-    const group = el('div', { class: `drawer-group${server.online ? ' online' : ''}` });
+    // 离线时列表还在，但内容是上次读到的：标 stale 让 CSS 灰显，不与当前状态混淆。
+    const stale = server.stale === true;
+    const group = el('div', { class: `drawer-group${server.online ? ' online' : ''}${stale ? ' stale' : ''}` });
     frag.append(group);
     const machineHead = el('div', { class: 'drawer-machine', title: server.error || '' },
       ...(platformClass(server.platform) === 'unknown'

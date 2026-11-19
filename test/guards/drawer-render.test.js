@@ -180,3 +180,25 @@ test('离线兜底：三条抽屉链路都画故障横幅，都不再整块跳�
   assert.match(facade, /snap\.online === false/, '远程页要按快照的 online 判断离线');
   assert.match(rust, /\.pd-err\{[^}]*var\(--bar-off\)/, '远程页横幅要用故障红');
 });
+
+// ---------- 离线缓存：落盘 + 显式 stale + 灰显 ----------
+
+test('离线缓存：成功一轮落盘、离线回填标 stale 并灰显', () => {
+  const native = read('app/src-tauri/android/native/DrawerView.kt');
+  const models = read('app/src-tauri/android/native/Models.kt');
+  // 数据面：缓存要落盘、要能启动读回，离线回填要带上「何时读到的」。
+  assert.match(rust, /sessions-cache\.json/, '缓存要落盘到 sessions-cache.json');
+  assert.match(rust, /fn remember_workspaces\(/, '缺「一轮一记」的纯函数');
+  assert.match(rust, /fn load_sessions_cache\(/, '启动要读回缓存');
+  assert.match(rust, /fn write_sessions_cache\(/, '缓存变化要写盘');
+  assert.match(rust, /staleAt/, '离线回填要带读到它的时间');
+  // 渲染面：三条链路都按 stale 灰显，而不是只看 online。
+  assert.match(style, /\.drawer-group\.stale[^{]*\{[^}]*opacity:/, '本机页要灰显离线缓存');
+  assert.match(local, /server\.stale/, '本机页要用 stale 标记');
+  assert.match(facade, /' stale'/, '远程页分组要带 stale 类');
+  assert.match(rust, /\.pd-g\.stale[^{]*\{[^}]*opacity:/, '远程页要灰显离线缓存');
+  assert.match(models, /val stale: Boolean = false/, '原生模型要接 stale');
+  assert.match(models, /Json\.bool\(o, "stale"\)/, '原生解析要读 stale');
+  assert.match(native, /STALE_ALPHA/, '原生抽屉要有灰显常量');
+  assert.match(native, /server\.stale/, '原生抽屉要用 stale 标记');
+});

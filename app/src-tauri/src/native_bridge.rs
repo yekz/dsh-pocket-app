@@ -683,13 +683,14 @@ fn dispatch_inner(method: &str, params: &str) -> String {
             json!({ "capable": capable }).to_string()
         }
         Method::TailcatStatus => {
-            // Kotlin 的 TailcatBridge 在连接/断开/路径变化时上报。只写内存状态，
-            // 立刻触发一次后台重探，让面板和选线尽快看到这条线。
-            let parsed: crate::line::TailcatState = serde_json::from_str(params)
+            // Kotlin 每台电脑各报一条隧道状态（带 address）。内存里按地址合并，
+            // 立刻触发一次后台重探，让面板和选线尽快看到对应电脑的这条线。
+            let parsed: Vec<crate::line::TailcatState> = serde_json::from_str(params)
+                .or_else(|_| serde_json::from_str(params).map(|one| vec![one]))
                 .unwrap_or_default();
             {
                 let mut st = ctx.shared.lock().unwrap();
-                st.tailcat = parsed.clone();
+                crate::merge_tailcat_states(&mut st.tailcat_states, parsed.clone());
             }
             spawn_throttled(&STATUS_PROBE_AT, 1200, {
                 let app = ctx.app.clone();

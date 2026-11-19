@@ -382,6 +382,11 @@ class DrawerView(private val activity: Activity, private val shell: NativeShell)
         saveFolded()
       }
 
+      // 离线回填的内容压暗：还在、还能点，但不是当前状态（与网页端 .stale 一致）。
+      if (server.stale) {
+        wsRow.alpha = STALE_ALPHA
+        body.alpha = STALE_ALPHA
+      }
       group.addView(
         wsRow,
         match().apply {
@@ -1482,6 +1487,8 @@ class DrawerView(private val activity: Activity, private val shell: NativeShell)
     const val WS_ROW_DP = 24f
     const val ROW_DP = 30f
     const val ACTIVE_DP = 28f
+    /** 离线回填的列表压暗到这个透明度：还在、可点，但不是当前状态（与网页端 CSS 一致）。 */
+    const val STALE_ALPHA = 0.55f
     /** 带任务进度的行高：28dp 标题行 + 10dp 进度条那一层。 */
     const val ACTIVE_TASK_DP = 38f
     /** 分格进度条的条高。 */

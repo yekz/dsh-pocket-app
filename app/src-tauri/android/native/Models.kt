@@ -176,6 +176,10 @@ data class ServerSessions(
   val notifyKinds: Map<String, Boolean> = emptyMap(),
   val error: String = "",
   val workspaces: List<WorkspaceRow> = emptyList(),
+  /** 离线回填的上次内容：true 表示 workspaces 是缓存，抽屉压暗并说明不是当前状态。 */
+  val stale: Boolean = false,
+  /** 缓存读到的时刻（ms）。0 表示没有缓存。 */
+  val staleAt: Long = 0,
 )
 
 data class SessionSnapshot(
@@ -347,6 +351,8 @@ object SessionParser {
             notifyKinds = Json.boolMap(Json.obj(o, "notifyKinds")),
             error = Json.str(o, "error"),
             workspaces = parseWorkspaces(Json.arr(o, "workspaces")),
+            stale = Json.bool(o, "stale"),
+            staleAt = Json.long(o, "staleAt"),
           ),
         )
       }
