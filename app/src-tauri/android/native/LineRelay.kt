@@ -99,6 +99,8 @@ class RelayInstance(val ip: String, val port: Int) {
     val token: String,
     /** 地址簿里的机器 id。插件缓存按它分桶：三条线路的 Host 各不相同，只有这个不变。 */
     val machine: String,
+    /** tailcat 隧道按地址分桶；拨隧道要用它找对应那条，不能用 machine（那是机器 id）。 */
+    val tailcatUrl: String = "",
   )
 
   private val lock = Any()
@@ -390,6 +392,7 @@ class RelayInstance(val ip: String, val port: Int) {
         hostHeader = o.optString("hostHeader", host),
         token = o.optString("token", ""),
         machine = o.optString("machine", o.optString("hostHeader", host)),
+        tailcatUrl = o.optString("tailcatUrl", ""),
       )
     }
   } catch (_: Throwable) {
@@ -584,7 +587,7 @@ class RelayInstance(val ip: String, val port: Int) {
 
   private fun connect(t: Target): Upstream? = try {
     if (t.mode == "tailcat") {
-      val conn = TailcatBridge.dialTunnel()
+      val conn = TailcatBridge.dialTunnel(t.tailcatUrl)
       if (conn == null) {
         lastError = "隧道未连上"
         null

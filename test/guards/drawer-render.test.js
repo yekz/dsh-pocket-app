@@ -202,3 +202,30 @@ test('离线缓存：成功一轮落盘、离线回填标 stale 并灰显', () =
   assert.match(native, /STALE_ALPHA/, '原生抽屉要有灰显常量');
   assert.match(native, /server\.stale/, '原生抽屉要用 stale 标记');
 });
+
+// ---------- tailcat 多隧道：一机一口，按地址归属，杜绝串台 ----------
+
+test('tailcat 多隧道：手机按地址持有多条隧道，Rust 只把回环口归给地址匹配的电脑', () => {
+  const nb = read('app/src-tauri/src/native_bridge.rs');
+  const line = read('app/src-tauri/src/line.rs');
+  const bridge = read('app/src-tauri/android/native/TailcatBridge.kt');
+  const shell = read('app/src-tauri/android/native/NativeShell.kt');
+  const relay = read('app/src-tauri/android/native/LineRelay.kt');
+  // Rust：状态按地址存一批，纯函数只把口给地址匹配的那台。
+  assert.match(line, /pub address: String/, '隧道状态要带 address 才能按机归属');
+  assert.match(rust, /tailcat_states: Vec<line::TailcatState>/, 'AppState 要按机存多条隧道状态');
+  assert.match(rust, /fn tailcat_state_for\(/, '缺按地址找自己隧道的纯函数');
+  assert.match(rust, /fn merge_tailcat_states\(/, '缺按地址合并隧道状态的纯函数');
+  assert.match(rust, /fn resolve_tailcat_base\(/, '缺按地址归属回环口的纯函数');
+  assert.match(nb, /Vec<crate::line::TailcatState>/, '上报载荷要能一次带多条隧道状态');
+  assert.match(nb, /merge_tailcat_states/, '上报要合并进共享状态');
+  assert.match(nb, /"tailcatUrl": server\.tailcat_url\.as_str\(\)/, '中继载荷要带 tailcatUrl 供拨号');
+  // Kotlin：一条隧道一台电脑，各占一个回环口；拨号按地址找隧道。
+  assert.match(bridge, /LinkedHashMap<String, Tunnel>/, '隧道要按地址分桶');
+  assert.match(bridge, /fun statuses\(\)/, '要一次上报所有隧道状态');
+  assert.match(bridge, /fun dialTunnel\(addressText: String\)/, '拨号要按地址找隧道');
+  assert.match(shell, /TailcatBridge\.statuses\(\)/, '上报要读所有隧道');
+  assert.match(shell, /TailcatBridge\.isConnected/, 'bootstrap 要按地址去重');
+  assert.match(shell, /for \(addr in pending\) TailcatBridge\.connect\(addr\)/, 'bootstrap 要给每台电脑建隧道');
+  assert.match(relay, /TailcatBridge\.dialTunnel\(t\.tailcatUrl\)/, '中继拨号要用 tailcatUrl 而非机器 id');
+});

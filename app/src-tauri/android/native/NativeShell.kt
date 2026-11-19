@@ -236,15 +236,20 @@ class NativeShell(
    * 认的是 `{connected,localPort,path,error}`，字段名对不上，这里做一次转换。
    */
   fun syncTailcatState() {
-    val state = Json.parseObject(TailcatBridge.status()) ?: return
-    val port = Json.long(state, "port").toInt()
-    val connected = Json.bool(state, "available") && port > 0
-    val body = JSONObject()
-      .put("connected", connected)
-      .put("localPort", port)
-      .put("path", Json.str(state, "path", "idle"))
-      .put("error", Json.str(state, "error"))
-    NativeShellBridge.submit("shell.tailcatStatus", body.toString())
+    // 每台电脑各报一条隧道状态（含 address），Rust 按地址把回环口归给正确的电脑。
+    val states = org.json.JSONArray(TailcatBridge.statuses())
+    val out = org.json.JSONArray()
+    for (i in 0 until states.length()) {
+      val state = states.optJSONObject(i) ?: continue
+      val port = Json.long(state, "port").toInt()
+      out.put(JSONObject()
+        .put("connected", Json.bool(state, "available") && port > 0)
+        .put("localPort", port)
+        .put("path", Json.str(state, "path", "idle"))
+        .put("error", Json.str(state, "error"))
+        .put("address", Json.str(state, "address")))
+    }
+    NativeShellBridge.submit("shell.tailcatStatus", out.toString())
       .whenComplete { raw, _ -> if (bridgeNotReady(raw)) scheduleBridgeRetry() }
   }
 
@@ -607,24 +612,25 @@ class NativeShell(
   }
 
   /**
-   * 给地址簿里第一台配了 tailcatUrl 的电脑建直连隧道。
+   * 给地址簿里每台配了 tailcatUrl 的电脑各建一条直连隧道。
    *
-   * 隧道是「电脑 ↔ App」一对一的：TailcatBridge 只持有一个 client，
-   * 所以只连第一台配了的。多台的取舍是——先连用户最近在用的那台；
-   * 当前实现按地址簿顺序，配置页把常用电脑放前面即可。
-   *
-   * 建完（或失败）都要 syncTailcatState，让 Rust/面板看到连通或错误原因。
+   * 每条隧道一台电脑、一个回环口（TailcatBridge 按地址持有多个 client）。
+   * 建完（或失败）都要 syncTailcatState，让 Rust/面板看到每台连通或错误原因。
    */
   private fun ensureTailcatFromBootstrap(servers: List<ServerInfo>) {
-    val withTunnel = servers.firstOrNull { it.tailcatUrl.isNotBlank() } ?: run {
+    val withTunnel = servers.mapNotNull { s ->
+      val addr = s.tailcatUrl.trim()
+      if (addr.isEmpty()) null else addr
+    }.distinct()
+    if (withTunnel.isEmpty()) {
       // 一台都没配：也要上报一次「未连接」，清掉可能残留的旧状态。
       syncTailcatState()
       return
     }
-    val addr = withTunnel.tailcatUrl.trim()
-    // 已经连着同一地址就不重连：TailcatBridge.connect 内部也认这个，这里先挡一道
-    // 省掉每次 bootstrap 都走一遍握手。
-    if (TailcatBridge.status().contains(addr)) {
+    // 已连着的地址跳过，只连还没连的。TailcatBridge.connect 内部也认这个，
+    // 这里先挡一道省掉每次 bootstrap 都走一遍握手。
+    val pending = withTunnel.filter { !TailcatBridge.isConnected(it) }
+    if (pending.isEmpty()) {
       syncTailcatState()
       return
     }
@@ -632,7 +638,7 @@ class NativeShell(
       Thread(t, "tailcat-connect").apply { isDaemon = true }
     }.execute {
       try {
-        TailcatBridge.connect(addr)
+        for (addr in pending) TailcatBridge.connect(addr)
       } catch (e: Throwable) {
         android.util.Log.w("DshPocket", "tailcat connect failed: ${e.message}")
       } finally {

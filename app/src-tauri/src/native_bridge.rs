@@ -285,6 +285,8 @@ pub fn relay_target(
         "token": token,
         // 插件缓存按机器分桶：同一台电脑三条线路的 Host 各不相同，只有 server.id 不变。
         "machine": server.id.as_str(),
+        // tailcat 隧道按地址分桶；机器 id 只用于缓存。拨隧道要拿地址找对应那条。
+        "tailcatUrl": server.tailcat_url.as_str(),
         "localPort": crate::relay_port(),
     })
 }

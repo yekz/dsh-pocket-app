@@ -352,13 +352,10 @@ impl LineStatus {
         // 三条线路统一走 LineAdapter：加线路只改 line::lines_for，这里不再按线路
         // 写 if/else。每个 adapter 自己说清入口、密码、跳过理由和怎么探。
         use line::ProbeCtx;
-        let want = server.tailcat_url.trim();
-        let fallback = line::TailcatState::default();
-        let own = tailcat_states.iter().find(|t| !want.is_empty() && t.address.trim() == want)
-            .unwrap_or(&fallback);
+        let own = tailcat_state_for(tailcat_states, &server.tailcat_url);
         let ctx = ProbeCtx {
             lan_capable,
-            tailcat: own,
+            tailcat: &own,
         };
         let lines = line::lines_for(server);
         let probes = line::measure_all(&lines, &ctx);
@@ -387,7 +384,7 @@ impl LineStatus {
         st.tailcat_conn_ms = tail.conn_ms;
 
         // Tailcat 的回环入口只归给地址匹配的那台电脑；别的机器不能共用这个口。
-        if let Some(base) = resolve_tailcat_base(own, &server.tailcat_url) {
+        if let Some(base) = resolve_tailcat_base(&own, &server.tailcat_url) {
             st.tailcat_base = base;
         }
         match line::pick_channel(&probes) {
