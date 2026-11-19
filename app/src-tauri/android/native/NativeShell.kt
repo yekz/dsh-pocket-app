@@ -443,6 +443,24 @@ class NativeShell(
     refreshBootstrap()
   }
 
+  /**
+   * 可编程验证用：把「当前在哪台电脑的哪条会话、页面停在哪、进度层是否盖着」写成一行 JSON。
+   *
+   * 模拟器里 `uiautomator dump` 会因为界面常驻动画报 `could not get idle state`，
+   * 截图又读不出地址与会话 id；这条通道让 adb 直接核对状态，不用点坐标。
+   */
+  fun debugState(): String {
+    val url = currentWebView()?.url.orEmpty()
+    return JSONObject()
+      .put("server", currentServerId)
+      .put("session", currentSessionId)
+      .put("url", url)
+      .put("onRelay", url.startsWith("http://127.0.0.1:"))
+      .put("relayPort", LineRelay.port())
+      .put("overlayVisible", openProgress?.visibility == android.view.View.VISIBLE)
+      .toString()
+  }
+
   fun currentWebView(): WebView? = webView
 
   /**

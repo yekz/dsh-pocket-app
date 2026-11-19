@@ -77,3 +77,11 @@ test('同机切会话不铺进度层，跨机器才铺', () => {
   assert.match(shell, /val crossMachine = serverId != currentServerId/);
   assert.match(shell, /if \(crossMachine\) openProgress\?\.begin\(/);
 });
+
+test('补开会话的重试窗口要盖住中继冷启动（插件包十几秒）', () => {
+  // 实测：走中继时页面 boot 要十几秒，旧的 20 秒窗口在网络差一点时先放弃，
+  // 结果就是「第一次点击停在首页，第二次才进会话」。
+  const js = lib.slice(lib.indexOf('fn open_session_js('), lib.indexOf('fn open_session_js(') + 3000);
+  assert.match(js, /left = 200/, '窗口要够宽（300ms × 200 = 60s）');
+  assert.match(js, /ticks = 200 - left/, '轮次计算要跟着改');
+});

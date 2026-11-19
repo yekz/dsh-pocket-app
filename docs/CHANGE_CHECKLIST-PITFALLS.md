@@ -455,3 +455,11 @@
 根因：为修「换机器后拿到上一台的旧 HTML（指向上一台的插件 rev）」，`openSession` / `newSession` 在跨机器时调 `clearCache(true)`。这把整个 WebView 的 HTTP 缓存（2 MB 壳 + 7.9 MB 插件包）一次清空，换一次机器就重下一遍。
 
 判据/姿势：区分文档用「每次导航的一次性参数」——`NAV_BUST_PARAM = "dsh-pocket-nav"` 让文档 URL 每次都不同，旧文档不可能被复用；插件包按机器分键缓存在 `PluginCache`，跨机器也命中。两条都在时就不需要 `clearCache(true)`。守卫 `test/guards/relay-cookie-secure.test.js` 与 `test/guards/session-switch-ux.test.js` 钉住「换电脑不许整片清缓存」。
+
+### 5.36 「切电脑第一次点只到首页，第二次才进会话」：补开会话的重试窗口比页面 boot 还短
+
+现象：跨电脑点会话，第一次停在该电脑的工作区首页，再点同一条立刻进会话。
+
+根因：`open_session_js` 是注入式补跳，靠 `left` 轮询等页面「服务装好 + 会话列表里有这一条」。窗口原为 300 ms × 66 ≈ 20 s。走中继冷启动时 55 个插件的 bundle（7.9 MB）要十几秒才跑完，页面 `__dshPocketReady` 迟迟不为真，20 s 先耗尽 → 脚本放弃并揭盖，用户看到首页。第二次点击走同机注入路径，页面已经 boot 完，于是成功。
+
+判据/姿势：窗口要盖住最慢的冷启动，并且「开出来就停」——`left = 200`（300 ms × 200 = 60 s），`opened()` 为真立刻 reveal 返回。验证不靠点坐标：`adb shell am broadcast -a com.yekz.dshpocket.OPEN --es server <id> --es session <sid>` 点名开会话，`-a com.yekz.dshpocket.UISTATE` 落 `files/uistate.json` 读当前电脑/会话/URL。

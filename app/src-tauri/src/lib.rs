@@ -2814,14 +2814,16 @@ fn open_session_js(session_id: &str, workspace: &str) -> String {
     let quoted = serde_json::to_string(session_id).unwrap_or_else(|_| "\"\"".to_string());
     let quoted_ws = serde_json::to_string(workspace).unwrap_or_else(|_| "\"\"".to_string());
     // 重试：页面刚加载时客户端模块还可能没挂上钩子、会话列表也还没渲染，
-    // 一次性注入会静默失败。300ms × 20 次（6 秒）足够覆盖冷启动。
+    // 一次性注入会静默失败。走中继冷启动时插件包要十几秒才跑完
+    //（55 个插件、7.9 MB），窗口必须盖住它：300ms × 200 次（60 秒），
+    // 会话一开出来（`opened()` 为真）立刻停。
     //
     // 判断切成功只认屏幕上那个 `[data-conversation-session]` 标记，不看钩子的返回值：
     // 钩子可能是旧版（内部直接读 ctx.uiWorkspace，调用即抛），也可能根本不返回值，
     // 两者的行为都不代表页面真的换了会话。屏幕标记是唯一可信的事实。
     format!(
         r#"{polyfill};(function(){{
-  var id = {quoted}, ws = {quoted_ws}, left = 66, observer = null;
+  var id = {quoted}, ws = {quoted_ws}, left = 200, observer = null;
   // 抽屉里「当前这条」的高亮靠它：壳打开会话走的是 eval，地址栏不会出现 ?session=，
   // 只按 location.search 判断就永远高亮不到任何一条。
   window.__pocketCurrentSession = id;
@@ -2855,7 +2857,7 @@ fn open_session_js(session_id: &str, workspace: &str) -> String {
     var el = document.querySelector('[data-session-id="' + id.replace(/"/g, '\\"') + '"]');
     // 两件事都要等到：页面服务装好了，且列表里已经有这一条。
     // 等不到也不能一直不点，最后几轮放开，交给用户自己看。
-    var ticks = 66 - left;
+    var ticks = 200 - left;
     var waitedLongEnough = ticks >= 8;
     var canOpen = ready() && (el || ticks >= 12);
     // 先连工作区再开会话：换电脑后页面是重新载入的，那条会话所在的工作区
@@ -8925,6 +8927,7 @@ pub fn run() {
 
 
 #[cfg(test)]
+
 mod tests {
     use super::*;
 
@@ -9979,7 +9982,7 @@ mod tests {
         // 会话 id 来自远端 JSON，直接拼进 JS 字符串会被引号截断。
         let js = open_session_js("session-\"x\"", "ws-1");
         assert!(js.contains(r#"session-\"x\""#), "id 必须按 JSON 字符串转义后注入：{js}");
-        assert!(js.contains("left = 66"), "冷启动时钩子可能还没挂，必须带重试");
+        assert!(js.contains("left = 200"), "冷启动时钩子可能还没挂，必须带重试（窗口盖住中继上的十几秒 boot）");
         assert!(js.contains("data-session-id"), "钩子缺失时要能退化成点列表项");
         assert!(
             js.contains("__dshPocketOpenInWorkspace") && js.contains(r#""ws-1""#),
