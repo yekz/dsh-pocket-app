@@ -103,3 +103,12 @@ test('每条待办都写清判据，日期是 YYYY-MM-DD', () => {
   }
   assert.deepEqual(bad, [], `待办行不合格（现象 + 定位 + 判据）：\n${bad.join('\n')}`);
 });
+
+test('会话产物的设计文档与实现计划都在仓库里', () => {
+  for (const rel of [
+    'docs/superpowers/specs/2026-11-19-artifacts-design.md',
+    'docs/superpowers/plans/2026-11-19-artifacts.md',
+  ]) {
+    assert.ok(existsSync(join(root, rel)), `缺 ${rel}：产物方案的权威源必须随源码入库`);
+  }
+});
