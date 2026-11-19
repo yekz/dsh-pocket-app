@@ -55,6 +55,9 @@ const OLD_TAIL_LINES: usize = 120;
 
 static LINES: Mutex<VecDeque<String>> = Mutex::new(VecDeque::new());
 static FILE: OnceLock<PathBuf> = OnceLock::new();
+/// 崩溃记录的独立文件：和诊断日志同一个目录，但只收 panic。
+/// Kotlin 的未捕获异常也写这一份（`CrashLog.kt`），两个来源合并成一条时间线。
+static CRASH_FILE: OnceLock<PathBuf> = OnceLock::new();
 
 /// 把日志文件放到固定的数据目录下。`install` 里调一次。
 pub fn attach(app: &tauri::AppHandle) {
@@ -62,6 +65,13 @@ pub fn attach(app: &tauri::AppHandle) {
     let Ok(dir) = app.path().app_data_dir() else { return };
     let _ = fs::create_dir_all(&dir);
     let path = dir.join("pocket-log.txt");
+    // Android 上 `app_data_dir()` 是包根目录（`pocket-log.txt` 就落在那里），
+    // 而 Kotlin 的 `filesDir` 是 `files/` 子目录；崩溃记录两边必须指向同一个文件。
+    #[cfg(target_os = "android")]
+    let crash = dir.join("files").join("crash.txt");
+    #[cfg(not(target_os = "android"))]
+    let crash = dir.join("crash.txt");
+    let _ = CRASH_FILE.set(crash);
     let _ = FILE.set(path.clone());
     // 本进程在 attach 之前写过的行（桥调用、别的子系统）只在内存里：那一刻 FILE 还没设，
     // 落盘是空转。它们比文件里的旧尾巴新，合并顺序必须是「旧尾巴 → 本进程前几行」。
@@ -176,6 +186,12 @@ pub fn install_panic_hook() {
     let prev = std::panic::take_hook();
     std::panic::set_hook(Box::new(move |info| {
         let text = format!("PANIC {info}");
+        // 先落崩溃文件：abort 之后就没有下一次机会了。
+        if let Some(path) = CRASH_FILE.get() {
+            if let Ok(mut f) = OpenOptions::new().create(true).append(true).open(path) {
+                let _ = writeln!(f, "{text}\n");
+            }
+        }
         log_at(Level::Error, &text);
         prev(info);
     }));

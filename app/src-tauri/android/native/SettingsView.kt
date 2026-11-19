@@ -140,6 +140,14 @@ class SettingsView(
     logRow.setOnClickListener { shell.openLog() }
     footer.addView(logRow, LinearLayout.LayoutParams(ViewGroup.LayoutParams.MATCH_PARENT, ViewGroup.LayoutParams.WRAP_CONTENT))
 
+    // 崩溃记录：和诊断日志分开两个入口。用户报「闪退」时先看这一页，
+    // 它只收未捕获异常与 panic，不会被几百行运行日志淹掉。
+    val crashValue = rowValue()
+    crashValue.text = CrashLog.summary()
+    val crashRow = settingRow("崩溃记录", crashValue)
+    crashRow.setOnClickListener { shell.openCrashes() }
+    footer.addView(crashRow, LinearLayout.LayoutParams(ViewGroup.LayoutParams.MATCH_PARENT, ViewGroup.LayoutParams.WRAP_CONTENT))
+
     val column = LinearLayout(activity).apply { orientation = LinearLayout.VERTICAL }
     column.addView(header, LinearLayout.LayoutParams(ViewGroup.LayoutParams.MATCH_PARENT, ViewGroup.LayoutParams.WRAP_CONTENT))
     // height=0 + weight=1：滚动区吃掉顶栏与底栏之间的剩余高度，底栏永远贴底。

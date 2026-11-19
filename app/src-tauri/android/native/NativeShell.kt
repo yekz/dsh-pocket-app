@@ -51,6 +51,8 @@ class NativeShell(
     // 换网只换它的转发目标，不用重载页面。等用户点开抽屉才起就晚了。
     startLineRelay()
     reportLogTimezone()
+    // 崩溃记录要独立落盘：先拿到 filesDir，再装未捕获异常兜底。
+    CrashLog.init(activity)
     installCrashLog()
   }
 
@@ -78,6 +80,8 @@ class NativeShell(
   private fun installCrashLog() {
     val previous = Thread.getDefaultUncaughtExceptionHandler()
     Thread.setDefaultUncaughtExceptionHandler { thread, error ->
+      // 顺序不能反：文件同步写，桥是异步的，进程死得快时那条可能发不出去。
+      CrashLog.record(thread.name, error)
       try {
         LineRelay.note(
           "未捕获异常 ${thread.name}: ${error.javaClass.name}: ${error.message}\n" +
@@ -143,7 +147,9 @@ class NativeShell(
   private var rightDrawer: RightDrawerView? = null
   private var settings: SettingsView? = null
   private var logView: LogView? = null
+  private var crashView: CrashView? = null
   private var logOpen = false
+  private var crashOpen = false
   /** 通知与权限二级页：挂在设置页之上，返回键先消费它。 */
   private var notifyView: NotifySettingsView? = null
 
@@ -371,6 +377,14 @@ class NativeShell(
     )
     logs.visibility = View.GONE
     logView = logs
+
+    val crashes = CrashView(activity, this)
+    host.addView(
+      crashes,
+      FrameLayout.LayoutParams(ViewGroup.LayoutParams.MATCH_PARENT, ViewGroup.LayoutParams.MATCH_PARENT),
+    )
+    crashes.visibility = View.GONE
+    crashView = crashes
 
     // 通知与权限页最后建、层级最高：从设置页点进来要盖住它。
     val notifyPanel = NotifySettingsView(activity, this)
@@ -2361,6 +2375,27 @@ class NativeShell(
   }
 
   fun isLogOpen(): Boolean = logOpen
+
+  // ---- 崩溃记录页（和诊断日志分开：一个看「崩之前干了什么」，一个看「怎么崩的」）----
+
+  fun openCrashes() {
+    if (crashOpen) return
+    val panel = crashView ?: return
+    closeDrawer()
+    closeSettings()
+    closeLog()
+    crashOpen = true
+    panel.visibility = View.VISIBLE
+    panel.reload()
+  }
+
+  fun closeCrashes() {
+    if (!crashOpen) return
+    crashView?.visibility = View.GONE
+    crashOpen = false
+  }
+
+  fun isCrashOpen(): Boolean = crashOpen
 
   // ---- 通知与权限二级页 ----
 

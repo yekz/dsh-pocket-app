@@ -1,0 +1,117 @@
+package com.yekz.dshpocket.native
+
+import android.annotation.SuppressLint
+import android.content.ClipData
+import android.content.ClipboardManager
+import android.content.Context
+import android.view.Gravity
+import android.view.View
+import android.view.ViewGroup
+import android.widget.FrameLayout
+import android.widget.LinearLayout
+import android.widget.ScrollView
+import android.widget.TextView
+
+/**
+ * 崩溃记录页：只显示崩溃，不掺运行日志。
+ *
+ * 和诊断日志分开的理由：出问题时这两件事要分开看。诊断日志回答「崩之前它在干什么」，
+ * 这一页回答「怎么崩的」。混在一起时，几百行桥调用会把那一段堆栈淹掉。
+ */
+@SuppressLint("ViewConstructor")
+class CrashView(private val activity: android.app.Activity, private val shell: NativeShell) : FrameLayout(activity) {
+
+  private val body = TextView(activity)
+  private val scroller = ScrollView(activity)
+  private val title = TextView(activity)
+  private var shownText = ""
+
+  init {
+    setBackgroundColor(Theme.palette(activity).surface)
+    addView(
+      header(),
+      FrameLayout.LayoutParams(ViewGroup.LayoutParams.MATCH_PARENT, Theme.dp(activity, 52f), Gravity.TOP),
+    )
+
+    body.textSize = 11.5f
+    body.typeface = android.graphics.Typeface.MONOSPACE
+    body.setTextColor(Theme.palette(activity).ink2)
+    body.setTextIsSelectable(true)
+    body.setPadding(
+      Theme.dp(activity, 14f),
+      Theme.dp(activity, 12f),
+      Theme.dp(activity, 14f),
+      Theme.dp(activity, 24f),
+    )
+    scroller.addView(body, ViewGroup.LayoutParams(ViewGroup.LayoutParams.MATCH_PARENT, ViewGroup.LayoutParams.WRAP_CONTENT))
+    addView(
+      scroller,
+      FrameLayout.LayoutParams(ViewGroup.LayoutParams.MATCH_PARENT, ViewGroup.LayoutParams.MATCH_PARENT).apply {
+        topMargin = Theme.dp(activity, 52f)
+      },
+    )
+  }
+
+  private fun header(): View {
+    val p = Theme.palette(activity)
+    val bar = LinearLayout(activity)
+    bar.orientation = LinearLayout.HORIZONTAL
+    bar.gravity = Gravity.CENTER_VERTICAL
+    bar.setPadding(Theme.dp(activity, 12f), 0, Theme.dp(activity, 12f), 0)
+    Theme.tag(bar, "crash-head")
+
+    val back = TextView(activity)
+    back.text = "←"
+    back.textSize = 20f
+    back.setTextColor(p.ink)
+    back.setPadding(Theme.dp(activity, 8f), Theme.dp(activity, 8f), Theme.dp(activity, 12f), Theme.dp(activity, 8f))
+    back.setOnClickListener { shell.closeCrashes() }
+    bar.addView(back)
+
+    title.text = "崩溃记录"
+    title.textSize = 16f
+    title.typeface = android.graphics.Typeface.DEFAULT_BOLD
+    title.setTextColor(p.ink)
+    bar.addView(title, LinearLayout.LayoutParams(0, ViewGroup.LayoutParams.WRAP_CONTENT, 1f))
+
+    bar.addView(action("刷新") { reload() })
+    bar.addView(action("复制") { copy() })
+    bar.addView(action("清空") {
+      shell.flash(CrashLog.clear())
+      reload()
+    })
+    return bar
+  }
+
+  private fun action(label: String, run: () -> Unit): View {
+    val p = Theme.palette(activity)
+    val v = TextView(activity)
+    v.text = label
+    v.textSize = 13f
+    v.setTextColor(p.clayDeep)
+    v.setPadding(Theme.dp(activity, 10f), Theme.dp(activity, 8f), Theme.dp(activity, 10f), Theme.dp(activity, 8f))
+    v.setOnClickListener { run() }
+    return v
+  }
+
+  fun reload() {
+    val text = CrashLog.read()
+    shownText = if (text.isBlank()) {
+      "没有崩溃记录。\n\n这里只收未捕获异常与 Rust panic；进程被系统直接杀掉不会留下记录。"
+    } else {
+      text
+    }
+    body.text = shownText
+  }
+
+  private fun copy() {
+    val cm = activity.getSystemService(Context.CLIPBOARD_SERVICE) as ClipboardManager
+    val text = shownText.ifBlank { CrashLog.read() }
+    if (text.isBlank()) {
+      shell.flash("没有可复制的内容")
+      return
+    }
+    cm.setPrimaryClip(ClipData.newPlainText("崩溃记录", text))
+    shell.flash("已复制")
+  }
+}

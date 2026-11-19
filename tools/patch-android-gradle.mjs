@@ -350,6 +350,20 @@ class MainActivity : TauriActivity() {
     }
   }
 
+  /** 验收钩子：直接打开崩溃记录页，验收不必依赖点坐标找设置入口。 */
+  private val crashPageReceiver = object : android.content.BroadcastReceiver() {
+    override fun onReceive(context: android.content.Context, intent: Intent) {
+      runOnUiThread { shell?.openCrashes() }
+    }
+  }
+
+  /** 验收钩子：故意在主线程抛一次未捕获异常，用来验证「崩溃记录」真的能抓到。 */
+  private val crashTestReceiver = object : android.content.BroadcastReceiver() {
+    override fun onReceive(context: android.content.Context, intent: Intent) {
+      throw RuntimeException("崩溃记录自检（广播触发）")
+    }
+  }
+
   override fun onCreate(savedInstanceState: Bundle?) {
     // NavTarget 可编程验证钩子：读权威快照落盘，真机靠它验收切电脑时序，不看截图。
     try {
@@ -361,6 +375,8 @@ class MainActivity : TauriActivity() {
     try {
       registerReceiver(openSessionReceiver, android.content.IntentFilter(ACTION_OPEN))
       registerReceiver(uiStateReceiver, android.content.IntentFilter(ACTION_UISTATE))
+      registerReceiver(crashTestReceiver, android.content.IntentFilter(ACTION_CRASHTEST))
+      registerReceiver(crashPageReceiver, android.content.IntentFilter(ACTION_CRASHPAGE))
     } catch (e: Throwable) {
       android.util.Log.w("DshPocket", "debug receiver failed: " + e.message)
     }
@@ -1297,6 +1313,8 @@ class MainActivity : TauriActivity() {
     const val ACTION_OPEN = "com.yekz.dshpocket.OPEN"
     /** 落当前壳状态到 files/uistate.json。 */
     const val ACTION_UISTATE = "com.yekz.dshpocket.UISTATE"
+    const val ACTION_CRASHTEST = "com.yekz.dshpocket.CRASHTEST"
+    const val ACTION_CRASHPAGE = "com.yekz.dshpocket.CRASHPAGE"
     // 横拖超过这个距离就算「要开抽屉」。原来 24dp，划短了不动；14dp 大约是指腹抖一下的幅度。
     const val EDGE_OPEN_DP = 14.0
     const val LOCAL_NETWORK_REQUEST = 4801
