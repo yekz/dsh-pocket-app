@@ -43,8 +43,38 @@ test('后端 executor 透传 content parts（文本+图片）', () => {
 test('index 接了能力端点与提问卡收集器', () => {
   const idx = read('lib/index.js');
   assert.match(idx, /createCapabilitiesHandler/, '构造能力 handler');
-  assert.match(idx, /createQuestionCardCollector/, '构造提问卡收集器');
+  assert.match(idx, /createQuestionBridge/, '构造提问桥');
   assert.match(idx, /aguiCaps: aguiCapsHub/, '能力端点接入 service');
+});
+
+test('提问钩子必须挂住请求：传 next 且带 global:true', () => {
+  const idx = read('lib/index.js');
+  // 宿主 user-questions/request 是 waterfall：订阅者返回 undefined 会被当成答案，
+  // 工具随即读 undefined.answers 崩掉（真机坐实）。所以回调必须把 next 交给提问桥，
+  // 由桥返回一个挂起的 Promise；且要 global 才能在任意会话上生效。
+  const call = idx.match(/ctx\.on\(\s*'user-questions\/request'[\s\S]{0,240}?\);/);
+  assert.ok(call, '必须订阅 user-questions/request');
+  assert.match(call[0], /Bridge\.onRequest\([^)]*next/, '回调必须把 next 交给提问桥');
+  assert.match(call[0], /global:\s*true/, '必须带 global:true');
+});
+
+
+test('提问卡浮在输入框上方，不能排在消息流之前的文档流里', () => {
+  const jsx = read('app/src/chat.jsx');
+  const css = read('app/src/style.css');
+  // 真机坐实：QuestionCards 若作为 .chat-root 的第一个 flex 子元素，会排在
+  // CopilotKit 滚动区之外的上方。会话越长 .chat-root 越高（实测 4346px），
+  // 卡片的 rect.y 就是 -2507，用户完全看不到。必须像命令结果面板那样绝对定位、
+  // bottom:100% 浮在工具条上方，并由工具条承载（工具条是唯一贴着屏幕底的锚点）。
+  const toolbarBody = jsx.match(/function ChatToolbar[\s\S]*?\nfunction QuestionCards/);
+  assert.ok(toolbarBody, '必须有 ChatToolbar 函数');
+  assert.match(toolbarBody[0], /<QuestionCards/, '提问卡必须由工具条承载，才能浮在输入框上方');
+
+  const block = css.match(/\.chat-question-cards\s*\{[^}]*\}/);
+  assert.ok(block, '必须有 .chat-question-cards 规则块');
+  assert.match(block[0], /position:\s*absolute/, '提问卡必须绝对定位');
+  assert.match(block[0], /bottom:\s*100%/, '提问卡必须浮在工具条上方');
+  assert.match(block[0], /max-height/, '提问卡必须有高度上限才能滚');
 });
 
 test('style.css 有工具条与提问卡样式', () => {

@@ -878,19 +878,30 @@ button.set-row:hover { color: var(--clay-deep); }
   white-space: pre-wrap;
   word-break: break-word;
 }
-/* 提问卡：轮询能力端点拿到的挂起提问，渲染成可点的选项按钮。 */
+/* 提问卡：轮询能力端点拿到的挂起提问，渲染成可点的选项按钮。
+   绝对定位浮在工具条上方（同 .chat-command-result 的做法）。放进 .chat-root
+   文档流首位时，会话越长它离视口越远（实测 rect.y=-2507），用户看不到。 */
 .chat-question-cards {
-  flex: none;
+  position: absolute;
+  bottom: 100%;
+  left: 8px;
+  right: 8px;
+  max-height: 45vh;
+  overflow: auto;
   display: flex;
   flex-direction: column;
   gap: 8px;
   padding: 8px 12px;
-}
-.chat-question-card {
-  padding: 10px 12px;
+  margin-bottom: 6px;
+  /* 比命令结果面板高一层：两者都浮在工具条上方，挂起提问比命令报告更需要被看到。 */
+  z-index: 6;
   border: 1px solid var(--clay);
   border-radius: 10px;
-  background: var(--clay-wash);
+  background: var(--surface);
+  box-shadow: 0 -2px 12px rgba(0, 0, 0, 0.08);
+}
+.chat-question-card {
+  padding: 2px 0;
 }
 .chat-question + .chat-question { margin-top: 10px; }
 .chat-question-header { color: var(--clay-deep); font: 600 12px/1.4 var(--sans); }
