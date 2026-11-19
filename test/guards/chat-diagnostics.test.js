@@ -41,7 +41,8 @@ test('mountChat 上报进入与 render 两个节点', () => {
 test('chat.jsx 的 JSX ref 必须都有 useRef 定义', () => {
   const chat = read('app/src/chat.jsx');
   const refs = [...chat.matchAll(/ref=\{(\w+)\}/g)].map((m) => m[1]);
-  assert.ok(refs.length > 0, '要扫得到 JSX ref');
+  // v2 重构后 rootRef 走 props 传值，JSX 上可以一个 ref={} 都没有——0 个同样安全。
+  // 实质约束不变：只要出现 ref={x}，就必须有对应的 useRef 定义。
   for (const name of refs) {
     assert.match(chat, new RegExp(`const\\s+${name}\\s*=\\s*useRef\\(`),
       `ref={${name}} 必须有对应的 useRef 定义，否则有卡时白屏`);

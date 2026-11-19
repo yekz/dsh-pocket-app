@@ -20,7 +20,8 @@ test('useInterrupt 显式传 AGENT_ID，避免 useAgent 回落到 default', () =
 });
 
 test('CopilotChat 显式绑定 AGENT_ID', () => {
-  const tag = chatJsx.match(/<CopilotChat[^>]*\/>/);
+  // 用 \s 边界，避免误匹配 <CopilotChatInput .../>（它是输入区 slot，不带 agentId）。
+  const tag = chatJsx.match(/<CopilotChat\s[^>]*\/>/);
   assert.ok(tag, 'chat.jsx 应渲染 <CopilotChat .../>');
   assert.match(tag[0], /agentId=\{AGENT_ID\}/, 'CopilotChat 必须显式 agentId={AGENT_ID}');
 });

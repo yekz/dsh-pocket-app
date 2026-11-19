@@ -52,3 +52,54 @@ test('忽略非 user 消息与非 text/image part', () => {
   ], '');
   assert.deepEqual(parts, [{ type: 'text', text: '要的' }]);
 });
+
+// CopilotKit 1.88 的框架原生附件走 AG-UI 1.1 信封格式：createAttachmentContent
+// 生成 {type, source:{type:'data',value,mimeType}, metadata:{filename}}，不再是旧的
+// 扁平 {data,mediaType}。后端必须同时认两种，否则框架的「添加附件」选的图会全丢。
+test('AG-UI 1.1 信封 image part（source.data）转成 DSH 扁平 image part', () => {
+  const parts = contentPartsOf([{
+    role: 'user',
+    content: [
+      { type: 'text', text: '看这张图' },
+      {
+        type: 'image',
+        source: { type: 'data', value: 'iVBORw0KGgo=', mimeType: 'image/png' },
+        metadata: { filename: 'a.png' },
+      },
+    ],
+  }], '');
+  assert.deepEqual(parts, [
+    { type: 'text', text: '看这张图' },
+    { type: 'image', mediaType: 'image/png', data: 'iVBORw0KGgo=', name: 'a.png' },
+  ]);
+});
+
+test('AG-UI 1.1 信封 document part 转成 DSH text 描述（宿主只认 text/image）', () => {
+  const parts = contentPartsOf([{
+    role: 'user',
+    content: [
+      {
+        type: 'document',
+        source: { type: 'data', value: 'JVBERi0x', mimeType: 'application/pdf' },
+        metadata: { filename: 'spec.pdf' },
+      },
+    ],
+  }], '');
+  assert.deepEqual(parts, [
+    { type: 'text', text: '[附件 spec.pdf (application/pdf)]\nJVBERi0x' },
+  ]);
+});
+
+test('信封 source 走 url/file 时降级成文本描述，不硬塞空 data', () => {
+  const parts = contentPartsOf([{
+    role: 'user',
+    content: [
+      { type: 'image', source: { type: 'url', value: 'https://x.test/a.png' } },
+      { type: 'image', source: { type: 'file', value: 'file-123', provider: 'openai' } },
+    ],
+  }], 'fallback');
+  assert.deepEqual(parts, [
+    { type: 'text', text: '[图片 url https://x.test/a.png]' },
+    { type: 'text', text: '[图片 file file-123]' },
+  ]);
+});
