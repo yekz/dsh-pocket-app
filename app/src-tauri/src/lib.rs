@@ -1973,24 +1973,50 @@ fn sessions_candidates(server: &Server, status: Option<&LineStatus>) -> Vec<(&'s
     out
 }
 
-/// 单台机器的一格：离线时带上原因，抽屉据此显示「离线」而不是假装没数据。
+/// 上一轮快照里的工作区，按机器 id 索引。
+///
+/// 抽屉在离线时要继续显示上次读到的项目与会话，横幅只说明「现在连不上」。
+/// 拿掉这份缓存就是整块列表消失，用户会以为会话没了。
+fn workspaces_cache(snapshot: &serde_json::Value) -> std::collections::HashMap<String, serde_json::Value> {
+    snapshot
+        .get("servers")
+        .and_then(|v| v.as_array())
+        .map(|arr| {
+            arr.iter()
+                .filter_map(|entry| {
+                    let id = entry.get("id").and_then(|v| v.as_str())?;
+                    let workspaces = entry
+                        .get("workspaces")
+                        .cloned()
+                        .unwrap_or_else(|| serde_json::json!([]));
+                    Some((id.to_string(), workspaces))
+                })
+                .collect()
+        })
+        .unwrap_or_default()
+}
+
+/// 单台机器的一格：离线时带上原因与上一次的工作区，抽屉据此画横幅而不是清空列表。
 fn session_entry_json(
     server: &Server,
     channel: Option<(&'static str, String, String)>,
     snapshot: Option<serde_json::Value>,
+    cached_workspaces: Option<&serde_json::Value>,
     error: Option<String>,
 ) -> serde_json::Value {
+    let workspaces = snapshot
+        .as_ref()
+        .and_then(|s| s.get("workspaces"))
+        .or(cached_workspaces)
+        .cloned()
+        .unwrap_or_else(|| serde_json::json!([]));
     let mut entry = serde_json::json!({
         "id": server.id,
         "name": server.name,
         "channel": channel.as_ref().map(|(c, _, _)| *c).unwrap_or(""),
+        // 「离线」只看这一轮有没有拿到快照：有缓存内容也算离线，界面必须提示。
         "online": snapshot.is_some(),
-        // 没拿到快照时给空数组：抽屉画「离线」靠 online，不靠有没有工作区
-        "workspaces": snapshot
-            .as_ref()
-            .and_then(|s| s.get("workspaces"))
-            .cloned()
-            .unwrap_or_else(|| serde_json::json!([])),
+        "workspaces": workspaces,
     });
     // 这台电脑是谁：platform 决定抽屉/顶栏画 mac 还是 win 图标，
     // notify 是该机插件「任务通知」开关的当前值（设置页那一行直接用）。
@@ -2099,9 +2125,16 @@ fn fetch_sessions(channel: &str, base: &str, pin: &str) -> Result<serde_json::Va
 
 /// 聚合一次所有机器的快照。纯取数，不发事件（测试直接调它）。
 fn collect_sessions(shared: &Shared) -> serde_json::Value {
-    let (servers, statuses, lan_capable, holds) = {
+    let (servers, statuses, lan_capable, holds, cached) = {
         let st = shared.lock().unwrap();
-        (st.servers.clone(), st.status.clone(), st.lan_capable, st.session_auth_hold.clone())
+        let cached = workspaces_cache(&st.sessions_snapshot);
+        (
+            st.servers.clone(),
+            st.status.clone(),
+            st.lan_capable,
+            st.session_auth_hold.clone(),
+            cached,
+        )
     };
     let now = Instant::now();
     // 这一轮里新出现的「密码不对/被锁」要写回状态，下一轮直接跳过（见 session_auth_hold 注释）。
@@ -2119,6 +2152,7 @@ fn collect_sessions(shared: &Shared) -> serde_json::Value {
                     server,
                     line,
                     None,
+                    cached.get(&server.id),
                     Some(format!("密码不对或刚被临时锁定，{left} 秒后自动重试；也可以现在在设置里改掉密码")),
                 ));
                 continue;
@@ -2131,7 +2165,7 @@ fn collect_sessions(shared: &Shared) -> serde_json::Value {
             candidates.retain(|c| c.0 != "lan");
         }
         if candidates.is_empty() {
-            entries.push(session_entry_json(server, None, None, None));
+            entries.push(session_entry_json(server, None, None, cached.get(&server.id), None));
             continue;
         }
         // 逐条线试：一条拉到就停（抽屉要的是「能连上的都显示出来」，
@@ -2147,7 +2181,13 @@ fn collect_sessions(shared: &Shared) -> serde_json::Value {
         for (channel, base, pin) in candidates {
             match fetch_sessions(channel, &base, &pin) {
                 Ok(snapshot) => {
-                    entries.push(session_entry_json(server, Some((channel, base, pin)), Some(snapshot), None));
+                    entries.push(session_entry_json(
+                        server,
+                        Some((channel, base, pin)),
+                        Some(snapshot),
+                        cached.get(&server.id),
+                        None,
+                    ));
                     done = true;
                     break;
                 }
@@ -2164,7 +2204,7 @@ fn collect_sessions(shared: &Shared) -> serde_json::Value {
             }
         }
         if !done {
-            entries.push(session_entry_json(server, line, None, last_err));
+            entries.push(session_entry_json(server, line, None, cached.get(&server.id), last_err));
         }
     }
 
@@ -7238,6 +7278,8 @@ html.pd-dock *:has(> [data-shell-overlay]){box-sizing:border-box!important;paddi
 .pd-s .mk svg{display:block;width:12px;height:12px}
 .pd-s .mname{min-width:0;overflow:hidden;text-overflow:ellipsis;white-space:nowrap}
 .pd-empty{padding:18px 14px;color:var(--bar-dim);font-size:12.5px}
+/* 离线横幅：机器行下方的红字淡底条，说明「现在连不上、下面是上次缓存」。 */
+.pd-err{margin:2px 14px 6px;padding:7px 10px;border-radius:7px;color:var(--bar-off);background:color-mix(in srgb,var(--bar-off) 12%,transparent);font-size:12.5px;line-height:1.5;overflow-wrap:anywhere}
 /* 电脑列表：一行一台，当前那台用陶土色名字 + 线路圆点标色 */
 a.pd-m{color:inherit;text-decoration:none}
 .pd-m:active{background:var(--bar-current)}
@@ -7652,6 +7694,12 @@ const REMOTE_FACADE_JS: &str = r#"
       head.appendChild(meta);
       group.appendChild(head);
 
+      // 离线不等于没有会话：上轮的项目与会话继续画，故障只写在机器下方这条横幅里。
+      // 缓存生效后 shown 会大于 0，只靠 pd-empty 的话旧内容会被静默当成当前状态。
+      if (snap && snap.online === false) {
+        group.appendChild(text('div', 'pd-err', snap.error || '这台电脑现在连不上'));
+      }
+
       var workspaces = (snap && snap.workspaces) || [];
       var shown = 0;
       for (var j = 0; j < workspaces.length; j++) {
@@ -7686,9 +7734,10 @@ const REMOTE_FACADE_JS: &str = r#"
         group.appendChild(box);
       }
       if (!shown) {
-        var why = !snap || !snap.online
-          ? (snap && snap.error) || '这台电脑现在连不上'
-          : '这台电脑还没有会话';
+        // 离线且缓存也是空的：横幅已经说过故障，这里只补一句「上次也没读到」。
+        var why = snap && snap.online === false
+          ? '上次也没有读到会话'
+          : (snap && snap.online ? '这台电脑还没有会话' : '这台电脑现在连不上');
         group.appendChild(text('div', 'pd-empty', why));
       }
       any = true;
@@ -9873,14 +9922,41 @@ mod tests {
     }
 
     #[test]
-    fn session_entry_offline_keeps_empty_workspaces_and_reason() {
+    fn session_entry_offline_keeps_cached_workspaces_and_reason() {
         let s = server();
-        let entry = session_entry_json(&s, Some(("lan", "http://x".into(), "p".into())), None, Some("超时".into()));
-        assert_eq!(entry["online"], serde_json::json!(false));
-        assert_eq!(entry["workspaces"], serde_json::json!([]));
-        assert_eq!(entry["error"], serde_json::json!("超时"));
+        let cached = serde_json::json!([{ "id": "w", "sessions": [{ "id": "a" }] }]);
+        let entry = session_entry_json(
+            &s,
+            Some(("lan", "http://x".into(), "p".into())),
+            None,
+            Some(&cached),
+            Some("超时（2500ms 没响应）".into()),
+        );
+        assert_eq!(entry["online"], serde_json::json!(false), "没拿到快照就是离线，抽屉要据此画横幅");
+        assert_eq!(entry["workspaces"][0]["id"], serde_json::json!("w"), "离线要保留上次读到的项目");
+        assert_eq!(entry["error"], serde_json::json!("超时（2500ms 没响应）"));
         assert_eq!(entry["name"], serde_json::json!("我的电脑"));
         assert_eq!(entry["channel"], serde_json::json!("lan"));
+    }
+
+    #[test]
+    fn session_entry_offline_without_cache_stays_empty() {
+        let s = server();
+        let entry = session_entry_json(&s, None, None, None, Some("连不上".into()));
+        assert_eq!(entry["online"], serde_json::json!(false));
+        assert_eq!(entry["workspaces"], serde_json::json!([]), "没有缓存时不能编造项目");
+        assert_eq!(entry["error"], serde_json::json!("连不上"));
+    }
+
+    #[test]
+    fn workspaces_cache_indexes_previous_snapshot_by_server_id() {
+        let snapshot = serde_json::json!({ "servers": [
+            { "id": "s1", "workspaces": [{ "id": "w1" }] },
+            { "id": "s2" }
+        ]});
+        let cache = workspaces_cache(&snapshot);
+        assert_eq!(cache["s1"][0]["id"], serde_json::json!("w1"));
+        assert_eq!(cache["s2"], serde_json::json!([]), "缺 workspaces 的机器按空数组兜底");
     }
 
     #[test]
@@ -9900,7 +9976,7 @@ mod tests {
     fn session_entry_online_passes_workspaces_through() {
         let s = server();
         let snapshot = serde_json::json!({ "workspaces": [{ "id": "w", "sessions": [] }] });
-        let entry = session_entry_json(&s, None, Some(snapshot), None);
+        let entry = session_entry_json(&s, None, Some(snapshot), None, None);
         assert_eq!(entry["online"], serde_json::json!(true));
         assert_eq!(entry["workspaces"][0]["id"], serde_json::json!("w"));
         assert!(entry.get("error").is_none(), "成功时不该有 error 字段");

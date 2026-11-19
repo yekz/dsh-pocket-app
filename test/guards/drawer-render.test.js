@@ -147,3 +147,36 @@ test('原生右抽屉 B 版双章节：去顶栏/关闭按钮，两块同级标�
   assert.ok(/creditsAt/.test(view), '积分模块要带自己的更新时间');
   assert.ok(/fun clock\(/.test(view), '要有时间戳格式化函数');
 });
+
+// ---------- 离线兜底：故障写在横幅里，上次的列表继续画 ----------
+
+test('离线兜底：三条抽屉链路都画故障横幅，都不再整块跳过列表', () => {
+  const native = read('app/src-tauri/android/native/DrawerView.kt');
+  assert.match(native, /private fun offlineBanner\(/, '原生抽屉缺离线横幅');
+  assert.match(
+    native,
+    /server\.error\.takeIf \{ it\.isNotEmpty\(\) \} \?: "连不上这台电脑"/,
+    '横幅要优先写具体故障，缺省才说连不上',
+  );
+  assert.match(native, /Theme\.text\(context, 12\.5f, p\.off\)/, '横幅要用故障红，不要用普通空态的 faint');
+  // 离线分支只画横幅，不得再 addGroup + return：缓存的工作区与会话要继续画。
+  const branchStart = native.indexOf('if (!server.online) {');
+  const branchEnd = native.indexOf('var rendered = 0', branchStart);
+  assert.ok(branchStart > 0 && branchEnd > branchStart, '找不到 addServer 的离线分支');
+  const offlineBranch = native.slice(branchStart, branchEnd);
+  assert.doesNotMatch(offlineBranch, /return 0/, '离线分支不得提前 return 0');
+  assert.doesNotMatch(offlineBranch, /addGroup\(group, p\)/, '离线分支不得提前收尾');
+
+  assert.match(local, /class: 'drawer-err'/, '本机页缺离线横幅');
+  assert.match(local, /const offline = !server\.online;/, '本机页要把离线状态单独取出来');
+  assert.doesNotMatch(
+    local,
+    /if \(!server\.online \|\| workspaces\.length === 0\)/,
+    '本机页不得再因离线整块跳过',
+  );
+  assert.match(style, /\.drawer-err\s*\{[^}]*color:\s*var\(--off\)/, '本机页横幅要用故障红');
+
+  assert.match(facade, /'pd-err'/, '远程页缺离线横幅');
+  assert.match(facade, /snap\.online === false/, '远程页要按快照的 online 判断离线');
+  assert.match(rust, /\.pd-err\{[^}]*var\(--bar-off\)/, '远程页横幅要用故障红');
+});

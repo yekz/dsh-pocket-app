@@ -571,6 +571,13 @@ html.native-shell .drawer-mask {
 .drawer-session .mbadge svg { display: block; width: 12px; height: 12px; }
 .drawer-session .mname { min-width: 0; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
 .drawer-empty { margin: 8px 14px 2px; font-size: 12.5px; color: var(--faint); line-height: 1.6; }
+/* 离线横幅：挂在机器行下方，红字配同色淡底。下面的项目与会话是上次缓存，这条只说明故障。 */
+.drawer-err {
+  margin: 2px 14px 6px; padding: 7px 10px; border-radius: 7px;
+  font-size: 12.5px; line-height: 1.5; color: var(--off);
+  background: color-mix(in srgb, var(--off) 12%, transparent);
+  overflow-wrap: anywhere;
+}
 
 /* 底部入口区：固定贴底，列表再长也挤不走。左边设置，右边添加电脑。 */
 .drawer-foot {

@@ -644,9 +644,20 @@ function renderDrawer() {
     group.append(machineHead);
 
     const workspaces = Array.isArray(server.workspaces) ? server.workspaces : [];
-    if (!server.online || workspaces.length === 0) {
-      if (server.online) group.append(el('p', { class: 'drawer-empty', text: '这台电脑还没有会话' }));
-      else if (server.error) group.append(el('p', { class: 'drawer-empty', text: server.error }));
+    const offline = !server.online;
+    if (offline) {
+      // 离线只写一条横幅，下面的项目与会话照旧画（缓存），不再整块 continue。
+      group.append(el('p', {
+        class: 'drawer-err',
+        role: 'status',
+        text: server.error || '连不上这台电脑',
+      }));
+    }
+    if (workspaces.length === 0) {
+      group.append(el('p', {
+        class: 'drawer-empty',
+        text: offline ? '上次也没有读到会话' : '这台电脑还没有会话',
+      }));
       continue;
     }
 
@@ -696,13 +707,14 @@ function renderDrawer() {
         rendered += 1;
       }
     }
-    if (workspaces.length > 0 && server.online) {
-      // 有工作区但一条会话都没画出来（全是空会话/已归档）时给一句解释
+    if (workspaces.length > 0 && !offline) {
+      // 有工作区但一条会话都没画出来（全是空会话/已归档）时给一句解释。
+      // 离线时横幅已经说明状态，不再叠一句空态。
       if (group.children.length === 1) group.append(el('p', { class: 'drawer-empty', text: '还没有可显示的会话' }));
     }
   }
 
-  if (rendered === 0 && !frag.querySelector('.drawer-empty')) {
+  if (rendered === 0 && !frag.querySelector('.drawer-empty') && !frag.querySelector('.drawer-err')) {
     frag.append(el('p', { class: 'drawer-empty', text: '还没有可显示的会话（已归档的不在这里）' }));
   }
   // 离屏构建完一次性挂载：不再每建一个节点就触发一次 live DOM 重排。
