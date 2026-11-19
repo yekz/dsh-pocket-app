@@ -256,6 +256,9 @@ function ChatToolbar({ capabilities, pendingRef, log }) {
 
   return (
     <div className="chat-toolbar">
+      {/* 提问卡浮在工具条上方：工具条是唯一贴着屏幕底的锚点，卡片绝对定位 bottom:100%
+          才能稳定可见。放进消息流会被 CopilotKit 的滚动区挤到视口外（真机 rect.y=-2507）。 */}
+      <QuestionCards capabilities={capabilities} log={log} />
       {commandResult && (
         <div className={`chat-command-result${commandResult.failed ? ' failed' : ''}`} role="status">
           <div className="chat-command-result-head">
@@ -347,7 +350,7 @@ function QuestionCards({ capabilities, log }) {
 
   if (cards.length === 0) return null;
   return (
-    <div className="chat-question-cards">
+    <div className="chat-question-cards" ref={diagRef}>
       {cards.map((card) => (
         <div key={card.rpcId} className="chat-question-card" role="group" aria-label="Agent 提问">
           {card.questions.map((q, i) => {
@@ -397,7 +400,6 @@ function ChatInner({ agent, rootRef, onLoadOlder, stateRef, log, runStatus, capa
   return (
     <>
       <RunErrorBanner runStatus={runStatus} />
-      <QuestionCards capabilities={capabilities} log={log} />
       <ScrollController
         rootRef={rootRef}
         agent={agent}

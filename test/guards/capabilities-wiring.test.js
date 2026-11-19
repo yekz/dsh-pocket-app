@@ -59,6 +59,24 @@ test('提问钩子必须挂住请求：传 next 且带 global:true', () => {
 });
 
 
+test('提问卡浮在输入框上方，不能排在消息流之前的文档流里', () => {
+  const jsx = read('app/src/chat.jsx');
+  const css = read('app/src/style.css');
+  // 真机坐实：QuestionCards 若作为 .chat-root 的第一个 flex 子元素，会排在
+  // CopilotKit 滚动区之外的上方。会话越长 .chat-root 越高（实测 4346px），
+  // 卡片的 rect.y 就是 -2507，用户完全看不到。必须像命令结果面板那样绝对定位、
+  // bottom:100% 浮在工具条上方，并由工具条承载（工具条是唯一贴着屏幕底的锚点）。
+  const toolbarBody = jsx.match(/function ChatToolbar[\s\S]*?\nfunction QuestionCards/);
+  assert.ok(toolbarBody, '必须有 ChatToolbar 函数');
+  assert.match(toolbarBody[0], /<QuestionCards/, '提问卡必须由工具条承载，才能浮在输入框上方');
+
+  const block = css.match(/\.chat-question-cards\s*\{[^}]*\}/);
+  assert.ok(block, '必须有 .chat-question-cards 规则块');
+  assert.match(block[0], /position:\s*absolute/, '提问卡必须绝对定位');
+  assert.match(block[0], /bottom:\s*100%/, '提问卡必须浮在工具条上方');
+  assert.match(block[0], /max-height/, '提问卡必须有高度上限才能滚');
+});
+
 test('style.css 有工具条与提问卡样式', () => {
   const css = read('app/src/style.css');
   assert.match(css, /\.chat-toolbar/, '工具条样式');
