@@ -463,3 +463,11 @@
 根因：`open_session_js` 是注入式补跳，靠 `left` 轮询等页面「服务装好 + 会话列表里有这一条」。窗口原为 300 ms × 66 ≈ 20 s。走中继冷启动时 55 个插件的 bundle（7.9 MB）要十几秒才跑完，页面 `__dshPocketReady` 迟迟不为真，20 s 先耗尽 → 脚本放弃并揭盖，用户看到首页。第二次点击走同机注入路径，页面已经 boot 完，于是成功。
 
 判据/姿势：窗口要盖住最慢的冷启动，并且「开出来就停」——`left = 200`（300 ms × 200 = 60 s），`opened()` 为真立刻 reveal 返回。验证不靠点坐标：`adb shell am broadcast -a com.yekz.dshpocket.OPEN --es server <id> --es session <sid>` 点名开会话，`-a com.yekz.dshpocket.UISTATE` 落 `files/uistate.json` 读当前电脑/会话/URL。
+
+### 5.37 Windows 上 `cargo test --lib` 启动即 0xc0000139：test harness 缺 v6 manifest，而不是代码崩
+
+现象：`cargo test --lib` 编译通过，运行测试二进制时报 `exit code: 0xc0000139, STATUS_ENTRYPOINT_NOT_FOUND`。合并触发重编后又复发一次，两次都误以为是本机环境坑。
+
+根因：Tauri 通过 `cargo:rustc-link-arg-bins` 把 v6 common-controls manifest 链到 bins（`TaskDialogIndirect` 等），但 `cargo test --lib` 的 test harness 不是 bin，拿不到 manifest，加载器退回 comctl32 v5，加载期就找不到入口。第一次尝试用 `cargo:rustc-link-arg-lib=resource.lib` 补 manifest，看似三目标全绿，其实是 target 缓存假象——`cargo:rustc-link-arg-lib` 不是 Cargo 可识别指令，会被静默忽略，重编后立刻复发。重复链 `resource.lib` 到所有 target 又会让 bins 触发 `CVT1100: 资源类型: VERSION`（同一份资源链两次）。
+
+判据/姿势：① 判断 build script 指令是否生效，读 `target/debug/build/<crate>-<hash>/output`，里面没有你发的那行指令就是被忽略了；② 断言"绿"之前 `touch build.rs` 强制 build script 重编，排除缓存假象；③ 给 test harness 补 v6 依赖用链接器参数 `/MANIFESTDEPENDENCY:type='win32' name='Microsoft.Windows.Common-Controls' version='6.0.0.0' processorArchitecture='*' publicKeyToken='6595b64144ccf1df' language='*'`（`app/src-tauri/build.rs` 的 `link_test_manifest_on_windows()`），它只生成外部 `.exe.manifest`，不引入 resource.lib，不会和 bins 资源冲突；④ 该函数用 `CARGO_CFG_TARGET_OS` 判断而非 `cfg!(target_os)`，后者是 build script 的编译主机，交叉编译 Android 时也等于 windows。
