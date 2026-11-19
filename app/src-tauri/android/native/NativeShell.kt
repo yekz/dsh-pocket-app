@@ -138,14 +138,20 @@ class NativeShell(
   private var webView: WebView? = null
 
   /**
-   * 每台电脑一个常驻 WebView 的池。由 MainActivity 在 bindWebView 时通过
-   * [configureResidentPool] 注入配置器（三座桥是它的 inner class，壳够不着）。
-   * 没配置时保持单 WebView 老行为。
+   * 每台电脑一个常驻 WebView 的池（当前关闭，单 WebView 为主路径）。
+   *
+   * 关闭原因：池自建第二个 WebView 之后，槽位复用主 WebView、异步回包乱序、
+   * 渲染进程被回收这几处只能在真机上暴露，连着出「点 A 打开 B」「切过去闪退」
+   * 「网页模式显示本地骨架屏」。单 WebView 换电脑靠一次导航：慢一点，但稳。
+   *
+   * 重新打开时，`lib.rs` 的 `page_on_relay` 与 `mobile_page_on_server` 要一起
+   * 改回按机器判（现在是按主 WebView 的 URL 判，那是单 WebView 的判据）。
    */
   private var residentPool: ResidentWebViewPool? = null
 
   /** MainActivity 建好配置器后调：把常驻池接进来。 */
   fun configureResidentPool(configurator: WebViewConfigurator) {
+    if (!RESIDENT_WEBVIEWS) return
     if (residentPool != null) return
     residentPool = ResidentWebViewPool(activity, configurator, this) { slots ->
       val body = org.json.JSONObject()
@@ -1674,7 +1680,13 @@ class NativeShell(
         } else {
           false
         }
-        if (!wentResident) {
+        val backToMachine = mode == "web" && currentServerId.isNotEmpty() &&
+          sid.ifEmpty { currentSessionId }.isNotEmpty()
+        if (!wentResident && backToMachine) {
+          // 单 WebView：切回网页就是回这台电脑的页。走 openSession 才会按已知线路
+          // 算出中继地址（view_entry），比拿远程真实地址直连更稳，也不丢缓存。
+          openSession(currentServerId, sid.ifEmpty { currentSessionId })
+        } else if (!wentResident) {
           // 切原生落本地聊天页（app_chat_link），或没有当前机器的兜底：Rust 给的会话落地页。
           // 远程 DSH 页是 SPA，eval 的 location.href= 会被路由守卫吞掉，必须真 loadUrl。
           val url = root.optString("url", "")
@@ -2456,6 +2468,9 @@ class NativeShell(
   }
 
   private companion object {
+    /** 单 WebView 为默认：换电脑走一次导航，慢但稳（见 residentPool 注释）。 */
+    private const val RESIDENT_WEBVIEWS = false
+
     const val STAGE_NAVIGATE = "navigate"
 
     const val ANIM_MS = 180L
