@@ -17,10 +17,17 @@ test('导航请求现问一次转发目标，不吃异步推送的旧值', () =>
   assert.match(fn.slice(0, 500), /setTarget\(relay\.toString\(\)\)/, '取到就换目标');
 });
 
-test('换电脑后旧页面的连接要跟着断', () => {
+test('换电脑后旧页面的连接要跟着断，但不能在请求处理中途关别人的连接', () => {
   // 不关的话，上一台电脑的 SSE / WebSocket 还挂着，页面看着像卡住。
+  // 但「断」必须发生在换目标的那一刻（Kotlin 的 applyNav），不能塞在 serve 循环里：
+  // Chrome 会预先开好一条空闲连接，过渡页的 meta refresh 正好复用它，我们在它复用
+  // 之前把连接关掉，页面就拿到零字节，报 net::ERR_EMPTY_RESPONSE——所有会话都打不开。
   const relay = read('app/src-tauri/android/native/LineRelay.kt');
-  assert.match(relay, /if \(nav\) closeOthers\(link\)/, '导航这拍清掉别人的连接');
-  const fn = relay.slice(relay.indexOf('private fun closeOthers('));
-  assert.match(fn.slice(0, 300), /if \(link !== keep\) closeBoth\(link\)/, '只留正在处理的这条');
+  const shell = read('app/src-tauri/android/native/NativeShell.kt');
+  assert.doesNotMatch(relay, /if \(nav\) closeOthers\(link\)/, '导航处理中途不许关别人的连接');
+  assert.match(relay, /fun dropConnections\(\)/, '要有一条「全部断开」的显式入口');
+  const fn = relay.slice(relay.indexOf('fun dropConnections()'));
+  assert.match(fn.slice(0, 400), /closeBoth\(link\)/, '页面侧与上游一起关');
+  assert.match(shell, /if \(instance\.setTarget\(relay\.toString\(\)\)\) LineRelay\.dropConnectionsAll\(\)/,
+    '换目标那一刻才断连接');
 });

@@ -271,13 +271,6 @@ class RelayInstance(val ip: String, val port: Int) {
    * 换线后旧连接还挂在旧线路上：不关的话用户能看到半分钟的旧数据，
    * 甚至一条已经断了的线还在「流」。
    */
-  /** 关掉除 `keep` 之外的连接：换电脑后旧页面的 SSE / WebSocket 不该再往上一台电脑打。 */
-  private fun closeOthers(keep: Link) {
-    for (link in links.values.toList()) {
-      if (link !== keep) closeBoth(link)
-    }
-  }
-
   fun dropConnections() {
     for (link in links.values.toList()) {
       closeBoth(link)
@@ -468,7 +461,11 @@ class RelayInstance(val ip: String, val port: Int) {
           uin = null
           uout = null
         }
-        if (nav) closeOthers(link)
+        // 这里曾经在每次导航时把别的连接统统关掉（closeOthers），本意是
+        // 「旧页面的 SSE/WS 早点断」。实际后果是：Chrome 会预先开好一条空闲连接，
+        // 过渡页的 meta refresh 正好复用它，而我们在它复用之前把那条连接关了——
+        // 页面拿到零字节，报 net::ERR_EMPTY_RESPONSE，任何会话都打不开。
+        // 旧页面自己的连接会随导航销毁，不需要我们代为关闭。
         if (up == null || uin == null || uout == null) {
           val fresh = connect(t)
           if (fresh == null) {

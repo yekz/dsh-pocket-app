@@ -439,3 +439,11 @@
 
 判据/姿势：要让某条会话能被 `openSession` 打开，先把目录拉新——`sessions.refresh()`（`dsh-api-session-controller` 的 `refreshList`，复用 in-flight 拉取），再 `openSession`。不要在开会话的路径上调 `connectWorkspace`。同一条链上壳侧要 300ms 重试到目录就绪（页面重载后插件包要十几秒才跑完）。
 
+
+### 5.34 导航时顺手关掉「别人的连接」，页面报 `net::ERR_EMPTY_RESPONSE`，一条会话都打不开
+
+现象：0.3.186 装到模拟器/真机后，点任何会话都停在 WebView 的「网页无法打开 / 位于 `http://127.0.0.1:47821/?token=…&dsh-pocket-nav=…&dsh-pocket-pending=…` 的网页无法加载，因为：`net::ERR_EMPTY_RESPONSE`」。用 `adb shell curl` 请求同一个 URL 却正常返回 200 过渡页，`pocket-log.txt` 里也只有过渡页那次 `[nav] ← 200 handshake=transition`，后续 hop 请求根本没出现。
+
+根因：`LineRelay.serve` 在文档导航这拍调 `closeOthers(link)`，把除当前请求之外的所有活动连接都关掉，想借此让旧页面的 SSE / WebSocket 早点断。但 Chrome 会预先开好一条空闲连接，过渡页的 `meta refresh` 正好复用它——我们在它复用之前把连接关了，页面拿到零字节连接，浏览器就报这个错。导航地址加了一次性参数后每次都是新文档，复现率变成 100%。
+
+判据/姿势：断连接只能发生在「换目标那一刻」（Kotlin 的 `applyNav` / `applyRelayTarget` 里 `LineRelay.dropConnectionsAll()`），不能塞在请求处理中途。旧页面自己的连接随导航销毁，不需要代理代为关闭。守卫 `test/guards/relay-nav-target.test.js` 第 2 例同时钉住「有 `dropConnections()`」与「不许 `if (nav) closeOthers(link)`」。
