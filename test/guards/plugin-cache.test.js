@@ -30,11 +30,14 @@ test('只缓存 /plugins/ 的 GET：别的路径每一字节都要真实穿过�
   assert.doesNotMatch(cache, /startsWith\("\/api/);
 });
 
-test('强制缓存：键 = 机器 id + 去掉 rev 与 token 的路径（rev 变了也照旧命中）', () => {
+test('键 = 机器 id + 去掉 token 的路径；rev 必须留在键里', () => {
   assert.match(cache, /private fun entry\(machine: String, path: String\): File\?/);
   assert.match(cache, /sha1\("\$machine\\n\$\{stablePath\(path\)\}"\)/);
   assert.match(cache, /private fun stablePath\(path: String\): String/);
-  assert.match(cache, /!it\.startsWith\("rev="\) && !it\.startsWith\("token="\)/);
+  // DSH 的插件包是 immutable 且没有 ETag / Last-Modified，没法做条件请求；
+  // 把 rev 从 key 里去掉就会在插件目录重建后拿到上一版 JS（页面报 HTML did not preload）。
+  assert.doesNotMatch(cache, /!it\.startsWith\("rev="\)/, 'rev 不能从 key 里过滤掉');
+  assert.match(cache, /!it\.startsWith\("token="\)/, 'token 要去掉：换线会变，内容不变');
   // 用机器 id 而不是 Host：三条线路 Host 不同，用 Host 等于换线丢缓存。
   assert.match(relay, /PluginCache\.serve\(t\.machine, req\.path, cout\)/);
   assert.match(read('app/src-tauri/src/native_bridge.rs'), /"machine": server\.id\.as_str\(\)/);
@@ -45,7 +48,7 @@ test('命中就写完整个响应并让调用方跳过上游', () => {
   assert.match(cache, /sb\.append\("Content-Length: "\)\.append\(size\)\.append\("\\r\\n\\r\\n"\)/);
   // 顺序上必须在改写请求之前拦：改写之后字节就发给上游了。
   const atServe = relay.indexOf('PluginCache.serve(t.machine, req.path, cout)');
-  const atRewrite = relay.indexOf('uout.write(rewriteRequest(req, t)');
+  const atRewrite = relay.indexOf('uout.write(rewriteRequest(req, t');
   assert.ok(atServe > 0 && atRewrite > atServe, '缓存命中必须在发往上游之前判定');
   assert.match(relay, /cout\.flush\(\)\s*\n\s*link\.lastReadAt = nowMs\(\)\s*\n\s*continue/, '命中要直接下一个请求，不开上游');
 });

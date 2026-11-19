@@ -34,6 +34,11 @@ class NativeShell(
   /** 所有原生层的容器。加进 decorView 后就在 WebView 之上。 */
   private val mainHandler = android.os.Handler(android.os.Looper.getMainLooper())
 
+  private val announced = HashMap<String, String>()
+  private val announcedPrefs by lazy {
+    activity.getSharedPreferences("dsh_pocket_notice", android.content.Context.MODE_PRIVATE)
+  }
+
   init {
     // 私钥要落 SharedPreferences，先把 context 交给 TailcatBridge。
     TailcatBridge.init(activity)
@@ -47,6 +52,21 @@ class NativeShell(
     startLineRelay()
     reportLogTimezone()
     installCrashLog()
+  }
+
+  /** 落盘的去重表读回来一次。第一份快照之前调用即可：init 里这些属性还没初始化。 */
+  private var announcedLoaded = false
+  private fun ensureAnnouncedLoaded() {
+    if (announcedLoaded) return
+    announcedLoaded = true
+    announcedPrefs.all.forEach { (id, sig) -> if (sig is String) announced[id] = sig }
+  }
+
+  /** 记下「这个签名已经叫过」，同时落到磁盘，重启不再重放。 */
+  private fun rememberAnnounced(sessionId: String, sig: String) {
+    announced[sessionId] = sig
+    if (announcedPrefs.all.size > 400) announcedPrefs.edit().clear().apply()
+    announcedPrefs.edit().putString(sessionId, sig).apply()
   }
 
   /**
@@ -925,7 +945,6 @@ class NativeShell(
    * 磁盘上的记录不跨进程保存：重启 App 后先按第一份快照铺一遍底（见 [primeAlerts]），
    * 之后才是变化。
    */
-  private val announced = HashMap<String, String>()
 
   /** 同一时刻只弹一个提醒；关掉之前来的新事件留到下一次快照再说。 */
   private var alertShowing = false
@@ -954,11 +973,12 @@ class NativeShell(
    * 几条历史待答会在启动瞬间连着弹。
    */
   private fun primeAlerts(next: SessionSnapshot) {
+    ensureAnnouncedLoaded()
     for (server in next.servers) {
       for (ws in server.workspaces) {
         for (session in ws.sessions) {
           val sig = alertSignature(session) ?: continue
-          announced[session.id] = sig
+          rememberAnnounced(session.id, sig)
         }
       }
     }
@@ -1012,13 +1032,14 @@ class NativeShell(
       return
     }
     if (alertShowing) return
+    ensureAnnouncedLoaded()
     for (server in next.servers) {
       for (ws in server.workspaces) {
         for (session in ws.sessions) {
           if (session.blank || session.id == currentSessionId) continue
           val sig = alertSignature(session) ?: continue
           if (announced[session.id] == sig) continue
-          announced[session.id] = sig
+          rememberAnnounced(session.id, sig)
           alertShowing = true
           val asking = stateOf(session) == SessionState.ASK
           // 后台只有系统通知能叫人，前台已经有对话框，不重复响。
@@ -1299,6 +1320,21 @@ class NativeShell(
     return ws?.id ?: ""
   }
 
+  /**
+   * 换电脑前把 WebView 的 HTTP 缓存清掉。
+   *
+   * 两台电脑共用同一个源（`http://127.0.0.1:47821`），缓存分区也是同一个。页面里的插件包地址带
+   * `rev=`，而 rev 按插件产物的元数据算：另一台电脑重建过插件目录时 rev 会变，缓存里留着的
+   * 旧 HTML 仍指向旧 rev，上游对过期 rev 回的是「200 + 空 body」，页面就报
+   * `HTML did not preload @deepseek-ai/dsh-client-modules/client.js`。清掉之后重新拉一次页面。
+   */
+  private fun dropStalePageCache() {
+    activity.runOnUiThread {
+      currentWebView()?.clearCache(true)
+      webView?.clearCache(true)
+    }
+  }
+
   fun openSession(serverId: String, sessionId: String) {
     if (serverId.isEmpty() || sessionId.isEmpty()) return
 
@@ -1318,6 +1354,8 @@ class NativeShell(
     val crossMachine = serverId != currentServerId
     PluginCache.resetStats()
     LineRelay.resetTraffic()
+    if (crossMachine) dropStalePageCache()
+
     if (crossMachine) openProgress?.begin(nameOfServer(serverId), titleOfSession(serverId, sessionId))
     val body = JSONObject()
       .put("serverId", serverId)

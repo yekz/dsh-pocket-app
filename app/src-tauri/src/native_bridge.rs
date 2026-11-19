@@ -444,14 +444,14 @@ fn dispatch_inner(method: &str, params: &str) -> String {
             payload.to_string()
         }
         Method::LineRelayPort => {
-            let port = field(params, "port").parse::<u16>().unwrap_or(0);
+            let port = field_u64(params, "port") as u16;
             crate::set_relay_port(port);
             // 端口一到就推一次状态：手机端要拿它拼页面地址，等下一轮探测太慢。
             push_status(&ctx.shared);
             json!({ "port": crate::relay_port() }).to_string()
         }
         Method::LogTz => {
-            let minutes = field(params, "offsetMinutes").parse::<i32>().unwrap_or(0);
+            let minutes = field_i64(params, "offsetMinutes") as i32;
             crate::native_log::set_tz_offset_minutes(minutes);
             json!({ "offsetMinutes": minutes }).to_string()
         }
@@ -783,6 +783,29 @@ fn field(params: &str, key: &str) -> String {
         .ok()
         .and_then(|v| v.get(key).and_then(|x| x.as_str()).map(str::to_string))
         .unwrap_or_default()
+}
+
+/// 数字字段。JSON 里 `{"port":47821}` 是数字，`{"port":"47821"}` 是字符串，
+/// 两种都要认：Kotlin 用 JSONObject 传的是数字，早先只读字符串会把端口读成 0，
+/// 中继口一直登记不上，页面就退化成直连真实地址（缓存与换网不重载全失效）。
+fn field_u64(params: &str, key: &str) -> u64 {
+    let Ok(v) = serde_json::from_str::<Value>(params) else {
+        return 0;
+    };
+    let Some(node) = v.get(key) else { return 0 };
+    node.as_u64()
+        .or_else(|| node.as_str().and_then(|s| s.trim().parse::<u64>().ok()))
+        .unwrap_or(0)
+}
+
+fn field_i64(params: &str, key: &str) -> i64 {
+    let Ok(v) = serde_json::from_str::<Value>(params) else {
+        return 0;
+    };
+    let Some(node) = v.get(key) else { return 0 };
+    node.as_i64()
+        .or_else(|| node.as_str().and_then(|s| s.trim().parse::<i64>().ok()))
+        .unwrap_or(0)
 }
 
 /// 推一次线路状态给原生顶栏。形状与 `shell.status` 完全一致，原生侧同一个解析器。
@@ -1161,5 +1184,22 @@ mod tests {
         assert_eq!(payload["platform"], json!("android"));
         assert_eq!(payload["settings"]["notify"], json!(true));
         assert_eq!(payload["servers"].as_array().map(|a| a.len()), Some(1));
+    }
+}
+
+#[cfg(test)]
+mod numeric_field_tests {
+    use super::*;
+
+    #[test]
+    fn numeric_fields_accept_numbers_and_strings() {
+        // Kotlin 用 JSONObject 传的是数字。只读字符串会把端口读成 0，
+        // 中继口登记不上，页面退化成直连真实地址。
+        assert_eq!(field_u64(r#"{"port":47821}"#, "port"), 47821);
+        assert_eq!(field_u64(r#"{"port":"47821"}"#, "port"), 47821);
+        assert_eq!(field_u64(r#"{"port":null}"#, "port"), 0);
+        assert_eq!(field_u64("{}", "port"), 0);
+        assert_eq!(field_i64(r#"{"offsetMinutes":-480}"#, "offsetMinutes"), -480);
+        assert_eq!(field_i64(r#"{"offsetMinutes":"-480"}"#, "offsetMinutes"), -480);
     }
 }

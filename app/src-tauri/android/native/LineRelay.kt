@@ -217,6 +217,8 @@ class RelayInstance(val ip: String, val port: Int) {
 
   /** 端口，0 表示中继没起来。Rust 用它拼页面地址。 */
   @Volatile private var steady = false
+  /** 换机器后的第一次导航要强制带 token（见 setTarget）。 */
+  @Volatile private var tokenForced = false
 
   fun port(): Int = localPort
 
@@ -233,6 +235,11 @@ class RelayInstance(val ip: String, val port: Int) {
     if (next == target) return false
     target = next
     resetTokenCookie()
+    // 清 cookie 是异步的，紧接着那次导航很可能还带着上一台的旧凭据过去。
+    // 于是「换机器后的第一次导航」强制补 ?token=，之后照常（有 cookie 就摘）。
+    // 不能每次都强制：上游对带 token 的请求就是「种 cookie + 302 到干净地址」，
+    // 每次都补等于把它的 302 顶回去，页面直接 ERR_TOO_MANY_REDIRECTS。
+    tokenForced = true
     return true
   }
 
@@ -261,6 +268,13 @@ class RelayInstance(val ip: String, val port: Int) {
    * 换线后旧连接还挂在旧线路上：不关的话用户能看到半分钟的旧数据，
    * 甚至一条已经断了的线还在「流」。
    */
+  /** 关掉除 `keep` 之外的连接：换电脑后旧页面的 SSE / WebSocket 不该再往上一台电脑打。 */
+  private fun closeOthers(keep: Link) {
+    for (link in links.values.toList()) {
+      if (link !== keep) closeBoth(link)
+    }
+  }
+
   fun dropConnections() {
     for (link in links.values.toList()) {
       closeBoth(link)
@@ -337,18 +351,26 @@ class RelayInstance(val ip: String, val port: Int) {
    * 这时不能直接回 503——那是白屏，页面不会自己重试。这里在后台线程同步取一次，
    * 取到就继续，取不到才认输。
    */
-  private fun currentTarget(): Target? {
-    target?.let { return it }
+  private fun currentTarget(): Target? = target ?: refreshTarget()
+
+  /**
+   * 从壳里同步取一次转发目标。
+   *
+   * 只在「页面导航」这条路上强制刷新：换电脑时 Rust 先改 active 再导航，而 `pocket://status`
+   * 是异步推到 Kotlin 的，导航往往先到——不刷新就会拿上一台电脑的目标去取页面，真机表现
+   * 是「切电脑先卡几秒、然后跳回首页」。资源请求仍在导航之后，不必每条都问。
+   */
+  private fun refreshTarget(): Target? {
     val raw = try {
       NativeShellBridge.callSync("shell.status")
     } catch (_: Throwable) {
-      return null
+      return target
     }
     val relay = try {
       Json.parseObject(raw)?.optJSONObject("lineRelay")
     } catch (_: Throwable) {
       null
-    } ?: return null
+    } ?: return target
     setTarget(relay.toString())
     return target
   }
@@ -422,7 +444,9 @@ class RelayInstance(val ip: String, val port: Int) {
         val req = Head(rawHead)
         requestCount += 1
         val nav = isNav(req)
-        val t = currentTarget()
+        // 导航类请求一律现问一次目标：换电脑时导航比状态推送先到，用旧目标会把上一台
+        // 电脑的页面取回来，再被下一次状态推送到断掉，用户看到的就是「卡几秒、跳首页」。
+        val t = if (nav) refreshTarget() else currentTarget()
         if (t == null) {
           if (nav) note("[nav] 线路尚未就绪 ${req.path}")
           fallback(cout, "线路尚未就绪")
@@ -438,6 +462,7 @@ class RelayInstance(val ip: String, val port: Int) {
           uin = null
           uout = null
         }
+        if (nav) closeOthers(link)
         if (up == null || uin == null || uout == null) {
           val fresh = connect(t)
           if (fresh == null) {
@@ -459,7 +484,7 @@ class RelayInstance(val ip: String, val port: Int) {
           link.lastReadAt = nowMs()
           continue
         }
-        uout.write(rewriteRequest(req, t).toByteArray(Charsets.ISO_8859_1))
+        uout.write(rewriteRequest(req, t, nav).toByteArray(Charsets.ISO_8859_1))
         uout.flush()
         if (!copyBody(cin, uout, req, response = false)) break
 
@@ -801,11 +826,17 @@ class RelayInstance(val ip: String, val port: Int) {
    * token 换掉是因为换线后旧 cookie 已经作废；页面里那些请求还带着旧地址上的
    * 查询串，不换的话换线后一片 401，看起来像「换线把登录弄丢了」。
    */
-  private fun rewriteRequest(head: Head, t: Target): String {
+  private fun rewriteRequest(head: Head, t: Target, nav: Boolean = false): String {
     val sb = StringBuilder()
     val cookie = head.header("cookie") ?: ""
+    val force = nav && tokenForced
+    if (force) tokenForced = false
+    // 导航是换机器的入口：cookie 按域名存、不按端口存，两台电脑共用
+    // http://127.0.0.1:<端口> 这一个源。上一台留下的 dsh_pocket_token 会让本机的
+    // 代理认不出我们，而 withToken 看到 cookie 就把 ?token= 摘掉，结果跳到
+    // 「请输入访问密码」。所以导航这一拍扔掉旧凭据，强制带上当前这台的 pin。
     sb.append(head.method).append(' ')
-      .append(withToken(head.path, t.token, cookie.contains("$TOKEN_COOKIE=")))
+      .append(withToken(head.path, t.token, hasCookie = !force && cookie.contains("$TOKEN_COOKIE=")))
       .append(" HTTP/1.1\r\n")
     var sawHost = false
     for (line in head.lines.drop(1)) {
@@ -818,6 +849,14 @@ class RelayInstance(val ip: String, val port: Int) {
         }
         // 浏览器给代理用的头，上游不认；透传有时还会让上游以为是隧道请求。
         "proxy-connection" -> {}
+        // 导航要换掉上一台电脑的登录凭据，别的 cookie 照旧。
+        "cookie" ->
+          if (force) {
+            val kept = dropPocketCookie(line.substringAfter(':').trim())
+            if (kept.isNotEmpty()) sb.append("Cookie: ").append(kept).append("\r\n")
+          } else {
+            sb.append(line).append("\r\n")
+          }
         // WebSocket / SSE 升级请求必须原样保留：改写成 keep-alive 上游就不做协议升级，
         // 浏览器等不到 101，页面停在「正在加载工作区」、会话也开不了。
         "connection" ->
@@ -829,6 +868,14 @@ class RelayInstance(val ip: String, val port: Int) {
     if (!sawHost) sb.append("Host: ").append(t.hostHeader).append("\r\n")
     sb.append("\r\n")
     return sb.toString()
+  }
+
+  /** 去掉 pocket 自己的登录 cookie，其余原样保留。 */
+  private fun dropPocketCookie(value: String): String {
+    return value.split(';')
+      .map { it.trim() }
+      .filter { it.isNotEmpty() && !it.startsWith("$TOKEN_COOKIE=") }
+      .joinToString("; ")
   }
 
   /**
@@ -845,12 +892,31 @@ class RelayInstance(val ip: String, val port: Int) {
       val name = line.substringBefore(':').trim().lowercase()
       if (name == "location") {
         sb.append("Location: ").append(relativize(line.substringAfter(':').trim(), t)).append("\r\n")
+      } else if (name == "set-cookie") {
+        sb.append("Set-Cookie: ").append(relaxCookie(line.substringAfter(':').trim())).append("\r\n")
       } else {
         sb.append(line).append("\r\n")
       }
     }
     sb.append("\r\n")
     return sb.toString()
+  }
+
+  /**
+   * 回环口是 http，`Secure` 的 cookie 会被 WebView 直接丢掉。
+   *
+   * 上游（dsh web 与插件代理）都以为自己在 https 后面，下发
+   * `dsh_pocket_token=…; Secure`。这个标记在 http 源上等于「别存」，
+   * 于是每个请求都缺凭据、每次都重新握手，页面就停在「正在进入…」，
+   * 后续资源也因未认证拿到错误页（表现是 Failed to load plugins）。
+   * `Domain` 同理要摘：回环口就是自己的源，带域反而可能对不上。
+   */
+  private fun relaxCookie(value: String): String {
+    val kept = value.split(';').map { it.trim() }.filter { it.isNotEmpty() }.filterNot { part ->
+      val lower = part.lowercase()
+      lower == "secure" || lower.startsWith("domain=")
+    }
+    return kept.joinToString("; ")
   }
 
   private fun relativize(value: String, t: Target): String {
