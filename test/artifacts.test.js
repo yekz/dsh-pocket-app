@@ -1,6 +1,7 @@
 // 会话产物：解析与合并的纯函数测试（TDD 先红后绿）
 import { test } from 'node:test';
 import assert from 'node:assert/strict';
+import path from 'node:path';
 
 import {
   ARTIFACT_SOURCE,
@@ -139,9 +140,9 @@ test('buildArtifactList 不同路径都保留且按 seq 降序', () => {
   ];
   const out = buildArtifactList(delivered, changed);
   assert.deepEqual(out.map((x) => [x.path, x.seq]), [
-    ['/w/changed.py', 20],
-    ['/w/older.txt', 3],
-    ['/w/newer.txt', 3],
+    [path.resolve('/w/changed.py'), 20],
+    [path.resolve('/w/older.txt'), 3],
+    [path.resolve('/w/newer.txt'), 3],
   ]);
 });
 
