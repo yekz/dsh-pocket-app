@@ -584,6 +584,21 @@ class RelayInstance(val ip: String, val port: Int) {
     abstract val output: OutputStream
     abstract fun close()
   }
+  private class TunnelUpstream(private val conn: TailcatConnection) : Upstream() {
+    override val input: InputStream = TunnelInput(conn)
+    override val output: OutputStream = TunnelOutput(conn)
+    override fun close() {
+      try { conn.close() } catch (_: Throwable) {}
+    }
+  }
+
+  private class SocketUpstream(private val sock: Socket) : Upstream() {
+    override val input: InputStream = sock.getInputStream()
+    override val output: OutputStream = sock.getOutputStream()
+    override fun close() {
+      try { sock.close() } catch (_: Throwable) {}
+    }
+  }
 
   private fun connect(t: Target): Upstream? = try {
     if (t.mode == "tailcat") {
@@ -592,13 +607,7 @@ class RelayInstance(val ip: String, val port: Int) {
         lastError = "隧道未连上"
         null
       } else {
-        object : Upstream() {
-          override val input: InputStream = TunnelInput(conn)
-          override val output: OutputStream = TunnelOutput(conn)
-          override fun close() {
-            try { conn.close() } catch (_: Throwable) {}
-          }
-        }
+        TunnelUpstream(conn)
       }
     } else {
       val raw = Socket()
@@ -607,13 +616,7 @@ class RelayInstance(val ip: String, val port: Int) {
       // 直连的上游自己会超时（隧道连接没有这个 API，靠看门狗兜）。
       raw.soTimeout = READ_TIMEOUT_MS.toInt()
       val sock: Socket = if (t.tls) wrapTls(raw, t) else raw
-      object : Upstream() {
-        override val input: InputStream = sock.getInputStream()
-        override val output: OutputStream = sock.getOutputStream()
-        override fun close() {
-          try { sock.close() } catch (_: Throwable) {}
-        }
-      }
+      SocketUpstream(sock)
     }
   } catch (e: Throwable) {
     lastError = e.message ?: e.javaClass.simpleName

@@ -301,7 +301,7 @@
 
 - **2026-11-17 第三次复发后的固化**：指针结构已落地（`.git` 是一行 `gitdir: E:/git-meta/dsh-pocket.git`，仓外库 objects 与工作区分离，工作区被清时空目录带不走历史）。恢复不再手敲命令，改跑 `node tools/restore-repo.mjs`（体检）与 `node tools/restore-repo.mjs --repair`（补指针 + 从 HEAD 取回整批缺失文件），判定逻辑的 11 条守卫在 `test/guards/restore-repo.test.js`。**判据**：删掉 `.git` 后 `--repair` 能一行补回且 `HEAD` 与 `status` 行数不变；工作区出现 >20 个 ` D ` 时被识别为「被清空」而不是「正常改动」。
 - **连带教训（不动工作区的合并姿势会留下假「清空」）**：用 `git merge-tree` + `commit-tree` + `update-ref` 合并后，远端新增的文件不会落到磁盘，`git status` 会显示成整批 ` D `，看着像被清空，实则是工作区仍停在旧 HEAD 的内容。判据：`git diff --name-status <旧HEAD> <合并提交>` 里 `A` 的数量**正好等于** ` D ` 的数量、`M` 也正好等于 ` M ` 的数量。此时跑一次 `node tools/restore-repo.mjs --repair` 即可补齐；数字对不上才是真丢了未提交的工作，先停手。
-- **配套教训**：`gen/android` 里的 Kotlin 拷贝可能是唯一存活的版本（`tools/patch-android-gradle.mjs` 每次从 `app/src-tauri/android/native/` 逐字铺过去）。事故后若 `android/native/` 少了文件，先去 `gen/android/app/src/main/java/com/yekz/dshpocket/native/` 找。
+- **配套教训**：`gen/android` 里的 Kotlin 拷贝可能是唯一存活的版本（`tools/patch-android-gradle.mjs` 每次从 `app/src-tauri/android/native/` 逐字铺过去，定制项清单以脚本头部注释为单一权威）。事故后若 `android/native/` 少了文件，先去 `gen/android/app/src/main/java/com/yekz/dshpocket/native/` 找。
 
 ### 5.18 点抽屉里的会话停在 hero 首页（宿主编译包缓存了旧钩子）
 

@@ -13,10 +13,25 @@
 
 ```
 app/
-  index.html  src/main.js  src/style.css     前端（地址簿、扫码、连接）
+  index.html  src/main.js  src/style.css     本地页（会话页、设置页；桌面仍承担地址簿与扫码）
   src-tauri/src/lib.rs                        Rust：持久化、探活、连接、后台回切、注入控制条
+  src-tauri/src/native_bridge.rs              JNI 桥：shell.* 命令与 onEvent 事件
+  src-tauri/android/native/                   安卓原生壳 Kotlin 真源（33 文件）
+  src-tauri/android/tailcat/                  tailcat 自研网络栈 Kotlin 真源
   src-tauri/tauri.conf.json                   打包配置（桌面 + 移动端共用）
 ```
+
+安卓原生壳的源码在 `src-tauri/android/native/`。`src-tauri/gen/android/` 是生成目录，被 `.gitignore` 排除，不要在那里改代码。
+
+## 安卓原生壳
+
+安卓端不用注入的 Web 壳。顶栏、工作区抽屉、设置页、添加/删除电脑、更新提示都交给 Kotlin View，直接画在 `window.decorView` 上。原因是真机上壳与页面共用一个 WebView 主线程时，注入脚本与 DSH 自身的流式渲染互相拖慢，抽屉打开后正文跟着卡住。桌面端保持 Web 壳，两套壳靠同一份 Rust 业务函数收敛。
+
+壳只读数据、只画 View。数据全部来自 Rust：`native_bridge.rs` 用 JNI 暴露 `shell.*` 命令，状态与快照变更用 `NativeShellSink.onEvent` 推回主线程。壳方法背后的实体是 `lib.rs` 里的 `*_inner` 函数，IPC 与 JNI 转发到同一实现。
+
+同步机制：`npm run android` 的 `preandroid` 先跑 `tools/patch-android-gradle.mjs`。这个脚本把 `android/native/`、`android/tailcat/` 的 Kotlin 逐字铺进 `gen/android/`，并补签名、明文 http、权限、通知渠道、proguard 等本地定制。看定制项清单以这个脚本头部注释为准，不要在文档里复制一份。`gen/` 下次生成会被覆盖，改动必须落在 `android/` 真源。
+
+发版前要在 MuMu 模拟器走一遍改动主路径，并看 `adb shell cat /data/data/com.yekz.dshpocket/pocket-log.txt`。这是 AGENTS.md 铁律 21，编译过、单测绿都不算完成。
 
 ## 开发
 

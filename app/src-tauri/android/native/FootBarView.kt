@@ -285,7 +285,7 @@ class FootBarView(activity: Activity, private val shell: NativeShell) : FrameLay
 
     val total = todo?.total ?: 0
     if (total > 0) {
-      progress.colors(SegmentBar.DONE_COLOR, p.clay, p.lineStrong)
+      progress.colors(p.done, p.clay, p.lineStrong)
       progress.setCounts(total, todo?.completed ?: 0, todo?.inProgress ?: 0)
       progress.visibility = VISIBLE
       divider.visibility = GONE

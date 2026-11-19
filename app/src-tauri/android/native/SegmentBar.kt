@@ -113,7 +113,5 @@ class SegmentBar(context: Context) : View(context) {
     const val GAP_DP = 2f
     /** 每格至少要有的宽度，低于它就先砍间距。 */
     const val MIN_SEGMENT_DP = 3f
-    /** 完成格的颜色：取自需求给的「已完成」绿，深浅两套主题共用。 */
-    const val DONE_COLOR = 0xFF29C258.toInt()
   }
 }

@@ -53,18 +53,6 @@ class DrawerView(private val activity: Activity, private val shell: NativeShell)
    * 状态推送比会话快照勤（看门狗几秒一轮，快照要等列表变化），只在渲染时绑一次
    * 会让条停在上一次重画那一刻。这里只回填条本身，不动列表结构。
    */
-  /**
-   * 一台机器右侧的「当前线路读数 + 心跳条」。
-   *
-   * 读数要能就地重写：整行重建会闪，也会把条目重建一遍。只重绑心跳条是不够的——
-   * 那样文字会永远停在最后一次整页渲染时的值（真机上出现过「抽屉写中转 890ms、
-   * 诊断面板写 23ms」，两个数一个是陈旧的旧探测值、一个是当下的真值）。
-   */
-  private class LineSlot(
-    val id: String,
-    val strip: BeatStrip,
-    val apply: (LineStatus?) -> Unit,
-  )
 
   private val slots = ArrayList<LineSlot>()
 
@@ -541,8 +529,8 @@ class DrawerView(private val activity: Activity, private val shell: NativeShell)
         orientation = LinearLayout.HORIZONTAL
         gravity = Gravity.CENTER_VERTICAL
       }
-      // 数字用 lan 而不是 SegmentBar.DONE_COLOR：那颗绿压在浅色纸上只有 2.02:1，
-      // 当色块够用、当文字读不清。进度条的格块仍用 DONE_COLOR，形状一个像素不动。
+      // 数字用 lan 而不是调色板的 done：那颗绿压在浅色纸上只有 2.02:1，
+      // 当色块够用、当文字读不清。进度条的格块仍用 done，形状一个像素不动。
       val tone = if (tasks.completed > 0) p.lan else p.muted
       badge.addView(
         Glyphs.TaskList(context, tone, COUNT_ICON_DP),
@@ -617,18 +605,6 @@ class DrawerView(private val activity: Activity, private val shell: NativeShell)
     return height
   }
 
-  /**
-   * 树的分层：在跑的最多 [AGENT_TREE_MAX] 条，挤不下的折成末尾一行。
-   *
-   * 树只回答「现在谁在干」。已经跑完的人一条都不上树，也不报数：徽标的分母
-   * 已经写清了总数，再补一行跑完多少是把账单塞进答案里，读起来像还有活没干完。
-   * 挤不下的在跑者必须单独报数，否则「5 个在跑只画 3 行」会让人以为只派了 3 个人。
-   */
-  private class TreePlan(val listed: List<AgentRow>, val hiddenRunning: Int) {
-    val more: String get() = if (hiddenRunning > 0) "还有 $hiddenRunning 个在跑" else ""
-
-    val lines: Int get() = listed.size + if (more.isEmpty()) 0 else 1
-  }
 
   private fun treePlanOf(session: SessionRow): TreePlan {
     val agents = session.agents ?: return TreePlan(emptyList(), 0)
@@ -667,7 +643,7 @@ class DrawerView(private val activity: Activity, private val shell: NativeShell)
     col.addView(line, LinearLayout.LayoutParams(ViewGroup.LayoutParams.MATCH_PARENT, dp(ACTIVE_DP)))
     if (tasks != null) {
       val bar = SegmentBar(context).apply {
-        colors(SegmentBar.DONE_COLOR, p.clay, p.lineStrong)
+        colors(p.done, p.clay, p.lineStrong)
         setCounts(tasks.total, tasks.completed, tasks.inProgress)
         // 画出来的进度对读屏没有意义，数字已经在行尾念过一遍了。
         importantForAccessibility = IMPORTANT_FOR_ACCESSIBILITY_NO
@@ -1381,29 +1357,6 @@ class DrawerView(private val activity: Activity, private val shell: NativeShell)
     }
   }
 
-  /**
-   * 抽屉底栏的一颗工具键：38×38、按下垫一层 wash。
-   *
-   * 与底栏的 [FootBarView] 不是同一个类（那个在 native 包的另一个文件里，
-   * 且只服务屏幕底部那条），这里只要形状对得上。
-   */
-  private class FootButton(
-    context: Context,
-    private val glyph: View,
-    label: String,
-    private val onClick: () -> Unit,
-  ) : FrameLayout(context) {
-
-    init {
-      isClickable = true
-      isFocusable = true
-      addView(glyph, LayoutParams(LayoutParams.WRAP_CONTENT, LayoutParams.WRAP_CONTENT).apply {
-        gravity = Gravity.CENTER
-      })
-      contentDescription = label
-      setOnClickListener { onClick() }
-    }
-  }
 
   /**
    * 刷新反馈：图标转起来 + 变主题色。
@@ -1441,41 +1394,6 @@ class DrawerView(private val activity: Activity, private val shell: NativeShell)
 
   private fun dp(value: Float): Int = Theme.dp(context, value)
 
-  /**
-   * 正文视窗的一枚圆角角楔：一个 18dp 方块，抠掉贴视窗那端半径为 18dp 的四分之一圆，
-   * 剩下的那点面积涂成抽屉底色。
-   *
-   * 为什么会在这里：正文是 WebView，它在原生层里位于抽屉之下；给 WebView 加
-   * clipToOutline 只能裁出直角，圆角缺口露出的是 WebView 自己的底色而不是抽屉。
-   * 所以改成在抽屉右缘外侧压一块「反向圆角」——圆内透明（看到正文）、圆外是抽屉色，
-   * 视觉上就是正文视窗被切掉了这个角。角楔随抽屉一起平移，拖动时不会脱位。
-   */
-  private class CornerWedge(context: Context, private val color: Int, private val atTop: Boolean) :
-    View(context) {
-
-    private val paint = Paint(Paint.ANTI_ALIAS_FLAG)
-
-    init {
-      // 角楔是纯装饰：不接事件，免得挡住底下正文的点击。
-      isClickable = false
-      isFocusable = false
-    }
-
-    override fun onDraw(canvas: Canvas) {
-      val r = minOf(width, height).toFloat()
-      if (r <= 0f) return
-      // 圆心取方块贴抽屉那一侧的内角：左上是「右下」，左下是「右上」。
-      // 圆内透明＝看到正文，圆外涂抽屉色＝正文视窗被切掉的那个角。
-      val cy = if (atTop) height.toFloat() else 0f
-      paint.shader = RadialGradient(
-        width.toFloat(), cy, r,
-        intArrayOf(Color.TRANSPARENT, color),
-        floatArrayOf(0.972f, 1f),
-        Shader.TileMode.CLAMP,
-      )
-      canvas.drawRect(0f, 0f, width.toFloat(), height.toFloat(), paint)
-    }
-  }
 
   private companion object {
     const val PREFS = "dsh_pocket"
@@ -1522,6 +1440,93 @@ class DrawerView(private val activity: Activity, private val shell: NativeShell)
     const val ACTIVE_GAP_DP = 10f
     /** 这一列最多占屏高的多少：再多就自己滚，别把下面的会话列表挤没。 */
     const val ACTIVE_CAP_RATIO = 0.45f
+  }
+}
+
+
+/**
+ * 一台机器右侧的「当前线路读数 + 心跳条」。
+ *
+ * 读数要能就地重写：整行重建会闪，也会把条目重建一遍。只重绑心跳条是不够的——
+ * 那样文字会永远停在最后一次整页渲染时的值（真机上出现过「抽屉写中转 890ms、
+ * 诊断面板写 23ms」，两个数一个是陈旧的旧探测值、一个是当下的真值）。
+ */
+private class LineSlot(
+  val id: String,
+  val strip: BeatStrip,
+  val apply: (LineStatus?) -> Unit,
+)
+
+/**
+ * 树的分层：在跑的最多 [AGENT_TREE_MAX] 条，挤不下的折成末尾一行。
+ *
+ * 树只回答「现在谁在干」。已经跑完的人一条都不上树，也不报数：徽标的分母
+ * 已经写清了总数，再补一行跑完多少是把账单塞进答案里，读起来像还有活没干完。
+ * 挤不下的在跑者必须单独报数，否则「5 个在跑只画 3 行」会让人以为只派了 3 个人。
+ */
+private class TreePlan(val listed: List<AgentRow>, val hiddenRunning: Int) {
+  val more: String get() = if (hiddenRunning > 0) "还有 $hiddenRunning 个在跑" else ""
+
+  val lines: Int get() = listed.size + if (more.isEmpty()) 0 else 1
+}
+
+/**
+ * 抽屉底栏的一颗工具键：38×38、按下垫一层 wash。
+ *
+ * 与底栏的 [FootBarView] 不是同一个类（那个在 native 包的另一个文件里，
+ * 且只服务屏幕底部那条），这里只要形状对得上。
+ */
+private class FootButton(
+  context: Context,
+  private val glyph: View,
+  label: String,
+  private val onClick: () -> Unit,
+) : FrameLayout(context) {
+
+  init {
+    isClickable = true
+    isFocusable = true
+    addView(glyph, FrameLayout.LayoutParams(FrameLayout.LayoutParams.WRAP_CONTENT, FrameLayout.LayoutParams.WRAP_CONTENT).apply {
+      gravity = Gravity.CENTER
+    })
+    contentDescription = label
+    setOnClickListener { onClick() }
+  }
+}
+
+/**
+ * 正文视窗的一枚圆角角楔：一个 18dp 方块，抠掉贴视窗那端半径为 18dp 的四分之一圆，
+ * 剩下的那点面积涂成抽屉底色。
+ *
+ * 为什么会在这里：正文是 WebView，它在原生层里位于抽屉之下；给 WebView 加
+ * clipToOutline 只能裁出直角，圆角缺口露出的是 WebView 自己的底色而不是抽屉。
+ * 所以改成在抽屉右缘外侧压一块「反向圆角」——圆内透明（看到正文）、圆外是抽屉色，
+ * 视觉上就是正文视窗被切掉了这个角。角楔随抽屉一起平移，拖动时不会脱位。
+ */
+private class CornerWedge(context: Context, private val color: Int, private val atTop: Boolean) :
+  View(context) {
+
+  private val paint = Paint(Paint.ANTI_ALIAS_FLAG)
+
+  init {
+    // 角楔是纯装饰：不接事件，免得挡住底下正文的点击。
+    isClickable = false
+    isFocusable = false
+  }
+
+  override fun onDraw(canvas: Canvas) {
+    val r = minOf(width, height).toFloat()
+    if (r <= 0f) return
+    // 圆心取方块贴抽屉那一侧的内角：左上是「右下」，左下是「右上」。
+    // 圆内透明＝看到正文，圆外涂抽屉色＝正文视窗被切掉的那个角。
+    val cy = if (atTop) height.toFloat() else 0f
+    paint.shader = RadialGradient(
+      width.toFloat(), cy, r,
+      intArrayOf(Color.TRANSPARENT, color),
+      floatArrayOf(0.972f, 1f),
+      Shader.TileMode.CLAMP,
+    )
+    canvas.drawRect(0f, 0f, width.toFloat(), height.toFloat(), paint)
   }
 }
 

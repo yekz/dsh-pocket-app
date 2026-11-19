@@ -43,10 +43,10 @@ test('进度层是全屏一层，能自己收尾（含硬兜底）', () => {
   assert.match(overlay, /fun stage\(stage: String, text: String\)/, '要能逐步推进');
   assert.match(overlay, /fun finish\(\)/, '要能收尾');
   assert.match(overlay, /const val HARD_STOP_MS = 15_000L/, '必须有硬兜底：没有它，丢了收尾事件就把页面永久盖死');
-  // 层级：进度层最后加进 host，才盖得住设置页与通知页
-  const atNotify = shell.indexOf('notifyView = notifyPanel');
+  // 层级：面板挂载在 PanelController，进度层在 NativeShell.mount 里最后加进 host，才盖得住它们
+  const atPanels = shell.indexOf('panels.attach(this)');
   const atOverlay = shell.indexOf('OpenProgressOverlay(activity)');
-  assert.ok(atNotify > 0 && atOverlay > atNotify, '进度层必须加在通知页之后，否则被别的层盖住');
+  assert.ok(atPanels > 0 && atOverlay > atPanels, '进度层必须加在面板挂载之后，否则被别的层盖住');
 });
 
 test('点开会话先铺进度层，失败要把结论写出来', () => {
