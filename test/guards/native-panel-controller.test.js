@@ -61,8 +61,13 @@ test('mount 由 PanelController 按层级挂载四个面板', () => {
 test('返回键与数据刷新统一走 PanelController', () => {
   const shell = read('NativeShell.kt');
   assert.ok(shell.includes('panels.handleBack()'), '返回键问 PanelController 先消费');
+  // 视图状态收口后，会话/状态驱动的刷新收敛到 renderAllBars() 一处，
+  // 由它统一转给 PanelController；旧的「每处各写一份 renderSettings」组合已删。
+  // 断言集中入口 delegate 到设置页，外加其余直接调用点仍在（不被收口误删）。
+  const bars = shell.match(/private fun renderAllBars\(\)[\s\S]*?\n  }/);
+  assert.ok(bars && bars[0].includes('panels.renderSettings()'), '统一刷新入口转给设置页');
   assert.ok(
-    (shell.match(/panels\.renderSettings\(\)/g) || []).length >= 5,
-    '各处数据刷新经 PanelController 转给设置页',
+    (shell.match(/panels\.renderSettings\(\)/g) || []).length >= 3,
+    '其余直接调用点仍经 PanelController 转给设置页',
   );
 });

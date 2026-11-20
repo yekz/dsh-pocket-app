@@ -765,13 +765,8 @@ class NativeShell(
         trackEngaged(parsed)
         // 冷启动第一份快照只铺底不弹窗（见 primeAlerts），之后的快照才抓变化。
         if (!alertsPrimed) primeAlerts(parsed) else maybeAlert(parsed)
-        if (drawerOpen) drawer?.render(snapshot)
-        footBar?.renderActive(activeSessions().size)
-        panels.renderSettings()
-        // 会话标题与底栏计数都从会话快照来得：快照更新了就得跟着刷一遍，
-        // 否则标题停在旧会话、底栏计数也不动。
-        renderTopBar()
-        refreshLive()
+        // 三栏与实时计数统一由这一处刷齐，别再各写一份组合漏掉顶栏。
+        renderAllBars()
         done?.invoke()
       }
     }
@@ -1151,6 +1146,35 @@ class NativeShell(
       }
     }
     return ""
+  }
+
+  /**
+   * 视图状态单一回调：Rust nav 事件解析成 [ViewState] 后只送到这里。
+   *
+   * 顶栏/底栏/会话抽屉/设置面板的「状态变了要重画」全部由它统一触发，
+   * 各事件分支不再各写一份刷新组合。bootstrap.viewMode 是只读 val，
+   * 顶栏按钮文案据此显示，所以这里用 copy 换新快照而不是改字段。
+   */
+  private fun onViewState(vs: ViewState) {
+    if (bootstrap.viewMode != vs.viewMode) {
+      bootstrap = bootstrap.copy(viewMode = vs.viewMode)
+    }
+    renderAllBars()
+  }
+
+  /**
+   * 一次性刷新所有由会话/状态派生的栏位。
+   *
+   * 顺序固定：顶栏（模式按钮 + 标题）、底栏会话计数、会话抽屉、设置面板、底栏实时计数。
+   * 曾经 KIND_SESSIONS 只刷了抽屉+底栏+设置面板，漏掉顶栏和实时计数，
+   * 切会话后标题停在旧值、计数不动；收敛到这一处后不会再漏。
+   */
+  private fun renderAllBars() {
+    renderTopBar()
+    footBar?.renderActive(activeSessions().size)
+    if (drawerOpen) drawer?.render(snapshot)
+    panels.renderSettings()
+    refreshLive()
   }
 
   /** 顶栏标题与内/公两行一起重画。所有 render 调用点都走这里，别各写一份参数。 */
@@ -2379,9 +2403,7 @@ class NativeShell(
         seedSeen(snapshot)
         trackEngaged(snapshot)
         maybeAlert(snapshot)
-        if (drawerOpen) drawer?.render(snapshot)
-        footBar?.renderActive(activeSessions().size)
-        panels.renderSettings()
+        renderAllBars()
       }
       NativeShellSink.KIND_ARTIFACTS -> {
         // 产物快照从 Rust 推来。下载链接要能在系统浏览器里打开（ACTION_VIEW 没有
@@ -2440,6 +2462,9 @@ class NativeShell(
         // 零字节，页面报 net::ERR_EMPTY_RESPONSE（0.3.194 只修了 serve 里的 closeOthers）。
         if (instance.setTarget(relay.toString())) LineRelay.scheduleDropAfterNav()
       }
+      // 同一帧的 ViewState 投影送进单一回调：顶栏/底栏/抽屉一次刷齐，
+      // 不再让 nav 只登记中继、把「刷哪几栏」留给各事件分支各自猜。
+      ViewState.fromNav(raw)?.let { onViewState(it) }
       NativeShellBridge.submit("shell.navAck", org.json.JSONObject().put("seq", seq).toString())
     } catch (_: Throwable) {
     }
