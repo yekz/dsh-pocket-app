@@ -98,12 +98,25 @@ test('预览页内联 highlight.js token 着色规则（代码高亮）', () => 
   assert.match(html, /\.hljs-comment[^}]*color:/, '注释要有颜色');
 });
 
-test('预览页无返回按钮、无左右/底部 padding（保留顶部避让顶栏）', () => {
+test('预览页无返回按钮、无四周边距（顶部避让交给原生）', () => {
   const html = preview.buildPreviewHtml({ vendorJs: '', name: 'a.md', content: 'x' });
   assert.ok(!html.includes('id="pv-close"'), '不要渲染「返回」按钮，靠右滑与系统返回键');
-  const bodyRule = html.match(/\.pv-body\{padding:calc[^}]*\}/)?.[0] ?? '';
-  assert.ok(bodyRule.includes('var(--pv-safe-top)'), '顶部要保留 safe-top 避让手机顶栏');
-  assert.ok(!/14px|24px/.test(bodyRule), '左右与底部 padding 要为 0，不能有 14px/24px 留白');
+  const bodyRule = html.match(/\.pv-body\{padding:[^}]*\}/)?.[0] ?? '';
+  assert.ok(/\.pv-body\{padding:0\}/.test(bodyRule), '四周 padding 全为 0，顶部避让由原生 WebView topMargin 处理');
+  assert.ok(!/14px|24px|safe-top|calc/.test(bodyRule), '左右/底部/顶部 padding 都要为 0');
+});
+
+test('预览页顶栏用普通流布局，不做 CSS 双重顶部避让', () => {
+  const html = preview.buildPreviewHtml({ vendorJs: '', name: 'a.js', content: 'x' });
+  const css = html.match(/<style>([\s\S]*?)<\/style>/)?.[1] ?? '';
+  assert.ok(css.length > 0, '必须能取到内联 CSS，不能用空串假过');
+  // 顶部避让交给原生 WebView 的 topMargin；CSS 再算一次会把标题顶下去。
+  const barRule = css.match(/\.pv-bar\{[^}]*\}/)?.[0] ?? '';
+  assert.ok(barRule.includes('.pv-bar'), '必须取到 .pv-bar 规则');
+  assert.ok(!/position:fixed/.test(barRule), '顶栏不要 position:fixed，改普通流布局让标题贴顶');
+  const bodyRule = css.match(/\.pv-body\{padding:[^}]*\}/)?.[0] ?? '';
+  assert.ok(!/safe-top/.test(bodyRule), '正文 padding 不能再算 safe-top（原生已让出状态栏）');
+  assert.ok(!/calc\(60px/.test(bodyRule), '正文 padding 不要 60px 双重避让');
 });
 
 test('非 GET 返回 405', async () => {

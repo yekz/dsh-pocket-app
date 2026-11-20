@@ -15,6 +15,8 @@ import android.webkit.WebView
 import android.widget.FrameLayout
 import android.widget.TextView
 import androidx.core.view.ViewCompat
+import androidx.core.view.WindowCompat
+import androidx.core.view.WindowInsetsControllerCompat
 import com.yekz.dshpocket.MainActivity
 import org.json.JSONObject
 
@@ -171,6 +173,8 @@ class NativeShell(
   private var artifactPreview: WebView? = null
   private var artifactPreviewOverlay: android.widget.FrameLayout? = null
   private var previewOverlayOpen = false
+  /** 进入预览前的状态栏配色，关闭预览时还原，避免预览层污染宿主。 */
+  private var previewStatusBarRestore: (() -> Unit)? = null
 
   /** 导航期间的流量刷新器。收尾或失败都要停，否则遮罩撤了还在跑。 */
   private var trafficTick: Runnable? = null
@@ -1646,8 +1650,28 @@ class NativeShell(
     val statusBar = activity.resources.getIdentifier("status_bar_height", "dimen", "android")
       .let { if (it > 0) activity.resources.getDimensionPixelSize(it) else 0 }
 
+    // 预览 WebView 是独立层，状态栏配色要自己做：页面深色时白字无法辨认。
+    // 跟随系统 uiMode 明暗，保存原值供关闭时还原。
+    val night = (activity.resources.configuration.uiMode
+      and android.content.res.Configuration.UI_MODE_NIGHT_MASK) ==
+      android.content.res.Configuration.UI_MODE_NIGHT_YES
+    val pageBg = if (night) android.graphics.Color.rgb(0x1E, 0x1E, 0x1E)
+      else android.graphics.Color.rgb(0xFA, 0xF9, 0xF7)
+    val window = activity.window
+    val origColor = window.statusBarColor
+    val origLight = WindowCompat.getInsetsController(window, window.decorView)
+      ?.isAppearanceLightStatusBars == true
+    previewStatusBarRestore = {
+      window.statusBarColor = origColor
+      WindowCompat.getInsetsController(window, window.decorView)
+        ?.isAppearanceLightStatusBars = origLight
+    }
+    window.statusBarColor = pageBg
+    WindowCompat.getInsetsController(window, window.decorView)
+      ?.isAppearanceLightStatusBars = !night
+
     val outer = android.widget.FrameLayout(activity).apply {
-      setBackgroundColor(android.graphics.Color.rgb(0xFA, 0xF9, 0xF7))
+      setBackgroundColor(pageBg)
       // 整块覆盖层压在宿主最上层；WebView 自带 topMargin 避开系统状态栏。
       fitsSystemWindows = false
     }
@@ -1655,7 +1679,8 @@ class NativeShell(
     val web = WebView(activity).apply {
       settings.javaScriptEnabled = true
       settings.domStorageEnabled = true
-      settings.loadWithOverviewMode = true
+      // 主壳 MainActivity.kt:427 用 false：true 会缩放页面，把标题顶下一大截。
+      settings.loadWithOverviewMode = false
       settings.useWideViewPort = true
       settings.setSupportZoom(true)
       settings.builtInZoomControls = true
@@ -1687,6 +1712,8 @@ class NativeShell(
   private fun closeArtifactPreview() {
     if (!previewOverlayOpen) return
     previewOverlayOpen = false
+    previewStatusBarRestore?.invoke()
+    previewStatusBarRestore = null
     artifactPreviewOverlay?.let { (it.parent as? ViewGroup)?.removeView(it) }
     artifactPreview?.let { wv ->
       wv.stopLoading()

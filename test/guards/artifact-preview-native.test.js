@@ -32,6 +32,23 @@ test('预览覆盖层避开状态栏，并支持右滑返回', () => {
     '预览覆盖层必须支持右滑返回');
 });
 
+test('预览 WebView 对齐主壳配置：不 overview 缩放，按明暗设状态栏配色', () => {
+  const open = shell.slice(shell.indexOf('override fun showArtifactPreview'), shell.indexOf('private fun closeArtifactPreview'));
+  assert.match(open, /loadWithOverviewMode *= *false/,
+    '预览 WebView 不能开 overview 缩放，否则标题被顶下去（对齐 MainActivity.kt:427）');
+  assert.match(open, /statusBarColor/, '进入预览要改状态栏底色，避免白底白字');
+  assert.match(open, /isAppearanceLightStatusBars/, '要按页面明暗设状态栏图标色');
+  assert.match(open, /UI_MODE_NIGHT|uiMode/, '状态栏配色要跟随系统明暗模式');
+  assert.match(open, /previewStatusBarRestore *= */, '进入预览要保存原状态栏配色以便恢复');
+  assert.match(open, /pageBg|outer.setBackgroundColor/, '覆盖层背景要跟随页面明暗，不能写死浅色');
+});
+
+test('关闭预览恢复进入前的状态栏配色', () => {
+  const body = shell.slice(shell.indexOf('private fun closeArtifactPreview'));
+  assert.match(body.slice(0, 500), /previewStatusBarRestore/,
+    '关闭时要调用保存的恢复逻辑，还原状态栏');
+});
+
 test('其他文件用 App 内 DownloadManager 真下载，不再 ACTION_VIEW 打开网页', () => {
   assert.match(shell, /DownloadManager/, 'NativeShell 必须用系统 DownloadManager');
   assert.match(shell, /downloadArtifact/, 'NativeShell 必须实现 downloadArtifact');

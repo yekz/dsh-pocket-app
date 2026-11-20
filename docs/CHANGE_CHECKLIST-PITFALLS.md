@@ -545,6 +545,19 @@
 
 1. token 着色：把 github 主题关键 `hljs-*` 颜色规则内联进 `lib/artifact-preview.mjs` 的 `PREVIEW_CSS`（keyword/string/comment/title/number/attr/built_in 等）。守卫 `test/artifacts-preview.test.js` 断言每条 token 类名有 color 规则。
 2. sessionId 传播：`createArtifactsHub` 注入 `resolveSession`；`build` 在 sessionId 为空时调它解析真实当前会话（`lib/index.js` 传 `resolveCurrentSession`），解析出的 id 填进 changed 项并作为缓存 key（snapshot 双键缓存，带 id 的请求命中同一份）。Kotlin 拿到 sessionId 才能拼 diff 坐标、显示切换按钮。用例 `test/artifacts-hub.test.js`「resolveSession 解析真实会话」钉死。
-3. 去掉 `.pv-body` 左右/底 padding，只留 `calc(60px + var(--pv-safe-top)) 0 0` 避让手机顶栏；diff 按钮存在时 `.pv-mode ~ .pv-body` 顶部加大到 104px 避开 tab 栏。
+3. 去掉 `.pv-body` 左右/底 padding。顶部避让**不要写死在 CSS 里**——预览 WebView 的 `topMargin=statusBar` 已经让出状态栏，CSS 再算一次会双重避让（见 §5.43）。
 4. 去掉 header 的返回按钮及对应 listener/CSS，靠右滑边缘（`sx<60 && dx>60`）与系统返回键关闭。用例「无返回按钮、无左右/底部 padding」钉死。
-5. 验证：预览 HTML 是静态自包含页，用 ego 打开真实生成文件量测——关键字 rgb(215,58,73)、字符串/注释着色正确、`closeBtn=false`、`bodyPadding=60px 0px 0px`、边缘右滑 `__CLOSED__=true` 而中间滑动不关。MuMu 当前会话无产物，无法点产物复验，靠上述确定性验证 + 进程内测试覆盖；`npm run check` EXIT=0 1428/1427/0/1。
+5. 验证：预览 HTML 是静态自包含页，用 ego 打开真实生成文件量测——关键字 rgb(215,58,73)、字符串/注释着色正确、`closeBtn=false`、边缘右滑 `__CLOSED__=true` 而中间滑动不关。真机复验见 §5.42b（2026-11-20 19:08 MuMu 已点产物确认）。`npm run check` 相关读数见该条。
+
+### 5.43 产物预览顶部样式：状态栏白底白字 + 标题上方一大段空白
+
+现象：真机点产物打开预览页后，系统状态栏是白底白字看不清；标题（`cssom-script.js`）上方有约 200px 空白，不贴顶。
+
+根因：预览 WebView 是独立覆盖层，配置没对齐主壳。①`NativeShell.kt showArtifactPreview` 的 `settings.loadWithOverviewMode=true`（主壳 `MainActivity.kt:427` 是 false）→ 页面被缩放，标题顶下去。②顶部避让算了两遍：Kotlin `web.topMargin=statusBar` + CSS `.pv-bar{position:fixed;height:calc(44px+safe-top)}`、`.pv-body{padding:calc(60px+safe-top)}` → 空白叠加。③`outer` 背景写死浅色 `#FAF9F7` 且 `fitsSystemWindows=false`，状态栏透出浅底但图标是白色 → 白底白字。④`lib/artifact-preview.mjs:68` 注释自称「原生会注入 --pv-safe-top」但代码从未注入（注释与实现漂移，铁律 7）。
+
+判据/姿势：
+
+1. 预览 WebView 对齐主壳：`loadWithOverviewMode=false`、`useWideViewPort=true` 保留。守卫 `test/guards/artifact-preview-native.test.js`「对齐主壳配置」钉死。
+2. 状态栏配色自己管：进入预览按系统 `uiMode` 明暗设 `window.statusBarColor` 与 `isAppearanceLightStatusBars`，`outer` 背景跟随明暗；保存原配色到 `previewStatusBarRestore`，`closeArtifactPreview` 里 `invoke()` 还原。守卫「关闭预览恢复状态栏配色」钉死。
+3. 顶部避让只留原生一份：CSS 去掉 `--pv-safe-top`、`position:fixed`、`calc(60px...)`，`pv-bar`/`pv-mode` 改普通流布局，`pv-body{padding:0}`，让标题贴顶。守卫 `test/artifacts-preview.test.js`「普通流布局，不做双重避让」钉死。修正 `lib/artifact-preview.mjs:68` 漂移注释。
+4. 真机验证（2026-11-20 19:08 MuMu）：点 `测试体系.md` 出预览页；状态栏深色底白字可辨、标题紧贴顶栏无空白、正文 Markdown 正常渲染；从边缘右滑关闭回到抽屉、状态栏配色还原宿主；`npm run check` EXIT=0 1431/1430/0/1。
