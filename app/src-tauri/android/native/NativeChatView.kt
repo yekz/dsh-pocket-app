@@ -152,7 +152,7 @@ class NativeChatView(private val activity: Activity, private val shell: ShellAct
         addView(foldText, LinearLayout.LayoutParams(0, ViewGroup.LayoutParams.WRAP_CONTENT, 1f))
         addView(chev, LinearLayout.LayoutParams(Theme.dp(activity, 12f), Theme.dp(activity, 12f)))
       }
-      answerView = Theme.text(activity, 14.5f, palette.ink).apply { visibility = View.GONE }
+      answerView = Theme.text(activity, 15f, palette.ink).apply { visibility = View.GONE }
       val pulse = Glyphs.Pulse(activity, palette.pulse, 6f, true)
       liveText = Theme.text(activity, 13.5f, palette.muted).apply { text = "" }
       liveRow.apply {
@@ -867,7 +867,7 @@ class NativeChatView(private val activity: Activity, private val shell: ShellAct
       gravity = Gravity.END
     }
     if (text.isNotBlank()) {
-      val bubble = Theme.text(activity, 14.5f, palette.ink).apply {
+      val bubble = Theme.text(activity, 15f, palette.ink).apply {
         this.text = text
         background = Theme.rounded(palette.current, Theme.dp(activity, 16f).toFloat())
         setPadding(Theme.dp(activity, 12f), Theme.dp(activity, 6f), Theme.dp(activity, 12f), Theme.dp(activity, 6f))
