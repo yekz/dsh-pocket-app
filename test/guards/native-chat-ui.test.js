@@ -1,0 +1,69 @@
+// 原生聊天页视觉与行为守卫：消息区留白、每轮独立块、折叠三态、单行自动收起、发送键尺寸。
+// 本仓无 JVM，Kotlin 行为靠 MuMu 真机验证；这里钉住「结构不被改回去」。
+// 基准是 design/native-chat/chat.html 与 app.css；改动前先读这两份。
+import { test } from 'node:test';
+import assert from 'node:assert/strict';
+import { readFileSync } from 'node:fs';
+
+const root = new URL('../../', import.meta.url);
+const read = (p) => {
+  try { return readFileSync(new URL(p, root), 'utf8'); } catch { return ''; }
+};
+
+const chatView = read('app/src-tauri/android/native/NativeChatView.kt');
+const relay = read('app/src-tauri/android/native/LineRelay.kt');
+
+test('思考正文不画流式光标', () => {
+  // 设计稿的思考块没有方块光标；真机上看像输入框闪烁，用户已要求去掉。
+  assert.doesNotMatch(chatView, /▌/, '思考正文不得再拼光标字符');
+});
+
+test('消息区左右各留 14dp，气泡不贴屏幕边', () => {
+  assert.match(chatView, /MSG_PAD_H_DP = 14f/, '消息区横向留白要有具名常量');
+  // 左侧曾只留 2dp，真机上文字贴屏像被裁；设计稿 .msg-list 是左右同名 14px。
+  assert.match(chatView, /msgRoot = LinearLayout[\s\S]{0,260}?setPadding\(Theme\.dp\(activity, MSG_PAD_H_DP\), 0, Theme\.dp\(activity, MSG_PAD_H_DP\), Theme\.dp\(activity, 6f\)\)/,
+    'msgRoot 左右各 14dp、底部 6dp，与设计稿 .msg-list 一致');
+});
+
+test('历史轮次折叠态不建活动行，点开才物化', () => {
+  // 158 轮累计上千行活动行，冷启动同步建完会 ANR（真机实测 19 s 无响应）。
+  assert.match(chatView, /val pendingRows = ArrayList<JSONObject>/, '历史 block 先存原始数据');
+  assert.match(chatView, /private fun materialize\(turn: Turn\)/, '点开才建行');
+  assert.match(chatView, /"open" ->[\s\S]{0,80}?materialize\(turn\)/, 'open 分支要物化');
+  assert.doesNotMatch(
+    chatView,
+    /"thought" -> \{\n\s*val row = addRow\(block, "thought"/,
+    '历史渲染不许直接建行',
+  );
+});
+
+test('每轮独立成块：新消息不覆盖上一轮', () => {
+  assert.match(chatView, /private inner class Turn/, '一轮的统计页眉 / 活动行 / 正文要收成一个对象');
+  assert.match(chatView, /fun newTurn\(\): Turn/, '发消息要新建一轮，不能复用同一个容器');
+  assert.doesNotMatch(chatView, /actsBox\.removeAllViews\(\)/, '旧实现清空活动区，会把上一轮吃掉');
+});
+
+test('折叠三态：进行中不显示页眉，结束时收起，点页眉展开', () => {
+  assert.match(chatView, /private fun setFold\(turn: Turn, mode: String\)/, '折叠状态要有单一入口');
+  assert.match(chatView, /"live" ->[\s\S]{0,160}?foldRow\.visibility = View\.GONE/, '进行中只显示活动行');
+  assert.match(chatView, /"folded" ->[\s\S]{0,160}?rowsBox\.visibility = View\.GONE/, '结束态只留统计页眉');
+  assert.match(chatView, /"open" ->[\s\S]{0,160}?rowsBox\.visibility = View\.VISIBLE/, '展开态页眉与活动行同时在');
+});
+
+test('单条活动行完成后自动收起明细', () => {
+  // 用户原话：工具调用完成后就应该自动收起来。
+  assert.match(chatView, /private fun finishRow\(row: Row\)/, '行收束要有单一入口');
+  assert.match(chatView, /finishRow\(row: Row\)[\s\S]{0,240}?detail\.visibility = View\.GONE/, '收束时明细收起');
+});
+
+test('输入区按设计稿：34dp 圆形发送键与模型 chip', () => {
+  assert.match(chatView, /SEND_BTN_DP = 34f/, '发送键是 34dp 圆钮');
+  assert.match(chatView, /modelChip/, '输入区要保留模型 chip');
+  assert.match(chatView, /composerMeta/, '统计行单独一条，不塞进连接状态');
+});
+
+test('中继空闲看门狗认写活动：SSE 长响应不被判空闲', () => {
+  // 真机每 65 秒断一次：45 秒无新请求头就断，而 SSE 只有服务端往下写。
+  assert.match(relay, /CountingOut\(cout\) \{ n -> responseBytes \+= n; link\.lastReadAt = nowMs\(\) \}/,
+    '响应体写出时要续空闲时刻');
+});

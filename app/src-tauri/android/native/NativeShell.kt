@@ -167,6 +167,12 @@ class NativeShell(
   private var openProgress: OpenProgressOverlay? = null
 
   /**
+   * 原生聊天页：native 模式下取代 WebView 里的 React 聊天。
+   * P2 只挂空壳验证连接；层级在二级面板之上、进度层之下。
+   */
+  private var chatView: NativeChatView? = null
+
+  /**
    * 会话产物预览层：代码 / Markdown 在 App 内用它渲染，点和下载彻底分开。
    * 开着时独占返回键与横滑手势（panelSideFor 返回 0），避免被抽屉抢走。
    */
@@ -231,6 +237,15 @@ class NativeShell(
   private var bootstrapped = false
   /** 重试链是否已排上（同一时刻只留一条）。 */
   private var retryScheduled = false
+  /**
+   * 本地页报过目标会话、但当时还不知道视图模式（bootstrap 未到，viewMode 停在默认 web）。
+   * 地址簿回来后再补一次原生聊天页的显示，否则冷启动就停在本地页空态。
+   */
+  private var pendingChatTarget = false
+  /** 冷启动把本地页导航到聊天落地页这件事只做一次。 */
+  private var nativeBootRestored = false
+  /** 冷启动补开原生聊天页还没兑现（等第一份有内容的会话快照）。 */
+  private var nativeBootRestorePending = false
 
   /**
    * 把「现在是不是 Wi-Fi」告诉 Rust。
@@ -399,6 +414,20 @@ class NativeShell(
     // 二级面板按层级挂载：设置 → 日志 → 崩溃 → 通知（通知盖在最上）。
     panels.attach(this)
 
+    // 原生聊天页：替换正文 WebView，但必须保留现有顶栏 / 底栏——它们承载模式切换、
+    // 线路读数、抽屉 / 面板入口，设计稿里自绘的标题不在这里用。上下 margin 让出两栏
+    // 的高度，聊天区只落在两栏之间；顶栏标题仍由 TopBarView.render 跟会话名走。
+    val chat = NativeChatView(activity, this)
+    chat.visibility = View.GONE
+    host.addView(
+      chat,
+      FrameLayout.LayoutParams(ViewGroup.LayoutParams.MATCH_PARENT, ViewGroup.LayoutParams.MATCH_PARENT).apply {
+        topMargin = Theme.dp(activity, 54f)     // 顶栏 44dp + 状态栏超出 10dp
+        bottomMargin = Theme.dp(activity, 56f)  // 底栏 40dp + 手势区约 16dp
+      },
+    )
+    chatView = chat
+
     // 进度层最后加：跨机器切会话要导航，页面一换本地页的 JS 就没了，这段等待只有原生层能画。
     val progress = OpenProgressOverlay(activity)
     host.addView(
@@ -483,6 +512,8 @@ class NativeShell(
       .put("url", url)
       .put("onRelay", url.startsWith("http://127.0.0.2:") || url.startsWith("http://127.0.0.3:"))
       .put("relayPort", LineRelay.port())
+      .put("viewMode", bootstrap.viewMode)
+      .put("chatOpen", chatView?.open == true)
       .put("overlayVisible", openProgress?.visibility == android.view.View.VISIBLE)
       .toString()
   }
@@ -607,6 +638,11 @@ class NativeShell(
         bootstrap = parsed
         renderTopBar()
         panels.renderSettings()
+        // 地址簿到齐才知道是不是原生模式：前面先到的目标会话在这里补开。
+        if (pendingChatTarget && parsed.viewMode == "native" && chatView?.open != true) {
+          chatView?.show()
+        }
+        restoreNativeChatOnBoot()
       }
       // Tailcat 是 App 内自己实现的直连隧道：哪台电脑配了 tc 地址，
       // 就在这里建一条隧道并把状态报给 Rust，让它把直连当第三条线路探。
@@ -616,6 +652,63 @@ class NativeShell(
       syncTailcatIdentity()
     }
     refreshStatus()
+  }
+
+  /**
+   * 冷启动进原生模式时，记下「等会话快照到齐就补开聊天页」。
+   *
+   * 冷启动时 WebView 停在本地页的会话列表（地址不带 `?pocket_view=chat`），本地页不认为
+   * 「要开哪条会话」，原生聊天页也就没人开——屏幕上只剩空态「还没有打开的会话」。
+   * 这一秒 `shell.sessions` 还必然是空的（Rust 的探网线程刚起），所以不在这里拉，
+   * 只立一个待办标记，等第一份有内容的会话快照到达时由 maybeOpenNativeChatOnBoot 兑现。
+   */
+  private fun restoreNativeChatOnBoot() {
+    if (nativeBootRestored) return
+    if (bootstrap.viewMode != "native") return
+    if (chatView?.open == true) return
+    nativeBootRestored = true
+    if (currentSessionId.isNotEmpty()) return
+    nativeBootRestorePending = true
+    // 快照可能比 bootstrap 先到：那次回调早于这里，等不到第二份就永远不开。
+    maybeOpenNativeChatOnBoot()
+    if (nativeBootRestorePending) refreshSessions(null)
+  }
+
+  /**
+   * 会话快照到齐后补开原生聊天页：挑最近更新过的那条交给 openSessionInMode。
+   *
+   * 只兑现一次。用户自己点过会话（currentSessionId 已就位）或聊天页已经开着就作废，
+   * 免得把用户正在看的那条顶掉。一条非空会话都没有（新装、所有电脑离线）就继续等。
+   */
+  private fun maybeOpenNativeChatOnBoot() {
+
+    if (!nativeBootRestorePending) return
+    if (chatView?.open == true || currentSessionId.isNotEmpty()) {
+      nativeBootRestorePending = false
+      return
+    }
+    val pick = newestSession() ?: return
+    nativeBootRestorePending = false
+    openSessionInMode(pick.first, pick.second)
+  }
+
+  /** 最近更新过的一条非空会话（跨电脑取最大 updatedAt，离线机器的缓存不算）。 */
+  private fun newestSession(): Pair<String, String>? {
+    var best: Pair<String, String>? = null
+    var bestAt = Long.MIN_VALUE
+    for (server in snapshot.servers) {
+      if (!server.online) continue
+      for (ws in server.workspaces) {
+        for (s in ws.sessions) {
+          if (s.blank) continue
+          if (s.updatedAt > bestAt) {
+            bestAt = s.updatedAt
+            best = Pair(server.id, s.id)
+          }
+        }
+      }
+    }
+    return best
   }
 
   /**
@@ -803,6 +896,8 @@ class NativeShell(
           else -> ""
         }
         snapshot = parsed
+        // 冷启动补开原生聊天页要等这份快照：它没内容时挑不出会话，只能等下一份。
+        maybeOpenNativeChatOnBoot()
         // 第一次见到的会话按当前时间当作「已看过」：不这么做，冷启动那几十条
         // 历史会话会全部变成蓝色待查看，一眼看过去全在闪。
         seedSeen(parsed)
@@ -1370,7 +1465,8 @@ class NativeShell(
   override fun openSessionInMode(serverId: String, sessionId: String) {
     if (serverId.isEmpty() || sessionId.isEmpty()) return
     if (bootstrap.viewMode == "native") {
-      // 点开这一刻就记下机器+会话并立即重画顶栏，不等 2 秒一轮的快照。
+      // 先记下机器+会话再显示画面：chatView.show() 按当前会话判断要不要清屏重拉，
+      // 顺序反了就会拿上一条会话的消息铺在新会话上。
       activity.runOnUiThread {
         currentServerId = serverId
         currentSessionId = sessionId
@@ -1378,10 +1474,15 @@ class NativeShell(
         renderTopBar()
         drawer?.render(snapshot)
         refreshLive()
+        chatView?.show()
       }
-      val sid = sessionId.replace("\\", "\\\\").replace("'", "\\'")
-      val srv = serverId.replace("\\", "\\\\").replace("'", "\\'")
-      evalScript("try{window.__pocketOpenChatView&&window.__pocketOpenChatView('$srv','$sid')}catch(e){}")
+      // 页面侧也要收一次目标：本地页的 lastViewed 与侧边栏选中态靠它。原生模式下
+      // app/src/main.js:1056 只报目标不挂 React，所以这一步不会盖住原生聊天页。
+      evalScript("window.__pocketOpenChatView('" + serverId + "','" + sessionId + "')")
+      // 原生模式也必须走一次会话打开：NavTarget、中继目标（lineRelay）与端口只在这条路上
+      // 登记。少了它中继没有转发目标，原生流的 SSE 与历史都会吃 503。页面在原生模式下
+      // 只报目标不挂 React（app/src/main.js 的 viewMode 分支），所以不会盖住原生聊天页。
+      openSession(serverId, sessionId)
       return
     }
     openSession(serverId, sessionId)
@@ -1560,11 +1661,19 @@ class NativeShell(
     val changed = serverId != currentServerId || sessionId != currentSessionId
     currentServerId = serverId
     currentSessionId = sessionId
-    if (!changed) return
-    activity.runOnUiThread {
-      markSeen(sessionId, updatedAtOf(sessionId))
-      renderTopBar()
-      refreshLive()
+    if (changed) {
+      activity.runOnUiThread {
+        markSeen(sessionId, updatedAtOf(sessionId))
+        renderTopBar()
+        refreshLive()
+      }
+    }
+    // 原生模式下聊天画面由 Kotlin 接管，必须在这里接力：本地页的 openChatView 在原生模式
+    // 只报目标就返回，没人再调 show()，冷启动就会停在本地页的空态（WebView 背后是空白）。
+    if (bootstrap.viewMode == "native") {
+      activity.runOnUiThread { chatView?.show() }
+    } else {
+      pendingChatTarget = true
     }
   }
 
@@ -1957,6 +2066,8 @@ class NativeShell(
             }
           }
         }
+        // P3：切原生落地后由 Kotlin 聊天 View 接管画面，不再挂 React chat.jsx。
+        if (mode == "native") chatView?.show()
         refreshBootstrap(force = true)
       }
     }
@@ -2247,7 +2358,8 @@ class NativeShell(
       return
     }
     val shift = leftPx - rightPx
-    val targets = listOfNotNull(webView, topBar, footBar)
+    // 原生聊天页打开时也要跟着抽屉平移，否则抽屉推开后正文让位、聊天页却留在原地。
+    val targets = listOfNotNull(webView, topBar, footBar, chatView)
     if (durationMs <= 0L) {
       targets.forEach { it.translationX = shift }
       return
@@ -2577,6 +2689,10 @@ class NativeShell(
       closeArtifactPreview()
       return true
     }
+    if (chatView?.open == true) {
+      chatView?.close()
+      return true
+    }
     if (panels.handleBack()) return true
     // 浮窗盖住正文、层级低于二级面板，所以排在面板之后、抽屉之前。
     if (isLivePanelOpen()) {
@@ -2623,6 +2739,8 @@ class NativeShell(
       }
       NativeShellSink.KIND_SESSIONS -> {
         snapshot = SessionParser.parseSessions(payloadJson)
+        // 冷启动的快照常常是推过来的（不经过 refreshSessions）：补开聊天页也要认这条路。
+        maybeOpenNativeChatOnBoot()
         // 先补「已看过」的基准，再判要不要提醒：顺序反了会把刚记录的已读当成新事件。
         seedSeen(snapshot)
         trackEngaged(snapshot)

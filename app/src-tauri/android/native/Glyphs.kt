@@ -667,6 +667,90 @@ object Glyphs {
     }
   }
 
+  /**
+   * 通用单路径图标：把 24 viewBox 的一条 path 按边长缩放后描边或填充。
+   *
+   * 新增图标只给 path，不再抄 onMeasure / onDraw；线宽与 [Menu] 同一套，
+   * 同一条水平线上的图标看起来是同一支笔画的。
+   */
+  open class Path24(
+    context: Context,
+    color: Int,
+    sizeDp: Float,
+    weightDp: Float,
+    pathData: String,
+    fill: Boolean = false,
+  ) : View(context) {
+
+    private val size = dp(context, sizeDp)
+    private val paint = if (fill) fillPaint(color) else strokePaint(color, size.toFloat(), weightDp)
+    private val path = Path().also {
+      PathParser.createPathFromPathData(pathData)?.transform(
+        Matrix().apply {
+          val k = size.toFloat() / 24f
+          setScale(k, k)
+        },
+        it,
+      )
+    }
+
+    fun setColor(next: Int) {
+      paint.color = next
+      invalidate()
+    }
+
+    override fun onMeasure(widthMeasureSpec: Int, heightMeasureSpec: Int) {
+      setMeasuredDimension(size, size)
+    }
+
+    override fun onDraw(canvas: Canvas) {
+      canvas.drawPath(path, paint)
+    }
+  }
+
+  /** 向上箭头：发送。设计稿 i-send 的 path。 */
+  class Send(context: Context, color: Int, sizeDp: Float = 17f, weightDp: Float = 2f) :
+    Path24(context, color, sizeDp, weightDp, "M12 19V5M6 11l6-6 6 6")
+
+  /** 实心方块：生成中时发送键切成停止。 */
+  class Stop(context: Context, color: Int, sizeDp: Float = 12f) :
+    Path24(context, color, sizeDp, 0f, "M7 7h10v10H7z", fill = true)
+
+  /** 盾牌：权限。设计稿 i-shield。 */
+  class Shield(context: Context, color: Int, sizeDp: Float = 16f, weightDp: Float = 1.7f) :
+    Path24(context, color, sizeDp, weightDp, "M12 3l7 3v6c0 4-3 7-7 9-4-2-7-5-7-9V6l7-3z")
+
+  /** 四角星：模型。设计稿 i-model。 */
+  class Model(context: Context, color: Int, sizeDp: Float = 15f, weightDp: Float = 1.7f) :
+    Path24(context, color, sizeDp, weightDp, "M12 3l2.2 5.8L20 11l-5.8 2.2L12 19l-2.2-5.8L4 11l5.8-2.2z")
+
+  /** 双叶脑：思考活动行。设计稿 i-brain。 */
+  class Brain(context: Context, color: Int, sizeDp: Float = 15f, weightDp: Float = 1.7f) :
+    Path24(
+      context, color, sizeDp, weightDp,
+      "M9 4a3 3 0 0 0-3 3v1a3 3 0 0 0 0 6v1a3 3 0 0 0 5 2.2M15 4a3 3 0 0 1 3 3v1a3 3 0 0 1 0 6v1a3 3 0 0 1-5 2.2M12 4v16",
+    )
+
+  /** 扳手：工具活动行。设计稿 i-tool。 */
+  class Tool(context: Context, color: Int, sizeDp: Float = 15f, weightDp: Float = 1.7f) :
+    Path24(context, color, sizeDp, weightDp, "M15 4a4 4 0 0 1 5 5l-9 9-4-4 9-9zM6 18l-2 2")
+
+  /** 折角文件：读取活动行。设计稿 i-file。 */
+  class File(context: Context, color: Int, sizeDp: Float = 15f, weightDp: Float = 1.7f) :
+    Path24(context, color, sizeDp, weightDp, "M14 3H7a2 2 0 0 0-2 2v14a2 2 0 0 0 2 2h10a2 2 0 0 0 2-2V8l-5-5zM14 3v5h5")
+
+  /** 铅笔：编辑活动行。设计稿 i-pencil。 */
+  class Pencil(context: Context, color: Int, sizeDp: Float = 15f, weightDp: Float = 1.7f) :
+    Path24(context, color, sizeDp, weightDp, "M4 20h4L20 8l-4-4L4 16v4z")
+
+  /** 尖括号：代码活动行。设计稿 i-code。 */
+  class Code(context: Context, color: Int, sizeDp: Float = 15f, weightDp: Float = 1.7f) :
+    Path24(context, color, sizeDp, weightDp, "M9 7l-5 5 5 5M15 7l5 5-5 5")
+
+  /** 向下箭头：统计页眉的展开提示。设计稿 i-chev-down。 */
+  class ChevronDown(context: Context, color: Int, sizeDp: Float = 12f, weightDp: Float = 2f) :
+    Path24(context, color, sizeDp, weightDp, "M5 9l7 7 7-7")
+
   private fun dp(context: Context, value: Float): Int =
     TypedValue.applyDimension(TypedValue.COMPLEX_UNIT_DIP, value, context.resources.displayMetrics).toInt()
 

@@ -1055,6 +1055,8 @@ async function openChatView(serverId, sessionId) {
     showView('chat');
     const root = $('#chatRoot');
     if (!root) return;
+    // P3：Android 原生模式由 Kotlin NativeChatView 接管聊天画面，这里不再挂载 React chat.jsx。
+    if (viewModeStore.get() === 'native') return;
     const { mountChat } = await import('./chat.jsx');
     // 挂载期间用户可能已经切走了：以当前视图为准，别把聊天页又亮出来。
     if (document.body.dataset.view !== 'chat' || !chatTarget) return;
@@ -1696,14 +1698,6 @@ try {
   }
 } catch {
   /* 非 Tauri 环境用权威存储缺省 web */
-}
-// 原生模式空闲预热：CopilotKit+React 大包只在进聊天页时动态 import，首次解析
-// 要几百毫秒。既然用户已经在原生模式，趁空闲先解析好；点会话时 import 直接命中
-// 缓存，省掉这段等待。ES module 缓存幂等，重复 import 无害。
-if (viewModeStore.get() === 'native') {
-  const prewarmChat = () => { void import('./chat.jsx'); };
-  if (typeof requestIdleCallback === 'function') requestIdleCallback(prewarmChat, { timeout: 2500 });
-  else setTimeout(prewarmChat, 200);
 }
 // 三件事的优先级：壳给的跳转参数 > 上次退出时停的那一屏 > 会话页。
 const savedView = (() => { try { return localStorage.getItem(VIEW_KEY); } catch (e) { return null; } })();

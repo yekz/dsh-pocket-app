@@ -1,0 +1,916 @@
+package com.yekz.dshpocket.native
+
+import android.app.Activity
+import android.graphics.Typeface
+import android.text.InputType
+import android.text.SpannableString
+import android.text.Spanned
+import android.text.TextUtils
+import android.text.style.ForegroundColorSpan
+import android.view.Gravity
+import android.view.View
+import android.view.ViewGroup
+import android.widget.EditText
+import android.widget.FrameLayout
+import android.widget.LinearLayout
+import android.widget.ScrollView
+import android.widget.TextView
+import android.widget.Toast
+import org.json.JSONArray
+import org.json.JSONObject
+import java.util.Locale
+
+/**
+ * 原生聊天页的消息区：只画消息流与输入区，不含顶栏与底栏。
+ *
+ * 顶栏（TopBarView）与底栏（FootBarView）由 NativeShell 持有，本 View 只填二者之间的剩余空间；
+ * 根布局高度自适应父容器给多少就画多少，不设状态栏 padding、不复制设计稿标题。
+ *
+ * 一轮 = 一条用户消息 + 紧随其后的思考 / 工具 / 正文。每轮是一个独立 [Turn]，
+ * 新轮不清空旧轮；折叠三态 live（进行中，只留活动行）/ folded（结束，只留统计页眉）/ open（点开）。
+ *
+ * 数据面两条：进会话先 GET /__dsh-pocket/native/history 拉已落盘轮次，
+ * 再连 LineRelay 回环口的 /__dsh-pocket/native/stream 收实时帧。
+ */
+class NativeChatView(private val activity: Activity, private val shell: ShellActions) : FrameLayout(activity) {
+
+  companion object {
+    /** 消息区左右留白：设计稿 .msg-list 的 14px。 */
+    private const val MSG_PAD_H_DP = 14f
+    /** 发送键直径：设计稿 .send-btn 的 34px 圆钮。 */
+    private const val SEND_BTN_DP = 34f
+    /** 输入区小圆钮直径：设计稿 .round-btn / .tool-btn 的 32px。 */
+    private const val SMALL_BTN_DP = 32f
+    /** 活动行图标边长。 */
+    private const val ROW_ICON_DP = 15f
+  }
+
+  private val palette = Theme.palette(activity)
+  private val streamClient: NativeStreamClient
+
+  private val scroll: ScrollView
+  private val msgRoot: LinearLayout
+  private val input: EditText
+  private val sendBtn: FrameLayout
+  private val sendIcon: View
+  private val stopIcon: View
+  private val modelChip: LinearLayout
+  private val stateLine: TextView
+  private val composerMeta: TextView
+
+  /** 一条活动行：图标 + 两字标签 + 预览 + 右侧时长，明细在下方可展开区。 */
+  private inner class Row(
+    val kind: String,
+    val rowView: LinearLayout,
+    val label: TextView,
+    val prev: TextView,
+    val dur: TextView,
+    val detail: LinearLayout,
+  ) {
+    var startedAt: Long = System.currentTimeMillis()
+    var streaming: Boolean = true
+    var ioIn: TextView? = null
+    var ioOut: TextView? = null
+    var body: TextView? = null
+  }
+
+  /** 一轮：统计页眉 + 活动行区 + 正文 + 进行中一行。 */
+  private inner class Turn {
+    val block = LinearLayout(activity).apply { orientation = LinearLayout.VERTICAL }
+    val foldRow = LinearLayout(activity)
+    val foldText: TextView
+    val rowsBox = LinearLayout(activity)
+    val answerView: TextView
+    val liveRow = LinearLayout(activity)
+    val liveText: TextView
+    val rows = mutableListOf<Row>()
+    /** 历史轮次先只记原始 block，点开才建行：158 轮累计上千行会把主线程卡到 ANR。 */
+    val pendingRows = ArrayList<JSONObject>()
+    var thoughtCount = 0
+    var toolCount = 0
+    var mode = "live"
+    val thoughtText = StringBuilder()
+    val answerText = StringBuilder()
+    val toolArgs = StringBuilder()
+    var thoughtRow: Row? = null
+    var toolRow: Row? = null
+    var thoughtFromChunks = false
+    var answerFromChunks = false
+    var currentToolName = ""
+    var lastUsage: JSONObject? = null
+    var startedAt = System.currentTimeMillis()
+
+    init {
+      block.setPadding(0, 0, 0, Theme.dp(activity, 4f))
+      foldText = Theme.text(activity, 13.5f, palette.muted)
+      val chev = Glyphs.ChevronDown(activity, palette.muted, 12f)
+      foldRow.apply {
+        orientation = LinearLayout.HORIZONTAL
+        gravity = Gravity.CENTER_VERTICAL
+        minimumHeight = Theme.dp(activity, 28f)
+        addView(foldText, LinearLayout.LayoutParams(0, ViewGroup.LayoutParams.WRAP_CONTENT, 1f))
+        addView(chev, LinearLayout.LayoutParams(Theme.dp(activity, 12f), Theme.dp(activity, 12f)))
+      }
+      answerView = Theme.text(activity, 14.5f, palette.ink).apply { visibility = View.GONE }
+      val pulse = Glyphs.Pulse(activity, palette.pulse, 6f, true)
+      liveText = Theme.text(activity, 13.5f, palette.muted).apply { text = "" }
+      liveRow.apply {
+        orientation = LinearLayout.HORIZONTAL
+        gravity = Gravity.CENTER_VERTICAL
+        visibility = View.GONE
+        addView(pulse, LinearLayout.LayoutParams(Theme.dp(activity, 6f), Theme.dp(activity, 6f)))
+        addView(liveText, LinearLayout.LayoutParams(
+          ViewGroup.LayoutParams.WRAP_CONTENT, ViewGroup.LayoutParams.WRAP_CONTENT,
+        ).apply { marginStart = Theme.dp(activity, 6f) })
+      }
+      block.addView(foldRow)
+      block.addView(rowsBox)
+      block.addView(answerView, LinearLayout.LayoutParams(
+        ViewGroup.LayoutParams.MATCH_PARENT, ViewGroup.LayoutParams.WRAP_CONTENT,
+      ).apply { topMargin = Theme.dp(activity, 4f) })
+      block.addView(liveRow, LinearLayout.LayoutParams(
+        ViewGroup.LayoutParams.MATCH_PARENT, ViewGroup.LayoutParams.WRAP_CONTENT,
+      ).apply { topMargin = Theme.dp(activity, 4f) })
+      foldRow.setOnClickListener { setFold(this, if (mode == "open") "folded" else "open") }
+    }
+  }
+
+  private var liveTurn: Turn? = null
+  private var firstFrameMs = 0L
+  private var lastFrameMs = 0L
+  private var busy = false
+  private var historyLoaded = false
+  /** 当前画面属于哪条会话：换会话要整块重画，实时帧也只认这条。 */
+  private var renderedSessionId = ""
+
+  var open: Boolean = false
+    private set
+
+  init {
+    setBackgroundColor(palette.paper)
+    val root = LinearLayout(activity).apply { orientation = LinearLayout.VERTICAL }
+    addView(root, FrameLayout.LayoutParams(ViewGroup.LayoutParams.MATCH_PARENT, ViewGroup.LayoutParams.MATCH_PARENT))
+
+    scroll = ScrollView(activity).apply {
+      isVerticalScrollBarEnabled = false
+      setFillViewport(true)
+    }
+    // 消息区左右各留 14dp：贴屏会让气泡看起来被裁掉，与设计稿 .msg-list 一致。
+    msgRoot = LinearLayout(activity).apply {
+      orientation = LinearLayout.VERTICAL
+      // 左右同宽：只给右边留，左侧文字会贴屏被裁，看起来像少了一半留白。
+      setPadding(Theme.dp(activity, MSG_PAD_H_DP), 0, Theme.dp(activity, MSG_PAD_H_DP), Theme.dp(activity, 6f))
+    }
+    scroll.addView(msgRoot, ViewGroup.LayoutParams(ViewGroup.LayoutParams.MATCH_PARENT, ViewGroup.LayoutParams.WRAP_CONTENT))
+    root.addView(scroll, LinearLayout.LayoutParams(ViewGroup.LayoutParams.MATCH_PARENT, 0, 1f))
+
+    // 输入区：设计稿 composer-box（圆角 18dp）+ 底部一排圆钮 + 统计行。
+    val composer = LinearLayout(activity).apply {
+      orientation = LinearLayout.VERTICAL
+      setBackgroundColor(palette.paper)
+      setPadding(Theme.dp(activity, 10f), Theme.dp(activity, 2f), Theme.dp(activity, 10f), Theme.dp(activity, 2f))
+    }
+    val box = LinearLayout(activity).apply {
+      orientation = LinearLayout.VERTICAL
+      background = Theme.rounded(palette.surface2, Theme.dp(activity, 18f).toFloat())
+      setPadding(Theme.dp(activity, 10f), Theme.dp(activity, 8f), Theme.dp(activity, 10f), Theme.dp(activity, 5f))
+    }
+    input = EditText(activity).apply {
+      inputType = InputType.TYPE_CLASS_TEXT or InputType.TYPE_TEXT_FLAG_MULTI_LINE or InputType.TYPE_TEXT_FLAG_CAP_SENTENCES
+      minHeight = Theme.dp(activity, 44f)
+      maxLines = 5
+      setTextSize(14.5f)
+      setTextColor(palette.ink)
+      setHint("发消息或创建任务")
+      setHintTextColor(palette.muted)
+      background = null
+      gravity = Gravity.TOP
+      setPadding(0, 0, 0, 0)
+    }
+
+    val bar = LinearLayout(activity).apply {
+      orientation = LinearLayout.HORIZONTAL
+      gravity = Gravity.CENTER_VERTICAL
+    }
+    bar.addView(roundButton(Glyphs.Plus(activity, palette.ink2, 17f), "添加附件") {
+      Toast.makeText(context, "附件待接入", Toast.LENGTH_SHORT).show()
+    })
+    bar.addView(roundButton(Glyphs.Shield(activity, palette.ink2, 16f), "权限") {
+      Toast.makeText(context, "权限设置待接入", Toast.LENGTH_SHORT).show()
+    }, LinearLayout.LayoutParams(
+      Theme.dp(activity, SMALL_BTN_DP), Theme.dp(activity, SMALL_BTN_DP),
+    ).apply { marginStart = Theme.dp(activity, 6f) })
+    bar.addView(View(activity), LinearLayout.LayoutParams(0, 1, 1f))
+
+    // 模型 chip：宿主 Bootstrap 没有模型名，显示「模型」占位，不编造具体 id。
+    modelChip = LinearLayout(activity).apply {
+      orientation = LinearLayout.HORIZONTAL
+      gravity = Gravity.CENTER_VERTICAL
+      minimumHeight = Theme.dp(activity, 32f)
+      background = Theme.rounded(palette.current, Theme.dp(activity, 16f).toFloat())
+      setPadding(Theme.dp(activity, 10f), 0, Theme.dp(activity, 8f), 0)
+      addView(Theme.text(activity, 13.5f, palette.ink2).apply { text = "模型" })
+      addView(Glyphs.ChevronDown(activity, palette.muted, 11f), LinearLayout.LayoutParams(
+        Theme.dp(activity, 11f), Theme.dp(activity, 11f),
+      ).apply { marginStart = Theme.dp(activity, 4f) })
+      setOnClickListener { Toast.makeText(context, "模型切换待接入", Toast.LENGTH_SHORT).show() }
+    }
+    bar.addView(modelChip)
+
+    sendIcon = Glyphs.Send(activity, palette.paper, 17f)
+    stopIcon = Glyphs.Stop(activity, palette.paper, 12f).apply { visibility = View.GONE }
+    val sendInner = FrameLayout(activity).apply {
+      addView(sendIcon, FrameLayout.LayoutParams(
+        ViewGroup.LayoutParams.WRAP_CONTENT, ViewGroup.LayoutParams.WRAP_CONTENT, Gravity.CENTER,
+      ))
+      addView(stopIcon, FrameLayout.LayoutParams(
+        ViewGroup.LayoutParams.WRAP_CONTENT, ViewGroup.LayoutParams.WRAP_CONTENT, Gravity.CENTER,
+      ))
+    }
+    sendBtn = FrameLayout(activity).apply {
+      background = Theme.rounded(palette.clay, Theme.dp(activity, SEND_BTN_DP / 2f).toFloat())
+      addView(sendInner, FrameLayout.LayoutParams(
+        ViewGroup.LayoutParams.MATCH_PARENT, ViewGroup.LayoutParams.MATCH_PARENT,
+      ))
+      setOnClickListener { if (busy) abort() else send() }
+    }
+    bar.addView(sendBtn, LinearLayout.LayoutParams(
+      Theme.dp(activity, SEND_BTN_DP), Theme.dp(activity, SEND_BTN_DP),
+    ).apply { marginStart = Theme.dp(activity, 6f) })
+
+    box.addView(input, LinearLayout.LayoutParams(
+      ViewGroup.LayoutParams.MATCH_PARENT, ViewGroup.LayoutParams.WRAP_CONTENT,
+    ))
+    box.addView(bar, LinearLayout.LayoutParams(
+      ViewGroup.LayoutParams.MATCH_PARENT, ViewGroup.LayoutParams.WRAP_CONTENT,
+    ).apply { topMargin = Theme.dp(activity, 4f) })
+    composer.addView(box, LinearLayout.LayoutParams(
+      ViewGroup.LayoutParams.MATCH_PARENT, ViewGroup.LayoutParams.WRAP_CONTENT,
+    ))
+
+    stateLine = Theme.text(activity, 10.5f, palette.muted).apply { visibility = View.GONE }
+    composerMeta = Theme.text(activity, 11.5f, palette.muted).apply {
+      gravity = Gravity.CENTER
+      text = "等待响应"
+      setPadding(0, Theme.dp(activity, 4f), 0, 0)
+    }
+    composer.addView(stateLine, LinearLayout.LayoutParams(
+      ViewGroup.LayoutParams.MATCH_PARENT, ViewGroup.LayoutParams.WRAP_CONTENT,
+    ).apply { topMargin = Theme.dp(activity, 4f) })
+    composer.addView(composerMeta, LinearLayout.LayoutParams(
+      ViewGroup.LayoutParams.MATCH_PARENT, ViewGroup.LayoutParams.WRAP_CONTENT,
+    ))
+    root.addView(composer, LinearLayout.LayoutParams(
+      ViewGroup.LayoutParams.MATCH_PARENT, ViewGroup.LayoutParams.WRAP_CONTENT,
+    ))
+
+    streamClient = NativeStreamClient(
+      onFrame = { _, data, _ -> onFrame(data) },
+      onState = { s, detail -> onState(s, detail) },
+    )
+  }
+
+  /** 圆形小钮：32dp 圆底 + 居中图标，点按区不小于 44dp 的外接方块。 */
+  private fun roundButton(icon: View, name: String, onClick: () -> Unit): FrameLayout =
+    FrameLayout(activity).apply {
+      background = Theme.rounded(palette.current, Theme.dp(activity, SMALL_BTN_DP / 2f).toFloat())
+      addView(icon, FrameLayout.LayoutParams(
+        ViewGroup.LayoutParams.WRAP_CONTENT, ViewGroup.LayoutParams.WRAP_CONTENT, Gravity.CENTER,
+      ))
+      contentDescription = name
+      setOnClickListener { onClick() }
+    }.also {
+      it.layoutParams = LinearLayout.LayoutParams(
+        Theme.dp(activity, SMALL_BTN_DP), Theme.dp(activity, SMALL_BTN_DP),
+      )
+    }
+
+  /** 壳在拿到中继端口后调：先拉历史，再把端口交给连接层 start。 */
+  fun connect() {
+    if (shell.relayPort <= 0) {
+      state("本机中继未就绪")
+      return
+    }
+    // 先起流再拉历史：fetchHistory 用的是 start() 里才写进去的端口，
+    // 顺序反了第一次请求拿到的端口是 0，回调 null 之后没人再补。
+    streamClient.start(shell.relayPort)
+    loadHistory()
+  }
+
+  fun close() {
+    open = false
+    visibility = View.GONE
+    shell.currentWebView()?.visibility = View.VISIBLE
+    streamClient.stop()
+  }
+
+  /**
+   * 壳选中一条会话后调：显示本页并把画面切到那条会话。
+   *
+   * 换会话（含冷启动首次进来）必须先清空上一轮的画面与游标：历史只在进会话时拉一次，
+   * 不清的话新会话会叠着上一条的消息，实时帧也会按旧游标续不上。
+   */
+  fun show() {
+
+    val target = shell.currentSessionId
+    if (target.isNotEmpty() && target != renderedSessionId) {
+      renderedSessionId = target
+      resetForSession()
+    }
+    open = true
+    visibility = View.VISIBLE
+    // 底栏与手势区之间那条缝里会露出底下 WebView 的页面（实测是网页版输入区），
+    // 原生聊天页开着的时候把 WebView 藏掉，关页再放回来。
+    shell.currentWebView()?.visibility = View.INVISIBLE
+    connect()
+  }
+
+  /** 换会话：清消息区与所有轮次状态，重新拉历史、重连流。 */
+  private fun resetForSession() {
+    streamClient.stop()
+    msgRoot.removeAllViews()
+    liveTurn = null
+    historyLoaded = false
+    firstFrameMs = 0L
+    lastFrameMs = 0L
+    setBusy(false)
+    state("")
+    composerMeta.text = "等待响应"
+  }
+
+  private fun state(text: String) {
+    stateLine.text = text
+    stateLine.visibility = if (text.isEmpty()) View.GONE else View.VISIBLE
+  }
+
+  private fun onState(s: NativeStreamClient.State, detail: String) {
+    state(when (s) {
+      NativeStreamClient.State.CONNECTING -> "正在连接…"
+      NativeStreamClient.State.CONNECTED -> {
+        // 首连成功补一次历史：连接之前那次可能吃 503（中继目标还没落地）。
+        loadHistory()
+        ""
+      }
+      NativeStreamClient.State.CLOSED -> "连接已关闭"
+      NativeStreamClient.State.ERROR -> "连接失败：" + detail
+    })
+  }
+
+  // ---- 历史 ----
+
+  /** 进会话先拉已落盘轮次：重进会话时屏幕上不能只有新消息。 */
+  private fun loadHistory() {
+    if (historyLoaded) return
+    val sessionId = shell.currentSessionId
+    if (sessionId.isEmpty()) return
+    historyLoaded = true
+    streamClient.fetchHistory(sessionId) { turns ->
+      if (turns == null) {
+        historyLoaded = false
+        return@fetchHistory
+      }
+      renderHistory(turns)
+    }
+  }
+
+  private fun renderHistory(turns: JSONArray) {
+    msgRoot.removeAllViews()
+    liveTurn = null
+    for (i in 0 until turns.length()) {
+      val turn = turns.optJSONObject(i) ?: continue
+      if (turn.optString("role") == "user") {
+        addUser(turn.optString("text"))
+        continue
+      }
+      val block = newTurn()
+      val blocks = turn.optJSONArray("blocks") ?: JSONArray()
+      for (j in 0 until blocks.length()) {
+        val b = blocks.optJSONObject(j) ?: continue
+        when (b.optString("kind")) {
+          "text" -> block.answerText.append(b.optString("text"))
+          "thought" -> {
+            block.thoughtCount += 1
+            block.pendingRows.add(b)
+          }
+          else -> {
+            block.toolCount += 1
+            block.pendingRows.add(b)
+          }
+        }
+      }
+      // 历史正文常以空行开头（分块之间留白），原样灌进去会在气泡上方留一大片空。
+      val answer = block.answerText.toString().trim()
+      if (answer.isNotEmpty()) {
+        block.answerView.text = answer
+        block.answerView.visibility = View.VISIBLE
+      }
+      refreshFold(block)
+      // 历史轮次是已完成态：只留统计页眉。
+      setFold(block, "folded")
+      liveTurn = null
+    }
+    scrollDown()
+  }
+
+  // ---- 轮次 ----
+
+  private fun newTurn(): Turn {
+    val turn = Turn()
+    liveTurn = turn
+    msgRoot.addView(turn.block, LinearLayout.LayoutParams(
+      ViewGroup.LayoutParams.MATCH_PARENT, ViewGroup.LayoutParams.WRAP_CONTENT,
+    ).apply { topMargin = Theme.dp(activity, 6f) })
+    refreshFold(turn)
+    setFold(turn, "live")
+    return turn
+  }
+
+  /** 折叠三态：进行中只留活动行，结束态只留页眉，点页眉展开成两者并存。 */
+  private fun setFold(turn: Turn, mode: String) {
+    turn.mode = mode
+    when (mode) {
+      "live" -> {
+        turn.foldRow.visibility = View.GONE
+        turn.rowsBox.visibility = View.VISIBLE
+      }
+      "folded" -> {
+        turn.foldRow.visibility = View.VISIBLE
+        turn.rowsBox.visibility = View.GONE
+      }
+      "open" -> {
+        materialize(turn)
+        turn.foldRow.visibility = View.VISIBLE
+        turn.rowsBox.visibility = View.VISIBLE
+      }
+    }
+    refreshFold(turn)
+  }
+
+  /** 点开历史轮次时才把 block 建成活动行；折叠态只留页眉，不占视图也不耗布局。 */
+  private fun materialize(turn: Turn) {
+    if (turn.pendingRows.isEmpty()) return
+    val list = ArrayList(turn.pendingRows)
+    turn.pendingRows.clear()
+    for (b in list) {
+      val kind = b.optString("kind")
+      if (kind == "thought") {
+        val row = addRow(turn, "thought", firstSentence(b.optString("text")))
+        row.body?.text = b.optString("text")
+        finishRow(row)
+      } else {
+        val name = b.optString("name")
+        val preview = name.ifEmpty { previewOf(b.optString("text")) }.ifEmpty { "调用" }
+        finishRow(addRow(turn, kind, preview))
+      }
+    }
+    refreshFold(turn)
+  }
+
+  private fun refreshFold(turn: Turn) {
+    turn.foldText.text = "进行了 " + turn.thoughtCount + " 次思考，" + turn.toolCount + " 次工具调用"
+  }
+
+  // ---- 帧分派 ----
+
+  private fun onFrame(data: String) {
+    val frame = runCatching { JSONObject(data) }.getOrNull() ?: return
+    // 流是全宿主共享的：别的会话的帧不能画进这一屏（否则切走的那条还在往下长）。
+    val frameSession = frame.optString("sessionId", "")
+    if (frameSession.isNotEmpty() && renderedSessionId.isNotEmpty() && frameSession != renderedSessionId) return
+    noteTime(frame.optLong("time", 0L))
+    when (frame.optString("type")) {
+      "session/event" -> {
+        val ev = frame.optJSONObject("event") ?: return
+        noteTime(ev.optLong("time", 0L))
+        when (ev.optString("type")) {
+          "assistant/message" -> handleAssistant(ev.optJSONObject("data"))
+          "tool/result" -> handleToolResult(ev.optJSONObject("data"))
+          "agent/assistant-stream" -> handleChunkData(ev.optJSONObject("data"))
+          "turn/end" -> finishTurn()
+          else -> handleStepEvent(ev)
+        }
+      }
+      "agent/assistant-stream" -> handleChunkData(frame.optJSONObject("data"))
+    }
+  }
+
+  private fun noteTime(t: Long) {
+    if (t <= 0L) return
+    if (firstFrameMs == 0L) firstFrameMs = t
+    lastFrameMs = maxOf(lastFrameMs, t)
+  }
+
+  private fun currentTurn(): Turn = liveTurn ?: newTurn()
+
+  /** assistant/message：usage 出统计，stream[] 在没有实时 chunk 时补正文与思考摘要。 */
+  private fun handleAssistant(data: JSONObject?) {
+    val d = data ?: return
+    val turn = currentTurn()
+    d.optJSONObject("usage")?.let {
+      turn.lastUsage = it
+      updateMeta(turn)
+    }
+    val stream = d.optJSONArray("stream") ?: return
+    for (i in 0 until stream.length()) {
+      val part = stream.optJSONObject(i) ?: continue
+      val text = part.optString("text", part.optString("delta", ""))
+      if (text.isEmpty()) continue
+      when (part.optString("type")) {
+        "reasoning-delta", "reasoning" -> if (!turn.thoughtFromChunks) appendThought(turn, text)
+        "text-delta", "text", "content" -> if (!turn.answerFromChunks) appendAnswer(turn, text, showLive = false)
+      }
+    }
+  }
+
+  /** chunk 分派：正文 / 思考逐字追加，工具参数逐字入参，block-end 收束当前块。 */
+  private fun handleChunkData(data: JSONObject?) {
+    val d = data ?: return
+    if (d.optString("type") != "chunk") return
+    val chunk = d.optJSONObject("chunk") ?: return
+    val turn = currentTurn()
+    when (chunk.optString("type")) {
+      "text-delta" -> {
+        val text = chunk.optString("text")
+        if (text.isNotEmpty()) {
+          turn.answerFromChunks = true
+          appendAnswer(turn, text, showLive = true)
+        }
+      }
+      "reasoning-delta" -> {
+        val text = chunk.optString("text")
+        if (text.isNotEmpty()) {
+          turn.thoughtFromChunks = true
+          appendThought(turn, text)
+          live(turn, "深度求索中")
+        }
+      }
+      "tool-call-delta" -> {
+        val name = chunk.optString("name")
+        if (name.isNotEmpty()) turn.currentToolName = name
+        val delta = chunk.optString("argumentsDelta", chunk.optString("text", ""))
+        if (delta.isNotEmpty()) {
+          ensureTool(turn)
+          turn.toolArgs.append(delta)
+          refreshTool(turn)
+        }
+      }
+      "block-end" -> finishBlocks(turn)
+    }
+  }
+
+  /** 落盘后的 tool/result：出结果，带 diff 时同时标增删行数。 */
+  private fun handleToolResult(data: JSONObject?) {
+    val d = data ?: return
+    val turn = currentTurn()
+    val message = d.optJSONObject("message")
+    val name = message?.optString("name") ?: ""
+    val error = d.optString("error", "")
+    val diff = d.optJSONObject("meta")?.optString("diff") ?: ""
+    val kind = kindFromToolName(name)
+
+    val row = turn.toolRow ?: run {
+      val created = addRow(turn, kind, name.ifEmpty { "调用" })
+      turn.toolCount += 1
+      refreshFold(turn)
+      created
+    }
+    if (name.isNotEmpty()) turn.currentToolName = name
+    row.ioIn?.text = turn.toolArgs.toString().ifEmpty { "{}" }
+    row.ioOut?.text = when {
+      error.isNotEmpty() -> "错误：" + error
+      diff.isNotEmpty() -> diff
+      else -> message?.optString("content", "") ?: ""
+    }.ifEmpty { "{ }" }
+    finishRow(row)
+    if (diff.isNotEmpty()) setDiff(row.dur, diff)
+    turn.toolRow = null
+    turn.toolArgs.setLength(0)
+    scrollDown()
+  }
+
+  /** 直接的 step 类事件也归一到五类活动行；其余事件类型不画。 */
+  private fun handleStepEvent(ev: JSONObject) {
+    val t = ev.optString("type")
+    val known = setOf("thought", "reasoning", "thinking", "tool", "tool_call", "toolCall",
+      "edit", "edit_file", "write", "read", "read_file", "code")
+    if (t !in known) return
+    val turn = currentTurn()
+    val d = ev.optJSONObject("data")
+    val preview = d?.optString("text", "")?.ifEmpty { d.optString("name", "") } ?: ""
+    val row = addRow(turn, normalizeKind(t), preview)
+    if (normalizeKind(t) == "thought") turn.thoughtCount += 1 else turn.toolCount += 1
+    refreshFold(turn)
+    finishRow(row)
+    scrollDown()
+  }
+
+  // ---- 活动行 ----
+
+  private fun addRow(turn: Turn, kind: String, preview: String): Row {
+    val label = when (kind) {
+      "thought" -> "思考"
+      "edit" -> "编辑"
+      "read" -> "读取"
+      "code" -> "代码"
+      else -> "工具"
+    }
+    val icon: View = when (kind) {
+      "thought" -> Glyphs.Brain(activity, palette.clayText, ROW_ICON_DP)
+      "edit" -> Glyphs.Pencil(activity, palette.ink2, ROW_ICON_DP)
+      "read" -> Glyphs.File(activity, palette.ink2, ROW_ICON_DP)
+      "code" -> Glyphs.Code(activity, palette.ink2, ROW_ICON_DP)
+      else -> Glyphs.Tool(activity, palette.ink2, ROW_ICON_DP)
+    }
+    val labelColor = if (kind == "thought") palette.clayText else palette.ink2
+
+    val rowView = LinearLayout(activity).apply {
+      orientation = LinearLayout.HORIZONTAL
+      gravity = Gravity.CENTER_VERTICAL
+      minimumHeight = Theme.dp(activity, 28f)
+      setPadding(0, Theme.dp(activity, 4f), 0, Theme.dp(activity, 4f))
+    }
+    rowView.addView(icon, LinearLayout.LayoutParams(
+      Theme.dp(activity, ROW_ICON_DP), Theme.dp(activity, ROW_ICON_DP),
+    ))
+    val labelView = Theme.text(activity, 13.5f, labelColor, kind == "thought").apply { text = label }
+    rowView.addView(labelView, LinearLayout.LayoutParams(
+      ViewGroup.LayoutParams.WRAP_CONTENT, ViewGroup.LayoutParams.WRAP_CONTENT,
+    ).apply { marginStart = Theme.dp(activity, 6f) })
+    val prev = Theme.text(activity, 13.5f, palette.muted).apply {
+      text = preview
+      maxLines = 1
+      ellipsize = TextUtils.TruncateAt.END
+    }
+    rowView.addView(prev, LinearLayout.LayoutParams(0, ViewGroup.LayoutParams.WRAP_CONTENT, 1f).apply {
+      marginStart = Theme.dp(activity, 6f)
+    })
+    val dur = Theme.text(activity, 10.5f, palette.muted).apply { gravity = Gravity.END }
+    rowView.addView(dur, LinearLayout.LayoutParams(
+      ViewGroup.LayoutParams.WRAP_CONTENT, ViewGroup.LayoutParams.WRAP_CONTENT,
+    ).apply { marginStart = Theme.dp(activity, 6f) })
+
+    val detail = LinearLayout(activity).apply {
+      orientation = LinearLayout.VERTICAL
+      visibility = View.GONE
+      setPadding(Theme.dp(activity, 21f), 0, 0, Theme.dp(activity, 6f))
+    }
+    val row = Row(kind, rowView, labelView, prev, dur, detail)
+    rowView.setOnClickListener {
+      detail.visibility = if (detail.visibility == View.VISIBLE) View.GONE else View.VISIBLE
+    }
+    turn.rowsBox.addView(rowView, LinearLayout.LayoutParams(
+      ViewGroup.LayoutParams.MATCH_PARENT, ViewGroup.LayoutParams.WRAP_CONTENT,
+    ))
+    turn.rowsBox.addView(detail, LinearLayout.LayoutParams(
+      ViewGroup.LayoutParams.MATCH_PARENT, ViewGroup.LayoutParams.WRAP_CONTENT,
+    ))
+    turn.rows.add(row)
+    return row
+  }
+
+  /** 单行收束：完成后明细自动收起，只留一行预览与时长。 */
+  private fun finishRow(row: Row) {
+    row.streaming = false
+    row.detail.visibility = View.GONE
+    row.dur.text = duration(row.startedAt)
+  }
+
+  private fun ensureThought(turn: Turn): Row {
+    turn.thoughtRow?.let { return it }
+    val row = addRow(turn, "thought", "")
+    val body = Theme.text(activity, 14f, palette.clay, Theme.Face.SERIF)
+    body.typeface = Typeface.create("serif", Typeface.NORMAL)
+    row.detail.addView(body, LinearLayout.LayoutParams(
+      ViewGroup.LayoutParams.MATCH_PARENT, ViewGroup.LayoutParams.WRAP_CONTENT,
+    ))
+    row.body = body
+    turn.thoughtRow = row
+    turn.thoughtCount += 1
+    refreshFold(turn)
+    return row
+  }
+
+  private fun appendThought(turn: Turn, text: String) {
+    turn.thoughtText.append(text)
+    val row = ensureThought(turn)
+    row.body?.text = turn.thoughtText.toString()
+    row.prev.text = firstSentence(turn.thoughtText.toString())
+    scrollDown()
+  }
+
+  private fun ensureTool(turn: Turn): Row {
+    turn.toolRow?.let { return it }
+    // 前面已经有「工具」标签，预览再写「工具调用」就成了「工具 工具调用」。
+    val row = addRow(turn, "tool", turn.currentToolName.ifEmpty { "调用" })
+    row.ioIn = addIoBlock(row.detail, "输入")
+    row.ioOut = addIoBlock(row.detail, "输出")
+    turn.toolRow = row
+    turn.toolCount += 1
+    refreshFold(turn)
+    return row
+  }
+
+  private fun addIoBlock(parent: LinearLayout, label: String): TextView {
+    parent.addView(Theme.text(activity, 10.5f, palette.muted).apply { text = label })
+    val value = Theme.text(activity, 11.5f, palette.ink2, Theme.Face.MONO).apply {
+      background = Theme.rounded(palette.current, Theme.dp(activity, 6f).toFloat())
+      setPadding(Theme.dp(activity, 7f), Theme.dp(activity, 5f), Theme.dp(activity, 7f), Theme.dp(activity, 5f))
+    }
+    parent.addView(value, LinearLayout.LayoutParams(
+      ViewGroup.LayoutParams.MATCH_PARENT, ViewGroup.LayoutParams.WRAP_CONTENT,
+    ).apply { topMargin = Theme.dp(activity, 2f) })
+    return value
+  }
+
+  private fun refreshTool(turn: Turn) {
+    val row = turn.toolRow ?: return
+    row.ioIn?.text = turn.toolArgs.toString().ifEmpty { "{}" }
+    row.prev.text = (if (turn.currentToolName.isEmpty()) "工具调用" else turn.currentToolName) +
+      " · " + turn.toolArgs.toString().take(16)
+    scrollDown()
+  }
+
+  private fun finishBlocks(turn: Turn) {
+    foldThought(turn)
+    turn.toolRow?.let { row ->
+      finishRow(row)
+      turn.toolRow = null
+      turn.toolArgs.setLength(0)
+    }
+    turn.liveRow.visibility = View.GONE
+  }
+
+  /** 思考收束：明细折回，预览留首句。 */
+  private fun foldThought(turn: Turn) {
+    turn.thoughtRow?.let { row ->
+      row.prev.text = firstSentence(turn.thoughtText.toString())
+      finishRow(row)
+      turn.thoughtRow = null
+    }
+  }
+
+  private fun appendAnswer(turn: Turn, text: String, showLive: Boolean) {
+    turn.answerText.append(text)
+    turn.answerView.text = turn.answerText.toString()
+    turn.answerView.visibility = View.VISIBLE
+    if (showLive) live(turn, "深度求索中") else turn.liveRow.visibility = View.GONE
+    scrollDown()
+  }
+
+  private fun live(turn: Turn, label: String) {
+    turn.liveText.text = label
+    turn.liveRow.visibility = View.VISIBLE
+  }
+
+  /** turn/end：本轮结束，收成统计页眉。 */
+  private fun finishTurn() {
+    val turn = liveTurn ?: return
+    finishBlocks(turn)
+    turn.liveRow.visibility = View.GONE
+    setFold(turn, "folded")
+    setBusy(false)
+    scrollDown()
+  }
+
+  private fun addUser(text: String) {
+    if (text.isBlank()) return
+    val bubble = Theme.text(activity, 14.5f, palette.ink).apply {
+      this.text = text
+      background = Theme.rounded(palette.current, Theme.dp(activity, 16f).toFloat())
+      setPadding(Theme.dp(activity, 12f), Theme.dp(activity, 6f), Theme.dp(activity, 12f), Theme.dp(activity, 6f))
+      maxWidth = (context.resources.displayMetrics.widthPixels * 0.74f).toInt()
+    }
+    val wrap = LinearLayout(activity).apply {
+      orientation = LinearLayout.HORIZONTAL
+      gravity = Gravity.END
+    }
+    wrap.addView(bubble)
+    // 当前一轮永远在最后：用户消息插到它前面，新轮再追加到末尾。
+    val index = if (liveTurn != null) msgRoot.childCount - 1 else msgRoot.childCount
+    msgRoot.addView(wrap, index, LinearLayout.LayoutParams(
+      ViewGroup.LayoutParams.MATCH_PARENT, ViewGroup.LayoutParams.WRAP_CONTENT,
+    ).apply { topMargin = Theme.dp(activity, 6f) })
+    scrollDown()
+  }
+
+  private fun send() {
+    val text = input.text.toString().trim()
+    if (text.isEmpty()) return
+    addUser(text)
+    input.setText("")
+    newTurn()
+    setBusy(true)
+    live(liveTurn!!, "深度求索中")
+    streamClient.sendMessage(shell.currentSessionId, text) { ok, error ->
+      if (!ok) {
+        setBusy(false)
+        Toast.makeText(context, "发送失败：" + error, Toast.LENGTH_SHORT).show()
+      }
+    }
+  }
+
+  /** 停止生成：请求宿主取消本轮，本地先把界面收回可发送态。 */
+  private fun abort() {
+    val turn = liveTurn
+    streamClient.cancelRun(shell.currentSessionId) { ok, error ->
+      if (!ok && error.isNotEmpty()) Toast.makeText(context, "停止失败：" + error, Toast.LENGTH_SHORT).show()
+    }
+    if (turn != null) {
+      finishBlocks(turn)
+      setFold(turn, "folded")
+    }
+    setBusy(false)
+  }
+
+  private fun setBusy(next: Boolean) {
+    busy = next
+    sendIcon.visibility = if (next) View.GONE else View.VISIBLE
+    stopIcon.visibility = if (next) View.VISIBLE else View.GONE
+  }
+
+  // ---- 统计与小工具 ----
+
+  /** tok/s / 缓存命中 / 上下文占用，算法与 lib/native/stats.mjs 一致。 */
+  private fun updateMeta(turn: Turn) {
+    val u = turn.lastUsage ?: return
+    val inputTokens = u.optLong("inputTokens", 0L)
+    val cacheRead = u.optLong("cacheReadTokens", 0L)
+    val cacheWrite = u.optLong("cacheWriteTokens", 0L)
+    val output = u.optLong("outputTokens", 0L)
+    val window = u.optLong("contextWindow", 0L)
+    val total = inputTokens + cacheRead + cacheWrite
+    val tps = if (firstFrameMs > 0L && lastFrameMs > firstFrameMs) {
+      output * 1000.0 / (lastFrameMs - firstFrameMs)
+    } else 0.0
+    val hit = if (total > 0L) cacheRead * 100.0 / total else 0.0
+    val used = total + output
+    val ctx = if (window > 0L) used * 100.0 / window else 0.0
+    val win = if (window > 0L) compact(window) else "—"
+    composerMeta.text = tps.toLong().toString() + " tok/s · 缓存命中 " + hit.toLong().toString() +
+      "% · 上下文 " + ctx.toLong().toString() + "% · ~" + compact(used) + "/" + win
+  }
+
+  private fun compact(n: Long): String = when {
+    n >= 1_000_000L -> if (n % 1_000_000L == 0L) (n / 1_000_000L).toString() + "M"
+      else String.format(Locale.CHINA, "%.1f", n / 1_000_000.0) + "M"
+    n >= 1000L -> (n / 1000).toString() + "K"
+    else -> n.toString()
+  }
+
+  private fun duration(start: Long): String {
+    val end = if (lastFrameMs > 0L) lastFrameMs else System.currentTimeMillis()
+    val seconds = (end - start).coerceAtLeast(0L) / 1000.0
+    return String.format(Locale.CHINA, "%.1f", seconds) + " s"
+  }
+
+  private fun firstSentence(text: String): String {
+    val cut = text.indexOfFirst { it == '。' || it == '！' || it == '？' || it == '\n' }
+    val first = if (cut > 0) text.substring(0, cut + 1) else text
+    return first.take(24)
+  }
+
+  private fun previewOf(text: String): String = text.replace('\n', ' ').take(28)
+
+  private fun setDiff(tv: TextView, diff: String) {
+    var add = 0
+    var del = 0
+    diff.lineSequence().forEach { line ->
+      when {
+        line.startsWith("+++") || line.startsWith("---") -> Unit
+        line.startsWith("+") -> add += 1
+        line.startsWith("-") -> del += 1
+      }
+    }
+    val text = "+" + add + "  -" + del
+    val split = text.indexOf("  ")
+    val span = SpannableString(text)
+    span.setSpan(ForegroundColorSpan(palette.diffAdd), 0, split, Spanned.SPAN_EXCLUSIVE_EXCLUSIVE)
+    span.setSpan(ForegroundColorSpan(palette.diffDel), split, text.length, Spanned.SPAN_EXCLUSIVE_EXCLUSIVE)
+    tv.text = span
+  }
+
+  /** 与 lib/native/steps.mjs 的 normalizeStepKind 对齐；未知类型归工具。 */
+  private fun normalizeKind(kind: String): String = when (kind) {
+    "reasoning", "thought", "thinking" -> "thought"
+    "tool", "tool_call", "toolCall" -> "tool"
+    "edit", "edit_file", "write" -> "edit"
+    "read", "read_file" -> "read"
+    "code" -> "code"
+    else -> "tool"
+  }
+
+  /** 工具结果按名字补出编辑 / 读取 / 代码行；认不出仍是工具行。 */
+  private fun kindFromToolName(name: String): String {
+    val n = name.lowercase(Locale.ROOT)
+    return when {
+      n.contains("edit") || n.contains("write") || n.contains("patch") || n.contains("save") -> "edit"
+      n.contains("read") || n.contains("cat") || n.contains("open") -> "read"
+      n.contains("code") || n.contains("exec") || n.contains("shell") -> "code"
+      else -> "tool"
+    }
+  }
+
+  private fun scrollDown() {
+    scroll.post { scroll.fullScroll(ScrollView.FOCUS_DOWN) }
+  }
+}

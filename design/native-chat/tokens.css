@@ -1,0 +1,57 @@
+/* DSH Pocket · Native Chat · Design Tokens
+   色值逐字复用 app/src-tauri/android/native/Theme.kt Palette (:62-113)，不造新色。
+   字号按 Theme.text 阶梯 (:157-158)。间距按 4/8。改这里 = 全屏一起变。 */
+
+:root {
+  /* ---- Light Palette (Theme.kt light) ---- */
+  --paper:#F0EEE6;      --surface:#F0EEE6;   --surface2:#FAF9F5;
+  --ink:#141413;        --ink2:#3D3B36;      --muted:#6F6B62;  --faint:#96908A;
+  --line:#E2DDD0;       --lineStrong:#D3CCBA;
+  --clay:#D97757;       --clayDeep:#C2603F;  --clayText:#A8502B;
+  --clayWash:rgba(217,119,87,0.24);   /* 0x3DD97757 */
+  --clayWashSoft:rgba(217,119,87,0.06);
+  --current:rgba(20,20,19,0.05);      /* 0x0D141413 */
+  --lan:#3F7A5A;        --pulse:#2FA85B;     --done:#29C258;   --off:#A8493A;
+  --blue:#3B6EA5;       --diffAdd:#00C853;   --diffDel:#FF1744;
+  --scrim:rgba(0,0,0,0.4);            /* 0x66000000 */
+
+  /* ---- 字体栈（系统栈，与 Kotlin serif/sans/mono 对齐）---- */
+  --sans:-apple-system,BlinkMacSystemFont,"PingFang SC","HarmonyOS Sans SC","MiSans","Microsoft YaHei",sans-serif;
+  --serif:ui-serif,"Songti SC","Noto Serif CJK SC",serif;
+  --mono:ui-monospace,SFMono-Regular,Menlo,Consolas,monospace;
+
+  /* ---- 字号阶梯（Theme.text sp ≈ px 展示）---- */
+  --fs-xs:10.5px;  --fs-sm:11.5px;  --fs-md:13.5px;  --fs-lg:15px;  --fs-xl:17px;
+
+  /* ---- 间距 ---- */
+  --sp-1:4px; --sp-2:8px; --sp-3:12px; --sp-4:16px; --sp-5:20px; --sp-6:24px; --sp-8:32px;
+
+  /* ---- 圆角 ---- */
+  --r-sm:6px; --r-md:10px; --r-lg:14px; --r-pill:999px;
+
+  /* ---- 语义映射（组件只引用语义名）---- */
+  --bg:var(--paper);      --surface-card:var(--surface2);
+  --fg:var(--ink);        --fg2:var(--ink2);
+  --fg-muted:var(--muted);--fg-faint:var(--faint);
+  --border:var(--line);   --border-strong:var(--lineStrong);
+  --accent:var(--clay);   --accent-deep:var(--clayDeep); --accent-text:var(--clayText);
+  --accent-wash:var(--clayWash);
+  --accent-wash-soft:var(--clayWashSoft);
+  --on-accent:#141413;   /* 强调色上的文字：用 light ink，两种主题下对比都 ≥ 5:1 */
+  --ok:var(--pulse);      --ok-deep:var(--lan);  --danger:var(--off); --info:var(--blue);
+  --hl-current:var(--current);
+}
+
+html[data-theme="dark"] {
+  /* ---- Dark Palette (Theme.kt dark) ---- */
+  --paper:#262624;      --surface:#262624;   --surface2:#2C2B28;
+  --ink:#F5F4EF;        --ink2:#DED9CD;      --muted:#A9A69B;  --faint:#857F75;
+  --line:#3A3A36;       --lineStrong:#4A4943;
+  --clay:#E08A67;       --clayDeep:#EF9A76;  --clayText:#E08A67;
+  --clayWash:rgba(224,138,103,0.24);  /* 0x3DE08A67 */
+  --clayWashSoft:rgba(224,138,103,0.06);
+  --current:rgba(245,244,239,0.08);   /* 0x14F5F4EF */
+  --lan:#7FB894;        --pulse:#3AC56A;     --done:#29C258;   --off:#E0938A;
+  --blue:#7FA9D8;       --diffAdd:#00E676;   --diffDel:#FF5252;
+  --scrim:rgba(0,0,0,0.4);
+}

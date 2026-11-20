@@ -68,8 +68,10 @@ test('style.css 定义了骨架样式，chat.jsx 挂载前移除骨架', () => {
   assert.match(chat, /chat-skeleton/, 'chat.jsx 要在 root.render 前移除骨架');
 });
 
-test('native 模式空闲预热 import(chat.jsx)，减少点会话时的解析等待', () => {
+test('native 模式不再预热/挂载 React chat.jsx（由 Kotlin NativeChatView 接管）', () => {
   const main = readFileSync(new URL('../../app/src/main.js', import.meta.url), 'utf8');
-  assert.match(main, /requestIdleCallback/, '要用空闲回调预热');
-  assert.match(main, /import\('\.\/chat\.jsx'\)/, '预热的就是聊天大包');
+  // 原生模式聊天页由 Kotlin NativeChatView 渲染，预热 React 大包只会白耗解析时间。
+  assert.doesNotMatch(main, /prewarmChat/, '不许再有原生模式空闲预热 React 的函数');
+  const open = main.slice(main.indexOf('async function openChatView'), main.indexOf("import('./chat.jsx')"));
+  assert.match(open, /viewModeStore\.get\(\) === 'native'/, 'openChatView 在挂 React 前原生模式早返回');
 });

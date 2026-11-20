@@ -310,6 +310,10 @@
 - **判据**：设备 CDP 里 `String(window.__dshPocketOpenSession).length` 是旧值（298）且调用抛 inject 错误；页面 URL 上没有 `dsh-pocket-pending`；`[data-conversation-session]` 为空。
 - **姿势**：① 壳侧不要依赖钩子的返回值——切成功**只认屏幕上的 `[data-conversation-session]`**，钩子只负责触发并吞掉自己的异常；② 6 秒仍没切过去就写 `localStorage['dsh.sessions.current']` + 摘掉 `dsh-pocket-pending` + `location.reload()` 兜底（走宿主自己的「恢复上次会话」路径，不碰内部服务），用 `sessionStorage['__pocketSessionReloadedFor']` 防重复重载；③ 客户端钩子里用 `ctx.inject(['uiWorkspace'], scoped => …)` 可选注入，拿不到就退回 DOM 点 `[data-session-id]`，**不要**把 `uiWorkspace` 加进 `inject` 数组——宿主没有该服务时整块插件会装不上；④ 宿主 rev 缓存不可控时，壳的注入脚本才是唯一可控面。
 
+- **复发（2026-11-21，Node 端同一机制）**：现象是 `dsh: fatal load failure: Error: cannot get property "apiProxy" without inject`，堆栈 `lib/native/history.mjs:142` → `readEvents` → `proxy.mjs:1516` 的请求处理器（`crash-2026-11-20T17-35-05-585Z-host.log`）。这次不是客户端插件而是**插件核心**裸调 `ctx.get('apiProxy')`，而本插件 `inject` 只声明 `connection` / `webServer`；`ctx.get` 抛错时 `?? ctx.apiProxy` 兜底根本来不及执行，异常冒泡到代理请求处理器，宿主把请求期异常判成 fatal 杀掉 dsh web。**判据**：新用例 `test/native-inject.test.js` 构造 `get()` 抛 inject 错的 ctx，直接打三个原生端点，断言 history 回 200 空轮次、send/cancel 回 503 且不冒泡。**姿势**：① `ctx.get(name)` 必须用 try/catch 包住再退回 `ctx[name]`（统一走 `lib/native/service.mjs` 的 `serviceOf`），别指望 `??` 能接住抛错；② 同批 `send.mjs` / `cancel.mjs` 是同款写法，发现一处要全扫一遍；③ 不要把 `apiProxy` 加进插件 `inject` 数组——宿主没这个注入点时整块插件装不上（同本条姿势③）。
+
+- **二次复发（2026-11-20 17:54，同日再崩一次）**：上一轮只给 `ctx.get(name)` 包了 try/catch，回退那行 `service.mjs:22` 的 `ctx?.[name]` 仍是裸属性访问——**cordis ctx 是 Proxy，属性访问与 get() 一样抛 inject 错**（堆栈 `service.mjs:22` → `history.mjs:144` → `proxy.mjs:1516`，`crash-2026-11-20T17-54-06-516Z-host.log`）。**根因是测试形状失真**：最初 `test/native-inject.test.js` 的假 ctx 只在 `get()` 上抛、属性访问能返回 undefined，于是回退那行成了漏网之鱼。**判据/姿势**：① 假 ctx 必须做成真 Proxy（`cordisLikeCtx()`）——`get()` 与**任意属性访问**都抛 inject 错，只模拟一半等于没测；② `serviceOf` 的两道取值（get 与属性访问）**各自**都要 try/catch，缺一仍崩；③ 单点修复后必须全量跑同族端点，不能只跑改过的那个。
+
 ### 5.19 横屏：抽屉一参与视口宽度，页面就重排成白洞；抽屉要覆盖在正文上
 
 - **现象 A（0.3.104 前）**：横屏写 `width=1280` + 算出来的 `initial-scale` 指望缩放把 1280 CSS 塞进可用宽度，结果左侧黑带、抽屉打开时正文整块被推出屏幕、切回竖屏留一条被裁的侧栏残片。

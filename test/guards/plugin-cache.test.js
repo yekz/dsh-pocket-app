@@ -56,7 +56,8 @@ test('命中就写完整个响应并让调用方跳过上游', () => {
 test('未命中时边转发边捞一份 body，读完再落盘', () => {
   assert.match(relay, /val cached = PluginCache\.wants\(req\.method, req\.path\)/);
   assert.match(relay, /BodySink\(PluginCache\.MAX_ENTRY_BYTES\)/);
-  assert.match(relay, /copyBody\(uin, CountingOut\(cout\) \{ n -> responseBytes \+= n \}, resp, response = true, sink = sink\)/);
+  // 计数流同时刷新 link.lastReadAt：SSE 只有服务端往下写，不刷新会被空闲看门狗误断。
+  assert.match(relay, /copyBody\(uin, CountingOut\(cout\) \{ n -> responseBytes \+= n; link\.lastReadAt = nowMs\(\) \}, resp, response = true, sink = sink\)/);
   assert.match(relay, /PluginCache\.store\(t\.machine, req\.path, resp\.start, resp\.lines\.drop\(1\), sink\.bytes\(\)\)/);
   assert.match(relay, /if \(out\.size\(\) \+ len > cap\) \{\s*\n\s*overflow = true/, '超过上限要丢弃，不许把大响应搬进内存');
 });

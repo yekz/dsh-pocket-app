@@ -1,0 +1,36 @@
+<!doctype html><html lang="zh-CN"><head><meta charset="UTF-8"><meta name="dsh-design" content="app"><meta name="viewport" content="width=device-width,initial-scale=1"><title>模型选择</title><link rel="stylesheet" href="tokens.css"><link rel="stylesheet" href="app.css"></head><body><div class="dev-wrapper"><div class="dev-screen"><div class="status-bar"><span>21:00</span><div class="status-icons"><svg width="14" height="10" viewBox="0 0 14 10" fill="currentColor"><rect x="0" y="6" width="2" height="4" rx=".5"/><rect x="4" y="4" width="2" height="6" rx=".5"/><rect x="8" y="2" width="2" height="8" rx=".5"/><rect x="12" y="0" width="2" height="10" rx=".5"/></svg><svg width="14" height="10" viewBox="0 0 14 10" fill="none"><path d="M7 9a1 1 0 100-2 1 1 0 000 2z" fill="currentColor"/><path d="M3 6a5 5 0 018 0" stroke="currentColor" stroke-width="1.2"/><path d="M0.5 3.5a11 11 0 0113 0" stroke="currentColor" stroke-width="1.2" opacity=".6"/></svg><div class="battery"><i></i></div><span style="font-size:11px;font-weight:600">85%</span></div></div><div class="punch-hole"></div><div class="app-content">
+<header class="topbar"><a class="icon-btn" href="chat.html" aria-label="返回聊天"><svg class="icon"><use href="icons.svg#i-menu"></use></svg></a><div class="title">PS 手柄震动功能失效排查</div><button class="icon-btn" aria-label="更多"><svg class="icon"><use href="icons.svg#i-more"></use></svg></button></header>
+<main class="msg-list">
+<div class="msg bot"><div class="bot-text"><p>当前用 deepseek-v4.1-flash。换模型只影响后面的回复，历史保留。</p></div></div>
+<div class="msg user"><div class="bubble">换一个推理更强的</div></div>
+</main>
+<footer class="composer">
+<div class="model-panel"><div class="model-search"><svg class="icon-16"><use href="icons.svg#i-search"></use></svg><input placeholder="搜索模型" aria-label="搜索模型" id="mQuery"></div>
+<div class="model-list" id="mList">
+<div class="model-group">DeepSeek Account</div>
+<a class="model-item" href="chat.html"><span class="logo"><svg class="icon-sm"><use href="icons.svg#i-bolt"></use></svg></span><span class="m"><b>DeepSeek-V4.1-Flash</b><span>当前会话使用 · 响应稳定</span></span><span class="badge">1017</span><span class="pick"><svg class="icon-sm"><use href="icons.svg#i-check"></use></svg></span></a>
+<a class="model-item" href="chat.html"><span class="logo"><svg class="icon-sm"><use href="icons.svg#i-brain"></use></svg></span><span class="m"><b>DeepSeek-V4-Pro</b><span>更强 agent 与知识任务</span></span><span class="badge">1017</span></a>
+<a class="model-item" href="chat.html"><span class="logo"><svg class="icon-sm"><use href="icons.svg#i-brain"></use></svg></span><span class="m"><b>DeepSeek-R1</b><span>完整思考过程 · 慢</span></span><span class="badge">x1.20</span></a>
+<div class="model-group">Qoder</div>
+<a class="model-item" href="chat.html"><span class="logo"><svg class="icon-sm"><use href="icons.svg#i-model"></use></svg></span><span class="m"><b>Qwen4-Max</b><span>长上下文 · 代码与文档</span></span><span class="badge">x0.40</span></a>
+<a class="model-item" href="chat.html"><span class="logo"><svg class="icon-sm"><use href="icons.svg#i-model"></use></svg></span><span class="m"><b>Qwen3.8-Flash</b><span>轻量快速</span></span><span class="badge">x0.10</span></a>
+<a class="model-item" href="chat.html"><span class="logo"><svg class="icon-sm"><use href="icons.svg#i-model"></use></svg></span><span class="m"><b>DeepSeek-Flash</b><span>低成本日常任务</span></span><span class="badge">x0.10</span></a>
+<a class="model-item" href="chat.html"><span class="logo"><svg class="icon-sm"><use href="icons.svg#i-model"></use></svg></span><span class="m"><b>Claude-Sonnet</b><span>写作与重构</span></span><span class="badge">x0.80</span></a>
+<div class="model-group">Qoder Global</div>
+<a class="model-item" href="chat.html"><span class="logo"><svg class="icon-sm"><use href="icons.svg#i-model"></use></svg></span><span class="m"><b>Qwen3.8-Flash</b><span>海外节点</span></span><span class="badge">x0.10</span></a>
+<a class="model-item" href="chat.html"><span class="logo"><svg class="icon-sm"><use href="icons.svg#i-model"></use></svg></span><span class="m"><b>GPT-4o</b><span>多模态 · 图片理解</span></span><span class="badge">x1.00</span></a>
+</div></div>
+<div class="composer-box"><textarea class="composer-input" rows="1" placeholder="发消息或创建任务，/ 调用指令，@ 文件或对话"></textarea><div class="composer-bar"><a class="round-btn" href="attachments.html" aria-label="添加附件"><svg class="icon"><use href="icons.svg#i-plus"></use></svg></a><button class="tool-btn" aria-label="权限"><svg class="icon-16"><use href="icons.svg#i-shield"></use></svg></button><span class="spacer"></span><a class="model-chip" href="model.html"><span class="mname">deepseek-v4.1-flash</span><svg class="icon-sm"><use href="icons.svg#i-chev-down"></use></svg></a><button class="send-btn" aria-label="发送"><svg class="icon"><use href="icons.svg#i-send"></use></svg></button></div></div><div class="composer-meta"><span>67 tok/s</span><span class="sep">·</span><span>缓存命中 86%</span><span class="sep">·</span><span>上下文 9%</span><span class="sep">·</span><span>~94K/1M</span></div></footer>
+</div><div class="nav-bar"><div class="nav-pill"></div></div></div></div><footer class="design-note">模型选择 · 输入框上方弹出 · 搜索 + 分组 + 倍率</footer>
+<script>
+(function(){
+  var root=document.documentElement;root.dataset.theme='dark';
+  var qi=document.getElementById('mQuery'),list=document.getElementById('mList');
+  qi.addEventListener('input',function(){
+    var v=qi.value.trim().toLowerCase();
+    Array.prototype.forEach.call(list.querySelectorAll('.model-item'),function(it){
+      it.hidden = v!=='' && it.textContent.toLowerCase().indexOf(v)===-1;
+    });
+  });
+})();
+</script></body></html>

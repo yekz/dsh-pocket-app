@@ -1,0 +1,91 @@
+// 原生端点的宿主取数容错：cordis ctx 对未 inject 的属性会抛
+// `cannot get property "X" without inject`（PITFALLS §5.18，2026-11-21 Node 端复发），
+// `?? ctx[name]` 兜底来不及执行——异常冒泡到 proxy 请求处理器后，
+// 宿主把它判成 fatal load failure，直接杀掉 dsh web 进程。
+// 三个原生端点（history / send / cancel）同款写法，必须一起钉住。
+
+import test from 'node:test';
+import assert from 'node:assert/strict';
+
+import { createNativeHistory, NATIVE_HISTORY_PATH } from '../lib/native/history.mjs';
+import { createNativeSend, NATIVE_SEND_PATH } from '../lib/native/send.mjs';
+import { createNativeCancel, NATIVE_CANCEL_PATH } from '../lib/native/cancel.mjs';
+
+function fakeRes() {
+  return {
+    statusCode: null,
+    body: null,
+    writeHead(status) { this.statusCode = status; },
+    end(body) { this.body = body ?? ''; },
+  };
+}
+
+function fakeReq(method, url, body) {
+  const text = body === undefined ? '' : (typeof body === 'string' ? body : JSON.stringify(body));
+  return { method, url, async *[Symbol.asyncIterator]() { yield text; } };
+}
+
+/**
+ * 模拟真实 cordis ctx 的形状：它是一层 Proxy，对**任何**未列入 inject 清单的
+ * 属性——无论走 ctx.get(name) 还是 ctx[name]——都抛 inject 错。
+ * 这正是 2026-11-20T17-54 那次崩溃漏掉的形状：最初版假 ctx 只在 get() 上抛，
+ * 属性访问能返回 undefined，于是 service.mjs 的回退那行成了漏网之鱼。
+ */
+function cordisLikeCtx() {
+  return new Proxy({}, {
+    get(_target, prop) {
+      if (prop === 'get') {
+        return (name) => { throw new Error(`cannot get property "${name}" without inject`); };
+      }
+      throw new Error(`cannot get property "${String(prop)}" without inject`);
+    },
+  });
+}
+
+/** 非 cordis 的普通 ctx：get 抛错，但宿主直接挂了 apiProxy 属性（回退逻辑本身仍要成立）。 */
+function injectThrowingPlainCtx(extra = {}) {
+  return {
+    get(name) { throw new Error(`cannot get property "${name}" without inject`); },
+    ...extra,
+  };
+}
+
+test('原生历史：cordis Proxy 对 get 与属性访问都抛 inject 错时回 200 空轮次，不把异常冒泡', async () => {
+  const handler = createNativeHistory({ ctx: cordisLikeCtx() });
+  const res = fakeRes();
+  await handler.handleRequest(fakeReq('GET', `${NATIVE_HISTORY_PATH}?sessionId=s1`), res);
+  assert.equal(res.statusCode, 200, '取不到宿主服务应降级为空历史，而不是让宿主崩掉');
+  assert.deepEqual(JSON.parse(res.body), { ok: true, turns: [] });
+});
+
+test('原生发消息：cordis Proxy 双路抛 inject 错时回 503，不把异常冒泡', async () => {
+  const handler = createNativeSend({ ctx: cordisLikeCtx() });
+  const res = fakeRes();
+  await handler.handleRequest(fakeReq('POST', NATIVE_SEND_PATH, { sessionId: 's1', text: 'hi' }), res);
+  assert.equal(res.statusCode, 503, '取不到 prompt 服务应回服务不可用，而不是让宿主崩掉');
+});
+
+test('原生停止：cordis Proxy 双路抛 inject 错时回 503，不把异常冒泡', async () => {
+  const handler = createNativeCancel({ ctx: cordisLikeCtx() });
+  const res = fakeRes();
+  await handler.handleRequest(fakeReq('POST', NATIVE_CANCEL_PATH, { sessionId: 's1' }), res);
+  assert.equal(res.statusCode, 503, '取不到 cancel 服务应回服务不可用，而不是让宿主崩掉');
+});
+
+test('ctx.get 抛错但宿主直接挂了 apiProxy 属性时，仍能取到服务', async () => {
+  const calls = [];
+  const apiProxy = {
+    sessions: {
+      history(_rpc, _payload, _signal) {
+        calls.push('history');
+        return Promise.resolve({ result: { ok: true, value: { events: [] } } });
+      },
+    },
+  };
+  const ctx = injectThrowingPlainCtx({ apiProxy });
+  const handler = createNativeHistory({ ctx });
+  const res = fakeRes();
+  await handler.handleRequest(fakeReq('GET', `${NATIVE_HISTORY_PATH}?sessionId=s1`), res);
+  assert.equal(res.statusCode, 200);
+  assert.deepEqual(calls, ['history'], 'get 抛错后应退回属性访问，仍能调到宿主服务');
+});

@@ -552,7 +552,9 @@ class RelayInstance(val ip: String, val port: Int) {
         // 插件包没命中：转发的同时捞一份完整 body，读完再落盘。异常大的响应不进内存。
         val sink = if (cached && resp.status == 200) BodySink(PluginCache.MAX_ENTRY_BYTES) else null
         // 响应体走一层计数流：进度层要能看到「这几秒到底传了多少字节」。
-        if (!copyBody(uin, CountingOut(cout) { n -> responseBytes += n }, resp, response = true, sink = sink)) break
+        // 顺手续空闲时刻：SSE 这类长响应只有「服务端往下写」这一个方向的活动，
+        // 页面侧没有新请求头可读。只看 lastReadAt 会把活的流判成空闲，45 秒断一次。
+        if (!copyBody(uin, CountingOut(cout) { n -> responseBytes += n; link.lastReadAt = nowMs() }, resp, response = true, sink = sink)) break
         if (sink != null && !sink.overflow) {
           PluginCache.store(t.machine, req.path, resp.start, resp.lines.drop(1), sink.bytes())
         }
