@@ -112,3 +112,34 @@ test('会话产物的设计文档与实现计划都在仓库里', () => {
     assert.ok(existsSync(join(root, rel)), `缺 ${rel}：产物方案的权威源必须随源码入库`);
   }
 });
+
+// 铁律 22：真机目视验收不记待办（2026-11-20 维护者裁决）。
+// 「只过编译 / 单测 / 守卫，没上真机看过」归铁律 21 的发版门禁，不进待办。
+const VISUAL_ACCEPTANCE_RE = /没上真机|未上真机|真机未验|真机未复验|待真机|真机目视|真机手感|真机验收|只验过编译|只验过模拟器|只过编译|只过单测/;
+
+test('铁律 22 判定式能拦住典型目视验收标题', () => {
+  const samples = [
+    '任务进度条只验过编译与守卫，没上真机看观感',
+    '心跳条与诊断面板只验过编译与守卫，没上真机',
+    '分屏拖拽真机手感验证',
+    '更新弹窗统一、底栏数字居中待真机看',
+    '0.3.187 的 nav 竞态修复只验过模拟器单机',
+  ];
+  for (const s of samples) {
+    assert.ok(VISUAL_ACCEPTANCE_RE.test(s), `判定式应命中：${s}`);
+  }
+});
+
+test('真机目视验收项不记入待办（铁律 22）', () => {
+  const src = readFileSync(join(root, 'docs', '待办.md'), 'utf8');
+  const bad = [];
+  for (const line of src.split('\n')) {
+    if (!line.startsWith('|')) continue;
+    const cells = line.split('|').map((c) => c.trim());
+    const added = cells[1];
+    if (!added || /^-+$/.test(added) || added === '添加时间') continue;
+    const title = cells[3] ?? '';
+    if (VISUAL_ACCEPTANCE_RE.test(title)) bad.push(title.slice(0, 50));
+  }
+  assert.deepEqual(bad, [], `目视验收项不进待办（铁律 22）：\n${bad.join('\n')}`);
+});
