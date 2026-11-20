@@ -2383,7 +2383,7 @@ fn nav_state_payload_reports_consistent_when_derived_matches_authority() {
         &shared, "s-a".into(), "sess-1".into(), "".into(),
         "lan".into(), 47821, "http://127.0.0.1:47821/".into(),
     );
-    let v = nav_state_payload(&shared);
+    let v = nav_state_payload(&shared, "web");
     assert_eq!(v["consistent"], true, "派生与权威对齐时应报一致");
     assert_eq!(v["seq"], 1);
     assert_eq!(v["authority"]["serverId"], "s-a");
@@ -2403,8 +2403,24 @@ fn nav_state_payload_detects_drift_between_authority_and_active() {
         let mut st = shared.lock().unwrap();
         st.active = Some(("s-b".into(), "lan".into()));
     }
-    let v = nav_state_payload(&shared);
+    let v = nav_state_payload(&shared, "web");
     assert_eq!(v["consistent"], false, "权威与 active 不一致必须被验证钩子抓到");
+}
+
+#[test]
+fn nav_state_payload_carries_view_mode_and_page_kind() {
+    // 验证钩子与订阅者同一份 ViewState 投影：authority 必须带 viewMode/pageKind，
+    // 且原生本地页（http）也要标成 localApp，不再靠 scheme 猜。
+    let shared = nav_shared();
+    set_nav_target(
+        &shared, "s-a".into(), "sess-1".into(), "".into(),
+        "lan".into(), 47821, "http://tauri.localhost/?pocket_view=chat".into(),
+    );
+    let v = nav_state_payload(&shared, "native");
+    assert_eq!(v["authority"]["viewMode"], "native", "viewMode 来自权威 settings");
+    assert_eq!(v["authority"]["pageKind"], "localApp", "原生落地页即使 http 也要标 localApp");
+    assert_eq!(v["authority"]["serverId"], "s-a");
+    assert_eq!(v["authority"]["sessionId"], "sess-1");
 }
 
 #[test]

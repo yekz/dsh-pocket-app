@@ -828,17 +828,19 @@ pub(crate) fn note_nav_ack(shared: &Shared, seq: u64) {
 ///
 /// `consistent` 表示派生状态是否都和权威对齐：任何一个派生写漏了，都能在 adb
 /// dump 里一眼看到，而不是靠真机白屏去猜。
-pub(crate) fn nav_state_payload(shared: &Shared) -> serde_json::Value {
+pub(crate) fn nav_state_payload(shared: &Shared, view_mode: &str) -> serde_json::Value {
     let st = shared.lock().unwrap_or_else(|e| e.into_inner());
-    let authority = st.nav_target.as_ref().map(|t| serde_json::json!({
-        "seq": t.seq,
-        "serverId": t.server_id,
-        "sessionId": t.session_id,
-        "workspace": t.workspace,
-        "channel": t.channel,
-        "relayPort": t.relay_port,
-        "url": t.url,
-    }));
+    let authority = st.nav_target.as_ref().map(|t| {
+        // 和 nav 事件共用同一份 ViewState 投影，验证钩子看到的就是订阅者收到的。
+        let vs = view_state::build_view_state(
+            t.seq, &t.server_id, &t.session_id, view_mode, &t.url,
+        );
+        let mut obj = vs.to_json().as_object().unwrap().clone();
+        obj.insert("workspace".into(), serde_json::json!(t.workspace));
+        obj.insert("channel".into(), serde_json::json!(t.channel));
+        obj.insert("relayPort".into(), serde_json::json!(t.relay_port));
+        serde_json::Value::Object(obj)
+    });
     let (seq, target_server, target_channel, target_port) = match &st.nav_target {
         Some(t) => (Some(t.seq), Some(t.server_id.as_str()), Some(t.channel.as_str()), t.relay_port),
         None => (None, None, None, 0),
@@ -5368,16 +5370,19 @@ pub(crate) fn connect_to(
             // 权威 + 由它派生的中继目标同帧下发：Kotlin 收到后不需要再自己拼目标，
             // 只按 lineRelay 落地即可（和验证钩子 navState 读的是同一份派生）。
             let relay = crate::native_bridge::relay_target(&st.servers, &st.status, st.active.as_ref());
-            crate::native_bridge::push_event("nav", &serde_json::json!({
-                "seq": t.seq,
-                "serverId": t.server_id,
-                "sessionId": t.session_id,
-                "workspace": t.workspace,
-                "channel": t.channel,
-                "relayPort": t.relay_port,
-                "url": t.url,
-                "lineRelay": relay,
-            }));
+            // 视图状态走单一投影：导航身份 + settings 权威 viewMode + 由 url 推导的
+            // pageKind。Kotlin 三栏订阅这同一份 shape，不再各自从 bootstrap / url 反推，
+            // 避免「按钮是 native、内容被换成网页」的状态与内容分离。
+            let vs = view_state::build_view_state(
+                t.seq, &t.server_id, &t.session_id,
+                &load_settings(app).view_mode, &t.url,
+            );
+            let mut nav = vs.to_json().as_object().unwrap().clone();
+            nav.insert("workspace".into(), serde_json::json!(t.workspace));
+            nav.insert("channel".into(), serde_json::json!(t.channel));
+            nav.insert("relayPort".into(), serde_json::json!(t.relay_port));
+            nav.insert("lineRelay".into(), relay);
+            crate::native_bridge::push_event("nav", &serde_json::Value::Object(nav));
         }
     }
     report_open_progress(app, "switch", format!("切到「{}」，正在换转发目标", server.name));

@@ -16,6 +16,56 @@
 
 use tauri::Url;
 
+/// 全系统单一权威视图状态：导航身份 + 模式 + 页面类别的合成投影。
+///
+/// 这是「当前视图状态」的唯一 shape，Kotlin 三栏 / 前端 / adb 验证钩子都订阅它。
+/// view_mode 的权威仍在 settings.json，不在这里存副本：每次由调用点从权威现取传入，
+/// 避免多份镜像漂移（那正是「按钮显示 native、内容却是网页」的病根）。
+/// page_kind 由 url 经 classify_page 推导，显式区分原生本地页与远程整页，不看 scheme。
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub(crate) struct ViewState {
+    pub seq: u64,
+    pub server_id: String,
+    pub session_id: String,
+    pub view_mode: String,
+    /// as_label() 的标签：localApp / remote / other。
+    pub page_kind: &'static str,
+    pub url: String,
+}
+
+impl ViewState {
+    /// 下发的统一 shape，所有订阅者共用一份字段口径。
+    pub(crate) fn to_json(&self) -> serde_json::Value {
+        serde_json::json!({
+            "seq": self.seq,
+            "serverId": self.server_id,
+            "sessionId": self.session_id,
+            "viewMode": self.view_mode,
+            "pageKind": self.page_kind,
+            "url": self.url,
+        })
+    }
+}
+
+/// 由导航身份 + 权威 view_mode + 当前 url 组装 ViewState —— 纯函数，可被单测穷举。
+/// view_mode 由调用点从 settings 现取传入；page_kind 从 url 推导。
+pub(crate) fn build_view_state(
+    seq: u64,
+    server_id: &str,
+    session_id: &str,
+    view_mode: &str,
+    url: &str,
+) -> ViewState {
+    ViewState {
+        seq,
+        server_id: server_id.to_string(),
+        session_id: session_id.to_string(),
+        view_mode: view_mode.to_string(),
+        page_kind: classify_page(Some(url), LOCAL_APP_HOST).as_label(),
+        url: url.to_string(),
+    }
+}
+
 /// 原生本地页的固定 host（APP_PAGE = http://tauri.localhost/）。
 /// 判「是不是原生页」只认它，不再靠 scheme 猜——http 也可能是远程页。
 pub(crate) const LOCAL_APP_HOST: &str = "tauri.localhost";
@@ -235,5 +285,39 @@ mod tests {
             None,
             "当前地址取不到时保守不动"
         );
+    }
+
+    // ── ViewState 单一投影：所有下发口共用同一份 shape ──
+
+    #[test]
+    fn view_state_projects_native_local_page_as_local_app() {
+        // 根因 2 的投影层：原生落地页是 http，但必须被显式标成 localApp。
+        let vs = build_view_state(7, "s-a", "sess-1", "native", "http://tauri.localhost/?pocket_view=chat");
+        assert_eq!(vs.seq, 7);
+        assert_eq!(vs.server_id, "s-a");
+        assert_eq!(vs.session_id, "sess-1");
+        assert_eq!(vs.view_mode, "native");
+        assert_eq!(vs.page_kind, "localApp", "原生本地页即使 scheme 是 http 也要标 localApp");
+        assert_eq!(vs.url, "http://tauri.localhost/?pocket_view=chat");
+    }
+
+    #[test]
+    fn view_state_projects_relay_page_as_remote() {
+        let vs = build_view_state(8, "s-b", "sess-2", "web", "http://127.0.0.1:47821/?token=x");
+        assert_eq!(vs.view_mode, "web");
+        assert_eq!(vs.page_kind, "remote");
+    }
+
+    #[test]
+    fn view_state_to_json_carries_all_six_sources() {
+        // 下发 shape 必须带齐六源，Kotlin 三栏才能订阅单一 onViewState。
+        let vs = build_view_state(9, "s-c", "sess-3", "native", "http://tauri.localhost/");
+        let j = vs.to_json();
+        assert_eq!(j["seq"], 9);
+        assert_eq!(j["serverId"], "s-c");
+        assert_eq!(j["sessionId"], "sess-3");
+        assert_eq!(j["viewMode"], "native");
+        assert_eq!(j["pageKind"], "localApp");
+        assert_eq!(j["url"], "http://tauri.localhost/");
     }
 }

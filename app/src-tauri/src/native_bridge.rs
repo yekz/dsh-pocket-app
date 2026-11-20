@@ -504,7 +504,7 @@ fn dispatch_inner(method: &str, params: &str) -> String {
             push_status(&ctx.shared);
             json!({ "slots": slots.iter().map(|(id, p)| json!({ "id": id, "port": p })).collect::<Vec<_>>() }).to_string()
         }
-        Method::NavState => crate::nav_state_payload(&ctx.shared).to_string(),
+        Method::NavState => crate::nav_state_payload(&ctx.shared, &crate::load_settings(&ctx.app).view_mode).to_string(),
         Method::NavAck => {
             let seq = field_u64(params, "seq");
             crate::note_nav_ack(&ctx.shared, seq);
