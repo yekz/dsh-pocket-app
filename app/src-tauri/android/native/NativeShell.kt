@@ -677,23 +677,24 @@ class NativeShell(
       val obj = Json.parseObject(raw) ?: return
       val rev = Json.long(obj, "networkRev")
       val relay = obj.optJSONObject("lineRelay")
-      var drop = false
+      var changed = false
       // 换目标/换网要断连接的那个实例：常驻多机按机器取，单机历史路径 machine 为空落默认 A 槽。
       val machine = relay?.optString("machine", "") ?: ""
       val instance = LineRelay.forMachine(machine)
       if (relay != null && instance.setTarget(relay.toString())) {
         // 换了线路：旧连接还挂在旧线路上，必须断。
-        drop = true
+        changed = true
       }
       if (lastNetworkRev >= 0 && rev != lastNetworkRev) {
         // 换了网但目标没变（中转 → 中转，同一个域名）：地址看不出来，可那条 TCP
         // 已经不可能活着了。不断的话页面那条 SSE 会一直阻塞在 read 上，消息流
         // 就冻在那里，等下一轮心跳也等不到——中间断的链路不会发 FIN。
-        drop = true
+        changed = true
       }
       lastNetworkRev = rev
-      // 换网影响所有常驻页：A/B 两台的 SSE 都可能卡在旧链路的 read 上，全断。
-      if (drop) LineRelay.dropConnectionsAll()
+      // 与 applyNav 同一条路径：登记待断，等首个导航响应写完再断。
+      // status 与 nav 在一次点击里一起下发，这里立刻断会复现同一个零字节竞态。
+      if (changed) LineRelay.scheduleDropAfterNav()
     } catch (_: Throwable) {
     }
   }
@@ -2435,7 +2436,9 @@ class NativeShell(
       if (relay != null) {
         val machine = relay.optString("machine", "")
         val instance = LineRelay.forMachine(machine)
-        if (instance.setTarget(relay.toString())) LineRelay.dropConnectionsAll()
+        // 目标变了只登记待断。首个导航响应写完前断连接，Chrome 预开的空闲连接会拿到
+        // 零字节，页面报 net::ERR_EMPTY_RESPONSE（0.3.194 只修了 serve 里的 closeOthers）。
+        if (instance.setTarget(relay.toString())) LineRelay.scheduleDropAfterNav()
       }
       NativeShellBridge.submit("shell.navAck", org.json.JSONObject().put("seq", seq).toString())
     } catch (_: Throwable) {

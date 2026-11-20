@@ -440,13 +440,19 @@
 判据/姿势：要让某条会话能被 `openSession` 打开，先把目录拉新——`sessions.refresh()`（`dsh-api-session-controller` 的 `refreshList`，复用 in-flight 拉取），再 `openSession`。不要在开会话的路径上调 `connectWorkspace`。同一条链上壳侧要 300ms 重试到目录就绪（页面重载后插件包要十几秒才跑完）。
 
 
-### 5.34 导航时顺手关掉「别人的连接」，页面报 `net::ERR_EMPTY_RESPONSE`，一条会话都打不开
+### 5.34 导航前后关掉 Chrome 预开的空闲连接，页面报 `net::ERR_EMPTY_RESPONSE`（两次复发）
 
-现象：0.3.186 装到模拟器/真机后，点任何会话都停在 WebView 的「网页无法打开 / 位于 `http://127.0.0.1:47821/?token=…&dsh-pocket-nav=…&dsh-pocket-pending=…` 的网页无法加载，因为：`net::ERR_EMPTY_RESPONSE`」。用 `adb shell curl` 请求同一个 URL 却正常返回 200 过渡页，`pocket-log.txt` 里也只有过渡页那次 `[nav] ← 200 handshake=transition`，后续 hop 请求根本没出现。
+现象：点任何会话都停在 WebView 的「网页无法打开 / 位于 `http://127.0.0.1:47821/?token=…&dsh-pocket-nav=…&dsh-pocket-pending=…` 的网页无法加载，因为：`net::ERR_EMPTY_RESPONSE`」。用 `adb shell curl` 请求同一个 URL 却正常返回 200 过渡页，`pocket-log.txt` 里也只有过渡页那次 `[nav] ← 200 handshake=transition`，后续 hop 请求根本没出现。
 
-根因：`LineRelay.serve` 在文档导航这拍调 `closeOthers(link)`，把除当前请求之外的所有活动连接都关掉，想借此让旧页面的 SSE / WebSocket 早点断。但 Chrome 会预先开好一条空闲连接，过渡页的 `meta refresh` 正好复用它——我们在它复用之前把连接关了，页面拿到零字节连接，浏览器就报这个错。导航地址加了一次性参数后每次都是新文档，复现率变成 100%。
+- 第一次（0.3.186）：任何会话都打不开。
+- 复发标记（2026-11-20，0.3.194）：用户报「早上打开 APP 就变成这样，去电脑端发一条消息又恢复」，非休眠、反复出现。冷启动首屏导航命中同一症状。
 
-判据/姿势：断连接只能发生在「换目标那一刻」（Kotlin 的 `applyNav` / `applyRelayTarget` 里 `LineRelay.dropConnectionsAll()`），不能塞在请求处理中途。旧页面自己的连接随导航销毁，不需要代理代为关闭。守卫 `test/guards/relay-nav-target.test.js` 第 2 例同时钉住「有 `dropConnections()`」与「不许 `if (nav) closeOthers(link)`」。
+根因：Chrome 会预先开好一条空闲连接，过渡页的 `meta refresh` 正好复用它。谁在复用之前把这条连接关掉，页面就拿到零字节，浏览器报这个错。两个版本关连接的位置不同：
+
+- 0.3.186 是 `LineRelay.serve` 在导航这拍调 `closeOthers(link)`，把别人的连接全关。
+- 0.3.194 把断连挪到 `applyNav` / `applyRelayTarget` 的 `LineRelay.dropConnectionsAll()`。这两个是 Rust `push_event` 异步投递到 Kotlin 的事件，和首个导航请求并发——第一次修法只是把竞态从「请求中途」挪到「事件那一拍」，没消除它。
+
+判据/姿势：断连接既不能塞在 `serve` 的请求处理中途，也不能在异步 nav 事件那一拍立刻做。正确做法是两段式：事件侧只登记「目标变了，待断」（`LineRelay.scheduleDropAfterNav()`），等首个导航响应写完（`cout.flush()` 之后）再 `maybeFlushDropAfterNav(nav, client)` 断旧连接，并排除刚写完的那条导航连接（关它会触发 RST 丢响应字节）；若一直没导航到达，用 `DROP_FALLBACK_MS`（3 s）定时器兜底，别让旧连接永久挂着。旧页面自己的连接随导航销毁，不需要代理代为关闭。守卫 `test/guards/relay-nav-target.test.js`、`test/guards/nav-unidirectional-flow.test.js`、`test/guards/nav-drop-after-response.test.js` 三处钉住「serve 里无 `closeOthers`、事件侧只登记、断连点在响应 flush 之后且有兜底」。
 
 ### 5.35 换电脑时 `WebView.clearCache(true)`：修好了旧 HTML，代价是每次切机器都重下十几秒
 

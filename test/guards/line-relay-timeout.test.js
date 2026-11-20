@@ -47,5 +47,10 @@ test('换网时主动断连，不等下一次数据包', () => {
   assert.match(bridge, /networkRev/, '状态里要带上网络代号');
   assert.match(shell, /networkRev/, '原生壳要读网络代号');
   const apply = shell.slice(shell.indexOf('private fun applyRelayTarget'));
-  assert.match(apply.slice(0, 1200), /dropConnections(All)?\(\)/, '网络代号变了就断掉在跑连接（多机要断全部实例）');
+  // 断连动作挪进 LineRelay 的延后入口：导航首请求并发时立刻断会让过渡页拿到零字节。
+  // 这里只要求「登记延后断连」，真正的 dropConnectionsAll 在 LineRelay 的 flush / 兜底两处执行。
+  assert.match(apply.slice(0, 1200), /scheduleDropAfterNav\(\)/,
+    '网络代号变了要登记延后断连（多机断全部实例）');
+  assert.match(relay, /fun scheduleDropAfterNav/, 'LineRelay 要有登记延后断连的入口');
+  assert.match(relay, /dropConnectionsAll\(\)/, '延后入口最终要真的断掉全部实例');
 });

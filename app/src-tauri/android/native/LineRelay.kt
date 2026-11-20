@@ -26,6 +26,12 @@ private const val HEAD_MAX = 32 * 1024
 private const val BUF = 16 * 1024
 private const val READ_TIMEOUT_MS = 45_000L
 private const val IDLE_TICK_MS = 5_000L
+
+/**
+ * 目标切换后等导航响应写完再断连接。始终没有导航（同机换线）时的兜底时长。
+ * 3 秒远大于过渡页的写出时间，不会把首屏导航又拖进竞态。
+ */
+private const val DROP_FALLBACK_MS = 3_000L
 private const val RATE_WINDOW_MS = 400L
 private const val TOKEN_COOKIE = "dsh_pocket_token"
 
@@ -289,6 +295,30 @@ class RelayInstance(val ip: String, val port: Int) {
   }
 
   /**
+   * 换目标后断掉除 [except] 以外的连接。
+   *
+   * [except] 是刚写完导航响应的那条连接：它已切到新目标，页面还要复用。
+   * 关掉刚 flush 的 socket 可能触发 RST、把响应字节一起丢掉，所以必须排除。
+   */
+  fun dropConnectionsExcept(except: java.net.Socket) {
+    val keepUp = links[except]?.upstream
+    for (link in links.values.toList()) {
+      if (link.client === except) continue
+      closeBoth(link)
+    }
+    for (s in live.toList()) {
+      if (s === except) continue
+      try { s.close() } catch (_: Throwable) {}
+      live.remove(s)
+    }
+    for (up in liveUpstreams.toList()) {
+      if (up === keepUp) continue
+      try { up.close() } catch (_: Throwable) {}
+      liveUpstreams.remove(up)
+    }
+  }
+
+  /**
    * 两端一起关。
    *
    * 只关页面侧不够：`pipeBoth` 的下载线程阻塞在 `uin.read` 上，页面侧 socket
@@ -527,6 +557,9 @@ class RelayInstance(val ip: String, val port: Int) {
           PluginCache.store(t.machine, req.path, resp.start, resp.lines.drop(1), sink.bytes())
         }
         cout.flush()
+        // 目标切换登记的待断连接，只在导航响应写完后再断。断早了 Chrome 预开的
+        // 空闲连接会拿到零字节，页面报 net::ERR_EMPTY_RESPONSE。
+        LineRelay.maybeFlushDropAfterNav(nav, client)
         if (!keepAlive(req, resp)) break
       }
     } catch (_: Throwable) {
@@ -1042,6 +1075,45 @@ object LineRelay {
 
   /** 默认的 A 槽实例（单机历史路径）。 */
   private val defaultInstance: RelayInstance by lazy { RelayInstance(RELAY_IP_A, RELAY_PORT_A) }
+
+  /**
+   * 目标切换后待断的标记。
+   *
+   * nav 事件与首个导航请求并发：立刻 dropConnectionsAll 会关掉 Chrome 预开的连接，
+   * 过渡页拿到零字节，页面报 net::ERR_EMPTY_RESPONSE。这里只登记，真正断连点在
+   * serve() 写完导航响应之后；一直没导航则由定时器兜底。
+   */
+  private val dropAfterNavPending = java.util.concurrent.atomic.AtomicBoolean(false)
+  private val dropFallbackExecutor = Executors.newSingleThreadScheduledExecutor { r ->
+    Thread(r, "relay-drop-fallback").apply { isDaemon = true }
+  }
+
+  /** 目标变了：登记一次延后断连，等首个导航响应写完再断。 */
+  fun scheduleDropAfterNav() {
+    if (!dropAfterNavPending.compareAndSet(false, true)) return
+    note("[nav] 登记延后断连，等首个导航响应写完")
+    dropFallbackExecutor.schedule({
+      if (dropAfterNavPending.compareAndSet(true, false)) {
+        note("[nav] 无导航到达，兜底断连")
+        dropConnectionsAll()
+      }
+    }, DROP_FALLBACK_MS, java.util.concurrent.TimeUnit.MILLISECONDS)
+  }
+
+  /**
+   * serve() 写完导航响应后调用。只有导航请求的响应能消费待断标记。
+   *
+   * 当前这条导航连接不关：它刚拿到新目标的响应，页面还要复用它做下一步（过渡页刷新）。
+   * 只断其它连接（旧线路的 SSE/WS）。断连发生在响应 flush 之后，页面不会再拿到零字节；
+   * 关掉刚 flush 的 socket 还可能触发 RST 把响应字节一起丢掉，所以必须排除当前连接。
+   */
+  fun maybeFlushDropAfterNav(nav: Boolean, currentClient: java.net.Socket) {
+    if (!nav) return
+    if (!dropAfterNavPending.compareAndSet(true, false)) return
+    note("[nav] 首个导航响应写完，断开旧连接")
+    defaultInstance.dropConnectionsExcept(currentClient)
+    instances.values.forEach { it.dropConnectionsExcept(currentClient) }
+  }
 
   fun forMachine(machine: String): RelayInstance {
     // A 槽就是历史单机那条中继：必须复用同一实例，否则两个实例抢绑同一固定端口。
