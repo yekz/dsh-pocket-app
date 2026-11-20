@@ -611,7 +611,7 @@ pub(crate) struct NavTarget {
     channel: String,
     /// 这次导航用的回环端口（0 = 没经中继，走真实地址）。
     relay_port: u16,
-    /// 已经拼好 token / pending 参数的完整入口地址。
+    /// 已经拼好 token 参数的完整入口地址。
     url: String,
 }
 
@@ -1633,9 +1633,8 @@ fn page_on_relay(_app: &AppHandle) -> bool {
 
 /// 两个地址是不是同一个来源（scheme + host + port）。
 ///
-/// 只比这三样，不比完整 URL：页面进了 DSH 之后地址栏是
-/// `https://<slug>.dsh-pocket.chonghuo.vip:8443/?token=…&dsh-pocket-pending=1`，
-/// 而 `entry_url` 拼出来的还带着 token、没有 pending，拿整串比永远不等。
+/// 只比这三样，不比完整 URL：页面进了 DSH 之后地址栏的 query 会随着
+/// token 握手变化，而 `entry_url` 拼出来的还带着 token，拿整串比永远不等。
 /// 反过来 scheme 也要比：同一台机器 http 与 https 是两个 cookie 域，
 /// 认错了会直接注入到一个没登录的页面上，症状是「点了没反应」。
 fn same_origin(a: &Url, b: &Url) -> bool {
@@ -3064,11 +3063,7 @@ fn open_session_js(session_id: &str, workspace: &str) -> String {
     return !!el && el.getAttribute('data-conversation-session') === id;
   }}
   function reveal() {{
-    // 过渡层按 dsh-pocket-pending 藏住了首页：会话切过去后揭盖。
-    // Observer 与 tick 都可能触发；__dshPocketReveal 内部有幂等保护。
-    if (typeof window.__dshPocketReveal === 'function') {{
-      try {{ window.__dshPocketReveal(); }} catch (e) {{}}
-    }}
+    // 会话已切过去，停掉 Observer；300ms 轮询兜底留给下面 tick 自己收尾。
     if (observer) {{ try {{ observer.disconnect(); }} catch (e) {{}} observer = null; }}
   }}
   function listed() {{
@@ -3105,7 +3100,7 @@ fn open_session_js(session_id: &str, workspace: &str) -> String {
     if (opened()) return;
     if (el && typeof el.click === 'function') el.click();
   }}
-  // 标记一出现就揭盖，不必等下一次 300ms 轮询：省掉平均 150ms、最坏 300ms 的固定延迟。
+  // 标记一出现就停掉 Observer，不必等下一次 300ms 轮询。
   // Observer 盯 property 变化，不依赖上游钩子按时调用；300ms 轮询留作兜底。
   try {{
     observer = new MutationObserver(function() {{
@@ -3119,8 +3114,7 @@ fn open_session_js(session_id: &str, workspace: &str) -> String {
     if (opened()) {{ reveal(); return; }}
     trigger();
     if (--left <= 0) {{
-      // 重试耗尽：钩子与列表都没点开。原地注入这条路走不通时也不能把用户
-      // 钉在过渡层上，先揭盖，让他自己点一下。
+      // 重试耗尽：钩子与列表都没点开，停掉 Observer，交给用户自己点。
       reveal();
       return;
     }}
@@ -3161,18 +3155,10 @@ pub(crate) fn resident_target(
         .find(|l| status.ok_for(*l))
         .map(|l| l.as_str().to_string())
         .unwrap_or_else(|| "lan".to_string());
-    let mut url = servers.iter()
+    let url = servers.iter()
         .find(|s| &s.id == server_id)
         .and_then(|s| view_entry(s, &channel, &tailcat_base))
         .unwrap_or_default();
-    // 常驻页整页重载（渲染进程被回收过、或切模式把页面导航走）时会先渲染一帧 DSH
-    // 首页，再由 open_session_js 点开会话——那一帧就是用户说的「点一下跳过页面」。
-    // 和 connect_to 同源：带 pending 让代理在 document-start 藏住首页，开会话后揭盖。
-    // 只给「打开已有会话」加；空 sid 是新建会话，保持原样不无端盖住页面。
-    if !session_id.is_empty() && !url.is_empty() {
-        url.push_str(if url.contains('?') { "&" } else { "?" });
-        url.push_str("dsh-pocket-pending=1");
-    }
     // 记 active：中继的转发目标由它算出来。记晚了 B 槽页面第一个请求吃 503。
     {
         let mut st = shared.lock().unwrap_or_else(|e| e.into_inner());
@@ -3206,17 +3192,9 @@ fn new_session_js(workspace_id: &str) -> String {
     var hook = window.__dshPocketNewSession;
     if (typeof hook === 'function') {{
       try {{ hook(wid); }} catch (e) {{}}
-      // 跨机器切页时过渡层按 dsh-pocket-pending 藏住了首页；新会话已发起，
-      // 揭盖让宿主把它显示出来。同源注入时没有过渡层，这个调用是空转。
-      if (typeof window.__dshPocketReveal === 'function') {{
-        try {{ window.__dshPocketReveal(); }} catch (e) {{}}
-      }}
       return; // 钩子出现就调这一次，不再重试，避免建出多条
     }}
     if (--left <= 0) {{
-      if (typeof window.__dshPocketReveal === 'function') {{
-        try {{ window.__dshPocketReveal(); }} catch (e) {{}}
-      }}
       return;
     }}
     setTimeout(tick, 300);
@@ -3328,8 +3306,7 @@ pub(crate) fn open_session_inner(
 
     // 手机端只有一个 webview，而且它开机时停在本地列表页：只记 pending 没有任何人
     // 会去加载那台电脑，抽屉里点会话就变成「点了没反应」。这里顺着待办导航过去，
-    // `dsh-pocket-pending=1` 会让目标页在 document-start 先藏住首页，等
-    // on_page_load 把这条会话点开再揭。
+    // 让新页的 on_page_load 把这条会话点开。
     #[cfg(mobile)]
     {
         let mut navigated = false;
@@ -5297,9 +5274,8 @@ pub(crate) fn connect_to(
         "pin",
         format!("访问密码已通过（{}）", line::LineId::parse(&chosen).map_or("线路", |l| l.label())),
     );
-    // 跨机器切会话：有 pending 就让目标页在 document-start 藏住首页，等
-    // open_session_js 点开会话再揭。横屏还要把布局写死在 URL 里，否则首帧
-    // 会按窄视口回落成手机版（用户看到「电脑版变手机版」）。
+    // 横屏要把布局写死在 URL 里，否则首帧会按窄视口回落成手机版
+    //（用户看到「电脑版变手机版」）。
     {
         // 每次导航都给地址加一个不同的一次性参数。
         //
@@ -5311,16 +5287,8 @@ pub(crate) fn connect_to(
         // 这个参数只给 WebView 认，中继转发前会摘掉，不进上游。
         static NAV_BUST: AtomicU64 = AtomicU64::new(1);
         let bust = NAV_BUST.fetch_add(1, Ordering::Relaxed);
-        let st = shared.lock().unwrap_or_else(|e| e.into_inner());
-        let has_pending = st.pending_sessions.contains_key(&pending_label(id, &chosen))
-            || line::LineId::ALL
-                .iter()
-                .any(|l| st.pending_sessions.contains_key(&view_label(id, l.as_str())));
         let mut params: Vec<String> = Vec::new();
         params.push(format!("{NAV_BUST_PARAM}={bust}"));
-        if has_pending {
-            params.push("dsh-pocket-pending=1".to_string());
-        }
         if desktop_layout {
             params.push("dsh-layout=desktop".to_string());
         }

@@ -16,10 +16,10 @@ test('骨架屏不写状态文案，只画画灰条', () => {
   assert.match(chat.slice(0, 900), /chat-skeleton-line/, '灰条要留着，否则 await import 期间是白屏');
 });
 
-test('中继盖层不写状态文案，只留一个能点的出口', () => {
+test('代理注入脚本不写点一下跳过这类假进度文案', () => {
   const proxy = withoutComments(read('lib/proxy.mjs'));
   assert.doesNotMatch(proxy, /textContent\s*=\s*'正在打开会话/, '盖层不再写这句话');
-  assert.match(proxy, /hint\.textContent='点一下跳过'/, '要留一条能点走的提示，否则慢机器上没人知道能跳过');
+  assert.doesNotMatch(proxy, /点一下跳过/, '盖层提示文案已随盖层整体删除');
 });
 
 test('已经没人用的骨架文案样式要删掉', () => {

@@ -882,9 +882,9 @@ async function pickSession(server, sess) {
   showView('session');
   const target = servers.find((s) => s.id === server.id) ?? { id: server.id, name: server.name };
   try {
-    // 直接点名要哪条会话：Rust 那边会带上 dsh-pocket-pending=1 导航，宿主页加载完
-    // 由 on_page_load 把它点开。不能先 connect() 再 open_session——connect() 有一发
-    // 500ms 的兜底跳转，会把带 pending 的那次导航盖成首页（屏幕上是「Welcome back」）。
+    // 直接点名要哪条会话：Rust 那边导航到目标页后由 on_page_load 按 webview
+    // label 取 pending_sessions 里的会话并点开。不能先 connect() 再 open_session——
+    // connect() 有一发 500ms 的兜底跳转，会把那次导航盖成首页（屏幕上是「Welcome back」）。
     await invoke('open_session', { id: server.id, sessionId: sess.id });
   } catch (err) {
     try {
