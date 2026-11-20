@@ -76,6 +76,8 @@ Kotlin App 经 HTTP/SSE 直连插件的本地 SSE 端点，用本仓现有 PIN �
 | P3 聊天主屏 | `stats.mjs` 四项指标 + Kotlin 五类活动行 + 思考流式 + 工具卡 + 回答收尾 | 判据 3 中思考/工具/回答流式 + 统计真数 |
 | P4 五屏 | 提问卡、模型弹层、附件选择接 `session/event` 与现有 RPC | 五屏全通 |
 
+P4 现状（2026-11-21 真机）：提问卡走 `question.cards` 轮询 + `question.answer`，模型弹层走 `session.modelCatalog` 读目录、`sessionController.resolveAgent → agent.model.select` 落选择，斜杠命令走 `commands.list` / `commands.execute` 全部接好；附件仍是占位（`lib/native/send.mjs` 只收纯文本，content parts 未接）。宿主 0.2.0 删掉了 `apiProxy` 服务，原生端点必须走 `typertGateway`，形状见 [PITFALLS §5.18](../../CHANGE_CHECKLIST-PITFALLS.md)。
+
 ## 4. 数据源与四项指标
 
 两个源，职责不重叠（与旧方向相同，因为这是 DSH 官方文档事实，不随传输变）：

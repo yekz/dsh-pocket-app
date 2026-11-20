@@ -55,8 +55,19 @@ class NativeChatView(private val activity: Activity, private val shell: ShellAct
   private val sendIcon: View
   private val stopIcon: View
   private val modelChip: LinearLayout
+  private val modelLabel: TextView
   private val stateLine: TextView
   private val composerMeta: TextView
+  /** 提问卡与能力弹层：模型列表、斜杠命令共用一套底部弹层。 */
+  private val sheet = NativeSheet(activity, palette)
+  private val cardHost: LinearLayout
+  /** 已挂出的提问卡：rpcId → 视图，回答或卡片消失后移除。 */
+  private val shownCards = LinkedHashMap<String, View>()
+  private var cardPoll: Runnable? = null
+  private var lastCommandQuery = ""
+  /** 当前模型（能力端点的 current）：provider + model，用于 chip 文案与高亮。 */
+  private var modelProvider = ""
+  private var modelName = ""
 
   /** 一条活动行：图标 + 两字标签 + 预览 + 右侧时长，明细在下方可展开区。 */
   private inner class Row(
@@ -164,6 +175,16 @@ class NativeChatView(private val activity: Activity, private val shell: ShellAct
     scroll.addView(msgRoot, ViewGroup.LayoutParams(ViewGroup.LayoutParams.MATCH_PARENT, ViewGroup.LayoutParams.WRAP_CONTENT))
     root.addView(scroll, LinearLayout.LayoutParams(ViewGroup.LayoutParams.MATCH_PARENT, 0, 1f))
 
+    // 提问卡挂在输入区上方：跟着输入区走，翻历史时不被滚走。
+    cardHost = LinearLayout(activity).apply {
+      orientation = LinearLayout.VERTICAL
+      visibility = View.GONE
+      setPadding(Theme.dp(activity, MSG_PAD_H_DP), 0, Theme.dp(activity, MSG_PAD_H_DP), Theme.dp(activity, 4f))
+    }
+    root.addView(cardHost, LinearLayout.LayoutParams(
+      ViewGroup.LayoutParams.MATCH_PARENT, ViewGroup.LayoutParams.WRAP_CONTENT,
+    ))
+
     // 输入区：设计稿 composer-box（圆角 18dp）+ 底部一排圆钮 + 统计行。
     val composer = LinearLayout(activity).apply {
       orientation = LinearLayout.VERTICAL
@@ -209,11 +230,12 @@ class NativeChatView(private val activity: Activity, private val shell: ShellAct
       minimumHeight = Theme.dp(activity, 32f)
       background = Theme.rounded(palette.current, Theme.dp(activity, 16f).toFloat())
       setPadding(Theme.dp(activity, 10f), 0, Theme.dp(activity, 8f), 0)
-      addView(Theme.text(activity, 13.5f, palette.ink2).apply { text = "模型" })
+      modelLabel = Theme.text(activity, 13.5f, palette.ink2).apply { text = "模型" }
+      addView(modelLabel)
       addView(Glyphs.ChevronDown(activity, palette.muted, 11f), LinearLayout.LayoutParams(
         Theme.dp(activity, 11f), Theme.dp(activity, 11f),
       ).apply { marginStart = Theme.dp(activity, 4f) })
-      setOnClickListener { Toast.makeText(context, "模型切换待接入", Toast.LENGTH_SHORT).show() }
+      setOnClickListener { openModelSheet() }
     }
     bar.addView(modelChip)
 
@@ -264,6 +286,8 @@ class NativeChatView(private val activity: Activity, private val shell: ShellAct
       ViewGroup.LayoutParams.MATCH_PARENT, ViewGroup.LayoutParams.WRAP_CONTENT,
     ))
 
+    attachSlashWatcher()
+
     streamClient = NativeStreamClient(
       onFrame = { _, data, _ -> onFrame(data) },
       onState = { s, detail -> onState(s, detail) },
@@ -285,7 +309,7 @@ class NativeChatView(private val activity: Activity, private val shell: ShellAct
       )
     }
 
-  /** 壳在拿到中继端口后调：先拉历史，再把端口交给连接层 start。 */
+  /** 壳在拿到中继端口后调：先起流，再补历史与提问卡轮询。 */
   fun connect() {
     if (shell.relayPort <= 0) {
       state("本机中继未就绪")
@@ -295,6 +319,7 @@ class NativeChatView(private val activity: Activity, private val shell: ShellAct
     // 顺序反了第一次请求拿到的端口是 0，回调 null 之后没人再补。
     streamClient.start(shell.relayPort)
     loadHistory()
+    startCardPoll()
   }
 
   fun close() {
@@ -302,6 +327,8 @@ class NativeChatView(private val activity: Activity, private val shell: ShellAct
     visibility = View.GONE
     shell.currentWebView()?.visibility = View.VISIBLE
     streamClient.stop()
+    stopCardPoll()
+    sheet.dismiss()
   }
 
   /**
@@ -328,6 +355,8 @@ class NativeChatView(private val activity: Activity, private val shell: ShellAct
   /** 换会话：清消息区与所有轮次状态，重新拉历史、重连流。 */
   private fun resetForSession() {
     streamClient.stop()
+    stopCardPoll()
+    sheet.dismiss()
     msgRoot.removeAllViews()
     liveTurn = null
     historyLoaded = false
@@ -401,7 +430,7 @@ class NativeChatView(private val activity: Activity, private val shell: ShellAct
       // 历史正文常以空行开头（分块之间留白），原样灌进去会在气泡上方留一大片空。
       val answer = block.answerText.toString().trim()
       if (answer.isNotEmpty()) {
-        block.answerView.text = answer
+        block.answerView.text = Markdown.render(activity, palette, answer)
         block.answerView.visibility = View.VISIBLE
       }
       refreshFold(block)
@@ -751,7 +780,7 @@ class NativeChatView(private val activity: Activity, private val shell: ShellAct
 
   private fun appendAnswer(turn: Turn, text: String, showLive: Boolean) {
     turn.answerText.append(text)
-    turn.answerView.text = turn.answerText.toString()
+    turn.answerView.text = Markdown.render(activity, palette, turn.answerText.toString().trimStart())
     turn.answerView.visibility = View.VISIBLE
     if (showLive) live(turn, "深度求索中") else turn.liveRow.visibility = View.GONE
     scrollDown()
@@ -908,6 +937,219 @@ class NativeChatView(private val activity: Activity, private val shell: ShellAct
       n.contains("code") || n.contains("exec") || n.contains("shell") -> "code"
       else -> "tool"
     }
+  }
+
+
+  // ---- 能力端点：模型 / 命令 / 提问卡 ----
+
+  /** 模型弹层：拉 models.list，点一行切 models.select。 */
+  private fun openModelSheet() {
+    val sessionId = shell.currentSessionId
+    if (sessionId.isEmpty()) {
+      Toast.makeText(context, "还没有打开的会话", Toast.LENGTH_SHORT).show()
+      return
+    }
+    val body = JSONObject().put("action", "models.list").put("sessionId", sessionId)
+    NativeCapabilities.call(shell.relayPort, body) { result -> post {
+      if (!result.optBoolean("ok")) {
+        val why = result.optJSONObject("error")?.optString("message", "") ?: ""
+        android.util.Log.i("DshPocket", "models.list 失败 " + why)
+        Toast.makeText(context, "模型列表拉取失败", Toast.LENGTH_SHORT).show()
+        return@post
+      }
+      val groups = result.optJSONArray("groups") ?: JSONArray()
+      val items = ArrayList<NativeSheet.Item>()
+      for (i in 0 until groups.length()) {
+        val group = groups.optJSONObject(i) ?: continue
+        val provider = group.optString("id", "")
+        val models = group.optJSONArray("models") ?: JSONArray()
+        for (j in 0 until models.length()) {
+          val m = models.optJSONObject(j) ?: continue
+          val id = m.optString("id", "")
+          if (id.isEmpty()) continue
+          val name = m.optString("name", id)
+          val desc = m.optString("description", "")
+          val picked = id == modelName || (!modelName.isEmpty() && name == modelName) ||
+            (modelProvider.isNotEmpty() && provider == modelProvider && id == modelName)
+          items.add(NativeSheet.Item(
+            label = name,
+            sub = if (desc.isNotEmpty()) desc else provider,
+            picked = picked,
+          ) {
+            selectModel(sessionId, provider, id, name)
+          })
+        }
+      }
+      val current = result.optJSONObject("current")
+      if (current != null) {
+        modelProvider = current.optString("provider", modelProvider)
+        val cur = current.optString("model", "")
+        if (cur.isNotEmpty()) applyModelLabel(cur)
+      }
+      sheet.show(this, "选择模型", items)
+    } }
+  }
+
+  private fun selectModel(sessionId: String, provider: String, model: String, label: String) {
+    val body = JSONObject().put("action", "models.select").put("sessionId", sessionId)
+      .put("provider", provider).put("model", model)
+    NativeCapabilities.call(shell.relayPort, body) { result -> post {
+      if (result.optBoolean("ok")) {
+        modelProvider = provider
+        applyModelLabel(label)
+        Toast.makeText(context, "已切换 " + label, Toast.LENGTH_SHORT).show()
+      } else {
+        val msg = result.optJSONObject("error")?.optString("message", "") ?: ""
+        Toast.makeText(context, if (msg.isEmpty()) "切换失败" else msg, Toast.LENGTH_LONG).show()
+      }
+    } }
+  }
+
+  private fun applyModelLabel(label: String) {
+    modelName = label
+    val short = if (label.length > 16) label.take(15) + "…" else label
+    modelLabel.text = short
+  }
+
+  /** 输入框以 / 开头就查命令列表：命令由宿主执行，选中后清空输入。 */
+  private fun attachSlashWatcher() {
+    input.addTextChangedListener(object : android.text.TextWatcher {
+      override fun beforeTextChanged(s: CharSequence?, start: Int, count: Int, after: Int) = Unit
+      override fun onTextChanged(s: CharSequence?, start: Int, before: Int, count: Int) = Unit
+      override fun afterTextChanged(s: android.text.Editable?) {
+        val text = s?.toString()?.trim() ?: return
+        if (text.isEmpty() || !text.startsWith("/") || text.contains(' ') || text.contains('\n')) {
+          lastCommandQuery = ""
+          return
+        }
+        if (text == lastCommandQuery) return
+        lastCommandQuery = text
+        openCommandSheet(text)
+      }
+    })
+  }
+
+  private fun openCommandSheet(query: String) {
+    val sessionId = shell.currentSessionId
+    if (sessionId.isEmpty()) return
+    val body = JSONObject().put("action", "commands.list").put("sessionId", sessionId)
+    NativeCapabilities.call(shell.relayPort, body) { result -> post {
+      if (!result.optBoolean("ok")) {
+        android.util.Log.i("DshPocket", "commands.list 失败")
+        return@post
+      }
+      val items = result.optJSONArray("items") ?: JSONArray()
+      val rows = ArrayList<NativeSheet.Item>()
+      for (i in 0 until items.length()) {
+        val c = items.optJSONObject(i) ?: continue
+        val name = c.optString("name", "")
+        if (name.isEmpty()) continue
+        val line = if (name.startsWith("/")) name else "/" + name
+        if (query.length > 1 && !line.lowercase(Locale.ROOT).startsWith(query.lowercase(Locale.ROOT))) continue
+        val hint = c.optJSONObject("input")?.optString("hint", "") ?: ""
+        val desc = c.optString("description", "")
+        rows.add(NativeSheet.Item(label = line, sub = if (hint.isNotEmpty()) hint else desc) {
+          input.setText("")
+          runCommand(line)
+        })
+      }
+      if (rows.isNotEmpty()) sheet.show(this, "命令", rows)
+    } }
+  }
+
+  /** 执行一条斜杠命令，结果回一行系统提示（宿主执行结果不保证有正文）。 */
+  private fun runCommand(line: String) {
+    val sessionId = shell.currentSessionId
+    if (sessionId.isEmpty()) return
+    val body = JSONObject().put("action", "commands.execute").put("sessionId", sessionId).put("line", line)
+    NativeCapabilities.call(shell.relayPort, body) { result -> post {
+      val note = if (result.optBoolean("ok")) "命令 " + line + " 已执行"
+      else "命令执行失败：" + (result.optJSONObject("error")?.optString("message", "") ?: "")
+      val tv = Theme.text(activity, 11.5f, palette.muted).apply { text = note }
+      msgRoot.addView(tv, LinearLayout.LayoutParams(
+        ViewGroup.LayoutParams.MATCH_PARENT, ViewGroup.LayoutParams.WRAP_CONTENT,
+      ).apply { topMargin = Theme.dp(activity, 4f) })
+      scrollDown()
+    } }
+  }
+
+  /** 轮询提问卡：宿主是否给卡由宿主决定，没卡时什么也不显示。 */
+  private fun startCardPoll() {
+    stopCardPoll()
+    val task = object : Runnable {
+      override fun run() {
+        pollCards()
+        postDelayed(this, 2500)
+      }
+    }
+    cardPoll = task
+    postDelayed(task, 800)
+  }
+
+  private fun stopCardPoll() {
+    cardPoll?.let { removeCallbacks(it) }
+    cardPoll = null
+    showCards(JSONArray())
+  }
+
+  private fun pollCards() {
+    val sessionId = shell.currentSessionId
+    if (sessionId.isEmpty() || shell.relayPort <= 0) return
+    val body = JSONObject().put("action", "question.cards").put("sessionId", sessionId)
+    NativeCapabilities.call(shell.relayPort, body) { result ->
+      if (!result.optBoolean("ok")) return@call
+      val cards = result.optJSONArray("cards") ?: JSONArray()
+      post { showCards(cards) }
+    }
+  }
+
+  /** 按 rpcId 对齐卡片：新卡加入，消失的移除，重复的保留原视图。 */
+  private fun showCards(cards: JSONArray) {
+    val alive = LinkedHashSet<String>()
+    for (i in 0 until cards.length()) {
+      val card = cards.optJSONObject(i) ?: continue
+      val rpcId = card.optString("rpcId", "")
+      if (rpcId.isEmpty()) continue
+      alive.add(rpcId)
+      if (shownCards.containsKey(rpcId)) continue
+      val view = NativeChatWidgets.questionCard(
+        activity, palette, card,
+        onAnswer = { qid, value -> answerCard(rpcId, qid, listOf(value)) },
+        onMulti = { qid, values -> answerCard(rpcId, qid, values) },
+      )
+      shownCards[rpcId] = view
+      cardHost.addView(view, LinearLayout.LayoutParams(
+        ViewGroup.LayoutParams.MATCH_PARENT, ViewGroup.LayoutParams.WRAP_CONTENT,
+      ).apply { topMargin = Theme.dp(activity, 4f) })
+    }
+    val stale = shownCards.keys.filter { !alive.contains(it) }
+    for (id in stale) {
+      shownCards.remove(id)?.let { cardHost.removeView(it) }
+    }
+    cardHost.visibility = if (shownCards.isEmpty()) View.GONE else View.VISIBLE
+  }
+
+  private fun answerCard(rpcId: String, questionId: String, values: List<String>) {
+    val sessionId = shell.currentSessionId
+    if (sessionId.isEmpty()) return
+    val answer = JSONObject().put("answers", JSONArray().put(JSONObject()
+      .put("id", questionId).put("selected", JSONArray(values))))
+    val body = JSONObject().put("action", "question.answer").put("sessionId", sessionId)
+      .put("rpcId", rpcId).put("answer", answer)
+    NativeCapabilities.call(shell.relayPort, body) { result -> post {
+      if (result.optBoolean("ok")) {
+        shownCards.remove(rpcId)?.let { cardHost.removeView(it) }
+        cardHost.visibility = if (shownCards.isEmpty()) View.GONE else View.VISIBLE
+      } else {
+        val msg = result.optJSONObject("error")?.optString("message", "") ?: ""
+        Toast.makeText(context, if (msg.isEmpty()) "回答失败" else msg, Toast.LENGTH_LONG).show()
+      }
+    } }
+  }
+
+  /** 能力回调在线程池线程上回来，统一切主线程再碰视图。 */
+  private fun post(block: () -> Unit) {
+    activity.runOnUiThread { block() }
   }
 
   private fun scrollDown() {

@@ -89,3 +89,37 @@ test('ctx.get 抛错但宿主直接挂了 apiProxy 属性时，仍能取到服�
   assert.equal(res.statusCode, 200);
   assert.deepEqual(calls, ['history'], 'get 抛错后应退回属性访问，仍能调到宿主服务');
 });
+test('原生停止：无 apiProxy 时回退 typertGateway，args 带一层 request', async () => {
+  // 宿主 0.2.x 删掉了 apiProxy（宿主 RPC 全走网关），只认 apiProxy 会恒 503 cancel-unavailable。
+  const invokes = [];
+  const gateway = {
+    invoke(request) {
+      invokes.push(request);
+      return Promise.resolve({ result: { ok: true, value: null } });
+    },
+  };
+  const ctx = { get: (name) => (name === 'typertGateway' ? gateway : null) };
+  const handler = createNativeCancel({ ctx });
+  const res = fakeRes();
+  await handler.handleRequest(fakeReq('POST', NATIVE_CANCEL_PATH, { sessionId: 's1' }), res);
+  assert.equal(res.statusCode, 200, '网关回退成功应回 200');
+  assert.equal(invokes.length, 1, '网关应被调用一次');
+  assert.equal(invokes[0].namespace, 'session');
+  assert.equal(invokes[0].method, 'cancel');
+  assert.deepEqual(invokes[0].args, { request: { sessionId: 's1' } }, '取消的 args 必须是 {request:{sessionId}}');
+});
+
+test('原生停止：网关回 result.ok === false 时回 502，不谎报成功', async () => {
+  const gateway = {
+    invoke() {
+      return Promise.resolve({ result: { ok: false, error: { code: 'not-running', message: '没有在跑的任务' } } });
+    },
+  };
+  const ctx = { get: (name) => (name === 'typertGateway' ? gateway : null) };
+  const handler = createNativeCancel({ ctx });
+  const res = fakeRes();
+  await handler.handleRequest(fakeReq('POST', NATIVE_CANCEL_PATH, { sessionId: 's1' }), res);
+  assert.equal(res.statusCode, 502);
+  assert.equal(JSON.parse(res.body).ok, false);
+  assert.match(String(JSON.parse(res.body).error), /not-running|没有在跑/);
+});

@@ -190,3 +190,54 @@ test('body 超过 1 MB 回 413 ok:false，且不调 prompt', async () => {
   assert.equal(JSON.parse(res.body).ok, false);
   assert.equal(calls.length, 0);
 });
+test('无 apiProxy 时回退 typertGateway：namespace/method/request 形状正确并回 200', async () => {
+  // 桌面宿主 0.2.x 删掉了 apiProxy 服务（宿主 RPC 全走网关），只认 apiProxy 会恒 503。
+  const invokes = [];
+  const gateway = {
+    invoke(request) {
+      invokes.push(request);
+      return Promise.resolve({ result: { ok: true, value: null } });
+    },
+  };
+  const ctx = { get: (key) => (key === 'typertGateway' ? gateway : null) };
+  const send = createNativeSend({ ctx });
+  const res = fakeRes();
+  await send.handleRequest(fakeReq('POST', { sessionId: 's-1', text: '你好' }), res);
+
+  assert.equal(res.statusCode, 200, '网关回退成功应回 200');
+  assert.deepEqual(JSON.parse(res.body), { ok: true });
+  assert.equal(invokes.length, 1, '网关应被调用一次');
+  const request = invokes[0];
+  assert.equal(request.namespace, 'session');
+  assert.equal(request.method, 'prompt');
+  assert.deepEqual(request.args.request.content, [{ type: 'text', text: '你好' }]);
+  assert.equal(request.args.request.sessionId, 's-1');
+  assert.equal(request.args.request.mode, 'queue');
+  assert.equal(request.args.request.requestId, `native-send-${request.args.request.requestId.split('native-send-')[1]}`, 'requestId 必须带 native-send- 前缀');
+  assert.ok(request.signal && typeof request.signal.aborted === 'boolean', '网关调用必须带 AbortSignal');
+});
+
+test('网关回 result.ok === false 时回 502，不回 ok:true', async () => {
+  const gateway = {
+    invoke() {
+      return Promise.resolve({ result: { ok: false, error: { code: 'busy', message: '会话忙' } } });
+    },
+  };
+  const ctx = { get: (key) => (key === 'typertGateway' ? gateway : null) };
+  const send = createNativeSend({ ctx });
+  const res = fakeRes();
+  await send.handleRequest(fakeReq('POST', { sessionId: 's-1', text: '你好' }), res);
+  assert.equal(res.statusCode, 502, '宿主明确拒绝回 502');
+  const body = JSON.parse(res.body);
+  assert.equal(body.ok, false);
+  assert.match(String(body.error), /busy|会话忙/);
+});
+
+test('既无 apiProxy 又无网关时回 503 prompt-unavailable', async () => {
+  const ctx = { get: () => null };
+  const send = createNativeSend({ ctx });
+  const res = fakeRes();
+  await send.handleRequest(fakeReq('POST', { sessionId: 's-1', text: '你好' }), res);
+  assert.equal(res.statusCode, 503, '两代调用口都没有才回 503');
+  assert.equal(JSON.parse(res.body).error, 'prompt-unavailable');
+});
