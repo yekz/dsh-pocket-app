@@ -150,19 +150,29 @@ test('handleStream：首帧 snapshot、之后 ping、stop 后不再接受订阅'
 });
 
 test('touch：防抖后对订阅会话推 patch', async () => {
-  let events = [deliverableRec(1, 1, [{ path: '/w/a.txt' }])];
-  const hub = makeHub({ loadEvents: async () => events });
-  const req = fakeReq('/__dsh-pocket/artifacts/stream?session=p1');
-  const res = fakeRes();
-  await hub.handleRequest(req, res);
-  const before = res.written;
-  events = [deliverableRec(2, 2, [{ path: '/w/b.txt' }])];
-  hub.touch();
-  hub.touch(); // 防抖：第二次应被吞掉
-  await new Promise((r) => setTimeout(r, 400));
-  assert.ok(res.written.length > before.length, 'touch 后应推 patch');
-  assert.ok(res.written.slice(before).includes('event: patch\ndata: '));
-  hub.stop();
+  // 用测试门闩把防抖缩到 30ms（生产恒 300ms）。等待按注入值等比缩放：
+  // 生产是 300ms 防抖 + 400ms 等待（1.33×），这里同比例取 30ms + 40ms。
+  const DEBOUNCE_MS = 30;
+  const prev = process.env.DSH_POCKET_TEST_ARTIFACTS_DEBOUNCE_MS;
+  process.env.DSH_POCKET_TEST_ARTIFACTS_DEBOUNCE_MS = String(DEBOUNCE_MS);
+  try {
+    let events = [deliverableRec(1, 1, [{ path: '/w/a.txt' }])];
+    const hub = makeHub({ loadEvents: async () => events });
+    const req = fakeReq('/__dsh-pocket/artifacts/stream?session=p1');
+    const res = fakeRes();
+    await hub.handleRequest(req, res);
+    const before = res.written;
+    events = [deliverableRec(2, 2, [{ path: '/w/b.txt' }])];
+    hub.touch();
+    hub.touch(); // 防抖：第二次应被吞掉
+    await new Promise((r) => setTimeout(r, Math.round(DEBOUNCE_MS * 1.33)));
+    assert.ok(res.written.length > before.length, 'touch 后应推 patch');
+    assert.ok(res.written.slice(before).includes('event: patch\ndata: '));
+    hub.stop();
+  } finally {
+    if (prev === undefined) delete process.env.DSH_POCKET_TEST_ARTIFACTS_DEBOUNCE_MS;
+    else process.env.DSH_POCKET_TEST_ARTIFACTS_DEBOUNCE_MS = prev;
+  }
 });
 
 test('下载 handler：方法非 GET / 缺路径 / 非法 URL 分别拒绝', async () => {

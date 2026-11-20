@@ -98,6 +98,16 @@ test('中转重启后隧道自动重连', { timeout: 30_000 }, async (t) => {
     try { relay.child.kill('SIGKILL'); } catch { /* 忽略 */ }
   });
 
+  // 用测试门闩把重连退避初值缩到 50ms（生产恒 1000ms）。
+  // 断言的是「中转重启后隧道会连回来」这一行为，强度不降；缩的只是退避等待。
+  const TEST_BACKOFF_MS = 50;
+  const prevBackoff = process.env.DSH_POCKET_TEST_RELAY_BACKOFF_MS;
+  process.env.DSH_POCKET_TEST_RELAY_BACKOFF_MS = String(TEST_BACKOFF_MS);
+  t.after(() => {
+    if (prevBackoff === undefined) delete process.env.DSH_POCKET_TEST_RELAY_BACKOFF_MS;
+    else process.env.DSH_POCKET_TEST_RELAY_BACKOFF_MS = prevBackoff;
+  });
+
   const { startRelayTunnel } = await import('../lib/relay-client.mjs');
   const previous = await freePort();
   const upstream = spawn(process.execPath, ['-e', `
