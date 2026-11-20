@@ -3,6 +3,9 @@ package com.yekz.dshpocket.native
 import android.content.Context
 import android.graphics.drawable.GradientDrawable
 import android.net.Uri
+import android.text.SpannableString
+import android.text.Spanned
+import android.text.style.ForegroundColorSpan
 import android.view.Gravity
 import android.view.View
 import android.widget.FrameLayout
@@ -339,9 +342,19 @@ class RightDrawerView(context: Context, private val shell: ShellActions) : Frame
       "changed" -> if (a.added != 0 || a.deleted != 0) "改动 +${a.added} −${a.deleted}" else "改动"
       else -> ""
     }
+    // 改动数双色：新增用绿、删除用红。颜色取调色板语义色，不写死字面量；
+    // 其它来源（交付 / 无增删）回退单色 meta，不套 Span。
+    val metaText: CharSequence = if (a.source == "changed" && (a.added != 0 || a.deleted != 0)) {
+      SpannableString(meta).apply {
+        val plus = meta.indexOf('+')
+        val minus = meta.indexOf('−')
+        if (plus >= 0) setSpan(ForegroundColorSpan(p.diffAdd), plus, if (minus > plus) minus else length, Spanned.SPAN_EXCLUSIVE_EXCLUSIVE)
+        if (minus >= 0) setSpan(ForegroundColorSpan(p.diffDel), minus, length, Spanned.SPAN_EXCLUSIVE_EXCLUSIVE)
+      }
+    } else meta
     if (meta.isNotEmpty()) {
       val m = Theme.text(context, 10f, p.faint, Theme.Face.MONO)
-      m.text = meta
+      m.text = metaText
       row.addView(m, LinearLayout.LayoutParams(LayoutParams.WRAP_CONTENT, LayoutParams.WRAP_CONTENT).apply {
         leftMargin = Theme.dp(context, 6f)
       })

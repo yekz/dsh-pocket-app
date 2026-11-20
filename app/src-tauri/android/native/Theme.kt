@@ -45,6 +45,9 @@ object Theme {
     val blue: Int,
     /** 进度条完成格的绿。原是 SegmentBar 常量，两套主题共用，收进调色板统一出处。 */
     val done: Int,
+    /** 产物改动数的正绿 / 正红：新增用绿、删除用红。用户要正色，不复用带灰度的 done / off。 */
+    val diffAdd: Int,
+    val diffDel: Int,
     /** 横屏抽屉盖住正文时压暗的遮罩。40% 黑：看得清被盖住的正文，又不挡读。 */
     val scrim: Int,
     /**
@@ -78,6 +81,8 @@ object Theme {
     blue = 0xFF3B6EA5.toInt(),
     clayText = 0xFFA8502B.toInt(),
     done = 0xFF29C258.toInt(),
+    diffAdd = 0xFF00C853.toInt(),
+    diffDel = 0xFFFF1744.toInt(),
     scrim = 0x66000000,
   )
 
@@ -102,6 +107,8 @@ object Theme {
     blue = 0xFF7FA9D8.toInt(),
     clayText = 0xFFE08A67.toInt(),
     done = 0xFF29C258.toInt(),
+    diffAdd = 0xFF00E676.toInt(),
+    diffDel = 0xFFFF5252.toInt(),
     scrim = 0x66000000,
   )
 

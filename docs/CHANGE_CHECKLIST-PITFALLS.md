@@ -520,3 +520,4 @@
 3. diff 坐标在 `parseChangesSummary` 用 `forEach((f, index))` 补 `sessionId/index`，随产物快照透传；`Artifact` 数据类加 `sessionId:String` / `index:Int`；预览页把 `sessionId/seq/index` 拼进 URL；插件新增 `CHANGES_DIFF_PATH` 代理端点转发宿主 `workspaceChanges.diff`，带 token 鉴权 + 路径白名单 + no-store + 不记 token 日志。
 4. 安全：渲染 HTML 必须过 DOMPurify（审计里客户端 0 处 innerHTML）；diff 端点在统一 authCheck 之后短路，坐标校验 `/^\d$/`，结果 path 过 isAllowed 白名单。
 5. 守卫：`test/guards/artifact-preview-native.test.js` 钉 Kotlin 落点 + 字段 + URL 坐标；`test/artifacts-diff.test.js` 钉端点鉴权 / 白名单 / no-store；`test/artifacts-preview-diff.test.js` 钉双模式切换与 hunks 渲染；`test/guards/remote-facade.test.js` / `artifacts-wiring.test.js` 钉 facade 与快照接线。
+6. 改动数红绿：RightDrawerView.kt:artifactRow() 把 changed 项的 +N / −N 拆成 SpannableString 两段，新增用调色板正绿 p.diffAdd、删除用正红 p.diffDel（Theme.Palette 的 light/dark 各定义，不写死字面量、不复用带灰度的 done/off）；delivered 与无增删保持单色。守卫 test/guards/artifact-count-colors.test.js。
