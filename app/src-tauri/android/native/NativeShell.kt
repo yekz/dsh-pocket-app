@@ -477,6 +477,10 @@ class NativeShell(
 
   override fun attachWebView(view: WebView) {
     webView = view
+    // 原生聊天页可能在 WebView 挂上之前就开了（冷启动先报目标、后建页面）。
+    // 那种时序下 chatView.show() 取不到 WebView，藏不了；页面建好以后这里补一刀，
+    // 否则网页整张贴在原生页上面，用户看到的是网页空态而不是聊天。
+    if (chatView?.open == true) view.visibility = View.INVISIBLE
     // 冷启动就是横屏时，竖轨的宽度得在拿到 WebView 后立刻让出来。
     applyRailSpace()
     // 只在自己切方向时让一次不够：转屏、窗口重排、Tauri 重新挂布局参数都会把边距

@@ -4,7 +4,7 @@
 import test from 'node:test';
 import assert from 'node:assert/strict';
 
-import { NATIVE_SEND_PATH, createNativeSend } from '../lib/native/send.mjs';
+import { MAX_BODY_BYTES, MAX_IMAGE_BASE64_CHARS, MAX_IMAGES, NATIVE_SEND_PATH, createNativeSend } from '../lib/native/send.mjs';
 
 /** 造一个记录 writeHead/end 的假 res，供 handleRequest 直接写响应。 */
 function fakeRes() {
@@ -180,12 +180,12 @@ test('中文字符跨 TCP 分片拼回原样，不出现乱码', async () => {
   assert.equal(calls[0][0].payload.content[0].text, '中文测试', '跨分片中文不能变乱码');
 });
 
-test('body 超过 1 MB 回 413 ok:false，且不调 prompt', async () => {
+test('body 超过上限回 413 ok:false，且不调 prompt', async () => {
   const calls = [];
   const { ctx } = okCtx(calls);
   const send = createNativeSend({ ctx });
   const res = fakeRes();
-  await send.handleRequest(fakeReq('POST', 'x'.repeat(1024 * 1024 + 1)), res);
+  await send.handleRequest(fakeReq('POST', 'x'.repeat(MAX_BODY_BYTES + 1)), res);
   assert.equal(res.statusCode, 413);
   assert.equal(JSON.parse(res.body).ok, false);
   assert.equal(calls.length, 0);
@@ -240,4 +240,83 @@ test('既无 apiProxy 又无网关时回 503 prompt-unavailable', async () => {
   await send.handleRequest(fakeReq('POST', { sessionId: 's-1', text: '你好' }), res);
   assert.equal(res.statusCode, 503, '两代调用口都没有才回 503');
   assert.equal(JSON.parse(res.body).error, 'prompt-unavailable');
+});
+// 附件（图片）content part：宿主 session.prompt 只认内联 base64 的 image part
+// （lib/agui.mjs:278-282 的教训），所以原生端必须把 base64 原样塞进去，不能只给引用。
+test('parts 里的图片转成宿主 image part，排在文本之前', async () => {
+  const calls = [];
+  const { ctx } = okCtx(calls);
+  const send = createNativeSend({ ctx });
+  const res = fakeRes();
+  await send.handleRequest(fakeReq('POST', {
+    sessionId: 's-1',
+    text: '看这张图',
+    parts: [{ type: 'image', mediaType: 'image/png', data: 'QUJD', name: 'a.png' }],
+  }), res);
+
+  assert.equal(res.statusCode, 200, '带图片应回 200');
+  assert.deepEqual(calls[0][0].payload.content, [
+    { type: 'image', mediaType: 'image/png', data: 'QUJD', name: 'a.png' },
+    { type: 'text', text: '看这张图' },
+  ]);
+});
+
+test('data URL 形式的图片剥掉前缀再交给宿主', async () => {
+  const calls = [];
+  const { ctx } = okCtx(calls);
+  const send = createNativeSend({ ctx });
+  const res = fakeRes();
+  await send.handleRequest(fakeReq('POST', {
+    sessionId: 's-1',
+    text: '',
+    parts: [{ type: 'image', data: 'data:image/jpeg;base64,QUJD' }],
+  }), res);
+
+  assert.equal(res.statusCode, 200, '只有附件没有文字也应能发');
+  const content = calls[0][0].payload.content;
+  assert.equal(content.length, 1, '没有文字时不塞空 text part');
+  assert.equal(content[0].type, 'image');
+  assert.equal(content[0].data, 'QUJD', 'base64 前缀必须剥掉');
+  assert.equal(content[0].mediaType, 'image/jpeg', '前缀里的 mediaType 应被采用');
+});
+
+test('非法 part 被丢弃，全非法且无文字回 400', async () => {
+  const calls = [];
+  const { ctx } = okCtx(calls);
+  const send = createNativeSend({ ctx });
+
+  const ok = fakeRes();
+  await send.handleRequest(fakeReq('POST', {
+    sessionId: 's-1',
+    text: '文字在',
+    parts: [{ type: 'image' }, { type: 'text', text: '不该出现' }, null],
+  }), ok);
+  assert.equal(ok.statusCode, 200);
+  assert.deepEqual(calls[0][0].payload.content, [{ type: 'text', text: '文字在' }], '缺 data 的 part 与非 image 类型都不该进 content');
+
+  const bad = fakeRes();
+  await send.handleRequest(fakeReq('POST', {
+    sessionId: 's-1',
+    text: '   ',
+    parts: [{ type: 'image', data: '' }],
+  }), bad);
+  assert.equal(bad.statusCode, 400, '没有文字也没有合法图片应回 400');
+  assert.equal(calls.length, 1, '校验失败不应再调 prompt');
+});
+
+test('单张图片超过上限回 413 并说明原因', async () => {
+  const calls = [];
+  const { ctx } = okCtx(calls);
+  const send = createNativeSend({ ctx });
+  const res = fakeRes();
+  await send.handleRequest(fakeReq('POST', {
+    sessionId: 's-1',
+    text: '大图',
+    parts: [{ type: 'image', data: 'A'.repeat(MAX_IMAGE_BASE64_CHARS + 1) }],
+  }), res);
+
+  assert.equal(res.statusCode, 413);
+  assert.equal(JSON.parse(res.body).ok, false);
+  assert.match(String(JSON.parse(res.body).error), /图片|image/i);
+  assert.equal(calls.length, 0);
 });

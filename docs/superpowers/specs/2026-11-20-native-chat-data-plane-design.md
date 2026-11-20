@@ -76,7 +76,9 @@ Kotlin App 经 HTTP/SSE 直连插件的本地 SSE 端点，用本仓现有 PIN �
 | P3 聊天主屏 | `stats.mjs` 四项指标 + Kotlin 五类活动行 + 思考流式 + 工具卡 + 回答收尾 | 判据 3 中思考/工具/回答流式 + 统计真数 |
 | P4 五屏 | 提问卡、模型弹层、附件选择接 `session/event` 与现有 RPC | 五屏全通 |
 
-P4 现状（2026-11-21 真机）：提问卡走 `question.cards` 轮询 + `question.answer`，模型弹层走 `session.modelCatalog` 读目录、`sessionController.resolveAgent → agent.model.select` 落选择，斜杠命令走 `commands.list` / `commands.execute` 全部接好；附件仍是占位（`lib/native/send.mjs` 只收纯文本，content parts 未接）。宿主 0.2.0 删掉了 `apiProxy` 服务，原生端点必须走 `typertGateway`，形状见 [PITFALLS §5.18](../../CHANGE_CHECKLIST-PITFALLS.md)。
+P3 现状（2026-11-21 真机）：冷启动进原生页会自愈——中继端口未就绪时按 700 ms 轮询重连（`NativeChatView.connectRetry`），WebView 在挂载与首帧后各藏一次（`NativeShell.attachWebView` + `show()` 里的 `post`）；流式实测：同一会话连上 `native/stream` 后，12 秒收到 200 帧（其中 97 条 `reasoning-delta`、78 条 `tool-call-delta`），三次连拍整片消息区都在变，即思考与工具入参逐字上屏。
+
+P4 现状（2026-11-21 真机）：提问卡走 `question.cards` 轮询 + `question.answer`，模型弹层走 `session.modelCatalog` 读目录、`sessionController.resolveAgent → agent.model.select` 落选择，斜杠命令走 `commands.list` / `commands.execute` 全部接好。附件（2026-11-21 补）：`+ → 从相册选图片 / 从文件选图片` 走系统选择器，图片在后台线程压到最长边 1600 px 后转 base64 chip 展示（可点 ×），`lib/native/send.mjs` 把 `parts` 归一成宿主认的 `{type:'image', mediaType, data, name}`（单图 ≤ 4 MB base64、一条 ≤ 4 张），宿主只收内联 base64 不收引用。这条链路代码与单测已齐，真机发图未验：宿主进程加载的还是改前的 `lib` 模块，见 [PITFALLS §1.4](../../CHANGE_CHECKLIST-PITFALLS.md)。宿主 0.2.0 删掉了 `apiProxy` 服务，原生端点必须走 `typertGateway`，形状见 [PITFALLS §5.18](../../CHANGE_CHECKLIST-PITFALLS.md)。
 
 ## 4. 数据源与四项指标
 

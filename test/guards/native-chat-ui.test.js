@@ -62,6 +62,20 @@ test('输入区按设计稿：34dp 圆形发送键与模型 chip', () => {
   assert.match(chatView, /composerMeta/, '统计行单独一条，不塞进连接状态');
 });
 
+test('附件走 image content part，上限与 lib 对齐', () => {
+  // 宿主 session.prompt 只收内联 base64 图片（lib/agui.mjs）；超上限会被 lib 回 413，
+  // 所以 Kotlin 侧常量必须与 lib/native/send.mjs 的 MAX_IMAGES / MAX_IMAGE_BASE64_CHARS 同值。
+  const send = read('lib/native/send.mjs');
+  const libMaxImages = Number((send.match(/MAX_IMAGES = (\d+)/) ?? [])[1]);
+  assert.equal(libMaxImages, 4, 'lib 一条消息最多 4 张图');
+  assert.match(chatView, /MAX_ATTACHMENTS = 4/, 'Kotlin 侧同值');
+  assert.match(chatView, /MAX_IMAGE_BASE64_CHARS = 4 \* 1024 \* 1024/, 'Kotlin 侧同值');
+  assert.match(send, /MAX_IMAGE_BASE64_CHARS = 4 \* 1024 \* 1024/, 'lib 单图上限 4 MB');
+  assert.match(chatView, /\.put\("type", "image"\)[\s\S]{0,200}?\.put\("data", a\.base64\)/, '发送要带 image part 的裸 base64');
+  assert.match(chatView, /streamClient\.sendMessage\(shell\.currentSessionId, text, parts\)/, 'parts 必须传给传输层');
+  assert.match(chatView, /private fun addUser\(text: String, attachNames: List<String> = emptyList\(\)\)/, '用户气泡要能标出附件名');
+});
+
 test('中继空闲看门狗认写活动：SSE 长响应不被判空闲', () => {
   // 真机每 65 秒断一次：45 秒无新请求头就断，而 SSE 只有服务端往下写。
   assert.match(relay, /CountingOut\(cout\) \{ n -> responseBytes \+= n; link\.lastReadAt = nowMs\(\) \}/,

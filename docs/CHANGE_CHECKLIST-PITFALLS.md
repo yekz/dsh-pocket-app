@@ -34,6 +34,8 @@
 - **判据**：`/tmp/dsh-web-dev.log` 的启动时间早于你的修改时间。
 - **姿势**：每次改 `lib/**` 后重启 `dsh web`；用本地软链联调时确认软链没被 `dsh plugin add` 换回正式包。
 
+- **复发（2026-11-21，桌面宿主没有 `dsh web` 可重启）**：本机插件宿主是 DeepSeek Harness Desktop 拉起的子进程（`dsh-desktop-host/lib/index.js` + profile `desktop`，监听 `*:3081`），改完 `lib/**` 后只能整机重启桌面 app，而重启会中断正在进行的 GUI 会话。**判据**：不要看文件时间，直接 curl 端点的**报错文案**——仓库里已是新文案而响应还是旧文案，就是旧模块。例：`curl -X POST http://127.0.0.1:3081/__dsh-pocket/native/send?token=$(cat ~/.dsh/dsh-pocket/token-lan) -d '{"sessionId":"probe"}' -H 'content-type: application/json'`，回 `sessionId 与 text 必须是非空字符串` 说明加载的是 5de8c3b 那版，回 `sessionId 必须非空，text 与图片至少要有一个` 才是当前版。**姿势**：改完 `lib/**` 要在回复里显式写明「需重启桌面 app 才生效」，并把这句写进验收判据；不要指望只重启插件子进程，宿主进程退出即本会话结束。
+
 ### §1.5 `dsh plugin add` 报 `ERR_PNPM_ADDING_TO_ROOT`
 
 - **现象**：装插件时 pnpm 拒绝，说不能往根目录加依赖。
@@ -311,3 +313,12 @@
 - **姿势**：① 壳侧不要依赖钩子的返回值——切成功**只认屏幕上的 `[data-conversation-session]`**，钩子只负责触发并吞掉自己的异常；② 6 秒仍没切过去就写 `localStorage['dsh.sessions.current']` + 摘掉 `dsh-pocket-pending` + `location.reload()` 兜底（走宿主自己的「恢复上次会话」路径，不碰内部服务），用 `sessionStorage['__pocketSessionReloadedFor']` 防重复重载；③ 客户端钩子里用 `ctx.inject(['uiWorkspace'], scoped => …)` 可选注入，拿不到就退回 DOM 点 `[data-session-id]`，**不要**把 `uiWorkspace` 加进 `inject` 数组——宿主没有该服务时整块插件会装不上；④ 宿主 rev 缓存不可控时，壳的注入脚本才是唯一可控面。
 
 - **复发（2026-11-21，Node 端同一机制）**：现象是 `dsh: fatal load failure: Error: cannot get property "apiProxy" without inject`，堆栈 `lib/native/history.mjs:142` → `readEvents` → `proxy.mjs:1516` 的请求处理器（`crash-2026-11-20T17-35-05-585Z-host.log`）。这次不是客户端插件而是**插件核心**裸调 `ctx.get('apiProxy')`，而本插件 `inject` 只声明 `connection` / `webServer`；`ctx.get` 抛错时 `?? ctx.apiProxy` 兜底根本来不及执行，异常冒泡到代理请求处理器，宿主把请求期异常判成 fatal 杀掉 dsh web。**判据**：新用例 `test/native-inject.test.js` 构造 `get()` 抛 inject 错的 ctx，直接打三个原生端点，断言 history 回 200 空轮次、send/cancel 回 503 且不冒泡。**姿势**：① `ctx.get(name)` 必须用 try/catch 包住再退回 `ctx[name]`（统一走 `lib/native/service.mjs` 的 `serviceOf`），别指望 `??` 能接住抛错；② 同批 `send.mjs` / `cancel.mjs` 是同款写法，发现一处要全扫一遍；③ 不要把 `apiProxy` 加进插件 `inject` 数组——宿主没这个注入点时整块插件装不上（同本条姿势③）。
+
+### 5.19 冷启动原生聊天页停在网页空态（中继端口未就绪 + WebView 没藏住）
+
+- **现象**：原生模式下冷启动，屏幕显示的是网页那条本地空态页（或网页内容压在聊天页上面）；原生聊天页里一条历史都没有，发消息、流式全都看不到。切一次会话偶尔能出来，冷启动必现。
+- **根因**：两条独立的时序缺口。① `NativeChatView.show()` 调 `connect()` 时 `shell.relayPort` 还是 0（NavTarget 要等 Rust 那边落地），旧实现只写了句「本机中继未就绪」就返回，之后没人再叫，历史与 SSE 一次都没发；② `show()` 里 `shell.currentWebView()` 在 WebView 挂载前是 null，藏不掉，等 WebView 建好时也没有第二刀，网页就整张贴在原生页上。
+- **判据**：`adb shell dumpsys activity top` 里 content 下的 `RustWebView` 可见标志是 `V`（正常应为 `I`）；设备 `pocket-log.txt` 里没有 `native/history` 与 `native/stream` 的 `[nav] →` 行；`uistate.json` 的 `chatOpen` 却已经是 `true`。
+- **姿势**：① 端口未就绪走 `Handler` 轮询重连（`NativeChatView.connectRetry`，700 ms 一次，`close()` 里 `removeCallbacks`），别只报错返回；② WebView 的隐藏要两处：`attachWebView` 里补一刀（`chatView?.open == true` 时设 `INVISIBLE`），`show()` 里再 `post { … }` 一次；③ 验流式前先 `input keyevent 4` 关掉底部弹层——弹层开着时整片消息区被盖住，连拍截图看不出变化会误判成「没流式」。
+
+- **复发（2026-11-21，同一天两轮冷启动）**：第一轮装完机冷启动仍停在空态，日志里 `chatOpen:true` 但零 `native/history` 请求；补了端口轮询后端口有了、请求也发了，画面还是网页——补了 `attachWebView` 那一刀才真正露出原生页。判据与姿势同上。

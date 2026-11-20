@@ -1,12 +1,16 @@
 package com.yekz.dshpocket.native
 
 import android.app.Activity
+import android.graphics.Bitmap
+import android.graphics.BitmapFactory
 import android.graphics.Typeface
+import android.net.Uri
 import android.text.InputType
 import android.text.SpannableString
 import android.text.Spanned
 import android.text.TextUtils
 import android.text.style.ForegroundColorSpan
+import android.util.Base64
 import android.view.Gravity
 import android.view.View
 import android.view.ViewGroup
@@ -18,6 +22,7 @@ import android.widget.TextView
 import android.widget.Toast
 import org.json.JSONArray
 import org.json.JSONObject
+import java.io.ByteArrayOutputStream
 import java.util.Locale
 
 /**
@@ -43,6 +48,10 @@ class NativeChatView(private val activity: Activity, private val shell: ShellAct
     private const val SMALL_BTN_DP = 32f
     /** 活动行图标边长。 */
     private const val ROW_ICON_DP = 15f
+    /** 一条消息最多几张图：与 lib/native/send.mjs 的 MAX_IMAGES 对齐。 */
+    private const val MAX_ATTACHMENTS = 4
+    /** 单图 base64 上限：与 lib/native/send.mjs 的 MAX_IMAGE_BASE64_CHARS 对齐。 */
+    private const val MAX_IMAGE_BASE64_CHARS = 4 * 1024 * 1024
   }
 
   private val palette = Theme.palette(activity)
@@ -60,6 +69,24 @@ class NativeChatView(private val activity: Activity, private val shell: ShellAct
   private val composerMeta: TextView
   /** 提问卡与能力弹层：模型列表、斜杠命令共用一套底部弹层。 */
   private val sheet = NativeSheet(activity, palette)
+  /** 待发图片：发送前先攒在这里，发送时拼成 content part。 */
+  private val attachments = ArrayList<Attachment>()
+  private lateinit var attachStrip: LinearLayout
+  /**
+   * 附件选择走 ActivityResultRegistry 的原始注册口，而不是 registerForActivityResult。
+   * 壳在日夜切换与绑定兜底时会重建整个 NativeChatView（onResume 之后），
+   * 那个 API 要求「STARTED 之前注册」，重建时就抛 IllegalStateException 直接崩。
+   */
+  private val pickerRegistry = (activity as? androidx.activity.ComponentActivity)?.activityResultRegistry
+  private val photoPickKey = "native-chat-photo-" + System.identityHashCode(this)
+  private val filePickKey = "native-chat-file-" + System.identityHashCode(this)
+  private val pickPhoto = pickerRegistry?.register(
+    photoPickKey, androidx.activity.result.contract.ActivityResultContracts.GetContent(),
+  ) { uri: Uri? -> onPicked(uri) }
+  private val pickFile = pickerRegistry?.register(
+    filePickKey, androidx.activity.result.contract.ActivityResultContracts.OpenDocument(),
+  ) { uri: Uri? -> onPicked(uri) }
+  private val attachMaxPixel = 1600
   private val cardHost: LinearLayout
   /** 已挂出的提问卡：rpcId → 视图，回答或卡片消失后移除。 */
   private val shownCards = LinkedHashMap<String, View>()
@@ -68,6 +95,9 @@ class NativeChatView(private val activity: Activity, private val shell: ShellAct
   /** 当前模型（能力端点的 current）：provider + model，用于 chip 文案与高亮。 */
   private var modelProvider = ""
   private var modelName = ""
+
+  /** 一张待发图片：文件名 + MIME + 裸 base64。宿主 session.prompt 只认内联 base64。 */
+  private data class Attachment(val name: String, val mimeType: String, val base64: String)
 
   /** 一条活动行：图标 + 两字标签 + 预览 + 右侧时长，明细在下方可展开区。 */
   private inner class Row(
@@ -213,9 +243,7 @@ class NativeChatView(private val activity: Activity, private val shell: ShellAct
       orientation = LinearLayout.HORIZONTAL
       gravity = Gravity.CENTER_VERTICAL
     }
-    bar.addView(roundButton(Glyphs.Plus(activity, palette.ink2, 17f), "添加附件") {
-      Toast.makeText(context, "附件待接入", Toast.LENGTH_SHORT).show()
-    })
+    bar.addView(roundButton(Glyphs.Plus(activity, palette.ink2, 17f), "添加附件") { openAttachSheet() })
     bar.addView(roundButton(Glyphs.Shield(activity, palette.ink2, 16f), "权限") {
       Toast.makeText(context, "权限设置待接入", Toast.LENGTH_SHORT).show()
     }, LinearLayout.LayoutParams(
@@ -260,6 +288,18 @@ class NativeChatView(private val activity: Activity, private val shell: ShellAct
       Theme.dp(activity, SEND_BTN_DP), Theme.dp(activity, SEND_BTN_DP),
     ).apply { marginStart = Theme.dp(activity, 6f) })
 
+    // 附件条：已选图片以小 chip 横排显示，点 chip 移除；没有附件时整条 GONE，不占高度。
+    attachStrip = LinearLayout(activity).apply {
+      orientation = LinearLayout.HORIZONTAL
+      visibility = View.GONE
+    }
+    val attachScroller = android.widget.HorizontalScrollView(activity).apply {
+      isHorizontalScrollBarEnabled = false
+      addView(attachStrip)
+    }
+    box.addView(attachScroller, LinearLayout.LayoutParams(
+      ViewGroup.LayoutParams.MATCH_PARENT, ViewGroup.LayoutParams.WRAP_CONTENT,
+    ).apply { bottomMargin = Theme.dp(activity, 6f) })
     box.addView(input, LinearLayout.LayoutParams(
       ViewGroup.LayoutParams.MATCH_PARENT, ViewGroup.LayoutParams.WRAP_CONTENT,
     ))
@@ -309,12 +349,28 @@ class NativeChatView(private val activity: Activity, private val shell: ShellAct
       )
     }
 
+  /**
+   * 中继端口未就绪时的自愈轮询。
+   *
+   * 冷启动时壳先叫人打开聊天页，而中继端口要等 NavTarget 落地才有值。
+   * 早先这里只是记一句「本机中继未就绪」就返回，之后没人再叫，页面就一直空着。
+   */
+  private val connectRetry = object : Runnable {
+    override fun run() {
+      if (!open) return
+      if (shell.relayPort > 0) connect() else postDelayed(this, 700L)
+    }
+  }
+
   /** 壳在拿到中继端口后调：先起流，再补历史与提问卡轮询。 */
   fun connect() {
     if (shell.relayPort <= 0) {
-      state("本机中继未就绪")
+      state("等待本机中继…")
+      removeCallbacks(connectRetry)
+      postDelayed(connectRetry, 700L)
       return
     }
+    removeCallbacks(connectRetry)
     // 先起流再拉历史：fetchHistory 用的是 start() 里才写进去的端口，
     // 顺序反了第一次请求拿到的端口是 0，回调 null 之后没人再补。
     streamClient.start(shell.relayPort)
@@ -324,6 +380,7 @@ class NativeChatView(private val activity: Activity, private val shell: ShellAct
 
   fun close() {
     open = false
+    removeCallbacks(connectRetry)
     visibility = View.GONE
     shell.currentWebView()?.visibility = View.VISIBLE
     streamClient.stop()
@@ -349,6 +406,8 @@ class NativeChatView(private val activity: Activity, private val shell: ShellAct
     // 底栏与手势区之间那条缝里会露出底下 WebView 的页面（实测是网页版输入区），
     // 原生聊天页开着的时候把 WebView 藏掉，关页再放回来。
     shell.currentWebView()?.visibility = View.INVISIBLE
+    // 首次进页时 WebView 可能还没挂上，下一帧再藏一次，否则它的页面会盖在原生页上面。
+    post { shell.currentWebView()?.visibility = View.INVISIBLE }
     connect()
   }
 
@@ -801,19 +860,28 @@ class NativeChatView(private val activity: Activity, private val shell: ShellAct
     scrollDown()
   }
 
-  private fun addUser(text: String) {
-    if (text.isBlank()) return
-    val bubble = Theme.text(activity, 14.5f, palette.ink).apply {
-      this.text = text
-      background = Theme.rounded(palette.current, Theme.dp(activity, 16f).toFloat())
-      setPadding(Theme.dp(activity, 12f), Theme.dp(activity, 6f), Theme.dp(activity, 12f), Theme.dp(activity, 6f))
-      maxWidth = (context.resources.displayMetrics.widthPixels * 0.74f).toInt()
-    }
+  private fun addUser(text: String, attachNames: List<String> = emptyList()) {
+    if (text.isBlank() && attachNames.isEmpty()) return
     val wrap = LinearLayout(activity).apply {
-      orientation = LinearLayout.HORIZONTAL
+      orientation = LinearLayout.VERTICAL
       gravity = Gravity.END
     }
-    wrap.addView(bubble)
+    if (text.isNotBlank()) {
+      val bubble = Theme.text(activity, 14.5f, palette.ink).apply {
+        this.text = text
+        background = Theme.rounded(palette.current, Theme.dp(activity, 16f).toFloat())
+        setPadding(Theme.dp(activity, 12f), Theme.dp(activity, 6f), Theme.dp(activity, 12f), Theme.dp(activity, 6f))
+        maxWidth = (context.resources.displayMetrics.widthPixels * 0.74f).toInt()
+      }
+      wrap.addView(bubble)
+    }
+    // 图片附件单独一行小字：气泡里塞文件名会让正文读起来像乱码。
+    if (attachNames.isNotEmpty()) {
+      wrap.addView(Theme.text(activity, 10.5f, palette.muted).apply {
+        this.text = "图片：" + attachNames.joinToString("、")
+        setPadding(Theme.dp(activity, 4f), Theme.dp(activity, 3f), Theme.dp(activity, 2f), 0)
+      })
+    }
     // 当前一轮永远在最后：用户消息插到它前面，新轮再追加到末尾。
     val index = if (liveTurn != null) msgRoot.childCount - 1 else msgRoot.childCount
     msgRoot.addView(wrap, index, LinearLayout.LayoutParams(
@@ -824,17 +892,180 @@ class NativeChatView(private val activity: Activity, private val shell: ShellAct
 
   private fun send() {
     val text = input.text.toString().trim()
-    if (text.isEmpty()) return
-    addUser(text)
+    if (text.isEmpty() && attachments.isEmpty()) return
+    // 附件先快照成 parts 再清空界面：发送是异步的，清空后不能再读 attachments。
+    val parts = JSONArray()
+    val names = ArrayList<String>()
+    for (a in attachments) {
+      parts.put(JSONObject()
+        .put("type", "image")
+        .put("mediaType", a.mimeType)
+        .put("data", a.base64)
+        .put("name", a.name))
+      names.add(a.name)
+    }
+    addUser(text, names)
     input.setText("")
+    clearAttachments()
     newTurn()
     setBusy(true)
     live(liveTurn!!, "深度求索中")
-    streamClient.sendMessage(shell.currentSessionId, text) { ok, error ->
+    streamClient.sendMessage(shell.currentSessionId, text, parts) { ok, error ->
       if (!ok) {
         setBusy(false)
         Toast.makeText(context, "发送失败：" + error, Toast.LENGTH_SHORT).show()
       }
+    }
+  }
+
+  // ---- 附件：相册 / 文件选择与图片压缩 ----
+
+  /** 加号菜单：两条来源分开列，都是图片。 */
+  private fun openAttachSheet() {
+    val rows = ArrayList<NativeSheet.Item>()
+    rows.add(NativeSheet.Item("从相册选图片", "png / jpg，发送前压到 1600px 以内") {
+      val launcher = pickPhoto
+      if (launcher == null) toastNoPicker() else launcher.launch("image/*")
+    })
+    rows.add(NativeSheet.Item("从文件选图片", "支持 png / jpg / webp") {
+      val launcher = pickFile
+      if (launcher == null) toastNoPicker() else launcher.launch(arrayOf("image/*"))
+    })
+    if (attachments.isNotEmpty()) {
+      rows.add(NativeSheet.Item("清空已选图片", attachments.size.toString() + " 张") { clearAttachments() })
+    }
+    sheet.show(this, "添加附件", rows)
+  }
+
+  private fun toastNoPicker() {
+    Toast.makeText(context, "当前系统不支持选择图片", Toast.LENGTH_SHORT).show()
+  }
+
+  /** 选完回调：读取与压缩都在后台线程，主线程只更新附件条。 */
+  private fun onPicked(uri: Uri?) {
+    if (uri == null) return
+    if (attachments.size >= MAX_ATTACHMENTS) {
+      Toast.makeText(context, "一条消息最多 " + MAX_ATTACHMENTS + " 张图片", Toast.LENGTH_SHORT).show()
+      return
+    }
+    Thread({
+      val attachment = runCatching { readImage(uri) }.getOrNull()
+      post {
+        if (attachment == null) {
+          Toast.makeText(context, "图片读取失败", Toast.LENGTH_SHORT).show()
+        } else {
+          attachments.add(attachment)
+          renderAttachStrip()
+        }
+      }
+    }, "native-attach").apply { isDaemon = true; start() }
+  }
+
+  /**
+   * 读一张图片并压成 base64。
+   *
+   * 宿主 session.prompt 只收内联 base64（lib/agui.mjs:278-282），一张 8 MB 原图 base64 后
+   * 超过 lib/native/send.mjs 的 4 MB 上限会被回 413，所以这里先按最长边采样，
+   * 再按体积回退更小尺寸与更低画质，直到落进上限。
+   */
+  private fun readImage(uri: Uri): Attachment? {
+    val resolver = activity.contentResolver
+    val mime = (resolver.getType(uri) ?: "").ifEmpty { "image/png" }
+    if (!mime.startsWith("image/")) return null
+    val bytes = resolver.openInputStream(uri)?.use { it.readBytes() } ?: return null
+    val name = displayName(uri).ifEmpty { "图片" }.take(60)
+    val bounds = BitmapFactory.Options().apply { inJustDecodeBounds = true }
+    BitmapFactory.decodeByteArray(bytes, 0, bytes.size, bounds)
+    var longest = maxOf(bounds.outWidth, bounds.outHeight)
+    if (longest <= 0) return null
+    var sample = 1
+    while (longest / (sample * 2) >= attachMaxPixel) sample *= 2
+    var bitmap = BitmapFactory.decodeByteArray(bytes, 0, bytes.size, BitmapFactory.Options().apply { inSampleSize = sample })
+      ?: return null
+    var maxPx = attachMaxPixel
+    while (true) {
+      val scaled = scaleDown(bitmap, maxPx)
+      val png = mime == "image/png"
+      val payload = encode(scaled, if (png) Bitmap.CompressFormat.PNG else Bitmap.CompressFormat.JPEG, if (png) 100 else 88)
+      val base64 = Base64.encodeToString(payload, Base64.NO_WRAP)
+      if (base64.length <= MAX_IMAGE_BASE64_CHARS || maxPx <= 480) {
+        if (scaled !== bitmap) scaled.recycle()
+        return if (base64.length <= MAX_IMAGE_BASE64_CHARS) {
+          Attachment(name, if (png) "image/png" else "image/jpeg", base64)
+        } else {
+          null
+        }
+      }
+      if (scaled !== bitmap) scaled.recycle()
+      maxPx /= 2
+    }
+  }
+
+  private fun scaleDown(source: Bitmap, maxPx: Int): Bitmap {
+    val longest = maxOf(source.width, source.height)
+    if (longest <= maxPx) return source
+    val ratio = maxPx.toFloat() / longest
+    return Bitmap.createScaledBitmap(
+      source,
+      (source.width * ratio).toInt().coerceAtLeast(1),
+      (source.height * ratio).toInt().coerceAtLeast(1),
+      true,
+    )
+  }
+
+  private fun encode(bitmap: Bitmap, format: Bitmap.CompressFormat, quality: Int): ByteArray {
+    val out = ByteArrayOutputStream()
+    bitmap.compress(format, quality, out)
+    return out.toByteArray()
+  }
+
+  /** 系统给的展示名，取不到就退回路径末段。 */
+  private fun displayName(uri: Uri): String {
+    val projection = arrayOf(android.provider.OpenableColumns.DISPLAY_NAME)
+    runCatching {
+      activity.contentResolver.query(uri, projection, null, null, null)?.use { cursor ->
+        if (cursor.moveToFirst()) {
+          val index = cursor.getColumnIndex(projection[0])
+          if (index >= 0) {
+            val value = cursor.getString(index)
+            if (!value.isNullOrEmpty()) return value
+          }
+        }
+      }
+    }
+    return uri.lastPathSegment ?: ""
+  }
+
+  private fun clearAttachments() {
+    attachments.clear()
+    renderAttachStrip()
+  }
+
+  /** 附件条：每张图一个小 chip，带文件名与 ×，点一下移除。 */
+  private fun renderAttachStrip() {
+    attachStrip.removeAllViews()
+    attachStrip.visibility = if (attachments.isEmpty()) View.GONE else View.VISIBLE
+    for (index in attachments.indices) {
+      val attachment = attachments[index]
+      val chip = LinearLayout(activity).apply {
+        orientation = LinearLayout.HORIZONTAL
+        gravity = Gravity.CENTER_VERTICAL
+        minimumHeight = Theme.dp(activity, 30f)
+        background = Theme.rounded(palette.current, Theme.dp(activity, 15f).toFloat())
+        setPadding(Theme.dp(activity, 10f), 0, Theme.dp(activity, 8f), 0)
+        contentDescription = "移除附件 " + attachment.name
+        addView(Theme.text(activity, 11.5f, palette.ink2).apply {
+          text = if (attachment.name.length > 14) attachment.name.take(13) + "…" else attachment.name
+        })
+        addView(Theme.text(activity, 11.5f, palette.muted).apply { text = "  ×" })
+        setOnClickListener {
+          attachments.removeAt(index)
+          renderAttachStrip()
+        }
+      }
+      attachStrip.addView(chip, LinearLayout.LayoutParams(
+        ViewGroup.LayoutParams.WRAP_CONTENT, ViewGroup.LayoutParams.WRAP_CONTENT,
+      ).apply { marginEnd = Theme.dp(activity, 6f) })
     }
   }
 

@@ -72,7 +72,7 @@ class NativeStreamClient(
    * body 是 {"sessionId":..., "text":...}；鉴权由 LineRelay 补 token，这里不拼 PIN。
    * 非 2xx 视为失败，响应体前 200 字作为错误详情带回。
    */
-  fun sendMessage(sessionId: String, text: String, callback: (ok: Boolean, error: String) -> Unit) {
+  fun sendMessage(sessionId: String, text: String, parts: JSONArray? = null, callback: (ok: Boolean, error: String) -> Unit) {
     val targetPort = port
     Thread({
       var conn: HttpURLConnection? = null
@@ -88,6 +88,8 @@ class NativeStreamClient(
         val body = JSONObject().apply {
           put("sessionId", sessionId)
           put("text", text)
+          // 图片附件：lib/native/send.mjs 会把它翻成宿主认的 image content part。
+          if (parts != null && parts.length() > 0) put("parts", parts)
         }.toString()
         val out: OutputStream = conn.outputStream
         try {
