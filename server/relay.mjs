@@ -911,7 +911,15 @@ busy.on('upgrade', (req, socket, head) => {
   const s = new Stream(tunnel, id, 'ws');
   s.socket = socket;
   s.destroy = () => {
-    try { socket.destroy(); } catch { /* 忽略 */ }
+    // 隧道断了给浏览器一个明确的 close 帧。历史流走这条 WS，浏览器拿到 1006
+    // 无从判断该不该重试，红字「历史加载失败：Remote stream WebSocket closed」就一直挂着。
+    if (s.browser && s.browser.readyState === WebSocket.OPEN) {
+      s.done = true;
+      try { s.browser.close(1011, 'relay tunnel closed'); } catch { /* 忽略 */ }
+    } else {
+      // 握手还没完成：没有 WS 可关，直接断底层 socket。
+      try { socket.destroy(); } catch { /* 忽略 */ }
+    }
   };
   tunnel.streams.set(id, s);
   tunnel.sendJson(TYPE.WS_UPGRADE, id, { path, headers });

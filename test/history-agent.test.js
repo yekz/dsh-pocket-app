@@ -165,3 +165,28 @@ test('chat.jsx 用 createHistoryAgent 接线，不留 fire-and-forget 的 setMes
     '不许在挂载期直接 setMessages——注入必须由 createHistoryAgent 在 connect 后做',
   );
 });
+
+test('历史刷新失败后按退避重试，恢复时注入历史', async () => {
+  const calls = [];
+  let attempt = 0;
+  const fresh = [{ id: 'f', role: 'user', content: '重试后恢复的历史' }];
+  const agent = createHistoryAgent({
+    AgentClass: fakeAgentClass(calls),
+    url: 'http://x/agui/run',
+    fetchImpl: () => {},
+    loadHistory: async () => {
+      attempt += 1;
+      // 前两次模拟隧道抖动时 remote.mux 流被 terminate。
+      if (attempt < 3) throw new Error('Remote stream WebSocket closed');
+      return fresh;
+    },
+    retryDelays: [0, 0],
+  });
+
+  await agent.connectAgent({}, {});
+  // 重试是 fire-and-forget，给几个 tick 让退避重试跑完。
+  await new Promise((r) => setTimeout(r, 50));
+
+  assert.equal(attempt, 3, '失败后要重试到成功，不能一次失败就放弃');
+  assert.deepEqual(calls[calls.length - 1], fresh, '重试成功后要注入历史');
+});

@@ -485,3 +485,20 @@
 根因：守卫靠 `indexOf('private fun reload(')` 定位再截固定字符数，切片只覆盖前 500 字符。`reload()` 与 `setWebOnly()` 函数体都超过 500 字符，断言的 `shell.logLevel` / `reload()` 落在切片外。源码没错，是守卫的取样窗口太短。
 
 判据/姿势：源码文本守卫靠固定切片取样，改源码时函数一长就漏。① 切片长度按函数体估算，宁可宽到 900–1200，别卡 500；② 断言前先读实际源码，确认目标确实在切片内；③ 更稳的做法是定位到下一个函数声明为止（`slice(i, nextFnIndex)`），但纯文本守卫图省事用放宽长度也可接受。守卫红灯先看「断言目标是不是根本没被切进来」，再怀疑实现。
+
+### 5.39 隧道抖动时掐断正在传历史的 WebSocket，会话页红「Remote stream WebSocket closed」
+
+现象：打开会话加载历史时整页红字「历史加载失败：api gateway: Remote stream WebSocket closed (gateway/internal)」，顶栏中转延迟显示正常（如 19ms）。用户直觉「服务器是阿里云，国内链路就算慢也该稳定」——链路只是抖动背景，不是根因。
+
+根因：会话历史走 `/api/remote.mux` 文本 WS（`lib/relay-client.mjs:784` 注释已写明）。中转隧道因心跳超时（PONG_TIMEOUT 45 s）/网络抖动/电脑重启换 IP（192.168.1.37→.46）断开时，两处让失败不可恢复：
+
+- `server/relay.mjs` 的 `tunnel.dropAll` 对 ws 流直接 `socket.destroy()`，`lib/relay-client.mjs` 的 `dropAllStreams` 对 ws 流 `s.ws.terminate()`——都不发 close 帧。浏览器只看到 1006 异常关闭，DSH gateway 报 "Remote stream WebSocket closed"。
+- `app/src/history-agent.js` 后台历史刷新失败后静默 catch，不重试。红字一直挂到用户重开会话重新拉历史才消失（表现为「发条消息/重开又恢复」）。
+
+判据/姿势：
+
+1. 隧道断开时对 ws 流先发明确 close 帧，让浏览器知道该重试。server 侧 `s.browser.close(1011, 'relay tunnel closed')`，relay-client 侧 `s.ws.close(1011, 'relay tunnel closed')`；只有 WS 握手未完成、没有可靠 close 通道时才 `terminate()`。
+2. 历史刷新失败按退避重试（`createHistoryAgent` 的 `retryDelays`，默认 500/1500/3000 ms），全部失败才保留缓存；重试是 fire-and-forget，不挡首屏与发消息。
+3. 守卫：`test/relay-e2e.test.js`「隧道断开时浏览器侧 WebSocket 收到明确 close 帧（非 1006）」断言 close code=1011；`test/history-agent.test.js`「历史刷新失败后按退避重试，恢复时注入历史」断言重试到成功并注入。
+4. 别顺着日志噪音改：chat-scroll 轮询超时（`chat.jsx:98-99` 找不到聊天容器）、`Session reference released`（DSH harness 会话引用）、`resource failed blob:`（WebView blob 失效）都是错误页的伴随现象，不是根因。
+5. 安全：本次只动 ws 关闭帧语义与前端重试，不碰 Host 判定 / 鉴权 / 密钥 / 头部重建 / TLS / 缓存；两份安全审计（`docs/安全/2026-11-12-源码安全审计.md`、`2026-11-12-自建中转安全审计.md`）已读，无新漏洞面，F5 的 1012 顶替语义保留。

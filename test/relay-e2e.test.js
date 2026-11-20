@@ -353,3 +353,69 @@ test('自建中转端到端：HTTP / WS / 背压 / 认证边界', async (t) => {
   assert.ok(relayLog.length > 0, 'relay 应该有启动日志');
   assert.ok(relayLog.some((line) => line.includes('tunnel registered')), 'relay 日志里应能看到隧道注册');
 });
+
+// 隧道断开的关闭语义：浏览器侧要收到明确的 close 帧，而不是 1006 异常关闭。
+// 历史流走 /api/remote.mux。浏览器拿到明确 close 才知道该重试；1006 让前端无从判断，
+// 红字「历史加载失败：Remote stream WebSocket closed」就一直挂着（用户 2026-11-20 报）。
+test('隧道断开时浏览器侧 WebSocket 收到明确 close 帧（非 1006）', async (t) => {
+  const [busyPort, controlPort, upstreamPort] = await Promise.all([freePort(), freePort(), freePort()]);
+  const upstream = createUpstream();
+  await new Promise((r) => upstream.server.listen(upstreamPort, '127.0.0.1', r));
+
+  const child = spawn(process.execPath, ['server/relay.mjs'], {
+    cwd: ROOT,
+    env: {
+      ...process.env,
+      RELAY_BIND: '127.0.0.1',
+      RELAY_PORT_BUSY: String(busyPort),
+      RELAY_PORT_CONTROL: String(controlPort),
+      RELAY_PUBLIC_HOST: PUBLIC_HOST,
+      RELAY_SECRET: SECRET,
+    },
+    stdio: ['ignore', 'pipe', 'pipe'],
+  });
+  const tunnels = [];
+  t.after(async () => {
+    for (const tn of tunnels) { try { tn.kill(); } catch { /* 忽略 */ } }
+    child.kill('SIGTERM');
+    upstream.wss.clients.forEach((c) => { try { c.terminate(); } catch { /* 忽略 */ } });
+    upstream.wss.close();
+    upstream.server.closeAllConnections?.();
+    await Promise.race([
+      new Promise((r) => upstream.server.close(r)),
+      delay(1000),
+    ]);
+    if (child.exitCode === null) child.kill('SIGKILL');
+  });
+
+  await waitForHealth(busyPort);
+  const tunnel = await startRelayTunnel({
+    url: `ws://127.0.0.1:${controlPort}/_relay/connect`,
+    secret: SECRET,
+    instanceId: 'graceful-close-instance',
+    port: upstreamPort,
+  });
+  tunnels.push(tunnel);
+
+  const browser = new WebSocket(`ws://127.0.0.1:${busyPort}/ws`);
+  await new Promise((resolve, reject) => {
+    browser.once('open', resolve);
+    browser.once('error', reject);
+  });
+
+  const closed = new Promise((resolve) => {
+    browser.once('close', (code, reason) => resolve({ code, reason: reason?.toString?.() ?? '' }));
+    browser.once('error', (err) => resolve({ error: err?.message ?? 'error' }));
+  });
+
+  // 断开隧道：server 侦测到控制连接关闭后，应给浏览器流发明确 close。
+  tunnel.kill();
+
+  const result = await Promise.race([
+    closed,
+    delay(3000).then(() => ({ timeout: true })),
+  ]);
+  assert.ok(!result.timeout, '隧道断开后浏览器 WS 应收到关闭事件');
+  assert.ok(!result.error, `浏览器 WS 不应异常关闭：${result.error}`);
+  assert.equal(result.code, 1011, '浏览器应收到 1011 going away 的明确 close 帧');
+});
