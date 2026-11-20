@@ -1442,9 +1442,9 @@ pub const RELAY_PORT: u16 = 47821;
 /// 为什么必须换 IP：cookie 按域名存、不按端口存（RFC 6265）。只换端口的话
 /// 两台电脑共用一个 cookie 罐子，A 机的 token 会发给 B 机，验不过就进登录页。
 /// 127.0.0.0/8 整段在本机回环都可达，两个 IP + 两个端口 ⇒ cookie 与缓存天然分开。
-pub const RELAY_IP_A: &str = "127.0.0.1";
+pub const RELAY_IP_A: &str = "127.0.0.2";
 pub const RELAY_PORT_A: u16 = 47821;
-pub const RELAY_IP_B: &str = "127.0.0.2";
+pub const RELAY_IP_B: &str = "127.0.0.3";
 pub const RELAY_PORT_B: u16 = 47822;
 
 /// 端口 → 回环 IP。Kotlin 只报端口（它自己知道绑哪个 IP），这里按端口推 IP。
@@ -1663,7 +1663,7 @@ fn mobile_page_on_server(app: &AppHandle, server: &Server) -> bool {
     if !matches!(cur.scheme(), "http" | "https") {
         return false;
     }
-    // 有中继时页面永远停在 127.0.0.1:<端口>，三条线的真实入口都不在这个地址上，
+    // 有中继时页面永远停在 <回环 IP>:<端口>，三条线的真实入口都不在这个地址上，
     // 拿它们比一个也不等。能不能原地注入由调用方按「active 是不是这台」判，
     // 这里只确认页面确实是那张远程页，不是本地列表页。
     let (slot_ip, slot_port) = relay_addr_for(&server.id);

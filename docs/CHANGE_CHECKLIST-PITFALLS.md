@@ -561,3 +561,16 @@
 2. 状态栏配色自己管：进入预览按系统 `uiMode` 明暗设 `window.statusBarColor` 与 `isAppearanceLightStatusBars`，`outer` 背景跟随明暗；保存原配色到 `previewStatusBarRestore`，`closeArtifactPreview` 里 `invoke()` 还原。守卫「关闭预览恢复状态栏配色」钉死。
 3. 顶部避让只留原生一份：CSS 去掉 `--pv-safe-top`、`position:fixed`、`calc(60px...)`，`pv-bar`/`pv-mode` 改普通流布局，`pv-body{padding:0}`，让标题贴顶。守卫 `test/artifacts-preview.test.js`「普通流布局，不做双重避让」钉死。修正 `lib/artifact-preview.mjs:68` 漂移注释。
 4. 真机验证（2026-11-20 19:08 MuMu）：点 `测试体系.md` 出预览页；状态栏深色底白字可辨、标题紧贴顶栏无空白、正文 Markdown 正常渲染；从边缘右滑关闭回到抽屉、状态栏配色还原宿主；`npm run check` EXIT=0 1431/1430/0/1。
+
+### 5.44 手机设计台内嵌页打不开：回环中继 A 槽停在 127.0.0.1，被设计台当本机预览
+
+现象（用户截图 sha256:b8441222，2026-11-20）：手机 App 里打开设计台，内嵌预览报「位于 `http://127.0.0.1:53999/A-卡片堆叠.html` 的网页无法打开：`net::ERR_CONNECTION_REFUSED`」。Web GUI 里 preview_page 重开同一文件正常（200，7002 字节），只有走 app 本地中继的手机端失败。
+
+根因：`dsh-design-studio`（`~/.dsh/profiles/desktop/node_modules/dsh-design-studio/lib/client.js`）的 `LOCAL_HOST` 正则（:5577）只认 `127.0.0.1` / localhost / ::1。手机经本地中继加载 DSH 页面时，`location.hostname` 正是 `127.0.0.1:47821` → `away(src)`（:5579）判 false → 不走服务端打包的 srcDoc 分支，直接把 `src=http://127.0.0.1:53999/...`（电脑本机预览端口）塞进 iframe。手机上的 127.0.0.1 指向手机自身 → ERR_CONNECTION_REFUSED。真机日志 `pocket-log.txt` 只记原生层（导航/中继），WebView 内部错误看不到，靠 above 代码链定案。
+
+判据/姿势：
+
+1. A 槽回环 IP 从 127.0.0.1 挪到 127.0.0.2（B 槽同步挪到 127.0.0.3，保住双机 cookie 按 host 隔离，RFC 6265）。位置：`app/src-tauri/src/lib.rs:1445/1447`、`app/src-tauri/android/native/LineRelay.kt:19/21`（含 gen 副本）、`NativeShell.kt:484` 的 onRelay 白名单、`view_state.rs` 注释。端口 47821/47822 不变，`relay_ip_for_port` 按端口推 IP 无需改。
+2. `away()` 生效条件：`src` host 是 127.0.0.1（LOCAL_HOST.test=true）且 `location.hostname` 不是（127.0.0.2 → false）。本地文件设计 `fileTarget && sid` → `rem` 非空（:9832）→ 走 srcDoc 打包（:6200），不再塞裸预览端口；开发服务器预览仍会提示「在别的设备打开」（无法打包），属预期。
+3. 改动在 `127.0.0.0/8` 整段回环内，不碰鉴权/隧道/relay。守卫 `test/guards/line-relay.test.js`、`test/guards/multi-webview.test.js` 钉死两槽 IP 字面量；Rust 新增 `relay_slots_use_distinct_loopback_ips` 钉死 IP 映射与不同 host。
+4. 验证：`cargo test --lib` 198 passed；`npm run check` 1430 passed；打包 APK 后 MuMu 真机 `pocket-log.txt` 见 `[nav] → http://127.0.0.2:47821/?token=... 经 lan 192.168.1.46:3081`，SSE /sidebar/ws 在 127.0.0.2 上连通，无 ERR_CONNECTION_REFUSED。当前手机停在会话通知页，未目视设计台预览渲染（留真机清单）。

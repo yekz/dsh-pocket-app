@@ -481,7 +481,7 @@ class NativeShell(
       .put("server", currentServerId)
       .put("session", currentSessionId)
       .put("url", url)
-      .put("onRelay", url.startsWith("http://127.0.0.1:"))
+      .put("onRelay", url.startsWith("http://127.0.0.2:") || url.startsWith("http://127.0.0.3:"))
       .put("relayPort", LineRelay.port())
       .put("overlayVisible", openProgress?.visibility == android.view.View.VISIBLE)
       .toString()

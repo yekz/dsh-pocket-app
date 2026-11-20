@@ -1,7 +1,7 @@
 //! 全系统「当前视图状态」与导航决策的单一核心。
 //!
 //! 在它之前，「当前页在哪、该不该导航」这件事散在四处，各自用不同判据：
-//!   - `page_on_relay`：host 白名单（127.0.0.1 / 127.0.0.2）
+//!   - `page_on_relay`：host 白名单（127.0.0.2 / 127.0.0.3）
 //!   - `mobile_page_on_server`：ip:port + origin
 //!   - Kotlin `isOnMachine`：URL 前缀
 //!   - `recover_active_view`：scheme + same_origin

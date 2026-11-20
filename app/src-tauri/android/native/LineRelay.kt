@@ -16,9 +16,9 @@ import javax.net.ssl.SSLSocket
 import javax.net.ssl.SSLSocketFactory
 
 /** 常驻 WebView 的两个回环槽位。cookie 按域名共享，只换端口挡不住串味，必须换 IP。 */
-const val RELAY_IP_A = "127.0.0.1"
+const val RELAY_IP_A = "127.0.0.2"
 const val RELAY_PORT_A = 47821
-const val RELAY_IP_B = "127.0.0.2"
+const val RELAY_IP_B = "127.0.0.3"
 const val RELAY_PORT_B = 47822
 
 private const val CONNECT_TIMEOUT_MS = 10_000
@@ -46,7 +46,7 @@ private fun nowMs(): Long = android.os.SystemClock.elapsedRealtime()
 
 
 /**
- * 本机回环中继：页面永远停在 `http://127.0.0.1:<port>`，换线只换转发目标。
+ * 本机回环中继：页面永远停在 `http://<回环 IP>:<port>`，换线只换转发目标。
  *
  * 为什么要有它：三条线路（内网 / 中转 / Tailcat）的地址互不相同，换网时
  * 页面地址一变就得整页重载，草稿、滚动位置、正在跑的会话全丢。让页面停在
@@ -55,10 +55,10 @@ private fun nowMs(): Long = android.os.SystemClock.elapsedRealtime()
  *
  * 三个必须自己做的决定：
  *
- * 1. **只监听 127.0.0.1**：这个口不做鉴权（鉴权在上游的电脑侧），绑 0.0.0.0
- *    等于把免登录入口开给同网段。
+ * 1. **只监听回环 IP**（127.0.0.0/8 整段）：这个口不做鉴权（鉴权在上游的电脑侧），
+ *    绑 0.0.0.0 等于把免登录入口开给同网段。
  * 2. **Host 必须写上游自己的名字**：电脑侧按 Host 判断「是不是公网来源」，
- *    透传 127.0.0.1 会被当成回环来源而免登录。
+ *    透传回环地址会被当成回环来源而免登录。
  * 3. **每个请求补当前线路的 token**：换线后旧 cookie 已经作废，不补就是一片 401。
  */
 class RelayInstance(val ip: String, val port: Int) {
@@ -81,7 +81,7 @@ class RelayInstance(val ip: String, val port: Int) {
   /**
    * 固定监听口。
    *
-   * 页面 origin 就是 `http://127.0.0.1:<port>`，而 WebView 的 HTTP 缓存按 origin 分区：
+   * 页面 origin 就是 `http://<回环 IP>:<port>`，而 WebView 的 HTTP 缓存按 origin 分区：
    * 端口每次都随机，等于每次冷启动都换一个 origin，上一次已经下好的插件 bundle 全部作废。
    * 首屏要拉 55 个插件的 client bundle（未压缩 23.9 MB，gzip 后约 7.5 MB），中转出口
    * 只有 2.7 Mbps 时这就是二十几秒的流量。端口固定下来，同一台电脑的第二次打开就只剩

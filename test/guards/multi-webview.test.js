@@ -29,8 +29,8 @@ const bridge = read('app/src-tauri/src/native_bridge.rs');
 const gradle = read('tools/patch-android-gradle.mjs');
 
 test('两台电脑用两个回环 IP，cookie 才不会串', () => {
-  assert.match(relay, /RELAY_IP_A\s*=\s*"127\.0\.0\.1"/, '槽位 A 的 IP');
-  assert.match(relay, /RELAY_IP_B\s*=\s*"127\.0\.0\.2"/, '槽位 B 的 IP');
+  assert.match(relay, /RELAY_IP_A\s*=\s*"127\.0\.0\.2"/, '槽位 A 的 IP');
+  assert.match(relay, /RELAY_IP_B\s*=\s*"127\.0\.0\.3"/, '槽位 B 的 IP');
   assert.match(relay, /RELAY_PORT_A\s*=\s*47821/);
   assert.match(relay, /RELAY_PORT_B\s*=\s*47822/);
   const libIp = /RELAY_IP_B: &str = "([^"]+)"/.exec(lib);
