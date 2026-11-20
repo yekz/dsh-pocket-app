@@ -455,6 +455,14 @@ class NativeShell(
     view.post { applyRailSpace() }
     view.postDelayed({ applyRailSpace() }, 600L)
     refreshBootstrap()
+    // 重挂原生壳（切日夜）时页面不会重报：注入立面里同一个会话只喊一次，壳这边就成了空的。
+    // 唯一还知道答案的是页面自己，挂好这里问一句，补回胶囊与标题。
+    view.evaluateJavascript(
+      "(function(){try{var f=window.__pocketSessionNow;return f?String(f()):''}catch(e){return ''}})()",
+    ) { raw ->
+      val sid = raw?.trim()?.trim('"').orEmpty()
+      if (sid.isNotEmpty() && sid != "null") notePageSession(sid)
+    }
   }
 
   /**

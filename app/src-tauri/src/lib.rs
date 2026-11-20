@@ -7173,6 +7173,16 @@ const INJECT_JS: &str = r#"
     } catch (e) {}
   }
 
+  // 原生壳重挂（切日夜）后收不到第二次上报：上面的去重让同一个会话只喊一次。
+  // 壳装好后主动问一句，才有东西把胶囊和标题补回来。
+  window.__pocketSessionNow = function () {
+    try {
+      return pocketCurrentSession() || '';
+    } catch (e) {
+      return '';
+    }
+  };
+
   function pocketLiveTick() {
     if (!pocketLiveBoxes()) return;
     var sid = pocketCurrentSession();

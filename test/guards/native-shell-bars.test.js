@@ -400,3 +400,24 @@ test('重挂原生壳后重问一次安全区：切日夜不能把顶栏顶进�
   assert.ok(barAt > -1 && reqAt > barAt, '挂上顶栏之后要再问一次 insets');
   assert.match(shell, /ViewCompat\.requestApplyInsets\(foot\)/, '底栏同一条理，也要重问');
 });
+
+test('切日夜重挂原生壳后向页面补问一次会话 id：页面自己不会重报', () => {
+  // 重挂后胶囊不出数、标题回落成机器名。从旧壳取 id 交不出来——旧壳本来就没有：
+  // 会话是靠页面回报的，而页面里 liveSidSent 去重，sid 没变就不再喊一次。
+  // 唯一拿得到的是页面自己，所以壳挂好后要主动问一次。
+  const shell = read('NativeShell.kt');
+  const facade = libRs();
+  assert.ok(
+    facade.includes('window.__pocketSessionNow = function ()'),
+    '注入立面要留一个「现在看的是哪条会话」的查询口',
+  );
+  const at = shell.indexOf('override fun attachWebView(');
+  assert.ok(at > -1, '挂载入口要能找到');
+  const block = shell.slice(at, at + 1600);
+  assert.ok(block.includes('__pocketSessionNow'), '壳挂好 WebView 后要问一次页面，页面不会自己重报');
+  assert.match(
+    block,
+    /notePageSession\(sid\)/,
+    '问到 id 就补回当前会话，否则底栏胶囊与顶栏标题一直回落成机器名',
+  );
+});
