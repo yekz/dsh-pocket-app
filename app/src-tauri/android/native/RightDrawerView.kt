@@ -258,7 +258,7 @@ class RightDrawerView(context: Context, private val shell: ShellActions) : Frame
     box.addView(dash())
     val groupCount = data.optJSONArray("groups")?.length() ?: 0
     creditsTimeView = Theme.text(context, 12f, p.muted, Theme.Face.MONO)
-    box.addView(sectionHead("积分", creditsTimeView!!, "$groupCount 渠道"))
+    box.addView(sectionHead("积分", creditsTimeView!!, "$groupCount 渠道", 12f))
     creditsTimeView?.text = if (creditsAt > 0L) clock(creditsAt) else ""
     box.addView(summary(totals))
     val groups = data.optJSONArray("groups") ?: JSONArray()
@@ -287,8 +287,10 @@ class RightDrawerView(context: Context, private val shell: ShellActions) : Frame
     }
   }
 
-  /** 章节标题行：标题（15sp 粗 ink）+ 时间（等宽，紧跟）+ 计数（等宽，贴右）。 */
-  private fun sectionHead(titleText: String, timeView: android.widget.TextView, countText: String): View {
+  /** 章节标题行：标题（15sp 粗 ink）+ 时间（等宽，紧跟）+ 计数（等宽，贴右）。
+   * countEndInsetDp：计数离容器右边的 dp。容器自己没右 padding 的章节（积分）传 12，
+   * 让「9 渠道」不贴抽屉边缘；容器已有右 12dp 的章节（会话产物）用默认 0。 */
+  private fun sectionHead(titleText: String, timeView: android.widget.TextView, countText: String, countEndInsetDp: Float = 0f): View {
     val row = LinearLayout(context).apply {
       orientation = LinearLayout.HORIZONTAL
       gravity = Gravity.CENTER_VERTICAL
@@ -308,7 +310,10 @@ class RightDrawerView(context: Context, private val shell: ShellActions) : Frame
       // 高度 MATCH_PARENT 配 CENTER_VERTICAL：与标题垂直居中，不会贴顶。
       // 8dp 左间距避免时间紧跟计数时粘成「00:338渠道」。
       cnt.gravity = Gravity.END or Gravity.CENTER_VERTICAL
-      row.addView(cnt, LinearLayout.LayoutParams(0, LinearLayout.LayoutParams.MATCH_PARENT, 1f).apply { leftMargin = Theme.dp(context, 8f) })
+      row.addView(cnt, LinearLayout.LayoutParams(0, LinearLayout.LayoutParams.MATCH_PARENT, 1f).apply {
+        leftMargin = Theme.dp(context, 8f)
+        rightMargin = Theme.dp(context, countEndInsetDp)
+      })
     }
     return row
   }

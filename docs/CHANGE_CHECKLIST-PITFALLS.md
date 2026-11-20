@@ -521,3 +521,16 @@
 4. 安全：渲染 HTML 必须过 DOMPurify（审计里客户端 0 处 innerHTML）；diff 端点在统一 authCheck 之后短路，坐标校验 `/^\d$/`，结果 path 过 isAllowed 白名单。
 5. 守卫：`test/guards/artifact-preview-native.test.js` 钉 Kotlin 落点 + 字段 + URL 坐标；`test/artifacts-diff.test.js` 钉端点鉴权 / 白名单 / no-store；`test/artifacts-preview-diff.test.js` 钉双模式切换与 hunks 渲染；`test/guards/remote-facade.test.js` / `artifacts-wiring.test.js` 钉 facade 与快照接线。
 6. 改动数红绿：RightDrawerView.kt:artifactRow() 把 changed 项的 +N / −N 拆成 SpannableString 两段，新增用调色板正绿 p.diffAdd、删除用正红 p.diffDel（Theme.Palette 的 light/dark 各定义，不写死字面量、不复用带灰度的 done/off）；delivered 与无增删保持单色。守卫 test/guards/artifact-count-colors.test.js。
+
+### 5.41 产物预览空白页：改动文件路径相对 summary.cwd，不是插件进程 cwd
+
+现象：MuMu 点产物里的改动文件，App 内预览页全白，或只显示 `{"error":"not-found"}`。交付文件正常，只有 changed 项出问题。
+
+根因：宿主 `@deepseek-ai/dsh-workspace-changes` 的 `changes.summary.files[].path` 相对 `summary.cwd`（`recorder.ts:394` 写 cwd，`paths.ts:96 durablePathOf` 用 `relative(cwd, absolute)`）。旧 `parseChangesSummary` 原样带出相对 path，`buildArtifactList` 的 `path.resolve(rawPath)` 按**插件进程 cwd**（`/Users/kezhong/.dsh/profiles/desktop`）解析成不存在的路径 → preview/diff handler `fsp.stat` 失败 → 400 not-found → 独立 WebView 无 `onReceivedHttpError` → JSON 当页面渲染成空白。第二层：`fileReadRoots` 默认根不含会话工作区，即使路径对了也会 403 path-outside-workspace。
+
+判据/姿势：
+
+1. `parseChangesSummary` 用 `summary.cwd` 解析相对 path 成绝对路径，绝对路径原样保留；无 cwd 时保持原样交给 buildArtifactList。
+2. `createArtifactsHub` 收集见过的 `summary.cwd` 到 `workspaceRoots`，经 `getWorkspaceRoots()` 暴露；`fileReadRoots(ctx, payload, extraRoots=[])` 并入这些根；`lib/index.js` 的 fileDownload / changesDiff 两处 isAllowed 都注入 `artifactExtraRoots()`。不放宽越界（isFileReadAllowed 仍 realpath + relative 判 inside），token 鉴权与 no-store 不变。
+3. 端到端回归用例 `test/artifacts-hub.test.js`「预览全链」：hub.snapshot → 相对 path 解析成真实文件 → 白名单放行 → preview handler 返回 200 正文，钉死整条链，防止再退化成空白页。
+4. 验证限制：lib/ 改动要重启 DSH Desktop 才加载。运行中旧进程仍返回错误 path，MuMu 点产物仍是 not-found。不能为验证而重启当前 GUI 宿主；用进程内 handler 级测试覆盖完整链，真机端到端留待用户重启 DSH 后确认。

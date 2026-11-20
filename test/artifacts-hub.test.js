@@ -7,6 +7,8 @@ import path from 'node:path';
 import { EventEmitter } from 'node:events';
 
 import { createArtifactsHub, createFileDownloadHandler, ARTIFACT_DOWNLOAD_MAX } from '../lib/artifacts.mjs';
+import { fileReadRoots, isFileReadAllowed } from '../lib/web-rpc.js';
+import { mkdirSync } from 'node:fs';
 
 function fakeReq(url = '/', method = 'GET') {
   const req = new EventEmitter();
@@ -72,6 +74,21 @@ test('snapshot：只取最近一轮改动，summary 缺失也降级为空', asyn
   const snap = await hub.snapshot('s2');
   assert.equal(seenSeq, 9, '只取 seq 最大的那一轮改动');
   assert.equal(snap.artifacts.length, 0);
+  hub.stop();
+});
+
+test('getWorkspaceRoots：收集 summary.cwd 供产物端点白名单放行会话工作区', async () => {
+  const hub = makeHub({
+    loadEvents: async () => [changesRec(9, 5)],
+    loadChangesSummary: async () => ({
+      cwd: '/ws/session-workspace',
+      files: [{ path: 'app/src/a.txt', display: 'app/src/a.txt', added: 1, deleted: 0 }],
+    }),
+  });
+  const snap = await hub.snapshot('s-roots');
+  assert.equal(snap.artifacts[0].path, path.resolve('/ws/session-workspace', 'app/src/a.txt'));
+  assert.deepEqual(hub.getWorkspaceRoots(), ['/ws/session-workspace'],
+    '产物端点要用这个根放行会话工作区里的文件');
   hub.stop();
 });
 
@@ -284,6 +301,34 @@ test('下载 handler：文件名取 basename，空名回退到路径名', async 
   await handler(fakeReq(`/__dsh-pocket/file?path=${encodeURIComponent(file)}&name=`), emptyName);
   assert.equal(emptyName.code, 200);
   assert.match(emptyName.headers['content-disposition'], /real\.txt/);
+});
+
+test('预览全链：summary.cwd 解析 + 白名单放行 + handler 返回正文（回归空白页）', async () => {
+  const ws = mkdtempSync(path.join(tmpdir(), 'hub-e2e-'));
+  const file = path.join(ws, 'app', 'src', 'a.md');
+  mkdirSync(path.dirname(file), { recursive: true });
+  writeFileSync(file, 'HELLO_PREVIEW_BODY');
+  const hub = makeHub({
+    loadEvents: async () => [changesRec(9, 5)],
+    loadChangesSummary: async () => ({
+      cwd: ws,
+      files: [{ path: 'app/src/a.md', display: 'app/src/a.md', added: 1, deleted: 0 }],
+    }),
+  });
+  const snap = await hub.snapshot('e2e');
+  assert.equal(snap.artifacts[0].path, file, '相对路径要按会话工作区 cwd 解析成真实文件');
+  const extraRoots = hub.getWorkspaceRoots();
+  assert.deepEqual(extraRoots, [ws]);
+  const handler = createFileDownloadHandler({
+    isAllowed: (abs) => isFileReadAllowed(abs, fileReadRoots({}, {}, extraRoots)),
+  });
+  const res = fakeRes();
+  await handler(fakeReq(
+    '/__dsh-pocket/preview?path=' + encodeURIComponent(snap.artifacts[0].path) + '&name=a.md',
+  ), res);
+  assert.equal(res.code, 200, '预览端点应返回正文，不是 400/403 空白');
+  assert.ok(res.written.includes('HELLO_PREVIEW_BODY'), '正文要在预览页里');
+  hub.stop();
 });
 
 test('下载 handler：name 含 CRLF/控制字符时净化，不抛 ERR_INVALID_CHAR', async () => {

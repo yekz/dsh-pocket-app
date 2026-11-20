@@ -118,6 +118,32 @@ test('parseChangesSummary 给每个 changed 文件带 sessionId 和文件 index'
   assert.equal(out[1].index, 1);
 });
 
+test('parseChangesSummary 用 summary.cwd 把相对路径解析成绝对路径', () => {
+  const summary = {
+    cwd: '/ws/project',
+    turn: 4,
+    files: [{ path: 'app/src/a.txt', display: 'app/src/a.txt', added: 1, deleted: 0 }],
+  };
+  const out = parseChangesSummary(summary, { seq: 9, turn: 4 });
+  assert.equal(out[0].path, path.resolve('/ws/project', 'app/src/a.txt'),
+    '相对路径要相对会话工作区 cwd 解析，不是插件进程 cwd');
+});
+
+test('parseChangesSummary 绝对路径原样保留，无 cwd 时相对路径不解析', () => {
+  const summary = {
+    cwd: '/ws/project',
+    files: [
+      { path: '/abs/a.txt', display: 'a' },
+      { path: 'rel/b.txt', display: 'b' },
+    ],
+  };
+  const out = parseChangesSummary(summary, { seq: 1, turn: 1 });
+  assert.equal(out[0].path, '/abs/a.txt', '绝对路径原样保留');
+  assert.equal(out[1].path, path.resolve('/ws/project', 'rel/b.txt'));
+  const noCwd = parseChangesSummary({ files: [{ path: 'rel/c.txt' }] }, { seq: 1, turn: 1 });
+  assert.equal(noCwd[0].path, 'rel/c.txt', '没有 cwd 时保持原样，交给 buildArtifactList 按进程 cwd 解析');
+});
+
 test('buildArtifactList 透传 sessionId 和 index 到 changed 产物', () => {
   const changed = [{
     seq: 9, turn: 4,

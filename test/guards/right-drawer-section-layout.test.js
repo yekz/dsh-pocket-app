@@ -43,3 +43,26 @@ test('积分章节的陶土横线与标题行缩进 12dp，与会话产物对齐
     '积分章节容器不能再是零 padding（旧版横条贴左的成因）',
   );
 });
+
+test('计数离抽屉右边留 12dp，和产物节对齐，不贴容器边缘', () => {
+  const kt = read(RV);
+  const head = kt.match(/private fun sectionHead\([\s\S]*?\n  \}/)?.[0] ?? '';
+  assert.ok(
+    /countEndInsetDp: Float/.test(head),
+    'sectionHead 要能按章节传入计数右边距',
+  );
+  assert.ok(
+    /rightMargin = Theme\.dp\(context, countEndInsetDp\)/.test(head),
+    '计数 rightMargin 由章节传值，不在函数里写死',
+  );
+  const credits = kt.match(/private fun creditsSection\([\s\S]*?\n  \}/)?.[0] ?? '';
+  assert.ok(
+    /sectionHead\("积分",[^\n]*12f\)/.test(credits),
+    '积分节容器右 padding 为 0，计数要自己留 12dp',
+  );
+  const artifacts = kt.match(/private fun artifactsSection\([\s\S]*?\n  \}/)?.[0] ?? '';
+  assert.ok(
+    /sectionHead\("会话产物"/.test(artifacts),
+    '会话产物节容器已有右 12dp padding，计数不必再加',
+  );
+});
