@@ -20,6 +20,7 @@ mod embed_proxy;
 mod line;
 
 mod switch;
+mod view_state;
 /// 安卓原生壳的数据桥（Kotlin ↔ Rust）。见 docs/方案/2026-11-15-安卓原生化壳.md。
 mod native_bridge;
 mod native_log;
@@ -1612,12 +1613,14 @@ fn page_on_relay(app: &AppHandle) -> bool {
     let Ok(cur) = view.url() else {
         return false;
     };
-    if cur.scheme() != "http" {
-        return false;
-    }
-    // 页面停在中继上就是本机回环地址：换线只换转发目标，不重载页面。
-    let host = cur.host_str().unwrap_or_default();
-    host == RELAY_IP_A || host == RELAY_IP_B
+    // 收口到 view_state 的统一分类原语：先排除原生本地页，再认回环 host 白名单。
+    // 与 recover_active_view 共用同一份「当前页在哪」判据，不再各自拼 scheme + host。
+    crate::view_state::is_relay_host_page(
+        Some(cur.as_str()),
+        crate::view_state::LOCAL_APP_HOST,
+        RELAY_IP_A,
+        RELAY_IP_B,
+    )
 }
 
 /// 桌面端没有中继，这个判定恒假。
@@ -4897,24 +4900,24 @@ fn recover_active_view(app: &AppHandle, id: &str, channel: &str, url: &str) {
 
     #[cfg(mobile)]
     {
-        // 移动端是单 webview：只有当前确实停在远程页（http/https）时才导航，
-        // 避免把列表页冲掉。与 `open_view` 的 mobile 分支取同一个 webview。
+        // 移动端是单 webview。恢复导航前先过统一决策纯函数 decide_recovery_navigation：
+        // 只有当前确实停在远程页、且目标跨 origin 时才整页重载救 401。
+        // 旧代码只判 scheme + same_origin，把原生本地页 http://tauri.localhost/ 也当成
+        // 远程页（它也是 http），后台断线恢复时跨源导航走，用户看到「在原生页看着看着
+        // 自动变回网页，而顶栏按钮还显示网页（其实在 native）」。现在页面分类由纯函数
+        // 说了算，本地 app 页 / about:blank / 取不到地址一律不动。
         let webview = app
             .get_webview_window("main")
             .or_else(|| app.webview_windows().values().next().cloned());
         if let Some(w) = webview {
-            // `tauri::Url` 没有 Default，取不到当前地址就当不是远程页、直接不导航。
-            let Ok(cur) = w.url() else {
-                return;
-            };
-            if matches!(cur.scheme(), "http" | "https") {
-                match Url::parse(url) {
+            let cur = w.url().ok().map(|u| u.to_string());
+            if let Some(target) = view_state::decide_recovery_navigation(
+                cur.as_deref(),
+                url,
+                view_state::LOCAL_APP_HOST,
+            ) {
+                match Url::parse(&target) {
                     Ok(parsed) => {
-                        // 同 origin 不导航，交给页面自己重连；只有跨 origin（内网 ↔ 中转
-                        // / Tailcat）才不得不重载。
-                        if same_origin(&cur, &parsed) {
-                            return;
-                        }
                         let _ = w.navigate(parsed);
                     }
                     Err(e) => eprintln!("recover navigate failed (bad url): {e}"),
@@ -5845,6 +5848,9 @@ pub(crate) fn set_view_mode_inner(app: &AppHandle, mode: &str) -> String {
     if let Err(e) = write_settings(app, &settings) {
         eprintln!("写视图模式失败：{e}");
     }
+    // 模式是跨三栏（Kotlin 顶/底/右 + 本地页前端）的共享状态。写完权威立刻广播,
+    // 订阅者据此刷新自己的视图，不再各自读过期快照/镜像。
+    let _ = app.emit("pocket://view-mode", serde_json::json!({ "mode": settings.view_mode }));
     settings.view_mode
 }
 

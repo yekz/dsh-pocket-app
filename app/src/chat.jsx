@@ -465,7 +465,7 @@ function syncDarkClass() {
  * 挂载本地聊天页。由 app/src/main.js 在 native 模式点开会话时调用。
  * 返回卸载函数，供切回网页模式时清理 React root。
  */
-export function mountChat(mountEl, { serverId, sessionId }) {
+export function mountChat(mountEl, { serverId, sessionId }, { isCurrent } = {}) {
   try { window.PocketUI?.logWrite?.('info', `mountChat 进入 el=${!!mountEl} server=${serverId} session=${sessionId}`); } catch { /* 忽略 */ }
   if (!mountEl) return () => {};
   const unhookDark = syncDarkClass();
@@ -536,6 +536,9 @@ export function mountChat(mountEl, { serverId, sessionId }) {
     url: aguiAgentUrl(),
     fetchImpl: ipcFetch,
     loadHistory,
+    // 落地代次令牌：过期落地（用户已切走）的后台历史刷新不许写进新会话。
+    // main.js 把 openChatView 的 epoch 包成 isCurrent 传进来；不传时默认恒当前。
+    isCurrent,
     // 缓存命中时同步带出分页游标，让上拉加载不等网络刷新就能用。
     getCached: () => {
       const entry = historyCache.get(threadId);

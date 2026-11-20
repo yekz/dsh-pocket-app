@@ -17,7 +17,10 @@
 // AgentClass 由调用方显式传入（chat.jsx 传 HttpAgent，单测传假类），
 // 这样本模块不 import React/CopilotKit，node:test 可以直接跑。
 
-export function createHistoryAgent({ AgentClass, url, fetchImpl, loadHistory, getCached, saveCached, retryDelays }) {
+export function createHistoryAgent({ AgentClass, url, fetchImpl, loadHistory, getCached, saveCached, retryDelays, isCurrent }) {
+  // 落地代次：切会话后旧会话的历史回包若晚到，不能覆盖新会话的页面。
+  // main.js 把 openChatView 的 epoch 包成 isCurrent 传进来；没有就默认永远当前。
+  const stillCurrent = typeof isCurrent === 'function' ? isCurrent : () => true;
   if (typeof AgentClass !== 'function') {
     throw new Error('history-agent: 需要底层 Agent 构造器');
   }
@@ -62,6 +65,9 @@ export function createHistoryAgent({ AgentClass, url, fetchImpl, loadHistory, ge
       Promise.resolve()
         .then(refresh)
         .then((fresh) => {
+          // 过期落地的结果直接丢弃：否则切到 B 会话后，A 会话慢到的刷新会把 B 的
+          // 消息盖掉，表现为「当前会话不加载，切别条才显示」。
+          if (!stillCurrent()) return;
           if (!Array.isArray(fresh) || !fresh.length) return;
           this.setMessages(fresh);
           try { saveCached?.(fresh); } catch { /* 写缓存失败不影响显示 */ }

@@ -10,6 +10,7 @@ const bridge = read('app/src-tauri/src/native_bridge.rs');
 const lib = read('app/src-tauri/src/lib.rs');
 const main = read('app/src/main.js');
 const policy = read('app/src-tauri/src/switch.rs');
+const viewState = read('app/src-tauri/src/view_state.rs');
 
 test('JNI 上报网络变化要清退避并立刻补探', () => {
   const start = bridge.indexOf('Method::SetLanCapable =>');
@@ -63,8 +64,11 @@ test('换网后不重载页面：同 origin 只让页面自己重连', () => {
   assert.match(lib, /switch::decide\(/, '选线判定抽成独立纯函数才可测');
   assert.match(policy, /pub fn decide\(/, '判定本身就是个纯函数');
   const recover = lib.slice(lib.indexOf('fn recover_active_view'), lib.indexOf('fn recover_active_view') + 2600);
-  const sameOrigin = (recover.match(/same_origin\(&?cur, &parsed\)/g) ?? []).length;
-  assert.ok(sameOrigin >= 2, '桌面端与移动端都要在同 origin 时跳过导航');
+  // 桌面端在 recover 里就地判 same_origin；移动端已收口到 view_state 纯函数，
+  // 那条判据现在住在 decide_recovery_navigation 里。两处都要在同 origin 时跳过导航。
+  assert.match(recover, /same_origin\(&?cur, &parsed\)/, '桌面端同 origin 跳过导航');
+  assert.match(viewState, /fn decide_recovery_navigation/, '移动端恢复判定收口到纯函数');
+  assert.match(viewState, /same_origin\(&cur, &target\)/, '纯函数内同 origin 跳过导航');
 });
 
 test('页面停在回环口时按偏好回切，不再只认「当前线路断了」', () => {
