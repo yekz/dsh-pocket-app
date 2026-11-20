@@ -14,6 +14,7 @@ import android.view.ViewGroup
 import android.webkit.WebView
 import android.widget.FrameLayout
 import android.widget.TextView
+import androidx.core.view.ViewCompat
 import com.yekz.dshpocket.MainActivity
 import org.json.JSONObject
 
@@ -148,6 +149,15 @@ class NativeShell(
   private var footBar: FootBarView? = null
   private var drawer: DrawerView? = null
   private var rightDrawer: RightDrawerView? = null
+
+  /** 底栏浮窗：任务 / 目标 / 智能体团队 / 共享任务四张卡的明细层。 */
+  private var livePanel: LivePanelView? = null
+
+  /** 最近一拍的完整读数。浮窗开着时每拍都拿它重画，不重发请求。 */
+  private var liveSnapshot: LiveSnapshot? = null
+
+  /** 浮窗是否开着。收起动画要 140ms，用视图可见性当状态会让动画中途再点变成空转。 */
+  private var livePanelOpen = false
 
   /**
    * 打开会话时的进度层，层级最高：导航期间页面不在，只有它能显示「现在在等什么」。
@@ -334,6 +344,9 @@ class NativeShell(
       FrameLayout.LayoutParams(ViewGroup.LayoutParams.MATCH_PARENT, ViewGroup.LayoutParams.WRAP_CONTENT, Gravity.TOP),
     )
     topBar = bar
+    // 重挂之后要重问一次安全区：切日夜会把整层拆了重建，新顶栏在构造期请求 insets 时
+    // 还没挂进窗口，系统不回派，顶栏就顶进状态栏里（实测切换主题后标题压住时钟）。
+    ViewCompat.requestApplyInsets(bar)
 
     // 底栏要先于抽屉加进来：抽屉打开时整屏铺开、自己带版本号与两颗工具的脚注，
     // 要把它底下那条底栏完全盖住。加在后面就变成「抽屉盖不住底栏」，底边露两条。
@@ -343,6 +356,7 @@ class NativeShell(
       FrameLayout.LayoutParams(ViewGroup.LayoutParams.MATCH_PARENT, ViewGroup.LayoutParams.WRAP_CONTENT, Gravity.BOTTOM),
     )
     footBar = foot
+    ViewCompat.requestApplyInsets(foot)
     // 冷启动就是横屏时，建完立刻收成右侧竖轨（mount 里 addView 会覆盖 layoutParams）。
     foot.setLandscape(isLandscape())
     // 快照还没回来时先写 0：底栏那颗数字不能挂着上一次进程留下的数。
@@ -368,6 +382,15 @@ class NativeShell(
     right.translationX = Theme.drawerWidth(activity).toFloat()
     right.visibility = View.GONE
     rightDrawer = right
+
+    // 底栏浮窗：压住正文与两个抽屉，自己只由那颗胶囊和遮罩关闭；
+    // 层级仍在二级面板之下——设置页打开时它必须被盖住。
+    val live = LivePanelView(activity, this)
+    host.addView(
+      live,
+      FrameLayout.LayoutParams(ViewGroup.LayoutParams.MATCH_PARENT, ViewGroup.LayoutParams.MATCH_PARENT),
+    )
+    livePanel = live
 
     // 二级面板按层级挂载：设置 → 日志 → 崩溃 → 通知（通知盖在最上）。
     panels.attach(this)
@@ -1183,6 +1206,8 @@ class NativeShell(
     footBar?.renderActive(activeSessions().size)
     if (drawerOpen) drawer?.render(snapshot)
     panels.renderSettings()
+    // 翻转改了底栏形状（横栏 ↔ 右侧竖轨）：浮窗开着就按新尺寸重铺一次，不等下一拍读数。
+    if (isLivePanelOpen()) syncLivePanel()
     refreshLive()
   }
 
@@ -1221,36 +1246,40 @@ class NativeShell(
   fun refreshLive() {
     val sessionId = currentSessionId
     if (sessionId.isEmpty()) {
+      liveSnapshot = null
       footBar?.renderLive(null, null)
+      // 胶囊这时整颗隐藏：浮窗还开着的话，用户就没有能点回去关它的东西了。
+      closeLivePanel()
       return
     }
     val body = JSONObject().put("sessionId", sessionId).toString()
     NativeShellBridge.submit("shell.live", body).whenComplete { raw, err ->
       if (err != null || raw == null) return@whenComplete
-      val text = raw.trim()
-      if (!text.startsWith("{")) return@whenComplete
-      val todo: LiveCount
-      val agent: LiveCount
-      try {
-        val root = JSONObject(text)
-        if (root.optString("error", "").isNotEmpty()) return@whenComplete
-        val t = root.optJSONObject("todos")
-        val a = root.optJSONObject("agents")
-        todo = LiveCount(
-          total = t?.optInt("total", 0) ?: 0,
-          completed = t?.optInt("completed", 0) ?: 0,
-          inProgress = t?.optInt("inProgress", 0) ?: 0,
-        )
-        agent = LiveCount(
-          total = a?.optInt("total", 0) ?: 0,
-          running = a?.optInt("running", 0) ?: 0,
-        )
-      } catch (e: Throwable) {
-        return@whenComplete
+      // 一份 JSON 两处用：底栏只要计数，浮窗要明细，别为同一份数据发两次请求。
+      val snapshot = parseLiveSnapshot(raw) ?: return@whenComplete
+      val todo = LiveCount(
+        total = snapshot.todoTotal,
+        completed = snapshot.todoCompleted,
+        inProgress = snapshot.todoInProgress,
+      )
+      val agent = LiveCount(total = snapshot.agentTotal, running = snapshot.agentRunning)
+      liveSnapshot = snapshot
+      activity.runOnUiThread {
+        footBar?.renderLive(todo, agent)
+        if (isLivePanelOpen()) syncLivePanel()
       }
-      activity.runOnUiThread { footBar?.renderLive(todo, agent) }
     }
   }
+
+  /** 按当前版式重画浮窗。读数每拍都变，但重播开启动画会让人觉得点错了。 */
+  private fun syncLivePanel(animate: Boolean = false) {
+    val panel = livePanel ?: return
+    panel.open(liveSnapshot ?: LiveSnapshot(), isLandscape(), footBarHeight(), topBarHeight(), animate)
+  }
+
+  private fun footBarHeight(): Int = if (footBar?.visibility == View.VISIBLE) footBar?.height ?: 0 else 0
+
+  private fun topBarHeight(): Int = if (topBar?.visibility == View.VISIBLE) topBar?.height ?: 0 else 0
 
   /** 底栏计数的表：只在挂着的时候跑，卸载时一定要摘，否则 Activity 泄漏。 */
   private val livePoller = object : Runnable {
@@ -1471,14 +1500,35 @@ class NativeShell(
   }
 
   /**
-   * 展开/收起页面里的任务清单（点底栏那颗计数胶囊）。
+   * 展开/收起底栏浮窗（点底栏那颗计数胶囊）。
    *
-   * 清单是宿主的插件面板，只有页面自己点得到；钩子在注入立面里（`data-testid`
-   * 这条稳定标记），壳这边不按类名猜。本地页没有这颗面板，调用就是空转。
+   * 浮窗是原生画的，不转给页面：宿主那份任务面板藏在插件里，手机上要开抽屉、滑回对话
+   * 才点得到，看一眼进度得走三步。四段（任务 / 目标 / 智能体团队 / 共享任务）都在
+   * `/__dsh-pocket/live` 这份投影里，原生层直接画。
    */
-  override fun toggleTodos() {
-    evalScript("(function(){try{return window.__pocketToggleTodos?window.__pocketToggleTodos():false}catch(e){return false}})()")
+  override fun toggleLivePanel() {
+    android.util.Log.d("DshPocket", "[live] toggle 当前=" + livePanelOpen + " 面板=" + (livePanel != null) + " 快照=" + (liveSnapshot != null))
+    if (isLivePanelOpen()) closeLivePanel() else openLivePanel()
   }
+
+  private fun openLivePanel() {
+    // 抽屉与浮窗都是「盖住正文」的层，同屏两个会互相抢遮罩，开这个先收那个。
+    closeDrawer()
+    closeRightDrawer()
+    closeArtifactPreview()
+    livePanelOpen = true
+    syncLivePanel(animate = true)
+    footBar?.setPanelOpen(true)
+  }
+
+  override fun closeLivePanel() {
+    if (!livePanelOpen) return
+    livePanelOpen = false
+    livePanel?.close()
+    footBar?.setPanelOpen(false)
+  }
+
+  override fun isLivePanelOpen(): Boolean = livePanelOpen
 
   /**
    * 页面报上「现在看的是哪条会话」。
@@ -2100,6 +2150,8 @@ class NativeShell(
 
   override fun openDrawer() {
     if (drawerOpen) return
+    // 两者都是盖住正文的层：浮窗不退，抽屉推开时遮罩会叠成两层。
+    closeLivePanel()
     val panel = drawer ?: return
     // 两边不能同时开：各推各的位移会互相顶掉，正文只往一边走，另一边就成了「盖住」。
     if (rightOpen) closeRightDrawer()
@@ -2354,6 +2406,8 @@ class NativeShell(
   /** 开到全开。重复调用只是再吸附一次——跟手拖到半开又松手时要靠这个回位。 */
   fun openRightDrawer() {
     val panel = rightDrawer ?: return
+    // 浮窗与右侧栏同在右侧：浮窗还开着就被挡住半个屏幕，先收它。
+    closeLivePanel()
     // 与左侧互斥：同时开着两边各推各的，正文会只往一边走。
     if (drawerOpen) closeDrawer()
     rightOpen = true
@@ -2441,16 +2495,36 @@ class NativeShell(
 
   // ---- 二级面板：开关与层级交给 PanelController，这里只留对外入口 ----
 
-  override fun openSettings() = panels.openSettings()
+  // 四个全屏面板都在浮窗之上，开之前先收浮窗，否则浮窗会在面板退场时突然露出来。
+  override fun openSettings() {
+    closeLivePanel()
+    panels.openSettings()
+  }
+
   override fun closeSettings() = panels.closeSettings()
   fun isSettingsOpen(): Boolean = panels.isSettingsOpen()
-  override fun openLog() = panels.openLog()
+
+  override fun openLog() {
+    closeLivePanel()
+    panels.openLog()
+  }
+
   override fun closeLog() = panels.closeLog()
   fun isLogOpen(): Boolean = panels.isLogOpen()
-  override fun openCrashes() = panels.openCrashes()
+
+  override fun openCrashes() {
+    closeLivePanel()
+    panels.openCrashes()
+  }
+
   override fun closeCrashes() = panels.closeCrashes()
   fun isCrashOpen(): Boolean = panels.isCrashOpen()
-  override fun openNotifySettings() = panels.openNotifySettings()
+
+  override fun openNotifySettings() {
+    closeLivePanel()
+    panels.openNotifySettings()
+  }
+
   override fun closeNotifySettings() = panels.closeNotifySettings()
   fun isNotifyOpen(): Boolean = panels.isNotifyOpen()
 
@@ -2469,6 +2543,11 @@ class NativeShell(
       return true
     }
     if (panels.handleBack()) return true
+    // 浮窗盖住正文、层级低于二级面板，所以排在面板之后、抽屉之前。
+    if (isLivePanelOpen()) {
+      closeLivePanel()
+      return true
+    }
     if (rightOpen) {
       closeRightDrawer()
       return true

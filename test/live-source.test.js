@@ -62,8 +62,16 @@ test('读完整投影并释放观察租约', async () => {
   const live = await src.readLive('session-1');
   assert.deepEqual(asked, [['session-1', { projectionMode: 'all' }]], '不读完整投影拿不到 todos');
   assert.equal(live.available, true);
-  assert.deepEqual(live.todos, { total: 2, pending: 0, inProgress: 1, completed: 1 });
-  assert.deepEqual(live.agents, { total: 2, running: 1 });
+  assert.deepEqual(
+    { total: live.todos.total, pending: live.todos.pending, inProgress: live.todos.inProgress, completed: live.todos.completed },
+    { total: 2, pending: 0, inProgress: 1, completed: 1 },
+  );
+  assert.deepEqual(live.todos.items.map((i) => i.status), ['completed', 'in_progress'], '浮窗任务卡要逐条明细');
+  assert.deepEqual(
+    { total: live.agents.total, running: live.agents.running },
+    { total: 2, running: 1 },
+  );
+  assert.deepEqual(live.agents.members.map((m) => [m.id, m.running]), [['child-1', true], ['child-2', false]]);
   assert.equal(disposed, 1, '观察是租约，不释放会把冷会话钉在缓存里');
 });
 
@@ -88,7 +96,7 @@ test('agents 服务缺失时子代理只报总数，不报运行数', async () =
     },
   }));
   const live = await src.readLive('session-1');
-  assert.deepEqual(live.agents, { total: 1, running: 0 });
+  assert.deepEqual({ total: live.agents.total, running: live.agents.running }, { total: 1, running: 0 });
 });
 
 test('agents.get 抛错（会话已回收）时算作未运行', async () => {
@@ -99,5 +107,51 @@ test('agents.get 抛错（会话已回收）时算作未运行', async () => {
     agents: { get: () => { throw new Error('gone'); } },
   }));
   const live = await src.readLive('session-1');
-  assert.deepEqual(live.agents, { total: 1, running: 0 });
+  assert.deepEqual({ total: live.agents.total, running: live.agents.running }, { total: 1, running: 0 });
+});
+
+test('浮窗四段：同一份投影里带上任务明细、目标、成员与共享任务', async () => {
+  const src = hostLiveSource(fakeCtx({
+    sessionQuery: {
+      observeSession: async () => observation({
+        todos: [{ content: '读投影', status: 'in_progress' }],
+        subagentCatalog: [{ id: 'child-1', label: '阶段零 API', createdAt: 5 }],
+        goal: {
+          goal: { objective: '按 A 版实现浮窗', phase: 'active', maxGoalRounds: 10 },
+          roundsStarted: 1,
+          updatedAt: 9,
+        },
+        agentTeam: {
+          enabled: true,
+          tasks: [{ id: 't12', subject: '移动 API', status: 'pending', blockedBy: [] }],
+        },
+      }),
+    },
+    agents: { get: () => ({ status: 'running' }) },
+  }));
+  const live = await src.readLive('session-1');
+  assert.deepEqual(live.todos.items, [{ content: '读投影', status: 'in_progress' }]);
+  assert.deepEqual(live.goal, {
+    objective: '按 A 版实现浮窗',
+    phase: 'active',
+    roundsStarted: 1,
+    maxRounds: 10,
+    updatedAt: 9,
+    blockedReason: null,
+  });
+  assert.deepEqual(live.agents.members, [
+    { id: 'child-1', label: '阶段零 API', startAt: 5, running: true },
+  ]);
+  assert.equal(live.team.enabled, true);
+  assert.equal(live.team.total, 1);
+  assert.equal(live.team.tasks[0].subject, '移动 API');
+});
+
+test('宿主没挂 goal / agentTeam 投影时，两段分别是 null 与空团队', async () => {
+  const src = hostLiveSource(fakeCtx({
+    sessionQuery: { observeSession: async () => observation({ todos: [] }) },
+  }));
+  const live = await src.readLive('session-1');
+  assert.equal(live.goal, null);
+  assert.deepEqual(live.team, { enabled: false, total: 0, open: 0, tasks: [] });
 });

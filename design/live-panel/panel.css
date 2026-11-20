@@ -1,0 +1,185 @@
+/* DSH Pocket · 会话浮窗设计变量 —— 与 app/src/style.css 深色一套同源 */
+:root{
+  --paper:#262624; --surface:#262624; --surface2:#2C2B28;
+  --ink:#F5F4EF; --ink2:#DED9CD; --muted:#A9A69B; --faint:#857F75; --faintTx:#9C9689;
+  --line:#3A3A36; --lineStrong:#4A4943;
+  --clay:#E08A67; --clayDeep:#EF9A76; --clayWash:rgba(224,138,103,.16);
+  --lan:#7FB894; --pulse:#3AC56A; --blue:#7FA9D8; --done:#29C258; --off:#E0938A;
+  --serif:"Songti SC","Noto Serif CJK SC","Iowan Old Style",Georgia,serif;
+  --sans:-apple-system,BlinkMacSystemFont,"PingFang SC","Segoe UI",system-ui,sans-serif;
+  --mono:ui-monospace,"SF Mono",Menlo,"Cascadia Mono",monospace;
+  --topbar:44px; --status:47px; --footbar:64px;
+}
+*{box-sizing:border-box;-webkit-tap-highlight-color:transparent}
+html,body{margin:0;height:100%;overflow:hidden}
+body{
+  background:var(--paper);color:var(--ink);
+  font:13px/1.5 var(--sans);-webkit-font-smoothing:antialiased;text-wrap:pretty;
+}
+button{background:none;border:0;padding:0;margin:0;color:inherit;font:inherit;cursor:pointer}
+.screen{position:relative;height:100%;padding-top:var(--status);display:flex;flex-direction:column;overflow:hidden}
+
+/* ── 设备状态栏（系统绘制，App 内容从 --status 之下开始） ────────── */
+.statusbar{
+  position:absolute;left:0;right:0;top:0;height:var(--status);z-index:3;
+  display:flex;align-items:center;justify-content:space-between;padding:0 22px;
+  font:600 11px/1 var(--mono);color:var(--ink2);pointer-events:none;
+}
+.statusbar .r{display:flex;align-items:center;gap:5px;color:var(--muted)}
+.statusbar .sig{display:flex;align-items:flex-end;gap:2px;height:9px}
+.statusbar .sig i{width:2.5px;background:var(--muted);border-radius:.5px}
+.statusbar .sig i:nth-child(1){height:3px}
+.statusbar .sig i:nth-child(2){height:5px}
+.statusbar .sig i:nth-child(3){height:7px}
+.statusbar .sig i:nth-child(4){height:9px}
+.statusbar .net{font:600 10px/1 var(--mono);letter-spacing:.02em}
+.statusbar .bat{width:20px;height:10px;border:1px solid var(--muted);border-radius:2.5px;position:relative;padding:1px}
+.statusbar .bat::after{content:"";position:absolute;right:-3px;top:3px;width:1.6px;height:4px;background:var(--muted);border-radius:0 1px 1px 0}
+.statusbar .bat i{display:block;height:100%;width:100%;background:var(--ink2);border-radius:1px}
+
+/* ── 顶栏：平台标记 / 会话名 / 线路 —— 与 TopBarView 同版式 ───────── */
+.topbar{
+  height:var(--topbar);flex:none;display:flex;align-items:center;gap:9px;
+  padding:0 14px;background:var(--surface);border-bottom:1px solid var(--line);
+  position:relative;z-index:4;
+}
+.pmark{
+  width:15px;height:15px;flex:none;border:1.4px solid var(--muted);border-radius:3px;
+  position:relative;
+}
+.pmark::after{content:"";position:absolute;left:3px;right:3px;bottom:3px;height:1.4px;background:var(--muted)}
+.title{
+  flex:1;min-width:0;font:600 14.5px/1.2 var(--serif);color:var(--ink);
+  white-space:nowrap;overflow:hidden;text-overflow:ellipsis;
+}
+.lane{display:flex;flex-direction:column;align-items:flex-end;gap:1px;flex:none}
+.lane .l1{display:flex;align-items:center;gap:4px;font:10px/1 var(--mono);color:var(--muted)}
+.lane .dot{width:5px;height:5px;border-radius:50%;background:var(--pulse)}
+.lane .l2{font:10px/1 var(--mono);color:var(--faintTx)}
+.mode{font:700 11px/1 var(--sans);color:var(--clayDeep);padding:5px 4px 5px 8px;flex:none}
+
+/* ── 会话正文（浮窗打开时被压暗，作为背景层） ────────────────── */
+.chat{flex:1;overflow:hidden;padding:14px 14px 8px;display:flex;flex-direction:column;gap:10px}
+.msg{max-width:86%;font-size:13px;line-height:1.62;padding:8px 11px;border-radius:10px}
+.msg.me{align-self:flex-end;background:var(--clayWash);color:var(--ink);border-bottom-right-radius:3px}
+.msg.ai{align-self:flex-start;background:var(--surface2);color:var(--ink2);border-bottom-left-radius:3px}
+.msg .m{display:block;margin-top:5px;font:11px/1 var(--mono);color:var(--faintTx)}
+.chat .typing{display:flex;gap:3px;align-items:center;padding-left:2px}
+.chat .typing i{width:4px;height:4px;border-radius:50%;background:var(--faint);display:block}
+.chat .typing i:nth-child(2){background:var(--clay)}
+
+/* ── 遮罩 ─────────────────────────────────────────────── */
+.scrim{
+  position:absolute;inset:0;background:rgba(0,0,0,.42);z-index:5;
+  opacity:0;pointer-events:none;transition:opacity .18s ease;
+}
+.open .scrim{opacity:1;pointer-events:auto}
+
+/* ── 底栏：与 FootBarView 同版式（40dp + 手势条） ──────────────── */
+.footbar{
+  position:relative;z-index:7;flex:none;height:var(--footbar);padding:0 6px 20px;
+  background:var(--surface);display:flex;align-items:center;
+  border-top:1px solid var(--line);
+}
+.footbar .seg{position:absolute;left:0;right:0;top:0;height:3px;display:flex;gap:2px}
+.footbar .seg i{flex:1;background:var(--lineStrong);border-radius:1px}
+.footbar .seg i.done{background:var(--done)}
+.footbar .seg i.now{background:var(--clay)}
+.gear{
+  width:44px;height:44px;flex:none;display:grid;place-items:center;border-radius:11px;
+  color:var(--muted);position:relative;
+}
+.gear::after{content:"";position:absolute;inset:-2px;border-radius:12px}
+.gear svg{width:17px;height:17px;stroke:currentColor;fill:none;stroke-width:1.5;stroke-linecap:round;stroke-linejoin:round}
+.gear.on{color:var(--clay);background:var(--clayWash)}
+.activeNum{font:11px/1 var(--mono);color:var(--muted);margin:0 2px;flex:none}
+.footbar .grow{flex:1}
+.capsule{
+  display:flex;align-items:center;gap:9px;min-height:44px;padding:0 12px;border-radius:10px;
+  font:11px/1 var(--mono);color:var(--faintTx);white-space:nowrap;position:relative;
+}
+.capsule::after{content:"";position:absolute;inset:-5px -2px;border-radius:12px}
+.capsule .todo{color:var(--lan)}
+.capsule .agent.hot{color:var(--lan)}
+.open .capsule{background:var(--clayWash);color:var(--clayDeep)}
+.open .capsule .todo,.open .capsule .agent{color:var(--clayDeep)}
+.handle{position:absolute;left:50%;transform:translateX(-50%);bottom:9px;width:108px;height:4px;border-radius:2px;background:var(--lineStrong)}
+
+/* ── 浮窗容器 ─────────────────────────────────────────── */
+.panel{
+  position:absolute;left:8px;right:8px;bottom:var(--footbar);z-index:6;
+  max-height:calc(100% - var(--status) - var(--topbar) - var(--footbar) - 16px);
+  overflow-y:auto;overscroll-behavior:contain;
+  scrollbar-width:none;border-radius:14px;background:var(--surface2);
+  border:1px solid var(--lineStrong);
+  box-shadow:0 1px 2px rgba(0,0,0,.3),0 18px 44px rgba(0,0,0,.42);
+  transform:translateY(10px) scale(.995);opacity:0;pointer-events:none;
+  transition:transform .2s cubic-bezier(.2,.7,.2,1),opacity .16s ease;
+}
+.panel::-webkit-scrollbar{display:none}
+.open .panel{transform:none;opacity:1;pointer-events:auto}
+@media (prefers-reduced-motion:reduce){.panel,.scrim{transition:none}}
+
+/* 拖拽把手 */
+.grab{padding:7px 0 3px;display:grid;place-items:center}
+.grab i{width:32px;height:3px;border-radius:2px;background:var(--lineStrong)}
+
+/* ── 段落标题与行（三版共用） ───────────────────────────── */
+.h-row{display:flex;align-items:baseline;gap:8px;min-width:0}
+.h-name{font:700 12.5px/1.3 var(--sans);color:var(--ink);white-space:nowrap}
+.h-note{font:11px/1 var(--mono);color:var(--faintTx);white-space:nowrap;overflow:hidden;text-overflow:ellipsis}
+.h-right{margin-left:auto;display:flex;align-items:center;gap:2px;flex:none}
+
+.row{display:flex;align-items:flex-start;gap:8px;padding:6px 0;min-width:0}
+.row .st{
+  width:11px;height:11px;flex:none;margin-top:2px;border-radius:50%;
+  border:1.5px solid var(--faint);
+}
+.row.done .st{border-color:var(--done);background:var(--done)}
+.row.now .st{border-color:var(--clay);background:radial-gradient(circle,var(--clay) 0 38%,transparent 40%)}
+.row.ready .st{border-color:var(--blue)}
+.row.blocked .st{border-color:var(--lineStrong);border-style:dashed}
+.row .tx{flex:1;min-width:0;font-size:12.5px;line-height:1.45;color:var(--ink2)}
+.row.done .tx{color:var(--faintTx);text-decoration:line-through;text-decoration-color:var(--lineStrong)}
+.row.now .tx{color:var(--ink)}
+.row .side{font:10px/1.6 var(--mono);color:var(--faintTx);white-space:nowrap;flex:none;margin-left:6px}
+.row .side.hot{color:var(--clay)}
+
+.bar{display:flex;gap:2px;height:3px;margin:8px 0 4px}
+.bar i{flex:1;border-radius:1px;background:var(--lineStrong)}
+.bar i.done{background:var(--done)}
+.bar i.now{background:var(--clay)}
+
+.chip{
+  font:10px/1 var(--mono);color:var(--clay);border:1px solid rgba(224,138,103,.4);
+  border-radius:4px;padding:5px 7px;white-space:nowrap;min-height:26px;
+}
+.mono{font-family:var(--mono)}
+.muted{color:var(--muted)}
+.faint{color:var(--faintTx)}
+.empty{font-size:12px;color:var(--faintTx);padding:6px 0 2px}
+
+/* 目标卡 */
+.goal-obj{font-size:12.5px;line-height:1.6;color:var(--ink2);margin:2px 0 6px}
+.goal-meta{display:flex;align-items:center;gap:8px;font:10px/1 var(--mono);color:var(--faintTx);flex-wrap:wrap}
+.goal-meta .k{color:var(--clay)}
+.iconbtn{
+  width:44px;height:44px;display:grid;place-items:center;border-radius:10px;color:var(--muted);
+  position:relative;
+}
+.iconbtn svg{width:14px;height:14px;stroke:currentColor;fill:none;stroke-width:1.5;stroke-linecap:round;stroke-linejoin:round}
+.iconbtn:hover{color:var(--ink);background:rgba(255,255,255,.05)}
+
+/* 成员格 */
+.members{display:grid;grid-template-columns:1fr 1fr;gap:6px;margin-top:7px}
+.member{
+  background:var(--paper);border:1px solid var(--line);border-radius:9px;
+  padding:7px 8px;min-width:0;
+}
+.member .who{display:flex;align-items:center;gap:5px;font-size:12.5px;color:var(--ink2);line-height:1.35}
+.member .who .d{width:5px;height:5px;border-radius:50%;background:var(--faint);flex:none}
+.member.run .who .d{background:var(--clay);box-shadow:0 0 0 3px rgba(224,138,103,.14)}
+.member.run{border-color:rgba(224,138,103,.34)}
+.member .who span{overflow:hidden;text-overflow:ellipsis;display:-webkit-box;-webkit-line-clamp:2;-webkit-box-orient:vertical}
+.member .sub{font:10px/1 var(--mono);color:var(--faintTx);margin-top:4px}
+.member.run .sub{color:var(--clay)}

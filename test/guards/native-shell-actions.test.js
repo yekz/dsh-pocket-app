@@ -6,7 +6,7 @@ const read = (rel) => readFileSync(new URL(`../../${rel}`, import.meta.url), 'ut
 const NATIVE = 'app/src-tauri/android/native';
 const VIEWS = [
   'AddServerDialog', 'CrashView', 'DrawerView', 'FootBarView', 'HeartbeatPanel',
-  'LogView', 'NotifySettingsView', 'ResidentWebViewPool', 'RightDrawerView',
+  'LivePanelView', 'LogView', 'NotifySettingsView', 'ResidentWebViewPool', 'RightDrawerView',
   'SessionNoticeDialog', 'SettingsView', 'TopBarView', 'UpdateDialog',
 ];
 
@@ -18,7 +18,7 @@ test('ShellActions 窄接口存在，且声明了 View 用到的全部成员', (
   }
 });
 
-test('13 个 View 都依赖 ShellActions，不再持有整个 NativeShell', () => {
+test('14 个 View 都依赖 ShellActions，不再持有整个 NativeShell', () => {
   for (const name of VIEWS) {
     const src = read(`${NATIVE}/${name}.kt`);
     assert.match(src, /shell:\s*ShellActions/, `${name} 的构造参数应为 ShellActions`);

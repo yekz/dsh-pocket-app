@@ -38,6 +38,13 @@ class FootBarView(activity: Activity, private val shell: ShellActions) : FrameLa
 
   private var insetBottom = -1
 
+  /** 浮窗是否摊开。胶囊的打开态配色与「点一下是开还是关」都由它决定。 */
+  private var panelOpen = false
+
+  /** 上一拍读数。主题重绘时照着它们上色，否则文字会退回灰色、把「正在动」的信号丢掉。 */
+  private var lastTodo: LiveCount? = null
+  private var lastAgent: LiveCount? = null
+
   init {
     val p = Theme.palette(activity)
     setBackgroundDrawable(Theme.rounded(p.surface))
@@ -102,13 +109,14 @@ class FootBarView(activity: Activity, private val shell: ShellActions) : FrameLa
     capsule = LinearLayout(activity).apply {
       orientation = LinearLayout.HORIZONTAL
       gravity = Gravity.CENTER_VERTICAL
-      // 点一下 = 展开/收起页面里的任务清单。为了看一眼进度先开抽屉、再滑回对话，
-      // 是这颗胶囊最没道理的地方。四周留 10×6 的空白把点击区撑到手指够得着。
+      // 点一下 = 摊开原生浮窗（任务 / 目标 / 智能体团队 / 共享任务），再点收起。
+      // 为了看一眼进度先开抽屉、再滑回对话，是这颗胶囊最没道理的地方。
+      // 四周留 10×6 的空白把点击区撑到手指够得着。
       isClickable = true
       isFocusable = true
       setPadding(dp(10f), dp(6f), dp(10f), dp(6f))
       visibility = GONE
-      setOnClickListener { shell.toggleTodos() }
+      setOnClickListener { shell.toggleLivePanel() }
       addView(todoLabel, LinearLayout.LayoutParams(ViewGroup.LayoutParams.WRAP_CONTENT, ViewGroup.LayoutParams.WRAP_CONTENT))
       addView(
         agentLabel,
@@ -249,8 +257,7 @@ class FootBarView(activity: Activity, private val shell: ShellActions) : FrameLa
     applyColors(left, p)
     applyColors(right, p)
     activeCount.setTextColor(p.muted)
-    todoLabel.setTextColor(p.faint)
-    agentLabel.setTextColor(p.faint)
+    applyCapsuleColors()
     // 方向可能在别处被改（设置页的「屏幕方向」），每次重绘都对一次形状。
     orientGlyph.setLandscape(shell.isLandscape())
     setLandscape(shell.isLandscape())
@@ -294,14 +301,40 @@ class FootBarView(activity: Activity, private val shell: ShellActions) : FrameLa
       divider.visibility = VISIBLE
     }
 
+    lastTodo = todo
+    lastAgent = agent
     todoLabel.text = todoText
     agentLabel.text = agentText
     todoLabel.visibility = if (todoText.isEmpty()) GONE else VISIBLE
     agentLabel.visibility = if (agentText.isEmpty()) GONE else VISIBLE
-    // 有在跑的才上色：颜色是「正在动」的信号，静态数字不该抢眼。
-    todoLabel.setTextColor(if ((todo?.inProgress ?: 0) > 0) p.lan else p.faint)
-    agentLabel.setTextColor(if ((agent?.running ?: 0) > 0) p.lan else p.faint)
+    applyCapsuleColors()
     capsule.visibility = if (todoText.isEmpty() && agentText.isEmpty()) GONE else VISIBLE
+  }
+
+  /** 浮窗开合时改胶囊的样子：摊开时整颗换成陶土淡底，提示「再点一下收起」。 */
+  fun setPanelOpen(open: Boolean) {
+    if (panelOpen == open) return
+    panelOpen = open
+    applyCapsuleColors()
+  }
+
+  /**
+   * 胶囊配色只有两种状态。
+   *
+   * 收起时按读数上色：有在跑的才用亮色，颜色是「正在动」的信号，静态数字不该抢眼。
+   * 摊开时两颗字都压成深陶土——底换成了陶土淡底，亮色在浅底上读不清。
+   */
+  private fun applyCapsuleColors() {
+    val p = Theme.palette(context)
+    if (panelOpen) {
+      capsule.background = Theme.rounded(p.clayWash, dp(10f).toFloat())
+      todoLabel.setTextColor(p.clayDeep)
+      agentLabel.setTextColor(p.clayDeep)
+      return
+    }
+    capsule.background = null
+    todoLabel.setTextColor(if ((lastTodo?.inProgress ?: 0) > 0) p.lan else p.faint)
+    agentLabel.setTextColor(if ((lastAgent?.running ?: 0) > 0) p.lan else p.faint)
   }
 
   private fun applyColors(group: LinearLayout, p: Theme.Palette) {

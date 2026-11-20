@@ -148,23 +148,38 @@ test('底栏上沿把 1dp 分隔线换成整宽分格进度条', () => {
   assert.ok(bar.includes('class SegmentBar(context: Context) : View(context)'), '两处共用一个画法');
 });
 
-test('底栏任务计数可点：点一下展开/收起页面里的任务清单', () => {
+test('底栏任务计数可点：点一下摊开原生浮窗，不再转给页面', () => {
   const foot = read('FootBarView.kt');
   const shell = read('NativeShell.kt');
   // 需求：进度就摆在眼前，不该为了看一眼它先开抽屉再滑回对话。
   assert.ok(
-    foot.includes('setOnClickListener { shell.toggleTodos() }'),
-    '计数胶囊要接点击，并转给壳（清单是宿主的插件面板，只有页面自己点得到）',
+    foot.includes('setOnClickListener { shell.toggleLivePanel() }'),
+    '计数胶囊要接点击，转给壳的浮窗开关',
   );
   assert.ok(
     !foot.includes('isClickable = false'),
     '不能再声明「计数是只读状态」：点了没反应才是真 bug',
   );
-  assert.ok(shell.includes('fun toggleTodos()'), '壳要有一个转调入口');
+  assert.ok(foot.includes('fun setPanelOpen('), '胶囊要有打开态：摊开时换成陶土淡底');
+  assert.ok(shell.includes('override fun toggleLivePanel()'), '壳要有一个开合入口');
+  assert.ok(shell.includes('override fun closeLivePanel()'), '遮罩与返回键都要能收它');
+  assert.ok(shell.includes('override fun isLivePanelOpen()'), '开合是状态，返回键与轮询都要问');
   assert.ok(
-    shell.includes('window.__pocketToggleTodos'),
-    '具体怎么点由注入立面决定：宿主类名是构建哈希，只有 data-testid 稳定',
+    !shell.includes('window.__pocketToggleTodos'),
+    '浮窗是原生画的：四段都来自 /__dsh-pocket/live，不该再转页面里那颗插件面板',
   );
+});
+
+test('浮窗跟系统日夜切换：调色板现读，切换后重铺底色与四张卡', () => {
+  const live = read('LivePanelView.kt');
+  // 需求：manifest 把 uiMode 写进了 configChanges，日夜切换不重建 Activity。
+  // 调色板一旦缓存成 val，浮窗会永远停在切换前那套色上，深色模式里露出一块浅底。
+  assert.ok(
+    /private val p: Theme\.Palette get\(\) = Theme\.palette\(activity\)/.test(live),
+    '调色板要现读，不能缓存',
+  );
+  assert.ok(live.includes('override fun onConfigurationChanged('), '日夜切换要接配置变更');
+  assert.ok(live.includes('private fun paintChrome()'), '底色与抓手的重铺收在一处');
 });
 
 test('起手先问原生哪块板开着：壳会绕开页面直接开关面板', () => {
@@ -361,4 +376,27 @@ test('抽屉与底栏共用同一份进行中清单', () => {
   assert.match(drawer, /shell\.activeSessions\(\)/, '抽屉那一列要用这份清单');
   assert.doesNotMatch(drawer, /wasEngaged\(s\.id\)/, '抽屉里不该再自己算一遍');
   assert.match(shell, /footBar\?\.renderActive\(activeSessions\(\)\.size\)/, '底栏数字读的是同一份清单');
+});
+
+test('浮窗只画有内容的那几段，全空时只留一句', () => {
+  const panel = read('LivePanelView.kt');
+  // 空段整块不出现：四张空卡叠着，等于让人逐个确认「这里也没有」。
+  assert.match(panel, /if \(snapshot\.todoTotal > 0\) addCard\(tasksCard\(snapshot\)\)/, '任务段有清单才建卡');
+  assert.match(panel, /if \(snapshot\.goal != null\) addCard\(goalCard\(snapshot\)\)/, '有目标才建目标卡');
+  assert.match(panel, /if \(snapshot\.agentTotal > 0\) addCard\(teamCard\(snapshot\)\)/, '有子代理才建团队卡');
+  assert.match(
+    panel,
+    /if \(snapshot\.team\.enabled && snapshot\.team\.total > 0\) addCard\(teamTasksCard\(snapshot\)\)/,
+    '团队任务开了且有条目才建共享任务卡',
+  );
+  assert.match(panel, /if \(cards\.childCount == 0\) addCard\(blankCard\(\)\)/, '四段全空也要有一句话，不留空底');
+});
+
+test('重挂原生壳后重问一次安全区：切日夜不能把顶栏顶进状态栏', () => {
+  const shell = read('NativeShell.kt');
+  // 构造期请求发生在挂进窗口之前，系统不回派；切日夜拆层重建后顶栏就压住时钟。
+  const barAt = shell.indexOf('topBar = bar');
+  const reqAt = shell.indexOf('ViewCompat.requestApplyInsets(bar)');
+  assert.ok(barAt > -1 && reqAt > barAt, '挂上顶栏之后要再问一次 insets');
+  assert.match(shell, /ViewCompat\.requestApplyInsets\(foot\)/, '底栏同一条理，也要重问');
 });

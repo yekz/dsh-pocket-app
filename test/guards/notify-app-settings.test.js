@@ -125,7 +125,12 @@ test('NativeShell 挂载二级页并处理返回键', () => {
   const shell = read('app/src-tauri/android/native/NativeShell.kt');
   const panel = read('app/src-tauri/android/native/PanelController.kt');
   assert.match(panel, /NotifySettingsView\(activity, shell\)/, 'PanelController 挂载时创建二级页');
-  assert.match(shell, /fun openNotifySettings\(\) = panels\.openNotifySettings\(\)/, '有打开入口');
+  // 打开入口先收底栏浮窗：浮窗压着正文，不退的话关掉通知页时会突然露出来。
+  assert.match(
+    shell,
+    /override fun openNotifySettings\(\) \{\s*closeLivePanel\(\)\s*panels\.openNotifySettings\(\)/,
+    '有打开入口',
+  );
   assert.match(shell, /fun closeNotifySettings\(\) = panels\.closeNotifySettings\(\)/, '有关闭入口');
   assert.match(panel, /if \(notifyOpen\)[\s\S]*closeNotifySettings\(\)/, '返回键先消费二级页');
 });

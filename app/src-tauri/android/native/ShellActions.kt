@@ -50,7 +50,13 @@ interface ShellActions {
   fun toggleViewMode()
   fun toggleSidebar()
   fun toggleRightbar()
-  fun toggleTodos()
+
+  // ---- 底栏浮窗：任务 / 目标 / 智能体团队 / 共享任务 ----
+
+  /** 点底栏那颗计数胶囊：摊开或收起浮窗。 */
+  fun toggleLivePanel()
+  fun closeLivePanel()
+  fun isLivePanelOpen(): Boolean
   fun isLandscape(): Boolean
   fun setLandscape(on: Boolean)
   fun openExternal(url: String)

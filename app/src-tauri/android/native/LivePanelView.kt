@@ -1,0 +1,695 @@
+package com.yekz.dshpocket.native
+
+import android.app.Activity
+import android.graphics.Paint
+import android.graphics.drawable.LayerDrawable
+import android.text.TextUtils
+import android.view.Gravity
+import android.view.View
+import android.view.ViewGroup
+import android.view.animation.AccelerateInterpolator
+import android.view.animation.DecelerateInterpolator
+import android.widget.FrameLayout
+import android.widget.LinearLayout
+import android.widget.ScrollView
+import android.widget.TextView
+import android.content.res.Configuration
+import org.json.JSONObject
+import java.util.Calendar
+
+/**
+ * 底栏计数胶囊点开的浮窗：任务、目标、智能体团队、共享任务四张卡。
+ *
+ * 读的是同一份宿主投影（/__dsh-pocket/live）：底栏那颗胶囊报数，这里报明细。
+ * 四段挤成一段会变成一锅斜字，所以每段一张卡、卡头一行「标题 + 计数」。
+ *
+ * 版式照 design/live-panel 的 A-卡片堆叠：悬在底栏上方 8dp、四周圆角带抓手、点遮罩收起。
+ * 开是自下而上顶出来、收是贴着底栏落回去，两段动画走同一个位移量，看的是「这块从底栏长出来」。
+ * 遮罩只铺到底栏上沿，底栏那颗胶囊永远点得到——它同时是开和关。
+ */
+class LivePanelView(private val activity: Activity, private val shell: ShellActions) : FrameLayout(activity) {
+
+  // 现读不缓存：manifest 把 uiMode 写进了 configChanges，日夜切换不重建 Activity，
+  // 一旦把调色板存成 val，浮窗会一直停在切换前那套色上。
+  private val p: Theme.Palette get() = Theme.palette(activity)
+
+  private val scrim = View(activity)
+  private val sheet = LinearLayout(activity)
+  private val grab = LinearLayout(activity)
+  private val grabLine = View(activity)
+  private val scroller = ScrollView(activity)
+  private val cards = LinearLayout(activity)
+
+  private var bound: LiveSnapshot? = null
+
+  /** 上一帧算出的浮窗高度：收起动画要从 0 位移到「整块藏到底栏后面」。 */
+  private var sheetHeight = 0
+
+  /** 收起动画正在跑。期间被重新打开的话，动画结束回调不能把浮窗藏掉。 */
+  private var closing = false
+
+  init {
+    visibility = View.GONE
+    // 与宿主抽屉同一档压暗：40% 黑，看得清被盖住的正文，又不挡读。
+    scrim.setBackgroundColor(p.scrim)
+    scrim.setOnClickListener { shell.closeLivePanel() }
+    addView(scrim, FrameLayout.LayoutParams(ViewGroup.LayoutParams.MATCH_PARENT, ViewGroup.LayoutParams.MATCH_PARENT))
+
+    sheet.orientation = LinearLayout.VERTICAL
+    sheet.background = Theme.rounded(p.surface2, dp(14f).toFloat(), p.lineStrong, 1f)
+    // 卡片之间的空白属于浮窗，点它不该穿透到遮罩上把浮窗关掉。
+    sheet.isClickable = true
+    addView(sheet, FrameLayout.LayoutParams(ViewGroup.LayoutParams.MATCH_PARENT, ViewGroup.LayoutParams.WRAP_CONTENT, Gravity.BOTTOM))
+
+    // 抓手：32×3 的一条线。它是「这块能收」的唯一提示，不给就不像浮层。
+    grab.orientation = LinearLayout.HORIZONTAL
+    grab.gravity = Gravity.CENTER
+    grab.setPadding(0, dp(7f), 0, dp(3f))
+    grabLine.setBackgroundDrawable(Theme.rounded(p.lineStrong, dp(1.5f).toFloat()))
+    grab.addView(grabLine, LinearLayout.LayoutParams(dp(32f), dp(3f)))
+    sheet.addView(grab, LinearLayout.LayoutParams(ViewGroup.LayoutParams.MATCH_PARENT, ViewGroup.LayoutParams.WRAP_CONTENT))
+
+    cards.orientation = LinearLayout.VERTICAL
+    cards.setPadding(dp(8f), 0, dp(8f), dp(8f))
+    scroller.overScrollMode = View.OVER_SCROLL_NEVER
+    scroller.addView(cards, FrameLayout.LayoutParams(ViewGroup.LayoutParams.MATCH_PARENT, ViewGroup.LayoutParams.WRAP_CONTENT))
+    // 高度 0 加 weight 1：浮窗总高在 open() 里算好后，滚动区吃剩下的全部空间。
+    sheet.addView(scroller, LinearLayout.LayoutParams(ViewGroup.LayoutParams.MATCH_PARENT, 0, 1f))
+  }
+
+  /**
+   * 按当前调色板重铺底色与描边。日夜切换不重建 Activity，这几处不重画就会停在旧主题上。
+   */
+  private fun paintChrome() {
+    scrim.setBackgroundColor(p.scrim)
+    sheet.background = Theme.rounded(p.surface2, dp(14f).toFloat(), p.lineStrong, 1f)
+    grabLine.setBackgroundDrawable(Theme.rounded(p.lineStrong, dp(1.5f).toFloat()))
+  }
+
+  /**
+   * 系统日夜切换：重铺底色，并让四张卡按新色重建。
+   * 收起状态下只作废已绑定的读数，下次打开自然按新色画。
+   */
+  override fun onConfigurationChanged(newConfig: Configuration) {
+    super.onConfigurationChanged(newConfig)
+    paintChrome()
+    val snapshot = bound
+    bound = null
+    if (snapshot != null && visibility == View.VISIBLE) bind(snapshot)
+  }
+
+  /** 摊开：先按内容算高，再压到底栏上沿，超出部分留给滚动。 */
+  fun open(snapshot: LiveSnapshot, landscape: Boolean, footHeight: Int, topHeight: Int, animate: Boolean = true) {
+    paintChrome()
+    bind(snapshot)
+    closing = false
+    animate().cancel()
+    sheet.animate().cancel()
+
+    val panelWidth = if (width > 0) width else resources.displayMetrics.widthPixels
+    val panelHeight = if (height > 0) height else resources.displayMetrics.heightPixels
+    // 横屏底栏收成右侧竖轨：浮窗让开竖轨的宽度，底部退 8dp 不贴屏幕边。
+    val rail = if (landscape) dp(FootBarView.RAIL_DP) else 0
+    val foot = if (landscape) dp(8f) else footHeight
+    // 与底栏留一道缝：贴死了就像底栏长出的一截，分不出哪块是浮窗哪块是底栏。
+    val gap = dp(8f)
+
+    val scrimLp = scrim.layoutParams as FrameLayout.LayoutParams
+    scrimLp.bottomMargin = foot
+    scrimLp.rightMargin = rail
+    scrim.layoutParams = scrimLp
+
+    val sheetLp = sheet.layoutParams as FrameLayout.LayoutParams
+    sheetLp.leftMargin = dp(8f)
+    sheetLp.rightMargin = dp(8f) + rail
+    sheetLp.bottomMargin = foot + gap
+    val sheetWidth = (panelWidth - sheetLp.leftMargin - sheetLp.rightMargin).coerceAtLeast(dp(160f))
+    // 先按内容量一次：内容矮就贴着内容收边，内容高才封顶到「顶栏下沿再退 16dp」。
+    cards.measure(
+      View.MeasureSpec.makeMeasureSpec(sheetWidth, View.MeasureSpec.EXACTLY),
+      View.MeasureSpec.makeMeasureSpec(0, View.MeasureSpec.UNSPECIFIED),
+    )
+    val grabHeight = dp(7f) + dp(3f) + dp(3f)
+    val maxHeight = (panelHeight - topHeight - foot - gap - dp(16f)).coerceAtLeast(dp(120f))
+    sheetHeight = (cards.measuredHeight + grabHeight).coerceAtMost(maxHeight)
+    sheetLp.height = sheetHeight
+    sheet.layoutParams = sheetLp
+
+    visibility = View.VISIBLE
+    // 读数刷新沿用同一套版式，但不重播开启动画：每 3 秒抖一下会让人以为点错了。
+    if (!animate) {
+      scrim.alpha = 1f
+      sheet.translationY = 0f
+      sheet.alpha = 1f
+      return
+    }
+    // 自下而上顶出来：位移从「整块高度 + 那道缝」归零，末段减速，收尾稳。
+    scrim.alpha = 0f
+    scrim.animate().alpha(1f).setDuration(180).start()
+    sheet.translationY = (sheetHeight + gap).toFloat()
+    sheet.alpha = 0.7f
+    sheet.animate().translationY(0f).alpha(1f).setDuration(260)
+      .setInterpolator(DecelerateInterpolator()).start()
+  }
+
+  fun close() {
+    if (visibility != View.VISIBLE) return
+    closing = true
+    // 与开走同一个位移量往回落，末段加速：像被底栏收回去，不是原地淡出。
+    sheet.animate()
+      .translationY((sheetHeight + dp(8f)).toFloat()).alpha(0.7f)
+      .setDuration(200)
+      .setInterpolator(AccelerateInterpolator())
+      .withEndAction { if (closing) visibility = View.GONE }
+      .start()
+    scrim.animate().alpha(0f).setDuration(180).start()
+  }
+
+  /** 重画四张卡。同一份读数重复推过来时不重建视图——3 秒一拍，没人想每拍删建几十行。 */
+  fun bind(snapshot: LiveSnapshot) {
+    if (snapshot == bound && cards.childCount > 0) return
+    bound = snapshot
+    cards.removeAllViews()
+    // 空的那段整块不出现：四张空卡叠在一起，等于让人逐个确认「这里也没有」。
+    if (snapshot.todoTotal > 0) addCard(tasksCard(snapshot))
+    if (snapshot.goal != null) addCard(goalCard(snapshot))
+    if (snapshot.agentTotal > 0) addCard(teamCard(snapshot))
+    if (snapshot.team.enabled && snapshot.team.total > 0) addCard(teamTasksCard(snapshot))
+    if (cards.childCount == 0) addCard(blankCard())
+  }
+
+  /** 四段都空时只剩这一张卡：给一句话，不留一块空底。 */
+  private fun blankCard(): View {
+    val card = card("这一刻没有清单", "")
+    card.body.addView(empty("任务、目标、子代理、共享任务都还没有"))
+    return card.root
+  }
+
+  private fun addCard(card: View) {
+    cards.addView(
+      card,
+      LinearLayout.LayoutParams(ViewGroup.LayoutParams.MATCH_PARENT, ViewGroup.LayoutParams.WRAP_CONTENT).apply {
+        if (cards.childCount > 0) topMargin = dp(8f)
+      },
+    )
+  }
+
+  // ---- 四张卡 ----
+
+  private fun tasksCard(snapshot: LiveSnapshot): View {
+    val pending = (snapshot.todoTotal - snapshot.todoCompleted - snapshot.todoInProgress).coerceAtLeast(0)
+    val note = if (snapshot.todoTotal <= 0) "" else buildString {
+      if (snapshot.todoCompleted > 0) append("${snapshot.todoCompleted} 完成")
+      if (snapshot.todoInProgress > 0) {
+        if (isNotEmpty()) append(" · ")
+        append("${snapshot.todoInProgress} 进行")
+      }
+      if (pending > 0) {
+        if (isNotEmpty()) append(" · ")
+        append("$pending 待")
+      }
+    }
+    val card = card("任务", note)
+    if (snapshot.todoTotal > 0) {
+      // 与底栏上沿同一个画法：完成格绿、进行中陶土、其余留轨。
+      val bar = SegmentBar(activity).colors(p.done, p.clay, p.lineStrong)
+      bar.setCounts(snapshot.todoTotal, snapshot.todoCompleted, snapshot.todoInProgress)
+      card.body.addView(
+        bar,
+        LinearLayout.LayoutParams(ViewGroup.LayoutParams.MATCH_PARENT, dp(3f)).apply {
+          topMargin = dp(8f)
+          bottomMargin = dp(4f)
+        },
+      )
+    }
+    if (snapshot.todos.isEmpty()) {
+      card.body.addView(empty("没有任务"))
+      return card.root
+    }
+    for (item in snapshot.todos) {
+      card.body.addView(taskRow(item.status, item.content))
+    }
+    return card.root
+  }
+
+  private fun taskRow(status: String, content: String): View {
+    val done = status == "completed"
+    val now = status == "in_progress"
+    val row = LinearLayout(activity).apply {
+      orientation = LinearLayout.HORIZONTAL
+      gravity = Gravity.TOP
+      setPadding(0, dp(6f), 0, dp(6f))
+    }
+    row.addView(dot(status), LinearLayout.LayoutParams(dp(11f), dp(11f)).apply {
+      topMargin = dp(2f)
+      rightMargin = dp(8f)
+    })
+    val tx = Theme.text(activity, 12.5f, if (done) p.faint else if (now) p.ink else p.ink2).apply {
+      text = content
+      maxLines = 3
+      ellipsize = TextUtils.TruncateAt.END
+      if (done) paintFlags = paintFlags or Paint.STRIKE_THRU_TEXT_FLAG
+    }
+    row.addView(tx, LinearLayout.LayoutParams(0, ViewGroup.LayoutParams.WRAP_CONTENT, 1f))
+    if (now) row.addView(side("进行中", hot = true), sideLp())
+    return row
+  }
+
+  private fun goalCard(snapshot: LiveSnapshot): View {
+    val goal = snapshot.goal
+    if (goal == null) {
+      val card = card("进行中的目标", "")
+      card.body.addView(empty("没有进行中的目标"))
+      return card.root
+    }
+    val title = when (goal.phase) {
+      "paused" -> "已暂停的目标"
+      "blocked" -> "受阻的目标"
+      "complete" -> "已完成的目标"
+      else -> "进行中的目标"
+    }
+    val note = if (goal.maxRounds > 0) "第 ${goal.roundsStarted}/${goal.maxRounds} 轮" else "${goal.roundsStarted} 轮"
+    val card = card(title, note)
+    card.body.addView(
+      Theme.text(activity, 12.5f, p.ink2).apply {
+        text = goal.objective
+        setLineSpacing(0f, 1.6f)
+      },
+      LinearLayout.LayoutParams(ViewGroup.LayoutParams.MATCH_PARENT, ViewGroup.LayoutParams.WRAP_CONTENT).apply {
+        topMargin = dp(2f)
+        bottomMargin = dp(6f)
+      },
+    )
+    val meta = LinearLayout(activity).apply {
+      orientation = LinearLayout.HORIZONTAL
+      gravity = Gravity.CENTER_VERTICAL
+      setPadding(0, dp(2f), 0, dp(2f))
+    }
+    meta.addView(Theme.text(activity, 10f, p.clay, Theme.Face.MONO).apply { text = phaseText(goal.phase) })
+    val rest = buildString {
+      append(" · ")
+      if (goal.updatedAt > 0) append("更新于 ${hhmm(goal.updatedAt)}") else append("更新时间未上报")
+      if (goal.blockedReason.isNotEmpty()) append(" · 等：${goal.blockedReason.take(40)}")
+    }
+    meta.addView(
+      Theme.text(activity, 10f, p.faint, Theme.Face.MONO).apply {
+        text = rest
+        maxLines = 2
+        ellipsize = TextUtils.TruncateAt.END
+      },
+      LinearLayout.LayoutParams(0, ViewGroup.LayoutParams.WRAP_CONTENT, 1f),
+    )
+    card.body.addView(meta, LinearLayout.LayoutParams(ViewGroup.LayoutParams.MATCH_PARENT, ViewGroup.LayoutParams.WRAP_CONTENT))
+    return card.root
+  }
+
+  private fun teamCard(snapshot: LiveSnapshot): View {
+    // 卡头只报数，空态那句话由卡身说一次——两处都写「没有子代理」是把同一句话说两遍。
+    val note = "${snapshot.agentTotal} 位 · ${snapshot.agentRunning} 在跑"
+    val card = card("智能体团队", note)
+    val members = snapshot.agents
+    if (members.isEmpty()) {
+      card.body.addView(empty("没有子代理"))
+      return card.root
+    }
+    // 两列格子：一列排下来会撑得很长，而这里每个人只有两行字。
+    val shown = members.take(MEMBER_LIMIT)
+    val grid = LinearLayout(activity).apply { orientation = LinearLayout.VERTICAL }
+    var index = 0
+    while (index < shown.size) {
+      val row = LinearLayout(activity).apply { orientation = LinearLayout.HORIZONTAL }
+      for (column in 0..1) {
+        val member = shown.getOrNull(index + column)
+        if (member == null) {
+          row.addView(View(activity), LinearLayout.LayoutParams(0, dp(1f), 1f))
+          continue
+        }
+        row.addView(
+          memberCell(member),
+          LinearLayout.LayoutParams(0, ViewGroup.LayoutParams.WRAP_CONTENT, 1f).apply {
+            if (column == 0) rightMargin = dp(6f)
+          },
+        )
+      }
+      grid.addView(
+        row,
+        LinearLayout.LayoutParams(ViewGroup.LayoutParams.MATCH_PARENT, ViewGroup.LayoutParams.WRAP_CONTENT).apply {
+          if (grid.childCount > 0) topMargin = dp(6f)
+        },
+      )
+      index += 2
+    }
+    card.body.addView(grid, LinearLayout.LayoutParams(ViewGroup.LayoutParams.MATCH_PARENT, ViewGroup.LayoutParams.WRAP_CONTENT).apply {
+      topMargin = dp(7f)
+    })
+    if (members.size > shown.size) {
+      card.body.addView(empty("还有 ${members.size - shown.size} 位"))
+    }
+    return card.root
+  }
+
+  private fun memberCell(member: LiveAgent): View {
+    val cell = LinearLayout(activity).apply {
+      orientation = LinearLayout.VERTICAL
+      background = Theme.rounded(
+        p.paper,
+        dp(9f).toFloat(),
+        if (member.running) withAlpha(p.clay, 0x57) else p.line,
+        1f,
+      )
+      setPadding(dp(8f), dp(7f), dp(8f), dp(7f))
+    }
+    val who = LinearLayout(activity).apply {
+      orientation = LinearLayout.HORIZONTAL
+      gravity = Gravity.TOP
+    }
+    who.addView(
+      View(activity).apply { background = Theme.rounded(if (member.running) p.clay else p.faint, dp(2.5f).toFloat()) },
+      LinearLayout.LayoutParams(dp(5f), dp(5f)).apply {
+        topMargin = dp(5f)
+        rightMargin = dp(5f)
+      },
+    )
+    who.addView(
+      Theme.text(activity, 12.5f, p.ink2).apply {
+        text = member.label
+        maxLines = 2
+        ellipsize = TextUtils.TruncateAt.END
+      },
+      LinearLayout.LayoutParams(0, ViewGroup.LayoutParams.WRAP_CONTENT, 1f),
+    )
+    cell.addView(who, LinearLayout.LayoutParams(ViewGroup.LayoutParams.MATCH_PARENT, ViewGroup.LayoutParams.WRAP_CONTENT))
+    val since = if (member.startAt > 0) " · ${hhmm(member.startAt)}" else ""
+    val sub = if (member.running) "运行中$since 起" else "已结束$since"
+    cell.addView(
+      Theme.text(activity, 10f, if (member.running) p.clay else p.faint, Theme.Face.MONO).apply {
+        text = sub
+        maxLines = 1
+        ellipsize = TextUtils.TruncateAt.END
+      },
+      LinearLayout.LayoutParams(ViewGroup.LayoutParams.MATCH_PARENT, ViewGroup.LayoutParams.WRAP_CONTENT).apply {
+        topMargin = dp(4f)
+      },
+    )
+    return cell
+  }
+
+  private fun teamTasksCard(snapshot: LiveSnapshot): View {
+    val team = snapshot.team
+    val note = "${team.total} 条 · ${team.open} 未完成"
+    val card = card("共享任务", note)
+    if (team.tasks.isEmpty()) {
+      card.body.addView(empty("没有共享任务"))
+      return card.root
+    }
+    for (task in team.tasks) {
+      card.body.addView(teamTaskRow(task))
+    }
+    return card.root
+  }
+
+  private fun teamTaskRow(task: LiveTask): View {
+    val done = task.status == "completed"
+    val now = task.status == "in_progress"
+    val blocked = task.status == "pending" && task.blockedBy > 0
+    val status = when {
+      done -> "completed"
+      now -> "in_progress"
+      blocked -> "blocked"
+      task.ready -> "ready"
+      else -> "pending"
+    }
+    val row = LinearLayout(activity).apply {
+      orientation = LinearLayout.HORIZONTAL
+      gravity = Gravity.TOP
+      setPadding(0, dp(6f), 0, dp(6f))
+    }
+    row.addView(dot(status), LinearLayout.LayoutParams(dp(11f), dp(11f)).apply {
+      topMargin = dp(2f)
+      rightMargin = dp(8f)
+    })
+    val tx = Theme.text(activity, 12.5f, if (done) p.faint else if (now) p.ink else p.ink2).apply {
+      text = if (task.subject.isEmpty()) task.id else task.subject
+      maxLines = 2
+      ellipsize = TextUtils.TruncateAt.END
+      if (done) paintFlags = paintFlags or Paint.STRIKE_THRU_TEXT_FLAG
+    }
+    row.addView(tx, LinearLayout.LayoutParams(0, ViewGroup.LayoutParams.WRAP_CONTENT, 1f))
+    val label = when {
+      done -> "已完成"
+      now -> task.ownerName.ifEmpty { "进行中" }
+      blocked -> "等 ${task.blockedBy} 个前置"
+      task.ready -> "就绪"
+      else -> "待处理"
+    }
+    row.addView(side(label, hot = now), sideLp())
+    return row
+  }
+
+  // ---- 零件 ----
+
+  private class Card(val root: LinearLayout, val body: LinearLayout, val note: TextView)
+
+  /** 卡头：标题占左、计数贴右。计数是「这一堆有几件」，不是标题的一部分。 */
+  private fun card(title: String, note: String): Card {
+    val root = LinearLayout(activity).apply {
+      orientation = LinearLayout.VERTICAL
+      background = Theme.rounded(p.paper, dp(10f).toFloat(), p.line, 1f)
+      setPadding(dp(11f), dp(10f), dp(11f), dp(8f))
+    }
+    val head = LinearLayout(activity).apply {
+      orientation = LinearLayout.HORIZONTAL
+      // 标题 12.5、计数 10 等宽：两个字面底边对齐才像同一行，用中心对齐会错开半行。
+      gravity = Gravity.BOTTOM
+    }
+    head.addView(
+      Theme.text(activity, 12.5f, p.ink, bold = true).apply {
+        text = title
+        maxLines = 1
+        ellipsize = TextUtils.TruncateAt.END
+      },
+      LinearLayout.LayoutParams(0, ViewGroup.LayoutParams.WRAP_CONTENT, 1f),
+    )
+    val noteView = Theme.text(activity, 11f, p.faint, Theme.Face.MONO).apply {
+      text = note
+      maxLines = 1
+      ellipsize = TextUtils.TruncateAt.END
+      gravity = Gravity.END
+    }
+    head.addView(
+      noteView,
+      LinearLayout.LayoutParams(ViewGroup.LayoutParams.WRAP_CONTENT, ViewGroup.LayoutParams.WRAP_CONTENT).apply {
+        leftMargin = dp(8f)
+      },
+    )
+    root.addView(head, LinearLayout.LayoutParams(ViewGroup.LayoutParams.MATCH_PARENT, ViewGroup.LayoutParams.WRAP_CONTENT))
+    val body = LinearLayout(activity).apply {
+      orientation = LinearLayout.VERTICAL
+      layoutParams = LinearLayout.LayoutParams(ViewGroup.LayoutParams.MATCH_PARENT, ViewGroup.LayoutParams.WRAP_CONTENT).apply {
+        topMargin = dp(2f)
+      }
+    }
+    root.addView(body)
+    return Card(root, body, noteView)
+  }
+
+  private fun empty(label: String): TextView = Theme.text(activity, 12f, p.faint).apply {
+    text = label
+    setPadding(0, dp(6f), 0, dp(2f))
+  }
+
+  private fun side(label: String, hot: Boolean): TextView =
+    Theme.text(activity, 10f, if (hot) p.clay else p.faint, Theme.Face.MONO).apply {
+      text = label
+      maxLines = 1
+      ellipsize = TextUtils.TruncateAt.END
+    }
+
+  private fun sideLp(): LinearLayout.LayoutParams =
+    LinearLayout.LayoutParams(ViewGroup.LayoutParams.WRAP_CONTENT, ViewGroup.LayoutParams.WRAP_CONTENT).apply {
+      leftMargin = dp(6f)
+      topMargin = dp(2f)
+    }
+
+  /**
+   * 行首那颗状态点。
+   *
+   * 四种形状对应四种处境：实心绿＝做完、陶土带芯＝正在做、蓝圈＝就绪、虚线＝等前置。
+   * 只靠文字颜色区分的话，一屏几十行扫下来分不出「在跑」和「没轮到」。
+   */
+  private fun dot(status: String): View {
+    val view = View(activity)
+    val size = dp(5.5f).toFloat()
+    view.background = when (status) {
+      "completed" -> Theme.rounded(p.done, size)
+      "in_progress" -> LayerDrawable(
+        arrayOf(Theme.rounded(p.clay, size), Theme.rounded(p.paper, size)),
+      ).apply { setLayerInset(1, dp(3f), dp(3f), dp(3f), dp(3f)) }
+      "ready" -> Theme.ring(activity, p.blue)
+      "blocked" -> Theme.ring(activity, p.lineStrong).apply {
+        setStroke(dp(1.5f), p.lineStrong, dp(2f).toFloat(), dp(2f).toFloat())
+      }
+      else -> Theme.ring(activity, p.faint)
+    }
+    return view
+  }
+
+  private fun phaseText(phase: String): String = when (phase) {
+    "paused" -> "已暂停"
+    "blocked" -> "受阻"
+    "complete" -> "已完成"
+    else -> "进行中"
+  }
+
+  private fun hhmm(at: Long): String {
+    if (at <= 0) return "—"
+    val c = Calendar.getInstance().apply { timeInMillis = at }
+    return "%02d:%02d".format(c.get(Calendar.HOUR_OF_DAY), c.get(Calendar.MINUTE))
+  }
+
+  private fun withAlpha(color: Int, alpha: Int): Int = (color and 0x00FFFFFF) or (alpha shl 24)
+
+  private fun dp(value: Float): Int = Theme.dp(activity, value)
+
+  companion object {
+    /** 团队卡最多画 8 位：两列四行，再多就得滚，而这条卡的用处是「一眼看谁在跑」。 */
+    private const val MEMBER_LIMIT = 8
+  }
+}
+
+/** 一次读数的完整快照：底栏只用计数，浮窗要全部。 */
+data class LiveSnapshot(
+  val todos: List<LiveTodo> = emptyList(),
+  val todoTotal: Int = 0,
+  val todoCompleted: Int = 0,
+  val todoInProgress: Int = 0,
+  val agents: List<LiveAgent> = emptyList(),
+  val agentTotal: Int = 0,
+  val agentRunning: Int = 0,
+  val goal: LiveGoal? = null,
+  val team: LiveTeam = LiveTeam(),
+)
+
+data class LiveTodo(val content: String, val status: String)
+
+/** 团队卡的一员：startAt 是子会话创建时间，用来写「运行中 · 12:04 起」。 */
+data class LiveAgent(val label: String, val startAt: Long, val running: Boolean)
+
+data class LiveGoal(
+  val objective: String,
+  val phase: String,
+  val roundsStarted: Int,
+  val maxRounds: Int,
+  val updatedAt: Long,
+  val blockedReason: String = "",
+)
+
+data class LiveTeam(
+  val enabled: Boolean = false,
+  val total: Int = 0,
+  val open: Int = 0,
+  val tasks: List<LiveTask> = emptyList(),
+)
+
+/** 共享任务一条：ready 只对 pending 有意义，blockedBy 是前置条数。 */
+data class LiveTask(
+  val id: String,
+  val subject: String,
+  val status: String,
+  val ownerName: String,
+  val ready: Boolean,
+  val blockedBy: Int,
+)
+
+/**
+ * 桥回来的 JSON → 快照。
+ *
+ * 解析失败一律回 null：宁可这一拍不更新，也不要把半份读数画成「没有任务」——
+ * 那会让用户以为清单被清空了。
+ */
+fun parseLiveSnapshot(raw: String?): LiveSnapshot? {
+  val text = raw?.trim().orEmpty()
+  if (!text.startsWith("{")) return null
+  val root = try {
+    JSONObject(text)
+  } catch (e: Throwable) {
+    return null
+  }
+  if (root.optString("error", "").isNotEmpty()) return null
+  val todos = root.optJSONObject("todos")
+  val agents = root.optJSONObject("agents")
+
+  val items = ArrayList<LiveTodo>()
+  val todoArray = todos?.optJSONArray("items")
+  if (todoArray != null) {
+    for (i in 0 until todoArray.length()) {
+      val item = todoArray.optJSONObject(i) ?: continue
+      items.add(LiveTodo(item.optString("content", ""), item.optString("status", "pending")))
+    }
+  }
+
+  val members = ArrayList<LiveAgent>()
+  val memberArray = agents?.optJSONArray("members")
+  if (memberArray != null) {
+    for (i in 0 until memberArray.length()) {
+      val member = memberArray.optJSONObject(i) ?: continue
+      members.add(
+        LiveAgent(
+          label = member.optString("label", member.optString("id", "")),
+          startAt = member.optLong("startAt", 0L),
+          running = member.optBoolean("running", false),
+        ),
+      )
+    }
+  }
+
+  val goalValue = root.optJSONObject("goal")
+  val goal = if (goalValue != null && goalValue.has("objective")) {
+    LiveGoal(
+      objective = goalValue.optString("objective", ""),
+      phase = goalValue.optString("phase", "active"),
+      roundsStarted = goalValue.optInt("roundsStarted", 0),
+      maxRounds = goalValue.optInt("maxRounds", 0),
+      updatedAt = goalValue.optLong("updatedAt", 0L),
+      blockedReason = goalValue.optString("blockedReason", ""),
+    )
+  } else {
+    null
+  }
+
+  val teamValue = root.optJSONObject("team")
+  val tasks = ArrayList<LiveTask>()
+  val taskArray = teamValue?.optJSONArray("tasks")
+  if (taskArray != null) {
+    for (i in 0 until taskArray.length()) {
+      val task = taskArray.optJSONObject(i) ?: continue
+      tasks.add(
+        LiveTask(
+          id = task.optString("id", ""),
+          subject = task.optString("subject", ""),
+          status = task.optString("status", "pending"),
+          ownerName = task.optString("ownerName", ""),
+          ready = task.optBoolean("ready", false),
+          blockedBy = task.optInt("blockedBy", 0),
+        ),
+      )
+    }
+  }
+
+  return LiveSnapshot(
+    todos = items,
+    todoTotal = todos?.optInt("total", 0) ?: 0,
+    todoCompleted = todos?.optInt("completed", 0) ?: 0,
+    todoInProgress = todos?.optInt("inProgress", 0) ?: 0,
+    agents = members,
+    agentTotal = agents?.optInt("total", 0) ?: 0,
+    agentRunning = agents?.optInt("running", 0) ?: 0,
+    goal = goal,
+    team = LiveTeam(
+      enabled = teamValue?.optBoolean("enabled", false) ?: false,
+      total = teamValue?.optInt("total", 0) ?: 0,
+      open = teamValue?.optInt("open", 0) ?: 0,
+      tasks = tasks,
+    ),
+  )
+}
