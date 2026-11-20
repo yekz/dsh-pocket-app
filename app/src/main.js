@@ -1035,6 +1035,10 @@ async function openChatView(serverId, sessionId) {
   // 顶栏的平台图标/标题据此立即重画，不再靠 2 秒一轮的快照慢慢猜——
   // 快照只做冷启动兜底。改动要同步 tools/patch-android-gradle.mjs 的桥模板。
   try { window.PocketUI?.noteTarget?.(serverId, sessionId); } catch (e) { /* 没有原生桥时忽略 */ }
+  // 原生聊天页打开的任何会话都要登记「最近看过」，和点抽屉会话走同一套账：
+  // 切模式回原生若落地参数缺失会退化到 lastViewed()/fallbackSession()，
+  // 这里不记，那条账就停在旧会话，表现为「当前会话不加载，切别条才显示」。
+  noteViewed(serverId, sessionId);
   showView('chat');
   const root = $('#chatRoot');
   if (!root) return;
@@ -1754,6 +1758,7 @@ if (bootServer && !(startView === 'chat' && readViewMode() === 'native')) {
       }
     }
     await connect(target);
+    hideBootCover();
   })();
 }
 
