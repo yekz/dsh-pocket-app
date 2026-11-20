@@ -203,8 +203,16 @@ test('同实例重连顶替 → 日志含 oldIp/uptimeSec/newIp，不含密钥',
 });
 
 // ── 项 5：注册窗口 → 5 秒内未注册即断开 ──
+// 用测试专用门闩把窗口缩到 250ms（生产恒为 5000ms，由下方守卫钉住）。
+// 断言按注入值等比缩放：既验「到点关闭」，也验「不会过早关闭」，强度不降。
+const TEST_REGISTER_WINDOW_MS = 250;
+const testRegisterEnv = {
+  NODE_ENV: 'test',
+  RELAY_TEST_REGISTER_TIMEOUT_MS: String(TEST_REGISTER_WINDOW_MS),
+};
+
 test('控制连接连上后 5 秒未注册 → 被服务端关闭', async (t) => {
-  const relay = await startRelay(t);
+  const relay = await startRelay(t, testRegisterEnv);
   const start = Date.now();
   const ws = new WebSocket(`ws://127.0.0.1:${relay.controlPort}/_relay/connect`);
   await new Promise((resolve, reject) => {
@@ -213,13 +221,15 @@ test('控制连接连上后 5 秒未注册 → 被服务端关闭', async (t) =>
   });
   const code = await new Promise((resolve) => {
     ws.once('close', resolve);
-    setTimeout(() => resolve(-1), 8000).unref();
+    setTimeout(() => resolve(-1), TEST_REGISTER_WINDOW_MS * 8).unref();
   });
   const elapsed = Date.now() - start;
   assert.equal(code, 1008, `超时关闭码应为 1008，实际=${code}`);
+  const lower = TEST_REGISTER_WINDOW_MS * 0.9;
+  const upper = TEST_REGISTER_WINDOW_MS * 4;
   assert.ok(
-    elapsed >= 4500 && elapsed <= 7000,
-    `应在 5 秒左右关闭，实际 ${elapsed}ms`,
+    elapsed >= lower && elapsed <= upper,
+    `应在 ${TEST_REGISTER_WINDOW_MS}ms 左右关闭（${lower}-${upper}ms），实际 ${elapsed}ms`,
   );
 });
 

@@ -78,7 +78,16 @@ const TUNNEL_PATHS = new Set([CONTROL_PATH, MOBILE_TUNNEL_PATH]);
 // 的对外地址，所以在业务口上本地应答，不穿过隧道。
 const MOBILE_HEALTH_PATHS = new Set(['/healthz', '/api/mobile/v1/health']);
 const MOBILE_HEALTH_SERVICE = 'dsh-mobile-relay';
-const REGISTER_TIMEOUT_MS = 5_000;
+// 注册窗口是安全控制 F4（连接建立后 5 秒内未 register 即断开，见 docs/安全/2026-11-12-自建中转安全审计.md）。
+// 生产恒为 5000 ms。测试为免真等 5 秒，允许注入更短窗口，但必须同时满足 NODE_ENV=test
+// 且覆盖值是正整数；双重门闩防止误配或生产环境把这条安全窗口改短。
+const TEST_REGISTER_TIMEOUT_MS = Number(process.env.RELAY_TEST_REGISTER_TIMEOUT_MS);
+const REGISTER_TIMEOUT_MS =
+  process.env.NODE_ENV === 'test'
+  && Number.isInteger(TEST_REGISTER_TIMEOUT_MS)
+  && TEST_REGISTER_TIMEOUT_MS > 0
+    ? TEST_REGISTER_TIMEOUT_MS
+    : 5_000;
 const MAX_FAILED_REGISTRATIONS_PER_MIN = 5;
 
 if (!PUBLIC_HOST) fail('缺少 RELAY_PUBLIC_HOST（公网主机名，用于重建 Host 头）');

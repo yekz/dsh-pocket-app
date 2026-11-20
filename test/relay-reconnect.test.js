@@ -4,7 +4,7 @@
 import { test } from 'node:test';
 import assert from 'node:assert/strict';
 import { spawn } from 'node:child_process';
-import { createServer } from 'node:net';
+import { connect, createServer } from 'node:net';
 import { fileURLToPath } from 'node:url';
 import { dirname, join } from 'node:path';
 
@@ -15,6 +15,32 @@ const SECRET = 'x'.repeat(40);
 const PUBLIC_HOST = 'reconnect.test:8443';
 
 const delay = (ms) => new Promise((r) => setTimeout(r, ms));
+
+/** 等 TCP 端口真正有服务在听（connect 成功），替代固定 sleep。 */
+async function waitPort(port, timeoutMs = 5000) {
+  const deadline = Date.now() + timeoutMs;
+  while (Date.now() < deadline) {
+    const ok = await new Promise((resolve) => {
+      const sock = connect(port, '127.0.0.1');
+      sock.setTimeout(200);
+      sock.once('connect', () => { sock.destroy(); resolve(true); });
+      sock.once('error', () => { sock.destroy(); resolve(false); });
+      sock.once('timeout', () => { sock.destroy(); resolve(false); });
+    });
+    if (ok) return;
+    await delay(25);
+  }
+  throw new Error(`端口 ${port} 在 ${timeoutMs}ms 内未就绪`);
+}
+
+/** 等子进程真正退出，替代固定 sleep。 */
+function waitExit(child, timeoutMs = 5000) {
+  if (child.exitCode !== null || child.signalCode !== null) return Promise.resolve();
+  return new Promise((resolve, reject) => {
+    const timer = setTimeout(() => reject(new Error('relay 未在期限内退出')), timeoutMs);
+    child.once('exit', () => { clearTimeout(timer); resolve(); });
+  });
+}
 
 async function freePort() {
   return await new Promise((resolve) => {
@@ -41,11 +67,16 @@ function startRelay(busyPort, controlPort) {
   });
   const ready = new Promise((resolve, reject) => {
     const onData = (buf) => {
-      if (String(buf).includes('control port listening')) resolve();
+      if (String(buf).includes('control port listening')) {
+        clearTimeout(timer);
+        resolve();
+      }
     };
     child.stdout.on('data', onData);
     child.stderr.on('data', onData);
-    setTimeout(() => reject(new Error('relay did not start in time')), 8000);
+    // 必须在就绪时清掉：否则这个定时器让事件循环多挂 8 秒，拖慢整个测试文件。
+    const timer = setTimeout(() => reject(new Error('relay did not start in time')), 8000);
+    timer.unref();
   });
   return { child, ready };
 }
@@ -74,7 +105,7 @@ test('中转重启后隧道自动重连', { timeout: 30_000 }, async (t) => {
     http.createServer((req, res) => { res.writeHead(200); res.end('ok'); }).listen(${previous}, '127.0.0.1');
   `], { stdio: 'ignore' });
   t.after(() => { try { upstream.kill('SIGKILL'); } catch { /* 忽略 */ } });
-  await delay(300);
+  await waitPort(previous);
 
   const tunnel = await startRelayTunnel({
     url: `ws://127.0.0.1:${controlPort}/_relay/connect`,
@@ -87,9 +118,10 @@ test('中转重启后隧道自动重连', { timeout: 30_000 }, async (t) => {
 
   assert.equal((await health(busyPort)).tunnels.length, 1);
 
-  // 重启中转：旧进程退出（隧道收到 1001），新进程在同端口起来
-  relay.child.kill('SIGTERM');
-  await delay(500);
+  // 重启中转：等旧进程真正退出（隧道收到 1001），新进程在同端口起来
+  const oldChild = relay.child;
+  oldChild.kill('SIGTERM');
+  await waitExit(oldChild);
   relay = startRelay(busyPort, controlPort);
   await relay.ready;
 
