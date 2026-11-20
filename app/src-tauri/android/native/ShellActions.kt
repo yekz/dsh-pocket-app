@@ -60,6 +60,12 @@ interface ShellActions {
   fun scanAdd()
   fun showHeartbeat(serverId: String, name: String, platform: String, line: LineStatus)
 
+  // ---- 会话产物 ----
+  /** App 内预览代码 / Markdown 产物。url 已带当前线路 token，独立 WebView 里渲染。 */
+  fun showArtifactPreview(name: String, url: String)
+  /** 其他文件走系统下载器，避免 ACTION_VIEW 在浏览器里打开下载链接。 */
+  fun downloadArtifact(url: String, name: String)
+
   // ---- 反馈 ----
   fun flash(message: String)
 }

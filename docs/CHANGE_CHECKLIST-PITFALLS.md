@@ -502,3 +502,21 @@
 3. 守卫：`test/relay-e2e.test.js`「隧道断开时浏览器侧 WebSocket 收到明确 close 帧（非 1006）」断言 close code=1011；`test/history-agent.test.js`「历史刷新失败后按退避重试，恢复时注入历史」断言重试到成功并注入。
 4. 别顺着日志噪音改：chat-scroll 轮询超时（`chat.jsx:98-99` 找不到聊天容器）、`Session reference released`（DSH harness 会话引用）、`resource failed blob:`（WebView blob 失效）都是错误页的伴随现象，不是根因。
 5. 安全：本次只动 ws 关闭帧语义与前端重试，不碰 Host 判定 / 鉴权 / 密钥 / 头部重建 / TLS / 缓存；两份安全审计（`docs/安全/2026-11-12-源码安全审计.md`、`2026-11-12-自建中转安全审计.md`）已读，无新漏洞面，F5 的 1012 顶替语义保留。
+
+### 5.40 手机「会话产物」抽屉落点是原生 RightDrawerView.kt，不是 facade JS；真实 diff 要透传坐标
+
+现象：给产物里的代码 / Markdown 文件加 App 内预览，改 `app/src-tauri/src/lib.rs` 里的 `REMOTE_FACADE_JS`（约 :8503-8610）在手机上毫无效果；点产物文件名不是下载，而是跳出 DSH 网页。
+
+根因：
+
+- Android 构建里 facade JS 被 `NATIVE_SHELL_CSS`（`lib.rs:7375`）`display:none` 隐藏。手机上真正画产物的是原生 `RightDrawerView.kt:artifactRow()`；Rust 侧 `push_event(KIND_ARTIFACTS)` → `NativeShell.kt` → `rightDrawer.renderArtifacts`。改网页侧等于改了一个不显示的副本。
+- 点产物原来走 `row.setOnClickListener { shell.openExternal(url) }` → Rust `open_external`（tauri_plugin_opener）→ `ACTION_VIEW` → 浏览器，所以表现为「点下载打开网页」，根本没下载。
+- 产物 changed 项只有 `added/deleted` 行数，没有 diff 文本（`lib/artifacts.mjs:parseChangesSummary`）。真实 diff 在宿主 `/api/changes.diff`，必须带 `sessionId + seq + index` 三样坐标，而旧产物快照只有 path/name/source/added/deleted，缺坐标。
+
+判据/姿势：
+
+1. 落点先判环境：`cfg(mobile)` / `NATIVE_SHELL_CSS` 决定 facade 是否显示。手机上改原生抽屉，别改被隐藏的 facade。
+2. 可预览文件（md / 代码 / txt / log / diff…）走 App 内 WebView 预览页（`lib/artifact-preview.mjs` 自包含 HTML，markdown-it + highlight.js + DOMPurify）；其他文件走 `android.app.DownloadManager`，不用 `openExternal`。
+3. diff 坐标在 `parseChangesSummary` 用 `forEach((f, index))` 补 `sessionId/index`，随产物快照透传；`Artifact` 数据类加 `sessionId:String` / `index:Int`；预览页把 `sessionId/seq/index` 拼进 URL；插件新增 `CHANGES_DIFF_PATH` 代理端点转发宿主 `workspaceChanges.diff`，带 token 鉴权 + 路径白名单 + no-store + 不记 token 日志。
+4. 安全：渲染 HTML 必须过 DOMPurify（审计里客户端 0 处 innerHTML）；diff 端点在统一 authCheck 之后短路，坐标校验 `/^\d$/`，结果 path 过 isAllowed 白名单。
+5. 守卫：`test/guards/artifact-preview-native.test.js` 钉 Kotlin 落点 + 字段 + URL 坐标；`test/artifacts-diff.test.js` 钉端点鉴权 / 白名单 / no-store；`test/artifacts-preview-diff.test.js` 钉双模式切换与 hunks 渲染；`test/guards/remote-facade.test.js` / `artifacts-wiring.test.js` 钉 facade 与快照接线。

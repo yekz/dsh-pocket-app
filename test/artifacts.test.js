@@ -93,13 +93,49 @@ test('parseChangesSummary 把行数映射成 changed 产物', () => {
   };
   const out = parseChangesSummary(summary, { seq: 9, turn: 4 });
   assert.deepEqual(out, [
-    { path: '/w/a.txt', name: 'a.txt', source: 'changed', added: 3, deleted: 1, seq: 9, turn: 4 },
+    { path: '/w/a.txt', name: 'a.txt', source: 'changed', added: 3, deleted: 1, seq: 9, turn: 4, sessionId: '', index: 0 },
   ]);
 });
 
 test('parseChangesSummary 坏数据返回空数组', () => {
   assert.deepEqual(parseChangesSummary(null, { seq: 1, turn: 1 }), []);
   assert.deepEqual(parseChangesSummary({ files: 'bad' }, { seq: 1, turn: 1 }), []);
+});
+
+test('parseChangesSummary 给每个 changed 文件带 sessionId 和文件 index', () => {
+  const summary = {
+    turn: 4,
+    files: [
+      { path: '/w/a.txt', display: 'a.txt', added: 3, deleted: 1 },
+      { path: '/w/b.txt', display: 'b.txt', added: 1, deleted: 0 },
+    ],
+  };
+  const out = parseChangesSummary(summary, { seq: 9, turn: 4, sessionId: 'sess-77' });
+  assert.equal(out.length, 2);
+  assert.equal(out[0].sessionId, 'sess-77');
+  assert.equal(out[0].index, 0);
+  assert.equal(out[1].sessionId, 'sess-77');
+  assert.equal(out[1].index, 1);
+});
+
+test('buildArtifactList 透传 sessionId 和 index 到 changed 产物', () => {
+  const changed = [{
+    seq: 9, turn: 4,
+    files: [{ path: '/w/a.txt', name: 'a.txt', source: 'changed', added: 1, deleted: 0, seq: 9, turn: 4, sessionId: 'sess-77', index: 0 }],
+  }];
+  const out = buildArtifactList([], changed);
+  assert.equal(out[0].sessionId, 'sess-77');
+  assert.equal(out[0].index, 0);
+});
+
+test('changed 产物缺 sessionId/index 时不生成 diff 坐标字段', () => {
+  const changed = [{
+    seq: 9, turn: 4,
+    files: [{ path: '/w/a.txt', name: 'a.txt', source: 'changed', added: 1, deleted: 0, seq: 9, turn: 4 }],
+  }];
+  const out = buildArtifactList([], changed);
+  assert.equal(out[0].sessionId, undefined);
+  assert.equal(out[0].index, undefined);
 });
 
 test('buildArtifactList 交付优先：同路径的 changed 被丢弃', () => {

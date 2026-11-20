@@ -4,6 +4,7 @@ import android.app.Activity
 import android.content.Context
 import android.graphics.Color
 import android.net.ConnectivityManager
+import android.net.Uri
 import android.net.Network
 import android.net.NetworkCapabilities
 import android.os.SystemClock
@@ -152,6 +153,14 @@ class NativeShell(
    * 打开会话时的进度层，层级最高：导航期间页面不在，只有它能显示「现在在等什么」。
    */
   private var openProgress: OpenProgressOverlay? = null
+
+  /**
+   * 会话产物预览层：代码 / Markdown 在 App 内用它渲染，点和下载彻底分开。
+   * 开着时独占返回键与横滑手势（panelSideFor 返回 0），避免被抽屉抢走。
+   */
+  private var artifactPreview: WebView? = null
+  private var artifactPreviewOverlay: android.widget.FrameLayout? = null
+  private var previewOverlayOpen = false
 
   /** 导航期间的流量刷新器。收尾或失败都要停，否则遮罩撤了还在跑。 */
   private var trafficTick: Runnable? = null
@@ -1566,6 +1575,100 @@ class NativeShell(
   }
 
   /**
+   * 会话产物预览：把代码 / Markdown 产物装进 App 内独立 WebView。
+   *
+   * 独立 WebView 而不是复用主 WebView：预览页要盖在抽屉之上、单独吃返回键与右滑手势，
+   * 复用会污染远程页的历史栈与导航权威。url 指向本机回环的 /__dsh-pocket/preview，
+   * token 由 LineRelay 按当前线路自动补，这里不碰凭据。
+   */
+  override fun showArtifactPreview(name: String, url: String) {
+    if (url.isEmpty()) return
+    closeArtifactPreview()
+    val activity = activity
+    val statusBar = activity.resources.getIdentifier("status_bar_height", "dimen", "android")
+      .let { if (it > 0) activity.resources.getDimensionPixelSize(it) else 0 }
+
+    val outer = android.widget.FrameLayout(activity).apply {
+      setBackgroundColor(android.graphics.Color.rgb(0xFA, 0xF9, 0xF7))
+      // 整块覆盖层压在宿主最上层；WebView 自带 topMargin 避开系统状态栏。
+      fitsSystemWindows = false
+    }
+
+    val web = WebView(activity).apply {
+      settings.javaScriptEnabled = true
+      settings.domStorageEnabled = true
+      settings.loadWithOverviewMode = true
+      settings.useWideViewPort = true
+      settings.setSupportZoom(true)
+      settings.builtInZoomControls = true
+      settings.displayZoomControls = false
+      webViewClient = android.webkit.WebViewClient()
+      // 只暴露关闭与就绪两个方法；HTML 由本仓库生成，文件内容已按 JSON 转义。
+      addJavascriptInterface(object {
+        @android.webkit.JavascriptInterface
+        fun close() { activity.runOnUiThread { closeArtifactPreview() } }
+        @android.webkit.JavascriptInterface
+        fun ready() { /* 渲染完成信号，供自动化验收读取 */ }
+      }, "DshPreview")
+    }
+
+    outer.addView(web, android.widget.FrameLayout.LayoutParams(
+      ViewGroup.LayoutParams.MATCH_PARENT, ViewGroup.LayoutParams.MATCH_PARENT,
+    ).apply { topMargin = statusBar })
+    host.addView(outer, android.widget.FrameLayout.LayoutParams(
+      ViewGroup.LayoutParams.MATCH_PARENT, ViewGroup.LayoutParams.MATCH_PARENT,
+    ))
+    artifactPreview = web
+    artifactPreviewOverlay = outer
+    previewOverlayOpen = true
+    web.loadUrl(url)
+    android.util.Log.d("DshPocket", "[artifact] 预览打开：$name")
+  }
+
+  /** 关预览层：返回键、页面里的返回按钮、右滑返回都走这里。 */
+  private fun closeArtifactPreview() {
+    if (!previewOverlayOpen) return
+    previewOverlayOpen = false
+    artifactPreviewOverlay?.let { (it.parent as? ViewGroup)?.removeView(it) }
+    artifactPreview?.let { wv ->
+      wv.stopLoading()
+      wv.clearHistory()
+      wv.destroy()
+    }
+    artifactPreview = null
+    artifactPreviewOverlay = null
+  }
+
+  /**
+   * 其他文件走系统 DownloadManager。
+   *
+   * 之前 open_external 在 Android 上是 ACTION_VIEW，指向带 content-disposition 的下载链接，
+   * 系统把它当网页交给浏览器，于是「点下载打开 dsh 网页」。DownloadManager 真正落盘。
+   * token 由 LineRelay 按当前线路补；这里不手拼凭据。
+   */
+  override fun downloadArtifact(url: String, name: String) {
+    if (url.isEmpty()) return
+    val dm = activity.getSystemService(Context.DOWNLOAD_SERVICE) as? android.app.DownloadManager ?: run {
+      flash("下载服务不可用")
+      return
+    }
+    val safe = name.substringAfterLast('/').replace(Regex("[\\/:*?\"<>|]"), "_")
+      .ifBlank { "artifact" }
+    val req = android.app.DownloadManager.Request(Uri.parse(url))
+      .setTitle(safe)
+      .setDescription("会话产物")
+      .setNotificationVisibility(android.app.DownloadManager.Request.VISIBILITY_VISIBLE_NOTIFY_COMPLETED)
+      .setDestinationInExternalPublicDir(android.os.Environment.DIRECTORY_DOWNLOADS, safe)
+    try {
+      dm.enqueue(req)
+      flash("已开始下载：$safe")
+      android.util.Log.d("DshPocket", "[artifact] 下载入队：$safe")
+    } catch (e: Throwable) {
+      flash("下载失败：${e.message ?: "未知错误"}")
+    }
+  }
+
+  /**
    * 查一次更新。清单里有比当前更新的版本就回调那份信息，否则回调 null。
    * 版本比较只认数字段：`0.3.10` 必须大于 `0.3.9`，字符串比较会判反。
    */
@@ -2112,6 +2215,8 @@ class NativeShell(
    * 另一侧就会把这一手抢走，表现成两块板同时往外露。
    */
   fun panelSideFor(dx: Float): Int {
+    // 预览层开着时独占手势：画布不再接管横滑，右滑交给预览 WebView 自己处理。
+    if (previewOverlayOpen) return 0
     if (leftPx > VISIBLE_PX) return -1
     if (rightPx > VISIBLE_PX) return 1
     if (drawerOpen) return -1
@@ -2358,6 +2463,11 @@ class NativeShell(
 
   /** 返回键：通知页 → 日志页 → 设置页 → 右抽屉 → 左抽屉 → 交给系统。返回 true 表示已消费。 */
   fun handleBack(): Boolean {
+    // 预览层在最上面：返回键先关它，别让下面的抽屉跟着一起收。
+    if (previewOverlayOpen) {
+      closeArtifactPreview()
+      return true
+    }
     if (panels.handleBack()) return true
     if (rightOpen) {
       closeRightDrawer()

@@ -10,12 +10,20 @@ test('章节标题行的计数用 0dp 权重贴右，和时间留有间距', () 
   const head = kt.match(/private fun sectionHead\([\s\S]*?\n  \}/)?.[0] ?? '';
   assert.ok(head.length > 200, '要能定位到 sectionHead 函数体');
   assert.ok(
-    head.includes('LinearLayout.LayoutParams(0, LinearLayout.LayoutParams.WRAP_CONTENT, 1f'),
-    '计数宽度要 0dp + 权重 1f：WRAP_CONTENT 配权重拿不到剩余空间，gravity 落空',
+    head.includes('LinearLayout.LayoutParams(0, LinearLayout.LayoutParams.MATCH_PARENT, 1f'),
+    '计数宽度 0dp + 权重 1f、高度 MATCH_PARENT：占满右侧并给垂直居中整行高度',
   );
   assert.ok(
-    /\.apply \{ gravity = Gravity\.END; leftMargin = Theme\.dp\(context, 8f\) \}/.test(head),
-    '计数要 gravity END 贴右，并加 8dp 左间距，避免 00:338渠道 粘连',
+    /cnt\.gravity = Gravity\.END or Gravity\.CENTER_VERTICAL/.test(head),
+    '水平 LinearLayout 里 LayoutParams.gravity 管的是垂直方向，水平贴右必须设 TextView 自身 gravity END',
+  );
+  assert.ok(
+    /LinearLayout\.LayoutParams\(0, LinearLayout\.LayoutParams\.MATCH_PARENT, 1f\)/.test(head),
+    '计数高度 MATCH_PARENT：让 CENTER_VERTICAL 有整行高度可用，与标题垂直居中对齐',
+  );
+  assert.ok(
+    /leftMargin = Theme\.dp\(context, 8f\)/.test(head),
+    '保留 8dp 左间距，避免 00:338渠道 粘连',
   );
 });
 

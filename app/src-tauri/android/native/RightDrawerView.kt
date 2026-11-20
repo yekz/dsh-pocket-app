@@ -38,6 +38,33 @@ class RightDrawerView(context: Context, private val shell: ShellActions) : Frame
   companion object {
     /** 与 lib/artifacts.mjs 的 FILE_DOWNLOAD_PATH 同值（SSOT 守卫不扫 .kt，这里手动对齐）。 */
     const val FILE_DOWNLOAD_PATH = "/__dsh-pocket/file"
+    /** 与 lib/artifact-preview.mjs 的 PREVIEW 端点同值；可预览文件走这里拿自包含 HTML。 */
+    const val ARTIFACT_PREVIEW_PATH = "/__dsh-pocket/preview"
+    /** 与 lib/artifacts-diff.mjs 的 CHANGES_DIFF_PATH 同值（SSOT 守卫不扫 .kt，手动对齐）。预览页据此取真实 diff。 */
+    const val CHANGES_DIFF_PATH = "/__dsh-pocket/changes-diff"
+
+    /** 与后端 lib/artifact-preview.mjs 的 PREVIEW_EXT 对齐：代码 / Markdown 文本才预览，二进制仍下载。 */
+    private val PREVIEW_EXT = setOf(
+      "md", "markdown", "mdx",
+      "js", "jsx", "mjs", "cjs", "ts", "tsx",
+      "json", "jsonc", "yaml", "yml", "toml", "ini", "conf",
+      "py", "rb", "go", "rs", "java", "kt", "kts", "c", "h", "cpp", "hpp", "cs", "php", "swift",
+      "sh", "bash", "zsh", "fish", "ps1", "bat", "cmd",
+      "html", "htm", "css", "scss", "less", "sass", "vue", "svelte",
+      "sql", "graphql", "proto", "xml", "svg",
+      "txt", "log", "csv", "env", "properties", "diff", "patch", "gitignore",
+    )
+
+    /** 按文件名判是否 App 内预览。Dockerfile / Makefile / .gitignore 也算文本。 */
+    fun isPreviewable(name: String): Boolean {
+      val base = name.substringAfterLast('/').substringAfterLast('\\')
+      val dot = base.lastIndexOf('.')
+      if (dot <= 0) {
+        val upper = base.uppercase()
+        return upper == "DOCKERFILE" || upper == "MAKEFILE" || upper == "GITIGNORE"
+      }
+      return PREVIEW_EXT.contains(base.substring(dot + 1).lowercase())
+    }
   }
 
   private val p = Theme.palette(context)
@@ -273,9 +300,12 @@ class RightDrawerView(context: Context, private val shell: ShellActions) : Frame
     if (countText.isNotEmpty()) {
       val cnt = Theme.text(context, 12f, p.muted, Theme.Face.MONO)
       cnt.text = countText
-      // 0dp + 1f 权重把计数顶到最右：WRAP_CONTENT 配权重拿不到剩余空间，gravity 会落空。
+      // 0dp + 1f 权重让计数占满右侧剩余宽度。水平 LinearLayout 里 LayoutParams.gravity
+      // 只管垂直方向，水平贴右必须设 TextView 自身 gravity=END。
+      // 高度 MATCH_PARENT 配 CENTER_VERTICAL：与标题垂直居中，不会贴顶。
       // 8dp 左间距避免时间紧跟计数时粘成「00:338渠道」。
-      row.addView(cnt, LinearLayout.LayoutParams(0, LinearLayout.LayoutParams.WRAP_CONTENT, 1f).apply { gravity = Gravity.END; leftMargin = Theme.dp(context, 8f) })
+      cnt.gravity = Gravity.END or Gravity.CENTER_VERTICAL
+      row.addView(cnt, LinearLayout.LayoutParams(0, LinearLayout.LayoutParams.MATCH_PARENT, 1f).apply { leftMargin = Theme.dp(context, 8f) })
     }
     return row
   }
@@ -316,12 +346,26 @@ class RightDrawerView(context: Context, private val shell: ShellActions) : Frame
         leftMargin = Theme.dp(context, 6f)
       })
     }
-    // 点击交系统打开：open_external 在 Android 上是 ACTION_VIEW，指向文件的下载链接；
-    // content-disposition:attachment 让系统下载器接到文件。token 由 LineRelay 自动补。
+    // 点击分流：代码 / Markdown 走 App 内预览 WebView，其它文件走系统 DownloadManager。
+    // 两条 URL 的 token 都由 LineRelay 按当前线路自动补，这里不手拼（它也没有 token 明文）。
     if (a.path.isNotEmpty() && artifactBaseUrl.isNotEmpty()) {
-      val url = artifactBaseUrl.trimEnd('/') + FILE_DOWNLOAD_PATH +
-        "?path=" + Uri.encode(a.path) + "&name=" + Uri.encode(a.name.ifBlank { a.path })
-      row.setOnClickListener { shell.openExternal(url) }
+      val base = artifactBaseUrl.trimEnd('/')
+      val display = a.name.ifBlank { a.path }
+      if (isPreviewable(display)) {
+        var url = base + ARTIFACT_PREVIEW_PATH +
+          "?path=" + Uri.encode(a.path) + "&name=" + Uri.encode(display)
+        // 改动项带全 diff 坐标，预览页才显示「看文件 / 看 diff」切换。
+        // seq 用产物快照带的 seq；sessionId/index 只有新插件快照才有，旧插件缺就只有看文件。
+        if (a.sessionId.isNotEmpty() && a.index >= 0) {
+          url += "&sessionId=" + Uri.encode(a.sessionId) +
+            "&seq=" + a.seq + "&index=" + a.index
+        }
+        row.setOnClickListener { shell.showArtifactPreview(display, url) }
+      } else {
+        val url = base + FILE_DOWNLOAD_PATH +
+          "?path=" + Uri.encode(a.path) + "&name=" + Uri.encode(display)
+        row.setOnClickListener { shell.downloadArtifact(url, display) }
+      }
     }
     return row
   }

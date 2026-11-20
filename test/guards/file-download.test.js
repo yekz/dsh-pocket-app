@@ -31,6 +31,8 @@ test('路径常量与大小上限各只定义一次', () => {
   assert.equal(count('export const ARTIFACT_DOWNLOAD_MAX', artifactsSrc), 1);
   assert.equal(mod.FILE_DOWNLOAD_PATH, '/__dsh-pocket/file');
   assert.equal(mod.ARTIFACT_DOWNLOAD_MAX, 50 * 1024 * 1024);
+  assert.equal(count("'/__dsh-pocket/preview'", artifactsSrc), 1, '预览端点只定义一次');
+  assert.equal(mod.ARTIFACT_PREVIEW_PATH, '/__dsh-pocket/preview');
 });
 
 test('web-rpc 导出 fileReadRoots 供下载端点复用白名单', () => {
@@ -39,6 +41,8 @@ test('web-rpc 导出 fileReadRoots 供下载端点复用白名单', () => {
 
 test('proxy 在统一认证之后短路下载端点，不新建免认证入口', () => {
   assert.match(proxySrc, /import \{[^}]*FILE_DOWNLOAD_PATH[^}]*\} from '\.\/artifacts\.mjs'/, 'proxy 必须 import 下载端点常量');
+  assert.match(proxySrc, /ARTIFACT_PREVIEW_PATH/, 'proxy 必须 import 预览端点常量');
+  assert.match(proxySrc, /downloadPath === FILE_DOWNLOAD_PATH \|\| downloadPath === ARTIFACT_PREVIEW_PATH/, '预览与下载共用短路');
   assert.match(proxySrc, /if \(fileDownload\)/, 'proxy 必须有 fileDownload 短路');
   const authAt = proxySrc.indexOf('const authResult = earlyAuth;');
   const dlAt = proxySrc.indexOf('if (fileDownload)');
