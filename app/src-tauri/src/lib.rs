@@ -3156,10 +3156,18 @@ pub(crate) fn resident_target(
         .find(|l| status.ok_for(*l))
         .map(|l| l.as_str().to_string())
         .unwrap_or_else(|| "lan".to_string());
-    let url = servers.iter()
+    let mut url = servers.iter()
         .find(|s| &s.id == server_id)
         .and_then(|s| view_entry(s, &channel, &tailcat_base))
         .unwrap_or_default();
+    // 常驻页整页重载（渲染进程被回收过、或切模式把页面导航走）时会先渲染一帧 DSH
+    // 首页，再由 open_session_js 点开会话——那一帧就是用户说的「点一下跳过页面」。
+    // 和 connect_to 同源：带 pending 让代理在 document-start 藏住首页，开会话后揭盖。
+    // 只给「打开已有会话」加；空 sid 是新建会话，保持原样不无端盖住页面。
+    if !session_id.is_empty() && !url.is_empty() {
+        url.push_str(if url.contains('?') { "&" } else { "?" });
+        url.push_str("dsh-pocket-pending=1");
+    }
     // 记 active：中继的转发目标由它算出来。记晚了 B 槽页面第一个请求吃 503。
     {
         let mut st = shared.lock().unwrap_or_else(|e| e.into_inner());
