@@ -499,6 +499,43 @@ body.drawer-open .page { transform: translateX(var(--drawer-w)); }
 .drawer-machine .dm-meta .dm-line.switching .k,
 .drawer-machine .dm-meta .dm-line.switching .v { color: var(--muted); opacity: .85; }
 
+/* 心跳条：16 格固定宽度，旧左新右。挂在自有 data-* 钩子上，不依赖宿主构建类名。 */
+.drawer-machine .dm-meta .dm-beat[data-dsh-pocket-beat] {
+  display: inline-flex; align-items: center; gap: 2px;
+  cursor: pointer; -webkit-tap-highlight-color: transparent;
+  border-radius: 4px; padding: 2px 3px;
+  outline-offset: 2px;
+}
+.drawer-machine .dm-meta .dm-beat[data-dsh-pocket-beat]:focus-visible { outline: 2px solid var(--ink-2); }
+.dm-beat-cell {
+  width: 4px; height: 11px; flex: none; border-radius: 1.5px;
+  background: var(--line); border: 1px solid transparent;
+}
+/* 三档同色不同态：2 快=实心、1 慢=半透明、0 断=空框，与原生 Beat _fill 同口径。 */
+.dm-beat-cell[data-level="2"] { background: var(--lan); opacity: 1; }
+.dm-beat-cell[data-level="1"] { background: var(--lan); opacity: .42; }
+.dm-beat-cell[data-level="0"] { background: transparent; border-color: var(--muted); }
+.dm-beat-cell[data-level="x"] { background: var(--line); opacity: .45; }
+/* 诊断面板：复用原生 <dialog> 与 ::backdrop，自有钩子避免随宿主样式漂移。 */
+.beat-dlg {
+  width: min(92vw, 380px); max-height: 76vh; overflow: auto;
+  border: 1px solid var(--line); border-radius: 12px;
+  padding: 16px; background: var(--panel, #fff); color: var(--ink);
+  font: 13px/1.5 var(--sans);
+}
+.beat-dlg .beat-head { font-weight: 600; font-size: 14px; margin-bottom: 10px; }
+.beat-dlg .beat-list { display: flex; flex-direction: column; gap: 4px; }
+.beat-dlg .beat-row {
+  display: grid; grid-template-columns: 1.4fr .8fr 1fr .6fr; gap: 6px;
+  font: 11px/1.4 var(--mono); border-bottom: 1px solid var(--line); padding-bottom: 3px;
+}
+.beat-dlg .beat-empty { color: var(--muted); padding: 8px 0; }
+.beat-dlg .beat-close {
+  margin-top: 12px; width: 100%; padding: 8px; cursor: pointer;
+  border: 1px solid var(--line); border-radius: 8px;
+  background: var(--ink); color: var(--panel, #fff); font: inherit;
+}
+
 /* 二级：工作区。文件夹图标 + 名字 + 右侧会话数 */
 .drawer-ws {
   display: flex; align-items: center; gap: 9px;

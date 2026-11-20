@@ -95,6 +95,7 @@ data class AgentRow(
   val id: String = "",
   val label: String = "",
   val startAt: Long = 0L,
+  val waiting: String = "",
 )
 
 /**
@@ -388,6 +389,7 @@ object SessionParser {
           id = Json.str(o, "id"),
           label = Json.str(o, "label"),
           startAt = Json.long(o, "startAt"),
+          waiting = Json.str(o, "waiting"),
         ),
       )
     }

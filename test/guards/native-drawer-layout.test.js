@@ -128,7 +128,7 @@ test('进行中行有任务清单时摞一条分格进度条，行高多出那�
     drawer.includes('const val ACTIVE_TASK_DP = 38f') && drawer.includes('const val ACTIVE_BAR_DP = 3f'),
     '有清单的行 38dp：28dp 标题行 + 一层进度条',
   );
-  assert.ok(drawer.includes('return withExtras(row, session, p)'), '有清单或有子代理才多包一层');
+  assert.ok(drawer.includes('return withExtras(row, session, serverId, p)'), '有清单或有子代理才多包一层，serverId 用于子会话下钻');
   assert.ok(
     drawer.includes('const val TREE_INDENT_DP = 34f'),
     '树的左沿与标题对齐（12 内边距 + 12 图标 + 10 间距 = 34dp）',
@@ -170,7 +170,7 @@ test('进行中行接子代理：徽标在前，树只列在跑的', () => {
   assert.ok(drawer.includes('const val ACTIVE_TREE_DP = 20f'), '树行 20dp');
   assert.ok(!drawer.includes('AGENT_TREE_MAX'), '树不再按条数截断：有几个在跑就列几行');
   assert.ok(!drawer.includes('还有 $hiddenRunning 个在跑'), '截断没了，收口那一行也一起删');
-  assert.ok(drawer.includes('TreePlan(agents.rows)'), '树直接吃全部在跑的行');
+  assert.ok(drawer.includes('TreePlan(agents.rows.sortedByDescending { it.waiting.isNotEmpty() })'), '树吃全部在跑的行，等你回答的排最前');
   // 树上只说「谁在干」：跑完的人不占行、也不报数（用户 2026-11-17 要求）。
   assert.ok(!drawer.includes('个已结束'), '已结束的不上树，也不写一行字');
   assert.ok(drawer.includes('private class TreeElbow('), '连线是自绘的肘形，不是字符图');

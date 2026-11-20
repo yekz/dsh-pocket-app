@@ -84,7 +84,13 @@ export function parseQr(raw) {
 }
 
 let servers = [];
-let statusMap = {};   // id → LineStatus（含 lanNote / wanNote）
+let statusMap = {};   // id → LineStatus（含 lanNote / wanNote / beat）
+
+// 网页壳抽屉心跳条的格数。与原生 Beat.STRIP_CELLS 同口径：16 格约两分钟历史。
+// 档位阈值只在 Rust 的 beat_sample 定（BEAT_FAST_MS 等），这里只认 sample.level。
+const BEAT_STRIP_CELLS = 16;
+// 诊断面板只留一张：抽屉频繁重画，重复 append <dialog> 会堆出多层遮罩。
+let beatDlg = null;
 // id → { lan/wan: {ok, ms, at} }：WebView 网络栈的复核结果。
 // macOS「本地网络」权限可能只拦 App 主进程里的 Rust 裸 socket，而 WebView 能连通；
 // 卡片读 effectiveStatus() 合并后的结果，避免「卡片离线、点打开却能进页面」。
@@ -585,6 +591,77 @@ function renderDrawer() {
     return el('span', { class: 'model' }, badge, el('span', { class: 'mname', text: shortModel(model.model, model.brand) }));
   }
 
+  /**
+   * 16 格心跳条：旧左新右，只取最近 16 个采样。
+   * 档位阈值只在 Rust 的 beat_sample 定；这里原样透传 sample.level，网页壳不重算。
+   * 窗口不足 16 格时左边补空格（data-level="x"），条宽不随数据量跳动。
+   */
+  function beatStrip(server) {
+    const st = statusMap[server.id];
+    const beat = Array.isArray(st?.beat) ? st.beat : [];
+    const samples = beat.slice(-BEAT_STRIP_CELLS);
+    const strip = el('div', {
+      class: 'dm-beat',
+      'data-dsh-pocket-beat': '',
+      role: 'button',
+      tabIndex: 0,
+      'aria-label': (server.name || '电脑') + ' 的心跳，点击查看诊断',
+      onclick: () => openHeartbeat(server),
+      onkeydown: (e) => {
+        if (e.key === 'Enter' || e.key === ' ') {
+          e.preventDefault();
+          openHeartbeat(server);
+        }
+      },
+    });
+    for (let i = 0; i < BEAT_STRIP_CELLS; i++) {
+      const s = samples[i];
+      strip.append(el('span', {
+        class: 'dm-beat-cell',
+        'data-level': s ? String(s.level) : 'x',
+        title: s ? (s.ms == null ? '不通' : s.ms + ' ms') : '无数据',
+      }));
+    }
+    return strip;
+  }
+
+  /** 点击心跳条开的诊断面板：展示该机每个采样的时间/通道/耗时/档位。 */
+  function openHeartbeat(server) {
+    const st = statusMap[server.id];
+    const beat = Array.isArray(st?.beat) ? st.beat : [];
+    if (!beatDlg) {
+      beatDlg = el('dialog', { class: 'beat-dlg', 'data-dsh-pocket-beat-panel': '' });
+      // 点遮罩关掉面板，与 #editor / #scanner 的原生 dialog 行为一致。
+      beatDlg.addEventListener('click', (e) => {
+        if (e.target === beatDlg) beatDlg.close();
+      });
+      document.body.append(beatDlg);
+    }
+    const list = el('div', { class: 'beat-list' });
+    if (!beat.length) list.append(el('div', { class: 'beat-empty', text: '暂无心跳采样' }));
+    for (const s of beat) {
+      const ms = s.ms == null ? '不通' : s.ms + ' ms';
+      const ch = s.ch === 'lan' ? '内网' : s.ch === 'wan' ? '公网' : '离线';
+      const lv = s.level === 2 ? '快' : s.level === 1 ? '慢' : '断';
+      list.append(el('div', { class: 'beat-row' },
+        el('span', { class: 'beat-at', text: new Date(s.at).toLocaleTimeString() }),
+        el('span', { class: 'beat-ch', text: ch }),
+        el('span', { class: 'beat-ms', text: ms }),
+        el('span', { class: 'beat-level', text: lv }),
+      ));
+    }
+    const close = el('button', {
+      class: 'beat-close', type: 'button', text: '关闭',
+      onclick: () => beatDlg.close(),
+    });
+    beatDlg.replaceChildren(
+      el('div', { class: 'beat-head', text: (server.name || '电脑') + ' · 心跳明细' }),
+      list,
+      close,
+    );
+    if (!beatDlg.open) beatDlg.showModal();
+  }
+
   /** 机器行右侧：只画**当前正在走**那条线的名字与延迟。 */
   // 以前内网、公网各画一行带绿点，用户得自己在两条读数里猜「现在走哪条」；
   // 切网期间两行都还是上一张网的旧读数，看着像「明明通着却很慢」。
@@ -605,6 +682,7 @@ function renderDrawer() {
         el('span', { class: 'k', text: label || '线路' }),
         el('span', { class: 'v', text }),
       ),
+      beatStrip(server),
     );
   }
 

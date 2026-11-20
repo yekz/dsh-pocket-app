@@ -562,7 +562,7 @@ class DrawerView(private val activity: Activity, private val shell: ShellActions
       shell.closeDrawer()
       shell.openSessionInMode(serverId, session.id)
     }
-    return withExtras(row, session, p)
+    return withExtras(row, session, serverId, p)
   }
 
   /** 徽标：人形图标 + `在跑/总数`。有人干活时用 lan，全闲下来就灰掉。 */
@@ -605,11 +605,12 @@ class DrawerView(private val activity: Activity, private val shell: ShellActions
   }
 
 
-  /** 树只列「现在在跑」的人：有几个就列几个，不按条数截断（用户 2026-11-20 要求）。 */
+  /** 树只列「现在在跑」的人：有几个就列几个，不按条数截断（用户 2026-11-20 要求）。
+   *  等你回答的人排最前——他卡着整条链，最该被先看见；同组里保持插件给的顺序。 */
   private fun treePlanOf(session: SessionRow): TreePlan {
     val agents = session.agents ?: return TreePlan(emptyList())
     if (agents.total <= 0) return TreePlan(emptyList())
-    return TreePlan(agents.rows)
+    return TreePlan(agents.rows.sortedByDescending { it.waiting.isNotEmpty() })
   }
 
   private fun treeHeightOf(session: SessionRow): Float {
@@ -625,7 +626,7 @@ class DrawerView(private val activity: Activity, private val shell: ShellActions
    * 条左边与标题对齐（12 内边距 + 12 图标 + 10 间距 = 34dp），右边与行内边距对齐：
    * 这样它读起来是标题的下一行，而不是横跨整块牌面的一条装饰线。
    */
-  private fun withExtras(line: View, session: SessionRow, p: Theme.Palette): View {
+  private fun withExtras(line: View, session: SessionRow, serverId: String, p: Theme.Palette): View {
     val tasks = session.tasks?.takeIf { it.total > 0 }
     val plan = treePlanOf(session)
     // 没有进度条也没有树：把标题行原样交给调用方，多包一层容器白多一次测量。
@@ -661,7 +662,7 @@ class DrawerView(private val activity: Activity, private val shell: ShellActions
       col.addView(View(context), LinearLayout.LayoutParams(ViewGroup.LayoutParams.MATCH_PARENT, gap))
       plan.listed.forEachIndexed { index, agent ->
         col.addView(
-          treeRow(agent.label, agent.startAt, index == plan.listed.size - 1, p),
+          treeRow(agent, serverId, index == plan.listed.size - 1, p),
           LinearLayout.LayoutParams(ViewGroup.LayoutParams.MATCH_PARENT, dp(ACTIVE_TREE_DP)),
         )
       }
@@ -675,38 +676,47 @@ class DrawerView(private val activity: Activity, private val shell: ShellActions
    * 竖线走在 34dp（和标题左沿同一条线），横段走 10dp 接到名字；
    * 最后一行只画上半段，树才有个收口而不是一直垂到屏幕外。
    */
-  private fun treeRow(label: String, startAt: Long, last: Boolean, p: Theme.Palette): View {
+  private fun treeRow(agent: AgentRow, serverId: String, last: Boolean, p: Theme.Palette): View {
+    val waiting = agent.waiting
     val row = LinearLayout(context).apply {
       orientation = LinearLayout.HORIZONTAL
       gravity = Gravity.CENTER_VERTICAL
+      isClickable = true
+      isFocusable = true
+      // 点这一行直接下钻到子会话。不这么做的话，「等你回答」只能看不能点，
+      // 用户还得回到主列表里翻那台机器的会话——那棵树上明明就有这个孩子。
+      setOnClickListener { shell.openSessionInMode(serverId, agent.id) }
     }
     row.addView(
       TreeElbow(context, p.lineStrong, last, dp(TREE_INDENT_DP), dp(10f)),
       LinearLayout.LayoutParams(dp(TREE_INDENT_DP + 10f), ViewGroup.LayoutParams.MATCH_PARENT),
     )
+    // 等你回答：换成红问号，读屏念出问题本身，一眼能认出是它卡住了。
     row.addView(
-      Glyphs.Pulse(context, p.lan, 5f, true),
-      LinearLayout.LayoutParams(dp(5f), dp(5f)).apply { rightMargin = dp(7f) },
+      if (waiting.isNotEmpty()) Glyphs.Ask(context, p.off, 12f) else Glyphs.Pulse(context, p.lan, 5f, true),
+      LinearLayout.LayoutParams(dp(if (waiting.isNotEmpty()) 12f else 5f), dp(if (waiting.isNotEmpty()) 12f else 5f)).apply {
+        rightMargin = dp(7f)
+      },
     )
     row.addView(
       Theme.text(context, 11.5f, p.ink2).apply {
-        text = label
+        text = agent.label
         maxLines = 1
         ellipsize = TextUtils.TruncateAt.END
       },
       LinearLayout.LayoutParams(0, ViewGroup.LayoutParams.WRAP_CONTENT, 1f),
     )
     // 从它自己开始的那一刻算，不是从父会话提问算：树上每一行说的是「这个人干了多久」。
-    if (startAt > 0) {
+    if (agent.startAt > 0) {
       val clock = Theme.text(context, 10.5f, p.muted, Theme.Face.MONO).apply {
-        text = elapsedSince(startAt, System.currentTimeMillis())
+        text = elapsedSince(agent.startAt, System.currentTimeMillis())
         includeFontPadding = false
         gravity = Gravity.END
       }
       row.addView(clock, wrap().apply { rightMargin = dp(14f) })
-      activeTicks.add(clock to startAt)
+      activeTicks.add(clock to agent.startAt)
     }
-    row.contentDescription = label
+    row.contentDescription = if (waiting.isNotEmpty()) "${agent.label} 等你回答：$waiting" else agent.label
     return row
   }
 
