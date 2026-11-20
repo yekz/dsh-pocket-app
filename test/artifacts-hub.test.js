@@ -92,6 +92,27 @@ test('getWorkspaceRoots：收集 summary.cwd 供产物端点白名单放行会�
   hub.stop();
 });
 
+test('snapshot：sessionId 为空时 resolveSession 解析真实会话，changed 项带上它', async () => {
+  let resolved = '';
+  const hub = makeHub({
+    loadEvents: async () => [changesRec(9, 5)],
+    loadChangesSummary: async () => ({
+      cwd: '/ws',
+      files: [{ path: 'a.md', display: 'a.md', added: 1, deleted: 0 }],
+    }),
+    resolveSession: async () => { resolved = 'session-real-42'; return 'session-real-42'; },
+  });
+  // 传空串模拟 Rust 壳无 session 参数的 SSE 场景。
+  const snap = await hub.snapshot('');
+  assert.equal(resolved, 'session-real-42', '空 sessionId 要触发 resolveSession');
+  assert.equal(snap.artifacts[0].sessionId, 'session-real-42',
+    'changed 产物要带真实会话 id，Kotlin 才能拼出 diff 坐标');
+  // 用真实 id 取快照应命中同一份缓存（build 以解析后的 id 为 key）。
+  const snap2 = await hub.snapshot('session-real-42');
+  assert.equal(snap2, snap, '解析后的会话 id 应作为缓存 key 复用');
+  hub.stop();
+});
+
 test('snapshot：loadEvents 抛错时降级为空列表并告警', async () => {
   let warned = false;
   const hub = makeHub({

@@ -90,6 +90,22 @@ test('预览端点：审计日志不记 token 原文', async () => {
   assert.ok(!lines.join('\n').includes('SUPERSECRETPIN'), '日志不得含 token 原文');
 });
 
+test('预览页内联 highlight.js token 着色规则（代码高亮）', () => {
+  const html = preview.buildPreviewHtml({ vendorJs: '', name: 'a.js', content: 'const x = 1;' });
+  // hljs 库生成 hljs-keyword / hljs-string / hljs-comment 类名，必须有对应颜色规则才看得到高亮。
+  assert.match(html, /\.hljs-keyword[^}]*color:/, '关键字要有颜色，否则代码块全黑');
+  assert.match(html, /\.hljs-string[^}]*color:/, '字符串要有颜色');
+  assert.match(html, /\.hljs-comment[^}]*color:/, '注释要有颜色');
+});
+
+test('预览页无返回按钮、无左右/底部 padding（保留顶部避让顶栏）', () => {
+  const html = preview.buildPreviewHtml({ vendorJs: '', name: 'a.md', content: 'x' });
+  assert.ok(!html.includes('id="pv-close"'), '不要渲染「返回」按钮，靠右滑与系统返回键');
+  const bodyRule = html.match(/\.pv-body\{padding:calc[^}]*\}/)?.[0] ?? '';
+  assert.ok(bodyRule.includes('var(--pv-safe-top)'), '顶部要保留 safe-top 避让手机顶栏');
+  assert.ok(!/14px|24px/.test(bodyRule), '左右与底部 padding 要为 0，不能有 14px/24px 留白');
+});
+
 test('非 GET 返回 405', async () => {
   const res = fakeRes();
   await makeHandler()({ method: 'POST', url: urlFor(mdFile, 'notes.md'), headers: {} }, res);

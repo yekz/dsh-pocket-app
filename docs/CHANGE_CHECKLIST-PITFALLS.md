@@ -534,3 +534,17 @@
 2. `createArtifactsHub` 收集见过的 `summary.cwd` 到 `workspaceRoots`，经 `getWorkspaceRoots()` 暴露；`fileReadRoots(ctx, payload, extraRoots=[])` 并入这些根；`lib/index.js` 的 fileDownload / changesDiff 两处 isAllowed 都注入 `artifactExtraRoots()`。不放宽越界（isFileReadAllowed 仍 realpath + relative 判 inside），token 鉴权与 no-store 不变。
 3. 端到端回归用例 `test/artifacts-hub.test.js`「预览全链」：hub.snapshot → 相对 path 解析成真实文件 → 白名单放行 → preview handler 返回 200 正文，钉死整条链，防止再退化成空白页。
 4. 验证限制：lib/ 改动要重启 DSH Desktop 才加载。运行中旧进程仍返回错误 path，MuMu 点产物仍是 not-found。不能为验证而重启当前 GUI 宿主；用进程内 handler 级测试覆盖完整链，真机端到端留待用户重启 DSH 后确认。
+
+### 5.42 产物预览：无高亮 / 无 diff 按钮 / 四周边距 / 返回按钮
+
+现象：产物能打开后，代码正文全黑无着色；changed 项没有「看文件/看 diff」切换；代码面板四周有 14px/24px 留白；header 带一个「返回」按钮。
+
+根因：①highlight.js 只产出 `hljs-*` 类名，`PREVIEW_CSS` 里只有 diff 红/绿两条规则，没有 github 主题的 keyword/string/comment 着色。②changed 项的 sessionId 来自产物快照，但壳拉 SSE 的 URL 不带 `?session=`，build 收到空 id → Kotlin 的 `a.sessionId.isNotEmpty()` 不成立 → diff URL 不带坐标 → 按钮不渲染。③`.pv-body` padding 写死 `calc(60px+safe-top) 14px 24px`。④header 写死 `<button id=pv-close>`。
+
+判据/姿势：
+
+1. token 着色：把 github 主题关键 `hljs-*` 颜色规则内联进 `lib/artifact-preview.mjs` 的 `PREVIEW_CSS`（keyword/string/comment/title/number/attr/built_in 等）。守卫 `test/artifacts-preview.test.js` 断言每条 token 类名有 color 规则。
+2. sessionId 传播：`createArtifactsHub` 注入 `resolveSession`；`build` 在 sessionId 为空时调它解析真实当前会话（`lib/index.js` 传 `resolveCurrentSession`），解析出的 id 填进 changed 项并作为缓存 key（snapshot 双键缓存，带 id 的请求命中同一份）。Kotlin 拿到 sessionId 才能拼 diff 坐标、显示切换按钮。用例 `test/artifacts-hub.test.js`「resolveSession 解析真实会话」钉死。
+3. 去掉 `.pv-body` 左右/底 padding，只留 `calc(60px + var(--pv-safe-top)) 0 0` 避让手机顶栏；diff 按钮存在时 `.pv-mode ~ .pv-body` 顶部加大到 104px 避开 tab 栏。
+4. 去掉 header 的返回按钮及对应 listener/CSS，靠右滑边缘（`sx<60 && dx>60`）与系统返回键关闭。用例「无返回按钮、无左右/底部 padding」钉死。
+5. 验证：预览 HTML 是静态自包含页，用 ego 打开真实生成文件量测——关键字 rgb(215,58,73)、字符串/注释着色正确、`closeBtn=false`、`bodyPadding=60px 0px 0px`、边缘右滑 `__CLOSED__=true` 而中间滑动不关。MuMu 当前会话无产物，无法点产物复验，靠上述确定性验证 + 进程内测试覆盖；`npm run check` EXIT=0 1428/1427/0/1。
