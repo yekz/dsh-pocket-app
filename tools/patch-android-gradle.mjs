@@ -255,8 +255,10 @@ class NotifyKeepAliveService : Service() {
       .setContentIntent(pending)
       .build()
     startForeground(KEEPALIVE_NOTIFY_ID, note)
-    // 被系统回收后自动重建：常驻服务不该因为一次内存紧张就永久消失。
-    return START_STICKY
+    // 不用 START_STICKY：Android 12 (bionic FORTIFY) 在 startForeground 写通知 prefs 时
+    // 可能 abort（模拟的三星环境实测反复崩溃），STICKY 会让「崩溃→系统拉起→再崩」无限循环，
+    // 期间 App 根本没法用。改成 NOT_STICKY 后崩溃一次就停，用户可重新打开；通知在 App 存活期间仍可达。
+    return START_NOT_STICKY
   }
 }
 

@@ -112,6 +112,8 @@ class NativeChatView(private val activity: Activity, private val shell: ShellAct
   private val stopIcon: View
   private val modelChip: LinearLayout
   private val modelLabel: TextView
+  /** 模型胶囊第一行：供应商名（第二行是 modelLabel 模型名+倍率）。 */
+  private val modelProviderLabel: TextView
   private val stateLine: TextView
   private val composerMeta: TextView
   /** 提问卡与能力弹层：模型列表、斜杠命令共用一套底部弹层。 */
@@ -201,6 +203,8 @@ class NativeChatView(private val activity: Activity, private val shell: ShellAct
     var body: TextView? = null
     /** 标题后的主题色呼吸点：这一行还在流式进行中，收束后停止呼吸。 */
     var pulse: Glyphs.Pulse? = null
+    /** 正文行：没有图标/标签/时长，永远可见，不参与折叠。 */
+    var isBody: Boolean = false
   }
 
   /** 一轮：统计页眉 + 活动行区 + 正文 + 进行中一行。 */
@@ -210,6 +214,8 @@ class NativeChatView(private val activity: Activity, private val shell: ShellAct
     val foldText: TextView
     val rowsBox = LinearLayout(activity).apply { orientation = LinearLayout.VERTICAL }
     val answerView: TextView
+    /** 历史回放：按原始事件顺序交错放正文段与工具组，替代 answerView+rowsBox 的分离堆叠。 */
+    val contentBox = LinearLayout(activity).apply { orientation = LinearLayout.VERTICAL }
     val liveRow = LinearLayout(activity)
     val liveText: TextView
     /** 「暂未响应」提示标签，与网页版一致；超时后才出现。 */
@@ -220,6 +226,8 @@ class NativeChatView(private val activity: Activity, private val shell: ShellAct
     var thoughtCount = 0
     var toolCount = 0
     var mode = "live"
+    /** true=历史回放（用 contentBox 交错渲染）；false=实时流（用 answerView+rowsBox）。 */
+    var historyMode = false
     val thoughtText = StringBuilder()
     val answerText = StringBuilder()
     val toolArgs = StringBuilder()
@@ -264,23 +272,20 @@ class NativeChatView(private val activity: Activity, private val shell: ShellAct
         addView(liveText, LinearLayout.LayoutParams(
           ViewGroup.LayoutParams.WRAP_CONTENT, ViewGroup.LayoutParams.WRAP_CONTENT,
         ).apply { marginStart = Theme.dp(activity, 6f) })
-        liveTag = Theme.text(activity, 10f, palette.clayText, bold = true).apply {
-          text = "暂未响应"
-          visibility = View.GONE
-          background = Theme.rounded(palette.current, Theme.dp(activity, 5f).toFloat(), palette.clayText, 1f)
-          setPadding(Theme.dp(activity, 5f), Theme.dp(activity, 1f), Theme.dp(activity, 5f), Theme.dp(activity, 1f))
-        }
-        addView(liveTag, LinearLayout.LayoutParams(
-          ViewGroup.LayoutParams.WRAP_CONTENT, ViewGroup.LayoutParams.WRAP_CONTENT,
-        ).apply { marginStart = Theme.dp(activity, 8f) })
+        liveTag = Theme.text(activity, 10f, palette.clayText).apply { visibility = View.GONE }
+        // 「暂未响应」标签已按需求去掉，不再 addView，也永不显示。
+
       }
       block.addView(foldRow)
-      // 正文在工具行之前：工具/思考是正文里的操作，显示在正文下方才符合事件顺序。
-      // answerView 不在 rowsBox 里，折叠只藏工具行，正文始终可见。
+      // live 态用 answerView + rowsBox；历史回放用 contentBox 按事件顺序交错渲染。
       block.addView(answerView, LinearLayout.LayoutParams(
         ViewGroup.LayoutParams.MATCH_PARENT, ViewGroup.LayoutParams.WRAP_CONTENT,
       ).apply { topMargin = Theme.dp(activity, 4f) })
       block.addView(rowsBox)
+      contentBox.visibility = View.GONE
+      block.addView(contentBox, LinearLayout.LayoutParams(
+        ViewGroup.LayoutParams.MATCH_PARENT, ViewGroup.LayoutParams.WRAP_CONTENT,
+      ))
       block.addView(liveRow, LinearLayout.LayoutParams(
         ViewGroup.LayoutParams.MATCH_PARENT, ViewGroup.LayoutParams.WRAP_CONTENT,
       ).apply { topMargin = Theme.dp(activity, 4f) })
@@ -409,15 +414,22 @@ class NativeChatView(private val activity: Activity, private val shell: ShellAct
     ).apply { marginStart = Theme.dp(activity, 6f) })
     bar.addView(View(activity), LinearLayout.LayoutParams(0, 1, 1f))
 
-    // 模型 chip：宿主 Bootstrap 没有模型名，显示「模型」占位，不编造具体 id。
+    // 模型 chip：两行（第一行供应商，第二行模型名+倍率），胶囊高度不变。
     modelChip = LinearLayout(activity).apply {
       orientation = LinearLayout.HORIZONTAL
       gravity = Gravity.CENTER_VERTICAL
       minimumHeight = Theme.dp(activity, 32f)
       background = Theme.rounded(palette.current, Theme.dp(activity, 16f).toFloat())
-      setPadding(Theme.dp(activity, 10f), 0, Theme.dp(activity, 8f), 0)
-      modelLabel = Theme.text(activity, 12.5f, palette.ink2).apply { text = "模型" }
-      addView(modelLabel)
+      setPadding(Theme.dp(activity, 10f), Theme.dp(activity, 2f), Theme.dp(activity, 8f), Theme.dp(activity, 2f))
+      val lines = LinearLayout(activity).apply {
+        orientation = LinearLayout.VERTICAL
+        gravity = Gravity.START or Gravity.CENTER_VERTICAL
+        modelProviderLabel = Theme.text(activity, 9f, palette.muted).apply { text = "供应商" }
+        addView(modelProviderLabel)
+        modelLabel = Theme.text(activity, 11f, palette.ink2, Theme.Face.SANS_BOLD).apply { text = "模型" }
+        addView(modelLabel)
+      }
+      addView(lines, LinearLayout.LayoutParams(0, ViewGroup.LayoutParams.WRAP_CONTENT, 1f))
       addView(Glyphs.ChevronDown(activity, palette.muted, 11f), LinearLayout.LayoutParams(
         Theme.dp(activity, 11f), Theme.dp(activity, 11f),
       ).apply { marginStart = Theme.dp(activity, 4f) })
@@ -672,32 +684,41 @@ class NativeChatView(private val activity: Activity, private val shell: ShellAct
         continue
       }
       val block = newTurn()
+      block.historyMode = true
+      block.answerView.visibility = View.GONE
+      block.rowsBox.visibility = View.GONE
+      block.contentBox.visibility = View.VISIBLE
       val blocks = turn.optJSONArray("blocks") ?: JSONArray()
-      // 正文(text)始终进 answerView，不参与折叠——正文是回答本身，必须一直可见。
-      // 只有思考/工具明细进 pendingRows，折叠时只藏明细，不藏正文。
+      // 按原始事件顺序交错渲染：连续正文 → 一段正文 TextView（始终可见）；
+      // 连续思考/工具 → 一组可折叠工具行（点页眉展开）。段与段严格按 blocks 顺序。
+      var textBuf = StringBuilder()
+      var toolBuf = ArrayList<JSONObject>()
+      fun flushText() {
+        val answer = textBuf.toString().trim()
+        if (answer.isNotEmpty()) {
+          val tv = Theme.selectableText(activity, 14f, palette.ink)
+          tv.text = Markdown.render(activity, palette, answer)
+          block.contentBox.addView(tv, LinearLayout.LayoutParams(
+            ViewGroup.LayoutParams.MATCH_PARENT, ViewGroup.LayoutParams.WRAP_CONTENT,
+          ).apply { topMargin = Theme.dp(activity, 6f) })
+        }
+        textBuf.setLength(0)
+      }
+      fun flushTools() {
+        if (toolBuf.isEmpty()) return
+        addHistoryToolGroup(block, toolBuf)
+        toolBuf = ArrayList()
+      }
       for (j in 0 until blocks.length()) {
         val b = blocks.optJSONObject(j) ?: continue
         when (b.optString("kind")) {
-          "text" -> block.answerText.append(b.optString("text"))
-          "thought" -> {
-            block.thoughtCount += 1
-            block.pendingRows.add(b)
-          }
-          else -> {
-            block.toolCount += 1
-            block.pendingRows.add(b)
-          }
+          "text" -> { flushTools(); textBuf.append(b.optString("text")) }
+          "thought" -> { flushText(); block.thoughtCount += 1; toolBuf.add(b) }
+          else -> { flushText(); block.toolCount += 1; toolBuf.add(b) }
         }
       }
-      // 历史正文常以空行开头（分块之间留白），原样灌进去会在气泡上方留一大片空。
-      val answer = block.answerText.toString().trim()
-      if (answer.isNotEmpty()) {
-        block.answerView.text = Markdown.render(activity, palette, answer)
-        block.answerView.visibility = View.VISIBLE
-      }
+      flushText(); flushTools()
       refreshFold(block)
-      // 历史轮次是已完成态：只留统计页眉。
-      setFold(block, "folded")
       liveTurn = null
     }
     // 历史里没有的本地已发文本补回气泡，避免首连重画把刚发的消息抹掉。
@@ -743,6 +764,125 @@ class NativeChatView(private val activity: Activity, private val shell: ShellAct
     refreshFold(turn)
   }
 
+  /**
+   * 历史交错渲染：把一段连续工具/思考块做成可折叠组，加进 [turn.contentBox]。
+   * 页眉常显（显示 N 思考 M 工具），点页眉展开/收起下面的工具行。
+   * 工具行懒建：默认只画页眉，点开才 inflate，避免 158 轮上千行卡主线程。
+   */
+  private fun addHistoryToolGroup(turn: Turn, blocks: ArrayList<JSONObject>) {
+    var thoughts = 0
+    var tools = 0
+    for (b in blocks) if (b.optString("kind") == "thought") thoughts++ else tools++
+    val group = LinearLayout(activity).apply { orientation = LinearLayout.VERTICAL }
+    val header = LinearLayout(activity).apply {
+      orientation = LinearLayout.HORIZONTAL
+      gravity = Gravity.CENTER_VERTICAL
+      minimumHeight = Theme.dp(activity, 28f)
+      isClickable = true
+    }
+    val label = Theme.text(activity, 12.5f, palette.muted).apply {
+      text = "进行了 $thoughts 次思考，$tools 次工具调用"
+    }
+    header.addView(label, LinearLayout.LayoutParams(0, ViewGroup.LayoutParams.WRAP_CONTENT, 1f))
+    header.addView(Glyphs.ChevronDown(activity, palette.muted, 12f), LinearLayout.LayoutParams(
+      Theme.dp(activity, 12f), Theme.dp(activity, 12f),
+    ))
+    val body = LinearLayout(activity).apply {
+      orientation = LinearLayout.VERTICAL
+      visibility = View.GONE
+    }
+    var inflated = false
+    header.setOnClickListener {
+      body.visibility = if (body.visibility == View.VISIBLE) View.GONE else View.VISIBLE
+      if (body.visibility == View.VISIBLE && !inflated) {
+        inflated = true
+        inflateHistoryRows(turn, blocks, body)
+      }
+    }
+    group.addView(header)
+    group.addView(body)
+    turn.contentBox.addView(group, LinearLayout.LayoutParams(
+      ViewGroup.LayoutParams.MATCH_PARENT, ViewGroup.LayoutParams.WRAP_CONTENT,
+    ).apply { topMargin = Theme.dp(activity, 4f) })
+  }
+
+  /** 把一组历史工具/思考块 inflate 成活动行，挂进 [host]。逻辑与 [materialize] 一致。 */
+  private fun inflateHistoryRows(turn: Turn, list: List<JSONObject>, host: LinearLayout) {
+    val callIdRows = HashMap<String, Row>()
+    for (b in list) {
+      when (val kind = b.optString("kind")) {
+        "sub" -> {
+          val parent = callIdRows[b.optString("parentCallId")]
+          if (parent != null) {
+            val line = Theme.text(activity, 11f, palette.muted, Theme.Face.MONO).apply {
+              text = "↳ " + toolTitle(b.optString("name")) + "  " + oneLine(b.optString("text")).take(50)
+            }
+            parent.detail.addView(line, LinearLayout.LayoutParams(
+              ViewGroup.LayoutParams.MATCH_PARENT, ViewGroup.LayoutParams.WRAP_CONTENT,
+            ).apply { topMargin = Theme.dp(activity, 3f) })
+          }
+        }
+        "context" -> {
+          val row = addRow(turn, "context", b.optString("name"), "上下文注入", host)
+          val body = Theme.selectableText(activity, 11f, palette.ink2, Theme.Face.MONO)
+          body.text = b.optString("text")
+          row.detail.addView(body, LinearLayout.LayoutParams(
+            ViewGroup.LayoutParams.MATCH_PARENT, ViewGroup.LayoutParams.WRAP_CONTENT,
+          ))
+          row.body = body
+          finishRow(row)
+        }
+        "thought" -> {
+          val full = b.optString("text")
+          val row = addRow(turn, "thought", firstSentence(full), container = host)
+          val body = Theme.selectableText(activity, 13f, palette.ink, Theme.Face.SERIF)
+          body.typeface = Typeface.create("serif", Typeface.NORMAL)
+          body.text = Markdown.render(activity, palette, full)
+          row.detail.addView(body, LinearLayout.LayoutParams(
+            ViewGroup.LayoutParams.MATCH_PARENT, ViewGroup.LayoutParams.WRAP_CONTENT,
+          ))
+          row.body = body
+          finishRow(row)
+        }
+        else -> {
+          val name = b.optString("name")
+          val args = b.optString("text")
+          val callId = b.optString("callId")
+          val diff = b.optString("diff")
+          // 有 diff（编辑/写入）：用专门的 diff 样式，不再显示「输入」「输出」两块。
+          if (diff.isNotEmpty()) {
+            val row = addRow(turn, kind, name.ifEmpty { "调用" }, toolTitle(name), host).apply {
+              if (callId.isNotEmpty()) callIdRows[callId] = this
+            }
+            val body = TextView(activity).apply {
+              text = renderDiff(diff)
+              textSize = 11f
+            }
+            row.detail.addView(body, LinearLayout.LayoutParams(
+              ViewGroup.LayoutParams.MATCH_PARENT, ViewGroup.LayoutParams.WRAP_CONTENT,
+            ))
+            row.body = body
+            setDiff(row.dur, diff)
+            finishRow(row)
+          } else {
+            val row = addRow(turn, kind, name.ifEmpty { "调用" }, toolTitle(name), host).apply {
+              ioIn = addIoBlock(detail, "输入")
+              ioOut = addIoBlock(detail, "输出")
+              if (callId.isNotEmpty()) callIdRows[callId] = this
+            }
+            if (args.isNotEmpty()) {
+              row.ioIn?.text = renderToolInput(name, args)
+              row.prev.text = toolPreview(name, args).ifEmpty { toolTitle(name) }
+            }
+            val rawOut = b.optString("error").ifEmpty { b.optString("output") }
+            row.ioOut?.text = renderToolOutput(rawOut)
+            finishRow(row)
+          }
+        }
+      }
+    }
+  }
+
   /** 点开历史轮次时才把 block 建成活动行；折叠态只留页眉，不占视图也不耗布局。 */
   private fun materialize(turn: Turn) {
     if (turn.pendingRows.isEmpty()) return
@@ -773,6 +913,16 @@ class NativeChatView(private val activity: Activity, private val shell: ShellAct
         // 正文不进 pendingRows（renderHistory 已把它放进 answerView），这里只兜底防御：
         // 万一旧数据流进来看见 text，也不塞进可折叠的 rowsBox，直接跳过。
         continue
+      } else if (kind == "context") {
+        // 上下文注入：标签用「上下文注入」，展开显示 sections 内容。
+        val row = addRow(turn, "context", b.optString("name"), "上下文注入")
+        val body = Theme.selectableText(activity, 11f, palette.ink2, Theme.Face.MONO)
+        body.text = b.optString("text")
+        row.detail.addView(body, LinearLayout.LayoutParams(
+          ViewGroup.LayoutParams.MATCH_PARENT, ViewGroup.LayoutParams.WRAP_CONTENT,
+        ))
+        row.body = body
+        finishRow(row)
       } else if (kind == "thought") {
         val full = b.optString("text")
         val row = addRow(turn, "thought", firstSentence(full))
@@ -897,7 +1047,13 @@ class NativeChatView(private val activity: Activity, private val shell: ShellAct
   private fun handleUserMessage(data: JSONObject?) {
     val d = data ?: return
     val source = d.optJSONObject("source")
-    if (source?.optString("kind", "") != "user") return
+    val kind = source?.optString("kind", "") ?: ""
+    // 上下文注入（runtime-context）：网页版显示成「上下文注入」折叠行，App 也要画。
+    if (kind == "runtime-context") {
+      addContextInjection(source)
+      return
+    }
+    if (kind != "user") return
     val text = textOfContent(d.optJSONArray("content")) ?: d.optString("text", "")
     if (text.isEmpty()) return
     val pendingTexts = pendingLocal.map { it.first }
@@ -906,6 +1062,32 @@ class NativeChatView(private val activity: Activity, private val shell: ShellAct
       return
     }
     addUser(text)
+  }
+
+  /** 上下文注入行：标签「上下文注入」，展开显示 source.sections[] 的 name + text。 */
+  private fun addContextInjection(source: JSONObject?) {
+    val sections = source?.optJSONArray("sections") ?: JSONArray()
+    val turn = currentTurn()
+    // 预览取第一个 section 的 name（如 working-directory:current）。
+    val firstName = if (sections.length() > 0) sections.optJSONObject(0)?.optString("name", "") ?: "" else ""
+    val row = addRow(turn, "context", firstName.ifEmpty { "系统上下文" }, "上下文注入")
+    val sb = StringBuilder()
+    for (i in 0 until sections.length()) {
+      val sec = sections.optJSONObject(i) ?: continue
+      val name = sec.optString("name", "")
+      val text = sec.optString("text", "")
+      if (sb.isNotEmpty()) sb.append("\n\n")
+      if (name.isNotEmpty()) sb.append("· ").append(name).append("\n")
+      sb.append(text)
+    }
+    val body = Theme.selectableText(activity, 11f, palette.ink2, Theme.Face.MONO)
+    body.text = sb.toString()
+    row.detail.addView(body, LinearLayout.LayoutParams(
+      ViewGroup.LayoutParams.MATCH_PARENT, ViewGroup.LayoutParams.WRAP_CONTENT,
+    ))
+    row.body = body
+    finishRow(row)
+    scrollDown()
   }
 
   /** 从 ContentBlock[] 取纯文本，形状与历史接口一致（type=text 的块）。 */
@@ -1031,7 +1213,11 @@ class NativeChatView(private val activity: Activity, private val shell: ShellAct
 
   // ---- 活动行 ----
 
-  private fun addRow(turn: Turn, kind: String, preview: String, labelOverride: String? = null): Row {
+  private fun addRow(
+    turn: Turn, kind: String, preview: String, labelOverride: String? = null,
+    container: LinearLayout? = null,
+  ): Row {
+    val host = container ?: turn.rowsBox
     val label = labelOverride ?: when (kind) {
       "thought" -> "思考"
       "edit" -> "编辑"
@@ -1063,9 +1249,13 @@ class NativeChatView(private val activity: Activity, private val shell: ShellAct
     rowView.addView(icon, LinearLayout.LayoutParams(
       Theme.dp(activity, ROW_ICON_DP), Theme.dp(activity, ROW_ICON_DP),
     ))
-    val labelView = Theme.text(activity, 12.5f, labelColor, kind == "thought").apply { text = label }
+    val labelView = Theme.text(activity, 12.5f, labelColor, kind == "thought").apply {
+      text = label
+      gravity = Gravity.CENTER_VERTICAL // 与图标、预览严格同一条中线
+      includeFontPadding = true
+    }
     rowView.addView(labelView, LinearLayout.LayoutParams(
-      ViewGroup.LayoutParams.WRAP_CONTENT, ViewGroup.LayoutParams.WRAP_CONTENT,
+      ViewGroup.LayoutParams.WRAP_CONTENT, Theme.dp(activity, ROW_ICON_DP),
     ).apply { marginStart = Theme.dp(activity, 6f) })
     rowView.addView(pulseDot, LinearLayout.LayoutParams(
       Theme.dp(activity, 5f), Theme.dp(activity, 5f),
@@ -1074,13 +1264,18 @@ class NativeChatView(private val activity: Activity, private val shell: ShellAct
       text = preview
       maxLines = 1
       ellipsize = TextUtils.TruncateAt.END
+      gravity = Gravity.CENTER_VERTICAL
+      includeFontPadding = true
     }
-    rowView.addView(prev, LinearLayout.LayoutParams(0, ViewGroup.LayoutParams.WRAP_CONTENT, 1f).apply {
+    rowView.addView(prev, LinearLayout.LayoutParams(0, Theme.dp(activity, ROW_ICON_DP), 1f).apply {
       marginStart = Theme.dp(activity, 6f)
     })
-    val dur = Theme.text(activity, 9.5f, palette.muted).apply { gravity = Gravity.END }
+    val dur = Theme.text(activity, 9.5f, palette.muted).apply {
+      gravity = Gravity.END or Gravity.CENTER_VERTICAL
+      includeFontPadding = true
+    }
     rowView.addView(dur, LinearLayout.LayoutParams(
-      ViewGroup.LayoutParams.WRAP_CONTENT, ViewGroup.LayoutParams.WRAP_CONTENT,
+      ViewGroup.LayoutParams.WRAP_CONTENT, Theme.dp(activity, ROW_ICON_DP),
     ).apply { marginStart = Theme.dp(activity, 6f) })
 
     val detail = LinearLayout(activity).apply {
@@ -1096,10 +1291,10 @@ class NativeChatView(private val activity: Activity, private val shell: ShellAct
       // 点行只定位被点的这一行，不再 fullScroll 跳底；否则展开/收起会让上下相邻行消失。
       revealRow(rowView)
     }
-    turn.rowsBox.addView(rowView, LinearLayout.LayoutParams(
+    host.addView(rowView, LinearLayout.LayoutParams(
       ViewGroup.LayoutParams.MATCH_PARENT, ViewGroup.LayoutParams.WRAP_CONTENT,
     ))
-    turn.rowsBox.addView(detail, LinearLayout.LayoutParams(
+    host.addView(detail, LinearLayout.LayoutParams(
       ViewGroup.LayoutParams.MATCH_PARENT, ViewGroup.LayoutParams.WRAP_CONTENT,
     ))
     turn.rows.add(row)
@@ -1168,8 +1363,7 @@ class NativeChatView(private val activity: Activity, private val shell: ShellAct
     val row = addRow(turn, "tool", name.ifEmpty { "调用" }, toolTitle(name))
     row.ioIn = addIoBlock(row.detail, "输入")
     row.ioOut = addIoBlock(row.detail, "输出")
-    // 进行中的工具行展开明细，让用户看到参数流入；finishRow 收起（用户手动展开的除外）。
-    row.detail.visibility = View.VISIBLE
+    // 工具行默认收起，用户点行才展开明细。
     turn.toolRows[key] = row
     turn.toolArgsById.getOrPut(key) { StringBuilder() }
     turn.toolRow = row
@@ -1291,9 +1485,6 @@ class NativeChatView(private val activity: Activity, private val shell: ShellAct
     // 只让当前这一轮显示进行中：换轮时旧 liveRow 可能还留着，屏幕上就出现多份。
     for (other in allTurns) if (other !== turn) other.liveRow.visibility = View.GONE
     turn.liveText.text = "$label ${liveElapsed(turn)}"
-    // 整轮跑超过 10s 还没结束，显示「暂未响应」（与网页版一致）。
-    val start = if (runStartedAt > 0) runStartedAt else turn.startedAt
-    turn.liveTag.visibility = if (System.currentTimeMillis() - start > 10_000L) View.VISIBLE else View.GONE
     turn.liveRow.visibility = View.VISIBLE
     if (!liveTicking) {
       liveTicking = true
@@ -1560,14 +1751,14 @@ class NativeChatView(private val activity: Activity, private val shell: ShellAct
    */
   private fun openAttachSheet() {
     val rows = ArrayList<NativeInlinePanel.Row>()
-    rows.add(NativeInlinePanel.Row("拍照", sub = "调用系统相机，拍完自动压到 1600px") { launchCamera() })
     rows.add(NativeInlinePanel.Row(
-      "添加媒体",
+      "图片",
       sub = "从相册选择图片或视频",
     ) {
       inlinePanel.dismiss()
       pickPhoto?.launch("image/*") ?: toastNoPicker()
     })
+    rows.add(NativeInlinePanel.Row("拍照", sub = "调用系统相机，拍完自动压到 1600px") { launchCamera() })
     rows.add(NativeInlinePanel.Row("添加文件", sub = "从手机里选择任意文件") {
       val launcher = pickFile
       if (launcher == null) toastNoPicker() else launcher.launch(arrayOf("*/*"))
@@ -1961,6 +2152,8 @@ class NativeChatView(private val activity: Activity, private val shell: ShellAct
         line.startsWith("-") -> del += 1
       }
     }
+    // 没有真实增删（add=0 且 del=0）时不显示 +0 -0，让位给正常耗时。
+    if (add == 0 && del == 0) return
     val text = "+" + add + "  -" + del
     val split = text.indexOf("  ")
     val span = SpannableString(text)
@@ -1969,69 +2162,105 @@ class NativeChatView(private val activity: Activity, private val shell: ShellAct
     tv.text = span
   }
 
-  /** 宿主工具名 → 中文标题：与 dsh-client-ui tool-call-model 的 TOOL_TITLE_KEYS 对齐。 */
+  /**
+   * 工具名 → 中文标题。完整名单来自 DSH 官方 tool-catalog.md（75 个工具），
+   * 另保留旧版 cordis_* 等别名以兼容旧宿主。新工具未及时收录时走 humanizeToolName 兜底。
+   */
   private fun toolTitle(name: String): String = when (name) {
-    "create_goal" -> "创建目标"
-    "get_goal" -> "查看目标"
-    "update_goal" -> "更新目标"
-    "todo_write" -> "更新任务清单"
+    "apply_patch" -> "编辑补丁"
     "ask_user_question" -> "提问"
-    "read" -> "读取"
-    "read_image" -> "读取图片"
-    "web_fetch" -> "网页获取"
-    "bash", "pwsh" -> "运行命令"
-    "write" -> "写入"
-    "edit", "apply_patch" -> "编辑"
-    "run_code" -> "代码"
-    "web_search" -> "网页搜索"
-    "grep" -> "搜索文件内容"
-    "glob" -> "查找文件"
-    "skill" -> "加载技能"
-    "present" -> "交付文件"
-    "schedule_create" -> "创建自动化任务"
-    "schedule_list" -> "查看自动化任务"
-    "schedule_view" -> "查看自动化任务详情"
-    "schedule_edit" -> "编辑自动化任务"
-    "schedule_delete" -> "删除自动化任务"
-    "schedule_update" -> "修改自动化任务"
+    "bash" -> "运行命令"
+    "cordis_define" -> "定义插件"
+    "cordis_inspect" -> "检查运行时"
     "cordis_inspect_list" -> "检查提供方"
     "cordis_inspect_query" -> "查询运行时"
-    "cordis_inspect_self" -> "检查动态插件"
-    "cordis_run" -> "运行 Cordis 插件"
-    "cordis_stop" -> "停止 Cordis 插件"
-    "cordis_undefine", "cordis_define" -> "移除 Cordis 插件"
-    "workflow" -> "运行工作流"
-    "ralph" -> "运行循环工作流"
+    "cordis_inspect_self" -> "检查插件"
+    "cordis_run" -> "运行插件"
+    "cordis_stop" -> "停止插件"
+    "cordis_undefine" -> "取消定义插件"
+    "create_goal" -> "创建目标"
+    "edit" -> "编辑"
+    "enter_worktree" -> "进入工作树"
+    "exit_plan_mode" -> "退出计划"
+    "exit_worktree" -> "退出工作树"
+    "get_goal" -> "查看目标"
+    "glob" -> "查找文件"
+    "grep" -> "搜索文件内容"
+    "interrupt_agent" -> "中断智能体"
+    "job_kill" -> "取消后台任务"
+    "job_list" -> "查看后台任务"
+    "job_output" -> "读取任务输出"
+    "list_agents" -> "列出子代理"
+    "list_mcp_resource_templates" -> "列出 MCP 模板"
+    "list_mcp_resources" -> "列出 MCP 资源"
+    "list_session" -> "列出会话"
+    "list_subagent_models" -> "查看可用模型"
+    "list_workspace" -> "列出工作区"
+    "load_workspace_dependencies" -> "加载工作区依赖"
+    "lsp" -> "查询代码符号"
+    "office_convert" -> "转换文档"
+    "office_recalculate" -> "重算表格"
+    "office_render" -> "渲染文档"
+    "plugin_manager" -> "管理插件"
+    "plugin_market" -> "插件市场"
+    "present" -> "交付文件"
+    "pwsh" -> "运行命令"
+    "ralph" -> "循环工作流"
+    "read" -> "读取"
+    "read_image" -> "读取图片"
+    "read_mcp_resource" -> "读取 MCP 资源"
+    "run_code" -> "运行代码"
+    "schedule_create" -> "创建自动化任务"
+    "schedule_delete" -> "删除自动化任务"
+    "schedule_edit" -> "编辑自动化任务"
+    "schedule_list" -> "查看自动化任务"
+    "schedule_update" -> "修改自动化任务"
+    "schedule_view" -> "查看任务详情"
+    "send_message" -> "发送消息"
     "session_event_read" -> "读取事件"
     "session_event_search" -> "搜索事件"
     "session_event_trace" -> "追踪事件"
     "session_search" -> "搜索会话"
     "session_trace" -> "追踪会话"
-    "list_subagent_models" -> "查看可用模型"
-    "subagent" -> "创建子智能体"
-    "subagent_fork" -> "派生子智能体"
-    "list_agents" -> "查看子智能体"
-    "send_message" -> "发送消息"
-    "interrupt_agent" -> "中断智能体"
-    "wait_agent" -> "等待消息"
-    "job_list" -> "查看后台任务"
-    "job_output" -> "读取任务输出"
-    "job_kill" -> "取消后台任务"
-    "terminal_open" -> "创建终端"
-    "terminal_read" -> "读取终端"
-    "terminal_list" -> "查看终端"
-    "terminal_signal" -> "发送终端信号"
-    "terminal_close" -> "关闭终端"
-    "lsp" -> "查询代码符号"
+    "skill" -> "加载技能"
     "spawn_teammate" -> "创建队友"
+    "stagehand_act" -> "浏览器操作"
+    "stagehand_extract" -> "浏览器提取"
+    "stagehand_navigate" -> "浏览器导航"
+    "stagehand_observe" -> "浏览器观察"
+    "stagehand_screenshot" -> "浏览器截图"
+    "stagehand_tabs" -> "浏览器标签"
+    "str_replace_editor" -> "文本替换编辑"
+    "subagent" -> "创建子代理"
+    "subagent_fork" -> "派生子代理"
+    "subagent_oar" -> "子代理审查"
     "team_task_create" -> "创建团队任务"
     "team_task_get" -> "读取团队任务"
+    "team_task_list" -> "列出团队任务"
     "team_task_update" -> "更新团队任务"
-    "team_task_list" -> "查看团队任务"
-    "office_render" -> "渲染文档"
-    "office_convert" -> "转换文档"
-    "office_recalculate" -> "重算工作簿"
-    else -> "工具调用"
+    "terminal_close" -> "关闭终端"
+    "terminal_list" -> "列出终端"
+    "terminal_open" -> "打开终端"
+    "terminal_read" -> "读取终端"
+    "terminal_send" -> "发送终端输入"
+    "terminal_signal" -> "发送终端信号"
+    "todo_write" -> "更新任务清单"
+    "update_goal" -> "更新目标"
+    "user_terminal_list" -> "列出用户终端"
+    "user_terminal_read" -> "读取用户终端"
+    "wait_agent" -> "等待消息"
+    "web_fetch" -> "网页获取"
+    "web_search" -> "网页搜索"
+    "workflow" -> "运行工作流"
+    "write" -> "写入"
+    else -> humanizeToolName(name)
+  }
+
+  /** 未收录工具的兜底：按词根生成可读名，不再笼统显示「工具调用」。 */
+  private fun humanizeToolName(name: String): String {
+    if (name.isEmpty()) return "工具调用"
+    val parts = name.split('_')
+    return parts.joinToString(" ") { it.replaceFirstChar { c -> c.uppercase() } }
   }
 
   /**
@@ -2227,13 +2456,13 @@ class NativeChatView(private val activity: Activity, private val shell: ShellAct
         // 宿主也常把倍率拼在名字尾部（"Qwen4-Max · x0.40"），这时拆出来当 badge、名字只留主体。
         var badge = m.optString("badge", "").ifEmpty { m.optString("multiplier", "") }
           .ifEmpty { m.optString("price", "") }.ifEmpty { m.optString("context", "") }
-        // 促销/状态标签（免费 / 夜间折扣 / 限时免费）：拼到倍率徽章后面一起显示。
+        // 促销/状态标签（免费 / 夜间折扣 / 限时免费）：放模型名右侧的 inlineTag，
+        // 不并入 badge（badge 是右侧倍率）。
         val tags = m.optJSONArray("tags")
-        if (tags != null && tags.length() > 0) {
-          val tagText = (0 until tags.length()).mapNotNull { tags.optString(it, "").ifEmpty { null } }
+        val tagText = if (tags != null && tags.length() > 0) {
+          (0 until tags.length()).mapNotNull { tags.optString(it, "").ifEmpty { null } }
             .joinToString(" ")
-          if (tagText.isNotEmpty()) badge = if (badge.isEmpty()) tagText else "$badge $tagText"
-        }
+        } else ""
         var label = name
         if (badge.isEmpty()) {
           val parts = name.split("·")
@@ -2251,6 +2480,7 @@ class NativeChatView(private val activity: Activity, private val shell: ShellAct
           sub = desc.ifEmpty { null },
           badge = badge.ifEmpty { null },
           picked = picked,
+          inlineTag = tagText.ifEmpty { null },
         ) { selectModel(sessionId, provider, id, name) })
       }
       if (rows.isNotEmpty()) {
@@ -2279,7 +2509,9 @@ class NativeChatView(private val activity: Activity, private val shell: ShellAct
 
   private fun applyModelLabel(label: String) {
     modelName = label
-    val short = if (label.length > 16) label.take(15) + "…" else label
+    // 胶囊第一行供应商（短名），第二行模型名+倍率。
+    modelProviderLabel.text = if (modelProvider.isEmpty()) "供应商" else modelProvider.replace('-', ' ').take(14)
+    val short = if (label.length > 18) label.take(17) + "…" else label
     modelLabel.text = short
   }
 

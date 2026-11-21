@@ -56,7 +56,8 @@ test('Kotlin Bootstrap 带 viewMode，从 settings 子对象解析', () => {
 test('Kotlin 顶栏有模式按钮，经 shell.viewMode 读写并导航到 Rust 给的链接', () => {
   const top = read('app/src-tauri/android/native/TopBarView.kt');
   const shell = read('app/src-tauri/android/native/NativeShell.kt');
-  assert.match(top, /modeBtn/, '原生顶栏要有模式按钮');
+  assert.match(top, /meta[\s\S]{0,300}setOnClickListener \{ shell\.toggleViewMode\(\) \}/,
+    '点右上角网络延时读数切换模式（不再有独立模式按钮）');
   assert.match(
     shell,
     /submit\(\s*"shell\.viewMode"/,

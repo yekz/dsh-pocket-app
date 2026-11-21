@@ -167,8 +167,18 @@ object Theme {
   fun selectableText(context: Context, sizeSp: Float, color: Int, face: Face = Face.SANS): TextView =
     text(context, sizeSp, color, face).apply {
       setTextIsSelectable(true)
-      // 长按选中后系统复制菜单需要文字可选且可聚焦，但别抢输入焦点。
+      // 不碰焦点：让这些 TextView 可聚焦会把焦点从输入框抢走、导致输入框光标一直不灭。
       isFocusable = false
+      // 文本选择时屏蔽父容器（ScrollView / 抽屉画布层）拦截横滑，否则一拖就成了抽屉手势。
+      setOnTouchListener { v, ev ->
+        when (ev.actionMasked) {
+          android.view.MotionEvent.ACTION_DOWN -> v.parent?.requestDisallowInterceptTouchEvent(true)
+          android.view.MotionEvent.ACTION_UP, android.view.MotionEvent.ACTION_CANCEL ->
+            v.parent?.requestDisallowInterceptTouchEvent(false)
+        }
+        // 返回 false 让 TextView 自己处理长按/选择，这里只管拦截权限。
+        false
+      }
     }
 
   /** 三套字面，调用方只说「这是标题 / 这是数字」。 */

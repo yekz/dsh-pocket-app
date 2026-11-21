@@ -29,6 +29,8 @@ internal class NativeInlinePanel(
     val sub: String? = null,
     val badge: String? = null,
     val picked: Boolean = false,
+    /** 紧跟在模型名右侧的促销/状态标签（免费 / 限时免费 等），与右侧倍率 badge 分开。 */
+    val inlineTag: String? = null,
     val onClick: () -> Unit,
   )
 
@@ -300,7 +302,22 @@ internal class NativeInlinePanel(
       val texts = LinearLayout(activity).apply {
         orientation = LinearLayout.VERTICAL
         layoutParams = LinearLayout.LayoutParams(0, LinearLayout.LayoutParams.WRAP_CONTENT, 1f)
-        addView(Theme.text(activity, 14f, icon, bold = true).apply { text = row.label })
+        // 第一行：模型名 + 紧跟其后的促销标签（标签是带底色的 chip，不是纯文字）。
+        val titleRow = LinearLayout(activity).apply {
+          orientation = LinearLayout.HORIZONTAL
+          gravity = Gravity.CENTER_VERTICAL
+          addView(Theme.text(activity, 14f, icon, bold = true).apply { text = row.label })
+          if (!row.inlineTag.isNullOrEmpty()) {
+            addView(Theme.text(activity, 9.5f, palette.clayText).apply {
+              text = row.inlineTag
+              background = Theme.rounded(palette.current, Theme.dp(activity, 6f).toFloat(), palette.clayText, 1f)
+              setPadding(Theme.dp(activity, 5f), Theme.dp(activity, 1f), Theme.dp(activity, 5f), Theme.dp(activity, 1f))
+            }, LinearLayout.LayoutParams(
+              LinearLayout.LayoutParams.WRAP_CONTENT, LinearLayout.LayoutParams.WRAP_CONTENT,
+            ).apply { marginStart = Theme.dp(activity, 6f) })
+          }
+        }
+        addView(titleRow)
         if (!row.sub.isNullOrEmpty()) {
           addView(Theme.text(activity, 11f, palette.muted).apply {
             text = row.sub

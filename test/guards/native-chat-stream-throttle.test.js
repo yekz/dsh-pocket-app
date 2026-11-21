@@ -49,10 +49,9 @@ test('Markdown 只在合并落盘处解析一次', () => {
   const flush = bodyOf(chatView, 'private fun flushLiveTurn(');
   assert.match(flush, /Markdown\.render/, '落盘处才解析 Markdown');
   const calls = chatView.match(/Markdown\.render\(/g) || [];
-  // 历史渲染两处（正文 + 点开思考行）+ 合并落盘处正文与思考各一处。
-  // 都在一次性路径（renderHistory / materialize / flushLiveTurn），不在逐帧流式路径。
-  // 多出来就是又回到逐帧重排。
-  assert.equal(calls.length, 4, 'Markdown.render 只许在历史渲染（正文、思考）与合并落盘（正文、思考）四处出现');
+  // 历史渲染：answerView 正文、materialize 思考、交错渲染正文段、交错渲染思考行；
+  // 合并落盘：正文与思考。都在一次性路径，不在逐帧流式路径。
+  assert.equal(calls.length, 5, 'Markdown.render 只在历史/合并落盘的一次性路径出现');
   assert.match(flush, /row\.body\?\.text = Markdown\.render/, '思考正文也要按 markdown 渲染');
 });
 

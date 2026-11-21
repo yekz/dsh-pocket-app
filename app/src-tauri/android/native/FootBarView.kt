@@ -33,6 +33,15 @@ class FootBarView(activity: Activity, private val shell: ShellActions) : FrameLa
   /** 横屏时这条栏收成右侧一条竖轨；竖屏是底部一条横栏。 */
   private var landscape = false
 
+  /**
+   * 原生模式隐藏底栏两端的操作键（工作区抽屉 / 侧边栏 / 右侧栏 / 横竖屏），
+   * 只留中间的进度胶囊。原生聊天页有自己的手势与布局，这些键会重复且干扰。
+   */
+  fun setNativeChrome(hidden: Boolean) {
+    left.visibility = if (hidden) View.GONE else View.VISIBLE
+    right.visibility = if (hidden) View.GONE else View.VISIBLE
+  }
+
   /** 底栏那颗横竖屏键的图标。要按当前方向换形状，所以要留住引用。 */
   private val orientGlyph: Glyphs.Orient
 

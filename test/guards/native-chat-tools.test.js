@@ -13,6 +13,11 @@ test('toolTitle 按宿主口径枚举内置工具为中文标题', () => {
   for (const name of ['get_goal', 'update_goal', 'todo_write', 'run_code', 'bash', 'read', 'grep']) {
     assert.ok(body.includes('"' + name + '"'), '标题表要覆盖 ' + name);
   }
+  // worktree 系列（官方工具名是 enter_worktree / exit_worktree，不是 create_*）
+  assert.ok(body.includes('"enter_worktree"'), '标题表要覆盖 enter_worktree');
+  assert.ok(body.includes('"exit_worktree"'), '标题表要覆盖 exit_worktree');
+  // 未收录工具也要有可读兜底，不再笼统显示「工具调用」
+  assert.match(chat, /private fun humanizeToolName\(/, '要有未收录工具的兜底');
   assert.ok(body.includes('查看目标'), 'get_goal → 查看目标');
   assert.ok(body.includes('更新任务清单'), 'todo_write → 更新任务清单');
 });

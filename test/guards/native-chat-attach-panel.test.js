@@ -30,7 +30,7 @@ test('注册拍照 contract 与 FileProvider', () => {
 test('加号面板含设计稿四类静态行', () => {
   const body = bodyOf(chatView, 'private fun openAttachSheet(');
   assert.match(body, /拍照/, '拍照行');
-  assert.match(body, /添加媒体|媒体/, '添加媒体行');
+  assert.match(body, /"图片"/, '图片行（原添加媒体）');
   assert.match(body, /添加文件/, '添加文件行');
   assert.match(body, /\/goal/, '目标 /goal 行');
   assert.match(body, /\/plan/, '计划 /plan 行');

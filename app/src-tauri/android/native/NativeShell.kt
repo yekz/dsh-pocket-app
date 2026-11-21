@@ -386,6 +386,8 @@ class NativeShell(
       FrameLayout.LayoutParams(ViewGroup.LayoutParams.MATCH_PARENT, ViewGroup.LayoutParams.WRAP_CONTENT, Gravity.BOTTOM),
     )
     footBar = foot
+    // 冷启动就处于原生模式时也要隐藏底栏两端按键（onViewState 只在模式变化时触发）。
+    foot.setNativeChrome(bootstrap.viewMode == "native")
     ViewCompat.requestApplyInsets(foot)
     // 冷启动就是横屏时，建完立刻收成右侧竖轨（mount 里 addView 会覆盖 layoutParams）。
     foot.setLandscape(isLandscape())
@@ -432,30 +434,8 @@ class NativeShell(
       },
     )
     chatView = chat
-    // 键盘弹起时调整聊天页高度。Activity 是 adjustResize：键盘弹出时 host 高度已自动
-    // 减去键盘，footBar 也跟着上移。所以这里绝不能再叠加 ime（会双重计算、中间空一大块），
-    // 只需要在布局变化后按「当前 host.height - foot.top」重算 bottomMargin 即可。
-    val fitChat = {
-      val bar = topBar
-      val foot = footBar
-      val lp = chat.layoutParams as? FrameLayout.LayoutParams
-      if (bar != null && foot != null && lp != null && host.height > 0) {
-        val top = bar.bottom
-        val bottom = host.height - foot.top
-        if (top > 0 && bottom > 0 && (lp.topMargin != top || lp.bottomMargin != bottom)) {
-          lp.topMargin = top
-          lp.bottomMargin = bottom
-          chat.layoutParams = lp
-        }
-      }
-    }
-    androidx.core.view.ViewCompat.setOnApplyWindowInsetsListener(chat) { _, insets ->
-      // next 帧再量，让 host/footBar 先完成 adjustResize 后的布局。
-      chat.post { fitChat() }
-      insets
-    }
-    // 首帧布局完成后按真实边界对一次（顶栏/底栏高度由 insets 决定）。
-    host.post { fitChat() }
+    // 键盘跟随交给 Activity 的 adjustResize：host 缩小时 chat 用 MATCH_PARENT + 固定
+    // bottomMargin（底栏高度）自动缩到底栏上方，不需要手动叠 ime（那样会双重计算留空块）。
 
     // 进度层最后加：跨机器切会话要导航，页面一换本地页的 JS 就没了，这段等待只有原生层能画。
     val progress = OpenProgressOverlay(activity)
@@ -1330,6 +1310,8 @@ class NativeShell(
   private fun onViewState(vs: ViewState) {
     if (bootstrap.viewMode != vs.viewMode) {
       bootstrap = bootstrap.copy(viewMode = vs.viewMode)
+      // 原生模式隐藏底栏两端的抽屉/侧边栏/横竖屏键，只留进度胶囊。
+      footBar?.setNativeChrome(bootstrap.viewMode == "native")
     }
     renderAllBars()
   }
