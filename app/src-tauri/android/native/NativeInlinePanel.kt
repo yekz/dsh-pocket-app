@@ -1,0 +1,252 @@
+package com.yekz.dshpocket.native
+
+import android.app.Activity
+import android.graphics.Color
+import android.text.TextWatcher
+import android.widget.EditText
+import android.view.Gravity
+import android.view.View
+import android.view.ViewGroup
+import android.widget.FrameLayout
+import android.widget.LinearLayout
+import android.widget.ScrollView
+
+/**
+ * 锚在输入框上方的内联面板。
+ *
+ * 供原生聊天页的模型 / 权限 / 加号 / 模式面板共用。与 [PanelController] 那类
+ * 铺满屏幕 + 底部遮罩的二级页不同：本组件只是一个浮在 anchor 上方的小卡片，
+ * 不盖住聊天正文，也不加全屏黑遮罩。面板内容由 [PanelConfig] 描述，组件
+ * 只负责渲染与回调，过滤交给调用方（保持纯组件）。
+ */
+internal class NativeInlinePanel(
+  private val activity: Activity,
+  private val palette: Theme.Palette,
+) {
+  /** 一行配置。label 必填，其余可选；picked 决定高亮与勾选标记。 */
+  data class Row(
+    val label: String,
+    val sub: String? = null,
+    val badge: String? = null,
+    val picked: Boolean = false,
+    val onClick: () -> Unit,
+  )
+
+  /** 一个分组，name 是分组标题。 */
+  data class Group(val name: String, val rows: List<Row>)
+
+  /** 面板的完整描述。searchHint 为空时不显示搜索框。 */
+  data class PanelConfig(
+    val title: String,
+    val searchHint: String? = null,
+    val groups: List<Group>,
+    val onQueryChanged: ((String) -> Unit)? = null,
+  )
+
+  private var card: LinearLayout? = null
+  private var listHost: LinearLayout? = null
+  private var opened = false
+
+
+  fun isOpen(): Boolean = opened
+
+  /** 关掉面板并从父容器移除；未打开时是空操作。 */
+  fun dismiss() {
+    val view = card ?: return
+    view.parent?.let { (it as? ViewGroup)?.removeView(view) }
+    card = null
+    opened = false
+  }
+
+  /**
+   * 把面板挂到输入区上方。
+   *
+   * 挂载点是从 anchor 向上找的最近 FrameLayout（输入栏按钮要跨好几层 LinearLayout）。
+   * 面板高度取「内容实际高度」与「输入区上方可用空间」的较小值，写死为固定高度，
+   * 不靠 WRAP_CONTENT + 加权 ScrollView 的 measure（那种组合在高板上会漂移，压住输入框）。
+   * topMargin = refTop - mountTop - panelHeight - gap，保证面板底边停在输入区上方。
+   */
+  fun show(anchor: View, config: PanelConfig) {
+    dismiss()
+    // 输入栏按钮往上好几层才是 NativeChatView（FrameLayout）：bar→box→composer→root→chat。
+    // 不写死 parent.parent，向上找最近的 FrameLayout 作为挂载点。
+    var parent = anchor.parent
+    while (parent != null && parent !is FrameLayout) parent = parent.parent
+    val root = parent as? FrameLayout ?: return
+    val mountTop = IntArray(2).also { root.getLocationOnScreen(it) }[1]
+
+    // 锚点取输入区容器（按钮 → bar → box）上沿，面板底边停在输入框上方，不压正文与输入框。
+    val refView = (anchor.parent?.parent as? View) ?: anchor
+    val refTop = IntArray(2).also { refView.getLocationOnScreen(it) }[1]
+    val gap = Theme.dp(activity, 4f)
+    val minTop = Theme.dp(activity, 24f)
+    val available = refTop - mountTop - gap - minTop
+
+    val width = maxOf(anchor.width, Theme.dp(activity, 240f))
+    val panel = buildCard(config)
+
+    // 内容自然高度 = 列表实际高度 + 标题/搜索框/内边距。列表单独 measure，避开加权 ScrollView。
+    val list = listHost
+    var contentH = Theme.dp(activity, 66f)
+    if (list != null) {
+      val w = View.MeasureSpec.makeMeasureSpec(width - Theme.dp(activity, 8f), View.MeasureSpec.EXACTLY)
+      list.measure(w, View.MeasureSpec.makeMeasureSpec(0, View.MeasureSpec.UNSPECIFIED))
+      contentH += list.measuredHeight
+    }
+    if (config.searchHint != null) contentH += Theme.dp(activity, 44f)
+    val panelHeight = minOf(contentH, available).coerceAtLeast(Theme.dp(activity, 96f))
+
+    val topMargin = maxOf(minTop, refTop - mountTop - panelHeight - gap)
+    val params = FrameLayout.LayoutParams(width, panelHeight).apply {
+      gravity = Gravity.TOP
+      this.topMargin = topMargin
+      leftMargin = Theme.dp(activity, 8f)
+      rightMargin = Theme.dp(activity, 8f)
+    }
+    root.addView(panel, params)
+    card = panel
+    opened = true
+  }
+
+  /** 构造面板卡片：标题 + 可选搜索框 + 分组列表，整体是可滚动的 LinearLayout。 */
+  private fun buildCard(config: PanelConfig): LinearLayout {
+    val pad = Theme.dp(activity, 4f)
+    val radius = Theme.dp(activity, 14f).toFloat()
+    return LinearLayout(activity).apply {
+      orientation = LinearLayout.VERTICAL
+      background = Theme.rounded(palette.surface2, radius)
+      elevation = Theme.dp(activity, 10f).toFloat()
+      setPadding(0, pad, 0, pad)
+      // 点击面板外部由调用方处理；这里只吞掉面板自身的点击，不铺全屏遮罩。
+      setOnClickListener { /* 面板内点击不关闭 */ }
+
+      addView(Theme.text(activity, 13f, palette.muted, bold = true).apply {
+        text = config.title
+        val h = Theme.dp(activity, 34f)
+        layoutParams = LinearLayout.LayoutParams(
+          LinearLayout.LayoutParams.MATCH_PARENT, h,
+        ).apply { setMargins(Theme.dp(activity, 14f), 0, Theme.dp(activity, 14f), 0) }
+        gravity = Gravity.CENTER_VERTICAL
+      })
+
+      if (config.searchHint != null) {
+        addView(buildSearch(config))
+      }
+
+      val list = LinearLayout(activity).apply {
+        orientation = LinearLayout.VERTICAL
+        config.groups.forEach { group -> addGroup(this, group) }
+      }
+      listHost = list
+      addView(ScrollView(activity).apply {
+        layoutParams = LinearLayout.LayoutParams(
+          LinearLayout.LayoutParams.MATCH_PARENT, 0, 1f,
+        )
+        isFillViewport = true
+        addView(list)
+      }, LinearLayout.LayoutParams(
+        LinearLayout.LayoutParams.MATCH_PARENT, 0, 1f,
+      ))
+    }
+  }
+
+  /** 只刷新分组列表，不重建搜索框，保住输入焦点与已输入文本。 */
+  fun updateGroups(groups: List<Group>) {
+    val host = listHost ?: return
+    host.removeAllViews()
+    groups.forEach { group -> addGroup(host, group) }
+
+  }
+
+  /** 搜索框：纯 EditText，不硬造 Glyphs.Search；文本变化只回调，不自行过滤。 */
+  private fun buildSearch(config: PanelConfig): EditText {
+    val h = Theme.dp(activity, 40f)
+    return EditText(activity).apply {
+      hint = config.searchHint
+      setTextColor(palette.ink)
+      setHintTextColor(palette.faint)
+      background = Theme.rounded(palette.current, Theme.dp(activity, 8f).toFloat())
+      isSingleLine = true
+      layoutParams = LinearLayout.LayoutParams(
+        LinearLayout.LayoutParams.MATCH_PARENT, h,
+      ).apply { setMargins(Theme.dp(activity, 10f), 0, Theme.dp(activity, 10f), Theme.dp(activity, 2f)) }
+      setPadding(Theme.dp(activity, 12f), 0, Theme.dp(activity, 12f), 0)
+      addTextChangedListener(object : TextWatcher {
+        override fun beforeTextChanged(s: CharSequence?, start: Int, count: Int, after: Int) = Unit
+        override fun onTextChanged(s: CharSequence?, start: Int, before: Int, count: Int) {
+          config.onQueryChanged?.invoke(s?.toString().orEmpty())
+        }
+        override fun afterTextChanged(s: android.text.Editable?) = Unit
+      })
+    }
+  }
+
+  /** 分组标题 + 行。行最小高度 44dp。 */
+  private fun addGroup(host: LinearLayout, group: Group) {
+    host.addView(Theme.text(activity, 11f, palette.faint).apply {
+      text = group.name
+      val h = Theme.dp(activity, 28f)
+      layoutParams = LinearLayout.LayoutParams(
+        LinearLayout.LayoutParams.MATCH_PARENT, h,
+      ).apply { setMargins(Theme.dp(activity, 14f), 0, Theme.dp(activity, 14f), 0) }
+      gravity = Gravity.CENTER_VERTICAL
+    })
+    group.rows.forEach { row -> host.addView(buildRow(row)) }
+  }
+
+  /** 单行：picked 用 palette.current 背景 + palette.clayText 文字 + 右侧勾；badge 右对齐；sub 最多两行。 */
+  private fun buildRow(row: Row): LinearLayout {
+    val pad = Theme.dp(activity, 4f)
+    val minH = Theme.dp(activity, 44f)
+    val icon = if (row.picked) palette.clayText else palette.ink
+    return LinearLayout(activity).apply {
+      orientation = LinearLayout.HORIZONTAL
+      gravity = Gravity.CENTER_VERTICAL
+      minimumHeight = minH
+      background = Theme.rounded(
+        if (row.picked) palette.current else Color.TRANSPARENT,
+        Theme.dp(activity, 10f).toFloat(),
+      )
+      setPadding(Theme.dp(activity, 14f), pad, Theme.dp(activity, 14f), pad)
+      layoutParams = LinearLayout.LayoutParams(
+        LinearLayout.LayoutParams.MATCH_PARENT, LinearLayout.LayoutParams.WRAP_CONTENT,
+      )
+      setOnClickListener { row.onClick() }
+
+      val texts = LinearLayout(activity).apply {
+        orientation = LinearLayout.VERTICAL
+        layoutParams = LinearLayout.LayoutParams(0, LinearLayout.LayoutParams.WRAP_CONTENT, 1f)
+        addView(Theme.text(activity, 14f, icon, bold = true).apply { text = row.label })
+        if (row.sub != null) {
+          addView(Theme.text(activity, 11f, palette.muted).apply {
+            text = row.sub
+            maxLines = 2
+          })
+        }
+      }
+      addView(texts)
+
+      if (row.badge != null) {
+        addView(Theme.text(activity, 11f, palette.muted).apply {
+          text = row.badge
+          gravity = Gravity.END or Gravity.CENTER_VERTICAL
+          layoutParams = LinearLayout.LayoutParams(
+            LinearLayout.LayoutParams.WRAP_CONTENT, LinearLayout.LayoutParams.WRAP_CONTENT,
+          ).apply { setMargins(Theme.dp(activity, 8f), 0, 0, 0) }
+        })
+      }
+
+      // Glyphs.Check 不存在，用通用 Path24 画一条对勾，不硬造图标类。
+      if (row.picked) {
+        addView(Glyphs.Path24(
+          activity, palette.clayText, 14f, 2f,
+          "M5 12l4 4 10-10",
+        ).apply {
+          layoutParams = LinearLayout.LayoutParams(
+            LinearLayout.LayoutParams.WRAP_CONTENT, LinearLayout.LayoutParams.WRAP_CONTENT,
+          ).apply { setMargins(Theme.dp(activity, 8f), 0, 0, 0) }
+        })
+      }
+    }
+  }
+}

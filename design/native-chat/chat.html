@@ -3,7 +3,7 @@
 <div class="more-menu" id="moreMenu" hidden><button class="sheet-row" id="themeToggle"><span class="ico"><svg class="icon"><use href="icons.svg#i-moon"></use></svg></span><span class="main"><span class="t">切换深浅色</span></span><span class="end" id="themeName">当前深色</span></button>
 <a class="sheet-row" href="chat-open.html"><span class="ico"><svg class="icon"><use href="icons.svg#i-chev-right"></use></svg></span><span class="main"><span class="t">看展开态</span></span><span class="end">思考 / 工具 / 编辑 明细</span></a></div></header>
 <main class="msg-list" id="msgList">
-<div class="msg bot"><div class="bot-text"><p>先看两件事：设置里有没有手柄设备，游戏里有没有 DualSense 专属选项。这两条能直接判定是「配置没摆对」还是「移植版拿不到原生触觉」。</p></div></div>
+<div class="msg bot"><div class="bot-text"><p>先看两件事：设置里有没有手柄设备，游戏里有没有 DualSense 专属选项。这两条能直接判定是「配置没摆对」还是「移植版拿不到原生触觉」。</p></div><div class="live-row"><span class="pulse"></span><span>深度求索中</span><span class="live-elapsed">· 12.3 s</span></div></div>
 <div class="msg user"><div class="bubble">步行</div></div>
 <div class="msg bot" id="prevTurn">
 <div class="acts folded" id="prevActs">
@@ -23,7 +23,7 @@
 <div class="act-row" id="toolRow" data-kind="tool" hidden><svg class="icon-16"><use href="icons.svg#i-tool"></use></svg><span class="lbl">工具</span><span class="prev" id="toolPrev"></span><span class="dur" id="toolDur"></span></div>
 </div>
 <div class="bot-text" id="answerWrap" hidden><p id="answerText"></p></div>
-<div class="live-row" id="liveRow" hidden><span class="pulse"></span><span id="liveText">深度求索中</span><span class="dots"></span></div>
+<div class="live-row" id="liveRow" hidden><span class="pulse"></span><span id="liveText">深度求索中</span><span class="live-elapsed" id="liveElapsed"></span></div>
 <div class="err-bar" id="errBar" hidden>连接中断，响应未完整返回<button id="retryBtn">重试</button></div>
 </div>
 </main>
@@ -33,7 +33,7 @@
 <button class="cmd-row" data-cmd="/new"><span class="c">/new</span><span class="d">开启一个新会话</span></button>
 <button class="cmd-row" data-cmd="/model"><span class="c">/model</span><span class="d">切换当前模型</span></button>
 <button class="cmd-row" data-cmd="/models"><span class="c">/models</span><span class="d">列出可用模型</span></button></div>
-<div class="composer-box"><textarea class="composer-input" id="input" rows="1" placeholder="发消息或创建任务，/ 调用指令，@ 文件或对话"></textarea><div class="composer-bar"><a class="round-btn" id="plusBtn" href="attachments.html" aria-label="添加附件"><svg class="icon"><use href="icons.svg#i-plus"></use></svg></a><button class="tool-btn" aria-label="权限"><svg class="icon-16"><use href="icons.svg#i-shield"></use></svg></button><span class="spacer"></span><button class="model-chip" id="modelChip"><span class="mname">deepseek-v4.1-flash</span><svg class="icon-sm"><use href="icons.svg#i-chev-down"></use></svg></button><button class="send-btn" id="sendBtn" data-run="false" aria-label="发送"><svg class="icon" data-ico="send"><use href="icons.svg#i-send"></use></svg><span class="spinner" data-ico="busy" hidden></span></button></div></div>
+<div class="composer-box"><textarea class="composer-input" id="input" rows="1" placeholder="发消息或创建任务，/ 调用指令，@ 文件或对话"></textarea><div class="composer-bar"><a class="round-btn" id="plusBtn" href="attachments.html" aria-label="添加附件"><svg class="icon"><use href="icons.svg#i-plus"></use></svg></a><button class="tool-btn" aria-label="权限"><svg class="icon-16"><use href="icons.svg#i-shield"></use></svg></button><span class="mode-chip" title="当前模式，只读">PTC</span><span class="spacer"></span><button class="model-chip" id="modelChip"><span class="mname">deepseek-v4.1-flash</span><svg class="icon-sm"><use href="icons.svg#i-chev-down"></use></svg></button><button class="send-btn" id="sendBtn" data-run="false" aria-label="发送"><svg class="icon" data-ico="send"><use href="icons.svg#i-send"></use></svg><span class="spinner" data-ico="busy" hidden></span></button></div></div>
 <div class="composer-meta"><span>67 tok/s</span><span class="sep">·</span><span>缓存命中 86%</span><span class="sep">·</span><span>上下文 9%</span><span class="sep">·</span><span>~94K/1M</span></div></footer>
 </div><div class="nav-bar"><div class="nav-pill"></div></div></div></div>
 <footer class="design-note">聊天主屏 · 收起态：一轮一个统计页眉，点它才展开 · 明细见 chat-open.html</footer>
@@ -46,7 +46,7 @@
   var thinkRow=q('thinkRow'),thinkPrev=q('thinkPrev'),thinkDur=q('thinkDur');
   var toolRow=q('toolRow'),toolPrev=q('toolPrev'),toolDur=q('toolDur');
   var answerWrap=q('answerWrap'),answerText=q('answerText');
-  var liveRow=q('liveRow'),liveText=q('liveText'),errBar=q('errBar'),cmdPop=q('cmdPop');
+  var liveRow=q('liveRow'),liveText=q('liveText'),liveElapsed=q('liveElapsed'),errBar=q('errBar'),cmdPop=q('cmdPop');
   var streaming=false,curTimer=null,clock=null,startAt=0,thinkN=0,toolN=0;
 
   var ACT_KINDS={code:{label:'代码',icon:'i-code'},think:{label:'思考',icon:'i-brain'},tool:{label:'工具',icon:'i-tool'},edit:{label:'编辑',icon:'i-pencil'},read:{label:'读取',icon:'i-file'}};
@@ -77,10 +77,10 @@
     send.querySelector('[data-ico="busy"]').hidden=!b;
   }
   function startClock(label){
-    startAt=Date.now();clearInterval(clock);liveRow.hidden=false;liveText.textContent=label;
-    clock=setInterval(function(){liveText.textContent=label+'，用时 '+Math.round((Date.now()-startAt)/1000)+' 秒';},500);
+    startAt=Date.now();clearInterval(clock);liveRow.hidden=false;liveText.textContent=label;liveElapsed.textContent='· 0.0 s';
+    clock=setInterval(function(){liveElapsed.textContent='· '+((Date.now()-startAt)/1000).toFixed(1)+' s';},100);
   }
-  function stopClock(){clearInterval(clock);clock=null;liveRow.hidden=true;}
+  function stopClock(){clearInterval(clock);clock=null;liveRow.hidden=true;liveElapsed.textContent='';}
   function dur(){return ((Date.now()-startAt)/1000).toFixed(1)+'s';}
 
   function resetTurn(){

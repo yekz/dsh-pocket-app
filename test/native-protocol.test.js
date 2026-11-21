@@ -38,33 +38,33 @@ test('frameText 输出 SSE event/data 双行且以空行结尾', () => {
   assert.match(text, /\n\n$/);
 });
 
-test('tok/s 用输出 token 除以首末帧时间差秒数', () => {
-  assert.equal(tokPerSecond(340, 1000, 2000), 340);
-  assert.equal(tokPerSecond(100, 1000, 1500), 200);
+test('tok/s 用投影的 decodeTokens 除以 decodeMs', () => {
+  assert.equal(tokPerSecond({ sessionStats: { decodeTokens: 18300, decodeMs: 100000 } }), 183);
 });
 
-test('tok/s 在时间差为零或非正时返回零，不产生 Infinity', () => {
-  assert.equal(tokPerSecond(340, 1000, 1000), 0);
-  assert.equal(tokPerSecond(340, 2000, 1000), 0);
+test('tok/s 在没有解码样本时返回零，不产生 Infinity', () => {
+  assert.equal(tokPerSecond({ sessionStats: { decodeTokens: 340, decodeMs: 0 } }), 0);
+  assert.equal(tokPerSecond({}), 0);
 });
 
-test('缓存命中按 cacheRead / (input + cacheRead + cacheWrite)', () => {
-  assert.equal(cacheHitRate({ inputTokens: 120, cacheReadTokens: 9000, cacheWriteTokens: 80 }), 9000 / 9200);
-  assert.equal(cacheHitRate({ inputTokens: 0, cacheReadTokens: 0, cacheWriteTokens: 0 }), 0);
+test('缓存命中按 cacheRead / (uncachedInput + cacheRead + cacheWrite)', () => {
+  const hit = cacheHitRate({ tokenUsage: { uncachedInputTokens: 120, cacheReadTokens: 9000, cacheWriteTokens: 80 } });
+  assert.equal(hit, 0.98, '9000/9200 按整百分点折算后是 98%');
+  assert.equal(cacheHitRate({ tokenUsage: { uncachedInputTokens: 0, cacheReadTokens: 0, cacheWriteTokens: 0 } }), 0);
 });
 
-test('上下文占用按四项 token 之和除以窗口', () => {
-  const usage = contextUsage({ inputTokens: 100, cacheReadTokens: 900, cacheWriteTokens: 0, outputTokens: 200, contextWindow: 1000 });
-  assert.equal(usage, 1.2);
+test('上下文占用按已用 token 除以窗口，上限 1', () => {
+  const usage = contextUsage({ contextPressure: { contextWindow: 1000, pressureTokens: 1200 } });
+  assert.equal(usage, 1);
 });
 
 test('上下文占用在窗口未知时返回零', () => {
-  assert.equal(contextUsage({ inputTokens: 100, contextWindow: 0 }), 0);
+  assert.equal(contextUsage({ contextPressure: { pressureTokens: 100 } }), 0);
 });
 
 test('窗口余量为窗口减去已占用且不为负', () => {
-  assert.equal(contextRemaining({ inputTokens: 100, outputTokens: 200, contextWindow: 1000 }), 700);
-  assert.equal(contextRemaining({ inputTokens: 900, outputTokens: 200, contextWindow: 1000 }), 0);
+  assert.equal(contextRemaining({ contextPressure: { contextWindow: 1000, pressureTokens: 300 } }), 700);
+  assert.equal(contextRemaining({ contextPressure: { contextWindow: 1000, pressureTokens: 1200 } }), 0);
 });
 
 test('五类活动行种类固定为思考、工具、编辑、读取、代码', () => {

@@ -20,6 +20,20 @@ test('切原生落地本地聊天页时主动展示原生聊天 View', () => {
   assert.match(body, /chatView\?\.show\(\)/, 'writeViewMode 原生落地要主动 show');
 });
 
+test('原生聊天页压在 WebView 上、但在顶栏与抽屉之下', () => {
+  // 加到 host 末尾会盖住顶栏、抽屉、设置与提问弹层（真机实测「底栏任务和抽屉里的弹层被原生盖住」）。
+  assert.match(shell, /host\.addView\(\s*chat,\s*0,/, '聊天页要插在 0 号位');
+});
+
+test('切回网页要收起原生聊天 View', () => {
+  // 原生页盖在 WebView 上面，show() 还把 WebView 设成 INVISIBLE；
+  // 切网页不 close 的话画面还是原生页，用户报「原生模式切不回网页」。
+  const fn = shell.slice(shell.indexOf('private fun writeViewMode'));
+  const end = fn.indexOf('\n  }');
+  const body = end > 0 ? fn.slice(0, end) : fn;
+  assert.match(body, /if \(mode == "web"\) chatView\?\.close\(\)/, '切网页必须 close 原生页');
+});
+
 test('原生模式空闲不再预热 React chat.jsx', () => {
   assert.doesNotMatch(main, /原生模式空闲预热/);
   assert.doesNotMatch(main, /const prewarmChat = \(\) => \{ void import\('\.\/chat\.jsx'\) \}/);

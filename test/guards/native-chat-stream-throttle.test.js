@@ -1,0 +1,86 @@
+// 原生聊天页流式节流守卫：逐帧重排会把主线程打满（真机 ANR 实测 7.6 s）。
+// 本仓无 JVM，Kotlin 行为靠 MuMu 真机验证；这里钉住「不再逐帧重排」的结构。
+import { test } from 'node:test';
+import assert from 'node:assert/strict';
+import { readFileSync } from 'node:fs';
+
+const root = new URL('../../', import.meta.url);
+const read = (p) => {
+  try { return readFileSync(new URL(p, root), 'utf8'); } catch { return ''; }
+};
+
+const chatView = read('app/src-tauri/android/native/NativeChatView.kt');
+const streamClient = read('app/src-tauri/android/native/NativeStreamClient.kt');
+
+/** 取一个 Kotlin 函数体：从签名行到下一个同缩进的 '  }'。 */
+const bodyOf = (source, signature) => {
+  const start = source.indexOf(signature);
+  if (start < 0) return '';
+  const end = source.indexOf('\n  }', start);
+  return end < 0 ? source.slice(start) : source.slice(start, end);
+};
+
+test('正文渲染有具名节流间隔，不逐帧重排', () => {
+  // 实测每秒 149–207 帧；每帧全量 Markdown 解析 + 重排，主线程被吃满。
+  assert.match(chatView, /FLUSH_INTERVAL_MS = \d+L/, '节流间隔要有具名常量');
+  assert.match(chatView, /private fun scheduleFlush\(\)/, '要有一个合并调度的入口');
+  assert.match(chatView, /private fun flushLiveTurn\(\)/, '要有一个统一落盘的入口');
+});
+
+test('appendAnswer 只置脏标记，不再直接调 Markdown.render', () => {
+  const body = bodyOf(chatView, 'private fun appendAnswer(');
+  assert.ok(body.length > 0, 'appendAnswer 必须存在');
+  assert.doesNotMatch(body, /Markdown\.render/, 'appendAnswer 不许直接重排整段 Markdown');
+  assert.match(body, /answerDirty = true/, 'appendAnswer 只置脏标记');
+  assert.match(body, /scheduleFlush\(\)/, 'appendAnswer 要排一次合并渲染');
+});
+
+test('思考与工具参数同样只置脏标记', () => {
+  const thought = bodyOf(chatView, 'private fun appendThought(');
+  assert.doesNotMatch(thought, /row\.body\?\.text =/, 'appendThought 不许逐帧写正文');
+  assert.match(thought, /thoughtDirty = true/, 'appendThought 只置脏标记');
+
+  const tool = bodyOf(chatView, 'private fun refreshTool(');
+  assert.doesNotMatch(tool, /ioIn\?\.text =/, 'refreshTool 不许逐帧写输入块');
+  assert.match(tool, /toolDirty = true/, 'refreshTool 只置脏标记');
+});
+
+test('Markdown 只在合并落盘处解析一次', () => {
+  const flush = bodyOf(chatView, 'private fun flushLiveTurn(');
+  assert.match(flush, /Markdown\.render/, '落盘处才解析 Markdown');
+  const calls = chatView.match(/Markdown\.render\(/g) || [];
+  // 历史渲染一处 + 合并落盘处正文与思考各一处。多出来就是又回到逐帧重排。
+  assert.equal(calls.length, 3, 'Markdown.render 只许在历史渲染与合并落盘（正文、思考）三处出现');
+  assert.match(flush, /row\.body\?\.text = Markdown\.render/, '思考正文也要按 markdown 渲染');
+});
+
+test('滚动请求合并：一帧最多排一次 fullScroll', () => {
+  const body = bodyOf(chatView, 'private fun scrollDown(');
+  assert.match(body, /scrollPending/, '滚动要有在途标记');
+  assert.match(body, /if \(scrollPending\) return/, '在途时不再排新的滚动');
+});
+
+test('收束前立即落盘，折叠后不会留半截正文', () => {
+  assert.match(chatView, /private fun flushNow\(\)/, '要有立即落盘的入口');
+  const blocks = bodyOf(chatView, 'private fun finishBlocks(');
+  assert.match(blocks, /flushNow\(\)/, '收束活动行前先落盘');
+  const turn = bodyOf(chatView, 'private fun finishTurn(');
+  assert.match(turn, /flushNow\(\)/, '结束本轮前先落盘');
+});
+
+test('换会话与关页要摘掉未执行的节流回调', () => {
+  const reset = bodyOf(chatView, 'private fun resetForSession(');
+  assert.match(reset, /removeCallbacks\(flushTick\)/, '换会话要摘掉在途节流');
+  const closeBody = bodyOf(chatView, 'fun close()');
+  assert.match(closeBody, /removeCallbacks\(flushTick\)/, '关页要摘掉在途节流');
+});
+
+test('流式诊断日志已清除，不再每帧打日志', () => {
+  // 每帧一条 Log.i 在 200 帧/秒时本身就是主线程负担。
+  assert.doesNotMatch(streamClient, /sse: /, 'SSE 诊断日志要删');
+  assert.doesNotMatch(streamClient, /frames \+= 1/, '逐帧计数器要删');
+  assert.doesNotMatch(chatView, /"frame: type="/, '逐帧分派日志要删');
+  assert.doesNotMatch(chatView, /"fold-click /, '折叠点击日志要删');
+  assert.doesNotMatch(chatView, /"row-click /, '行点击日志要删');
+  assert.doesNotMatch(chatView, /"send\(\) text="/, '发送诊断日志要删');
+});

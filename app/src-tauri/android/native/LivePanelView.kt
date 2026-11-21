@@ -639,6 +639,12 @@ data class LiveTask(
  * 解析失败一律回 null：宁可这一拍不更新，也不要把半份读数画成「没有任务」——
  * 那会让用户以为清单被清空了。
  */
+/** JSON 里的 null 经 optString 会变成字符串 "null"（会原样画到屏幕上），统一当空看。 */
+private fun str(o: JSONObject, key: String): String {
+  val v = o.optString(key, "")
+  return if (v == "null" || v == "NULL") "" else v
+}
+
 fun parseLiveSnapshot(raw: String?): LiveSnapshot? {
   val text = raw?.trim().orEmpty()
   if (!text.startsWith("{")) return null
@@ -706,12 +712,6 @@ fun parseLiveSnapshot(raw: String?): LiveSnapshot? {
         ),
       )
     }
-  }
-
-  /** JSON 里的 null 经 optString 会变成字符串 "null"（会原样画到屏幕上），统一当空看。 */
-  private fun str(o: JSONObject, key: String): String {
-    val v = o.optString(key, "")
-    return if (v == "null" || v == "NULL") "" else v
   }
 
   return LiveSnapshot(

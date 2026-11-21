@@ -154,6 +154,8 @@ button { font-family: inherit; color: inherit; background: none; border: 0; padd
 .live-row .dots::after { content: '···'; letter-spacing: 2px; }
 @keyframes blink { 50% { opacity: .3; } }
 .live-row .pulse { width: 6px; height: 6px; border-radius: 50%; background: var(--ok); animation: blink 1.1s infinite; flex: 0 0 auto; }
+/* 「深度求索中」后的实时计时：muted 小字，等宽数字（Kotlin 接线：live-elapsed） */
+.live-elapsed { color: var(--fg-muted); font-size: var(--fs-sm); font-variant-numeric: tabular-nums; }
 
 /* 错误条 */
 .err-bar { display: flex; align-items: center; gap: 8px; font-size: var(--fs-md); color: var(--fg); background: var(--accent-wash); border-radius: var(--r-md); padding: 8px 10px; }
@@ -206,6 +208,8 @@ button { font-family: inherit; color: inherit; background: none; border: 0; padd
 .composer-bar .tool-btn { width: 32px; height: 32px; border-radius: 50%; display: flex; align-items: center; justify-content: center; color: var(--fg-muted); }
 .model-chip { display: inline-flex; align-items: center; gap: 4px; min-height: 30px; padding: 0 4px; font-size: var(--fs-md); color: var(--fg2); border-radius: var(--r-sm); }
 .model-chip .mname { max-width: 128px; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+/* 当前模式：只读文字，无背景无箭头，颜色 muted，cursor default（Kotlin 接线：mode chip） */
+.mode-chip { display: inline-flex; align-items: center; font-size: var(--fs-sm); color: var(--fg-muted); cursor: default; white-space: nowrap; }
 .send-btn {
   width: 34px; height: 34px; border-radius: 50%; background: var(--accent); color: var(--on-accent);
   display: flex; align-items: center; justify-content: center; flex: 0 0 auto;
@@ -271,6 +275,14 @@ button { font-family: inherit; color: inherit; background: none; border: 0; padd
 .seg span { padding: 3px 9px; font-size: var(--fs-sm); border-radius: 7px; color: var(--fg-muted); }
 .seg span.on { background: var(--surface-card); color: var(--fg); box-shadow: 0 1px 3px rgba(0,0,0,.18); }
 
+/* ---------- 加号面板（锚在输入框上方，复用 model-panel 定位；Kotlin 接线：NativeInlinePanel / attach-panel） ---------- */
+.attach-panel {
+  position: absolute; left: 8px; right: 8px; bottom: calc(100% + 4px); z-index: 10;
+  background: var(--surface-card); border-radius: 14px; padding: 6px 0 8px;
+  max-height: 60vh; overflow-y: auto;
+  box-shadow: 0 10px 32px rgba(0,0,0,.28);
+}
+
 /* ---------- 模型选择浮层（输入框上方，尽量高、行尽量紧凑） ---------- */
 /* 百分比 max-height 的参照系是 composer 自身（约 90px），必须用视口单位才撑得起来 */
 .model-panel {
@@ -279,6 +291,8 @@ button { font-family: inherit; color: inherit; background: none; border: 0; padd
   max-height: min(78vh, 680px); display: flex; flex-direction: column;
   box-shadow: 0 10px 32px rgba(0,0,0,.28);
 }
+.model-current { font-size: var(--fs-sm); color: var(--fg-muted); padding: 6px 14px 2px; }
+.model-current b { color: var(--fg2); font-weight: 600; }
 .model-search {
   display: flex; align-items: center; gap: 8px; padding: 0 14px; min-height: 40px;
   color: var(--fg-muted); font-size: var(--fs-lg); border-bottom: 1px solid var(--border);

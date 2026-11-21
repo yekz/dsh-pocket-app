@@ -10,6 +10,14 @@ const read = (p) => {
   try { return readFileSync(new URL(p, root), 'utf8'); } catch { return ''; }
 };
 
+/** 取一个 Kotlin 函数体：从签名行到下一个同缩进的 '  }'。 */
+const bodyOf = (source, signature) => {
+  const start = source.indexOf(signature);
+  if (start < 0) return '';
+  const end = source.indexOf('\n  }', start);
+  return end < 0 ? source.slice(start) : source.slice(start, end);
+};
+
 const chatView = read('app/src-tauri/android/native/NativeChatView.kt');
 const relay = read('app/src-tauri/android/native/LineRelay.kt');
 
@@ -18,11 +26,16 @@ test('思考正文不画流式光标', () => {
   assert.doesNotMatch(chatView, /▌/, '思考正文不得再拼光标字符');
 });
 
-test('消息区左右各留 14dp，气泡不贴屏幕边', () => {
+test('消息区左右各留 14dp、顶上留 10dp，气泡不贴屏幕边', () => {
   assert.match(chatView, /MSG_PAD_H_DP = 14f/, '消息区横向留白要有具名常量');
+  assert.match(chatView, /MSG_PAD_TOP_DP = 10f/, '消息区顶部留白要有具名常量');
   // 左侧曾只留 2dp，真机上文字贴屏像被裁；设计稿 .msg-list 是左右同名 14px。
-  assert.match(chatView, /msgRoot = LinearLayout[\s\S]{0,260}?setPadding\(Theme\.dp\(activity, MSG_PAD_H_DP\), 0, Theme\.dp\(activity, MSG_PAD_H_DP\), Theme\.dp\(activity, 6f\)\)/,
-    'msgRoot 左右各 14dp、底部 6dp，与设计稿 .msg-list 一致');
+  // 顶部曾贴 0：首行正文紧挨顶栏，真机看起来像被裁掉，用户要求往下挪。
+  assert.match(
+    chatView,
+    /msgRoot = LinearLayout[\s\S]{0,320}?setPadding\([\s\S]{0,160}?MSG_PAD_H_DP\)[\s\S]{0,80}?MSG_PAD_TOP_DP\)[\s\S]{0,120}?MSG_PAD_H_DP\)[\s\S]{0,60}?6f\)/,
+    'msgRoot 左右各 14dp、顶 10dp、底 6dp',
+  );
 });
 
 test('历史轮次折叠态不建活动行，点开才物化', () => {
@@ -73,7 +86,36 @@ test('附件走 image content part，上限与 lib 对齐', () => {
   assert.match(send, /MAX_IMAGE_BASE64_CHARS = 4 \* 1024 \* 1024/, 'lib 单图上限 4 MB');
   assert.match(chatView, /\.put\("type", "image"\)[\s\S]{0,200}?\.put\("data", a\.base64\)/, '发送要带 image part 的裸 base64');
   assert.match(chatView, /streamClient\.sendMessage\(shell\.currentSessionId, text, parts\)/, 'parts 必须传给传输层');
-  assert.match(chatView, /private fun addUser\(text: String, attachNames: List<String> = emptyList\(\)\)/, '用户气泡要能标出附件名');
+  assert.match(chatView, /private fun addUser\(text: String, images: List<Attachment> = emptyList\(\)\)/, '用户气泡要能带图片');
+});
+
+test('用户气泡右对齐且按文字自适应宽度', () => {
+  // LinearLayout 竖向的 generateDefaultLayoutParams 是 MATCH_PARENT 宽：
+  // addView 不给 LayoutParams，气泡就被撑满整行；子视图测量模式变 EXACTLY，
+  // TextView.maxWidth 随之失效（真机实测气泡 1356px 占满内容宽）。
+  assert.match(chatView, /MSG_BUBBLE_MAX_W = 0\.74f/, '气泡最大宽度要有具名常量');
+  assert.match(
+    chatView,
+    /wrap\.addView\(\s*bubble,\s*LinearLayout\.LayoutParams\(\s*ViewGroup\.LayoutParams\.WRAP_CONTENT,\s*ViewGroup\.LayoutParams\.WRAP_CONTENT,?\s*\)/,
+    '气泡必须显式 WRAP_CONTENT，不能吃 MATCH_PARENT 默认值',
+  );
+  assert.match(chatView, /gravity = Gravity\.END/, '用户气泡容器右对齐');
+});
+
+
+test('工具折叠行显示语义摘要，不是原始 JSON 前 16 字符', () => {
+  // 宿主 SUMMARY_KEYS 按工具类型取语义字段首行；截 JSON 头部只会露出 {"path":"…
+  assert.match(chatView, /private fun toolPreview\(name: String, args: String\): String/, '摘要要有单一入口');
+  assert.match(chatView, /private fun oneLine\(raw: String\): String/, '压成一行要单独成函数');
+  const preview = bodyOf(chatView, 'private fun toolPreview(');
+  assert.match(preview, /"description"/, 'run_code 一类取 description');
+  assert.match(preview, /"path"/, '读写一类取 path');
+  assert.match(preview, /"query"/, '搜索一类取 query');
+  const flush2 = bodyOf(chatView, 'private fun flushLiveTurn(');
+  assert.match(flush2, /row\.prev\.text = toolPreview\(/, '流式落盘时摘要走 toolPreview');
+  assert.doesNotMatch(flush2, /args\.take\(16\)/, '不再截原始 JSON 前 16 字符');
+  const result2 = bodyOf(chatView, 'private fun handleToolResult(');
+  assert.match(result2, /row\.prev\.text = toolPreview\(/, '工具结果落地时同样刷摘要');
 });
 
 test('中继空闲看门狗认写活动：SSE 长响应不被判空闲', () => {

@@ -1,0 +1,50 @@
+// 工具输入/输出高亮接线守卫：NativeChatView 必须把 JsonHighlight / CodeHighlight 接进工具卡。
+// Kotlin 行为靠 MuMu 真机验证；这里钉住接线形状，防止改回纯文本。
+import { test } from 'node:test';
+import assert from 'node:assert/strict';
+import { readFileSync } from 'node:fs';
+
+const root = new URL('../../', import.meta.url);
+const src = readFileSync(new URL('app/src-tauri/android/native/NativeChatView.kt', root), 'utf8');
+const bodyOf = (sig) => {
+  const s = src.indexOf(sig);
+  if (s < 0) return '';
+  const e = src.indexOf('\n  }', s);
+  return e < 0 ? src.slice(s) : src.slice(s, e);
+};
+const toolInput = () => bodyOf('private fun renderToolInput(');
+const toolOutput = () => bodyOf('private fun renderToolOutput(');
+const flush = () => bodyOf('private fun flushLiveTurn()');
+const result = () => bodyOf('private fun handleToolResult(data: JSONObject?)');
+
+test('NativeChatView 引用两个高亮组件', () => {
+  assert.ok(/JsonHighlight\.render\(/.test(src), '工具输入要走 JsonHighlight.render');
+  assert.ok(/JsonHighlight\.renderAuto\(/.test(src), '工具输出要走 JsonHighlight.renderAuto 判定');
+  assert.ok(/CodeHighlight\.extractCode\(/.test(src), 'run_code 要抽 code 字段');
+  assert.ok(/CodeHighlight\.render\(/.test(src), 'run_code 代码要高亮');
+});
+
+test('renderToolInput 按工具类型分流：代码走 typescript，其余走 JSON', () => {
+  const f = toolInput();
+  assert.ok(f.length > 0, 'renderToolInput 必须存在');
+  assert.ok(f.includes('CodeHighlight.extractCode('), '要识别 run_code 的 code 字段');
+  assert.ok(f.includes('CodeHighlight.render('), 'run_code 走代码高亮');
+  assert.ok(f.includes('typescript'), '代码语言标签是 typescript');
+  assert.ok(f.includes('JsonHighlight.render('), '其余工具输入走 JSON 高亮');
+});
+
+test('flushLiveTurn 与 handleToolResult 都走 renderToolInput', () => {
+  assert.ok(flush().includes('renderToolInput('), 'flushLiveTurn 输入必须高亮');
+  assert.ok(result().includes('renderToolInput('), '落盘结果输入必须高亮');
+  assert.doesNotMatch(flush(), /ioIn\?\.text = args/, '不得再把原始 args 直接写进输入块');
+});
+
+test('工具输出按 JSON 判定上色，不再直接塞纯文本', () => {
+  assert.ok(toolOutput().includes('renderAuto('), 'renderToolOutput 必须走 renderAuto');
+  assert.ok(result().includes('renderToolOutput('), 'handleToolResult 输出必须高亮');
+  assert.doesNotMatch(result(), /ioOut\?\.text = when/, '不得再把 when 分支的纯文本直接写进输出块');
+});
+
+test('没有流式 delta 的 tool/result 也创建输入/输出块', () => {
+  assert.ok(result().includes('addIoBlock('), '新建工具行时必须补建 ioIn/ioOut，否则高亮无处可写');
+});

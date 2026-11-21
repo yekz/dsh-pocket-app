@@ -419,14 +419,33 @@ class NativeShell(
     // 的高度，聊天区只落在两栏之间；顶栏标题仍由 TopBarView.render 跟会话名走。
     val chat = NativeChatView(activity, this)
     chat.visibility = View.GONE
+    // 层级：原生聊天页压在 WebView 上，但在顶栏 / 底栏 / 抽屉 / 二级面板之下。
+    // 加到末尾会盖住抽屉与设置弹层（真机实测：底栏任务入口和抽屉里的弹层被原生盖住）。
     host.addView(
       chat,
+      0,
       FrameLayout.LayoutParams(ViewGroup.LayoutParams.MATCH_PARENT, ViewGroup.LayoutParams.MATCH_PARENT).apply {
         topMargin = Theme.dp(activity, 54f)     // 顶栏 44dp + 状态栏超出 10dp
         bottomMargin = Theme.dp(activity, 56f)  // 底栏 40dp + 手势区约 16dp
       },
     )
     chatView = chat
+    // 顶栏 / 底栏的实际高度由 insets 决定，布局完成后再按真实边界对一次：
+    // 差了十几个 dp 时正文会钻进顶栏底下，看起来像「位置不对」。
+    host.post {
+      val bar = topBar
+      val foot = footBar
+      val lp = chat.layoutParams as? FrameLayout.LayoutParams
+      if (bar != null && foot != null && lp != null && host.height > 0) {
+        val top = bar.bottom
+        val bottom = host.height - foot.top
+        if (top > 0 && bottom > 0 && (lp.topMargin != top || lp.bottomMargin != bottom)) {
+          lp.topMargin = top
+          lp.bottomMargin = bottom
+          chat.layoutParams = lp
+        }
+      }
+    }
 
     // 进度层最后加：跨机器切会话要导航，页面一换本地页的 JS 就没了，这段等待只有原生层能画。
     val progress = OpenProgressOverlay(activity)
@@ -2055,6 +2074,9 @@ class NativeShell(
         // 否则下面的 loadUrl 会打在池页上，把那台电脑的常驻页导航成本地聊天页，
         // 再切回网页就得整页重载——常驻的意义全没了。
         if (mode != "web") residentPool?.hide()
+        // 切回网页必须把原生聊天页收起来：它盖在 WebView 上面，show() 还把 WebView 设成
+        // INVISIBLE，不 close 就只有原生页挡着，表现就是「切不回网页」。
+        if (mode == "web") chatView?.close()
         // 空 sid（冷启动就在原生、还没开过会话）不能走 openResident：Rust 会把它当成
         // 「新建会话」造出一条空条目。这种情况退回 Rust 的会话屏落地页，让本地页自己续。
         val wentResident = if (mode == "web" && residentPool != null &&

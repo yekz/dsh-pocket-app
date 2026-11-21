@@ -29,6 +29,7 @@ class NativeStreamClient(
     const val NATIVE_SEND_PATH = "/__dsh-pocket/native/send"
     const val NATIVE_HISTORY_PATH = "/__dsh-pocket/native/history"
     const val NATIVE_CANCEL_PATH = "/__dsh-pocket/native/cancel"
+    const val NATIVE_STATS_PATH = "/__dsh-pocket/native/stats"
     // 与 LineRelay 的槽位一一对应：回环 IP 必须跟着 port 走，写 127.0.0.1 会连不上。
     const val RELAY_IP_A = "127.0.0.2"
     const val RELAY_PORT_A = 47821
@@ -42,6 +43,7 @@ class NativeStreamClient(
     private const val READ_TIMEOUT_MS = 10_000
     // 历史一次可能回几百轮，给 15s 余量；超时回调 null，上层下次重进再拉。
     private const val HISTORY_TIMEOUT_MS = 15_000
+    private const val STATS_TIMEOUT_MS = 10_000
     private const val MAX_BACKOFF_MS = 15_000L
   }
 
@@ -49,6 +51,11 @@ class NativeStreamClient(
   @Volatile private var port: Int = 0
   @Volatile private var lastEventId: String? = null
   @Volatile private var connection: HttpURLConnection? = null
+  // stop()/start() 复用共享 stopped 标志时旧 reader 会复活（真机实测两个 native-stream 线程
+  // 同读一条流，每帧 post 两次 → 正文短语级交错重复）。每次启停递增代次，过期 reader 立退。
+  @Volatile private var generation: Int = 0
+  // SSE id 是全局单调 seq；按它去重，重复投递的帧不再二次 append。
+  @Volatile private var lastPostedSeq: Long = 0L
   private val main = Handler(Looper.getMainLooper())
   private var thread: Thread? = null
 
@@ -56,12 +63,16 @@ class NativeStreamClient(
     if (thread != null) return
     this.port = port
     stopped = false
+    generation++
+    val gen = generation
+    lastPostedSeq = 0L
     postState(State.CONNECTING, "")
-    thread = Thread({ loop() }, "native-stream").apply { isDaemon = true; start() }
+    thread = Thread({ loop(gen) }, "native-stream").apply { isDaemon = true; start() }
   }
 
   fun stop() {
     stopped = true
+    generation++
     try { connection?.disconnect() } catch (_: Throwable) {}
     thread = null
   }
@@ -152,6 +163,45 @@ class NativeStreamClient(
   }
 
   /**
+   * 拉宿主真实投影统计：GET /__dsh-pocket/native/stats?sessionId=…
+   *
+   * 底栏四项（轮/步、tok/s、缓存命中、上下文占用）只在这里取。
+   * SSE 与历史里的 usage 从不带 contextWindow，旧口径算出的上下文恒 0；
+   * 投影端点由 lib/native/session-stats.mjs 统一折算，Kotlin 侧只显示。
+   * 失败回调 null，上层保留上一次读数，不闪空白。
+   */
+  fun fetchStats(sessionId: String, callback: (JSONObject?) -> Unit) {
+    val targetPort = port
+    if (targetPort <= 0 || sessionId.isEmpty()) {
+      main.post { callback(null) }
+      return
+    }
+    Thread({
+      var conn: HttpURLConnection? = null
+      var result: JSONObject? = null
+      try {
+        val query = URLEncoder.encode(sessionId, "UTF-8")
+        val url = URL("http://" + hostFor(targetPort) + ":" + targetPort + NATIVE_STATS_PATH + "?sessionId=" + query)
+        conn = url.openConnection() as HttpURLConnection
+        conn.requestMethod = "GET"
+        conn.connectTimeout = CONNECT_TIMEOUT_MS
+        conn.readTimeout = STATS_TIMEOUT_MS
+        conn.setRequestProperty("Accept", "application/json")
+        if (conn.responseCode in 200..299) {
+          val text = conn.inputStream.bufferedReader().use { it.readText() }
+          val body = runCatching { JSONObject(text) }.getOrNull()
+          if (body?.optBoolean("ok", false) == true) result = body.optJSONObject("stats")
+        }
+      } catch (_: Throwable) {
+        result = null
+      } finally {
+        conn?.disconnect()
+      }
+      main.post { callback(result) }
+    }, "native-stats").apply { isDaemon = true; start() }
+  }
+
+  /**
    * 停止生成：POST /__dsh-pocket/native/cancel {"sessionId":…}
    *
    * 网页模式的停止走 ReadableStream.cancel，原生侧没有那条流，所以走这条独立通道。
@@ -198,23 +248,22 @@ class NativeStreamClient(
     }, "native-cancel").apply { isDaemon = true; start() }
   }
 
-  private fun loop() {
+  private fun loop(gen: Int) {
     var backoff = 500L
-    while (!stopped) {
+    while (!stopped && gen == generation) {
       try {
-        connectOnce()
+        connectOnce(gen)
         backoff = 500L
       } catch (t: Throwable) {
-        if (stopped) break
+        if (stopped || gen != generation) break
         postState(State.ERROR, t.message ?: t.javaClass.simpleName)
         try { Thread.sleep(backoff) } catch (_: InterruptedException) { break }
         backoff = minOf(backoff * 2, MAX_BACKOFF_MS)
       }
     }
-    postState(State.CLOSED, "")
   }
 
-  private fun connectOnce() {
+  private fun connectOnce(gen: Int) {
     val url = URL("http://" + hostFor(port) + ":" + port + STREAM_PATH)
     val conn = url.openConnection() as HttpURLConnection
     connection = conn
@@ -235,7 +284,7 @@ class NativeStreamClient(
     val data = StringBuilder()
     var id: String? = null
     reader.use { r ->
-      while (!stopped) {
+      while (!stopped && gen == generation) {
         val line = r.readLine() ?: break
         when {
           line.isEmpty() -> {
@@ -257,7 +306,16 @@ class NativeStreamClient(
   }
 
   private fun postState(state: State, detail: String) = main.post { onState(state, detail) }
-  private fun postFrame(event: String, data: String, id: String?) = main.post { onFrame(event, data, id) }
+  @Synchronized private fun postFrame(event: String, data: String, id: String?) {
+    // id 是全局单调 seq：同一帧只往上层投递一次，堵住两条 reader 同时读时的重复 append。
+    // 加锁是因为 readLine() 唤醒到代次检查之间两个 reader 可能同时进来，check-then-set 必须原子。
+    val seq = id?.toLongOrNull()
+    if (seq != null) {
+      if (seq <= lastPostedSeq) return
+      lastPostedSeq = seq
+    }
+    main.post { onFrame(event, data, id) }
+  }
   private fun postResult(callback: (ok: Boolean, error: String) -> Unit, ok: Boolean, error: String) =
     main.post { callback(ok, error) }
 }
