@@ -492,3 +492,20 @@ test('目标图标箭头从右上扎进靶心，不是朝右上飞离', () => {
   assert.doesNotMatch(target, /20\.5f \* s, 3\.5f \* s/, '旧的朝右上飞离画法不能残留');
 });
 
+test('浮窗层级低于底栏，抽出动画起点把卡片藏到底栏背后', () => {
+  // 需求：底栏盖住浮窗；抽出时起点要把整块卡片压到底栏顶边之下，看着像从底栏下面长出来。
+  const shell = read('NativeShell.kt');
+  const atLive = shell.indexOf('val live = LivePanelView');
+  const atFoot = shell.indexOf('val foot = FootBarView');
+  assert.ok(atLive > -1 && atFoot > -1, '浮窗与底栏都要在 mount 里挂上');
+  assert.ok(atLive < atFoot, '浮窗要加在底栏之前：FrameLayout 越靠后越靠上，底栏必须在浮窗之上才能盖住它');
+  const live = read('LivePanelView.kt');
+  assert.match(
+    live,
+    /private fun sheetBehindFootOffset\(\): Float = \(sheetHeight \+ dp\(8f\) \+ dp\(8f\)\)/,
+    '起点位移要是「卡片高度 + 两段间距」，把整块压到底栏顶边之下',
+  );
+  assert.match(live, /sheet\.translationY = sheetBehindFootOffset\(\)/, '开动画起点走底栏背后位移');
+  assert.match(live, /\.translationY\(sheetBehindFootOffset\(\)\)/, '收动画回到同一个底栏背后位移');
+});
+

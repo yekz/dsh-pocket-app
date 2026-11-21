@@ -367,6 +367,17 @@ class NativeShell(
     // 还没挂进窗口，系统不回派，顶栏就顶进状态栏里（实测切换主题后标题压住时钟）。
     ViewCompat.requestApplyInsets(bar)
 
+    // 底栏浮窗：层级比底栏低一级——先加浮窗、后加底栏，底栏盖住浮窗。
+    // 这样它从底栏背后向上抽出时，滑出过程被底栏挡住，观感是「从底栏下面长出来」。
+    // 遮罩仍铺满全屏（只到浮窗自己这一层），自己只由胶囊和遮罩关闭；
+    // 层级仍在二级面板之下——设置页打开时它必须被盖住。
+    val live = LivePanelView(activity, this)
+    host.addView(
+      live,
+      FrameLayout.LayoutParams(ViewGroup.LayoutParams.MATCH_PARENT, ViewGroup.LayoutParams.MATCH_PARENT),
+    )
+    livePanel = live
+
     // 底栏要先于抽屉加进来：抽屉打开时整屏铺开、自己带版本号与两颗工具的脚注，
     // 要把它底下那条底栏完全盖住。加在后面就变成「抽屉盖不住底栏」，底边露两条。
     val foot = FootBarView(activity, this)
@@ -401,15 +412,6 @@ class NativeShell(
     right.translationX = Theme.drawerWidth(activity).toFloat()
     right.visibility = View.GONE
     rightDrawer = right
-
-    // 底栏浮窗：压住正文与两个抽屉，自己只由那颗胶囊和遮罩关闭；
-    // 层级仍在二级面板之下——设置页打开时它必须被盖住。
-    val live = LivePanelView(activity, this)
-    host.addView(
-      live,
-      FrameLayout.LayoutParams(ViewGroup.LayoutParams.MATCH_PARENT, ViewGroup.LayoutParams.MATCH_PARENT),
-    )
-    livePanel = live
 
     // 二级面板按层级挂载：设置 → 日志 → 崩溃 → 通知（通知盖在最上）。
     panels.attach(this)

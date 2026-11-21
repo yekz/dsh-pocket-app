@@ -24,7 +24,8 @@ import java.util.Calendar
  * 四段挤成一段会变成一锅斜字，所以每段一张卡、卡头一行「标题 + 计数」。
  *
  * 版式照 design/live-panel 的 A-卡片堆叠：悬在底栏上方 8dp、四周圆角带抓手、点遮罩收起。
- * 开是自下而上顶出来、收是贴着底栏落回去，两段动画走同一个位移量，看的是「这块从底栏长出来」。
+ * 层级比底栏低一级：加在底栏之前、被底栏盖住。开是从底栏背后向上抽出——起点整块藏在
+ * 底栏之下，滑出过程被底栏挡住，看着像「从底栏下面长出来」；收是原路落回去。两段共用一个位移量。
  * 遮罩只铺到底栏上沿，底栏那颗胶囊永远点得到——它同时是开和关。
  */
 class LivePanelView(private val activity: Activity, private val shell: ShellActions) : FrameLayout(activity) {
@@ -149,14 +150,21 @@ class LivePanelView(private val activity: Activity, private val shell: ShellActi
       sheet.alpha = 1f
       return
     }
-    // 自下而上顶出来：位移从「整块高度 + 那道缝」归零，末段减速，收尾稳。
+    // 从底栏背后向上抽出：起点把卡片压到底栏顶边之下（完全藏住），滑到最终位置。
+    // 本浮窗层级低于底栏，抽出过程被底栏挡住，观感就是「从底栏下面长出来」。
     scrim.alpha = 0f
     scrim.animate().alpha(1f).setDuration(180).start()
-    sheet.translationY = (sheetHeight + gap).toFloat()
+    sheet.translationY = sheetBehindFootOffset()
     sheet.alpha = 0.7f
     sheet.animate().translationY(0f).alpha(1f).setDuration(260)
       .setInterpolator(DecelerateInterpolator()).start()
   }
+
+  /**
+   * 抽出动画的起点位移：把卡片顶边压到底栏顶边之下，整块藏进底栏背后。
+   * 底栏高度 + 那道缝就是卡片下移量——这样滑出时先被底栏遮住，看着像从底栏下面长出来。
+   */
+  private fun sheetBehindFootOffset(): Float = (sheetHeight + dp(8f) + dp(8f)).toFloat()
 
   /**
    * 按当前卡片内容算浮窗高度，口径与 open 一致：内容矮就贴着内容收边，
@@ -196,9 +204,9 @@ class LivePanelView(private val activity: Activity, private val shell: ShellActi
   fun close() {
     if (visibility != View.VISIBLE) return
     closing = true
-    // 与开走同一个位移量往回落，末段加速：像被底栏收回去，不是原地淡出。
+    // 与抽出同一个位移量往回落，末段加速：像被底栏收回去，不是原地淡出。
     sheet.animate()
-      .translationY((sheetHeight + dp(8f)).toFloat()).alpha(0.7f)
+      .translationY(sheetBehindFootOffset()).alpha(0.7f)
       .setDuration(200)
       .setInterpolator(AccelerateInterpolator())
       .withEndAction { if (closing) visibility = View.GONE }
