@@ -329,3 +329,10 @@
 - **根因**：宿主 `lib/live.mjs` 里 `blockedReason: ... : null` 发的是 JSON `null`；Kotlin `JSONObject.optString("blockedReason", "")` 遇到 value 是 `JSONObject.NULL`，返回的是字符串 `"null"`（四个字符），`isNotEmpty()` 为真，于是拼出「等：null」。这已是同一机制第三次出现：前两次分别由 `RightDrawerView.kt` 的 `str()` 与 `CodeHighlight.kt` 的 `extractCode()` 收拾过。
 - **判据**：`grep -n 'optString' app/src-tauri/android/native/*.kt`，凡是直接拿 `optString` 结果做 `isNotEmpty()` 或拼 UI 文案的都是嫌疑点。发 `null` 的宿主侧看 `lib/live.mjs` 的 `blockedReason`。
 - **姿势**：宿主侧能不发 `null` 就不发（空串代替），Kotlin 侧每个 `optString` 取值都要过一道 `if (v == "null" || v == "NULL") "" else v`（仿 `RightDrawerView.kt:122-126` 的 `str()`）。两侧都改才算闭环：契约改空串是正解，Kotlin 归一是兜底。守卫 `test/guards/native-shell-bars.test.js` 的「目标受阻原因为 JSON null 时不画「等：null」」用例钉住 `str()` 归一。
+
+### 5.21 原生聊天页点开思考/工具行占位了但一片空白（LinearLayout 默认横向）
+
+- **现象**：手机上点折叠页眉展开一轮，摘要页眉在、行占位在，但点开「思考」或「工具」行后详情是一片纸色空白。历史与实时都这样；视觉上像文字与背景同色，实际正文、颜色、可见性都正常。
+- **根因**：`Turn.rowsBox = LinearLayout(activity)` 没设 orientation，**默认是 HORIZONTAL**。摘要行 `rowView` 与详情 `detail` 于是被并排放在同一行：`rowView` 占满 1356px，`detail` 被挤到 x=1398（屏幕宽 1440），完全画在屏幕外。文本、颜色、宽度全部正常，只是坐标错了。次生坑：历史 `materialize()` 里 `row.body?.text = ...` 写的是一个 null 引用（`addRow` 不建 body，只有实时 `ensureThought` 才建），所以即使详情在屏幕内，历史思考行展开也是空容器。
+- **判据**：给展开的 `detail` 打 `getLocationOnScreen`，`x≈1398`（屏幕外）而非 `x≈35` 即命中；`detail.width` 与 `body.width` 正常、`body.text.length` 正常、颜色非背景色，排除数据/颜色猜测。真机上用 `adb logcat -s DshPocket` 看临时诊断最省事（本坑就是这样定位的）。
+- **姿势**：① 所有「上下叠放」的 LinearLayout 必须显式 `orientation = VERTICAL`，不要赌默认值——竖向容器里想横排的那几处（foldRow、rowView）才保留默认横向或显式 HORIZONTAL；② 往只有 `Row` 壳的视图里写正文前，确认 body TextView 真的被 `addView` 过，`?.text =` 静默丢弃是这类空白的高频来源；③ 排查「占位但看不见」按坐标 → 可见性 → 文本长度 → 颜色的顺序，先量 `getLocationOnScreen` 和 measuredW/H，别从配色猜起（本坑先误判成对比度/宽度 0 两轮，靠坐标一锤定音）。

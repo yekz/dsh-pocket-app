@@ -41,6 +41,13 @@ test('历史里同一次工具调用的结果块合并进调用行，不拆成�
   assert.ok(body.includes('lastToolRows'), 'materialize 要记录同名上一张工具行，结果块按名字合并');
 });
 
+test('历史思考行有 body 视图且写完整正文，展开不再是空容器', () => {
+  const body = bodyOf(chatView, 'private fun materialize(');
+  const thoughtBranch = body.slice(body.indexOf('if (kind == "thought")'), body.indexOf('} else {', body.indexOf('if (kind == "thought")')));
+  assert.match(thoughtBranch, /addView\(/, 'thought 分支必须往 detail 里加 body 视图');
+  assert.match(thoughtBranch, /\?\.text\s*=|body\.text\s*=|body\?\.text\s*=/, 'thought 分支要写正文到 body');
+});
+
 test('历史派生给 tool/result 带上输出正文与错误文案', async () => {
   const { deriveTurns, deriveHistory } = await import('../../lib/native/history.mjs');
   const turns = deriveTurns([

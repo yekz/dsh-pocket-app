@@ -183,7 +183,7 @@ class NativeChatView(private val activity: Activity, private val shell: ShellAct
     val block = LinearLayout(activity).apply { orientation = LinearLayout.VERTICAL }
     val foldRow = LinearLayout(activity)
     val foldText: TextView
-    val rowsBox = LinearLayout(activity)
+    val rowsBox = LinearLayout(activity).apply { orientation = LinearLayout.VERTICAL }
     val answerView: TextView
     val liveRow = LinearLayout(activity)
     val liveText: TextView
@@ -700,8 +700,18 @@ class NativeChatView(private val activity: Activity, private val shell: ShellAct
     for (b in list) {
       val kind = b.optString("kind")
       if (kind == "thought") {
-        val row = addRow(turn, "thought", firstSentence(b.optString("text")))
-        row.body?.text = b.optString("text")
+        val full = b.optString("text")
+        val row = addRow(turn, "thought", firstSentence(full))
+        // 历史思考行不像实时 ensureThought 那样自带 body：这里补一个，
+        // 否则 row.body 为 null，展开时 detail 是空容器（点开一片空白）。
+        val body = Theme.text(activity, 14f, palette.clay, Theme.Face.SERIF)
+        body.typeface = Typeface.create("serif", Typeface.NORMAL)
+        val rendered = Markdown.render(activity, palette, full)
+        body.text = rendered
+        row.detail.addView(body, LinearLayout.LayoutParams(
+          ViewGroup.LayoutParams.MATCH_PARENT, ViewGroup.LayoutParams.WRAP_CONTENT,
+        ))
+        row.body = body
         finishRow(row)
       } else {
         val name = b.optString("name")
