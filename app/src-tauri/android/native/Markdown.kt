@@ -85,7 +85,8 @@ object Markdown {
         continue
       }
       if (line.isBlank()) {
-        if (!first) out.append("\n")
+        // 段间空行不再额外插入换行：非空行结尾已经有一个 \n，再加就出现两行空白。
+        // 只标记下一段开始，让段落间保持一个紧凑的间距。
         first = true
         i += 1
         continue

@@ -275,10 +275,12 @@ class NativeChatView(private val activity: Activity, private val shell: ShellAct
         ).apply { marginStart = Theme.dp(activity, 8f) })
       }
       block.addView(foldRow)
-      block.addView(rowsBox)
+      // 正文在工具行之前：工具/思考是正文里的操作，显示在正文下方才符合事件顺序。
+      // answerView 不在 rowsBox 里，折叠只藏工具行，正文始终可见。
       block.addView(answerView, LinearLayout.LayoutParams(
         ViewGroup.LayoutParams.MATCH_PARENT, ViewGroup.LayoutParams.WRAP_CONTENT,
       ).apply { topMargin = Theme.dp(activity, 4f) })
+      block.addView(rowsBox)
       block.addView(liveRow, LinearLayout.LayoutParams(
         ViewGroup.LayoutParams.MATCH_PARENT, ViewGroup.LayoutParams.WRAP_CONTENT,
       ).apply { topMargin = Theme.dp(activity, 4f) })
@@ -671,11 +673,12 @@ class NativeChatView(private val activity: Activity, private val shell: ShellAct
       }
       val block = newTurn()
       val blocks = turn.optJSONArray("blocks") ?: JSONArray()
-      // 按 blocks 原始顺序入队：正文段(text)与思考/工具交替，避免工具全堆到正文前面。
+      // 正文(text)始终进 answerView，不参与折叠——正文是回答本身，必须一直可见。
+      // 只有思考/工具明细进 pendingRows，折叠时只藏明细，不藏正文。
       for (j in 0 until blocks.length()) {
         val b = blocks.optJSONObject(j) ?: continue
         when (b.optString("kind")) {
-          "text" -> block.pendingRows.add(b)
+          "text" -> block.answerText.append(b.optString("text"))
           "thought" -> {
             block.thoughtCount += 1
             block.pendingRows.add(b)
@@ -685,6 +688,12 @@ class NativeChatView(private val activity: Activity, private val shell: ShellAct
             block.pendingRows.add(b)
           }
         }
+      }
+      // 历史正文常以空行开头（分块之间留白），原样灌进去会在气泡上方留一大片空。
+      val answer = block.answerText.toString().trim()
+      if (answer.isNotEmpty()) {
+        block.answerView.text = Markdown.render(activity, palette, answer)
+        block.answerView.visibility = View.VISIBLE
       }
       refreshFold(block)
       // 历史轮次是已完成态：只留统计页眉。
@@ -761,16 +770,9 @@ class NativeChatView(private val activity: Activity, private val shell: ShellAct
         continue
       }
       if (kind == "text") {
-        // 正文段按原始顺序插进 rowsBox，不再全部塞进 answerView 堆到工具后面。
-        // 正文不是活动行：没有图标 / 标签 / 时长，直接一个 TextView，避免满屏「正文」标签。
-        val text = b.optString("text").trim()
-        if (text.isEmpty()) continue
-        // 正文用正文样式：与 answerView 同款字号/字色 + Markdown 高亮，不是衬线小字。
-        val body = Theme.selectableText(activity, 14f, palette.ink)
-        body.text = Markdown.render(activity, palette, text)
-        turn.rowsBox.addView(body, LinearLayout.LayoutParams(
-          ViewGroup.LayoutParams.MATCH_PARENT, ViewGroup.LayoutParams.WRAP_CONTENT,
-        ).apply { topMargin = Theme.dp(activity, 4f) })
+        // 正文不进 pendingRows（renderHistory 已把它放进 answerView），这里只兜底防御：
+        // 万一旧数据流进来看见 text，也不塞进可折叠的 rowsBox，直接跳过。
+        continue
       } else if (kind == "thought") {
         val full = b.optString("text")
         val row = addRow(turn, "thought", firstSentence(full))
@@ -1585,8 +1587,8 @@ class NativeChatView(private val activity: Activity, private val shell: ShellAct
     if (attachments.isNotEmpty()) {
       rows.add(NativeInlinePanel.Row("清空已选图片", sub = attachments.size.toString() + " 张") { clearAttachments() })
     }
-    val localGroups = listOf(NativeInlinePanel.Group("附件", rows))
-    inlinePanel.show(attachBtn, NativeInlinePanel.PanelConfig("添加附件", groups = localGroups))
+    val localGroups = listOf(NativeInlinePanel.Group("", rows))
+    inlinePanel.show(attachBtn, NativeInlinePanel.PanelConfig("", groups = localGroups))
     // 命令目录由宿主决定，不硬编码：拉到后把动态行补到本地行后面，只刷新列表保住面板位置。
     val sessionId = shell.currentSessionId
     if (sessionId.isEmpty()) return

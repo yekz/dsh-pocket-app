@@ -432,26 +432,10 @@ class NativeShell(
       },
     )
     chatView = chat
-    // 输入法弹起时把聊天页底部顶上去：adjustResize 下 host 会缩小，但这里还有固定
-    // bottomMargin，且原生页自己不吃 windowInsets，键盘会盖住输入框。按 ime 高度补足。
-    val chatBaseBottom = Theme.dp(activity, 56f)
-    androidx.core.view.ViewCompat.setOnApplyWindowInsetsListener(chat) { v, insets ->
-      val lp = v.layoutParams as? FrameLayout.LayoutParams
-      if (lp != null) {
-        val ime = insets.getInsets(androidx.core.view.WindowInsetsCompat.Type.ime()).bottom
-        val nav = insets.getInsets(androidx.core.view.WindowInsetsCompat.Type.navigationBars()).bottom
-        val keyboard = (ime - nav).coerceAtLeast(0)
-        val want = chatBaseBottom + keyboard
-        if (lp.bottomMargin != want) {
-          lp.bottomMargin = want
-          v.layoutParams = lp
-        }
-      }
-      insets
-    }
-    // 顶栏 / 底栏的实际高度由 insets 决定，布局完成后再按真实边界对一次：
-    // 差了十几个 dp 时正文会钻进顶栏底下，看起来像「位置不对」。
-    host.post {
+    // 键盘弹起时调整聊天页高度。Activity 是 adjustResize：键盘弹出时 host 高度已自动
+    // 减去键盘，footBar 也跟着上移。所以这里绝不能再叠加 ime（会双重计算、中间空一大块），
+    // 只需要在布局变化后按「当前 host.height - foot.top」重算 bottomMargin 即可。
+    val fitChat = {
       val bar = topBar
       val foot = footBar
       val lp = chat.layoutParams as? FrameLayout.LayoutParams
@@ -465,6 +449,13 @@ class NativeShell(
         }
       }
     }
+    androidx.core.view.ViewCompat.setOnApplyWindowInsetsListener(chat) { _, insets ->
+      // next 帧再量，让 host/footBar 先完成 adjustResize 后的布局。
+      chat.post { fitChat() }
+      insets
+    }
+    // 首帧布局完成后按真实边界对一次（顶栏/底栏高度由 insets 决定）。
+    host.post { fitChat() }
 
     // 进度层最后加：跨机器切会话要导航，页面一换本地页的 JS 就没了，这段等待只有原生层能画。
     val progress = OpenProgressOverlay(activity)

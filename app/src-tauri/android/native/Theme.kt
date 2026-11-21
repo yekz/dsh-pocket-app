@@ -158,7 +158,7 @@ object Theme {
       Face.SERIF_BOLD -> serifBold
       Face.MONO -> mono
     }
-    tv.setLineSpacing(0f, 1.25f)
+    tv.setLineSpacing(0f, 1.15f)
     tv.includeFontPadding = false
     return tv
   }

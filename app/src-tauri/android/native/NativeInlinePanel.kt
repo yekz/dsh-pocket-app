@@ -251,6 +251,11 @@ internal class NativeInlinePanel(
 
   /** 分组标题 + 行。行最小高度 44dp。 */
   private fun addGroup(host: LinearLayout, group: Group) {
+    // 分组名为空（如附件面板）就不画标题行，省一整行高度。
+    if (group.name.isEmpty()) {
+      group.rows.forEach { row -> host.addView(buildRow(row)) }
+      return
+    }
     val h = Theme.dp(activity, 28f)
     val header = LinearLayout(activity).apply {
       orientation = LinearLayout.HORIZONTAL
