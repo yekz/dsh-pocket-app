@@ -38,12 +38,15 @@ internal class NativeInlinePanel(
   /** 面板的完整描述。searchHint 为空时不显示搜索框。 */
   data class PanelConfig(
     val title: String,
+    val header: String? = null,
     val searchHint: String? = null,
     val groups: List<Group>,
     val onQueryChanged: ((String) -> Unit)? = null,
   )
 
   private var card: LinearLayout? = null
+  /** 面板背后的透明拦截层：点面板以外的任何位置都关面板。 */
+  private var scrim: View? = null
   private var listHost: LinearLayout? = null
   private var opened = false
 
@@ -54,6 +57,8 @@ internal class NativeInlinePanel(
   fun dismiss() {
     val view = card ?: return
     view.parent?.let { (it as? ViewGroup)?.removeView(view) }
+    scrim?.let { s -> s.parent?.let { (it as? ViewGroup)?.removeView(s) } }
+    scrim = null
     card = null
     opened = false
   }
@@ -82,7 +87,10 @@ internal class NativeInlinePanel(
     val minTop = Theme.dp(activity, 24f)
     val available = refTop - mountTop - gap - minTop
 
-    val width = maxOf(anchor.width, Theme.dp(activity, 240f))
+    // 设计稿口径：面板左右各留 8dp，贴着输入区上沿铺满可用宽度（app.css .model-panel
+    // `left:8px; right:8px`）。按锚点宽度算会让模型面板只有一颗 chip 那么宽，看不到简介与倍率。
+    val side = Theme.dp(activity, 8f)
+    val width = (root.width - side * 2).coerceAtLeast(Theme.dp(activity, 240f))
     val panel = buildCard(config)
 
     // 内容自然高度 = 列表实际高度 + 标题/搜索框/内边距。列表单独 measure，避开加权 ScrollView。
@@ -100,10 +108,18 @@ internal class NativeInlinePanel(
     val params = FrameLayout.LayoutParams(width, panelHeight).apply {
       gravity = Gravity.TOP
       this.topMargin = topMargin
-      leftMargin = Theme.dp(activity, 8f)
-      rightMargin = Theme.dp(activity, 8f)
+      leftMargin = side
     }
+    // 透明拦截层铺满整个聊天页：点面板以外的地方就关，不需要另外找关闭按钮。
+    val blocking = View(activity).apply {
+      isClickable = true
+      setOnClickListener { dismiss() }
+    }
+    root.addView(blocking, FrameLayout.LayoutParams(
+      FrameLayout.LayoutParams.MATCH_PARENT, FrameLayout.LayoutParams.MATCH_PARENT,
+    ))
     root.addView(panel, params)
+    scrim = blocking
     card = panel
     opened = true
   }
@@ -128,6 +144,15 @@ internal class NativeInlinePanel(
         ).apply { setMargins(Theme.dp(activity, 14f), 0, Theme.dp(activity, 14f), 0) }
         gravity = Gravity.CENTER_VERTICAL
       })
+
+      if (!config.header.isNullOrEmpty()) {
+        addView(Theme.text(activity, 11.5f, palette.muted).apply {
+          text = config.header
+          layoutParams = LinearLayout.LayoutParams(
+            LinearLayout.LayoutParams.MATCH_PARENT, ViewGroup.LayoutParams.WRAP_CONTENT,
+          ).apply { setMargins(Theme.dp(activity, 14f), 0, Theme.dp(activity, 14f), Theme.dp(activity, 4f)) }
+        })
+      }
 
       if (config.searchHint != null) {
         addView(buildSearch(config))

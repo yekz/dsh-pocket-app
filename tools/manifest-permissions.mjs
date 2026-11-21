@@ -13,6 +13,7 @@
 
 /** 每条：[权限名, 写进清单的注释]。顺序即插入顺序。 */
 export const REQUIRED_PERMISSIONS = [
+  ['CAMERA', '加号面板拍照行：不声明这条，系统拍照 contract 直接被拒'],
   ['ACCESS_LOCAL_NETWORK', 'Android 17+：不声明这条，应用就访问不了局域网里的电脑'],
   ['ACCESS_NETWORK_STATE', '判断「现在是不是连着 Wi-Fi」要用 navigator.connection.type'],
   ['ACCESS_WIFI_STATE', '查 Wi-Fi 细节要它'],

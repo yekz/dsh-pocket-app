@@ -1,0 +1,50 @@
+// 原生聊天页「用户消息实时上屏」守卫：user/message 帧分派 + 历史重画不吞本地气泡。
+// 本仓无 JVM，Kotlin 行为靠 MuMu 真机验证；这里钉住分派分支与去重结构不被改回空实现。
+import { test } from 'node:test';
+import assert from 'node:assert/strict';
+import { readFileSync } from 'node:fs';
+
+const root = new URL('../../', import.meta.url);
+const chatView = readFileSync(new URL('app/src-tauri/android/native/NativeChatView.kt', root), 'utf8');
+
+function bodyOf(source, signature) {
+  const start = source.indexOf(signature);
+  assert.notEqual(start, -1, '找不到函数：' + signature);
+  const open = source.indexOf('{', start + signature.length);
+  let depth = 0;
+  for (let i = open; i < source.length; i += 1) {
+    if (source[i] === '{') depth += 1;
+    else if (source[i] === '}') {
+      depth -= 1;
+      if (depth === 0) return source.slice(open, i + 1);
+    }
+  }
+  throw new Error('函数没有闭合：' + signature);
+}
+
+test('onFrame 分派 user/message 到专用处理函数', () => {
+  const body = bodyOf(chatView, 'private fun onFrame(');
+  assert.match(body, /"user\/message"\s*->/, 'session/event 分支必须识别 user/message');
+  assert.match(body, /handleUserMessage\(/, 'user/message 必须交给 handleUserMessage');
+});
+
+test('handleUserMessage 只认用户来源并用文本去重', () => {
+  const body = bodyOf(chatView, 'private fun handleUserMessage(');
+  assert.match(body, /"user"/, '按 source.kind === user 判定，避免把系统消息画成用户气泡');
+  assert.match(body, /source/, '从 data.source 取来源');
+  assert.match(body, /addUser\(/, '确认后调用 addUser 上屏');
+  assert.match(body, /contains/, '用本地已发文本集合去重，避免与 send() 本地气泡重复');
+});
+
+test('renderHistory 重画前保留本地未落盘气泡', () => {
+  const body = bodyOf(chatView, 'private fun renderHistory(');
+  assert.match(body, /removeAllViews\(\)/, '历史仍整体重画');
+  assert.match(body, /pendingLocal|localTexts|userTexts|recentLocal/, '重画前先快照本地未落盘文本');
+  assert.match(body, /addUser\(/, '重画后补回本地未落盘气泡');
+});
+
+test('send 记录本地文本供历史重画去重', () => {
+  const body = bodyOf(chatView, 'private fun send(');
+  assert.match(body, /addUser\(text, images\)/, '发送仍先出本地气泡');
+  assert.match(body, /pendingLocal|localTexts|userTexts|recentLocal/, '发送时登记本地文本供历史重画恢复');
+});
