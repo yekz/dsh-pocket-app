@@ -42,6 +42,8 @@ object Markdown {
         out.setSpan(TypefaceSpan("monospace"), start, out.length, Spanned.SPAN_EXCLUSIVE_EXCLUSIVE)
         out.setSpan(RelativeSizeSpan(0.92f), start, out.length, Spanned.SPAN_EXCLUSIVE_EXCLUSIVE)
         out.setSpan(BackgroundColorSpan(palette.current), start, out.length, Spanned.SPAN_EXCLUSIVE_EXCLUSIVE)
+        // 正文基色改成 ink 后，代码块要自己定前景色，否则会被 current 底色吃掉。
+        out.setSpan(ForegroundColorSpan(palette.ink), start, out.length, Spanned.SPAN_EXCLUSIVE_EXCLUSIVE)
         out.append("\n")
         first = false
         continue

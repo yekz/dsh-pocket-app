@@ -812,8 +812,9 @@ object Glyphs {
     )
 
   /** 扳手：工具活动行。设计稿 i-tool。 */
+  /** 扳手：工具活动行。设计稿 i-tool，替换掉原先像铅笔的旧路径。 */
   class Tool(context: Context, color: Int, sizeDp: Float = 15f, weightDp: Float = 1.7f) :
-    Path24(context, color, sizeDp, weightDp, "M15 4a4 4 0 0 1 5 5l-9 9-4-4 9-9zM6 18l-2 2")
+    Path24(context, color, sizeDp, weightDp, "M14.5 6.5a4 4 0 0 0-5 5L4 17l3 3 5.5-5.5a4 4 0 0 0 5-5L15 12l-3-3 2.5-2.5z")
 
   /** 折角文件：读取活动行。设计稿 i-file。 */
   class File(context: Context, color: Int, sizeDp: Float = 15f, weightDp: Float = 1.7f) :
