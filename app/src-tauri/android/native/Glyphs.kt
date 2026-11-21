@@ -408,10 +408,17 @@ object Glyphs {
       canvas.drawCircle(cx, cy, 7f * s, ring)
       canvas.drawCircle(cx, cy, 4f * s, ring)
       canvas.drawCircle(cx, cy, 1.2f * s, ring)
-      // 右上方向箭：从靶心边缘指向右上角，带箭头两翼。
-      canvas.drawLine(14.6f * s, 9.4f * s, 20.5f * s, 3.5f * s, ring)
-      canvas.drawLine(20.5f * s, 3.5f * s, 20.5f * s, 9f * s, ring)
-      canvas.drawLine(20.5f * s, 3.5f * s, 15f * s, 3.5f * s, ring)
+      // 箭从右上角扎进靶心：箭尖落在靶心，菱形箭羽留在右上。
+      // 箭杆：从靶心附近的箭尖指向右上箭羽。
+      canvas.drawLine(11f * s, 12.4f * s, 18.6f * s, 5f * s, ring)
+      // 箭头两翼在靶心端（朝下、朝左）：尖在 (11, 12.4)，翼展向左下和右上。
+      canvas.drawLine(11f * s, 12.4f * s, 11f * s, 8.9f * s, ring)
+      canvas.drawLine(11f * s, 12.4f * s, 14.4f * s, 12.4f * s, ring)
+      // 右上端菱形箭羽。
+      canvas.drawLine(18.6f * s, 2.4f * s, 20.8f * s, 5f * s, ring)
+      canvas.drawLine(20.8f * s, 5f * s, 18.6f * s, 7.6f * s, ring)
+      canvas.drawLine(18.6f * s, 7.6f * s, 16.4f * s, 5f * s, ring)
+      canvas.drawLine(16.4f * s, 5f * s, 18.6f * s, 2.4f * s, ring)
     }
   }
 

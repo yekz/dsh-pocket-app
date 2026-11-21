@@ -49,6 +49,11 @@ class LivePanelView(private val activity: Activity, private val shell: ShellActi
   /** 上一帧算出的浮窗高度：收起动画要从 0 位移到「整块藏到底栏后面」。 */
   private var sheetHeight = 0
 
+  /** 记住开浮窗时的版式，展开/收起后按同一版式重算高度，口径与 open 一致。 */
+  private var layLandscape = false
+  private var layFootHeight = 0
+  private var layTopHeight = 0
+
   /** 收起动画正在跑。期间被重新打开的话，动画结束回调不能把浮窗藏掉。 */
   private var closing = false
 
@@ -110,6 +115,11 @@ class LivePanelView(private val activity: Activity, private val shell: ShellActi
     animate().cancel()
     sheet.animate().cancel()
 
+    // 记住开浮窗时的版式，展开/收起后按同一版式重算高度。
+    layLandscape = landscape
+    layFootHeight = footHeight
+    layTopHeight = topHeight
+
     val panelWidth = if (width > 0) width else resources.displayMetrics.widthPixels
     val panelHeight = if (height > 0) height else resources.displayMetrics.heightPixels
     // 横屏底栏收成右侧竖轨：浮窗让开竖轨的宽度，底部退 8dp 不贴屏幕边。
@@ -127,15 +137,7 @@ class LivePanelView(private val activity: Activity, private val shell: ShellActi
     sheetLp.leftMargin = dp(8f)
     sheetLp.rightMargin = dp(8f) + rail
     sheetLp.bottomMargin = foot + gap
-    val sheetWidth = (panelWidth - sheetLp.leftMargin - sheetLp.rightMargin).coerceAtLeast(dp(160f))
-    // 先按内容量一次：内容矮就贴着内容收边，内容高才封顶到「顶栏下沿再退 16dp」。
-    cards.measure(
-      View.MeasureSpec.makeMeasureSpec(sheetWidth, View.MeasureSpec.EXACTLY),
-      View.MeasureSpec.makeMeasureSpec(0, View.MeasureSpec.UNSPECIFIED),
-    )
-    val grabHeight = dp(7f) + dp(3f) + dp(3f)
-    val maxHeight = (panelHeight - topHeight - foot - gap - dp(16f)).coerceAtLeast(dp(120f))
-    sheetHeight = (cards.measuredHeight + grabHeight).coerceAtMost(maxHeight)
+    sheetHeight = measureSheet(panelWidth, panelHeight)
     sheetLp.height = sheetHeight
     sheet.layoutParams = sheetLp
 
@@ -154,6 +156,41 @@ class LivePanelView(private val activity: Activity, private val shell: ShellActi
     sheet.alpha = 0.7f
     sheet.animate().translationY(0f).alpha(1f).setDuration(260)
       .setInterpolator(DecelerateInterpolator()).start()
+  }
+
+  /**
+   * 按当前卡片内容算浮窗高度，口径与 open 一致：内容矮就贴着内容收边，
+   * 内容高才封顶到「顶栏下沿再退 16dp」。展开/收起后重调用它，让全文立刻可见或收回去。
+   */
+  private fun measureSheet(panelWidth: Int, panelHeight: Int): Int {
+    val rail = if (layLandscape) dp(FootBarView.RAIL_DP) else 0
+    val foot = if (layLandscape) dp(8f) else layFootHeight
+    val gap = dp(8f)
+    val sheetWidth = (panelWidth - dp(8f) - dp(8f) - rail).coerceAtLeast(dp(160f))
+    cards.measure(
+      View.MeasureSpec.makeMeasureSpec(sheetWidth, View.MeasureSpec.EXACTLY),
+      View.MeasureSpec.makeMeasureSpec(0, View.MeasureSpec.UNSPECIFIED),
+    )
+    val grabHeight = dp(7f) + dp(3f) + dp(3f)
+    val maxHeight = (panelHeight - layTopHeight - foot - gap - dp(16f)).coerceAtLeast(dp(120f))
+    return (cards.measuredHeight + grabHeight).coerceAtMost(maxHeight)
+  }
+
+  /** 展开/收起后强制重建卡片，并按同一版式重算高度。清 bound 是为了跨过去重守卫。 */
+  private fun refreshCards(snapshot: LiveSnapshot) {
+    bound = null
+    bind(snapshot)
+    if (visibility == View.VISIBLE && width > 0 && height > 0) {
+      val panelWidth = width
+      val panelHeight = height
+      val newHeight = measureSheet(panelWidth, panelHeight)
+      if (newHeight != sheetHeight) {
+        sheetHeight = newHeight
+        val lp = sheet.layoutParams as FrameLayout.LayoutParams
+        lp.height = sheetHeight
+        sheet.layoutParams = lp
+      }
+    }
   }
 
   fun close() {
@@ -280,10 +317,10 @@ class LivePanelView(private val activity: Activity, private val shell: ShellActi
     // 正文默认 3 行折叠，点一下展开全文，再点收回。展开态存字段，3 秒重建不丢。
     val objective = Theme.text(activity, 12.5f, p.ink2).apply {
       text = goal.objective
-      setLineSpacing(0f, 1.6f)
+      setLineSpacing(0f, 1.2f)
       maxLines = if (goalExpanded) Int.MAX_VALUE else GOAL_LINES
       ellipsize = if (goalExpanded) null else TextUtils.TruncateAt.END
-      setOnClickListener { goalExpanded = !goalExpanded; bind(snapshot) }
+      setOnClickListener { goalExpanded = !goalExpanded; refreshCards(snapshot) }
     }
     card.body.addView(
       objective,
@@ -320,7 +357,7 @@ class LivePanelView(private val activity: Activity, private val shell: ShellActi
     val running = members.filter { it.running }
     val defaultShown = if (running.isNotEmpty()) running else members.take(DEFAULT_MEMBER_LIMIT)
     val shown = if (teamShowAll) members else defaultShown
-    card.root.setOnClickListener { teamShowAll = !teamShowAll; bind(snapshot) }
+    card.root.setOnClickListener { teamShowAll = !teamShowAll; refreshCards(snapshot) }
     // 两列格子：一列排下来会撑得很长，而这里每个人只有两行字。
     val grid = LinearLayout(activity).apply { orientation = LinearLayout.VERTICAL }
     var index = 0

@@ -451,3 +451,44 @@ test('有进行中目标时底栏胶囊与抽屉进行中区都画目标靶心',
   assert.match(shell, /renderGoal\s*\(/, '壳要把目标有无推给底栏与抽屉');
 });
 
+test('目标与团队卡点展开收起都会强制重画并重算浮窗高度', () => {
+  // 回归：bind() 对同一 snapshot 有去重守卫，点卡片只翻状态却把同一份快照再传进去，
+  // 命中守卫直接 return，视图没重建，看起来就是「点了没反应」。
+  const panel = read('LivePanelView.kt');
+  assert.match(
+    panel,
+    /private fun refreshCards\(snapshot: LiveSnapshot\)/,
+    '要有专门的重建方法，不能只在点击里翻状态变量',
+  );
+  const refresh = panel.slice(panel.indexOf('private fun refreshCards'));
+  assert.match(refresh, /bound = null/, '重建前要清 bound，否则同快照会被去重守卫挡掉');
+  assert.match(refresh, /bind\(snapshot\)/, '清完要重新 bind 当前快照');
+  assert.match(refresh, /measureSheet\(/, '重建后要重新量浮窗高度');
+  assert.match(
+    panel,
+    /goalExpanded = !goalExpanded; refreshCards\(snapshot\)/,
+    '目标正文点击要走强制重建，不是裸 bind',
+  );
+  assert.match(
+    panel,
+    /teamShowAll = !teamShowAll; refreshCards\(snapshot\)/,
+    '团队卡点击要走强制重建，不是裸 bind',
+  );
+});
+
+test('目标正文行距收紧到 1.2 倍', () => {
+  const panel = read('LivePanelView.kt');
+  assert.match(panel, /setLineSpacing\(0f,\s*1\.2f\)/, '1.6 倍行距太松，正文贴在一起才读得快');
+  assert.doesNotMatch(panel, /setLineSpacing\(0f,\s*1\.6f\)/, '旧的 1.6 倍行距不能残留');
+});
+
+test('目标图标箭头从右上扎进靶心，不是朝右上飞离', () => {
+  // 参考图是箭尖落靶心、菱形羽在右上。旧画法把 Γ 形箭头放在右上，方向正好反了。
+  const glyphs = read('Glyphs.kt');
+  const target = glyphs.slice(glyphs.indexOf('class Target'), glyphs.indexOf('class Pulse'));
+  assert.match(target, /18\.6f \* s, 5f \* s/, '箭杆要连到右上角的箭羽端');
+  assert.match(target, /16\.4f \* s, 5f \* s/, '右上端要画菱形箭羽');
+  assert.match(target, /11f \* s, 12\.4f \* s/, '箭头尖要落在靶心附近');
+  assert.doesNotMatch(target, /20\.5f \* s, 3\.5f \* s/, '旧的朝右上飞离画法不能残留');
+});
+
