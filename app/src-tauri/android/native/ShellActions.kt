@@ -28,6 +28,8 @@ interface ShellActions {
   fun refreshSessions(done: (() -> Unit)? = null)
   fun markActioned(sessionId: String, stamp: Long)
   fun openSessionInMode(serverId: String, sessionId: String)
+  /** 归档会话：把 client 的归档钩子注入到目标机器的常驻 WebView。 */
+  fun archiveSession(serverId: String, sessionId: String)
   fun newSession(serverId: String, workspaceId: String)
   fun saveServer(json: String, done: (String) -> Unit)
   fun deleteServer(id: String, done: (String) -> Unit)

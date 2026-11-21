@@ -708,6 +708,10 @@ object Glyphs {
     }
   }
 
+  /** 归档盒：原生抽屉非运行会话长按后显示的行尾图标。 */
+  class Archive(context: Context, color: Int, sizeDp: Float = 15f) :
+    Path24(context, color, sizeDp, 1.7f, "M3 4h18v4H3z M5 8v12h14V8 M9 12h6")
+
   /** 向上箭头：发送。设计稿 i-send 的 path。 */
   class Send(context: Context, color: Int, sizeDp: Float = 17f, weightDp: Float = 2f) :
     Path24(context, color, sizeDp, weightDp, "M12 19V5M6 11l6-6 6 6")

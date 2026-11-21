@@ -817,7 +817,28 @@ class DrawerView(private val activity: Activity, private val shell: ShellActions
       row.addView(chip, wrap().apply { leftMargin = dp(10f) })
     }
 
+    // 归档按钮：running 会话不给图标（宿主会拒绝归档活动会话）。
+    // 初始 GONE，长按会话行才露出；点图标独立消费事件，不冒泡去开会话。
+    val archiveIcon: View = if (!session.running) {
+      Glyphs.Archive(context, p.muted, 15f).apply {
+        visibility = View.GONE
+        isClickable = true
+        setOnClickListener { shell.archiveSession(serverId, session.id) }
+      }
+    } else {
+      View(context).apply { visibility = View.GONE }
+    }
+    row.addView(archiveIcon, wrap().apply { leftMargin = dp(8f) })
+
     row.contentDescription = label
+    row.setOnLongClickListener {
+      if (!session.running) {
+        archiveIcon.visibility = View.VISIBLE
+        true
+      } else {
+        false
+      }
+    }
     row.setOnClickListener {
       // 点会话就是真导航：原生壳收起来，Rust 那条 `open_session_inner` 与页面点
       // 走的是同一份逻辑，不会出现「原生点没反应、页面点正常」这种分叉。

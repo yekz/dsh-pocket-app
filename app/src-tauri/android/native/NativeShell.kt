@@ -1492,6 +1492,19 @@ class NativeShell(
     openSession(serverId, sessionId)
   }
 
+  /** 归档会话：把 client 注入的归档钩子打到目标机器，命中常驻页就走那台机器的 WebView。 */
+  override fun archiveSession(serverId: String, sessionId: String) {
+    if (serverId.isEmpty() || sessionId.isEmpty()) return
+    val quotedId = JSONObject.quote(sessionId)
+    val js = "globalThis.__dshPocketArchiveSession && globalThis.__dshPocketArchiveSession($quotedId)"
+    val pool = residentPool
+    if (pool != null && pool.hasResident(serverId)) {
+      pool.evaluate(serverId, js)
+    } else {
+      evalScript(js)
+    }
+  }
+
   /**
    * 切到某条会话。走 Rust 的 `open_session_inner`，和远程页里点会话是同一条逻辑：
    * 页面还没加载就先记 pending，加载完由 on_page_load 补那一跳。
