@@ -41,9 +41,15 @@ class FootBarView(activity: Activity, private val shell: ShellActions) : FrameLa
   /** 浮窗是否摊开。胶囊的打开态配色与「点一下是开还是关」都由它决定。 */
   private var panelOpen = false
 
+  /** 有进行中目标时胶囊旁挂一枚靶心。目标是最需要被看见的状态，不能只在浮窗里看。 */
+  private val goalGlyph: Glyphs.Target
+  private var goalActive = false
+
   /** 上一拍读数。主题重绘时照着它们上色，否则文字会退回灰色、把「正在动」的信号丢掉。 */
   private var lastTodo: LiveCount? = null
   private var lastAgent: LiveCount? = null
+  private var lastTodoText = ""
+  private var lastAgentText = ""
 
   init {
     val p = Theme.palette(activity)
@@ -106,6 +112,7 @@ class FootBarView(activity: Activity, private val shell: ShellActions) : FrameLa
 
     todoLabel = Theme.text(activity, 11f, p.faint, Theme.Face.MONO)
     agentLabel = Theme.text(activity, 11f, p.faint, Theme.Face.MONO)
+    goalGlyph = Glyphs.Target(activity, p.lan, 13f)
     capsule = LinearLayout(activity).apply {
       orientation = LinearLayout.HORIZONTAL
       gravity = Gravity.CENTER_VERTICAL
@@ -117,6 +124,14 @@ class FootBarView(activity: Activity, private val shell: ShellActions) : FrameLa
       setPadding(dp(10f), dp(6f), dp(10f), dp(6f))
       visibility = GONE
       setOnClickListener { shell.toggleLivePanel() }
+      // 靶心在最前：有目标在跑时，一眼先看见它，再看后面的计数。
+      addView(
+        goalGlyph,
+        LinearLayout.LayoutParams(dp(13f), dp(13f)).apply {
+          rightMargin = dp(CAPSULE_GAP_DP)
+        },
+      )
+      goalGlyph.visibility = View.GONE
       addView(todoLabel, LinearLayout.LayoutParams(ViewGroup.LayoutParams.WRAP_CONTENT, ViewGroup.LayoutParams.WRAP_CONTENT))
       addView(
         agentLabel,
@@ -303,12 +318,30 @@ class FootBarView(activity: Activity, private val shell: ShellActions) : FrameLa
 
     lastTodo = todo
     lastAgent = agent
+    lastTodoText = todoText
+    lastAgentText = agentText
     todoLabel.text = todoText
     agentLabel.text = agentText
     todoLabel.visibility = if (todoText.isEmpty()) GONE else VISIBLE
     agentLabel.visibility = if (agentText.isEmpty()) GONE else VISIBLE
     applyCapsuleColors()
-    capsule.visibility = if (todoText.isEmpty() && agentText.isEmpty()) GONE else VISIBLE
+    // 有目标时即使计数为空也要露出胶囊——靶心本身就是「有目标在跑」的信号。
+    capsule.visibility = if (todoText.isEmpty() && agentText.isEmpty() && !goalActive) GONE else VISIBLE
+  }
+
+  /**
+   * 有进行中目标时点亮胶囊旁的靶心。
+   *
+   * 目标有无由壳从 liveSnapshot 判定后推过来：底栏不自己解析目标，
+   * 判定只写一处，免得底栏与浮窗各画一套。
+   */
+  fun renderGoal(active: Boolean) {
+    goalActive = active
+    goalGlyph.visibility = if (active) VISIBLE else GONE
+    val p = Theme.palette(context)
+    goalGlyph.setColor(if (panelOpen) p.clayDeep else p.lan)
+    if (lastTodoText.isEmpty() && lastAgentText.isEmpty() && !active) capsule.visibility = GONE
+    else capsule.visibility = VISIBLE
   }
 
   /** 浮窗开合时改胶囊的样子：摊开时整颗换成陶土淡底，提示「再点一下收起」。 */
@@ -330,11 +363,13 @@ class FootBarView(activity: Activity, private val shell: ShellActions) : FrameLa
       capsule.background = Theme.rounded(p.clayWash, dp(10f).toFloat())
       todoLabel.setTextColor(p.clayDeep)
       agentLabel.setTextColor(p.clayDeep)
+      goalGlyph.setColor(p.clayDeep)
       return
     }
     capsule.background = null
     todoLabel.setTextColor(if ((lastTodo?.inProgress ?: 0) > 0) p.lan else p.faint)
     agentLabel.setTextColor(if ((lastAgent?.running ?: 0) > 0) p.lan else p.faint)
+    goalGlyph.setColor(p.lan)
   }
 
   private fun applyColors(group: LinearLayout, p: Theme.Palette) {

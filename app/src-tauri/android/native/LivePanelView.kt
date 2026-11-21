@@ -42,6 +42,10 @@ class LivePanelView(private val activity: Activity, private val shell: ShellActi
 
   private var bound: LiveSnapshot? = null
 
+  /** 目标正文展开态、团队卡全员态：存在视图外，扛得住 3 秒一拍的卡片重建。 */
+  private var goalExpanded = false
+  private var teamShowAll = false
+
   /** 上一帧算出的浮窗高度：收起动画要从 0 位移到「整块藏到底栏后面」。 */
   private var sheetHeight = 0
 
@@ -171,8 +175,8 @@ class LivePanelView(private val activity: Activity, private val shell: ShellActi
     bound = snapshot
     cards.removeAllViews()
     // 空的那段整块不出现：四张空卡叠在一起，等于让人逐个确认「这里也没有」。
-    if (snapshot.todoTotal > 0) addCard(tasksCard(snapshot))
     if (snapshot.goal != null) addCard(goalCard(snapshot))
+    if (snapshot.todoTotal > 0) addCard(tasksCard(snapshot))
     if (snapshot.agentTotal > 0) addCard(teamCard(snapshot))
     if (snapshot.team.enabled && snapshot.team.total > 0) addCard(teamTasksCard(snapshot))
     if (cards.childCount == 0) addCard(blankCard())
@@ -268,43 +272,43 @@ class LivePanelView(private val activity: Activity, private val shell: ShellActi
       "complete" -> "已完成的目标"
       else -> "进行中的目标"
     }
-    val note = if (goal.maxRounds > 0) "第 ${goal.roundsStarted}/${goal.maxRounds} 轮" else "${goal.roundsStarted} 轮"
-    val card = card(title, note)
+    // 卡头一行塞下「状态 · 更新于 · 轮次」。窄屏先让轮次缩，标题与状态绝不截。
+    val updated = if (goal.updatedAt > 0) "更新于 ${hhmm(goal.updatedAt)}" else "更新时间未上报"
+    val rounds = if (goal.maxRounds > 0) "第 ${goal.roundsStarted}/${goal.maxRounds} 轮" else "${goal.roundsStarted} 轮"
+    val note = "${phaseText(goal.phase)} · $updated · $rounds"
+    val card = card(title, note, noteTight = true)
+    // 正文默认 3 行折叠，点一下展开全文，再点收回。展开态存字段，3 秒重建不丢。
+    val objective = Theme.text(activity, 12.5f, p.ink2).apply {
+      text = goal.objective
+      setLineSpacing(0f, 1.6f)
+      maxLines = if (goalExpanded) Int.MAX_VALUE else GOAL_LINES
+      ellipsize = if (goalExpanded) null else TextUtils.TruncateAt.END
+      setOnClickListener { goalExpanded = !goalExpanded; bind(snapshot) }
+    }
     card.body.addView(
-      Theme.text(activity, 12.5f, p.ink2).apply {
-        text = goal.objective
-        setLineSpacing(0f, 1.6f)
-      },
+      objective,
       LinearLayout.LayoutParams(ViewGroup.LayoutParams.MATCH_PARENT, ViewGroup.LayoutParams.WRAP_CONTENT).apply {
         topMargin = dp(2f)
-        bottomMargin = dp(6f)
+        bottomMargin = dp(if (goal.blockedReason.isNotEmpty()) 2f else 6f)
       },
     )
-    val meta = LinearLayout(activity).apply {
-      orientation = LinearLayout.HORIZONTAL
-      gravity = Gravity.CENTER_VERTICAL
-      setPadding(0, dp(2f), 0, dp(2f))
+    // 受阻原因单独一行：它比状态更需要读完，不能挤在卡头被截掉。
+    if (goal.blockedReason.isNotEmpty()) {
+      card.body.addView(
+        Theme.text(activity, 10f, p.clay, Theme.Face.MONO).apply {
+          text = "等：${goal.blockedReason.take(60)}"
+          maxLines = 1
+          ellipsize = TextUtils.TruncateAt.END
+        },
+        LinearLayout.LayoutParams(ViewGroup.LayoutParams.MATCH_PARENT, ViewGroup.LayoutParams.WRAP_CONTENT).apply {
+          bottomMargin = dp(6f)
+        },
+      )
     }
-    meta.addView(Theme.text(activity, 10f, p.clay, Theme.Face.MONO).apply { text = phaseText(goal.phase) })
-    val rest = buildString {
-      append(" · ")
-      if (goal.updatedAt > 0) append("更新于 ${hhmm(goal.updatedAt)}") else append("更新时间未上报")
-      if (goal.blockedReason.isNotEmpty()) append(" · 等：${goal.blockedReason.take(40)}")
-    }
-    meta.addView(
-      Theme.text(activity, 10f, p.faint, Theme.Face.MONO).apply {
-        text = rest
-        maxLines = 2
-        ellipsize = TextUtils.TruncateAt.END
-      },
-      LinearLayout.LayoutParams(0, ViewGroup.LayoutParams.WRAP_CONTENT, 1f),
-    )
-    card.body.addView(meta, LinearLayout.LayoutParams(ViewGroup.LayoutParams.MATCH_PARENT, ViewGroup.LayoutParams.WRAP_CONTENT))
     return card.root
   }
 
   private fun teamCard(snapshot: LiveSnapshot): View {
-    // 卡头只报数，空态那句话由卡身说一次——两处都写「没有子代理」是把同一句话说两遍。
     val note = "${snapshot.agentTotal} 位 · ${snapshot.agentRunning} 在跑"
     val card = card("智能体团队", note)
     val members = snapshot.agents
@@ -312,8 +316,12 @@ class LivePanelView(private val activity: Activity, private val shell: ShellActi
       card.body.addView(empty("没有子代理"))
       return card.root
     }
+    // 默认只画在跑的；没有在跑的取列表前 4 位。点卡身切全员/回默认。
+    val running = members.filter { it.running }
+    val defaultShown = if (running.isNotEmpty()) running else members.take(DEFAULT_MEMBER_LIMIT)
+    val shown = if (teamShowAll) members else defaultShown
+    card.root.setOnClickListener { teamShowAll = !teamShowAll; bind(snapshot) }
     // 两列格子：一列排下来会撑得很长，而这里每个人只有两行字。
-    val shown = members.take(MEMBER_LIMIT)
     val grid = LinearLayout(activity).apply { orientation = LinearLayout.VERTICAL }
     var index = 0
     while (index < shown.size) {
@@ -342,8 +350,11 @@ class LivePanelView(private val activity: Activity, private val shell: ShellActi
     card.body.addView(grid, LinearLayout.LayoutParams(ViewGroup.LayoutParams.MATCH_PARENT, ViewGroup.LayoutParams.WRAP_CONTENT).apply {
       topMargin = dp(7f)
     })
+    if (shown.isEmpty()) {
+      card.body.addView(empty("当前没有在跑的子代理"))
+    }
     if (members.size > shown.size) {
-      card.body.addView(empty("还有 ${members.size - shown.size} 位"))
+      card.body.addView(empty(if (teamShowAll) "点卡片收起" else "还有 ${members.size - shown.size} 位 · 点卡片看全部"))
     }
     return card.root
   }
@@ -379,8 +390,8 @@ class LivePanelView(private val activity: Activity, private val shell: ShellActi
       LinearLayout.LayoutParams(0, ViewGroup.LayoutParams.WRAP_CONTENT, 1f),
     )
     cell.addView(who, LinearLayout.LayoutParams(ViewGroup.LayoutParams.MATCH_PARENT, ViewGroup.LayoutParams.WRAP_CONTENT))
-    val since = if (member.startAt > 0) " · ${hhmm(member.startAt)}" else ""
-    val sub = if (member.running) "运行中$since 起" else "已结束$since"
+    val span = elapsed(member.startAt)
+    val sub = if (member.running) "已运行 " + span else "已结束 · 运行 " + span
     cell.addView(
       Theme.text(activity, 10f, if (member.running) p.clay else p.faint, Theme.Face.MONO).apply {
         text = sub
@@ -451,7 +462,7 @@ class LivePanelView(private val activity: Activity, private val shell: ShellActi
   private class Card(val root: LinearLayout, val body: LinearLayout, val note: TextView)
 
   /** 卡头：标题占左、计数贴右。计数是「这一堆有几件」，不是标题的一部分。 */
-  private fun card(title: String, note: String): Card {
+  private fun card(title: String, note: String, noteTight: Boolean = false): Card {
     val root = LinearLayout(activity).apply {
       orientation = LinearLayout.VERTICAL
       background = Theme.rounded(p.paper, dp(10f).toFloat(), p.line, 1f)
@@ -462,15 +473,21 @@ class LivePanelView(private val activity: Activity, private val shell: ShellActi
       // 标题 12.5、计数 10 等宽：两个字面底边对齐才像同一行，用中心对齐会错开半行。
       gravity = Gravity.BOTTOM
     }
+    val titleView = Theme.text(activity, 12.5f, p.ink, bold = true).apply {
+      text = title
+      maxLines = 1
+      ellipsize = TextUtils.TruncateAt.END
+    }
     head.addView(
-      Theme.text(activity, 12.5f, p.ink, bold = true).apply {
-        text = title
-        maxLines = 1
-        ellipsize = TextUtils.TruncateAt.END
-      },
-      LinearLayout.LayoutParams(0, ViewGroup.LayoutParams.WRAP_CONTENT, 1f),
+      titleView,
+      // noteTight：标题按内容占宽（有上限），剩下的全给 note。窄屏先保标题完整。
+      LinearLayout.LayoutParams(
+        if (noteTight) ViewGroup.LayoutParams.WRAP_CONTENT else 0,
+        ViewGroup.LayoutParams.WRAP_CONTENT,
+        if (noteTight) 0f else 1f,
+      ),
     )
-    val noteView = Theme.text(activity, 11f, p.faint, Theme.Face.MONO).apply {
+    val noteView = Theme.text(activity, if (noteTight) 10f else 11f, p.faint, Theme.Face.MONO).apply {
       text = note
       maxLines = 1
       ellipsize = TextUtils.TruncateAt.END
@@ -478,7 +495,7 @@ class LivePanelView(private val activity: Activity, private val shell: ShellActi
     }
     head.addView(
       noteView,
-      LinearLayout.LayoutParams(ViewGroup.LayoutParams.WRAP_CONTENT, ViewGroup.LayoutParams.WRAP_CONTENT).apply {
+      LinearLayout.LayoutParams(if (noteTight) 0 else ViewGroup.LayoutParams.WRAP_CONTENT, ViewGroup.LayoutParams.WRAP_CONTENT, 1f).apply {
         leftMargin = dp(8f)
       },
     )
@@ -547,13 +564,28 @@ class LivePanelView(private val activity: Activity, private val shell: ShellActi
     return "%02d:%02d".format(c.get(Calendar.HOUR_OF_DAY), c.get(Calendar.MINUTE))
   }
 
+  /** 从 startAt 到现在的时长。运行时长比开始时刻更有用——一眼看出谁跑了多久。 */
+  private fun elapsed(startAt: Long): String {
+    if (startAt <= 0) return "时长未知"
+    val mins = (System.currentTimeMillis() - startAt).coerceAtLeast(0L) / 60_000L
+    val hours = mins / 60
+    val rest = mins % 60
+    return when {
+      hours > 0 -> if (rest > 0) "${hours} 小时 ${rest} 分钟" else "${hours} 小时"
+      else -> "${mins} 分钟"
+    }
+  }
+
   private fun withAlpha(color: Int, alpha: Int): Int = (color and 0x00FFFFFF) or (alpha shl 24)
 
   private fun dp(value: Float): Int = Theme.dp(activity, value)
 
   companion object {
-    /** 团队卡最多画 8 位：两列四行，再多就得滚，而这条卡的用处是「一眼看谁在跑」。 */
-    private const val MEMBER_LIMIT = 8
+    /** 目标正文默认只画 3 行：点一下展开全文，再点收起。 */
+    private const val GOAL_LINES = 3
+
+    /** 没有在跑的子代理时，团队卡兜底画前 4 位。 */
+    private const val DEFAULT_MEMBER_LIMIT = 4
   }
 }
 
@@ -572,7 +604,7 @@ data class LiveSnapshot(
 
 data class LiveTodo(val content: String, val status: String)
 
-/** 团队卡的一员：startAt 是子会话创建时间，用来写「运行中 · 12:04 起」。 */
+/** 团队卡的一员：startAt 是子会话创建时间，用来算「已运行 N 分钟」。 */
 data class LiveAgent(val label: String, val startAt: Long, val running: Boolean)
 
 data class LiveGoal(
@@ -651,7 +683,7 @@ fun parseLiveSnapshot(raw: String?): LiveSnapshot? {
       roundsStarted = goalValue.optInt("roundsStarted", 0),
       maxRounds = goalValue.optInt("maxRounds", 0),
       updatedAt = goalValue.optLong("updatedAt", 0L),
-      blockedReason = goalValue.optString("blockedReason", ""),
+      blockedReason = str(goalValue, "blockedReason"),
     )
   } else {
     null
@@ -674,6 +706,12 @@ fun parseLiveSnapshot(raw: String?): LiveSnapshot? {
         ),
       )
     }
+  }
+
+  /** JSON 里的 null 经 optString 会变成字符串 "null"（会原样画到屏幕上），统一当空看。 */
+  private fun str(o: JSONObject, key: String): String {
+    val v = o.optString(key, "")
+    return if (v == "null" || v == "NULL") "" else v
   }
 
   return LiveSnapshot(

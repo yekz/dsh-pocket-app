@@ -378,6 +378,22 @@ test('抽屉与底栏共用同一份进行中清单', () => {
   assert.match(shell, /footBar\?\.renderActive\(activeSessions\(\)\.size\)/, '底栏数字读的是同一份清单');
 });
 
+test('目标受阻原因为 JSON null 时不画「等：null」', () => {
+  // 回归：宿主 blockedReason 发 JSON null，Kotlin optString 读出字符串 "null"，
+  // isNotEmpty() 为真，浮窗目标卡 meta 拼出「等：null」。归一化后该字段为空串。
+  const panel = read('LivePanelView.kt');
+  assert.match(
+    panel,
+    /blockedReason\s*=\s*str\(goalValue,\s*"blockedReason"\)/,
+    'blockedReason 必须走把 JSON null 归一成空串的读取函数，不能直接用 optString',
+  );
+  assert.match(
+    panel,
+    /if \(v == "null"\s*\|\|.*v == "NULL"\)/,
+    '归一化函数要把字面量 "null" 判成空串',
+  );
+});
+
 test('浮窗只画有内容的那几段，全空时只留一句', () => {
   const panel = read('LivePanelView.kt');
   // 空段整块不出现：四张空卡叠着，等于让人逐个确认「这里也没有」。
@@ -421,3 +437,17 @@ test('切日夜重挂原生壳后向页面补问一次会话 id：页面自己�
     '问到 id 就补回当前会话，否则底栏胶囊与顶栏标题一直回落成机器名',
   );
 });
+
+test('有进行中目标时底栏胶囊与抽屉进行中区都画目标靶心', () => {
+  // 目标是最需要被看见的状态：底栏看一眼就知道有目标在跑，抽屉里也能找到它。
+  const glyphs = read('Glyphs.kt');
+  assert.match(glyphs, /class Target\s*\(/, 'Glyphs 要有自绘的 Target 靶心图标，不用字符或位图');
+  assert.match(glyphs, /drawCircle/, '靶心由同心圆画成');
+  const bar = read('FootBarView.kt');
+  assert.match(bar, /Glyphs\.Target/, '底栏胶囊旁要挂 Target 图标');
+  const drawer = read('DrawerView.kt');
+  assert.match(drawer, /Glyphs\.Target/, '抽屉进行中区要挂 Target 图标');
+  const shell = read('NativeShell.kt');
+  assert.match(shell, /renderGoal\s*\(/, '壳要把目标有无推给底栏与抽屉');
+});
+

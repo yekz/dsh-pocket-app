@@ -322,3 +322,10 @@
 - **姿势**：① 端口未就绪走 `Handler` 轮询重连（`NativeChatView.connectRetry`，700 ms 一次，`close()` 里 `removeCallbacks`），别只报错返回；② WebView 的隐藏要两处：`attachWebView` 里补一刀（`chatView?.open == true` 时设 `INVISIBLE`），`show()` 里再 `post { … }` 一次；③ 验流式前先 `input keyevent 4` 关掉底部弹层——弹层开着时整片消息区被盖住，连拍截图看不出变化会误判成「没流式」。
 
 - **复发（2026-11-21，同一天两轮冷启动）**：第一轮装完机冷启动仍停在空态，日志里 `chatOpen:true` 但零 `native/history` 请求；补了端口轮询后端口有了、请求也发了，画面还是网页——补了 `attachWebView` 那一刀才真正露出原生页。判据与姿势同上。
+
+### 5.20 Kotlin 侧 `JSONObject.optString` 把 JSON `null` 读成字符串 "null"
+
+- **现象**：浮窗目标卡底部出现「等：null」，而不是不显示受阻原因。
+- **根因**：宿主 `lib/live.mjs` 里 `blockedReason: ... : null` 发的是 JSON `null`；Kotlin `JSONObject.optString("blockedReason", "")` 遇到 value 是 `JSONObject.NULL`，返回的是字符串 `"null"`（四个字符），`isNotEmpty()` 为真，于是拼出「等：null」。这已是同一机制第三次出现：前两次分别由 `RightDrawerView.kt` 的 `str()` 与 `CodeHighlight.kt` 的 `extractCode()` 收拾过。
+- **判据**：`grep -n 'optString' app/src-tauri/android/native/*.kt`，凡是直接拿 `optString` 结果做 `isNotEmpty()` 或拼 UI 文案的都是嫌疑点。发 `null` 的宿主侧看 `lib/live.mjs` 的 `blockedReason`。
+- **姿势**：宿主侧能不发 `null` 就不发（空串代替），Kotlin 侧每个 `optString` 取值都要过一道 `if (v == "null" || v == "NULL") "" else v`（仿 `RightDrawerView.kt:122-126` 的 `str()`）。两侧都改才算闭环：契约改空串是正解，Kotlin 归一是兜底。守卫 `test/guards/native-shell-bars.test.js` 的「目标受阻原因为 JSON null 时不画「等：null」」用例钉住 `str()` 归一。

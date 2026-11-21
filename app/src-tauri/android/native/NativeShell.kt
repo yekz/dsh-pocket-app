@@ -1359,6 +1359,9 @@ class NativeShell(
     if (sessionId.isEmpty()) {
       liveSnapshot = null
       footBar?.renderLive(null, null)
+      // 会话都没了，目标态一并熄掉，靶心不能留在上一拍的状态。
+      footBar?.renderGoal(false)
+      drawer?.renderGoal(false)
       // 胶囊这时整颗隐藏：浮窗还开着的话，用户就没有能点回去关它的东西了。
       closeLivePanel()
       return
@@ -1375,8 +1378,12 @@ class NativeShell(
       )
       val agent = LiveCount(total = snapshot.agentTotal, running = snapshot.agentRunning)
       liveSnapshot = snapshot
+      // 目标靶心两处共用同一信号：进行中或受阻才算 active，暂停/完成就熄掉。
+      val goalActive = snapshot.goal != null && snapshot.goal.phase != "complete"
       activity.runOnUiThread {
         footBar?.renderLive(todo, agent)
+        footBar?.renderGoal(goalActive)
+        drawer?.renderGoal(goalActive)
         if (isLivePanelOpen()) syncLivePanel()
       }
     }

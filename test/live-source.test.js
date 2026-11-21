@@ -137,7 +137,7 @@ test('浮窗四段：同一份投影里带上任务明细、目标、成员与�
     roundsStarted: 1,
     maxRounds: 10,
     updatedAt: 9,
-    blockedReason: null,
+    blockedReason: '',
   });
   assert.deepEqual(live.agents.members, [
     { id: 'child-1', label: '阶段零 API', startAt: 5, running: true },

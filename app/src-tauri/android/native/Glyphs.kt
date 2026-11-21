@@ -379,6 +379,43 @@ object Glyphs {
   }
 
   /**
+   * 目标靶心：同心圆环 + 右上方向箭。
+   *
+   * 「有进行中目标」的状态图标。同心圆环表示目标，右上箭表示朝目标推进；
+   * 都在 24×24 的 viewBox 里按边长换算，换手机不变形。不用字符——
+   * 字符在其他厂商字库里字形各异，同一份 dp 排出来两个样。
+   */
+  class Target(context: Context, color: Int, sizeDp: Float = 15f, weightDp: Float = 1.7f) :
+    View(context) {
+
+    private val size = dp(context, sizeDp)
+    private val ring = strokePaint(color, size.toFloat(), weightDp)
+
+    fun setColor(next: Int) {
+      ring.color = next
+      invalidate()
+    }
+
+    override fun onMeasure(widthMeasureSpec: Int, heightMeasureSpec: Int) {
+      setMeasuredDimension(size, size)
+    }
+
+    override fun onDraw(canvas: Canvas) {
+      val s = scaleFor(size.toFloat())
+      val cx = 10f * s
+      val cy = 14f * s
+      // 三层同心圆环 + 圆心点，画成靶心。
+      canvas.drawCircle(cx, cy, 7f * s, ring)
+      canvas.drawCircle(cx, cy, 4f * s, ring)
+      canvas.drawCircle(cx, cy, 1.2f * s, ring)
+      // 右上方向箭：从靶心边缘指向右上角，带箭头两翼。
+      canvas.drawLine(14.6f * s, 9.4f * s, 20.5f * s, 3.5f * s, ring)
+      canvas.drawLine(20.5f * s, 3.5f * s, 20.5f * s, 9f * s, ring)
+      canvas.drawLine(20.5f * s, 3.5f * s, 15f * s, 3.5f * s, ring)
+    }
+  }
+
+  /**
    * 会话状态点：空闲是空心圈，跑起来是主题色实心点 + 呼吸。
    *
    * 为什么不用 [Dot]：呼吸要改透明度，[Dot] 的 paint 没有对外暴露 alpha；
@@ -716,9 +753,41 @@ object Glyphs {
   class Send(context: Context, color: Int, sizeDp: Float = 17f, weightDp: Float = 2f) :
     Path24(context, color, sizeDp, weightDp, "M12 19V5M6 11l6-6 6 6")
 
-  /** 实心方块：生成中时发送键切成停止。 */
-  class Stop(context: Context, color: Int, sizeDp: Float = 12f) :
-    Path24(context, color, sizeDp, 0f, "M7 7h10v10H7z", fill = true)
+  /**
+   * 生成中图标：缺口圆环，持续旋转。设计稿 .send-btn .spinner 是一圈 2px 描边、右边缺一段。
+   * 用 ValueAnimator 而不是 XML anim：本页所有图标都是自绘 View，不引动画资源。
+   */
+  class Spinner(context: Context, color: Int, sizeDp: Float = 15f) : View(context) {
+
+    private val size = dp(context, sizeDp)
+    private val paint = strokePaint(color, size.toFloat(), 2f).apply { strokeCap = Paint.Cap.ROUND }
+    private var angle = 0f
+    private val spin = ValueAnimator.ofFloat(0f, 360f).apply {
+      duration = 700
+      repeatCount = ValueAnimator.INFINITE
+      addUpdateListener { angle = it.animatedValue as Float; invalidate() }
+    }
+
+    override fun onAttachedToWindow() {
+      super.onAttachedToWindow()
+      spin.start()
+    }
+
+    override fun onDetachedFromWindow() {
+      spin.cancel()
+      super.onDetachedFromWindow()
+    }
+
+    override fun onMeasure(widthMeasureSpec: Int, heightMeasureSpec: Int) {
+      setMeasuredDimension(size, size)
+    }
+
+    override fun onDraw(canvas: Canvas) {
+      val s = scaleFor(size.toFloat())
+      val pad = 2f * s
+      canvas.drawArc(RectF(pad, pad, size.toFloat() - pad, size.toFloat() - pad), angle, 280f, false, paint)
+    }
+  }
 
   /** 盾牌：权限。设计稿 i-shield。 */
   class Shield(context: Context, color: Int, sizeDp: Float = 16f, weightDp: Float = 1.7f) :

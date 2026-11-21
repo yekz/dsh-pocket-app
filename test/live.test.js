@@ -215,7 +215,7 @@ test('目标：没有目标时回 null，有目标时折成浮窗要的字段', 
     roundsStarted: 2,
     maxRounds: 10,
     updatedAt: 2_000,
-    blockedReason: null,
+    blockedReason: '',
   });
 });
 

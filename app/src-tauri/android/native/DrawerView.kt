@@ -69,6 +69,11 @@ class DrawerView(private val activity: Activity, private val shell: ShellActions
   private val activeScroll = ScrollView(activity)
   /** 进行中区内容层：上下留白给在这里，两条描边贴在它外侧。 */
   private val activePad = LinearLayout(activity)
+  /** 进行中区顶部的目标靶心：有进行中目标时露出来，和底栏那颗同一信号。 */
+  private val goalGlyph: Glyphs.Target = Glyphs.Target(activity, Theme.palette(activity).lan, 13f)
+  private var goalActive = false
+  /** 最近一次画的会话快照：目标态变化时重算进行中区要用，避免再向壳要一份。 */
+  private var lastSnapshot: SessionSnapshot? = null
   /** 底栏上方那条线：进行中区自己带下描边时它让位，免得两条线叠在一起。 */
   private var footLine: View? = null
   private var version: TextView? = null
@@ -195,6 +200,15 @@ class DrawerView(private val activity: Activity, private val shell: ShellActions
     activePad.setPadding(0, dp(ACTIVE_GAP_DP), 0, dp(ACTIVE_GAP_DP))
     // 不写「进行中」三个字：这一区靠两条线、靠呼吸点、靠它在滚动区之外的固定位置
     // 已经能认出来，再加一行标题就是把本来就不宽的地方又切一刀。
+    // 唯一的例外是目标靶心：有目标在跑时挂在进行中区顶部，它是状态，不是标题。
+    goalGlyph.visibility = View.GONE
+    activePad.addView(
+      goalGlyph,
+      LinearLayout.LayoutParams(dp(13f), dp(13f)).apply {
+        leftMargin = dp(2f)
+        bottomMargin = dp(4f)
+      },
+    )
     activeList.orientation = LinearLayout.VERTICAL
     activeScroll.isVerticalScrollBarEnabled = false
     activeScroll.addView(
@@ -225,10 +239,25 @@ class DrawerView(private val activity: Activity, private val shell: ShellActions
   }
 
   /**
+   * 有进行中目标时点亮进行中区顶部的靶心。
+   *
+   * 与底栏同一信号，由壳从 liveSnapshot 判定后推过来。改了目标态就重画进行中区，
+   * 否则「没有会话但有目标」时这一区不会露出来。
+   */
+  fun renderGoal(active: Boolean) {
+    if (goalActive == active) return
+    goalActive = active
+    val p = Theme.palette(context)
+    goalGlyph.setColor(p.lan)
+    lastSnapshot?.let { renderActive(it, p) }
+  }
+
+  /**
    * 数据变了才重画；同一份数据重复进来什么都不做。
    * 折叠状态不参与签名——折叠是本地视图状态，不该让它触发重画。
    */
   fun render(snapshot: SessionSnapshot) {
+    lastSnapshot = snapshot
     val sig = signature(snapshot)
     if (sig == lastSig && list.childCount > 0) return
     lastSig = sig
@@ -413,12 +442,14 @@ class DrawerView(private val activity: Activity, private val shell: ShellActions
     // 判定写两遍，两处迟早对不上——一处改了另一处忘改，就是「抽屉里有 3 条、
     // 底栏写 2」这种没法解释的错。
     val listed = shell.activeSessions()
-    if (listed.isEmpty()) {
+    if (listed.isEmpty() && !goalActive) {
       activeBox.visibility = View.GONE
       footLine?.visibility = View.VISIBLE
       return
     }
     activeBox.visibility = View.VISIBLE
+    // 靶心跟着目标有无走：没有会话但有目标时，进行中区只剩这枚靶心也要露出来。
+    goalGlyph.visibility = if (goalActive) View.VISIBLE else View.GONE
     // 这一区自己带了下描边，底栏那条线让位，否则两条线叠成一条粗线。
     footLine?.visibility = View.GONE
     // 全部列出来，不截断：截断后剩下的只能靠「还有 N 条」猜，猜不到是哪件。
