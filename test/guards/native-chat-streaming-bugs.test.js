@@ -54,7 +54,10 @@ test('生成中图标是旋转 spinner，外部会话也置 busy', () => {
   assert.match(glyphs, /class Spinner/, '要有旋转 spinner 图标');
   assert.doesNotMatch(glyphs, /class Stop[\s\S]{0,120}?fill = true/, '不再用实心方块当停止图标');
   const busy = bodyOf(chat, 'private fun setBusy(');
-  assert.match(busy, /stopIcon/, 'busy 态显示停止图标');
+  assert.match(busy, /updateSendButton/, 'busy 态经按钮刷新切图标');
+  const btn = bodyOf(chat, 'private fun updateSendButton(');
+  assert.match(btn, /stopIcon/, 'busy 且输入为空时显示停止图标');
+  assert.match(btn, /busy && !composing|composing/, '进行中输入内容时改为发送（插话）');
   // 外部会话没有 send() 这一步：收到实时 chunk 就说明会话在跑。
   const chunks = bodyOf(chat, 'private fun handleChunkData(');
   assert.match(chunks, /setBusy\(true\)/, '外部会话的流式帧也要置 busy');

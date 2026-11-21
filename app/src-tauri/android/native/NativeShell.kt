@@ -432,6 +432,23 @@ class NativeShell(
       },
     )
     chatView = chat
+    // 输入法弹起时把聊天页底部顶上去：adjustResize 下 host 会缩小，但这里还有固定
+    // bottomMargin，且原生页自己不吃 windowInsets，键盘会盖住输入框。按 ime 高度补足。
+    val chatBaseBottom = Theme.dp(activity, 56f)
+    androidx.core.view.ViewCompat.setOnApplyWindowInsetsListener(chat) { v, insets ->
+      val lp = v.layoutParams as? FrameLayout.LayoutParams
+      if (lp != null) {
+        val ime = insets.getInsets(androidx.core.view.WindowInsetsCompat.Type.ime()).bottom
+        val nav = insets.getInsets(androidx.core.view.WindowInsetsCompat.Type.navigationBars()).bottom
+        val keyboard = (ime - nav).coerceAtLeast(0)
+        val want = chatBaseBottom + keyboard
+        if (lp.bottomMargin != want) {
+          lp.bottomMargin = want
+          v.layoutParams = lp
+        }
+      }
+      insets
+    }
     // 顶栏 / 底栏的实际高度由 insets 决定，布局完成后再按真实边界对一次：
     // 差了十几个 dp 时正文会钻进顶栏底下，看起来像「位置不对」。
     host.post {

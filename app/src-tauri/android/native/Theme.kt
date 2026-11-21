@@ -21,6 +21,8 @@ object Theme {
     val paper: Int,
     val surface: Int,
     val surface2: Int,
+    /** 浮层面板（模型/权限/加号）背景：比 surface2 更亮，和正文拉开层次。 */
+    val panel: Int,
     val ink: Int,
     val ink2: Int,
     val muted: Int,
@@ -63,6 +65,7 @@ object Theme {
     paper = 0xFFF0EEE6.toInt(),
     surface = 0xFFF0EEE6.toInt(),
     surface2 = 0xFFFAF9F5.toInt(),
+    panel = 0xFFFFFFFF.toInt(),
     ink = 0xFF141413.toInt(),
     ink2 = 0xFF3D3B36.toInt(),
     muted = 0xFF6F6B62.toInt(),
@@ -90,6 +93,7 @@ object Theme {
     paper = 0xFF262624.toInt(),
     surface = 0xFF262624.toInt(),
     surface2 = 0xFF2C2B28.toInt(),
+    panel = 0xFF3A3936.toInt(),
     ink = 0xFFF5F4EF.toInt(),
     ink2 = 0xFFDED9CD.toInt(),
     muted = 0xFFA9A69B.toInt(),
@@ -158,6 +162,14 @@ object Theme {
     tv.includeFontPadding = false
     return tv
   }
+
+  /** 可选中复制的正文 TextView：长按弹出系统的选择/复制菜单。 */
+  fun selectableText(context: Context, sizeSp: Float, color: Int, face: Face = Face.SANS): TextView =
+    text(context, sizeSp, color, face).apply {
+      setTextIsSelectable(true)
+      // 长按选中后系统复制菜单需要文字可选且可聚焦，但别抢输入焦点。
+      isFocusable = false
+    }
 
   /** 三套字面，调用方只说「这是标题 / 这是数字」。 */
   enum class Face { SANS, SANS_BOLD, SERIF, SERIF_BOLD, MONO }

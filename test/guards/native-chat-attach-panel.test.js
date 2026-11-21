@@ -38,11 +38,10 @@ test('加号面板含设计稿四类静态行', () => {
   assert.match(body, /\/acp/, '上下文 /acp 行');
 });
 
-test('媒体行带原图/压缩切换', () => {
+test('媒体行点击直接打开相册，不再切换原图/压缩', () => {
   const body = bodyOf(chatView, 'private fun openAttachSheet(');
-  assert.match(body, /原图/, '原图选项');
-  assert.match(body, /压缩/, '压缩选项');
-  assert.match(body, /attachOriginal|original|compress/, '切换写回状态');
+  assert.match(body, /pickPhoto\?\.launch\("image\/\*"\)/, '媒体行直接选图');
+  assert.doesNotMatch(body, /媒体已切到|attachOriginal = !/, '不再有原图/压缩切换');
 });
 
 test('任意文件选择保持可用，文本 mime 不被丢', () => {

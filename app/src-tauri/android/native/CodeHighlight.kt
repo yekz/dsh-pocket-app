@@ -33,19 +33,60 @@ object CodeHighlight {
   /** 模板字符串的定界符。写成编码而不是字面量，源码里不出现反引号本身。 */
   private const val BACKTICK = '\u0060'
 
-  /**
-   * 关键字表。
-   *
-   * 只收 TypeScript / JavaScript 的词法关键字，不收全局对象名（Promise、JSON 之类）：
-   * 那些是标识符，着色会把普通变量也点亮。
-   */
-  private val KEYWORDS = setOf(
+  /** 各语言的词法关键字。只收关键字，不收全局对象名（Promise/JSON 之类是标识符）。 */
+  private val KEYWORDS_SCRIPT = setOf(
     "const", "let", "var", "function", "return", "if", "else", "for", "while",
     "class", "interface", "type", "import", "from", "export", "async", "await",
     "new", "this", "throw", "try", "catch", "finally", "switch", "case", "break",
     "continue", "typeof", "instanceof", "extends", "implements", "public", "private",
     "readonly", "enum", "as",
   )
+  private val KEYWORDS_PYTHON = setOf(
+    "def", "class", "return", "if", "elif", "else", "for", "while", "import", "from",
+    "as", "with", "try", "except", "finally", "raise", "lambda", "yield", "pass",
+    "break", "continue", "in", "is", "not", "and", "or", "None", "True", "False",
+    "async", "await", "global", "nonlocal", "assert", "del",
+  )
+  private val KEYWORDS_GO = setOf(
+    "func", "package", "import", "return", "if", "else", "for", "range", "var", "const",
+    "type", "struct", "interface", "map", "chan", "go", "defer", "switch", "case",
+    "default", "break", "continue", "nil", "true", "false", "make", "new",
+  )
+  private val KEYWORDS_RUST = setOf(
+    "fn", "let", "mut", "const", "static", "struct", "enum", "impl", "trait", "use",
+    "pub", "mod", "crate", "return", "if", "else", "for", "while", "loop", "match",
+    "break", "continue", "move", "ref", "as", "where", "async", "await", "dyn",
+    "self", "Self", "true", "false", "Some", "None", "Ok", "Err",
+  )
+  private val KEYWORDS_JAVA = setOf(
+    "public", "private", "protected", "class", "interface", "extends", "implements",
+    "new", "return", "if", "else", "for", "while", "switch", "case", "break",
+    "continue", "try", "catch", "finally", "throw", "throws", "static", "final",
+    "void", "int", "long", "double", "float", "boolean", "char", "byte", "this",
+    "super", "import", "package", "null", "true", "false",
+  )
+  private val KEYWORDS_KOTLIN = setOf(
+    "fun", "val", "var", "class", "object", "interface", "data", "sealed", "enum",
+    "return", "if", "else", "for", "while", "when", "try", "catch", "finally",
+    "throw", "import", "package", "is", "in", "as", "null", "true", "false",
+    "private", "public", "override", "suspend", "lateinit", "companion",
+  )
+  private val KEYWORDS_SQL = setOf(
+    "select", "from", "where", "insert", "into", "values", "update", "set", "delete",
+    "create", "table", "alter", "drop", "join", "left", "right", "inner", "outer",
+    "on", "group", "by", "order", "having", "limit", "as", "and", "or", "not", "null",
+  )
+
+  /** 语言标签 → 关键字集。反引号是 Kotlin 关键字，用尽小写法比较。 */
+  private fun keywordsFor(language: String): Set<String> = when (language.trim().lowercase()) {
+    "python", "py" -> KEYWORDS_PYTHON
+    "go", "golang" -> KEYWORDS_GO
+    "rust", "rs" -> KEYWORDS_RUST
+    "java" -> KEYWORDS_JAVA
+    "kotlin", "kt" -> KEYWORDS_KOTLIN
+    "sql" -> KEYWORDS_SQL
+    else -> KEYWORDS_SCRIPT
+  }
 
   /**
    * 代码块高亮。
@@ -60,7 +101,9 @@ object CodeHighlight {
     language: String = "typescript",
   ): CharSequence {
     val body = if (code.length > MAX_CODE_CHARS) code.substring(0, MAX_CODE_CHARS) else code
-    val out = if (isScript(language)) highlight(palette, body) else SpannableStringBuilder(body)
+    val lang = language.trim().lowercase()
+    val out = if (lang in setOf("bash", "sh", "shell", "zsh", "console", "cmd")) highlightBash(palette, body)
+      else highlight(palette, body, keywordsFor(language))
     if (code.length > MAX_CODE_CHARS) {
       val start = out.length
       out.append("\n" + TRUNCATED_MARK)
@@ -87,10 +130,55 @@ object CodeHighlight {
     }
   }
 
-  /** 只有 typescript / javascript 走着色，其它语言只等宽。 */
-  private fun isScript(language: String): Boolean {
-    val l = language.trim().lowercase()
-    return l == "typescript" || l == "javascript" || l == "ts" || l == "js"
+  /** bash 命令高亮：首命令与管道后的命令陶土色，选项蓝色，字符串绿色，注释灰色。 */
+  private fun highlightBash(palette: Theme.Palette, code: String): SpannableStringBuilder {
+    val out = SpannableStringBuilder()
+    var commandStart = true
+    var i = 0
+    while (i < code.length) {
+      val c = code[i]
+      when {
+        c == '#' -> {
+          val end = code.indexOf('\n', i).let { if (it < 0) code.length else it }
+          val s = out.length; out.append(code, i, end)
+          out.setSpan(ForegroundColorSpan(palette.muted), s, out.length, Spanned.SPAN_EXCLUSIVE_EXCLUSIVE)
+          i = end
+        }
+        c == '"' || c == '\'' -> {
+          val quote = c; var j = i + 1
+          while (j < code.length && code[j] != quote) {
+            if (code[j] == '\\') j += 1
+            j += 1
+          }
+          j = minOf(j + 1, code.length)
+          val s = out.length; out.append(code, i, j)
+          out.setSpan(ForegroundColorSpan(palette.lan), s, out.length, Spanned.SPAN_EXCLUSIVE_EXCLUSIVE)
+          i = j
+        }
+        c == '|' || c == '&' || c == ';' || c == '\n' -> {
+          out.append(c); commandStart = true; i += 1
+        }
+        c == '-' && (i + 1 < code.length && (code[i + 1] == '-' || !code[i + 1].isWhitespace())) -> {
+          var j = i + 1
+          while (j < code.length && (code[j].isLetterOrDigit() || code[j] == '-')) j += 1
+          val s = out.length; out.append(code, i, j)
+          out.setSpan(ForegroundColorSpan(palette.blue), s, out.length, Spanned.SPAN_EXCLUSIVE_EXCLUSIVE)
+          i = j
+        }
+        c.isLetterOrDigit() || c == '_' || c == '/' || c == '.' -> {
+          var j = i + 1
+          while (j < code.length && (code[j].isLetterOrDigit() || code[j] in "_/.-")) j += 1
+          val s = out.length; out.append(code, i, j)
+          if (commandStart) {
+            out.setSpan(ForegroundColorSpan(palette.clayText), s, out.length, Spanned.SPAN_EXCLUSIVE_EXCLUSIVE)
+            commandStart = false
+          }
+          i = j
+        }
+        else -> { out.append(c); i += 1 }
+      }
+    }
+    return out
   }
 
   /**
@@ -101,7 +189,7 @@ object CodeHighlight {
    * 函数名 clayDeep：与关键字同族但深一档，扫结构时能分出「定义」和「语句」。
    * 其余标识符与标点 ink2，保持正文可读又不抢前四种的颜色。
    */
-  private fun highlight(palette: Theme.Palette, code: String): SpannableStringBuilder {
+  private fun highlight(palette: Theme.Palette, code: String, keywords: Set<String> = KEYWORDS_SCRIPT): SpannableStringBuilder {
     val out = SpannableStringBuilder()
     var i = 0
     while (i < code.length) {
@@ -135,7 +223,7 @@ object CodeHighlight {
           while (j < code.length && (code[j].isLetterOrDigit() || code[j] == '_' || code[j] == '$')) j += 1
           val word = code.substring(i, j)
           val color = when {
-            word in KEYWORDS -> palette.clayText
+            word in keywords -> palette.clayText
             // 标识符紧跟左括号：函数定义或调用。
             nextSignificant(code, j) == '(' -> palette.clayDeep
             else -> palette.ink2

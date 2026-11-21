@@ -86,7 +86,8 @@ test('附件走 image content part，上限与 lib 对齐', () => {
   assert.match(send, /MAX_IMAGE_BASE64_CHARS = 4 \* 1024 \* 1024/, 'lib 单图上限 4 MB');
   assert.match(chatView, /\.put\("type", "image"\)[\s\S]{0,200}?\.put\("data", a\.base64\)/, '发送要带 image part 的裸 base64');
   assert.match(chatView, /streamClient\.sendMessage\(shell\.currentSessionId, text, parts\)/, 'parts 必须传给传输层');
-  assert.match(chatView, /private fun addUser\(text: String, images: List<Attachment> = emptyList\(\)\)/, '用户气泡要能带图片');
+  assert.match(chatView, /private fun addUser\(text: String, images: List<Attachment> = emptyList\(\), timeMs: Long\? = null\)/,
+    '用户气泡要能带图片，并接收历史事件里的时间戳');
 });
 
 test('用户气泡右对齐且按文字自适应宽度', () => {

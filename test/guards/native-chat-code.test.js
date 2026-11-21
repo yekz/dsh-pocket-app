@@ -44,7 +44,7 @@ test('整体字体是 monospace', () => {
 });
 
 test('关键字表覆盖 TS/JS 常用词', () => {
-  const i = src.indexOf('private val KEYWORDS');
+  const i = src.indexOf('private val KEYWORDS_SCRIPT');
   assert.ok(i > 0, '关键字要有一份具名清单');
   const body = src.slice(i, src.indexOf(')', i));
   for (const kw of ['const', 'let', 'var', 'function', 'return', 'if', 'else', 'for', 'while',
@@ -59,7 +59,7 @@ test('四种 token 各有颜色：关键字、字符串、数字、注释', () =
   assert.ok(i > 0, '要有 token 扫描');
   // 取到下一个私有函数之前：注释分支在扫描循环里，固定长度会切掉末尾。
   const body = src.slice(i, src.indexOf('private fun', i + 10));
-  assert.match(body, /word in KEYWORDS -> palette\.clayText/, '关键字用 clayText');
+  assert.match(body, /word in keywords -> palette\.clayText/, '关键字用 clayText');
   assert.match(body, /span\(out, palette\.lan, code, i, end\)/, '字符串用 lan');
   assert.match(body, /span\(out, palette\.blue, code, i, j\)/, '数字用 blue');
   // 行注释与块注释两处都要落 muted。
@@ -78,15 +78,15 @@ test('颜色只从 palette 取，不出现硬编码色值', () => {
   }
 });
 
-test('非 typescript 语言退回只等宽不着色', () => {
-  const i = src.indexOf('private fun isScript(');
-  assert.ok(i > 0, '语言白名单要单独成函数');
-  const body = src.slice(i, i + 300);
-  for (const l of ['typescript', 'javascript', 'ts', 'js']) {
-    assert.ok(body.includes('"' + l + '"'), `白名单缺 ${l}`);
+test('多语言按关键字集高亮，bash 走命令高亮', () => {
+  const i = src.indexOf('private fun keywordsFor(');
+  assert.ok(i > 0, '语言 → 关键字集要单独成函数');
+  const body = src.slice(i, i + 500);
+  for (const l of ['python', 'go', 'rust', 'java', 'kotlin', 'sql']) {
+    assert.ok(body.includes('"' + l + '"'), `缺语言 ${l} 的关键字集映射`);
   }
-  assert.match(src, /if \(isScript\(language\)\) highlight\(palette, body\) else SpannableStringBuilder\(body\)/,
-    '不在白名单就只等宽');
+  assert.match(src, /highlight\(palette, body, keywordsFor\(language\)\)/, '通用高亮按语言取关键字集');
+  assert.match(src, /"bash", "sh", "shell", "zsh"/, 'bash 系列走命令高亮');
 });
 
 test('代码不重排：保留原始换行与缩进', () => {

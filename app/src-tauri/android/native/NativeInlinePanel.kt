@@ -32,8 +32,14 @@ internal class NativeInlinePanel(
     val onClick: () -> Unit,
   )
 
-  /** 一个分组，name 是分组标题。 */
-  data class Group(val name: String, val rows: List<Row>)
+  /** 一个分组，name 是分组标题；tint 为 true 时标题用主题色（模型供应商分组）。 */
+  data class Group(
+    val name: String,
+    val rows: List<Row>,
+    val tint: Boolean = false,
+    /** 分组标题右侧的附注（如供应商积分余额）。 */
+    val trailing: String? = null,
+  )
 
   /** 面板的完整描述。searchHint 为空时不显示搜索框。 */
   data class PanelConfig(
@@ -42,12 +48,15 @@ internal class NativeInlinePanel(
     val searchHint: String? = null,
     val groups: List<Group>,
     val onQueryChanged: ((String) -> Unit)? = null,
+    /** 搜索框下的快捷词，点击填入搜索框并触发过滤。 */
+    val quickSearches: List<String> = emptyList(),
   )
 
   private var card: LinearLayout? = null
   /** 面板背后的透明拦截层：点面板以外的任何位置都关面板。 */
   private var scrim: View? = null
   private var listHost: LinearLayout? = null
+  private var searchBox: EditText? = null
   private var opened = false
 
 
@@ -60,6 +69,7 @@ internal class NativeInlinePanel(
     scrim?.let { s -> s.parent?.let { (it as? ViewGroup)?.removeView(s) } }
     scrim = null
     card = null
+    searchBox = null
     opened = false
   }
 
@@ -130,20 +140,24 @@ internal class NativeInlinePanel(
     val radius = Theme.dp(activity, 14f).toFloat()
     return LinearLayout(activity).apply {
       orientation = LinearLayout.VERTICAL
-      background = Theme.rounded(palette.surface2, radius)
-      elevation = Theme.dp(activity, 10f).toFloat()
+      // 面板用独立 panel 色，比正文 surface 明显亮一档，避免和正文糊在一起。
+      background = Theme.rounded(palette.panel, radius, palette.lineStrong, 1f)
+      elevation = Theme.dp(activity, 14f).toFloat()
       setPadding(0, pad, 0, pad)
       // 点击面板外部由调用方处理；这里只吞掉面板自身的点击，不铺全屏遮罩。
       setOnClickListener { /* 面板内点击不关闭 */ }
 
-      addView(Theme.text(activity, 13f, palette.muted, bold = true).apply {
-        text = config.title
-        val h = Theme.dp(activity, 34f)
-        layoutParams = LinearLayout.LayoutParams(
-          LinearLayout.LayoutParams.MATCH_PARENT, h,
-        ).apply { setMargins(Theme.dp(activity, 14f), 0, Theme.dp(activity, 14f), 0) }
-        gravity = Gravity.CENTER_VERTICAL
-      })
+      // 标题留空就不画标题行（附件面板不需要标题，省一整行高度）。
+      if (config.title.isNotEmpty()) {
+        addView(Theme.text(activity, 13f, palette.muted, bold = true).apply {
+          text = config.title
+          val h = Theme.dp(activity, 34f)
+          layoutParams = LinearLayout.LayoutParams(
+            LinearLayout.LayoutParams.MATCH_PARENT, h,
+          ).apply { setMargins(Theme.dp(activity, 14f), 0, Theme.dp(activity, 14f), 0) }
+          gravity = Gravity.CENTER_VERTICAL
+        })
+      }
 
       if (!config.header.isNullOrEmpty()) {
         addView(Theme.text(activity, 11.5f, palette.muted).apply {
@@ -156,6 +170,9 @@ internal class NativeInlinePanel(
 
       if (config.searchHint != null) {
         addView(buildSearch(config))
+      }
+      if (config.quickSearches.isNotEmpty()) {
+        addView(buildQuickSearches(config))
       }
 
       val list = LinearLayout(activity).apply {
@@ -187,6 +204,7 @@ internal class NativeInlinePanel(
   private fun buildSearch(config: PanelConfig): EditText {
     val h = Theme.dp(activity, 40f)
     return EditText(activity).apply {
+      searchBox = this
       hint = config.searchHint
       setTextColor(palette.ink)
       setHintTextColor(palette.faint)
@@ -206,23 +224,59 @@ internal class NativeInlinePanel(
     }
   }
 
+  /** 搜索框下的快捷词：点击填入搜索框并触发 onQueryChanged。 */
+  private fun buildQuickSearches(config: PanelConfig): LinearLayout {
+    val row = LinearLayout(activity).apply {
+      orientation = LinearLayout.HORIZONTAL
+      gravity = Gravity.CENTER_VERTICAL
+      layoutParams = LinearLayout.LayoutParams(
+        LinearLayout.LayoutParams.MATCH_PARENT, LinearLayout.LayoutParams.WRAP_CONTENT,
+      ).apply { setMargins(Theme.dp(activity, 10f), Theme.dp(activity, 2f), Theme.dp(activity, 10f), 0) }
+    }
+    for (word in config.quickSearches) {
+      row.addView(Theme.text(activity, 11f, palette.clayText).apply {
+        text = word
+        background = Theme.rounded(palette.current, Theme.dp(activity, 12f).toFloat())
+        setPadding(Theme.dp(activity, 10f), Theme.dp(activity, 3f), Theme.dp(activity, 10f), Theme.dp(activity, 3f))
+        setOnClickListener {
+          searchBox?.setText(word)
+          config.onQueryChanged?.invoke(word)
+        }
+      }, LinearLayout.LayoutParams(
+        LinearLayout.LayoutParams.WRAP_CONTENT, LinearLayout.LayoutParams.WRAP_CONTENT,
+      ).apply { marginEnd = Theme.dp(activity, 6f) })
+    }
+    return row
+  }
+
   /** 分组标题 + 行。行最小高度 44dp。 */
   private fun addGroup(host: LinearLayout, group: Group) {
-    host.addView(Theme.text(activity, 11f, palette.faint).apply {
-      text = group.name
-      val h = Theme.dp(activity, 28f)
+    val h = Theme.dp(activity, 28f)
+    val header = LinearLayout(activity).apply {
+      orientation = LinearLayout.HORIZONTAL
+      gravity = Gravity.CENTER_VERTICAL
       layoutParams = LinearLayout.LayoutParams(
         LinearLayout.LayoutParams.MATCH_PARENT, h,
       ).apply { setMargins(Theme.dp(activity, 14f), 0, Theme.dp(activity, 14f), 0) }
-      gravity = Gravity.CENTER_VERTICAL
+    }
+    header.addView(Theme.text(activity, 11f, if (group.tint) palette.clayText else palette.faint, bold = group.tint).apply {
+      text = group.name
+      layoutParams = LinearLayout.LayoutParams(0, LinearLayout.LayoutParams.WRAP_CONTENT, 1f)
     })
+    if (!group.trailing.isNullOrEmpty()) {
+      header.addView(Theme.text(activity, 10f, palette.clayText).apply {
+        text = group.trailing
+        gravity = Gravity.END
+      })
+    }
+    host.addView(header)
     group.rows.forEach { row -> host.addView(buildRow(row)) }
   }
 
   /** 单行：picked 用 palette.current 背景 + palette.clayText 文字 + 右侧勾；badge 右对齐；sub 最多两行。 */
   private fun buildRow(row: Row): LinearLayout {
-    val pad = Theme.dp(activity, 4f)
-    val minH = Theme.dp(activity, 44f)
+    val pad = Theme.dp(activity, 3f)
+    val minH = Theme.dp(activity, 40f)
     val icon = if (row.picked) palette.clayText else palette.ink
     return LinearLayout(activity).apply {
       orientation = LinearLayout.HORIZONTAL
@@ -242,10 +296,12 @@ internal class NativeInlinePanel(
         orientation = LinearLayout.VERTICAL
         layoutParams = LinearLayout.LayoutParams(0, LinearLayout.LayoutParams.WRAP_CONTENT, 1f)
         addView(Theme.text(activity, 14f, icon, bold = true).apply { text = row.label })
-        if (row.sub != null) {
+        if (!row.sub.isNullOrEmpty()) {
           addView(Theme.text(activity, 11f, palette.muted).apply {
             text = row.sub
-            maxLines = 2
+            // 描述只显示一行、超出省略，让模型行紧凑（无描述的模型直接不占这一行）。
+            maxLines = 1
+            ellipsize = android.text.TextUtils.TruncateAt.END
           })
         }
       }
