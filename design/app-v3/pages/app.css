@@ -63,7 +63,7 @@ button { font-family: inherit; color: inherit; background: none; border: 0; padd
 
 /* 助手消息：无容器，正文直接落在背景上 */
 .msg.bot { display: flex; flex-direction: column; gap: 3px; }
-.bot-text { font-size: var(--fs-lg); line-height: 1.62; color: var(--fg); word-break: break-word; }
+.bot-text { font-size: var(--fs-body); line-height: var(--lh-body); color: var(--fg); word-break: break-word; }
 .bot-text p { margin: 0 0 8px; }
 .bot-text p:last-child { margin-bottom: 0; }
 .bot-text h2 { font-size: var(--fs-xl); font-weight: 600; margin: 12px 0 6px; line-height: 1.4; }
@@ -117,12 +117,12 @@ button { font-family: inherit; color: inherit; background: none; border: 0; padd
 
 .act-detail { display: block; padding: 2px 0 4px 22px; }
 .act-detail[hidden] { display: none; }
-.act-detail .bot-text { font-size: var(--fs-md); line-height: 1.55; color: var(--fg-muted); }
+.act-detail .bot-text { font-size: var(--fs-md); line-height: var(--lh-body); color: var(--fg-muted); }
 
 /* 思考流式文字：反引号内容用主题色高亮 */
-.stream { font-size: var(--fs-md); line-height: 1.6; color: var(--fg2); word-break: break-word; }
+.stream { font-size: var(--fs-md); line-height: var(--lh-body); color: var(--fg2); word-break: break-word; }
 /* 思考正文用衬线体，与正文（无衬线）区分开 */
-.stream.thinking { font-family: var(--serif); font-size: 14px; line-height: 1.65; }
+.stream.thinking { font-family: var(--serif); font-size: 14px; line-height: var(--lh-think); }
 .stream code {
   font-family: var(--mono); font-size: 12px; font-weight: 600; color: var(--accent-text);
   background: var(--accent-wash-soft); padding: 0 4px; border-radius: 3px;

@@ -86,7 +86,7 @@
 
 字重只用 400 / 500 / 600。中文不用斜体。数字与英文之间留空格。
 
-> 源码漂移：当前实时正文 14sp / 1.15、历史正文 15sp / 1.55、思考 13sp serif / 1.15。规范统一为正文 16 / 1.6，思考 14 / 1.7 serif。落地时三处代码一起改。
+> 行距以本节表格为准。三份 `tokens.css`（`--lh-body` / `--lh-think` / `--lh-tight`）与 Kotlin `Theme.kt`（`BODY_LINE_SPACING` / `THINK_LINE_SPACING`）必须同值；`test/guards/type-scale-tokens.test.js` 钉住一致性。改一处要三处一起改。
 
 ## 4. 间距、圆角、描边
 

@@ -171,22 +171,22 @@ object Theme {
       Face.SERIF_BOLD -> serifBold
       Face.MONO -> mono
     }
-    tv.setLineSpacing(0f, 1.15f)
+    tv.setLineSpacing(0f, 1.4f)
     tv.includeFontPadding = false
     return tv
   }
 
-  // ---- 排版尺度：对齐 design/app-design/archive/native-chat/tokens.css + app.css，一个含义一个家 ----
-  /** 正文行高倍数（app.css .bot-text line-height:1.62）。UI 小字用默认 1.15，正文用这个。 */
-  const val BODY_LINE_SPACING = 1.55f
-  /** 思考正文行高（app.css .stream.thinking line-height:1.65）。 */
-  const val THINK_LINE_SPACING = 1.6f
-  /** 正文字号 --fs-lg。 */
-  const val BODY_TEXT_SP = 15f
-  /** 思考正文字号（衬线，app.css .stream.thinking 14px）。 */
+  // ---- 排版尺度：对齐 design/app-design/DESIGN_SPEC.md §3 与三份 tokens.css，一个含义一个家 ----
+  /** 正文行高倍数（DESIGN_SPEC §3 正文 1.6，app.css .bot-text var(--lh-body)）。 */
+  const val BODY_LINE_SPACING = 1.6f
+  /** 思考正文行高（DESIGN_SPEC §3 思考 1.7，衬线）。 */
+  const val THINK_LINE_SPACING = 1.7f
+  /** 正文字号（DESIGN_SPEC §3 级别 3 = 16sp）。 */
+  const val BODY_TEXT_SP = 16f
+  /** 思考正文字号（衬线，DESIGN_SPEC §3 级别 2 = 14sp）。 */
   const val THINK_TEXT_SP = 14f
 
-  /** 正文 TextView：15sp + 1.55 行高，与网页版 .bot-text 一致。 */
+  /** 正文 TextView：16sp + 1.6 行高，与网页版 .bot-text 一致。 */
   fun bodyText(context: Context, color: Int, face: Face = Face.SANS): TextView =
     text(context, BODY_TEXT_SP, color, face).apply { setLineSpacing(0f, BODY_LINE_SPACING) }
 
