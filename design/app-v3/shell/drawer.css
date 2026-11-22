@@ -1,25 +1,25 @@
 :root{
-  --paper:#F0EEE6; --surface2:#FAF9F5; --ink:#141413; --ink2:#3D3B36;
-  --muted:#6F6B62; --faint:#96908A; --line:#E2DDD0; --lineStrong:#D3CCBA;
-  --clay:#D97757; --clayText:#A8502B; --clayDeep:#C2603F; --clayWash:rgba(217,119,87,.24);
-  --pulse:#2FA85B;
+  --paper:#FFFFFF; --surface2:#F4F2F3; --ink:#161616; --ink2:#70696B;
+  --muted:#686264; --faint:#7D7779; --line:#E9E9E9; --lineStrong:#DEDEDE;
+  --clay:#D97757; --clayText:#A8502B; --clayDeep:#C2603F; --clayWash:rgba(217,119,87,.14);
+  --pulse:#1A7F37;
   --serif:Georgia,"Songti SC","Noto Serif CJK SC","Times New Roman",serif;
   --sans:-apple-system,BlinkMacSystemFont,"PingFang SC","Microsoft YaHei",sans-serif;
   --mono:ui-monospace,SFMono-Regular,Menlo,"SF Mono",Consolas,monospace;
 }
 .dark{
-  --paper:#262624; --surface2:#2C2B28; --ink:#F5F4EF; --ink2:#DED9CD;
-  --muted:#A9A69B; --faint:#857F75; --line:#3A3A36; --lineStrong:#4A4943;
-  --clay:#E08A67; --clayText:#E08A67; --clayDeep:#EF9A76; --clayWash:rgba(224,138,103,.24);
-  --pulse:#3AC56A;
+  --paper:#191919; --surface2:#212121; --ink:#FDFDFD; --ink2:#BEB6B8;
+  --muted:#9A9395; --faint:#776F71; --line:rgba(255,255,255,.09); --lineStrong:rgba(255,255,255,.18);
+  --clay:#D97757; --clayText:#E08A67; --clayDeep:#EDA07F; --clayWash:rgba(217,119,87,.16);
+  --pulse:#7EE787;
 }
 *{box-sizing:border-box}
 body{
-  margin:0; background:#E4E0D6; color:var(--ink);
+  margin:0; background:#EFEFEF; color:var(--ink);
   font-family:var(--sans); padding:24px 16px 40px;
   display:flex; flex-direction:column; align-items:center;
 }
-.dark body{background:#171716}
+.dark body{background:#121212}
 .lead{width:320px;margin-bottom:16px}
 .lead .k{font-family:var(--mono);font-size:12px;letter-spacing:.12em;color:var(--ink)}
 .lead .n{font-family:var(--serif);font-size:20px;margin-top:3px}
@@ -32,7 +32,7 @@ body{
 
 .panel{
   width:320px;background:var(--paper);border-left:1px solid var(--lineStrong);
-  box-shadow:0 8px 30px rgba(0,0,0,.12);overflow:hidden;
+  box-shadow:0 8px 30px rgba(0,0,0,.10);overflow:hidden;
 }
 .body{padding:10px 0 14px}
 /* 更新时间属于每个模块自己：标题行右侧的等宽小字，两条数据路各带各的时间。 */

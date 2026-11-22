@@ -116,8 +116,8 @@ test('进行中行有任务清单时摞一条分格进度条，行高多出那�
   // 格数就是任务总数：7 件任务画 7 格，完成的填绿、进行中的填主题色。
   assert.ok(bar.includes('const val MAX_SEGMENTS = 14'), '超过 14 格退回连续条，再细分就糊成虚线');
   assert.ok(
-    theme.includes('val done: Int,') && theme.split('done = 0xFF29C258.toInt()').length === 3,
-    '完成绿只在调色板定义一次，深浅两套主题共用同一个值',
+    theme.includes('val done: Int,') && theme.includes('done = 0xFF1A7F37.toInt(),') && theme.includes('done = 0xFF7EE787.toInt(),'),
+    '完成绿在调色板定义两次：浅色 #1A7F37、深色 #7EE787，两套都过 AA',
   );
   assert.ok(!bar.includes('DONE_COLOR'), 'SegmentBar 不再自建颜色常量，统一走调色板');
   assert.ok(

@@ -1,18 +1,18 @@
 /* DSH Pocket · Native Chat · Design Tokens
-   色值逐字复用 app/src-tauri/android/native/Theme.kt Palette (:62-113)，不造新色。
+   色值按 design/TOKEN_MAP.md 的纯白口径（由暖纸映射而来），取值与实测见 PALETTE.md。
    字号按 Theme.text 阶梯 (:157-158)。间距按 4/8。改这里 = 全屏一起变。 */
 
 :root {
   /* ---- Light Palette (Theme.kt light) ---- */
-  --paper:#F0EEE6;      --surface:#F0EEE6;   --surface2:#FAF9F5;
-  --ink:#141413;        --ink2:#3D3B36;      --muted:#6F6B62;  --faint:#96908A;
-  --line:#E2DDD0;       --lineStrong:#D3CCBA;
+  --paper:#FFFFFF;      --surface:#FFFFFF;   --surface2:#F4F2F3;
+  --ink:#161616;        --ink2:#70696B;      --muted:#686264;  --faint:#6E686A; /* faint=文字档 5.45:1 */
+  --line:#E9E9E9;       --lineStrong:#DEDEDE;
   --clay:#D97757;       --clayDeep:#C2603F;  --clayText:#A8502B;
-  --clayWash:rgba(217,119,87,0.24);   /* 0x3DD97757 */
+  --clayWash:rgba(217,119,87,0.14);   /* 纯白口径 .14，淡底上强调字 4.73:1 */
   --clayWashSoft:rgba(217,119,87,0.06);
   --current:rgba(20,20,19,0.05);      /* 0x0D141413 */
-  --lan:#3F7A5A;        --pulse:#2FA85B;     --done:#29C258;   --off:#A8493A;
-  --blue:#3B6EA5;       --diffAdd:#00C853;   --diffDel:#FF1744;
+  --lan:#17702F;        --pulse:#1A7F37;     --done:#1A7F37;   --off:#B31D28;
+  --blue:#184F95;       --diffAdd:#1A7F37;   --diffDel:#B31D28;
   --diffAddBg:#E6FFED;  --diffDelBg:#FFEEF0; --diffAddStrong:#1A7F37; --diffDelStrong:#B31D28;
   --scrim:rgba(0,0,0,0.4);            /* 0x66000000 */
 
@@ -21,8 +21,14 @@
   --serif:ui-serif,"Songti SC","Noto Serif CJK SC",serif;
   --mono:ui-monospace,SFMono-Regular,Menlo,Consolas,monospace;
 
+  /* ---- 行高阶梯（DESIGN_SPEC §3，与 Kotlin Theme.kt 同值）---- */
+  --lh-body:1.6;   /* 正文 */
+  --lh-think:1.7;  /* 思考正文，衬线 */
+  --lh-tight:1.3;  /* 标题、紧凑 UI */
+
   /* ---- 字号阶梯（Theme.text sp ≈ px 展示）---- */
   --fs-xs:10.5px;  --fs-sm:11.5px;  --fs-md:13.5px;  --fs-lg:15px;  --fs-xl:17px;
+  --fs-body:16px;  /* 正文，对齐 Theme.kt BODY_TEXT_SP / DESIGN_SPEC §3 级别 3 */
 
   /* ---- 间距 ---- */
   --sp-1:4px; --sp-2:8px; --sp-3:12px; --sp-4:16px; --sp-5:20px; --sp-6:24px; --sp-8:32px;
@@ -45,15 +51,15 @@
 
 html[data-theme="dark"] {
   /* ---- Dark Palette (Theme.kt dark) ---- */
-  --paper:#262624;      --surface:#262624;   --surface2:#2C2B28;
-  --ink:#F5F4EF;        --ink2:#DED9CD;      --muted:#A9A69B;  --faint:#857F75;
-  --line:#3A3A36;       --lineStrong:#4A4943;
-  --clay:#E08A67;       --clayDeep:#EF9A76;  --clayText:#E08A67;
-  --clayWash:rgba(224,138,103,0.24);  /* 0x3DE08A67 */
-  --clayWashSoft:rgba(224,138,103,0.06);
-  --current:rgba(245,244,239,0.08);   /* 0x14F5F4EF */
-  --lan:#7FB894;        --pulse:#3AC56A;     --done:#29C258;   --off:#E0938A;
-  --blue:#7FA9D8;       --diffAdd:#00E676;   --diffDel:#FF5252;
+  --paper:#191919;      --surface:#191919;   --surface2:#212121;
+  --ink:#FDFDFD;        --ink2:#BEB6B8;      --muted:#9A9395;  --faint:#9A9395;
+  --line:rgba(255,255,255,0.09);       --lineStrong:rgba(255,255,255,0.18);
+  --clay:#D97757;       --clayDeep:#EDA07F;  --clayText:#E08A67;
+  --clayWash:rgba(217,119,87,0.16);
+  --clayWashSoft:rgba(217,119,87,0.06);
+  --current:rgba(255,255,255,0.06);
+  --lan:#7EE787;        --pulse:#7EE787;     --done:#7EE787;   --off:#FF9492;
+  --blue:#8AB4F8;       --diffAdd:#7EE787;   --diffDel:#FF9492;
   --diffAddBg:#183D24;  --diffDelBg:#4A1D24; --diffAddStrong:#7EE787; --diffDelStrong:#FF9492;
   --scrim:rgba(0,0,0,0.4);
 }

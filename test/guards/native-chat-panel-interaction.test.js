@@ -1,6 +1,6 @@
 // 原生页两处交互守卫：内联面板铺满宽度 + 点外面关闭；用户手动展开的明细不被自动收起。
 // 本仓无 JVM，Kotlin 行为靠 MuMu 真机验证；这里钉住「结构不被改回去」。
-// 基准是 design/native-chat/app.css（.model-panel 左右各 8px、行有简介与倍率）。
+// 基准是 design/app-design/archive/native-chat/app.css（.model-panel 左右各 8px、行有简介与倍率）。
 import { test } from 'node:test';
 import assert from 'node:assert/strict';
 import { readFileSync } from 'node:fs';

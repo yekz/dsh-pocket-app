@@ -1,10 +1,10 @@
-/* DSH Pocket · 会话浮窗设计变量 —— 与 app/src/style.css 深色一套同源 */
+/* DSH Pocket · 会话浮窗设计变量 —— 纯白口径深色卡，见 design/TOKEN_MAP.md */
 :root{
-  --paper:#262624; --surface:#262624; --surface2:#2C2B28;
-  --ink:#F5F4EF; --ink2:#DED9CD; --muted:#A9A69B; --faint:#857F75; --faintTx:#9C9689;
-  --line:#3A3A36; --lineStrong:#4A4943;
-  --clay:#E08A67; --clayDeep:#EF9A76; --clayWash:rgba(224,138,103,.16);
-  --lan:#7FB894; --pulse:#3AC56A; --blue:#7FA9D8; --done:#29C258; --off:#E0938A;
+  --paper:#191919; --surface:#191919; --surface2:#212121;
+  --ink:#FDFDFD; --ink2:#BEB6B8; --muted:#9A9395; --faint:#776F71; --faintTx:#9A9395;
+  --line:rgba(255,255,255,.09); --lineStrong:rgba(255,255,255,.18);
+  --clay:#D97757; --clayDeep:#EDA07F; --clayWash:rgba(217,119,87,.16);
+  --lan:#7EE787; --pulse:#7EE787; --blue:#8AB4F8; --done:#7EE787; --off:#FF9492;
   --serif:"Songti SC","Noto Serif CJK SC","Iowan Old Style",Georgia,serif;
   --sans:-apple-system,BlinkMacSystemFont,"PingFang SC","Segoe UI",system-ui,sans-serif;
   --mono:ui-monospace,"SF Mono",Menlo,"Cascadia Mono",monospace;
@@ -151,7 +151,7 @@ button{background:none;border:0;padding:0;margin:0;color:inherit;font:inherit;cu
 .bar i.now{background:var(--clay)}
 
 .chip{
-  font:10px/1 var(--mono);color:var(--clay);border:1px solid rgba(224,138,103,.4);
+  font:10px/1 var(--mono);color:var(--clay);border:1px solid rgba(217,119,87,.4);
   border-radius:4px;padding:5px 7px;white-space:nowrap;min-height:26px;
 }
 .mono{font-family:var(--mono)}
@@ -178,8 +178,8 @@ button{background:none;border:0;padding:0;margin:0;color:inherit;font:inherit;cu
 }
 .member .who{display:flex;align-items:center;gap:5px;font-size:12.5px;color:var(--ink2);line-height:1.35}
 .member .who .d{width:5px;height:5px;border-radius:50%;background:var(--faint);flex:none}
-.member.run .who .d{background:var(--clay);box-shadow:0 0 0 3px rgba(224,138,103,.14)}
-.member.run{border-color:rgba(224,138,103,.34)}
+.member.run .who .d{background:var(--clay);box-shadow:0 0 0 3px rgba(217,119,87,.14)}
+.member.run{border-color:rgba(217,119,87,.34)}
 .member .who span{overflow:hidden;text-overflow:ellipsis;display:-webkit-box;-webkit-line-clamp:2;-webkit-box-orient:vertical}
 .member .sub{font:10px/1 var(--mono);color:var(--faintTx);margin-top:4px}
 .member.run .sub{color:var(--clay)}

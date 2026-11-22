@@ -1,6 +1,6 @@
 // 原生聊天页视觉与行为守卫：消息区留白、每轮独立块、折叠三态、单行自动收起、发送键尺寸。
 // 本仓无 JVM，Kotlin 行为靠 MuMu 真机验证；这里钉住「结构不被改回去」。
-// 基准是 design/native-chat/chat.html 与 app.css；改动前先读这两份。
+// 基准是 design/app-design/archive/native-chat/chat.html 与 app.css；改动前先读这两份。
 import { test } from 'node:test';
 import assert from 'node:assert/strict';
 import { readFileSync } from 'node:fs';

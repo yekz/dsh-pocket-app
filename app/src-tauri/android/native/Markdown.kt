@@ -23,10 +23,10 @@ import android.widget.TableRow
 import android.widget.TextView
 
 /**
- * 聊天正文 / 思考正文的 Markdown 渲染（设计基准：design/native-chat/tokens.css + app.css）。
+ * 聊天正文 / 思考正文的 Markdown 渲染（设计基准：design/app-design/archive/native-chat/tokens.css + app.css）。
  *
- * 排版尺度（来自设计稿）：
- * - 正文 15sp / 行高 1.55  · 思考衬线 14sp / 行高 1.6
+ * 排版尺度（来自 DESIGN_SPEC §3，与 Theme.kt 同值）：
+ * - 正文 16sp / 行高 1.6  · 思考衬线 14sp / 行高 1.7
  * - 段落间距 8dp（LineHeightSpan 精确控制）；标题前后留白；列表悬挂缩进；代码块等宽带底
  * - 表格用原生 TableLayout（不是文本拼字符），列宽自适应、表头加粗带底线——这是 TextView
  *   做不精确的部分，所以单独用结构化 View。

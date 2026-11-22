@@ -59,7 +59,7 @@ class NativeChatView(private val activity: Activity, private val shell: ShellAct
     /** 缓存有效期 10 分钟；超过才强制重取，否则先用缓存。 */
     private const val MODEL_CACHE_TTL_MS = 10 * 60 * 1000L
 
-    // ---- 间距规范：对齐 design/native-chat/tokens.css 的 --sp-* 与 app.css 的行距 ----
+    // ---- 间距规范：对齐 design/app-design/archive/native-chat/tokens.css 的 --sp-* 与 app.css 的行距 ----
     /** 最细粒度 4dp：细节内部（段间、图标与文字）。设计稿 --sp-1。 */
     private const val GAP_XS = 4f
     /** 8dp：活动行间距、块之间。设计稿 --sp-2。 */

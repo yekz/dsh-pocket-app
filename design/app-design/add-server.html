@@ -1,0 +1,28 @@
+<!doctype html>
+<html lang="zh-CN">
+<head>
+<meta charset="UTF-8">
+<meta name="dsh-design" content="app">
+<meta name="viewport" content="width=device-width,initial-scale=1">
+<title>添加电脑 · dsh-pocket</title>
+<link rel="stylesheet" href="tokens.css">
+<link rel="stylesheet" href="app.css">
+<link rel="stylesheet" href="screens.css">
+</head>
+<body>
+<div class="screen">  <div class="status-bar"><span class="status-time">9:41</span><div class="status-icons"><svg width="16" height="12" viewBox="0 0 16 12" fill="currentColor" aria-hidden="true"><rect x="0" y="7" width="2.5" height="5" rx=".6"/><rect x="4.5" y="5" width="2.5" height="7" rx=".6"/><rect x="9" y="2.5" width="2.5" height="9.5" rx=".6"/><rect x="13.5" y="0" width="2.5" height="12" rx=".6"/></svg><div class="battery"><i></i></div></div></div>
+  <header class="topbar"><a class="icon-btn" href="sessions.html" aria-label="返回"><svg class="icon"><use href="icons.svg#i-back"/></svg></a><div class="title-wrap"><div class="title">添加电脑</div></div><button class="icon-btn" aria-label="更多"><svg class="icon"><use href="icons.svg#i-more"/></svg></button></header>
+  <main class="msg-list">
+    <div class="note">贴配置串可以一次填完，也可以手填三条地址中的任意一条。</div>
+    <div class="composer-box" style="background:var(--card)">
+      <div class="field-label">名称</div><div class="field">Mac</div>
+      <div class="field-label">内网地址</div><div class="field">192.168.1.8:3081</div>
+      <div class="field-label">内网密码</div><div class="field">••••••</div>
+      <div class="field-label">中转地址</div><div class="field">relay.example.com</div>
+    </div>
+  </main>
+  <footer class="composer" style="border-top:1px solid var(--divider)"><div style="display:flex;gap:12px;align-items:center;padding:8px 4px"><a class="drow" href="settings.html" style="color:var(--text-2)">取消</a><span class="spacer"></span><a class="btn primary" href="settings.html">保存</a></div></footer>
+  <div class="home-space"></div>
+</div>
+</body>
+</html>

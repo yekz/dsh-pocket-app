@@ -1,0 +1,44 @@
+<!doctype html>
+<html lang="zh-CN">
+<head>
+<meta charset="UTF-8">
+<meta name="dsh-design" content="web">
+<meta name="viewport" content="width=device-width,initial-scale=1">
+<title>dsh-pocket App 设计 V2 · 总入口</title>
+<link rel="stylesheet" href="tokens.css">
+<link rel="stylesheet" href="app.css">
+<style>
+body{background:var(--surface-2);margin:0;font-family:var(--font-sans);color:var(--text)}
+.w{max-width:1080px;margin:0 auto;padding:56px 32px 80px}
+.k{font-family:var(--font-mono);font-size:12px;color:var(--accent-ink);letter-spacing:.12em}
+h1{font-size:var(--fs-5);font-weight:600;line-height:var(--lh-tight);margin:var(--sp-3) 0 var(--sp-4)}
+p{font-size:var(--fs-2);color:var(--text-2);line-height:var(--lh-body);max-width:74ch}
+a{color:var(--link);text-decoration:underline}
+.grid{display:grid;grid-template-columns:repeat(auto-fit,minmax(300px,1fr));gap:var(--sp-4);margin-top:var(--sp-6)}
+.c{display:block;background:var(--bg);border:1px solid var(--border);border-radius:var(--r-md);padding:var(--sp-4);text-decoration:none;color:var(--text)}
+.c:hover{border-color:var(--accent)}
+.c b{display:block;font-size:var(--fs-3);margin-bottom:var(--sp-2)}
+.c span{font-size:var(--fs-2);color:var(--text-2);line-height:1.5}
+.c .tag{font-family:var(--font-mono);font-size:var(--fs-1);color:var(--accent-ink)}
+.note{margin-top:var(--sp-6);padding:var(--sp-4);background:var(--accent-wash);border-radius:var(--r-md);font-size:var(--fs-2);color:var(--accent-ink);line-height:1.6}
+</style>
+</head>
+<body>
+<div class="w">
+  <div class="k">DSH POCKET · APP DESIGN V2 · 2026-11-22</div>
+  <h1>App 设计 V2 · 唯一设计台</h1>
+  <p>这里是目前唯一的设计基线。历史设计已全部归档到 <a href="archive/README.md">archive/</a>，只保留可追溯的采用状态与代码证据。所有页面与组件基于 <a href="tokens.css">tokens.css</a> 和 <a href="PALETTE.md">PALETTE.md</a> 的最新色卡。</p>
+  <div class="grid">
+    <a class="c" href="components.html"><span class="tag">01</span><b>组件体系</b><span>最新色卡下的按钮、状态、字体、间距、diff、链接。所有取值走 token。</span></a>
+    <a class="c" href="catalog.html"><span class="tag">02</span><b>全情况总览</b><span>12 个分区，每区一张完整手机屏，覆盖页面、状态与组件。</span></a>
+    <a class="c" href="integration.html"><span class="tag">03</span><b>四方面整合</b><span>历史设计稿 / 代码界面 / 用户截图 / V2 token 并列对照。</span></a>
+    <a class="c" href="INTEGRATION.md"><span class="tag">04</span><b>整合论证</b><span>6 套历史设计的版本、代码采用与归档去向，逐条带证据。</span></a>
+    <a class="c" href="PALETTE.md"><span class="tag">05</span><b>色板与对比度</b><span>纯白口径的 21 个角色槽位，逐对 WCAG 实测。</span></a>
+    <a class="c" href="UNITS.md"><span class="tag">06</span><b>单位映射</b><span>1 设计 px = 1 Android dp；字号、行高、间距的跨平台口径。</span></a>
+    <a class="c" href="TOKEN_MAP.md"><span class="tag">07</span><b>token 迁移表</b><span>暖纸到纯白的逐项映射与逐文件影响清单。</span></a>
+    <a class="c" href="archive/README.md"><span class="tag">08</span><b>历史归档</b><span>右抽屉、进度树、输入区三版、浮窗三版、原生聊天基线、设置页。</span></a>
+  </div>
+  <div class="note">输入区三方向文档明写「等用户拍板」，V2 不替你选，保留现有结构。工作区有历史设计的改色在途，app/src/style.css 的 21 token 仍未改完，待你确认后再继续。</div>
+</div>
+</body>
+</html>

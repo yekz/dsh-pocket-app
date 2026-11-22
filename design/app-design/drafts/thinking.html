@@ -1,0 +1,97 @@
+<!doctype html>
+<html lang="zh-CN">
+<head>
+<meta charset="UTF-8">
+<meta name="dsh-design" content="app">
+<meta name="viewport" content="width=device-width,initial-scale=1">
+<title>思考与工具渲染 · 展开态 · 原创生界面</title>
+<link rel="stylesheet" href="tokens.css">
+<link rel="stylesheet" href="app.css">
+</head>
+<body>
+<div class="screen">
+  <div class="status-bar">
+    <span class="status-time">12:39</span>
+    <div class="status-icons">
+      <svg width="16" height="12" viewBox="0 0 16 12" fill="currentColor" aria-hidden="true"><rect x="0" y="7" width="2.5" height="5" rx=".6"/><rect x="4.5" y="5" width="2.5" height="7" rx=".6"/><rect x="9" y="2.5" width="2.5" height="9.5" rx=".6"/><rect x="13.5" y="0" width="2.5" height="12" rx=".6"/></svg>
+      <svg width="16" height="12" viewBox="0 0 16 12" fill="none" stroke="currentColor" stroke-width="1.4" aria-hidden="true"><path d="M1 4.2a10.5 10.5 0 0 1 14 0M3.5 6.8a7 7 0 0 1 9 0M6 9.4a3.3 3.3 0 0 1 4 0" stroke-linecap="round"/><circle cx="8" cy="11" r="1" fill="currentColor" stroke="none"/></svg>
+      <div class="battery"><i></i></div>
+    </div>
+  </div>
+
+  <header class="topbar">
+    <a class="icon-btn" href="chat.html" aria-label="返回聊天"><svg class="icon"><use href="icons.svg#i-back"/></svg></a>
+    <div class="title-wrap">
+      <div class="title">手机端原生思考与工具渲染修复</div>
+      <div class="relay"><span class="dot"></span>中转 14ms<span class="speed">32 KB/s</span></div>
+    </div>
+    <a class="icon-btn" href="chat-night.html" aria-label="深色版聊天"><svg class="icon"><use href="icons.svg#i-moon"/></svg></a>
+  </header>
+
+  <main class="msg-list">
+    <div class="msg user"><div class="bubble">模型弹层加缓存，列表打开先显示本地快照。改动顺手整理一下思考块。</div></div>
+
+    <div class="msg assistant">
+      <div class="acts open" id="acts">
+        <button class="fold-row" id="fold" aria-expanded="true"><span>进行了 <b>3</b> 次思考，<b>3</b> 次工具调用</span><svg class="icon-sm chev"><use href="icons.svg#i-chev-down"/></svg></button>
+
+        <div class="act-row" data-kind="think"><svg class="icon-sm"><use href="icons.svg#i-brain"/></svg><span class="lbl">思考</span><span class="prev">折叠组 = 连续的非正文块</span><span class="dur">0.8 s</span></div>
+        <div class="act-detail">
+          <div class="stream">关键洞察：折叠的组是连续的非正文块，组页眉显示「X 次思考 Y 次工具调用」。正文段独立显示。我加一个可折叠组页眉，统计该组的思考与工具数；工具行默认折叠，正文始终显示。<span class="caret"></span></div>
+        </div>
+
+        <div class="act-row" data-kind="edit"><svg class="icon-sm"><use href="icons.svg#i-pencil"/></svg><span class="lbl">编辑</span><span class="prev">app/src-tauri/android/native/NativeChatView.kt</span><span class="diff"><span class="add">+12</span><span class="del">-8</span></span></div>
+
+        <div class="act-row" data-kind="tool"><svg class="icon-sm"><use href="icons.svg#i-tool"/></svg><span class="lbl">工具</span><span class="prev">读取 companion object 常量</span><span class="dur">0.0 s</span></div>
+
+        <div class="act-row" data-kind="tool"><svg class="icon-sm"><use href="icons.svg#i-tool"/></svg><span class="lbl">工具</span><span class="prev">重构 openModelSheet，先读缓存再后台刷新</span><span class="diff"><span class="add">+62</span><span class="del">-25</span></span></div>
+        <div class="act-detail">
+          <div class="codeblock">
+            <div class="codeblock-bar"><span>openModelSheet.kt</span><span class="counts"><span class="add">+62</span> <span class="del">-25</span></span></div>
+            <pre><span class="del">- NativeCapabilities.call(shell.relayPort, body)</span>
+<span class="add">+ val cached = loadModelCache()</span>
+<span class="add">+ if (cached != null) {</span>
+<span class="add">+   modelGroupsJson = cached.optJSONArray(<span class="str">"groups"</span>)</span>
+<span class="add">+   cached.optJSONObject(<span class="str">"current"</span>)?.let { applyCurrentModel(it) }</span>
+<span class="add">+ }</span>
+<span class="add">+ fetchModels(sessionId) { ok -&gt; ... }</span></pre>
+          </div>
+        </div>
+
+        <div class="act-row" data-kind="tool"><svg class="icon-sm"><use href="icons.svg#i-tool"/></svg><span class="lbl">工具</span><span class="prev">运行命令 · check and build after group restructure</span><span class="dur">1.1 s</span></div>
+      </div>
+
+      <div class="prose"><p>现在跑 check + 编译。正文始终可见，折叠只作用于每个内容组自己的页眉。</p></div>
+      <div class="live-row"><span class="pulse"></span><span>正在思考</span><span class="elapsed">1 分 31 秒</span></div>
+    </div>
+  </main>
+
+  <footer class="composer">
+    <div class="composer-box">
+      <textarea class="composer-input" rows="1" placeholder="发消息或创建任务"></textarea>
+      <div class="composer-bar">
+        <a class="round-btn" href="attachments.html" aria-label="添加附件"><svg class="icon"><use href="icons.svg#i-plus"/></svg></a>
+        <a class="round-btn" href="permission.html" aria-label="权限预设"><svg class="icon-sm"><use href="icons.svg#i-shield"/></svg></a>
+        <span class="mode-chip">PTC</span>
+        <span class="spacer"></span>
+        <a class="model-chip" href="model.html"><span class="name">hy4-flash-free</span><svg class="icon-xs"><use href="icons.svg#i-chev-down"/></svg></a>
+        <button class="send-btn" aria-label="停止"><svg class="icon"><use href="icons.svg#i-stop"/></svg></button>
+      </div>
+    </div>
+    <div class="composer-meta">32 轮 1000 步 · 193.2 t/s · 缓存 99% · 上下文 77% · ~808K/1.0M</div>
+  </footer>
+  <div class="home-space"></div>
+</div>
+<script>
+(function(){
+  var a=document.getElementById('acts'), f=document.getElementById('fold');
+  f.addEventListener('click',function(){
+    var open=a.classList.contains('open');
+    a.classList.remove('folded','open');
+    a.classList.add(open?'folded':'open');
+    f.setAttribute('aria-expanded',open?'false':'true');
+  });
+})();
+</script>
+</body>
+</html>

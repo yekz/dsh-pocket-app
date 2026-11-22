@@ -1,0 +1,26 @@
+<!doctype html>
+<html lang="zh-CN">
+<head>
+<meta charset="UTF-8">
+<meta name="dsh-design" content="app">
+<meta name="viewport" content="width=device-width,initial-scale=1">
+<title>聊天页 · 完成 · dsh-pocket</title>
+<link rel="stylesheet" href="tokens.css">
+<link rel="stylesheet" href="app.css">
+<link rel="stylesheet" href="screens.css">
+</head>
+<body>
+<div class="screen">  <div class="status-bar"><span class="status-time">9:41</span><div class="status-icons"><svg width="16" height="12" viewBox="0 0 16 12" fill="currentColor" aria-hidden="true"><rect x="0" y="7" width="2.5" height="5" rx=".6"/><rect x="4.5" y="5" width="2.5" height="7" rx=".6"/><rect x="9" y="2.5" width="2.5" height="9.5" rx=".6"/><rect x="13.5" y="0" width="2.5" height="12" rx=".6"/></svg><div class="battery"><i></i></div></div></div>
+  <header class="topbar"><a class="icon-btn" href="sessions.html" aria-label="会话列表"><svg class="icon"><use href="icons.svg#i-menu"/></svg></a><div class="title-wrap"><div class="title">手机端原生思考与工具渲染</div><div class="relay"><span class="dot"></span>15ms</div></div><button class="icon-btn" aria-label="更多"><svg class="icon"><use href="icons.svg#i-more"/></svg></button></header>
+  <main class="msg-list">
+    <div class="msg user"><div class="bubble">发版</div></div>
+    <div class="msg assistant">
+      <div class="acts folded"><a class="fold-row" href="chat-detail.html"><span>进行了 <b>2</b> 次思考，<b>1</b> 次工具调用</span><svg class="icon-sm chev"><use href="icons.svg#i-chev-down"/></svg></a></div>
+      <div class="prose"><h2>已执行</h2><ul><li><code>npm run check</code>：1648/1649 pass，0 fail。</li><li>APK 编译 EXIT=0，sha256 与线上一致。</li></ul><p>0.3.207 发版推送完成。</p></div>
+    </div>
+  </main>
+  <footer class="composer"><div class="composer-box"><textarea class="composer-input" rows="1" placeholder="发消息或创建任务"></textarea><div class="composer-bar"><a class="round-btn" href="attach-panel.html" aria-label="添加附件"><svg class="icon"><use href="icons.svg#i-plus"/></svg></a><a class="round-btn" href="permission.html" aria-label="权限"><svg class="icon-sm"><use href="icons.svg#i-shield"/></svg></a><span class="mode-chip">PTC</span><span class="spacer"></span><a class="model-chip" href="model.html"><span class="name">hy4-flash-free</span><svg class="icon-xs"><use href="icons.svg#i-chev-down"/></svg></a><a class="send-btn" href="chat-running.html" aria-label="发送"><svg class="icon"><use href="icons.svg#i-send"/></svg></a></div></div><div class="composer-meta">32 轮 1000 步 · 193.2 t/s · 缓存 99%</div></footer>
+  <div class="home-space"></div>
+</div>
+</body>
+</html>

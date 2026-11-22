@@ -1,0 +1,31 @@
+<!doctype html>
+<html lang="zh-CN">
+<head>
+<meta charset="UTF-8">
+<meta name="dsh-design" content="app">
+<meta name="viewport" content="width=device-width,initial-scale=1">
+<title>明细展开 · dsh-pocket</title>
+<link rel="stylesheet" href="tokens.css">
+<link rel="stylesheet" href="app.css">
+<link rel="stylesheet" href="screens.css">
+</head>
+<body>
+<div class="screen">  <div class="status-bar"><span class="status-time">9:41</span><div class="status-icons"><svg width="16" height="12" viewBox="0 0 16 12" fill="currentColor" aria-hidden="true"><rect x="0" y="7" width="2.5" height="5" rx=".6"/><rect x="4.5" y="5" width="2.5" height="7" rx=".6"/><rect x="9" y="2.5" width="2.5" height="9.5" rx=".6"/><rect x="13.5" y="0" width="2.5" height="12" rx=".6"/></svg><div class="battery"><i></i></div></div></div>
+  <header class="topbar"><a class="icon-btn" href="sessions.html" aria-label="会话列表"><svg class="icon"><use href="icons.svg#i-menu"/></svg></a><div class="title-wrap"><div class="title">手机端原生思考与工具渲染</div><div class="relay"><span class="dot"></span>15ms</div></div><button class="icon-btn" aria-label="更多"><svg class="icon"><use href="icons.svg#i-more"/></svg></button></header>
+  <main class="msg-list">
+    <div class="msg user"><div class="bubble">把这一轮展开</div></div>
+    <div class="msg assistant">
+      <div class="acts open">
+        <a class="fold-row" href="chat-done.html" aria-expanded="true"><span>进行了 <b>2</b> 次思考，<b>2</b> 次工具调用</span><svg class="icon-sm chev"><use href="icons.svg#i-chev-down"/></svg></a>
+        <div class="act-row" data-kind="think"><svg class="icon-sm"><use href="icons.svg#i-brain"/></svg><span class="lbl">思考</span><span class="prev">先定位渲染入口</span><span class="dur">1.8 s</span></div>
+        <a class="act-row" data-kind="tool" href="tool-json.html"><svg class="icon-sm"><use href="icons.svg#i-tool"/></svg><span class="lbl">工具</span><span class="prev">读取模型缓存</span><span class="dur">0.1 s</span></a>
+        <a class="act-row" data-kind="edit" href="edit-diff.html"><svg class="icon-sm"><use href="icons.svg#i-pencil"/></svg><span class="lbl">编辑</span><span class="prev">NativeChatView.kt</span><span class="diff"><span class="add">+62</span><span class="del">−25</span></span></a>
+      </div>
+      <div class="prose"><p>三个动作在同一轮，正文始终可见。</p></div>
+    </div>
+  </main>
+  <footer class="composer"><div class="composer-box"><textarea class="composer-input" rows="1" placeholder="发消息或创建任务"></textarea><div class="composer-bar"><a class="round-btn" href="attach-panel.html" aria-label="添加附件"><svg class="icon"><use href="icons.svg#i-plus"/></svg></a><a class="round-btn" href="permission.html" aria-label="权限"><svg class="icon-sm"><use href="icons.svg#i-shield"/></svg></a><span class="mode-chip">PTC</span><span class="spacer"></span><a class="model-chip" href="model.html"><span class="name">hy4-flash-free</span><svg class="icon-xs"><use href="icons.svg#i-chev-down"/></svg></a><a class="send-btn" href="chat-running.html" aria-label="发送"><svg class="icon"><use href="icons.svg#i-send"/></svg></a></div></div><div class="composer-meta">32 轮 1000 步 · 193.2 t/s · 缓存 99%</div></footer>
+  <div class="home-space"></div>
+</div>
+</body>
+</html>

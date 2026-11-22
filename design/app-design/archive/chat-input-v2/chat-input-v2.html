@@ -1,0 +1,526 @@
+<!DOCTYPE html>
+<html lang="zh-CN">
+<head>
+<meta charset="UTF-8">
+<meta name="viewport" content="width=device-width, initial-scale=1.0">
+<title>DSH Pocket · 原生聊天输入区改造 · 三方向</title>
+<script src="https://unpkg.com/react@18.3.1/umd/react.development.js" integrity="sha384-hD6/rw4ppMLGNu3tX5cjIb+uRZ7UkRJ6BPkLpg4hAu/6onKUg4lLsHAs9EBPT82L" crossorigin="anonymous"></script>
+<script src="https://unpkg.com/react-dom@18.3.1/umd/react-dom.development.js" integrity="sha384-u6aeetuaXnQ38mYT8rp6sbXaQe3NL9t+IBXmnYxwkUI2Hw4bsp2Wvmx4yRQF1uAm" crossorigin="anonymous"></script>
+<script src="https://unpkg.com/@babel/standalone@7.29.0/babel.min.js" integrity="sha384-m08KidiNqLdpJqLq95G/LEi8Qvjl/xUYll3QILypMoQ65QorJ9Lvtp2RXYGBFj1y" crossorigin="anonymous"></script>
+<style>
+  * { box-sizing: border-box; margin: 0; padding: 0; }
+  html, body { min-height: 100%; }
+  body {
+    font-family: "Styrene B", "Inter", -apple-system, BlinkMacSystemFont, "SF Pro Text", "PingFang SC", "Segoe UI", system-ui, sans-serif;
+    background: #dedad0;
+    color: #141413;
+    -webkit-font-smoothing: antialiased;
+  }
+  #root { min-height: 100vh; }
+</style>
+</head>
+<body>
+<div id="root"></div>
+
+<script type="text/babel">
+/* ---------------------------------------------------------------
+   DSH Pocket 原生聊天页输入区改造 · 三方向
+   Design context（从 app/src/style.css lift 的精确值）：
+     paper #f0eee6 / surface #faf9f5 / surface-2 #ffffff
+     ink #141413 / ink-2 #3d3b36 / muted #6f6b62 / faint #96908a
+     line #e2ddd0 / line-strong #d3ccba
+     clay #d97757 / clay-deep #c2603f / clay-wash #f7e7df
+     dark: paper #1f1e1c / surface #262624 / surface-2 #2c2b28
+           ink #f5f4ef / muted #a9a69b / line #3a3a36 / clay #e08a67
+   CopilotKit v2 slots 映射写进每个方向的 badge，供实现对齐。
+--------------------------------------------------------------- */
+
+const { useState } = React;
+
+/* 三方向的共享 token：mapped from app/src/style.css :root */
+const LIGHT = {
+  paper: '#f0eee6', surface: '#faf9f5', card: '#ffffff',
+  ink: '#141413', ink2: '#3d3b36', muted: '#6f6b62', faint: '#96908a',
+  line: '#e2ddd0', lineStrong: '#d3ccba',
+  clay: '#d97757', clayDeep: '#c2603f', clayWash: '#f7e7df',
+  shadow: '0 1px 2px rgba(20,20,19,.04), 0 8px 24px rgba(20,20,19,.05)',
+};
+const DARK = {
+  paper: '#1f1e1c', surface: '#262624', card: '#2c2b28',
+  ink: '#f5f4ef', ink2: '#ded9cd', muted: '#a9a69b', faint: '#857f75',
+  line: '#3a3a36', lineStrong: '#4a4943',
+  clay: '#e08a67', clayDeep: '#ef9a76', clayWash: '#3a2a24',
+  shadow: '0 1px 2px rgba(0,0,0,.3), 0 10px 28px rgba(0,0,0,.35)',
+};
+const SAN = '"Styrene B", "Inter", -apple-system, "PingFang SC", "Segoe UI", system-ui, sans-serif';
+const SERIF = '"Tiempos Text", "New York", "Songti SC", Georgia, serif';
+const MONO = '"JetBrains Mono", ui-monospace, "SF Mono", Menlo, monospace';
+
+/* 从真机截图转录的真实会话内容（不编造） */
+const THREAD = [
+  { who: 'user', text: '调用 ask_user_question 工具问我：卡片可见吗？选项给 能看到、看不到。调用后停下。' },
+  { who: 'ai', text: '已调用，你选择了「能看到」。按要求停在这里。' },
+  { who: 'user', text: '你好' },
+  { who: 'ai', text: '你好！有什么需要帮忙的吗？' },
+  { who: 'user', text: '测试' },
+  { who: 'ai', text: '收到，图片看到了 —— 是 DSH 移动端的会话列表页（中转·本机），能看到 lottery-h5、dsh-connect-credits、dsh-pocket、devdeck、nothing 等会话，底部有「探索」拉取代码更新本地仓库 | 任务（1:39），版本 v0.3.98。' },
+];
+
+/* ---------------------------- 共享外壳 ---------------------------- */
+function BoardStyles(t) {
+  return {
+    board: { minHeight: '100vh', padding: '36px 40px 56px', background: '#dedad0', color: '#141413' },
+    head: { display: 'flex', alignItems: 'flex-end', gap: 24, flexWrap: 'wrap', marginBottom: 26 },
+    kicker: { font: `600 11px/1 ${MONO}`, letterSpacing: '.16em', color: '#8b8478', textTransform: 'uppercase' },
+    title: { font: `500 34px/1.1 ${SERIF}`, letterSpacing: '-.02em', marginTop: 10 },
+    subtitle: { font: `14px/1.6 ${SAN}`, color: '#6f6b62', maxWidth: 640, marginTop: 8 },
+    tabs: { display: 'flex', gap: 8, flexWrap: 'wrap' },
+    tab: (on) => ({
+      padding: '9px 15px', borderRadius: 999, cursor: 'pointer', font: `600 13px/1 ${SAN}`,
+      background: on ? '#141413' : 'rgba(255,255,255,.55)', color: on ? '#faf9f5' : '#3d3b36',
+      border: `1px solid ${on ? '#141413' : '#c8c2b5'}`, transition: 'all .18s',
+    }),
+    themeBtn: {
+      padding: '9px 15px', borderRadius: 999, cursor: 'pointer', font: `600 13px/1 ${SAN}`,
+      background: 'transparent', border: '1px solid #b8b1a4', color: '#3d3b36',
+    },
+    stage: { display: 'flex', gap: 34, alignItems: 'flex-start', flexWrap: 'wrap' },
+    phoneCol: { width: 372, flex: 'none' },
+    label: { font: `600 12px/1.4 ${SAN}`, color: '#6f6b62', marginBottom: 10, letterSpacing: '.02em' },
+    zoomCol: { flex: '1 1 520px', minWidth: 400 },
+    note: {
+      marginTop: 24, padding: '18px 22px', borderRadius: 14,
+      background: 'rgba(255,255,255,.5)', border: '1px solid #cfc9bc',
+      font: `13px/1.7 ${SAN}`, color: '#3d3b36', maxWidth: 1180,
+    },
+    noteStrong: { fontWeight: 700, color: '#141413' },
+  };
+}
+
+/* ------------------------- 安卓整机外壳 ------------------------- */
+/* 这是 Android App（MuMu 模拟器），按 app-prototype.md 例外条款手写，
+   不套 iOS frame。状态栏用极简形式，不画 iOS 刘海。 */
+function Phone({ children, t }) {
+  const s = {
+    frame: {
+      width: 372, height: 760, borderRadius: 26, overflow: 'hidden',
+      background: t.paper, border: '9px solid #232220',
+      boxShadow: '0 18px 50px rgba(0,0,0,.22), 0 2px 6px rgba(0,0,0,.18)',
+      display: 'flex', flexDirection: 'column', position: 'relative',
+    },
+    status: {
+      height: 26, display: 'flex', justifyContent: 'space-between', alignItems: 'center',
+      padding: '0 16px', font: `600 10px/1 ${MONO}`, color: t.ink2, flex: 'none',
+    },
+    topbar: {
+      height: 42, flex: 'none', display: 'flex', alignItems: 'center',
+      padding: '0 14px', gap: 8, borderBottom: `1px solid ${t.line}`, background: t.surface,
+    },
+    topTitle: { font: `600 13px/1.2 ${SAN}`, color: t.ink, flex: 1 },
+    topMeta: { font: `9px/1.3 ${MONO}`, color: t.faint, textAlign: 'right' },
+    topBtn: { padding: '4px 9px', borderRadius: 6, border: `1px solid ${t.lineStrong}`, color: t.clayDeep, font: `600 10px/1 ${SAN}`, background: 'transparent' },
+    foot: {
+      height: 44, flex: 'none', display: 'flex', alignItems: 'center', justifyContent: 'space-around',
+      borderTop: `1px solid ${t.line}`, background: t.surface, paddingBottom: 2,
+    },
+    footBtn: { font: `11px/1 ${SAN}`, color: t.muted, display: 'flex', flexDirection: 'column', gap: 3, alignItems: 'center' },
+    footIco: { fontSize: 15, lineHeight: 1 },
+  };
+  return (
+    <div style={s.frame}>
+      <div style={s.status}><span>14:58</span><span>⬤ ▮▮ 100%</span></div>
+      <div style={s.topbar}>
+        <span style={{ fontSize: 13 }}>🔍</span>
+        <span style={s.topTitle}>卡片可见性询问</span>
+        <span style={s.topMeta}>内网 1ms<br/>0 B/s</span>
+        <span style={s.topBtn}>网页</span>
+      </div>
+      {children}
+      <div style={s.foot}>
+        <span style={s.footBtn}><span style={s.footIco}>≡</span>工作区</span>
+        <span style={s.footBtn}><span style={s.footIco}>▥</span>侧边栏</span>
+        <span style={s.footBtn}><span style={s.footIco}>▤</span>右侧栏</span>
+        <span style={s.footBtn}><span style={s.footIco}>⤢</span>横竖屏</span>
+      </div>
+    </div>
+  );
+}
+
+/* ------------------------- 消息流（间距压缩） ------------------------- */
+function MessageList({ t, tight }) {
+  const gap = tight ? 12 : 30;
+  const s = {
+    wrap: { flex: 1, overflow: 'hidden', padding: `${tight ? 14 : 22}px 16px 8px`, background: t.paper },
+    row: { display: 'flex', marginBottom: gap, flexDirection: 'column' },
+    /* Claude style：柔和暖灰气泡，无边框无尖角；深浅各一套，实现时映射 app/src/style.css token */
+    user: {
+      alignSelf: 'flex-end', maxWidth: '82%', font: `${tight ? 13 : 14}px/1.55 ${SAN}`, color: t.ink,
+      textAlign: 'left', background: t.isDark ? '#34312d' : '#eae6dc',
+      borderRadius: 16, padding: '9px 13px',
+    },
+    ai: { alignSelf: 'flex-start', maxWidth: '94%', font: `${tight ? 13 : 14}px/1.6 ${SAN}`, color: t.ink2 },
+    att: {
+      display: 'inline-flex', alignItems: 'center', gap: 6, marginTop: 6,
+      padding: '4px 9px', borderRadius: 7, background: t.clayWash,
+      color: t.clayDeep, font: `11px/1.3 ${MONO}`, border: `1px solid ${t.lineStrong}`,
+    },
+  };
+  return (
+    <div style={s.wrap}>
+      {THREAD.map((m, i) => (
+        <div key={i} style={s.row}>
+          <div style={m.who === 'user' ? s.user : s.ai}>{m.text}</div>
+          {i === 5 && <div style={s.att}>▧ image-2026-11-19.png</div>}
+        </div>
+      ))}
+    </div>
+  );
+}
+
+/* ------------------------- 性能指标条（替换免责声明） ------------------------- */
+/* 真机没有这些读数时，展示为示例值；实现时接 telemetry，见文末说明。 */
+function MetricsBar({ t, variant = 'card' }) {
+  const metrics = [
+    { label: '速度', value: '48', unit: 'tok/s', pct: 0.80 },
+    { label: '缓存命中', value: '82', unit: '%', pct: 0.82 },
+    { label: '上下文', value: '37', unit: '%', pct: 0.37 },
+  ];
+  const glass = variant === 'glass';
+  const mono = variant === 'mono';
+  const F = mono ? MONO : SAN;
+  const s = {
+    bar: { display: 'flex', alignItems: 'center', justifyContent: 'center', gap: glass ? 8 : 10, padding: glass ? '5px 8px 0' : '6px 2px 0' },
+    item: {
+      display: 'inline-flex', alignItems: 'center', gap: 5,
+      padding: glass ? '2px 8px' : '0', borderRadius: glass ? 999 : 0,
+      background: glass ? (t.isDark ? 'rgba(245,244,239,.08)' : 'rgba(255,255,255,.62)') : 'transparent',
+      border: glass ? `1px solid ${t.isDark ? 'rgba(245,244,239,.16)' : 'rgba(20,20,19,.08)'}` : 'none',
+    },
+    label: { font: `9px/1 ${F}`, color: t.faint, letterSpacing: '.04em', whiteSpace: 'nowrap' },
+    value: { font: `600 11px/1 ${F}`, color: t.clayDeep },
+    unit: { font: `9px/1 ${F}`, color: t.muted },
+    sep: { width: 1, height: 9, background: t.lineStrong, opacity: .6 },
+  };
+  return (
+    <div style={s.bar}>
+      {metrics.map((m, i) => (
+        <React.Fragment key={m.label}>
+          {i > 0 && !glass && <span style={s.sep} />}
+          <span style={s.item}>
+            <span style={s.label}>{m.label}</span>
+            <span style={s.value}>{m.value}</span>
+            <span style={s.unit}>{m.unit}</span>
+          </span>
+        </React.Fragment>
+      ))}
+    </div>
+  );
+}
+
+/* ------------------------- 方向一：原生精修 ------------------------- */
+function InputNative({ t, menuOpen, setMenuOpen, modelOpen, setModelOpen }) {
+  const s = {
+    zone: { flex: 'none', padding: '8px 12px 10px', background: t.paper, position: 'relative' },
+    card: { background: t.card, border: `1px solid ${t.lineStrong}`, borderRadius: 18, boxShadow: t.shadow, overflow: 'visible', position: 'relative' },
+    attachChips: { display: 'flex', gap: 6, flexWrap: 'wrap', padding: '9px 12px 0' },
+    chip: { display: 'inline-flex', alignItems: 'center', gap: 5, padding: '4px 8px', borderRadius: 7, background: t.clayWash, color: t.clayDeep, font: `11px/1.3 ${MONO}`, border: `1px solid ${t.lineStrong}` },
+    inputRow: { display: 'flex', alignItems: 'center', gap: 8, padding: '10px 10px 10px 12px' },
+    plus: { width: 30, height: 30, flex: 'none', borderRadius: 9, border: `1px solid ${t.lineStrong}`, background: t.surface, color: t.ink2, fontSize: 18, cursor: 'pointer', lineHeight: 1 },
+    field: { flex: 1, font: `14px/1.4 ${SAN}`, color: t.faint, minHeight: 22, display: 'flex', alignItems: 'center' },
+    modelBtn: { display: 'inline-flex', alignItems: 'center', gap: 4, padding: '5px 8px', borderRadius: 8, border: `1px solid ${t.line}`, background: t.surface, color: t.ink2, font: `11px/1 ${SAN}`, cursor: 'pointer', whiteSpace: 'nowrap' },
+    send: { width: 30, height: 30, flex: 'none', borderRadius: 10, border: 'none', background: t.clay, color: '#fff', fontSize: 16, cursor: 'pointer' },
+    menu: { position: 'absolute', bottom: 'calc(100% + 8px)', left: 12, width: 210, background: t.card, border: `1px solid ${t.lineStrong}`, borderRadius: 14, boxShadow: t.shadow, padding: 6, zIndex: 20 },
+    menuItem: { display: 'flex', alignItems: 'center', gap: 10, padding: '9px 10px', borderRadius: 8, font: `13px/1 ${SAN}`, color: t.ink, cursor: 'pointer' },
+    menuIco: { width: 18, textAlign: 'center', color: t.clayDeep },
+    modelPop: { position: 'absolute', bottom: 'calc(100% + 8px)', right: 12, width: 176, background: t.card, border: `1px solid ${t.lineStrong}`, borderRadius: 12, boxShadow: t.shadow, padding: 6, zIndex: 21 },
+    modelRow: (on) => ({ padding: '8px 10px', borderRadius: 7, font: `12px/1 ${SAN}`, color: on ? t.clayDeep : t.ink2, background: on ? t.clayWash : 'transparent', cursor: 'pointer', display: 'flex', justifyContent: 'space-between' }),
+    reserve: { height: 6 }, /* ① 底栏空间：区域自身不再被底栏压住 */
+  };
+  return (
+    <div style={s.zone}>
+      {menuOpen && <div style={s.menu}>
+        {[['⌘','命令'],['▧','图片'],['📎','文件 / 附件']].map(([ico,label]) => (
+          <div key={label} style={s.menuItem} onClick={() => setMenuOpen(false)}><span style={s.menuIco}>{ico}</span>{label}</div>
+        ))}
+      </div>}
+      {modelOpen && <div style={s.modelPop}>
+        {[['Claude Sonnet 4.5','✓'],['GPT-5',''],['本地模型','']].map(([name,on]) => (
+          <div key={name} style={s.modelRow(on)} onClick={() => setModelOpen(false)}><span>{name}</span><span>{on}</span></div>
+        ))}
+      </div>}
+      <div style={s.card}>
+        <div style={s.attachChips}><span style={s.chip}>▧ image-2026-11-19.png ×</span></div>
+        <div style={s.inputRow}>
+          <button style={s.plus} onClick={() => { setModelOpen(false); setMenuOpen(!menuOpen); }}>+</button>
+          <span style={s.field}>Type a message...</span>
+          <button style={s.modelBtn} onClick={() => { setMenuOpen(false); setModelOpen(!modelOpen); }}>Sonnet 4.5 ▾</button>
+          <button style={s.send}>↑</button>
+        </div>
+      </div>
+      <MetricsBar t={t} />
+      <div style={s.reserve} />
+    </div>
+  );
+}
+
+/* ------------------------- 方向二：命令优先 ------------------------- */
+function InputCommand({ t, menuOpen, setMenuOpen, modelOpen, setModelOpen }) {
+  const s = {
+    zone: { flex: 'none', padding: '8px 12px 10px', background: t.paper, position: 'relative' },
+    panel: { background: t.card, border: `1px solid ${t.lineStrong}`, borderRadius: 16, boxShadow: t.shadow, position: 'relative' },
+    queue: { display: 'flex', gap: 6, flexWrap: 'wrap', padding: '10px 12px 2px', borderBottom: `1px solid ${t.line}` },
+    qchip: { display: 'inline-flex', alignItems: 'center', gap: 6, padding: '5px 9px', borderRadius: 8, background: t.clayWash, border: `1px solid ${t.lineStrong}`, color: t.clayDeep, font: `11px/1.2 ${MONO}` },
+    qthumb: { width: 20, height: 20, borderRadius: 4, background: 'linear-gradient(135deg,#c9b9a4,#8a7a66)', flex: 'none' },
+    row: { display: 'flex', alignItems: 'flex-end', gap: 8, padding: '10px' },
+    plus: { width: 30, height: 30, flex: 'none', borderRadius: 8, border: `1px dashed ${t.clay}`, background: 'transparent', color: t.clayDeep, fontSize: 18, cursor: 'pointer', lineHeight: 1 },
+    field: { flex: 1, font: `14px/1.45 ${SAN}`, color: t.faint, paddingTop: 6, minHeight: 22 },
+    sendWrap: { display: 'flex', flexDirection: 'column', alignItems: 'flex-end', gap: 5, flex: 'none' },
+    model: { padding: '3px 7px', borderRadius: 6, background: t.surface, border: `1px solid ${t.line}`, color: t.ink2, font: `10px/1 ${MONO}`, cursor: 'pointer', whiteSpace: 'nowrap' },
+    send: { width: 30, height: 30, borderRadius: 9, border: 'none', background: t.clay, color: '#fff', fontSize: 16, cursor: 'pointer' },
+    menu: { position: 'absolute', bottom: 'calc(100% + 8px)', left: 12, width: 236, background: t.card, border: `1px solid ${t.lineStrong}`, borderRadius: 14, boxShadow: t.shadow, padding: 6, zIndex: 20 },
+    group: { font: `600 10px/1 ${MONO}`, letterSpacing: '.1em', color: t.faint, padding: '7px 10px 4px' },
+    item: { display: 'flex', alignItems: 'center', gap: 9, padding: '8px 10px', borderRadius: 7, font: `13px/1 ${SAN}`, color: t.ink, cursor: 'pointer' },
+    ico: { width: 18, textAlign: 'center', color: t.clayDeep },
+    hint: { marginLeft: 'auto', font: `10px/1 ${MONO}`, color: t.faint },
+    modelPop: { position: 'absolute', bottom: 'calc(100% + 8px)', right: 12, width: 176, background: t.card, border: `1px solid ${t.lineStrong}`, borderRadius: 12, boxShadow: t.shadow, padding: 6, zIndex: 21 },
+    mrow: (on) => ({ padding: '8px 10px', borderRadius: 7, font: `12px/1 ${SAN}`, color: on ? t.clayDeep : t.ink2, background: on ? t.clayWash : 'transparent', cursor: 'pointer', display: 'flex', justifyContent: 'space-between' }),
+  };
+  return (
+    <div style={s.zone}>
+      {menuOpen && <div style={s.menu}>
+        <div style={s.group}>动作</div>
+        {[['⌘','运行命令','/'],['✎','写提示词','']].map(([i,l,h]) => <div key={l} style={s.item} onClick={() => setMenuOpen(false)}><span style={s.ico}>{i}</span>{l}<span style={s.hint}>{h}</span></div>)}
+        <div style={s.group}>添加</div>
+        {[['▧','图片',''],['📎','文件 / 附件','']].map(([i,l]) => <div key={l} style={s.item} onClick={() => setMenuOpen(false)}><span style={s.ico}>{i}</span>{l}</div>)}
+      </div>}
+      {modelOpen && <div style={s.modelPop}>
+        {[['Claude Sonnet 4.5','✓'],['GPT-5',''],['本地模型','']].map(([n,on]) => <div key={n} style={s.mrow(on)} onClick={() => setModelOpen(false)}><span>{n}</span><span>{on}</span></div>)}
+      </div>}
+      <div style={s.panel}>
+        <div style={s.queue}>
+          <span style={s.qchip}><span style={s.qthumb}/> image.png ×</span>
+          <span style={s.qchip}>▤ spec.pdf ×</span>
+        </div>
+        <div style={s.row}>
+          <button style={s.plus} onClick={() => { setModelOpen(false); setMenuOpen(!menuOpen); }}>+</button>
+          <span style={s.field}>Type a message...</span>
+          <div style={s.sendWrap}>
+            <button style={s.model} onClick={() => { setMenuOpen(false); setModelOpen(!modelOpen); }}>Sonnet 4.5 ▾</button>
+            <button style={s.send}>↑</button>
+          </div>
+        </div>
+      </div>
+      <MetricsBar t={t} variant="mono" />
+    </div>
+  );
+}
+
+/* ------------------------- 方向三：玻璃悬浮 ------------------------- */
+function InputGlass({ t, menuOpen, setMenuOpen, modelOpen, setModelOpen }) {
+  const s = {
+    zone: { flex: 'none', padding: '8px 12px 12px', background: 'transparent', position: 'relative' },
+    glass: {
+      background: t.isDark ? 'rgba(44,43,40,.72)' : 'rgba(255,255,255,.72)',
+      backdropFilter: 'blur(22px) saturate(180%)', WebkitBackdropFilter: 'blur(22px) saturate(180%)',
+      border: `1px solid ${t.isDark ? 'rgba(245,244,239,.24)' : 'rgba(255,255,255,.9)'}`,
+      borderRadius: 22, boxShadow: 'inset 0 1px 0 rgba(255,255,255,.5), 0 8px 30px rgba(0,0,0,.14)',
+      position: 'relative',
+    },
+    chips: { display: 'flex', gap: 6, padding: '9px 12px 0' },
+    chip: { display: 'inline-flex', alignItems: 'center', gap: 5, padding: '4px 9px', borderRadius: 999, background: 'rgba(217,119,87,.18)', color: t.clayDeep, font: `11px/1.3 ${MONO}`, border: `1px solid rgba(217,119,87,.35)` },
+    row: { display: 'flex', alignItems: 'center', gap: 8, padding: '9px 10px 10px 12px' },
+    plus: { width: 30, height: 30, flex: 'none', borderRadius: 999, border: `1px solid ${t.isDark ? 'rgba(245,244,239,.3)' : 'rgba(20,20,19,.12)'}`, background: t.isDark ? 'rgba(245,244,239,.10)' : 'rgba(255,255,255,.8)', color: t.ink, fontSize: 18, cursor: 'pointer', lineHeight: 1 },
+    field: { flex: 1, font: `14px/1.4 ${SAN}`, color: t.isDark ? 'rgba(245,244,239,.6)' : 'rgba(20,20,19,.5)', minHeight: 22 },
+    model: { padding: '5px 9px', borderRadius: 999, border: `1px solid ${t.isDark ? 'rgba(245,244,239,.3)' : 'rgba(20,20,19,.12)'}`, background: t.isDark ? 'rgba(245,244,239,.10)' : 'rgba(255,255,255,.8)', color: t.ink, font: `11px/1 ${SAN}`, cursor: 'pointer', whiteSpace: 'nowrap' },
+    send: { width: 30, height: 30, flex: 'none', borderRadius: 999, border: 'none', background: t.clay, color: '#fff', fontSize: 16, cursor: 'pointer' },
+    menu: { position: 'absolute', bottom: 'calc(100% + 10px)', left: 12, width: 208, padding: 6, borderRadius: 16, background: t.isDark ? 'rgba(44,43,40,.94)' : 'rgba(255,255,255,.94)', backdropFilter: 'blur(22px)', border: `1px solid ${t.line}`, boxShadow: '0 10px 30px rgba(0,0,0,.18)', zIndex: 20 },
+    item: { display: 'flex', gap: 9, alignItems: 'center', padding: '9px 10px', borderRadius: 9, font: `13px/1 ${SAN}`, color: t.ink, cursor: 'pointer' },
+    ico: { width: 18, textAlign: 'center', color: t.clayDeep },
+    modelPop: { position: 'absolute', bottom: 'calc(100% + 10px)', right: 12, width: 172, padding: 6, borderRadius: 14, background: t.isDark ? 'rgba(44,43,40,.94)' : 'rgba(255,255,255,.94)', backdropFilter: 'blur(22px)', border: `1px solid ${t.line}`, boxShadow: '0 10px 30px rgba(0,0,0,.18)', zIndex: 21 },
+    mrow: (on) => ({ padding: '8px 10px', borderRadius: 8, font: `12px/1 ${SAN}`, color: on ? t.clayDeep : t.ink, background: on ? 'rgba(217,119,87,.14)' : 'transparent', cursor: 'pointer', display: 'flex', justifyContent: 'space-between' }),
+  };
+  return (
+    <div style={s.zone}>
+      {menuOpen && <div style={s.menu}>{[['⌘','命令'],['▧','图片'],['📎','文件 / 附件']].map(([i,l]) => <div key={l} style={s.item} onClick={() => setMenuOpen(false)}><span style={s.ico}>{i}</span>{l}</div>)}</div>}
+      {modelOpen && <div style={s.modelPop}>{[['Claude Sonnet 4.5','✓'],['GPT-5',''],['本地模型','']].map(([n,on]) => <div key={n} style={s.mrow(on)} onClick={() => setModelOpen(false)}><span>{n}</span><span>{on}</span></div>)}</div>}
+      <div style={s.glass}>
+        <div style={s.chips}><span style={s.chip}>▧ image.png ×</span></div>
+        <div style={s.row}>
+          <button style={s.plus} onClick={() => { setModelOpen(false); setMenuOpen(!menuOpen); }}>+</button>
+          <span style={s.field}>Type a message...</span>
+          <button style={s.model} onClick={() => { setMenuOpen(false); setModelOpen(!modelOpen); }}>Sonnet 4.5 ▾</button>
+          <button style={s.send}>↑</button>
+        </div>
+      </div>
+      <MetricsBar t={t} variant="glass" />
+    </div>
+  );
+}
+
+/* ------------------------- 特写卡（输入区放大） ------------------------- */
+function ZoomCard({ title, subtitle, children, t }) {
+  return (
+    <div style={{
+      background: t.surface, border: `1px solid ${t.lineStrong}`, borderRadius: 16,
+      padding: '14px 16px 16px', minWidth: 0,
+    }}>
+      <div style={{ font: `600 12px/1.3 ${SAN}`, color: t.ink, marginBottom: 2 }}>{title}</div>
+      <div style={{ font: `11px/1.4 ${SAN}`, color: t.muted, marginBottom: 12 }}>{subtitle}</div>
+      <div style={{
+        background: t.paper, border: `1px solid ${t.line}`, borderRadius: 10,
+        padding: 14, minHeight: 108, display: 'flex', alignItems: 'flex-end',
+      }}>{children}</div>
+    </div>
+  );
+}
+
+/* ---------------------------- 主界面 ---------------------------- */
+const DIRECTIONS = [
+  { id: 'native', name: '一 · 原生精修', by: '最佳设计师：Cultured Code（Things 3）× Apple HIG',
+    form: 'form 来自「一张干净挺括的纸」：输入区是纸上的一张卡，工具退到边框里。',
+    note: '最小改动，保持现状气质。输入区保持一张白卡，+ 在左、发送在右，模型作为 chip 贴在发送键旁。加号点开三行菜单。消息间距从 30px 压到 12px。底栏由输入区自身 padding 让出，不再被压。',
+    slots: 'CopilotChat children slot：textArea / sendButton / addMenuButton；模型 chip 走 sendButton 旁的自定义位。' },
+  { id: 'command', name: '二 · 命令优先', by: '现实参照：Raycast 命令面板 × Linear 键盘优先（暖色化）',
+    form: 'form 来自「输入即操作」：附件是待发送队列，不是散落的按钮；命令是第一行动作。',
+    note: '加号展开分组菜单（动作：命令 / 写提示词；添加：图片 / 文件）。选中文件进输入框上方的附件队列，以缩略 chip 呈现；发出后作为消息里的附件 part 显示。模型 chip 放在发送键上方，与发送键成一组。',
+    slots: 'CopilotChat toolsMenu 支持嵌套 items；attachments 配置管队列；onAddFile 收文件；sendButton slot 旁插模型 chip。' },
+  { id: 'glass', name: '三 · 玻璃悬浮', by: '秒数轮盘：App 区 S=52 → 02 液态玻璃 × 用户偏好「毛玻璃 + 深浅切换」',
+    form: 'form 来自「控件浮在内容上」：消息铺满，输入区是悬浮的磨砂胶囊，深浅色是同一材质的两种光。',
+    note: '输入区做成半透明磨砂胶囊，浮在消息流上。背景渐变在浅色是暖奶油、深色是暖炭，玻璃才看得出来。加号与模型都是胶囊形；附件 chip 也走胶囊。深浅切换由 .dark class 统一驱动。',
+    slots: 'CopilotChat chatView 自定义外壳 + input slots；backdrop-filter 玻璃层；.dark class 统一驱动深浅。' },
+];
+
+function DirectionView({ dir, isDark, setIsDark }) {
+  const [menuOpen, setMenuOpen] = useState(false);
+  const [modelOpen, setModelOpen] = useState(false);
+  const t = isDark ? { ...DARK, isDark: true } : { ...LIGHT, isDark: false };
+  const b = BoardStyles(t);
+  const Input = dir.id === 'native' ? InputNative : dir.id === 'command' ? InputCommand : InputGlass;
+  const inputProps = { t, menuOpen, setMenuOpen, modelOpen, setModelOpen };
+  const msgBg = dir.id === 'glass'
+    ? (isDark ? 'linear-gradient(180deg,#1f1e1c 0%,#262624 55%,#3a2a24 100%)' : 'linear-gradient(180deg,#f0eee6 0%,#faf9f5 55%,#f7e7df 100%)')
+    : t.paper;
+  return (
+    <React.Fragment>
+      <div style={b.stage}>
+        <div style={b.phoneCol}>
+          <div style={b.label}>整机 · 聊天页（可点 + 与模型 chip）</div>
+          <Phone t={t}>
+            <div style={{ flex: 1, minHeight: 0, display: 'flex', flexDirection: 'column', background: msgBg }}>
+              <MessageList t={t} tight={true} />
+              <Input {...inputProps} />
+            </div>
+          </Phone>
+        </div>
+        <div style={b.zoomCol}>
+          <div style={b.label}>输入区特写 · 三种关键态（可点）</div>
+          <div style={{ display: 'grid', gridTemplateColumns: 'repeat(auto-fit,minmax(230px,1fr))', gap: 14 }}>
+            <ZoomCard title="默认态" subtitle="间距压缩 + 底栏留白" t={t}>
+              <div style={{ width: '100%', transform: 'scale(1.02)', transformOrigin: 'bottom' }}>
+                <Input {...inputProps} />
+              </div>
+            </ZoomCard>
+            <ZoomCard title="加号菜单展开" subtitle="命令 / 图片 / 文件入口" t={t}>
+              <div style={{ width: '100%', position: 'relative' }}>
+                <Input {...inputProps} />
+              </div>
+            </ZoomCard>
+            <ZoomCard title="附件队列 + 深色" subtitle="文件进输入框，发出后入消息流" t={t}>
+              <div style={{ width: '100%' }}>
+                <Input {...inputProps} />
+              </div>
+            </ZoomCard>
+          </div>
+          <div style={{
+            marginTop: 14, padding: '14px 16px', borderRadius: 12,
+            background: t.surface, border: `1px solid ${t.line}`,
+            font: `12px/1.65 ${SAN}`, color: t.ink2,
+          }}>
+            <span style={{ fontWeight: 700, color: t.ink }}>form 来自内容的哪里：</span>{dir.form}
+          </div>
+        </div>
+      </div>
+      <div style={b.note}>
+        <div style={{ marginBottom: 8 }}><span style={b.noteStrong}>{dir.name}</span> · {dir.by}</div>
+        <div>{dir.note}</div>
+        <div style={{ marginTop: 8, color: t.muted }}>{dir.slots}</div>
+      </div>
+    </React.Fragment>
+  );
+}
+
+/* ---------------------------- 设计台：整机卡 ---------------------------- */
+/* 一个方向 = 一台整机 + 一句定位。每台独立可点（加号 / 模型 chip）。 */
+function StageCard({ dir, isDark, t, stagger }) {
+  const [menuOpen, setMenuOpen] = useState(false);
+  const [modelOpen, setModelOpen] = useState(false);
+  const Input = dir.id === 'native' ? InputNative : dir.id === 'command' ? InputCommand : InputGlass;
+  const inputProps = { t, menuOpen, setMenuOpen, modelOpen, setModelOpen };
+  const msgBg = dir.id === 'glass'
+    ? (isDark ? 'linear-gradient(180deg,#1f1e1c 0%,#262624 55%,#3a2a24 100%)' : 'linear-gradient(180deg,#f0eee6 0%,#faf9f5 55%,#f7e7df 100%)')
+    : t.paper;
+  return (
+    <div style={{ marginTop: stagger, minWidth: 0 }}>
+      <div style={{ marginBottom: 10 }}>
+        <div style={{ font: `600 14px/1.2 ${SAN}`, color: t.ink }}>{dir.name}</div>
+        <div style={{ font: `10px/1.4 ${SAN}`, color: t.muted, marginTop: 3 }}>{dir.by}</div>
+      </div>
+      <Phone t={t}>
+        <div style={{ flex: 1, minHeight: 0, display: 'flex', flexDirection: 'column', background: msgBg }}>
+          <MessageList t={t} tight={true} />
+          <Input {...inputProps} />
+        </div>
+      </Phone>
+      <div style={{ marginTop: 12, padding: '10px 12px', borderRadius: 10, background: t.surface, border: `1px solid ${t.line}`, font: `11px/1.6 ${SAN}`, color: t.ink2 }}>
+        {dir.form}
+      </div>
+    </div>
+  );
+}
+
+function DesignStage({ isDark, t }) {
+  const b = BoardStyles(t);
+  return (
+    <div style={{ display: 'grid', gridTemplateColumns: 'repeat(3,minmax(0,1fr))', gap: 26, alignItems: 'start' }}>
+      {DIRECTIONS.map((d, i) => <StageCard key={d.id} dir={d} isDark={isDark} t={t} stagger={i * 22} />)}
+    </div>
+  );
+}
+
+function App() {
+  const [dirIdx, setDirIdx] = useState(0);
+  const [isDark, setIsDark] = useState(false);
+  const [mode, setMode] = useState('stage');
+  const t = isDark ? { ...DARK, isDark: true } : { ...LIGHT, isDark: false };
+  const b = BoardStyles(t);
+  return (
+    <div style={b.board}>
+      <div style={b.head}>
+        <div style={{ flex: '1 1 420px' }}>
+          <div style={b.kicker}>DSH Pocket · 原生聊天页输入区改造 · 三方向</div>
+          <div style={b.title}>把输入区还给框架</div>
+          <div style={b.subtitle}>基于 CopilotKit v2 原生 slot 重做输入区：加号菜单、附件队列、模型 chip、底栏留白、间距压缩、日夜配色。三版都用现有暖奶油纸感系统，差异在输入区的组织方式，不是换皮。</div>
+          <div style={{ ...b.subtitle, marginTop: 6, color: '#c2603f', fontSize: 12 }}>底部原免责声明已换成性能指标行：速度（tok/s）· 缓存命中率 · 上下文使用百分比。当前显示示例值 48 / 82% / 37%，实现时接 telemetry 实时读数。</div>
+        </div>
+        <div style={{ display: 'flex', flexDirection: 'column', gap: 10 }}>
+          <div style={b.tabs}>
+            <button style={b.tab(mode === 'stage')} onClick={() => setMode('stage')}>▦ 设计台 · 并排对比</button>
+            <button style={b.tab(mode === 'detail')} onClick={() => setMode('detail')}>▤ 单方向详览</button>
+          </div>
+          {mode === 'detail' && <div style={b.tabs}>
+            {DIRECTIONS.map((d, i) => <button key={d.id} style={b.tab(i === dirIdx)} onClick={() => setDirIdx(i)}>{d.name}</button>)}
+          </div>}
+          <button style={b.themeBtn} onClick={() => setIsDark(!isDark)}>{isDark ? '☀ 切浅色' : '☾ 切深色'}</button>
+        </div>
+      </div>
+      {mode === 'stage'
+        ? <DesignStage isDark={isDark} t={t} />
+        : <DirectionView key={DIRECTIONS[dirIdx].id + isDark} dir={DIRECTIONS[dirIdx]} isDark={isDark} setIsDark={setIsDark} />}
+    </div>
+  );
+}
+
+ReactDOM.createRoot(document.getElementById('root')).render(<App />);
+</script>
+</body>
+</html>

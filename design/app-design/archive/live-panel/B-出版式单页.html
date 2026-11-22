@@ -3,29 +3,31 @@
 <head>
 <meta charset="utf-8">
 <meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover">
-<title>C-四段切换</title>
+<title>B 出版式单页</title>
 <link rel="stylesheet" href="panel.css">
 <style>
-.tabs .hd{display:flex;align-items:center;gap:2px;padding:6px 10px 0;border-bottom:1px solid var(--line)}
-.tab{flex:none;display:flex;align-items:center;min-height:44px;padding:0 10px;background:none;color:var(--faintTx);font:12px/1 var(--sans);letter-spacing:.02em;cursor:pointer;border-bottom:2px solid transparent;margin-bottom:-1px;transition:color .16s}
-.tab:hover{color:var(--ink2)}
-.tab .n{font:10px/1 var(--mono);color:var(--faintTx);margin-left:4px;letter-spacing:.04em}
-.tab.on{color:var(--ink);border-bottom-color:var(--clay)}
-.tab.on .n{color:var(--clay)}
-.hd .sp{flex:1}
-.pane{display:none;padding:11px 14px 8px}
-.pane.on{display:block}
-.note{font:10px/1.5 var(--mono);color:var(--faintTx);padding:2px 0 7px;letter-spacing:.02em}
-.chip{display:inline-flex;align-items:center;gap:5px;font:10px/1 var(--mono);color:var(--faintTx);letter-spacing:.04em}
-
+.ed{background:var(--paper);padding-bottom:6px}
+.sec{padding:13px 16px 5px}
+.kicker{display:flex;align-items:center;gap:6px;font:10px/1 var(--mono);letter-spacing:.12em;color:var(--clay)}
+.kicker .t{margin-left:auto;letter-spacing:0;color:var(--faintTx);font-size:10px}
+/* 目标段的三颗动作键要 44 的点击区，但别把 kicker 那行撑成 44 高：负边距把盒子收回 14px，
+   图标仍居中压在 kicker 那一行上，点起来还是整颗 44 圆。 */
+.kicker .h-right{display:flex;align-items:center;gap:0;margin:-15px -10px -15px 0}
+.stitle{font:400 19px/1.25 var(--serif);color:var(--ink);margin:5px 0 9px}
+.rule{height:1px;background:var(--lineStrong)}
+.gap{height:1px;background:var(--line);margin:11px 16px 0}
+.sec .row{padding:6px 0}
+.sec .bar{margin:9px 0 3px}
 .mrow{display:flex;align-items:baseline;gap:8px;padding:7px 0;border-bottom:1px solid var(--line);min-width:0}
 .mrow:last-child{border-bottom:0}
 .mrow .d{width:5px;height:5px;border-radius:50%;background:var(--faint);flex:none;transform:translateY(-1px)}
-.mrow.run .d{background:var(--clay);box-shadow:0 0 0 3px rgba(224,138,103,.14)}
+.mrow.run .d{background:var(--clay);box-shadow:0 0 0 3px rgba(217,119,87,.14)}
 .mrow .nm{flex:1;min-width:0;font-size:12.5px;color:var(--ink2);overflow:hidden;text-overflow:ellipsis;white-space:nowrap}
 .mrow.run .nm{color:var(--ink)}
 .mrow .rt{font:10px/1 var(--mono);color:var(--faintTx);flex:none}
 .mrow.run .rt{color:var(--clay)}
+.goal-obj{font-size:13px;line-height:1.65;color:var(--ink2);margin:1px 0 8px}
+.ed .goal-meta{font-size:10px}
 .trow{display:flex;align-items:flex-start;gap:8px;padding:7px 0;border-bottom:1px solid var(--line)}
 .trow:last-child{border-bottom:0}
 .trow .st{width:11px;height:11px;flex:none;margin-top:2px;border-radius:50%;border:1.5px solid var(--faint)}
@@ -38,10 +40,6 @@
 .trow.now .tx{color:var(--ink)}
 .trow .side{font:10px/1.6 var(--mono);color:var(--faintTx);white-space:nowrap;flex:none;margin-left:6px}
 .trow .side.hot{color:var(--clay)}
-.acts{display:flex;gap:8px;margin-top:9px}
-.chip{background:none;border:1px solid rgba(224,138,103,.4);border-radius:5px;padding:4px 7px;cursor:pointer}
-.chip.danger{color:var(--off);border-color:rgba(224,147,138,.36)}
-.pane .bar{margin:2px 0 6px}
 </style>
 </head>
 <body>
@@ -62,40 +60,54 @@
 
   <div class="scrim" data-close></div>
 
-<section class="panel tabs" id="panel">
+<section class="panel ed" id="panel">
   <div class="grab"><i></i></div>
-  <div class="hd" id="tabs">
-    <button class="tab on" data-p="p1">任务<span class="n">1/5</span></button>
-    <button class="tab" data-p="p2">目标<span class="n">2/10</span></button>
-    <button class="tab" data-p="p3">团队<span class="n">1/3</span></button>
-    <button class="tab" data-p="p4">共享<span class="n">2/4</span></button>
-    <span class="sp"></span>
-    <button class="iconbtn" aria-label="关闭"><svg viewBox="0 0 20 20"><path d="M6 6l8 8M14 6l-8 8"/></svg></button>
-  </div>
 
-  <div class="pane on" id="p1">
+  <div class="sec">
+    <div class="kicker">01 / TASKS<span class="t">todos · 1 完成 / 5</span></div>
+    <div class="stitle">任务</div>
+    <div class="rule"></div>
     <div class="bar"><i class="done"></i><i class="now"></i><i></i><i></i><i></i></div>
     <div class="row done"><span class="st"></span><span class="tx">读完四个投影的 wire 形状</span></div>
     <div class="row now"><span class="st"></span><span class="tx">给 /live 补 tasks、goal、team 三段</span><span class="side hot">进行中</span></div>
     <div class="row"><span class="st"></span><span class="tx">PanelView.kt 画浮窗</span></div>
-    <div class="row"><span class="st"></span><span class="tx">胶囊点击改开浮窗</span></div>
+    <div class="row"><span class="st"></span><span class="tx">胶囊点击改开浮窗，不再转宿主</span></div>
     <div class="row"><span class="st"></span><span class="tx">MuMu 真机走一遍主路径</span></div>
   </div>
 
-  <div class="pane" id="p2">
-    <div class="note">第 2/10 轮 · 已跑 12 分钟</div>
+  <div class="gap"></div>
+
+  <div class="sec">
+    <div class="kicker">02 / GOAL<span class="t">第 2/10 轮</span>
+      <span class="h-right">
+        <button class="iconbtn" aria-label="暂停"><svg viewBox="0 0 20 20"><path d="M7.5 5v10M12.5 5v10"/></svg></button>
+        <button class="iconbtn" aria-label="编辑"><svg viewBox="0 0 20 20"><path d="M4 16h3l8-8-3-3-8 8z"/><path d="M11.5 5.5l3 3"/></svg></button>
+        <button class="iconbtn" aria-label="结束"><svg viewBox="0 0 20 20"><path d="M5 6.5h10M8 6.5V5h4v1.5M6.5 6.5l.6 8.5h5.8l.6-8.5"/></svg></button>
+      </span>
+    </div>
+    <div class="stitle">目标</div>
+    <div class="rule"></div>
     <div class="goal-obj">点开底栏胶囊，能一次读完这条会话的任务清单、进行中的目标、在跑的子代理，和团队共享任务。</div>
-    <div class="goal-meta"><span class="k">进行中</span><span>2 个回合未交</span></div>
-    <div class="acts"><button class="chip">暂停</button><button class="chip">改写目标</button><button class="chip danger">结束</button></div>
+    <div class="goal-meta"><span class="k">进行中</span><span>已跑 12 分钟</span><span>2 个回合未交</span></div>
   </div>
 
-  <div class="pane" id="p3">
+  <div class="gap"></div>
+
+  <div class="sec">
+    <div class="kicker">03 / AGENTS<span class="t">3 位 · 1 在跑</span></div>
+    <div class="stitle">智能体团队</div>
+    <div class="rule"></div>
     <div class="mrow run"><i class="d"></i><span class="nm">审查浮窗数据结构</span><span class="rt">运行中 · 12:04 起</span></div>
     <div class="mrow"><i class="d"></i><span class="nm">补 live 视图用例</span><span class="rt">已完成 · 11:52</span></div>
     <div class="mrow"><i class="d"></i><span class="nm">Kotlin 视图草稿</span><span class="rt">排队 · 11:40</span></div>
   </div>
 
-  <div class="pane" id="p4">
+  <div class="gap"></div>
+
+  <div class="sec">
+    <div class="kicker">04 / SHARED<span class="t">4 条 · 2 未完成</span></div>
+    <div class="stitle">共享任务</div>
+    <div class="rule"></div>
     <div class="trow now"><span class="st"></span><span class="tx">PanelView.kt 浮窗</span><span class="side hot">task-3 · web</span></div>
     <div class="trow blocked"><span class="st"></span><span class="tx">真机验收主路径</span><span class="side">等 1 个前置</span></div>
     <div class="trow ready"><span class="st"></span><span class="tx">文档与发版记录</span><span class="side">就绪 · task-5</span></div>
@@ -128,13 +140,6 @@
   toggle(true);
   capsule.addEventListener('click', () => toggle(!screen.classList.contains('open')));
   document.querySelector('[data-close]').addEventListener('click', () => toggle(false));
-
-  var tabs = document.getElementById('tabs');
-  tabs.addEventListener('click', function (e) {
-    var b = e.target.closest('.tab'); if (!b) return;
-    [].forEach.call(tabs.querySelectorAll('.tab'), function (x) { x.classList.toggle('on', x === b); });
-    [].forEach.call(document.querySelectorAll('.pane'), function (p) { p.classList.toggle('on', p.id === b.dataset.p); });
-  });
 
 </script>
 </body>

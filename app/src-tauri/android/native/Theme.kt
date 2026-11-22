@@ -67,30 +67,30 @@ object Theme {
   )
 
   private val light = Palette(
-    paper = 0xFFF0EEE6.toInt(),
-    surface = 0xFFF0EEE6.toInt(),
-    surface2 = 0xFFFAF9F5.toInt(),
+    paper = 0xFFFFFFFF.toInt(),
+    surface = 0xFFFFFFFF.toInt(),
+    surface2 = 0xFFF4F2F3.toInt(),
     panel = 0xFFFFFFFF.toInt(),
-    ink = 0xFF141413.toInt(),
-    ink2 = 0xFF3D3B36.toInt(),
-    muted = 0xFF6F6B62.toInt(),
-    faint = 0xFF96908A.toInt(),
-    line = 0xFFE2DDD0.toInt(),
-    lineStrong = 0xFFD3CCBA.toInt(),
+    ink = 0xFF161616.toInt(),
+    ink2 = 0xFF70696B.toInt(),
+    muted = 0xFF686264.toInt(),
+    faint = 0xFF6E686A.toInt(),
+    line = 0xFFE9E9E9.toInt(),
+    lineStrong = 0xFFDEDEDE.toInt(),
     clay = 0xFFD97757.toInt(),
     clayDeep = 0xFFC2603F.toInt(),
     // 0.3.85 的 --bar-wash 是半透明叠色，不是实色：压在纸色上要能透出纸色，
     // 写死成 #F7E7DF 在深色和分栏底色上就是一块脏斑。
-    clayWash = 0x3DD97757,
+    clayWash = 0x24D97757,
     current = 0x0D141413,
-    lan = 0xFF3F7A5A.toInt(),
-    pulse = 0xFF2FA85B.toInt(),
-    off = 0xFFA8493A.toInt(),
-    blue = 0xFF3B6EA5.toInt(),
+    lan = 0xFF17702F.toInt(),
+    pulse = 0xFF1A7F37.toInt(),
+    off = 0xFFB31D28.toInt(),
+    blue = 0xFF184F95.toInt(),
     clayText = 0xFFA8502B.toInt(),
-    done = 0xFF29C258.toInt(),
-    diffAdd = 0xFF00C853.toInt(),
-    diffDel = 0xFFFF1744.toInt(),
+    done = 0xFF1A7F37.toInt(),
+    diffAdd = 0xFF1A7F37.toInt(),
+    diffDel = 0xFFB31D28.toInt(),
     diffAddBg = 0xFFE6FFED.toInt(),
     diffDelBg = 0xFFFFEEF0.toInt(),
     diffAddStrong = 0xFF1A7F37.toInt(),
@@ -99,29 +99,29 @@ object Theme {
   )
 
   private val dark = Palette(
-    paper = 0xFF262624.toInt(),
-    surface = 0xFF262624.toInt(),
-    surface2 = 0xFF2C2B28.toInt(),
-    panel = 0xFF3A3936.toInt(),
-    ink = 0xFFF5F4EF.toInt(),
-    ink2 = 0xFFDED9CD.toInt(),
-    muted = 0xFFA9A69B.toInt(),
-    faint = 0xFF857F75.toInt(),
-    line = 0xFF3A3A36.toInt(),
-    lineStrong = 0xFF4A4943.toInt(),
-    clay = 0xFFE08A67.toInt(),
-    clayDeep = 0xFFEF9A76.toInt(),
-    clayWash = 0x3DE08A67,
-    current = 0x14F5F4EF,
-    lan = 0xFF7FB894.toInt(),
+    paper = 0xFF191919.toInt(),
+    surface = 0xFF191919.toInt(),
+    surface2 = 0xFF212121.toInt(),
+    panel = 0xFF1F1F1F.toInt(),
+    ink = 0xFFFDFDFD.toInt(),
+    ink2 = 0xFFBEB6B8.toInt(),
+    muted = 0xFF9A9395.toInt(),
+    faint = 0xFF9A9395.toInt(),
+    line = 0x14FFFFFF,
+    lineStrong = 0x2EFFFFFF,
+    clay = 0xFFD97757.toInt(),
+    clayDeep = 0xFFEDA07F.toInt(),
+    clayWash = 0x29D97757,
+    current = 0x0FFFFFFF,
+    lan = 0xFF7EE787.toInt(),
     // 暗色主题用参考稿实测的亮绿（1380 px 截图上取到的 #3AC56A 一带）。
-    pulse = 0xFF3AC56A.toInt(),
-    off = 0xFFE0938A.toInt(),
-    blue = 0xFF7FA9D8.toInt(),
+    pulse = 0xFF7EE787.toInt(),
+    off = 0xFFFF9492.toInt(),
+    blue = 0xFF8AB4F8.toInt(),
     clayText = 0xFFE08A67.toInt(),
-    done = 0xFF29C258.toInt(),
-    diffAdd = 0xFF00E676.toInt(),
-    diffDel = 0xFFFF5252.toInt(),
+    done = 0xFF7EE787.toInt(),
+    diffAdd = 0xFF7EE787.toInt(),
+    diffDel = 0xFFFF9492.toInt(),
     diffAddBg = 0xFF183D24.toInt(),
     diffDelBg = 0xFF4A1D24.toInt(),
     diffAddStrong = 0xFF7EE787.toInt(),
@@ -171,22 +171,22 @@ object Theme {
       Face.SERIF_BOLD -> serifBold
       Face.MONO -> mono
     }
-    tv.setLineSpacing(0f, 1.15f)
+    tv.setLineSpacing(0f, 1.4f)
     tv.includeFontPadding = false
     return tv
   }
 
-  // ---- 排版尺度：对齐 design/native-chat/tokens.css + app.css，一个含义一个家 ----
-  /** 正文行高倍数（app.css .bot-text line-height:1.62）。UI 小字用默认 1.15，正文用这个。 */
-  const val BODY_LINE_SPACING = 1.55f
-  /** 思考正文行高（app.css .stream.thinking line-height:1.65）。 */
-  const val THINK_LINE_SPACING = 1.6f
-  /** 正文字号 --fs-lg。 */
-  const val BODY_TEXT_SP = 15f
-  /** 思考正文字号（衬线，app.css .stream.thinking 14px）。 */
+  // ---- 排版尺度：对齐 design/app-design/DESIGN_SPEC.md §3 与三份 tokens.css，一个含义一个家 ----
+  /** 正文行高倍数（DESIGN_SPEC §3 正文 1.6，app.css .bot-text var(--lh-body)）。 */
+  const val BODY_LINE_SPACING = 1.6f
+  /** 思考正文行高（DESIGN_SPEC §3 思考 1.7，衬线）。 */
+  const val THINK_LINE_SPACING = 1.7f
+  /** 正文字号（DESIGN_SPEC §3 级别 3 = 16sp）。 */
+  const val BODY_TEXT_SP = 16f
+  /** 思考正文字号（衬线，DESIGN_SPEC §3 级别 2 = 14sp）。 */
   const val THINK_TEXT_SP = 14f
 
-  /** 正文 TextView：15sp + 1.55 行高，与网页版 .bot-text 一致。 */
+  /** 正文 TextView：16sp + 1.6 行高，与网页版 .bot-text 一致。 */
   fun bodyText(context: Context, color: Int, face: Face = Face.SANS): TextView =
     text(context, BODY_TEXT_SP, color, face).apply { setLineSpacing(0f, BODY_LINE_SPACING) }
 
