@@ -1,0 +1,225 @@
+<!doctype html>
+<html lang="zh-CN">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>方向一 · 浮窗抽屉</title>
+<style>
+  :root{
+    --paper:#F0EEE6; --surface:#FAF9F5; --ink:#141413; --ink2:#3D3B36;
+    --muted:#6F6B62; --faint:#96908A; --line:#E2DDD0; --lineStrong:#D3CCBA;
+    --clay:#D97757; --clayDeep:#C2603F; --clayWash:rgba(217,119,87,.24); --clayText:#A8502B;
+    --lan:#3F7A5A; --done:#29C258; --off:#A8493A; --wan:#A06F2C;
+    --serif:Georgia,"Songti SC","Noto Serif CJK SC",serif;
+    --sans:-apple-system,BlinkMacSystemFont,"Segoe UI","PingFang SC","Microsoft YaHei",sans-serif;
+    --mono:ui-monospace,SFMono-Regular,Menlo,Consolas,monospace;
+  }
+  *{box-sizing:border-box}
+  html,body{margin:0;height:100%}
+  body{font-family:var(--sans);background:#dedbd2;color:var(--ink2);font-size:14px}
+  .app{display:flex;height:100vh;min-height:640px;background:var(--paper);overflow:hidden}
+
+  /* ===== DSH 侧栏（仿真，仅作背景基准） ===== */
+  .sidebar{width:264px;flex:0 0 264px;border-right:1px solid var(--lineStrong);display:flex;flex-direction:column;position:relative;background:var(--paper)}
+  .brand{display:flex;align-items:center;gap:10px;padding:18px 18px 12px}
+  .brand .mark{width:22px;height:22px;border-radius:6px;background:var(--clay);position:relative}
+  .brand .mark::after{content:"";position:absolute;inset:6px;border-radius:2px;background:var(--paper)}
+  .brand b{font-family:var(--serif);font-size:17px;font-weight:700;color:var(--ink);letter-spacing:.2px}
+  .search{margin:2px 14px 14px;height:34px;border:1px solid var(--lineStrong);border-radius:8px;display:flex;align-items:center;gap:8px;padding:0 11px;color:var(--faint);background:var(--surface)}
+  .search svg{width:14px;height:14px;flex:0 0 14px}
+  .grp{padding:14px 18px 6px;font-size:11.5px;letter-spacing:.08em;color:var(--faint);text-transform:uppercase}
+  .srow{display:flex;align-items:center;gap:10px;height:40px;padding:0 18px;cursor:default;position:relative}
+  .srow:hover{background:rgba(0,0,0,.028)}
+  .srow.cur{background:var(--clayWash)}
+  .sdot{width:8px;height:8px;border-radius:50%;border:1.5px solid var(--faint);flex:0 0 8px}
+  .sdot.run{background:var(--clay);border-color:var(--clay)}
+  .sdot.wait{background:var(--off);border-color:var(--off)}
+  .srow .t{font-size:13.5px;color:var(--ink2);white-space:nowrap;overflow:hidden;text-overflow:ellipsis;flex:1}
+  .srow.cur .t{color:var(--clayText);font-weight:600}
+  .srow .tag{font-family:var(--mono);font-size:10px;color:var(--clayDeep)}
+  .foot{margin-top:auto;border-top:1px solid var(--line);padding:12px 18px;display:flex;align-items:center;justify-content:space-between;color:var(--faint);font-size:11.5px}
+
+  /* 侧栏边缘的「进行中」入口 */
+  .active-entry{position:absolute;top:96px;right:-1px;transform:translateX(100%);z-index:5;
+    background:var(--ink);color:var(--paper);border:0;border-radius:0 8px 8px 0;padding:9px 12px;
+    font-family:var(--sans);font-size:12px;font-weight:600;cursor:pointer;letter-spacing:.02em;
+    box-shadow:2px 2px 8px rgba(0,0,0,.16);display:flex;align-items:center;gap:7px}
+  .active-entry .n{font-family:var(--mono);background:var(--clay);color:#fff;border-radius:20px;padding:1px 6px;font-size:11px}
+
+  /* ===== 主会话区（假装，仅作背景） ===== */
+  .stage{flex:1;min-width:0;padding:34px 40px;background:var(--surface)}
+  .stage .crumb{font-size:11.5px;letter-spacing:.06em;color:var(--faint);text-transform:uppercase}
+  .stage h1{font-family:var(--serif);font-size:26px;font-weight:700;color:var(--ink);margin:12px 0 22px}
+  .bubble{max-width:560px;line-height:1.7;color:var(--ink2);font-size:14px}
+  .bubble p{margin:0 0 14px}
+
+  /* ===== 浮窗：进行中抽屉 ===== */
+  .float{position:absolute;top:70px;left:250px;width:372px;z-index:10;
+    background:var(--surface);border:1px solid var(--lineStrong);border-radius:12px;
+    box-shadow:0 14px 40px rgba(20,20,19,.18),0 2px 6px rgba(20,20,19,.08);
+    overflow:hidden}
+  .fhead{display:flex;align-items:center;justify-content:space-between;padding:13px 16px;border-bottom:1px solid var(--line)}
+  .fhead .l{display:flex;align-items:center;gap:9px}
+  .fhead .pulse{width:7px;height:7px;border-radius:50%;background:var(--clay);box-shadow:0 0 0 4px var(--clayWash)}
+  .fhead h2{font-family:var(--serif);font-size:15px;font-weight:700;margin:0;color:var(--ink)}
+  .fhead .cnt{font-family:var(--mono);font-size:11px;color:var(--muted)}
+  .fhead .hint{font-size:11px;color:var(--faint)}
+  .flist{max-height:432px;overflow-y:auto}
+  .item{border-bottom:1px solid var(--line);padding:12px 16px 13px;cursor:pointer;transition:background .12s}
+  .item:last-child{border-bottom:0}
+  .item:hover{background:rgba(217,119,87,.06)}
+  .irow{display:flex;align-items:center;gap:8px}
+  .plat{width:12px;height:12px;border-radius:3px;flex:0 0 12px;display:grid;place-items:center;font-family:var(--mono);font-size:8px;color:#fff;font-weight:700}
+  .p-mac{background:var(--ink2)} .p-win{background:var(--lan)}
+  .state{width:9px;height:9px;border-radius:50%;flex:0 0 9px}
+  .state.run{background:var(--clay)} .state.wait{background:var(--off);border-radius:2px;transform:rotate(45deg);width:8px;height:8px}
+  .ititle{font-size:13.5px;color:var(--ink2);white-space:nowrap;overflow:hidden;text-overflow:ellipsis;flex:1;min-width:0}
+  .badge{display:flex;align-items:center;gap:3px;white-space:nowrap;font-family:var(--mono);font-size:10.5px}
+  .badge .ic{width:11px;height:11px;flex:0 0 11px}
+  .badge.ag .ic{color:var(--clayText)} .badge.ag b{color:var(--ink2)}
+  .badge.tk .ic{color:var(--lan)} .badge.tk b{color:var(--lan)}
+  .badge.mute .ic,.badge.mute b{color:var(--muted)}
+  .clock{font-family:var(--mono);font-size:10.5px;color:var(--muted);min-width:38px;text-align:right}
+
+  /* 分格进度条 */
+  .bar{display:flex;gap:2px;height:5px;margin:9px 0 0 34px}
+  .seg{flex:1;border-radius:3px;min-width:3px}
+  .seg.done{background:var(--done)} .seg.now{background:var(--clay)} .seg.todo{background:var(--lineStrong)}
+  .bar.cont{position:relative;background:var(--lineStrong);border-radius:3px;gap:0;margin-left:34px}
+  .bar.cont .fill{position:absolute;left:0;top:0;height:100%;border-radius:3px;background:var(--done)}
+  .bar.cont .fill.now{background:var(--clay);border-radius:0 3px 3px 0}
+
+  /* 子代理树 */
+  .tree{margin:8px 0 0 34px}
+  .tnode{display:flex;align-items:center;height:20px;position:relative;font-size:11.5px;color:var(--ink2)}
+  .elbow{width:44px;flex:0 0 44px;height:20px;position:relative}
+  .elbow::before{content:"";position:absolute;left:0;top:0;width:1px;height:100%;background:var(--lineStrong)}
+  .elbow::after{content:"";position:absolute;left:0;top:10px;width:10px;height:1px;background:var(--lineStrong)}
+  .tnode.last .elbow::before{height:10px}
+  .pulse{width:5px;height:5px;border-radius:50%;background:var(--lan);flex:0 0 5px;margin-right:7px}
+  .tlabel{white-space:nowrap;overflow:hidden;text-overflow:ellipsis;flex:1}
+  .tnode.more .tlabel{color:var(--muted)}
+  .tnode.wait .pulse{background:var(--off);border-radius:1px;transform:rotate(45deg)}
+  .tnode.wait .tlabel{color:var(--off);font-weight:600}
+  .tclock{font-family:var(--mono);font-size:10.5px;color:var(--muted);margin-left:8px}
+
+  .toast{position:absolute;bottom:22px;left:50%;transform:translateX(-50%);background:var(--ink);color:var(--paper);
+    padding:9px 16px;border-radius:20px;font-size:12px;opacity:0;transition:opacity .2s;pointer-events:none;z-index:20;white-space:nowrap}
+  .toast.show{opacity:1}
+  .caption{position:absolute;left:250px;top:20px;font-family:var(--mono);font-size:11px;color:var(--faint);letter-spacing:.04em}
+</style>
+</head>
+<body>
+<div class="app">
+  <aside class="sidebar">
+    <div class="brand"><span class="mark"></span><b>DSH</b></div>
+    <div class="search">
+      <svg viewBox="0 0 16 16" fill="none" stroke="currentColor" stroke-width="1.6"><circle cx="7" cy="7" r="4.5"/><path d="M10.5 10.5L14 14"/></svg>
+      <span>搜索会话</span>
+    </div>
+    <div class="grp">工作区 · 本机</div>
+    <div class="srow"><span class="sdot"></span><span class="t">整理季度报表</span><span class="tag">Q7</span></div>
+    <div class="srow cur"><span class="sdot run"></span><span class="t">重构登录模块</span><span class="tag">P</span></div>
+    <div class="srow"><span class="sdot"></span><span class="t">查询接口文档</span><span class="tag">P</span></div>
+    <div class="grp">工作区 · 服务器</div>
+    <div class="srow"><span class="sdot run"></span><span class="t">批量导出数据</span><span class="tag">Q7</span></div>
+    <div class="srow"><span class="sdot"></span><span class="t">修复样式溢出</span><span class="tag">D</span></div>
+    <div class="foot"><span>设置</span><span>v0.3.88</span></div>
+    <button class="active-entry" id="entry">进行中 <span class="n">3</span></button>
+  </aside>
+
+  <main class="stage">
+    <div class="crumb">工作区 · 本机 / 会话</div>
+    <h1>重构登录模块</h1>
+    <div class="bubble">
+      <p>这是 DSH 主会话区的示意背景，用来衬托左侧浮窗的位置关系。浮窗贴侧栏右缘弹出，不推正文、不盖遮罩，与安卓原生抽屉「覆盖但不遮罩」的口径一致。</p>
+      <p>点击左侧「进行中」入口可开关浮窗；点击浮窗内的子代理节点会打开子会话，点击行空白处打开父会话。</p>
+    </div>
+    <div class="caption">方向 1 / 浮窗抽屉 · 主推</div>
+  </main>
+
+  <section class="float" id="float">
+    <div class="fhead">
+      <div class="l"><span class="pulse"></span><h2>进行中</h2><span class="cnt">3 件</span></div>
+      <span class="hint">点节点下钻</span>
+    </div>
+    <div class="flist">
+
+      <!-- 会话 1：5 件任务 / 5 个子代理，2 在跑 -->
+      <div class="item" data-parent="重构登录模块">
+        <div class="irow">
+          <span class="plat p-mac">M</span>
+          <span class="state run"></span>
+          <span class="ititle">重构登录模块</span>
+          <span class="badge ag" title="子代理 3/5">
+            <svg class="ic" viewBox="0 0 12 12" fill="currentColor"><circle cx="6" cy="3.2" r="2"/><circle cx="2.5" cy="9" r="2"/><circle cx="9.5" cy="9" r="2"/></svg><b>3/5</b>
+          </span>
+          <span class="badge tk" title="任务 3/5">
+            <svg class="ic" viewBox="0 0 12 12" fill="none" stroke="currentColor" stroke-width="1.4"><path d="M2 3h8M2 6h8M2 9h5"/></svg><b>3/5</b>
+          </span>
+          <span class="clock">2:14</span>
+        </div>
+        <div class="bar">
+          <span class="seg done"></span><span class="seg done"></span><span class="seg done"></span><span class="seg now"></span><span class="seg todo"></span>
+        </div>
+        <div class="tree">
+          <div class="tnode" data-child="探查认证代码路径"><span class="elbow"></span><span class="pulse"></span><span class="tlabel">探查认证代码路径</span><span class="tclock">3:02</span></div>
+          <div class="tnode" data-child="编写登录单元测试"><span class="elbow"></span><span class="pulse"></span><span class="tlabel">编写登录单元测试</span><span class="tclock">1:48</span></div>
+          <div class="tnode last" data-child="校验令牌刷新流程"><span class="elbow"></span><span class="pulse"></span><span class="tlabel">校验令牌刷新流程</span><span class="tclock">0:41</span></div>
+        </div>
+      </div>
+
+      <!-- 会话 2：16 件任务 → 连续条；无子代理树 -->
+      <div class="item" data-parent="批量导出数据">
+        <div class="irow">
+          <span class="plat p-win">W</span>
+          <span class="state run"></span>
+          <span class="ititle">批量导出数据</span>
+          <span class="badge tk" title="任务 9/16">
+            <svg class="ic" viewBox="0 0 12 12" fill="none" stroke="currentColor" stroke-width="1.4"><path d="M2 3h8M2 6h8M2 9h5"/></svg><b>9/16</b>
+          </span>
+          <span class="clock">8:41</span>
+        </div>
+        <div class="bar cont"><span class="fill" style="width:56.25%"></span><span class="fill now" style="left:56.25%;width:6.25%"></span></div>
+      </div>
+
+      <!-- 会话 3：等你回答，红三角排第一 -->
+      <div class="item" data-parent="结算对账复核">
+        <div class="irow">
+          <span class="plat p-mac">M</span>
+          <span class="state wait"></span>
+          <span class="ititle">结算对账复核</span>
+          <span class="badge mute" title="任务 4/7">
+            <svg class="ic" viewBox="0 0 12 12" fill="none" stroke="currentColor" stroke-width="1.4"><path d="M2 3h8M2 6h8M2 9h5"/></svg><b>4/7</b>
+          </span>
+          <span class="clock">0:52</span>
+        </div>
+        <div class="bar">
+          <span class="seg done"></span><span class="seg done"></span><span class="seg done"></span><span class="seg done"></span><span class="seg todo"></span><span class="seg todo"></span><span class="seg todo"></span>
+        </div>
+        <div class="tree">
+          <div class="tnode wait last" data-child="__ask__"><span class="elbow"></span><span class="pulse"></span><span class="tlabel">等你回答：采用哪套税率口径？</span></div>
+        </div>
+      </div>
+
+    </div>
+  </section>
+
+  <div class="toast" id="toast"></div>
+</div>
+<script>
+  const toast=document.getElementById('toast'), float=document.getElementById('float'), entry=document.getElementById('entry');
+  let shown=true;
+  function say(t){toast.textContent=t;toast.classList.add('show');clearTimeout(say.t);say.t=setTimeout(()=>toast.classList.remove('show'),1600)}
+  entry.onclick=e=>{e.stopPropagation();shown=!shown;float.style.display=shown?'block':'none'};
+  document.querySelectorAll('.tnode').forEach(n=>n.addEventListener('click',e=>{
+    e.stopPropagation();
+    const c=n.dataset.child;
+    if(c==='__ask__') say('打开「等你回答」卡片 → 采用哪套税率口径？');
+    else say('打开子会话：'+c);
+  }));
+  document.querySelectorAll('.item').forEach(it=>it.addEventListener('click',()=>say('打开父会话：'+it.dataset.parent)));
+  document.querySelector('.stage').onclick=()=>{if(shown){shown=false;float.style.display='none'}};
+</script>
+</body>
+</html>
