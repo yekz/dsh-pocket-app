@@ -19,7 +19,7 @@ const bodyFrom = (startMarker, closeRe) => {
 test('flushLiveTurn 不再自己 scrollDown，滚动交给调用方', () => {
   const body = bodyFrom('private fun flushLiveTurn()', /\n  \}/);
   assert.ok(body, '找到 flushLiveTurn');
-  assert.doesNotMatch(body, /scrollDown\(\)/, '手动展开会经 materialize→flushNow→flushLiveTurn 跳底，故这里不得滚动');
+  assert.doesNotMatch(body, /scrollDown\(\)/, '落盘不跳底，滚动由调用方按场景决定');
 });
 
 test('流帧 flushTick 落盘后保留自动滚到底', () => {

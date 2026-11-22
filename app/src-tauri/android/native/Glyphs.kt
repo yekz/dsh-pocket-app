@@ -824,9 +824,17 @@ object Glyphs {
   class Pencil(context: Context, color: Int, sizeDp: Float = 15f, weightDp: Float = 1.7f) :
     Path24(context, color, sizeDp, weightDp, "M4 20h4L20 8l-4-4L4 16v4z")
 
-  /** 尖括号：代码活动行。设计稿 i-code。 */
+  /** 井号：代码活动行（截图样式）。 */
   class Code(context: Context, color: Int, sizeDp: Float = 15f, weightDp: Float = 1.7f) :
-    Path24(context, color, sizeDp, weightDp, "M9 7l-5 5 5 5M15 7l5 5-5 5")
+    Path24(context, color, sizeDp, weightDp, "M9 4L7 20M17 4l-2 16M4 9h16M3 15h16")
+
+  /** 方框带斜铅笔：编辑活动行（截图样式）。不是分享箭头。 */
+  class EditBox(context: Context, color: Int, sizeDp: Float = 15f, weightDp: Float = 1.7f) :
+    Path24(context, color, sizeDp, weightDp, "M12 3H5a2 2 0 0 0-2 2v14a2 2 0 0 0 2 2h14a2 2 0 0 0 2-2v-7M16.5 4.5l3 3L11 16l-4 1 1-4 8.5-8.5z")
+
+  /** 终端提示符 >_ ：运行命令活动行（截图样式）。 */
+  class Terminal(context: Context, color: Int, sizeDp: Float = 15f, weightDp: Float = 1.7f) :
+    Path24(context, color, sizeDp, weightDp, "M4 7l5 5-5 5M12 17h8")
 
   /** 向下箭头：统计页眉的展开提示。设计稿 i-chev-down。 */
   class ChevronDown(context: Context, color: Int, sizeDp: Float = 12f, weightDp: Float = 2f) :

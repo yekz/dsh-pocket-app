@@ -64,7 +64,7 @@
 | `tool` 工具（兜底） | 所有未归类 kind、`tool/tool_call/toolCall`、未知工具名 | 标签「工具」，ink2，Tool 图标 | `NativeChatView.kt:1296`、`1304`、`2432`、`2436`、`2446` |
 | `context` 上下文注入 | `runtime-context` 用户消息、历史 context 块 | 标签由 `labelOverride` 强制为「上下文注入」，图标仍是 Tool；预览＝首个 section 的 `name`，空则「系统上下文」；detail 为 11f ink2 等宽文本 | `NativeChatView.kt:1143`、`1138-1161`、`896`、`988` |
 | 工具行标题覆盖 | `ensureTool`/`handleToolResult`/历史工具行 | 标题不是「工具」，而是 `toolTitle(name)` 的中文名，例如「运行命令」「读取图片」 | `NativeChatView.kt:1434`、`1243`、`924`、`938`、`1023`、`2228-2316` |
-| 历史子调用标题 | `inflateHistoryRows` 的 `sub` 块 | 标题前缀「↳ 」，如「↳ 查看目标」 | `NativeChatView.kt:885` |
+| 历史子调用标题 | `inflateHistoryRows` 的 `sub` 块 | 标题前缀「↳ 」，如「↳ 查看目标」；`showIcon=false` 不画扳手图标 | `NativeChatView.kt:885` |
 | 实时子调用标题 | `handleSubCall` | 标题＝`toolTitle(name)`，无 ↳ 前缀，靠 21dp 缩进表达层级 | `NativeChatView.kt:2337`、`2340`、`2341` |
 | `text` 正文 kind | 代码里有 `text` 图标分支，但 `addRow` 从不以 `text` 调用；历史 materialize 明确跳过 | 只保留一个空 View 占位分支，实际不可达 | `NativeChatView.kt:1303`、`982-985` |
 
@@ -85,10 +85,11 @@
 | 参数增量刷新 | 后续 delta 触发 `refreshTool`，80ms 合并落盘 | ioIn＝`renderToolInput(name,args)`；预览＝`toolPreview(name,args)`（此处**无** `toolTitle` 兜底，可能为空串） | `NativeChatView.kt:1497-1502`、`2883-2892` |
 | `block-end` 停计时 | 本批 chunk 结束 | 所有 toolRows 执行 `finishRow`：dur 写耗时、detail 收起、呼吸点灭；**不清参数、不填输出** | `NativeChatView.kt:1504-1512`、`1388-1397` |
 | 完成（有输出） | `tool/result`，error/diff 均空，content 有文本 | ioOut＝`renderToolOutput`；预览＝`toolPreview`；dur＝耗时 | `NativeChatView.kt:1256-1264`、`1490-1492` |
-| 完成（diff 编辑） | `tool/result` 的 `meta.diff` 非空 | ioOut＝`renderDiff(diff)`；dur＝`+N -N`（增删着色）；`finishRow` 不覆盖 dur | `NativeChatView.kt:1230`、`1261-1264`、`2204-2222`、`1494-1495` |
+| 完成（diff 编辑） | `tool/result` 的 `meta.diff` 非空 | 专用卡＝`renderDiff(diff)`；ioIn/ioOut 两块撤掉不画；dur＝`+N -N`（增删着色）；`finishRow` 不覆盖 dur | `NativeChatView.kt:1230`、`1261-1264`、`2204-2222`、`1494-1495` |
 | 错误 | `tool/result` 的 `error` 非空 | ioOut 文本＝`错误：<error>`，走 `renderToolOutput` 普通高亮，**无专用错误色/图标** | `NativeChatView.kt:1257`、`1036`、`1490-1492` |
 | 无输出 | error、diff、content 全空 | ioOut＝`{ }` | `NativeChatView.kt:1260`、`948`、`1039` |
-| 无 delta 的结果行 | `toolRows` 为空（如历史回放） | 新建一行，标签 `toolTitle(name)`、预览工具名或「调用」、补 ioIn/ioOut、`toolCount+1` | `NativeChatView.kt:1242-1249` |
+| 无 delta 的结果行 | `toolRows` 为空（如历史回放） | 新建一行，标签 `toolTitle(name)`、预览工具名或「调用」、补一张 IO 卡（输入/输出同卡、中间分割线、各自限高内滚）、`toolCount+1` |
+| 完成（读取） | read 类工具且结果含 `<path>` / `<content>` 信封 | 专用代码卡＝`ReadRender.render`；IO 卡整张撤掉；首行「语言 路径」、正文带行号、中段折叠 | `NativeChatView.kt:1242-1249` |
 | 多工具并行 | 同一轮多个 `chunk.id` | 用 `toolRows: LinkedHashMap<callId, Row>` 分行；结果按未完成的第一个 key 回填，全完成则回填最后一个 key | `NativeChatView.kt:1204-1217`、`1234-1240`、`248-252` |
 | 停止生成 | 点发送键（busy 且输入为空）→ `abort()` | 调 `cancelRun`；本地 `finishBlocks` + `setFold(folded)` + `setBusy(false)`；**行上无「已停止」文案**，只保留已算出的 dur | `NativeChatView.kt:495-498`、`2126-2136` |
 | `run_code` 代码卡 | 工具名含 `run_code` 且能抽出 `code` | ioIn 顶部「typescript」muted 标签，下方 `CodeHighlight` 渲染 | `NativeChatView.kt:1466-1479` |

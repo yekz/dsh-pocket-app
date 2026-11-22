@@ -1,13 +1,18 @@
 package com.yekz.dshpocket.native
 
 import android.content.Context
+import android.graphics.Canvas
 import android.graphics.Color
+import android.graphics.Paint
+import android.graphics.Rect
+import android.graphics.RectF
 import android.graphics.Typeface
 import android.text.SpannableStringBuilder
 import android.text.Spanned
 import android.text.TextPaint
 import android.text.style.BackgroundColorSpan
 import android.text.style.ClickableSpan
+import android.text.style.ReplacementSpan
 import android.text.style.ForegroundColorSpan
 import android.text.style.LeadingMarginSpan
 import android.text.style.LineHeightSpan
@@ -46,7 +51,60 @@ object Markdown {
     }
   }
 
-  private class ListIndent(px: Int) : LeadingMarginSpan.Standard(px, px)
+  /**
+   * 固定像素行高：强制每行基线间距等于 [heightPx]，与字体自然行高无关。
+   * CJK 字体的 ascent/descent 比 Latin 大，用倍数行距会导致中英文行高不一致；
+   * 这里直接覆盖 FontMetrics，让中英文行都占同样的高度。
+   */
+  private class FixedLineHeight(private val heightPx: Int) : LineHeightSpan.WithDensity {
+    private fun apply(fm: android.graphics.Paint.FontMetricsInt) {
+      val ascent = fm.ascent
+      val descent = fm.descent
+      val glyph = descent - ascent
+      val extra = heightPx - glyph
+      val top = if (extra > 0) extra / 2 else 0
+      fm.ascent = ascent - top
+      fm.descent = fm.ascent + heightPx
+      fm.top = fm.ascent
+      fm.bottom = fm.descent
+    }
+    override fun chooseHeight(t: CharSequence, s: Int, e: Int, sv: Int, lh: Int, fm: android.graphics.Paint.FontMetricsInt) = apply(fm)
+    override fun chooseHeight(t: CharSequence, s: Int, e: Int, sv: Int, lh: Int, fm: android.graphics.Paint.FontMetricsInt, p: TextPaint) = apply(fm)
+  }
+
+  /** 悬挂缩进：首行贴列表左边界，续行对齐到标记后的内容起点。 */
+  private class ListIndent(first: Int, rest: Int) : LeadingMarginSpan.Standard(first, rest)
+
+  /**
+   * 行内代码样式：圆角底色 + 1px 边框 + 1px padding，自己绘制背景与文字。
+   * 颜色来自 palette.inlineCode{Bg,Border,Fg}，深浅两套。
+   */
+  private class InlineCodeSpan(
+    private val bg: Int, private val border: Int, private val fg: Int, private val padPx: Int,
+  ) : ReplacementSpan() {
+    override fun getSize(paint: Paint, text: CharSequence, start: Int, end: Int, fm: Paint.FontMetricsInt?): Int {
+      val w = paint.measureText(text, start, end)
+      return (w + padPx * 2).toInt()
+    }
+    override fun draw(
+      canvas: Canvas, text: CharSequence, start: Int, end: Int,
+      x: Float, top: Int, y: Int, bottom: Int, paint: Paint,
+    ) {
+      val w = paint.measureText(text, start, end)
+      val rect = RectF(x, top.toFloat(), x + w + padPx * 2, bottom.toFloat())
+      val r = (bottom - top).toFloat() / 2f
+      paint.style = Paint.Style.FILL
+      paint.color = bg
+      canvas.drawRoundRect(rect, r, r, paint)
+      paint.style = Paint.Style.STROKE
+      paint.strokeWidth = 1f
+      paint.color = border
+      canvas.drawRoundRect(rect, r, r, paint)
+      paint.style = Paint.Style.FILL
+      paint.color = fg
+      canvas.drawText(text, start, end, x + padPx, y.toFloat(), paint)
+    }
+  }
 
   /**
    * 渲染到容器：[text] 里的表格会成为真正的 TableLayout View，其它块是 TextView。
@@ -56,11 +114,11 @@ object Markdown {
     context: Context, palette: Theme.Palette, container: LinearLayout, text: String, thinking: Boolean = false,
   ) {
     val lines = text.replace("\r\n", "\n").split('\n')
-    val gapPx = dp(context, 8f)
-    val indentPx = dp(context, 18f)
+    val gapPx = dp(context, 4f)
+    val indentPx = dp(context, 12f)
     val sp = if (thinking) Theme.THINK_TEXT_SP else Theme.BODY_TEXT_SP
     val lh = if (thinking) Theme.THINK_LINE_SPACING else Theme.BODY_LINE_SPACING
-    val face = if (thinking) Theme.Face.SERIF else Theme.Face.SANS
+    val face = Theme.Face.SANS
     var i = 0
     var out = SpannableStringBuilder()
     var pendingPara = false
@@ -69,7 +127,13 @@ object Markdown {
       if (out.isEmpty()) return
       val tv = Theme.text(context, sp, palette.ink, face)
       tv.setTextColor(if (thinking) palette.ink2 else palette.ink)
-      tv.setLineSpacing(0f, lh)
+      // 固定行高是唯一权威：中和 Theme.text 设的 1.15 倍，否则两者叠加行距变大。
+      tv.setLineSpacing(0f, 1f)
+      // 固定像素行高：字号(sp) × 倍数 → px，中英文行高一致。
+      val heightPx = (sp * lh * context.resources.displayMetrics.scaledDensity).toInt()
+      if (out.isNotEmpty() && heightPx > 0) {
+        out.setSpan(FixedLineHeight(heightPx), 0, out.length, Spanned.SPAN_EXCLUSIVE_EXCLUSIVE)
+      }
       tv.text = out.trimEnd()
       container.addView(tv, LinearLayout.LayoutParams(
         LinearLayout.LayoutParams.MATCH_PARENT, LinearLayout.LayoutParams.WRAP_CONTENT,
@@ -84,7 +148,6 @@ object Markdown {
       out.setSpan(ParagraphGap(gapPx), s, out.length, Spanned.SPAN_EXCLUSIVE_EXCLUSIVE)
       pendingPara = false
     }
-    fun forceGap() { pendingPara = true; paraGap() }
 
     while (i < lines.size) {
       val line = lines[i]
@@ -111,7 +174,7 @@ object Markdown {
         i++
         while (i < lines.size && !lines[i].trimStart().startsWith("```")) { body.append(lines[i]).append('\n'); i++ }
         i++
-        forceGap()
+        paraGap()
         val s = out.length
         out.append(body.toString().trimEnd('\n'))
         out.setSpan(TypefaceSpan("monospace"), s, out.length, Spanned.SPAN_EXCLUSIVE_EXCLUSIVE)
@@ -124,7 +187,7 @@ object Markdown {
       // 标题
       val heading = Regex("^#{1,4}\\s+(.*)$").find(line.trimStart())
       if (heading != null) {
-        forceGap()
+        paraGap()
         val level = line.trimStart().takeWhile { it == '#' }.length
         val s = out.length
         out.append(heading.groupValues[1])
@@ -143,7 +206,8 @@ object Markdown {
         val s = out.length
         if (bullet != null) inline(context, palette, out, "• " + bullet.groupValues[2])
         else inline(context, palette, out, ordered!!.groupValues[2] + ". " + ordered.groupValues[3])
-        out.setSpan(ListIndent(indentPx), s, out.length, Spanned.SPAN_EXCLUSIVE_EXCLUSIVE)
+        // 标记列（"1. " / "• "）宽度约 18dp；续行缩进到内容起点，形成悬挂缩进。
+        out.setSpan(ListIndent(indentPx, indentPx + dp(context, 18f)), s, out.length, Spanned.SPAN_EXCLUSIVE_EXCLUSIVE)
         out.append("\n")
         i++
         continue
@@ -201,12 +265,13 @@ object Markdown {
     val lines = text.replace("\r\n", "\n").split('\n')
     var pending = false
     var i = 0
+    val gapPx = dp(context, 4f)
     fun gap(strong: Boolean) {
       if (!pending || out.isEmpty()) return
-      val s = out.toString()
-      if (strong) {
-        if (!s.endsWith("\n\n")) { if (s.endsWith("\n")) out.append('\n') else out.append("\n\n") }
-      } else if (!s.endsWith('\n')) out.append('\n')
+      if (!out.toString().endsWith("\n")) out.append('\n')
+      val s = out.length
+      out.append('\n')
+      out.setSpan(ParagraphGap(gapPx), s, out.length, Spanned.SPAN_EXCLUSIVE_EXCLUSIVE)
       pending = false
     }
     while (i < lines.size) {
@@ -236,7 +301,7 @@ object Markdown {
         gap(false); val s = out.length
         if (b != null) inline(context, palette, out, "• " + b.groupValues[2])
         else inline(context, palette, out, o!!.groupValues[2] + ". " + o.groupValues[3])
-        out.setSpan(ListIndent(dp(context, 18f)), s, out.length, Spanned.SPAN_EXCLUSIVE_EXCLUSIVE)
+        out.setSpan(ListIndent(dp(context, 12f), dp(context, 12f) + dp(context, 18f)), s, out.length, Spanned.SPAN_EXCLUSIVE_EXCLUSIVE)
         out.append("\n"); i++; continue
       }
       if (line.isBlank()) { pending = true; i++; continue }
@@ -262,9 +327,11 @@ object Markdown {
         }
         m.groupValues[2].isNotEmpty() -> {
           val s = out.length; out.append(m.groupValues[2])
-          out.setSpan(TypefaceSpan("monospace"), s, out.length, Spanned.SPAN_EXCLUSIVE_EXCLUSIVE)
-          out.setSpan(BackgroundColorSpan(palette.current), s, out.length, Spanned.SPAN_EXCLUSIVE_EXCLUSIVE)
-          out.setSpan(ForegroundColorSpan(palette.clayText), s, out.length, Spanned.SPAN_EXCLUSIVE_EXCLUSIVE)
+          val mono = TypefaceSpan("monospace")
+          out.setSpan(mono, s, out.length, Spanned.SPAN_EXCLUSIVE_EXCLUSIVE)
+          val pad = (context.resources.displayMetrics.density * 1f).toInt().coerceAtLeast(1)
+          out.setSpan(InlineCodeSpan(palette.inlineCodeBg, palette.inlineCodeBorder, palette.inlineCodeFg, pad),
+            s, out.length, Spanned.SPAN_EXCLUSIVE_EXCLUSIVE)
         }
         m.groupValues[3].isNotEmpty() || m.groupValues[4].isNotEmpty() -> {
           val alt = m.groupValues[3].ifEmpty { "图片" }

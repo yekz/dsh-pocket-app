@@ -38,11 +38,11 @@ test('消息区左右各留 14dp、顶上留 10dp，气泡不贴屏幕边', () =
   );
 });
 
-test('历史轮次折叠态不建活动行，点开才物化', () => {
+test('历史轮次折叠态不建活动行，点开才建', () => {
   // 158 轮累计上千行活动行，冷启动同步建完会 ANR（真机实测 19 s 无响应）。
-  assert.match(chatView, /val pendingRows = ArrayList<JSONObject>/, '历史 block 先存原始数据');
-  assert.match(chatView, /private fun materialize\(turn: Turn\)/, '点开才建行');
-  assert.match(chatView, /"open" ->[\s\S]{0,80}?materialize\(turn\)/, 'open 分支要物化');
+  assert.match(chatView, /private fun addCollapsibleGroup\(/, '历史折叠组要有单一入口');
+  assert.match(chatView, /private fun buildActivityRows\(/, '点开折叠组才建活动行');
+  assert.doesNotMatch(chatView, /private fun materialize\(/, '死代码 materialize 必须删除');
   assert.doesNotMatch(
     chatView,
     /"thought" -> \{\n\s*val row = addRow\(block, "thought"/,
@@ -56,11 +56,11 @@ test('每轮独立成块：新消息不覆盖上一轮', () => {
   assert.doesNotMatch(chatView, /actsBox\.removeAllViews\(\)/, '旧实现清空活动区，会把上一轮吃掉');
 });
 
-test('折叠三态：进行中不显示页眉，结束时收起，点页眉展开', () => {
-  assert.match(chatView, /private fun setFold\(turn: Turn, mode: String\)/, '折叠状态要有单一入口');
-  assert.match(chatView, /"live" ->[\s\S]{0,160}?foldRow\.visibility = View\.GONE/, '进行中只显示活动行');
-  assert.match(chatView, /"folded" ->[\s\S]{0,160}?rowsBox\.visibility = View\.GONE/, '结束态只留统计页眉');
-  assert.match(chatView, /"open" ->[\s\S]{0,160}?rowsBox\.visibility = View\.VISIBLE/, '展开态页眉与活动行同时在');
+test('历史折叠组页眉默认收起，点击展开；实时无页眉活动行常展开', () => {
+  assert.match(chatView, /private fun addCollapsibleGroup\(/, '折叠组要有单一入口');
+  assert.match(chatView, /visibility = View\.GONE[\s\S]{0,120}?header\.setOnClickListener/, '折叠组默认收起，点击展开');
+  assert.doesNotMatch(chatView, /foldRow/, '实时轮级页眉已删除');
+  assert.doesNotMatch(chatView, /private fun setFold\(/, 'setFold 三态已删除');
 });
 
 test('单条活动行完成后自动收起明细', () => {

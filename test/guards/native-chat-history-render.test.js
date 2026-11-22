@@ -1,6 +1,6 @@
 // 原生聊天页「历史工具卡按实时口径渲染」守卫。
-// 历史回放走 materialize()，实时流走 ensureTool()；两条路渲染能力不对等时，
-// 同一张 run_code 卡在历史里就退化成「工具 · run_code + 原始 JSON」。这里钉住两者一致。
+// 历史回放走 buildActivityRows()，实时流走 ensureTool()；两条路共用同一组渲染原语。
+// 同一张 run_code 卡不能退化成「工具 · run_code + 原始 JSON」。这里钉住两者一致。
 import { test } from 'node:test';
 import assert from 'node:assert/strict';
 import { readFileSync } from 'node:fs';
@@ -24,26 +24,26 @@ function bodyOf(source, signature) {
 }
 
 test('历史工具行复用实时渲染管线：标题、语义摘要、入参高亮、输出高亮', () => {
-  const body = bodyOf(chatView, 'private fun materialize(');
+  const body = bodyOf(chatView, 'private fun addToolRow(');
   for (const call of ['toolTitle(', 'toolPreview(', 'renderToolInput(', 'renderToolOutput(']) {
-    assert.ok(body.includes(call), 'materialize 必须调用 ' + call + '，否则历史 run_code 卡没有【代码】卡与语法高亮');
+    assert.ok(body.includes(call), 'addToolRow 必须调用 ' + call + '，否则历史 run_code 卡没有【代码】卡与语法高亮');
   }
   assert.ok(body.includes('setDiff('), '历史带 diff 的工具行要标增删行数');
 });
 
 test('历史工具行不再把原始参数直接塞进输入块', () => {
-  const body = bodyOf(chatView, 'private fun materialize(');
+  const body = bodyOf(chatView, 'private fun addToolRow(');
   assert.ok(!/addIoBlock\(row\.detail,\s*"输入"\)\.text\s*=/.test(body), '参数必须经 renderToolInput，裸 text 会丢高亮');
 });
 
 test('历史里同一次工具调用的结果块合并进调用行，不拆成两张卡', () => {
-  const body = bodyOf(chatView, 'private fun materialize(');
-  assert.ok(body.includes('lastToolRows'), 'materialize 要记录同名上一张工具行，结果块按名字合并');
+  const body = bodyOf(chatView, 'private fun addToolRow(');
+  assert.ok(body.includes('lastToolRows'), 'addToolRow 要记录同名上一张工具行，结果块按名字合并');
 });
 
 test('历史思考行有 body 视图且写完整正文，展开不再是空容器', () => {
-  const body = bodyOf(chatView, 'private fun materialize(');
-  const thoughtBranch = body.slice(body.indexOf('if (kind == "thought")'), body.indexOf('} else {', body.indexOf('if (kind == "thought")')));
+  const body = bodyOf(chatView, 'private fun buildActivityRows(');
+  const thoughtBranch = body.slice(body.indexOf('"thought" ->'), body.indexOf('"else ->"', body.indexOf('"thought" ->')) > 0 ? body.indexOf('"else ->"', body.indexOf('"thought" ->')) : body.indexOf('        else ->', body.indexOf('"thought" ->')));
   assert.match(thoughtBranch, /addView\(/, 'thought 分支必须往 detail 里加 body 视图');
   assert.match(thoughtBranch, /\?\.text\s*=|body\.text\s*=|body\?\.text\s*=/, 'thought 分支要写正文到 body');
 });

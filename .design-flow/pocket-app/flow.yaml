@@ -1,0 +1,148 @@
+# yaml-language-server: $schema=http://127.0.0.1:27420/schema/flow.v1.json
+version: 1
+title: dsh-pocket UX 流程
+subtitle: 手机端原生聊天 · 390×844 · 配色与字体按 design/app-design 基准
+viewport: { width: 390, height: 844 }
+lanes:
+  - id: chat
+    title: 会话主线
+    tone: info
+    note: 打开会话 → 进行中 → 完成 → 展开明细
+  - id: input
+    title: 输入、附件与排队
+    tone: neutral
+  - id: model
+    title: 模型与权限
+    tone: neutral
+  - id: errors
+    title: 异常与打断
+    tone: danger
+    note: 断线、停止、别的会话跑完
+  - id: settings
+    title: 设置与诊断
+    tone: success
+screens:
+  - id: C00
+    title: 会话列表
+    note: 五态行 + 进行中区 + 底部版本号
+  - id: C02
+    lane: chat
+    title: 聊天页 · 进行中
+    note: 活动行展开、逐字正文、进行中计时 12 s
+  - id: C03
+    lane: chat
+    title: 聊天页 · 完成
+    note: 折成统计页眉，正文仍在
+  - id: C04
+    lane: chat
+    title: 明细展开
+    note: 五种活动行同构，点行看明细
+  - id: C05
+    lane: chat
+    title: 工具输出 · JSON
+    note: 键/串/数分色，2 空格缩进
+  - id: C06
+    lane: chat
+    title: 编辑 · diff
+    note: 整行底色 + 增删标记 + 行尾 +62 −25
+  - id: I01
+    lane: input
+    title: 加号面板
+    note: 附件三入口 + 两个命令
+  - id: I02
+    lane: input
+    title: 待发附件
+    note: 40dp 缩略图可点删，气泡内 160dp
+  - id: I03
+    lane: input
+    title: 排队消息
+    note: 3 条收起，单条无页眉；运行中可插话
+  - id: M01
+    lane: model
+    title: 模型面板
+    note: 搜索 + 快捷词 + 分组 + 当前项 + 倍率
+  - id: M02
+    lane: model
+    title: 权限面板
+    note: 当前值 + 四档
+  - id: M03
+    lane: model
+    title: 风险确认
+    note: 只在选完全权限或自动审查时出现
+  - id: X01
+    lane: errors
+    title: 连接中断
+    badges: [home]
+    note: 错误条 + 重试
+  - id: X02
+    lane: errors
+    title: 已停止
+    badges: [home]
+    note: 页眉带「已停止」，产物保留
+  - id: X03
+    lane: errors
+    title: 会话通知
+    badges: [home]
+    note: 别的会话跑完，同时只弹一个
+  - id: S01
+    lane: settings
+    title: 设置
+    note: 电脑卡片 + 更多四行
+  - id: S02
+    lane: settings
+    title: 添加电脑
+    note: 六字段，至少填一条地址
+  - id: S03
+    lane: settings
+    title: 通知与权限
+    note: 通知 / 类别 / 后台三块
+  - id: S04
+    lane: settings
+    title: 诊断日志
+    note: 三档等级 + 筛选
+edges:
+  - { from: C00, to: C02, label: 点会话行 }
+  - { from: C00, to: S01, label: 点设置 }
+  - { from: C02, to: C03, label: 回复完成 }
+  - { from: C03, to: C04, label: 点统计页眉 }
+  - { from: C04, to: C03, label: 再点页眉 }
+  - { from: C04, to: C05, label: 展开工具行 }
+  - { from: C05, to: C04, label: 收起输出 }
+  - { from: C04, to: C06, label: 展开编辑行 }
+  - { from: C06, to: C04, label: 收起改动 }
+  - { from: C02, to: I01, label: 点加号 }
+  - { from: I01, to: I02, label: 选图片 }
+  - { from: I02, to: C02, label: 发送 }
+  - { from: C02, to: I03, label: 运行中再发 }
+  - { from: I03, to: C02, label: 插话发送 }
+  - { from: C02, to: M01, label: 点模型胶囊 }
+  - { from: M01, to: C02, label: 选中模型 }
+  - { from: C02, to: M02, label: 点权限 }
+  - { from: M02, to: M03, label: 选完全权限 }
+  - { from: M02, to: C02, label: 关闭面板 }
+  - { from: M03, to: C02, label: 确认 }
+  - { from: M03, to: M02, label: 取消 }
+  - { from: C02, to: X01, label: 网络中断, kind: error }
+  - { from: X01, to: C02, label: 重试 }
+  - { from: C02, to: X02, label: 点停止 }
+  - { from: X02, to: C02, label: 再次发送 }
+  - { from: C03, to: X03, label: 别的会话跑完 }
+  - { from: X03, to: C00, label: 忽略 }
+  - { from: X03, to: C03, label: 查看 }
+  - { from: S01, to: S02, label: 添加电脑 }
+  - { from: S02, to: S01, label: 保存或取消 }
+  - { from: S01, to: S03, label: 通知与权限 }
+  - { from: S03, to: S01, label: 返回 }
+  - { from: S01, to: S04, label: 诊断日志 }
+  - { from: S04, to: S01, label: 返回 }
+  - { from: C03, to: C02, label: 发送新消息 }
+  - { from: C04, to: C02, label: 发送新消息 }
+  - { from: C05, to: C02, label: 发送新消息 }
+  - { from: C06, to: C02, label: 发送新消息 }
+  - { from: I03, to: X02, label: 点停止 }
+  - { from: S01, to: C00, label: 返回会话 }
+notes:
+  - "全局配色按 design/app-design/PALETTE.md：画布 #ffffff / #191919，强调 #d97757，链接由强调色推出。"
+  - "字号只用 12/14/16/20/24，间距只用 4 的倍数；1 设计 px = 1 Android dp。"
+  - "状态词表：等待本机中继 / 正在连接 / 连接已关闭 / 连接失败 / 正在思考 / 进行中 / 已完成 / 已停止 / 切换中 / 未设置 / 未上报。"
+  - "原型里带虚线框的按钮是「原型触发」，真机上由网络或事件触发，不是用户可点控件。"

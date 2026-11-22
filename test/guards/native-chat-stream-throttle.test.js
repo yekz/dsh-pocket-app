@@ -49,12 +49,13 @@ test('Markdown 只在合并落盘处解析一次', () => {
   const flush = bodyOf(chatView, 'private fun flushLiveTurn(');
   assert.match(flush, /Markdown\.render/, '落盘处才解析 Markdown');
   const calls = chatView.match(/Markdown\.render\(/g) || [];
-  // 历史渲染：answerView 正文、materialize 思考、交错渲染正文段、交错渲染思考行；
+  // 历史渲染：answerView 正文、buildActivityRows 思考、交错渲染正文段、交错渲染思考行；
   // 合并落盘：正文与思考。都在一次性路径，不在逐帧流式路径。
-  assert.equal(calls.length, 4, 'Markdown.render 只在历史思考详情/合并落盘的一次性路径出现');
+  assert.equal(calls.length, 2, 'Markdown.render 只在历史思考详情/实时思考落盘出现；正文走 renderInto');
   // 正文段走 renderInto → 表格用原生 TableLayout，不是 TextView 拼字符
   assert.match(chatView, /Markdown\.renderInto\(/, '正文段用 renderInto 渲染表格');
-  assert.match(flush, /row\.body\?\.text = Markdown\.render/, '思考正文也要按 markdown 渲染');
+  assert.match(flush, /appended\.append\(Markdown\.render\(activity, palette, delta\)\)/,
+    '思考新增片段按 markdown 追加渲染，不再整段重解析');
 });
 
 test('滚动请求合并：一帧最多排一次 fullScroll', () => {

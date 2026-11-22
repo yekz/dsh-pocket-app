@@ -40,14 +40,12 @@ test('turn/end 和 step/start 开启新轮，不再复用已折叠容器', () =>
   assert.match(onFrame, /"step\/start"[\s\S]{0,160}?newTurn\(\)/, '新 step 要开新轮');
 });
 
-test('展开历史轮次时先物化再显示，物化后落盘在途渲染', () => {
-  const setFold = bodyOf(chat, 'private fun setFold(');
-  const openAt = setFold.indexOf('"open" ->');
-  const open = setFold.slice(openAt, openAt + 200);
-  assert.match(open, /materialize\(turn\)/, '展开时物化');
-  assert.match(open, /rowsBox\.visibility = View\.VISIBLE/, '展开时活动区可见');
-  const materialize = bodyOf(chat, 'private fun materialize(');
-  assert.match(materialize, /flushNow\(\)/, '物化后落盘，避免空行');
+test('历史折叠组点击才建行，落盘在途渲染', () => {
+  const group = bodyOf(chat, 'private fun addCollapsibleGroup(');
+  assert.match(group, /setOnClickListener/, '折叠组点击展开');
+  assert.match(group, /buildActivityRows\(/, '展开时才建活动行');
+  const flush = bodyOf(chat, 'private fun flushNow()');
+  assert.match(flush, /flushLiveTurn\(\)/, '落盘在途渲染');
 });
 
 test('生成中图标是旋转 spinner，外部会话也置 busy', () => {

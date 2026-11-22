@@ -46,5 +46,5 @@ test('工具输出按 JSON 判定上色，不再直接塞纯文本', () => {
 });
 
 test('没有流式 delta 的 tool/result 也创建输入/输出块', () => {
-  assert.ok(result().includes('addIoBlock('), '新建工具行时必须补建 ioIn/ioOut，否则高亮无处可写');
+  assert.ok(result().includes('addIoCard('), '新建工具行时必须补建 IO 卡，否则高亮无处可写');
 });

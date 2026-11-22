@@ -64,6 +64,10 @@ object Theme {
      * 深色下 5.6:1，两种主题都过 AA 正文档。
      */
     val clayText: Int,
+    /** 行内代码：底色 / 边框 / 文字。深浅两套，对齐宿主 CSS oklch 值。 */
+    val inlineCodeBg: Int,
+    val inlineCodeBorder: Int,
+    val inlineCodeFg: Int,
   )
 
   private val light = Palette(
@@ -96,6 +100,10 @@ object Theme {
     diffAddStrong = 0xFF1A7F37.toInt(),
     diffDelStrong = 0xFFB31D28.toInt(),
     scrim = 0x66000000,
+    // 浅色：bg=深色5%、border=#EEEEEE、fg=#333333（oklch 0.118/0.933/0.20019）。
+    inlineCodeBg = 0x0D1E1E1E,
+    inlineCodeBorder = 0xFFEEEEEE.toInt(),
+    inlineCodeFg = 0xFF333333.toInt(),
   )
 
   private val dark = Palette(
@@ -127,6 +135,10 @@ object Theme {
     diffAddStrong = 0xFF7EE787.toInt(),
     diffDelStrong = 0xFFFF9492.toInt(),
     scrim = 0x66000000,
+    // 深色：bg=白5%、border=白9%、fg=#FDFDFD（oklch 1/1/0.99405）。
+    inlineCodeBg = 0x0DFFFFFF,
+    inlineCodeBorder = 0x17FFFFFF,
+    inlineCodeFg = 0xFFFDFDFD.toInt(),
   )
 
   /**
@@ -171,20 +183,20 @@ object Theme {
       Face.SERIF_BOLD -> serifBold
       Face.MONO -> mono
     }
-    tv.setLineSpacing(0f, 1.4f)
+    tv.setLineSpacing(0f, 1.15f)
     tv.includeFontPadding = false
     return tv
   }
 
   // ---- 排版尺度：对齐 design/app-design/DESIGN_SPEC.md §3 与三份 tokens.css，一个含义一个家 ----
   /** 正文行高倍数（DESIGN_SPEC §3 正文 1.6，app.css .bot-text var(--lh-body)）。 */
-  const val BODY_LINE_SPACING = 1.6f
+  const val BODY_LINE_SPACING = 1.4f
   /** 思考正文行高（DESIGN_SPEC §3 思考 1.7，衬线）。 */
   const val THINK_LINE_SPACING = 1.7f
   /** 正文字号（DESIGN_SPEC §3 级别 3 = 16sp）。 */
-  const val BODY_TEXT_SP = 16f
+  const val BODY_TEXT_SP = 12f
   /** 思考正文字号（衬线，DESIGN_SPEC §3 级别 2 = 14sp）。 */
-  const val THINK_TEXT_SP = 14f
+  const val THINK_TEXT_SP = 12f
 
   /** 正文 TextView：16sp + 1.6 行高，与网页版 .bot-text 一致。 */
   fun bodyText(context: Context, color: Int, face: Face = Face.SANS): TextView =

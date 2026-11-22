@@ -35,5 +35,5 @@ test('foldThought 收起后留首句摘要', () => {
   const body = bodyOf(chatView, 'private fun foldThought(');
   assert.match(body, /firstSentence\(/, '收起时取首句做预览');
   const fs = bodyOf(chatView, 'private fun firstSentence(');
-  assert.match(fs, /take\(24\)/, '首句限长 24 字');
+  assert.match(fs, /oneLine\(first\)/, '首句压成单行，按可用宽度 ellipsize');
 });
