@@ -89,7 +89,7 @@ test('发送后只丢列表引用，不回收气泡正在用的位图', () => {
   assert.doesNotMatch(body, /recycle\(\)/, '清空附件不得回收位图');
   assert.match(body, /attachments\.clear\(\)/, '只清列表引用');
   const send = bodyOf(chatView, 'private fun send(');
-  assert.match(send, /addUser\(text, images\)/, '发送时把图片快照交给气泡');
+  assert.match(send, /pendingLocal\.add\(text to images\)/, '发送时把图片快照交给本地待上屏记录');
 });
 
 test('颜色取自 Theme.palette，不写死色值', () => {

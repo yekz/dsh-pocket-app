@@ -681,6 +681,7 @@ class NativeShell(
         // 地址簿到齐才知道是不是原生模式：前面先到的目标会话在这里补开。
         if (pendingChatTarget && parsed.viewMode == "native" && chatView?.open != true) {
           chatView?.show()
+          syncFootChrome()
         }
         restoreNativeChatOnBoot()
       }
@@ -1337,10 +1338,18 @@ class NativeShell(
   private fun onViewState(vs: ViewState) {
     if (bootstrap.viewMode != vs.viewMode) {
       bootstrap = bootstrap.copy(viewMode = vs.viewMode)
-      // 原生模式隐藏底栏两端的抽屉/侧边栏/横竖屏键，只留进度胶囊。
-      footBar?.setNativeChrome(bootstrap.viewMode == "native")
     }
+    syncFootChrome()
     renderAllBars()
+  }
+
+  /**
+   * 底栏两端按键（工作区抽屉 / 侧边栏 / 右侧栏 / 横竖屏）只在原生聊天页开着时收起。
+   * bootstrap.viewMode 可能滞后于真正显示的页面，message flow 里就按 chatView.open
+   * 这个权威状态判定；两样都算，任一为原生就收。
+   */
+  private fun syncFootChrome() {
+    footBar?.setNativeChrome(chatView?.open == true || bootstrap.viewMode == "native")
   }
 
   /**
@@ -1524,6 +1533,7 @@ class NativeShell(
         drawer?.render(snapshot)
         refreshLive()
         chatView?.show()
+        syncFootChrome()
       }
       // 页面侧也要收一次目标：本地页的 lastViewed 与侧边栏选中态靠它。原生模式下
       // app/src/main.js:1056 只报目标不挂 React，所以这一步不会盖住原生聊天页。
@@ -1733,7 +1743,10 @@ class NativeShell(
     // 原生模式下聊天画面由 Kotlin 接管，必须在这里接力：本地页的 openChatView 在原生模式
     // 只报目标就返回，没人再调 show()，冷启动就会停在本地页的空态（WebView 背后是空白）。
     if (bootstrap.viewMode == "native") {
-      activity.runOnUiThread { chatView?.show() }
+      activity.runOnUiThread {
+        chatView?.show()
+        syncFootChrome()
+      }
     } else {
       pendingChatTarget = true
     }
@@ -2095,7 +2108,10 @@ class NativeShell(
         if (mode != "web") residentPool?.hide()
         // 切回网页必须把原生聊天页收起来：它盖在 WebView 上面，show() 还把 WebView 设成
         // INVISIBLE，不 close 就只有原生页挡着，表现就是「切不回网页」。
-        if (mode == "web") chatView?.close()
+        if (mode == "web") {
+      chatView?.close()
+      syncFootChrome()
+    }
         // 空 sid（冷启动就在原生、还没开过会话）不能走 openResident：Rust 会把它当成
         // 「新建会话」造出一条空条目。这种情况退回 Rust 的会话屏落地页，让本地页自己续。
         val wentResident = if (mode == "web" && residentPool != null &&
@@ -2132,7 +2148,10 @@ class NativeShell(
           }
         }
         // P3：切原生落地后由 Kotlin 聊天 View 接管画面，不再挂 React chat.jsx。
-        if (mode == "native") chatView?.show()
+        if (mode == "native") {
+      chatView?.show()
+      syncFootChrome()
+    }
         refreshBootstrap(force = true)
       }
     }
@@ -2756,6 +2775,7 @@ class NativeShell(
     }
     if (chatView?.open == true) {
       chatView?.close()
+      syncFootChrome()
       return true
     }
     if (panels.handleBack()) return true

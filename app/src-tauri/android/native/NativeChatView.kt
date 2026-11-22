@@ -21,6 +21,7 @@ import android.text.style.ForegroundColorSpan
 import android.text.style.TypefaceSpan
 import android.util.Base64
 import android.view.Gravity
+import android.view.MotionEvent
 import android.view.View
 import android.view.ViewGroup
 import android.view.ViewOutlineProvider
@@ -72,7 +73,7 @@ class NativeChatView(private val activity: Activity, private val shell: ShellAct
     /** 细节区左缩进：设计稿 .act-detail padding-left:22px。 */
     private const val DETAIL_INSET_DP = 22f
     /** 活动行最小高度：设计稿 .act-row min-height:28px。 */
-    private const val ROW_MIN_H_DP = 28f
+    private const val ROW_MIN_H_DP = 20f
 
     /** 消息区左右留白：设计稿 .msg-list 的 14px。 */
     private const val MSG_PAD_H_DP = 14f
@@ -86,6 +87,8 @@ class NativeChatView(private val activity: Activity, private val shell: ShellAct
     private const val SMALL_BTN_DP = 32f
     /** 活动行图标边长。 */
     private const val ROW_ICON_DP = 15f
+  /** 工具行图标绘制尺寸：跟 11sp 标签同高，不再比文字大一圈。 */
+  private const val TOOL_ICON_DP = 11f
     /** 一条消息最多几张图：与 lib/native/send.mjs 的 MAX_IMAGES 对齐。 */
     private const val MAX_ATTACHMENTS = 4
     /** 单图 base64 上限：与 lib/native/send.mjs 的 MAX_IMAGE_BASE64_CHARS 对齐。 */
@@ -127,6 +130,8 @@ class NativeChatView(private val activity: Activity, private val shell: ShellAct
   private val msgRoot: LinearLayout
   /** true=跟着新内容滚到底；用户往上翻历史时置 false，新流帧不再把视图拽回底部。 */
   private var stickToBottom = true
+  /** 程序改内容（行收束/新增）的时间戳：这段窗口里的 scrollY 回落不是用户上滑。 */
+  private var layoutMutationAtMs = 0L
   /** 回到底部按钮：只在暂停跟随时露出，挂在输入框右上角。 */
   private lateinit var toBottomBtn: FrameLayout
   /** 到底容差换算一次，避免每次滚动事件都做 TypedValue 计算。 */
@@ -450,6 +455,9 @@ class NativeChatView(private val activity: Activity, private val shell: ShellAct
     // 那一瞬内容可能又长了一截，若据此判离底会把按钮误露出来。滑到底则恢复跟随。
     scroll.setOnScrollChangeListener { v, _, scrollY, _, oldScrollY ->
       if (scrollY == oldScrollY) return@setOnScrollChangeListener
+      // 工具结果落地会收起明细、内容变矮，ScrollView 被动把 scrollY clamp 变小。
+      // 这跟用户上滑长得一样，但发生在布局变更窗口内，绝不能解除跟随。
+      if (System.currentTimeMillis() - layoutMutationAtMs < 250L) return@setOnScrollChangeListener
       val child = (v as? ViewGroup)?.getChildAt(0) ?: return@setOnScrollChangeListener
       val atBottom = scrollY + v.height >= child.measuredHeight - bottomSlopPx
       if (atBottom) setStick(true) else if (scrollY < oldScrollY) setStick(false)
@@ -921,6 +929,12 @@ class NativeChatView(private val activity: Activity, private val shell: ShellAct
     val lastToolRows = HashMap<String, Row>()
     val callIdRows = HashMap<String, Row>()
     for (b in list) {
+      // PTC 子调用按 parentCallId 认：write/edit/read/命令各有自己的 kind，
+      // 只看 kind=sub 会把 write 这类子调用画成与父工具平级的一行。
+      if (jstr(b, "parentCallId").isNotEmpty()) {
+        addToolRow(turn, b, host, lastToolRows, callIdRows, indent = true)
+        continue
+      }
       when (val kind = b.optString("kind")) {
         "sub" -> addToolRow(turn, b, host, lastToolRows, callIdRows, indent = true)
         "context" -> {
@@ -997,6 +1011,8 @@ class NativeChatView(private val activity: Activity, private val shell: ShellAct
     val error = jstr(b, "error")
     val callId = jstr(b, "callId")
     val label = toolTitle(name)
+    val startMs = b.optLong("startMs", 0L)
+    val endMs = b.optLong("endMs", 0L)
     // 历史里「发起调用」与「结果」是同名两条块：结果块没有参数，合并进同名上一张卡，
     // 否则一次工具调用会拆成两张，用户会以为调了两次。
     val merged = if (args.isEmpty() && (output.isNotEmpty() || diff.isNotEmpty() || error.isNotEmpty())) {
@@ -1009,6 +1025,11 @@ class NativeChatView(private val activity: Activity, private val shell: ShellAct
       if (callId.isNotEmpty()) callIdRows[callId] = this
       // 子工具唯一区别：左侧缩进。不加前缀、不加竖线、不嵌套进父行。
       if (indent) rowView.setPadding(Theme.dp(activity, DETAIL_INSET_DP), rowView.paddingTop, 0, rowView.paddingBottom)
+    }
+    // 历史时长取事件时间；没有时间字段才回落到运行时时间。
+    if (startMs > 0L && endMs >= startMs) {
+      row.dur.text = historyDuration(startMs, endMs)
+      row.startedAt = startMs
     }
     // 结果渲染（含 read/diff 判定、卡片、收束）只走统一入口。
     applyToolResult(row, name, args, output, diff, error, label)
@@ -1089,9 +1110,11 @@ class NativeChatView(private val activity: Activity, private val shell: ShellAct
     if (kind != "user") return
     val text = textOfContent(d.optJSONArray("content")) ?: d.optString("text", "")
     if (text.isEmpty()) return
-    val pendingTexts = pendingLocal.map { it.first }
-    if (pendingTexts.contains(text)) {
-      pendingLocal.removeAll { it.first == text }
+    // 本地发出的消息进过队列：帧到达才算真正上屏，此刻才画气泡（带原缩略图）。
+    val pending = pendingLocal.firstOrNull { it.first == text }
+    if (pending != null) {
+      pendingLocal.remove(pending)
+      addUser(text, pending.second)
       return
     }
     addUser(text)
@@ -1244,13 +1267,13 @@ class NativeChatView(private val activity: Activity, private val shell: ShellAct
       else -> "工具"
     }
     val icon: View = when (kind) {
-      "thought" -> Glyphs.Brain(activity, palette.clayText, ROW_ICON_DP)
-      "edit" -> Glyphs.EditBox(activity, palette.ink2, ROW_ICON_DP)
-      "read" -> Glyphs.File(activity, palette.ink2, ROW_ICON_DP)
-      "code" -> Glyphs.Code(activity, palette.ink2, ROW_ICON_DP)
-      "cmd" -> Glyphs.Terminal(activity, palette.ink2, ROW_ICON_DP)
+      "thought" -> Glyphs.Brain(activity, palette.clayText, TOOL_ICON_DP)
+      "edit" -> Glyphs.EditBox(activity, palette.ink2, TOOL_ICON_DP)
+      "read" -> Glyphs.File(activity, palette.ink2, TOOL_ICON_DP)
+      "code" -> Glyphs.Code(activity, palette.ink2, TOOL_ICON_DP)
+      "cmd" -> Glyphs.Terminal(activity, palette.ink2, TOOL_ICON_DP)
       "text" -> View(activity) // 正文段无图标，留空占位保持对齐
-      else -> if (showIcon) Glyphs.Tool(activity, palette.ink2, ROW_ICON_DP) else View(activity)
+      else -> if (showIcon) Glyphs.Tool(activity, palette.ink2, TOOL_ICON_DP) else View(activity)
     }
     val labelColor = if (kind == "thought") palette.clayText else palette.ink2
 
@@ -1262,7 +1285,7 @@ class NativeChatView(private val activity: Activity, private val shell: ShellAct
     val rowView = LinearLayout(activity).apply {
       orientation = LinearLayout.HORIZONTAL
       gravity = Gravity.CENTER_VERTICAL
-      minimumHeight = Theme.dp(activity, 24f)
+      minimumHeight = Theme.dp(activity, ROW_MIN_H_DP)
       // 活动行之间不留空行：正文容器自带上下 margin，工具行紧贴即可。
       setPadding(0, 0, 0, 0)
     }
@@ -1336,6 +1359,9 @@ class NativeChatView(private val activity: Activity, private val shell: ShellAct
 
   /** 单行收束：完成后明细自动收起，只留一行预览与时长。 */
   private fun finishRow(row: Row) {
+    // 收束会收起明细、消息区变矮：标记布局变更并补一次滚底，别把被动的
+    // scrollY 回落当作用户上滑，否则工具跑完后跟随就断了。
+    layoutMutationAtMs = System.currentTimeMillis()
     row.streaming = false
     // 用户点开过的明细保持打开：自动收束只作用于没被手动展开的行。
     if (!row.userOpen) row.detail.visibility = View.GONE
@@ -1344,6 +1370,7 @@ class NativeChatView(private val activity: Activity, private val shell: ShellAct
     // 收束后不再运行：隐藏呼吸点并停动画。
     row.pulse?.setRunning(false)
     row.pulse?.visibility = View.GONE
+    scrollDown()
   }
 
   private fun ensureThought(turn: Turn): Row {
@@ -1429,6 +1456,30 @@ class NativeChatView(private val activity: Activity, private val shell: ShellAct
       maxHeight = Theme.dp(activity, IO_MAX_HEIGHT_DP)
       movementMethod = ScrollingMovementMethod.getInstance()
       setPadding(Theme.dp(activity, 10f), Theme.dp(activity, 8f), Theme.dp(activity, 10f), Theme.dp(activity, 8f))
+    }
+    // 外层 ScrollView 默认抢走竖向手势，IO 段自己就滚不了。这里只在段内还有内容
+    // 可滚时拦父级；滑到边界就交还，外层消息流照常上下滑。返回 false 让 TextView
+    // 的 ScrollingMovementMethod 自己完成滚动。
+    var downY = 0f
+    value.setOnTouchListener { v, ev ->
+      val tv = v as TextView
+      when (ev.actionMasked) {
+        MotionEvent.ACTION_DOWN -> {
+          downY = ev.y
+          if (tv.canScrollVertically(1) || tv.canScrollVertically(-1)) {
+            tv.parent?.requestDisallowInterceptTouchEvent(true)
+          }
+        }
+        MotionEvent.ACTION_MOVE -> {
+          val goingDown = ev.y < downY
+          val canScroll = if (goingDown) tv.canScrollVertically(1) else tv.canScrollVertically(-1)
+          if (!canScroll) tv.parent?.requestDisallowInterceptTouchEvent(false)
+        }
+        MotionEvent.ACTION_UP, MotionEvent.ACTION_CANCEL -> {
+          tv.parent?.requestDisallowInterceptTouchEvent(false)
+        }
+      }
+      false
     }
     parent.addView(value, LinearLayout.LayoutParams(
       ViewGroup.LayoutParams.MATCH_PARENT, ViewGroup.LayoutParams.WRAP_CONTENT,
@@ -1774,11 +1825,10 @@ class NativeChatView(private val activity: Activity, private val shell: ShellAct
         .put("data", a.base64)
         .put("name", a.name))
     }
-    // 气泡直接用这份快照的缩略图；clearAttachments 只清列表引用，不回收位图。
-    // 发消息是明确要跟到底的动作：哪怕刚才在翻历史，也先恢复跟随再看自己发的那条。
+    // 发消息一律进宿主队列（send.mjs 的 mode=queue）。排队期间这条只属于排队坞，
+    // 不能先画成消息流里的气泡，否则同一句话两处出现。等 user/message 帧确认真正
+    // 上屏时再画；这里只记一份本地快照用于去重和保留缩略图。
     setStick(true)
-    addUser(text, images)
-    // 记本地快照：首连重画或实时 user/message 帧到达时据此保留/去重。
     pendingLocal.add(text to images)
     input.setText("")
     clearAttachments()
@@ -2185,6 +2235,11 @@ class NativeChatView(private val activity: Activity, private val shell: ShellAct
 
   private fun duration(start: Long): String {
     val end = if (lastFrameMs > 0L) lastFrameMs else System.currentTimeMillis()
+    return historyDuration(start, end)
+  }
+
+  /** 历史时长只用事件自带时间戳，跟运行时钟无关，回放不会再清一色 0.0 s。 */
+  private fun historyDuration(start: Long, end: Long): String {
     val seconds = (end - start).coerceAtLeast(0L) / 1000.0
     return String.format(Locale.CHINA, "%.1f", seconds) + " s"
   }
@@ -2263,7 +2318,7 @@ class NativeChatView(private val activity: Activity, private val shell: ShellAct
     "read" -> "读取"
     "read_image" -> "读取图片"
     "read_mcp_resource" -> "读取 MCP 资源"
-    "run_code" -> "运行代码"
+    "run_code" -> "代码"
     "schedule_create" -> "创建自动化任务"
     "schedule_delete" -> "删除自动化任务"
     "schedule_edit" -> "编辑自动化任务"

@@ -836,6 +836,10 @@ object Glyphs {
   class Terminal(context: Context, color: Int, sizeDp: Float = 15f, weightDp: Float = 1.7f) :
     Path24(context, color, sizeDp, weightDp, "M4 7l5 5-5 5M12 17h8")
 
+  /** 叉号：排队删除等「移除」动作。与铅笔/发送同一尺寸档，三颗按钮视觉一致。 */
+  class Close(context: Context, color: Int, sizeDp: Float = 14f, weightDp: Float = 1.7f) :
+    Path24(context, color, sizeDp, weightDp, "M6 6L18 18M18 6L6 18")
+
   /** 向下箭头：统计页眉的展开提示。设计稿 i-chev-down。 */
   class ChevronDown(context: Context, color: Int, sizeDp: Float = 12f, weightDp: Float = 2f) :
     Path24(context, color, sizeDp, weightDp, "M5 9l7 7 7-7")

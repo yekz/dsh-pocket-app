@@ -31,7 +31,7 @@ test('切回网页要收起原生聊天 View', () => {
   const fn = shell.slice(shell.indexOf('private fun writeViewMode'));
   const end = fn.indexOf('\n  }');
   const body = end > 0 ? fn.slice(0, end) : fn;
-  assert.match(body, /if \(mode == "web"\) chatView\?\.close\(\)/, '切网页必须 close 原生页');
+  assert.match(body, /if \(mode == "web"\) \{[\s\S]{0,120}?chatView\?\.close\(\)/, '切网页必须 close 原生页');
 });
 
 test('原生模式空闲不再预热 React chat.jsx', () => {

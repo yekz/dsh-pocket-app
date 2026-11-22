@@ -27,6 +27,11 @@ class QueueDockView(
 
   data class Row(val id: String, val text: String, val images: List<NativeQueue.Image>)
 
+  /** 缩略图与三个动作按钮统一尺寸：32dp，不再一行撑得老高。 */
+  private val QUEUE_THUMB_DP = 32f
+  private val QUEUE_BUTTON_DP = 32f
+  private val QUEUE_ICON_DP = 14f
+
   private var collapsed = true
   private var running = false
   private var rows = emptyList<Row>()
@@ -141,13 +146,13 @@ class QueueDockView(
       setPadding(Theme.dp(activity, 4f), 0, Theme.dp(activity, 4f), 0)
     }
     host.addView(preview, LinearLayout.LayoutParams(0, LinearLayout.LayoutParams.WRAP_CONTENT, 1f))
-    host.addView(iconButton("编辑排队消息", Glyphs.Pencil(activity, palette.muted, 14f)) {
+    host.addView(iconButton("编辑排队消息", Glyphs.Pencil(activity, palette.muted, QUEUE_ICON_DP)) {
       editingId = row.id
       editingText = row.text
       renderRows()
     })
-    host.addView(actionButton("删除排队消息", "✕", palette.muted) { onAction(row.id, "remove", null) })
-    host.addView(iconButton("插话发送", Glyphs.Send(activity, palette.muted, 14f)) {
+    host.addView(iconButton("删除排队消息", Glyphs.Close(activity, palette.muted, QUEUE_ICON_DP)) { onAction(row.id, "remove", null) })
+    host.addView(iconButton("插话发送", Glyphs.Send(activity, palette.muted, QUEUE_ICON_DP)) {
       onAction(row.id, "steer", null)
     }.apply { isEnabled = running; alpha = if (running) 1f else 0.35f })
     return host
@@ -161,24 +166,24 @@ class QueueDockView(
         FrameLayout.LayoutParams.WRAP_CONTENT, FrameLayout.LayoutParams.WRAP_CONTENT, Gravity.CENTER,
       ))
       setOnClickListener { onClick() }
-      layoutParams = LinearLayout.LayoutParams(Theme.dp(activity, 40f), Theme.dp(activity, 40f))
+      layoutParams = LinearLayout.LayoutParams(Theme.dp(activity, QUEUE_BUTTON_DP), Theme.dp(activity, QUEUE_BUTTON_DP))
     }
 
   /** 文字动作钮：✕ / ✓ 没有现成字形，用文本画，点击区与图标钮同尺寸。 */
   private fun actionButton(label: String, glyph: String, color: Int, onClick: () -> Unit): FrameLayout =
     FrameLayout(activity).apply {
       contentDescription = label
-      addView(Theme.text(activity, 16f, color).apply { text = glyph; gravity = Gravity.CENTER },
+      addView(Theme.text(activity, QUEUE_ICON_DP, color).apply { text = glyph; gravity = Gravity.CENTER },
         FrameLayout.LayoutParams(
           FrameLayout.LayoutParams.WRAP_CONTENT, FrameLayout.LayoutParams.WRAP_CONTENT, Gravity.CENTER,
         ))
       setOnClickListener { onClick() }
-      layoutParams = LinearLayout.LayoutParams(Theme.dp(activity, 40f), Theme.dp(activity, 40f))
+      layoutParams = LinearLayout.LayoutParams(Theme.dp(activity, QUEUE_BUTTON_DP), Theme.dp(activity, QUEUE_BUTTON_DP))
     }
 
   /** 缩略图：base64 只解一次按 40dp 目标采样，避免几十 MB 原图进内存。 */
   private fun buildThumb(image: NativeQueue.Image): View {
-    val size = Theme.dp(activity, 40f)
+    val size = Theme.dp(activity, QUEUE_THUMB_DP)
     val view = ImageView(activity).apply {
       scaleType = ImageView.ScaleType.CENTER_CROP
       contentDescription = "排队消息图片" + if (image.name.isEmpty()) "" else " " + image.name
@@ -193,7 +198,7 @@ class QueueDockView(
       val bytes = Base64.decode(url.substring(url.indexOf(',') + 1), Base64.DEFAULT)
       val bounds = BitmapFactory.Options().apply { inJustDecodeBounds = true }
       BitmapFactory.decodeByteArray(bytes, 0, bytes.size, bounds)
-      val target = Theme.dp(activity, 80f)
+      val target = Theme.dp(activity, QUEUE_THUMB_DP * 2)
       var sample = 1
       while (bounds.outWidth / (sample * 2) >= target && bounds.outHeight / (sample * 2) >= target) sample *= 2
       BitmapFactory.decodeByteArray(bytes, 0, bytes.size, BitmapFactory.Options().apply { inSampleSize = sample })
