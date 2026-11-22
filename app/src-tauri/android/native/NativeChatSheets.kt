@@ -209,6 +209,18 @@ object NativeChatWidgets {
     return box
   }
 
+  /** 选项 JSON → (显示文案, 提交值)：优先 label/name/title，其次 value/id，最后序号。 */
+  private fun optionOf(opt: Any?, index: Int): Pair<String, String> {
+    val o = opt as? JSONObject ?: return (index + 1).toString() to index.toString()
+    val label = listOf("label", "name", "title", "text").firstNotNullOfOrNull { k ->
+      o.optString(k, "").takeIf { it.isNotEmpty() }
+    } ?: (index + 1).toString()
+    val value = listOf("value", "id", "key").firstNotNullOfOrNull { k ->
+      o.optString(k, "").takeIf { it.isNotEmpty() }
+    } ?: label
+    return label to value
+  }
+
   /** 一行选项：左侧编号徽标 + 右侧正文，底部一条分隔线；选中走主题色反色。 */
   private fun questionOption(
     activity: Activity,
@@ -274,3 +286,4 @@ object NativeChatWidgets {
       background = Theme.rounded(palette.clay, Theme.dp(activity, 10f).toFloat())
       setOnClickListener { onClick() }
     }
+}

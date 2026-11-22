@@ -1517,7 +1517,9 @@ class NativeChatView(private val activity: Activity, private val shell: ShellAct
         val out = SpannableStringBuilder()
         val labelStart = out.length
         out.append("typescript\n")
-        out.setSpan(ForegroundColorSpan(palette.muted), labelStart, out.length, Spanned.SPAN_EXCLUSIVE_EXCLUSIVE)
+        // 语言标签用更亮的 ink2 + 半粗：muted 在代码卡底色上几乎不可辨。
+        out.setSpan(ForegroundColorSpan(palette.ink2), labelStart, out.length, Spanned.SPAN_EXCLUSIVE_EXCLUSIVE)
+        out.setSpan(android.text.style.StyleSpan(android.graphics.Typeface.BOLD), labelStart, out.length, Spanned.SPAN_EXCLUSIVE_EXCLUSIVE)
         out.append(CodeHighlight.render(activity, palette, code, "typescript"))
         return out
       }
@@ -1831,6 +1833,10 @@ class NativeChatView(private val activity: Activity, private val shell: ShellAct
     setStick(true)
     pendingLocal.add(text to images)
     input.setText("")
+    // 发送后收键盘、去焦点：否则光标一直亮着，键盘挡住消息流。
+    input.clearFocus()
+    val imm = activity.getSystemService(Context.INPUT_METHOD_SERVICE) as? android.view.inputmethod.InputMethodManager
+    imm?.hideSoftInputFromWindow(input.windowToken, 0)
     clearAttachments()
     newTurn()
     setBusy(true)

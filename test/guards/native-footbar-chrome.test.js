@@ -33,9 +33,9 @@ test('底栏记住原生模式，横竖屏切换不把两端按键改回可见',
   assert.match(visible, /right\.visibility = if \(nativeChromeHidden\)/, '右端在原生模式隐藏');
 });
 
-test('冷启动 bootstrap 到齐后补一次原生模式收口', () => {
-  const start = shell.indexOf('bootstrap = parsed');
-  assert.notEqual(start, -1, 'bootstrap 赋值点');
+test('冷启动 bootstrap 到齐后强制原生并收口底栏', () => {
+  const start = shell.indexOf('bootstrap = if (viewModeToggledThisSession)');
+  assert.notEqual(start, -1, 'bootstrap 赋值点（强制原生）');
   const after = shell.slice(start, start + 900);
-  assert.match(after, /setNativeChrome\(parsed\.viewMode == "native"\)/, '冷启动原生模式也要隐藏底栏两端');
+  assert.match(after, /setNativeChrome\(bootstrap\.viewMode == "native"\)/, '按实际模式收口底栏两端');
 });

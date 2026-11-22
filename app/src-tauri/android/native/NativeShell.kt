@@ -227,7 +227,9 @@ class NativeShell(
     private set
   var snapshot: SessionSnapshot = SessionSnapshot()
     private set
-  override var bootstrap: Bootstrap = Bootstrap()
+  // 每次冷启动强制原生；只有本次会话点过切换才跟随 Rust 的 viewMode（重启又回原生）。
+  private var viewModeToggledThisSession = false
+  override var bootstrap: Bootstrap = Bootstrap().copy(viewMode = "native")
     private set
 
   /** 同一时刻只留一份 bootstrap / status 在飞，短时间内重复调用直接丢掉（见 refreshBootstrap）。 */
@@ -673,13 +675,14 @@ class NativeShell(
       bridgeReadyTries = 0
       bootstrapped = true
       activity.runOnUiThread {
-        bootstrap = parsed
+        // 每次冷启动强制原生：未点过切换时忽略 Rust bootstrap 里的 web。
+        bootstrap = if (viewModeToggledThisSession) parsed else parsed.copy(viewMode = "native")
         // 地址簿到齐才知道是不是原生模式：冷启动也要把底栏两端按键按模式收口。
-        footBar?.setNativeChrome(parsed.viewMode == "native")
+        footBar?.setNativeChrome(bootstrap.viewMode == "native")
         renderTopBar()
         panels.renderSettings()
         // 地址簿到齐才知道是不是原生模式：前面先到的目标会话在这里补开。
-        if (pendingChatTarget && parsed.viewMode == "native" && chatView?.open != true) {
+        if (pendingChatTarget && bootstrap.viewMode == "native" && chatView?.open != true) {
           chatView?.show()
           syncFootChrome()
         }
@@ -1336,8 +1339,10 @@ class NativeShell(
    * 顶栏按钮文案据此显示，所以这里用 copy 换新快照而不是改字段。
    */
   private fun onViewState(vs: ViewState) {
-    if (bootstrap.viewMode != vs.viewMode) {
-      bootstrap = bootstrap.copy(viewMode = vs.viewMode)
+    // 还没点过切换：忽略 Rust 报的 viewMode，始终按原生；点过之后才跟随用户选择。
+    val effectiveMode = if (viewModeToggledThisSession) vs.viewMode else "native"
+    if (bootstrap.viewMode != effectiveMode) {
+      bootstrap = bootstrap.copy(viewMode = effectiveMode)
     }
     syncFootChrome()
     renderAllBars()
@@ -2102,6 +2107,8 @@ class NativeShell(
         return@whenComplete
       }
       activity.runOnUiThread {
+        // 用户已主动切换：本次会话后续允许跟随 Rust 的 viewMode。
+        viewModeToggledThisSession = true
         // 切原生前先把池页全部退场、把壳的当前 WebView 换回主 WebView。
         // 否则下面的 loadUrl 会打在池页上，把那台电脑的常驻页导航成本地聊天页，
         // 再切回网页就得整页重载——常驻的意义全没了。
