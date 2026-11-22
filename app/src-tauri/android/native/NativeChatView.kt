@@ -89,6 +89,8 @@ class NativeChatView(private val activity: Activity, private val shell: ShellAct
     private const val FLUSH_INTERVAL_MS = 80L
     /** 统计轮询间隔：宿主投影随会话推进更新，进会话拉一次会停在旧步数。 */
     private const val STATS_POLL_MS = 2500L
+    /** 排队消息轮询间隔：宿主 inbox 由其它入口也会改，定时重拉才不会停在旧快照。 */
+    private const val QUEUE_POLL_MS = 2000L
     /** 气泡内缩略图最长边：再大就压住正文，160dp 一眼能认出是哪张图。 */
     private const val THUMB_MAX_DP = 160f
     /** 气泡内缩略图圆角：与文字气泡的 16dp 同族，取小一档。 */
@@ -154,6 +156,9 @@ class NativeChatView(private val activity: Activity, private val shell: ShellAct
   private val shownCards = LinkedHashMap<String, View>()
   private var cardPoll: Runnable? = null
   private var statsPoll: Runnable? = null
+  /** 排队消息坞：输入区上方，读写走 lib/native/queue，本页只画。 */
+  private lateinit var queueDock: QueueDockView
+  private var queuePoll: Runnable? = null
   private var lastCommandQuery = ""
   /** 当前模型（能力端点的 current）：provider + model，用于 chip 文案与高亮。 */
   private var modelProvider = ""
@@ -366,6 +371,19 @@ class NativeChatView(private val activity: Activity, private val shell: ShellAct
       ViewGroup.LayoutParams.MATCH_PARENT, ViewGroup.LayoutParams.WRAP_CONTENT,
     ))
 
+    // 排队消息坞：输入区上方，收起时只有一行页眉；没有排队项时整条 GONE。
+    queueDock = QueueDockView(activity, palette) { id, kind, text ->
+      val sessionId = shell.currentSessionId
+      if (sessionId.isEmpty()) return@QueueDockView
+      NativeQueue.update(shell.relayPort, sessionId, id, kind, text) { ok, error ->
+        if (!ok) Toast.makeText(context, "排队操作失败：" + error, Toast.LENGTH_SHORT).show()
+        loadQueue()
+      }
+    }
+    root.addView(queueDock, LinearLayout.LayoutParams(
+      ViewGroup.LayoutParams.MATCH_PARENT, ViewGroup.LayoutParams.WRAP_CONTENT,
+    ))
+
     // 输入区：设计稿 composer-box（圆角 18dp）+ 底部一排圆钮 + 统计行。
     val composer = LinearLayout(activity).apply {
       orientation = LinearLayout.VERTICAL
@@ -533,6 +551,15 @@ class NativeChatView(private val activity: Activity, private val shell: ShellAct
       )
     }
 
+  /** 排队消息坞只读宿主 inbox；失败保留上一次画面，不闪空白。 */
+  private fun loadQueue() {
+    val sessionId = shell.currentSessionId
+    if (sessionId.isEmpty()) return
+    NativeQueue.fetch(shell.relayPort, sessionId) { snap ->
+      if (snap != null && sessionId == renderedSessionId) queueDock.render(snap)
+    }
+  }
+
   /**
    * 中继端口未就绪时的自愈轮询。
    *
@@ -560,9 +587,11 @@ class NativeChatView(private val activity: Activity, private val shell: ShellAct
     streamClient.start(shell.relayPort)
     loadHistory()
     loadStats()
+    loadQueue()
     loadCurrentModel()
     startCardPoll()
     startStatsPoll()
+    startQueuePoll()
   }
 
   fun close() {
@@ -578,6 +607,7 @@ class NativeChatView(private val activity: Activity, private val shell: ShellAct
     streamClient.stop()
     stopCardPoll()
     stopStatsPoll()
+    stopQueuePoll()
     sheet.dismiss()
   }
 
@@ -615,6 +645,8 @@ class NativeChatView(private val activity: Activity, private val shell: ShellAct
     streamClient.stop()
     stopCardPoll()
     stopStatsPoll()
+    stopQueuePoll()
+    queueDock.render(NativeQueue.Snapshot(false, emptyList()))
     sheet.dismiss()
     msgRoot.removeAllViews()
     liveTurn = null
@@ -1729,6 +1761,9 @@ class NativeChatView(private val activity: Activity, private val shell: ShellAct
       if (!ok) {
         setBusy(false)
         Toast.makeText(context, "发送失败：" + error, Toast.LENGTH_SHORT).show()
+      } else {
+        // 排队发送不会立刻上屏正文，坞里要能马上看到这条待发消息。
+        loadQueue()
       }
     }
   }
@@ -2621,6 +2656,25 @@ class NativeChatView(private val activity: Activity, private val shell: ShellAct
   private fun stopStatsPoll() {
     statsPoll?.let { removeCallbacks(it) }
     statsPoll = null
+  }
+
+  /** 排队消息轮询：队列可能从网页端或另一台设备改动，本机坞要跟着变。 */
+  private fun startQueuePoll() {
+    stopQueuePoll()
+    val task = object : Runnable {
+      override fun run() {
+        if (syncFromShell()) return
+        loadQueue()
+        postDelayed(this, QUEUE_POLL_MS)
+      }
+    }
+    queuePoll = task
+    postDelayed(task, QUEUE_POLL_MS)
+  }
+
+  private fun stopQueuePoll() {
+    queuePoll?.let { removeCallbacks(it) }
+    queuePoll = null
   }
 
   private fun pollCards() {
