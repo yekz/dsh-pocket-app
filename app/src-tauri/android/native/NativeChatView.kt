@@ -392,6 +392,17 @@ class NativeChatView(private val activity: Activity, private val shell: ShellAct
     // 点输入框收起面板：面板浮在输入栏上方，打字时不能再挡着视线。
     input.setOnFocusChangeListener { _, has -> if (has) inlinePanel.dismiss() }
 
+    // 点消息区让输入框失焦并收键盘：否则光标一直亮着、键盘一直挂着。
+    // 返回 false 不拦截触摸，ScrollView 的上下滑动照常工作。
+    scroll.setOnTouchListener { _, ev ->
+      if (ev.actionMasked == android.view.MotionEvent.ACTION_DOWN && input.hasFocus()) {
+        input.clearFocus()
+        val imm = activity.getSystemService(Context.INPUT_METHOD_SERVICE) as? android.view.inputmethod.InputMethodManager
+        imm?.hideSoftInputFromWindow(input.windowToken, 0)
+      }
+      false
+    }
+
     val bar = LinearLayout(activity).apply {
       orientation = LinearLayout.HORIZONTAL
       gravity = Gravity.CENTER_VERTICAL
@@ -1252,7 +1263,9 @@ class NativeChatView(private val activity: Activity, private val shell: ShellAct
     val labelView = Theme.text(activity, 12.5f, labelColor, kind == "thought").apply {
       text = label
       gravity = Gravity.CENTER_VERTICAL // 与图标、预览严格同一条中线
-      includeFontPadding = true
+      // includeFontPadding=false 与 Theme.text 一致：字体的额外留白会把中文基线抬高，
+      // 和居中的图标对不齐（真机实测图标偏上）。
+      includeFontPadding = false
     }
     rowView.addView(labelView, LinearLayout.LayoutParams(
       ViewGroup.LayoutParams.WRAP_CONTENT, Theme.dp(activity, ROW_ICON_DP),
@@ -2464,14 +2477,14 @@ class NativeChatView(private val activity: Activity, private val shell: ShellAct
             .joinToString(" ")
         } else ""
         var label = name
-        if (badge.isEmpty()) {
-          val parts = name.split("·")
-          if (parts.size >= 2) {
-            val tail = parts.last().trim()
-            if (tail.matches(Regex("x[0-9]+([.][0-9]+)?", RegexOption.IGNORE_CASE))) {
-              badge = tail
-              label = parts.dropLast(1).joinToString("·").trim()
-            }
+        // 倍率拼在名字尾部（"模型名 · x0.11"）时必须拆出来放右侧 badge，
+        // 名字只留主体。之前只在 badge 为空时才拆，导致倍率留在名字里、促销标签占右侧——反了。
+        val parts = name.split("·")
+        if (parts.size >= 2) {
+          val tail = parts.last().trim()
+          if (tail.matches(Regex("x[0-9]+([.][0-9]+)?", RegexOption.IGNORE_CASE))) {
+            badge = tail
+            label = parts.dropLast(1).joinToString("·").trim()
           }
         }
         rows.add(NativeInlinePanel.Row(

@@ -163,22 +163,28 @@ object Theme {
     return tv
   }
 
+  // ---- 排版尺度：对齐 design/native-chat/tokens.css + app.css，一个含义一个家 ----
+  /** 正文行高倍数（app.css .bot-text line-height:1.62）。UI 小字用默认 1.15，正文用这个。 */
+  const val BODY_LINE_SPACING = 1.55f
+  /** 思考正文行高（app.css .stream.thinking line-height:1.65）。 */
+  const val THINK_LINE_SPACING = 1.6f
+  /** 正文字号 --fs-lg。 */
+  const val BODY_TEXT_SP = 15f
+  /** 思考正文字号（衬线，app.css .stream.thinking 14px）。 */
+  const val THINK_TEXT_SP = 14f
+
+  /** 正文 TextView：15sp + 1.55 行高，与网页版 .bot-text 一致。 */
+  fun bodyText(context: Context, color: Int, face: Face = Face.SANS): TextView =
+    text(context, BODY_TEXT_SP, color, face).apply { setLineSpacing(0f, BODY_LINE_SPACING) }
+
   /** 可选中复制的正文 TextView：长按弹出系统的选择/复制菜单。 */
   fun selectableText(context: Context, sizeSp: Float, color: Int, face: Face = Face.SANS): TextView =
     text(context, sizeSp, color, face).apply {
+      // setTextIsSelectable 自带长按选择/复制。不要再 setOnTouchListener 去
+      // requestDisallowInterceptTouchEvent(true)——那会让父 ScrollView 永远收不到
+      // 手势，整页上下滑不动（真机踩过）。滚动优先，文本选择交给 TextView 自己。
       setTextIsSelectable(true)
-      // 不碰焦点：让这些 TextView 可聚焦会把焦点从输入框抢走、导致输入框光标一直不灭。
       isFocusable = false
-      // 文本选择时屏蔽父容器（ScrollView / 抽屉画布层）拦截横滑，否则一拖就成了抽屉手势。
-      setOnTouchListener { v, ev ->
-        when (ev.actionMasked) {
-          android.view.MotionEvent.ACTION_DOWN -> v.parent?.requestDisallowInterceptTouchEvent(true)
-          android.view.MotionEvent.ACTION_UP, android.view.MotionEvent.ACTION_CANCEL ->
-            v.parent?.requestDisallowInterceptTouchEvent(false)
-        }
-        // 返回 false 让 TextView 自己处理长按/选择，这里只管拦截权限。
-        false
-      }
     }
 
   /** 三套字面，调用方只说「这是标题 / 这是数字」。 */

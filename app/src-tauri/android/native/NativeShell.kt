@@ -15,6 +15,7 @@ import android.webkit.WebView
 import android.widget.FrameLayout
 import android.widget.TextView
 import androidx.core.view.ViewCompat
+import androidx.core.view.WindowInsetsCompat
 import androidx.core.view.WindowCompat
 import androidx.core.view.WindowInsetsControllerCompat
 import com.yekz.dshpocket.MainActivity
@@ -349,6 +350,15 @@ class NativeShell(
       host,
       FrameLayout.LayoutParams(ViewGroup.LayoutParams.MATCH_PARENT, ViewGroup.LayoutParams.MATCH_PARENT),
     )
+    // host 挂在 decorView 上（MATCH_PARENT），adjustResize 只缩 content 区不缩 decor，
+    // 所以键盘弹起时 host 不会自己缩，输入框被盖住。这里用 ime inset 给 host 加 bottom padding，
+    // 让整层内容（含聊天页/底栏）一起上移。不重复叠 bottomMargin（那会造成中间空块）。
+    ViewCompat.setOnApplyWindowInsetsListener(host) { v, insets ->
+      val ime = insets.getInsets(WindowInsetsCompat.Type.ime()).bottom
+      if (v.paddingBottom != ime) v.setPadding(v.paddingLeft, v.paddingTop, v.paddingRight, ime)
+      insets
+    }
+    ViewCompat.requestApplyInsets(host)
 
     // 竖屏是「推开」：这层不压暗，只负责接「点一下关」。
     // 横屏是「盖住」：抽屉压在正文上，这层要真的压暗，否则用户看不出哪里是被盖住的正文。
