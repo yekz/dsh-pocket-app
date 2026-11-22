@@ -51,9 +51,12 @@ test('所有 PanelConfig 调用用命名 groups 参数，避免 header 插入后
 });
 
 test('openModelSheet 传当前会话模型作抬头', () => {
+  // 抬头在 showModelPanel（缓存命中时也要显示），openModelSheet 调用它。
+  const header = bodyOf(chatView, 'private fun showModelPanel(');
+  assert.match(header, /当前会话使用/, '模型面板显示「当前会话使用 · 模型」');
+  assert.match(header, /modelName|modelLabel/, '抬头取当前会话模型');
   const body = bodyOf(chatView, 'private fun openModelSheet(');
-  assert.match(body, /当前会话使用/, '模型面板显示「当前会话使用 · 模型」');
-  assert.match(body, /modelName|modelLabel/, '抬头取当前会话模型');
+  assert.match(body, /showModelPanel/, 'openModelSheet 经 showModelPanel 显示面板');
 });
 
 test('buildModelGroups 按宿主字段透传 badge，缺失不显示', () => {

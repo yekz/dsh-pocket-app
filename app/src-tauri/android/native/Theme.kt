@@ -50,6 +50,11 @@ object Theme {
     /** 产物改动数的正绿 / 正红：新增用绿、删除用红。用户要正色，不复用带灰度的 done / off。 */
     val diffAdd: Int,
     val diffDel: Int,
+    /** diff 行的浅色底与深一档字色：行底色铺满整行，字色保证在底色上能读。 */
+    val diffAddBg: Int,
+    val diffDelBg: Int,
+    val diffAddStrong: Int,
+    val diffDelStrong: Int,
     /** 横屏抽屉盖住正文时压暗的遮罩。40% 黑：看得清被盖住的正文，又不挡读。 */
     val scrim: Int,
     /**
@@ -86,6 +91,10 @@ object Theme {
     done = 0xFF29C258.toInt(),
     diffAdd = 0xFF00C853.toInt(),
     diffDel = 0xFFFF1744.toInt(),
+    diffAddBg = 0xFFE6FFED.toInt(),
+    diffDelBg = 0xFFFFEEF0.toInt(),
+    diffAddStrong = 0xFF1A7F37.toInt(),
+    diffDelStrong = 0xFFB31D28.toInt(),
     scrim = 0x66000000,
   )
 
@@ -113,6 +122,10 @@ object Theme {
     done = 0xFF29C258.toInt(),
     diffAdd = 0xFF00E676.toInt(),
     diffDel = 0xFFFF5252.toInt(),
+    diffAddBg = 0xFF183D24.toInt(),
+    diffDelBg = 0xFF4A1D24.toInt(),
+    diffAddStrong = 0xFF7EE787.toInt(),
+    diffDelStrong = 0xFFFF9492.toInt(),
     scrim = 0x66000000,
   )
 

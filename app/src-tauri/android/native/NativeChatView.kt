@@ -52,6 +52,13 @@ import java.util.Locale
 class NativeChatView(private val activity: Activity, private val shell: ShellActions) : FrameLayout(activity) {
 
   companion object {
+    // ---- 模型目录缓存：模型列表不随会话变，开 App 先用缓存立即显示，后台定时刷新 ----
+    private const val MODEL_CACHE_PREFS = "dsh_pocket_models"
+    private const val MODEL_CACHE_JSON = "groups_json"
+    private const val MODEL_CACHE_AT = "at"
+    /** 缓存有效期 10 分钟；超过才强制重取，否则先用缓存。 */
+    private const val MODEL_CACHE_TTL_MS = 10 * 60 * 1000L
+
     // ---- 间距规范：对齐 design/native-chat/tokens.css 的 --sp-* 与 app.css 的行距 ----
     /** 最细粒度 4dp：细节内部（段间、图标与文字）。设计稿 --sp-1。 */
     private const val GAP_XS = 4f
@@ -736,11 +743,8 @@ class NativeChatView(private val activity: Activity, private val shell: ShellAct
       // 严格按 blocks 原始顺序交错：正文段 → TextView；思考/工具 → 可点开的活动行。
       // 整轮一次性建好（sub 要嵌进父行，必须整轮处理）。轮级 foldRow 显示总统计并控制显隐。
       buildHistoryContent(block, blocks)
-      refreshFold(block)
-      block.foldRow.visibility = View.VISIBLE
-      block.foldRow.setOnClickListener {
-        block.contentBox.visibility = if (block.contentBox.visibility == View.VISIBLE) View.GONE else View.VISIBLE
-      }
+      // 正文始终可见；折叠由每个内容组自己的页眉管（不再有轮级总页眉）。
+      block.foldRow.visibility = View.GONE
       liveTurn = null
     }
     // 历史里没有的本地已发文本补回气泡，避免首连重画把刚发的消息抹掉。
@@ -787,20 +791,20 @@ class NativeChatView(private val activity: Activity, private val shell: ShellAct
   }
 
   /**
-   * 历史交错渲染：按 blocks 原始顺序把正文段与工具行交替建进 [turn.contentBox]。
-   * - 正文(text)：合并连续段 → 一个 TextView（正文字号 + Markdown）
-   * - 思考/工具/子调用：交给 [inflateHistoryRows] 建可点开的活动行，sub 嵌进父行
-   * 整轮一个 foldRow（显示 N 思考 M 工具）控制 contentBox 显隐，不再每段一个页眉。
+   * 历史交错渲染（对齐网页版结构）：
+   *   正文 → [N次思考 M次工具 折叠页眉] → 正文 → [页眉] → 正文 …
+   * 连续的非正文块（思考/工具/子工具）合成一组，组页眉显示该组的思考/工具总数，
+   * 点页眉展开该组明细（工具行各自还能点开看详情）。正文段始终可见。
    */
   private fun buildHistoryContent(turn: Turn, blocks: JSONArray) {
     var textBuf = StringBuilder()
-    var toolStart = 0
     fun flushText() {
       val answer = textBuf.toString().trim()
       if (answer.isNotEmpty()) {
-        val tv = Theme.selectableText(activity, Theme.BODY_TEXT_SP, palette.ink)
-        tv.text = Markdown.render(activity, palette, answer)
-        turn.contentBox.addView(tv, LinearLayout.LayoutParams(
+        // 用 renderInto：表格会渲染成原生 TableLayout，其它块仍是 TextView span。
+        val host = LinearLayout(activity).apply { orientation = LinearLayout.VERTICAL }
+        Markdown.renderInto(activity, palette, host, answer, thinking = false)
+        turn.contentBox.addView(host, LinearLayout.LayoutParams(
           ViewGroup.LayoutParams.MATCH_PARENT, ViewGroup.LayoutParams.WRAP_CONTENT,
         ).apply { topMargin = Theme.dp(activity, 6f) })
       }
@@ -810,21 +814,57 @@ class NativeChatView(private val activity: Activity, private val shell: ShellAct
     while (segStart < blocks.length()) {
       val first = blocks.optJSONObject(segStart) ?: break
       if (first.optString("kind") == "text") {
-        // 连续正文
         while (segStart < blocks.length() && blocks.optJSONObject(segStart)?.optString("kind") == "text") {
           textBuf.append(blocks.optJSONObject(segStart)?.optString("text") ?: "")
           segStart++
         }
         flushText()
       } else {
-        // 连续非正文（工具/思考/sub）交给 inflateHistoryRows 一次处理（sub 要嵌父行）
         val start = segStart
         while (segStart < blocks.length() && blocks.optJSONObject(segStart)?.optString("kind") != "text") {
           segStart++
         }
-        inflateHistoryRows(turn, (start until segStart).mapNotNull { blocks.optJSONObject(it) }, turn.contentBox)
+        val group = (start until segStart).mapNotNull { blocks.optJSONObject(it) }
+        addCollapsibleGroup(turn, group)
       }
     }
+  }
+
+  /** 连续非正文块 → 一个可折叠组：页眉「X次思考 Y次工具调用」，点开才 inflate 明细。 */
+  private fun addCollapsibleGroup(turn: Turn, group: List<JSONObject>) {
+    if (group.isEmpty()) return
+    val thoughts = group.count { it.optString("kind") == "thought" }
+    val tools = group.count { it.optString("kind") !in setOf("thought", "text") }
+    val wrap = LinearLayout(activity).apply { orientation = LinearLayout.VERTICAL }
+    val header = LinearLayout(activity).apply {
+      orientation = LinearLayout.HORIZONTAL
+      gravity = Gravity.CENTER_VERTICAL
+      minimumHeight = Theme.dp(activity, 28f)
+      isClickable = true
+    }
+    header.addView(Theme.text(activity, 12.5f, palette.muted).apply {
+      text = "进行了 $thoughts 次思考，$tools 次工具调用"
+    }, LinearLayout.LayoutParams(0, ViewGroup.LayoutParams.WRAP_CONTENT, 1f))
+    header.addView(Glyphs.ChevronDown(activity, palette.muted, 12f), LinearLayout.LayoutParams(
+      Theme.dp(activity, 12f), Theme.dp(activity, 12f),
+    ))
+    val detail = LinearLayout(activity).apply {
+      orientation = LinearLayout.VERTICAL
+      visibility = View.GONE
+    }
+    var inflated = false
+    header.setOnClickListener {
+      detail.visibility = if (detail.visibility == View.VISIBLE) View.GONE else View.VISIBLE
+      if (detail.visibility == View.VISIBLE && !inflated) {
+        inflated = true
+        inflateHistoryRows(turn, group, detail)
+      }
+    }
+    wrap.addView(header)
+    wrap.addView(detail)
+    turn.contentBox.addView(wrap, LinearLayout.LayoutParams(
+      ViewGroup.LayoutParams.MATCH_PARENT, ViewGroup.LayoutParams.WRAP_CONTENT,
+    ).apply { topMargin = Theme.dp(activity, 4f) })
   }
 
   /** 把一组历史工具/思考块 inflate 成活动行，挂进 [host]。逻辑与 [materialize] 一致。 */
@@ -835,12 +875,17 @@ class NativeChatView(private val activity: Activity, private val shell: ShellAct
         "sub" -> {
           val parent = callIdRows[b.optString("parentCallId")]
           if (parent != null) {
-            val line = Theme.text(activity, 11f, palette.muted, Theme.Face.MONO).apply {
-              text = "↳ " + toolTitle(b.optString("name")) + "  " + oneLine(b.optString("text")).take(50)
-            }
-            parent.detail.addView(line, LinearLayout.LayoutParams(
-              ViewGroup.LayoutParams.MATCH_PARENT, ViewGroup.LayoutParams.WRAP_CONTENT,
-            ).apply { topMargin = Theme.dp(activity, 3f) })
+            // 子调用做成可点开的活动行，嵌在父工具行的详情里（对齐网页版：子调用能展开看参数/输出）。
+            val subName = jstr(b, "name")
+            val subArgs = jstr(b, "text")
+            val subRow = addRow(turn, kindFromToolName(subName), oneLine(subArgs).take(50), "↳ " + toolTitle(subName), parent.detail)
+            subRow.rowView.setPadding(Theme.dp(activity, 21f), subRow.rowView.paddingTop, 0, subRow.rowView.paddingBottom)
+            subRow.ioIn = addIoBlock(subRow.detail, "输入")
+            subRow.ioOut = addIoBlock(subRow.detail, "输出")
+            if (subArgs.isNotEmpty()) subRow.ioIn?.text = renderToolInput(subName, subArgs)
+            val subOut = jstr(b, "output")
+            subRow.ioOut?.text = renderToolOutput(subOut.ifEmpty { "{ }" })
+            finishRow(subRow)
           }
         }
         "context" -> {
@@ -866,10 +911,10 @@ class NativeChatView(private val activity: Activity, private val shell: ShellAct
           finishRow(row)
         }
         else -> {
-          val name = b.optString("name")
-          val args = b.optString("text")
-          val callId = b.optString("callId")
-          val diff = b.optString("diff")
+          val name = jstr(b, "name")
+          val args = jstr(b, "text")
+          val callId = jstr(b, "callId")
+          val diff = jstr(b, "diff")
           // 有 diff（编辑/写入）：用专门的 diff 样式，不再显示「输入」「输出」两块。
           if (diff.isNotEmpty()) {
             val row = addRow(turn, kind, name.ifEmpty { "调用" }, toolTitle(name), host).apply {
@@ -895,8 +940,8 @@ class NativeChatView(private val activity: Activity, private val shell: ShellAct
               row.ioIn?.text = renderToolInput(name, args)
               row.prev.text = toolPreview(name, args).ifEmpty { toolTitle(name) }
             }
-            val rawOut = b.optString("error").ifEmpty { b.optString("output") }
-            row.ioOut?.text = renderToolOutput(rawOut)
+            val rawOut = jstr(b, "error").ifEmpty { jstr(b, "output") }
+            row.ioOut?.text = renderToolOutput(rawOut.ifEmpty { "{ }" })
             finishRow(row)
           }
         }
@@ -1273,8 +1318,7 @@ class NativeChatView(private val activity: Activity, private val shell: ShellAct
     val labelView = Theme.text(activity, 12.5f, labelColor, kind == "thought").apply {
       text = label
       gravity = Gravity.CENTER_VERTICAL // 与图标、预览严格同一条中线
-      // includeFontPadding=false 与 Theme.text 一致：字体的额外留白会把中文基线抬高，
-      // 和居中的图标对不齐（真机实测图标偏上）。
+      // 三栏统一关字体留白：留白会把中文基线抬高，与居中的图标错开（MuMu 真机实测）。
       includeFontPadding = false
     }
     rowView.addView(labelView, LinearLayout.LayoutParams(
@@ -1288,14 +1332,14 @@ class NativeChatView(private val activity: Activity, private val shell: ShellAct
       maxLines = 1
       ellipsize = TextUtils.TruncateAt.END
       gravity = Gravity.CENTER_VERTICAL
-      includeFontPadding = true
+      includeFontPadding = false
     }
     rowView.addView(prev, LinearLayout.LayoutParams(0, Theme.dp(activity, ROW_ICON_DP), 1f).apply {
       marginStart = Theme.dp(activity, 6f)
     })
     val dur = Theme.text(activity, 9.5f, palette.muted).apply {
       gravity = Gravity.END or Gravity.CENTER_VERTICAL
-      includeFontPadding = true
+      includeFontPadding = false
     }
     rowView.addView(dur, LinearLayout.LayoutParams(
       ViewGroup.LayoutParams.WRAP_CONTENT, Theme.dp(activity, ROW_ICON_DP),
@@ -1443,23 +1487,8 @@ class NativeChatView(private val activity: Activity, private val shell: ShellAct
   private fun renderToolOutput(raw: String): CharSequence =
     JsonHighlight.renderAuto(activity, palette, raw)
 
-  /** diff 渲染：新增行绿、删除行红，其余中性色，等宽显示。 */
-  private fun renderDiff(diff: String): CharSequence {
-    val out = SpannableStringBuilder()
-    diff.lineSequence().forEach { line ->
-      val start = out.length
-      out.append(line).append('\n')
-      val color = when {
-        line.startsWith("+++") || line.startsWith("---") -> palette.muted
-        line.startsWith("+") -> palette.diffAdd
-        line.startsWith("-") -> palette.diffDel
-        else -> palette.ink2
-      }
-      out.setSpan(ForegroundColorSpan(color), start, out.length - 1, Spanned.SPAN_EXCLUSIVE_EXCLUSIVE)
-    }
-    out.setSpan(TypefaceSpan("monospace"), 0, out.length, Spanned.SPAN_EXCLUSIVE_EXCLUSIVE)
-    return out
-  }
+  /** diff 渲染交给 DiffRender：unified hunk、行底色、+/- 标记与词级高亮都收在那里。 */
+  private fun renderDiff(diff: String): CharSequence = DiffRender.render(palette, diff)
 
   private fun refreshTool(turn: Turn, callId: String = "") {
     val key = callId.ifEmpty { turn.currentToolName }
@@ -2380,6 +2409,13 @@ class NativeChatView(private val activity: Activity, private val shell: ShellAct
     return if (parts.size > 2) parts.takeLast(2).joinToString("/") else norm
   }
 
+  /** JSONObject.optString 遇 JSON null 会返回字符串 "null"；归一是空串，避免把 null 画到界面上。 */
+  private fun jstr(o: JSONObject?, key: String, fallback: String = ""): String {
+    if (o == null) return fallback
+    val v = o.optString(key, fallback)
+    return if (v == "null" || v == "NULL") fallback else v
+  }
+
   /** 压成一行：去掉 JSON 结构噪声与多余空白，再截断。 */
   private fun oneLine(raw: String): String {
     val flat = raw.replace('\n', ' ').replace('\r', ' ').replace(Regex("\\s+"), " ").trim()
@@ -2424,36 +2460,73 @@ class NativeChatView(private val activity: Activity, private val shell: ShellAct
     } }
   }
 
-  /** 模型弹层：拉 models.list，按 provider 分组 + 搜索，点一行切 models.select。 */
+  /** 模型弹层：先用缓存立即显示，后台刷新；按 provider 分组 + 搜索，点一行切 models.select。 */
   private fun openModelSheet() {
     val sessionId = shell.currentSessionId
     if (sessionId.isEmpty()) {
       Toast.makeText(context, "还没有打开的会话", Toast.LENGTH_SHORT).show()
       return
     }
+    // 1) 先显示缓存（若有）——开 App 首次点开不用等网络。
+    val cached = loadModelCache()
+    if (cached != null) {
+      modelGroupsJson = cached.optJSONArray("groups") ?: JSONArray()
+      cached.optJSONObject("current")?.let { applyCurrentModel(it) }
+      showModelPanel()
+    }
+    // 2) 后台刷新：缓存超过 TTL 才重取（新鲜直接用缓存），避免每次开 App 都拉。
+    val prefs = activity.getSharedPreferences(MODEL_CACHE_PREFS, android.content.Context.MODE_PRIVATE)
+    val age = System.currentTimeMillis() - prefs.getLong(MODEL_CACHE_AT, 0L)
+    if (cached != null && age < MODEL_CACHE_TTL_MS) return
     val body = JSONObject().put("action", "models.list").put("sessionId", sessionId)
     NativeCapabilities.call(shell.relayPort, body) { result -> post {
       if (!result.optBoolean("ok")) {
-        val why = result.optJSONObject("error")?.optString("message", "") ?: ""
-        android.util.Log.i("DshPocket", "models.list 失败 " + why)
-        Toast.makeText(context, "模型列表拉取失败", Toast.LENGTH_SHORT).show()
+        if (cached == null) {
+          val why = result.optJSONObject("error")?.optString("message", "") ?: ""
+          android.util.Log.i("DshPocket", "models.list 失败 " + why)
+          Toast.makeText(context, "模型列表拉取失败", Toast.LENGTH_SHORT).show()
+        }
         return@post
       }
       modelGroupsJson = result.optJSONArray("groups") ?: JSONArray()
-      val current = result.optJSONObject("current")
-      if (current != null) {
-        modelProvider = current.optString("provider", modelProvider)
-        val cur = current.optString("model", "")
-        if (cur.isNotEmpty()) applyModelLabel(cur)
-      }
-      inlinePanel.show(modelChip, NativeInlinePanel.PanelConfig(
-        "选择模型",
-        header = if (modelName.isEmpty()) "当前会话使用 · 默认模型" else "当前会话使用 · " + modelName,
-        searchHint = "搜索模型", groups = buildModelGroups(""),
-        onQueryChanged = { q -> inlinePanel.updateGroups(buildModelGroups(q)) },
-        quickSearches = listOf("V4.1", "flash", "free"),
-      ))
+      result.optJSONObject("current")?.let { applyCurrentModel(it) }
+      saveModelCache(result)
+      if (inlinePanel.isOpen()) inlinePanel.updateGroups(buildModelGroups(""))
+      else showModelPanel()
     } }
+  }
+
+  /** 用 current 更新当前模型的高亮信息（provider + name）。 */
+  private fun applyCurrentModel(current: JSONObject) {
+    modelProvider = current.optString("provider", modelProvider)
+    val cur = current.optString("model", "")
+    if (cur.isNotEmpty()) applyModelLabel(cur)
+  }
+
+  private fun showModelPanel() {
+    inlinePanel.show(modelChip, NativeInlinePanel.PanelConfig(
+      "选择模型",
+      header = if (modelName.isEmpty()) "当前会话使用 · 默认模型" else "当前会话使用 · " + modelName,
+      searchHint = "搜索模型", groups = buildModelGroups(""),
+      onQueryChanged = { q -> inlinePanel.updateGroups(buildModelGroups(q)) },
+      quickSearches = listOf("V4.1", "flash", "free"),
+    ))
+  }
+
+  private fun loadModelCache(): JSONObject? = try {
+    val prefs = activity.getSharedPreferences(MODEL_CACHE_PREFS, android.content.Context.MODE_PRIVATE)
+    val json = prefs.getString(MODEL_CACHE_JSON, null) ?: return null
+    JSONObject(json)
+  } catch (_: Throwable) { null }
+
+  private fun saveModelCache(result: JSONObject) {
+    try {
+      val prefs = activity.getSharedPreferences(MODEL_CACHE_PREFS, android.content.Context.MODE_PRIVATE)
+      prefs.edit()
+        .putString(MODEL_CACHE_JSON, result.toString())
+        .putLong(MODEL_CACHE_AT, System.currentTimeMillis())
+        .apply()
+    } catch (_: Throwable) {}
   }
 
   /** 把 models.list 的 groups 拍成面板行；query 命中 id 或 name，分组固定。 */

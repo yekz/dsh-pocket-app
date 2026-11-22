@@ -15,12 +15,14 @@ test('diffFromArgs：edit 的 old_string/new_string 生成 diff（真实参数�
 
 test('diffFromArgs：单行改动也生成 -/+ 两行', () => {
   const diff = diffFromArgs(JSON.stringify({ file_path: 'a.js', old_string: 'foo', new_string: 'bar' }));
-  assert.equal(diff, '-foo\n+bar');
+  assert.match(diff, /^@@ /, '带 hunk 头');
+  assert.ok(diff.includes('-foo\n+bar'));
 });
 
 test('diffFromArgs：write 的 content 视为整文件新增', () => {
   const diff = diffFromArgs(JSON.stringify({ file_path: 'a.js', content: 'line1\nline2' }));
-  assert.equal(diff, '+line1\n+line2');
+  assert.match(diff, /^@@ /, '带 hunk 头');
+  assert.ok(diff.includes('+line1\n+line2'));
 });
 
 test('diffFromTexts：相同文本无增删行', () => {

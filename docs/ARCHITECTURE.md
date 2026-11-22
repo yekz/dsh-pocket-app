@@ -147,6 +147,7 @@ App 只走一条路径：原生 webview 加载远程页，再由 `lib.rs` 注入
 | 会话快照端点 | `lib/sessions.mjs` `SESSIONS_PATH` / `SESSIONS_STREAM_PATH` | 代理、壳侧拉取方都引用它，不硬编码路径 |
 | 产物快照 / 推送 / 下载端点 | `lib/artifacts.mjs` `ARTIFACTS_PATH` / `ARTIFACTS_STREAM_PATH` / `FILE_DOWNLOAD_PATH` | 代理短路、Rust 订阅与注入立面、Kotlin 抽屉都引用同一路径；跨四处由 `test/guards/ssot.test.js` 与 `test/guards/artifacts-wiring.test.js` 比对，不硬编码第二份 |
 | 原生排队消息端点 | `lib/native/queue.mjs` `NATIVE_QUEUE_PATH` | 代理短路、Kotlin `NativeQueue.PATH` 与守卫 `test/guards/native-queue-wiring.test.js` 三处比对同值；编辑/删除/插话的 wire 形状见 `docs/方案/2026-11-22-排队消息.md` |
+| 原生 diff 算法与渲染 | `lib/native/diff.mjs` `diffLines` / `unifiedDiff` | 行对齐与 hunk 头只在这里生成，`lib/native/history.mjs` 的 `diffFromTexts` / `diffFromArgs` 复用；Kotlin `DiffRender.kt` 只负责上色，配色取自 `Theme.Palette`。守卫 `test/guards/native-chat-diff-render.test.js` |
 | 底栏计数端点 | `lib/live.mjs` `LIVE_PATH` | 代理引用它；壳里注入脚本写的字面量由 `test/guards/live-wiring.test.js` 与 `app/src-tauri/src/lib.rs` 的 Rust 用例双向比对 |
 | SSE 合流端点 | `lib/sse-mux.mjs` `SSE_MUX_PATH` | 注入脚本用 JSON 拼入 |
 | AG-UI run 端点 | `lib/agui.mjs` `AGUI_RUN_PATH` | Rust 转发、本地页 fetch shim 都引用同一路径；跨语言三处由 `test/guards/agui-wiring.test.js` 比对 |

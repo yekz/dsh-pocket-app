@@ -1,7 +1,6 @@
-// 原生历史回放：同一轮思考合并、工具调用按 callId 与结果合并。
-// 红测试先行（铁律 2）：先写当前会失败的用例，再改 lib/native/history.mjs 转绿。
-// 回归背景：ab13cdde 会话末轮 7 段 reasoning 被拆成 7 行 24 字预览，
-// 18 次 tool-call + 18 条 tool/result 被拆成 36 张卡，点开详情还空白。
+// 原生历史回放：每段 reasoning 独立成思考块、工具调用按 callId 与结果合并。
+// 回归背景：曾把 116 段 reasoning 合并成 7 块，导致折叠组满屏「0 次思考」；
+// 每段独立后与网页版逐段思考一致。
 import { test } from 'node:test';
 import assert from 'node:assert/strict';
 
@@ -12,7 +11,7 @@ const userEvent = (text = '问题') => ({
   data: { source: { kind: 'user' }, content: [{ type: 'text', text }] },
 });
 
-test('同一 assistant 轮次的多段 reasoning 合并为一个 thought block，正文按序拼接', () => {
+test('每段 reasoning 独立成一个 thought block（不合并，对齐网页版逐段思考）', () => {
   const turns = deriveTurns([
     userEvent(),
     {
@@ -37,9 +36,10 @@ test('同一 assistant 轮次的多段 reasoning 合并为一个 thought block�
   const assistant = turns.find((t) => t.role === 'assistant');
   assert.ok(assistant, '应有一条 assistant 轮次');
   const thoughts = assistant.blocks.filter((b) => b.kind === 'thought');
-  assert.equal(thoughts.length, 1, '多段 reasoning 必须合并成一块，不能一段一行');
-  assert.equal(thoughts[0].text, '第一段。第二段。', '合并后正文按原始顺序拼接');
-  assert.equal(assistant.thoughts, 2, '思考次数仍是原始段数，不能被合并数覆盖');
+  assert.equal(thoughts.length, 2, '多段 reasoning 各成一块，不能合并（否则满屏 0 思考）');
+  assert.equal(thoughts[0].text, '第一段。', '第一段思考独立');
+  assert.equal(thoughts[1].text, '第二段。', '第二段思考独立');
+  assert.equal(assistant.thoughts, 2, '思考次数等于原始段数');
   assert.equal(assistant.blocks.filter((b) => b.kind !== 'text' && b.kind !== 'thought').length, 1,
     '跨多个 assistant/message 的 tool-call 也不能被拆散或丢失');
 });

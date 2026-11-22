@@ -51,7 +51,9 @@ test('Markdown 只在合并落盘处解析一次', () => {
   const calls = chatView.match(/Markdown\.render\(/g) || [];
   // 历史渲染：answerView 正文、materialize 思考、交错渲染正文段、交错渲染思考行；
   // 合并落盘：正文与思考。都在一次性路径，不在逐帧流式路径。
-  assert.equal(calls.length, 5, 'Markdown.render 只在历史/合并落盘的一次性路径出现');
+  assert.equal(calls.length, 4, 'Markdown.render 只在历史思考详情/合并落盘的一次性路径出现');
+  // 正文段走 renderInto → 表格用原生 TableLayout，不是 TextView 拼字符
+  assert.match(chatView, /Markdown\.renderInto\(/, '正文段用 renderInto 渲染表格');
   assert.match(flush, /row\.body\?\.text = Markdown\.render/, '思考正文也要按 markdown 渲染');
 });
 

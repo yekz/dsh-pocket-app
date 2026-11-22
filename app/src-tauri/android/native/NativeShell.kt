@@ -444,8 +444,23 @@ class NativeShell(
       },
     )
     chatView = chat
-    // 键盘跟随交给 Activity 的 adjustResize：host 缩小时 chat 用 MATCH_PARENT + 固定
-    // bottomMargin（底栏高度）自动缩到底栏上方，不需要手动叠 ime（那样会双重计算留空块）。
+    // 按顶栏/底栏的真实边界对一次 margin，消除写死的 54/56dp 与实际高度不符造成的空白。
+    // 只按 bar.bottom / foot.top 量，不叠 ime（键盘交给 host 的 inset padding 统一处理）。
+    val fitChatBars = {
+      val bar = topBar
+      val foot = footBar
+      val lp = chat.layoutParams as? FrameLayout.LayoutParams
+      if (bar != null && foot != null && lp != null && host.height > 0) {
+        val top = bar.bottom
+        val bottom = host.height - foot.top
+        if (top > 0 && bottom > 0 && (lp.topMargin != top || lp.bottomMargin != bottom)) {
+          lp.topMargin = top
+          lp.bottomMargin = bottom
+          chat.layoutParams = lp
+        }
+      }
+    }
+    host.post { fitChatBars() }
 
     // 进度层最后加：跨机器切会话要导航，页面一换本地页的 JS 就没了，这段等待只有原生层能画。
     val progress = OpenProgressOverlay(activity)

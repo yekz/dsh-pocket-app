@@ -37,14 +37,16 @@ test('模式 chip 是纯文字只读，不设点击', () => {
 });
 
 test('模型面板分组 + 搜索 + 过滤后只更新列表', () => {
-  const m = bodyOf(view, 'private fun openModelSheet()');
-  ok(/NativeInlinePanel\.PanelConfig/, m, '走内联面板配置');
-  ok(/searchHint = "搜索模型"/, m, '要有搜索框');
-  ok(/onQueryChanged = /, m, '搜索变化回调');
+  // 面板配置在 showModelPanel（缓存命中/刷新两条路径共用）
+  const p = bodyOf(view, 'private fun showModelPanel(');
+  ok(/NativeInlinePanel\.PanelConfig/, p, '走内联面板配置');
+  ok(/searchHint = "搜索模型"/, p, '要有搜索框');
+  ok(/onQueryChanged = /, p, '搜索变化回调');
   const g = bodyOf(view, 'private fun buildModelGroups(');
   ok(/NativeInlinePanel\.Group\(/, g, '按 provider 分组');
   ok(/picked =/, g, '当前模型要勾选');
-  ok(/inlinePanel\.updateGroups\(/, m, '过滤只更新列表，不重建搜索框');
+  const m = bodyOf(view, 'private fun openModelSheet(');
+  ok(/inlinePanel\.updateGroups\(/, m, '缓存刷新后只更新列表，不重建搜索框');
 });
 
 test('权限面板显示当前值，危险档在面板内二次确认', () => {

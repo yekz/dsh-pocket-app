@@ -336,3 +336,11 @@
 - **根因**：`Turn.rowsBox = LinearLayout(activity)` 没设 orientation，**默认是 HORIZONTAL**。摘要行 `rowView` 与详情 `detail` 于是被并排放在同一行：`rowView` 占满 1356px，`detail` 被挤到 x=1398（屏幕宽 1440），完全画在屏幕外。文本、颜色、宽度全部正常，只是坐标错了。次生坑：历史 `materialize()` 里 `row.body?.text = ...` 写的是一个 null 引用（`addRow` 不建 body，只有实时 `ensureThought` 才建），所以即使详情在屏幕内，历史思考行展开也是空容器。
 - **判据**：给展开的 `detail` 打 `getLocationOnScreen`，`x≈1398`（屏幕外）而非 `x≈35` 即命中；`detail.width` 与 `body.width` 正常、`body.text.length` 正常、颜色非背景色，排除数据/颜色猜测。真机上用 `adb logcat -s DshPocket` 看临时诊断最省事（本坑就是这样定位的）。
 - **姿势**：① 所有「上下叠放」的 LinearLayout 必须显式 `orientation = VERTICAL`，不要赌默认值——竖向容器里想横排的那几处（foldRow、rowView）才保留默认横向或显式 HORIZONTAL；② 往只有 `Row` 壳的视图里写正文前，确认 body TextView 真的被 `addView` 过，`?.text =` 静默丢弃是这类空白的高频来源；③ 排查「占位但看不见」按坐标 → 可见性 → 文本长度 → 颜色的顺序，先量 `getLocationOnScreen` 和 measuredW/H，别从配色猜起（本坑先误判成对比度/宽度 0 两轮，靠坐标一锤定音）。
+
+### 5.13 通过工具写源码时，反斜杠转义被吃掉
+
+- **现象**：写好的守卫正则 `/DiffRender\.render\(/` 在文件里变成 `/DiffRender.render(/`，Node 直接 `SyntaxError: Unterminated group`；Kotlin 的 `"\n"` / `'\n'` 变成真实换行，Gradle 报 `Expecting '"'` 与 `Incorrect character literal`。
+- **根因**：源码先经过一层 JS 模板字符串再落盘，`\.` 在模板里不是转义序列，只剩 `.`；`\n` 则先变成真实换行再写进文件。JSON→TS→模板三层各吃一层反斜杠。
+- **判据**：`npm test` 或 `npm run android` 的报错指向刚写的那几行，读文件看到字面量里出现了真实换行、正则缺反斜杠。
+- **姿势**：经工具写含正则或转义字符的源码时，用 `includes('字面串')` 代替正则字面量；必须保留反斜杠时用 `String.fromCharCode(92)` 拼接，或写文件后立刻读回相关行确认。守卫里优先 `includes`，既避开转义也更好读。
+

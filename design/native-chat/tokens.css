@@ -13,6 +13,7 @@
   --current:rgba(20,20,19,0.05);      /* 0x0D141413 */
   --lan:#3F7A5A;        --pulse:#2FA85B;     --done:#29C258;   --off:#A8493A;
   --blue:#3B6EA5;       --diffAdd:#00C853;   --diffDel:#FF1744;
+  --diffAddBg:#E6FFED;  --diffDelBg:#FFEEF0; --diffAddStrong:#1A7F37; --diffDelStrong:#B31D28;
   --scrim:rgba(0,0,0,0.4);            /* 0x66000000 */
 
   /* ---- 字体栈（系统栈，与 Kotlin serif/sans/mono 对齐）---- */
@@ -53,5 +54,6 @@ html[data-theme="dark"] {
   --current:rgba(245,244,239,0.08);   /* 0x14F5F4EF */
   --lan:#7FB894;        --pulse:#3AC56A;     --done:#29C258;   --off:#E0938A;
   --blue:#7FA9D8;       --diffAdd:#00E676;   --diffDel:#FF5252;
+  --diffAddBg:#183D24;  --diffDelBg:#4A1D24; --diffAddStrong:#7EE787; --diffDelStrong:#FF9492;
   --scrim:rgba(0,0,0,0.4);
 }
