@@ -10,7 +10,9 @@ const read = (rel) => readFileSync(new URL(`../../${rel}`, import.meta.url), 'ut
 
 test('openChatView 入口上报 server/session 与 invoke/Channel 类型', () => {
   const main = read('app/src/main.js');
-  const block = main.match(/async function openChatView[\s\S]{0,2000}?\n}/);
+  // 上限按函数体实际长度留足余量，以顶格 `}` 为函数结束标志。写死太短会在
+  // openChatView 变长后匹配不到，两个断言一起假失败（PITFALLS §5.38 同类坑）。
+  const block = main.match(/async function openChatView[\s\S]{0,4000}?\n}/);
   assert.ok(block, '要找得到 openChatView');
   assert.match(block[0], /PocketUI\?\.logWrite\?\./, '入口要经桥上报');
   assert.match(block[0], /invoke=\$\{typeof window\.__TAURI__\?\.core\?\.invoke\}/,
@@ -21,7 +23,9 @@ test('openChatView 入口上报 server/session 与 invoke/Channel 类型', () =>
 
 test('openChatView 挂载失败把错误内容上报到日志页，不再只 console.error', () => {
   const main = read('app/src/main.js');
-  const block = main.match(/async function openChatView[\s\S]{0,2000}?\n}/);
+  // 上限按函数体实际长度留足余量，以顶格 `}` 为函数结束标志。写死太短会在
+  // openChatView 变长后匹配不到，两个断言一起假失败（PITFALLS §5.38 同类坑）。
+  const block = main.match(/async function openChatView[\s\S]{0,4000}?\n}/);
   assert.match(block[0], /report\('error'/, 'catch 要用 error 级上报');
   assert.match(block[0], /原生聊天加载失败/, '要带错误上下文');
   assert.match(block[0], /err\?\.message \?\? err/, '要上报真实错误信息，不吞');
