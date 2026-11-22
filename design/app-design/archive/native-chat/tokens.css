@@ -1,0 +1,59 @@
+/* DSH Pocket · Native Chat · Design Tokens
+   色值按 design/TOKEN_MAP.md 的纯白口径（由暖纸映射而来），取值与实测见 PALETTE.md。
+   字号按 Theme.text 阶梯 (:157-158)。间距按 4/8。改这里 = 全屏一起变。 */
+
+:root {
+  /* ---- Light Palette (Theme.kt light) ---- */
+  --paper:#FFFFFF;      --surface:#FFFFFF;   --surface2:#F4F2F3;
+  --ink:#161616;        --ink2:#70696B;      --muted:#686264;  --faint:#6E686A; /* faint=文字档 5.45:1 */
+  --line:#E9E9E9;       --lineStrong:#DEDEDE;
+  --clay:#D97757;       --clayDeep:#C2603F;  --clayText:#A8502B;
+  --clayWash:rgba(217,119,87,0.14);   /* 纯白口径 .14，淡底上强调字 4.73:1 */
+  --clayWashSoft:rgba(217,119,87,0.06);
+  --current:rgba(20,20,19,0.05);      /* 0x0D141413 */
+  --lan:#17702F;        --pulse:#1A7F37;     --done:#1A7F37;   --off:#B31D28;
+  --blue:#184F95;       --diffAdd:#1A7F37;   --diffDel:#B31D28;
+  --diffAddBg:#E6FFED;  --diffDelBg:#FFEEF0; --diffAddStrong:#1A7F37; --diffDelStrong:#B31D28;
+  --scrim:rgba(0,0,0,0.4);            /* 0x66000000 */
+
+  /* ---- 字体栈（系统栈，与 Kotlin serif/sans/mono 对齐）---- */
+  --sans:-apple-system,BlinkMacSystemFont,"PingFang SC","HarmonyOS Sans SC","MiSans","Microsoft YaHei",sans-serif;
+  --serif:ui-serif,"Songti SC","Noto Serif CJK SC",serif;
+  --mono:ui-monospace,SFMono-Regular,Menlo,Consolas,monospace;
+
+  /* ---- 字号阶梯（Theme.text sp ≈ px 展示）---- */
+  --fs-xs:10.5px;  --fs-sm:11.5px;  --fs-md:13.5px;  --fs-lg:15px;  --fs-xl:17px;
+
+  /* ---- 间距 ---- */
+  --sp-1:4px; --sp-2:8px; --sp-3:12px; --sp-4:16px; --sp-5:20px; --sp-6:24px; --sp-8:32px;
+
+  /* ---- 圆角 ---- */
+  --r-sm:6px; --r-md:10px; --r-lg:14px; --r-pill:999px;
+
+  /* ---- 语义映射（组件只引用语义名）---- */
+  --bg:var(--paper);      --surface-card:var(--surface2);
+  --fg:var(--ink);        --fg2:var(--ink2);
+  --fg-muted:var(--muted);--fg-faint:var(--faint);
+  --border:var(--line);   --border-strong:var(--lineStrong);
+  --accent:var(--clay);   --accent-deep:var(--clayDeep); --accent-text:var(--clayText);
+  --accent-wash:var(--clayWash);
+  --accent-wash-soft:var(--clayWashSoft);
+  --on-accent:#141413;   /* 强调色上的文字：用 light ink，两种主题下对比都 ≥ 5:1 */
+  --ok:var(--pulse);      --ok-deep:var(--lan);  --danger:var(--off); --info:var(--blue);
+  --hl-current:var(--current);
+}
+
+html[data-theme="dark"] {
+  /* ---- Dark Palette (Theme.kt dark) ---- */
+  --paper:#191919;      --surface:#191919;   --surface2:#212121;
+  --ink:#FDFDFD;        --ink2:#BEB6B8;      --muted:#9A9395;  --faint:#9A9395;
+  --line:rgba(255,255,255,0.09);       --lineStrong:rgba(255,255,255,0.18);
+  --clay:#D97757;       --clayDeep:#EDA07F;  --clayText:#E08A67;
+  --clayWash:rgba(217,119,87,0.16);
+  --clayWashSoft:rgba(217,119,87,0.06);
+  --current:rgba(255,255,255,0.06);
+  --lan:#7EE787;        --pulse:#7EE787;     --done:#7EE787;   --off:#FF9492;
+  --blue:#8AB4F8;       --diffAdd:#7EE787;   --diffDel:#FF9492;
+  --diffAddBg:#183D24;  --diffDelBg:#4A1D24; --diffAddStrong:#7EE787; --diffDelStrong:#FF9492;
+  --scrim:rgba(0,0,0,0.4);
+}

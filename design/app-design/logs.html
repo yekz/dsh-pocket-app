@@ -1,0 +1,27 @@
+<!doctype html>
+<html lang="zh-CN">
+<head>
+<meta charset="UTF-8">
+<meta name="dsh-design" content="app">
+<meta name="viewport" content="width=device-width,initial-scale=1">
+<title>诊断日志 · dsh-pocket</title>
+<link rel="stylesheet" href="tokens.css">
+<link rel="stylesheet" href="app.css">
+<link rel="stylesheet" href="screens.css">
+</head>
+<body>
+<div class="screen">  <div class="status-bar"><span class="status-time">9:41</span><div class="status-icons"><svg width="16" height="12" viewBox="0 0 16 12" fill="currentColor" aria-hidden="true"><rect x="0" y="7" width="2.5" height="5" rx=".6"/><rect x="4.5" y="5" width="2.5" height="7" rx=".6"/><rect x="9" y="2.5" width="2.5" height="9.5" rx=".6"/><rect x="13.5" y="0" width="2.5" height="12" rx=".6"/></svg><div class="battery"><i></i></div></div></div>
+  <header class="topbar"><a class="icon-btn" href="sessions.html" aria-label="返回"><svg class="icon"><use href="icons.svg#i-back"/></svg></a><div class="title-wrap"><div class="title">日志 · ERROR</div></div><button class="icon-btn" aria-label="更多"><svg class="icon"><use href="icons.svg#i-more"/></svg></button></header>
+  <main class="msg-list" style="gap:12px">
+    <div class="search-row" style="border:1px solid var(--border);border-radius:8px;padding:0 12px">筛选日志（如 tailcat / timeout）</div>
+    <div style="display:flex;gap:8px"><span class="chip">INFO</span><span class="chip">WARN</span><span class="chip" style="background:var(--accent-wash);color:var(--accent-ink)">ERROR</span><span class="chip">网页错误</span></div>
+    <pre class="io-v" style="font-size:11px">12:39:02 [ERROR] tailcat: handshake timeout
+12:39:02 [ERROR] relay: stream closed by peer
+12:38:58 [ERROR] nav: session/native failed
+12:38:41 [ERROR] tailcat: dial 10.0.0.3:3081 timeout</pre>
+  </main>
+  <footer class="composer" style="border-top:1px solid var(--divider)"><div style="padding:8px 4px"><a class="drow" href="settings.html">‹ 返回设置</a></div></footer>
+  <div class="home-space"></div>
+</div>
+</body>
+</html>

@@ -1,0 +1,125 @@
+/* DSH Pocket · Native Chat v2 · Design Tokens
+   配色基准 = Claude Code Style 插件默认卡（dsh-claude-style/docs/STYLE.md 第 92 行 + generated:tokens 表）。
+   字号只用 12/14/16/20/24；间距只用 4 的倍数。数字按 dp 语义，1 设计 px = 1 Android dp。 */
+
+/* ---- 三个字体：与 Claude Style 插件同一份文件（OFL，见 fonts/OFL.txt） ---- */
+@font-face {
+  font-family: "Claude Style Inter";
+  src: url("fonts/InterVariable.woff2") format("woff2-variations");
+  font-weight: 100 900; font-style: normal; font-display: swap;
+}
+@font-face {
+  font-family: "Claude Style Noto Serif";
+  src: url("fonts/NotoSerifVariable.woff2") format("woff2-variations");
+  font-weight: 200 900; font-style: normal; font-display: swap;
+}
+@font-face {
+  font-family: "JetBrains Mono";
+  src: url("fonts/JetBrainsMonoVariable.woff2") format("woff2-variations");
+  font-weight: 100 800; font-style: normal; font-display: swap;
+}
+
+:root {
+  /* ---- 字体栈：三套，与插件一致 ---- */
+  --font-sans: "Claude Style Inter", "Noto Sans SC", "Source Han Sans SC", "PingFang SC", "Hiragino Sans GB", "Microsoft YaHei", sans-serif;
+  --font-serif: "Claude Style Noto Serif", "Noto Serif SC", "Songti SC", "Source Han Serif SC", Georgia, serif;
+  --font-mono: "JetBrains Mono", ui-monospace, "SF Mono", "Fira Code", Consolas, "Liberation Mono", Menlo, monospace, "Noto Sans SC", "PingFang SC";
+
+  /* ---- 字号阶梯（dp / sp 同数字）---- */
+  --fs-1: 12px;   /* 元信息、计时、角标 */
+  --fs-2: 14px;   /* 次要文字、标签、行内代码 */
+  --fs-3: 16px;   /* 正文 */
+  --fs-4: 20px;   /* 区块标题 */
+  --fs-5: 24px;   /* 屏幕主标题 */
+  --lh-body: 1.6;
+  --lh-tight: 1.3;
+
+  /* ---- 间距（4px 网格）---- */
+  --sp-1: 4px; --sp-2: 8px; --sp-3: 12px; --sp-4: 16px; --sp-5: 20px; --sp-6: 24px; --sp-8: 32px;
+
+  /* ---- 圆角 ---- */
+  --r-xs: 4px; --r-sm: 8px; --r-md: 12px; --r-lg: 16px; --r-pill: 999px;
+
+  /* ---- 浅色卡：Claude 默认 ---- */
+  --bg: #ffffff;
+  --surface-1: #fafafa;
+  --surface-2: #f4f2f3;
+  --surface-3: #f4f4f4;
+  --text: #161616;
+  --text-2: #70696b;
+  --text-3: #6e686a;      /* 三级文字：在 bg/panel/inset 上都 >= 4.5（#787274 只有 4.23） */
+  --text-4: #7d7779;      /* 只用于装饰与非文字：图标、分隔、禁用，不承载正文 */
+  --border: #e9e9e9;
+  --border-2: #dedede;
+  --divider: rgba(22, 22, 22, 0.05);
+  --accent: #d97757;
+  --accent-hover: #c46343;
+  --accent-ink: #a8502b;  /* 强调色文字：浅底上对比度 >= 4.5 */
+  --accent-graphic: #c2603f; /* 强调做图形：状态点、进度、焦点环；#d97757 在浅底正中只有 2.96–3.12 */
+  --accent-ink-wash: #a8502b; /* 压在强调淡底上的强调字：行内码、JSON 键 */
+  --accent-wash: rgba(217, 119, 87, 0.10);
+  --on-accent: #141413;   /* 强调色填充上的文字 */
+  --link: #a8502b;        /* 由强调色推出：插件推导值 #c46343 只有 4.03:1，取同族深一档到 5.46:1 */
+  --success: #1a7f37;
+  --success-dot: #1a7f37; /* 状态点专用：图形只需 3:1 */
+  --danger: #b31d28;
+  --code-bg: rgba(6, 6, 6, 0.05);
+  --code-text: #161616;
+  --focus: rgba(20, 20, 19, 0.45);
+  --shadow: 0 8px 32px rgba(22, 22, 22, 0.12);
+  --status-dot: #898781;
+  --status-await: #fab219;
+  --diff-add-bg: #e6ffed;
+  --diff-del-bg: #ffeff0;
+}
+
+html[data-theme="dark"], [data-theme="dark"] {
+  /* ---- 深色卡：Claude 默认 ---- */
+  --bg: #191919;
+  --surface-1: #1f1f1f;
+  --surface-2: #212121;
+  --surface-3: #282828;
+  --text: #fdfdfd;
+  --text-2: #beb6b8;
+  --text-3: #9a9395;      /* 三级文字：在 #282828 上 4.9（#8e8789 只有 4.2） */
+  --text-4: #776f71;      /* 只用于装饰与非文字 */
+  --border: rgba(255, 255, 255, 0.09);
+  --border-2: rgba(255, 255, 255, 0.18);
+  --divider: rgba(255, 255, 255, 0.06);
+  --accent: #d97757;
+  --accent-hover: #eb9170;
+  --accent-ink: #e08a67;
+  --accent-graphic: #eda07f;
+  --accent-ink-wash: #e08a67;
+  --accent-wash: rgba(217, 119, 87, 0.16);
+  --on-accent: #141413;
+  --link: #eb9170;        /* 由强调色推出（与 accent-hover 同源）：实测 7.38:1 on #191919 */
+  --success: #7ee787;
+  --success-dot: #7ee787;
+  --danger: #ff9492;
+  --code-bg: rgba(255, 255, 255, 0.05);
+  --code-text: #fdfdfd;
+  --focus: rgba(250, 249, 245, 0.60);
+  --shadow: 0 8px 32px rgba(0, 0, 0, 0.4);
+  --status-dot: #898781;
+  --status-await: #fab219;
+  --diff-add-bg: #183d24;
+  --diff-del-bg: #4a1d24;
+}
+
+/* 语义别名 */
+:root, html[data-theme="dark"], [data-theme="dark"] {
+  --canvas: var(--bg);
+  --card: var(--surface-1);
+  --inset: var(--surface-2);
+  --hover: var(--surface-3);
+  --fg: var(--text);
+  --fg-2: var(--text-2);
+  --fg-3: var(--text-3);
+  --line: var(--border);
+  --brand: var(--accent);
+  --brand-graphic: var(--accent-graphic);
+  --brand-ink: var(--accent-ink);
+  --brand-ink-wash: var(--accent-ink-wash);
+  --brand-wash: var(--accent-wash);
+}

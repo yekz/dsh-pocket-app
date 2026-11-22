@@ -1,0 +1,33 @@
+<!doctype html>
+<html lang="zh-CN"><head><meta charset="UTF-8"><meta name="dsh-design" content="app"><meta name="viewport" content="width=device-width,initial-scale=1"><title>右侧栏</title>
+<link rel="stylesheet" href="shell/drawer.css"><style>
+html,body{margin:0;padding:0;background:var(--surface2);display:block}
+.screen{width:390px;height:844px;margin:0 auto;background:var(--paper);border:1px solid var(--line);border-radius:16px;overflow:hidden;position:relative}
+.status{height:44px;display:flex;align-items:center;justify-content:space-between;padding:0 16px;font-size:12px;font-weight:600;color:var(--ink);position:relative;z-index:3;border-bottom:1px solid var(--line)}
+.island{position:absolute;left:50%;top:8px;transform:translateX(-50%);width:104px;height:26px;border-radius:999px;background:var(--ink);z-index:2}
+.panel{width:100%;height:calc(100% - 44px);box-shadow:none;border-left:0;border-top:0}
+</style></head><body><div class="screen">
+<div class="status"><span>9:41</span><span>▮▮▮ 5G</span></div><div class="island"></div>
+<div class="panel B">
+  <div class="body">
+    <div class="sec">
+      <div class="dash"></div>
+      <div class="srow"><span class="stitle">会话产物</span><span class="time">16:42</span><span class="cnt">3 项</span></div>
+      <div class="arow"><span class="nm">report-final.pdf</span><span class="dl">↗</span><span class="meta">交付</span></div>
+      <div class="arow"><span class="nm">app.jsx</span><span class="dl">↗</span><span class="meta">改动 +12 −3</span></div>
+      <div class="arow"><span class="nm">design-notes.md</span><span class="dl">↗</span><span class="meta">改动 +4 −1</span></div>
+    </div>
+    <div class="sec">
+      <div class="dash"></div>
+      <div class="srow"><span class="stitle">积分</span><span class="time">16:41</span><span class="cnt">3 渠道</span></div>
+      <div class="cells">
+        <div class="cell"><div class="k">总积分</div><div class="v">12,480</div></div>
+        <div class="cell"><div class="k">临期</div><div class="v">320</div></div>
+        <div class="cell"><div class="k">限流</div><div class="v">1 个</div></div>
+      </div>
+      <div class="grphead"><span class="n">主账号</span><span class="v">9,120</span></div>
+      <div class="acc"><span class="dot on"></span><span class="n on">claude-pro</span><span class="v">9,120</span></div>
+      <div class="grphead"><span class="n">备用</span><span class="v">3,360</span></div>
+      <div class="acc"><span class="dot"></span><span class="n">backup-a</span><span class="soon">临期 320</span><span class="v">2,040</span></div>
+      <div class="acc"><span class="dot"></span><span class="n">backup-b</span><span class="v">1,320</span>
+</div></div></body></html>

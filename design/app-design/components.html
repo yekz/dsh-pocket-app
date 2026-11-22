@@ -1,0 +1,103 @@
+<!doctype html>
+<html lang="zh-CN">
+<head>
+<meta charset="UTF-8">
+<meta name="dsh-design" content="web">
+<meta name="viewport" content="width=device-width,initial-scale=1">
+<title>组件体系 · dsh-pocket App 设计 V2</title>
+<link rel="stylesheet" href="tokens.css">
+<link rel="stylesheet" href="app.css">
+<style>
+body{background:var(--surface-2);margin:0;font-family:var(--font-sans);color:var(--text)}
+.w{max-width:1320px;margin:0 auto;padding:40px 32px 80px}
+.h h1{font-size:var(--fs-5);font-weight:600;line-height:var(--lh-tight);margin:0 0 var(--sp-3)}
+.h p{font-size:var(--fs-2);color:var(--text-2);line-height:var(--lh-body);max-width:80ch}
+.h a{color:var(--link);text-decoration:underline}
+.grid{display:grid;grid-template-columns:repeat(auto-fit,minmax(340px,1fr));gap:var(--sp-5);margin-top:var(--sp-6)}
+.c{background:var(--bg);border:1px solid var(--border);border-radius:var(--r-md);padding:var(--sp-4);min-width:0}
+.c h2{font-size:var(--fs-3);font-weight:600;margin:0 0 var(--sp-1)}
+.c .d{font-size:var(--fs-1);color:var(--text-3);margin-bottom:var(--sp-4)}
+.row{display:flex;align-items:center;gap:var(--sp-2);flex-wrap:wrap;margin:var(--sp-2) 0}
+.lbl{font-family:var(--font-mono);font-size:var(--fs-1);color:var(--text-3);min-width:64px}
+.sw{display:inline-flex;align-items:center;gap:6px;font-size:var(--fs-1);color:var(--text-2)}
+.sw i{width:20px;height:20px;border-radius:var(--r-xs);border:1px solid var(--border)}
+.btns{display:flex;gap:var(--sp-2);flex-wrap:wrap;align-items:center}
+.btn{font-size:var(--fs-2);padding:var(--sp-2) var(--sp-4);border-radius:var(--r-pill);border:1px solid var(--border);background:var(--bg);color:var(--text)}
+.btn.pri{background:var(--accent);color:var(--on-accent);border-color:var(--accent);font-weight:600}
+.btn.gho{background:var(--inset)}
+.card-sm{background:var(--card);border:1px solid var(--border);border-radius:var(--r-md);padding:var(--sp-3)}
+.field{border:1px solid var(--border);border-radius:var(--r-sm);padding:var(--sp-2) var(--sp-3);font-size:var(--fs-2);color:var(--text-2);background:var(--bg)}
+.chip{display:inline-flex;align-items:center;font-size:var(--fs-1);color:var(--text-2);background:var(--inset);border-radius:var(--r-pill);padding:var(--sp-1) var(--sp-3)}
+.state{display:inline-flex;align-items:center;gap:6px;font-size:var(--fs-2);color:var(--text-2)}
+.dot{width:8px;height:8px;border-radius:50%;display:inline-block}
+.ty{font-size:var(--fs-3);line-height:var(--lh-body);margin:4px 0}
+.mono{font-family:var(--font-mono)}
+.serif{font-family:var(--font-serif);font-size:var(--fs-4)}
+.hint{font-size:var(--fs-1);color:var(--text-3);margin-top:var(--sp-3);line-height:1.5}
+a{color:var(--link)}
+</style>
+</head>
+<body>
+<div class="w">
+  <div class="h">
+    <div class="kicker" style="font-family:var(--font-mono);font-size:12px;color:var(--accent-ink);letter-spacing:.1em">COMPONENTS · V2</div>
+    <h1>组件体系 · 基于最新色卡</h1>
+    <p>所有取值来自 <a href="tokens.css">tokens.css</a>；色板与对比度实测见 <a href="PALETTE.md">PALETTE.md</a>；单位映射见 <a href="UNITS.md">UNITS.md</a>。本页只用 token，不写死颜色、字号或间距。日夜切换用右上按钮。</p>
+    <p style="margin-top:var(--sp-3)"><a href="index.html">← 设计台总入口</a> · <a href="catalog.html">全情况总览</a></p>
+  </div>
+  <button class="btn" id="tt" style="margin-top:var(--sp-4)">切换深色</button>
+  <div class="grid">
+    <div class="c"><h2>基准色</h2><div class="d">画布 / 浮层 / 内嵌 / 文字</div>
+      <div class="row"><span class="lbl">bg</span><span class="sw"><i style="background:var(--bg)"></i>#ffffff</span><span class="sw"><i style="background:var(--surface-1)"></i>#fafafa</span><span class="sw"><i style="background:var(--inset)"></i>#f4f2f3</span></div>
+      <div class="row"><span class="lbl">text</span><span class="sw"><i style="background:var(--text)"></i>主 18.1:1</span><span class="sw"><i style="background:var(--text-2)"></i>次 5.35:1</span><span class="sw"><i style="background:var(--text-3)"></i>三 5.45:1</span></div>
+      <div class="row"><span class="lbl">line</span><span class="sw"><i style="background:var(--border)"></i>描边</span><span class="sw"><i style="background:var(--border-2)"></i>强描边</span></div>
+    </div>
+    <div class="c"><h2>强调三档</h2><div class="d">同一陶土色，按用途分三档</div>
+      <div class="row"><span class="lbl">填充</span><span class="sw"><i style="background:var(--accent)"></i>#d97757</span><span class="lbl">图形</span><span class="sw"><i style="background:var(--accent-graphic)"></i>#c2603f</span></div>
+      <div class="row"><span class="lbl">文字</span><span class="sw"><i style="background:var(--accent-ink)"></i>#a8502b</span></div>
+      <div class="btns" style="margin-top:var(--sp-3)"><button class="btn pri">主按钮</button><span class="state"><i class="dot" style="background:var(--accent-graphic)"></i>进行中</span><span class="chip" style="color:var(--accent-ink)">行内码</span></div>
+      <p class="hint">填充做按钮底；图形做状态点、进度、焦点环；淡底上的字用第三档。</p>
+    </div>
+    <div class="c"><h2>按钮</h2><div class="d">主按钮唯一，次按钮弱化</div>
+      <div class="btns"><button class="btn pri">提交</button><button class="btn gho">跳过</button><button class="btn">取消</button></div>
+      <div class="btns" style="margin-top:var(--sp-3)"><button class="btn pri" style="border-radius:var(--r-sm)">圆角 12</button><button class="btn" style="border-radius:var(--r-sm)">描边</button></div>
+      <p class="hint">高度 40；圆角 pill 或 12；触控区 ≥ 44。</p>
+    </div>
+    <div class="c"><h2>状态与反馈</h2><div class="d">绿 / 红 / 黄，语义固定</div>
+      <div class="row"><span class="state"><i class="dot" style="background:var(--success)"></i>在线 · 完成</span><span class="state"><i class="dot" style="background:var(--danger)"></i>离线 · 错误</span><span class="state"><i class="dot" style="background:var(--status-await)"></i>待答</span></div>
+      <div class="card-sm" style="margin-top:var(--sp-3);background:var(--accent-wash);color:var(--accent-ink)">连接中断 · 重试</div>
+      <p class="hint">错误条用强调淡底，不用红色填充。</p>
+    </div>
+    <div class="c"><h2>字体</h2><div class="d">三套可变字体，与插件同源</div>
+      <div class="ty">正文 16 / 1.6 · 系统无衬线 UI</div>
+      <div class="ty serif">衬线 20 · 标题 / 思考</div>
+      <div class="ty mono">JetBrains Mono · 代码 / 数字</div>
+      <div class="row" style="margin-top:var(--sp-3)"><span class="chip">12</span><span class="chip">14</span><span class="chip">16</span><span class="chip">20</span><span class="chip">24</span></div>
+    </div>
+    <div class="c"><h2>间距与圆角</h2><div class="d">4px 网格，一套圆角</div>
+      <div class="row"><span class="lbl">间距</span><span class="chip">4</span><span class="chip">8</span><span class="chip">12</span><span class="chip">16</span><span class="chip">24</span><span class="chip">32</span></div>
+      <div class="row"><span class="lbl">圆角</span><span class="chip">4</span><span class="chip">8</span><span class="chip">12</span><span class="chip">16</span><span class="chip">999</span></div>
+      <div class="field" style="margin-top:var(--sp-3)">输入框 · 48 高</div>
+    </div>
+    <div class="c"><h2>diff</h2><div class="d">整行底色 + 标记列</div>
+      <div class="codeblock" style="margin:0"><pre><span class="del">- val body = JSONObject()</span>
+<span class="add">+ val cached = loadModelCache()</span>
+  fun renderHistory() {</pre></div>
+      <p class="hint">新增绿底绿字，删除红底红字，行尾 +N −N。</p>
+    </div>
+    <div class="c"><h2>导航与链接</h2><div class="d">可点元素统一焦点样式</div>
+      <div class="row"><a href="index.html">设计台总入口</a><a href="catalog.html">全情况总览</a><a href="integration.html">四方面整合</a></div>
+      <div class="row"><a href="sessions.html">会话列表</a><a href="settings.html">设置</a><a href="model.html">模型面板</a></div>
+      <p class="hint">链接色由强调色推出：浅 #a8502b，深 #eb9170。</p>
+    </div>
+  </div>
+</div>
+<script>
+document.getElementById('tt').addEventListener('click',function(){
+  var d=document.documentElement.getAttribute('data-theme')==='dark';
+  document.documentElement.setAttribute('data-theme',d?'light':'dark');
+  this.textContent=d?'切换深色':'切换浅色';
+});
+</script>
+</body>
+</html>

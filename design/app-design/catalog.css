@@ -1,0 +1,152 @@
+/* 原生渲染情况总览 · 版式。组件样式复用 app.css，颜色/字号/间距来自 tokens.css。 */
+html, body { height: auto; overflow: auto; }
+body { display: block; background: var(--surface-1); }
+
+.cat-layout { display: grid; grid-template-columns: 216px minmax(0, 1fr); min-height: 100vh; align-items: start; }
+
+
+}
+.cat-nav {
+  position: sticky; top: 0; height: 100vh; overflow-y: auto;
+  padding: var(--sp-6) var(--sp-4);
+  border-right: 1px solid var(--border); background: var(--bg);
+}
+.cat-brand { font-size: var(--fs-4); font-weight: 600; line-height: var(--lh-tight); }
+.cat-brand small { display: block; font-size: var(--fs-1); color: var(--fg-3); font-weight: 400; margin-top: var(--sp-2); }
+.cat-nav-group { margin-top: var(--sp-6); }
+.cat-nav-group b { display: block; font-size: var(--fs-1); color: var(--fg-3); margin-bottom: var(--sp-2); }
+.cat-nav a { display: block; font-size: var(--fs-2); color: var(--fg-2); padding: var(--sp-2) var(--sp-2); border-radius: var(--r-xs); }
+.cat-nav a:hover { background: var(--hover); color: var(--fg); }
+.cat-nav .theme-btn {
+  width: 100%; min-height: 40px; margin-top: var(--sp-6); border-radius: var(--r-sm);
+  background: var(--inset); color: var(--fg); font-size: var(--fs-2);
+}
+
+.cat-main { padding: var(--sp-8) var(--sp-8) 120px; max-width: 1180px; }
+.cat-hero { margin-bottom: var(--sp-8); }
+.cat-hero h1 { font-size: var(--fs-5); font-weight: 600; line-height: var(--lh-tight); margin: 0 0 var(--sp-3); }
+.cat-hero p { font-size: var(--fs-2); color: var(--fg-2); margin: 0 0 var(--sp-2); max-width: 72ch; line-height: var(--lh-body); }
+.cat-hero .kicker { font-family: var(--font-mono); font-size: var(--fs-1); color: var(--brand-ink); }
+.cat-section { margin-bottom: var(--sp-8); scroll-margin-top: var(--sp-4); }
+.cat-section > h2 {
+  font-size: var(--fs-4); font-weight: 600; line-height: var(--lh-tight);
+  margin: 0 0 var(--sp-2); padding-bottom: var(--sp-2); border-bottom: 1px solid var(--line);
+}
+.cat-section > p { font-size: var(--fs-2); color: var(--fg-2); margin: 0 0 var(--sp-4); }
+
+.case {
+  background: var(--bg); border: 1px solid var(--border); border-radius: var(--r-md);
+  margin-bottom: var(--sp-4); overflow: hidden;
+}
+.case-head { display: flex; align-items: center; gap: var(--sp-3); padding: var(--sp-3) var(--sp-4); border-bottom: 1px solid var(--divider); }
+.case-id { font-family: var(--font-mono); font-size: var(--fs-1); color: var(--brand-ink); background: var(--brand-wash); border-radius: var(--r-xs); padding: 2px 6px; flex: 0 0 auto; }
+.case-name { font-size: var(--fs-3); font-weight: 600; }
+.case-state { margin-left: auto; font-size: var(--fs-1); color: var(--fg-3); flex: 0 0 auto; }
+.case-body { padding: var(--sp-4); background: var(--bg); }
+.case-meta { padding: var(--sp-2) var(--sp-4); font-size: var(--fs-1); color: var(--fg-2); border-top: 1px solid var(--divider); line-height: 1.5; }
+.case-meta code { font-family: var(--font-mono); color: var(--brand-ink); }
+
+.demo {
+  width: 390px; max-width: 100%; background: var(--bg); color: var(--fg);
+  border: 1px solid var(--border); border-radius: var(--r-sm); padding: var(--sp-4);
+}
+.demo-grid { display: grid; grid-template-columns: repeat(auto-fit, minmax(390px, 1fr)); gap: var(--sp-4); }
+.demo-label { font-size: var(--fs-1); color: var(--fg-3); margin-bottom: var(--sp-2); }
+.demo .screen { height: auto; display: block; overflow: visible; }
+.demo .msg-list { overflow: visible; padding: 0; gap: var(--sp-3); }
+.demo .topbar { height: 48px; flex: none; border-bottom: 1px solid var(--divider); }
+.demo .composer { padding: var(--sp-2) 0 0; border-top: 1px solid var(--divider); }
+.demo .status-bar, .demo .home-space { display: none; }
+
+/* 弹层在总览页里改成静态展示，不锚在输入区上方 */
+.demo .panel, .demo .sheet, .demo .attach-panel { position: static; max-height: none; box-shadow: none; margin-top: var(--sp-2); }
+.demo .scrim { display: none; }
+.demo .qcard, .demo .codeblock, .demo .sheet-row, .demo .item { max-width: 100%; }
+.demo .composer { border: 0; }
+
+/* 外壳四区示意 */
+.shell-bar { display: flex; align-items: center; gap: var(--sp-3); min-height: 44px; padding: 0 var(--sp-3); background: var(--bg); border: 1px solid var(--border); border-radius: var(--r-sm); font-size: var(--fs-2); }
+.shell-bar .brandmark { font-family: var(--font-serif); font-weight: 600; font-size: var(--fs-3); }
+.shell-bar .gap { flex: 1 1 auto; }
+.shell-bar .key { min-width: 44px; min-height: 44px; display: flex; align-items: center; justify-content: center; border-radius: var(--r-sm); color: var(--text-2); }
+.shell-bar .pill { background: var(--accent-wash); color: var(--accent-ink); border-radius: var(--r-pill); padding: var(--sp-1) var(--sp-3); font-size: var(--fs-1); }
+.shell-bar .dot { width: 6px; height: 6px; border-radius: 50%; background: var(--success); }
+.shell-bar .dot.off { background: var(--danger); }
+.shell-drawer { background: var(--bg); border: 1px solid var(--border); border-radius: var(--r-sm); padding: var(--sp-3); }
+.shell-drawer .grp { font-size: var(--fs-1); color: var(--text-3); margin: var(--sp-2) 0 var(--sp-1); }
+.shell-drawer .row { display: flex; align-items: center; gap: var(--sp-2); min-height: 36px; padding: 0 var(--sp-2); border-radius: var(--r-xs); font-size: var(--fs-2); }
+.shell-drawer .row.current { background: var(--accent-wash); color: var(--accent-ink); }
+.shell-drawer .row .chip { margin-left: auto; font-size: var(--fs-1); color: var(--text-3); font-family: var(--font-mono); }
+.shell-foot { display: flex; align-items: center; gap: var(--sp-2); min-height: 40px; background: var(--bg); border-top: 1px solid var(--divider); padding: 0 var(--sp-2); }
+
+
+/* ---------- 体检修正 ---------- */
+.shell-drawer .row .chip { color: var(--text-2); }
+.act-row { overflow: hidden; }
+.act-row .prev { flex: 1 1 0; min-width: 0; }
+.act-row .dur, .act-row .diff { flex: 0 0 auto; white-space: nowrap; margin-left: var(--sp-2); }
+.demo-grid { grid-template-columns: repeat(auto-fit, minmax(min(390px, 100%), 1fr)); }
+.case-head { flex-wrap: wrap; row-gap: var(--sp-1); }
+.case-name { min-width: 0; }
+.case-state { margin-left: auto; }
+.io-v { word-break: normal; overflow-wrap: anywhere; white-space: pre-wrap; }
+.case-body table th:first-child, .case-body table td:first-child { white-space: nowrap; }
+/* overflow-x: clip 不创建滚动容器，sticky 才能生效 */
+body { overflow-x: clip; }
+.cat-main, .cat-nav { max-width: 100%; }
+
+
+/* ---------- 体检第二轮修正 ---------- */
+.cat-main, .cat-nav, .case, .case-body, .demo { min-width: 0; }
+html, body { width: 100%; max-width: 100%; }
+.act-row { display: grid !important; grid-template-columns: 16px max-content minmax(0,1fr) max-content max-content; column-gap: var(--sp-2); align-items: center; }
+.act-row > svg { width: 16px; height: 16px; }
+.act-row .prev { min-width: 0; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; padding-right: var(--sp-2); }
+.act-row .dur, .act-row .diff, .act-row .pulse { justify-self: end; white-space: nowrap; margin-left: 0; }
+.composer-input, .search-row input { min-height: 44px; }
+.fold-row { min-height: 44px; }
+.cat-nav a { min-height: 44px; display: flex; align-items: center; }
+.demo .io-v { white-space: pre-wrap; }
+.case-body table th { white-space: nowrap; }
+.pg-table td { white-space: nowrap; }
+
+/* ---------- 完整示例手机屏 ---------- */
+.phone-row { display: flex; gap: var(--sp-4); flex-wrap: wrap; margin: var(--sp-4) 0; align-items: flex-start; }
+.phone-col { min-width: 0; }
+.phone-label { font-size: var(--fs-2); font-weight: 600; margin-bottom: var(--sp-2); }
+.phone-note { font-size: var(--fs-1); color: var(--text-2); margin-top: var(--sp-2); max-width: 390px; line-height: 1.5; }
+.phone {
+  width: 390px; max-width: 100%; height: 844px; background: var(--bg);
+  border: 1px solid var(--border); border-radius: var(--r-lg);
+  overflow: hidden; display: flex; flex-direction: column;
+  font-family: var(--font-sans); color: var(--fg);
+}
+.phone .status-bar { flex: 0 0 54px; }
+.phone .topbar { flex: 0 0 56px; }
+.phone .msg-list { flex: 1 1 auto; min-height: 0; overflow-y: auto; scrollbar-width: none; }
+.phone .msg-list::-webkit-scrollbar { display: none; }
+.phone .composer { flex: 0 0 auto; }
+.phone .home-space { flex: 0 0 34px; }
+.phone .panel, .phone .sheet { position: static; box-shadow: none; max-height: none; margin-bottom: var(--sp-2); }
+@media (max-width: 480px) { .phone { width: 100%; height: 720px; } }
+.shell-bar span, .shell-drawer .row { white-space: nowrap; }
+.act-row .prev { max-width: 100%; }
+
+@media (max-width: 900px) {
+  .cat-layout { grid-template-columns: minmax(0, 1fr); }
+  .cat-nav { padding-top: 60px; }
+  .cat-nav { position: static; height: auto; border-right: 0; border-bottom: 1px solid var(--border); }
+  .cat-main { padding: var(--sp-5) var(--sp-4) 80px; }
+}
+
+/* ---------- 每个分区自带一张完整手机屏 ---------- */
+.s-grid { display: grid; grid-template-columns: minmax(0, 1fr) 412px; column-gap: var(--sp-6); align-items: start; }
+.s-main { min-width: 0; }
+.s-phone { position: sticky; top: var(--sp-4); min-width: 0; }
+.s-phone .phone-col { width: 390px; max-width: 100%; }
+.s-phone .phone-scale { transform: none; }
+.s-phone .phone { height: min(844px, calc(100vh - 88px)); }
+@media (max-width: 1180px) {
+  .s-grid { grid-template-columns: minmax(0, 1fr); row-gap: var(--sp-4); }
+  .s-phone { position: static; }
+}

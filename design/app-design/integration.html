@@ -1,0 +1,73 @@
+<!doctype html>
+<html lang="zh-CN">
+<head>
+<meta charset="UTF-8">
+<meta name="dsh-design" content="web">
+<meta name="viewport" content="width=device-width,initial-scale=1">
+<title>历史设计整合 · dsh-pocket V2 设计台</title>
+<link rel="stylesheet" href="tokens.css">
+<link rel="stylesheet" href="app.css">
+<style>
+body{background:var(--surface-2);margin:0;font-family:var(--font-sans);color:var(--text)}
+.i-wrap{max-width:1500px;margin:0 auto;padding:40px 32px 80px}
+.i-hero h1{font-size:var(--fs-5);font-weight:600;line-height:var(--lh-tight);margin:0 0 var(--sp-3)}
+.i-hero p{font-size:var(--fs-2);color:var(--text-2);line-height:var(--lh-body);max-width:82ch;margin:0 0 var(--sp-2)}
+.i-hero a{color:var(--link);text-decoration:underline}
+.i-nav{display:flex;flex-wrap:wrap;gap:var(--sp-2);margin:var(--sp-4) 0 var(--sp-6)}
+.i-nav a{font-size:var(--fs-1);color:var(--text-2);background:var(--bg);border:1px solid var(--border);border-radius:var(--r-pill);padding:var(--sp-2) var(--sp-3);text-decoration:none}
+.i-nav a:hover{border-color:var(--accent);color:var(--accent-ink)}
+.i-grid{display:grid;grid-template-columns:repeat(auto-fit,minmax(440px,1fr));gap:var(--sp-6);align-items:start}
+.i-card{background:var(--bg);border:1px solid var(--border);border-radius:var(--r-md);overflow:hidden;min-width:0}
+.i-head{display:flex;align-items:flex-start;gap:var(--sp-3);padding:var(--sp-4)}
+.i-id{font-family:var(--font-mono);font-size:var(--fs-1);color:var(--accent-ink)}
+.i-head h3{font-size:var(--fs-3);font-weight:600;margin:var(--sp-1) 0}
+.i-sub{font-size:var(--fs-1);color:var(--text-3)}
+.i-state{margin-left:auto;font-size:var(--fs-1);padding:2px var(--sp-2);border-radius:var(--r-pill);white-space:nowrap}
+.i-state.ok{background:var(--diff-add-bg);color:var(--success)}
+.i-state.warn{background:var(--accent-wash);color:var(--accent-ink)}
+.i-frame{border-top:1px solid var(--border);border-bottom:1px solid var(--border);background:#fff}
+.i-frame iframe{display:block;width:100%;border:0}
+.i-foot{padding:var(--sp-3) var(--sp-4)}
+.i-foot .ev{font-size:var(--fs-1);color:var(--text-3);word-break:break-all}
+.i-foot code{font-family:var(--font-mono);color:var(--accent-ink)}
+.i-foot p{font-size:var(--fs-2);color:var(--text-2);line-height:1.55;margin:var(--sp-2) 0 0}
+@media(max-width:520px){.i-grid{grid-template-columns:1fr}.i-wrap{padding:24px 16px 60px}}
+</style>
+</head>
+<body>
+<div class="i-wrap">
+  <div class="i-hero">
+    <div class="kicker" style="font-family:var(--font-mono);font-size:12px;color:var(--accent-ink);letter-spacing:.1em">INTEGRATION · 2026-11-22</div>
+    <h1>历史设计 → V2 设计台</h1>
+    <p>把 design/ 下 6 套历史设计按「代码实际采用哪一版」整理进来。每套标了采用状态与源码证据。完整论证见 <a href="INTEGRATION.md">INTEGRATION.md</a>；色板见 <a href="PALETTE.md">PALETTE.md</a>；映射见 <a href="../TOKEN_MAP.md">TOKEN_MAP.md</a>。</p>
+    <p>结论：代码落地 4 套，2 套是备选/对照。输入区三版未拍板，V2 保留现状结构，不替你选。</p>
+  </div>
+  <nav class="i-nav"><a href="#native-chat">原生聊天页基线</a><a href="#live-panel">会话浮窗 A-卡片堆叠</a><a href="#drawer">右抽屉 · 出版式章节</a><a href="#proto">进行中进度 · 02 原地行内</a><a href="#chat-input">输入区改造 · 三方向</a><a href="#settings">设置页 v2</a></nav>
+  <div class="i-grid"><div id="native-chat"><article class="i-card">
+  <div class="i-head"><div><div class="i-id">native-chat</div><h3>原生聊天页基线</h3><div class="i-sub">1 套 · 5 屏</div></div><span class="i-state ok">已落地</span></div>
+  <div class="i-frame"><iframe src="archive/native-chat/chat.html" loading="lazy" title="原生聊天页基线" style="height:720px"></iframe></div>
+  <div class="i-foot"><div class="ev">证据 <code>NativeChatView.kt:62 / Theme.kt:179</code></div><p>原生聊天页直接引用，V2 的 chat-* 系列沿用其结构。</p></div>
+</article></div><div id="live-panel"><article class="i-card">
+  <div class="i-head"><div><div class="i-id">live-panel</div><h3>会话浮窗 A-卡片堆叠</h3><div class="i-sub">3 版 · A 落地</div></div><span class="i-state ok">已落地</span></div>
+  <div class="i-frame"><iframe src="archive/live-panel/A-卡片堆叠.html" loading="lazy" title="会话浮窗 A-卡片堆叠" style="height:720px"></iframe></div>
+  <div class="i-foot"><div class="ev">证据 <code>LivePanelView.kt:26 明写照 A-卡片堆叠</code></div><p>B / C 版未落地，留作备选。</p></div>
+</article></div><div id="drawer"><article class="i-card">
+  <div class="i-head"><div><div class="i-id">drawer</div><h3>右抽屉 · 出版式章节</h3><div class="i-sub">3 版式</div></div><span class="i-state ok">已落地</span></div>
+  <div class="i-frame"><iframe src="archive/right-drawer/A-出版式章节.html" loading="lazy" title="右抽屉 · 出版式章节" style="height:720px"></iframe></div>
+  <div class="i-foot"><div class="ev">证据 <code>RightDrawerView.kt:21-38,92-113</code></div><p>代码未逐字对应某版式，取 A 为主线。</p></div>
+</article></div><div id="proto"><article class="i-card">
+  <div class="i-head"><div><div class="i-id">proto</div><h3>进行中进度 · 02 原地行内</h3><div class="i-sub">3 版 · 02 落地</div></div><span class="i-state ok">已落地</span></div>
+  <div class="i-frame"><iframe src="archive/progress-tree/proto/02-inline.html" loading="lazy" title="进行中进度 · 02 原地行内" style="height:720px"></iframe></div>
+  <div class="i-foot"><div class="ev">证据 <code>DrawerView.kt:505-597,660-752；sidebar-progress.js:3</code></div><p>01 标主推但只吸收「覆盖不遮罩」；03 hover 纯对照。</p></div>
+</article></div><div id="chat-input"><article class="i-card">
+  <div class="i-head"><div><div class="i-id">chat-input</div><h3>输入区改造 · 三方向</h3><div class="i-sub">3 版</div></div><span class="i-state warn">待拍板</span></div>
+  <div class="i-frame"><iframe src="archive/chat-input-v2/chat-input-v2.html" loading="lazy" title="输入区改造 · 三方向" style="height:820px"></iframe></div>
+  <div class="i-foot"><div class="ev">证据 <code>directions.md:38-39 三版等用户选</code></div><p>推荐方向一只是建议，不是用户决定。V2 保留现有输入区。</p></div>
+</article></div><div id="settings"><article class="i-card">
+  <div class="i-head"><div><div class="i-id">settings</div><h3>设置页 v2</h3><div class="i-sub">1 版</div></div><span class="i-state ok">唯一版</span></div>
+  <div class="i-frame"><iframe src="archive/settings/pocket-settings-v2.html" loading="lazy" title="设置页 v2" style="height:820px"></iframe></div>
+  <div class="i-foot"><div class="ev">证据 <code>pocket-settings-v2.html:3,19,154</code></div><p>走宿主 alias 变量（蓝品牌），V2 只借结构不借色。</p></div>
+</article></div></div>
+</div>
+</body>
+</html>

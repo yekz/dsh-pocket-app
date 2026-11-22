@@ -8,23 +8,23 @@
      浏览器里没有这两个变量，就退回 env()——那一层本来是对的。 */
   --safe-top: env(safe-area-inset-top, 0px);
   --safe-bottom: env(safe-area-inset-bottom, 0px);
-  --paper: #f0eee6;
-  --surface: #faf9f5;
-  --surface-2: #ffffff;
-  --ink: #141413;
-  --ink-2: #3d3b36;
-  --muted: #6f6b62;
-  --faint: #96908a;
-  --line: #e2ddd0;
-  --line-strong: #d3ccba;
+  --paper: #ffffff;
+  --surface: #f4f2f3;
+  --surface-2: #fafafa;
+  --ink: #161616;
+  --ink-2: #70696b;
+  --muted: #686264;
+  --faint: #6e686a;
+  --line: #e9e9e9;
+  --line-strong: #dedede;
   --clay: #d97757;
   --clay-deep: #c2603f;
-  --clay-wash: #f7e7df;
-  --lan: #3f7a5a;
-  --wan: #a06f2c;
-  --relay: #3d6b9e;
+  --clay-wash: #faece7;
+  --lan: #17702f;
+  --wan: #8a5a18;
+  --relay: #184f95;
   --tailcat: #6a5acd;
-  --off: #a8493a;
+  --off: #b31d28;
   --shadow: 0 1px 2px rgba(20, 20, 19, .04), 0 8px 24px rgba(20, 20, 19, .05);
   /* 与 Claude 同一套气质：衬线标题 + 中性无衬线正文 + 等宽数字。
      首选 Copernicus / Styrene B（Claude 自己用的）在本机没有，按可得的近似字体往下退。 */
@@ -44,23 +44,23 @@
      浏览器里没有这两个变量，就退回 env()——那一层本来是对的。 */
   --safe-top: env(safe-area-inset-top, 0px);
   --safe-bottom: env(safe-area-inset-bottom, 0px);
-    --paper: #1f1e1c;
-    --surface: #262624;
-    --surface-2: #2c2b28;
-    --ink: #f5f4ef;
-    --ink-2: #ded9cd;
-    --muted: #a9a69b;
-    --faint: #857f75;
-    --line: #3a3a36;
-    --line-strong: #4a4943;
-    --clay: #e08a67;
-    --clay-deep: #ef9a76;
-    --clay-wash: #3a2a24;
-    --lan: #7fb894;
-    --wan: #d9ac6d;
-    --relay: #82aede;
+    --paper: #191919;
+    --surface: #191919;
+    --surface-2: #212121;
+    --ink: #fdfdfd;
+    --ink-2: #beb6b8;
+    --muted: #9a9395;
+    --faint: #9a9395;
+    --line: rgba(255,255,255,.09);
+    --line-strong: rgba(255,255,255,.18);
+    --clay: #d97757;
+    --clay-deep: #eda07f;
+    --clay-wash: rgba(217,119,87,.16);
+    --lan: #7ee787;
+    --wan: #c9a227;
+    --relay: #8ab4f8;
     --tailcat: #a99cf0;
-    --off: #d98a7c;
+    --off: #ff9492;
     --shadow: 0 1px 2px rgba(0, 0, 0, .3), 0 10px 28px rgba(0, 0, 0, .35);
   }
 }

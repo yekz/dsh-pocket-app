@@ -1,0 +1,47 @@
+/* dsh-pocket · 独立页面用的页面级样式。变量全部来自 tokens.css，组件来自 app.css。 */
+
+/* 抽屉：会话列表 */
+.drawer-sheet { position: absolute; inset: 54px auto 0 0; width: 86%; background: var(--bg); border-right: 1px solid var(--border); padding: var(--sp-4); display: flex; flex-direction: column; gap: var(--sp-2); z-index: 5; overflow-y: auto; }
+.drawer-sheet .grp { font-size: var(--fs-1); color: var(--text-3); margin-top: var(--sp-2); }
+.drow { display: flex; align-items: center; gap: var(--sp-2); min-height: 40px; padding: 0 var(--sp-2); border-radius: var(--r-sm); font-size: var(--fs-2); color: var(--text); text-align: left; width: 100%; }
+.drow.current { background: var(--accent-wash); color: var(--accent-ink); }
+.drow .ms { margin-left: auto; font-size: var(--fs-1); color: var(--text-3); font-family: var(--font-mono); }
+.st { width: 8px; height: 8px; border-radius: 50%; border: 1.5px solid var(--text-3); flex: 0 0 auto; }
+.st.run { background: var(--accent-graphic); border-color: var(--accent-graphic); }
+.st.rev { background: var(--link); border-color: var(--link); }
+.st.err { border-color: var(--danger); }
+
+/* 设置页 */
+.setting-group { border: 1px solid var(--border); border-radius: var(--r-md); padding: 0 var(--sp-3); }
+.setting { display: flex; align-items: center; gap: var(--sp-3); min-height: 48px; border-bottom: 1px solid var(--divider); font-size: var(--fs-3); }
+.setting:last-child { border-bottom: 0; }
+.setting .v { margin-left: auto; font-size: var(--fs-2); color: var(--text-3); }
+.setting .head { font-weight: 600; }
+
+/* 弹窗 */
+.dialog-scrim { position: absolute; inset: 0 0 34px; background: rgba(0,0,0,.4); display: flex; align-items: center; justify-content: center; padding: var(--sp-6); z-index: 8; }
+.dialog-card { background: var(--bg); border: 1px solid var(--border); border-radius: var(--r-lg); padding: var(--sp-5); width: 100%; max-width: 330px; box-shadow: var(--shadow); }
+.dialog-card h3 { font-size: var(--fs-4); font-weight: 600; margin: 0 0 var(--sp-1); }
+.dialog-card .sub { font-size: var(--fs-2); color: var(--text-2); margin-bottom: var(--sp-3); }
+.dialog-card .acts { display: flex; justify-content: flex-end; gap: var(--sp-4); margin-top: var(--sp-4); font-size: var(--fs-2); }
+.dialog-card .ghost { color: var(--text-2); }
+.dialog-card .primary { color: var(--accent-ink); font-weight: 600; }
+
+/* 排队坞 */
+.queue { background: var(--card); border: 1px solid var(--border); border-radius: var(--r-md); padding: var(--sp-3); margin-bottom: var(--sp-2); }
+.queue .qhead { display: flex; align-items: center; min-height: 32px; font-size: var(--fs-2); }
+.queue .qrow { display: flex; align-items: center; gap: var(--sp-2); font-size: var(--fs-2); padding: var(--sp-1) 0; border-top: 1px solid var(--divider); }
+.queue .qrow .acts2 { margin-left: auto; font-size: var(--fs-1); color: var(--text-3); }
+
+/* 缩略图 */
+.thumb { width: 40px; height: 40px; border-radius: var(--r-sm); background: var(--inset); border: 1px solid var(--border); flex: 0 0 auto; }
+.thumb.big { width: 120px; height: 120px; border-radius: var(--r-md); }
+
+/* 错误条 */
+.errbar { display: flex; align-items: center; gap: var(--sp-2); background: var(--accent-wash); border-radius: var(--r-md); padding: var(--sp-3); font-size: var(--fs-2); }
+.errbar button { margin-left: auto; color: var(--accent-ink); text-decoration: underline; font-size: var(--fs-2); }
+
+/* 设置页底栏 / 表单行 */
+.field-label { font-size: var(--fs-1); color: var(--text-3); margin: var(--sp-3) 0 var(--sp-2); }
+.field { border: 1px solid var(--border); border-radius: var(--r-sm); padding: var(--sp-3); color: var(--text-2); font-size: var(--fs-2); }
+.note { font-size: var(--fs-1); color: var(--text-3); line-height: 1.5; margin: 0; }
