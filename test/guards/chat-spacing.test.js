@@ -25,8 +25,7 @@ test('工具行之间 4dp、明细底部与子行顶部 4dp（GAP_XS）', () => 
 
   assert.match(view, /val detail = LinearLayout[\s\S]{0,160}?setPadding\(Theme\.dp\(activity, DETAIL_INSET_DP\), 0, 0, Theme\.dp\(activity, GAP_XS\)\)/,
     '工具明细底部 padding 必须引用 GAP_XS（原 2f）');
-  assert.match(view, /marginEnd = Theme\.dp\(activity, DETAIL_INSET_DP - 2f\)/,
-    '子行竖线后缩进引用 DETAIL_INSET_DP');
+  assert.doesNotMatch(view, /DETAIL_INSET_DP - 2f/, '子工具竖线已删除，无缩进');
 });
 
 // 块（Turn）之间保持 12dp，改为引用常量。

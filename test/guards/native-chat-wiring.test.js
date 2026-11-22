@@ -15,7 +15,8 @@ const bodyOf = (sig) => {
 const toolInput = () => bodyOf('private fun renderToolInput(');
 const toolOutput = () => bodyOf('private fun renderToolOutput(');
 const flush = () => bodyOf('private fun flushLiveTurn()');
-const result = () => bodyOf('private fun handleToolResult(data: JSONObject?)');
+// 结果渲染已收口到 applyToolResult；handleToolResult 只负责取数与选行。
+const result = () => bodyOf('private fun applyToolResult(');
 
 test('NativeChatView 引用两个高亮组件', () => {
   assert.ok(/JsonHighlight\.render\(/.test(src), '工具输入要走 JsonHighlight.render');
@@ -33,7 +34,7 @@ test('renderToolInput 按工具类型分流：代码走 typescript，其余走 J
   assert.ok(f.includes('JsonHighlight.render('), '其余工具输入走 JSON 高亮');
 });
 
-test('flushLiveTurn 与 handleToolResult 都走 renderToolInput', () => {
+test('flushLiveTurn 与统一结果入口都走 renderToolInput', () => {
   assert.ok(flush().includes('renderToolInput('), 'flushLiveTurn 输入必须高亮');
   assert.ok(result().includes('renderToolInput('), '落盘结果输入必须高亮');
   assert.doesNotMatch(flush(), /ioIn\?\.text = args/, '不得再把原始 args 直接写进输入块');

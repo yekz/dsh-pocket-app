@@ -38,6 +38,9 @@ import android.widget.TextView
  */
 object Markdown {
 
+  /** 表格上下独立留白：它是一整块卡片，不与普通段落共用 4dp 的块间距。 */
+  private const val TABLE_GAP_DP = 12f
+
   /** 段落间隔：把空行高度压到 8dp，模拟 CSS margin-bottom:8px。 */
   private class ParagraphGap(private val gapPx: Int) : LineHeightSpan.WithDensity {
     private fun apply(fm: android.graphics.Paint.FontMetricsInt) {
@@ -163,7 +166,10 @@ object Markdown {
           flushOut()
           container.addView(buildTable(context, palette, rows), LinearLayout.LayoutParams(
             LinearLayout.LayoutParams.MATCH_PARENT, LinearLayout.LayoutParams.WRAP_CONTENT,
-          ).apply { topMargin = gapPx; bottomMargin = gapPx })
+          ).apply {
+            topMargin = dp(context, TABLE_GAP_DP)
+            bottomMargin = dp(context, TABLE_GAP_DP)
+          })
           pendingPara = false
         }
         continue
@@ -235,7 +241,7 @@ object Markdown {
         val cell = TextView(context).apply {
           text = cellText
           setTextSize(TypedValue.COMPLEX_UNIT_SP, 11.5f)
-          setTextColor(if (r == 0) palette.clayText else palette.ink2)
+          setTextColor(if (r == 0) palette.ink else palette.ink2)
           if (r == 0) setTypeface(null, Typeface.BOLD)
           setPadding(dp(context, 6f), dp(context, 5f), dp(context, 6f), dp(context, 5f))
           gravity = Gravity.START or Gravity.CENTER_VERTICAL

@@ -31,21 +31,15 @@ test('Row 有专用卡字段，替换 IO 时先撤掉旧块', () => {
   assert.match(helper, /card = addIoBlock/, '专用卡要加进 detail');
 });
 
-test('历史渲染：diff 与 read 只画专用卡，不建输入块', () => {
-  const body = bodyOf(view, 'private fun addToolRow(');
-  assert.match(body, /if \(!hasDiff && !hasRead\) addIoCard\(this\)/, '只有通用工具才建 IO 卡');
-  assert.doesNotMatch(body, /ioIn = addIoBlock/, '通用 IO 不再单独建输入块');
+test('统一结果渲染：diff 与 read 只画专用卡，通用才建 IO 卡', () => {
+  const body = bodyOf(view, 'private fun applyToolResult(');
+  assert.match(body, /ReadRender\.parse\(/, '识别 read 信封');
   assert.match(body, /useSpecialCard\(row\)/, '专用卡替换');
+  assert.match(body, /addIoCard\(row\)/, '通用工具建 IO 卡');
   assert.match(body, /row\.card\?\.text = renderDiff\(diff\)/, 'diff 写进专用卡');
   assert.match(body, /ReadRender\.render\(/, 'read 写进专用卡');
   assert.match(body, /setDiff\(row\.dur, diff\)/, '行尾仍标增删行数');
-});
-
-test('实时结果：diff/read 撤掉流式输入块，只留专用卡', () => {
-  const body = bodyOf(view, 'private fun handleToolResult(');
-  assert.match(body, /ReadRender\.parse\(/, '实时结果要识别 read 信封');
-  assert.match(body, /useSpecialCard\(row\)/, '结果落地时替换 IO 块');
-  assert.match(body, /if \(!hasDiff && !hasRead\) row\.ioIn\?\.text = renderToolInput\(/, '通用工具才画输入');
+  assert.match(body, /row\.ioIn\?\.text = renderToolInput\(/, '通用工具才画输入');
 });
 
 test('流式落盘：已有专用卡的行不再刷输入块', () => {

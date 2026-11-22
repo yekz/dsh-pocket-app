@@ -18,9 +18,9 @@ test('子工具复用统一工具行构建，不自己写一份残缺渲染', ()
 });
 
 test('统一工具行构建覆盖输入/输出/diff/错误', () => {
-  const m = fn.match(/private fun addToolRow\([\s\S]*?\n  \}/);
-  assert.ok(m, 'addToolRow 函数存在');
+  const m = fn.match(/private fun applyToolResult\([\s\S]*?\n  \}/);
+  assert.ok(m, 'applyToolResult 函数存在');
   for (const call of ['renderToolInput(', 'renderToolOutput(', 'renderDiff(', 'setDiff(']) {
-    assert.ok(m[0].includes(call), 'addToolRow 必须调用 ' + call);
+    assert.ok(m[0].includes(call), 'applyToolResult 必须调用 ' + call);
   }
 });

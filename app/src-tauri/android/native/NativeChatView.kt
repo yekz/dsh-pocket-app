@@ -922,12 +922,7 @@ class NativeChatView(private val activity: Activity, private val shell: ShellAct
     val callIdRows = HashMap<String, Row>()
     for (b in list) {
       when (val kind = b.optString("kind")) {
-        "sub" -> {
-          // 子工具与普通工具唯一区别：多一层缩进、挂进父工具详情。渲染逻辑完全复用。
-          val parent = callIdRows[jstr(b, "parentCallId")]
-          // 父行找不到时也要渲染（带缩进），不能整块丢弃。
-          addToolRow(turn, b, parent?.detail ?: host, isSub = true, lastToolRows, callIdRows)
-        }
+        "sub" -> addToolRow(turn, b, host, lastToolRows, callIdRows, indent = true)
         "context" -> {
           val row = addRow(turn, "context", b.optString("name"), "上下文注入", host)
           val body = Theme.selectableText(activity, 11f, palette.ink2, Theme.Face.MONO)
@@ -949,47 +944,27 @@ class NativeChatView(private val activity: Activity, private val shell: ShellAct
           row.body = body
           finishRow(row)
         }
-        else -> addToolRow(turn, b, host, isSub = false, lastToolRows, callIdRows)
+        else -> addToolRow(turn, b, host, lastToolRows, callIdRows, indent = false)
       }
     }
   }
 
-  /** 工具行统一构建：输入/输出/diff/错误/结果合并。isSub 只控制缩进与容器，不改渲染能力。 */
-  private fun addToolRow(
-    turn: Turn, b: JSONObject, container: LinearLayout, isSub: Boolean,
-    lastToolRows: HashMap<String, Row>, callIdRows: HashMap<String, Row>,
+  /**
+   * 工具结果渲染的唯一入口：判定 read/diff 专用卡、填输入/输出/预览、收束。
+   * 历史回放与实时流都调它，hasDiff/hasRead 判定与卡片选择只此一处。
+   * [output] 传工具输出（read 走专用卡解析）；[error] 非空时覆盖输出。
+   */
+  private fun applyToolResult(
+    row: Row, name: String, args: String, output: String, diff: String, error: String, label: String,
   ) {
-    val name = jstr(b, "name")
-    val args = jstr(b, "text")
-    val output = jstr(b, "output")
-    val diff = jstr(b, "diff")
-    val error = jstr(b, "error")
-    val callId = jstr(b, "callId")
-    // 历史里「发起调用」与「结果」是同名两条块：结果块没有参数，合并进同名上一张卡，
-    // 否则一次工具调用会拆成两张，用户会以为调了两次。
-    val merged = if (!isSub && args.isEmpty() && (output.isNotEmpty() || diff.isNotEmpty() || error.isNotEmpty())) {
-      lastToolRows[name]
-    } else {
-      null
-    }
-    val label = if (isSub) "↳ " + toolTitle(name) else toolTitle(name)
-    val readResult = if (kindFromToolName(name) == "read") ReadRender.parse(output) else null
+    val kind = kindFromToolName(name)
+    val readResult = if (kind == "read") ReadRender.parse(output) else null
     val hasRead = readResult != null
-    val hasDiff = diff.isNotEmpty() && !hasRead
-    val row = merged ?: addRow(turn, kindFromToolName(name), name.ifEmpty { "调用" }, label, container, showIcon = !isSub).apply {
-      if (!hasDiff && !hasRead) addIoCard(this)
-      lastToolRows[name] = this
-      if (callId.isNotEmpty()) callIdRows[callId] = this
-      if (isSub) {
-        // 子工具左侧竖线（截图样式）：2dp 竖条贯穿行高，用边框色而非半透明高光，真机可见。
-        val bar = View(activity).apply { setBackgroundColor(palette.line) }
-        rowView.addView(bar, 0, LinearLayout.LayoutParams(
-          Theme.dp(activity, 2f), ViewGroup.LayoutParams.MATCH_PARENT,
-        ).apply { marginEnd = Theme.dp(activity, DETAIL_INSET_DP - 2f) })
-      }
-    }
-    // 专门渲染只留一张卡：结果块合并进已有调用行时，也要撤掉当初建的 IO 块。
+    // 只有编辑类工具显示 diff：run_code 等代码工具不变成 diff 卡。
+    val hasDiff = diff.isNotEmpty() && !hasRead && kind == "edit"
+    // 专用卡只留一张：撤掉流式攒下的通用 IO 卡。
     if (hasDiff || hasRead) useSpecialCard(row)
+      else if (row.ioCard == null) addIoCard(row)
     if (!hasDiff && !hasRead && args.isNotEmpty()) {
       row.ioIn?.text = renderToolInput(name, args)
       row.prev.text = toolPreview(name, args).ifEmpty { label }
@@ -1008,6 +983,35 @@ class NativeChatView(private val activity: Activity, private val shell: ShellAct
       else -> row.ioOut?.text = renderToolOutput(rawOut)
     }
     finishRow(row)
+  }
+
+  /** 工具行统一构建：所有工具平级，输入/输出/diff/错误/结果合并。 */
+  private fun addToolRow(
+    turn: Turn, b: JSONObject, container: LinearLayout,
+    lastToolRows: HashMap<String, Row>, callIdRows: HashMap<String, Row>, indent: Boolean = false,
+  ) {
+    val name = jstr(b, "name")
+    val args = jstr(b, "text")
+    val output = jstr(b, "output")
+    val diff = jstr(b, "diff")
+    val error = jstr(b, "error")
+    val callId = jstr(b, "callId")
+    val label = toolTitle(name)
+    // 历史里「发起调用」与「结果」是同名两条块：结果块没有参数，合并进同名上一张卡，
+    // 否则一次工具调用会拆成两张，用户会以为调了两次。
+    val merged = if (args.isEmpty() && (output.isNotEmpty() || diff.isNotEmpty() || error.isNotEmpty())) {
+      lastToolRows[name]
+    } else {
+      null
+    }
+    val row = merged ?: addRow(turn, kindFromToolName(name), name.ifEmpty { "调用" }, label, container).apply {
+      lastToolRows[name] = this
+      if (callId.isNotEmpty()) callIdRows[callId] = this
+      // 子工具唯一区别：左侧缩进。不加前缀、不加竖线、不嵌套进父行。
+      if (indent) rowView.setPadding(Theme.dp(activity, DETAIL_INSET_DP), rowView.paddingTop, 0, rowView.paddingBottom)
+    }
+    // 结果渲染（含 read/diff 判定、卡片、收束）只走统一入口。
+    applyToolResult(row, name, args, output, diff, error, label)
   }
 
   // ---- 帧分派 ----
@@ -1186,9 +1190,6 @@ class NativeChatView(private val activity: Activity, private val shell: ShellAct
     val diff = d.optJSONObject("meta")?.optString("diff") ?: ""
     val kind = kindFromToolName(name)
     val resultText = textOfContent(message?.optJSONArray("content")) ?: message?.optString("content", "") ?: ""
-    val readResult = if (kind == "read") ReadRender.parse(resultText) else null
-    val hasRead = readResult != null
-    val hasDiff = diff.isNotEmpty() && !hasRead
 
     // 结果里的 toolCallId 与 chunk.id 不是同一个值；按到达顺序回填第一张已完成的结果行。
     val key = turn.toolRows.keys.firstOrNull { !turn.toolDone.contains(it) }
@@ -1201,33 +1202,14 @@ class NativeChatView(private val activity: Activity, private val shell: ShellAct
     } else {
       // 没见到 delta（例如历史回放）：新建一张结果行。
       val created = addRow(turn, kind, name.ifEmpty { "调用" }, toolTitle(name))
-      if (!hasDiff && !hasRead) addIoCard(created)
       turn.toolCount += 1
       created
     }
     if (name.isNotEmpty()) turn.currentToolName = name
     val toolName = turn.toolNamesById[key] ?: name.ifEmpty { turn.currentToolName }
     val args = turn.toolArgsById[key]?.toString() ?: turn.toolArgs.toString()
-    // 折叠行留在屏幕上的那一句：取参数里最能说明「这一步在干什么」的字段。
-    row.prev.text = toolPreview(toolName, args)
-    val rawOut = when {
-      error.isNotEmpty() -> "错误：" + error
-      diff.isNotEmpty() -> diff
-      else -> resultText
-    }.ifEmpty { "{ }" }
-    // 专门渲染结果只留专用卡：流式攒下的 IO 卡在结果到达时整张撤掉。
-    if (hasDiff || hasRead) useSpecialCard(row)
-    if (!hasDiff && !hasRead) row.ioIn?.text = renderToolInput(toolName, args)
-    when {
-      hasDiff -> {
-        row.card?.text = renderDiff(diff)
-        // 先写 +N -N，再收束；finishRow 只会在行尾为空时补时长，不会盖掉 diff。
-        setDiff(row.dur, diff)
-      }
-      readResult != null -> row.card?.text = ReadRender.render(activity, palette, readResult)
-      else -> row.ioOut?.text = renderToolOutput(rawOut)
-    }
-    finishRow(row)
+    // 结果渲染（含 read/diff 判定、卡片、收束）与历史共用统一入口。
+    applyToolResult(row, toolName, args, resultText, diff, error, toolTitle(toolName))
     scrollDown()
   }
 
@@ -2351,13 +2333,13 @@ class NativeChatView(private val activity: Activity, private val shell: ShellAct
     var row = turn.subRows[subId]
     if (row == null && !done) {
       row = addRow(turn, kindFromToolName(name), summary, label)
-      row.rowView.setPadding(Theme.dp(activity, 21f), row.rowView.paddingTop, 0, row.rowView.paddingBottom)
+      row.rowView.setPadding(Theme.dp(activity, DETAIL_INSET_DP), row.rowView.paddingTop, 0, row.rowView.paddingBottom)
       turn.subRows[subId] = row
     }
     if (done) {
       val target = turn.subRows[subId] ?: run {
         val created = addRow(turn, kindFromToolName(name), summary, label)
-        created.rowView.setPadding(Theme.dp(activity, 21f), created.rowView.paddingTop, 0, created.rowView.paddingBottom)
+        created.rowView.setPadding(Theme.dp(activity, DETAIL_INSET_DP), created.rowView.paddingTop, 0, created.rowView.paddingBottom)
         turn.subRows[subId] = created
         created
       }

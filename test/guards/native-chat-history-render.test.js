@@ -24,15 +24,17 @@ function bodyOf(source, signature) {
 }
 
 test('历史工具行复用实时渲染管线：标题、语义摘要、入参高亮、输出高亮', () => {
-  const body = bodyOf(chatView, 'private fun addToolRow(');
-  for (const call of ['toolTitle(', 'toolPreview(', 'renderToolInput(', 'renderToolOutput(']) {
-    assert.ok(body.includes(call), 'addToolRow 必须调用 ' + call + '，否则历史 run_code 卡没有【代码】卡与语法高亮');
+  const body = bodyOf(chatView, 'private fun applyToolResult(');
+  for (const call of ['toolPreview(', 'renderToolInput(', 'renderToolOutput(']) {
+    assert.ok(body.includes(call), 'applyToolResult 必须调用 ' + call + '，否则 run_code 卡没有高亮');
   }
-  assert.ok(body.includes('setDiff('), '历史带 diff 的工具行要标增删行数');
+  assert.ok(body.includes('setDiff('), '带 diff 的工具行要标增删行数');
+  const build = bodyOf(chatView, 'private fun addToolRow(');
+  assert.ok(build.includes('toolTitle('), '标题由 addToolRow 生成');
 });
 
 test('历史工具行不再把原始参数直接塞进输入块', () => {
-  const body = bodyOf(chatView, 'private fun addToolRow(');
+  const body = bodyOf(chatView, 'private fun applyToolResult(');
   assert.ok(!/addIoBlock\(row\.detail,\s*"输入"\)\.text\s*=/.test(body), '参数必须经 renderToolInput，裸 text 会丢高亮');
 });
 

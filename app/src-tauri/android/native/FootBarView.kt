@@ -32,14 +32,22 @@ class FootBarView(activity: Activity, private val shell: ShellActions) : FrameLa
 
   /** 横屏时这条栏收成右侧一条竖轨；竖屏是底部一条横栏。 */
   private var landscape = false
+  /** 原生模式：两端抽屉键与横竖屏键都不画，切换布局也不能把它们放回来。 */
+  private var nativeChromeHidden = false
 
   /**
    * 原生模式隐藏底栏两端的操作键（工作区抽屉 / 侧边栏 / 右侧栏 / 横竖屏），
    * 只留中间的进度胶囊。原生聊天页有自己的手势与布局，这些键会重复且干扰。
    */
   fun setNativeChrome(hidden: Boolean) {
-    left.visibility = if (hidden) View.GONE else View.VISIBLE
-    right.visibility = if (hidden) View.GONE else View.VISIBLE
+    nativeChromeHidden = hidden
+    applyChromeVisibility()
+  }
+
+  /** 可见性的唯一收口：横屏本来就收左端，原生模式两端都收。 */
+  private fun applyChromeVisibility() {
+    left.visibility = if (nativeChromeHidden || landscape) View.GONE else View.VISIBLE
+    right.visibility = if (nativeChromeHidden) View.GONE else View.VISIBLE
   }
 
   /** 底栏那颗横竖屏键的图标。要按当前方向换形状，所以要留住引用。 */
@@ -207,6 +215,7 @@ class FootBarView(activity: Activity, private val shell: ShellActions) : FrameLa
   }
 
   private fun applyLayout() {
+    applyChromeVisibility()
     val barHeight = dp(BAR_DP) + (if (insetBottom > 0) insetBottom else 0)
     if (landscape) {
       row.orientation = LinearLayout.VERTICAL
@@ -216,7 +225,6 @@ class FootBarView(activity: Activity, private val shell: ShellActions) : FrameLa
       row.setPadding(dp(3f), dp(10f), dp(3f), dp(12f))
       // 横屏是电脑版：工作区抽屉与 DSH 自带的左侧栏重复，收起来；
       // 竖轨只留「右侧栏」和「横竖屏」——后者必须留着，否则没法切回竖屏。
-      left.visibility = GONE
       right.orientation = LinearLayout.VERTICAL
       (right.layoutParams as? LinearLayout.LayoutParams)?.apply {
         width = ViewGroup.LayoutParams.MATCH_PARENT
@@ -234,7 +242,6 @@ class FootBarView(activity: Activity, private val shell: ShellActions) : FrameLa
       row.orientation = LinearLayout.HORIZONTAL
       row.gravity = Gravity.CENTER_VERTICAL
       row.setPadding(dp(PAD_H_DP), 0, dp(PAD_H_DP), 0)
-      left.visibility = VISIBLE
       left.orientation = LinearLayout.HORIZONTAL
       right.orientation = LinearLayout.HORIZONTAL
       (left.layoutParams as? LinearLayout.LayoutParams)?.apply {

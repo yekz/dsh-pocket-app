@@ -115,8 +115,8 @@ test('工具折叠行显示语义摘要，不是原始 JSON 前 16 字符', () =
   const flush2 = bodyOf(chatView, 'private fun flushLiveTurn(');
   assert.match(flush2, /row\.prev\.text = toolPreview\(/, '流式落盘时摘要走 toolPreview');
   assert.doesNotMatch(flush2, /args\.take\(16\)/, '不再截原始 JSON 前 16 字符');
-  const result2 = bodyOf(chatView, 'private fun handleToolResult(');
-  assert.match(result2, /row\.prev\.text = toolPreview\(/, '工具结果落地时同样刷摘要');
+  const result2 = bodyOf(chatView, 'private fun applyToolResult(');
+  assert.match(result2, /row\.prev\.text = toolPreview\(/, '工具结果落地时同样刷摘要（统一入口）');
 });
 
 test('中继空闲看门狗认写活动：SSE 长响应不被判空闲', () => {

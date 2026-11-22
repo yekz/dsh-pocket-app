@@ -674,6 +674,8 @@ class NativeShell(
       bootstrapped = true
       activity.runOnUiThread {
         bootstrap = parsed
+        // 地址簿到齐才知道是不是原生模式：冷启动也要把底栏两端按键按模式收口。
+        footBar?.setNativeChrome(parsed.viewMode == "native")
         renderTopBar()
         panels.renderSettings()
         // 地址簿到齐才知道是不是原生模式：前面先到的目标会话在这里补开。
