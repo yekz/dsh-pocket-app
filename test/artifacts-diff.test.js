@@ -5,6 +5,7 @@
  */
 import assert from 'node:assert/strict';
 import test from 'node:test';
+import path from 'node:path';
 
 const mod = await import(new URL('../lib/artifacts-diff.mjs', import.meta.url).href);
 
@@ -23,7 +24,9 @@ function makeHandler(extra = {}) {
   const calls = [];
   const handler = mod.createChangesDiffEndpoint({
     diff: (sessionId, seq, index) => { calls.push([sessionId, seq, index]); return Promise.resolve(DIFF_SAMPLE); },
-    isAllowed: (abs) => abs.startsWith('/w/'),
+    // 端点内部先 path.resolve(result.path)：Windows 上 '/w/app.js' 变成 'E:\w\app.js'。
+    // 白名单用同一口径判定，避免测试在 Unix 绿、在 Windows 假红 403。
+    isAllowed: (abs) => abs.startsWith(path.resolve('/w') + path.sep),
     ...extra,
   });
   return { handler, calls };
