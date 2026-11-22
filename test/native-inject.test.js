@@ -55,7 +55,7 @@ test('原生历史：cordis Proxy 对 get 与属性访问都抛 inject 错时回
   const res = fakeRes();
   await handler.handleRequest(fakeReq('GET', `${NATIVE_HISTORY_PATH}?sessionId=s1`), res);
   assert.equal(res.statusCode, 200, '取不到宿主服务应降级为空历史，而不是让宿主崩掉');
-  assert.deepEqual(JSON.parse(res.body), { ok: true, turns: [] });
+  assert.deepEqual(JSON.parse(res.body), { ok: true, turns: [], total: 0, nextBefore: 0 });
 });
 
 test('原生发消息：cordis Proxy 双路抛 inject 错时回 503，不把异常冒泡', async () => {

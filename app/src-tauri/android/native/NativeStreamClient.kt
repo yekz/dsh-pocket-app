@@ -131,7 +131,8 @@ class NativeStreamClient(
    * 重进会话时屏幕上不能只有新消息，所以进页面先拉一次历史。
    * 失败或非 2xx 回调 null（上层据此保持 historyLoaded=false，下次再试），不抛异常。
    */
-  fun fetchHistory(sessionId: String, callback: (JSONArray?) -> Unit) {
+  /** 分页拉历史：before>0 拉更早的轮，limit 控制每轮数量。回传整个 body（含 total/nextBefore）。 */
+  fun fetchHistoryPage(sessionId: String, before: Int, limit: Int, callback: (JSONObject?) -> Unit) {
     val targetPort = port
     if (targetPort <= 0 || sessionId.isEmpty()) {
       main.post { callback(null) }
@@ -139,10 +140,12 @@ class NativeStreamClient(
     }
     Thread({
       var conn: HttpURLConnection? = null
-      var result: JSONArray? = null
+      var result: JSONObject? = null
       try {
         val query = URLEncoder.encode(sessionId, "UTF-8")
-        val url = URL("http://" + hostFor(targetPort) + ":" + targetPort + NATIVE_HISTORY_PATH + "?sessionId=" + query)
+        var path = NATIVE_HISTORY_PATH + "?sessionId=" + query + "&limit=" + limit
+        if (before > 0) path += "&before=" + before
+        val url = URL("http://" + hostFor(targetPort) + ":" + targetPort + path)
         conn = url.openConnection() as HttpURLConnection
         conn.requestMethod = "GET"
         conn.connectTimeout = CONNECT_TIMEOUT_MS
@@ -151,7 +154,7 @@ class NativeStreamClient(
         if (conn.responseCode in 200..299) {
           val text = conn.inputStream.bufferedReader().use { it.readText() }
           val body = runCatching { JSONObject(text) }.getOrNull()
-          if (body?.optBoolean("ok", false) == true) result = body.optJSONArray("turns")
+          if (body?.optBoolean("ok", false) == true) result = body
         }
       } catch (_: Throwable) {
         result = null
@@ -160,6 +163,10 @@ class NativeStreamClient(
       }
       main.post { callback(result) }
     }, "native-history").apply { isDaemon = true; start() }
+  }
+
+  fun fetchHistory(sessionId: String, callback: (JSONArray?) -> Unit) {
+    fetchHistoryPage(sessionId, 0, 8) { body -> callback(body?.optJSONArray("turns")) }
   }
 
   /**

@@ -668,12 +668,13 @@ class NativeChatView(private val activity: Activity, private val shell: ShellAct
     val sessionId = shell.currentSessionId
     if (sessionId.isEmpty()) return
     historyLoaded = true
-    streamClient.fetchHistory(sessionId) { turns ->
-      if (turns == null) {
+    // 只拉最近 8 轮：历史太多时一次 inflate 上千 View 会卡死/被系统杀（真机实测）。
+    streamClient.fetchHistoryPage(sessionId, 0, 8) { body ->
+      if (body == null) {
         historyLoaded = false
-        return@fetchHistory
+        return@fetchHistoryPage
       }
-      renderHistory(turns)
+      renderHistory(body.optJSONArray("turns") ?: JSONArray())
     }
   }
 
@@ -700,36 +701,14 @@ class NativeChatView(private val activity: Activity, private val shell: ShellAct
       block.rowsBox.visibility = View.GONE
       block.contentBox.visibility = View.VISIBLE
       val blocks = turn.optJSONArray("blocks") ?: JSONArray()
-      // 按原始事件顺序交错渲染：连续正文 → 一段正文 TextView（始终可见）；
-      // 连续思考/工具 → 一组可折叠工具行（点页眉展开）。段与段严格按 blocks 顺序。
-      var textBuf = StringBuilder()
-      var toolBuf = ArrayList<JSONObject>()
-      fun flushText() {
-        val answer = textBuf.toString().trim()
-        if (answer.isNotEmpty()) {
-          val tv = Theme.selectableText(activity, 14f, palette.ink)
-          tv.text = Markdown.render(activity, palette, answer)
-          block.contentBox.addView(tv, LinearLayout.LayoutParams(
-            ViewGroup.LayoutParams.MATCH_PARENT, ViewGroup.LayoutParams.WRAP_CONTENT,
-          ).apply { topMargin = Theme.dp(activity, 6f) })
-        }
-        textBuf.setLength(0)
-      }
-      fun flushTools() {
-        if (toolBuf.isEmpty()) return
-        addHistoryToolGroup(block, toolBuf)
-        toolBuf = ArrayList()
-      }
-      for (j in 0 until blocks.length()) {
-        val b = blocks.optJSONObject(j) ?: continue
-        when (b.optString("kind")) {
-          "text" -> { flushTools(); textBuf.append(b.optString("text")) }
-          "thought" -> { flushText(); block.thoughtCount += 1; toolBuf.add(b) }
-          else -> { flushText(); block.toolCount += 1; toolBuf.add(b) }
-        }
-      }
-      flushText(); flushTools()
+      // 严格按 blocks 原始顺序交错：正文段 → TextView；思考/工具 → 可点开的活动行。
+      // 整轮一次性建好（sub 要嵌进父行，必须整轮处理）。轮级 foldRow 显示总统计并控制显隐。
+      buildHistoryContent(block, blocks)
       refreshFold(block)
+      block.foldRow.visibility = View.VISIBLE
+      block.foldRow.setOnClickListener {
+        block.contentBox.visibility = if (block.contentBox.visibility == View.VISIBLE) View.GONE else View.VISIBLE
+      }
       liveTurn = null
     }
     // 历史里没有的本地已发文本补回气泡，避免首连重画把刚发的消息抹掉。
@@ -776,45 +755,44 @@ class NativeChatView(private val activity: Activity, private val shell: ShellAct
   }
 
   /**
-   * 历史交错渲染：把一段连续工具/思考块做成可折叠组，加进 [turn.contentBox]。
-   * 页眉常显（显示 N 思考 M 工具），点页眉展开/收起下面的工具行。
-   * 工具行懒建：默认只画页眉，点开才 inflate，避免 158 轮上千行卡主线程。
+   * 历史交错渲染：按 blocks 原始顺序把正文段与工具行交替建进 [turn.contentBox]。
+   * - 正文(text)：合并连续段 → 一个 TextView（正文字号 + Markdown）
+   * - 思考/工具/子调用：交给 [inflateHistoryRows] 建可点开的活动行，sub 嵌进父行
+   * 整轮一个 foldRow（显示 N 思考 M 工具）控制 contentBox 显隐，不再每段一个页眉。
    */
-  private fun addHistoryToolGroup(turn: Turn, blocks: ArrayList<JSONObject>) {
-    var thoughts = 0
-    var tools = 0
-    for (b in blocks) if (b.optString("kind") == "thought") thoughts++ else tools++
-    val group = LinearLayout(activity).apply { orientation = LinearLayout.VERTICAL }
-    val header = LinearLayout(activity).apply {
-      orientation = LinearLayout.HORIZONTAL
-      gravity = Gravity.CENTER_VERTICAL
-      minimumHeight = Theme.dp(activity, 28f)
-      isClickable = true
+  private fun buildHistoryContent(turn: Turn, blocks: JSONArray) {
+    var textBuf = StringBuilder()
+    var toolStart = 0
+    fun flushText() {
+      val answer = textBuf.toString().trim()
+      if (answer.isNotEmpty()) {
+        val tv = Theme.selectableText(activity, Theme.BODY_TEXT_SP, palette.ink)
+        tv.text = Markdown.render(activity, palette, answer)
+        turn.contentBox.addView(tv, LinearLayout.LayoutParams(
+          ViewGroup.LayoutParams.MATCH_PARENT, ViewGroup.LayoutParams.WRAP_CONTENT,
+        ).apply { topMargin = Theme.dp(activity, 6f) })
+      }
+      textBuf.setLength(0)
     }
-    val label = Theme.text(activity, 12.5f, palette.muted).apply {
-      text = "进行了 $thoughts 次思考，$tools 次工具调用"
-    }
-    header.addView(label, LinearLayout.LayoutParams(0, ViewGroup.LayoutParams.WRAP_CONTENT, 1f))
-    header.addView(Glyphs.ChevronDown(activity, palette.muted, 12f), LinearLayout.LayoutParams(
-      Theme.dp(activity, 12f), Theme.dp(activity, 12f),
-    ))
-    val body = LinearLayout(activity).apply {
-      orientation = LinearLayout.VERTICAL
-      visibility = View.GONE
-    }
-    var inflated = false
-    header.setOnClickListener {
-      body.visibility = if (body.visibility == View.VISIBLE) View.GONE else View.VISIBLE
-      if (body.visibility == View.VISIBLE && !inflated) {
-        inflated = true
-        inflateHistoryRows(turn, blocks, body)
+    var segStart = 0
+    while (segStart < blocks.length()) {
+      val first = blocks.optJSONObject(segStart) ?: break
+      if (first.optString("kind") == "text") {
+        // 连续正文
+        while (segStart < blocks.length() && blocks.optJSONObject(segStart)?.optString("kind") == "text") {
+          textBuf.append(blocks.optJSONObject(segStart)?.optString("text") ?: "")
+          segStart++
+        }
+        flushText()
+      } else {
+        // 连续非正文（工具/思考/sub）交给 inflateHistoryRows 一次处理（sub 要嵌父行）
+        val start = segStart
+        while (segStart < blocks.length() && blocks.optJSONObject(segStart)?.optString("kind") != "text") {
+          segStart++
+        }
+        inflateHistoryRows(turn, (start until segStart).mapNotNull { blocks.optJSONObject(it) }, turn.contentBox)
       }
     }
-    group.addView(header)
-    group.addView(body)
-    turn.contentBox.addView(group, LinearLayout.LayoutParams(
-      ViewGroup.LayoutParams.MATCH_PARENT, ViewGroup.LayoutParams.WRAP_CONTENT,
-    ).apply { topMargin = Theme.dp(activity, 4f) })
   }
 
   /** 把一组历史工具/思考块 inflate 成活动行，挂进 [host]。逻辑与 [materialize] 一致。 */
