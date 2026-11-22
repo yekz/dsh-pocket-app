@@ -42,7 +42,7 @@ test('同源只比 scheme/host/port，不比完整 URL', () => {
   for (const field of ['scheme()', 'host_str()', 'port_or_known_default()']) {
     assert.ok(
       rust.includes(field),
-      `同源判定要比 ${field}：握手后的 URL 会摘掉 ?token= 与 dsh-pocket-pending，拿整串比必然不等`,
+      `同源判定要比 ${field}：握手后的 URL query 会变化，拿整串比必然不等`,
     );
   }
 });
@@ -73,12 +73,11 @@ test('注入脚本要认屏幕上的会话标记，别只看钩子有没有抛�
   assert.match(js, /setTimeout\(tick, 300\)/, '钩子挂得晚时要有重试，一次性注入会静默失败');
 });
 
-test('两个 remote 页的用例都不受影响：pending 只在真导航那一次写', () => {
-  assert.match(rust, /dsh-pocket-pending/, '跨机器导航仍要靠 pending 让目标页先藏住首页');
+test('待办会话仍按 webview label 排队（盖层已移除，待办机制保留）', () => {
   assert.match(rust, /fn pending_label/, '手机端待办的 label 仍然落在 main');
 });
 
-test('注入脚本用 MutationObserver 即时揭盖，不靠 300ms 下一拍', () => {
+test('注入脚本用 MutationObserver 即时捕捉切成功标记，不靠 300ms 下一拍', () => {
   const js = (() => {
     const sig = rust.indexOf('fn open_session_js(');
     assert.ok(sig >= 0, 'lib.rs 里找不到 open_session_js');

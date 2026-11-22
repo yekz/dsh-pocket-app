@@ -1,0 +1,61 @@
+// 三栏统一刷新收口：NativeShell 只有一个 onViewState 回调，顶栏/底栏/会话抽屉都经它刷新。
+// 行为由 Rust view_state.rs 单测穷举页面分类；这份守卫只锁 Kotlin 接线结构，
+// 防止未来把「切模式/导航后刷哪几栏」再拆成各事件分支各写一份（曾经漏 renderTopBar）。
+import test from 'node:test';
+import assert from 'node:assert/strict';
+import { readFileSync } from 'node:fs';
+
+const shell = readFileSync(
+  new URL('../../app/src-tauri/android/native/NativeShell.kt', import.meta.url),
+  'utf8',
+);
+const projection = readFileSync(
+  new URL('../../app/src-tauri/android/native/ViewState.kt', import.meta.url),
+  'utf8',
+);
+
+function bodyOf(sig, endMark) {
+  const start = shell.indexOf(sig);
+  assert.ok(start >= 0, `应能找到 ${sig}`);
+  const end = shell.indexOf(endMark, start);
+  return shell.slice(start, end > start ? end : start + 2600);
+}
+
+test('nav 载荷解析成单一 ViewState 投影', () => {
+  assert.match(projection, /internal data class ViewState\(/, '要有 Kotlin 侧的 ViewState 投影');
+  assert.match(projection, /val pageKind: String/, 'pageKind 由 Rust 下发，不从 url scheme 猜');
+  assert.match(projection, /ViewState\.fromNav|fun fromNav/, '要从 nav 载荷解析 ViewState');
+  assert.match(projection, /Json\.str\(o, "viewMode"/, 'viewMode 容错读取并归一');
+});
+
+test('只有一个 onViewState 统一回调', () => {
+  const defs = shell.match(/private fun onViewState\(/g) || [];
+  assert.equal(defs.length, 1, 'onViewState 只能定义一次，所有三栏刷新都订阅它');
+});
+
+test('onViewState 经 renderAllBars 一次刷新顶栏/底栏/会话抽屉/设置面板', () => {
+  const cb = bodyOf('private fun onViewState(', 'private fun renderAllBars(');
+  assert.match(cb, /renderAllBars\(\)/, 'onViewState 必须调用统一刷新');
+
+  const bars = bodyOf('private fun renderAllBars(', '\n  private fun ');
+  assert.match(bars, /renderTopBar\(\)/, '统一刷新要包含顶栏');
+  assert.match(bars, /footBar\?\.renderActive\(/, '统一刷新要包含底栏会话计数');
+  assert.match(bars, /drawer\?\.render\(snapshot\)/, '统一刷新要包含会话抽屉');
+  assert.match(bars, /panels\.renderSettings\(\)/, '统一刷新要包含设置面板');
+  assert.match(bars, /refreshLive\(\)/, '统一刷新要包含底栏实时计数');
+});
+
+test('nav 事件解析 ViewState 后送进统一回调', () => {
+  const body = bodyOf('private fun applyNav(', 'private fun applyOpenProgress(');
+  assert.match(body, /ViewState\.fromNav/, 'applyNav 要从 nav 载荷解析权威 ViewState');
+  assert.match(body, /onViewState\(/, 'applyNav 要把 ViewState 送进统一回调');
+});
+
+test('会话事件不再散落手写栏刷新组合', () => {
+  const start = shell.indexOf('NativeShellSink.KIND_SESSIONS -> {');
+  assert.ok(start >= 0, '应能找到 KIND_SESSIONS 分支');
+  const end = shell.indexOf('NativeShellSink.KIND_ARTIFACTS', start);
+  const body = shell.slice(start, end);
+  assert.doesNotMatch(body, /panels\.renderSettings\(\)/, '会话事件的三栏刷新要走统一回调');
+  assert.match(body, /renderAllBars\(\)/, '会话事件改为调用统一刷新');
+});

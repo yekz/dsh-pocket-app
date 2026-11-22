@@ -17,10 +17,16 @@
 // AgentClass 由调用方显式传入（chat.jsx 传 HttpAgent，单测传假类），
 // 这样本模块不 import React/CopilotKit，node:test 可以直接跑。
 
-export function createHistoryAgent({ AgentClass, url, fetchImpl, loadHistory, getCached, saveCached }) {
+export function createHistoryAgent({ AgentClass, url, fetchImpl, loadHistory, getCached, saveCached, retryDelays, isCurrent }) {
+  // 落地代次：切会话后旧会话的历史回包若晚到，不能覆盖新会话的页面。
+  // main.js 把 openChatView 的 epoch 包成 isCurrent 传进来；没有就默认永远当前。
+  const stillCurrent = typeof isCurrent === 'function' ? isCurrent : () => true;
   if (typeof AgentClass !== 'function') {
     throw new Error('history-agent: 需要底层 Agent 构造器');
   }
+  // 隧道抖动时会话历史的 remote.mux 流会被掐断。失败一次就放弃会让红字一直挂着，
+  // 所以按退避重试几次。默认 0.5/1.5/3 秒；测试传 0 延迟避免真等。
+  const delays = Array.isArray(retryDelays) ? retryDelays : [500, 1500, 3000];
 
   const readCached = () => {
     try {
@@ -41,16 +47,33 @@ export function createHistoryAgent({ AgentClass, url, fetchImpl, loadHistory, ge
       if (cached) this.setMessages(cached);
 
       // 第二段：网络刷新走后台，不 await。返回后整体覆盖（不是 merge），
-      // 最终态与后端一致；失败静默保留缓存。
+      // 最终态与后端一致。失败按退避重试，都失败才保留缓存（不影响连接与发消息）。
+      const refresh = async () => {
+        let lastErr;
+        for (let i = 0; i <= delays.length; i += 1) {
+          try {
+            return await loadHistory();
+          } catch (err) {
+            lastErr = err;
+            if (i < delays.length) {
+              await new Promise((r) => setTimeout(r, delays[i]));
+            }
+          }
+        }
+        throw lastErr;
+      };
       Promise.resolve()
-        .then(loadHistory)
+        .then(refresh)
         .then((fresh) => {
+          // 过期落地的结果直接丢弃：否则切到 B 会话后，A 会话慢到的刷新会把 B 的
+          // 消息盖掉，表现为「当前会话不加载，切别条才显示」。
+          if (!stillCurrent()) return;
           if (!Array.isArray(fresh) || !fresh.length) return;
           this.setMessages(fresh);
           try { saveCached?.(fresh); } catch { /* 写缓存失败不影响显示 */ }
         })
         .catch(() => {
-          /* 历史刷新失败：保留缓存，不影响连接与发消息 */
+          /* 重试都失败：保留缓存，不影响连接与发消息 */
         });
 
       return result;

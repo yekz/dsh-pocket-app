@@ -499,6 +499,43 @@ body.drawer-open .page { transform: translateX(var(--drawer-w)); }
 .drawer-machine .dm-meta .dm-line.switching .k,
 .drawer-machine .dm-meta .dm-line.switching .v { color: var(--muted); opacity: .85; }
 
+/* 心跳条：16 格固定宽度，旧左新右。挂在自有 data-* 钩子上，不依赖宿主构建类名。 */
+.drawer-machine .dm-meta .dm-beat[data-dsh-pocket-beat] {
+  display: inline-flex; align-items: center; gap: 2px;
+  cursor: pointer; -webkit-tap-highlight-color: transparent;
+  border-radius: 4px; padding: 2px 3px;
+  outline-offset: 2px;
+}
+.drawer-machine .dm-meta .dm-beat[data-dsh-pocket-beat]:focus-visible { outline: 2px solid var(--ink-2); }
+.dm-beat-cell {
+  width: 4px; height: 11px; flex: none; border-radius: 1.5px;
+  background: var(--line); border: 1px solid transparent;
+}
+/* 三档同色不同态：2 快=实心、1 慢=半透明、0 断=空框，与原生 Beat _fill 同口径。 */
+.dm-beat-cell[data-level="2"] { background: var(--lan); opacity: 1; }
+.dm-beat-cell[data-level="1"] { background: var(--lan); opacity: .42; }
+.dm-beat-cell[data-level="0"] { background: transparent; border-color: var(--muted); }
+.dm-beat-cell[data-level="x"] { background: var(--line); opacity: .45; }
+/* 诊断面板：复用原生 <dialog> 与 ::backdrop，自有钩子避免随宿主样式漂移。 */
+.beat-dlg {
+  width: min(92vw, 380px); max-height: 76vh; overflow: auto;
+  border: 1px solid var(--line); border-radius: 12px;
+  padding: 16px; background: var(--panel, #fff); color: var(--ink);
+  font: 13px/1.5 var(--sans);
+}
+.beat-dlg .beat-head { font-weight: 600; font-size: 14px; margin-bottom: 10px; }
+.beat-dlg .beat-list { display: flex; flex-direction: column; gap: 4px; }
+.beat-dlg .beat-row {
+  display: grid; grid-template-columns: 1.4fr .8fr 1fr .6fr; gap: 6px;
+  font: 11px/1.4 var(--mono); border-bottom: 1px solid var(--line); padding-bottom: 3px;
+}
+.beat-dlg .beat-empty { color: var(--muted); padding: 8px 0; }
+.beat-dlg .beat-close {
+  margin-top: 12px; width: 100%; padding: 8px; cursor: pointer;
+  border: 1px solid var(--line); border-radius: 8px;
+  background: var(--ink); color: var(--panel, #fff); font: inherit;
+}
+
 /* 二级：工作区。文件夹图标 + 名字 + 右侧会话数 */
 .drawer-ws {
   display: flex; align-items: center; gap: 9px;
@@ -934,11 +971,39 @@ button.set-row:hover { color: var(--clay-deep); }
   --chat-foot-space: calc(var(--safe-bottom) + 76px);
 }
 .chat-root .chat-panel {
-  padding-bottom: var(--chat-foot-space);
+  /* 输入浮层是 position:absolute;bottom:0，锚在面板的 padding 框底边——
+     padding-bottom 只会把浮层往下推，不会抬高它。用 margin-bottom 缩短面板本身，
+     浮层底边才真正离开原生底栏覆盖区。 */
+  margin-bottom: var(--chat-foot-space);
 }
-/* disclaimer 区：性能条 + 模型 chip 一起渲染在这条可见区域。
-   真机坐实 .chat-input-anchor（fixed）会被撑高的 .chat-root 顶出视口折叠成 0，
-   而 disclaimer 槽在输入区内、真机可见，所以模型 chip 挂这里。 */
+/* 输入区铺满屏宽：CopilotKit 的内层容器带 cpk:max-w-3xl（限宽 48rem）和
+   cpk:px-4（左右各 16px），在手机上把输入 pill 缩成中间一截。这里只覆盖
+   输入浮层这一支，消息流的 max-w-3xl 不动。 */
+.chat-root [data-testid="copilot-chat-input"],
+.chat-root [data-testid="copilot-input-overlay"] > [data-copilotkit] > div {
+  max-width: none !important;
+  padding-inline: 0 !important;
+}
+/* 发送键：框架默认在深色下是白底黑箭头，禁用态再叠 opacity-50，箭头几乎看不见。
+   改成 clay 底白箭头；禁用态只降饱和度，不降透明度。 */
+.chat-root [data-testid="copilot-send-button"] {
+  background: var(--clay) !important;
+  color: #fff !important;
+  opacity: 1 !important;
+}
+.chat-root [data-testid="copilot-send-button"]:disabled {
+  background: color-mix(in srgb, var(--clay) 55%, var(--surface)) !important;
+  color: #fff !important;
+  opacity: 1 !important;
+}
+/* 正文与网页版同档：CopilotKit .cpk:prose 默认 16px / 1.75，手机上偏大。 */
+.chat-root .cpk\:prose,
+.chat-root .cpk\:prose p,
+.chat-root .cpk\:prose li {
+  font-size: 12.5px !important;
+  line-height: 20px !important;
+}
+/* disclaimer 区：性能条单独占这一条可见区域。模型 chip 已移到发送键左侧。 */
 .chat-perf-wrap {
   display: flex;
   flex-direction: column;
@@ -956,23 +1021,23 @@ button.set-row:hover { color: var(--clay-deep); }
   font: 11px/1.3 var(--sans);
   white-space: nowrap;
 }
-/* 模型 chip：贴输入区上方右侧，点击展开列表切换。 */
+/* 模型 chip：跟发送键同处框架 actions 的 flex 行（gap-2），位于发送键左侧。
+   不再独占一行、不再右推整块容器。 */
 .chat-model-chip {
   position: relative;
   display: flex;
-  justify-content: flex-end;
-  padding: 0 10px 4px;
+  align-items: center;
   pointer-events: auto;
 }
 .chat-model-btn {
-  padding: 5px 10px;
+  padding: 4px 8px;
   border: 1px solid var(--line-strong);
   border-radius: 999px;
   background: var(--surface-2);
   color: var(--ink-2);
-  font: 12px/1.2 var(--sans);
+  font: 11px/1.2 var(--sans);
   cursor: pointer;
-  max-width: 60vw;
+  max-width: 28vw;
   overflow: hidden;
   text-overflow: ellipsis;
   white-space: nowrap;

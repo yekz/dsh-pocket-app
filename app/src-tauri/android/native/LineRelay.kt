@@ -16,9 +16,9 @@ import javax.net.ssl.SSLSocket
 import javax.net.ssl.SSLSocketFactory
 
 /** 常驻 WebView 的两个回环槽位。cookie 按域名共享，只换端口挡不住串味，必须换 IP。 */
-const val RELAY_IP_A = "127.0.0.1"
+const val RELAY_IP_A = "127.0.0.2"
 const val RELAY_PORT_A = 47821
-const val RELAY_IP_B = "127.0.0.2"
+const val RELAY_IP_B = "127.0.0.3"
 const val RELAY_PORT_B = 47822
 
 private const val CONNECT_TIMEOUT_MS = 10_000
@@ -26,6 +26,12 @@ private const val HEAD_MAX = 32 * 1024
 private const val BUF = 16 * 1024
 private const val READ_TIMEOUT_MS = 45_000L
 private const val IDLE_TICK_MS = 5_000L
+
+/**
+ * 目标切换后等导航响应写完再断连接。始终没有导航（同机换线）时的兜底时长。
+ * 3 秒远大于过渡页的写出时间，不会把首屏导航又拖进竞态。
+ */
+private const val DROP_FALLBACK_MS = 3_000L
 private const val RATE_WINDOW_MS = 400L
 private const val TOKEN_COOKIE = "dsh_pocket_token"
 
@@ -40,7 +46,7 @@ private fun nowMs(): Long = android.os.SystemClock.elapsedRealtime()
 
 
 /**
- * 本机回环中继：页面永远停在 `http://127.0.0.1:<port>`，换线只换转发目标。
+ * 本机回环中继：页面永远停在 `http://<回环 IP>:<port>`，换线只换转发目标。
  *
  * 为什么要有它：三条线路（内网 / 中转 / Tailcat）的地址互不相同，换网时
  * 页面地址一变就得整页重载，草稿、滚动位置、正在跑的会话全丢。让页面停在
@@ -49,10 +55,10 @@ private fun nowMs(): Long = android.os.SystemClock.elapsedRealtime()
  *
  * 三个必须自己做的决定：
  *
- * 1. **只监听 127.0.0.1**：这个口不做鉴权（鉴权在上游的电脑侧），绑 0.0.0.0
- *    等于把免登录入口开给同网段。
+ * 1. **只监听回环 IP**（127.0.0.0/8 整段）：这个口不做鉴权（鉴权在上游的电脑侧），
+ *    绑 0.0.0.0 等于把免登录入口开给同网段。
  * 2. **Host 必须写上游自己的名字**：电脑侧按 Host 判断「是不是公网来源」，
- *    透传 127.0.0.1 会被当成回环来源而免登录。
+ *    透传回环地址会被当成回环来源而免登录。
  * 3. **每个请求补当前线路的 token**：换线后旧 cookie 已经作废，不补就是一片 401。
  */
 class RelayInstance(val ip: String, val port: Int) {
@@ -75,7 +81,7 @@ class RelayInstance(val ip: String, val port: Int) {
   /**
    * 固定监听口。
    *
-   * 页面 origin 就是 `http://127.0.0.1:<port>`，而 WebView 的 HTTP 缓存按 origin 分区：
+   * 页面 origin 就是 `http://<回环 IP>:<port>`，而 WebView 的 HTTP 缓存按 origin 分区：
    * 端口每次都随机，等于每次冷启动都换一个 origin，上一次已经下好的插件 bundle 全部作废。
    * 首屏要拉 55 个插件的 client bundle（未压缩 23.9 MB，gzip 后约 7.5 MB），中转出口
    * 只有 2.7 Mbps 时这就是二十几秒的流量。端口固定下来，同一台电脑的第二次打开就只剩
@@ -286,6 +292,30 @@ class RelayInstance(val ip: String, val port: Int) {
     }
     live.clear()
     liveUpstreams.clear()
+  }
+
+  /**
+   * 换目标后断掉除 [except] 以外的连接。
+   *
+   * [except] 是刚写完导航响应的那条连接：它已切到新目标，页面还要复用。
+   * 关掉刚 flush 的 socket 可能触发 RST、把响应字节一起丢掉，所以必须排除。
+   */
+  fun dropConnectionsExcept(except: java.net.Socket) {
+    val keepUp = links[except]?.upstream
+    for (link in links.values.toList()) {
+      if (link.client === except) continue
+      closeBoth(link)
+    }
+    for (s in live.toList()) {
+      if (s === except) continue
+      try { s.close() } catch (_: Throwable) {}
+      live.remove(s)
+    }
+    for (up in liveUpstreams.toList()) {
+      if (up === keepUp) continue
+      try { up.close() } catch (_: Throwable) {}
+      liveUpstreams.remove(up)
+    }
   }
 
   /**
@@ -522,11 +552,16 @@ class RelayInstance(val ip: String, val port: Int) {
         // 插件包没命中：转发的同时捞一份完整 body，读完再落盘。异常大的响应不进内存。
         val sink = if (cached && resp.status == 200) BodySink(PluginCache.MAX_ENTRY_BYTES) else null
         // 响应体走一层计数流：进度层要能看到「这几秒到底传了多少字节」。
-        if (!copyBody(uin, CountingOut(cout) { n -> responseBytes += n }, resp, response = true, sink = sink)) break
+        // 顺手续空闲时刻：SSE 这类长响应只有「服务端往下写」这一个方向的活动，
+        // 页面侧没有新请求头可读。只看 lastReadAt 会把活的流判成空闲，45 秒断一次。
+        if (!copyBody(uin, CountingOut(cout) { n -> responseBytes += n; link.lastReadAt = nowMs() }, resp, response = true, sink = sink)) break
         if (sink != null && !sink.overflow) {
           PluginCache.store(t.machine, req.path, resp.start, resp.lines.drop(1), sink.bytes())
         }
         cout.flush()
+        // 目标切换登记的待断连接，只在导航响应写完后再断。断早了 Chrome 预开的
+        // 空闲连接会拿到零字节，页面报 net::ERR_EMPTY_RESPONSE。
+        LineRelay.maybeFlushDropAfterNav(nav, client)
         if (!keepAlive(req, resp)) break
       }
     } catch (_: Throwable) {
@@ -1042,6 +1077,45 @@ object LineRelay {
 
   /** 默认的 A 槽实例（单机历史路径）。 */
   private val defaultInstance: RelayInstance by lazy { RelayInstance(RELAY_IP_A, RELAY_PORT_A) }
+
+  /**
+   * 目标切换后待断的标记。
+   *
+   * nav 事件与首个导航请求并发：立刻 dropConnectionsAll 会关掉 Chrome 预开的连接，
+   * 过渡页拿到零字节，页面报 net::ERR_EMPTY_RESPONSE。这里只登记，真正断连点在
+   * serve() 写完导航响应之后；一直没导航则由定时器兜底。
+   */
+  private val dropAfterNavPending = java.util.concurrent.atomic.AtomicBoolean(false)
+  private val dropFallbackExecutor = Executors.newSingleThreadScheduledExecutor { r ->
+    Thread(r, "relay-drop-fallback").apply { isDaemon = true }
+  }
+
+  /** 目标变了：登记一次延后断连，等首个导航响应写完再断。 */
+  fun scheduleDropAfterNav() {
+    if (!dropAfterNavPending.compareAndSet(false, true)) return
+    note("[nav] 登记延后断连，等首个导航响应写完")
+    dropFallbackExecutor.schedule({
+      if (dropAfterNavPending.compareAndSet(true, false)) {
+        note("[nav] 无导航到达，兜底断连")
+        dropConnectionsAll()
+      }
+    }, DROP_FALLBACK_MS, java.util.concurrent.TimeUnit.MILLISECONDS)
+  }
+
+  /**
+   * serve() 写完导航响应后调用。只有导航请求的响应能消费待断标记。
+   *
+   * 当前这条导航连接不关：它刚拿到新目标的响应，页面还要复用它做下一步（过渡页刷新）。
+   * 只断其它连接（旧线路的 SSE/WS）。断连发生在响应 flush 之后，页面不会再拿到零字节；
+   * 关掉刚 flush 的 socket 还可能触发 RST 把响应字节一起丢掉，所以必须排除当前连接。
+   */
+  fun maybeFlushDropAfterNav(nav: Boolean, currentClient: java.net.Socket) {
+    if (!nav) return
+    if (!dropAfterNavPending.compareAndSet(true, false)) return
+    note("[nav] 首个导航响应写完，断开旧连接")
+    defaultInstance.dropConnectionsExcept(currentClient)
+    instances.values.forEach { it.dropConnectionsExcept(currentClient) }
+  }
 
   fun forMachine(machine: String): RelayInstance {
     // A 槽就是历史单机那条中继：必须复用同一实例，否则两个实例抢绑同一固定端口。

@@ -34,6 +34,8 @@
 - **判据**：`/tmp/dsh-web-dev.log` 的启动时间早于你的修改时间。
 - **姿势**：每次改 `lib/**` 后重启 `dsh web`；用本地软链联调时确认软链没被 `dsh plugin add` 换回正式包。
 
+- **复发（2026-11-21，桌面宿主没有 `dsh web` 可重启）**：本机插件宿主是 DeepSeek Harness Desktop 拉起的子进程（`dsh-desktop-host/lib/index.js` + profile `desktop`，监听 `*:3081`），改完 `lib/**` 后只能整机重启桌面 app，而重启会中断正在进行的 GUI 会话。**判据**：不要看文件时间，直接 curl 端点的**报错文案**——仓库里已是新文案而响应还是旧文案，就是旧模块。例：`curl -X POST http://127.0.0.1:3081/__dsh-pocket/native/send?token=$(cat ~/.dsh/dsh-pocket/token-lan) -d '{"sessionId":"probe"}' -H 'content-type: application/json'`，回 `sessionId 与 text 必须是非空字符串` 说明加载的是 5de8c3b 那版，回 `sessionId 必须非空，text 与图片至少要有一个` 才是当前版。**姿势**：改完 `lib/**` 要在回复里显式写明「需重启桌面 app 才生效」，并把这句写进验收判据；不要指望只重启插件子进程，宿主进程退出即本会话结束。
+
 ### §1.5 `dsh plugin add` 报 `ERR_PNPM_ADDING_TO_ROOT`
 
 - **现象**：装插件时 pnpm 拒绝，说不能往根目录加依赖。
@@ -310,172 +312,35 @@
 - **判据**：设备 CDP 里 `String(window.__dshPocketOpenSession).length` 是旧值（298）且调用抛 inject 错误；页面 URL 上没有 `dsh-pocket-pending`；`[data-conversation-session]` 为空。
 - **姿势**：① 壳侧不要依赖钩子的返回值——切成功**只认屏幕上的 `[data-conversation-session]`**，钩子只负责触发并吞掉自己的异常；② 6 秒仍没切过去就写 `localStorage['dsh.sessions.current']` + 摘掉 `dsh-pocket-pending` + `location.reload()` 兜底（走宿主自己的「恢复上次会话」路径，不碰内部服务），用 `sessionStorage['__pocketSessionReloadedFor']` 防重复重载；③ 客户端钩子里用 `ctx.inject(['uiWorkspace'], scoped => …)` 可选注入，拿不到就退回 DOM 点 `[data-session-id]`，**不要**把 `uiWorkspace` 加进 `inject` 数组——宿主没有该服务时整块插件会装不上；④ 宿主 rev 缓存不可控时，壳的注入脚本才是唯一可控面。
 
-### 5.19 横屏：抽屉一参与视口宽度，页面就重排成白洞；抽屉要覆盖在正文上
+- **复发（2026-11-21，Node 端同一机制）**：现象是 `dsh: fatal load failure: Error: cannot get property "apiProxy" without inject`，堆栈 `lib/native/history.mjs:142` → `readEvents` → `proxy.mjs:1516` 的请求处理器（`crash-2026-11-20T17-35-05-585Z-host.log`）。这次不是客户端插件而是**插件核心**裸调 `ctx.get('apiProxy')`，而本插件 `inject` 只声明 `connection` / `webServer`；`ctx.get` 抛错时 `?? ctx.apiProxy` 兜底根本来不及执行，异常冒泡到代理请求处理器，宿主把请求期异常判成 fatal 杀掉 dsh web。**判据**：新用例 `test/native-inject.test.js` 构造 `get()` 抛 inject 错的 ctx，直接打三个原生端点，断言 history 回 200 空轮次、send/cancel 回 503 且不冒泡。**姿势**：① `ctx.get(name)` 必须用 try/catch 包住再退回 `ctx[name]`（统一走 `lib/native/service.mjs` 的 `serviceOf`），别指望 `??` 能接住抛错；② 同批 `send.mjs` / `cancel.mjs` 是同款写法，发现一处要全扫一遍；③ 不要把 `apiProxy` 加进插件 `inject` 数组——宿主没这个注入点时整块插件装不上（同本条姿势③）。
 
-- **现象 A（0.3.104 前）**：横屏写 `width=1280` + 算出来的 `initial-scale` 指望缩放把 1280 CSS 塞进可用宽度，结果左侧黑带、抽屉打开时正文整块被推出屏幕、切回竖屏留一条被裁的侧栏残片。
-- **现象 B（0.3.114）**：把可用宽度拼进 `meta[viewport]` 的 `width` 后，878 CSS 宽的横屏设备抽屉一开，抽屉与正文之间露出一条约 320 CSS 宽的**纯白带**（抽屉关着没有）；640 CSS 宽设备因 `coerceAtLeast(320f)` 兜底恰好互补，掩盖了问题。
-- **现象 C（0.3.117，真机 m02204）**：改成物理收窄 WebView 宽度后，横屏左侧出现约 30–40% 宽的**纯白空洞**，正文被挤成右侧窄列，抽屉展开时同样留浅色空带；比 0.3.114 更坏。
-- **现象 D（0.3.119，真机 m02419，横竖屏都可能）**：屏幕最左约 320 CSS px 纯背景色、宽度恰好等于抽屉宽；其后是页面侧栏与正文。原生抽屉开合都不改变这条空白（关掉抽屉也留着）。
-- **现象 E（0.3.127，真机 m02932，横屏转进去就有）**：页面只占屏幕左侧约四成，右侧约六成是**一片均匀的窗口底色**（不是页面背景，比页面底色更亮、带内无任何像素低于 248）；页面自己的滚动条出现在四成处，说明文档宽度就只有那么宽。原生竖轨仍在屏幕最右缘，与页面之间隔着一整片空。
-- **根因**：五条。① Android WebView 对**页面加载后动态改出来的 `<meta viewport>` 一律不重新应用**（`initial-scale` 与 `width` 都不算），所以靠 meta 缩视口无效；② **抽屉一参与视口宽度，DSH 页面就得重排**，而布局模式只按方向判（`syncLand` 里 `matchMedia('(orientation: landscape)')` → `?dsh-layout=desktop`），窄视口里的电脑版布局把正文推到右侧、左边留白；③ 页面注入脚本 `syncLand` 监听 `resize`，视口一变就把 meta 抢回 `width=1280`，与壳互相打架；④ 页面立面自己那套「停靠让位」还活着：转入横屏时 `syncLandDock` 调 `openDrawer()` → `html.pd-dock` → 页面骨架 `padding-left:var(--pd-w)`（`min(80vw,320px)`），而原生壳已经把 `#__pocket_drawer` 设成 `display:none` 另画覆盖层，那条内边距就是纯空白；原生壳开关抽屉只调 `__pocketDrawer.sync()`，**不摘 `pd-dock`**，空白于是永久留在页面上；⑤ 转屏之后 WebView 停在**旧方向的宽度**上：实测那一刻祖先链（`ContentFrameLayout` → `DecorView`）都已是整窗 3840，症结在 WebView 自己——**把 `layoutParams.width` 写回同一个值不会触发一次尺寸变化**，`wv.width` 便一直留着竖屏那一版（2160），右边那截没人画——这正是现象 E。
-- **判据**：横屏模拟器（MuMu `wm density 450` → 853 CSS，或 526 → 730 CSS）打开抽屉：抽屉覆盖在正文之上（0–约 1200px 奶油色 236），其后整屏被压暗到约 142（`#66000000` 叠在 236 上 = 236×0.6），纯白段点数 **0**；关掉抽屉后正文铺满全宽、无空带。`logcat` 里 `rail: setMargin 请求 left=0 right=90 width=3750 当前 width=… 窗口宽=3840`（density 450；right 只等于竖轨 32dp，不含抽屉），**width 恒等于「窗口宽 − 竖轨」**；若同一个 `right` 下 width 明显小于该值，就是现象 E。转屏路径（竖屏 → 横屏）要单独验：`logcat` 里 `rail: 应用后 … wv宽=2055` 之后必须能追到 `rail: setMargin 请求 … 窗口宽=3840` 且 `wv.width` 最终 3735，否则自愈没生效。
-- **姿势**：① 横屏抽屉走**覆盖式**——抽屉是浮层，背景压一层 `#66000000` scrim，正文**不缩宽、不平移**（`NativeShell.applyShift` 横屏分支只做 `setMargin(0, railPx(), 0L)`）；视口宽度只让竖轨，抽屉开合不改变布局宽度，页面因此不重排；② `setMargin` 写的是 `layoutParams.width`；宿主每轮布局的重置由 `attachWebView` 里既有的 `addOnLayoutChangeListener` 重放 `applyRailSpace→applyShift` 兜住；③ meta 横竖屏都只写 `width=device-width, initial-scale=1`，不拼任何数字宽度；④ 壳在页面里立 `window.__pocketNativeViewport=1`、`documentElement[data-pocket-native=1]`，注入脚本 `syncLand` 据此跳过 meta 抢写、CSS 的 `width:calc(100vw - var(--bar-rail))` 双扣规则据此豁免；⑤ 不调页面闭包里的 `syncLand()`（远程页上全局取不到，原地切会话 / 导航赶在文档就绪前都会等空）；⑥ 防重复注入的短路（`lastViewportKey`）要跟 URL 绑定，否则本地页 → 远程页导航之后新文档永远等不到注入；⑦ 切换视口形态时清一次 `window.scrollX`，否则上一份视口的横向滚动位置会被浏览器保留，切回来只看得到页面中间一段；⑧ 原生壳接管时页面立面**不许再让位**：`docked = isLand() && !nativeShell()`（`nativeShell()` 读 `data-pocket-native`，横竖屏都打），移动端 CSS 再把 `html.pd-dock` 下两条 `padding-left` 归零，`__pocketDrawer.sync()` 里顺手摘掉遗留的 `pd-dock`/`pd-open`——三层任缺一层，转屏后就会留一条等于抽屉宽的空白；⑨ 宽度基准只认**窗口实宽**（`windowWidthPx()` 取 `decorView.width`，取不到才回落 `displayMetrics.widthPixels`），**不许读父容器**——转屏那一轮父容器宽度还是旧的；⑩ 短路条件不许只比 `layoutParams.width`（宿主回填过旧宽度后它会一直「等于目标」，再算也进不来），要跟 `wv.width` 实宽比；⑪ 落位后 250 ms 再核对一次（`healRailWidth`，最多 4 轮）：`wv.width` 与「窗口宽 − 竖轨」差超过 2 px 就重算，放弃时打一条 `rail: 自愈 4 轮后仍是 …`；⑫ 核对里必须**先把宽度顶掉 1 px 再写回目标值**——只写同一个宽度不会触发布局，实测连续写 4 轮 `wv.width` 一动不动（2055），顶 1 px 之后下一轮立刻变成 3735；祖先链不用动，实测它们本来就是整窗宽。
+### 5.19 冷启动原生聊天页停在网页空态（中继端口未就绪 + WebView 没藏住）
 
-### 5.20 发布脚本把上一版安装包当成新版传上去
+- **现象**：原生模式下冷启动，屏幕显示的是网页那条本地空态页（或网页内容压在聊天页上面）；原生聊天页里一条历史都没有，发消息、流式全都看不到。切一次会话偶尔能出来，冷启动必现。
+- **根因**：两条独立的时序缺口。① `NativeChatView.show()` 调 `connect()` 时 `shell.relayPort` 还是 0（NavTarget 要等 Rust 那边落地），旧实现只写了句「本机中继未就绪」就返回，之后没人再叫，历史与 SSE 一次都没发；② `show()` 里 `shell.currentWebView()` 在 WebView 挂载前是 null，藏不掉，等 WebView 建好时也没有第二刀，网页就整张贴在原生页上。
+- **判据**：`adb shell dumpsys activity top` 里 content 下的 `RustWebView` 可见标志是 `V`（正常应为 `I`）；设备 `pocket-log.txt` 里没有 `native/history` 与 `native/stream` 的 `[nav] →` 行；`uistate.json` 的 `chatOpen` 却已经是 `true`。
+- **姿势**：① 端口未就绪走 `Handler` 轮询重连（`NativeChatView.connectRetry`，700 ms 一次，`close()` 里 `removeCallbacks`），别只报错返回；② WebView 的隐藏要两处：`attachWebView` 里补一刀（`chatView?.open == true` 时设 `INVISIBLE`），`show()` 里再 `post { … }` 一次；③ 验流式前先 `input keyevent 4` 关掉底部弹层——弹层开着时整片消息区被盖住，连拍截图看不出变化会误判成「没流式」。
 
-- **现象**：`0.3.97` 打完包、`clean-build --collect` 也打印 `collected dsh-pocket-windows-x64-setup.exe`，但 `dist/` 里那个 exe 的字节数与修改时间跟上一版 `0.3.96` 一模一样。
-- **根因**：`tools/clean-build.mjs` 用 `readdirSync(nsisDir).find(f => f.endsWith('.exe'))` 取安装包，而 NSIS 输出目录会攒下历史版本（`DSH Pocket_0.3.96_x64-setup.exe` 与 `0.3.97` 并存），按目录序返回时先命中旧的那个。tauri 不会清理旧包。
-- **判据**：`dist/` 里 exe 的 `LastWriteTime` 应晚于本次打包开始时间；或直接看脚本打印的文件名与版本号对得上。
-- **姿势**：取 `*.exe` 时按 `statSync().mtimeMs` 倒序取最新，并把命中的文件名打进日志（`collected … (DSH Pocket_0.3.97_x64-setup.exe)`）——只打印固定别名的话，选错了也看不出来。
+- **复发（2026-11-21，同一天两轮冷启动）**：第一轮装完机冷启动仍停在空态，日志里 `chatOpen:true` 但零 `native/history` 请求；补了端口轮询后端口有了、请求也发了，画面还是网页——补了 `attachWebView` 那一刀才真正露出原生页。判据与姿势同上。
 
-### 5.21 上游 keep-alive 池里的半死连接让转发永久挂住，中转 30 秒后报 `relay error: upstream timeout`
+### 5.20 Kotlin 侧 `JSONObject.optString` 把 JSON `null` 读成字符串 "null"
 
-- **现象**：手机连本机的公网中转页，正文只有一行 `relay error: upstream timeout`；在 App 里点切到本机也切不过去（画面停在另一台设备）。`curl https://<slug>.dsh-pocket.chonghuo.vip:8443/?token=<公网 PIN>` 精确复现：**30.056 s、HTTP 502、body 30 字节**。
-- **根因**：代理到上游 `dsh web` 的 keep-alive 池（`lib/proxy.mjs:1069` `upstreamAgent`）里留着对端已静默关闭的 socket。复用它的请求永远等不到响应头，而 `:1332` 这个唯一转发点**原本没有任何响应头超时**（`:1576` 只处理 `error`），于是一路挂到 relay 自己的 `UPSTREAM_HEADER_TIMEOUT_MS = 30_000`（`lib/relay-client.mjs:41`）才被掐断，回的就是那行 `relay error: upstream timeout`（`:497` → `server/relay.mjs:648`）。迷惑点在于**认证失败（错 PIN）永远是 200 登录页、几毫秒返回，认证成功一进转发就挂**——很容易被误读成「公网 Host 分支坏了」或「手机选错了设备」。
-- **判据**：`curl --noproxy '*' -H "Host: 192.168.1.37:3081" "http://192.168.1.37:3081/?token=<局域网 PIN>"` 挂住 ≥8 s；而 `POST /pocket-login` 用同一个 PIN 是 302 / 3 ms；带着登录返回的 `dsh_pocket_token` 再 `GET /` 又挂住。受控探针（全新 agent 池 + 真上游 52071）全部 2–17 ms 正常 → 排除代理逻辑与上游，锁定运行态连接池。
-- **姿势**：① 转发处加 `upstreamHeaderTimeoutMs`（默认 8000），超时先 `dropIdleUpstreamSockets()` 清空同源空闲 socket 再 `proxyReq.destroy()`；② 只对无 body 的 `GET` / `HEAD` 重发一次（`req` 流已消费，重放 POST body 会发出空体）；③ 重发仍失败立刻 502 并带 `x-dsh-pocket-upstream-header-timeout: 1`，别让调用方自己超时；④ 探测脚本不要写成 `Start-Process curl.exe -ArgumentList '...'`——含空格的 `-w` 值会被拆成多个参数、`%{time_total}` 变成 URL，请求跑到公网 nginx 回 400，整组测试作废。
+- **现象**：浮窗目标卡底部出现「等：null」，而不是不显示受阻原因。
+- **根因**：宿主 `lib/live.mjs` 里 `blockedReason: ... : null` 发的是 JSON `null`；Kotlin `JSONObject.optString("blockedReason", "")` 遇到 value 是 `JSONObject.NULL`，返回的是字符串 `"null"`（四个字符），`isNotEmpty()` 为真，于是拼出「等：null」。这已是同一机制第三次出现：前两次分别由 `RightDrawerView.kt` 的 `str()` 与 `CodeHighlight.kt` 的 `extractCode()` 收拾过。
+- **判据**：`grep -n 'optString' app/src-tauri/android/native/*.kt`，凡是直接拿 `optString` 结果做 `isNotEmpty()` 或拼 UI 文案的都是嫌疑点。发 `null` 的宿主侧看 `lib/live.mjs` 的 `blockedReason`。
+- **姿势**：宿主侧能不发 `null` 就不发（空串代替），Kotlin 侧每个 `optString` 取值都要过一道 `if (v == "null" || v == "NULL") "" else v`（仿 `RightDrawerView.kt:122-126` 的 `str()`）。两侧都改才算闭环：契约改空串是正解，Kotlin 归一是兜底。守卫 `test/guards/native-shell-bars.test.js` 的「目标受阻原因为 JSON null 时不画「等：null」」用例钉住 `str()` 归一。
 
-### 5.22 这台机器上 `npm run android` 打不出包（四个连环卡点）
+### 5.21 原生聊天页点开思考/工具行占位了但一片空白（LinearLayout 默认横向）
 
-- **现象**：`app` 里 `npm run android` 连续失败四次，报错依次是 `构建缺少 VITE_UPDATE_URL`、`Failed to create a symbolic link … not allowed for this system`、`'npm' 不是内部或外部命令`（gradle 的 `rustBuild*` 任务里）、`Failed to create MD5 hash for … baseline-prof.txt (系统找不到指定的文件)`。
-- **根因**：① `app/vite.config.mjs:21` 强制要求 `VITE_UPDATE_URL`，而 `app/.env` 在仓库里不存在（被 .gitignore 排除），clone 后直接构建必失败；② 本机 `Administrator` 不在管理员组、Windows 开发者模式未开，Gradle 解压 AAR 时要建符号链接就被拒；③ Tauri 的 `BuildTask.kt:26` 用 `Command.create("npm", …)`，Windows 上只有 `npm.cmd`；④ AGP 9.3.1 + Gradle 9.6.1 的 `expandUniversalReleaseArtProfileWildcards` 要求 `app/src/main/baselineProfiles/baseline-prof.txt` 存在，即使没配 baselineProfile 也要。
-- **判据**：`cd app/src-tauri/gen/android && .\gradlew.bat assembleUniversalRelease -x rustBuild* --no-daemon` 打出 APK；产物 `app/src-tauri/gen/android/app/build/outputs/apk/universal/release/app-universal-release.apk` 的 `LastWriteTime` 晚于本次开始时间。
-- **姿势**：① `app/.env` 写 `VITE_UPDATE_URL=https://dsh-pocket.chonghuo.vip/update.json`（正式站确实有这个清单，见 `tools/deploy-server/nginx.conf` 的 `location = /update.json`）；② 用 `-x rustBuildArm64Release -x rustBuildUniversalRelease -x rustBuildArmRelease -x rustBuildX86Release -x rustBuildX86_64Release` 跳过调 npm 的 rust 任务，Rust 侧先单独 `cargo build --release --target aarch64-linux-android`；③ 手写一个空 `baseline-prof.txt`；④ 手工把 `app/dist/*` 拷进 `gen/android/app/src/main/assets`、把 `libdsh_pocket_app_lib.so` 拷进 `jniLibs/arm64-v8a/` 之后再跑 gradle。`gen/` 里这三样（assets、jniLibs、baselineProfiles）都是手工 stage 的，`preandroid`（`tools/patch-android-gradle.mjs` 重铺）会把它们冲掉，长期应写进那个脚本。
+- **现象**：手机上点折叠页眉展开一轮，摘要页眉在、行占位在，但点开「思考」或「工具」行后详情是一片纸色空白。历史与实时都这样；视觉上像文字与背景同色，实际正文、颜色、可见性都正常。
+- **根因**：`Turn.rowsBox = LinearLayout(activity)` 没设 orientation，**默认是 HORIZONTAL**。摘要行 `rowView` 与详情 `detail` 于是被并排放在同一行：`rowView` 占满 1356px，`detail` 被挤到 x=1398（屏幕宽 1440），完全画在屏幕外。文本、颜色、宽度全部正常，只是坐标错了。次生坑：历史 `materialize()` 里 `row.body?.text = ...` 写的是一个 null 引用（`addRow` 不建 body，只有实时 `ensureThought` 才建），所以即使详情在屏幕内，历史思考行展开也是空容器。
+- **判据**：给展开的 `detail` 打 `getLocationOnScreen`，`x≈1398`（屏幕外）而非 `x≈35` 即命中；`detail.width` 与 `body.width` 正常、`body.text.length` 正常、颜色非背景色，排除数据/颜色猜测。真机上用 `adb logcat -s DshPocket` 看临时诊断最省事（本坑就是这样定位的）。
+- **姿势**：① 所有「上下叠放」的 LinearLayout 必须显式 `orientation = VERTICAL`，不要赌默认值——竖向容器里想横排的那几处（foldRow、rowView）才保留默认横向或显式 HORIZONTAL；② 往只有 `Row` 壳的视图里写正文前，确认 body TextView 真的被 `addView` 过，`?.text =` 静默丢弃是这类空白的高频来源；③ 排查「占位但看不见」按坐标 → 可见性 → 文本长度 → 颜色的顺序，先量 `getLocationOnScreen` 和 measuredW/H，别从配色猜起（本坑先误判成对比度/宽度 0 两轮，靠坐标一锤定音）。
 
-### 5.23 改了插件代码，真机上那个功能就是不出现（宿主进程加载的是旧插件模块）
+### 5.13 通过工具写源码时，反斜杠转义被吃掉
 
-- **现象**：抽屉「进行中」行的任务进度条在 0.3.105 真机上一次都没画出来，会话行与底栏都是空的；同一时刻 `/__dsh-pocket/sessions` 的行对象里也没有 `tasks` 字段。
-- **根因**：`lib/sessions.mjs` 的 `listTasks` 是当天 21:12 才写进磁盘的，而宿主进程（DeepSeek Harness 桌面端，pid 48884）19:56 就启动了，插件 ESM 模块在启动时已加载进内存。`~/.dsh/profiles/desktop/node_modules/dsh-pocket` 虽然是指向源码的软链，**改磁盘文件不会热替换已加载的模块实例**。于是插件跑的是旧 `rowOf`，行对象天然没有 `tasks`，原生侧 `session.tasks == null` 就不画条——看起来像原生写错了。
-- **判据**：`ps -o lstart= -p <宿主pid>` 早于 `stat -f %Sm lib/sessions.mjs`；且此时会话端点的行里缺新字段。软链 `readlink -f` 指向源码**不能**证明运行态是新的。
-- **姿势**：① 判断「新代码生效没有」先比宿主启动时间与文件 mtime，别先怀疑原生；② 改 `lib/**` 或 `client/**` 之后必须重启宿主——`npm run check` 与 `cargo test` 都碰不到运行态；③ 别拿端点 401 当链路故障，`x-dsh-pocket-app` 与 `?token=` 都可能被拒，那只说明取不到读数；④ 与 §5.18 同族：客户端的 rev 缓存、服务端的模块加载，两处都能让「改完看不见」。
+- **现象**：写好的守卫正则 `/DiffRender\.render\(/` 在文件里变成 `/DiffRender.render(/`，Node 直接 `SyntaxError: Unterminated group`；Kotlin 的 `"\n"` / `'\n'` 变成真实换行，Gradle 报 `Expecting '"'` 与 `Incorrect character literal`。
+- **根因**：源码先经过一层 JS 模板字符串再落盘，`\.` 在模板里不是转义序列，只剩 `.`；`\n` 则先变成真实换行再写进文件。JSON→TS→模板三层各吃一层反斜杠。
+- **判据**：`npm test` 或 `npm run android` 的报错指向刚写的那几行，读文件看到字面量里出现了真实换行、正则缺反斜杠。
+- **姿势**：经工具写含正则或转义字符的源码时，用 `includes('字面串')` 代替正则字面量；必须保留反斜杠时用 `String.fromCharCode(92)` 拼接，或写文件后立刻读回相关行确认。守卫里优先 `includes`，既避开转义也更好读。
 
-### 5.24 抽屉跟手「发涩、拖到一半拖不动、松手往回跑」（拿被推开的坐标系量位移）
-
-- **现象**：0.3.105 与 0.3.106 真机上都报「左右面板拖拽打架」；右面板更明显，拖到一半就停住，松手回弹。左边看着像跟不上手指。
-- **根因**：`NativeShell.dragBy` 每帧调 `pushDrawer(px + width)`，`applyShift` 把 `webView.translationX` 设成 `leftPx - rightPx`——正文（含 WebView）跟着抽屉一起被推开。注入脚本却用 `ev.touches[0].clientX` 求位移，而 `clientX` 是**视图内坐标**，视图一平移，同一根手指对应的 `clientX` 就反向缩水。设手指走 `F`、已推开 `s`，页面读到 `dx = F − s`，面板跟到 `s = F/2`：跟手只剩一半速度。右面板宽 320dp，要拖到 640dp 才够 1/3 阈值，屏幕没那么宽，于是「拖到一定程度就拖不动」，松手回弹。
-- **判据**：把 `dx` 临时改成 `screenX` 之差即恢复 1:1；或拖动时用 `adb shell input swipe` 走固定像素，面板位移恰好是一半。
-- **姿势**：① 跟手位移一律取 `screenX/screenY`（屏幕绝对坐标），`clientX/clientY` 只在视图不动的前提下才等价；② 凡是「一边动、另一边跟着平移」的布局，都别用视口坐标算反馈量——这类正反馈在真机上表现为发涩，在代码里看不出来；③ 与 §5.23 一样属于「代码看起来对、真机手感不对」那一族，改完必须真机滑一遍，`cargo test` 断言不了手感。
-
-### 5.25 左右面板「打架」：改到同一套也不够，判定必须搬到 Activity 那一层
-
-**现象**：往右拉左抽屉、往左拉右面板时，两块板一起动、或一块动了另一块回弹；右侧拖到一半拖不动、松手往回跑。
-
-**根因**：手势判定写在注入到页面的 JS 里，页面又活在 WebView 里。两件事同时不成立——① 页面看不到壳绕过它直接开关面板（底栏 ☰、左缘接管条、返回键、原生互斥），两份开合状态一岔开，方向判断就错；② 拖动期正文被壳平移（`applyShift`），页面量到的客户端坐标随之缩水，手指走一份只读到半份。第一版还左右各写一套 `touchstart/touchmove/touchend`，互斥全靠人写 if，漏一条就是两块板一起动。
-
-**判据**：面板露出一半时松手，露出的那块回弹、另一块不能跟着动；手指滑 100px，面板位移就是 100px。代码里读 `dispatchTouchEvent` 是否在，`REMOTE_FACADE_JS` 里是否还有算面板位移的活监听。
-
-**姿势**：① 判定与跟手放到 `MainActivity.dispatchTouchEvent`，用 `rawX`（屏幕绝对坐标）算位移，`ACTION_DOWN` 先透传、判成横向才接管并给 WebView 补 `ACTION_CANCEL`；② 出哪块板由「已露出的像素量」定，不用布尔推；③ 页面侧在有原生接管时（`NATIVE_PANELS`）把那套监听整体关掉，只留「这一指落在横向可滚元素里」的上报，且必须在 `ACTION_DOWN` 同步报——晚一帧壳已经吃掉了；④ 落在已开面板自身、多指、可横滚元素这三种不接管，否则面板里滚不动、缩放打架、表格拖不动。
-
-**复发（0.3.109 之后）**：搬到原生后手感对了，但出现「滑一阵忽然整屏不响应，左右多滑几次又自己好」。根因是**跨手势残留的锁**：`lockSwipe` 只由页面上报来复位，而落在原生顶/底栏或面板上的起手页面根本收不到 `touchstart`，锁就一直是 true。姿势补两条——⑤ 锁横滑做成一次性：`ACTION_DOWN` 在把事件交给 WebView **之前**复位（页面在 `super` 分发里才上报），`ACTION_UP`/`ACTION_CANCEL` 再复位一次；⑥ 起手按面板真实 `translationX` 对齐一次露出量与开合（`syncPanelVisibility`），动画被打断或分支中途 `return` 造成的错位由下一次起手自愈，不靠人记得去重置。判据：连续滑 20 次不应出现一次「滑了没反应」。
-
-### 5.26 源码字符串守卫的字面量跟着实现签名漂移，改一处红一片
-
-**现象**：改了一个 Kotlin 函数签名（或多加一个 `.toFloat()`），`npm run check` 立刻红，报的却是 `test/guards/native-*.test.js` 里「点过的终态会话要能降回 IDLE」「点进行中区那行要记 ack」这类行为断言。看着像功能坏了，实际功能是对的。
-
-**根因**：`test/guards/native-*.test.js` 用「读源码 + 正则/`includes` 匹配字符串」来钉原生行为。断言里写的是调用的**字面形状**（`wasActioned(session.id)`、`Theme.rounded(p.clayWash, dp(ACTIVE_RADIUS_DP), ...)`），实现一变（参数从 1 个变 2 个、`dp()` 后面补 `.toFloat()`），字面量对不上就红——红的不是行为，是拼写。
-
-**判据**：失败信息是 `AssertionError: <中文行为描述>` 且报在 `test/guards/native-*.test.js`，同时肉眼看实现里的行为仍成立；`grep` 到断言里的调用写法与实现里的调用写法不一致，就是这一类。
-
-**姿势**：① 断言钉行为语义，不钉实现的字面形状；真有签名变化时，改断言去匹配**真实调用**（`shell.includes('wasActioned(session.id, session.updatedAt)')`），绝不为迁就断言把实现退回错的样子——`updatedAt` 是「新一轮作废旧 ack」的依据，退掉就是功能退化；② 守卫绿不等于能编译（见 §5.1 那条「Kotlin 编译不过守卫照样绿」），动了原生必须两道都跑：`node --test test/guards/native-*.test.js` 加 `:app:compileArmDebugKotlin`；③ 编译报 `Argument type mismatch: actual type is 'SessionRow', but 'String' was expected` 时，先 `grep -n 'wasActioned\|markActioned'` 全文件扫一遍调用点，签名一改往往漏一处（本轮就漏在 `renderActive` 的过滤条件里）。
-
-**复发（2026-11-17，第二次）**：第一次是 `Theme.rounded` 的 `radiusPx: Float` 要求补 `.toFloat()`，第二次是 `wasActioned` / `markActioned` 从收 `SessionRow` 改成收 `(sessionId, stamp)`。两次都是实现先改、守卫后红，解法都是「让断言跟上真实调用」。
-
-### 4.10 工作区 `.git` 只剩 objects/refs 时，仓库是「可修」不是「没了」
-
-> 复发 ×2（2026-11-17 两次，同一天内）。第二次的现实后果：本机唯一一份未提交改动（0.3.119 左侧白条修复）差点随 `reset --hard` 丢光。**先备份工作区改动，再修仓库**是第二次才补上的顺序，见第 5 条。
-
-**现象**：`git status` 报 `fatal: not a git repository`，但 `.git/objects` 与 `.git/refs` 都在。
-
-**根因**：`.git` 顶层缺 `HEAD`、`config`、`index`。三者任一缺失，Git 就不认这个目录是仓库，报错看起来像整个仓库被删。
-
-**判据与姿势**：
-1. 先看 `.git` 顶层：只剩 `objects`、`refs`、`packed-refs`、`ORIG_HEAD` 就是这种情况，**对象库完好，别重新 clone**。
-2. 复制 `.git` 到临时目录，补一个 `HEAD`（`ref: refs/heads/main`）和最小 `config`（`[core]` + `[remote "origin"]`），就能读历史，确认 `refs/heads/main` 指向的提交仍在。
-3. 确认无误后回写真实目录：`HEAD`、`config`（origin/镜像两个 remote + `user.name`/`user.email`，缺身份会 `unable to auto-detect email address`），再 `git reset --quiet` 重建 `index`。`git status` 恢复成「只有真实改动」即修好。
-4. `tools/publish-update.json`、`~/.dsh/pocket-app.keystore` 这类被 `.gitignore` 的本地文件不会随仓库恢复，逐项重建。
-5. **修仓库之前先把工作区里未提交的文件抄到 `.tmp/preserve/`**（这次是 `app/src-tauri/src/lib.rs`、`app/src-tauri/android/native/NativeShell.kt`、新增守卫、`docs/CHANGE_CHECKLIST-PITFALLS.md`、四个版本文件）。重建仓库的 `git reset --hard origin/main` 会把工作区按远端覆盖，没抄出来的改动直接消失。
-6. 恢复备份时逐文件比 `git diff --no-index` 再看能不能整文件覆盖：远端可能已在你缺失的这段时间里改了同名文件（这次远端把 `NativeShell.kt` 加了 `activeSessions()` 与 `renderActive`，整文件覆盖会把它删掉）。差异只有自己那几处时才整文件覆盖，双方都动过就按 hunk 手抄。
-
-### 5.27 本机回环中继把 `Host: 127.0.0.1` 透传给上游，等于给电脑侧开了免登录入口
-
-**现象**：手机上页面经本机中继（`app/src-tauri/android/native/LineRelay.kt`）访问电脑，登录状态时有时无；有条线路永远进得去，有条线路一直 401。把中继换成直连，两条都正常。
-
-**根因**：电脑侧按 **Host** 判来源（`lib/proxy.mjs` 的 `classifyHost` / `policyHost`），`127.0.0.1` 与 `localhost` 被判成 loopback，落在「本机访问免密」那一支。中继自己监听 127.0.0.1，如果请求头原样透传，上游看到的就是 loopback——于是这条路径既是**绕过**（本该要密码的线不问了），也解释了「换线后有的 401 有的不 401」：401 的那条走了带 token 的 cookie 校验，免密的那条根本没校验。
-
-**判据与姿势**：
-1. 中继改写请求头时必须把 `Host` 写成**上游自己的** `host[:port]`（`LineRelay.rewriteRequest` 里那条 `"host" ->`）。判据：上游日志里看到的是 `192.168.x.x:3081` / `<slug>.dsh-pocket.chonghuo.vip:8443`，不是 `127.0.0.1:<中继端口>`。
-2. 顺带补两样：每请求重写 `token=<当前线路的密码>`（换线后旧 cookie 已作废），以及把上游响应里指向自己绝对地址的 `Location` 改回相对路径（否则浏览器一离开回环口，页面又绑死在当前线路上）。
-3. 这条坑与 `docs/待办.md` 里那条「Host 头伪造绕过公网密码」是同一个机制的第二次出现：那边是**客户端**伪造 Host，这边是**自己的中继**无意中伪造。测 Host 相关的逻辑时先问一句「这次请求的 Host 是谁写的」。
-
-### 5.30 中继给每个请求都补 `?token=`，上游的「种 cookie + 302」永远收敛不了
-
-- 现象：页面停在 `http://127.0.0.1:47821/` 时报 `net::ERR_TOO_MANY_REDIRECTS`，整页白屏。
-- 根因：`lib/proxy.mjs` 对带 `?token=` 的请求先种 cookie 再 302 到干净地址（`maybeSeedAuthCookie` + 302）。`LineRelay.withToken()` 无条件把 token 补回每个请求，302 后又被补一次，循环到浏览器放弃。
-- 判据：① 中继只在请求**没有** `dsh_pocket_token` cookie 时才补 token，有 cookie 时反而把 token 摘掉；② 换线时由 `LineRelay.resetTokenCookie()` **删掉**这个 cookie（`Max-Age=0`），下一次请求重新走 `?token=` 让上游自己种；③ 守卫 `test/guards/line-relay-port.test.js` 断言 `withToken(path, token, hasCookie)` 与 cookie 名和 `lib/proxy.mjs` 的 `TOKEN_COOKIE` 一致。
-- **复发形态（2026-11-18，同一个坑的第二种写法）**：为了「换线不用再跳一次」，我写了 `seedTokenCookie(t)` 把**明文 PIN** 直接塞进 cookie。但上游 cookie 里存的是 `cookieFor(token, sessionKey)` = `sha256(口令:sessionKey)`（`lib/proxy.mjs:366`），`authCheck` 只拿哈希比对，明文永远对不上——每个请求都算一次失败，页面停在 DSH Pocket 登录页并显示「尝试次数过多，请 60 秒后再试」。判据：读到的是登录页而不是 401 页、诊断面板「页面地址」已经是 `127.0.0.1:<port>`；姿势：**不要自己造这个 cookie**，只删不写，让 `?token=` 那条路去种。
-- 同批还补了一条缓存侧的同型隐患：`PluginCache` 命中前必须核对条目格式（`v2`）与记录字节数，老版本或半截条目一律删掉重下——半个 bundle 被当成命中，页面就是白屏，界面上看不出任何原因。
-
-### 5.31 旧 Android WebView 缺 ES2022–ES2024 的 API，DSH 页面在 boot 阶段就崩
-
-- 现象：手机上（真机与 MuMu 模拟器都一样）点会话后顶栏标题变了、WebView 正文停在 hero「选择一个工作区」，点工作区也一直「正在加载工作区」。**浏览器控制台看不到任何报错**——因为页面根本没起来，报错死在原生壳的 WebView 里。
-- 根因：Android System WebView 版本跟着系统走，国产机与模拟器常年停在 Chrome 9x–10x。DSH 客户端用到 `Promise.withResolvers`（Chrome 119+）、`Array.prototype.toSorted/toReversed/toSpliced/with`（110+）、`Array.prototype.findLast`（97+）、`Object.groupBy`/`Map.groupBy`（117+）、`AbortSignal.prototype.throwIfAborted`（112+）——缺任意一个，页面主脚本第一行就抛 `TypeError: xxx is not a function`，后面的插件都注册不上。
-- 判据（真机 logcat 的 `[WEB]` 行，靠 `lib/proxy.mjs` 的 `WEB_ERROR_CAPTURE` 抓）：
-  - `Uncaught TypeError: Promise.withResolvers is not a function @ http://127.0.0.1:47821/:344`
-  - `unhandledrejection TypeError: rows.toSorted is not a function`
-  - `Uncaught TypeError: e is not iterable`（插件 combo 包，前面某个 API 缺失导致构造参数是 undefined）
-- 姿势：**不要按「某个 API 缺」一个个补**，一次把 ES2022–ES2024 里 DSH 用到的整组补进 `lib/proxy.mjs` 的 `RANDOM_UUID_POLYFILL`（代理注入每个 HTML 的 `<head>`，页面自己的脚本之前执行）；`app/src-tauri/src/lib.rs` 的 `WEBVIEW_POLYFILL_JS` 只作兜底（页面可能命中 WebView 缓存、没经过代理）。补丁只在 `=== undefined` 时安装，原生有就不覆盖。
-- 排障顺序：先用「诊断日志 → 网页错误」按钮看 `[WEB]` 行，再猜；没有这层捕获就只能看到「白屏/不动」，猜不出来。守卫 `test/polyfill.test.js` 逐个 API 在删掉原生的上下文里跑一遍，断言行为而不只是字符串存在。
-
-### 5.32 中继把 `Connection: Upgrade` 改写成 `keep-alive`，WebSocket 永远建不起来
-
-- 现象：页面能正常加载、静态资源也下得来（HTTP 全通），但点工作区一直显示「正在加载工作区…」，点会话也打不开。诊断面板速率有几 KB/s 的 HTTP 往返，看不出断。
-- 根因：`LineRelay.rewriteRequest` 为保活把所有 `connection` 头统一改写成 `keep-alive`。WebSocket 的握手靠 `Connection: Upgrade` + `Upgrade: websocket`，被改写后上游按普通请求处理，永远不回 `101`，浏览器就一直等——HTTP 能通、WS 全废，表现成「页面活着但什么都不工作」。
-- 判据：① `rewriteRequest` 遇到 `connection` 里带 `upgrade` 时必须原样透传那一行，只有普通请求才补 `keep-alive`；② 守卫 `test/guards/line-relay.test.js` 的「中继转发 WebSocket 升级请求时必须原样保留 Connection: Upgrade」；③ 排障顺序：HTTP 通但功能全废，先怀疑握手头被改写，别先怀疑证书或路由。
-### 5.33 用 `uiWorkspace.connectWorkspace` 去「把工作区连上」，结果它新建了一条空会话
-
-现象：跨电脑/跨工作区点会话，抽屉里冒出一条标题就是 `session-<uuid>` 的空条目；点开会话落到首页或空页面。诊断日志里有 `sessions.retain: unknown session`、`cannot get required service "remote" in inactive context`。
-
-根因：`uiWorkspace.connectWorkspace(workspaceId)` 的语义是「在这个工作区**新建**一条空白会话」，不是「加载这个工作区的会话目录」。DSH 的 `sessions.retain` 只在本机会话目录里查，目录没拉到就判未知会话。
-
-判据/姿势：要让某条会话能被 `openSession` 打开，先把目录拉新——`sessions.refresh()`（`dsh-api-session-controller` 的 `refreshList`，复用 in-flight 拉取），再 `openSession`。不要在开会话的路径上调 `connectWorkspace`。同一条链上壳侧要 300ms 重试到目录就绪（页面重载后插件包要十几秒才跑完）。
-
-
-### 5.34 导航时顺手关掉「别人的连接」，页面报 `net::ERR_EMPTY_RESPONSE`，一条会话都打不开
-
-现象：0.3.186 装到模拟器/真机后，点任何会话都停在 WebView 的「网页无法打开 / 位于 `http://127.0.0.1:47821/?token=…&dsh-pocket-nav=…&dsh-pocket-pending=…` 的网页无法加载，因为：`net::ERR_EMPTY_RESPONSE`」。用 `adb shell curl` 请求同一个 URL 却正常返回 200 过渡页，`pocket-log.txt` 里也只有过渡页那次 `[nav] ← 200 handshake=transition`，后续 hop 请求根本没出现。
-
-根因：`LineRelay.serve` 在文档导航这拍调 `closeOthers(link)`，把除当前请求之外的所有活动连接都关掉，想借此让旧页面的 SSE / WebSocket 早点断。但 Chrome 会预先开好一条空闲连接，过渡页的 `meta refresh` 正好复用它——我们在它复用之前把连接关了，页面拿到零字节连接，浏览器就报这个错。导航地址加了一次性参数后每次都是新文档，复现率变成 100%。
-
-判据/姿势：断连接只能发生在「换目标那一刻」（Kotlin 的 `applyNav` / `applyRelayTarget` 里 `LineRelay.dropConnectionsAll()`），不能塞在请求处理中途。旧页面自己的连接随导航销毁，不需要代理代为关闭。守卫 `test/guards/relay-nav-target.test.js` 第 2 例同时钉住「有 `dropConnections()`」与「不许 `if (nav) closeOthers(link)`」。
-
-### 5.35 换电脑时 `WebView.clearCache(true)`：修好了旧 HTML，代价是每次切机器都重下十几秒
-
-现象：跨电脑切会话要等十几秒才出内容，用户反复报「在有缓存的情况下还是要等好多秒」。
-
-根因：为修「换机器后拿到上一台的旧 HTML（指向上一台的插件 rev）」，`openSession` / `newSession` 在跨机器时调 `clearCache(true)`。这把整个 WebView 的 HTTP 缓存（2 MB 壳 + 7.9 MB 插件包）一次清空，换一次机器就重下一遍。
-
-判据/姿势：区分文档用「每次导航的一次性参数」——`NAV_BUST_PARAM = "dsh-pocket-nav"` 让文档 URL 每次都不同，旧文档不可能被复用；插件包按机器分键缓存在 `PluginCache`，跨机器也命中。两条都在时就不需要 `clearCache(true)`。守卫 `test/guards/relay-cookie-secure.test.js` 与 `test/guards/session-switch-ux.test.js` 钉住「换电脑不许整片清缓存」。
-
-### 5.36 「切电脑第一次点只到首页，第二次才进会话」：补开会话的重试窗口比页面 boot 还短
-
-现象：跨电脑点会话，第一次停在该电脑的工作区首页，再点同一条立刻进会话。
-
-根因：`open_session_js` 是注入式补跳，靠 `left` 轮询等页面「服务装好 + 会话列表里有这一条」。窗口原为 300 ms × 66 ≈ 20 s。走中继冷启动时 55 个插件的 bundle（7.9 MB）要十几秒才跑完，页面 `__dshPocketReady` 迟迟不为真，20 s 先耗尽 → 脚本放弃并揭盖，用户看到首页。第二次点击走同机注入路径，页面已经 boot 完，于是成功。
-
-判据/姿势：窗口要盖住最慢的冷启动，并且「开出来就停」——`left = 200`（300 ms × 200 = 60 s），`opened()` 为真立刻 reveal 返回。验证不靠点坐标：`adb shell am broadcast -a com.yekz.dshpocket.OPEN --es server <id> --es session <sid>` 点名开会话，`-a com.yekz.dshpocket.UISTATE` 落 `files/uistate.json` 读当前电脑/会话/URL。
-
-### 5.37 Windows 上 `cargo test --lib` 启动即 0xc0000139：test harness 缺 v6 manifest，而不是代码崩
-
-现象：`cargo test --lib` 编译通过，运行测试二进制时报 `exit code: 0xc0000139, STATUS_ENTRYPOINT_NOT_FOUND`。合并触发重编后又复发一次，两次都误以为是本机环境坑。
-
-根因：Tauri 通过 `cargo:rustc-link-arg-bins` 把 v6 common-controls manifest 链到 bins（`TaskDialogIndirect` 等），但 `cargo test --lib` 的 test harness 不是 bin，拿不到 manifest，加载器退回 comctl32 v5，加载期就找不到入口。第一次尝试用 `cargo:rustc-link-arg-lib=resource.lib` 补 manifest，看似三目标全绿，其实是 target 缓存假象——`cargo:rustc-link-arg-lib` 不是 Cargo 可识别指令，会被静默忽略，重编后立刻复发。重复链 `resource.lib` 到所有 target 又会让 bins 触发 `CVT1100: 资源类型: VERSION`（同一份资源链两次）。
-
-判据/姿势：① 判断 build script 指令是否生效，读 `target/debug/build/<crate>-<hash>/output`，里面没有你发的那行指令就是被忽略了；② 断言"绿"之前 `touch build.rs` 强制 build script 重编，排除缓存假象；③ 给 test harness 补 v6 依赖用链接器参数 `/MANIFESTDEPENDENCY:type='win32' name='Microsoft.Windows.Common-Controls' version='6.0.0.0' processorArchitecture='*' publicKeyToken='6595b64144ccf1df' language='*'`（`app/src-tauri/build.rs` 的 `link_test_manifest_on_windows()`），它只生成外部 `.exe.manifest`，不引入 resource.lib，不会和 bins 资源冲突；④ 该函数用 `CARGO_CFG_TARGET_OS` 判断而非 `cfg!(target_os)`，后者是 build script 的编译主机，交叉编译 Android 时也等于 windows。
-
-### 5.38 源码文本守卫的固定字符切片：同一文件里切短了两次，断言目标落在切片外
-
-现象：改 `LogView.kt` 去掉 ALL 按钮后加守卫 `test/guards/level-files.test.js`。同一个文件里两次断言失败都是 `AssertionError`，报「切档后重新拉 ERROR 文件」这类。看源文件实现明明有 `reload()`，守卫却说找不到。两次都是把切片从 `slice(i, i+500)` 放宽到 `i+900` 才绿。
-
-根因：守卫靠 `indexOf('private fun reload(')` 定位再截固定字符数，切片只覆盖前 500 字符。`reload()` 与 `setWebOnly()` 函数体都超过 500 字符，断言的 `shell.logLevel` / `reload()` 落在切片外。源码没错，是守卫的取样窗口太短。
-
-判据/姿势：源码文本守卫靠固定切片取样，改源码时函数一长就漏。① 切片长度按函数体估算，宁可宽到 900–1200，别卡 500；② 断言前先读实际源码，确认目标确实在切片内；③ 更稳的做法是定位到下一个函数声明为止（`slice(i, nextFnIndex)`），但纯文本守卫图省事用放宽长度也可接受。守卫红灯先看「断言目标是不是根本没被切进来」，再怀疑实现。

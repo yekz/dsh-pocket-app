@@ -1,0 +1,2896 @@
+package com.yekz.dshpocket.native
+
+import android.app.Activity
+import android.app.Dialog
+import android.content.ClipData
+import android.content.ClipboardManager
+import android.content.Context
+import android.content.Intent
+import android.graphics.Bitmap
+import android.graphics.BitmapFactory
+import android.graphics.Outline
+import android.graphics.Typeface
+import android.net.Uri
+import android.text.InputType
+import android.text.SpannableString
+import android.text.SpannableStringBuilder
+import android.text.Spanned
+import android.text.TextUtils
+import android.text.style.ForegroundColorSpan
+import android.text.style.TypefaceSpan
+import android.util.Base64
+import android.view.Gravity
+import android.view.View
+import android.view.ViewGroup
+import android.view.ViewOutlineProvider
+import android.widget.EditText
+import android.widget.FrameLayout
+import android.widget.ImageView
+import android.widget.LinearLayout
+import android.widget.ScrollView
+import android.widget.TextView
+import android.widget.Toast
+import androidx.core.content.FileProvider
+import org.json.JSONArray
+import org.json.JSONObject
+import java.io.ByteArrayOutputStream
+import java.io.File
+import java.util.Locale
+
+/**
+ * 原生聊天页的消息区：只画消息流与输入区，不含顶栏与底栏。
+ *
+ * 顶栏（TopBarView）与底栏（FootBarView）由 NativeShell 持有，本 View 只填二者之间的剩余空间；
+ * 根布局高度自适应父容器给多少就画多少，不设状态栏 padding、不复制设计稿标题。
+ *
+ * 一轮 = 一条用户消息 + 紧随其后的思考 / 工具 / 正文。每轮是一个独立 [Turn]，
+ * 新轮不清空旧轮；折叠三态 live（进行中，只留活动行）/ folded（结束，只留统计页眉）/ open（点开）。
+ *
+ * 数据面两条：进会话先 GET /__dsh-pocket/native/history 拉已落盘轮次，
+ * 再连 LineRelay 回环口的 /__dsh-pocket/native/stream 收实时帧。
+ */
+class NativeChatView(private val activity: Activity, private val shell: ShellActions) : FrameLayout(activity) {
+
+  companion object {
+    // ---- 模型目录缓存：模型列表不随会话变，开 App 先用缓存立即显示，后台定时刷新 ----
+    private const val MODEL_CACHE_PREFS = "dsh_pocket_models"
+    private const val MODEL_CACHE_JSON = "groups_json"
+    private const val MODEL_CACHE_AT = "at"
+    /** 缓存有效期 10 分钟；超过才强制重取，否则先用缓存。 */
+    private const val MODEL_CACHE_TTL_MS = 10 * 60 * 1000L
+
+    // ---- 间距规范：对齐 design/native-chat/tokens.css 的 --sp-* 与 app.css 的行距 ----
+    /** 最细粒度 4dp：细节内部（段间、图标与文字）。设计稿 --sp-1。 */
+    private const val GAP_XS = 4f
+    /** 8dp：活动行间距、块之间。设计稿 --sp-2。 */
+    private const val GAP_SM = 8f
+    /** 12dp：消息之间。设计稿 --sp-3 / .msg-list gap:10px 取整到 scale。 */
+    private const val GAP_MD = 12f
+    /** 16dp：区块之间。设计稿 --sp-4。 */
+    private const val GAP_LG = 16f
+    /** 细节区左缩进：设计稿 .act-detail padding-left:22px。 */
+    private const val DETAIL_INSET_DP = 22f
+    /** 活动行最小高度：设计稿 .act-row min-height:28px。 */
+    private const val ROW_MIN_H_DP = 28f
+
+    /** 消息区左右留白：设计稿 .msg-list 的 14px。 */
+    private const val MSG_PAD_H_DP = 14f
+    /** 用户气泡最大宽度：设计稿 .msg.user .bubble 的 max-width:74%。 */
+    private const val MSG_BUBBLE_MAX_W = 0.74f
+    /** 消息区顶部留白：贴顶时首行紧挨顶栏。 */
+    private const val MSG_PAD_TOP_DP = 10f
+    /** 发送键直径：设计稿 .send-btn 的 34px 圆钮。 */
+    private const val SEND_BTN_DP = 34f
+    /** 输入区小圆钮直径：设计稿 .round-btn / .tool-btn 的 32px。 */
+    private const val SMALL_BTN_DP = 32f
+    /** 活动行图标边长。 */
+    private const val ROW_ICON_DP = 15f
+    /** 一条消息最多几张图：与 lib/native/send.mjs 的 MAX_IMAGES 对齐。 */
+    private const val MAX_ATTACHMENTS = 4
+    /** 单图 base64 上限：与 lib/native/send.mjs 的 MAX_IMAGE_BASE64_CHARS 对齐。 */
+    private const val MAX_IMAGE_BASE64_CHARS = 4 * 1024 * 1024
+    /**
+     * 流式落盘间隔：SSE 实测每秒 149–207 帧，逐帧解析整段 Markdown 并重排会把主线程打满。
+     * 合并到 80ms 一次，观感仍是逐字，主线程只做 12 次/秒。
+     */
+    private const val FLUSH_INTERVAL_MS = 80L
+    /** 统计轮询间隔：宿主投影随会话推进更新，进会话拉一次会停在旧步数。 */
+    private const val STATS_POLL_MS = 2500L
+    /** 排队消息轮询间隔：宿主 inbox 由其它入口也会改，定时重拉才不会停在旧快照。 */
+    private const val QUEUE_POLL_MS = 2000L
+    /** 气泡内缩略图最长边：再大就压住正文，160dp 一眼能认出是哪张图。 */
+    private const val THUMB_MAX_DP = 160f
+    /** 气泡内缩略图圆角：与文字气泡的 16dp 同族，取小一档。 */
+    private const val THUMB_RADIUS_DP = 12f
+    /** 待发附件条缩略图边长：40dp 方形，够看清又不占输入区。 */
+    private const val STRIP_THUMB_DP = 40f
+    /** 待发附件条缩略图圆角。 */
+    private const val STRIP_RADIUS_DP = 8f
+    /** 拍照请求码：过滤其它来源的 activity 结果。 */
+    private const val CAMERA_REQUEST_CODE = 2201
+  }
+
+  private val palette = Theme.palette(activity)
+  private val streamClient: NativeStreamClient
+
+  private val scroll: ScrollView
+  private val msgRoot: LinearLayout
+  private val input: EditText
+  private val sendBtn: FrameLayout
+  private val sendIcon: View
+  private val stopIcon: View
+  private val modelChip: LinearLayout
+  private val modelLabel: TextView
+  /** 模型胶囊第一行：供应商名（第二行是 modelLabel 模型名+倍率）。 */
+  private val modelProviderLabel: TextView
+  private val stateLine: TextView
+  private val composerMeta: TextView
+  /** 提问卡与能力弹层：模型列表、斜杠命令共用一套底部弹层。 */
+  private val sheet = NativeSheet(activity, palette)
+  /** 待发图片：发送前先攒在这里，发送时拼成 content part。 */
+  private val attachments = ArrayList<Attachment>()
+  private lateinit var attachStrip: LinearLayout
+  /**
+   * 附件选择走 ActivityResultRegistry 的原始注册口，而不是 registerForActivityResult。
+   * 壳在日夜切换与绑定兜底时会重建整个 NativeChatView（onResume 之后），
+   * 那个 API 要求「STARTED 之前注册」，重建时就抛 IllegalStateException 直接崩。
+   */
+  private val pickerRegistry = (activity as? androidx.activity.ComponentActivity)?.activityResultRegistry
+  private val photoPickKey = "native-chat-photo-" + System.identityHashCode(this)
+  private val filePickKey = "native-chat-file-" + System.identityHashCode(this)
+  private val pickPhoto = pickerRegistry?.register(
+    photoPickKey, androidx.activity.result.contract.ActivityResultContracts.GetContent(),
+  ) { uri: Uri? -> onPicked(uri) }
+  private val pickFile = pickerRegistry?.register(
+    filePickKey, androidx.activity.result.contract.ActivityResultContracts.OpenDocument(),
+  ) { uri: Uri? -> onPicked(uri) }
+  private val takePicture = pickerRegistry?.register(
+    "native-chat-camera-" + System.identityHashCode(this),
+    androidx.activity.result.contract.ActivityResultContracts.TakePicture(),
+  ) { ok -> if (ok) cameraUri?.let { onPicked(it) } }
+  /** 拍照前先请求 CAMERA 运行时权限，用户授权后再真正拉起相机。 */
+  private val requestCamera = pickerRegistry?.register(
+    "native-chat-camera-perm-" + System.identityHashCode(this),
+    androidx.activity.result.contract.ActivityResultContracts.RequestPermission(),
+  ) { granted -> if (granted) launchCamera() else Toast.makeText(context, "需要相机权限才能拍照", Toast.LENGTH_SHORT).show() }
+  /** 拍照落点：FileProvider 共享给系统相机，只在本会话内有效。 */
+  private var cameraUri: Uri? = null
+  /** 媒体行当前模式：压缩（默认，1600px 最长边）或原图（仍受 4MB 消息上限约束）。 */
+  private var attachOriginal = false
+  private val attachMaxPixel = 1600
+  private val cardHost: LinearLayout
+  /** 已挂出的提问卡：rpcId → 视图，回答或卡片消失后移除。 */
+  private val shownCards = LinkedHashMap<String, View>()
+  private var cardPoll: Runnable? = null
+  private var statsPoll: Runnable? = null
+  /** 排队消息坞：输入区上方，读写走 lib/native/queue，本页只画。 */
+  private lateinit var queueDock: QueueDockView
+  private var queuePoll: Runnable? = null
+  private var lastCommandQuery = ""
+  /** 当前模型（能力端点的 current）：provider + model，用于 chip 文案与高亮。 */
+  private var modelProvider = ""
+  private var modelName = ""
+  /** 输入栏上方的内联面板：模型 / 权限 / 加号共用，不铺全屏遮罩。 */
+  private val inlinePanel = NativeInlinePanel(activity, palette)
+  /**
+   * 本地已发但尚未落盘的消息快照。历史两段式注入会在首连 CONNECTED 时整体重画
+   * msgRoot；若用户消息还没进历史，重画会抹掉刚发出的气泡。这里留快照补回，
+   * 同时给实时 user/message 帧去重（文本相同即视为同一条，不引入消息 id）。
+   */
+  private val pendingLocal = ArrayList<Pair<String, List<Attachment>>>()
+  private lateinit var attachBtn: FrameLayout
+  private lateinit var permBtn: FrameLayout
+  /** 权限档位记忆：能力端点无查询 action，进会话默认对齐设计稿的「完全权限」。 */
+  private var currentPermission = "danger-full-access"
+  private var modelGroupsJson = JSONArray()
+
+  /**
+   * 一张待发图片：文件名 + MIME + 裸 base64，外加读图时顺带解好的缩略图。
+   *
+   * 缩略图在 [readImage] 的后台线程里解好（带 inSampleSize），不在测量或布局阶段解原图：
+   * 冷启动同步解图已有 ANR 历史。位图只解到 160dp 量级，一张几十 KB。
+   */
+  private data class Attachment(
+    val name: String,
+    val mimeType: String,
+    val base64: String,
+    val thumb: Bitmap,
+  )
+
+  /** 一条活动行：图标 + 两字标签 + 预览 + 右侧时长，明细在下方可展开区。 */
+  private inner class Row(
+    val kind: String,
+    val rowView: LinearLayout,
+    val label: TextView,
+    val prev: TextView,
+    val dur: TextView,
+    val detail: LinearLayout,
+  ) {
+    var startedAt: Long = System.currentTimeMillis()
+    var streaming: Boolean = true
+    /** 用户手动点开过明细：收束时不再自动收起，否则点开就被下一次 block-end 立刻折回去。 */
+    var userOpen: Boolean = false
+    var ioIn: TextView? = null
+    var ioOut: TextView? = null
+    var body: TextView? = null
+    /** 标题后的主题色呼吸点：这一行还在流式进行中，收束后停止呼吸。 */
+    var pulse: Glyphs.Pulse? = null
+    /** 正文行：没有图标/标签/时长，永远可见，不参与折叠。 */
+    var isBody: Boolean = false
+  }
+
+  /** 一轮：统计页眉 + 活动行区 + 正文 + 进行中一行。 */
+  private inner class Turn {
+    val block = LinearLayout(activity).apply { orientation = LinearLayout.VERTICAL }
+    val foldRow = LinearLayout(activity)
+    val foldText: TextView
+    val rowsBox = LinearLayout(activity).apply { orientation = LinearLayout.VERTICAL }
+    val answerView: TextView
+    /** 历史回放：按原始事件顺序交错放正文段与工具组，替代 answerView+rowsBox 的分离堆叠。 */
+    val contentBox = LinearLayout(activity).apply { orientation = LinearLayout.VERTICAL }
+    val liveRow = LinearLayout(activity)
+    val liveText: TextView
+    /** 「暂未响应」提示标签，与网页版一致；超时后才出现。 */
+    val liveTag: TextView
+    val rows = mutableListOf<Row>()
+    /** 历史轮次先只记原始 block，点开才建行：158 轮累计上千行会把主线程卡到 ANR。 */
+    val pendingRows = ArrayList<JSONObject>()
+    var thoughtCount = 0
+    var toolCount = 0
+    var mode = "live"
+    /** true=历史回放（用 contentBox 交错渲染）；false=实时流（用 answerView+rowsBox）。 */
+    var historyMode = false
+    val thoughtText = StringBuilder()
+    val answerText = StringBuilder()
+    val toolArgs = StringBuilder()
+    var thoughtRow: Row? = null
+    var toolRow: Row? = null
+    /** 同一轮可有几个工具调用：按 chunk.id（= tool/call.callId）分行，结果按同一 callId 回填。 */
+    val toolRows = LinkedHashMap<String, Row>()
+    val toolArgsById = LinkedHashMap<String, StringBuilder>()
+    val toolNamesById = LinkedHashMap<String, String>()
+    val toolDone = HashSet<String>()
+    var thoughtFromChunks = false
+    var answerFromChunks = false
+    /** 子调用（tool/ptc-dispatch）按 subCallId 追踪，嵌在父工具行详情里独立展开。 */
+    val subRows = HashMap<String, Row>()
+    /** 脏标记：帧只置标记，渲染交给合并落盘，避免每帧解析整段 Markdown。 */
+    var answerDirty = false
+    var thoughtDirty = false
+    var toolDirty = false
+    var currentToolName = ""
+    var lastUsage: JSONObject? = null
+    var startedAt = System.currentTimeMillis()
+
+    init {
+      block.setPadding(0, 0, 0, Theme.dp(activity, 12f))
+      foldText = Theme.text(activity, 12.5f, palette.muted)
+      val chev = Glyphs.ChevronDown(activity, palette.muted, 12f)
+      foldRow.apply {
+        orientation = LinearLayout.HORIZONTAL
+        gravity = Gravity.CENTER_VERTICAL
+        minimumHeight = Theme.dp(activity, 28f)
+        addView(foldText, LinearLayout.LayoutParams(0, ViewGroup.LayoutParams.WRAP_CONTENT, 1f))
+        addView(chev, LinearLayout.LayoutParams(Theme.dp(activity, 12f), Theme.dp(activity, 12f)))
+      }
+      answerView = Theme.selectableText(activity, 14f, palette.ink).apply { visibility = View.GONE }
+      val pulse = Glyphs.Pulse(activity, palette.pulse, 6f, true)
+      liveText = Theme.text(activity, 12.5f, palette.muted).apply { text = "" }
+      liveRow.apply {
+        orientation = LinearLayout.HORIZONTAL
+        gravity = Gravity.CENTER_VERTICAL
+        visibility = View.GONE
+        addView(pulse, LinearLayout.LayoutParams(Theme.dp(activity, 6f), Theme.dp(activity, 6f)))
+        addView(liveText, LinearLayout.LayoutParams(
+          ViewGroup.LayoutParams.WRAP_CONTENT, ViewGroup.LayoutParams.WRAP_CONTENT,
+        ).apply { marginStart = Theme.dp(activity, 6f) })
+        liveTag = Theme.text(activity, 10f, palette.clayText).apply { visibility = View.GONE }
+        // 「暂未响应」标签已按需求去掉，不再 addView，也永不显示。
+
+      }
+      block.addView(foldRow)
+      // live 态用 answerView + rowsBox；历史回放用 contentBox 按事件顺序交错渲染。
+      block.addView(answerView, LinearLayout.LayoutParams(
+        ViewGroup.LayoutParams.MATCH_PARENT, ViewGroup.LayoutParams.WRAP_CONTENT,
+      ).apply { topMargin = Theme.dp(activity, 4f) })
+      block.addView(rowsBox)
+      contentBox.visibility = View.GONE
+      block.addView(contentBox, LinearLayout.LayoutParams(
+        ViewGroup.LayoutParams.MATCH_PARENT, ViewGroup.LayoutParams.WRAP_CONTENT,
+      ))
+      block.addView(liveRow, LinearLayout.LayoutParams(
+        ViewGroup.LayoutParams.MATCH_PARENT, ViewGroup.LayoutParams.WRAP_CONTENT,
+      ).apply { topMargin = Theme.dp(activity, 4f) })
+      foldRow.setOnClickListener {
+        setFold(this, if (mode == "open") "folded" else "open")
+      }
+    }
+  }
+
+  private var liveTurn: Turn? = null
+  /** 本屏所有轮次，live() 据此只让最新一轮显示进行中行（旧轮可能残留多份）。 */
+  private val allTurns = ArrayList<Turn>()
+  /** 进行中文案与计时刷新：外部会话也在流，进行中状态要一直跟着走。 */
+  private var liveLabel = "正在思考"
+  private var liveTicking = false
+  private val liveTick: Runnable = Runnable {
+    val t = liveTurn
+    if (t != null && busy && t.mode == "live") {
+      live(t, liveLabel)
+      postDelayed(liveTick, 100L)
+    } else {
+      liveTicking = false
+    }
+  }
+  /** 合并落盘的在途标记与调度句柄：同一拍只排一次渲染。 */
+  private var flushPending = false
+  private val flushTick = Runnable {
+    flushPending = false
+    flushLiveTurn()
+    // 只有新流帧这一条路径自动滚到底；手动点行展开不在这里，避免跳底把相邻行挤出视口。
+    scrollDown()
+  }
+  /** 滚动在途标记：同一帧只排一次 fullScroll。 */
+  private var scrollPending = false
+  private var firstFrameMs = 0L
+  private var lastFrameMs = 0L
+  private var busy = false
+  /** 整轮运行开始时间（会话进行中的总计时，跨多个 step）；busy 从 false→true 时记，turn/end 清零。 */
+  private var runStartedAt = 0L
+  private var historyLoaded = false
+  /** 当前画面属于哪条会话：换会话要整块重画，实时帧也只认这条。 */
+  private var renderedSessionId = ""
+  /** 底栏四项的宿主投影快照：来自 /native/stats，换会话清空。 */
+  private var stats: JSONObject? = null
+
+  var open: Boolean = false
+    private set
+
+  init {
+    setBackgroundColor(palette.paper)
+    val root = LinearLayout(activity).apply { orientation = LinearLayout.VERTICAL }
+    addView(root, FrameLayout.LayoutParams(ViewGroup.LayoutParams.MATCH_PARENT, ViewGroup.LayoutParams.MATCH_PARENT))
+
+    scroll = ScrollView(activity).apply {
+      isVerticalScrollBarEnabled = false
+      setFillViewport(true)
+    }
+    // 消息区左右各留 14dp：贴屏会让气泡看起来被裁掉，与设计稿 .msg-list 一致。
+    msgRoot = LinearLayout(activity).apply {
+      orientation = LinearLayout.VERTICAL
+      // 左右同宽：只给右边留，左侧文字会贴屏被裁，看起来像少了一半留白。
+      // 顶部留 10dp：贴顶时第一行正文紧挨顶栏，看起来像被裁掉。
+      setPadding(
+        Theme.dp(activity, MSG_PAD_H_DP), Theme.dp(activity, MSG_PAD_TOP_DP),
+        Theme.dp(activity, MSG_PAD_H_DP), Theme.dp(activity, 6f),
+      )
+    }
+    scroll.addView(msgRoot, ViewGroup.LayoutParams(ViewGroup.LayoutParams.MATCH_PARENT, ViewGroup.LayoutParams.WRAP_CONTENT))
+    root.addView(scroll, LinearLayout.LayoutParams(ViewGroup.LayoutParams.MATCH_PARENT, 0, 1f))
+
+    // 提问卡挂在输入区上方：跟着输入区走，翻历史时不被滚走。
+    cardHost = LinearLayout(activity).apply {
+      orientation = LinearLayout.VERTICAL
+      visibility = View.GONE
+      setPadding(Theme.dp(activity, MSG_PAD_H_DP), 0, Theme.dp(activity, MSG_PAD_H_DP), Theme.dp(activity, 4f))
+    }
+    root.addView(cardHost, LinearLayout.LayoutParams(
+      ViewGroup.LayoutParams.MATCH_PARENT, ViewGroup.LayoutParams.WRAP_CONTENT,
+    ))
+
+    // 排队消息坞：输入区上方，收起时只有一行页眉；没有排队项时整条 GONE。
+    queueDock = QueueDockView(activity, palette) { id, kind, text ->
+      val sessionId = shell.currentSessionId
+      if (sessionId.isEmpty()) return@QueueDockView
+      NativeQueue.update(shell.relayPort, sessionId, id, kind, text) { ok, error ->
+        if (!ok) Toast.makeText(context, "排队操作失败：" + error, Toast.LENGTH_SHORT).show()
+        loadQueue()
+      }
+    }
+    root.addView(queueDock, LinearLayout.LayoutParams(
+      ViewGroup.LayoutParams.MATCH_PARENT, ViewGroup.LayoutParams.WRAP_CONTENT,
+    ).apply {
+      // 与 composer 的 setPadding(10dp) 同宽，否则坞贴满屏宽、输入框却内缩。
+      marginStart = Theme.dp(activity, 10f)
+      marginEnd = Theme.dp(activity, 10f)
+    })
+
+    // 输入区：设计稿 composer-box（圆角 18dp）+ 底部一排圆钮 + 统计行。
+    val composer = LinearLayout(activity).apply {
+      orientation = LinearLayout.VERTICAL
+      setBackgroundColor(palette.paper)
+      setPadding(Theme.dp(activity, 10f), Theme.dp(activity, 2f), Theme.dp(activity, 10f), Theme.dp(activity, 2f))
+    }
+    val box = LinearLayout(activity).apply {
+      orientation = LinearLayout.VERTICAL
+      background = Theme.rounded(palette.surface2, Theme.dp(activity, 18f).toFloat())
+      setPadding(Theme.dp(activity, 10f), Theme.dp(activity, 8f), Theme.dp(activity, 10f), Theme.dp(activity, 5f))
+    }
+    input = EditText(activity).apply {
+      inputType = InputType.TYPE_CLASS_TEXT or InputType.TYPE_TEXT_FLAG_MULTI_LINE or InputType.TYPE_TEXT_FLAG_CAP_SENTENCES
+      minHeight = Theme.dp(activity, 44f)
+      maxLines = 5
+      setTextSize(14.5f)
+      setTextColor(palette.ink)
+      setHint("发消息或创建任务")
+      setHintTextColor(palette.muted)
+      background = null
+      gravity = Gravity.TOP
+      setPadding(0, 0, 0, 0)
+    }
+    // 点输入框收起面板：面板浮在输入栏上方，打字时不能再挡着视线。
+    input.setOnFocusChangeListener { _, has -> if (has) inlinePanel.dismiss() }
+
+    // 点消息区让输入框失焦并收键盘：否则光标一直亮着、键盘一直挂着。
+    // 返回 false 不拦截触摸，ScrollView 的上下滑动照常工作。
+    scroll.setOnTouchListener { _, ev ->
+      if (ev.actionMasked == android.view.MotionEvent.ACTION_DOWN && input.hasFocus()) {
+        input.clearFocus()
+        val imm = activity.getSystemService(Context.INPUT_METHOD_SERVICE) as? android.view.inputmethod.InputMethodManager
+        imm?.hideSoftInputFromWindow(input.windowToken, 0)
+      }
+      false
+    }
+
+    val bar = LinearLayout(activity).apply {
+      orientation = LinearLayout.HORIZONTAL
+      gravity = Gravity.CENTER_VERTICAL
+    }
+    attachBtn = roundButton(Glyphs.Plus(activity, palette.ink2, 17f), "添加附件") { openAttachSheet() }
+    bar.addView(attachBtn)
+    permBtn = roundButton(Glyphs.Shield(activity, palette.ink2, 16f), "权限") {
+      openPermissionSheet()
+    }
+    bar.addView(permBtn, LinearLayout.LayoutParams(
+      Theme.dp(activity, SMALL_BTN_DP), Theme.dp(activity, SMALL_BTN_DP),
+    ).apply { marginStart = Theme.dp(activity, 6f) })
+    // 模式 chip：只读纯文字，与设计稿的 PTC 角标一致，不设点击。
+    val modeChip = Theme.text(activity, 10.5f, palette.muted).apply {
+      text = "PTC"
+      gravity = Gravity.CENTER_VERTICAL
+    }
+    bar.addView(modeChip, LinearLayout.LayoutParams(
+      ViewGroup.LayoutParams.WRAP_CONTENT, Theme.dp(activity, 24f),
+    ).apply { marginStart = Theme.dp(activity, 6f) })
+    bar.addView(View(activity), LinearLayout.LayoutParams(0, 1, 1f))
+
+    // 模型 chip：两行（第一行供应商，第二行模型名+倍率），胶囊高度不变。
+    modelChip = LinearLayout(activity).apply {
+      orientation = LinearLayout.HORIZONTAL
+      gravity = Gravity.CENTER_VERTICAL
+      minimumHeight = Theme.dp(activity, 32f)
+      background = Theme.rounded(palette.current, Theme.dp(activity, 16f).toFloat())
+      setPadding(Theme.dp(activity, 10f), Theme.dp(activity, 2f), Theme.dp(activity, 8f), Theme.dp(activity, 2f))
+      val lines = LinearLayout(activity).apply {
+        orientation = LinearLayout.VERTICAL
+        gravity = Gravity.START or Gravity.CENTER_VERTICAL
+        modelProviderLabel = Theme.text(activity, 9f, palette.muted).apply { text = "供应商" }
+        addView(modelProviderLabel)
+        modelLabel = Theme.text(activity, 11f, palette.ink2, Theme.Face.SANS_BOLD).apply { text = "模型" }
+        addView(modelLabel)
+      }
+      addView(lines, LinearLayout.LayoutParams(0, ViewGroup.LayoutParams.WRAP_CONTENT, 1f))
+      addView(Glyphs.ChevronDown(activity, palette.muted, 11f), LinearLayout.LayoutParams(
+        Theme.dp(activity, 11f), Theme.dp(activity, 11f),
+      ).apply { marginStart = Theme.dp(activity, 4f) })
+      setOnClickListener { openModelSheet() }
+    }
+    bar.addView(modelChip)
+
+    sendIcon = Glyphs.Send(activity, palette.paper, 17f)
+    stopIcon = Glyphs.Spinner(activity, palette.paper, 15f).apply { visibility = View.GONE }
+    val sendInner = FrameLayout(activity).apply {
+      addView(sendIcon, FrameLayout.LayoutParams(
+        ViewGroup.LayoutParams.WRAP_CONTENT, ViewGroup.LayoutParams.WRAP_CONTENT, Gravity.CENTER,
+      ))
+      addView(stopIcon, FrameLayout.LayoutParams(
+        ViewGroup.LayoutParams.WRAP_CONTENT, ViewGroup.LayoutParams.WRAP_CONTENT, Gravity.CENTER,
+      ))
+    }
+    sendBtn = FrameLayout(activity).apply {
+      background = Theme.rounded(palette.clay, Theme.dp(activity, SEND_BTN_DP / 2f).toFloat())
+      addView(sendInner, FrameLayout.LayoutParams(
+        ViewGroup.LayoutParams.MATCH_PARENT, ViewGroup.LayoutParams.MATCH_PARENT,
+      ))
+      setOnClickListener {
+        val composing = input.text.toString().trim().isNotEmpty() || attachments.isNotEmpty()
+        if (busy && !composing) abort() else send()
+      }
+    }
+    bar.addView(sendBtn, LinearLayout.LayoutParams(
+      Theme.dp(activity, SEND_BTN_DP), Theme.dp(activity, SEND_BTN_DP),
+    ).apply { marginStart = Theme.dp(activity, 6f) })
+
+    // 附件条：已选图片以小 chip 横排显示，点 chip 移除；没有附件时整条 GONE，不占高度。
+    attachStrip = LinearLayout(activity).apply {
+      orientation = LinearLayout.HORIZONTAL
+      visibility = View.GONE
+    }
+    val attachScroller = android.widget.HorizontalScrollView(activity).apply {
+      isHorizontalScrollBarEnabled = false
+      addView(attachStrip)
+    }
+    box.addView(attachScroller, LinearLayout.LayoutParams(
+      ViewGroup.LayoutParams.MATCH_PARENT, ViewGroup.LayoutParams.WRAP_CONTENT,
+    ).apply { bottomMargin = Theme.dp(activity, 6f) })
+    box.addView(input, LinearLayout.LayoutParams(
+      ViewGroup.LayoutParams.MATCH_PARENT, ViewGroup.LayoutParams.WRAP_CONTENT,
+    ))
+    box.addView(bar, LinearLayout.LayoutParams(
+      ViewGroup.LayoutParams.MATCH_PARENT, ViewGroup.LayoutParams.WRAP_CONTENT,
+    ).apply { topMargin = Theme.dp(activity, 4f) })
+    composer.addView(box, LinearLayout.LayoutParams(
+      ViewGroup.LayoutParams.MATCH_PARENT, ViewGroup.LayoutParams.WRAP_CONTENT,
+    ))
+
+    stateLine = Theme.text(activity, 9.5f, palette.muted).apply { visibility = View.GONE }
+    composerMeta = Theme.text(activity, 10.5f, palette.muted).apply {
+      gravity = Gravity.CENTER
+      text = "等待响应"
+      setPadding(0, Theme.dp(activity, 4f), 0, 0)
+    }
+    composer.addView(stateLine, LinearLayout.LayoutParams(
+      ViewGroup.LayoutParams.MATCH_PARENT, ViewGroup.LayoutParams.WRAP_CONTENT,
+    ).apply { topMargin = Theme.dp(activity, 4f) })
+    composer.addView(composerMeta, LinearLayout.LayoutParams(
+      ViewGroup.LayoutParams.MATCH_PARENT, ViewGroup.LayoutParams.WRAP_CONTENT,
+    ))
+    root.addView(composer, LinearLayout.LayoutParams(
+      ViewGroup.LayoutParams.MATCH_PARENT, ViewGroup.LayoutParams.WRAP_CONTENT,
+    ))
+
+    attachSlashWatcher()
+
+    streamClient = NativeStreamClient(
+      onFrame = { _, data, _ -> onFrame(data) },
+      onState = { s, detail -> onState(s, detail) },
+    )
+  }
+
+  /** 圆形小钮：32dp 圆底 + 居中图标，点按区不小于 44dp 的外接方块。 */
+  private fun roundButton(icon: View, name: String, onClick: () -> Unit): FrameLayout =
+    FrameLayout(activity).apply {
+      background = Theme.rounded(palette.current, Theme.dp(activity, SMALL_BTN_DP / 2f).toFloat())
+      addView(icon, FrameLayout.LayoutParams(
+        ViewGroup.LayoutParams.WRAP_CONTENT, ViewGroup.LayoutParams.WRAP_CONTENT, Gravity.CENTER,
+      ))
+      contentDescription = name
+      setOnClickListener { onClick() }
+    }.also {
+      it.layoutParams = LinearLayout.LayoutParams(
+        Theme.dp(activity, SMALL_BTN_DP), Theme.dp(activity, SMALL_BTN_DP),
+      )
+    }
+
+  /** 排队消息坞只读宿主 inbox；失败保留上一次画面，不闪空白。 */
+  private fun loadQueue() {
+    val sessionId = shell.currentSessionId
+    if (sessionId.isEmpty()) return
+    NativeQueue.fetch(shell.relayPort, sessionId) { snap ->
+      if (snap != null && sessionId == renderedSessionId) queueDock.render(snap)
+    }
+  }
+
+  /**
+   * 中继端口未就绪时的自愈轮询。
+   *
+   * 冷启动时壳先叫人打开聊天页，而中继端口要等 NavTarget 落地才有值。
+   * 早先这里只是记一句「本机中继未就绪」就返回，之后没人再叫，页面就一直空着。
+   */
+  private val connectRetry = object : Runnable {
+    override fun run() {
+      if (!open) return
+      if (shell.relayPort > 0) connect() else postDelayed(this, 700L)
+    }
+  }
+
+  /** 壳在拿到中继端口后调：先起流，再补历史与提问卡轮询。 */
+  fun connect() {
+    if (shell.relayPort <= 0) {
+      state("等待本机中继…")
+      removeCallbacks(connectRetry)
+      postDelayed(connectRetry, 700L)
+      return
+    }
+    removeCallbacks(connectRetry)
+    // 先起流再拉历史：fetchHistory 用的是 start() 里才写进去的端口，
+    // 顺序反了第一次请求拿到的端口是 0，回调 null 之后没人再补。
+    streamClient.start(shell.relayPort)
+    loadHistory()
+    loadStats()
+    loadQueue()
+    loadCurrentModel()
+    startCardPoll()
+    startStatsPoll()
+    startQueuePoll()
+  }
+
+  fun close() {
+    open = false
+    removeCallbacks(connectRetry)
+    removeCallbacks(flushTick)
+    removeCallbacks(liveTick)
+    liveTicking = false
+    flushPending = false
+    scrollPending = false
+    visibility = View.GONE
+    shell.currentWebView()?.visibility = View.VISIBLE
+    streamClient.stop()
+    stopCardPoll()
+    stopStatsPoll()
+    stopQueuePoll()
+    sheet.dismiss()
+  }
+
+  /**
+   * 壳选中一条会话后调：显示本页并把画面切到那条会话。
+   *
+   * 换会话（含冷启动首次进来）必须先清空上一轮的画面与游标：历史只在进会话时拉一次，
+   * 不清的话新会话会叠着上一条的消息，实时帧也会按旧游标续不上。
+   */
+  fun show() {
+
+    val target = shell.currentSessionId
+    if (target.isNotEmpty() && target != renderedSessionId) {
+      renderedSessionId = target
+      resetForSession()
+    }
+    open = true
+    visibility = View.VISIBLE
+    // 底栏与手势区之间那条缝里会露出底下 WebView 的页面（实测是网页版输入区），
+    // 原生聊天页开着的时候把 WebView 藏掉，关页再放回来。
+    shell.currentWebView()?.visibility = View.INVISIBLE
+    // 首次进页时 WebView 可能还没挂上，下一帧再藏一次，否则它的页面会盖在原生页上面。
+    post { shell.currentWebView()?.visibility = View.INVISIBLE }
+    connect()
+  }
+
+  /** 换会话：清消息区与所有轮次状态，重新拉历史、重连流。 */
+  private fun resetForSession() {
+    // 换会话先摘掉在途节流：不清会把上一轮的正文画进新会话的第一轮。
+    removeCallbacks(flushTick)
+    removeCallbacks(liveTick)
+    liveTicking = false
+    flushPending = false
+    scrollPending = false
+    streamClient.stop()
+    stopCardPoll()
+    stopStatsPoll()
+    stopQueuePoll()
+    queueDock.render(NativeQueue.Snapshot(false, emptyList()))
+    sheet.dismiss()
+    msgRoot.removeAllViews()
+    liveTurn = null
+    allTurns.clear()
+    historyLoaded = false
+    firstFrameMs = 0L
+    lastFrameMs = 0L
+    setBusy(false)
+    state("")
+    composerMeta.text = "等待响应"
+  }
+
+  /** 拉宿主真实投影统计（轮/步、tok/s、缓存命中、上下文占用）。 */
+  private fun loadStats() {
+    val sessionId = shell.currentSessionId
+    if (sessionId.isEmpty()) return
+    streamClient.fetchStats(sessionId) { result ->
+      if (result != null && sessionId == renderedSessionId) {
+        stats = result
+        updateMeta()
+      }
+    }
+  }
+
+  private fun state(text: String) {
+    stateLine.text = text
+    stateLine.visibility = if (text.isEmpty()) View.GONE else View.VISIBLE
+  }
+
+  private fun onState(s: NativeStreamClient.State, detail: String) {
+    state(when (s) {
+      NativeStreamClient.State.CONNECTING -> "正在连接…"
+      NativeStreamClient.State.CONNECTED -> {
+        // 首连成功补一次历史：连接之前那次可能吃 503（中继目标还没落地）。
+        loadHistory()
+        // 断线重连期间轮询可能已停，这里恢复，否则统计停在重连前的读数。
+        loadStats()
+        startStatsPoll()
+        ""
+      }
+      NativeStreamClient.State.CLOSED -> "连接已关闭"
+      NativeStreamClient.State.ERROR -> "连接失败：" + detail
+    })
+  }
+
+  // ---- 历史 ----
+
+  /** 进会话先拉已落盘轮次：重进会话时屏幕上不能只有新消息。 */
+  private fun loadHistory() {
+    if (historyLoaded) return
+    val sessionId = shell.currentSessionId
+    if (sessionId.isEmpty()) return
+    historyLoaded = true
+    // 只拉最近 8 轮：历史太多时一次 inflate 上千 View 会卡死/被系统杀（真机实测）。
+    streamClient.fetchHistoryPage(sessionId, 0, 8) { body ->
+      if (body == null) {
+        historyLoaded = false
+        return@fetchHistoryPage
+      }
+      renderHistory(body.optJSONArray("turns") ?: JSONArray())
+    }
+  }
+
+  private fun renderHistory(turns: JSONArray) {
+    // 整体重画前先记下历史里已有的用户文本，稍后据此补回尚未落盘的本地气泡。
+    val historyUserTexts = HashSet<String>()
+    for (i in 0 until turns.length()) {
+      val t = turns.optJSONObject(i) ?: continue
+      if (t.optString("role") == "user") historyUserTexts.add(t.optString("text"))
+    }
+    msgRoot.removeAllViews()
+    liveTurn = null
+    allTurns.clear()
+    for (i in 0 until turns.length()) {
+      val turn = turns.optJSONObject(i) ?: continue
+      if (turn.optString("role") == "user") {
+        val t = turn.optLong("time", 0L)
+        addUser(turn.optString("text"), emptyList(), if (t > 0) t else null)
+        continue
+      }
+      val block = newTurn()
+      block.historyMode = true
+      block.answerView.visibility = View.GONE
+      block.rowsBox.visibility = View.GONE
+      block.contentBox.visibility = View.VISIBLE
+      val blocks = turn.optJSONArray("blocks") ?: JSONArray()
+      // 严格按 blocks 原始顺序交错：正文段 → TextView；思考/工具 → 可点开的活动行。
+      // 整轮一次性建好（sub 要嵌进父行，必须整轮处理）。轮级 foldRow 显示总统计并控制显隐。
+      buildHistoryContent(block, blocks)
+      // 正文始终可见；折叠由每个内容组自己的页眉管（不再有轮级总页眉）。
+      block.foldRow.visibility = View.GONE
+      liveTurn = null
+    }
+    // 历史里没有的本地已发文本补回气泡，避免首连重画把刚发的消息抹掉。
+    for ((text, images) in pendingLocal) {
+      if (!historyUserTexts.contains(text)) addUser(text, images)
+    }
+    pendingLocal.clear()
+    scrollDown()
+  }
+
+  // ---- 轮次 ----
+
+  private fun newTurn(): Turn {
+    val turn = Turn()
+    liveTurn = turn
+    allTurns.add(turn)
+    msgRoot.addView(turn.block, LinearLayout.LayoutParams(
+      ViewGroup.LayoutParams.MATCH_PARENT, ViewGroup.LayoutParams.WRAP_CONTENT,
+    ).apply { topMargin = Theme.dp(activity, 6f) })
+    refreshFold(turn)
+    setFold(turn, "live")
+    return turn
+  }
+
+  /** 折叠三态：进行中只留活动行，结束态只留页眉，点页眉展开成两者并存。 */
+  private fun setFold(turn: Turn, mode: String) {
+    turn.mode = mode
+    when (mode) {
+      "live" -> {
+        turn.foldRow.visibility = View.GONE
+        turn.rowsBox.visibility = View.VISIBLE
+      }
+      "folded" -> {
+        turn.foldRow.visibility = View.VISIBLE
+        turn.rowsBox.visibility = View.GONE
+      }
+      "open" -> {
+        materialize(turn)
+        turn.foldRow.visibility = View.VISIBLE
+        turn.rowsBox.visibility = View.VISIBLE
+      }
+    }
+    refreshFold(turn)
+  }
+
+  /**
+   * 历史交错渲染（对齐网页版结构）：
+   *   正文 → [N次思考 M次工具 折叠页眉] → 正文 → [页眉] → 正文 …
+   * 连续的非正文块（思考/工具/子工具）合成一组，组页眉显示该组的思考/工具总数，
+   * 点页眉展开该组明细（工具行各自还能点开看详情）。正文段始终可见。
+   */
+  private fun buildHistoryContent(turn: Turn, blocks: JSONArray) {
+    var textBuf = StringBuilder()
+    fun flushText() {
+      val answer = textBuf.toString().trim()
+      if (answer.isNotEmpty()) {
+        // 用 renderInto：表格会渲染成原生 TableLayout，其它块仍是 TextView span。
+        val host = LinearLayout(activity).apply { orientation = LinearLayout.VERTICAL }
+        Markdown.renderInto(activity, palette, host, answer, thinking = false)
+        turn.contentBox.addView(host, LinearLayout.LayoutParams(
+          ViewGroup.LayoutParams.MATCH_PARENT, ViewGroup.LayoutParams.WRAP_CONTENT,
+        ).apply { topMargin = Theme.dp(activity, 6f) })
+      }
+      textBuf.setLength(0)
+    }
+    var segStart = 0
+    while (segStart < blocks.length()) {
+      val first = blocks.optJSONObject(segStart) ?: break
+      if (first.optString("kind") == "text") {
+        while (segStart < blocks.length() && blocks.optJSONObject(segStart)?.optString("kind") == "text") {
+          textBuf.append(blocks.optJSONObject(segStart)?.optString("text") ?: "")
+          segStart++
+        }
+        flushText()
+      } else {
+        val start = segStart
+        while (segStart < blocks.length() && blocks.optJSONObject(segStart)?.optString("kind") != "text") {
+          segStart++
+        }
+        val group = (start until segStart).mapNotNull { blocks.optJSONObject(it) }
+        addCollapsibleGroup(turn, group)
+      }
+    }
+  }
+
+  /** 连续非正文块 → 一个可折叠组：页眉「X次思考 Y次工具调用」，点开才 inflate 明细。 */
+  private fun addCollapsibleGroup(turn: Turn, group: List<JSONObject>) {
+    if (group.isEmpty()) return
+    val thoughts = group.count { it.optString("kind") == "thought" }
+    val tools = group.count { it.optString("kind") !in setOf("thought", "text") }
+    val wrap = LinearLayout(activity).apply { orientation = LinearLayout.VERTICAL }
+    val header = LinearLayout(activity).apply {
+      orientation = LinearLayout.HORIZONTAL
+      gravity = Gravity.CENTER_VERTICAL
+      minimumHeight = Theme.dp(activity, 28f)
+      isClickable = true
+    }
+    header.addView(Theme.text(activity, 12.5f, palette.muted).apply {
+      text = "进行了 $thoughts 次思考，$tools 次工具调用"
+    }, LinearLayout.LayoutParams(0, ViewGroup.LayoutParams.WRAP_CONTENT, 1f))
+    header.addView(Glyphs.ChevronDown(activity, palette.muted, 12f), LinearLayout.LayoutParams(
+      Theme.dp(activity, 12f), Theme.dp(activity, 12f),
+    ))
+    val detail = LinearLayout(activity).apply {
+      orientation = LinearLayout.VERTICAL
+      visibility = View.GONE
+    }
+    var inflated = false
+    header.setOnClickListener {
+      detail.visibility = if (detail.visibility == View.VISIBLE) View.GONE else View.VISIBLE
+      if (detail.visibility == View.VISIBLE && !inflated) {
+        inflated = true
+        inflateHistoryRows(turn, group, detail)
+      }
+    }
+    wrap.addView(header)
+    wrap.addView(detail)
+    turn.contentBox.addView(wrap, LinearLayout.LayoutParams(
+      ViewGroup.LayoutParams.MATCH_PARENT, ViewGroup.LayoutParams.WRAP_CONTENT,
+    ).apply { topMargin = Theme.dp(activity, 4f) })
+  }
+
+  /** 把一组历史工具/思考块 inflate 成活动行，挂进 [host]。逻辑与 [materialize] 一致。 */
+  private fun inflateHistoryRows(turn: Turn, list: List<JSONObject>, host: LinearLayout) {
+    val callIdRows = HashMap<String, Row>()
+    for (b in list) {
+      when (val kind = b.optString("kind")) {
+        "sub" -> {
+          val parent = callIdRows[b.optString("parentCallId")]
+          if (parent != null) {
+            // 子调用做成可点开的活动行，嵌在父工具行的详情里（对齐网页版：子调用能展开看参数/输出）。
+            val subName = jstr(b, "name")
+            val subArgs = jstr(b, "text")
+            val subRow = addRow(turn, kindFromToolName(subName), oneLine(subArgs).take(50), "↳ " + toolTitle(subName), parent.detail)
+            subRow.rowView.setPadding(Theme.dp(activity, 21f), subRow.rowView.paddingTop, 0, subRow.rowView.paddingBottom)
+            subRow.ioIn = addIoBlock(subRow.detail, "输入")
+            subRow.ioOut = addIoBlock(subRow.detail, "输出")
+            if (subArgs.isNotEmpty()) subRow.ioIn?.text = renderToolInput(subName, subArgs)
+            val subOut = jstr(b, "output")
+            subRow.ioOut?.text = renderToolOutput(subOut.ifEmpty { "{ }" })
+            finishRow(subRow)
+          }
+        }
+        "context" -> {
+          val row = addRow(turn, "context", b.optString("name"), "上下文注入", host)
+          val body = Theme.selectableText(activity, 11f, palette.ink2, Theme.Face.MONO)
+          body.text = b.optString("text")
+          row.detail.addView(body, LinearLayout.LayoutParams(
+            ViewGroup.LayoutParams.MATCH_PARENT, ViewGroup.LayoutParams.WRAP_CONTENT,
+          ))
+          row.body = body
+          finishRow(row)
+        }
+        "thought" -> {
+          val full = b.optString("text")
+          val row = addRow(turn, "thought", firstSentence(full), container = host)
+          val body = Theme.selectableText(activity, 13f, palette.ink, Theme.Face.SERIF)
+          body.typeface = Typeface.create("serif", Typeface.NORMAL)
+          body.text = Markdown.render(activity, palette, full)
+          row.detail.addView(body, LinearLayout.LayoutParams(
+            ViewGroup.LayoutParams.MATCH_PARENT, ViewGroup.LayoutParams.WRAP_CONTENT,
+          ))
+          row.body = body
+          finishRow(row)
+        }
+        else -> {
+          val name = jstr(b, "name")
+          val args = jstr(b, "text")
+          val callId = jstr(b, "callId")
+          val diff = jstr(b, "diff")
+          // 有 diff（编辑/写入）：用专门的 diff 样式，不再显示「输入」「输出」两块。
+          if (diff.isNotEmpty()) {
+            val row = addRow(turn, kind, name.ifEmpty { "调用" }, toolTitle(name), host).apply {
+              if (callId.isNotEmpty()) callIdRows[callId] = this
+            }
+            val body = TextView(activity).apply {
+              text = renderDiff(diff)
+              textSize = 11f
+            }
+            row.detail.addView(body, LinearLayout.LayoutParams(
+              ViewGroup.LayoutParams.MATCH_PARENT, ViewGroup.LayoutParams.WRAP_CONTENT,
+            ))
+            row.body = body
+            setDiff(row.dur, diff)
+            finishRow(row)
+          } else {
+            val row = addRow(turn, kind, name.ifEmpty { "调用" }, toolTitle(name), host).apply {
+              ioIn = addIoBlock(detail, "输入")
+              ioOut = addIoBlock(detail, "输出")
+              if (callId.isNotEmpty()) callIdRows[callId] = this
+            }
+            if (args.isNotEmpty()) {
+              row.ioIn?.text = renderToolInput(name, args)
+              row.prev.text = toolPreview(name, args).ifEmpty { toolTitle(name) }
+            }
+            val rawOut = jstr(b, "error").ifEmpty { jstr(b, "output") }
+            row.ioOut?.text = renderToolOutput(rawOut.ifEmpty { "{ }" })
+            finishRow(row)
+          }
+        }
+      }
+    }
+  }
+
+  /** 点开历史轮次时才把 block 建成活动行；折叠态只留页眉，不占视图也不耗布局。 */
+  private fun materialize(turn: Turn) {
+    if (turn.pendingRows.isEmpty()) return
+    val list = ArrayList(turn.pendingRows)
+    turn.pendingRows.clear()
+    // 历史里「发起调用」与「结果」是同名两条块：结果块没有参数，要合并进同名上一张卡，
+    // 否则一次工具调用会拆成两张，用户会以为调了两次。
+    val lastToolRows = HashMap<String, Row>()
+    val callIdRows = HashMap<String, Row>()
+    for (b in list) {
+      val kind = b.optString("kind")
+      if (kind == "sub") {
+        // 子调用：嵌到父工具行的「输入」块后面，一行一个，名字 + 一行参数摘要。
+        val parent = callIdRows[b.optString("parentCallId")]
+        if (parent != null) {
+          val name = b.optString("name")
+          val args = b.optString("text")
+          val line = Theme.text(activity, 11f, palette.muted, Theme.Face.MONO).apply {
+            text = "↳ " + toolTitle(name) + "  " + oneLine(args).take(50)
+          }
+          parent.detail.addView(line, LinearLayout.LayoutParams(
+            ViewGroup.LayoutParams.MATCH_PARENT, ViewGroup.LayoutParams.WRAP_CONTENT,
+          ).apply { topMargin = Theme.dp(activity, 3f) })
+        }
+        continue
+      }
+      if (kind == "text") {
+        // 正文不进 pendingRows（renderHistory 已把它放进 answerView），这里只兜底防御：
+        // 万一旧数据流进来看见 text，也不塞进可折叠的 rowsBox，直接跳过。
+        continue
+      } else if (kind == "context") {
+        // 上下文注入：标签用「上下文注入」，展开显示 sections 内容。
+        val row = addRow(turn, "context", b.optString("name"), "上下文注入")
+        val body = Theme.selectableText(activity, 11f, palette.ink2, Theme.Face.MONO)
+        body.text = b.optString("text")
+        row.detail.addView(body, LinearLayout.LayoutParams(
+          ViewGroup.LayoutParams.MATCH_PARENT, ViewGroup.LayoutParams.WRAP_CONTENT,
+        ))
+        row.body = body
+        finishRow(row)
+      } else if (kind == "thought") {
+        val full = b.optString("text")
+        val row = addRow(turn, "thought", firstSentence(full))
+        // 历史思考行不像实时 ensureThought 那样自带 body：这里补一个，
+        // 否则 row.body 为 null，展开时 detail 是空容器（点开一片空白）。
+        // 正文走默认字色；Markdown 的加粗 / 行内码 / 代码围栏 / 链接仍由 Markdown.render 上 span。
+        val body = Theme.selectableText(activity, 13f, palette.ink, Theme.Face.SERIF)
+        body.typeface = Typeface.create("serif", Typeface.NORMAL)
+        val rendered = Markdown.render(activity, palette, full)
+        body.text = rendered
+        row.detail.addView(body, LinearLayout.LayoutParams(
+          ViewGroup.LayoutParams.MATCH_PARENT, ViewGroup.LayoutParams.WRAP_CONTENT,
+        ))
+        row.body = body
+        finishRow(row)
+      } else {
+        val name = b.optString("name")
+        val args = b.optString("text")
+        val output = b.optString("output")
+        val diff = b.optString("diff")
+        val error = b.optString("error")
+        val callId = b.optString("callId")
+        val merged = if (args.isEmpty() && (output.isNotEmpty() || diff.isNotEmpty() || error.isNotEmpty())) {
+          lastToolRows[name]
+        } else {
+          null
+        }
+        val row = merged ?: addRow(turn, kind, name.ifEmpty { "调用" }, toolTitle(name)).apply {
+          ioIn = addIoBlock(detail, "输入")
+          ioOut = addIoBlock(detail, "输出")
+          lastToolRows[name] = this
+          if (callId.isNotEmpty()) callIdRows[callId] = this
+        }
+        // 与实时路径 ensureTool/flushNow 同一条渲染管线：run_code 出【代码】卡与 typescript 标签，
+        // 其余工具入参走 JSON 高亮，输出先判定 JSON 再高亮。走裸 text 会丢这些能力。
+        if (args.isNotEmpty()) {
+          row.ioIn?.text = renderToolInput(name, args)
+          row.prev.text = toolPreview(name, args).ifEmpty { toolTitle(name) }
+        }
+        val rawOut = when {
+          error.isNotEmpty() -> "错误：" + error
+          diff.isNotEmpty() -> diff
+          else -> output
+        }.ifEmpty { "{ }" }
+        row.ioOut?.text = if (diff.isNotEmpty()) renderDiff(diff) else renderToolOutput(rawOut)
+        if (diff.isNotEmpty()) setDiff(row.dur, diff)
+        finishRow(row)
+      }
+    }
+    // 展开时把在途未落盘的脏标记先画出来，否则 live 态攒的增量不会出现在刚建好的行里。
+    flushNow()
+    refreshFold(turn)
+  }
+
+  private fun refreshFold(turn: Turn) {
+    turn.foldText.text = "进行了 " + turn.thoughtCount + " 次思考，" + turn.toolCount + " 次工具调用"
+  }
+
+  // ---- 帧分派 ----
+
+  private fun onFrame(data: String) {
+    val frame = runCatching { JSONObject(data) }.getOrNull() ?: return
+    // 流是全宿主共享的：别的会话的帧不能画进这一屏（否则切走的那条还在往下长）。
+    val frameSession = frame.optString("sessionId", "")
+    val dropped = frameSession.isNotEmpty() && renderedSessionId.isNotEmpty() && frameSession != renderedSessionId
+    if (dropped) return
+    noteTime(frame.optLong("time", 0L))
+    when (frame.optString("type")) {
+      "session/event" -> {
+        val ev = frame.optJSONObject("event") ?: return
+        noteTime(ev.optLong("time", 0L))
+        when (ev.optString("type")) {
+          "assistant/message" -> handleAssistant(ev.optJSONObject("data"))
+          "user/message" -> handleUserMessage(ev.optJSONObject("data"))
+          "tool/result" -> handleToolResult(ev.optJSONObject("data"))
+          "tool/ptc-dispatch-start" -> handleSubCall(ev.optJSONObject("data"), false)
+          "tool/ptc-dispatch" -> handleSubCall(ev.optJSONObject("data"), true)
+          "agent/assistant-stream" -> handleChunkData(ev.optJSONObject("data"))
+          "turn/end" -> finishTurn()
+          // 每个 step 是新一轮：旧 turn 已折叠，currentTurn() 若复用它会把新行画进 GONE 的容器。
+          "step/start" -> newTurn()
+          else -> handleStepEvent(ev)
+        }
+      }
+      "agent/assistant-stream" -> handleChunkData(frame.optJSONObject("data"))
+    }
+  }
+
+  private fun noteTime(t: Long) {
+    if (t <= 0L) return
+    if (firstFrameMs == 0L) firstFrameMs = t
+    lastFrameMs = maxOf(lastFrameMs, t)
+  }
+
+  private fun currentTurn(): Turn = liveTurn ?: newTurn()
+
+  /** assistant/message：usage 出统计，stream[] 在没有实时 chunk 时补正文与思考摘要。 */
+  private fun handleAssistant(data: JSONObject?) {
+    val d = data ?: return
+    val turn = currentTurn()
+    d.optJSONObject("usage")?.let {
+      turn.lastUsage = it
+      updateMeta()
+    }
+    val stream = d.optJSONArray("stream") ?: return
+    for (i in 0 until stream.length()) {
+      val part = stream.optJSONObject(i) ?: continue
+      val text = part.optString("text", part.optString("delta", ""))
+      if (text.isEmpty()) continue
+      when (part.optString("type")) {
+        "reasoning-delta", "reasoning" -> if (!turn.thoughtFromChunks) appendThought(turn, text)
+        "text-delta", "text", "content" -> if (!turn.answerFromChunks) appendAnswer(turn, text, showLive = false)
+      }
+    }
+  }
+
+  /**
+   * user/message 实时帧：外部会话（含网页/桌面同源会话）的用户消息要即时上屏。
+   * 只认 source.kind == user，与 lib/native/history.mjs 的判据一致；
+   * 文本与本地已发快照相同就跳过，避免 send() 本地气泡重复。
+   */
+  private fun handleUserMessage(data: JSONObject?) {
+    val d = data ?: return
+    val source = d.optJSONObject("source")
+    val kind = source?.optString("kind", "") ?: ""
+    // 上下文注入（runtime-context）：网页版显示成「上下文注入」折叠行，App 也要画。
+    if (kind == "runtime-context") {
+      addContextInjection(source)
+      return
+    }
+    if (kind != "user") return
+    val text = textOfContent(d.optJSONArray("content")) ?: d.optString("text", "")
+    if (text.isEmpty()) return
+    val pendingTexts = pendingLocal.map { it.first }
+    if (pendingTexts.contains(text)) {
+      pendingLocal.removeAll { it.first == text }
+      return
+    }
+    addUser(text)
+  }
+
+  /** 上下文注入行：标签「上下文注入」，展开显示 source.sections[] 的 name + text。 */
+  private fun addContextInjection(source: JSONObject?) {
+    val sections = source?.optJSONArray("sections") ?: JSONArray()
+    val turn = currentTurn()
+    // 预览取第一个 section 的 name（如 working-directory:current）。
+    val firstName = if (sections.length() > 0) sections.optJSONObject(0)?.optString("name", "") ?: "" else ""
+    val row = addRow(turn, "context", firstName.ifEmpty { "系统上下文" }, "上下文注入")
+    val sb = StringBuilder()
+    for (i in 0 until sections.length()) {
+      val sec = sections.optJSONObject(i) ?: continue
+      val name = sec.optString("name", "")
+      val text = sec.optString("text", "")
+      if (sb.isNotEmpty()) sb.append("\n\n")
+      if (name.isNotEmpty()) sb.append("· ").append(name).append("\n")
+      sb.append(text)
+    }
+    val body = Theme.selectableText(activity, 11f, palette.ink2, Theme.Face.MONO)
+    body.text = sb.toString()
+    row.detail.addView(body, LinearLayout.LayoutParams(
+      ViewGroup.LayoutParams.MATCH_PARENT, ViewGroup.LayoutParams.WRAP_CONTENT,
+    ))
+    row.body = body
+    finishRow(row)
+    scrollDown()
+  }
+
+  /** 从 ContentBlock[] 取纯文本，形状与历史接口一致（type=text 的块）。 */
+  private fun textOfContent(content: JSONArray?): String? {
+    if (content == null) return null
+    val sb = StringBuilder()
+    for (i in 0 until content.length()) {
+      val part = content.optJSONObject(i) ?: continue
+      if (part.optString("type", "") != "text") continue
+      val t = part.optString("text", "")
+      if (t.isNotEmpty()) sb.append(t)
+    }
+    val joined = sb.toString()
+    return joined.ifEmpty { null }
+  }
+
+  /** chunk 分派：正文 / 思考逐字追加，工具参数逐字入参，block-end 收束当前块。 */
+  private fun handleChunkData(data: JSONObject?) {
+    val d = data ?: return
+    if (d.optString("type") != "chunk") return
+    val chunk = d.optJSONObject("chunk") ?: return
+    val turn = currentTurn()
+    // 外部会话没有 send() 这一步；收到任何流式帧就说明会话正在跑，进行中图标要跟着亮。
+    if (!busy) setBusy(true)
+    when (chunk.optString("type")) {
+      "text-delta" -> {
+        val text = chunk.optString("text")
+        if (text.isNotEmpty()) {
+          turn.answerFromChunks = true
+          appendAnswer(turn, text, showLive = true)
+        }
+      }
+      "reasoning-delta" -> {
+        val text = chunk.optString("text")
+        if (text.isNotEmpty()) {
+          turn.thoughtFromChunks = true
+          appendThought(turn, text)
+          live(turn, "正在思考")
+        }
+      }
+      "tool-call-delta" -> {
+        // 同一条消息可有几个工具调用；chunk.id 稳定，等于 tool/call.callId。
+        // 旧实现只用单一 toolRow，block-end 又清掉它，第二个调用只能挤进第一行 → 只看到一张卡。
+        val callId = chunk.optString("id").ifEmpty { turn.currentToolName }
+        val name = chunk.optString("name")
+        if (name.isNotEmpty()) {
+          turn.currentToolName = name
+          turn.toolNamesById[callId] = name
+        }
+        val delta = chunk.optString("argumentsDelta", chunk.optString("text", ""))
+        if (delta.isNotEmpty() || name.isNotEmpty()) {
+          ensureTool(turn, callId)
+          if (delta.isNotEmpty()) {
+            turn.toolArgsById.getOrPut(callId) { StringBuilder() }.append(delta)
+            refreshTool(turn, callId)
+          }
+        }
+      }
+      "block-end" -> finishBlocks(turn)
+    }
+  }
+
+  /** 落盘后的 tool/result：出结果，带 diff 时同时标增删行数。 */
+  private fun handleToolResult(data: JSONObject?) {
+    val d = data ?: return
+    val turn = currentTurn()
+    val message = d.optJSONObject("message")
+    val name = message?.optString("name") ?: ""
+    val error = d.optString("error", "")
+    val diff = d.optJSONObject("meta")?.optString("diff") ?: ""
+    val kind = kindFromToolName(name)
+
+    // 结果里的 toolCallId 与 chunk.id 不是同一个值；按到达顺序回填第一张已完成的结果行。
+    val key = turn.toolRows.keys.firstOrNull { !turn.toolDone.contains(it) }
+      ?: turn.toolRows.keys.lastOrNull()
+      ?: ""
+    val row = if (key.isNotEmpty()) {
+      turn.toolDone.add(key)
+      turn.toolRow = turn.toolRows[key]
+      turn.toolRows[key]!!
+    } else {
+      // 没见到 delta（例如历史回放）：新建一张结果行。
+      val created = addRow(turn, kind, name.ifEmpty { "调用" }, toolTitle(name))
+      created.ioIn = addIoBlock(created.detail, "输入")
+      created.ioOut = addIoBlock(created.detail, "输出")
+      turn.toolCount += 1
+      refreshFold(turn)
+      created
+    }
+    if (name.isNotEmpty()) turn.currentToolName = name
+    val toolName = turn.toolNamesById[key] ?: name.ifEmpty { turn.currentToolName }
+    val args = turn.toolArgsById[key]?.toString() ?: turn.toolArgs.toString()
+    row.ioIn?.text = renderToolInput(toolName, args)
+    // 折叠行留在屏幕上的那一句：取参数里最能说明「这一步在干什么」的字段。
+    row.prev.text = toolPreview(toolName, args)
+    val rawOut = when {
+      error.isNotEmpty() -> "错误：" + error
+      diff.isNotEmpty() -> diff
+      else -> textOfContent(message?.optJSONArray("content")) ?: message?.optString("content", "") ?: ""
+    }.ifEmpty { "{ }" }
+    row.ioOut?.text = if (diff.isNotEmpty()) renderDiff(diff) else renderToolOutput(rawOut)
+    // 先写 +N -N，再收束；finishRow 只会在行尾为空时补时长，不会盖掉 diff。
+    if (diff.isNotEmpty()) setDiff(row.dur, diff)
+    finishRow(row)
+    scrollDown()
+  }
+
+  /** 直接的 step 类事件也归一到五类活动行；其余事件类型不画。 */
+  private fun handleStepEvent(ev: JSONObject) {
+    val t = ev.optString("type")
+    val known = setOf("thought", "reasoning", "thinking", "tool", "tool_call", "toolCall",
+      "edit", "edit_file", "write", "read", "read_file", "code")
+    if (t !in known) return
+    val turn = currentTurn()
+    val d = ev.optJSONObject("data")
+    val preview = d?.optString("text", "")?.ifEmpty { d.optString("name", "") } ?: ""
+    val row = addRow(turn, normalizeKind(t), preview)
+    if (normalizeKind(t) == "thought") turn.thoughtCount += 1 else turn.toolCount += 1
+    refreshFold(turn)
+    finishRow(row)
+    scrollDown()
+  }
+
+  // ---- 活动行 ----
+
+  private fun addRow(
+    turn: Turn, kind: String, preview: String, labelOverride: String? = null,
+    container: LinearLayout? = null,
+  ): Row {
+    val host = container ?: turn.rowsBox
+    val label = labelOverride ?: when (kind) {
+      "thought" -> "思考"
+      "edit" -> "编辑"
+      "read" -> "读取"
+      "code" -> "代码"
+      else -> "工具"
+    }
+    val icon: View = when (kind) {
+      "thought" -> Glyphs.Brain(activity, palette.clayText, ROW_ICON_DP)
+      "edit" -> Glyphs.Pencil(activity, palette.ink2, ROW_ICON_DP)
+      "read" -> Glyphs.File(activity, palette.ink2, ROW_ICON_DP)
+      "code" -> Glyphs.Code(activity, palette.ink2, ROW_ICON_DP)
+      "text" -> View(activity) // 正文段无图标，留空占位保持对齐
+      else -> Glyphs.Tool(activity, palette.ink2, ROW_ICON_DP)
+    }
+    val labelColor = if (kind == "thought") palette.clayText else palette.ink2
+
+    // 运行中标题后的呼吸点：默认隐藏，只有当前正在运行的那一行才显示主题色圆圈。
+    val pulseDot = Glyphs.Pulse(activity, palette.clay, 5f, pulsing = true).apply {
+      visibility = View.GONE
+    }
+
+    val rowView = LinearLayout(activity).apply {
+      orientation = LinearLayout.HORIZONTAL
+      gravity = Gravity.CENTER_VERTICAL
+      minimumHeight = Theme.dp(activity, 24f)
+      setPadding(0, Theme.dp(activity, 1.5f), 0, Theme.dp(activity, 1.5f))
+    }
+    rowView.addView(icon, LinearLayout.LayoutParams(
+      Theme.dp(activity, ROW_ICON_DP), Theme.dp(activity, ROW_ICON_DP),
+    ))
+    val labelView = Theme.text(activity, 12.5f, labelColor, kind == "thought").apply {
+      text = label
+      gravity = Gravity.CENTER_VERTICAL // 与图标、预览严格同一条中线
+      // 三栏统一关字体留白：留白会把中文基线抬高，与居中的图标错开（MuMu 真机实测）。
+      includeFontPadding = false
+    }
+    rowView.addView(labelView, LinearLayout.LayoutParams(
+      ViewGroup.LayoutParams.WRAP_CONTENT, Theme.dp(activity, ROW_ICON_DP),
+    ).apply { marginStart = Theme.dp(activity, 6f) })
+    rowView.addView(pulseDot, LinearLayout.LayoutParams(
+      Theme.dp(activity, 5f), Theme.dp(activity, 5f),
+    ).apply { marginStart = Theme.dp(activity, 5f) })
+    val prev = Theme.text(activity, 12.5f, palette.muted).apply {
+      text = preview
+      maxLines = 1
+      ellipsize = TextUtils.TruncateAt.END
+      gravity = Gravity.CENTER_VERTICAL
+      includeFontPadding = false
+    }
+    rowView.addView(prev, LinearLayout.LayoutParams(0, Theme.dp(activity, ROW_ICON_DP), 1f).apply {
+      marginStart = Theme.dp(activity, 6f)
+    })
+    val dur = Theme.text(activity, 9.5f, palette.muted).apply {
+      gravity = Gravity.END or Gravity.CENTER_VERTICAL
+      includeFontPadding = false
+    }
+    rowView.addView(dur, LinearLayout.LayoutParams(
+      ViewGroup.LayoutParams.WRAP_CONTENT, Theme.dp(activity, ROW_ICON_DP),
+    ).apply { marginStart = Theme.dp(activity, 6f) })
+
+    val detail = LinearLayout(activity).apply {
+      orientation = LinearLayout.VERTICAL
+      visibility = View.GONE
+      setPadding(Theme.dp(activity, 21f), 0, 0, Theme.dp(activity, 2f))
+    }
+    val row = Row(kind, rowView, labelView, prev, dur, detail)
+    row.pulse = pulseDot
+    rowView.setOnClickListener {
+      detail.visibility = if (detail.visibility == View.VISIBLE) View.GONE else View.VISIBLE
+      row.userOpen = detail.visibility == View.VISIBLE
+      // 点行只定位被点的这一行，不再 fullScroll 跳底；否则展开/收起会让上下相邻行消失。
+      revealRow(rowView)
+    }
+    host.addView(rowView, LinearLayout.LayoutParams(
+      ViewGroup.LayoutParams.MATCH_PARENT, ViewGroup.LayoutParams.WRAP_CONTENT,
+    ))
+    host.addView(detail, LinearLayout.LayoutParams(
+      ViewGroup.LayoutParams.MATCH_PARENT, ViewGroup.LayoutParams.WRAP_CONTENT,
+    ))
+    turn.rows.add(row)
+    return row
+  }
+
+  /**
+   * 只让当前这一行显示主题色呼吸点：会话进行中时，正在流式的思考/工具才算运行中。
+   * 其余行（含已完成的）一律隐藏，避免满屏绿点。
+   */
+  private fun markRowRunning(turn: Turn, active: Row?) {
+    for (row in turn.rows) {
+      val on = row === active && row.streaming
+      row.pulse?.visibility = if (on) View.VISIBLE else View.GONE
+      if (on) row.pulse?.setRunning(true)
+    }
+  }
+
+  /** 单行收束：完成后明细自动收起，只留一行预览与时长。 */
+  private fun finishRow(row: Row) {
+    row.streaming = false
+    // 用户点开过的明细保持打开：自动收束只作用于没被手动展开的行。
+    if (!row.userOpen) row.detail.visibility = View.GONE
+    // 有 diff 的工具行（编辑）行尾保留 +N -N，别被时长覆盖。
+    if (row.dur.text.isNullOrEmpty()) row.dur.text = duration(row.startedAt)
+    // 收束后不再运行：隐藏呼吸点并停动画。
+    row.pulse?.setRunning(false)
+    row.pulse?.visibility = View.GONE
+  }
+
+  private fun ensureThought(turn: Turn): Row {
+    turn.thoughtRow?.let { return it }
+    val row = addRow(turn, "thought", "")
+    // 思考逐字流式时默认展开明细，让用户实时看到内容；结束后 finishRow/foldThought 再收起留首句。
+    row.detail.visibility = View.VISIBLE
+    // 正文走默认字色；Markdown 的加粗 / 行内码 / 代码围栏 / 链接仍由 Markdown.render 上 span。
+    val body = Theme.selectableText(activity, 13f, palette.ink, Theme.Face.SERIF)
+    body.typeface = Typeface.create("serif", Typeface.NORMAL)
+    row.detail.addView(body, LinearLayout.LayoutParams(
+      ViewGroup.LayoutParams.MATCH_PARENT, ViewGroup.LayoutParams.WRAP_CONTENT,
+    ))
+    row.body = body
+    turn.thoughtRow = row
+    turn.thoughtCount += 1
+    refreshFold(turn)
+    return row
+  }
+
+  private fun appendThought(turn: Turn, text: String) {
+    turn.thoughtText.append(text)
+    val row = ensureThought(turn)
+    markRowRunning(turn, row)
+    // 帧只置标记：逐帧写正文再算首句，在 200 帧/秒下是主线程被打满的第二个来源。
+    turn.thoughtDirty = true
+    scheduleFlush()
+  }
+
+  private fun ensureTool(turn: Turn, callId: String = ""): Row {
+    val key = callId.ifEmpty { turn.currentToolName }
+    turn.toolRows[key]?.let {
+      turn.toolRow = it
+      return it
+    }
+    val name = turn.toolNamesById[key] ?: turn.currentToolName
+    // 前面已经有「工具」标签，预览再写「工具调用」就成了「工具 工具调用」。
+    val row = addRow(turn, "tool", name.ifEmpty { "调用" }, toolTitle(name))
+    row.ioIn = addIoBlock(row.detail, "输入")
+    row.ioOut = addIoBlock(row.detail, "输出")
+    // 工具行默认收起，用户点行才展开明细。
+    turn.toolRows[key] = row
+    turn.toolArgsById.getOrPut(key) { StringBuilder() }
+    turn.toolRow = row
+    turn.toolCount += 1
+    markRowRunning(turn, row)
+    refreshFold(turn)
+    return row
+  }
+
+  /** 工具的输入/输出块：不画「输入」「输出」标签（占位又费眼），只保留代码块本身。 */
+  private fun addIoBlock(parent: LinearLayout, label: String): TextView {
+    val value = Theme.selectableText(activity, 10.5f, palette.ink2, Theme.Face.MONO).apply {
+      background = Theme.rounded(palette.current, Theme.dp(activity, 6f).toFloat())
+      setPadding(Theme.dp(activity, 7f), Theme.dp(activity, 3f), Theme.dp(activity, 7f), Theme.dp(activity, 3f))
+    }
+    parent.addView(value, LinearLayout.LayoutParams(
+      ViewGroup.LayoutParams.MATCH_PARENT, ViewGroup.LayoutParams.WRAP_CONTENT,
+    ))
+    return value
+  }
+
+  /**
+   * 工具输入渲染：run_code 的 code 字段按 typescript 代码卡呈现，其余工具按 JSON 高亮。
+   *
+   * 代码卡顶部带一行 typescript 语言标签：设计稿里【代码】卡固定这个标签，
+   * 标签用 muted 色退到背景，不抢代码本身。取不到 code 字段就退回 JSON 高亮，
+   * 保证任何工具的入参都能看清结构。
+   */
+  private fun renderToolInput(name: String, args: String): CharSequence {
+    val raw = args.ifEmpty { "{}" }
+    val n = name.lowercase(Locale.ROOT)
+    if (n.contains("run_code")) {
+      val code = CodeHighlight.extractCode(raw)
+      if (code != null) {
+        val out = SpannableStringBuilder()
+        val labelStart = out.length
+        out.append("typescript\n")
+        out.setSpan(ForegroundColorSpan(palette.muted), labelStart, out.length, Spanned.SPAN_EXCLUSIVE_EXCLUSIVE)
+        out.append(CodeHighlight.render(activity, palette, code, "typescript"))
+        return out
+      }
+    }
+    // 运行命令类：输入只显示 command 字段本身，不是整包 JSON。
+    if (n.contains("bash") || n.contains("shell") || n.contains("terminal") || n.contains("exec")) {
+      val cmd = try { JSONObject(raw).optString("command", "") } catch (e: Exception) { "" }
+      if (cmd.isNotEmpty()) {
+        return CodeHighlight.render(activity, palette, cmd, "bash")
+      }
+    }
+    return JsonHighlight.render(activity, palette, raw)
+  }
+
+  /** 工具输出渲染：先判定是不是 JSON，是就按 JSON 高亮，否则保留原文。 */
+  private fun renderToolOutput(raw: String): CharSequence =
+    JsonHighlight.renderAuto(activity, palette, raw)
+
+  /** diff 渲染交给 DiffRender：unified hunk、行底色、+/- 标记与词级高亮都收在那里。 */
+  private fun renderDiff(diff: String): CharSequence = DiffRender.render(palette, diff)
+
+  private fun refreshTool(turn: Turn, callId: String = "") {
+    val key = callId.ifEmpty { turn.currentToolName }
+    if (!turn.toolRows.containsKey(key) && turn.toolRow == null) return
+    turn.toolDirty = true
+    scheduleFlush()
+  }
+
+  private fun finishBlocks(turn: Turn) {
+    // 收束前先落盘：折叠后正文不再重排，脏标记留着就永远画不出最后一截。
+    flushNow()
+    foldThought(turn)
+    // block-end 只表示这一批 chunk 收完，不等于工具结果已到（tool/result 在后面）。
+    // 这里只把行标成「停止计时」，不清 toolRow / 参数：tool/result 还要按 callId 回填输出。
+    for (row in turn.toolRows.values) finishRow(row)
+    turn.liveRow.visibility = View.GONE
+  }
+
+  /** 思考收束：明细折回，预览留首句。 */
+  private fun foldThought(turn: Turn) {
+    turn.thoughtRow?.let { row ->
+      row.prev.text = firstSentence(turn.thoughtText.toString())
+      finishRow(row)
+      turn.thoughtRow = null
+    }
+  }
+
+  private fun appendAnswer(turn: Turn, text: String, showLive: Boolean) {
+    turn.answerText.append(text)
+    turn.answerDirty = true
+    turn.answerView.visibility = View.VISIBLE
+    if (showLive) live(turn, "正在思考") else turn.liveRow.visibility = View.GONE
+    scheduleFlush()
+  }
+
+  /** 进行中文案带实时耗时：整轮运行总时间（跨 step），只到整数秒。 */
+  private fun liveElapsed(turn: Turn): String {
+    val start = if (runStartedAt > 0) runStartedAt else turn.startedAt
+    val secs = (System.currentTimeMillis() - start) / 1000L
+    return if (secs >= 60) (secs / 60).toString() + "分" + (secs % 60).toString() + "秒"
+      else secs.toString() + " s"
+  }
+
+  private fun live(turn: Turn, label: String) {
+    liveLabel = label
+    // 只让当前这一轮显示进行中：换轮时旧 liveRow 可能还留着，屏幕上就出现多份。
+    for (other in allTurns) if (other !== turn) other.liveRow.visibility = View.GONE
+    turn.liveText.text = "$label ${liveElapsed(turn)}"
+    turn.liveRow.visibility = View.VISIBLE
+    if (!liveTicking) {
+      liveTicking = true
+      postDelayed(liveTick, 100L)
+    }
+  }
+
+  /** turn/end：本轮结束，收成统计页眉。 */
+  private fun finishTurn() {
+    val turn = liveTurn ?: return
+    flushNow()
+    finishBlocks(turn)
+    turn.liveRow.visibility = View.GONE
+    setFold(turn, "folded")
+    setBusy(false)
+    // 轮次结束必须释放 liveTurn，否则下一轮 chunk 会 currentTurn() 复用这个已折叠容器。
+    liveTurn = null
+    scrollDown()
+  }
+
+  /**
+   * 用户气泡：文字在上，图片缩略图在下，整体右对齐。
+   *
+   * 图片只传刚发出去的那批 [Attachment]（缩略图已解好）。历史接口只回文本，历史里的图片
+   * 不会重放，所以 [renderHistory] 调用时不传图片。
+   */
+  private fun addUser(text: String, images: List<Attachment> = emptyList(), timeMs: Long? = null) {
+    if (text.isBlank() && images.isEmpty()) return
+    val wrap = LinearLayout(activity).apply {
+      orientation = LinearLayout.VERTICAL
+      gravity = Gravity.END
+    }
+    if (text.isNotBlank()) {
+      // 宽度上限按消息区内容宽算：整屏宽乘 0.74 比可用宽还大，气泡永远顶满整行。
+      val maxBubble = (
+        (resources.displayMetrics.widthPixels - Theme.dp(activity, MSG_PAD_H_DP) * 2) * MSG_BUBBLE_MAX_W
+      ).toInt()
+      val bubble = Theme.selectableText(activity, 14f, palette.ink).apply {
+        this.text = text
+        background = Theme.rounded(palette.current, Theme.dp(activity, 16f).toFloat())
+        setPadding(Theme.dp(activity, 12f), Theme.dp(activity, 6f), Theme.dp(activity, 12f), Theme.dp(activity, 6f))
+        maxWidth = maxBubble
+      }
+      // 竖向 LinearLayout 的默认 LayoutParams 是 MATCH_PARENT：不给显式 WRAP_CONTENT，
+      // 子视图按 EXACTLY 测量，maxWidth 直接失效（真机实测气泡 1356px 占满整行）。
+      wrap.addView(bubble, LinearLayout.LayoutParams(
+        ViewGroup.LayoutParams.WRAP_CONTENT, ViewGroup.LayoutParams.WRAP_CONTENT,
+      ))
+    }
+    if (images.isNotEmpty()) {
+      // 缩略图单独一行：塞进文字气泡里会把正文挤成窄条。
+      wrap.addView(buildUserThumbs(images), LinearLayout.LayoutParams(
+        ViewGroup.LayoutParams.WRAP_CONTENT, ViewGroup.LayoutParams.WRAP_CONTENT,
+      ).apply { topMargin = Theme.dp(activity, 4f) })
+    }
+    if (text.isNotBlank()) {
+      // 气泡下的时间 + 复制：与设计稿一致，右对齐贴着气泡。
+      val messageText = text // lambda 里的 text 会被 TextView.text 遮蔽，先存一份。
+      // 时间取事件里的时间戳；本地刚发的用当前时间。
+      val ts = timeMs ?: System.currentTimeMillis()
+      val time = java.text.SimpleDateFormat("HH:mm", Locale.getDefault()).format(java.util.Date(ts))
+      val meta = LinearLayout(activity).apply {
+        orientation = LinearLayout.HORIZONTAL
+        gravity = Gravity.CENTER_VERTICAL
+      }
+      meta.addView(Theme.text(activity, 9.5f, palette.muted).apply { this.text = time })
+      val copyLabel = Theme.text(activity, 9.5f, palette.muted).apply {
+        this.text = "复制"
+        setPadding(Theme.dp(activity, 8f), 0, 0, 0)
+        setOnClickListener {
+          val cm = activity.getSystemService(Context.CLIPBOARD_SERVICE) as? ClipboardManager
+          cm?.setPrimaryClip(ClipData.newPlainText("消息", messageText))
+          Toast.makeText(context, "已复制", Toast.LENGTH_SHORT).show()
+        }
+      }
+      meta.addView(copyLabel)
+      wrap.addView(meta, LinearLayout.LayoutParams(
+        ViewGroup.LayoutParams.WRAP_CONTENT, ViewGroup.LayoutParams.WRAP_CONTENT,
+      ).apply { topMargin = Theme.dp(activity, 2f) })
+    }
+    // 当前一轮永远在最后：用户消息插到它前面，新轮再追加到末尾。
+    val index = if (liveTurn != null) msgRoot.childCount - 1 else msgRoot.childCount
+    msgRoot.addView(wrap, index, LinearLayout.LayoutParams(
+      ViewGroup.LayoutParams.MATCH_PARENT, ViewGroup.LayoutParams.WRAP_CONTENT,
+    ).apply { topMargin = Theme.dp(activity, 6f) })
+    scrollDown()
+  }
+
+  /**
+   * 气泡下的缩略图行：一张独立显示，多张横向排。
+   *
+   * 多张用 HorizontalScrollView：4 张 160dp 一定超屏宽，换行会让气泡高度抖两倍，
+   * 横滑只多一条手势，且和附件条的交互一致。
+   */
+  private fun buildUserThumbs(images: List<Attachment>): View {
+    val row = LinearLayout(activity).apply { orientation = LinearLayout.HORIZONTAL }
+    for ((index, image) in images.withIndex()) {
+      val size = thumbSize(image.thumb)
+      val view = ImageView(activity).apply {
+        scaleType = ImageView.ScaleType.FIT_CENTER
+        setImageBitmap(image.thumb)
+        contentDescription = "图片 " + image.name
+        background = Theme.rounded(palette.surface2, Theme.dp(activity, THUMB_RADIUS_DP).toFloat())
+        clipToOutline = true
+        outlineProvider = object : ViewOutlineProvider() {
+          override fun getOutline(target: View, outline: Outline) {
+            val radius = Theme.dp(activity, THUMB_RADIUS_DP).toFloat()
+            outline.setRoundRect(0, 0, target.width, target.height, radius)
+          }
+        }
+        setOnClickListener { showImageFull(image) }
+      }
+      row.addView(view, LinearLayout.LayoutParams(size.first, size.second).apply {
+        if (index > 0) marginStart = Theme.dp(activity, 6f)
+      })
+    }
+    if (images.size == 1) return row
+    return android.widget.HorizontalScrollView(activity).apply {
+      isHorizontalScrollBarEnabled = false
+      addView(row)
+    }
+  }
+
+  /** 缩略图按原图宽高比缩到最长边 [THUMB_MAX_DP]：直接给方形会拉扁。 */
+  private fun thumbSize(bitmap: Bitmap): Pair<Int, Int> {
+    val longest = maxOf(bitmap.width, bitmap.height).coerceAtLeast(1)
+    val ratio = Theme.dp(activity, THUMB_MAX_DP).toFloat() / longest
+    val width = (bitmap.width * ratio).toInt().coerceAtLeast(1)
+    val height = (bitmap.height * ratio).toInt().coerceAtLeast(1)
+    return Pair(width, height)
+  }
+
+  /**
+   * 点缩略图看大图：整屏 Dialog 里放一张 ImageView，点一下关闭，不做手势缩放。
+   *
+   * 先显示气泡里那张缩略图，再在后台线程按屏宽重解一张清晰版换上。
+   * 重解带 inSampleSize 且不在主线程：直接在主线程解原图会卡住整屏。
+   */
+  private fun showImageFull(image: Attachment) {
+    val dialog = Dialog(activity)
+    val box = FrameLayout(activity).apply {
+      setBackgroundColor(palette.paper)
+      setOnClickListener { dialog.dismiss() }
+    }
+    val picture = ImageView(activity).apply {
+      scaleType = ImageView.ScaleType.FIT_CENTER
+      setImageBitmap(image.thumb)
+      contentDescription = image.name
+      setOnClickListener { dialog.dismiss() }
+    }
+    box.addView(picture, FrameLayout.LayoutParams(
+      ViewGroup.LayoutParams.MATCH_PARENT, ViewGroup.LayoutParams.MATCH_PARENT,
+    ).apply {
+      setMargins(
+        Theme.dp(activity, 12f), Theme.dp(activity, 12f),
+        Theme.dp(activity, 12f), Theme.dp(activity, 12f),
+      )
+    })
+    dialog.setContentView(box)
+    // 系统默认窗口背景是圆角白卡：不清掉，整屏查看时四边会露出白边。
+    dialog.window?.setBackgroundDrawableResource(android.R.color.transparent)
+    dialog.window?.setLayout(
+      ViewGroup.LayoutParams.MATCH_PARENT, ViewGroup.LayoutParams.MATCH_PARENT,
+    )
+    dialog.show()
+
+    // 清晰版是这张对话框独占的位图：关窗时先摘掉引用再回收，避免绘制到已回收的位图。
+    var fullBitmap: Bitmap? = null
+    dialog.setOnDismissListener {
+      val full = fullBitmap ?: return@setOnDismissListener
+      picture.setImageDrawable(null)
+      full.recycle()
+      fullBitmap = null
+    }
+    val target = resources.displayMetrics.widthPixels.coerceAtLeast(1)
+    val base64 = image.base64
+    Thread({
+      val full = runCatching { decodeFull(base64, target) }.getOrNull() ?: return@Thread
+      post {
+        if (!dialog.isShowing) {
+          full.recycle()
+          return@post
+        }
+        fullBitmap = full
+        picture.setImageBitmap(full)
+      }
+    }, "native-image-full").apply { isDaemon = true; start() }
+  }
+
+  /** 全屏查看用的清晰版：按目标宽采样解一张，仍然走 inSampleSize。 */
+  private fun decodeFull(base64: String, targetPx: Int): Bitmap? {
+    val bytes = Base64.decode(base64, Base64.NO_WRAP)
+    val bounds = BitmapFactory.Options().apply { inJustDecodeBounds = true }
+    BitmapFactory.decodeByteArray(bytes, 0, bytes.size, bounds)
+    val longest = maxOf(bounds.outWidth, bounds.outHeight)
+    if (longest <= 0) return null
+    var sample = 1
+    while (longest / (sample * 2) >= targetPx) sample *= 2
+    val decoded = BitmapFactory.decodeByteArray(
+      bytes, 0, bytes.size, BitmapFactory.Options().apply { inSampleSize = sample },
+    ) ?: return null
+    val scaled = scaleDown(decoded, targetPx)
+    if (scaled !== decoded) decoded.recycle()
+    return scaled
+  }
+
+  /**
+   * 从原图字节解一张缩略图：先 inJustDecodeBounds 读边界，再按目标边长算 inSampleSize。
+   *
+   * 调用点在 [readImage] 的后台线程里，主线程只拿到解好的小位图。
+   */
+  private fun decodeThumb(bytes: ByteArray): Bitmap? {
+    val bounds = BitmapFactory.Options().apply { inJustDecodeBounds = true }
+    BitmapFactory.decodeByteArray(bytes, 0, bytes.size, bounds)
+    val longest = maxOf(bounds.outWidth, bounds.outHeight)
+    if (longest <= 0) return null
+    val target = Theme.dp(activity, THUMB_MAX_DP).coerceAtLeast(1)
+    var sample = 1
+    while (longest / (sample * 2) >= target) sample *= 2
+    val decoded = BitmapFactory.decodeByteArray(
+      bytes, 0, bytes.size, BitmapFactory.Options().apply { inSampleSize = sample },
+    ) ?: return null
+    val scaled = scaleDown(decoded, target)
+    if (scaled !== decoded) decoded.recycle()
+    return scaled
+  }
+
+  private fun send() {
+    val text = input.text.toString().trim()
+    if (text.isEmpty() && attachments.isEmpty()) return
+    // 附件先快照成 parts 再清空界面：发送是异步的，清空后不能再读 attachments。
+    val parts = JSONArray()
+    val images = ArrayList<Attachment>(attachments)
+    for (a in images) {
+      parts.put(JSONObject()
+        .put("type", "image")
+        .put("mediaType", a.mimeType)
+        .put("data", a.base64)
+        .put("name", a.name))
+    }
+    // 气泡直接用这份快照的缩略图；clearAttachments 只清列表引用，不回收位图。
+    addUser(text, images)
+    // 记本地快照：首连重画或实时 user/message 帧到达时据此保留/去重。
+    pendingLocal.add(text to images)
+    input.setText("")
+    clearAttachments()
+    newTurn()
+    setBusy(true)
+    live(liveTurn!!, "正在思考")
+    streamClient.sendMessage(shell.currentSessionId, text, parts) { ok, error ->
+      if (!ok) {
+        setBusy(false)
+        Toast.makeText(context, "发送失败：" + error, Toast.LENGTH_SHORT).show()
+      } else {
+        // 排队发送不会立刻上屏正文，坞里要能马上看到这条待发消息。
+        loadQueue()
+      }
+    }
+  }
+
+  // ---- 附件：相册 / 文件选择与图片压缩 ----
+
+  /**
+   * 加号菜单：按设计稿列拍照 / 媒体 / 文件 / 目标 / 计划 / 权限 / 上下文行。
+   * 媒体行的原图与压缩是同一批图片的两种尺寸档，切换写回 [attachOriginal] 状态；
+   * 文件仍走 OpenDocument（文本 mime 不会被图片压缩路径丢掉），命令目录异步补进同一面板。
+   */
+  private fun openAttachSheet() {
+    val rows = ArrayList<NativeInlinePanel.Row>()
+    rows.add(NativeInlinePanel.Row(
+      "图片",
+      sub = "从相册选择图片或视频",
+    ) {
+      inlinePanel.dismiss()
+      pickPhoto?.launch("image/*") ?: toastNoPicker()
+    })
+    rows.add(NativeInlinePanel.Row("拍照", sub = "调用系统相机，拍完自动压到 1600px") { launchCamera() })
+    rows.add(NativeInlinePanel.Row("添加文件", sub = "从手机里选择任意文件") {
+      val launcher = pickFile
+      if (launcher == null) toastNoPicker() else launcher.launch(arrayOf("*/*"))
+    })
+    rows.add(NativeInlinePanel.Row("目标 /goal", sub = "设定当前会话目标") {
+      inlinePanel.dismiss(); input.setText(""); runCommand("/goal")
+    })
+    rows.add(NativeInlinePanel.Row("计划 /plan", sub = "查看或调整会话计划") {
+      inlinePanel.dismiss(); input.setText(""); runCommand("/plan")
+    })
+    rows.add(NativeInlinePanel.Row("权限 /permission", sub = "切换当前权限档位") {
+      inlinePanel.dismiss(); openPermissionSheet()
+    })
+    rows.add(NativeInlinePanel.Row("/acp", sub = "查看上下文压缩状态") {
+      inlinePanel.dismiss(); input.setText(""); runCommand("/acp")
+    })
+    if (attachments.isNotEmpty()) {
+      rows.add(NativeInlinePanel.Row("清空已选图片", sub = attachments.size.toString() + " 张") { clearAttachments() })
+    }
+    val localGroups = listOf(NativeInlinePanel.Group("", rows))
+    inlinePanel.show(attachBtn, NativeInlinePanel.PanelConfig("", groups = localGroups))
+    // 命令目录由宿主决定，不硬编码：拉到后把动态行补到本地行后面，只刷新列表保住面板位置。
+    val sessionId = shell.currentSessionId
+    if (sessionId.isEmpty()) return
+    val body = JSONObject().put("action", "commands.list").put("sessionId", sessionId)
+    NativeCapabilities.call(shell.relayPort, body) { result -> post {
+      if (!result.optBoolean("ok") || !inlinePanel.isOpen()) return@post
+      val items = result.optJSONArray("items") ?: JSONArray()
+      if (items.length() == 0) return@post
+      val commands = ArrayList<NativeInlinePanel.Row>()
+      for (i in 0 until items.length()) {
+        val c = items.optJSONObject(i) ?: continue
+        val name = c.optString("name", "")
+        if (name.isEmpty()) continue
+        val line = "/" + name
+        val desc = c.optString("description", "")
+        commands.add(NativeInlinePanel.Row(line, sub = desc) {
+          inlinePanel.dismiss()
+          input.setText("")
+          runCommand(line)
+        })
+      }
+      inlinePanel.updateGroups(localGroups + NativeInlinePanel.Group("指令", commands))
+    } }
+  }
+
+  /** 权限档位文案：面板顶部的当前值与预设行共用。 */
+  private fun permissionLabel(value: String): String = when (value) {
+    "read-only" -> "仅可查看"
+    "workspace-write" -> "工作区内修改"
+    "danger-full-access" -> "完全权限"
+    "auto" -> "自动审查"
+    else -> value
+  }
+
+  /** 权限预设：走宿主 /permission 命令；当前值本地记忆，切换成功即更新。 */
+  private fun openPermissionSheet() {
+    val sessionId = shell.currentSessionId
+    if (sessionId.isEmpty()) return
+
+    fun apply(value: String) {
+      val body = JSONObject().put("action", "commands.execute").put("sessionId", sessionId)
+        .put("line", "/permission " + value)
+      NativeCapabilities.call(shell.relayPort, body) { result -> post {
+        if (result.optBoolean("ok")) currentPermission = value
+        val note = if (result.optBoolean("ok")) "权限已切换为 " + value else "权限切换失败"
+        Toast.makeText(context, note, Toast.LENGTH_SHORT).show()
+      } }
+    }
+
+    fun showPermissionConfirm(value: String, label: String) {
+      val confirmRows = listOf(
+        NativeInlinePanel.Row("确认使用「" + label + "」", sub = "风险：放宽文件权限或跳过逐次审查") {
+          apply(value)
+        },
+        NativeInlinePanel.Row("取消") {},
+      )
+      inlinePanel.show(permBtn, NativeInlinePanel.PanelConfig(
+        "风险确认", groups = listOf(NativeInlinePanel.Group("", confirmRows)),
+      ))
+    }
+
+    val presets = arrayOf(
+      arrayOf("read-only", "仅可查看", "只读，不改文件"),
+      arrayOf("workspace-write", "工作区内修改", "写操作需审批"),
+      arrayOf("danger-full-access", "完全权限", "全盘读写，无审批"),
+      arrayOf("auto", "自动审查", "每次调用前模型审查"),
+    )
+    val rows = ArrayList<NativeInlinePanel.Row>()
+    for (p in presets) {
+      val value = p[0]
+      val label = p[1]
+      val hint = p[2]
+      rows.add(NativeInlinePanel.Row(label, sub = hint, picked = value == currentPermission) {
+        if (value == "danger-full-access" || value == "auto") showPermissionConfirm(value, label)
+        else apply(value)
+      })
+    }
+    val groups = listOf(
+      NativeInlinePanel.Group("当前值", listOf(NativeInlinePanel.Row(
+        permissionLabel(currentPermission), picked = true,
+      ) {})),
+      NativeInlinePanel.Group("切换权限", rows),
+    )
+    inlinePanel.show(permBtn, NativeInlinePanel.PanelConfig("权限预设", groups = groups))
+  }
+
+  private fun toastNoPicker() {
+    Toast.makeText(context, "当前系统不支持选择图片", Toast.LENGTH_SHORT).show()
+  }
+
+  /**
+   * 拍照：TakePicture contract 内部走 ACTION_IMAGE_CAPTURE，先把落点文件建在 cache/Pictures，
+   * 再用 FileProvider 转成 content:// 共享给系统相机。成功回调里读这个 URI；
+   * 相机不可用时退回相册并提示，不让加号行变成死路。
+   */
+  private fun launchCamera() {
+    // 先请求运行时权限；授权回调里会再次调用 launchCamera。
+    val perm = requestCamera
+    if (perm != null && androidx.core.content.ContextCompat.checkSelfPermission(
+        activity, android.Manifest.permission.CAMERA,
+      ) != android.content.pm.PackageManager.PERMISSION_GRANTED) {
+      perm.launch(android.Manifest.permission.CAMERA)
+      return
+    }
+    val launcher = takePicture
+    if (launcher == null) {
+      Toast.makeText(context, "当前系统不支持拍照，已改用相册", Toast.LENGTH_SHORT).show()
+      pickPhoto?.launch("image/*") ?: toastNoPicker()
+      return
+    }
+    val dir = File(activity.cacheDir, "Pictures").apply { mkdirs() }
+    val file = File(dir, "camera-" + System.currentTimeMillis() + ".jpg")
+    val uri = runCatching {
+      FileProvider.getUriForFile(activity, activity.packageName + ".fileprovider", file)
+    }.getOrNull()
+    if (uri == null) {
+      Toast.makeText(context, "拍照文件无法共享，已改用相册", Toast.LENGTH_SHORT).show()
+      pickPhoto?.launch("image/*") ?: toastNoPicker()
+      return
+    }
+    cameraUri = uri
+    runCatching { launcher.launch(uri) }.onFailure {
+      cameraUri = null
+      Toast.makeText(context, "系统相机不可用，已改用相册", Toast.LENGTH_SHORT).show()
+      pickPhoto?.launch("image/*") ?: toastNoPicker()
+    }
+  }
+
+  /** 选完回调：读取与压缩都在后台线程，主线程只更新附件条。 */
+  private fun onPicked(uri: Uri?) {
+    if (uri == null) return
+    if (attachments.size >= MAX_ATTACHMENTS) {
+      Toast.makeText(context, "一条消息最多 " + MAX_ATTACHMENTS + " 张图片", Toast.LENGTH_SHORT).show()
+      return
+    }
+    Thread({
+      val attachment = runCatching { readImage(uri) }.getOrNull()
+      post {
+        if (attachment == null) {
+          Toast.makeText(context, "图片读取失败", Toast.LENGTH_SHORT).show()
+        } else {
+          attachments.add(attachment)
+          renderAttachStrip()
+        }
+      }
+    }, "native-attach").apply { isDaemon = true; start() }
+  }
+
+  /**
+   * 读一张图片并压成 base64。
+   *
+   * 宿主 session.prompt 只收内联 base64（lib/agui.mjs:278-282），一张 8 MB 原图 base64 后
+   * 超过 lib/native/send.mjs 的 4 MB 上限会被回 413，所以这里先按最长边采样，
+   * 再按体积回退更小尺寸与更低画质，直到落进上限。
+   */
+  private fun readImage(uri: Uri): Attachment? {
+    val resolver = activity.contentResolver
+    val mime = (resolver.getType(uri) ?: "").ifEmpty { "image/png" }
+    if (!mime.startsWith("image/")) return null
+    val bytes = resolver.openInputStream(uri)?.use { it.readBytes() } ?: return null
+    val name = displayName(uri).ifEmpty { "图片" }.take(60)
+    // 缩略图在这一步解好：本函数整个跑在 onPicked 的后台线程里。
+    val thumb = decodeThumb(bytes) ?: return null
+    val bounds = BitmapFactory.Options().apply { inJustDecodeBounds = true }
+    BitmapFactory.decodeByteArray(bytes, 0, bytes.size, bounds)
+    val longest = maxOf(bounds.outWidth, bounds.outHeight)
+    // 解码失败的分支要把已经解好的缩略图还回去，否则这张位图没人再引用。
+    if (longest <= 0) {
+      thumb.recycle()
+      return null
+    }
+    // 原图档只受 4MB 消息上限约束，不按 1600px 预采样；压缩档维持原行为。
+    val targetPx = if (attachOriginal) Int.MAX_VALUE else attachMaxPixel
+    var sample = 1
+    while (longest / (sample * 2) >= targetPx) sample *= 2
+    val bitmap = BitmapFactory.decodeByteArray(
+      bytes, 0, bytes.size, BitmapFactory.Options().apply { inSampleSize = sample },
+    )
+    if (bitmap == null) {
+      thumb.recycle()
+      return null
+    }
+    var maxPx = targetPx
+    while (true) {
+      val scaled = scaleDown(bitmap, maxPx)
+      val png = mime == "image/png"
+      val payload = encode(scaled, if (png) Bitmap.CompressFormat.PNG else Bitmap.CompressFormat.JPEG, if (png) 100 else 88)
+      val base64 = Base64.encodeToString(payload, Base64.NO_WRAP)
+      if (base64.length <= MAX_IMAGE_BASE64_CHARS || maxPx <= 480 || attachOriginal) {
+        if (scaled !== bitmap) scaled.recycle()
+        return if (base64.length <= MAX_IMAGE_BASE64_CHARS) {
+          Attachment(name, if (png) "image/png" else "image/jpeg", base64, thumb)
+        } else {
+          thumb.recycle()
+          null
+        }
+      }
+      if (scaled !== bitmap) scaled.recycle()
+      maxPx /= 2
+    }
+  }
+
+  private fun scaleDown(source: Bitmap, maxPx: Int): Bitmap {
+    val longest = maxOf(source.width, source.height)
+    if (longest <= maxPx) return source
+    val ratio = maxPx.toFloat() / longest
+    return Bitmap.createScaledBitmap(
+      source,
+      (source.width * ratio).toInt().coerceAtLeast(1),
+      (source.height * ratio).toInt().coerceAtLeast(1),
+      true,
+    )
+  }
+
+  private fun encode(bitmap: Bitmap, format: Bitmap.CompressFormat, quality: Int): ByteArray {
+    val out = ByteArrayOutputStream()
+    bitmap.compress(format, quality, out)
+    return out.toByteArray()
+  }
+
+  /** 系统给的展示名，取不到就退回路径末段。 */
+  private fun displayName(uri: Uri): String {
+    val projection = arrayOf(android.provider.OpenableColumns.DISPLAY_NAME)
+    runCatching {
+      activity.contentResolver.query(uri, projection, null, null, null)?.use { cursor ->
+        if (cursor.moveToFirst()) {
+          val index = cursor.getColumnIndex(projection[0])
+          if (index >= 0) {
+            val value = cursor.getString(index)
+            if (!value.isNullOrEmpty()) return value
+          }
+        }
+      }
+    }
+    return uri.lastPathSegment ?: ""
+  }
+
+  /**
+   * 清空待发附件：只丢列表引用，不 recycle 位图。
+   *
+   * 发送后同一个 Bitmap 还挂在刚建好的用户气泡 ImageView 上（send 里把快照交给 addUser）。
+   * 在这里 recycle 会让气泡缩略图变空白，或在下一帧绘制时抛「Canvas: trying to use a recycled bitmap」。
+   * 未发送就清空时，位图随列表引用一起交给 GC，代价是几十 KB 的小对象，比回收竞态划算。
+   */
+  private fun clearAttachments() {
+    attachments.clear()
+    renderAttachStrip()
+  }
+
+  /**
+   * 附件条：每张待发图一个 40dp 方形缩略图，点一下移除。
+   *
+   * 只画缩略图不画文件名：输入区高度有限，文件名截断后反而分不清是哪张。
+   */
+  private fun renderAttachStrip() {
+    attachStrip.removeAllViews()
+    attachStrip.visibility = if (attachments.isEmpty()) View.GONE else View.VISIBLE
+    for (index in attachments.indices) {
+      val attachment = attachments[index]
+      val thumbView = ImageView(activity).apply {
+        scaleType = ImageView.ScaleType.CENTER_CROP
+        setImageBitmap(attachment.thumb)
+        contentDescription = "移除附件 " + attachment.name
+        background = Theme.rounded(palette.surface2, Theme.dp(activity, STRIP_RADIUS_DP).toFloat())
+        clipToOutline = true
+        outlineProvider = object : ViewOutlineProvider() {
+          override fun getOutline(target: View, outline: Outline) {
+            val radius = Theme.dp(activity, STRIP_RADIUS_DP).toFloat()
+            outline.setRoundRect(0, 0, target.width, target.height, radius)
+          }
+        }
+        setOnClickListener {
+          attachments.removeAt(index)
+          renderAttachStrip()
+        }
+      }
+      val side = Theme.dp(activity, STRIP_THUMB_DP)
+      attachStrip.addView(thumbView, LinearLayout.LayoutParams(side, side).apply {
+        marginEnd = Theme.dp(activity, 6f)
+      })
+    }
+  }
+
+  /** 停止生成：请求宿主取消本轮，本地先把界面收回可发送态。 */
+  private fun abort() {
+    val turn = liveTurn
+    streamClient.cancelRun(shell.currentSessionId) { ok, error ->
+      if (!ok && error.isNotEmpty()) Toast.makeText(context, "停止失败：" + error, Toast.LENGTH_SHORT).show()
+    }
+    if (turn != null) {
+      finishBlocks(turn)
+      setFold(turn, "folded")
+    }
+    setBusy(false)
+  }
+
+  private fun setBusy(next: Boolean) {
+    if (next && !busy) runStartedAt = System.currentTimeMillis()
+    if (!next) runStartedAt = 0L
+    busy = next
+    updateSendButton()
+  }
+
+  /** 进行中输入了内容就让按钮变发送（插话），空输入才是停止。 */
+  private fun updateSendButton() {
+    val composing = input.text.toString().trim().isNotEmpty() || attachments.isNotEmpty()
+    val showSend = !busy || composing
+    sendIcon.visibility = if (showSend) View.VISIBLE else View.GONE
+    stopIcon.visibility = if (showSend) View.GONE else View.VISIBLE
+  }
+
+  // ---- 统计与小工具 ----
+
+  /** 底栏四项统一显示 /native/stats 的投影值；没有投影时显示占位，不再用 usage 反算。 */
+  private fun updateMeta() {
+    val s = stats
+    if (s == null || !s.optBoolean("ok", false)) {
+      composerMeta.text = "等待统计"
+      return
+    }
+    val turns = s.optLong("turns", -1L)
+    val steps = s.optLong("steps", -1L)
+    // tok/s 是小数：宿主投影给 201.4，optLong 会截成 201，读数对不上桌面端。
+    val tps = s.optDouble("tokPerSecond", -1.0)
+    val hit = s.optLong("cacheHitPercent", -1L)
+    val ctx = s.optLong("contextPercent", -1L)
+    val used = s.optLong("contextUsedTokens", -1L)
+    val win = s.optLong("contextWindow", -1L)
+    val count = if (turns >= 0L && steps >= 0L) turns.toString() + " 轮 " + steps.toString() + " 步 · " else ""
+    val speed = if (tps >= 0.0) speedText(tps) + " t/s" else "— t/s"
+    val cache = if (hit >= 0L) "缓存 " + hit.toString() + "%" else "缓存 —"
+    val context = if (ctx >= 0L) "上下文 " + ctx.toString() + "%" else "上下文 —"
+    val usage = if (used >= 0L && win > 0L) " · ~" + compact(used) + "/" + compact(win) else ""
+    composerMeta.text = count + speed + " · " + cache + " · " + context + usage
+  }
+
+  /** tok/s 文本：整数不补 .0，小数保留一位，与桌面端同口径。 */
+  private fun speedText(tps: Double): String {
+    val rounded = Math.round(tps)
+    return if (Math.abs(tps - rounded) < 0.05) rounded.toString()
+      else String.format(Locale.CHINA, "%.1f", tps)
+  }
+
+  private fun compact(n: Long): String = when {
+    n >= 1_000_000L -> if (n % 1_000_000L == 0L) (n / 1_000_000L).toString() + "M"
+      else String.format(Locale.CHINA, "%.1f", n / 1_000_000.0) + "M"
+    n >= 1000L -> (n / 1000).toString() + "K"
+    else -> n.toString()
+  }
+
+  private fun duration(start: Long): String {
+    val end = if (lastFrameMs > 0L) lastFrameMs else System.currentTimeMillis()
+    val seconds = (end - start).coerceAtLeast(0L) / 1000.0
+    return String.format(Locale.CHINA, "%.1f", seconds) + " s"
+  }
+
+  private fun firstSentence(text: String): String {
+    val cut = text.indexOfFirst { it == '。' || it == '！' || it == '？' || it == '\n' }
+    val first = if (cut > 0) text.substring(0, cut + 1) else text
+    return first.take(24)
+  }
+
+  private fun setDiff(tv: TextView, diff: String) {
+    var add = 0
+    var del = 0
+    diff.lineSequence().forEach { line ->
+      when {
+        line.startsWith("+++") || line.startsWith("---") -> Unit
+        line.startsWith("+") -> add += 1
+        line.startsWith("-") -> del += 1
+      }
+    }
+    // 没有真实增删（add=0 且 del=0）时不显示 +0 -0，让位给正常耗时。
+    if (add == 0 && del == 0) return
+    val text = "+" + add + "  -" + del
+    val split = text.indexOf("  ")
+    val span = SpannableString(text)
+    span.setSpan(ForegroundColorSpan(palette.diffAdd), 0, split, Spanned.SPAN_EXCLUSIVE_EXCLUSIVE)
+    span.setSpan(ForegroundColorSpan(palette.diffDel), split, text.length, Spanned.SPAN_EXCLUSIVE_EXCLUSIVE)
+    tv.text = span
+  }
+
+  /**
+   * 工具名 → 中文标题。完整名单来自 DSH 官方 tool-catalog.md（75 个工具），
+   * 另保留旧版 cordis_* 等别名以兼容旧宿主。新工具未及时收录时走 humanizeToolName 兜底。
+   */
+  private fun toolTitle(name: String): String = when (name) {
+    "apply_patch" -> "编辑补丁"
+    "ask_user_question" -> "提问"
+    "bash" -> "运行命令"
+    "cordis_define" -> "定义插件"
+    "cordis_inspect" -> "检查运行时"
+    "cordis_inspect_list" -> "检查提供方"
+    "cordis_inspect_query" -> "查询运行时"
+    "cordis_inspect_self" -> "检查插件"
+    "cordis_run" -> "运行插件"
+    "cordis_stop" -> "停止插件"
+    "cordis_undefine" -> "取消定义插件"
+    "create_goal" -> "创建目标"
+    "edit" -> "编辑"
+    "enter_worktree" -> "进入工作树"
+    "exit_plan_mode" -> "退出计划"
+    "exit_worktree" -> "退出工作树"
+    "get_goal" -> "查看目标"
+    "glob" -> "查找文件"
+    "grep" -> "搜索文件内容"
+    "interrupt_agent" -> "中断智能体"
+    "job_kill" -> "取消后台任务"
+    "job_list" -> "查看后台任务"
+    "job_output" -> "读取任务输出"
+    "list_agents" -> "列出子代理"
+    "list_mcp_resource_templates" -> "列出 MCP 模板"
+    "list_mcp_resources" -> "列出 MCP 资源"
+    "list_session" -> "列出会话"
+    "list_subagent_models" -> "查看可用模型"
+    "list_workspace" -> "列出工作区"
+    "load_workspace_dependencies" -> "加载工作区依赖"
+    "lsp" -> "查询代码符号"
+    "office_convert" -> "转换文档"
+    "office_recalculate" -> "重算表格"
+    "office_render" -> "渲染文档"
+    "plugin_manager" -> "管理插件"
+    "plugin_market" -> "插件市场"
+    "present" -> "交付文件"
+    "pwsh" -> "运行命令"
+    "ralph" -> "循环工作流"
+    "read" -> "读取"
+    "read_image" -> "读取图片"
+    "read_mcp_resource" -> "读取 MCP 资源"
+    "run_code" -> "运行代码"
+    "schedule_create" -> "创建自动化任务"
+    "schedule_delete" -> "删除自动化任务"
+    "schedule_edit" -> "编辑自动化任务"
+    "schedule_list" -> "查看自动化任务"
+    "schedule_update" -> "修改自动化任务"
+    "schedule_view" -> "查看任务详情"
+    "send_message" -> "发送消息"
+    "session_event_read" -> "读取事件"
+    "session_event_search" -> "搜索事件"
+    "session_event_trace" -> "追踪事件"
+    "session_search" -> "搜索会话"
+    "session_trace" -> "追踪会话"
+    "skill" -> "加载技能"
+    "spawn_teammate" -> "创建队友"
+    "stagehand_act" -> "浏览器操作"
+    "stagehand_extract" -> "浏览器提取"
+    "stagehand_navigate" -> "浏览器导航"
+    "stagehand_observe" -> "浏览器观察"
+    "stagehand_screenshot" -> "浏览器截图"
+    "stagehand_tabs" -> "浏览器标签"
+    "str_replace_editor" -> "文本替换编辑"
+    "subagent" -> "创建子代理"
+    "subagent_fork" -> "派生子代理"
+    "subagent_oar" -> "子代理审查"
+    "team_task_create" -> "创建团队任务"
+    "team_task_get" -> "读取团队任务"
+    "team_task_list" -> "列出团队任务"
+    "team_task_update" -> "更新团队任务"
+    "terminal_close" -> "关闭终端"
+    "terminal_list" -> "列出终端"
+    "terminal_open" -> "打开终端"
+    "terminal_read" -> "读取终端"
+    "terminal_send" -> "发送终端输入"
+    "terminal_signal" -> "发送终端信号"
+    "todo_write" -> "更新任务清单"
+    "update_goal" -> "更新目标"
+    "user_terminal_list" -> "列出用户终端"
+    "user_terminal_read" -> "读取用户终端"
+    "wait_agent" -> "等待消息"
+    "web_fetch" -> "网页获取"
+    "web_search" -> "网页搜索"
+    "workflow" -> "运行工作流"
+    "write" -> "写入"
+    else -> humanizeToolName(name)
+  }
+
+  /** 未收录工具的兜底：按词根生成可读名，不再笼统显示「工具调用」。 */
+  private fun humanizeToolName(name: String): String {
+    if (name.isEmpty()) return "工具调用"
+    val parts = name.split('_')
+    return parts.joinToString(" ") { it.replaceFirstChar { c -> c.uppercase() } }
+  }
+
+  /**
+   * 子调用（tool/ptc-dispatch*）：宿主把 run_code 内部的 get_goal 等按 subCallId 嵌在父行下。
+   * arguments 已是解析好的对象，折叠行用 toolTitle 显示子工具标题。
+   */
+  private fun handleSubCall(data: JSONObject?, done: Boolean) {
+    val d = data ?: return
+    val subId = d.optString("subCallId", "")
+    val name = d.optString("name", "")
+    if (subId.isEmpty() && name.isEmpty()) return
+    val turn = currentTurn()
+    val args = d.optJSONObject("arguments")
+    val summary = if (args != null) toolPreview(name, args.toString()) else ""
+    val label = toolTitle(name)
+    var row = turn.subRows[subId]
+    if (row == null && !done) {
+      row = addRow(turn, kindFromToolName(name), summary, label)
+      row.rowView.setPadding(Theme.dp(activity, 21f), row.rowView.paddingTop, 0, row.rowView.paddingBottom)
+      turn.subRows[subId] = row
+    }
+    if (done) {
+      val target = turn.subRows[subId] ?: run {
+        val created = addRow(turn, kindFromToolName(name), summary, label)
+        created.rowView.setPadding(Theme.dp(activity, 21f), created.rowView.paddingTop, 0, created.rowView.paddingBottom)
+        turn.subRows[subId] = created
+        created
+      }
+      val err = d.optBoolean("isError", false)
+      val out = d.optJSONArray("content")?.optJSONObject(0)?.optString("text", "") ?: ""
+      target.ioOut = target.ioOut ?: addIoBlock(target.detail, "输出")
+      target.ioOut?.text = if (err) "错误：" + out else renderToolOutput(out.ifEmpty { "{ }" })
+      target.prev.text = summary.ifEmpty { label }
+      finishRow(target)
+    }
+    scrollDown()
+  }
+
+  /**
+   * 折叠行右侧那句话：从参数 JSON 里取最能说明「这一步在干什么」的字段。
+   *
+   * 直接截 JSON 前 16 个字符只会露出 {"path":"… 这类噪声（宿主同样按语义字段取摘要）。
+   * 取不到就退回整段压成一行再截断，宁可显示参数，也不留空行。
+   */
+  private fun toolPreview(name: String, args: String): String {
+    val trimmed = args.trim()
+    if (trimmed.isEmpty()) return ""
+    val obj = try {
+      JSONObject(trimmed)
+    } catch (err: Exception) {
+      return oneLine(trimmed)
+    }
+    val n = name.lowercase(Locale.ROOT)
+    val keys = when {
+      n.contains("run_code") || n.contains("execute") || n.contains("shell") ||
+        n.contains("bash") || n.contains("terminal") -> arrayOf("description", "command", "cmd")
+      n.contains("read") || n.contains("cat") || n.contains("open") ->
+        arrayOf("path", "file_path", "filePath", "url", "pattern")
+      n.contains("search") || n.contains("grep") || n.contains("find") || n.contains("query") ->
+        arrayOf("query", "pattern", "q", "keyword")
+      n.contains("write") || n.contains("edit") || n.contains("patch") || n.contains("save") ->
+        arrayOf("path", "file_path", "filePath", "description")
+      n.contains("fetch") || n.contains("http") || n.contains("web") ->
+        arrayOf("url", "query", "description")
+      n.contains("agent") || n.contains("task") || n.contains("delegate") ->
+        arrayOf("description", "prompt", "task")
+      else -> arrayOf("description", "path", "query", "command", "name")
+    }
+    for (k in keys) {
+      val v = obj.optString(k, "")
+      if (v.isNotEmpty()) {
+        // 路径类字段去掉当前工作目录前缀：只显示项目内的相对路径。
+        val isPath = k == "path" || k == "file_path" || k == "filePath"
+        return oneLine(if (isPath) relativePath(v) else v)
+      }
+    }
+    return oneLine(trimmed)
+  }
+
+  /** 把绝对路径裁成相对路径：优先取 projects/<项目>/ 之后，其次取最后两段。 */
+  private fun relativePath(raw: String): String {
+    val norm = raw.replace('\\', '/')
+    val marker = "/projects/"
+    val idx = norm.indexOf(marker)
+    if (idx >= 0) {
+      val after = norm.substring(idx + marker.length)
+      val slash = after.indexOf('/')
+      if (slash > 0) return after.substring(slash + 1)
+    }
+    val parts = norm.trim('/').split('/')
+    return if (parts.size > 2) parts.takeLast(2).joinToString("/") else norm
+  }
+
+  /** JSONObject.optString 遇 JSON null 会返回字符串 "null"；归一是空串，避免把 null 画到界面上。 */
+  private fun jstr(o: JSONObject?, key: String, fallback: String = ""): String {
+    if (o == null) return fallback
+    val v = o.optString(key, fallback)
+    return if (v == "null" || v == "NULL") fallback else v
+  }
+
+  /** 压成一行：去掉 JSON 结构噪声与多余空白，再截断。 */
+  private fun oneLine(raw: String): String {
+    val flat = raw.replace('\n', ' ').replace('\r', ' ').replace(Regex("\\s+"), " ").trim()
+    return if (flat.length > 60) flat.take(59) + "…" else flat
+  }
+
+  /** 与 lib/native/steps.mjs 的 normalizeStepKind 对齐；未知类型归工具。 */
+  private fun normalizeKind(kind: String): String = when (kind) {
+    "reasoning", "thought", "thinking" -> "thought"
+    "tool", "tool_call", "toolCall" -> "tool"
+    "edit", "edit_file", "write" -> "edit"
+    "read", "read_file" -> "read"
+    "code" -> "code"
+    else -> "tool"
+  }
+
+  /** 工具结果按名字补出编辑 / 读取 / 代码行；认不出仍是工具行。 */
+  private fun kindFromToolName(name: String): String {
+    val n = name.lowercase(Locale.ROOT)
+    return when {
+      n.contains("edit") || n.contains("write") || n.contains("patch") || n.contains("save") -> "edit"
+      n.contains("read") || n.contains("cat") || n.contains("open") -> "read"
+      n.contains("code") || n.contains("exec") || n.contains("shell") -> "code"
+      else -> "tool"
+    }
+  }
+
+
+  // ---- 能力端点：模型 / 命令 / 提问卡 ----
+
+  /** 进会话自动拉一次当前模型；SSE/历史都不带模型信息，只有 capabilities 知道。 */
+  private fun loadCurrentModel() {
+    val sessionId = shell.currentSessionId
+    if (sessionId.isEmpty()) return
+    val body = JSONObject().put("action", "models.list").put("sessionId", sessionId)
+    NativeCapabilities.call(shell.relayPort, body) { result -> post {
+      if (!result.optBoolean("ok")) return@post
+      val current = result.optJSONObject("current") ?: return@post
+      modelProvider = current.optString("provider", modelProvider)
+      val label = current.optString("model", "")
+      if (label.isNotEmpty()) applyModelLabel(label)
+    } }
+  }
+
+  /** 模型弹层：先用缓存立即显示，后台刷新；按 provider 分组 + 搜索，点一行切 models.select。 */
+  private fun openModelSheet() {
+    val sessionId = shell.currentSessionId
+    if (sessionId.isEmpty()) {
+      Toast.makeText(context, "还没有打开的会话", Toast.LENGTH_SHORT).show()
+      return
+    }
+    // 1) 先显示缓存（若有）——开 App 首次点开不用等网络。
+    val cached = loadModelCache()
+    if (cached != null) {
+      modelGroupsJson = cached.optJSONArray("groups") ?: JSONArray()
+      cached.optJSONObject("current")?.let { applyCurrentModel(it) }
+      showModelPanel()
+    }
+    // 2) 后台刷新：缓存超过 TTL 才重取（新鲜直接用缓存），避免每次开 App 都拉。
+    val prefs = activity.getSharedPreferences(MODEL_CACHE_PREFS, android.content.Context.MODE_PRIVATE)
+    val age = System.currentTimeMillis() - prefs.getLong(MODEL_CACHE_AT, 0L)
+    if (cached != null && age < MODEL_CACHE_TTL_MS) return
+    val body = JSONObject().put("action", "models.list").put("sessionId", sessionId)
+    NativeCapabilities.call(shell.relayPort, body) { result -> post {
+      if (!result.optBoolean("ok")) {
+        if (cached == null) {
+          val why = result.optJSONObject("error")?.optString("message", "") ?: ""
+          android.util.Log.i("DshPocket", "models.list 失败 " + why)
+          Toast.makeText(context, "模型列表拉取失败", Toast.LENGTH_SHORT).show()
+        }
+        return@post
+      }
+      modelGroupsJson = result.optJSONArray("groups") ?: JSONArray()
+      result.optJSONObject("current")?.let { applyCurrentModel(it) }
+      saveModelCache(result)
+      if (inlinePanel.isOpen()) inlinePanel.updateGroups(buildModelGroups(""))
+      else showModelPanel()
+    } }
+  }
+
+  /** 用 current 更新当前模型的高亮信息（provider + name）。 */
+  private fun applyCurrentModel(current: JSONObject) {
+    modelProvider = current.optString("provider", modelProvider)
+    val cur = current.optString("model", "")
+    if (cur.isNotEmpty()) applyModelLabel(cur)
+  }
+
+  private fun showModelPanel() {
+    inlinePanel.show(modelChip, NativeInlinePanel.PanelConfig(
+      "选择模型",
+      header = if (modelName.isEmpty()) "当前会话使用 · 默认模型" else "当前会话使用 · " + modelName,
+      searchHint = "搜索模型", groups = buildModelGroups(""),
+      onQueryChanged = { q -> inlinePanel.updateGroups(buildModelGroups(q)) },
+      quickSearches = listOf("V4.1", "flash", "free"),
+    ))
+  }
+
+  private fun loadModelCache(): JSONObject? = try {
+    val prefs = activity.getSharedPreferences(MODEL_CACHE_PREFS, android.content.Context.MODE_PRIVATE)
+    val json = prefs.getString(MODEL_CACHE_JSON, null) ?: return null
+    JSONObject(json)
+  } catch (_: Throwable) { null }
+
+  private fun saveModelCache(result: JSONObject) {
+    try {
+      val prefs = activity.getSharedPreferences(MODEL_CACHE_PREFS, android.content.Context.MODE_PRIVATE)
+      prefs.edit()
+        .putString(MODEL_CACHE_JSON, result.toString())
+        .putLong(MODEL_CACHE_AT, System.currentTimeMillis())
+        .apply()
+    } catch (_: Throwable) {}
+  }
+
+  /** 把 models.list 的 groups 拍成面板行；query 命中 id 或 name，分组固定。 */
+  private fun buildModelGroups(query: String): List<NativeInlinePanel.Group> {
+    val sessionId = shell.currentSessionId
+    val keyword = query.trim().lowercase(java.util.Locale.ROOT)
+    val out = ArrayList<NativeInlinePanel.Group>()
+    for (i in 0 until modelGroupsJson.length()) {
+      val group = modelGroupsJson.optJSONObject(i) ?: continue
+      val provider = group.optString("id", "")
+      val models = group.optJSONArray("models") ?: JSONArray()
+      val rows = ArrayList<NativeInlinePanel.Row>()
+      for (j in 0 until models.length()) {
+        val m = models.optJSONObject(j) ?: continue
+        val id = m.optString("id", "")
+        if (id.isEmpty()) continue
+        val name = m.optString("name", id)
+        if (keyword.isNotEmpty() && !id.lowercase(java.util.Locale.ROOT).contains(keyword) &&
+          !name.lowercase(java.util.Locale.ROOT).contains(keyword)) continue
+        val desc = m.optString("description", "")
+        // 当前模型高亮必须同时满足：供应商一致 + （id 或 name 一致）。
+        // 只按名字匹配会把多个供应商的同名模型一起点亮。
+        val sameProvider = modelProvider.isNotEmpty() && provider == modelProvider
+        val picked = sameProvider && (id == modelName || name == modelName)
+        // 倍率徽章：先取宿主显式字段（badge/multiplier/price/context）；
+        // 宿主也常把倍率拼在名字尾部（"Qwen4-Max · x0.40"），这时拆出来当 badge、名字只留主体。
+        var badge = m.optString("badge", "").ifEmpty { m.optString("multiplier", "") }
+          .ifEmpty { m.optString("price", "") }.ifEmpty { m.optString("context", "") }
+        // 促销/状态标签（免费 / 夜间折扣 / 限时免费）：放模型名右侧的 inlineTag，
+        // 不并入 badge（badge 是右侧倍率）。
+        val tags = m.optJSONArray("tags")
+        val tagText = if (tags != null && tags.length() > 0) {
+          (0 until tags.length()).mapNotNull { tags.optString(it, "").ifEmpty { null } }
+            .joinToString(" ")
+        } else ""
+        var label = name
+        // 倍率拼在名字尾部（"模型名 · x0.11"）时必须拆出来放右侧 badge，
+        // 名字只留主体。之前只在 badge 为空时才拆，导致倍率留在名字里、促销标签占右侧——反了。
+        val parts = name.split("·")
+        if (parts.size >= 2) {
+          val tail = parts.last().trim()
+          if (tail.matches(Regex("x[0-9]+([.][0-9]+)?", RegexOption.IGNORE_CASE))) {
+            badge = tail
+            label = parts.dropLast(1).joinToString("·").trim()
+          }
+        }
+        rows.add(NativeInlinePanel.Row(
+          label = label,
+          // 没有描述就留空：用 provider 硬凑会每行重复「Trae / WorkBuddy」，浪费两行空间。
+          sub = desc.ifEmpty { null },
+          badge = badge.ifEmpty { null },
+          picked = picked,
+          inlineTag = tagText.ifEmpty { null },
+        ) { selectModel(sessionId, provider, id, name) })
+      }
+      if (rows.isNotEmpty()) {
+        val credits = group.optString("credits", "")
+        val trailing = if (credits.isEmpty()) null else "积分 $credits"
+        out.add(NativeInlinePanel.Group(provider, rows, tint = true, trailing = trailing))
+      }
+    }
+    return out
+  }
+
+  private fun selectModel(sessionId: String, provider: String, model: String, label: String) {
+    val body = JSONObject().put("action", "models.select").put("sessionId", sessionId)
+      .put("provider", provider).put("model", model)
+    NativeCapabilities.call(shell.relayPort, body) { result -> post {
+      if (result.optBoolean("ok")) {
+        modelProvider = provider
+        applyModelLabel(label)
+        Toast.makeText(context, "已切换 " + label, Toast.LENGTH_SHORT).show()
+      } else {
+        val msg = result.optJSONObject("error")?.optString("message", "") ?: ""
+        Toast.makeText(context, if (msg.isEmpty()) "切换失败" else msg, Toast.LENGTH_LONG).show()
+      }
+    } }
+  }
+
+  private fun applyModelLabel(label: String) {
+    modelName = label
+    // 胶囊第一行供应商（短名），第二行模型名+倍率。
+    modelProviderLabel.text = if (modelProvider.isEmpty()) "供应商" else modelProvider.replace('-', ' ').take(14)
+    val short = if (label.length > 18) label.take(17) + "…" else label
+    modelLabel.text = short
+  }
+
+  /** 输入框以 / 开头就查命令列表：命令由宿主执行，选中后清空输入。 */
+  private fun attachSlashWatcher() {
+    input.addTextChangedListener(object : android.text.TextWatcher {
+      override fun beforeTextChanged(s: CharSequence?, start: Int, count: Int, after: Int) = Unit
+      override fun onTextChanged(s: CharSequence?, start: Int, before: Int, count: Int) = Unit
+      override fun afterTextChanged(s: android.text.Editable?) {
+        updateSendButton()
+        val text = s?.toString()?.trim() ?: return
+        if (text.isEmpty() || !text.startsWith("/") || text.contains(' ') || text.contains('\n')) {
+          lastCommandQuery = ""
+          return
+        }
+        if (text == lastCommandQuery) return
+        lastCommandQuery = text
+        openCommandSheet(text)
+      }
+    })
+  }
+
+  private fun openCommandSheet(query: String) {
+    val sessionId = shell.currentSessionId
+    if (sessionId.isEmpty()) return
+    val body = JSONObject().put("action", "commands.list").put("sessionId", sessionId)
+    NativeCapabilities.call(shell.relayPort, body) { result -> post {
+      if (!result.optBoolean("ok")) {
+        android.util.Log.i("DshPocket", "commands.list 失败")
+        return@post
+      }
+      val items = result.optJSONArray("items") ?: JSONArray()
+      val rows = ArrayList<NativeSheet.Item>()
+      for (i in 0 until items.length()) {
+        val c = items.optJSONObject(i) ?: continue
+        val name = c.optString("name", "")
+        if (name.isEmpty()) continue
+        val line = if (name.startsWith("/")) name else "/" + name
+        if (query.length > 1 && !line.lowercase(Locale.ROOT).startsWith(query.lowercase(Locale.ROOT))) continue
+        val hint = c.optJSONObject("input")?.optString("hint", "") ?: ""
+        val desc = c.optString("description", "")
+        rows.add(NativeSheet.Item(label = line, sub = if (hint.isNotEmpty()) hint else desc) {
+          input.setText("")
+          runCommand(line)
+        })
+      }
+      if (rows.isNotEmpty()) sheet.show(this, "命令", rows)
+    } }
+  }
+
+  /** 执行一条斜杠命令，结果回一行系统提示（宿主执行结果不保证有正文）。 */
+  private fun runCommand(line: String) {
+    val sessionId = shell.currentSessionId
+    if (sessionId.isEmpty()) return
+    val body = JSONObject().put("action", "commands.execute").put("sessionId", sessionId).put("line", line)
+    NativeCapabilities.call(shell.relayPort, body) { result -> post {
+      val note = if (result.optBoolean("ok")) "命令 " + line + " 已执行"
+      else "命令执行失败：" + (result.optJSONObject("error")?.optString("message", "") ?: "")
+      val tv = Theme.text(activity, 10.5f, palette.muted).apply { text = note }
+      msgRoot.addView(tv, LinearLayout.LayoutParams(
+        ViewGroup.LayoutParams.MATCH_PARENT, ViewGroup.LayoutParams.WRAP_CONTENT,
+      ).apply { topMargin = Theme.dp(activity, 4f) })
+      scrollDown()
+    } }
+  }
+
+  /** 轮询提问卡：宿主是否给卡由宿主决定，没卡时什么也不显示。 */
+  private fun startCardPoll() {
+    stopCardPoll()
+    val task = object : Runnable {
+      override fun run() {
+        pollCards()
+        postDelayed(this, 2500)
+      }
+    }
+    cardPoll = task
+    postDelayed(task, 800)
+  }
+
+  private fun stopCardPoll() {
+    cardPoll?.let { removeCallbacks(it) }
+    cardPoll = null
+    showCards(JSONArray())
+  }
+
+  /**
+   * 壳换了目标会话就跟上：抽屉选新会话、冷启动补登最新会话都走这里。
+   *
+   * 不跟随的话，loadStats 会按新会话取数又被 renderedSessionId 判据丢掉，
+   * 底栏永久停在旧会话读数上——用户看到的就是「这些数据不对」。
+   */
+  private fun syncFromShell(): Boolean {
+    val target = shell.currentSessionId
+    if (target.isEmpty() || target == renderedSessionId) return false
+    renderedSessionId = target
+    resetForSession()
+    connect()
+    return true
+  }
+
+  /** 统计轮询：投影统计随会话推进更新，定时重拉才能跟上真实步数。 */
+  private fun startStatsPoll() {
+    stopStatsPoll()
+    val task = object : Runnable {
+      override fun run() {
+        // 切换会话时 resetForSession 已摘掉本任务、connect 会重排，这里不再补排。
+        if (syncFromShell()) return
+        loadStats()
+        postDelayed(this, STATS_POLL_MS)
+      }
+    }
+    statsPoll = task
+    postDelayed(task, STATS_POLL_MS)
+  }
+
+  private fun stopStatsPoll() {
+    statsPoll?.let { removeCallbacks(it) }
+    statsPoll = null
+  }
+
+  /** 排队消息轮询：队列可能从网页端或另一台设备改动，本机坞要跟着变。 */
+  private fun startQueuePoll() {
+    stopQueuePoll()
+    val task = object : Runnable {
+      override fun run() {
+        if (syncFromShell()) return
+        loadQueue()
+        postDelayed(this, QUEUE_POLL_MS)
+      }
+    }
+    queuePoll = task
+    postDelayed(task, QUEUE_POLL_MS)
+  }
+
+  private fun stopQueuePoll() {
+    queuePoll?.let { removeCallbacks(it) }
+    queuePoll = null
+  }
+
+  private fun pollCards() {
+    val sessionId = shell.currentSessionId
+    if (sessionId.isEmpty() || shell.relayPort <= 0) return
+    val body = JSONObject().put("action", "question.cards").put("sessionId", sessionId)
+    NativeCapabilities.call(shell.relayPort, body) { result ->
+      if (!result.optBoolean("ok")) return@call
+      val cards = result.optJSONArray("cards") ?: JSONArray()
+      post { showCards(cards) }
+    }
+  }
+
+  /** 按 rpcId 对齐卡片：新卡加入，消失的移除，重复的保留原视图。 */
+  private fun showCards(cards: JSONArray) {
+    val alive = LinkedHashSet<String>()
+    for (i in 0 until cards.length()) {
+      val card = cards.optJSONObject(i) ?: continue
+      val rpcId = card.optString("rpcId", "")
+      if (rpcId.isEmpty()) continue
+      alive.add(rpcId)
+      if (shownCards.containsKey(rpcId)) continue
+      val view = NativeChatWidgets.questionCard(
+        activity, palette, card,
+        onSubmit = { answers -> answerCard(rpcId, answers) },
+      )
+      shownCards[rpcId] = view
+      cardHost.addView(view, LinearLayout.LayoutParams(
+        ViewGroup.LayoutParams.MATCH_PARENT, ViewGroup.LayoutParams.WRAP_CONTENT,
+      ).apply { topMargin = Theme.dp(activity, 4f) })
+    }
+    val stale = shownCards.keys.filter { !alive.contains(it) }
+    for (id in stale) {
+      shownCards.remove(id)?.let { cardHost.removeView(it) }
+    }
+    cardHost.visibility = if (shownCards.isEmpty()) View.GONE else View.VISIBLE
+  }
+
+  /** 一次提交整张卡：每题恰好一条 {id, selected[]}，与宿主 normalizeAnswers 契约一致。 */
+  private fun answerCard(rpcId: String, answers: List<Pair<String, List<String>>>) {
+    val sessionId = shell.currentSessionId
+    if (sessionId.isEmpty()) return
+    val answersArr = JSONArray()
+    for ((qid, values) in answers) {
+      answersArr.put(JSONObject().put("id", qid).put("selected", JSONArray(values)))
+    }
+    val answer = JSONObject().put("answers", answersArr)
+    val body = JSONObject().put("action", "question.answer").put("sessionId", sessionId)
+      .put("rpcId", rpcId).put("answer", answer)
+    NativeCapabilities.call(shell.relayPort, body) { result -> post {
+      if (result.optBoolean("ok")) {
+        shownCards.remove(rpcId)?.let { cardHost.removeView(it) }
+        cardHost.visibility = if (shownCards.isEmpty()) View.GONE else View.VISIBLE
+      } else {
+        val msg = result.optJSONObject("error")?.optString("message", "") ?: ""
+        Toast.makeText(context, if (msg.isEmpty()) "回答失败" else msg, Toast.LENGTH_LONG).show()
+      }
+    } }
+  }
+
+  /** 能力回调在线程池线程上回来，统一切主线程再碰视图。 */
+  private fun post(block: () -> Unit) {
+    activity.runOnUiThread { block() }
+  }
+
+  /**
+   * 滚到底：同一帧内只排一次。
+   *
+   * fullScroll 会触发整棵消息区的测量与布局；200 帧/秒时它自己就够把主线程打满。
+   */
+  private fun scrollDown() {
+    if (scrollPending) return
+    scrollPending = true
+    scroll.post {
+      scrollPending = false
+      scroll.fullScroll(ScrollView.FOCUS_DOWN)
+    }
+  }
+
+  /**
+   * 手动点行后只把这一行带回视口，不做整屏跳转。
+   * 整屏跳底会把刚点开行的上下相邻行一起挤出视口，看起来像「其它行消失了」。
+   */
+  private fun revealRow(row: View) {
+    val rowLoc = IntArray(2)
+    row.getLocationOnScreen(rowLoc)
+    val scrollLoc = IntArray(2)
+    scroll.getLocationOnScreen(scrollLoc)
+    val y = scroll.scrollY + (rowLoc[1] - scrollLoc[1]) - scroll.height / 3
+    scroll.smoothScrollTo(0, if (y < 0) 0 else y)
+  }
+
+  /**
+   * 合并落盘：把这一拍攒下的脏标记一次性画出来。
+   *
+   * SSE 实测每秒 149–207 帧，逐帧解析整段 Markdown 会 ANR（真机 7.6 s 无响应）。
+   * 这里按 [FLUSH_INTERVAL_MS] 合并，正文仍是逐字增长，主线程只做 12 次/秒。
+   */
+  private fun scheduleFlush() {
+    if (flushPending) return
+    flushPending = true
+    postDelayed(flushTick, FLUSH_INTERVAL_MS)
+  }
+
+  /** 立刻落盘并取消在途调度：收束、换会话、关页都要用。 */
+  private fun flushNow() {
+    removeCallbacks(flushTick)
+    flushPending = false
+    flushLiveTurn()
+  }
+
+  private fun flushLiveTurn() {
+    val turn = liveTurn ?: return
+    if (turn.answerDirty) {
+      turn.answerDirty = false
+      turn.answerView.text = Markdown.render(activity, palette, turn.answerText.toString().trimStart())
+      turn.answerView.visibility = View.VISIBLE
+    }
+    if (turn.thoughtDirty) {
+      turn.thoughtDirty = false
+      val row = turn.thoughtRow
+      if (row != null) {
+        val full = turn.thoughtText.toString()
+        // 思考正文本身是 markdown：行内码与围栏代码块必须按等宽 + 底色呈现，否则反引号会原样露出。
+        row.body?.text = Markdown.render(activity, palette, full)
+        row.prev.text = firstSentence(full)
+      }
+    }
+    if (turn.toolDirty) {
+      turn.toolDirty = false
+      // 一轮里每张工具卡都要按自己的 callId 刷新，不能只画最后一张。
+      for ((callId, row) in turn.toolRows) {
+        val args = turn.toolArgsById[callId]?.toString() ?: ""
+        val name = turn.toolNamesById[callId] ?: turn.currentToolName
+        row.ioIn?.text = renderToolInput(name, args)
+        // 折叠行显示「这一步在干什么」，不是原始 JSON 的前 16 个字符。
+        row.prev.text = toolPreview(name, args)
+      }
+    }
+    // 落盘不再滚动：手动展开会经 materialize→flushNow→这里，滚动由调用方按场景决定。
+  }
+}

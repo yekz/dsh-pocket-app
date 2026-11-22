@@ -410,12 +410,12 @@ fn status(lan_ok: bool, wan_ok: bool) -> LineStatus {
     LineStatus { lan_ok, wan_ok, ..Default::default() }
 }
 
-// 手机端统一回环口：页面地址永远是 http://127.0.0.1:<中继端口>，
+// 手机端统一回环口：页面地址永远是 http://<回环 IP>:<中继端口>，
 // 换线只换中继的转发目标。这组用例盯的就是「换线后页面地址必须没变」。
 #[test]
 fn relay_entry_keeps_the_page_on_the_loopback_port() {
     let url = relay_entry(41234, &server(), "lan").expect("内网配了地址就该有回环入口");
-    assert!(url.starts_with("http://127.0.0.1:41234/"), "页面必须停在回环口，实际 {url}");
+    assert!(url.starts_with(&format!("http://{}:41234/", RELAY_IP_A)), "页面必须停在回环口，实际 {url}");
     assert!(url.contains("token=11112222"), "首次导航要带 PIN 种 cookie，实际 {url}");
 }
 
@@ -454,6 +454,19 @@ fn relay_entry_needs_that_line_configured() {
     assert_eq!(relay_entry(41234, &s, "relay"), None, "没配中转地址就不该给出中转入口");
     // 内网还配着，页面照样能开
     assert!(relay_entry(41234, &s, "lan").is_some());
+}
+
+#[test]
+fn relay_slots_use_distinct_loopback_ips() {
+    // A/B 两台常驻电脑各占一个回环 IP。cookie 按 host 存、不按端口存（RFC 6265），
+    // 两个 host 必须不同，否则一台的 token 会发给另一台。
+    assert_eq!(RELAY_IP_A, "127.0.0.2", "A 槽（单机默认）要判为远程，避开设计台本地预览端口");
+    assert_eq!(RELAY_IP_B, "127.0.0.3", "B 槽必须与 A 不同 host，保住双机 cookie 隔离");
+    assert_ne!(RELAY_IP_A, RELAY_IP_B, "两槽 host 不能相同");
+    // 端口到 IP 的映射：Kotlin 只报端口，Rust 按端口推 IP。
+    assert_eq!(relay_ip_for_port(RELAY_PORT_A), RELAY_IP_A);
+    assert_eq!(relay_ip_for_port(RELAY_PORT_B), RELAY_IP_B);
+    assert_eq!(relay_ip_for_port(0), RELAY_IP_A, "非 B 槽端口一律落 A");
 }
 
 #[test]
@@ -2383,7 +2396,7 @@ fn nav_state_payload_reports_consistent_when_derived_matches_authority() {
         &shared, "s-a".into(), "sess-1".into(), "".into(),
         "lan".into(), 47821, "http://127.0.0.1:47821/".into(),
     );
-    let v = nav_state_payload(&shared);
+    let v = nav_state_payload(&shared, "web");
     assert_eq!(v["consistent"], true, "派生与权威对齐时应报一致");
     assert_eq!(v["seq"], 1);
     assert_eq!(v["authority"]["serverId"], "s-a");
@@ -2403,8 +2416,24 @@ fn nav_state_payload_detects_drift_between_authority_and_active() {
         let mut st = shared.lock().unwrap();
         st.active = Some(("s-b".into(), "lan".into()));
     }
-    let v = nav_state_payload(&shared);
+    let v = nav_state_payload(&shared, "web");
     assert_eq!(v["consistent"], false, "权威与 active 不一致必须被验证钩子抓到");
+}
+
+#[test]
+fn nav_state_payload_carries_view_mode_and_page_kind() {
+    // 验证钩子与订阅者同一份 ViewState 投影：authority 必须带 viewMode/pageKind，
+    // 且原生本地页（http）也要标成 localApp，不再靠 scheme 猜。
+    let shared = nav_shared();
+    set_nav_target(
+        &shared, "s-a".into(), "sess-1".into(), "".into(),
+        "lan".into(), 47821, "http://tauri.localhost/?pocket_view=chat".into(),
+    );
+    let v = nav_state_payload(&shared, "native");
+    assert_eq!(v["authority"]["viewMode"], "native", "viewMode 来自权威 settings");
+    assert_eq!(v["authority"]["pageKind"], "localApp", "原生落地页即使 http 也要标 localApp");
+    assert_eq!(v["authority"]["serverId"], "s-a");
+    assert_eq!(v["authority"]["sessionId"], "sess-1");
 }
 
 #[test]
@@ -2444,4 +2473,53 @@ fn fresh_pending_is_consumed_normally() {
     });
     assert_eq!(session_for_page_load(&mut st, "main").as_deref(), Some("sess-1"));
     assert!(st.pending_sessions.is_empty(), "正常待办取走即删");
+}
+
+// ---------- 平台名：学到一次就写回地址簿，离线图标靠它 ----------
+
+fn address_book(entries: &[(&str, &str)]) -> Vec<Server> {
+    entries
+        .iter()
+        .map(|(id, platform)| Server {
+            id: (*id).to_string(),
+            platform: (*platform).to_string(),
+            ..Default::default()
+        })
+        .collect()
+}
+
+#[test]
+fn adopt_platform_writes_only_when_value_changes() {
+    let mut servers = address_book(&[("mac", ""), ("inf", "")]);
+    assert!(adopt_platform(&mut servers, "mac", "darwin"), "第一次学到要写回");
+    assert_eq!(servers[0].platform, "darwin");
+    assert!(!adopt_platform(&mut servers, "mac", "darwin"), "同一个值不得重复写盘");
+    assert!(!adopt_platform(&mut servers, "nope", "win32"), "地址簿里没有的机器不新建条目");
+    assert_eq!(servers.len(), 2, "未知 id 不会多出一条");
+    assert!(!adopt_platform(&mut servers, "inf", "   "), "空平台不是真值");
+    assert_eq!(servers[1].platform, "", "空值不落盘");
+}
+
+#[test]
+fn keep_learned_platform_survives_web_save() {
+    let existing = Server {
+        id: "mac".into(),
+        platform: "darwin".into(),
+        ..Default::default()
+    };
+    let mut incoming = Server {
+        id: "mac".into(),
+        name: "Mac".into(),
+        ..Default::default()
+    };
+    keep_learned_platform(&mut incoming, &existing);
+    assert_eq!(incoming.platform, "darwin", "网页设置页不带 platform，不能把学到的清掉");
+
+    let mut explicit = Server {
+        id: "mac".into(),
+        platform: "win32".into(),
+        ..Default::default()
+    };
+    keep_learned_platform(&mut explicit, &existing);
+    assert_eq!(explicit.platform, "win32", "显式给了值就按给的存");
 }

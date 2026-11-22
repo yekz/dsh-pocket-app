@@ -8,6 +8,29 @@ import { WebSocket, WebSocketServer } from 'ws';
 
 import { createPocketProxy, createHandshakeTracker } from '../lib/proxy.mjs';
 
+/**
+ * 带竞速的安全超时：主 promise 先完成就立即清掉兜底计时器，避免它挂在事件循环上拖尾。
+ * Promise.race 不会自动取消输掉的计时器，必须显式收口。测试里大量 setTimeout 兜底
+ * 原本只 reject、不清除，promise 完成后计时器仍挂在事件循环上，每个拖 2–4 秒，
+ * 累计让整个文件多挂数秒。这里统一收口，断言强度不变。
+ */
+function withTimeout(main, ms, message) {
+  let timer;
+  const guard = new Promise((_, reject) => {
+    timer = setTimeout(() => reject(new Error(message)), ms);
+  });
+  return Promise.race([main, guard]).finally(() => clearTimeout(timer));
+}
+
+/** 同上，但超时给哨兵值而非抛错。 */
+function withTimeoutValue(main, ms, sentinel) {
+  let timer;
+  const guard = new Promise((resolve) => {
+    timer = setTimeout(() => resolve(sentinel), ms);
+  });
+  return Promise.race([main, guard]).finally(() => clearTimeout(timer));
+}
+
 /** 构造一个带掩码的 WS 文本帧（浏览器在握手后立即发的首帧，会进 upgrade 的 head）。 */
 function maskedTextFrame(text) {
   const payload = Buffer.from(text);
@@ -200,11 +223,13 @@ test('WS 半开连接（PR #56）：客户端直接 FIN（不发 close 帧）→
       });
       let buf = '';
       const timer = setTimeout(() => { sock.destroy(); reject(new Error('握手超时')); }, 3000);
+      const clear = () => clearTimeout(timer);
       sock.on('data', (c) => {
         buf += c.toString('latin1');
-        if (buf.includes('101')) { clearTimeout(timer); resolve(sock); }
+        if (buf.includes('101')) { clear(); resolve(sock); }
       });
-      sock.on('error', (e) => { clearTimeout(timer); reject(e); });
+      sock.on('error', (e) => { clear(); reject(e); });
+      sock.once('close', clear);
     });
     assert.ok(upSockets.length >= 1, '上游已建立 WS 连接');
 
@@ -214,7 +239,7 @@ test('WS 半开连接（PR #56）：客户端直接 FIN（不发 close 帧）→
       upSockets[0].once('error', () => resolve('error'));
     });
     client.end();
-    const result = await Promise.race([upstreamClosed, new Promise((r) => setTimeout(() => r('timeout'), 2000))]);
+    const result = await withTimeoutValue(upstreamClosed, 2000, 'timeout');
     assert.notEqual(result, 'timeout', '客户端 FIN 后上游连接被销毁（不再 half-open 悬挂）');
 
     // 代理仍可服务新请求（连接槽未泄漏）
@@ -233,12 +258,13 @@ test('WebSocket upgrade：原样透传（DSH 流式通道的前提）', async ()
     const ws = new WebSocket(`ws://127.0.0.1:${proxy.port}/api/events.host`, [], {
       headers: { Origin: 'http://whatever.trycloudflare.com' },
     });
-    const reply = await new Promise((resolve, reject) => {
-      ws.on('message', (m) => resolve(String(m)));
-      ws.on('error', reject);
-      ws.on('open', () => ws.send('ping'));
-      setTimeout(() => reject(new Error('ws timeout')), 3000);
-    });
+    const reply = await withTimeout(
+      new Promise((resolve, reject) => {
+        ws.on('message', (m) => resolve(String(m)));
+        ws.on('error', reject);
+        ws.on('open', () => ws.send('ping'));
+      }), 3000, 'ws timeout',
+    );
     assert.equal(reply, 'echo:ping');
     ws.close();
   } finally {
@@ -260,26 +286,26 @@ test('WS 心跳（PR #41 / issue #29）：定期 Ping 保活；死链路（不�
     const pings = await new Promise((resolve, reject) => {
       let count = 0;
       ws.on('ping', () => count++);
-      ws.on('open', () => setTimeout(() => resolve(count), 400)); // 等 4 个心跳周期
+      ws.on('open', () => { const t = setTimeout(() => { clearTimeout(t); resolve(count); }, 400); }); // 等 4 个心跳周期
       ws.on('error', reject);
     });
     assert.ok(pings >= 2, `正常连接收到 Ping 帧（${pings}）`);
     // 心跳不影响透传：echo 仍正常
-    const reply = await new Promise((resolve, reject) => {
-      ws.on('message', (m) => resolve(String(m)));
-      ws.on('error', reject);
-      ws.send('hello');
-      setTimeout(() => reject(new Error('echo timeout')), 2000);
-    });
+    const reply = await withTimeout(
+      new Promise((resolve, reject) => {
+        ws.on('message', (m) => resolve(String(m)));
+        ws.on('error', reject);
+        ws.send('hello');
+      }), 2000, 'echo timeout',
+    );
     assert.equal(reply, 'echo:hello', '心跳不影响透传');
     ws.close();
 
     // 2) 死链路（autoPong: false 不回 Pong、不发任何数据）→ missLimit 周期后被代理主动断开
     const dead = new WebSocket(`ws://127.0.0.1:${proxy.port}/api/events.host`, [], { headers: { Origin: 'http://x' }, autoPong: false });
-    const closed = await new Promise((resolve) => {
-      dead.on('close', (code) => resolve(code));
-      setTimeout(() => resolve('timeout'), 2000);
-    });
+    const closed = await withTimeoutValue(
+      new Promise((resolve) => dead.on('close', (code) => resolve(code))), 2000, 'timeout',
+    );
     assert.notEqual(closed, 'timeout', '死链路被代理断开（触发浏览器端重连）');
     assert.equal(closed, 1006, 'close code 1006（异常关闭 → dsh-client-connection 重连）');
   } finally {
@@ -429,10 +455,7 @@ test('活动 WS 连接存在时 close 不挂起（closeAllConnections）', async
   await new Promise((res, rej) => { ws.on('open', res); ws.on('error', rej); });
   try {
     // 保持 WS 连接打开直接 close 代理——必须在 3s 内完成（server.close 本身会等连接，会挂）
-    await Promise.race([
-      proxy.close(),
-      new Promise((_, rej) => setTimeout(() => rej(new Error('proxy.close hung on active WS')), 3000)),
-    ]);
+    await withTimeout(proxy.close(), 3000, 'proxy.close hung on active WS');
   } finally {
     ws.close();
     await new Promise((r) => up.server.close(r));
@@ -1664,10 +1687,10 @@ test('上游挂住响应头时，代理超时清池并重发一次后成功', as
   });
   const startedAt = Date.now();
   try {
-    const res = await Promise.race([
+    const res = await withTimeout(
       fetch(`http://127.0.0.1:${proxy.port}/`, { headers: { Accept: 'text/html' } }),
-      new Promise((_, reject) => setTimeout(() => reject(new Error('不得挂在等待响应头上')), 3000)),
-    ]);
+      3000, '不得挂在等待响应头上',
+    );
     const elapsed = Date.now() - startedAt;
     assert.equal(res.status, 200, '重发后应拿到上游的正常响应');
     assert.equal(hits, 2, '应当恰好重发一次');
@@ -1693,10 +1716,10 @@ test('上游两次都不给响应头时，代理按超时回 502 而不是挂住
   });
   const startedAt = Date.now();
   try {
-    const res = await Promise.race([
+    const res = await withTimeout(
       fetch(`http://127.0.0.1:${proxy.port}/`, { headers: { Accept: 'text/html' } }),
-      new Promise((_, reject) => setTimeout(() => reject(new Error('不得挂在等待响应头上')), 3000)),
-    ]);
+      3000, '不得挂在等待响应头上',
+    );
     const elapsed = Date.now() - startedAt;
     assert.equal(res.status, 502, '拿不到响应头时必须快速失败');
     assert.equal(res.headers.get('x-dsh-pocket-upstream-header-timeout'), '1', '响应头标记超时来源');

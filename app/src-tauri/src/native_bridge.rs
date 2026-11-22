@@ -504,7 +504,7 @@ fn dispatch_inner(method: &str, params: &str) -> String {
             push_status(&ctx.shared);
             json!({ "slots": slots.iter().map(|(id, p)| json!({ "id": id, "port": p })).collect::<Vec<_>>() }).to_string()
         }
-        Method::NavState => crate::nav_state_payload(&ctx.shared).to_string(),
+        Method::NavState => crate::nav_state_payload(&ctx.shared, &crate::load_settings(&ctx.app).view_mode).to_string(),
         Method::NavAck => {
             let seq = field_u64(params, "seq");
             crate::note_nav_ack(&ctx.shared, seq);
@@ -726,7 +726,13 @@ fn dispatch_inner(method: &str, params: &str) -> String {
             } else {
                 crate::app_link("", "session")
             };
-            json!({ "mode": mode, "url": url }).to_string()
+            // 落地页类别过统一分类原语显式下发，订阅者（Kotlin 三栏 / 本地页）据此
+            // 区分「原生本地页 vs 远程整页」，不再从 url 的 scheme 猜——http 两个都是。
+            let page_kind = crate::view_state::page_kind_label(
+                Some(url.as_str()),
+                crate::view_state::LOCAL_APP_HOST,
+            );
+            json!({ "mode": mode, "url": url, "pageKind": page_kind }).to_string()
         }
         Method::TailcatIdentity => {
             // 本机 nodekey 由 Kotlin 持久化后上报。只写内存，不探网，避免每次

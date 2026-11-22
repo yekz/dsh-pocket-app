@@ -16,15 +16,15 @@ const rust = () => read('app/src-tauri/src/lib.rs');
 
 test('Kotlin 只监听回环 IP 起本机端口，不对外', () => {
   const src = relay();
-  // 每台电脑绑自己的回环 IP（A=127.0.0.1 / B=127.0.0.2），都是 127/8 段：
+  // 每台电脑绑自己的回环 IP（A=127.0.0.2 / B=127.0.0.3），都是 127/8 段：
   // 绑 0.0.0.0 等于把免登录入口开给同网段，这条不许松。IP 从构造参数来，
   // 所以这里钉「从 ip 参数解析 bindAddr、且两个常量都是 127.0.0.x」。
   assert.match(src, /class RelayInstance\(val ip: String, val port: Int\)/, '每个实例绑自己的 ip/port');
   assert.match(src, /val bindAddr = InetAddress\.getByName\(ip\)/, '绑的是实例自己的回环地址');
   assert.match(src, /ServerSocket\(port,\s*\d+,\s*bindAddr\)/, '固定口也绑这个地址');
   assert.match(src, /ServerSocket\(0,\s*\d+,\s*bindAddr\)/, '退回随机口同样绑这个地址');
-  assert.match(src, /const val RELAY_IP_A = "127\.0\.0\.1"/, 'A 槽是回环 IP');
-  assert.match(src, /const val RELAY_IP_B = "127\.0\.0\.2"/, 'B 槽也是回环 IP');
+  assert.match(src, /const val RELAY_IP_A = "127\.0\.0\.2"/, 'A 槽是回环 IP');
+  assert.match(src, /const val RELAY_IP_B = "127\.0\.0\.3"/, 'B 槽也是回环 IP');
   assert.doesNotMatch(src, /ServerSocket\([^)]*"0\.0\.0\.0"/, '不许绑全地址');
   assert.match(src, /fun port\(\)/, 'Rust 要拿这个端口拼页面地址');
   assert.match(src, /fun setTarget\(/, '换线只换目标，靠这一个入口');

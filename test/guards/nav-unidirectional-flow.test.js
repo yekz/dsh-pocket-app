@@ -26,7 +26,7 @@ test('navAck 是异步观测信号，不是阻塞导航的闸门', () => {
   assert.match(rust211, /if seq >= st\.nav_acked_seq \{/, '回执只接受不倒退的 seq');
 });
 
-test('换目标那一刻断旧连接的语义仍在（导航不会连到上一台）', () => {
-  assert.match(shell211, /if \(instance\.setTarget\(relay\.toString\(\)\)\) LineRelay\.dropConnectionsAll\(\)/,
-    '只有 setTarget 成功才断连接，避免过渡页复用旧连接拿到空字节');
+test('换目标后延后断旧连接的语义仍在（导航不会连到上一台）', () => {
+  assert.match(shell211, /if \(instance\.setTarget\(relay\.toString\(\)\)\) LineRelay\.scheduleDropAfterNav\(\)/,
+    '只有 setTarget 成功才登记延后断连，避免过渡页复用旧连接拿到空字节');
 });

@@ -28,6 +28,8 @@ interface ShellActions {
   fun refreshSessions(done: (() -> Unit)? = null)
   fun markActioned(sessionId: String, stamp: Long)
   fun openSessionInMode(serverId: String, sessionId: String)
+  /** 归档会话：把 client 的归档钩子注入到目标机器的常驻 WebView。 */
+  fun archiveSession(serverId: String, sessionId: String)
   fun newSession(serverId: String, workspaceId: String)
   fun saveServer(json: String, done: (String) -> Unit)
   fun deleteServer(id: String, done: (String) -> Unit)
@@ -50,7 +52,13 @@ interface ShellActions {
   fun toggleViewMode()
   fun toggleSidebar()
   fun toggleRightbar()
-  fun toggleTodos()
+
+  // ---- 底栏浮窗：任务 / 目标 / 智能体团队 / 共享任务 ----
+
+  /** 点底栏那颗计数胶囊：摊开或收起浮窗。 */
+  fun toggleLivePanel()
+  fun closeLivePanel()
+  fun isLivePanelOpen(): Boolean
   fun isLandscape(): Boolean
   fun setLandscape(on: Boolean)
   fun openExternal(url: String)
@@ -59,6 +67,12 @@ interface ShellActions {
   fun currentWebView(): WebView?
   fun scanAdd()
   fun showHeartbeat(serverId: String, name: String, platform: String, line: LineStatus)
+
+  // ---- 会话产物 ----
+  /** App 内预览代码 / Markdown 产物。url 已带当前线路 token，独立 WebView 里渲染。 */
+  fun showArtifactPreview(name: String, url: String)
+  /** 其他文件走系统下载器，避免 ACTION_VIEW 在浏览器里打开下载链接。 */
+  fun downloadArtifact(url: String, name: String)
 
   // ---- 反馈 ----
   fun flash(message: String)

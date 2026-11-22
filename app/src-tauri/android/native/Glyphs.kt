@@ -379,6 +379,50 @@ object Glyphs {
   }
 
   /**
+   * 目标靶心：同心圆环 + 右上方向箭。
+   *
+   * 「有进行中目标」的状态图标。同心圆环表示目标，右上箭表示朝目标推进；
+   * 都在 24×24 的 viewBox 里按边长换算，换手机不变形。不用字符——
+   * 字符在其他厂商字库里字形各异，同一份 dp 排出来两个样。
+   */
+  class Target(context: Context, color: Int, sizeDp: Float = 15f, weightDp: Float = 1.7f) :
+    View(context) {
+
+    private val size = dp(context, sizeDp)
+    private val ring = strokePaint(color, size.toFloat(), weightDp)
+
+    fun setColor(next: Int) {
+      ring.color = next
+      invalidate()
+    }
+
+    override fun onMeasure(widthMeasureSpec: Int, heightMeasureSpec: Int) {
+      setMeasuredDimension(size, size)
+    }
+
+    override fun onDraw(canvas: Canvas) {
+      val s = scaleFor(size.toFloat())
+      val cx = 10f * s
+      val cy = 14f * s
+      // 三层同心圆环 + 圆心点，画成靶心。
+      canvas.drawCircle(cx, cy, 7f * s, ring)
+      canvas.drawCircle(cx, cy, 4f * s, ring)
+      canvas.drawCircle(cx, cy, 1.2f * s, ring)
+      // 箭从右上角扎进靶心：箭尖落在靶心，菱形箭羽留在右上。
+      // 箭杆：从靶心附近的箭尖指向右上箭羽。
+      canvas.drawLine(11f * s, 12.4f * s, 18.6f * s, 5f * s, ring)
+      // 箭头两翼在靶心端（朝下、朝左）：尖在 (11, 12.4)，翼展向左下和右上。
+      canvas.drawLine(11f * s, 12.4f * s, 11f * s, 8.9f * s, ring)
+      canvas.drawLine(11f * s, 12.4f * s, 14.4f * s, 12.4f * s, ring)
+      // 右上端菱形箭羽。
+      canvas.drawLine(18.6f * s, 2.4f * s, 20.8f * s, 5f * s, ring)
+      canvas.drawLine(20.8f * s, 5f * s, 18.6f * s, 7.6f * s, ring)
+      canvas.drawLine(18.6f * s, 7.6f * s, 16.4f * s, 5f * s, ring)
+      canvas.drawLine(16.4f * s, 5f * s, 18.6f * s, 2.4f * s, ring)
+    }
+  }
+
+  /**
    * 会话状态点：空闲是空心圈，跑起来是主题色实心点 + 呼吸。
    *
    * 为什么不用 [Dot]：呼吸要改透明度，[Dot] 的 paint 没有对外暴露 alpha；
@@ -666,6 +710,127 @@ object Glyphs {
       canvas.drawLine(c, c - r, c, c + r, paint)
     }
   }
+
+  /**
+   * 通用单路径图标：把 24 viewBox 的一条 path 按边长缩放后描边或填充。
+   *
+   * 新增图标只给 path，不再抄 onMeasure / onDraw；线宽与 [Menu] 同一套，
+   * 同一条水平线上的图标看起来是同一支笔画的。
+   */
+  open class Path24(
+    context: Context,
+    color: Int,
+    sizeDp: Float,
+    weightDp: Float,
+    pathData: String,
+    fill: Boolean = false,
+  ) : View(context) {
+
+    private val size = dp(context, sizeDp)
+    private val paint = if (fill) fillPaint(color) else strokePaint(color, size.toFloat(), weightDp)
+    private val path = Path().also {
+      PathParser.createPathFromPathData(pathData)?.transform(
+        Matrix().apply {
+          val k = size.toFloat() / 24f
+          setScale(k, k)
+        },
+        it,
+      )
+    }
+
+    fun setColor(next: Int) {
+      paint.color = next
+      invalidate()
+    }
+
+    override fun onMeasure(widthMeasureSpec: Int, heightMeasureSpec: Int) {
+      setMeasuredDimension(size, size)
+    }
+
+    override fun onDraw(canvas: Canvas) {
+      canvas.drawPath(path, paint)
+    }
+  }
+
+  /** 归档盒：原生抽屉非运行会话长按后显示的行尾图标。 */
+  class Archive(context: Context, color: Int, sizeDp: Float = 15f) :
+    Path24(context, color, sizeDp, 1.7f, "M3 4h18v4H3z M5 8v12h14V8 M9 12h6")
+
+  /** 向上箭头：发送。设计稿 i-send 的 path。 */
+  class Send(context: Context, color: Int, sizeDp: Float = 17f, weightDp: Float = 2f) :
+    Path24(context, color, sizeDp, weightDp, "M12 19V5M6 11l6-6 6 6")
+
+  /**
+   * 生成中图标：缺口圆环，持续旋转。设计稿 .send-btn .spinner 是一圈 2px 描边、右边缺一段。
+   * 用 ValueAnimator 而不是 XML anim：本页所有图标都是自绘 View，不引动画资源。
+   */
+  class Spinner(context: Context, color: Int, sizeDp: Float = 15f) : View(context) {
+
+    private val size = dp(context, sizeDp)
+    private val paint = strokePaint(color, size.toFloat(), 2f).apply { strokeCap = Paint.Cap.ROUND }
+    private var angle = 0f
+    private val spin = ValueAnimator.ofFloat(0f, 360f).apply {
+      duration = 700
+      repeatCount = ValueAnimator.INFINITE
+      addUpdateListener { angle = it.animatedValue as Float; invalidate() }
+    }
+
+    override fun onAttachedToWindow() {
+      super.onAttachedToWindow()
+      spin.start()
+    }
+
+    override fun onDetachedFromWindow() {
+      spin.cancel()
+      super.onDetachedFromWindow()
+    }
+
+    override fun onMeasure(widthMeasureSpec: Int, heightMeasureSpec: Int) {
+      setMeasuredDimension(size, size)
+    }
+
+    override fun onDraw(canvas: Canvas) {
+      val s = scaleFor(size.toFloat())
+      val pad = 2f * s
+      canvas.drawArc(RectF(pad, pad, size.toFloat() - pad, size.toFloat() - pad), angle, 280f, false, paint)
+    }
+  }
+
+  /** 盾牌：权限。设计稿 i-shield。 */
+  class Shield(context: Context, color: Int, sizeDp: Float = 16f, weightDp: Float = 1.7f) :
+    Path24(context, color, sizeDp, weightDp, "M12 3l7 3v6c0 4-3 7-7 9-4-2-7-5-7-9V6l7-3z")
+
+  /** 四角星：模型。设计稿 i-model。 */
+  class Model(context: Context, color: Int, sizeDp: Float = 15f, weightDp: Float = 1.7f) :
+    Path24(context, color, sizeDp, weightDp, "M12 3l2.2 5.8L20 11l-5.8 2.2L12 19l-2.2-5.8L4 11l5.8-2.2z")
+
+  /** 双叶脑：思考活动行。设计稿 i-brain。 */
+  class Brain(context: Context, color: Int, sizeDp: Float = 15f, weightDp: Float = 1.7f) :
+    Path24(
+      context, color, sizeDp, weightDp,
+      "M9 4a3 3 0 0 0-3 3v1a3 3 0 0 0 0 6v1a3 3 0 0 0 5 2.2M15 4a3 3 0 0 1 3 3v1a3 3 0 0 1 0 6v1a3 3 0 0 1-5 2.2M12 4v16",
+    )
+
+  /** 扳手：工具活动行。设计稿 i-tool。 */
+  /** 扳手：工具活动行。设计稿 i-tool，替换掉原先像铅笔的旧路径。 */
+  class Tool(context: Context, color: Int, sizeDp: Float = 15f, weightDp: Float = 1.7f) :
+    Path24(context, color, sizeDp, weightDp, "M14.5 6.5a4 4 0 0 0-5 5L4 17l3 3 5.5-5.5a4 4 0 0 0 5-5L15 12l-3-3 2.5-2.5z")
+
+  /** 折角文件：读取活动行。设计稿 i-file。 */
+  class File(context: Context, color: Int, sizeDp: Float = 15f, weightDp: Float = 1.7f) :
+    Path24(context, color, sizeDp, weightDp, "M14 3H7a2 2 0 0 0-2 2v14a2 2 0 0 0 2 2h10a2 2 0 0 0 2-2V8l-5-5zM14 3v5h5")
+
+  /** 铅笔：编辑活动行。设计稿 i-pencil。 */
+  class Pencil(context: Context, color: Int, sizeDp: Float = 15f, weightDp: Float = 1.7f) :
+    Path24(context, color, sizeDp, weightDp, "M4 20h4L20 8l-4-4L4 16v4z")
+
+  /** 尖括号：代码活动行。设计稿 i-code。 */
+  class Code(context: Context, color: Int, sizeDp: Float = 15f, weightDp: Float = 1.7f) :
+    Path24(context, color, sizeDp, weightDp, "M9 7l-5 5 5 5M15 7l5 5-5 5")
+
+  /** 向下箭头：统计页眉的展开提示。设计稿 i-chev-down。 */
+  class ChevronDown(context: Context, color: Int, sizeDp: Float = 12f, weightDp: Float = 2f) :
+    Path24(context, color, sizeDp, weightDp, "M5 9l7 7 7-7")
 
   private fun dp(context: Context, value: Float): Int =
     TypedValue.applyDimension(TypedValue.COMPLEX_UNIT_DIP, value, context.resources.displayMetrics).toInt()

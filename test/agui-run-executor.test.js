@@ -174,6 +174,40 @@ test('followup 的消息是完整 UserMessage：带 id 与 role，否则写入�
   await done;
 });
 
+test('含工具调用的 attempt 不收尾，等下一段无工具调用的 end 才 settle', async () => {
+  const { ctx, calls, sessionId } = fakeCtx();
+  const executor = createAguiRunExecutor(ctx);
+  const emitted = [];
+  let settled = false;
+  const done = executor(
+    { threadId: sessionId, runId: 'multi-1', text: '帮我查', messages: [] },
+    (e) => emitted.push(e),
+  ).then(() => { settled = true; });
+  await tick();
+
+  // 第一段：reasoning + tool-call，然后 end。不应收尾。
+  fire(ctx, sessionId, { type: 'start', attemptId: 's:1' });
+  fire(ctx, sessionId, { type: 'chunk', chunk: { type: 'reasoning-delta', index: 0, text: '想一下' } });
+  fire(ctx, sessionId, { type: 'chunk', chunk: { type: 'block-end', index: 0, block: { type: 'reasoning', text: '想一下' } } });
+  fire(ctx, sessionId, { type: 'chunk', chunk: { type: 'tool-call-delta', index: 1, id: 'call-a', name: 'bash', argumentsDelta: '{}' } });
+  fire(ctx, sessionId, { type: 'chunk', chunk: { type: 'block-end', index: 1, block: { type: 'tool-call', id: 'call-a', name: 'bash', arguments: '{}' } } });
+  fire(ctx, sessionId, { type: 'end' });
+  await tick();
+  assert.equal(settled, false, '含工具调用的段结束不能直接收尾');
+  assert.equal(calls.offCount, 0, '未收尾时不能退订');
+
+  // 第二段：工具执行后的最终正文，无工具调用，end 才收尾。
+  fire(ctx, sessionId, { type: 'start', attemptId: 's:2' });
+  fire(ctx, sessionId, { type: 'chunk', chunk: { type: 'text-delta', index: 0, text: '查到了' } });
+  fire(ctx, sessionId, { type: 'end' });
+  await done;
+  assert.equal(settled, true, '无工具调用的段结束应收尾');
+  assert.equal(calls.offCount, 1, '收尾后要退订');
+  assert.ok(emitted.some((e) => e.type === 'REASONING_MESSAGE_START'), '要发出思考事件');
+  assert.ok(emitted.some((e) => e.type === 'TOOL_CALL_START'), '要发出工具调用事件');
+  assert.ok(emitted.some((e) => e.type === 'TEXT_MESSAGE_CONTENT' && e.delta === '查到了'), '要发出工具执行后的正文');
+});
+
 test('热会话复用 agents.get 的活跃 agent，不 resume 抢写锁（线上 already-owned 根因）', async () => {
   // 宿主 session.prompt 用 resolveAgent：先 agents.get 复用活跃 agent，拿不到才 resume。
   // 无条件 resume 会对已有 agent 的会话撞 "already owned by an active write handle"。

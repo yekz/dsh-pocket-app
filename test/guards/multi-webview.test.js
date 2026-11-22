@@ -29,8 +29,8 @@ const bridge = read('app/src-tauri/src/native_bridge.rs');
 const gradle = read('tools/patch-android-gradle.mjs');
 
 test('两台电脑用两个回环 IP，cookie 才不会串', () => {
-  assert.match(relay, /RELAY_IP_A\s*=\s*"127\.0\.0\.1"/, '槽位 A 的 IP');
-  assert.match(relay, /RELAY_IP_B\s*=\s*"127\.0\.0\.2"/, '槽位 B 的 IP');
+  assert.match(relay, /RELAY_IP_A\s*=\s*"127\.0\.0\.2"/, '槽位 A 的 IP');
+  assert.match(relay, /RELAY_IP_B\s*=\s*"127\.0\.0\.3"/, '槽位 B 的 IP');
   assert.match(relay, /RELAY_PORT_A\s*=\s*47821/);
   assert.match(relay, /RELAY_PORT_B\s*=\s*47822/);
   const libIp = /RELAY_IP_B: &str = "([^"]+)"/.exec(lib);
@@ -105,7 +105,10 @@ test('Rust 按机器算中继地址，page_on_relay 覆盖两个槽', () => {
   // 单 WebView：页面停在哪个地址就是哪个地址，判定读主 WebView 的 URL。
   // （常驻池关闭时这才是对的口径；池若重新打开，要改成按机器判。）
   const fn = lib.slice(lib.indexOf('fn page_on_relay(app: &AppHandle) -> bool'));
-  assert.match(fn.slice(0, 700), /host == RELAY_IP_A \|\| host == RELAY_IP_B/, '两个回环 IP 都要认');
+  // 收口到 view_state 统一原语：host 白名单判定挪进 is_relay_host_page（纯函数，
+  // 由 Rust 单测穷举两个槽位），page_on_relay 只负责取当前 URL 后转交。
+  assert.match(fn.slice(0, 700), /view_state::is_relay_host_page/, '回环判定过统一原语');
+  assert.match(fn.slice(0, 700), /RELAY_IP_A,\s*RELAY_IP_B/, '两个回环 IP 都传给原语');
   assert.doesNotMatch(fn.slice(0, 700), /VIEW_MACHINE/, '单 WebView 下不靠 VIEW_MACHINE');
 });
 

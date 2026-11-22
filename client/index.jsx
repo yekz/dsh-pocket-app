@@ -1212,6 +1212,24 @@ export function apply(ctx) {
     // 老宿主没有 uiWorkspace：钩子保持未定义，壳侧会提示
   }
 
+  // 归档会话：宿主 uiWorkspace 的客户端动作，供原生抽屉长按后点图标注入调用。
+  // workspace 为 null（老宿主无 uiWorkspace）时返回 false，不让插件装不上。
+  try {
+    globalThis.__dshPocketArchiveSession = async (id) => {
+      if (!id) return false;
+      const ws = workspace;
+      if (!ws || typeof ws.archiveSession !== 'function') return false;
+      try {
+        await ws.archiveSession(String(id));
+        return true;
+      } catch {
+        return false;
+      }
+    };
+  } catch {
+    // 老宿主没有 uiWorkspace：钩子保持未定义，壳侧点击归档不会生效
+  }
+
   // 嵌在 App 壳的 iframe 里时，父页用 postMessage 请求「切会话 / 新建会话」。
   // 只认 window.parent 发来的：页面本身没有别的跨窗口来源，`event.source` 比 origin 更准。
   try {

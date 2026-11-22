@@ -148,23 +148,38 @@ test('底栏上沿把 1dp 分隔线换成整宽分格进度条', () => {
   assert.ok(bar.includes('class SegmentBar(context: Context) : View(context)'), '两处共用一个画法');
 });
 
-test('底栏任务计数可点：点一下展开/收起页面里的任务清单', () => {
+test('底栏任务计数可点：点一下摊开原生浮窗，不再转给页面', () => {
   const foot = read('FootBarView.kt');
   const shell = read('NativeShell.kt');
   // 需求：进度就摆在眼前，不该为了看一眼它先开抽屉再滑回对话。
   assert.ok(
-    foot.includes('setOnClickListener { shell.toggleTodos() }'),
-    '计数胶囊要接点击，并转给壳（清单是宿主的插件面板，只有页面自己点得到）',
+    foot.includes('setOnClickListener { shell.toggleLivePanel() }'),
+    '计数胶囊要接点击，转给壳的浮窗开关',
   );
   assert.ok(
     !foot.includes('isClickable = false'),
     '不能再声明「计数是只读状态」：点了没反应才是真 bug',
   );
-  assert.ok(shell.includes('fun toggleTodos()'), '壳要有一个转调入口');
+  assert.ok(foot.includes('fun setPanelOpen('), '胶囊要有打开态：摊开时换成陶土淡底');
+  assert.ok(shell.includes('override fun toggleLivePanel()'), '壳要有一个开合入口');
+  assert.ok(shell.includes('override fun closeLivePanel()'), '遮罩与返回键都要能收它');
+  assert.ok(shell.includes('override fun isLivePanelOpen()'), '开合是状态，返回键与轮询都要问');
   assert.ok(
-    shell.includes('window.__pocketToggleTodos'),
-    '具体怎么点由注入立面决定：宿主类名是构建哈希，只有 data-testid 稳定',
+    !shell.includes('window.__pocketToggleTodos'),
+    '浮窗是原生画的：四段都来自 /__dsh-pocket/live，不该再转页面里那颗插件面板',
   );
+});
+
+test('浮窗跟系统日夜切换：调色板现读，切换后重铺底色与四张卡', () => {
+  const live = read('LivePanelView.kt');
+  // 需求：manifest 把 uiMode 写进了 configChanges，日夜切换不重建 Activity。
+  // 调色板一旦缓存成 val，浮窗会永远停在切换前那套色上，深色模式里露出一块浅底。
+  assert.ok(
+    /private val p: Theme\.Palette get\(\) = Theme\.palette\(activity\)/.test(live),
+    '调色板要现读，不能缓存',
+  );
+  assert.ok(live.includes('override fun onConfigurationChanged('), '日夜切换要接配置变更');
+  assert.ok(live.includes('private fun paintChrome()'), '底色与抓手的重铺收在一处');
 });
 
 test('起手先问原生哪块板开着：壳会绕开页面直接开关面板', () => {
@@ -362,3 +377,135 @@ test('抽屉与底栏共用同一份进行中清单', () => {
   assert.doesNotMatch(drawer, /wasEngaged\(s\.id\)/, '抽屉里不该再自己算一遍');
   assert.match(shell, /footBar\?\.renderActive\(activeSessions\(\)\.size\)/, '底栏数字读的是同一份清单');
 });
+
+test('目标受阻原因为 JSON null 时不画「等：null」', () => {
+  // 回归：宿主 blockedReason 发 JSON null，Kotlin optString 读出字符串 "null"，
+  // isNotEmpty() 为真，浮窗目标卡 meta 拼出「等：null」。归一化后该字段为空串。
+  const panel = read('LivePanelView.kt');
+  assert.match(
+    panel,
+    /blockedReason\s*=\s*str\(goalValue,\s*"blockedReason"\)/,
+    'blockedReason 必须走把 JSON null 归一成空串的读取函数，不能直接用 optString',
+  );
+  assert.match(
+    panel,
+    /if \(v == "null"\s*\|\|.*v == "NULL"\)/,
+    '归一化函数要把字面量 "null" 判成空串',
+  );
+});
+
+test('浮窗只画有内容的那几段，全空时只留一句', () => {
+  const panel = read('LivePanelView.kt');
+  // 空段整块不出现：四张空卡叠着，等于让人逐个确认「这里也没有」。
+  assert.match(panel, /if \(snapshot\.todoTotal > 0\) addCard\(tasksCard\(snapshot\)\)/, '任务段有清单才建卡');
+  assert.match(panel, /if \(snapshot\.goal != null\) addCard\(goalCard\(snapshot\)\)/, '有目标才建目标卡');
+  assert.match(panel, /if \(snapshot\.agentTotal > 0\) addCard\(teamCard\(snapshot\)\)/, '有子代理才建团队卡');
+  assert.match(
+    panel,
+    /if \(snapshot\.team\.enabled && snapshot\.team\.total > 0\) addCard\(teamTasksCard\(snapshot\)\)/,
+    '团队任务开了且有条目才建共享任务卡',
+  );
+  assert.match(panel, /if \(cards\.childCount == 0\) addCard\(blankCard\(\)\)/, '四段全空也要有一句话，不留空底');
+});
+
+test('重挂原生壳后重问一次安全区：切日夜不能把顶栏顶进状态栏', () => {
+  const shell = read('NativeShell.kt');
+  // 构造期请求发生在挂进窗口之前，系统不回派；切日夜拆层重建后顶栏就压住时钟。
+  const barAt = shell.indexOf('topBar = bar');
+  const reqAt = shell.indexOf('ViewCompat.requestApplyInsets(bar)');
+  assert.ok(barAt > -1 && reqAt > barAt, '挂上顶栏之后要再问一次 insets');
+  assert.match(shell, /ViewCompat\.requestApplyInsets\(foot\)/, '底栏同一条理，也要重问');
+});
+
+test('切日夜重挂原生壳后向页面补问一次会话 id：页面自己不会重报', () => {
+  // 重挂后胶囊不出数、标题回落成机器名。从旧壳取 id 交不出来——旧壳本来就没有：
+  // 会话是靠页面回报的，而页面里 liveSidSent 去重，sid 没变就不再喊一次。
+  // 唯一拿得到的是页面自己，所以壳挂好后要主动问一次。
+  const shell = read('NativeShell.kt');
+  const facade = libRs();
+  assert.ok(
+    facade.includes('window.__pocketSessionNow = function ()'),
+    '注入立面要留一个「现在看的是哪条会话」的查询口',
+  );
+  const at = shell.indexOf('override fun attachWebView(');
+  assert.ok(at > -1, '挂载入口要能找到');
+  const block = shell.slice(at, at + 1600);
+  assert.ok(block.includes('__pocketSessionNow'), '壳挂好 WebView 后要问一次页面，页面不会自己重报');
+  assert.match(
+    block,
+    /notePageSession\(sid\)/,
+    '问到 id 就补回当前会话，否则底栏胶囊与顶栏标题一直回落成机器名',
+  );
+});
+
+test('有进行中目标时底栏胶囊与抽屉进行中区都画目标靶心', () => {
+  // 目标是最需要被看见的状态：底栏看一眼就知道有目标在跑，抽屉里也能找到它。
+  const glyphs = read('Glyphs.kt');
+  assert.match(glyphs, /class Target\s*\(/, 'Glyphs 要有自绘的 Target 靶心图标，不用字符或位图');
+  assert.match(glyphs, /drawCircle/, '靶心由同心圆画成');
+  const bar = read('FootBarView.kt');
+  assert.match(bar, /Glyphs\.Target/, '底栏胶囊旁要挂 Target 图标');
+  const drawer = read('DrawerView.kt');
+  assert.match(drawer, /Glyphs\.Target/, '抽屉进行中区要挂 Target 图标');
+  const shell = read('NativeShell.kt');
+  assert.match(shell, /renderGoal\s*\(/, '壳要把目标有无推给底栏与抽屉');
+});
+
+test('目标与团队卡点展开收起都会强制重画并重算浮窗高度', () => {
+  // 回归：bind() 对同一 snapshot 有去重守卫，点卡片只翻状态却把同一份快照再传进去，
+  // 命中守卫直接 return，视图没重建，看起来就是「点了没反应」。
+  const panel = read('LivePanelView.kt');
+  assert.match(
+    panel,
+    /private fun refreshCards\(snapshot: LiveSnapshot\)/,
+    '要有专门的重建方法，不能只在点击里翻状态变量',
+  );
+  const refresh = panel.slice(panel.indexOf('private fun refreshCards'));
+  assert.match(refresh, /bound = null/, '重建前要清 bound，否则同快照会被去重守卫挡掉');
+  assert.match(refresh, /bind\(snapshot\)/, '清完要重新 bind 当前快照');
+  assert.match(refresh, /measureSheet\(/, '重建后要重新量浮窗高度');
+  assert.match(
+    panel,
+    /goalExpanded = !goalExpanded; refreshCards\(snapshot\)/,
+    '目标正文点击要走强制重建，不是裸 bind',
+  );
+  assert.match(
+    panel,
+    /teamShowAll = !teamShowAll; refreshCards\(snapshot\)/,
+    '团队卡点击要走强制重建，不是裸 bind',
+  );
+});
+
+test('目标正文行距收紧到 1.2 倍', () => {
+  const panel = read('LivePanelView.kt');
+  assert.match(panel, /setLineSpacing\(0f,\s*1\.2f\)/, '1.6 倍行距太松，正文贴在一起才读得快');
+  assert.doesNotMatch(panel, /setLineSpacing\(0f,\s*1\.6f\)/, '旧的 1.6 倍行距不能残留');
+});
+
+test('目标图标箭头从右上扎进靶心，不是朝右上飞离', () => {
+  // 参考图是箭尖落靶心、菱形羽在右上。旧画法把 Γ 形箭头放在右上，方向正好反了。
+  const glyphs = read('Glyphs.kt');
+  const target = glyphs.slice(glyphs.indexOf('class Target'), glyphs.indexOf('class Pulse'));
+  assert.match(target, /18\.6f \* s, 5f \* s/, '箭杆要连到右上角的箭羽端');
+  assert.match(target, /16\.4f \* s, 5f \* s/, '右上端要画菱形箭羽');
+  assert.match(target, /11f \* s, 12\.4f \* s/, '箭头尖要落在靶心附近');
+  assert.doesNotMatch(target, /20\.5f \* s, 3\.5f \* s/, '旧的朝右上飞离画法不能残留');
+});
+
+test('浮窗层级低于底栏，抽出动画起点把卡片藏到底栏背后', () => {
+  // 需求：底栏盖住浮窗；抽出时起点要把整块卡片压到底栏顶边之下，看着像从底栏下面长出来。
+  const shell = read('NativeShell.kt');
+  const atLive = shell.indexOf('val live = LivePanelView');
+  const atFoot = shell.indexOf('val foot = FootBarView');
+  assert.ok(atLive > -1 && atFoot > -1, '浮窗与底栏都要在 mount 里挂上');
+  assert.ok(atLive < atFoot, '浮窗要加在底栏之前：FrameLayout 越靠后越靠上，底栏必须在浮窗之上才能盖住它');
+  const live = read('LivePanelView.kt');
+  assert.match(
+    live,
+    /private fun sheetBehindFootOffset\(\): Float = \(sheetHeight \+ dp\(8f\) \+ dp\(8f\)\)/,
+    '起点位移要是「卡片高度 + 两段间距」，把整块压到底栏顶边之下',
+  );
+  assert.match(live, /sheet\.translationY = sheetBehindFootOffset\(\)/, '开动画起点走底栏背后位移');
+  assert.match(live, /\.translationY\(sheetBehindFootOffset\(\)\)/, '收动画回到同一个底栏背后位移');
+});
+

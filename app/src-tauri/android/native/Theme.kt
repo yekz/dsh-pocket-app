@@ -21,6 +21,8 @@ object Theme {
     val paper: Int,
     val surface: Int,
     val surface2: Int,
+    /** 浮层面板（模型/权限/加号）背景：比 surface2 更亮，和正文拉开层次。 */
+    val panel: Int,
     val ink: Int,
     val ink2: Int,
     val muted: Int,
@@ -45,6 +47,14 @@ object Theme {
     val blue: Int,
     /** 进度条完成格的绿。原是 SegmentBar 常量，两套主题共用，收进调色板统一出处。 */
     val done: Int,
+    /** 产物改动数的正绿 / 正红：新增用绿、删除用红。用户要正色，不复用带灰度的 done / off。 */
+    val diffAdd: Int,
+    val diffDel: Int,
+    /** diff 行的浅色底与深一档字色：行底色铺满整行，字色保证在底色上能读。 */
+    val diffAddBg: Int,
+    val diffDelBg: Int,
+    val diffAddStrong: Int,
+    val diffDelStrong: Int,
     /** 横屏抽屉盖住正文时压暗的遮罩。40% 黑：看得清被盖住的正文，又不挡读。 */
     val scrim: Int,
     /**
@@ -60,6 +70,7 @@ object Theme {
     paper = 0xFFF0EEE6.toInt(),
     surface = 0xFFF0EEE6.toInt(),
     surface2 = 0xFFFAF9F5.toInt(),
+    panel = 0xFFFFFFFF.toInt(),
     ink = 0xFF141413.toInt(),
     ink2 = 0xFF3D3B36.toInt(),
     muted = 0xFF6F6B62.toInt(),
@@ -78,6 +89,12 @@ object Theme {
     blue = 0xFF3B6EA5.toInt(),
     clayText = 0xFFA8502B.toInt(),
     done = 0xFF29C258.toInt(),
+    diffAdd = 0xFF00C853.toInt(),
+    diffDel = 0xFFFF1744.toInt(),
+    diffAddBg = 0xFFE6FFED.toInt(),
+    diffDelBg = 0xFFFFEEF0.toInt(),
+    diffAddStrong = 0xFF1A7F37.toInt(),
+    diffDelStrong = 0xFFB31D28.toInt(),
     scrim = 0x66000000,
   )
 
@@ -85,6 +102,7 @@ object Theme {
     paper = 0xFF262624.toInt(),
     surface = 0xFF262624.toInt(),
     surface2 = 0xFF2C2B28.toInt(),
+    panel = 0xFF3A3936.toInt(),
     ink = 0xFFF5F4EF.toInt(),
     ink2 = 0xFFDED9CD.toInt(),
     muted = 0xFFA9A69B.toInt(),
@@ -102,6 +120,12 @@ object Theme {
     blue = 0xFF7FA9D8.toInt(),
     clayText = 0xFFE08A67.toInt(),
     done = 0xFF29C258.toInt(),
+    diffAdd = 0xFF00E676.toInt(),
+    diffDel = 0xFFFF5252.toInt(),
+    diffAddBg = 0xFF183D24.toInt(),
+    diffDelBg = 0xFF4A1D24.toInt(),
+    diffAddStrong = 0xFF7EE787.toInt(),
+    diffDelStrong = 0xFFFF9492.toInt(),
     scrim = 0x66000000,
   )
 
@@ -147,10 +171,34 @@ object Theme {
       Face.SERIF_BOLD -> serifBold
       Face.MONO -> mono
     }
-    tv.setLineSpacing(0f, 1.25f)
+    tv.setLineSpacing(0f, 1.15f)
     tv.includeFontPadding = false
     return tv
   }
+
+  // ---- 排版尺度：对齐 design/native-chat/tokens.css + app.css，一个含义一个家 ----
+  /** 正文行高倍数（app.css .bot-text line-height:1.62）。UI 小字用默认 1.15，正文用这个。 */
+  const val BODY_LINE_SPACING = 1.55f
+  /** 思考正文行高（app.css .stream.thinking line-height:1.65）。 */
+  const val THINK_LINE_SPACING = 1.6f
+  /** 正文字号 --fs-lg。 */
+  const val BODY_TEXT_SP = 15f
+  /** 思考正文字号（衬线，app.css .stream.thinking 14px）。 */
+  const val THINK_TEXT_SP = 14f
+
+  /** 正文 TextView：15sp + 1.55 行高，与网页版 .bot-text 一致。 */
+  fun bodyText(context: Context, color: Int, face: Face = Face.SANS): TextView =
+    text(context, BODY_TEXT_SP, color, face).apply { setLineSpacing(0f, BODY_LINE_SPACING) }
+
+  /** 可选中复制的正文 TextView：长按弹出系统的选择/复制菜单。 */
+  fun selectableText(context: Context, sizeSp: Float, color: Int, face: Face = Face.SANS): TextView =
+    text(context, sizeSp, color, face).apply {
+      // setTextIsSelectable 自带长按选择/复制。不要再 setOnTouchListener 去
+      // requestDisallowInterceptTouchEvent(true)——那会让父 ScrollView 永远收不到
+      // 手势，整页上下滑不动（真机踩过）。滚动优先，文本选择交给 TextView 自己。
+      setTextIsSelectable(true)
+      isFocusable = false
+    }
 
   /** 三套字面，调用方只说「这是标题 / 这是数字」。 */
   enum class Face { SANS, SANS_BOLD, SERIF, SERIF_BOLD, MONO }

@@ -63,6 +63,10 @@ test('底栏计数端点字符串只出现一次', () => {
   assertSingle("'/__dsh-pocket/live'", 'lib/live.mjs');
 });
 
+test('原生四项统计端点字符串只出现一次', () => {
+  assertSingle("'/__dsh-pocket/native/stats'", 'lib/native/session-stats.mjs');
+});
+
 test('SSE 合流端点字符串只出现一次', () => {
   assertSingle("'/__dsh-pocket/sse-mux'", 'lib/sse-mux.mjs');
 });

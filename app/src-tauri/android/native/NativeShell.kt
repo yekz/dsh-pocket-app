@@ -4,6 +4,7 @@ import android.app.Activity
 import android.content.Context
 import android.graphics.Color
 import android.net.ConnectivityManager
+import android.net.Uri
 import android.net.Network
 import android.net.NetworkCapabilities
 import android.os.SystemClock
@@ -13,6 +14,10 @@ import android.view.ViewGroup
 import android.webkit.WebView
 import android.widget.FrameLayout
 import android.widget.TextView
+import androidx.core.view.ViewCompat
+import androidx.core.view.WindowInsetsCompat
+import androidx.core.view.WindowCompat
+import androidx.core.view.WindowInsetsControllerCompat
 import com.yekz.dshpocket.MainActivity
 import org.json.JSONObject
 
@@ -148,10 +153,35 @@ class NativeShell(
   private var drawer: DrawerView? = null
   private var rightDrawer: RightDrawerView? = null
 
+  /** 底栏浮窗：任务 / 目标 / 智能体团队 / 共享任务四张卡的明细层。 */
+  private var livePanel: LivePanelView? = null
+
+  /** 最近一拍的完整读数。浮窗开着时每拍都拿它重画，不重发请求。 */
+  private var liveSnapshot: LiveSnapshot? = null
+
+  /** 浮窗是否开着。收起动画要 140ms，用视图可见性当状态会让动画中途再点变成空转。 */
+  private var livePanelOpen = false
+
   /**
    * 打开会话时的进度层，层级最高：导航期间页面不在，只有它能显示「现在在等什么」。
    */
   private var openProgress: OpenProgressOverlay? = null
+
+  /**
+   * 原生聊天页：native 模式下取代 WebView 里的 React 聊天。
+   * P2 只挂空壳验证连接；层级在二级面板之上、进度层之下。
+   */
+  private var chatView: NativeChatView? = null
+
+  /**
+   * 会话产物预览层：代码 / Markdown 在 App 内用它渲染，点和下载彻底分开。
+   * 开着时独占返回键与横滑手势（panelSideFor 返回 0），避免被抽屉抢走。
+   */
+  private var artifactPreview: WebView? = null
+  private var artifactPreviewOverlay: android.widget.FrameLayout? = null
+  private var previewOverlayOpen = false
+  /** 进入预览前的状态栏配色，关闭预览时还原，避免预览层污染宿主。 */
+  private var previewStatusBarRestore: (() -> Unit)? = null
 
   /** 导航期间的流量刷新器。收尾或失败都要停，否则遮罩撤了还在跑。 */
   private var trafficTick: Runnable? = null
@@ -208,6 +238,15 @@ class NativeShell(
   private var bootstrapped = false
   /** 重试链是否已排上（同一时刻只留一条）。 */
   private var retryScheduled = false
+  /**
+   * 本地页报过目标会话、但当时还不知道视图模式（bootstrap 未到，viewMode 停在默认 web）。
+   * 地址簿回来后再补一次原生聊天页的显示，否则冷启动就停在本地页空态。
+   */
+  private var pendingChatTarget = false
+  /** 冷启动把本地页导航到聊天落地页这件事只做一次。 */
+  private var nativeBootRestored = false
+  /** 冷启动补开原生聊天页还没兑现（等第一份有内容的会话快照）。 */
+  private var nativeBootRestorePending = false
 
   /**
    * 把「现在是不是 Wi-Fi」告诉 Rust。
@@ -311,6 +350,15 @@ class NativeShell(
       host,
       FrameLayout.LayoutParams(ViewGroup.LayoutParams.MATCH_PARENT, ViewGroup.LayoutParams.MATCH_PARENT),
     )
+    // host 挂在 decorView 上（MATCH_PARENT），adjustResize 只缩 content 区不缩 decor，
+    // 所以键盘弹起时 host 不会自己缩，输入框被盖住。这里用 ime inset 给 host 加 bottom padding，
+    // 让整层内容（含聊天页/底栏）一起上移。不重复叠 bottomMargin（那会造成中间空块）。
+    ViewCompat.setOnApplyWindowInsetsListener(host) { v, insets ->
+      val ime = insets.getInsets(WindowInsetsCompat.Type.ime()).bottom
+      if (v.paddingBottom != ime) v.setPadding(v.paddingLeft, v.paddingTop, v.paddingRight, ime)
+      insets
+    }
+    ViewCompat.requestApplyInsets(host)
 
     // 竖屏是「推开」：这层不压暗，只负责接「点一下关」。
     // 横屏是「盖住」：抽屉压在正文上，这层要真的压暗，否则用户看不出哪里是被盖住的正文。
@@ -325,6 +373,20 @@ class NativeShell(
       FrameLayout.LayoutParams(ViewGroup.LayoutParams.MATCH_PARENT, ViewGroup.LayoutParams.WRAP_CONTENT, Gravity.TOP),
     )
     topBar = bar
+    // 重挂之后要重问一次安全区：切日夜会把整层拆了重建，新顶栏在构造期请求 insets 时
+    // 还没挂进窗口，系统不回派，顶栏就顶进状态栏里（实测切换主题后标题压住时钟）。
+    ViewCompat.requestApplyInsets(bar)
+
+    // 底栏浮窗：层级比底栏低一级——先加浮窗、后加底栏，底栏盖住浮窗。
+    // 这样它从底栏背后向上抽出时，滑出过程被底栏挡住，观感是「从底栏下面长出来」。
+    // 遮罩仍铺满全屏（只到浮窗自己这一层），自己只由胶囊和遮罩关闭；
+    // 层级仍在二级面板之下——设置页打开时它必须被盖住。
+    val live = LivePanelView(activity, this)
+    host.addView(
+      live,
+      FrameLayout.LayoutParams(ViewGroup.LayoutParams.MATCH_PARENT, ViewGroup.LayoutParams.MATCH_PARENT),
+    )
+    livePanel = live
 
     // 底栏要先于抽屉加进来：抽屉打开时整屏铺开、自己带版本号与两颗工具的脚注，
     // 要把它底下那条底栏完全盖住。加在后面就变成「抽屉盖不住底栏」，底边露两条。
@@ -334,6 +396,9 @@ class NativeShell(
       FrameLayout.LayoutParams(ViewGroup.LayoutParams.MATCH_PARENT, ViewGroup.LayoutParams.WRAP_CONTENT, Gravity.BOTTOM),
     )
     footBar = foot
+    // 冷启动就处于原生模式时也要隐藏底栏两端按键（onViewState 只在模式变化时触发）。
+    foot.setNativeChrome(bootstrap.viewMode == "native")
+    ViewCompat.requestApplyInsets(foot)
     // 冷启动就是横屏时，建完立刻收成右侧竖轨（mount 里 addView 会覆盖 layoutParams）。
     foot.setLandscape(isLandscape())
     // 快照还没回来时先写 0：底栏那颗数字不能挂着上一次进程留下的数。
@@ -362,6 +427,40 @@ class NativeShell(
 
     // 二级面板按层级挂载：设置 → 日志 → 崩溃 → 通知（通知盖在最上）。
     panels.attach(this)
+
+    // 原生聊天页：替换正文 WebView，但必须保留现有顶栏 / 底栏——它们承载模式切换、
+    // 线路读数、抽屉 / 面板入口，设计稿里自绘的标题不在这里用。上下 margin 让出两栏
+    // 的高度，聊天区只落在两栏之间；顶栏标题仍由 TopBarView.render 跟会话名走。
+    val chat = NativeChatView(activity, this)
+    chat.visibility = View.GONE
+    // 层级：原生聊天页压在 WebView 上，但在顶栏 / 底栏 / 抽屉 / 二级面板之下。
+    // 加到末尾会盖住抽屉与设置弹层（真机实测：底栏任务入口和抽屉里的弹层被原生盖住）。
+    host.addView(
+      chat,
+      0,
+      FrameLayout.LayoutParams(ViewGroup.LayoutParams.MATCH_PARENT, ViewGroup.LayoutParams.MATCH_PARENT).apply {
+        topMargin = Theme.dp(activity, 54f)     // 顶栏 44dp + 状态栏超出 10dp
+        bottomMargin = Theme.dp(activity, 56f)  // 底栏 40dp + 手势区约 16dp
+      },
+    )
+    chatView = chat
+    // 按顶栏/底栏的真实边界对一次 margin，消除写死的 54/56dp 与实际高度不符造成的空白。
+    // 只按 bar.bottom / foot.top 量，不叠 ime（键盘交给 host 的 inset padding 统一处理）。
+    val fitChatBars = {
+      val bar = topBar
+      val foot = footBar
+      val lp = chat.layoutParams as? FrameLayout.LayoutParams
+      if (bar != null && foot != null && lp != null && host.height > 0) {
+        val top = bar.bottom
+        val bottom = host.height - foot.top
+        if (top > 0 && bottom > 0 && (lp.topMargin != top || lp.bottomMargin != bottom)) {
+          lp.topMargin = top
+          lp.bottomMargin = bottom
+          chat.layoutParams = lp
+        }
+      }
+    }
+    host.post { fitChatBars() }
 
     // 进度层最后加：跨机器切会话要导航，页面一换本地页的 JS 就没了，这段等待只有原生层能画。
     val progress = OpenProgressOverlay(activity)
@@ -412,6 +511,10 @@ class NativeShell(
 
   override fun attachWebView(view: WebView) {
     webView = view
+    // 原生聊天页可能在 WebView 挂上之前就开了（冷启动先报目标、后建页面）。
+    // 那种时序下 chatView.show() 取不到 WebView，藏不了；页面建好以后这里补一刀，
+    // 否则网页整张贴在原生页上面，用户看到的是网页空态而不是聊天。
+    if (chatView?.open == true) view.visibility = View.INVISIBLE
     // 冷启动就是横屏时，竖轨的宽度得在拿到 WebView 后立刻让出来。
     applyRailSpace()
     // 只在自己切方向时让一次不够：转屏、窗口重排、Tauri 重新挂布局参数都会把边距
@@ -423,6 +526,14 @@ class NativeShell(
     view.post { applyRailSpace() }
     view.postDelayed({ applyRailSpace() }, 600L)
     refreshBootstrap()
+    // 重挂原生壳（切日夜）时页面不会重报：注入立面里同一个会话只喊一次，壳这边就成了空的。
+    // 唯一还知道答案的是页面自己，挂好这里问一句，补回胶囊与标题。
+    view.evaluateJavascript(
+      "(function(){try{var f=window.__pocketSessionNow;return f?String(f()):''}catch(e){return ''}})()",
+    ) { raw ->
+      val sid = raw?.trim()?.trim('"').orEmpty()
+      if (sid.isNotEmpty() && sid != "null") notePageSession(sid)
+    }
   }
 
   /**
@@ -437,8 +548,10 @@ class NativeShell(
       .put("server", currentServerId)
       .put("session", currentSessionId)
       .put("url", url)
-      .put("onRelay", url.startsWith("http://127.0.0.1:"))
+      .put("onRelay", url.startsWith("http://127.0.0.2:") || url.startsWith("http://127.0.0.3:"))
       .put("relayPort", LineRelay.port())
+      .put("viewMode", bootstrap.viewMode)
+      .put("chatOpen", chatView?.open == true)
       .put("overlayVisible", openProgress?.visibility == android.view.View.VISIBLE)
       .toString()
   }
@@ -563,6 +676,11 @@ class NativeShell(
         bootstrap = parsed
         renderTopBar()
         panels.renderSettings()
+        // 地址簿到齐才知道是不是原生模式：前面先到的目标会话在这里补开。
+        if (pendingChatTarget && parsed.viewMode == "native" && chatView?.open != true) {
+          chatView?.show()
+        }
+        restoreNativeChatOnBoot()
       }
       // Tailcat 是 App 内自己实现的直连隧道：哪台电脑配了 tc 地址，
       // 就在这里建一条隧道并把状态报给 Rust，让它把直连当第三条线路探。
@@ -572,6 +690,63 @@ class NativeShell(
       syncTailcatIdentity()
     }
     refreshStatus()
+  }
+
+  /**
+   * 冷启动进原生模式时，记下「等会话快照到齐就补开聊天页」。
+   *
+   * 冷启动时 WebView 停在本地页的会话列表（地址不带 `?pocket_view=chat`），本地页不认为
+   * 「要开哪条会话」，原生聊天页也就没人开——屏幕上只剩空态「还没有打开的会话」。
+   * 这一秒 `shell.sessions` 还必然是空的（Rust 的探网线程刚起），所以不在这里拉，
+   * 只立一个待办标记，等第一份有内容的会话快照到达时由 maybeOpenNativeChatOnBoot 兑现。
+   */
+  private fun restoreNativeChatOnBoot() {
+    if (nativeBootRestored) return
+    if (bootstrap.viewMode != "native") return
+    if (chatView?.open == true) return
+    nativeBootRestored = true
+    if (currentSessionId.isNotEmpty()) return
+    nativeBootRestorePending = true
+    // 快照可能比 bootstrap 先到：那次回调早于这里，等不到第二份就永远不开。
+    maybeOpenNativeChatOnBoot()
+    if (nativeBootRestorePending) refreshSessions(null)
+  }
+
+  /**
+   * 会话快照到齐后补开原生聊天页：挑最近更新过的那条交给 openSessionInMode。
+   *
+   * 只兑现一次。用户自己点过会话（currentSessionId 已就位）或聊天页已经开着就作废，
+   * 免得把用户正在看的那条顶掉。一条非空会话都没有（新装、所有电脑离线）就继续等。
+   */
+  private fun maybeOpenNativeChatOnBoot() {
+
+    if (!nativeBootRestorePending) return
+    if (chatView?.open == true || currentSessionId.isNotEmpty()) {
+      nativeBootRestorePending = false
+      return
+    }
+    val pick = newestSession() ?: return
+    nativeBootRestorePending = false
+    openSessionInMode(pick.first, pick.second)
+  }
+
+  /** 最近更新过的一条非空会话（跨电脑取最大 updatedAt，离线机器的缓存不算）。 */
+  private fun newestSession(): Pair<String, String>? {
+    var best: Pair<String, String>? = null
+    var bestAt = Long.MIN_VALUE
+    for (server in snapshot.servers) {
+      if (!server.online) continue
+      for (ws in server.workspaces) {
+        for (s in ws.sessions) {
+          if (s.blank) continue
+          if (s.updatedAt > bestAt) {
+            bestAt = s.updatedAt
+            best = Pair(server.id, s.id)
+          }
+        }
+      }
+    }
+    return best
   }
 
   /**
@@ -677,23 +852,24 @@ class NativeShell(
       val obj = Json.parseObject(raw) ?: return
       val rev = Json.long(obj, "networkRev")
       val relay = obj.optJSONObject("lineRelay")
-      var drop = false
+      var changed = false
       // 换目标/换网要断连接的那个实例：常驻多机按机器取，单机历史路径 machine 为空落默认 A 槽。
       val machine = relay?.optString("machine", "") ?: ""
       val instance = LineRelay.forMachine(machine)
       if (relay != null && instance.setTarget(relay.toString())) {
         // 换了线路：旧连接还挂在旧线路上，必须断。
-        drop = true
+        changed = true
       }
       if (lastNetworkRev >= 0 && rev != lastNetworkRev) {
         // 换了网但目标没变（中转 → 中转，同一个域名）：地址看不出来，可那条 TCP
         // 已经不可能活着了。不断的话页面那条 SSE 会一直阻塞在 read 上，消息流
         // 就冻在那里，等下一轮心跳也等不到——中间断的链路不会发 FIN。
-        drop = true
+        changed = true
       }
       lastNetworkRev = rev
-      // 换网影响所有常驻页：A/B 两台的 SSE 都可能卡在旧链路的 read 上，全断。
-      if (drop) LineRelay.dropConnectionsAll()
+      // 与 applyNav 同一条路径：登记待断，等首个导航响应写完再断。
+      // status 与 nav 在一次点击里一起下发，这里立刻断会复现同一个零字节竞态。
+      if (changed) LineRelay.scheduleDropAfterNav()
     } catch (_: Throwable) {
     }
   }
@@ -758,19 +934,16 @@ class NativeShell(
           else -> ""
         }
         snapshot = parsed
+        // 冷启动补开原生聊天页要等这份快照：它没内容时挑不出会话，只能等下一份。
+        maybeOpenNativeChatOnBoot()
         // 第一次见到的会话按当前时间当作「已看过」：不这么做，冷启动那几十条
         // 历史会话会全部变成蓝色待查看，一眼看过去全在闪。
         seedSeen(parsed)
         trackEngaged(parsed)
         // 冷启动第一份快照只铺底不弹窗（见 primeAlerts），之后的快照才抓变化。
         if (!alertsPrimed) primeAlerts(parsed) else maybeAlert(parsed)
-        if (drawerOpen) drawer?.render(snapshot)
-        footBar?.renderActive(activeSessions().size)
-        panels.renderSettings()
-        // 会话标题与底栏计数都从会话快照来得：快照更新了就得跟着刷一遍，
-        // 否则标题停在旧会话、底栏计数也不动。
-        renderTopBar()
-        refreshLive()
+        // 三栏与实时计数统一由这一处刷齐，别再各写一份组合漏掉顶栏。
+        renderAllBars()
         done?.invoke()
       }
     }
@@ -799,6 +972,9 @@ class NativeShell(
   override fun activeSessions(): List<Triple<String, String, SessionRow>> {
     val out = ArrayList<Triple<String, String, SessionRow>>()
     for (server in snapshot.servers) {
+      // 离线机器的列表是上次回填的缓存（stale），状态停在断开那一刻。
+      // 「进行中」回答的是「现在还有什么在跑」，缓存里的 RUNNING 不是现在的状态。
+      if (!server.online) continue
       for (ws in server.workspaces) {
         for (s in ws.sessions) {
           if (!s.blank && (
@@ -1149,6 +1325,39 @@ class NativeShell(
     return ""
   }
 
+  /**
+   * 视图状态单一回调：Rust nav 事件解析成 [ViewState] 后只送到这里。
+   *
+   * 顶栏/底栏/会话抽屉/设置面板的「状态变了要重画」全部由它统一触发，
+   * 各事件分支不再各写一份刷新组合。bootstrap.viewMode 是只读 val，
+   * 顶栏按钮文案据此显示，所以这里用 copy 换新快照而不是改字段。
+   */
+  private fun onViewState(vs: ViewState) {
+    if (bootstrap.viewMode != vs.viewMode) {
+      bootstrap = bootstrap.copy(viewMode = vs.viewMode)
+      // 原生模式隐藏底栏两端的抽屉/侧边栏/横竖屏键，只留进度胶囊。
+      footBar?.setNativeChrome(bootstrap.viewMode == "native")
+    }
+    renderAllBars()
+  }
+
+  /**
+   * 一次性刷新所有由会话/状态派生的栏位。
+   *
+   * 顺序固定：顶栏（模式按钮 + 标题）、底栏会话计数、会话抽屉、设置面板、底栏实时计数。
+   * 曾经 KIND_SESSIONS 只刷了抽屉+底栏+设置面板，漏掉顶栏和实时计数，
+   * 切会话后标题停在旧值、计数不动；收敛到这一处后不会再漏。
+   */
+  private fun renderAllBars() {
+    renderTopBar()
+    footBar?.renderActive(activeSessions().size)
+    if (drawerOpen) drawer?.render(snapshot)
+    panels.renderSettings()
+    // 翻转改了底栏形状（横栏 ↔ 右侧竖轨）：浮窗开着就按新尺寸重铺一次，不等下一拍读数。
+    if (isLivePanelOpen()) syncLivePanel()
+    refreshLive()
+  }
+
   /** 顶栏标题与内/公两行一起重画。所有 render 调用点都走这里，别各写一份参数。 */
   private fun renderTopBar() {
     // 横屏整屏都给页面用：0.3.85 在横屏把 #__pocket_top 整个 display:none 掉，
@@ -1184,36 +1393,47 @@ class NativeShell(
   fun refreshLive() {
     val sessionId = currentSessionId
     if (sessionId.isEmpty()) {
+      liveSnapshot = null
       footBar?.renderLive(null, null)
+      // 会话都没了，目标态一并熄掉，靶心不能留在上一拍的状态。
+      footBar?.renderGoal(false)
+      drawer?.renderGoal(false)
+      // 胶囊这时整颗隐藏：浮窗还开着的话，用户就没有能点回去关它的东西了。
+      closeLivePanel()
       return
     }
     val body = JSONObject().put("sessionId", sessionId).toString()
     NativeShellBridge.submit("shell.live", body).whenComplete { raw, err ->
       if (err != null || raw == null) return@whenComplete
-      val text = raw.trim()
-      if (!text.startsWith("{")) return@whenComplete
-      val todo: LiveCount
-      val agent: LiveCount
-      try {
-        val root = JSONObject(text)
-        if (root.optString("error", "").isNotEmpty()) return@whenComplete
-        val t = root.optJSONObject("todos")
-        val a = root.optJSONObject("agents")
-        todo = LiveCount(
-          total = t?.optInt("total", 0) ?: 0,
-          completed = t?.optInt("completed", 0) ?: 0,
-          inProgress = t?.optInt("inProgress", 0) ?: 0,
-        )
-        agent = LiveCount(
-          total = a?.optInt("total", 0) ?: 0,
-          running = a?.optInt("running", 0) ?: 0,
-        )
-      } catch (e: Throwable) {
-        return@whenComplete
+      // 一份 JSON 两处用：底栏只要计数，浮窗要明细，别为同一份数据发两次请求。
+      val snapshot = parseLiveSnapshot(raw) ?: return@whenComplete
+      val todo = LiveCount(
+        total = snapshot.todoTotal,
+        completed = snapshot.todoCompleted,
+        inProgress = snapshot.todoInProgress,
+      )
+      val agent = LiveCount(total = snapshot.agentTotal, running = snapshot.agentRunning)
+      liveSnapshot = snapshot
+      // 目标靶心两处共用同一信号：进行中或受阻才算 active，暂停/完成就熄掉。
+      val goalActive = snapshot.goal != null && snapshot.goal.phase != "complete"
+      activity.runOnUiThread {
+        footBar?.renderLive(todo, agent)
+        footBar?.renderGoal(goalActive)
+        drawer?.renderGoal(goalActive)
+        if (isLivePanelOpen()) syncLivePanel()
       }
-      activity.runOnUiThread { footBar?.renderLive(todo, agent) }
     }
   }
+
+  /** 按当前版式重画浮窗。读数每拍都变，但重播开启动画会让人觉得点错了。 */
+  private fun syncLivePanel(animate: Boolean = false) {
+    val panel = livePanel ?: return
+    panel.open(liveSnapshot ?: LiveSnapshot(), isLandscape(), footBarHeight(), topBarHeight(), animate)
+  }
+
+  private fun footBarHeight(): Int = if (footBar?.visibility == View.VISIBLE) footBar?.height ?: 0 else 0
+
+  private fun topBarHeight(): Int = if (topBar?.visibility == View.VISIBLE) topBar?.height ?: 0 else 0
 
   /** 底栏计数的表：只在挂着的时候跑，卸载时一定要摘，否则 Activity 泄漏。 */
   private val livePoller = object : Runnable {
@@ -1292,7 +1512,8 @@ class NativeShell(
   override fun openSessionInMode(serverId: String, sessionId: String) {
     if (serverId.isEmpty() || sessionId.isEmpty()) return
     if (bootstrap.viewMode == "native") {
-      // 点开这一刻就记下机器+会话并立即重画顶栏，不等 2 秒一轮的快照。
+      // 先记下机器+会话再显示画面：chatView.show() 按当前会话判断要不要清屏重拉，
+      // 顺序反了就会拿上一条会话的消息铺在新会话上。
       activity.runOnUiThread {
         currentServerId = serverId
         currentSessionId = sessionId
@@ -1300,13 +1521,31 @@ class NativeShell(
         renderTopBar()
         drawer?.render(snapshot)
         refreshLive()
+        chatView?.show()
       }
-      val sid = sessionId.replace("\\", "\\\\").replace("'", "\\'")
-      val srv = serverId.replace("\\", "\\\\").replace("'", "\\'")
-      evalScript("try{window.__pocketOpenChatView&&window.__pocketOpenChatView('$srv','$sid')}catch(e){}")
+      // 页面侧也要收一次目标：本地页的 lastViewed 与侧边栏选中态靠它。原生模式下
+      // app/src/main.js:1056 只报目标不挂 React，所以这一步不会盖住原生聊天页。
+      evalScript("window.__pocketOpenChatView('" + serverId + "','" + sessionId + "')")
+      // 原生模式也必须走一次会话打开：NavTarget、中继目标（lineRelay）与端口只在这条路上
+      // 登记。少了它中继没有转发目标，原生流的 SSE 与历史都会吃 503。页面在原生模式下
+      // 只报目标不挂 React（app/src/main.js 的 viewMode 分支），所以不会盖住原生聊天页。
+      openSession(serverId, sessionId)
       return
     }
     openSession(serverId, sessionId)
+  }
+
+  /** 归档会话：把 client 注入的归档钩子打到目标机器，命中常驻页就走那台机器的 WebView。 */
+  override fun archiveSession(serverId: String, sessionId: String) {
+    if (serverId.isEmpty() || sessionId.isEmpty()) return
+    val quotedId = JSONObject.quote(sessionId)
+    val js = "globalThis.__dshPocketArchiveSession && globalThis.__dshPocketArchiveSession($quotedId)"
+    val pool = residentPool
+    if (pool != null && pool.hasResident(serverId)) {
+      pool.evaluate(serverId, js)
+    } else {
+      evalScript(js)
+    }
   }
 
   /**
@@ -1434,14 +1673,35 @@ class NativeShell(
   }
 
   /**
-   * 展开/收起页面里的任务清单（点底栏那颗计数胶囊）。
+   * 展开/收起底栏浮窗（点底栏那颗计数胶囊）。
    *
-   * 清单是宿主的插件面板，只有页面自己点得到；钩子在注入立面里（`data-testid`
-   * 这条稳定标记），壳这边不按类名猜。本地页没有这颗面板，调用就是空转。
+   * 浮窗是原生画的，不转给页面：宿主那份任务面板藏在插件里，手机上要开抽屉、滑回对话
+   * 才点得到，看一眼进度得走三步。四段（任务 / 目标 / 智能体团队 / 共享任务）都在
+   * `/__dsh-pocket/live` 这份投影里，原生层直接画。
    */
-  override fun toggleTodos() {
-    evalScript("(function(){try{return window.__pocketToggleTodos?window.__pocketToggleTodos():false}catch(e){return false}})()")
+  override fun toggleLivePanel() {
+    android.util.Log.d("DshPocket", "[live] toggle 当前=" + livePanelOpen + " 面板=" + (livePanel != null) + " 快照=" + (liveSnapshot != null))
+    if (isLivePanelOpen()) closeLivePanel() else openLivePanel()
   }
+
+  private fun openLivePanel() {
+    // 抽屉与浮窗都是「盖住正文」的层，同屏两个会互相抢遮罩，开这个先收那个。
+    closeDrawer()
+    closeRightDrawer()
+    closeArtifactPreview()
+    livePanelOpen = true
+    syncLivePanel(animate = true)
+    footBar?.setPanelOpen(true)
+  }
+
+  override fun closeLivePanel() {
+    if (!livePanelOpen) return
+    livePanelOpen = false
+    livePanel?.close()
+    footBar?.setPanelOpen(false)
+  }
+
+  override fun isLivePanelOpen(): Boolean = livePanelOpen
 
   /**
    * 页面报上「现在看的是哪条会话」。
@@ -1461,11 +1721,19 @@ class NativeShell(
     val changed = serverId != currentServerId || sessionId != currentSessionId
     currentServerId = serverId
     currentSessionId = sessionId
-    if (!changed) return
-    activity.runOnUiThread {
-      markSeen(sessionId, updatedAtOf(sessionId))
-      renderTopBar()
-      refreshLive()
+    if (changed) {
+      activity.runOnUiThread {
+        markSeen(sessionId, updatedAtOf(sessionId))
+        renderTopBar()
+        refreshLive()
+      }
+    }
+    // 原生模式下聊天画面由 Kotlin 接管，必须在这里接力：本地页的 openChatView 在原生模式
+    // 只报目标就返回，没人再调 show()，冷启动就会停在本地页的空态（WebView 背后是空白）。
+    if (bootstrap.viewMode == "native") {
+      activity.runOnUiThread { chatView?.show() }
+    } else {
+      pendingChatTarget = true
     }
   }
 
@@ -1534,6 +1802,123 @@ class NativeShell(
       if (err != null || errorOf(text) != null) {
         activity.runOnUiThread { flash("打不开这个链接") }
       }
+    }
+  }
+
+  /**
+   * 会话产物预览：把代码 / Markdown 产物装进 App 内独立 WebView。
+   *
+   * 独立 WebView 而不是复用主 WebView：预览页要盖在抽屉之上、单独吃返回键与右滑手势，
+   * 复用会污染远程页的历史栈与导航权威。url 指向本机回环的 /__dsh-pocket/preview，
+   * token 由 LineRelay 按当前线路自动补，这里不碰凭据。
+   */
+  override fun showArtifactPreview(name: String, url: String) {
+    if (url.isEmpty()) return
+    closeArtifactPreview()
+    val activity = activity
+    val statusBar = activity.resources.getIdentifier("status_bar_height", "dimen", "android")
+      .let { if (it > 0) activity.resources.getDimensionPixelSize(it) else 0 }
+
+    // 预览 WebView 是独立层，状态栏配色要自己做：页面深色时白字无法辨认。
+    // 跟随系统 uiMode 明暗，保存原值供关闭时还原。
+    val night = (activity.resources.configuration.uiMode
+      and android.content.res.Configuration.UI_MODE_NIGHT_MASK) ==
+      android.content.res.Configuration.UI_MODE_NIGHT_YES
+    val pageBg = if (night) android.graphics.Color.rgb(0x1E, 0x1E, 0x1E)
+      else android.graphics.Color.rgb(0xFA, 0xF9, 0xF7)
+    val window = activity.window
+    val origColor = window.statusBarColor
+    val origLight = WindowCompat.getInsetsController(window, window.decorView)
+      ?.isAppearanceLightStatusBars == true
+    previewStatusBarRestore = {
+      window.statusBarColor = origColor
+      WindowCompat.getInsetsController(window, window.decorView)
+        ?.isAppearanceLightStatusBars = origLight
+    }
+    window.statusBarColor = pageBg
+    WindowCompat.getInsetsController(window, window.decorView)
+      ?.isAppearanceLightStatusBars = !night
+
+    val outer = android.widget.FrameLayout(activity).apply {
+      setBackgroundColor(pageBg)
+      // 整块覆盖层压在宿主最上层；WebView 自带 topMargin 避开系统状态栏。
+      fitsSystemWindows = false
+    }
+
+    val web = WebView(activity).apply {
+      settings.javaScriptEnabled = true
+      settings.domStorageEnabled = true
+      // 主壳 MainActivity.kt:427 用 false：true 会缩放页面，把标题顶下一大截。
+      settings.loadWithOverviewMode = false
+      settings.useWideViewPort = true
+      settings.setSupportZoom(true)
+      settings.builtInZoomControls = true
+      settings.displayZoomControls = false
+      webViewClient = android.webkit.WebViewClient()
+      // 只暴露关闭与就绪两个方法；HTML 由本仓库生成，文件内容已按 JSON 转义。
+      addJavascriptInterface(object {
+        @android.webkit.JavascriptInterface
+        fun close() { activity.runOnUiThread { closeArtifactPreview() } }
+        @android.webkit.JavascriptInterface
+        fun ready() { /* 渲染完成信号，供自动化验收读取 */ }
+      }, "DshPreview")
+    }
+
+    outer.addView(web, android.widget.FrameLayout.LayoutParams(
+      ViewGroup.LayoutParams.MATCH_PARENT, ViewGroup.LayoutParams.MATCH_PARENT,
+    ).apply { topMargin = statusBar })
+    host.addView(outer, android.widget.FrameLayout.LayoutParams(
+      ViewGroup.LayoutParams.MATCH_PARENT, ViewGroup.LayoutParams.MATCH_PARENT,
+    ))
+    artifactPreview = web
+    artifactPreviewOverlay = outer
+    previewOverlayOpen = true
+    web.loadUrl(url)
+    android.util.Log.d("DshPocket", "[artifact] 预览打开：$name")
+  }
+
+  /** 关预览层：返回键、页面里的返回按钮、右滑返回都走这里。 */
+  private fun closeArtifactPreview() {
+    if (!previewOverlayOpen) return
+    previewOverlayOpen = false
+    previewStatusBarRestore?.invoke()
+    previewStatusBarRestore = null
+    artifactPreviewOverlay?.let { (it.parent as? ViewGroup)?.removeView(it) }
+    artifactPreview?.let { wv ->
+      wv.stopLoading()
+      wv.clearHistory()
+      wv.destroy()
+    }
+    artifactPreview = null
+    artifactPreviewOverlay = null
+  }
+
+  /**
+   * 其他文件走系统 DownloadManager。
+   *
+   * 之前 open_external 在 Android 上是 ACTION_VIEW，指向带 content-disposition 的下载链接，
+   * 系统把它当网页交给浏览器，于是「点下载打开 dsh 网页」。DownloadManager 真正落盘。
+   * token 由 LineRelay 按当前线路补；这里不手拼凭据。
+   */
+  override fun downloadArtifact(url: String, name: String) {
+    if (url.isEmpty()) return
+    val dm = activity.getSystemService(Context.DOWNLOAD_SERVICE) as? android.app.DownloadManager ?: run {
+      flash("下载服务不可用")
+      return
+    }
+    val safe = name.substringAfterLast('/').replace(Regex("[\\/:*?\"<>|]"), "_")
+      .ifBlank { "artifact" }
+    val req = android.app.DownloadManager.Request(Uri.parse(url))
+      .setTitle(safe)
+      .setDescription("会话产物")
+      .setNotificationVisibility(android.app.DownloadManager.Request.VISIBILITY_VISIBLE_NOTIFY_COMPLETED)
+      .setDestinationInExternalPublicDir(android.os.Environment.DIRECTORY_DOWNLOADS, safe)
+    try {
+      dm.enqueue(req)
+      flash("已开始下载：$safe")
+      android.util.Log.d("DshPocket", "[artifact] 下载入队：$safe")
+    } catch (e: Throwable) {
+      flash("下载失败：${e.message ?: "未知错误"}")
     }
   }
 
@@ -1706,6 +2091,9 @@ class NativeShell(
         // 否则下面的 loadUrl 会打在池页上，把那台电脑的常驻页导航成本地聊天页，
         // 再切回网页就得整页重载——常驻的意义全没了。
         if (mode != "web") residentPool?.hide()
+        // 切回网页必须把原生聊天页收起来：它盖在 WebView 上面，show() 还把 WebView 设成
+        // INVISIBLE，不 close 就只有原生页挡着，表现就是「切不回网页」。
+        if (mode == "web") chatView?.close()
         // 空 sid（冷启动就在原生、还没开过会话）不能走 openResident：Rust 会把它当成
         // 「新建会话」造出一条空条目。这种情况退回 Rust 的会话屏落地页，让本地页自己续。
         val wentResident = if (mode == "web" && residentPool != null &&
@@ -1741,6 +2129,8 @@ class NativeShell(
             }
           }
         }
+        // P3：切原生落地后由 Kotlin 聊天 View 接管画面，不再挂 React chat.jsx。
+        if (mode == "native") chatView?.show()
         refreshBootstrap(force = true)
       }
     }
@@ -1969,6 +2359,8 @@ class NativeShell(
 
   override fun openDrawer() {
     if (drawerOpen) return
+    // 两者都是盖住正文的层：浮窗不退，抽屉推开时遮罩会叠成两层。
+    closeLivePanel()
     val panel = drawer ?: return
     // 两边不能同时开：各推各的位移会互相顶掉，正文只往一边走，另一边就成了「盖住」。
     if (rightOpen) closeRightDrawer()
@@ -2029,7 +2421,8 @@ class NativeShell(
       return
     }
     val shift = leftPx - rightPx
-    val targets = listOfNotNull(webView, topBar, footBar)
+    // 原生聊天页打开时也要跟着抽屉平移，否则抽屉推开后正文让位、聊天页却留在原地。
+    val targets = listOfNotNull(webView, topBar, footBar, chatView)
     if (durationMs <= 0L) {
       targets.forEach { it.translationX = shift }
       return
@@ -2084,6 +2477,8 @@ class NativeShell(
    * 另一侧就会把这一手抢走，表现成两块板同时往外露。
    */
   fun panelSideFor(dx: Float): Int {
+    // 预览层开着时独占手势：画布不再接管横滑，右滑交给预览 WebView 自己处理。
+    if (previewOverlayOpen) return 0
     if (leftPx > VISIBLE_PX) return -1
     if (rightPx > VISIBLE_PX) return 1
     if (drawerOpen) return -1
@@ -2221,6 +2616,8 @@ class NativeShell(
   /** 开到全开。重复调用只是再吸附一次——跟手拖到半开又松手时要靠这个回位。 */
   fun openRightDrawer() {
     val panel = rightDrawer ?: return
+    // 浮窗与右侧栏同在右侧：浮窗还开着就被挡住半个屏幕，先收它。
+    closeLivePanel()
     // 与左侧互斥：同时开着两边各推各的，正文会只往一边走。
     if (drawerOpen) closeDrawer()
     rightOpen = true
@@ -2308,16 +2705,36 @@ class NativeShell(
 
   // ---- 二级面板：开关与层级交给 PanelController，这里只留对外入口 ----
 
-  override fun openSettings() = panels.openSettings()
+  // 四个全屏面板都在浮窗之上，开之前先收浮窗，否则浮窗会在面板退场时突然露出来。
+  override fun openSettings() {
+    closeLivePanel()
+    panels.openSettings()
+  }
+
   override fun closeSettings() = panels.closeSettings()
   fun isSettingsOpen(): Boolean = panels.isSettingsOpen()
-  override fun openLog() = panels.openLog()
+
+  override fun openLog() {
+    closeLivePanel()
+    panels.openLog()
+  }
+
   override fun closeLog() = panels.closeLog()
   fun isLogOpen(): Boolean = panels.isLogOpen()
-  override fun openCrashes() = panels.openCrashes()
+
+  override fun openCrashes() {
+    closeLivePanel()
+    panels.openCrashes()
+  }
+
   override fun closeCrashes() = panels.closeCrashes()
   fun isCrashOpen(): Boolean = panels.isCrashOpen()
-  override fun openNotifySettings() = panels.openNotifySettings()
+
+  override fun openNotifySettings() {
+    closeLivePanel()
+    panels.openNotifySettings()
+  }
+
   override fun closeNotifySettings() = panels.closeNotifySettings()
   fun isNotifyOpen(): Boolean = panels.isNotifyOpen()
 
@@ -2330,7 +2747,21 @@ class NativeShell(
 
   /** 返回键：通知页 → 日志页 → 设置页 → 右抽屉 → 左抽屉 → 交给系统。返回 true 表示已消费。 */
   fun handleBack(): Boolean {
+    // 预览层在最上面：返回键先关它，别让下面的抽屉跟着一起收。
+    if (previewOverlayOpen) {
+      closeArtifactPreview()
+      return true
+    }
+    if (chatView?.open == true) {
+      chatView?.close()
+      return true
+    }
     if (panels.handleBack()) return true
+    // 浮窗盖住正文、层级低于二级面板，所以排在面板之后、抽屉之前。
+    if (isLivePanelOpen()) {
+      closeLivePanel()
+      return true
+    }
     if (rightOpen) {
       closeRightDrawer()
       return true
@@ -2371,13 +2802,13 @@ class NativeShell(
       }
       NativeShellSink.KIND_SESSIONS -> {
         snapshot = SessionParser.parseSessions(payloadJson)
+        // 冷启动的快照常常是推过来的（不经过 refreshSessions）：补开聊天页也要认这条路。
+        maybeOpenNativeChatOnBoot()
         // 先补「已看过」的基准，再判要不要提醒：顺序反了会把刚记录的已读当成新事件。
         seedSeen(snapshot)
         trackEngaged(snapshot)
         maybeAlert(snapshot)
-        if (drawerOpen) drawer?.render(snapshot)
-        footBar?.renderActive(activeSessions().size)
-        panels.renderSettings()
+        renderAllBars()
       }
       NativeShellSink.KIND_ARTIFACTS -> {
         // 产物快照从 Rust 推来。下载链接要能在系统浏览器里打开（ACTION_VIEW 没有
@@ -2432,8 +2863,13 @@ class NativeShell(
       if (relay != null) {
         val machine = relay.optString("machine", "")
         val instance = LineRelay.forMachine(machine)
-        if (instance.setTarget(relay.toString())) LineRelay.dropConnectionsAll()
+        // 目标变了只登记待断。首个导航响应写完前断连接，Chrome 预开的空闲连接会拿到
+        // 零字节，页面报 net::ERR_EMPTY_RESPONSE（0.3.194 只修了 serve 里的 closeOthers）。
+        if (instance.setTarget(relay.toString())) LineRelay.scheduleDropAfterNav()
       }
+      // 同一帧的 ViewState 投影送进单一回调：顶栏/底栏/抽屉一次刷齐，
+      // 不再让 nav 只登记中继、把「刷哪几栏」留给各事件分支各自猜。
+      ViewState.fromNav(raw)?.let { onViewState(it) }
       NativeShellBridge.submit("shell.navAck", org.json.JSONObject().put("seq", seq).toString())
     } catch (_: Throwable) {
     }

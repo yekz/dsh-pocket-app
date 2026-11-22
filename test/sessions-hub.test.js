@@ -168,6 +168,6 @@ test('快照里带子代理明细：没读到时是 null，读到就原样下发
   const rows = body.workspaces.flatMap((w) => w.sessions);
   const s1 = rows.find((r) => r.id === 's1');
   const s2 = rows.find((r) => r.id === 's2');
-  assert.deepEqual(s1.agents, { total: 3, working: 1, rows: [{ id: 'c1', label: '画设计稿', startAt: 5 }] });
+  assert.deepEqual(s1.agents, { total: 3, working: 1, rows: [{ id: 'c1', label: '画设计稿', startAt: 5, waiting: '' }] });
   assert.equal(s2.agents, null, '没有明细就是 null，壳据此不画树');
 });

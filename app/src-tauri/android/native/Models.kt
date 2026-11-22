@@ -95,6 +95,7 @@ data class AgentRow(
   val id: String = "",
   val label: String = "",
   val startAt: Long = 0L,
+  val waiting: String = "",
 )
 
 /**
@@ -388,6 +389,7 @@ object SessionParser {
           id = Json.str(o, "id"),
           label = Json.str(o, "label"),
           startAt = Json.long(o, "startAt"),
+          waiting = Json.str(o, "waiting"),
         ),
       )
     }
@@ -450,6 +452,9 @@ data class Artifact(
   val deleted: Int = 0,
   val seq: Long = 0L,
   val turn: Long = 0L,
+  /** diff 坐标：改动项才有；-1 表示没有（交付项 / 旧快照）。 */
+  val sessionId: String = "",
+  val index: Int = -1,
 )
 
 /** 一台机器的产物行：机器 id/name + 产物列表 + 可选错误 + 快照时间（标题行右侧显示）。 */
@@ -490,6 +495,8 @@ object ArtifactParser {
               deleted = f.optInt("deleted", 0),
               seq = Json.long(f, "seq"),
               turn = Json.long(f, "turn"),
+              sessionId = Json.str(f, "sessionId"),
+              index = f.optInt("index", -1),
             ),
           )
         }

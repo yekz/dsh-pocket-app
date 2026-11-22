@@ -122,10 +122,12 @@ test('原生右抽屉：产物区插在积分卡之前、纳入签名、文件�
   assert.ok(/artifact/i.test(sig), '签名要纳入产物，否则产物变了不重画');
   // 产物行是 TextView 设点击 → 下载，不按 HTML 拼，也不引入新控件栈。
   assert.ok(/fun artifactRow\(/.test(view), '要有产物行构造函数');
+  // 按函数体取，不用固定字符窗口：artifactRow 内加双色 Span 等逻辑会拉长正文，
+  // 旧写法 /artifactRow[\s\S]{0,2000}setOnClickListener/ 会因此误报。
+  const rowBody = view.match(/private fun artifactRow\([\s\S]*?\n  \}/)?.[0] ?? '';
   assert.ok(
-    /artifactRow[\s\S]{0,2000}setOnClickListener/.test(view) ||
-      /setOnClickListener[\s\S]{0,300}openExternal/.test(view),
-    '产物行点击要触发下载（shell.openExternal）',
+    /setOnClickListener/.test(rowBody),
+    '产物行点击要触发下载或预览',
   );
   assert.ok(/暂无产物/.test(view), '空态文案要有');
 });

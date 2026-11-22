@@ -1,0 +1,34 @@
+// 加号面板与权限按钮接线守卫：去掉占位 Toast，走真实能力端点。
+import { test } from 'node:test';
+import assert from 'node:assert/strict';
+import { readFileSync } from 'node:fs';
+
+const root = new URL('../../', import.meta.url);
+const chat = readFileSync(new URL('app/src-tauri/android/native/NativeChatView.kt', root), 'utf8');
+const bodyOf = (src, sig) => {
+  const s = src.indexOf(sig);
+  if (s < 0) return '';
+  const e = src.indexOf('\n  }', s);
+  return e < 0 ? src.slice(s) : src.slice(s, e);
+};
+
+test('权限按钮不再弹占位 Toast', () => {
+  assert.doesNotMatch(chat, /权限设置待接入/, '不得再留「权限设置待接入」占位');
+  const init = chat.slice(chat.indexOf('val bar = LinearLayout(activity)'), chat.indexOf('bar.addView(View(activity)'));
+  assert.ok(init.includes('openPermissionSheet()'), '盾牌点击要调 openPermissionSheet');
+});
+
+test('权限弹层走 commands.execute /permission，危险档二次确认', () => {
+  const m = bodyOf(chat, 'private fun openPermissionSheet(');
+  assert.ok(m.length > 0, 'openPermissionSheet 必须存在');
+  assert.ok(m.includes('commands.execute'), '必须走 commands.execute');
+  assert.ok(m.includes('/permission'), '必须发 /permission 命令');
+  assert.ok(m.includes('danger-full-access'), '要识别危险档');
+  assert.ok(m.includes('auto'), '自动档也要二次确认');
+});
+
+test('加号面板用 commands.list 生成动态命令行', () => {
+  const m = bodyOf(chat, 'private fun openAttachSheet(');
+  assert.ok(m.includes('commands.list'), '加号面板要拉 commands.list');
+  assert.ok(m.includes('runCommand('), '命令行点击要执行 runCommand');
+});

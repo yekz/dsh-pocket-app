@@ -23,7 +23,7 @@ const proxySrc = read('lib/proxy.mjs');
 const webRpcSrc = read('lib/web-rpc.js');
 
 const mod = await import(new URL('lib/artifacts.mjs', root).href);
-const { isFileReadAllowed } = await import(new URL('lib/web-rpc.js', root).href);
+const { isFileReadAllowed, fileReadRoots } = await import(new URL('lib/web-rpc.js', root).href);
 
 test('路径常量与大小上限各只定义一次', () => {
   assert.equal(count("'/__dsh-pocket/file'", artifactsSrc), 1, 'FILE_DOWNLOAD_PATH 只在 artifacts.mjs 定义一次');
@@ -31,14 +31,28 @@ test('路径常量与大小上限各只定义一次', () => {
   assert.equal(count('export const ARTIFACT_DOWNLOAD_MAX', artifactsSrc), 1);
   assert.equal(mod.FILE_DOWNLOAD_PATH, '/__dsh-pocket/file');
   assert.equal(mod.ARTIFACT_DOWNLOAD_MAX, 50 * 1024 * 1024);
+  assert.equal(count("'/__dsh-pocket/preview'", artifactsSrc), 1, '预览端点只定义一次');
+  assert.equal(mod.ARTIFACT_PREVIEW_PATH, '/__dsh-pocket/preview');
 });
 
 test('web-rpc 导出 fileReadRoots 供下载端点复用白名单', () => {
   assert.match(webRpcSrc, /export function fileReadRoots/, 'fileReadRoots 必须从 web-rpc.js 导出');
+  assert.match(webRpcSrc, /export function fileReadRoots\(ctx, payload, extraRoots = \[\]\)/,
+    'fileReadRoots 要支持额外根，会话工作区才能放行');
 });
+
+test('fileReadRoots 把 extraRoots 并入白名单根', () => {
+  const extra = path.join(tmpdir(), 'session-workspace-extra');
+  const roots = fileReadRoots({}, {}, [extra]);
+  assert.ok(roots.includes(extra), '会话工作区根要进入白名单');
+  assert.equal(isFileReadAllowed(path.join(extra, 'a.txt'), roots), true);
+});
+
 
 test('proxy 在统一认证之后短路下载端点，不新建免认证入口', () => {
   assert.match(proxySrc, /import \{[^}]*FILE_DOWNLOAD_PATH[^}]*\} from '\.\/artifacts\.mjs'/, 'proxy 必须 import 下载端点常量');
+  assert.match(proxySrc, /ARTIFACT_PREVIEW_PATH/, 'proxy 必须 import 预览端点常量');
+  assert.match(proxySrc, /downloadPath === FILE_DOWNLOAD_PATH \|\| downloadPath === ARTIFACT_PREVIEW_PATH/, '预览与下载共用短路');
   assert.match(proxySrc, /if \(fileDownload\)/, 'proxy 必须有 fileDownload 短路');
   const authAt = proxySrc.indexOf('const authResult = earlyAuth;');
   const dlAt = proxySrc.indexOf('if (fileDownload)');

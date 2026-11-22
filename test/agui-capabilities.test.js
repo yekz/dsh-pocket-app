@@ -210,6 +210,51 @@ test('缺 sessionId 回 SSE ok:false', async () => {
   assert.equal(data.error.code, 'invalid-input');
 });
 
+test('apiProxy 取用抛错时回退 gateway session.modelCatalog，不把能力调用打成 internal-error', async () => {
+  // 桌面宿主没注入 apiProxy：ctx.get('apiProxy') 本身抛 "cannot get property \"apiProxy\" without inject"。
+  // 这不算故障，要当「没有这条桥」回退 typertGateway。0.2.x 的目录方法名是 session.modelCatalog，args 只吃 {}。
+  const calls = [];
+  const gateway = {
+    invoke: async (req) => {
+      calls.push(req);
+      if (req.namespace === 'session' && req.method === 'modelCatalog') {
+        return { result: { ok: true, value: { groups: [{ id: 'g', models: [{ id: 'm9', name: 'M9' }] }], default: { provider: 'p', model: 'm9' } } } };
+      }
+      return { result: { ok: true, value: null } };
+    },
+  };
+  const ctx = {
+    get: (name) => {
+      if (name === 'typertGateway') return gateway;
+      throw new Error(`cannot get property "${name}" without inject`);
+    },
+  };
+  const handler = createCapabilitiesHandler(ctx, { listQuestionCards: async () => [] });
+  const { data } = await post(handler, { action: 'models.list', sessionId: 's1' });
+  assert.equal(data.ok, true);
+  assert.equal(data.groups[0].models[0].id, 'm9');
+  assert.deepEqual(data.current, { provider: 'p', model: 'm9' }, '宿主 default 要映射成 current');
+  assert.equal(calls[0].namespace, 'session');
+  assert.equal(calls[0].method, 'modelCatalog');
+  assert.deepEqual(calls[0].args, {}, 'modelCatalog 只吃空 args，多键会被宿主判 arguments-invalid');
+});
+
+test('models.select 在 0.2.x 走宿主服务 agent.model.select，不调不存在的网关方法', async () => {
+  const selects = [];
+  const agent = { model: { select: (sel) => selects.push(sel) } };
+  const ctx = {
+    get: (name) => {
+      if (name === 'sessionController') return { resolveAgent: async (id) => ({ agent }) };
+      if (name === 'llm') return { listProviders: () => [{ id: 'p' }], listModels: async () => [{ id: 'm1' }] };
+      if (name === 'typertGateway') return { invoke: async () => { throw new Error('不该走网关'); } };
+      return undefined;
+    },
+  };
+  const handler = createCapabilitiesHandler(ctx, { listQuestionCards: async () => [] });
+  const { data } = await post(handler, { action: 'models.select', sessionId: 's1', provider: 'p', model: 'm1' });
+  assert.equal(data.ok, true);
+  assert.deepEqual(selects, [{ provider: 'p', model: 'm1' }], '必须把选择落到会话 agent 上');
+});
 test('normalizeModels 兼容 groups 与裸 models 两种形状', () => {
   const grouped = normalizeModels({ groups: [{ id: 'g', name: 'G', models: [{ id: 'm1', name: 'M1' }] }] });
   assert.equal(grouped.groups[0].models[0].id, 'm1');

@@ -30,6 +30,6 @@ test('换电脑后旧页面的连接要跟着断，但不能在请求处理中�
   assert.match(relay, /fun dropConnections\(\)/, '要有一条「全部断开」的显式入口');
   const fn = relay.slice(relay.indexOf('fun dropConnections()'));
   assert.match(fn.slice(0, 400), /closeBoth\(link\)/, '页面侧与上游一起关');
-  assert.match(shell, /if \(instance\.setTarget\(relay\.toString\(\)\)\) LineRelay\.dropConnectionsAll\(\)/,
-    '换目标那一刻才断连接');
+  assert.match(shell, /if \(instance\.setTarget\(relay\.toString\(\)\)\) LineRelay\.scheduleDropAfterNav\(\)/,
+    '换目标时登记延后断连，不在首屏导航那一拍关连接');
 });

@@ -7,6 +7,8 @@ import path from 'node:path';
 import { EventEmitter } from 'node:events';
 
 import { createArtifactsHub, createFileDownloadHandler, ARTIFACT_DOWNLOAD_MAX } from '../lib/artifacts.mjs';
+import { fileReadRoots, isFileReadAllowed } from '../lib/web-rpc.js';
+import { mkdirSync } from 'node:fs';
 
 function fakeReq(url = '/', method = 'GET') {
   const req = new EventEmitter();
@@ -72,6 +74,42 @@ test('snapshot：只取最近一轮改动，summary 缺失也降级为空', asyn
   const snap = await hub.snapshot('s2');
   assert.equal(seenSeq, 9, '只取 seq 最大的那一轮改动');
   assert.equal(snap.artifacts.length, 0);
+  hub.stop();
+});
+
+test('getWorkspaceRoots：收集 summary.cwd 供产物端点白名单放行会话工作区', async () => {
+  const hub = makeHub({
+    loadEvents: async () => [changesRec(9, 5)],
+    loadChangesSummary: async () => ({
+      cwd: '/ws/session-workspace',
+      files: [{ path: 'app/src/a.txt', display: 'app/src/a.txt', added: 1, deleted: 0 }],
+    }),
+  });
+  const snap = await hub.snapshot('s-roots');
+  assert.equal(snap.artifacts[0].path, path.resolve('/ws/session-workspace', 'app/src/a.txt'));
+  assert.deepEqual(hub.getWorkspaceRoots(), ['/ws/session-workspace'],
+    '产物端点要用这个根放行会话工作区里的文件');
+  hub.stop();
+});
+
+test('snapshot：sessionId 为空时 resolveSession 解析真实会话，changed 项带上它', async () => {
+  let resolved = '';
+  const hub = makeHub({
+    loadEvents: async () => [changesRec(9, 5)],
+    loadChangesSummary: async () => ({
+      cwd: '/ws',
+      files: [{ path: 'a.md', display: 'a.md', added: 1, deleted: 0 }],
+    }),
+    resolveSession: async () => { resolved = 'session-real-42'; return 'session-real-42'; },
+  });
+  // 传空串模拟 Rust 壳无 session 参数的 SSE 场景。
+  const snap = await hub.snapshot('');
+  assert.equal(resolved, 'session-real-42', '空 sessionId 要触发 resolveSession');
+  assert.equal(snap.artifacts[0].sessionId, 'session-real-42',
+    'changed 产物要带真实会话 id，Kotlin 才能拼出 diff 坐标');
+  // 用真实 id 取快照应命中同一份缓存（build 以解析后的 id 为 key）。
+  const snap2 = await hub.snapshot('session-real-42');
+  assert.equal(snap2, snap, '解析后的会话 id 应作为缓存 key 复用');
   hub.stop();
 });
 
@@ -150,19 +188,29 @@ test('handleStream：首帧 snapshot、之后 ping、stop 后不再接受订阅'
 });
 
 test('touch：防抖后对订阅会话推 patch', async () => {
-  let events = [deliverableRec(1, 1, [{ path: '/w/a.txt' }])];
-  const hub = makeHub({ loadEvents: async () => events });
-  const req = fakeReq('/__dsh-pocket/artifacts/stream?session=p1');
-  const res = fakeRes();
-  await hub.handleRequest(req, res);
-  const before = res.written;
-  events = [deliverableRec(2, 2, [{ path: '/w/b.txt' }])];
-  hub.touch();
-  hub.touch(); // 防抖：第二次应被吞掉
-  await new Promise((r) => setTimeout(r, 400));
-  assert.ok(res.written.length > before.length, 'touch 后应推 patch');
-  assert.ok(res.written.slice(before).includes('event: patch\ndata: '));
-  hub.stop();
+  // 用测试门闩把防抖缩到 30ms（生产恒 300ms）。等待按注入值等比缩放：
+  // 生产是 300ms 防抖 + 400ms 等待（1.33×），这里同比例取 30ms + 40ms。
+  const DEBOUNCE_MS = 30;
+  const prev = process.env.DSH_POCKET_TEST_ARTIFACTS_DEBOUNCE_MS;
+  process.env.DSH_POCKET_TEST_ARTIFACTS_DEBOUNCE_MS = String(DEBOUNCE_MS);
+  try {
+    let events = [deliverableRec(1, 1, [{ path: '/w/a.txt' }])];
+    const hub = makeHub({ loadEvents: async () => events });
+    const req = fakeReq('/__dsh-pocket/artifacts/stream?session=p1');
+    const res = fakeRes();
+    await hub.handleRequest(req, res);
+    const before = res.written;
+    events = [deliverableRec(2, 2, [{ path: '/w/b.txt' }])];
+    hub.touch();
+    hub.touch(); // 防抖：第二次应被吞掉
+    await new Promise((r) => setTimeout(r, Math.round(DEBOUNCE_MS * 1.33)));
+    assert.ok(res.written.length > before.length, 'touch 后应推 patch');
+    assert.ok(res.written.slice(before).includes('event: patch\ndata: '));
+    hub.stop();
+  } finally {
+    if (prev === undefined) delete process.env.DSH_POCKET_TEST_ARTIFACTS_DEBOUNCE_MS;
+    else process.env.DSH_POCKET_TEST_ARTIFACTS_DEBOUNCE_MS = prev;
+  }
 });
 
 test('下载 handler：方法非 GET / 缺路径 / 非法 URL 分别拒绝', async () => {
@@ -274,6 +322,34 @@ test('下载 handler：文件名取 basename，空名回退到路径名', async 
   await handler(fakeReq(`/__dsh-pocket/file?path=${encodeURIComponent(file)}&name=`), emptyName);
   assert.equal(emptyName.code, 200);
   assert.match(emptyName.headers['content-disposition'], /real\.txt/);
+});
+
+test('预览全链：summary.cwd 解析 + 白名单放行 + handler 返回正文（回归空白页）', async () => {
+  const ws = mkdtempSync(path.join(tmpdir(), 'hub-e2e-'));
+  const file = path.join(ws, 'app', 'src', 'a.md');
+  mkdirSync(path.dirname(file), { recursive: true });
+  writeFileSync(file, 'HELLO_PREVIEW_BODY');
+  const hub = makeHub({
+    loadEvents: async () => [changesRec(9, 5)],
+    loadChangesSummary: async () => ({
+      cwd: ws,
+      files: [{ path: 'app/src/a.md', display: 'app/src/a.md', added: 1, deleted: 0 }],
+    }),
+  });
+  const snap = await hub.snapshot('e2e');
+  assert.equal(snap.artifacts[0].path, file, '相对路径要按会话工作区 cwd 解析成真实文件');
+  const extraRoots = hub.getWorkspaceRoots();
+  assert.deepEqual(extraRoots, [ws]);
+  const handler = createFileDownloadHandler({
+    isAllowed: (abs) => isFileReadAllowed(abs, fileReadRoots({}, {}, extraRoots)),
+  });
+  const res = fakeRes();
+  await handler(fakeReq(
+    '/__dsh-pocket/preview?path=' + encodeURIComponent(snap.artifacts[0].path) + '&name=a.md',
+  ), res);
+  assert.equal(res.code, 200, '预览端点应返回正文，不是 400/403 空白');
+  assert.ok(res.written.includes('HELLO_PREVIEW_BODY'), '正文要在预览页里');
+  hub.stop();
 });
 
 test('下载 handler：name 含 CRLF/控制字符时净化，不抛 ERR_INVALID_CHAR', async () => {

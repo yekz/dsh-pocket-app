@@ -5,7 +5,16 @@
 import test from 'node:test';
 import assert from 'node:assert/strict';
 
-import { createLiveHub, emptyLive, summarizeAgents, summarizeLive, LIVE_PATH } from '../lib/live.mjs';
+import {
+  createLiveHub,
+  emptyLive,
+  summarizeAgents,
+  summarizeGoal,
+  summarizeLive,
+  summarizeTeam,
+  todoItems,
+  LIVE_PATH,
+} from '../lib/live.mjs';
 
 test('折叠：任务按状态计数，总数含认不出的状态', () => {
   const counts = summarizeLive({
@@ -160,4 +169,118 @@ test('明细：读不到 catalog 时给空数组，不抛错', () => {
     assert.equal(out.working, 0);
     assert.deepEqual(out.rows, []);
   }
+});
+
+// ---- 浮窗四段：任务明细 / 目标 / 团队 / 共享任务 ----
+// 卡片要的是「一条一条」，计数胶囊要的是「几个数」：明细另开函数，
+// 不动 summarizeLive 的既有形状（底栏与抽屉都按那个形状断言）。
+
+test('任务明细：保持原顺序，只留 content 与 status', () => {
+  const items = todoItems([
+    { content: '读 live.mjs', status: 'completed', id: 'x' },
+    { content: '画四张卡', status: 'in_progress' },
+    { content: '真机走一遍', status: 'pending' },
+  ]);
+  assert.deepEqual(items, [
+    { content: '读 live.mjs', status: 'completed' },
+    { content: '画四张卡', status: 'in_progress' },
+    { content: '真机走一遍', status: 'pending' },
+  ]);
+});
+
+test('任务明细：上限 60 条，读不到时给空数组', () => {
+  const many = Array.from({ length: 80 }, (_, i) => ({ content: 't' + i, status: 'pending' }));
+  assert.equal(todoItems(many).length, 60);
+  for (const input of [undefined, null, {}, 'x']) assert.deepEqual(todoItems(input), []);
+});
+
+test('目标：没有目标时回 null，有目标时折成浮窗要的字段', () => {
+  assert.equal(summarizeGoal(null), null);
+  assert.equal(summarizeGoal({}), null);
+  const out = summarizeGoal({
+    goal: {
+      id: 'g1',
+      revision: 3,
+      objective: '按 A 版实现浮窗',
+      phase: 'active',
+      maxGoalRounds: 10,
+    },
+    roundsStarted: 2,
+    createdAt: 1_000,
+    updatedAt: 2_000,
+  });
+  assert.deepEqual(out, {
+    objective: '按 A 版实现浮窗',
+    phase: 'active',
+    roundsStarted: 2,
+    maxRounds: 10,
+    updatedAt: 2_000,
+    blockedReason: '',
+  });
+});
+
+test('目标：受阻时带上原因，目标正文超长截到 400 字', () => {
+  const out = summarizeGoal({
+    goal: {
+      objective: 'x'.repeat(600),
+      phase: 'blocked',
+      maxGoalRounds: 10,
+      blockedReason: { code: 'no-approval', message: '等用户放行' },
+    },
+    roundsStarted: 4,
+    updatedAt: 5_000,
+  });
+  assert.equal(out.objective.length, 401, '400 字 + 一个省略号');
+  assert.equal(out.phase, 'blocked');
+  assert.equal(out.blockedReason, '等用户放行');
+  assert.equal(out.roundsStarted, 4);
+});
+
+test('团队：只列未删除的任务，标注就绪与前置数', () => {
+  const out = summarizeTeam({
+    enabled: true,
+    tasks: [
+      { id: 't12', subject: '移动 API 与流式安全收敛', status: 'in_progress', ownerName: 't12-code', blockedBy: [] },
+      { id: 't15', subject: '中转转发核心可靠性', status: 'pending', ownerName: 't15-code', blockedBy: [] },
+      { id: 't11', subject: '宿主选路与重连可靠性', status: 'pending', blockedBy: ['t12'] },
+      { id: 't09', subject: '已收工', status: 'completed', blockedBy: [] },
+      { id: 't08', subject: '已删', status: 'deleted', blockedBy: [] },
+    ],
+  });
+  assert.equal(out.enabled, true);
+  assert.equal(out.total, 4, 'deleted 不进总数');
+  assert.equal(out.open, 3, 'completed 不算未完成');
+  assert.deepEqual(out.tasks.map((t) => t.id), ['t12', 't15', 't11', 't09']);
+  assert.deepEqual(out.tasks[1], {
+    id: 't15',
+    subject: '中转转发核心可靠性',
+    status: 'pending',
+    ownerName: 't15-code',
+    ready: true,
+    blockedBy: 0,
+  });
+  assert.equal(out.tasks[2].ready, false, '有前置就不算就绪');
+  assert.equal(out.tasks[2].blockedBy, 1);
+});
+
+test('团队：上限 50 条，宿主没挂团队投影时回空团队', () => {
+  const many = Array.from({ length: 70 }, (_, i) => ({ id: 't' + i, subject: 's', status: 'pending', blockedBy: [] }));
+  assert.equal(summarizeTeam({ enabled: true, tasks: many }).tasks.length, 50);
+  assert.deepEqual(summarizeTeam(undefined), { enabled: false, total: 0, open: 0, tasks: [] });
+  assert.deepEqual(summarizeTeam({ enabled: false }), { enabled: false, total: 0, open: 0, tasks: [] });
+});
+
+test('成员明细：列全部子代，在跑的排前面，再按开始时间倒序', () => {
+  const out = summarizeAgents({
+    catalog: [
+      { id: 'old', label: '早收工', createdAt: 100 },
+      { id: 'run1', label: '阶段零 API', createdAt: 300 },
+      { id: 'run2', label: '中转转发', createdAt: 200 },
+      { id: 'idle', label: '空转', createdAt: 400 },
+    ],
+    runningIds: ['run1', 'run2'],
+  });
+  assert.deepEqual(out.members.map((m) => m.id), ['run1', 'run2', 'idle', 'old'], '在跑的在前，其余按开始时间倒序');
+  assert.deepEqual(out.members.map((m) => m.running), [true, true, false, false]);
+  assert.deepEqual(out.members[0], { id: 'run1', label: '阶段零 API', startAt: 300, running: true });
 });

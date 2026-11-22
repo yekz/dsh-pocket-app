@@ -33,10 +33,32 @@ class FootBarView(activity: Activity, private val shell: ShellActions) : FrameLa
   /** 横屏时这条栏收成右侧一条竖轨；竖屏是底部一条横栏。 */
   private var landscape = false
 
+  /**
+   * 原生模式隐藏底栏两端的操作键（工作区抽屉 / 侧边栏 / 右侧栏 / 横竖屏），
+   * 只留中间的进度胶囊。原生聊天页有自己的手势与布局，这些键会重复且干扰。
+   */
+  fun setNativeChrome(hidden: Boolean) {
+    left.visibility = if (hidden) View.GONE else View.VISIBLE
+    right.visibility = if (hidden) View.GONE else View.VISIBLE
+  }
+
   /** 底栏那颗横竖屏键的图标。要按当前方向换形状，所以要留住引用。 */
   private val orientGlyph: Glyphs.Orient
 
   private var insetBottom = -1
+
+  /** 浮窗是否摊开。胶囊的打开态配色与「点一下是开还是关」都由它决定。 */
+  private var panelOpen = false
+
+  /** 有进行中目标时胶囊旁挂一枚靶心。目标是最需要被看见的状态，不能只在浮窗里看。 */
+  private val goalGlyph: Glyphs.Target
+  private var goalActive = false
+
+  /** 上一拍读数。主题重绘时照着它们上色，否则文字会退回灰色、把「正在动」的信号丢掉。 */
+  private var lastTodo: LiveCount? = null
+  private var lastAgent: LiveCount? = null
+  private var lastTodoText = ""
+  private var lastAgentText = ""
 
   init {
     val p = Theme.palette(activity)
@@ -99,16 +121,26 @@ class FootBarView(activity: Activity, private val shell: ShellActions) : FrameLa
 
     todoLabel = Theme.text(activity, 11f, p.faint, Theme.Face.MONO)
     agentLabel = Theme.text(activity, 11f, p.faint, Theme.Face.MONO)
+    goalGlyph = Glyphs.Target(activity, p.lan, 13f)
     capsule = LinearLayout(activity).apply {
       orientation = LinearLayout.HORIZONTAL
       gravity = Gravity.CENTER_VERTICAL
-      // 点一下 = 展开/收起页面里的任务清单。为了看一眼进度先开抽屉、再滑回对话，
-      // 是这颗胶囊最没道理的地方。四周留 10×6 的空白把点击区撑到手指够得着。
+      // 点一下 = 摊开原生浮窗（任务 / 目标 / 智能体团队 / 共享任务），再点收起。
+      // 为了看一眼进度先开抽屉、再滑回对话，是这颗胶囊最没道理的地方。
+      // 四周留 10×6 的空白把点击区撑到手指够得着。
       isClickable = true
       isFocusable = true
       setPadding(dp(10f), dp(6f), dp(10f), dp(6f))
       visibility = GONE
-      setOnClickListener { shell.toggleTodos() }
+      setOnClickListener { shell.toggleLivePanel() }
+      // 靶心在最前：有目标在跑时，一眼先看见它，再看后面的计数。
+      addView(
+        goalGlyph,
+        LinearLayout.LayoutParams(dp(13f), dp(13f)).apply {
+          rightMargin = dp(CAPSULE_GAP_DP)
+        },
+      )
+      goalGlyph.visibility = View.GONE
       addView(todoLabel, LinearLayout.LayoutParams(ViewGroup.LayoutParams.WRAP_CONTENT, ViewGroup.LayoutParams.WRAP_CONTENT))
       addView(
         agentLabel,
@@ -249,8 +281,7 @@ class FootBarView(activity: Activity, private val shell: ShellActions) : FrameLa
     applyColors(left, p)
     applyColors(right, p)
     activeCount.setTextColor(p.muted)
-    todoLabel.setTextColor(p.faint)
-    agentLabel.setTextColor(p.faint)
+    applyCapsuleColors()
     // 方向可能在别处被改（设置页的「屏幕方向」），每次重绘都对一次形状。
     orientGlyph.setLandscape(shell.isLandscape())
     setLandscape(shell.isLandscape())
@@ -294,14 +325,60 @@ class FootBarView(activity: Activity, private val shell: ShellActions) : FrameLa
       divider.visibility = VISIBLE
     }
 
+    lastTodo = todo
+    lastAgent = agent
+    lastTodoText = todoText
+    lastAgentText = agentText
     todoLabel.text = todoText
     agentLabel.text = agentText
     todoLabel.visibility = if (todoText.isEmpty()) GONE else VISIBLE
     agentLabel.visibility = if (agentText.isEmpty()) GONE else VISIBLE
-    // 有在跑的才上色：颜色是「正在动」的信号，静态数字不该抢眼。
-    todoLabel.setTextColor(if ((todo?.inProgress ?: 0) > 0) p.lan else p.faint)
-    agentLabel.setTextColor(if ((agent?.running ?: 0) > 0) p.lan else p.faint)
-    capsule.visibility = if (todoText.isEmpty() && agentText.isEmpty()) GONE else VISIBLE
+    applyCapsuleColors()
+    // 有目标时即使计数为空也要露出胶囊——靶心本身就是「有目标在跑」的信号。
+    capsule.visibility = if (todoText.isEmpty() && agentText.isEmpty() && !goalActive) GONE else VISIBLE
+  }
+
+  /**
+   * 有进行中目标时点亮胶囊旁的靶心。
+   *
+   * 目标有无由壳从 liveSnapshot 判定后推过来：底栏不自己解析目标，
+   * 判定只写一处，免得底栏与浮窗各画一套。
+   */
+  fun renderGoal(active: Boolean) {
+    goalActive = active
+    goalGlyph.visibility = if (active) VISIBLE else GONE
+    val p = Theme.palette(context)
+    goalGlyph.setColor(if (panelOpen) p.clayDeep else p.lan)
+    if (lastTodoText.isEmpty() && lastAgentText.isEmpty() && !active) capsule.visibility = GONE
+    else capsule.visibility = VISIBLE
+  }
+
+  /** 浮窗开合时改胶囊的样子：摊开时整颗换成陶土淡底，提示「再点一下收起」。 */
+  fun setPanelOpen(open: Boolean) {
+    if (panelOpen == open) return
+    panelOpen = open
+    applyCapsuleColors()
+  }
+
+  /**
+   * 胶囊配色只有两种状态。
+   *
+   * 收起时按读数上色：有在跑的才用亮色，颜色是「正在动」的信号，静态数字不该抢眼。
+   * 摊开时两颗字都压成深陶土——底换成了陶土淡底，亮色在浅底上读不清。
+   */
+  private fun applyCapsuleColors() {
+    val p = Theme.palette(context)
+    if (panelOpen) {
+      capsule.background = Theme.rounded(p.clayWash, dp(10f).toFloat())
+      todoLabel.setTextColor(p.clayDeep)
+      agentLabel.setTextColor(p.clayDeep)
+      goalGlyph.setColor(p.clayDeep)
+      return
+    }
+    capsule.background = null
+    todoLabel.setTextColor(if ((lastTodo?.inProgress ?: 0) > 0) p.lan else p.faint)
+    agentLabel.setTextColor(if ((lastAgent?.running ?: 0) > 0) p.lan else p.faint)
+    goalGlyph.setColor(p.lan)
   }
 
   private fun applyColors(group: LinearLayout, p: Theme.Palette) {

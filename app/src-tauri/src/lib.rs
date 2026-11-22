@@ -20,6 +20,7 @@ mod embed_proxy;
 mod line;
 
 mod switch;
+mod view_state;
 /// 安卓原生壳的数据桥（Kotlin ↔ Rust）。见 docs/方案/2026-11-15-安卓原生化壳.md。
 mod native_bridge;
 mod native_log;
@@ -610,7 +611,7 @@ pub(crate) struct NavTarget {
     channel: String,
     /// 这次导航用的回环端口（0 = 没经中继，走真实地址）。
     relay_port: u16,
-    /// 已经拼好 token / pending 参数的完整入口地址。
+    /// 已经拼好 token 参数的完整入口地址。
     url: String,
 }
 
@@ -827,17 +828,19 @@ pub(crate) fn note_nav_ack(shared: &Shared, seq: u64) {
 ///
 /// `consistent` 表示派生状态是否都和权威对齐：任何一个派生写漏了，都能在 adb
 /// dump 里一眼看到，而不是靠真机白屏去猜。
-pub(crate) fn nav_state_payload(shared: &Shared) -> serde_json::Value {
+pub(crate) fn nav_state_payload(shared: &Shared, view_mode: &str) -> serde_json::Value {
     let st = shared.lock().unwrap_or_else(|e| e.into_inner());
-    let authority = st.nav_target.as_ref().map(|t| serde_json::json!({
-        "seq": t.seq,
-        "serverId": t.server_id,
-        "sessionId": t.session_id,
-        "workspace": t.workspace,
-        "channel": t.channel,
-        "relayPort": t.relay_port,
-        "url": t.url,
-    }));
+    let authority = st.nav_target.as_ref().map(|t| {
+        // 和 nav 事件共用同一份 ViewState 投影，验证钩子看到的就是订阅者收到的。
+        let vs = view_state::build_view_state(
+            t.seq, &t.server_id, &t.session_id, view_mode, &t.url,
+        );
+        let mut obj = vs.to_json().as_object().unwrap().clone();
+        obj.insert("workspace".into(), serde_json::json!(t.workspace));
+        obj.insert("channel".into(), serde_json::json!(t.channel));
+        obj.insert("relayPort".into(), serde_json::json!(t.relay_port));
+        serde_json::Value::Object(obj)
+    });
     let (seq, target_server, target_channel, target_port) = match &st.nav_target {
         Some(t) => (Some(t.seq), Some(t.server_id.as_str()), Some(t.channel.as_str()), t.relay_port),
         None => (None, None, None, 0),
@@ -1084,6 +1087,16 @@ fn bad_status_note(code: u16, resp: ureq::Response) -> String {
         return "中转通了，但电脑端「公网访问」没开".to_string();
     }
     format!("HTTP {code}")
+}
+
+/// 取数（会话/产物）的 ureq 错误翻译：5xx 的正文带人话时用正文，其余沿用连通性判定。
+/// ureq 默认把 4xx/5xx 当 Err(Status) 返回，`.call()?` 会提前短路，
+/// 所以 503 不能靠下面的 `if code >= 400` 分支接住，必须在这里翻译。
+fn fetch_call_error(err: ureq::Error, timeout_ms: u64) -> (u16, String) {
+    match err {
+        ureq::Error::Status(code, resp) if code >= 500 => (code, bad_status_note(code, resp)),
+        other => (0, why_failed(&other, timeout_ms)),
+    }
 }
 
 /// 进程级复用的 HTTP agent：ureq 的 Agent 内部带连接池，同一台电脑的重复探测会复用
@@ -1429,9 +1442,9 @@ pub const RELAY_PORT: u16 = 47821;
 /// 为什么必须换 IP：cookie 按域名存、不按端口存（RFC 6265）。只换端口的话
 /// 两台电脑共用一个 cookie 罐子，A 机的 token 会发给 B 机，验不过就进登录页。
 /// 127.0.0.0/8 整段在本机回环都可达，两个 IP + 两个端口 ⇒ cookie 与缓存天然分开。
-pub const RELAY_IP_A: &str = "127.0.0.1";
+pub const RELAY_IP_A: &str = "127.0.0.2";
 pub const RELAY_PORT_A: u16 = 47821;
-pub const RELAY_IP_B: &str = "127.0.0.2";
+pub const RELAY_IP_B: &str = "127.0.0.3";
 pub const RELAY_PORT_B: u16 = 47822;
 
 /// 端口 → 回环 IP。Kotlin 只报端口（它自己知道绑哪个 IP），这里按端口推 IP。
@@ -1602,12 +1615,14 @@ fn page_on_relay(app: &AppHandle) -> bool {
     let Ok(cur) = view.url() else {
         return false;
     };
-    if cur.scheme() != "http" {
-        return false;
-    }
-    // 页面停在中继上就是本机回环地址：换线只换转发目标，不重载页面。
-    let host = cur.host_str().unwrap_or_default();
-    host == RELAY_IP_A || host == RELAY_IP_B
+    // 收口到 view_state 的统一分类原语：先排除原生本地页，再认回环 host 白名单。
+    // 与 recover_active_view 共用同一份「当前页在哪」判据，不再各自拼 scheme + host。
+    crate::view_state::is_relay_host_page(
+        Some(cur.as_str()),
+        crate::view_state::LOCAL_APP_HOST,
+        RELAY_IP_A,
+        RELAY_IP_B,
+    )
 }
 
 /// 桌面端没有中继，这个判定恒假。
@@ -1618,9 +1633,8 @@ fn page_on_relay(_app: &AppHandle) -> bool {
 
 /// 两个地址是不是同一个来源（scheme + host + port）。
 ///
-/// 只比这三样，不比完整 URL：页面进了 DSH 之后地址栏是
-/// `https://<slug>.dsh-pocket.chonghuo.vip:8443/?token=…&dsh-pocket-pending=1`，
-/// 而 `entry_url` 拼出来的还带着 token、没有 pending，拿整串比永远不等。
+/// 只比这三样，不比完整 URL：页面进了 DSH 之后地址栏的 query 会随着
+/// token 握手变化，而 `entry_url` 拼出来的还带着 token，拿整串比永远不等。
 /// 反过来 scheme 也要比：同一台机器 http 与 https 是两个 cookie 域，
 /// 认错了会直接注入到一个没登录的页面上，症状是「点了没反应」。
 fn same_origin(a: &Url, b: &Url) -> bool {
@@ -1649,7 +1663,7 @@ fn mobile_page_on_server(app: &AppHandle, server: &Server) -> bool {
     if !matches!(cur.scheme(), "http" | "https") {
         return false;
     }
-    // 有中继时页面永远停在 127.0.0.1:<端口>，三条线的真实入口都不在这个地址上，
+    // 有中继时页面永远停在 <回环 IP>:<端口>，三条线的真实入口都不在这个地址上，
     // 拿它们比一个也不等。能不能原地注入由调用方按「active 是不是这台」判，
     // 这里只确认页面确实是那张远程页，不是本地列表页。
     let (slot_ip, slot_port) = relay_addr_for(&server.id);
@@ -2176,6 +2190,34 @@ fn platform_icon(platform: &str) -> &'static str {
     }
 }
 
+/// 把快照里学到的系统名写回地址簿条目。
+///
+/// 地址簿是「这台电脑是什么系统」的唯一家：在线时快照的 `host.platform` 只是
+/// 当时的读数，机器一离线就拿不到快照，图标只能靠地址簿里这一份。
+/// 返回是否真的变了（没变不写盘）。
+fn adopt_platform(servers: &mut [Server], id: &str, platform: &str) -> bool {
+    let platform = platform.trim();
+    if platform.is_empty() {
+        return false;
+    }
+    let Some(server) = servers.iter_mut().find(|s| s.id == id) else {
+        return false;
+    };
+    if server.platform.trim() == platform {
+        return false;
+    }
+    server.platform = platform.to_string();
+    true
+}
+
+/// 网页设置页保存时载荷里没有 `platform`：空值不能覆盖已经学到的系统名，
+/// 否则改一次密码图标就打回方框。显式给了值（导入地址簿）才按给的存。
+fn keep_learned_platform(incoming: &mut Server, existing: &Server) {
+    if incoming.platform.trim().is_empty() {
+        incoming.platform = existing.platform.clone();
+    }
+}
+
 /// 读一台机器当前会话的任务/子代理计数（底栏胶囊用）。
 ///
 /// 与 [collect_sessions] 不同，这里**不聚合全网**：底栏要的是「我现在看的这条会话
@@ -2222,7 +2264,7 @@ fn fetch_sessions(channel: &str, base: &str, pin: &str) -> Result<serde_json::Va
     // 每轮 ?token= 都记一次失败，能把 IP 锁在限速窗里（源码安全审计）。
     let res = app_tagged(agent.get(&sessions_url(base, pin)))
         .call()
-        .map_err(|e| (0, why_failed(&e, SESSIONS_TIMEOUT_MS)))?;
+        .map_err(|e| fetch_call_error(e, SESSIONS_TIMEOUT_MS))?;
     let code = res.status();
     // 线路名只从 LineId 取：以前按 lan/else 二分，relay 与 tailcat 都被叫成「公网」。
     let line = line::LineId::parse(channel).map_or("线路", |l| l.label());
@@ -2397,10 +2439,39 @@ fn push_sessions_snapshot(app: &AppHandle, payload: &serde_json::Value) {
     }
 }
 
+/// 把这一轮快照里学到的系统名写回地址簿。
+///
+/// 只在真的变了时落盘：正常轮询每几秒一轮，每次都写会把 settings.json 磨穿。
+/// `payload` 里的 `platform` 已按「地址簿优先、否则快照 host.platform」解析好。
+fn learn_platforms(app: &AppHandle, shared: &Shared, payload: &serde_json::Value) {
+    let changed = {
+        let mut st = shared.lock().unwrap_or_else(|e| e.into_inner());
+        let mut changed = false;
+        if let Some(entries) = payload.get("servers").and_then(|v| v.as_array()) {
+            for entry in entries {
+                let (Some(id), Some(platform)) = (
+                    entry.get("id").and_then(|v| v.as_str()),
+                    entry.get("platform").and_then(|v| v.as_str()),
+                ) else {
+                    continue;
+                };
+                changed |= adopt_platform(&mut st.servers, id, platform);
+            }
+        }
+        changed.then(|| st.servers.clone())
+    };
+    let Some(servers) = changed else { return };
+    if let Err(e) = write_servers(app, &servers) {
+        crate::native_log::log(format!("平台名写回地址簿失败：{e}"));
+    }
+}
+
 /// 聚合的唯一出口：collect → 真 diff → 写回 → emit → eval 补推。
 /// SSE 来帧、兜底轮询、用户点刷新、配置变更都只调它，不再各写一份 emit。
 fn recompute_sessions(app: &AppHandle, shared: &Shared) {
     let payload = collect_sessions(shared);
+    // 快照里带的系统名顺手写回地址簿：之后这台机器离线，图标还能画对。
+    learn_platforms(app, shared, &payload);
     let count = payload
         .get("servers")
         .and_then(|v| v.as_array())
@@ -2615,7 +2686,7 @@ fn fetch_artifacts(channel: &str, base: &str, pin: &str) -> Result<serde_json::V
     // 带 x-dsh-pocket-app：PIN 过期时不让每轮 ?token= 记一次猜密码（源码安全审计）。
     let res = app_tagged(agent.get(&artifacts_url(base, pin)))
         .call()
-        .map_err(|e| (0, why_failed(&e, SESSIONS_TIMEOUT_MS)))?;
+        .map_err(|e| fetch_call_error(e, SESSIONS_TIMEOUT_MS))?;
     let code = res.status();
     let line = line::LineId::parse(channel).map_or("线路", |l| l.label());
     // 旧插件没有产物端点：线路是通的，只是版本旧。说清楚比「没产物」有用。
@@ -2652,11 +2723,30 @@ fn artifact_entry_json(server: &Server, error: Option<String>, snapshot: Option<
     entry
 }
 
+/// 从上一轮快照里取某台机器的产物行，作为取数失败时的兜底。
+/// 只认「有产物且无 error」的行：上一轮若也是错误，拿来兜底只会把错误钉死在界面上。
+fn cached_artifacts<'a>(snapshot: &'a serde_json::Value, server_id: &str) -> Option<&'a serde_json::Value> {
+    let row = snapshot
+        .get("servers")?
+        .as_array()?
+        .iter()
+        .find(|e| e.get("id").and_then(|v| v.as_str()) == Some(server_id))?;
+    let has_artifacts = row.get("artifacts").and_then(|v| v.as_array()).map(|a| !a.is_empty()).unwrap_or(false);
+    let has_error = row.get("error").and_then(|v| v.as_str()).map(|s| !s.is_empty()).unwrap_or(false);
+    if has_artifacts && !has_error { Some(row) } else { None }
+}
+
 /// 聚合一次所有机器的产物快照。纯取数，不发事件（测试直接调它）。
 fn collect_artifacts(shared: &Shared) -> serde_json::Value {
-    let (servers, statuses, lan_capable, holds) = {
+    let (servers, statuses, lan_capable, holds, prev) = {
         let st = shared.lock().unwrap_or_else(|e| e.into_inner());
-        (st.servers.clone(), st.status.clone(), st.lan_capable, st.session_auth_hold.clone())
+        (
+            st.servers.clone(),
+            st.status.clone(),
+            st.lan_capable,
+            st.session_auth_hold.clone(),
+            st.artifacts_snapshot.clone(),
+        )
     };
     let now = Instant::now();
     let mut hold_until: Vec<(String, Instant)> = Vec::new();
@@ -2675,7 +2765,7 @@ fn collect_artifacts(shared: &Shared) -> serde_json::Value {
             candidates.retain(|c| c.0 != "lan");
         }
         if candidates.is_empty() {
-            entries.push(artifact_entry_json(server, None, None));
+            entries.push(artifact_entry_json(server, None, cached_artifacts(&prev, &server.id)));
             continue;
         }
         let mut last_err: Option<String> = None;
@@ -2696,7 +2786,13 @@ fn collect_artifacts(shared: &Shared) -> serde_json::Value {
             }
         }
         if !done {
-            entries.push(artifact_entry_json(server, last_err, None));
+            // 取数失败但上一轮有干净快照：继续显示产物，不写 error。
+            // 写了 error 界面会整块翻成错误行，就是用户看到的「一会儿 503，一会儿又出来」。
+            if let Some(cached) = cached_artifacts(&prev, &server.id) {
+                entries.push(artifact_entry_json(server, None, Some(cached)));
+            } else {
+                entries.push(artifact_entry_json(server, last_err, None));
+            }
         }
     }
 
@@ -2967,11 +3063,7 @@ fn open_session_js(session_id: &str, workspace: &str) -> String {
     return !!el && el.getAttribute('data-conversation-session') === id;
   }}
   function reveal() {{
-    // 过渡层按 dsh-pocket-pending 藏住了首页：会话切过去后揭盖。
-    // Observer 与 tick 都可能触发；__dshPocketReveal 内部有幂等保护。
-    if (typeof window.__dshPocketReveal === 'function') {{
-      try {{ window.__dshPocketReveal(); }} catch (e) {{}}
-    }}
+    // 会话已切过去，停掉 Observer；300ms 轮询兜底留给下面 tick 自己收尾。
     if (observer) {{ try {{ observer.disconnect(); }} catch (e) {{}} observer = null; }}
   }}
   function listed() {{
@@ -3008,7 +3100,7 @@ fn open_session_js(session_id: &str, workspace: &str) -> String {
     if (opened()) return;
     if (el && typeof el.click === 'function') el.click();
   }}
-  // 标记一出现就揭盖，不必等下一次 300ms 轮询：省掉平均 150ms、最坏 300ms 的固定延迟。
+  // 标记一出现就停掉 Observer，不必等下一次 300ms 轮询。
   // Observer 盯 property 变化，不依赖上游钩子按时调用；300ms 轮询留作兜底。
   try {{
     observer = new MutationObserver(function() {{
@@ -3022,8 +3114,7 @@ fn open_session_js(session_id: &str, workspace: &str) -> String {
     if (opened()) {{ reveal(); return; }}
     trigger();
     if (--left <= 0) {{
-      // 重试耗尽：钩子与列表都没点开。原地注入这条路走不通时也不能把用户
-      // 钉在过渡层上，先揭盖，让他自己点一下。
+      // 重试耗尽：钩子与列表都没点开，停掉 Observer，交给用户自己点。
       reveal();
       return;
     }}
@@ -3101,17 +3192,9 @@ fn new_session_js(workspace_id: &str) -> String {
     var hook = window.__dshPocketNewSession;
     if (typeof hook === 'function') {{
       try {{ hook(wid); }} catch (e) {{}}
-      // 跨机器切页时过渡层按 dsh-pocket-pending 藏住了首页；新会话已发起，
-      // 揭盖让宿主把它显示出来。同源注入时没有过渡层，这个调用是空转。
-      if (typeof window.__dshPocketReveal === 'function') {{
-        try {{ window.__dshPocketReveal(); }} catch (e) {{}}
-      }}
       return; // 钩子出现就调这一次，不再重试，避免建出多条
     }}
     if (--left <= 0) {{
-      if (typeof window.__dshPocketReveal === 'function') {{
-        try {{ window.__dshPocketReveal(); }} catch (e) {{}}
-      }}
       return;
     }}
     setTimeout(tick, 300);
@@ -3223,8 +3306,7 @@ pub(crate) fn open_session_inner(
 
     // 手机端只有一个 webview，而且它开机时停在本地列表页：只记 pending 没有任何人
     // 会去加载那台电脑，抽屉里点会话就变成「点了没反应」。这里顺着待办导航过去，
-    // `dsh-pocket-pending=1` 会让目标页在 document-start 先藏住首页，等
-    // on_page_load 把这条会话点开再揭。
+    // 让新页的 on_page_load 把这条会话点开。
     #[cfg(mobile)]
     {
         let mut navigated = false;
@@ -4797,24 +4879,24 @@ fn recover_active_view(app: &AppHandle, id: &str, channel: &str, url: &str) {
 
     #[cfg(mobile)]
     {
-        // 移动端是单 webview：只有当前确实停在远程页（http/https）时才导航，
-        // 避免把列表页冲掉。与 `open_view` 的 mobile 分支取同一个 webview。
+        // 移动端是单 webview。恢复导航前先过统一决策纯函数 decide_recovery_navigation：
+        // 只有当前确实停在远程页、且目标跨 origin 时才整页重载救 401。
+        // 旧代码只判 scheme + same_origin，把原生本地页 http://tauri.localhost/ 也当成
+        // 远程页（它也是 http），后台断线恢复时跨源导航走，用户看到「在原生页看着看着
+        // 自动变回网页，而顶栏按钮还显示网页（其实在 native）」。现在页面分类由纯函数
+        // 说了算，本地 app 页 / about:blank / 取不到地址一律不动。
         let webview = app
             .get_webview_window("main")
             .or_else(|| app.webview_windows().values().next().cloned());
         if let Some(w) = webview {
-            // `tauri::Url` 没有 Default，取不到当前地址就当不是远程页、直接不导航。
-            let Ok(cur) = w.url() else {
-                return;
-            };
-            if matches!(cur.scheme(), "http" | "https") {
-                match Url::parse(url) {
+            let cur = w.url().ok().map(|u| u.to_string());
+            if let Some(target) = view_state::decide_recovery_navigation(
+                cur.as_deref(),
+                url,
+                view_state::LOCAL_APP_HOST,
+            ) {
+                match Url::parse(&target) {
                     Ok(parsed) => {
-                        // 同 origin 不导航，交给页面自己重连；只有跨 origin（内网 ↔ 中转
-                        // / Tailcat）才不得不重载。
-                        if same_origin(&cur, &parsed) {
-                            return;
-                        }
                         let _ = w.navigate(parsed);
                     }
                     Err(e) => eprintln!("recover navigate failed (bad url): {e}"),
@@ -5192,9 +5274,8 @@ pub(crate) fn connect_to(
         "pin",
         format!("访问密码已通过（{}）", line::LineId::parse(&chosen).map_or("线路", |l| l.label())),
     );
-    // 跨机器切会话：有 pending 就让目标页在 document-start 藏住首页，等
-    // open_session_js 点开会话再揭。横屏还要把布局写死在 URL 里，否则首帧
-    // 会按窄视口回落成手机版（用户看到「电脑版变手机版」）。
+    // 横屏要把布局写死在 URL 里，否则首帧会按窄视口回落成手机版
+    //（用户看到「电脑版变手机版」）。
     {
         // 每次导航都给地址加一个不同的一次性参数。
         //
@@ -5206,16 +5287,8 @@ pub(crate) fn connect_to(
         // 这个参数只给 WebView 认，中继转发前会摘掉，不进上游。
         static NAV_BUST: AtomicU64 = AtomicU64::new(1);
         let bust = NAV_BUST.fetch_add(1, Ordering::Relaxed);
-        let st = shared.lock().unwrap_or_else(|e| e.into_inner());
-        let has_pending = st.pending_sessions.contains_key(&pending_label(id, &chosen))
-            || line::LineId::ALL
-                .iter()
-                .any(|l| st.pending_sessions.contains_key(&view_label(id, l.as_str())));
         let mut params: Vec<String> = Vec::new();
         params.push(format!("{NAV_BUST_PARAM}={bust}"));
-        if has_pending {
-            params.push("dsh-pocket-pending=1".to_string());
-        }
         if desktop_layout {
             params.push("dsh-layout=desktop".to_string());
         }
@@ -5265,16 +5338,19 @@ pub(crate) fn connect_to(
             // 权威 + 由它派生的中继目标同帧下发：Kotlin 收到后不需要再自己拼目标，
             // 只按 lineRelay 落地即可（和验证钩子 navState 读的是同一份派生）。
             let relay = crate::native_bridge::relay_target(&st.servers, &st.status, st.active.as_ref());
-            crate::native_bridge::push_event("nav", &serde_json::json!({
-                "seq": t.seq,
-                "serverId": t.server_id,
-                "sessionId": t.session_id,
-                "workspace": t.workspace,
-                "channel": t.channel,
-                "relayPort": t.relay_port,
-                "url": t.url,
-                "lineRelay": relay,
-            }));
+            // 视图状态走单一投影：导航身份 + settings 权威 viewMode + 由 url 推导的
+            // pageKind。Kotlin 三栏订阅这同一份 shape，不再各自从 bootstrap / url 反推，
+            // 避免「按钮是 native、内容被换成网页」的状态与内容分离。
+            let vs = view_state::build_view_state(
+                t.seq, &t.server_id, &t.session_id,
+                &load_settings(app).view_mode, &t.url,
+            );
+            let mut nav = vs.to_json().as_object().unwrap().clone();
+            nav.insert("workspace".into(), serde_json::json!(t.workspace));
+            nav.insert("channel".into(), serde_json::json!(t.channel));
+            nav.insert("relayPort".into(), serde_json::json!(t.relay_port));
+            nav.insert("lineRelay".into(), relay);
+            crate::native_bridge::push_event("nav", &serde_json::Value::Object(nav));
         }
     }
     report_open_progress(app, "switch", format!("切到「{}」，正在换转发目标", server.name));
@@ -5630,7 +5706,11 @@ pub(crate) fn save_server_inner(
     let servers = {
         let mut st = shared.lock().unwrap_or_else(|e| e.into_inner());
         match st.servers.iter_mut().find(|s| s.id == server.id) {
-            Some(existing) => *existing = server.clone(),
+            Some(existing) => {
+                // 载荷里没有 platform 时保住已学到的值，别把图标打回方框。
+                keep_learned_platform(&mut server, existing);
+                *existing = server.clone();
+            }
             None => st.servers.push(server.clone()),
         }
         let servers = st.servers.clone();
@@ -5741,6 +5821,9 @@ pub(crate) fn set_view_mode_inner(app: &AppHandle, mode: &str) -> String {
     if let Err(e) = write_settings(app, &settings) {
         eprintln!("写视图模式失败：{e}");
     }
+    // 模式是跨三栏（Kotlin 顶/底/右 + 本地页前端）的共享状态。写完权威立刻广播,
+    // 订阅者据此刷新自己的视图，不再各自读过期快照/镜像。
+    let _ = app.emit("pocket://view-mode", serde_json::json!({ "mode": settings.view_mode }));
     settings.view_mode
 }
 
@@ -7057,6 +7140,16 @@ const INJECT_JS: &str = r#"
       liveSidSent = sid;
     } catch (e) {}
   }
+
+  // 原生壳重挂（切日夜）后收不到第二次上报：上面的去重让同一个会话只喊一次。
+  // 壳装好后主动问一句，才有东西把胶囊和标题补回来。
+  window.__pocketSessionNow = function () {
+    try {
+      return pocketCurrentSession() || '';
+    } catch (e) {
+      return '';
+    }
+  };
 
   function pocketLiveTick() {
     if (!pocketLiveBoxes()) return;

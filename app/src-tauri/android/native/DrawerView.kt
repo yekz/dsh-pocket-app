@@ -69,6 +69,11 @@ class DrawerView(private val activity: Activity, private val shell: ShellActions
   private val activeScroll = ScrollView(activity)
   /** 进行中区内容层：上下留白给在这里，两条描边贴在它外侧。 */
   private val activePad = LinearLayout(activity)
+  /** 进行中区顶部的目标靶心：有进行中目标时露出来，和底栏那颗同一信号。 */
+  private val goalGlyph: Glyphs.Target = Glyphs.Target(activity, Theme.palette(activity).lan, 13f)
+  private var goalActive = false
+  /** 最近一次画的会话快照：目标态变化时重算进行中区要用，避免再向壳要一份。 */
+  private var lastSnapshot: SessionSnapshot? = null
   /** 底栏上方那条线：进行中区自己带下描边时它让位，免得两条线叠在一起。 */
   private var footLine: View? = null
   private var version: TextView? = null
@@ -195,6 +200,15 @@ class DrawerView(private val activity: Activity, private val shell: ShellActions
     activePad.setPadding(0, dp(ACTIVE_GAP_DP), 0, dp(ACTIVE_GAP_DP))
     // 不写「进行中」三个字：这一区靠两条线、靠呼吸点、靠它在滚动区之外的固定位置
     // 已经能认出来，再加一行标题就是把本来就不宽的地方又切一刀。
+    // 唯一的例外是目标靶心：有目标在跑时挂在进行中区顶部，它是状态，不是标题。
+    goalGlyph.visibility = View.GONE
+    activePad.addView(
+      goalGlyph,
+      LinearLayout.LayoutParams(dp(13f), dp(13f)).apply {
+        leftMargin = dp(2f)
+        bottomMargin = dp(4f)
+      },
+    )
     activeList.orientation = LinearLayout.VERTICAL
     activeScroll.isVerticalScrollBarEnabled = false
     activeScroll.addView(
@@ -225,10 +239,25 @@ class DrawerView(private val activity: Activity, private val shell: ShellActions
   }
 
   /**
+   * 有进行中目标时点亮进行中区顶部的靶心。
+   *
+   * 与底栏同一信号，由壳从 liveSnapshot 判定后推过来。改了目标态就重画进行中区，
+   * 否则「没有会话但有目标」时这一区不会露出来。
+   */
+  fun renderGoal(active: Boolean) {
+    if (goalActive == active) return
+    goalActive = active
+    val p = Theme.palette(context)
+    goalGlyph.setColor(p.lan)
+    lastSnapshot?.let { renderActive(it, p) }
+  }
+
+  /**
    * 数据变了才重画；同一份数据重复进来什么都不做。
    * 折叠状态不参与签名——折叠是本地视图状态，不该让它触发重画。
    */
   fun render(snapshot: SessionSnapshot) {
+    lastSnapshot = snapshot
     val sig = signature(snapshot)
     if (sig == lastSig && list.childCount > 0) return
     lastSig = sig
@@ -402,8 +431,7 @@ class DrawerView(private val activity: Activity, private val shell: ShellActions
   /**
    * 画「进行中」那一列：所有 running 的会话，跨机器、跨工作区。
    *
-   * 上限三条：再多就把抽屉顶掉一半，而用户要的是「一眼看到还在跑」，不是列全。
-   * 有几件列几件；行数多到吃紧时这一列自己滚，不挤列表。
+   * 有几件列几件：条目多到吃紧时这一列自己滚，不挤列表。
    * 点条目仍然是 [openSession] 那条路，和列表里的行没有分叉。
    */
   private fun renderActive(snapshot: SessionSnapshot, p: Theme.Palette) {
@@ -414,15 +442,17 @@ class DrawerView(private val activity: Activity, private val shell: ShellActions
     // 判定写两遍，两处迟早对不上——一处改了另一处忘改，就是「抽屉里有 3 条、
     // 底栏写 2」这种没法解释的错。
     val listed = shell.activeSessions()
-    if (listed.isEmpty()) {
+    if (listed.isEmpty() && !goalActive) {
       activeBox.visibility = View.GONE
       footLine?.visibility = View.VISIBLE
       return
     }
     activeBox.visibility = View.VISIBLE
+    // 靶心跟着目标有无走：没有会话但有目标时，进行中区只剩这枚靶心也要露出来。
+    goalGlyph.visibility = if (goalActive) View.VISIBLE else View.GONE
     // 这一区自己带了下描边，底栏那条线让位，否则两条线叠成一条粗线。
     footLine?.visibility = View.GONE
-    // 全部列出来，不截断：截到三条时剩下的只能靠「还有 N 条」猜，猜不到是哪件。
+    // 全部列出来，不截断：截断后剩下的只能靠「还有 N 条」猜，猜不到是哪件。
     listed.forEach { (serverId, platform, session) ->
       activeList.addView(
         activeRow(serverId, platform, session, p),
@@ -563,7 +593,7 @@ class DrawerView(private val activity: Activity, private val shell: ShellActions
       shell.closeDrawer()
       shell.openSessionInMode(serverId, session.id)
     }
-    return withExtras(row, session, p)
+    return withExtras(row, session, serverId, p)
   }
 
   /** 徽标：人形图标 + `在跑/总数`。有人干活时用 lan，全闲下来就灰掉。 */
@@ -606,17 +636,18 @@ class DrawerView(private val activity: Activity, private val shell: ShellActions
   }
 
 
+  /** 树只列「现在在跑」的人：有几个就列几个，不按条数截断（用户 2026-11-20 要求）。
+   *  等你回答的人排最前——他卡着整条链，最该被先看见；同组里保持插件给的顺序。 */
   private fun treePlanOf(session: SessionRow): TreePlan {
-    val agents = session.agents ?: return TreePlan(emptyList(), 0)
-    if (agents.total <= 0) return TreePlan(emptyList(), 0)
-    val listed = agents.rows.take(AGENT_TREE_MAX)
-    return TreePlan(listed, maxOf(agents.working - listed.size, 0))
+    val agents = session.agents ?: return TreePlan(emptyList())
+    if (agents.total <= 0) return TreePlan(emptyList())
+    return TreePlan(agents.rows.sortedByDescending { it.waiting.isNotEmpty() })
   }
 
   private fun treeHeightOf(session: SessionRow): Float {
     val plan = treePlanOf(session)
     if (plan.listed.isEmpty()) return 0f
-    return ACTIVE_TREE_GAP_DP + plan.lines * ACTIVE_TREE_DP
+    return ACTIVE_TREE_GAP_DP + plan.listed.size * ACTIVE_TREE_DP
   }
 
   /**
@@ -626,7 +657,7 @@ class DrawerView(private val activity: Activity, private val shell: ShellActions
    * 条左边与标题对齐（12 内边距 + 12 图标 + 10 间距 = 34dp），右边与行内边距对齐：
    * 这样它读起来是标题的下一行，而不是横跨整块牌面的一条装饰线。
    */
-  private fun withExtras(line: View, session: SessionRow, p: Theme.Palette): View {
+  private fun withExtras(line: View, session: SessionRow, serverId: String, p: Theme.Palette): View {
     val tasks = session.tasks?.takeIf { it.total > 0 }
     val plan = treePlanOf(session)
     // 没有进度条也没有树：把标题行原样交给调用方，多包一层容器白多一次测量。
@@ -661,15 +692,8 @@ class DrawerView(private val activity: Activity, private val shell: ShellActions
       val gap = dp(ACTIVE_TREE_GAP_DP)
       col.addView(View(context), LinearLayout.LayoutParams(ViewGroup.LayoutParams.MATCH_PARENT, gap))
       plan.listed.forEachIndexed { index, agent ->
-        val last = index == plan.listed.size - 1 && plan.more.isEmpty()
         col.addView(
-          treeRow(agent.label, agent.startAt, last, p),
-          LinearLayout.LayoutParams(ViewGroup.LayoutParams.MATCH_PARENT, dp(ACTIVE_TREE_DP)),
-        )
-      }
-      if (plan.more.isNotEmpty()) {
-        col.addView(
-          treeMoreRow(plan.more, p),
+          treeRow(agent, serverId, index == plan.listed.size - 1, p),
           LinearLayout.LayoutParams(ViewGroup.LayoutParams.MATCH_PARENT, dp(ACTIVE_TREE_DP)),
         )
       }
@@ -683,55 +707,47 @@ class DrawerView(private val activity: Activity, private val shell: ShellActions
    * 竖线走在 34dp（和标题左沿同一条线），横段走 10dp 接到名字；
    * 最后一行只画上半段，树才有个收口而不是一直垂到屏幕外。
    */
-  private fun treeRow(label: String, startAt: Long, last: Boolean, p: Theme.Palette): View {
+  private fun treeRow(agent: AgentRow, serverId: String, last: Boolean, p: Theme.Palette): View {
+    val waiting = agent.waiting
     val row = LinearLayout(context).apply {
       orientation = LinearLayout.HORIZONTAL
       gravity = Gravity.CENTER_VERTICAL
+      isClickable = true
+      isFocusable = true
+      // 点这一行直接下钻到子会话。不这么做的话，「等你回答」只能看不能点，
+      // 用户还得回到主列表里翻那台机器的会话——那棵树上明明就有这个孩子。
+      setOnClickListener { shell.openSessionInMode(serverId, agent.id) }
     }
     row.addView(
       TreeElbow(context, p.lineStrong, last, dp(TREE_INDENT_DP), dp(10f)),
       LinearLayout.LayoutParams(dp(TREE_INDENT_DP + 10f), ViewGroup.LayoutParams.MATCH_PARENT),
     )
+    // 等你回答：换成红问号，读屏念出问题本身，一眼能认出是它卡住了。
     row.addView(
-      Glyphs.Pulse(context, p.lan, 5f, true),
-      LinearLayout.LayoutParams(dp(5f), dp(5f)).apply { rightMargin = dp(7f) },
+      if (waiting.isNotEmpty()) Glyphs.Ask(context, p.off, 12f) else Glyphs.Pulse(context, p.lan, 5f, true),
+      LinearLayout.LayoutParams(dp(if (waiting.isNotEmpty()) 12f else 5f), dp(if (waiting.isNotEmpty()) 12f else 5f)).apply {
+        rightMargin = dp(7f)
+      },
     )
     row.addView(
       Theme.text(context, 11.5f, p.ink2).apply {
-        text = label
+        text = agent.label
         maxLines = 1
         ellipsize = TextUtils.TruncateAt.END
       },
       LinearLayout.LayoutParams(0, ViewGroup.LayoutParams.WRAP_CONTENT, 1f),
     )
     // 从它自己开始的那一刻算，不是从父会话提问算：树上每一行说的是「这个人干了多久」。
-    if (startAt > 0) {
+    if (agent.startAt > 0) {
       val clock = Theme.text(context, 10.5f, p.muted, Theme.Face.MONO).apply {
-        text = elapsedSince(startAt, System.currentTimeMillis())
+        text = elapsedSince(agent.startAt, System.currentTimeMillis())
         includeFontPadding = false
         gravity = Gravity.END
       }
       row.addView(clock, wrap().apply { rightMargin = dp(14f) })
-      activeTicks.add(clock to startAt)
+      activeTicks.add(clock to agent.startAt)
     }
-    row.contentDescription = label
-    return row
-  }
-
-  /** 树的收口：挤不下的在跑者折成一行字，不各占一行。 */
-  private fun treeMoreRow(text: String, p: Theme.Palette): View {
-    val row = LinearLayout(context).apply {
-      orientation = LinearLayout.HORIZONTAL
-      gravity = Gravity.CENTER_VERTICAL
-    }
-    row.addView(
-      TreeElbow(context, p.lineStrong, true, dp(TREE_INDENT_DP), dp(10f)),
-      LinearLayout.LayoutParams(dp(TREE_INDENT_DP + 10f), ViewGroup.LayoutParams.MATCH_PARENT),
-    )
-    row.addView(
-      Theme.text(context, 11.5f, p.muted).apply { this.text = text },
-      LinearLayout.LayoutParams(0, ViewGroup.LayoutParams.WRAP_CONTENT, 1f),
-    )
+    row.contentDescription = if (waiting.isNotEmpty()) "${agent.label} 等你回答：$waiting" else agent.label
     return row
   }
 
@@ -832,7 +848,28 @@ class DrawerView(private val activity: Activity, private val shell: ShellActions
       row.addView(chip, wrap().apply { leftMargin = dp(10f) })
     }
 
+    // 归档按钮：running 会话不给图标（宿主会拒绝归档活动会话）。
+    // 初始 GONE，长按会话行才露出；点图标独立消费事件，不冒泡去开会话。
+    val archiveIcon: View = if (!session.running) {
+      Glyphs.Archive(context, p.muted, 15f).apply {
+        visibility = View.GONE
+        isClickable = true
+        setOnClickListener { shell.archiveSession(serverId, session.id) }
+      }
+    } else {
+      View(context).apply { visibility = View.GONE }
+    }
+    row.addView(archiveIcon, wrap().apply { leftMargin = dp(8f) })
+
     row.contentDescription = label
+    row.setOnLongClickListener {
+      if (!session.running) {
+        archiveIcon.visibility = View.VISIBLE
+        true
+      } else {
+        false
+      }
+    }
     row.setOnClickListener {
       // 点会话就是真导航：原生壳收起来，Rust 那条 `open_session_inner` 与页面点
       // 走的是同一份逻辑，不会出现「原生点没反应、页面点正常」这种分叉。
@@ -1417,8 +1454,6 @@ class DrawerView(private val activity: Activity, private val shell: ShellActions
     const val ACTIVE_TREE_GAP_DP = 2f
     /** 树的左沿：与标题左边界同一条线（12 内边距 + 12 图标 + 10 间距）。 */
     const val TREE_INDENT_DP = 34f
-    /** 树上最多画几个在跑的；再多就把这一列吃掉。 */
-    const val AGENT_TREE_MAX = 3
     /** 计数徽标前那枚图标的边长：和行尾 12dp 的平台/模型图标同一档，略小一圈不抢戏。 */
     const val COUNT_ICON_DP = 11f
     /** 抽屉底栏高度：与 0.3.85 的 `.pd-foot` 40px 对齐。 */
@@ -1458,17 +1493,12 @@ private class LineSlot(
 )
 
 /**
- * 树的分层：在跑的最多 [AGENT_TREE_MAX] 条，挤不下的折成末尾一行。
+ * 树的分层：在跑的几个就列几行。
  *
  * 树只回答「现在谁在干」。已经跑完的人一条都不上树，也不报数：徽标的分母
  * 已经写清了总数，再补一行跑完多少是把账单塞进答案里，读起来像还有活没干完。
- * 挤不下的在跑者必须单独报数，否则「5 个在跑只画 3 行」会让人以为只派了 3 个人。
  */
-private class TreePlan(val listed: List<AgentRow>, val hiddenRunning: Int) {
-  val more: String get() = if (hiddenRunning > 0) "还有 $hiddenRunning 个在跑" else ""
-
-  val lines: Int get() = listed.size + if (more.isEmpty()) 0 else 1
-}
+private class TreePlan(val listed: List<AgentRow>)
 
 /**
  * 抽屉底栏的一颗工具键：38×38、按下垫一层 wash。

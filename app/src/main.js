@@ -6,7 +6,9 @@ import { checkUpdate, downloadAndInstall, setUpdHandler, startAutoCheck } from '
 import { effectiveStatus, webviewProbe, FALLBACK_TTL_MS } from './probe-fallback.js';
 import { lineCells } from './line-cells.js';
 import { pixelToFraction, edgesToHandles, clampFraction } from './split-layout.js';
-import { readViewMode, writeViewMode } from './chat-config.js';
+import { writeViewMode } from './chat-config.js';
+import { createLandingCoordinator } from './landing-epoch.js';
+import { createViewModeStore } from './view-mode-store.js';
 // 模型品牌图标：构建期从 dsh-claude-style 的 Lobe mark 裁好、随 App 一起打包。
 // 放 .json 而不是 .js 是为了让守卫测试直接 JSON.parse 校验（见 test/guards/brand-marks.test.js）。
 import marks from './brand-marks.json';
@@ -27,6 +29,13 @@ function hideBootCover() {
   document.documentElement.removeAttribute('data-boot-cover');
 }
 setTimeout(hideBootCover, 8000);
+// 落地的唯一代次源：遮罩揭盖、历史异步注入都认它的 epoch。
+// 旧实现的遮罩只能等 8s 兜底定时器揭，用户以为「卡住」；历史回包也没有代次，
+// 旧会话的刷新会盖掉新会话。统一从这里发号，过期结果一律不作数。
+const landing = createLandingCoordinator();
+// 视图模式的单一内存权威：来自 Rust get_view_mode / pocket://view-mode。
+// 所有模式判断读它，不再从 localStorage 镜像猜。
+const viewModeStore = createViewModeStore();
 
 const el = (tag, props = {}, ...kids) => {
   const n = document.createElement(tag);
@@ -84,7 +93,13 @@ export function parseQr(raw) {
 }
 
 let servers = [];
-let statusMap = {};   // id → LineStatus（含 lanNote / wanNote）
+let statusMap = {};   // id → LineStatus（含 lanNote / wanNote / beat）
+
+// 网页壳抽屉心跳条的格数。与原生 Beat.STRIP_CELLS 同口径：16 格约两分钟历史。
+// 档位阈值只在 Rust 的 beat_sample 定（BEAT_FAST_MS 等），这里只认 sample.level。
+const BEAT_STRIP_CELLS = 16;
+// 诊断面板只留一张：抽屉频繁重画，重复 append <dialog> 会堆出多层遮罩。
+let beatDlg = null;
 // id → { lan/wan: {ok, ms, at} }：WebView 网络栈的复核结果。
 // macOS「本地网络」权限可能只拦 App 主进程里的 Rust 裸 socket，而 WebView 能连通；
 // 卡片读 effectiveStatus() 合并后的结果，避免「卡片离线、点打开却能进页面」。
@@ -585,6 +600,77 @@ function renderDrawer() {
     return el('span', { class: 'model' }, badge, el('span', { class: 'mname', text: shortModel(model.model, model.brand) }));
   }
 
+  /**
+   * 16 格心跳条：旧左新右，只取最近 16 个采样。
+   * 档位阈值只在 Rust 的 beat_sample 定；这里原样透传 sample.level，网页壳不重算。
+   * 窗口不足 16 格时左边补空格（data-level="x"），条宽不随数据量跳动。
+   */
+  function beatStrip(server) {
+    const st = statusMap[server.id];
+    const beat = Array.isArray(st?.beat) ? st.beat : [];
+    const samples = beat.slice(-BEAT_STRIP_CELLS);
+    const strip = el('div', {
+      class: 'dm-beat',
+      'data-dsh-pocket-beat': '',
+      role: 'button',
+      tabIndex: 0,
+      'aria-label': (server.name || '电脑') + ' 的心跳，点击查看诊断',
+      onclick: () => openHeartbeat(server),
+      onkeydown: (e) => {
+        if (e.key === 'Enter' || e.key === ' ') {
+          e.preventDefault();
+          openHeartbeat(server);
+        }
+      },
+    });
+    for (let i = 0; i < BEAT_STRIP_CELLS; i++) {
+      const s = samples[i];
+      strip.append(el('span', {
+        class: 'dm-beat-cell',
+        'data-level': s ? String(s.level) : 'x',
+        title: s ? (s.ms == null ? '不通' : s.ms + ' ms') : '无数据',
+      }));
+    }
+    return strip;
+  }
+
+  /** 点击心跳条开的诊断面板：展示该机每个采样的时间/通道/耗时/档位。 */
+  function openHeartbeat(server) {
+    const st = statusMap[server.id];
+    const beat = Array.isArray(st?.beat) ? st.beat : [];
+    if (!beatDlg) {
+      beatDlg = el('dialog', { class: 'beat-dlg', 'data-dsh-pocket-beat-panel': '' });
+      // 点遮罩关掉面板，与 #editor / #scanner 的原生 dialog 行为一致。
+      beatDlg.addEventListener('click', (e) => {
+        if (e.target === beatDlg) beatDlg.close();
+      });
+      document.body.append(beatDlg);
+    }
+    const list = el('div', { class: 'beat-list' });
+    if (!beat.length) list.append(el('div', { class: 'beat-empty', text: '暂无心跳采样' }));
+    for (const s of beat) {
+      const ms = s.ms == null ? '不通' : s.ms + ' ms';
+      const ch = s.ch === 'lan' ? '内网' : s.ch === 'wan' ? '公网' : '离线';
+      const lv = s.level === 2 ? '快' : s.level === 1 ? '慢' : '断';
+      list.append(el('div', { class: 'beat-row' },
+        el('span', { class: 'beat-at', text: new Date(s.at).toLocaleTimeString() }),
+        el('span', { class: 'beat-ch', text: ch }),
+        el('span', { class: 'beat-ms', text: ms }),
+        el('span', { class: 'beat-level', text: lv }),
+      ));
+    }
+    const close = el('button', {
+      class: 'beat-close', type: 'button', text: '关闭',
+      onclick: () => beatDlg.close(),
+    });
+    beatDlg.replaceChildren(
+      el('div', { class: 'beat-head', text: (server.name || '电脑') + ' · 心跳明细' }),
+      list,
+      close,
+    );
+    if (!beatDlg.open) beatDlg.showModal();
+  }
+
   /** 机器行右侧：只画**当前正在走**那条线的名字与延迟。 */
   // 以前内网、公网各画一行带绿点，用户得自己在两条读数里猜「现在走哪条」；
   // 切网期间两行都还是上一张网的旧读数，看着像「明明通着却很慢」。
@@ -605,6 +691,7 @@ function renderDrawer() {
         el('span', { class: 'k', text: label || '线路' }),
         el('span', { class: 'v', text }),
       ),
+      beatStrip(server),
     );
   }
 
@@ -787,7 +874,7 @@ async function pickSession(server, sess) {
   noteViewed(server.id, sess.id);
   activeSession = `${server.id}:${sess.id}`;
 
-  if (readViewMode() === 'native') {
+  if (viewModeStore.get() === 'native') {
     void openChatView(server.id, sess.id);
     return;
   }
@@ -795,9 +882,9 @@ async function pickSession(server, sess) {
   showView('session');
   const target = servers.find((s) => s.id === server.id) ?? { id: server.id, name: server.name };
   try {
-    // 直接点名要哪条会话：Rust 那边会带上 dsh-pocket-pending=1 导航，宿主页加载完
-    // 由 on_page_load 把它点开。不能先 connect() 再 open_session——connect() 有一发
-    // 500ms 的兜底跳转，会把带 pending 的那次导航盖成首页（屏幕上是「Welcome back」）。
+    // 直接点名要哪条会话：Rust 那边导航到目标页后由 on_page_load 按 webview
+    // label 取 pending_sessions 里的会话并点开。不能先 connect() 再 open_session——
+    // connect() 有一发 500ms 的兜底跳转，会把那次导航盖成首页（屏幕上是「Welcome back」）。
     await invoke('open_session', { id: server.id, sessionId: sess.id });
   } catch (err) {
     try {
@@ -952,27 +1039,42 @@ async function openChatView(serverId, sessionId) {
   };
   report('info', `openChatView server=${serverId || '(空)'} session=${sessionId || '(空)'}`
     + ` invoke=${typeof window.__TAURI__?.core?.invoke} Channel=${typeof window.__TAURI__?.core?.Channel}`);
+  // 一次落地从这里开始：盖上遮罩、拿到 epoch。下面任何出口（成功 / 用户已切走 /
+  // import 失败退回网页）都在 finally 里按 epoch 揭盖，不再干等 8s 兜底定时器。
+  const { epoch } = landing.begin(serverId, sessionId);
   chatTarget = { serverId, sessionId };
-  // 会话绑定单一权威源：点会话的这一刻就把机器+会话一次性报给原生壳。
-  // 顶栏的平台图标/标题据此立即重画，不再靠 2 秒一轮的快照慢慢猜——
-  // 快照只做冷启动兜底。改动要同步 tools/patch-android-gradle.mjs 的桥模板。
-  try { window.PocketUI?.noteTarget?.(serverId, sessionId); } catch (e) { /* 没有原生桥时忽略 */ }
-  showView('chat');
-  const root = $('#chatRoot');
-  if (!root) return;
   try {
+    // 会话绑定单一权威源：点会话的这一刻就把机器+会话一次性报给原生壳。
+    // 顶栏的平台图标/标题据此立即重画，不再靠 2 秒一轮的快照慢慢猜——
+    // 快照只做冷启动兜底。改动要同步 tools/patch-android-gradle.mjs 的桥模板。
+    try { window.PocketUI?.noteTarget?.(serverId, sessionId); } catch (e) { /* 没有原生桥时忽略 */ }
+    // 原生聊天页打开的任何会话都要登记「最近看过」，和点抽屉会话走同一套账：
+    // 切模式回原生若落地参数缺失会退化到 lastViewed()/fallbackSession()，
+    // 这里不记，那条账就停在旧会话，表现为「当前会话不加载，切别条才显示」。
+    noteViewed(serverId, sessionId);
+    showView('chat');
+    const root = $('#chatRoot');
+    if (!root) return;
+    // P3：Android 原生模式由 Kotlin NativeChatView 接管聊天画面，这里不再挂载 React chat.jsx。
+    if (viewModeStore.get() === 'native') return;
     const { mountChat } = await import('./chat.jsx');
     // 挂载期间用户可能已经切走了：以当前视图为准，别把聊天页又亮出来。
     if (document.body.dataset.view !== 'chat' || !chatTarget) return;
     if (chatUnmount) chatUnmount();
-    chatUnmount = mountChat(root, chatTarget);
+    // 把本次 epoch 交给历史注入：后台刷新回来时若已不是当前落地，结果丢弃。
+    chatUnmount = mountChat(root, chatTarget, {
+      isCurrent: () => landing.isCurrent(epoch),
+    });
   } catch (err) {
     console.error('[chat] 原生聊天加载失败', err);
     report('error', `[chat] 原生聊天加载失败：${err?.message ?? err}（stack=${String(err?.stack ?? '').slice(0, 300)}）`);
-    writeViewMode('web');
+    viewModeStore.apply('web');
     updateModeBtn();
     showView('session');
     void resumeLast();
+  } finally {
+    landing.reveal(epoch);
+    hideBootCover();
   }
 }
 
@@ -980,15 +1082,17 @@ async function openChatView(serverId, sessionId) {
 function updateModeBtn() {
   const btn = $('#modeBtn');
   if (!btn) return;
-  const native = readViewMode() === 'native';
+  const native = viewModeStore.get() === 'native';
   btn.textContent = native ? '网页' : '原生';
   btn.title = native ? '切回网页版会话' : '用本地原生页看会话（免下载远程整页）';
 }
 
-/** 切换模式：记住选择。切到原生时若有最近看过的会话就直接开聊天页。 */
+/** 切换模式：写 Rust 权威（Rust emit pocket://view-mode 回灌前端），切原生就开聊天页。 */
 function toggleMode() {
-  const next = readViewMode() === 'native' ? 'web' : 'native';
-  writeViewMode(next);
+  const next = viewModeStore.get() === 'native' ? 'web' : 'native';
+  // 先本地 apply 立即反馈，再写 Rust 权威；Rust emit 回来同值不重复通知。
+  viewModeStore.apply(next);
+  void invoke('set_view_mode', { mode: next }).catch(() => { /* Rust 不可用时保留本地态 */ });
   updateModeBtn();
   if (next === 'native') {
     const viewed = lastViewed();
@@ -1037,7 +1141,7 @@ async function resumeLast() {
   if (!server) return false;
   // 原生模式：不连远程整页，直接开本地聊天页。没有服务器记录也要能开——
   // 聊天页靠 id 转发，服务器是否在地址簿里由端点握手时报错。
-  if (readViewMode() === 'native') {
+  if (viewModeStore.get() === 'native') {
     void openChatView(viewed.serverId, viewed.sessionId);
     return true;
   }
@@ -1587,17 +1691,13 @@ const bootView = new URLSearchParams(location.search).get('pocket_view');
 // 顶栏按钮与原生聊天页才有一致的模式判断。读不到（非 Tauri / 老版本壳）就沿用本地值。
 try {
   const authoritative = await invoke('get_view_mode');
-  if (authoritative === 'native' || authoritative === 'web') writeViewMode(authoritative);
+  if (authoritative === 'native' || authoritative === 'web') {
+    viewModeStore.apply(authoritative);
+    // 仅写兼容缓存：非 Tauri 环境（开发/单测）兜底，决策不再读它。
+    writeViewMode(authoritative);
+  }
 } catch {
-  /* 非 Tauri 环境用本地 localStorage 的缺省值 */
-}
-// 原生模式空闲预热：CopilotKit+React 大包只在进聊天页时动态 import，首次解析
-// 要几百毫秒。既然用户已经在原生模式，趁空闲先解析好；点会话时 import 直接命中
-// 缓存，省掉这段等待。ES module 缓存幂等，重复 import 无害。
-if (readViewMode() === 'native') {
-  const prewarmChat = () => { void import('./chat.jsx'); };
-  if (typeof requestIdleCallback === 'function') requestIdleCallback(prewarmChat, { timeout: 2500 });
-  else setTimeout(prewarmChat, 200);
+  /* 非 Tauri 环境用权威存储缺省 web */
 }
 // 三件事的优先级：壳给的跳转参数 > 上次退出时停的那一屏 > 会话页。
 const savedView = (() => { try { return localStorage.getItem(VIEW_KEY); } catch (e) { return null; } })();
@@ -1646,9 +1746,9 @@ if (bootView === 'update') {
 const bootParams = new URLSearchParams(location.search);
 const bootServer = bootParams.get('pocket_server');
 const bootSession = bootParams.get('pocket_session');
-// 原生聊天页落地（?pocket_view=chat 且 readViewMode 为 native）已在上面直接 openChatView，
+// 原生聊天页落地（?pocket_view=chat 且模式为 native）已在上面直接 openChatView，
 // 绝不能再走下面的 connect 远程整页——那正是「切原生却看到浏览器网页版」的病根。
-if (bootServer && !(startView === 'chat' && readViewMode() === 'native')) {
+if (bootServer && !(startView === 'chat' && viewModeStore.get() === 'native')) {
   // 参数用过就从地址栏抹掉：刷新页面不该再跳一次。
   try { history.replaceState(null, '', location.pathname); } catch {}
   // 从远程页切过来时先盖住旧画面，别让用户先看到上一台的最后画面或本地会话列表。
@@ -1676,6 +1776,7 @@ if (bootServer && !(startView === 'chat' && readViewMode() === 'native')) {
       }
     }
     await connect(target);
+    hideBootCover();
   })();
 }
 
@@ -1694,6 +1795,12 @@ if (viewed && startView === 'session' && !bootView && !bootServer) {
 
 // Rust 侧后台轮询会推线路状态
 if (window.__TAURI__?.event) {
+  // 视图模式权威变化：Rust set_view_mode_inner 写盘后广播，前端三处判断统一读 store。
+  // 这样 Kotlin 顶栏、本地页按钮、原生聊天页不会再各读一份过期镜像。
+  window.__TAURI__.event.listen('pocket://view-mode', (e) => {
+    viewModeStore.apply(e.payload?.mode);
+    updateModeBtn();
+  });
   window.__TAURI__.event.listen('pocket://status', (e) => {
     statusMap = e.payload ?? {};
     render();

@@ -93,13 +93,75 @@ test('parseChangesSummary 把行数映射成 changed 产物', () => {
   };
   const out = parseChangesSummary(summary, { seq: 9, turn: 4 });
   assert.deepEqual(out, [
-    { path: '/w/a.txt', name: 'a.txt', source: 'changed', added: 3, deleted: 1, seq: 9, turn: 4 },
+    { path: '/w/a.txt', name: 'a.txt', source: 'changed', added: 3, deleted: 1, seq: 9, turn: 4, sessionId: '', index: 0 },
   ]);
 });
 
 test('parseChangesSummary 坏数据返回空数组', () => {
   assert.deepEqual(parseChangesSummary(null, { seq: 1, turn: 1 }), []);
   assert.deepEqual(parseChangesSummary({ files: 'bad' }, { seq: 1, turn: 1 }), []);
+});
+
+test('parseChangesSummary 给每个 changed 文件带 sessionId 和文件 index', () => {
+  const summary = {
+    turn: 4,
+    files: [
+      { path: '/w/a.txt', display: 'a.txt', added: 3, deleted: 1 },
+      { path: '/w/b.txt', display: 'b.txt', added: 1, deleted: 0 },
+    ],
+  };
+  const out = parseChangesSummary(summary, { seq: 9, turn: 4, sessionId: 'sess-77' });
+  assert.equal(out.length, 2);
+  assert.equal(out[0].sessionId, 'sess-77');
+  assert.equal(out[0].index, 0);
+  assert.equal(out[1].sessionId, 'sess-77');
+  assert.equal(out[1].index, 1);
+});
+
+test('parseChangesSummary 用 summary.cwd 把相对路径解析成绝对路径', () => {
+  const summary = {
+    cwd: '/ws/project',
+    turn: 4,
+    files: [{ path: 'app/src/a.txt', display: 'app/src/a.txt', added: 1, deleted: 0 }],
+  };
+  const out = parseChangesSummary(summary, { seq: 9, turn: 4 });
+  assert.equal(out[0].path, path.resolve('/ws/project', 'app/src/a.txt'),
+    '相对路径要相对会话工作区 cwd 解析，不是插件进程 cwd');
+});
+
+test('parseChangesSummary 绝对路径原样保留，无 cwd 时相对路径不解析', () => {
+  const summary = {
+    cwd: '/ws/project',
+    files: [
+      { path: '/abs/a.txt', display: 'a' },
+      { path: 'rel/b.txt', display: 'b' },
+    ],
+  };
+  const out = parseChangesSummary(summary, { seq: 1, turn: 1 });
+  assert.equal(out[0].path, '/abs/a.txt', '绝对路径原样保留');
+  assert.equal(out[1].path, path.resolve('/ws/project', 'rel/b.txt'));
+  const noCwd = parseChangesSummary({ files: [{ path: 'rel/c.txt' }] }, { seq: 1, turn: 1 });
+  assert.equal(noCwd[0].path, 'rel/c.txt', '没有 cwd 时保持原样，交给 buildArtifactList 按进程 cwd 解析');
+});
+
+test('buildArtifactList 透传 sessionId 和 index 到 changed 产物', () => {
+  const changed = [{
+    seq: 9, turn: 4,
+    files: [{ path: '/w/a.txt', name: 'a.txt', source: 'changed', added: 1, deleted: 0, seq: 9, turn: 4, sessionId: 'sess-77', index: 0 }],
+  }];
+  const out = buildArtifactList([], changed);
+  assert.equal(out[0].sessionId, 'sess-77');
+  assert.equal(out[0].index, 0);
+});
+
+test('changed 产物缺 sessionId/index 时不生成 diff 坐标字段', () => {
+  const changed = [{
+    seq: 9, turn: 4,
+    files: [{ path: '/w/a.txt', name: 'a.txt', source: 'changed', added: 1, deleted: 0, seq: 9, turn: 4 }],
+  }];
+  const out = buildArtifactList([], changed);
+  assert.equal(out[0].sessionId, undefined);
+  assert.equal(out[0].index, undefined);
 });
 
 test('buildArtifactList 交付优先：同路径的 changed 被丢弃', () => {

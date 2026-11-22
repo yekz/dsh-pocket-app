@@ -1,0 +1,53 @@
+// 原生底栏统计接线守卫：NativeChatView 必须从 /native/stats 投影端点取四项统计。
+// Kotlin 行为靠 MuMu 真机验证；这里钉住接线与格式形状。
+import { test } from 'node:test';
+import assert from 'node:assert/strict';
+import { readFileSync } from 'node:fs';
+
+const root = new URL('../../', import.meta.url);
+const read = (p) => readFileSync(new URL(p, root), 'utf8');
+const chat = read('app/src-tauri/android/native/NativeChatView.kt');
+const stream = read('app/src-tauri/android/native/NativeStreamClient.kt');
+const bodyOf = (src, sig) => {
+  const s = src.indexOf(sig);
+  if (s < 0) return '';
+  const e = src.indexOf('\n  }', s);
+  return e < 0 ? src.slice(s) : src.slice(s, e);
+};
+
+test('NativeStreamClient 定义并拉取 stats 端点', () => {
+  assert.ok(/NATIVE_STATS_PATH\s*=\s*"\/__dsh-pocket\/native\/stats"/.test(stream), 'stats 路径要是具名常量');
+  assert.ok(/fun fetchStats\(/.test(stream), '要有 fetchStats 方法');
+});
+
+test('NativeChatView 连接后拉取真实投影统计', () => {
+  assert.ok(chat.includes('fetchStats('), '必须调 fetchStats');
+  const c = bodyOf(chat, 'private fun connect()');
+  assert.ok(c.includes('loadStats(') || chat.includes('loadStats('), '连接流程要触发统计加载');
+});
+
+test('updateMeta 读投影字段，不再读 usage.contextWindow', () => {
+  const m = bodyOf(chat, 'private fun updateMeta()');
+  assert.ok(m.length > 0, 'updateMeta 必须存在');
+  assert.ok(/turns|steps/.test(m), '要显示轮数/步数');
+  assert.ok(m.includes('tokPerSecond'), 'tok/s 取投影字段');
+  assert.ok(m.includes('cacheHitPercent'), '缓存命中取投影字段');
+  assert.ok(m.includes('contextPercent'), '上下文占用取投影字段');
+  assert.doesNotMatch(m, /u\.opt(L|Double|String)\("contextWindow"/, '不得再从 usage 变量算 contextWindow（SSE 从不带这个字段）');
+});
+
+test('统计周期性刷新，随会话推进更新步数', () => {
+  assert.ok(/private var statsPoll: Runnable\? = null/.test(chat), '要有 statsPoll 轮询句柄字段');
+  assert.ok(/private const val STATS_POLL_MS\s*=/.test(chat), '轮询间隔要是具名常量');
+  assert.ok(/private fun startStatsPoll\(/.test(chat), '要有 startStatsPoll');
+  assert.ok(/private fun stopStatsPoll\(/.test(chat), '要有 stopStatsPoll');
+  const sp = bodyOf(chat, 'private fun startStatsPoll()');
+  assert.ok(/loadStats\(\)/.test(sp), '轮询体要调 loadStats 刷新统计');
+  assert.ok(/postDelayed\(this, STATS_POLL_MS\)/.test(sp), '轮询要按 STATS_POLL_MS 周期重排');
+  const c = bodyOf(chat, 'fun connect()');
+  assert.ok(/startStatsPoll\(\)/.test(c), 'connect 要启动统计轮询');
+  const cl = bodyOf(chat, 'fun close()');
+  assert.ok(/stopStatsPoll\(\)/.test(cl), 'close 要停掉统计轮询');
+  const rs = bodyOf(chat, 'private fun resetForSession()');
+  assert.ok(/stopStatsPoll\(\)/.test(rs), '换会话要停掉统计轮询');
+});

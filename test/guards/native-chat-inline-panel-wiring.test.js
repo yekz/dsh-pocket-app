@@ -1,0 +1,77 @@
+// 接线守卫：NativeInlinePanel 必须真的接进 NativeChatView 的四个入口。
+// 组件自身契约见 native-chat-inline-panel.test.js；这里只钉接线，不重复组件细节。
+import { test } from 'node:test';
+import assert from 'node:assert/strict';
+import { readFileSync } from 'node:fs';
+
+const root = new URL('../../', import.meta.url);
+const read = (rel) => readFileSync(new URL(rel, root), 'utf8');
+const view = read('app/src-tauri/android/native/NativeChatView.kt');
+const panel = read('app/src-tauri/android/native/NativeInlinePanel.kt');
+const ok = (re, src, msg) => assert.ok(re.test(src), msg);
+const no = (re, src, msg) => assert.ok(!re.test(src), msg);
+const bodyOf = (src, sig) => {
+  const s = src.indexOf(sig);
+  if (s < 0) return '';
+  const e = src.indexOf('\n  }', s);
+  return e < 0 ? src.slice(s) : src.slice(s, e);
+};
+
+test('聊天页持有 NativeInlinePanel 实例', () => {
+  ok(/private val inlinePanel = NativeInlinePanel\(activity, palette\)/, view, '必须实例化内联面板');
+});
+
+test('组件挂到最近的 FrameLayout，并减去挂载点自身屏幕偏移', () => {
+  ok(/while \(parent != null && parent !is FrameLayout\) parent = parent\.parent/, panel, '向上找最近的 FrameLayout');
+  ok(/refTop - mountTop - panelHeight - gap/, panel, 'topMargin 必须相对挂载点计算');
+  ok(/fun updateGroups\(/, panel, '必须有 updateGroups 保住搜索框焦点');
+  ok(/minOf\(contentH, available\)/, panel, '面板高度取内容高与可用空间的较小值，不压输入框');
+  ok(/FrameLayout\.LayoutParams\(width, panelHeight\)/, panel, '面板用固定高度，不靠加权 ScrollView 的 WRAP_CONTENT 漂移');
+});
+
+test('模式 chip 是纯文字只读，不设点击', () => {
+  const bar = view.slice(view.indexOf('val bar = LinearLayout(activity)'), view.indexOf('bar.addView(View(activity)'));
+  ok(/modeChip = Theme\.text\(/, bar, '模式 chip 用纯 TextView');
+  ok(/text = "PTC"/, bar, '模式文案 PTC');
+  no(/modeChip[\s\S]{0,200}?setOnClickListener/, bar, '模式 chip 只读，不可点');
+});
+
+test('模型面板分组 + 搜索 + 过滤后只更新列表', () => {
+  // 面板配置在 showModelPanel（缓存命中/刷新两条路径共用）
+  const p = bodyOf(view, 'private fun showModelPanel(');
+  ok(/NativeInlinePanel\.PanelConfig/, p, '走内联面板配置');
+  ok(/searchHint = "搜索模型"/, p, '要有搜索框');
+  ok(/onQueryChanged = /, p, '搜索变化回调');
+  const g = bodyOf(view, 'private fun buildModelGroups(');
+  ok(/NativeInlinePanel\.Group\(/, g, '按 provider 分组');
+  ok(/picked =/, g, '当前模型要勾选');
+  const m = bodyOf(view, 'private fun openModelSheet(');
+  ok(/inlinePanel\.updateGroups\(/, m, '缓存刷新后只更新列表，不重建搜索框');
+});
+
+test('权限面板显示当前值，危险档在面板内二次确认', () => {
+  const sec = view.slice(view.indexOf('private fun openPermissionSheet('), view.indexOf('private fun toastNoPicker('));
+  ok(/NativeInlinePanel\.Group\("当前值"/, sec, '要有当前值分组');
+  ok(/permissionLabel\(currentPermission\)/, sec, '显示当前档位文案');
+  ok(/inlinePanel\.show\(permBtn/, sec, '锚在权限按钮上');
+  ok(/showPermissionConfirm\(/, sec, '危险档走面板内确认');
+  ok(/commands\.execute/, sec, '切换仍走命令');
+});
+
+test('加号面板改内联，能力结果用 updateGroups 补命令行', () => {
+  const m = bodyOf(view, 'private fun openAttachSheet()');
+  ok(/inlinePanel\.show\(attachBtn/, m, '加号按钮锚点');
+  ok(/commands\.list/, m, '仍拉命令目录');
+  ok(/inlinePanel\.updateGroups\(/, m, '异步结果只刷新列表');
+  no(/sheet\.show\(this, "添加附件/, m, '不再用底部遮罩弹层');
+});
+
+test('面板三个入口按钮持有引用作为锚点', () => {
+  ok(/attachBtn = roundButton/, view, '加号按钮要有引用');
+  ok(/permBtn = roundButton/, view, '权限按钮要有引用');
+  ok(/inlinePanel\.show\(modelChip/, view, '模型 chip 作为锚点');
+});
+
+test('点输入框时收起面板', () => {
+  ok(/input\.setOnFocusChangeListener[\s\S]{0,160}?inlinePanel\.dismiss\(\)/, view, '输入框获得焦点要收面板');
+});
