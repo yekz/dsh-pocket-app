@@ -23,7 +23,7 @@ import android.widget.TableRow
 import android.widget.TextView
 
 /**
- * 聊天正文 / 思考正文的 Markdown 渲染（设计基准：design/native-chat/tokens.css + app.css）。
+ * 聊天正文 / 思考正文的 Markdown 渲染（设计基准：design/app-design/archive/native-chat/tokens.css + app.css）。
  *
  * 排版尺度（来自设计稿）：
  * - 正文 15sp / 行高 1.55  · 思考衬线 14sp / 行高 1.6

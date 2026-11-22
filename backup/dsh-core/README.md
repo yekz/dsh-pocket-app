@@ -92,4 +92,4 @@ $w='E:\projects\dsh-pocket\backup\dsh-core\work'
 - 分格进度条：一格一件事，完成格 `#29C258`、进行中格主题色、剩余轨道色；超过 14 格退化为连续条。
 - 子代理树：只列在跑的，全部显示不折叠，每行带各自已进行时长与缩进折线；点节点打开子会话，点行其余位置仍打开父会话。
 
-口径与样式来源＝安卓原生抽屉（`app/src-tauri/android/native/DrawerView.kt`、`SegmentBar.kt`），设计定稿＝`.huashu-design/proto/02-inline.html`。
+口径与样式来源＝安卓原生抽屉（`app/src-tauri/android/native/DrawerView.kt`、`SegmentBar.kt`），设计定稿＝`.huashu-design/app-design/archive/progress-tree/proto/02-inline.html`。
