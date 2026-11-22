@@ -389,7 +389,11 @@ class NativeChatView(private val activity: Activity, private val shell: ShellAct
     }
     root.addView(queueDock, LinearLayout.LayoutParams(
       ViewGroup.LayoutParams.MATCH_PARENT, ViewGroup.LayoutParams.WRAP_CONTENT,
-    ))
+    ).apply {
+      // 与 composer 的 setPadding(10dp) 同宽，否则坞贴满屏宽、输入框却内缩。
+      marginStart = Theme.dp(activity, 10f)
+      marginEnd = Theme.dp(activity, 10f)
+    })
 
     // 输入区：设计稿 composer-box（圆角 18dp）+ 底部一排圆钮 + 统计行。
     val composer = LinearLayout(activity).apply {

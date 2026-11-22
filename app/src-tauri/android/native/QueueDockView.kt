@@ -41,7 +41,8 @@ class QueueDockView(
 
   init {
     orientation = LinearLayout.VERTICAL
-    background = Theme.rounded(palette.surface2, Theme.dp(activity, 10f).toFloat())
+    // 圆角与 composer 的 box（18dp）一致，视觉上贴着输入框的那一块。
+    background = Theme.rounded(palette.surface2, Theme.dp(activity, 18f).toFloat())
     setPadding(Theme.dp(activity, 8f), Theme.dp(activity, 4f), Theme.dp(activity, 6f), Theme.dp(activity, 4f))
 
     header = LinearLayout(activity).apply { orientation = LinearLayout.HORIZONTAL; gravity = Gravity.CENTER_VERTICAL }

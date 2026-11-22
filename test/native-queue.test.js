@@ -200,13 +200,27 @@ test('GET 缺 sessionId / POST 字段非法回 400，且不打宿主', async () 
   assert.equal(calls.length, 0);
 });
 
+test('POST 带 ?token= 照常处理：LineRelay 会补 token，不能当成错路径', async () => {
+  const calls = [];
+  const { ctx } = fakeCtx({ updateQueue: () => ok({ accepted: true }) }, calls);
+  const queue = createNativeQueue({ ctx });
+  const res = fakeRes();
+  await queue.handleRequest(
+    fakeReq('POST', { sessionId: 's-1', itemId: 'm1', action: { kind: 'remove' } }, NATIVE_QUEUE_PATH + '?token=abc'),
+    res,
+  );
+  assert.equal(res.statusCode, 200, '带 ?token= 的 POST 必须被接受');
+  assert.deepEqual(JSON.parse(res.body), { ok: true });
+  assert.equal(calls.length, 1, '要真的转到宿主');
+});
+
 test('错路径 / 错方法回 404 或 405，不打宿主', async () => {
   const calls = [];
   const { ctx } = fakeCtx({}, calls);
   const queue = createNativeQueue({ ctx });
   for (const [method, url] of [
     ['GET', '/__dsh-pocket/native/other'],
-    ['POST', NATIVE_QUEUE_PATH + '?sessionId=s-1'],
+    ['POST', '/__dsh-pocket/native/other?token=abc'],
     ['PUT', NATIVE_QUEUE_PATH],
   ]) {
     const res = fakeRes();
