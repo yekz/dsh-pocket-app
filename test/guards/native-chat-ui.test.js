@@ -52,7 +52,7 @@ test('历史轮次折叠态不建活动行，点开才建', () => {
 });
 
 test('每轮独立成块：新消息不覆盖上一轮', () => {
-  assert.match(chatView, /private inner class Turn/, '一轮的统计页眉 / 活动行 / 正文要收成一个对象');
+  assert.match(chatView, /class Turn\(/, '一轮的统计页眉 / 活动行 / 正文要收成一个对象（已抽到 ChatTurnModel.kt）');
   assert.match(chatView, /fun newTurn\(\): Turn/, '发消息要新建一轮，不能复用同一个容器');
   assert.doesNotMatch(chatView, /actsBox\.removeAllViews\(\)/, '旧实现清空活动区，会把上一轮吃掉');
 });

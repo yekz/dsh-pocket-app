@@ -23,8 +23,8 @@ const bodyOf = (source, signature) => {
 test('工具卡按 callId 分行，block-end 不再清空工具行', () => {
   // 实测：一条消息可有几个 tool-call-delta，每个带唯一 chunk.id（= tool/call.callId）。
   // 旧实现 finishBlocks 把 toolRow 清空，后续工具结果全挤进上一个折叠容器 → 只看到第一张。
-  const turnBody = chat.slice(chat.indexOf('private inner class Turn'), chat.indexOf('private var liveTurn'));
-  assert.match(turnBody, /toolRows = LinkedHashMap/, '一轮内按 callId 存多张工具卡');
+  // Turn 已抽到 ChatTurnModel.kt，按全量源码断言字段仍在 Turn 上。
+  assert.match(chat, /toolRows = LinkedHashMap/, '一轮内按 callId 存多张工具卡');
   const chunk = bodyOf(chat, 'private fun handleChunkData(');
   assert.match(chunk, /chunk\.optString\("id"\)/, '按 chunk.id 追踪工具调用');
   assert.match(chunk, /ensureTool\(turn, callId\)/, '工具行按 callId 建');

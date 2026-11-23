@@ -218,109 +218,6 @@ class NativeChatView(private val activity: Activity, private val shell: ShellAct
     val thumb: Bitmap,
   )
 
-  /** 一条活动行：图标 + 两字标签 + 预览 + 右侧时长，明细在下方可展开区。 */
-  private inner class Row(
-    val kind: String,
-    val rowView: LinearLayout,
-    val label: TextView,
-    val prev: TextView,
-    val dur: TextView,
-    val detail: LinearLayout,
-  ) {
-    var startedAt: Long = System.currentTimeMillis()
-    var streaming: Boolean = true
-    /** 用户手动点开过明细：收束时不再自动收起，否则点开就被下一次 block-end 立刻折回去。 */
-    var userOpen: Boolean = false
-    var ioIn: TextView? = null
-    var ioOut: TextView? = null
-    /** 通用输入/输出共用的卡容器：专用卡替换时整张撤掉。 */
-    var ioCard: LinearLayout? = null
-    /** 专门渲染卡（当前 diff / read）：有卡时通用输入/输出两块必须缺席。 */
-    var card: TextView? = null
-    var body: TextView? = null
-    /** 标题后的主题色呼吸点：这一行还在流式进行中，收束后停止呼吸。 */
-    var pulse: Glyphs.Pulse? = null
-    /** 正文行：没有图标/标签/时长，永远可见，不参与折叠。 */
-    var isBody: Boolean = false
-  }
-
-  /** 一轮：活动行区 + 正文 + 进行中一行。历史折叠由 contentBox 内的折叠组负责，轮级不再有页眉。 */
-  private inner class Turn {
-    val block = LinearLayout(activity).apply { orientation = LinearLayout.VERTICAL }
-    val rowsBox = LinearLayout(activity).apply { orientation = LinearLayout.VERTICAL }
-    /** 实时正文容器：正文段/表格由 Markdown.renderInto 填充，表格出真 TableLayout。 */
-    val answerBox = LinearLayout(activity).apply { orientation = LinearLayout.VERTICAL }
-    /** 历史回放：按原始事件顺序交错放正文段与工具组，替代 answerBox+rowsBox 的分离堆叠。 */
-    val contentBox = LinearLayout(activity).apply { orientation = LinearLayout.VERTICAL }
-    val liveRow = LinearLayout(activity)
-    val liveText: TextView
-    /** 「暂未响应」提示标签，与网页版一致；超时后才出现。 */
-    val liveTag: TextView
-    val rows = mutableListOf<Row>()
-    var thoughtCount = 0
-    var toolCount = 0
-    /** true=历史回放（用 contentBox 交错渲染）；false=实时流（用 answerBox+rowsBox）。 */
-    var historyMode = false
-    val thoughtText = StringBuilder()
-    val answerText = StringBuilder()
-    val toolArgs = StringBuilder()
-    var thoughtRow: Row? = null
-    var toolRow: Row? = null
-    /** 同一轮可有几个工具调用：按 chunk.id（= tool/call.callId）分行，结果按同一 callId 回填。 */
-    val toolRows = LinkedHashMap<String, Row>()
-    val toolArgsById = LinkedHashMap<String, StringBuilder>()
-    val toolNamesById = LinkedHashMap<String, String>()
-    val toolDone = HashSet<String>()
-    var thoughtFromChunks = false
-    var answerFromChunks = false
-    /** 子调用（tool/ptc-dispatch）按 subCallId 追踪，嵌在父工具行详情里独立展开。 */
-    val subRows = HashMap<String, Row>()
-    /** 脏标记：帧只置标记，渲染交给合并落盘，避免每帧解析整段 Markdown。 */
-    var answerDirty = false
-    var thoughtDirty = false
-    var toolDirty = false
-    /** 实时思考已渲染的字符数：每拍只渲染新增的那一段，不再整段重解析。 */
-    var thoughtRenderedLen = 0
-    var currentToolName = ""
-    var lastUsage: JSONObject? = null
-    var startedAt = System.currentTimeMillis()
-
-    init {
-      // 轮次间距只在 newTurn 的 topMargin 留一层，这里不再 padding，避免叠加。
-      block.setPadding(0, 0, 0, 0)
-      answerBox.visibility = View.GONE
-      val pulse = Glyphs.Pulse(activity, palette.pulse, 6f, true)
-      liveText = Theme.text(activity, 12.5f, palette.muted).apply { text = "" }
-      liveRow.apply {
-        orientation = LinearLayout.HORIZONTAL
-        gravity = Gravity.CENTER_VERTICAL
-        visibility = View.GONE
-        addView(pulse, LinearLayout.LayoutParams(Theme.dp(activity, 6f), Theme.dp(activity, 6f)))
-        addView(liveText, LinearLayout.LayoutParams(
-          ViewGroup.LayoutParams.WRAP_CONTENT, ViewGroup.LayoutParams.WRAP_CONTENT,
-        ).apply { marginStart = Theme.dp(activity, 6f) })
-        liveTag = Theme.text(activity, 10f, palette.clayText).apply { visibility = View.GONE }
-        // 「暂未响应」标签已按需求去掉，不再 addView，也永不显示。
-
-      }
-      // live 态用 answerBox + rowsBox；历史回放用 contentBox 按事件顺序交错渲染。
-      // 正文容器不加 margin：轮次间距由 turn.block 的 topMargin 统一控制。
-      block.addView(answerBox, LinearLayout.LayoutParams(
-        ViewGroup.LayoutParams.MATCH_PARENT, ViewGroup.LayoutParams.WRAP_CONTENT,
-      ))
-      // 正文与工具行之间留 12dp，与历史路径一致（工具行之间仍为 0）。
-      block.addView(rowsBox, LinearLayout.LayoutParams(
-        ViewGroup.LayoutParams.MATCH_PARENT, ViewGroup.LayoutParams.WRAP_CONTENT,
-      ).apply { topMargin = Theme.dp(activity, GAP_MD) })
-      contentBox.visibility = View.GONE
-      block.addView(contentBox, LinearLayout.LayoutParams(
-        ViewGroup.LayoutParams.MATCH_PARENT, ViewGroup.LayoutParams.WRAP_CONTENT,
-      ))
-      block.addView(liveRow, LinearLayout.LayoutParams(
-        ViewGroup.LayoutParams.MATCH_PARENT, ViewGroup.LayoutParams.WRAP_CONTENT,
-      ).apply { topMargin = Theme.dp(activity, 4f) })
-    }
-  }
 
   private var liveTurn: Turn? = null
   /** 本屏所有轮次，live() 据此只让最新一轮显示进行中行（旧轮可能残留多份）。 */
@@ -828,7 +725,7 @@ class NativeChatView(private val activity: Activity, private val shell: ShellAct
   // ---- 轮次 ----
 
   private fun newTurn(): Turn {
-    val turn = Turn()
+    val turn = Turn(activity, palette, GAP_MD)
     liveTurn = turn
     allTurns.add(turn)
     msgRoot.addView(turn.block, LinearLayout.LayoutParams(
