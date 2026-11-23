@@ -1661,36 +1661,12 @@ class NativeShell(
     }
   }
 
-  private fun parseUpdate(raw: String): UpdateDialog.UpdateInfo? {
-    val root = try {
-      JSONObject(raw)
-    } catch (e: Throwable) {
-      return null
-    }
-    val info = root.optJSONObject("info") ?: return null
-    val latest = info.optString("version", "")
-    if (latest.isEmpty()) return null
-    val files = info.optJSONObject("files")
-    val android = files?.optJSONObject("android")
-    return UpdateDialog.UpdateInfo(
-      latest = latest,
-      notes = info.optString("notes", ""),
-      url = android?.optString("url", "") ?: "",
-    )
-  }
+  // ---- 纯文本解析委托给 ShellText ----
+  private fun parseUpdate(raw: String): UpdateDialog.UpdateInfo? = ShellText.parseUpdate(raw)
+  private fun compareVersion(a: String, b: String): Int = ShellText.compareVersion(a, b)
+  private fun errorOf(text: String): String? = ShellText.errorOf(text)
+  private fun reasonOf(text: String): String = ShellText.reasonOf(text)
 
-  /** 逐段比数字：`0.3.9` < `0.3.10`，`1.0` > `0.99.99`。段数不同按 0 补齐。 */
-  private fun compareVersion(a: String, b: String): Int {
-    if (b.isEmpty()) return 1
-    val left = a.split('.')
-    val right = b.split('.')
-    for (i in 0 until maxOf(left.size, right.size)) {
-      val x = left.getOrNull(i)?.takeWhile { it.isDigit() }?.toIntOrNull() ?: 0
-      val y = right.getOrNull(i)?.takeWhile { it.isDigit() }?.toIntOrNull() ?: 0
-      if (x != y) return if (x > y) 1 else -1
-    }
-    return 0
-  }
 
   /**
    * 改「那台电脑插件」里的任务通知开关。和页面设置页改的是同一个值：
@@ -1747,26 +1723,6 @@ class NativeShell(
     }
   }
 
-  /**
-   * 桥的回包是不是一块 `{"error": "..."}`。
-   *
-   * 只认**顶层**的 `error` 键：正文里出现「error」这几个字不算失败——会话标题、模型名、
-   * 甚至 `errors: []` 都能带出这个词，按字样判会把正常的会话列表说成读取失败，然后把
-   * 整串 JSON 塞进抽屉。
-   */
-  private fun errorOf(text: String): String? {
-    val trimmed = text.trim()
-    if (!trimmed.startsWith("{")) return null
-    return try {
-      JSONObject(trimmed).optString("error", "").ifEmpty { null }
-    } catch (e: Throwable) {
-      null
-    }
-  }
-
-  /** 失败原因给人看的那半句；确实没有 `error` 就退到原文前一段，别把整串 JSON 摊出来。 */
-  private fun reasonOf(text: String): String =
-    errorOf(text) ?: text.trim().take(REASON_MAX_CHARS)
 
   /**
    * 原生/网页模式切换。权威在 Rust settings.json——网页模式下 WebView 停在当前电脑的
@@ -2704,7 +2660,5 @@ class NativeShell(
     const val REFRESH_DEDUPE_MS = 800L
     /** 状态多新算「刚跟着 bootstrap 刷过」，不必再来一份。 */
     const val STATUS_FRESH_MS = 800L
-    /** 没有 `error` 键时，错误提示最多展示这么多个字（整串 JSON 对用户没有意义）。 */
-    const val REASON_MAX_CHARS = 120
   }
 }
