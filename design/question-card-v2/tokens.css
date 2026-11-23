@@ -1,0 +1,40 @@
+/* dsh-pocket App V3 · Token 系统
+   单一数字源。色板 = Claude Style 默认卡（纯白口径）；1 设计 px = 1 Android dp。 */
+@font-face{font-family:"Claude Inter";src:url("fonts/InterVariable.woff2") format("woff2-variations");font-weight:100 900;font-display:swap}
+@font-face{font-family:"Claude Serif";src:url("fonts/NotoSerifVariable.woff2") format("woff2-variations");font-weight:200 900;font-display:swap}
+@font-face{font-family:"Claude Mono";src:url("fonts/JetBrainsMonoVariable.woff2") format("woff2-variations");font-weight:100 800;font-display:swap}
+
+:root{
+  /* 色彩 · 浅色 */
+  --bg:#ffffff; --panel:#fafafa; --inset:#f4f2f3; --hover:#f4f4f4;
+  --text:#161616; --text-2:#70696b; --text-3:#6e686a; --text-4:#7d7779;
+  --border:#e9e9e9; --border-2:#dedede; --divider:rgba(22,22,22,.06);
+  --accent:#d97757; --accent-graphic:#c2603f; --accent-ink:#a8502b; --accent-wash:rgba(217,119,87,.10);
+  --on-accent:#141413; --link:#a8502b;
+  --success:#1a7f37; --success-dot:#1a7f37; --danger:#b31d28; --warn:#fab219;
+  --diff-add-bg:#e6ffed; --diff-del-bg:#ffeff0; --diff-add:#1a7f37; --diff-del:#b31d28;
+  --shadow:0 8px 32px rgba(22,22,22,.12); --scrim:rgba(0,0,0,.4);
+  /* 字体 */
+  --sans:"Claude Inter","Noto Sans SC","PingFang SC",system-ui,sans-serif;
+  --serif:"Claude Serif","Songti SC",Georgia,serif;
+  --mono:"Claude Mono",ui-monospace,"SF Mono",monospace;
+  /* 字号 */
+  --fs-1:12px; --fs-2:14px; --fs-3:16px; --fs-4:20px; --fs-5:24px; --fs-body:16px;
+  --lh:1.6; --lh-body:1.6; --lh-think:1.4; --lh-tight:1.3;
+  /* 间距 */
+  --sp-1:4px; --sp-2:8px; --sp-3:12px; --sp-4:16px; --sp-5:20px; --sp-6:24px; --sp-8:32px;
+  /* 圆角 */
+  --r-xs:4px; --r-sm:8px; --r-md:12px; --r-lg:16px; --r-pill:999px;
+  /* 语义别名 */
+  --canvas:var(--bg); --card:var(--panel); --fg:var(--text); --fg2:var(--text-2); --fg3:var(--text-3);
+  --line:var(--border); --brand:var(--accent); --brand-ink:var(--accent-ink);
+}
+[data-theme="dark"]{
+  --bg:#191919; --panel:#1f1f1f; --inset:#212121; --hover:#282828;
+  --text:#fdfdfd; --text-2:#beb6b8; --text-3:#9a9395; --text-4:#776f71;
+  --border:rgba(255,255,255,.09); --border-2:rgba(255,255,255,.18); --divider:rgba(255,255,255,.06);
+  --accent:#d97757; --accent-graphic:#eda07f; --accent-ink:#e08a67; --accent-wash:rgba(217,119,87,.16);
+  --link:#eb9170; --success:#7ee787; --success-dot:#7ee787; --danger:#ff9492;
+  --diff-add-bg:#183d24; --diff-del-bg:#4a1d24; --diff-add:#7ee787; --diff-del:#ff9492;
+  --shadow:0 8px 32px rgba(0,0,0,.4);
+}

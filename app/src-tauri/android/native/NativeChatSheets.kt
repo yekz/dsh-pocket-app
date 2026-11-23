@@ -112,17 +112,23 @@ class NativeSheet(private val activity: Activity, private val palette: Theme.Pal
   }
 }
 
-/** 提问卡：一条宿主提问 + 选项，选中后统一提交全部题目。 */
+/**
+ * 提问卡：一题一屏，每题选中态按题留存，最后一题统一提交全部答案。
+ *
+ * 多题卡一次铺开会占满消息区（实测 20sp 粗体正文把卡片顶到整屏）。方向 B 改成
+ * 进度头 + 单题正文 16sp 常规字重 + 上一题/下一题，最后一题才调用 onSubmit。
+ * 提交契约不变：每题恰好一条 {id, selected[]}，宿主 normalizeAnswers 才接受。
+ */
 object NativeChatWidgets {
 
-  /**
-   * 造一张提问卡。[card] 形状 {rpcId, questions:[{id, header?, question?, options?, multiSelect?}]}。
-   *
-   * 选不了的根因：旧实现单选点一下就提交单题，多题卡被宿主 normalizeAnswers 以
-   * 「每题恰好一条 {id, selected[]}」拒绝。这里改成每题先记选中态，底部一次提交全部。
-   */
-  /** 选项行的三个视图：编号徽标、正文、对应的提交值。 */
-  data class QuestionOption(val row: View, val num: TextView, val body: TextView, val value: String)
+  /** 选项行：整行、圆环、圆环里的实心点、正文、对应的提交值。 */
+  data class QuestionOption(
+    val row: View,
+    val ring: View,
+    val dot: View,
+    val body: TextView,
+    val value: String,
+  )
 
   fun questionCard(
     activity: Activity,
@@ -130,7 +136,13 @@ object NativeChatWidgets {
     card: JSONObject,
     onSubmit: (List<Pair<String, List<String>>>) -> Unit,
   ): View {
-    val box = LinearLayout(activity).apply {
+    val questions = card.optJSONArray("questions") ?: JSONArray()
+    val total = questions.length()
+    val picked = LinkedHashMap<String, MutableList<String>>()
+    val dots = ArrayList<View>()
+    var step = 0
+
+    val root = LinearLayout(activity).apply {
       orientation = LinearLayout.VERTICAL
       background = Theme.rounded(palette.surface2, Theme.dp(activity, 12f).toFloat(), palette.line, 1f)
       setPadding(
@@ -138,75 +150,180 @@ object NativeChatWidgets {
         Theme.dp(activity, 12f), Theme.dp(activity, 10f),
       )
     }
-    // 每题的选中值。单选取一个、多选累加；key 是题 id。
-    val picked = LinkedHashMap<String, MutableList<String>>()
-    val questions = card.optJSONArray("questions") ?: JSONArray()
-    if (questions.length() == 0) {
-      box.addView(Theme.text(activity, 13.5f, palette.ink).apply { text = card.optString("question", "需要你的确认") })
+
+    // 进度头：需要你确认 + 圆点 + "1 / N"。圆点数按题数，单题也留一个。
+    val head = LinearLayout(activity).apply {
+      orientation = LinearLayout.HORIZONTAL
+      gravity = Gravity.CENTER_VERTICAL
+      minimumHeight = Theme.dp(activity, 28f)
     }
-    for (i in 0 until questions.length()) {
-      val q = questions.optJSONObject(i) ?: continue
-      val qid = q.optString("id", "q-" + i)
-      // 头部标签：设计稿 qcard-head 的 11.5sp muted，不是题目本身。
-      val header = q.optString("header", "")
-      if (header.isNotEmpty()) {
-        box.addView(Theme.text(activity, 11.5f, palette.muted).apply { text = header })
+    head.addView(Theme.text(activity, 11.5f, palette.muted).apply { text = "需要你确认" },
+      LinearLayout.LayoutParams(0, ViewGroup.LayoutParams.WRAP_CONTENT, 1f))
+    val dotRow = LinearLayout(activity).apply {
+      orientation = LinearLayout.HORIZONTAL
+      gravity = Gravity.CENTER_VERTICAL
+    }
+    for (i in 0 until maxOf(total, 1)) {
+      val d = View(activity).apply {
+        background = Theme.rounded(palette.current, Theme.dp(activity, 3f).toFloat())
       }
-      // 题目正文：设计稿 qcard-title 20sp / 600，上下 12 / 8 间距。
-      val text = q.optString("question", "")
+      dots.add(d)
+      dotRow.addView(d, LinearLayout.LayoutParams(
+        Theme.dp(activity, 6f), Theme.dp(activity, 6f),
+      ).apply { if (i > 0) marginStart = Theme.dp(activity, 5f) })
+    }
+    head.addView(dotRow)
+    val counter = Theme.text(activity, 12f, palette.ink2, Theme.Face.MONO).apply {
+      text = "1 / " + maxOf(total, 1)
+      setPadding(Theme.dp(activity, 10f), 0, 0, 0)
+    }
+    head.addView(counter)
+    root.addView(head)
+
+    // 题目区：一次只画一道题，卡片整体限高 58% 屏高，超出在卡内滚。
+    val body = LinearLayout(activity).apply { orientation = LinearLayout.VERTICAL }
+    val scroller = ScrollView(activity).apply {
+      isFillViewport = false
+      addView(body)
+    }
+    root.addView(scroller, LinearLayout.LayoutParams(
+      ViewGroup.LayoutParams.MATCH_PARENT, 0, 1f,
+    ))
+
+    // 底部导航：左侧进度提示，右侧上一题 / 下一题（最后一题变提交）。
+    val foot = LinearLayout(activity).apply {
+      orientation = LinearLayout.HORIZONTAL
+      gravity = Gravity.CENTER_VERTICAL
+      setPadding(0, Theme.dp(activity, 10f), 0, 0)
+    }
+    val hint = Theme.text(activity, 11.5f, palette.muted)
+    foot.addView(hint, LinearLayout.LayoutParams(0, ViewGroup.LayoutParams.WRAP_CONTENT, 1f))
+    val prev = Theme.text(activity, 14f, palette.ink2, Theme.Face.SANS).apply {
+      text = "上一题"
+      gravity = Gravity.CENTER
+      minimumHeight = Theme.dp(activity, 44f)
+      setPadding(Theme.dp(activity, 16f), 0, Theme.dp(activity, 16f), 0)
+      background = Theme.rounded(0x00000000, Theme.dp(activity, 22f).toFloat(), palette.lineStrong, 1f)
+    }
+    val next = Theme.text(activity, 14f, palette.paper, Theme.Face.SANS_BOLD).apply {
+      text = if (total > 1) "下一题" else "提交"
+      gravity = Gravity.CENTER
+      minimumHeight = Theme.dp(activity, 44f)
+      setPadding(Theme.dp(activity, 22f), 0, Theme.dp(activity, 22f), 0)
+      background = Theme.rounded(palette.clay, Theme.dp(activity, 22f).toFloat())
+    }
+    foot.addView(prev)
+    foot.addView(next, LinearLayout.LayoutParams(
+      ViewGroup.LayoutParams.WRAP_CONTENT, ViewGroup.LayoutParams.WRAP_CONTENT,
+    ).apply { marginStart = Theme.dp(activity, 8f) })
+    root.addView(foot)
+
+    fun submitAll() {
+      onSubmit((0 until total).mapNotNull { k ->
+        val q = questions.optJSONObject(k) ?: return@mapNotNull null
+        val qid = q.optString("id", "q-$k")
+        qid to (picked[qid]?.toList() ?: emptyList())
+      })
+    }
+
+    fun renderStep() {
+      body.removeAllViews()
+      val q = if (step < total) questions.optJSONObject(step) else null
+      val qid = q?.optString("id", "q-$step") ?: "q-0"
+      val header = q?.optString("header", "") ?: ""
+      if (header.isNotEmpty()) {
+        body.addView(Theme.text(activity, 11.5f, palette.clayText).apply {
+          text = header
+          background = Theme.rounded(palette.clayWash, Theme.dp(activity, 4f).toFloat())
+          setPadding(Theme.dp(activity, 6f), Theme.dp(activity, 2f), Theme.dp(activity, 6f), Theme.dp(activity, 2f))
+        }, LinearLayout.LayoutParams(
+          ViewGroup.LayoutParams.WRAP_CONTENT, ViewGroup.LayoutParams.WRAP_CONTENT,
+        ))
+      }
+      val text = q?.optString("question", "") ?: card.optString("question", "需要你的确认")
       if (text.isNotEmpty()) {
-        box.addView(Theme.text(activity, 20f, palette.ink, Theme.Face.SANS_BOLD).apply {
+        body.addView(Theme.text(activity, 16f, palette.ink, Theme.Face.SANS).apply {
           this.text = text
-          setPadding(0, Theme.dp(activity, 12f), 0, Theme.dp(activity, 8f))
+          setPadding(0, Theme.dp(activity, 10f), 0, Theme.dp(activity, 12f))
         })
       }
-      val options = q.optJSONArray("options") ?: JSONArray()
-      val multi = q.optBoolean("multiSelect", false) || q.optBoolean("multiple", false)
+      val options = q?.optJSONArray("options") ?: JSONArray()
+      val multi = q?.optBoolean("multiSelect", false) == true || q?.optBoolean("multiple", false) == true
       val chosen = picked.getOrPut(qid) { ArrayList() }
-      val optionViews = ArrayList<QuestionOption>()
+      val views = ArrayList<QuestionOption>()
+
+      fun repaint() {
+        for (o in views) {
+          val on = o.value in chosen
+          o.dot.visibility = if (on) View.VISIBLE else View.GONE
+          o.ring.background = Theme.ring(
+            if (on) palette.clay else palette.lineStrong,
+            if (on) 2f else 1.5f,
+          )
+          o.row.background = Theme.rounded(
+            if (on) palette.clayWash else 0x00000000,
+            Theme.dp(activity, 8f).toFloat(),
+            if (on) palette.clay else palette.line,
+            1f,
+          )
+          o.body.setTypeface(null, if (on) android.graphics.Typeface.BOLD else android.graphics.Typeface.NORMAL)
+        }
+      }
+
       for (j in 0 until options.length()) {
         val (label, value) = optionOf(options.opt(j), j)
-        val opt = questionOption(activity, palette, j + 1, label, value, value in chosen) {
+        val opt = questionOption(activity, palette, label, value) {
           if (multi) {
             if (value in chosen) chosen.remove(value) else chosen.add(value)
           } else {
             chosen.clear(); chosen.add(value)
           }
-          for (o in optionViews) {
-            o.body.isSelected = o.value in chosen
-            o.num.isSelected = o.value in chosen
-            paintOptionNumber(o.num, palette)
-            o.body.setTypeface(null, if (o.body.isSelected) android.graphics.Typeface.BOLD else android.graphics.Typeface.NORMAL)
-          }
+          repaint()
         }
-        optionViews.add(opt)
-        box.addView(opt.row)
+        views.add(opt)
+        body.addView(opt.row)
       }
       if (options.length() == 0) {
-        val opt = questionOption(activity, palette, 1, "确认", "ok", false) {
-          chosen.clear(); chosen.add("ok")
+        val opt = questionOption(activity, palette, "确认", "ok") {
+          chosen.clear(); chosen.add("ok"); repaint()
         }
-        optionViews.add(opt)
-        box.addView(opt.row)
+        views.add(opt)
+        body.addView(opt.row)
+      }
+      repaint()
+
+      counter.text = (step + 1).toString() + " / " + maxOf(total, 1)
+      hint.text = when {
+        total <= 1 -> ""
+        step >= total - 1 -> "最后一题"
+        else -> "还有 " + (total - step - 1) + " 题"
+      }
+      prev.isEnabled = step > 0
+      prev.alpha = if (step > 0) 1f else 0.45f
+      next.text = if (step >= total - 1) "提交" else "下一题"
+      for (k in dots.indices) {
+        dots[k].background = Theme.rounded(
+          if (k == step) palette.clay else palette.current,
+          Theme.dp(activity, 3f).toFloat(),
+        )
+      }
+      scroller.post {
+        val maxBody = (activity.resources.displayMetrics.heightPixels * 0.58f).toInt() -
+          head.measuredHeight - foot.measuredHeight - Theme.dp(activity, 20f)
+        body.measure(View.MeasureSpec.UNSPECIFIED, View.MeasureSpec.UNSPECIFIED)
+        val wanted = body.measuredHeight
+        scroller.layoutParams.height = if (maxBody > 0 && wanted > maxBody) maxBody else ViewGroup.LayoutParams.WRAP_CONTENT
+        scroller.requestLayout()
       }
     }
-    // 提交靠卡片右下：设计稿 qcard-foot 的 spacer + primary 按钮，不占满整行。
-    val foot = LinearLayout(activity).apply {
-      orientation = LinearLayout.HORIZONTAL
-      gravity = Gravity.END
-      setPadding(0, Theme.dp(activity, 12f), 0, 0)
+
+    prev.setOnClickListener { if (step > 0) { step -= 1; renderStep() } }
+    next.setOnClickListener {
+      if (step < total - 1) { step += 1; renderStep() } else submitAll()
     }
-    foot.addView(questionSubmit(activity, palette) {
-      onSubmit(questions.length().let { n ->
-        (0 until n).mapNotNull { k ->
-          val q = questions.optJSONObject(k) ?: return@mapNotNull null
-          val qid = q.optString("id", "q-" + k)
-          qid to (picked[qid]?.toList() ?: emptyList())
-        }
-      })
-    })
-    box.addView(foot)
-    return box
+
+    renderStep()
+    return root
   }
 
   /** 选项 JSON → (显示文案, 提交值)：优先 label/name/title，其次 value/id，最后序号。 */
@@ -221,69 +338,41 @@ object NativeChatWidgets {
     return label to value
   }
 
-  /** 一行选项：左侧编号徽标 + 右侧正文，底部一条分隔线；选中走主题色反色。 */
+  /** 一行选项：左侧单选圆环 + 右侧正文。选中走强调淡底 + 陶土圆环 + 实心点。 */
   private fun questionOption(
     activity: Activity,
     palette: Theme.Palette,
-    number: Int,
     label: String,
     value: String,
-    selected: Boolean,
     onClick: () -> Unit,
   ): QuestionOption {
     val row = LinearLayout(activity).apply {
       orientation = LinearLayout.HORIZONTAL
       gravity = Gravity.CENTER_VERTICAL
-      minimumHeight = Theme.dp(activity, 56f)
-      setPadding(0, Theme.dp(activity, 6f), 0, Theme.dp(activity, 6f))
+      minimumHeight = Theme.dp(activity, 48f)
+      setPadding(Theme.dp(activity, 12f), Theme.dp(activity, 8f), Theme.dp(activity, 12f), Theme.dp(activity, 8f))
       setOnClickListener { onClick() }
       layoutParams = LinearLayout.LayoutParams(
         ViewGroup.LayoutParams.MATCH_PARENT, ViewGroup.LayoutParams.WRAP_CONTENT,
       )
     }
-    val num = Theme.text(activity, 11f, palette.ink2, Theme.Face.MONO).apply {
-      text = number.toString()
-      gravity = Gravity.CENTER
-      isSelected = selected
-      minimumWidth = Theme.dp(activity, 24f)
-      minimumHeight = Theme.dp(activity, 24f)
-      background = Theme.rounded(palette.current, Theme.dp(activity, 6f).toFloat())
-      setPadding(Theme.dp(activity, 4f), 0, Theme.dp(activity, 4f), 0)
+    val ring = FrameLayout(activity).apply {
+      background = Theme.ring(palette.lineStrong, 1.5f)
     }
-    paintOptionNumber(num, palette)
-    row.addView(num, LinearLayout.LayoutParams(
-      Theme.dp(activity, 24f), Theme.dp(activity, 24f),
-    ).apply { marginEnd = Theme.dp(activity, 9f) })
-    val body = Theme.text(activity, 16f, palette.ink, Theme.Face.SANS).apply {
+    val dot = View(activity).apply {
+      background = Theme.rounded(palette.clay, Theme.dp(activity, 5f).toFloat())
+      visibility = View.GONE
+    }
+    ring.addView(dot, FrameLayout.LayoutParams(
+      Theme.dp(activity, 10f), Theme.dp(activity, 10f), Gravity.CENTER,
+    ))
+    row.addView(ring, LinearLayout.LayoutParams(
+      Theme.dp(activity, 20f), Theme.dp(activity, 20f),
+    ).apply { marginEnd = Theme.dp(activity, 12f) })
+    val body = Theme.text(activity, 14f, palette.ink, Theme.Face.SANS).apply {
       text = label
-      isSelected = selected
-      setTypeface(null, if (selected) android.graphics.Typeface.BOLD else android.graphics.Typeface.NORMAL)
-      setPadding(0, 0, 0, Theme.dp(activity, 6f))
-      background = Theme.rounded(android.graphics.Color.TRANSPARENT, 0f)
     }
     row.addView(body, LinearLayout.LayoutParams(0, ViewGroup.LayoutParams.WRAP_CONTENT, 1f))
-    // 底部分隔线：用父容器加一条 1px View，避免 TextView 自身背景把行高撑变。
-    val divider = View(activity).apply { setBackgroundColor(palette.line) }
-    row.addView(divider, LinearLayout.LayoutParams(Theme.dp(activity, 24f), 1))
-    return QuestionOption(row, num, body, value)
+    return QuestionOption(row, ring, dot, body, value)
   }
-
-  private fun paintOptionNumber(v: TextView, palette: Theme.Palette) {
-    val on = v.isSelected
-    v.setTextColor(if (on) palette.paper else palette.ink2)
-    v.background = Theme.rounded(
-      if (on) palette.clay else palette.current,
-      Theme.dp(v.context, 6f).toFloat(),
-    )
-  }
-
-  private fun questionSubmit(activity: Activity, palette: Theme.Palette, onClick: () -> Unit): View =
-    Theme.text(activity, 13.5f, palette.paper, Theme.Face.SANS_BOLD).apply {
-      text = "提交"
-      gravity = Gravity.CENTER
-      minimumHeight = Theme.dp(activity, 44f)
-      setPadding(Theme.dp(activity, 20f), 0, Theme.dp(activity, 20f), 0)
-      background = Theme.rounded(palette.clay, Theme.dp(activity, 10f).toFloat())
-      setOnClickListener { onClick() }
-    }
 }

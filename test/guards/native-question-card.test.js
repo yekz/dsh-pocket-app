@@ -38,6 +38,13 @@ test('选项有选中态切换：单选互斥、多选累加', () => {
     '选中项要有视觉反馈');
 });
 
+test('分步切换不清空已选，最后一步仍一次提交全部题目', () => {
+  const body = bodyOf(sheets, 'fun questionCard(');
+  assert.match(body, /var step/, '有当前步骤索引');
+  assert.match(body, /picked/, '切换步骤不清空每题已选值');
+  assert.match(body, /onSubmit\(/, '最后一步调用统一提交回调');
+});
+
 test('answerCard 一次提交全部题目答案', () => {
   const body = bodyOf(chat, 'private fun answerCard(');
   assert.match(body, /answers/, 'answer 体要有 answers 数组');

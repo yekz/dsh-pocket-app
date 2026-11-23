@@ -73,16 +73,18 @@
 
 | 情况名 | 触发条件 | 显示内容 | 源码 |
 |---|---|---|---|
-| 卡片容器 | `showCards` 收到带 rpcId 的 card | 圆角 12dp，surface2 底 + line 描边。按 rpcId 幂等，消失即移除 | NativeChatSheets.kt:130-137；NativeChatView.kt:2768-2791 |
-| 标题 | `question.header` 非空 | 11.5sp muted | NativeChatSheets.kt:147-150 |
-| 问题正文 | `question.question` 非空 | 13.5sp ink | NativeChatSheets.kt:151-157 |
-| 无 questions 兜底 | `questions.length()==0` | 显示 `card.question`，缺省「需要你的确认」 | NativeChatSheets.kt:140-143 |
-| 选项 | `options` 数组 | 每行最小 44dp。label/value 由 `optionOf` 解析 | NativeChatSheets.kt:158-178,197-203 |
-| 已选与切换 | `multiSelect` 或 `multiple` 为真 | 多选累加，可反复切换。单选清空后只留一个。点击更新 `isSelected` 并重画 | NativeChatSheets.kt:160-174,228-235 |
-| 默认确认项 | 某题 `options` 为空 | 加一行「确认」，value 为 `ok` | NativeChatSheets.kt:179-181 |
-| 提交按钮 | 常驻卡片底部 | primary 按钮「提交」，陶土底。一次提交全部题目 | NativeChatSheets.kt:185-193 |
-| 提交契约 | 点提交 | 每题一条 `{id, selected[]}`，走 `question.answer`。成功移除卡片 | NativeChatView.kt:2793-2813 |
-| 补充输入 / 分页 / 跳过 | 不存在 | 原生实现未包含这三种控件。全库 grep 无命中 | NativeChatSheets.kt:124-195 |
+| 卡片容器 | `showCards` 收到带 rpcId 的 card | 圆角 12dp，surface2 底 + line 描边。按 rpcId 幂等，消失即移除 | NativeChatSheets.kt:133-152；NativeChatView.kt:2663-2676 |
+| 进度头 | 常驻 | 「需要你确认」11.5sp muted + 圆点（当前题陶土色）+ `1 / N` 12sp 等宽 | NativeChatSheets.kt:154-180,304-307 |
+| 当前题目 | `renderStep()` 每步只画一题 | 标签 11.5sp 强调字淡底；正文 16sp 常规字重，上下 10/12dp | NativeChatSheets.kt:229-250 |
+| 无 questions 兜底 | `questions.length()==0` | 显示 `card.question`，缺省「需要你的确认」，只留一个「提交」按钮 | NativeChatSheets.kt:243-245,209 |
+| 选项行 | `options` 数组 | 行高 ≥ 48dp，单选圆环 20dp + 14sp 正文。label/value 由 `optionOf` 解析 | NativeChatSheets.kt:340-374 |
+| 已选与切换 | `multiSelect` 或 `multiple` 为真 | 单选清空后只留一个，多选累加。点击改淡底 + 陶土圆环 + 实心点，翻页不清空 | NativeChatSheets.kt:271-281 |
+| 默认确认项 | 某题 `options` 为空 | 加一行「确认」，value 为 `ok` | NativeChatSheets.kt:281-287 |
+| 底部导航 | 多题卡 | 左侧「还有 N 题 / 最后一题」，右侧「上一题 / 下一题」；首页上一题置灰 | NativeChatSheets.kt:193-219,299-302 |
+| 最后一题提交 | `step == total-1` | 右侧按钮文案变「提交」，陶土底 | NativeChatSheets.kt:303 |
+| 卡片限高 | 内容超出屏高 58% | 题目区在卡内滚动，进度头与底部导航常驻 | NativeChatSheets.kt:310-314 |
+| 提交契约 | 点提交 | 每题一条 `{id, selected[]}`，走 `question.answer`。成功移除卡片 | NativeChatView.kt:2679-2699 |
+| 补充输入 / 跳过 | 不存在 | 原生实现未包含这两种控件 | NativeChatSheets.kt:133-330 |
 
 # 七、模型胶囊两行文案与状态
 

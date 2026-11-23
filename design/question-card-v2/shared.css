@@ -1,0 +1,49 @@
+/* 提问卡改版稿 · 共用外壳。色值字号全部来自 tokens.css，不写死颜色。 */
+* { box-sizing: border-box; }
+html, body { margin: 0; padding: 0; height: 100%; }
+body {
+  background: var(--bg); color: var(--fg);
+  font-family: var(--sans); font-size: 14px; line-height: 1.5;
+  -webkit-font-smoothing: antialiased;
+}
+button { font-family: inherit; color: inherit; background: none; border: 0; padding: 0; cursor: pointer; }
+.app { position: relative; height: 100%; display: flex; flex-direction: column; overflow: hidden; background: var(--bg); }
+
+/* 状态栏 */
+.status { flex: 0 0 34px; display: flex; align-items: center; justify-content: space-between; padding: 0 18px; font-size: 12px; font-weight: 600; }
+.status .icons { display: flex; align-items: center; gap: 5px; }
+.status .icons svg { display: block; }
+.battery { width: 20px; height: 10px; border: 1px solid var(--fg); border-radius: 2px; padding: 1px; }
+.battery i { display: block; height: 100%; width: 78%; background: var(--fg); border-radius: 1px; }
+
+/* 顶栏 */
+.topbar { flex: 0 0 46px; display: flex; align-items: center; gap: 6px; padding: 0 8px; border-bottom: 1px solid var(--divider); }
+.topbar .icobtn { width: 44px; height: 44px; flex: 0 0 auto; display: flex; align-items: center; justify-content: center; border-radius: var(--r-pill); }
+.topbar .icobtn:active { background: var(--hover); }
+.topbar .title { flex: 1 1 auto; min-width: 0; font-family: var(--serif); font-size: 15px; font-weight: 600; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+.topbar .title .apple { font-family: var(--sans); font-size: 13px; color: var(--fg2); margin-right: 5px; }
+.topbar .speed { flex: 0 0 auto; font: 11px/1.35 var(--mono); color: var(--fg3); text-align: right; }
+.topbar .speed b { color: var(--success); font-weight: 600; }
+
+/* 消息区：只放上下文，不参与提问卡布局 */
+.chat { flex: 1 1 auto; min-height: 0; overflow: hidden; padding: 12px 14px 6px; display: flex; flex-direction: column; gap: 10px; }
+.bubble { max-width: 84%; font-size: 14px; line-height: 1.5; }
+.bubble.user { align-self: flex-end; background: var(--inset); border-radius: 16px 16px 4px 16px; padding: 8px 12px; }
+.bubble.bot { align-self: flex-start; color: var(--fg2); }
+.bubble.bot b { color: var(--fg); font-weight: 600; }
+.toolrow { align-self: flex-start; font-size: 12px; color: var(--fg3); background: var(--inset); border-radius: var(--r-sm); padding: 4px 9px; }
+
+/* 输入区 */
+.composer { flex: 0 0 auto; padding: 8px 14px 6px; border-top: 1px solid var(--divider); background: var(--bg); }
+.composer .box { border: 1px solid var(--border); background: var(--panel); border-radius: 16px; padding: 10px 12px 8px; }
+.composer .ph { color: var(--fg3); font-size: 14px; }
+.composer .row { display: flex; align-items: center; gap: 8px; margin-top: 10px; color: var(--fg3); }
+.composer .row .spacer { flex: 1 1 auto; }
+.composer .round { width: 32px; height: 32px; border-radius: var(--r-pill); background: var(--inset); display: flex; align-items: center; justify-content: center; }
+.composer .model { font-size: 12px; color: var(--fg2); }
+.composer .send { width: 32px; height: 32px; border-radius: var(--r-pill); background: var(--brand); color: var(--on-accent); display: flex; align-items: center; justify-content: center; }
+.nav { flex: 0 0 18px; display: flex; align-items: center; justify-content: center; background: var(--bg); }
+.nav i { width: 110px; height: 4px; border-radius: 2px; background: var(--fg3); opacity: .4; }
+
+/* 底部抽屉打开时，输入区在遮罩下面，不参与命中与测量 */
+.app:has(.sheet) .composer { display: none; }

@@ -232,15 +232,15 @@
 
 | 情况名 | 触发条件 | 显示内容 | 源码 file:line |
 |---|---|---|---|
-| 轮询节奏 | `startCardPoll` | 首次 800ms，之后每 2500ms 调 `question.cards` | `NativeChatView.kt:2684-2695`、`2757-2766` |
-| 新卡 | `rpcId` 非空且未在 `shownCards` | `NativeChatWidgets.questionCard` 生成视图，加入 `cardHost`，上边距 4dp | `NativeChatView.kt:2771-2785` |
-| 重复卡 | 同一 `rpcId` 已存在 | 保留原视图不重建 | `NativeChatView.kt:2776` |
-| 卡片消失 | 宿主不再返回该 rpcId | 从 `shownCards` 与 `cardHost` 移除 | `NativeChatView.kt:2786-2789` |
-| 空卡列表 | `shownCards` 为空 | `cardHost` GONE；否则 VISIBLE | `NativeChatView.kt:2790` |
-| 关闭页/换会话 | `close` / `resetForSession` | 停轮询并 `showCards(JSONArray())` 清空 | `NativeChatView.kt:619`、`657`、`2697-2701` |
-| 提交成功 | `question.answer` ok | 移除该卡并按剩余数量切换 cardHost 显隐 | `NativeChatView.kt:2804-2808` |
-| 提交格式 | 用户答完 | 每题一条 `{id, selected[]}` 放进 `{answers:[...]}` | `NativeChatView.kt:2793-2803` |
-| 卡片内部 UI | 渲染 | 由 `NativeChatWidgets.questionCard` 实现，不在本文件内 | `NativeChatView.kt:2777-2780` |
+| 轮询节奏 | `startCardPoll` | 首次 800ms，之后每 2500ms 调 `question.cards` | `NativeChatView.kt:2625`、`2643-2651` |
+| 新卡 | `rpcId` 非空且未在 `shownCards` | `NativeChatWidgets.questionCard` 生成视图，加入 `cardHost`，上边距 4dp | `NativeChatView.kt:2655-2671` |
+| 重复卡 | 同一 `rpcId` 已存在 | 保留原视图不重建 | `NativeChatView.kt:2662` |
+| 卡片消失 | 宿主不再返回该 rpcId | 从 `shownCards` 与 `cardHost` 移除 | `NativeChatView.kt:2672-2675` |
+| 空卡列表 | `shownCards` 为空 | `cardHost` GONE；否则 VISIBLE | `NativeChatView.kt:2676` |
+| 关闭页/换会话 | `close` / `resetForSession` | 停轮询并 `showCards(JSONArray())` 清空 | `NativeChatView.kt:610`、`653`、`274` |
+| 提交成功 | `question.answer` ok | 移除该卡并按剩余数量切换 cardHost 显隐 | `NativeChatView.kt:2691-2694` |
+| 提交格式 | 用户答完 | 每题一条 `{id, selected[]}` 放进 `{answers:[...]}` | `NativeChatView.kt:2680-2689` |
+| 卡片内部 UI | 渲染 | 由 `NativeChatWidgets.questionCard` 实现，不在本文件内 | `NativeChatView.kt:2663-2666` |
 
 ---
 

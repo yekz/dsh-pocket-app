@@ -1,4 +1,4 @@
-// 提问卡视觉守卫：按 catalog.html P-04 / app.css .qcard 落地——编号选项 + 右对齐提交。
+// 提问卡视觉守卫：方向 B 分步逐题——进度头 + 16sp 常规正文 + 圆环选项 + 上一题/下一题。
 import test from 'node:test';
 import assert from 'node:assert/strict';
 import { readFileSync } from 'node:fs';
@@ -20,19 +20,25 @@ function bodyOf(signature) {
   throw new Error('函数没有闭合：' + signature);
 }
 
-test('提问卡按设计稿：标签头 + 标题 + 编号选项 + 右对齐提交', () => {
+test('提问卡按方向 B：进度头 + 正文 16sp 常规字重 + 卡片限高 58%', () => {
   const body = bodyOf('fun questionCard(');
-  assert.match(body, /questionOption\(/, '选项走专门的编号行构建');
-  assert.match(body, /qcard-title|20f/, '标题用设计稿的 20sp');
-  assert.match(body, /Gravity\.END/, '提交按钮靠右');
-  assert.match(body, /questionSubmit\(/, '提交单独构建');
+  assert.match(body, /需要你确认/, '有分步进度头');
+  assert.match(body, /0\.58f/, '卡片限高按屏高 58%');
+  assert.match(body, /Theme\.text\(activity, 16f, palette\.ink, Theme\.Face\.SANS\)/,
+    '正文 16sp 常规字重，不再是 20sp 粗体');
 });
 
-test('编号选项：编号徽标 + 正文 + 分隔线 + 选中反色', () => {
-  assert.match(sheets, /data class QuestionOption/, '选项视图状态集中');
+test('选项行：48dp + 单选圆环 + 强调淡底选中', () => {
   const body = bodyOf('private fun questionOption(');
-  assert.match(body, /minimumHeight = Theme\.dp\(activity, 56f\)/, '行高按设计稿 56dp');
-  assert.match(body, /text = number\.toString\(\)/, '有编号徽标');
-  assert.match(body, /setBackgroundColor\(palette\.line\)/, '行底分隔线');
-  assert.match(sheets, /palette\.clay/, '选中态走主题色');
+  assert.match(body, /minimumHeight = Theme\.dp\(activity, 48f\)/, '行高按设计稿 48dp');
+  assert.match(body, /Theme\.ring\(/, '选中标记是圆环');
+  assert.match(bodyOf('fun questionCard('), /palette\.clayWash/, '选中走强调淡底');
+});
+
+test('分步导航：上一题 / 下一题 / 最后一题提交', () => {
+  const body = bodyOf('fun questionCard(');
+  assert.match(body, /上一题/, '有上一题按钮');
+  assert.match(body, /下一题/, '有下一题按钮');
+  assert.match(body, /提交/, '最后一题显示提交');
+  assert.match(body, /step/, '有当前步骤状态');
 });
