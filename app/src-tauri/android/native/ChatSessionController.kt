@@ -31,6 +31,9 @@ internal sealed class FrameEvent {
  * - [markBusy] 开启时记 runStartedAt，关闭时清零；updateSendButton 由 View 收。
  * - [noteTime] 首帧只记一次，末帧取最大值。
  */
+/** 冷启动取数的四个阶段：就绪门 → 必需首波 → 流连上后的可选数据 → 稳态。 */
+internal enum class StartupPhase { WAIT_READY, WAVE1, WAVE2, STEADY }
+
 /** 定时器通道：View 的 Handler。控制器不持有 View，只通过这些函数排/撤任务。 */
 internal interface ChatScheduler {
   fun postDelayed(task: Runnable, delayMs: Long)
@@ -56,6 +59,43 @@ internal class ChatSessionController(
     const val QUEUE_POLL_MS = 2000L
     const val CARD_POLL_MS = 2500L
     const val CARD_FIRST_DELAY_MS = 800L
+    /** 首波历史最多试三次：三次都失败说明目标确实没就绪，再试只是刷日志。 */
+    const val MAX_WAVE1_TRIES = 3
+  }
+
+  // ---- 冷启动阶段门禁 ----
+  /** 当前阶段。换会话/关页回到 WAIT_READY，由 connect 重新推进。 */
+  var startupPhase: StartupPhase = StartupPhase.WAIT_READY
+    private set
+  private var wave1Tries = 0
+
+  /** 回到等待门。resetForSession 调它，避免上一会话的阶段残留。 */
+  fun resetStartup() {
+    startupPhase = StartupPhase.WAIT_READY
+    wave1Tries = 0
+  }
+
+  /** 首波：只在 WAIT_READY 时放行一次。返回 false 表示这一轮已经发过。 */
+  fun enterWave1(): Boolean {
+    if (startupPhase != StartupPhase.WAIT_READY) return false
+    startupPhase = StartupPhase.WAVE1
+    wave1Tries++
+    return true
+  }
+
+  /** 第二波：流连上才推进，WAVE1 之前不允许跳过。 */
+  fun enterWave2(): Boolean {
+    if (startupPhase != StartupPhase.WAVE1) return false
+    startupPhase = StartupPhase.WAVE2
+    return true
+  }
+
+  /** 历史首波失败是否还要重试。超上限或已进 WAVE2 就不再重试。 */
+  fun retryHistory(): Boolean {
+    if (startupPhase != StartupPhase.WAVE1) return false
+    if (wave1Tries >= MAX_WAVE1_TRIES) return false
+    wave1Tries++
+    return true
   }
 
   /** 提问卡轮询：首次 800ms 后起，之后按间隔。 */

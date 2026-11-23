@@ -145,6 +145,13 @@ class RelayInstance(val ip: String, val port: Int) {
   @Volatile
   private var target: Target? = null
 
+  /**
+   * 转发目标是否已落地。冷启动的 SSE 首波必须等它为真再发：
+   * 端口由 shell.lineRelayPort 先到，目标由 openSession 的 NavTarget 后到，
+   * 只等端口就会把首波请求发进「目标为空」的窗口，换回 LineRelay 的 503。
+   */
+  fun hasTarget(): Boolean = target != null
+
   /** 经这条中继走过的请求数与响应字节数。进度层用它回答「那几秒到底有没有在传东西」。 */
   @Volatile
   private var requestCount = 0
@@ -1154,6 +1161,7 @@ object LineRelay {
   fun errorText(): String = current().errorText()
   fun steady(): Boolean = current().steady()
   fun setTarget(json: String): Boolean = current().setTarget(json)
+  fun hasTarget(): Boolean = current().hasTarget()
   fun dropConnections() = current().dropConnections()
   fun trafficText(): String = current().trafficText()
   fun trafficRequests(): Int = current().trafficRequests()

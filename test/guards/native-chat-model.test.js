@@ -15,8 +15,8 @@ const bodyOf = (src, sig) => {
 
 test('进会话自动拉当前模型', () => {
   assert.ok(/private fun loadCurrentModel\(/.test(chat), '要有 loadCurrentModel 方法');
-  const c = bodyOf(chat, 'fun connect()');
-  assert.ok(c.includes('loadCurrentModel('), 'connect 流程要触发模型加载');
+  const c = bodyOf(chat, 'private fun loadWave2()');
+  assert.ok(c.includes('loadCurrentModel('), 'WAVE2 要触发模型加载');
 });
 
 test('loadCurrentModel 走 models.list 并取 current 写 chip', () => {

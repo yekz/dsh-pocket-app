@@ -48,5 +48,5 @@ test('syncFromShell 换会话时走重置与重连', () => {
 
 test('断线重连成功后重启统计轮询', () => {
   const body = bodyOf(chatView, 'private fun onState(');
-  assert.ok(body.includes('startStatsPoll()'), '重连成功要恢复轮询，否则统计停在重连前');
+  assert.ok(body.includes('enterWave2()'), '重连成功要推进 WAVE2 恢复轮询，否则统计停在重连前');
 });

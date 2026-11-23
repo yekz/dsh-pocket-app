@@ -18,6 +18,8 @@ interface ShellActions {
   val currentSessionId: String
   val relayNote: String
   val relayPort: Int
+  /** 中继转发目标是否已落地。冷启动首波请求要等它，端口先到不代表能转发。 */
+  fun lineRelayReady(): Boolean
   val sessionsNote: String
   var statuses: List<LineStatus>
 

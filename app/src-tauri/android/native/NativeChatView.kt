@@ -20,6 +20,7 @@ import android.text.Spanned
 import android.text.TextUtils
 import android.text.style.ForegroundColorSpan
 import android.text.style.TypefaceSpan
+import android.os.SystemClock
 import android.util.Base64
 import android.view.Gravity
 import android.view.MotionEvent
@@ -117,6 +118,12 @@ class NativeChatView(private val activity: Activity, private val shell: ShellAct
     private const val BOTTOM_SLOP_DP = 24f
     /** 回到底部按钮与输入框上沿的间距。 */
     private const val TO_BOTTOM_GAP_DP = 4f
+    /**
+     * 中继目标就绪等待上限。端口先到、目标后到是冷启动常态；但后端长期不可达时
+     * 不能一直停在「正在连接…」，到点就放行首波，让 503 的真实原因显示出来。
+     * 量级对齐 NativeStreamClient 的 15s 退避上限。
+     */
+    private const val RELAY_READY_TIMEOUT_MS = 15_000L
     /** 通用 IO 卡每块最大高度；超出时在块内滚动，不把另一块顶出屏幕。 */
     private const val IO_MAX_HEIGHT_DP = 150f
     /** 通用 IO 卡的圆角与描边，整卡一个轮廓，中间用分割线接住两块。 */
@@ -552,10 +559,15 @@ class NativeChatView(private val activity: Activity, private val shell: ShellAct
    * 冷启动时壳先叫人打开聊天页，而中继端口要等 NavTarget 落地才有值。
    * 早先这里只是记一句「本机中继未就绪」就返回，之后没人再叫，页面就一直空着。
    */
+  /** 本轮等中继目标的起点。切会话/关页要清零，避免上一轮的等待时长算到新会话上。 */
+  private var relayWaitStartMs = 0L
+
   private val connectRetry = object : Runnable {
     override fun run() {
       if (!open) return
-      if (shell.relayPort > 0) connect() else postDelayed(this, 700L)
+      val waited = if (relayWaitStartMs > 0L) SystemClock.elapsedRealtime() - relayWaitStartMs else 0L
+      val ready = shell.relayPort > 0 && (shell.lineRelayReady() || waited >= RELAY_READY_TIMEOUT_MS)
+      if (ready) connect() else postDelayed(this, 700L)
     }
   }
 
@@ -563,15 +575,30 @@ class NativeChatView(private val activity: Activity, private val shell: ShellAct
   fun connect() {
     if (shell.relayPort <= 0) {
       state("等待本机中继…")
+      relayWaitStartMs = SystemClock.elapsedRealtime()
+      removeCallbacks(connectRetry)
+      postDelayed(connectRetry, 700L)
+      return
+    }
+    // 端口到了不等于目标到了。NavTarget 落地前发首波，SSE 与历史都会吃「线路尚未就绪」的 503。
+    if (!shell.lineRelayReady() && relayWaitStartMs == 0L) {
+      state("正在连接…")
+      relayWaitStartMs = SystemClock.elapsedRealtime()
       removeCallbacks(connectRetry)
       postDelayed(connectRetry, 700L)
       return
     }
     removeCallbacks(connectRetry)
-    // 先起流再拉历史：fetchHistory 用的是 start() 里才写进去的端口，
-    // 顺序反了第一次请求拿到的端口是 0，回调 null 之后没人再补。
+    if (!session.enterWave1()) return
+    // 首波只放必需项：流与历史。统计/队列/模型/轮询是 WAVE2，等流连上再发，
+    // 避免目标刚落地就被一堆可选请求挤满，也让失败能分清是「还没就绪」还是「真连不上」。
+    // 先起流再拉历史：fetchHistory 用的是 start() 里才写进去的端口。
     streamClient.start(shell.relayPort)
     loadHistory()
+  }
+
+  /** 流连上后发第二波：可选数据与轮询。只在 enterWave2 成功时走一次。 */
+  private fun loadWave2() {
     loadStats()
     loadQueue()
     loadCurrentModel()
@@ -583,6 +610,7 @@ class NativeChatView(private val activity: Activity, private val shell: ShellAct
   fun close() {
     open = false
     removeCallbacks(connectRetry)
+    relayWaitStartMs = 0L
     removeCallbacks(flushTick)
     removeCallbacks(liveTick)
     liveTicking = false
@@ -623,6 +651,8 @@ class NativeChatView(private val activity: Activity, private val shell: ShellAct
 
   /** 换会话：清消息区与所有轮次状态，重新拉历史、重连流。 */
   private fun resetForSession() {
+    // 等目标的时间不能跨会话累计：新一轮从零开始等，否则旧会话的等待会吃掉新会话的窗口。
+    relayWaitStartMs = 0L
     // 换会话先摘掉在途节流：不清会把上一轮的正文画进新会话的第一轮。
     removeCallbacks(flushTick)
     removeCallbacks(liveTick)
@@ -641,6 +671,7 @@ class NativeChatView(private val activity: Activity, private val shell: ShellAct
     turnViews.clear()
     historyLoaded = false
     session.resetTiming()
+    session.resetStartup()
     setBusy(false)
     state("")
     composerMeta.text = "等待响应"
@@ -667,11 +698,11 @@ class NativeChatView(private val activity: Activity, private val shell: ShellAct
     state(when (s) {
       NativeStreamClient.State.CONNECTING -> "正在连接…"
       NativeStreamClient.State.CONNECTED -> {
-        // 首连成功补一次历史：连接之前那次可能吃 503（中继目标还没落地）。
-        loadHistory()
-        // 断线重连期间轮询可能已停，这里恢复，否则统计停在重连前的读数。
-        loadStats()
-        startStatsPoll()
+        // 流连上才发 WAVE2：可选数据与轮询。enterWave2 保证只推进一次，
+        // 断线重连期间轮询若已停，这一趟会把它们重新排上。
+        if (session.enterWave2()) loadWave2()
+        // 首波历史若在连接前吃了 503，重连后再补一次；成功过就不再拉。
+        if (!historyLoaded) loadHistory()
         ""
       }
       NativeStreamClient.State.CLOSED -> "连接已关闭"
@@ -691,8 +722,11 @@ class NativeChatView(private val activity: Activity, private val shell: ShellAct
     streamClient.fetchHistoryPage(sessionId, 0, 8) { body ->
       // 回调可能跨会话落地：不是当前会话的历史一律不画，否则上一会话的消息会串进新会话。
       if (!session.belongsTo(sessionId)) return@fetchHistoryPage
-      if (body == null) {
+      if (body == null || !body.optBoolean("ok", false)) {
+        // 上游失败要回滚标记并问控制器是否重试。ok:false 的响应体不算成功，
+        // 否则空轮次会被当成「这个会话本来就是空的」，首屏再也不会补。
         historyLoaded = false
+        if (session.retryHistory()) postDelayed({ loadHistory() }, 400L)
         return@fetchHistoryPage
       }
       renderHistory(body.optJSONArray("turns") ?: JSONArray())

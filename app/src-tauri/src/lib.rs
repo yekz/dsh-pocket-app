@@ -862,12 +862,16 @@ pub(crate) fn nav_state_payload(shared: &Shared, view_mode: &str) -> serde_json:
     // 派生状态的中继目标由权威算出，和 status 事件用同一个 relay_target，
     // adb dump 里 authority 与 lineRelay 对不上就是「权威写了、派生没跟上」。
     let line_relay = crate::native_bridge::relay_target(&st.servers, &st.status, st.active.as_ref());
-    let consistent = active_matches && (seq.is_none() || !line_relay.is_null());
+    // 显式就绪信号：Null 同时可能是「还没落账」或「线路没配好」，调用方无法区分。
+    // relayReady 只说「转发目标已落地」，让冷启动就绪门问一份权威就够。
+    let relay_ready = !line_relay.is_null();
+    let consistent = active_matches && (seq.is_none() || relay_ready);
     serde_json::json!({
         "authority": authority,
         "active": st.active,
         "seq": seq,
         "relayPort": target_port,
+        "relayReady": relay_ready,
         "lineRelay": line_relay,
         "ackedSeq": st.nav_acked_seq,
         "pending": pending,

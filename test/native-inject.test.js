@@ -50,12 +50,12 @@ function injectThrowingPlainCtx(extra = {}) {
   };
 }
 
-test('原生历史：cordis Proxy 对 get 与属性访问都抛 inject 错时回 200 空轮次，不把异常冒泡', async () => {
+test('原生历史：cordis Proxy 双路抛 inject 错时回 200 + ok:false，不把异常冒泡也不伪装空会话', async () => {
   const handler = createNativeHistory({ ctx: cordisLikeCtx() });
   const res = fakeRes();
   await handler.handleRequest(fakeReq('GET', `${NATIVE_HISTORY_PATH}?sessionId=s1`), res);
-  assert.equal(res.statusCode, 200, '取不到宿主服务应降级为空历史，而不是让宿主崩掉');
-  assert.deepEqual(JSON.parse(res.body), { ok: true, turns: [], total: 0, nextBefore: 0 });
+  assert.equal(res.statusCode, 200, '取不到宿主服务不能抛异常杀掉宿主进程');
+  assert.deepEqual(JSON.parse(res.body), { ok: false, turns: [], total: 0, nextBefore: 0 }, '失败要报 ok:false，让原生端回滚并重试');
 });
 
 test('原生发消息：cordis Proxy 双路抛 inject 错时回 503，不把异常冒泡', async () => {
@@ -122,4 +122,21 @@ test('原生停止：网关回 result.ok === false 时回 502，不谎报成功'
   assert.equal(res.statusCode, 502);
   assert.equal(JSON.parse(res.body).ok, false);
   assert.match(String(JSON.parse(res.body).error), /not-running|没有在跑/);
+});
+
+test('原生历史：上游成功但无事件时仍回 ok:true 空轮次，与取数失败可区分', async () => {
+  const ctx = injectThrowingPlainCtx({
+    apiProxy: {
+      sessions: {
+        history() {
+          return Promise.resolve({ result: { ok: true, value: { events: [] } } });
+        },
+      },
+    },
+  });
+  const handler = createNativeHistory({ ctx });
+  const res = fakeRes();
+  await handler.handleRequest(fakeReq('GET', `${NATIVE_HISTORY_PATH}?sessionId=s1`), res);
+  assert.equal(res.statusCode, 200);
+  assert.equal(JSON.parse(res.body).ok, true, '真的没有历史必须回 ok:true，不能被失败口径误伤');
 });

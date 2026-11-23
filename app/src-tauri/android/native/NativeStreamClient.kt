@@ -282,7 +282,17 @@ class NativeStreamClient(
     conn.doInput = true
     conn.connect()
     if (conn.responseCode !in 200..299) {
-      throw IllegalStateException("SSE HTTP " + conn.responseCode)
+      // 中继 503 的正文写清了「线路尚未就绪」还是「线路连不上」。只读状态码会让用户
+      // 看到一个无法诊断的技术串；读正文要设短读超时，避免 SSE 的无限读超时卡在这里。
+      val detail = try {
+        conn.readTimeout = CONNECT_TIMEOUT_MS
+        conn.errorStream?.bufferedReader()?.readText()?.trim()?.take(200)
+      } catch (_: Throwable) {
+        null
+      }
+      throw IllegalStateException(
+        "SSE HTTP " + conn.responseCode + (if (detail.isNullOrEmpty()) "" else " · " + detail),
+      )
     }
     postState(State.CONNECTED, "")
 

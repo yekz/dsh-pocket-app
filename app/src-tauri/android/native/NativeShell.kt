@@ -874,6 +874,15 @@ class NativeShell(
   override var relayNote: String = ""
     private set
 
+  /**
+   * 中继目标是否落地。只问 Rust 的 navState 权威，不读本地缓存：
+   * 目标由 NavTarget 派生，nav/status 两条推送异步到达，本地缓存可能慢一拍。
+   * 同步问一次权威，与 LineRelay.refreshTarget 取目标的路径同源。
+   */
+  override fun lineRelayReady(): Boolean = runCatching {
+    Json.parseObject(NativeShellBridge.callSync("shell.navState"))?.optBoolean("relayReady", false) ?: false
+  }.getOrDefault(false)
+
   /** 状态里 Rust 记住的中继端口；读不到按 0 处理。 */
   private fun statusPort(raw: String): Int {
     val obj = Json.parseObject(raw) ?: return 0
@@ -1282,7 +1291,6 @@ class NativeShell(
         drawer?.render(snapshot)
         refreshLive()
         applyHostCredits()
-        chatView?.show()
         syncFootChrome()
       }
       // 页面侧也要收一次目标：本地页的 lastViewed 与侧边栏选中态靠它。原生模式下
@@ -1291,7 +1299,9 @@ class NativeShell(
       // 原生模式也必须走一次会话打开：NavTarget、中继目标（lineRelay）与端口只在这条路上
       // 登记。少了它中继没有转发目标，原生流的 SSE 与历史都会吃 503。页面在原生模式下
       // 只报目标不挂 React（app/src/main.js 的 viewMode 分支），所以不会盖住原生聊天页。
+      // 顺序：先发导航让目标落地，再 show 起流。反了的话首波会撞上「端口已到、目标未到」的窗口。
       openSession(serverId, sessionId)
+      activity.runOnUiThread { chatView?.show(); syncFootChrome() }
       return
     }
     openSession(serverId, sessionId)
