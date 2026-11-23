@@ -20,8 +20,10 @@ test('权限按钮不再弹占位 Toast', () => {
 });
 
 test('权限弹层走 commands.execute /permission，危险档二次确认', () => {
-  const m = bodyOf(chat, 'private fun openPermissionSheet(');
-  assert.ok(m.length > 0, 'openPermissionSheet 必须存在');
+  const start = chat.indexOf('private val permissionPresets');
+  const end = chat.indexOf('private fun toastNoPicker(');
+  const m = chat.slice(start, end);
+  assert.ok(m.length > 0, '权限面板实现必须存在');
   assert.ok(m.includes('commands.execute'), '必须走 commands.execute');
   assert.ok(m.includes('/permission'), '必须发 /permission 命令');
   assert.ok(m.includes('danger-full-access'), '要识别危险档');

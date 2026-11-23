@@ -1817,56 +1817,92 @@ class NativeChatView(private val activity: Activity, private val shell: ShellAct
     else -> value
   }
 
-  /** 权限预设：走宿主 /permission 命令；当前值本地记忆，切换成功即更新。 */
-  private fun openPermissionSheet() {
-    val sessionId = shell.currentSessionId
-    if (sessionId.isEmpty()) return
+  /** 权限预设档位的机器值 → 中文文案，供 header 与预设行共用。 */
+  private val permissionPresets = arrayOf(
+    arrayOf("read-only", "仅可查看", "只读，不改文件"),
+    arrayOf("workspace-write", "工作区内修改", "写操作需审批"),
+    arrayOf("danger-full-access", "完全权限", "全盘读写，无审批"),
+    arrayOf("auto", "自动审查", "每次调用前模型审查"),
+  )
 
-    fun apply(value: String) {
-      val body = JSONObject().put("action", "commands.execute").put("sessionId", sessionId)
-        .put("line", "/permission " + value)
-      NativeCapabilities.call(shell.relayPort, body) { result -> post {
-        if (result.optBoolean("ok")) currentPermission = value
-        val note = if (result.optBoolean("ok")) "权限已切换为 " + value else "权限切换失败"
-        Toast.makeText(context, note, Toast.LENGTH_SHORT).show()
-      } }
-    }
+  /**
+   * 从 `commands.execute` 的结果里找宿主回报的当前档位。
+   * 不同宿主版本把命令正文放在 `execution.result.text` 或更深的 result 里，
+   * 所以这里在整个结果 JSON 上找 `current preset <name>`；不认识的值不认。
+   */
+  private fun parseCurrentPermission(result: JSONObject): String? {
+    val match = Regex("current preset ([a-z-]+)").find(result.toString()) ?: return null
+    val value = match.groupValues[1]
+    return if (permissionPresets.any { it[0] == value }) value else null
+  }
 
-    fun showPermissionConfirm(value: String, label: String) {
-      val confirmRows = listOf(
-        NativeInlinePanel.Row("确认使用「" + label + "」", sub = "风险：放宽文件权限或跳过逐次审查") {
-          apply(value)
-        },
-        NativeInlinePanel.Row("取消") {},
-      )
-      inlinePanel.show(permBtn, NativeInlinePanel.PanelConfig(
-        "风险确认", groups = listOf(NativeInlinePanel.Group("", confirmRows)),
-      ))
-    }
-
-    val presets = arrayOf(
-      arrayOf("read-only", "仅可查看", "只读，不改文件"),
-      arrayOf("workspace-write", "工作区内修改", "写操作需审批"),
-      arrayOf("danger-full-access", "完全权限", "全盘读写，无审批"),
-      arrayOf("auto", "自动审查", "每次调用前模型审查"),
-    )
+  /**
+   * 权限面板的分组：当前值只在 header 里显示一次，预设行只留一份选中态。
+   * 旧版在「当前值」组里再放一条 picked 行，与预设行的勾重复，视觉上有两处选中。
+   */
+  private fun buildPermissionGroups(): List<NativeInlinePanel.Group> {
     val rows = ArrayList<NativeInlinePanel.Row>()
-    for (p in presets) {
+    for (p in permissionPresets) {
       val value = p[0]
       val label = p[1]
       val hint = p[2]
       rows.add(NativeInlinePanel.Row(label, sub = hint, picked = value == currentPermission) {
         if (value == "danger-full-access" || value == "auto") showPermissionConfirm(value, label)
-        else apply(value)
+        else applyPermission(value)
       })
     }
-    val groups = listOf(
-      NativeInlinePanel.Group("当前值", listOf(NativeInlinePanel.Row(
-        permissionLabel(currentPermission), picked = true,
-      ) {})),
-      NativeInlinePanel.Group("切换权限", rows),
+    return listOf(NativeInlinePanel.Group("切换权限", rows))
+  }
+
+  /** 切到某档：成功后同步本地缓存、toast、面板内状态。 */
+  private fun applyPermission(value: String) {
+    val sessionId = shell.currentSessionId
+    if (sessionId.isEmpty()) return
+    val body = JSONObject().put("action", "commands.execute").put("sessionId", sessionId)
+      .put("line", "/permission " + value)
+    NativeCapabilities.call(shell.relayPort, body) { result -> post {
+      if (result.optBoolean("ok")) currentPermission = value
+      val note = if (result.optBoolean("ok")) "权限已切换为 " + permissionLabel(value) else "权限切换失败"
+      Toast.makeText(context, note, Toast.LENGTH_SHORT).show()
+      renderPermissionSheet()
+    } }
+  }
+
+  /** 高风险档在面板内二次确认，不另起对话框。 */
+  private fun showPermissionConfirm(value: String, label: String) {
+    val confirmRows = listOf(
+      NativeInlinePanel.Row("确认使用「" + label + "」", sub = "风险：放宽文件权限或跳过逐次审查") {
+        applyPermission(value)
+      },
+      NativeInlinePanel.Row("取消") { renderPermissionSheet() },
     )
-    inlinePanel.show(permBtn, NativeInlinePanel.PanelConfig("权限预设", groups = groups))
+    inlinePanel.show(permBtn, NativeInlinePanel.PanelConfig(
+      "风险确认", groups = listOf(NativeInlinePanel.Group("", confirmRows)),
+    ))
+  }
+
+  /** 切换 + 宿主查询共用一次渲染：面板、header、勾选只从 currentPermission 派生。 */
+  private fun renderPermissionSheet() {
+    inlinePanel.show(permBtn, NativeInlinePanel.PanelConfig(
+      "权限预设",
+      header = "当前值 · " + permissionLabel(currentPermission),
+      groups = buildPermissionGroups(),
+    ))
+  }
+
+  /** 权限预设：走宿主 /permission 命令；成功后同时更新本地缓存与面板里的状态。 */
+  private fun openPermissionSheet() {
+    val sessionId = shell.currentSessionId
+    if (sessionId.isEmpty()) return
+
+    // 本地缓存只作首帧；宿主有会话级真实值，查到就以它为准。
+    renderPermissionSheet()
+    val query = JSONObject().put("action", "commands.execute").put("sessionId", sessionId)
+      .put("line", "/permission")
+    NativeCapabilities.call(shell.relayPort, query) { result -> post {
+      parseCurrentPermission(result)?.let { currentPermission = it }
+      renderPermissionSheet()
+    } }
   }
 
   private fun toastNoPicker() {

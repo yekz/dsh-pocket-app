@@ -28,14 +28,14 @@
 
 | 情况名 | 触发条件 | 显示内容 | 源码 |
 |---|---|---|---|
-| 当前值组 | 打开权限面板 | 分组「当前值」，单行 `permissionLabel(currentPermission)`，`picked=true` | NativeChatView.kt:1919-1922 |
+| 当前值组 | 打开权限面板 | 面板 header「当前值 · <档位文案>」只读一行；预设区不再重复放一条 picked 行。打开时向宿主发 `/permission` 无参命令读真实值，回包里的 `current preset <name>` 更新本地缓存后重画面板 | NativeChatView.kt `renderPermissionSheet` / `parseCurrentPermission` |
 | 档位一 | 进入「切换权限」分组 | `仅可查看`，说明「只读，不改文件」 | NativeChatView.kt:1903-1905 |
 | 档位二 | 同上 | `工作区内修改`，说明「写操作需审批」 | NativeChatView.kt:1905 |
 | 档位三 | 同上 | `完全权限`，说明「全盘读写，无审批」 | NativeChatView.kt:1906 |
 | 档位四 | 同上 | `自动审查`，说明「每次调用前模型审查」 | NativeChatView.kt:1907 |
 | 选中态 | 档位值等于 `currentPermission` | `picked=true`，走 current 底 + clayText 粗字 + 对勾 | NativeChatView.kt:1914；NativeInlinePanel.kt:287-295,343-352 |
 | 风险确认 | 选「完全权限」或「自动审查」 | 面板标题「风险确认」。行「确认使用「X」」+ 说明「风险：放宽文件权限或跳过逐次审查」。另有「取消」行 | NativeChatView.kt:1891-1901,1914-1916 |
-| 切换反馈 | `commands.execute` 回来 | Toast「权限已切换为 <value>」或「权限切换失败」 | NativeChatView.kt:1881-1888 |
+| 切换反馈 | `commands.execute` 回来 | Toast 用中文档位文案；同一回调里 `renderPermissionSheet()` 同步 header 与预设行的勾，不能只弹 toast 留旧状态 | NativeChatView.kt `applyPermission` |
 | 标签映射 | 面板抬头与预设行复用 | read-only→仅可查看，workspace-write→工作区内修改，danger-full-access→完全权限，auto→自动审查 | NativeChatView.kt:1868-1874 |
 
 注：档位行是 `NativeInlinePanel.Row`，结构体只有 label/sub/badge/picked/inlineTag，没有开关控件。见 NativeInlinePanel.kt:26-35。
@@ -186,7 +186,7 @@
 | 加载态 | 快照未回，地址簿有机器 | 每台一行占位。副文案取 `sessionsNote`，缺省「正在读取会话…」 | DrawerView.kt:282-285,1322-1333 |
 | 空列表态 | 渲染行数为 0 | 「还没有可显示的会话（已归档的不在这里）」 | DrawerView.kt:294-296 |
 | 离线空态 | 离线且无缓存会话 | 「上次也没有读到会话」 | DrawerView.kt:423-425 |
-| 离线横幅 | `!server.online` | 红字 off + 同色淡底横幅。文案取 error 或「连不上这台电脑」。缓存内容压暗到 0.55 | DrawerView.kt:331-344,402-406,1385-1395 |
+| 离线横幅 | `!server.online` | 次级灰字 muted + 中性淡底横幅。文案取 error 或「连不上这台电脑」，无障碍描述保留。缓存内容压暗到 0.55 | DrawerView.kt:331-344,402-406,1384-1399 |
 | 横滑手势 | 关时右滑 / 开时左滑 | 抽屉跟手，正文同步推开。松手按位移和速度定开合 | DrawerView.kt:1179-1284 |
 
 注：左抽屉没有搜索框。源码中无 EditText 或搜索控件。
@@ -233,7 +233,7 @@
 |---|---|---|---|---|
 | 顶栏 | surface | 标题 ink。次信息 muted / faint | 底部 1dp line | 圆点 pulse 通、off 断。速率 faint。平台图标 muted |
 | 底栏 | surface | 工具键 muted。计数 faint，进行中 lan | 顶部 1dp line。有任务换成 3dp 进度条 done / clay / lineStrong | 按下 clayWash 底 + clay 图标。胶囊摊开 clayWash 底 + clayDeep 字。靶心 lan |
-| 左抽屉 | surface | 主文 ink / ink2。次文 muted / faint。当前标题 clayText。离线机名 faint | 分组线 lineStrong。机器与脚注线 line。右缘 line。进行区上下 clay | 呼吸点 clay。待答与错误 off。待查看 blue。进度 done / clay。刷新中 clay。离线横幅 off 淡底 |
+| 左抽屉 | surface | 主文 ink / ink2。次文 muted / faint。当前标题 clayText。离线机名 faint | 分组线 lineStrong。机器与脚注线 line。右缘 line。进行区上下 clay | 呼吸点 clay。待答与错误 off。待查看 blue。进度 done / clay。刷新中 clay。离线横幅灰字 + 中性淡底 |
 | 右抽屉 | surface | 标题 ink。次文 muted / faint。产物名与当前账号 clayText | 左缘 1dp line。章节间 1dp line。章节短横 clay | 新增 diffAdd，删除 diffDel。当前账号环 clay |
 
 ## 未闭合项

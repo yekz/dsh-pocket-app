@@ -33,7 +33,7 @@ test('组件挂到最近的 FrameLayout，并减去挂载点自身屏幕偏移',
 test('模式 chip 是纯文字只读，不设点击', () => {
   const bar = view.slice(view.indexOf('val bar = LinearLayout(activity)'), view.indexOf('bar.addView(View(activity)'));
   ok(/modeChip = Theme\.text\(/, bar, '模式 chip 用纯 TextView');
-  ok(/text = "PTC"/, bar, '模式文案 PTC');
+  no(/text\s*=\s*"PTC"/, bar, '模式文案不许写死 PTC，由会话工具名决定');
   no(/modeChip[\s\S]{0,200}?setOnClickListener/, bar, '模式 chip 只读，不可点');
 });
 
@@ -51,8 +51,8 @@ test('模型面板分组 + 搜索 + 过滤后只更新列表', () => {
 });
 
 test('权限面板显示当前值，危险档在面板内二次确认', () => {
-  const sec = view.slice(view.indexOf('private fun openPermissionSheet('), view.indexOf('private fun toastNoPicker('));
-  ok(/NativeInlinePanel\.Group\("当前值"/, sec, '要有当前值分组');
+  const sec = view.slice(view.indexOf('private val permissionPresets'), view.indexOf('private fun toastNoPicker('));
+  ok(/header = "当前值 · " \+ permissionLabel\(currentPermission\)/, sec, '当前值在 header 显示一次');
   ok(/permissionLabel\(currentPermission\)/, sec, '显示当前档位文案');
   ok(/inlinePanel\.show\(permBtn/, sec, '锚在权限按钮上');
   ok(/showPermissionConfirm\(/, sec, '危险档走面板内确认');
@@ -75,4 +75,23 @@ test('面板三个入口按钮持有引用作为锚点', () => {
 
 test('点输入框时收起面板', () => {
   ok(/input\.setOnFocusChangeListener[\s\S]{0,160}?inlinePanel\.dismiss\(\)/, view, '输入框获得焦点要收面板');
+});
+
+test('权限面板：打开时先读宿主当前值，切换后刷新面板内状态', () => {
+  const p = view.slice(view.indexOf('private fun parseCurrentPermission('), view.indexOf('private fun toastNoPicker('));
+  ok(/commands\.execute[\s\S]{0,200}\/permission"/, p, '读当前值与切换都走 /permission 命令');
+  ok(/val query = JSONObject\(\)[\s\S]{0,160}\.put\("line", "\/permission"\)/, p, '打开面板要向宿主查一次当前档位');
+  ok(/renderPermissionSheet\(|buildPermissionGroups\(/, p, '查询与切换都走同一个渲染入口，避免状态不同步');
+  ok(/inlinePanel\.updateGroups\(|renderPermissionSheet\(/, p, '切换成功后必须刷新面板，不能只弹 toast');
+  const parseFn = bodyOf(view, 'private fun parseCurrentPermission(');
+  ok(/current preset/, parseFn, '解析宿主 \/permission 无参回包里的 current preset');
+});
+
+test('权限面板当前值只读，不与预设行重复勾选', () => {
+  const p = view.slice(view.indexOf('private fun applyPermission('), view.indexOf('private fun toastNoPicker('));
+  assert.ok(p.length > 0, '要有独立的渲染函数');
+  no(/Row\(\s*permissionLabel\(currentPermission\),\s*picked = true/, p,
+    '当前值行不再作为第二个 picked 项');
+  ok(/header = "当前值/, p, '当前值用面板 header 显示');
+  ok(/Toast\.makeText/, p, '切换结果保留 toast 反馈');
 });
