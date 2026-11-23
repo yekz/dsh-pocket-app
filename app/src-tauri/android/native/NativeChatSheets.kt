@@ -257,6 +257,7 @@ object NativeChatWidgets {
           val on = o.value in chosen
           o.dot.visibility = if (on) View.VISIBLE else View.GONE
           o.ring.background = Theme.ring(
+            activity,
             if (on) palette.clay else palette.lineStrong,
             if (on) 2f else 1.5f,
           )
@@ -357,7 +358,7 @@ object NativeChatWidgets {
       )
     }
     val ring = FrameLayout(activity).apply {
-      background = Theme.ring(palette.lineStrong, 1.5f)
+      background = Theme.ring(activity, palette.lineStrong, 1.5f)
     }
     val dot = View(activity).apply {
       background = Theme.rounded(palette.clay, Theme.dp(activity, 5f).toFloat())
