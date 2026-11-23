@@ -133,6 +133,7 @@ class NativeChatView(private val activity: Activity, private val shell: ShellAct
       format = { firstSentence(it) },
       renderToolInput = { name, args -> renderToolInput(name, args) },
       toolPreview = { name, args -> toolPreview(name, args) },
+      onLink = { url -> shell.openExternal(url) },
     )
   }
   private val streamClient: NativeStreamClient
@@ -797,7 +798,8 @@ class NativeChatView(private val activity: Activity, private val shell: ShellAct
       if (answer.isNotEmpty()) {
         // 用 renderInto：表格会渲染成原生 TableLayout，其它块仍是 TextView span。
         val host = LinearLayout(activity).apply { orientation = LinearLayout.VERTICAL }
-        Markdown.renderInto(activity, palette, host, answer, thinking = false)
+        Markdown.renderInto(activity, palette, host, answer, thinking = false,
+          onLink = { url -> shell.openExternal(url) })
         // 跨 TextView 的段间距靠容器 margin：正文与正文、正文与工具统一 12dp。
         turn.contentBox.addView(host, LinearLayout.LayoutParams(
           ViewGroup.LayoutParams.MATCH_PARENT, ViewGroup.LayoutParams.WRAP_CONTENT,
@@ -895,8 +897,12 @@ class NativeChatView(private val activity: Activity, private val shell: ShellAct
         "thought" -> {
           val full = b.optString("text")
           val row = addRow(turn, "thought", firstSentence(full), container = host)
-          val body = Theme.selectableText(activity, 11f, palette.ink, Theme.Face.SANS)
-          body.text = Markdown.render(activity, palette, full)
+          val body = Theme.selectableText(activity, 11f, palette.ink, Theme.Face.SERIF).apply {
+            setLineSpacing(0f, Theme.THINK_LINE_SPACING)
+          }
+          body.text = Markdown.render(activity, palette, full,
+            onLink = { url -> shell.openExternal(url) })
+          Markdown.enableLinks(body)
           row.detail.addView(body, LinearLayout.LayoutParams(
             ViewGroup.LayoutParams.MATCH_PARENT, ViewGroup.LayoutParams.WRAP_CONTENT,
           ))
@@ -1070,7 +1076,8 @@ class NativeChatView(private val activity: Activity, private val shell: ShellAct
       md.append(text)
     }
     // renderInto 落到 row.detail（LinearLayout），与正文/思考同一套行距与段间距。
-    Markdown.renderInto(activity, palette, row.detail, md.toString(), thinking = false)
+    Markdown.renderInto(activity, palette, row.detail, md.toString(), thinking = false,
+      onLink = { url -> shell.openExternal(url) })
     finishRow(row)
     scrollDown()
   }
@@ -1303,8 +1310,10 @@ class NativeChatView(private val activity: Activity, private val shell: ShellAct
     val row = addRow(turn, "thought", "")
     // 思考逐字流式时默认展开明细，让用户实时看到内容；结束后 finishRow/foldThought 再收起留首句。
     row.detail.visibility = View.VISIBLE
-    // 正文走默认字色；Markdown 的加粗 / 行内码 / 代码围栏 / 链接仍由 Markdown.render 上 span。
-    val body = Theme.selectableText(activity, 11f, palette.ink, Theme.Face.SANS)
+    // 正文走默认字色；Markdown 的加粗 / 行内码 / 代码卡片 / 链接仍由 Markdown.render 上 span。
+    val body = Theme.selectableText(activity, 11f, palette.ink, Theme.Face.SERIF).apply {
+            setLineSpacing(0f, Theme.THINK_LINE_SPACING)
+          }
     row.detail.addView(body, LinearLayout.LayoutParams(
       ViewGroup.LayoutParams.MATCH_PARENT, ViewGroup.LayoutParams.WRAP_CONTENT,
     ))

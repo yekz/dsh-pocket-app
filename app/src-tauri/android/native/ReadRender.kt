@@ -1,9 +1,12 @@
 package com.yekz.dshpocket.native
 
 import android.content.Context
+import android.graphics.Canvas
+import android.graphics.Paint
 import android.text.SpannableStringBuilder
 import android.text.Spanned
 import android.text.style.ForegroundColorSpan
+import android.text.style.ReplacementSpan
 import android.text.style.TypefaceSpan
 import com.yekz.dshpocket.native.Theme.Palette
 import java.util.Locale
@@ -16,6 +19,28 @@ import java.util.Locale
  * 上色复用 JsonHighlight / CodeHighlight，不另起一套配色。
  */
 object ReadRender {
+
+  /** 行号列：右对齐的数字 + 一条竖线，宽度固定，不靠空格凑列。 */
+  private class LineNumberSpan(
+    private val label: String, private val color: Int, private val lineColor: Int,
+    private val widthPx: Float, private val padPx: Float,
+  ) : ReplacementSpan() {
+    override fun getSize(paint: Paint, text: CharSequence, start: Int, end: Int, fm: Paint.FontMetricsInt?): Int =
+      widthPx.toInt()
+
+    override fun draw(
+      canvas: Canvas, text: CharSequence, start: Int, end: Int,
+      x: Float, top: Int, y: Int, bottom: Int, paint: Paint,
+    ) {
+      val old = paint.color
+      paint.color = color
+      canvas.drawText(label, x + widthPx - padPx - paint.measureText(label), y.toFloat(), paint)
+      paint.color = lineColor
+      val ruleX = x + widthPx - padPx / 2f
+      canvas.drawLine(ruleX, top.toFloat(), ruleX, bottom.toFloat(), paint)
+      paint.color = old
+    }
+  }
 
   data class Line(val number: Int, val text: String)
   data class Parsed(val path: String, val lang: String, val lines: List<Line>)
@@ -73,7 +98,13 @@ object ReadRender {
       }
       if (collapsed && index >= HEAD_LINES && index < total - TAIL_LINES) continue
       val line = parsed.lines[index]
-      muted(out, palette, String.format(Locale.ROOT, "%4d  ", line.number))
+      val numStart = out.length
+      out.append(' ')
+      out.setSpan(
+        LineNumberSpan(line.number.toString(), palette.muted, palette.lineStrong,
+          Theme.dp(context, 34f).toFloat(), Theme.dp(context, 4f).toFloat()),
+        numStart, out.length, Spanned.SPAN_EXCLUSIVE_EXCLUSIVE,
+      )
       val body: CharSequence = when (parsed.lang) {
         "json" -> JsonHighlight.render(context, palette, line.text)
         "text" -> line.text

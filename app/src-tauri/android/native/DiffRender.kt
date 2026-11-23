@@ -1,6 +1,5 @@
 package com.yekz.dshpocket.native
 
-import android.graphics.Color
 import android.graphics.Typeface
 import android.text.SpannableStringBuilder
 import android.text.Spanned
@@ -42,9 +41,6 @@ object DiffRender {
       && a[a.length - 1 - i] == b[b.length - 1 - i]) i += 1
     return i
   }
-
-  private fun withAlpha(color: Int, alpha: Int): Int =
-    Color.argb(alpha, Color.red(color), Color.green(color), Color.blue(color))
 
   fun render(palette: Palette, diff: String): CharSequence {
     val source = if (diff.length > MAX_DIFF_CHARS) {
@@ -101,6 +97,7 @@ object DiffRender {
 
       when {
         line.startsWith("@@") -> {
+          out.setSpan(BackgroundColorSpan(palette.surface2), start, end, Spanned.SPAN_EXCLUSIVE_EXCLUSIVE)
           out.setSpan(ForegroundColorSpan(palette.muted), start, textEnd, Spanned.SPAN_EXCLUSIVE_EXCLUSIVE)
           out.setSpan(StyleSpan(Typeface.BOLD), start, textEnd, Spanned.SPAN_EXCLUSIVE_EXCLUSIVE)
           continue
@@ -136,8 +133,10 @@ object DiffRender {
         val wordStart = start + range.start
         val wordEnd = minOf(start + range.end, textEnd)
         if (wordStart < wordEnd) {
-          val base = if (isAdd(line)) palette.diffAdd else palette.diffDel
-          out.setSpan(BackgroundColorSpan(withAlpha(base, 0x55)), wordStart, wordEnd, Spanned.SPAN_EXCLUSIVE_EXCLUSIVE)
+          val wordBg = if (isAdd(line)) palette.diffWordAddBg else palette.diffWordDelBg
+          val wordFg = if (isAdd(line)) palette.diffAddStrong else palette.diffDelStrong
+          out.setSpan(BackgroundColorSpan(wordBg), wordStart, wordEnd, Spanned.SPAN_EXCLUSIVE_EXCLUSIVE)
+          out.setSpan(ForegroundColorSpan(wordFg), wordStart, wordEnd, Spanned.SPAN_EXCLUSIVE_EXCLUSIVE)
           out.setSpan(StyleSpan(Typeface.BOLD), wordStart, wordEnd, Spanned.SPAN_EXCLUSIVE_EXCLUSIVE)
         }
       }

@@ -58,12 +58,13 @@ test('Markdown 只在合并落盘处解析一次', () => {
   const thought = bodyOf(renderer, 'fun renderThought(');
   assert.match(thought, /Markdown\.render/, '落盘处才解析 Markdown');
   const calls = (chatView + renderer).match(/Markdown\.render\(/g) || [];
-  // 历史思考详情 1 处（View）+ 实时思考落盘 1 处（renderer）；正文走 renderInto。
-  assert.equal(calls.length, 2, 'Markdown.render 只在历史思考详情/实时思考落盘出现；正文走 renderInto');
+  // 历史思考详情 1 处（View）+ 实时思考增量 1 处 + 块语法整段重渲染 1 处（renderer）；正文走 renderInto。
+  assert.equal(calls.length, 3, 'Markdown.render 只在历史思考/增量/块重渲染出现；正文走 renderInto');
   // 正文段走 renderInto → 表格用原生 TableLayout，不是 TextView 拼字符
   assert.match(renderer, /Markdown\.renderInto\(/, '正文段用 renderInto 渲染表格');
-  assert.match(thought, /appended\.append\(Markdown\.render\(activity, palette, delta\)\)/,
-    '思考新增片段按 markdown 追加渲染，不再整段重解析');
+  assert.match(thought, /appended\.append\(Markdown\.render\(activity, palette, delta, onLink\)\)/,
+    '思考新增片段按 markdown 追加渲染');
+  assert.match(thought, /Markdown\.hasBlock\(full\)/, '出现块语法时整段重渲染，span 卡片才画得全');
 });
 
 test('滚动请求合并：一帧最多排一次 fullScroll', () => {

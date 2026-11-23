@@ -55,6 +55,9 @@ object Theme {
     val diffDelBg: Int,
     val diffAddStrong: Int,
     val diffDelStrong: Int,
+    /** 词级差异高亮底色。比整行底色深一档，不用半透明叠加去猜最终颜色。 */
+    val diffWordAddBg: Int,
+    val diffWordDelBg: Int,
     /** 横屏抽屉盖住正文时压暗的遮罩。40% 黑：看得清被盖住的正文，又不挡读。 */
     val scrim: Int,
     /**
@@ -99,6 +102,8 @@ object Theme {
     diffDelBg = 0xFFFFEEF0.toInt(),
     diffAddStrong = 0xFF1A7F37.toInt(),
     diffDelStrong = 0xFFB31D28.toInt(),
+    diffWordAddBg = 0xFFC6E9D2.toInt(),
+    diffWordDelBg = 0xFFFFD2D8.toInt(),
     scrim = 0x66000000,
     // 浅色：bg=深色5%、border=#EEEEEE、fg=#333333（oklch 0.118/0.933/0.20019）。
     inlineCodeBg = 0x0D1E1E1E,
@@ -134,6 +139,8 @@ object Theme {
     diffDelBg = 0xFF4A1D24.toInt(),
     diffAddStrong = 0xFF7EE787.toInt(),
     diffDelStrong = 0xFFFF9492.toInt(),
+    diffWordAddBg = 0xFF2F6B45.toInt(),
+    diffWordDelBg = 0xFF6E3340.toInt(),
     scrim = 0x66000000,
     // 深色：bg=白5%、border=白9%、fg=#FDFDFD（oklch 1/1/0.99405）。
     inlineCodeBg = 0x0DFFFFFF,

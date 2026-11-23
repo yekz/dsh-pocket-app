@@ -8,7 +8,19 @@ const md = readFileSync(new URL('app/src-tauri/android/native/Markdown.kt', root
 function bodyOf(signature) {
   const start = md.indexOf(signature);
   assert.notEqual(start, -1, '找不到函数：' + signature);
-  const open = md.indexOf('{', start + signature.length);
+  // 参数表里可能有 `= {}` 默认值，先跳过参数表再取函数体。
+  const parenOpen = md.indexOf('(', start + signature.length - 1);
+  let parenDepth = 0;
+  let parenClose = -1;
+  for (let i = parenOpen; i < md.length; i += 1) {
+    if (md[i] === '(') parenDepth += 1;
+    else if (md[i] === ')') {
+      parenDepth -= 1;
+      if (parenDepth === 0) { parenClose = i; break; }
+    }
+  }
+  assert.notEqual(parenClose, -1, '参数表没有闭合：' + signature);
+  const open = md.indexOf('{', parenClose);
   let depth = 0;
   for (let i = open; i < md.length; i += 1) {
     if (md[i] === '{') depth += 1;

@@ -1,10 +1,14 @@
 package com.yekz.dshpocket.native
 
 import android.app.Activity
+import android.graphics.Canvas
+import android.graphics.Paint
+import android.graphics.RectF
 import android.text.SpannableString
 import android.text.SpannableStringBuilder
 import android.text.Spanned
 import android.text.style.ForegroundColorSpan
+import android.text.style.ReplacementSpan
 import android.widget.TextView
 import java.util.Locale
 import org.json.JSONObject
@@ -18,6 +22,43 @@ internal class ChatToolText(
   private val activity: Activity,
   private val palette: Theme.Palette,
 ) {
+  /** 代码卡顶部的语言 chip：带底色与描边的圆角胶囊，不再是一行裸文字。 */
+  private class ChipSpan(
+    private val label: String, private val bg: Int, private val border: Int,
+    private val fg: Int, private val padPx: Int,
+  ) : ReplacementSpan() {
+    override fun getSize(paint: Paint, text: CharSequence, start: Int, end: Int, fm: Paint.FontMetricsInt?): Int =
+      (paint.measureText(label) + padPx * 2).toInt()
+
+    override fun draw(
+      canvas: Canvas, text: CharSequence, start: Int, end: Int,
+      x: Float, top: Int, y: Int, bottom: Int, paint: Paint,
+    ) {
+      val w = paint.measureText(label) + padPx * 2
+      val rect = RectF(x, top.toFloat(), x + w, bottom.toFloat())
+      val r = (bottom - top).toFloat() / 2f
+      val oldColor = paint.color
+      val oldStyle = paint.style
+      val oldWidth = paint.strokeWidth
+      val oldTypeface = paint.typeface
+      paint.style = Paint.Style.FILL
+      paint.color = bg
+      canvas.drawRoundRect(rect, r, r, paint)
+      paint.style = Paint.Style.STROKE
+      paint.strokeWidth = 1f
+      paint.color = border
+      canvas.drawRoundRect(rect, r, r, paint)
+      paint.style = Paint.Style.FILL
+      paint.color = fg
+      paint.typeface = android.graphics.Typeface.DEFAULT_BOLD
+      canvas.drawText(label, x + padPx, y.toFloat(), paint)
+      paint.color = oldColor
+      paint.style = oldStyle
+      paint.strokeWidth = oldWidth
+      paint.typeface = oldTypeface
+    }
+  }
+
   /**
    * 工具输入渲染：run_code 的 code 字段按 typescript 代码卡呈现，其余工具按 JSON 高亮。
    *
@@ -32,11 +73,13 @@ internal class ChatToolText(
       val code = CodeHighlight.extractCode(raw)
       if (code != null) {
         val out = SpannableStringBuilder()
-        val labelStart = out.length
-        out.append("typescript\n")
-        // 语言标签用更亮的 ink2 + 半粗：muted 在代码卡底色上几乎不可辨。
-        out.setSpan(ForegroundColorSpan(palette.ink2), labelStart, out.length, Spanned.SPAN_EXCLUSIVE_EXCLUSIVE)
-        out.setSpan(android.text.style.StyleSpan(android.graphics.Typeface.BOLD), labelStart, out.length, Spanned.SPAN_EXCLUSIVE_EXCLUSIVE)
+        val chipStart = out.length
+        out.append(' ')
+        out.setSpan(
+          ChipSpan("typescript", palette.surface2, palette.lineStrong, palette.ink2, Theme.dp(activity, 6f)),
+          chipStart, out.length, Spanned.SPAN_EXCLUSIVE_EXCLUSIVE,
+        )
+        out.append("\n")
         out.append(CodeHighlight.render(activity, palette, code, "typescript"))
         return out
       }
