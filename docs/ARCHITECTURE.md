@@ -50,6 +50,7 @@
 | 文件 | 职责 | 不要在这里做的事 |
 | --- | --- | --- |
 | `index.js` | Cordis 插件入口：读配置、建 service、注册 webServer 与 RPC、密码文件、自更新/重启 | 不直接处理 HTTP 请求（交给 proxy / web-rpc） |
+| `dsh-launch-token.mjs` | 取 DSH web 启动 token 的唯一处：新版发 `webserver/entry-url` 向 Token provider 要带 `?token=` 的入口，旧版回退 `connection.authenticatedUrl()`；取不到回空串 | 不猜 token、不发网络请求、不记日志；token 只用于上游握手 |
 | `proxy.mjs` | 反向代理：Host 分类、PIN/cookie 鉴权、限流、HTML 注入、WS 透传、SSE 合流挂载、通知端点短路 | 不生成二维码、不认识设置页 |
 | `service.mjs` | 把 proxy + tunnel + 二维码 + 状态组装成一个生命周期对象；端口被占时顺延 | 不写 settings（settings 是纯读写层） |
 | `web-rpc.js` | DSH webServer 上的 RPC 路由；把 `client/api.js` 的端点表映射到 handler | 不放业务状态（状态在 service / settings） |
