@@ -875,13 +875,18 @@ class NativeShell(
     private set
 
   /**
-   * 中继目标是否落地。只问 Rust 的 navState 权威，不读本地缓存：
-   * 目标由 NavTarget 派生，nav/status 两条推送异步到达，本地缓存可能慢一拍。
-   * 同步问一次权威，与 LineRelay.refreshTarget 取目标的路径同源。
+   * 中继目标是否落地。nav 事件的 lineRelay 是 Rust 同帧推来的权威，
+   * [hostRelayReady] 在 [applyNav] 里同步更新。这里只读缓存，不进桥。
+   *
+   * 旧实现用 callSync("shell.navState") 问权威，但该调用来自主线程：Rust 侧
+   * navState 要 shared 锁，而下发 nav 事件的线程可能正持着它——两边互等，
+   * 真机 25s ANR「DSH Pocket 没有响应」。nav 帧里的 lineRelay 已经是权威的
+   * 同一份派生，不需要再同步问一次。
    */
-  override fun lineRelayReady(): Boolean = runCatching {
-    Json.parseObject(NativeShellBridge.callSync("shell.navState"))?.optBoolean("relayReady", false) ?: false
-  }.getOrDefault(false)
+  @Volatile
+  private var hostRelayReady = false
+
+  override fun lineRelayReady(): Boolean = hostRelayReady
 
   /** 状态里 Rust 记住的中继端口；读不到按 0 处理。 */
   private fun statusPort(raw: String): Int {
@@ -2619,6 +2624,9 @@ class NativeShell(
       // Rust 同帧下发 lineRelay 对象；老插件若把它当字符串发来，兜底再解一次。
       val relay = Json.obj(obj, "lineRelay")
         ?: Json.parseObject(Json.str(obj, "lineRelay"))
+      // 同帧的 lineRelay 就是 navState 的「relayReady」权威：收到就更新缓存，
+      // 让冷启动门禁问本地布尔值，不在主线程同步进桥。
+      hostRelayReady = relay != null
       if (relay != null) {
         val machine = relay.optString("machine", "")
         val instance = LineRelay.forMachine(machine)

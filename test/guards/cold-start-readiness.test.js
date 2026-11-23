@@ -52,3 +52,19 @@ test('端口就绪但目标未就绪期间显示连接中文案', () => {
   const gate = bodyOf(view, 'private val connectRetry', 'fun close()');
   assert.match(gate, /正在连接…/, '等待目标期间要显示已有文案，不引入设计稿外的新词');
 });
+
+test('lineRelayReady 只读事件缓存，主线程不发同步桥', () => {
+  const shell = readNative('NativeShell.kt');
+  const fn = bodyOf(shell, 'override fun lineRelayReady()', 'override var relayPort');
+  const ready = fn.length > 0 ? fn : bodyOf(shell, 'override fun lineRelayReady()', 'fun openSession');
+  assert.ok(ready.length > 0, '要找到 lineRelayReady 实现');
+  assert.doesNotMatch(
+    ready,
+    /callSync|NativeShellBridge\.call/,
+    '就绪查询不许在主线程同步进桥：Rust 侧 navState 要 shared 锁，会和事件下发互等成 ANR',
+  );
+  assert.match(ready, /hostRelayReady|relayReadyCache/, '只读事件缓存的布尔值');
+
+  const nav = bodyOf(shell, 'private fun applyNav', 'private companion object');
+  assert.match(nav, /hostRelayReady\s*=\s*\(?relay != null/, 'nav 事件到达时更新缓存');
+});
