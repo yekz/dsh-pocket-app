@@ -203,12 +203,19 @@ B0 已把 78 个守卫文件的 119 处上帝文件读取改成 `nativeSource()`
 - 守卫调整：`user-stream`/`streaming-bugs` 的 `onFrame` 断言改为双边（控制器验 type 路由，View 验 FrameEvent 分派）。
 - 实测读数（2026-11-23）：Kotlin 编译 EXIT=0；守卫 893/893；`npm run check` EXIT=0。
 
-#### B4.4 剩余：需重写 View 层，不是继续拆文件
+#### B4.4 渲染判定分离（已落地）
+
+- `ChatTurnRenderer.kt`（64 行）：把 `flushLiveTurn` 的渲染动作（renderInto 正文、substring 增量思考、按 callId 刷工具卡）抽成独立执行器。
+- 职责分开：`flushLiveTurn` 只判定脏标记、清标记、算游标；`ChatTurnRenderer` 只做「给定数据 → 改 View」，不读会话状态、不做判定。
+- 守卫调整：6 个守卫的渲染字面量断言从 `flushLiveTurn` 移到 renderer 的 `renderAnswer`/`renderThought`/`refreshToolRows`，`Markdown.render` 计数口径改为跨 View + renderer 两文件（保持 2）。检查强度不降。
+- 实测读数（2026-11-23）：Kotlin 编译 EXIT=0；守卫 894/894。`npm run check` 被他人未提交的 `test/guards/update-confirm.test.js`（esbuild 语法误报，node 实跑 2/2 通过）与 Rust WIP 阻塞，非本改动所致。
+
+#### B4.5 剩余：需重写 View 层，不是继续拆文件
 
 已把能安全解耦的都做了。剩余部分继续「建新类 + 薄转发」只会增加间接层、不降复杂度，原因是它们本就是宿主胶水：
 
-1. **Chat 帧渲染与输入区**：`handleXxx`/`flushLiveTurn` 直接操作 `Turn` 的 View 字段，`Turn` 用委托属性转发状态。`liveTurn`/`allTurns` 持有权还在 View。终态要把帧处理器改成操作 `ChatTurnState`、View 订阅状态变化渲染——这是**重写 View 层的渲染循环**，涉及约 48 处守卫断言重写。
-2. **Shell 桥接胶水**：`ChromePanels`/`NetworkBridge`/`ShellNavigation`/`EventRouter` 与 `evalScript`、`NativeShellBridge`、View 层级深度纠缠。它们本质是 JNI 事件到 View 动作的适配层，拆出独立类须把整个宿主契约搬过去。
+1. **Chat 帧处理器与输入区**：`handleXxx`/`appendXxx` 仍同时写 `ChatTurnState` 和建 Row/View。`liveTurn`/`allTurns` 持有权还在 View。终态要把帧处理器改成只写状态、View 订阅 `ChatTurnRenderer` 渲染——这是**重写 View 层的渲染循环**。
+2. **Shell 桥接胶水**：`ChromePanels`/`NetworkBridge`/`ShellNavigation`/`EventRouter` 与 `evalScript`、`NativeShellBridge`、View 层级深度纠缠。本质是 JNI 事件到 View 动作的适配层，拆出独立类须把整个宿主契约搬过去，是假解耦。
 
 这两项须作为**新架构立项**处理（重写渲染循环 / 重设宿主契约），不是本次"拆分上帝文件"的延续。本次的完成边界到此为止。
 
