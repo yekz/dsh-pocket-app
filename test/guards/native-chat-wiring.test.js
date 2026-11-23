@@ -13,8 +13,8 @@ const bodyOf = (sig) => {
   const e = src.indexOf('\n  }', s);
   return e < 0 ? src.slice(s) : src.slice(s, e);
 };
-const toolInput = () => bodyOf('private fun renderToolInput(');
-const toolOutput = () => bodyOf('private fun renderToolOutput(');
+const toolInput = () => bodyOf('fun renderToolInput(');
+const toolOutput = () => bodyOf('fun renderToolOutput(');
 const flush = () => bodyOf('private fun flushLiveTurn()');
 // 结果渲染已收口到 applyToolResult；handleToolResult 只负责取数与选行。
 const result = () => bodyOf('private fun applyToolResult(');

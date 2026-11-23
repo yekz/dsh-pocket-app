@@ -109,7 +109,7 @@ test('工具折叠行显示语义摘要，不是原始 JSON 前 16 字符', () =
   // 宿主 SUMMARY_KEYS 按工具类型取语义字段首行；截 JSON 头部只会露出 {"path":"…
   assert.match(chatView, /private fun toolPreview\(name: String, args: String\): String/, '摘要要有单一入口');
   assert.match(chatView, /private fun oneLine\(raw: String\): String/, '压成一行要单独成函数');
-  const preview = bodyOf(chatView, 'private fun toolPreview(');
+  const preview = bodyOf(chatView, 'fun toolPreview(');
   assert.match(preview, /"description"/, 'run_code 一类取 description');
   assert.match(preview, /"path"/, '读写一类取 path');
   assert.match(preview, /"query"/, '搜索一类取 query');

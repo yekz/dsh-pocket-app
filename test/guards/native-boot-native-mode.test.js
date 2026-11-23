@@ -29,7 +29,7 @@ test('发送后收键盘', () => {
 });
 
 test('code 语言标签提亮到 ink2 并加粗', () => {
-  const fn = chat.slice(chat.indexOf('private fun renderToolInput('), chat.indexOf('\n  }', chat.indexOf('private fun renderToolInput(')));
+  const fn = chat.slice(chat.indexOf('fun renderToolInput('), chat.indexOf('\n  }', chat.indexOf('fun renderToolInput(')));
   assert.match(fn, /ForegroundColorSpan\(palette\.ink2\)/, '标签用更亮的 ink2');
   assert.match(fn, /StyleSpan\(android\.graphics\.Typeface\.BOLD\)/, '标签加粗');
 });

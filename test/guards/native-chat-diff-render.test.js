@@ -24,9 +24,10 @@ test('Kotlin 有独立 DiffRender：行底色、hunk 头、词级高亮、长度
 
 test('历史与实时工具卡都调用 DiffRender.render，不再各自上色', () => {
   assert.ok(chatView.includes('DiffRender.render('), 'NativeChatView 必须调用统一渲染器');
+  // renderDiff 已抽到 ChatToolText，切片终点改为同文件里的下一个函数。
   const renderDiff = chatView.slice(
-    chatView.indexOf('private fun renderDiff('),
-    chatView.indexOf('private fun refreshTool('),
+    chatView.indexOf('fun renderDiff('),
+    chatView.indexOf('fun setDiff('),
   );
   assert.ok(renderDiff.includes('DiffRender.render('));
   assert.ok(!renderDiff.includes('line.startsWith("+")'), 'renderDiff 不得再自己逐行刷色');

@@ -8,7 +8,7 @@ const chat = nativeSource();
 
 test('toolTitle 按宿主口径枚举内置工具为中文标题', () => {
   assert.match(chat, /private fun toolTitle\(name: String\): String/, '要有单一标题入口');
-  const s = chat.indexOf('private fun toolTitle(');
+  const s = chat.indexOf('fun toolTitle(');
   const e = chat.indexOf('\n  }', s);
   const body = chat.slice(s, e);
   for (const name of ['get_goal', 'update_goal', 'todo_write', 'run_code', 'bash', 'read', 'grep']) {
