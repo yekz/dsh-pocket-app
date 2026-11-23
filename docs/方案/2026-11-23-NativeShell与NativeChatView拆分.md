@@ -190,9 +190,18 @@ B0 已把 78 个守卫文件的 119 处上帝文件读取改成 `nativeSource()`
 - 守卫调整：`syncFromShell` / `startStatsPoll` 的断言改为双边断言（View 验委派、控制器验逻辑），`statsPoll` 字段与 tick 断言改读控制器文件。语义与检查强度不变。
 - 实测读数（2026-11-23）：NativeChatView 2649→2607 行；Kotlin 编译 EXIT=0；守卫 893/893；`npm run check` EXIT=0。**真机**：MuMu 装上本批 APK 后连上会话 `session-6adfec18…`，`/native/stats` 每 2.5 s、`/native/queue` 每 2 s 按该会话持续发起（正是控制器注入的轮询间隔），`/native/stream` 也发起，`shell.live`/`shell.status` 通，无 App 崩溃——控制器调度与会话身份绑定实测通过。当时后端线路不可达（pocket-log 持续「线路尚未就绪」），属环境问题；流式逐字与换会话重连待后端在线时补验。
 
-#### B4.2 剩余（未实施）
+#### B4.2 Turn 状态层（已落地）
 
-Shell 的 `ChromePanels`/`NetworkBridge`/`ShellNavigation`/`EventRouter` 与 Chat 的 `liveTurn`/帧渲染/输入区仍与 View 强耦合。`Turn` 把状态和 View 焊死（同时持有 `block`/`rowsBox` 与 `answerDirty`/`toolRows`），要继续解耦必须先二次拆 `ChatTurnModel`：把纯状态与 View 引用分成两层。这一步风险最高，单独评估。
+- `ChatTurnState.kt`：18 个纯状态字段（脏标记、文本、工具映射、渲染游标、计时）从 `Turn` 抽出，无 View 引用。`Turn` 用委托属性转发，所有 `turn.xxx` 调用点与守卫字面量保持不变。
+- 价值：状态有了独立的家，取数/判定可只依赖 `ChatTurnState`。**注意**：委托属性意味着 View 仍通过 `Turn` 访问状态，尚未实现「控制器持有状态、View 只渲染」的终态。
+- 实测读数（2026-11-23）：Kotlin 编译 EXIT=0；守卫 893/893；`npm run check` EXIT=0。
+
+#### B4.3 剩余（未实施）
+
+终态解耦还差两处，均是高风险，单独评估：
+
+1. `Turn` 仍用委托属性转发状态，`liveTurn`/`allTurns` 的持有权还在 View。要让控制器持有状态，须把帧处理器（`handleXxx`/`flushLiveTurn`）改成操作 `ChatTurnState`、由 View 订阅渲染，涉及 48 处守卫断言重写。
+2. Shell 的 `ChromePanels`/`NetworkBridge`/`ShellNavigation`/`EventRouter` 与壳状态、JNI 深度纠缠，须重设宿主契约。
 
 - 完成判据：全量 check 绿，gen 同步完成，真机清单走完。
 
