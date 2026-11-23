@@ -51,3 +51,13 @@ test('onFrame 分派子调用 ptc-dispatch 事件', () => {
 test('折叠行标签用工具标题，不是笼统的「工具」', () => {
   assert.ok(/addRow\([^)]*toolTitle\(/.test(chat), '工具行创建时传工具标题');
 });
+
+test('工具行预览用参数里的路径，不用裸工具名 read / edit', () => {
+  assert.match(chat, /addRow\(turn, kindFromToolName\(name\), toolPreview\(name, args\)/,
+    '建行时就用 toolPreview 算预览');
+  // 另一个建行点在 ensureTool / handleToolResult 里，也不许把裸工具名塞进预览位。
+  assert.doesNotMatch(
+    chat.slice(chat.indexOf('private fun ensureTool('), chat.indexOf('private fun renderToolInput(')),
+    /addRow\(turn, kindFromToolName\(name\), name\.ifEmpty/,
+    '不许把工具名塞进预览位');
+});

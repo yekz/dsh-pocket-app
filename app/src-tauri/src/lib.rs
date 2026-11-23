@@ -7741,8 +7741,8 @@ html.pd-dock *:has(> [data-shell-overlay]){box-sizing:border-box!important;paddi
 .pd-s .mk svg{display:block;width:12px;height:12px}
 .pd-s .mname{min-width:0;overflow:hidden;text-overflow:ellipsis;white-space:nowrap}
 .pd-empty{padding:18px 14px;color:var(--bar-dim);font-size:12.5px}
-/* 离线横幅：机器行下方的红字淡底条，说明「现在连不上、下面是上次缓存」。 */
-.pd-err{margin:2px 14px 6px;padding:7px 10px;border-radius:7px;color:var(--bar-off);background:color-mix(in srgb,var(--bar-off) 12%,transparent);font-size:12.5px;line-height:1.5;overflow-wrap:anywhere}
+/* 离线横幅：机器行下方的灰字中性淡底条，说明「现在连不上、下面是上次缓存」。 */
+.pd-err{margin:2px 14px 4px;padding:5px 9px;border-radius:7px;color:var(--bar-dim);background:var(--bar-current);font-size:12px;line-height:1.5;overflow-wrap:anywhere}
         /* 离线回填的列表：压暗成「上次读到的」，不和当前状态混为一谈。 */
         .pd-g.stale .pd-ws,.pd-g.stale .pd-sess{opacity:.55}
 /* 电脑列表：一行一台，当前那台用陶土色名字 + 线路圆点标色 */

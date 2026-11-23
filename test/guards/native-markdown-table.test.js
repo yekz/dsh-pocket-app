@@ -39,6 +39,12 @@ test('表头用正文色，不再用主题色', () => {
   assert.match(body, /if \(r == 0\) setTypeface\(null, Typeface\.BOLD\)/, '表头保留加粗区分');
 });
 
+test('表格单元格里的行内 markdown 会被渲染', () => {
+  const body = bodyOf('private fun buildTable(');
+  assert.match(body, /inline\(context, palette, cellBody, cellText, onLink\)/, '单元格文本要走 inline 解析');
+  assert.match(body, /text = cellBody/, '解析结果写回单元格');
+});
+
 test('列宽按内容自适应，不再均分整行', () => {
   const body = bodyOf('private fun buildTable(');
   assert.match(body, /isStretchAllColumns = false/, '禁止所有列强行拉成等宽');

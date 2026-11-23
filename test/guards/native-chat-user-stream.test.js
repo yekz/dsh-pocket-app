@@ -36,19 +36,19 @@ test('handleUserMessage 只认用户来源并用文本去重', () => {
   assert.match(body, /"user"/, '按 source.kind === user 判定，避免把系统消息画成用户气泡');
   assert.match(body, /source/, '从 data.source 取来源');
   assert.match(body, /addUser\(/, '确认后调用 addUser 上屏');
-  assert.match(body, /pendingLocal\.firstOrNull|pendingLocal\.remove/, '用本地已发文本集合去重，帧到达才画气泡');
+  assert.match(body, /session\.takePending\(/, '用本地已发文本集合去重，帧到达才画气泡');
 });
 
 test('renderHistory 重画前保留本地未落盘气泡', () => {
   const body = bodyOf(chatView, 'private fun renderHistory(');
   assert.match(body, /removeAllViews\(\)/, '历史仍整体重画');
-  assert.match(body, /pendingLocal|localTexts|userTexts|recentLocal/, '重画前先快照本地未落盘文本');
+  assert.match(body, /session\.drainPending\(/, '重画前先快照本地未落盘文本');
   assert.match(body, /addUser\(/, '重画后补回本地未落盘气泡');
 });
 
 test('send 记录本地文本供历史重画去重', () => {
   const body = bodyOf(chatView, 'private fun send(');
   assert.doesNotMatch(body, /addUser\(/, '排队消息不在 send 里画气泡，等帧确认');
-  assert.match(body, /pendingLocal\.add/, '发送登记本地文本供去重与帧到达上屏');
-  assert.match(body, /pendingLocal|localTexts|userTexts|recentLocal/, '发送时登记本地文本供历史重画恢复');
+  assert.match(body, /session\.addPending\(/, '发送登记本地文本供去重与帧到达上屏');
+  assert.doesNotMatch(body, /session\.drainPending\(/, 'send 只登记，不取走快照');
 });

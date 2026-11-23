@@ -189,12 +189,12 @@ stateLine（状态行，位于 meta 上方，9.5f muted，`GONE` 默认）：
 
 | 情况名 | 触发条件 | 显示内容 | 源码 file:line |
 |---|---|---|---|
-| 模式 chip | 常驻 composer 工具排 | 纯文字「PTC」（10.5f muted），只读、不设点击；与设计稿 PTC 角标一致 | NativeChatView.kt:447-454 |
-| 权限按钮 | 常驻 | 32dp 圆钮，Shield 图标 16f，contentDescription「权限」→ `openPermissionSheet()` | NativeChatView.kt:441-446 |
-| 权限档位文案 | 权限面板顶部当前值 + 预设行 | `read-only`→「仅可查看」；`workspace-write`→「工作区内修改」；`danger-full-access`→「完全权限」；`auto`→「自动审查」；其它原样 | NativeChatView.kt:1867-1874 |
-| 权限面板结构 | 点权限按钮 | 两组：「当前值」（picked 行）+「切换权限」（四档预设，副文案：只读不改文件 / 写操作需审批 / 全盘读写无审批 / 每次调用前模型审查） | NativeChatView.kt:1903-1925 |
-| 高风险二次确认 | 选「完全权限」或「自动审查」 | 先弹「风险确认」：「确认使用「…」」副文案「风险：放宽文件权限或跳过逐次审查」+「取消」；确认后 POST `/permission <value>` | NativeChatView.kt:1891-1916 |
-| 权限切换结果 | 宿主返回 | 成功更新本地 `currentPermission` 并 Toast「权限已切换为 …」；失败 Toast「权限切换失败」 | NativeChatView.kt:1881-1889 |
+| 模式 chip | 常驻 composer 工具排 | 纯文字（10.5f muted），只读、不设点击；首次工具调用后按顶层工具名判定：`run_code`→「PTC」，直接工具（bash/edit/read）→「原生」，判定前为空；PTC 一旦认出不再被子调用回退 | NativeChatView.kt:409-414、1152-1157 |
+| 权限按钮 | 常驻 | 32dp 圆钮，Shield 图标 16f，contentDescription「权限」→ `openPermissionSheet()` | NativeChatView.kt:403-408 |
+| 权限档位文案 | 权限面板顶部当前值 + 预设行 | `read-only`→「仅可查看」；`workspace-write`→「工作区内修改」；`danger-full-access`→「完全权限」；`auto`→「自动审查」；其它原样 | NativeChatView.kt:1830-1837 |
+| 权限面板结构 | 点权限按钮 | 两组：「当前值」（picked 行）+「切换权限」（四档预设，副文案：只读不改文件 / 写操作需审批 / 全盘读写无审批 / 每次调用前模型审查） | NativeChatView.kt:1839-1888 |
+| 高风险二次确认 | 选「完全权限」或「自动审查」 | 先弹「风险确认」：「确认使用「…」」副文案「风险：放宽文件权限或跳过逐次审查」+「取消」；确认后 POST `/permission <value>` | NativeChatView.kt:1853-1863 |
+| 权限切换结果 | 宿主返回 | 成功更新本地 `currentPermission` 并 Toast「权限已切换为 …」；失败 Toast「权限切换失败」 | NativeChatView.kt:1843-1851 |
 | 默认权限 | 进会话 | `currentPermission = "danger-full-access"`（能力端点无查询 action，对齐设计稿默认） | NativeChatView.kt:183-184 |
 | 模型 chip | 常驻工具排右侧 | 两行胶囊（current 底、16dp 圆角）：第一行供应商 9f muted「供应商」，第二行模型名+倍率 11f SANS_BOLD「模型」；右侧 ChevronDown 11f；点击弹模型面板 | NativeChatView.kt:457-478 |
 | 视图模式来源 | bootstrap / nav 事件 | `viewMode` 只有 `native`/`web`（默认 web），唯一权威在 Rust settings.json；顶栏据此切文案 | Models.kt:191-198,267-275；ViewState.kt:14-35 |

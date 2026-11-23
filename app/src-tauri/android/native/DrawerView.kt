@@ -1382,20 +1382,19 @@ class DrawerView(private val activity: Activity, private val shell: ShellActions
     }
 
   /**
-   * 离线横幅：红字（p.off）配一层同色淡底，挂在机器行下方。
+   * 离线横幅：次级灰字配中性淡底，挂在机器行下方。
    *
-   * 列表继续画缓存内容，横幅只回答「为什么现在是旧的」。
-   * 用红色是因为它表示故障，和普通空态（p.faint）读起来要有区别。
+   * 列表继续画缓存内容，横幅只回答「为什么现在是旧的」。故障原文和无障碍描述都保留，
+   * 但不再用红色告警块：那会让一条暂时读不到的机器比会话本身更抢视线。
    */
   private fun offlineBanner(message: String, p: Theme.Palette): TextView {
-    val wash = Color.argb(0x1c, Color.red(p.off), Color.green(p.off), Color.blue(p.off))
-    return Theme.text(context, 12.5f, p.off).apply {
+    return Theme.text(context, 12f, p.muted).apply {
       text = message
       contentDescription = "连接故障：$message"
-      setPadding(dp(10f), dp(7f), dp(10f), dp(7f))
+      setPadding(dp(9f), dp(5f), dp(9f), dp(5f))
       maxLines = 3
       ellipsize = TextUtils.TruncateAt.END
-      background = Theme.rounded(wash, dp(7f).toFloat())
+      background = Theme.rounded(p.current, dp(7f).toFloat())
     }
   }
 

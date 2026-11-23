@@ -608,11 +608,11 @@ html.native-shell .drawer-mask {
 .drawer-session .mbadge svg { display: block; width: 12px; height: 12px; }
 .drawer-session .mname { min-width: 0; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
 .drawer-empty { margin: 8px 14px 2px; font-size: 12.5px; color: var(--faint); line-height: 1.6; }
-/* 离线横幅：挂在机器行下方，红字配同色淡底。下面的项目与会话是上次缓存，这条只说明故障。 */
+/* 离线横幅：挂在机器行下方，灰字配中性淡底。故障原文保留，视觉权重降到辅助说明。 */
 .drawer-err {
-  margin: 2px 14px 6px; padding: 7px 10px; border-radius: 7px;
-  font-size: 12.5px; line-height: 1.5; color: var(--off);
-  background: color-mix(in srgb, var(--off) 12%, transparent);
+  margin: 2px 14px 4px; padding: 5px 9px; border-radius: 7px;
+  font-size: 12px; line-height: 1.5; color: var(--muted);
+  background: color-mix(in srgb, var(--muted) 8%, transparent);
   overflow-wrap: anywhere;
 }
 /* 离线回填的列表：还在，但压暗成「上次读到的」，不和当前状态混为一谈。

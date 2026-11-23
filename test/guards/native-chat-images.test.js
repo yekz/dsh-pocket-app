@@ -28,7 +28,7 @@ test('addUser 接收图片数据，不再只收文件名', () => {
   // 只传名字时气泡只能画小字；缩略图需要位图与宽高比。
   assert.match(
     chatView,
-    /private fun addUser\(text: String, images: List<Attachment> = emptyList\(\), timeMs: Long\? = null\)/,
+    /private fun addUser\(text: String, images: List<ChatAttachment> = emptyList\(\), timeMs: Long\? = null\)/,
     'addUser 的第二个参数必须是图片列表，第三个参数是历史时间戳',
   );
   const body = bodyOf(chatView, 'private fun addUser(');
@@ -90,7 +90,7 @@ test('发送后只丢列表引用，不回收气泡正在用的位图', () => {
   assert.doesNotMatch(body, /recycle\(\)/, '清空附件不得回收位图');
   assert.match(body, /attachments\.clear\(\)/, '只清列表引用');
   const send = bodyOf(chatView, 'private fun send(');
-  assert.match(send, /pendingLocal\.add\(text to images\)/, '发送时把图片快照交给本地待上屏记录');
+  assert.match(send, /session\.addPending\(text, images\)/, '发送时把图片快照交给本地待上屏记录');
 });
 
 test('颜色取自 Theme.palette，不写死色值', () => {

@@ -1,6 +1,24 @@
 package com.yekz.dshpocket.native
 
+import android.graphics.Bitmap
 import org.json.JSONObject
+
+/**
+ * 一张待发图片：文件名 + MIME + 裸 base64，外加读图时顺带解好的缩略图。
+ * 从 View 挪到这里：本地已发快照跟着会话走，控制器要能持有它。
+ */
+internal data class ChatAttachment(
+  val name: String,
+  val mimeType: String,
+  val base64: String,
+  val thumb: Bitmap,
+)
+
+/** 一条本地已发但未落盘的消息：文本 + 原图。只属于当前会话。 */
+internal data class PendingLocal(
+  val text: String,
+  val images: List<ChatAttachment>,
+)
 
 /**
  * 一帧该如何渲染：控制器只做协议解析与会话过滤，产出的动作交给 View 执行。
@@ -159,6 +177,44 @@ internal class ChatSessionController(
   var renderedSessionId: String = ""
     private set
 
+  /**
+   * 本地已发但未落盘的消息快照。历史两段式注入会在首连时整体重画消息区，
+   * 若用户消息还没进历史，重画会抹掉刚发的气泡。这里留快照补回，
+   * 同时给实时 user/message 帧去重（文本相同即同一条）。
+   * 它是会话状态：换会话必须清掉，否则上一会话的消息与图片会被画进新会话。
+   */
+  private val pendingLocal = ArrayList<PendingLocal>()
+
+  fun addPending(text: String, images: List<ChatAttachment>) {
+    pendingLocal.add(PendingLocal(text, images))
+  }
+
+  /** 帧到达时取走同名快照；没有就返回 null，View 按普通远端消息画。 */
+  fun takePending(text: String): PendingLocal? {
+    val pending = pendingLocal.firstOrNull { it.text == text } ?: return null
+    pendingLocal.remove(pending)
+    return pending
+  }
+
+  /** 历史重画后全量交出快照，由 View 补回气泡，随后清掉已落盘的部分。 */
+  fun drainPending(): List<PendingLocal> {
+    val out = pendingLocal.toList()
+    pendingLocal.clear()
+    return out
+  }
+
+  fun clearPending() {
+    pendingLocal.clear()
+  }
+
+  /**
+   * 一次取数的会话判据：回调拿着发起时的 sessionId，确认画面还是那条才允许画。
+   * 取数时会话非空才认；空 id 的请求本来就不会发出。
+   */
+  fun belongsTo(sessionId: String): Boolean {
+    return sessionId.isNotEmpty() && sessionId == renderedSessionId
+  }
+
   /** 历史只拉一次；首连失败时回滚，让下一次 try 能补拉。 */
   var historyLoaded: Boolean = false
 
@@ -208,6 +264,7 @@ internal class ChatSessionController(
   /** 换会话或关页时清掉计时与历史标记，逻辑集中在这里。 */
   fun resetTiming() {
     historyLoaded = false
+    pendingLocal.clear()
     firstFrameMs = 0L
     lastFrameMs = 0L
     busy = false

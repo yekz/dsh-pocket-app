@@ -190,6 +190,19 @@ B0 已把 78 个守卫文件的 119 处上帝文件读取改成 `nativeSource()`
 - 守卫调整：`syncFromShell` / `startStatsPoll` 的断言改为双边断言（View 验委派、控制器验逻辑），`statsPoll` 字段与 tick 断言改读控制器文件。语义与检查强度不变。
 - 实测读数（2026-11-23）：NativeChatView 2649→2607 行；Kotlin 编译 EXIT=0；守卫 893/893；`npm run check` EXIT=0。**真机**：MuMu 装上本批 APK 后连上会话 `session-6adfec18…`，`/native/stats` 每 2.5 s、`/native/queue` 每 2 s 按该会话持续发起（正是控制器注入的轮询间隔），`/native/stream` 也发起，`shell.live`/`shell.status` 通，无 App 崩溃——控制器调度与会话身份绑定实测通过。当时后端线路不可达（pocket-log 持续「线路尚未就绪」），属环境问题；流式逐字与换会话重连待后端在线时补验。
 
+#### B4.1.1 本地已发快照归属控制器（2026-11-23 补）
+
+真机现象：在会话 A 发了带图消息后切到会话 B，B 的错误位置出现 A 的消息与缩略图。根因两处：`pendingLocal`（本地已发消息 + 图片）留在 View 里，`resetForSession()` 没清；历史回调只判 body 非空，没判发起时的会话是否还是当前画面。
+
+修法按 B 方案收拢到控制器：
+
+- `ChatAttachment` / `PendingLocal` 两个数据类移入 `ChatSessionController.kt`，View 不再自持嵌套 `Attachment` 与 `pendingLocal`。
+- 控制器新增 `addPending` / `takePending` / `drainPending` / `clearPending`；`resetTiming()` 一并清快照，换会话与关页都走这里。
+- 统一会话判据 `belongsTo(sessionId)`：取数时的 id 等于当前画面 id 才允许渲染。历史、统计、排队三处回调共用，避免各写一套判据又漏一处。
+- 守卫：新增 3 条归属/判据断言，`user-stream` / `images` / `ui` 的旧断言改读新 API。
+
+判据：切会话后快照为空；三处异步回调跨会话落地时被 `belongsTo` 丢弃；相关守卫与单测全绿。真机待 MuMu 复验（本机 `adb devices` 无设备）。
+
 #### B4.2 Turn 状态层（已落地）
 
 - `ChatTurnState.kt`：18 个纯状态字段（脏标记、文本、工具映射、渲染游标、计时）从 `Turn` 抽出，无 View 引用。`Turn` 用委托属性转发，所有 `turn.xxx` 调用点与守卫字面量保持不变。

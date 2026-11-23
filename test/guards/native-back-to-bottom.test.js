@@ -79,3 +79,8 @@ test('流帧落盘与点行展开的旧契约不回退', () => {
   const reveal = bodyOf('private fun revealRow(');
   assert.doesNotMatch(reveal, /fullScroll/, '点行展开仍只定位被点行');
 });
+
+test('step 边界不再重复 12dp 轮间距', () => {
+  assert.match(chat, /newTurn\(step = true\)/, 'StepStart 要用 step 专用建轮');
+  assert.match(chat, /if \(step\)/, '建轮时要按 step 区分边距');
+});

@@ -161,7 +161,9 @@ test('离线兜底：三条抽屉链路都画故障横幅，都不再整块跳�
     /server\.error\.takeIf \{ it\.isNotEmpty\(\) \} \?: "连不上这台电脑"/,
     '横幅要优先写具体故障，缺省才说连不上',
   );
-  assert.match(native, /Theme\.text\(context, 12\.5f, p\.off\)/, '横幅要用故障红，不要用普通空态的 faint');
+  // 弱化口径：故障信息保留，视觉权重降到普通辅助文字，不再用红色告警块抢视线。
+  assert.match(native, /Theme\.text\(context, 12f, p\.muted\)/, '原生横幅要用次级灰字');
+  assert.match(native, /Theme\.rounded\(p\.current/, '原生横幅要用中性淡底，不要用故障红底');
   // 离线分支只画横幅，不得再 addGroup + return：缓存的工作区与会话要继续画。
   const branchStart = native.indexOf('if (!server.online) {');
   const branchEnd = native.indexOf('var rendered = 0', branchStart);
@@ -177,11 +179,13 @@ test('离线兜底：三条抽屉链路都画故障横幅，都不再整块跳�
     /if \(!server\.online \|\| workspaces\.length === 0\)/,
     '本机页不得再因离线整块跳过',
   );
-  assert.match(style, /\.drawer-err\s*\{[^}]*color:\s*var\(--off\)/, '本机页横幅要用故障红');
+  assert.match(style, /\.drawer-err\s*\{[^}]*color:\s*var\(--muted\)/, '本机页横幅要用次级灰字');
+  assert.doesNotMatch(style, /\.drawer-err\s*\{[^}]*var\(--off\)/, '本机页横幅不得再用故障红');
 
   assert.match(facade, /'pd-err'/, '远程页缺离线横幅');
   assert.match(facade, /snap\.online === false/, '远程页要按快照的 online 判断离线');
-  assert.match(rust, /\.pd-err\{[^}]*var\(--bar-off\)/, '远程页横幅要用故障红');
+  assert.match(rust, /\.pd-err\{[^}]*color:var\(--bar-dim\)/, '远程页横幅要用次级灰字');
+  assert.match(rust, /\.pd-err\{[^}]*var\(--bar-current\)/, '远程页横幅要用中性淡底');
 });
 
 // ---------- 离线缓存：落盘 + 显式 stale + 灰显 ----------

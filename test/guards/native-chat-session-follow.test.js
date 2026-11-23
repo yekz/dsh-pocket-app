@@ -4,7 +4,7 @@
 import { test } from 'node:test';
 import assert from 'node:assert/strict';
 import { readFileSync } from 'node:fs';
-import { nativeSource } from '../helpers/native-source.js';
+import { nativeSource, readNative } from '../helpers/native-source.js';
 
 const root = new URL('../../', import.meta.url);
 const chatView = nativeSource();
@@ -49,4 +49,40 @@ test('syncFromShell 换会话时走重置与重连', () => {
 test('断线重连成功后重启统计轮询', () => {
   const body = bodyOf(chatView, 'private fun onState(');
   assert.ok(body.includes('enterWave2()'), '重连成功要推进 WAVE2 恢复轮询，否则统计停在重连前');
+});
+
+// ---- 本地已发快照归属会话控制器：换会话不能把上一会话的消息与图片带回新会话 ----
+
+const controller = readFileSync(new URL('../../app/src-tauri/android/native/ChatSessionController.kt', import.meta.url), 'utf8');
+
+test('pendingLocal 归会话控制器，View 不再自持', () => {
+  // 边界断言：必须读具体文件，nativeSource() 拼了全部 kt，会把控制器的声明也算进来。
+  const viewOnly = readNative('NativeChatView.kt');
+  assert.ok(!viewOnly.includes('private val pendingLocal'),
+    'NativeChatView 不该再声明 pendingLocal：它是会话状态，换会话要跟身份一起清');
+  assert.match(controller, /data class PendingLocal\(/, '控制器要有本地已发快照类型（文本 + 图片）');
+  assert.match(controller, /private val pendingLocal = ArrayList<PendingLocal>\(\)/, '控制器持有快照队列');
+  assert.match(controller, /fun addPending\(/, '发送时记一份快照');
+  assert.match(controller, /fun takePending\(/, 'user/message 帧到达时取走并去重');
+  assert.match(controller, /fun clearPending\(\)/, '历史重画后清掉已落盘的快照');
+});
+
+test('换会话与关页都清掉本地快照', () => {
+  const reset = bodyOf(controller, 'fun resetTiming()');
+  assert.match(reset, /pendingLocal\.clear\(\)/, 'resetTiming 要清本地快照：换会话不能把上一会话的消息带过去');
+});
+
+test('三处异步回调共用一个会话判据', () => {
+  assert.match(controller, /fun belongsTo\(sessionId: String\): Boolean/, '控制器要有统一判据');
+  const belongs = bodyOf(controller, 'fun belongsTo(sessionId: String): Boolean');
+  assert.ok(belongs.includes('sessionId == renderedSessionId'), '判据就是「取数时的会话仍是当前画面会话」');
+
+  const loadHistory = bodyOf(chatView, 'private fun loadHistory()');
+  assert.match(loadHistory, /session\.belongsTo\(sessionId\)/, '历史回调要判会话，否则上一会话的历史会画进新会话');
+
+  const loadStats = bodyOf(chatView, 'private fun loadStats()');
+  assert.match(loadStats, /session\.belongsTo\(sessionId\)/, '统计回调走同一判据');
+
+  const loadQueue = bodyOf(chatView, 'private fun loadQueue()');
+  assert.match(loadQueue, /session\.belongsTo\(sessionId\)/, '排队回调走同一判据');
 });

@@ -487,7 +487,7 @@ object Markdown {
         }
         if (rows.isNotEmpty()) {
           flushOut()
-          container.addView(buildTable(context, palette, rows), LinearLayout.LayoutParams(
+          container.addView(buildTable(context, palette, rows, onLink), LinearLayout.LayoutParams(
             LinearLayout.LayoutParams.MATCH_PARENT, LinearLayout.LayoutParams.WRAP_CONTENT,
           ).apply {
             topMargin = dp(context, TABLE_GAP_DP)
@@ -649,7 +649,9 @@ object Markdown {
   }
 
   /** 原生 TableLayout：等宽列、表头加粗 + 底色 + 底线，单元格可长按选择。 */
-  private fun buildTable(context: Context, palette: Theme.Palette, rows: List<List<String>>): TableLayout {
+  private fun buildTable(
+    context: Context, palette: Theme.Palette, rows: List<List<String>>, onLink: (String) -> Unit,
+  ): TableLayout {
     val cols = rows.maxOf { it.size }
     val table = TableLayout(context).apply {
       isStretchAllColumns = false
@@ -659,8 +661,11 @@ object Markdown {
       val tr = TableRow(context)
       for (c in 0 until cols) {
         val cellText = row.getOrNull(c) ?: ""
+        val cellBody = SpannableStringBuilder()
+        inline(context, palette, cellBody, cellText, onLink)
         val cell = TextView(context).apply {
-          text = cellText
+          text = cellBody
+          movementMethod = LinkMovementMethod.getInstance()
           setTextSize(TypedValue.COMPLEX_UNIT_SP, 11.5f)
           setTextColor(if (r == 0) palette.ink else palette.ink2)
           if (r == 0) setTypeface(null, Typeface.BOLD)

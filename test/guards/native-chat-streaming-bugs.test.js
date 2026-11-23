@@ -42,7 +42,7 @@ test('turn/end 和 step/start 开启新轮，不再复用已折叠容器', () =>
   const ctrl = read('app/src-tauri/android/native/ChatSessionController.kt');
   assert.match(ctrl, /"step\/start"\s*->\s*FrameEvent\.StepStart/, '控制器识别 step/start');
   const onFrame = bodyOf(chat, 'private fun onFrame(');
-  assert.match(onFrame, /FrameEvent\.StepStart\s*->\s*newTurn\(\)/, '新 step 要开新轮');
+  assert.match(onFrame, /FrameEvent\.StepStart\s*->\s*newTurn\(step = true\)/, '新 step 要开新轮');
 });
 
 test('历史折叠组点击才建行，落盘在途渲染', () => {
