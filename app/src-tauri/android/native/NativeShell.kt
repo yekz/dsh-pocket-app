@@ -39,6 +39,16 @@ class NativeShell(
   /** 所有原生层的容器。加进 decorView 后就在 WebView 之上。 */
   private val mainHandler = android.os.Handler(android.os.Looper.getMainLooper())
 
+  /** 事件总线：解析后的事件先过专用 handler，其余回落到本壳的 when 分发。 */
+  private val eventBus by lazy {
+    ShellEventBus(
+      onSettings = { openSettings() },
+      onTailcatEnrolled = { refreshBootstrap(true) },
+      onUpdate = { panels.renderSettings() },
+      fallback = { dispatchCoreEvent(it) },
+    )
+  }
+
   /** 会话账本与提醒判定。壳只做委托与转发，判定逻辑见 SessionLedger。 */
   private val ledger by lazy { SessionLedger(activity, this) }
 
@@ -2497,8 +2507,14 @@ class NativeShell(
     // 一行 logcat 只为证明「Rust 的事件真到了」。这类 JNI 投递失败是静默的：
     // 曾经 `find_class` 在原生线程上找不到 sink 类，status/sessions 全丢，界面看起来只是「一直空着」。
     android.util.Log.d("DshPocket", "shell event: $kind")
-    // 解析交给 ShellEventRouter，这里只按强类型事件分发。副作用（改状态、重画、导航）仍是壳职责。
-    when (val event = ShellEventRouter.parse(kind, payloadJson)) {
+    // 解析 → 事件总线 → 专用 handler；未被消费的事件回落到本壳的核心分发。
+    val event = ShellEventRouter.parse(kind, payloadJson)
+    if (!eventBus.dispatch(event)) dispatchCoreEvent(event)
+  }
+
+  /** 副作用是壳状态本身的事件（会话/状态/产物/就绪/进度/导航）在此分发。 */
+  private fun dispatchCoreEvent(event: ShellEvent) {
+    when (event) {
       is ShellEvent.Status -> applyStatuses(event.statuses)
       is ShellEvent.Sessions -> {
         snapshot = event.snapshot
@@ -2517,7 +2533,6 @@ class NativeShell(
         val base = if (port > 0) "http://${instance.ip}:$port" else ""
         rightDrawer?.renderArtifacts(event.servers, base)
       }
-      ShellEvent.Update -> panels.renderSettings()
       ShellEvent.Ready -> {
         // Rust 侧桥上下文注册好了：把之前扑空的调用立刻补一遍，别等轮询。
         bridgeReadyTries = 0
@@ -2527,11 +2542,10 @@ class NativeShell(
           refreshBootstrap(true)
         }
       }
-      is ShellEvent.ViewSettings -> if (event.settings) openSettings()
-      ShellEvent.TailcatEnrolled -> refreshBootstrap(true)
       is ShellEvent.OpenProgress -> applyOpenProgress(event.raw)
       is ShellEvent.Nav -> applyNav(event.raw)
-      ShellEvent.Unknown -> Unit
+      // 其余事件由 eventBus 的专用 handler 处理，此处不会到达。
+      else -> Unit
     }
   }
 
