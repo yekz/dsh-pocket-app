@@ -6,7 +6,6 @@ import android.view.View
 import android.view.ViewGroup
 import android.widget.LinearLayout
 import android.widget.TextView
-import org.json.JSONObject
 
 /**
  * 聊天页一轮（Turn）与一条活动行（Row）的状态模型。
@@ -58,33 +57,36 @@ import org.json.JSONObject
     /** 「暂未响应」提示标签，与网页版一致；超时后才出现。 */
     val liveTag: TextView
     val rows = mutableListOf<Row>()
-    var thoughtCount = 0
-    var toolCount = 0
-    /** true=历史回放（用 contentBox 交错渲染）；false=实时流（用 answerBox+rowsBox）。 */
-    var historyMode = false
-    val thoughtText = StringBuilder()
-    val answerText = StringBuilder()
-    val toolArgs = StringBuilder()
     var thoughtRow: Row? = null
     var toolRow: Row? = null
     /** 同一轮可有几个工具调用：按 chunk.id（= tool/call.callId）分行，结果按同一 callId 回填。 */
     val toolRows = LinkedHashMap<String, Row>()
-    val toolArgsById = LinkedHashMap<String, StringBuilder>()
-    val toolNamesById = LinkedHashMap<String, String>()
-    val toolDone = HashSet<String>()
-    var thoughtFromChunks = false
-    var answerFromChunks = false
     /** 子调用（tool/ptc-dispatch）按 subCallId 追踪，嵌在父工具行详情里独立展开。 */
     val subRows = HashMap<String, Row>()
-    /** 脏标记：帧只置标记，渲染交给合并落盘，避免每帧解析整段 Markdown。 */
-    var answerDirty = false
-    var thoughtDirty = false
-    var toolDirty = false
-    /** 实时思考已渲染的字符数：每拍只渲染新增的那一段，不再整段重解析。 */
-    var thoughtRenderedLen = 0
-    var currentToolName = ""
-    var lastUsage: JSONObject? = null
-    var startedAt = System.currentTimeMillis()
+
+    /**
+     * 一轮的纯状态（脏标记、文本、工具映射、游标等）。委托转发保留原有 `turn.xxx` 调用点，
+     * 状态本身无 View 引用，可独立读写。见 [ChatTurnState]。
+     */
+    private val stateHolder = ChatTurnState()
+    var thoughtCount by stateHolder::thoughtCount
+    var toolCount by stateHolder::toolCount
+    var historyMode by stateHolder::historyMode
+    val thoughtText get() = stateHolder.thoughtText
+    val answerText get() = stateHolder.answerText
+    val toolArgs get() = stateHolder.toolArgs
+    val toolArgsById get() = stateHolder.toolArgsById
+    val toolNamesById get() = stateHolder.toolNamesById
+    val toolDone get() = stateHolder.toolDone
+    var thoughtFromChunks by stateHolder::thoughtFromChunks
+    var answerFromChunks by stateHolder::answerFromChunks
+    var answerDirty by stateHolder::answerDirty
+    var thoughtDirty by stateHolder::thoughtDirty
+    var toolDirty by stateHolder::toolDirty
+    var thoughtRenderedLen by stateHolder::thoughtRenderedLen
+    var currentToolName by stateHolder::currentToolName
+    var lastUsage by stateHolder::lastUsage
+    var startedAt by stateHolder::startedAt
 
     init {
       // 轮次间距只在 newTurn 的 topMargin 留一层，这里不再 padding，避免叠加。
