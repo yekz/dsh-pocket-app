@@ -170,16 +170,17 @@ button{background:none;border:0;padding:0;margin:0;color:inherit;font:inherit;cu
 .iconbtn svg{width:14px;height:14px;stroke:currentColor;fill:none;stroke-width:1.5;stroke-linecap:round;stroke-linejoin:round}
 .iconbtn:hover{color:var(--ink);background:rgba(255,255,255,.05)}
 
-/* 成员格 */
-.members{display:grid;grid-template-columns:1fr 1fr;gap:6px;margin-top:7px}
+/* 成员：一行放完。状态点 + 名字 + 时长 + token（万），不在跑与收工上重复用字。 */
+.members{margin-top:7px}
 .member{
-  background:var(--paper);border:1px solid var(--line);border-radius:9px;
-  padding:7px 8px;min-width:0;
+  display:flex;align-items:center;gap:8px;
+  padding:6px 0;min-width:0;
 }
-.member .who{display:flex;align-items:center;gap:5px;font-size:12.5px;color:var(--ink2);line-height:1.35}
-.member .who .d{width:5px;height:5px;border-radius:50%;background:var(--faint);flex:none}
-.member.run .who .d{background:var(--clay);box-shadow:0 0 0 3px rgba(217,119,87,.14)}
-.member.run{border-color:rgba(217,119,87,.34)}
-.member .who span{overflow:hidden;text-overflow:ellipsis;display:-webkit-box;-webkit-line-clamp:2;-webkit-box-orient:vertical}
-.member .sub{font:10px/1 var(--mono);color:var(--faintTx);margin-top:4px}
-.member.run .sub{color:var(--clay)}
+.member + .member{border-top:1px solid var(--line)}
+.member > .d{width:5.5px;height:5.5px;border-radius:50%;background:var(--done);flex:none}
+.member.run > .d{background:var(--clay);box-shadow:0 0 0 3px rgba(217,119,87,.14)}
+.member .who{flex:1;min-width:0;font-size:12.5px;color:var(--ink2);line-height:1.35;white-space:nowrap;overflow:hidden;text-overflow:ellipsis}
+.member .dur{font:10px/1.4 var(--mono);color:var(--faintTx);flex:none;white-space:nowrap}
+.member.run .dur{color:var(--clay)}
+.member .tok{font:10px/1.4 var(--mono);color:var(--faintTx);flex:none;white-space:nowrap}
+.member.run .tok{color:var(--clay)}

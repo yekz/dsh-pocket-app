@@ -596,3 +596,32 @@ test('浮窗层级低于底栏，抽出动画起点把卡片藏到底栏背后',
   assert.match(live, /\.translationY\(sheetBehindFootOffset\(\)\)/, '收动画回到同一个底栏背后位移');
 });
 
+
+test('团队卡一行一个成员，右侧按万显示消耗 token', () => {
+  // 两列格子会把每个成员的名字截成两行、时长又占一行；时间线已经改成一行一条，
+  // 团队卡照它的版式画，名字与 token 读数在同一行扫得完。
+  const panel = read('LivePanelView.kt');
+  const team = panel.slice(panel.indexOf('private fun teamCard'), panel.indexOf('private fun teamTasksCard'));
+  assert.doesNotMatch(team, /for \(column in 0\.\.1\)/, '两列格子不能残留');
+  assert.match(team, /for \(member in shown\).*agentRow\(member\)/, '一个成员一行');
+  assert.ok(team.indexOf('agentRow') > team.indexOf('val shown'), '成员行要在筛选之后逐条画');
+
+  const row = panel.slice(panel.indexOf('private fun agentRow'), panel.indexOf('private fun teamTasksCard'));
+  assert.match(row, /dot\(if \(member\.running\)/, '行首状态点照时间线的画法：在跑与完成一眼分开');
+  assert.match(row, /side\(tokenText, hot = member\.running\)/, '右侧的 token 读数复用侧栏文字样式');
+  // 时长与 token 是两件独立的事：时长答「跑了多久」，token 答「烧了多少」。
+  // 都压在同一行；在跑/收工由行首状态点区分，文字不重复说「已运行/已结束」。
+  assert.match(row, /side\(elapsed\(member\.startAt\), hot = member\.running\)/, '时长必须在同一行');
+  assert.doesNotMatch(row, /已运行|已结束/, '状态词不再重复占宽度');
+
+  // token 数按万显示：除以 1e4、一位小数；读不到就不画这一格，不能写 0。
+  assert.match(panel, /private fun formatWan\(tokens: Long\?\): String/, '要有独立的万格式化函数');
+  const fmt = panel.slice(panel.indexOf('private fun formatWan'));
+  assert.match(fmt, /10_?000/, '万 = token / 10000');
+  assert.match(fmt, /Math\.round\(/, '保留一位小数要四舍五入');
+  assert.match(fmt, /tokens == null\) return ""/, '没读数给空串，壳就不画');
+
+  // JSON → 快照：缺 token 要给 null，不画 0。
+  assert.match(panel, /member\.optLong\("tokens", -1L\)/, '从 JSON 读 token');
+  assert.match(panel, /data class LiveAgent\([^)]*tokens: Long\?/, '快照成员带可选 token');
+});

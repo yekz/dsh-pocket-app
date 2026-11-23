@@ -140,11 +140,58 @@ test('浮窗四段：同一份投影里带上任务明细、目标、成员与�
     blockedReason: '',
   });
   assert.deepEqual(live.agents.members, [
-    { id: 'child-1', label: '阶段零 API', startAt: 5, running: true },
+    { id: 'child-1', label: '阶段零 API', startAt: 5, running: true, tokens: null },
   ]);
   assert.equal(live.team.enabled, true);
   assert.equal(live.team.total, 1);
   assert.equal(live.team.tasks[0].subject, '移动 API');
+});
+
+test('成员 token 从会话列表摘要取，按子会话 id 对号；读不到就 null', async () => {
+  let listed = 0;
+  const src = hostLiveSource(fakeCtx({
+    sessionQuery: {
+      observeSession: async () => observation({
+        todos: [],
+        subagentCatalog: [{ id: 'child-1', label: 'A', createdAt: 5 }, { id: 'child-2', label: 'B', createdAt: 6 }],
+      }),
+    },
+    sessionController: {
+      list: async () => {
+        listed += 1;
+        return {
+          items: [
+            { sessionId: 'child-1', projections: { values: { tokenUsage: { uncachedInputTokens: 100, outputTokens: 20, cacheReadTokens: 300, cacheWriteTokens: 5 } } } },
+            { sessionId: 'child-2', projections: { values: {} } },
+          ],
+        };
+      },
+    },
+  }));
+  const live = await src.readLive('session-1');
+  assert.equal(listed, 1, '一次读全表，不逐条观察子会话');
+  assert.deepEqual(
+    live.agents.members.map((m) => [m.id, m.tokens]),
+    [['child-2', null], ['child-1', 425]],
+    '顺序仍按在跑优先/开始时刻，token 按 sessionId 对号',
+  );
+});
+
+test('sessionController 缺失或抛错时 token 降级为 null，读投影不受影响', async () => {
+  for (const controller of [
+    null,
+    { list: async () => { throw new Error('boom'); } },
+    { list: async () => null },
+  ]) {
+    const src = hostLiveSource(fakeCtx({
+      sessionQuery: {
+        observeSession: async () => observation({ todos: [], subagentCatalog: [{ id: 'c', createdAt: 1 }] }),
+      },
+      sessionController: controller,
+    }));
+    const live = await src.readLive('session-1');
+    assert.equal(live.agents.members[0].tokens, null, 'token 读不到不能让端点失败');
+  }
 });
 
 test('宿主没挂 goal / agentTeam 投影时，两段分别是 null 与空团队', async () => {

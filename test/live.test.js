@@ -6,12 +6,14 @@ import test from 'node:test';
 import assert from 'node:assert/strict';
 
 import {
+  childTokenTotals,
   createLiveHub,
   emptyLive,
   summarizeAgents,
   summarizeGoal,
   summarizeLive,
   summarizeTeam,
+  tokenTotalOf,
   todoItems,
   LIVE_PATH,
 } from '../lib/live.mjs';
@@ -282,5 +284,50 @@ test('成员明细：列全部子代，在跑的排前面，再按开始时间�
   });
   assert.deepEqual(out.members.map((m) => m.id), ['run1', 'run2', 'idle', 'old'], '在跑的在前，其余按开始时间倒序');
   assert.deepEqual(out.members.map((m) => m.running), [true, true, false, false]);
-  assert.deepEqual(out.members[0], { id: 'run1', label: '阶段零 API', startAt: 300, running: true });
+  assert.deepEqual(out.members[0], { id: 'run1', label: '阶段零 API', startAt: 300, running: true, tokens: null });
+});
+
+// ---- 子代理消耗 token（浮窗团队卡右侧读数）----
+// 口径与 DSH 自己的子代理面板一致：四项相加。缺项/非数字不猜 0，给 null 让壳不画。
+
+test('tokenTotalOf：四项相加，与宿主子代理面板同口径', () => {
+  assert.equal(tokenTotalOf({ uncachedInputTokens: 100, outputTokens: 20, cacheReadTokens: 300, cacheWriteTokens: 5 }), 425);
+  assert.equal(tokenTotalOf({ uncachedInputTokens: 0, outputTokens: 0, cacheReadTokens: 0, cacheWriteTokens: 0 }), 0);
+});
+
+test('tokenTotalOf：缺项、负数、字符串一律 null，不让壳画 0', () => {
+  for (const usage of [null, undefined, {}, 'x', { uncachedInputTokens: 1 }, { outputTokens: -2 }, { cacheReadTokens: '3' }]) {
+    assert.equal(tokenTotalOf(usage), null, `${JSON.stringify(usage)} 不该折出数字`);
+  }
+});
+
+test('childTokenTotals：只收 catalog 里子会话的 token，按 sessionId 对号', () => {
+  const summaries = [
+    { sessionId: 'a', projections: { values: { tokenUsage: { uncachedInputTokens: 100, outputTokens: 20, cacheReadTokens: 300, cacheWriteTokens: 5 } } } },
+    { sessionId: 'b', projections: { values: { tokenUsage: { uncachedInputTokens: 10, outputTokens: 10, cacheReadTokens: 10, cacheWriteTokens: 10 } } } },
+    { sessionId: 'outside', projections: { values: { tokenUsage: { uncachedInputTokens: 999, outputTokens: 0, cacheReadTokens: 0, cacheWriteTokens: 0 } } } },
+  ];
+  const map = childTokenTotals(summaries, [{ id: 'a' }, { id: 'b' }]);
+  assert.equal(map.get('a'), 425);
+  assert.equal(map.get('b'), 40);
+  assert.equal(map.has('outside'), false, '不在 catalog 里的会话不进团队卡');
+});
+
+test('childTokenTotals：摘要缺投影时给空表，不抛错', () => {
+  for (const summaries of [undefined, null, 'x', [null, {}, { sessionId: 'a' }]]) {
+    assert.equal(childTokenTotals(summaries, [{ id: 'a' }]).size, 0);
+  }
+});
+
+test('成员明细带 token 读数：catalog 有数就带上，没有就 null', () => {
+  const out = summarizeAgents({
+    catalog: [{ id: 'a', label: 'A', createdAt: 100 }, { id: 'b', label: 'B', createdAt: 200 }],
+    runningIds: ['a'],
+    tokenTotals: new Map([['a', 42_000]]),
+  });
+  assert.deepEqual(
+    out.members.map((m) => [m.id, m.tokens]),
+    [['a', 42_000], ['b', null]],
+    '在跑的在前，无 token 的留 null 让壳不画这一格',
+  );
 });

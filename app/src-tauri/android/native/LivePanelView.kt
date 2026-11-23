@@ -561,35 +561,9 @@ class LivePanelView(private val activity: Activity, private val shell: ShellActi
     val defaultShown = if (running.isNotEmpty()) running else members.take(DEFAULT_MEMBER_LIMIT)
     val shown = if (teamShowAll) members else defaultShown
     card.root.setOnClickListener { teamShowAll = !teamShowAll; refreshCards(snapshot) }
-    // 两列格子：一列排下来会撑得很长，而这里每个人只有两行字。
-    val grid = LinearLayout(activity).apply { orientation = LinearLayout.VERTICAL }
-    var index = 0
-    while (index < shown.size) {
-      val row = LinearLayout(activity).apply { orientation = LinearLayout.HORIZONTAL }
-      for (column in 0..1) {
-        val member = shown.getOrNull(index + column)
-        if (member == null) {
-          row.addView(View(activity), LinearLayout.LayoutParams(0, dp(1f), 1f))
-          continue
-        }
-        row.addView(
-          memberCell(member),
-          LinearLayout.LayoutParams(0, ViewGroup.LayoutParams.WRAP_CONTENT, 1f).apply {
-            if (column == 0) rightMargin = dp(6f)
-          },
-        )
-      }
-      grid.addView(
-        row,
-        LinearLayout.LayoutParams(ViewGroup.LayoutParams.MATCH_PARENT, ViewGroup.LayoutParams.WRAP_CONTENT).apply {
-          if (grid.childCount > 0) topMargin = dp(6f)
-        },
-      )
-      index += 2
-    }
-    card.body.addView(grid, LinearLayout.LayoutParams(ViewGroup.LayoutParams.MATCH_PARENT, ViewGroup.LayoutParams.WRAP_CONTENT).apply {
-      topMargin = dp(7f)
-    })
+    // 与时间线卡同一套行版式：一行一个成员，名字、时长、token 读数一眼扫完。
+    // 两列格子把名字挤成两行，token 数再占一行，一列排下来比时间线还长。
+    for (member in shown) card.body.addView(agentRow(member))
     if (shown.isEmpty()) {
       card.body.addView(empty("当前没有在跑的子代理"))
     }
@@ -599,50 +573,42 @@ class LivePanelView(private val activity: Activity, private val shell: ShellActi
     return card.root
   }
 
-  private fun memberCell(member: LiveAgent): View {
-    val cell = LinearLayout(activity).apply {
-      orientation = LinearLayout.VERTICAL
-      background = Theme.rounded(
-        p.paper,
-        dp(9f).toFloat(),
-        if (member.running) withAlpha(p.clay, 0x57) else p.line,
-        1f,
-      )
-      setPadding(dp(8f), dp(7f), dp(8f), dp(7f))
-    }
-    val who = LinearLayout(activity).apply {
+  /** 团队卡的一行：状态点 + 名字 + 时长 + token，全在同一行，不再拆副行。 */
+  private fun agentRow(member: LiveAgent): View {
+    val row = LinearLayout(activity).apply {
       orientation = LinearLayout.HORIZONTAL
-      gravity = Gravity.TOP
+      gravity = Gravity.CENTER_VERTICAL
+      setPadding(0, dp(6f), 0, dp(6f))
     }
-    who.addView(
-      View(activity).apply { background = Theme.rounded(if (member.running) p.clay else p.faint, dp(2.5f).toFloat()) },
-      LinearLayout.LayoutParams(dp(5f), dp(5f)).apply {
-        topMargin = dp(5f)
-        rightMargin = dp(5f)
+    row.addView(
+      dot(if (member.running) "in_progress" else "completed"),
+      LinearLayout.LayoutParams(dp(11f), dp(11f)).apply {
+        rightMargin = dp(8f)
       },
     )
-    who.addView(
+    row.addView(
       Theme.text(activity, 12.5f, p.ink2).apply {
         text = member.label
-        maxLines = 2
+        maxLines = 1
         ellipsize = TextUtils.TruncateAt.END
       },
       LinearLayout.LayoutParams(0, ViewGroup.LayoutParams.WRAP_CONTENT, 1f),
     )
-    cell.addView(who, LinearLayout.LayoutParams(ViewGroup.LayoutParams.MATCH_PARENT, ViewGroup.LayoutParams.WRAP_CONTENT))
-    val span = elapsed(member.startAt)
-    val sub = if (member.running) "已运行 " + span else "已结束 · 运行 " + span
-    cell.addView(
-      Theme.text(activity, 10f, if (member.running) p.clay else p.faint, Theme.Face.MONO).apply {
-        text = sub
-        maxLines = 1
-        ellipsize = TextUtils.TruncateAt.END
-      },
-      LinearLayout.LayoutParams(ViewGroup.LayoutParams.MATCH_PARENT, ViewGroup.LayoutParams.WRAP_CONTENT).apply {
-        topMargin = dp(4f)
-      },
-    )
-    return cell
+    // 时长与状态无关：无论是否收工，都只报跑了多久。
+    // 在跑与否由行首那颗点表示，文字不重复说一遍。
+    row.addView(side(elapsed(member.startAt), hot = member.running), sideLp())
+    // 读不到 token 就空着这一格：0 是「测到零」，null 是「没有这个数」，不能混。
+    val tokenText = formatWan(member.tokens)
+    if (tokenText.isNotEmpty()) row.addView(side(tokenText, hot = member.running), sideLp())
+    return row
+  }
+
+  /** 消耗 token 按万显示，保留一位小数：42 万就是 42万，不是 420000 tok。 */
+  private fun formatWan(tokens: Long?): String {
+    if (tokens == null) return ""
+    val wan = Math.round(tokens / 10_000.0 * 10) / 10.0
+    val shown = if (wan % 1.0 == 0.0) wan.toLong().toString() else wan.toString()
+    return shown + "万"
   }
 
   private fun teamTasksCard(snapshot: LiveSnapshot): View {
@@ -855,8 +821,8 @@ data class LiveSnapshot(
 
 data class LiveTodo(val content: String, val status: String)
 
-/** 团队卡的一员：startAt 是子会话创建时间，用来算「已运行 N 分钟」。 */
-data class LiveAgent(val label: String, val startAt: Long, val running: Boolean)
+/** 团队卡的一员：startAt 算「已运行 N 分钟」，tokens 是子会话累计消耗（null = 没读到）。 */
+data class LiveAgent(val label: String, val startAt: Long, val running: Boolean, val tokens: Long? = null)
 
 data class LiveGoal(
   val objective: String,
@@ -1002,11 +968,13 @@ fun parseLiveSnapshot(raw: String?): LiveSnapshot? {
   if (memberArray != null) {
     for (i in 0 until memberArray.length()) {
       val member = memberArray.optJSONObject(i) ?: continue
+      val tokenValue = member.optLong("tokens", -1L)
       members.add(
         LiveAgent(
           label = member.optString("label", member.optString("id", "")),
           startAt = member.optLong("startAt", 0L),
           running = member.optBoolean("running", false),
+          tokens = if (tokenValue >= 0) tokenValue else null,
         ),
       )
     }
