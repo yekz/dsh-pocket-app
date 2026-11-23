@@ -11,8 +11,9 @@
 import test from 'node:test';
 import assert from 'node:assert/strict';
 import { readFileSync } from 'node:fs';
+import { nativeSource } from '../helpers/native-source.js';
 
-const shell = readFileSync(new URL('../../app/src-tauri/android/native/NativeShell.kt', import.meta.url), 'utf8');
+const shell = nativeSource();
 const rust = readFileSync(new URL('../../app/src-tauri/src/lib.rs', import.meta.url), 'utf8');
 
 /** 取出从 name 开始到下一个同缩进 `}` 的源码片段。 */

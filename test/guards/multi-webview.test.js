@@ -1,6 +1,7 @@
 import assert from 'node:assert/strict';
 import { readFileSync } from 'node:fs';
 import test from 'node:test';
+import { nativeSource } from '../helpers/native-source.js';
 
 /**
  * 每台电脑一个常驻 WebView 的守卫。
@@ -23,7 +24,7 @@ const read = (p) => {
 };
 
 const relay = read('app/src-tauri/android/native/LineRelay.kt');
-const shell = read('app/src-tauri/android/native/NativeShell.kt');
+const shell = nativeSource();
 const lib = read('app/src-tauri/src/lib.rs');
 const bridge = read('app/src-tauri/src/native_bridge.rs');
 const gradle = read('tools/patch-android-gradle.mjs');

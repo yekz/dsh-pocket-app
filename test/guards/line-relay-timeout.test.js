@@ -1,6 +1,7 @@
 import test from 'node:test';
 import assert from 'node:assert/strict';
 import { readFileSync } from 'node:fs';
+import { nativeSource } from '../helpers/native-source.js';
 
 // 本地回环中继（LineRelay）的两种「卡死」以及它们的兜底。
 //
@@ -18,7 +19,7 @@ import { readFileSync } from 'node:fs';
 const read = (p) => readFileSync(new URL(`../../${p}`, import.meta.url), 'utf8');
 
 const relay = read('app/src-tauri/android/native/LineRelay.kt');
-const shell = read('app/src-tauri/android/native/NativeShell.kt');
+const shell = nativeSource();
 const bridge = read('app/src-tauri/src/native_bridge.rs');
 
 test('上游空闲太久要自己断，不能永远阻塞在 read 上', () => {

@@ -1,6 +1,7 @@
 import assert from 'node:assert/strict';
 import { readFileSync } from 'node:fs';
 import test from 'node:test';
+import { nativeSource } from '../helpers/native-source.js';
 
 /**
  * 旧 Android WebView 缺 AbortSignal.throwIfAborted（Chrome 95，Chrome 112+ 才有）。
@@ -12,7 +13,7 @@ import test from 'node:test';
  */
 
 const root = new URL('../../', import.meta.url);
-const shell = readFileSync(new URL('app/src-tauri/android/native/NativeShell.kt', root), 'utf8');
+const shell = nativeSource();
 
 test('手机侧注入 throwIfAborted polyfill，且带诊断日志', () => {
   // 幂等补丁本体：只在原型没有这个方法时安装。

@@ -3,9 +3,10 @@
 import { test } from 'node:test';
 import assert from 'node:assert/strict';
 import { readFileSync } from 'node:fs';
+import { nativeSource } from '../helpers/native-source.js';
 
 const root = new URL('../../', import.meta.url);
-const chat = readFileSync(new URL('app/src-tauri/android/native/NativeChatView.kt', root), 'utf8');
+const chat = nativeSource();
 
 // 按起始标记截取到第一处匹配缩进的右花括号，适配 lambda 与函数两种体。
 const bodyFrom = (startMarker, closeRe) => {

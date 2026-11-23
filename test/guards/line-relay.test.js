@@ -8,10 +8,11 @@
 import { test } from 'node:test';
 import assert from 'node:assert/strict';
 import { readFileSync } from 'node:fs';
+import { nativeSource } from '../helpers/native-source.js';
 
 const read = (p) => readFileSync(new URL(`../../${p}`, import.meta.url), 'utf8');
 const relay = () => read('app/src-tauri/android/native/LineRelay.kt');
-const shell = () => read('app/src-tauri/android/native/NativeShell.kt');
+const shell = () => nativeSource();
 const rust = () => read('app/src-tauri/src/lib.rs');
 
 test('Kotlin 只监听回环 IP 起本机端口，不对外', () => {

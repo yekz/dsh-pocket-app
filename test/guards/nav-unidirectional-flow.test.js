@@ -3,10 +3,11 @@
 import test from 'node:test';
 import assert from 'node:assert/strict';
 import { readFileSync } from 'node:fs';
+import { nativeSource } from '../helpers/native-source.js';
 
 const read211 = (p) => readFileSync(new URL('../../' + p, import.meta.url), 'utf8');
 const relay211 = read211('app/src-tauri/android/native/LineRelay.kt');
-const shell211 = read211('app/src-tauri/android/native/NativeShell.kt');
+const shell211 = nativeSource();
 const rust211 = read211('app/src-tauri/src/lib.rs');
 
 test('导航首请求同步拉取权威目标（单向数据流，不依赖异步事件时序）', () => {

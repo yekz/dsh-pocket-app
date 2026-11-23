@@ -10,6 +10,7 @@
 import test from 'node:test';
 import assert from 'node:assert/strict';
 import { readFileSync } from 'node:fs';
+import { nativeSource } from '../helpers/native-source.js';
 
 const read = (rel) => readFileSync(new URL(`../../${rel}`, import.meta.url), 'utf8');
 
@@ -211,7 +212,7 @@ test('tailcat 多隧道：手机按地址持有多条隧道，Rust 只把回环�
   const nb = read('app/src-tauri/src/native_bridge.rs');
   const line = read('app/src-tauri/src/line.rs');
   const bridge = read('app/src-tauri/android/native/TailcatBridge.kt');
-  const shell = read('app/src-tauri/android/native/NativeShell.kt');
+  const shell = nativeSource();
   const relay = read('app/src-tauri/android/native/LineRelay.kt');
   // Rust：状态按地址存一批，纯函数只把口给地址匹配的那台。
   assert.match(line, /pub address: String/, '隧道状态要带 address 才能按机归属');

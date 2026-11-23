@@ -2,8 +2,9 @@
 import test from 'node:test';
 import assert from 'node:assert/strict';
 import { readFileSync } from 'node:fs';
+import { nativeSource } from '../helpers/native-source.js';
 const root = new URL('../../', import.meta.url);
-const view = readFileSync(new URL('app/src-tauri/android/native/NativeChatView.kt', root), 'utf8');
+const view = nativeSource();
 
 test('工具图标尺寸常量与标签字号一致', () => {
   assert.match(view, /TOOL_ICON_DP = 11f/, '图标绘制尺寸 11dp');

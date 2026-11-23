@@ -1,6 +1,7 @@
 import { test } from 'node:test';
 import assert from 'node:assert/strict';
 import { readFileSync } from 'node:fs';
+import { nativeSource } from '../helpers/native-source.js';
 
 const read = (rel) => readFileSync(new URL(`../../${rel}`, import.meta.url), 'utf8');
 const NATIVE_DIR = 'app/src-tauri/android/native';
@@ -185,7 +186,7 @@ test('进行中行接子代理：徽标在前，树只列在跑的', () => {
 test('工作区抬头右侧挂新建会话加号，点击不误触折叠', () => {
   const drawer = read(`${NATIVE_DIR}/DrawerView.kt`);
   const glyphs = read(`${NATIVE_DIR}/Glyphs.kt`);
-  const shell = read(`${NATIVE_DIR}/NativeShell.kt`);
+  const shell = nativeSource();
   // 加号是自绘图标，和别的字形同一套 dp/配色口径。
   assert.ok(glyphs.includes('class Plus('), 'Glyphs 要有加号控件');
   // 工作区行的名字左侧占满、右侧再挂加号：weight=1 的名字要给按钮留位。
@@ -224,7 +225,7 @@ test('失败态画红叉；完成/失败点过一次才移出进行中', () => {
 });
 
 test('启动即是空闲的老会话不进进行中，只有本轮跑过的才留到点过', () => {
-  const shell = read(`${NATIVE_DIR}/NativeShell.kt`);
+  const shell = nativeSource();
   const drawer = read(`${NATIVE_DIR}/DrawerView.kt`);
   // 0.3.119 真机炸法：冷启动 actionedAt 是空的，所有历史终态会话都算「没点过」，
   // 一次涌进进行中。前提条件是本轮真的跑过它，所以要单独登记。
@@ -244,7 +245,7 @@ test('启动即是空闲的老会话不进进行中，只有本轮跑过的才�
 });
 
 test('离线机器的会话不进「进行中」：那一列只回答「现在还有什么在跑」', () => {
-  const shell = read(`${NATIVE_DIR}/NativeShell.kt`);
+  const shell = nativeSource();
   const body = shell.match(/override fun activeSessions\(\)[\s\S]*?\n  \}/)?.[0] ?? '';
   assert.ok(body.length > 200, `要能定位到 activeSessions 的函数体，实际取到 ${body.length} 字符`);
   // 离线时 Rust 只能回填上次的会话缓存（stale），里面的 RUNNING 是断开那刻的状态。
@@ -275,7 +276,7 @@ test('平台上一次学到就写回地址簿：机器配置过，离线也画�
 });
 
 test('updatedAt 取不到的会话，点过一次也要能移出', () => {
-  const shell = read(`${NATIVE_DIR}/NativeShell.kt`);
+  const shell = nativeSource();
   // stamp 为 0 时旧写法「stamp > 0L && stamp <= seen」恒假，这类会话点多少次都出不去。
   assert.ok(
     /fun wasActioned\(sessionId: String, stamp: Long\): Boolean \{[\s\S]{0,240}return stamp <= seen/.test(shell),

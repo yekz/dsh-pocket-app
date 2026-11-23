@@ -2,9 +2,10 @@
 import test from 'node:test';
 import assert from 'node:assert/strict';
 import { readFileSync } from 'node:fs';
+import { nativeSource } from '../helpers/native-source.js';
 const root = new URL('../../', import.meta.url);
 const md = readFileSync(new URL('app/src-tauri/android/native/Markdown.kt', root), 'utf8');
-const view = readFileSync(new URL('app/src-tauri/android/native/NativeChatView.kt', root), 'utf8');
+const view = nativeSource();
 
 test('Markdown 段落间距只用 4dp ParagraphGap，不用裸 \n\n', () => {
   assert.match(md, /val gapPx = dp\(context, 4f\)/, '段落间距必须是规范 4dp');

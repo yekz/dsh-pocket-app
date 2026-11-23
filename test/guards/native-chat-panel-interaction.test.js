@@ -4,6 +4,7 @@
 import { test } from 'node:test';
 import assert from 'node:assert/strict';
 import { readFileSync } from 'node:fs';
+import { nativeSource } from '../helpers/native-source.js';
 
 const root = new URL('../../', import.meta.url);
 const read = (p) => {
@@ -19,7 +20,7 @@ const bodyOf = (source, signature) => {
 };
 
 const panel = read('app/src-tauri/android/native/NativeInlinePanel.kt');
-const chatView = read('app/src-tauri/android/native/NativeChatView.kt');
+const chatView = nativeSource();
 
 test('面板按挂载点宽度铺满，左右各留 8dp，不再按锚点宽度算', () => {
   const show = bodyOf(panel, 'fun show(anchor: View');

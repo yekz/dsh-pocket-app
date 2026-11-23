@@ -6,12 +6,13 @@ import assert from 'node:assert/strict';
 import { readFileSync } from 'node:fs';
 import { fileURLToPath } from 'node:url';
 import { dirname, resolve } from 'node:path';
+import { nativeSource } from '../helpers/native-source.js';
 
 const root = resolve(dirname(fileURLToPath(import.meta.url)), '..', '..');
 const libQueue = readFileSync(resolve(root, 'lib/native/queue.mjs'), 'utf8');
 const nativeQueue = readFileSync(resolve(root, 'app/src-tauri/android/native/NativeQueue.kt'), 'utf8');
 const dock = readFileSync(resolve(root, 'app/src-tauri/android/native/QueueDockView.kt'), 'utf8');
-const chat = readFileSync(resolve(root, 'app/src-tauri/android/native/NativeChatView.kt'), 'utf8');
+const chat = nativeSource();
 const proxy = readFileSync(resolve(root, 'lib/proxy.mjs'), 'utf8');
 
 test('排队端点路径 Node 与 Kotlin 同值', () => {

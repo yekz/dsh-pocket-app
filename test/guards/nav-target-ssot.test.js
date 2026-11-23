@@ -1,11 +1,12 @@
 import test from 'node:test';
 import assert from 'node:assert/strict';
 import { readFileSync } from 'node:fs';
+import { nativeSource } from '../helpers/native-source.js';
 
 const lib = readFileSync(new URL('../../app/src-tauri/src/lib.rs', import.meta.url), 'utf8');
 const bridge = readFileSync(new URL('../../app/src-tauri/src/native_bridge.rs', import.meta.url), 'utf8');
 const lineRelay = readFileSync(new URL('../../app/src-tauri/android/native/LineRelay.kt', import.meta.url), 'utf8');
-const shell = readFileSync(new URL('../../app/src-tauri/android/native/NativeShell.kt', import.meta.url), 'utf8');
+const shell = nativeSource();
 const sink = readFileSync(new URL('../../app/src-tauri/android/native/NativeShellSink.kt', import.meta.url), 'utf8');
 const activity = readFileSync(
   new URL('../../app/src-tauri/gen/android/app/src/main/java/com/yekz/dshpocket/MainActivity.kt', import.meta.url),

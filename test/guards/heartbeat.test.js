@@ -1,6 +1,7 @@
 import { test } from 'node:test';
 import assert from 'node:assert/strict';
 import { readFileSync } from 'node:fs';
+import { nativeSource } from '../helpers/native-source.js';
 
 const read = (rel) => readFileSync(new URL(`../../${rel}`, import.meta.url), 'utf8');
 const NATIVE_DIR = 'app/src-tauri/android/native';
@@ -53,7 +54,7 @@ test('抽屉里的条挂在读数下面，整块可点开面板', () => {
 });
 
 test('状态落地只有一处：顶栏、心跳条、面板一起回填', () => {
-  const shell = read(`${NATIVE_DIR}/NativeShell.kt`);
+  const shell = nativeSource();
   assert.equal(
     (shell.match(/statuses = parsed/g) ?? []).length,
     1,
@@ -79,7 +80,7 @@ test('面板只画采集得到的项，不编诊断结论', () => {
 });
 
 test('状态新鲜判断：刚刷过就跳过，比较符用 <', () => {
-  const shell = read(`${NATIVE_DIR}/NativeShell.kt`);
+  const shell = nativeSource();
   const m = shell.match(/if \(!force && SystemClock\.elapsedRealtime\(\) - bootstrapAtMs\s*([<>])\s*STATUS_FRESH_MS\)/);
   assert.ok(m, '要找到 STATUS_FRESH_MS 的新鲜判断');
   assert.equal(m[1], '<', 'elapsed 小（刚刷过）时应跳过补刷，比较符必须是 <');

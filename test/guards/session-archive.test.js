@@ -5,6 +5,7 @@
 import test from 'node:test';
 import assert from 'node:assert/strict';
 import { readFileSync } from 'node:fs';
+import { nativeSource } from '../helpers/native-source.js';
 
 const read = (p) => readFileSync(new URL(`../../${p}`, import.meta.url), 'utf8');
 
@@ -17,7 +18,7 @@ test('client 产物暴露归档全局方法并调用 uiWorkspace.archiveSession'
 test('Kotlin 壳声明并实现归档桥，且按 serverId 走常驻 WebView 注入', () => {
   const iface = read('app/src-tauri/android/native/ShellActions.kt');
   assert.ok(iface.includes('fun archiveSession(serverId: String, sessionId: String)'), 'ShellActions 必须声明归档桥');
-  const shell = read('app/src-tauri/android/native/NativeShell.kt');
+  const shell = nativeSource();
   assert.ok(shell.includes('override fun archiveSession('), 'NativeShell 必须实现归档桥');
   assert.ok(shell.includes('pool.evaluate(serverId,'), '归档必须按 serverId 注入到目标机器的常驻页');
 });

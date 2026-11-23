@@ -18,6 +18,7 @@
 import assert from 'node:assert/strict';
 import { readFileSync } from 'node:fs';
 import test from 'node:test';
+import { nativeSource } from '../helpers/native-source.js';
 
 const root = new URL('../../', import.meta.url);
 function read(p) {
@@ -29,7 +30,7 @@ function read(p) {
 }
 
 const pool = read('app/src-tauri/android/native/ResidentWebViewPool.kt');
-const shell = read('app/src-tauri/android/native/NativeShell.kt');
+const shell = nativeSource();
 
 test('常驻池能回答「这台机器现在真的在它自己的回环地址上」', () => {
   assert.match(

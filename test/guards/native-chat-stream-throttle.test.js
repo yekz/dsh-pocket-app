@@ -3,13 +3,14 @@
 import { test } from 'node:test';
 import assert from 'node:assert/strict';
 import { readFileSync } from 'node:fs';
+import { readNative } from '../helpers/native-source.js';
 
 const root = new URL('../../', import.meta.url);
 const read = (p) => {
   try { return readFileSync(new URL(p, root), 'utf8'); } catch { return ''; }
 };
 
-const chatView = read('app/src-tauri/android/native/NativeChatView.kt');
+const chatView = readNative('NativeChatView.kt');
 const streamClient = read('app/src-tauri/android/native/NativeStreamClient.kt');
 
 /** 取一个 Kotlin 函数体：从签名行到下一个同缩进的 '  }'。 */

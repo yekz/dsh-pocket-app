@@ -4,6 +4,7 @@
 import { test } from 'node:test';
 import assert from 'node:assert/strict';
 import { readFileSync } from 'node:fs';
+import { nativeSource } from '../helpers/native-source.js';
 
 const root = new URL('../../', import.meta.url);
 const read = (p) => {
@@ -11,8 +12,8 @@ const read = (p) => {
 };
 
 const streamClient = read('app/src-tauri/android/native/NativeStreamClient.kt');
-const chatView = read('app/src-tauri/android/native/NativeChatView.kt');
-const shell = read('app/src-tauri/android/native/NativeShell.kt');
+const chatView = nativeSource();
+const shell = nativeSource();
 
 test('SSE 客户端连回环口固定路径，不自带 PIN，带 Last-Event-ID 续传', () => {
   // 鉴权由 LineRelay 补 ?token=、proxy 统一 authCheck；Kotlin 只认路径与回环口。

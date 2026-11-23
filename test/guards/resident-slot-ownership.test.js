@@ -1,6 +1,7 @@
 import test from 'node:test';
 import assert from 'node:assert/strict';
 import { readFileSync } from 'node:fs';
+import { nativeSource } from '../helpers/native-source.js';
 
 // 2026-11-19 真机三连：点 A 的会话最后打开 B / 切过去卡死几秒后闪退 / 网页模式显示本地骨架。
 // 根因都出自「槽位 A 借用 Tauri 主 WebView」与「回调没有序号」。这组守卫钉住三件事：
@@ -9,7 +10,7 @@ import { readFileSync } from 'node:fs';
 // 3) 渲染进程被系统回收时要自己兜住，不能默认杀进程。
 
 const pool = readFileSync('app/src-tauri/android/native/ResidentWebViewPool.kt', 'utf8');
-const shell = readFileSync('app/src-tauri/android/native/NativeShell.kt', 'utf8');
+const shell = nativeSource();
 
 test('两个槽位都由池自建 WebView，主 WebView 不再当机器页用', () => {
   assert.match(pool, /private val slotViews = arrayOfNulls<WebView>\(2\)/, '槽位视图必须由池持有');

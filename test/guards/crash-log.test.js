@@ -3,6 +3,7 @@ import assert from 'node:assert/strict';
 import { readFileSync } from 'node:fs';
 import { fileURLToPath } from 'node:url';
 import { dirname, join } from 'node:path';
+import { nativeSource } from '../helpers/native-source.js';
 
 // 崩溃记录必须是一条独立、可靠的通道：
 // 1. 落盘走同步文件写，不依赖 JNI 桥（进程正要死时异步调用可能发不出去）；
@@ -19,7 +20,7 @@ const read = (p) => {
 
 const crashLog = read('app/src-tauri/android/native/CrashLog.kt');
 const crashView = read('app/src-tauri/android/native/CrashView.kt');
-const shell = read('app/src-tauri/android/native/NativeShell.kt');
+const shell = nativeSource();
 const settings = read('app/src-tauri/android/native/SettingsView.kt');
 const rustLog = read('app/src-tauri/src/native_log.rs');
 

@@ -4,11 +4,12 @@
 import assert from 'node:assert/strict';
 import { readFileSync } from 'node:fs';
 import test from 'node:test';
+import { nativeSource } from '../helpers/native-source.js';
 
 const read = (p) => readFileSync(new URL(`../../${p}`, import.meta.url), 'utf8');
 const D = 'app/src-tauri/android/native/';
 const right = read(D + 'RightDrawerView.kt');
-const shell = read(D + 'NativeShell.kt');
+const shell = nativeSource();
 const actions = read(D + 'ShellActions.kt');
 const all = [right, shell, actions].join('\n');
 

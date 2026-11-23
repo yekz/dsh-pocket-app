@@ -1,12 +1,13 @@
 import test from 'node:test';
 import assert from 'node:assert/strict';
 import { readFileSync } from 'node:fs';
+import { readNative } from '../helpers/native-source.js';
 
 const NATIVE_DIR = new URL('../../app/src-tauri/android/native/', import.meta.url);
 const read = (name) => readFileSync(new URL(name, NATIVE_DIR), 'utf8');
 
 test('四个二级面板的开关状态从 NativeShell 抽到 PanelController', () => {
-  const shell = read('NativeShell.kt');
+  const shell = readNative('NativeShell.kt');
   const ctl = read('PanelController.kt');
   const flags = ['settingsOpen', 'logOpen', 'crashOpen', 'notifyOpen'];
   for (const flag of flags) {
@@ -22,7 +23,7 @@ test('四个二级面板的开关状态从 NativeShell 抽到 PanelController', 
 });
 
 test('NativeShell 只保留四族面板的转发方法', () => {
-  const shell = read('NativeShell.kt');
+  const shell = readNative('NativeShell.kt');
   const pairs = [
     ['openSettings', 'openSettings'],
     ['closeSettings', 'closeSettings'],
@@ -46,7 +47,7 @@ test('NativeShell 只保留四族面板的转发方法', () => {
 });
 
 test('mount 由 PanelController 按层级挂载四个面板', () => {
-  const shell = read('NativeShell.kt');
+  const shell = readNative('NativeShell.kt');
   const ctl = read('PanelController.kt');
   assert.ok(shell.includes('panels.attach('), 'mount 调 panels.attach');
   for (const view of ['SettingsView', 'LogView', 'CrashView', 'NotifySettingsView']) {
@@ -59,7 +60,7 @@ test('mount 由 PanelController 按层级挂载四个面板', () => {
 });
 
 test('返回键与数据刷新统一走 PanelController', () => {
-  const shell = read('NativeShell.kt');
+  const shell = readNative('NativeShell.kt');
   assert.ok(shell.includes('panels.handleBack()'), '返回键问 PanelController 先消费');
   // 视图状态收口后，会话/状态驱动的刷新收敛到 renderAllBars() 一处，
   // 由它统一转给 PanelController；旧的「每处各写一份 renderSettings」组合已删。

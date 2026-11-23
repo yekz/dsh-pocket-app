@@ -16,6 +16,7 @@
 import test from 'node:test';
 import assert from 'node:assert/strict';
 import { readFileSync } from 'node:fs';
+import { nativeSource } from '../helpers/native-source.js';
 
 const read = (path) => readFileSync(new URL(`../../${path}`, import.meta.url), 'utf8');
 
@@ -37,7 +38,7 @@ test('Rust 桥：notifySetKind 有路由、有分发，并转发到 notify_set_k
   assert.match(bridge, /"shell\.notifySetKind"\s*=>\s*Some\(Method::NotifySetKind\)/, 'route 要认 shell.notifySetKind');
   assert.match(bridge, /crate::notify_set_kind_inner\(/, '分发要调用 notify_set_kind_inner');
   // Kotlin 侧必须真的调这个桥方法，否则上面全成了死代码。
-  const shell = read('app/src-tauri/android/native/NativeShell.kt');
+  const shell = nativeSource();
   assert.match(shell, /submit\("shell\.notifySetKind"/, 'NativeShell 要调 shell.notifySetKind');
 });
 
@@ -122,7 +123,7 @@ test('NotifyStatus 只读真值，不缓存不假装改成功', () => {
 });
 
 test('NativeShell 挂载二级页并处理返回键', () => {
-  const shell = read('app/src-tauri/android/native/NativeShell.kt');
+  const shell = nativeSource();
   const panel = read('app/src-tauri/android/native/PanelController.kt');
   assert.match(panel, /NotifySettingsView\(activity, shell\)/, 'PanelController 挂载时创建二级页');
   // 打开入口先收底栏浮窗：浮窗压着正文，不退的话关掉通知页时会突然露出来。

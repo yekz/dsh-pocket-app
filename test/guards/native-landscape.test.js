@@ -3,6 +3,7 @@ import assert from 'node:assert/strict';
 import { readFileSync, existsSync } from 'node:fs';
 import { fileURLToPath } from 'node:url';
 import { dirname, join } from 'node:path';
+import { readNative } from '../helpers/native-source.js';
 
 /**
  * 原生壳横屏模式的结构守卫。
@@ -67,7 +68,7 @@ test('横竖屏图标是手机外框 + 旋转箭头，机身随方向横竖变�
 });
 
 test('横屏时顶栏隐藏（0.3.85 把 #__pocket_top 整个 display:none）', () => {
-  const shell = read('NativeShell.kt');
+  const shell = readNative('NativeShell.kt');
   const renderTopBar = shell.slice(
     shell.indexOf('private fun renderTopBar'),
     shell.indexOf('\n  }', shell.indexOf('private fun renderTopBar')),
@@ -87,7 +88,7 @@ test('横屏时顶栏隐藏（0.3.85 把 #__pocket_top 整个 display:none）', 
 });
 
 test('右侧积分面板打开时，横屏那条竖轨一起收掉', () => {
-  const shell = read('NativeShell.kt');
+  const shell = readNative('NativeShell.kt');
   const railPx = shell.slice(shell.indexOf('private fun railPx'), shell.indexOf('\n  }', shell.indexOf('private fun railPx')));
   assert.match(railPx, /chromeHidden/, '让位时竖轨宽度必须归零：否则面板右边缺一块、页面还按窄视口排');
   const hide = shell.slice(shell.indexOf('fun setChromeHidden'), shell.indexOf('\n  }', shell.indexOf('fun setChromeHidden')));
@@ -95,7 +96,7 @@ test('右侧积分面板打开时，横屏那条竖轨一起收掉', () => {
 });
 
 test('切方向后要重画两条栏，否则图标还停在旧状态', () => {
-  const shell = read('NativeShell.kt');
+  const shell = readNative('NativeShell.kt');
   const setLandscape = shell.slice(
     shell.indexOf('fun setLandscape'),
     shell.indexOf('\n  }', shell.indexOf('fun setLandscape')),

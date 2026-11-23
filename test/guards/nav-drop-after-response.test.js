@@ -4,11 +4,12 @@
 import test from 'node:test';
 import assert from 'node:assert/strict';
 import { readFileSync } from 'node:fs';
+import { nativeSource } from '../helpers/native-source.js';
 
 const read = (p) => readFileSync(new URL(`../../${p}`, import.meta.url), 'utf8');
 
 test('导航目标变化只登记待断，首个导航响应写完才断旧连接', () => {
-  const shell = read('app/src-tauri/android/native/NativeShell.kt');
+  const shell = nativeSource();
   const relay = read('app/src-tauri/android/native/LineRelay.kt');
 
   // 事件路径 1：applyNav。setTarget 变化后只登记，不能立刻 dropConnectionsAll。

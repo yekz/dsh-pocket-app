@@ -17,9 +17,10 @@ import assert from 'node:assert/strict';
 import { readFileSync } from 'node:fs';
 import { fileURLToPath } from 'node:url';
 import { dirname, join } from 'node:path';
+import { nativeSource } from '../helpers/native-source.js';
 
 const root = join(dirname(fileURLToPath(import.meta.url)), '..', '..');
-const shell = readFileSync(join(root, 'app', 'src-tauri', 'android', 'native', 'NativeShell.kt'), 'utf8');
+const shell = nativeSource();
 const rust = readFileSync(join(root, 'app', 'src-tauri', 'src', 'lib.rs'), 'utf8');
 
 /** 取一个 Kotlin 函数体（到第一个「两空格缩进的右花括号」为止）。 */

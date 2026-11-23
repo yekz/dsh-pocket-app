@@ -2,9 +2,10 @@
 import test from 'node:test';
 import assert from 'node:assert/strict';
 import { readFileSync } from 'node:fs';
+import { nativeSource } from '../helpers/native-source.js';
 const root = new URL('../../', import.meta.url);
-const view = readFileSync(new URL('app/src-tauri/android/native/NativeShell.kt', root), 'utf8');
-const chat = readFileSync(new URL('app/src-tauri/android/native/NativeChatView.kt', root), 'utf8');
+const view = nativeSource();
+const chat = nativeSource();
 
 test('有本次会话切换标志', () => {
   assert.match(view, /viewModeToggledThisSession/, '必须有本次会话切换标志');

@@ -4,9 +4,10 @@
 import { test } from 'node:test';
 import assert from 'node:assert/strict';
 import { readFileSync } from 'node:fs';
+import { nativeSource } from '../helpers/native-source.js';
 
 const root = new URL('../../', import.meta.url);
-const chatView = readFileSync(new URL('app/src-tauri/android/native/NativeChatView.kt', root), 'utf8');
+const chatView = nativeSource();
 
 function bodyOf(source, signature) {
   const start = source.indexOf(signature);

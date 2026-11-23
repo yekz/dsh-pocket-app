@@ -3,6 +3,7 @@ import assert from 'node:assert/strict';
 import { readFileSync, existsSync } from 'node:fs';
 import { fileURLToPath } from 'node:url';
 import { dirname, join } from 'node:path';
+import { nativeSource } from '../helpers/native-source.js';
 
 /**
  * 原生壳两条栏的结构守卫。
@@ -106,7 +107,7 @@ test('底栏工具键是 38dp 热区，计数读的是插件本地端点', () =>
 });
 
 test('壳每 3 秒拉一次计数，卸载时停表', () => {
-  const shell = read('NativeShell.kt');
+  const shell = nativeSource();
   assert.match(shell, /LIVE_POLL_MS\s*=\s*3\d{3}L/, '轮询间隔按秒级，别用毫秒级空转');
   assert.match(shell, /fun refreshLive\(/, '要有 refreshLive');
   assert.match(shell, /removeCallbacks/, 'unmount 必须撤掉轮询，否则界面销毁后还在发请求');
@@ -150,7 +151,7 @@ test('底栏上沿把 1dp 分隔线换成整宽分格进度条', () => {
 
 test('底栏任务计数可点：点一下摊开原生浮窗，不再转给页面', () => {
   const foot = read('FootBarView.kt');
-  const shell = read('NativeShell.kt');
+  const shell = nativeSource();
   // 需求：进度就摆在眼前，不该为了看一眼它先开抽屉再滑回对话。
   assert.ok(
     foot.includes('setOnClickListener { shell.toggleLivePanel() }'),
@@ -207,7 +208,7 @@ test('起手先问原生哪块板开着：壳会绕开页面直接开关面板',
 });
 
 test('页面回报当前会话：壳不再只认「点开过的那条」', () => {
-  const shell = read('NativeShell.kt');
+  const shell = nativeSource();
   const patch = readFileSync(join(root, 'tools', 'patch-android-gradle.mjs'), 'utf8');
   const facade = libRs();
   // 现象：直连或切机器进来的页面，底栏进度要等去抽屉里点一下那条会话才有数。
@@ -228,7 +229,7 @@ test('页面回报当前会话：壳不再只认「点开过的那条」', () =>
 
 test('横向手势由壳先接：判定横向后，页面再也收不到跟手 move', () => {
   const patch = readFileSync(join(root, 'tools', 'patch-android-gradle.mjs'), 'utf8');
-  const shell = read('NativeShell.kt');
+  const shell = nativeSource();
   const facade = libRs();
   // 页面在 WebView 里拿 clientX 量位移，而拖动期正文自己也在平移（applyShift），
   // 手指走 1 份只读到半份：表现就是发涩、半路停住、松手回弹。别的 App 丝滑是因为
@@ -293,7 +294,7 @@ test('锁横滑是一次性的：一手结束就复位，不能把后面的滑�
 });
 
 test('起手自愈：按面板真实位移对齐开合与露出量', () => {
-  const shell = read('NativeShell.kt');
+  const shell = nativeSource();
   const patch = readFileSync(join(root, 'tools', 'patch-android-gradle.mjs'), 'utf8');
   // 现象同上一条的另一半：动画被打断、或某个分支没落定，布尔与画面对不上，
   // 于是「明明没开却当成开着」——往那个方向滑什么也不动。起手按 translationX
@@ -306,7 +307,7 @@ test('起手自愈：按面板真实位移对齐开合与露出量', () => {
 
 test('落在已拉开的面板里，仍能把它推回去', () => {
   const patch = readFileSync(join(root, 'tools', 'patch-android-gradle.mjs'), 'utf8');
-  const shell = read('NativeShell.kt');
+  const shell = nativeSource();
   // 现象：0.3.109 之后从面板内部往回滑没有任何反应——起手落在板上就整手交回给
   // 面板（为了让它能滚），关闭方向也被一起挡掉了。
   assert.ok(
@@ -370,7 +371,7 @@ test('底栏抽屉键旁边是进行中会话数，只有数字', () => {
 });
 
 test('抽屉与底栏共用同一份进行中清单', () => {
-  const shell = read('NativeShell.kt');
+  const shell = nativeSource();
   assert.match(shell, /fun activeSessions\(\)/, '判定要有单一出处，两处各写一套必然漂移');
   const drawer = read('DrawerView.kt');
   assert.match(drawer, /shell\.activeSessions\(\)/, '抽屉那一列要用这份清单');
@@ -409,7 +410,7 @@ test('浮窗只画有内容的那几段，全空时只留一句', () => {
 });
 
 test('重挂原生壳后重问一次安全区：切日夜不能把顶栏顶进状态栏', () => {
-  const shell = read('NativeShell.kt');
+  const shell = nativeSource();
   // 构造期请求发生在挂进窗口之前，系统不回派；切日夜拆层重建后顶栏就压住时钟。
   const barAt = shell.indexOf('topBar = bar');
   const reqAt = shell.indexOf('ViewCompat.requestApplyInsets(bar)');
@@ -421,7 +422,7 @@ test('切日夜重挂原生壳后向页面补问一次会话 id：页面自己�
   // 重挂后胶囊不出数、标题回落成机器名。从旧壳取 id 交不出来——旧壳本来就没有：
   // 会话是靠页面回报的，而页面里 liveSidSent 去重，sid 没变就不再喊一次。
   // 唯一拿得到的是页面自己，所以壳挂好后要主动问一次。
-  const shell = read('NativeShell.kt');
+  const shell = nativeSource();
   const facade = libRs();
   assert.ok(
     facade.includes('window.__pocketSessionNow = function ()'),
@@ -447,7 +448,7 @@ test('有进行中目标时底栏胶囊与抽屉进行中区都画目标靶心',
   assert.match(bar, /Glyphs\.Target/, '底栏胶囊旁要挂 Target 图标');
   const drawer = read('DrawerView.kt');
   assert.match(drawer, /Glyphs\.Target/, '抽屉进行中区要挂 Target 图标');
-  const shell = read('NativeShell.kt');
+  const shell = nativeSource();
   assert.match(shell, /renderGoal\s*\(/, '壳要把目标有无推给底栏与抽屉');
 });
 
@@ -494,7 +495,7 @@ test('目标图标箭头从右上扎进靶心，不是朝右上飞离', () => {
 
 test('浮窗层级低于底栏，抽出动画起点把卡片藏到底栏背后', () => {
   // 需求：底栏盖住浮窗；抽出时起点要把整块卡片压到底栏顶边之下，看着像从底栏下面长出来。
-  const shell = read('NativeShell.kt');
+  const shell = nativeSource();
   const atLive = shell.indexOf('val live = LivePanelView');
   const atFoot = shell.indexOf('val foot = FootBarView');
   assert.ok(atLive > -1 && atFoot > -1, '浮窗与底栏都要在 mount 里挂上');

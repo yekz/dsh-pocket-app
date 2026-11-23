@@ -2,9 +2,10 @@
 import test from 'node:test';
 import assert from 'node:assert/strict';
 import { readFileSync } from 'node:fs';
+import { nativeSource } from '../helpers/native-source.js';
 const root = new URL('../../', import.meta.url);
 const dock = readFileSync(new URL('app/src-tauri/android/native/QueueDockView.kt', root), 'utf8');
-const view = readFileSync(new URL('app/src-tauri/android/native/NativeChatView.kt', root), 'utf8');
+const view = nativeSource();
 
 test('排队缩略图用统一常量且不超过 32dp', () => {
   assert.match(dock, /QUEUE_THUMB_DP = 32f/, '缩略图 32dp，别再占太多空间');

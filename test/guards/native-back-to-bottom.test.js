@@ -3,9 +3,10 @@
 import { test } from 'node:test';
 import assert from 'node:assert/strict';
 import { readFileSync } from 'node:fs';
+import { nativeSource } from '../helpers/native-source.js';
 
 const root = new URL('../../', import.meta.url);
-const chat = readFileSync(new URL('app/src-tauri/android/native/NativeChatView.kt', root), 'utf8');
+const chat = nativeSource();
 
 /** 取一个 Kotlin 函数体：从签名行到下一个同缩进的右花括号。 */
 const bodyOf = (signature) => {

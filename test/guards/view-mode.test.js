@@ -1,6 +1,7 @@
 import test from 'node:test';
 import assert from 'node:assert/strict';
 import { readFileSync } from 'node:fs';
+import { readNative } from '../helpers/native-source.js';
 
 const read = (rel) => readFileSync(new URL(`../../${rel}`, import.meta.url), 'utf8');
 
@@ -55,7 +56,7 @@ test('Kotlin Bootstrap 带 viewMode，从 settings 子对象解析', () => {
 
 test('Kotlin 顶栏有模式按钮，经 shell.viewMode 读写并导航到 Rust 给的链接', () => {
   const top = read('app/src-tauri/android/native/TopBarView.kt');
-  const shell = read('app/src-tauri/android/native/NativeShell.kt');
+  const shell = readNative('NativeShell.kt');
   assert.match(top, /meta[\s\S]{0,300}setOnClickListener \{ shell\.toggleViewMode\(\) \}/,
     '点右上角网络延时读数切换模式（不再有独立模式按钮）');
   assert.match(
@@ -100,7 +101,7 @@ test('切原生落地链接带 pocket_server/pocket_session 定位', () => {
 });
 
 test('Kotlin 切原生前 eval 远程页拿当前会话；切网页走常驻池回环页（不回缓存 URL）', () => {
-  const shell = read('app/src-tauri/android/native/NativeShell.kt');
+  const shell = readNative('NativeShell.kt');
   assert.match(shell, /pocketCurrentSession/, 'eval 脚本要读远程页当前会话 id');
   assert.match(
     shell,
@@ -126,7 +127,7 @@ test('Kotlin 切原生前 eval 远程页拿当前会话；切网页走常驻池�
 });
 
 test('writeViewMode 切网页时走 openResident，不再有 targetOverride 直连远程地址的旁路', () => {
-  const shell = read('app/src-tauri/android/native/NativeShell.kt');
+  const shell = readNative('NativeShell.kt');
   const fn = shell.slice(
     shell.indexOf('private fun writeViewMode'),
     shell.indexOf('fun setLandscape'),
@@ -194,7 +195,7 @@ test('原生 chat 判定前先拉取会话快照写进 sessionsData，兜底链�
 test('单 WebView 下切回网页要回这台电脑的页，不是本地会话屏', () => {
   // 常驻池关掉以后，切网页不能落到 app_link("", "session")（本地会话列表），
   // 那等于把人踢出会话。必须走 openSession 回当前机器的中继页。
-  const shell = read('app/src-tauri/android/native/NativeShell.kt');
+  const shell = readNative('NativeShell.kt');
   const fn = shell.slice(shell.indexOf('private fun writeViewMode('));
   assert.match(fn, /val backToMachine = mode == "web" && currentServerId\.isNotEmpty\(\)/,
     '要判「切网页且当前有机器」');

@@ -70,7 +70,7 @@ test('Kotlin 调用的每个 shell 方法，Rust 侧都能路由', () => {
 test('新建会话桥：Kotlin 转发、Rust 路由、跨机器先切后建都齐', () => {
   const bridge = read('app/src-tauri/src/native_bridge.rs');
   const rust = read('app/src-tauri/src/lib.rs');
-  const shell = read(`${NATIVE_DIR}/NativeShell.kt`);
+  const shell = nativeSource();
   // Kotlin 侧转发到 shell.newSession。
   assert.ok(
     /submit\(\s*"shell\.newSession"/.test(shell),
@@ -185,7 +185,7 @@ test('正文视窗的圆角画在抽屉右缘外侧的角楔上，抽屉自己�
 });
 
 test('两侧抽屉互斥，位移合成一条落到 View 上', () => {
-  const shell = read(`${NATIVE_DIR}/NativeShell.kt`);
+  const shell = nativeSource();
   // 各推各的 translationX 时后写的会顶掉先写的：两个抽屉同时开着就只剩一边生效，
   // 另一边看着像「盖住」。所以位移必须先合成成 leftPx - rightPx 再落 View。
   assert.ok(shell.includes('if (rightOpen) closeRightDrawer()'), '开左侧抽屉要先收起右侧面板');
@@ -204,7 +204,7 @@ test('两侧抽屉互斥，位移合成一条落到 View 上', () => {
 });
 
 test('拖动没过阈值时面板滑回去，不停成半开', () => {
-  const shell = read(`${NATIVE_DIR}/NativeShell.kt`);
+  const shell = nativeSource();
   // 拖动期 rightOpen 一直是 false（避免中途写错状态），所以松手没过阈值时
   // settleRight(false) 不能直接转给 closeRightDrawer——它开头按「本来就开着」提前返回，
   // 面板就停在半开状态。这条分支必须自己把面板 animate 回屏外并收起。
@@ -219,7 +219,7 @@ test('拖动没过阈值时面板滑回去，不停成半开', () => {
 });
 
 test('原生关掉右抽屉时把页面开关状态一起收回', () => {
-  const shell = read(`${NATIVE_DIR}/NativeShell.kt`);
+  const shell = nativeSource();
   // 返回键与面板上的 × 都是从原生直接关的，不回调页面的话 rOpen 会一直是 true，
   // 之后再想拉开会被 openRight() 的提前 return 挡住，表现成「点了没反应」。
   assert.ok(shell.includes('__pocketRightDrawer&&window.__pocketRightDrawer.sync(false)'), '原生关闭要通知页面');
@@ -250,7 +250,7 @@ test('limit 为 JSON null 时不把字面量 null 画到屏幕上', () => {
 });
 
 test('右面板打开要通知页面：积分只由页面推给壳，不通知就是空面板', () => {
-  const shell = read(`${NATIVE_DIR}/NativeShell.kt`);
+  const shell = nativeSource();
   const facade = read('app/src-tauri/src/lib.rs');
   // 现象：App 级手势接管后右抽屉拉得开，里面空白、也不能滚。积分快照只由页面
   // renderCredits() 经 rightSet() 推过来，而页面并不知道原生把它拉开了。
@@ -295,7 +295,7 @@ test('积分空态要能分辨「通路没通」和「没数据」', () => {
 
 test('会话失败信号：error 进 ERROR 态，点过后降回 IDLE', () => {
   const models = read(`${NATIVE_DIR}/Models.kt`);
-  const shell = read(`${NATIVE_DIR}/NativeShell.kt`);
+  const shell = nativeSource();
   assert.ok(/enum class SessionState\s*\{[^}]*\bERROR\b/.test(models), 'SessionState 要有 ERROR 失败态');
   assert.ok(models.includes('val error: String'), 'SessionRow 要带 error 字段');
   assert.ok(models.includes('error = Json.str(o, "error")'), '解析快照时读出 error');
@@ -320,7 +320,7 @@ test('跨机器通知：后台时按事件类型发系统通知，前台仍走�
   assert.ok(notice.includes('areNotificationsEnabled'), '系统里整体关掉通知时不要硬弹');
   assert.ok(notice.includes('MainActivity.CHANNEL_ASK'), '渠道 id 从 MainActivity 的常量取');
 
-  const shell = read(`${NATIVE_DIR}/NativeShell.kt`);
+  const shell = nativeSource();
   assert.ok(shell.includes('fun setForeground('), '壳要知道自己在不在前台');
   assert.ok(/SessionState\.ERROR\s*->\s*"error:/.test(shell), '失败也要发一次通知，别只在抽屉里画红叉');
   assert.ok(/fun noticeKindOf\(/.test(shell), 'ASK 要按 waitKind 分流到 ask/plan/approval 三个渠道');
@@ -347,7 +347,7 @@ test('跨机器通知：后台时按事件类型发系统通知，前台仍走�
 
 test('产物事件从 Rust 到 Kotlin 全链路接线：kind、解析、抽屉刷新', () => {
   const sink = read(`${NATIVE_DIR}/NativeShellSink.kt`);
-  const shell = read(`${NATIVE_DIR}/NativeShell.kt`);
+  const shell = nativeSource();
   const models = read(`${NATIVE_DIR}/Models.kt`);
   // kind 常量必须与 Rust KIND_ARTIFACTS 同值，否则 push_event 发过来没人认。
   assert.ok(
@@ -373,7 +373,7 @@ test('产物事件从 Rust 到 Kotlin 全链路接线：kind、解析、抽屉�
 
 test('原生产物下载路径与 Rust/JS 同源，且走已路由的 openExternal', () => {
   const src = nativeSource();
-  const shell = read(`${NATIVE_DIR}/NativeShell.kt`);
+  const shell = nativeSource();
   const rust = read('app/src-tauri/src/lib.rs');
   const js = read('lib/artifacts.mjs');
   // 三处同一路径字面量：Rust 常量、JS 常量、Kotlin 常量。专门盯 Kotlin（SSOT 守卫不扫 .kt）。

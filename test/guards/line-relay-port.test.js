@@ -1,6 +1,7 @@
 import assert from 'node:assert/strict';
 import { readFileSync } from 'node:fs';
 import test from 'node:test';
+import { nativeSource } from '../helpers/native-source.js';
 
 /**
  * 中继口要固定下来，否则每次冷启动缓存全丢。
@@ -23,7 +24,7 @@ const read = (p) => {
 };
 
 const relay = read('app/src-tauri/android/native/LineRelay.kt');
-const shell = read('app/src-tauri/android/native/NativeShell.kt');
+const shell = nativeSource();
 
 test('中继先试固定端口，端口值只能有一处', () => {
   assert.match(relay, /const val RELAY_PORT_A = \d{4,5}/, 'A 槽要有写死的端口常量');

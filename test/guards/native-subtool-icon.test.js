@@ -2,8 +2,9 @@
 import test from 'node:test';
 import assert from 'node:assert/strict';
 import { readFileSync } from 'node:fs';
+import { nativeSource } from '../helpers/native-source.js';
 const root = new URL('../../', import.meta.url);
-const view = readFileSync(new URL('app/src-tauri/android/native/NativeChatView.kt', root), 'utf8');
+const view = nativeSource();
 
 test('工具行统一画图标，子工具不特殊关图标', () => {
   assert.match(view, /Glyphs\.Tool\(/, '普通工具画扳手');

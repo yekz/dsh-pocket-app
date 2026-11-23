@@ -1,0 +1,244 @@
+# 原生壳两个上帝文件的拆分重构（2026-11-23）
+
+- 状态：B0 守卫安全网已落地并全绿；B1–B4 待实施。
+- 范围：Android 原生层 Kotlin 源码（`app/src-tauri/android/native/`）。桌面端与网页端不动。
+- 关联：[安卓端深度审计 §5](../审计/2026-11-19-安卓端深度审计.md)、[原生聊天数据面设计](../superpowers/specs/2026-11-20-native-chat-data-plane-design.md)、[ARCHITECTURE](../ARCHITECTURE.md)、[测试体系](../testing/测试体系.md)。
+
+## 1. 为什么拆
+
+实测事实（2026-11-23，`wc -l` 与 `grep -rl` 读数）：
+
+| 文件 | 行数 | 职责组 | 按文件名读它的守卫文件 |
+| --- | --- | --- | --- |
+| `app/src-tauri/android/native/NativeShell.kt` | 3003 | 宿主、会话状态、提醒、线路、导航、版面、面板、事件，9 项以上 | 41 |
+| `app/src-tauri/android/native/NativeChatView.kt` | 2983 | 历史、实时帧、工具卡、附件图片、取数轮询、输入面板，6 组 | 42 |
+
+[深度审计 §5](../审计/2026-11-19-安卓端深度审计.md) 已把 `NativeShell` 点名为上帝类。问题不在文件长，在两处结构：
+
+- `NativeShell` 是万能上下文。16 个 View 与 Dialog 构造时拿到完整的 `ShellActions`，`bootstrap` / `statuses` / `currentSessionId` 是 public var，视图可双向写口径。
+- `NativeChatView` 的 `Turn` 与 `Row` 把状态和 View 绑成一个对象，40 多个方法签名带 `turn`。历史回放与实时帧共用同一套可变状态，改一处要同时想两条路径。
+
+不拆的成本已经出现过：改动牵一发动全身，白屏 / 503 / 点 A 开 B 这类真机时序问题定位要翻整个文件。新功能只能往同一个文件堆。
+
+## 2. 边界怎么定
+
+模块边界由四件事决定：状态归谁写、依赖朝哪边、生命周期在哪、守卫扇入多高。用户举例的「网络 / 流渲染 / 输入区」只是想象，不照着切。
+
+1. **状态归位。** 谁写谁持有。跨模块只读快照加回调。`layoutMutationAtMs`、`renderedSessionId`、`statuses` 都按这条处理，不能两个模块各写一份。
+2. **依赖向下。** 新模块只拿窄端口，不持完整 `ShellActions`。`ShellActions` 留作聚合 facade，兼容现有 View 构造点。
+3. **生命周期根不动。** `mount` / `unmount` / `attachWebView` / `onEvent` 的实现点、init 顺序、companion 常量留在原文件。守卫钉住层级和 `addView` 顺序。
+4. **守卫先行。** 先让行为断言读全量源码，边界断言读具体文件。见 §4。
+5. **分批递增。** 先搬守卫少、行为可逐字对照的叶子，再搬取数与历史，最后动 `Turn` 与事件分派。
+
+必须留在 `NativeShell.kt`：`mount` / `unmount`（唯一生命周期根）、`attachWebView` 的补问逻辑、init 里的 `installCrashLog` 调用点、`onEvent` 的 Listener 实现点、companion 常量、`ShellActions` 全部 `override` 转发签名。
+
+必须留在 `NativeChatView.kt`：类声明与构造、`init` 的视图树装配、`connect` / `show` / `close` / `resetForSession` 薄壳、`onFrame` 分派根、`send()`。它们是守卫锚点，也是跨模块状态汇聚点。
+
+## 3. 目标结构
+
+### 3.1 NativeShell 拆出的模块
+
+| 模块 | 迁入哪一组逻辑 | 对外接口 | 硬约束 |
+| --- | --- | --- | --- |
+| `SessionStateStore.kt` | 会话快照、当前机器与会话、seen / actioned / engaged、标题 | 只读快照 + 打标方法 | 纯状态无桥；壳保留 `override` 转发 |
+| `NoticeCoordinator.kt` | 提醒签名与去重、系统通知、前台标记 | 快照入口 + 前台切换 | 落盘去重表与置顶优先级不变 |
+| `ChromePanels.kt` | 两侧抽屉、浮窗、拖拽、返回键、轻提示 | 开关与手势方法族 | `addView` 顺序与层级不动，照 [PanelController 先例](../../test/guards/native-panel-controller.test.js) |
+| `NetworkBridge.kt` | 中继端口、Lan / Tailcat 上报、桥就绪重试、status | 拉取与端口落地 | 重试链里 `startLineRelay` 必须最先 |
+| `ShellNavigation.kt` | 打开 / 新建 / 归档会话、模式与横竖屏版面 | 导航与版面动作 | `mount` 留壳，只迁纯计算函数 |
+| `EventRouter.kt` | `onEvent` 九分支、`applyNav` | 单入口按 kind 分派 | 壳保留 `override` 一行委派；`navAck` 时序不动 |
+
+### 3.2 NativeChatView 拆出的模块
+
+| 模块 | 迁入哪一组逻辑 | 对外接口 | 硬约束 |
+| --- | --- | --- | --- |
+| `ChatToolCards.kt` | 工具卡、IO 卡、高亮、工具名纯函数 | 产卡方案 + 绑定视图 | 叶子优先；`hasDiff` 与 `Markdown.render` 的计数断言要同步改 |
+| `ChatScrollController.kt` | 跟随开关、程序改内容的时间窗、回到底部按钮 | 挂载 + 用户滚动 + 变更登记 | 时间窗写读必须同入口，否则丢跟随语义 |
+| `ChatDataController.kt` | 连接、历史、统计、排队、提问卡与三路轮询 | session / port / render 回调 | 不反向引用 View 树 |
+| `ChatHistoryRenderer.kt` | 历史回放、折叠组、活动行组装 | 渲染入口 | 壳保留 `renderHistory` 签名 |
+| `ChatLiveRenderer.kt` + `ChatTurnModel.kt` | 帧分派、Turn / Row、帧合并落盘 | 事件路由 + 状态与视图两层 | `Turn` 建 View 依赖 activity，需工厂；最后一批 |
+| `ChatComposer.kt` | 输入、附件、模型、斜杠命令、问答卡、排队坞 | 窄回调，不持 `ShellActions` | `send()` 被 4 个守卫切片，最后迁 |
+
+### 3.3 依赖方向
+
+```mermaid
+graph TD
+  subgraph 壳
+    SHELL[NativeShell.kt<br/>生命周期 + override 转发]
+  end
+  subgraph 壳内模块
+    STATE[SessionStateStore]
+    NOTICE[NoticeCoordinator]
+    CHROME[ChromePanels]
+    NET[NetworkBridge]
+    NAV[ShellNavigation]
+    EVENT[EventRouter]
+  end
+  subgraph 聊天页
+    CHAT[NativeChatView.kt<br/>装配 + 分派根]
+    TOOLS[ChatToolCards]
+    SCROLL[ChatScrollController]
+    DATA[ChatDataController]
+    HIST[ChatHistoryRenderer]
+    LIVE[ChatLiveRenderer + ChatTurnModel]
+    COMPOSER[ChatComposer]
+  end
+  SHELL --> STATE & NOTICE & CHROME & NET & NAV & EVENT
+  CHAT --> TOOLS & SCROLL & DATA & HIST & LIVE & COMPOSER
+  EVENT -.按 kind 调.-> STATE & NOTICE & NET & NAV
+  LIVE --> TOOLS & SCROLL
+  HIST --> TOOLS
+  COMPOSER -.窄回调.-> DATA
+```
+
+箭头只向下。新模块不得反向持有 `NativeShell` 或完整的 `ShellActions`。
+
+### 3.4 端口接口
+
+`ShellActions` 保留为聚合 facade，继承六个窄端口。现有 14 个 View 的构造参数不用改。
+
+| 端口 | 装哪些能力 | 消费方 |
+| --- | --- | --- |
+| `SessionPort` | 快照、会话列表、会话状态与会话动作 | 抽屉、底栏、顶栏、聊天页 |
+| `ChromePort` | 抽屉、面板、浮窗、横竖屏、轻提示 | 抽屉、底栏、浮窗、四个二级页 |
+| `NoticePort` | 前台标记 | MainActivity |
+| `NetworkPort` | 线路端口、状态、心跳面板 | 心跳面板、顶栏、聊天页 |
+| `NavPort` | 模式切换、侧栏、WebView 接入 | 常驻池、顶栏、MainActivity |
+| `ArtifactPort` | 外链、更新、产物预览与下载 | 右抽屉、设置页、更新对话框 |
+
+[守卫 `native-shell-actions`](../../test/guards/native-shell-actions.test.js) 在这一个文件文本里找方法名。聚合接口必须原样列出全部方法名，不能只写父接口继承。
+
+## 4. 守卫口径（B0 已落地）
+
+原生 Kotlin 不进 `npm run check` 的编译步骤。守卫是唯一的自动门禁。它们的读取方式决定了能不能搬代码。
+
+### 4.1 两种读取
+
+[helper `test/helpers/native-source.js`](../../test/helpers/native-source.js) 导出三个符号：
+
+- `nativeSource()`：按文件名排序拼接 `native/` 下全部 `.kt`。行为断言用。代码在哪个文件都能找到。
+- `readNative(name)`：读单个源文件。边界断言用，例如「这个字段已经不在壳里」。
+- `nativeFiles()`：枚举源文件名，供结构性检查。
+
+B0 已把 78 个守卫文件的 119 处上帝文件读取改成 `nativeSource()`，另加 helper 与其验收用例。
+
+### 4.2 必须读具体文件的例外
+
+切片型断言按函数名或字面量截取片段。全量拼接后，`indexOf` 会先命中别的文件里同名符号，产生假红。以下 7 个文件回退到 `readNative(...)`：
+
+| 守卫文件 | 读哪个文件 | 假红原因 |
+| --- | --- | --- |
+| `native-panel-controller.test.js` | NativeShell.kt | 负断言「壳不再自持 settingsOpen」必须只看壳 |
+| `native-landscape.test.js` | NativeShell.kt | `setLandscape` 切片命中别处同名函数 |
+| `network-switch-freshness.test.js` | NativeShell.kt | `init {` 切片先命中别的类 |
+| `view-mode.test.js` | NativeShell.kt | `writeViewMode` 边界切片依赖文件内顺序 |
+| `native-chat-stats.test.js` | NativeChatView.kt | `fun close()` 切片先命中流客户端 |
+| `native-chat-stream-throttle.test.js` | NativeChatView.kt | `fun close()` 同上 |
+| `native-chat-model-badge.test.js` | NativeChatView.kt | `PanelConfig(` 先命中 inline panel 的数据类定义 |
+
+后续批次搬动这些函数时，逐条改断言或改读新模块，不能一次性全放开。`native-shell.test.js` 本来就有本地 `nativeSource()`，保持原样。
+
+### 4.3 计数类断言
+
+`statuses = parsed` 恰好一次、`PluginCache.resetStats()` 恰好两次、`hasDiff` 恰好一次、`Markdown.render(` 两次。过渡期复制函数会立刻红。搬迁时搬走原函数，别留副本。
+
+## 5. 实施步骤
+
+每批单独提交。每批完成判据：对应守卫全绿 + Kotlin 编译过 + `npm run check` 绿。任一项不满足就停，不进下一批。
+
+### B0 守卫安全网（已落地）
+
+- 动作：建 helper 与验收用例；行为断言改读全量源码；结构断言保留具体文件。
+- 完成判据：`npm run check` 全绿，零 Kotlin 改动。
+- 实测读数（2026-11-23）：`node --test test/guards/*.test.js` 893/893 通过；`npm test` 1752 项，1751 通过、0 失败、1 skip；`npm run check` EXIT=0，`tools/check.mjs` 报 354 个脚本语法通过、client 产物不变量通过。
+
+### B1 叶子模块
+
+- Shell：`SessionStateStore`、`NoticeCoordinator`。
+- Chat：`ChatToolCards`、`ChatScrollController`。
+- 动作：先搬纯状态与纯渲染。原文件留同签名薄壳。守卫的正断言改读新文件，负断言留在原文件。
+- 完成判据：会话判定、提醒、工具卡、滚动四组守卫全绿。
+
+### B2 数据与历史
+
+- Shell：`ChromePanels`。
+- Chat：`ChatDataController`、`ChatHistoryRenderer`。
+- 动作：搬取数与历史回放。`connect` / `resetForSession` 薄壳内保留守卫要求的调用字面量。
+- 完成判据：层级、轮询、历史渲染、抽屉四组守卫全绿。
+
+### B3 解耦核心
+
+- Shell：`NetworkBridge`。
+- Chat：`ChatLiveRenderer` + `ChatTurnModel` + 事件表。
+- 动作：搬线路桥与帧渲染。重试链顺序、`navAck` 语义、帧合并的脏标记口径逐行对照。
+- 完成判据：plugin-cache、heartbeat、line-relay、流渲染、折叠跟随全绿。
+
+### B4 收口
+
+- Shell：`ShellNavigation`、`EventRouter`、六个端口接口。
+- Chat：`ChatComposer`。
+- 动作：`ShellActions` 改成聚合 facade。`mount` 只留层级装配。事件分发改成一行委派。
+- 完成判据：全量 check 绿，gen 同步完成，真机清单走完。
+
+## 6. 验收方案
+
+### 6.1 每批自动门禁
+
+| 门禁 | 命令 | 通过判据 |
+| --- | --- | --- |
+| 对应守卫 | `node --test test/guards/<本批相关>.test.js` | 0 失败 |
+| 全量单测与守卫 | `npm test` | 0 失败，skip 数不增加 |
+| 语法与产物不变量 | `node tools/check.mjs` | 退出 0 |
+| 总检 | `npm run check` | 退出 0 |
+| Kotlin 编译 | `cd app && npm run android` 或 gradle `assembleDebug` | 构建成功；`override` 漏写会在这里暴露 |
+| gen 同步 | 构建后核对 `gen/android/.../native/` 出现新增 `.kt` | 新文件逐字铺入；gen 不手写 |
+
+`npm run check` 在本机出现过一次 `Abort trap: 6`、日志为空，单跑 `tools/check.mjs` 与重跑总检均为绿。重跑一次即可；连续两次需查 esbuild 进程。
+
+### 6.2 真机验收
+
+按[发版流程](../部署/发版流程.md)与铁律 21，改完在 MuMu 走一遍主路径，再看 `pocket-log.txt` 的 `[nav]` / `cache` 行。
+
+| 批次 | 必走路径 | 看什么 |
+| --- | --- | --- |
+| B1 | 点会话、看提醒、点工具卡、上滑历史 | 提醒不重放；工具卡入参先于结果；跟随暂停与回到底部正常 |
+| B2 | 切抽屉、开浮窗、换会话、看历史长轮次 | 层级不错乱；轮询不停在旧快照；历史按原顺序回放 |
+| B3 | 发一句话、断网重连、切日夜、横竖屏 | 思考逐字流出；重连不重放整段；重挂后胶囊与标题恢复 |
+| B4 | 设置 / 日志 / 崩溃 / 通知四个面板、返回键、切机器会话 | 面板层级正确；返回键逐层收；无白屏与 503 |
+
+`adb devices` 无设备时才允许跳过，并在收口回复里写明跳过原因。真机结果进发版记录与审计报告，不进[待办](../待办.md)。
+
+### 6.3 完成定义
+
+| 判据 | 怎么核 |
+| --- | --- |
+| 两个文件行数显著下降 | `wc -l` 前后对比 |
+| 自动门禁全绿 | §6.1 全部命令读数 |
+| 持有点只收窄 | `grep -rn 'shell: ShellActions' app/src-tauri/android/native/` 计数不升 |
+| 新类落在权威源目录 | 新 `.kt` 在 `native/`，不在 gen/ |
+| 真机主路径通过 | §6.2 表格逐行走过 |
+
+## 7. 红线
+
+- **桥重试顺序。** 重试链里 `startLineRelay` 先于 `reportLogTimezone` / `syncLanCapable` / `refreshBootstrap` / `refreshStatus`。顺序错了页面会绕过中继，缓存永不命中。
+- **mount 顺序。** 浮窗先于底栏，面板先于进度层，聊天页插 0 号位。守卫钉住这些字面量。
+- **导航语义。** `applyNav` 只能登记 `scheduleDropAfterNav()`，不得直接断连接；`navAck` 是异步观测，不是阻塞闸门。
+- **SSOT 字面量。** `/__dsh-pocket/file`、预览与 diff 路径、`shell.*` 方法名跨 Kotlin / Rust / JS 三处。SSOT 守卫不扫 `.kt`，搬迁时不得改写这些字符串。
+- **产物不入库。** 新增 `.kt` 只放 `native/`。gen/ 是构建产物，手写下次构建就没了。APK / dmg 不提交，只经 `present` 呈现。
+
+## 8. 收口清单
+
+每批结束按[对话协议](../../AGENTS.md)做三件事：
+
+1. `git status` 核对，只暂存本批文件，不卷入他人 WIP。
+2. 跑绿并报读数，按明确路径提交，`git pull`（merge）后推送。
+3. 文档先于代码同步：本方案的批次状态、[ARCHITECTURE](../ARCHITECTURE.md) 的结构变化、[待办](../待办.md) 的剩余项。
+
+需求-实现对照：
+
+| 要求 | 落点 |
+| --- | --- |
+| 深度分析两个文件 | §1 实测体量、§3 模块与端口、两份逐方法分析 |
+| 按模块与职责拆 | §2 五原则、§3 十二个模块 |
+| 合理拆分顺序 | §5 B0–B4，按守卫扇入递增 |
+| 验收方案 | §6 自动门禁 + 真机清单 + 完成定义 |
+| 守卫安全网 | §4 两种读取口径与例外清单 |

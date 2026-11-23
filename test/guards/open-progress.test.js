@@ -1,6 +1,7 @@
 import assert from 'node:assert/strict';
 import { readFileSync } from 'node:fs';
 import test from 'node:test';
+import { nativeSource } from '../helpers/native-source.js';
 
 /**
  * 打开会话的进度层。
@@ -24,7 +25,7 @@ const read = (p) => {
 };
 
 const sink = read('app/src-tauri/android/native/NativeShellSink.kt');
-const shell = read('app/src-tauri/android/native/NativeShell.kt');
+const shell = nativeSource();
 const overlay = read('app/src-tauri/android/native/OpenProgressOverlay.kt');
 const lib = read('app/src-tauri/src/lib.rs');
 
@@ -94,7 +95,7 @@ test('同一个 stage 连着报只更新文案，不重复插行', () => {
 });
 
 test('同一台电脑里切会话不铺进度层：页面不换，遮罩只是闪一下', () => {
-  const shell = read('app/src-tauri/android/native/NativeShell.kt');
+  const shell = nativeSource();
   // 跨机器才导航，才值得盖一层；同机器注入几百毫秒就完，闪一下比不加还吵。
   assert.match(shell, /val crossMachine = serverId != currentServerId/);
   assert.match(shell, /if \(crossMachine\) openProgress\?\.begin\(/);

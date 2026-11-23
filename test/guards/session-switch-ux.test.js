@@ -1,6 +1,7 @@
 import assert from 'node:assert/strict';
 import { readFileSync } from 'node:fs';
 import test from 'node:test';
+import { nativeSource } from '../helpers/native-source.js';
 
 /**
  * 切机器 / 新建会话那一下的三件事：
@@ -24,7 +25,7 @@ const read = (p) => {
   }
 };
 
-const shell = read('app/src-tauri/android/native/NativeShell.kt');
+const shell = nativeSource();
 const drawer = read('app/src-tauri/android/native/DrawerView.kt');
 const relay = read('app/src-tauri/android/native/LineRelay.kt');
 const lib = read('app/src-tauri/src/lib.rs');

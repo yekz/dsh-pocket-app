@@ -1,6 +1,7 @@
 import test from 'node:test';
 import assert from 'node:assert/strict';
 import { readFileSync } from 'node:fs';
+import { nativeSource } from '../helpers/native-source.js';
 
 const read = (p) => readFileSync(new URL(`../../${p}`, import.meta.url), 'utf8');
 
@@ -28,7 +29,7 @@ test('换电脑不整片清 WebView 缓存：文档靠一次性参数区分，�
   // 每换一次机器就要重新取 2 MB 壳 + 7.9 MB 插件包——正是用户抱怨的「每次十来秒」。
   // 现在文档地址每拍带 dsh-pocket-nav=<n>，URL 不同就不可能命中旧文档；
   // 插件包按机器分键缓存在 PluginCache，换机器也能命中。
-  const shell = read('app/src-tauri/android/native/NativeShell.kt');
+  const shell = nativeSource();
   const open = shell.slice(shell.indexOf('fun openSession(serverId: String, sessionId: String)'));
   const fresh = shell.slice(shell.indexOf('fun newSession(serverId: String, workspaceId: String)'));
   assert.doesNotMatch(open.slice(0, 2000), /dropStalePageCache\(\)/, '换电脑不许整片清缓存');

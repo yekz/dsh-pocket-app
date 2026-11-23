@@ -2,8 +2,9 @@
 import test from 'node:test';
 import assert from 'node:assert/strict';
 import { readFileSync } from 'node:fs';
+import { nativeSource } from '../helpers/native-source.js';
 const root = new URL('../../', import.meta.url);
-const shell = readFileSync(new URL('app/src-tauri/android/native/NativeShell.kt', root), 'utf8');
+const shell = nativeSource();
 
 test('有统一同步函数，按聊天页实际开合收放底栏两端', () => {
   assert.match(shell, /private fun syncFootChrome\(/, '要有统一同步入口');

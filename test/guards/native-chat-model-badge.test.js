@@ -2,9 +2,10 @@
 import { test } from 'node:test';
 import assert from 'node:assert/strict';
 import { readFileSync } from 'node:fs';
+import { readNative } from '../helpers/native-source.js';
 
 const root = new URL('../../', import.meta.url);
-const chatView = readFileSync(new URL('app/src-tauri/android/native/NativeChatView.kt', root), 'utf8');
+const chatView = readNative('NativeChatView.kt');
 const panel = readFileSync(new URL('app/src-tauri/android/native/NativeInlinePanel.kt', root), 'utf8');
 
 function bodyOf(source, signature) {

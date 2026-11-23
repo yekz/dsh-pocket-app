@@ -4,6 +4,7 @@
 import { test } from 'node:test';
 import assert from 'node:assert/strict';
 import { readFileSync } from 'node:fs';
+import { nativeSource } from '../helpers/native-source.js';
 
 const root = new URL('../../', import.meta.url);
 const read = (p) => {
@@ -18,7 +19,7 @@ const bodyOf = (source, signature) => {
   return end < 0 ? source.slice(start) : source.slice(start, end);
 };
 
-const chatView = read('app/src-tauri/android/native/NativeChatView.kt');
+const chatView = nativeSource();
 const relay = read('app/src-tauri/android/native/LineRelay.kt');
 
 test('思考正文不画流式光标', () => {

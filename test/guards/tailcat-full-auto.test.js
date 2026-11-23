@@ -4,6 +4,7 @@
 import test from 'node:test';
 import assert from 'node:assert/strict';
 import { readFileSync } from 'node:fs';
+import { nativeSource } from '../helpers/native-source.js';
 
 const read = (p) => readFileSync(new URL(`../../${p}`, import.meta.url), 'utf8');
 const NATIVE_DIR = 'app/src-tauri/android/native';
@@ -19,7 +20,7 @@ test('手机端：TailcatBridge 持久化私钥并暴露稳定 nodekey', () => {
 });
 
 test('手机端：刷新 bootstrap 后上报 nodekey 给 Rust', () => {
-  const src = read(`${NATIVE_DIR}/NativeShell.kt`);
+  const src = nativeSource();
   assert.match(src, /shell\.tailcatIdentity/, '连上后要经 submit 把 nodekey 报给 Rust');
   assert.match(src, /TailcatBridge\.nodekey\(\)/, '上报内容取持久化的 nodekey');
 });

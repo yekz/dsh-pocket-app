@@ -1,6 +1,7 @@
 import test from 'node:test';
 import assert from 'node:assert/strict';
 import { readFileSync } from 'node:fs';
+import { nativeSource } from '../helpers/native-source.js';
 
 const read = (rel) => readFileSync(new URL(`../../${rel}`, import.meta.url), 'utf8');
 const NATIVE = 'app/src-tauri/android/native';
@@ -27,7 +28,7 @@ test('14 个 View 都依赖 ShellActions，不再持有整个 NativeShell', () =
 });
 
 test('NativeShell 实现 ShellActions，PanelController 也接收窄接口', () => {
-  const shell = read(`${NATIVE}/NativeShell.kt`);
+  const shell = nativeSource();
   assert.match(shell, /class NativeShell[^:]*:[^{]*ShellActions/, 'NativeShell 要实现 ShellActions');
   const panel = read(`${NATIVE}/PanelController.kt`);
   assert.match(panel, /fun attach\(shell:\s*ShellActions\)/, 'PanelController.attach 应接收 ShellActions');

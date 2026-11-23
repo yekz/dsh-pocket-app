@@ -4,6 +4,7 @@
 import { test } from 'node:test';
 import assert from 'node:assert/strict';
 import { readFileSync } from 'node:fs';
+import { readNative } from '../helpers/native-source.js';
 
 const read = (p) => readFileSync(new URL(`../../${p}`, import.meta.url), 'utf8');
 const bridge = read('app/src-tauri/src/native_bridge.rs');
@@ -92,7 +93,7 @@ test('页面停在回环口时按偏好回切，不再只认「当前线路断�
 });
 
 test('原生壳常驻监听网络变化，且抽屉开着时补拉状态', () => {
-  const shell = read('app/src-tauri/android/native/NativeShell.kt');
+  const shell = readNative('NativeShell.kt');
   // init 里注册：只在 mount 里注册的话，用户停在会话页拔 Wi-Fi 没人通知 Rust。
   const init = shell.slice(shell.indexOf('init {'), shell.indexOf('init {') + 400);
   assert.match(init, /registerNetworkWatch\(\)/, '网络监听要在构造时注册，不依赖抽屉是否打开');

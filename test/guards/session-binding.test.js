@@ -1,6 +1,7 @@
 import test from 'node:test';
 import assert from 'node:assert/strict';
 import { readFileSync } from 'node:fs';
+import { nativeSource } from '../helpers/native-source.js';
 
 const read = (rel) => readFileSync(new URL(`../../${rel}`, import.meta.url), 'utf8');
 
@@ -30,7 +31,7 @@ test('点会话瞬间把 serverId+sessionId 同步报给 Kotlin 顶栏', () => {
     '桥要把两个 id 转给 NativeShell',
   );
 
-  const shell = read('app/src-tauri/android/native/NativeShell.kt');
+  const shell = nativeSource();
   assert.match(shell, /fun noteCurrentTarget\(/, 'NativeShell 要有统一入口');
   assert.match(
     shell,

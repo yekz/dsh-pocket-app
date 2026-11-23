@@ -3,10 +3,11 @@
 import { test } from 'node:test';
 import assert from 'node:assert/strict';
 import { readFileSync } from 'node:fs';
+import { nativeSource } from '../helpers/native-source.js';
 
 const root = new URL('../../', import.meta.url);
 const read = (rel) => readFileSync(new URL(rel, root), 'utf8');
-const view = read('app/src-tauri/android/native/NativeChatView.kt');
+const view = nativeSource();
 const panel = read('app/src-tauri/android/native/NativeInlinePanel.kt');
 const ok = (re, src, msg) => assert.ok(re.test(src), msg);
 const no = (re, src, msg) => assert.ok(!re.test(src), msg);

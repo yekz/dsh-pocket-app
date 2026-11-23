@@ -1,6 +1,7 @@
 import test from 'node:test';
 import assert from 'node:assert/strict';
 import { readFileSync } from 'node:fs';
+import { nativeSource } from '../helpers/native-source.js';
 
 /**
  * 插件包缓存的守卫。
@@ -20,7 +21,7 @@ const read = (p) => {
 
 const cache = read('app/src-tauri/android/native/PluginCache.kt');
 const relay = read('app/src-tauri/android/native/LineRelay.kt');
-const shell = read('app/src-tauri/android/native/NativeShell.kt');
+const shell = nativeSource();
 const panel = read('app/src-tauri/android/native/HeartbeatPanel.kt');
 
 test('只缓存 /plugins/ 的 GET：别的路径每一字节都要真实穿过线路', () => {
@@ -108,7 +109,7 @@ test('插件换代自动失效：电脑端报版本哈希，手机端比对后�
   assert.match(read('app/src-tauri/src/native_bridge.rs'), /"pluginRev": status\.map\(\|s\| s\.plugin_rev\.clone\(\)\)/);
 
   // 手机端：只有「上次见过且不一样」才清，第一次见到只记录。
-  const shell = read('app/src-tauri/android/native/NativeShell.kt');
+  const shell = nativeSource();
   assert.match(shell, /private fun syncPluginRevs\(parsed: List<LineStatus>\)/);
   assert.match(shell, /if \(st\.pluginRev\.isEmpty\(\)\) continue/);
   assert.match(shell, /if \(last != null && last != st\.pluginRev\) PluginCache\.clear\(st\.id\)/);
@@ -122,7 +123,7 @@ test('插件换代自动失效：电脑端报版本哈希，手机端比对后�
 });
 
 test('桥就绪后必须补送中继端口：漏了这一步整页都会绕过中继', () => {
-  const shell = read('app/src-tauri/android/native/NativeShell.kt');
+  const shell = nativeSource();
   const retry = shell.slice(shell.indexOf('private fun scheduleBridgeRetry()'));
   const body = retry.slice(0, retry.indexOf('}, BRIDGE_READY_DELAY_MS)'));
   // 冷启动 init 早于桥就绪：端口没补送，Rust 的 relay_port 会一直是 0，
@@ -149,20 +150,20 @@ test('端口自愈：状态里带着 Rust 认的中继口，是 0 就补送', ()
   // 冷启动时壳可能先于桥就绪，init 那一次提交会丢。靠状态把端口带回来核对，
   // 比「排一次重试」可靠：重试也会丢，而状态每次都会读。
   assert.match(bridge, /"lineRelayPort": crate::relay_port\(\)/);
-  const shell = read('app/src-tauri/android/native/NativeShell.kt');
+  const shell = nativeSource();
   assert.match(shell, /private fun statusPort\(raw: String\): Int/);
   assert.match(shell, /if \(statusPort\(raw\) == 0\) startLineRelay\(\)/);
 });
 
 test('桥还没装好时 submit 包出的是 bridge: 错误，必须也判成未就绪', () => {
-  const shell = read('app/src-tauri/android/native/NativeShell.kt');
+  const shell = nativeSource();
   // submit() 把异常包成 {"error":"bridge: …"}；只认 "shell not installed" 会漏掉这一类，
   // 那次提交（比如中继端口）就石沉大海——整页从此开在真实线路上。
   assert.match(shell, /raw\?\.contains\("\\"error\\":\\"bridge"\) == true/);
 });
 
 test('端口必须由 Rust 回执确认，回错误就重排', () => {
-  const shell = read('app/src-tauri/android/native/NativeShell.kt');
+  const shell = nativeSource();
   assert.match(shell, /if \(err != null \|\| text\.contains\("\\"error\\""\)\) \{\s*\n\s*relayPort = 0\s*\n\s*relayNote = "端口没送到：/);
   assert.match(shell, /relayPort = port\s*\n\s*relayNote = ""/, '成功才记账，并清掉上一次的失败说明');
 });
@@ -176,7 +177,7 @@ test('诊断面板显示页面到底开在哪里', () => {
 test('中继起不来或端口没送到时，面板要说清原因', () => {
   const relay = read('app/src-tauri/android/native/LineRelay.kt');
   assert.match(relay, /fun errorText\(\): String = lastError/);
-  const shell = read('app/src-tauri/android/native/NativeShell.kt');
+  const shell = nativeSource();
   assert.match(shell, /relayNote = "中继起不来：\$\{LineRelay\.errorText\(\)/);
   assert.match(shell, /relayNote = "端口没送到：/);
   const panel = read('app/src-tauri/android/native/HeartbeatPanel.kt');
@@ -184,7 +185,7 @@ test('中继起不来或端口没送到时，面板要说清原因', () => {
 });
 
 test('中继没启用时，进度层当场说出来', () => {
-  const shell = read('app/src-tauri/android/native/NativeShell.kt');
+  const shell = nativeSource();
   // 页面开在真实线路上时，缓存和换网都失去意义；这件事必须写在用户正看着的那一层，
   // 而不是藏在诊断面板里。
   assert.match(shell, /if \(relayPort <= 0\) \{\s*\n\s*val why = relayNote\.ifEmpty \{ "端口没到 Rust" \}/);

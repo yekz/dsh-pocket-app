@@ -3,13 +3,14 @@
 import { test } from 'node:test';
 import assert from 'node:assert/strict';
 import { readFileSync } from 'node:fs';
+import { nativeSource } from '../helpers/native-source.js';
 
 const root = new URL('../../', import.meta.url);
 const read = (p) => {
   try { return readFileSync(new URL(p, root), 'utf8'); } catch { return ''; }
 };
 
-const chat = read('app/src-tauri/android/native/NativeChatView.kt');
+const chat = nativeSource();
 const glyphs = read('app/src-tauri/android/native/Glyphs.kt');
 
 const bodyOf = (source, signature) => {

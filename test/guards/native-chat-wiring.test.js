@@ -3,9 +3,10 @@
 import { test } from 'node:test';
 import assert from 'node:assert/strict';
 import { readFileSync } from 'node:fs';
+import { nativeSource } from '../helpers/native-source.js';
 
 const root = new URL('../../', import.meta.url);
-const src = readFileSync(new URL('app/src-tauri/android/native/NativeChatView.kt', root), 'utf8');
+const src = nativeSource();
 const bodyOf = (sig) => {
   const s = src.indexOf(sig);
   if (s < 0) return '';

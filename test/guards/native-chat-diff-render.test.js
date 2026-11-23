@@ -3,10 +3,11 @@
 import { test } from 'node:test';
 import assert from 'node:assert/strict';
 import { readFileSync } from 'node:fs';
+import { nativeSource } from '../helpers/native-source.js';
 
 const root = new URL('../../', import.meta.url);
 const read = (rel) => readFileSync(new URL(rel, root), 'utf8');
-const chatView = read('app/src-tauri/android/native/NativeChatView.kt');
+const chatView = nativeSource();
 const theme = read('app/src-tauri/android/native/Theme.kt');
 const history = read('lib/native/history.mjs');
 

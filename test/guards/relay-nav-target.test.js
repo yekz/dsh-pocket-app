@@ -1,6 +1,7 @@
 import test from 'node:test';
 import assert from 'node:assert/strict';
 import { readFileSync } from 'node:fs';
+import { nativeSource } from '../helpers/native-source.js';
 
 const read = (p) => readFileSync(new URL(`../../${p}`, import.meta.url), 'utf8');
 
@@ -25,7 +26,7 @@ test('换电脑后旧页面的连接要跟着断，但不能在请求处理中�
   // Chrome 会预先开好一条空闲连接，过渡页的 meta refresh 正好复用它，我们在它复用
   // 之前把连接关掉，页面就拿到零字节，报 net::ERR_EMPTY_RESPONSE——所有会话都打不开。
   const relay = read('app/src-tauri/android/native/LineRelay.kt');
-  const shell = read('app/src-tauri/android/native/NativeShell.kt');
+  const shell = nativeSource();
   assert.doesNotMatch(relay, /if \(nav\) closeOthers\(link\)/, '导航处理中途不许关别人的连接');
   assert.match(relay, /fun dropConnections\(\)/, '要有一条「全部断开」的显式入口');
   const fn = relay.slice(relay.indexOf('fun dropConnections()'));

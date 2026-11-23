@@ -4,13 +4,14 @@
 import { test } from 'node:test';
 import assert from 'node:assert/strict';
 import { readFileSync } from 'node:fs';
+import { nativeSource } from '../helpers/native-source.js';
 
 const root = new URL('../../', import.meta.url);
 const read = (p) => {
   try { return readFileSync(new URL(p, root), 'utf8'); } catch { return ''; }
 };
 
-const shell = read('app/src-tauri/android/native/NativeShell.kt');
+const shell = nativeSource();
 const main = read('app/src/main.js');
 
 test('切原生落地本地聊天页时主动展示原生聊天 View', () => {

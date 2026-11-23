@@ -2,9 +2,10 @@
 import test from 'node:test';
 import assert from 'node:assert/strict';
 import { readFileSync } from 'node:fs';
+import { nativeSource } from '../helpers/native-source.js';
 const root = new URL('../../', import.meta.url);
 const foot = readFileSync(new URL('app/src-tauri/android/native/FootBarView.kt', root), 'utf8');
-const shell = readFileSync(new URL('app/src-tauri/android/native/NativeShell.kt', root), 'utf8');
+const shell = nativeSource();
 
 function bodyOf(source, signature) {
   const start = source.indexOf(signature);
