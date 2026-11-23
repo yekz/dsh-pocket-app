@@ -139,6 +139,7 @@
 | 右侧栏按钮 | 点右键 | `shell.toggleRightbar()` | FootBarView.kt:108-113 |
 | 横竖屏按钮 | 点右二键 | `shell.setLandscape(!isLandscape())`。图标随方向换形 | FootBarView.kt:114-120,286-287 |
 | 任务胶囊 | `todo.total>0` | `任务 <完成>/<总数>`，未完成只写 `任务 <总数>` | FootBarView.kt:308-339 |
+| 时间线胶囊两行 | `timeline` 非空且活动树标题非空 | 第一行标题 10sp 衬线、行距 1.0；第二行计数 11sp 等宽；胶囊上下 padding 3dp，整颗压进 40dp 底栏不被屏幕裁 | FootBarView.kt:132-139,160-167 |
 | 子代理胶囊 | `agent.total>0` | `子代理 <running>/<total>`，无 running 只写 `子代理 <total>` | FootBarView.kt:313-315 |
 | 目标靶心 | `goalActive=true` | 胶囊前挂 Target 图标。无计数但有目标时胶囊也露出 | FootBarView.kt:53-55,124-150,347-354 |
 | 胶囊点击 | 点胶囊 | `shell.toggleLivePanel()`，开合原生浮窗 | FootBarView.kt:128-135 |

@@ -131,7 +131,10 @@ class FootBarView(activity: Activity, private val shell: ShellActions) : FrameLa
 
     todoLabel = Theme.text(activity, 11f, p.faint, Theme.Face.MONO)
     agentLabel = Theme.text(activity, 11f, p.faint, Theme.Face.MONO)
-    timelineTitleLabel = Theme.text(activity, 11f, p.faint, Theme.Face.SERIF)
+    timelineTitleLabel = Theme.text(activity, 10f, p.faint, Theme.Face.SERIF).apply {
+      // Theme.text 默认 1.15 行距，两行胶囊按这个行距会顶出 40dp 底栏、下缘被屏幕裁掉。
+      setLineSpacing(0f, 1f)
+    }
     goalGlyph = Glyphs.Target(activity, p.lan, 13f)
     // 胶囊两行：第一行时间线标题（有 Timeline 时才出现），第二行任务/子代理计数。
     // 标题在上：它是「现在在做什么」，计数是补充；没有 Timeline 时仍是一行计数。
@@ -158,10 +161,11 @@ class FootBarView(activity: Activity, private val shell: ShellActions) : FrameLa
       gravity = Gravity.CENTER
       // 点一下 = 摊开原生浮窗（任务 / 目标 / 智能体团队 / 共享任务），再点收起。
       // 为了看一眼进度先开抽屉、再滑回对话，是这颗胶囊最没道理的地方。
-      // 四周留 10×6 的空白把点击区撑到手指够得着。
+      // 左右 10dp 把点击区撑到手指够得着；上下只能留 3dp——两行标题加计数按 1.0 行距
+      // 已经接近 40dp 底栏，再按单行时代的 6dp 就会溢出、下缘被屏幕裁掉。
       isClickable = true
       isFocusable = true
-      setPadding(dp(10f), dp(6f), dp(10f), dp(6f))
+      setPadding(dp(10f), dp(3f), dp(10f), dp(3f))
       visibility = GONE
       setOnClickListener { shell.toggleLivePanel() }
       // maxWidth 是 TextView 的属性，不是 LayoutParams 的。写进参数里 Kotlin 编译不过。

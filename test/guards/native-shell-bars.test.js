@@ -540,6 +540,17 @@ test('底栏胶囊 renderLive 带 timeline 可选参数，时间线与任务文�
   assert.match(bar, /"任务 \$\{/, 'todos 来源保留「任务」文案');
 });
 
+test('底栏两行胶囊压进 40dp：标题 10sp、行距 1.0、上下 padding 3dp', () => {
+  // 回归：80d9ecb 给胶囊加了一行时间线标题，字号/行距/内边距都沿用单行时代的数值，
+  // 两行总高超出 40dp 底栏，gravity=CENTER 把多出的部分推到屏幕外，真机上底缘被裁。
+  const foot = read('FootBarView.kt');
+  assert.match(foot, /timelineTitleLabel = Theme\.text\(activity, 10f/, '时间线标题压到 10sp，两行才塞得进 40dp');
+  // Theme.text 默认行距 1.15，必须在标题上显式覆盖成 1.0，否则只改字号仍会溢出。
+  assert.match(foot, /timelineTitleLabel = Theme\.text\(activity, 10f[\s\S]{0,160}?setLineSpacing\(0f, 1f\)/, '标题行距要显式压到 1.0');
+  assert.match(foot, /setPadding\(dp\(10f\), dp\(3f\), dp\(10f\), dp\(3f\)\)/, '胶囊上下内边距压到 3dp');
+  assert.match(foot, /BAR_DP\s*=\s*40f/, '底栏仍是 40dp，不靠加高掩盖溢出');
+});
+
 test('壳把 timeline 计数从同一份快照推给底栏与进行中区', () => {
   const shell = nativeSource();
   assert.match(shell, /val timeline = if \(snapshot\.timeline\.enabled\)/, '壳要从快照折出 timeline 计数');
