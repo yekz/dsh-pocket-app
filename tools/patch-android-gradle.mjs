@@ -290,6 +290,16 @@ class MainActivity : TauriActivity() {
   /** 上一次见到的系统日夜状态：用来判断 uiMode 有没有真的变。 */
   private var lastNight = false
   /**
+   * 可编程验证广播（NAVSTATE / UISTATE 等）专用线程。
+   *
+   * 这些接收器默认跑在主线程。真机实测：主线程被 WebView 长任务占住时，广播排在
+   * 队列里五分钟都不派发（dumpsys activity broadcasts 里 dispatchClockTime 还是 1970），
+   * 于是 navstate.json / uistate.json 迟迟不落盘，diag 报缺文件。把它们放到独立
+   * HandlerThread，诊断通道就不受 UI 卡顿牵连。
+   */
+  private val diagThread = android.os.HandlerThread("dsh-diag").apply { start() }
+  private val diagHandler = android.os.Handler(diagThread.looper)
+  /**
    * 画布手势的起点与归属。左右滑动在 Activity 这一层就判定并接管，
    * 页面（WebView）只在判定成纵向时继续收事件。
    */
@@ -369,14 +379,17 @@ class MainActivity : TauriActivity() {
 
   override fun onCreate(savedInstanceState: Bundle?) {
     // NavTarget 可编程验证钩子：读权威快照落盘，真机靠它验收切电脑时序，不看截图。
+    // 挂 diagHandler（独立线程），别跟主线程 WebView 长任务抢队列——否则广播五分钟不派发。
     try {
-      registerReceiver(navStateReceiver, android.content.IntentFilter(ACTION_NAVSTATE))
+      registerReceiver(navStateReceiver, android.content.IntentFilter(ACTION_NAVSTATE), null, diagHandler)
     } catch (e: Throwable) {
       android.util.Log.w("DshPocket", "navstate receiver failed: " + e.message)
     }
     // 可编程验证：点名开会话 + 落当前状态，验收切电脑时序不依赖坐标与截图。
+    // 只有 NAVSTATE（JNI 同步取权威，会阻塞）走 diagHandler；其余碰 WebView / UI 的留主线程。
     try {
       registerReceiver(openSessionReceiver, android.content.IntentFilter(ACTION_OPEN))
+      // UISTATE 读 WebView.url，必须在主线程；它只是纯 Kotlin 读，不阻塞。
       registerReceiver(uiStateReceiver, android.content.IntentFilter(ACTION_UISTATE))
       registerReceiver(crashTestReceiver, android.content.IntentFilter(ACTION_CRASHTEST))
       registerReceiver(crashPageReceiver, android.content.IntentFilter(ACTION_CRASHPAGE))
@@ -542,6 +555,8 @@ class MainActivity : TauriActivity() {
   /** 用户主动退出才算「正常」，被系统杀不会走这里，残留的运行标记即异常退出。 */
   override fun onDestroy() {
     if (isFinishing) ExitTracker.markNormalExit()
+    // diag 线程随 Activity 收尾，别让它在退出后空转。
+    diagThread.quit()
     super.onDestroy()
   }
 

@@ -330,6 +330,12 @@
 - **判据**：`grep -n 'optString' app/src-tauri/android/native/*.kt`，凡是直接拿 `optString` 结果做 `isNotEmpty()` 或拼 UI 文案的都是嫌疑点。发 `null` 的宿主侧看 `lib/live.mjs` 的 `blockedReason`。
 - **姿势**：宿主侧能不发 `null` 就不发（空串代替），Kotlin 侧每个 `optString` 取值都要过一道 `if (v == "null" || v == "NULL") "" else v`（仿 `RightDrawerView.kt:122-126` 的 `str()`）。两侧都改才算闭环：契约改空串是正解，Kotlin 归一是兜底。守卫 `test/guards/native-shell-bars.test.js` 的「目标受阻原因为 JSON null 时不画「等：null」」用例钉住 `str()` 归一。
 
+### 5.22 可编程 diag 广播落不了盘（接收器排在WebView主线程的队尾）
+
+- **现象**：真机 `am broadcast -a com.yekz.dshpocket.NAVSTATE` 后 files/navstate.json 不落盘，uistate.json 也偶发缺失；diag 包报 [SKIP]。`dumpsys activity broadcasts` 里广播排在 `Active Ordered Broadcast` 队列，`dispatchClockTime` 停在 1970（五分钟都没派发）。
+- **根因**：接收器默认跑在 Activity 主线程。原生壳的 WebView 长任务（历史重放 / 大量 setFold）把主线程占住，广播排在队尾迟迟不执行；logcat 只有 ActivityManager Enqueued，没有 receiver 日志也没有异常，所以看起来像 receiver 没注册。NAVSTATE 更重——`onReceive` 里 `callSync("shell.navState")` 同步 JNI 取权威，进一步放大阻塞。
+- **判据 / 姿势**：① 发 NAVSTATE / UISTATE 广播后 3 秒内两个 json 都落盘，navstate 含 consistent/authority/lineRelay/ackedSeq；② `mumu diag` 四份齐全无 [SKIP]；③ 纯 JNI 取数的接收器注册到独立 `HandlerThread`（`registerReceiver(r, filter, null, diagHandler)`），碰 WebView / UI 的留主线程（WebView 方法跨线程调用会抛 `A WebView method was called on thread 'dsh-diag'`）；④ 线程在 onDestroy 里 quit。守卫 `test/guards/diag-handler-thread.test.js`。
+
 ### 5.21 原生聊天页点开思考/工具行占位了但一片空白（LinearLayout 默认横向）
 
 - **现象**：手机上点折叠页眉展开一轮，摘要页眉在、行占位在，但点开「思考」或「工具」行后详情是一片纸色空白。历史与实时都这样；视觉上像文字与背景同色，实际正文、颜色、可见性都正常。
