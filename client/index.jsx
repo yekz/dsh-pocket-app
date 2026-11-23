@@ -118,6 +118,7 @@ function PocketSettingsTab({ rpcCall, t }) {
   const [tunnelState, setTunnelState] = useState(null); // 隧道进度 {phase, detail, startedAt}
   const [restartNotice, setRestartNotice] = useState(false); // 重启后提示
   const [updateInfo, setUpdateInfo] = useState(null); // { current, latest, updating, result, startedAt } | null
+  const [updateConfirmOpen, setUpdateConfirmOpen] = useState(false); // 更新前显式确认（预览版本后安装）
   const [isDesktop, setIsDesktop] = useState(false); // DSH Desktop（Electron）环境：更新/重启由桌面版管理
   // 浏览器通知权限：由代理注入的脚本暴露在 window.__dshPocketNotify（页面同源，
   // 只要本次页面注入成功就能读到）。设置页只负责「问一次权限」+ 展示当前状态。
@@ -702,7 +703,7 @@ function PocketSettingsTab({ rpcCall, t }) {
               ? (updateInfo.autoRestart ? fmt(t, 'updateAutoRestarting', { ver: updateInfo.latest }) : fmt(t, 'updatedOk', { ver: updateInfo.latest }))
               : fmt(t, 'updateAvailable', { ver: updateInfo.latest })),
         updateInfo.result !== 'ok'
-          ? h('button', { style: styles.primary, onClick: runUpdate, disabled: updateInfo.updating }, updateInfo.updating ? t('updating') : fmt(t, 'updateTo', { ver: updateInfo.latest }))
+          ? h('button', { style: styles.primary, onClick: () => setUpdateConfirmOpen(true), disabled: updateInfo.updating }, updateInfo.updating ? t('updating') : fmt(t, 'updateTo', { ver: updateInfo.latest }))
           : updateInfo.autoRestart
             ? h('button', { style: styles.btn, disabled: true }, t('restartingNow'))
             : h('button', { style: styles.primary, onClick: restartPocket, disabled: updateInfo.restarting }, updateInfo.restarting ? t('restarting') : t('restartNow')),
@@ -1047,6 +1048,19 @@ function PocketSettingsTab({ rpcCall, t }) {
         h('div', { style: { display: 'flex', gap: 8, marginTop: 16 } },
           h('button', { style: { ...styles.btn, flex: 1 }, onClick: () => setLanToggleOpen(null) }, t('cancel')),
           h('button', { style: { ...styles.primary, flex: 1 }, onClick: confirmLanToggle }, t('confirm')),
+        ),
+      ),
+    ) : null,
+
+    // 更新确认弹框（方案 C）：先预览版本号，再显式确认安装，杜绝误点静默装 latest。
+    updateConfirmOpen && updateInfo ? h('div', { style: { position: 'fixed', inset: 0, zIndex: 10001, background: 'rgba(0,0,0,.5)', display: 'flex', alignItems: 'center', justifyContent: 'center', padding: 20 } },
+      h('div', { style: { background: 'var(--dsw-alias-bg-layer-1,#fff)', borderRadius: 12, maxWidth: 420, width: '100%', padding: '20px 22px', boxShadow: '0 8px 32px rgba(0,0,0,.18)' } },
+        h('div', { style: { fontWeight: 600, fontSize: 15, marginBottom: 10 } }, t('updateConfirmTitle')),
+        h('div', { style: { fontSize: 13, lineHeight: 1.7, color: 'var(--dsw-alias-label-primary,inherit)' } }, fmt(t, 'updateConfirmBody', { cur: updateInfo.current, ver: updateInfo.latest })),
+        h('div', { style: { fontSize: 12, lineHeight: 1.6, color: 'var(--dsw-alias-state-warn-primary,#b45309)', marginTop: 10 } }, t('updateConfirmWarn')),
+        h('div', { style: { display: 'flex', gap: 8, marginTop: 16 } },
+          h('button', { style: { ...styles.btn, flex: 1 }, onClick: () => setUpdateConfirmOpen(false) }, t('cancel')),
+          h('button', { style: styles.primary, flex: 1, onClick: () => { setUpdateConfirmOpen(false); runUpdate(); } }, fmt(t, 'updateTo', { ver: updateInfo.latest })),
         ),
       ),
     ) : null,

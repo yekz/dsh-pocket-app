@@ -516,6 +516,8 @@ class MainActivity : TauriActivity() {
     super.onResume()
     // 前台标记：前台由对话框提醒，后台才发系统通知（见 NativeShell.maybeAlert）。
     shell?.setForeground(true)
+    // 回前台 bump gen 重连 SSE 订阅（页面 visibilitychange 在原生视图下不落本地页）。
+    shell?.setPollingPaused(false)
     if (webView == null) window.decorView.post { findWebView(window.decorView)?.let { bindWebView(it) } }
     // 边距按当前系统栏重算一遍：转屏、进出全屏之后 insets 会变。
     window.decorView.post { applyBarsPaddingNow() }
@@ -531,6 +533,8 @@ class MainActivity : TauriActivity() {
     super.onPause()
     webView?.resumeTimers()
     shell?.setForeground(false)
+    // 后台收掉所有 SSE 长连接；回前台由 onResume 按新 gen 重连。
+    shell?.setPollingPaused(true)
     // 记最后活跃时间：进程被系统杀 / SIGSEGV 没有堆栈时，至少知道几点还在用。
     ExitTracker.markBackground()
   }

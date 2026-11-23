@@ -127,6 +127,10 @@ pub enum Method {
     NavState,
     /// Kotlin 收到 nav 事件、把中继目标落地后回执。参数 `{"seq":N}`。
     NavAck,
+    /// App 前后台：把 `polling_paused` 写给 Rust，收线 / 按新 gen 重连。
+    /// 参数 `{"paused": true}`。安卓原生视图下页面 visibilitychange 不可靠，
+    /// 由 MainActivity.onPause/onResume 经这里直接通知。
+    SetPollingPaused,
 }
 
 pub fn route(method: &str) -> Option<Method> {
@@ -154,6 +158,7 @@ pub fn route(method: &str) -> Option<Method> {
         "shell.logTz" => Some(Method::LogTz),
         "shell.navState" => Some(Method::NavState),
         "shell.navAck" => Some(Method::NavAck),
+        "shell.setPollingPaused" => Some(Method::SetPollingPaused),
         "shell.logLevel" => Some(Method::LogLevel),
         "shell.logWrite" => Some(Method::LogWrite),
         _ => None,
@@ -689,6 +694,17 @@ fn dispatch_inner(method: &str, params: &str) -> String {
             }
             json!({ "capable": capable }).to_string()
         }
+        Method::SetPollingPaused => {
+            let paused = serde_json::from_str::<Value>(params)
+                .ok()
+                .and_then(|v| v.get("paused").and_then(|x| x.as_bool()))
+                .unwrap_or(false);
+            {
+                let mut st = ctx.shared.lock().unwrap_or_else(|e| e.into_inner());
+                crate::apply_polling_paused(&mut st, paused);
+            }
+            json!({ "paused": paused }).to_string()
+        }
         Method::TailcatStatus => {
             // Kotlin 每台电脑各报一条隧道状态（带 address）。内存里按地址合并，
             // 立刻触发一次后台重探，让面板和选线尽快看到对应电脑的这条线。
@@ -1001,6 +1017,7 @@ mod tests {
         assert_eq!(route("shell.checkUpdate"), Some(Method::CheckUpdate));
         assert_eq!(route("shell.notifySet"), Some(Method::NotifySet));
         assert_eq!(route("shell.notifySetKind"), Some(Method::NotifySetKind));
+        assert_eq!(route("shell.setPollingPaused"), Some(Method::SetPollingPaused));
         // 顶栏模式按钮：Kotlin 读写视图模式都走这一条。
         assert_eq!(route("shell.viewMode"), Some(Method::ViewMode));
         // 前端日志上报通道：release WebView 吞 console，靠它把诊断送到日志页。
@@ -1057,6 +1074,7 @@ mod tests {
             "shell.notifySetKind",
             "shell.live",
             "shell.viewMode",
+            "shell.setPollingPaused",
         ] {
             assert!(route(name).is_some(), "Kotlin 调了 {name}，Rust 这边没这条路由");
         }

@@ -267,6 +267,17 @@ class NativeShell(
   }
 
   /**
+   * App 前后台：直接告诉 Rust 停 / 启后台探测与 SSE 订阅。
+   *
+   * 安卓原生视图下页面的 visibilitychange 不会落到本地页（WebView 显示的是远程页），
+   * 靠 `app/src/main.js` 那条同步<br>前台的路径在这里走不通。改由 Activity 生命周期直接调，
+   * 后台收掉长连接，回前台 bump gen 重连。
+   */
+  fun setPollingPaused(paused: Boolean) {
+    NativeShellBridge.submit("shell.setPollingPaused", JSONObject().put("paused", paused).toString())
+  }
+
+  /**
    * 把 Tailcat 隧道状态上报给 Rust，让它把直连当第三条线路探。
    *
    * 连接建立的动作在 [TailcatBridge]；这里只负责把结果搬过 JNI 桥。

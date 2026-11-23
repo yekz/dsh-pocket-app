@@ -85,6 +85,28 @@ test('壳订阅每台机器的推流端点：跨语言 SSOT + token + app 头 + 
   assert.doesNotMatch(streamBody.slice(0, 900), /\.timeout\(Duration::from_millis\(SESSIONS/, '绝不能给 SSE 长连接设整体 .timeout()（会掐断流）');
 });
 
+// 安卓原生视图下页面 visibilitychange 不落本地页，后台/前台必须走 Activity 生命周期
+// → 原生桥 → Rust 的 apply_polling_paused。这条链断在任何一处，后台就收不掉 SSE 长连接。
+test('前后台收线：Activity 生命周期经原生桥调 apply_polling_paused（跨语言）', () => {
+  const rust = read('app/src-tauri/src/lib.rs');
+  assert.match(rust, /pub\(crate\) fn apply_polling_paused\(st: &mut AppState, paused: bool\)/, 'Rust 要有共用实体，Tauri 命令与原生桥不能各写一份');
+  assert.match(rust, /st\.sessions_bus\.bump_gen\(\)/, '切前后台要 bump gen 让订阅线程按新 gen 重连');
+  assert.match(rust, /st\.artifacts_bus\.bump_gen\(\)/, '产物订阅也要一起 bump，别只重连会话');
+
+  const bridge = read('app/src-tauri/src/native_bridge.rs');
+  assert.match(bridge, /"shell\.setPollingPaused" => Some\(Method::SetPollingPaused\)/, '原生桥必须路由这个方法');
+  assert.match(bridge, /crate::apply_polling_paused\(&mut st, paused\)/, '桥必须转调共用实体，不要复制状态逻辑');
+
+  const shell = read('app/src-tauri/android/native/NativeShell.kt');
+  assert.match(shell, /fun setPollingPaused\(paused: Boolean\)/, 'Kotlin 壳要有这个方法');
+  assert.match(shell, /submit\("shell\.setPollingPaused"/, 'Kotlin 要经桥提交，别直接写本地状态');
+
+  // 只钉 patch 脚本源（gen/ 是构建时生成、被 gitignore，不能作为断言对象）。
+  const patch = read('tools/patch-android-gradle.mjs');
+  assert.match(patch, /shell\?\.setPollingPaused\(false\)/, 'onResume 要通知 Rust 回前台重连');
+  assert.match(patch, /shell\?\.setPollingPaused\(true\)/, 'onPause 要通知 Rust 后台收线');
+});
+
 test('聚合收口到一处：SSE 信号触发真 diff，补推到远程页 window.__pocketSessions', () => {
   const rust = read('app/src-tauri/src/lib.rs');
   assert.match(rust, /fn recompute_sessions\(/, 'collect → diff → 写回 → emit → eval 补推只在这一处');

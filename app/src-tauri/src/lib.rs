@@ -6063,6 +6063,12 @@ fn set_lan_capable(app: AppHandle, state: tauri::State<Shared>, capable: bool) -
 #[tauri::command]
 fn set_polling_paused(state: tauri::State<Shared>, paused: bool) {
     let mut st = state.lock().unwrap_or_else(|e| e.into_inner());
+    apply_polling_paused(&mut st, paused);
+}
+
+/// 前后台切换的实体：Tauri 命令与原生桥共用这一份，别写两遍漂移。
+/// 后台挂起要收掉所有 SSE 长连接；回到前台按新 gen 重连并立刻补一轮聚合。
+pub(crate) fn apply_polling_paused(st: &mut AppState, paused: bool) {
     st.polling_paused = paused;
     if !paused {
         // 恢复时清掉退避计数：前台用户期待马上看到准确状态
@@ -6070,7 +6076,6 @@ fn set_polling_paused(state: tauri::State<Shared>, paused: bool) {
             mem.fail_streak = 0;
         }
     }
-    // 后台挂起要收掉所有 SSE 长连接；回到前台按新 gen 重连并立刻补一轮聚合。
     st.sessions_bus.bump_gen();
     st.artifacts_bus.bump_gen();
 }
