@@ -184,11 +184,8 @@ class NativeChatView(private val activity: Activity, private val shell: ShellAct
   private val cardHost: LinearLayout
   /** 已挂出的提问卡：rpcId → 视图，回答或卡片消失后移除。 */
   private val shownCards = LinkedHashMap<String, View>()
-  private var cardPoll: Runnable? = null
-  private var statsPoll: Runnable? = null
   /** 排队消息坞：输入区上方，读写走 lib/native/queue，本页只画。 */
   private lateinit var queueDock: QueueDockView
-  private var queuePoll: Runnable? = null
   private var lastCommandQuery = ""
   /** 当前模型（能力端点的 current）：provider + model，用于 chip 文案与高亮。 */
   private var modelProvider = ""
@@ -250,14 +247,32 @@ class NativeChatView(private val activity: Activity, private val shell: ShellAct
   }
   /** 滚动在途标记：同一帧只排一次 fullScroll。 */
   private var scrollPending = false
-  private var firstFrameMs = 0L
-  private var lastFrameMs = 0L
-  private var busy = false
-  /** 整轮运行开始时间（会话进行中的总计时，跨多个 step）；busy 从 false→true 时记，turn/end 清零。 */
-  private var runStartedAt = 0L
-  private var historyLoaded = false
+
+  /**
+   * 会话运行时状态（身份 / 历史标记 / 生成态 / 帧计时）交给独立控制器，View 只做渲染。
+   * 换会话的副作用（清屏 + 重连）由回调留在 View，控制器的判定不碰 View。
+   */
+  private val session by lazy {
+    ChatSessionController(
+      sessionIdOf = { shell.currentSessionId },
+      onSessionSwitched = { resetForSession(); connect() },
+      scheduler = object : ChatScheduler {
+        override fun postDelayed(task: Runnable, delayMs: Long) { this@NativeChatView.postDelayed(task, delayMs) }
+        override fun removeCallbacks(task: Runnable) { this@NativeChatView.removeCallbacks(task) }
+      },
+      onStatsTick = { loadStats() },
+      onQueueTick = { loadQueue() },
+      onCardTick = { pollCards() },
+      onCardsCleared = { showCards(JSONArray()) },
+    )
+  }
+  private val firstFrameMs: Long get() = session.firstFrameMs
+  private val lastFrameMs: Long get() = session.lastFrameMs
+  private val busy: Boolean get() = session.busy
+  private val runStartedAt: Long get() = session.runStartedAt
+  private var historyLoaded: Boolean get() = session.historyLoaded; set(v) { session.historyLoaded = v }
   /** 当前画面属于哪条会话：换会话要整块重画，实时帧也只认这条。 */
-  private var renderedSessionId = ""
+  private val renderedSessionId: String get() = session.renderedSessionId
   /** 底栏四项的宿主投影快照：来自 /native/stats，换会话清空。 */
   private var stats: JSONObject? = null
 
@@ -592,7 +607,7 @@ class NativeChatView(private val activity: Activity, private val shell: ShellAct
 
     val target = shell.currentSessionId
     if (target.isNotEmpty() && target != renderedSessionId) {
-      renderedSessionId = target
+      session.setSessionId(target)
       resetForSession()
     }
     open = true
@@ -624,8 +639,7 @@ class NativeChatView(private val activity: Activity, private val shell: ShellAct
     liveTurn = null
     allTurns.clear()
     historyLoaded = false
-    firstFrameMs = 0L
-    lastFrameMs = 0L
+    session.resetTiming()
     setBusy(false)
     state("")
     composerMeta.text = "等待响应"
@@ -981,8 +995,7 @@ class NativeChatView(private val activity: Activity, private val shell: ShellAct
 
   private fun noteTime(t: Long) {
     if (t <= 0L) return
-    if (firstFrameMs == 0L) firstFrameMs = t
-    lastFrameMs = maxOf(lastFrameMs, t)
+    session.noteTime(t)
   }
 
   private fun currentTurn(): Turn = liveTurn ?: newTurn()
@@ -2063,9 +2076,7 @@ class NativeChatView(private val activity: Activity, private val shell: ShellAct
   }
 
   private fun setBusy(next: Boolean) {
-    if (next && !busy) runStartedAt = System.currentTimeMillis()
-    if (!next) runStartedAt = 0L
-    busy = next
+    session.setBusy(next)
     updateSendButton()
   }
 
@@ -2407,24 +2418,14 @@ class NativeChatView(private val activity: Activity, private val shell: ShellAct
     } }
   }
 
-  /** 轮询提问卡：宿主是否给卡由宿主决定，没卡时什么也不显示。 */
-  private fun startCardPoll() {
-    stopCardPoll()
-    val task = object : Runnable {
-      override fun run() {
-        pollCards()
-        postDelayed(this, 2500)
-      }
-    }
-    cardPoll = task
-    postDelayed(task, 800)
-  }
+  // ---- 轮询调度委托给 ChatSessionController，tick 的具体取数经回调留在本页 ----
+  private fun startCardPoll() = session.startCardPoll()
+  private fun stopCardPoll() = session.stopCardPoll()
+  private fun startStatsPoll() = session.startStatsPoll()
+  private fun stopStatsPoll() = session.stopStatsPoll()
+  private fun startQueuePoll() = session.startQueuePoll()
+  private fun stopQueuePoll() = session.stopQueuePoll()
 
-  private fun stopCardPoll() {
-    cardPoll?.let { removeCallbacks(it) }
-    cardPoll = null
-    showCards(JSONArray())
-  }
 
   /**
    * 壳换了目标会话就跟上：抽屉选新会话、冷启动补登最新会话都走这里。
@@ -2432,53 +2433,9 @@ class NativeChatView(private val activity: Activity, private val shell: ShellAct
    * 不跟随的话，loadStats 会按新会话取数又被 renderedSessionId 判据丢掉，
    * 底栏永久停在旧会话读数上——用户看到的就是「这些数据不对」。
    */
-  private fun syncFromShell(): Boolean {
-    val target = shell.currentSessionId
-    if (target.isEmpty() || target == renderedSessionId) return false
-    renderedSessionId = target
-    resetForSession()
-    connect()
-    return true
-  }
+  private fun syncFromShell(): Boolean = session.syncFromShell()
 
-  /** 统计轮询：投影统计随会话推进更新，定时重拉才能跟上真实步数。 */
-  private fun startStatsPoll() {
-    stopStatsPoll()
-    val task = object : Runnable {
-      override fun run() {
-        // 切换会话时 resetForSession 已摘掉本任务、connect 会重排，这里不再补排。
-        if (syncFromShell()) return
-        loadStats()
-        postDelayed(this, STATS_POLL_MS)
-      }
-    }
-    statsPoll = task
-    postDelayed(task, STATS_POLL_MS)
-  }
 
-  private fun stopStatsPoll() {
-    statsPoll?.let { removeCallbacks(it) }
-    statsPoll = null
-  }
-
-  /** 排队消息轮询：队列可能从网页端或另一台设备改动，本机坞要跟着变。 */
-  private fun startQueuePoll() {
-    stopQueuePoll()
-    val task = object : Runnable {
-      override fun run() {
-        if (syncFromShell()) return
-        loadQueue()
-        postDelayed(this, QUEUE_POLL_MS)
-      }
-    }
-    queuePoll = task
-    postDelayed(task, QUEUE_POLL_MS)
-  }
-
-  private fun stopQueuePoll() {
-    queuePoll?.let { removeCallbacks(it) }
-    queuePoll = null
-  }
 
   private fun pollCards() {
     val sessionId = shell.currentSessionId

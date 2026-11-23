@@ -38,13 +38,16 @@ test('updateMeta 读投影字段，不再读 usage.contextWindow', () => {
 });
 
 test('统计周期性刷新，随会话推进更新步数', () => {
-  assert.ok(/private var statsPoll: Runnable\? = null/.test(chat), '要有 statsPoll 轮询句柄字段');
-  assert.ok(/private const val STATS_POLL_MS\s*=/.test(chat), '轮询间隔要是具名常量');
-  assert.ok(/private fun startStatsPoll\(/.test(chat), '要有 startStatsPoll');
-  assert.ok(/private fun stopStatsPoll\(/.test(chat), '要有 stopStatsPoll');
-  const sp = bodyOf(chat, 'private fun startStatsPoll()');
-  assert.ok(/loadStats\(\)/.test(sp), '轮询体要调 loadStats 刷新统计');
+  // 轮询调度已抽到 ChatSessionController，tick 取数经 onStatsTick 回调留在本页。
+  const ctrl = readNative('ChatSessionController.kt');
+  assert.ok(/private var statsPoll: Runnable\? = null/.test(ctrl), '要有 statsPoll 轮询句柄字段');
+  assert.ok(/STATS_POLL_MS\s*=/.test(ctrl), '轮询间隔要是具名常量');
+  assert.ok(/fun startStatsPoll\(/.test(ctrl), '要有 startStatsPoll');
+  assert.ok(/fun stopStatsPoll\(/.test(ctrl), '要有 stopStatsPoll');
+  const sp = bodyOf(ctrl, 'fun startStatsPoll()');
+  assert.ok(/onStatsTick\(\)/.test(sp), '轮询体经回调刷新统计');
   assert.ok(/postDelayed\(this, STATS_POLL_MS\)/.test(sp), '轮询要按 STATS_POLL_MS 周期重排');
+  assert.ok(/onStatsTick = \{ loadStats\(\) \}/.test(chat), '本页把 loadStats 注入为统计 tick');
   const c = bodyOf(chat, 'fun connect()');
   assert.ok(/startStatsPoll\(\)/.test(c), 'connect 要启动统计轮询');
   const cl = bodyOf(chat, 'fun close()');
