@@ -1,7 +1,8 @@
 # 原生壳两个上帝文件的拆分重构（2026-11-23）
 
-- 状态：B0 守卫安全网、B1 Shell 账本+提醒（SessionLedger）已落地并全绿；其余待实施。
+- 状态：B0 守卫安全网、B1 账本+提醒（SessionLedger）、B2 Turn/Row（ChatTurnModel）、B3 工具卡文本（ChatToolText）已落地并全绿。B4 待实施。
 - 顺序调整（2026-11-23）：NativeChatView 侧所有模块都压在 `Turn`/`Row` 上，先抽 `ChatTurnModel` 再做其它，原 B1–B4 的 Chat 部分整体后移。见 §5。
+- 实测体量：NativeShell 3004→2674 行、NativeChatView 2983→2650 行；三个新类 289+124+280 行。
 - 范围：Android 原生层 Kotlin 源码（`app/src-tauri/android/native/`）。桌面端与网页端不动。
 - 关联：[安卓端深度审计 §5](../审计/2026-11-19-安卓端深度审计.md)、[原生聊天数据面设计](../superpowers/specs/2026-11-20-native-chat-data-plane-design.md)、[ARCHITECTURE](../ARCHITECTURE.md)、[测试体系](../testing/测试体系.md)。
 
@@ -165,11 +166,15 @@ B0 已把 78 个守卫文件的 119 处上帝文件读取改成 `nativeSource()`
 - 这是 NativeChatView 侧的关键路径：工具卡、滚动、取数、历史、帧渲染都压在 `Turn`/`Row` 上，先抽它们其余才能拆。
 - 完成判据：Kotlin 编译过，流渲染 / 折叠 / 工具卡 / 行对齐守卫全绿。
 
-### B3 Chat 叶子与取数
+### B3 工具卡文本（已落地）
 
-- `ChatToolCards.kt`、`ChatScrollController.kt`、`ChatDataController.kt`、`ChatHistoryRenderer.kt`。
-- 动作：按 B2 的新类型改签名，逐方法搬到新类，壳留薄转发。工具卡的 `hasDiff` / `Markdown.render` 计数断言同步改读新文件。
-- 完成判据：对应守卫全绿，`npm run check` 绿。
+- `ChatToolText.kt`：工具名 → 中文标题、入参 / 输出高亮、diff 统计、摘要与归一化，共 13 个纯函数。
+- 做法：从 `NativeChatView` 整块搬入新类（`activity`/`palette` 构造注入），壳保留同签名转发。6 个守卫的切片签名从 `private fun X(` 放宽到 `fun X(`，让 `indexOf` 命中排在前面的新类真实实现；`renderDiff` 切片终点改到同文件下一个函数。
+- 实测读数（2026-11-23）：NativeChatView 2880→2650 行，新类 280 行；Kotlin 编译 EXIT=0；守卫 893/893；`npm run check` EXIT=0。
+
+### B3.1 待办（原 B3 余下）
+
+- `ChatScrollController`、`ChatDataController`、`ChatHistoryRenderer`：滚动跟随与取数历史，守卫按 `private fun X(` 精确切片且被 `resetForSession`/`flushLiveTurn` 等多处调用，需连同 `layoutMutationAtMs` 等字段一起搬，属于下一批。
 
 ### B4 Shell 其余 + Chat 收口
 
