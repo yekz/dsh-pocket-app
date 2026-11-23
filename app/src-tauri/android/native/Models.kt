@@ -85,6 +85,8 @@ data class TaskProgress(
   val pending: Int = 0,
   /** `timeline` 表示这组数来自 Timeline 叶子（宿主用它代替 Todo），抽屉据此画「线」标记。 */
   val source: String = "",
+  /** 一格一条任务的状态与百分比；空表示老插件没带，抽屉退回前 N 格的画法。 */
+  val segments: List<BarSegment> = emptyList(),
 )
 
 /**
@@ -381,6 +383,22 @@ object SessionParser {
   }
 
   /** 树上的行：顺序由插件给（开始得早的在前），壳不再排一次。 */
+  private fun parseBarSegments(arr: JSONArray?): List<BarSegment> {
+    if (arr == null) return emptyList()
+    val out = ArrayList<BarSegment>(arr.length())
+    for (i in 0 until arr.length()) {
+      val o = arr.optJSONObject(i) ?: continue
+      out.add(
+        BarSegment(
+          state = Json.str(o, "state").ifEmpty { "pending" },
+          progress = (o.optDouble("progress", 0.0).takeIf { it.isFinite() } ?: 0.0)
+            .coerceIn(0.0, 1.0).toFloat(),
+        ),
+      )
+    }
+    return out
+  }
+
   private fun parseAgentRows(arr: JSONArray?): List<AgentRow> {
     if (arr == null) return emptyList()
     val out = ArrayList<AgentRow>(arr.length())
@@ -432,6 +450,7 @@ object SessionParser {
               inProgress = it.optInt("inProgress", 0),
               pending = it.optInt("pending", 0),
               source = it.optString("source", "") ?: "",
+              segments = parseBarSegments(Json.arr(it, "segments")),
             )
           },
         ),

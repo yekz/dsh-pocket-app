@@ -137,6 +137,20 @@ test('diff hunk 头有底色，词级高亮用具名色', () => {
   }
 });
 
+test('列表首行与续行同缩进，圆点画在缩进槽里', () => {
+  assert.match(md, /LIST_INDENT_DP = 16f/, '每层列表 16dp');
+  assert.match(md, /BULLET_RADIUS_DP = 2f/, '圆点半径具名');
+  assert.match(md, /fun appendListContinuations\(/, '惰性续行要并入当前列表项');
+  assert.doesNotMatch(md, /ListIndent\(first, first \+ dp\(context, 18f\)\)/,
+    '不许再让续行比首行多缩进 18dp');
+  assert.ok((md.match(/ListIndent\(first, first\)/g) ?? []).length >= 3,
+    '两条路径与引用内部都用同宽缩进');
+  for (const sig of ['fun renderInto(', 'fun render(']) {
+    const body = bodyOf(md, sig);
+    assert.match(body, /appendListContinuations\(/, sig + ' 要把续行并入列表项');
+  }
+});
+
 test('代码围栏的语言标签在两条路径都渲染', () => {
   assert.match(md, /class CodeLabelSpan/, '思考路径用 chip span 画语言标签');
   assert.ok(md.includes('removePrefix("```")'), '两条路径都要解析围栏语言');

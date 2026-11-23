@@ -50,12 +50,23 @@
     </article>
 
     <article class="card timeline">
-      <div class="h-row"><span class="h-name">时间线</span><span class="h-note">4/6 · 活动树 · 2 份报告</span></div>
+      <div class="h-row"><span class="h-name">时间线</span><span class="h-note">4/6 · 活动树 · 全量列出</span></div>
 
-      <div class="bar"><i class="done"></i><i class="done"></i><i class="done"></i><i class="done"></i><i class="now"></i><i></i></div>
+      <!-- 一格一条任务，按实际位置；进行中的格子按自身 done 百分比填充，不是「前 N 格」 -->
+      <div class="bar"><i></i><i class="done"></i><i style="background:linear-gradient(to right,var(--clay) 0 40%,var(--lineStrong) 40% 100%)"></i><i class="done"></i><i></i><i class="done"></i></div>
+      <div class="row ready"><span class="st"></span><span class="tx">补设计稿<span class="prio">P1</span></span><span class="side">pending</span></div>
       <div class="row done"><span class="st"></span><span class="tx">读完投影 wire 形状</span></div>
-      <div class="row now"><span class="st"></span><span class="tx">接入三界面<span class="prio p0">P0</span></span><span class="side hot">active</span></div>
-      <div class="row ready"><span class="st"></span><span class="tx">补真机用例<span class="prio">P1</span></span><span class="side">pending</span></div>
+      <div class="row now"><span class="st"></span><span class="tx">接入三界面<span class="prio p0">P0</span><br><span class="faint">详情：底栏两行、段位按位置与百分比、报告全量列出</span></span><span class="side hot">40%</span></div>
+      <div class="row done"><span class="st"></span><span class="tx">报告分层汇总</span></div>
+      <div class="row blocked"><span class="st"></span><span class="tx">真机验收<span class="prio">P2</span></span><span class="side">blocked</span></div>
+      <div class="row done"><span class="st"></span><span class="tx">补测试与守卫</span></div>
+    </article>
+
+    <article class="card">
+      <div class="h-row"><span class="h-name">报告</span><span class="h-note">全量列出 · 上层汇总下层</span></div>
+      <div class="row"><span class="st" style="border-color:var(--clay)"></span><span class="tx"><span class="mono">L0 19:30–19:45 · 工具 17</span><br>段位改按任务位置映射，完成格不再填在前面。</span></div>
+      <div class="row"><span class="st" style="border-color:var(--clay)"></span><span class="tx"><span class="mono">L1 19:00–20:00 · 工具 56</span><br>汇总本小时三份 L0：详情、报告卡、底栏两行都落定。</span></div>
+      <div class="row"><span class="st" style="border-color:var(--clay)"></span><span class="tx"><span class="mono">L2 16:00–20:00 · 空闲</span><br>这段时间无工具调用，按活跃轮次生成空报告。</span></div>
     </article>
 
     <article class="card">

@@ -1160,6 +1160,7 @@ class NativeShell(
         total = snapshot.todoTotal,
         completed = snapshot.todoCompleted,
         inProgress = snapshot.todoInProgress,
+        segments = snapshot.todoSegments,
       )
       val agent = LiveCount(total = snapshot.agentTotal, running = snapshot.agentRunning)
       // 宿主用 Timeline 代替 Todo 时 todo 为空，这时把时间线叶子计数推给胶囊；
@@ -1169,13 +1170,14 @@ class NativeShell(
           total = snapshot.timeline.total,
           completed = snapshot.timeline.completed,
           inProgress = snapshot.timeline.inProgress,
+          segments = snapshot.timeline.segments,
         )
       } else null
       liveSnapshot = snapshot
       // 目标靶心两处共用同一信号：进行中或受阻才算 active，暂停/完成就熄掉。
       val goalActive = snapshot.goal != null && snapshot.goal.phase != "complete"
       activity.runOnUiThread {
-        footBar?.renderLive(todo, agent, timeline)
+        footBar?.renderLive(todo, agent, timeline, snapshot.timeline.activeTreeTitle)
         footBar?.renderGoal(goalActive)
         drawer?.renderGoal(goalActive)
         if (isLivePanelOpen()) syncLivePanel()

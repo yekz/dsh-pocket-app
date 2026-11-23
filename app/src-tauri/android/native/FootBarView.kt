@@ -26,6 +26,8 @@ class FootBarView(activity: Activity, private val shell: ShellActions) : FrameLa
   private val activeCount: TextView
   private val todoLabel: TextView
   private val agentLabel: TextView
+  /** 胶囊第一行：时间线活动树标题。没有 Timeline 时整行收起。 */
+  private val timelineTitleLabel: TextView
   private val divider: View
   /** 上沿的分格进度条：顶替那条 1dp 分隔线，把「还剩几件」画在最显眼的一条线上。 */
   private val progress: SegmentBar
@@ -129,19 +131,13 @@ class FootBarView(activity: Activity, private val shell: ShellActions) : FrameLa
 
     todoLabel = Theme.text(activity, 11f, p.faint, Theme.Face.MONO)
     agentLabel = Theme.text(activity, 11f, p.faint, Theme.Face.MONO)
+    timelineTitleLabel = Theme.text(activity, 11f, p.faint, Theme.Face.SERIF)
     goalGlyph = Glyphs.Target(activity, p.lan, 13f)
-    capsule = LinearLayout(activity).apply {
+    // 胶囊两行：第一行时间线标题（有 Timeline 时才出现），第二行任务/子代理计数。
+    // 标题在上：它是「现在在做什么」，计数是补充；没有 Timeline 时仍是一行计数。
+    val countsRow = LinearLayout(activity).apply {
       orientation = LinearLayout.HORIZONTAL
       gravity = Gravity.CENTER_VERTICAL
-      // 点一下 = 摊开原生浮窗（任务 / 目标 / 智能体团队 / 共享任务），再点收起。
-      // 为了看一眼进度先开抽屉、再滑回对话，是这颗胶囊最没道理的地方。
-      // 四周留 10×6 的空白把点击区撑到手指够得着。
-      isClickable = true
-      isFocusable = true
-      setPadding(dp(10f), dp(6f), dp(10f), dp(6f))
-      visibility = GONE
-      setOnClickListener { shell.toggleLivePanel() }
-      // 靶心在最前：有目标在跑时，一眼先看见它，再看后面的计数。
       addView(
         goalGlyph,
         LinearLayout.LayoutParams(dp(13f), dp(13f)).apply {
@@ -155,6 +151,29 @@ class FootBarView(activity: Activity, private val shell: ShellActions) : FrameLa
         LinearLayout.LayoutParams(ViewGroup.LayoutParams.WRAP_CONTENT, ViewGroup.LayoutParams.WRAP_CONTENT).apply {
           leftMargin = dp(CAPSULE_GAP_DP)
         },
+      )
+    }
+    capsule = LinearLayout(activity).apply {
+      orientation = LinearLayout.VERTICAL
+      gravity = Gravity.CENTER
+      // 点一下 = 摊开原生浮窗（任务 / 目标 / 智能体团队 / 共享任务），再点收起。
+      // 为了看一眼进度先开抽屉、再滑回对话，是这颗胶囊最没道理的地方。
+      // 四周留 10×6 的空白把点击区撑到手指够得着。
+      isClickable = true
+      isFocusable = true
+      setPadding(dp(10f), dp(6f), dp(10f), dp(6f))
+      visibility = GONE
+      setOnClickListener { shell.toggleLivePanel() }
+      // maxWidth 是 TextView 的属性，不是 LayoutParams 的。写进参数里 Kotlin 编译不过。
+      timelineTitleLabel.maxWidth = dp(CAPSULE_MAX_TITLE_DP.toFloat())
+      addView(
+        timelineTitleLabel,
+        LinearLayout.LayoutParams(ViewGroup.LayoutParams.WRAP_CONTENT, ViewGroup.LayoutParams.WRAP_CONTENT),
+      )
+      timelineTitleLabel.visibility = View.GONE
+      addView(
+        countsRow,
+        LinearLayout.LayoutParams(ViewGroup.LayoutParams.WRAP_CONTENT, ViewGroup.LayoutParams.WRAP_CONTENT),
       )
     }
 
@@ -314,10 +333,10 @@ class FootBarView(activity: Activity, private val shell: ShellActions) : FrameLa
 
   /**
    * `timeline` 非空表示宿主用 Timeline 代替了 Todo：这时它就是任务的真相，
-   * 胶囊文案写「时间线」、顶部分格条也用它的计数。壳保证 timeline 与 todo 不同时给值，
+   * 胶囊第一行写活动树标题、第二行写计数，顶部分格条也用它的计数。壳保证 timeline 与 todo 不同时给值，
    * 底栏不做二选一，避免两处各报一个数。
    */
-  fun renderLive(todo: LiveCount?, agent: LiveCount?, timeline: LiveCount? = null) {
+  fun renderLive(todo: LiveCount?, agent: LiveCount?, timeline: LiveCount? = null, timelineTitle: String = "") {
     val p = Theme.palette(context)
     val task = timeline ?: todo
     val todoText = task?.let { count ->
@@ -334,7 +353,9 @@ class FootBarView(activity: Activity, private val shell: ShellActions) : FrameLa
     val total = task?.total ?: 0
     if (total > 0) {
       progress.colors(p.done, p.clay, p.lineStrong)
-      progress.setCounts(total, task?.completed ?: 0, task?.inProgress ?: 0)
+      // 段位里有逐条任务的状态与百分比就按位置画；老页面没带段位才退回计数画法。
+      if (task?.segments?.isNotEmpty() == true) progress.setSegments(task.segments)
+      else progress.setCounts(total, task?.completed ?: 0, task?.inProgress ?: 0)
       progress.visibility = VISIBLE
       divider.visibility = GONE
     } else {
@@ -350,9 +371,13 @@ class FootBarView(activity: Activity, private val shell: ShellActions) : FrameLa
     agentLabel.text = agentText
     todoLabel.visibility = if (todoText.isEmpty()) GONE else VISIBLE
     agentLabel.visibility = if (agentText.isEmpty()) GONE else VISIBLE
+    // 第一行是活动树标题：有 Timeline 且标题非空才出现，占一排；没有就退回单行胶囊。
+    val title = if (timeline != null) timelineTitle else ""
+    timelineTitleLabel.text = title
+    timelineTitleLabel.visibility = if (title.isEmpty()) GONE else VISIBLE
     applyCapsuleColors()
     // 有目标时即使计数为空也要露出胶囊——靶心本身就是「有目标在跑」的信号。
-    capsule.visibility = if (todoText.isEmpty() && agentText.isEmpty() && !goalActive) GONE else VISIBLE
+    capsule.visibility = if (todoText.isEmpty() && agentText.isEmpty() && title.isEmpty() && !goalActive) GONE else VISIBLE
   }
 
   /**
@@ -387,12 +412,14 @@ class FootBarView(activity: Activity, private val shell: ShellActions) : FrameLa
     val p = Theme.palette(context)
     if (panelOpen) {
       capsule.background = Theme.rounded(p.clayWash, dp(10f).toFloat())
+      timelineTitleLabel.setTextColor(p.clayDeep)
       todoLabel.setTextColor(p.clayDeep)
       agentLabel.setTextColor(p.clayDeep)
       goalGlyph.setColor(p.clayDeep)
       return
     }
     capsule.background = null
+    timelineTitleLabel.setTextColor(p.ink2)
     todoLabel.setTextColor(if ((lastTodo?.inProgress ?: 0) > 0) p.lan else p.faint)
     agentLabel.setTextColor(if ((lastAgent?.running ?: 0) > 0) p.lan else p.faint)
     goalGlyph.setColor(p.lan)
@@ -474,6 +501,8 @@ class FootBarView(activity: Activity, private val shell: ShellActions) : FrameLa
   companion object {
     const val BAR_DP = 40f
     const val HIT_DP = 38f
+    /** 胶囊第一行标题的最宽值：再长会顶满屏幕，超出的字由 TextView 自己截。 */
+    const val CAPSULE_MAX_TITLE_DP = 200
     /**
      * 横屏右侧竖轨的宽度。
      *
@@ -501,4 +530,6 @@ data class LiveCount(
   val completed: Int = 0,
   val inProgress: Int = 0,
   val running: Int = 0,
+  /** 一格一条任务的状态与百分比；空表示老页面没带，底栏退回前 N 格的画法。 */
+  val segments: List<BarSegment> = emptyList(),
 )

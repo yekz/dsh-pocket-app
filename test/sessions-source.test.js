@@ -120,7 +120,10 @@ test('任务进度只读「进行中」那一列：跑着的、等回答的、�
     },
   ]);
   assert.deepEqual(observed.sort(), ['s-ask', 's-review', 's-run'], '空闲的与空会话不该被观察');
-  assert.deepEqual(tasks['s-run'], { total: 1, completed: 1, inProgress: 0, pending: 0 });
+  assert.deepEqual(tasks['s-run'], {
+    total: 1, completed: 1, inProgress: 0, pending: 0,
+    segments: [{ state: 'completed', progress: 1 }],
+  });
   assert.equal(tasks['s-idle'], undefined, '没有候选就没有条目，壳据此不画进度条');
 });
 
@@ -184,7 +187,10 @@ test('单条会话读失败只丢它自己：一条坏了不能拖垮整列进�
     { sessionId: 's-ok', updatedAt: 1, running: true },
   ]);
   assert.equal(tasks['s-bad'], undefined);
-  assert.deepEqual(tasks['s-ok'], { total: 1, completed: 1, inProgress: 0, pending: 0 });
+  assert.deepEqual(tasks['s-ok'], {
+    total: 1, completed: 1, inProgress: 0, pending: 0,
+    segments: [{ state: 'completed', progress: 1 }],
+  });
 });
 
 // ---- Timeline 回退：宿主用 Timeline 代替 todos 时，抽屉进行中区仍要有进度 ----
@@ -226,7 +232,8 @@ test('任务进度：没有 todos 但有 timeline 时回退到叶子计数，并
   const tasks = await src.listTasks([{ sessionId: 's-tl', updatedAt: 1, running: true }]);
   assert.deepEqual(tasks['s-tl'], {
     total: 2, completed: 1, inProgress: 1, pending: 0, source: 'timeline',
-  }, '组不重复计数；source 让抽屉知道该画「线」标记');
+    segments: [{ state: 'completed', progress: 1 }, { state: 'inProgress', progress: 0 }],
+  }, '组不重复计数；segments 按叶子位置给抽屉画条');
 });
 
 test('任务进度：todos 有条目时优先 todos，不被 timeline 顶掉', async () => {
@@ -243,7 +250,10 @@ test('任务进度：todos 有条目时优先 todos，不被 timeline 顶掉', a
     },
   });
   const tasks = await src.listTasks([{ sessionId: 's-both', updatedAt: 1, running: true }]);
-  assert.deepEqual(tasks['s-both'], { total: 1, completed: 1, inProgress: 0, pending: 0 });
+  assert.deepEqual(tasks['s-both'], {
+    total: 1, completed: 1, inProgress: 0, pending: 0,
+    segments: [{ state: 'completed', progress: 1 }],
+  });
   assert.equal(tasks['s-both'].source, undefined, 'todos 优先时不带 source');
 });
 

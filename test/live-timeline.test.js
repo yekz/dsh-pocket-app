@@ -5,7 +5,7 @@
 import test from 'node:test';
 import assert from 'node:assert/strict';
 
-import { emptyLive, summarizeTimeline } from '../lib/live.mjs';
+import { emptyLive, summarizeTimeline, timelineSegments, summarizeReports, todoSegments } from '../lib/live.mjs';
 
 /** 造一棵树：叶子写 status，组靠 children 里的 parent 指回它。 */
 function leaf(id, status, extra = {}) {
@@ -91,14 +91,14 @@ test('activeTreeId 选中的树优先，认不出时退回第一棵', () => {
   assert.deepEqual(fallback.items.map((i) => i.title), ['x'], 'activeTreeId 对不上时用第一棵');
 });
 
-test('明细带优先级与逐条进度，超长标题截断，最多 8 条', () => {
+test('明细全量列出：有多少条列多少条，只截标题不吞条目', () => {
   const tasks = Array.from({ length: 12 }, (_, i) =>
     leaf(`t${i}`, 'pending', { title: 'x'.repeat(200), priority: i === 0 ? 'P0' : null, done: [i, 12] }));
   const out = summarizeTimeline({ trees: [{ id: 't', tasks }], activeTreeId: 't' });
-  assert.equal(out.items.length, 8, '明细封顶 8 条，计数仍报 12');
+  assert.equal(out.items.length, 12, '12 条全列，不截断');
   assert.equal(out.total, 12);
   assert.equal(out.items[0].priority, 'P0');
-  assert.equal(out.items[0].title.length, 121, '120 字 + 省略号');
+  assert.equal(out.items[0].title.length, 121, '只截超长标题到 120 字 + 省略号');
   assert.deepEqual(out.items[0].done, [0, 12]);
 });
 
@@ -128,4 +128,122 @@ test('emptyLive 带空 timeline，老页面拿到完整形状', () => {
   assert.equal(live.timeline.enabled, false);
   assert.equal(live.timeline.total, 0);
   assert.deepEqual(live.timeline.items, []);
+});
+
+// ---- 分段进度：一格对应一条任务，按各自位置与自身百分比填 ----
+
+test('时间线段位：一条任务一格，完成/进行/待办按各自位置，不按「前 N 格」', () => {
+  const segs = timelineSegments({
+    trees: [{
+      id: 't',
+      tasks: [
+        leaf('a', 'pending'),
+        leaf('b', 'done'),
+        leaf('c', 'active', { done: [2, 5] }),
+        leaf('d', 'blocked'),
+        leaf('e', 'done'),
+      ],
+    }],
+    activeTreeId: 't',
+  });
+  assert.deepEqual(segs, [
+    { state: 'pending', progress: 0 },
+    { state: 'completed', progress: 1 },
+    { state: 'inProgress', progress: 0.4 },
+    { state: 'blocked', progress: 0 },
+    { state: 'completed', progress: 1 },
+  ], '第 2 条完成就第 2 格绿，不是前两格绿；第 3 条 2/5 就是 40% 填充');
+});
+
+test('时间线段位：组不占格，retired 不占格', () => {
+  const segs = timelineSegments({
+    trees: [{
+      id: 't',
+      tasks: [
+        leaf('g', 'active'),
+        leaf('l1', 'done', { parent: 'g' }),
+        leaf('l2', 'retired', { parent: 'g' }),
+        leaf('l3', 'pending', { parent: 'g' }),
+      ],
+    }],
+    activeTreeId: 't',
+  });
+  assert.deepEqual(segs, [
+    { state: 'completed', progress: 1 },
+    { state: 'pending', progress: 0 },
+  ]);
+});
+
+test('todos 段位：一条一格，status 映射到状态，无百分比', () => {
+  assert.deepEqual(
+    todoSegments([
+      { content: 'a', status: 'pending' },
+      { content: 'b', status: 'in_progress' },
+      { content: 'c', status: 'completed' },
+    ]),
+    [
+      { state: 'pending', progress: 0 },
+      { state: 'inProgress', progress: 1 },
+      { state: 'completed', progress: 1 },
+    ],
+  );
+  assert.deepEqual(todoSegments(undefined), [], '没有 todos 时给空段位');
+});
+
+test('段位全量：70 条给 70 格，不截断', () => {
+  const tasks = Array.from({ length: 70 }, (_, i) => leaf(`t${i}`, 'pending'));
+  const segs = timelineSegments({ trees: [{ id: 't', tasks }], activeTreeId: 't' });
+  assert.equal(segs.length, 70);
+});
+
+// ---- 明细带详情 ----
+
+test('明细带 note 与 details，超长截断', () => {
+  const out = summarizeTimeline({
+    trees: [{
+      id: 't',
+      tasks: [leaf('a', 'active', { note: '短注', details: '长文'.repeat(300) })],
+    }],
+    activeTreeId: 't',
+  });
+  assert.equal(out.items[0].note, '短注');
+  assert.equal(out.items[0].details.length, 600, '详情全量下发，不在数据层截断');
+});
+
+// ---- 报告：三层摘要，取最近几条 ----
+
+test('报告折叠：取最近 N 条，保留层级/时间/来源与三段摘要', () => {
+  const reports = [
+    { id: 'r1', level: 0, start: 100, end: 200, source: 'model', toolCount: 5,
+      summary: { progress: ['做了 A'], uncertainties: ['不确定 B'], userActions: ['用户选了 C'] } },
+    { id: 'r2', level: 1, start: 300, end: 400, source: 'no-activity', toolCount: 0,
+      summary: { progress: [], uncertainties: [], userActions: [] } },
+  ];
+  const out = summarizeReports(reports);
+  assert.deepEqual(out, [
+    {
+      id: 'r2', level: 1, start: 300, end: 400, source: 'no-activity', toolCount: 0,
+      progress: [], uncertainties: [], userActions: [],
+    },
+    {
+      id: 'r1', level: 0, start: 100, end: 200, source: 'model', toolCount: 5,
+      progress: ['做了 A'], uncertainties: ['不确定 B'], userActions: ['用户选了 C'],
+    },
+  ], '按 end 倒序，新的在前');
+});
+
+test('报告全量列出：10 份给 10 份，摘要每段也全列', () => {
+  const reports = Array.from({ length: 10 }, (_, i) => ({
+    id: `r${i}`, level: 0, start: i * 10, end: i * 10 + 5, source: 'model', toolCount: i,
+    summary: { progress: ['a', 'b', 'c', 'd', 'e'], uncertainties: [], userActions: [] },
+  }));
+  const out = summarizeReports(reports);
+  assert.equal(out.length, 10);
+  assert.equal(out[0].progress.length, 5, '摘要 5 行全列，不砍到 3 行');
+});
+
+test('报告折叠：坏形状与空数组不抛错', () => {
+  for (const bad of [undefined, null, 'x', 7, { reports: 'x' }]) {
+    assert.deepEqual(summarizeReports(bad), []);
+  }
 });

@@ -14,6 +14,7 @@ import android.widget.LinearLayout
 import android.widget.ScrollView
 import android.widget.TextView
 import android.content.res.Configuration
+import org.json.JSONArray
 import org.json.JSONObject
 import java.util.Calendar
 
@@ -222,6 +223,7 @@ class LivePanelView(private val activity: Activity, private val shell: ShellActi
     // 空的那段整块不出现：五张空卡叠在一起，等于让人逐个确认「这里也没有」。
     // 时间线卡排在任务卡前面：宿主用 Timeline 代替 Todo 时，它才是当前任务的真相。
     if (snapshot.timeline.total > 0) addCard(timelineCard(snapshot))
+    if (snapshot.timeline.reports.isNotEmpty()) addCard(reportCard(snapshot))
     if (snapshot.goal != null) addCard(goalCard(snapshot))
     if (snapshot.todoTotal > 0) addCard(tasksCard(snapshot))
     if (snapshot.agentTotal > 0) addCard(teamCard(snapshot))
@@ -245,7 +247,7 @@ class LivePanelView(private val activity: Activity, private val shell: ShellActi
     )
   }
 
-  // ---- 五张卡 ----
+  // ---- 六张卡 ----
 
   /**
    * 时间线卡：DSH 的 Timeline 工具代替 Todo 时，这里才是「现在在做什么」的真相。
@@ -254,7 +256,6 @@ class LivePanelView(private val activity: Activity, private val shell: ShellActi
    */
   private fun timelineCard(snapshot: LiveSnapshot): View {
     val tl = snapshot.timeline
-    val pending = (tl.total - tl.completed - tl.inProgress).coerceAtLeast(0)
     val note = buildString {
       if (tl.activeTreeTitle.isNotEmpty()) append(tl.activeTreeTitle).append(" · ")
       append("${tl.completed}/${tl.total}")
@@ -262,7 +263,8 @@ class LivePanelView(private val activity: Activity, private val shell: ShellActi
     }
     val card = card("时间线", note, noteTight = true)
     val bar = SegmentBar(activity).colors(p.done, p.clay, p.lineStrong)
-    bar.setCounts(tl.total, tl.completed, tl.inProgress)
+    if (tl.segments.isNotEmpty()) bar.setSegments(tl.segments)
+    else bar.setCounts(tl.total, tl.completed, tl.inProgress)
     card.body.addView(
       bar,
       LinearLayout.LayoutParams(ViewGroup.LayoutParams.MATCH_PARENT, dp(3f)).apply {
@@ -274,11 +276,9 @@ class LivePanelView(private val activity: Activity, private val shell: ShellActi
       card.body.addView(empty("活动树还没有叶子任务"))
       return card.root
     }
+    // 数据层不再截断：有多少条叶子就列多少条，条数由滚动区承接。
     for (item in tl.items) {
       card.body.addView(timelineRow(item))
-    }
-    if (pending > 0 && tl.items.size < tl.total) {
-      card.body.addView(empty("还有 ${tl.total - tl.items.size} 条未列出"))
     }
     return card.root
   }
@@ -300,17 +300,91 @@ class LivePanelView(private val activity: Activity, private val shell: ShellActi
       rightMargin = dp(8f)
     })
     val done = item.status == "done"
+    val textCol = LinearLayout(activity).apply { orientation = LinearLayout.VERTICAL }
     val tx = Theme.text(activity, 12.5f, if (done) p.faint else p.ink2).apply {
       text = item.title
       maxLines = 2
       ellipsize = TextUtils.TruncateAt.END
       if (done) paintFlags = paintFlags or Paint.STRIKE_THRU_TEXT_FLAG
     }
-    row.addView(tx, LinearLayout.LayoutParams(0, ViewGroup.LayoutParams.WRAP_CONTENT, 1f))
+    textCol.addView(tx, LinearLayout.LayoutParams(ViewGroup.LayoutParams.MATCH_PARENT, ViewGroup.LayoutParams.WRAP_CONTENT))
+    // 详情是任务真正「做了什么」，不是装饰：有就画在标题下面，小字灰底，折叠两行。
+    if (item.details.isNotEmpty()) {
+      textCol.addView(
+        Theme.text(activity, 10.5f, p.faint).apply {
+          text = item.details
+          maxLines = 2
+          ellipsize = TextUtils.TruncateAt.END
+        },
+        LinearLayout.LayoutParams(ViewGroup.LayoutParams.MATCH_PARENT, ViewGroup.LayoutParams.WRAP_CONTENT).apply {
+          topMargin = dp(2f)
+        },
+      )
+    } else if (item.note.isNotEmpty()) {
+      textCol.addView(
+        Theme.text(activity, 10.5f, p.faint).apply {
+          text = item.note
+          maxLines = 2
+          ellipsize = TextUtils.TruncateAt.END
+        },
+        LinearLayout.LayoutParams(ViewGroup.LayoutParams.MATCH_PARENT, ViewGroup.LayoutParams.WRAP_CONTENT).apply {
+          topMargin = dp(2f)
+        },
+      )
+    }
+    row.addView(textCol, LinearLayout.LayoutParams(0, ViewGroup.LayoutParams.WRAP_CONTENT, 1f))
     if (item.priority == "P0" || item.priority == "P1") {
       row.addView(side(item.priority, hot = item.priority == "P0"), sideLp())
     }
     return row
+  }
+
+  /**
+   * 报告卡：Timeline 的分层定时小结。L0 每 15 分钟、L1 每小时、L2 每 4 小时，
+   * 上层汇总下层已存的报告。这里只列最近三份，每份给时段、来源与「进展」首行，
+   * 全文仍留在宿主侧栏的报告页签。
+   */
+  private fun reportCard(snapshot: LiveSnapshot): View {
+    val reports = snapshot.timeline.reports
+    val card = card("报告", "${reports.size} 份 · 最近 ${hhmm(reports.first().end)}")
+    for (report in reports) {
+      val row = LinearLayout(activity).apply {
+        orientation = LinearLayout.HORIZONTAL
+        gravity = Gravity.TOP
+        setPadding(0, dp(6f), 0, dp(6f))
+      }
+      row.addView(
+        Theme.text(activity, 10f, p.clay, Theme.Face.MONO).apply {
+          text = "L${report.level}"
+        },
+        LinearLayout.LayoutParams(dp(22f), ViewGroup.LayoutParams.WRAP_CONTENT),
+      )
+      val body = LinearLayout(activity).apply { orientation = LinearLayout.VERTICAL }
+      val span = if (report.start > 0 && report.end > report.start) {
+        "${hhmm(report.start)}–${hhmm(report.end)}"
+      } else hhmm(report.end)
+      val source = if (report.source == "no-activity") "空闲" else "工具 ${report.toolCount}"
+      body.addView(
+        Theme.text(activity, 10f, p.faint, Theme.Face.MONO).apply { text = "$span · $source" },
+        LinearLayout.LayoutParams(ViewGroup.LayoutParams.MATCH_PARENT, ViewGroup.LayoutParams.WRAP_CONTENT),
+      )
+      val first = report.progress.firstOrNull().orEmpty()
+      if (first.isNotEmpty()) {
+        body.addView(
+          Theme.text(activity, 12f, p.ink2).apply {
+            text = first
+            maxLines = 2
+            ellipsize = TextUtils.TruncateAt.END
+          },
+          LinearLayout.LayoutParams(ViewGroup.LayoutParams.MATCH_PARENT, ViewGroup.LayoutParams.WRAP_CONTENT).apply {
+            topMargin = dp(2f)
+          },
+        )
+      }
+      row.addView(body, LinearLayout.LayoutParams(0, ViewGroup.LayoutParams.WRAP_CONTENT, 1f))
+      card.body.addView(row)
+    }
+    return card.root
   }
 
   private fun tasksCard(snapshot: LiveSnapshot): View {
@@ -330,7 +404,8 @@ class LivePanelView(private val activity: Activity, private val shell: ShellActi
     if (snapshot.todoTotal > 0) {
       // 与底栏上沿同一个画法：完成格绿、进行中陶土、其余留轨。
       val bar = SegmentBar(activity).colors(p.done, p.clay, p.lineStrong)
-      bar.setCounts(snapshot.todoTotal, snapshot.todoCompleted, snapshot.todoInProgress)
+      if (snapshot.todoSegments.isNotEmpty()) bar.setSegments(snapshot.todoSegments)
+      else bar.setCounts(snapshot.todoTotal, snapshot.todoCompleted, snapshot.todoInProgress)
       card.body.addView(
         bar,
         LinearLayout.LayoutParams(ViewGroup.LayoutParams.MATCH_PARENT, dp(3f)).apply {
@@ -705,6 +780,7 @@ class LivePanelView(private val activity: Activity, private val shell: ShellActi
 /** 一次读数的完整快照：底栏只用计数，浮窗要全部。 */
 data class LiveSnapshot(
   val todos: List<LiveTodo> = emptyList(),
+  val todoSegments: List<BarSegment> = emptyList(),
   val todoTotal: Int = 0,
   val todoCompleted: Int = 0,
   val todoInProgress: Int = 0,
@@ -761,6 +837,8 @@ data class LiveTimeline(
   val inProgress: Int = 0,
   val reportCount: Int = 0,
   val items: List<LiveTimelineTask> = emptyList(),
+  val segments: List<BarSegment> = emptyList(),
+  val reports: List<LiveReport> = emptyList(),
 )
 
 /** 时间线叶子一条：status 原样透传（done/active/pending/blocked/paused），P0/P1 标在行尾。 */
@@ -768,6 +846,18 @@ data class LiveTimelineTask(
   val title: String,
   val status: String,
   val priority: String,
+  val details: String = "",
+  val note: String = "",
+)
+
+/** 一份定时报告：level 0/1/2，start/end 是它覆盖的时间窗，progress 是摘要首段。 */
+data class LiveReport(
+  val level: Int = 0,
+  val start: Long = 0L,
+  val end: Long = 0L,
+  val source: String = "",
+  val toolCount: Int = 0,
+  val progress: List<String> = emptyList(),
 )
 
 /**
@@ -780,6 +870,49 @@ data class LiveTimelineTask(
 private fun str(o: JSONObject, key: String): String {
   val v = o.optString(key, "")
   return if (v == "null" || v == "NULL") "" else v
+}
+
+/** JSON 的 null 经 optString 会变成字符串 "null"，统一当空看。 */
+private fun segmentsOf(arr: JSONArray?): List<BarSegment> {
+  if (arr == null) return emptyList()
+  val out = ArrayList<BarSegment>(arr.length())
+  for (i in 0 until arr.length()) {
+    val o = arr.optJSONObject(i) ?: continue
+    out.add(
+      BarSegment(
+        state = str(o, "state").ifEmpty { "pending" },
+        progress = o.optDouble("progress", 0.0).coerceIn(0.0, 1.0).toFloat(),
+      ),
+    )
+  }
+  return out
+}
+
+private fun reportsOf(arr: JSONArray?): List<LiveReport> {
+  if (arr == null) return emptyList()
+  val out = ArrayList<LiveReport>(arr.length())
+  for (i in 0 until arr.length()) {
+    val r = arr.optJSONObject(i) ?: continue
+    val progress = ArrayList<String>()
+    val pa = r.optJSONArray("progress")
+    if (pa != null) {
+      for (j in 0 until pa.length()) {
+        val line = pa.optString(j, "")
+        if (line.isNotEmpty() && line != "null") progress.add(line)
+      }
+    }
+    out.add(
+      LiveReport(
+        level = r.optInt("level", 0),
+        start = r.optLong("start", 0L),
+        end = r.optLong("end", 0L),
+        source = str(r, "source"),
+        toolCount = r.optInt("toolCount", 0),
+        progress = progress,
+      ),
+    )
+  }
+  return out
 }
 
 fun parseLiveSnapshot(raw: String?): LiveSnapshot? {
@@ -863,6 +996,8 @@ fun parseLiveSnapshot(raw: String?): LiveSnapshot? {
           title = str(item, "title"),
           status = str(item, "status").ifEmpty { "pending" },
           priority = str(item, "priority"),
+          details = str(item, "details"),
+          note = str(item, "note"),
         ),
       )
     }
@@ -878,8 +1013,11 @@ fun parseLiveSnapshot(raw: String?): LiveSnapshot? {
       inProgress = timeline.optInt("inProgress", 0),
       reportCount = timeline.optInt("reportCount", 0),
       items = timelineItems,
+      segments = segmentsOf(timeline.optJSONArray("segments")),
+      reports = reportsOf(timeline.optJSONArray("reports")),
     ),
     todos = items,
+    todoSegments = segmentsOf(todos?.optJSONArray("segments")),
     todoTotal = todos?.optInt("total", 0) ?: 0,
     todoCompleted = todos?.optInt("completed", 0) ?: 0,
     todoInProgress = todos?.optInt("inProgress", 0) ?: 0,

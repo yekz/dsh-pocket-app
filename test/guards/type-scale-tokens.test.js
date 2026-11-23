@@ -47,12 +47,12 @@ test('app.css 正文与思考行距引用 token，不再写死 1.62 / 1.65 / 1.5
   assert.doesNotMatch(css, /\.act-detail \.bot-text[^}]*line-height:\s*1\.55/, '明细正文禁止写死 1.55');
 });
 
-test('Theme.kt 排版常量 = 实时基准：正文 14sp/1.4、思考 14sp/1.4、默认 1.15', () => {
+test('Theme.kt 排版常量 = 实时基准：正文 14sp/1.4、思考 13sp/1.4、默认 1.15', () => {
   const kt = read(THEME);
   assert.match(kt, /BODY_LINE_SPACING\s*=\s*1\.4f/, '正文行距必须是 1.4f');
   assert.match(kt, /THINK_LINE_SPACING\s*=\s*1\.4f/, '思考行距必须是 1.4f');
-  assert.match(kt, /BODY_TEXT_SP\s*=\s*12f/, '正文字号必须是 12sp');
-  assert.match(kt, /THINK_TEXT_SP\s*=\s*12f/, '思考字号必须是 12sp');
+  assert.match(kt, /BODY_TEXT_SP\s*=\s*14f/, '正文字号必须是 14sp');
+  assert.match(kt, /THINK_TEXT_SP\s*=\s*13f/, '思考字号必须是 13sp');
   assert.match(kt, /tv\.setLineSpacing\(0f, 1\.15f\)/, '默认 UI 行距必须是 1.15f');
   assert.doesNotMatch(kt, /setLineSpacing\(0f, 1\.4f\)/, '禁止保留 1.4f 默认行距');
 });

@@ -201,9 +201,9 @@ object Theme {
   /** 思考正文行高（DESIGN_SPEC §3 思考 1.7，衬线）。 */
   const val THINK_LINE_SPACING = 1.4f
   /** 正文字号（DESIGN_SPEC §3 级别 3 = 16sp）。 */
-  const val BODY_TEXT_SP = 12f
+  const val BODY_TEXT_SP = 14f
   /** 思考正文字号（衬线，DESIGN_SPEC §3 级别 2 = 14sp）。 */
-  const val THINK_TEXT_SP = 12f
+  const val THINK_TEXT_SP = 13f
 
   /** 正文 TextView：16sp + 1.6 行高，与网页版 .bot-text 一致。 */
   fun bodyText(context: Context, color: Int, face: Face = Face.SANS): TextView =

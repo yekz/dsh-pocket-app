@@ -48,6 +48,9 @@ object Markdown {
   private const val CODE_PAD_DP = 10f
   private const val RULE_GAP_DP = 8f
   private const val STROKE_PX = 1f
+  /** 每层列表缩进 16dp；首行与续行同宽，圆点画在缩进槽左侧。 */
+  private const val LIST_INDENT_DP = 16f
+  private const val BULLET_RADIUS_DP = 2f
 
   private val HR_RE = Regex("^\\s*(-{3,}|\\*{3,}|_{3,})\\s*$")
   private val QUOTE_RE = Regex("^\\s*>\\s?(.*)$")
@@ -348,6 +351,20 @@ object Markdown {
     return false
   }
 
+  /** 列表项的惰性续行：非空且不是新块起点，就并入当前项，缩进才会对齐。 */
+  private fun appendListContinuations(
+    context: Context, palette: Theme.Palette, out: SpannableStringBuilder,
+    lines: List<String>, next: Int, onLink: (String) -> Unit,
+  ): Int {
+    var j = next
+    while (j < lines.size && lines[j].isNotBlank() && !isBlockStart(lines[j])) {
+      out.append('\n')
+      inline(context, palette, out, lines[j].trimStart(), onLink)
+      j++
+    }
+    return j
+  }
+
   /**
    * 引用块内部：标题、列表、任务项、普通段落都在这里解析。
    * `> ##### 🔴 …` 与 `> - 问题描述：…` 必须成为真正的块，不能留下字面符号。
@@ -383,8 +400,8 @@ object Markdown {
           ms, out.length, Spanned.SPAN_EXCLUSIVE_EXCLUSIVE)
         inline(context, palette, out, task.groupValues[3], onLink)
         val depth = (task.groupValues[1].length / 2).coerceAtMost(3)
-        val first = dp(context, 12f) + dp(context, 12f * depth)
-        out.setSpan(ListIndent(first, first + dp(context, 18f)), s, out.length, Spanned.SPAN_EXCLUSIVE_EXCLUSIVE)
+        val first = dp(context, LIST_INDENT_DP * (depth + 1))
+        out.setSpan(ListIndent(first, first), s, out.length, Spanned.SPAN_EXCLUSIVE_EXCLUSIVE)
         out.append('\n')
         continue
       }
@@ -394,10 +411,10 @@ object Markdown {
         val s = out.length
         val spaces = if (bullet != null) bullet.groupValues[1].length else ordered!!.groupValues[1].length
         val depth = (spaces / 2).coerceAtMost(3)
-        val first = dp(context, 12f) + dp(context, 12f * depth)
+        val first = dp(context, LIST_INDENT_DP * (depth + 1))
         if (bullet != null) {
           inline(context, palette, out, bullet.groupValues[2], onLink)
-          out.setSpan(BulletDot(palette.ink2, first, dp(context, 2f).toFloat()),
+          out.setSpan(BulletDot(palette.ink2, first, dp(context, BULLET_RADIUS_DP).toFloat()),
             s, out.length, Spanned.SPAN_EXCLUSIVE_EXCLUSIVE)
         } else {
           val ls = out.length
@@ -405,7 +422,7 @@ object Markdown {
           out.setSpan(ForegroundColorSpan(palette.ink2), ls, out.length, Spanned.SPAN_EXCLUSIVE_EXCLUSIVE)
           inline(context, palette, out, ordered.groupValues[3], onLink)
         }
-        out.setSpan(ListIndent(first, first + dp(context, 18f)), s, out.length, Spanned.SPAN_EXCLUSIVE_EXCLUSIVE)
+        out.setSpan(ListIndent(first, first), s, out.length, Spanned.SPAN_EXCLUSIVE_EXCLUSIVE)
         out.append('\n')
         continue
       }
@@ -561,10 +578,10 @@ object Markdown {
           ms, out.length, Spanned.SPAN_EXCLUSIVE_EXCLUSIVE)
         inline(context, palette, out, task.groupValues[3], onLink)
         val depth = (task.groupValues[1].length / 2).coerceAtMost(3)
-        val first = indentPx + dp(context, 12f * depth)
-        out.setSpan(ListIndent(first, first + dp(context, 18f)), s, out.length, Spanned.SPAN_EXCLUSIVE_EXCLUSIVE)
+        val first = dp(context, LIST_INDENT_DP * (depth + 1))
+        i = appendListContinuations(context, palette, out, lines, i + 1, onLink)
         out.append("\n")
-        i++
+        out.setSpan(ListIndent(first, first), s, out.length, Spanned.SPAN_EXCLUSIVE_EXCLUSIVE)
         continue
       }
       // 列表
@@ -575,23 +592,23 @@ object Markdown {
         val s = out.length
         val spaces = if (bullet != null) bullet.groupValues[1].length else ordered!!.groupValues[1].length
         val depth = (spaces / 2).coerceAtMost(3)
-        val first = indentPx + dp(context, 12f * depth)
-        m@ run {
-          if (bullet != null) {
-            inline(context, palette, out, bullet.groupValues[2], onLink)
-            out.setSpan(BulletDot(palette.ink2, first, dp(context, 2f).toFloat()),
-              s, out.length, Spanned.SPAN_EXCLUSIVE_EXCLUSIVE)
-          } else {
-            val label = ordered!!.groupValues[2] + ". "
-            val ls = out.length
-            out.append(label)
-            out.setSpan(ForegroundColorSpan(palette.ink2), ls, out.length, Spanned.SPAN_EXCLUSIVE_EXCLUSIVE)
-            inline(context, palette, out, ordered.groupValues[3], onLink)
-          }
+        val first = dp(context, LIST_INDENT_DP * (depth + 1))
+        if (bullet != null) {
+          inline(context, palette, out, bullet.groupValues[2], onLink)
+        } else {
+          val label = ordered!!.groupValues[2] + ". "
+          val ls = out.length
+          out.append(label)
+          out.setSpan(ForegroundColorSpan(palette.ink2), ls, out.length, Spanned.SPAN_EXCLUSIVE_EXCLUSIVE)
+          inline(context, palette, out, ordered.groupValues[3], onLink)
         }
-        out.setSpan(ListIndent(first, first + dp(context, 18f)), s, out.length, Spanned.SPAN_EXCLUSIVE_EXCLUSIVE)
+        i = appendListContinuations(context, palette, out, lines, i + 1, onLink)
         out.append("\n")
-        i++
+        if (bullet != null) {
+          out.setSpan(BulletDot(palette.ink2, first, dp(context, BULLET_RADIUS_DP).toFloat()),
+            s, out.length, Spanned.SPAN_EXCLUSIVE_EXCLUSIVE)
+        }
+        out.setSpan(ListIndent(first, first), s, out.length, Spanned.SPAN_EXCLUSIVE_EXCLUSIVE)
         continue
       }
       if (line.isBlank()) { pendingPara = true; i++; continue }
@@ -635,7 +652,7 @@ object Markdown {
   private fun buildTable(context: Context, palette: Theme.Palette, rows: List<List<String>>): TableLayout {
     val cols = rows.maxOf { it.size }
     val table = TableLayout(context).apply {
-      isStretchAllColumns = true
+      isStretchAllColumns = false
       setBackgroundColor(palette.surface2)
     }
     for ((r, row) in rows.withIndex()) {
@@ -649,10 +666,15 @@ object Markdown {
           if (r == 0) setTypeface(null, Typeface.BOLD)
           setPadding(dp(context, 6f), dp(context, 5f), dp(context, 6f), dp(context, 5f))
           gravity = android.view.Gravity.START or android.view.Gravity.CENTER_VERTICAL
+          // 前面的列按内容自适应，但封顶，长单元格不能把其它列挤出屏幕。
+          if (c < cols - 1) maxWidth = dp(context, 120f)
         }
-        tr.addView(cell, TableRow.LayoutParams(0, TableRow.LayoutParams.WRAP_CONTENT, 1f).apply {
-          setMargins(0, 0, dp(context, 1f), 0)
-        })
+        val params = if (c == cols - 1) {
+          TableRow.LayoutParams(0, TableRow.LayoutParams.WRAP_CONTENT, 1f)
+        } else {
+          TableRow.LayoutParams(TableRow.LayoutParams.WRAP_CONTENT, TableRow.LayoutParams.WRAP_CONTENT)
+        }
+        tr.addView(cell, params.apply { setMargins(0, 0, dp(context, 1f), 0) })
       }
       table.addView(tr, TableLayout.LayoutParams(
         TableLayout.LayoutParams.MATCH_PARENT, TableLayout.LayoutParams.WRAP_CONTENT,
@@ -759,9 +781,11 @@ object Markdown {
           ms, out.length, Spanned.SPAN_EXCLUSIVE_EXCLUSIVE)
         inline(context, palette, out, task.groupValues[3], onLink)
         val depth = (task.groupValues[1].length / 2).coerceAtMost(3)
-        val first = dp(context, 12f) + dp(context, 12f * depth)
-        out.setSpan(ListIndent(first, first + dp(context, 18f)), s, out.length, Spanned.SPAN_EXCLUSIVE_EXCLUSIVE)
-        out.append("\n"); i++; continue
+        val first = dp(context, LIST_INDENT_DP * (depth + 1))
+        i = appendListContinuations(context, palette, out, lines, i + 1, onLink)
+        out.append("\n")
+        out.setSpan(ListIndent(first, first), s, out.length, Spanned.SPAN_EXCLUSIVE_EXCLUSIVE)
+        continue
       }
       val b = BULLET_RE.find(line)
       val o = ORDERED_RE.find(line)
@@ -770,19 +794,23 @@ object Markdown {
         val s = out.length
         val spaces = if (b != null) b.groupValues[1].length else o!!.groupValues[1].length
         val depth = (spaces / 2).coerceAtMost(3)
-        val first = dp(context, 12f) + dp(context, 12f * depth)
+        val first = dp(context, LIST_INDENT_DP * (depth + 1))
         if (b != null) {
           inline(context, palette, out, b.groupValues[2], onLink)
-          out.setSpan(BulletDot(palette.ink2, first, dp(context, 2f).toFloat()),
-            s, out.length, Spanned.SPAN_EXCLUSIVE_EXCLUSIVE)
         } else {
           val ls = out.length
           out.append(o!!.groupValues[2] + ". ")
           out.setSpan(ForegroundColorSpan(palette.ink2), ls, out.length, Spanned.SPAN_EXCLUSIVE_EXCLUSIVE)
           inline(context, palette, out, o.groupValues[3], onLink)
         }
-        out.setSpan(ListIndent(first, first + dp(context, 18f)), s, out.length, Spanned.SPAN_EXCLUSIVE_EXCLUSIVE)
-        out.append("\n"); i++; continue
+        i = appendListContinuations(context, palette, out, lines, i + 1, onLink)
+        out.append("\n")
+        if (b != null) {
+          out.setSpan(BulletDot(palette.ink2, first, dp(context, BULLET_RADIUS_DP).toFloat()),
+            s, out.length, Spanned.SPAN_EXCLUSIVE_EXCLUSIVE)
+        }
+        out.setSpan(ListIndent(first, first), s, out.length, Spanned.SPAN_EXCLUSIVE_EXCLUSIVE)
+        continue
       }
       if (line.isBlank()) { pending = true; i++; continue }
       gap(pending)

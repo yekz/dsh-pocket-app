@@ -513,7 +513,7 @@ test('浮窗有 timeline 叶子时插时间线卡，四段全空判定含 timeli
 
 test('底栏胶囊 renderLive 带 timeline 可选参数，时间线与任务文案二选一', () => {
   const bar = read('FootBarView.kt');
-  assert.match(bar, /fun renderLive\(todo: LiveCount\?, agent: LiveCount\?, timeline: LiveCount\? = null\)/, '胶囊签名要有可选 timeline');
+  assert.match(bar, /fun renderLive\(todo: LiveCount\?, agent: LiveCount\?, timeline: LiveCount\? = null, timelineTitle: String = ""\)/, '胶囊签名带可选 timeline 与标题');
   assert.match(bar, /"时间线 \$\{/, 'timeline 来源写「时间线」文案');
   assert.match(bar, /"任务 \$\{/, 'todos 来源保留「任务」文案');
 });
@@ -521,7 +521,10 @@ test('底栏胶囊 renderLive 带 timeline 可选参数，时间线与任务文�
 test('壳把 timeline 计数从同一份快照推给底栏与进行中区', () => {
   const shell = nativeSource();
   assert.match(shell, /val timeline = if \(snapshot\.timeline\.enabled\)/, '壳要从快照折出 timeline 计数');
-  assert.match(shell, /footBar\?\.renderLive\(todo, agent, timeline\)/, '同一份快照推给底栏胶囊');
+  assert.match(shell, /footBar\?\.renderLive\(todo, agent, timeline, snapshot\.timeline\.activeTreeTitle\)/, '同一份快照推给底栏胶囊，含活动树标题');
+  const footer = read('FootBarView.kt');
+  assert.match(footer, /fun renderLive\(todo: LiveCount\?, agent: LiveCount\?, timeline: LiveCount\? = null, timelineTitle: String = ""\)/, '胶囊签名带标题，作为第一行');
+  assert.match(footer, /timelineTitleLabel\.visibility = if \(title\.isEmpty\(\)\) GONE else VISIBLE/, '无标题收起第一行，退回单行胶囊');
 });
 
 test('抽屉 TaskProgress 带 source，进行中区据此画「线」标记', () => {
@@ -531,6 +534,36 @@ test('抽屉 TaskProgress 带 source，进行中区据此画「线」标记', ()
   const drawer = read('DrawerView.kt');
   assert.match(drawer, /"timeline" ==|\.source == "timeline"/, '进行中区要按 timeline 来源画「线」标记');
 });
+
+// ---- 按实际位置与百分比画分段条 ----
+
+test('SegmentBar 支持逐格状态 + 每格百分比填充，不再靠「前 N 格」', () => {
+  const bar = read('SegmentBar.kt');
+  assert.match(bar, /data class BarSegment\(/, '要有段位类型：一格一条任务');
+  assert.match(bar, /fun setSegments\(segments: List<BarSegment>\)/, '要有设置段位的方法');
+  assert.match(bar, /seg\.progress/, '每格按自己的百分比填充');
+  assert.match(bar, /seg\.state/, '每格按自己的状态选颜色');
+});
+
+test('底栏与抽屉都把段位推给同一个 SegmentBar', () => {
+  const foot = read('FootBarView.kt');
+  const drawer = read('DrawerView.kt');
+  assert.match(foot, /progress\.setSegments\(/, '底栏上沿按段位画');
+  assert.match(drawer, /setSegments\(/, '抽屉进行中行按段位画');
+  const models = read('Models.kt');
+  assert.match(models, /val segments: List<BarSegment> = emptyList\(\)/, 'TaskProgress 要带段位');
+});
+
+test('浮窗时间线行显示 note 与 details，报告单独成卡', () => {
+  const panel = read('LivePanelView.kt');
+  assert.match(panel, /val details: String = ""/, '明细要带详情字段');
+  assert.match(panel, /item\.details\.isNotEmpty\(\)/, '有详情就在行下画出来');
+  assert.match(panel, /private fun reportCard\(/, '报告要有单独的卡');
+  assert.match(panel, /snapshot\.timeline\.reports\.isNotEmpty\(\)/, '有报告才建卡');
+  assert.match(panel, /data class LiveReport\(/, '报告快照类型');
+});
+
+// ---- 既有守卫 ----
 
 test('浮窗层级低于底栏，抽出动画起点把卡片藏到底栏背后', () => {
   // 需求：底栏盖住浮窗；抽出时起点要把整块卡片压到底栏顶边之下，看着像从底栏下面长出来。

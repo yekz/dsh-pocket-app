@@ -39,6 +39,15 @@ test('表头用正文色，不再用主题色', () => {
   assert.match(body, /if \(r == 0\) setTypeface\(null, Typeface\.BOLD\)/, '表头保留加粗区分');
 });
 
+test('列宽按内容自适应，不再均分整行', () => {
+  const body = bodyOf('private fun buildTable(');
+  assert.match(body, /isStretchAllColumns = false/, '禁止所有列强行拉成等宽');
+  assert.match(body, /TableRow\.LayoutParams\.WRAP_CONTENT, TableRow\.LayoutParams\.WRAP_CONTENT/,
+    '前面的列按内容宽度');
+  assert.match(body, /c == cols - 1/, '最后一列吃掉剩余宽度');
+  assert.match(body, /maxWidth = dp\(context, 120f\)/, '自适应列要有上限，长单元格不能挤爆屏幕');
+});
+
 test('表格上下留出独立间距，不跟普通段落共用 4dp', () => {
   assert.match(md, /TABLE_GAP_DP = 12f/, '表格间距要有具名常量');
   const body = bodyOf('fun renderInto(');

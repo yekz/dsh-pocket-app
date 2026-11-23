@@ -19,11 +19,18 @@ import android.view.View
  *
  * 抽屉「进行中」一列与底栏上沿共用这一个画法：两处图案必须是同一套语言。
  */
+/** 一格一条任务：`state` 决定颜色，`progress` 是这一格自己的填充比例（0..1）。 */
+data class BarSegment(
+  val state: String = "pending",
+  val progress: Float = 0f,
+)
+
 class SegmentBar(context: Context) : View(context) {
 
   private var total = 0
   private var completed = 0
   private var inProgress = 0
+  private var segments: List<BarSegment> = emptyList()
   private var doneColor = Color.TRANSPARENT
   private var nowColor = Color.TRANSPARENT
   private var trackColor = Color.TRANSPARENT
@@ -47,10 +54,24 @@ class SegmentBar(context: Context) : View(context) {
   /** 更新计数；`total` 小于等于 0 时本视图什么也不画（调用方通常直接 GONE）。 */
   fun setCounts(total: Int, completed: Int, inProgress: Int): SegmentBar {
     val n = total.coerceAtLeast(0)
-    if (this.total == n && this.completed == completed && this.inProgress == inProgress) return this
+    if (this.total == n && this.completed == completed && this.inProgress == inProgress && segments.isEmpty()) return this
+    segments = emptyList()
     this.total = n
     this.completed = completed.coerceIn(0, n)
     this.inProgress = inProgress.coerceIn(0, n - this.completed)
+    invalidate()
+    return this
+  }
+
+  /**
+   * 按实际任务位置设段位：第 i 格对应第 i 条任务，不再把已完成的都堆在前面。
+   * 传空数组退回 setCounts 的旧画法（老页面还没带 segments 时）。
+   */
+  fun setSegments(segments: List<BarSegment>): SegmentBar {
+    if (segments.isEmpty()) return setCounts(total, completed, inProgress)
+    if (this.segments == segments) return this
+    this.segments = segments
+    total = segments.size
     invalidate()
     return this
   }
@@ -72,12 +93,35 @@ class SegmentBar(context: Context) : View(context) {
     for (i in 0 until n) {
       val left = i * (segW + useGap)
       rect.set(left, 0f, left + segW, h)
-      paint.color = when {
-        i < completed -> doneColor
-        i < completed + inProgress -> nowColor
-        else -> trackColor
-      }
+      paint.color = trackColor
       canvas.drawRoundRect(rect, radius, radius, paint)
+      if (segments.isEmpty()) {
+        // 老画法：前 completed 格填绿，接着 inProgress 格填主题色。
+        paint.color = when {
+          i < completed -> doneColor
+          i < completed + inProgress -> nowColor
+          else -> trackColor
+        }
+        if (paint.color != trackColor) canvas.drawRoundRect(rect, radius, radius, paint)
+      } else {
+        // 新画法：一格对应一条任务，先画它自己的状态色，再按百分比填充。
+        val seg = segments[i]
+        val color = when (seg.state) {
+          "completed", "done" -> doneColor
+          "inProgress", "active", "in_progress" -> nowColor
+          "blocked" -> nowColor
+          else -> trackColor
+        }
+        val fill = seg.progress.coerceIn(0f, 1f)
+        if (color != trackColor && fill > 0f) {
+          val fillW = segW * fill
+          canvas.save()
+          canvas.clipRect(left, 0f, left + fillW, h)
+          paint.color = color
+          canvas.drawRoundRect(rect, radius, radius, paint)
+          canvas.restore()
+        }
+      }
     }
   }
 
@@ -86,6 +130,26 @@ class SegmentBar(context: Context) : View(context) {
     rect.set(0f, 0f, w, h)
     paint.color = trackColor
     canvas.drawRoundRect(rect, radius, radius, paint)
+    if (segments.isNotEmpty()) {
+      val segW = w / n
+      for (i in 0 until n) {
+        val seg = segments[i]
+        val color = when (seg.state) {
+          "completed", "done" -> doneColor
+          "inProgress", "active", "in_progress", "blocked" -> nowColor
+          else -> trackColor
+        }
+        val fill = seg.progress.coerceIn(0f, 1f)
+        if (color == trackColor || fill <= 0f) continue
+        val left = i * segW
+        canvas.save()
+        canvas.clipRect(left, 0f, left + segW * fill, h)
+        paint.color = color
+        canvas.drawRoundRect(rect, radius, radius, paint)
+        canvas.restore()
+      }
+      return
+    }
     val doneEnd = w * completed / n
     val nowEnd = w * (completed + inProgress) / n
     // 用裁剪而不是三段圆角矩形：相邻两段各自带圆角会在接缝处啃掉一小块，

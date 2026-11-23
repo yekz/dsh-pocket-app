@@ -676,7 +676,8 @@ class DrawerView(private val activity: Activity, private val shell: ShellActions
     if (tasks != null) {
       val bar = SegmentBar(context).apply {
         colors(p.done, p.clay, p.lineStrong)
-        setCounts(tasks.total, tasks.completed, tasks.inProgress)
+        if (tasks.segments.isNotEmpty()) setSegments(tasks.segments)
+        else setCounts(tasks.total, tasks.completed, tasks.inProgress)
         // 画出来的进度对读屏没有意义，数字已经在行尾念过一遍了。
         importantForAccessibility = IMPORTANT_FOR_ACCESSIBILITY_NO
       }
@@ -1163,7 +1164,10 @@ class DrawerView(private val activity: Activity, private val shell: ShellActions
             .append(session.waiting).append(session.updatedAt).append(session.promptAt)
             // 进行中那一列的徽标/树/进度条都来自投影读数，它们变化不改 updatedAt：
             // 签名漏掉它们，子代理起来或任务勾掉之后抽屉会一直停在旧数字上。
-            .append(session.tasks?.let { "${it.source}:${it.completed}/${it.total}/${it.inProgress}" } ?: '-')
+            .append(session.tasks?.let {
+              "${it.source}:${it.completed}/${it.total}/${it.inProgress}:" +
+                it.segments.joinToString(",") { s -> "${s.state}@${s.progress}" }
+            } ?: '-')
             .append(
               session.agents?.let { a ->
                 "${a.working}/${a.total}:" + a.rows.joinToString(",") { it.id + '@' + it.startAt }

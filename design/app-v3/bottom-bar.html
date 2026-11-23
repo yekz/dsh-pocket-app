@@ -1,8 +1,16 @@
 <!doctype html><html lang="zh-CN"><head><meta charset="UTF-8"><meta name="dsh-design" content="app"><title>底栏</title><link rel="stylesheet" href="tokens.css"><link rel="stylesheet" href="base.css"></head><body><div class="screen" style="height:420px"><main class="body"></main>
 <footer style="flex:0 0 auto;padding:0 8px 20px;border-top:1px solid var(--divider);background:var(--bg)">
-<div style="display:flex;gap:2px;height:3px;margin:0 8px"><span style="flex:4;background:var(--success)"></span><span style="flex:2;background:var(--accent)"></span><span style="flex:1;background:var(--border-2)"></span></div>
+<!-- 分段条：一格一条任务，按实际位置映射；完成绿/进行陶土按各自百分比填，不是「前 N 格」。
+     示例 5 条：待办、完成、进行中 40%、阻塞、完成。 -->
+<div style="display:flex;gap:2px;height:3px;margin:0 8px">
+<span style="flex:1;background:var(--border-2)"></span>
+<span style="flex:1;background:var(--success)"></span>
+<span style="flex:1;background:linear-gradient(to right,var(--accent) 0 40%,var(--border-2) 40% 100%)"></span>
+<span style="flex:1;background:linear-gradient(to right,var(--accent) 0 18%,var(--border-2) 18% 100%)"></span>
+<span style="flex:1;background:var(--success)"></span>
+</div>
 <div style="display:flex;align-items:center;gap:6px;height:40px">
 <button class="ib" style="width:44px;height:44px;border-radius:10px;font-size:15px">☰</button><span class="meta" style="font-family:var(--mono);font-size:11px;color:var(--success)">2</span>
-<span style="flex:1"></span><span class="chip" style="font-family:var(--mono);font-size:11px;color:var(--accent-ink)">◈ 时间线 4/6 · 子代理 2/9</span><span style="flex:1"></span>
+<span style="flex:1"></span><span style="display:flex;flex-direction:column;align-items:center;gap:2px;white-space:nowrap"><span style="font-family:var(--serif);font-size:12px;color:var(--text)">Timeline 接入三界面</span><span class="chip" style="font-family:var(--mono);font-size:11px;color:var(--accent-ink)">◈ 时间线 4/6 · 子代理 2/9</span></span><span style="flex:1"></span>
 <button class="ib" style="width:44px;height:44px;border-radius:10px;font-size:15px">▤</button><button class="ib" style="width:44px;height:44px;border-radius:10px;font-size:15px">⟳</button>
 </div><div style="height:4px;width:108px;border-radius:2px;background:var(--border-2);margin:0 auto"></div></footer></div></body></html>
