@@ -33,9 +33,16 @@ import android.widget.TextView
     var ioCard: LinearLayout? = null
     /** 专门渲染卡（当前 diff / read）：有卡时通用输入/输出两块必须缺席。 */
     var card: TextView? = null
+    /** 时间线工具调用卡：用浮窗任务/子代理卡的版式画任务行，默认展开。 */
+    var toolCard: LinearLayout? = null
+    /** 调用块与结果块分两次到达时，保留上一次解析出的任务数据。 */
+    var timelineData: TimelineToolCardData? = null
     var body: TextView? = null
     /** 思考正文容器：与回答共用 renderInto，块卡片、表格、横线的视觉完全一致。 */
     var bodyContainer: LinearLayout? = null
+    /** 历史工具行的延迟详情构建：点开这一行才跑，折叠组展开时不建卡片。 */
+    var lazyDetail: (() -> Unit)? = null
+    var detailBuilt: Boolean = false
     /** 标题后的主题色呼吸点：这一行还在流式进行中，收束后停止呼吸。 */
     var pulse: Glyphs.Pulse? = null
     /** 正文行：没有图标/标签/时长，永远可见，不参与折叠。 */

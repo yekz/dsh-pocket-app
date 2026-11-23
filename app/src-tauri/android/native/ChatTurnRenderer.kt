@@ -66,8 +66,10 @@ internal class ChatTurnRenderer(
     for ((callId, row) in rows) {
       val args = argsById[callId]?.toString() ?: ""
       val name = namesById[callId] ?: currentToolName
-      if (row.card == null) row.ioIn?.text = renderToolInput(name, args)
+      if (row.card == null && row.timelineData == null) row.ioIn?.text = renderToolInput(name, args)
       row.prev.text = toolPreview(name, args)
+      // 时间线卡的摘要由解析器给；每次流式刷新都别把「N 条任务」覆盖成原始 JSON。
+      if (row.timelineData != null) row.prev.text = row.timelineData!!.summary.ifEmpty { row.label.text.toString() }
     }
   }
 }
