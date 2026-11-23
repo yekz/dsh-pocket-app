@@ -1093,32 +1093,28 @@ class NativeChatView(private val activity: Activity, private val shell: ShellAct
       "text-delta" -> {
         val text = chunk.optString("text")
         if (text.isNotEmpty()) {
-          turn.answerFromChunks = true
+          ChatRenderState.markAnswerFromChunks(turn.state)
           appendAnswer(turn, text, showLive = true)
         }
       }
       "reasoning-delta" -> {
         val text = chunk.optString("text")
         if (text.isNotEmpty()) {
-          turn.thoughtFromChunks = true
+          ChatRenderState.markThoughtFromChunks(turn.state)
           appendThought(turn, text)
           live(turn, "正在思考")
         }
       }
       "tool-call-delta" -> {
         // 同一条消息可有几个工具调用；chunk.id 稳定，等于 tool/call.callId。
-        // 旧实现只用单一 toolRow，block-end 又清掉它，第二个调用只能挤进第一行 → 只看到一张卡。
         val callId = chunk.optString("id").ifEmpty { turn.currentToolName }
         val name = chunk.optString("name")
-        if (name.isNotEmpty()) {
-          turn.currentToolName = name
-          turn.toolNamesById[callId] = name
-        }
+        if (name.isNotEmpty()) ChatRenderState.setToolName(turn.state, callId, name)
         val delta = chunk.optString("argumentsDelta", chunk.optString("text", ""))
         if (delta.isNotEmpty() || name.isNotEmpty()) {
           ensureTool(turn, callId)
           if (delta.isNotEmpty()) {
-            turn.toolArgsById.getOrPut(callId) { StringBuilder() }.append(delta)
+            ChatRenderState.appendToolArgs(turn.state, callId, delta)
             refreshTool(turn, callId)
           }
         }
@@ -1139,20 +1135,17 @@ class NativeChatView(private val activity: Activity, private val shell: ShellAct
     val resultText = textOfContent(message?.optJSONArray("content")) ?: message?.optString("content", "") ?: ""
 
     // 结果里的 toolCallId 与 chunk.id 不是同一个值；按到达顺序回填第一张已完成的结果行。
-    val key = turn.toolRows.keys.firstOrNull { !turn.toolDone.contains(it) }
-      ?: turn.toolRows.keys.lastOrNull()
-      ?: ""
+    val key = ChatRenderState.pickResultKey(turn.state, turn.toolRows.keys)
     val row = if (key.isNotEmpty()) {
-      turn.toolDone.add(key)
       turn.toolRow = turn.toolRows[key]
       turn.toolRows[key]!!
     } else {
       // 没见到 delta（例如历史回放）：新建一张结果行。
       val created = addRow(turn, kind, name.ifEmpty { "调用" }, toolTitle(name))
-      turn.toolCount += 1
+      ChatRenderState.bumpToolCount(turn.state)
       created
     }
-    if (name.isNotEmpty()) turn.currentToolName = name
+    if (name.isNotEmpty()) ChatRenderState.setCurrentToolName(turn.state, name)
     val toolName = turn.toolNamesById[key] ?: name.ifEmpty { turn.currentToolName }
     val args = turn.toolArgsById[key]?.toString() ?: turn.toolArgs.toString()
     // 结果渲染（含 read/diff 判定、卡片、收束）与历史共用统一入口。
@@ -1170,7 +1163,7 @@ class NativeChatView(private val activity: Activity, private val shell: ShellAct
     val d = ev.optJSONObject("data")
     val preview = d?.optString("text", "")?.ifEmpty { d.optString("name", "") } ?: ""
     val row = addRow(turn, normalizeKind(t), preview)
-    if (normalizeKind(t) == "thought") turn.thoughtCount += 1 else turn.toolCount += 1
+    if (normalizeKind(t) == "thought") ChatRenderState.bumpThoughtCount(turn.state) else ChatRenderState.bumpToolCount(turn.state)
     finishRow(row)
     scrollDown()
   }
@@ -1314,11 +1307,10 @@ class NativeChatView(private val activity: Activity, private val shell: ShellAct
   }
 
   private fun appendThought(turn: Turn, text: String) {
-    turn.thoughtText.append(text)
+    // 状态写入交给 ChatRenderState；View 侧只保留建行与调度。
+    ChatRenderState.appendThought(turn.state, text)
     val row = ensureThought(turn)
     markRowRunning(turn, row)
-    // 帧只置标记：逐帧写正文再算首句，在 200 帧/秒下是主线程被打满的第二个来源。
-    turn.thoughtDirty = true
     scheduleFlush()
   }
 
@@ -1431,7 +1423,7 @@ class NativeChatView(private val activity: Activity, private val shell: ShellAct
   private fun refreshTool(turn: Turn, callId: String = "") {
     val key = callId.ifEmpty { turn.currentToolName }
     if (!turn.toolRows.containsKey(key) && turn.toolRow == null) return
-    turn.toolDirty = true
+    ChatRenderState.markToolDirty(turn.state)
     scheduleFlush()
   }
 
@@ -1455,8 +1447,7 @@ class NativeChatView(private val activity: Activity, private val shell: ShellAct
   }
 
   private fun appendAnswer(turn: Turn, text: String, showLive: Boolean) {
-    turn.answerText.append(text)
-    turn.answerDirty = true
+    ChatRenderState.appendAnswer(turn.state, text)
     turn.answerBox.visibility = View.VISIBLE
     if (showLive) live(turn, "正在思考") else turn.liveRow.visibility = View.GONE
     scheduleFlush()

@@ -69,6 +69,8 @@ import android.widget.TextView
      * 状态本身无 View 引用，可独立读写。见 [ChatTurnState]。
      */
     private val stateHolder = ChatTurnState()
+    /** 纯状态视图，供 ChatRenderState 写入；View 字段不在此列。 */
+    val state: ChatTurnState get() = stateHolder
     var thoughtCount by stateHolder::thoughtCount
     var toolCount by stateHolder::toolCount
     var historyMode by stateHolder::historyMode
