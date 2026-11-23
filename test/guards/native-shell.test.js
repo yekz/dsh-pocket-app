@@ -330,7 +330,7 @@ test('跨机器通知：后台时按事件类型发系统通知，前台仍走�
     '只有 App 在后台才发系统通知：前台已经弹了对话框，再响一次是重复提醒',
   );
   assert.ok(
-    /server\.id != currentServerId[\s\S]{0,300}NoticePost\.post\(/.test(shell),
+    /server\.id != (?:host\.)?currentServerId[\s\S]{0,300}NoticePost\.post\(/.test(shell),
     '正在看的那台交给页面自己的轮询，壳不要发第二条',
   );
 

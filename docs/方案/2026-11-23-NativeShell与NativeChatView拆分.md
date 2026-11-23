@@ -1,6 +1,7 @@
 # 原生壳两个上帝文件的拆分重构（2026-11-23）
 
-- 状态：B0 守卫安全网已落地并全绿；B1–B4 待实施。
+- 状态：B0 守卫安全网、B1 Shell 账本+提醒（SessionLedger）已落地并全绿；其余待实施。
+- 顺序调整（2026-11-23）：NativeChatView 侧所有模块都压在 `Turn`/`Row` 上，先抽 `ChatTurnModel` 再做其它，原 B1–B4 的 Chat 部分整体后移。见 §5。
 - 范围：Android 原生层 Kotlin 源码（`app/src-tauri/android/native/`）。桌面端与网页端不动。
 - 关联：[安卓端深度审计 §5](../审计/2026-11-19-安卓端深度审计.md)、[原生聊天数据面设计](../superpowers/specs/2026-11-20-native-chat-data-plane-design.md)、[ARCHITECTURE](../ARCHITECTURE.md)、[测试体系](../testing/测试体系.md)。
 
@@ -151,32 +152,30 @@ B0 已把 78 个守卫文件的 119 处上帝文件读取改成 `nativeSource()`
 - 完成判据：`npm run check` 全绿，零 Kotlin 改动。
 - 实测读数（2026-11-23）：`node --test test/guards/*.test.js` 893/893 通过；`npm test` 1752 项，1751 通过、0 失败、1 skip；`npm run check` EXIT=0，`tools/check.mjs` 报 354 个脚本语法通过、client 产物不变量通过。
 
-### B1 叶子模块
+### B1 Shell 账本与提醒（已落地）
 
-- Shell：`SessionStateStore`、`NoticeCoordinator`。
-- Chat：`ChatToolCards`、`ChatScrollController`。
-- 动作：先搬纯状态与纯渲染。原文件留同签名薄壳。守卫的正断言改读新文件，负断言留在原文件。
-- 完成判据：会话判定、提醒、工具卡、滚动四组守卫全绿。
+- Shell：`SessionLedger.kt`（方案里 M1 `SessionStateStore` 与 M2 `NoticeCoordinator` 合并）。两者共享 `seenAt` / `announced` / `stateOf`，强内聚，硬拆要额外加接口，收益不抵成本。
+- 做法：字段与判定方法整块搬进新类；壳用 `LedgerHost` 窄接口喂依赖（`snapshot` / `currentSessionId` / `currentServerId` / `bootstrap` / `shell`），保留同签名薄转发。`snapshot` / `currentSessionId` / `currentServerId` 因全文件高频读写，留在壳里。
+- 守卫调整：3 处切片命中薄转发的断言改读 `SessionLedger.kt`（`activeSessions` 函数体、`primeAlerts` 去重表），`currentServerId` 断言容忍 `host.` 前缀。语义不变，检查强度不变。
+- 实测读数（2026-11-23）：NativeShell 3004→2709 行，新类 289 行；`compileArmDebugKotlin` EXIT=0；守卫 893/893；`npm run check` EXIT=0。
 
-### B2 数据与历史
+### B2 Chat 状态模型
 
-- Shell：`ChromePanels`。
-- Chat：`ChatDataController`、`ChatHistoryRenderer`。
-- 动作：搬取数与历史回放。`connect` / `resetForSession` 薄壳内保留守卫要求的调用字面量。
-- 完成判据：层级、轮询、历史渲染、抽屉四组守卫全绿。
+- `ChatTurnModel.kt`：把 `Turn` / `Row` 从 private inner class 抽成顶层 internal 类。`Turn` 建 View 依赖 `activity` / `palette`，走工厂函数 `ChatTurnFactory.create(activity, palette)`。
+- 这是 NativeChatView 侧的关键路径：工具卡、滚动、取数、历史、帧渲染都压在 `Turn`/`Row` 上，先抽它们其余才能拆。
+- 完成判据：Kotlin 编译过，流渲染 / 折叠 / 工具卡 / 行对齐守卫全绿。
 
-### B3 解耦核心
+### B3 Chat 叶子与取数
 
-- Shell：`NetworkBridge`。
-- Chat：`ChatLiveRenderer` + `ChatTurnModel` + 事件表。
-- 动作：搬线路桥与帧渲染。重试链顺序、`navAck` 语义、帧合并的脏标记口径逐行对照。
-- 完成判据：plugin-cache、heartbeat、line-relay、流渲染、折叠跟随全绿。
+- `ChatToolCards.kt`、`ChatScrollController.kt`、`ChatDataController.kt`、`ChatHistoryRenderer.kt`。
+- 动作：按 B2 的新类型改签名，逐方法搬到新类，壳留薄转发。工具卡的 `hasDiff` / `Markdown.render` 计数断言同步改读新文件。
+- 完成判据：对应守卫全绿，`npm run check` 绿。
 
-### B4 收口
+### B4 Shell 其余 + Chat 收口
 
-- Shell：`ShellNavigation`、`EventRouter`、六个端口接口。
-- Chat：`ChatComposer`。
-- 动作：`ShellActions` 改成聚合 facade。`mount` 只留层级装配。事件分发改成一行委派。
+- Shell：`ChromePanels`、`NetworkBridge`、`ShellNavigation`、`EventRouter`、六个端口接口。按职责接缝逐块搬，桥重试顺序、`navAck` 语义、`mount` 层级不动。
+- Chat：`ChatLiveRenderer`、`ChatComposer`、事件表。帧合并脏标记口径、`send()` 的字面量逐行对照。
+- 动作：`ShellActions` 改成聚合 facade；事件分发改成一行委派。
 - 完成判据：全量 check 绿，gen 同步完成，真机清单走完。
 
 ## 6. 验收方案
@@ -200,10 +199,10 @@ B0 已把 78 个守卫文件的 119 处上帝文件读取改成 `nativeSource()`
 
 | 批次 | 必走路径 | 看什么 |
 | --- | --- | --- |
-| B1 | 点会话、看提醒、点工具卡、上滑历史 | 提醒不重放；工具卡入参先于结果；跟随暂停与回到底部正常 |
-| B2 | 切抽屉、开浮窗、换会话、看历史长轮次 | 层级不错乱；轮询不停在旧快照；历史按原顺序回放 |
-| B3 | 发一句话、断网重连、切日夜、横竖屏 | 思考逐字流出；重连不重放整段；重挂后胶囊与标题恢复 |
-| B4 | 设置 / 日志 / 崩溃 / 通知四个面板、返回键、切机器会话 | 面板层级正确；返回键逐层收；无白屏与 503 |
+| B1（Shell 账本+提醒） | 冷启动、看抽屉「进行中」、切会话、点会话、另一台会话跑完 | 历史会话不涌进进行中；点过的终态移出；提醒不重放；顶栏标题与高亮跟随当前会话 |
+| B2（Chat 状态模型） | 发一句话、上滑历史、展开折叠 | 思考与工具逐字流出；折叠三态正常；回到底部按钮出现时机正确 |
+| B3（Chat 叶子与取数） | 点工具卡看入参与结果、切模型、排队坞、上滑历史 | 工具卡入参先于结果；历史按原顺序回放；模型与排队坞读数正确 |
+| B4（Shell 其余 + Chat 收口） | 断网重连、切日夜、横竖屏、四个面板、返回键、切机器会话 | 重连不重放整段；重挂后胶囊与标题恢复；面板层级正确、返回键逐层收；无白屏与 503 |
 
 `adb devices` 无设备时才允许跳过，并在收口回复里写明跳过原因。真机结果进发版记录与审计报告，不进[待办](../待办.md)。
 

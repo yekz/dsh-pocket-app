@@ -245,8 +245,9 @@ test('启动即是空闲的老会话不进进行中，只有本轮跑过的才�
 });
 
 test('离线机器的会话不进「进行中」：那一列只回答「现在还有什么在跑」', () => {
-  const shell = nativeSource();
-  const body = shell.match(/override fun activeSessions\(\)[\s\S]*?\n  \}/)?.[0] ?? '';
+  // activeSessions 判定已抽到 SessionLedger，壳里只剩转发。读真实实现，不读转发壳。
+  const shell = read(`${NATIVE_DIR}/SessionLedger.kt`);
+  const body = shell.match(/fun activeSessions\(\)[\s\S]*?\n  \}/)?.[0] ?? '';
   assert.ok(body.length > 200, `要能定位到 activeSessions 的函数体，实际取到 ${body.length} 字符`);
   // 离线时 Rust 只能回填上次的会话缓存（stale），里面的 RUNNING 是断开那刻的状态。
   assert.ok(/if \(!server\.online\) continue/.test(body), '离线机器整台跳过，缓存里的状态不算现在');

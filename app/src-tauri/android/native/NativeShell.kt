@@ -34,15 +34,17 @@ import org.json.JSONObject
 class NativeShell(
   private val activity: Activity,
   private val decor: ViewGroup,
-) : NativeShellSink.Listener, ShellActions {
+) : NativeShellSink.Listener, ShellActions, LedgerHost {
 
   /** 所有原生层的容器。加进 decorView 后就在 WebView 之上。 */
   private val mainHandler = android.os.Handler(android.os.Looper.getMainLooper())
 
-  private val announced = HashMap<String, String>()
-  private val announcedPrefs by lazy {
-    activity.getSharedPreferences("dsh_pocket_notice", android.content.Context.MODE_PRIVATE)
-  }
+  /** 会话账本与提醒判定。壳只做委托与转发，判定逻辑见 SessionLedger。 */
+  private val ledger by lazy { SessionLedger(activity, this) }
+
+  // ---- LedgerHost：给账本模块的窄依赖 ----
+  override val shell: ShellActions get() = this
+
 
   init {
     // 私钥要落 SharedPreferences，先把 context 交给 TailcatBridge。
@@ -61,20 +63,6 @@ class NativeShell(
     installCrashLog()
   }
 
-  /** 落盘的去重表读回来一次。第一份快照之前调用即可：init 里这些属性还没初始化。 */
-  private var announcedLoaded = false
-  private fun ensureAnnouncedLoaded() {
-    if (announcedLoaded) return
-    announcedLoaded = true
-    announcedPrefs.all.forEach { (id, sig) -> if (sig is String) announced[id] = sig }
-  }
-
-  /** 记下「这个签名已经叫过」，同时落到磁盘，重启不再重放。 */
-  private fun rememberAnnounced(sessionId: String, sig: String) {
-    announced[sessionId] = sig
-    if (announcedPrefs.all.size > 400) announcedPrefs.edit().clear().apply()
-    announcedPrefs.edit().putString(sessionId, sig).apply()
-  }
 
   /**
    * 未捕获异常先落日志，再交给系统默认处理。
@@ -225,12 +213,28 @@ class NativeShell(
   private var heartbeat: HeartbeatPanel? = null
   private var heartbeatId: String = ""
     private set
-  var snapshot: SessionSnapshot = SessionSnapshot()
+  override var snapshot: SessionSnapshot = SessionSnapshot()
     private set
   // 每次冷启动强制原生；只有本次会话点过切换才跟随 Rust 的 viewMode（重启又回原生）。
   private var viewModeToggledThisSession = false
   override var bootstrap: Bootstrap = Bootstrap().copy(viewMode = "native")
     private set
+
+  /** 当前正在看的那条会话；由 openSession 成功时记下，切机器或回本地页时清空。 */
+  override var currentSessionId: String = ""
+    private set
+
+  /** 当前正在看的是哪台机器；顶栏的平台图标与标题兜底靠它。 */
+  override var currentServerId: String = ""
+    private set
+
+  /**
+   * 上一次写给页面的视口形态（`mobile` 或 `desktop:<可用CSS宽>`）。
+   * 只在形态变化时重写 meta，避免布局回调每帧都往页面塞脚本。
+   */
+  private var lastViewportKey: String = ""
+  /** 上一次注入时所在的 URL；换页要作废 lastViewportKey，否则新文档永远等不到注入。 */
+  private var lastRailUrl: String = ""
 
   /** 同一时刻只留一份 bootstrap / status 在飞，短时间内重复调用直接丢掉（见 refreshBootstrap）。 */
   private var bootstrapInFlight = false
@@ -966,324 +970,26 @@ class NativeShell(
     }, SESSIONS_SLOW_MS)
   }
 
-  /**
-   * 「进行中」清单：抽屉那一列与底栏的数字共用这一份判定。
-   *
-   * 收的不是「正在跑」，而是「还没轮到你处理」：跑着的、卡在等你回答的、
-   * 上一轮失败的都算。终态要留到点过一次才移出，但前提是本轮真的跑过它——
-   * 冷启动那一屏历史会话逐条都是终态，不设这道闸就全涌进来。
-   *
-   * 判定只写这一处：抽屉按它铺行、底栏按它的条数写数字，两处各算一遍迟早对不上。
-   */
-  override fun activeSessions(): List<Triple<String, String, SessionRow>> {
-    val out = ArrayList<Triple<String, String, SessionRow>>()
-    for (server in snapshot.servers) {
-      // 离线机器的列表是上次回填的缓存（stale），状态停在断开那一刻。
-      // 「进行中」回答的是「现在还有什么在跑」，缓存里的 RUNNING 不是现在的状态。
-      if (!server.online) continue
-      for (ws in server.workspaces) {
-        for (s in ws.sessions) {
-          if (!s.blank && (
-              stateOf(s) != SessionState.IDLE ||
-                (wasEngaged(s.id) && !wasActioned(s.id, s.updatedAt))
-              )
-          ) {
-            out.add(Triple(server.id, server.platform, s))
-          }
-        }
-      }
-    }
-    return out
-  }
-
-  override fun servers(): List<ServerInfo> = bootstrap.servers
-
-  /**
-   * 当前正在看的那条会话：顶栏标题、抽屉里的高亮都靠它。
-   *
-   * 由 [openSession] 成功时记下，切机器或回本地页时清空。不从会话快照里猜——
-   * 快照里没有「哪条是当前的」这个字段，猜错就会把另一条高亮起来。
-   */
-  override var currentSessionId: String = ""
-    private set
-
-  /**
-   * 当前正在看的是哪台机器：顶栏的平台图标、标题兜底与内/公两行读数都靠它。
-   *
-   * 顶栏以前拿 `statuses` 里「第一个在线的」当当前机器——地址簿第一台是 Mac 时，
-   * 点开另一台的会话，图标和延迟还停在 Mac 上。哪台是当前机器只有 [openSession]
-   * 的入参知道，快照与状态里都没有这个字段。
-   */
-  override var currentServerId: String = ""
-    private set
-
-  /**
-   * 上一次写给页面的视口形态（`mobile` 或 `desktop:<可用CSS宽>`）。
-   *
-   * 只在形态变化时重写一遍 meta，避免每次布局回调都往页面里塞脚本——
-   * 布局回调节奏是每帧一次。
-   */
-  private var lastViewportKey: String = ""
-  /** 上一次注入时所在的 URL；换页要作废 `lastViewportKey`，否则新文档永远等不到注入。 */
-  private var lastRailUrl: String = ""
-
-  /**
-   * 已经跑完、但用户还没点开看过的会话（抽屉「进行中」区里的蓝色那类）。
-   *
-   * 判据只用一件事：这条会话的 `updatedAt` 比上次点开它时更晚。
-   * 不去读宿主的「已读」状态——那条信息不在会话快照里，硬猜会把没看过的
-   * 显示成看过了。看过就把它记进 seenAt，updatedAt 再变才会重新变蓝。
-   */
-  private val seenAt = HashMap<String, Long>()
-
-  /** 一条会话是不是「已完成待查看」。 */
-  fun awaitingReview(session: SessionRow): Boolean {
-    if (session.running || session.blank) return false
-    // 当前正在看的那条不算待查看：屏幕上就是它的内容。
-    if (session.id == currentSessionId) return false
-    val stamp = session.updatedAt
-    if (stamp <= 0L) return false
-    return stamp > (seenAt[session.id] ?: 0L)
-  }
-
-  /** 记下「这条看过了」：点开它、或者它自己的更新被我们看到时调用。 */
-  fun markSeen(sessionId: String, stamp: Long) {
-    if (sessionId.isEmpty() || stamp <= 0L) return
-    val old = seenAt[sessionId] ?: 0L
-    if (stamp > old) seenAt[sessionId] = stamp
-  }
-
-  /**
-   * 已经点过一次的终态会话：进行中区「点过才移出」用的 ack 集合。
-   *
-   * key 是会话 id（终态里 updatedAt 不再变，单凭 id 就够）。任务完成或失败后
-   * 只要没点过，就一直留在「进行中」里让人看见；点过那一下才真正移出。
-   */
-  private val actionedAt = HashMap<String, Long>()
-
-  /**
-   * 本轮 App 运行期间「见过它非空闲」的会话。
-   *
-   * 「进行中」区留的是「我看着它跑完、还没点开」，前提是本轮真的跑过它。冷启动时
-   * 抽屉里几十条历史会话逐条都是终态，只按「没点过」判的话会一次性全涌进进行中
-   * （0.3.119 真机就这么炸的）。所以只有这里登记过的会话，跑完才有资格留一次。
-   */
-  private val engaged = HashSet<String>()
-
-  /** 这条会话本轮跑过没有（跑过才谈得上「跑完还没点」）。 */
-  fun wasEngaged(sessionId: String): Boolean = engaged.contains(sessionId)
-
-  /** 每份新快照登记一次：算出非空闲就算本轮跑过，登记一次就够。 */
-  private fun trackEngaged(next: SessionSnapshot) {
-    for (server in next.servers) {
-      for (ws in server.workspaces) {
-        for (session in ws.sessions) {
-          if (session.id.isNotEmpty() && stateOf(session) != SessionState.IDLE) engaged.add(session.id)
-        }
-      }
-    }
-  }
-
-  /** 这条会话的终态是不是已经点过一次（点过就该从「进行中」移出了）。
-   *
-   * 没有记录 = 没点过。有记录时按 updatedAt 比：新一轮的 updatedAt 更大，旧的那次
-   * 点击就作废、重新算没点过。`updatedAt` 取不到（0）时按 0 比——0 不大于记录，
-   * 于是「点过」成立；旧写法要求 `stamp > 0L`，这类会话点多少次都出不去。
-   */
-  fun wasActioned(sessionId: String, stamp: Long): Boolean {
-    val seen = actionedAt[sessionId] ?: return false
-    return stamp <= seen
-  }
-
-  /** 记下「这条点过了」：从抽屉点开它时调用。只留更大的 stamp，别让旧轮次把新轮次盖掉。 */
-  override fun markActioned(sessionId: String, stamp: Long) {
-    if (sessionId.isEmpty()) return
-    val old = actionedAt[sessionId]
-    if (old == null || stamp > old) actionedAt[sessionId] = stamp
-  }
-
-  /**
-   * 一条会话此刻该画成哪种状态。
-   *
-   * 判定顺序就是紧急程度：卡在等人回答 > 失败没看过 > 正在跑 > 跑完没看过 > 空闲。
-   * 失败排在「正在跑」之前：error 是上一轮 turn/end 带回来的终态信号，跑新一轮会清掉，
-   * 不会跟在跑里的任务抢。一个人同时只能看一条会话，所以「正在看的这条」永远不算待查看——
-   * 屏幕上就是它的内容，再标蓝等于让人反复确认自己正在看的东西。
-   */
-  override fun stateOf(session: SessionRow): SessionState = when {
-    session.waiting.isNotEmpty() -> SessionState.ASK
-    // 失败信号：只在「没点过」时亮红叉，点开一次就降下去，别让人反复看同一个错。
-    session.error.isNotEmpty() && !wasActioned(session.id, session.updatedAt) -> SessionState.ERROR
-    session.running -> SessionState.RUNNING
-    awaitingReview(session) -> SessionState.REVIEW
-    else -> SessionState.IDLE
-  }
-
-  /**
-   * 已经就哪种状态提醒过：会话 id → 那次的签名。
-   *
-   * 提醒只针对「变化」，不对「状态」反复响：同一条会话一直卡在等人回答，
-   * 每次快照刷新都弹一次是骚扰。签名变了（换了个问题、或者又跑完一轮）才算新事件。
-   *
-   * 磁盘上的记录不跨进程保存：重启 App 后先按第一份快照铺一遍底（见 [primeAlerts]），
-   * 之后才是变化。
-   */
-
-  /** 同一时刻只弹一个提醒；关掉之前来的新事件留到下一次快照再说。 */
-  private var alertShowing = false
-
-  /** 第一份快照只铺底不弹窗：冷启动时把历史待答全弹一遍等于一次弹了十条。 */
-  private var alertsPrimed = false
-
-  /**
-   * App 是否在前台。
-   *
-   * 前台时新的待办已经用 [SessionNoticeDialog] 挡在屏幕上了，再发一条系统通知
-   * 是同一件事响两次；后台或锁屏时没人看着界面，只有系统通知能叫人回来。
-   * 由 MainActivity 的 onResume / onPause 更新。
-   */
-  private var foreground = true
-
-  /** MainActivity 的生命周期回调入口。 */
-  fun setForeground(on: Boolean) {
-    foreground = on
-  }
-
-  /**
-   * 把「现在就有待答/待查看」的会话记成「已提醒过」，不弹窗。
-   *
-   * 只铺一遍底，之后靠 [maybeAlert] 抓变化。不这么做的话，冷启动第一次快照里
-   * 几条历史待答会在启动瞬间连着弹。
-   */
-  private fun primeAlerts(next: SessionSnapshot) {
-    ensureAnnouncedLoaded()
-    for (server in next.servers) {
-      for (ws in server.workspaces) {
-        for (session in ws.sessions) {
-          val sig = alertSignature(session) ?: continue
-          rememberAnnounced(session.id, sig)
-        }
-      }
-    }
-    alertsPrimed = true
-  }
-
-  /** 这条会话「值得提醒」时的签名；空闲或正在跑返回 null（跑完了才算一件事）。 */
-  private fun alertSignature(session: SessionRow): String? = when (stateOf(session)) {
-    SessionState.ASK -> "ask:${session.waiting}"
-    SessionState.REVIEW -> "review:${session.updatedAt}"
-    // 跑挂了也得叫一声：只在抽屉里画个红叉，人得自己想起来去翻。
-    SessionState.ERROR -> "error:${session.updatedAt}"
-    else -> null
-  }
-
-  /**
-   * 这次提醒该走哪个通知渠道。
-   *
-   * 卡在等人回答时类型来自插件（审批 / 计划评审 / 普通提问各占一个渠道），
-   * 老插件不报 waitKind，一律按 ask 处理——那是最需要立刻看的一类。
-   */
-  private fun noticeKindOf(session: SessionRow): String = when (stateOf(session)) {
-    SessionState.ASK -> session.waitKind.ifEmpty { "ask" }
-    SessionState.REVIEW -> "done"
-    SessionState.ERROR -> "error"
-    else -> "done"
-  }
-
-  /** 通知的标题与正文：机器名进标题，会话标题进正文，锁屏上一眼分得清是哪台在叫。 */
-  private fun noticeText(server: ServerSessions, session: SessionRow, kind: String): Pair<String, String> {
-    val host = server.name.ifEmpty { "DSH Pocket" }
-    val title = session.title.ifEmpty { "未命名会话" }
-    return when (kind) {
-      "ask" -> "$host · 等你回答" to "$title：${session.waiting}"
-      "plan" -> "$host · 计划评审" to "$title：${session.waiting}"
-      "approval" -> "$host · 待审批" to "$title：${session.waiting}"
-      "error" -> "$host · 任务失败" to "$title：${session.error}"
-      else -> "$host · 任务完成" to "$title：跑完了，点开看结果"
-    }
-  }
-
-  /**
-   * 检查这一份快照里有没有「刚发生」的待处理事件，有就弹一次窗。
-   *
-   * 只看别人：当前正在看的那条会话不提醒——人就在它里面，还弹窗说「有条会话跑完了」
-   * 只会挡住他自己正在读的内容。
-   */
-  private fun maybeAlert(next: SessionSnapshot) {
-    if (!alertsPrimed) {
-      primeAlerts(next)
-      return
-    }
-    if (alertShowing) return
-    ensureAnnouncedLoaded()
-    for (server in next.servers) {
-      for (ws in server.workspaces) {
-        for (session in ws.sessions) {
-          if (session.blank || session.id == currentSessionId) continue
-          val sig = alertSignature(session) ?: continue
-          if (announced[session.id] == sig) continue
-          rememberAnnounced(session.id, sig)
-          alertShowing = true
-          val asking = stateOf(session) == SessionState.ASK
-          // 后台只有系统通知能叫人，前台已经有对话框，不重复响。
-          // 正在看的那台也不发：页面自己那条轮询通道（MainActivity.NotifyBridge）
-          // 已经为它发过了，壳再发一次就是同一件事两条通知。
-          if (!foreground && server.id != currentServerId) {
-            val kind = noticeKindOf(session)
-            val text = noticeText(server, session, kind)
-            NoticePost.post(activity, kind, text.first, text.second)
-          }
-          SessionNoticeDialog(activity, this, server.id, session, asking) { alertShowing = false }.show()
-          return
-        }
-      }
-    }
-  }
-
-  /**
-   * 第一次见到一条会话时，把它当前的时间当作「已看过」。
-   *
-   * 不做这一步，冷启动第一条快照里的几十条历史会话会全部变成待查看——
-   * 用户看到的是一片蓝，而不是「哪几条刚跑完」。代价是重启后看不到
-   * 上一次会话留下的待查看标记，这个取舍比满屏蓝色好。
-   */
-  private fun seedSeen(next: SessionSnapshot) {
-    for (server in next.servers) {
-      for (ws in server.workspaces) {
-        for (session in ws.sessions) {
-          if (!seenAt.containsKey(session.id)) seenAt[session.id] = session.updatedAt
-        }
-      }
-    }
-  }
-
-  /** 当前会话的标题，取不到就空串（顶栏退回机器名）。 */
-  fun sessionTitle(): String? {
-    val id = currentSessionId
-    if (id.isEmpty()) return null
-    for (server in snapshot.servers) {
-      for (ws in server.workspaces) {
-        for (session in ws.sessions) {
-          if (session.id == id) return session.title.takeIf { it.isNotEmpty() }
-        }
-      }
-    }
-    return null
-  }
-
-  /** 一条会话在快照里的更新时间，取不到就 0（意味着「没有可比的基准」）。 */
-  private fun updatedAtOf(sessionId: String): Long {
-    for (server in snapshot.servers) {
-      for (ws in server.workspaces) {
-        for (session in ws.sessions) {
-          if (session.id == sessionId) return session.updatedAt
-        }
-      }
-    }
-    return 0L
-  }
 
   /** 电脑名。快照优先（用户改过名就是最新的），地址簿兜底（会话快照还没回来时）。 */
+  // ---- 会话账本与提醒：判定委托给 SessionLedger，这里只保留对外签名 ----
+  override fun activeSessions(): List<Triple<String, String, SessionRow>> = ledger.activeSessions()
+  override fun servers(): List<ServerInfo> = bootstrap.servers
+  override fun stateOf(session: SessionRow): SessionState = ledger.stateOf(session)
+  override fun markActioned(sessionId: String, stamp: Long) = ledger.markActioned(sessionId, stamp)
+  fun awaitingReview(session: SessionRow): Boolean = ledger.awaitingReview(session)
+  fun markSeen(sessionId: String, stamp: Long) = ledger.markSeen(sessionId, stamp)
+  fun wasEngaged(sessionId: String): Boolean = ledger.wasEngaged(sessionId)
+  fun wasActioned(sessionId: String, stamp: Long): Boolean = ledger.wasActioned(sessionId, stamp)
+  fun sessionTitle(): String? = ledger.sessionTitle()
+  private fun updatedAtOf(sessionId: String): Long = ledger.updatedAtOf(sessionId)
+  private fun seedSeen(next: SessionSnapshot) = ledger.seedSeen(next)
+  private fun trackEngaged(next: SessionSnapshot) = ledger.trackEngaged(next)
+  private fun primeAlerts(next: SessionSnapshot) = ledger.primeAlerts(next)
+  private fun maybeAlert(next: SessionSnapshot) = ledger.maybeAlert(next)
+  fun setForeground(on: Boolean) = ledger.setForeground(on)
+  private val alertsPrimed: Boolean get() = ledger.isPrimed()
+
   /**
    * 导航期间每 0.5 秒把「已传多少」贴到最后一行。
    *
