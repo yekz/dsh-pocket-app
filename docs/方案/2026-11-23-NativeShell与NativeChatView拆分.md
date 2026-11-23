@@ -196,14 +196,23 @@ B0 已把 78 个守卫文件的 119 处上帝文件读取改成 `nativeSource()`
 - 价值：状态有了独立的家，取数/判定可只依赖 `ChatTurnState`。**注意**：委托属性意味着 View 仍通过 `Turn` 访问状态，尚未实现「控制器持有状态、View 只渲染」的终态。
 - 实测读数（2026-11-23）：Kotlin 编译 EXIT=0；守卫 893/893；`npm run check` EXIT=0。
 
-#### B4.3 剩余（未实施）
+#### B4.3 协议路由与文本解析（已落地）
 
-终态解耦还差两处，均是高风险，单独评估：
+- `ChatSessionController.parseFrame(data)`：帧的 JSON 解析、跨会话过滤、双层 type 分派抽成 `FrameEvent` sealed class。View 的 `onFrame` 只按事件类型调渲染 handler，不再做协议判定。
+- `ShellText.kt`：更新包解析、版本比较、错误归一化 4 个纯函数抽出，壳保留同签名转发。这 4 个函数无守卫钉住，零断言改动。
+- 守卫调整：`user-stream`/`streaming-bugs` 的 `onFrame` 断言改为双边（控制器验 type 路由，View 验 FrameEvent 分派）。
+- 实测读数（2026-11-23）：Kotlin 编译 EXIT=0；守卫 893/893；`npm run check` EXIT=0。
 
-1. `Turn` 仍用委托属性转发状态，`liveTurn`/`allTurns` 的持有权还在 View。要让控制器持有状态，须把帧处理器（`handleXxx`/`flushLiveTurn`）改成操作 `ChatTurnState`、由 View 订阅渲染，涉及 48 处守卫断言重写。
-2. Shell 的 `ChromePanels`/`NetworkBridge`/`ShellNavigation`/`EventRouter` 与壳状态、JNI 深度纠缠，须重设宿主契约。
+#### B4.4 剩余：需重写 View 层，不是继续拆文件
 
-- 完成判据：全量 check 绿，gen 同步完成，真机清单走完。
+已把能安全解耦的都做了。剩余部分继续「建新类 + 薄转发」只会增加间接层、不降复杂度，原因是它们本就是宿主胶水：
+
+1. **Chat 帧渲染与输入区**：`handleXxx`/`flushLiveTurn` 直接操作 `Turn` 的 View 字段，`Turn` 用委托属性转发状态。`liveTurn`/`allTurns` 持有权还在 View。终态要把帧处理器改成操作 `ChatTurnState`、View 订阅状态变化渲染——这是**重写 View 层的渲染循环**，涉及约 48 处守卫断言重写。
+2. **Shell 桥接胶水**：`ChromePanels`/`NetworkBridge`/`ShellNavigation`/`EventRouter` 与 `evalScript`、`NativeShellBridge`、View 层级深度纠缠。它们本质是 JNI 事件到 View 动作的适配层，拆出独立类须把整个宿主契约搬过去。
+
+这两项须作为**新架构立项**处理（重写渲染循环 / 重设宿主契约），不是本次"拆分上帝文件"的延续。本次的完成边界到此为止。
+
+- 若立项，完成判据：全量 check 绿，gen 同步完成，真机清单走完。
 
 ## 6. 验收方案
 
