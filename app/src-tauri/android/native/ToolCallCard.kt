@@ -1,0 +1,385 @@
+package com.yekz.dshpocket.native
+
+import org.json.JSONArray
+import org.json.JSONObject
+import java.util.Locale
+
+/** 时间线工具调用卡里的一行任务：状态与优先级照抄工具数据，展示层只做翻译。 */
+internal data class ToolCallRow(
+  val title: String,
+  val status: String,
+  val priority: String,
+  val note: String,
+  /** `done=[已步,总步]`：浮窗卡的分格条按这个比例填充。 */
+  val doneX: Int = 0,
+  val doneTotal: Int = 0,
+)
+
+/** 一次时间线工具调用能画成卡的最小读数。 */
+internal data class ToolCallCardData(
+  val heading: String,
+  val summary: String,
+  val tasks: List<ToolCallRow>,
+  val hasData: Boolean,
+)
+
+/**
+ * 时间线工具调用的卡片数据解析（纯函数，无 View）。
+ *
+ * 聊天里的工具行原本只画原始 JSON。任务树相关的工具调用用浮窗「任务 / 子代理」卡的版式
+ * 画出来：从调用参数与结果里取任务行，按状态上色，优先级 P0/P1 单独标出。
+ *
+ * 真机实测的形状不止一种：更新任务树把 `tasks` 放在调用参数里，结果只有 `tree` 与
+ * `progress`；创建任务树把 `title` 放在参数里；历史回放里调用块与结果块分两次到达。
+ * 所以两边都解析，且 JSON 对象、数组、带前后说明的文字都要能读。
+ */
+internal object ToolCallCard {
+
+  private val TOOLS = setOf(
+    "timeline_tree", "timeline_tasks", "timeline_pull", "timeline_read", "timeline_reply",
+  )
+
+  /** 子代理相关工具：与任务树工具共用同一张浮窗卡版式。 */
+  private val SUBAGENT_TOOLS = setOf(
+    "subagent", "subagent_fork", "omd_delegate", "list_agents",
+    "send_message", "wait_agent", "list_subagent_models",
+  )
+
+  fun isTimelineTool(name: String): Boolean = name.lowercase(Locale.ROOT) in TOOLS
+
+  private val GOAL_TOOLS = setOf("create_goal", "get_goal", "update_goal")
+  private val DELIVER_TOOLS = setOf("present")
+  private val JOB_TOOLS = setOf("job_list", "job_output", "job_kill")
+
+  fun isJobTool(name: String): Boolean = name.lowercase(Locale.ROOT) in JOB_TOOLS
+
+  fun isSubagentTool(name: String): Boolean = name.lowercase(Locale.ROOT) in SUBAGENT_TOOLS
+
+  fun isGoalTool(name: String): Boolean = name.lowercase(Locale.ROOT) in GOAL_TOOLS
+
+  fun isDeliverTool(name: String): Boolean = name.lowercase(Locale.ROOT) in DELIVER_TOOLS
+
+  fun parse(
+    args: String,
+    output: String,
+    fallbackTitle: String,
+    subagent: Boolean = false,
+    goal: Boolean = false,
+    deliver: Boolean = false,
+    createTree: Boolean = false,
+    job: Boolean = false,
+  ): ToolCallCardData {
+    if (subagent) return parseSubagent(args, output, fallbackTitle)
+    if (goal) return parseGoal(args, output, fallbackTitle)
+    if (deliver) return parseDeliver(args, output, fallbackTitle)
+    if (job) return parseJobs(args, output, fallbackTitle)
+    // 创建树的结果会列出会话里所有树；这张卡只画刚建的这一棵，不把别的树混进来。
+    return parseTimeline(args, if (createTree) "" else output, fallbackTitle)
+  }
+
+  /** 交付文件：files[] 里每个文件一行，路径作标题、说明作小字。 */
+  private fun parseDeliver(args: String, output: String, fallbackTitle: String): ToolCallCardData {
+    val argObj = objOf(args)
+    val outObj = objOf(output)
+    val rows = LinkedHashMap<String, ToolCallRow>()
+    for (source in listOf(argObj, outObj)) {
+      val files = source?.optJSONArray("files") ?: continue
+      for (i in 0 until files.length()) {
+        val file = files.optJSONObject(i) ?: continue
+        val path = str(file, "path")
+        val note = str(file, "description").ifEmpty { str(file, "url") }
+        rows.putIfAbsent(path, ToolCallRow(path.ifEmpty { "文件" }, "done", "", note))
+      }
+    }
+    val list = rows.values.toList()
+    return ToolCallCardData(
+      fallbackTitle,
+      if (list.isEmpty()) "工具调用" else "${list.size} 份",
+      list,
+      true,
+    )
+  }
+
+  /** 目标工具：目标正文作行标题，动作与阶段作小字，完成/暂停映射状态点。 */
+  private fun parseGoal(args: String, output: String, fallbackTitle: String): ToolCallCardData {
+    val outObj = objOf(output)
+    val argObj = objOf(args)
+    val goalObj = outObj?.optJSONObject("goal") ?: outObj
+    val source = if (goalObj != null && goalObj.length() > 0) goalObj else argObj
+    val objective = str(source, "objective").ifEmpty { str(argObj, "objective") }
+    val phase = str(source, "phase").ifEmpty { str(argObj, "phase") }
+      .ifEmpty { str(argObj, "action") }
+    val status = when {
+      phase.contains("complete") || phase.contains("done") -> "done"
+      phase.contains("active") || phase.contains("resume") || phase.contains("edit") -> "active"
+      else -> "pending"
+    }
+    val note = buildString {
+      if (phase.isNotEmpty()) append(phase)
+      val id = str(source, "id").ifEmpty { str(argObj, "goal_id") }
+      if (id.isNotEmpty()) append(if (isNotEmpty()) " · " else "").append(id)
+    }.let { if (it.length > 80) it.take(79) + "…" else it }
+    val title = objective.ifEmpty { fallbackTitle }
+    val row = ToolCallRow(title, status, "", note)
+    return ToolCallCardData(fallbackTitle, if (phase.isEmpty()) "目标" else phase, listOf(row), true)
+  }
+
+  /** 后台任务：jobs[] 里每个后台作业一行，作业名/命令作标题、状态与输出作小字。 */
+  private fun parseJobs(args: String, output: String, fallbackTitle: String): ToolCallCardData {
+    val rows = LinkedHashMap<String, ToolCallRow>()
+    for (text in listOf(output, args)) {
+      val obj = objOf(text) ?: continue
+      for (key in arrayOf("jobs", "tasks", "rows", "items")) {
+        val arr = obj.optJSONArray(key) ?: continue
+        for (i in 0 until arr.length()) {
+          val job = arr.optJSONObject(i) ?: continue
+          val id = str(job, "id").ifEmpty { str(job, "jobId") }
+          val title = str(job, "description").ifEmpty { str(job, "title") }
+            .ifEmpty { str(job, "command") }.ifEmpty { id }.ifEmpty { fallbackTitle }
+          val raw = str(job, "status").ifEmpty { str(job, "state") }
+          val status = when {
+            raw.contains("running") || raw.contains("active") -> "active"
+            raw.contains("done") || raw.contains("complete") || raw.contains("finished") -> "done"
+            else -> "pending"
+          }
+          val note = str(job, "kind").ifEmpty { raw }.ifEmpty { str(job, "output") }.let {
+            if (it.length > 80) it.take(79) + "…" else it
+          }
+          rows.putIfAbsent(id.ifEmpty { title }, ToolCallRow(title, status, "", note))
+        }
+      }
+      if (rows.isEmpty()) {
+        val raw = str(obj, "status").ifEmpty { str(obj, "state") }
+        val title = str(obj, "description").ifEmpty { str(obj, "title") }.ifEmpty { fallbackTitle }
+        rows.putIfAbsent(title, ToolCallRow(title, raw, "", str(obj, "output")))
+      }
+    }
+    val list = rows.values.toList()
+    return ToolCallCardData(
+      fallbackTitle,
+      if (list.isEmpty()) "工具调用" else "${list.count { it.status == "active" }} 在跑 · ${list.size} 个",
+      list,
+      true,
+    )
+  }
+
+  /** 子代理工具：从参数/结果里取代理行，画成「名字 + 描述 + 状态」的任务卡行。 */
+  private fun parseSubagent(args: String, output: String, fallbackTitle: String): ToolCallCardData {
+    val rows = LinkedHashMap<String, ToolCallRow>()
+    addTasks(rows, subagentRows(output))
+    if (rows.isEmpty()) addTasks(rows, subagentRows(args))
+    val list = rows.values.toList()
+    val summary = if (list.isEmpty()) "工具调用"
+      else "${list.count { it.status == "active" }} 在跑 · ${list.size} 位"
+    return ToolCallCardData(fallbackTitle, summary, list, true)
+  }
+
+  private fun subagentRows(text: String): List<ToolCallRow> {
+    val out = ArrayList<ToolCallRow>()
+    val obj = objOf(text)
+    if (obj != null) {
+      for (key in arrayOf("agents", "members", "subagents", "rows", "models", "tools", "tasks")) {
+        val arr = obj.optJSONArray(key) ?: continue
+        for (i in 0 until arr.length()) {
+          val row = arr.optJSONObject(i) ?: continue
+          out.add(subagentRow(row))
+        }
+      }
+      if (out.isEmpty()) out.add(subagentRow(obj))
+    }
+    if (out.isEmpty()) {
+      val arr = arrayOf(text)
+      if (arr != null) {
+        for (i in 0 until arr.length()) {
+          val row = arr.optJSONObject(i) ?: continue
+          out.add(subagentRow(row))
+        }
+      }
+    }
+    if (out.isEmpty()) {
+      val first = text.trim().lineSequence().firstOrNull { it.isNotBlank() }?.trim() ?: ""
+      if (first.isNotEmpty()) out.add(ToolCallRow(first, "pending", "", ""))
+    }
+    return out
+  }
+
+  private fun subagentRow(o: JSONObject): ToolCallRow {
+    val name = str(o, "name").ifEmpty { str(o, "model") }.ifEmpty { str(o, "id") }
+    val title = name.ifEmpty { str(o, "description") }.ifEmpty { str(o, "prompt") }
+    val detail = if (name.isNotEmpty()) str(o, "description") else str(o, "prompt")
+    val note = detail.ifEmpty { str(o, "message") }.ifEmpty { str(o, "role") }
+      .ifEmpty { str(o, "tier") }.ifEmpty { str(o, "status") }.let {
+        if (it.length > 80) it.take(79) + "…" else it
+      }
+    val raw = str(o, "status").ifEmpty { str(o, "state") }
+    val active = raw.contains("running") || raw.contains("active") || raw.contains("working") || o.optBoolean("running", false)
+    val status = when {
+      active -> "active"
+      raw.contains("done") || raw.contains("complete") || raw.contains("finished") -> "done"
+      else -> "pending"
+    }
+    return ToolCallRow(title, status, "", note)
+  }
+
+  private fun parseTimeline(args: String, output: String, fallbackTitle: String): ToolCallCardData {
+    val tasks = LinkedHashMap<String, ToolCallRow>()
+    val argObj = objOf(args)
+    val outObj = objOf(output)
+    val view = outObj?.optJSONObject("view")
+    val activeId = str(view, "activeTreeId")
+
+    // 结果优先：view.trees → 结果顶层 tasks → 参数 tasks。
+    addTasks(tasks, tasksOf(view?.optJSONArray("trees"), activeId))
+    if (tasks.isEmpty()) addTasks(tasks, tasksOf(outObj?.optJSONArray("tasks"), activeId))
+    if (tasks.isEmpty()) addTasks(tasks, tasksOf(argObj?.optJSONArray("tasks"), activeId))
+    // 有些宿主把调用参数包成数组：[{"tasks":[...]}, ...]，或整段就是任务数组。
+    if (tasks.isEmpty()) addTasks(tasks, tasksFromArray(args))
+    if (tasks.isEmpty()) addTasks(tasks, tasksFromArray(output))
+
+    val treeId = str(argObj, "tree").ifEmpty { str(argObj, "treeId") }
+      .ifEmpty { str(outObj, "tree") }.ifEmpty { activeId }
+    val heading = str(argObj, "title").ifEmpty { str(argObj, "treeTitle") }
+      .ifEmpty { activeTreeTitle(view, activeId.ifEmpty { treeId }) }
+      .ifEmpty { fallbackTitle }
+    val done = tasks.values.count { it.status == "done" || it.status == "completed" }
+    val summary = buildString {
+      if (tasks.isNotEmpty()) append("${done}/${tasks.size}")
+      if (treeId.isNotEmpty()) append(if (isNotEmpty()) " · " else "").append(treeId)
+      if (isEmpty()) append("工具调用")
+    }
+    // 命中工具名就画卡：即使形状认不出，也比把原始 JSON 摊在聊天里可读。
+    return ToolCallCardData(heading, summary, tasks.values.toList(), true)
+  }
+
+  private fun addTasks(target: LinkedHashMap<String, ToolCallRow>, rows: List<ToolCallRow>) {
+    for (task in rows) {
+      val key = task.title.ifEmpty { task.status }
+      if (key.isNotEmpty()) target.putIfAbsent(key, task)
+    }
+  }
+
+  private fun tasksFromArray(text: String): List<ToolCallRow> {
+    val arr = arrayOf(text) ?: return emptyList()
+    val out = ArrayList<ToolCallRow>()
+    for (i in 0 until arr.length()) {
+      val o = arr.optJSONObject(i) ?: continue
+      out.addAll(tasksOf(o.optJSONArray("tasks"), ""))
+      if (o.has("title") || o.has("status")) out.add(taskOf(o))
+    }
+    return out
+  }
+
+  private fun activeTreeTitle(view: JSONObject?, activeId: String): String {
+    val trees = view?.optJSONArray("trees") ?: return ""
+    for (i in 0 until trees.length()) {
+      val tree = trees.optJSONObject(i) ?: continue
+      if (activeId.isNotEmpty() && str(tree, "id") != activeId) continue
+      return str(tree, "title")
+    }
+    return ""
+  }
+
+  private fun tasksOf(trees: JSONArray?, activeId: String): List<ToolCallRow> {
+    if (trees == null) return emptyList()
+    val out = ArrayList<ToolCallRow>()
+    for (i in 0 until trees.length()) {
+      val tree = trees.optJSONObject(i) ?: continue
+      if (activeId.isNotEmpty() && str(tree, "id") != activeId) continue
+      val tasks = tree.optJSONArray("tasks") ?: continue
+      for (j in 0 until tasks.length()) {
+        val task = tasks.optJSONObject(j) ?: continue
+        out.add(taskOf(task))
+      }
+      if (out.isNotEmpty()) break
+    }
+    return out
+  }
+
+  private fun taskOf(o: JSONObject): ToolCallRow {
+    val title = str(o, "title").ifEmpty { str(o, "id") }
+    val note = str(o, "details").ifEmpty { str(o, "description") }.ifEmpty { str(o, "note") }.let {
+      if (it.length > 80) it.take(79) + "…" else it
+    }
+    val done = o.optJSONArray("done")
+    return ToolCallRow(
+      title = title,
+      status = str(o, "status").ifEmpty { "pending" },
+      priority = str(o, "priority"),
+      note = note,
+      doneX = if (done != null && done.length() >= 2) done.optInt(0, 0) else 0,
+      doneTotal = if (done != null && done.length() >= 2) done.optInt(1, 0) else 0,
+    )
+  }
+
+  /** JSON 里的 null 经 optString 会变成字符串 "null"，统一当空看。 */
+  private fun str(o: JSONObject?, key: String): String {
+    val value = o?.optString(key, "") ?: return ""
+    return if (value == "null" || value == "NULL") "" else value
+  }
+
+  private fun objOf(text: String): JSONObject? {
+    val trimmed = text.trim()
+    if (trimmed.isEmpty()) return null
+    try {
+      return JSONObject(trimmed)
+    } catch (_: Exception) { }
+    // 输出常带前后说明文字或包着多个 JSON 段：取第一段花括号包住的对象。
+    for (candidate in balanced(trimmed, '{', '}')) {
+      try {
+        val obj = JSONObject(candidate)
+        if (obj.length() > 0) return obj
+      } catch (_: Exception) { }
+    }
+    return null
+  }
+
+  private fun arrayOf(text: String): JSONArray? {
+    val trimmed = text.trim()
+    if (trimmed.isEmpty()) return null
+    try {
+      return JSONArray(trimmed)
+    } catch (_: Exception) { }
+    // 形如 "说明... [{...}, {...}] 尾巴"：从第一个 [ 起取平衡段。
+    for (candidate in balanced(trimmed, '[', ']')) {
+      try {
+        val arr = JSONArray(candidate)
+        if (arr.length() > 0) return arr
+      } catch (_: Exception) { }
+    }
+    return null
+  }
+
+  /** 按括号配平切出完整 JSON 段，字符串里的括号不算数。 */
+  private fun balanced(text: String, open: Char, close: Char): List<String> {
+    val out = ArrayList<String>()
+    var depth = 0
+    var start = -1
+    var inString = false
+    var escaped = false
+    for (i in text.indices) {
+      val c = text[i]
+      if (inString) {
+        if (escaped) escaped = false
+        else if (c == '\\') escaped = true
+        else if (c == '"') inString = false
+        continue
+      }
+      when (c) {
+        '"' -> inString = true
+        open -> {
+          if (depth == 0) start = i
+          depth++
+        }
+        close -> {
+          depth--
+          if (depth == 0 && start >= 0) {
+            out.add(text.substring(start, i + 1))
+            start = -1
+          }
+          if (depth < 0) depth = 0
+        }
+      }
+    }
+    return out
+  }
+}

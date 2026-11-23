@@ -112,6 +112,10 @@ class NativeChatView(private val activity: Activity, private val shell: ShellAct
     private const val STRIP_THUMB_DP = 40f
     /** 待发附件条缩略图圆角。 */
     private const val STRIP_RADIUS_DP = 8f
+    /** 会话图片条缩略图边长：贴着输入框上方那一带，44dp 一眼能认出是哪张。 */
+    private const val SESSION_THUMB_DP = 44f
+    /** 会话图片条最多几张：与 lib/native/history.mjs 的 IMAGE_STRIP_LIMIT 对齐。 */
+    private const val SESSION_IMAGE_LIMIT = 30
     /** 拍照请求码：过滤其它来源的 activity 结果。 */
     private const val CAMERA_REQUEST_CODE = 2201
     /** 到底容差：内容增长带来的高度抖动不算离底，用户得真的往上滑才暂停跟随。 */
@@ -171,6 +175,19 @@ class NativeChatView(private val activity: Activity, private val shell: ShellAct
   /** 待发图片：发送前先攒在这里，发送时拼成 content part。 */
   private val attachments = ArrayList<ChatAttachment>()
   private lateinit var attachStrip: LinearLayout
+  /** 当前会话产出的图片引用（history 的 images）。与待发附件分开：点按看大图，不移除。 */
+  private val sessionImages = ArrayList<JSONObject>()
+  /** attachmentId → 缩略图：只在本会话内复用，换会话清掉，不回收还挂在图条上的位图。 */
+  private val sessionThumbs = HashMap<String, Bitmap>()
+  private lateinit var sessionImageStrip: LinearLayout
+  private var sessionImageDialog: Dialog? = null
+  private var sessionImageIndex = 0
+  /** 查看器持有的三样：位图归对话框独占，关窗时回收；缩略图仍留在会话缓存里。 */
+  private var sessionViewerPicture: ImageView? = null
+  private var sessionViewerCounter: TextView? = null
+  private var sessionViewerFull: Bitmap? = null
+  /** 异步缩略图/大图回调的代次：换会话或重画图条后，旧回调不许再落上来。 */
+  private var sessionImageGeneration = 0
   /**
    * 附件选择走 ActivityResultRegistry 的原始注册口，而不是 registerForActivityResult。
    * 壳在日夜切换与绑定兜底时会重建整个 NativeChatView（onResume 之后），
@@ -472,7 +489,22 @@ class NativeChatView(private val activity: Activity, private val shell: ShellAct
     box.addView(bar, LinearLayout.LayoutParams(
       ViewGroup.LayoutParams.MATCH_PARENT, ViewGroup.LayoutParams.WRAP_CONTENT,
     ).apply { topMargin = Theme.dp(activity, 4f) })
-    // 顺序固定：输入框 → 状态行 → 统计行（统计行在输入框下方）。
+    // 会话图片条：composer 的第一子行，贴在输入框上方。空时 GONE，不顶动输入区；
+    // 不用浮层覆盖列表——网页版那套 pointer-events 穿透在真机上代价太大。
+    sessionImageStrip = LinearLayout(activity).apply {
+      orientation = LinearLayout.HORIZONTAL
+      visibility = View.GONE
+      addView(android.widget.HorizontalScrollView(activity).apply {
+        isHorizontalScrollBarEnabled = false
+        addView(LinearLayout(activity).apply { orientation = LinearLayout.HORIZONTAL })
+      }, LinearLayout.LayoutParams(
+        ViewGroup.LayoutParams.MATCH_PARENT, ViewGroup.LayoutParams.WRAP_CONTENT,
+      ))
+    }
+    composer.addView(sessionImageStrip, 0, LinearLayout.LayoutParams(
+      ViewGroup.LayoutParams.MATCH_PARENT, ViewGroup.LayoutParams.WRAP_CONTENT,
+    ).apply { topMargin = Theme.dp(activity, 6f) })
+    // 顺序固定：图片条 → 输入框 → 状态行 → 统计行（统计行在输入框下方）。
     composer.addView(box, LinearLayout.LayoutParams(
       ViewGroup.LayoutParams.MATCH_PARENT, ViewGroup.LayoutParams.WRAP_CONTENT,
     ))
@@ -623,6 +655,7 @@ class NativeChatView(private val activity: Activity, private val shell: ShellAct
     stopCardPoll()
     stopStatsPoll()
     stopQueuePoll()
+    closeSessionImageDialog()
     sheet.dismiss()
   }
 
@@ -665,6 +698,12 @@ class NativeChatView(private val activity: Activity, private val shell: ShellAct
     stopStatsPoll()
     stopQueuePoll()
     queueDock.render(NativeQueue.Snapshot(false, emptyList()))
+    closeSessionImageDialog()
+    sessionImageGeneration += 1
+    sessionImages.clear()
+    sessionThumbs.clear()
+    sessionImageStrip.removeAllViews()
+    sessionImageStrip.visibility = View.GONE
     sheet.dismiss()
     msgRoot.removeAllViews()
     renderState.clearTurns()
@@ -730,6 +769,8 @@ class NativeChatView(private val activity: Activity, private val shell: ShellAct
         return@fetchHistoryPage
       }
       renderHistory(body.optJSONArray("turns") ?: JSONArray())
+      // 图片清单与轮次同一次请求拿到，分页只裁正文；历史失败时这里也不会走到。
+      renderSessionImages(sessionId, body.optJSONArray("images") ?: JSONArray())
     }
   }
 
@@ -953,8 +994,15 @@ class NativeChatView(private val activity: Activity, private val shell: ShellAct
     val hasRead = readResult != null
     // 只有编辑类工具显示 diff：run_code 等代码工具不变成 diff 卡。
     val hasDiff = diff.isNotEmpty() && !hasRead && kind == "edit"
-    // 时间线工具用浮窗任务/子代理卡的版式画数据，不再让用户读原始 JSON。
-    val timeline = if (TimelineToolCard.isTimelineTool(name)) TimelineToolCard.parse(args, output, label) else null
+    // 时间线、子代理、目标工具都用浮窗任务/子代理卡的版式画数据，不再让用户读原始 JSON。
+    val subagentTool = ToolCallCard.isSubagentTool(name)
+    val goalTool = ToolCallCard.isGoalTool(name)
+    val deliverTool = ToolCallCard.isDeliverTool(name)
+    val createTree = name.equals("timeline_tree", ignoreCase = true)
+    val jobTool = ToolCallCard.isJobTool(name)
+    val timeline = if (ToolCallCard.isTimelineTool(name) || subagentTool || goalTool || deliverTool || jobTool) {
+      ToolCallCard.parse(args, output, label, subagentTool, goalTool, deliverTool, createTree, jobTool)
+    } else null
     if (timeline?.hasData == true) row.timelineData = timeline
     val cardData = if (timeline?.hasData == true) timeline else row.timelineData
     // 预览与 +N -N 属于收起态也要看到的信息，必须立即算；卡片正文可以等点开。
@@ -970,7 +1018,7 @@ class NativeChatView(private val activity: Activity, private val shell: ShellAct
     }.ifEmpty { "{ }" }
     val build = {
       when {
-        cardData != null -> renderTimelineToolCard(row, cardData, label)
+        cardData != null -> renderToolCallCard(row, cardData, label)
         hasDiff || hasRead -> {
           // 专用卡只留一张：撤掉流式攒下的通用 IO 卡。
           useSpecialCard(row)
@@ -1049,7 +1097,11 @@ class NativeChatView(private val activity: Activity, private val shell: ShellAct
       is FrameEvent.ToolResult -> handleToolResult(event.data)
       is FrameEvent.SubCall -> handleSubCall(event.data, event.done)
       is FrameEvent.Chunk -> handleChunkData(event.data)
-      FrameEvent.TurnEnd -> finishTurn()
+      FrameEvent.TurnEnd -> {
+        finishTurn()
+        // 一轮结束可能落了新图（截图、生成图），图片条跟着刷新一次。
+        refreshSessionImages()
+      }
       // 每个 step 是新一轮：旧 turn 已折叠，currentTurn() 若复用它会把新行画进 GONE 的容器。
       FrameEvent.StepStart -> newTurn(step = true)
       is FrameEvent.Step -> handleStepEvent(event.event)
@@ -1507,7 +1559,7 @@ class NativeChatView(private val activity: Activity, private val shell: ShellAct
    * 圆角描边卡、标题行给计数，下面一行一个任务；状态点按色区分，P0/P1 单独标出。
    * 流式攒下的通用 IO 卡与专用文本卡都要撤掉，一次调用只留这一张。
    */
-  private fun renderTimelineToolCard(row: Row, data: TimelineToolCardData, label: String) {
+  private fun renderToolCallCard(row: Row, data: ToolCallCardData, label: String) {
     row.ioCard?.let { row.detail.removeView(it) }
     row.ioIn?.let { row.detail.removeView(it) }
     row.ioOut?.let { row.detail.removeView(it) }
@@ -1541,6 +1593,29 @@ class NativeChatView(private val activity: Activity, private val shell: ShellAct
       })
     }
     card.addView(head, LinearLayout.LayoutParams(ViewGroup.LayoutParams.MATCH_PARENT, ViewGroup.LayoutParams.WRAP_CONTENT))
+    // 与浮窗时间线卡同一套分格条：一格一条任务，状态选色，done=[x,y] 决定这一格填多少。
+    if (data.tasks.isNotEmpty()) {
+      val segments = data.tasks.map { task ->
+        val state = when (task.status) {
+          "done", "completed" -> "completed"
+          "active", "in_progress" -> "inProgress"
+          "blocked" -> "blocked"
+          else -> "pending"
+        }
+        val fraction = if (state == "completed") 1f
+          else if (task.doneTotal > 0) task.doneX.toFloat() / task.doneTotal.toFloat()
+          else if (state == "inProgress") 0.16f
+          else 0f
+        BarSegment(state, fraction.coerceIn(0f, 1f))
+      }
+      card.addView(
+        SegmentBar(activity).colors(palette.done, palette.clay, palette.lineStrong).setSegments(segments),
+        LinearLayout.LayoutParams(ViewGroup.LayoutParams.MATCH_PARENT, Theme.dp(activity, 3f)).apply {
+          topMargin = Theme.dp(activity, 8f)
+          bottomMargin = Theme.dp(activity, 4f)
+        },
+      )
+    }
     for (task in data.tasks) {
       card.addView(timelineToolTaskRow(task))
     }
@@ -1551,7 +1626,7 @@ class NativeChatView(private val activity: Activity, private val shell: ShellAct
   }
 
   /** 一行任务：左点、标题（详情小字在下面）、右侧优先级标记。 */
-  private fun timelineToolTaskRow(task: TimelineToolTask): View {
+  private fun timelineToolTaskRow(task: ToolCallRow): View {
     val done = task.status == "done" || task.status == "completed"
     val dotColor = when (task.status) {
       "done", "completed" -> palette.done
@@ -1589,6 +1664,14 @@ class NativeChatView(private val activity: Activity, private val shell: ShellAct
     if (task.priority == "P0" || task.priority == "P1") {
       line.addView(Theme.text(activity, 10f, palette.clay, Theme.Face.MONO).apply {
         text = task.priority
+      }, LinearLayout.LayoutParams(ViewGroup.LayoutParams.WRAP_CONTENT, ViewGroup.LayoutParams.WRAP_CONTENT).apply {
+        leftMargin = Theme.dp(activity, 6f)
+      })
+    }
+    if (task.status.isNotEmpty() && task.status != "pending") {
+      line.addView(Theme.text(activity, 10f, if (done) palette.faint else palette.clay, Theme.Face.MONO).apply {
+        text = task.status
+        maxLines = 1
       }, LinearLayout.LayoutParams(ViewGroup.LayoutParams.WRAP_CONTENT, ViewGroup.LayoutParams.WRAP_CONTENT).apply {
         leftMargin = Theme.dp(activity, 6f)
       })
@@ -1662,6 +1745,173 @@ class NativeChatView(private val activity: Activity, private val shell: ShellAct
     // 轮次结束必须释放 liveTurn，否则下一轮 chunk 会 currentTurn() 复用这个已折叠容器。
     renderState.setLiveId(null)
     scrollDown()
+  }
+
+  // ---- 会话图片条：引用来自 history，字节按引用现取，点按看大图 ----
+
+  /** 一轮结束或自己发完图后只重取清单；历史正文已经画过，不再重画消息区。 */
+  private fun refreshSessionImages() {
+    val sessionId = renderedSessionId
+    if (sessionId.isEmpty()) return
+    streamClient.fetchImages(sessionId) { images ->
+      if (images != null && session.belongsTo(sessionId)) renderSessionImages(sessionId, images)
+    }
+  }
+
+  /** 画出当前会话的图片条。清单变了就换代次，旧回调不再往新条子上画。 */
+  private fun renderSessionImages(sessionId: String, images: JSONArray) {
+    val generation = ++sessionImageGeneration
+    sessionImages.clear()
+    for (i in 0 until minOf(images.length(), SESSION_IMAGE_LIMIT)) {
+      val ref = images.optJSONObject(i) ?: continue
+      if (ref.optString("attachmentId", "").isEmpty()) continue
+      sessionImages.add(ref)
+    }
+    val row = (sessionImageStrip.getChildAt(0) as? android.widget.HorizontalScrollView)
+      ?.getChildAt(0) as? LinearLayout ?: return
+    row.removeAllViews()
+    if (sessionImages.isEmpty()) {
+      sessionImageStrip.visibility = View.GONE
+      return
+    }
+    sessionImageStrip.visibility = View.VISIBLE
+    for ((index, ref) in sessionImages.withIndex()) {
+      val id = ref.optString("attachmentId", "")
+      val view = ImageView(activity).apply {
+        scaleType = ImageView.ScaleType.CENTER_CROP
+        background = Theme.rounded(palette.surface2, Theme.dp(activity, STRIP_RADIUS_DP).toFloat())
+        clipToOutline = true
+        outlineProvider = object : ViewOutlineProvider() {
+          override fun getOutline(target: View, outline: Outline) {
+            outline.setRoundRect(0, 0, target.width, target.height, Theme.dp(activity, STRIP_RADIUS_DP).toFloat())
+          }
+        }
+        contentDescription = "会话图片 " + ref.optString("name", "").ifEmpty { id.take(8) }
+        sessionThumbs[id]?.let { setImageBitmap(it) }
+        setOnClickListener { showSessionImage(index) }
+      }
+      row.addView(view, LinearLayout.LayoutParams(
+        Theme.dp(activity, SESSION_THUMB_DP), Theme.dp(activity, SESSION_THUMB_DP),
+      ).apply { if (index > 0) marginStart = Theme.dp(activity, 6f) })
+      if (sessionThumbs.containsKey(id)) continue
+      NativeAttachment.fetch(shell.relayPort, sessionId, ref) { dataUrl ->
+        if (!session.belongsTo(sessionId) || generation != sessionImageGeneration || dataUrl.isNullOrEmpty()) return@fetch
+        Thread({
+          val thumb = runCatching {
+            val bytes = Base64.decode(dataUrl.substring(dataUrl.indexOf(',') + 1), Base64.NO_WRAP)
+            decodeThumb(bytes)
+          }.getOrNull()
+          post {
+            if (!session.belongsTo(sessionId) || generation != sessionImageGeneration) return@post
+            if (thumb != null) {
+              sessionThumbs[id] = thumb
+              view.setImageBitmap(thumb)
+            }
+          }
+        }, "native-session-thumb").apply { isDaemon = true; start() }
+      }
+    }
+    if (stickToBottom) post { scrollDown() }
+  }
+
+  /** 点会话图条看大图：整屏 Dialog + 前后翻页，Esc / 返回键先收它。 */
+  private fun showSessionImage(index: Int) {
+    if (sessionImages.isEmpty() || index !in sessionImages.indices) return
+    closeSessionImageDialog()
+    sessionImageIndex = index
+    val dialog = Dialog(activity)
+    sessionImageDialog = dialog
+    val picture = ImageView(activity).apply {
+      scaleType = ImageView.ScaleType.FIT_CENTER
+      contentDescription = "会话大图"
+      setOnClickListener { dialog.dismiss() }
+    }
+    sessionViewerPicture = picture
+    val counter = Theme.text(activity, 10.5f, palette.muted).apply { gravity = Gravity.CENTER }
+    sessionViewerCounter = counter
+    val nav = LinearLayout(activity).apply {
+      orientation = LinearLayout.HORIZONTAL
+      gravity = Gravity.CENTER
+      addView(Theme.text(activity, 22f, palette.ink2).apply {
+        text = "‹"
+        setPadding(Theme.dp(activity, 18f), 0, Theme.dp(activity, 18f), 0)
+        setOnClickListener { stepSessionImage(-1) }
+      })
+      addView(counter, LinearLayout.LayoutParams(0, ViewGroup.LayoutParams.WRAP_CONTENT, 1f))
+      addView(Theme.text(activity, 22f, palette.ink2).apply {
+        text = "›"
+        setPadding(Theme.dp(activity, 18f), 0, Theme.dp(activity, 18f), 0)
+        setOnClickListener { stepSessionImage(1) }
+      })
+    }
+    val box = LinearLayout(activity).apply {
+      orientation = LinearLayout.VERTICAL
+      setBackgroundColor(palette.paper)
+      addView(picture, LinearLayout.LayoutParams(
+        ViewGroup.LayoutParams.MATCH_PARENT, 0, 1f,
+      ))
+      addView(nav, LinearLayout.LayoutParams(
+        ViewGroup.LayoutParams.MATCH_PARENT, ViewGroup.LayoutParams.WRAP_CONTENT,
+      ).apply { bottomMargin = Theme.dp(activity, 12f) })
+      setOnClickListener { dialog.dismiss() }
+    }
+    dialog.setContentView(box)
+    dialog.window?.setBackgroundDrawableResource(android.R.color.transparent)
+    dialog.window?.setLayout(
+      ViewGroup.LayoutParams.MATCH_PARENT, ViewGroup.LayoutParams.MATCH_PARENT,
+    )
+    dialog.setOnDismissListener {
+      picture.setImageDrawable(null)
+      sessionViewerFull?.let { bitmap -> if (!bitmap.isRecycled) bitmap.recycle() }
+      sessionViewerFull = null
+      sessionViewerPicture = null
+      sessionViewerCounter = null
+      if (sessionImageDialog === dialog) sessionImageDialog = null
+    }
+    dialog.show()
+    refreshSessionViewer(dialog)
+  }
+
+  /** 大图翻页：越界不动，和网页版查看器同一口径。 */
+  private fun stepSessionImage(delta: Int) {
+    val next = sessionImageIndex + delta
+    if (next < 0 || next >= sessionImages.size) return
+    sessionImageIndex = next
+    sessionImageDialog?.let { refreshSessionViewer(it) }
+  }
+
+  /** 按当前下标取字节并解清晰版：每张对话框独占一份位图，关闭时回收。 */
+  private fun refreshSessionViewer(dialog: Dialog) {
+    val sessionId = renderedSessionId
+    val ref = sessionImages.getOrNull(sessionImageIndex) ?: return
+    sessionViewerCounter?.text = (sessionImageIndex + 1).toString() + " / " + sessionImages.size.toString()
+    sessionThumbs[ref.optString("attachmentId", "")]?.let { sessionViewerPicture?.setImageBitmap(it) }
+    NativeAttachment.fetch(shell.relayPort, sessionId, ref) { dataUrl ->
+      if (sessionImageDialog !== dialog || !session.belongsTo(sessionId) || dataUrl.isNullOrEmpty()) return@fetch
+      Thread({
+        val full = runCatching {
+          val bytes = Base64.decode(dataUrl.substring(dataUrl.indexOf(',') + 1), Base64.NO_WRAP)
+          decodeFull(bytes, resources.displayMetrics.widthPixels.coerceAtLeast(1))
+        }.getOrNull()
+        post {
+          if (sessionImageDialog !== dialog) {
+            full?.recycle()
+            return@post
+          }
+          if (full != null) {
+            sessionViewerFull?.let { old -> if (!old.isRecycled) old.recycle() }
+            sessionViewerFull = full
+            sessionViewerPicture?.setImageBitmap(full)
+          }
+        }
+      }, "native-session-full").apply { isDaemon = true; start() }
+    }
+  }
+
+  /** 关页与换会话共用：Dialog 的 dismiss 回调负责回收独占位图。 */
+  private fun closeSessionImageDialog() {
+    sessionImageDialog?.dismiss()
+    sessionImageDialog = null
   }
 
   /**
@@ -1905,6 +2155,8 @@ class NativeChatView(private val activity: Activity, private val shell: ShellAct
       } else {
         // 排队发送不会立刻上屏正文，坞里要能马上看到这条待发消息。
         loadQueue()
+        // 自己刚发的图也要进会话图片条，不等下一轮 turn/end。
+        refreshSessionImages()
       }
     }
   }
