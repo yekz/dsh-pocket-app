@@ -164,11 +164,16 @@ class RightDrawerView(context: Context, private val shell: ShellActions) : Frame
     paint()
   }
 
-  /** 当前这台机器的产物行：按宿主传来的当前机器 id 认，找不到取第一条非空的。 */
+  /**
+   * 当前这台机器的产物行：只按宿主传来的当前机器 id 认。
+   *
+   *  early bootstrap 时 currentServerId 还没到，才退第一条有数据的；一旦认了机器，
+   *  绝不能拿别台机器的 HTTP 503 或产物盖在当前机器上——那正是「串机器」。
+   */
   private fun currentArtifacts(): ArtifactServer? {
     val want = shell.currentServerId
-    return artifactServers.firstOrNull { it.id == want && (it.artifacts.isNotEmpty() || it.error.isNotEmpty()) }
-      ?: artifactServers.firstOrNull { it.artifacts.isNotEmpty() || it.error.isNotEmpty() }
+    if (want.isNotEmpty()) return artifactServers.firstOrNull { it.id == want }
+    return artifactServers.firstOrNull { it.artifacts.isNotEmpty() || it.error.isNotEmpty() }
   }
 
   private fun paint() {

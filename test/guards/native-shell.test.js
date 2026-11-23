@@ -447,7 +447,7 @@ test('积分事件 kind 与 Rust 同值，解析与刷新链路齐全', () => {
   );
 });
 
-test('积分按 currentServerId 选机器，没快照时退回第一条有快照的', () => {
+test('积分按 currentServerId 选机器，认了机器后不拿别台快照', () => {
   const shell = nativeSource();
   const block = shell.slice(
     shell.indexOf('is ShellEvent.Credits ->'),
@@ -465,12 +465,12 @@ test('积分按 currentServerId 选机器，没快照时退回第一条有快照
     '先按当前机器 id 选那一行',
   );
   assert.ok(
-    /firstOrNull \{[^}]*snapshotJson\.isNotBlank\(\)/.test(helper),
-    '当前机器没快照时取第一条有快照的，不串上一台数据',
+    /if \(currentServerId\.isNotEmpty\(\)\)/.test(helper),
+    '有当前机器 id 时只选它那一行',
   );
   assert.ok(helper.includes('renderHostCredits('), '选出的快照交给右抽屉');
   assert.ok(
-    /snapshotJson, chosen\?\.error/.test(helper),
+    /renderHostCredits\(chosen\?\.snapshotJson \?: "", chosen\?\.error \?: "", chosen\?\.at \?: 0L\)/.test(helper),
     'snapshotJson / error / at 三件都透传给右抽屉',
   );
   // 切机器（nav、页面报目标、开会话回包）都要重画，否则右栏停在上一台。
@@ -492,5 +492,33 @@ test('签名纳入 host 积分内容，但忽略 at', () => {
     sig,
     /hostAt|creditsAt|artifactAt|optLong\("at"|at\.toString/,
     '签名里不出现任何 at 时间戳，否则 2 秒一刷就整屏重建',
+  );
+});
+
+test('产物与积分都不许退到别的机器：503 只属于它的机器', () => {
+  const view = read(`${NATIVE_DIR}/RightDrawerView.kt`);
+  const shell = nativeSource();
+  const artifactFn = view.slice(
+    view.indexOf('private fun currentArtifacts()'),
+    view.indexOf('private fun paint()'),
+  );
+  assert.ok(
+    artifactFn.includes('it.id == want'),
+    '产物必须按当前机器 id 选行',
+  );
+  assert.match(
+    artifactFn,
+    /if \(want\.isNotEmpty\(\)\) return artifactServers\.firstOrNull \{ it\.id == want \}/,
+    '认了当前机器后只取它那一行，不许再退到别台的非空 / 错误行',
+  );
+
+  const creditsFn = shell.slice(
+    shell.indexOf('private fun applyHostCredits()'),
+    shell.indexOf('private fun applyNav('),
+  );
+  assert.doesNotMatch(
+    creditsFn,
+    /snapshotJson\.isNotBlank\(\)/,
+    '积分也不许退到别的机器：当前机器没快照就显示它自己的错误 / 空态',
   );
 });

@@ -2583,10 +2583,14 @@ class NativeShell(
    */
   private fun applyHostCredits() {
     val servers = hostCreditsServers
-    val chosen = servers.firstOrNull { it.id == currentServerId && it.snapshotJson.isNotBlank() }
-      ?: servers.firstOrNull { it.snapshotJson.isNotBlank() }
-      ?: servers.firstOrNull { it.id == currentServerId }
-    rightDrawer?.renderHostCredits(chosen?.snapshotJson, chosen?.error ?: "", chosen?.at ?: 0L)
+    // 只认当前机器：没认出机器时（冷启动早帧）才退第一条；认了机器后绝不拿别台的
+    // 快照或错误盖过来，否则看 Mac 会话会显示 Windows 的积分，正是串机器的成因。
+    val chosen = if (currentServerId.isNotEmpty()) {
+      servers.firstOrNull { it.id == currentServerId }
+    } else {
+      servers.firstOrNull()
+    }
+    rightDrawer?.renderHostCredits(chosen?.snapshotJson ?: "", chosen?.error ?: "", chosen?.at ?: 0L)
   }
 
   /**
