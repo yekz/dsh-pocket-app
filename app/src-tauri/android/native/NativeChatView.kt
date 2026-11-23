@@ -227,9 +227,15 @@ class NativeChatView(private val activity: Activity, private val shell: ShellAct
   )
 
 
-  private var liveTurn: Turn? = null
-  /** 本屏所有轮次，live() 据此只让最新一轮显示进行中行（旧轮可能残留多份）。 */
-  private val allTurns = ArrayList<Turn>()
+  /**
+   * 轮次身份索引（liveId + turnIds）归 ChatRenderState，无 View 引用；
+   * View 侧只留 id → TurnView 映射，按 id 取 View 渲染。见立项 S2。
+   */
+  private val renderState = ChatRenderState()
+  /** 本屏轮次的 View 容器（状态在 renderState / ChatTurnState 里）。 */
+  private val turnViews = LinkedHashMap<String, Turn>()
+  /** 当前活动轮次的 View；读自 renderState.liveId。 */
+  private val liveTurn: Turn? get() = renderState.liveId?.let { turnViews[it] }
   /** 进行中文案与计时刷新：外部会话也在流，进行中状态要一直跟着走。 */
   private var liveLabel = "正在思考"
   private var liveTicking = false
@@ -645,8 +651,8 @@ class NativeChatView(private val activity: Activity, private val shell: ShellAct
     queueDock.render(NativeQueue.Snapshot(false, emptyList()))
     sheet.dismiss()
     msgRoot.removeAllViews()
-    liveTurn = null
-    allTurns.clear()
+    renderState.clearTurns()
+    turnViews.clear()
     historyLoaded = false
     session.resetTiming()
     setBusy(false)
@@ -713,8 +719,8 @@ class NativeChatView(private val activity: Activity, private val shell: ShellAct
       if (t.optString("role") == "user") historyUserTexts.add(t.optString("text"))
     }
     msgRoot.removeAllViews()
-    liveTurn = null
-    allTurns.clear()
+    renderState.clearTurns()
+    turnViews.clear()
     // 最近一轮 assistant 不折叠、不显示统计页眉：过程直接铺开，读起来连贯。
     var lastAssistant = -1
     for (i in 0 until turns.length()) {
@@ -737,7 +743,7 @@ class NativeChatView(private val activity: Activity, private val shell: ShellAct
       // 严格按 blocks 原始顺序交错：正文段 → TextView；思考/工具 → 可点开的活动行。
       // 整轮一次性建好（sub 要嵌进父行，必须整轮处理）；折叠由每个内容组自己的页眉管。
       buildHistoryContent(block, blocks, expandAll)
-      liveTurn = null
+      renderState.setLiveId(null)
     }
     // 历史里没有的本地已发文本补回气泡，避免首连重画把刚发的消息抹掉。
     for ((text, images) in pendingLocal) {
@@ -764,10 +770,12 @@ class NativeChatView(private val activity: Activity, private val shell: ShellAct
   private fun kindFromToolName(name: String): String = toolText.kindFromToolName(name)
   private fun historyDuration(start: Long, end: Long): String = toolText.historyDuration(start, end)
 
+  private var turnSeq = 0
   private fun newTurn(): Turn {
-    val turn = Turn(activity, palette, GAP_MD)
-    liveTurn = turn
-    allTurns.add(turn)
+    val id = "turn-" + (++turnSeq) + "-" + System.currentTimeMillis()
+    val turn = Turn(id, activity, palette, GAP_MD)
+    renderState.newTurn(turn.id)
+    turnViews[turn.id] = turn
     msgRoot.addView(turn.block, LinearLayout.LayoutParams(
       ViewGroup.LayoutParams.MATCH_PARENT, ViewGroup.LayoutParams.WRAP_CONTENT,
     ).apply { topMargin = Theme.dp(activity, GAP_MD) })
@@ -1093,14 +1101,14 @@ class NativeChatView(private val activity: Activity, private val shell: ShellAct
       "text-delta" -> {
         val text = chunk.optString("text")
         if (text.isNotEmpty()) {
-          ChatRenderState.markAnswerFromChunks(turn.state)
+          renderState.markAnswerFromChunks(turn.state)
           appendAnswer(turn, text, showLive = true)
         }
       }
       "reasoning-delta" -> {
         val text = chunk.optString("text")
         if (text.isNotEmpty()) {
-          ChatRenderState.markThoughtFromChunks(turn.state)
+          renderState.markThoughtFromChunks(turn.state)
           appendThought(turn, text)
           live(turn, "正在思考")
         }
@@ -1109,12 +1117,12 @@ class NativeChatView(private val activity: Activity, private val shell: ShellAct
         // 同一条消息可有几个工具调用；chunk.id 稳定，等于 tool/call.callId。
         val callId = chunk.optString("id").ifEmpty { turn.currentToolName }
         val name = chunk.optString("name")
-        if (name.isNotEmpty()) ChatRenderState.setToolName(turn.state, callId, name)
+        if (name.isNotEmpty()) renderState.setToolName(turn.state, callId, name)
         val delta = chunk.optString("argumentsDelta", chunk.optString("text", ""))
         if (delta.isNotEmpty() || name.isNotEmpty()) {
           ensureTool(turn, callId)
           if (delta.isNotEmpty()) {
-            ChatRenderState.appendToolArgs(turn.state, callId, delta)
+            renderState.appendToolArgs(turn.state, callId, delta)
             refreshTool(turn, callId)
           }
         }
@@ -1135,17 +1143,17 @@ class NativeChatView(private val activity: Activity, private val shell: ShellAct
     val resultText = textOfContent(message?.optJSONArray("content")) ?: message?.optString("content", "") ?: ""
 
     // 结果里的 toolCallId 与 chunk.id 不是同一个值；按到达顺序回填第一张已完成的结果行。
-    val key = ChatRenderState.pickResultKey(turn.state, turn.toolRows.keys)
+    val key = renderState.pickResultKey(turn.state, turn.toolRows.keys)
     val row = if (key.isNotEmpty()) {
       turn.toolRow = turn.toolRows[key]
       turn.toolRows[key]!!
     } else {
       // 没见到 delta（例如历史回放）：新建一张结果行。
       val created = addRow(turn, kind, name.ifEmpty { "调用" }, toolTitle(name))
-      ChatRenderState.bumpToolCount(turn.state)
+      renderState.bumpToolCount(turn.state)
       created
     }
-    if (name.isNotEmpty()) ChatRenderState.setCurrentToolName(turn.state, name)
+    if (name.isNotEmpty()) renderState.setCurrentToolName(turn.state, name)
     val toolName = turn.toolNamesById[key] ?: name.ifEmpty { turn.currentToolName }
     val args = turn.toolArgsById[key]?.toString() ?: turn.toolArgs.toString()
     // 结果渲染（含 read/diff 判定、卡片、收束）与历史共用统一入口。
@@ -1163,7 +1171,7 @@ class NativeChatView(private val activity: Activity, private val shell: ShellAct
     val d = ev.optJSONObject("data")
     val preview = d?.optString("text", "")?.ifEmpty { d.optString("name", "") } ?: ""
     val row = addRow(turn, normalizeKind(t), preview)
-    if (normalizeKind(t) == "thought") ChatRenderState.bumpThoughtCount(turn.state) else ChatRenderState.bumpToolCount(turn.state)
+    if (normalizeKind(t) == "thought") renderState.bumpThoughtCount(turn.state) else renderState.bumpToolCount(turn.state)
     finishRow(row)
     scrollDown()
   }
@@ -1308,7 +1316,7 @@ class NativeChatView(private val activity: Activity, private val shell: ShellAct
 
   private fun appendThought(turn: Turn, text: String) {
     // 状态写入交给 ChatRenderState；View 侧只保留建行与调度。
-    ChatRenderState.appendThought(turn.state, text)
+    renderState.appendThought(turn.state, text)
     val row = ensureThought(turn)
     markRowRunning(turn, row)
     scheduleFlush()
@@ -1423,7 +1431,7 @@ class NativeChatView(private val activity: Activity, private val shell: ShellAct
   private fun refreshTool(turn: Turn, callId: String = "") {
     val key = callId.ifEmpty { turn.currentToolName }
     if (!turn.toolRows.containsKey(key) && turn.toolRow == null) return
-    ChatRenderState.markToolDirty(turn.state)
+    renderState.markToolDirty(turn.state)
     scheduleFlush()
   }
 
@@ -1447,7 +1455,7 @@ class NativeChatView(private val activity: Activity, private val shell: ShellAct
   }
 
   private fun appendAnswer(turn: Turn, text: String, showLive: Boolean) {
-    ChatRenderState.appendAnswer(turn.state, text)
+    renderState.appendAnswer(turn.state, text)
     turn.answerBox.visibility = View.VISIBLE
     if (showLive) live(turn, "正在思考") else turn.liveRow.visibility = View.GONE
     scheduleFlush()
@@ -1464,7 +1472,7 @@ class NativeChatView(private val activity: Activity, private val shell: ShellAct
   private fun live(turn: Turn, label: String) {
     liveLabel = label
     // 只让当前这一轮显示进行中：换轮时旧 liveRow 可能还留着，屏幕上就出现多份。
-    for (other in allTurns) if (other !== turn) other.liveRow.visibility = View.GONE
+    for (other in turnViews.values) if (other !== turn) other.liveRow.visibility = View.GONE
     turn.liveText.text = "$label ${liveElapsed(turn)}"
     turn.liveRow.visibility = View.VISIBLE
     if (!liveTicking) {
@@ -1481,7 +1489,7 @@ class NativeChatView(private val activity: Activity, private val shell: ShellAct
     turn.liveRow.visibility = View.GONE
     setBusy(false)
     // 轮次结束必须释放 liveTurn，否则下一轮 chunk 会 currentTurn() 复用这个已折叠容器。
-    liveTurn = null
+    renderState.setLiveId(null)
     scrollDown()
   }
 

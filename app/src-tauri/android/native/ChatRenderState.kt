@@ -1,23 +1,45 @@
 package com.yekz.dshpocket.native
 
 /**
- * 聊天页帧状态的写入层（无 View 依赖）。
+ * 聊天页帧状态与轮次索引（无 View 引用）。
  *
- * 帧处理器（appendAnswer / appendThought / refreshTool / handleChunkData）原来既写
- * [ChatTurnState] 又建 View。这里收拢「纯状态变更 + 脏标记」部分，View 副作用
- * （建 Row、显隐、调度）留在 NativeChatView，由调用方按返回的脏标记决定。
+ * 职责：① 帧状态的写入（appendAnswer/appendThought/… 只改 ChatTurnState 并置脏）；
+ * ② 轮次身份（liveId + turnIds）——只存 id 与纯状态，不持有 Turn 的 View 容器。
+ * View 侧持有 id → TurnView 映射，按 id 取 View 渲染。
  *
  * 时序约定（逐字保留原语义）：
  * - 追加文本只置脏标记，不渲染；渲染由 flush 合并。
  * - 工具参数按 callId 累积；结果按 callId 回填（pickResultKey 的到达顺序判据不变）。
- * - thoughtRenderedLen 由渲染器更新，这里只提供读写，不自行推进。
  */
-internal object ChatRenderState {
-  /** 思考文本追加 + 置脏。返回 true 表示需要 View 确保思考行存在。 */
-  fun appendThought(state: ChatTurnState, text: String): Boolean {
+internal class ChatRenderState {
+  /** 当前活动轮次 id；null 表示还没有轮次。 */
+  var liveId: String? = null
+    private set
+  /** 本屏轮次 id 顺序（旧轮在前，新轮在后）。只存 id，不存 View。 */
+  val turnIds = ArrayList<String>()
+
+  /** 新建一轮：登记 id 并设为活动轮次。 */
+  fun newTurn(id: String) {
+    turnIds.add(id)
+    liveId = id
+  }
+
+  /** 历史回放后设置活动轮次（可为 null）。 */
+  fun setLiveId(id: String?) { liveId = id }
+
+  /** 换会话/关页：清空所有轮次索引。 */
+  fun clearTurns() {
+    turnIds.clear()
+    liveId = null
+  }
+
+  /** 是否还有活动轮次。 */
+  fun hasLive(): Boolean = liveId != null
+
+  /** 思考文本追加 + 置脏。 */
+  fun appendThought(state: ChatTurnState, text: String) {
     state.thoughtText.append(text)
     state.thoughtDirty = true
-    return true
   }
 
   /** 正文追加 + 置脏。 */
@@ -62,14 +84,10 @@ internal object ChatRenderState {
   }
 
   /** 流式文本标记：收到 text-delta 后置 answerFromChunks，抑制 assistant/message 的摘要重复。 */
-  fun markAnswerFromChunks(state: ChatTurnState) {
-    state.answerFromChunks = true
-  }
+  fun markAnswerFromChunks(state: ChatTurnState) { state.answerFromChunks = true }
 
   /** 流式思考标记。 */
-  fun markThoughtFromChunks(state: ChatTurnState) {
-    state.thoughtFromChunks = true
-  }
+  fun markThoughtFromChunks(state: ChatTurnState) { state.thoughtFromChunks = true }
 
   /** 计数：思考或工具行。 */
   fun bumpThoughtCount(state: ChatTurnState) { state.thoughtCount += 1 }

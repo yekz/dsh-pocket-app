@@ -34,7 +34,7 @@ test('appendAnswer 只置脏标记，不再直接调 Markdown.render', () => {
   const state = readNative('ChatRenderState.kt');
   assert.ok(body.length > 0, 'appendAnswer 必须存在');
   assert.doesNotMatch(body + state, /Markdown\.render/, 'appendAnswer 路径不许直接重排整段 Markdown');
-  assert.match(body, /ChatRenderState\.appendAnswer\(/, 'View 把状态写入委派给 ChatRenderState');
+  assert.match(body, /renderState\.appendAnswer\(/, 'View 把状态写入委派给 ChatRenderState');
   assert.match(bodyOf(state, 'fun appendAnswer('), /answerDirty = true/, '状态层只置脏标记');
   assert.match(body, /scheduleFlush\(\)/, 'appendAnswer 要排一次合并渲染');
 });
@@ -43,12 +43,12 @@ test('思考与工具参数同样只置脏标记', () => {
   const state = readNative('ChatRenderState.kt');
   const thought = bodyOf(chatView, 'private fun appendThought(');
   assert.doesNotMatch(thought + state, /row\.body\?\.text =/, 'appendThought 路径不许逐帧写正文');
-  assert.match(thought, /ChatRenderState\.appendThought\(/, 'View 委派思考状态写入');
+  assert.match(thought, /renderState\.appendThought\(/, 'View 委派思考状态写入');
   assert.match(bodyOf(state, 'fun appendThought('), /thoughtDirty = true/, '状态层只置脏标记');
 
   const tool = bodyOf(chatView, 'private fun refreshTool(');
   assert.doesNotMatch(tool + state, /ioIn\?\.text =/, 'refreshTool 路径不许逐帧写输入块');
-  assert.match(tool, /ChatRenderState\.markToolDirty\(/, 'View 委派工具状态写入');
+  assert.match(tool, /renderState\.markToolDirty\(/, 'View 委派工具状态写入');
   assert.match(bodyOf(state, 'fun markToolDirty('), /toolDirty = true/, '状态层只置脏标记');
 });
 

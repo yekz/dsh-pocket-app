@@ -42,10 +42,11 @@ import android.widget.TextView
 
   /** 一轮：活动行区 + 正文 + 进行中一行。历史折叠由 contentBox 内的折叠组负责，轮级不再有页眉。 */
   internal class Turn(
-  private val activity: Activity,
-  private val palette: Theme.Palette,
-  private val gapMd: Float,
-) {
+    val id: String,
+    private val activity: Activity,
+    private val palette: Theme.Palette,
+    private val gapMd: Float,
+  ) {
     val block = LinearLayout(activity).apply { orientation = LinearLayout.VERTICAL }
     val rowsBox = LinearLayout(activity).apply { orientation = LinearLayout.VERTICAL }
     /** 实时正文容器：正文段/表格由 Markdown.renderInto 填充，表格出真 TableLayout。 */

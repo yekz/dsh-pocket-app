@@ -36,7 +36,8 @@ test('工具卡按 callId 分行，block-end 不再清空工具行', () => {
 test('turn/end 和 step/start 开启新轮，不再复用已折叠容器', () => {
   // finishTurn 旧实现不清 liveTurn，currentTurn() 复用它，新行建在 rowsBox GONE 的容器里看不见。
   const finish = bodyOf(chat, 'private fun finishTurn(');
-  assert.match(finish, /liveTurn = null/, '结束一轮后清空 liveTurn');
+  // 轮次持有权移到 ChatRenderState，finishTurn 清 liveId 而非写 View 字段。
+  assert.match(finish, /renderState\.setLiveId\(null\)/, '结束一轮后清空活动轮次 id');
   // step/start 的 type 路由抽到控制器，View 按 FrameEvent.StepStart 开新轮。双边断言。
   const ctrl = read('app/src-tauri/android/native/ChatSessionController.kt');
   assert.match(ctrl, /"step\/start"\s*->\s*FrameEvent\.StepStart/, '控制器识别 step/start');
