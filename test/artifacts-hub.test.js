@@ -402,3 +402,34 @@ test('下载 handler：isAllowed 缺失或非函数一律 403', async () => {
   await createFileDownloadHandler({ isAllowed: () => false })(fakeReq(url), denied);
   assert.equal(denied.code, 403);
 });
+
+test('产物取数请求三轮窗口，能覆盖上一轮的交付事件', async () => {
+  let payload = null;
+  const hub = createArtifactsHub({
+    loadEvents: async (_sid, _signal, opts) => { payload = opts; return []; },
+    loadChangesSummary: async () => null,
+    now: () => 1,
+  });
+  await hub.snapshot('session-x');
+  assert.ok(payload, 'loadEvents 必须收到窗口参数');
+  assert.equal(payload.turnWindow?.minTurns, 3, '至少覆盖三轮');
+  hub.stop();
+});
+
+test('交付产物登记所在目录为下载白名单根，APK 等非代码文件可下载', async () => {
+  const hub = createArtifactsHub({
+    loadEvents: async () => [{
+      type: 'deliverables/presented', seq: 12,
+      data: { turn: 2, files: [{ path: '/tmp/out/app.apk' }] },
+    }],
+    loadChangesSummary: async () => null,
+    now: () => 1,
+  });
+  const snap = await hub.snapshot('session-apk');
+  assert.equal(snap.artifacts.length, 1);
+  assert.ok(
+    hub.getWorkspaceRoots().includes('/tmp/out'),
+    '交付文件的父目录必须并入白名单，否则下载端点回 403',
+  );
+  hub.stop();
+});

@@ -52,3 +52,9 @@ test('启动时起积分同步线程，地址簿/网络变更 bump_gen', () => {
   const bumps = rust.split('credits_bus.bump_gen()').length - 1;
   assert.ok(bumps >= 5, `地址簿/网络/密码变更处共 ${bumps} 次 bump_gen，不能漏`);
 });
+
+test('产品 URL 带当前会话 id，产物端点按会话取数', () => {
+  const rf = read('app/src-tauri/src/lib.rs');
+  assert.match(rf, /fn artifacts_url\([^)]*session[^)]*\)/, '产物 URL 构造必须接收 sessionId');
+  assert.match(rf, /url\.push_str\("&session="\)/, 'URL 要带 session 参数');
+});

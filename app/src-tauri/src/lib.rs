@@ -1955,8 +1955,20 @@ fn sessions_stream_url(base: &str, pin: &str) -> String {
 
 /// 产物快照地址：带 `?token=<PIN>` 一次性通过鉴权。
 /// 不传 session 参数：插件侧会解析当前会话（Rust 壳带不出 sessionId）。
-fn artifacts_url(base: &str, pin: &str) -> String {
-    format!("{}{}?token={}", base.trim_end_matches('/'), ARTIFACTS_PATH, urlencode(pin.trim()))
+fn artifacts_url(base: &str, pin: &str, session: &str) -> String {
+    let mut url = format!(
+        "{}{}?token={}",
+        base.trim_end_matches('/'),
+        ARTIFACTS_PATH,
+        urlencode(pin.trim()),
+    );
+    // 明确告诉插件要读哪条会话。原生模式没有页面可报当前会话，
+    // 只靠 session/event 推断会指到别的会话，右栏于是恒空。
+    if !session.trim().is_empty() {
+        url.push_str("&session=");
+        url.push_str(&urlencode(session.trim()));
+    }
+    url
 }
 
 /// 产物推流地址：SSE 长连接，PIN 只在建连时校验一次。
@@ -2703,10 +2715,10 @@ fn spawn_sessions_subscribers(shared: Shared) {
 // 两类事件派生并去重，壳不理解交付/改动的语义，否则两处规则迟早漂移。
 
 /// 拉一台机器的产物快照（阻塞；调用方在后台线程里跑）。
-fn fetch_artifacts(channel: &str, base: &str, pin: &str) -> Result<serde_json::Value, (u16, String)> {
+fn fetch_artifacts(channel: &str, base: &str, pin: &str, session: &str) -> Result<serde_json::Value, (u16, String)> {
     let agent = build_probe_agent(SESSIONS_TIMEOUT_MS);
     // 带 x-dsh-pocket-app：PIN 过期时不让每轮 ?token= 记一次猜密码（源码安全审计）。
-    let res = app_tagged(agent.get(&artifacts_url(base, pin)))
+    let res = app_tagged(agent.get(&artifacts_url(base, pin, session)))
         .call()
         .map_err(|e| fetch_call_error(e, SESSIONS_TIMEOUT_MS))?;
     let code = res.status();
@@ -2760,7 +2772,7 @@ fn cached_artifacts<'a>(snapshot: &'a serde_json::Value, server_id: &str) -> Opt
 
 /// 聚合一次所有机器的产物快照。纯取数，不发事件（测试直接调它）。
 fn collect_artifacts(shared: &Shared) -> serde_json::Value {
-    let (servers, statuses, lan_capable, holds, prev) = {
+    let (servers, statuses, lan_capable, holds, prev, nav_session) = {
         let st = shared.lock().unwrap_or_else(|e| e.into_inner());
         (
             st.servers.clone(),
@@ -2793,7 +2805,7 @@ fn collect_artifacts(shared: &Shared) -> serde_json::Value {
         let mut last_err: Option<String> = None;
         let mut done = false;
         for (channel, base, pin) in candidates {
-            match fetch_artifacts(channel, &base, &pin) {
+            match fetch_artifacts(channel, &base, &pin, &nav_session) {
                 Ok(snapshot) => {
                     entries.push(artifact_entry_json(server, None, Some(&snapshot)));
                     done = true;
