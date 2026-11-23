@@ -44,6 +44,12 @@ class LivePanelView(private val activity: Activity, private val shell: ShellActi
 
   private var bound: LiveSnapshot? = null
 
+  /** 时间线卡当前页签：默认任务。报告要用户主动点开，不抢目标下面的首屏。 */
+  private var timelineShowReports = false
+
+  /** 时间线卡的外壳：切页签只重建这一张卡，不整屏重画、不把滚动位置弹回顶部。 */
+  private var timelineHost: LinearLayout? = null
+
   /** 目标正文展开态、团队卡全员态：存在视图外，扛得住 3 秒一拍的卡片重建。 */
   private var goalExpanded = false
   private var teamShowAll = false
@@ -220,11 +226,16 @@ class LivePanelView(private val activity: Activity, private val shell: ShellActi
     if (snapshot == bound && cards.childCount > 0) return
     bound = snapshot
     cards.removeAllViews()
+    timelineHost = null
     // 空的那段整块不出现：五张空卡叠在一起，等于让人逐个确认「这里也没有」。
-    // 时间线卡排在任务卡前面：宿主用 Timeline 代替 Todo 时，它才是当前任务的真相。
-    if (snapshot.timeline.total > 0) addCard(timelineCard(snapshot))
-    if (snapshot.timeline.reports.isNotEmpty()) addCard(reportCard(snapshot))
+    // 目标在前、时间线贴在目标下面：先说「为什么做」，再看「做到哪一步」。
     if (snapshot.goal != null) addCard(goalCard(snapshot))
+    if (snapshot.timeline.total > 0 || snapshot.timeline.reports.isNotEmpty()) {
+      val host = LinearLayout(activity).apply { orientation = LinearLayout.VERTICAL }
+      timelineHost = host
+      addCard(host)
+      renderTimeline(host, snapshot)
+    }
     if (snapshot.todoTotal > 0) addCard(tasksCard(snapshot))
     if (snapshot.agentTotal > 0) addCard(teamCard(snapshot))
     if (snapshot.team.enabled && snapshot.team.total > 0) addCard(teamTasksCard(snapshot))
@@ -250,6 +261,42 @@ class LivePanelView(private val activity: Activity, private val shell: ShellActi
   // ---- 六张卡 ----
 
   /**
+   * 时间线卡的两个页签共用一个卡位：默认任务，报告点了才出。
+   * 报告默认不显示——首屏要给当前任务，报告是回头看的东西。
+   */
+  private fun renderTimeline(host: LinearLayout, snapshot: LiveSnapshot) {
+    host.removeAllViews()
+    host.addView(if (timelineShowReports) reportCard(snapshot) else timelineCard(snapshot))
+  }
+
+  /** 卡头的任务/报告切换：两个小页签，选中档用主题色，点另一档只换这一张卡。 */
+  private fun timelineSwitcher(): View {
+    val box = LinearLayout(activity).apply {
+      orientation = LinearLayout.HORIZONTAL
+      background = Theme.rounded(p.surface2, dp(8f).toFloat())
+      setPadding(dp(2f), dp(1f), dp(2f), dp(1f))
+    }
+    fun tab(label: String, reports: Boolean) {
+      box.addView(
+        Theme.text(activity, 10f, if (timelineShowReports == reports) p.clay else p.faint, Theme.Face.MONO).apply {
+          text = label
+          setPadding(dp(5f), dp(2f), dp(5f), dp(2f))
+          setOnClickListener {
+            if (timelineShowReports == reports) return@setOnClickListener
+            timelineShowReports = reports
+            val host = timelineHost
+            val current = bound
+            if (host != null && current != null) renderTimeline(host, current)
+          }
+        },
+      )
+    }
+    tab("任务", false)
+    tab("报告", true)
+    return box
+  }
+
+  /**
    * 时间线卡：DSH 的 Timeline 工具代替 Todo 时，这里才是「现在在做什么」的真相。
    * 卡头用活动树标题 + 计数 + 报告数；下面只列叶子（组由叶子派生，重复列会数两遍）。
    * 优先级 P0/P1 在行尾用一枚小标签标出来，P0 填陶土底——它是宿主会单独提醒的状态。
@@ -261,7 +308,7 @@ class LivePanelView(private val activity: Activity, private val shell: ShellActi
       append("${tl.completed}/${tl.total}")
       if (tl.reportCount > 0) append(" · ${tl.reportCount} 份报告")
     }
-    val card = card("时间线", note, noteTight = true)
+    val card = card("时间线", note, headExtra = timelineSwitcher())
     val bar = SegmentBar(activity).colors(p.done, p.clay, p.lineStrong)
     if (tl.segments.isNotEmpty()) bar.setSegments(tl.segments)
     else bar.setCounts(tl.total, tl.completed, tl.inProgress)
@@ -340,13 +387,18 @@ class LivePanelView(private val activity: Activity, private val shell: ShellActi
   }
 
   /**
-   * 报告卡：Timeline 的分层定时小结。L0 每 15 分钟、L1 每小时、L2 每 4 小时，
-   * 上层汇总下层已存的报告。这里只列最近三份，每份给时段、来源与「进展」首行，
-   * 全文仍留在宿主侧栏的报告页签。
+   * 报告页签：Timeline 的分层定时小结。L0 每 15 分钟、L1 每小时、L2 每 4 小时，
+   * 上层汇总下层已存的报告。与任务页签共用一个卡位，标题仍是「时间线」。
    */
   private fun reportCard(snapshot: LiveSnapshot): View {
     val reports = snapshot.timeline.reports
-    val card = card("报告", "${reports.size} 份 · 最近 ${hhmm(reports.first().end)}")
+    val card = if (reports.isEmpty()) {
+      card("时间线", "0 份报告", headExtra = timelineSwitcher()).also {
+        it.body.addView(empty("这段时间还没有报告"))
+      }
+    } else {
+      card("时间线", "${reports.size} 份 · 最近 ${hhmm(reports.first().end)}", headExtra = timelineSwitcher())
+    }
     for (report in reports) {
       val row = LinearLayout(activity).apply {
         orientation = LinearLayout.HORIZONTAL
@@ -649,8 +701,8 @@ class LivePanelView(private val activity: Activity, private val shell: ShellActi
 
   private class Card(val root: LinearLayout, val body: LinearLayout, val note: TextView)
 
-  /** 卡头：标题占左、计数贴右。计数是「这一堆有几件」，不是标题的一部分。 */
-  private fun card(title: String, note: String, noteTight: Boolean = false): Card {
+  /** 卡头：标题占左、可选切换器居中、计数贴右。计数是「这一堆有几件」，不是标题的一部分。 */
+  private fun card(title: String, note: String, noteTight: Boolean = false, headExtra: View? = null): Card {
     val root = LinearLayout(activity).apply {
       orientation = LinearLayout.VERTICAL
       background = Theme.rounded(p.paper, dp(10f).toFloat(), p.line, 1f)
@@ -661,6 +713,7 @@ class LivePanelView(private val activity: Activity, private val shell: ShellActi
       // 标题 12.5、计数 10 等宽：两个字面底边对齐才像同一行，用中心对齐会错开半行。
       gravity = Gravity.BOTTOM
     }
+    val tight = noteTight || headExtra != null
     val titleView = Theme.text(activity, 12.5f, p.ink, bold = true).apply {
       text = title
       maxLines = 1
@@ -668,14 +721,22 @@ class LivePanelView(private val activity: Activity, private val shell: ShellActi
     }
     head.addView(
       titleView,
-      // noteTight：标题按内容占宽（有上限），剩下的全给 note。窄屏先保标题完整。
+      // tight：标题按内容占宽（有上限），剩下的给切换器与 note。窄屏先保标题完整。
       LinearLayout.LayoutParams(
-        if (noteTight) ViewGroup.LayoutParams.WRAP_CONTENT else 0,
+        if (tight) ViewGroup.LayoutParams.WRAP_CONTENT else 0,
         ViewGroup.LayoutParams.WRAP_CONTENT,
-        if (noteTight) 0f else 1f,
+        if (tight) 0f else 1f,
       ),
     )
-    val noteView = Theme.text(activity, if (noteTight) 10f else 11f, p.faint, Theme.Face.MONO).apply {
+    if (headExtra != null) {
+      head.addView(
+        headExtra,
+        LinearLayout.LayoutParams(ViewGroup.LayoutParams.WRAP_CONTENT, ViewGroup.LayoutParams.WRAP_CONTENT).apply {
+          leftMargin = dp(6f)
+        },
+      )
+    }
+    val noteView = Theme.text(activity, if (tight) 10f else 11f, p.faint, Theme.Face.MONO).apply {
       text = note
       maxLines = 1
       ellipsize = TextUtils.TruncateAt.END
@@ -683,7 +744,7 @@ class LivePanelView(private val activity: Activity, private val shell: ShellActi
     }
     head.addView(
       noteView,
-      LinearLayout.LayoutParams(if (noteTight) 0 else ViewGroup.LayoutParams.WRAP_CONTENT, ViewGroup.LayoutParams.WRAP_CONTENT, 1f).apply {
+      LinearLayout.LayoutParams(if (tight) 0 else ViewGroup.LayoutParams.WRAP_CONTENT, ViewGroup.LayoutParams.WRAP_CONTENT, 1f).apply {
         leftMargin = dp(8f)
       },
     )

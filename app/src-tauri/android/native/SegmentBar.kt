@@ -112,7 +112,7 @@ class SegmentBar(context: Context) : View(context) {
           "blocked" -> nowColor
           else -> trackColor
         }
-        val fill = seg.progress.coerceIn(0f, 1f)
+        val fill = fillOf(seg)
         if (color != trackColor && fill > 0f) {
           val fillW = segW * fill
           canvas.save()
@@ -139,7 +139,7 @@ class SegmentBar(context: Context) : View(context) {
           "inProgress", "active", "in_progress", "blocked" -> nowColor
           else -> trackColor
         }
-        val fill = seg.progress.coerceIn(0f, 1f)
+        val fill = fillOf(seg)
         if (color == trackColor || fill <= 0f) continue
         val left = i * segW
         canvas.save()
@@ -170,9 +170,23 @@ class SegmentBar(context: Context) : View(context) {
     }
   }
 
+  /**
+   * 进行中/受阻的格子至少露出一截主题色。
+   *
+   * 刚开跑的叶子 `done=[0,N]`，百分比是 0；若按 0 填充，这一格和没开始的格子
+   * 都是灰轨，浮窗里「现在在做哪件」就看不见了。留一小截主题色，比例仍按 done 涨。
+   */
+  private fun fillOf(seg: BarSegment): Float {
+    val base = seg.progress.coerceIn(0f, 1f)
+    val active = seg.state == "inProgress" || seg.state == "active" || seg.state == "in_progress" || seg.state == "blocked"
+    return if (active) maxOf(base, MIN_ACTIVE_FILL) else base
+  }
+
   companion object {
     /** 分格上限：再多的格子每格不足 3dp，屏幕上会糊成虚线。 */
     const val MAX_SEGMENTS = 14
+    /** 进行中/受阻格子的最小填充：0% 也要看得见主题色。 */
+    const val MIN_ACTIVE_FILL = 0.16f
     /** 相邻两格的间距。 */
     const val GAP_DP = 2f
     /** 每格至少要有的宽度，低于它就先砍间距。 */

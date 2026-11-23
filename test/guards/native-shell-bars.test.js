@@ -504,11 +504,17 @@ test('浮窗快照解析 timeline：带空串归一与 P0 字段，不把 JSON n
   assert.match(panel, /val timeline: LiveTimeline = LiveTimeline\(\)/, 'LiveSnapshot 要带 timeline 默认值');
 });
 
-test('浮窗有 timeline 叶子时插时间线卡，四段全空判定含 timeline', () => {
+test('浮窗目标在前、时间线在后，报告是卡内页签且默认任务', () => {
   const panel = read('LivePanelView.kt');
-  assert.match(panel, /if \(snapshot\.timeline\.total > 0\) addCard\(timelineCard\(snapshot\)\)/, '有 timeline 任务才建卡');
-  assert.match(panel, /private fun timelineCard\(snapshot: LiveSnapshot\): View/, '要有专门的时间线卡绘制');
-  assert.match(panel, /if \(snapshot\.goal != null\) addCard\(goalCard\(snapshot\)\)/, '目标卡判定不能被时间线卡取代');
+  const goalAt = panel.indexOf('if (snapshot.goal != null) addCard(goalCard(snapshot))');
+  const hostAt = panel.indexOf('timelineHost = host');
+  assert.ok(goalAt > -1 && hostAt > goalAt, '目标卡要先加，时间线卡贴在它下面');
+  assert.match(panel, /if \(snapshot\.timeline\.total > 0 \|\| snapshot\.timeline\.reports\.isNotEmpty\(\)\)/, '有任务或报告才建时间线卡位');
+  assert.match(panel, /private var timelineShowReports = false/, '报告默认不显示');
+  assert.match(panel, /headExtra = timelineSwitcher\(\)/, '时间线卡标题行带任务/报告切换');
+  assert.match(panel, /host\.addView\(if \(timelineShowReports\) reportCard\(snapshot\) else timelineCard\(snapshot\)\)/, '两个页签共用一个卡位');
+  assert.match(panel, /private fun timelineCard\(snapshot: LiveSnapshot\): View/, '任务页签的绘制入口仍在');
+  assert.doesNotMatch(panel, /addCard\(reportCard\(snapshot\)\)/, '报告不能单独占一张卡');
 });
 
 test('底栏胶囊 renderLive 带 timeline 可选参数，时间线与任务文案二选一', () => {
@@ -545,6 +551,14 @@ test('SegmentBar 支持逐格状态 + 每格百分比填充，不再靠「前 N 
   assert.match(bar, /seg\.state/, '每格按自己的状态选颜色');
 });
 
+test('进行中格子即使 0% 也露出主题色，不和没开始的格子同为灰轨', () => {
+  const bar = read('SegmentBar.kt');
+  assert.match(bar, /MIN_ACTIVE_FILL = 0\.16f/, '要有最小填充常量');
+  assert.match(bar, /private fun fillOf\(seg: BarSegment\): Float/, '填充量要按状态归一');
+  assert.match(bar, /return if \(active\) maxOf\(base, MIN_ACTIVE_FILL\) else base/, '进行中/受阻至少露出主题色');
+  assert.equal((bar.match(/val fill = fillOf\(seg\)/g) || []).length, 2, '分格与连续条两处画法都走同一口径');
+});
+
 test('底栏与抽屉都把段位推给同一个 SegmentBar', () => {
   const foot = read('FootBarView.kt');
   const drawer = read('DrawerView.kt');
@@ -554,7 +568,7 @@ test('底栏与抽屉都把段位推给同一个 SegmentBar', () => {
   assert.match(models, /val segments: List<BarSegment> = emptyList\(\)/, 'TaskProgress 要带段位');
 });
 
-test('浮窗时间线行显示 note 与 details，报告单独成卡', () => {
+test('浮窗时间线行显示 note 与 details，报告有独立页签', () => {
   const panel = read('LivePanelView.kt');
   assert.match(panel, /val details: String = ""/, '明细要带详情字段');
   assert.match(panel, /item\.details\.isNotEmpty\(\)/, '有详情就在行下画出来');

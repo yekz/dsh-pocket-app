@@ -13,8 +13,14 @@
 .members{margin-bottom:2px}
 /* 时间线卡：叶子任务 + P0/P1 标记。状态点沿用 .row 的 done/now/ready 配色。 */
 .card.timeline .h-name::before{content:"◈ ";color:var(--clay)}
+.card.timeline .h-note{margin-left:auto}
 .card.timeline .row .prio{font:10px/1.6 var(--mono);color:var(--clay);border:1px solid rgba(217,119,87,.4);border-radius:4px;padding:0 4px;margin-left:6px;flex:none}
 .card.timeline .row .prio.p0{background:rgba(217,119,87,.16)}
+/* 任务/报告页签：标题行切换，报告默认不显示。 */
+.tabs{display:flex;gap:1px;flex:none;align-items:center;background:var(--surface2);border:1px solid var(--lineStrong);border-radius:6px;padding:1px}
+.tab{display:inline-flex;align-items:center;justify-content:center;min-width:44px;min-height:44px;font:10px/1.4 var(--mono);color:var(--faintTx);border-radius:4px;white-space:nowrap}
+.tab.on{background:var(--clayWash);color:var(--clayDeep)}
+.pane[hidden]{display:none}
 </style>
 </head>
 <body>
@@ -49,26 +55,6 @@
       <div class="row"><span class="st"></span><span class="tx">MuMu 真机走一遍主路径</span></div>
     </article>
 
-    <article class="card timeline">
-      <div class="h-row"><span class="h-name">时间线</span><span class="h-note">4/6 · 活动树 · 全量列出</span></div>
-
-      <!-- 一格一条任务，按实际位置；进行中的格子按自身 done 百分比填充，不是「前 N 格」 -->
-      <div class="bar"><i></i><i class="done"></i><i style="background:linear-gradient(to right,var(--clay) 0 40%,var(--lineStrong) 40% 100%)"></i><i class="done"></i><i></i><i class="done"></i></div>
-      <div class="row ready"><span class="st"></span><span class="tx">补设计稿<span class="prio">P1</span></span><span class="side">pending</span></div>
-      <div class="row done"><span class="st"></span><span class="tx">读完投影 wire 形状</span></div>
-      <div class="row now"><span class="st"></span><span class="tx">接入三界面<span class="prio p0">P0</span><br><span class="faint">详情：底栏两行、段位按位置与百分比、报告全量列出</span></span><span class="side hot">40%</span></div>
-      <div class="row done"><span class="st"></span><span class="tx">报告分层汇总</span></div>
-      <div class="row blocked"><span class="st"></span><span class="tx">真机验收<span class="prio">P2</span></span><span class="side">blocked</span></div>
-      <div class="row done"><span class="st"></span><span class="tx">补测试与守卫</span></div>
-    </article>
-
-    <article class="card">
-      <div class="h-row"><span class="h-name">报告</span><span class="h-note">全量列出 · 上层汇总下层</span></div>
-      <div class="row"><span class="st" style="border-color:var(--clay)"></span><span class="tx"><span class="mono">L0 19:30–19:45 · 工具 17</span><br>段位改按任务位置映射，完成格不再填在前面。</span></div>
-      <div class="row"><span class="st" style="border-color:var(--clay)"></span><span class="tx"><span class="mono">L1 19:00–20:00 · 工具 56</span><br>汇总本小时三份 L0：详情、报告卡、底栏两行都落定。</span></div>
-      <div class="row"><span class="st" style="border-color:var(--clay)"></span><span class="tx"><span class="mono">L2 16:00–20:00 · 空闲</span><br>这段时间无工具调用，按活跃轮次生成空报告。</span></div>
-    </article>
-
     <article class="card">
 
       <div class="h-row">
@@ -82,6 +68,34 @@
       </div>
       <div class="goal-obj">点开底栏胶囊，能一次读完这条会话的任务清单、进行中的目标、在跑的子代理，和团队共享任务。</div>
       <div class="goal-meta"><span class="k">进行中</span><span>已跑 12 分钟</span><span>·</span><span>2 个回合未交</span></div>
+    </article>
+
+    <article class="card timeline" id="timelineCard">
+      <div class="h-row">
+        <span class="h-name">时间线</span>
+        <span class="tabs" role="tablist" aria-label="时间线内容">
+          <button class="tab on" data-tab="tasks" aria-selected="true">任务</button>
+          <button class="tab" data-tab="reports" aria-selected="false">报告</button>
+        </span>
+        <span class="h-note">4/6 · 活动树 · 3 份报告</span>
+      </div>
+
+      <div class="pane" data-pane="tasks">
+        <!-- 一格一条任务，按实际位置；进行中的格子按自身 done 百分比填充，不是「前 N 格」 -->
+        <div class="bar"><i></i><i class="done"></i><i style="background:linear-gradient(to right,var(--clay) 0 40%,var(--lineStrong) 40% 100%)"></i><i class="done"></i><i></i><i class="done"></i></div>
+        <div class="row ready"><span class="st"></span><span class="tx">补设计稿<span class="prio">P1</span></span><span class="side">pending</span></div>
+        <div class="row done"><span class="st"></span><span class="tx">读完投影 wire 形状</span></div>
+        <div class="row now"><span class="st"></span><span class="tx">接入三界面<span class="prio p0">P0</span><br><span class="faint">详情：底栏两行、段位按位置与百分比、报告全量列出</span></span><span class="side hot">40%</span></div>
+        <div class="row done"><span class="st"></span><span class="tx">报告分层汇总</span></div>
+        <div class="row blocked"><span class="st"></span><span class="tx">真机验收<span class="prio">P2</span></span><span class="side">blocked</span></div>
+        <div class="row done"><span class="st"></span><span class="tx">补测试与守卫</span></div>
+      </div>
+
+      <div class="pane" data-pane="reports" hidden>
+        <div class="row"><span class="st" style="border-color:var(--clay)"></span><span class="tx"><span class="mono">L0 19:30–19:45 · 工具 17</span><br>段位改按任务位置映射，完成格不再填在前面。</span></div>
+        <div class="row"><span class="st" style="border-color:var(--clay)"></span><span class="tx"><span class="mono">L1 19:00–20:00 · 工具 56</span><br>汇总本小时三份 L0：详情、报告卡、底栏两行都落定。</span></div>
+        <div class="row"><span class="st" style="border-color:var(--clay)"></span><span class="tx"><span class="mono">L2 16:00–20:00 · 空闲</span><br>这段时间无工具调用，按活跃轮次生成空报告。</span></div>
+      </div>
     </article>
 
     <article class="card">
@@ -131,6 +145,21 @@
   capsule.addEventListener('click', () => toggle(!screen.classList.contains('open')));
   document.querySelector('[data-close]').addEventListener('click', () => toggle(false));
 
+  // 时间线标题行切任务/报告：报告默认隐藏，只有点了才显示。
+  const timelineCard = document.getElementById('timelineCard');
+  timelineCard.querySelectorAll('.tab').forEach((tab) => {
+    tab.addEventListener('click', () => {
+      const which = tab.dataset.tab;
+      timelineCard.querySelectorAll('.tab').forEach((t) => {
+        const on = t === tab;
+        t.classList.toggle('on', on);
+        t.setAttribute('aria-selected', String(on));
+      });
+      timelineCard.querySelectorAll('.pane').forEach((pane) => {
+        pane.hidden = pane.dataset.pane !== which;
+      });
+    });
+  });
 </script>
 </body>
 </html>
