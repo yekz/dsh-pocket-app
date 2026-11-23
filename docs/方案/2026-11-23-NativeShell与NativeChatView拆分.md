@@ -180,9 +180,20 @@ B0 已把 78 个守卫文件的 119 处上帝文件读取改成 `nativeSource()`
 
 **先读这条再动手。** 2026-11-23 实测：这一批不是 B1–B3 那种「建新类 + 薄转发」能完成的。Shell 的 `ChromePanels` 与 `drawerOpen`/`rightOpen`/`leftPx`/`rightPx`/`evalScript` 等十余个壳状态双向纠缠；Chat 的滚动/取数/历史/帧渲染全是会话运行时状态机。把它们搬进独立类，要么暴露十几项的宿主接口（等于把壳搬过去，假解耦），要么只抽纯计算函数（收益只有十几行）。两种都不划算。
 
-真正的解法是**先做「会话状态从 View 分离」的架构重构**：建一个独立的会话运行时控制器持有 `liveTurn`/`allTurns`/轮询/连接状态，View 只做渲染。这是另一个量级的工作，须单独立项、重新评估守卫与真机验收，不要当成机械拆分继续。
+真正的解法是**先做「会话状态从 View 分离」的架构重构**：建一个独立的会话运行时控制器，View 只做渲染。
 
-- 若要推进，先按审计 §5「纯机械 vs 真正解耦」的判断重新定方案，再开工。
+#### B4.1 ChatSessionController（已落地）
+
+- `ChatSessionController.kt`（157 行）：持有会话身份（`renderedSessionId`）、历史标记（`historyLoaded`）、运行量（`busy`/`runStartedAt`）、帧计时（`firstFrameMs`/`lastFrameMs`）与三路轮询句柄。全部无 View 引用。
+- 依赖靠窄端口注入：`sessionIdOf`、`onSessionSwitched`、`ChatScheduler`（postDelayed/removeCallbacks）、四个 tick 回调。View 用委托属性 + 薄转发保持外部行为。
+- 时序逐条保留：换会话先清屏再重连、首连补历史顺序、轮询 tick 先对齐会话、`historyLoaded` 失败回滚。
+- 守卫调整：`syncFromShell` / `startStatsPoll` 的断言改为双边断言（View 验委派、控制器验逻辑），`statsPoll` 字段与 tick 断言改读控制器文件。语义与检查强度不变。
+- 实测读数（2026-11-23）：NativeChatView 2649→2607 行；Kotlin 编译 EXIT=0；守卫 893/893；`npm run check` EXIT=0。**真机**：本批后 MuMu 转 offline，未能单独复验；前一批（同运行时逻辑）已真机通过。恢复后须补跑一轮换会话与流式。
+
+#### B4.2 剩余（未实施）
+
+Shell 的 `ChromePanels`/`NetworkBridge`/`ShellNavigation`/`EventRouter` 与 Chat 的 `liveTurn`/帧渲染/输入区仍与 View 强耦合。`Turn` 把状态和 View 焊死（同时持有 `block`/`rowsBox` 与 `answerDirty`/`toolRows`），要继续解耦必须先二次拆 `ChatTurnModel`：把纯状态与 View 引用分成两层。这一步风险最高，单独评估。
+
 - 完成判据：全量 check 绿，gen 同步完成，真机清单走完。
 
 ## 6. 验收方案
