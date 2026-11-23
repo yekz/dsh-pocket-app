@@ -11,7 +11,11 @@ test('toolTitle 按宿主口径枚举内置工具为中文标题', () => {
   const s = chat.indexOf('fun toolTitle(');
   const e = chat.indexOf('\n  }', s);
   const body = chat.slice(s, e);
-  for (const name of ['get_goal', 'update_goal', 'todo_write', 'run_code', 'bash', 'read', 'grep']) {
+  for (const name of [
+    'get_goal', 'update_goal', 'todo_write', 'run_code', 'bash', 'read', 'grep',
+    'timeline_pull', 'timeline_tasks', 'terminal_open', 'user_terminal_read',
+    'ego_click', 'dshm_list', 'mcp__omd-state__state_write', 'advanced_search', 'preview_page',
+  ]) {
     assert.ok(body.includes('"' + name + '"'), '标题表要覆盖 ' + name);
   }
   // worktree 系列（官方工具名是 enter_worktree / exit_worktree，不是 create_*）
@@ -21,6 +25,21 @@ test('toolTitle 按宿主口径枚举内置工具为中文标题', () => {
   assert.match(chat, /private fun humanizeToolName\(/, '要有未收录工具的兜底');
   assert.ok(body.includes('查看目标'), 'get_goal → 查看目标');
   assert.ok(body.includes('更新任务清单'), 'todo_write → 更新任务清单');
+});
+
+test('toolTitle 覆盖新版插件工具且键不重复', () => {
+  const s = chat.indexOf('fun toolTitle(');
+  const e = chat.indexOf('\n    else ->', s);
+  const body = chat.slice(s, e);
+  const names = [...body.matchAll(/^    "([^"]+)" ->/gm)].map((m) => m[1]);
+  assert.ok(names.length >= 220, '标题表要覆盖当前 DSH 工具目录与插件工具');
+  assert.equal(new Set(names).size, names.length, '标题表不能有重名键');
+  for (const name of [
+    'timeline_pull', 'timeline_read', 'timeline_reply', 'timeline_tasks', 'timeline_tree',
+    'terminal_open', 'terminal_read', 'user_terminal_list', 'user_terminal_read',
+  ]) {
+    assert.ok(names.includes(name), '标题表要覆盖 ' + name);
+  }
 });
 
 test('onFrame 分派子调用 ptc-dispatch 事件', () => {

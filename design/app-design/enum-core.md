@@ -95,7 +95,7 @@
 | `run_code` 代码卡 | 工具名含 `run_code` 且能抽出 `code` | ioIn 顶部「typescript」muted 标签，下方 `CodeHighlight` 渲染 | `NativeChatView.kt:1466-1479` |
 | 命令类卡 | 工具名含 bash/shell/terminal/exec 且能取到 `command` | ioIn 只显示 command 字段本身，按 bash 高亮，不显示整包 JSON | `NativeChatView.kt:1480-1486` |
 | 通用 JSON 入参 | 其它工具 | ioIn＝`JsonHighlight.render`；args 为空用 `{}` | `NativeChatView.kt:1467`、`1487` |
-| 工具中文标题 | `toolTitle(name)` 命中 86 条姓名表 | 如 `bash→运行命令`、`run_code→代码`、`ask_user_question→提问` | `NativeChatView.kt:2228-2316` |
+| 工具中文标题 | `toolTitle(name)` 命中 220 条姓名表 | 如 `bash→运行命令`、`timeline_pull→查看任务树`、`terminal_open→打开终端` | `ChatToolText.kt:92-313` |
 | 未知工具兜底 | 姓名表未命中 | `humanizeToolName`：按 `_` 分词首字母大写；空名返回「工具调用」 | `NativeChatView.kt:2319-2323` |
 | 预览字段族：代码/命令 | 名字含 run_code/execute/shell/bash/terminal | 依次取 `description`、`command`、`cmd` | `NativeChatView.kt:2377-2378` |
 | 预览字段族：读取 | 名字含 read/cat/open | 依次取 `path`、`file_path`、`filePath`、`url`、`pattern` | `NativeChatView.kt:2379-2380` |
