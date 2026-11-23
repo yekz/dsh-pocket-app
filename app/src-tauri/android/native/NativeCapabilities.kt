@@ -41,6 +41,8 @@ object NativeCapabilities {
       } catch (err: Exception) {
         failure(err.message ?: "能力调用失败")
       }
+      // 高亮规则随 models.list 下发，喂给独立模块；没有就保持空，不影响列表。
+      if (body.optString("action", "") == "models.list") ModelDecorations.adopt(result)
       cb(result)
     }
   }

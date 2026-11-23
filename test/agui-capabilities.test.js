@@ -16,6 +16,9 @@ import {
   createCapabilitiesHandler,
   normalizeModels,
   normalizeCommands,
+  splitKeywords,
+  keywordGroupOf,
+  creditsFromSnapshot,
 } from '../lib/agui-capabilities.mjs';
 
 function readRes(res) {
@@ -267,4 +270,24 @@ test('normalizeCommands 过滤无名命令并保留 input.hint', () => {
   assert.equal(items.length, 1);
   assert.equal(items[0].name, 'model');
   assert.equal(items[0].input.hint, '/model');
+});
+test('splitKeywords 按分隔符切词，词内空格保留，空词丢弃', () => {
+  assert.deepEqual(splitKeywords('v4.1,flash\n免费、seed-2.1-turbo'), ['v4.1', 'flash', '免费', 'seed-2.1-turbo']);
+  assert.deepEqual(splitKeywords('限时 免费'), ['限时 免费'], '空格留在词里');
+  assert.deepEqual(splitKeywords(undefined), []);
+});
+
+test('keywordGroupOf 命中取最小组号，未命中/无规则回 0', () => {
+  const kw = { groups: [{ words: ['v4.1'] }, { words: ['free', 'flash'] }, { words: [] }, { words: ['claude'] }] };
+  assert.equal(keywordGroupOf('DeepSeek-V4.1-Flash', kw), 1, '同时命中第 1、2 组取第 1 组');
+  assert.equal(keywordGroupOf('HY4-Flash', kw), 2);
+  assert.equal(keywordGroupOf('Qwen4-Max', kw), 0, '没命中走默认无色');
+  assert.equal(keywordGroupOf('anything', { groups: [] }), 0, '没规则不报错');
+});
+
+test('creditsFromSnapshot 折叠各账号余额，没数据回 null 不写 0', () => {
+  const snap = { groups: [{ name: 'WorkBuddy', accounts: [{ credits: 100 }, { credits: 50 }] }, { name: 'Qoder', accounts: [{ credits: null }] }] };
+  assert.equal(creditsFromSnapshot(snap), 'WorkBuddy 100 · WorkBuddy 50');
+  assert.equal(creditsFromSnapshot({ groups: [] }), null);
+  assert.equal(creditsFromSnapshot(null), null);
 });

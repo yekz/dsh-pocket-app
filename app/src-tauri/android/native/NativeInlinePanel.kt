@@ -31,6 +31,8 @@ internal class NativeInlinePanel(
     val picked: Boolean = false,
     /** 紧跟在模型名右侧的促销/状态标签（免费 / 限时免费 等），与右侧倍率 badge 分开。 */
     val inlineTag: String? = null,
+    /** 关键词高亮组号 1..4（dsh-connect-credits 的 keywords.json）；0=没规则/没命中，走默认无色。 */
+    val kwGroup: Int = 0,
     val onClick: () -> Unit,
   )
 
@@ -251,7 +253,7 @@ internal class NativeInlinePanel(
     return row
   }
 
-  /** 分组标题 + 行。行最小高度 44dp。 */
+  /** 分组标题 + 行。行高按有无描述分档：无描述更紧凑。 */
   private fun addGroup(host: LinearLayout, group: Group) {
     // 分组名为空（如附件面板）就不画标题行，省一整行高度。
     if (group.name.isEmpty()) {
@@ -280,11 +282,22 @@ internal class NativeInlinePanel(
     group.rows.forEach { row -> host.addView(buildRow(row)) }
   }
 
-  /** 单行：picked 用 palette.current 背景 + palette.clayText 文字 + 右侧勾；badge 右对齐；sub 最多两行。 */
+  /** 单行：picked 用 palette.current 背景 + palette.clayText 文字 + 右侧勾；badge 右对齐；sub 一行省略。 */
   private fun buildRow(row: Row): LinearLayout {
     val pad = Theme.dp(activity, 3f)
-    val minH = Theme.dp(activity, 40f)
+    // 没有描述的模型不占双行高度：无 sub 时行高贴近单行文字，有 sub 才给 40dp。
+    val minH = if (row.sub.isNullOrEmpty()) Theme.dp(activity, 30f) else Theme.dp(activity, 40f)
     val icon = if (row.picked) palette.clayText else palette.ink
+    // 命中关键词才上色；颜色沿用 dsh-connect-credits 的四组（蓝/绿/橙/紫），没命中走默认 icon。
+    // 显式 kwGroup 优先；没传就查全局规则（由 models.list 下发），缺规则走 0 无色。
+    val group = if (row.kwGroup > 0) row.kwGroup else ModelDecorations.groupOf(row.label)
+    val nameColor = when (group) {
+      1 -> Color.parseColor("#5686FE")
+      2 -> Color.parseColor("#009273")
+      3 -> Color.parseColor("#E08A00")
+      4 -> Color.parseColor("#9E56FE")
+      else -> icon
+    }
     return LinearLayout(activity).apply {
       orientation = LinearLayout.HORIZONTAL
       gravity = Gravity.CENTER_VERTICAL
@@ -306,7 +319,7 @@ internal class NativeInlinePanel(
         val titleRow = LinearLayout(activity).apply {
           orientation = LinearLayout.HORIZONTAL
           gravity = Gravity.CENTER_VERTICAL
-          addView(Theme.text(activity, 14f, icon, bold = true).apply { text = row.label })
+          addView(Theme.text(activity, 14f, nameColor, bold = true).apply { text = row.label })
           if (!row.inlineTag.isNullOrEmpty()) {
             addView(Theme.text(activity, 9.5f, palette.clayText).apply {
               text = row.inlineTag
