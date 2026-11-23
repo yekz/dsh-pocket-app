@@ -954,7 +954,7 @@ class NativeChatView(private val activity: Activity, private val shell: ShellAct
     // 只有编辑类工具显示 diff：run_code 等代码工具不变成 diff 卡。
     val hasDiff = diff.isNotEmpty() && !hasRead && kind == "edit"
     // 时间线工具用浮窗任务/子代理卡的版式画数据，不再让用户读原始 JSON。
-    val timeline = if (TimelineToolCard.isTimelineTool(name)) TimelineToolCard.parse(args, output) else null
+    val timeline = if (TimelineToolCard.isTimelineTool(name)) TimelineToolCard.parse(args, output, label) else null
     if (timeline?.hasData == true) row.timelineData = timeline
     val cardData = if (timeline?.hasData == true) timeline else row.timelineData
     // 预览与 +N -N 属于收起态也要看到的信息，必须立即算；卡片正文可以等点开。

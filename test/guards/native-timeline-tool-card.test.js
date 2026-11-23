@@ -35,7 +35,17 @@ test('卡片数据从结果与参数两处取，结果优先', () => {
   assert.match(card, /tasksOf\(outObj\?\.optJSONArray\("tasks"\), activeId\)/, '再读结果顶层 tasks');
   assert.match(card, /tasksOf\(argObj\?\.optJSONArray\("tasks"\), activeId\)/, '最后退回调用参数');
   assert.match(card, /if \(activeId\.isNotEmpty\(\) && str\(tree, "id"\) != activeId\) continue/, '只取活动树');
-  assert.match(card, /str\(o, "details"\)\.ifEmpty \{ str\(o, "note"\) \}/, '详情优先于备注');
+  assert.match(card, /str\(o, "details"\)\.ifEmpty \{ str\(o, "description"\) \}/, '详情优先于描述');
+});
+
+test('更新任务树的数组参数也能解析，命中工具名就出卡', () => {
+  const card = read('TimelineToolCard.kt');
+  assert.match(card, /tasksFromArray\(args\)/, '参数包成数组时也能取到任务');
+  assert.match(card, /tasksFromArray\(output\)/, '结果包成数组时也能取到任务');
+  assert.match(card, /str\(outObj, "tree"\)/, '结果里的 tree 也能当卡头');
+  assert.match(card, /TimelineToolCardData\(heading, summary, tasks\.values\.toList\(\), true\)/,
+    '命中工具名就画卡，不再回退到原始 JSON');
+  assert.match(card, /balanced\(trimmed, '\{', '\}'\)/, '带前后说明的 JSON 段也能读');
 });
 
 test('工具结果入口把时间线工具接到卡片，不再画原始 JSON', () => {
