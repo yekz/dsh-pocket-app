@@ -39,7 +39,7 @@ test('消息块之间 12dp（GAP_MD）', () => {
 // 行距与正文段间距本轮不动。
 test('行距统一到实时基准，正文段间距保持 8dp', () => {
   assert.match(theme, /BODY_LINE_SPACING\s*=\s*1\.4f/);
-  assert.match(theme, /THINK_LINE_SPACING\s*=\s*1\.7f/);
+  assert.match(theme, /THINK_LINE_SPACING\s*=\s*1\.4f/);
   assert.match(theme, /setLineSpacing\(0f, 1\.15f\)/);
   assert.match(md, /val gapPx = dp\(context, 4f\)/, '正文段间距 4dp');
 });

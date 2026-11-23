@@ -23,7 +23,7 @@
 
   /* ---- 行高阶梯（DESIGN_SPEC §3，与 Kotlin Theme.kt 同值）---- */
   --lh-body:1.6;   /* 正文 */
-  --lh-think:1.7;  /* 思考正文，衬线 */
+  --lh-think:1.4;  /* 思考正文，衬线 */
   --lh-tight:1.3;  /* 标题、紧凑 UI */
 
   /* ---- 字号阶梯（Theme.text sp ≈ px 展示）---- */

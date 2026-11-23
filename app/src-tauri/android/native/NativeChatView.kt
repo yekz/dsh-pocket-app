@@ -777,9 +777,11 @@ class NativeChatView(private val activity: Activity, private val shell: ShellAct
     val turn = Turn(id, activity, palette, GAP_MD)
     renderState.newTurn(turn.id)
     turnViews[turn.id] = turn
+    // 轮次不再自带顶边距：间距由第一个可见段（answerBox / rowsBox / contentBox 子段）各带一份，
+    // 否则步边界处 turn.block 与 rowsBox 的 12dp 会叠成 24dp。
     msgRoot.addView(turn.block, LinearLayout.LayoutParams(
       ViewGroup.LayoutParams.MATCH_PARENT, ViewGroup.LayoutParams.WRAP_CONTENT,
-    ).apply { topMargin = Theme.dp(activity, GAP_MD) })
+    ))
     return turn
   }
 
@@ -897,16 +899,14 @@ class NativeChatView(private val activity: Activity, private val shell: ShellAct
         "thought" -> {
           val full = b.optString("text")
           val row = addRow(turn, "thought", firstSentence(full), container = host)
-          val body = Theme.selectableText(activity, 11f, palette.ink, Theme.Face.SERIF).apply {
-            setLineSpacing(0f, Theme.THINK_LINE_SPACING)
-          }
-          body.text = Markdown.render(activity, palette, full,
+          // 与正文共用 renderInto：只有字号与颜色由 thinking 参数切换，块效果一致。
+          val body = LinearLayout(activity).apply { orientation = LinearLayout.VERTICAL }
+          Markdown.renderInto(activity, palette, body, full, thinking = true,
             onLink = { url -> shell.openExternal(url) })
-          Markdown.enableLinks(body)
           row.detail.addView(body, LinearLayout.LayoutParams(
             ViewGroup.LayoutParams.MATCH_PARENT, ViewGroup.LayoutParams.WRAP_CONTENT,
           ))
-          row.body = body
+          row.bodyContainer = body
           finishRow(row)
         }
         else -> addToolRow(turn, b, host, lastToolRows, callIdRows, indent = false)
@@ -1310,14 +1310,12 @@ class NativeChatView(private val activity: Activity, private val shell: ShellAct
     val row = addRow(turn, "thought", "")
     // 思考逐字流式时默认展开明细，让用户实时看到内容；结束后 finishRow/foldThought 再收起留首句。
     row.detail.visibility = View.VISIBLE
-    // 正文走默认字色；Markdown 的加粗 / 行内码 / 代码卡片 / 链接仍由 Markdown.render 上 span。
-    val body = Theme.selectableText(activity, 11f, palette.ink, Theme.Face.SERIF).apply {
-            setLineSpacing(0f, Theme.THINK_LINE_SPACING)
-          }
+    // 共用 renderInto 容器：块效果与正文一致，只有 thinking 参数切换字号与颜色。
+    val body = LinearLayout(activity).apply { orientation = LinearLayout.VERTICAL }
     row.detail.addView(body, LinearLayout.LayoutParams(
       ViewGroup.LayoutParams.MATCH_PARENT, ViewGroup.LayoutParams.WRAP_CONTENT,
     ))
-    row.body = body
+    row.bodyContainer = body
     turn.thoughtRow = row
     turn.thoughtCount += 1
     return row
@@ -2582,7 +2580,7 @@ class NativeChatView(private val activity: Activity, private val shell: ShellAct
       val row = turn.thoughtRow
       if (row != null) {
         val full = turn.thoughtText.toString()
-        turn.thoughtRenderedLen = turnRenderer.renderThought(row.body, row.prev, full, turn.thoughtRenderedLen)
+        turn.thoughtRenderedLen = turnRenderer.renderThought(row.bodyContainer, row.prev, full, turn.thoughtRenderedLen)
       }
     }
     if (turn.toolDirty) {

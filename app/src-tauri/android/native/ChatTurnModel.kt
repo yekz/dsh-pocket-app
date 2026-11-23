@@ -34,6 +34,8 @@ import android.widget.TextView
     /** 专门渲染卡（当前 diff / read）：有卡时通用输入/输出两块必须缺席。 */
     var card: TextView? = null
     var body: TextView? = null
+    /** 思考正文容器：与回答共用 renderInto，块卡片、表格、横线的视觉完全一致。 */
+    var bodyContainer: LinearLayout? = null
     /** 标题后的主题色呼吸点：这一行还在流式进行中，收束后停止呼吸。 */
     var pulse: Glyphs.Pulse? = null
     /** 正文行：没有图标/标签/时长，永远可见，不参与折叠。 */

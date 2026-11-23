@@ -52,7 +52,15 @@ object Markdown {
   private val HR_RE = Regex("^\\s*(-{3,}|\\*{3,}|_{3,})\\s*$")
   private val QUOTE_RE = Regex("^\\s*>\\s?(.*)$")
   private val TASK_RE = Regex("^(\\s*)[-*+]\\s+\\[([ xX])\\]\\s+(.*)$")
-  private val HEADING_RE = Regex("^#{1,4}\\s+(.*)$")
+  private val HEADING_RE = Regex("^#{1,6}\\s+(.*)$")
+
+  /** 惰性续行：引用块里没有 > 的下一行，只要不是新块起点，就仍属于这段引用。 */
+  private fun isBlockStart(line: String): Boolean {
+    val t = line.trimStart()
+    return t.startsWith("```") || HR_RE.matches(line) || QUOTE_RE.matches(line)
+      || HEADING_RE.matches(t) || t.startsWith("|")
+      || TASK_RE.matches(line) || BULLET_RE.matches(line) || ORDERED_RE.matches(line)
+  }
   private val BULLET_RE = Regex("^(\\s*)[-*+]\\s+(.*)$")
   private val ORDERED_RE = Regex("^(\\s*)(\\d+)\\.\\s+(.*)$")
   /** 顺序即优先级：粗体 / 删除线 / 行内码 / 图片 / 链接 / 斜体。 */
@@ -272,11 +280,62 @@ object Markdown {
     }
   }
 
+  /** 代码围栏的语言标签：圆角 chip，和工具输入卡的语言标签同一套视觉。 */
+  private class CodeLabelSpan(
+    private val label: String, private val bg: Int, private val border: Int,
+    private val fg: Int, private val padPx: Int,
+  ) : ReplacementSpan() {
+    override fun getSize(paint: Paint, text: CharSequence, start: Int, end: Int, fm: Paint.FontMetricsInt?): Int =
+      (paint.measureText(label) + padPx * 2).toInt()
+
+    override fun draw(
+      canvas: Canvas, text: CharSequence, start: Int, end: Int,
+      x: Float, top: Int, y: Int, bottom: Int, paint: Paint,
+    ) {
+      val w = paint.measureText(label) + padPx * 2
+      val rect = RectF(x, top.toFloat(), x + w, bottom.toFloat())
+      val r = (bottom - top).toFloat() / 2f
+      val oldColor = paint.color
+      val oldStyle = paint.style
+      val oldWidth = paint.strokeWidth
+      val oldTypeface = paint.typeface
+      paint.style = Paint.Style.FILL
+      paint.color = bg
+      canvas.drawRoundRect(rect, r, r, paint)
+      paint.style = Paint.Style.STROKE
+      paint.strokeWidth = STROKE_PX
+      paint.color = border
+      canvas.drawRoundRect(rect, r, r, paint)
+      paint.style = Paint.Style.FILL
+      paint.color = fg
+      paint.typeface = Typeface.DEFAULT_BOLD
+      canvas.drawText(label, x + padPx, y.toFloat(), paint)
+      paint.color = oldColor
+      paint.style = oldStyle
+      paint.strokeWidth = oldWidth
+      paint.typeface = oldTypeface
+    }
+  }
+
   /** 含链接的 TextView 必须挂 LinkMovementMethod，否则 ClickableSpan 收不到触摸。 */
   fun enableLinks(tv: TextView) {
     val cs = tv.text
     if (cs is Spanned && cs.getSpans(0, cs.length, ClickableSpan::class.java).isNotEmpty()) {
       tv.movementMethod = LinkMovementMethod.getInstance()
+    }
+  }
+
+  /**
+   * 增量追加的文字也要套同一套固定行高，否则尾部行距与前面不一致。
+   * 供 ChatTurnRenderer 在 Thinking 纯文本追加时调用。
+   */
+  fun applyLineHeight(context: Context, out: SpannableStringBuilder, start: Int, thinking: Boolean) {
+    if (start >= out.length) return
+    val sp = if (thinking) Theme.THINK_TEXT_SP else Theme.BODY_TEXT_SP
+    val lh = if (thinking) Theme.THINK_LINE_SPACING else Theme.BODY_LINE_SPACING
+    val heightPx = (sp * lh * context.resources.displayMetrics.scaledDensity).toInt()
+    if (heightPx > 0) {
+      out.setSpan(FixedLineHeight(heightPx), start, out.length, Spanned.SPAN_EXCLUSIVE_EXCLUSIVE)
     }
   }
 
@@ -287,6 +346,72 @@ object Markdown {
         || QUOTE_RE.matches(line) || TASK_RE.matches(line)) return true
     }
     return false
+  }
+
+  /**
+   * 引用块内部：标题、列表、任务项、普通段落都在这里解析。
+   * `> ##### 🔴 …` 与 `> - 问题描述：…` 必须成为真正的块，不能留下字面符号。
+   */
+  private fun appendQuoteLines(
+    context: Context, palette: Theme.Palette, out: SpannableStringBuilder,
+    lines: List<String>, onLink: (String) -> Unit,
+  ) {
+    var pending = false
+    for (line in lines) {
+      if (line.isBlank()) { pending = true; continue }
+      if (pending && out.isNotEmpty() && !out.toString().endsWith("\n")) out.append('\n')
+      pending = false
+      val h = HEADING_RE.find(line.trimStart())
+      if (h != null) {
+        val level = line.trimStart().takeWhile { it == '#' }.length
+        val s = out.length
+        out.append(h.groupValues[1])
+        out.setSpan(StyleSpan(Typeface.BOLD), s, out.length, Spanned.SPAN_EXCLUSIVE_EXCLUSIVE)
+        out.setSpan(RelativeSizeSpan(when (level) { 1 -> 1.24f; 2 -> 1.16f; 3 -> 1.08f; 4 -> 1.04f; 5 -> 1.02f; else -> 1f }),
+          s, out.length, Spanned.SPAN_EXCLUSIVE_EXCLUSIVE)
+        out.setSpan(TypefaceSpan("serif"), s, out.length, Spanned.SPAN_EXCLUSIVE_EXCLUSIVE)
+        out.append('\n')
+        continue
+      }
+      val task = TASK_RE.find(line)
+      if (task != null) {
+        val s = out.length
+        val checked = task.groupValues[2] == "x" || task.groupValues[2] == "X"
+        val ms = out.length
+        out.append(if (checked) "☑ " else "☐ ")
+        out.setSpan(ForegroundColorSpan(if (checked) palette.pulse else palette.muted),
+          ms, out.length, Spanned.SPAN_EXCLUSIVE_EXCLUSIVE)
+        inline(context, palette, out, task.groupValues[3], onLink)
+        val depth = (task.groupValues[1].length / 2).coerceAtMost(3)
+        val first = dp(context, 12f) + dp(context, 12f * depth)
+        out.setSpan(ListIndent(first, first + dp(context, 18f)), s, out.length, Spanned.SPAN_EXCLUSIVE_EXCLUSIVE)
+        out.append('\n')
+        continue
+      }
+      val bullet = BULLET_RE.find(line)
+      val ordered = ORDERED_RE.find(line)
+      if (bullet != null || ordered != null) {
+        val s = out.length
+        val spaces = if (bullet != null) bullet.groupValues[1].length else ordered!!.groupValues[1].length
+        val depth = (spaces / 2).coerceAtMost(3)
+        val first = dp(context, 12f) + dp(context, 12f * depth)
+        if (bullet != null) {
+          inline(context, palette, out, bullet.groupValues[2], onLink)
+          out.setSpan(BulletDot(palette.ink2, first, dp(context, 2f).toFloat()),
+            s, out.length, Spanned.SPAN_EXCLUSIVE_EXCLUSIVE)
+        } else {
+          val ls = out.length
+          out.append(ordered!!.groupValues[2] + ". ")
+          out.setSpan(ForegroundColorSpan(palette.ink2), ls, out.length, Spanned.SPAN_EXCLUSIVE_EXCLUSIVE)
+          inline(context, palette, out, ordered.groupValues[3], onLink)
+        }
+        out.setSpan(ListIndent(first, first + dp(context, 18f)), s, out.length, Spanned.SPAN_EXCLUSIVE_EXCLUSIVE)
+        out.append('\n')
+        continue
+      }
+      inline(context, palette, out, line, onLink)
+      out.append('\n')
+    }
   }
 
   /**
@@ -357,13 +482,14 @@ object Markdown {
       }
       // 代码围栏 → 圆角卡片 View
       if (line.trimStart().startsWith("```")) {
+        val language = line.trimStart().removePrefix("```").trim().ifEmpty { "code" }
         val body = StringBuilder()
         i++
         while (i < lines.size && !lines[i].trimStart().startsWith("```")) { body.append(lines[i]).append('\n'); i++ }
         i++
         paraGap()
         flushOut()
-        container.addView(buildCodeCard(context, palette, body.toString(), thinking), LinearLayout.LayoutParams(
+        container.addView(buildCodeCard(context, palette, body.toString(), thinking, language), LinearLayout.LayoutParams(
           LinearLayout.LayoutParams.MATCH_PARENT, LinearLayout.LayoutParams.WRAP_CONTENT,
         ).apply {
           topMargin = dp(context, CODE_GAP_DP)
@@ -385,23 +511,27 @@ object Markdown {
         i++
         continue
       }
-      // 引用块 → 连续 > 行合成一段，左侧竖线
+      // 引用块 → > 行与惰性续行合成一段，内部块语法再解析，左侧竖线
       if (QUOTE_RE.matches(line)) {
         paraGap()
         val quote = ArrayList<String>()
-        while (i < lines.size && QUOTE_RE.matches(lines[i])) {
-          quote.add(QUOTE_RE.find(lines[i])!!.groupValues[1])
-          i++
+        var j = i
+        while (j < lines.size) {
+          val q = QUOTE_RE.find(lines[j])
+          if (q != null) { quote.add(q.groupValues[1]); j++; continue }
+          if (lines[j].isBlank() || isBlockStart(lines[j])) break
+          quote.add(lines[j].trimStart())
+          j++
         }
         val s = out.length
-        for ((k, q) in quote.withIndex()) {
-          inline(context, palette, out, q, onLink)
-          if (k < quote.size - 1) out.append('\n')
+        appendQuoteLines(context, palette, out, quote, onLink)
+        if (s < out.length) {
+          out.setSpan(QuoteBar(palette.lineStrong, dp(context, 14f), dp(context, 2f)),
+            s, out.length, Spanned.SPAN_EXCLUSIVE_EXCLUSIVE)
         }
-        out.setSpan(QuoteBar(palette.lineStrong, dp(context, 14f), dp(context, 2f)),
-          s, out.length, Spanned.SPAN_EXCLUSIVE_EXCLUSIVE)
         out.append('\n')
         pendingPara = false
+        i = j
         continue
       }
       // 标题
@@ -412,7 +542,7 @@ object Markdown {
         val s = out.length
         out.append(heading.groupValues[1])
         out.setSpan(StyleSpan(Typeface.BOLD), s, out.length, Spanned.SPAN_EXCLUSIVE_EXCLUSIVE)
-        out.setSpan(RelativeSizeSpan(when (level) { 1 -> 1.24f; 2 -> 1.16f; 3 -> 1.08f; else -> 1.04f }), s, out.length, Spanned.SPAN_EXCLUSIVE_EXCLUSIVE)
+        out.setSpan(RelativeSizeSpan(when (level) { 1 -> 1.24f; 2 -> 1.16f; 3 -> 1.08f; 4 -> 1.04f; 5 -> 1.02f; else -> 1f }), s, out.length, Spanned.SPAN_EXCLUSIVE_EXCLUSIVE)
         out.setSpan(TypefaceSpan("serif"), s, out.length, Spanned.SPAN_EXCLUSIVE_EXCLUSIVE)
         out.append("\n")
         pendingPara = false
@@ -474,14 +604,31 @@ object Markdown {
   }
 
   /** renderInto 用的代码卡片：圆角 + 描边 + 内边距，整块是一张卡。 */
-  private fun buildCodeCard(context: Context, palette: Theme.Palette, code: String, thinking: Boolean): TextView {
-    val tv = Theme.text(context, if (thinking) 11f else 11.5f, palette.ink, Theme.Face.MONO)
-    tv.text = code.trimEnd('\n')
-    tv.setPadding(dp(context, CODE_PAD_DP), dp(context, CODE_PAD_DP),
-      dp(context, CODE_PAD_DP), dp(context, CODE_PAD_DP))
-    tv.background = Theme.rounded(palette.surface2, dp(context, CODE_RADIUS_DP).toFloat(),
-      palette.lineStrong, STROKE_PX)
-    return tv
+  private fun buildCodeCard(
+    context: Context, palette: Theme.Palette, code: String, thinking: Boolean, language: String,
+  ): LinearLayout {
+    val card = LinearLayout(context).apply {
+      orientation = LinearLayout.VERTICAL
+      background = Theme.rounded(palette.surface2, dp(context, CODE_RADIUS_DP).toFloat(),
+        palette.lineStrong, STROKE_PX)
+      setPadding(dp(context, CODE_PAD_DP), dp(context, CODE_PAD_DP),
+        dp(context, CODE_PAD_DP), dp(context, CODE_PAD_DP))
+    }
+    val label = Theme.text(context, 10f, palette.ink2, true).apply {
+      text = language
+      background = Theme.rounded(palette.line, dp(context, 4f).toFloat())
+      setPadding(dp(context, 6f), dp(context, 2f), dp(context, 6f), dp(context, 2f))
+    }
+    card.addView(label, LinearLayout.LayoutParams(
+      LinearLayout.LayoutParams.WRAP_CONTENT, LinearLayout.LayoutParams.WRAP_CONTENT,
+    ))
+    val tv = Theme.text(context, if (thinking) 11f else 11.5f, palette.ink, Theme.Face.MONO).apply {
+      text = code.trimEnd('\n')
+    }
+    card.addView(tv, LinearLayout.LayoutParams(
+      LinearLayout.LayoutParams.MATCH_PARENT, LinearLayout.LayoutParams.WRAP_CONTENT,
+    ).apply { topMargin = dp(context, 6f) })
+    return card
   }
 
   /** 原生 TableLayout：等宽列、表头加粗 + 底色 + 底线，单元格可长按选择。 */
@@ -541,10 +688,16 @@ object Markdown {
     while (i < lines.size) {
       val line = lines[i]
       if (line.trimStart().startsWith("```")) {
+        val language = line.trimStart().removePrefix("```").trim().ifEmpty { "code" }
         val body = StringBuilder(); i++
         while (i < lines.size && !lines[i].trimStart().startsWith("```")) { body.append(lines[i]).append('\n'); i++ }
         i++
         gap(true)
+        val labelStart = out.length
+        out.append(' ')
+        out.setSpan(CodeLabelSpan(language, palette.surface2, palette.lineStrong, palette.ink2,
+          dp(context, 4f)), labelStart, out.length, Spanned.SPAN_EXCLUSIVE_EXCLUSIVE)
+        out.append('\n')
         val code = body.toString().trimEnd('\n').lines().joinToString("\n") { "  " + it }
         val s = out.length
         out.append(code)
@@ -567,17 +720,21 @@ object Markdown {
       if (QUOTE_RE.matches(line)) {
         gap(true)
         val quote = ArrayList<String>()
-        while (i < lines.size && QUOTE_RE.matches(lines[i])) {
-          quote.add(QUOTE_RE.find(lines[i])!!.groupValues[1]); i++
+        var j = i
+        while (j < lines.size) {
+          val q = QUOTE_RE.find(lines[j])
+          if (q != null) { quote.add(q.groupValues[1]); j++; continue }
+          if (lines[j].isBlank() || isBlockStart(lines[j])) break
+          quote.add(lines[j].trimStart())
+          j++
         }
         val s = out.length
-        for ((k, q) in quote.withIndex()) {
-          inline(context, palette, out, q, onLink)
-          if (k < quote.size - 1) out.append('\n')
+        appendQuoteLines(context, palette, out, quote, onLink)
+        if (s < out.length) {
+          out.setSpan(QuoteBar(palette.lineStrong, dp(context, 14f), dp(context, 2f)),
+            s, out.length, Spanned.SPAN_EXCLUSIVE_EXCLUSIVE)
         }
-        out.setSpan(QuoteBar(palette.lineStrong, dp(context, 14f), dp(context, 2f)),
-          s, out.length, Spanned.SPAN_EXCLUSIVE_EXCLUSIVE)
-        out.append('\n'); pending = false
+        out.append('\n'); pending = false; i = j
         continue
       }
       val h = HEADING_RE.find(line.trimStart())
@@ -587,7 +744,7 @@ object Markdown {
         val s = out.length
         out.append(h.groupValues[1])
         out.setSpan(StyleSpan(Typeface.BOLD), s, out.length, Spanned.SPAN_EXCLUSIVE_EXCLUSIVE)
-        out.setSpan(RelativeSizeSpan(when (level) { 1 -> 1.24f; 2 -> 1.16f; 3 -> 1.08f; else -> 1.04f }), s, out.length, Spanned.SPAN_EXCLUSIVE_EXCLUSIVE)
+        out.setSpan(RelativeSizeSpan(when (level) { 1 -> 1.24f; 2 -> 1.16f; 3 -> 1.08f; 4 -> 1.04f; 5 -> 1.02f; else -> 1f }), s, out.length, Spanned.SPAN_EXCLUSIVE_EXCLUSIVE)
         out.setSpan(TypefaceSpan("serif"), s, out.length, Spanned.SPAN_EXCLUSIVE_EXCLUSIVE)
         out.append("\n"); pending = false; i++; continue
       }

@@ -96,16 +96,24 @@ test('图片不再只显示方括号占位', () => {
   assert.match(inline, /ImagePlaceholderSpan/, '行内解析要走占位 span');
 });
 
-test('思考正文用衬线字面', () => {
-  assert.equal((view.match(/Theme\.Face\.SERIF/g) ?? []).length >= 2, true, '历史与实时思考正文都要衬线');
+test('思考与正文共用块渲染器，只有字面与色阶不同', () => {
   const thought = bodyOf(renderer, 'fun renderThought(');
+  assert.match(thought, /Markdown\.renderInto\(activity, palette, container, full, thinking = true/,
+    '思考整段重渲染与正文同一个入口');
+  assert.match(md, /val face = if \(thinking\) Theme\.Face\.SERIF else Theme\.Face\.SANS/,
+    '字面只由 thinking 切换');
+  assert.match(md, /tv\.setTextColor\(if \(thinking\) palette\.ink2 else palette\.ink\)/,
+    '色阶只由 thinking 切换');
+  assert.equal((view.match(/bodyContainer/g) ?? []).length >= 3, true, '历史与实时思考都挂容器');
+  assert.match(thought, /Markdown\.applyLineHeight\(activity, appended, appendStart, thinking = true\)/,
+    '增量追加的文字与整段共用固定行高');
   assert.match(thought, /Markdown\.hasBlock\(/, '出现块语法时整段重渲染，卡片才跟得上');
   assert.match(md, /fun hasBlock\(/, 'Markdown 要有块语法探测入口');
 });
 
 test('链接回调接到 shell.openExternal', () => {
   assert.match(renderer, /onLink: \(String\) -> Unit/, '渲染器要接回调');
-  assert.match(renderer, /Markdown\.render\(activity, palette, full, onLink\)/, '整段重渲染要传回调');
+  assert.match(renderer, /thinking = true, onLink = onLink/, '整段重渲染要传回调');
   assert.match(view, /shell\.openExternal/, '回调最终落到宿主外链');
 });
 
@@ -126,6 +134,28 @@ test('diff hunk 头有底色，词级高亮用具名色', () => {
     assert.match(theme, new RegExp('val ' + field + ': Int'), 'Palette 缺字段 ' + field);
     assert.equal((theme.match(new RegExp(field + ' = ', 'g')) ?? []).length, 2,
       field + ' 必须在 light / dark 两套里各赋值一次');
+  }
+});
+
+test('代码围栏的语言标签在两条路径都渲染', () => {
+  assert.match(md, /class CodeLabelSpan/, '思考路径用 chip span 画语言标签');
+  assert.ok(md.includes('removePrefix("```")'), '两条路径都要解析围栏语言');
+  const into = bodyOf(md, 'fun renderInto(');
+  assert.match(into, /buildCodeCard\(context, palette, body\.toString\(\), thinking, language\)/,
+    '回答路径把语言传给代码卡片');
+  const legacy = bodyOf(md, 'fun render(');
+  assert.match(legacy, /CodeLabelSpan\(language/, '思考路径写语言标签');
+});
+
+test('H5/H6 标题被识别，引用内解析标题与列表', () => {
+  assert.ok(md.includes('^#{1,6}'), '标题正则必须覆盖 H1–H6');
+  assert.ok(md.includes('5 -> 1.02f'), 'H5 要有独立字号档');
+  assert.match(md, /fun isBlockStart\(/, '惰性续行要有块起点判定');
+  assert.match(md, /fun appendQuoteLines\(/, '引用内部块要有统一解析入口');
+  for (const sig of ['fun renderInto(', 'fun render(']) {
+    const body = bodyOf(md, sig);
+    assert.match(body, /appendQuoteLines\(/, sig + ' 引用内要解析块语法');
+    assert.match(body, /isBlockStart\(lines\[j\]\)/, sig + ' 引用要收惰性续行');
   }
 });
 

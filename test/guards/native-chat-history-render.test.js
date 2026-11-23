@@ -47,8 +47,10 @@ test('历史里同一次工具调用的结果块合并进调用行，不拆成�
 test('历史思考行有 body 视图且写完整正文，展开不再是空容器', () => {
   const body = bodyOf(chatView, 'private fun buildActivityRows(');
   const thoughtBranch = body.slice(body.indexOf('"thought" ->'), body.indexOf('"else ->"', body.indexOf('"thought" ->')) > 0 ? body.indexOf('"else ->"', body.indexOf('"thought" ->')) : body.indexOf('        else ->', body.indexOf('"thought" ->')));
-  assert.match(thoughtBranch, /addView\(/, 'thought 分支必须往 detail 里加 body 视图');
-  assert.match(thoughtBranch, /\?\.text\s*=|body\.text\s*=|body\?\.text\s*=/, 'thought 分支要写正文到 body');
+  assert.match(thoughtBranch, /addView\(/, 'thought 分支必须往 detail 里加 body 容器');
+  assert.match(thoughtBranch, /Markdown\.renderInto\(/, 'thought 分支与正文共用块渲染器');
+  assert.match(thoughtBranch, /thinking = true/, 'thought 分支只切换字号与色阶');
+  assert.match(thoughtBranch, /row\.bodyContainer = body/, '容器挂到行上供流式续写');
 });
 
 test('历史派生给 tool/result 带上输出正文与错误文案', async () => {

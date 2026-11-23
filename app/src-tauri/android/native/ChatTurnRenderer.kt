@@ -30,26 +30,27 @@ internal class ChatTurnRenderer(
   }
 
   /**
-   * 思考正文：默认只渲染这一拍新增的字符，避免整段重解析让 TextView 高度跳变。
-   * 出现代码块 / 水平线 / 引用 / 任务列表时，span 卡片必须覆盖完整块，
-   * 因此这类拍改走整段重渲染；块语法结束后回到增量追加。
+   * 思考正文：与回答共用 renderInto，块效果完全一致，只有 thinking 参数切换字号与颜色。
+   * 没有块语法时只把新增文字追加到最后一个 TextView，避免每帧重建整段；
+   * 出现块语法就整段重渲染，卡片 / 表格 / 横线才能跟得上。
    */
-  fun renderThought(body: TextView?, prev: TextView, full: String, renderedLen: Int): Int {
-    if (body == null) return renderedLen
-    if (full.length > renderedLen) {
-      val delta = full.substring(renderedLen)
-      if (Markdown.hasBlock(full)) {
-        body.text = Markdown.render(activity, palette, full, onLink)
-        Markdown.enableLinks(body)
-      } else {
-        val appended = SpannableStringBuilder(body.text ?: "")
-        appended.append(Markdown.render(activity, palette, delta, onLink))
-        body.text = appended
-        Markdown.enableLinks(body)
-      }
-      return full.length
+  fun renderThought(container: LinearLayout?, prev: TextView, full: String, renderedLen: Int): Int {
+    if (container == null) return renderedLen
+    if (full.length <= renderedLen) return renderedLen
+    val delta = full.substring(renderedLen)
+    val last = if (container.childCount > 0) container.getChildAt(container.childCount - 1) else null
+    if (Markdown.hasBlock(full) || last !is TextView) {
+      container.removeAllViews()
+      Markdown.renderInto(activity, palette, container, full, thinking = true, onLink = onLink)
+    } else {
+      val appended = SpannableStringBuilder(last.text ?: "")
+      val appendStart = appended.length
+      appended.append(Markdown.render(activity, palette, delta, onLink))
+      Markdown.applyLineHeight(activity, appended, appendStart, thinking = true)
+      last.text = appended
+      Markdown.enableLinks(last)
     }
-    return renderedLen
+    return full.length
   }
 
   /**

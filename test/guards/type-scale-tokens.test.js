@@ -21,14 +21,14 @@ const def = (css, name) => {
   return m ? m[1] : null;
 };
 
-test('三份 tokens.css 都定义正文/思考/紧凑行距 token，且数值 = 规范 1.6 / 1.7 / 1.3', () => {
+test('三份 tokens.css 都定义正文/思考/紧凑行距 token，且数值 = 规范 1.6 / 1.4 / 1.3', () => {
   for (const f of [TOKENS_V2, TOKENS_V3, TOKENS_PAGES]) {
     const css = read(f);
     const body = def(css, '--lh-body') ?? def(css, '--lh');
     const think = def(css, '--lh-think');
     const tight = def(css, '--lh-tight');
     assert.equal(body, '1.6', f + ' 正文行距必须是 1.6');
-    assert.equal(think, '1.7', f + ' 思考行距必须是 1.7');
+    assert.equal(think, '1.4', f + ' 思考行距必须是 1.4');
     assert.equal(tight, '1.3', f + ' 紧凑行距必须是 1.3');
     assert.equal(def(css, '--fs-body'), '16', f + ' 正文字号必须是 16px');
   }
@@ -47,10 +47,10 @@ test('app.css 正文与思考行距引用 token，不再写死 1.62 / 1.65 / 1.5
   assert.doesNotMatch(css, /\.act-detail \.bot-text[^}]*line-height:\s*1\.55/, '明细正文禁止写死 1.55');
 });
 
-test('Theme.kt 排版常量 = 实时基准：正文 14sp/1.4、思考 14sp/1.7、默认 1.15', () => {
+test('Theme.kt 排版常量 = 实时基准：正文 14sp/1.4、思考 14sp/1.4、默认 1.15', () => {
   const kt = read(THEME);
   assert.match(kt, /BODY_LINE_SPACING\s*=\s*1\.4f/, '正文行距必须是 1.4f');
-  assert.match(kt, /THINK_LINE_SPACING\s*=\s*1\.7f/, '思考行距必须是 1.7f');
+  assert.match(kt, /THINK_LINE_SPACING\s*=\s*1\.4f/, '思考行距必须是 1.4f');
   assert.match(kt, /BODY_TEXT_SP\s*=\s*12f/, '正文字号必须是 12sp');
   assert.match(kt, /THINK_TEXT_SP\s*=\s*12f/, '思考字号必须是 12sp');
   assert.match(kt, /tv\.setLineSpacing\(0f, 1\.15f\)/, '默认 UI 行距必须是 1.15f');

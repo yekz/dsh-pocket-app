@@ -56,15 +56,15 @@ test('换会话与发消息都重置为跟随，按钮随状态显隐', () => {
   assert.match(setStick, /toBottomBtn\.visibility/, '显隐只由状态决定');
 });
 
-test('实时思考只渲染新增片段，不再每拍整段重解析', () => {
+test('实时思考只在有块语法时整段重渲染，平时追加新增片段', () => {
   // 渲染动作抽到 ChatTurnRenderer.renderThought，flushLiveTurn 只判定脏标记与游标。
   const render = bodyOf('fun renderThought(');
   assert.ok(render, '找到 renderThought');
   assert.match(chat, /var thoughtRenderedLen = 0/, '渲染游标挂在 Turn 上');
   assert.match(render, /full\.substring\(renderedLen\)/, '只取这一拍新增的字符');
-  assert.match(render, /SpannableStringBuilder\(body\.text/, '在已有正文后追加');
-  assert.doesNotMatch(render, /body\.text = Markdown\.render\(activity, palette, full\)/,
-    '不再把整段思考重新解析进 TextView');
+  assert.match(render, /SpannableStringBuilder\(last\.text/, '在已有正文后追加');
+  assert.match(render, /Markdown\.hasBlock\(full\)/, '块语法出现时才整段重渲染');
+  assert.match(render, /thinking = true/, '整段重渲染与正文共用 renderInto');
 });
 
 test('跳底等一帧布局完成后再执行', () => {

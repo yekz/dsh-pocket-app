@@ -199,7 +199,7 @@ object Theme {
   /** 正文行高倍数（DESIGN_SPEC §3 正文 1.6，app.css .bot-text var(--lh-body)）。 */
   const val BODY_LINE_SPACING = 1.4f
   /** 思考正文行高（DESIGN_SPEC §3 思考 1.7，衬线）。 */
-  const val THINK_LINE_SPACING = 1.7f
+  const val THINK_LINE_SPACING = 1.4f
   /** 正文字号（DESIGN_SPEC §3 级别 3 = 16sp）。 */
   const val BODY_TEXT_SP = 12f
   /** 思考正文字号（衬线，DESIGN_SPEC §3 级别 2 = 14sp）。 */

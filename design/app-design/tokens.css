@@ -33,7 +33,7 @@
   --fs-5: 24px;   /* 屏幕主标题 */
   --fs-body: 16px; /* 正文，DESIGN_SPEC §3 级别 3，对齐 Theme.kt BODY_TEXT_SP */
   --lh-body: 1.6;   /* 正文（DESIGN_SPEC §3） */
-  --lh-think: 1.7;  /* 思考正文，衬线 */
+  --lh-think: 1.4;  /* 思考正文，衬线 */
   --lh-tight: 1.3;  /* 标题、紧凑 UI */
 
   /* ---- 间距（4px 网格）---- */
