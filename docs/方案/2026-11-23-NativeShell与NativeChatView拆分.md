@@ -188,7 +188,7 @@ B0 已把 78 个守卫文件的 119 处上帝文件读取改成 `nativeSource()`
 - 依赖靠窄端口注入：`sessionIdOf`、`onSessionSwitched`、`ChatScheduler`（postDelayed/removeCallbacks）、四个 tick 回调。View 用委托属性 + 薄转发保持外部行为。
 - 时序逐条保留：换会话先清屏再重连、首连补历史顺序、轮询 tick 先对齐会话、`historyLoaded` 失败回滚。
 - 守卫调整：`syncFromShell` / `startStatsPoll` 的断言改为双边断言（View 验委派、控制器验逻辑），`statsPoll` 字段与 tick 断言改读控制器文件。语义与检查强度不变。
-- 实测读数（2026-11-23）：NativeChatView 2649→2607 行；Kotlin 编译 EXIT=0；守卫 893/893；`npm run check` EXIT=0。**真机**：本批后 MuMu 转 offline，未能单独复验；前一批（同运行时逻辑）已真机通过。恢复后须补跑一轮换会话与流式。
+- 实测读数（2026-11-23）：NativeChatView 2649→2607 行；Kotlin 编译 EXIT=0；守卫 893/893；`npm run check` EXIT=0。**真机**：MuMu 装上本批 APK 后连上会话 `session-6adfec18…`，`/native/stats` 每 2.5 s、`/native/queue` 每 2 s 按该会话持续发起（正是控制器注入的轮询间隔），`/native/stream` 也发起，`shell.live`/`shell.status` 通，无 App 崩溃——控制器调度与会话身份绑定实测通过。当时后端线路不可达（pocket-log 持续「线路尚未就绪」），属环境问题；流式逐字与换会话重连待后端在线时补验。
 
 #### B4.2 剩余（未实施）
 
