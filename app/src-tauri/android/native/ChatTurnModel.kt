@@ -112,10 +112,10 @@ import android.widget.TextView
 
       }
       // live 态用 answerBox + rowsBox；历史回放用 contentBox 按事件顺序交错渲染。
-      // 正文容器不加 margin：轮次间距由 turn.block 的 topMargin 统一控制。
+      // 正文段自带一份 12dp：turn.block 不设边距，这里承担轮次到正文的间距。
       block.addView(answerBox, LinearLayout.LayoutParams(
         ViewGroup.LayoutParams.MATCH_PARENT, ViewGroup.LayoutParams.WRAP_CONTENT,
-      ))
+      ).apply { topMargin = Theme.dp(activity, gapMd) })
       // 正文与工具行之间留 12dp，与历史路径一致（工具行之间仍为 0）。
       block.addView(rowsBox, LinearLayout.LayoutParams(
         ViewGroup.LayoutParams.MATCH_PARENT, ViewGroup.LayoutParams.WRAP_CONTENT,

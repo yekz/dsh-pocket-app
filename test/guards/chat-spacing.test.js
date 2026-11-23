@@ -29,11 +29,15 @@ test('工具行之间 4dp、明细底部与子行顶部 4dp（GAP_XS）', () => 
   assert.doesNotMatch(view, /DETAIL_INSET_DP - 2f/, '子工具竖线已删除，无缩进');
 });
 
-// 块（Turn）之间保持 12dp，改为引用常量。
-test('消息块之间 12dp（GAP_MD）', () => {
+// 块（Turn）之间保持 12dp：间距由每个可见段自带，turn.block 不再叠加。
+test('消息块之间 12dp（GAP_MD），每段只带一份', () => {
   assert.match(view, /block\.setPadding\(0, 0, 0, 0\)/, '轮次块不再叠加底部 padding');
-  assert.match(view, /addView\(turn\.block[\s\S]{0,200}?topMargin = Theme\.dp\(activity, GAP_MD\)/,
-    '轮次间距必须引用 GAP_MD（原 6f，与块间距同义）');
+  assert.doesNotMatch(view, /addView\(turn\.block[\s\S]{0,200}?topMargin/,
+    'turn.block 再带 topMargin 会和 rowsBox 的 12dp 叠成 24dp');
+  assert.match(view, /block\.addView\(answerBox[\s\S]{0,240}?topMargin = Theme\.dp\(activity, gapMd\)/,
+    '正文段自带一份 12dp，替掉 turn.block 的边距');
+  assert.match(view, /block\.addView\(rowsBox[\s\S]{0,240}?topMargin = Theme\.dp\(activity, gapMd\)/,
+    '工具段自带一份 12dp，段与段之间仍留一段间距');
 });
 
 // 行距与正文段间距本轮不动。
