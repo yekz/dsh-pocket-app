@@ -1099,6 +1099,75 @@ fn artifact_entry_keeps_error_and_artifacts_separate() {
     assert_eq!(err["error"], "旧插件");
 }
 
+// ---------- 积分：按机器聚合、签名忽略时间戳、URL 拼法 ----------
+
+/// 签名必须忽略顶层 at 与每台机器快照里的 at：插件每轮都换 at，
+/// 不去掉就会每轮都判成「有变化」，右栏被无意义重画。
+#[test]
+fn credits_signature_ignores_timestamps() {
+    let a = serde_json::json!({
+        "at": 1,
+        "servers": [{ "id": "s1", "snapshot": { "at": 100, "status": "ready", "totals": { "credits": 10 } } }]
+    });
+    let b = serde_json::json!({
+        "at": 999999,
+        "servers": [{ "id": "s1", "snapshot": { "at": 888, "status": "ready", "totals": { "credits": 10 } } }]
+    });
+    assert_eq!(credits_signature(&a), credits_signature(&b));
+    let c = serde_json::json!({
+        "at": 999999,
+        "servers": [{ "id": "s1", "snapshot": { "at": 888, "status": "ready", "totals": { "credits": 20 } } }]
+    });
+    assert_ne!(credits_signature(&a), credits_signature(&c), "积分数字变了必须算变化");
+}
+
+/// 一台有快照、一台取数失败：错误行只带 error、snapshot 为 null，
+/// 不能把错误写成 0 或空快照，否则 Kotlin 会把「插件没升级」画成「没有积分」。
+#[test]
+fn credit_entry_keeps_error_and_snapshot_separate() {
+    let s1 = Server { id: "s1".into(), name: "电脑一".into(), platform: "darwin".into(), ..server() };
+    let s2 = Server { id: "s2".into(), name: "电脑二".into(), ..server() };
+    let snap = serde_json::json!({ "at": 1, "status": "ready", "totals": { "credits": 100 } });
+    let ok = credits_entry_json(&s1, None, Some(&snap));
+    let err = credits_entry_json(&s2, Some("旧插件".into()), None);
+    assert_eq!(ok["id"], "s1");
+    assert_eq!(ok["name"], "电脑一");
+    assert_eq!(ok["platform"], "darwin");
+    assert_eq!(ok["snapshot"], snap);
+    assert_eq!(ok.get("error"), None);
+    assert_eq!(err["snapshot"], serde_json::Value::Null, "错误行必须显式给 null");
+    assert_eq!(err["error"], "旧插件");
+    assert_eq!(err.get("platform"), None, "没学到系统就别写 platform");
+}
+
+/// 旧快照回填只认「有快照且没 error」的行：上一轮就是错误还拿来兜底，
+/// 只会把错误永久钉在右栏上。
+#[test]
+fn cached_credits_ignores_error_rows() {
+    let prev = serde_json::json!({ "servers": [
+        { "id": "s1", "snapshot": { "at": 1, "status": "ready" } },
+        { "id": "s2", "error": "密码错误", "snapshot": null },
+        { "id": "s3", "snapshot": null }
+    ]});
+    assert!(cached_credits(&prev, "s1").is_some());
+    assert!(cached_credits(&prev, "s2").is_none());
+    assert!(cached_credits(&prev, "s3").is_none());
+    assert!(cached_credits(&prev, "missing").is_none());
+}
+
+/// 地址拼法：去尾斜杠、拼端点、PIN 走 urlencode（空格与 & 必须转义）。
+#[test]
+fn credits_url_joins_base_path_and_pin() {
+    assert_eq!(
+        credits_url("http://192.168.1.5:3081/", "ab c&d"),
+        "http://192.168.1.5:3081/__dsh-pocket/credits?token=ab%20c%26d"
+    );
+    assert_eq!(
+        credits_url("https://example.com", "11112222"),
+        "https://example.com/__dsh-pocket/credits?token=11112222"
+    );
+}
+
 /// 连接池每台机器只订一条线：内网优先、尊重 lan_capable、密码冷却期不建连。
 #[test]
 fn sessions_targets_picks_one_line_per_machine() {

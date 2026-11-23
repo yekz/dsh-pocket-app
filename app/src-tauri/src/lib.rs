@@ -690,6 +690,8 @@ pub(crate) struct AppState {
     session_cache: HashMap<String, CachedWorkspaces>,
     /// 最近一次拉到的「所有电脑的产物」快照。远程页抽屉由壳 eval 注入这份快照。
     artifacts_snapshot: serde_json::Value,
+    /// 最近一次拉到的「所有电脑的积分」快照。只做聚合与差分，Kotlin 按机器 id 取自己的行。
+    credits_snapshot: serde_json::Value,
     /// 最近一次取到的更新清单（原样保存在内存里）。
     ///
     /// 为什么要壳去取：远程页的注入立面没有 Tauri IPC，而更新清单服务器没有 CORS 头，
@@ -724,6 +726,8 @@ pub(crate) struct AppState {
     sessions_bus: Arc<SessionsBus>,
     /// 产物 SSE 推流信号总线（与 sessions_bus 同型，独立一条：产物帧不惊动会话聚合线程）。
     artifacts_bus: Arc<SessionsBus>,
+    /// 积分聚合唤醒总线（积分没有 SSE，只用 bump_gen 在地址簿/网络变更时提前跑一轮）。
+    credits_bus: Arc<SessionsBus>,
     /// 每次探测发起时领的单调序号（网络 I/O 前领，写回时按它仲裁新旧）。
     probe_seq_next: u64,
     /// 每台机器最近一次写回的探测序号；序号小的结果不能覆盖它。
@@ -760,6 +764,7 @@ impl Default for AppState {
             sessions_snapshot: serde_json::json!({ "at": 0, "servers": [] }),
             session_cache: HashMap::new(),
             artifacts_snapshot: serde_json::json!({ "at": 0, "servers": [] }),
+            credits_snapshot: serde_json::json!({ "at": 0, "servers": [] }),
             update_info: serde_json::Value::Null,
             view_lru: Vec::new(),
             split: Vec::new(),
@@ -771,6 +776,7 @@ impl Default for AppState {
             overview_closed: Vec::new(),
             sessions_bus: Arc::new(SessionsBus::new()),
             artifacts_bus: Arc::new(SessionsBus::new()),
+            credits_bus: Arc::new(SessionsBus::new()),
             probe_seq_next: 0,
             probe_seq: HashMap::new(),
             tailcat_states: Vec::new(),
@@ -1761,6 +1767,10 @@ const ARTIFACTS_PATH: &str = "/__dsh-pocket/artifacts";
 const ARTIFACTS_STREAM_PATH: &str = "/__dsh-pocket/artifacts/stream";
 /// 原生事件 kind：右侧抽屉产物区（Kotlin NativeShellSink.KIND_ARTIFACTS 同值）。
 const KIND_ARTIFACTS: &str = "artifacts";
+/// 积分快照端点（与 lib/credits.mjs 的 CREDITS_PATH 同值，守卫测试盯着）。
+const CREDITS_PATH: &str = "/__dsh-pocket/credits";
+/// 原生事件 kind：右侧抽屉积分区（Kotlin NativeShellSink.KIND_CREDITS 同值）。
+const KIND_CREDITS: &str = "credits";
 /// 产物文件下载端点（与 lib/artifacts.mjs 的 FILE_DOWNLOAD_PATH 同值）。
 /// 立面里的下载链接由壳注入这个值，不在 JS 里硬编码第二份（SSOT）。
 const FILE_DOWNLOAD_PATH: &str = "/__dsh-pocket/file";
@@ -1783,6 +1793,9 @@ fn agui_stream_url(base: &str, pin: &str, path: &str) -> String {
 /// 兜底聚合的间隔（秒）。改名/新建会话由 SSE 长连接即时唤醒，这里只兜住
 /// 「订阅断了还没重连上」的那段窗口，不再靠 10 秒轮询撑实时性。
 const SESSIONS_SYNC_SECS: u64 = 30;
+/// 积分兜底轮询间隔（秒）。插件侧缓存 120 秒，60 秒拉一次足够及时，也不空转。
+/// 积分端点没有 SSE，配置变更与页面前后台切换由 credits_bus 的 gen 唤醒。
+const CREDITS_SYNC_SECS: u64 = 60;
 /// SSE 长连接的连上超时（秒）：一条线连不上就换下一条试试。
 const SESSIONS_STREAM_CONNECT_SECS: u64 = 5;
 /// SSE 长连接的单次读超时（秒）。插件每 20 秒发一次 `: ping` 心跳，读超时要大于它，
@@ -1945,6 +1958,11 @@ fn artifacts_url(base: &str, pin: &str) -> String {
 /// 产物推流地址：SSE 长连接，PIN 只在建连时校验一次。
 fn artifacts_stream_url(base: &str, pin: &str) -> String {
     format!("{}{}?token={}", base.trim_end_matches('/'), ARTIFACTS_STREAM_PATH, urlencode(pin.trim()))
+}
+
+/// 积分快照地址：带 `?token=<PIN>` 一次性过鉴权，与 artifacts_url 同构。
+fn credits_url(base: &str, pin: &str) -> String {
+    format!("{}{}?token={}", base.trim_end_matches('/'), CREDITS_PATH, urlencode(pin.trim()))
 }
 
 /// 从手机上报的一批隧道里找出这台电脑自己那条；没配地址或没上报就用空状态。
@@ -2992,6 +3010,192 @@ fn spawn_artifacts_subscribers(shared: Shared) {
             spawned.retain(|id, _| live.contains(id));
             bus.wait_signal(Duration::from_secs(SESSIONS_SUB_IDLE_SECS));
         }
+    });
+}
+
+// ---------- 积分：从每台机器的插件拉快照，按机器聚合并下发 ----------
+//
+// 与产物同构，但更轻：积分端点没有 SSE，聚合线程只做低频兜底轮询 + 配置变更唤醒。
+// 壳只做聚合与转发，不解释 totals/groups 的语义——那些归 lib/credits.mjs。
+
+/// 拉一台机器的积分快照（阻塞；调用方在后台线程里跑）。
+fn fetch_credits(channel: &str, base: &str, pin: &str) -> Result<serde_json::Value, (u16, String)> {
+    let agent = build_probe_agent(SESSIONS_TIMEOUT_MS);
+    // 带 x-dsh-pocket-app：PIN 过期时不让每轮 ?token= 记一次猜密码（源码安全审计）。
+    let res = app_tagged(agent.get(&credits_url(base, pin)))
+        .call()
+        .map_err(|e| fetch_call_error(e, SESSIONS_TIMEOUT_MS))?;
+    let code = res.status();
+    let line = line::LineId::parse(channel).map_or("线路", |l| l.label());
+    // 旧插件没有积分端点：线路是通的，只是版本旧。说清楚比「没积分」有用。
+    if code == 404 {
+        return Err((404, format!(
+            "{line} 线路通了，但这台电脑的插件没有积分端点；把 dsh-pocket 插件升级到最新版"
+        )));
+    }
+    if code == 401 || code == 403 || code == 429 {
+        return Err((code, format!("{line} 线路要求密码：密码可能已更新，或被多次尝试临时锁定")));
+    }
+    if code >= 400 {
+        return Err((code, format!("{line} 线路回了 {code}")));
+    }
+    let body = res.into_string().map_err(|e| (0, format!("读积分快照失败：{e}")))?;
+    serde_json::from_str(&body).map_err(|e| (0, format!("积分快照不是合法 JSON：{e}")))
+}
+
+/// 一台机器的积分行。快照里的 `at` 每轮都变，签名时单独去掉（见 [`credits_signature`]）。
+/// 错误与快照分开：错误行 snapshot 显式为 null，Kotlin 据此只改积分区、不清产物区。
+fn credits_entry_json(server: &Server, error: Option<String>, snapshot: Option<&serde_json::Value>) -> serde_json::Value {
+    let mut entry = serde_json::json!({
+        "id": server.id,
+        "name": server.name,
+        "snapshot": serde_json::Value::Null,
+    });
+    if !server.platform.trim().is_empty() {
+        entry["platform"] = serde_json::Value::String(server.platform.trim().to_string());
+    }
+    if let Some(err) = error {
+        entry["error"] = serde_json::Value::String(err);
+    }
+    if let Some(snap) = snapshot {
+        entry["snapshot"] = snap.clone();
+    }
+    entry
+}
+
+/// 从上一轮快照里取某台机器的积分行，作为取数失败时的兜底。
+/// 只认「有快照且无 error」的行：上一轮若也是错误，拿来兜底只会把错误钉死在界面上。
+fn cached_credits<'a>(snapshot: &'a serde_json::Value, server_id: &str) -> Option<&'a serde_json::Value> {
+    let row = snapshot
+        .get("servers")?
+        .as_array()?
+        .iter()
+        .find(|e| e.get("id").and_then(|v| v.as_str()) == Some(server_id))?;
+    let snap = row.get("snapshot").filter(|v| v.is_object())?;
+    let has_error = row.get("error").and_then(|v| v.as_str()).map(|s| !s.is_empty()).unwrap_or(false);
+    if has_error { None } else { Some(snap) }
+}
+
+/// 聚合一次所有机器的积分快照。纯取数，不发事件（测试直接调它）。
+fn collect_credits(shared: &Shared) -> serde_json::Value {
+    let (servers, statuses, lan_capable, holds, prev) = {
+        let st = shared.lock().unwrap_or_else(|e| e.into_inner());
+        (
+            st.servers.clone(),
+            st.status.clone(),
+            st.lan_capable,
+            st.session_auth_hold.clone(),
+            st.credits_snapshot.clone(),
+        )
+    };
+    let now = Instant::now();
+    let mut hold_until: Vec<(String, Instant)> = Vec::new();
+    let mut entries: Vec<serde_json::Value> = Vec::with_capacity(servers.len());
+
+    for server in &servers {
+        if let Some(until) = holds.get(&server.id) {
+            if *until > now {
+                let left = (*until - now).as_secs().max(1);
+                entries.push(credits_entry_json(server, Some(format!("密码不对或刚被临时锁定，{left} 秒后自动重试")), None));
+                continue;
+            }
+        }
+        let mut candidates = sessions_candidates(server, statuses.get(&server.id));
+        if !lan_capable {
+            candidates.retain(|c| c.0 != "lan");
+        }
+        if candidates.is_empty() {
+            entries.push(credits_entry_json(server, None, cached_credits(&prev, &server.id)));
+            continue;
+        }
+        let mut last_err: Option<String> = None;
+        let mut done = false;
+        for (channel, base, pin) in candidates {
+            match fetch_credits(channel, &base, &pin) {
+                Ok(snapshot) => {
+                    entries.push(credits_entry_json(server, None, Some(&snapshot)));
+                    done = true;
+                    break;
+                }
+                Err((code, err)) => {
+                    if matches!(code, 401 | 403 | 429) {
+                        hold_until.push((server.id.clone(), now + SESSION_AUTH_HOLD));
+                    }
+                    last_err = Some(err);
+                }
+            }
+        }
+        if !done {
+            // 取数失败但上一轮有干净快照：继续显示积分，不写 error。
+            if let Some(cached) = cached_credits(&prev, &server.id) {
+                entries.push(credits_entry_json(server, None, Some(cached)));
+            } else {
+                entries.push(credits_entry_json(server, last_err, None));
+            }
+        }
+    }
+
+    if !hold_until.is_empty() {
+        let mut st = shared.lock().unwrap_or_else(|e| e.into_inner());
+        for (id, until) in hold_until {
+            st.session_auth_hold.insert(id, until);
+        }
+    }
+    serde_json::json!({ "at": now_ms(), "servers": entries })
+}
+
+/// 真 diff 签名：去掉顶层 at 与每台机器快照内的 at，只比内容。
+fn credits_signature(payload: &serde_json::Value) -> String {
+    let mut v = payload.clone();
+    if let Some(obj) = v.as_object_mut() {
+        obj.remove("at");
+        if let Some(servers) = obj.get_mut("servers").and_then(|s| s.as_array_mut()) {
+            for entry in servers {
+                if let Some(e) = entry.as_object_mut() {
+                    e.remove("at");
+                    if let Some(snap) = e.get_mut("snapshot").and_then(|s| s.as_object_mut()) {
+                        snap.remove("at");
+                    }
+                }
+            }
+        }
+    }
+    v.to_string()
+}
+
+/// 积分聚合的唯一出口：collect → 真 diff → 写回 → 广播。
+/// 兜底轮询、配置变更都只调它，不各写一份 emit。
+///
+/// 两路广播：原生抽屉走 push_event，本地页走 Tauri 事件。
+/// 第三路远程页 eval（window.__pocketCredits）留给立面 JS 就位后再接，
+/// 本轮不动立面（那份文件属于别的 agent）。
+fn recompute_credits(app: &AppHandle, shared: &Shared) {
+    let payload = collect_credits(shared);
+    let count = payload
+        .get("servers")
+        .and_then(|v| v.as_array())
+        .map(|a| a.len())
+        .unwrap_or(0);
+    {
+        let mut st = shared.lock().unwrap_or_else(|e| e.into_inner());
+        if credits_signature(&payload) == credits_signature(&st.credits_snapshot) {
+            return;
+        }
+        st.credits_snapshot = payload.clone();
+    }
+    crate::native_log::log(format!("积分快照已更新：{count} 台"));
+    native_bridge::push_event(KIND_CREDITS, &payload);
+    let _ = app.emit("pocket://credits", payload);
+}
+
+/// 积分兜底聚合线程：等配置变更信号或 60 秒兜底，醒来委托 [`recompute_credits`]。
+fn spawn_credits_sync(app: AppHandle, shared: Shared) {
+    let bus = shared.lock().unwrap_or_else(|e| e.into_inner()).credits_bus.clone();
+    std::thread::spawn(move || loop {
+        if !shared.lock().unwrap_or_else(|e| e.into_inner()).polling_paused {
+            recompute_credits(&app, &shared);
+        }
+        bus.wait(Duration::from_secs(CREDITS_SYNC_SECS));
     });
 }
 
@@ -5717,6 +5921,7 @@ pub(crate) fn save_server_inner(
         // 地址簿一改，订阅连接池要按新列表重连、聚合线程也立刻跑一轮。
         st.sessions_bus.bump_gen();
         st.artifacts_bus.bump_gen();
+        st.credits_bus.bump_gen();
         servers
     };
     write_servers(app, &servers)?;
@@ -5761,6 +5966,7 @@ pub(crate) fn delete_server_inner(
     // 地址簿一改，订阅连接池要按新列表重连、聚合线程也立刻跑一轮。
     st.sessions_bus.bump_gen();
     st.artifacts_bus.bump_gen();
+    st.credits_bus.bump_gen();
     drop(st);
     write_servers(app, &servers)?;
     // 删掉的机器要释放本机端口，否则同 id 重新加回来会撞在自己身上。
@@ -6015,6 +6221,7 @@ fn notify_network_changed(app: AppHandle, state: tauri::State<Shared>, reason: O
         // lan/wan 可能变了：订阅连接池按新线路重连、聚合线程立刻跑一轮。
         st.sessions_bus.bump_gen();
         st.artifacts_bus.bump_gen();
+        st.credits_bus.bump_gen();
     }
     // 立刻推一次状态：mark_network_changed 已经把每条线标成「切换中」，
     // 但探测要 1 秒后才跑、跑完才 emit。不在这里推的话，用户关掉 Wi-Fi 后
@@ -6051,6 +6258,7 @@ fn set_lan_capable(app: AppHandle, state: tauri::State<Shared>, capable: bool) -
         // 内网可达性一变，订阅连接池要换线重连（lan/wan 切换）。
         state.lock().unwrap_or_else(|e| e.into_inner()).sessions_bus.bump_gen();
         state.lock().unwrap_or_else(|e| e.into_inner()).artifacts_bus.bump_gen();
+        state.lock().unwrap_or_else(|e| e.into_inner()).credits_bus.bump_gen();
         let shared = state.inner().clone();
         emit_status_if_changed(&app, &shared);
     }
@@ -6078,6 +6286,7 @@ pub(crate) fn apply_polling_paused(st: &mut AppState, paused: bool) {
     }
     st.sessions_bus.bump_gen();
     st.artifacts_bus.bump_gen();
+    st.credits_bus.bump_gen();
 }
 
 /// 立刻重探一台电脑的两条线路：新增/编辑后马上调，不必等 10 秒轮询，
@@ -9041,6 +9250,7 @@ pub fn run() {
                 spawn_sessions_subscribers(shared.clone());
                 spawn_artifacts_sync(app.handle().clone(), shared.clone());
                 spawn_artifacts_subscribers(shared.clone());
+                spawn_credits_sync(app.handle().clone(), shared.clone());
                 spawn_update_check(app.handle().clone(), shared.clone());
                 // 窗口是 visible:false 起的（避免白闪），正常由前端 ready 后调 show_main。
                 // 前端脚本一旦崩了没人调，窗口就永远不出现 —— 兜底 4 秒后强制显示。

@@ -238,6 +238,9 @@ class NativeShell(
   override var currentServerId: String = ""
     private set
 
+  /** host 积分快照的机器行（credits 事件）。按 currentServerId 选一行画右栏，切机器时重选。 */
+  private var hostCreditsServers: List<CreditServer> = emptyList()
+
   /**
    * 上一次写给页面的视口形态（`mobile` 或 `desktop:<可用CSS宽>`）。
    * 只在形态变化时重写 meta，避免布局回调每帧都往页面塞脚本。
@@ -658,6 +661,7 @@ class NativeShell(
         // 等页面把会话钩子挂上再注入；脚本自带重试。
         pool.evaluate(serverId, script)
         refreshLive()
+        applyHostCredits()
       }
     }
   }
@@ -1073,6 +1077,8 @@ class NativeShell(
     }
     syncFootChrome()
     renderAllBars()
+    // nav 换了机器：右栏积分跟着当前机器重选，不留在上一台。
+    applyHostCredits()
   }
 
   /**
@@ -1273,6 +1279,7 @@ class NativeShell(
         renderTopBar()
         drawer?.render(snapshot)
         refreshLive()
+        applyHostCredits()
         chatView?.show()
         syncFootChrome()
       }
@@ -1369,6 +1376,7 @@ class NativeShell(
         renderTopBar()
         drawer?.render(snapshot)
         refreshLive()
+        applyHostCredits()
       }
     }
   }
@@ -1411,6 +1419,7 @@ class NativeShell(
         currentServerId = serverId
         drawer?.render(snapshot)
         refreshLive()
+        applyHostCredits()
       }
     }
   }
@@ -1479,6 +1488,8 @@ class NativeShell(
         markSeen(sessionId, updatedAtOf(sessionId))
         renderTopBar()
         refreshLive()
+        // 页面报了新机器：右栏积分按新机器重选。
+        applyHostCredits()
       }
     }
     // 原生模式下聊天画面由 Kotlin 接管，必须在这里接力：本地页的 openChatView 在原生模式
@@ -2542,6 +2553,11 @@ class NativeShell(
         val base = if (port > 0) "http://${instance.ip}:$port" else ""
         rightDrawer?.renderArtifacts(event.servers, base)
       }
+      is ShellEvent.Credits -> {
+        // 一次收齐全机器的积分快照；选哪台留给 applyHostCredits，切机器时复用同一条路。
+        hostCreditsServers = event.servers
+        applyHostCredits()
+      }
       ShellEvent.Ready -> {
         // Rust 侧桥上下文注册好了：把之前扑空的调用立刻补一遍，别等轮询。
         bridgeReadyTries = 0
@@ -2556,6 +2572,21 @@ class NativeShell(
       // 其余事件由 eventBus 的专用 handler 处理，此处不会到达。
       else -> Unit
     }
+  }
+
+  /**
+   * 按当前机器从 host 积分快照里选一行推给右抽屉。
+   *
+   * credits 事件一次带全部机器，页面不再按机器推积分。currentServerId 变化时
+   * （nav、页面报目标、开会话回包）重调这一条，右栏才不会停在上一台。
+   * 当前机器没有快照时退回第一条有快照的；全都没快照时保留那一行的 error 说明。
+   */
+  private fun applyHostCredits() {
+    val servers = hostCreditsServers
+    val chosen = servers.firstOrNull { it.id == currentServerId && it.snapshotJson.isNotBlank() }
+      ?: servers.firstOrNull { it.snapshotJson.isNotBlank() }
+      ?: servers.firstOrNull { it.id == currentServerId }
+    rightDrawer?.renderHostCredits(chosen?.snapshotJson, chosen?.error ?: "", chosen?.at ?: 0L)
   }
 
   /**

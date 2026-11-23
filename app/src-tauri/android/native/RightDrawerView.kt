@@ -32,9 +32,9 @@ import java.util.Locale
  * 挂在 host 上（和抽屉、设置页同一层，位于 WebView 之上）之后这两件事一起解决：面板真的
  * 铺满全高；顶底栏不再需要藏，改成跟正文一起被推开。
  *
- * 数据不在这里取。页面仍然持有 `window.__DCC_CREDITS__`（插件同源发布，含 `at` 时间戳），
- * 由页面每 2 秒比对一次、变了就把整份快照 JSON 通过 `PocketUI.rightSet` 推过来，
- * 原生只负责画。这样积分口径只有一份，不会出现「原生算出来和宿主面板对不上」。
+ * 积分在宿主侧取：Rust 按机器聚合，经 credits 事件推来，壳按 currentServerId
+ * 选当前机器的快照交给这里。页面 `rightSet` 推来的旧快照只在 host 通路没数据时兜底，
+ * 避免多 WebView 下最后推的那台覆盖前一台。产物区独立于积分，nodata 不清产物。
  */
 class RightDrawerView(context: Context, private val shell: ShellActions) : FrameLayout(context) {
 
@@ -82,8 +82,12 @@ class RightDrawerView(context: Context, private val shell: ShellActions) : Frame
 
   /** 上一次画的快照签名（积分内容 + 产物内容）。一样就不重画，免得打断正在滚的列表。 */
   private var signature = ""
-  /** 两条数据路分别推进来：积分由页面推、产物由 Rust 事件推。各自存一份，合成一屏。 */
+  /** 页面 rightSet 推来的旧积分快照，只在 host 通路没数据时兜底。 */
   private var creditsJson: String? = null
+  /** host 积分（credits 事件）：当前机器的原始快照 + 同帧 error / at。 */
+  private var hostSnapshotJson: String? = null
+  private var hostError: String = ""
+  private var hostAt: Long = 0L
   private var artifactServers: List<ArtifactServer> = emptyList()
   /** 下载链接的回环基址（http://127.0.0.1:<relayPort>），由宿主在拿到中继端口后设进来。 */
   private var artifactBaseUrl: String = ""
@@ -132,8 +136,20 @@ class RightDrawerView(context: Context, private val shell: ShellActions) : Frame
    * 滚动位置自己存取，所以不会像网页那样必须「滚动中跳过刷新」。
    */
   fun render(json: String?) {
-    // 积分与产物两条数据路分别推进来，各存一份再合成一屏。
+    // 旧插件兜底路：只在 host 快照缺席时生效，不覆盖 host 数据。
     creditsJson = json
+    paint()
+  }
+
+  /**
+   * host 积分入口（Rust push_event("credits") → NativeShell.onEvent → 这里）。
+   * [snapshotJson] 是当前机器的原始积分快照（可能为空），[error] 是取数失败说明，
+   * [at] 是快照时间。host 通路优先于页面 rightSet 推来的 creditsJson。
+   */
+  fun renderHostCredits(snapshotJson: String?, error: String, at: Long) {
+    hostSnapshotJson = snapshotJson
+    hostError = error
+    hostAt = at
     paint()
   }
 
@@ -156,37 +172,37 @@ class RightDrawerView(context: Context, private val shell: ShellActions) : Frame
   }
 
   private fun paint() {
-    val json = creditsJson
+    // host 快照优先；页面 rightSet 的 creditsJson 仅作旧插件兜底。
+    val useHost = !hostSnapshotJson.isNullOrBlank() || hostError.isNotEmpty() || hostAt > 0L
+    val json = if (useHost) hostSnapshotJson else creditsJson
     val data = try {
       if (json.isNullOrBlank()) null else JSONObject(json)
     } catch (e: Exception) {
       null
     }
+    // nodata 只在页面兜底路认：host 通路已在时它不代表当前机器，更不能清屏。
+    val nodata = !useHost && data != null && data.optBoolean("nodata", false)
     // 产物区独立于积分存在：积分还没推来时，产物也该能单独画。
     val cur = currentArtifacts()
     val artifactsSig = cur?.let { s ->
       s.error + "|" + s.artifacts.joinToString("|") { it.path + ":" + it.name + ":" + it.source }
     } ?: ""
-    if (data == null && cur == null) {
+    if (data == null && cur == null && hostError.isEmpty() && !nodata) {
       signature = ""
       body.removeAllViews()
       body.addView(emptyNote())
       return
     }
-    val totals = data?.optJSONObject("totals")
-    if (data != null && data.optBoolean("nodata", false)) {
-      signature = ""
-      body.removeAllViews()
-      body.addView(nodataNote())
-      return
-    }
     artifactAt = cur?.at ?: 0L
-    creditsAt = data?.optLong("at", 0L) ?: 0L
-    // 签名只看内容，不看 at：插件 2 秒刷一次时间戳，按 at 比对就是 2 秒整屏重建一次，
-    // 屏幕上表现为不停闪。时间戳单独更新，不牵动列表。产物也在签名里，改了就得重画。
+    creditsAt = if (useHost) hostAt else (data?.optLong("at", 0L) ?: 0L)
+    // 签名只看内容，不看 at：两个 at 每轮都变，按 at 比对就是 2 秒整屏重建一次，
+    // 屏幕上表现为不停闪。host 错误 / nodata / 产物都进签名，改了就得重画；
+    // 时间戳单独更新，不牵动列表。
+    val totals = data?.optJSONObject("totals")
     val totalsStr = if (totals == null) "" else totals.toString()
     val sig = totalsStr + "|" + (data?.optJSONArray("groups")?.toString() ?: "") +
-      "|" + (data?.let { str(it, "status") } ?: "") + "|A:" + artifactsSig
+      "|" + (data?.let { str(it, "status") } ?: "") + "|A:" + artifactsSig +
+      "|E:" + hostError + "|N:" + nodata
     if (sig == signature) {
       // 内容没变也要刷新两块标题行的时间，否则时间会冻在上一次重画那一刻。
       refreshSectionTimes()
@@ -196,12 +212,17 @@ class RightDrawerView(context: Context, private val shell: ShellActions) : Frame
 
     val keepY = scroll.scrollY
     body.removeAllViews()
-    // 两块同级：产物在上、积分在下，中间一条淡线。各自标题行 = 陶土短线 + 标题 + 时间 + 计数。
+    // 两块同级：产物在上、积分在下，中间一条淡线。nodata / 取数失败都只降级为
+    // 积分区一行说明；产物区照常 addView——旧分支先清屏再 return，把产物一起抹掉了。
     val artifactsSection = artifactsSection(cur)
     if (artifactsSection != null) body.addView(artifactsSection)
-    if (totals != null) {
+    if (nodata || hostError.isNotEmpty() || totals == null) {
+      if (artifactsSection != null) body.addView(divider())
+      if (nodata) body.addView(nodataNote())
+      else body.addView(note(if (hostError.isNotEmpty()) hostError else "还没有读到积分数据。"))
+    } else {
       body.addView(divider())
-      body.addView(creditsSection(data, totals))
+      body.addView(creditsSection(data!!, totals))
     }
     scroll.post { scroll.scrollTo(0, keepY) }
   }
@@ -486,11 +507,8 @@ class RightDrawerView(context: Context, private val shell: ShellActions) : Frame
     setPadding(Theme.dp(context, 12f), Theme.dp(context, 2f), Theme.dp(context, 12f), Theme.dp(context, 6f))
   }
 
-  /** 通路是通的，但页面里没有 `__DCC_CREDITS__`：说明缺的是数据源，不是桥。 */
-  private fun nodataNote(): View = Theme.text(context, 12f, p.muted, Theme.Face.SANS).apply {
-    text = "还没有读到积分数据。\n页面没有发布 __DCC_CREDITS__：dsh-connect-credits 没装、或还没渲染过。"
-    setPadding(Theme.dp(context, 12f), Theme.dp(context, 8f), Theme.dp(context, 12f), Theme.dp(context, 8f))
-  }
+  /** 旧插件兜底路没有 `__DCC_CREDITS__`：积分区一行说明，不清空产物区。 */
+  private fun nodataNote(): View = note("还没有积分数据。页面没有发布 __DCC_CREDITS__（旧插件兜底路）。")
 
   private fun emptyNote(): View = Theme.text(context, 12f, p.muted, Theme.Face.SANS).apply {
     text = "还没有读到积分数据。\n这台机器没装 dsh-connect-credits，或者插件还没加载完。"

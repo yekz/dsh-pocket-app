@@ -517,3 +517,50 @@ object ArtifactParser {
     return out
   }
 }
+
+/**
+ * 一台机器的积分行：机器 id/name/platform + 原始积分快照 + 可选错误 + 快照时间。
+ *
+ * snapshotJson 是 credits 对象序列化后的字符串。原生右抽屉直接用 JSONObject 解析它，
+ * 不在这里解释积分字段——口径只有插件宿主那一份。
+ */
+data class CreditServer(
+  val id: String = "",
+  val name: String = "",
+  val platform: String = "",
+  val snapshotJson: String = "",
+  val error: String = "",
+  val at: Long = 0L,
+)
+
+/**
+ * Rust push_event("credits", json) 的载荷解析。
+ * 快照形状 { at, servers:[{id,name,platform?,snapshot:object|null,error?}] }。
+ *
+ * snapshot 在载荷里是嵌套 JSON 对象，转成字符串后交给 RightDrawerView 复用既有
+ * 积分解析；异常路径也可能发字符串，统一走 Json 容错读。一条坏数据不该把整屏打白。
+ */
+object CreditParser {
+  fun parseCredits(raw: String): List<CreditServer> {
+    val root = Json.parseObject(raw) ?: return emptyList()
+    val arr = Json.arr(root, "servers") ?: return emptyList()
+    // 更新时间在快照顶层（{at,servers}），每台机器一行都带同一时刻。
+    val at = root.optLong("at", 0L)
+    val out = ArrayList<CreditServer>(arr.length())
+    for (i in 0 until arr.length()) {
+      val o = arr.optJSONObject(i) ?: continue
+      val snapshot = Json.obj(o, "snapshot")?.toString() ?: Json.str(o, "snapshot")
+      out.add(
+        CreditServer(
+          id = Json.str(o, "id"),
+          name = Json.str(o, "name"),
+          platform = Json.str(o, "platform"),
+          snapshotJson = snapshot,
+          error = Json.str(o, "error"),
+          at = at,
+        ),
+      )
+    }
+    return out
+  }
+}

@@ -249,11 +249,11 @@ test('limit 为 JSON null 时不把字面量 null 画到屏幕上', () => {
   assert.ok(view.includes('val limit = str(a, "limit")'), 'limit 必须走归一化读取');
 });
 
-test('右面板打开要通知页面：积分只由页面推给壳，不通知就是空面板', () => {
+test('右面板打开仍通知页面：页面 rightSet 只是旧插件兜底路', () => {
   const shell = nativeSource();
   const facade = read('app/src-tauri/src/lib.rs');
-  // 现象：App 级手势接管后右抽屉拉得开，里面空白、也不能滚。积分快照只由页面
-  // renderCredits() 经 rightSet() 推过来，而页面并不知道原生把它拉开了。
+  // 现象：App 级手势接管后右抽屉拉得开，里面空白、也不能滚。页面不知道原生把它拉开了，
+  // 它的 renderCredits() → rightSet() 是旧插件兜底路，仍要通知（host 事件是新的权威路）。
   assert.ok(
     shell.includes('window.__pocketRightDrawer.sync(true)'),
     'openRightDrawer 要回调页面，否则 rOpen 一直是 false、定时器也不起',
@@ -265,7 +265,7 @@ test('右面板打开要通知页面：积分只由页面推给壳，不通知�
   );
   assert.ok(
     facade.includes('renderCredits();') && facade.includes('rTimer = setInterval'),
-    'sync(true) 要补一帧并起表，不然面板要等 2 秒才有内容',
+    'sync(true) 要补一帧并起表，不然旧插件兜底路要等 2 秒才有内容',
   );
 });
 
@@ -280,17 +280,30 @@ test('右侧栏四角是直角', () => {
   );
 });
 
-test('积分空态要能分辨「通路没通」和「没数据」', () => {
+test('nodata 降级为积分区一行说明，不再清空产物区', () => {
   const facade = read('app/src-tauri/src/lib.rs');
   const view = read(`${NATIVE_DIR}/RightDrawerView.kt`);
-  // 空白面板分不清是桥断了还是数据源没发布。页面推一个可辨认的标记，
-  // 原生按它写不同说明，真机上才有判据。
+  // 页面的 nodata 标记只作旧插件兜底，host 快照优先。关键回归：旧 nodata 分支
+  // 先 removeAllViews 再只画一段说明后 return，把上方的会话产物一起抹掉，
+  // 这正是「超时清空产物区」。现在产物区照常绘制，nodata 只是积分区的一行 note。
   assert.ok(
     facade.includes('nat.rightSet(\'{"nodata":true}\')'),
-    '没有 __DCC_CREDITS__ 时推 nodata 标记，不推空串',
+    '旧插件页面仍推 nodata 标记，原生要认下来做兜底',
   );
-  assert.ok(view.includes('fun nodataNote()'), '原生要有对应的一段说明');
-  assert.ok(view.includes('optBoolean("nodata"'), '按标记分流');
+  assert.ok(view.includes('optBoolean("nodata"'), '仍按标记分流');
+  assert.ok(view.includes('fun nodataNote()'), '要有对应的一段说明');
+  assert.ok(
+    /val nodata = !useHost && data != null && data\.optBoolean\("nodata", false\)/.test(view),
+    'nodata 只在页面兜底路认，host 快照优先',
+  );
+  assert.ok(
+    /if \(nodata\)[\s\S]{0,120}body\.addView\(nodataNote\(\)\)/.test(view),
+    'nodata 说明降级为积分区的一行 note',
+  );
+  assert.ok(
+    /body\.addView\(artifactsSection(?:,|\))/.test(view),
+    '产物区照常 addView，不受 nodata 影响',
+  );
 });
 
 test('会话失败信号：error 进 ERROR 态，点过后降回 IDLE', () => {
@@ -395,5 +408,89 @@ test('原生产物下载路径与 Rust/JS 同源，且走已路由的 openExtern
   assert.ok(
     /http:\/\/\$\{instance\.ip\}:\$port/.test(shell),
     '回环 URL 要用该机器槽位的 ip:port',
+  );
+});
+
+// ---------- 机器积分：原生事件、按机器选快照、签名去重 ----------
+
+test('积分事件 kind 与 Rust 同值，解析与刷新链路齐全', () => {
+  const sink = read(`${NATIVE_DIR}/NativeShellSink.kt`);
+  const events = read(`${NATIVE_DIR}/ShellEvent.kt`);
+  const models = read(`${NATIVE_DIR}/Models.kt`);
+  const shell = nativeSource();
+  // kind 必须与 Rust KIND_CREDITS 同值，否则 push_event 发过来没人认。
+  assert.ok(
+    /const val KIND_CREDITS = "credits"/.test(sink),
+    'NativeShellSink 要有 KIND_CREDITS="credits"，与 Rust 的 KIND_CREDITS 同值',
+  );
+  assert.ok(
+    /data class Credits\(/.test(events),
+    'ShellEvent 要有 Credits 事件',
+  );
+  assert.ok(
+    /NativeShellSink\.KIND_CREDITS -> ShellEvent\.Credits\(/.test(events),
+    'Router 要把 credits 载荷解析成 ShellEvent.Credits',
+  );
+  assert.ok(/object CreditParser/.test(models), 'Models.kt 要有 CreditParser');
+  assert.ok(/data class CreditServer\(/.test(models), '要有 CreditServer');
+  assert.ok(
+    /val platform:/.test(models) && /val snapshotJson:/.test(models),
+    'CreditServer 要带 platform 与 snapshotJson',
+  );
+  assert.ok(
+    /Json\.str\(o, "snapshot"/.test(models),
+    'snapshot 走 Json 容错读（对象转字符串 / 字符串 / 缺失都能接）',
+  );
+  assert.ok(
+    /fun renderHostCredits\(/.test(shell),
+    '壳要提供 host 积分入口，页面 rightSet 不再是唯一数据源',
+  );
+});
+
+test('积分按 currentServerId 选机器，没快照时退回第一条有快照的', () => {
+  const shell = nativeSource();
+  const block = shell.slice(
+    shell.indexOf('is ShellEvent.Credits ->'),
+    shell.indexOf('ShellEvent.Ready ->'),
+  );
+  assert.ok(block.includes('hostCreditsServers = event.servers'), 'Credits 事件要存全机器快照');
+  assert.ok(block.includes('applyHostCredits()'), '事件触发按机器重画');
+  const helper = shell.slice(
+    shell.indexOf('private fun applyHostCredits('),
+    shell.indexOf('private fun applyNav('),
+  );
+  assert.ok(helper.includes('currentServerId'), '选机器按 currentServerId');
+  assert.ok(
+    /firstOrNull \{[^}]*it\.id == (?:host\.)?currentServerId/.test(helper),
+    '先按当前机器 id 选那一行',
+  );
+  assert.ok(
+    /firstOrNull \{[^}]*snapshotJson\.isNotBlank\(\)/.test(helper),
+    '当前机器没快照时取第一条有快照的，不串上一台数据',
+  );
+  assert.ok(helper.includes('renderHostCredits('), '选出的快照交给右抽屉');
+  assert.ok(
+    /snapshotJson, chosen\?\.error/.test(helper),
+    'snapshotJson / error / at 三件都透传给右抽屉',
+  );
+  // 切机器（nav、页面报目标、开会话回包）都要重画，否则右栏停在上一台。
+  assert.ok(
+    (shell.match(/applyHostCredits\(\)/g) || []).length >= 4,
+    'Credits 事件 + nav + 页面报目标 + 开会话回包都要重画积分',
+  );
+});
+
+test('签名纳入 host 积分内容，但忽略 at', () => {
+  const view = read(`${NATIVE_DIR}/RightDrawerView.kt`);
+  assert.ok(view.includes('hostSnapshotJson'), '右抽屉要存 host 快照状态');
+  assert.ok(view.includes('useHost'), 'host 快照优先于页面兜底快照');
+  const sig = view.slice(view.indexOf('val sig ='), view.indexOf('if (sig == signature)'));
+  assert.ok(sig.includes('hostError'), '签名纳入 host 错误内容');
+  assert.ok(sig.includes('totalsStr'), '签名纳入积分内容');
+  assert.ok(sig.includes('artifactsSig'), '签名纳入产物内容');
+  assert.doesNotMatch(
+    sig,
+    /hostAt|creditsAt|artifactAt|optLong\("at"|at\.toString/,
+    '签名里不出现任何 at 时间戳，否则 2 秒一刷就整屏重建',
   );
 });

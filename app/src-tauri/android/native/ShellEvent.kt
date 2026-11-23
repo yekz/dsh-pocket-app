@@ -11,6 +11,7 @@ internal sealed class ShellEvent {
   data class Status(val statuses: List<LineStatus>) : ShellEvent()
   data class Sessions(val snapshot: SessionSnapshot) : ShellEvent()
   data class Artifacts(val servers: List<ArtifactServer>) : ShellEvent()
+  data class Credits(val servers: List<CreditServer>) : ShellEvent()
   object Update : ShellEvent()
   data class ViewSettings(val settings: Boolean) : ShellEvent()
   object Ready : ShellEvent()
@@ -30,6 +31,7 @@ internal object ShellEventRouter {
     }
     NativeShellSink.KIND_SESSIONS -> ShellEvent.Sessions(SessionParser.parseSessions(payloadJson))
     NativeShellSink.KIND_ARTIFACTS -> ShellEvent.Artifacts(ArtifactParser.parseArtifacts(payloadJson))
+    NativeShellSink.KIND_CREDITS -> ShellEvent.Credits(CreditParser.parseCredits(payloadJson))
     NativeShellSink.KIND_UPDATE -> ShellEvent.Update
     NativeShellSink.KIND_VIEW -> {
       val view = runCatching { org.json.JSONObject(payloadJson).optString("view") }.getOrDefault("")
