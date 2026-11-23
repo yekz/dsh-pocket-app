@@ -24,6 +24,22 @@ function read(name) {
   return readFileSync(path, 'utf8');
 }
 
+/** 取一个函数的函数体（按大括号配平），用于局部断言而不误伤同名引用。 */
+function bodyOf(source, signature) {
+  const start = source.indexOf(signature);
+  assert.notEqual(start, -1, '找不到函数：' + signature);
+  const open = source.indexOf('{', start + signature.length);
+  let depth = 0;
+  for (let i = open; i < source.length; i += 1) {
+    if (source[i] === '{') depth += 1;
+    else if (source[i] === '}') {
+      depth -= 1;
+      if (depth === 0) return source.slice(open, i + 1);
+    }
+  }
+  throw new Error('函数没有闭合：' + signature);
+}
+
 function libRs() {
   return readFileSync(join(root, 'app', 'src-tauri', 'src', 'lib.rs'), 'utf8');
 }
@@ -510,9 +526,9 @@ test('浮窗目标在前、时间线在后，报告是卡内页签且默认任�
   const hostAt = panel.indexOf('timelineHost = host');
   assert.ok(goalAt > -1 && hostAt > goalAt, '目标卡要先加，时间线卡贴在它下面');
   assert.match(panel, /if \(snapshot\.timeline\.total > 0 \|\| snapshot\.timeline\.reports\.isNotEmpty\(\)\)/, '有任务或报告才建时间线卡位');
-  assert.match(panel, /private var timelineShowReports = false/, '报告默认不显示');
-  assert.match(panel, /headExtra = timelineSwitcher\(\)/, '时间线卡标题行带任务/报告切换');
-  assert.match(panel, /host\.addView\(if \(timelineShowReports\) reportCard\(snapshot\) else timelineCard\(snapshot\)\)/, '两个页签共用一个卡位');
+  assert.match(panel, /private var timelineSection = 0/, '三档默认任务是 0');
+  assert.match(panel, /headExtra = timelineSwitcher\(\)/, '时间线卡标题行带任务/报告/树切换');
+  assert.match(panel, /host\.addView\(when \(section\) \{/, '三档共用一个卡位');
   assert.match(panel, /private fun timelineCard\(snapshot: LiveSnapshot\): View/, '任务页签的绘制入口仍在');
   assert.doesNotMatch(panel, /addCard\(reportCard\(snapshot\)\)/, '报告不能单独占一张卡');
 });
@@ -575,6 +591,49 @@ test('浮窗时间线行显示 note 与 details，报告有独立页签', () => 
   assert.match(panel, /private fun reportCard\(/, '报告要有单独的卡');
   assert.match(panel, /snapshot\.timeline\.reports\.isNotEmpty\(\)/, '有报告才建卡');
   assert.match(panel, /data class LiveReport\(/, '报告快照类型');
+});
+
+// ---- 多组任务树：浮窗列出全部并切换查看 ----
+
+test('浮窗快照带树列表，树切换状态存在视图外', () => {
+  const panel = read('LivePanelView.kt');
+  assert.match(panel, /data class LiveTree\(/, '要有树摘要类型');
+  assert.match(panel, /val trees: List<LiveTree> = emptyList\(\)/, 'LiveTimeline 要带树列表');
+  assert.match(panel, /var timelineSelectedTree: String = ""/, '当前查看哪棵树存在视图外，扛住 3 秒重建');
+  assert.match(panel, /optJSONArray\("trees"\)/, '从 /live 的 timeline.trees 解析');
+});
+
+test('浮窗任务/报告之外加第三档「树」，点选只重绘时间线卡', () => {
+  const panel = read('LivePanelView.kt');
+  assert.match(panel, /tab\("树 \$\{/, '第三个页签是树列表，带组数');
+  assert.match(panel, /private fun treeListCard\(/, '树列表要有专门的卡');
+  assert.match(panel, /private var timelineSection = 0/, '页签状态是三档（任务/报告/树），默认任务');
+});
+
+test('三档页签文案带数量，卡头不再重复计数', () => {
+  const panel = read('LivePanelView.kt');
+  assert.match(panel, /tab\("任务 \$\{/, '任务档带 完成/总数');
+  assert.match(panel, /tab\("报告 \$\{/, '报告档带份数');
+  assert.match(panel, /tab\("树 \$\{/, '树档带组数');
+  const card = bodyOf(panel, 'private fun timelineCard(snapshot: LiveSnapshot): View');
+  assert.doesNotMatch(card, /份报告/, '卡头不再重复报告数，数量在页签里');
+});
+
+test('选中树后任务卡画那棵树的数据，再点同一棵回到活动树', () => {
+  const panel = read('LivePanelView.kt');
+  assert.match(panel, /private fun viewedTimeline\(/, '要有「当前查看哪棵树」的统一取数');
+  const card = bodyOf(panel, 'private fun timelineCard(snapshot: LiveSnapshot): View');
+  assert.match(card, /viewedTimeline\(snapshot\)/, '任务卡按选中的树取数，不是永远读活动树');
+  const switcher = bodyOf(panel, 'private fun treeListCard(snapshot: LiveSnapshot): View');
+  assert.match(switcher, /timelineSelectedTree = if \(timelineSelectedTree == tree\.activeTreeId\) "" else tree\.activeTreeId/,
+    '再点已选中的树要清掉选择，回到活动树');
+});
+
+test('页签底边与标题对齐，不再靠上', () => {
+  const panel = read('LivePanelView.kt');
+  const switcher = bodyOf(panel, 'private fun timelineSwitcher(): View');
+  assert.match(switcher, /setPadding\(dp\(2f\), dp\(1f\), dp\(2f\), 0\)/, '切换器盒子底部不留内边距');
+  assert.match(switcher, /setPadding\(dp\(5f\), dp\(2f\), dp\(5f\), 0\)/, '页签文字底部不留内边距，与标题底边对齐');
 });
 
 // ---- 既有守卫 ----

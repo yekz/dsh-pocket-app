@@ -44,8 +44,11 @@ class LivePanelView(private val activity: Activity, private val shell: ShellActi
 
   private var bound: LiveSnapshot? = null
 
-  /** 时间线卡当前页签：默认任务。报告要用户主动点开，不抢目标下面的首屏。 */
-  private var timelineShowReports = false
+  /** 时间线卡当前页签：0 任务 / 1 报告 / 2 树列表。默认任务，另外两档要点开。 */
+  private var timelineSection = 0
+
+  /** 当前在树列表里查看哪棵树；空表示跟着宿主活动树。存在视图外扛住 3 秒重建。 */
+  private var timelineSelectedTree: String = ""
 
   /** 时间线卡的外壳：切页签只重建这一张卡，不整屏重画、不把滚动位置弹回顶部。 */
   private var timelineHost: LinearLayout? = null
@@ -261,29 +264,60 @@ class LivePanelView(private val activity: Activity, private val shell: ShellActi
   // ---- 六张卡 ----
 
   /**
-   * 时间线卡的两个页签共用一个卡位：默认任务，报告点了才出。
-   * 报告默认不显示——首屏要给当前任务，报告是回头看的东西。
+   * 时间线卡三档共用一个卡位：任务 / 报告 / 树。
+   * 默认任务；报告与树列表要点开才出。只有多棵树时才给「树」这一档，单棵树不占位置。
    */
   private fun renderTimeline(host: LinearLayout, snapshot: LiveSnapshot) {
     host.removeAllViews()
-    host.addView(if (timelineShowReports) reportCard(snapshot) else timelineCard(snapshot))
+    val section = if (timelineSection == 2 && snapshot.timeline.trees.size <= 1) 0 else timelineSection
+    host.addView(when (section) {
+      1 -> reportCard(snapshot)
+      2 -> treeListCard(snapshot)
+      else -> timelineCard(snapshot)
+    })
   }
 
-  /** 卡头的任务/报告切换：两个小页签，选中档用主题色，点另一档只换这一张卡。 */
+  /**
+   * 当前查看的树：没选就用宿主活动树；选了就用那棵树的完整读数（随 /live 一起下发）。
+   * 树被删掉或读不到时退回活动树，不让浮窗停在空数据上。
+   */
+  private fun viewedTimeline(snapshot: LiveSnapshot): LiveTimeline {
+    val id = timelineSelectedTree
+    if (id.isEmpty()) return snapshot.timeline
+    val tree = snapshot.timeline.trees.firstOrNull { it.activeTreeId == id } ?: return snapshot.timeline
+    return LiveTimeline(
+      enabled = tree.enabled,
+      activeTreeId = tree.activeTreeId,
+      activeTreeTitle = tree.activeTreeTitle,
+      total = tree.total,
+      completed = tree.completed,
+      inProgress = tree.inProgress,
+      reportCount = snapshot.timeline.reportCount,
+      items = tree.items,
+      segments = tree.segments,
+      reports = snapshot.timeline.reports,
+      trees = snapshot.timeline.trees,
+    )
+  }
+
+  /** 卡头的三档切换：标签自带数量（任务 3/6、报告 7、树 5），点另一档只换这一张卡。 */
   private fun timelineSwitcher(): View {
+    val tl = bound?.timeline ?: LiveTimeline()
+    val viewed = bound?.let { viewedTimeline(it) } ?: tl
     val box = LinearLayout(activity).apply {
       orientation = LinearLayout.HORIZONTAL
       background = Theme.rounded(p.surface2, dp(8f).toFloat())
-      setPadding(dp(2f), dp(1f), dp(2f), dp(1f))
+      // 底部不留内边距：三档文字底边要与左侧 12.5 标题底边齐平，不能靠上。
+      setPadding(dp(2f), dp(1f), dp(2f), 0)
     }
-    fun tab(label: String, reports: Boolean) {
+    fun tab(label: String, section: Int) {
       box.addView(
-        Theme.text(activity, 10f, if (timelineShowReports == reports) p.clay else p.faint, Theme.Face.MONO).apply {
+        Theme.text(activity, 10f, if (timelineSection == section) p.clay else p.faint, Theme.Face.MONO).apply {
           text = label
-          setPadding(dp(5f), dp(2f), dp(5f), dp(2f))
+          setPadding(dp(5f), dp(2f), dp(5f), 0)
           setOnClickListener {
-            if (timelineShowReports == reports) return@setOnClickListener
-            timelineShowReports = reports
+            if (timelineSection == section) return@setOnClickListener
+            timelineSection = section
             val host = timelineHost
             val current = bound
             if (host != null && current != null) renderTimeline(host, current)
@@ -291,8 +325,9 @@ class LivePanelView(private val activity: Activity, private val shell: ShellActi
         },
       )
     }
-    tab("任务", false)
-    tab("报告", true)
+    tab("任务 ${viewed.completed}/${viewed.total}", 0)
+    tab("报告 ${tl.reports.size}", 1)
+    if (tl.trees.size > 1) tab("树 ${tl.trees.size}", 2)
     return box
   }
 
@@ -302,12 +337,9 @@ class LivePanelView(private val activity: Activity, private val shell: ShellActi
    * 优先级 P0/P1 在行尾用一枚小标签标出来，P0 填陶土底——它是宿主会单独提醒的状态。
    */
   private fun timelineCard(snapshot: LiveSnapshot): View {
-    val tl = snapshot.timeline
-    val note = buildString {
-      if (tl.activeTreeTitle.isNotEmpty()) append(tl.activeTreeTitle).append(" · ")
-      append("${tl.completed}/${tl.total}")
-      if (tl.reportCount > 0) append(" · ${tl.reportCount} 份报告")
-    }
+    val tl = viewedTimeline(snapshot)
+    // 数量已经在页签上，卡头只留树名：切到非活动树时也能看出在看哪一组。
+    val note = tl.activeTreeTitle
     val card = card("时间线", note, headExtra = timelineSwitcher())
     val bar = SegmentBar(activity).colors(p.done, p.clay, p.lineStrong)
     if (tl.segments.isNotEmpty()) bar.setSegments(tl.segments)
@@ -387,17 +419,74 @@ class LivePanelView(private val activity: Activity, private val shell: ShellActi
   }
 
   /**
+   * 树页签：列出这次会话的全部任务树，点一棵就在本卡位切到它的任务明细。
+   * 纯查看，不改宿主的活动树——切活动树是宿主 timeline_tree 工具的事，插件没有写接口。
+   * 选中的树记为 timelineSelectedTree，3 秒一拍重建时仍在；再点「树」页签回到列表。
+   */
+  private fun treeListCard(snapshot: LiveSnapshot): View {
+    val trees = snapshot.timeline.trees
+    val card = card("时间线", "切换查看", headExtra = timelineSwitcher())
+    for (tree in trees) {
+      val row = LinearLayout(activity).apply {
+        orientation = LinearLayout.HORIZONTAL
+        gravity = Gravity.CENTER_VERTICAL
+        setPadding(0, dp(7f), 0, dp(7f))
+        isClickable = true
+        isFocusable = true
+      }
+      val marker = if (tree.active) "◉" else "○"
+      row.addView(
+        Theme.text(activity, 11f, if (tree.active) p.clay else p.faint, Theme.Face.MONO).apply {
+          text = marker
+        },
+        LinearLayout.LayoutParams(dp(20f), ViewGroup.LayoutParams.WRAP_CONTENT),
+      )
+      val selected = timelineSelectedTree == tree.activeTreeId
+      val label = LinearLayout(activity).apply { orientation = LinearLayout.VERTICAL }
+      label.addView(
+        Theme.text(activity, 12.5f, if (selected) p.ink else p.ink2, bold = selected).apply {
+          text = tree.activeTreeTitle.ifEmpty { tree.activeTreeId }
+          maxLines = 1
+          ellipsize = TextUtils.TruncateAt.END
+        },
+        LinearLayout.LayoutParams(ViewGroup.LayoutParams.MATCH_PARENT, ViewGroup.LayoutParams.WRAP_CONTENT),
+      )
+      label.addView(
+        Theme.text(activity, 10f, p.faint, Theme.Face.MONO).apply {
+          text = "${tree.completed}/${tree.total}" + if (tree.active) " · 活动" else ""
+        },
+        LinearLayout.LayoutParams(ViewGroup.LayoutParams.MATCH_PARENT, ViewGroup.LayoutParams.WRAP_CONTENT).apply {
+          topMargin = dp(2f)
+        },
+      )
+      row.addView(label, LinearLayout.LayoutParams(0, ViewGroup.LayoutParams.WRAP_CONTENT, 1f))
+      row.setOnClickListener {
+        // 再点已选中的树就清掉选择，回到宿主活动树；从别的树切过来则记住这一棵。
+        timelineSelectedTree = if (timelineSelectedTree == tree.activeTreeId) "" else tree.activeTreeId
+        val host = timelineHost
+        val current = bound
+        if (host != null && current != null) {
+          timelineSection = 0
+          renderTimeline(host, current)
+        }
+      }
+      card.body.addView(row)
+    }
+    return card.root
+  }
+
+  /**
    * 报告页签：Timeline 的分层定时小结。L0 每 15 分钟、L1 每小时、L2 每 4 小时，
    * 上层汇总下层已存的报告。与任务页签共用一个卡位，标题仍是「时间线」。
    */
   private fun reportCard(snapshot: LiveSnapshot): View {
     val reports = snapshot.timeline.reports
     val card = if (reports.isEmpty()) {
-      card("时间线", "0 份报告", headExtra = timelineSwitcher()).also {
+      card("时间线", "", headExtra = timelineSwitcher()).also {
         it.body.addView(empty("这段时间还没有报告"))
       }
     } else {
-      card("时间线", "${reports.size} 份 · 最近 ${hhmm(reports.first().end)}", headExtra = timelineSwitcher())
+      card("时间线", "最近 ${hhmm(reports.first().end)}", headExtra = timelineSwitcher())
     }
     for (report in reports) {
       val row = LinearLayout(activity).apply {
@@ -866,6 +955,20 @@ data class LiveTimeline(
   val items: List<LiveTimelineTask> = emptyList(),
   val segments: List<BarSegment> = emptyList(),
   val reports: List<LiveReport> = emptyList(),
+  val trees: List<LiveTree> = emptyList(),
+)
+
+/** 会话里的一组任务树：带自己的计数与明细，浮窗切树时直接渲染，不再取数。 */
+data class LiveTree(
+  val enabled: Boolean = false,
+  val activeTreeId: String = "",
+  val activeTreeTitle: String = "",
+  val total: Int = 0,
+  val completed: Int = 0,
+  val inProgress: Int = 0,
+  val active: Boolean = false,
+  val items: List<LiveTimelineTask> = emptyList(),
+  val segments: List<BarSegment> = emptyList(),
 )
 
 /** 时间线叶子一条：status 原样透传（done/active/pending/blocked/paused），P0/P1 标在行尾。 */
@@ -936,6 +1039,47 @@ private fun reportsOf(arr: JSONArray?): List<LiveReport> {
         source = str(r, "source"),
         toolCount = r.optInt("toolCount", 0),
         progress = progress,
+      ),
+    )
+  }
+  return out
+}
+
+/** timeline 的一棵树 / 活动视图 → 明细与段位。两处共用，切树不必另取数。 */
+private fun timelineTasksOf(obj: JSONObject): List<LiveTimelineTask> {
+  val out = ArrayList<LiveTimelineTask>()
+  val arr = obj.optJSONArray("items") ?: return out
+  for (i in 0 until arr.length()) {
+    val item = arr.optJSONObject(i) ?: continue
+    out.add(
+      LiveTimelineTask(
+        title = str(item, "title"),
+        status = str(item, "status").ifEmpty { "pending" },
+        priority = str(item, "priority"),
+        details = str(item, "details"),
+        note = str(item, "note"),
+      ),
+    )
+  }
+  return out
+}
+
+private fun treesOf(arr: JSONArray?): List<LiveTree> {
+  if (arr == null) return emptyList()
+  val out = ArrayList<LiveTree>(arr.length())
+  for (i in 0 until arr.length()) {
+    val t = arr.optJSONObject(i) ?: continue
+    out.add(
+      LiveTree(
+        enabled = t.optBoolean("enabled", false),
+        activeTreeId = str(t, "activeTreeId"),
+        activeTreeTitle = str(t, "activeTreeTitle"),
+        total = t.optInt("total", 0),
+        completed = t.optInt("completed", 0),
+        inProgress = t.optInt("inProgress", 0),
+        active = t.optBoolean("active", false),
+        items = timelineTasksOf(t),
+        segments = segmentsOf(t.optJSONArray("segments")),
       ),
     )
   }
@@ -1015,22 +1159,7 @@ fun parseLiveSnapshot(raw: String?): LiveSnapshot? {
 
   // 缺键给空对象：str() 收的是非空 JSONObject，null 直接用会编译不过。
   val timeline = root.optJSONObject("timeline") ?: JSONObject()
-  val timelineItems = ArrayList<LiveTimelineTask>()
-  val timelineArray = timeline.optJSONArray("items")
-  if (timelineArray != null) {
-    for (i in 0 until timelineArray.length()) {
-      val item = timelineArray.optJSONObject(i) ?: continue
-      timelineItems.add(
-        LiveTimelineTask(
-          title = str(item, "title"),
-          status = str(item, "status").ifEmpty { "pending" },
-          priority = str(item, "priority"),
-          details = str(item, "details"),
-          note = str(item, "note"),
-        ),
-      )
-    }
-  }
+  val timelineItems = timelineTasksOf(timeline)
 
   return LiveSnapshot(
     timeline = LiveTimeline(
@@ -1044,6 +1173,7 @@ fun parseLiveSnapshot(raw: String?): LiveSnapshot? {
       items = timelineItems,
       segments = segmentsOf(timeline.optJSONArray("segments")),
       reports = reportsOf(timeline.optJSONArray("reports")),
+      trees = treesOf(timeline.optJSONArray("trees")),
     ),
     todos = items,
     todoSegments = segmentsOf(todos?.optJSONArray("segments")),

@@ -5,7 +5,7 @@
 import test from 'node:test';
 import assert from 'node:assert/strict';
 
-import { emptyLive, summarizeTimeline, timelineSegments, summarizeReports, todoSegments } from '../lib/live.mjs';
+import { emptyLive, summarizeTimeline, timelineSegments, summarizeReports, todoSegments, summarizeTrees } from '../lib/live.mjs';
 
 /** 造一棵树：叶子写 status，组靠 children 里的 parent 指回它。 */
 function leaf(id, status, extra = {}) {
@@ -197,6 +197,58 @@ test('段位全量：70 条给 70 格，不截断', () => {
 });
 
 // ---- 明细带详情 ----
+
+// ---- 多组任务树：全量列出，活动树仍由 activeTreeId 定 ----
+
+test('树列表：全量列出每棵树的 id/title/叶子计数，活动树排第一', () => {
+  const value = {
+    trees: [
+      { id: 't1', title: '第一组', tasks: [leaf('a', 'done'), leaf('b', 'active')] },
+      { id: 't2', title: '第二组', tasks: [leaf('c', 'pending'), leaf('d', 'pending'), leaf('e', 'done')] },
+      { id: 't3', title: '第三组', tasks: [leaf('g', 'active'), leaf('l', 'done', { parent: 'g' })] },
+    ],
+    activeTreeId: 't2',
+  };
+  const trees = summarizeTrees(value);
+  assert.equal(trees.length, 3, '5 组列 5 组，不截断');
+  assert.deepEqual(
+    { id: trees[0].activeTreeId, title: trees[0].activeTreeTitle, total: trees[0].total, completed: trees[0].completed, inProgress: trees[0].inProgress, active: trees[0].active },
+    { id: 't2', title: '第二组', total: 3, completed: 1, inProgress: 0, active: true },
+  );
+  assert.equal(trees[1].activeTreeId, 't1', '第二项是第一组，活动树排前');
+  assert.equal(trees[1].active, false);
+  assert.equal(trees[2].total, 1, '第三组的组 g 不重复计数，只算叶子 l');
+  assert.equal(trees[0].items.length, 3, '每棵树带自己的明细，切树不必再取数');
+});
+
+test('树列表：activeTreeId 认不出时第一棵当活动树', () => {
+  const trees = summarizeTrees({
+    trees: [{ id: 'a', title: 'A', tasks: [] }, { id: 'b', title: 'B', tasks: [] }],
+    activeTreeId: 'gone',
+  });
+  assert.equal(trees[0].activeTreeId, 'a');
+  assert.equal(trees[0].active, true);
+  assert.equal(trees[1].active, false);
+});
+
+test('树列表：坏形状给空，不抛错', () => {
+  for (const bad of [undefined, null, 'x', 7, {}, { trees: 'x' }]) {
+    assert.deepEqual(summarizeTrees(bad), []);
+  }
+});
+
+test('summarizeTimeline 带 trees 列表，活动树仍是当前明细', () => {
+  const out = summarizeTimeline({
+    trees: [
+      { id: 'a', title: 'A', tasks: [leaf('x', 'done')] },
+      { id: 'b', title: 'B', tasks: [leaf('y', 'active')] },
+    ],
+    activeTreeId: 'b',
+  });
+  assert.equal(out.trees.length, 2);
+  assert.deepEqual(out.items.map((i) => i.title), ['y'], '明细仍是活动树 B');
+  assert.equal(out.treeCount, 2);
+});
 
 test('明细带 note 与 details，超长截断', () => {
   const out = summarizeTimeline({
