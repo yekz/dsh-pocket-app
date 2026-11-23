@@ -176,11 +176,13 @@ B0 已把 78 个守卫文件的 119 处上帝文件读取改成 `nativeSource()`
 
 - `ChatScrollController`、`ChatDataController`、`ChatHistoryRenderer`：滚动跟随与取数历史，守卫按 `private fun X(` 精确切片且被 `resetForSession`/`flushLiveTurn` 等多处调用，需连同 `layoutMutationAtMs` 等字段一起搬，属于下一批。
 
-### B4 Shell 其余 + Chat 收口
+### B4 Shell 其余 + Chat 收口（未实施，性质不同于前几批）
 
-- Shell：`ChromePanels`、`NetworkBridge`、`ShellNavigation`、`EventRouter`、六个端口接口。按职责接缝逐块搬，桥重试顺序、`navAck` 语义、`mount` 层级不动。
-- Chat：`ChatLiveRenderer`、`ChatComposer`、事件表。帧合并脏标记口径、`send()` 的字面量逐行对照。
-- 动作：`ShellActions` 改成聚合 facade；事件分发改成一行委派。
+**先读这条再动手。** 2026-11-23 实测：这一批不是 B1–B3 那种「建新类 + 薄转发」能完成的。Shell 的 `ChromePanels` 与 `drawerOpen`/`rightOpen`/`leftPx`/`rightPx`/`evalScript` 等十余个壳状态双向纠缠；Chat 的滚动/取数/历史/帧渲染全是会话运行时状态机。把它们搬进独立类，要么暴露十几项的宿主接口（等于把壳搬过去，假解耦），要么只抽纯计算函数（收益只有十几行）。两种都不划算。
+
+真正的解法是**先做「会话状态从 View 分离」的架构重构**：建一个独立的会话运行时控制器持有 `liveTurn`/`allTurns`/轮询/连接状态，View 只做渲染。这是另一个量级的工作，须单独立项、重新评估守卫与真机验收，不要当成机械拆分继续。
+
+- 若要推进，先按审计 §5「纯机械 vs 真正解耦」的判断重新定方案，再开工。
 - 完成判据：全量 check 绿，gen 同步完成，真机清单走完。
 
 ## 6. 验收方案
