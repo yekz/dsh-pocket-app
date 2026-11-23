@@ -6,10 +6,11 @@ import { nativeSource } from '../helpers/native-source.js';
 const root = new URL('../../', import.meta.url);
 const view = nativeSource();
 
-const flushStart = view.indexOf('private fun flushLiveTurn()');
-const flush = view.slice(flushStart, view.indexOf('\n  }', flushStart) + 4);
+const renderStart = view.indexOf('fun renderAnswer(');
+const renderBody = view.slice(renderStart, view.indexOf('\n  }', renderStart) + 4);
 test('实时正文走 renderInto，表格出真 TableLayout，不再降级成文本', () => {
-  assert.match(flush, /Markdown\.renderInto\(/, 'flushLiveTurn 必须用 renderInto 渲染实时正文');
-  assert.doesNotMatch(flush, /answerView\.text\s*=\s*Markdown\.render\(/, '实时正文不得再用 render 降级表格');
-  assert.match(flush, /removeAllViews\(\)/, 'renderInto 前要先清空容器，避免流式追加重复');
+  // 正文渲染抽到 ChatTurnRenderer.renderAnswer。
+  assert.match(renderBody, /Markdown\.renderInto\(/, '实时正文必须用 renderInto 渲染');
+  assert.doesNotMatch(renderBody, /answerView\.text\s*=\s*Markdown\.render\(/, '实时正文不得再用 render 降级表格');
+  assert.match(renderBody, /removeAllViews\(\)/, 'renderInto 前要先清空容器，避免流式追加重复');
 });

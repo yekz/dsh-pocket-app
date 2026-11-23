@@ -113,9 +113,10 @@ test('工具折叠行显示语义摘要，不是原始 JSON 前 16 字符', () =
   assert.match(preview, /"description"/, 'run_code 一类取 description');
   assert.match(preview, /"path"/, '读写一类取 path');
   assert.match(preview, /"query"/, '搜索一类取 query');
-  const flush2 = bodyOf(chatView, 'private fun flushLiveTurn(');
-  assert.match(flush2, /row\.prev\.text = toolPreview\(/, '流式落盘时摘要走 toolPreview');
-  assert.doesNotMatch(flush2, /args\.take\(16\)/, '不再截原始 JSON 前 16 字符');
+  // 工具行摘要渲染抽到 ChatTurnRenderer.refreshToolRows。
+  const rows = bodyOf(chatView, 'fun refreshToolRows(');
+  assert.match(rows, /row\.prev\.text = toolPreview\(/, '流式落盘时摘要走 toolPreview');
+  assert.doesNotMatch(rows, /args\.take\(16\)/, '不再截原始 JSON 前 16 字符');
   const result2 = bodyOf(chatView, 'private fun applyToolResult(');
   assert.match(result2, /row\.prev\.text = toolPreview\(/, '工具结果落地时同样刷摘要（统一入口）');
 });

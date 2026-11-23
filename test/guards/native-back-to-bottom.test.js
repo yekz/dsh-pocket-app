@@ -57,12 +57,13 @@ test('换会话与发消息都重置为跟随，按钮随状态显隐', () => {
 });
 
 test('实时思考只渲染新增片段，不再每拍整段重解析', () => {
-  const body = bodyOf('private fun flushLiveTurn()');
-  assert.ok(body, '找到 flushLiveTurn');
+  // 渲染动作抽到 ChatTurnRenderer.renderThought，flushLiveTurn 只判定脏标记与游标。
+  const render = bodyOf('fun renderThought(');
+  assert.ok(render, '找到 renderThought');
   assert.match(chat, /var thoughtRenderedLen = 0/, '渲染游标挂在 Turn 上');
-  assert.match(body, /full\.substring\(turn\.thoughtRenderedLen\)/, '只取这一拍新增的字符');
-  assert.match(body, /SpannableStringBuilder\(row\.body\?\.text/, '在已有正文后追加');
-  assert.doesNotMatch(body, /row\.body\?\.text = Markdown\.render\(activity, palette, full\)/,
+  assert.match(render, /full\.substring\(renderedLen\)/, '只取这一拍新增的字符');
+  assert.match(render, /SpannableStringBuilder\(body\.text/, '在已有正文后追加');
+  assert.doesNotMatch(render, /body\.text = Markdown\.render\(activity, palette, full\)/,
     '不再把整段思考重新解析进 TextView');
 });
 

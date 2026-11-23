@@ -44,7 +44,8 @@ test('统一结果渲染：diff 与 read 只画专用卡，通用才建 IO 卡',
 });
 
 test('流式落盘：已有专用卡的行不再刷输入块', () => {
-  const body = bodyOf(view, 'private fun flushLiveTurn(');
+  // 专用卡判定抽到 ChatTurnRenderer.refreshToolRows。
+  const body = bodyOf(view, 'fun refreshToolRows(');
   assert.match(body, /row\.card == null/, '流式刷新要跳过专用卡行');
 });
 

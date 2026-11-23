@@ -15,7 +15,8 @@ const bodyOf = (sig) => {
 };
 const toolInput = () => bodyOf('fun renderToolInput(');
 const toolOutput = () => bodyOf('fun renderToolOutput(');
-const flush = () => bodyOf('private fun flushLiveTurn()');
+// 流式工具输入刷新抽到 ChatTurnRenderer.refreshToolRows。
+const flush = () => bodyOf('fun refreshToolRows(');
 // 结果渲染已收口到 applyToolResult；handleToolResult 只负责取数与选行。
 const result = () => bodyOf('private fun applyToolResult(');
 

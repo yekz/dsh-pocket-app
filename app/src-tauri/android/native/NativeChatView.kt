@@ -126,6 +126,15 @@ class NativeChatView(private val activity: Activity, private val shell: ShellAct
   private val palette = Theme.palette(activity)
   /** 工具卡文本与高亮。壳只做转发，实现见 ChatToolText。 */
   private val toolText by lazy { ChatToolText(activity, palette) }
+  /** 一轮的渲染执行器：判定留在 flushLiveTurn，渲染动作委托给它。 */
+  private val turnRenderer by lazy {
+    ChatTurnRenderer(
+      activity, palette,
+      format = { firstSentence(it) },
+      renderToolInput = { name, args -> renderToolInput(name, args) },
+      toolPreview = { name, args -> toolPreview(name, args) },
+    )
+  }
   private val streamClient: NativeStreamClient
 
   private val scroll: ScrollView
@@ -2555,40 +2564,22 @@ class NativeChatView(private val activity: Activity, private val shell: ShellAct
 
   private fun flushLiveTurn() {
     val turn = liveTurn ?: return
+    // 判定与清标记留在 View；渲染动作委托给 ChatTurnRenderer，两条职责不再混在一个方法里。
     if (turn.answerDirty) {
       turn.answerDirty = false
-      // 与历史正文共用 renderInto：表格出真 TableLayout，两条管线同一渲染入口。
-      turn.answerBox.removeAllViews()
-      Markdown.renderInto(activity, palette, turn.answerBox, turn.answerText.toString().trimStart(), thinking = false)
-      turn.answerBox.visibility = View.VISIBLE
+      turnRenderer.renderAnswer(turn.answerBox, turn.answerText.toString())
     }
     if (turn.thoughtDirty) {
       turn.thoughtDirty = false
       val row = turn.thoughtRow
       if (row != null) {
         val full = turn.thoughtText.toString()
-        // 只渲染这一拍新增的字符：整段重解析既费主线程，又会让 TextView 高度在一帧里跳一大截。
-        if (full.length > turn.thoughtRenderedLen) {
-          val delta = full.substring(turn.thoughtRenderedLen)
-          turn.thoughtRenderedLen = full.length
-          // 思考正文本身是 markdown：行内码与围栏代码块必须按等宽 + 底色呈现，否则反引号会原样露出。
-          val appended = SpannableStringBuilder(row.body?.text ?: "")
-          appended.append(Markdown.render(activity, palette, delta))
-          row.body?.text = appended
-        }
-        row.prev.text = firstSentence(full)
+        turn.thoughtRenderedLen = turnRenderer.renderThought(row.body, row.prev, full, turn.thoughtRenderedLen)
       }
     }
     if (turn.toolDirty) {
       turn.toolDirty = false
-      // 一轮里每张工具卡都要按自己的 callId 刷新，不能只画最后一张。
-      for ((callId, row) in turn.toolRows) {
-        val args = turn.toolArgsById[callId]?.toString() ?: ""
-        val name = turn.toolNamesById[callId] ?: turn.currentToolName
-        if (row.card == null) row.ioIn?.text = renderToolInput(name, args)
-        // 折叠行显示「这一步在干什么」，不是原始 JSON 的前 16 个字符。
-        row.prev.text = toolPreview(name, args)
-      }
+      turnRenderer.refreshToolRows(turn.toolRows, turn.toolArgsById, turn.toolNamesById, turn.currentToolName)
     }
     // 落盘不再滚动：滚动由调用方按场景决定。
   }
