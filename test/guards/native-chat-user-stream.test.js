@@ -24,9 +24,11 @@ function bodyOf(source, signature) {
 }
 
 test('onFrame 分派 user/message 到专用处理函数', () => {
+  // type 路由抽到 ChatSessionController.parseFrame，View 只按 FrameEvent 调 handler。双边断言。
+  const ctrl = readFileSync(new URL('../../app/src-tauri/android/native/ChatSessionController.kt', import.meta.url), 'utf8');
+  assert.match(ctrl, /"user\/message"\s*->/, '控制器必须把 user/message 识别成 User 动作');
   const body = bodyOf(chatView, 'private fun onFrame(');
-  assert.match(body, /"user\/message"\s*->/, 'session/event 分支必须识别 user/message');
-  assert.match(body, /handleUserMessage\(/, 'user/message 必须交给 handleUserMessage');
+  assert.match(body, /FrameEvent\.User\s*->\s*handleUserMessage\(/, 'View 收到 User 动作交给 handleUserMessage');
 });
 
 test('handleUserMessage 只认用户来源并用文本去重', () => {

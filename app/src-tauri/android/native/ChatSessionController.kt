@@ -1,5 +1,24 @@
 package com.yekz.dshpocket.native
 
+import org.json.JSONObject
+
+/**
+ * 一帧该如何渲染：控制器只做协议解析与会话过滤，产出的动作交给 View 执行。
+ * 每个分支携带 View 渲染所需的数据，View 不重复做 type 判定。
+ */
+internal sealed class FrameEvent {
+  data class Assistant(val data: JSONObject?) : FrameEvent()
+  data class User(val data: JSONObject?) : FrameEvent()
+  data class ToolResult(val data: JSONObject?) : FrameEvent()
+  data class SubCall(val data: JSONObject?, val done: Boolean) : FrameEvent()
+  data class Chunk(val data: JSONObject?) : FrameEvent()
+  object TurnEnd : FrameEvent()
+  object StepStart : FrameEvent()
+  data class Step(val event: JSONObject) : FrameEvent()
+  /** 别的会话的帧或无法解析的帧，丢弃不画。 */
+  object Dropped : FrameEvent()
+}
+
 /**
  * 聊天页的会话运行时状态（不含 View）。
  *
@@ -153,5 +172,38 @@ internal class ChatSessionController(
     lastFrameMs = 0L
     busy = false
     runStartedAt = 0L
+  }
+
+  /**
+   * 解析一帧成渲染动作：JSON 解析、跨会话过滤、双层 type 分派都在这里。
+   * View 只按返回的 [FrameEvent] 调对应 handler，不再自己做协议判定。
+   */
+  fun parseFrame(data: String): FrameEvent {
+    val frame = runCatching { JSONObject(data) }.getOrNull() ?: return FrameEvent.Dropped
+    // 流是全宿主共享的：别的会话的帧不能画进这一屏。
+    val frameSession = frame.optString("sessionId", "")
+    if (frameSession.isNotEmpty() && renderedSessionId.isNotEmpty() && frameSession != renderedSessionId) {
+      return FrameEvent.Dropped
+    }
+    noteTime(frame.optLong("time", 0L))
+    return when (frame.optString("type")) {
+      "session/event" -> {
+        val ev = frame.optJSONObject("event") ?: return FrameEvent.Dropped
+        noteTime(ev.optLong("time", 0L))
+        when (ev.optString("type")) {
+          "assistant/message" -> FrameEvent.Assistant(ev.optJSONObject("data"))
+          "user/message" -> FrameEvent.User(ev.optJSONObject("data"))
+          "tool/result" -> FrameEvent.ToolResult(ev.optJSONObject("data"))
+          "tool/ptc-dispatch-start" -> FrameEvent.SubCall(ev.optJSONObject("data"), false)
+          "tool/ptc-dispatch" -> FrameEvent.SubCall(ev.optJSONObject("data"), true)
+          "agent/assistant-stream" -> FrameEvent.Chunk(ev.optJSONObject("data"))
+          "turn/end" -> FrameEvent.TurnEnd
+          "step/start" -> FrameEvent.StepStart
+          else -> FrameEvent.Step(ev)
+        }
+      }
+      "agent/assistant-stream" -> FrameEvent.Chunk(frame.optJSONObject("data"))
+      else -> FrameEvent.Dropped
+    }
   }
 }

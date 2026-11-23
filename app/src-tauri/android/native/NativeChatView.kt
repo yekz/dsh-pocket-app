@@ -966,30 +966,18 @@ class NativeChatView(private val activity: Activity, private val shell: ShellAct
   // ---- 帧分派 ----
 
   private fun onFrame(data: String) {
-    val frame = runCatching { JSONObject(data) }.getOrNull() ?: return
-    // 流是全宿主共享的：别的会话的帧不能画进这一屏（否则切走的那条还在往下长）。
-    val frameSession = frame.optString("sessionId", "")
-    val dropped = frameSession.isNotEmpty() && renderedSessionId.isNotEmpty() && frameSession != renderedSessionId
-    if (dropped) return
-    noteTime(frame.optLong("time", 0L))
-    when (frame.optString("type")) {
-      "session/event" -> {
-        val ev = frame.optJSONObject("event") ?: return
-        noteTime(ev.optLong("time", 0L))
-        when (ev.optString("type")) {
-          "assistant/message" -> handleAssistant(ev.optJSONObject("data"))
-          "user/message" -> handleUserMessage(ev.optJSONObject("data"))
-          "tool/result" -> handleToolResult(ev.optJSONObject("data"))
-          "tool/ptc-dispatch-start" -> handleSubCall(ev.optJSONObject("data"), false)
-          "tool/ptc-dispatch" -> handleSubCall(ev.optJSONObject("data"), true)
-          "agent/assistant-stream" -> handleChunkData(ev.optJSONObject("data"))
-          "turn/end" -> finishTurn()
-          // 每个 step 是新一轮：旧 turn 已折叠，currentTurn() 若复用它会把新行画进 GONE 的容器。
-          "step/start" -> newTurn()
-          else -> handleStepEvent(ev)
-        }
-      }
-      "agent/assistant-stream" -> handleChunkData(frame.optJSONObject("data"))
+    // 协议解析、跨会话过滤、双层 type 分派都在控制器；这里只按动作调渲染 handler。
+    when (val event = session.parseFrame(data)) {
+      is FrameEvent.Assistant -> handleAssistant(event.data)
+      is FrameEvent.User -> handleUserMessage(event.data)
+      is FrameEvent.ToolResult -> handleToolResult(event.data)
+      is FrameEvent.SubCall -> handleSubCall(event.data, event.done)
+      is FrameEvent.Chunk -> handleChunkData(event.data)
+      FrameEvent.TurnEnd -> finishTurn()
+      // 每个 step 是新一轮：旧 turn 已折叠，currentTurn() 若复用它会把新行画进 GONE 的容器。
+      FrameEvent.StepStart -> newTurn()
+      is FrameEvent.Step -> handleStepEvent(event.event)
+      FrameEvent.Dropped -> Unit
     }
   }
 
