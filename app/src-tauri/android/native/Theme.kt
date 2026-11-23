@@ -17,6 +17,13 @@ import android.widget.TextView
  */
 object Theme {
 
+  /**
+   * 全局 snack / Toast 底色：两套主题共用同一个深色。
+   * 不能接 palette.ink —— 深色主题里它翻成近白（#FDFDFD），配上写死的白字就是白底白字。
+   * 深底压在浅色纸面和深色纸面上都读得清白字，不随主题翻转。
+   */
+  val snackBg = 0xFF2A2A2A.toInt()
+
   data class Palette(
     val paper: Int,
     val surface: Int,

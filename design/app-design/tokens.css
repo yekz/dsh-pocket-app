@@ -42,6 +42,9 @@
   /* ---- 圆角 ---- */
   --r-xs: 4px; --r-sm: 8px; --r-md: 12px; --r-lg: 16px; --r-pill: 999px;
 
+  /* ---- 全局 snack 底色：两套主题共用固定深色，对应 Theme.snackBg，不随 --text 翻转 ---- */
+  --snack-bg: #2A2A2A;
+
   /* ---- 浅色卡：Claude 默认 ---- */
   --bg: #ffffff;
   --surface-1: #fafafa;

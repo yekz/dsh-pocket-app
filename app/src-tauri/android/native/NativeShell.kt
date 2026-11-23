@@ -2521,7 +2521,7 @@ class NativeShell(
 
   override fun flash(message: String) {
     snack.text = message
-    snack.setBackgroundDrawable(Theme.rounded(Theme.palette(activity).ink, Theme.dp(activity, 8f).toFloat()))
+    snack.setBackgroundDrawable(Theme.rounded(Theme.snackBg, Theme.dp(activity, 8f).toFloat()))
     snack.visibility = View.VISIBLE
     snack.alpha = 0f
     snack.animate().alpha(1f).setDuration(120).start()
