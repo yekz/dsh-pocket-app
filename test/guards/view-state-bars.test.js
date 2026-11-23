@@ -52,9 +52,10 @@ test('nav 事件解析 ViewState 后送进统一回调', () => {
 });
 
 test('会话事件不再散落手写栏刷新组合', () => {
-  const start = shell.indexOf('NativeShellSink.KIND_SESSIONS -> {');
-  assert.ok(start >= 0, '应能找到 KIND_SESSIONS 分支');
-  const end = shell.indexOf('NativeShellSink.KIND_ARTIFACTS', start);
+  // 事件解析抽到 ShellEventRouter，壳按 ShellEvent 强类型分发。
+  const start = shell.indexOf('is ShellEvent.Sessions -> {');
+  assert.ok(start >= 0, '应能找到 Sessions 事件分支');
+  const end = shell.indexOf('is ShellEvent.Artifacts', start);
   const body = shell.slice(start, end);
   assert.doesNotMatch(body, /panels\.renderSettings\(\)/, '会话事件的三栏刷新要走统一回调');
   assert.match(body, /renderAllBars\(\)/, '会话事件改为调用统一刷新');

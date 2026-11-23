@@ -33,7 +33,7 @@ test('原生事件表里有「打开进度」这一条', () => {
   assert.match(sink, /const val KIND_OPEN_PROGRESS = "openProgress"/, '事件 kind 必须与 Rust 的 push_event 一致');
   assert.match(
     shell,
-    /NativeShellSink\.KIND_OPEN_PROGRESS -> applyOpenProgress\(payloadJson\)/,
+    /is ShellEvent\.OpenProgress -> applyOpenProgress\(event\.raw\)/,
     '壳必须在 onEvent 里把这条事件分发给进度层',
   );
 });

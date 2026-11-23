@@ -2497,13 +2497,11 @@ class NativeShell(
     // 一行 logcat 只为证明「Rust 的事件真到了」。这类 JNI 投递失败是静默的：
     // 曾经 `find_class` 在原生线程上找不到 sink 类，status/sessions 全丢，界面看起来只是「一直空着」。
     android.util.Log.d("DshPocket", "shell event: $kind")
-    when (kind) {
-      NativeShellSink.KIND_STATUS -> {
-        val parsed = SessionParser.parseStatus(payloadJson)
-        if (parsed.isNotEmpty()) applyStatuses(parsed)
-      }
-      NativeShellSink.KIND_SESSIONS -> {
-        snapshot = SessionParser.parseSessions(payloadJson)
+    // 解析交给 ShellEventRouter，这里只按强类型事件分发。副作用（改状态、重画、导航）仍是壳职责。
+    when (val event = ShellEventRouter.parse(kind, payloadJson)) {
+      is ShellEvent.Status -> applyStatuses(event.statuses)
+      is ShellEvent.Sessions -> {
+        snapshot = event.snapshot
         // 冷启动的快照常常是推过来的（不经过 refreshSessions）：补开聊天页也要认这条路。
         maybeOpenNativeChatOnBoot()
         // 先补「已看过」的基准，再判要不要提醒：顺序反了会把刚记录的已读当成新事件。
@@ -2512,22 +2510,16 @@ class NativeShell(
         maybeAlert(snapshot)
         renderAllBars()
       }
-      NativeShellSink.KIND_ARTIFACTS -> {
-        // 产物快照从 Rust 推来。下载链接要能在系统浏览器里打开（ACTION_VIEW 没有
-        // WebView cookie），所以用本机回环绝对地址；token 交给 LineRelay 自动补。
-        // 必须按当前机器取中继槽位：常驻多机时 A/B 各绑一个回环口（127.0.0.1 /
-        // 127.0.0.2），每台页面的 token 与目标都不同；用全局 relayPort 会把机器 B
-        // 的产物链接发进 A 槽，下错文件或 401。forMachine 空串回退默认 A（单机路径）。
-        val servers = ArtifactParser.parseArtifacts(payloadJson)
+      is ShellEvent.Artifacts -> {
+        // 必须按当前机器取中继槽位：常驻多机时 A/B 各绑一个回环口，用全局 relayPort 会发错槽。
         val instance = LineRelay.forMachine(currentServerId)
         val port = instance.port()
         val base = if (port > 0) "http://${instance.ip}:$port" else ""
-        rightDrawer?.renderArtifacts(servers, base)
+        rightDrawer?.renderArtifacts(event.servers, base)
       }
-      NativeShellSink.KIND_UPDATE -> panels.renderSettings()
-      NativeShellSink.KIND_READY -> {
+      ShellEvent.Update -> panels.renderSettings()
+      ShellEvent.Ready -> {
         // Rust 侧桥上下文注册好了：把之前扑空的调用立刻补一遍，别等轮询。
-        // 已经成功拉到过地址簿就不再重复（就绪事件可能先于/晚于首次成功各来一次）。
         bridgeReadyTries = 0
         retryScheduled = false
         if (!bootstrapped) {
@@ -2535,16 +2527,11 @@ class NativeShell(
           refreshBootstrap(true)
         }
       }
-      NativeShellSink.KIND_VIEW -> {
-        val view = try { org.json.JSONObject(payloadJson).optString("view") } catch (e: Throwable) { "" }
-        if (view == "settings") openSettings()
-      }
-      NativeShellSink.KIND_TAILCAT_ENROLLED -> {
-        // tc 地址已由 Rust 写回地址簿：重拉一次，ensureTailcatFromBootstrap 据此自动建隧道。
-        refreshBootstrap(true)
-      }
-      NativeShellSink.KIND_OPEN_PROGRESS -> applyOpenProgress(payloadJson)
-      NativeShellSink.KIND_NAV -> applyNav(payloadJson)
+      is ShellEvent.ViewSettings -> if (event.settings) openSettings()
+      ShellEvent.TailcatEnrolled -> refreshBootstrap(true)
+      is ShellEvent.OpenProgress -> applyOpenProgress(event.raw)
+      is ShellEvent.Nav -> applyNav(event.raw)
+      ShellEvent.Unknown -> Unit
     }
   }
 
