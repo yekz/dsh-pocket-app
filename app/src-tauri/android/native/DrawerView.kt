@@ -568,7 +568,8 @@ class DrawerView(private val activity: Activity, private val shell: ShellActions
       )
       badge.addView(
         Theme.text(context, 10.5f, tone, Theme.Face.MONO).apply {
-          text = "${tasks.completed}/${tasks.total}"
+          // 来源不同要能一眼分开：todos 画「n/m」，Timeline 的叶子计数前加一个「线」。
+          text = if (tasks.source == "timeline") "线${tasks.completed}/${tasks.total}" else "${tasks.completed}/${tasks.total}"
           includeFontPadding = false
         },
       )
@@ -1162,7 +1163,7 @@ class DrawerView(private val activity: Activity, private val shell: ShellActions
             .append(session.waiting).append(session.updatedAt).append(session.promptAt)
             // 进行中那一列的徽标/树/进度条都来自投影读数，它们变化不改 updatedAt：
             // 签名漏掉它们，子代理起来或任务勾掉之后抽屉会一直停在旧数字上。
-            .append(session.tasks?.let { "${it.completed}/${it.total}/${it.inProgress}" } ?: '-')
+            .append(session.tasks?.let { "${it.source}:${it.completed}/${it.total}/${it.inProgress}" } ?: '-')
             .append(
               session.agents?.let { a ->
                 "${a.working}/${a.total}:" + a.rows.joinToString(",") { it.id + '@' + it.startAt }

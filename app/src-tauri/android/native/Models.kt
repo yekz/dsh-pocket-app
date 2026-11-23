@@ -83,6 +83,8 @@ data class TaskProgress(
   val completed: Int = 0,
   val inProgress: Int = 0,
   val pending: Int = 0,
+  /** `timeline` 表示这组数来自 Timeline 叶子（宿主用它代替 Todo），抽屉据此画「线」标记。 */
+  val source: String = "",
 )
 
 /**
@@ -429,6 +431,7 @@ object SessionParser {
               completed = it.optInt("completed", 0),
               inProgress = it.optInt("inProgress", 0),
               pending = it.optInt("pending", 0),
+              source = it.optString("source", "") ?: "",
             )
           },
         ),

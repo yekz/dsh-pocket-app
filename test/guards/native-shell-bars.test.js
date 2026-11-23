@@ -493,6 +493,45 @@ test('目标图标箭头从右上扎进靶心，不是朝右上飞离', () => {
   assert.doesNotMatch(target, /20\.5f \* s, 3\.5f \* s/, '旧的朝右上飞离画法不能残留');
 });
 
+// ---- Timeline 接入三界面：数据解析 + 三处展示的接线守卫 ----
+
+test('浮窗快照解析 timeline：带空串归一与 P0 字段，不把 JSON null 画成字', () => {
+  const panel = read('LivePanelView.kt');
+  assert.match(panel, /data class LiveTimeline\(/, '浮窗要有时间线快照类型');
+  assert.match(panel, /val timeline = root\.optJSONObject\("timeline"\)/, '要从 /live 的 timeline 键解析');
+  assert.match(panel, /str\(timeline, "activeTreeTitle"\)/, '树标题走把 JSON null 归一成空串的函数');
+  assert.match(panel, /priority = str\(item, "priority"\)/, '叶子优先级按字符串读，null 归一成空串');
+  assert.match(panel, /val timeline: LiveTimeline = LiveTimeline\(\)/, 'LiveSnapshot 要带 timeline 默认值');
+});
+
+test('浮窗有 timeline 叶子时插时间线卡，四段全空判定含 timeline', () => {
+  const panel = read('LivePanelView.kt');
+  assert.match(panel, /if \(snapshot\.timeline\.total > 0\) addCard\(timelineCard\(snapshot\)\)/, '有 timeline 任务才建卡');
+  assert.match(panel, /private fun timelineCard\(snapshot: LiveSnapshot\): View/, '要有专门的时间线卡绘制');
+  assert.match(panel, /if \(snapshot\.goal != null\) addCard\(goalCard\(snapshot\)\)/, '目标卡判定不能被时间线卡取代');
+});
+
+test('底栏胶囊 renderLive 带 timeline 可选参数，时间线与任务文案二选一', () => {
+  const bar = read('FootBarView.kt');
+  assert.match(bar, /fun renderLive\(todo: LiveCount\?, agent: LiveCount\?, timeline: LiveCount\? = null\)/, '胶囊签名要有可选 timeline');
+  assert.match(bar, /"时间线 \$\{/, 'timeline 来源写「时间线」文案');
+  assert.match(bar, /"任务 \$\{/, 'todos 来源保留「任务」文案');
+});
+
+test('壳把 timeline 计数从同一份快照推给底栏与进行中区', () => {
+  const shell = nativeSource();
+  assert.match(shell, /val timeline = if \(snapshot\.timeline\.enabled\)/, '壳要从快照折出 timeline 计数');
+  assert.match(shell, /footBar\?\.renderLive\(todo, agent, timeline\)/, '同一份快照推给底栏胶囊');
+});
+
+test('抽屉 TaskProgress 带 source，进行中区据此画「线」标记', () => {
+  const models = read('Models.kt');
+  assert.match(models, /data class TaskProgress\(/, 'TaskProgress 仍在 Models 里');
+  assert.match(models, /val source: String = ""/, 'TaskProgress 要有来源字段');
+  const drawer = read('DrawerView.kt');
+  assert.match(drawer, /"timeline" ==|\.source == "timeline"/, '进行中区要按 timeline 来源画「线」标记');
+});
+
 test('浮窗层级低于底栏，抽出动画起点把卡片藏到底栏背后', () => {
   // 需求：底栏盖住浮窗；抽出时起点要把整块卡片压到底栏顶边之下，看着像从底栏下面长出来。
   const shell = nativeSource();

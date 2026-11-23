@@ -312,19 +312,29 @@ class FootBarView(activity: Activity, private val shell: ShellActions) : FrameLa
     activeCount.visibility = if (count > 0) View.VISIBLE else View.GONE
   }
 
-  fun renderLive(todo: LiveCount?, agent: LiveCount?) {
+  /**
+   * `timeline` 非空表示宿主用 Timeline 代替了 Todo：这时它就是任务的真相，
+   * 胶囊文案写「时间线」、顶部分格条也用它的计数。壳保证 timeline 与 todo 不同时给值，
+   * 底栏不做二选一，避免两处各报一个数。
+   */
+  fun renderLive(todo: LiveCount?, agent: LiveCount?, timeline: LiveCount? = null) {
     val p = Theme.palette(context)
-    val todoText = todo?.let { count ->
-      if (count.total <= 0) "" else if (count.completed > 0) "任务 ${count.completed}/${count.total}" else "任务 ${count.total}"
+    val task = timeline ?: todo
+    val todoText = task?.let { count ->
+      if (count.total <= 0) "" else if (timeline != null) {
+        if (count.completed > 0) "时间线 ${count.completed}/${count.total}" else "时间线 ${count.total}"
+      } else {
+        if (count.completed > 0) "任务 ${count.completed}/${count.total}" else "任务 ${count.total}"
+      }
     } ?: ""
     val agentText = agent?.let { count ->
       if (count.total <= 0) "" else if (count.running > 0) "子代理 ${count.running}/${count.total}" else "子代理 ${count.total}"
     } ?: ""
 
-    val total = todo?.total ?: 0
+    val total = task?.total ?: 0
     if (total > 0) {
       progress.colors(p.done, p.clay, p.lineStrong)
-      progress.setCounts(total, todo?.completed ?: 0, todo?.inProgress ?: 0)
+      progress.setCounts(total, task?.completed ?: 0, task?.inProgress ?: 0)
       progress.visibility = VISIBLE
       divider.visibility = GONE
     } else {
@@ -332,7 +342,7 @@ class FootBarView(activity: Activity, private val shell: ShellActions) : FrameLa
       divider.visibility = VISIBLE
     }
 
-    lastTodo = todo
+    lastTodo = task
     lastAgent = agent
     lastTodoText = todoText
     lastAgentText = agentText

@@ -11,6 +11,10 @@
 .card .h-row{margin-bottom:2px}
 .card + .card{margin-top:0}
 .members{margin-bottom:2px}
+/* 时间线卡：叶子任务 + P0/P1 标记。状态点沿用 .row 的 done/now/ready 配色。 */
+.card.timeline .h-name::before{content:"◈ ";color:var(--clay)}
+.card.timeline .row .prio{font:10px/1.6 var(--mono);color:var(--clay);border:1px solid rgba(217,119,87,.4);border-radius:4px;padding:0 4px;margin-left:6px;flex:none}
+.card.timeline .row .prio.p0{background:rgba(217,119,87,.16)}
 </style>
 </head>
 <body>
@@ -43,6 +47,15 @@
       <div class="row"><span class="st"></span><span class="tx">PanelView.kt 画浮窗</span></div>
       <div class="row"><span class="st"></span><span class="tx">胶囊点击改开浮窗，不再转宿主</span></div>
       <div class="row"><span class="st"></span><span class="tx">MuMu 真机走一遍主路径</span></div>
+    </article>
+
+    <article class="card timeline">
+      <div class="h-row"><span class="h-name">时间线</span><span class="h-note">4/6 · 活动树 · 2 份报告</span></div>
+
+      <div class="bar"><i class="done"></i><i class="done"></i><i class="done"></i><i class="done"></i><i class="now"></i><i></i></div>
+      <div class="row done"><span class="st"></span><span class="tx">读完投影 wire 形状</span></div>
+      <div class="row now"><span class="st"></span><span class="tx">接入三界面<span class="prio p0">P0</span></span><span class="side hot">active</span></div>
+      <div class="row ready"><span class="st"></span><span class="tx">补真机用例<span class="prio">P1</span></span><span class="side">pending</span></div>
     </article>
 
     <article class="card">

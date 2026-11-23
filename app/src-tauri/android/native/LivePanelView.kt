@@ -219,7 +219,9 @@ class LivePanelView(private val activity: Activity, private val shell: ShellActi
     if (snapshot == bound && cards.childCount > 0) return
     bound = snapshot
     cards.removeAllViews()
-    // 空的那段整块不出现：四张空卡叠在一起，等于让人逐个确认「这里也没有」。
+    // 空的那段整块不出现：五张空卡叠在一起，等于让人逐个确认「这里也没有」。
+    // 时间线卡排在任务卡前面：宿主用 Timeline 代替 Todo 时，它才是当前任务的真相。
+    if (snapshot.timeline.total > 0) addCard(timelineCard(snapshot))
     if (snapshot.goal != null) addCard(goalCard(snapshot))
     if (snapshot.todoTotal > 0) addCard(tasksCard(snapshot))
     if (snapshot.agentTotal > 0) addCard(teamCard(snapshot))
@@ -227,10 +229,10 @@ class LivePanelView(private val activity: Activity, private val shell: ShellActi
     if (cards.childCount == 0) addCard(blankCard())
   }
 
-  /** 四段都空时只剩这一张卡：给一句话，不留一块空底。 */
+  /** 五段都空时只剩这一张卡：给一句话，不留一块空底。 */
   private fun blankCard(): View {
     val card = card("这一刻没有清单", "")
-    card.body.addView(empty("任务、目标、子代理、共享任务都还没有"))
+    card.body.addView(empty("时间线、任务、目标、子代理、共享任务都还没有"))
     return card.root
   }
 
@@ -243,7 +245,73 @@ class LivePanelView(private val activity: Activity, private val shell: ShellActi
     )
   }
 
-  // ---- 四张卡 ----
+  // ---- 五张卡 ----
+
+  /**
+   * 时间线卡：DSH 的 Timeline 工具代替 Todo 时，这里才是「现在在做什么」的真相。
+   * 卡头用活动树标题 + 计数 + 报告数；下面只列叶子（组由叶子派生，重复列会数两遍）。
+   * 优先级 P0/P1 在行尾用一枚小标签标出来，P0 填陶土底——它是宿主会单独提醒的状态。
+   */
+  private fun timelineCard(snapshot: LiveSnapshot): View {
+    val tl = snapshot.timeline
+    val pending = (tl.total - tl.completed - tl.inProgress).coerceAtLeast(0)
+    val note = buildString {
+      if (tl.activeTreeTitle.isNotEmpty()) append(tl.activeTreeTitle).append(" · ")
+      append("${tl.completed}/${tl.total}")
+      if (tl.reportCount > 0) append(" · ${tl.reportCount} 份报告")
+    }
+    val card = card("时间线", note, noteTight = true)
+    val bar = SegmentBar(activity).colors(p.done, p.clay, p.lineStrong)
+    bar.setCounts(tl.total, tl.completed, tl.inProgress)
+    card.body.addView(
+      bar,
+      LinearLayout.LayoutParams(ViewGroup.LayoutParams.MATCH_PARENT, dp(3f)).apply {
+        topMargin = dp(8f)
+        bottomMargin = dp(4f)
+      },
+    )
+    if (tl.items.isEmpty()) {
+      card.body.addView(empty("活动树还没有叶子任务"))
+      return card.root
+    }
+    for (item in tl.items) {
+      card.body.addView(timelineRow(item))
+    }
+    if (pending > 0 && tl.items.size < tl.total) {
+      card.body.addView(empty("还有 ${tl.total - tl.items.size} 条未列出"))
+    }
+    return card.root
+  }
+
+  private fun timelineRow(item: LiveTimelineTask): View {
+    val status = when (item.status) {
+      "done" -> "completed"
+      "active" -> "in_progress"
+      "blocked" -> "blocked"
+      else -> "ready"
+    }
+    val row = LinearLayout(activity).apply {
+      orientation = LinearLayout.HORIZONTAL
+      gravity = Gravity.TOP
+      setPadding(0, dp(6f), 0, dp(6f))
+    }
+    row.addView(dot(status), LinearLayout.LayoutParams(dp(11f), dp(11f)).apply {
+      topMargin = dp(2f)
+      rightMargin = dp(8f)
+    })
+    val done = item.status == "done"
+    val tx = Theme.text(activity, 12.5f, if (done) p.faint else p.ink2).apply {
+      text = item.title
+      maxLines = 2
+      ellipsize = TextUtils.TruncateAt.END
+      if (done) paintFlags = paintFlags or Paint.STRIKE_THRU_TEXT_FLAG
+    }
+    row.addView(tx, LinearLayout.LayoutParams(0, ViewGroup.LayoutParams.WRAP_CONTENT, 1f))
+    if (item.priority == "P0" || item.priority == "P1") {
+      row.addView(side(item.priority, hot = item.priority == "P0"), sideLp())
+    }
+    return row
+  }
 
   private fun tasksCard(snapshot: LiveSnapshot): View {
     val pending = (snapshot.todoTotal - snapshot.todoCompleted - snapshot.todoInProgress).coerceAtLeast(0)
@@ -645,6 +713,7 @@ data class LiveSnapshot(
   val agentRunning: Int = 0,
   val goal: LiveGoal? = null,
   val team: LiveTeam = LiveTeam(),
+  val timeline: LiveTimeline = LiveTimeline(),
 )
 
 data class LiveTodo(val content: String, val status: String)
@@ -676,6 +745,29 @@ data class LiveTask(
   val ownerName: String,
   val ready: Boolean,
   val blockedBy: Int,
+)
+
+/**
+ * Timeline 工具的活动树读数。数据层只数叶子、不数派生组，这里照搬：
+ * `total` 是叶子总数（不含 retired），`completed/inProgress/pending` 是叶子分档，
+ * `items` 是明细（最多 8 条）。`enabled=false` 表示这条会话没用 Timeline。
+ */
+data class LiveTimeline(
+  val enabled: Boolean = false,
+  val activeTreeId: String = "",
+  val activeTreeTitle: String = "",
+  val total: Int = 0,
+  val completed: Int = 0,
+  val inProgress: Int = 0,
+  val reportCount: Int = 0,
+  val items: List<LiveTimelineTask> = emptyList(),
+)
+
+/** 时间线叶子一条：status 原样透传（done/active/pending/blocked/paused），P0/P1 标在行尾。 */
+data class LiveTimelineTask(
+  val title: String,
+  val status: String,
+  val priority: String,
 )
 
 /**
@@ -759,7 +851,34 @@ fun parseLiveSnapshot(raw: String?): LiveSnapshot? {
     }
   }
 
+  // 缺键给空对象：str() 收的是非空 JSONObject，null 直接用会编译不过。
+  val timeline = root.optJSONObject("timeline") ?: JSONObject()
+  val timelineItems = ArrayList<LiveTimelineTask>()
+  val timelineArray = timeline.optJSONArray("items")
+  if (timelineArray != null) {
+    for (i in 0 until timelineArray.length()) {
+      val item = timelineArray.optJSONObject(i) ?: continue
+      timelineItems.add(
+        LiveTimelineTask(
+          title = str(item, "title"),
+          status = str(item, "status").ifEmpty { "pending" },
+          priority = str(item, "priority"),
+        ),
+      )
+    }
+  }
+
   return LiveSnapshot(
+    timeline = LiveTimeline(
+      enabled = timeline.optBoolean("enabled", false),
+      activeTreeId = str(timeline, "activeTreeId"),
+      activeTreeTitle = str(timeline, "activeTreeTitle"),
+      total = timeline.optInt("total", 0),
+      completed = timeline.optInt("completed", 0),
+      inProgress = timeline.optInt("inProgress", 0),
+      reportCount = timeline.optInt("reportCount", 0),
+      items = timelineItems,
+    ),
     todos = items,
     todoTotal = todos?.optInt("total", 0) ?: 0,
     todoCompleted = todos?.optInt("completed", 0) ?: 0,

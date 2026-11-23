@@ -39,6 +39,9 @@ html,body{margin:0;padding:0;background:var(--surface2,#EFEFEF);display:block}
 .srow.cur{background:var(--hi)}
 .srow.cur .st i{background:var(--clay-soft);border-color:var(--clay-soft);width:11px;height:11px}
 .srow.cur .t{font-family:var(--serif);font-size:16px;font-weight:700;color:var(--clay-text)}
+.meta .tl{color:var(--clay-text);font-weight:700}
+.child.tl .d{background:var(--clay)}
+.prio{font-family:var(--mono);font-size:10px;color:#141413;background:var(--clay);border-radius:3px;padding:0 3px;margin-left:2px}
 .divider{height:1px;background:var(--clay);margin:10px 0 4px}
 .active{flex:0 0 auto;position:relative;z-index:4;height:200px;overflow:hidden;border-top:2px solid var(--clay);padding:10px 16px 4px;background:var(--paper)}
 .arow{min-height:40px;display:flex;align-items:center;gap:9px}
@@ -101,10 +104,10 @@ html,body{margin:0;padding:0;background:var(--surface2,#EFEFEF);display:block}
 
 <div class="active">
   <div class="arow"><span class="plat">●</span><span class="st b"></span><span class="t">安装配置huashu-design插…</span><span class="meta">35:31</span></div>
-  <div class="arow" style="background:var(--hi)"><span class="plat">●</span><span class="st p"></span><span class="t" style="font-family:var(--serif);font-weight:700;color:var(--clay-text)">全面梳理APP设计与…</span><span class="meta">☍ 2/9　☑ 4/6　1:51</span></div>
+  <div class="arow" style="background:var(--hi)"><span class="plat">●</span><span class="st p"></span><span class="t" style="font-family:var(--serif);font-weight:700;color:var(--clay-text)">全面梳理APP设计与…</span><span class="meta">◈ 线4/6　1:51</span></div>
   <div class="arrows"><i class="g"></i><i class="g"></i><i class="g"></i><i class="g"></i><i class="o"></i><i></i></div>
-  <div class="child"><span class="d"></span>hist-settings<span class="tm">1:51</span></div>
-  <div class="child"><span class="d"></span>actual-code<span class="tm">1:51</span></div>
+  <div class="child tl"><span class="d"></span>接入三界面<span class="prio">P0</span><span class="tm">active</span></div>
+  <div class="child tl"><span class="d" style="background:var(--line)"></span>补真机用例<span class="prio">P1</span><span class="tm">pending</span></div>
   <div class="arow"><span class="plat">▣</span><span class="st b"></span><span class="t">完善日志与mumu调试工具</span><span class="meta">4:39</span></div>
 </div>
 

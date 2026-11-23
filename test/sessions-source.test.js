@@ -187,6 +187,66 @@ test('单条会话读失败只丢它自己：一条坏了不能拖垮整列进�
   assert.deepEqual(tasks['s-ok'], { total: 1, completed: 1, inProgress: 0, pending: 0 });
 });
 
+// ---- Timeline 回退：宿主用 Timeline 代替 todos 时，抽屉进行中区仍要有进度 ----
+
+test('timeline 工具事件要让进度缓存失效：建树与改任务名都刷新徽标', async () => {
+  const { isProgressEvent } = await import('../lib/sessions.mjs');
+  assert.equal(isProgressEvent({ type: 'timeline/change' }), true, 'timeline 事件改任务树的计数');
+  assert.equal(
+    isProgressEvent({ type: 'tool/result', data: { name: 'timeline_tree' } }),
+    true,
+    'timeline_tree 建树不带 task 字样，名字里没 task 也得刷新',
+  );
+  assert.equal(isProgressEvent({ type: 'tool/result', data: { name: 'timeline_tasks' } }), true);
+});
+
+test('任务进度：没有 todos 但有 timeline 时回退到叶子计数，并标出来源', async () => {
+  const src = hostSessionsSource({
+    sessionQuery: {
+      observeSession: async () => ({
+        projections: {
+          values: {
+            todos: [],
+            timeline: {
+              trees: [{
+                id: 't1',
+                tasks: [
+                  { id: 'g', parent: null, title: '组', status: 'active' },
+                  { id: 'a', parent: 'g', title: '叶1', status: 'done' },
+                  { id: 'b', parent: 'g', title: '叶2', status: 'active' },
+                ],
+              }],
+              activeTreeId: 't1',
+            },
+          },
+        },
+      }),
+    },
+  });
+  const tasks = await src.listTasks([{ sessionId: 's-tl', updatedAt: 1, running: true }]);
+  assert.deepEqual(tasks['s-tl'], {
+    total: 2, completed: 1, inProgress: 1, pending: 0, source: 'timeline',
+  }, '组不重复计数；source 让抽屉知道该画「线」标记');
+});
+
+test('任务进度：todos 有条目时优先 todos，不被 timeline 顶掉', async () => {
+  const src = hostSessionsSource({
+    sessionQuery: {
+      observeSession: async () => ({
+        projections: {
+          values: {
+            todos: [{ content: 'a', status: 'completed' }],
+            timeline: { trees: [{ id: 't', tasks: [{ id: 'x', parent: null, title: 'x', status: 'active' }] }], activeTreeId: 't' },
+          },
+        },
+      }),
+    },
+  });
+  const tasks = await src.listTasks([{ sessionId: 's-both', updatedAt: 1, running: true }]);
+  assert.deepEqual(tasks['s-both'], { total: 1, completed: 1, inProgress: 0, pending: 0 });
+  assert.equal(tasks['s-both'].source, undefined, 'todos 优先时不带 source');
+});
+
 // ---- 子代理明细：抽屉「进行中」行下面那棵树的数据 ----
 // 与任务进度同一份投影、同一次租约：两朵信息来自同一次 observeSession，
 // 各读一次会让抽屉每 30 秒重建索引时把每条会话翻两遍。
