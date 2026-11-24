@@ -64,9 +64,13 @@ class NativeShell(
     // 网络变化要常驻监听：只在抽屉挂载时注册的话，用户停在会话页里拔 Wi-Fi
     // 就没人告诉 Rust，退避最长会等 320 秒，表现是「半天没反应」。
     registerNetworkWatch()
+    // 会话图片字节缓存也在 cacheDir，启动就初始化，进会话时直接命中。
+    NativeImageCache.init(activity)
     // 本机中继要和进程一样长寿：它在，页面就永远停在 http://127.0.0.1:<端口>，
     // 换网只换它的转发目标，不用重载页面。等用户点开抽屉才起就晚了。
     startLineRelay()
+    // 会话副本写 App 私有 filesDir：正文比插件包敏感，也不能被系统随手清掉。
+    SessionStore.init(activity)
     reportLogTimezone()
     // 崩溃记录要独立落盘：先拿到 filesDir，再装未捕获异常兜底。
     CrashLog.init(activity)
@@ -1301,6 +1305,8 @@ class NativeShell(
 
   override fun deleteServer(id: String, done: (String) -> Unit) {
     NativeShellBridge.submit("shell.deleteServer", "{\"id\":\"$id\"}").whenComplete { raw, err ->
+      // 删电脑时连设备侧正文一起清，别在手机上留一份没人能打开的会话副本。
+      SessionStore.clearServer(id)
       activity.runOnUiThread { done(if (err != null) "{\"error\":\"$err\"}" else (raw ?: "")) }
       refreshBootstrap()
     }
@@ -1319,6 +1325,8 @@ class NativeShell(
       // 顺序反了就会拿上一条会话的消息铺在新会话上。
       activity.runOnUiThread {
         currentServerId = serverId
+        // 缓存键按机器隔离。绑定要早于取数，否则首屏会把别的电脑的同名会话读进来。
+        SessionStore.bindServer(serverId)
         currentSessionId = sessionId
         markSeen(sessionId, updatedAtOf(sessionId))
         renderTopBar()
