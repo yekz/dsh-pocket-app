@@ -295,26 +295,27 @@ test('creditsFromSnapshot 折叠各账号余额，没数据回 null 不写 0', (
   assert.equal(creditsFromSnapshot(null), null);
 });
 
-test('creditsBySupplier 按渠道归集余额，同名渠道的多个区域合到一条', () => {
+test('creditsBySupplier 按渠道求和，缺值不算 0', () => {
   const snap = { groups: [
-    { name: 'WorkBuddy', accounts: [{ credits: 100 }] },
-    { name: 'WorkBuddy 国内版', accounts: [{ credits: 50 }] },
-    { name: 'Trae', accounts: [{ credits: 20 }, { credits: null }] },
+    { name: 'WorkBuddy', accounts: [{ credits: 100 }, { credits: 50 }, { credits: null }] },
+    { name: 'WorkBuddy 国内版', accounts: [{ credits: 0.5 }] },
+    { name: 'Trae', accounts: [{ credits: null }] },
   ] };
   const map = creditsBySupplier(snap);
-  assert.equal(map.get('workbuddy'), 'WorkBuddy 100');
-  assert.equal(map.get('workbuddy国内版'), 'WorkBuddy 国内版 50');
-  assert.equal(map.get('trae'), 'Trae 20');
+  assert.equal(map.get('workbuddy'), 150, '同渠道多个账号求和');
+  assert.equal(map.get('workbuddy国内版'), 0.5);
+  assert.equal(map.has('trae'), false, '全是缺值就不进字典');
   assert.equal(creditsBySupplier(null).size, 0);
 });
 
-test('creditsForModelGroup 只取匹配渠道的余额，没匹配不拿全局串兜底', () => {
+test('creditsForModelGroup 只回一个合计，没匹配不拿全局串兜底', () => {
   const map = creditsBySupplier({ groups: [
-    { name: 'WorkBuddy', accounts: [{ credits: 100 }] },
+    { name: 'WorkBuddy', accounts: [{ credits: 100.5 }, { credits: 50 }] },
+    { name: 'WorkBuddy 国内版', accounts: [{ credits: 0.25 }] },
     { name: 'Trae', accounts: [{ credits: 20 }] },
   ] });
-  assert.equal(creditsForModelGroup({ id: 'workbuddy', name: 'WorkBuddy' }, map), 'WorkBuddy 100');
-  assert.equal(creditsForModelGroup({ id: 'trae-global' }, map), 'Trae 20', '区域后缀也应归到同一渠道');
+  assert.equal(creditsForModelGroup({ id: 'workbuddy', name: 'WorkBuddy' }, map), '150.75', '同名渠道的账号并成一个合计');
+  assert.equal(creditsForModelGroup({ id: 'trae-global' }, map), '20', '区域后缀也应归到同一渠道');
   assert.equal(creditsForModelGroup({ id: 'mystery', name: '未知渠道' }, map), null);
   assert.equal(creditsForModelGroup({}, map), null, '没有分组键就不猜');
 });
@@ -337,7 +338,7 @@ test('models.list 真机分组 id 不收到全局积分串', async () => {
   for (const g of data.groups) {
     assert.notEqual(g.credits, data.credits, g.id + ' 不能拿到全局积分串');
   }
-  assert.match(data.groups[2].credits, /^Qoder 1058/, 'Qoder 组只拿自己的余额');
+  assert.equal(data.groups[2].credits, '1058', 'Qoder 组只显示自己的合计');
 });
 
 test('models.list 按渠道把积分写进对应分组，不把全局串复制到每组', async () => {
@@ -353,8 +354,8 @@ test('models.list 按渠道把积分写进对应分组，不把全局串复制�
   ] });
   const { handler } = harness({ apiProxy, creditsOf });
   const { data } = await post(handler, { action: 'models.list', sessionId: 's1' });
-  assert.equal(data.groups[0].credits, 'WorkBuddy 100 · WorkBuddy 50', 'WorkBuddy 组只看自己的余额');
-  assert.equal(data.groups[1].credits, 'Trae 20', 'Trae 组只看自己的余额');
+  assert.equal(data.groups[0].credits, '150', 'WorkBuddy 组只显示自己的合计');
+  assert.equal(data.groups[1].credits, '20', 'Trae 组只显示自己的合计');
   assert.equal(data.groups[2].credits, undefined, '没有匹配渠道的分组不该带积分');
   assert.equal(data.groups[3].credits, '宿主自带 7', '宿主自带的组尾积分不能被覆盖');
   assert.equal(data.credits, 'WorkBuddy 100 · WorkBuddy 50 · Trae 20', '顶层全局串仍保留');

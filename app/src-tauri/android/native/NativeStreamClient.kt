@@ -30,6 +30,8 @@ class NativeStreamClient(
     const val NATIVE_HISTORY_PATH = "/__dsh-pocket/native/history"
     const val NATIVE_CANCEL_PATH = "/__dsh-pocket/native/cancel"
     const val NATIVE_STATS_PATH = "/__dsh-pocket/native/stats"
+    /** 本轮总结：与后端 round-summary 路由同值；这里手对齐，SSOT 守卫只扫 lib/。 */
+    const val NATIVE_ROUND_SUMMARY_PATH = "/__dsh-pocket/native/round-summary"
     // 与 LineRelay 的槽位一一对应：回环 IP 必须跟着 port 走，写 127.0.0.1 会连不上。
     const val RELAY_IP_A = "127.0.0.2"
     const val RELAY_PORT_A = 47821
@@ -44,6 +46,8 @@ class NativeStreamClient(
     // 历史一次可能回几百轮，给 15s 余量；超时回调 null，上层下次重进再拉。
     private const val HISTORY_TIMEOUT_MS = 15_000
     private const val STATS_TIMEOUT_MS = 10_000
+    /** 摘要读盘要 stat 产物并折一轮 history，比 stats 慢，给 10s 余量；超时回调 null。 */
+    private const val ROUND_SUMMARY_TIMEOUT_MS = 10_000
     private const val MAX_BACKOFF_MS = 15_000L
   }
 
@@ -260,6 +264,45 @@ class NativeStreamClient(
       }
       main.post { callback(result) }
     }, "native-stats").apply { isDaemon = true; start() }
+  }
+
+  /**
+   * 拉一轮的总结：GET /__dsh-pocket/native/round-summary?sessionId=…&turn=…
+   *
+   * 走一次性 HTTP，不碰 SSE 长连（单读者由 generation + 帧游标守住）。
+   * turn 是 1-based 真人轮号；轮末取最新一轮时传 0，这里省略该可选项。
+   * 鉴权仍由 LineRelay 按当前线路补 token。失败或非 2xx 回调 null，上层不画卡。
+   */
+  fun fetchRoundSummary(sessionId: String, turn: Int, callback: (RoundSummary?) -> Unit) {
+    val targetPort = port
+    if (targetPort <= 0 || sessionId.isEmpty()) {
+      main.post { callback(null) }
+      return
+    }
+    Thread({
+      var conn: HttpURLConnection? = null
+      var result: RoundSummary? = null
+      try {
+        val path = NATIVE_ROUND_SUMMARY_PATH + "?sessionId=" + URLEncoder.encode(sessionId, "UTF-8") +
+          if (turn > 0) "&turn=" + turn else ""
+        val url = URL("http://" + hostFor(targetPort) + ":" + targetPort + path)
+        conn = url.openConnection() as HttpURLConnection
+        conn.requestMethod = "GET"
+        conn.connectTimeout = CONNECT_TIMEOUT_MS
+        conn.readTimeout = ROUND_SUMMARY_TIMEOUT_MS
+        conn.setRequestProperty("Accept", "application/json")
+        if (conn.responseCode in 200..299) {
+          val text = conn.inputStream.bufferedReader().use { it.readText() }
+          val body = runCatching { JSONObject(text) }.getOrNull()
+          if (body?.optBoolean("ok", false) == true) result = RoundSummaryParser.parse(body)
+        }
+      } catch (_: Throwable) {
+        result = null
+      } finally {
+        conn?.disconnect()
+      }
+      main.post { callback(result) }
+    }, "native-round-summary").apply { isDaemon = true; start() }
   }
 
   /**

@@ -1,0 +1,132 @@
+<!doctype html><html lang="zh-CN"><head><meta charset="UTF-8"><meta name="dsh-design" content="app"><title>方向 B · 结构化面板 · 推荐</title>
+<link rel="stylesheet" href="tokens.css"><link rel="stylesheet" href="app.css">
+<style>
+/* ===== 方向 B · 结构化面板：分节 + 时长做 hero + 三段式 token 明细（推荐） ===== */
+.summary{
+  background:var(--surface);border:1px solid var(--line-strong);border-radius:var(--r-lg);
+  box-shadow:var(--shadow);overflow:hidden;
+}
+/* 头：时长做主视觉 */
+.s-hero{display:flex;align-items:center;gap:18px;padding:20px 24px;background:linear-gradient(180deg,var(--clay-wash),transparent);border-bottom:1px solid var(--line)}
+.s-hero .badge{width:40px;height:40px;border-radius:var(--r-md);background:var(--clay);display:grid;place-items:center;flex:0 0 40px}
+.s-hero .badge svg{width:21px;height:21px;stroke:#fff;fill:none;stroke-width:1.8}
+.s-hero h2{font-family:var(--serif);font-size:var(--fs-xl);font-weight:600;letter-spacing:-.01em}
+.s-hero .sub{font:var(--fs-xs) var(--mono);color:var(--muted);margin-top:3px}
+.s-hero .time{margin-left:auto;text-align:right}
+.s-hero .time .num{font-family:var(--mono);font-size:var(--fs-3xl);font-weight:600;color:var(--clay-ink);letter-spacing:-.03em;line-height:1}
+.s-hero .time .cap{font:var(--fs-xs) var(--mono);color:var(--muted);margin-top:5px}
+
+/* 三个核心数 */
+.s-stats{display:grid;grid-template-columns:repeat(3,1fr);border-bottom:1px solid var(--line)}
+.s-stats .stat{padding:16px 24px;border-right:1px solid var(--line)}
+.s-stats .stat:last-child{border-right:0}
+.s-stats .k{font-size:var(--fs-sm);color:var(--muted);display:flex;align-items:center;gap:6px;margin-bottom:7px}
+.s-stats .k svg{width:13px;height:13px;stroke:var(--faint);fill:none;stroke-width:1.8}
+.s-stats .v{font-family:var(--mono);font-size:var(--fs-2xl);font-weight:600;color:var(--ink);letter-spacing:-.02em}
+.s-stats .v em{font-style:normal;font-size:var(--fs-sm);color:var(--muted);font-weight:400;margin-left:3px}
+
+/* token 明细 */
+.s-tok{padding:18px 24px;border-bottom:1px solid var(--line)}
+.s-tok .top{display:flex;align-items:baseline;justify-content:space-between;margin-bottom:11px}
+.s-tok .top .cap{font:var(--fs-xs) var(--mono);color:var(--faint);letter-spacing:.08em;text-transform:uppercase}
+.s-tok .top .total{font-family:var(--mono);font-size:var(--fs-lg);font-weight:600}
+.s-tok .top .total em{font-style:normal;font-size:var(--fs-sm);color:var(--muted);font-weight:400}
+.s-tok .bar{height:10px;border-radius:var(--r-pill);overflow:hidden;display:flex;background:var(--inset);margin-bottom:12px}
+.s-tok .bar i{height:100%;display:block}
+.s-tok .bar .in{background:var(--clay)} .s-tok .bar .out{background:var(--blue)} .s-tok .bar .cache{background:var(--lan)}
+.s-tok .grid{display:grid;grid-template-columns:repeat(3,1fr);gap:12px}
+.s-tok .item{display:flex;align-items:center;gap:8px}
+.s-tok .item .dot{width:8px;height:8px;border-radius:2px;flex:0 0 8px}
+.s-tok .item .nm{font-size:var(--fs-sm);color:var(--muted)}
+.s-tok .item .val{margin-left:auto;font-family:var(--mono);font-size:var(--fs-sm);font-weight:600;color:var(--ink-2)}
+
+/* 底部：top5 + 产物 */
+.s-foot{display:grid;grid-template-columns:1.15fr .85fr;gap:0}
+.s-foot .col{padding:18px 24px}
+.s-foot .col+ .col{border-left:1px solid var(--line)}
+.s-foot .cap{font:var(--fs-xs) var(--mono);color:var(--faint);letter-spacing:.08em;text-transform:uppercase;margin-bottom:13px;display:flex;justify-content:space-between}
+.s-foot .cap span{color:var(--clay-ink)}
+.top5{list-style:none;display:flex;flex-direction:column;gap:9px}
+.top5 li{display:grid;grid-template-columns:16px 1fr auto;align-items:center;gap:9px;font-size:var(--fs-sm);color:var(--ink-2)}
+.top5 li .n{font:var(--fs-xs) var(--mono);color:var(--faint)}
+.top5 li .nm{white-space:nowrap;overflow:hidden;text-overflow:ellipsis}
+.top5 li .tm{font:var(--fs-xs) var(--mono);color:var(--muted)}
+.top5 li .track{grid-column:2/4;height:3px;background:var(--inset);border-radius:2px;overflow:hidden;margin-top:-3px}
+.top5 li .track i{display:block;height:100%;background:var(--clay);border-radius:2px;opacity:.7}
+.arts{list-style:none;display:flex;flex-direction:column;gap:9px}
+.arts li{display:flex;align-items:center;gap:10px;font-size:var(--fs-sm);color:var(--ink-2)}
+.arts li .ic{width:22px;height:22px;border-radius:var(--r-sm);background:var(--surface-2);display:grid;place-items:center;flex:0 0 22px}
+.arts li .ic svg{width:13px;height:13px;stroke:var(--clay-ink);fill:none;stroke-width:1.8}
+.arts li .nm{font-family:var(--mono);font-size:var(--fs-xs);flex:1;white-space:nowrap;overflow:hidden;text-overflow:ellipsis}
+.arts li .sz{font:var(--fs-xs) var(--mono);color:var(--faint)}
+.arts li .act{width:24px;height:24px;flex:0 0 24px;border-radius:var(--r-sm);display:flex;align-items:center;justify-content:center;color:var(--muted);transition:background .15s,color .15s}
+.arts li .act:hover{background:var(--inset);color:var(--clay-ink)}
+.arts li .act svg{width:14px;height:14px;stroke:currentColor;fill:none;stroke-width:1.9}
+.arts li .acts-end{display:flex;align-items:center;gap:2px}
+</style></head><body><div class="canvas">
+
+<div class="conv-head"><span class="crumb">会话 · 会话总结卡片设计</span><span class="tag">本轮已结束</span></div>
+
+<div class="thread">
+  <div class="msg user"><div class="who">你</div><div class="bubble-user">帮我把这一轮的耗时、思考次数、工具调用和 token 用量做个总结</div></div>
+
+  <div class="think-line"><svg viewBox="0 0 24 24"><path d="M12 3a6 6 0 0 0-4 10.5V17h8v-3.5A6 6 0 0 0 12 3z"/><path d="M9 21h6"/></svg>思考 · 需要统计本轮的事件、token 与产物</div>
+
+  <div class="events">
+    <div class="ev"><span class="mark"><svg viewBox="0 0 24 24"><path d="M4 6h16M4 12h16M4 18h10"/></svg></span><span class="k">读取</span><span class="t">design/app-v3/tokens.css</span><span class="dur">2.1s</span></div>
+    <div class="ev"><span class="mark"><svg viewBox="0 0 24 24"><circle cx="11" cy="11" r="7"/><path d="M21 21l-4-4"/></svg></span><span class="k">搜索</span><span class="t">grep "思考次数" lib/</span><span class="dur">1.4s</span></div>
+    <div class="ev"><span class="mark"><svg viewBox="0 0 24 24"><rect x="3" y="4" width="18" height="16" rx="2"/><path d="M3 9h18"/></svg></span><span class="k">截图</span><span class="t">native view 会话流</span><span class="dur">3.8s</span></div>
+  </div>
+
+  <div class="reply"><p>我把这一轮的统计整理好了，放在会话流末尾。</p></div>
+</div>
+
+<div class="card-slot">
+  <!-- ↓ 卡片方向 B · 推荐 -->
+  <section class="summary">
+    <div class="s-hero">
+      <span class="badge"><svg viewBox="0 0 24 24"><circle cx="12" cy="12" r="9"/><path d="M12 7v5l3 2"/></svg></span>
+      <div><h2>本轮总结</h2><div class="sub">ROUND 24 · 2026-11-24 13:52</div></div>
+      <div class="time"><div class="num">8:42</div><div class="cap">本轮耗时</div></div>
+    </div>
+
+    <div class="s-stats">
+      <div class="stat"><div class="k"><svg viewBox="0 0 24 24"><path d="M12 3a6 6 0 0 0-4 10.5V17h8v-3.5A6 6 0 0 0 12 3z"/></svg>思考次数</div><div class="v">18<em>次</em></div></div>
+      <div class="stat"><div class="k"><svg viewBox="0 0 24 24"><path d="M14 4l6 6-6 6M4 4v6a6 6 0 0 0 6 6h10"/></svg>工具调用</div><div class="v">42<em>次</em></div></div>
+      <div class="stat"><div class="k"><svg viewBox="0 0 24 24"><rect x="3" y="5" width="18" height="14" rx="2"/><path d="M3 10h18M8 15h4"/></svg>Token 消耗</div><div class="v">128.4<em>k</em></div></div>
+    </div>
+
+    <div class="s-tok">
+      <div class="top"><span class="cap">Token 明细</span><span class="total">128.4<em>k · 命中 25%</em></span></div>
+      <div class="bar"><i class="in" style="width:64%"></i><i class="out" style="width:11%"></i><i class="cache" style="width:25%"></i></div>
+      <div class="grid">
+        <div class="item"><i class="dot" style="background:var(--clay)"></i><span class="nm">输入</span><span class="val">82.1k</span></div>
+        <div class="item"><i class="dot" style="background:var(--blue)"></i><span class="nm">输出</span><span class="val">14.3k</span></div>
+        <div class="item"><i class="dot" style="background:var(--lan)"></i><span class="nm">缓存命中</span><span class="val">32.0k</span></div>
+      </div>
+    </div>
+
+    <div class="s-foot">
+      <div class="col">
+        <div class="cap">耗时 Top 5 <span>合计 6:48</span></div>
+        <ol class="top5">
+          <li><span class="n">1</span><span class="nm">读取设计文件</span><span class="tm">2:18</span><span class="track"><i style="width:100%"></i></span></li>
+          <li><span class="n">2</span><span class="nm">网页搜索与抓取</span><span class="tm">1:46</span><span class="track"><i style="width:77%"></i></span></li>
+          <li><span class="n">3</span><span class="nm">截图视觉核对</span><span class="tm">1:12</span><span class="track"><i style="width:52%"></i></span></li>
+          <li><span class="n">4</span><span class="nm">代码搜索 grep</span><span class="tm">0:54</span><span class="track"><i style="width:39%"></i></span></li>
+          <li><span class="n">5</span><span class="nm">运行测试</span><span class="tm">0:38</span><span class="track"><i style="width:28%"></i></span></li>
+        </ol>
+      </div>
+      <div class="col">
+        <div class="cap">本轮产物 <span>3</span></div>
+        <ul class="arts">
+          <li><span class="ic"><svg viewBox="0 0 24 24"><path d="M14 3H6a2 2 0 0 0-2 2v14a2 2 0 0 0 2 2h12a2 2 0 0 0 2-2V9z"/><path d="M14 3v6h6"/></svg></span><span class="nm">summary.html</span><span class="sz">12k</span><span class="acts-end"><a class="act" href="../app-v3/artifact-preview.html" aria-label="查看 summary.html" title="查看"><svg viewBox="0 0 24 24"><path d="M2 12s3.5-6 10-6 10 6 10 6-3.5 6-10 6S2 12 2 12z"/><circle cx="12" cy="12" r="2.6"/></svg></a><button class="act" aria-label="下载 summary.html" title="下载"><svg viewBox="0 0 24 24"><path d="M12 3v11m0 0l-4-4m4 4l4-4M4 17v2a2 2 0 0 0 2 2h12a2 2 0 0 0 2-2v-2"/></svg></button></span></li>
+          <li><span class="ic"><svg viewBox="0 0 24 24"><path d="M14 3H6a2 2 0 0 0-2 2v14a2 2 0 0 0 2 2h12a2 2 0 0 0 2-2V9z"/><path d="M14 3v6h6"/></svg></span><span class="nm">tokens.css</span><span class="sz">2k</span><span class="acts-end"><a class="act" href="../app-v3/artifact-preview.html" aria-label="查看 tokens.css" title="查看"><svg viewBox="0 0 24 24"><path d="M2 12s3.5-6 10-6 10 6 10 6-3.5 6-10 6S2 12 2 12z"/><circle cx="12" cy="12" r="2.6"/></svg></a><button class="act" aria-label="下载 tokens.css" title="下载"><svg viewBox="0 0 24 24"><path d="M12 3v11m0 0l-4-4m4 4l4-4M4 17v2a2 2 0 0 0 2 2h12a2 2 0 0 0 2-2v-2"/></svg></button></span></li>
+          <li><span class="ic"><svg viewBox="0 0 24 24"><rect x="3" y="4" width="18" height="16" rx="2"/><circle cx="8.5" cy="9.5" r="1.5"/><path d="M21 16l-5-5-9 9"/></svg></span><span class="nm">preview.png</span><span class="sz">480k</span><span class="acts-end"><a class="act" href="../app-v3/artifact-preview.html" aria-label="查看 preview.png" title="查看"><svg viewBox="0 0 24 24"><path d="M2 12s3.5-6 10-6 10 6 10 6-3.5 6-10 6S2 12 2 12z"/><circle cx="12" cy="12" r="2.6"/></svg></a><button class="act" aria-label="下载 preview.png" title="下载"><svg viewBox="0 0 24 24"><path d="M12 3v11m0 0l-4-4m4 4l4-4M4 17v2a2 2 0 0 0 2 2h12a2 2 0 0 0 2-2v-2"/></svg></button></span></li>
+        </ul>
+      </div>
+    </div>
+  </section>
+</div>
+
+</div></body></html>

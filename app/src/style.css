@@ -976,6 +976,9 @@ button.set-row:hover { color: var(--clay-deep); }
      浮层底边才真正离开原生底栏覆盖区。 */
   margin-bottom: var(--chat-foot-space);
 }
+/* 总结卡片出现时，底栏留白由卡片的 margin-bottom 承担：
+   否则面板与卡片之间多出一段 76px 空白，卡片又压在原生底栏下面。 */
+.chat-root .chat-panel.with-summary { margin-bottom: 0; }
 /* 输入区铺满屏宽：CopilotKit 的内层容器带 cpk:max-w-3xl（限宽 48rem）和
    cpk:px-4（左右各 16px），在手机上把输入 pill 缩成中间一截。这里只覆盖
    输入浮层这一支，消息流的 max-w-3xl 不动。 */
@@ -1115,4 +1118,104 @@ button.set-row:hover { color: var(--clay-deep); }
 :root.dark .chat-root [data-testid="copilot-user-message"] .cpk\:prose {
   background: #34312d !important;
   color: #f5f4ef !important;
+}
+
+/* ---------- 本轮总结卡片（网页模式消息流末尾）----------
+   结构照 design/round-summary-card/b-panel.html：耗时做主视觉，三数并排，
+   token 三段条，底部 Top5 与产物分列。颜色只取 :root token，深浅色自动跟随；
+   走正常文档流贴在 CopilotChat 下方，不做浮层遮挡输入区。自有类名前缀避免与
+   宿主构建类名撞车（见 docs/开发/移动端样式钩子.md 的钩子约定）。 */
+.chat-round-summary {
+  flex: none;
+  /* 底部留白与 .chat-panel 的 --chat-foot-space 同一口径：卡片是最后一块，
+     原生 FootBar 盖住 WebView 底部，不留会被压住看不见。 */
+  margin: 8px 12px calc(var(--chat-foot-space, 0px) + 6px);
+  border: 1px solid var(--line-strong);
+  border-radius: 12px;
+  background: var(--surface);
+  box-shadow: var(--shadow);
+  overflow: hidden;
+  color: var(--ink);
+  font: 12.5px/1.5 var(--sans);
+}
+.chat-round-summary * { box-sizing: border-box; }
+.chat-round-summary-hero {
+  display: flex; align-items: center; gap: 10px;
+  padding: 13px 14px;
+  background: linear-gradient(180deg, var(--clay-wash), var(--surface));
+  border-bottom: 1px solid var(--line);
+}
+.chat-round-summary-badge {
+  width: 34px; height: 34px; flex: none;
+  display: grid; place-items: center; border-radius: 9px;
+  background: var(--clay); color: var(--paper);
+}
+.chat-round-summary-badge svg { width: 18px; height: 18px; fill: none; stroke: currentColor; stroke-width: 1.8; }
+.chat-round-summary-heading { min-width: 0; }
+.chat-round-summary-heading h2 { margin: 0; font: 600 15px/1.3 var(--serif); }
+.chat-round-summary-sub { margin-top: 2px; color: var(--muted); font: 11px/1.3 var(--mono); }
+.chat-round-summary-time { margin-left: auto; text-align: right; }
+.chat-round-summary-time-num { color: var(--clay-deep); font: 600 26px/1 var(--mono); letter-spacing: -.03em; }
+.chat-round-summary-cap { margin-top: 4px; color: var(--muted); font: 11px/1.3 var(--mono); }
+.chat-round-summary-close {
+  flex: none; width: 22px; height: 22px; padding: 0;
+  display: grid; place-items: center; cursor: pointer;
+  border: 1px solid var(--line); border-radius: 6px;
+  background: var(--surface-2); color: var(--muted); font: 15px/1 var(--sans);
+}
+.chat-round-summary-close:hover { color: var(--ink); }
+.chat-round-summary-stats { display: grid; grid-template-columns: repeat(3, minmax(0, 1fr)); border-bottom: 1px solid var(--line); }
+.chat-round-summary-stat { padding: 11px 14px; border-right: 1px solid var(--line); min-width: 0; }
+.chat-round-summary-stat:last-child { border-right: 0; }
+.chat-round-summary-k { color: var(--muted); font-size: 11px; }
+.chat-round-summary-v { margin-top: 4px; color: var(--ink); font: 600 18px/1.2 var(--mono); }
+.chat-round-summary-v em { margin-left: 2px; color: var(--muted); font: 400 11px/1 var(--sans); font-style: normal; }
+.chat-round-summary-tokens { padding: 13px 14px; border-bottom: 1px solid var(--line); }
+.chat-round-summary-token-top { display: flex; align-items: baseline; justify-content: space-between; gap: 8px; margin-bottom: 9px; }
+.chat-round-summary-token-top .chat-round-summary-cap { margin: 0; }
+.chat-round-summary-token-total { color: var(--ink); font: 600 14px/1.3 var(--mono); }
+.chat-round-summary-token-total em { color: var(--muted); font: 400 11px/1.3 var(--sans); font-style: normal; }
+.chat-round-summary-bar { display: flex; height: 9px; border-radius: 999px; overflow: hidden; background: color-mix(in srgb, var(--ink) 8%, var(--surface)); }
+.chat-round-summary-bar i { display: block; height: 100%; }
+.chat-round-summary-bar-in { background: var(--clay); }
+.chat-round-summary-bar-out { background: var(--relay); }
+.chat-round-summary-bar-cache { background: var(--lan); }
+.chat-round-summary-token-grid { display: flex; flex-wrap: wrap; gap: 4px 14px; margin-top: 10px; }
+.chat-round-summary-token-item { display: inline-flex; align-items: center; gap: 5px; color: var(--muted); font-size: 11px; }
+.chat-round-summary-token-item b { color: var(--ink-2); font: 600 11px/1 var(--mono); }
+.chat-round-summary-dot-in,
+.chat-round-summary-dot-out,
+.chat-round-summary-dot-cache { width: 7px; height: 7px; flex: none; border-radius: 2px; }
+.chat-round-summary-dot-in { background: var(--clay); }
+.chat-round-summary-dot-out { background: var(--relay); }
+.chat-round-summary-dot-cache { background: var(--lan); }
+.chat-round-summary-foot { display: grid; grid-template-columns: 1.1fr .9fr; }
+.chat-round-summary-col { min-width: 0; padding: 13px 14px; }
+.chat-round-summary-col + .chat-round-summary-col { border-left: 1px solid var(--line); }
+.chat-round-summary-col > .chat-round-summary-cap { margin: 0 0 10px; }
+.chat-round-summary-col > .chat-round-summary-cap span { color: var(--clay-deep); }
+.chat-round-summary-top5,
+.chat-round-summary-arts { list-style: none; margin: 0; padding: 0; display: flex; flex-direction: column; gap: 8px; }
+.chat-round-summary-top5 li { display: grid; grid-template-columns: 14px minmax(0, 1fr) auto; align-items: center; gap: 6px; color: var(--ink-2); font-size: 11.5px; }
+.chat-round-summary-n { color: var(--faint); font: 11px/1 var(--mono); }
+.chat-round-summary-nm { min-width: 0; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+.chat-round-summary-tm { color: var(--muted); font: 11px/1 var(--mono); }
+.chat-round-summary-track { grid-column: 2 / 4; height: 3px; border-radius: 2px; overflow: hidden; background: color-mix(in srgb, var(--ink) 8%, var(--surface)); }
+.chat-round-summary-track i { display: block; height: 100%; border-radius: 2px; background: var(--clay); opacity: .7; }
+.chat-round-summary-arts li { display: flex; align-items: center; gap: 7px; min-width: 0; color: var(--ink-2); font-size: 11.5px; }
+.chat-round-summary-art-ic { width: 20px; height: 20px; flex: none; display: grid; place-items: center; border-radius: 6px; background: var(--surface-2); color: var(--clay-deep); }
+.chat-round-summary-art-name { flex: 1; min-width: 0; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; font: 11px/1.3 var(--mono); }
+.chat-round-summary-art-size { flex: none; color: var(--faint); font: 11px/1 var(--mono); }
+.chat-round-summary-art-acts { display: inline-flex; gap: 3px; flex: none; }
+.chat-round-summary-act {
+  width: 23px; height: 23px; padding: 0;
+  display: grid; place-items: center; cursor: pointer; text-decoration: none;
+  border: 1px solid var(--line); border-radius: 6px;
+  background: var(--surface-2); color: var(--muted);
+}
+.chat-round-summary-act:hover { background: var(--clay-wash); color: var(--clay-deep); }
+.chat-round-summary-act svg { width: 13px; height: 13px; fill: none; stroke: currentColor; stroke-width: 1.9; }
+@media (max-width: 420px) {
+  .chat-round-summary-foot { grid-template-columns: minmax(0, 1fr); }
+  .chat-round-summary-col + .chat-round-summary-col { border-left: 1px solid var(--line); border-top: 1px solid var(--line); }
 }

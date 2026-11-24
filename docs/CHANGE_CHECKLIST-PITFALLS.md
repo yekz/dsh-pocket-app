@@ -103,6 +103,14 @@
 - **判据**：真机上问一次 `window.__pocketDrawer.state()`：`touched` 始终 `false` 说明触摸事件根本没进来（系统吃掉或被 stopPropagation）；`edge` 应是 32。拦截方式看 `#__pocket_top` 元素数：注入只在顶层文档生效，跨源 iframe 里不会出现第二份。
 - **姿势**：左缘这条带子必须先从系统返回手势里豁免出来——`MainActivity.kt` 的 `applyGestureExclusion(view)` 调 `View.setSystemGestureExclusionRects`（32dp，`view.post` 与 `addOnLayoutChangeListener` 各一次，logcat tag `DshPocket`），否则页面永远收不到 `touchstart`；注入侧 `EDGE_PX = 32` 与它对齐，仍然是“确认横向才 preventDefault”；监听一律 `{ passive: false, capture: true }`，只在锁定横向后才 `preventDefault`，纵向滚动放行；推送位移必须同时覆盖 `body > *` 与 `#__pocket_bar`/`#__pocket_top`（并收窄 `width`）；Android 返回键交给 `MainActivity.kt` 的 `OnBackPressedCallback`，注入侧用 `window.PocketUI.setDrawerOpen()` 上报、`window.__pocketCloseDrawer` 接受关闭，两头只有这一条通路；左缘右滑是 Android 上的主入口，底栏 ☰ 是备用入口（豁免区之外的边缘仍归系统）。嵌入模式不再恢复，立面只保留注入这一份。`test/guards/remote-facade.test.js` 守这些点。
 
+### §3.5 内网切会话要等好几秒：线路缓存说中转通着，导航却吃 503
+
+- **现象**：手机在内网，切会话时壳侧各段都快（`show 22ms` / `nav-ack 35ms` / `connect 45ms` / `history 106ms`），但正文空白、`正在连接…` 挂住；十余秒后才恢复。
+- **根因**：`known_line` 原先优先沿用 `st.active`，而 `status.wan_ok` 是上一轮探测的缓存。中转入口关掉后缓存仍写 true，开会话就不重新选线，`[nav] → 经 relay` 回 503；看门狗下一次探测才把这条线判死并回内网（真机日志 14:17:34 → 14:17:46，12 秒）。回内网后同机切会话 `first-frame 162ms`。
+- **判据**：真机 `grep [switch]` 看 `authority.channel` 与 `[nav] ← 503`；壳侧计时都不长而正文晚到，就是线路问题，不是渲染问题。`cargo test --lib` 的 `open_session_prefers_lan_over_stale_relay_active` 与 `nav_503_falls_back_to_lan_without_waiting_for_watchdog` 钉住两处判据。
+- **姿势**：开会话按 `LineId::PREFERENCE` 取第一条缓存可用的线，不沿用 active（同一台且页面在眼前时走 `open_session_inner` 的同源注入，不经过选线）；导航拿到 503 时 Kotlin 经 `shell.lineFailed` 上报，Rust 把失败线当不通交给 `switch::decide` 当场回切，5 秒去重防预开连接重放。路由与上报由 `test/guards/nav-503-fallback.test.js` 守。
+- **冷启动第二次（2026-11-24 14:40，真机复验发现）**：装完新版首次开会话时 `status` 全是 `offline`，`known_line` 取不到结论，`connect_to` 的兜底分支仍默认 `wan`；`shell.lineFailed` 因没有可用替代线路返回 `switched:false`，只能等看门狗 14:41:05 才回内网。**判据**：`navState.authority.channel=wan` 且同一秒 `shell.status` 的 `channel=offline` 即为冷启动分支。**姿势**：兜底分支按 `default_line_without_probe(lan_capable, has_lan, has_wan)` 选线，内网优先、蜂窝才先走中转；没有探测结论时也不能默认中转。`cargo test --lib` 的 `cold_start_without_probe_prefers_lan` 钉住这一条。
+
 ## §4 发版与 App
 
 ### §4.1 mac 与 android 同时打包，Gradle 报 `app-metadata.properties` 不存在

@@ -1,0 +1,69 @@
+version: 1
+title: 收起式输入栏
+subtitle: 原生聊天页 · 竖屏 · 480×853 CSS px（真机 1440×2560 的 1/3）
+viewport: { width: 480, height: 853 }
+style: |
+  <style>
+    :root { --bg:#fff; --surface-1:#fafafa; --surface-2:#f4f2f3; --text:#161616; --text-2:#70696b; --text-3:#6e686a; --border:#e9e9e9; --accent:#d97757; --accent-wash:#fbeee8; }
+    * { box-sizing: border-box; }
+    body { margin:0; font:14px/1.45 -apple-system,"PingFang SC","Noto Sans SC",sans-serif; color:var(--text); background:var(--bg); }
+    .screen { height:100vh; display:flex; flex-direction:column; background:var(--bg); }
+    .top { height:54px; flex:0 0 54px; display:flex; align-items:center; gap:8px; padding:0 24px; border-bottom:1px solid var(--border); font-size:16px; font-weight:600; }
+    .top .dot { width:8px; height:8px; border-radius:50%; background:#39a05a; margin-left:auto; }
+    .msgs { flex:1; padding:12px 24px; overflow:hidden; color:var(--text-2); font-size:14px; }
+    .msgs .row { margin-bottom:10px; }
+    .composer { flex:0 0 auto; padding:6px 10px 2px; background:var(--bg); }
+    .strip { display:flex; gap:6px; padding:6px 20px 8px; overflow:hidden; }
+    .strip .thumb { width:44px; height:44px; flex:0 0 44px; border-radius:8px; background:var(--surface-2); font-size:10px; color:var(--text-3); display:flex; align-items:center; justify-content:center; }
+    .box { background:var(--surface-1); border-radius:18px; padding:8px 10px 5px; }
+    .input { min-height:44px; padding:4px 2px; color:var(--text-3); }
+    .input.filled { color:var(--text); }
+    .bar { display:flex; align-items:center; gap:8px; height:34px; }
+    .bar .open { width:96px; color:var(--text-3); font-size:12px; }
+    .bar .pill { margin-left:auto; background:var(--surface-2); border-radius:999px; padding:4px 10px; font-size:12px; color:var(--text-2); }
+    .bar .send { width:34px; height:34px; border-radius:50%; background:var(--accent); color:#fff; display:flex; align-items:center; justify-content:center; }
+    .meta { text-align:center; color:var(--text-3); font-size:11px; padding:4px 0 8px; }
+    .toast { position:fixed; left:50%; top:64px; transform:translateX(-50%); background:#2a2a2a; color:#fff; border-radius:8px; padding:8px 14px; font-size:13px; }
+  </style>
+lanes:
+  - id: compose
+    title: 输入栏状态
+    tone: info
+  - id: errors
+    title: 错误与中断
+    tone: danger
+    enter: any
+screens:
+  - id: C00
+    title: 默认收起
+    note: 只有底栏一行，图片条有图时才出现；底栏空白处可点
+  - id: C01
+    lane: compose
+    title: 点击后展开
+    note: 出现输入框，占位「发消息或创建任务」；图标与模型胶囊对齐底栏
+  - id: C02
+    lane: compose
+    title: 输入中
+    note: 有文字或待发附件，发送键可用
+  - id: C03
+    lane: compose
+    title: 发送完成回到收起
+    note: 清空输入，队列坞与图片条刷新
+  - id: X01
+    lane: errors
+    title: 发送失败
+    badges: [home]
+    note: 保留输入文字，Toast 提示失败原因
+edges:
+  - { from: C00, to: C01, label: 点底栏空白处 }
+  - { from: C01, to: C00, label: 返回键或点外侧, kind: back }
+  - { from: C01, to: C02, label: 输入文字或加图 }
+  - { from: C02, to: C01, label: 清空输入, kind: back }
+  - { from: C02, to: X01, label: 点发送但失败, kind: error }
+  - { from: X01, to: C02, label: 保留文字重试, kind: back }
+  - { from: C02, to: C03, label: 发送成功 }
+  - { from: C03, to: C00, label: 回到会话, kind: back }
+notes:
+  - 图片条缩略图 44dp，间距 6dp，左右内边距 20dp，与输入卡左右边缘对齐；无图时不占位。
+  - 收起态底栏高 34dp，展开态底栏保持同一行控件与同一水平位置，不因展开而跳动。
+  - 展开态输入框位于底栏上方，占位文字用 --text-3；发送后收回只保留底栏。

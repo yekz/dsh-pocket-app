@@ -412,9 +412,9 @@ class LivePanelView(private val activity: Activity, private val shell: ShellActi
       )
     }
     row.addView(textCol, LinearLayout.LayoutParams(0, ViewGroup.LayoutParams.WRAP_CONTENT, 1f))
-    // 行尾读数：状态文案 + 百分比，与聊天工具卡同一翻译与计算口径。
+    // 行尾读数：状态文案 + 百分比。百分比读 done，与上面那条分格条同源。
     row.addView(side(statusLabel(item.status), hot = !done), sideLp())
-    row.addView(side(rowPercentOf(item.status), hot = false), sideLp())
+    row.addView(side(rowPercentOf(item.status, item.doneX, item.doneTotal), hot = false), sideLp())
     if (item.priority == "P0" || item.priority == "P1") {
       row.addView(side(item.priority, hot = item.priority == "P0"), sideLp())
     }
@@ -992,6 +992,9 @@ data class LiveTimelineTask(
   val priority: String,
   val details: String = "",
   val note: String = "",
+  /** done=[已步,总步]：行尾百分比与分格条读同一份进度。 */
+  val doneX: Int = 0,
+  val doneTotal: Int = 0,
 )
 
 /** 一份定时报告：level 0/1/2，start/end 是它覆盖的时间窗，progress 是摘要首段。 */
@@ -1065,6 +1068,7 @@ private fun timelineTasksOf(obj: JSONObject): List<LiveTimelineTask> {
   val arr = obj.optJSONArray("items") ?: return out
   for (i in 0 until arr.length()) {
     val item = arr.optJSONObject(i) ?: continue
+    val done = item.optJSONArray("done")
     out.add(
       LiveTimelineTask(
         title = str(item, "title"),
@@ -1072,6 +1076,8 @@ private fun timelineTasksOf(obj: JSONObject): List<LiveTimelineTask> {
         priority = str(item, "priority"),
         details = str(item, "details"),
         note = str(item, "note"),
+        doneX = if (done != null && done.length() >= 2) done.optInt(0, 0) else 0,
+        doneTotal = if (done != null && done.length() >= 2) done.optInt(1, 0) else 0,
       ),
     )
   }

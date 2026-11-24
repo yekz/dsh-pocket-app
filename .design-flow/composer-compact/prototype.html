@@ -1,0 +1,128 @@
+<!doctype html>
+<html lang="zh-CN">
+<head>
+<meta charset="utf-8">
+<style>
+  :root { --bg:#fff; --surface-1:#fafafa; --surface-2:#f4f2f3; --text:#161616; --text-2:#70696b; --text-3:#6e686a; --border:#e9e9e9; --accent:#d97757; }
+  * { box-sizing: border-box; }
+  body { margin:0; font:14px/1.45 -apple-system,"PingFang SC","Noto Sans SC",sans-serif; color:var(--text); background:var(--bg); }
+  [data-screen] { height:100vh; display:flex; flex-direction:column; background:var(--bg); }
+  .top { height:54px; flex:0 0 54px; display:flex; align-items:center; gap:8px; padding:0 24px; border-bottom:1px solid var(--border); font-size:16px; font-weight:600; }
+  .top .dot { width:8px; height:8px; border-radius:50%; background:#39a05a; margin-left:auto; }
+  .msgs { flex:1; padding:12px 24px; overflow:hidden; color:var(--text-2); font-size:14px; }
+  .msgs .row { margin-bottom:10px; }
+  .composer { flex:0 0 auto; padding:6px 10px 2px; background:var(--bg); }
+  .strip { display:flex; gap:6px; padding:6px 20px 8px; overflow:hidden; }
+  .strip .thumb { width:44px; height:44px; flex:0 0 44px; border-radius:8px; background:var(--surface-2); font-size:10px; color:var(--text-3); display:flex; align-items:center; justify-content:center; }
+  .box { background:var(--surface-1); border-radius:18px; padding:8px 10px 5px; }
+  .input { min-height:44px; padding:4px 2px; color:var(--text-3); }
+  .input.filled { color:var(--text); }
+  .bar { display:flex; align-items:center; gap:8px; height:34px; }
+  .bar .open { width:96px; color:var(--text-3); font-size:12px; }
+  .bar .pill { margin-left:auto; background:var(--surface-2); border-radius:999px; padding:4px 10px; font-size:12px; color:var(--text-2); }
+  .bar .send { width:34px; height:34px; border-radius:50%; background:var(--accent); color:#fff; display:flex; align-items:center; justify-content:center; }
+  .meta { text-align:center; color:var(--text-3); font-size:11px; padding:4px 0 8px; }
+  .toast { position:fixed; left:50%; top:64px; transform:translateX(-50%); background:#2a2a2a; color:#fff; border-radius:8px; padding:8px 14px; font-size:13px; }
+  .probe { border:0; background:transparent; color:var(--text-2); font-size:12px; text-decoration:underline; padding:4px; }
+</style>
+</head>
+<body>
+
+<section data-screen="C00">
+  <div class="top">xiekezhongdeMacBook-Air-5.local<span class="dot"></span></div>
+  <div class="msgs"><div class="row">历史消息保持整屏可读。</div></div>
+  <div class="composer">
+    <div class="strip" data-id="image-strip">
+      <div class="thumb">图 1</div><div class="thumb">图 2</div><div class="thumb">图 3</div><div class="thumb">图 4</div><div class="thumb">图 5</div>
+    </div>
+    <div class="bar" data-id="compact-bar" data-to="C01">
+      <div class="open">＋　🛡　原生</div>
+      <div class="pill">dsh opencode g · hy4-flash-free</div>
+      <div class="send">↑</div>
+    </div>
+    <div class="meta">点击底栏空白处进入输入</div>
+  </div>
+</section>
+
+<section data-screen="C01">
+  <div class="top">xiekezhongdeMacBook-Air-5.local<span class="dot"></span></div>
+  <div class="msgs"><div class="row">历史消息保持整屏可读。</div></div>
+  <div class="composer">
+    <div class="strip" data-id="image-strip">
+      <div class="thumb">图 1</div><div class="thumb">图 2</div><div class="thumb">图 3</div><div class="thumb">图 4</div><div class="thumb">图 5</div>
+    </div>
+    <div class="box">
+      <div class="input" data-id="input" data-to="C02">发消息或创建任务</div>
+      <div class="bar" data-id="bar">
+        <div class="open">＋　🛡　原生</div>
+        <div class="pill">dsh opencode g · hy4-flash-free</div>
+        <div class="send">↑</div>
+      </div>
+    </div>
+    <div class="meta">1 轮 55 步 · 174.4 t/s · 缓存 97%</div>
+    <button class="probe" data-back>返回键收起</button>
+  </div>
+</section>
+
+<section data-screen="C02">
+  <div class="top">xiekezhongdeMacBook-Air-5.local<span class="dot"></span></div>
+  <div class="msgs"><div class="row">历史消息保持整屏可读。</div></div>
+  <div class="composer">
+    <div class="strip" data-id="image-strip">
+      <div class="thumb">图 1</div><div class="thumb">图 2</div><div class="thumb">图 3</div><div class="thumb">图 4</div><div class="thumb">图 5</div>
+    </div>
+    <div class="box">
+      <div class="input filled" data-id="typed-input">帮我看下图片条间距</div>
+      <div class="bar" data-id="bar">
+        <div class="open">＋　🛡　原生</div>
+        <div class="pill">dsh opencode g · hy4-flash-free</div>
+        <div class="send">↑</div>
+      </div>
+    </div>
+    <div class="meta">1 轮 55 步 · 174.4 t/s · 缓存 97%</div>
+    <button class="probe" data-id="clear" data-back>清空输入</button>
+    <button class="probe" data-id="send-fail" data-to="X01">模拟发送失败</button>
+    <button class="probe" data-id="send-ok" data-to="C03">模拟发送成功</button>
+  </div>
+</section>
+
+<section data-screen="C03">
+  <div class="top">xiekezhongdeMacBook-Air-5.local<span class="dot"></span></div>
+  <div class="msgs"><div class="row">消息已送入宿主队列，待发条目出现在排队坞。</div></div>
+  <div class="composer">
+    <div class="strip" data-id="image-strip">
+      <div class="thumb">图 1</div><div class="thumb">图 2</div><div class="thumb">图 3</div><div class="thumb">图 4</div><div class="thumb">图 5</div>
+    </div>
+    <div class="bar" data-id="compact-bar">
+      <div class="open">＋　🛡　原生</div>
+      <div class="pill">dsh opencode g · hy4-flash-free</div>
+      <div class="send">↑</div>
+    </div>
+    <div class="meta">输入已清空，回到收起态</div>
+    <button class="probe" data-id="back-to-collapsed" data-to="C00">回到会话</button>
+  </div>
+</section>
+
+<section data-screen="X01">
+  <div class="toast">发送失败：本机中继未就绪</div>
+  <div class="top">xiekezhongdeMacBook-Air-5.local<span class="dot"></span></div>
+  <div class="msgs"><div class="row">历史消息保持整屏可读。</div></div>
+  <div class="composer">
+    <div class="strip" data-id="image-strip">
+      <div class="thumb">图 1</div><div class="thumb">图 2</div><div class="thumb">图 3</div><div class="thumb">图 4</div><div class="thumb">图 5</div>
+    </div>
+    <div class="box">
+      <div class="input filled" data-id="typed-input">帮我看下图片条间距</div>
+      <div class="bar" data-id="bar">
+        <div class="open">＋　🛡　原生</div>
+        <div class="pill">dsh opencode g · hy4-flash-free</div>
+        <div class="send">↑</div>
+      </div>
+    </div>
+    <div class="meta">文字保留，可直接重试</div>
+    <button class="probe" data-back>保留文字重试</button>
+  </div>
+</section>
+
+</body>
+</html>

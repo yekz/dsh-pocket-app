@@ -67,6 +67,10 @@ test('原生四项统计端点字符串只出现一次', () => {
   assertSingle("'/__dsh-pocket/native/stats'", 'lib/native/session-stats.mjs');
 });
 
+test('会话总结卡片端点字符串只出现一次', () => {
+  assertSingle("'/__dsh-pocket/native/round-summary'", 'lib/native/round-summary.mjs');
+});
+
 test('SSE 合流端点字符串只出现一次', () => {
   assertSingle("'/__dsh-pocket/sse-mux'", 'lib/sse-mux.mjs');
 });

@@ -30,7 +30,8 @@ test('浮窗任务行右侧显示状态文案与百分比', () => {
   const panel = readFileSync(join(native, 'LivePanelView.kt'), 'utf8');
   assert.match(panel, /private fun timelineRow\(item: LiveTimelineTask\): View/, '浮窗时间线行是入口');
   assert.match(panel, /statusLabel\(item\.status\)/, '浮窗状态文案走同一翻译源');
-  assert.match(panel, /rowPercentOf\(item\.status\)/, '浮窗百分比按状态算，与工具卡同口径');
+  assert.match(panel, /rowPercentOf\(item\.status, item\.doneX, item\.doneTotal\)/,
+    '浮窗百分比按 done 算，与工具卡和分格条同口径');
 });
 
 test('渲染层画标题 + 大号百分比 + 时间行', () => {

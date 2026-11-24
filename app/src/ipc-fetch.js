@@ -1,24 +1,45 @@
-// 本地页（tauri://localhost）访问插件 AG-UI 端点的 fetch 替身。
+// 本地页（tauri://localhost）访问插件本地端点的 fetch 替身。
 // 本地页与插件端点跨站，插件无 CORS 头；会话快照早已走「Rust ureq 带 token
-// 服务端取数 + Channel 推送」的范式，这里照搬：POST 经 invoke 转发，SSE 字节
-// 由 Channel 逐块回流，前端拼成 Response 交给 HttpAgent。
+// 服务端取数 + Channel 推送」的范式，这里照搬：POST 经 invoke 转发，响应字节
+// 由 Channel 逐块回流，前端拼成 Response。
+// 鉴权 token 由 Rust 桥（agui_stream_url）与 LineRelay 按线路自动补在 URL 上，
+// 本地页拿不到 token 明文，绝不手拼。
 // 纯函数与拼装逻辑放本文件，便于 node:test 直接测（浏览器侧只做注入）。
 
 const AGUI_PREFIX = '/__dsh-pocket/agui/';
+/** 本轮总结端点：与 lib 侧端点常量同值，GET 契约由 POST + body 走同一条桥。 */
+export const NATIVE_ROUND_SUMMARY_PATH = '/__dsh-pocket/native/round-summary';
+/** 仅这两个本地前缀可经桥转发，杜绝被当成任意 URL 代理。 */
+const ALLOWED_PATH_PREFIXES = [AGUI_PREFIX, NATIVE_ROUND_SUMMARY_PATH];
+
+function pathnameOf(url) {
+  try {
+    return new URL(String(url)).pathname;
+  } catch {
+    throw new Error(`ipc-fetch: URL 非法，不允许转发：${url}`);
+  }
+}
 
 /**
  * 从绝对 URL 取出 AG-UI 路径（丢掉 host 与 token query）。
  * 只放行 /__dsh-pocket/agui/*，杜绝被当成任意 URL 代理。
  */
 export function aguiPathOf(url) {
-  let pathname;
-  try {
-    pathname = new URL(String(url)).pathname;
-  } catch {
-    throw new Error(`ipc-fetch: URL 非法，不允许转发：${url}`);
-  }
+  const pathname = pathnameOf(url);
   if (!pathname.startsWith(AGUI_PREFIX)) {
     throw new Error(`ipc-fetch: 路径不在 AG-UI 白名单，不允许转发：${pathname}`);
+  }
+  return pathname;
+}
+
+/**
+ * createIpcFetch 用的合并白名单：AG-UI 端点与本轮总结端点。
+ * URL 不带 query——Rust 桥会自己追加 ?token=<PIN>，多带一个 query 会拼坏鉴权。
+ */
+export function localPathOf(url) {
+  const pathname = pathnameOf(url);
+  if (!ALLOWED_PATH_PREFIXES.some((prefix) => pathname.startsWith(prefix))) {
+    throw new Error(`ipc-fetch: 路径不在本地端点白名单，不允许转发：${pathname}`);
   }
   return pathname;
 }
@@ -86,7 +107,7 @@ export function createIpcFetch({ invoke, Channel, machineId, sessionId, log }) {
   }
 
   return async function ipcFetch(url, init = {}) {
-    const path = aguiPathOf(url);
+    const path = localPathOf(url);
     const id = resolveId();
     emit('info', `ipc-fetch: 请求 ${path} machineId=${id || '(空)'} sessionId=${resolveSession() || '(空)'}`);
 

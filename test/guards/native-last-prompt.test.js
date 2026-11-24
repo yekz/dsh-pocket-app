@@ -38,8 +38,12 @@ test('默认最多两行省略，点击切换展开与收起全文', () => {
   assert.match(chat, /lastPromptCard\.setOnClickListener/, '整卡可点');
   const toggle = bodyOf(chat, 'private fun toggleLastPrompt(');
   assert.match(toggle, /lastPromptExpanded = !lastPromptExpanded/, '点击翻转展开态');
-  assert.match(toggle, /if \(lastPromptExpanded\) 2 else Integer\.MAX_VALUE|if \(lastPromptExpanded\) Integer\.MAX_VALUE else 2/,
-    '两行与全文互换');
+  assert.match(toggle, /lastPromptText\.maxLines = if \(lastPromptExpanded\) 0 else 2/,
+    '展开用 0 取消行数限制，不用 MAX_VALUE（会和 ellipsize 一起多留空行）');
+  assert.match(toggle, /lastPromptText\.ellipsize = if \(lastPromptExpanded\) null else TextUtils\.TruncateAt\.END/,
+    '展开清省略、折叠恢复省略');
+  assert.match(toggle, /lastPromptCard\.post \{ lastPromptCard\.requestLayout\(\) \}/,
+    '展开后下一帧重测卡片高度，底部不留折叠态的空高');
 });
 
 test('三条用户消息路径都经 addUser 更新提示卡', () => {

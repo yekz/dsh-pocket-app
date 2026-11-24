@@ -36,13 +36,17 @@ internal fun agentLabel(raw: String): String {
   }
 }
 
-/** 百分比文案：done=[x,y] 优先，完成态满格，其余按状态给 0 / 0.5。 */
+/**
+ * 百分比文案：读 done=[x,y]，完成态满格，待办态零格。
+ * 没有 done 读数就给「—」，不按状态猜一个数——分格条读的是同一份 done，
+ * 文字若另编 50%，两处就会对不上。
+ */
 internal fun rowPercentOf(status: String, doneX: Int = 0, doneTotal: Int = 0): String {
   val fraction = when {
     status == "done" || status == "completed" || status == "complete" -> 1f
     doneTotal > 0 -> doneX.toFloat() / doneTotal.toFloat()
-    status == "active" || status == "in_progress" || status == "working" -> 0.5f
-    else -> 0f
+    status == "pending" -> 0f
+    else -> return "—"
   }
   return "%.2f%%".format(Locale.ROOT, (fraction * 100).coerceIn(0f, 100f))
 }
@@ -73,13 +77,35 @@ internal fun progressPercent(tasks: List<ToolCallRow>): String {
   return "%.2f%%".format(Locale.ROOT, done * 100f / tasks.size)
 }
 
-/** 一次时间线工具调用能画成卡的最小读数。 */
+/** 工具卡类别：版式按类别分派，百分比与时间只属于任务树。 */
+internal enum class ToolCardKind { TIMELINE, SUBAGENT, GOAL, DELIVER, JOB }
+
+/** 一次进度更新的前后读数：旧值来自 App 侧缓存，不是工具数据。 */
+internal data class ToolProgressDelta(
+  val oldOverall: String,
+  val newOverall: String,
+  val oldRows: Map<String, String>,
+  val lastAt: Long,
+)
+
+/** 一次工具调用能画成卡的最小读数。 */
 internal data class ToolCallCardData(
   val heading: String,
   val summary: String,
   val tasks: List<ToolCallRow>,
   val hasData: Boolean,
+  val kind: ToolCardKind = ToolCardKind.TIMELINE,
+  val treeId: String = "",
+  val progressDelta: ToolProgressDelta? = null,
 )
+
+/** 交付文件的类型角标：取路径扩展名，没有扩展名就写 FILE。 */
+internal fun fileExt(path: String): String {
+  val name = path.substringAfterLast('/')
+  val dot = name.lastIndexOf('.')
+  if (dot <= 0 || dot == name.length - 1) return "FILE"
+  return name.substring(dot + 1).uppercase(Locale.ROOT).take(5)
+}
 
 /**
  * 时间线工具调用的卡片数据解析（纯函数，无 View）。
@@ -155,6 +181,7 @@ internal object ToolCallCard {
       if (list.isEmpty()) "工具调用" else "${list.size} 份",
       list,
       true,
+      ToolCardKind.DELIVER,
     )
   }
 
@@ -180,7 +207,7 @@ internal object ToolCallCard {
     val title = objective.ifEmpty { fallbackTitle }
     val row = ToolCallRow(title, status, "", note)
     return ToolCallCardData(fallbackTitle,
-      if (phase.isEmpty()) "目标" else statusLabel(phase), listOf(row), true)
+      if (phase.isEmpty()) "目标" else statusLabel(phase), listOf(row), true, ToolCardKind.GOAL)
   }
 
   /** 后台任务：jobs[] 里每个后台作业一行，作业名/命令作标题、状态与输出作小字。 */
@@ -219,6 +246,7 @@ internal object ToolCallCard {
       if (list.isEmpty()) "工具调用" else "${list.count { it.status == "active" }} 在跑 · ${list.size} 个",
       list,
       true,
+      ToolCardKind.JOB,
     )
   }
 
@@ -230,7 +258,7 @@ internal object ToolCallCard {
     val list = rows.values.toList()
     val summary = if (list.isEmpty()) "工具调用"
       else "${list.count { it.status == "active" }} 在跑 · ${list.size} 位"
-    return ToolCallCardData(fallbackTitle, summary, list, true)
+    return ToolCallCardData(fallbackTitle, summary, list, true, ToolCardKind.SUBAGENT)
   }
 
   private fun subagentRows(text: String): List<ToolCallRow> {
@@ -322,7 +350,7 @@ internal object ToolCallCard {
       if (isEmpty()) append("工具调用")
     }
     // 命中工具名就画卡：即使形状认不出，也比把原始 JSON 摊在聊天里可读。
-    return ToolCallCardData(heading, summary, tasks.values.toList(), true)
+    return ToolCallCardData(heading, summary, tasks.values.toList(), true, ToolCardKind.TIMELINE, treeId)
   }
 
   private fun addTasks(target: LinkedHashMap<String, ToolCallRow>, rows: List<ToolCallRow>) {

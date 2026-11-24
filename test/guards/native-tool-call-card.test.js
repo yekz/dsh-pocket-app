@@ -43,8 +43,8 @@ test('更新任务树的数组参数也能解析，命中工具名就出卡', ()
   assert.match(card, /tasksFromArray\(args\)/, '参数包成数组时也能取到任务');
   assert.match(card, /tasksFromArray\(output\)/, '结果包成数组时也能取到任务');
   assert.match(card, /str\(outObj, "tree"\)/, '结果里的 tree 也能当卡头');
-  assert.match(card, /ToolCallCardData\(heading, summary, tasks\.values\.toList\(\), true\)/,
-    '命中工具名就画卡，不再回退到原始 JSON');
+  assert.match(card, /ToolCallCardData\(heading, summary, tasks\.values\.toList\(\), true, ToolCardKind\.TIMELINE, treeId\)/,
+    '命中工具名就画任务树卡，不再回退到原始 JSON');
   assert.match(card, /balanced\(trimmed, '\{', '\}'\)/, '带前后说明的 JSON 段也能读');
 });
 
@@ -62,7 +62,7 @@ test('子代理工具清单与行提取共用同一张卡', () => {
   assert.match(card, /val agentLine = Regex\(/, '文本清单按行拆，不只取第一行');
   assert.match(card, /state\.contains\("running"\) \|\| state\.contains\("active"\)/, '文本状态映射到进行中点');
   assert.match(card, /raw\.contains\("running"\) \|\| raw\.contains\("active"\)/, '运行中状态映射到进行中点');
-  assert.match(card, /ToolCallCardData\(fallbackTitle, summary, list, true\)/, '命中子代理工具就出卡');
+  assert.match(card, /ToolCallCardData\(fallbackTitle, summary, list, true, ToolCardKind\.SUBAGENT\)/, '命中子代理工具就出子代理卡');
 });
 
 test('目标工具也画成同一张卡', () => {
@@ -122,7 +122,7 @@ test('工具卡画成进度百分比与完整任务行，不是只有树 id', ()
   assert.doesNotMatch(card, /\.ifEmpty \{ treeId \}\.ifEmpty \{ fallbackTitle \}/, '树 id 不能当卡头');
   const view = read('NativeChatView.kt');
   assert.match(view, /text = progressPercent\(data\.tasks\)/, '卡头画整体完成百分比');
-  assert.match(view, /text = task\.rowPercent/, '每行右侧显示百分比');
+  assert.match(view, /task\.rowPercent/, '每行右侧显示百分比');
   assert.match(view, /text = task\.badgeText/, '行尾显示中文状态徽章');
 });
 

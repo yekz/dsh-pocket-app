@@ -113,17 +113,30 @@ test('多 attempt 间消息 id 不冲突', () => {
   assert.notEqual(starts[0].messageId, starts[1].messageId, '不同 attempt 的文本消息 id 必须不同');
 });
 
-test('未知 chunk / 空帧 / block-start / usage / finish 不产生事件', () => {
+test('未知 chunk / 空帧 / block-start / finish 不产生事件', () => {
   const m = createAssistantStreamMapper(meta);
   const events = feed(m, [
     null,
     { type: 'mystery' },
     { type: 'chunk', chunk: { type: 'tool-call' } },
     { type: 'chunk', chunk: { type: 'block-start', index: 0, blockType: 'text' } },
-    { type: 'chunk', chunk: { type: 'usage', usage: {} } },
     { type: 'chunk', chunk: { type: 'finish', reason: { kind: 'stop' } } },
   ]);
   assert.deepEqual(events, []);
+});
+
+test('usage chunk 透传成 USAGE 事件，带归属字段给网页总结卡片喂 token', () => {
+  const m = createAssistantStreamMapper({ ...meta, messageId: 'msg-1' });
+  const usage = { inputTokens: 120, cacheReadTokens: 30, cacheWriteTokens: 8, outputTokens: 7 };
+  const events = feed(m, [
+    { type: 'start', attemptId: 's1:1' },
+    { type: 'chunk', chunk: { type: 'usage', usage } },
+  ]);
+  assert.deepEqual(types(events), ['USAGE']);
+  assert.deepEqual(events[0].usage, usage, 'usage 原样带出');
+  assert.equal(events[0].threadId, 't1');
+  assert.equal(events[0].runId, 'r1');
+  assert.ok(!('messageId' in events[0]), 'USAGE 不带 messageId：token 属于整轮，不属于某个文本 lane');
 });
 
 test('block-end 无前序 delta 时补一条 CONTENT/ARGS 再收口', () => {

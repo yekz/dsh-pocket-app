@@ -46,6 +46,7 @@ test('models.list 结果带 keywords/credits，积分按渠道写进对应分组
   assert.match(caps, /result\.keywords/, '结果带关键词规则');
   assert.match(caps, /result\.credits/, '结果带顶层全局积分串');
   assert.match(caps, /creditsForModelGroup/, '按供应商匹配分组，组尾只显示本渠道积分');
+  assert.match(caps, /formatCreditTotal/, '每个渠道只回一个合计，不拼账号列表');
   assert.doesNotMatch(caps, /g\.credits = creditsText/, '不许把同一串全局积分写进每个分组');
 });
 

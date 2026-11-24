@@ -1,0 +1,45 @@
+/* 会话总结卡片 · Token 系统
+   来源：app/src-tauri/android/native/Theme.kt（纸底/墨色/陶土/线路绿），非杜撰。
+   1 设计 px = 1 视图 px；卡片是 native view 会话流内的附加块。 */
+:root{
+  /* 纸与面 */
+  --paper:#f0eee6;        /* Theme.light.paper · 会话流背景 */
+  --surface:#faf9f5;      /* Theme.light.surface2 · 卡片面 */
+  --surface-2:#f4f2eb;
+  --inset:#e9e6dc;
+  /* 墨 */
+  --ink:#141413;          /* Theme.light.ink */
+  --ink-2:#3d3b36;        /* Theme.light.ink2 */
+  --muted:#6f6b62;        /* Theme.light.muted */
+  --faint:#9a968d;
+  /* 线 */
+  --line:#dedad0;
+  --line-strong:#d3ccba;  /* Theme.light.lineStrong */
+  /* 陶土 / 语义色 */
+  --clay:#d97757;         /* Theme.light.clay */
+  --clay-ink:#a8502b;     /* Theme.light.clayText */
+  --clay-wash:rgba(217,119,87,.10);
+  --lan:#3f7a5a;          /* Theme.light.lan · 完成绿 */
+  --green:#29c258;        /* SegmentBar.DONE_COLOR */
+  --blue:#5b6f96;
+  --amber:#b5862c;
+  --shadow:0 6px 24px rgba(20,20,19,.07),0 1px 2px rgba(20,20,19,.05);
+  /* 字体 */
+  --sans:-apple-system,BlinkMacSystemFont,"Segoe UI","PingFang SC","Hiragino Sans GB","Microsoft YaHei",sans-serif;
+  --serif:"Noto Serif SC","Songti SC",Georgia,"Times New Roman",serif;
+  --mono:"SF Mono",ui-monospace,"JetBrains Mono","Menlo",monospace;
+  /* 字号阶梯 */
+  --fs-xs:11px; --fs-sm:12px; --fs-md:13px; --fs-base:14px; --fs-lg:16px; --fs-xl:20px; --fs-2xl:26px; --fs-3xl:34px;
+  /* 间距 4 的倍数 */
+  --sp-1:4px; --sp-2:8px; --sp-3:12px; --sp-4:16px; --sp-5:20px; --sp-6:24px; --sp-8:32px;
+  /* 圆角 */
+  --r-sm:6px; --r-md:10px; --r-lg:14px; --r-pill:999px;
+}
+[data-theme="dark"]{
+  --paper:#191919; --surface:#212121; --surface-2:#282828; --inset:#2f2f2f;
+  --ink:#f5f3ee; --ink-2:#c9c4bb; --muted:#9e978d; --faint:#7a746b;
+  --line:#333130; --line-strong:#45423d;
+  --clay:#e08a67; --clay-ink:#eda07f; --clay-wash:rgba(224,138,103,.14);
+  --lan:#7fb08f; --green:#5ec97e; --blue:#8fa5c4; --amber:#d0a24d;
+  --shadow:0 6px 24px rgba(0,0,0,.38),0 1px 2px rgba(0,0,0,.5);
+}

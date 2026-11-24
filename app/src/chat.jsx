@@ -11,6 +11,7 @@ import {
 } from '@copilotkit/react-core/v2';
 import '@copilotkit/react-core/v2/styles.css';
 import { createIpcFetch } from './ipc-fetch.js';
+import { NATIVE_ROUND_SUMMARY_PATH } from './ipc-fetch.js';
 import { createCapabilities } from './capabilities.js';
 import { parseHistoryPage } from './history.js';
 import { createHistoryCache } from './history-cache.js';
@@ -32,6 +33,222 @@ import {
 
 /** 首屏消息条数。移动端一屏约 6~10 条，16 条约 1~2 屏缓冲；上拉再补更早的。 */
 const FIRST_PAGE_SIZE = 16;
+
+/**
+ * 本轮总结取数端点。URL 不带 query：Rust 桥会自己追加 ?token=<PIN>，
+ * 多带一个 query 会拼坏鉴权。sessionId 走 ipc-fetch 注入的 JSON body。
+ */
+const ROUND_SUMMARY_URL = `http://localhost${NATIVE_ROUND_SUMMARY_PATH}`;
+/** 与 lib/artifacts.mjs 的 ARTIFACT_PREVIEW_PATH / FILE_DOWNLOAD_PATH 同值。 */
+const ARTIFACT_PREVIEW_PATH = '/__dsh-pocket/preview';
+const FILE_DOWNLOAD_PATH = '/__dsh-pocket/file';
+
+/** 毫秒 → m:ss（超过一小时补 h:）。缺省显示 —，不编造 0。 */
+function fmtDuration(ms) {
+  if (!Number.isFinite(ms) || ms < 0) return '—';
+  const total = Math.round(ms / 1000);
+  const h = Math.floor(total / 3600);
+  const m = Math.floor((total % 3600) / 60);
+  const s = total % 60;
+  const mm = h > 0 ? String(m).padStart(2, '0') : String(m);
+  return `${h > 0 ? `${h}:` : ''}${mm}:${String(s).padStart(2, '0')}`;
+}
+
+/** token 数：千以上缩写到一位小数，其余原样；缺省 —。 */
+function fmtTokens(n) {
+  if (!Number.isFinite(n)) return '—';
+  return n >= 1000 ? `${(n / 1000).toFixed(1)}k` : String(n);
+}
+
+/** 文件大小：与产物抽屉同档，B / k / MB；缺省不显示。 */
+function fmtSize(n) {
+  if (!Number.isFinite(n) || n < 0) return '';
+  if (n >= 1024 * 1024) return `${(n / 1024 / 1024).toFixed(1)} MB`;
+  if (n >= 1024) return `${(n / 1024).toFixed(0)}k`;
+  return `${n} B`;
+}
+
+/** 产物查看/下载 URL：host 由 LineRelay 按当前线路补 token，这里只给路径与文件名。 */
+function artifactUrl(path, name) {
+  const q = new URLSearchParams({ path: String(path || ''), name: String(name || '') });
+  return { preview: `${ARTIFACT_PREVIEW_PATH}?${q}`, download: `${FILE_DOWNLOAD_PATH}?${q}` };
+}
+
+/**
+ * 摘要回包解析。端点契约为 JSON；旧插件走桥可能回 SSE，
+ * 这里兼容任意 data: 行里的 JSON，拿不到就返回 null（不画卡，也不报错）。
+ */
+function parseRoundSummary(text) {
+  const raw = String(text ?? '').trim();
+  if (!raw) return null;
+  try { return JSON.parse(raw); } catch { /* 试 SSE */ }
+  for (const block of raw.split(/\r?\n\r?\n/)) {
+    const data = block.split(/\r?\n/)
+      .filter((line) => line.startsWith('data:'))
+      .map((line) => line.slice(5).replace(/^ /, ''))
+      .join('\n');
+    if (!data) continue;
+    try {
+      const parsed = JSON.parse(data);
+      if (parsed && typeof parsed === 'object') return parsed;
+    } catch { /* 下一块 */ }
+  }
+  return null;
+}
+
+/**
+ * 本轮总结卡片：照 design/round-summary-card/b-panel.html 的结构做网页版。
+ * 耗时做主视觉；思考 / 工具 / token 三数并排；token 三段条；Top5 与产物分列。
+ * 缺省 null 的字段整块隐藏，绝不把「没测到」画成 0。
+ * 走正常文档流（不 absolute / fixed），挂在消息流末尾，不遮挡输入区。
+ */
+function RoundSummaryCard({ data, onClose }) {
+  if (!data || typeof data !== 'object') return null;
+  const { round, startedAt, durationMs, thoughts, tools, tokens = {}, top, artifacts } = data;
+  const top5 = Array.isArray(top) ? top.slice(0, 5) : [];
+  const arts = Array.isArray(artifacts) ? artifacts : [];
+  const maxTop = Math.max(...top5.map((t) => (Number(t.durationMs) > 0 ? t.durationMs : 0)), 1);
+  const tok = {
+    input: Number(tokens.input) > 0 ? tokens.input : 0,
+    output: Number(tokens.output) > 0 ? tokens.output : 0,
+    cache: Number(tokens.cacheRead) > 0 ? tokens.cacheRead : 0,
+  };
+  const tokTotal = tok.input + tok.output + tok.cache || 1;
+  const pct = (v) => Math.max(0, Math.min(100, v / tokTotal * 100));
+  const hasTokens = tokens.input != null || tokens.output != null || tokens.cacheRead != null;
+  const hasStats = thoughts != null || tools != null || tokens.total != null;
+  const statCount = [thoughts, tools, tokens.total].filter((v) => v != null).length;
+  const stamp = Number.isFinite(startedAt) ? new Date(startedAt).toLocaleString('zh-CN', {
+    month: '2-digit', day: '2-digit', hour: '2-digit', minute: '2-digit',
+  }) : '';
+
+  return (
+    <section className="chat-round-summary" role="group" aria-label="本轮总结">
+      <header className="chat-round-summary-hero">
+        <span className="chat-round-summary-badge" aria-hidden="true">
+          <svg viewBox="0 0 24 24"><circle cx="12" cy="12" r="9" /><path d="M12 7v5l3 2" /></svg>
+        </span>
+        <div className="chat-round-summary-heading">
+          <h2>本轮总结</h2>
+          <div className="chat-round-summary-sub">
+            {round != null ? `ROUND ${round}` : 'ROUND —'}{stamp ? ` · ${stamp}` : ''}
+          </div>
+        </div>
+        <div className="chat-round-summary-time">
+          <div className="chat-round-summary-time-num">{fmtDuration(durationMs)}</div>
+          <div className="chat-round-summary-cap">本轮耗时</div>
+        </div>
+        <button type="button" className="chat-round-summary-close" onClick={onClose} aria-label="关闭本轮总结">×</button>
+      </header>
+
+      {hasStats && (
+        <div className="chat-round-summary-stats" style={{ gridTemplateColumns: `repeat(${statCount}, minmax(0, 1fr))` }}>
+          {thoughts != null && (
+            <div className="chat-round-summary-stat">
+              <div className="chat-round-summary-k">思考次数</div>
+              <div className="chat-round-summary-v">{String(thoughts)}<em>次</em></div>
+            </div>
+          )}
+          {tools != null && (
+            <div className="chat-round-summary-stat">
+              <div className="chat-round-summary-k">工具调用</div>
+              <div className="chat-round-summary-v">{String(tools)}<em>次</em></div>
+            </div>
+          )}
+          {tokens.total != null && (
+            <div className="chat-round-summary-stat">
+              <div className="chat-round-summary-k">Token 消耗</div>
+              <div className="chat-round-summary-v">{fmtTokens(tokens.total)}</div>
+            </div>
+          )}
+        </div>
+      )}
+
+      {hasTokens && (
+        <div className="chat-round-summary-tokens">
+          <div className="chat-round-summary-token-top">
+            <span className="chat-round-summary-cap">Token 明细</span>
+            <span className="chat-round-summary-token-total">
+              {fmtTokens(tokens.total)}
+              {tokens.hitPercent != null && <em> · 命中 {Math.round(tokens.hitPercent)}%</em>}
+            </span>
+          </div>
+          <div className="chat-round-summary-bar" role="img" aria-label="输入 / 输出 / 缓存命中占比">
+            <i className="chat-round-summary-bar-in" style={{ width: `${pct(tok.input)}%` }} />
+            <i className="chat-round-summary-bar-out" style={{ width: `${pct(tok.output)}%` }} />
+            <i className="chat-round-summary-bar-cache" style={{ width: `${pct(tok.cache)}%` }} />
+          </div>
+          <div className="chat-round-summary-token-grid">
+            {tokens.input != null && (
+              <span className="chat-round-summary-token-item">
+                <i className="chat-round-summary-dot-in" />输入<b>{fmtTokens(tokens.input)}</b>
+              </span>
+            )}
+            {tokens.output != null && (
+              <span className="chat-round-summary-token-item">
+                <i className="chat-round-summary-dot-out" />输出<b>{fmtTokens(tokens.output)}</b>
+              </span>
+            )}
+            {tokens.cacheRead != null && (
+              <span className="chat-round-summary-token-item">
+                <i className="chat-round-summary-dot-cache" />缓存命中<b>{fmtTokens(tokens.cacheRead)}</b>
+              </span>
+            )}
+          </div>
+        </div>
+      )}
+
+      {(top5.length > 0 || arts.length > 0) && (
+        <div className="chat-round-summary-foot">
+          {top5.length > 0 && (
+            <div className="chat-round-summary-col">
+              <div className="chat-round-summary-cap">耗时 Top 5</div>
+              <ol className="chat-round-summary-top5">
+                {top5.map((item, i) => (
+                  <li key={`${item.name ?? 'tool'}-${i}`}>
+                    <span className="chat-round-summary-n">{i + 1}</span>
+                    <span className="chat-round-summary-nm">{String(item.name ?? item.kind ?? '工具')}</span>
+                    <span className="chat-round-summary-tm">{fmtDuration(item.durationMs)}</span>
+                    <span className="chat-round-summary-track">
+                      <i style={{ width: `${Math.max(2, (item.durationMs || 0) / maxTop * 100)}%` }} />
+                    </span>
+                  </li>
+                ))}
+              </ol>
+            </div>
+          )}
+          {arts.length > 0 && (
+            <div className="chat-round-summary-col">
+              <div className="chat-round-summary-cap">本轮产物 <span>{arts.length}</span></div>
+              <ul className="chat-round-summary-arts">
+                {arts.map((a, i) => {
+                  const name = a.name || a.path || `产物 ${i + 1}`;
+                  const url = artifactUrl(a.path, name);
+                  return (
+                    <li key={`${a.path ?? name}-${i}`}>
+                      <span className="chat-round-summary-art-ic" aria-hidden="true">◇</span>
+                      <span className="chat-round-summary-art-name" title={name}>{name}</span>
+                      {a.size != null && <span className="chat-round-summary-art-size">{fmtSize(a.size)}</span>}
+                      <span className="chat-round-summary-art-acts">
+                        <a className="chat-round-summary-act" href={url.preview} aria-label={`查看 ${name}`} title="查看">
+                          <svg viewBox="0 0 24 24" aria-hidden="true"><path d="M2 12s3.5-6 10-6 10 6 10 6-3.5 6-10 6S2 12 2 12z" /><circle cx="12" cy="12" r="2.6" /></svg>
+                        </a>
+                        <button type="button" className="chat-round-summary-act" aria-label={`下载 ${name}`} title="下载"
+                          onClick={() => { window.location.href = url.download; }}>
+                          <svg viewBox="0 0 24 24" aria-hidden="true"><path d="M12 3v11m0 0l-4-4m4 4l4-4M4 17v2a2 2 0 0 0 2 2h12a2 2 0 0 0 2-2v-2" /></svg>
+                        </button>
+                      </span>
+                    </li>
+                  );
+                })}
+              </ul>
+            </div>
+          )}
+        </div>
+      )}
+    </section>
+  );
+}
 
 /** 提问卡：CopilotKit 的 useInterrupt 渲染器。DSH 侧发 standard interrupt 时显示。
  *  结构做防御性读取——AG-UI 1.0/1.1 draft 的 interrupt payload 字段可能不同。 */
@@ -395,18 +612,42 @@ function QuestionCards({ capabilities, log }) {
   );
 }
 
-function ChatInner({ agent, rootRef, onLoadOlder, stateRef, log, runStatus, capabilities }) {
+function ChatInner({ agent, rootRef, onLoadOlder, stateRef, log, runStatus, capabilities, ipcFetch, sessionId }) {
   // useInterrupt 必须在 CopilotKit provider 内调用。renderInChat 默认 true，
   // 元素会被发布进 CopilotChat 的消息流，不用手动放置。
   useInterrupt({
     agentId: AGENT_ID,
     render: (props) => <InterruptCard {...props} />,
   });
+
+  const [roundSummary, setRoundSummary] = useState(null);
+  const aliveRef = useRef(true);
+  useEffect(() => () => { aliveRef.current = false; }, []);
+
+  // RUN_FINISHED 是「一轮结束」的权威信号。取数走 ipc-fetch 的本地端点白名单，
+  // sessionId 由 shim 注入 body；取不到会话也能取全机最近一轮，不做过滤。
+  const loadRoundSummary = async () => {
+    try {
+      const body = sessionId ? { sessionId } : {};
+      const res = await ipcFetch(ROUND_SUMMARY_URL, {
+        method: 'POST',
+        headers: { 'content-type': 'application/json' },
+        body: JSON.stringify(body),
+      });
+      const payload = parseRoundSummary(await res.text());
+      if (!aliveRef.current || !payload?.ok || !payload.summary) return;
+      setRoundSummary(payload.summary);
+    } catch (err) {
+      log?.('warn', `本轮总结取数失败：${err?.message ?? err}`);
+    }
+  };
+
   // 订阅 AG-UI 事件喂给运行状态机。onEvent 覆盖所有事件（RUN_* 在其中）。
   useEffect(() => {
     const sub = agent?.subscribe?.({
       onEvent: ({ event }) => {
         try { runStatus.onEvent(event); } catch { /* 忽略 */ }
+        if (event?.type === 'RUN_FINISHED') void loadRoundSummary();
       },
     });
     return () => sub?.unsubscribe?.();
@@ -434,10 +675,14 @@ function ChatInner({ agent, rootRef, onLoadOlder, stateRef, log, runStatus, capa
       />
       <CopilotChat
         agentId={AGENT_ID}
-        className="chat-panel"
+        className={`chat-panel${roundSummary ? ' with-summary' : ''}`}
         attachments={{ enabled: true }}
         input={inputHandler}
       />
+      {/* 总结卡片走正常文档流，贴在消息流末尾；与旧悬浮卡并存，不互相替换。 */}
+      {roundSummary && (
+        <RoundSummaryCard data={roundSummary} onClose={() => setRoundSummary(null)} />
+      )}
       {/* 绝对定位浮层都以这个锚点为参照：它贴在输入区下方，抽屉/提问卡浮在其上。
           不能加 aria-hidden：里面有模型切换、提问卡选项等可交互控件。 */}
       <div className="chat-input-anchor" role="group" aria-label="聊天输入辅助控件">
@@ -602,6 +847,8 @@ export function mountChat(mountEl, { serverId, sessionId }, { isCurrent } = {}) 
         log={logToNative}
         runStatus={runStatus}
         capabilities={capabilities}
+        ipcFetch={ipcFetch}
+        sessionId={sessionId}
       />
     </CopilotKit>,
   );

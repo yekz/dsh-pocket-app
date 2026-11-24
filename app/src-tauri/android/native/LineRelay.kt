@@ -35,6 +35,11 @@ private const val DROP_FALLBACK_MS = 3_000L
 private const val RATE_WINDOW_MS = 400L
 private const val TOKEN_COOKIE = "dsh_pocket_token"
 
+/** 导航 503 回切上报的去重窗口：同一跳可能被预开连接重放多次，只报第一发。 */
+private const val NAV_FAIL_DEDUPE_MS = 5_000L
+private val navFailLock = Any()
+private var lastNavFailAtMs = 0L
+
 /** 代理握手第二跳的标记参数，见 lib/proxy.mjs 的 HANDSHAKE_HOP_PARAM。 */
 private const val HANDSHAKE_HOP_PARAM = "dsh-pocket-hop"
 
@@ -553,6 +558,17 @@ class RelayInstance(val ip: String, val port: Int) {
         if (nav) {
           val hs = resp.header("x-dsh-pocket-handshake")?.let { " handshake=$it" }.orEmpty()
           note("[nav] ← ${resp.status}${hs} ${req.path}")
+          // 中转通了但电脑端没开公网访问：这条线当场判死，不等看门狗下一轮（真机实测 12 秒）。
+          if (resp.status == 503) synchronized(navFailLock) {
+            val now = nowMs()
+            if (now - lastNavFailAtMs > NAV_FAIL_DEDUPE_MS) {
+              lastNavFailAtMs = now
+              NativeShellBridge.submit("shell.lineFailed", JSONObject()
+                .put("machine", t.machine)
+                .put("line", t.line)
+                .put("status", 503).toString())
+            }
+          }
         }
         cout.write(rewriteResponse(resp, t).toByteArray(Charsets.ISO_8859_1))
         cout.flush()

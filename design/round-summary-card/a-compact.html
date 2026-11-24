@@ -1,0 +1,109 @@
+<!doctype html><html lang="zh-CN"><head><meta charset="UTF-8"><meta name="dsh-design" content="app"><title>方向 A · 紧凑条带</title>
+<link rel="stylesheet" href="tokens.css"><link rel="stylesheet" href="app.css">
+<style>
+/* ===== 方向 A · 紧凑条带：一行统计 + token 条 + 内联产物 ===== */
+.summary{
+  background:var(--surface);border:1px solid var(--line);border-radius:var(--r-lg);
+  box-shadow:var(--shadow);padding:18px 22px;position:relative;overflow:hidden;
+}
+.summary::before{content:"";position:absolute;left:0;top:0;bottom:0;width:3px;background:var(--clay)}
+.s-head{display:flex;align-items:baseline;gap:12px;margin-bottom:14px}
+.s-head .title{font-family:var(--serif);font-size:var(--fs-lg);font-weight:600;color:var(--ink)}
+.s-head .round{font:var(--fs-xs) var(--mono);color:var(--faint)}
+.s-head .dur{margin-left:auto;font-family:var(--mono);font-size:var(--fs-xl);font-weight:600;color:var(--clay-ink);letter-spacing:-.02em}
+.s-head .dur small{font-size:var(--fs-xs);color:var(--muted);font-weight:400;margin-left:4px}
+
+/* 统计 chips */
+.chips{display:flex;gap:8px;margin-bottom:14px;flex-wrap:wrap}
+.chip{flex:1;min-width:96px;background:var(--surface-2);border-radius:var(--r-md);padding:10px 14px;display:flex;flex-direction:column;gap:3px}
+.chip .k{font:var(--fs-xs) var(--sans);color:var(--muted)}
+.chip .v{font-family:var(--mono);font-size:var(--fs-lg);font-weight:600;color:var(--ink)}
+.chip .v em{font-style:normal;font-size:var(--fs-xs);color:var(--muted);font-weight:400;margin-left:3px}
+
+/* token 条 */
+.tok{display:flex;align-items:center;gap:12px;margin-bottom:14px}
+.tok .lbl{font:var(--fs-xs) var(--mono);color:var(--muted);white-space:nowrap}
+.tok .bar{flex:1;height:8px;border-radius:var(--r-pill);background:var(--inset);display:flex;overflow:hidden}
+.tok .bar i{height:100%;display:block}
+.tok .bar .in{background:var(--clay)}
+.tok .bar .out{background:var(--blue)}
+.tok .bar .cache{background:var(--lan)}
+.tok .legend{display:flex;gap:12px;font:var(--fs-xs) var(--mono);color:var(--ink-2);white-space:nowrap}
+.tok .legend b{font-weight:600}
+.tok .legend .dot{display:inline-block;width:6px;height:6px;border-radius:50%;margin-right:4px;vertical-align:middle}
+
+/* 双列底部：top5 + 产物 */
+.s-bottom{display:grid;grid-template-columns:1fr 1fr;gap:18px;border-top:1px solid var(--line);padding-top:14px}
+.mini-title{font:var(--fs-xs) var(--mono);color:var(--faint);letter-spacing:.08em;text-transform:uppercase;margin-bottom:9px}
+.top5{list-style:none;display:flex;flex-direction:column;gap:6px}
+.top5 li{display:flex;align-items:center;gap:8px;font-size:var(--fs-sm);color:var(--ink-2)}
+.top5 li .n{font:var(--fs-xs) var(--mono);color:var(--clay-ink);width:14px}
+.top5 li .nm{flex:1;white-space:nowrap;overflow:hidden;text-overflow:ellipsis}
+.top5 li .tm{font:var(--fs-xs) var(--mono);color:var(--muted)}
+.arts{list-style:none;display:flex;flex-direction:column;gap:6px}
+.arts li{display:flex;align-items:center;gap:8px;font-size:var(--fs-sm);color:var(--ink-2)}
+.arts li .f{font:var(--fs-xs) var(--mono);color:var(--faint);border:1px solid var(--line);border-radius:var(--r-sm);padding:1px 5px}
+.arts li .nm{flex:1;font-family:var(--mono);font-size:var(--fs-xs)}
+</style></head><body><div class="canvas">
+
+<div class="conv-head"><span class="crumb">会话 · 会话总结卡片设计</span><span class="tag">本轮已结束</span></div>
+
+<div class="thread">
+  <div class="msg user"><div class="who">你</div><div class="bubble-user">帮我把这一轮的耗时、思考次数、工具调用和 token 用量做个总结</div></div>
+
+  <div class="think-line"><svg viewBox="0 0 24 24"><path d="M12 3a6 6 0 0 0-4 10.5V17h8v-3.5A6 6 0 0 0 12 3z"/><path d="M9 21h6"/></svg>思考 · 需要统计本轮的事件、token 与产物</div>
+
+  <div class="events">
+    <div class="ev"><span class="mark"><svg viewBox="0 0 24 24"><path d="M4 6h16M4 12h16M4 18h10"/></svg></span><span class="k">读取</span><span class="t">design/app-v3/tokens.css</span><span class="dur">2.1s</span></div>
+    <div class="ev"><span class="mark"><svg viewBox="0 0 24 24"><circle cx="11" cy="11" r="7"/><path d="M21 21l-4-4"/></svg></span><span class="k">搜索</span><span class="t">grep "思考次数" lib/</span><span class="dur">1.4s</span></div>
+    <div class="ev"><span class="mark"><svg viewBox="0 0 24 24"><rect x="3" y="4" width="18" height="16" rx="2"/><path d="M3 9h18"/></svg></span><span class="k">截图</span><span class="t">native view 会话流</span><span class="dur">3.8s</span></div>
+  </div>
+
+  <div class="reply"><p>我把这一轮的统计整理好了，放在会话流末尾。</p></div>
+</div>
+
+<div class="card-slot">
+  <!-- ↓ 卡片方向 A -->
+  <section class="summary">
+    <div class="s-head">
+      <span class="title">本轮总结</span><span class="round"># round 24</span>
+      <span class="dur">8<small>分</small>42<small>秒</small></span>
+    </div>
+
+    <div class="chips">
+      <div class="chip"><span class="k">思考</span><span class="v">18<em>次</em></span></div>
+      <div class="chip"><span class="k">工具调用</span><span class="v">42<em>次</em></span></div>
+      <div class="chip"><span class="k">Token 消耗</span><span class="v">128.4<em>k</em></span></div>
+      <div class="chip"><span class="k">缓存命中</span><span class="v">25<em>%</em></span></div>
+    </div>
+
+    <div class="tok">
+      <span class="lbl">128.4k tokens</span>
+      <span class="bar"><i class="in" style="width:64%"></i><i class="out" style="width:11%"></i><i class="cache" style="width:25%"></i></span>
+      <span class="legend"><span><i class="dot" style="background:var(--clay)"></i>输入 <b>82.1k</b></span><span><i class="dot" style="background:var(--blue)"></i>输出 <b>14.3k</b></span><span><i class="dot" style="background:var(--lan)"></i>缓存 <b>32.0k</b></span></span>
+    </div>
+
+    <div class="s-bottom">
+      <div>
+        <div class="mini-title">耗时 Top 5</div>
+        <ol class="top5">
+          <li><span class="n">1</span><span class="nm">读取设计文件</span><span class="tm">2:18</span></li>
+          <li><span class="n">2</span><span class="nm">网页搜索与抓取</span><span class="tm">1:46</span></li>
+          <li><span class="n">3</span><span class="nm">截图视觉核对</span><span class="tm">1:12</span></li>
+          <li><span class="n">4</span><span class="nm">代码搜索 grep</span><span class="tm">0:54</span></li>
+          <li><span class="n">5</span><span class="nm">运行测试</span><span class="tm">0:38</span></li>
+        </ol>
+      </div>
+      <div>
+        <div class="mini-title">本轮产物 · 3</div>
+        <ul class="arts">
+          <li><span class="f">HTML</span><span class="nm">a-compact.html</span></li>
+          <li><span class="f">CSS</span><span class="nm">tokens.css</span></li>
+          <li><span class="f">PNG</span><span class="nm">preview.png</span></li>
+        </ul>
+      </div>
+    </div>
+  </section>
+</div>
+
+</div></body></html>

@@ -583,3 +583,108 @@ object CreditParser {
     return out
   }
 }
+
+/**
+ * 本轮总结：GET /__dsh-pocket/native/round-summary 的 summary 对象。
+ * 字段缺省是 null 而不是 0：0 表示「测到了零」，null 表示「没有这个数」，壳按 null 隐藏该格。
+ */
+data class RoundSummary(
+  val round: Int? = null,
+  val sessionId: String = "",
+  val startedAt: Long? = null,
+  val endedAt: Long? = null,
+  val durationMs: Long? = null,
+  val thoughts: Int? = null,
+  val tools: Int? = null,
+  val tokens: RoundTokens = RoundTokens(),
+  val top: List<RoundTop> = emptyList(),
+  val artifacts: List<RoundArtifact> = emptyList(),
+)
+
+/** token 四项口径与会话统计一致：input+cacheRead+cacheWrite+output；hitPercent 是缓存命中百分比。 */
+data class RoundTokens(
+  val input: Long? = null,
+  val cacheRead: Long? = null,
+  val cacheWrite: Long? = null,
+  val output: Long? = null,
+  val total: Long? = null,
+  val hitPercent: Double? = null,
+)
+
+/** 耗时榜一条：name 是工具名，kind 是工具类别，durationMs 是 endMs-startMs。 */
+data class RoundTop(
+  val name: String = "",
+  val kind: String = "",
+  val durationMs: Long = 0L,
+)
+
+/** 本轮产物一条：path 是绝对路径（查看/下载端点定位用），size 是 stat 现取的字节数。 */
+data class RoundArtifact(
+  val name: String = "",
+  val path: String = "",
+  val size: Long? = null,
+  val source: String = "",
+  val turn: Int = 0,
+)
+
+/** round-summary 端点回包解析：顶层 ok=true 才读 summary，坏字段退到 null，不抛异常。 */
+object RoundSummaryParser {
+  fun parse(body: JSONObject?): RoundSummary? {
+    val s = body?.optJSONObject("summary") ?: return null
+    fun longOrNull(key: String): Long? =
+      if (s.has(key) && !s.isNull(key)) s.optLong(key) else null
+    fun intOrNull(key: String): Int? =
+      if (s.has(key) && !s.isNull(key)) s.optInt(key) else null
+    val tok = s.optJSONObject("tokens")
+    fun tokenOrNull(key: String): Long? =
+      if (tok != null && tok.has(key) && !tok.isNull(key)) tok.optLong(key) else null
+    val hit = if (tok != null && tok.has("hitPercent") && !tok.isNull("hitPercent")) {
+      tok.optDouble("hitPercent")
+    } else null
+
+    val top = ArrayList<RoundTop>()
+    Json.arr(s, "top")?.let { arr ->
+      for (i in 0 until arr.length()) {
+        val o = arr.optJSONObject(i) ?: continue
+        top.add(RoundTop(
+          name = Json.str(o, "name"),
+          kind = Json.str(o, "kind"),
+          durationMs = Json.long(o, "durationMs"),
+        ))
+      }
+    }
+    val artifacts = ArrayList<RoundArtifact>()
+    Json.arr(s, "artifacts")?.let { arr ->
+      for (i in 0 until arr.length()) {
+        val o = arr.optJSONObject(i) ?: continue
+        val size = if (o.has("size") && !o.isNull("size")) o.optLong("size") else null
+        artifacts.add(RoundArtifact(
+          name = Json.str(o, "name"),
+          path = Json.str(o, "path"),
+          size = size,
+          source = Json.str(o, "source"),
+          turn = o.optInt("turn", 0),
+        ))
+      }
+    }
+    return RoundSummary(
+      round = intOrNull("round"),
+      sessionId = Json.str(s, "sessionId"),
+      startedAt = longOrNull("startedAt"),
+      endedAt = longOrNull("endedAt"),
+      durationMs = longOrNull("durationMs"),
+      thoughts = intOrNull("thoughts"),
+      tools = intOrNull("tools"),
+      tokens = RoundTokens(
+        input = tokenOrNull("input"),
+        cacheRead = tokenOrNull("cacheRead"),
+        cacheWrite = tokenOrNull("cacheWrite"),
+        output = tokenOrNull("output"),
+        total = tokenOrNull("total"),
+        hitPercent = hit,
+      ),
+      top = top,
+      artifacts = artifacts,
+    )
+  }
+}

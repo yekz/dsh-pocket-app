@@ -1786,10 +1786,13 @@ const LIVE_PATH: &str = "/__dsh-pocket/live";
 /// AG-UI run 端点路径（与 lib/agui.mjs 的 AGUI_RUN_PATH 同值，守卫测试盯着）。
 const AGUI_RUN_PATH: &str = "/__dsh-pocket/agui/run";
 
-/// IPC 流式桥只放行本插件自己的 AG-UI 路径。
+/// IPC 流式桥只放行本插件自己的 AG-UI 路径与总结卡摘要路径。
 /// 这个是安全边界：command 从前端收 path，不校验就会被当成任意 URL 的代理。
+/// 摘要端点与 AG-UI 同走回环、同靠 `?token=<PIN>` 过鉴权，故一并放行；
+/// 用精确路径而非前缀，避免放开 `/__dsh-pocket/native/` 下其它端点。
 fn agui_path_allowed(path: &str) -> bool {
     path.starts_with("/__dsh-pocket/agui/")
+        || path == "/__dsh-pocket/native/round-summary"
 }
 
 /// AG-UI 转发地址：带 `?token=<PIN>` 一次性过鉴权，与 sessions_url 同构。
@@ -5223,25 +5226,130 @@ fn enter_split(app: &AppHandle, shared: &Shared) -> Result<Vec<String>, String> 
 
 /// 打开会话时挑一条「现在就能用」的线路，只读状态、不发请求。
 ///
-/// 优先 `active`：用户眼前这条就是他刚在用的那条，换了会让上下文（密码、
-/// 转发目标）对不上。其次按 `LineId::PREFERENCE` 取第一条探测过的通的线。
+/// 按 `LineId::PREFERENCE` 取第一条探测过的通的线，**不再优先 active**。
+/// 原因：active 只反映上一次导航，中转入口关掉后缓存里的 `wan_ok` 还是 true，
+/// 沿用它会让每一次切会话都先吃一个 503，再等看门狗下一轮才回内网（真机实测 12 秒）。
+/// 开会话本来就要下发一次新的导航权威（见 `connect_to` 的 `set_nav_target`），
+/// 同一台机器且页面已在眼前时走 `open_session_inner` 的同源注入，根本不经过这里，
+/// 所以按偏好重新选线不会把用户正在看的页面换掉。
 fn known_line(shared: &Shared, id: &str) -> Option<String> {
     let st = shared.lock().unwrap_or_else(|e| e.into_inner());
     let status = st.status.get(id);
-    if let Some((aid, ch)) = &st.active {
-        if aid == id {
-            if let Some(l) = line::LineId::parse(ch) {
-                if status.map(|s| s.ok_for(l)).unwrap_or(false) {
-                    return Some(l.as_str().to_string());
-                }
-            }
-        }
-    }
     line::LineId::PREFERENCE
         .iter()
         .copied()
         .find(|l| status.map(|s| s.ok_for(*l)).unwrap_or(false))
         .map(|l| l.as_str().to_string())
+}
+
+/// 冷启动时还没有任何探测结论，开会话该先按哪条线走。
+/// 内网优先（与 `LineId::PREFERENCE` 一致）；只有确认不能到内网时才先走中转。
+pub(crate) fn default_line_without_probe(
+    lan_capable: bool,
+    has_lan: bool,
+    has_wan: bool,
+) -> Option<&'static str> {
+    if lan_capable && has_lan {
+        Some("lan")
+    } else if has_wan {
+        Some("wan")
+    } else if has_lan {
+        Some("lan")
+    } else {
+        None
+    }
+}
+
+/// 导航拿到 503 后，把这条线当不通，用 `switch::decide` 算该回切到哪条。
+/// 纯函数：不读时钟、不碰全局，真机之外也能验「503 不该等看门狗下一轮」。
+pub(crate) fn fallback_line_after_nav_failure(
+    state: &mut switch::SwitchState,
+    at_ms: u64,
+    failed: line::LineId,
+    status: &LineStatus,
+) -> Option<(line::LineId, switch::SwitchReason)> {
+    let probes: Vec<switch::Probe> = [
+        (line::LineId::Lan, status.lan_ok, visible_ms(status.lan_ms, status.lan_conn_ms)),
+        (line::LineId::Relay, status.wan_ok, visible_ms(status.wan_ms, status.wan_conn_ms)),
+        (line::LineId::Tailcat, status.tailcat_ok, visible_ms(status.tailcat_ms, status.tailcat_conn_ms)),
+    ]
+    .into_iter()
+    .map(|(line, ok, ms)| switch::Probe { line, ok: ok && line != failed, ms })
+    .collect();
+    switch::decide(state, at_ms, Some(failed), &probes, false)
+}
+
+/// 收到导航 503 时当场换线，不等看门狗下一轮探测（真机实测要等 12 秒）。
+/// 只认当前正在用的机器：一条迟到的旧导航不该把新机器换掉。
+pub(crate) fn note_nav_failure(
+    app: &AppHandle,
+    shared: &Shared,
+    machine: &str,
+    line_name: &str,
+    http_status: u64,
+) -> bool {
+    if http_status != 503 {
+        return false;
+    }
+    let Some(failed) = line::LineId::parse(line_name) else {
+        return false;
+    };
+    let id = {
+        let st = shared.lock().unwrap_or_else(|e| e.into_inner());
+        let id = if machine.trim().is_empty() {
+            st.active.as_ref().map(|(id, _)| id.clone()).unwrap_or_default()
+        } else {
+            machine.trim().to_string()
+        };
+        if id.is_empty() || st.active.as_ref().map(|(a, _)| a) != Some(&id) {
+            return false;
+        }
+        id
+    };
+    let (next, reason) = {
+        let mut st = shared.lock().unwrap_or_else(|e| e.into_inner());
+        let Some(ls) = st.status.get(&id).cloned() else {
+            return false;
+        };
+        let state = st.switch_state.entry(id.clone()).or_default();
+        let Some(decision) = fallback_line_after_nav_failure(state, now_ms(), failed, &ls) else {
+            return false;
+        };
+        // 失败线路当场标死：界面别再把它显示成可用，看门狗下一轮探测再纠正。
+        let ls = st.status.entry(id.clone()).or_default();
+        match failed {
+            line::LineId::Lan => {
+                ls.lan_ok = false;
+                ls.lan_note = "导航 503".into();
+            }
+            line::LineId::Relay => {
+                ls.wan_ok = false;
+                ls.wan_note = "导航 503".into();
+            }
+            line::LineId::Tailcat => {
+                ls.tailcat_ok = false;
+                ls.tailcat_note = "导航 503".into();
+            }
+        }
+        decision
+    };
+    crate::native_log::log(format!(
+        "[switch] {id} {}→{} reason={} navigate={}",
+        failed.as_str(),
+        next.as_str(),
+        reason.as_str(),
+        !page_on_relay(app)
+    ));
+    let _ = connect_to(
+        app,
+        shared.clone(),
+        &id,
+        Some(next.as_str().to_string()),
+        false,
+        false,
+        None,
+    );
+    true
 }
 
 /// `did_navigate` 回传「这次到底导没导航」。caller 靠它决定是否自己消费 pending：
@@ -5475,16 +5583,28 @@ pub(crate) fn connect_to(
                     (c, view_entry(&server, "lan", &tailcat_base).unwrap())
                 }
                 None => {
-                    if let Some(url) = view_entry(&server, "wan", &tailcat_base) {
-                        notify("wan", "正在探测公网…".into());
-                        report_open_progress(app, "probe", "正在探测公网…");
-                        ("wan".to_string(), url)
-                    } else if let Some(url) = view_entry(&server, "lan", &tailcat_base) {
-                        // 探测失败不等于打不开（手机刚切网、宿主刚重启、探测偶发超时都可能）。
-                        // 没有公网可退时仍按内网站点打开，让页面自己去报错，好过让按钮“没反应”。
-                        ("lan".to_string(), url)
-                    } else {
-                        return Err("这台电脑没有可用的地址".to_string());
+                    // 冷启动时 status 还是 offline，known_line 取不到结论就会走到这里。
+                    // 原实现一上来就挑 wan：中转入口没开时第一次切会话必吃 503，
+                    // 再等看门狗十几秒才回内网。按选线偏好先试内网，蜂窝上才先走中转。
+                    let lan_capable_now = shared
+                        .lock()
+                        .unwrap_or_else(|e| e.into_inner())
+                        .lan_capable;
+                    let has_lan = view_entry(&server, "lan", &tailcat_base).is_some();
+                    let has_wan = view_entry(&server, "wan", &tailcat_base).is_some();
+                    match default_line_without_probe(lan_capable_now, has_lan, has_wan) {
+                        Some("lan") => {
+                            let url = view_entry(&server, "lan", &tailcat_base).unwrap();
+                            notify("lan", "线路还没探到，先按内网打开…".into());
+                            ("lan".to_string(), url)
+                        }
+                        Some("wan") => {
+                            let url = view_entry(&server, "wan", &tailcat_base).unwrap();
+                            notify("wan", "正在探测公网…".into());
+                            report_open_progress(app, "probe", "正在探测公网…");
+                            ("wan".to_string(), url)
+                        }
+                        _ => return Err("这台电脑没有可用的地址".to_string()),
                     }
                 }
             }

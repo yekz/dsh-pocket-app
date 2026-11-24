@@ -1,0 +1,120 @@
+<!doctype html><html lang="zh-CN"><head><meta charset="UTF-8"><meta name="dsh-design" content="app"><title>方向 C · 编辑式账本</title>
+<link rel="stylesheet" href="tokens.css"><link rel="stylesheet" href="app.css">
+<style>
+/* ===== 方向 C · 编辑式账本：衬线大数字 + 点线账目 + 双栏， magazine 感 ===== */
+.summary{
+  background:var(--surface);border:1px solid var(--line);border-top:3px solid var(--clay);
+  box-shadow:var(--shadow);padding:22px 26px 20px;
+}
+.s-mast{display:flex;align-items:flex-end;justify-content:space-between;border-bottom:1px solid var(--ink);padding-bottom:12px;margin-bottom:2px}
+.s-mast .lbl{font:var(--fs-xs) var(--mono);color:var(--clay-ink);letter-spacing:.18em;text-transform:uppercase;margin-bottom:6px}
+.s-mast h2{font-family:var(--serif);font-size:var(--fs-2xl);font-weight:600;letter-spacing:.02em;line-height:1}
+.s-mast .meta{text-align:right;font:var(--fs-xs) var(--mono);color:var(--muted);line-height:1.7}
+.s-mast .meta b{color:var(--ink-2);font-weight:600}
+
+/* 四个大数，账本抬头 */
+.figures{display:grid;grid-template-columns:repeat(4,1fr);border-bottom:1px double var(--line-strong);margin-bottom:4px}
+.fig{padding:16px 0 14px;border-right:1px solid var(--line);padding-left:18px}
+.fig:first-child{padding-left:0;border-right:1px solid var(--line)}
+.fig:last-child{border-right:0}
+.fig .n{font-family:var(--serif);font-size:var(--fs-3xl);font-weight:600;line-height:1;letter-spacing:-.02em;color:var(--ink)}
+.fig .n.accent{color:var(--clay-ink)}
+.fig .n small{font-family:var(--sans);font-size:var(--fs-sm);font-weight:400;color:var(--muted);margin-left:3px}
+.fig .c{font-size:var(--fs-xs);color:var(--muted);margin-top:7px}
+
+/* 双栏 */
+.cols{display:grid;grid-template-columns:1.2fr .8fr;gap:28px;margin-top:16px}
+.col h3{font:var(--fs-xs) var(--mono);color:var(--faint);letter-spacing:.14em;text-transform:uppercase;margin-bottom:12px;display:flex;justify-content:space-between}
+.col h3 span{color:var(--clay-ink)}
+/* 账本行：点线引导 */
+.ledger{list-style:none}
+.ledger li{display:flex;align-items:baseline;gap:6px;font-size:var(--fs-sm);color:var(--ink-2);padding:6px 0}
+.ledger li .idx{font-family:var(--serif);font-size:var(--fs-base);color:var(--clay-ink);font-style:italic;width:16px;flex:0 0 16px}
+.ledger li .leader{flex:1;border-bottom:1px dotted var(--line-strong);transform:translateY(-3px)}
+.ledger li .amt{font-family:var(--mono);font-size:var(--fs-sm);color:var(--ink);white-space:nowrap}
+
+/* token 账目 */
+.tok-ledger{list-style:none;margin-bottom:16px}
+.tok-ledger li{display:flex;align-items:baseline;gap:8px;padding:6px 0;border-bottom:1px solid var(--line);font-size:var(--fs-sm)}
+.tok-ledger li .swatch{width:7px;height:7px;border-radius:1px;flex:0 0 7px;transform:translateY(-1px)}
+.tok-ledger li .nm{color:var(--ink-2)}
+.tok-ledger li .amt{margin-left:auto;font-family:var(--mono);font-weight:600;color:var(--ink)}
+.tok-ledger li .pct{font:var(--fs-xs) var(--mono);color:var(--faint);width:34px;text-align:right}
+
+/* 产物印章式 */
+.arts{list-style:none;display:flex;flex-direction:column;gap:7px}
+.arts li{display:flex;align-items:center;gap:9px;font-size:var(--fs-sm);color:var(--ink-2)}
+.arts li .ext{font:var(--fs-xs) var(--mono);color:var(--paper);background:var(--ink-2);padding:2px 5px;border-radius:2px;letter-spacing:.05em;flex:0 0 auto}
+.arts li .nm{font-family:var(--mono);font-size:var(--fs-xs);flex:1;white-space:nowrap;overflow:hidden;text-overflow:ellipsis}
+.arts li .sz{font:var(--fs-xs) var(--mono);color:var(--faint)}
+.footnote{border-top:1px solid var(--line);margin-top:18px;padding-top:10px;font:var(--fs-xs) var(--mono);color:var(--faint);display:flex;justify-content:space-between}
+</style></head><body><div class="canvas">
+
+<div class="conv-head"><span class="crumb">会话 · 会话总结卡片设计</span><span class="tag">本轮已结束</span></div>
+
+<div class="thread">
+  <div class="msg user"><div class="who">你</div><div class="bubble-user">帮我把这一轮的耗时、思考次数、工具调用和 token 用量做个总结</div></div>
+
+  <div class="think-line"><svg viewBox="0 0 24 24"><path d="M12 3a6 6 0 0 0-4 10.5V17h8v-3.5A6 6 0 0 0 12 3z"/><path d="M9 21h6"/></svg>思考 · 需要统计本轮的事件、token 与产物</div>
+
+  <div class="events">
+    <div class="ev"><span class="mark"><svg viewBox="0 0 24 24"><path d="M4 6h16M4 12h16M4 18h10"/></svg></span><span class="k">读取</span><span class="t">design/app-v3/tokens.css</span><span class="dur">2.1s</span></div>
+    <div class="ev"><span class="mark"><svg viewBox="0 0 24 24"><circle cx="11" cy="11" r="7"/><path d="M21 21l-4-4"/></svg></span><span class="k">搜索</span><span class="t">grep "思考次数" lib/</span><span class="dur">1.4s</span></div>
+    <div class="ev"><span class="mark"><svg viewBox="0 0 24 24"><rect x="3" y="4" width="18" height="16" rx="2"/><path d="M3 9h18"/></svg></span><span class="k">截图</span><span class="t">native view 会话流</span><span class="dur">3.8s</span></div>
+  </div>
+
+  <div class="reply"><p>我把这一轮的统计整理好了，放在会话流末尾。</p></div>
+</div>
+
+<div class="card-slot">
+  <!-- ↓ 卡片方向 C -->
+  <section class="summary">
+    <div class="s-mast">
+      <div><div class="lbl">Round 24 — Session Ledger</div><h2>本轮总结</h2></div>
+      <div class="meta">结束于 <b>13:52:04</b><br>2026-11-24 · Default</div>
+    </div>
+
+    <div class="figures">
+      <div class="fig"><div class="n accent">8:42</div><div class="c">本轮耗时</div></div>
+      <div class="fig"><div class="n">18</div><div class="c">思考次数</div></div>
+      <div class="fig"><div class="n">42</div><div class="c">工具调用</div></div>
+      <div class="fig"><div class="n">128.4<small>k</small></div><div class="c">Token 消耗</div></div>
+    </div>
+
+    <div class="cols">
+      <div class="col">
+        <h3>耗时 Top 5 <span>合计 6:48</span></h3>
+        <ol class="ledger">
+          <li><span class="idx">1</span><span>读取设计文件</span><span class="leader"></span><span class="amt">2:18</span></li>
+          <li><span class="idx">2</span><span>网页搜索与抓取</span><span class="leader"></span><span class="amt">1:46</span></li>
+          <li><span class="idx">3</span><span>截图视觉核对</span><span class="leader"></span><span class="amt">1:12</span></li>
+          <li><span class="idx">4</span><span>代码搜索 grep</span><span class="leader"></span><span class="amt">0:54</span></li>
+          <li><span class="idx">5</span><span>运行测试</span><span class="leader"></span><span class="amt">0:38</span></li>
+        </ol>
+      </div>
+      <div class="col">
+        <h3>产物 <span>3 件</span></h3>
+        <ul class="arts">
+          <li><span class="ext">HTML</span><span class="nm">summary.html</span><span class="sz">12k</span></li>
+          <li><span class="ext">CSS</span><span class="nm">tokens.css</span><span class="sz">2k</span></li>
+          <li><span class="ext">PNG</span><span class="nm">preview.png</span><span class="sz">480k</span></li>
+        </ul>
+      </div>
+    </div>
+
+    <div class="cols" style="grid-template-columns:1fr;margin-top:6px">
+      <div class="col">
+        <h3>Token 明细 <span>命中率 25%</span></h3>
+        <ul class="tok-ledger">
+          <li><i class="swatch" style="background:var(--clay)"></i><span class="nm">输入 Input</span><span class="amt">82.1k</span><span class="pct">64%</span></li>
+          <li><i class="swatch" style="background:var(--blue)"></i><span class="nm">输出 Output</span><span class="amt">14.3k</span><span class="pct">11%</span></li>
+          <li><i class="swatch" style="background:var(--lan)"></i><span class="nm">缓存命中 Cache</span><span class="amt">32.0k</span><span class="pct">25%</span></li>
+        </ul>
+      </div>
+    </div>
+
+    <div class="footnote"><span>Hy4 flash Free · Default</span><span>本轮统计 · 自动归档</span></div>
+  </section>
+</div>
+
+</div></body></html>

@@ -155,6 +155,20 @@ class NativeChatView(private val activity: Activity, private val shell: ShellAct
     /** 展开四格的标签与读数字号，沿用设计稿的 10/14dp。 */
     private const val LAST_PROMPT_DETAIL_LABEL_SP = 10f
     private const val LAST_PROMPT_DETAIL_VALUE_SP = 14f
+
+    // ---- 本轮总结卡：挂在 turn.block 末尾。统计区可折叠，产物区常驻 ----
+    private const val ROUND_SUMMARY_RADIUS_DP = 12f
+    private const val ROUND_SUMMARY_PAD_DP = 10f
+    private const val ROUND_SUMMARY_HEADER_SP = 12.5f
+    private const val ROUND_SUMMARY_TEXT_SP = 12f
+    private const val ROUND_SUMMARY_LABEL_SP = 10f
+    private const val ROUND_SUMMARY_ROW_GAP_DP = 4f
+    /** 耗时榜最多五行，与后端 topTools 的上限对齐。 */
+    private const val ROUND_SUMMARY_TOP_LIMIT = 5
+    /** 查看/下载按钮的点击区：小字配 30dp 高的方块，够手指点。 */
+    private const val ROUND_SUMMARY_BTN_DP = 30f
+    /** 卡片的 view tag：同轮重画先按它撤掉旧卡，不叠两张。 */
+    private const val ROUND_SUMMARY_TAG = "native-round-summary"
   }
 
   private val palette = Theme.palette(activity)
@@ -235,6 +249,14 @@ class NativeChatView(private val activity: Activity, private val shell: ShellAct
   private var sessionViewerFull: Bitmap? = null
   /** 异步缩略图/大图回调的代次：换会话或重画图条后，旧回调不许再落上来。 */
   private var sessionImageGeneration = 0
+  /** 按树 id 缓存上一次进度：变化态的旧值来自这里，工具数据本身不带前后快照。 */
+  private val treeProgressCache = HashMap<String, TreeProgressSnapshot>()
+
+  private data class TreeProgressSnapshot(
+    val overall: String,
+    val rows: Map<String, String>,
+    val at: Long,
+  )
   /**
    * 附件选择走 ActivityResultRegistry 的原始注册口，而不是 registerForActivityResult。
    * 壳在日夜切换与绑定兜底时会重建整个 NativeChatView（onResume 之后），
@@ -979,6 +1001,7 @@ class NativeChatView(private val activity: Activity, private val shell: ShellAct
     lastPromptText.text = text
     lastPromptExpanded = false
     lastPromptText.maxLines = 2
+    lastPromptText.ellipsize = TextUtils.TruncateAt.END
     // 指标是这一句之后的本轮累计。换句必须连起点和上一次的读数一起清掉，
     // 否则新卡片会先显示上一句的数字，直到下一条 usage 到达。
     lastPromptStartedAtMs = atMs
@@ -996,8 +1019,12 @@ class NativeChatView(private val activity: Activity, private val shell: ShellAct
   private fun toggleLastPrompt() {
     if (lastPromptCard.visibility != View.VISIBLE) return
     lastPromptExpanded = !lastPromptExpanded
-    lastPromptText.maxLines = if (lastPromptExpanded) Integer.MAX_VALUE else 2
+    // 省略号配 maxLines 会多量出几行高度，展开后卡片底部空一截：展开时清掉省略。
+    lastPromptText.maxLines = if (lastPromptExpanded) 0 else 2
+    lastPromptText.ellipsize = if (lastPromptExpanded) null else TextUtils.TruncateAt.END
     lastPromptDetail.visibility = if (lastPromptExpanded) View.VISIBLE else View.GONE
+    // 子视图可见性变了，下一帧重测一次，避免卡片沿用折叠态的高度。
+    lastPromptCard.post { lastPromptCard.requestLayout() }
   }
 
   /** 四格里的单格：上行 10dp 标签，下行 14dp 等宽读数。 */
@@ -1070,6 +1097,197 @@ class NativeChatView(private val activity: Activity, private val shell: ShellAct
     setLastPromptCell(1, compactTokenCount(lastPromptOutputTokens))
     setLastPromptCell(2, formatTurnDuration(elapsed))
     setLastPromptCell(3, "$lastPromptToolCount 次")
+  }
+
+  /**
+   * 本轮总结卡：turn/end 后挂在当轮 block 末尾，随该轮滚动；换会话 msgRoot.removeAllViews 自动清。
+   *
+   * 页眉点一下折统计区（三数 / token 明细 / 耗时 Top5），产物区常驻，逐项带查看与下载。
+   * 后端缺省字段是 null：这里整格不建，不画 0 也不画占位符。旧悬浮提示卡不动，两卡并存。
+   */
+  internal fun renderRoundSummary(turn: Turn, data: RoundSummary) {
+    val old: View? = turn.block.findViewWithTag(ROUND_SUMMARY_TAG)
+    if (old != null) turn.block.removeView(old)
+    fun lpWrap(topDp: Float = 0f, startDp: Float = 0f) = LinearLayout.LayoutParams(
+      ViewGroup.LayoutParams.MATCH_PARENT, ViewGroup.LayoutParams.WRAP_CONTENT,
+    ).apply {
+      if (topDp > 0f) topMargin = Theme.dp(activity, topDp)
+      if (startDp > 0f) marginStart = Theme.dp(activity, startDp)
+    }
+    fun cell(label: String, value: String, color: Int): LinearLayout =
+      LinearLayout(activity).apply {
+        orientation = LinearLayout.VERTICAL
+        addView(Theme.text(activity, ROUND_SUMMARY_LABEL_SP, palette.muted).apply {
+          text = label
+          maxLines = 1
+        })
+        addView(Theme.text(activity, ROUND_SUMMARY_TEXT_SP, color, Theme.Face.MONO).apply {
+          text = value
+          maxLines = 1
+        })
+      }
+
+    val card = LinearLayout(activity).apply {
+      orientation = LinearLayout.VERTICAL
+      tag = ROUND_SUMMARY_TAG
+      background = Theme.rounded(palette.surface2, Theme.dp(activity, ROUND_SUMMARY_RADIUS_DP).toFloat())
+      setPadding(
+        Theme.dp(activity, ROUND_SUMMARY_PAD_DP), Theme.dp(activity, GAP_SM),
+        Theme.dp(activity, ROUND_SUMMARY_PAD_DP), Theme.dp(activity, GAP_SM),
+      )
+      contentDescription = "本轮总结"
+    }
+    val header = LinearLayout(activity).apply {
+      orientation = LinearLayout.HORIZONTAL
+      gravity = Gravity.CENTER_VERTICAL
+    }
+    header.addView(Theme.text(activity, ROUND_SUMMARY_HEADER_SP, palette.ink2, Theme.Face.SANS_BOLD).apply {
+      text = "本轮总结"
+    }, LinearLayout.LayoutParams(0, ViewGroup.LayoutParams.WRAP_CONTENT, 1f))
+    if (data.round != null) {
+      header.addView(Theme.text(activity, ROUND_SUMMARY_LABEL_SP, palette.muted, Theme.Face.MONO).apply {
+        text = "ROUND " + data.round
+      }, LinearLayout.LayoutParams(
+        ViewGroup.LayoutParams.WRAP_CONTENT, ViewGroup.LayoutParams.WRAP_CONTENT,
+      ).apply { marginStart = Theme.dp(activity, ROUND_SUMMARY_ROW_GAP_DP) })
+    }
+    if (data.durationMs != null) {
+      header.addView(Theme.text(activity, ROUND_SUMMARY_LABEL_SP, palette.clayText, Theme.Face.MONO).apply {
+        text = formatTurnDuration(data.durationMs)
+      }, LinearLayout.LayoutParams(
+        ViewGroup.LayoutParams.WRAP_CONTENT, ViewGroup.LayoutParams.WRAP_CONTENT,
+      ).apply { marginStart = Theme.dp(activity, ROUND_SUMMARY_ROW_GAP_DP) })
+    }
+    card.addView(header, lpWrap())
+
+    val details = LinearLayout(activity).apply { orientation = LinearLayout.VERTICAL }
+    details.visibility = View.GONE
+    fun cells(vararg items: LinearLayout) {
+      val row = LinearLayout(activity).apply { orientation = LinearLayout.HORIZONTAL }
+      for (item in items) {
+        row.addView(item, LinearLayout.LayoutParams(0, ViewGroup.LayoutParams.WRAP_CONTENT, 1f))
+      }
+      details.addView(row, lpWrap(ROUND_SUMMARY_ROW_GAP_DP))
+    }
+    val stats = ArrayList<LinearLayout>()
+    if (data.thoughts != null) stats.add(cell("思考", data.thoughts.toString(), palette.ink2))
+    if (data.tools != null) stats.add(cell("工具", data.tools.toString(), palette.ink2))
+    if (data.tokens.total != null) stats.add(cell("Token", compactTokenCount(data.tokens.total), palette.clayText))
+    if (stats.isNotEmpty()) cells(*stats.toTypedArray())
+
+    val tokenCells = ArrayList<LinearLayout>()
+    if (data.tokens.input != null) tokenCells.add(cell("输入", compactTokenCount(data.tokens.input), palette.ink2))
+    if (data.tokens.cacheRead != null) tokenCells.add(cell("缓存读", compactTokenCount(data.tokens.cacheRead), palette.ink2))
+    if (data.tokens.cacheWrite != null) tokenCells.add(cell("缓存写", compactTokenCount(data.tokens.cacheWrite), palette.ink2))
+    if (data.tokens.output != null) tokenCells.add(cell("输出", compactTokenCount(data.tokens.output), palette.ink2))
+    if (data.tokens.hitPercent != null) {
+      tokenCells.add(cell("命中", data.tokens.hitPercent.toInt().toString() + "%", palette.pulse))
+    }
+    if (tokenCells.isNotEmpty()) cells(*tokenCells.toTypedArray())
+
+    for (item in data.top.take(ROUND_SUMMARY_TOP_LIMIT)) {
+      val row = LinearLayout(activity).apply {
+        orientation = LinearLayout.HORIZONTAL
+        gravity = Gravity.CENTER_VERTICAL
+      }
+      row.addView(Theme.text(activity, ROUND_SUMMARY_TEXT_SP, palette.ink2).apply {
+        text = item.name
+        maxLines = 1
+        ellipsize = TextUtils.TruncateAt.END
+      }, LinearLayout.LayoutParams(0, ViewGroup.LayoutParams.WRAP_CONTENT, 1f))
+      if (item.kind.isNotEmpty()) {
+        row.addView(Theme.text(activity, ROUND_SUMMARY_LABEL_SP, palette.faint, Theme.Face.MONO).apply {
+          text = item.kind
+          maxLines = 1
+        }, LinearLayout.LayoutParams(
+          ViewGroup.LayoutParams.WRAP_CONTENT, ViewGroup.LayoutParams.WRAP_CONTENT,
+        ).apply { marginStart = Theme.dp(activity, ROUND_SUMMARY_ROW_GAP_DP) })
+      }
+      row.addView(Theme.text(activity, ROUND_SUMMARY_LABEL_SP, palette.clayText, Theme.Face.MONO).apply {
+        text = formatTurnDuration(item.durationMs)
+      }, LinearLayout.LayoutParams(
+        ViewGroup.LayoutParams.WRAP_CONTENT, ViewGroup.LayoutParams.WRAP_CONTENT,
+      ).apply { marginStart = Theme.dp(activity, ROUND_SUMMARY_ROW_GAP_DP) })
+      details.addView(row, lpWrap(ROUND_SUMMARY_ROW_GAP_DP))
+    }
+    if (details.childCount > 0) {
+      card.addView(details, lpWrap(ROUND_SUMMARY_ROW_GAP_DP))
+    }
+    header.setOnClickListener {
+      details.visibility = if (details.visibility == View.VISIBLE) View.GONE else View.VISIBLE
+    }
+
+    val artifactsBox = LinearLayout(activity).apply { orientation = LinearLayout.VERTICAL }
+    if (data.artifacts.isNotEmpty()) {
+      artifactsBox.addView(Theme.text(activity, ROUND_SUMMARY_LABEL_SP, palette.muted, Theme.Face.SANS_BOLD).apply {
+        text = "本轮产物 " + data.artifacts.size
+      })
+      val port = shell.relayPort
+      val base = if (port > 0) "http://" + NativeStreamClient.hostFor(port) + ":" + port else ""
+      fun artifactSize(n: Long): String = when {
+        n < 1024L -> n.toString() + " B"
+        n < 1024L * 1024L -> (n / 1024L).toString() + " KB"
+        else -> (n / (1024L * 1024L)).toString() + " MB"
+      }
+      for (a in data.artifacts) {
+        val display = a.name.ifBlank { a.path.substringAfterLast('/') }
+        val row = LinearLayout(activity).apply {
+          orientation = LinearLayout.HORIZONTAL
+          gravity = Gravity.CENTER_VERTICAL
+          setPadding(0, Theme.dp(activity, GAP_XS), 0, Theme.dp(activity, GAP_XS))
+        }
+        row.addView(Theme.text(activity, ROUND_SUMMARY_TEXT_SP, palette.clayText).apply {
+          text = display
+          maxLines = 1
+          ellipsize = TextUtils.TruncateAt.END
+        }, LinearLayout.LayoutParams(0, ViewGroup.LayoutParams.WRAP_CONTENT, 1f))
+        if (a.size != null) {
+          row.addView(Theme.text(activity, ROUND_SUMMARY_LABEL_SP, palette.faint, Theme.Face.MONO).apply {
+            text = artifactSize(a.size)
+            maxLines = 1
+          }, LinearLayout.LayoutParams(
+            ViewGroup.LayoutParams.WRAP_CONTENT, ViewGroup.LayoutParams.WRAP_CONTENT,
+          ).apply { marginStart = Theme.dp(activity, GAP_XS) })
+        }
+        val viewBtn = Theme.text(activity, ROUND_SUMMARY_LABEL_SP, palette.clayText, Theme.Face.SANS_BOLD).apply {
+          text = "查看"
+          contentDescription = "查看 $display"
+          gravity = Gravity.CENTER
+          background = Theme.rounded(palette.current, Theme.dp(activity, 6f).toFloat())
+          setPadding(Theme.dp(activity, 3f), Theme.dp(activity, 4f), Theme.dp(activity, 3f), Theme.dp(activity, 4f))
+          setOnClickListener {
+            if (a.path.isNotEmpty() && base.isNotEmpty()) {
+              shell.showArtifactPreview(display, base + RightDrawerView.ARTIFACT_PREVIEW_PATH +
+                "?path=" + Uri.encode(a.path) + "&name=" + Uri.encode(display))
+            }
+          }
+        }
+        row.addView(viewBtn, LinearLayout.LayoutParams(
+          Theme.dp(activity, ROUND_SUMMARY_BTN_DP), Theme.dp(activity, ROUND_SUMMARY_BTN_DP),
+        ).apply { marginStart = Theme.dp(activity, GAP_XS) })
+        val downloadBtn = Theme.text(activity, ROUND_SUMMARY_LABEL_SP, palette.clayText, Theme.Face.SANS_BOLD).apply {
+          text = "下载"
+          contentDescription = "下载 $display"
+          gravity = Gravity.CENTER
+          background = Theme.rounded(palette.current, Theme.dp(activity, 6f).toFloat())
+          setPadding(Theme.dp(activity, 3f), Theme.dp(activity, 4f), Theme.dp(activity, 3f), Theme.dp(activity, 4f))
+          setOnClickListener {
+            if (a.path.isNotEmpty() && base.isNotEmpty()) {
+              shell.downloadArtifact(base + RightDrawerView.FILE_DOWNLOAD_PATH +
+                "?path=" + Uri.encode(a.path) + "&name=" + Uri.encode(display), display)
+            }
+          }
+        }
+        row.addView(downloadBtn, LinearLayout.LayoutParams(
+          Theme.dp(activity, ROUND_SUMMARY_BTN_DP), Theme.dp(activity, ROUND_SUMMARY_BTN_DP),
+        ).apply { marginStart = Theme.dp(activity, GAP_XS) })
+        artifactsBox.addView(row, lpWrap(GAP_XS))
+      }
+      card.addView(artifactsBox, lpWrap(GAP_SM))
+    }
+    turn.block.addView(card, lpWrap(GAP_SM))
+    // 回包是异步落地的：用户还在跟随时补一次滚底，让新卡完整露出来；上滑看历史不动他。
+    scrollDown()
   }
 
   private fun onState(s: NativeStreamClient.State, detail: String) {
@@ -1433,6 +1651,7 @@ class NativeChatView(private val activity: Activity, private val shell: ShellAct
   private fun applyToolResult(
     row: Row, name: String, args: String, output: String, diff: String, error: String, label: String,
     lazyDetail: Boolean = false,
+    recordProgress: Boolean = true,
   ) {
     val kind = kindFromToolName(name)
     val readResult = if (kind == "read") ReadRender.parse(output) else null
@@ -1445,9 +1664,14 @@ class NativeChatView(private val activity: Activity, private val shell: ShellAct
     val deliverTool = ToolCallCard.isDeliverTool(name)
     val createTree = name.equals("timeline_tree", ignoreCase = true)
     val jobTool = ToolCallCard.isJobTool(name)
-    val timeline = if (ToolCallCard.isTimelineTool(name) || subagentTool || goalTool || deliverTool || jobTool) {
+    var timeline = if (ToolCallCard.isTimelineTool(name) || subagentTool || goalTool || deliverTool || jobTool) {
       ToolCallCard.parse(args, output, label, subagentTool, goalTool, deliverTool, createTree, jobTool)
     } else null
+    // 变化态只在实时更新时算。历史回放不写缓存，否则重开会话会把旧读数覆盖掉。
+    val isTimelineResult = timeline?.hasData == true && timeline?.kind == ToolCardKind.TIMELINE
+    if (recordProgress && isTimelineResult) {
+      timeline = attachProgressDelta(timeline!!)
+    }
     if (timeline?.hasData == true) row.timelineData = timeline
     val cardData = if (timeline?.hasData == true) timeline else row.timelineData
     // 预览与 +N -N 属于收起态也要看到的信息，必须立即算；卡片正文可以等点开。
@@ -1529,7 +1753,7 @@ class NativeChatView(private val activity: Activity, private val shell: ShellAct
     }
     // 结果渲染（含 read/diff 判定、卡片、收束）只走统一入口。
     // 历史工具行：折叠组展开只建轻量行，输入/输出卡等点开这一行再构建。
-    applyToolResult(row, name, args, output, diff, error, label, lazyDetail = true)
+    applyToolResult(row, name, args, output, diff, error, label, lazyDetail = true, recordProgress = false)
   }
 
   // ---- 帧分派 ----
@@ -2018,11 +2242,22 @@ class NativeChatView(private val activity: Activity, private val shell: ShellAct
       c.get(java.util.Calendar.HOUR_OF_DAY), c.get(java.util.Calendar.MINUTE))
   }
 
+  /** 按树 id 对比上一次读数，给任务树卡附上变化态；没有变化就不附。 */
+  private fun attachProgressDelta(data: ToolCallCardData): ToolCallCardData {
+    val tree = data.treeId.ifEmpty { data.heading }
+    if (tree.isEmpty()) return data
+    val overall = progressPercent(data.tasks)
+    val rows = data.tasks.associate { it.title to it.rowPercent }
+    val now = System.currentTimeMillis()
+    val old = treeProgressCache[tree]
+    treeProgressCache[tree] = TreeProgressSnapshot(overall, rows, now)
+    if (old == null || (old.overall == overall && old.rows == rows)) return data
+    return data.copy(progressDelta = ToolProgressDelta(old.overall, overall, old.rows, old.at))
+  }
+
   /**
-   * 时间线工具调用卡：参照 DSH「更新任务进展」新版版式。
-   * 卡头 = 标题 + 大号整体百分比 + 时间行；分隔线下一行一个任务，
-   * 行内是状态点、标题、说明、右侧状态徽章与行百分比。
-   * 流式攒下的通用 IO 卡与专用文本卡都要撤掉，一次调用只留这一张。
+   * 工具卡入口：撤掉流式攒下的旧块，再按类别分派绘制。
+   * 版式由数据类别决定：完成率与时间只属于任务树，其余工具按自己的字段画。
    */
   private fun renderToolCallCard(row: Row, data: ToolCallCardData, label: String) {
     row.ioCard?.let { row.detail.removeView(it) }
@@ -2035,37 +2270,83 @@ class NativeChatView(private val activity: Activity, private val shell: ShellAct
     row.ioCard = null
     row.card = null
 
+    val body = when (data.kind) {
+      ToolCardKind.TIMELINE -> renderTimelineCard(row, data, label)
+      ToolCardKind.SUBAGENT -> renderSubagentCard(data, label)
+      ToolCardKind.GOAL -> renderGoalCard(data, label)
+      ToolCardKind.DELIVER -> renderDeliverCard(data, label)
+      ToolCardKind.JOB -> renderJobCard(data, label)
+    }
+    row.detail.addView(body, LinearLayout.LayoutParams(
+      ViewGroup.LayoutParams.MATCH_PARENT, ViewGroup.LayoutParams.WRAP_CONTENT,
+    ))
+    row.toolCard = body
+  }
+
+  /** 五类工具卡共用的卡壳：圆角描边 + 内边距 + 标题行，返回卡与标题行。 */
+  private fun toolCardShell(title: String, summary: String): Pair<LinearLayout, LinearLayout> {
     val card = LinearLayout(activity).apply {
       orientation = LinearLayout.VERTICAL
       background = Theme.rounded(palette.current, Theme.dp(activity, IO_CARD_RADIUS_DP).toFloat(),
         palette.lineStrong, IO_CARD_STROKE_DP)
       setPadding(Theme.dp(activity, 10f), Theme.dp(activity, 8f), Theme.dp(activity, 10f), Theme.dp(activity, 8f))
     }
-    // 卡头第一行：标题（左） + 大号整体百分比（右）。
     val head = LinearLayout(activity).apply {
       orientation = LinearLayout.HORIZONTAL
       gravity = Gravity.CENTER_VERTICAL
     }
     head.addView(Theme.text(activity, 12f, palette.ink, bold = true).apply {
-      text = data.heading.ifEmpty { label }
+      text = title
       maxLines = 1
       ellipsize = TextUtils.TruncateAt.END
     }, LinearLayout.LayoutParams(0, ViewGroup.LayoutParams.WRAP_CONTENT, 1f))
-    if (data.tasks.isNotEmpty()) {
-      head.addView(Theme.text(activity, 20f, palette.ink, bold = true).apply {
-        text = progressPercent(data.tasks)
+    if (summary.isNotEmpty()) {
+      head.addView(Theme.text(activity, 10f, palette.faint, Theme.Face.MONO).apply {
+        text = summary
         maxLines = 1
+        ellipsize = TextUtils.TruncateAt.END
       })
     }
     card.addView(head, LinearLayout.LayoutParams(ViewGroup.LayoutParams.MATCH_PARENT, ViewGroup.LayoutParams.WRAP_CONTENT))
-    // 卡头第二行：调用时刻，右对齐。时间来自工具事件 startMs，没有就写「—」。
+    return card to head
+  }
+
+  /** 任务树卡：卡头完成率（有变化时画旧 > 新）+ 调用时刻，任务行带状态点与行进度。 */
+  private fun renderTimelineCard(row: Row, data: ToolCallCardData, label: String): LinearLayout {
+    val (card, head) = toolCardShell(data.heading.ifEmpty { label }, "")
+    val delta = data.progressDelta
+    if (data.tasks.isNotEmpty()) {
+      if (delta != null) {
+        val box = LinearLayout(activity).apply {
+          orientation = LinearLayout.HORIZONTAL
+          gravity = Gravity.CENTER_VERTICAL
+        }
+        box.addView(Theme.text(activity, 16f, palette.faint).apply {
+          text = delta.oldOverall
+          paintFlags = paintFlags or Paint.STRIKE_THRU_TEXT_FLAG
+        })
+        box.addView(Theme.text(activity, 14f, palette.faint).apply { text = " > " })
+        box.addView(Theme.text(activity, 20f, palette.done, bold = true).apply {
+          text = delta.newOverall
+        })
+        head.addView(box)
+      } else {
+        head.addView(Theme.text(activity, 20f, palette.ink, bold = true).apply {
+          text = progressPercent(data.tasks)
+          maxLines = 1
+        })
+      }
+    }
     card.addView(Theme.text(activity, 10f, palette.faint, Theme.Face.MONO).apply {
-      text = formatTime(row.startedAt)
+      text = if (delta != null) {
+        val mins = (System.currentTimeMillis() - delta.lastAt) / 60_000L
+        val gap = if (mins < 1L) "< 1" else mins.toString()
+        "${formatTime(row.startedAt)} · 距离上次更新任务树 $gap 分钟"
+      } else formatTime(row.startedAt)
       gravity = Gravity.END
     }, LinearLayout.LayoutParams(ViewGroup.LayoutParams.MATCH_PARENT, ViewGroup.LayoutParams.WRAP_CONTENT).apply {
       topMargin = Theme.dp(activity, 2f)
     })
-    // 分隔线：把卡头与任务明细分开。
     card.addView(View(activity).apply {
       background = Theme.rounded(palette.line, 0f)
     }, LinearLayout.LayoutParams(ViewGroup.LayoutParams.MATCH_PARENT, 1).apply {
@@ -2073,16 +2354,147 @@ class NativeChatView(private val activity: Activity, private val shell: ShellAct
       bottomMargin = Theme.dp(activity, 2f)
     })
     for (task in data.tasks) {
-      card.addView(timelineToolTaskRow(task))
+      card.addView(timelineToolTaskRow(task, delta?.oldRows?.get(task.title)))
     }
-    row.detail.addView(card, LinearLayout.LayoutParams(
-      ViewGroup.LayoutParams.MATCH_PARENT, ViewGroup.LayoutParams.WRAP_CONTENT,
-    ))
-    row.toolCard = card
+    return card
   }
 
-  /** 一行任务：左点、标题（详情小字在下面）、右侧优先级标记。 */
-  private fun timelineToolTaskRow(task: ToolCallRow): View {
+  /** 子代理卡：名字 + 描述 + 状态点与状态文案，代理没有完成百分比。 */
+  private fun renderSubagentCard(data: ToolCallCardData, label: String): LinearLayout {
+    val (card, _) = toolCardShell(data.heading.ifEmpty { label }, data.summary)
+    if (data.tasks.isEmpty()) card.addView(toolEmptyRow("没有子代理"))
+    else for (task in data.tasks) card.addView(toolStatusRow(task))
+    return card
+  }
+
+  /** 目标卡：目标正文 + 阶段小字，只有一条，不画进度与时间。 */
+  private fun renderGoalCard(data: ToolCallCardData, label: String): LinearLayout {
+    val (card, _) = toolCardShell(data.heading.ifEmpty { label }, data.summary)
+    val goal = data.tasks.firstOrNull()
+    if (goal == null) {
+      card.addView(toolEmptyRow("还没有目标"))
+    } else {
+      val box = LinearLayout(activity).apply {
+        orientation = LinearLayout.VERTICAL
+        setPadding(0, Theme.dp(activity, 6f), 0, Theme.dp(activity, 2f))
+      }
+      box.addView(Theme.text(activity, 14f, palette.ink).apply {
+        text = goal.title
+        maxLines = 2
+        ellipsize = TextUtils.TruncateAt.END
+      })
+      if (goal.note.isNotEmpty()) {
+        box.addView(Theme.text(activity, 10f, palette.faint, Theme.Face.MONO).apply {
+          text = goal.note
+          maxLines = 1
+        }, LinearLayout.LayoutParams(ViewGroup.LayoutParams.MATCH_PARENT,
+          ViewGroup.LayoutParams.WRAP_CONTENT).apply { topMargin = Theme.dp(activity, 4f) })
+      }
+      card.addView(box)
+    }
+    return card
+  }
+
+  /** 交付文件卡：类型角标 + 文件名 + 说明，文件没有状态点与进度。 */
+  private fun renderDeliverCard(data: ToolCallCardData, label: String): LinearLayout {
+    val (card, _) = toolCardShell(data.heading.ifEmpty { label }, data.summary)
+    if (data.tasks.isEmpty()) {
+      card.addView(toolEmptyRow("没有交付文件"))
+    } else {
+      for (task in data.tasks) {
+        val line = LinearLayout(activity).apply {
+          orientation = LinearLayout.HORIZONTAL
+          gravity = Gravity.CENTER_VERTICAL
+          setPadding(0, Theme.dp(activity, 5f), 0, Theme.dp(activity, 5f))
+        }
+        line.addView(Theme.text(activity, 9f, palette.ink2, Theme.Face.MONO).apply {
+          text = fileExt(task.title)
+          background = Theme.rounded(palette.line, Theme.dp(activity, 3f).toFloat())
+          setPadding(Theme.dp(activity, 5f), Theme.dp(activity, 2f), Theme.dp(activity, 5f), Theme.dp(activity, 2f))
+        }, LinearLayout.LayoutParams(ViewGroup.LayoutParams.WRAP_CONTENT,
+          ViewGroup.LayoutParams.WRAP_CONTENT).apply { rightMargin = Theme.dp(activity, 8f) })
+        val body = LinearLayout(activity).apply { orientation = LinearLayout.VERTICAL }
+        body.addView(Theme.text(activity, 11.5f, palette.ink2).apply {
+          text = task.title.substringAfterLast('/')
+          maxLines = 2
+          ellipsize = TextUtils.TruncateAt.END
+        })
+        if (task.note.isNotEmpty()) {
+          body.addView(Theme.text(activity, 10f, palette.faint).apply {
+            text = task.note
+            maxLines = 2
+            ellipsize = TextUtils.TruncateAt.END
+          }, LinearLayout.LayoutParams(ViewGroup.LayoutParams.MATCH_PARENT,
+            ViewGroup.LayoutParams.WRAP_CONTENT).apply { topMargin = Theme.dp(activity, 2f) })
+        }
+        line.addView(body, LinearLayout.LayoutParams(0, ViewGroup.LayoutParams.WRAP_CONTENT, 1f))
+        card.addView(line)
+      }
+    }
+    return card
+  }
+
+  /** 后台任务卡：作业名 + 状态 + 输出小字，作业没有完成百分比。 */
+  private fun renderJobCard(data: ToolCallCardData, label: String): LinearLayout {
+    val (card, _) = toolCardShell(data.heading.ifEmpty { label }, data.summary)
+    if (data.tasks.isEmpty()) card.addView(toolEmptyRow("没有后台任务"))
+    else for (task in data.tasks) card.addView(toolStatusRow(task))
+    return card
+  }
+
+  /** 状态行：状态点 + 标题 + 说明 + 中文状态，任务树之外复用。 */
+  private fun toolStatusRow(task: ToolCallRow): View {
+    val done = task.isDone
+    val dotColor = when {
+      done -> palette.done
+      task.status == "active" || task.status == "in_progress" || task.status == "blocked" -> palette.clay
+      else -> palette.lineStrong
+    }
+    val line = LinearLayout(activity).apply {
+      orientation = LinearLayout.HORIZONTAL
+      gravity = Gravity.TOP
+      setPadding(0, Theme.dp(activity, 5f), 0, Theme.dp(activity, 5f))
+    }
+    line.addView(View(activity).apply {
+      background = Theme.rounded(dotColor, Theme.dp(activity, 3f).toFloat())
+    }, LinearLayout.LayoutParams(Theme.dp(activity, 7f), Theme.dp(activity, 7f)).apply {
+      topMargin = Theme.dp(activity, 4f)
+      rightMargin = Theme.dp(activity, 8f)
+    })
+    val body = LinearLayout(activity).apply { orientation = LinearLayout.VERTICAL }
+    body.addView(Theme.text(activity, 11.5f, if (done) palette.faint else palette.ink2).apply {
+      text = task.title
+      maxLines = 2
+      ellipsize = TextUtils.TruncateAt.END
+      if (done) paintFlags = paintFlags or Paint.STRIKE_THRU_TEXT_FLAG
+    })
+    if (task.note.isNotEmpty()) {
+      body.addView(Theme.text(activity, 10f, palette.faint).apply {
+        text = task.note
+        maxLines = 2
+        ellipsize = TextUtils.TruncateAt.END
+      }, LinearLayout.LayoutParams(ViewGroup.LayoutParams.MATCH_PARENT,
+        ViewGroup.LayoutParams.WRAP_CONTENT).apply { topMargin = Theme.dp(activity, 2f) })
+    }
+    line.addView(body, LinearLayout.LayoutParams(0, ViewGroup.LayoutParams.WRAP_CONTENT, 1f))
+    if (task.status.isNotEmpty() && task.status != "pending") {
+      line.addView(Theme.text(activity, 10f, if (done) palette.faint else palette.clay, Theme.Face.MONO).apply {
+        text = task.statusText
+        maxLines = 1
+      }, LinearLayout.LayoutParams(ViewGroup.LayoutParams.WRAP_CONTENT,
+        ViewGroup.LayoutParams.WRAP_CONTENT).apply { leftMargin = Theme.dp(activity, 6f) })
+    }
+    return line
+  }
+
+  /** 类别没取到数据时给一句说明，不画空卡。 */
+  private fun toolEmptyRow(text: String): View = Theme.text(activity, 11.5f, palette.faint).apply {
+    this.text = text
+    setPadding(0, Theme.dp(activity, 8f), 0, Theme.dp(activity, 8f))
+  }
+
+  /** 一行任务：左点、标题（详情小字在下面）、右侧优先级与行进度。 */
+  private fun timelineToolTaskRow(task: ToolCallRow, oldPercent: String? = null): View {
     val done = task.status == "done" || task.status == "completed"
     val dotColor = when (task.status) {
       "done", "completed" -> palette.done
@@ -2132,9 +2544,11 @@ class NativeChatView(private val activity: Activity, private val shell: ShellAct
         leftMargin = Theme.dp(activity, 6f)
       })
     }
-    // 行尾百分比：新版卡要在右侧看到每条任务的进度。
-    line.addView(Theme.text(activity, 10f, palette.faint, Theme.Face.MONO).apply {
-      text = task.rowPercent
+    // 行尾百分比：有变化就画旧 > 新，否则只画当前值。
+    val old = oldPercent
+    val changed = old != null && old != task.rowPercent
+    line.addView(Theme.text(activity, 10f, if (changed) palette.done else palette.faint, Theme.Face.MONO).apply {
+      text = if (old != null && old != task.rowPercent) "$old > ${task.rowPercent}" else task.rowPercent
       maxLines = 1
     }, LinearLayout.LayoutParams(ViewGroup.LayoutParams.WRAP_CONTENT, ViewGroup.LayoutParams.WRAP_CONTENT).apply {
       leftMargin = Theme.dp(activity, 6f)
@@ -2208,6 +2622,14 @@ class NativeChatView(private val activity: Activity, private val shell: ShellAct
     // 轮次结束必须释放 liveTurn，否则下一轮 chunk 会 currentTurn() 复用这个已折叠容器。
     renderState.setLiveId(null)
     scrollDown()
+    // 本轮总结卡走一次性 HTTP，不碰 SSE。回包判空，并确认会话与本轮都还挂着：
+    // 换会话会 turnViews.clear()/msgRoot.removeAllViews()，旧回包不能再画上去。
+    val sessionId = renderedSessionId
+    if (sessionId.isEmpty()) return
+    streamClient.fetchRoundSummary(sessionId, 0) { data ->
+      if (data == null || !session.belongsTo(sessionId) || turnViews[turn.id] !== turn) return@fetchRoundSummary
+      renderRoundSummary(turn, data)
+    }
   }
 
   // ---- 会话图片条：引用来自 history，字节按引用现取，点按看大图 ----
