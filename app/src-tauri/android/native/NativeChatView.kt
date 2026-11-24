@@ -18,6 +18,7 @@ import android.text.SpannableString
 import android.text.SpannableStringBuilder
 import android.text.Spanned
 import android.text.TextUtils
+import android.text.style.AbsoluteSizeSpan
 import android.text.style.ForegroundColorSpan
 import android.text.style.TypefaceSpan
 import android.os.SystemClock
@@ -149,6 +150,11 @@ class NativeChatView(private val activity: Activity, private val shell: ShellAct
     private const val LAST_PROMPT_TEXT_SP = 12f
     private const val LAST_PROMPT_PAD_DP = 10f
     private const val LAST_PROMPT_ELEVATION_DP = 3f
+    /** 本轮指标行：12sp 以下的小字，等宽，只占一行，贴在消息下方左侧。 */
+    private const val LAST_PROMPT_METRIC_SP = 11f
+    /** 展开四格的标签与读数字号，沿用设计稿的 10/14dp。 */
+    private const val LAST_PROMPT_DETAIL_LABEL_SP = 10f
+    private const val LAST_PROMPT_DETAIL_VALUE_SP = 14f
   }
 
   private val palette = Theme.palette(activity)
@@ -180,11 +186,24 @@ class NativeChatView(private val activity: Activity, private val shell: ShellAct
   private lateinit var lastPromptText: TextView
   /** 提示卡是否展开全文：换句与换会话都复位到折叠。 */
   private var lastPromptExpanded = false
+  /** 指标行：左下角显示「1.2k tok · 38s」，本轮没有 usage 时整行隐藏。 */
+  private lateinit var lastPromptMetrics: TextView
+  /** 展开四格：输入 / 输出 / 耗时 / 工具，默认 GONE。 */
+  private lateinit var lastPromptDetail: LinearLayout
+  private lateinit var lastPromptDetailValues: Array<TextView>
+  /** 最近一句用户消息的本轮累计，三条用户消息路径都经 addUser 归零。 */
+  private var lastPromptStartedAtMs = 0L
+  private var lastPromptTokenTotal = 0L
+  private var lastPromptInputTokens = 0L
+  private var lastPromptOutputTokens = 0L
+  private var lastPromptEndedAtMs = 0L
+  private var lastPromptToolCount = 0
   /** 到底容差换算一次，避免每次滚动事件都做 TypedValue 计算。 */
   private val bottomSlopPx by lazy { Theme.dp(activity, BOTTOM_SLOP_DP) }
   /** 到顶容差换算一次，与 bottomSlopPx 同理。 */
   private val topSlopPx by lazy { Theme.dp(activity, TOP_SLOP_DP) }
   private val input: EditText
+  private lateinit var composerRoot: LinearLayout
   private val sendBtn: FrameLayout
   private val sendIcon: View
   private val stopIcon: View
@@ -194,6 +213,7 @@ class NativeChatView(private val activity: Activity, private val shell: ShellAct
   private val modelProviderLabel: TextView
   private val stateLine: TextView
   private val composerMeta: TextView
+  private var composerExpanded = false
   /** 提问卡与能力弹层：模型列表、斜杠命令共用一套底部弹层。 */
   private val sheet = NativeSheet(activity, palette)
   /** 待发图片：发送前先攒在这里，发送时拼成 content part。 */
@@ -395,6 +415,7 @@ class NativeChatView(private val activity: Activity, private val shell: ShellAct
       setBackgroundColor(palette.paper)
       setPadding(Theme.dp(activity, 10f), Theme.dp(activity, 2f), Theme.dp(activity, 10f), Theme.dp(activity, 2f))
     }
+    composerRoot = composer
     val box = LinearLayout(activity).apply {
       orientation = LinearLayout.VERTICAL
       background = Theme.rounded(palette.surface2, Theme.dp(activity, 18f).toFloat())
@@ -409,6 +430,7 @@ class NativeChatView(private val activity: Activity, private val shell: ShellAct
       background = null
       gravity = Gravity.TOP
       setPadding(0, 0, 0, 0)
+      visibility = View.GONE // 收起态只留底栏，点底栏才进入输入模式
     }
     // 点输入框收起面板：面板浮在输入栏上方，打字时不能再挡着视线。
     input.setOnFocusChangeListener { _, has -> if (has) inlinePanel.dismiss() }
@@ -420,6 +442,8 @@ class NativeChatView(private val activity: Activity, private val shell: ShellAct
         input.clearFocus()
         val imm = activity.getSystemService(Context.INPUT_METHOD_SERVICE) as? android.view.inputmethod.InputMethodManager
         imm?.hideSoftInputFromWindow(input.windowToken, 0)
+        // 点消息区即退出输入模式；有草稿或附件时保留，避免误丢。
+        if (input.text.isEmpty() && attachments.isEmpty()) collapseComposer()
       }
       false
     }
@@ -499,6 +523,10 @@ class NativeChatView(private val activity: Activity, private val shell: ShellAct
         ViewGroup.LayoutParams.MATCH_PARENT, ViewGroup.LayoutParams.MATCH_PARENT,
       ))
       setOnClickListener {
+        if (!composerExpanded && !busy) {
+          expandComposer()
+          return@setOnClickListener
+        }
         val composing = input.text.toString().trim().isNotEmpty() || attachments.isNotEmpty()
         if (busy && !composing) abort() else send()
       }
@@ -506,6 +534,8 @@ class NativeChatView(private val activity: Activity, private val shell: ShellAct
     bar.addView(sendBtn, LinearLayout.LayoutParams(
       Theme.dp(activity, SEND_BTN_DP), Theme.dp(activity, SEND_BTN_DP),
     ).apply { marginStart = Theme.dp(activity, 6f) })
+    // 收起态整行可点进输入模式；按钮各自消费点击，不会误触发。
+    bar.setOnClickListener { expandComposer() }
 
     // 附件条：已选图片以小 chip 横排显示，点 chip 移除；没有附件时整条 GONE，不占高度。
     attachStrip = LinearLayout(activity).apply {
@@ -530,6 +560,8 @@ class NativeChatView(private val activity: Activity, private val shell: ShellAct
     sessionImageStrip = LinearLayout(activity).apply {
       orientation = LinearLayout.HORIZONTAL
       visibility = View.GONE
+      // composer 已有 10dp 内边距，这里再补 10dp，缩略图左边距才与输入卡文字对齐。
+      setPadding(Theme.dp(activity, 10f), 0, Theme.dp(activity, 10f), 0)
       addView(android.widget.HorizontalScrollView(activity).apply {
         isHorizontalScrollBarEnabled = false
         addView(LinearLayout(activity).apply { orientation = LinearLayout.HORIZONTAL })
@@ -539,7 +571,10 @@ class NativeChatView(private val activity: Activity, private val shell: ShellAct
     }
     composer.addView(sessionImageStrip, 0, LinearLayout.LayoutParams(
       ViewGroup.LayoutParams.MATCH_PARENT, ViewGroup.LayoutParams.WRAP_CONTENT,
-    ).apply { topMargin = Theme.dp(activity, 6f) })
+    ).apply {
+      topMargin = Theme.dp(activity, 6f)
+      bottomMargin = Theme.dp(activity, 6f)
+    })
     // 顺序固定：图片条 → 输入框 → 状态行 → 统计行（统计行在输入框下方）。
     composer.addView(box, LinearLayout.LayoutParams(
       ViewGroup.LayoutParams.MATCH_PARENT, ViewGroup.LayoutParams.WRAP_CONTENT,
@@ -599,6 +634,30 @@ class NativeChatView(private val activity: Activity, private val shell: ShellAct
       maxLines = 2
       ellipsize = TextUtils.TruncateAt.END
     }
+    lastPromptMetrics = Theme.text(activity, LAST_PROMPT_METRIC_SP, palette.muted, Theme.Face.MONO)
+    lastPromptMetrics.gravity = Gravity.START
+    lastPromptMetrics.visibility = View.GONE
+    lastPromptDetailValues = arrayOf(
+      lastPromptCell("输入"),
+      lastPromptCell("输出"),
+      lastPromptCell("耗时"),
+      lastPromptCell("工具"),
+    )
+    lastPromptDetail = LinearLayout(activity).apply {
+      orientation = LinearLayout.VERTICAL
+      visibility = View.GONE
+      for (row in 0 until 2) {
+        val line = LinearLayout(activity).apply { orientation = LinearLayout.HORIZONTAL }
+        for (col in 0 until 2) {
+          line.addView(lastPromptDetailValues[row * 2 + col], LinearLayout.LayoutParams(
+            0, ViewGroup.LayoutParams.WRAP_CONTENT, 1f,
+          ))
+        }
+        addView(line, LinearLayout.LayoutParams(
+          ViewGroup.LayoutParams.MATCH_PARENT, ViewGroup.LayoutParams.WRAP_CONTENT,
+        ).apply { topMargin = Theme.dp(activity, 4f) })
+      }
+    }
     lastPromptCard = LinearLayout(activity).apply {
       orientation = LinearLayout.VERTICAL
       background = Theme.rounded(palette.surface2, Theme.dp(activity, LAST_PROMPT_RADIUS_DP).toFloat())
@@ -609,9 +668,15 @@ class NativeChatView(private val activity: Activity, private val shell: ShellAct
       addView(lastPromptText, LinearLayout.LayoutParams(
         ViewGroup.LayoutParams.WRAP_CONTENT, ViewGroup.LayoutParams.WRAP_CONTENT,
       ))
+      addView(lastPromptMetrics, LinearLayout.LayoutParams(
+        ViewGroup.LayoutParams.MATCH_PARENT, ViewGroup.LayoutParams.WRAP_CONTENT,
+      ).apply { topMargin = Theme.dp(activity, 4f) })
+      addView(lastPromptDetail, LinearLayout.LayoutParams(
+        ViewGroup.LayoutParams.MATCH_PARENT, ViewGroup.LayoutParams.WRAP_CONTENT,
+      ).apply { topMargin = Theme.dp(activity, 4f) })
       elevation = Theme.dp(activity, LAST_PROMPT_ELEVATION_DP).toFloat()
       visibility = View.GONE
-      contentDescription = "最后一轮消息，点击展开或收起"
+      contentDescription = "最后一轮消息与用量，点击展开或收起"
     }
     lastPromptCard.setOnClickListener { toggleLastPrompt() }
     addView(lastPromptCard, FrameLayout.LayoutParams(
@@ -734,6 +799,19 @@ class NativeChatView(private val activity: Activity, private val shell: ShellAct
     startQueuePoll()
   }
 
+  /** 点输入区外退出输入模式；点在 composer 内不拦，免得打断打字与按钮。 */
+  override fun dispatchTouchEvent(ev: android.view.MotionEvent): Boolean {
+    if (ev.actionMasked == android.view.MotionEvent.ACTION_DOWN && composerExpanded &&
+      input.text.isEmpty() && attachments.isEmpty()) {
+      val pos = IntArray(2)
+      composerRoot.getLocationOnScreen(pos)
+      val inComposer = ev.rawX >= pos[0] && ev.rawX <= pos[0] + composerRoot.width &&
+        ev.rawY >= pos[1] && ev.rawY <= pos[1] + composerRoot.height
+      if (!inComposer) collapseComposer()
+    }
+    return super.dispatchTouchEvent(ev)
+  }
+
   fun close() {
     open = false
     historyRenderGen += 1
@@ -754,6 +832,7 @@ class NativeChatView(private val activity: Activity, private val shell: ShellAct
     stopStatsPoll()
     stopQueuePoll()
     closeSessionImageDialog()
+    collapseComposer()
     setLastPrompt("")
     sheet.dismiss()
   }
@@ -813,6 +892,8 @@ class NativeChatView(private val activity: Activity, private val shell: ShellAct
     sessionThumbs.clear()
     clearSessionImageRow()
     sessionImageStrip.visibility = View.GONE
+    input.setText("")
+    collapseComposer()
     setLastPrompt("")
     sheet.dismiss()
     msgRoot.removeAllViews()
@@ -842,9 +923,31 @@ class NativeChatView(private val activity: Activity, private val shell: ShellAct
     }
   }
 
+  /** 点底栏进入输入模式：输入框与统计行出现，光标落在输入框并弹键盘。 */
+  private fun expandComposer() {
+    if (composerExpanded) return
+    composerExpanded = true
+    input.visibility = View.VISIBLE
+    composerMeta.visibility = View.VISIBLE
+    input.requestFocus()
+    val imm = activity.getSystemService(Context.INPUT_METHOD_SERVICE) as? android.view.inputmethod.InputMethodManager
+    imm?.showSoftInput(input, 0)
+  }
+
+  /** 回到只留底栏的收起态：清焦点、收键盘，草稿留在输入框里等下次展开。 */
+  private fun collapseComposer() {
+    composerExpanded = false
+    input.visibility = View.GONE
+    composerMeta.visibility = View.VISIBLE // 统计行常驻，收起也看得见轮数、速度与上下文
+    stateLine.visibility = View.GONE
+    input.clearFocus()
+    val imm = activity.getSystemService(Context.INPUT_METHOD_SERVICE) as? android.view.inputmethod.InputMethodManager
+    imm?.hideSoftInputFromWindow(input.windowToken, 0)
+  }
+
   private fun state(text: String) {
     stateLine.text = text
-    stateLine.visibility = if (text.isEmpty()) View.GONE else View.VISIBLE
+    stateLine.visibility = if (text.isEmpty() || !composerExpanded) View.GONE else View.VISIBLE
   }
 
   /**
@@ -853,7 +956,7 @@ class NativeChatView(private val activity: Activity, private val shell: ShellAct
    * 由 [addUser] 调用，历史回放 / 实时帧 / 本地发送三条路径都汇聚在那里。
    * 空文本（纯图片消息或换会话清空）隐藏整卡；换句时回到折叠态，避免上一句展开状态带到新句。
    */
-  private fun setLastPrompt(text: String) {
+  private fun setLastPrompt(text: String, atMs: Long = System.currentTimeMillis()) {
     if (text.isBlank()) {
       lastPromptCard.visibility = View.GONE
       return
@@ -861,6 +964,16 @@ class NativeChatView(private val activity: Activity, private val shell: ShellAct
     lastPromptText.text = text
     lastPromptExpanded = false
     lastPromptText.maxLines = 2
+    // 指标是这一句之后的本轮累计。换句必须连起点和上一次的读数一起清掉，
+    // 否则新卡片会先显示上一句的数字，直到下一条 usage 到达。
+    lastPromptStartedAtMs = atMs
+    lastPromptTokenTotal = 0L
+    lastPromptInputTokens = 0L
+    lastPromptOutputTokens = 0L
+    lastPromptEndedAtMs = 0L
+    lastPromptToolCount = 0
+    lastPromptMetrics.visibility = View.GONE
+    lastPromptDetail.visibility = View.GONE
     lastPromptCard.visibility = View.VISIBLE
   }
 
@@ -869,6 +982,79 @@ class NativeChatView(private val activity: Activity, private val shell: ShellAct
     if (lastPromptCard.visibility != View.VISIBLE) return
     lastPromptExpanded = !lastPromptExpanded
     lastPromptText.maxLines = if (lastPromptExpanded) Integer.MAX_VALUE else 2
+    lastPromptDetail.visibility = if (lastPromptExpanded) View.VISIBLE else View.GONE
+  }
+
+  /** 四格里的单格：上行 10dp 标签，下行 14dp 等宽读数。 */
+  private fun lastPromptCell(label: String): TextView =
+    Theme.text(activity, LAST_PROMPT_DETAIL_VALUE_SP, palette.ink2, Theme.Face.MONO).apply {
+      tag = label
+      text = lastPromptCellText(label, "—", accent = false)
+    }
+
+  private fun lastPromptCellText(label: String, value: String, accent: Boolean): CharSequence {
+    val text = SpannableString("$label\n$value")
+    val labelEnd = label.length
+    text.setSpan(
+      AbsoluteSizeSpan(Theme.dp(activity, LAST_PROMPT_DETAIL_LABEL_SP)),
+      0, labelEnd, Spanned.SPAN_EXCLUSIVE_EXCLUSIVE,
+    )
+    text.setSpan(ForegroundColorSpan(palette.muted), 0, labelEnd, Spanned.SPAN_EXCLUSIVE_EXCLUSIVE)
+    if (accent) {
+      text.setSpan(ForegroundColorSpan(palette.clayText), labelEnd + 1, text.length, Spanned.SPAN_EXCLUSIVE_EXCLUSIVE)
+    }
+    return text
+  }
+
+  private fun setLastPromptCell(index: Int, value: String, accent: Boolean = false) {
+    val cell = lastPromptDetailValues[index]
+    cell.text = lastPromptCellText(cell.tag as String, value, accent)
+  }
+
+  /** 千位缩写：1204 → 1.2k，2000 → 2k。 */
+  private fun compactTokenCount(n: Long): String {
+    if (n < 1000L) return n.toString()
+    val tenths = (n + 50L) / 100L
+    return if (tenths % 10L == 0L) "${tenths / 10L}k" else "${tenths / 10L}.${tenths % 10L}k"
+  }
+
+  /** 耗时取整秒；过一分钟改成分秒，避免一长串数字。 */
+  private fun formatTurnDuration(ms: Long): String {
+    val seconds = (ms + 500L) / 1000L
+    if (seconds < 60L) return "${seconds.coerceAtLeast(0L)}s"
+    return "${seconds / 60L}m ${seconds % 60L}s"
+  }
+
+  /**
+   * 本轮用量入口：实时 assistant/message 与历史 assistant 轮都走这里。
+   * 多 step 会各带一份 usage，按用户消息累计；没有 usage 时不显示假数字。
+   */
+  private fun noteLastPromptUsage(usage: JSONObject?, atMs: Long = System.currentTimeMillis()) {
+    if (lastPromptCard.visibility != View.VISIBLE) return
+    val u = usage ?: return
+    // DSH 的 inputTokens 只算未缓存输入；缓存读写另报。三项加起来才是这次真正吃掉的
+    // 输入 token，和会话统计的 tokenTotalOf 同口径，少算任何一项都会让卡片数字偏小。
+    val input = u.optLong("inputTokens", 0L).coerceAtLeast(0L)
+    val cachedRead = u.optLong("cacheReadTokens", 0L).coerceAtLeast(0L)
+    val cachedWrite = u.optLong("cacheWriteTokens", 0L).coerceAtLeast(0L)
+    val output = u.optLong("outputTokens", 0L).coerceAtLeast(0L)
+    val inputTotal = input + cachedRead + cachedWrite
+    if (inputTotal == 0L && output == 0L) return
+    lastPromptTokenTotal += inputTotal + output
+    lastPromptInputTokens += inputTotal
+    lastPromptOutputTokens += output
+    lastPromptEndedAtMs = maxOf(lastPromptEndedAtMs, atMs)
+    lastPromptToolCount = maxOf(lastPromptToolCount, liveTurn?.toolCount ?: 0)
+    val elapsed = if (lastPromptEndedAtMs > lastPromptStartedAtMs) lastPromptEndedAtMs - lastPromptStartedAtMs else 0L
+    val tokenText = compactTokenCount(lastPromptTokenTotal) + " tok"
+    val line = SpannableString("$tokenText · ${formatTurnDuration(elapsed)}")
+    line.setSpan(ForegroundColorSpan(palette.clayText), 0, tokenText.length, Spanned.SPAN_EXCLUSIVE_EXCLUSIVE)
+    lastPromptMetrics.text = line
+    lastPromptMetrics.visibility = View.VISIBLE
+    setLastPromptCell(0, compactTokenCount(lastPromptInputTokens), accent = true)
+    setLastPromptCell(1, compactTokenCount(lastPromptOutputTokens))
+    setLastPromptCell(2, formatTurnDuration(elapsed))
+    setLastPromptCell(3, "$lastPromptToolCount 次")
   }
 
   private fun onState(s: NativeStreamClient.State, detail: String) {
@@ -1004,6 +1190,11 @@ class NativeChatView(private val activity: Activity, private val shell: ShellAct
     // 整轮一次性建好（sub 要嵌进父行，必须整轮处理）；折叠由每个内容组自己的页眉管。
     buildHistoryContent(block, blocks, expandAll)
     renderState.setLiveId(null)
+    // 首屏历史按时间顺序重放，usage 归到最近一句用户消息；上滑 prepend 的是更早轮次，
+    // 不能让它们把当前卡片的累计和时长改掉。
+    if (insertIndex < 0) noteLastPromptUsage(
+      turn.optJSONObject("usage"), turn.optLong("time", 0L).let { if (it > 0L) it else System.currentTimeMillis() },
+    )
   }
 
   /** 上滑到顶：拉更早的一页。锁在控制器里，回调跨会话与失败都要放锁。 */
@@ -1371,6 +1562,7 @@ class NativeChatView(private val activity: Activity, private val shell: ShellAct
     val turn = currentTurn()
     d.optJSONObject("usage")?.let {
       turn.lastUsage = it
+      noteLastPromptUsage(it)
       updateMeta()
     }
     val stream = d.optJSONArray("stream") ?: return
@@ -2188,7 +2380,7 @@ class NativeChatView(private val activity: Activity, private val shell: ShellAct
     if (text.isBlank() && images.isEmpty()) return
     // 三条用户消息路径（历史 / 实时 / 本地确认）都经这里，提示卡在这一点更新。
     // 上滑分页插的是更早消息，不能让它把「最后一轮」覆盖成旧句。
-    if (updatePrompt) setLastPrompt(text)
+    if (updatePrompt) setLastPrompt(text, timeMs ?: System.currentTimeMillis())
     val wrap = LinearLayout(activity).apply {
       orientation = LinearLayout.VERTICAL
       gravity = Gravity.END
@@ -2427,6 +2619,8 @@ class NativeChatView(private val activity: Activity, private val shell: ShellAct
         loadQueue()
         // 自己刚发的图也要进会话图片条，不等下一轮 turn/end。
         refreshSessionImages()
+        // 发完收回输入栏，屏幕还给消息流；下一次点底栏再展开。
+        collapseComposer()
       }
     }
   }

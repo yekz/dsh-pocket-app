@@ -44,7 +44,8 @@ test('默认最多两行省略，点击切换展开与收起全文', () => {
 
 test('三条用户消息路径都经 addUser 更新提示卡', () => {
   const addUser = bodyOf(chatView, 'private fun addUser(');
-  assert.match(addUser, /setLastPrompt\(text\)/, 'addUser 是历史/实时/本地三条路径的汇聚点，在这里更新');
+  assert.match(addUser, /setLastPrompt\(text, timeMs \?: System\.currentTimeMillis\(\)\)/,
+    'addUser 是历史/实时/本地三条路径的汇聚点，在这里更新');
   assert.match(bodyOf(chatView, 'private fun renderHistory('), /buildHistoryTurn\(/, '历史回放走 addUser');
   assert.match(bodyOf(chatView, 'private fun handleUserMessage('), /addUser\(/, '实时帧走 addUser');
   assert.match(bodyOf(chatView, 'private fun send\('), /session\.addPending\(text/, '本地发送先入队，等帧确认再上屏');
@@ -54,7 +55,8 @@ test('上滑分页插更早消息时不覆盖最后一轮', () => {
   const build = bodyOf(chatView, 'private fun buildHistoryTurn(');
   assert.match(build, /updatePrompt = insertIndex < 0/, '首屏追加更新提示卡，上滑 prepend 不更新');
   const addUser = bodyOf(chatView, 'private fun addUser(');
-  assert.match(addUser, /if \(updatePrompt\) setLastPrompt\(text\)/, '开关真正门住写入');
+  assert.match(addUser, /if \(updatePrompt\) setLastPrompt\(text, timeMs \?: System\.currentTimeMillis\(\)\)/,
+    '开关真正门住写入，并把用户消息时间作为本轮耗时起点');
 });
 
 test('空文本隐藏提示卡，换会话与关页都清空', () => {
@@ -71,4 +73,55 @@ test('提示卡默认不显示，展开态换句或换会话后复位', () => {
   const setter = bodyOf(chat, 'private fun setLastPrompt(');
   assert.match(setter, /lastPromptExpanded = false/, '换新句时回到折叠态');
   assert.match(chat, /lastPromptCard\.visibility = View\.GONE/, '初始 GONE');
+});
+
+// ---- 方向 C：本轮 token 与耗时 ----
+
+test('提示卡左下指标行：等宽、左对齐，没有 usage 时不编造数字', () => {
+  assert.match(chat, /lastPromptMetrics = Theme\.text\(activity, LAST_PROMPT_METRIC_SP, palette\.muted, Theme\.Face\.MONO\)/,
+    '指标行用等宽字体，与四格读数同一口径');
+  assert.match(chat, /lastPromptMetrics\.gravity = Gravity\.START/, '指标行靠左，不落在右下角');
+  assert.match(chat, /addView\(lastPromptMetrics, LinearLayout\.LayoutParams\(/, '指标行作为卡片子视图');
+  assert.doesNotMatch(chat, /msgRoot\.addView\(lastPromptMetrics/, '指标行不进消息流');
+  assert.match(chat, /lastPromptMetrics\.visibility = View\.GONE/, '没有 usage 时整行隐藏');
+});
+
+test('展开态多出输入/输出/耗时/工具四格，默认收起', () => {
+  assert.match(chat, /lastPromptDetail = LinearLayout\(activity\)/, '四格容器');
+  assert.match(chat, /lastPromptDetail\.visibility = View\.GONE/, '默认不展开');
+  assert.match(chat, /lastPromptDetailValues/, '四格读数有独立引用，换句可复位');
+  const toggle = bodyOf(chat, 'private fun toggleLastPrompt(');
+  assert.match(toggle, /lastPromptDetail\.visibility = if \(lastPromptExpanded\) View\.VISIBLE else View\.GONE/,
+    '点整卡同时切换全文与四格');
+});
+
+test('本轮 token 从 usage 累计，耗时按用户消息起算', () => {
+  assert.match(chat, /private fun noteLastPromptUsage\(/, '取数入口');
+  const note = bodyOf(chat, 'private fun noteLastPromptUsage(');
+  assert.match(note, /inputTokens/, '读未缓存输入 token');
+  assert.match(note, /cacheReadTokens/, '读缓存命中输入，避免少算');
+  assert.match(note, /cacheWriteTokens/, '读缓存写入输入，避免少算');
+  assert.match(note, /outputTokens/, '读输出 token');
+  assert.match(note, /lastPromptTokenTotal \+= inputTotal \+ output/, '多 step 累加四项之和');
+  assert.match(note, /setLastPromptCell\(0, compactTokenCount\(lastPromptInputTokens\)/, '输入格含缓存输入');
+  assert.match(note, /lastPromptEndedAtMs/, '记下本轮最后一次 usage 的时间');
+  assert.match(note, /lastPromptMetrics\.text = /, '写回指标行');
+  assert.match(chat, /private fun compactTokenCount\(/, '千位缩写成 k');
+  assert.match(chat, /private fun formatTurnDuration\(/, '耗时格式化为 s 或 m s');
+});
+
+test('实时帧与历史回放都喂取数，上滑旧消息不污染当前卡片', () => {
+  const assistant = bodyOf(chat, 'private fun handleAssistant(');
+  assert.match(assistant, /noteLastPromptUsage\(/, '实时 assistant/message 写入指标');
+  const build = bodyOf(chatView, 'private fun buildHistoryTurn(');
+  assert.match(build, /optJSONObject\("usage"\)/, '历史 assistant 轮带 usage');
+  assert.match(build, /if \(insertIndex < 0\) noteLastPromptUsage\(/, '上滑 prepend 不更新卡片指标');
+});
+
+test('换新句与换会话都清空指标，展开态复位', () => {
+  const setter = bodyOf(chat, 'private fun setLastPrompt(');
+  assert.match(setter, /lastPromptTokenTotal = 0L/, 'token 归零');
+  assert.match(setter, /lastPromptMetrics\.visibility = View\.GONE/, '指标行先隐藏，等 usage 再显示');
+  assert.match(setter, /lastPromptDetail\.visibility = View\.GONE/, '四格收起');
+  assert.match(setter, /lastPromptExpanded = false/, '展开态复位');
 });
