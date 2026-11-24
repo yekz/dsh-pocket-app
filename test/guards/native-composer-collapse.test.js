@@ -1,0 +1,55 @@
+// 原生输入栏收起/展开守卫：默认只留底栏，点底栏展开输入框，发送成功收回。
+// 真机交互靠 MuMu 验收，这里钉住结构，防止改回「一进会话就常驻输入框」。
+
+import test from 'node:test';
+import assert from 'node:assert/strict';
+import { readNative } from '../helpers/native-source.js';
+
+const view = readNative('NativeChatView.kt');
+
+/** 截出整个函数体：按花括号配对，抗住内部嵌套块。 */
+function bodyOf(source, signature) {
+  const start = source.indexOf(signature);
+  assert.notEqual(start, -1, '找不到函数：' + signature);
+  const open = source.indexOf('{', start + signature.length);
+  let depth = 0;
+  for (let i = open; i < source.length; i += 1) {
+    if (source[i] === '{') depth += 1;
+    else if (source[i] === '}') {
+      depth -= 1;
+      if (depth === 0) return source.slice(open, i + 1);
+    }
+  }
+  throw new Error('函数没有闭合：' + signature);
+}
+
+test('默认收起：只藏输入框，底栏与统计行常驻，底栏可点开输入', () => {
+  assert.match(view, /composerExpanded\s*=|var composerExpanded/, '要有收起/展开状态');
+  assert.match(view, /bar\.setOnClickListener\s*\{\s*expandComposer\(\)/, '点底栏空白处进入输入模式');
+  assert.match(view, /override fun dispatchTouchEvent/, '点输入区外要能收起');
+  assert.match(bodyOf(view, 'override fun dispatchTouchEvent('), /collapseComposer\(\)/, '点输入区外真正收起');
+  const expand = bodyOf(view, 'private fun expandComposer(');
+  assert.match(expand, /input\.visibility = View\.VISIBLE/, '展开时输入框出现');
+  assert.match(expand, /composerMeta\.visibility = View\.VISIBLE/, '展开时统计行出现');
+  assert.match(expand, /input\.requestFocus\(\)/, '展开即聚焦输入框');
+  const collapse = bodyOf(view, 'private fun collapseComposer(');
+  assert.match(collapse, /input\.visibility = View\.GONE/, '收起时输入框消失');
+  assert.match(collapse, /composerMeta\.visibility = View\.VISIBLE/, '收起时统计行继续显示');
+  assert.match(collapse, /attachScrollerRoot\.visibility = View\.GONE/, '收起时附件占位一起收掉');
+  assert.match(collapse, /composerBox\.setPadding\(Theme\.dp\(activity, 10f\), Theme\.dp\(activity, 5f\), Theme\.dp\(activity, 10f\), Theme\.dp\(activity, 5f\)\)/,
+    '发送按钮上下留白都是 5dp，不再留出空输入框的位置');
+  assert.match(collapse, /topMargin = 0/, '底栏上方不再留输入框的间距');
+});
+
+test('发送成功收回；换会话与关页也回到收起态', () => {
+  assert.match(bodyOf(view, 'private fun send('), /collapseComposer\(\)/, '发送后收回输入栏');
+  assert.match(bodyOf(view, 'private fun resetForSession('), /collapseComposer\(\)/, '换会话回到收起态');
+  assert.match(bodyOf(view, 'fun close()'), /collapseComposer\(\)/, '关页回到收起态');
+});
+
+test('图片条与输入卡左右对齐：缩略图 44dp，间隔 6dp，外侧再补 10dp', () => {
+  const strip = view.slice(view.indexOf('sessionImageStrip = LinearLayout'), view.indexOf('composer.addView(sessionImageStrip'));
+  assert.match(strip, /setPadding\(Theme\.dp\(activity, 10f\)/, 'composer 已有 10dp，图片条再补 10dp 才与输入卡 20dp 对齐');
+  assert.match(view, /SESSION_THUMB_DP = 44f/, '缩略图保持 44dp');
+  assert.match(view, /marginStart = Theme\.dp\(activity, 6f\)/, '缩略图间隔 6dp');
+});

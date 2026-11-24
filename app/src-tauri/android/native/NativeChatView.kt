@@ -204,6 +204,9 @@ class NativeChatView(private val activity: Activity, private val shell: ShellAct
   private val topSlopPx by lazy { Theme.dp(activity, TOP_SLOP_DP) }
   private val input: EditText
   private lateinit var composerRoot: LinearLayout
+  private lateinit var composerBox: LinearLayout
+  private lateinit var attachScrollerRoot: View
+  private lateinit var barRoot: LinearLayout
   private val sendBtn: FrameLayout
   private val sendIcon: View
   private val stopIcon: View
@@ -421,6 +424,7 @@ class NativeChatView(private val activity: Activity, private val shell: ShellAct
       background = Theme.rounded(palette.surface2, Theme.dp(activity, 18f).toFloat())
       setPadding(Theme.dp(activity, 10f), Theme.dp(activity, 8f), Theme.dp(activity, 10f), Theme.dp(activity, 5f))
     }
+    composerBox = box
     input = EditText(activity).apply {
       inputType = InputType.TYPE_CLASS_TEXT or InputType.TYPE_TEXT_FLAG_MULTI_LINE or InputType.TYPE_TEXT_FLAG_CAP_SENTENCES
       minHeight = Theme.dp(activity, 44f)
@@ -466,6 +470,7 @@ class NativeChatView(private val activity: Activity, private val shell: ShellAct
       orientation = LinearLayout.HORIZONTAL
       gravity = Gravity.CENTER_VERTICAL
     }
+    barRoot = bar
     attachBtn = roundButton(Glyphs.Plus(activity, palette.ink2, 17f), "添加附件") { openAttachSheet() }
     bar.addView(attachBtn)
     permBtn = roundButton(Glyphs.Shield(activity, palette.ink2, 16f), "权限") {
@@ -546,6 +551,7 @@ class NativeChatView(private val activity: Activity, private val shell: ShellAct
       isHorizontalScrollBarEnabled = false
       addView(attachStrip)
     }
+    attachScrollerRoot = attachScroller
     box.addView(attachScroller, LinearLayout.LayoutParams(
       ViewGroup.LayoutParams.MATCH_PARENT, ViewGroup.LayoutParams.WRAP_CONTENT,
     ).apply { bottomMargin = Theme.dp(activity, 6f) })
@@ -929,6 +935,11 @@ class NativeChatView(private val activity: Activity, private val shell: ShellAct
     composerExpanded = true
     input.visibility = View.VISIBLE
     composerMeta.visibility = View.VISIBLE
+    attachScrollerRoot.visibility = View.VISIBLE
+    composerBox.setPadding(Theme.dp(activity, 10f), Theme.dp(activity, 8f), Theme.dp(activity, 10f), Theme.dp(activity, 5f))
+    barRoot.layoutParams = (barRoot.layoutParams as LinearLayout.LayoutParams).apply {
+      topMargin = Theme.dp(activity, 4f)
+    }
     input.requestFocus()
     val imm = activity.getSystemService(Context.INPUT_METHOD_SERVICE) as? android.view.inputmethod.InputMethodManager
     imm?.showSoftInput(input, 0)
@@ -940,6 +951,10 @@ class NativeChatView(private val activity: Activity, private val shell: ShellAct
     input.visibility = View.GONE
     composerMeta.visibility = View.VISIBLE // 统计行常驻，收起也看得见轮数、速度与上下文
     stateLine.visibility = View.GONE
+    // 收起后输入框与附件占位都不占高；发送按钮上下各留 5dp，不再有一截空白。
+    attachScrollerRoot.visibility = View.GONE
+    composerBox.setPadding(Theme.dp(activity, 10f), Theme.dp(activity, 5f), Theme.dp(activity, 10f), Theme.dp(activity, 5f))
+    barRoot.layoutParams = (barRoot.layoutParams as LinearLayout.LayoutParams).apply { topMargin = 0 }
     input.clearFocus()
     val imm = activity.getSystemService(Context.INPUT_METHOD_SERVICE) as? android.view.inputmethod.InputMethodManager
     imm?.hideSoftInputFromWindow(input.windowToken, 0)
