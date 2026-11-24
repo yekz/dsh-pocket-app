@@ -28,11 +28,11 @@
 
 | 情况名 | 触发条件 | 显示内容 | 源码 |
 |---|---|---|---|
-| 当前值组 | 打开权限面板 | 面板 header「当前值 · <档位文案>」只读一行；预设区不再重复放一条 picked 行。打开时向宿主发 `/permission` 无参命令读真实值，回包里的 `current preset <name>` 更新本地缓存后重画面板 | NativeChatView.kt `renderPermissionSheet` / `parseCurrentPermission` |
-| 档位一 | 进入「切换权限」分组 | `仅可查看`，说明「只读，不改文件」 | NativeChatView.kt:1903-1905 |
-| 档位二 | 同上 | `工作区内修改`，说明「写操作需审批」 | NativeChatView.kt:1905 |
-| 档位三 | 同上 | `完全权限`，说明「全盘读写，无审批」 | NativeChatView.kt:1906 |
-| 档位四 | 同上 | `自动审查`，说明「每次调用前模型审查」 | NativeChatView.kt:1907 |
+| 当前值 | 打开权限面板 | 不画面板标题与「当前值 / 切换权限」分组名；当前档位只由预设行的勾表示。打开时向宿主发 `/permission` 无参命令读真实值，回包里的 `current preset <name>` 更新本地缓存后重画面板 | NativeChatView.kt `renderPermissionSheet` / `parseCurrentPermission` |
+| 档位一 | 权限面板四档列表 | `仅可查看`，说明「只读，不改文件」 | NativeChatView.kt `permissionPresets` |
+| 档位二 | 同上 | `工作区内修改`，说明「写操作需审批」 | NativeChatView.kt `permissionPresets` |
+| 档位三 | 同上 | `完全权限`，说明「全盘读写，无审批」 | NativeChatView.kt `permissionPresets` |
+| 档位四 | 同上 | `自动审查`，说明「每次调用前模型审查」 | NativeChatView.kt `permissionPresets` |
 | 选中态 | 档位值等于 `currentPermission` | `picked=true`，走 current 底 + clayText 粗字 + 对勾 | NativeChatView.kt:1914；NativeInlinePanel.kt:287-295,343-352 |
 | 风险确认 | 选「完全权限」或「自动审查」 | 面板标题「风险确认」。行「确认使用「X」」+ 说明「风险：放宽文件权限或跳过逐次审查」。另有「取消」行 | NativeChatView.kt:1891-1901,1914-1916 |
 | 切换反馈 | `commands.execute` 回来 | Toast 用中文档位文案；同一回调里 `renderPermissionSheet()` 同步 header 与预设行的勾，不能只弹 toast 留旧状态 | NativeChatView.kt `applyPermission` |

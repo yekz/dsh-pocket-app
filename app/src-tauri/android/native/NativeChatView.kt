@@ -120,6 +120,12 @@ class NativeChatView(private val activity: Activity, private val shell: ShellAct
     private const val CAMERA_REQUEST_CODE = 2201
     /** 到底容差：内容增长带来的高度抖动不算离底，用户得真的往上滑才暂停跟随。 */
     private const val BOTTOM_SLOP_DP = 24f
+    /** 到顶容差：scrollY 落在这个范围内就算顶，手指到顶前几像素也触发加载更早。 */
+    private const val TOP_SLOP_DP = 16f
+    /** 每页轮数：与首屏一致，上滑一次补 8 轮，避免一次 inflate 太多卡主线程。 */
+    private const val HISTORY_PAGE_SIZE = 8
+    /** 首屏分帧渲染：一帧只建这么多轮，留时间给系统绘制，切会话不顿。 */
+    private const val HISTORY_CHUNK_TURNS = 2
     /** 回到底部按钮与输入框上沿的间距。 */
     private const val TO_BOTTOM_GAP_DP = 4f
     /**
@@ -133,6 +139,16 @@ class NativeChatView(private val activity: Activity, private val shell: ShellAct
     /** 通用 IO 卡的圆角与描边，整卡一个轮廓，中间用分割线接住两块。 */
     private const val IO_CARD_RADIUS_DP = 10f
     private const val IO_CARD_STROKE_DP = 1f
+
+    /** 最后一轮提示卡：贴消息区右上角，宽度不超过可用宽的 74%，与用户气泡同族。 */
+    private const val LAST_PROMPT_MAX_W = 0.74f
+    /** 提示卡距顶部与右侧的留白：与消息区 14dp 边距对齐。 */
+    private const val LAST_PROMPT_MARGIN_DP = 14f
+    /** 提示卡圆角、字号、内边距与浮起高度：小卡片，不抢正文视线。 */
+    private const val LAST_PROMPT_RADIUS_DP = 12f
+    private const val LAST_PROMPT_TEXT_SP = 12f
+    private const val LAST_PROMPT_PAD_DP = 10f
+    private const val LAST_PROMPT_ELEVATION_DP = 3f
   }
 
   private val palette = Theme.palette(activity)
@@ -158,8 +174,16 @@ class NativeChatView(private val activity: Activity, private val shell: ShellAct
   private var layoutMutationAtMs = 0L
   /** 回到底部按钮：只在暂停跟随时露出，挂在输入框右上角。 */
   private lateinit var toBottomBtn: FrameLayout
+  /** 最后一轮提示卡：显示最近一句用户消息，悬浮在消息区右上角，不占布局。 */
+  private lateinit var lastPromptCard: LinearLayout
+  /** 提示卡正文：折叠两行省略，点卡片切换全文。 */
+  private lateinit var lastPromptText: TextView
+  /** 提示卡是否展开全文：换句与换会话都复位到折叠。 */
+  private var lastPromptExpanded = false
   /** 到底容差换算一次，避免每次滚动事件都做 TypedValue 计算。 */
   private val bottomSlopPx by lazy { Theme.dp(activity, BOTTOM_SLOP_DP) }
+  /** 到顶容差换算一次，与 bottomSlopPx 同理。 */
+  private val topSlopPx by lazy { Theme.dp(activity, TOP_SLOP_DP) }
   private val input: EditText
   private val sendBtn: FrameLayout
   private val sendIcon: View
@@ -301,6 +325,9 @@ class NativeChatView(private val activity: Activity, private val shell: ShellAct
   /** 底栏四项的宿主投影快照：来自 /native/stats，换会话清空。 */
   private var stats: JSONObject? = null
 
+  /** 切会话计时只在第一帧打一次点：SSE 一拍几十帧，每帧都记会刷屏。 */
+  private var switchFirstFrameMarked = false
+
   var open: Boolean = false
     private set
 
@@ -400,6 +427,8 @@ class NativeChatView(private val activity: Activity, private val shell: ShellAct
       val child = (v as? ViewGroup)?.getChildAt(0) ?: return@setOnScrollChangeListener
       val atBottom = scrollY + v.height >= child.measuredHeight - bottomSlopPx
       if (atBottom) setStick(true) else if (scrollY < oldScrollY) setStick(false)
+      // 到顶且是用户往上滑（scrollY 变小）才拉更早。补偿滚动被上面的 250ms 窗口挡掉。
+      if (scrollY <= topSlopPx && scrollY < oldScrollY) loadOlderHistory()
     }
 
     val bar = LinearLayout(activity).apply {
@@ -553,6 +582,39 @@ class NativeChatView(private val activity: Activity, private val shell: ShellAct
       }
     }
 
+    // 最后一轮提示卡：挂在聊天页根容器右上角悬浮，不进 msgRoot（滚历史时不跟着走），
+    // 也不进 root 的线性布局（不顶动消息区与输入区）。空文本时整卡 GONE。
+    val lastPromptMaxW = (
+      (resources.displayMetrics.widthPixels - Theme.dp(activity, LAST_PROMPT_MARGIN_DP) * 2) * LAST_PROMPT_MAX_W
+    ).toInt()
+    lastPromptText = Theme.text(activity, LAST_PROMPT_TEXT_SP, palette.ink2, Theme.Face.SANS_BOLD).apply {
+      maxWidth = lastPromptMaxW
+      maxLines = 2
+      ellipsize = TextUtils.TruncateAt.END
+    }
+    lastPromptCard = LinearLayout(activity).apply {
+      orientation = LinearLayout.VERTICAL
+      background = Theme.rounded(palette.surface2, Theme.dp(activity, LAST_PROMPT_RADIUS_DP).toFloat())
+      setPadding(
+        Theme.dp(activity, LAST_PROMPT_PAD_DP), Theme.dp(activity, 8f),
+        Theme.dp(activity, LAST_PROMPT_PAD_DP), Theme.dp(activity, 8f),
+      )
+      addView(lastPromptText, LinearLayout.LayoutParams(
+        ViewGroup.LayoutParams.WRAP_CONTENT, ViewGroup.LayoutParams.WRAP_CONTENT,
+      ))
+      elevation = Theme.dp(activity, LAST_PROMPT_ELEVATION_DP).toFloat()
+      visibility = View.GONE
+      contentDescription = "最后一轮消息，点击展开或收起"
+    }
+    lastPromptCard.setOnClickListener { toggleLastPrompt() }
+    addView(lastPromptCard, FrameLayout.LayoutParams(
+      ViewGroup.LayoutParams.WRAP_CONTENT, ViewGroup.LayoutParams.WRAP_CONTENT,
+      Gravity.TOP or Gravity.END,
+    ).apply {
+      topMargin = Theme.dp(activity, LAST_PROMPT_MARGIN_DP)
+      marginEnd = Theme.dp(activity, LAST_PROMPT_MARGIN_DP)
+    })
+
     attachSlashWatcher()
 
     streamClient = NativeStreamClient(
@@ -598,9 +660,23 @@ class NativeChatView(private val activity: Activity, private val shell: ShellAct
     override fun run() {
       if (!open) return
       val waited = if (relayWaitStartMs > 0L) SystemClock.elapsedRealtime() - relayWaitStartMs else 0L
-      val ready = shell.relayPort > 0 && (shell.lineRelayReady() || waited >= RELAY_READY_TIMEOUT_MS)
+      val sessionId = shell.currentSessionId
+      val targetReady = shell.lineRelayReady() && shell.lineRelayReadyFor(sessionId)
+      val ready = shell.relayPort > 0 && (targetReady || waited >= RELAY_READY_TIMEOUT_MS)
       if (ready) connect() else postDelayed(this, 700L)
     }
+  }
+
+  /**
+   * 壳在 nav 事件落地时唤醒：目标已经对上这条会话，不必再等 700ms 轮询。
+   *
+   * 只认当前正在看的会话：切会话很快时，上一条的 nav 可能迟到，不能让它把新会话
+   * 的首波提前发出去。撤掉旧轮询再 connect，避免唤醒与轮询各自起一次流。
+   */
+  fun onNavTargetReady(sessionId: String) {
+    if (!open || sessionId.isEmpty() || sessionId != shell.currentSessionId) return
+    removeCallbacks(connectRetry)
+    connect()
   }
 
   /** 壳在拿到中继端口后调：先起流，再补历史与提问卡轮询。 */
@@ -613,7 +689,8 @@ class NativeChatView(private val activity: Activity, private val shell: ShellAct
       return
     }
     // 端口到了不等于目标到了。NavTarget 落地前发首波，SSE 与历史都会吃「线路尚未就绪」的 503。
-    if (!shell.lineRelayReady() && relayWaitStartMs == 0L) {
+    // 按会话判：上一会话留下的 ready 不能放行这一条。
+    if (!shell.lineRelayReadyFor(shell.currentSessionId) && relayWaitStartMs == 0L) {
       state("正在连接…")
       relayWaitStartMs = SystemClock.elapsedRealtime()
       removeCallbacks(connectRetry)
@@ -621,6 +698,7 @@ class NativeChatView(private val activity: Activity, private val shell: ShellAct
       return
     }
     removeCallbacks(connectRetry)
+    SwitchTiming.mark("connect")
     if (!session.enterWave1()) return
     // 首波只放必需项：流与历史。统计/队列/模型/轮询是 WAVE2，等流连上再发，
     // 避免目标刚落地就被一堆可选请求挤满，也让失败能分清是「还没就绪」还是「真连不上」。
@@ -656,6 +734,7 @@ class NativeChatView(private val activity: Activity, private val shell: ShellAct
     stopStatsPoll()
     stopQueuePoll()
     closeSessionImageDialog()
+    setLastPrompt("")
     sheet.dismiss()
   }
 
@@ -666,7 +745,7 @@ class NativeChatView(private val activity: Activity, private val shell: ShellAct
    * 不清的话新会话会叠着上一条的消息，实时帧也会按旧游标续不上。
    */
   fun show() {
-
+    SwitchTiming.mark("show")
     val target = shell.currentSessionId
     if (target.isNotEmpty() && target != renderedSessionId) {
       session.setSessionId(target)
@@ -704,11 +783,13 @@ class NativeChatView(private val activity: Activity, private val shell: ShellAct
     sessionThumbs.clear()
     sessionImageStrip.removeAllViews()
     sessionImageStrip.visibility = View.GONE
+    setLastPrompt("")
     sheet.dismiss()
     msgRoot.removeAllViews()
     renderState.clearTurns()
     turnViews.clear()
     historyLoaded = false
+    switchFirstFrameMarked = false
     session.resetTiming()
     session.resetStartup()
     setBusy(false)
@@ -731,6 +812,30 @@ class NativeChatView(private val activity: Activity, private val shell: ShellAct
   private fun state(text: String) {
     stateLine.text = text
     stateLine.visibility = if (text.isEmpty()) View.GONE else View.VISIBLE
+  }
+
+  /**
+   * 最后一轮提示卡：把最近一句用户消息写到右上角悬浮卡。
+   *
+   * 由 [addUser] 调用，历史回放 / 实时帧 / 本地发送三条路径都汇聚在那里。
+   * 空文本（纯图片消息或换会话清空）隐藏整卡；换句时回到折叠态，避免上一句展开状态带到新句。
+   */
+  private fun setLastPrompt(text: String) {
+    if (text.isBlank()) {
+      lastPromptCard.visibility = View.GONE
+      return
+    }
+    lastPromptText.text = text
+    lastPromptExpanded = false
+    lastPromptText.maxLines = 2
+    lastPromptCard.visibility = View.VISIBLE
+  }
+
+  /** 点整卡切换两行省略与全文：展开时不设高度上限，长消息靠 TextView 自身换行。 */
+  private fun toggleLastPrompt() {
+    if (lastPromptCard.visibility != View.VISIBLE) return
+    lastPromptExpanded = !lastPromptExpanded
+    lastPromptText.maxLines = if (lastPromptExpanded) Integer.MAX_VALUE else 2
   }
 
   private fun onState(s: NativeStreamClient.State, detail: String) {
@@ -761,6 +866,7 @@ class NativeChatView(private val activity: Activity, private val shell: ShellAct
     streamClient.fetchHistoryPage(sessionId, 0, 8) { body ->
       // 回调可能跨会话落地：不是当前会话的历史一律不画，否则上一会话的消息会串进新会话。
       if (!session.belongsTo(sessionId)) return@fetchHistoryPage
+      SwitchTiming.mark("history")
       if (body == null || !body.optBoolean("ok", false)) {
         // 上游失败要回滚标记并问控制器是否重试。ok:false 的响应体不算成功，
         // 否则空轮次会被当成「这个会话本来就是空的」，首屏再也不会补。
@@ -771,6 +877,11 @@ class NativeChatView(private val activity: Activity, private val shell: ShellAct
       renderHistory(body.optJSONArray("turns") ?: JSONArray())
       // 图片清单与轮次同一次请求拿到，分页只裁正文；历史失败时这里也不会走到。
       renderSessionImages(sessionId, body.optJSONArray("images") ?: JSONArray())
+      // 首屏游标：nextBefore 是上一页起点（= total - limit），0 表示已到最早。
+      // 写进控制器供上滑分页用；换会话时 resetTiming 会清零。
+      val nextBefore = body.optInt("nextBefore", 0)
+      session.historyBefore = nextBefore
+      session.historyHasMore = nextBefore > 0
     }
   }
 
@@ -791,22 +902,7 @@ class NativeChatView(private val activity: Activity, private val shell: ShellAct
     }
     for (i in 0 until turns.length()) {
       val turn = turns.optJSONObject(i) ?: continue
-      if (turn.optString("role") == "user") {
-        val t = turn.optLong("time", 0L)
-        addUser(turn.optString("text"), emptyList(), if (t > 0) t else null)
-        continue
-      }
-      val expandAll = i == lastAssistant
-      val block = newTurn()
-      block.historyMode = true
-      block.answerBox.visibility = View.GONE
-      block.rowsBox.visibility = View.GONE
-      block.contentBox.visibility = View.VISIBLE
-      val blocks = turn.optJSONArray("blocks") ?: JSONArray()
-      // 严格按 blocks 原始顺序交错：正文段 → TextView；思考/工具 → 可点开的活动行。
-      // 整轮一次性建好（sub 要嵌进父行，必须整轮处理）；折叠由每个内容组自己的页眉管。
-      buildHistoryContent(block, blocks, expandAll)
-      renderState.setLiveId(null)
+      buildHistoryTurn(turn, expandAll = i == lastAssistant)
     }
     // 历史里没有的本地已发文本补回气泡，避免首连重画把刚发的消息抹掉。
     // 快照归控制器：换会话时 resetTiming 已经清掉，这里只处理本会话的。
@@ -814,6 +910,81 @@ class NativeChatView(private val activity: Activity, private val shell: ShellAct
       if (!historyUserTexts.contains(pending.text)) addUser(pending.text, pending.images)
     }
     scrollDown()
+  }
+
+  /**
+   * 画一轮历史：user 走气泡，assistant 走活动行容器。
+   * insertIndex<0 追加到末尾（首屏/追加页），>=0 插到指定位置（上滑 prepend）。
+   * 首屏最近一轮 assistant 用 expandAll=true 铺开过程；更早页一律折叠。
+   */
+  private fun buildHistoryTurn(turn: JSONObject, expandAll: Boolean = false, insertIndex: Int = -1) {
+    if (turn.optString("role") == "user") {
+      val t = turn.optLong("time", 0L)
+      addUser(
+        turn.optString("text"), emptyList(), if (t > 0) t else null,
+        insertIndex = insertIndex, updatePrompt = insertIndex < 0,
+      )
+      return
+    }
+    val block = newTurn(insertIndex = insertIndex)
+    block.historyMode = true
+    block.answerBox.visibility = View.GONE
+    block.rowsBox.visibility = View.GONE
+    block.contentBox.visibility = View.VISIBLE
+    val blocks = turn.optJSONArray("blocks") ?: JSONArray()
+    // 严格按 blocks 原始顺序交错：正文段 → TextView；思考/工具 → 可点开的活动行。
+    // 整轮一次性建好（sub 要嵌进父行，必须整轮处理）；折叠由每个内容组自己的页眉管。
+    buildHistoryContent(block, blocks, expandAll)
+    renderState.setLiveId(null)
+  }
+
+  /** 上滑到顶：拉更早的一页。锁在控制器里，回调跨会话与失败都要放锁。 */
+  private fun loadOlderHistory() {
+    if (session.historyLoading || !session.historyHasMore || session.historyBefore <= 0) return
+    val sessionId = shell.currentSessionId
+    if (sessionId.isEmpty() || !session.belongsTo(sessionId)) return
+    session.historyLoading = true
+    val before = session.historyBefore
+    streamClient.fetchHistoryPage(sessionId, before, HISTORY_PAGE_SIZE) { body ->
+      session.historyLoading = false
+      // 请求在途期间可能切了会话，旧页一律不画。
+      if (!session.belongsTo(sessionId)) return@fetchHistoryPage
+      if (body == null || !body.optBoolean("ok", false)) return@fetchHistoryPage
+      val turns = body.optJSONArray("turns") ?: JSONArray()
+      prependHistory(turns)
+      val next = body.optInt("nextBefore", 0)
+      session.historyBefore = next
+      session.historyHasMore = next > 0
+    }
+  }
+
+  /**
+   * 更早的一页插到 msgRoot 顶部，不清空当前轮次。
+   *
+   * 插入会把现有内容往下推，scrollY 不动就会看到旧位置的新内容（视觉跳）。
+   * 做法：记插入前的高度与 scrollY，插完后按新增高度补偿 scrollY。
+   * 补偿会触发滚动监听，必须写 layoutMutationAtMs，让那 250ms 窗口内的 scrollY 回落不被当成用户上滑。
+   */
+  private fun prependHistory(turns: JSONArray) {
+    if (turns.length() == 0) return
+    val oldHeight = msgRoot.height
+    val oldTop = scroll.scrollY
+    // 后端按从旧到新返回；都插到索引 0 会让顺序反转，所以用 base+i 保持原顺序。
+    var index = 0
+    for (i in 0 until turns.length()) {
+      val turn = turns.optJSONObject(i) ?: continue
+      buildHistoryTurn(turn, insertIndex = index)
+      index += 1
+    }
+    layoutMutationAtMs = System.currentTimeMillis()
+    // 新 View 要等一帧测量完成才读得到高度；与 scrollDown 同款两层 post，避免落在旧布局上。
+    scroll.post {
+      scroll.post {
+        val grown = msgRoot.height - oldHeight
+        if (grown > 0) scroll.scrollY = oldTop + grown
+      }
+    }
+    // 不加状态文案：1.2s 后清空的定时器会抹掉正在生成的「正在思考」，且翻页本就静默。
   }
 
   // ---- 轮次 ----
@@ -834,20 +1005,20 @@ class NativeChatView(private val activity: Activity, private val shell: ShellAct
   private fun historyDuration(start: Long, end: Long): String = toolText.historyDuration(start, end)
 
   private var turnSeq = 0
-  private fun newTurn(step: Boolean = false): Turn {
+  /** insertIndex>=0 时插到指定位置（上滑分页用，插到顶部），否则追加到末尾。 */
+  private fun newTurn(step: Boolean = false, insertIndex: Int = -1): Turn {
     val id = "turn-" + (++turnSeq) + "-" + System.currentTimeMillis()
     val turn = Turn(id, activity, palette, GAP_MD)
     renderState.newTurn(turn.id)
     turnViews[turn.id] = turn
+    // step 只是同一轮回答里的分段：rowsBox 自带的 12dp 会在思考与工具之间多出一道空行。
+    if (step) (turn.rowsBox.layoutParams as? LinearLayout.LayoutParams)?.topMargin = 0
     // 轮次不再自带顶边距：间距由第一个可见段（answerBox / rowsBox / contentBox 子段）各带一份，
     // 否则步边界处 turn.block 与 rowsBox 的 12dp 会叠成 24dp。
-    msgRoot.addView(turn.block, LinearLayout.LayoutParams(
+    val lp = LinearLayout.LayoutParams(
       ViewGroup.LayoutParams.MATCH_PARENT, ViewGroup.LayoutParams.WRAP_CONTENT,
-    ))
-    if (step) {
-      // step 只是同一轮回答里的分段：rowsBox 自带的 12dp 会在思考与工具之间多出一道空行。
-      (turn.rowsBox.layoutParams as? LinearLayout.LayoutParams)?.topMargin = 0
-    }
+    )
+    if (insertIndex >= 0) msgRoot.addView(turn.block, insertIndex, lp) else msgRoot.addView(turn.block, lp)
     return turn
   }
 
@@ -1091,6 +1262,10 @@ class NativeChatView(private val activity: Activity, private val shell: ShellAct
 
   private fun onFrame(data: String) {
     // 协议解析、跨会话过滤、双层 type 分派都在控制器；这里只按动作调渲染 handler。
+    if (!switchFirstFrameMarked) {
+      switchFirstFrameMarked = true
+      SwitchTiming.end("first-frame")
+    }
     when (val event = session.parseFrame(data)) {
       is FrameEvent.Assistant -> handleAssistant(event.data)
       is FrameEvent.User -> handleUserMessage(event.data)
@@ -1920,8 +2095,17 @@ class NativeChatView(private val activity: Activity, private val shell: ShellAct
    * 图片只传刚发出去的那批 [ChatAttachment]（缩略图已解好）。历史接口只回文本，历史里的图片
    * 不会重放，所以 [renderHistory] 调用时不传图片。
    */
-  private fun addUser(text: String, images: List<ChatAttachment> = emptyList(), timeMs: Long? = null) {
+  private fun addUser(
+    text: String,
+    images: List<ChatAttachment> = emptyList(),
+    timeMs: Long? = null,
+    insertIndex: Int = -1,
+    updatePrompt: Boolean = true,
+  ) {
     if (text.isBlank() && images.isEmpty()) return
+    // 三条用户消息路径（历史 / 实时 / 本地确认）都经这里，提示卡在这一点更新。
+    // 上滑分页插的是更早消息，不能让它把「最后一轮」覆盖成旧句。
+    if (updatePrompt) setLastPrompt(text)
     val wrap = LinearLayout(activity).apply {
       orientation = LinearLayout.VERTICAL
       gravity = Gravity.END
@@ -1975,11 +2159,14 @@ class NativeChatView(private val activity: Activity, private val shell: ShellAct
       ).apply { topMargin = Theme.dp(activity, 2f) })
     }
     // 当前一轮永远在最后：用户消息插到它前面，新轮再追加到末尾。
-    val index = if (liveTurn != null) msgRoot.childCount - 1 else msgRoot.childCount
+    // 上滑分页传 insertIndex=0 把更早的用户气泡插到消息区顶部，不走贴底逻辑。
+    val index = if (insertIndex >= 0) insertIndex
+      else if (liveTurn != null) msgRoot.childCount - 1 else msgRoot.childCount
     msgRoot.addView(wrap, index, LinearLayout.LayoutParams(
       ViewGroup.LayoutParams.MATCH_PARENT, ViewGroup.LayoutParams.WRAP_CONTENT,
     ).apply { topMargin = Theme.dp(activity, 6f) })
-    scrollDown()
+    // prepend 更早历史时不能贴底：用户正在看顶部，跳到底会把刚加载的内容全划走。
+    if (insertIndex < 0) scrollDown()
   }
 
   /**
@@ -2253,8 +2440,8 @@ class NativeChatView(private val activity: Activity, private val shell: ShellAct
   }
 
   /**
-   * 权限面板的分组：当前值只在 header 里显示一次，预设行只留一份选中态。
-   * 旧版在「当前值」组里再放一条 picked 行，与预设行的勾重复，视觉上有两处选中。
+   * 权限面板只列四档：标题、当前值与分组名都是重复信息，已去掉。
+   * 当前档位由预设行自己的勾表示，不再单独占一行。
    */
   private fun buildPermissionGroups(): List<NativeInlinePanel.Group> {
     val rows = ArrayList<NativeInlinePanel.Row>()
@@ -2267,7 +2454,7 @@ class NativeChatView(private val activity: Activity, private val shell: ShellAct
         else applyPermission(value)
       })
     }
-    return listOf(NativeInlinePanel.Group("切换权限", rows))
+    return listOf(NativeInlinePanel.Group("", rows))
   }
 
   /** 切到某档：成功后同步本地缓存、toast、面板内状态。 */
@@ -2300,8 +2487,7 @@ class NativeChatView(private val activity: Activity, private val shell: ShellAct
   /** 切换 + 宿主查询共用一次渲染：面板、header、勾选只从 currentPermission 派生。 */
   private fun renderPermissionSheet() {
     inlinePanel.show(permBtn, NativeInlinePanel.PanelConfig(
-      "权限预设",
-      header = "当前值 · " + permissionLabel(currentPermission),
+      "",
       groups = buildPermissionGroups(),
     ))
   }

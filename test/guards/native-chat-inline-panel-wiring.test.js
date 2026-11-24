@@ -50,10 +50,12 @@ test('模型面板分组 + 搜索 + 过滤后只更新列表', () => {
   ok(/inlinePanel\.updateGroups\(/, m, '缓存刷新后只更新列表，不重建搜索框');
 });
 
-test('权限面板显示当前值，危险档在面板内二次确认', () => {
+test('权限面板只列四档，危险档在面板内二次确认', () => {
   const sec = view.slice(view.indexOf('private val permissionPresets'), view.indexOf('private fun toastNoPicker('));
-  ok(/header = "当前值 · " \+ permissionLabel\(currentPermission\)/, sec, '当前值在 header 显示一次');
-  ok(/permissionLabel\(currentPermission\)/, sec, '显示当前档位文案');
+  ok(/NativeInlinePanel\.Group\("", rows\)/, sec, '分组名为空，不再画「切换权限」标题行');
+  ok(/picked = value == currentPermission/, sec, '当前档位只在预设行用勾表示');
+  ok(/PanelConfig\(\s*"",\s*groups = buildPermissionGroups\(\)/, sec, '面板标题与当前值行已去掉');
+  ok(/permissionLabel\(value\)/, sec, '切换结果仍报档位文案');
   ok(/inlinePanel\.show\(permBtn/, sec, '锚在权限按钮上');
   ok(/showPermissionConfirm\(/, sec, '危险档走面板内确认');
   ok(/commands\.execute/, sec, '切换仍走命令');
@@ -92,6 +94,6 @@ test('权限面板当前值只读，不与预设行重复勾选', () => {
   assert.ok(p.length > 0, '要有独立的渲染函数');
   no(/Row\(\s*permissionLabel\(currentPermission\),\s*picked = true/, p,
     '当前值行不再作为第二个 picked 项');
-  ok(/header = "当前值/, p, '当前值用面板 header 显示');
+  ok(/renderPermissionSheet\(\)/, p, '切换后同步重画预设行的勾');
   ok(/Toast\.makeText/, p, '切换结果保留 toast 反馈');
 });
