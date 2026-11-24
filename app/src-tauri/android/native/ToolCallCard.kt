@@ -4,6 +4,19 @@ import org.json.JSONArray
 import org.json.JSONObject
 import java.util.Locale
 
+/**
+ * 状态枚举翻中文：工具卡的唯一翻译源。
+ * status 保留英文供颜色与进度判断，statusText 只给界面显示。
+ * 未收录的枚举原样返回，避免翻译层吞掉新状态。
+ */
+internal fun statusLabel(status: String): String = when (status.lowercase(Locale.ROOT)) {
+  "done", "completed", "complete" -> "已完成"
+  "active", "in_progress", "working", "running" -> "进行中"
+  "blocked" -> "受阻"
+  "pending" -> "待办"
+  else -> status
+}
+
 /** 时间线工具调用卡里的一行任务：状态与优先级照抄工具数据，展示层只做翻译。 */
 internal data class ToolCallRow(
   val title: String,
@@ -13,6 +26,8 @@ internal data class ToolCallRow(
   /** `done=[已步,总步]`：浮窗卡的分格条按这个比例填充。 */
   val doneX: Int = 0,
   val doneTotal: Int = 0,
+  /** 状态文案：默认取译文，所有构造点自动中文化。 */
+  val statusText: String = statusLabel(status),
 )
 
 /** 一次时间线工具调用能画成卡的最小读数。 */
@@ -115,13 +130,14 @@ internal object ToolCallCard {
       else -> "pending"
     }
     val note = buildString {
-      if (phase.isNotEmpty()) append(phase)
+      if (phase.isNotEmpty()) append(statusLabel(phase))
       val id = str(source, "id").ifEmpty { str(argObj, "goal_id") }
       if (id.isNotEmpty()) append(if (isNotEmpty()) " · " else "").append(id)
     }.let { if (it.length > 80) it.take(79) + "…" else it }
     val title = objective.ifEmpty { fallbackTitle }
     val row = ToolCallRow(title, status, "", note)
-    return ToolCallCardData(fallbackTitle, if (phase.isEmpty()) "目标" else phase, listOf(row), true)
+    return ToolCallCardData(fallbackTitle,
+      if (phase.isEmpty()) "目标" else statusLabel(phase), listOf(row), true)
   }
 
   /** 后台任务：jobs[] 里每个后台作业一行，作业名/命令作标题、状态与输出作小字。 */

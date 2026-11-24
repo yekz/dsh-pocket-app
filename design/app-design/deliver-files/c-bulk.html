@@ -1,0 +1,66 @@
+<!doctype html>
+<html lang="zh-CN">
+<head>
+<meta charset="UTF-8">
+<meta name="dsh-design" content="app">
+<meta name="viewport" content="width=device-width,initial-scale=1">
+<title>方向 C · 清单 + 全部下载 · 交付文件下载列表</title>
+<link rel="stylesheet" href="tokens.css">
+<link rel="stylesheet" href="app.css">
+<link rel="stylesheet" href="files.css">
+</head>
+<body>
+<div class="screen">
+  <div class="status-bar"><span class="status-time">9:41</span><div class="status-icons"><svg width="16" height="12" viewBox="0 0 16 12" fill="currentColor" aria-hidden="true"><rect x="0" y="7" width="2.5" height="5" rx=".6"/><rect x="4.5" y="5" width="2.5" height="7" rx=".6"/><rect x="9" y="2.5" width="2.5" height="9.5" rx=".6"/><rect x="13.5" y="0" width="2.5" height="12" rx=".6"/></svg><div class="battery"><i></i></div></div></div>
+  <header class="topbar">
+    <button class="icon-btn" aria-label="会话列表"><svg class="icon"><use href="icons.svg#i-menu"/></svg></button>
+    <div class="title-wrap"><div class="title">优化原生会话切换性能</div><div class="relay"><span class="dot"></span>内网 7ms</div></div>
+    <button class="icon-btn" aria-label="更多"><svg class="icon"><use href="icons.svg#i-more"/></svg></button>
+  </header>
+  <main class="msg-list">
+    <div class="msg user"><div class="bubble">发版</div></div>
+    <div class="msg assistant">
+      <div class="acts open">
+        <button class="fold-row" aria-expanded="true"><span>进行了 <b>0</b> 次思考，<b>4</b> 次工具调用</span><svg class="icon-sm chev"><use href="icons.svg#i-chev-down"/></svg></button>
+        <div class="act-row" data-kind="tool"><svg class="icon-sm"><use href="icons.svg#i-tool"/></svg><span class="lbl">交付文件</span><span class="prev">3 份 · 13 MB</span><span class="dur">0.0 s</span></div>
+      </div>
+
+      <!-- C：右抽屉产物区的紧凑清单 + 顶部「全部下载」主操作 -->
+      <div class="file-card file-card--list">
+        <div class="fc-head">
+          <span class="fc-rule"></span><span class="fc-title">交付文件</span><span class="fc-count">3 份</span>
+          <button class="bulk-btn" id="bulk">全部下载</button>
+        </div>
+        <button class="frow frow--compact" data-download>
+          <span class="state-dot"></span><svg class="icon-sm frow-ico"><use href="icons.svg#i-file"/></svg>
+          <span class="frow-body"><span class="frow-name">dsh-pocket-android-arm64.apk</span></span>
+          <span class="frow-size">13 MB</span>
+          <span class="dl-btn" aria-label="下载"><svg class="icon-sm"><use href="icons.svg#i-export"/></svg></span>
+        </button>
+        <button class="frow frow--compact" data-download>
+          <span class="state-dot"></span><svg class="icon-sm frow-ico"><use href="icons.svg#i-file"/></svg>
+          <span class="frow-body"><span class="frow-name">dsh-pocket-release-notes.md</span></span>
+          <span class="frow-size">2.4 KB</span>
+          <span class="dl-btn" aria-label="下载"><svg class="icon-sm"><use href="icons.svg#i-export"/></svg></span>
+        </button>
+        <button class="frow frow--compact" data-download>
+          <span class="state-dot"></span><svg class="icon-sm frow-ico"><use href="icons.svg#i-file"/></svg>
+          <span class="frow-body"><span class="frow-name">update.json</span></span>
+          <span class="frow-size">1.1 KB</span>
+          <span class="dl-btn" aria-label="下载"><svg class="icon-sm"><use href="icons.svg#i-export"/></svg></span>
+        </button>
+        <div class="fc-foot">点击文件名下载到「下载」目录；APK 与更新清单需一起保留</div>
+      </div>
+    </div>
+  </main>
+  <footer class="composer">
+    <div class="composer-box"><textarea class="composer-input" rows="1" placeholder="发消息或创建任务" readonly></textarea>
+      <div class="composer-bar"><button class="round-btn" aria-label="添加附件"><svg class="icon"><use href="icons.svg#i-plus"/></svg></button><button class="round-btn" aria-label="权限"><svg class="icon-sm"><use href="icons.svg#i-shield"/></svg></button><span class="model-chip"><span class="name">hy4-flash-free</span><svg class="icon-xs"><use href="icons.svg#i-chev-down"/></svg></span><span class="spacer"></span><button class="send-btn" aria-label="发送"><svg class="icon"><use href="icons.svg#i-send"/></svg></button></div>
+    </div>
+    <div class="composer-meta">8 轮 241 步 · 187.7 t/s · 缓存 98%</div>
+  </footer>
+  <div class="home-space"></div>
+</div>
+<script src="download-demo.js"></script>
+</body>
+</html>

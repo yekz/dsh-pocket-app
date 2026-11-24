@@ -124,7 +124,7 @@ test('工具卡画成分格条与完整任务行，不是只有树 id', () => {
   assert.match(view, /SegmentBar\(activity\)\.colors\(palette\.done, palette\.clay, palette\.lineStrong\)\.setSegments\(segments\)/,
     '卡内画与浮窗同一套分格条');
   assert.match(view, /BarSegment\(state, fraction\.coerceIn\(0f, 1f\)\)/, '一格一条任务，按 done 比例填充');
-  assert.match(view, /text = task\.status/, '行尾显示状态');
+  assert.match(view, /text = task\.statusText/, '行尾显示中文状态译文');
 });
 
 test('工具结果入口把时间线与子代理工具接到卡片，不再画原始 JSON', () => {
