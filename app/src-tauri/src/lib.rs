@@ -2780,6 +2780,7 @@ fn collect_artifacts(shared: &Shared) -> serde_json::Value {
             st.lan_capable,
             st.session_auth_hold.clone(),
             st.artifacts_snapshot.clone(),
+            st.nav_target.as_ref().map(|t| t.session_id.clone()).unwrap_or_default(),
         )
     };
     let now = Instant::now();
