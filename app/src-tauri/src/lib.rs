@@ -2485,7 +2485,7 @@ fn collect_sessions(shared: &Shared) -> serde_json::Value {
         (
             st.servers.clone(),
             st.status.clone(),
-            st.lan_capable,
+            lan_capable_now(&st),
             st.session_auth_hold.clone(),
             cached,
         )
@@ -2737,7 +2737,7 @@ fn shouldDropStream(polling_paused: bool, gen_changed: bool, quiet: u32) -> Opti
 fn sessions_targets(shared: &Shared) -> Vec<(String, String, String)> {
     let (servers, statuses, lan_capable, holds) = {
         let st = shared.lock().unwrap_or_else(|e| e.into_inner());
-        (st.servers.clone(), st.status.clone(), st.lan_capable, st.session_auth_hold.clone())
+        (st.servers.clone(), st.status.clone(), lan_capable_now(&st), st.session_auth_hold.clone())
     };
     let now = Instant::now();
     let mut out = Vec::new();
@@ -2932,7 +2932,7 @@ fn collect_artifacts(shared: &Shared) -> serde_json::Value {
         (
             st.servers.clone(),
             st.status.clone(),
-            st.lan_capable,
+            lan_capable_now(&st),
             st.session_auth_hold.clone(),
             st.artifacts_snapshot.clone(),
             st.nav_target.as_ref().map(|t| t.session_id.clone()).unwrap_or_default(),
@@ -3260,7 +3260,7 @@ fn collect_credits(shared: &Shared) -> serde_json::Value {
         (
             st.servers.clone(),
             st.status.clone(),
-            st.lan_capable,
+            lan_capable_now(&st),
             st.session_auth_hold.clone(),
             st.credits_snapshot.clone(),
         )

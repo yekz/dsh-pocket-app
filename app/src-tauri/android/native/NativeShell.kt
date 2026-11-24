@@ -235,8 +235,15 @@ class NativeShell(
     private set
 
   /** 当前正在看的那条会话；由 openSession 成功时记下，切机器或回本地页时清空。 */
-  override var currentSessionId: String = ""
+  @Volatile override var currentSessionId: String = ""
     private set
+
+  // 异步回包的会话归属守卫（审计 K3/K9）。回包在工作线程，壳状态在主线程写，
+  // 用序号/会话 id 让旧回包自己早退，比在途门吞掉新请求更安全。
+  /** refreshSessions 的请求序号：只有最新一发的回包可以落快照。 */
+  @Volatile private var sessionsSeq = 0
+  /** refreshLive 当前在途的会话：切会话时不能被上一发的在途门挡住。 */
+  private var liveSessionId: String = ""
 
   /** 当前正在看的是哪台机器；顶栏的平台图标与标题兜底靠它。 */
   override var currentServerId: String = ""
@@ -989,7 +996,9 @@ class NativeShell(
 
   override fun refreshSessions(done: (() -> Unit)?) {
     val startedAt = System.currentTimeMillis()
+    val seq = ++sessionsSeq
     NativeShellBridge.submit("shell.sessions").whenComplete { raw, err ->
+      if (seq != sessionsSeq) return@whenComplete
       val text = raw ?: ""
       val failure = when {
         err != null -> err.message ?: err.javaClass.simpleName
@@ -998,6 +1007,7 @@ class NativeShell(
       }
       val parsed = if (failure.isEmpty()) SessionParser.parseSessions(text) else SessionSnapshot()
       activity.runOnUiThread {
+        if (seq != sessionsSeq) return@runOnUiThread
         sessionsNote = when {
           failure.isNotEmpty() -> "读取失败：$failure"
           parsed.servers.isEmpty() -> "这次没有取到会话（点 ↻ 重试）"
@@ -1020,6 +1030,7 @@ class NativeShell(
     // 五秒还没回来就把话说明白：抽屉里一直「正在读取会话…」等于不说。
     // 真机上这段等待来自逐台机器的 HTTP 超时，不看着点会被当成卡死。
     mainHandler.postDelayed({
+      if (seq != sessionsSeq) return@postDelayed
       if (sessionsNote.isEmpty() &&
         snapshot.servers.isEmpty() &&
         System.currentTimeMillis() - startedAt >= SESSIONS_SLOW_MS
@@ -1191,8 +1202,10 @@ class NativeShell(
       closeLivePanel()
       return
     }
-    if (liveInFlight) return
+    // 在途门认会话：同会话在途才跳过；切会话后必须放行，否则新会话的底栏最长空 15s。
+    if (liveInFlight && liveSessionId == sessionId) return
     liveInFlight = true
+    liveSessionId = sessionId
     liveHandler.removeCallbacks(liveTimeout)
     liveHandler.postDelayed(liveTimeout, 15_000L)
     val body = JSONObject().put("sessionId", sessionId).toString()
@@ -1200,6 +1213,8 @@ class NativeShell(
       liveInFlight = false
       liveHandler.removeCallbacks(liveTimeout)
       if (err != null || raw == null) return@whenComplete
+      // 回包复核会话：慢链路上旧会话的回包不能落进新会话的计数/浮窗（审计 K3）。
+      if (sessionId != currentSessionId) return@whenComplete
       // 一份 JSON 两处用：底栏只要计数，浮窗要明细，别为同一份数据发两次请求。
       val snapshot = parseLiveSnapshot(raw) ?: return@whenComplete
       val todo = LiveCount(
@@ -1223,6 +1238,8 @@ class NativeShell(
       // 目标靶心两处共用同一信号：进行中或受阻才算 active，暂停/完成就熄掉。
       val goalActive = snapshot.goal != null && snapshot.goal.phase != "complete"
       activity.runOnUiThread {
+        // 主线程再判一次：whenComplete 在工作线程，切会话可能发生在排队期间。
+        if (sessionId != currentSessionId) return@runOnUiThread
         footBar?.renderLive(todo, agent, timeline, snapshot.timeline.activeTreeTitle)
         footBar?.renderGoal(goalActive)
         drawer?.renderGoal(goalActive, sessionId)

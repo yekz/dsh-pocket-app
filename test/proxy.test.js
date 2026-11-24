@@ -1271,6 +1271,14 @@ test('classifyHost（issue #66）：loopback/私网归类，陌生域名一律 p
   assert.equal(classifyHost('abc-def-hij.trycloudflare.com'), 'public');
   assert.equal(classifyHost('pocket.example.com'), 'public');
   assert.equal(classifyHost('random.host.org'), 'public');
+  // 前缀相似的公网域名不能借用私网/本机分类（审计 A1）：正则必须对齐标签边界，
+  // 否则写 Host: 127.0.0.1.evil.com 就能在特定反代拓扑下绕过公网密码。
+  assert.equal(classifyHost('127.0.0.1.evil.com'), 'public', '127. 前缀域名不能判 loopback');
+  assert.equal(classifyHost('10.attacker.com'), 'public', '10. 前缀域名不能判 lan');
+  assert.equal(classifyHost('192.168.evil.com'), 'public', '192.168. 前缀域名不能判 lan');
+  assert.equal(classifyHost('172.16.evil.com'), 'public', '172.16. 前缀域名不能判 lan');
+  assert.equal(classifyHost('100.64.evil.com'), 'public', '100.64. 前缀域名不能判 lan');
+});
 });
 
 // ---------- dsh web 浏览器会话 token（issue #77） ----------

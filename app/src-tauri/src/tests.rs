@@ -1187,13 +1187,23 @@ fn sessions_targets_picks_one_line_per_machine() {
         st.servers.push(server());
         st.status.insert("s1".into(), status(true, true));
     }
+
+/// 回 Wi-Fi 后，SSE 订阅目标必须重新选内网（审计 R2）。
+/// 看门狗探通只清 lan_fail_streak、不把 lan_capable 置回 true；
+/// 若取数路径读原始标志，回 Wi-Fi 后会永远只订公网。
     let one = sessions_targets(&shared);
     assert_eq!(one.len(), 1, "一台机器只开一条长连接");
     assert_eq!(one[0].0, "s1");
     assert_eq!(one[0].1, "http://192.168.1.5:3081", "内网通就订内网");
 
     // 内网不可达：跳过 lan 线，改订公网。
-    shared.lock().unwrap().lan_capable = false;
+    // 必须同时设 lan_capable_at=now（刚判定没 Wi-Fi、TTL 未过期）：
+    // 只设 false 而不设时间戳，lan_capable_now 会当成「判断已过期」重新选内网。
+    {
+        let mut st = shared.lock().unwrap();
+        st.lan_capable = false;
+        st.lan_capable_at = Some(Instant::now());
+    }
     let wan = sessions_targets(&shared);
     assert_eq!(wan[0].1, "https://fixed.example.com");
 

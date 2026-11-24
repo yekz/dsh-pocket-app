@@ -226,6 +226,8 @@ class NativeChatView(private val activity: Activity, private val shell: ShellAct
   private var sessionViewerFull: Bitmap? = null
   /** 异步缩略图/大图回调的代次：换会话或重画图条后，旧回调不许再落上来。 */
   private var sessionImageGeneration = 0
+  /** 大图查看器翻页代次：慢解码的旧页不能覆盖新页（审计 K7）。 */
+  private var sessionViewerGen = 0
   /** 按树 id 缓存上一次进度：变化态的旧值来自这里，工具数据本身不带前后快照。 */
   private val treeProgressCache = HashMap<String, TreeProgressSnapshot>()
 
@@ -2787,11 +2789,12 @@ class NativeChatView(private val activity: Activity, private val shell: ShellAct
   /** 按当前下标取字节并解清晰版：每张对话框独占一份位图，关闭时回收。 */
   private fun refreshSessionViewer(dialog: Dialog) {
     val sessionId = renderedSessionId
+    val gen = ++sessionViewerGen
     val ref = sessionImages.getOrNull(sessionImageIndex) ?: return
     sessionViewerCounter?.text = (sessionImageIndex + 1).toString() + " / " + sessionImages.size.toString()
     sessionThumbs[ref.optString("attachmentId", "")]?.let { sessionViewerPicture?.setImageBitmap(it) }
     NativeAttachment.fetch(shell.relayPort, sessionId, ref) { dataUrl ->
-      if (sessionImageDialog !== dialog || !session.belongsTo(sessionId) || dataUrl.isNullOrEmpty()) return@fetch
+      if (sessionImageDialog !== dialog || gen != sessionViewerGen || !session.belongsTo(sessionId) || dataUrl.isNullOrEmpty()) return@fetch
       Thread({
         val full = runCatching {
           // decodeFull 收 base64 字符串（它内部自己解字节并算采样率）；此前误传了解好的
@@ -2800,7 +2803,8 @@ class NativeChatView(private val activity: Activity, private val shell: ShellAct
           decodeFull(base64, resources.displayMetrics.widthPixels.coerceAtLeast(1))
         }.getOrNull()
         post {
-          if (sessionImageDialog !== dialog) {
+          // 翻页会递增代次：旧页的慢解码结果必须丢弃并回收，否则盖住新图。
+          if (sessionImageDialog !== dialog || gen != sessionViewerGen) {
             full?.recycle()
             return@post
           }
@@ -3069,7 +3073,11 @@ class NativeChatView(private val activity: Activity, private val shell: ShellAct
     newTurn()
     setBusy(true)
     markLive(liveTurn!!)
-    streamClient.sendMessage(shell.currentSessionId, text, parts) { ok, error ->
+    // 捕获发送那一刻的会话：慢链路上回包可能在新会话里落地，
+    // 那时 setBusy(false) / collapseComposer() 会改到别人的界面（审计 K5）。
+    val sessionId = shell.currentSessionId
+    streamClient.sendMessage(sessionId, text, parts) { ok, error ->
+      if (!session.belongsTo(sessionId)) return@sendMessage
       if (!ok) {
         setBusy(false)
         Toast.makeText(context, "发送失败：" + error, Toast.LENGTH_SHORT).show()
@@ -3904,7 +3912,11 @@ class NativeChatView(private val activity: Activity, private val shell: ShellAct
       session.pollDone(ChatSessionController.POLL_CARD)
       if (!result.optBoolean("ok")) return@call
       val cards = result.optJSONArray("cards") ?: JSONArray()
-      post { showCards(cards) }
+      post {
+        // 回包在工作线程，切会话后旧卡不能画进新会话的 cardHost（审计 K6）。
+        if (!session.belongsTo(sessionId)) return@post
+        showCards(cards)
+      }
     }
   }
 

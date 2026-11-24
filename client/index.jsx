@@ -157,13 +157,17 @@ function PocketSettingsTab({ rpcCall, t }) {
   // 明文 PIN 与组合二维码走独立 RPC 端点（安全修复 P0）。
   // 这三个值不再出现在 3 秒一次的状态轮询里；地址变化（隧道开/关）时重新取一次，
   // 保证二维码与密码跟着当前地址走。
+  // 代次：三发 RPC 慢回包可能在新地址生效后才回来，只有最后一发的回包能落（审计 F12）。
+  const secretsGen = useRef(0);
   const loadSecrets = async () => {
+    const gen = ++secretsGen.current;
     try {
       const [pub, lan, qr] = await Promise.all([
         call(POCKET_ENDPOINTS.revealPin, { which: 'public' }).catch(() => null),
         call(POCKET_ENDPOINTS.revealPin, { which: 'lan' }).catch(() => null),
         call(POCKET_ENDPOINTS.addQr, {}).catch(() => null),
       ]);
+      if (gen !== secretsGen.current) return;
       setPins({ public: pub?.pin ?? '', lan: lan?.pin ?? '' });
       setAddInfo(qr);
     } catch { /* 忽略瞬时失败 */ }
@@ -455,12 +459,13 @@ function PocketSettingsTab({ rpcCall, t }) {
   // 逐类型开关：只关掉这一类事件，其它类照旧。乐观更新 + 失败回滚，
   // 因为 RPC 往返期间用户已经在看开关的状态。
   const setNotifyKind = async (kind, on) => {
-    const before = status?.notifyKinds ?? null;
+    // 只记当前 key 的旧值：并发切两个开关时，第一发失败不能把第二发已成功的也抹回去。
+    const before = status?.notifyKinds?.[kind];
     setStatus((s) => (s ? { ...s, notifyKinds: { ...(s.notifyKinds ?? {}), [kind]: on } } : s));
     try {
       await call(POCKET_ENDPOINTS.notifySetKind, { kind, on });
     } catch (err) {
-      setStatus((s) => (s ? { ...s, notifyKinds: before } : s));
+      setStatus((s) => (s ? { ...s, notifyKinds: { ...(s.notifyKinds ?? {}), [kind]: before } } : s));
       setError(err.message);
     }
   };

@@ -464,6 +464,9 @@ function setNote(text, bad = false) {
   if (!bad) noteTimer = setTimeout(() => { note.hidden = true; }, 4000);
 }
 
+/** 连接兜底导航的代次：500ms 后只有最后一发意图能跳，防止连点两台被旧导航拽回。 */
+let connectGen = 0;
+
 /** 连接：先在本卡内逐行报进度（探测内网 → 退公网 → 打开），
  *  点了就有反应，其它卡片也不受影响。 */
 async function connect(s) {
@@ -482,7 +485,12 @@ async function connect(s) {
     render();
     // Rust 侧已经 navigate 过一次；Android WebView 上它可能不生效，
     // 所以 500ms 后还停在地址簿（页面没被换掉）就自己跳一次。
-    setTimeout(() => { if (url && !document.hidden) window.location.href = url; }, 500);
+    // 代次校验：500ms 内又点了别的机器、或用户已切页，旧兜底导航不能把页面拽回去。
+    const intent = ++connectGen;
+    setTimeout(() => {
+      if (intent !== connectGen || document.hidden) return;
+      if (url) window.location.href = url;
+    }, 500);
   } catch (err) {
     conn[s.id] = { error: String(err?.message ?? err) };
     render();
@@ -495,6 +503,17 @@ async function connect(s) {
 // 再经 pocket://sessions 推过来。本地页从不读远程页面的 DOM——那样既拿不到离线机器，
 // 也会把「已归档」的判定复制一份到壳里（归档集合是注册表的事，只有插件有）。
 let sessionsData = { at: 0, servers: [] };
+/** 抽屉关闭动画的隐藏定时器（F2）：关后 180ms 内再开要取消它。 */
+let drawerHideTimer = 0;
+/** 会话快照代次（F9）：刷新 RPC 的慢回包不能盖掉 SSE 推来的新快照。 */
+let sessionsGen = 0;
+/** 统一落快照：只有代次不小于当前值才生效，旧回包自己早退。 */
+function applySessions(payload, gen) {
+  if (gen < sessionsGen) return false;
+  sessionsGen = gen;
+  sessionsData = payload || sessionsData;
+  return true;
+}
 
 /**
  * 行内模型标签：品牌图标已经说明厂商，名字里那段前缀就省掉，给标题腾宽度。
@@ -813,6 +832,8 @@ function renderDrawer() {
 }
 
 function openDrawer() {
+  // 先撤掉待执行的隐藏：180ms 内关→开时不撤销，rAF 加 .open 后会被旧定时器设 hidden。
+  clearTimeout(drawerHideTimer);
   // 安卓上如果原生壳接管了抽屉，按钮要转给它；没接管（0.3.92 起默认交回页面）
   // 桥会返回 false，这时继续往下开页面自己那一份，否则就是「点了没反应」。
   if (window.PocketUI && window.PocketUI.openDrawer) {
@@ -842,9 +863,9 @@ function openDrawer() {
   requestAnimationFrame(() => drawer.classList.add('open'));
   renderDrawer();
   // 打开才拉一次：抽屉没人看时不打扰任何机器
+  const gen = ++sessionsGen;
   invoke('sessions_refresh').then((payload) => {
-    sessionsData = payload || sessionsData;
-    renderDrawer();
+    if (applySessions(payload, gen)) renderDrawer();
   }).catch(() => { /* 拉不到就显示上一份缓存 */ });
 }
 
@@ -858,8 +879,10 @@ function closeDrawer() {
   mask.hidden = true;
   const trigger = $('#footDrawer');
   if (trigger) trigger.setAttribute('aria-expanded', 'false');
-  // 等过渡结束再 hidden，否则会「唰」地消失
-  setTimeout(() => { drawer.hidden = true; }, 180);
+  // 等过渡结束再 hidden，否则会「唰」地消失。
+  // 存句柄：180ms 内又开抽屉时要取消，否则正文被推开却看不见抽屉（审计 F2）。
+  clearTimeout(drawerHideTimer);
+  drawerHideTimer = setTimeout(() => { drawer.hidden = true; }, 180);
 }
 
 // 原生返回键（MainActivity.kt）关抽屉时调这里：本地页是抽屉的拥有者，
@@ -1677,8 +1700,9 @@ await refresh();
 // 原生聊天页的兜底链也要读这份快照——网页模式下 WebView 停在远程页、本地抽屉不开，
 // 若不在这里写回 sessionsData，切原生落地时 fallbackSession() 扫的还是初始空数组。
 // 存成 promise：网页模式不阻塞首屏，只有原生 chat 没带落地参数时才 await。
+const sessionsGenBoot = ++sessionsGen;
 const sessionsSnapshot = invoke('sessions_refresh')
-  .then((payload) => { sessionsData = payload || sessionsData; return payload; })
+  .then((payload) => { applySessions(payload, sessionsGenBoot); return payload; })
   .catch(() => null);
 // 分屏按钮只给桌面端显示；同时把 Rust 侧的分屏状态捞回来（从远端页回列表时本地状态已丢）
 void syncSplitVisibility();
@@ -1837,7 +1861,8 @@ if (window.__TAURI__?.event) {
   window.__TAURI__.event.listen('pocket://overview-layout', (e) => applyOverviewLayout(e.payload));
   // 抽屉数据：Rust 每 10 秒聚合一次各机器的插件快照，内容变了才推；抽屉开着就重画
   window.__TAURI__.event.listen('pocket://sessions', (e) => {
-    sessionsData = e.payload ?? sessionsData;
+    // SSE 是服务端实时推送，比任何在途的 refresh 回包都新：用最大代次覆盖。
+    applySessions(e.payload, ++sessionsGen);
     if ($('#drawer') && !$('#drawer').hidden) renderDrawer();
   });
 }
@@ -1863,9 +1888,9 @@ $('#drawerSettings')?.addEventListener('click', openSettings);
 $('#footDrawer')?.addEventListener('click', toggleDrawer);
 $('#drawerMask')?.addEventListener('click', closeDrawer);
 $('#drawerRefresh')?.addEventListener('click', () => {
+  const gen = ++sessionsGen;
   invoke('sessions_refresh').then((payload) => {
-    sessionsData = payload || sessionsData;
-    renderDrawer();
+    if (applySessions(payload, gen)) renderDrawer();
   }).catch(() => {});
 });
 // Esc：先收抽屉，再收设置页（手机外接键盘 / 桌面端调试都能用）。

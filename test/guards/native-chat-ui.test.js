@@ -86,7 +86,8 @@ test('附件走 image content part，上限与 lib 对齐', () => {
   assert.match(chatView, /MAX_IMAGE_BASE64_CHARS = 4 \* 1024 \* 1024/, 'Kotlin 侧同值');
   assert.match(send, /MAX_IMAGE_BASE64_CHARS = 4 \* 1024 \* 1024/, 'lib 单图上限 4 MB');
   assert.match(chatView, /\.put\("type", "image"\)[\s\S]{0,200}?\.put\("data", a\.base64\)/, '发送要带 image part 的裸 base64');
-  assert.match(chatView, /streamClient\.sendMessage\(shell\.currentSessionId, text, parts\)/, 'parts 必须传给传输层');
+  assert.match(chatView, /val sessionId = shell\.currentSessionId[\s\S]{0,120}?streamClient\.sendMessage\(sessionId, text, parts\)/,
+    'parts 必须传给传输层，且回包守卫用捕获的会话 id（审计 K5）');
   assert.match(chatView, /private fun addUser\([\s\S]{0,160}?timeMs: Long\? = null,[\s\S]{0,40}?insertIndex: Int = -1/,
     '用户气泡要能带图片、接收历史时间戳，并支持上滑分页插到顶部');
 });
