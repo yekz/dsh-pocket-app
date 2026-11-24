@@ -24,6 +24,16 @@ class UpdateDialog(
   /** 一次检查的结果。空字段表示那份清单里没有对应内容，界面就不假装有。 */
   data class UpdateInfo(val latest: String, val notes: String, val url: String)
 
+  /**
+   * 检查更新的完整结果：成功但无新版、成功且有新版、失败三种状态要能分清。
+   * 以前 bridge 只回 `info:null`，取数失败被当成「已是最新」——这是用户看得到谎言。
+   */
+  data class UpdateResult(
+    val ok: Boolean,
+    val info: UpdateInfo? = null,
+    val error: String = "",
+  )
+
   private val palette: Theme.Palette get() = Theme.palette(context)
 
   init {

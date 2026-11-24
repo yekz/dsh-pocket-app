@@ -55,7 +55,7 @@ test('原生历史：cordis Proxy 双路抛 inject 错时回 200 + ok:false，�
   const res = fakeRes();
   await handler.handleRequest(fakeReq('GET', `${NATIVE_HISTORY_PATH}?sessionId=s1`), res);
   assert.equal(res.statusCode, 200, '取不到宿主服务不能抛异常杀掉宿主进程');
-  assert.deepEqual(JSON.parse(res.body), { ok: false, turns: [], total: 0, nextBefore: 0 }, '失败要报 ok:false，让原生端回滚并重试');
+  assert.deepEqual(JSON.parse(res.body), { ok: false, turns: [], total: 0, nextBefore: 0, images: [] }, '失败要报 ok:false，让原生端回滚并重试');
 });
 
 test('原生发消息：cordis Proxy 双路抛 inject 错时回 503，不把异常冒泡', async () => {

@@ -53,7 +53,7 @@ test('历史轮次折叠态不建活动行，点开才建', () => {
 
 test('每轮独立成块：新消息不覆盖上一轮', () => {
   assert.match(chatView, /class Turn\(/, '一轮的统计页眉 / 活动行 / 正文要收成一个对象（已抽到 ChatTurnModel.kt）');
-  assert.match(chatView, /fun newTurn\(step: Boolean = false\): Turn/, '发消息要新建一轮，不能复用同一个容器');
+  assert.match(chatView, /fun newTurn\(step: Boolean = false, insertIndex: Int = -1\): Turn/, '发消息要新建一轮，不能复用同一个容器');
   assert.doesNotMatch(chatView, /actsBox\.removeAllViews\(\)/, '旧实现清空活动区，会把上一轮吃掉');
 });
 
@@ -87,8 +87,8 @@ test('附件走 image content part，上限与 lib 对齐', () => {
   assert.match(send, /MAX_IMAGE_BASE64_CHARS = 4 \* 1024 \* 1024/, 'lib 单图上限 4 MB');
   assert.match(chatView, /\.put\("type", "image"\)[\s\S]{0,200}?\.put\("data", a\.base64\)/, '发送要带 image part 的裸 base64');
   assert.match(chatView, /streamClient\.sendMessage\(shell\.currentSessionId, text, parts\)/, 'parts 必须传给传输层');
-  assert.match(chatView, /private fun addUser\(text: String, images: List<ChatAttachment> = emptyList\(\), timeMs: Long\? = null\)/,
-    '用户气泡要能带图片，并接收历史事件里的时间戳');
+  assert.match(chatView, /private fun addUser\([\s\S]{0,160}?timeMs: Long\? = null,[\s\S]{0,40}?insertIndex: Int = -1/,
+    '用户气泡要能带图片、接收历史时间戳，并支持上滑分页插到顶部');
 });
 
 test('用户气泡右对齐且按文字自适应宽度', () => {

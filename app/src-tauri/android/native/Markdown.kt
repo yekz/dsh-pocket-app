@@ -48,7 +48,8 @@ object Markdown {
   private const val CODE_PAD_DP = 10f
   private const val RULE_GAP_DP = 8f
   private const val STROKE_PX = 1f
-  /** 每层列表缩进 16dp；首行与续行同宽，圆点画在缩进槽左侧。 */
+  /** 列表标记槽：基础宽度容纳两位数序号与任务框，每层再递增 16dp。 */
+  private const val LIST_MARKER_BASE_DP = 20f
   private const val LIST_INDENT_DP = 16f
   private const val BULLET_RADIUS_DP = 2f
 
@@ -106,24 +107,35 @@ object Markdown {
     override fun chooseHeight(t: CharSequence, s: Int, e: Int, sv: Int, lh: Int, fm: android.graphics.Paint.FontMetricsInt, p: TextPaint) = apply(fm)
   }
 
-  /** 悬挂缩进：首行贴列表左边界，续行对齐到标记后的内容起点。 */
-  private class ListIndent(first: Int, rest: Int) : LeadingMarginSpan.Standard(first, rest)
-
-  /** 无序列表圆点：画在缩进槽中间，不再用「• 」字符占位。 */
-  private class BulletDot(
-    private val color: Int, private val indentPx: Int, private val radiusPx: Float,
+  /**
+   * 列表标记：每个列表项只挂这 LeadingMarginSpan 一个。
+   *
+   * 之前 BulletDot + ListIndent 两个 margin span 叠加，Android 会把两者相加，
+   * 文字缩进翻倍、圆点却画在半个槽处。这里一个 span 既占槽又画标记：
+   * [label] 为空画圆点，否则画有序数字 / 任务框；只在首行画，续行对齐到文字起点。
+   */
+  private class ListMarkerSpan(
+    private val label: String, private val color: Int,
+    private val gutterPx: Int, private val dotRadiusPx: Float,
   ) : LeadingMarginSpan {
-    override fun getLeadingMargin(first: Boolean): Int = indentPx
+    override fun getLeadingMargin(first: Boolean): Int = gutterPx
     override fun drawLeadingMargin(
       canvas: Canvas, paint: Paint, x: Int, dir: Int, top: Int, baseline: Int, bottom: Int,
       text: CharSequence, start: Int, end: Int, first: Boolean, layout: Layout,
     ) {
       if (!first) return
       val old = paint.color
+      val oldAlign = paint.textAlign
       paint.color = color
-      val cx = if (dir > 0) x + indentPx / 2f else x - indentPx / 2f
-      canvas.drawCircle(cx, (top + baseline) / 2f, radiusPx, paint)
+      val cx = if (dir > 0) x + gutterPx / 2f else x - gutterPx / 2f
+      if (dotRadiusPx > 0f) {
+        canvas.drawCircle(cx, (top + baseline) / 2f, dotRadiusPx, paint)
+      } else {
+        paint.textAlign = if (dir > 0) Paint.Align.CENTER else Paint.Align.CENTER
+        canvas.drawText(label, cx, baseline.toFloat(), paint)
+      }
       paint.color = old
+      paint.textAlign = oldAlign
     }
   }
 
@@ -394,14 +406,12 @@ object Markdown {
       if (task != null) {
         val s = out.length
         val checked = task.groupValues[2] == "x" || task.groupValues[2] == "X"
-        val ms = out.length
-        out.append(if (checked) "☑ " else "☐ ")
-        out.setSpan(ForegroundColorSpan(if (checked) palette.pulse else palette.muted),
-          ms, out.length, Spanned.SPAN_EXCLUSIVE_EXCLUSIVE)
         inline(context, palette, out, task.groupValues[3], onLink)
         val depth = (task.groupValues[1].length / 2).coerceAtMost(3)
-        val first = dp(context, LIST_INDENT_DP * (depth + 1))
-        out.setSpan(ListIndent(first, first), s, out.length, Spanned.SPAN_EXCLUSIVE_EXCLUSIVE)
+        val gutter = dp(context, LIST_MARKER_BASE_DP + LIST_INDENT_DP * depth)
+        out.setSpan(ListMarkerSpan(if (checked) "☑" else "☐",
+          if (checked) palette.pulse else palette.muted, gutter, 0f),
+          s, out.length, Spanned.SPAN_EXCLUSIVE_EXCLUSIVE)
         out.append('\n')
         continue
       }
@@ -411,18 +421,16 @@ object Markdown {
         val s = out.length
         val spaces = if (bullet != null) bullet.groupValues[1].length else ordered!!.groupValues[1].length
         val depth = (spaces / 2).coerceAtMost(3)
-        val first = dp(context, LIST_INDENT_DP * (depth + 1))
+        val gutter = dp(context, LIST_MARKER_BASE_DP + LIST_INDENT_DP * depth)
         if (bullet != null) {
           inline(context, palette, out, bullet.groupValues[2], onLink)
-          out.setSpan(BulletDot(palette.ink2, first, dp(context, BULLET_RADIUS_DP).toFloat()),
+          out.setSpan(ListMarkerSpan("", palette.ink2, gutter, dp(context, BULLET_RADIUS_DP).toFloat()),
             s, out.length, Spanned.SPAN_EXCLUSIVE_EXCLUSIVE)
         } else {
-          val ls = out.length
-          out.append(ordered!!.groupValues[2] + ". ")
-          out.setSpan(ForegroundColorSpan(palette.ink2), ls, out.length, Spanned.SPAN_EXCLUSIVE_EXCLUSIVE)
-          inline(context, palette, out, ordered.groupValues[3], onLink)
+          inline(context, palette, out, ordered!!.groupValues[3], onLink)
+          out.setSpan(ListMarkerSpan(ordered.groupValues[2] + ".", palette.ink2, gutter, 0f),
+            s, out.length, Spanned.SPAN_EXCLUSIVE_EXCLUSIVE)
         }
-        out.setSpan(ListIndent(first, first), s, out.length, Spanned.SPAN_EXCLUSIVE_EXCLUSIVE)
         out.append('\n')
         continue
       }
@@ -572,16 +580,14 @@ object Markdown {
         paraGap()
         val s = out.length
         val checked = task.groupValues[2] == "x" || task.groupValues[2] == "X"
-        val ms = out.length
-        out.append(if (checked) "☑ " else "☐ ")
-        out.setSpan(ForegroundColorSpan(if (checked) palette.pulse else palette.muted),
-          ms, out.length, Spanned.SPAN_EXCLUSIVE_EXCLUSIVE)
         inline(context, palette, out, task.groupValues[3], onLink)
         val depth = (task.groupValues[1].length / 2).coerceAtMost(3)
-        val first = dp(context, LIST_INDENT_DP * (depth + 1))
+        val gutter = dp(context, LIST_MARKER_BASE_DP + LIST_INDENT_DP * depth)
         i = appendListContinuations(context, palette, out, lines, i + 1, onLink)
         out.append("\n")
-        out.setSpan(ListIndent(first, first), s, out.length, Spanned.SPAN_EXCLUSIVE_EXCLUSIVE)
+        out.setSpan(ListMarkerSpan(if (checked) "☑" else "☐",
+          if (checked) palette.pulse else palette.muted, gutter, 0f),
+          s, out.length, Spanned.SPAN_EXCLUSIVE_EXCLUSIVE)
         continue
       }
       // 列表
@@ -592,23 +598,18 @@ object Markdown {
         val s = out.length
         val spaces = if (bullet != null) bullet.groupValues[1].length else ordered!!.groupValues[1].length
         val depth = (spaces / 2).coerceAtMost(3)
-        val first = dp(context, LIST_INDENT_DP * (depth + 1))
+        val gutter = dp(context, LIST_MARKER_BASE_DP + LIST_INDENT_DP * depth)
         if (bullet != null) {
           inline(context, palette, out, bullet.groupValues[2], onLink)
         } else {
-          val label = ordered!!.groupValues[2] + ". "
-          val ls = out.length
-          out.append(label)
-          out.setSpan(ForegroundColorSpan(palette.ink2), ls, out.length, Spanned.SPAN_EXCLUSIVE_EXCLUSIVE)
-          inline(context, palette, out, ordered.groupValues[3], onLink)
+          inline(context, palette, out, ordered!!.groupValues[3], onLink)
         }
         i = appendListContinuations(context, palette, out, lines, i + 1, onLink)
         out.append("\n")
-        if (bullet != null) {
-          out.setSpan(BulletDot(palette.ink2, first, dp(context, BULLET_RADIUS_DP).toFloat()),
-            s, out.length, Spanned.SPAN_EXCLUSIVE_EXCLUSIVE)
-        }
-        out.setSpan(ListIndent(first, first), s, out.length, Spanned.SPAN_EXCLUSIVE_EXCLUSIVE)
+        val marker = if (bullet != null) "" else ordered!!.groupValues[2] + "."
+        val radius = if (bullet != null) dp(context, BULLET_RADIUS_DP).toFloat() else 0f
+        out.setSpan(ListMarkerSpan(marker, palette.ink2, gutter, radius),
+          s, out.length, Spanned.SPAN_EXCLUSIVE_EXCLUSIVE)
         continue
       }
       if (line.isBlank()) { pendingPara = true; i++; continue }
@@ -780,16 +781,14 @@ object Markdown {
         gap(false)
         val s = out.length
         val checked = task.groupValues[2] == "x" || task.groupValues[2] == "X"
-        val ms = out.length
-        out.append(if (checked) "☑ " else "☐ ")
-        out.setSpan(ForegroundColorSpan(if (checked) palette.pulse else palette.muted),
-          ms, out.length, Spanned.SPAN_EXCLUSIVE_EXCLUSIVE)
         inline(context, palette, out, task.groupValues[3], onLink)
         val depth = (task.groupValues[1].length / 2).coerceAtMost(3)
-        val first = dp(context, LIST_INDENT_DP * (depth + 1))
+        val gutter = dp(context, LIST_MARKER_BASE_DP + LIST_INDENT_DP * depth)
         i = appendListContinuations(context, palette, out, lines, i + 1, onLink)
         out.append("\n")
-        out.setSpan(ListIndent(first, first), s, out.length, Spanned.SPAN_EXCLUSIVE_EXCLUSIVE)
+        out.setSpan(ListMarkerSpan(if (checked) "☑" else "☐",
+          if (checked) palette.pulse else palette.muted, gutter, 0f),
+          s, out.length, Spanned.SPAN_EXCLUSIVE_EXCLUSIVE)
         continue
       }
       val b = BULLET_RE.find(line)
@@ -799,22 +798,18 @@ object Markdown {
         val s = out.length
         val spaces = if (b != null) b.groupValues[1].length else o!!.groupValues[1].length
         val depth = (spaces / 2).coerceAtMost(3)
-        val first = dp(context, LIST_INDENT_DP * (depth + 1))
+        val gutter = dp(context, LIST_MARKER_BASE_DP + LIST_INDENT_DP * depth)
         if (b != null) {
           inline(context, palette, out, b.groupValues[2], onLink)
         } else {
-          val ls = out.length
-          out.append(o!!.groupValues[2] + ". ")
-          out.setSpan(ForegroundColorSpan(palette.ink2), ls, out.length, Spanned.SPAN_EXCLUSIVE_EXCLUSIVE)
-          inline(context, palette, out, o.groupValues[3], onLink)
+          inline(context, palette, out, o!!.groupValues[3], onLink)
         }
         i = appendListContinuations(context, palette, out, lines, i + 1, onLink)
         out.append("\n")
-        if (b != null) {
-          out.setSpan(BulletDot(palette.ink2, first, dp(context, BULLET_RADIUS_DP).toFloat()),
-            s, out.length, Spanned.SPAN_EXCLUSIVE_EXCLUSIVE)
-        }
-        out.setSpan(ListIndent(first, first), s, out.length, Spanned.SPAN_EXCLUSIVE_EXCLUSIVE)
+        val marker = if (b != null) "" else o!!.groupValues[2] + "."
+        val radius = if (b != null) dp(context, BULLET_RADIUS_DP).toFloat() else 0f
+        out.setSpan(ListMarkerSpan(marker, palette.ink2, gutter, radius),
+          s, out.length, Spanned.SPAN_EXCLUSIVE_EXCLUSIVE)
         continue
       }
       if (line.isBlank()) { pending = true; i++; continue }

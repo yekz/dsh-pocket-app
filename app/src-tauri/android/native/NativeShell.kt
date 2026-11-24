@@ -888,6 +888,18 @@ class NativeShell(
 
   override fun lineRelayReady(): Boolean = hostRelayReady
 
+  /**
+   * 中继目标是不是给这条会话的。换会话时 [hostRelayReady] 还是上一条留下的 true，
+   * 只判它会带着旧目标发首波、吃 503。nav 事件落地时记下目标属于哪条会话，
+   * 这里按会话判；nav 没带会话 id（只换机器）时不收紧，沿用布尔即可。
+   */
+  @Volatile
+  private var relayReadyForSession = ""
+
+  override fun lineRelayReadyFor(sessionId: String): Boolean =
+    hostRelayReady && sessionId.isNotEmpty() &&
+      (relayReadyForSession.isEmpty() || relayReadyForSession == sessionId)
+
   /** 状态里 Rust 记住的中继端口；读不到按 0 处理。 */
   private fun statusPort(raw: String): Int {
     val obj = Json.parseObject(raw) ?: return 0
@@ -1285,6 +1297,7 @@ class NativeShell(
    */
   override fun openSessionInMode(serverId: String, sessionId: String) {
     if (serverId.isEmpty() || sessionId.isEmpty()) return
+    SwitchTiming.begin(sessionId)
     if (bootstrap.viewMode == "native") {
       // 先记下机器+会话再显示画面：chatView.show() 按当前会话判断要不要清屏重拉，
       // 顺序反了就会拿上一条会话的消息铺在新会话上。
@@ -1384,6 +1397,7 @@ class NativeShell(
       }
       // 记下当前会话：顶栏标题与抽屉高亮都靠它。放在成功分支里——
       // 打不开的会话若也记下来，顶栏会显示一条根本没打开的标题。
+      SwitchTiming.mark("nav-ack")
       activity.runOnUiThread {
         currentServerId = serverId
         currentSessionId = sessionId
@@ -1707,15 +1721,34 @@ class NativeShell(
   }
 
   /**
-   * 查一次更新。清单里有比当前更新的版本就回调那份信息，否则回调 null。
+   * 查一次更新。bridge 现在回 `{ok, info}` 或 `{ok:false, error}`：
+   * 取数失败与「真的没新版」分开回，UI 不再把失败说成「已是最新版本」。
    * 版本比较只认数字段：`0.3.10` 必须大于 `0.3.9`，字符串比较会判反。
    */
-  override fun checkUpdate(done: (UpdateDialog.UpdateInfo?) -> Unit) {
+  override fun checkUpdate(done: (UpdateDialog.UpdateResult) -> Unit) {
     NativeShellBridge.submit("shell.checkUpdate").whenComplete { raw, err ->
       val text = raw ?: ""
-      val info = if (err == null && errorOf(text) == null) parseUpdate(text) else null
-      val newer = info != null && compareVersion(info.latest, bootstrap.version) > 0
-      activity.runOnUiThread { done(if (newer) info else null) }
+      val result = when {
+        err != null -> UpdateDialog.UpdateResult(false, error = reasonOf(err.message ?: "桥接失败"))
+        errorOf(text) != null -> UpdateDialog.UpdateResult(false, error = reasonOf(text))
+        else -> {
+          val root = runCatching { org.json.JSONObject(text) }.getOrNull()
+          if (root == null || !root.optBoolean("ok", false)) {
+            val why = root?.optString("error", "").orEmpty().ifEmpty { "更新清单没有返回" }
+            UpdateDialog.UpdateResult(false, error = why)
+          } else {
+            val info = parseUpdate(text)
+            if (info == null) {
+              UpdateDialog.UpdateResult(false, error = "更新清单缺少版本信息")
+            } else if (compareVersion(info.latest, bootstrap.version) > 0) {
+              UpdateDialog.UpdateResult(true, info = info)
+            } else {
+              UpdateDialog.UpdateResult(true)
+            }
+          }
+        }
+      }
+      activity.runOnUiThread { done(result) }
     }
   }
 
@@ -2627,6 +2660,9 @@ class NativeShell(
       // 同帧的 lineRelay 就是 navState 的「relayReady」权威：收到就更新缓存，
       // 让冷启动门禁问本地布尔值，不在主线程同步进桥。
       hostRelayReady = relay != null
+      // 目标属于哪条会话：换会话时旧的 hostRelayReady 还是 true，只判布尔会带着旧目标发首波。
+      val vs = ViewState.fromNav(raw)
+      relayReadyForSession = vs?.sessionId ?: ""
       if (relay != null) {
         val machine = relay.optString("machine", "")
         val instance = LineRelay.forMachine(machine)
@@ -2636,7 +2672,13 @@ class NativeShell(
       }
       // 同一帧的 ViewState 投影送进单一回调：顶栏/底栏/抽屉一次刷齐，
       // 不再让 nav 只登记中继、把「刷哪几栏」留给各事件分支各自猜。
-      ViewState.fromNav(raw)?.let { onViewState(it) }
+      if (vs != null) onViewState(vs)
+      // 目标落地就不再等 700ms 轮询：直接唤醒聊天页起流。connect 会动 View，必须回主线程；
+      // 唤醒带会话 id，只有当前正在看这条时才起，避免上一会话的 nav 迟到把新会话带偏。
+      if (relay != null && vs != null && vs.sessionId.isNotEmpty()) {
+        val target = vs.sessionId
+        activity.runOnUiThread { chatView?.onNavTargetReady(target) }
+      }
       NativeShellBridge.submit("shell.navAck", org.json.JSONObject().put("seq", seq).toString())
     } catch (_: Throwable) {
     }

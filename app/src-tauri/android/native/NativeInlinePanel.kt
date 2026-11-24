@@ -270,12 +270,21 @@ internal class NativeInlinePanel(
     }
     header.addView(Theme.text(activity, 11f, if (group.tint) palette.clayText else palette.faint, bold = group.tint).apply {
       text = group.name
+      // 标题与积分各占一行：长积分换行会把 28dp 的表头撑开，压到下面的模型行。
+      maxLines = 1
+      ellipsize = android.text.TextUtils.TruncateAt.END
       layoutParams = LinearLayout.LayoutParams(0, LinearLayout.LayoutParams.WRAP_CONTENT, 1f)
     })
     if (!group.trailing.isNullOrEmpty()) {
       header.addView(Theme.text(activity, 10f, palette.clayText).apply {
         text = group.trailing
         gravity = Gravity.END
+        maxLines = 1
+        ellipsize = android.text.TextUtils.TruncateAt.END
+        // 限宽，否则 WRAP_CONTENT 的长积分会先量走整行，左侧渠道名塌成零宽看不见。
+        layoutParams = LinearLayout.LayoutParams(
+          LinearLayout.LayoutParams.WRAP_CONTENT, LinearLayout.LayoutParams.WRAP_CONTENT,
+        ).apply { maxWidth = (activity.resources.displayMetrics.widthPixels * 0.45f).toInt() }
       })
     }
     host.addView(header)

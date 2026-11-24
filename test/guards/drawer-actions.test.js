@@ -18,8 +18,9 @@ test('点版本号就检查更新：有新版弹更新框，没有就说已是�
   assert.match(view, /version = Theme\.text\(activity, 10\.5f, p\.muted, Theme\.Face\.MONO\)\.apply \{/);
   assert.match(view, /setOnClickListener \{ checkUpdate\(\) \}/);
   assert.match(view, /private fun checkUpdate\(\) \{/);
-  assert.match(view, /shell\.checkUpdate \{ info ->/);
-  assert.match(view, /UpdateDialog\(activity!!, shell, info\)\.show\(\)/, '有新版必须弹框，不能只写一行字');
+  assert.match(view, /shell\.checkUpdate \{ result ->/);
+  assert.match(view, /result\.info == null/, '没新版才写「已是最新」，取数失败另判');
+  assert.match(view, /UpdateDialog\(activity!!, shell, result\.info\)\.show\(\)/, '有新版必须弹框，不能只写一行字');
 });
 
 test('抽屉自己的动作把反馈写在版本号那一行：底部提示条被抽屉盖住', () => {

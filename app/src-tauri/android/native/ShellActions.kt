@@ -20,6 +20,8 @@ interface ShellActions {
   val relayPort: Int
   /** 中继转发目标是否已落地。冷启动首波请求要等它，端口先到不代表能转发。 */
   fun lineRelayReady(): Boolean
+  /** 中继目标是不是给这条会话的。换会话不能直接沿用上一条留下的 ready 布尔。 */
+  fun lineRelayReadyFor(sessionId: String): Boolean
   val sessionsNote: String
   var statuses: List<LineStatus>
 
@@ -64,7 +66,7 @@ interface ShellActions {
   fun isLandscape(): Boolean
   fun setLandscape(on: Boolean)
   fun openExternal(url: String)
-  fun checkUpdate(done: (UpdateDialog.UpdateInfo?) -> Unit)
+  fun checkUpdate(done: (UpdateDialog.UpdateResult) -> Unit)
   fun attachWebView(view: WebView)
   fun currentWebView(): WebView?
   fun scanAdd()

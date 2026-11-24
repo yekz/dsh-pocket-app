@@ -621,7 +621,10 @@ fn dispatch_inner(method: &str, params: &str) -> String {
                 Some(doc) => doc.to_string(),
                 None => json!({ "error": "读取任务计数失败" }).to_string(),
             }
-        }        Method::CheckUpdate => json!({ "info": crate::fetch_update_info() }).to_string(),
+        }        Method::CheckUpdate => match crate::fetch_update_info_result() {
+            Ok(info) => json!({ "ok": true, "info": info }).to_string(),
+            Err(reason) => json!({ "ok": false, "error": reason }).to_string(),
+        },
         Method::NotifySet => {
             let id = field(params, "id");
             let on = serde_json::from_str::<Value>(params)

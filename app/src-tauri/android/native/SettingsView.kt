@@ -117,11 +117,11 @@ class SettingsView(
     val updateRow = settingRow("检查更新", versionValue)
     updateRow.setOnClickListener {
       shell.flash("正在检查更新…")
-      shell.checkUpdate { info ->
-        if (info == null) {
-          shell.flash("已是最新版本")
-        } else {
-          UpdateDialog(activity, shell, info).show()
+      shell.checkUpdate { result ->
+        when {
+          !result.ok -> shell.flash("检查失败：${result.error.ifEmpty { "请稍后再试" }}")
+          result.info == null -> shell.flash("已是最新版本")
+          else -> UpdateDialog(activity, shell, result.info).show()
         }
       }
     }

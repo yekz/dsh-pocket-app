@@ -685,7 +685,7 @@ class LivePanelView(private val activity: Activity, private val shell: ShellActi
     )
     // 时长与状态无关：无论是否收工，都只报跑了多久。
     // 在跑与否由行首那颗点表示，文字不重复说一遍。
-    row.addView(side(elapsed(member.startAt), hot = member.running), sideLp())
+    row.addView(side(elapsed(member.activeMs), hot = member.running), sideLp())
     // 读不到 token 就空着这一格：0 是「测到零」，null 是「没有这个数」，不能混。
     val tokenText = formatWan(member.tokens)
     if (tokenText.isNotEmpty()) row.addView(side(tokenText, hot = member.running), sideLp())
@@ -868,10 +868,14 @@ class LivePanelView(private val activity: Activity, private val shell: ShellActi
     return "%02d:%02d".format(c.get(Calendar.HOUR_OF_DAY), c.get(Calendar.MINUTE))
   }
 
-  /** 从 startAt 到现在的时长。运行时长比开始时刻更有用——一眼看出谁跑了多久。 */
-  private fun elapsed(startAt: Long): String {
-    if (startAt <= 0) return "时长未知"
-    val mins = (System.currentTimeMillis() - startAt).coerceAtLeast(0L) / 60_000L
+  /**
+   * 智能体的活跃时长。宿主 subagentTiming 给的是已结束 turn 累计 + 当前 turn 区间，
+   * 不再用 catalog.createdAt 冒充——同一批 fork 的创建时刻相同，会画出一排一样的数。
+   * 读不到就写「时长未知」，不拿存在时长假充运行时长。
+   */
+  private fun elapsed(activeMs: Long?): String {
+    if (activeMs == null || activeMs < 0) return "时长未知"
+    val mins = activeMs / 60_000L
     val hours = mins / 60
     val rest = mins % 60
     return when {
@@ -911,7 +915,14 @@ data class LiveSnapshot(
 data class LiveTodo(val content: String, val status: String)
 
 /** 团队卡的一员：startAt 算「已运行 N 分钟」，tokens 是子会话累计消耗（null = 没读到）。 */
-data class LiveAgent(val label: String, val startAt: Long, val running: Boolean, val tokens: Long? = null)
+data class LiveAgent(
+  val label: String,
+  val startAt: Long,
+  val running: Boolean,
+  val tokens: Long? = null,
+  /** 活跃时长（毫秒）：取自宿主 subagentTiming，null = 读不到，不回退到创建时刻。 */
+  val activeMs: Long? = null,
+)
 
 data class LiveGoal(
   val objective: String,
@@ -1113,12 +1124,14 @@ fun parseLiveSnapshot(raw: String?): LiveSnapshot? {
     for (i in 0 until memberArray.length()) {
       val member = memberArray.optJSONObject(i) ?: continue
       val tokenValue = member.optLong("tokens", -1L)
+      val activeValue = member.optLong("activeMs", -1L)
       members.add(
         LiveAgent(
           label = member.optString("label", member.optString("id", "")),
           startAt = member.optLong("startAt", 0L),
           running = member.optBoolean("running", false),
           tokens = if (tokenValue >= 0) tokenValue else null,
+          activeMs = if (activeValue >= 0) activeValue else null,
         ),
       )
     }

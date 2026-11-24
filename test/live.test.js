@@ -284,7 +284,7 @@ test('成员明细：列全部子代，在跑的排前面，再按开始时间�
   });
   assert.deepEqual(out.members.map((m) => m.id), ['run1', 'run2', 'idle', 'old'], '在跑的在前，其余按开始时间倒序');
   assert.deepEqual(out.members.map((m) => m.running), [true, true, false, false]);
-  assert.deepEqual(out.members[0], { id: 'run1', label: '阶段零 API', startAt: 300, running: true, tokens: null });
+  assert.deepEqual(out.members[0], { id: 'run1', label: '阶段零 API', startAt: 300, running: true, tokens: null, activeMs: null });
 });
 
 // ---- 子代理消耗 token（浮窗团队卡右侧读数）----

@@ -48,6 +48,8 @@ class NativeStreamClient(
   }
 
   @Volatile private var stopped = false
+  /** SSE 当前是否连着。换会话据此判断是否复用长连，不必每次掐掉 TCP + 上游重建。 */
+  @Volatile private var connected = false
   @Volatile private var port: Int = 0
   @Volatile private var lastEventId: String? = null
   @Volatile private var connection: HttpURLConnection? = null
@@ -59,10 +61,19 @@ class NativeStreamClient(
   private val main = Handler(Looper.getMainLooper())
   private var thread: Thread? = null
 
+  /** 这条端口上的流是否还活着：同目标切会话就靠它复用长连。 */
+  fun isLive(port: Int): Boolean = connected && !stopped && this.port == port && thread != null
+
   fun start(port: Int) {
-    if (thread != null) return
+    // 换机器时端口变了，旧线程还挂着：不先拆掉它，下面的 thread != null 会让新端口起不来，
+    // 流就一直连着上一台的目标。同端口的重复调用（connect 被多次触发）才该忽略。
+    if (thread != null) {
+      if (this.port == port) return
+      stop()
+    }
     this.port = port
     stopped = false
+    connected = false
     generation++
     val gen = generation
     lastPostedSeq = 0L
@@ -72,6 +83,7 @@ class NativeStreamClient(
 
   fun stop() {
     stopped = true
+    connected = false
     generation++
     try { connection?.disconnect() } catch (_: Throwable) {}
     thread = null
@@ -170,6 +182,45 @@ class NativeStreamClient(
   }
 
   /**
+   * 只重取会话图片清单：一轮结束后图可能新落盘，历史正文已经画过就不必再拉整页。
+   *
+   * 走 mode=images 轻量模式：服务端只折图片引用，跳过 deriveTurns 与整段 turns 序列化。
+   * 以前用 fetchHistoryPage(limit=1)，limit 只裁返回条数，服务端照样派生 200 条事件，
+   * 为读一个 images 字段付整段历史的 CPU 与字节。
+   */
+  fun fetchImages(sessionId: String, callback: (JSONArray?) -> Unit) {
+    val targetPort = port
+    if (targetPort <= 0 || sessionId.isEmpty()) {
+      main.post { callback(null) }
+      return
+    }
+    Thread({
+      var conn: HttpURLConnection? = null
+      var result: JSONArray? = null
+      try {
+        val query = URLEncoder.encode(sessionId, "UTF-8")
+        val path = NATIVE_HISTORY_PATH + "?sessionId=" + query + "&mode=images"
+        val url = URL("http://" + hostFor(targetPort) + ":" + targetPort + path)
+        conn = url.openConnection() as HttpURLConnection
+        conn.requestMethod = "GET"
+        conn.connectTimeout = CONNECT_TIMEOUT_MS
+        conn.readTimeout = HISTORY_TIMEOUT_MS
+        conn.setRequestProperty("Accept", "application/json")
+        if (conn.responseCode in 200..299) {
+          val text = conn.inputStream.bufferedReader().use { it.readText() }
+          val body = runCatching { JSONObject(text) }.getOrNull()
+          if (body?.optBoolean("ok", false) == true) result = body.optJSONArray("images")
+        }
+      } catch (_: Throwable) {
+        result = null
+      } finally {
+        conn?.disconnect()
+      }
+      main.post { callback(result) }
+    }, "native-images").apply { isDaemon = true; start() }
+  }
+
+  /**
    * 拉宿主真实投影统计：GET /__dsh-pocket/native/stats?sessionId=…
    *
    * 底栏四项（轮/步、tok/s、缓存命中、上下文占用）只在这里取。
@@ -258,6 +309,8 @@ class NativeStreamClient(
   private fun loop(gen: Int) {
     var backoff = 500L
     while (!stopped && gen == generation) {
+      // 每次重连先熄状态：断线期间不能让换会话误判为可复用。
+      connected = false
       try {
         connectOnce(gen)
         backoff = 500L
@@ -294,6 +347,7 @@ class NativeStreamClient(
         "SSE HTTP " + conn.responseCode + (if (detail.isNullOrEmpty()) "" else " · " + detail),
       )
     }
+    connected = true
     postState(State.CONNECTED, "")
 
     val reader = BufferedReader(InputStreamReader(conn.inputStream, Charsets.UTF_8))

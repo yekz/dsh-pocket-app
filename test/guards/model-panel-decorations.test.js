@@ -42,8 +42,26 @@ test('能力端点读 keywords.json 与积分快照，各自容错', () => {
   assert.match(caps, /catch/, '读失败吞掉，不影响模型列表');
 });
 
-test('models.list 结果带 keywords/credits，积分写进各分组供组尾显示', () => {
+test('models.list 结果带 keywords/credits，积分按渠道写进对应分组供组尾显示', () => {
   assert.match(caps, /result\.keywords/, '结果带关键词规则');
-  assert.match(caps, /result\.credits/, '结果带积分');
-  assert.match(caps, /g\.credits = creditsText/, '积分写进分组，组尾才显示');
+  assert.match(caps, /result\.credits/, '结果带顶层全局积分串');
+  assert.match(caps, /creditsForModelGroup/, '按供应商匹配分组，组尾只显示本渠道积分');
+  assert.doesNotMatch(caps, /g\.credits = creditsText/, '不许把同一串全局积分写进每个分组');
+});
+
+test('模型分组标题用宿主渠道名，不用 provider id', () => {
+  const chat = read('app/src-tauri/android/native/NativeChatView.kt');
+  const start = chat.indexOf('private fun buildModelGroups(');
+  const body = chat.slice(start, chat.indexOf('\n  private fun ', start + 1));
+  assert.match(body, /val channelName = group\.optString\("name", ""\)\.ifEmpty \{ provider \}/, '标题优先用宿主 name');
+  assert.match(body, /NativeInlinePanel\.Group\(channelName, rows/, '分组标题传渠道名');
+});
+
+test('分组标题左侧渠道名与右侧积分都单行，长积分不挤掉渠道名', () => {
+  const start = panel.indexOf('private fun addGroup(');
+  const body = panel.slice(start, panel.indexOf('private fun buildRow(', start));
+  assert.equal((body.match(/maxLines = 1/g) || []).length, 2, '标题两侧都只画一行');
+  assert.equal((body.match(/ellipsize =/g) || []).length, 2, '标题两侧超长都省略');
+  assert.match(body, /maxWidth/, '积分宽度受限，不能把左侧渠道名挤成零宽');
+  assert.match(body, /gravity = Gravity\.END/, '积分靠右');
 });

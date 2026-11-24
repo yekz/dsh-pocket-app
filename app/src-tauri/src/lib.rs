@@ -1845,9 +1845,9 @@ const UPDATE_TIMEOUT_MS: u64 = 8000;
 ///
 /// 只做「取回来放着」，比版本号、挑哪个包这些判断留给用它的地方——
 /// 壳只需要知道「最新版本号是多少、这一端该下哪个文件」。
-pub(crate) fn fetch_update_info() -> Option<serde_json::Value> {
+pub(crate) fn fetch_update_info_result() -> Result<serde_json::Value, String> {
     if UPDATE_URL.is_empty() {
-        return None;
+        return Err("还没配更新服务器".to_string());
     }
     // 这里**不能**用探测那套 agent：探活要的是「到底通不通」，所以 redirects(0)，
     // 而清单地址在服务器上是一次 301（`/dsh-pocket/update.json` → `/update.json`），
@@ -1860,13 +1860,18 @@ pub(crate) fn fetch_update_info() -> Option<serde_json::Value> {
         .get(UPDATE_URL)
         .set("user-agent", concat!("dsh-pocket-app/", env!("CARGO_PKG_VERSION")))
         .call()
-        .ok()?;
-    let body = res.into_string().ok()?;
-    let data: serde_json::Value = serde_json::from_str(&body).ok()?;
+        .map_err(|e| format!("取更新清单失败：{e}"))?;
+    let body = res.into_string().map_err(|e| format!("更新清单读取失败：{e}"))?;
+    let data: serde_json::Value = serde_json::from_str(&body).map_err(|e| format!("更新清单格式错误：{e}"))?;
     if !data.get("version").is_some_and(|v| v.is_string()) {
-        return None;
+        return Err("更新清单缺少版本号".to_string());
     }
-    Some(data)
+    Ok(data)
+}
+
+/// 后台轮询只要 Option：失败就保持上一次缓存，界面不该因为一次抖动就丢掉已知清单。
+pub(crate) fn fetch_update_info() -> Option<serde_json::Value> {
+    fetch_update_info_result().ok()
 }
 
 /// 取到清单后推给已经开着的页面。

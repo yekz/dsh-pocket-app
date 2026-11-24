@@ -67,16 +67,21 @@ internal class ChatSessionController(
   private val onCardTick: () -> Unit,
   private val onCardsCleared: () -> Unit,
 ) {
-  // ---- 轮询句柄：调度归控制器，tick 的具体取数与渲染交给 View ----
-  private var cardPoll: Runnable? = null
+  // ---- 轮询：三个 tick 共用一个 Handler Runnable ----
+  // 原来 stats/queue/card 各起一条 postDelayed，每拍各自 onFrame 对齐一次会话、各自排一次。
+  // 合成一条 tick：每拍只对齐一次会话，按计数分派到各自的间隔，三个回调的频次不变。
+  /** 统一 tick 的句柄。 */
   private var statsPoll: Runnable? = null
-  private var queuePoll: Runnable? = null
+  /** tick 计数：THz 间隔换算成拍数，保住 stats 2500 / queue 2000 / card 2500 的原有频次。 */
+  private var pollTickCount = 0L
 
   companion object {
     const val STATS_POLL_MS = 2500L
     const val QUEUE_POLL_MS = 2000L
     const val CARD_POLL_MS = 2500L
     const val CARD_FIRST_DELAY_MS = 800L
+    /** 统一 tick 周期：取三个间隔的最大公约数，分派时用计数还原各自间隔。 */
+    const val POLL_TICK_MS = 500L
     /** 首波历史最多试三次：三次都失败说明目标确实没就绪，再试只是刷日志。 */
     const val MAX_WAVE1_TRIES = 3
   }
@@ -116,62 +121,47 @@ internal class ChatSessionController(
     return true
   }
 
-  /** 提问卡轮询：首次 800ms 后起，之后按间隔。 */
-  fun startCardPoll() {
-    stopCardPoll()
-    val task = object : Runnable {
-      override fun run() {
-        onCardTick()
-        scheduler.postDelayed(this, CARD_POLL_MS)
-      }
+  /**
+   * 统一轮询 tick：一条 Runnable 驱动 stats / queue / card 三个回调。
+   *
+   * 每拍只做一次 [syncFromShell]。换会话时本次不补排——connect 会重排，避免旧会话
+   * 的 tick 继续取数。三个回调按各自间隔的拍数触发，频次与合并前三定时器完全一致。
+   */
+  private val pollTick = object : Runnable {
+    override fun run() {
+      if (syncFromShell()) return
+      pollTickCount += 1
+      // 单调计数取模：三个周期互不干扰。stats 每 5 拍、queue 每 4 拍、card 每 5 拍（首次错开）。
+      if (pollTickCount % (STATS_POLL_MS / POLL_TICK_MS) == 0L) onStatsTick()
+      if (pollTickCount % (QUEUE_POLL_MS / POLL_TICK_MS) == 0L) onQueueTick()
+      if (pollTickCount >= CARD_FIRST_DELAY_MS / POLL_TICK_MS &&
+        (pollTickCount - CARD_FIRST_DELAY_MS / POLL_TICK_MS) % (CARD_POLL_MS / POLL_TICK_MS) == 0L
+      ) onCardTick()
+      scheduler.postDelayed(this, POLL_TICK_MS)
     }
-    cardPoll = task
-    scheduler.postDelayed(task, CARD_FIRST_DELAY_MS)
   }
 
-  fun stopCardPoll() {
-    cardPoll?.let { scheduler.removeCallbacks(it) }
-    cardPoll = null
+  /** 一次起齐三条轮询。首次延后一拍，让首屏历史与流先站稳。 */
+  fun startAllPolls() {
+    stopAllPolls()
+    pollTickCount = 0
+    statsPoll = pollTick
+    scheduler.postDelayed(pollTick, CARD_FIRST_DELAY_MS)
+  }
+
+  fun stopAllPolls() {
+    statsPoll?.let { scheduler.removeCallbacks(it) }
+    statsPoll = null
     onCardsCleared()
   }
 
-  /** 统计轮询：每拍先对齐会话，已切换则本次不补排（connect 会重排）。 */
-  fun startStatsPoll() {
-    stopStatsPoll()
-    val task = object : Runnable {
-      override fun run() {
-        if (syncFromShell()) return
-        onStatsTick()
-        scheduler.postDelayed(this, STATS_POLL_MS)
-      }
-    }
-    statsPoll = task
-    scheduler.postDelayed(task, STATS_POLL_MS)
-  }
-
-  fun stopStatsPoll() {
-    statsPoll?.let { scheduler.removeCallbacks(it) }
-    statsPoll = null
-  }
-
-  /** 排队消息轮询：每拍先对齐会话。 */
-  fun startQueuePoll() {
-    stopQueuePoll()
-    val task = object : Runnable {
-      override fun run() {
-        if (syncFromShell()) return
-        onQueueTick()
-        scheduler.postDelayed(this, QUEUE_POLL_MS)
-      }
-    }
-    queuePoll = task
-    scheduler.postDelayed(task, QUEUE_POLL_MS)
-  }
-
-  fun stopQueuePoll() {
-    queuePoll?.let { scheduler.removeCallbacks(it) }
-    queuePoll = null
-  }
+  // 兼容原调用点：三个 start 都归一到同一条 tick，重复调用被 startAllPolls 的 stop 吞掉。
+  fun startStatsPoll() = startAllPolls()
+  fun startQueuePoll() = startAllPolls()
+  fun startCardPoll() = startAllPolls()
+  fun stopStatsPoll() = stopAllPolls()
+  fun stopQueuePoll() = stopAllPolls()
+  fun stopCardPoll() = stopAllPolls()
 
   /** 当前画面属于哪条会话：换会话要整块重画，实时帧也只认这条。 */
   var renderedSessionId: String = ""
@@ -217,6 +207,21 @@ internal class ChatSessionController(
 
   /** 历史只拉一次；首连失败时回滚，让下一次 try 能补拉。 */
   var historyLoaded: Boolean = false
+
+  // ---- 历史向上分页：游标跟着会话走，换会话必须清零，否则把上一条会话的页接进新会话 ----
+  /** 下一页起点：后端只回 seq < before 的轮。首屏回包的 nextBefore 写这里。 */
+  var historyBefore: Int = 0
+  /** 还有没有更早的轮；首屏 nextBefore=0 表示已经到最早。 */
+  var historyHasMore: Boolean = false
+  /** 一次只发一个分页请求：到顶监听会被补偿滚动反复触发，没有锁会连拉同一页。 */
+  var historyLoading: Boolean = false
+
+  /** 清掉分页游标与加载锁。换会话、关页时随 resetTiming 一起调。 */
+  fun resetHistoryPaging() {
+    historyBefore = 0
+    historyHasMore = false
+    historyLoading = false
+  }
 
   /** 首帧与末帧时间，用于进行中文案的实时耗时。 */
   var firstFrameMs: Long = 0L
@@ -264,6 +269,7 @@ internal class ChatSessionController(
   /** 换会话或关页时清掉计时与历史标记，逻辑集中在这里。 */
   fun resetTiming() {
     historyLoaded = false
+    resetHistoryPaging()
     pendingLocal.clear()
     firstFrameMs = 0L
     lastFrameMs = 0L

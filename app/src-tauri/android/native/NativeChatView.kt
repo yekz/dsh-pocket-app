@@ -887,8 +887,9 @@ class NativeChatView(private val activity: Activity, private val shell: ShellAct
     historyLoaded = true
     // 从发起历史请求起就开缓冲：复用长连时，新会话的帧可能在历史回包前就到。
     // 若等 renderHistory 才开，这段帧会先画进旧画面、再被 removeAllViews 抹掉，用户看到闪一下。
+    // 重试时窗已经开着，不能再清——那批帧是本会话的真帧，清了就再也补不回来。
+    if (!historyRendering) pendingFrames.clear()
     historyRendering = true
-    pendingFrames.clear()
     // 只拉最近 8 轮：历史太多时一次 inflate 上千 View 会卡死/被系统杀（真机实测）。
     streamClient.fetchHistoryPage(sessionId, 0, 8) { body ->
       // 回调可能跨会话落地：不是当前会话的历史一律不画，否则上一会话的消息会串进新会话。
@@ -2128,8 +2129,10 @@ class NativeChatView(private val activity: Activity, private val shell: ShellAct
       if (sessionImageDialog !== dialog || !session.belongsTo(sessionId) || dataUrl.isNullOrEmpty()) return@fetch
       Thread({
         val full = runCatching {
-          val bytes = Base64.decode(dataUrl.substring(dataUrl.indexOf(',') + 1), Base64.NO_WRAP)
-          decodeFull(bytes, resources.displayMetrics.widthPixels.coerceAtLeast(1))
+          // decodeFull 收 base64 字符串（它内部自己解字节并算采样率）；此前误传了解好的
+          // ByteArray，Kotlin 编译期类型不匹配，导致整个 release 构建起不来。
+          val base64 = dataUrl.substring(dataUrl.indexOf(',') + 1)
+          decodeFull(base64, resources.displayMetrics.widthPixels.coerceAtLeast(1))
         }.getOrNull()
         post {
           if (sessionImageDialog !== dialog) {
@@ -2981,6 +2984,8 @@ class NativeChatView(private val activity: Activity, private val shell: ShellAct
     for (i in 0 until modelGroupsJson.length()) {
       val group = modelGroupsJson.optJSONObject(i) ?: continue
       val provider = group.optString("id", "")
+      // 分组标题画宿主给的渠道名：id 是机器键（deepseek-account），不给人看。
+      val channelName = group.optString("name", "").ifEmpty { provider }
       val models = group.optJSONArray("models") ?: JSONArray()
       val rows = ArrayList<NativeInlinePanel.Row>()
       for (j in 0 until models.length()) {
@@ -3029,7 +3034,7 @@ class NativeChatView(private val activity: Activity, private val shell: ShellAct
       if (rows.isNotEmpty()) {
         val credits = group.optString("credits", "")
         val trailing = if (credits.isEmpty()) null else "积分 $credits"
-        out.add(NativeInlinePanel.Group(provider, rows, tint = true, trailing = trailing))
+        out.add(NativeInlinePanel.Group(channelName, rows, tint = true, trailing = trailing))
       }
     }
     return out

@@ -463,6 +463,11 @@ class RelayInstance(val ip: String, val port: Int) {
   /** 只记页面级导航：静态资源与 API 不记，否则一个首屏就是几十行。 */
   private fun isNav(head: Head): Boolean {
     if (head.method != "GET") return false
+    // 原生聊天页的数据端点不是页面导航。HttpURLConnection 不设 sec-fetch-dest，
+    // 路径又没有扩展名，会被下面的兜底判成导航：每条 stats/queue/history 都触发
+    // refreshTarget（同步 navState + settings.json 磁盘读 + 锁），每 2.5s 一拍。
+    // 这里在兜底之前直接排除，目标仍由 currentTarget() 从 applyNav 推送的缓存取。
+    if (head.path.startsWith("/__dsh-pocket/native/")) return false
     if (head.path.startsWith("/plugins/")) return false
     val dest = head.header("sec-fetch-dest")
     if (dest != null) return dest == "document"

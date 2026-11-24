@@ -681,7 +681,7 @@ test('团队卡一行一个成员，右侧按万显示消耗 token', () => {
   assert.match(row, /side\(tokenText, hot = member\.running\)/, '右侧的 token 读数复用侧栏文字样式');
   // 时长与 token 是两件独立的事：时长答「跑了多久」，token 答「烧了多少」。
   // 都压在同一行；在跑/收工由行首状态点区分，文字不重复说「已运行/已结束」。
-  assert.match(row, /side\(elapsed\(member\.startAt\), hot = member\.running\)/, '时长必须在同一行');
+  assert.match(row, /side\(elapsed\(member\.activeMs\), hot = member\.running\)/, '时长必须用活跃时长，不能用 createdAt');
   assert.doesNotMatch(row, /已运行|已结束/, '状态词不再重复占宽度');
 
   // token 数按万显示：除以 1e4、一位小数；读不到就不画这一格，不能写 0。
@@ -694,4 +694,8 @@ test('团队卡一行一个成员，右侧按万显示消耗 token', () => {
   // JSON → 快照：缺 token 要给 null，不画 0。
   assert.match(panel, /member\.optLong\("tokens", -1L\)/, '从 JSON 读 token');
   assert.match(panel, /data class LiveAgent\([^)]*tokens: Long\?/, '快照成员带可选 token');
+  assert.match(panel, /member\.optLong\(\"activeMs\", -1L\)/, '从 JSON 读活跃时长');
+  assert.match(panel, /activeMs = if \(activeValue >= 0\) activeValue else null/, '读不到给 null');
+  const elapsedFn = panel.slice(panel.indexOf('private fun elapsed('), panel.indexOf('private fun withAlpha('));
+  assert.match(elapsedFn, /activeMs == null.*时长未知/, '缺时长显示未知，不回退到创建时刻');
 });

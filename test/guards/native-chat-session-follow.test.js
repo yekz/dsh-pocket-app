@@ -25,9 +25,9 @@ function bodyOf(source, signature) {
 }
 
 test('统计轮询每拍先对齐壳的目标会话', () => {
-  // 轮询调度已抽到 ChatSessionController，对齐判定与 tick 都在控制器内。
+  // 轮询调度已抽到 ChatSessionController；stats/queue/card 合成一条 tick，对齐判定在 tick 内。
   const ctrl = readFileSync(new URL('../../app/src-tauri/android/native/ChatSessionController.kt', import.meta.url), 'utf8');
-  const body = bodyOf(ctrl, 'fun startStatsPoll()');
+  const body = bodyOf(ctrl, 'private val pollTick');
   assert.ok(body.includes('syncFromShell()'), '轮询要先对齐会话，否则换会话后读数永久冻结');
   assert.match(body, /if \(syncFromShell\(\)\) return/, '已切换时本次 tick 不再补排，避免重复定时器');
 });

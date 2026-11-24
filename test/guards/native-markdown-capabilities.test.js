@@ -86,7 +86,7 @@ test('引用块、斜体、删除线、任务列表都进 inline 解析', () => 
 
 test('标题用衬线字面，列表按层级缩进', () => {
   assert.equal((md.match(/TypefaceSpan\("serif"\)/g) ?? []).length >= 2, true, '两条路径的标题都要衬线');
-  assert.match(md, /class BulletDot/, '无序列表圆点要画出来，不是文本前缀');
+  assert.match(md, /class ListMarkerSpan/, '无序列表圆点由单一标记 span 画出来');
   assert.match(md, /depth/, '列表缩进要按层级算');
 });
 
@@ -141,10 +141,8 @@ test('列表首行与续行同缩进，圆点画在缩进槽里', () => {
   assert.match(md, /LIST_INDENT_DP = 16f/, '每层列表 16dp');
   assert.match(md, /BULLET_RADIUS_DP = 2f/, '圆点半径具名');
   assert.match(md, /fun appendListContinuations\(/, '惰性续行要并入当前列表项');
-  assert.doesNotMatch(md, /ListIndent\(first, first \+ dp\(context, 18f\)\)/,
-    '不许再让续行比首行多缩进 18dp');
-  assert.ok((md.match(/ListIndent\(first, first\)/g) ?? []).length >= 3,
-    '两条路径与引用内部都用同宽缩进');
+  assert.match(md, /class ListMarkerSpan/, '首行与续行由同一个标记 span 控制，缩进同宽');
+  assert.doesNotMatch(md, /class ListIndent/, '不许再叠加第二个 margin span');
   for (const sig of ['fun renderInto(', 'fun render(']) {
     const body = bodyOf(md, sig);
     assert.match(body, /appendListContinuations\(/, sig + ' 要把续行并入列表项');

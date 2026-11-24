@@ -19,6 +19,8 @@ import {
   splitKeywords,
   keywordGroupOf,
   creditsFromSnapshot,
+  creditsBySupplier,
+  creditsForModelGroup,
 } from '../lib/agui-capabilities.mjs';
 
 function readRes(res) {
@@ -44,7 +46,7 @@ async function post(handler, input) {
   return { status, data: dataLine ? JSON.parse(dataLine.slice(6)) : null };
 }
 
-function harness({ gatewayImpl, apiProxy, questionCards, answerQuestion } = {}) {
+function harness({ gatewayImpl, apiProxy, questionCards, answerQuestion, creditsOf } = {}) {
   const calls = { gateway: [], api: [], respond: [], answer: [] };
   const gateway = {
     invoke: gatewayImpl || (async (req) => {
@@ -73,6 +75,7 @@ function harness({ gatewayImpl, apiProxy, questionCards, answerQuestion } = {}) 
     answerQuestion: answerQuestion === undefined
       ? undefined
       : async (sessionId, rpcId, payload) => { calls.answer.push({ sessionId, rpcId, payload }); return answerQuestion(sessionId, rpcId, payload); },
+    creditsOf: creditsOf || (async () => null),
   });
   return { handler, calls, gateway, proxy };
 }
@@ -290,4 +293,69 @@ test('creditsFromSnapshot 折叠各账号余额，没数据回 null 不写 0', (
   assert.equal(creditsFromSnapshot(snap), 'WorkBuddy 100 · WorkBuddy 50');
   assert.equal(creditsFromSnapshot({ groups: [] }), null);
   assert.equal(creditsFromSnapshot(null), null);
+});
+
+test('creditsBySupplier 按渠道归集余额，同名渠道的多个区域合到一条', () => {
+  const snap = { groups: [
+    { name: 'WorkBuddy', accounts: [{ credits: 100 }] },
+    { name: 'WorkBuddy 国内版', accounts: [{ credits: 50 }] },
+    { name: 'Trae', accounts: [{ credits: 20 }, { credits: null }] },
+  ] };
+  const map = creditsBySupplier(snap);
+  assert.equal(map.get('workbuddy'), 'WorkBuddy 100');
+  assert.equal(map.get('workbuddy国内版'), 'WorkBuddy 国内版 50');
+  assert.equal(map.get('trae'), 'Trae 20');
+  assert.equal(creditsBySupplier(null).size, 0);
+});
+
+test('creditsForModelGroup 只取匹配渠道的余额，没匹配不拿全局串兜底', () => {
+  const map = creditsBySupplier({ groups: [
+    { name: 'WorkBuddy', accounts: [{ credits: 100 }] },
+    { name: 'Trae', accounts: [{ credits: 20 }] },
+  ] });
+  assert.equal(creditsForModelGroup({ id: 'workbuddy', name: 'WorkBuddy' }, map), 'WorkBuddy 100');
+  assert.equal(creditsForModelGroup({ id: 'trae-global' }, map), 'Trae 20', '区域后缀也应归到同一渠道');
+  assert.equal(creditsForModelGroup({ id: 'mystery', name: '未知渠道' }, map), null);
+  assert.equal(creditsForModelGroup({}, map), null, '没有分组键就不猜');
+});
+
+test('models.list 真机分组 id 不收到全局积分串', async () => {
+  const ids = ['deepseek-account', 'modlens-our-free-model', 'qoder', 'qoder-global'];
+  const apiProxy = { sessions: { models: async () => ({ result: { ok: true, value: {
+    groups: ids.map((id) => ({ id, models: [{ id: id + '-m', name: 'M' }] })),
+  } } }) } };
+  const creditsOf = async () => ({ groups: [
+    { name: 'WorkBuddy', accounts: [{ credits: 3091 }] },
+    { name: 'Trae', accounts: [{ credits: 2100 }] },
+    { name: 'Qoder', accounts: [{ credits: 1058 }] },
+  ] });
+  const { handler } = harness({ apiProxy, creditsOf });
+  const { data } = await post(handler, { action: 'models.list', sessionId: 's1' });
+  assert.equal(data.credits, 'WorkBuddy 3091 · Trae 2100 · Qoder 1058');
+  assert.equal(data.groups[0].credits, undefined, 'DeepSeek 账户组没有对应渠道');
+  assert.equal(data.groups[1].credits, undefined, 'modlens 免费模型组没有对应渠道');
+  for (const g of data.groups) {
+    assert.notEqual(g.credits, data.credits, g.id + ' 不能拿到全局积分串');
+  }
+  assert.match(data.groups[2].credits, /^Qoder 1058/, 'Qoder 组只拿自己的余额');
+});
+
+test('models.list 按渠道把积分写进对应分组，不把全局串复制到每组', async () => {
+  const apiProxy = { sessions: { models: async () => ({ result: { ok: true, value: { groups: [
+    { id: 'workbuddy', models: [{ id: 'wb-1', name: 'WB-Model' }] },
+    { id: 'trae', models: [{ id: 'tr-1', name: 'TR-Model' }] },
+    { id: 'mystery', models: [{ id: 'x-1', name: 'X-Model' }] },
+    { id: 'host-own', credits: '宿主自带 7', models: [{ id: 'h-1', name: 'H-Model' }] },
+  ] } } }) } };
+  const creditsOf = async () => ({ groups: [
+    { name: 'WorkBuddy', accounts: [{ credits: 100 }, { credits: 50 }] },
+    { name: 'Trae', accounts: [{ credits: 20 }] },
+  ] });
+  const { handler } = harness({ apiProxy, creditsOf });
+  const { data } = await post(handler, { action: 'models.list', sessionId: 's1' });
+  assert.equal(data.groups[0].credits, 'WorkBuddy 100 · WorkBuddy 50', 'WorkBuddy 组只看自己的余额');
+  assert.equal(data.groups[1].credits, 'Trae 20', 'Trae 组只看自己的余额');
+  assert.equal(data.groups[2].credits, undefined, '没有匹配渠道的分组不该带积分');
+  assert.equal(data.groups[3].credits, '宿主自带 7', '宿主自带的组尾积分不能被覆盖');
+  assert.equal(data.credits, 'WorkBuddy 100 · WorkBuddy 50 · Trae 20', '顶层全局串仍保留');
 });

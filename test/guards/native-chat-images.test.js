@@ -28,8 +28,8 @@ test('addUser 接收图片数据，不再只收文件名', () => {
   // 只传名字时气泡只能画小字；缩略图需要位图与宽高比。
   assert.match(
     chatView,
-    /private fun addUser\(text: String, images: List<ChatAttachment> = emptyList\(\), timeMs: Long\? = null\)/,
-    'addUser 的第二个参数必须是图片列表，第三个参数是历史时间戳',
+    /private fun addUser\([\s\S]{0,160}?images: List<ChatAttachment> = emptyList\(\),[\s\S]{0,40}?timeMs: Long\? = null,[\s\S]{0,40}?insertIndex: Int = -1/,
+    'addUser 的第二个参数是图片列表，第三个是历史时间戳，第四个是上滑分页插入位置',
   );
   const body = bodyOf(chatView, 'private fun addUser(');
   assert.doesNotMatch(body, /图片：/, '气泡里不得再拼「图片：文件名」小字');

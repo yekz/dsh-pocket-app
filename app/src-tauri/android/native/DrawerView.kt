@@ -1365,12 +1365,14 @@ class DrawerView(private val activity: Activity, private val shell: ShellActions
   /** 点版本号＝检查更新。有新版直接弹更新框，没有就把结论写在这一行。 */
   private fun checkUpdate() {
     hint("检查中…")
-    shell.checkUpdate { info ->
-      if (info == null) {
-        hint("已是最新")
-      } else {
-        paintVersion()
-        UpdateDialog(activity!!, shell, info).show()
+    shell.checkUpdate { result ->
+      when {
+        !result.ok -> hint("检查失败：${result.error.ifEmpty { "请稍后再试" }}")
+        result.info == null -> hint("已是最新")
+        else -> {
+          paintVersion()
+          UpdateDialog(activity!!, shell, result.info).show()
+        }
       }
     }
   }
