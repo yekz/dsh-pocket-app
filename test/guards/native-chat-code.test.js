@@ -40,7 +40,7 @@ test('截断上限是具名常量 20000', () => {
 });
 
 test('整体字体是 monospace', () => {
-  assert.match(src, /TypefaceSpan\("monospace"\)/, '代码靠缩进对齐，必须整体等宽');
+  assert.match(src, /FaceSpan\(Theme\.Face\.MONO\)/, '代码靠缩进对齐，必须整体等宽');
 });
 
 test('关键字表覆盖 TS/JS 常用词', () => {

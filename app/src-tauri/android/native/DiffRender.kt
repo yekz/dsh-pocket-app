@@ -141,7 +141,7 @@ object DiffRender {
         }
       }
     }
-    out.setSpan(TypefaceSpan("monospace"), 0, out.length, Spanned.SPAN_EXCLUSIVE_EXCLUSIVE)
+    out.setSpan(FaceSpan(Theme.Face.MONO), 0, out.length, Spanned.SPAN_EXCLUSIVE_EXCLUSIVE)
     return out
   }
 }

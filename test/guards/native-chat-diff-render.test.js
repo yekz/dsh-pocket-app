@@ -19,7 +19,7 @@ test('Kotlin 有独立 DiffRender：行底色、hunk 头、词级高亮、长度
   assert.ok(src.includes('commonPrefix'), '必须做行内公共前缀裁剪，才有词级高亮');
   assert.ok(src.includes('commonSuffix'), '必须做行内公共后缀裁剪，才有词级高亮');
   assert.ok(src.includes('MAX_DIFF_CHARS'), '大 diff 要限长，防止主线程卡死');
-  assert.ok(src.includes('TypefaceSpan("monospace")'), 'diff 必须等宽，否则对不齐');
+  assert.ok(src.includes('FaceSpan(Theme.Face.MONO)'), 'diff 必须等宽，否则对不齐');
 });
 
 test('历史与实时工具卡都调用 DiffRender.render，不再各自上色', () => {

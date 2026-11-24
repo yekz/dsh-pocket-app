@@ -85,7 +85,7 @@ test('引用块、斜体、删除线、任务列表都进 inline 解析', () => 
 });
 
 test('标题用衬线字面，列表按层级缩进', () => {
-  assert.equal((md.match(/TypefaceSpan\("serif"\)/g) ?? []).length >= 2, true, '两条路径的标题都要衬线');
+  assert.equal((md.match(/FaceSpan\(Theme\.Face\.SERIF\)/g) ?? []).length >= 2, true, '两条路径的标题都要衬线');
   assert.match(md, /class ListMarkerSpan/, '无序列表圆点由单一标记 span 画出来');
   assert.match(md, /depth/, '列表缩进要按层级算');
 });

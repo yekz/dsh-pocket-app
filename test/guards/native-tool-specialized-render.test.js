@@ -56,7 +56,7 @@ test('ReadRender 解析读取信封：路径头、行号、长文中段折叠', 
   assert.match(readRender, /其余/, '中段折叠要有中文说明');
   assert.match(readRender, /JsonHighlight\.render/, 'json 用 JSON 高亮');
   assert.match(readRender, /CodeHighlight\.render/, '代码用语言高亮');
-  assert.match(readRender, /monospace/, '整卡等宽');
+  assert.match(readRender, /FaceSpan\(Theme\.Face\.MONO\)/, '整卡等宽');
 });
 
 test('通用 IO 是一张卡：圆角描边 + 中间分割线 + 两块限高内部滚动', () => {

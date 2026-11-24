@@ -3,8 +3,11 @@ package com.yekz.dshpocket.native
 import android.content.Context
 import android.content.res.Configuration
 import android.graphics.Color
+import android.graphics.Paint
 import android.graphics.Typeface
 import android.graphics.drawable.GradientDrawable
+import android.text.TextPaint
+import android.text.style.TypefaceSpan
 import android.util.TypedValue
 import android.view.View
 import android.widget.TextView
@@ -165,6 +168,15 @@ object Theme {
   private val serifBold: Typeface = Typeface.create("serif", Typeface.BOLD)
   private val mono: Typeface = Typeface.MONOSPACE
 
+  /** 字面只有一处给出。span 与 TextView 共用同一份，中文回退口径才一致。 */
+  fun typeface(face: Face): Typeface = when (face) {
+    Face.SANS -> Typeface.DEFAULT
+    Face.SANS_BOLD -> Typeface.DEFAULT_BOLD
+    Face.SERIF -> serif
+    Face.SERIF_BOLD -> serifBold
+    Face.MONO -> mono
+  }
+
   fun palette(context: Context): Palette =
     if (isDark(context)) dark else light
 
@@ -190,13 +202,7 @@ object Theme {
     val tv = TextView(context)
     tv.setTextSize(TypedValue.COMPLEX_UNIT_SP, sizeSp)
     tv.setTextColor(color)
-    tv.typeface = when (face) {
-      Face.SANS -> Typeface.DEFAULT
-      Face.SANS_BOLD -> Typeface.DEFAULT_BOLD
-      Face.SERIF -> serif
-      Face.SERIF_BOLD -> serifBold
-      Face.MONO -> mono
-    }
+    tv.typeface = typeface(face)
     tv.setLineSpacing(0f, 1.15f)
     tv.includeFontPadding = false
     return tv
@@ -258,5 +264,22 @@ object Theme {
   fun tag(view: View, name: String): View {
     view.contentDescription = name
     return view
+  }
+}
+
+/**
+ * 字面 span：拿 Theme 的真实 Typeface，不写字符串家族名。
+ *
+ * 字符串家族名在中文上会各自回退，标题和行内代码于是看着像没换字体。
+ * 这里按 paint 当前字重派生 Typeface，StyleSpan 先到后到都不会丢粗体。
+ */
+internal class FaceSpan(private val face: Theme.Face) : TypefaceSpan("") {
+  override fun updateDrawState(paint: TextPaint) = apply(paint)
+  override fun updateMeasureState(paint: TextPaint) = apply(paint)
+
+  private fun apply(paint: Paint) {
+    val base = Theme.typeface(face)
+    val style = paint.typeface?.style ?: Typeface.NORMAL
+    paint.typeface = if (style == Typeface.NORMAL) base else Typeface.create(base, style)
   }
 }

@@ -398,7 +398,7 @@ object Markdown {
         out.setSpan(StyleSpan(Typeface.BOLD), s, out.length, Spanned.SPAN_EXCLUSIVE_EXCLUSIVE)
         out.setSpan(RelativeSizeSpan(when (level) { 1 -> 1.24f; 2 -> 1.16f; 3 -> 1.08f; 4 -> 1.04f; 5 -> 1.02f; else -> 1f }),
           s, out.length, Spanned.SPAN_EXCLUSIVE_EXCLUSIVE)
-        out.setSpan(TypefaceSpan("serif"), s, out.length, Spanned.SPAN_EXCLUSIVE_EXCLUSIVE)
+        out.setSpan(FaceSpan(Theme.Face.SERIF), s, out.length, Spanned.SPAN_EXCLUSIVE_EXCLUSIVE)
         out.append('\n')
         continue
       }
@@ -568,7 +568,7 @@ object Markdown {
         out.append(heading.groupValues[1])
         out.setSpan(StyleSpan(Typeface.BOLD), s, out.length, Spanned.SPAN_EXCLUSIVE_EXCLUSIVE)
         out.setSpan(RelativeSizeSpan(when (level) { 1 -> 1.24f; 2 -> 1.16f; 3 -> 1.08f; 4 -> 1.04f; 5 -> 1.02f; else -> 1f }), s, out.length, Spanned.SPAN_EXCLUSIVE_EXCLUSIVE)
-        out.setSpan(TypefaceSpan("serif"), s, out.length, Spanned.SPAN_EXCLUSIVE_EXCLUSIVE)
+        out.setSpan(FaceSpan(Theme.Face.SERIF), s, out.length, Spanned.SPAN_EXCLUSIVE_EXCLUSIVE)
         out.append("\n")
         pendingPara = false
         i++
@@ -664,12 +664,12 @@ object Markdown {
         val cellText = row.getOrNull(c) ?: ""
         val cellBody = SpannableStringBuilder()
         inline(context, palette, cellBody, cellText, onLink)
-        val cell = TextView(context).apply {
+        val cell = Theme.text(
+          context, 11.5f, if (r == 0) palette.ink else palette.ink2,
+          if (r == 0) Theme.Face.SANS_BOLD else Theme.Face.SANS,
+        ).apply {
           text = cellBody
           movementMethod = LinkMovementMethod.getInstance()
-          setTextSize(TypedValue.COMPLEX_UNIT_SP, 11.5f)
-          setTextColor(if (r == 0) palette.ink else palette.ink2)
-          if (r == 0) setTypeface(null, Typeface.BOLD)
           setPadding(dp(context, 6f), dp(context, 5f), dp(context, 6f), dp(context, 5f))
           gravity = android.view.Gravity.START or android.view.Gravity.CENTER_VERTICAL
           // 前面的列按内容自适应，但封顶，长单元格不能把其它列挤出屏幕。
@@ -729,7 +729,7 @@ object Markdown {
         val code = body.toString().trimEnd('\n').lines().joinToString("\n") { "  " + it }
         val s = out.length
         out.append(code)
-        out.setSpan(TypefaceSpan("monospace"), s, out.length, Spanned.SPAN_EXCLUSIVE_EXCLUSIVE)
+        out.setSpan(FaceSpan(Theme.Face.MONO), s, out.length, Spanned.SPAN_EXCLUSIVE_EXCLUSIVE)
         out.setSpan(ForegroundColorSpan(palette.ink), s, out.length, Spanned.SPAN_EXCLUSIVE_EXCLUSIVE)
         out.setSpan(CodeCardSpan(palette.surface2, palette.lineStrong, padPx,
           dp(context, CODE_RADIUS_DP).toFloat(), s, out.length),
@@ -773,7 +773,7 @@ object Markdown {
         out.append(h.groupValues[1])
         out.setSpan(StyleSpan(Typeface.BOLD), s, out.length, Spanned.SPAN_EXCLUSIVE_EXCLUSIVE)
         out.setSpan(RelativeSizeSpan(when (level) { 1 -> 1.24f; 2 -> 1.16f; 3 -> 1.08f; 4 -> 1.04f; 5 -> 1.02f; else -> 1f }), s, out.length, Spanned.SPAN_EXCLUSIVE_EXCLUSIVE)
-        out.setSpan(TypefaceSpan("serif"), s, out.length, Spanned.SPAN_EXCLUSIVE_EXCLUSIVE)
+        out.setSpan(FaceSpan(Theme.Face.SERIF), s, out.length, Spanned.SPAN_EXCLUSIVE_EXCLUSIVE)
         out.append("\n"); pending = false; i++; continue
       }
       val task = TASK_RE.find(line)
@@ -842,7 +842,7 @@ object Markdown {
         }
         m.groupValues[3].isNotEmpty() -> {
           val s = out.length; out.append(m.groupValues[3])
-          out.setSpan(TypefaceSpan("monospace"), s, out.length, Spanned.SPAN_EXCLUSIVE_EXCLUSIVE)
+          out.setSpan(FaceSpan(Theme.Face.MONO), s, out.length, Spanned.SPAN_EXCLUSIVE_EXCLUSIVE)
           val pad = (context.resources.displayMetrics.density * 1f).toInt().coerceAtLeast(1)
           out.setSpan(InlineCodeSpan(palette.inlineCodeBg, palette.inlineCodeBorder, palette.inlineCodeFg, pad),
             s, out.length, Spanned.SPAN_EXCLUSIVE_EXCLUSIVE)

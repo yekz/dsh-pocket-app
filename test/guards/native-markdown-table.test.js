@@ -36,7 +36,7 @@ test('表头用正文色，不再用主题色', () => {
   const body = bodyOf('private fun buildTable(');
   assert.match(body, /r == 0\) palette\.ink\b/, '表头用正文主色');
   assert.doesNotMatch(body, /r == 0\) palette\.clayText/, '表头不得再用主题色');
-  assert.match(body, /if \(r == 0\) setTypeface\(null, Typeface\.BOLD\)/, '表头保留加粗区分');
+  assert.match(body, /if \(r == 0\) Theme\.Face\.SANS_BOLD/, '表头粗体也走 Theme 字面');
 });
 
 test('表格单元格里的行内 markdown 会被渲染', () => {

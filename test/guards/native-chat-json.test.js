@@ -66,7 +66,7 @@ test('颜色只从 palette 取，不出现硬编码色值', () => {
 });
 
 test('整体字体是 monospace', () => {
-  assert.match(src, /TypefaceSpan\("monospace"\)/, 'JSON 靠缩进对齐，必须整体等宽');
+  assert.match(src, /FaceSpan\(Theme\.Face\.MONO\)/, 'JSON 靠缩进对齐，必须整体等宽');
 });
 
 test('解析失败退回不缩进：pretty 返回 null 时用原文', () => {
