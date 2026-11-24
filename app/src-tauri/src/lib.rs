@@ -11,7 +11,7 @@ use std::collections::HashMap;
 use std::io::Read;
 use std::net::ToSocketAddrs;
 use std::path::PathBuf;
-use std::sync::atomic::{AtomicU64, Ordering};
+use std::sync::atomic::{AtomicBool, AtomicU64, Ordering};
 use std::sync::{Arc, Condvar, Mutex};
 use std::time::{Duration, Instant};
 
@@ -27,6 +27,16 @@ mod native_log;
 
 use tauri::webview::{PageLoadEvent, WebviewBuilder};
 use tauri::{AppHandle, Emitter, LogicalPosition, LogicalSize, Manager, Url, WebviewUrl};
+
+/// 原生模式启动时不让 WebView 去拉 DSH 整页：那一页只是中继目标与 SSE 的宿主，
+/// 原生聊天页自己有 history/stream/stats 端点，加载它纯属白占慢链路带宽。
+/// nav 权威、seq、lineRelay 照常下发——Kotlin 收到后仍能登记中继目标并唤醒原生聊天页。
+static SUPPRESS_WEB_NAV: AtomicBool = AtomicBool::new(false);
+
+/// 原生壳设置导航抑制：true=只登记不加载，false=恢复真实导航。
+pub(crate) fn set_suppress_web_nav(suppress: bool) {
+    SUPPRESS_WEB_NAV.store(suppress, Ordering::Relaxed);
+}
 
 pub const POLL_SECS: u64 = 10;
 /// 内网探测超时。局域网 RTT 是毫秒级：800ms 还没回就是真的不通，没必要陪着等 3 秒。
@@ -5084,6 +5094,10 @@ fn open_view_labeled(
             .get_webview_window("main")
             .or_else(|| app.webview_windows().values().next().cloned())
             .ok_or_else(|| "找不到主窗口".to_string())?;
+        if SUPPRESS_WEB_NAV.load(Ordering::Relaxed) {
+            crate::native_log::log("原生模式：已登记导航权威，跳过网页加载");
+            return Ok(());
+        }
         let target = Url::parse(url).map_err(|e| format!("地址不合法：{e}"))?;
         if let Err(e) = webview.navigate(target) {
             eprintln!("navigate failed: {e}");

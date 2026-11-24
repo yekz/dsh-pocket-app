@@ -710,6 +710,11 @@ class NativeShell(
         footBar?.setNativeChrome(bootstrap.viewMode == "native")
         renderTopBar()
         panels.renderSettings()
+        // 原生模式：Rust 照常下发 nav 权威与中继目标，只跳过 WebView 导航。
+        // 这一页对原生聊天没有任何数据，却要在慢链路上拉满 7.5MB 插件包。
+        if (bootstrap.viewMode == "native") {
+          NativeShellBridge.submit("shell.suppressWebNav", "{\"suppress\":true}")
+        }
         // 地址簿到齐才知道是不是原生模式：前面先到的目标会话在这里补开。
         if (pendingChatTarget && bootstrap.viewMode == "native" && chatView?.open != true) {
           chatView?.show()
@@ -1860,6 +1865,10 @@ class NativeShell(
    * 网页模式不再接远程地址旁路，统一经 openResident 回当前电脑的回环页。
    */
   private fun writeViewMode(mode: String, sid: String) {
+    // 只有真的要显示网页时才恢复导航；从网页切回原生要重新抑制，
+    // 否则之后的每次原生切会话又会白拉一遍 DSH 整页。
+    if (mode == "web") NativeShellBridge.submit("shell.suppressWebNav", "{\"suppress\":false}")
+    else NativeShellBridge.submit("shell.suppressWebNav", "{\"suppress\":true}")
     val body = JSONObject().put("mode", mode).put("serverId", currentServerId).put("sessionId", sid).toString()
     NativeShellBridge.submit("shell.viewMode", body).whenComplete { raw, err ->
       val text = raw ?: ""

@@ -117,7 +117,7 @@
 - **根因**：三件事叠在一起。① stats/queue/card 每 2.5 s、live 每 3 s 的轮询没有在途门，慢链路上回包 30 s 才到时会堆出十条并发；② 单条 WS 隧道 pump 按插入顺序发流，7.5 MB 插件包占住队首，probe 的 204 被挡在后面，发送缓冲门限又是 8 MB；③ WAN 探针 1500 ms、会话 2500 ms 的超时比真机抖动还短，线路被误判 dead 后换线重连，会话再次重拉。
 - **判据**：`grep shell.live` 看是否约 30 s/条且并发在飞；诊断面板「近五分钟采样」成功率个位数；`[nav] ← 503` 与 `wan→lan reason=dead` 成对出现。
 - **姿势**：`ChatSessionController` 三路轮询与 `NativeShell.refreshLive` 都加在途门和 15 s 兜底；WAN 探针 3000 ms、会话 5000 ms；`relay-client.mjs` 的 `sortStreamsForPump` 按待发字节升序调度，发送门限从 8 MB 降到 512 KB；首屏历史 8 轮改 3 轮，更多靠上滑分页。守卫：`test/guards/poll-inflight.test.js`、`test/relay-pump-priority.test.js`。
-- **遗留**：原生模式冷启动仍会加载一次网页。直接跳过导航会让冷启动停在空态（真机复验），需要重构会话恢复链路后再做。
+- **原生冷启动不加载网页（0.3.230 已做）**：Rust 加 `SUPPRESS_WEB_NAV`，`connect_to` 的 nav 权威、seq、lineRelay 照常下发并推给 Kotlin，只在 `webview.navigate` 前拦住真正加载；Kotlin 在原生启动时置位、切网页模式时清除、切回原生再置位。之前误判「跳过导航导致空态」——真机复验发现那次空态是会话快照未到的暂态，与抑制无关。判据：冷启动日志无 `[nav] →`；切网页模式后出现 `[nav] →`；原生切会话 `first-frame 375ms`、503 计数 0。守卫 `test/guards/native-boot-no-web.test.js`。
 
 ## §4 发版与 App
 
