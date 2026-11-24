@@ -69,9 +69,9 @@ class DrawerView(private val activity: Activity, private val shell: ShellActions
   private val activeScroll = ScrollView(activity)
   /** 进行中区内容层：上下留白给在这里，两条描边贴在它外侧。 */
   private val activePad = LinearLayout(activity)
-  /** 进行中区顶部的目标靶心：有进行中目标时露出来，和底栏那颗同一信号。 */
-  private val goalGlyph: Glyphs.Target = Glyphs.Target(activity, Theme.palette(activity).lan, 13f)
+  /** 目标属于哪条会话：靶心画在那条会话的进行中行统计区，和底栏那颗同一信号。 */
   private var goalActive = false
+  private var goalSessionId = ""
   /** 最近一次画的会话快照：目标态变化时重算进行中区要用，避免再向壳要一份。 */
   private var lastSnapshot: SessionSnapshot? = null
   /** 底栏上方那条线：进行中区自己带下描边时它让位，免得两条线叠在一起。 */
@@ -199,16 +199,8 @@ class DrawerView(private val activity: Activity, private val shell: ShellActions
     activePad.orientation = LinearLayout.VERTICAL
     activePad.setPadding(0, dp(ACTIVE_GAP_DP), 0, dp(ACTIVE_GAP_DP))
     // 不写「进行中」三个字：这一区靠两条线、靠呼吸点、靠它在滚动区之外的固定位置
-    // 已经能认出来，再加一行标题就是把本来就不宽的地方又切一刀。
-    // 唯一的例外是目标靶心：有目标在跑时挂在进行中区顶部，它是状态，不是标题。
-    goalGlyph.visibility = View.GONE
-    activePad.addView(
-      goalGlyph,
-      LinearLayout.LayoutParams(dp(13f), dp(13f)).apply {
-        leftMargin = dp(2f)
-        bottomMargin = dp(4f)
-      },
-    )
+    // 已经能认出来，再加一行标题就是把本来就不宽的地方又切一刀。目标靶心属于具体会话，
+    // 画在那条会话行里，不在这里单挂一枚。
     activeList.orientation = LinearLayout.VERTICAL
     activeScroll.isVerticalScrollBarEnabled = false
     activeScroll.addView(
@@ -239,17 +231,16 @@ class DrawerView(private val activity: Activity, private val shell: ShellActions
   }
 
   /**
-   * 有进行中目标时点亮进行中区顶部的靶心。
+   * 记住目标属于哪条会话，重画进行中区让靶心落到那一行。
    *
-   * 与底栏同一信号，由壳从 liveSnapshot 判定后推过来。改了目标态就重画进行中区，
-   * 否则「没有会话但有目标」时这一区不会露出来。
+   * 与底栏同一信号，由壳从 liveSnapshot 判定后推过来。目标所属会话不在进行中列表里
+   * 就不画：底栏胶囊与浮窗仍带着目标信号，抽屉里不凭空造一行。
    */
-  fun renderGoal(active: Boolean) {
-    if (goalActive == active) return
+  fun renderGoal(active: Boolean, sessionId: String) {
+    if (goalActive == active && goalSessionId == sessionId) return
     goalActive = active
-    val p = Theme.palette(context)
-    goalGlyph.setColor(p.lan)
-    lastSnapshot?.let { renderActive(it, p) }
+    goalSessionId = sessionId
+    lastSnapshot?.let { renderActive(it, Theme.palette(context)) }
   }
 
   /**
@@ -442,14 +433,12 @@ class DrawerView(private val activity: Activity, private val shell: ShellActions
     // 判定写两遍，两处迟早对不上——一处改了另一处忘改，就是「抽屉里有 3 条、
     // 底栏写 2」这种没法解释的错。
     val listed = shell.activeSessions()
-    if (listed.isEmpty() && !goalActive) {
+    if (listed.isEmpty()) {
       activeBox.visibility = View.GONE
       footLine?.visibility = View.VISIBLE
       return
     }
     activeBox.visibility = View.VISIBLE
-    // 靶心跟着目标有无走：没有会话但有目标时，进行中区只剩这枚靶心也要露出来。
-    goalGlyph.visibility = if (goalActive) View.VISIBLE else View.GONE
     // 这一区自己带了下描边，底栏那条线让位，否则两条线叠成一条粗线。
     footLine?.visibility = View.GONE
     // 全部列出来，不截断：截断后剩下的只能靠「还有 N 条」猜，猜不到是哪件。
@@ -542,6 +531,18 @@ class DrawerView(private val activity: Activity, private val shell: ShellActions
         leftMargin = dp(10f)
         rightMargin = dp(10f)
       })
+    }
+
+    // 目标属于这条会话：靶心挂在统计簇前，和任务/子代理徽标一起读。
+    // 目标所属会话不在进行中列表时不画——底栏胶囊与浮窗仍带着目标信号。
+    if (goalActive && session.id == goalSessionId) {
+      row.addView(
+        Glyphs.Target(context, p.lan, COUNT_ICON_DP).apply {
+          contentDescription = "目标进行中"
+          importantForAccessibility = IMPORTANT_FOR_ACCESSIBILITY_YES
+        },
+        wrap().apply { rightMargin = dp(8f) },
+      )
     }
 
     // 子代理：一共几个、现在几个在干活。徽标排在任务计数左边，两枚图标同一套笔画，

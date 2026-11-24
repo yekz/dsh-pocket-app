@@ -176,8 +176,11 @@
 | 标题兜底 | title 为空、等于 id、或 `session-` 开头且够长 | 显示「新会话」 | DrawerView.kt:761-767 |
 | 模型 chip | model 或 brand 非空 | 12dp 品牌方块 + 去前缀模型名 10.5sp 等宽。未知品牌退首字母 | DrawerView.kt:904-957 |
 | 归档按钮 | 非 running 会话长按 | 露出 Archive 图标，点击归档。running 会话不给图标 | DrawerView.kt:851-872 |
-| 进行中区 | `activeSessions()` 非空或有目标 | 固定在列表下方、版本行上方。两条 clay 线，顶部靶心。最多占屏高 45% | DrawerView.kt:59-79,191-225,437-470 |
-| 进行中行 | 每条 running 会话 | 平台图标 + 状态图标 + 标题 + 品牌 + 子代理徽标 + 任务计数 + 每秒已进行时间 | DrawerView.kt:505-597 |
+| 右滑归档 | 长按武装后横向右拖 > 10dp | 行跟手右移（阻尼到 96dp），松手位移 ≥ 40dp 先滑出屏再调归档桥；running 不武装，轻点仍打开会话 | DrawerView.kt:900-985 |
+| 下拉刷新 | 列表滚到顶后纵向下拉 > touchSlop | 列表按 0.5 阻尼跟手下移，顶部反馈条写「下拉刷新会话」→「松开刷新会话」；松手位移 ≥ 56dp 重拉会话 | DrawerView.kt:162-175,1535-1590,1738-1800 |
+| 进行中区 | `activeSessions()` 非空 | 固定在列表下方、版本行上方。两条 clay 线，最多占屏高 45%。目标靶心不在这里单列 | DrawerView.kt:59-79,191-225,437-470 |
+| 进行中行 | 每条 running 会话 | 平台图标 + 状态图标 + 标题 + 品牌 + 目标靶心 + 子代理徽标 + 任务计数 + 每秒已进行时间 | DrawerView.kt:505-597 |
+| 目标靶心（抽屉） | `goalActive` 且该行会话 id 等于目标所属会话 | Target 图标挂在行内统计簇前，取代区顶悬空图标；目标会话不在进行中列表时不画，底栏胶囊与浮窗仍带信号 | DrawerView.kt:274-290,594-610 |
 | 子代理徽标 | `agents.total>0` | Team 图标 + `working/total`。有人跑用 clayText + ink2，全闲用 muted | DrawerView.kt:599-623 |
 | 任务计数 | `tasks.total>0` | TaskList 图标 + `completed/total`。完成过用 lan，否则 muted | DrawerView.kt:553-576 |
 | 分格进度条 | `tasks.total>0` | 3dp SegmentBar，done / clay / lineStrong | DrawerView.kt:675-690 |
