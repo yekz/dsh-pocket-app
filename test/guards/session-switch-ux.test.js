@@ -54,7 +54,11 @@ test('新建会话与切会话走同一条导航路径，一次性参数对新�
   // 里各写一套导航，新会话就不会漏掉防陈旧文档的那一层。
   assert.match(lib, /fn new_session_inner\(/, '要有新建会话的入口');
   const fn = lib.slice(lib.indexOf('fn new_session_inner('));
-  assert.match(fn.slice(0, 2500), /connect_to\(/, '新建会话也走 connect_to，别自己拼导航');
+  // 原生模式不加载网页，走插件端点拿 id，不能为了建会话把页面导航一遍；
+  // 网页模式仍与切会话共用 connect_to 的导航权威与防陈旧参数。
+  const nativeBranch = fn.slice(0, fn.indexOf('let (label'));
+  assert.doesNotMatch(nativeBranch, /connect_to\(/, '原生模式建会话不走导航');
+  assert.match(fn, /connect_to\(/, '网页模式新建会话也走 connect_to，别自己拼导航');
   assert.doesNotMatch(shell.slice(shell.indexOf('fun newSession('), shell.indexOf('fun newSession(') + 2000),
     /dropStalePageCache\(\)/, '新建会话不许整片清缓存');
 });

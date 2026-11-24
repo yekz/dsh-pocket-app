@@ -1779,6 +1779,9 @@ const SESSIONS_PATH: &str = "/__dsh-pocket/sessions";
 /// 归档端点路径（与 lib/archive.mjs 的 ARCHIVE_PATH 同值）。原生模式没有 DSH 页面钩子，
 /// 右滑归档只能经这条带 PIN 的本地端点写宿主注册表。
 const ARCHIVE_PATH: &str = "/__dsh-pocket/archive";
+/// 原生加号建会话端点路径（与 lib/native-new-session.mjs 的 NEW_SESSION_PATH 同值）。
+/// 原生模式没有 DSH 页面钩子，建会话只能经这条带 PIN 的本地端点写宿主。
+const NEW_SESSION_PATH: &str = "/__dsh-pocket/native/new-session";
 /// 会话推流端点（与 lib/sessions.mjs 的 SESSIONS_STREAM_PATH 同值，守卫测试盯着）。
 const SESSIONS_STREAM_PATH: &str = "/__dsh-pocket/sessions/stream";
 /// 会话产物快照端点（与 lib/artifacts.mjs 的 ARTIFACTS_PATH 同值，守卫测试盯着）。
@@ -2019,6 +2022,71 @@ pub(crate) fn archive_session_on_server(
             continue;
         }
         last = format!("{channel} HTTP {code}");
+    }
+    Err(if last.is_empty() { "没有可用线路".to_string() } else { last })
+}
+
+/// 建会话地址：同样带 `?token=<PIN>`，走代理统一鉴权，不新增免认证入口。
+fn new_session_url(base: &str, pin: &str) -> String {
+    format!("{}{}?token={}", base.trim_end_matches('/'), NEW_SESSION_PATH, urlencode(pin.trim()))
+}
+
+/// 原生壳工作区加号：按机器 id 找地址簿，逐条候选线路 POST 到插件的建会话端点。
+/// 插件侧调宿主 sessionController.create，回包带新会话 id。
+/// 与拉会话共用线路选择，内网不通会自动退 Tailcat / 中转；全失败才回错误。
+pub(crate) fn new_session_on_server(
+    shared: &Shared,
+    server_id: &str,
+    workspace_id: &str,
+) -> Result<String, String> {
+    let server_id = server_id.trim();
+    let workspace_id = workspace_id.trim();
+    if server_id.is_empty() || workspace_id.is_empty() {
+        return Err("机器 / 工作区 不能为空".to_string());
+    }
+    let (servers, statuses) = {
+        let st = shared.lock().unwrap_or_else(|e| e.into_inner());
+        (st.servers.clone(), st.status.clone())
+    };
+    let Some(server) = servers.iter().find(|s| s.id == server_id) else {
+        return Err("这台电脑不在地址簿里".to_string());
+    };
+    let body = serde_json::json!({ "workspaceId": workspace_id }).to_string();
+    let mut last = String::new();
+    for (channel, base, pin) in sessions_candidates(server, statuses.get(&server.id)) {
+        let url = new_session_url(&base, &pin);
+        let res = match app_tagged(build_probe_agent(SESSIONS_TIMEOUT_MS).post(&url))
+            .set("content-type", "application/json")
+            .send_string(&body)
+        {
+            Ok(res) => res,
+            Err(err) => {
+                last = format!("{channel} {}", why_failed(&err, SESSIONS_TIMEOUT_MS));
+                continue;
+            }
+        };
+        let code = res.status();
+        if code != 200 {
+            if code == 401 || code == 403 || code == 429 {
+                last = format!("{channel} 需要密码或被限速（{code}）");
+            } else {
+                last = format!("{channel} HTTP {code}");
+            }
+            continue;
+        }
+        let text = res.into_string().map_err(|e| format!("读建会话回包失败：{e}"))?;
+        let value: serde_json::Value = serde_json::from_str(&text)
+            .map_err(|_| "建会话回包不是合法 JSON".to_string())?;
+        if value.get("ok") == Some(&serde_json::Value::Bool(true)) {
+            if let Some(id) = value.get("sessionId").and_then(|v| v.as_str()) {
+                if !id.trim().is_empty() {
+                    return Ok(id.to_string());
+                }
+            }
+            last = format!("{channel} 宿主没有回会话 id");
+            continue;
+        }
+        last = format!("{channel} 建会话失败：{}", value.get("error").and_then(|v| v.as_str()).unwrap_or("未知错误"));
     }
     Err(if last.is_empty() { "没有可用线路".to_string() } else { last })
 }
@@ -3648,17 +3716,27 @@ pub(crate) fn open_session_inner(
 
 /// 抽屉工作区右侧的加号：切到那台机器，并在该工作区新建一条会话。
 ///
-/// 与 `open_session_inner` 同构：页面已在内存里就直接注入新建脚本；页面还没加载
+/// 网页模式与 `open_session_inner` 同构：页面已在内存里就直接注入新建脚本；页面还没加载
 /// （手机端只有一个 webview、首次进某台机器）就记一条带前缀的待办，让
 /// `on_page_load` 在加载完补建——这样点非当前机器的加号时能「先切后建」，不丢点击。
+/// 原生模式不加载 DSH 页面，钩子根本不在；那条路走插件端点建会话并把 id 回给壳。
 pub(crate) fn new_session_inner(
     app: &AppHandle,
     shared: &Shared,
     id: &str,
     workspace_id: &str,
-) -> Result<(), String> {
+) -> Result<String, String> {
     if workspace_id.trim().is_empty() {
         return Err("工作区 id 不能为空".into());
+    }
+    // 原生模式导航被抑制，页面不会加载，待办永远没人消费（桥却回 ok）。
+    // 这里直接按机器选线 POST 到插件端点，让宿主建会话并返回 id。
+    #[cfg(mobile)]
+    {
+        if SUPPRESS_WEB_NAV.load(Ordering::Relaxed) {
+            return new_session_on_server(shared, id, workspace_id)
+                .map_err(|e| format!("新建会话失败：{e}"));
+        }
     }
     let (label, pending_key, _machine) = {
         let st = shared.lock().unwrap_or_else(|e| e.into_inner());
@@ -3689,7 +3767,7 @@ pub(crate) fn new_session_inner(
         if let Some(view) = app.get_webview(&label) {
             let _ = view.eval(&new_session_js(workspace_id));
             activate_view(app, shared, &label)?;
-            return Ok(());
+            return Ok(String::new());
         }
     }
 
@@ -3712,7 +3790,7 @@ pub(crate) fn new_session_inner(
                 .or_else(|| app.webview_windows().values().next().cloned())
             {
                 let _ = view.eval(&new_session_js(workspace_id));
-                return Ok(());
+                return Ok(String::new());
             }
         }
     }
@@ -3740,7 +3818,7 @@ pub(crate) fn new_session_inner(
         }
     }
 
-    Ok(())
+    Ok(String::new())
 }
 
 /// 设置页「任务通知」开关：改的是**那台电脑插件**里的 notifyEnabled（会话结束/等你回答

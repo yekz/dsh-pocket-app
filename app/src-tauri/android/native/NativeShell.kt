@@ -1478,14 +1478,22 @@ class NativeShell(
         activity.runOnUiThread { flash(why) }
         return@whenComplete
       }
-      // 新建期间抽屉会被原生收起；成功后再铺一帧，让会话列表刷新出来。
-      // 这一句必须写：不写的话「当前在哪台电脑」留在上一台，之后同一台上的
-      // 每次切会话都被判成跨机器，进度层就一直闪。
+      // 原生模式桥会回宿主刚建出的会话 id。拿到它就收抽屉、开新会话，
+      // 和点抽屉里一条会话走同一条路；不写的话用户只看到抽屉还开着，像没点。
+      val sid = try { JSONObject(text).optString("sessionId", "") } catch (_: Throwable) { "" }
       activity.runOnUiThread {
-        currentServerId = serverId
-        drawer?.render(snapshot)
-        refreshLive()
-        applyHostCredits()
+        if (sid.isNotEmpty()) {
+          closeDrawer()
+          openSessionInMode(serverId, sid)
+        } else {
+          // 网页模式没有 id：页面里的钩子已经建好，照旧只刷新抽屉。
+          // 记下当前电脑：不写的话「当前在哪台」留在上一台，之后同机切会话
+          // 都会被判成跨机器，进度层一直闪。
+          currentServerId = serverId
+          drawer?.render(snapshot)
+          refreshLive()
+          applyHostCredits()
+        }
       }
     }
   }
