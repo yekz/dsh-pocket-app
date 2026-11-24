@@ -107,15 +107,26 @@ internal class NativeInlinePanel(
     val width = (root.width - side * 2).coerceAtLeast(Theme.dp(activity, 240f))
     val panel = buildCard(config)
 
-    // 内容自然高度 = 列表实际高度 + 标题/搜索框/内边距。列表单独 measure，避开加权 ScrollView。
+    // 内容自然高度 = 卡片内边距 + 非列表子视图实测高度 + 列表实测高度。
+    // 固定 66dp 开销会坑到没有标题与搜索框的权限面板：内容只有四行，底部却空一大块。
+    // 列表仍单独 measure：加权 ScrollView 在 UNSPECIFIED 高度下量出来是 0。
+    var contentH = panel.paddingTop + panel.paddingBottom
+    for (i in 0 until panel.childCount) {
+      val child = panel.getChildAt(i)
+      if (child is ScrollView) continue
+      child.measure(
+        View.MeasureSpec.makeMeasureSpec(width, View.MeasureSpec.EXACTLY),
+        View.MeasureSpec.makeMeasureSpec(0, View.MeasureSpec.UNSPECIFIED),
+      )
+      val lp = child.layoutParams as? ViewGroup.MarginLayoutParams
+      contentH += child.measuredHeight + (lp?.topMargin ?: 0) + (lp?.bottomMargin ?: 0)
+    }
     val list = listHost
-    var contentH = Theme.dp(activity, 66f)
     if (list != null) {
       val w = View.MeasureSpec.makeMeasureSpec(width - Theme.dp(activity, 8f), View.MeasureSpec.EXACTLY)
       list.measure(w, View.MeasureSpec.makeMeasureSpec(0, View.MeasureSpec.UNSPECIFIED))
       contentH += list.measuredHeight
     }
-    if (config.searchHint != null) contentH += Theme.dp(activity, 44f)
     val panelHeight = minOf(contentH, available).coerceAtLeast(Theme.dp(activity, 96f))
 
     val topMargin = maxOf(minTop, refTop - mountTop - panelHeight - gap)
