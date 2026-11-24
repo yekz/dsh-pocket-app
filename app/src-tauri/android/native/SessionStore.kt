@@ -25,6 +25,9 @@ object SessionStore {
   /** 改落盘方式就换版本。老条目一律当没命中，不猜。 */
   const val FORMAT = "v1"
 
+  /** 与 lib/native/history.mjs 的 DURATION_VERSION 同值，跨语言由守卫比对。 */
+  const val DURATION_VERSION = 2
+
   private const val DIR_NAME = "native-session-cache"
   private const val PAGES_DIR = "pages"
   private const val INDEX_NAME = "index.json"
@@ -68,6 +71,12 @@ object SessionStore {
       parsed
     } catch (_: Throwable) {
       file.delete()
+      return null
+    }
+    // 旧时长口径的页没有版本标记。删掉重拉一次，之后缓存页就带正确耗时。
+    if (body.optInt("durationVersion", 0) != DURATION_VERSION) {
+      file.delete()
+      LineRelay.note("cache old duration ${short(server)} ${short(sessionId)}")
       return null
     }
     // 页面停在旧水位就别给 View。新事件已经进了 events.jsonl，但整页正文还没重拉。

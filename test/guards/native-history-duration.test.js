@@ -27,6 +27,15 @@ test('子调用也带起止时间', () => {
   assert.equal(b.endMs, 400);
 });
 
+test('插件用 step 事件算执行时长，长间隔不给时长', () => {
+  const src = readFileSync(new URL('../../lib/native/history.mjs', import.meta.url), 'utf8');
+  assert.match(src, /step\/start/, '认 step 起点');
+  assert.match(src, /step\/end/, '认 step 终点');
+  assert.match(src, /MAX_TOOL_GAP_MS/, '长间隔阈值要是具名常量');
+  assert.match(src, /endMsFor\(/, '结果事件时间不能直接当耗时终点');
+  assert.match(src, /durationVersion/, '时长口径版本随回包下发');
+});
+
 test('Kotlin 用历史时间算时长，不再落 0 秒', () => {
   const start = view.indexOf('private fun addToolRow(');
   const body = view.slice(start, view.indexOf('private fun onFrame(', start));

@@ -1,6 +1,7 @@
 // 原生会话落盘接线守卫：Kotlin 行为靠 MuMu 验证，这里钉住路径与顺序。
 import { test } from 'node:test';
 import assert from 'node:assert/strict';
+import { readFileSync } from 'node:fs';
 import { readNative, nativeSource } from '../helpers/native-source.js';
 
 const all = nativeSource();
@@ -61,6 +62,17 @@ test('NativeShell 初始化、切机器绑定与删机器清理都接上', () =>
   assert.match(open, /SessionStore\.bindServer\(/, '开会话时绑定机器键');
   const del = bodyOf(shell, 'override fun deleteServer(');
   assert.match(del, /SessionStore\.clearServer\(/, '删电脑时清该机器缓存');
+});
+
+test('旧时长口径的缓存页按版本失效，重拉一次即可', () => {
+  const page = bodyOf(store, 'fun page(');
+  assert.match(page, /durationVersion/, '页面要带时长口径版本');
+  assert.match(page, /file\.delete\(\)/, '版本不符要删掉重拉');
+  const js = readFileSync(new URL('../../lib/native/history.mjs', import.meta.url), 'utf8');
+  const wire = /export const DURATION_VERSION = (\d+)/.exec(js)?.[1];
+  const native = /const val DURATION_VERSION = (\d+)/.exec(store)?.[1];
+  assert.ok(wire && native, '两侧都要有具名版本常量');
+  assert.equal(native, wire, '跨语言版本必须一致');
 });
 
 test('新事件推进水位后旧页失效，不让首屏读到过期正文', () => {
