@@ -721,6 +721,9 @@ class NativeChatView(private val activity: Activity, private val shell: ShellAct
     }
     // 历史仍按会话拉：它不在流里，复用流不等于复用历史。fetchHistory 用的是 start 写进的端口。
     loadHistory()
+    // 清掉「正在连接…」：复用长连时不会再有 CONNECTED 回调来清它，
+    // 不清的话即使历史已经画出来，用户仍看到「通了却一直显示正在连接」（真机实测）。
+    state("")
   }
 
   /** 流连上后发第二波：可选数据与轮询。只在 enterWave2 成功时走一次。 */
@@ -1909,7 +1912,7 @@ class NativeChatView(private val activity: Activity, private val shell: ShellAct
     }
     if (task.status.isNotEmpty() && task.status != "pending") {
       line.addView(Theme.text(activity, 10f, if (done) palette.faint else palette.clay, Theme.Face.MONO).apply {
-        text = task.status
+        text = task.statusText
         maxLines = 1
       }, LinearLayout.LayoutParams(ViewGroup.LayoutParams.WRAP_CONTENT, ViewGroup.LayoutParams.WRAP_CONTENT).apply {
         leftMargin = Theme.dp(activity, 6f)

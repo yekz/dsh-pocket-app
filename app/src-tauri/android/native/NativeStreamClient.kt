@@ -68,7 +68,10 @@ class NativeStreamClient(
     // 换机器时端口变了，旧线程还挂着：不先拆掉它，下面的 thread != null 会让新端口起不来，
     // 流就一直连着上一台的目标。同端口的重复调用（connect 被多次触发）才该忽略。
     if (thread != null) {
-      if (this.port == port) return
+      // 只有「同端口且确实连着」才复用。断线后 loop 还在 backoff 里时 thread 非空但
+      // connected=false：此时必须拆掉重来，否则 start 早退、流永远不重连，页面停在空白+
+      // 「正在连接…」（真机实测）。stop 会换代次让旧 loop 立刻退出，再起新线程从头 backoff。
+      if (this.port == port && connected) return
       stop()
     }
     this.port = port
