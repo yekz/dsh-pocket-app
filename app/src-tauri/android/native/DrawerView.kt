@@ -296,13 +296,17 @@ class DrawerView(private val activity: Activity, private val shell: ShellActions
   fun render(snapshot: SessionSnapshot) {
     lastSnapshot = snapshot
     // 宿主已经删掉的会话不必再挡；还在的就继续乐观隐藏，等它从快照里消失。
-    val present = HashSet<String>()
-    for (server in snapshot.servers) {
-      for (ws in server.workspaces) {
-        for (session in ws.sessions) present.add(session.id)
+    // 空快照是读取失败或还没回来，不能当成「会话都没了」——那会把隐藏集合一次清空，
+    // 下一次成功的快照就把刚归档的行又画回来。
+    if (snapshot.servers.isNotEmpty()) {
+      val present = HashSet<String>()
+      for (server in snapshot.servers) {
+        for (ws in server.workspaces) {
+          for (session in ws.sessions) present.add(session.id)
+        }
       }
+      archiving.retainAll(present)
     }
-    archiving.retainAll(present)
     val sig = signature(snapshot) + "|archiving=" + archiving.sorted().joinToString(",")
     if (sig == lastSig && list.childCount > 0) return
     lastSig = sig
@@ -1448,6 +1452,12 @@ class DrawerView(private val activity: Activity, private val shell: ShellActions
     insetTop = top
     insetBottom = bottom
     root.setPadding(0, top, 0, bottom)
+    // 下拉提示条不是 root 的子 View，root 的 padding 管不到它。固定 6dp 会压在状态栏上，
+    // 跟着安全区走才能避开刘海与状态栏。
+    (pullHeader.layoutParams as? FrameLayout.LayoutParams)?.let {
+      it.topMargin = top + dp(6f)
+      pullHeader.layoutParams = it
+    }
   }
 
   private fun drawerWidth(): Float = Theme.drawerWidth(context).toFloat()

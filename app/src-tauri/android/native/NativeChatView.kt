@@ -2238,6 +2238,7 @@ class NativeChatView(private val activity: Activity, private val shell: ShellAct
       ToolCardKind.GOAL -> renderGoalCard(data, label)
       ToolCardKind.DELIVER -> renderDeliverCard(data, label)
       ToolCardKind.JOB -> renderJobCard(data, label)
+      ToolCardKind.TREE_CREATE -> renderTreeCreateCard(data, label)
     }
     row.detail.addView(body, LinearLayout.LayoutParams(
       ViewGroup.LayoutParams.MATCH_PARENT, ViewGroup.LayoutParams.WRAP_CONTENT,
@@ -2271,6 +2272,41 @@ class NativeChatView(private val activity: Activity, private val shell: ShellAct
     }
     card.addView(head, LinearLayout.LayoutParams(ViewGroup.LayoutParams.MATCH_PARENT, ViewGroup.LayoutParams.WRAP_CONTENT))
     return card to head
+  }
+
+  /**
+   * 创建任务树卡：只有标题，和带进度的任务树卡分开画。
+   * 一行淡底 + 左侧陶土短竖条，右边一枚「任务树」小字；不画完成率、调用时刻和分隔线。
+   * 新建时没有任务行，套用通用卡壳会留下一条空分隔和一行空时刻，读起来像漏了内容。
+   */
+  private fun renderTreeCreateCard(data: ToolCallCardData, label: String): LinearLayout {
+    val card = LinearLayout(activity).apply {
+      orientation = LinearLayout.HORIZONTAL
+      gravity = Gravity.CENTER_VERTICAL
+      background = Theme.rounded(palette.clayWash, Theme.dp(activity, IO_CARD_RADIUS_DP).toFloat())
+      setPadding(Theme.dp(activity, 10f), Theme.dp(activity, 7f), Theme.dp(activity, 10f), Theme.dp(activity, 7f))
+    }
+    card.addView(
+      View(activity).apply { background = Theme.rounded(palette.clay) },
+      LinearLayout.LayoutParams(Theme.dp(activity, 3f), Theme.dp(activity, 16f)).apply {
+        rightMargin = Theme.dp(activity, 8f)
+      },
+    )
+    card.addView(
+      Theme.text(activity, 12.5f, palette.ink, bold = true).apply {
+        text = data.heading.ifEmpty { label }
+        maxLines = 1
+        ellipsize = TextUtils.TruncateAt.END
+      },
+      LinearLayout.LayoutParams(0, ViewGroup.LayoutParams.WRAP_CONTENT, 1f),
+    )
+    card.addView(
+      Theme.text(activity, 10f, palette.faint, Theme.Face.MONO).apply { text = "任务树" },
+      LinearLayout.LayoutParams(ViewGroup.LayoutParams.WRAP_CONTENT, ViewGroup.LayoutParams.WRAP_CONTENT).apply {
+        leftMargin = Theme.dp(activity, 8f)
+      },
+    )
+    return card
   }
 
   /** 任务树卡：卡头完成率（有变化时画旧 > 新）+ 调用时刻，任务行带状态点与行进度。 */

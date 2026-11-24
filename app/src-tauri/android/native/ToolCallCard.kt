@@ -78,7 +78,7 @@ internal fun progressPercent(tasks: List<ToolCallRow>): String {
 }
 
 /** 工具卡类别：版式按类别分派，百分比与时间只属于任务树。 */
-internal enum class ToolCardKind { TIMELINE, SUBAGENT, GOAL, DELIVER, JOB }
+internal enum class ToolCardKind { TIMELINE, SUBAGENT, GOAL, DELIVER, JOB, TREE_CREATE }
 
 /** 一次进度更新的前后读数：旧值来自 App 侧缓存，不是工具数据。 */
 internal data class ToolProgressDelta(
@@ -158,7 +158,10 @@ internal object ToolCallCard {
     if (deliver) return parseDeliver(args, output, fallbackTitle)
     if (job) return parseJobs(args, output, fallbackTitle)
     // 创建树的结果会列出会话里所有树；这张卡只画刚建的这一棵，不把别的树混进来。
-    return parseTimeline(args, if (createTree) "" else output, fallbackTitle)
+    val parsed = parseTimeline(args, if (createTree) "" else output, fallbackTitle)
+    if (!createTree) return parsed
+    // 新建树只有标题，没有任务行、完成率与调用时刻。单独一类，交给自己的卡壳画。
+    return parsed.copy(tasks = emptyList(), summary = "任务树", kind = ToolCardKind.TREE_CREATE)
   }
 
   /** 交付文件：files[] 里每个文件一行，路径作标题、说明作小字。 */
@@ -238,6 +241,24 @@ internal object ToolCallCard {
         val raw = str(obj, "status").ifEmpty { str(obj, "state") }
         val title = str(obj, "description").ifEmpty { str(obj, "title") }.ifEmpty { fallbackTitle }
         rows.putIfAbsent(title, ToolCallRow(title, raw, "", str(obj, "output")))
+      }
+    }
+    if (rows.isEmpty()) {
+      // job_output 回的是纯文本，不是 JSON：每行都是输出，末行是 [status: ...] 元信息。
+      val lines = output.lineSequence().map { it.trimEnd() }.filter { it.isNotBlank() }.toList()
+      val raw = lines.lastOrNull { it.startsWith("[status:") }
+        ?.removePrefix("[status:")?.removeSuffix("]")?.trim().orEmpty()
+      val body = lines.filterNot { it.startsWith("[status:") }
+      if (body.isNotEmpty()) {
+        val status = when {
+          raw.contains("running") || raw.contains("active") -> "active"
+          raw.contains("completed") || raw.contains("done") -> "done"
+          else -> "pending"
+        }
+        val argObj = objOf(args)
+        val id = str(argObj, "jobId").ifEmpty { str(argObj, "id") }.ifEmpty { str(argObj, "job_id") }
+        val title = id.ifEmpty { fallbackTitle }
+        rows.putIfAbsent(title, ToolCallRow(title, status, "", body.joinToString("\n")))
       }
     }
     val list = rows.values.toList()

@@ -55,8 +55,18 @@ test('归档在后台做：行先摘除，桥后台调，失败回滚', () => {
 test('乐观隐藏贯穿重画：签名纳入 archiving，渲染过滤与清理都在', () => {
   const view = drawer();
   assert.match(view, /archiving\.retainAll\(present\)/, '快照里已消失的会话要清出隐藏集合');
+  assert.match(view, /if \(snapshot\.servers\.isNotEmpty\(\)\) \{[\s\S]{0,400}archiving\.retainAll\(present\)/,
+    '空快照是读取失败，不能清掉隐藏集合让会话复活');
   assert.match(view, /signature\(snapshot\) \+ "\|archiving=" \+ archiving\.sorted\(\)\.joinToString\(","\)/, '集合变化要触发重画');
   assert.match(view, /\(!it\.blank \|\| it\.id == shell\.currentSessionId\) && !archiving\.contains\(it\.id\)/, '重画时继续挡住乐观隐藏的行');
+});
+
+test('下拉提示条按安全区下移，不压状态栏', () => {
+  const view = drawer();
+  const insets = view.slice(view.indexOf('private fun applyInsets('), view.indexOf('private fun drawerWidth()'));
+  assert.match(insets, /it\.topMargin = top \+ dp\(6f\)/, '提示条顶距要跟着状态栏 inset');
+  assert.match(insets, /pullHeader\.layoutParams = it/, '改完要写回布局参数才生效');
+  assert.doesNotMatch(insets, /pullHeader\.topMargin/, '别在 applyInsets 之外另写固定值');
 });
 
 test('右滑归档不吃掉轻点：点会话仍走 openSessionInMode，两条调用点不变', () => {

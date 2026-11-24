@@ -106,7 +106,7 @@ test('后台任务工具也画成同一张卡', () => {
 test('创建树只画刚建的那一棵，更新树用树名而不是树 id', () => {
   const card = read('ToolCallCard.kt');
   assert.match(card, /createTree: Boolean = false/, '解析要区分创建树');
-  assert.match(card, /return parseTimeline\(args, if \(createTree\) "" else output, fallbackTitle\)/,
+  assert.match(card, /= parseTimeline\(args, if \(createTree\) "" else output, fallbackTitle\)/,
     '创建树忽略列全部树的结果');
   assert.match(card, /activeTreeTitle\(view, activeId\.ifEmpty \{ treeId \}\)/, '按树 id 到结果里找树名');
   assert.doesNotMatch(card, /\.ifEmpty \{ treeId \}\.ifEmpty \{ fallbackTitle \}/, '树 id 不当卡头');

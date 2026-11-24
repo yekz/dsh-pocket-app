@@ -25,7 +25,7 @@ function bodyOf(name) {
 test('卡片数据带类别，五个 parse 各自标记', () => {
   assert.match(card, /enum class ToolCardKind/, '要有类别枚举');
   assert.match(card, /val kind: ToolCardKind/, '卡片数据要带类别');
-  for (const kind of ['TIMELINE', 'SUBAGENT', 'GOAL', 'DELIVER', 'JOB']) {
+  for (const kind of ['TIMELINE', 'SUBAGENT', 'GOAL', 'DELIVER', 'JOB', 'TREE_CREATE']) {
     assert.match(card, new RegExp(`ToolCardKind\\.${kind}`), `${kind} 要有对应的构造标记`);
   }
 });
@@ -33,9 +33,22 @@ test('卡片数据带类别，五个 parse 各自标记', () => {
 test('渲染入口按类别分派到五个绘制函数', () => {
   const entry = bodyOf('renderToolCallCard');
   assert.match(entry, /when \(data\.kind\)/, '入口要按类别分派');
-  for (const fn of ['renderTimelineCard', 'renderSubagentCard', 'renderGoalCard', 'renderDeliverCard', 'renderJobCard']) {
+  for (const fn of ['renderTimelineCard', 'renderSubagentCard', 'renderGoalCard', 'renderDeliverCard', 'renderJobCard', 'renderTreeCreateCard']) {
     assert.match(view, new RegExp(`private fun ${fn}\\(`), `${fn} 要存在`);
   }
+});
+
+test('创建任务树卡只有标题，单独一种卡片形态', () => {
+  const body = bodyOf('renderTreeCreateCard');
+  assert.match(body, /palette\.clayWash/, '淡底要和别的工具卡区分');
+  assert.match(body, /palette\.clay/, '左侧陶土短竖条作记忆点');
+  assert.match(body, /data\.heading\.ifEmpty \{ label \}/, '卡里只有树标题');
+  assert.match(body, /text = "任务树"/, '右侧小字说明这是树，不写空摘要');
+  assert.doesNotMatch(body, /progressPercent\(/, '没有任务就不画完成率');
+  assert.doesNotMatch(body, /formatTime\(/, '不画调用时刻');
+  assert.doesNotMatch(body, /timelineToolTaskRow/, '不画空任务行');
+  assert.match(card, /return parsed\.copy\(tasks = emptyList\(\), summary = "任务树", kind = ToolCardKind\.TREE_CREATE\)/,
+    '创建树解析后要交给我自己的卡');
 });
 
 test('只有任务树卡画百分比与时间', () => {
@@ -64,7 +77,7 @@ test('任务树进度变化态：旧值来自 App 缓存，卡头与行都画旧
   assert.match(card, /val progressDelta: ToolProgressDelta\?/, '卡片数据要能带变化态');
   assert.match(view, /treeProgressCache/, '要有按树 id 的进度缓存');
   assert.match(view, /attachProgressDelta\(timeline!!?\)/, '实时结果要算变化态');
-  assert.match(view, /recordProgress = false/, '历史回放不写缓存');
+  assert.doesNotMatch(view, /recordProgress/, '历史回放也写缓存，才能画出旧 > 新');
   const attach = bodyOf('attachProgressDelta');
   assert.match(attach, /ToolProgressDelta\(/, '算出前后读数');
   const timeline = bodyOf('renderTimelineCard');
