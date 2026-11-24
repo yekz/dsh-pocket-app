@@ -185,7 +185,8 @@ class NativeStreamClient(
   }
 
   fun fetchHistory(sessionId: String, callback: (JSONArray?) -> Unit) {
-    fetchHistoryPage(sessionId, 0, 8) { body -> callback(body?.optJSONArray("turns")) }
+    // 首屏 3 轮即可，更早的由上滑分页补；慢链路上这一刀省掉大半字节。
+    fetchHistoryPage(sessionId, 0, 3) { body -> callback(body?.optJSONArray("turns")) }
   }
 
   /**

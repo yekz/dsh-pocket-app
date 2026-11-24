@@ -710,6 +710,11 @@ class NativeShell(
         footBar?.setNativeChrome(bootstrap.viewMode == "native")
         renderTopBar()
         panels.renderSettings()
+        // 原生模式：Rust 照常下发 nav 权威与中继目标，只跳过 WebView 导航。
+        // 这一页对原生聊天没有任何数据，却要在慢链路上拉满 7.5MB 插件包。
+        if (bootstrap.viewMode == "native") {
+          NativeShellBridge.submit("shell.suppressWebNav", "{\"suppress\":true}")
+        }
         // 地址簿到齐才知道是不是原生模式：前面先到的目标会话在这里补开。
         if (pendingChatTarget && bootstrap.viewMode == "native" && chatView?.open != true) {
           chatView?.show()
@@ -1165,6 +1170,11 @@ class NativeShell(
    * 这是壳唯一主动轮询的东西：计数变化没有任何事件可订阅，而底栏那颗是
    * 「现在有没有东西在跑」的唯一提示。频次压到 3 秒，没有会话时不发。
    */
+  /** 底栏计数轮询的在途门与超时兜底：慢链路上 3 秒一发会堆出十条请求。 */
+  @Volatile private var liveInFlight = false
+  private val liveHandler = android.os.Handler(android.os.Looper.getMainLooper())
+  private val liveTimeout = Runnable { liveInFlight = false }
+
   fun refreshLive() {
     val sessionId = currentSessionId
     if (sessionId.isEmpty()) {
@@ -1177,8 +1187,14 @@ class NativeShell(
       closeLivePanel()
       return
     }
+    if (liveInFlight) return
+    liveInFlight = true
+    liveHandler.removeCallbacks(liveTimeout)
+    liveHandler.postDelayed(liveTimeout, 15_000L)
     val body = JSONObject().put("sessionId", sessionId).toString()
     NativeShellBridge.submit("shell.live", body).whenComplete { raw, err ->
+      liveInFlight = false
+      liveHandler.removeCallbacks(liveTimeout)
       if (err != null || raw == null) return@whenComplete
       // 一份 JSON 两处用：底栏只要计数，浮窗要明细，别为同一份数据发两次请求。
       val snapshot = parseLiveSnapshot(raw) ?: return@whenComplete
@@ -1849,6 +1865,10 @@ class NativeShell(
    * 网页模式不再接远程地址旁路，统一经 openResident 回当前电脑的回环页。
    */
   private fun writeViewMode(mode: String, sid: String) {
+    // 只有真的要显示网页时才恢复导航；从网页切回原生要重新抑制，
+    // 否则之后的每次原生切会话又会白拉一遍 DSH 整页。
+    if (mode == "web") NativeShellBridge.submit("shell.suppressWebNav", "{\"suppress\":false}")
+    else NativeShellBridge.submit("shell.suppressWebNav", "{\"suppress\":true}")
     val body = JSONObject().put("mode", mode).put("serverId", currentServerId).put("sessionId", sid).toString()
     NativeShellBridge.submit("shell.viewMode", body).whenComplete { raw, err ->
       val text = raw ?: ""

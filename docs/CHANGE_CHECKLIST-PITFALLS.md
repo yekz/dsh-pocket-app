@@ -111,6 +111,14 @@
 - **姿势**：开会话按 `LineId::PREFERENCE` 取第一条缓存可用的线，不沿用 active（同一台且页面在眼前时走 `open_session_inner` 的同源注入，不经过选线）；导航拿到 503 时 Kotlin 经 `shell.lineFailed` 上报，Rust 把失败线当不通交给 `switch::decide` 当场回切，5 秒去重防预开连接重放。路由与上报由 `test/guards/nav-503-fallback.test.js` 守。
 - **冷启动第二次（2026-11-24 14:40，真机复验发现）**：装完新版首次开会话时 `status` 全是 `offline`，`known_line` 取不到结论，`connect_to` 的兜底分支仍默认 `wan`；`shell.lineFailed` 因没有可用替代线路返回 `switched:false`，只能等看门狗 14:41:05 才回内网。**判据**：`navState.authority.channel=wan` 且同一秒 `shell.status` 的 `channel=offline` 即为冷启动分支。**姿势**：兜底分支按 `default_line_without_probe(lan_capable, has_lan, has_wan)` 选线，内网优先、蜂窝才先走中转；没有探测结论时也不能默认中转。`cargo test --lib` 的 `cold_start_without_probe_prefers_lan` 钉住这一条。
 
+### §3.6 外网中转「网络不慢但几乎没法用」
+
+- **现象**：同一台中转服务器，DSH mobile 稳定；Pocket App 上中转探针 5 分钟只成功 3/30，最慢 2072 ms，抽屉会话读取 2500 ms 超时，切会话要等数秒到十几秒。
+- **根因**：三件事叠在一起。① stats/queue/card 每 2.5 s、live 每 3 s 的轮询没有在途门，慢链路上回包 30 s 才到时会堆出十条并发；② 单条 WS 隧道 pump 按插入顺序发流，7.5 MB 插件包占住队首，probe 的 204 被挡在后面，发送缓冲门限又是 8 MB；③ WAN 探针 1500 ms、会话 2500 ms 的超时比真机抖动还短，线路被误判 dead 后换线重连，会话再次重拉。
+- **判据**：`grep shell.live` 看是否约 30 s/条且并发在飞；诊断面板「近五分钟采样」成功率个位数；`[nav] ← 503` 与 `wan→lan reason=dead` 成对出现。
+- **姿势**：`ChatSessionController` 三路轮询与 `NativeShell.refreshLive` 都加在途门和 15 s 兜底；WAN 探针 3000 ms、会话 5000 ms；`relay-client.mjs` 的 `sortStreamsForPump` 按待发字节升序调度，发送门限从 8 MB 降到 512 KB；首屏历史 8 轮改 3 轮，更多靠上滑分页。守卫：`test/guards/poll-inflight.test.js`、`test/relay-pump-priority.test.js`。
+- **原生冷启动不加载网页（0.3.230 已做）**：Rust 加 `SUPPRESS_WEB_NAV`，`connect_to` 的 nav 权威、seq、lineRelay 照常下发并推给 Kotlin，只在 `webview.navigate` 前拦住真正加载；Kotlin 在原生启动时置位、切网页模式时清除、切回原生再置位。之前误判「跳过导航导致空态」——真机复验发现那次空态是会话快照未到的暂态，与抑制无关。判据：冷启动日志无 `[nav] →`；切网页模式后出现 `[nav] →`；原生切会话 `first-frame 375ms`、503 计数 0。守卫 `test/guards/native-boot-no-web.test.js`。
+
 ## §4 发版与 App
 
 ### §4.1 mac 与 android 同时打包，Gradle 报 `app-metadata.properties` 不存在

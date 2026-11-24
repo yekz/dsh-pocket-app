@@ -123,8 +123,8 @@ class NativeChatView(private val activity: Activity, private val shell: ShellAct
     private const val BOTTOM_SLOP_DP = 24f
     /** 到顶容差：scrollY 落在这个范围内就算顶，手指到顶前几像素也触发加载更早。 */
     private const val TOP_SLOP_DP = 16f
-    /** 每页轮数：与首屏一致，上滑一次补 8 轮，避免一次 inflate 太多卡主线程。 */
-    private const val HISTORY_PAGE_SIZE = 8
+    /** 每页轮数：首屏只取 3 轮，上滑一次再补 3 轮，慢链路上少等一大半字节。 */
+    private const val HISTORY_PAGE_SIZE = 3
     /** 首屏分帧渲染：一帧只建这么多轮，留时间给系统绘制，切会话不顿。 */
     private const val HISTORY_CHUNK_TURNS = 2
     /** 回到底部按钮与输入框上沿的间距。 */
@@ -741,8 +741,12 @@ class NativeChatView(private val activity: Activity, private val shell: ShellAct
   /** 排队消息坞只读宿主 inbox；失败保留上一次画面，不闪空白。 */
   private fun loadQueue() {
     val sessionId = shell.currentSessionId
-    if (sessionId.isEmpty()) return
+    if (sessionId.isEmpty()) {
+      session.pollDone(ChatSessionController.POLL_QUEUE)
+      return
+    }
     NativeQueue.fetch(shell.relayPort, sessionId) { snap ->
+      session.pollDone(ChatSessionController.POLL_QUEUE)
       if (snap != null && session.belongsTo(sessionId)) queueDock.render(snap)
     }
   }
@@ -942,8 +946,12 @@ class NativeChatView(private val activity: Activity, private val shell: ShellAct
   /** 拉宿主真实投影统计（轮/步、tok/s、缓存命中、上下文占用）。 */
   private fun loadStats() {
     val sessionId = shell.currentSessionId
-    if (sessionId.isEmpty()) return
+    if (sessionId.isEmpty()) {
+      session.pollDone(ChatSessionController.POLL_STATS)
+      return
+    }
     streamClient.fetchStats(sessionId) { result ->
+      session.pollDone(ChatSessionController.POLL_STATS)
       if (result != null && session.belongsTo(sessionId)) {
         stats = result
         updateMeta()
@@ -1319,8 +1327,8 @@ class NativeChatView(private val activity: Activity, private val shell: ShellAct
     // 重试时窗已经开着，不能再清——那批帧是本会话的真帧，清了就再也补不回来。
     if (!historyRendering) pendingFrames.clear()
     historyRendering = true
-    // 只拉最近 8 轮：历史太多时一次 inflate 上千 View 会卡死/被系统杀（真机实测）。
-    streamClient.fetchHistoryPage(sessionId, 0, 8) { body ->
+    // 首屏只拉最近 3 轮：慢链路上少等一大半字节，更早的靠上滑分页补。
+    streamClient.fetchHistoryPage(sessionId, 0, HISTORY_PAGE_SIZE) { body ->
       // 回调可能跨会话落地：不是当前会话的历史一律不画，否则上一会话的消息会串进新会话。
       if (!session.belongsTo(sessionId)) return@fetchHistoryPage
       SwitchTiming.mark("history")
@@ -3795,9 +3803,13 @@ class NativeChatView(private val activity: Activity, private val shell: ShellAct
 
   private fun pollCards() {
     val sessionId = shell.currentSessionId
-    if (sessionId.isEmpty() || shell.relayPort <= 0) return
+    if (sessionId.isEmpty() || shell.relayPort <= 0) {
+      session.pollDone(ChatSessionController.POLL_CARD)
+      return
+    }
     val body = JSONObject().put("action", "question.cards").put("sessionId", sessionId)
     NativeCapabilities.call(shell.relayPort, body) { result ->
+      session.pollDone(ChatSessionController.POLL_CARD)
       if (!result.optBoolean("ok")) return@call
       val cards = result.optJSONArray("cards") ?: JSONArray()
       post { showCards(cards) }

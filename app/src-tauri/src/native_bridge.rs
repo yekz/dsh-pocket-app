@@ -127,6 +127,9 @@ pub enum Method {
     NavState,
     /// Kotlin 收到 nav 事件、把中继目标落地后回执。参数 `{"seq":N}`。
     NavAck,
+    /// 原生模式启动时告诉 Rust 只登记导航权威、不加载网页。
+    /// 参数 `{"suppress": true|false}`；首次切网页模式前必须置回 false。
+    SuppressWebNav,
     /// 导航拿到 503：中转通了但电脑端没开公网访问。当场把这条线判死并回切，
     /// 不再等看门狗下一轮探测。参数 `{"machine":"...","line":"...","status":503}`。
     /// 只认当前机器与 503；成功时回 `{"ok":true,"switched":true|false}`。
@@ -163,6 +166,7 @@ pub fn route(method: &str) -> Option<Method> {
         "shell.navState" => Some(Method::NavState),
         "shell.navAck" => Some(Method::NavAck),
         "shell.lineFailed" => Some(Method::LineFailed),
+        "shell.suppressWebNav" => Some(Method::SuppressWebNav),
         "shell.setPollingPaused" => Some(Method::SetPollingPaused),
         "shell.logLevel" => Some(Method::LogLevel),
         "shell.logWrite" => Some(Method::LogWrite),
@@ -519,6 +523,14 @@ fn dispatch_inner(method: &str, params: &str) -> String {
             let seq = field_u64(params, "seq");
             crate::note_nav_ack(&ctx.shared, seq);
             json!({ "seq": seq, "acked": true }).to_string()
+        }
+        Method::SuppressWebNav => {
+            let suppress = serde_json::from_str::<Value>(params)
+                .ok()
+                .and_then(|v| v.get("suppress")?.as_bool())
+                .unwrap_or(false);
+            crate::set_suppress_web_nav(suppress);
+            json!({ "ok": true, "suppress": suppress }).to_string()
         }
         Method::LineFailed => {
             let machine = field(params, "machine");
@@ -1091,6 +1103,7 @@ mod tests {
             "shell.viewMode",
             "shell.setPollingPaused",
             "shell.lineFailed",
+            "shell.suppressWebNav",
         ] {
             assert!(route(name).is_some(), "Kotlin 调了 {name}，Rust 这边没这条路由");
         }

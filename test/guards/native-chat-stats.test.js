@@ -49,7 +49,7 @@ test('统计周期性刷新，随会话推进更新步数', () => {
   assert.ok(/onStatsTick\(\)/.test(sp), '统一 tick 经统计回调刷新统计');
   assert.ok(/STATS_POLL_MS\s*\/\s*POLL_TICK_MS/.test(sp), '统计按 STATS_POLL_MS 换算成拍数触发');
   assert.ok(/postDelayed\(this, POLL_TICK_MS\)/.test(sp), '统一 tick 按 POLL_TICK_MS 重排');
-  assert.ok(/onStatsTick = \{ loadStats\(\) \}/.test(chat), '本页把 loadStats 注入为统计 tick');
+  assert.ok(/onStatsTick = \{[^}]*loadStats\(\)/.test(chat), '本页把 loadStats 注入为统计 tick（允许在途门外层）');
   const c = bodyOf(chat, 'private fun loadWave2()');
   assert.ok(/startStatsPoll\(\)/.test(c), 'WAVE2 要启动统计轮询');
   const cl = bodyOf(chat, 'fun close()');
