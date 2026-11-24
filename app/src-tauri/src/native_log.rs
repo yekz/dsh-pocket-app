@@ -136,11 +136,110 @@ pub fn log(msg: impl AsRef<str>) {
     log_at(Level::Info, msg);
 }
 
+/// 日志落盘前的凭据脱敏。日志页支持整份复制外发（见 `dump`），所以这里是最后一道闸：
+/// 不管调用点在 dispatch、lib.rs 还是 tailcat，凡写进日志的文本都先抹掉凭据。
+///
+/// 覆盖三类形态：
+/// 1. JSON 字段值：`"lanPin":"密文"`、`"wanPin": "密文"`、`"token":"密文"` 等；
+/// 2. 字面 token：`nodekey:<64hex>`、`privkey:<64hex>`；
+/// 3. URL query：`?token=密文` / `&token=密文`。
+///
+/// 保留字段名与 `***` 标记，排障时还能看出「哪个字段被换了」，不至于丢失诊断线索。
+/// 不引入 regex crate：逐字符扫描，零分配（除结果串），发布档 abort 也不怕。
+fn redact(input: &str) -> String {
+    const MASK: &str = "***";
+    /// JSON 里值需要脱敏的键（小写比较）。PIN 与各类密钥都在此列。
+    const SECRET_KEYS: &[&str] = &[
+        "lanpin", "wanpin", "pin", "token", "secret", "nodekey", "privatekey",
+        "enrollmenttoken", "accesstoken", "refreshtoken",
+    ];
+    let bytes = input.as_bytes();
+    let mut out = String::with_capacity(input.len());
+    let mut i = 0;
+    while i < bytes.len() {
+        // 1. JSON 字段：`"key"<空白>:<空白>"value"`。键必须带引号，避免误伤普通文本。
+        if bytes[i] == b'"' {
+            if let Some((key_end, key)) = quoted(bytes, i) {
+                let mut p = key_end;
+                while p < bytes.len() && bytes[p].is_ascii_whitespace() { p += 1; }
+                if p < bytes.len() && bytes[p] == b':' {
+                    p += 1;
+                    while p < bytes.len() && bytes[p].is_ascii_whitespace() { p += 1; }
+                    if p < bytes.len() && bytes[p] == b'"' {
+                        if let Some((val_end, _)) = quoted(bytes, p) {
+                            if SECRET_KEYS.contains(&key.to_ascii_lowercase().as_str()) {
+                                out.push('"');
+                                out.push_str(&key);
+                                out.push_str("\":\"");
+                                out.push_str(MASK);
+                                out.push('"');
+                                i = val_end;
+                                continue;
+                            }
+                        }
+                    }
+                }
+            }
+        }
+        // 2. 字面 token：`nodekey:` / `privkey:` 后跟至少 8 位十六进制。
+        if let Some(prefix) = ["nodekey:", "privkey:"].iter().find(|p| {
+            bytes[i..].len() >= p.len() && bytes[i..i + p.len()].eq_ignore_ascii_case(p.as_bytes())
+        }) {
+            let hex_start = i + prefix.len();
+            let mut hex_end = hex_start;
+            while hex_end < bytes.len() && bytes[hex_end].is_ascii_hexdigit() { hex_end += 1; }
+            if hex_end - hex_start >= 8 {
+                out.push_str(prefix);
+                out.push_str(MASK);
+                i = hex_end;
+                continue;
+            }
+        }
+        // 3. URL query：`?token=` / `&token=<值>`，值截到 & 或引号或空白。
+        if bytes[i] == b'?' || bytes[i] == b'&' {
+            if let Some(rest) = input[i + 1..].strip_prefix("token=") {
+                let consumed = i + 1 + "token=".len();
+                let mut end = consumed;
+                while end < bytes.len()
+                    && bytes[end] != b'&'
+                    && bytes[end] != b'"'
+                    && !bytes[end].is_ascii_whitespace()
+                { end += 1; }
+                out.push(bytes[i] as char);
+                out.push_str("token=");
+                out.push_str(MASK);
+                i = end;
+                let _ = rest;
+                continue;
+            }
+        }
+        // 普通字符：按 UTF-8 边界推进，别在中文中间切开。
+        let ch = input[i..].chars().next().expect("i 在字节边界内");
+        out.push(ch);
+        i += ch.len_utf8();
+    }
+    out
+}
+
+/// 从 `start` 处的双引号读出一段字符串，返回（结束位置, 内容）。无闭合引号返回 None。
+fn quoted(bytes: &[u8], start: usize) -> Option<(usize, &str)> {
+    let mut j = start + 1;
+    while j < bytes.len() {
+        if bytes[j] == b'\\' { j += 2; continue; }
+        if bytes[j] == b'"' {
+            return Some((j + 1, std::str::from_utf8(&bytes[start + 1..j]).ok()?));
+        }
+        j += 1;
+    }
+    None
+}
+
 /// 记一行带等级。时间戳用本机秒数，排障够用，也不引入依赖。
 /// 格式为 `YYYY-MM-DD HH:MM:SS [LEVEL] 正文`，日志页按 `[LEVEL]` 分色与筛选。
 /// 带日期才能把跨天的旧尾巴和新一行分开；只记时分秒会把昨天的崩溃看成今天。
+/// 落盘前统一过一遍 [`redact`]：日志会被用户整份复制外发，凭据绝不能出现在里面。
 pub fn log_at(level: Level, msg: impl AsRef<str>) {
-    let line = format!("{} [{}] {}", stamp(), level.tag(), msg.as_ref());
+    let line = format!("{} [{}] {}", stamp(), level.tag(), redact(msg.as_ref()));
     {
         let Ok(mut lines) = LINES.lock() else { return };
         if lines.len() == CAP {
@@ -378,5 +477,22 @@ mod tests {
             .expect("刚写的行要在导出里");
         assert!(line.starts_with("20"), "日志行要以完整日期（20xx-）开头，实测: {line}");
         assert!(line.contains(" [INFO] "), "日期后面仍是 [LEVEL] 标签，实测: {line}");
+    }
+
+    #[test]
+    fn log_redacts_credentials_from_any_entry_point() {
+        // saveServer 的入参里 PIN 在第 86 字符，clip(120) 挡不住。
+        // 脱敏必须在日志统一入口做，不能靠各调用点自觉。
+        log(format!(
+            "→ shell.saveServer {{\"name\":\"PC\",\"lanUrl\":\"http://10.0.0.2:3081\",\"lanPin\":\"{}\",\"wanPin\":\"{}\"}}",
+            "SECRET_LAN_PIN", "SECRET_WAN_PIN"
+        ));
+        log("← shell.tailcatIdentity {\"nodekey\":\"nodekey:abcdef0123456789abcdef0123456789abcdef0123456789abcdef0123456789\"}");
+        let text = dump();
+        assert!(!text.contains("SECRET_LAN_PIN"), "lanPin 不得落进日志，实测: {text}");
+        assert!(!text.contains("SECRET_WAN_PIN"), "wanPin 不得落进日志，实测: {text}");
+        assert!(!text.contains("abcdef0123456789"), "nodekey 正文不得落进日志，实测: {text}");
+        assert!(text.contains("lanPin"), "字段名要保留，排障需要知道是哪个字段被脱敏");
+        assert!(text.contains("***"), "脱敏处要有可见标记");
     }
 }

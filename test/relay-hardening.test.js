@@ -106,6 +106,25 @@ test('nginx server 块启用 limit_conn / limit_req 指令', () => {
   assert.match(conf, /^\s*limit_req\s+zone=\w+[^\n]*;/m, '缺少 limit_req 指令');
 });
 
+// ---- 2b. 控制口的 X-Real-IP 权威注入（审计 T-01） ----
+// relay 的 clientIpOf 在 loopback 来源时采信 X-Real-IP。控制口经 nginx 转发后源恒为
+// 127.0.0.1，若 nginx 不覆盖这个头，客户端自带的伪值就成了限速键：既可按 IP 绕过
+// 密钥爆破限速，也能不带头让所有 Mac 共用 127.0.0.1 桶、被 5 次失败全局锁死。
+
+test('nginx 控制口 location 权威注入 X-Real-IP（堵住注册限速伪造/锁死）', () => {
+  const conf = readConf(NGINX_CONF);
+  const at = conf.indexOf('location = /_relay/connect');
+  assert.ok(at >= 0, '必须存在控制口 location');
+  // 只截取这个 location 块，避免业务口的同名指令造成假阳性。
+  const next = conf.indexOf('\n    location ', at + 1);
+  const block = conf.slice(at, next < 0 ? undefined : next);
+  assert.match(
+    block,
+    /^\s*proxy_set_header\s+X-Real-IP\s+\$remote_addr\s*;/m,
+    '控制口必须由 nginx 权威写入 X-Real-IP，不能采信客户端自带值',
+  );
+});
+
 // ---- 3. F9 缓存旁路 ----
 
 test('nginx 用 map 按认证 cookie 计算缓存旁路标记（无 cookie → 旁路）', () => {
