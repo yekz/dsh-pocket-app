@@ -64,7 +64,9 @@ test('点图看大图：可翻页、越界不动，关闭时只回收对话框�
 
 test('换会话、关页都清图片条与缓存，回到底部按钮跟着 composer 高度走', () => {
   const reset = bodyOf(chatView, 'private fun resetForSession(');
-  assert.match(reset, /sessionImageStrip\.removeAllViews\(\)/, '换会话清图片条');
+  assert.doesNotMatch(reset, /sessionImageStrip\.removeAllViews\(\)/, '外层 HorizontalScrollView 必须留着，renderSessionImages 靠它取 row');
+  assert.match(reset, /clearSessionImageRow\(\)/, '换会话只清内层 row');
+  assert.match(bodyOf(chatView, 'private fun clearSessionImageRow('), /removeAllViews\(\)/, '内层内容行要真的清空');
   assert.match(reset, /sessionImages\.clear\(\)/, '换会话清引用，不串图');
   assert.match(reset, /sessionThumbs\.clear\(\)/, '换会话清缩略图缓存');
   const close = bodyOf(chatView, 'fun close(');

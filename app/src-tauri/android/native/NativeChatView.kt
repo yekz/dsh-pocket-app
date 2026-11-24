@@ -781,6 +781,15 @@ class NativeChatView(private val activity: Activity, private val shell: ShellAct
     connect()
   }
 
+  /**
+   * 只清图片条的内容行，保留外层 HorizontalScrollView。
+   * renderSessionImages 靠外层取 row；连外层一起清会让后续所有图片清单都画不出来。
+   */
+  private fun clearSessionImageRow() {
+    val scroller = sessionImageStrip.getChildAt(0) as? android.widget.HorizontalScrollView ?: return
+    (scroller.getChildAt(0) as? LinearLayout)?.removeAllViews()
+  }
+
   /** 换会话：清消息区与所有轮次状态，重新拉历史、重连流。 */
   private fun resetForSession() {
     // 等目标的时间不能跨会话累计：新一轮从零开始等，否则旧会话的等待会吃掉新会话的窗口。
@@ -802,7 +811,7 @@ class NativeChatView(private val activity: Activity, private val shell: ShellAct
     sessionImageGeneration += 1
     sessionImages.clear()
     sessionThumbs.clear()
-    sessionImageStrip.removeAllViews()
+    clearSessionImageRow()
     sessionImageStrip.visibility = View.GONE
     setLastPrompt("")
     sheet.dismiss()
