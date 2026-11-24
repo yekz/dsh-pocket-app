@@ -440,7 +440,14 @@ class NativeChatView(private val activity: Activity, private val shell: ShellAct
     composerRoot = composer
     val box = LinearLayout(activity).apply {
       orientation = LinearLayout.VERTICAL
-      background = Theme.rounded(palette.surface2, Theme.dp(activity, 18f).toFloat())
+      // 专用底色 + 描边：surface2 对 paper 只有 1.1:1，输入框边界等于隐形。
+      // 描边色对底色与背景都 ≥3:1，深浅主题各有一档，见 Theme.Palette.composerStroke。
+      background = Theme.rounded(
+        palette.composerBox, Theme.dp(activity, 18f).toFloat(),
+        palette.composerStroke, 1f,
+      )
+      // 阴影补一层浮起感；纯描边在深色下够清楚，阴影只做质感不扛识别。
+      elevation = Theme.dp(activity, 2f).toFloat()
       setPadding(Theme.dp(activity, 10f), Theme.dp(activity, 8f), Theme.dp(activity, 10f), Theme.dp(activity, 5f))
     }
     composerBox = box
@@ -1067,6 +1074,24 @@ class NativeChatView(private val activity: Activity, private val shell: ShellAct
    * 页眉点一下折统计区（三数 / token 明细 / 耗时 Top5），产物区常驻，逐项带查看与下载。
    * 后端缺省字段是 null：这里整格不建，不画 0 也不画占位符。旧悬浮提示卡不动，两卡并存。
    */
+  /**
+   * 历史轮次补总结卡：画完历史后按真人轮号拉摘要，回填到对应的 Turn。
+   * 与实时轮末共用 fetchRoundSummary / renderRoundSummary，不新开流客户端。
+   * 代次与会话双重判定：换会话或重画历史后，旧回包一律丢弃。
+   */
+  private fun loadHistoryRoundSummaries(targets: List<Pair<Int, Turn>>, gen: Int) {
+    if (targets.isEmpty()) return
+    val sessionId = renderedSessionId
+    if (sessionId.isEmpty()) return
+    for ((roundNo, turn) in targets) {
+      streamClient.fetchRoundSummary(sessionId, roundNo) { data ->
+        if (data == null || gen != historyRenderGen || !session.belongsTo(sessionId)) return@fetchRoundSummary
+        if (turnViews[turn.id] !== turn) return@fetchRoundSummary
+        renderRoundSummary(turn, data)
+      }
+    }
+  }
+
   internal fun renderRoundSummary(turn: Turn, data: RoundSummary) {
     val old: View? = turn.block.findViewWithTag(ROUND_SUMMARY_TAG)
     if (old != null) turn.block.removeView(old)
@@ -1319,6 +1344,15 @@ class NativeChatView(private val activity: Activity, private val shell: ShellAct
     for (i in 0 until turns.length()) {
       if (turns.optJSONObject(i)?.optString("role") == "assistant") lastAssistant = i
     }
+    // 历史轮次 → 真人轮号（1-based），与后端 indexTurns 同口径：只有 user 轮才计数。
+    // 建轮时记下 (轮号, Turn)，画完统一拉摘要回填卡片；上滑 prepend 的更早轮也会带轮号。
+    val historyRoundOf = HashMap<Int, Int>()
+    var historyRoundNo = 0
+    for (i in 0 until turns.length()) {
+      if (turns.optJSONObject(i)?.optString("role") == "user") historyRoundNo += 1
+      else if (turns.optJSONObject(i)?.optString("role") == "assistant") historyRoundOf[i] = historyRoundNo
+    }
+    val historyCardTargets = ArrayList<Pair<Int, Turn>>()
     // 本地未落盘气泡先取快照（快照归控制器，换会话已清），分帧画完再补回。
     val pending = session.drainPending()
     // 换代次：在途的旧块作废。渲染窗由 loadHistory 在取数前就打开，期间到的实时帧
@@ -1332,7 +1366,9 @@ class NativeChatView(private val activity: Activity, private val shell: ShellAct
       val to = minOf(from + HISTORY_CHUNK_TURNS, turns.length())
       for (i in from until to) {
         val turn = turns.optJSONObject(i) ?: continue
-        buildHistoryTurn(turn, expandAll = i == lastAssistant)
+        val built = buildHistoryTurn(turn, expandAll = i == lastAssistant)
+        val roundNo = historyRoundOf[i]
+        if (built != null && roundNo != null) historyCardTargets.add(roundNo to built)
       }
       if (to < turns.length()) {
         post { drawChunk(to) }
@@ -1347,6 +1383,8 @@ class NativeChatView(private val activity: Activity, private val shell: ShellAct
       pendingFrames.clear()
       for (frame in buffered) onFrame(frame)
       scrollDown()
+      // 历史轮次补总结卡：与实时轮末同一份取数与画卡，只是按轮号拉。
+      loadHistoryRoundSummaries(historyCardTargets, gen)
     }
     if (turns.length() == 0) {
       // 空历史也要关窗、补气泡、放 buffered，否则首连前的帧永远卡在缓冲里。
@@ -1366,14 +1404,14 @@ class NativeChatView(private val activity: Activity, private val shell: ShellAct
    * insertIndex<0 追加到末尾（首屏/追加页），>=0 插到指定位置（上滑 prepend）。
    * 首屏最近一轮 assistant 用 expandAll=true 铺开过程；更早页一律折叠。
    */
-  private fun buildHistoryTurn(turn: JSONObject, expandAll: Boolean = false, insertIndex: Int = -1) {
+  private fun buildHistoryTurn(turn: JSONObject, expandAll: Boolean = false, insertIndex: Int = -1): Turn? {
     if (turn.optString("role") == "user") {
       val t = turn.optLong("time", 0L)
       addUser(
         turn.optString("text"), emptyList(), if (t > 0) t else null,
         insertIndex = insertIndex, updatePrompt = insertIndex < 0,
       )
-      return
+      return null
     }
     val block = newTurn(insertIndex = insertIndex)
     block.historyMode = true
@@ -1390,6 +1428,7 @@ class NativeChatView(private val activity: Activity, private val shell: ShellAct
     if (insertIndex < 0) noteLastPromptUsage(
       turn.optJSONObject("usage"), turn.optLong("time", 0L).let { if (it > 0L) it else System.currentTimeMillis() },
     )
+    return block
   }
 
   /** 上滑到顶：拉更早的一页。锁在控制器里，回调跨会话与失败都要放锁。 */

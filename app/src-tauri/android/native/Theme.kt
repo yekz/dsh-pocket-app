@@ -33,6 +33,10 @@ object Theme {
     val surface2: Int,
     /** 浮层面板（模型/权限/加号）背景：比 surface2 更亮，和正文拉开层次。 */
     val panel: Int,
+    /** 输入区容器底色。与 paper 拉开一档，靠 composerStroke 描边识别边界（surface2 对 paper 只有 1.1:1）。 */
+    val composerBox: Int,
+    /** 输入区描边：对 paper 与 composerBox 都 ≥3:1（WCAG 非文本元素门槛）。 */
+    val composerStroke: Int,
     val ink: Int,
     val ink2: Int,
     val muted: Int,
@@ -88,6 +92,8 @@ object Theme {
     surface = 0xFFFFFFFF.toInt(),
     surface2 = 0xFFF4F2F3.toInt(),
     panel = 0xFFFFFFFF.toInt(),
+    composerBox = 0xFFEDEBEB.toInt(),
+    composerStroke = 0xFF8A8381.toInt(),
     ink = 0xFF161616.toInt(),
     ink2 = 0xFF70696B.toInt(),
     muted = 0xFF686264.toInt(),
@@ -126,6 +132,8 @@ object Theme {
     surface = 0xFF191919.toInt(),
     surface2 = 0xFF212121.toInt(),
     panel = 0xFF1F1F1F.toInt(),
+    composerBox = 0xFF262626.toInt(),
+    composerStroke = 0xFF757575.toInt(),
     ink = 0xFFFDFDFD.toInt(),
     ink2 = 0xFFBEB6B8.toInt(),
     muted = 0xFF9A9395.toInt(),
