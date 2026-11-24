@@ -59,6 +59,8 @@ test('子代理工具清单与行提取共用同一张卡', () => {
     assert.ok(card.includes(`"${key}"`), `结果里的 ${key} 数组要能取到代理行`);
   }
   assert.match(card, /str\(o, "name"\)\.ifEmpty \{ str\(o, "model"\) \}/, '代理名优先取 name，再取 model');
+  assert.match(card, /val agentLine = Regex\(/, '文本清单按行拆，不只取第一行');
+  assert.match(card, /state\.contains\("running"\) \|\| state\.contains\("active"\)/, '文本状态映射到进行中点');
   assert.match(card, /raw\.contains\("running"\) \|\| raw\.contains\("active"\)/, '运行中状态映射到进行中点');
   assert.match(card, /ToolCallCardData\(fallbackTitle, summary, list, true\)/, '命中子代理工具就出卡');
 });

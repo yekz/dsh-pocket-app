@@ -197,6 +197,21 @@ internal object ToolCallCard {
       }
     }
     if (out.isEmpty()) {
+      // 子代理清单工具回的是文本：每行形如 `lead [running] — root agent`。
+      // 只取第一行会丢掉其余代理，按行拆开才和浮窗的子代理卡一样能看到全部。
+      val agentLine = Regex("""^\s*(\S+)\s*\[([^\]]+)\]\s*[—–-]\s*(.*)$""")
+      for (line in text.lineSequence()) {
+        val match = agentLine.matchEntire(line) ?: continue
+        val state = match.groupValues[2]
+        val status = when {
+          state.contains("running") || state.contains("active") || state.contains("working") -> "active"
+          state.contains("done") || state.contains("complete") || state.contains("finished") -> "done"
+          else -> "pending"
+        }
+        out.add(ToolCallRow(match.groupValues[1], status, "", match.groupValues[3]))
+      }
+    }
+    if (out.isEmpty()) {
       val first = text.trim().lineSequence().firstOrNull { it.isNotBlank() }?.trim() ?: ""
       if (first.isNotEmpty()) out.add(ToolCallRow(first, "pending", "", ""))
     }
