@@ -2592,3 +2592,100 @@ fn keep_learned_platform_survives_web_save() {
     keep_learned_platform(&mut explicit, &existing);
     assert_eq!(explicit.platform, "win32", "显式给了值就按给的存");
 }
+
+// ---------- 开会话选线：不能沿用已失效的 active 中转 ----------
+
+#[test]
+fn open_session_prefers_lan_over_stale_relay_active() {
+    let shared = nav_shared();
+    {
+        let mut st = shared.lock().unwrap();
+        st.active = Some(("s-a".into(), "relay".into()));
+        st.status.insert("s-a".into(), LineStatus {
+            channel: "relay".into(),
+            reachable: true,
+            lan_ok: true,
+            lan_ms: 8,
+            // 缓存还没更新：中转入口其实已经关了，真机上导航拿到 503。
+            wan_ok: true,
+            wan_ms: 120,
+            ..Default::default()
+        });
+    }
+    assert_eq!(
+        known_line(&shared, "s-a").as_deref(),
+        Some("lan"),
+        "开会话要按选线优先级取第一条可用线路，不能沿用已失效的 active 中转"
+    );
+}
+
+#[test]
+fn open_session_keeps_relay_when_lan_is_down() {
+    let shared = nav_shared();
+    {
+        let mut st = shared.lock().unwrap();
+        st.active = Some(("s-a".into(), "relay".into()));
+        st.status.insert("s-a".into(), LineStatus {
+            lan_ok: false,
+            wan_ok: true,
+            wan_ms: 120,
+            ..Default::default()
+        });
+    }
+    assert_eq!(
+        known_line(&shared, "s-a").as_deref(),
+        Some("relay"),
+        "内网不通时仍要能回落到中转"
+    );
+}
+
+#[test]
+fn cold_start_without_probe_prefers_lan() {
+    assert_eq!(
+        default_line_without_probe(true, true, true),
+        Some("lan"),
+        "冷启动没有探测结论时按偏好先走内网，别默认中转再等看门狗十几秒"
+    );
+}
+
+#[test]
+fn cold_start_without_probe_uses_relay_only_when_lan_unavailable() {
+    assert_eq!(default_line_without_probe(false, true, true), Some("wan"), "蜂窝上先走中转");
+    assert_eq!(default_line_without_probe(true, false, true), Some("wan"), "没配内网地址就走中转");
+    assert_eq!(default_line_without_probe(true, true, false), Some("lan"), "没配中转也要能开");
+    assert_eq!(default_line_without_probe(true, false, false), None, "一条地址都没有才报错");
+}
+
+#[test]
+fn nav_503_falls_back_to_lan_without_waiting_for_watchdog() {
+    let mut state = switch::SwitchState::default();
+    let status = LineStatus {
+        lan_ok: true,
+        lan_ms: 8,
+        // 缓存还标着通，但导航已从这条中转拿到 503。
+        wan_ok: true,
+        wan_ms: 120,
+        ..Default::default()
+    };
+    assert_eq!(
+        fallback_line_after_nav_failure(&mut state, 1_000, line::LineId::Relay, &status),
+        Some((line::LineId::Lan, switch::SwitchReason::Dead)),
+        "503 要当场回内网，不等看门狗下一轮探测"
+    );
+}
+
+#[test]
+fn nav_503_without_alternative_does_not_switch() {
+    let mut state = switch::SwitchState::default();
+    let status = LineStatus {
+        lan_ok: false,
+        wan_ok: true,
+        wan_ms: 120,
+        ..Default::default()
+    };
+    assert_eq!(
+        fallback_line_after_nav_failure(&mut state, 1_000, line::LineId::Relay, &status),
+        None,
+        "没有别的可用线路时不要瞎换，免得反复导航"
+    );
+}

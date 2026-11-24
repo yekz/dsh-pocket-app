@@ -127,6 +127,10 @@ pub enum Method {
     NavState,
     /// Kotlin 收到 nav 事件、把中继目标落地后回执。参数 `{"seq":N}`。
     NavAck,
+    /// 导航拿到 503：中转通了但电脑端没开公网访问。当场把这条线判死并回切，
+    /// 不再等看门狗下一轮探测。参数 `{"machine":"...","line":"...","status":503}`。
+    /// 只认当前机器与 503；成功时回 `{"ok":true,"switched":true|false}`。
+    LineFailed,
     /// App 前后台：把 `polling_paused` 写给 Rust，收线 / 按新 gen 重连。
     /// 参数 `{"paused": true}`。安卓原生视图下页面 visibilitychange 不可靠，
     /// 由 MainActivity.onPause/onResume 经这里直接通知。
@@ -158,6 +162,7 @@ pub fn route(method: &str) -> Option<Method> {
         "shell.logTz" => Some(Method::LogTz),
         "shell.navState" => Some(Method::NavState),
         "shell.navAck" => Some(Method::NavAck),
+        "shell.lineFailed" => Some(Method::LineFailed),
         "shell.setPollingPaused" => Some(Method::SetPollingPaused),
         "shell.logLevel" => Some(Method::LogLevel),
         "shell.logWrite" => Some(Method::LogWrite),
@@ -514,6 +519,13 @@ fn dispatch_inner(method: &str, params: &str) -> String {
             let seq = field_u64(params, "seq");
             crate::note_nav_ack(&ctx.shared, seq);
             json!({ "seq": seq, "acked": true }).to_string()
+        }
+        Method::LineFailed => {
+            let machine = field(params, "machine");
+            let line = field(params, "line");
+            let status_code = field_u64(params, "status");
+            let switched = crate::note_nav_failure(&ctx.app, &ctx.shared, &machine, &line, status_code);
+            json!({ "ok": true, "switched": switched }).to_string()
         }
         Method::LogLevel => {
             let level = field(params, "level");
@@ -1078,6 +1090,7 @@ mod tests {
             "shell.live",
             "shell.viewMode",
             "shell.setPollingPaused",
+            "shell.lineFailed",
         ] {
             assert!(route(name).is_some(), "Kotlin 调了 {name}，Rust 这边没这条路由");
         }

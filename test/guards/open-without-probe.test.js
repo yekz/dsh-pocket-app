@@ -12,6 +12,10 @@ import test from 'node:test';
  * 状态里已经有结论，点开会话只需要照着用。
  *
  * 这几条钉的就是「打开路径上不许有网络探测」。
+ *
+ * 「不重新探测」不等于「沿用 active」：缓存里 active 那条可能已经失效（中转入口关了，
+ * wan_ok 还是 true），沿用会先吃一个 503 再等看门狗 12 秒回内网。
+ * 所以从状态挑线按 LineId::PREFERENCE 取第一条缓存可用的，不发请求。
  */
 
 const root = new URL('../../', import.meta.url);
@@ -61,9 +65,12 @@ test('不探测时不发起内网探测，也不验密码', () => {
   assert.match(lib, /if probe_lines \{\s*\/\/ 三条线都要预检/, '密码预检要整段受开关约束');
 });
 
-test('没指定线路时从状态里挑一条已知可用的，而不是现探', () => {
-  assert.match(lib, /fn known_line\(/, '要有一个「按状态挑线」的纯查询');
+test('没指定线路时从状态里按偏好挑一条已知可用的，而不是现探', () => {
+  const at = lib.indexOf('fn known_line(');
+  assert.ok(at > 0, '要有一个「按状态挑线」的纯查询');
+  const end = lib.indexOf('\n}', at);
+  const body = lib.slice(at, end > 0 ? end : at + 1200);
   assert.match(lib, /channel\.or_else\(\|\| known_line\(/, '打开时用它补上线路');
-  // 优先当前 active 那条：用户看到的线路就是他刚在用的那条
-  assert.match(lib, /if let Some\(\(aid, ch\)\) = &st\.active/, '优先沿用 active');
+  assert.match(body, /LineId::PREFERENCE/, '按内网 → Tailcat → 中转的偏好取第一条缓存可用的');
+  assert.doesNotMatch(body, /st\.active/, '不能沿用已失效的 active 中转，否则先吃 503 再等看门狗');
 });
