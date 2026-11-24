@@ -328,6 +328,15 @@ class NativeChatView(private val activity: Activity, private val shell: ShellAct
   /** 切会话计时只在第一帧打一次点：SSE 一拍几十帧，每帧都记会刷屏。 */
   private var switchFirstFrameMarked = false
 
+  /**
+   * 首屏历史分帧渲染的代次与缓冲。
+   * 历史每帧只建几轮，期间到站的实时帧不能混进去（会插在半截历史中间），先缓冲，画完再重放。
+   * 换会话/关页换代次，让在途的块立刻停手——旧会话的历史不能画到新会话上。
+   */
+  private var historyRenderGen = 0
+  private var historyRendering = false
+  private val pendingFrames = ArrayList<String>()
+
   var open: Boolean = false
     private set
 
@@ -702,8 +711,15 @@ class NativeChatView(private val activity: Activity, private val shell: ShellAct
     if (!session.enterWave1()) return
     // 首波只放必需项：流与历史。统计/队列/模型/轮询是 WAVE2，等流连上再发，
     // 避免目标刚落地就被一堆可选请求挤满，也让失败能分清是「还没就绪」还是「真连不上」。
-    // 先起流再拉历史：fetchHistory 用的是 start() 里才写进去的端口。
-    streamClient.start(shell.relayPort)
+    // SSE 是全宿主共享的一条长连，帧按 sessionId 过滤。同目标切会话直接复用，不掐 TCP、
+    // 不重连上游——这是每切一次都慢半拍的主因。换机器端口变了，isLive 判假，照旧重连。
+    if (streamClient.isLive(shell.relayPort)) {
+      // 复用时不会再有 CONNECTED 回调，WAVE2 得在这里手动推进，否则统计与轮询不起。
+      if (session.enterWave2()) loadWave2()
+    } else {
+      streamClient.start(shell.relayPort)
+    }
+    // 历史仍按会话拉：它不在流里，复用流不等于复用历史。fetchHistory 用的是 start 写进的端口。
     loadHistory()
   }
 
@@ -719,6 +735,9 @@ class NativeChatView(private val activity: Activity, private val shell: ShellAct
 
   fun close() {
     open = false
+    historyRenderGen += 1
+    historyRendering = false
+    pendingFrames.clear()
     removeCallbacks(connectRetry)
     relayWaitStartMs = 0L
     removeCallbacks(flushTick)
@@ -772,7 +791,8 @@ class NativeChatView(private val activity: Activity, private val shell: ShellAct
     flushPending = false
     scrollPending = false
     setStick(true)
-    streamClient.stop()
+    // 不在这里停流：SSE 是全宿主共享的长连，同目标切会话要复用。跨目标时 connect 的
+    // isLive 判假会自己重连；真正停流只在 close() 关页时做。
     stopCardPoll()
     stopStatsPoll()
     stopQueuePoll()
@@ -790,6 +810,9 @@ class NativeChatView(private val activity: Activity, private val shell: ShellAct
     turnViews.clear()
     historyLoaded = false
     switchFirstFrameMarked = false
+    historyRenderGen += 1
+    historyRendering = false
+    pendingFrames.clear()
     session.resetTiming()
     session.resetStartup()
     setBusy(false)
@@ -862,6 +885,10 @@ class NativeChatView(private val activity: Activity, private val shell: ShellAct
     val sessionId = shell.currentSessionId
     if (sessionId.isEmpty()) return
     historyLoaded = true
+    // 从发起历史请求起就开缓冲：复用长连时，新会话的帧可能在历史回包前就到。
+    // 若等 renderHistory 才开，这段帧会先画进旧画面、再被 removeAllViews 抹掉，用户看到闪一下。
+    historyRendering = true
+    pendingFrames.clear()
     // 只拉最近 8 轮：历史太多时一次 inflate 上千 View 会卡死/被系统杀（真机实测）。
     streamClient.fetchHistoryPage(sessionId, 0, 8) { body ->
       // 回调可能跨会话落地：不是当前会话的历史一律不画，否则上一会话的消息会串进新会话。
@@ -900,16 +927,46 @@ class NativeChatView(private val activity: Activity, private val shell: ShellAct
     for (i in 0 until turns.length()) {
       if (turns.optJSONObject(i)?.optString("role") == "assistant") lastAssistant = i
     }
-    for (i in 0 until turns.length()) {
-      val turn = turns.optJSONObject(i) ?: continue
-      buildHistoryTurn(turn, expandAll = i == lastAssistant)
+    // 本地未落盘气泡先取快照（快照归控制器，换会话已清），分帧画完再补回。
+    val pending = session.drainPending()
+    // 换代次：在途的旧块作废。渲染窗由 loadHistory 在取数前就打开，期间到的实时帧
+    // 已经进了 pendingFrames，这里绝不能清——清了就把历史回包前到的帧丢了。
+    val gen = ++historyRenderGen
+    historyRendering = true
+    // 一帧只建几轮：8 轮 markdown 全在一帧 inflate 是切会话卡顿的直接来源。
+    // 每块结束 post 下一块，把主线程还给系统绘制一遍，用户看到的是逐步铺开而非一次顿住。
+    fun drawChunk(from: Int) {
+      if (gen != historyRenderGen || !session.belongsTo(renderedSessionId)) return
+      val to = minOf(from + HISTORY_CHUNK_TURNS, turns.length())
+      for (i in from until to) {
+        val turn = turns.optJSONObject(i) ?: continue
+        buildHistoryTurn(turn, expandAll = i == lastAssistant)
+      }
+      if (to < turns.length()) {
+        post { drawChunk(to) }
+        return
+      }
+      // 全部历史画完：补回本地气泡，再重放缓冲的实时帧，收尾滚动与计时。
+      for (p in pending) {
+        if (!historyUserTexts.contains(p.text)) addUser(p.text, p.images)
+      }
+      historyRendering = false
+      val buffered = pendingFrames.toList()
+      pendingFrames.clear()
+      for (frame in buffered) onFrame(frame)
+      scrollDown()
     }
-    // 历史里没有的本地已发文本补回气泡，避免首连重画把刚发的消息抹掉。
-    // 快照归控制器：换会话时 resetTiming 已经清掉，这里只处理本会话的。
-    for (pending in session.drainPending()) {
-      if (!historyUserTexts.contains(pending.text)) addUser(pending.text, pending.images)
+    if (turns.length() == 0) {
+      // 空历史也要关窗、补气泡、放 buffered，否则首连前的帧永远卡在缓冲里。
+      for (p in pending) addUser(p.text, p.images)
+      historyRendering = false
+      val buffered = pendingFrames.toList()
+      pendingFrames.clear()
+      for (frame in buffered) onFrame(frame)
+      scrollDown()
+    } else {
+      drawChunk(0)
     }
-    scrollDown()
   }
 
   /**
@@ -1261,6 +1318,12 @@ class NativeChatView(private val activity: Activity, private val shell: ShellAct
   // ---- 帧分派 ----
 
   private fun onFrame(data: String) {
+    // 首屏历史还在分帧画：这时的实时帧先缓冲，画完再按到达顺序重放。
+    // 直接画会插在半截历史中间（历史按 from..to 追加，帧却落在末尾），顺序全乱。
+    if (historyRendering) {
+      pendingFrames.add(data)
+      return
+    }
     // 协议解析、跨会话过滤、双层 type 分派都在控制器；这里只按动作调渲染 handler。
     if (!switchFirstFrameMarked) {
       switchFirstFrameMarked = true
@@ -2888,7 +2951,6 @@ class NativeChatView(private val activity: Activity, private val shell: ShellAct
   private fun showModelPanel() {
     inlinePanel.show(modelChip, NativeInlinePanel.PanelConfig(
       "选择模型",
-      header = if (modelName.isEmpty()) "当前会话使用 · 默认模型" else "当前会话使用 · " + modelName,
       searchHint = "搜索模型", groups = buildModelGroups(""),
       onQueryChanged = { q -> inlinePanel.updateGroups(buildModelGroups(q)) },
       quickSearches = listOf("V4.1", "flash", "free"),

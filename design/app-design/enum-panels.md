@@ -11,7 +11,7 @@
 
 | 情况名 | 触发条件 | 显示内容 | 源码 |
 |---|---|---|---|
-| 面板标题与抬头 | 点模型胶囊 | 标题「选择模型」。抬头 `当前会话使用 · <modelName>`，无模型时 `当前会话使用 · 默认模型` | NativeChatView.kt:2510-2518 |
+| 面板标题 | 点模型胶囊 | 标题「选择模型」，不画当前模型抬头；当前项由列表里的勾表示 | NativeChatView.kt `showModelPanel` |
 | 搜索框 | `searchHint="搜索模型"` | 单行 EditText，输入触发 `onQueryChanged` 重建分组 | NativeInlinePanel.kt:206-227；NativeChatView.kt:2514-2515 |
 | 快捷词 | `quickSearches` 非空 | `V4.1`、`flash`、`free`。点击填入搜索框并触发过滤 | NativeChatView.kt:2516；NativeInlinePanel.kt:229-252 |
 | 分组 | 遍历 `modelGroupsJson` | 按 provider 分组。组名 tint 用主题色。组尾 `积分 <credits>` | NativeChatView.kt:2541-2545,2589-2593；NativeInlinePanel.kt:255-281 |

@@ -51,11 +51,12 @@ test('所有 PanelConfig 调用用命名 groups 参数，避免 header 插入后
   for (const call of calls) assert.match(call, /groups\s*=/, 'PanelConfig 调用必须写 groups =：' + call);
 });
 
-test('openModelSheet 传当前会话模型作抬头', () => {
-  // 抬头在 showModelPanel（缓存命中时也要显示），openModelSheet 调用它。
+test('模型面板不画当前模型抬头，搜索与快捷词保留', () => {
   const header = bodyOf(chatView, 'private fun showModelPanel(');
-  assert.match(header, /当前会话使用/, '模型面板显示「当前会话使用 · 模型」');
-  assert.match(header, /modelName|modelLabel/, '抬头取当前会话模型');
+  assert.doesNotMatch(header, /当前会话使用/, '顶上的当前模型行已去掉');
+  assert.doesNotMatch(header, /header\s*=/, '面板不再传 header');
+  assert.match(header, /searchHint = "搜索模型"/, '搜索框保留');
+  assert.match(header, /quickSearches/, '快捷词保留');
   const body = bodyOf(chatView, 'private fun openModelSheet(');
   assert.match(body, /showModelPanel/, 'openModelSheet 经 showModelPanel 显示面板');
 });
