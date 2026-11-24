@@ -406,8 +406,6 @@ class NativeChatView(private val activity: Activity, private val shell: ShellAct
       maxLines = 5
       setTextSize(14.5f)
       setTextColor(palette.ink)
-      setHint("发消息或创建任务")
-      setHintTextColor(palette.muted)
       background = null
       gravity = Gravity.TOP
       setPadding(0, 0, 0, 0)
