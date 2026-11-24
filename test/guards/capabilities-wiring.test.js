@@ -67,6 +67,17 @@ test('提问钩子必须挂住请求：传 next 且带 global:true', () => {
   assert.match(call[0], /global:\s*true/, '必须带 global:true');
 });
 
+test('手机答完要撤掉桌面那发转发，否则提问卡留在回复里', () => {
+  const bridge = read('lib/question-bridge.mjs');
+  assert.match(bridge, /cancelForwarded/, '提问桥必须支持注入撤转发回调');
+  assert.match(bridge, /requestRef/, '挂起项必须留请求对象引用');
+
+  const idx = read('lib/index.js');
+  assert.match(idx, /createQuestionBridge\(\{[\s\S]{0,200}?cancelForwarded/, '装配层必须注入撤转发回调');
+  assert.match(idx, /pendingRemoteEvents/, '按请求对象认回网关挂起的那一发');
+  assert.match(idx, /cancelRemoteEvent/, '调网关撤回那一发');
+});
+
 
 test('提问卡浮在输入框上方，不能排在消息流之前的文档流里', () => {
   const jsx = read('app/src/chat.jsx');

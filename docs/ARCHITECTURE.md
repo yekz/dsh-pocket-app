@@ -62,6 +62,8 @@
 | `sse-mux.mjs` | 把页面 N 条 EventSource 合成 1 条 WS；订阅/退订/转发 | 不改事件内容 |
 | `poller.mjs` | 页面轮询的唯一调度器（`self.__dshPocketPoll(ms, fn)`）：单定时器、上一轮没回来就跳过、超时 abort、页面隐藏时降频 | 不认识业务；不决定探测谁 |
 | `notify.mjs` | 监听宿主 session 事件；页面轮询队列 + 本机系统通知；互斥规则 | 不发 Web Push |
+| `native/history.mjs` 的会话图片清单 | 从 history 已取到的事件窗口折图片引用（type=image 或 image/* 的 type=file，跳过块外 attachment，按 attachmentId 去重、最新在前、上限 30），成功与失败响应都带 `images`，只含引用不含字节；分页只裁正文 | 不取字节、不认识 UI |
+| `native/attachment.mjs` | 原生会话图片条的字节端点：POST `{sessionId, attachment}` 转宿主 `session/attachment`，单张 base64 ≤ 4 MB、mediaType 白名单、失败回 `dataUrl:null`。只服务 Android 原生模式；不随历史批量取字节 | 不认识 UI；不缓存字节 |
 | `native/queue.mjs` | 原生聊天排队消息坞的端点：GET 读宿主 `session/state` 的 queued 项 + 逐张 `session/attachment` 换缩略图；POST 转 `session/updateQueue` 的 edit / remove / steer。只服务 Android 原生模式；不缓存队列、不放宽鉴权 |
 | `sessions.mjs` | 工作区抽屉的数据索引：宿主会话列表 + 工作区注册表合成一份快照（已归档在此过滤），端点 `SESSIONS_PATH` / `SESSIONS_STREAM_PATH` 本地短路；`hostSessionsSource(ctx)` 是宿主 API 的唯一适配处。会话行带 `blank`（还没发过一句）与 `model`（取自 `modelSelection` 投影 + `brandOf` 认品牌）：会话行还带 `tasks`（任务清单四档计数）与 `agents`（子代理：`{total, working, rows[{id,label,startAt}]}`，抽屉「进行中」行下面那棵树的数据）：`todos` 与 `subagentCatalog` 投影都声明了 `summary:false`，摘要里读不到，只能按候选项单独 `observeSession`——**两样出自同一次观察、共用一个缓存条目**（`listTasks` / `listAgents` 都走 `readProgress`）；候选＝正在跑 / 在等回答 / 刚有动作的，最多 24 条，同一会话最短 1.2 秒重读一次（一轮跑起来 `updatedAt` 几乎每个事件都变，抽屉每 300 毫秒重建一次索引，不压这一下每格进度都在开租约读全量投影），状态没变则最多复用 15 秒。**blank 不在这里藏**，与宿主 `sessionVisible` 一致，由壳按「是不是当前打开那条」过滤 | 不自己归档、不打开会话、不认识 UI |
 | `live.mjs` | 底栏计数胶囊与浮窗共用的一份数据源：一次 `sessionQuery.observeSession(id, { projectionMode:'all' })` 读出 `todos` / `subagentCatalog` / `goal` / `agentTeam` 四份投影，运行数按 `ctx.get('agents').get(childId).status === 'running'` 判（与会话列表同源）；`summarizeAgents` 把同一份目录折成抽屉要的明细（`total` / `working` / 按开始时刻排的 `rows`）与浮窗要的 `members`（全部条目带 running 标记），底栏的 `summarizeLive` 复用前两个数，两处不可能各报一个值；`todoItems` / `summarizeGoal` / `summarizeTeam` 供浮窗摊开明细（任务正文截 200 字、上限 60 条；`objective` 截 400 字、`phase` 过白名单；团队滤掉 `deleted`、`ready` 由 status 与 `blockedBy` 推出、上限 50 条）——上限挡的是宿主一次塞几千条时把浮窗卡住，不是省流量；团队卡右侧的 token 读数由 `childTokenTotals` 从 `sessionController.list` 的摘要折出（四项相加，口径与宿主子代理面板一致），一次列全表、按 id 对号、缺项给 null 不画 0——tokenUsage 不在父会话投影里，逐条 observeSession 会白开 N 个租约；端点 `LIVE_PATH` 本地短路，中枢带 1.5s 缓存、`touch()` 让下一次轮询重算，读失败降级为空计数并 warn | 不认识 UI；不写宿主状态；只数本会话的**直接子代理**，不递归子代理的子代理 |
@@ -148,13 +150,14 @@ App 只走一条路径：原生 webview 加载远程页，再由 `lib.rs` 注入
 | 通知端点 | `lib/notify.mjs` `NOTIFY_PATH` | 代理与注入脚本都引用它 |
 | 会话快照端点 | `lib/sessions.mjs` `SESSIONS_PATH` / `SESSIONS_STREAM_PATH` | 代理、壳侧拉取方都引用它，不硬编码路径 |
 | 产物快照 / 推送 / 下载端点 | `lib/artifacts.mjs` `ARTIFACTS_PATH` / `ARTIFACTS_STREAM_PATH` / `FILE_DOWNLOAD_PATH` | 代理短路、Rust 订阅与注入立面、Kotlin 抽屉都引用同一路径；跨四处由 `test/guards/ssot.test.js` 与 `test/guards/artifacts-wiring.test.js` 比对，不硬编码第二份 |
+| 原生会话图片字节端点 | `lib/native/attachment.mjs` `NATIVE_ATTACHMENT_PATH` | 代理短路、Kotlin `NativeAttachment.PATH` 与守卫 `test/guards/native-attachment-wiring.test.js` 三处比对同值；清单随 `native/history` 的 `images` 下发，wire 形状见 `docs/方案/2026-11-24-原生会话图片条.md` |
 | 原生排队消息端点 | `lib/native/queue.mjs` `NATIVE_QUEUE_PATH` | 代理短路、Kotlin `NativeQueue.PATH` 与守卫 `test/guards/native-queue-wiring.test.js` 三处比对同值；编辑/删除/插话的 wire 形状见 `docs/方案/2026-11-22-排队消息.md` |
 | 原生 diff 算法与渲染 | `lib/native/diff.mjs` `diffLines` / `unifiedDiff` | 行对齐与 hunk 头只在这里生成，`lib/native/history.mjs` 的 `diffFromTexts` / `diffFromArgs` 复用；Kotlin `DiffRender.kt` 只负责上色，配色取自 `Theme.Palette`。守卫 `test/guards/native-chat-diff-render.test.js` |
 | 底栏计数端点 | `lib/live.mjs` `LIVE_PATH` | 代理引用它；壳里注入脚本写的字面量由 `test/guards/live-wiring.test.js` 与 `app/src-tauri/src/lib.rs` 的 Rust 用例双向比对 |
 | SSE 合流端点 | `lib/sse-mux.mjs` `SSE_MUX_PATH` | 注入脚本用 JSON 拼入 |
 | AG-UI run 端点 | `lib/agui.mjs` `AGUI_RUN_PATH` | Rust 转发、本地页 fetch shim 都引用同一路径；跨语言三处由 `test/guards/agui-wiring.test.js` 比对 |
 | AG-UI 能力端点 | `lib/agui-capabilities.mjs` `AGUI_CAP_PATH` | 模型选择 / 命令列表与执行 / 提问卡 / 回答走同一 POST 单端点；前端 `app/src/capabilities.js` 与守卫 `test/guards/agui-wiring.test.js` 比对同值 |
-| 提问桥 | `lib/question-bridge.mjs` `createQuestionBridge` | 宿主 `user-questions/request` 是 waterfall 钩子，必须返回答案；桥自铸 `rpcId`、本地与下游竞速、`NO_PROVIDER` 不算结论。`lib/index.js` 以 `prepend+global` 订阅，`test/guards/capabilities-wiring.test.js` 钉住这两个选项 |
+| 提问桥 | `lib/question-bridge.mjs` `createQuestionBridge` | 宿主 `user-questions/request` 是 waterfall 钩子，必须返回答案；桥自铸 `rpcId`、本地与下游竞速、`NO_PROVIDER` 不算结论。手机先答时按 `requestRef` 撤掉网关转发给桌面的那一发（`cancelForwarded`），否则桌面卡留在回复里。`lib/index.js` 以 `prepend+global` 订阅，`test/guards/capabilities-wiring.test.js` 钉住这两个选项与撤转发接线 |
 | 视图模式权威 | `app/src-tauri/src/lib.rs` `Settings.view_mode`（settings.json） | Kotlin 经 `shell.viewMode` 读写，本地页启动经 `get_view_mode` 同步；localStorage 只是镜像，由 `test/guards/view-mode.test.js` 钉住 |
 | 页面轮询节拍 / 超时 / 隐藏降频 | `lib/poller.mjs` `pollerBody()` 里的 `TICK` / `TIMEOUT` / `HIDDEN_FACTOR` | 通知与恢复脚本只声明自己的间隔，不自建定时器 |
 | RPC 通道与端点表 | `client/api.js` `POCKET_RPC_CHANNEL` / `POCKET_ENDPOINTS` | `lib/web-rpc.js` 复用（跨层例外） |

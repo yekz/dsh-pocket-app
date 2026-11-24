@@ -115,3 +115,37 @@ test('intent 只留 kind 与 approve，不外泄宿主内部键', () => {
   const q = bridge.list('s1')[0].questions[0];
   assert.deepEqual(q.intent, { kind: 'plan-review', approve: '允许执行' });
 });
+
+test('手机作答后撤掉桌面那发转发：按请求对象认回挂起的 waterfall', async () => {
+  const cancels = [];
+  const bridge = createQuestionBridge({
+    cancelForwarded: (requestRef, reason) => cancels.push({ requestRef, reason }),
+  });
+  const request = reqOf('s1');
+  const hook = bridge.onRequest(request, neverNext);
+  const rpcId = bridge.list('s1')[0].rpcId;
+  bridge.answer('s1', rpcId, { answers: [{ id: 'q1', selected: ['A'] }] });
+  await hook;
+  assert.equal(cancels.length, 1, '答完必须撤掉转发，否则桌面卡一直悬着');
+  assert.equal(cancels[0].requestRef, request, '必须交回同一请求对象，网关按它认那一发');
+  assert.match(cancels[0].reason.message, /手机已经回答/, '撤转发原因要可读');
+});
+
+test('下游先答不撤转发：桌面自己答的那发已经结算', async () => {
+  let cancels = 0;
+  const bridge = createQuestionBridge({ cancelForwarded: () => { cancels += 1; } });
+  const hook = bridge.onRequest(reqOf('s1'), () => Promise.resolve({ answers: [{ id: 'q1', selected: ['B'] }] }));
+  await hook;
+  assert.equal(cancels, 0, '下游答完没有挂起的转发可撤');
+});
+
+test('撤转发失败不影响作答与钩子结算', async () => {
+  const bridge = createQuestionBridge({
+    cancelForwarded: () => { throw new Error('老宿主没有 cancelRemoteEvent'); },
+  });
+  const hook = bridge.onRequest(reqOf('s1'), neverNext);
+  const rpcId = bridge.list('s1')[0].rpcId;
+  const r = bridge.answer('s1', rpcId, { answers: [{ id: 'q1', selected: ['A'] }] });
+  assert.equal(r.ok, true, '撤转发失败不能吞掉回答');
+  assert.deepEqual(await hook, { answers: [{ id: 'q1', selected: ['A'] }] });
+});
