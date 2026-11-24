@@ -2640,6 +2640,18 @@ fn open_session_keeps_relay_when_lan_is_down() {
 }
 
 #[test]
+fn slow_link_timeouts_are_wide_enough() {
+    assert!(
+        PROBE_TIMEOUT_WAN_MS >= 3_000,
+        "中转探针 1.5 秒太短，真机最慢 2072ms 被误判 dead"
+    );
+    assert!(
+        SESSIONS_TIMEOUT_MS >= 5_000,
+        "会话列表 2.5 秒太短，中转抖动时抽屉一直转圈"
+    );
+}
+
+#[test]
 fn cold_start_without_probe_prefers_lan() {
     assert_eq!(
         default_line_without_probe(true, true, true),

@@ -74,6 +74,10 @@ internal class ChatSessionController(
   private var statsPoll: Runnable? = null
   /** tick 计数：THz 间隔换算成拍数，保住 stats 2500 / queue 2000 / card 2500 的原有频次。 */
   private var pollTickCount = 0L
+  /** 三条轮询各自的在途标记：上一轮没回来就跳过，慢链路上不再堆叠请求。 */
+  private val pollInFlight = BooleanArray(3)
+  /** 在途兜底定时器：回包丢了也要按时放行，不能让这一路永久停摆。 */
+  private val pollTimers = arrayOfNulls<Runnable>(3)
 
   companion object {
     const val STATS_POLL_MS = 2500L
@@ -82,6 +86,12 @@ internal class ChatSessionController(
     const val CARD_FIRST_DELAY_MS = 800L
     /** 统一 tick 周期：取三个间隔的最大公约数，分派时用计数还原各自间隔。 */
     const val POLL_TICK_MS = 500L
+    /** 轮询通道编号：stats / queue / card 各占一个，互不阻塞。 */
+    const val POLL_STATS = 0
+    const val POLL_QUEUE = 1
+    const val POLL_CARD = 2
+    /** 回包丢失时的兜底：15 秒后无论如何放开在途门，避免慢链路永久停摆。 */
+    const val POLL_TIMEOUT_MS = 15_000L
     /** 首波历史最多试三次：三次都失败说明目标确实没就绪，再试只是刷日志。 */
     const val MAX_WAVE1_TRIES = 3
   }
@@ -132,13 +142,36 @@ internal class ChatSessionController(
       if (syncFromShell()) return
       pollTickCount += 1
       // 单调计数取模：三个周期互不干扰。stats 每 5 拍、queue 每 4 拍、card 每 5 拍（首次错开）。
-      if (pollTickCount % (STATS_POLL_MS / POLL_TICK_MS) == 0L) onStatsTick()
-      if (pollTickCount % (QUEUE_POLL_MS / POLL_TICK_MS) == 0L) onQueueTick()
+      if (pollTickCount % (STATS_POLL_MS / POLL_TICK_MS) == 0L) firePoll(POLL_STATS) { onStatsTick() }
+      if (pollTickCount % (QUEUE_POLL_MS / POLL_TICK_MS) == 0L) firePoll(POLL_QUEUE) { onQueueTick() }
       if (pollTickCount >= CARD_FIRST_DELAY_MS / POLL_TICK_MS &&
         (pollTickCount - CARD_FIRST_DELAY_MS / POLL_TICK_MS) % (CARD_POLL_MS / POLL_TICK_MS) == 0L
-      ) onCardTick()
+      ) firePoll(POLL_CARD) { onCardTick() }
       scheduler.postDelayed(this, POLL_TICK_MS)
     }
+  }
+
+  /**
+   * 有在途门的轮询触发。上一轮没回来就跳过这一拍——慢链路上 2.5 秒一发，
+   * 回包 30 秒才到时，没有这道门就会堆出十条并发请求，把隧道占满。
+   */
+  fun firePoll(kind: Int, action: () -> Unit) {
+    if (pollInFlight[kind]) return
+    pollInFlight[kind] = true
+    val timer = Runnable {
+      pollInFlight[kind] = false
+      pollTimers[kind] = null
+    }
+    pollTimers[kind] = timer
+    scheduler.postDelayed(timer, POLL_TIMEOUT_MS)
+    action()
+  }
+
+  /** 回包到达后提前放行，不必等 15 秒兜底。 */
+  fun pollDone(kind: Int) {
+    pollInFlight[kind] = false
+    pollTimers[kind]?.let { scheduler.removeCallbacks(it) }
+    pollTimers[kind] = null
   }
 
   /** 一次起齐三条轮询。首次延后一拍，让首屏历史与流先站稳。 */
@@ -152,6 +185,11 @@ internal class ChatSessionController(
   fun stopAllPolls() {
     statsPoll?.let { scheduler.removeCallbacks(it) }
     statsPoll = null
+    for (kind in 0..2) {
+      pollTimers[kind]?.let { scheduler.removeCallbacks(it) }
+      pollTimers[kind] = null
+      pollInFlight[kind] = false
+    }
     onCardsCleared()
   }
 

@@ -1165,6 +1165,11 @@ class NativeShell(
    * 这是壳唯一主动轮询的东西：计数变化没有任何事件可订阅，而底栏那颗是
    * 「现在有没有东西在跑」的唯一提示。频次压到 3 秒，没有会话时不发。
    */
+  /** 底栏计数轮询的在途门与超时兜底：慢链路上 3 秒一发会堆出十条请求。 */
+  @Volatile private var liveInFlight = false
+  private val liveHandler = android.os.Handler(android.os.Looper.getMainLooper())
+  private val liveTimeout = Runnable { liveInFlight = false }
+
   fun refreshLive() {
     val sessionId = currentSessionId
     if (sessionId.isEmpty()) {
@@ -1177,8 +1182,14 @@ class NativeShell(
       closeLivePanel()
       return
     }
+    if (liveInFlight) return
+    liveInFlight = true
+    liveHandler.removeCallbacks(liveTimeout)
+    liveHandler.postDelayed(liveTimeout, 15_000L)
     val body = JSONObject().put("sessionId", sessionId).toString()
     NativeShellBridge.submit("shell.live", body).whenComplete { raw, err ->
+      liveInFlight = false
+      liveHandler.removeCallbacks(liveTimeout)
       if (err != null || raw == null) return@whenComplete
       // 一份 JSON 两处用：底栏只要计数，浮窗要明细，别为同一份数据发两次请求。
       val snapshot = parseLiveSnapshot(raw) ?: return@whenComplete

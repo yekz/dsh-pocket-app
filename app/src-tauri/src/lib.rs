@@ -33,7 +33,7 @@ pub const POLL_SECS: u64 = 10;
 /// 改前内网/公网共用 3 秒——手机在蜂窝上探内网、或内网掉线时，每次都要干等满额。
 pub const PROBE_TIMEOUT_LAN_MS: u64 = 800;
 /// 公网探测超时。要过中转（外网 RTT + TLS 握手），给 1.5 秒。
-pub const PROBE_TIMEOUT_WAN_MS: u64 = 1500;
+pub const PROBE_TIMEOUT_WAN_MS: u64 = 3000;
 /// 纯链路延时（TCP 握手）的超时。握手比完整请求早结束，给一半就够，
 /// 免得后台轮询因为一个连不上的地址卡住整轮探测。
 pub const PROBE_TIMEOUT_CONN_MS: u64 = 800;
@@ -1822,7 +1822,7 @@ const SESSIONS_STREAM_OLD_PLUGIN_RETRY_SECS: u64 = 60;
 const SESSIONS_SUB_IDLE_SECS: u64 = 5;
 
 /// 单台机器拉快照的超时（毫秒）。内网抖一下不该让抽屉等三秒。
-const SESSIONS_TIMEOUT_MS: u64 = 2500;
+const SESSIONS_TIMEOUT_MS: u64 = 5000;
 /// enroll POST 的超时（毫秒）。服务端要推助手重载节点再等它产出隧道地址，
 /// 预算与 tailcat-session 的 ENROLL_TIMEOUT_MS（6 秒）对齐，不能沿用 2500ms 的快照超时。
 const ENROLL_HTTP_TIMEOUT_MS: u64 = 8_000;
