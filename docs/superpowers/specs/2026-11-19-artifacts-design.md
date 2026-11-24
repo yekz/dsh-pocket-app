@@ -124,6 +124,12 @@ DSH 已有「产物」，名字是 deliverables。`present` 工具声明最终�
 6. 全量：`npm run check` 全绿；`cargo test --lib` 与 `:app:compileArmDebugKotlin` 通过。
 7. 真机：右侧抽屉积分上方出现产物区；交付文件带描述、改动文件带行数；点文件名落到手机「下载」目录；旧插件无产物时显示空态而非报错。
 
+## 2026-11-24 修正：取数窗口与交付文件白名单
+
+- 取数只拉最近 500 条消息时，长会话的上一轮 `deliverables/presented` 落在窗外，右栏恒显示 0 项。现在按三轮窗口取数（`maxMessages: 2000` + `turnWindow.minTurns: 3`），交付产物仍按路径去重。
+- Rust 拉产物时从 `nav_target.session_id` 带 `?session=`，原生模式不再靠 `session/event` 猜当前会话。
+- 交付文件的父目录并入下载白名单。APK 等产物落在 `dist/`，不在 `changes.summary.cwd` 下，原实现会回 403；点名后交给系统 DownloadManager 落到「下载」目录。
+
 ## 留给实现者的
 
 纯函数签名、状态字段、端点名、事件名、逐步红绿与提交切分，见 `docs/superpowers/plans/2026-11-19-artifacts.md`。
