@@ -31,7 +31,7 @@ test('圆环按 1/3、2/3 阈值分绿/陶土/红', () => {
 test('圆环缩小、左边留距、垂直居中', () => {
   const src = chat();
   assert.match(src, /Theme\.dp\(activity, 10f\)/, '圆环尺寸 10dp');
-  assert.match(src, /append\("  "\)/, '左边留两个空格');
+  assert.match(src, /append\("   "\)/, '左边留三个空格与用量分开');
 });
 
 test('圆环 span 按 fontMetrics 垂直居中', () => {

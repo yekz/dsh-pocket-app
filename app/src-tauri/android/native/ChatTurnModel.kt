@@ -40,6 +40,8 @@ import android.widget.TextView
     var body: TextView? = null
     /** 思考正文容器：与回答共用 renderInto，块卡片、表格、横线的视觉完全一致。 */
     var bodyContainer: LinearLayout? = null
+    /** 思考流式期间的两行步进窗口；收束时还原全文。 */
+    var stepWindow: StepWindow? = null
     /** 历史工具行的延迟详情构建：点开这一行才跑，折叠组展开时不建卡片。 */
     var lazyDetail: (() -> Unit)? = null
     var detailBuilt: Boolean = false
@@ -60,6 +62,8 @@ import android.widget.TextView
     val rowsBox = LinearLayout(activity).apply { orientation = LinearLayout.VERTICAL }
     /** 实时正文容器：正文段/表格由 Markdown.renderInto 填充，表格出真 TableLayout。 */
     val answerBox = LinearLayout(activity).apply { orientation = LinearLayout.VERTICAL }
+    /** 正文流式期间的两行步进窗口；轮次结束时还原全文。 */
+    val answerWindow: StepWindow = StepWindow(activity, palette.paper)
     /** 历史回放：按原始事件顺序交错放正文段与工具组，替代 answerBox+rowsBox 的分离堆叠。 */
     val contentBox = LinearLayout(activity).apply { orientation = LinearLayout.VERTICAL }
     val liveRow = LinearLayout(activity)

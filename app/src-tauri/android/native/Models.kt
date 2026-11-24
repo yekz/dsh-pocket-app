@@ -616,6 +616,11 @@ data class RoundTop(
   val name: String = "",
   val kind: String = "",
   val durationMs: Long = 0L,
+  /** 原始调用详情：Top5 行显示一行摘要，点击弹窗复用工具调用渲染。 */
+  val args: String = "",
+  val output: String = "",
+  val error: String = "",
+  val callId: String = "",
 )
 
 /** 本轮产物一条：path 是绝对路径（查看/下载端点定位用），size 是 stat 现取的字节数。 */
@@ -650,6 +655,10 @@ object RoundSummaryParser {
           name = Json.str(o, "name"),
           kind = Json.str(o, "kind"),
           durationMs = Json.long(o, "durationMs"),
+          args = Json.str(o, "args"),
+          output = Json.str(o, "output"),
+          error = Json.str(o, "error"),
+          callId = Json.str(o, "callId"),
         ))
       }
     }

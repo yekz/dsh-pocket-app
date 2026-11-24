@@ -71,7 +71,8 @@ test('Models 的摘要字段缺省是 nullable，不编造 0 或占位符', () =
 test('finishTurn 拉摘要并画卡，回包判空且防换会话污染', () => {
   const finish = bodyOf(chatView, 'private fun finishTurn()');
   assert.match(finish, /val sessionId = renderedSessionId/, '取当前渲染会话');
-  assert.match(finish, /streamClient\.fetchRoundSummary\(sessionId, 0\) \{ data ->/, '轮末异步取数');
+  assert.match(finish, /val roundNo = stats\?\.optLong\("turns", 0L\)/, '轮号取会话累计轮数');
+  assert.match(finish, /streamClient\.fetchRoundSummary\(sessionId, roundNo\) \{ data ->/, '轮末异步取数');
   assert.match(finish, /if \(data == null/, '空回包不画卡');
   assert.match(finish, /session\.belongsTo\(sessionId\)/, '旧会话回包不画到新会话');
   assert.match(finish, /turnViews\[turn\.id\] !== turn/, '换会话清空后旧 turn 不再收卡');

@@ -462,4 +462,33 @@ internal class ChatToolText(
       else -> "tool"
     }
   }
+
+  /**
+   * 从编辑工具的入参生成 unified diff：实时流的结果事件不带 diff，
+   * 但 args 里有 old_string / new_string（或 content），在这里补出来，
+   * 与历史回放的 diffFromArgs 同口径。空串表示不是编辑或没有可对比内容。
+   */
+  fun diffFromArgs(args: String): String {
+    if (args.isBlank()) return ""
+    val obj = runCatching { JSONObject(args) }.getOrNull() ?: return ""
+    val oldText = obj.optString("old_string", "")
+    val newText = obj.optString("new_string", "")
+    if (oldText.isNotEmpty() || newText.isNotEmpty()) {
+      return unifiedDiff(oldText, newText)
+    }
+    // write 整文件新增：只在新内容非空时生成，避免空文件画出一片空 diff。
+    val content = obj.optString("content", "")
+    if (content.isNotBlank()) return unifiedDiff("", content)
+    return ""
+  }
+
+  /** 逐行对比的简单 unified diff：DiffRender 只需 -/+ 行，不需要 LCS 行号。 */
+  private fun unifiedDiff(oldText: String, newText: String): String {
+    val oldLines = oldText.lines()
+    val newLines = newText.lines()
+    val out = StringBuilder()
+    for (line in oldLines) out.append('-').append(line).append('\n')
+    for (line in newLines) out.append('+').append(line).append('\n')
+    return out.toString()
+  }
 }

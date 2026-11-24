@@ -340,7 +340,7 @@ class LivePanelView(private val activity: Activity, private val shell: ShellActi
     val tl = viewedTimeline(snapshot)
     // 数量已经在页签上，卡头只留树名：切到非活动树时也能看出在看哪一组。
     val note = tl.activeTreeTitle
-    val card = card("时间线", note, headExtra = timelineSwitcher())
+    val card = card("时间线", note, headExtra = timelineSwitcher(), noteFirst = true)
     val bar = SegmentBar(activity).colors(p.done, p.clay, p.lineStrong, p.blocked)
     if (tl.segments.isNotEmpty()) bar.setSegments(tl.segments)
     else bar.setCounts(tl.total, tl.completed, tl.inProgress)
@@ -759,8 +759,16 @@ class LivePanelView(private val activity: Activity, private val shell: ShellActi
 
   private class Card(val root: LinearLayout, val body: LinearLayout, val note: TextView)
 
-  /** 卡头：标题占左、可选切换器居中、计数贴右。计数是「这一堆有几件」，不是标题的一部分。 */
-  private fun card(title: String, note: String, noteTight: Boolean = false, headExtra: View? = null): Card {
+  /**
+   * 卡头：默认标题占左、切换器居中、副标题贴右。
+   *
+   * noteFirst=true 用于时间线卡：活动树标题（当前在做什么）放左，
+   * 「时间线 + 计数」放右，与时间线浮窗的阅读顺序一致。
+   */
+  private fun card(
+    title: String, note: String, noteTight: Boolean = false,
+    headExtra: View? = null, noteFirst: Boolean = false,
+  ): Card {
     val root = LinearLayout(activity).apply {
       orientation = LinearLayout.VERTICAL
       background = Theme.rounded(p.paper, dp(10f).toFloat(), p.line, 1f)
@@ -798,14 +806,33 @@ class LivePanelView(private val activity: Activity, private val shell: ShellActi
       text = note
       maxLines = 1
       ellipsize = TextUtils.TruncateAt.END
-      gravity = Gravity.END
+      gravity = if (noteFirst) Gravity.START else Gravity.END
     }
-    head.addView(
-      noteView,
-      LinearLayout.LayoutParams(if (tight) 0 else ViewGroup.LayoutParams.WRAP_CONTENT, ViewGroup.LayoutParams.WRAP_CONTENT, 1f).apply {
-        leftMargin = dp(8f)
-      },
-    )
+    if (noteFirst) {
+      // 副标题在左占余宽，「时间线 + 计数」整体贴右。
+      head.removeAllViews()
+      head.addView(
+        noteView,
+        LinearLayout.LayoutParams(0, ViewGroup.LayoutParams.WRAP_CONTENT, 1f).apply {
+          rightMargin = dp(8f)
+        },
+      )
+      head.addView(titleView, LinearLayout.LayoutParams(
+        ViewGroup.LayoutParams.WRAP_CONTENT, ViewGroup.LayoutParams.WRAP_CONTENT,
+      ))
+      if (headExtra != null) {
+        head.addView(headExtra, LinearLayout.LayoutParams(
+          ViewGroup.LayoutParams.WRAP_CONTENT, ViewGroup.LayoutParams.WRAP_CONTENT,
+        ).apply { leftMargin = dp(6f) })
+      }
+    } else {
+      head.addView(
+        noteView,
+        LinearLayout.LayoutParams(if (tight) 0 else ViewGroup.LayoutParams.WRAP_CONTENT, ViewGroup.LayoutParams.WRAP_CONTENT, 1f).apply {
+          leftMargin = dp(8f)
+        },
+      )
+    }
     root.addView(head, LinearLayout.LayoutParams(ViewGroup.LayoutParams.MATCH_PARENT, ViewGroup.LayoutParams.WRAP_CONTENT))
     val body = LinearLayout(activity).apply {
       orientation = LinearLayout.VERTICAL

@@ -13,8 +13,8 @@ test('展开行后等布局完成再滚动', () => {
   assert.match(body, /post \{[\s\S]{0,200}?getLocationOnScreen/, '下一帧测量后再定位');
 });
 
-test('回到底部按钮在页面居中', () => {
+test('回到底部按钮左右居中、仍在底部', () => {
   const s = src();
-  assert.match(s, /addView\(toBottomBtn, FrameLayout\.LayoutParams\([\s\S]{0,120}?Gravity\.CENTER/,
-    '按钮用 Gravity.CENTER 定位');
+  assert.match(s, /Gravity\.BOTTOM or Gravity\.CENTER_HORIZONTAL/,
+    '按钮靠底且水平居中');
 });

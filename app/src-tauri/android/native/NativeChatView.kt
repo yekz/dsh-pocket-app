@@ -645,8 +645,10 @@ class NativeChatView(private val activity: Activity, private val shell: ShellAct
     toBottomBtn.setOnClickListener { jumpToBottom() }
     addView(toBottomBtn, FrameLayout.LayoutParams(
       Theme.dp(activity, SMALL_BTN_DP), Theme.dp(activity, SMALL_BTN_DP),
-      Gravity.CENTER,
-    ))
+      Gravity.BOTTOM or Gravity.CENTER_HORIZONTAL,
+    ).apply {
+      bottomMargin = Theme.dp(activity, TO_BOTTOM_GAP_DP + SMALL_BTN_DP + 12f)
+    })
 
     attachSlashWatcher()
 
@@ -837,10 +839,19 @@ class NativeChatView(private val activity: Activity, private val shell: ShellAct
     (scroller.getChildAt(0) as? LinearLayout)?.removeAllViews()
   }
 
+  /** 换会话/关页：把还在流式的步进窗口全部还原，别让旧轮的裁剪与动画跟到新会话。 */
+  private fun releaseAllStepWindows() {
+    for (turn in turnViews.values) {
+      turn.answerWindow.release()
+      for (row in turn.rows) row.stepWindow?.release()
+    }
+  }
+
   /** 换会话：清消息区与所有轮次状态，重新拉历史、重连流。 */
   private fun resetForSession() {
     // 等目标的时间不能跨会话累计：新一轮从零开始等，否则旧会话的等待会吃掉新会话的窗口。
     relayWaitStartMs = 0L
+    releaseAllStepWindows()
     // 换会话先摘掉在途节流：不清会把上一轮的正文画进新会话的第一轮。
     removeCallbacks(flushTick)
     removeCallbacks(liveTick)
@@ -1132,7 +1143,12 @@ class NativeChatView(private val activity: Activity, private val shell: ShellAct
       var rank = 0
       for (item in tops) {
         rank += 1
-        val row = LinearLayout(activity).apply { orientation = LinearLayout.VERTICAL }
+        val row = LinearLayout(activity).apply {
+          orientation = LinearLayout.VERTICAL
+          isClickable = true
+          isFocusable = true
+          setOnClickListener { showToolDetailDialog(item) }
+        }
         val line = LinearLayout(activity).apply {
           orientation = LinearLayout.HORIZONTAL
           gravity = Gravity.CENTER_VERTICAL
@@ -1140,11 +1156,22 @@ class NativeChatView(private val activity: Activity, private val shell: ShellAct
         line.addView(Theme.text(activity, ROUND_SUMMARY_LABEL_SP, palette.muted, Theme.Face.MONO).apply {
           text = rank.toString()
         }, LinearLayout.LayoutParams(Theme.dp(activity, 16f), ViewGroup.LayoutParams.WRAP_CONTENT))
-        line.addView(Theme.text(activity, ROUND_SUMMARY_TEXT_SP, palette.ink2).apply {
-          text = item.name
+        val nameBox = LinearLayout(activity).apply { orientation = LinearLayout.VERTICAL }
+        nameBox.addView(Theme.text(activity, ROUND_SUMMARY_TEXT_SP, palette.ink2).apply {
+          text = toolTitle(item.name)
           maxLines = 1
           ellipsize = TextUtils.TruncateAt.END
-        }, LinearLayout.LayoutParams(0, ViewGroup.LayoutParams.WRAP_CONTENT, 1f))
+        })
+        // 工具调用名字旁的详情一行：输入里最有用的参数/命令/路径，复用 toolPreview。
+        val detail = toolPreview(item.name, item.args)
+        if (detail.isNotEmpty()) {
+          nameBox.addView(Theme.text(activity, ROUND_SUMMARY_LABEL_SP, palette.muted).apply {
+            text = detail
+            maxLines = 1
+            ellipsize = TextUtils.TruncateAt.END
+          })
+        }
+        line.addView(nameBox, LinearLayout.LayoutParams(0, ViewGroup.LayoutParams.WRAP_CONTENT, 1f))
         line.addView(Theme.text(activity, ROUND_SUMMARY_LABEL_SP, palette.clayText, Theme.Face.MONO).apply {
           text = formatTurnDuration(item.durationMs)
         })
@@ -1449,6 +1476,7 @@ class NativeChatView(private val activity: Activity, private val shell: ShellAct
   private fun renderToolInput(name: String, args: String): CharSequence = toolText.renderToolInput(name, args)
   private fun renderToolOutput(raw: String): CharSequence = toolText.renderToolOutput(raw)
   private fun renderDiff(diff: String): CharSequence = toolText.renderDiff(diff)
+  private fun diffFromArgs(args: String): String = toolText.diffFromArgs(args)
   private fun setDiff(tv: TextView, diff: String) = toolText.setDiff(tv, diff)
   private fun toolTitle(name: String): String = toolText.toolTitle(name)
   private fun humanizeToolName(name: String): String = toolText.humanizeToolName(name)
@@ -1907,12 +1935,14 @@ class NativeChatView(private val activity: Activity, private val shell: ShellAct
     val name = message?.optString("name") ?: ""
     noteToolMode(name)
     val error = d.optString("error", "")
-    val diff = d.optJSONObject("meta")?.optString("diff") ?: ""
-    val kind = kindFromToolName(name)
-    val resultText = textOfContent(message?.optJSONArray("content")) ?: message?.optString("content", "") ?: ""
-
     // 结果里的 toolCallId 与 chunk.id 不是同一个值；按到达顺序回填第一张已完成的结果行。
     val key = renderState.pickResultKey(turn.state, turn.toolRows.keys)
+    val args = turn.toolArgsById[key]?.toString() ?: turn.toolArgs.toString()
+    // 实时结果事件通常不带 diff：从编辑入参补出来，和历史回放同口径。
+    var diff = d.optJSONObject("meta")?.optString("diff") ?: ""
+    if (diff.isEmpty() && kindFromToolName(name) == "edit") diff = diffFromArgs(args)
+    val kind = kindFromToolName(name)
+    val resultText = textOfContent(message?.optJSONArray("content")) ?: message?.optString("content", "") ?: ""
     val row = if (key.isNotEmpty()) {
       turn.toolRow = turn.toolRows[key]
       turn.toolRows[key]!!
@@ -1924,7 +1954,6 @@ class NativeChatView(private val activity: Activity, private val shell: ShellAct
     }
     if (name.isNotEmpty()) renderState.setCurrentToolName(turn.state, name)
     val toolName = turn.toolNamesById[key] ?: name.ifEmpty { turn.currentToolName }
-    val args = turn.toolArgsById[key]?.toString() ?: turn.toolArgs.toString()
     // 结果渲染（含 read/diff 判定、卡片、收束）与历史共用统一入口。
     applyToolResult(row, toolName, args, resultText, diff, error, toolTitle(toolName))
     scrollDown()
@@ -2084,6 +2113,7 @@ class NativeChatView(private val activity: Activity, private val shell: ShellAct
       ViewGroup.LayoutParams.MATCH_PARENT, ViewGroup.LayoutParams.WRAP_CONTENT,
     ))
     row.bodyContainer = body
+    row.stepWindow = StepWindow(activity, palette.paper)
     turn.thoughtRow = row
     turn.thoughtCount += 1
     return row
@@ -2596,6 +2626,8 @@ class NativeChatView(private val activity: Activity, private val shell: ShellAct
   private fun foldThought(turn: Turn) {
     turn.thoughtRow?.let { row ->
       row.prev.text = firstSentence(turn.thoughtText.toString())
+      // 思考窗口先撤：明细折回后读者点开看到的是全文，不是被裁过的两行。
+      row.stepWindow?.release()
       finishRow(row)
       turn.thoughtRow = null
     }
@@ -2632,6 +2664,8 @@ class NativeChatView(private val activity: Activity, private val shell: ShellAct
     val turn = liveTurn ?: return
     flushNow()
     finishBlocks(turn)
+    // 正文步进窗口随本轮结束撤掉：还原全文，也停掉 840ms 的步进拍子。
+    turn.answerWindow.release()
     turn.liveRow.visibility = View.GONE
     setBusy(false)
     // 轮次结束必须释放 liveTurn，否则下一轮 chunk 会 currentTurn() 复用这个已折叠容器。
@@ -2641,7 +2675,9 @@ class NativeChatView(private val activity: Activity, private val shell: ShellAct
     // 换会话会 turnViews.clear()/msgRoot.removeAllViews()，旧回包不能再画上去。
     val sessionId = renderedSessionId
     if (sessionId.isEmpty()) return
-    streamClient.fetchRoundSummary(sessionId, 0) { data ->
+    // 轮号取统计投影里的会话累计轮数：历史窗口每次分页从 1 重数，不能用它当当前轮。
+    val roundNo = stats?.optLong("turns", 0L)?.toInt() ?: 0
+    streamClient.fetchRoundSummary(sessionId, roundNo) { data ->
       if (data == null || !session.belongsTo(sessionId) || turnViews[turn.id] !== turn) return@fetchRoundSummary
       renderRoundSummary(turn, data)
     }
@@ -3504,16 +3540,18 @@ class NativeChatView(private val activity: Activity, private val shell: ShellAct
     val ctx = s.optLong("contextPercent", -1L)
     val used = s.optLong("contextUsedTokens", -1L)
     val win = s.optLong("contextWindow", -1L)
-    val count = if (turns >= 0L && steps >= 0L) turns.toString() + " 轮 " + steps.toString() + " 步 · " else ""
+    val count = if (turns >= 0L && steps >= 0L) turns.toString() + " 轮 " + steps.toString() + " 步" else ""
     val speed = if (tps >= 0.0) speedText(tps) + " t/s" else "— t/s"
-    val cache = if (hit >= 0L) "缓 " + hit.toString() + "%" else "缓 —"
-    val usage = if (used >= 0L && win > 0L) " · ~" + compact(used) + "/" + compact(win) else ""
-    // 统计行：轮步 / t/s / 缓 / token 用量；上下文占比只用圆环表示，放在用量后面。
+    val cache = if (hit >= 0L) "缓存 " + hit.toString() + "%" else "缓存 —"
+    val usage = if (used >= 0L && win > 0L) "~" + compact(used) + "/" + compact(win) else ""
+    // 统计行：轮步 / t/s / 缓存 / token 用量，各段用「 · 」拼一次，不留空的段。
+    val parts = listOf(count, speed, cache, usage).filter { it.isNotEmpty() }
     val base = SpannableStringBuilder()
-    base.append(count).append(speed).append(" · ").append(cache).append(" ·").append(usage)
+    base.append(parts.joinToString(" · "))
     if (ctx >= 0L) {
       val ringStart = base.length
-      base.append("  ")
+      // 圆环与前面的用量之间留一点间距，别贴在一起。
+      base.append("   ")
       base.setSpan(
         ContextRingSpan(ctx.toInt(), contextRingColor(ctx.toInt()), Theme.palette(activity).lineStrong,
           Theme.dp(activity, 10f)),
@@ -4045,6 +4083,55 @@ class NativeChatView(private val activity: Activity, private val shell: ShellAct
   }
 
   /**
+   * Top5 行点开的详情弹窗：输入与输出直接复用会话里工具调用的渲染逻辑。
+   *
+   * 不另写一套解析——会话里怎么高亮命令/JSON/错误，这里就怎么画，避免两处显示不一致。
+   */
+  private fun showToolDetailDialog(item: RoundTop) {
+    val body = LinearLayout(activity).apply {
+      orientation = LinearLayout.VERTICAL
+      setPadding(Theme.dp(activity, 14f), Theme.dp(activity, 10f), Theme.dp(activity, 14f), Theme.dp(activity, 10f))
+    }
+    body.addView(Theme.text(activity, 13f, palette.ink, Theme.Face.SANS_BOLD).apply {
+      text = toolTitle(item.name)
+    })
+    body.addView(Theme.text(activity, 10.5f, palette.muted, Theme.Face.MONO).apply {
+      text = toolPreview(item.name, item.args)
+      maxLines = 2
+      ellipsize = TextUtils.TruncateAt.END
+    })
+    val scroll = ScrollView(activity).apply {
+      addView(LinearLayout(activity).apply {
+        orientation = LinearLayout.VERTICAL
+        addView(Theme.text(activity, 10.5f, palette.muted).apply { text = "输入" })
+        addView(Theme.text(activity, 10.5f, palette.ink2, Theme.Face.MONO).apply {
+          text = renderToolInput(item.name, item.args)
+        })
+        addView(Theme.text(activity, 10.5f, palette.muted).apply {
+          text = "输出"
+          setPadding(0, Theme.dp(activity, 10f), 0, 0)
+        })
+        val out = if (item.error.isNotEmpty()) "错误：" + item.error else item.output.ifEmpty { "{ }" }
+        addView(Theme.text(activity, 10.5f, palette.ink2, Theme.Face.MONO).apply {
+          text = renderToolOutput(out)
+        })
+      })
+    }
+    body.addView(scroll, LinearLayout.LayoutParams(
+      ViewGroup.LayoutParams.MATCH_PARENT, 0, 1f,
+    ).apply { topMargin = Theme.dp(activity, 8f) })
+    val dialog = Dialog(activity).apply {
+      setTitle("工具调用详情")
+      setContentView(body)
+      window?.setLayout(
+        (resources.displayMetrics.widthPixels * 0.92f).toInt(),
+        (resources.displayMetrics.heightPixels * 0.7f).toInt(),
+      )
+    }
+    dialog.show()
+  }
+
+  /**
    * 合并落盘：把这一拍攒下的脏标记一次性画出来。
    *
    * SSE 实测每秒 149–207 帧，逐帧解析整段 Markdown 会 ANR（真机 7.6 s 无响应）。
@@ -4068,14 +4155,16 @@ class NativeChatView(private val activity: Activity, private val shell: ShellAct
     // 判定与清标记留在 View；渲染动作委托给 ChatTurnRenderer，两条职责不再混在一个方法里。
     if (turn.answerDirty) {
       turn.answerDirty = false
-      turnRenderer.renderAnswer(turn.answerBox, turn.answerText.toString())
+      turnRenderer.renderAnswer(turn.answerBox, turn.answerText.toString(), turn.answerWindow)
     }
     if (turn.thoughtDirty) {
       turn.thoughtDirty = false
       val row = turn.thoughtRow
       if (row != null) {
         val full = turn.thoughtText.toString()
-        turn.thoughtRenderedLen = turnRenderer.renderThought(row.bodyContainer, row.prev, full, turn.thoughtRenderedLen)
+        turn.thoughtRenderedLen = turnRenderer.renderThought(
+          row.bodyContainer, row.prev, full, turn.thoughtRenderedLen, row.stepWindow,
+        )
       }
     }
     if (turn.toolDirty) {

@@ -172,12 +172,12 @@ class FootBarView(activity: Activity, private val shell: ShellActions) : FrameLa
       timelineTitleLabel.maxWidth = dp(CAPSULE_MAX_TITLE_DP.toFloat())
       addView(
         timelineTitleLabel,
-        LinearLayout.LayoutParams(ViewGroup.LayoutParams.WRAP_CONTENT, ViewGroup.LayoutParams.WRAP_CONTENT),
+        LinearLayout.LayoutParams(ViewGroup.LayoutParams.WRAP_CONTENT, Theme.dp(activity, CAPSULE_LINE_DP)),
       )
       timelineTitleLabel.visibility = View.GONE
       addView(
         countsRow,
-        LinearLayout.LayoutParams(ViewGroup.LayoutParams.WRAP_CONTENT, ViewGroup.LayoutParams.WRAP_CONTENT),
+        LinearLayout.LayoutParams(ViewGroup.LayoutParams.WRAP_CONTENT, Theme.dp(activity, CAPSULE_LINE_DP)),
       )
     }
 
@@ -526,6 +526,8 @@ class FootBarView(activity: Activity, private val shell: ShellActions) : FrameLa
     private const val CAPSULE_GAP_DP = 9f
     /** 上沿进度条的条高：比 1dp 分隔线厚一点才看得见格子，又不至于占掉底栏的高度。 */
     private const val PROGRESS_DP = 3f
+    /** 胶囊每行的固定高度：两行等高才能让文字与计数落在同一条中线上。 */
+    private const val CAPSULE_LINE_DP = 16f
   }
 }
 

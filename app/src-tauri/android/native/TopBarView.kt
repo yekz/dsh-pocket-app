@@ -91,14 +91,19 @@ class TopBarView(activity: Activity, private val shell: ShellActions) : FrameLay
     // 左右读数宽度变化不把它推偏。标题组在 row 之后 addView，绘制层级更高。
     val titleRow = LinearLayout(activity).apply {
       orientation = LinearLayout.HORIZONTAL
-      gravity = Gravity.CENTER_VERTICAL
+      // 整体居中：绿点与标题文字贴在一起，不再因 title 占满剩余宽度而空出半行。
+      gravity = Gravity.CENTER
       // 原生模式线路读数已移到统计行，这里点标题就是切回网页模式的入口。
       isClickable = true
       isFocusable = true
       setOnClickListener { shell.toggleViewMode() }
       addView(livePulse, LinearLayout.LayoutParams(dp(8f), dp(8f)).apply { marginEnd = dp(3f) })
-      addView(title, LinearLayout.LayoutParams(0, ViewGroup.LayoutParams.WRAP_CONTENT, 1f))
+      addView(title, LinearLayout.LayoutParams(
+        ViewGroup.LayoutParams.WRAP_CONTENT, ViewGroup.LayoutParams.WRAP_CONTENT,
+      ))
     }
+    // 长标题限宽，别把绿点挤出屏幕；省略号由 title 自己处理。
+    title.maxWidth = (activity.resources.displayMetrics.widthPixels * 0.5f).toInt()
     val titleBox = LinearLayout(activity).apply {
       orientation = LinearLayout.VERTICAL
       gravity = Gravity.CENTER_HORIZONTAL

@@ -56,6 +56,6 @@ test('历史卡片不新开 SSE，不破坏单读者守卫', () => {
 
 test('实时轮末路径与顶栏提示互不干扰', () => {
   const finish = bodyOf(chat, 'private fun finishTurn()');
-  assert.match(finish, /fetchRoundSummary\(sessionId, 0\)/, '实时路径不删');
+  assert.match(finish, /fetchRoundSummary\(sessionId, roundNo\)/, '实时路径不删，轮号取会话累计');
   assert.match(chat, /shell\.promptHint = text/, '顶栏提示路径仍在');
 });

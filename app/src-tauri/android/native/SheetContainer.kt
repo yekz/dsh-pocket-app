@@ -1,0 +1,58 @@
+package com.yekz.dshpocket.native
+
+import android.app.Activity
+import android.view.Gravity
+import android.view.View
+import android.widget.FrameLayout
+import android.widget.LinearLayout
+
+/**
+ * 共用浮层容器：底栏浮窗与输入区三个面板（加号 / 权限 / 模型）统一用这一套外壳。
+ *
+ * 双层结构：
+ * - 外层遮罩 scrim，统一用 [Theme.Palette.scrim]（40% 黑），点它关闭；
+ * - 内层面板 sheet，统一用 [Theme.Palette.surface2] 底 + lineStrong 描边，卡片再叠 [Theme.Palette.paper]。
+ *
+ * 两层共用一处，改配色只改这里；三个面板不再各画各的底与遮罩。
+ */
+internal class SheetContainer(private val activity: Activity) {
+
+  val scrim: View = View(activity)
+  val sheet: LinearLayout = LinearLayout(activity)
+  val grab: LinearLayout = LinearLayout(activity)
+  private val grabLine: View = View(activity)
+
+  init {
+    scrim.setBackgroundColor(Theme.palette(activity).scrim)
+    // 不把 scrim / sheet 挂到自己身上：调用方各自 addView 到宿主容器。
+    // 这里只负责造 View 与统一配色，否则二次挂载会抛「child already has a parent」闪退。
+    sheet.orientation = LinearLayout.VERTICAL
+    sheet.isClickable = true
+    paint()
+
+    // 抓手：32×3 的一条线，提示这块能收起。
+    grab.orientation = LinearLayout.HORIZONTAL
+    grab.gravity = Gravity.CENTER
+    grab.setPadding(0, Theme.dp(activity, 7f), 0, Theme.dp(activity, 3f))
+    grabLine.setBackgroundDrawable(
+      Theme.rounded(Theme.palette(activity).lineStrong, Theme.dp(activity, 1.5f).toFloat()),
+    )
+    grab.addView(grabLine, LinearLayout.LayoutParams(Theme.dp(activity, 32f), Theme.dp(activity, 3f)))
+    sheet.addView(grab, LinearLayout.LayoutParams(
+      FrameLayout.LayoutParams.MATCH_PARENT, FrameLayout.LayoutParams.WRAP_CONTENT,
+    ))
+  }
+
+  /** 主题切换后重铺两层配色。 */
+  fun paint() {
+    val p = Theme.palette(activity)
+    scrim.setBackgroundColor(p.scrim)
+    sheet.background = Theme.rounded(p.surface2, Theme.dp(activity, 14f).toFloat(), p.lineStrong, 1f)
+    grabLine.setBackgroundDrawable(Theme.rounded(p.lineStrong, Theme.dp(activity, 1.5f).toFloat()))
+  }
+
+  /** 面板内容挂进 sheet，位置由调用方给 LayoutParams。 */
+  fun addContent(view: View, params: LinearLayout.LayoutParams) {
+    sheet.addView(view, params)
+  }
+}

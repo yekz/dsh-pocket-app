@@ -23,10 +23,13 @@ internal class ChatTurnRenderer(
   private val onLink: (String) -> Unit,
 ) {
   /** 实时正文：renderInto 出真表格；渲染前清空容器，避免流式追加重复。 */
-  fun renderAnswer(box: LinearLayout, answerText: String) {
+  fun renderAnswer(box: LinearLayout, answerText: String, window: StepWindow? = null) {
     box.removeAllViews()
     Markdown.renderInto(activity, palette, box, answerText.trimStart(), thinking = false, onLink = onLink)
     box.visibility = View.VISIBLE
+    // 流式期间套两行步进窗口；轮次结束由 View 侧 release() 还原全文。
+    window?.attach(box)
+    window?.start()
   }
 
   /**
@@ -34,7 +37,13 @@ internal class ChatTurnRenderer(
    * 没有块语法时只把新增文字追加到最后一个 TextView，避免每帧重建整段；
    * 出现块语法就整段重渲染，卡片 / 表格 / 横线才能跟得上。
    */
-  fun renderThought(container: LinearLayout?, prev: TextView, full: String, renderedLen: Int): Int {
+  fun renderThought(
+    container: LinearLayout?,
+    prev: TextView,
+    full: String,
+    renderedLen: Int,
+    window: StepWindow? = null,
+  ): Int {
     if (container == null) return renderedLen
     if (full.length <= renderedLen) return renderedLen
     val delta = full.substring(renderedLen)
@@ -50,6 +59,9 @@ internal class ChatTurnRenderer(
       last.text = appended
       Markdown.enableLinks(last)
     }
+    // 思考逐字增长时套同一套两行窗口；block-end 收束由 View 侧 release()。
+    window?.attach(container)
+    window?.start()
     return full.length
   }
 

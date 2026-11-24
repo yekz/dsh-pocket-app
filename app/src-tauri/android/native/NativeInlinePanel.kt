@@ -23,6 +23,8 @@ internal class NativeInlinePanel(
   private val activity: Activity,
   private val palette: Theme.Palette,
 ) {
+  /** 与底栏浮窗共用的双层外壳：遮罩 + 面板壳配色统一，定位仍按锚点走。 */
+  private val container = SheetContainer(activity)
   /** 一行配置。label 必填，其余可选；picked 决定高亮与勾选标记。 */
   data class Row(
     val label: String,
@@ -71,6 +73,10 @@ internal class NativeInlinePanel(
     val view = card ?: return
     view.parent?.let { (it as? ViewGroup)?.removeView(view) }
     scrim?.let { s -> s.parent?.let { (it as? ViewGroup)?.removeView(s) } }
+    // 共用壳里的内容要摘掉，只留抓手，下次 show 才能重新挂。
+    while (container.sheet.childCount > 1) {
+      container.sheet.removeViewAt(container.sheet.childCount - 1)
+    }
     scrim = null
     card = null
     searchBox = null
@@ -130,22 +136,24 @@ internal class NativeInlinePanel(
     val panelHeight = minOf(contentH, available).coerceAtLeast(Theme.dp(activity, 96f))
 
     val topMargin = maxOf(minTop, refTop - mountTop - panelHeight - gap)
-    val params = FrameLayout.LayoutParams(width, panelHeight).apply {
+    // 统一外壳：遮罩与面板两层都用共用容器，配色与底栏浮窗一致。
+    // 内联面板贴输入区上方，不走容器默认的贴底定位，只复用它的两层 View 与配色。
+    container.paint()
+    container.scrim.setOnClickListener { dismiss() }
+    // 内容卡片（paper 底）挂进共用壳（surface2 底），形成双层嵌套。
+    container.addContent(panel, LinearLayout.LayoutParams(
+      LinearLayout.LayoutParams.MATCH_PARENT, 0, 1f,
+    ))
+    root.addView(container.scrim, FrameLayout.LayoutParams(
+      FrameLayout.LayoutParams.MATCH_PARENT, FrameLayout.LayoutParams.MATCH_PARENT,
+    ))
+    root.addView(container.sheet, FrameLayout.LayoutParams(width, panelHeight).apply {
       gravity = Gravity.TOP
       this.topMargin = topMargin
       leftMargin = side
-    }
-    // 透明拦截层铺满整个聊天页：点面板以外的地方就关，不需要另外找关闭按钮。
-    val blocking = View(activity).apply {
-      isClickable = true
-      setOnClickListener { dismiss() }
-    }
-    root.addView(blocking, FrameLayout.LayoutParams(
-      FrameLayout.LayoutParams.MATCH_PARENT, FrameLayout.LayoutParams.MATCH_PARENT,
-    ))
-    root.addView(panel, params)
-    scrim = blocking
-    card = panel
+    })
+    scrim = container.scrim
+    card = container.sheet
     opened = true
   }
 
@@ -155,8 +163,8 @@ internal class NativeInlinePanel(
     val radius = Theme.dp(activity, 14f).toFloat()
     return LinearLayout(activity).apply {
       orientation = LinearLayout.VERTICAL
-      // 面板用独立 panel 色，比正文 surface 明显亮一档，避免和正文糊在一起。
-      background = Theme.rounded(palette.panel, radius, palette.lineStrong, 1f)
+      // 内层卡片用 paper：外层 sheet 已是 surface2，两层拉开层次（与底栏浮窗一致）。
+      background = Theme.rounded(palette.paper, radius, palette.line, 1f)
       elevation = Theme.dp(activity, 14f).toFloat()
       setPadding(0, pad, 0, pad)
       // 点击面板外部由调用方处理；这里只吞掉面板自身的点击，不铺全屏遮罩。

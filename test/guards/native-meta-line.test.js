@@ -20,11 +20,11 @@ test('统计行带线路延时与实时网速', () => {
   assert.match(src, /metaTick/, '网速要定时刷新，不能等 2.5s 统计轮询');
 });
 
-test('统计行缓存用缩写，上下文数字已删只留圆环', () => {
-  assert.doesNotMatch(chat(), /"缓存 " \+/, '统计行不再写缓存');
+test('统计行缓存用全称，上下文数字已删只留圆环', () => {
   assert.doesNotMatch(chat(), /"上下文 " \+/, '统计行不再写上下文');
   const src = chat();
-  assert.match(src, /"缓 " \+/, '缓存缩写为缓');
+  assert.match(src, /"缓存 " \+/, '缓存恢复全称');
+  assert.doesNotMatch(src, /"缓 " \+/, '不再用缓缩写');
   assert.doesNotMatch(src, /append\("文 "\)/, '文 前缀已删，占比只用圆环');
 });
 
