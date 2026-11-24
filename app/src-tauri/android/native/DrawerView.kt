@@ -12,6 +12,7 @@ import android.util.TypedValue
 import android.view.Gravity
 import android.view.MotionEvent
 import android.view.VelocityTracker
+import android.view.ViewConfiguration
 import android.view.View
 import android.view.ViewGroup
 import android.widget.FrameLayout
@@ -69,9 +70,9 @@ class DrawerView(private val activity: Activity, private val shell: ShellActions
   private val activeScroll = ScrollView(activity)
   /** 进行中区内容层：上下留白给在这里，两条描边贴在它外侧。 */
   private val activePad = LinearLayout(activity)
-  /** 进行中区顶部的目标靶心：有进行中目标时露出来，和底栏那颗同一信号。 */
-  private val goalGlyph: Glyphs.Target = Glyphs.Target(activity, Theme.palette(activity).lan, 13f)
+  /** 目标属于哪条会话：靶心画在那条会话的进行中行统计区，和底栏那颗同一信号。 */
   private var goalActive = false
+  private var goalSessionId = ""
   /** 最近一次画的会话快照：目标态变化时重算进行中区要用，避免再向壳要一份。 */
   private var lastSnapshot: SessionSnapshot? = null
   /** 底栏上方那条线：进行中区自己带下描边时它让位，免得两条线叠在一起。 */
@@ -98,6 +99,15 @@ class DrawerView(private val activity: Activity, private val shell: ShellActions
   /** 刷新图标：点下去转起来，会话回来后停。 */
   private var refreshGlyph: Glyphs.Refresh? = null
   private var spinAnim: android.animation.ObjectAnimator? = null
+
+  /** 长按武装的那一行：右滑归档只认它，换一行先复位上一行的位移。 */
+  private var armedRow: View? = null
+
+  /** 下拉刷新的顶部反馈条：位置在抽屉最上层，不随列表滚走。 */
+  private lateinit var pullGlyph: Glyphs.Refresh
+  private lateinit var pullLabel: TextView
+  private lateinit var pullHeader: LinearLayout
+  private var pullBusy = false
 
   /** 上一次画出来的数据签名，见 [signature]。 */
   private var lastSig: String? = null
@@ -147,7 +157,24 @@ class DrawerView(private val activity: Activity, private val shell: ShellActions
     // 顶部只留一点点：0.3.85 的抽屉没有把手，第一行机器名直接顶着状态栏下面。
     list.setPadding(0, dp(TOP_DP), 0, dp(8f))
 
-    val scroll = ScrollView(activity).apply {
+    pullGlyph = Glyphs.Refresh(activity, p.muted, 15f)
+    pullLabel = Theme.text(activity, 12f, p.muted).apply { text = "下拉刷新会话" }
+    pullHeader = LinearLayout(activity).apply {
+      orientation = LinearLayout.HORIZONTAL
+      gravity = Gravity.CENTER_VERTICAL
+      visibility = View.GONE
+      setPadding(dp(10f), dp(5f), dp(10f), dp(5f))
+      background = Theme.rounded(p.current, dp(8f).toFloat())
+      addView(pullGlyph, wrap().apply { rightMargin = dp(6f) })
+      addView(pullLabel, wrap())
+    }
+
+    val scroll = PullScrollView(
+      activity,
+      dp(PULL_MAX_DP).toFloat(),
+      onPull = { distance -> showPull(distance) },
+      onRelease = { distance -> if (distance >= dp(PULL_FIRE_DP).toFloat()) startPullRefresh() else hidePull() },
+    ).apply {
       // 滚动条永久不显示：手机上它只是一条灰线，内容照样能滚（用户明确要求）。
       isVerticalScrollBarEnabled = false
       isHorizontalScrollBarEnabled = false
@@ -199,16 +226,8 @@ class DrawerView(private val activity: Activity, private val shell: ShellActions
     activePad.orientation = LinearLayout.VERTICAL
     activePad.setPadding(0, dp(ACTIVE_GAP_DP), 0, dp(ACTIVE_GAP_DP))
     // 不写「进行中」三个字：这一区靠两条线、靠呼吸点、靠它在滚动区之外的固定位置
-    // 已经能认出来，再加一行标题就是把本来就不宽的地方又切一刀。
-    // 唯一的例外是目标靶心：有目标在跑时挂在进行中区顶部，它是状态，不是标题。
-    goalGlyph.visibility = View.GONE
-    activePad.addView(
-      goalGlyph,
-      LinearLayout.LayoutParams(dp(13f), dp(13f)).apply {
-        leftMargin = dp(2f)
-        bottomMargin = dp(4f)
-      },
-    )
+    // 已经能认出来，再加一行标题就是把本来就不宽的地方又切一刀。目标靶心属于具体会话，
+    // 画在那条会话行里，不在这里单挂一枚。
     activeList.orientation = LinearLayout.VERTICAL
     activeScroll.isVerticalScrollBarEnabled = false
     activeScroll.addView(
@@ -225,6 +244,14 @@ class DrawerView(private val activity: Activity, private val shell: ShellActions
     root.addView(foot, LinearLayout.LayoutParams(ViewGroup.LayoutParams.MATCH_PARENT, dp(FOOT_DP)))
 
     addView(root, FrameLayout.LayoutParams(ViewGroup.LayoutParams.MATCH_PARENT, ViewGroup.LayoutParams.MATCH_PARENT))
+    addView(
+      pullHeader,
+      FrameLayout.LayoutParams(
+        ViewGroup.LayoutParams.WRAP_CONTENT,
+        ViewGroup.LayoutParams.WRAP_CONTENT,
+        Gravity.TOP or Gravity.CENTER_HORIZONTAL,
+      ).apply { topMargin = dp(6f) },
+    )
     addView(separator(p.line), FrameLayout.LayoutParams(dp(1f), ViewGroup.LayoutParams.MATCH_PARENT, Gravity.END))
 
     // 安全区加在 root 的 padding 上：底部系统手势区不能压住两颗工具键。
@@ -239,17 +266,16 @@ class DrawerView(private val activity: Activity, private val shell: ShellActions
   }
 
   /**
-   * 有进行中目标时点亮进行中区顶部的靶心。
+   * 记住目标属于哪条会话，重画进行中区让靶心落到那一行。
    *
-   * 与底栏同一信号，由壳从 liveSnapshot 判定后推过来。改了目标态就重画进行中区，
-   * 否则「没有会话但有目标」时这一区不会露出来。
+   * 与底栏同一信号，由壳从 liveSnapshot 判定后推过来。目标所属会话不在进行中列表里
+   * 就不画：底栏胶囊与浮窗仍带着目标信号，抽屉里不凭空造一行。
    */
-  fun renderGoal(active: Boolean) {
-    if (goalActive == active) return
+  fun renderGoal(active: Boolean, sessionId: String) {
+    if (goalActive == active && goalSessionId == sessionId) return
     goalActive = active
-    val p = Theme.palette(context)
-    goalGlyph.setColor(p.lan)
-    lastSnapshot?.let { renderActive(it, p) }
+    goalSessionId = sessionId
+    lastSnapshot?.let { renderActive(it, Theme.palette(context)) }
   }
 
   /**
@@ -442,14 +468,12 @@ class DrawerView(private val activity: Activity, private val shell: ShellActions
     // 判定写两遍，两处迟早对不上——一处改了另一处忘改，就是「抽屉里有 3 条、
     // 底栏写 2」这种没法解释的错。
     val listed = shell.activeSessions()
-    if (listed.isEmpty() && !goalActive) {
+    if (listed.isEmpty()) {
       activeBox.visibility = View.GONE
       footLine?.visibility = View.VISIBLE
       return
     }
     activeBox.visibility = View.VISIBLE
-    // 靶心跟着目标有无走：没有会话但有目标时，进行中区只剩这枚靶心也要露出来。
-    goalGlyph.visibility = if (goalActive) View.VISIBLE else View.GONE
     // 这一区自己带了下描边，底栏那条线让位，否则两条线叠成一条粗线。
     footLine?.visibility = View.GONE
     // 全部列出来，不截断：截断后剩下的只能靠「还有 N 条」猜，猜不到是哪件。
@@ -542,6 +566,18 @@ class DrawerView(private val activity: Activity, private val shell: ShellActions
         leftMargin = dp(10f)
         rightMargin = dp(10f)
       })
+    }
+
+    // 目标属于这条会话：靶心挂在统计簇前，和任务/子代理徽标一起读。
+    // 目标所属会话不在进行中列表时不画——底栏胶囊与浮窗仍带着目标信号。
+    if (goalActive && session.id == goalSessionId) {
+      row.addView(
+        Glyphs.Target(context, p.lan, COUNT_ICON_DP).apply {
+          contentDescription = "目标进行中"
+          importantForAccessibility = IMPORTANT_FOR_ACCESSIBILITY_YES
+        },
+        wrap().apply { rightMargin = dp(8f) },
+      )
     }
 
     // 子代理：一共几个、现在几个在干活。徽标排在任务计数左边，两枚图标同一套笔画，
@@ -866,10 +902,78 @@ class DrawerView(private val activity: Activity, private val shell: ShellActions
     row.contentDescription = label
     row.setOnLongClickListener {
       if (!session.running) {
+        // 长按武装这一行：露出归档图标，下面的触摸监听才接右滑。
+        // 换一行要先把上一行的跟手位移复位，否则旧行会歪着留在那里。
+        armedRow?.let { old ->
+          if (old !== row) {
+            old.animate().cancel()
+            old.translationX = 0f
+          }
+        }
+        armedRow = row
         archiveIcon.visibility = View.VISIBLE
         true
       } else {
         false
+      }
+    }
+    // 长按后往右拖：行跟手右移，过阈值松手直接归档。
+    // 只接管武装行的横向位移；竖向滚动与抽屉的左滑关抽屉仍走各自原来的通道。
+    var swipeStartX = 0f
+    var swipeStartY = 0f
+    var swipeDx = 0f
+    var swiping = false
+    row.setOnTouchListener { v, ev ->
+      when (ev.actionMasked) {
+        MotionEvent.ACTION_DOWN -> {
+          swipeStartX = ev.rawX
+          swipeStartY = ev.rawY
+          swipeDx = 0f
+          swiping = false
+          // 不消费 DOWN：长按要照常触发，归档图标的点击也要留着。
+          false
+        }
+        MotionEvent.ACTION_MOVE -> {
+          val dxRaw = ev.rawX - swipeStartX
+          val dyRaw = ev.rawY - swipeStartY
+          if (!swiping && armedRow === v && !session.running &&
+            dxRaw > dp(SWIPE_SLOP_DP).toFloat() && dxRaw > kotlin.math.abs(dyRaw)
+          ) {
+            swiping = true
+            v.parent?.requestDisallowInterceptTouchEvent(true)
+          }
+          if (swiping) {
+            swipeDx = dxRaw.coerceIn(0f, dp(SWIPE_MAX_DP).toFloat())
+            v.translationX = swipeDx
+            true
+          } else {
+            false
+          }
+        }
+        MotionEvent.ACTION_UP, MotionEvent.ACTION_CANCEL -> {
+          if (!swiping) {
+            false
+          } else {
+            swiping = false
+            val archive = ev.actionMasked == MotionEvent.ACTION_UP && swipeDx >= dp(SWIPE_FIRE_DP).toFloat()
+            swipeDx = 0f
+            armedRow = null
+            archiveIcon.visibility = View.GONE
+            if (archive) {
+              // 先滑出屏幕再归档：松手到快照刷新之间留一帧，让行自己退场，
+              // 用户不会以为点了个没反应的图标。
+              v.animate().translationX(v.width.toFloat()).setDuration(SETTLE_MS).withEndAction {
+                v.translationX = 0f
+                shell.archiveSession(serverId, session.id)
+                hint("已归档")
+              }.start()
+            } else {
+              v.animate().translationX(0f).setDuration(SETTLE_MS).start()
+            }
+            true
+          }
+        }
+        else -> false
       }
     }
     row.setOnClickListener {
@@ -1428,6 +1532,58 @@ class DrawerView(private val activity: Activity, private val shell: ShellActions
     }
   }
 
+  /** 下拉跟手：列表整体下移，顶部反馈条按进度变实，箭头跟着手指转。 */
+  private fun showPull(distance: Float) {
+    if (pullBusy) return
+    list.translationY = distance
+    pullHeader.visibility = View.VISIBLE
+    pullHeader.alpha = (distance / dp(PULL_FIRE_DP).toFloat()).coerceIn(0.15f, 1f)
+    pullLabel.text = if (distance >= dp(PULL_FIRE_DP).toFloat()) "松开刷新会话" else "下拉刷新会话"
+    pullGlyph.rotation = distance * 2f
+  }
+
+  /** 松手复位：没过阈值或刷新结束，收条子并把列表推回原位。 */
+  private fun hidePull() {
+    list.animate().translationY(0f).setDuration(SETTLE_MS).start()
+    pullHeader.animate().alpha(0f).setDuration(SETTLE_MS).withEndAction {
+      pullHeader.visibility = View.GONE
+      pullHeader.alpha = 1f
+    }.start()
+  }
+
+  /**
+   * 下拉刷新只重拉会话，不清插件缓存——底栏那颗刷新键才做那件事。
+   * 下拉是高频手势，每次都清缓存会让下一次打开会话白等一次 bundle 重下。
+   */
+  private fun startPullRefresh() {
+    if (pullBusy) {
+      hidePull()
+      return
+    }
+    pullBusy = true
+    pullHeader.alpha = 1f
+    list.translationY = dp(PULL_FIRE_DP).toFloat()
+    pullLabel.text = "正在刷新…"
+    pullGlyph.rotation = 0f
+    val spin = android.animation.ObjectAnimator.ofFloat(pullGlyph, "rotation", 0f, 360f).apply {
+      duration = 900L
+      repeatCount = android.animation.ValueAnimator.INFINITE
+      interpolator = android.view.animation.LinearInterpolator()
+      start()
+    }
+    spinRefresh()
+    shell.refreshSessions {
+      stopRefresh()
+      spin.cancel()
+      pullGlyph.rotation = 0f
+      pullLabel.text = "已重新加载"
+      postDelayed({
+        pullBusy = false
+        hidePull()
+      }, 900L)
+    }
+  }
+
   private fun wrap(): LinearLayout.LayoutParams =
     LinearLayout.LayoutParams(ViewGroup.LayoutParams.WRAP_CONTENT, ViewGroup.LayoutParams.WRAP_CONTENT)
 
@@ -1475,6 +1631,13 @@ class DrawerView(private val activity: Activity, private val shell: ShellActions
     const val WEDGE_DP = 18f
     /** 开着时「真往左拖了」的像素容差：小于它算没动，松手保持开着。 */
     const val CLOSE_PX = 0.5f
+    /** 长按武装后右滑归档：超过 10dp 才算滑，40dp 松手触发，最多跟手 96dp。 */
+    const val SWIPE_SLOP_DP = 10f
+    const val SWIPE_FIRE_DP = 40f
+    const val SWIPE_MAX_DP = 96f
+    /** 下拉刷新：顶部拉过 56dp 松手才重拉会话，位移阻尼 0.5 让手感沉一点。 */
+    const val PULL_FIRE_DP = 56f
+    const val PULL_MAX_DP = 96f
     /** 「进行中」右侧的计时器刷新间隔：秒级足够，再密就白烧电。 */
     const val TICK_MS = 1000L
     /** 「进行中」区的上下留白：松紧要给在容器上，不给行高。 */
@@ -1563,6 +1726,73 @@ private class CornerWedge(context: Context, private val color: Int, private val 
       Shader.TileMode.CLAMP,
     )
     canvas.drawRect(0f, 0f, width.toFloat(), height.toFloat(), paint)
+  }
+}
+
+/**
+ * 会话列表的滚动容器：顶部往下拽时接住手势，把位移交给抽屉画反馈条。
+ *
+ * 只认「已经滚到顶」且纵向占优的拖拽。抽屉自身的横滑关抽屉由外层拦截，
+ * 这里拿到 ACTION_CANCEL 就直接放行，两边不会同时动。
+ * [onRelease] 交回最终阻尼后的位移，阈值由抽屉判——手势层不认识「刷新」的语义。
+ */
+private class PullScrollView(
+  context: Context,
+  private val maxPullPx: Float,
+  private val onPull: (Float) -> Unit,
+  private val onRelease: (Float) -> Unit,
+) : ScrollView(context) {
+
+  private val slop = ViewConfiguration.get(context).scaledTouchSlop
+  private var downX = 0f
+  private var downY = 0f
+  private var distance = 0f
+  private var pulling = false
+
+  override fun onInterceptTouchEvent(ev: MotionEvent): Boolean {
+    when (ev.actionMasked) {
+      MotionEvent.ACTION_DOWN -> {
+        downX = ev.rawX
+        downY = ev.rawY
+        distance = 0f
+        pulling = false
+      }
+      MotionEvent.ACTION_MOVE -> {
+        val dx = ev.rawX - downX
+        val dy = ev.rawY - downY
+        if (!pulling && scrollY <= 0 && dy > slop && dy > kotlin.math.abs(dx)) {
+          pulling = true
+        }
+      }
+      MotionEvent.ACTION_UP, MotionEvent.ACTION_CANCEL -> pulling = false
+    }
+    return pulling || super.onInterceptTouchEvent(ev)
+  }
+
+  override fun onTouchEvent(ev: MotionEvent): Boolean {
+    if (pulling) {
+      when (ev.actionMasked) {
+        MotionEvent.ACTION_MOVE -> {
+          val dy = ev.rawY - downY
+          distance = ((dy - slop) * PULL_RATIO).coerceIn(0f, maxPullPx)
+          onPull(distance)
+          return true
+        }
+        MotionEvent.ACTION_UP, MotionEvent.ACTION_CANCEL -> {
+          val finalDistance = if (ev.actionMasked == MotionEvent.ACTION_UP) distance else 0f
+          pulling = false
+          distance = 0f
+          onRelease(finalDistance)
+          return true
+        }
+      }
+    }
+    return super.onTouchEvent(ev)
+  }
+
+  private companion object {
+    /** 手指拉 2 像素、列表跟 1 像素；比 1:1 沉一点，不容易误触刷新。 */
+    const val PULL_RATIO = 0.5f
   }
 }
 

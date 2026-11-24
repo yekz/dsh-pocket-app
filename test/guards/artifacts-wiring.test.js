@@ -66,6 +66,13 @@ test('Rust 壳订阅、聚合与三路广播接线钉死（端点常量跨语言
   assert.match(rust, /fn recompute_artifacts/, '签名变更才广播');
   assert.match(rust, /fn spawn_artifacts_subscribers/, '每台机器一条 SSE 订阅');
   assert.match(rust, /fn stream_artifacts/, 'SSE 只读信号');
+  // SSE 必须带 session，与 GET 的缓存 key 一致；否则 touch 只清空 key，
+  // 带 ?session= 的 GET 永远命中旧快照，右栏恒 0 项。
+  assert.match(rust, /fn artifacts_stream_url\(base: &str, pin: &str, session: &str\)/, 'SSE URL 要收 session');
+  assert.match(rust, /artifacts_stream_url\(base, pin, session\)/, 'SSE 要带当前会话');
+  assert.match(rust, /subscribe_artifacts\(s, b, base, pin, session, gen\)/, '订阅线程要传会话');
+  assert.match(rust, /fn spawn_artifacts_subscribers[\s\S]{0,900}nav_target/, '订阅会话来自当前导航目标');
+  assert.match(rust, /st\.nav_target = Some\(NavTarget \{[\s\S]{0,420}?artifacts_bus\.bump_gen\(\)/, '换会话要重连产物 SSE');
   assert.match(rust, /fn push_artifacts_snapshot/, '远程页立面补推');
   assert.match(rust, /push_event\(KIND_ARTIFACTS/, '原生抽屉走 push_event');
   assert.match(rust, /app\.emit\("pocket:\/\/artifacts"/, 'Tauri 事件面');

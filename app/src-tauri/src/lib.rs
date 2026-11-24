@@ -812,6 +812,9 @@ pub(crate) fn set_nav_target(
         relay_port,
         url: url.clone(),
     });
+    // 换会话让产物订阅按新 session 重连；否则 SSE 仍挂在旧会话，
+    // 新会话的快照缓存永远等不到 touch 失效，右栏就停在旧产物或空列表。
+    st.artifacts_bus.bump_gen();
     // 派生 1：active 缓存。保留它只是为了顶栏/抽屉显示，写权只在 NavTarget。
     st.active = Some((server_id.clone(), channel));
     // 派生 2：注册这台机器的中继端口，页面首请求就不会绕过中继。
@@ -1977,8 +1980,20 @@ fn artifacts_url(base: &str, pin: &str, session: &str) -> String {
 }
 
 /// 产物推流地址：SSE 长连接，PIN 只在建连时校验一次。
-fn artifacts_stream_url(base: &str, pin: &str) -> String {
-    format!("{}{}?token={}", base.trim_end_matches('/'), ARTIFACTS_STREAM_PATH, urlencode(pin.trim()))
+/// 必须与 GET 快照带同一个 session：插件按 session 分缓存，
+/// 订阅者 key 与 GET key 不一致时 touch 清不到缓存，右栏会一直显示旧快照。
+fn artifacts_stream_url(base: &str, pin: &str, session: &str) -> String {
+    let mut url = format!(
+        "{}{}?token={}",
+        base.trim_end_matches('/'),
+        ARTIFACTS_STREAM_PATH,
+        urlencode(pin.trim()),
+    );
+    if !session.trim().is_empty() {
+        url.push_str("&session=");
+        url.push_str(&urlencode(session.trim()));
+    }
+    url
 }
 
 /// 积分快照地址：带 `?token=<PIN>` 一次性过鉴权，与 artifacts_url 同构。
@@ -2945,14 +2960,14 @@ fn spawn_artifacts_sync(app: AppHandle, shared: Shared) {
 
 /// 一条产物 SSE 长连接。只读「有没有来数据」，不解析帧内容：
 /// 聚合全在 [`collect_artifacts`] 里算（SSOT），这里再算一份必然漂移。
-fn stream_artifacts(shared: &Shared, base: &str, pin: &str, gen: u64) -> StreamOutcome {
+fn stream_artifacts(shared: &Shared, base: &str, pin: &str, session: &str, gen: u64) -> StreamOutcome {
     // 只设连上/单次读超时，绝不设整体 .timeout()（长连接会被掐断）。
     let agent = ureq::AgentBuilder::new()
         .timeout_connect(Duration::from_secs(SESSIONS_STREAM_CONNECT_SECS))
         .timeout_read(Duration::from_secs(SESSIONS_STREAM_READ_SECS))
         .redirects(0)
         .build();
-    let res = match app_tagged(agent.get(&artifacts_stream_url(base, pin)))
+    let res = match app_tagged(agent.get(&artifacts_stream_url(base, pin, session)))
         .set("accept", "text/event-stream")
         .call()
     {
@@ -2987,13 +3002,13 @@ fn stream_artifacts(shared: &Shared, base: &str, pin: &str, gen: u64) -> StreamO
 }
 
 /// 一台机器一条产物长连接。断线退避重连，配置一变就收线退出。
-fn subscribe_artifacts(shared: Shared, bus: Arc<SessionsBus>, base: String, pin: String, gen: u64) {
+fn subscribe_artifacts(shared: Shared, bus: Arc<SessionsBus>, base: String, pin: String, session: String, gen: u64) {
     loop {
         let paused = shared.lock().unwrap_or_else(|e| e.into_inner()).polling_paused;
         if paused || bus.gen() != gen {
             return;
         }
-        match stream_artifacts(&shared, &base, &pin, gen) {
+        match stream_artifacts(&shared, &base, &pin, &session, gen) {
             StreamOutcome::Stop => return,
             StreamOutcome::Unsupported => {
                 std::thread::sleep(Duration::from_secs(SESSIONS_STREAM_OLD_PLUGIN_RETRY_SECS));
@@ -3024,9 +3039,14 @@ fn spawn_artifacts_subscribers(shared: Shared) {
                 if spawned.get(&id) == Some(&gen) {
                     continue;
                 }
+                // SSE 与 GET 必须用同一个 session 作缓存 key；换会话时 nav_target
+                // 落地会 bump artifacts gen，这条订阅收线重连，右栏随之换数据。
+                let session = shared
+                    .lock().unwrap_or_else(|e| e.into_inner())
+                    .nav_target.as_ref().map(|t| t.session_id.clone()).unwrap_or_default();
                 let s = shared.clone();
                 let b = bus.clone();
-                std::thread::spawn(move || subscribe_artifacts(s, b, base, pin, gen));
+                std::thread::spawn(move || subscribe_artifacts(s, b, base, pin, session, gen));
                 spawned.insert(id, gen);
             }
             spawned.retain(|id, _| live.contains(id));
