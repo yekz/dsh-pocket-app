@@ -38,12 +38,11 @@ test('渲染入口按类别分派到五个绘制函数', () => {
   }
 });
 
-test('创建任务树卡只有标题，单独一种卡片形态', () => {
+test('创建任务树卡用统一卡壳，不画进度与时间', () => {
   const body = bodyOf('renderTreeCreateCard');
-  assert.match(body, /palette\.clayWash/, '淡底要和别的工具卡区分');
-  assert.match(body, /palette\.clay/, '左侧陶土短竖条作记忆点');
-  assert.match(body, /data\.heading\.ifEmpty \{ label \}/, '卡里只有树标题');
-  assert.match(body, /text = "任务树"/, '右侧小字说明这是树，不写空摘要');
+  assert.match(body, /toolCardShell\(/, '与其它工具卡共用卡壳');
+  assert.match(body, /data\.treeId/, '卡里画树 id');
+  assert.match(body, /已创建/, '卡头写已创建');
   assert.doesNotMatch(body, /progressPercent\(/, '没有任务就不画完成率');
   assert.doesNotMatch(body, /formatTime\(/, '不画调用时刻');
   assert.doesNotMatch(body, /timelineToolTaskRow/, '不画空任务行');

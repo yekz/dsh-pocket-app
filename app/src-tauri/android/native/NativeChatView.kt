@@ -1613,7 +1613,6 @@ class NativeChatView(private val activity: Activity, private val shell: ShellAct
   private fun applyToolResult(
     row: Row, name: String, args: String, output: String, diff: String, error: String, label: String,
     lazyDetail: Boolean = false,
-    recordProgress: Boolean = true,
   ) {
     val kind = kindFromToolName(name)
     val readResult = if (kind == "read") ReadRender.parse(output) else null
@@ -1629,9 +1628,10 @@ class NativeChatView(private val activity: Activity, private val shell: ShellAct
     var timeline = if (ToolCallCard.isTimelineTool(name) || subagentTool || goalTool || deliverTool || jobTool) {
       ToolCallCard.parse(args, output, label, subagentTool, goalTool, deliverTool, createTree, jobTool)
     } else null
-    // 变化态只在实时更新时算。历史回放不写缓存，否则重开会话会把旧读数覆盖掉。
+    // 历史回放也按顺序写缓存：同一棵树前一次更新的读数就是这一次的旧值。
+    // 重开会话时缓存从空开始，最早那张卡没有旧值，之后的卡照常画出旧 > 新。
     val isTimelineResult = timeline?.hasData == true && timeline?.kind == ToolCardKind.TIMELINE
-    if (recordProgress && isTimelineResult) {
+    if (isTimelineResult) {
       timeline = attachProgressDelta(timeline!!)
     }
     if (timeline?.hasData == true) row.timelineData = timeline
@@ -1715,7 +1715,7 @@ class NativeChatView(private val activity: Activity, private val shell: ShellAct
     }
     // 结果渲染（含 read/diff 判定、卡片、收束）只走统一入口。
     // 历史工具行：折叠组展开只建轻量行，输入/输出卡等点开这一行再构建。
-    applyToolResult(row, name, args, output, diff, error, label, lazyDetail = true, recordProgress = false)
+    applyToolResult(row, name, args, output, diff, error, label, lazyDetail = true)
   }
 
   // ---- 帧分派 ----
@@ -2275,37 +2275,29 @@ class NativeChatView(private val activity: Activity, private val shell: ShellAct
   }
 
   /**
-   * 创建任务树卡：只有标题，和带进度的任务树卡分开画。
-   * 一行淡底 + 左侧陶土短竖条，右边一枚「任务树」小字；不画完成率、调用时刻和分隔线。
-   * 新建时没有任务行，套用通用卡壳会留下一条空分隔和一行空时刻，读起来像漏了内容。
+   * 创建任务树卡：与其它工具卡共用卡壳，卡头给工具名与「已创建」，卡内是树名与树 id。
+   * 新建时没有任务行，不画完成率、调用时刻和分隔线，避免留下空字段。
    */
   private fun renderTreeCreateCard(data: ToolCallCardData, label: String): LinearLayout {
-    val card = LinearLayout(activity).apply {
-      orientation = LinearLayout.HORIZONTAL
-      gravity = Gravity.CENTER_VERTICAL
-      background = Theme.rounded(palette.clayWash, Theme.dp(activity, IO_CARD_RADIUS_DP).toFloat())
-      setPadding(Theme.dp(activity, 10f), Theme.dp(activity, 7f), Theme.dp(activity, 10f), Theme.dp(activity, 7f))
+    val (card, _) = toolCardShell(label.ifEmpty { "创建任务树" }, "已创建")
+    val box = LinearLayout(activity).apply {
+      orientation = LinearLayout.VERTICAL
+      setPadding(0, Theme.dp(activity, 6f), 0, Theme.dp(activity, 2f))
     }
-    card.addView(
-      View(activity).apply { background = Theme.rounded(palette.clay) },
-      LinearLayout.LayoutParams(Theme.dp(activity, 3f), Theme.dp(activity, 16f)).apply {
-        rightMargin = Theme.dp(activity, 8f)
-      },
-    )
-    card.addView(
-      Theme.text(activity, 12.5f, palette.ink, bold = true).apply {
-        text = data.heading.ifEmpty { label }
+    box.addView(Theme.text(activity, 14f, palette.ink).apply {
+      text = data.heading.ifEmpty { label }
+      maxLines = 2
+      ellipsize = TextUtils.TruncateAt.END
+    })
+    if (data.treeId.isNotEmpty()) {
+      box.addView(Theme.text(activity, 10f, palette.faint, Theme.Face.MONO).apply {
+        text = data.treeId
         maxLines = 1
         ellipsize = TextUtils.TruncateAt.END
-      },
-      LinearLayout.LayoutParams(0, ViewGroup.LayoutParams.WRAP_CONTENT, 1f),
-    )
-    card.addView(
-      Theme.text(activity, 10f, palette.faint, Theme.Face.MONO).apply { text = "任务树" },
-      LinearLayout.LayoutParams(ViewGroup.LayoutParams.WRAP_CONTENT, ViewGroup.LayoutParams.WRAP_CONTENT).apply {
-        leftMargin = Theme.dp(activity, 8f)
-      },
-    )
+      }, LinearLayout.LayoutParams(ViewGroup.LayoutParams.MATCH_PARENT,
+        ViewGroup.LayoutParams.WRAP_CONTENT).apply { topMargin = Theme.dp(activity, 4f) })
+    }
+    card.addView(box)
     return card
   }
 
@@ -2432,11 +2424,31 @@ class NativeChatView(private val activity: Activity, private val shell: ShellAct
     return card
   }
 
-  /** 后台任务卡：作业名 + 状态 + 输出小字，作业没有完成百分比。 */
+  /** 后台任务卡：作业名 + 状态，输出单独成块，等宽可显示多行。 */
   private fun renderJobCard(data: ToolCallCardData, label: String): LinearLayout {
     val (card, _) = toolCardShell(data.heading.ifEmpty { label }, data.summary)
-    if (data.tasks.isEmpty()) card.addView(toolEmptyRow("没有后台任务"))
-    else for (task in data.tasks) card.addView(toolStatusRow(task))
+    if (data.tasks.isEmpty()) {
+      card.addView(toolEmptyRow("没有后台任务"))
+      return card
+    }
+    for (task in data.tasks) {
+      card.addView(toolStatusRow(task))
+      if (task.note.isNotEmpty()) {
+        card.addView(Theme.text(activity, 10f, palette.ink2, Theme.Face.MONO).apply {
+          text = task.note
+          maxLines = 8
+          ellipsize = TextUtils.TruncateAt.END
+          background = Theme.rounded(palette.line, Theme.dp(activity, 4f).toFloat())
+          setPadding(Theme.dp(activity, 8f), Theme.dp(activity, 6f),
+            Theme.dp(activity, 8f), Theme.dp(activity, 6f))
+        }, LinearLayout.LayoutParams(ViewGroup.LayoutParams.MATCH_PARENT,
+          ViewGroup.LayoutParams.WRAP_CONTENT).apply {
+          leftMargin = Theme.dp(activity, 15f)
+          topMargin = Theme.dp(activity, 2f)
+          bottomMargin = Theme.dp(activity, 4f)
+        })
+      }
+    }
     return card
   }
 

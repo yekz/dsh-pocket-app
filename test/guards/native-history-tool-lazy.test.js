@@ -49,7 +49,7 @@ test('历史工具行传 lazyDetail=true，实时路径保持即时', () => {
   const addToolRow = bodyOf(view, 'private fun addToolRow(');
   assert.match(addToolRow, /applyToolResult\(row, name, args, output, diff, error, label, lazyDetail = true/,
     '历史工具行延迟构建');
-  assert.match(addToolRow, /recordProgress = false/, '历史回放不写进度缓存');
+  assert.doesNotMatch(addToolRow, /recordProgress/, '历史回放也走进度缓存，才能画出旧 > 新');
   const calls = view.match(/applyToolResult\([^)]*\)/g) || [];
   const live = calls.filter((c) => c.includes('toolTitle(toolName)'));
   assert.equal(live.length, 1, '实时结果渲染存在');
