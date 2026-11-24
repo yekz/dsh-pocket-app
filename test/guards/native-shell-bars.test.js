@@ -455,17 +455,27 @@ test('切日夜重挂原生壳后向页面补问一次会话 id：页面自己�
   );
 });
 
-test('有进行中目标时底栏胶囊与抽屉进行中区都画目标靶心', () => {
-  // 目标是最需要被看见的状态：底栏看一眼就知道有目标在跑，抽屉里也能找到它。
+test('目标靶心挂在目标会话的进行中行统计区，不悬在进行中区顶部', () => {
+  // 目标属于具体会话：靶心必须跟着那条会话行走。旧版把它当区顶的独立 View，
+  // 真机上看着像一枚悬空图标，用户认不出它属于谁。
   const glyphs = read('Glyphs.kt');
   assert.match(glyphs, /class Target\s*\(/, 'Glyphs 要有自绘的 Target 靶心图标，不用字符或位图');
   assert.match(glyphs, /drawCircle/, '靶心由同心圆画成');
   const bar = read('FootBarView.kt');
   assert.match(bar, /Glyphs\.Target/, '底栏胶囊旁要挂 Target 图标');
+
   const drawer = read('DrawerView.kt');
-  assert.match(drawer, /Glyphs\.Target/, '抽屉进行中区要挂 Target 图标');
+  const row = bodyOf(drawer, 'private fun activeRow(');
+  assert.match(row, /Glyphs\.Target/, '靶心画在进行中会话行里');
+  assert.match(row, /goalActive\s*&&\s*session\.id\s*==\s*goalSessionId/, '只有目标所属的那条会话行才画靶心');
+  assert.doesNotMatch(drawer, /goalGlyph/, '进行中区顶部不能再挂独立靶心 View');
+  const active = bodyOf(drawer, 'private fun renderActive(');
+  assert.doesNotMatch(active, /goalGlyph/, '进行中区不再单独控制靶心显隐');
+  const renderGoal = bodyOf(drawer, 'fun renderGoal(');
+  assert.match(renderGoal, /goalSessionId\s*=\s*sessionId/, '抽屉要记住目标属于哪条会话');
+
   const shell = nativeSource();
-  assert.match(shell, /renderGoal\s*\(/, '壳要把目标有无推给底栏与抽屉');
+  assert.match(shell, /drawer\?\.renderGoal\(goalActive,\s*sessionId\)/, '壳把目标所属会话 id 推给抽屉');
 });
 
 test('目标与团队卡点展开收起都会强制重画并重算浮窗高度', () => {

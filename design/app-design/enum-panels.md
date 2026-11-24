@@ -14,7 +14,7 @@
 | 面板标题 | 点模型胶囊 | 标题「选择模型」，不画当前模型抬头；当前项由列表里的勾表示 | NativeChatView.kt `showModelPanel` |
 | 搜索框 | `searchHint="搜索模型"` | 单行 EditText，输入触发 `onQueryChanged` 重建分组 | NativeInlinePanel.kt:206-227；NativeChatView.kt:2514-2515 |
 | 快捷词 | `quickSearches` 非空 | `V4.1`、`flash`、`free`。点击填入搜索框并触发过滤 | NativeChatView.kt:2516；NativeInlinePanel.kt:229-252 |
-| 分组 | 遍历 `modelGroupsJson` | 按 provider 分组。标题左侧用宿主 `name` 的渠道名（缺失回退 `id`），tint 用主题色；右侧只在该渠道有积分时画 `积分 <credits>`。两侧都单行省略，右侧限宽 45% 屏宽，不换行、不挤压左侧 | NativeChatView.kt `buildModelGroups`；NativeInlinePanel.kt `addGroup` |
+| 分组 | 遍历 `modelGroupsJson` | 按 provider 分组。标题左侧用宿主 `name` 的渠道名（缺失回退 `id`），tint 用主题色；右侧只在该渠道有积分时画 `积分 <总分>`（该渠道各账号求和，最多两位小数）。两侧都单行省略，右侧限宽 45% 屏宽，不换行、不挤压左侧 | NativeChatView.kt `buildModelGroups`；NativeInlinePanel.kt `addGroup` |
 | 面板高度 | 所有内联面板 | 取实测内容高度（卡片内边距 + 非列表子视图 + 列表）与可用空间的较小值，最小 96dp；无标题、无搜索框的面板不预留空高 | NativeInlinePanel.kt `show` |
 | 当前项 | 供应商一致且 id 或 name 命中 `modelName` | `picked` 高亮：current 底 + clayText 粗字 + 右侧对勾 | NativeChatView.kt:2554-2557；NativeInlinePanel.kt:287-295,343-352 |
 | 倍率徽章 | 宿主带 badge/multiplier/price/context，或名字尾部 `· x0.40` | 右侧 11sp muted 右对齐。名字尾部倍率拆出后只留主体 | NativeChatView.kt:2558-2561,2570-2579；NativeInlinePanel.kt:332-340 |
@@ -176,8 +176,11 @@
 | 标题兜底 | title 为空、等于 id、或 `session-` 开头且够长 | 显示「新会话」 | DrawerView.kt:761-767 |
 | 模型 chip | model 或 brand 非空 | 12dp 品牌方块 + 去前缀模型名 10.5sp 等宽。未知品牌退首字母 | DrawerView.kt:904-957 |
 | 归档按钮 | 非 running 会话长按 | 露出 Archive 图标，点击归档。running 会话不给图标 | DrawerView.kt:851-872 |
-| 进行中区 | `activeSessions()` 非空或有目标 | 固定在列表下方、版本行上方。两条 clay 线，顶部靶心。最多占屏高 45% | DrawerView.kt:59-79,191-225,437-470 |
-| 进行中行 | 每条 running 会话 | 平台图标 + 状态图标 + 标题 + 品牌 + 子代理徽标 + 任务计数 + 每秒已进行时间 | DrawerView.kt:505-597 |
+| 右滑归档 | 长按武装后横向右拖 > 10dp | 行跟手右移（阻尼到 96dp），松手位移 ≥ 40dp 先滑出屏再调归档桥；running 不武装，轻点仍打开会话 | DrawerView.kt:900-985 |
+| 下拉刷新 | 列表滚到顶后纵向下拉 > touchSlop | 列表按 0.5 阻尼跟手下移，顶部反馈条写「下拉刷新会话」→「松开刷新会话」；松手位移 ≥ 56dp 重拉会话 | DrawerView.kt:162-175,1535-1590,1738-1800 |
+| 进行中区 | `activeSessions()` 非空 | 固定在列表下方、版本行上方。两条 clay 线，最多占屏高 45%。目标靶心不在这里单列 | DrawerView.kt:59-79,191-225,437-470 |
+| 进行中行 | 每条 running 会话 | 平台图标 + 状态图标 + 标题 + 品牌 + 目标靶心 + 子代理徽标 + 任务计数 + 每秒已进行时间 | DrawerView.kt:505-597 |
+| 目标靶心（抽屉） | `goalActive` 且该行会话 id 等于目标所属会话 | Target 图标挂在行内统计簇前，取代区顶悬空图标；目标会话不在进行中列表时不画，底栏胶囊与浮窗仍带信号 | DrawerView.kt:274-290,594-610 |
 | 子代理徽标 | `agents.total>0` | Team 图标 + `working/total`。有人跑用 clayText + ink2，全闲用 muted | DrawerView.kt:599-623 |
 | 任务计数 | `tasks.total>0` | TaskList 图标 + `completed/total`。完成过用 lan，否则 muted | DrawerView.kt:553-576 |
 | 分格进度条 | `tasks.total>0` | 3dp SegmentBar，done / clay / lineStrong | DrawerView.kt:675-690 |
@@ -185,6 +188,7 @@
 | 版本号 | 抽屉底栏左侧 | 10.5sp 等宽 muted，内容 `v<version>`。点击查看更新 | DrawerView.kt:163-169,1356-1371 |
 | 反馈行 | `hint(text)` 调用 | 临时占用版本号行 2.6 秒，随后还原 | DrawerView.kt:1335-1358 |
 | 刷新键 | 常驻底栏 | Refresh 图标。点击转 900ms 无限动画 + 变 clay，清插件缓存并重拉会话 | DrawerView.kt:170-185,1404-1423 |
+| 下拉完成态 | `shell.refreshSessions` 回调 | 顶部反馈条写「正在刷新…」→「已重新加载」，900ms 后收条；**不清插件缓存**，与底栏刷新键分开 | DrawerView.kt:1557-1590 |
 | 设置键 | 常驻底栏 | Sliders 图标，开设置页 | DrawerView.kt:186-189 |
 | 全局空态 | `snapshot.servers` 空且地址簿空 | 「还没有添加电脑」 | DrawerView.kt:274-281 |
 | 加载态 | 快照未回，地址簿有机器 | 每台一行占位。副文案取 `sessionsNote`，缺省「正在读取会话…」 | DrawerView.kt:282-285,1322-1333 |

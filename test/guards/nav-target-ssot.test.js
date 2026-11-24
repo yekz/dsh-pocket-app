@@ -28,10 +28,21 @@ test('唯一的 NavTarget 权威：带 seq 与派生所需的全部字段', () =
 
 test('单一写入路径 set_nav_target 同时更新权威、active 缓存与端口', () => {
   assert.match(lib, /fn set_nav_target\s*\(/, '要有单一写入函数');
-  // 把 set_nav_target 的函数体单独取出来，确认它一并写了三处派生状态。
+  // 按花括号配对取整个函数体；固定长度窗口会在新增注释后误判。
   const at = lib.indexOf('fn set_nav_target(');
   assert.ok(at > 0, 'set_nav_target 定义要存在');
-  const body = lib.slice(at, at + 900);
+  const open = lib.indexOf('{', at);
+  let depth = 0;
+  let end = -1;
+  for (let i = open; i < lib.length; i += 1) {
+    if (lib[i] === '{') depth += 1;
+    else if (lib[i] === '}') {
+      depth -= 1;
+      if (depth === 0) { end = i + 1; break; }
+    }
+  }
+  assert.ok(end > 0, 'set_nav_target 函数体要闭合');
+  const body = lib.slice(at, end);
   assert.match(body, /nav_target\s*=/, '写权威');
   assert.match(body, /\.active\s*=/, '写 active 缓存');
   assert.match(body, /remember_relay_port\s*\(/, '注册端口，别让页面绕过中继');
