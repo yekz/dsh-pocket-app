@@ -547,13 +547,13 @@ test('底栏胶囊 renderLive 带 timeline 可选参数，时间线与任务文�
   assert.match(bar, /"任务 \$\{/, 'todos 来源保留「任务」文案');
 });
 
-test('底栏两行胶囊压进 40dp：标题 10sp、行距 1.0、上下 padding 3dp', () => {
+test('底栏两行胶囊压进 40dp：两行都 11sp、行距 1.0、上下 padding 3dp', () => {
   // 回归：80d9ecb 给胶囊加了一行时间线标题，字号/行距/内边距都沿用单行时代的数值，
   // 两行总高超出 40dp 底栏，gravity=CENTER 把多出的部分推到屏幕外，真机上底缘被裁。
   const foot = read('FootBarView.kt');
-  assert.match(foot, /timelineTitleLabel = Theme\.text\(activity, 10f/, '时间线标题压到 10sp，两行才塞得进 40dp');
+  assert.match(foot, /timelineTitleLabel = Theme\.text\(activity, 11f/, '两行统一 11sp');
   // Theme.text 默认行距 1.15，必须在标题上显式覆盖成 1.0，否则只改字号仍会溢出。
-  assert.match(foot, /timelineTitleLabel = Theme\.text\(activity, 10f[\s\S]{0,160}?setLineSpacing\(0f, 1f\)/, '标题行距要显式压到 1.0');
+  assert.match(foot, /timelineTitleLabel = Theme\.text\(activity, 11f[\s\S]{0,160}?setLineSpacing\(0f, 1f\)/, '标题行距要显式压到 1.0');
   assert.match(foot, /setPadding\(dp\(10f\), dp\(3f\), dp\(10f\), dp\(3f\)\)/, '胶囊上下内边距压到 3dp');
   assert.match(foot, /BAR_DP\s*=\s*40f/, '底栏仍是 40dp，不靠加高掩盖溢出');
 });
@@ -567,12 +567,15 @@ test('壳把 timeline 计数从同一份快照推给底栏与进行中区', () =
   assert.match(footer, /timelineTitleLabel\.visibility = if \(title\.isEmpty\(\)\) GONE else VISIBLE/, '无标题收起第一行，退回单行胶囊');
 });
 
-test('抽屉 TaskProgress 带 source，进行中区据此画「线」标记', () => {
+test('抽屉 TaskProgress 带 source 字段，进行中区统一画 n/m 不加线字', () => {
   const models = read('Models.kt');
   assert.match(models, /data class TaskProgress\(/, 'TaskProgress 仍在 Models 里');
-  assert.match(models, /val source: String = ""/, 'TaskProgress 要有来源字段');
+  assert.match(models, /val source: String = ""/, 'TaskProgress 保留来源字段');
   const drawer = read('DrawerView.kt');
-  assert.match(drawer, /"timeline" ==|\.source == "timeline"/, '进行中区要按 timeline 来源画「线」标记');
+  assert.match(drawer, /\$\{it\.source\}/, '来源进了列表签名：timeline → todo 切换要重画');
+  assert.match(drawer, /Glyphs\.TaskList\(context, tone, COUNT_ICON_DP\)/, '进行中区用任务图标区分计数来源');
+  assert.match(drawer, /text = "\$\{tasks\.completed\}\/\$\{tasks\.total\}"/, '两种来源都画 n/m');
+  assert.doesNotMatch(drawer, /"线\$\{/, '不再在线数前加「线」字');
 });
 
 // ---- 按实际位置与百分比画分段条 ----
@@ -585,11 +588,11 @@ test('SegmentBar 支持逐格状态 + 每格百分比填充，不再靠「前 N 
   assert.match(bar, /seg\.state/, '每格按自己的状态选颜色');
 });
 
-test('进行中格子即使 0% 也露出主题色，不和没开始的格子同为灰轨', () => {
+test('0% 整格填色，明确读数才按比例填', () => {
   const bar = read('SegmentBar.kt');
-  assert.match(bar, /MIN_ACTIVE_FILL = 0\.16f/, '要有最小填充常量');
-  assert.match(bar, /private fun fillOf\(seg: BarSegment\): Float/, '填充量要按状态归一');
-  assert.match(bar, /return if \(active\) maxOf\(base, MIN_ACTIVE_FILL\) else base/, '进行中/受阻至少露出主题色');
+  assert.match(bar, /private fun fillOf\(seg: BarSegment\): Float/, '填充量要归一');
+  assert.match(bar, /if \(base <= 0f\) return 1f/, '零值整格填色');
+  assert.doesNotMatch(bar, /MIN_ACTIVE_FILL/, '不再有 16% 保底');
   assert.equal((bar.match(/val fill = fillOf\(seg\)/g) || []).length, 2, '分格与连续条两处画法都走同一口径');
 });
 

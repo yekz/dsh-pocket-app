@@ -27,15 +27,15 @@ test('思考正文不画流式光标', () => {
   assert.doesNotMatch(chatView, /▌/, '思考正文不得再拼光标字符');
 });
 
-test('消息区左右各留 14dp、顶上留 10dp，气泡不贴屏幕边', () => {
-  assert.match(chatView, /MSG_PAD_H_DP = 14f/, '消息区横向留白要有具名常量');
+test('消息区左右各留 18dp、顶上留 10dp，气泡不贴屏幕边', () => {
+  assert.match(chatView, /MSG_PAD_H_DP = 18f/, '消息区横向留白要有具名常量');
   assert.match(chatView, /MSG_PAD_TOP_DP = 10f/, '消息区顶部留白要有具名常量');
   // 左侧曾只留 2dp，真机上文字贴屏像被裁；设计稿 .msg-list 是左右同名 14px。
   // 顶部曾贴 0：首行正文紧挨顶栏，真机看起来像被裁掉，用户要求往下挪。
   assert.match(
     chatView,
-    /msgRoot = LinearLayout[\s\S]{0,320}?setPadding\([\s\S]{0,160}?MSG_PAD_H_DP\)[\s\S]{0,80}?MSG_PAD_TOP_DP\)[\s\S]{0,120}?MSG_PAD_H_DP\)[\s\S]{0,60}?6f\)/,
-    'msgRoot 左右各 14dp、顶 10dp、底 6dp',
+    /msgRoot = LinearLayout[\s\S]{0,320}?setPadding\([\s\S]{0,160}?MSG_PAD_H_DP\)[\s\S]{0,80}?MSG_PAD_TOP_DP\)[\s\S]{0,120}?MSG_PAD_H_DP\)[\s\S]{0,80}?MSG_PAD_BOTTOM_DP\)/,
+    'msgRoot 左右各 18dp、顶 10dp、底部留白用常量',
   );
 });
 
@@ -77,7 +77,7 @@ test('输入区按设计稿：34dp 圆形发送键与模型 chip', () => {
 });
 
 test('附件走 image content part，上限与 lib 对齐', () => {
-  // 宿主 session.prompt 只收内联 base64 图片（lib/agui.mjs）；超上限会被 lib 回 413，
+  // 宿主发送端点只收内联 base64 图片（lib/native/send.mjs）；超上限会被 lib 回 413，
   // 所以 Kotlin 侧常量必须与 lib/native/send.mjs 的 MAX_IMAGES / MAX_IMAGE_BASE64_CHARS 同值。
   const send = read('lib/native/send.mjs');
   const libMaxImages = Number((send.match(/MAX_IMAGES = (\d+)/) ?? [])[1]);

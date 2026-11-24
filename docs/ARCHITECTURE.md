@@ -16,8 +16,8 @@
 │  web-rpc.js 浏览器 ↔ 插件的方法表（端点定义在 client/api.js）│
 │  proxy.mjs  鉴权 / 限流 / 注入 / 反代 / WS 透传       │
 │  service.mjs 端口探测、生命周期、二维码、状态          │
-│  tunnel.mjs  cloudflared（quick / named）             │
 │  relay-client.mjs 自建 relay 出站连接                 │
+│  tailcat-wiring.mjs 直连隧道（打洞配对）              │
 │  sse-mux.mjs  N 条 EventSource → 1 条 WS              │
 │  notify.mjs  页面通知 + 本机系统通知                  │
 │  sessions.mjs 工作区抽屉的会话快照（本地端点）        │
@@ -29,7 +29,7 @@
         dsh web（上游，DSH 自己的进程）
 
 外部部署件：server/relay.mjs（服务器上的 relay，只依赖 lib/relay-protocol.mjs）
-独立入口：bin/dsh-pocket.mjs（不依赖 DSH 宿主的 CLI，复用 lib/proxy + lib/tunnel）
+独立入口：bin/dsh-pocket.mjs（不依赖 DSH 宿主的 CLI，复用 lib/proxy 与自建 relay）
 外壳：app/（Tauri，加载 DSH 页面，不 import 任何 lib/client 代码）
 工具：tools/（构建、发布、relay 部署；允许 import lib）
 ```
@@ -53,9 +53,8 @@
 | `dsh-launch-token.mjs` | 取 DSH web 启动 token 的唯一处：新版发 `webserver/entry-url` 向 Token provider 要带 `?token=` 的入口，旧版回退 `connection.authenticatedUrl()`；取不到回空串 | 不猜 token、不发网络请求、不记日志；token 只用于上游握手 |
 | `credits.mjs` | 右栏积分的宿主侧唯一取数处：用启动 token 换 loopback cookie 读连接器 usage，进程内调 channel-pack，按插件同款口径折成快照；`/__dsh-pocket/credits` 本地短路，120s 缓存、失败保留旧快照 | 不读页面 `window.__DCC_CREDITS__`、不记凭据、不新增免认证入口；Rust/壳只做聚合与渲染 |
 | `proxy.mjs` | 反向代理：Host 分类、PIN/cookie 鉴权、限流、HTML 注入、WS 透传、SSE 合流挂载、通知端点短路 | 不生成二维码、不认识设置页 |
-| `service.mjs` | 把 proxy + tunnel + 二维码 + 状态组装成一个生命周期对象；端口被占时顺延 | 不写 settings（settings 是纯读写层） |
+| `service.mjs` | 把 proxy + relay + tailcat + 二维码 + 状态组装成一个生命周期对象；端口被占时顺延 | 不写 settings（settings 是纯读写层） |
 | `web-rpc.js` | DSH webServer 上的 RPC 路由；把 `client/api.js` 的端点表映射到 handler | 不放业务状态（状态在 service / settings） |
-| `tunnel.mjs` | 下载/定位 cloudflared；quick 与 named 两种隧道；代理环境变量剥离 | 不做鉴权 |
 | `relay-client.mjs` | 与自建 relay 建立出站 WSS，跑 v2 帧协议 | 不解析用户请求语义 |
 | `relay-protocol.mjs` | 帧格式（9 字节头、8MB 上限、TYPE 编号） | 不放连接管理 |
 | `relay-headers.mjs` | relay 上下游头清洗与 `isSafePath` | 不决定鉴权 |
@@ -65,6 +64,7 @@
 | `native/history.mjs` 的会话图片清单 | 从 history 已取到的事件窗口折图片引用（type=image 或 image/* 的 type=file，跳过块外 attachment，按 attachmentId 去重、最新在前、上限 30），成功与失败响应都带 `images`，只含引用不含字节；分页只裁正文 | 不取字节、不认识 UI |
 | `native/attachment.mjs` | 原生会话图片条的字节端点：POST `{sessionId, attachment}` 转宿主 `session/attachment`，单张 base64 ≤ 4 MB、mediaType 白名单、失败回 `dataUrl:null`。只服务 Android 原生模式；不随历史批量取字节 | 不认识 UI；不缓存字节 |
 | `native/queue.mjs` | 原生聊天排队消息坞的端点：GET 读宿主 `session/state` 的 queued 项 + 逐张 `session/attachment` 换缩略图；POST 转 `session/updateQueue` 的 edit / remove / steer。只服务 Android 原生模式；不缓存队列、不放宽鉴权 |
+| `native/capabilities.mjs` | 模型列表 / 切换、命令列表 / 执行、提问卡 / 回答的唯一能力端点：`NATIVE_CAPABILITIES_PATH` 本地短路，POST + `text/event-stream` 单事件 `CAP_RESULT`，六个 action 由 `CAP_ACTIONS` 定死；提问走 `question-bridge.mjs`，高亮与积分装饰各自容错。Kotlin 原生端消费，网页端不再单接 | 不认识 UI；不绕过 proxy 统一鉴权；不放宽 action 白名单 |
 | `archive.mjs` | 原生壳右滑归档的唯一写入口：`ARCHIVE_PATH` 本地短路，POST `{sessionId}` 调宿主 `workspaceRegistry.archiveSession`；鉴权由 proxy 统一层负责，写成功后让会话中枢重算 | 不认识 UI；不做本地隐藏；不绕过统一鉴权 |
 | `native-new-session.mjs` | 原生壳工作区加号的唯一建会话入口：`NEW_SESSION_PATH` 本地短路，POST `{workspaceId}` 调宿主 `sessionController.create`，回 `{ok:true, sessionId}`；鉴权由 proxy 统一层负责，成功后让会话中枢重算 | 不认识 UI；不自己打开会话（壳拿 id 走 `openSessionInMode`）；不绕过统一鉴权 |
 | `sessions.mjs` | 工作区抽屉的数据索引：宿主会话列表 + 工作区注册表合成一份快照（已归档在此过滤），端点 `SESSIONS_PATH` / `SESSIONS_STREAM_PATH` 本地短路；`hostSessionsSource(ctx)` 是宿主 API 的唯一适配处。会话行带 `blank`（还没发过一句）与 `model`（取自 `modelSelection` 投影 + `brandOf` 认品牌）：会话行还带 `tasks`（任务清单四档计数）与 `agents`（子代理：`{total, working, rows[{id,label,startAt}]}`，抽屉「进行中」行下面那棵树的数据）：`todos` 与 `subagentCatalog` 投影都声明了 `summary:false`，摘要里读不到，只能按候选项单独 `observeSession`——**两样出自同一次观察、共用一个缓存条目**（`listTasks` / `listAgents` 都走 `readProgress`）；候选＝正在跑 / 在等回答 / 刚有动作的，最多 24 条，同一会话最短 1.2 秒重读一次（一轮跑起来 `updatedAt` 几乎每个事件都变，抽屉每 300 毫秒重建一次索引，不压这一下每格进度都在开租约读全量投影），状态没变则最多复用 15 秒。**blank 不在这里藏**，与宿主 `sessionVisible` 一致，由壳按「是不是当前打开那条」过滤 | 不自己归档、不打开会话、不认识 UI |
@@ -116,9 +116,9 @@ Tauri 壳：`src-tauri/` 是 Rust 配置与权限，`dist/` 是构建产物（�
 
 **跨机器切会话要过三段整页导航**（远程页 → 本地页 `tauri.localhost` → 目标 DSH 页），DSH 又只有「页面渲染完再 eval 点开」这一条开会话的路，没有 `?session=` 深链。三段各自的中间帧会漏出上一台机器的画面，目标页还必然先渲染一屏首页才被点进对话。远程页和本地页各盖一层不透明过渡：远程页点别台机器的会话或机器行时先盖「正在切到…」，本地页带 `pocket_server` 落地第一帧就盖「正在切换…」；目标 DSH 页不盖正文，先闪一帧首页再由 `open_session_js` 点开会话。`pending_sessions` 的键必须等于目标 webview 的 label——手机端只有一个主 webview、恒为 `main`，桌面端按机器与线路各一格——否则 `on_page_load` 取不到待办会停在首页；`on_page_load` 只认加载完成那一次事件，DOM 还没换页时 eval 会丢。横屏切机器另有布局一坑：手机端切换靠 WebView 导航，不会重跑「横竖屏」按钮那次带 `dsh-layout` 的重载；注入脚本原本还会删掉 URL 里的布局参数、清掉布局记忆，插件按「URL > localStorage > 媒体查询」判布局时就掉回手机版（这已是横屏布局在同一次 `syncLand` 里第二次复发）。现在壳按方向把 `dsh-layout` 与布局记忆一起写死（`desktop` / `mobile`），切机器的目标 URL 带上这个参数，token 握手两跳也原样透传。判据：`test/guards/switch-transition.test.js` 钉两层过渡与 URL 透传、`test/guards/desktop-drawer.test.js` 钉桌面遮罩不收抽屉、`cargo test --lib` 钉待办键与加载门控，真机横屏切机器不再闪上一台页面、布局保持电脑版。
 
-App 只走一条路径：原生 webview 加载远程页，再由 `lib.rs` 注入顶栏与工作区抽屉（见下「远程页的 App 立面」）。壳内 iframe 池（嵌入模式）不再保留：面板页在 `tauri.localhost`、页面在 `http://192.168.x.x:3081`，两者跨站，`SameSite=Lax` 的登录 cookie 带不上；改 `SameSite=None` 又必须配 `Secure`，局域网明文 http 会被 Chromium 直接拒收——实测结果是停在密码页、输入后白屏。`app/src/shell-embed.js` 的纯函数与 `src-tauri/` 的 `embed_proxy`、`remote-panel` 能力文件仍在仓库里，但本地页不再引用：`main.js` 不 import `shell-embed.js`、不读写 `pocket.embedShell.*`、不向 `embed_proxy_state` 要端口，壳侧的处置由 `src-tauri` 的维护者另行决定。
+App 只走一条路径：原生 webview 加载远程页，再由 `lib.rs` 注入顶栏与工作区抽屉（见下「远程页的 App 立面」）。壳内 iframe 池与本机反代搬页已整段删除：`shell-embed.js`、`embed_proxy.rs`、`remote-panel.json`、`loopbackPanel` 设置与两个退役命令都不在仓库里。原因是面板页在 `tauri.localhost`、页面在 `http://192.168.x.x:3081`，两者跨站，`SameSite=Lax` 的登录 cookie 带不上；改 `SameSite=None` 又必须配 `Secure`，局域网明文 http 会被 Chromium 直接拒收。`test/guards/embed-proxy.test.js` 改为守「这些文件与命令不再出现」。
 
-**远程 IPC 的边界**：嵌入模式退掉之后，本地页不再把页面搬到 `127.0.0.1`，也不再写 `settings.json` 的 `loopbackPanel`；`capabilities/remote-panel.json` 与 `permissions/remote-embed.toml` 仍描述那套 loopback 面板的授权边界（`remote.urls` 只匹配 `http://127.0.0.1:*`、`local: false`，命令逐条列出），只在壳侧重新启用面板时才相关。注意 Tauri 2 **没有** `app.security.dangerousRemoteDomainIpcAccess`（那是 v1 的键，v2 的 `SecurityConfig` 拒绝未知字段，写进去直接解析失败）。
+**远程 IPC 的边界**：本地页不再把页面搬到 `127.0.0.1`。`permissions/remote-embed.toml` 这个名字是历史遗留，文件本身仍在，但只登记现行命令（视图模式、流式桥等），不再描述 loopback 面板；`capabilities/default.json` 已移除 `remote-embed-panel` 授权。注意 Tauri 2 **没有** `app.security.dangerousRemoteDomainIpcAccess`（那是 v1 的键，v2 的 `SecurityConfig` 拒绝未知字段，写进去直接解析失败）。
 
 **远程页的 App 立面**：直连打开的 DSH 页面没有 App 的顶栏与抽屉，用户不知道自己在哪台机器上，也没法换会话。所以 `lib.rs` 注入时顺带加一层「立面」：顶部固定标题行（首字母块 + 机器名 + 线路/延迟，`env(safe-area-inset-top)` 留刘海；标题位随 `document.title` 同步成当前会话名），底栏最左一颗三横线 `.gear`（`aria-label="工作区"`）开抽屉、紧跟一颗「左栏面板」图标开宿主侧栏、右端是右侧栏与横竖屏两枚——**机器胶囊与设置齿轮已从底栏撤掉**：换机器、进设置都只在抽屉里，底栏不再承载状态，也就不会因为探测延迟而闪文案。底栏**正中**另有一颗计数胶囊（`.pbc`，绝对居中、不接收点击）：当前会话「任务 x/y · 子代理 x/y」，数字由插件 `lib/live.mjs` 从 session projection 算出，页面注入脚本每 4 秒拉一次 `GET /__dsh-pocket/live?session=<id>`（同源、走同一套 cookie 鉴权），页面隐藏时停表；这两样在页面 DOM 里数不出来——任务清单是投影且不进会话列表 summary，子代理根本是**另一个会话**（抽屉里被隐藏）。横屏没有横条，胶囊由 CSS 藏掉。抽屉自上而下是三级，而**三级必须由壳注入的两份 JSON 拼出来**：`__LINKS__`（每台电脑的名字、内网/公网延迟、可点地址、是不是当前这台）与 `__SESSIONS__`（注入那一刻壳侧 `sessions_snapshot` 的所有机器会话快照，只作首帧；之后由 `push_sessions_snapshot` eval 补推 `window.__pocketSessions` 覆盖）。远程页自己只读得到「这台机器」的同源快照，看不到别的电脑，所以分组只能发生在注入脚本里（`byId[snaps[i].id]`）；每台电脑一个 `.pd-g` 组：机器行（名字 + 两行延迟，切换走 `dshpocket://switch?id=` / 手机端的整页地址）→ 工作区行（折叠箭头 + 名称 + 会话数，**点一下收起/展开这个项目**：一台电脑下十几个项目摊开一屏装不下，折叠态按「电脑 id|工作区」记在 `sessionStorage` 的 `pd-ws-fold`，折叠时计数仍留在行上，免得看着像「会话没了」）→ 会话行（标题一行省略；知道模型时下面再叠一行「品牌 mark + 模型名」，mark 来自随包打进来的 `app/src/brand-marks.json`——远程页跨插件拉图要过鉴权，实测 401，只能内联；右侧等宽相对时间，进行中行首圆点），**空白会话（`blank`，还没发过一句）只画「当前打开的那条」**（和宿主 `sessionVisible` 同一判据，否则同一个工作区下会并排挂出好几条一模一样的「新会话」），别台电脑的会话链接带上 `&session=<会话 id>`，壳切过去后再打开它。底部固定一条：**左边 App 版本号**（`pd-foot-ver`，一颗 `data-pd="update"` 的按钮）、**右边一颗滑杆图标**（`data-pd="settings"`，`href` 由壳侧替换成 App 页地址）：设置是导航，不是命令，远程页拿不到 App 状态只能交给壳跳转；添加电脑归设置页，抽屉里不再重复。**点版本号是纯本地判断**：更新清单由壳取好注进来（`__UPDATE_INFO__`，`build.rs` 从 `app/.env` 的 `VITE_UPDATE_URL` 烘进 `UPDATE_URL` 常量，`spawn_update_check` 启动查一次、失败每分钟重试、成功后每 `UPDATE_CHECK_SECS`（2 分钟）复查——取清单要用**跟随重定向**的 agent（清单地址是一次 301，探测那套 `redirects(0)` 会永远取不到），取到后再 eval 推 `window.__pocketUpdate` 给已开页面，因为注入那一刻的常量可能还是空；清单服务器没有 CORS 头，页面自己 `fetch` 会被浏览器挡掉）。**复查间隔必须短**：清单只有几百字节，拉到几小时就等于「发版之后那阵子谁说都说不准」，用户点检查更新只会得到「已是最新版本」。点版本号时先看手上这份，没有新版本就每 700ms 再看一次、最多等 9 秒——壳的补推常常就在这几秒里到，立刻下结论正是「刚发版却检查不到」的由来；还没有就把「已是最新版本」用主题色写在按钮上（4 秒后换回版本号），有更新就在当前页画 `.pd-sheet` 更新层，下载按钮是清单里的直链（系统下载器接手），**两种结论都不离开这一页**。壳推来一份更新的清单时**不用点也会自动弹一次**（同一版本只弹一次，`sessionStorage` 的 `pd-update-shown` 记着），所以「打开 App 就该知道有新版本」这件事不依赖用户去点版本号。本地页那份版本号同理：结论写在旁边的 `#footVerNote`（主题色），并在启动 1.5 秒后自动查一次。会话直接读同源 `GET /__dsh-pocket/sessions`——请求由代理本地短路，不带 token、不跨站；点会话优先调页面里的 `__dshPocketOpenSession`，没有就点同 `data-session-id` 的行。竖屏的抽屉是推送式（`html.pd-open` 把正文与顶底栏右移 `--pd-w`，顶底栏同时收窄以免右侧按钮被推出屏幕）；**横屏的抽屉是停靠式**（`html.pd-dock`：抽屉直接停在左边、不挂遮罩也不平移正文，页面骨架改成给自己加一条 `padding-left: var(--pd-w)` 收窄让位——横屏的布局视口是 1280 CSS px，继续推送位移会把四分之一的页面顶出屏幕、右栏那颗键也点不到），进横屏时自动展开、转回竖屏自动收起，停靠期间切会话不收起。**宿主自己的会话标题会被隐藏**（`[data-mobile-nav="frame"] [class*="_titleCluster"]{display:none}`，标题行改为右对齐）：顶栏已经有会话名，同一行重复两遍纯属浪费，省下的横向空间留给右侧按钮组。抽屉里的「当前这条会话」只有一处实现（`pocketCurrentSession()`，底栏胶囊与抽屉高亮共用），五个来源按可靠性排——**宿主标在对话容器上的 `data-conversation-session`**（屏幕上看的是谁就是谁，读它最省事也最准）、侧栏里被标成当前行的那条（`[data-session-id][aria-current]`，这一版宿主其实不标，留着防以后加回来）、壳打开会话时写的 `window.__pocketCurrentSession`（走 eval，地址栏不会出现 `?session=`；分屏每格各写各的，所以排在持久化来源之前）、宿主持久化的 `localStorage` 键 `dsh.sessions.current`（`{"sessionId":…}`，宿主 `UiWorkspaceService` 的 selection 每次换主视图就写；它只记「上次在侧栏点过谁」，从抽屉或链接进别的会话时不更新，**只能当兜底**——2026-11-15 手机上一片「任务 0·xxxxxx」就是这么来的：它停在上一条会话上）、地址栏的 `session=`；**胶囊从不留白**：认不出会话是「—」、请求没成是「!401」/「!net」、请求成了但会话说没有任务是「任务 0·会话id末六位」、脚本刚跑到这一步还没拿到数据是「…」——这四种都藏起来时线上一片空白，只能对着空格子猜是哪一段断了（连着三次「没数字」都栽在这上面）；**手机端切机器一律交回壳**：抽屉里的别的电脑链接是 `http://tauri.localhost/?pocket_view=session&pocket_server=<id>`，本地页读到参数后 `connect`（会验 PIN、必要时换线）再 `open_session`，参数用完 `history.replaceState` 抹掉。以前远程页直接 `location.href` 跳到那台机器的 `?token=` 地址，绕过了壳的线路判断——地址簿里两条线各有各的 PIN，探测却把「密码页」也算「通」（都是 200），于是一条过期 PIN 敲下去就是「要输密码 / 尝试次数过多」，跳到密码页之后那里没有抽屉，再也回不来。同一份链接在桌面端仍是 `dshpocket://switch?id=`。整页手势：**整屏都是起手区**，往右拉露出左抽屉、往左拉露出右面板，出哪块板由位移方向定、与手指落点无关（两块板共用一套控制器 `pickPanel(dx)`）；**手机上的判定归原生**：`MainActivity` 覆写 `dispatchTouchEvent`，`ACTION_DOWN` 照常透传给 WebView（点击与纵向滚动起步），`ACTION_MOVE` 一旦判成横向（位移 > 10dp 且 `|dx| > |dy|×1.5`）就接管——先给 WebView 补一个 `ACTION_CANCEL` 收掉它已起的那一段，此后 move 不再往下传，每帧按 `rawX` 调 `dragBy` / `dragPanelRightBy`，`ACTION_UP` 按面板宽度 1/3 吸附；判成纵向就原样透传。位移用 `rawX` 是因为拖动期正文自己也在被平移（[`applyShift`]），在页面里量客户端坐标只会读到缩水后的一半；三种触摸不接管：落在已开面板自己身上（`touchesPanel`，面板里要能滚）、多指、以及页面在 `ACTION_DOWN` 同步报上来的「这一指落在横向可滚元素里」（`PocketUI.lockSwipe`）。有原生接管时（`NATIVE_PANELS`）页面那套跟手整体不装，只留这条上报——两套同时活着就是「打架」。**位移按 `screenX` 量、不按 `clientX`**——抽屉跟手时正文被一起推开（原生壳平移 webView），客户端坐标随视图缩水，手指走一份只读到半份，右侧面板于是永远够不到 1/3 阈值、松手就回弹；**起手那一刻先问壳要两侧真实开合**（`PocketUI.panelState()` 返回「左,右」两位）——底栏 ☰、左缘接管条、返回键与原生侧的互斥都绕开页面直接开关面板，页面那份布尔不跟就会岔成「两块板一起露出来」或「滑中间毫无反应」；**一侧只要露出一点，手势就归那一侧**（`shownLeft` / `shownRight` 记露出像素数，半开的板不算「关着」，否则往回收的那一下会先被当成另一侧的开手势，看着就是两块板一起动）；两块板都关着时落在可横滚元素里（`inHorizontalScroller`）就不接管，让页面自己横滑；监听挂在 `document` 的**捕获阶段**且 `passive: false`，只有确认横向才 `preventDefault`，纵向滚动照旧；一次拖动只有一个 `drag` 状态、一套 `touchstart/touchmove/touchend`——以前左右各写一套，互斥全靠人写 if，漏一条就是两块板一起动；这套只在网页版与桌面端生效，手机上交给原生那一套；Android 上系统返回由 `MainActivity.kt` 的 `OnBackPressedCallback` 接管——注入侧在开合时 `window.PocketUI.setDrawerOpen()` 上报状态，原生侧调 `window.__pocketCloseDrawer`，两边只有这一条通路（iOS/桌面没有这颗桥，`try/catch` 静默跳过）；Android 上左缘这条带子此前被系统返回手势占着——原生侧在 `MainActivity.kt` 的 `bindWebView` 里用 `applyGestureExclusion(view)`（`View.setSystemGestureExclusionRects`，32dp）把它从系统手势里豁免掉，页面才收得到 `touchstart`，所以**左缘右滑是 Android 上的主入口**，底栏那颗 ☰ 是备用入口。边界：这层注入活在第三方页面的 DOM 里，选择器只能依赖既有标记（`data-mobile-nav`、`data-session-id`）；顶栏只在整屏看一台机器时出现，分屏/手机横屏/桌面窗口用 CSS 隐藏并把 `body` 的顶部留白归零；插件版本过旧（没有 sessions 端点）时抽屉里给一句可见说明，不静默留白。
 
@@ -128,9 +128,9 @@ App 只走一条路径：原生 webview 加载远程页，再由 `lib.rs` 注入
 
 **局域网**：手机 → `http://<局域网IP>:3081` → proxy 判 Host 为私网 → 要局域网密码（可关）→ 反代到 `127.0.0.1:3080`。页面 HTML 被注入 mobile 适配、SSE 合流、通知脚本。
 
-**公网 quick / named**：cloudflared 以 `http://127.0.0.1:3081` 回连本机 → 外部 Host 是陌生域名 → fail closed 按公网处理，要公网密码。quick 每次换域名，named 固定域名（需 Cloudflare token）。
+**自建 relay**：手机 → nginx（TLS）→ `127.0.0.1:8790` relay → 出站 WSS → Mac 的 `relay-client` → 本机 proxy。地址按实例标识固定，不随重启变化。鉴权仍由 proxy 做；relay 只做「注册密钥 + 重建 Host / 只信 nginx X-Real-IP / 丢逐跳头 / 拒 CL+TE」。
 
-**自建 relay**：手机 → nginx（TLS）→ `127.0.0.1:8790` relay → 出站 WSS → Mac 的 `relay-client` → 本机 proxy。鉴权仍由 proxy 做；relay 只做「注册密钥 + 重建 Host / 只信 nginx X-Real-IP / 丢逐跳头 / 拒 CL+TE」。
+**Tailcat 直连**：手机与本机打洞直连，不经过中转服务器。开关、配对与吊销走设置页；配对窗口一次性，成功后作废旧码。
 
 **SSE 合流**：DSH 页面为多个会话各开一条 EventSource，HTTP/1.1 每域 6 条连接会被占满。`SSE_MUX_SHIM` 把它们并成一条 WS（`/__dsh-pocket/sse-mux`）：页面发 `{op:'sub', id, path}` / `{op:'unsub', id}`，代理回 `open` / `event` / `end` / `err`。设 `DSH_POCKET_SSE_MUX=0` 可关闭。
 
@@ -146,8 +146,7 @@ App 只走一条路径：原生 webview 加载远程页，再由 `lib.rs` 注入
 | 代理默认端口 3081、被占顺延 | `lib/proxy.mjs` `createPocketProxy` + `lib/service.mjs` 重试循环 | 不要在别处写「固定 3081」 |
 | PIN 规则 `^[a-zA-Z0-9]{8,64}$` | `lib/index.js` `PIN_RE` | CLI 只校验长度（`MIN_PIN_LENGTH`） |
 | 自动 PIN 长度/字符表 | `lib/pin.mjs` `PIN_LENGTH` / `PIN_ALPHABET` | 测试与文档引用常量，不抄数字 |
-| cookie 名与 30 天有效期 | `lib/proxy.mjs` `TOKEN_COOKIE` / `COOKIE_MAX_AGE` | Rust 反代是消费者（`embed_proxy.rs` 的同名常量），`test/guards/embed-proxy.test.js` 比对两边；不要在测试里另造 cookie 名 |
-| 本机反代端口区间 | `app/src-tauri/src/embed_proxy.rs` `EMBED_PORT_BASE` / `EMBED_PORT_SPAN` | 前端不自己算端口，只读 `embed_proxy_state` |
+| cookie 名与 30 天有效期 | `lib/proxy.mjs` `TOKEN_COOKIE` / `COOKIE_MAX_AGE` | Kotlin `LineRelay` 是消费者，`test/guards/relay-contract.test.js` 比对两边；不要在测试里另造 cookie 名 |
 | 失败限流参数 | `lib/proxy.mjs` `DEFAULT_RATE_LIMIT` | 单 IP + 全局两层 |
 | 通知端点 | `lib/notify.mjs` `NOTIFY_PATH` | 代理与注入脚本都引用它 |
 | 会话快照端点 | `lib/sessions.mjs` `SESSIONS_PATH` / `SESSIONS_STREAM_PATH` | 代理、壳侧拉取方都引用它，不硬编码路径 |
@@ -159,8 +158,8 @@ App 只走一条路径：原生 webview 加载远程页，再由 `lib.rs` 注入
 | 原生 diff 算法与渲染 | `lib/native/diff.mjs` `diffLines` / `unifiedDiff` | 行对齐与 hunk 头只在这里生成，`lib/native/history.mjs` 的 `diffFromTexts` / `diffFromArgs` 复用；Kotlin `DiffRender.kt` 只负责上色，配色取自 `Theme.Palette`。守卫 `test/guards/native-chat-diff-render.test.js` |
 | 底栏计数端点 | `lib/live.mjs` `LIVE_PATH` | 代理引用它；壳里注入脚本写的字面量由 `test/guards/live-wiring.test.js` 与 `app/src-tauri/src/lib.rs` 的 Rust 用例双向比对 |
 | SSE 合流端点 | `lib/sse-mux.mjs` `SSE_MUX_PATH` | 注入脚本用 JSON 拼入 |
-| AG-UI run 端点 | `lib/agui.mjs` `AGUI_RUN_PATH` | Rust 转发、本地页 fetch shim 都引用同一路径；跨语言三处由 `test/guards/agui-wiring.test.js` 比对 |
-| AG-UI 能力端点 | `lib/agui-capabilities.mjs` `AGUI_CAP_PATH` | 模型选择 / 命令列表与执行 / 提问卡 / 回答走同一 POST 单端点；前端 `app/src/capabilities.js` 与守卫 `test/guards/agui-wiring.test.js` 比对同值 |
+| 原生能力端点 | `lib/native/capabilities.mjs` `NATIVE_CAPABILITIES_PATH` | 模型选择 / 命令列表与执行 / 提问卡 / 回答走同一 POST 单端点，回 `CAP_RESULT`；Kotlin `NativeCapabilities.PATH` 与 Rust `native_stream_path_allowed` 由 `test/guards/native-capabilities-wiring.test.js` 比对同值 |
+| 原生流式桥白名单 | `app/src-tauri/src/lib.rs` `native_stream_path_allowed` | 精确放行 stream / capabilities / send / history / cancel / round-summary 六条路径，不用前缀；`test/guards/round-summary-rust-whitelist.test.js` 比对 |
 | 提问桥 | `lib/question-bridge.mjs` `createQuestionBridge` | 宿主 `user-questions/request` 是 waterfall 钩子，必须返回答案；桥自铸 `rpcId`、本地与下游竞速、`NO_PROVIDER` 不算结论。手机先答时按 `requestRef` 撤掉网关转发给桌面的那一发（`cancelForwarded`），否则桌面卡留在回复里。`lib/index.js` 以 `prepend+global` 订阅，`test/guards/capabilities-wiring.test.js` 钉住这两个选项与撤转发接线 |
 | 视图模式权威 | `app/src-tauri/src/lib.rs` `Settings.view_mode`（settings.json） | Kotlin 经 `shell.viewMode` 读写，本地页启动经 `get_view_mode` 同步；localStorage 只是镜像，由 `test/guards/view-mode.test.js` 钉住 |
 | 页面轮询节拍 / 超时 / 隐藏降频 | `lib/poller.mjs` `pollerBody()` 里的 `TICK` / `TIMEOUT` / `HIDDEN_FACTOR` | 通知与恢复脚本只声明自己的间隔，不自建定时器 |
@@ -179,7 +178,7 @@ App 只走一条路径：原生 webview 加载远程页，再由 `lib.rs` 注入
 | `lib → client` | `lib/web-rpc.js` import `../client/api.js` | RPC 端点表必须前后端共用一个定义，否则漂移 | 白名单放行，其余 lib→client 一律失败 |
 | `server → lib` | `server/relay.mjs` import `../lib/relay-protocol.mjs` | 帧协议只有一个实现 | 只允许这一个文件 |
 | `tools → lib` | `tools/relay-tunnel.mjs` import `../lib/relay-client.mjs` | 本地联调工具复用隧道客户端 | 仅 tools 允许 |
-| `app(Rust) → lib(JS)` | 无 import，只有契约复制 | 反代需要与插件一致；`embed_proxy.rs` 的未使用开销（端口区间）由此而来 | 不做构建期耦合（Rust 不能 import ESM），靠 `test/guards/embed-proxy.test.js` 比对 cookie 名与上游只认 http |
+| `app(Rust) → lib(JS)` | 无 import，只有契约复制 | 原生能力端点与流式桥白名单需与插件一致 | 不做构建期耦合（Rust 不能 import ESM），靠 `test/guards/native-capabilities-wiring.test.js` 与 `test/guards/relay-contract.test.js` 比对路径和 cookie 名 |
 
 ## 7. 构建与产物
 

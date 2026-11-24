@@ -7,6 +7,9 @@ import { createPocketService, selectLanIPv4 } from '../lib/service.mjs';
 import { installPocketRpc } from '../lib/web-rpc.js';
 import { POCKET_RPC_CHANNEL, POCKET_ENDPOINTS } from '../client/api.js';
 import { isValidIpv4 } from '../lib/ip.mjs';
+import { existsSync } from 'node:fs';
+
+const RELAY_CONFIG = Object.freeze({ mode: 'self', relayUrl: 'wss://relay.example.test/_relay/connect', relaySecret: 'test-relay-secret' });
 
 function fakeCtxConnection() {
   let handler = null;
@@ -31,9 +34,9 @@ function stubInternals() {
       port,
       close: async () => { started.push('closed'); },
     }),
-    startTunnel: async ({ port }) => {
+    startRelayTunnel: async ({ port }) => {
       started.push(`tunnel:${port}`);
-      tunnelUrl = 'https://abc-123.trycloudflare.com';
+      tunnelUrl = 'https://abc-123.pocket.example.com';
       return tunnelUrl;
     },
     get tunnelUrl() { return tunnelUrl; },
@@ -158,7 +161,7 @@ test('service：lanIpOverride 优先于自动选择，status 返回候选地址'
 
 test('service：startProxy → 局域网状态（含二维码）；startTunnel → 公网状态', async () => {
   const internals = stubInternals();
-  const service = createPocketService({ dshPort: 3080, port: 3081, internals });
+  const service = createPocketService({ dshPort: 3080, port: 3081, internals, getTunnelConfig: () => RELAY_CONFIG });
 
   const before = await service.status();
   assert.equal(before.proxyRunning, false);
@@ -171,10 +174,10 @@ test('service：startProxy → 局域网状态（含二维码）；startTunnel �
   assert.equal(lan.tunnelRunning, false);
 
   const url = await service.startTunnel();
-  assert.equal(url, 'https://abc-123.trycloudflare.com');
+  assert.equal(url, 'https://abc-123.pocket.example.com');
   const pub = await service.status();
   assert.equal(pub.tunnelRunning, true);
-  assert.equal(pub.tunnelQr, 'data:qr;https://abc-123.trycloudflare.com');
+  assert.equal(pub.tunnelQr, 'data:qr;https://abc-123.pocket.example.com');
   assert.deepEqual(internals.started, ['tunnel:3081'], '隧道指向代理端口');
 
   service.stopTunnel();
@@ -187,7 +190,7 @@ test('service：startProxy → 局域网状态（含二维码）；startTunnel �
 
 test('RPC：status / tunnel.start / tunnel.stop / 未知端点', async () => {
   const internals = stubInternals();
-  const service = createPocketService({ dshPort: 3080, port: 3081, internals });
+  const service = createPocketService({ dshPort: 3080, port: 3081, internals, getTunnelConfig: () => RELAY_CONFIG });
   const conn = fakeCtxConnection();
   installPocketRpc({ connection: conn }, { service, log: { error() {}, warn() {} } });
 
@@ -208,7 +211,7 @@ test('RPC：status / tunnel.start / tunnel.stop / 未知端点', async () => {
   const started = await conn.handler(POCKET_ENDPOINTS.tunnelStart, { disclaimer: true });
   assert.equal(started.ok, true);
   assert.equal(started.value.tunnelRunning, true);
-  assert.equal(started.value.tunnelUrl, 'https://abc-123.trycloudflare.com');
+  assert.equal(started.value.tunnelUrl, 'https://abc-123.pocket.example.com');
 
   const stopped = await conn.handler(POCKET_ENDPOINTS.tunnelStop, {});
   assert.equal(stopped.ok, true);
@@ -289,7 +292,7 @@ test('RPC：lan.setEnabled 设置局域网访问总开关并回写到 status', a
 test('RPC：mobile.rightbar.setEnabled 默认开启并回写到 status', async () => {
   const internals = stubInternals();
   let enabled = true;
-  const service = createPocketService({ dshPort: 3080, port: 3081, internals });
+  const service = createPocketService({ dshPort: 3080, port: 3081, internals, getTunnelConfig: () => RELAY_CONFIG });
   const conn = fakeCtxConnection();
   installPocketRpc({ connection: conn }, {
     service,
@@ -317,7 +320,7 @@ test('RPC：mobile.rightbar.setEnabled 默认开启并回写到 status', async (
 test('RPC：notify.setEnabled 默认开启并回写到 status', async () => {
   const internals = stubInternals();
   let enabled = true;
-  const service = createPocketService({ dshPort: 3080, port: 3081, internals });
+  const service = createPocketService({ dshPort: 3080, port: 3081, internals, getTunnelConfig: () => RELAY_CONFIG });
   const conn = fakeCtxConnection();
   installPocketRpc({ connection: conn }, {
     service,
@@ -344,7 +347,7 @@ test('RPC：notify.setEnabled 默认开启并回写到 status', async () => {
 test('RPC：notify.setKind 按事件类型开关，status 回全量类型', async () => {
   const internals = stubInternals();
   const kinds = { ask: true, plan: true, approval: true, done: true, error: true };
-  const service = createPocketService({ dshPort: 3080, port: 3081, internals });
+  const service = createPocketService({ dshPort: 3080, port: 3081, internals, getTunnelConfig: () => RELAY_CONFIG });
   const conn = fakeCtxConnection();
   installPocketRpc({ connection: conn }, {
     service,
@@ -374,7 +377,7 @@ test('RPC：notify.setKind 按事件类型开关，status 回全量类型', asyn
 
 test('RPC：status 携带重启提示（restartNotice）', async () => {
   const internals = stubInternals();
-  const service = createPocketService({ dshPort: 3080, port: 3081, internals });
+  const service = createPocketService({ dshPort: 3080, port: 3081, internals, getTunnelConfig: () => RELAY_CONFIG });
   const conn = fakeCtxConnection();
   installPocketRpc({ connection: conn }, {
     service,
@@ -392,14 +395,14 @@ test('RPC：status 携带重启提示（restartNotice）', async () => {
 test('隧道进度：startTunnel 阶段透出到 status.tunnelState', async () => {
   const internals = {
     ...stubInternals(),
-    startTunnel: async ({ onPhase }) => {
+    startRelayTunnel: async ({ onPhase }) => {
       onPhase('downloading');
       onPhase('registering');
       onPhase('ready');
-      return { url: 'https://x.trycloudflare.com', kill: () => {} };
+      return { url: 'https://x.pocket.example.com', kill: () => {} };
     },
   };
-  const service = createPocketService({ dshPort: 3080, port: 3081, internals });
+  const service = createPocketService({ dshPort: 3080, port: 3081, internals, getTunnelConfig: () => RELAY_CONFIG });
   await service.startProxy();
   await service.startTunnel();
   const s = await service.status();
@@ -527,7 +530,7 @@ test('consumeRestartNotice：读后即删（横幅只显示一次，不会一直
 
 test('RPC：restartNotice 读取抛错时 status 优雅降级为 null', async () => {
   const internals = stubInternals();
-  const service = createPocketService({ dshPort: 3080, port: 3081, internals });
+  const service = createPocketService({ dshPort: 3080, port: 3081, internals, getTunnelConfig: () => RELAY_CONFIG });
   const conn = fakeCtxConnection();
   installPocketRpc({ connection: conn }, {
     service,
@@ -543,7 +546,7 @@ test('RPC：restartNotice 读取抛错时 status 优雅降级为 null', async ()
 
 test('RPC：version 返回磁盘版本 current 与启动版本 loaded', async () => {
   const internals = stubInternals();
-  const service = createPocketService({ dshPort: 3080, port: 3081, internals });
+  const service = createPocketService({ dshPort: 3080, port: 3081, internals, getTunnelConfig: () => RELAY_CONFIG });
   const conn = fakeCtxConnection();
   installPocketRpc({ connection: conn }, {
     service,
@@ -575,7 +578,7 @@ test('lib/index.js 模块可加载，apply 可调用（防模块级 ReferenceErr
   };
   const stubService = {
     startProxy: async () => ({}), dispose: async () => {}, status: async () => ({}),
-    startTunnel: async () => 'https://x.trycloudflare.com', stopTunnel: () => {},
+    startTunnel: async () => 'https://x.pocket.example.com', stopTunnel: () => {},
   };
   // apply 内部用 ctx.effect 注册清理，返回值不是契约；这里只验证不抛错
   mod.apply(ctx, {}, {
@@ -603,20 +606,20 @@ test('compareVersions：语义化版本比较', async () => {
   assert.ok(compareVersions('1.0.4-alpha.1', '1.0.4-alpha.10') < 0, 'alpha.1 < alpha.10（数值比较）');
 });
 
-test('stop 竞态：stop 打断 in-flight 后立即 start，不会并发 spawn cloudflared', async () => {
+test('stop 竞态：stop 打断 in-flight 后立即 start，不会并发 spawn 隧道进程', async () => {
   let spawnCount = 0;
   let releaseA;
   const gateA = new Promise((r) => { releaseA = r; });
   const internals = {
     ...stubInternals(),
-    startTunnel: async ({ signal }) => {
+    startRelayTunnel: async ({ signal }) => {
       spawnCount += 1;
       await gateA; // 挂起直到 releaseA
       if (signal.aborted) throw new Error('cancelled');
-      return { url: 'https://a.trycloudflare.com', kill: () => {} };
+      return { url: 'https://a.pocket.example.com', kill: () => {} };
     },
   };
-  const service = createPocketService({ dshPort: 3080, port: 3081, internals });
+  const service = createPocketService({ dshPort: 3080, port: 3081, internals, getTunnelConfig: () => RELAY_CONFIG });
   await service.startProxy();
 
   const pA = service.startTunnel().catch(() => null); // A in-flight
@@ -629,7 +632,7 @@ test('stop 竞态：stop 打断 in-flight 后立即 start，不会并发 spawn c
   await new Promise((r) => setTimeout(r, 20));
   await service.startTunnel().catch(() => null); // C：应复用 B 或等 B 完成，不再 spawn
 
-  assert.equal(spawnCount, 2, 'A、B 各 spawn 一次，C 不产生第三个 cloudflared');
+  assert.equal(spawnCount, 2, 'A、B 各 spawn 一次，C 不产生第三个 隧道进程');
 
   service.stopTunnel();
   await service.dispose();
@@ -646,47 +649,20 @@ test('killHint：按平台返回停止命令（Windows 无 lsof）', async () =>
   assert.ok(!hint.includes('undefined'), '端口正确插入');
 });
 
-test('tsinghuaBottleUrl：按平台/架构匹配清华 bottle（Windows 无匹配；mock 目录，不依赖外网）', async () => {
-  const { tsinghuaBottleUrl } = await import('../lib/tunnel.mjs');
-  const origFetch = globalThis.fetch;
-  // mock 清华目录页（CI 在境外，真实访问清华会超时导致测试抖动）
-  globalThis.fetch = async (url) => {
-    if (String(url).includes('mirrors.tuna.tsinghua.edu.cn')) {
-      return {
-        ok: true,
-        status: 200,
-        text: async () => `
-          <a href="cloudflared-2026.8.2.arm64_sequoia.bottle.tar.gz">
-          <a href="cloudflared-2026.8.2.arm64_sonoma.bottle.tar.gz">
-          <a href="cloudflared-2026.8.2.arm64_tahoe.bottle.tar.gz">
-          <a href="cloudflared-2026.8.2.arm64_linux.bottle.tar.gz">
-          <a href="cloudflared-2026.8.2.sonoma.bottle.tar.gz">
-          <a href="cloudflared-2026.8.2.x86_64_linux.bottle.tar.gz">
-        `,
-      };
-    }
-    return origFetch(url);
-  };
-  try {
-    // Windows：无 Homebrew bottle → null
-    assert.equal(await tsinghuaBottleUrl({ os: 'windows', a: 'amd64' }), null, 'Windows 不走清华');
-    // macOS arm64 → 清华 arm64_ 开头的 bottle URL
-    const macUrl = await tsinghuaBottleUrl({ os: 'darwin', a: 'arm64' });
-    assert.ok(macUrl && macUrl.includes('mirrors.tuna.tsinghua.edu.cn'), 'macOS 有清华 URL: ' + macUrl);
-    assert.ok(/arm64_(sequoia|sonoma|tahoe)\.bottle\.tar\.gz$/.test(macUrl), '匹配 arm64 macOS bottle: ' + macUrl);
-    // macOS Intel → 无 arm64 前缀的 bottle
-    const intelUrl = await tsinghuaBottleUrl({ os: 'darwin', a: 'amd64' });
-    assert.ok(intelUrl && !/arm64_/.test(intelUrl), 'Intel 用无前缀 bottle: ' + intelUrl);
-    // Linux：Homebrew bottle 的 ELF 解释器是占位符，不能直接用 → 跳过清华（issue #22）
-    assert.equal(await tsinghuaBottleUrl({ os: 'linux', a: 'arm64' }), null, 'Linux 不走清华（Homebrew bottle 不可用）');
-  } finally {
-    globalThis.fetch = origFetch;
-  }
+test('旧下载模块已删除：公网只保留自建中转', () => {
+  assert.equal(existsSync(new URL('../lib/tunnel.mjs', import.meta.url)), false, '不再保留第三方临时隧道下载模块');
+});
+
+test('自建中转配置缺失时明确报错，不再静默启动其它隧道', async () => {
+  const service = createPocketService({ dshPort: 3080, port: 3081, internals: stubInternals(), getTunnelConfig: () => ({}) });
+  await service.startProxy();
+  await assert.rejects(() => service.startTunnel(), /自建中转未配置完整/);
+  await service.dispose();
 });
 
 test('桌面端（desktop=true）：update/restart 关闭，status 带标志，正常功能不受影响', async () => {
   const internals = stubInternals();
-  const service = createPocketService({ dshPort: 3080, port: 3081, internals });
+  const service = createPocketService({ dshPort: 3080, port: 3081, internals, getTunnelConfig: () => RELAY_CONFIG });
   const conn = fakeCtxConnection();
   installPocketRpc({ connection: conn }, {
     service,
@@ -733,7 +709,7 @@ test('startProxy：端口被占（EADDRINUSE）时自动尝试下一个端口', 
       return { port: p, close: async () => {} };
     },
   };
-  const service = createPocketService({ dshPort: 3080, port: 3081, internals });
+  const service = createPocketService({ dshPort: 3080, port: 3081, internals, getTunnelConfig: () => RELAY_CONFIG });
   const proxy = await service.startProxy();
   assert.equal(attempts, 2, '第一个端口失败后重试');
   assert.equal(proxy.port, 3082, '自动换到下一个端口');
@@ -752,12 +728,12 @@ test('公网隧道自动恢复：开启时持久化标记，重启后 restoreTun
   let startCount = 0;
   const internals = {
     ...stubInternals(),
-    startTunnel: async () => {
+    startRelayTunnel: async () => {
       startCount += 1;
-      return { url: 'https://auto.trycloudflare.com', kill: () => {} };
+      return { url: 'https://auto.pocket.example.com', kill: () => {} };
     },
   };
-  const service = createPocketService({ dshPort: 3080, port: 3081, home, internals });
+  const service = createPocketService({ dshPort: 3080, port: 3081, home, internals, getTunnelConfig: () => RELAY_CONFIG });
   await service.startProxy();
 
   // 开启隧道 → 持久化标记（persistAutoTunnel 是异步 fire-and-forget，等它落盘）
@@ -767,7 +743,7 @@ test('公网隧道自动恢复：开启时持久化标记，重启后 restoreTun
   assert.ok((await fsp.readFile(statePath, 'utf8')).includes('"at"'), '开启后写入标记');
 
   // 模拟重启：新 service 实例（相同 home）→ 自动恢复
-  const service2 = createPocketService({ dshPort: 3080, port: 3081, home, internals });
+  const service2 = createPocketService({ dshPort: 3080, port: 3081, home, internals, getTunnelConfig: () => RELAY_CONFIG });
   await service2.startProxy();
   await service2.restoreTunnelIfNeeded();
   assert.equal(startCount, 2, '重启后自动拉起隧道');
@@ -782,7 +758,7 @@ test('公网隧道自动恢复：开启时持久化标记，重启后 restoreTun
     await new Promise((r) => setTimeout(r, 20));
   }
   assert.equal(afterClose, null, '关闭后删除标记');
-  const service3 = createPocketService({ dshPort: 3080, port: 3081, home, internals });
+  const service3 = createPocketService({ dshPort: 3080, port: 3081, home, internals, getTunnelConfig: () => RELAY_CONFIG });
   await service3.startProxy();
   await service3.restoreTunnelIfNeeded();
   assert.equal(startCount, 2, '无标记不自动恢复');
@@ -799,14 +775,14 @@ test('公网隧道自动恢复：dispose（进程退出/重启）保留标记，
   let startCount = 0;
   const internals = {
     ...stubInternals(),
-    startTunnel: async () => {
+    startRelayTunnel: async () => {
       startCount += 1;
-      return { url: 'https://auto.trycloudflare.com', kill: () => {} };
+      return { url: 'https://auto.pocket.example.com', kill: () => {} };
     },
   };
   const statePath = path.join(home, 'dsh-pocket', 'tunnel-auto.json');
 
-  const service1 = createPocketService({ dshPort: 3080, port: 3081, home, internals });
+  const service1 = createPocketService({ dshPort: 3080, port: 3081, home, internals, getTunnelConfig: () => RELAY_CONFIG });
   await service1.startProxy();
   await service1.startTunnel();
   await new Promise((r) => setTimeout(r, 60));
@@ -819,7 +795,7 @@ test('公网隧道自动恢复：dispose（进程退出/重启）保留标记，
   await new Promise((r) => setTimeout(r, 30));
   assert.ok((await fsp.readFile(statePath, 'utf8')).includes('"at"'), 'dispose 保留自动恢复标记');
 
-  const service2 = createPocketService({ dshPort: 3080, port: 3081, home, internals });
+  const service2 = createPocketService({ dshPort: 3080, port: 3081, home, internals, getTunnelConfig: () => RELAY_CONFIG });
   await service2.startProxy();
   await service2.restoreTunnelIfNeeded();
   assert.equal(startCount, 2, 'dispose 后重启仍自动恢复');
@@ -839,7 +815,7 @@ test('公网隧道自动恢复：dispose（进程退出/重启）保留标记，
 
 test('RPC：status 不下发明文密码，只带 tokenSet 布尔；revealPin 按需取明文（安全修复 P0）', async () => {
   const internals = stubInternals();
-  const service = createPocketService({ dshPort: 3080, port: 3081, internals });
+  const service = createPocketService({ dshPort: 3080, port: 3081, internals, getTunnelConfig: () => RELAY_CONFIG });
   const conn = fakeCtxConnection();
   let lan = '11111111';
   installPocketRpc({ connection: conn }, {
@@ -882,7 +858,7 @@ test('RPC：status 不下发明文密码，只带 tokenSet 布尔；revealPin �
 
 test('RPC：addQr 端点按需生成组合二维码，status 内不再带二维码（安全修复 P0）', async () => {
   const internals = stubInternals();
-  const service = createPocketService({ dshPort: 3080, port: 3081, internals });
+  const service = createPocketService({ dshPort: 3080, port: 3081, internals, getTunnelConfig: () => RELAY_CONFIG });
   const conn = fakeCtxConnection();
   installPocketRpc({ connection: conn }, {
     service,
@@ -1004,7 +980,7 @@ test('startTunnel 同步抛错后不残留 rejected 的 in-flight（TDZ 回归�
     internals,
     getTunnelConfig: () => {
       if (broken) throw new Error('config boom');
-      return { mode: 'quick' };
+      return RELAY_CONFIG;
     },
   });
   await service.startProxy();
@@ -1012,7 +988,7 @@ test('startTunnel 同步抛错后不残留 rejected 的 in-flight（TDZ 回归�
 
   broken = false;
   const url = await service.startTunnel();
-  assert.equal(url, 'https://abc-123.trycloudflare.com', '修好后能正常启动，没有残留失败态');
+  assert.equal(url, 'https://abc-123.pocket.example.com', '修好后能正常启动，没有残留失败态');
   assert.equal((await service.status()).tunnelRunning, true, '隧道确实起来了');
   await service.dispose();
 });

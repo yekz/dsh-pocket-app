@@ -17,8 +17,8 @@ const panel = readFileSync(join(native, 'LivePanelView.kt'), 'utf8');
 
 test('调色板有独立的受阻色槽', () => {
   assert.match(theme, /val blocked: Int/, 'Palette 要有 blocked 字段');
-  assert.match(theme, /blocked = 0xFFB31D28/, '浅色受阻用红');
-  assert.match(theme, /blocked = 0xFFFF9492/, '深色受阻用亮红');
+  assert.match(theme, /blocked = 0xFFE03131/, '浅色受阻用鲜红');
+  assert.match(theme, /blocked = 0xFFFF6B6B/, '深色受阻用亮红');
 });
 
 test('工具卡状态点不再把受阻画成陶土色', () => {

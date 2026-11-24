@@ -224,10 +224,10 @@ test('注入脚本：把 6 条 EventSource 收敛到 1 条 WebSocket，并保留
   sock.emit({ op: 'event', id: sources[0]._id, event: 'message', data: 'hello' });
   assert.equal(got, 'hello');
 
-  let named = null;
-  sources[1].addEventListener('tick', (ev) => { named = ev.data; });
+  let tickData = null;
+  sources[1].addEventListener('tick', (ev) => { tickData = ev.data; });
   sock.emit({ op: 'event', id: sources[1]._id, event: 'tick', data: 'tickdata' });
-  assert.equal(named, 'tickdata');
+  assert.equal(tickData, 'tickdata');
 
   // close 之后 unsub，且不再派发
   sources[2].close();

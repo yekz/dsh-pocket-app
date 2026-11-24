@@ -1,9 +1,8 @@
-# 面板页搬到 127.0.0.1 后，窗口里的页面来源变了：Tauri 2 不认「本地页」那套
-# 隐式命令授权，必须显式把 App 自己的命令列成权限，再由 capabilities 授予
-# 这个 loopback 来源。没有这一条，面板上的 invoke 全会失败（列表都读不出来）。
+# 远程来源页面可调用的 App 命令清单。Tauri 2 不认「本地页」那套隐式命令授权，
+# 必须由 capabilities 显式授予这个权限；守卫要求 generate_handler 登记的命令都列在表里。
 [[permission]]
 identifier = "remote-embed-panel"
-description = "127.0.0.1 面板页可调用的 App 命令（与本地页同一套地址簿/连接能力）。"
+description = "远程来源页面可调用的 App 命令（与本地页同一套地址簿/连接能力）。"
 commands.allow = [
   "list_servers",
   "save_server",
@@ -39,9 +38,7 @@ commands.allow = [
   "app_platform",
   "fetch_text",
   "open_external",
-  "embed_proxy_state",
-  "set_loopback_panel",
-  # AG-UI 流式桥：本地页经 IPC 把 POST /__dsh-pocket/agui/run 交给 Rust 转发，
+  # native 流式桥：本地页经 IPC 把 native 端点的 POST 交给 Rust 转发，
   # SSE 用 Channel 逐块回流。本命令由 app/src/ipc-fetch.js 调用。
   "pocket_fetch_stream",
   # 视图模式：本地页启动从 Rust 读权威模式（网页模式下 WebView 停在远程页，

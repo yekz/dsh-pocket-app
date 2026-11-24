@@ -71,6 +71,38 @@ test('afterSeq 在插件侧过滤，不把不支持的游标透传宿主', async
   assert.equal(body.turns[0].text, '问题9');
 });
 
+test('POST 从 JSON body 读 sessionId / beforeSeq / afterSeq / limit，语义与 GET 一致', async () => {
+  const { ctx, payloadOf } = ctxWith([userEvent(3), userEvent(7), userEvent(9)], true);
+  const res = resOf();
+  const req = {
+    url: NATIVE_HISTORY_PATH,
+    method: 'POST',
+    async *[Symbol.asyncIterator]() {
+      yield JSON.stringify({ sessionId: 's1', beforeSeq: 10, afterSeq: 7, limit: 2 });
+    },
+  };
+  await createNativeHistory({ ctx }).handleRequest(req, res);
+  assert.deepEqual(payloadOf(), { sessionId: 's1', maxMessages: 200, beforeSeq: 10 });
+  const body = JSON.parse(res.body);
+  assert.equal(body.ok, true);
+  assert.equal(body.latestSeq, 9, '水位按完整窗口算');
+  assert.equal(body.turns.length, 1, 'afterSeq 仍在插件侧过滤正文');
+  assert.equal(body.turns[0].text, '问题9');
+});
+
+test('POST 请求体不是 JSON 对象时回 400，不把坏请求当空会话', async () => {
+  const { ctx } = ctxWith([]);
+  const res = resOf();
+  const req = {
+    url: NATIVE_HISTORY_PATH,
+    method: 'POST',
+    async *[Symbol.asyncIterator]() { yield 'not-json'; },
+  };
+  await createNativeHistory({ ctx }).handleRequest(req, res);
+  assert.equal(res.status, 400, '坏 body 必须明确拒绝');
+  assert.equal(JSON.parse(res.body).ok, false);
+});
+
 test('beforeSeq 透传宿主，回包给下一页使用的起点游标', async () => {
   const { ctx, payloadOf } = ctxWith([userEvent(1), userEvent(2)], true);
   const res = resOf();

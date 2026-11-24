@@ -27,10 +27,11 @@ test('子调用也带起止时间', () => {
   assert.equal(b.endMs, 400);
 });
 
-test('插件用 step 事件算执行时长，长间隔不给时长', () => {
+test('插件用 job 计时算工具耗时，不用 step 区间', () => {
   const src = readFileSync(new URL('../../lib/native/history.mjs', import.meta.url), 'utf8');
-  assert.match(src, /step\/start/, '认 step 起点');
-  assert.match(src, /step\/end/, '认 step 终点');
+  assert.match(src, /job\/registered/, '认 job 起点');
+  assert.match(src, /job\/settled/, '认 job 终点');
+  assert.doesNotMatch(src, /stepDurationByKey/, 'step 区间含推理时间，不能当工具耗时');
   assert.match(src, /MAX_TOOL_GAP_MS/, '长间隔阈值要是具名常量');
   assert.match(src, /endMsFor\(/, '结果事件时间不能直接当耗时终点');
   assert.match(src, /durationVersion/, '时长口径版本随回包下发');

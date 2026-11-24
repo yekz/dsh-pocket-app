@@ -311,13 +311,9 @@ function PocketSettingsTab({ rpcCall, t }) {
   const [disclaimerChecked, setDisclaimerChecked] = useState(false);
 
   const doStartTunnel = async () => {
-    // 配置没配齐就不发起（服务端同样会拒绝）
+    // 公网只有自建中转一条路：配置没配齐就不发起（服务端同样会拒绝）
     const cfg = status?.tunnelConfig;
-    if (cfg?.mode === 'named' && (!cfg.hostname || !cfg.tokenSet)) {
-      setError(t('namedNeedCfg'));
-      return;
-    }
-    if (cfg?.mode === 'self' && (!cfg.relayUrl || !cfg.relaySecretSet)) {
+    if (!cfg?.relayUrl || !cfg?.relaySecretSet) {
       setError(t('selfNeedCfg'));
       return;
     }
@@ -345,25 +341,6 @@ function PocketSettingsTab({ rpcCall, t }) {
 
   const stopTunnel = async () => {
     try { setStatus(await call(POCKET_ENDPOINTS.tunnelStop, {})); } catch { /* 忽略 */ }
-  };
-
-  // 公网模式（issue #66）：随机域名（默认零配置）/ 固定域名（Cloudflare 命名隧道 + Tunnel Token）
-  // tunnelCfg：编辑态 { hostname, token, err } | null；token 输入留空 = 保持已存的 Token 不变
-  const [tunnelCfg, setTunnelCfg] = useState(null);
-  const switchToQuick = async () => {
-    try { setStatus(await call(POCKET_ENDPOINTS.tunnelSetConfig, { mode: 'quick' })); } catch (err) { setError(err.message); }
-  };
-  const saveNamedTunnel = async () => {
-    try {
-      setStatus(await call(POCKET_ENDPOINTS.tunnelSetConfig, {
-        mode: 'named',
-        hostname: tunnelCfg?.hostname ?? '',
-        token: tunnelCfg?.token || undefined, // 留空不覆盖已存 Token
-      }));
-      setTunnelCfg(null);
-    } catch (err) {
-      setTunnelCfg((c) => ({ ...c, err: err.message }));
-    }
   };
 
   // 自建中转：编辑态 { url, secret, err } | null；secret 留空 = 保持已存的密钥不变
@@ -588,29 +565,12 @@ function PocketSettingsTab({ rpcCall, t }) {
   const tunnelStarting = ['downloading', 'starting', 'registering'].includes(tunnelPhase);
   const tunnelStateDetail = tunnelState?.detail ?? '';
   const tunnelStateStarted = tunnelState?.startedAt ?? null;
-  // 公网模式视图（issue #66）：{ mode, hostname, tokenSet }
-  // Cloudflare 通路已关闭，公网访问只走自建中转（见 lib/settings.mjs tunnelMode）
+  // 公网地址配置：只有自建中转，地址按实例标识固定，不随重启变化。
   const tunnelModeView = status?.tunnelConfig
-    ?? { mode: 'self', hostname: '', tokenSet: false, relayUrl: '', relaySecretSet: false };
-  const namedMode = tunnelModeView.mode === 'named';
+    ?? { mode: 'self', relayUrl: '', relaySecretSet: false, relayInstanceId: '' };
   const selfMode = tunnelModeView.mode === 'self';
-  // 模式按钮选中态高亮：该模式本身，或正在编辑该模式的配置，都视为「选中」
-  const namedActive = namedMode || tunnelCfg !== null;
-  const selfActive = selfMode || relayCfg !== null;
-  const quickActive = !namedActive && !selfActive;
-  // 切到随机域名：清掉两个编辑态并回写 quick（已是 quick 时只清编辑态）
-  const switchToQuickMode = () => {
-    setTunnelCfg(null);
-    setRelayCfg(null);
-    if (tunnelModeView.mode !== 'quick') switchToQuick();
-  };
-  // 点「固定域名」/「自建中转」：互斥打开对应编辑态（再点一次收起）
-  const toggleNamedEditor = () => {
-    setRelayCfg(null);
-    setTunnelCfg((c) => (c ? null : { hostname: tunnelModeView.hostname ?? '', token: '', err: null }));
-  };
+  // 点「自建中转」切换编辑态（再点一次收起）
   const toggleRelayEditor = () => {
-    setTunnelCfg(null);
     setRelayCfg((c) => (c ? null : { url: tunnelModeView.relayUrl ?? '', secret: '', err: null }));
   };
   // 后端错误消息统一为「中文 | English」混排；按当前界面语言只显示对应一半
@@ -629,12 +589,6 @@ function PocketSettingsTab({ rpcCall, t }) {
     toastTimer.current = setTimeout(() => setToast(null), 2600);
   };
   useEffect(() => () => clearTimeout(toastTimer.current), []);
-  const modeBtnStyle = (active) => ({
-    ...styles.btn, height: 28, padding: '0 12px', fontSize: 12,
-    fontWeight: active ? 600 : 400,
-    background: active ? 'var(--dsw-alias-button-primary-fill, var(--dsw-alias-brand-primary,#4f6ef7))' : 'var(--dsw-alias-bg-layer-1,#fff)',
-    color: active ? 'var(--dsw-alias-label-primary-foreground, #fff)' : 'var(--dsw-alias-label-primary,inherit)',
-  });
   // iOS 风格小开关（重排后统一用：局域网总开关 / 局域网密码开关）
   const Switch = (on, onClick) => h('button', {
     role: 'switch', 'aria-checked': !!on,
@@ -843,66 +797,20 @@ function PocketSettingsTab({ rpcCall, t }) {
       ),
       tunnelStarting
         ? h('div', { style: { marginTop: 8, fontSize: 12, color: 'var(--dsw-alias-label-secondary,#6b7280)' } },
-          tunnelPhase === 'downloading'
-            ? fmt(t, 'downloading', { s: elapsed(tunnelStateStarted) })
-            : fmt(t, 'connecting', { s: elapsed(tunnelStateStarted), suffix: elapsed(tunnelStateStarted) > 30 ? t('slowHint') : '' }))
+          fmt(t, 'connecting', { s: elapsed(tunnelStateStarted), suffix: elapsed(tunnelStateStarted) > 30 ? t('slowHint') : '' }))
         : tunnelPhase === 'error'
           ? h('div', { style: { marginTop: 8, fontSize: 12, color: 'var(--dsw-alias-state-error-primary,#dc2626)' } },
             fmt(t, 'error', { detail: errText(tunnelStateDetail) || t('unknownError') }))
           : (!tunnelUrl && !isDesktop ? h('div', { style: { ...styles.muted, marginTop: 8 } }, t('wanOffHint')) : null),
       tunnelUrl
         ? h('div', null,
-          qrArea(status.tunnelQr, tunnelUrl, selfMode ? t('selfRunningHint') : namedMode ? t('namedRunningHint') : t('wanHint')),
-          // 防钓鱼 / 别收藏（issue #82）：公网链接仅本次有效、勿收藏提示
+          qrArea(status.tunnelQr, tunnelUrl, t('selfRunningHint')),
+          // 防钓鱼 / 别收藏：公网地址长期有效，但只应认当前页面给的码
           h('div', { style: { marginTop: 8, fontSize: 12, lineHeight: 1.5, borderLeft: '4px solid var(--dsw-alias-state-warn-primary,#b45309)', background: 'var(--dsw-alias-bg-layer-2,#f3f4f6)', borderRadius: 8, padding: '8px 10px' } }, t('wanEphemeralWarn')),
-          // 地址模式行（随机/固定；固定域名选中或编辑时高亮）
+          // 地址模式行：公网只有自建中转这一条路
           row(t('modeLabel'),
-            h('span', { style: { display: 'inline-flex', gap: 6, flexWrap: 'wrap' } },
-              // 只有自建中转这一条路：Cloudflare（随机域名 / 固定域名）通路已关闭
-              h('button', { style: modeBtnStyle(true), onClick: toggleRelayEditor }, t('modeSelf')),
-            ),
+            h('button', { style: { ...styles.btn, height: 28, padding: '0 12px', fontSize: 12, fontWeight: 600 }, onClick: toggleRelayEditor }, t('modeSelf')),
             h('div', { style: { marginTop: 6 } },
-              // 刚保存固定域名但当前连接仍是随机域名：需关闭后重新开启才生效
-              namedMode && /trycloudflare\.com/i.test(tunnelUrl ?? '') ? h('div', { style: { ...styles.warn } }, t('namedTakeEffect')) : null,
-              selfMode && /trycloudflare\.com/i.test(tunnelUrl ?? '') ? h('div', { style: { ...styles.warn } }, t('selfTakeEffect')) : null,
-              // 固定域名：已保存摘要 + 修改入口（非编辑态）
-              namedMode && !tunnelCfg ? h('div', { style: { ...styles.muted } },
-                fmt(t, 'namedSummary', { host: tunnelModeView.hostname || '—', token: tunnelModeView.tokenSet ? t('namedTokenSet') : t('namedTokenMissing') }),
-                h('button', { style: { ...styles.btn, height: 26, padding: '0 10px', fontSize: 12, marginLeft: 8 }, onClick: () => setTunnelCfg({ hostname: tunnelModeView.hostname ?? '', token: '', err: null }) }, t('namedEdit')),
-                h('div', { style: { ...styles.muted, marginTop: 4 } }, t('namedHow')),
-                !tunnelModeView.tokenSet || !tunnelModeView.hostname ? h('div', { style: { marginTop: 2, color: 'var(--dsw-alias-state-error-primary,#dc2626)' } }, t('namedNeedCfg')) : null,
-              ) : null,
-              // 固定域名：编辑表单（域名 + Tunnel Token，Token 留空保持不变）
-              tunnelCfg ? h('div', { style: { marginTop: 6, fontSize: 12, color: 'var(--dsw-alias-label-secondary,#6b7280)', lineHeight: 1.6 } },
-                h('div', null,
-                  t('namedHostnameLabel'),
-                  h('input', {
-                    style: { margin: '4px 0 0 6px', padding: '4px 8px', fontSize: 13, border: '1px solid var(--dsw-alias-border-l2,#d1d5db)', borderRadius: 6, outline: 'none', width: 200 },
-                    placeholder: 'pocket.example.com',
-                    value: tunnelCfg.hostname ?? '',
-                    autoFocus: true,
-                    onChange: (e) => setTunnelCfg((c) => ({ ...c, hostname: e.target.value.trim(), err: null })),
-                    onKeyDown: (e) => { if (e.key === 'Enter') saveNamedTunnel(); if (e.key === 'Escape') setTunnelCfg(null); },
-                  }),
-                ),
-                h('div', { style: { marginTop: 6 } },
-                  t('namedTokenLabel'),
-                  h('input', {
-                    style: { margin: '4px 0 0 6px', padding: '4px 8px', fontSize: 13, border: '1px solid var(--dsw-alias-border-l2,#d1d5db)', borderRadius: 6, outline: 'none', width: 240, fontFamily: 'ui-monospace,Menlo,monospace' },
-                    type: 'password',
-                    value: tunnelCfg.token ?? '',
-                    onChange: (e) => setTunnelCfg((c) => ({ ...c, token: e.target.value.trim(), err: null })),
-                    onKeyDown: (e) => { if (e.key === 'Enter') saveNamedTunnel(); if (e.key === 'Escape') setTunnelCfg(null); },
-                  }),
-                ),
-                h('div', { style: { marginTop: 6, display: 'flex', gap: 8 } },
-                  h('button', { style: { ...styles.btn, height: 26, padding: '0 10px', fontSize: 12 }, onClick: saveNamedTunnel }, t('save')),
-                  h('button', { style: { ...styles.btn, height: 26, padding: '0 10px', fontSize: 12 }, onClick: () => setTunnelCfg(null) }, t('cancel')),
-                ),
-                h('div', { style: { ...styles.muted, marginTop: 6 } }, t('namedHow')),
-                h('div', { style: { marginTop: 2, fontSize: 11, color: 'var(--dsw-alias-state-warn-primary,#b45309)', lineHeight: 1.5 } }, t('namedSecurity')),
-                tunnelCfg.err ? h('div', { style: { color: 'var(--dsw-alias-state-error-primary,#dc2626)', marginTop: 4 } }, errText(tunnelCfg.err)) : null,
-              ) : null,
               // 自建中转：已保存摘要 + 修改入口（非编辑态）
               selfMode && !relayCfg ? h('div', { style: { ...styles.muted } },
                 fmt(t, 'selfSummary', {
@@ -959,7 +867,7 @@ function PocketSettingsTab({ rpcCall, t }) {
               h('div', { style: { marginTop: 6 } },
                 customPin?.which === 'public' ? customPinRow('public') : null,
                 status?.publicPinCustom ? h('div', { style: { ...styles.warn } }, t('pinCustomHint')) : null,
-                selfMode ? h('div', { style: { ...styles.warn } }, t('selfSecurity')) : namedMode ? h('div', { style: { ...styles.warn } }, t('namedSecurity')) : null))
+                h('div', { style: { ...styles.warn } }, t('selfSecurity'))))
             : null,
         )
         : null,

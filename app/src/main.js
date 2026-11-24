@@ -890,7 +890,7 @@ function closeDrawer() {
 window.__pocketCloseDrawer = closeDrawer;
 
 /** 点一条会话：先切到那台电脑，再让它的页面切到那个会话。
- *  原生模式下不导航远程整页，直接开本地 CopilotKit 聊天页。 */
+ *  原生模式下不导航远程整页，直接开本地聊天页。 */
 async function pickSession(server, sess) {
   closeDrawer();
   rememberLast({ serverId: server.id, sessionId: sess.id });
@@ -1028,11 +1028,6 @@ const VIEWS = new Set(['session', 'settings', 'chat']);
  *  再打开就被拽回会话。 */
 const VIEW_KEY = 'pocket.lastView';
 
-// 原生聊天页由 chat.jsx（React + CopilotKit v2）挂载。动态 import 避免网页模式下
-// 也下载 React/CopilotKit 这一大包——只有用户真正切到原生聊天才加载。
-let chatUnmount = null;
-let chatTarget = null;
-
 /** 只切会话页 / 设置页 / 聊天页三块视图，不碰抽屉。 */
 function showView(name) {
   if (!VIEWS.has(name)) return;
@@ -1042,18 +1037,13 @@ function showView(name) {
   if (session) session.hidden = name !== 'session';
   if (settings) settings.hidden = name !== 'settings';
   if (chat) chat.hidden = name !== 'chat';
-  // 离开聊天页就卸载 React，省得后台 CopilotKit 还挂着 SSE 订阅。
-  if (name !== 'chat' && chatUnmount) {
-    try { chatUnmount(); } catch { /* 卸载失败不影响切页 */ }
-    chatUnmount = null;
-  }
   // 设置页自带「‹ 返回 / 设置 / +」那一条头，再叠一条 App 的「d DSH Pocket」就是两个标题打架
   document.body.dataset.view = name;
   try { localStorage.setItem(VIEW_KEY, name); } catch (e) {}
 }
 
-/** 在原生聊天页打开一条会话：记下目标，切视图，再动态挂载 React。
- *  import 失败要能退回网页模式，不能让用户卡在一块空白聊天页上。 */
+/** 在原生聊天页打开一条会话：记下目标并切视图。
+ *  Android 原生模式由 Kotlin NativeChatView 接管画面；网页模式继续用远程 DSH 页。 */
 async function openChatView(serverId, sessionId) {
   // release WebView 吞 console：进聊天页卡住/回退时，靠这条桥把参数与错误写到
   // Rust 诊断日志页，才能区分「没进 openChatView」「invoke/Channel 缺失」「挂载抛错」。
@@ -1062,10 +1052,9 @@ async function openChatView(serverId, sessionId) {
   };
   report('info', `openChatView server=${serverId || '(空)'} session=${sessionId || '(空)'}`
     + ` invoke=${typeof window.__TAURI__?.core?.invoke} Channel=${typeof window.__TAURI__?.core?.Channel}`);
-  // 一次落地从这里开始：盖上遮罩、拿到 epoch。下面任何出口（成功 / 用户已切走 /
-  // import 失败退回网页）都在 finally 里按 epoch 揭盖，不再干等 8s 兜底定时器。
+  // 一次落地从这里开始：盖上遮罩、拿到 epoch。下面任何出口都在 finally 里
+  // 按 epoch 揭盖，不再干等 8s 兜底定时器。
   const { epoch } = landing.begin(serverId, sessionId);
-  chatTarget = { serverId, sessionId };
   try {
     // 会话绑定单一权威源：点会话的这一刻就把机器+会话一次性报给原生壳。
     // 顶栏的平台图标/标题据此立即重画，不再靠 2 秒一轮的快照慢慢猜——
@@ -1075,19 +1064,9 @@ async function openChatView(serverId, sessionId) {
     // 切模式回原生若落地参数缺失会退化到 lastViewed()/fallbackSession()，
     // 这里不记，那条账就停在旧会话，表现为「当前会话不加载，切别条才显示」。
     noteViewed(serverId, sessionId);
-    showView('chat');
-    const root = $('#chatRoot');
-    if (!root) return;
-    // P3：Android 原生模式由 Kotlin NativeChatView 接管聊天画面，这里不再挂载 React chat.jsx。
-    if (viewModeStore.get() === 'native') return;
-    const { mountChat } = await import('./chat.jsx');
-    // 挂载期间用户可能已经切走了：以当前视图为准，别把聊天页又亮出来。
-    if (document.body.dataset.view !== 'chat' || !chatTarget) return;
-    if (chatUnmount) chatUnmount();
-    // 把本次 epoch 交给历史注入：后台刷新回来时若已不是当前落地，结果丢弃。
-    chatUnmount = mountChat(root, chatTarget, {
-      isCurrent: () => landing.isCurrent(epoch),
-    });
+    // Android 原生模式由 Kotlin NativeChatView 接管聊天画面，本地页只切视图。
+    if (viewModeStore.get() === 'native') { showView('chat'); return; }
+    // 网页模式不接管：会话由远程 DSH 页渲染。
   } catch (err) {
     console.error('[chat] 原生聊天加载失败', err);
     report('error', `[chat] 原生聊天加载失败：${err?.message ?? err}（stack=${String(err?.stack ?? '').slice(0, 300)}）`);

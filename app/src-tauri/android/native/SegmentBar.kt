@@ -180,15 +180,15 @@ class SegmentBar(context: Context) : View(context) {
    */
   private fun fillOf(seg: BarSegment): Float {
     val base = seg.progress.coerceIn(0f, 1f)
-    val active = seg.state == "inProgress" || seg.state == "active" || seg.state == "in_progress" || seg.state == "blocked"
-    return if (active) maxOf(base, MIN_ACTIVE_FILL) else base
+    // 0% 表示宿主没给真实进度：整格填状态色，表示「处在这个状态」。
+    // 只有给了明确读数（20%、40%…）才按比例填，不再画 16% 那种说不清的半格。
+    if (base <= 0f) return 1f
+    return base
   }
 
   companion object {
     /** 分格上限：再多的格子每格不足 3dp，屏幕上会糊成虚线。 */
     const val MAX_SEGMENTS = 14
-    /** 进行中/受阻格子的最小填充：0% 也要看得见主题色。 */
-    const val MIN_ACTIVE_FILL = 0.16f
     /** 相邻两格的间距。 */
     const val GAP_DP = 2f
     /** 每格至少要有的宽度，低于它就先砍间距。 */

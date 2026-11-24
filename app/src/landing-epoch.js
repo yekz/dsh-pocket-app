@@ -4,9 +4,8 @@
 // 里有两个来自「同一件事的异步结果没有代次」：落地开始盖的遮罩被旧挂载揭开、
 // 旧会话的历史回包覆盖新会话。这里把「代次」收敛成一台纯状态机：
 //   - 每次 openChatView 先 begin() 拿一个递增 epoch，并盖上遮罩；
-//   - 挂载完成（成功或退回网页）finally 里 reveal(epoch)，只有当前 epoch 能揭；
-//   - 历史后台刷新注入前 isCurrent(epoch)，过期结果直接丢弃。
-// 纯状态、可注入，node:test 直测；main.js / chat.jsx 只做接线。
+//   - 落地结束（成功或退回网页）finally 里 reveal(epoch)，只有当前 epoch 能揭。
+// 纯状态、可注入，node:test 直测；main.js 只做接线。
 export function createLandingCoordinator() {
   let epoch = 0;
   let covered = false;

@@ -78,7 +78,7 @@ test('issue #90：CLI 的 auth 语义 —— 局域网/公网要密码，本机�
   assert.ok(auth.sessionKey && auth.sessionKey.length >= 32, 'sessionKey 必须存在且够长');
   assert.equal(auth.getToken(), '12345678');
 
-  for (const host of ['192.168.1.20:3081', '10.0.0.5:3081', 'foo.trycloudflare.com', 'pocket.example.com']) {
+  for (const host of ['192.168.1.20:3081', '10.0.0.5:3081', 'foo.pocket.example.com', 'pocket.example.com']) {
     assert.equal(auth.isProtected(host), true, `${host} 必须要密码`);
   }
   for (const host of ['127.0.0.1:3081', 'localhost:3081', '[::1]:3081']) {
@@ -89,8 +89,8 @@ test('issue #90：CLI 的 auth 语义 —— 局域网/公网要密码，本机�
 test('issue #90：密码要内嵌进入口 URL —— 加了认证不能让扫码体验退化', () => {
   assert.equal(entryUrl('http://192.168.1.20:3081', '12345678'), 'http://192.168.1.20:3081/?token=12345678');
   assert.equal(
-    entryUrl('https://foo.trycloudflare.com', '12345678'),
-    'https://foo.trycloudflare.com/?token=12345678',
+    entryUrl('https://foo.pocket.example.com', '12345678'),
+    'https://foo.pocket.example.com/?token=12345678',
   );
   // 需要转义的密码不能把 URL 弄坏
   assert.equal(entryUrl('http://1.2.3.4:3081', 'a b&c=d'), 'http://1.2.3.4:3081/?token=a+b%26c%3Dd');

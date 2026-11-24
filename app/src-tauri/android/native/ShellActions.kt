@@ -24,6 +24,12 @@ interface ShellActions {
   fun lineRelayReadyFor(sessionId: String): Boolean
   val sessionsNote: String
   var statuses: List<LineStatus>
+  /** 最近一句用户消息：原生聊天页写入，顶栏第二行副标题读。 */
+  var promptHint: String
+  /** 会话是否进行中：顶栏标题左侧呼吸点读。 */
+  var chatBusy: Boolean
+  /** 会话已进行时长：统计栏读。 */
+  var chatElapsed: String
 
   // ---- 地址簿与会话 ----
   fun servers(): List<ServerInfo>

@@ -15,7 +15,6 @@ use std::sync::atomic::{AtomicBool, AtomicU64, Ordering};
 use std::sync::{Arc, Condvar, Mutex};
 use std::time::{Duration, Instant};
 
-mod embed_proxy;
 /// 三条连接线路（内网 / 中转 / Tailcat）的统一抽象。见 docs/方案/2026-11-18-连接线路统一抽象.md。
 mod line;
 
@@ -1031,15 +1030,13 @@ pub(crate) fn normalize_view_mode(s: &str) -> String {
 #[derive(Clone, Debug, serde::Serialize, serde::Deserialize)]
 #[serde(rename_all = "camelCase", default)]
 struct Settings {
-    /// 面板页是否搬到 127.0.0.1（嵌入模式同 site 的前提）。
-    loopback_panel: bool,
     /// 视图模式：'native' 本地聊天 / 'web' 远程整页。缺省 web。
     view_mode: String,
 }
 
 impl Default for Settings {
     fn default() -> Self {
-        Self { loopback_panel: true, view_mode: "web".to_string() }
+        Self { view_mode: "web".to_string() }
     }
 }
 
@@ -1799,20 +1796,24 @@ const KIND_CREDITS: &str = "credits";
 const FILE_DOWNLOAD_PATH: &str = "/__dsh-pocket/file";
 /// 任务/子代理计数端点（与 lib/live.mjs 的 LIVE_PATH 同值，守卫测试盯着）。
 const LIVE_PATH: &str = "/__dsh-pocket/live";
-/// AG-UI run 端点路径（与 lib/agui.mjs 的 AGUI_RUN_PATH 同值，守卫测试盯着）。
-const AGUI_RUN_PATH: &str = "/__dsh-pocket/agui/run";
-
-/// IPC 流式桥只放行本插件自己的 AG-UI 路径与总结卡摘要路径。
+/// IPC 流式桥只放行本插件自己的 native 端点（精确路径，不是前缀）。
 /// 这个是安全边界：command 从前端收 path，不校验就会被当成任意 URL 的代理。
-/// 摘要端点与 AG-UI 同走回环、同靠 `?token=<PIN>` 过鉴权，故一并放行；
-/// 用精确路径而非前缀，避免放开 `/__dsh-pocket/native/` 下其它端点。
-fn agui_path_allowed(path: &str) -> bool {
-    path.starts_with("/__dsh-pocket/agui/")
-        || path == "/__dsh-pocket/native/round-summary"
+/// 六条路径同走回环、同靠 `?token=<PIN>` 过鉴权；用精确集合，
+/// 避免放开 `/__dsh-pocket/native/` 下其它端点。
+fn native_stream_path_allowed(path: &str) -> bool {
+    matches!(
+        path,
+        "/__dsh-pocket/native/stream"
+            | "/__dsh-pocket/native/capabilities"
+            | "/__dsh-pocket/native/send"
+            | "/__dsh-pocket/native/history"
+            | "/__dsh-pocket/native/cancel"
+            | "/__dsh-pocket/native/round-summary"
+    )
 }
 
-/// AG-UI 转发地址：带 `?token=<PIN>` 一次性过鉴权，与 sessions_url 同构。
-fn agui_stream_url(base: &str, pin: &str, path: &str) -> String {
+/// native 流式转发地址：带 `?token=<PIN>` 一次性过鉴权，与 sessions_url 同构。
+fn native_stream_url(base: &str, pin: &str, path: &str) -> String {
     format!("{}{}?token={}", base.trim_end_matches('/'), path, urlencode(pin.trim()))
 }
 
@@ -1829,9 +1830,9 @@ const SESSIONS_STREAM_CONNECT_SECS: u64 = 5;
 const SESSIONS_STREAM_READ_SECS: u64 = 30;
 /// 一条 SSE 流断开后的重连退避（秒）：插件重启时要给它时间回来，也不该空转猛连。
 const SESSIONS_STREAM_RETRY_SECS: u64 = 3;
-/// AG-UI 转发读超时（秒）。lib/agui.mjs 一轮最长 120s，这里留足余量；
+/// 流式转发读超时（秒）。一轮流式响应最长约 120s，这里留足余量；
 /// SSE 是流式响应，不能设整体 timeout，只设单次读超时。
-const AGUI_READ_TIMEOUT_SECS: u64 = 130;
+const NATIVE_STREAM_READ_TIMEOUT_SECS: u64 = 130;
 /// Channel 每次 send 的载荷上限。Tauri 2 对 >=1024 字节的 InvokeResponseBody::Raw
 /// 走 fetch 通道（plugin:__TAURI_CHANNEL__|fetch），Android WebView 本地页上该通道
 /// 取不到数据，块会静默丢失（真机实测：后端读完 12670 字节，前端只拿到 195 字节）。
@@ -4083,8 +4084,8 @@ pub struct OverviewCell {
 /// 同时仍以 `pocket-` 开头，沿用 hide_views / sync_views_to_window 的收拢逻辑。
 ///
 /// 会话 id 会被放进 `dshpocket://close-cell?label=…`，所以不直接拼原文：
-/// 取 DefaultHasher 的十六进制（与 `embed_proxy::preferred_port` 同款手法，不引入新依赖），
-/// 保证 label 只含 `[0-9a-z-]`。id 是 `new_id()` 的十六进制串、channel 只可能是
+/// 取 DefaultHasher 的十六进制（只含 `[0-9a-z-]`，不引入新依赖），
+/// id 是 `new_id()` 的十六进制串、channel 只可能是
 /// lan/wan，都不含 `-`；需要找格子时拿 `st.overview` 里的 [`OverviewCell`]
 /// 重新生成 label 比对即可，不做反解。
 fn overview_label(id: &str, channel: &str, session_id: &str) -> String {
@@ -6233,8 +6234,6 @@ pub(crate) fn save_server_inner(
         servers
     };
     write_servers(app, &servers)?;
-    // 地址/密码一改，反代的上游就得跟着换；新机器则在这里拿到本机端口。
-    let _ = embed_proxy::sync(app, &servers);
     Ok(servers)
 }
 
@@ -6277,8 +6276,6 @@ pub(crate) fn delete_server_inner(
     st.credits_bus.bump_gen();
     drop(st);
     write_servers(app, &servers)?;
-    // 删掉的机器要释放本机端口，否则同 id 重新加回来会撞在自己身上。
-    let _ = embed_proxy::sync(app, &servers);
     #[cfg(desktop)]
     if split_changed {
         let edges = shared.lock().unwrap_or_else(|e| e.into_inner()).split_edges.clone();
@@ -6298,26 +6295,6 @@ fn status_all(state: tauri::State<Shared>) -> HashMap<String, LineStatus> {
     state.lock().unwrap_or_else(|e| e.into_inner()).status.clone()
 }
 
-
-/// 嵌入反代状态：面板地址 + 每台机器的本机端口。前端据此决定 iframe 指向哪。
-#[tauri::command]
-fn embed_proxy_state(state: tauri::State<Shared>) -> serde_json::Value {
-    let servers = state.lock().unwrap_or_else(|e| e.into_inner()).servers.clone();
-    embed_proxy::state_json(&servers)
-}
-
-/// 面板页搬到 127.0.0.1 的开关。远程 IPC 在真机上不成立时，前端把这个关掉，
-/// 下次启动就留在本地页（嵌入退回直连，至少不白屏）。
-#[tauri::command]
-fn set_loopback_panel(app: AppHandle, enabled: bool) -> Result<bool, String> {
-    let mut settings = load_settings(&app);
-    settings.loopback_panel = enabled;
-    write_settings(&app, &settings)?;
-    if !enabled {
-        embed_proxy::stop_panel();
-    }
-    Ok(settings.loopback_panel)
-}
 
 /// 读视图模式。本地页启动时从这里同步 localStorage——网页模式下 WebView 停在远程页，
 /// 读不到本地页的存储，所以 Rust 这一份才是权威。
@@ -6403,13 +6380,13 @@ fn fetch_text(url: String, timeout_ms: Option<u64>) -> Result<String, String> {
     res.into_string().map_err(|e| format!("读取失败：{e}"))
 }
 
-/// AG-UI 流式桥：把本地页的 POST /__dsh-pocket/agui/run 转发到插件端点，
+/// native 流式桥：把本地页的 native 端点 POST 转发到插件，
 /// 再把 SSE 响应用 Channel 逐块推回前端。
 ///
 /// 动机与 fetch_text 相同（本地页在 tauri://localhost，直接 fetch 跨站会被 CORS 拦），
-/// 但 AG-UI 是 SSE 长连接，不能像 fetch_text 那样整段返回，必须边读边推。
+/// 但 native 流是 SSE 长连接，不能像 fetch_text 那样整段返回，必须边读边推。
 ///
-/// - path 只放行本插件 AG-UI 路径，杜绝被当成任意 URL 代理；
+/// - path 只放行本插件的 native 精确路径，杜绝被当成任意 URL 代理；
 /// - 认证沿用 ?token=<PIN> + x-dsh-pocket-app（与会话快照同一套）；
 /// - 线路按 lan → tailcat → relay 排序，先通先用。
 #[tauri::command]
@@ -6420,7 +6397,7 @@ fn pocket_fetch_stream(
     body: String,
     on_chunk: tauri::ipc::Channel<tauri::ipc::InvokeResponseBody>,
 ) -> Result<(), String> {
-    if !agui_path_allowed(&path) {
+    if !native_stream_path_allowed(&path) {
         return Err(format!("路径不在白名单：{path}"));
     }
     let candidates: Vec<(String, String, String)> = {
@@ -6439,17 +6416,17 @@ fn pocket_fetch_stream(
     if candidates.is_empty() {
         return Err("这台电脑当前没有可用线路".into());
     }
-    crate::native_log::log(format!("[agui桥] 进入 path={path} id={id} 候选线路={}", candidates.len()));
+    crate::native_log::log(format!("[native流桥] 进入 path={path} id={id} 候选线路={}", candidates.len()));
 
     let agent = ureq::AgentBuilder::new()
         .timeout_connect(Duration::from_secs(SESSIONS_STREAM_CONNECT_SECS))
-        .timeout_read(Duration::from_secs(AGUI_READ_TIMEOUT_SECS))
+        .timeout_read(Duration::from_secs(NATIVE_STREAM_READ_TIMEOUT_SECS))
         .redirects(0)
         .build();
 
     let mut last_err = String::new();
     for (channel, base, pin) in candidates {
-        let url = agui_stream_url(&base, &pin, &path);
+        let url = native_stream_url(&base, &pin, &path);
         let res = match app_tagged(agent.post(&url))
             .set("content-type", "application/json")
             .set("accept", "text/event-stream")
@@ -6485,7 +6462,7 @@ fn pocket_fetch_stream(
                             .send(tauri::ipc::InvokeResponseBody::Raw(piece.to_vec()))
                             .is_err()
                         {
-                            crate::native_log::log(format!("[agui桥] {channel} 前端已断开，停止推送（累计 {total} 字节）"));
+                            crate::native_log::log(format!("[native流桥] {channel} 前端已断开，停止推送（累计 {total} 字节）"));
                             return Ok(()); // 前端已断开（比如取消发送），停止推送。
                         }
                     }
@@ -6500,11 +6477,11 @@ fn pocket_fetch_stream(
             }
         }
         crate::native_log::log(format!(
-            "[agui桥] {channel} 读完 HTTP {http_status}，累计 {total} 字节，got_any={got_any}"
+            "[native流桥] {channel} 读完 HTTP {http_status}，累计 {total} 字节，got_any={got_any}"
         ));
         return Ok(());
     }
-    Err(format!("AG-UI 转发失败：{last_err}"))
+    Err(format!("native 流式转发失败：{last_err}"))
 }
 
 /// 交给系统打开链接：Android 上是 ACTION_VIEW（.apk 会先下载再拉起安装器）。
@@ -9523,8 +9500,6 @@ pub fn run() {
             fetch_text,
             pocket_fetch_stream,
             open_external,
-            embed_proxy_state,
-            set_loopback_panel,
             get_view_mode,
             set_view_mode
         ])
@@ -9542,16 +9517,6 @@ pub fn run() {
                     let mut st = shared.lock().unwrap_or_else(|e| e.into_inner());
                     st.servers = servers;
                     st.session_cache = session_cache;
-                }
-                // 先把每台机器的反代起好（拿到实际端口），面板静态服务再挑一个空位。
-                let machines = shared.lock().unwrap_or_else(|e| e.into_inner()).servers.clone();
-                embed_proxy::sync(app.handle(), &machines);
-                // dev 下前端在 vite，打包资源可能是旧的：面板仍留 tauri.localhost，
-                // 嵌入照旧直连；只有真正的打包产物才搬。
-                if !cfg!(debug_assertions) && load_settings(app.handle()).loopback_panel {
-                    if embed_proxy::start_panel(app.handle().clone()).is_none() {
-                        eprintln!("面板静态服务端口分配失败，本次留在本地页");
-                    }
                 }
                 spawn_watcher(app.handle().clone(), shared.clone());
                 spawn_sessions_sync(app.handle().clone(), shared.clone());
@@ -9602,9 +9567,6 @@ pub fn run() {
             }
             if !(url.starts_with("http://") || url.starts_with("https://")) {
                 return; // 非网页（自定义协议、about:blank 等）不注入
-            }
-            if embed_proxy::is_panel_url(&url) {
-                return; // 搬到 127.0.0.1 的面板页也是自己的页面，抽屉由前端自己画
             }
             let app = webview.app_handle().clone();
             let shared = app.state::<Shared>().inner().clone();

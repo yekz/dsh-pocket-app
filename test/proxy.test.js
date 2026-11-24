@@ -256,7 +256,7 @@ test('WebSocket upgrade：原样透传（DSH 流式通道的前提）', async ()
   const proxy = await createPocketProxy({ port: 0, host: '127.0.0.1', upstream: { host: '127.0.0.1', port: up.port } });
   try {
     const ws = new WebSocket(`ws://127.0.0.1:${proxy.port}/api/events.host`, [], {
-      headers: { Origin: 'http://whatever.trycloudflare.com' },
+      headers: { Origin: 'http://whatever.pocket.example.com' },
     });
     const reply = await withTimeout(
       new Promise((resolve, reject) => {
@@ -403,7 +403,7 @@ test('会话指纹已移除（2.10.0）：页面与登录页不再注入指纹/a
     auth: { getToken: () => TOKEN, isProtected: () => true, sessionKey: SK },
   });
   try {
-    const pub = (await getWithHost(proxy.port, 'abc.trycloudflare.com')).body;
+    const pub = (await getWithHost(proxy.port, 'abc.pocket.example.com')).body;
     assert.ok(pub.includes('此公网地址'), '公网登录页正常');
     assert.ok(!pub.includes('dsh-pocket-session'), '不再注入会话指纹 meta');
     assert.ok(!pub.includes('dsh-pocket-access'), '不再注入访问类型标记');
@@ -623,7 +623,7 @@ test('访问令牌认证（issue #13）：公网需登录、cookie 放行、局�
     upstream: { host: '127.0.0.1', port: up.address().port },
     auth: {
       getToken: () => TOKEN,
-      getCredentialKind: (host) => String(host).includes('trycloudflare') ? 'ephemeral' : 'persistent',
+      getCredentialKind: (host) => String(host).includes('pocket.example') ? 'ephemeral' : 'persistent',
       isProtected: () => true,
     },
   });
@@ -637,7 +637,7 @@ test('访问令牌认证（issue #13）：公网需登录、cookie 放行、局�
     if (body) req.write(body);
     req.end();
   });
-  const publicH = { Host: 'abc.trycloudflare.com', Accept: 'text/html' };
+  const publicH = { Host: 'abc.pocket.example.com', Accept: 'text/html' };
   const lanH = { Host: '192.168.1.50:3081', Accept: 'text/html' };
 
   // 1) 公网无 cookie → 登录页
@@ -672,7 +672,7 @@ test('访问令牌认证（issue #13）：公网需登录、cookie 放行、局�
   assert.ok(sc.includes('HttpOnly'), 'HttpOnly');
 
   // 5) 带 cookie → 放行
-  const r5 = await raw({ Host: 'abc.trycloudflare.com', Accept: 'application/json', Cookie: 'dsh_pocket_token=' + TOKEN });
+  const r5 = await raw({ Host: 'abc.pocket.example.com', Accept: 'application/json', Cookie: 'dsh_pocket_token=' + TOKEN });
   assert.equal(r5.status, 200, '带 cookie 放行');
   assert.ok(r5.body.includes('dsh'), '内容正常');
 
@@ -690,7 +690,7 @@ test('访问令牌认证（issue #13）：公网需登录、cookie 放行、局�
   const wsOk = await new Promise((resolve) => {
     const sock = connect(proxy.port, '127.0.0.1', () => {
       sock.write(
-        'GET /api/events.host HTTP/1.1\r\nHost: abc.trycloudflare.com\r\nUpgrade: websocket\r\nConnection: Upgrade\r\nSec-WebSocket-Key: dGhlIHNhbXBsZSBub25jZQ==\r\nSec-WebSocket-Version: 13\r\n\r\n',
+        'GET /api/events.host HTTP/1.1\r\nHost: abc.pocket.example.com\r\nUpgrade: websocket\r\nConnection: Upgrade\r\nSec-WebSocket-Key: dGhlIHNhbXBsZSBub25jZQ==\r\nSec-WebSocket-Version: 13\r\n\r\n',
       );
     });
     let buf = '';
@@ -737,7 +737,7 @@ test('会话保持（issue #33）：登录 cookie 绑定进程 sessionKey，持�
   try {
     const raw = makeRaw(proxy.port);
     // 1) 登录 → cookie 派生绑定 sessionKey，且带 Max-Age（持久 30 天）
-    const r1 = await raw({ Host: 'abc.trycloudflare.com', 'Content-Type': 'application/x-www-form-urlencoded' }, 'POST', 'token=' + TOKEN, '/pocket-login');
+    const r1 = await raw({ Host: 'abc.pocket.example.com', 'Content-Type': 'application/x-www-form-urlencoded' }, 'POST', 'token=' + TOKEN, '/pocket-login');
     assert.equal(r1.status, 302, '登录成功');
     const sc = (r1.headers['set-cookie'] || []).join(';');
     assert.ok(sc.includes('dsh_pocket_token=' + cookieOf(TOKEN, SK1)), 'cookie 绑定 sessionKey 派生');
@@ -745,11 +745,11 @@ test('会话保持（issue #33）：登录 cookie 绑定进程 sessionKey，持�
     assert.ok(sc.includes('HttpOnly'), 'HttpOnly');
 
     // 2) 带派生 cookie → 放行
-    const r2 = await raw({ Host: 'abc.trycloudflare.com', Accept: 'application/json', Cookie: 'dsh_pocket_token=' + cookieOf(TOKEN, SK1) }, 'GET', undefined, '/api/hello');
+    const r2 = await raw({ Host: 'abc.pocket.example.com', Accept: 'application/json', Cookie: 'dsh_pocket_token=' + cookieOf(TOKEN, SK1) }, 'GET', undefined, '/api/hello');
     assert.equal(r2.status, 200, '正确 cookie 放行');
 
     // 3) 旧格式 cookie（= PIN 本身）不再放行（升级后旧登录失效，需重新输入）
-    const r3 = await raw({ Host: 'abc.trycloudflare.com', Accept: 'application/json', Cookie: 'dsh_pocket_token=' + TOKEN }, 'GET', undefined, '/api/hello');
+    const r3 = await raw({ Host: 'abc.pocket.example.com', Accept: 'application/json', Cookie: 'dsh_pocket_token=' + TOKEN }, 'GET', undefined, '/api/hello');
     assert.equal(r3.status, 401, '裸 PIN cookie 已失效');
 
     // 4) 模拟 dsh web 重启（新 sessionKey）→ 旧 cookie 失效，需重新登录；新会话 cookie 放行
@@ -761,9 +761,9 @@ test('会话保持（issue #33）：登录 cookie 绑定进程 sessionKey，持�
     });
     try {
       const raw2 = makeRaw(proxy2.port);
-      const r4 = await raw2({ Host: 'abc.trycloudflare.com', Accept: 'application/json', Cookie: 'dsh_pocket_token=' + cookieOf(TOKEN, SK1) }, 'GET', undefined, '/api/hello');
+      const r4 = await raw2({ Host: 'abc.pocket.example.com', Accept: 'application/json', Cookie: 'dsh_pocket_token=' + cookieOf(TOKEN, SK1) }, 'GET', undefined, '/api/hello');
       assert.equal(r4.status, 401, '重启后旧 cookie 失效（需重新输入）');
-      const r5 = await raw2({ Host: 'abc.trycloudflare.com', Accept: 'application/json', Cookie: 'dsh_pocket_token=' + cookieOf(TOKEN, SK2) }, 'GET', undefined, '/api/hello');
+      const r5 = await raw2({ Host: 'abc.pocket.example.com', Accept: 'application/json', Cookie: 'dsh_pocket_token=' + cookieOf(TOKEN, SK2) }, 'GET', undefined, '/api/hello');
       assert.equal(r5.status, 200, '新会话 cookie 放行');
     } finally {
       await proxy2.close();
@@ -786,7 +786,7 @@ test('访问令牌按 Host 区分（issue #24）：局域网开关关闭 → 免
   const proxy = await createPocketProxy({
     port: 0, host: '127.0.0.1',
     upstream: { host: '127.0.0.1', port: up.address().port },
-    auth: { getToken: () => TOKEN, isProtected: (host) => /trycloudflare\.com$/i.test(String(host ?? '')) },
+    auth: { getToken: () => TOKEN, isProtected: (host) => /pocket.example\.com$/i.test(String(host ?? '')) },
   });
   const raw = (headers) => new Promise((resolve, reject) => {
     const req = http.request({ host: '127.0.0.1', port: proxy.port, path: '/', headers }, (res) => {
@@ -804,7 +804,7 @@ test('访问令牌按 Host 区分（issue #24）：局域网开关关闭 → 免
     assert.ok(lan.body.includes('<html>'), '局域网内容直达，无登录页');
 
     // 2) 公网域名无 cookie → 仍要登录页（公网不受开关影响）
-    const pub = await raw({ Host: 'abc.trycloudflare.com', Accept: 'text/html' });
+    const pub = await raw({ Host: 'abc.pocket.example.com', Accept: 'text/html' });
     assert.equal(pub.status, 200);
     assert.ok(pub.body.includes('访问密码'), '公网仍返回登录页');
   } finally {
@@ -854,10 +854,10 @@ test('局域网访问总开关：关闭后拦截局域网 Host（403 提示页�
     assert.equal(offApi.status, 403, 'API 返回 403');
     assert.equal(offApi.body, '{"error":"lan-disabled"}', 'JSON 错误体');
 
-    // 4) 关闭：loopback 与公网（trycloudflare）不受影响
+    // 4) 关闭：loopback 与公网（pocket.example）不受影响
     const loop = await raw('127.0.0.1:3081');
     assert.equal(loop.status, 200, 'loopback 放行');
-    const pub = await raw('abc.trycloudflare.com');
+    const pub = await raw('abc.pocket.example.com');
     assert.equal(pub.status, 200, '公网放行');
   } finally {
     await proxy.close();
@@ -882,7 +882,7 @@ test('登录速率限制（issue #40 改进版 A）：单 IP 失败达阈值锁�
   const makeLogin = (p) => (ip, pin) => new Promise((resolve, reject) => {
     const req = http.request({
       host: '127.0.0.1', port: p, method: 'POST', path: '/pocket-login',
-      headers: { Host: 'abc.trycloudflare.com', 'Content-Type': 'application/x-www-form-urlencoded', 'cf-connecting-ip': ip },
+      headers: { Host: 'abc.pocket.example.com', 'Content-Type': 'application/x-www-form-urlencoded', 'cf-connecting-ip': ip },
     }, (res) => {
       const chunks = [];
       res.on('data', (c) => chunks.push(c));
@@ -969,7 +969,7 @@ test('并发登录请求在读取 body 后重新检查限速，不能批量穿�
           path: '/pocket-login',
           method: 'POST',
           headers: {
-            host: 'abc.trycloudflare.com',
+            host: 'abc.pocket.example.com',
             'content-type': 'application/x-www-form-urlencoded',
             'content-length': Buffer.byteLength(body),
             'cf-connecting-ip': '10.2.0.1',
@@ -1016,7 +1016,7 @@ test('issue #90：?token= 与 WS 的密码尝试同样计入限速（堵掉可�
     const req = httpRequest({
       host: '127.0.0.1', port: proxy.port, method: 'GET',
       path: path ?? `/?token=${pin}`,
-      headers: { Host: 'abc.trycloudflare.com', 'cf-connecting-ip': ip, ...extra },
+      headers: { Host: 'abc.pocket.example.com', 'cf-connecting-ip': ip, ...extra },
     }, (res) => {
       const chunks = [];
       res.on('data', (c) => chunks.push(c));
@@ -1030,7 +1030,7 @@ test('issue #90：?token= 与 WS 的密码尝试同样计入限速（堵掉可�
   const wsGuess = (ip, pin) => new Promise((resolve, reject) => {
     const sock = connect(proxy.port, '127.0.0.1', () => {
       sock.write(
-        `GET /api/events.mux?token=${pin} HTTP/1.1\r\nHost: abc.trycloudflare.com\r\n`
+        `GET /api/events.mux?token=${pin} HTTP/1.1\r\nHost: abc.pocket.example.com\r\n`
         + `cf-connecting-ip: ${ip}\r\nUpgrade: websocket\r\nConnection: Upgrade\r\n`
         + 'Sec-WebSocket-Key: dGhlIHNhbXBsZSBub25jZQ==\r\nSec-WebSocket-Version: 13\r\n\r\n',
       );
@@ -1141,7 +1141,7 @@ test('未登录时 favicon / manifest 这类装饰性资源回 204，不刷 401'
     auth: { getToken: () => '12345678', isProtected: () => true, sessionKey: 'k' },
   });
   const hit = (path) => new Promise((resolve, reject) => {
-    const req = httpRequest({ host: '127.0.0.1', port: proxy.port, path, headers: { Host: 'abc.trycloudflare.com' } }, (res) => {
+    const req = httpRequest({ host: '127.0.0.1', port: proxy.port, path, headers: { Host: 'abc.pocket.example.com' } }, (res) => {
       res.resume();
       res.on('end', () => resolve(res.statusCode));
     });
@@ -1198,9 +1198,9 @@ test('issue #90：Host 头不可再伪造成本机——用 TCP 源地址给声�
     '公网直连伪造私网 Host → 收紧到公网',
   );
 
-  // --- 只收紧不放松：cloudflared 从 127.0.0.1 回连，不能把公网降级成本机免密 ---
+  // --- 只收紧不放松：隧道进程 从 127.0.0.1 回连，不能把公网降级成本机免密 ---
   assert.equal(
-    policyHost(reqFrom('127.0.0.1'), 'abc.trycloudflare.com'), 'abc.trycloudflare.com',
+    policyHost(reqFrom('127.0.0.1'), 'abc.pocket.example.com'), 'abc.pocket.example.com',
     '经隧道进来的公网请求源地址就是 127.0.0.1，绝不能因此降级',
   );
   assert.equal(
@@ -1245,7 +1245,7 @@ test('advancedNoticeScript：注入 advanced 模式提示覆盖层（issue #19�
 
 test('classifyHost（issue #66）：loopback/私网归类，陌生域名一律 public（fail closed）', async () => {
   const { classifyHost } = await import('../lib/proxy.mjs');
-  // loopback：本机与 cloudflared 回连
+  // loopback：本机与 隧道进程 回连
   assert.equal(classifyHost('localhost'), 'loopback');
   assert.equal(classifyHost('localhost:3081'), 'loopback');
   assert.equal(classifyHost('127.0.0.1'), 'loopback');
@@ -1267,8 +1267,8 @@ test('classifyHost（issue #66）：loopback/私网归类，陌生域名一律 p
   assert.equal(classifyHost('fe80::1%en0'), 'lan');
   assert.equal(classifyHost('mypc.local'), 'lan');
   assert.equal(classifyHost('DESKTOP-ABC123'), 'lan');
-  // public：trycloudflare 及一切陌生域名（自建命名隧道固定域名）→ 强制公网密码
-  assert.equal(classifyHost('abc-def-hij.trycloudflare.com'), 'public');
+  // public：pocket.example 及一切陌生域名（自建命名隧道固定域名）→ 强制公网密码
+  assert.equal(classifyHost('abc-def-hij.pocket.example.com'), 'public');
   assert.equal(classifyHost('pocket.example.com'), 'public');
   assert.equal(classifyHost('random.host.org'), 'public');
   // 前缀相似的公网域名不能借用私网/本机分类（审计 A1）：正则必须对齐标签边界，
@@ -1278,7 +1278,6 @@ test('classifyHost（issue #66）：loopback/私网归类，陌生域名一律 p
   assert.equal(classifyHost('192.168.evil.com'), 'public', '192.168. 前缀域名不能判 lan');
   assert.equal(classifyHost('172.16.evil.com'), 'public', '172.16. 前缀域名不能判 lan');
   assert.equal(classifyHost('100.64.evil.com'), 'public', '100.64. 前缀域名不能判 lan');
-});
 });
 
 // ---------- dsh web 浏览器会话 token（issue #77） ----------
@@ -1402,7 +1401,7 @@ test('端到端（issue #77 + #91）：代理自动补 token 完成会话握手�
     // 第一次访问（手机扫码进来的 URL 没有 token）：代理补 token → 上游 303 + 下发 cookie。
     // issue #91：这里不再是 303（Safari 会丢 3xx 上的 cookie → 死循环），而是 200 过渡页，
     // Set-Cookie 照发、meta refresh 跳回 `/`。
-    const first = await fetch(`${base}/`, { redirect: 'manual', headers: { host: 'abc.trycloudflare.com' } });
+    const first = await fetch(`${base}/`, { redirect: 'manual', headers: { host: 'abc.pocket.example.com' } });
     assert.equal(first.status, 200, '首屏返回 200 过渡页（不是 303）');
     assert.equal(first.headers.get('x-dsh-pocket-handshake'), 'transition', '标记为握手过渡页');
     const setCookie = first.headers.get('set-cookie') ?? '';
@@ -1413,7 +1412,7 @@ test('端到端（issue #77 + #91）：代理自动补 token 完成会话握手�
     assert.ok(seen.some((u) => u.includes(`token=${TOK}`)), '上游确实收到了启动 token');
 
     // 浏览器带着 cookie 再访问：不再补 token → 直接拿到首页（不会循环）
-    const second = await fetch(`${base}/`, { redirect: 'manual', headers: { host: 'abc.trycloudflare.com', cookie: 'dsh-auth-abc=1' } });
+    const second = await fetch(`${base}/`, { redirect: 'manual', headers: { host: 'abc.pocket.example.com', cookie: 'dsh-auth-abc=1' } });
     assert.equal(second.status, 200, '带 cookie 直接返回首页');
     assert.match(await second.text(), /index/, '首页内容正确');
     assert.ok(!seen[seen.length - 1].includes('token='), '带 cookie 的请求不再补 token（防循环）');
@@ -1742,12 +1741,12 @@ test('上游两次都不给响应头时，代理按超时回 502 而不是挂住
 
 // ---------- 安全修复：公网信号不得被 Host 头降级为 loopback（P0） ----------
 
-test('isPublicRequest：Cloudflare 注入头或反代 https 是公网信号，禁止 Host 降级', async () => {
+test('isPublicRequest：前置反代 注入头或反代 https 是公网信号，禁止 Host 降级', async () => {
   const { isPublicRequest } = await import('../lib/proxy.mjs');
   const req = (headers, addr = '127.0.0.1') => ({ socket: { remoteAddress: addr }, headers });
 
   assert.equal(isPublicRequest(req({ host: '127.0.0.1:3081' }), '127.0.0.1:3081'), false, '无信号的本机请求仍是本机');
-  assert.equal(isPublicRequest(req({ host: 'abc.trycloudflare.com' }), 'abc.trycloudflare.com'), true, '公网域名照旧公网');
+  assert.equal(isPublicRequest(req({ host: 'abc.pocket.example.com' }), 'abc.pocket.example.com'), true, '公网域名照旧公网');
   assert.equal(isPublicRequest(req({ host: '127.0.0.1:3081', 'cf-connecting-ip': '1.2.3.4' }), '127.0.0.1:3081'), true, 'cf-connecting-ip 强制公网');
   assert.equal(isPublicRequest(req({ host: '127.0.0.1:3081', 'cf-ray': 'abc' }), '127.0.0.1:3081'), true, 'cf-ray 强制公网');
   assert.equal(isPublicRequest(req({ host: '127.0.0.1:3081', 'cf-ipcountry': 'CN' }), '127.0.0.1:3081'), true, 'cf-ipcountry 强制公网');
@@ -1805,7 +1804,7 @@ test('Host 头伪造 P0：带公网信号 + Host:127.0.0.1 必须判公网要登
   try {
     const attack = await raw({ Host: '127.0.0.1:3081', Accept: 'text/html', 'cf-connecting-ip': '1.2.3.4' });
     assert.equal(attack.status, 200);
-    assert.ok(attack.body.includes('访问密码'), '带 Cloudflare 公网信号必须判公网，返回登录页而非免密放行');
+    assert.ok(attack.body.includes('访问密码'), '带 前置反代 公网信号必须判公网，返回登录页而非免密放行');
     assert.doesNotMatch(attack.body, /UPSTREAM-PUBLIC/, '未认证不得转发到上游');
 
     const normal = await raw({ Host: '127.0.0.1:3081', Accept: 'text/html' });
@@ -1840,7 +1839,7 @@ test('POST /__dsh-pocket/logout：免鉴权清 token cookie 并 302 回首页（
   try {
     // 带 cookie 登出：必须清 token cookie、302 到 '/'，且请求免鉴权（这里没有有效 cookie 也能过）
     const r = await raw('/__dsh-pocket/logout', 'POST', {
-      Host: 'abc.trycloudflare.com', Cookie: 'dsh_pocket_token=whatever',
+      Host: 'abc.pocket.example.com', Cookie: 'dsh_pocket_token=whatever',
     });
     assert.equal(r.status, 302, '登出回 302');
     assert.equal(r.headers.location, '/', '登出 302 到首页');
@@ -1849,7 +1848,7 @@ test('POST /__dsh-pocket/logout：免鉴权清 token cookie 并 302 回首页（
     assert.ok(sc.includes('Max-Age=0'), 'token cookie Max-Age=0 立即过期');
 
     // 不带任何凭据同样能登出（端点在认证之前，免鉴权）
-    const anon = await raw('/__dsh-pocket/logout', 'POST', { Host: 'abc.trycloudflare.com' });
+    const anon = await raw('/__dsh-pocket/logout', 'POST', { Host: 'abc.pocket.example.com' });
     assert.equal(anon.status, 302, '未登录也能调用登出端点');
   } finally {
     await proxy.close();

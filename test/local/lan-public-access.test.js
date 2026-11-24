@@ -1,4 +1,4 @@
-// 本地真机冒烟测试：针对真实 DSH web（127.0.0.1:3080）+ 真实 cloudflared 隧道，
+// 本地真机冒烟测试：针对真实 DSH web（127.0.0.1:3080）+ 自建 relay，
 // 验证「局域网（LAN）」与「公网（public）」两条访问路径的通路 + 认证是否正常。
 //
 // 不进 CI：package.json 的 `test` 脚本只跑 test/*.test.js（顶层，不递归子目录），
@@ -6,12 +6,13 @@
 //
 // 严格模式（与常规单测不同）：
 //   - 本机 dsh web 未运行 → 红灯
-//   - cloudflared 未安装 / 隧道连不通 → 红灯（不降级成 skipped）
+//   - 自建 relay 未配置 / 连不通 → 红灯（不降级成 skipped）
 // 因为这两个前提正是「手机 / 公网能不能用」的本体，假绿没意义。
 //
 // 运行前提：
 //   1. 先在宿主端打开 DSH（127.0.0.1:3080 有响应）；
-//   2. dsh-pocket 所需的 cloudflared 可用（通常已下载缓存到 $DSH_HOME/dsh-pocket/bin）。
+//   2. 设置 DSH_POCKET_RELAY_URL 与 DSH_POCKET_RELAY_SECRET（至少 32 字符），
+//      指向按 server/README.md 部署的 relay；可选 DSH_POCKET_RELAY_INSTANCE_ID。
 // 然后：npm run test:local
 
 import { test } from 'node:test';
@@ -20,7 +21,7 @@ import os from 'node:os';
 import { WebSocket } from 'ws';
 
 import { createPocketProxy, classifyHost } from '../../lib/proxy.mjs';
-import { startQuickTunnel } from '../../lib/tunnel.mjs';
+import { startRelayTunnel } from '../../lib/relay-client.mjs';
 
 const DSH_WEB_PORT = 3080;
 const TEST_PIN = '24681357';
@@ -134,29 +135,38 @@ test('本机真机冒烟：局域网 + 公网 通路与认证', { timeout: 30000
     }
   });
 
-  // --- 公网：真起 cloudflared 隧道，验证无密码 / 带密码两条 ---
+  // --- 公网：真连自建 relay，验证无密码 / 带密码两条 ---
+  const relayUrl = process.env.DSH_POCKET_RELAY_URL || '';
+  const relaySecret = process.env.DSH_POCKET_RELAY_SECRET || '';
   let tunnel = null;
   try {
-    tunnel = await startQuickTunnel({ port: proxy.port });
-  } catch (e) {
-    await t.test('公网隧道无密码 → 登录页', async () => {
-      throw new Error(`无法建立公网隧道：${e.message}`);
+    assert.ok(relayUrl, '未设置 DSH_POCKET_RELAY_URL，真机公网冒烟无法进行');
+    assert.ok(relaySecret.length >= 32, 'DSH_POCKET_RELAY_SECRET 至少 32 字符');
+    tunnel = await startRelayTunnel({
+      url: relayUrl,
+      secret: relaySecret,
+      instanceId: process.env.DSH_POCKET_RELAY_INSTANCE_ID || `local-smoke-${Date.now()}`,
+      port: proxy.port,
     });
-    await t.test('公网隧道带密码 → 真实 dsh web 内容', async () => {
-      throw new Error(`无法建立公网隧道：${e.message}`);
+  } catch (e) {
+    await t.test('自建 relay 无密码 → 登录页', async () => {
+      throw new Error(`无法建立自建 relay 链路：${e.message}`);
+    });
+    await t.test('自建 relay 带密码 → 真实 dsh web 内容', async () => {
+      throw new Error(`无法建立自建 relay 链路：${e.message}`);
     });
     return;
   }
   t.after(() => tunnel?.kill());
 
-  await t.test('公网隧道无密码 → 登录页', async () => {
+  await t.test('自建 relay 无密码 → 登录页', async () => {
     const res = await fetch(tunnel.url);
     assert.equal(res.status, 200, '公网无密码应回登录页（200）');
     const body = await res.text();
     assert.ok(body.includes(LOGIN_MARKER), '公网无密码应显示登录页');
   });
 
-  await t.test('公网隧道带密码 → 真实 dsh web 内容', async () => {
+  await t.test('自建 relay 带密码 → 真实 dsh web 内容', async () => {
     const res = await fetch(`${tunnel.url}/?token=${TEST_PIN}`);
     assert.equal(res.status, 200, '公网带正确密码应放行');
     const body = await res.text();

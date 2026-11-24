@@ -36,10 +36,10 @@ test('滚动监听只在位置真变化时按底部容差切换跟随', () => {
     '滑到底恢复跟随；只有 scrollY 变小（用户上翻）才暂停，程序跳底不误判');
 });
 
-test('按钮浮在输入框上方，点击回底', () => {
+test('按钮浮在页面中央，点击回底', () => {
   assert.match(chat, /addView\(toBottomBtn, FrameLayout\.LayoutParams\(/, '按钮挂在聊天页根容器，不占输入区布局');
-  assert.match(chat, /Gravity\.BOTTOM or Gravity\.END/, '按钮悬浮在输入区上方、靠右');
-  assert.match(chat, /composer\.addOnLayoutChangeListener/, '输入区高度变化时按钮跟着重定位');
+  assert.match(chat, /addView\(toBottomBtn, FrameLayout\.LayoutParams\([\s\S]{0,120}?Gravity\.CENTER/,
+    '按钮居中，不再贴输入区右上角');
   const jump = bodyOf('private fun jumpToBottom()');
   assert.ok(jump, '找到 jumpToBottom');
   assert.match(jump, /setStick\(true\)/, '点按钮恢复跟随');

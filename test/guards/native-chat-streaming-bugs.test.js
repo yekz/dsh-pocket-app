@@ -67,9 +67,18 @@ test('生成中图标是旋转 spinner，外部会话也置 busy', () => {
 });
 
 test('深度求索中显示实时计时', () => {
-  const live = bodyOf(chat, 'private fun live(');
-  assert.match(live, /liveText/, '进行中文案在 liveText');
+  // 进行中文案与计时已从消息区 liveText 挪到顶栏绿点与统计行：
+  // markLive 打点，liveTick 每 100ms 刷新，renderMeta 把耗时写进 composerMeta。
+  const live = bodyOf(chat, 'private fun markLive(');
+  assert.ok(live, '进行中状态要有 markLive 入口');
+  assert.match(live, /liveElapsed\(turn\)/, '进行中标记带耗时');
+  assert.match(live, /shell\.chatElapsed\s*=/, '耗时写进顶栏与统计栏共享的投影');
   const elapsed = bodyOf(chat, 'private fun liveElapsed(');
   assert.match(elapsed, /System\.currentTimeMillis\(\)/, '计时用当前时间');
-  assert.match(live, /liveElapsed\(turn\)/, '进行中文案带耗时');
+  const tick = bodyOf(chat, 'private val liveTick');
+  assert.match(tick, /shell\.chatElapsed\s*=\s*liveElapsed\(t\)/, '每拍重算耗时，不是只打一次点');
+  assert.match(tick, /postDelayed\(liveTick, 100L\)/, '100ms 一拍保持实时');
+  const meta = bodyOf(chat, 'private fun renderMeta(');
+  assert.match(meta, /shell\.chatElapsed\.isNotEmpty\(\)[\s\S]{0,80}?parts\.add\(shell\.chatElapsed\)/,
+    '统计行显示耗时，不带「进行」前缀');
 });

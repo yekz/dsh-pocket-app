@@ -9,7 +9,6 @@ const read = (rel) => readFileSync(new URL(`../../${rel}`, import.meta.url), 'ut
 const PROD_RS = [
   'app/src-tauri/src/lib.rs',
   'app/src-tauri/src/native_bridge.rs',
-  'app/src-tauri/src/embed_proxy.rs',
 ];
 const BARE = '.lock()' + '.unwrap()';
 const TOLERANT = '.lock().unwrap_or_else(|e| e.into_inner())';

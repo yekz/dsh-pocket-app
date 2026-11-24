@@ -1,4 +1,4 @@
-// 会话总结卡片取数层接线守卫：端点常量、三处注册、短路顺序、纯函数复用、AG-UI usage 透传。
+// 会话总结卡片取数层接线守卫：端点常量、三处注册、短路顺序、纯函数复用、usage 聚合。
 // 原生 / 网页画卡行为分别由各自的守卫与真机验证；这里钉住 Node 侧的契约与顺序。
 import { test } from 'node:test';
 import assert from 'node:assert/strict';
@@ -12,7 +12,7 @@ const read = (p) => {
 const proxy = read('lib/proxy.mjs');
 const service = read('lib/service.mjs');
 const index = read('lib/index.js');
-const agui = read('lib/agui.mjs');
+const roundSummary = read('lib/round-summary.mjs');
 const endpoint = read('lib/native/round-summary.mjs');
 
 const PATH = '/__dsh-pocket/native/round-summary';
@@ -66,7 +66,7 @@ test('service.mjs 参数表加 nativeRoundSummary 并转发给 proxy', () => {
 test('index.js 导入、实例化并注入 nativeHistory / artifactsHub / ctx / log', () => {
   assert.match(index, /import\s*\{[^}]*createNativeRoundSummary[^}]*\}\s*from\s*['"]\.\/native\/round-summary\.mjs['"]/);
   const from = index.indexOf('const nativeStats =');
-  const to = index.indexOf('const aguiCapsHub');
+  const to = index.indexOf('const nativeCapabilities');
   assert.ok(from > 0 && to > from, '要找到 native 端点实例化区');
   const area = index.slice(from, to);
   assert.match(area, /createNativeRoundSummary/);
@@ -79,21 +79,27 @@ test('index.js 导入、实例化并注入 nativeHistory / artifactsHub / ctx / 
   assert.match(index.slice(svcStart, svcEnd), /nativeRoundSummary/, '必须把 nativeRoundSummary 传给 service');
 });
 
-test('AG-UI 源码把 usage chunk 透传成 USAGE 事件，带同款 base 归属字段', () => {
-  assert.ok(agui, 'lib/agui.mjs 必须存在');
-  assert.match(agui, /chunk\.type\s*===\s*['"]usage['"]/);
-  assert.match(agui, /type:\s*['"]USAGE['"]/);
-  assert.doesNotMatch(agui, /block-start\s*\/\s*usage\s*\/\s*finish\s*不产生事件/, '旧注释必须改成当前态');
+test('原生取数层按轮从原始事件补齐多份 usage，再交给 summarizeRound', () => {
+  assert.ok(endpoint, 'lib/native/round-summary.mjs 必须存在');
+  assert.match(endpoint, /function usagesByRound\(events\)/, '必须按轮从原始 events 补齐 usage');
+  assert.match(endpoint, /assistant\/message[\s\S]{0,120}?data\.usage/, 'usage 必须取自 assistant/message 事件');
+  assert.match(endpoint, /turn\.usages/, '多份 usage 必须挂到 turn.usages 再折');
+  assert.match(endpoint, /summarizeRound\(/, '必须复用 summarizeRound 的 token 口径');
 });
 
-test('AG-UI mapper 收到 usage 时 emit USAGE，usage 原样带出并带 threadId/runId', async () => {
-  const { createAssistantStreamMapper } = await import('../../lib/agui.mjs');
-  const mapper = createAssistantStreamMapper({ threadId: 't1', runId: 'r1' });
-  const usage = { inputTokens: 120, cacheReadTokens: 30, outputTokens: 7 };
-  const events = mapper.push({ type: 'chunk', chunk: { type: 'usage', usage } });
-  const emitted = events.find((e) => e.type === 'USAGE');
-  assert.ok(emitted, 'usage chunk 必须透传成 USAGE 事件');
-  assert.deepEqual(emitted.usage, usage, 'usage 对象必须原样带出');
-  assert.equal(emitted.threadId, 't1', 'USAGE 与其它事件共用 base.threadId');
-  assert.equal(emitted.runId, 'r1', 'USAGE 与其它事件共用 base.runId');
+test('多 step 一轮的 usage 全量累加成 tokens，token 数据不丢', async () => {
+  assert.ok(roundSummary, 'lib/round-summary.mjs 必须存在');
+  const { summarizeRound } = await import('../../lib/round-summary.mjs');
+  const first = { inputTokens: 120, cacheReadTokens: 30, outputTokens: 7 };
+  const second = { inputTokens: 80, cacheReadTokens: 10, outputTokens: 5 };
+  const { summary } = summarizeRound({
+    sessionId: 's1',
+    turnNo: 3,
+    turn: { usages: [first, second] },
+  });
+  assert.equal(summary.sessionId, 's1', '摘要必须带会话号');
+  assert.equal(summary.tokens.input, 200, '两个 step 的输入 token 必须累加');
+  assert.equal(summary.tokens.cacheRead, 40, '两个 step 的缓存读 token 必须累加');
+  assert.equal(summary.tokens.output, 12, '两个 step 的输出 token 必须累加');
+  assert.equal(summary.tokens.total, 252, '合计必须覆盖两个 step 的全部 token');
 });

@@ -9,17 +9,17 @@ import java.util.concurrent.Executors
 /**
  * 能力端点的原生客户端：模型列表/切换、命令列表/执行、提问卡/回答。
  *
- * 端点 POST /__dsh-pocket/agui/capabilities 由 lib/agui-capabilities.mjs 提供，
+ * 端点 POST /__dsh-pocket/native/capabilities 由 lib/native/capabilities.mjs 提供，
  * 请求体 {action, sessionId, ...}，响应是 text/event-stream，只有一个
- * `event: AGUI_CAP_RESULT` 事件，其 data 行是 JSON 结果。
+ * `event: CAP_RESULT` 事件，其 data 行是 JSON 结果。
  *
  * 走中继回环口而不是直连宿主：LineRelay 转发时自动补当前线路的 ?token=，
  * Kotlin 侧不用管凭据。回调在线程池线程上执行，调用方自己切主线程。
  */
 object NativeCapabilities {
 
-  /** 能力端点路径，与 lib/agui-capabilities.mjs 的 AGUI_CAP_PATH 同一口径。 */
-  const val PATH = "/__dsh-pocket/agui/capabilities"
+  /** 能力端点路径，与 lib/native/capabilities.mjs 的 NATIVE_CAPABILITIES_PATH 同一口径。 */
+  const val PATH = "/__dsh-pocket/native/capabilities"
 
   private const val CONNECT_TIMEOUT_MS = 5_000
   private const val READ_TIMEOUT_MS = 15_000
@@ -83,12 +83,12 @@ object NativeCapabilities {
     return out.toString()
   }
 
-  /** 解析 SSE：找 event: AGUI_CAP_RESULT 的块，拼 data 行并解析 JSON。 */
+  /** 解析 SSE：找 event: CAP_RESULT 的块，拼 data 行并解析 JSON。 */
   fun parseResult(sse: String): JSONObject {
     val blocks = sse.split("\n\n", "\r\n\r\n")
     for (block in blocks) {
       val lines = block.split("\n").map { it.trimEnd('\r') }
-      if (lines.none { it.trim() == "event: AGUI_CAP_RESULT" }) continue
+      if (lines.none { it.trim() == "event: CAP_RESULT" }) continue
       val data = lines.filter { it.startsWith("data:") }
         .joinToString("\n") { it.removePrefix("data:").removePrefix(" ") }
       if (data.isEmpty()) continue

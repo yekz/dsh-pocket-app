@@ -1,4 +1,4 @@
-// AG-UI 能力端点：把宿主的模型/命令/提问能力暴露给本地聊天页。
+// 原生能力端点：把宿主的模型/命令/提问能力暴露给本地聊天页。
 // 契约来自 mobile plugin v0.5.73 源码调研（agent-11）：0.2.x 宿主全部走
 // typertGateway.invoke({namespace,method,args,signal})，旧 apiProxy 兼容桥仍在。
 // 本测验证：
@@ -11,7 +11,7 @@ import test from 'node:test';
 import assert from 'node:assert/strict';
 
 import {
-  AGUI_CAP_PATH,
+  NATIVE_CAPABILITIES_PATH,
   CAP_ACTIONS,
   createCapabilitiesHandler,
   normalizeModels,
@@ -21,7 +21,7 @@ import {
   creditsFromSnapshot,
   creditsBySupplier,
   creditsForModelGroup,
-} from '../lib/agui-capabilities.mjs';
+} from '../lib/native/capabilities.mjs';
 
 function readRes(res) {
   let body = '';
@@ -38,12 +38,12 @@ function readRes(res) {
 
 async function post(handler, input) {
   const res = readRes();
-  const req = { url: AGUI_CAP_PATH, method: 'POST', async *[Symbol.asyncIterator]() { yield JSON.stringify(input); } };
+  const req = { url: NATIVE_CAPABILITIES_PATH, method: 'POST', async *[Symbol.asyncIterator]() { yield JSON.stringify(input); } };
   await handler.handleRequest(req, res);
   const { status, body } = res.result();
-  // 端点回 SSE：一个 AGUI_CAP_RESULT 事件的 data 行是 JSON。
+  // 端点回 SSE：一个 CAP_RESULT 事件的 data 行是 JSON。
   const dataLine = String(body).split(/\r?\n/).find((l) => l.startsWith('data: '));
-  return { status, data: dataLine ? JSON.parse(dataLine.slice(6)) : null };
+  return { status, data: dataLine ? JSON.parse(dataLine.slice(6)) : null, raw: body };
 }
 
 function harness({ gatewayImpl, apiProxy, questionCards, answerQuestion, creditsOf } = {}) {
@@ -81,10 +81,17 @@ function harness({ gatewayImpl, apiProxy, questionCards, answerQuestion, credits
 }
 
 test('路径常量与 action 清单稳定', () => {
-  assert.equal(AGUI_CAP_PATH, '/__dsh-pocket/agui/capabilities');
+  assert.equal(NATIVE_CAPABILITIES_PATH, '/__dsh-pocket/native/capabilities');
   for (const a of ['models.list', 'models.select', 'commands.list', 'commands.execute', 'question.cards', 'question.answer']) {
     assert.ok(CAP_ACTIONS.includes(a), `${a} 必须在 action 清单里`);
   }
+});
+
+test('能力端点回一段 SSE，事件名为 CAP_RESULT', async () => {
+  const { handler } = harness();
+  const { raw } = await post(handler, { action: 'models.list', sessionId: 's1' });
+  assert.match(raw, /^event: CAP_RESULT\ndata: \{/);
+  assert.doesNotMatch(raw, /^event: (?!CAP_RESULT\b)/m, '只能有 CAP_RESULT 这一种事件');
 });
 
 test('models.list 走 apiProxy.sessions.models，带回 sessionId', async () => {

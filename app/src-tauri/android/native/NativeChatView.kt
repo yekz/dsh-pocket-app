@@ -74,8 +74,10 @@ class NativeChatView(private val activity: Activity, private val shell: ShellAct
     /** 活动行最小高度：设计稿 .act-row min-height:28px。 */
     private const val ROW_MIN_H_DP = 20f
 
-    /** 消息区左右留白：设计稿 .msg-list 的 14px。 */
-    private const val MSG_PAD_H_DP = 14f
+    /** 消息区左右留白：比设计稿 14dp 稍宽一档，文字不贴边。 */
+    private const val MSG_PAD_H_DP = 18f
+    /** 消息区底部留白：最后一条消息不贴着输入区。 */
+    private const val MSG_PAD_BOTTOM_DP = 24f
     /** 用户气泡最大宽度：设计稿 .msg.user .bubble 的 max-width:74%。 */
     private const val MSG_BUBBLE_MAX_W = 0.74f
     /** 消息区顶部留白：贴顶时首行紧挨顶栏。 */
@@ -381,7 +383,7 @@ class NativeChatView(private val activity: Activity, private val shell: ShellAct
       // 顶部留 10dp：贴顶时第一行正文紧挨顶栏，看起来像被裁掉。
       setPadding(
         Theme.dp(activity, MSG_PAD_H_DP), Theme.dp(activity, MSG_PAD_TOP_DP),
-        Theme.dp(activity, MSG_PAD_H_DP), Theme.dp(activity, 6f),
+        Theme.dp(activity, MSG_PAD_H_DP), Theme.dp(activity, MSG_PAD_BOTTOM_DP),
       )
     }
     scroll.addView(msgRoot, ViewGroup.LayoutParams(ViewGroup.LayoutParams.MATCH_PARENT, ViewGroup.LayoutParams.WRAP_CONTENT))
@@ -531,9 +533,6 @@ class NativeChatView(private val activity: Activity, private val shell: ShellAct
         addView(modelLabel)
       }
       addView(lines, LinearLayout.LayoutParams(0, ViewGroup.LayoutParams.WRAP_CONTENT, 1f))
-      addView(Glyphs.ChevronDown(activity, palette.muted, 11f), LinearLayout.LayoutParams(
-        Theme.dp(activity, 11f), Theme.dp(activity, 11f),
-      ).apply { marginStart = Theme.dp(activity, 4f) })
       setOnClickListener { openModelSheet() }
     }
     bar.addView(modelChip)
@@ -646,19 +645,8 @@ class NativeChatView(private val activity: Activity, private val shell: ShellAct
     toBottomBtn.setOnClickListener { jumpToBottom() }
     addView(toBottomBtn, FrameLayout.LayoutParams(
       Theme.dp(activity, SMALL_BTN_DP), Theme.dp(activity, SMALL_BTN_DP),
-      Gravity.BOTTOM or Gravity.END,
-    ).apply {
-      bottomMargin = Theme.dp(activity, TO_BOTTOM_GAP_DP)
-      marginEnd = Theme.dp(activity, 14f)
-    })
-    composer.addOnLayoutChangeListener { _, _, _, _, _, _, _, _, _ ->
-      val lp = toBottomBtn.layoutParams as FrameLayout.LayoutParams
-      val want = composer.height + Theme.dp(activity, TO_BOTTOM_GAP_DP)
-      if (lp.bottomMargin != want) {
-        lp.bottomMargin = want
-        toBottomBtn.layoutParams = lp
-      }
-    }
+      Gravity.CENTER,
+    ))
 
     attachSlashWatcher()
 
@@ -1180,7 +1168,10 @@ class NativeChatView(private val activity: Activity, private val shell: ShellAct
     if (details.childCount > 0) {
       card.addView(details, lpWrap(GAP_SM))
       header.setOnClickListener {
-        details.visibility = if (details.visibility == View.VISIBLE) View.GONE else View.VISIBLE
+        val opening = details.visibility != View.VISIBLE
+        details.visibility = if (opening) View.VISIBLE else View.GONE
+        // 展开统计区会撑高卡片，等布局完成后把页眉带回视口，免得明细被输入区挡住。
+        if (opening) revealRow(header)
       }
     }
 
@@ -1555,11 +1546,14 @@ class NativeChatView(private val activity: Activity, private val shell: ShellAct
     }
     var inflated = false
     header.setOnClickListener {
-      detail.visibility = if (detail.visibility == View.VISIBLE) View.GONE else View.VISIBLE
-      if (detail.visibility == View.VISIBLE && !inflated) {
+      val opening = detail.visibility != View.VISIBLE
+      detail.visibility = if (opening) View.VISIBLE else View.GONE
+      if (opening && !inflated) {
         inflated = true
         buildActivityRows(turn, group, detail)
       }
+      // 展开后内容向下延伸，可能被输入区挡住；等布局完成把页眉带回视口上方。
+      if (opening) revealRow(header)
     }
     if (expanded) {
       // 最近一轮：不显示统计页眉，直接展开明细。
@@ -2730,6 +2724,23 @@ class NativeChatView(private val activity: Activity, private val shell: ShellAct
     val picture = ImageView(activity).apply {
       scaleType = ImageView.ScaleType.FIT_CENTER
       contentDescription = "会话大图"
+      // 左右滑切图：横向位移够一档就翻页，纵向或点击交给原来的 dismiss。
+      var downX = 0f
+      var downY = 0f
+      setOnTouchListener { _, ev ->
+        when (ev.actionMasked) {
+          MotionEvent.ACTION_DOWN -> { downX = ev.x; downY = ev.y; false }
+          MotionEvent.ACTION_UP -> {
+            val dx = ev.x - downX
+            val dy = ev.y - downY
+            if (kotlin.math.abs(dx) > Theme.dp(activity, 48f) && kotlin.math.abs(dx) > kotlin.math.abs(dy)) {
+              stepSessionImage(if (dx < 0) 1 else -1)
+              true // 吞掉这次 up，别再触发 onClick 把查看器关掉
+            } else false
+          }
+          else -> false
+        }
+      }
       setOnClickListener { dialog.dismiss() }
     }
     sessionViewerPicture = picture
@@ -3497,22 +3508,30 @@ class NativeChatView(private val activity: Activity, private val shell: ShellAct
     val speed = if (tps >= 0.0) speedText(tps) + " t/s" else "— t/s"
     val cache = if (hit >= 0L) "缓 " + hit.toString() + "%" else "缓 —"
     val usage = if (used >= 0L && win > 0L) " · ~" + compact(used) + "/" + compact(win) else ""
-    // 上下文占比：数字正常显示，圆环放在 token 用量（~345K/1M）后面，弧长就是占比，不拼百分号。
+    // 统计行：轮步 / t/s / 缓 / token 用量；上下文占比只用圆环表示，放在用量后面。
     val base = SpannableStringBuilder()
-    base.append(count).append(speed).append(" · ").append(cache).append(" · ").append("文 ")
-    if (ctx >= 0L) base.append(ctx.toString()) else base.append("—")
-    base.append(usage)
+    base.append(count).append(speed).append(" · ").append(cache).append(" ·").append(usage)
     if (ctx >= 0L) {
-      val p = Theme.palette(activity)
       val ringStart = base.length
       base.append("  ")
       base.setSpan(
-        ContextRingSpan(ctx.toInt(), p.clay, p.lineStrong, Theme.dp(activity, 12f)),
+        ContextRingSpan(ctx.toInt(), contextRingColor(ctx.toInt()), Theme.palette(activity).lineStrong,
+          Theme.dp(activity, 10f)),
         ringStart, base.length, SpannableStringBuilder.SPAN_EXCLUSIVE_EXCLUSIVE,
       )
     }
     metaBase = base
     renderMeta()
+  }
+
+  /** 上下文占比分档：<1/3 绿，1/3~2/3 陶土，>2/3 红。 */
+  private fun contextRingColor(percent: Int): Int {
+    val p = Theme.palette(activity)
+    return when {
+      percent < 33 -> p.lan
+      percent < 66 -> p.clay
+      else -> p.off
+    }
   }
 
   /** 线路读数：当前线路的延时 + 实时网速，与顶栏同一份 LineStatus 口径。 */
@@ -3541,9 +3560,8 @@ class NativeChatView(private val activity: Activity, private val shell: ShellAct
   /** 统计行 = 固定统计 + 实时线路读数。网速由 metaTick 每 0.7s 重画。 */
   private fun renderMeta() {
     val parts = ArrayList<String>()
-    if (shell.chatElapsed.isNotEmpty()) parts.add("进行 " + shell.chatElapsed)
-    val line = lineReadout()
-    if (line.isNotEmpty()) parts.add(line)
+    if (shell.chatElapsed.isNotEmpty()) parts.add(shell.chatElapsed)
+    val line = ""
     val suffix = parts.joinToString(" · ")
     composerMeta.text = if (suffix.isEmpty()) metaBase else SpannableStringBuilder(metaBase).append(" · ").append(suffix)
   }
@@ -3581,12 +3599,14 @@ class NativeChatView(private val activity: Activity, private val shell: ShellAct
     View(context).apply {
       // 透明端必须与纸色同 RGB，否则 ARGB 插值会在中间画出灰带。
       val clear = paper and 0x00FFFFFF
-      val colors = if (top) intArrayOf(paper, clear) else intArrayOf(clear, paper)
+      // GradientDrawable 的方向指「第一个颜色在哪一端」：
+      // 顶部遮罩实色在上 → TOP_BOTTOM；底部遮罩实色在下 → BOTTOM_TOP。
+      // 两端都用 [实色, 透明]，别再给底部反着排颜色，否则渐变上下颠倒。
       background = android.graphics.drawable.GradientDrawable().apply {
         shape = android.graphics.drawable.GradientDrawable.RECTANGLE
         orientation = if (top) android.graphics.drawable.GradientDrawable.Orientation.TOP_BOTTOM
           else android.graphics.drawable.GradientDrawable.Orientation.BOTTOM_TOP
-        setColors(colors)
+        colors = intArrayOf(paper, clear)
       }
     }
 
@@ -4010,12 +4030,18 @@ class NativeChatView(private val activity: Activity, private val shell: ShellAct
    * 整屏跳底会把刚点开行的上下相邻行一起挤出视口，看起来像「其它行消失了」。
    */
   private fun revealRow(row: View) {
-    val rowLoc = IntArray(2)
-    row.getLocationOnScreen(rowLoc)
-    val scrollLoc = IntArray(2)
-    scroll.getLocationOnScreen(scrollLoc)
-    val y = scroll.scrollY + (rowLoc[1] - scrollLoc[1]) - scroll.height / 3
-    scroll.smoothScrollTo(0, if (y < 0) 0 else y)
+    // 展开会撑高行内容，必须等这一帧测量完再定位，否则按旧高度算出的 scrollY 会让
+    // 展开部分落在输入框下面。定位到可视区偏上，给展开内容留出向下的空间。
+    row.post {
+      if (row.parent == null) return@post
+      val rowLoc = IntArray(2)
+      row.getLocationOnScreen(rowLoc)
+      val scrollLoc = IntArray(2)
+      scroll.getLocationOnScreen(scrollLoc)
+      val topInScroll = rowLoc[1] - scrollLoc[1]
+      val target = scroll.scrollY + topInScroll - Theme.dp(activity, 24f)
+      scroll.smoothScrollTo(0, if (target < 0) 0 else target)
+    }
   }
 
   /**

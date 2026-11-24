@@ -86,7 +86,7 @@ export function redactStatus(s) {
     tunnelQr: s?.tunnelQr ?? null,
     tunnelState: s?.tunnelState ?? { phase: 'idle' },
     tunnelConfig: s?.tunnelConfig
-      ?? { mode: 'quick', hostname: '', tokenSet: false, relayUrl: '', relaySecretSet: false },
+      ?? { mode: 'self', relayUrl: '', relaySecretSet: false, relayInstanceId: '' },
     dshPort: s?.dshPort ?? null,
     // 直连隧道：只有可读状态（没有身份串、没有手机公钥）
     tailcat: s?.tailcat

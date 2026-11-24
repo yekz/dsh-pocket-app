@@ -148,45 +148,12 @@ test('setCustomPin / rotateAccessToken（issue #33）：8–64 位字母数字�
   assert.match(cleared, /^[a-z2-9]{16}$/, '重置为随机 16 位安全 PIN');
 }));
 
-// ---------- 命名隧道配置（issue #66：固定公网域名） ----------
-
-test('隧道模式：Cloudflare 通路关闭后只有自建中转（旧值自动归一）', () => withHome(async () => {
-  const { tunnelMode, setTunnelMode } = await import('../lib/settings.mjs');
-  assert.equal(tunnelMode(), 'self', '默认就是自建中转');
-  assert.equal(setTunnelMode('named'), 'self', '选命名隧道也落到自建中转');
-  assert.equal(tunnelMode(), 'self', '命名值读出仍是自建中转');
-  assert.equal(setTunnelMode('quick'), 'self', '选随机域名也落到自建中转');
-  assert.equal(tunnelMode(), 'self', '随机域名值读出仍是自建中转');
-  assert.equal(setTunnelMode('self'), 'self', '自建中转');
-  assert.throws(() => setTunnelMode('other'), /quick、named 或 self/, '非法模式拒绝');
-}));
-
-test('Tunnel Token（issue #66）：设置/清除持久化；过短/非法字符拒绝', () => withHome(async () => {
-  const { tunnelToken, setTunnelToken, settingsPath } = await import('../lib/settings.mjs');
-  const tok = 'eyJhIjoiY2xvdWRmbGFyZS10b2tlbi1leGFtcGxlLXZhbHVlIn0';
-  assert.equal(tunnelToken(), '', '默认未配置');
-  assert.equal(setTunnelToken(tok), tok, '设置成功');
-  assert.equal(tunnelToken(), tok, '持久化生效');
-  const raw = JSON.parse(readFileSync(settingsPath(), 'utf8'));
-  assert.equal(raw.tunnelToken, tok, 'settings.json 内容正确');
-  assert.throws(() => setTunnelToken('short'), /Token/, '过短拒绝');
-  assert.throws(() => setTunnelToken('has space in it and that is bad!!'), /Token/, '非法字符拒绝');
-  assert.equal(setTunnelToken(''), '', '空字符串清除');
-  assert.equal(tunnelToken(), '', '清除生效');
-}));
-
-test('固定域名（issue #66）：URL 粘贴归一化、设置/清除持久化、非法域名拒绝', () => withHome(async () => {
-  const { tunnelHostname, setTunnelHostname } = await import('../lib/settings.mjs');
-  assert.equal(tunnelHostname(), '', '默认未配置');
-  // 粘贴完整 URL → 归一化为裸域名
-  assert.equal(setTunnelHostname('https://Pocket.Example.com/'), 'pocket.example.com', 'URL 归一化（含大小写）');
-  assert.equal(tunnelHostname(), 'pocket.example.com', '持久化生效');
-  assert.equal(setTunnelHostname(' sub.other.org:443 '), 'sub.other.org', '带端口/空白归一化');
-  assert.throws(() => setTunnelHostname('localhost'), /域名/, '无点主机名拒绝（那是局域网域）');
-  assert.throws(() => setTunnelHostname('192.168.1.5'), /域名/, '裸 IP 拒绝');
-  assert.throws(() => setTunnelHostname('bad host name'), /域名/, '含空格拒绝');
-  assert.equal(setTunnelHostname(''), '', '空字符串清除');
-  assert.equal(tunnelHostname(), '', '清除生效');
+test('旧隧道设置项已删除：不再提供模式/token/域名读写', () => withHome(async () => {
+  const settings = await import('../lib/settings.mjs');
+  const retiredBinPath = ['cloud', 'flaredPath'].join('');
+  for (const key of ['tunnelMode', 'setTunnelMode', 'tunnelToken', 'setTunnelToken', 'tunnelHostname', 'setTunnelHostname', retiredBinPath, 'set' + retiredBinPath[0].toUpperCase() + retiredBinPath.slice(1)]) {
+    assert.equal(key in settings, false, '' + key + ' 不应再导出');
+  }
 }));
 
 // ---------- 恢复出厂设置 ----------
@@ -194,14 +161,13 @@ test('固定域名（issue #66）：URL 粘贴归一化、设置/清除持久化
 test('恢复出厂设置：清空全部设置 + 重设随机密码（开关回到默认）', () => withHome(async () => {
   const settings = await import('../lib/settings.mjs');
   const { setCustomPin, getAccessToken, resetPocketState } = await import('../lib/index.js');
-  // 先把设置搞成非默认：关掉开关、切命名隧道、填 Token/域名、自定义密码
+  // 先把设置搞成非默认：关掉开关、填自建中转、自定义密码
   settings.setLanEnabled(false);
   settings.setLanAuthEnabled(false);
   settings.setMobileRightbarEnabled(true);
   settings.setLanIpOverride('10.0.0.7');
-  settings.setTunnelMode('named');
-  settings.setTunnelToken('eyJhIjoiY2xvdWRmbGFyZS10b2tlbi1leGFtcGxlLXZhbHVlIn0');
-  settings.setTunnelHostname('pocket.example.com');
+  settings.setRelayUrl('wss://relay.example.test/_relay/connect');
+  settings.setRelaySecret('a-long-test-relay-secret-value-with-32-chars');
   const customPublic = setCustomPin('public', 'aB3xY9k2');
   const customLan = setCustomPin('lan', '77775555');
   assert.equal(existsSync(settings.settingsPath()), true, '设置文件已写入');
@@ -217,9 +183,8 @@ test('恢复出厂设置：清空全部设置 + 重设随机密码（开关回�
   assert.equal(settings.lanAuthEnabled(), true, '访问密码恢复默认开');
   assert.equal(settings.mobileRightbarEnabled(), true, '手机端右边栏恢复默认开');
   assert.equal(settings.lanIpOverride(), '', '局域网地址恢复自动');
-  assert.equal(settings.tunnelMode(), 'self', '公网模式恢复自建中转');
-  assert.equal(settings.tunnelToken(), '', 'Tunnel Token 已清空');
-  assert.equal(settings.tunnelHostname(), '', '固定域名已清空');
+  assert.equal(settings.relayUrl(), '', '自建中转地址已清空');
+  assert.equal(settings.relaySecret(), '', '注册密钥已清空');
   assert.equal(settings.pinCustom('public'), false, '公网自定义标记已清除');
   assert.equal(settings.pinCustom('lan'), false, '局域网自定义标记已清除');
   assert.equal(getAccessToken(), after.accessToken, '读到的公网密码与返回一致');
@@ -243,18 +208,11 @@ test('代理端口（issue #70）：默认 0（用 3081）；持久化、清除'
   assert.equal(setProxyPort(80), 80, '合法端口生效');
 }));
 
-test('cloudflared 路径（issue #45）：默认空、可设可清', async () => withHome(async () => {
-  const { cloudflaredPath, setCloudflaredPath, settingsPath } = await import('../lib/settings.mjs');
-  assert.equal(cloudflaredPath(), '', '默认空');
-  assert.equal(setCloudflaredPath('/usr/local/bin/cloudflared'), '/usr/local/bin/cloudflared', '设置后立即返回');
-  assert.equal(cloudflaredPath(), '/usr/local/bin/cloudflared', '重新读取生效');
-  const raw = JSON.parse(readFileSync(settingsPath(), 'utf8'));
-  assert.equal(raw.cloudflaredPath, '/usr/local/bin/cloudflared', 'settings.json 字段正确');
-  // 清除
-  assert.equal(setCloudflaredPath(''), '', '空字符串清除');
-  assert.equal(cloudflaredPath(), '', '清除后回到默认');
-  // 空格 trim
-  assert.equal(setCloudflaredPath('  /opt/cf/cloudflared  '), '/opt/cf/cloudflared', '自动 trim');
+test('旧隧道下载模块已删除：公网只保留自建中转', () => withHome(async () => {
+  const settings = await import('../lib/settings.mjs');
+  const retiredBinPath = ['cloud', 'flaredPath'].join('');
+  assert.equal(retiredBinPath in settings, false, '旧的二进制路径设置项不再导出');
+  assert.equal(existsSync(new URL('../lib/tunnel.mjs', import.meta.url)), false, '隧道下载模块不再存在');
 }));
 
 // ---------- 自建中转配置（self 模式） ----------

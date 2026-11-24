@@ -129,9 +129,9 @@ class FootBarView(activity: Activity, private val shell: ShellActions) : FrameLa
       LinearLayout.LayoutParams(dp(HIT_DP), dp(HIT_DP)),
     )
 
-    todoLabel = Theme.text(activity, 11f, p.faint, Theme.Face.MONO)
-    agentLabel = Theme.text(activity, 11f, p.faint, Theme.Face.MONO)
-    timelineTitleLabel = Theme.text(activity, 10f, p.faint, Theme.Face.SERIF).apply {
+    todoLabel = Theme.text(activity, 11f, p.ink, Theme.Face.MONO)
+    agentLabel = Theme.text(activity, 11f, p.ink, Theme.Face.MONO)
+    timelineTitleLabel = Theme.text(activity, 11f, p.ink, Theme.Face.SERIF).apply {
       // Theme.text 默认 1.15 行距，两行胶囊按这个行距会顶出 40dp 底栏、下缘被屏幕裁掉。
       setLineSpacing(0f, 1f)
     }
@@ -423,9 +423,10 @@ class FootBarView(activity: Activity, private val shell: ShellActions) : FrameLa
       return
     }
     capsule.background = null
-    timelineTitleLabel.setTextColor(p.ink2)
-    todoLabel.setTextColor(if ((lastTodo?.inProgress ?: 0) > 0) p.lan else p.faint)
-    agentLabel.setTextColor(if ((lastAgent?.running ?: 0) > 0) p.lan else p.faint)
+    // 两行默认都用主文字色（深色主题是白），颜色只用来标「正在动」。
+    timelineTitleLabel.setTextColor(p.ink)
+    todoLabel.setTextColor(if ((lastTodo?.inProgress ?: 0) > 0) p.lan else p.ink)
+    agentLabel.setTextColor(if ((lastAgent?.running ?: 0) > 0) p.lan else p.ink)
     goalGlyph.setColor(p.lan)
   }
 

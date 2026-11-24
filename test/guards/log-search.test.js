@@ -1,6 +1,6 @@
 import { test } from 'node:test';
 import assert from 'node:assert/strict';
-import { readFileSync } from 'node:fs';
+import { existsSync, readFileSync } from 'node:fs';
 
 const read = (rel) => readFileSync(new URL(`../../${rel}`, import.meta.url), 'utf8');
 
@@ -45,7 +45,7 @@ test('搜索框加在正文之上，正文顶距要把搜索框高度算进去',
 });
 
 // 日志分级：Rust 每行写 [INFO]/[WARN]/[ERROR]，日志页据此筛选与分色。
-// 等级名必须与 Rust native_log.rs 的 Level::tag()、ipc-fetch.js 的 emit 同值。
+// JS 侧的 ipc-fetch 源已随聊天页删除；Rust 等级解析与日志页标签仍须一致。
 
 test('日志页按 [LEVEL] 分级筛选，可切换全部/info/warn/error', () => {
   const log = read('app/src-tauri/android/native/LogView.kt');
@@ -66,12 +66,10 @@ test('分级日志按等级上色：warn 琥珀、error 红、info 中性', () =
   assert.ok(/colorForTag/.test(log), '按等级取色的映射函数要在渲染时被调用');
 });
 
-test('ipc-fetch 与 Rust native_log 的等级名一致（info/warn/error）', () => {
-  const js = read('app/src/ipc-fetch.js');
+test('JS 日志源已删除，Rust 等级解析仍完整', () => {
+  assert.equal(existsSync(new URL('../../app/src/ipc-fetch.js', import.meta.url)), false,
+    'ipc-fetch.js 不应存在');
   const rs = read('app/src-tauri/src/native_log.rs');
-  for (const level of ['info', 'warn', 'error']) {
-    assert.ok(js.includes(`'${level}'`), `ipc-fetch 要用 '${level}' 等级`);
-  }
   assert.ok(/"warn" \| "warning"/.test(rs), 'Rust 解析要认 warn/warning');
   assert.ok(/"error" \| "err"/.test(rs), 'Rust 解析要认 error/err');
   assert.ok(/Level::Info => "INFO"/.test(rs), 'Rust info 标签是 INFO');

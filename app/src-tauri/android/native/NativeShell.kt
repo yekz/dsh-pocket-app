@@ -222,6 +222,9 @@ class NativeShell(
 
   /** 最近一次线路状态与快照，供各层重画。 */
   override var statuses: List<LineStatus> = emptyList()
+  override var promptHint: String = ""
+  override var chatBusy: Boolean = false
+  override var chatElapsed: String = ""
 
   /** 开着的诊断面板，以及它显示的那台机器。状态推送来了只回填这一张。 */
   private var heartbeat: HeartbeatPanel? = null
@@ -1158,7 +1161,7 @@ class NativeShell(
     // 横屏整屏都给页面用：0.3.85 在横屏把 #__pocket_top 整个 display:none 掉，
     // 因为那时正文已经是电脑版布局，机器名与延时没有位置也不该抢高度。
     topBar?.visibility = topBarVisibility()
-    topBar?.render(bootstrap, statuses, sessionTitle(), snapshotPlatform(), currentServerId)
+    topBar?.render(bootstrap, statuses, sessionTitle(), snapshotPlatform(), currentServerId, promptHint)
   }
 
   /**

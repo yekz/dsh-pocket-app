@@ -12,8 +12,7 @@
 app/src/                         app/index.html + src/main.js（入口 <script type=module src="/src/main.js"> index.html:211）
   main.js 1900   路由/视图/连接/抽屉/扫码/更新
   style.css 1118 本地页设计变量
-  chat.jsx 625   本地聊天页（CopilotKit v2，动态 import）
-  shell-embed.js 199  已退役 iframe 池（main.js 不再引用，文件头 1-3 行）
+  chat.jsx       本地聊天页（自管 React + native 数据面 SSE，动态 import）
   ipc-fetch.js 172 / history*.js / chat-*.js / split-layout.js / view-mode-store.js / update.js 等
 
 client/
@@ -71,9 +70,8 @@ client/
 | 代理端口 | number 输入 1–65535；`portDraft` 草稿、`portBusy` 禁用保存、`portSaved` 绿色提示；`proxyPortSetting !== proxyPort` 时显示「重启后生效」 | `index.jsx:647-667, 805-828` |
 | 公网访问 | `tunnelUrl ? 关闭公网（红字次级按钮）: 开启公网访问（主按钮，disabled=busy\|\|tunnelStarting）`；开启前必弹免责确认；进度态 downloading/starting/registering 带秒数，error 红字 | `index.jsx:305-343, 582-584, 830-846` |
 | └ 二维码与防钓鱼 | `tunnelQr` + 按模式取提示；黄条「链接仅本次有效、勿收藏」 | `index.jsx:847-851` |
-| └ 地址模式 | 只剩「自建中转」一颗常亮按钮；随机域名/固定域名（Cloudflare）通路已关闭，相关 JS 仍保留但 UI 不展示 | `index.jsx:585-594, 853-857` |
+| └ 地址模式 | 只剩「自建中转」一颗常亮按钮；随机域名/固定域名（Cloudflare）代码已删除 | `index.jsx` 的隧道配置区 |
 | └ 自建中转（relay） | `selfMode && !relayCfg`→摘要（地址、密钥已配置/未配置）＋修改＋缺配置红字；`relayCfg`→地址/密钥输入（留空保持原值）、保存/取消、说明与警告、错误行 | `index.jsx:364-377, 606-610, 900-942` |
-| └ 固定域名（named，遗留路径） | `namedMode && !tunnelCfg`→摘要/Token 状态/修改；`tunnelCfg`→域名+Token 表单、安全提示、错误；当前 UI 不可达（Cloudflare 通路关闭） | `index.jsx:348-362, 602-605, 859-899` |
 | └ 公网访问密码 | `status.tokenSet` 时显示掩码＋自定义；`publicPinCustom` 提示；按模式追加安全警告 | `index.jsx:514-535, 945-957` |
 | Tailcat 直连 | `Switch(tailcat.enabled===true)`；说明「连上内网/中转自动配对，无配对码 UI」 | `index.jsx:478-487, 962-969` |
 | 手机端右边栏 | `Switch(mobileRightbarEnabled !== false)`；写入 `body[data-dsh-pocket-mobile-rightbar]` 并派发事件，供 `mobileApply` 同步 | `index.jsx:57-61, 467-476, 971-977` |
@@ -111,7 +109,6 @@ client/
 | 远程页 → 本地页跳转 | 桌面 `dshpocket://<view>`；手机真导航 `http://tauri.localhost/?pocket_view=<view>`；SDK 侧不读远程 DOM | `lib.rs:6718-6732, 6759-6773`；`main.js:493-496` |
 | 远程页 → 本地页会话定位 | `pocket_server` / `pocket_session` 参数，本地页走 `invoke('connect')` 验 PIN 再导航；原生模式直接 `openChatView` 不 connect 远程整页 | `main.js:1712-1775` |
 | client 暴露给壳的钩子 | `__dshPocketOpenSession` / `__dshPocketOpenInWorkspace` / `__dshPocketNewSession` / `__dshPocketArchiveSession`；`postMessage` 只认 `event.source===parent`；`__dshPocketReady` 标记 | `index.jsx:1099-1252` |
-| 已退役 iframe 池 | `shell-embed.js` 仅留纯函数供测试，main.js 不再引用（跨站 iframe 带不上凭据） | `shell-embed.js:1-3` |
 
 ## 3. 移动端适配规则（写进设计规范的硬约束）
 

@@ -7,7 +7,7 @@ import { readFileSync } from 'node:fs';
 const root = new URL('../../', import.meta.url);
 const read = (rel) => readFileSync(new URL(rel, root), 'utf8');
 const panel = read('app/src-tauri/android/native/NativeInlinePanel.kt');
-const caps = read('lib/agui-capabilities.mjs');
+const caps = read('lib/native/capabilities.mjs');
 
 test('无描述的模型行不占 40dp 固定高度，有描述才用双行高度', () => {
   assert.match(panel, /val minH = if \(row\.sub\.isNullOrEmpty\(\)\)/, '行高按 sub 是否为空分支');

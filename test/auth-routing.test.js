@@ -6,7 +6,7 @@ import { readFileSync } from 'node:fs';
 import { tmpdir } from 'node:os';
 import { join } from 'node:path';
 import { tokenForHost, credentialKindForHost, isLanOverrideHost, rotateAccessToken } from '../lib/index.js';
-import { setLanIpOverride, setLanAuthEnabled, lanIpOverride, setPinCustom, setTunnelMode } from '../lib/settings.mjs';
+import { setLanIpOverride, setLanAuthEnabled, lanIpOverride, setPinCustom } from '../lib/settings.mjs';
 
 let tmpHome = null;
 let savedHome = null;
@@ -86,7 +86,7 @@ test('登录页凭据语义：自建中转地址固定，所有 PIN 都可长期
   setPinCustom('public', false);
 
   assert.equal(credentialKindForHost('192.168.1.5:3081'), 'persistent', 'LAN 自动 PIN 持久到手动刷新');
-  // Cloudflare 随机域名那条路已关闭：公网地址按实例固定，公网 PIN 不再轮换
+  // 公网地址按中转实例固定，公网 PIN 不再随隧道启停轮换
   assert.equal(credentialKindForHost('device.dsh-pocket.chonghuo.vip:8443'), 'persistent', '自建中转 PIN 长期有效');
 
   setPinCustom('public', true);

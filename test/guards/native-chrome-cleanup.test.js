@@ -11,6 +11,20 @@ test('顶栏不再画底部分隔线', () => {
   assert.doesNotMatch(top(), /addView\(divider/, '顶栏底部那条 1dp 线要去掉');
 });
 
+test('消息区两端渐变方向正确：实色贴边、透明朝内', () => {
+  const src = chat();
+  assert.match(src, /colors = intArrayOf\(paper, clear\)/, '两端都用实色在前、透明在后');
+  assert.match(src, /Orientation\.TOP_BOTTOM[\s\S]{0,120}Orientation\.BOTTOM_TOP/,
+    '顶部朝下渐隐、底部朝上渐隐');
+});
+
+test('顶栏背景是纸色向下渐隐', () => {
+  const src = top();
+  assert.match(src, /topBarBackground/, '顶栏用渐变背景');
+  assert.match(src, /GradientDrawable\.Orientation\.TOP_BOTTOM/, '从上到下渐隐');
+  assert.match(src, /p\.surface and 0x00FFFFFF/, '透明端同 RGB，不起灰带');
+});
+
 test('顶栏不再画平台图标，抽屉仍保留平台字形', () => {
   assert.doesNotMatch(top(), /Glyphs\.Platform/, '顶栏平台图标要去掉');
   assert.match(readNative('DrawerView.kt'), /Glyphs\.Platform/, '抽屉的机器图标不受影响');
@@ -22,7 +36,7 @@ test('延时读数不再带绿点', () => {
 
 test('标题在整条顶栏里绝对居中', () => {
   const src = top();
-  assert.match(src, /addView\(title, FrameLayout\.LayoutParams/, '标题走外层 FrameLayout 居中');
+  assert.match(src, /addView\(titleBox, FrameLayout\.LayoutParams/, '标题组走外层 FrameLayout 居中');
   assert.match(src, /Gravity\.CENTER/, '标题用 Gravity.CENTER 定位');
 });
 

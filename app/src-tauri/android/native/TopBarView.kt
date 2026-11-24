@@ -28,6 +28,10 @@ import androidx.core.view.WindowInsetsCompat
 class TopBarView(activity: Activity, private val shell: ShellActions) : FrameLayout(activity) {
 
   private val title: TextView
+  /** 会话进行中：标题左侧的呼吸绿点，取代消息区的「正在思考」行。 */
+  private val livePulse: Glyphs.Pulse
+  /** 顶栏第二行：最近一句用户消息，字号与聊天页统计行一致。 */
+  private val subtitle: TextView
   private val meta: LinearLayout
   private val laneRow: LaneRow
   /** 实时下载速率：线路读数下面一行，安静的时候写 0 B/s。 */
@@ -38,12 +42,22 @@ class TopBarView(activity: Activity, private val shell: ShellActions) : FrameLay
 
   init {
     val p = Theme.palette(activity)
-    setBackgroundDrawable(Theme.rounded(p.surface))
+    setBackgroundDrawable(topBarBackground(p))
 
     title = Theme.text(activity, 14.5f, p.ink, Theme.Face.SERIF_BOLD).apply {
       maxLines = 1
       ellipsize = TextUtils.TruncateAt.END
       gravity = Gravity.CENTER
+    }
+    livePulse = Glyphs.Pulse(activity, p.pulse, 8f, pulsing = true).apply {
+      visibility = View.GONE
+    }
+    // 副标题与统计行同字号 10.5f，只显示最近一句用户消息的一行摘要。
+    subtitle = Theme.text(activity, 10.5f, p.muted, Theme.Face.SANS).apply {
+      maxLines = 1
+      ellipsize = TextUtils.TruncateAt.END
+      gravity = Gravity.CENTER
+      visibility = View.GONE
     }
 
     laneRow = LaneRow(activity)
@@ -73,9 +87,27 @@ class TopBarView(activity: Activity, private val shell: ShellActions) : FrameLay
     }
     addView(row, FrameLayout.LayoutParams(ViewGroup.LayoutParams.MATCH_PARENT, dp(BAR_DP)))
 
-    // 标题绝对居中：放在外层 FrameLayout，左右读数宽度变化不把它推偏。
-    // 标题在 row 之后 addView，绘制层级更高；右侧 meta 被点按切换模式时标题不挡点击。
-    addView(title, FrameLayout.LayoutParams(
+    // 标题组绝对居中：标题 + 第二行副标题一起放在外层 FrameLayout，
+    // 左右读数宽度变化不把它推偏。标题组在 row 之后 addView，绘制层级更高。
+    val titleRow = LinearLayout(activity).apply {
+      orientation = LinearLayout.HORIZONTAL
+      gravity = Gravity.CENTER_VERTICAL
+      // 原生模式线路读数已移到统计行，这里点标题就是切回网页模式的入口。
+      isClickable = true
+      isFocusable = true
+      setOnClickListener { shell.toggleViewMode() }
+      addView(livePulse, LinearLayout.LayoutParams(dp(8f), dp(8f)).apply { marginEnd = dp(3f) })
+      addView(title, LinearLayout.LayoutParams(0, ViewGroup.LayoutParams.WRAP_CONTENT, 1f))
+    }
+    val titleBox = LinearLayout(activity).apply {
+      orientation = LinearLayout.VERTICAL
+      gravity = Gravity.CENTER_HORIZONTAL
+      addView(titleRow)
+      addView(subtitle, LinearLayout.LayoutParams(
+        ViewGroup.LayoutParams.WRAP_CONTENT, ViewGroup.LayoutParams.WRAP_CONTENT,
+      ).apply { topMargin = dp(1f) })
+    }
+    addView(titleBox, FrameLayout.LayoutParams(
       ViewGroup.LayoutParams.WRAP_CONTENT, ViewGroup.LayoutParams.WRAP_CONTENT, Gravity.CENTER,
     ).apply {
       width = (activity.resources.displayMetrics.widthPixels * 0.5f).toInt()
@@ -109,10 +141,18 @@ class TopBarView(activity: Activity, private val shell: ShellActions) : FrameLay
     sessionTitle: String? = null,
     hostPlatform: String = "",
     serverId: String = "",
+    promptHint: String = "",
   ) {
     val p = Theme.palette(context)
-    setBackgroundDrawable(Theme.rounded(p.surface))
+    setBackgroundDrawable(topBarBackground(p))
     title.setTextColor(p.ink)
+    // 原生模式：延时与网速移到聊天页统计行，顶栏只留标题与副标题。
+    // 网页模式：顶栏恢复线路读数，聊天页不显示，读数回到这里。
+    meta.visibility = if (bootstrap.viewMode == "native") View.GONE else View.VISIBLE
+    livePulse.visibility = if (shell.chatBusy) View.VISIBLE else View.GONE
+    livePulse.setRunning(shell.chatBusy)
+    subtitle.text = promptHint
+    subtitle.visibility = if (promptHint.isEmpty()) View.GONE else View.VISIBLE
     // 顶栏说的是「当前正在看的这台」。早先取 `statuses` 里第一个在线的机器，
     // 地址簿第一台是 Mac 时，点开别的机器会话，图标和两条线路读数都还停在 Mac 上。
     // [serverId] 为空（还没打开过任何机器）才退回「第一个在线」。
@@ -163,6 +203,18 @@ class TopBarView(activity: Activity, private val shell: ShellActions) : FrameLay
    * 这里不接的话，点顶栏空白会落到下面那一层 WebView 上。
    */
   override fun onTouchEvent(ev: MotionEvent): Boolean = true
+
+  /**
+   * 顶栏背景：纸色从上到下渐隐，正文在顶栏下缘自然淡出，不是一条硬切边。
+   *
+   * 透明端必须与纸色同 RGB，否则 ARGB 插值会把中间染成灰带。
+   */
+  private fun topBarBackground(p: Theme.Palette): android.graphics.drawable.GradientDrawable =
+    android.graphics.drawable.GradientDrawable().apply {
+      shape = android.graphics.drawable.GradientDrawable.RECTANGLE
+      orientation = android.graphics.drawable.GradientDrawable.Orientation.TOP_BOTTOM
+      colors = intArrayOf(p.surface, p.surface and 0x00FFFFFF)
+    }
 
   private fun dp(value: Float): Int = Theme.dp(context, value)
 

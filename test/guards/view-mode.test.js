@@ -181,8 +181,14 @@ test('原生 chat 判定前先拉取会话快照写进 sessionsData，兜底链�
   const boot = main.slice(0, chatAt);
   assert.match(
     boot,
-    /invoke\(\s*['"]sessions_refresh['"]\s*\)[\s\S]{0,240}sessionsData\s*=/,
-    'chat 判定之前要拉 sessions_refresh 并把结果写进 sessionsData，否则原生页必然空态',
+    /invoke\(\s*['"]sessions_refresh['"]\s*\)[\s\S]{0,240}(?:sessionsData\s*=|applySessions\s*\()/,
+    'chat 判定之前要拉 sessions_refresh 并把结果写回会话快照，否则原生页必然空态',
+  );
+  // 统一落点把「写回 sessionsData」与代次判定放在一处，兜底链扫的必须是这份快照。
+  assert.match(
+    main,
+    /function applySessions\([\s\S]{0,200}sessionsData\s*=/,
+    '会话快照应用函数必须写回 sessionsData，兜底链才有数据可扫',
   );
   // 没带落地参数时，兜底前必须等快照到位——用 await invoke 直接拿，或存成 promise 再 await 都算。
   assert.match(

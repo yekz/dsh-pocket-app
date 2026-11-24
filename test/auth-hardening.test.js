@@ -1,5 +1,5 @@
 // 认证加固回归测试：
-//   1) clientIp：cf-connecting-ip 只在 loopback 来源（cloudflared 回连）可信，
+//   1) clientIp：cf-connecting-ip 只在 loopback 来源（隧道回连）可信，
 //      非 loopback 来源一律用 socket 地址——否则能直连代理端口的人换个头就换
 //      一个身份，登录限速与握手计数形同虚设。
 //   2) POST /pocket-login：与主 PIN 比较走常量时间，且接受替代令牌
@@ -12,11 +12,11 @@ import { createHash } from 'node:crypto';
 
 import { clientIp, createPocketProxy } from '../lib/proxy.mjs';
 
-test('clientIp：仅本机（cloudflared 回连）来源才认 cf-connecting-ip', () => {
+test('clientIp：仅本机（隧道回连）来源才认 cf-connecting-ip', () => {
   assert.equal(
     clientIp({ headers: { 'cf-connecting-ip': '1.2.3.4' }, socket: { remoteAddress: '127.0.0.1' } }),
     '1.2.3.4',
-    'loopback 来源（隧道回连）认 Cloudflare 写入的真实客户端 IP',
+    'loopback 来源（隧道回连）认前置反代写入的真实客户端 IP',
   );
   assert.equal(
     clientIp({ headers: { 'cf-connecting-ip': '1.2.3.4' }, socket: { remoteAddress: '::ffff:127.0.0.1' } }),

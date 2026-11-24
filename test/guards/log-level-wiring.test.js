@@ -1,25 +1,25 @@
 import test from 'node:test';
 import assert from 'node:assert/strict';
-import { readFileSync } from 'node:fs';
+import { existsSync, readFileSync } from 'node:fs';
 
 const read = (rel) => readFileSync(new URL(`../../${rel}`, import.meta.url), 'utf8');
+const exists = (rel) => existsSync(new URL(`../../${rel}`, import.meta.url));
 
-// 日志分级全链路：ipc-fetch 发分级日志 → chat.jsx 经 PocketUI 桥上报 →
-// MainActivity UiBridge.logWrite → shell.logWrite → native_bridge LogWrite → native_log。
-// 任一层漏接，真机上「点了发送没回复」就又变成静默故障。钉在守卫里。
+// 日志分级链路原本是 ipc-fetch 发分级日志 → chat.jsx 经 PocketUI 桥上报 →
+// MainActivity → shell.logWrite → native_bridge → native_log。前两段随 React
+// 聊天页删除；Kotlin 桥与 Rust 落盘仍在跑，下面钉住这两段不被误删。
 
-test('ipc-fetch 的 log 回调是 (level, message) 双参', () => {
-  const js = read('app/src/ipc-fetch.js');
-  assert.match(js, /emit\('error'/, '空 id / invoke 失败走 error');
-  assert.match(js, /emit\('info'/, '请求与返回节点走 info');
-  assert.match(js, /level === 'error' \? console\.error/, '降级 console 也按等级分方法');
+test('JS 侧日志桥文件已删除', () => {
+  assert.equal(exists('app/src/ipc-fetch.js'), false, 'ipc-fetch.js 不应存在');
+  assert.equal(exists('app/src/chat.jsx'), false, 'chat.jsx 不应存在');
 });
 
-test('chat.jsx 把 ipc-fetch 日志经 PocketUI.logWrite 上报原生', () => {
-  const chat = read('app/src/chat.jsx');
-  assert.match(chat, /log:\s*logToNative/, 'createIpcFetch 要注入 log 回调');
-  assert.match(chat, /logToNative[\s\S]{0,200}PocketUI\?\.logWrite\?\.\(/,
-    '回调经 PocketUI.logWrite(level, message) 上报');
+test('主进程不再引用已删除的日志桥模块', () => {
+  const main = read('app/src/main.js');
+  for (const name of ['ipc-fetch.js', 'chat.jsx', 'capabilities.js']) {
+    assert.doesNotMatch(main, new RegExp(name.replace('.', '\\.')), `main.js 不得再引用 ${name}`);
+  }
+  assert.doesNotMatch(main, /logToNative/, '不得再组装 JS 分级日志回调');
 });
 
 test('MainActivity 桥有 logWrite → shell.logWrite', () => {

@@ -91,8 +91,10 @@ test('页眉点击只折叠统计区，产物区常驻不进折叠容器', () =>
   assert.match(card, /val details = LinearLayout\(activity\)/, '统计区独立容器');
   assert.match(card, /details\.visibility = View\.GONE/, '统计区默认收起');
   assert.match(card, /header\.setOnClickListener \{/, '页眉可点');
-  assert.match(card, /details\.visibility = if \(details\.visibility == View\.VISIBLE\) View\.GONE else View\.VISIBLE/,
-    '点页眉切换统计区');
+  assert.match(card, /val opening = details\.visibility != View\.VISIBLE/,
+    '点页眉判定是展开还是收起');
+  assert.match(card, /if \(opening\) revealRow\(header\)/,
+    '展开后自动上滚，明细不被输入区挡住');
   assert.match(card, /card\.addView\(details,/, '统计区是卡片子视图');
   assert.match(card, /val artifactsBox = LinearLayout\(activity\)/, '产物区独立容器');
   assert.match(card, /card\.addView\(artifactsBox,/, '产物区直接挂卡片');

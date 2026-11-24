@@ -43,6 +43,8 @@ class DrawerView(private val activity: Activity, private val shell: ShellActions
 
   /** 折叠起来的工作区，键是 [WorkspaceRow.foldKey]。构造时读一次，之后只在内存里改。 */
   private val folded: MutableSet<String> = loadFolded()
+  /** 折叠起来的电脑，键是机器 id 加前缀。与工作区分开存，避免一个 key 同时管两件事。 */
+  private val foldedServers: MutableSet<String> = loadFoldedServers()
 
   private val root = LinearLayout(activity)
   private val list = LinearLayout(activity)
@@ -354,11 +356,24 @@ class DrawerView(private val activity: Activity, private val shell: ShellActions
   private fun addServer(server: ServerSessions, p: Theme.Palette): Int {
     val tone = if (server.online) p.ink else p.faint
     val group = LinearLayout(context).apply { orientation = LinearLayout.VERTICAL }
+    // 机器下面所有内容（离线横幅 + 工作区）挂同一个容器：点机器头一次全收起/展开。
+    val bodyHost = LinearLayout(context).apply { orientation = LinearLayout.VERTICAL }
+    val serverKey = foldedServerKey(server.id)
 
     val head = LinearLayout(context).apply {
       orientation = LinearLayout.HORIZONTAL
       gravity = Gravity.CENTER_VERTICAL
       setPadding(dp(12f), 0, dp(14f), 0)
+      isClickable = true
+      isFocusable = true
+      contentDescription = foldLabel(server.name.takeIf { it.isNotEmpty() } ?: server.id, foldedServers.contains(serverKey))
+      setOnClickListener {
+        val nowFolded = !foldedServers.contains(serverKey)
+        if (nowFolded) foldedServers.add(serverKey) else foldedServers.remove(serverKey)
+        bodyHost.visibility = if (nowFolded) View.GONE else View.VISIBLE
+        contentDescription = foldLabel(server.name.takeIf { it.isNotEmpty() } ?: server.id, nowFolded)
+        saveFoldedServers()
+      }
     }
     val glyph = Glyphs.Platform(context, tone, topKind(server.platform), 15f)
     head.addView(glyph, LinearLayout.LayoutParams(dp(15f), dp(15f)).apply { rightMargin = dp(7f) })
@@ -380,7 +395,7 @@ class DrawerView(private val activity: Activity, private val shell: ShellActions
     if (!server.online) {
       // 离线不等于没会话：上一轮读到的项目与会话继续画，故障只写在机器下方这条横幅里。
       // 隐藏整块会让用户以为会话被删了，也失去离线时翻看上次内容的能力。
-      group.addView(
+      bodyHost.addView(
         offlineBanner(server.error.takeIf { it.isNotEmpty() } ?: "连不上这台电脑", p),
         match().apply {
           leftMargin = dp(14f)
@@ -455,7 +470,7 @@ class DrawerView(private val activity: Activity, private val shell: ShellActions
         wsRow.alpha = STALE_ALPHA
         body.alpha = STALE_ALPHA
       }
-      group.addView(
+      bodyHost.addView(
         wsRow,
         match().apply {
           height = dp(WS_ROW_DP)
@@ -466,15 +481,17 @@ class DrawerView(private val activity: Activity, private val shell: ShellActions
       for (session in sessions) {
         body.addView(sessionRow(server.id, session, p), match().apply { height = dp(ROW_DP) })
       }
-      group.addView(body, match())
+      bodyHost.addView(body, match())
       wsIndex++
       rendered += sessions.size
     }
 
     if (!server.online && rendered == 0) {
-      group.addView(note("上次也没有读到会话", p), wrap())
+      bodyHost.addView(note("上次也没有读到会话", p), wrap())
     }
 
+    bodyHost.visibility = if (foldedServers.contains(serverKey)) View.GONE else View.VISIBLE
+    group.addView(bodyHost, match())
     addGroup(group, p)
     return rendered
   }
@@ -630,8 +647,8 @@ class DrawerView(private val activity: Activity, private val shell: ShellActions
       )
       badge.addView(
         Theme.text(context, 10.5f, tone, Theme.Face.MONO).apply {
-          // 来源不同要能一眼分开：todos 画「n/m」，Timeline 的叶子计数前加一个「线」。
-          text = if (tasks.source == "timeline") "线${tasks.completed}/${tasks.total}" else "${tasks.completed}/${tasks.total}"
+          // 两种来源都画「n/m」：来源由图标与面板区分，计数前不再加「线」字。
+          text = "${tasks.completed}/${tasks.total}"
           includeFontPadding = false
         },
       )
@@ -1199,7 +1216,11 @@ class DrawerView(private val activity: Activity, private val shell: ShellActions
     }
 
     val strip = BeatStrip(context) { openHeartbeat(server) }.apply {
-      bind(line?.beat ?: emptyList(), line?.channel ?: "offline")
+      // 机器离线时把历史绿格降级：关机了还看到窗口里残留的绿点不合理。
+      // 在线时原样保留历史，退避期间仍能看出「刚才抖了一下」。
+      val beat = line?.beat ?: emptyList()
+      val shown = if (server.online) beat else beat.map { it.copy(level = Beat.DOWN, ms = null) }
+      bind(shown, line?.channel ?: "offline")
     }
     slots.add(LineSlot(server.id, strip, ::apply))
 
@@ -1271,6 +1292,28 @@ class DrawerView(private val activity: Activity, private val shell: ShellActions
   private fun saveFolded() {
     // apply() 异步落盘：commit() 在主线程做同步 IO，连点折叠会卡一下。
     prefs.edit().putString(KEY_FOLDED, JSONArray(folded.toList()).toString()).apply()
+  }
+
+  /** 机器折叠 key 加前缀：机器 id 可能和工作区 key 撞，分开存免得一处折叠影响另一处。 */
+  private fun foldedServerKey(serverId: String): String = "server:$serverId"
+
+  private fun loadFoldedServers(): MutableSet<String> {
+    val out = HashSet<String>()
+    val raw = prefs.getString(KEY_FOLDED_SERVER, null) ?: return out
+    try {
+      val arr = JSONArray(raw)
+      for (i in 0 until arr.length()) {
+        val key = arr.optString(i)
+        if (key.isNotEmpty()) out.add(key)
+      }
+    } catch (ignored: Throwable) {
+      out.clear()
+    }
+    return out
+  }
+
+  private fun saveFoldedServers() {
+    prefs.edit().putString(KEY_FOLDED_SERVER, JSONArray(foldedServers.toList()).toString()).apply()
   }
 
   private fun foldLabel(name: String, foldedNow: Boolean): String =
@@ -1637,6 +1680,8 @@ class DrawerView(private val activity: Activity, private val shell: ShellActions
   private companion object {
     const val PREFS = "dsh_pocket"
     const val KEY_FOLDED = "pocket.drawer.foldedWs"
+    /** 机器折叠态单独一个 key，不和工作区共用。 */
+    const val KEY_FOLDED_SERVER = "pocket.drawer.foldedServer"
     /** 抽屉顶部留白：0.3.85 没有把手，只留一点点呼吸。 */
     const val TOP_DP = 2f
     /** 四档行高：机器头 / 工作区抬头 / 会话行 / 进行中行。行高定死，内容撑不动它。 */

@@ -52,21 +52,7 @@
 
 ## §2 隧道与公网
 
-### §2.1 cloudflared 报 `error 1033` / 公网打不开，局域网正常
-
-- **现象**：隧道进程在跑、URL 有了，但访问返回 1033 或超时。
-- **根因**：本机代理 / VPN 的 TUN 或 `HTTP(S)_PROXY` 环境变量劫持了 cloudflared 到 Cloudflare 边缘的连接。
-- **判据**：`env | grep -i proxy` 有值，或 VPN/TUN 正在接管全局流量；临时关掉后恢复。
-- **姿势**：v2.11.1 起启动 cloudflared 时会剥离代理变量；仍有问题就关 TUN / 换网络，别去改隧道配置。
-
-### §2.2 Linux 上一直下载 cloudflared 失败
-
-- **现象**：设置页提示下载失败，公网入口起不来。
-- **根因**：安装包只带部分平台二进制；Linux 自动下载依赖 GitHub / 镜像可达性。
-- **判据**：`$DSH_HOME/dsh-pocket/bin/cloudflared` 不存在或不可执行。
-- **姿势**：从官方 release 手动装，设置页填 `cloudflaredPath`（或设 `DSH_POCKET_CLOUDFLARED`）。
-
-### §2.3 自建 relay 部署后 502 / 404，而不是 503
+### §2.1 自建 relay 部署后 502 / 404，而不是 503
 
 - **现象**：nginx 通了，但返回 502/404。
 - **根因**：`server/` 与 `lib/relay-protocol.mjs` 的相对位置被破坏，relay 进程起不来；或 nginx upstream 端口不对。
@@ -163,21 +149,14 @@
 - **判据**：构建日志里出现 `[patch-android] ...` 之后紧跟 `ReferenceError`；单独跑 `node tools/patch-android-gradle.mjs` 可立刻复现。
 - **姿势**：`test/guards/patch-android.test.js` 已锁住「调用 → 必须 import」与「missing 非空必须抛错」。跑构建时不要把输出接管道再看退出码，或直接看 `/tmp/build-android.log` 的 `exit=`。
 
-### §4.7 嵌入模式的 iframe 里登录成功，还是绕回登录页
-
-- **现象**：手机上开「嵌入模式」，在 iframe 的登录页输对密码，页面刷新一下又回到登录页；直连同一地址（不在 iframe 里）却正常。
-- **根因**：面板页在 `tauri.localhost`，iframe 指向 `http://192.168.x.x:3081`，两者**跨站**，`SameSite=Lax` 的登录 cookie 不会被带上；改 `SameSite=None` 必须同时 `Secure`，局域网明文 http 会被 Chromium 直接拒收。这不是密码错，也不是插件鉴权坏。
-- **判据**：DevTools 里 iframe 请求的 `Cookie` 头为空；`Set-Cookie` 带 `SameSite=Lax`（或 `None; Secure` 在 http 上被标黄/丢弃）；把同一页面用新标签直接打开（同站）就正常。
-- **姿势**：不要试图在 http 局域网上调 cookie 属性。让面板与被嵌入的机器同 site：App 用 Rust 本机反代把两者都放到 `127.0.0.1` 的不同端口（IP 做 site 时端口不算），见 `app/src-tauri/src/embed_proxy.rs` 与 `docs/ARCHITECTURE.md` §3 app/；公网 https 线路不进 iframe 池，列表里标「嵌入不可用」。
-
-### §4.8 Tauri 2 配置里写 `dangerousRemoteDomainIpcAccess` 直接启动失败
+### §4.7 Tauri 2 配置里写 `dangerousRemoteDomainIpcAccess` 直接启动失败
 
 - **现象**：为了给 `http://127.0.0.1:<port>` 的面板页开 IPC，往 `tauri.conf.json` 的 `app.security` 里加 `dangerousRemoteDomainIpcAccess`，App 起不来（配置解析报 unknown field）。
 - **根因**：那是 Tauri **v1** 的键；v2 的 `SecurityConfig` 用 `deny_unknown_fields`，且 v2 改成了「capability + remote URL 模式」。照 v1 文档抄必然踩。
 - **判据**：`tauri-utils` 的 `SecurityConfig` 里没有该字段；错误信息是 `unknown field 'dangerousRemoteDomainIpcAccess'`。
 - **姿势**：v2 用 `src-tauri/capabilities/*.json` 的 `remote: { urls: ["http://127.0.0.1:*"] }` + `local: false` + 显式 permissions，并且每个 App 命令要在 `src-tauri/permissions/*.toml` 里 `commands.allow` 列出（漏一个就那一块功能全瘫）；`test/guards/embed-proxy.test.js` 已锁住「能力只匹配 loopback」与「权限覆盖 generate_handler 全部命令」。
 
-### §4.9 Windows 上打安卓包：符号链接被拒 + 打好的 APK 被清理脚本删掉
+### §4.8 Windows 上打安卓包：符号链接被拒 + 打好的 APK 被清理脚本删掉
 
 - **现象**：Windows 上 `npm run android` 走两步才死。第一步 `cargo: 无法将"cargo"项识别为...`（在 bash/PowerShell 的 PATH 里没有 `%USERPROFILE%\.cargo\bin`）。补上后第二步 `failed to build Android app: Failed to create a symbolic link ... Creation symbolic link is not allowed for this system.` 更糟的是：`tools/clean-build.mjs --collect` 随后仍跑完并 `removed app/src-tauri/gen/android/app/build (0.17 GB)`，刚打好的 APK 一起没了。
 - **根因**：`tauri android build` 把 `target/<abi>/release/lib*.so` 符号链接进 `gen/android/app/src/main/jniLibs/<abi>/`，Windows 建符号链接要管理员权限或开发者模式。`clean-build.mjs --collect` 的白名单只认 `apk/universal/release/app-universal-release.apk`，`assembleArm64Release` 产出在 `apk/arm64/release/`，不在名单里被静默跳过，然后整个 `build/` 目录被删。
@@ -380,3 +359,10 @@
 - **根因**：`2e2ff09` 把 `Glyphs.Target` 作为独立 View 加进 `activePad`，排在 `activeScroll` 之前；目标信号只传布尔值，没有会话归属。守卫 `native-shell-bars.test.js` 旧用例只查「DrawerView 里有 `Glyphs.Target`」，挂在哪都算过，所以没拦住。
 - **判据**：`grep -n 'Glyphs.Target' DrawerView.kt` 只应出现在 `activeRow` 里；`activePad` 初始化段不应出现靶心或 `goalGlyph`。真机判据：靶心贴在某条进行中行的任务/智能体计数旁，区顶不再单独占一行。
 - **姿势**：有归属的状态图标一律画在归属行内，并透传归属 id（`renderGoal(active, sessionId)`）；行不在列表里就不画，别为了「有个地方放」凭空造一行或把图标挂到区顶。守卫断言落到函数块内（`bodyOf`），不只查全文件出现了某个类名。
+
+### 5.24 历史工具行拿 step 区间当执行时间（同现象第二次）
+
+- **现象**：原生回放里工具行显示 16.0 s、109.9 s，而事件里的 `tool/call → tool/result` 只有 263 ms、89 519 ms。第一次出现是墙钟空档（小时级），这次是 step 区间（含模型推理）。
+- **根因**：`lib/native/history.mjs` 的 `endMsFor` 用 `step/start → step/end` 当工具执行时长。目标会话里 `step/start` 之后约 28 s 才落 `assistant/message`，工具调用在推理之后，step 区间几乎全是推理时间。
+- **判据**：解码 `session.v4.jsonl.zstd`，对同一 `callId` 比较 `tool/result.time − tool/call.time` 与 `step/end.time − step/start.time`。工具行秒数等于后者，即命中。`job/registered` / `job/settled` 的 `startedAt` / `finishedAt` 才是权威执行时长。
+- **姿势**：① 显示值优先用 job 计时，按 `jobId` 配对；② 没有 job 时用调用到结果的墙钟差；③ 结果落到别的 step、或间隔超过 `MAX_TOOL_GAP_MS`，就清零 `endMs`；④ 改 `endMs` 口径必须同时升 JS 与 Kotlin 的 `DURATION_VERSION`，旧缓存页才会重拉一次；⑤ 守卫要断言数值语义，只断言源码出现 `step/start` 这类字符串会放过错口径。

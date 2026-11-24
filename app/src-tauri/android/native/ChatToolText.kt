@@ -143,7 +143,7 @@ internal class ChatToolText(
     "advanced_search" -> "高级网页搜索"
     "apply_patch" -> "编辑补丁"
     "ask_user_question" -> "提问"
-    "bash" -> "运行命令"
+    "bash" -> "脚本"
     "cache_search" -> "搜索缓存页面"
     "check_design" -> "检查设计稿"
     "compare_design" -> "比对设计稿"
@@ -301,7 +301,7 @@ internal class ChatToolText(
     "plugin_market" -> "插件市场"
     "present" -> "交付文件"
     "preview_page" -> "预览设计页面"
-    "pwsh" -> "运行命令"
+    "pwsh" -> "脚本"
     "ralph" -> "循环工作流"
     "read" -> "读取"
     "read_image" -> "读取图片"
@@ -386,8 +386,9 @@ internal class ChatToolText(
     }
     val n = name.lowercase(Locale.ROOT)
     val keys = when {
+      // 命令类工具先显示真正执行的命令：只看 description 用户不知道跑了什么。
       n.contains("run_code") || n.contains("execute") || n.contains("shell") ||
-        n.contains("bash") || n.contains("terminal") -> arrayOf("description", "command", "cmd")
+        n.contains("bash") || n.contains("terminal") -> arrayOf("command", "cmd", "description")
       n.contains("read") || n.contains("cat") || n.contains("open") ->
         arrayOf("path", "file_path", "filePath", "url", "pattern")
       n.contains("search") || n.contains("grep") || n.contains("find") || n.contains("query") ->

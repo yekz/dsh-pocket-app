@@ -26,7 +26,7 @@ object SessionStore {
   const val FORMAT = "v1"
 
   /** 与 lib/native/history.mjs 的 DURATION_VERSION 同值，跨语言由守卫比对。 */
-  const val DURATION_VERSION = 2
+  const val DURATION_VERSION = 3
 
   private const val DIR_NAME = "native-session-cache"
   private const val PAGES_DIR = "pages"

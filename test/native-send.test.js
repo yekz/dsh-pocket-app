@@ -241,8 +241,8 @@ test('既无 apiProxy 又无网关时回 503 prompt-unavailable', async () => {
   assert.equal(res.statusCode, 503, '两代调用口都没有才回 503');
   assert.equal(JSON.parse(res.body).error, 'prompt-unavailable');
 });
-// 附件（图片）content part：宿主 session.prompt 只认内联 base64 的 image part
-// （lib/agui.mjs:278-282 的教训），所以原生端必须把 base64 原样塞进去，不能只给引用。
+// 附件（图片）content part：宿主 session.prompt 只认内联 base64 的 image part，
+// 所以原生端必须把 base64 原样塞进去，不能只给引用。
 test('parts 里的图片转成宿主 image part，排在文本之前', async () => {
   const calls = [];
   const { ctx } = okCtx(calls);

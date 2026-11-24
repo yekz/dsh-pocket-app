@@ -42,6 +42,26 @@ test('proxy 与 index 装配 nativeQueue 排队消息端点', () => {
   assert.match(service, /nativeQueue \? \{ nativeQueue \}/, 'service 应把 nativeQueue 透传给 proxy');
 });
 
+test('proxy / service / index 装配原生能力端点（模型/命令/提问）', () => {
+  const proxy = readFileSync(resolve(root, 'lib/proxy.mjs'), 'utf8');
+  const service = readFileSync(resolve(root, 'lib/service.mjs'), 'utf8');
+  const index = readFileSync(resolve(root, 'lib/index.js'), 'utf8');
+  assert.match(proxy, /NATIVE_CAPABILITIES_PATH/, 'proxy 应导入新能力端点路径');
+  assert.match(proxy, /nativeCapabilities && pathnameOf\(req\.url\) === NATIVE_CAPABILITIES_PATH/, 'proxy 应短路能力端点');
+  assert.match(service, /nativeCapabilities = null/, 'service 参数应含 nativeCapabilities');
+  assert.match(index, /nativeCapabilities,/, 'index 应把能力端点传给 service');
+});
+
+test('网页桥用的 POST 历史与 SSE 订阅在 proxy 上可达', () => {
+  const proxy = readFileSync(resolve(root, 'lib/proxy.mjs'), 'utf8');
+  assert.match(proxy, /NATIVE_HISTORY_PATH[\s\S]{0,200}\['GET', 'POST'\]\.includes\(req\.method\)/,
+    '历史端点同时接 GET 与 POST，POST 参数在 JSON body');
+  const shortAt = proxy.indexOf('native.handleRequest(req, res)');
+  const methodCheckAt = proxy.indexOf('NATIVE_STREAM_PATH', shortAt);
+  assert.ok(shortAt > 0 && (methodCheckAt === -1 || methodCheckAt > shortAt),
+    'SSE 流短路不按 method 拦截，POST 订阅照常返回事件流');
+});
+
 test('native 端点路径不与其他本地端点冲突', async () => {
   const { NATIVE_STREAM_PATH } = await import('../lib/native/stream.mjs');
   const proxy = readFileSync(resolve(root, 'lib/proxy.mjs'), 'utf8');

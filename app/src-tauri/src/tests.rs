@@ -16,7 +16,7 @@ fn normalize_view_mode_accepts_only_native_and_web() {
 /// 老 settings.json 没有 viewMode 字段：serde default 必须让它回落 web。
 #[test]
 fn settings_deserialize_defaults_view_mode_to_web() {
-    let s: Settings = serde_json::from_str(r#"{"loopbackPanel":true}"#).unwrap();
+    let s: Settings = serde_json::from_str(r#"{}"#).unwrap();
     assert_eq!(s.view_mode, "web", "老配置没有 viewMode 时要回落 web");
     let s2: Settings = serde_json::from_str(r#"{"viewMode":"native"}"#).unwrap();
     assert_eq!(s2.view_mode, "native");
@@ -913,23 +913,33 @@ fn sessions_candidates_tries_every_configured_line() {
     assert!(sessions_candidates(&bare, None).is_empty());
 }
 
-/// AG-UI 转发只放行本插件路径，杜绝被当成任意 URL 代理。
+/// native 流式桥只放行本插件的六条精确路径，杜绝被当成任意 URL 代理。
 #[test]
-fn agui_path_allowed_only_plugin_prefix() {
-    assert!(agui_path_allowed("/__dsh-pocket/agui/run"));
-    assert!(agui_path_allowed("/__dsh-pocket/agui/anything"));
-    assert!(!agui_path_allowed("/api/health"));
-    assert!(!agui_path_allowed("/__dsh-pocket/sessions"));
-    assert!(!agui_path_allowed("https://evil.example/__dsh-pocket/agui/run"));
-    assert!(!agui_path_allowed(""));
+fn native_stream_path_allowed_only_exact_plugin_paths() {
+    for path in [
+        "/__dsh-pocket/native/stream",
+        "/__dsh-pocket/native/capabilities",
+        "/__dsh-pocket/native/send",
+        "/__dsh-pocket/native/history",
+        "/__dsh-pocket/native/cancel",
+        "/__dsh-pocket/native/round-summary",
+    ] {
+        assert!(native_stream_path_allowed(path), "精确路径必须放行：{path}");
+    }
+    assert!(!native_stream_path_allowed("/api/health"));
+    assert!(!native_stream_path_allowed("/__dsh-pocket/sessions"));
+    assert!(!native_stream_path_allowed("/__dsh-pocket/native/unknown"));
+    assert!(!native_stream_path_allowed("/__dsh-pocket/native/stream/extra"));
+    assert!(!native_stream_path_allowed("https://evil.example/__dsh-pocket/native/stream"));
+    assert!(!native_stream_path_allowed(""));
 }
 
-/// AG-UI 转发地址带PIN且编码，与 sessions_url 同构。
+/// native 流式转发地址带 PIN 且编码，与 sessions_url 同构。
 #[test]
-fn agui_stream_url_carries_encoded_pin_and_path() {
+fn native_stream_url_carries_encoded_pin_and_path() {
     assert_eq!(
-        agui_stream_url("http://192.168.1.5:3081/", "ab 12", AGUI_RUN_PATH),
-        "http://192.168.1.5:3081/__dsh-pocket/agui/run?token=ab%2012"
+        native_stream_url("http://192.168.1.5:3081/", "ab 12", "/__dsh-pocket/native/stream"),
+        "http://192.168.1.5:3081/__dsh-pocket/native/stream?token=ab%2012"
     );
 }
 
@@ -1187,10 +1197,6 @@ fn sessions_targets_picks_one_line_per_machine() {
         st.servers.push(server());
         st.status.insert("s1".into(), status(true, true));
     }
-
-/// 回 Wi-Fi 后，SSE 订阅目标必须重新选内网（审计 R2）。
-/// 看门狗探通只清 lan_fail_streak、不把 lan_capable 置回 true；
-/// 若取数路径读原始标志，回 Wi-Fi 后会永远只订公网。
     let one = sessions_targets(&shared);
     assert_eq!(one.len(), 1, "一台机器只开一条长连接");
     assert_eq!(one[0].0, "s1");
@@ -1211,6 +1217,28 @@ fn sessions_targets_picks_one_line_per_machine() {
     shared.lock().unwrap().session_auth_hold
         .insert("s1".into(), Instant::now() + Duration::from_secs(120));
     assert!(sessions_targets(&shared).is_empty());
+}
+
+/// 回 Wi-Fi 后，SSE 订阅目标必须重新选内网（审计 R2）。
+/// 看门狗探通只清 lan_fail_streak、不把 lan_capable 置回 true；
+/// 若取数路径读原始标志，回 Wi-Fi 后会永远只订公网。
+#[test]
+fn sessions_targets_reconsiders_lan_after_capability_ttl() {
+    let shared = Shared::default();
+    {
+        let mut st = shared.lock().unwrap();
+        st.lan_capable = false;
+        st.lan_capable_at = Some(Instant::now() - CAPABILITY_TTL - Duration::from_secs(1));
+        st.lan_fail_streak = 0;
+        st.servers.push(server());
+        st.status.insert("s1".into(), status(true, true));
+    }
+    let targets = sessions_targets(&shared);
+    assert_eq!(targets.len(), 1, "一台机器仍只开一条长连接");
+    assert_eq!(
+        targets[0].1, "http://192.168.1.5:3081",
+        "lan_capable 判断过期后应重新选内网，不能只认原始 false 标志"
+    );
 }
 
 #[test]
@@ -1277,106 +1305,6 @@ fn session_entry_online_passes_workspaces_through() {
     assert_eq!(entry["online"], serde_json::json!(true));
     assert_eq!(entry["workspaces"][0]["id"], serde_json::json!("w"));
     assert!(entry.get("error").is_none(), "成功时不该有 error 字段");
-}
-
-fn taken_ports(ports: &[u16]) -> std::collections::BTreeSet<u16> {
-    ports.iter().copied().collect()
-}
-
-/// 端口必须对同一个 id 稳定：App 重启后 iframe 地址不变，前端缓存才有意义。
-#[test]
-fn embed_port_is_stable_per_id_and_in_range() {
-    let a = embed_proxy::embed_port_for("s1", &taken_ports(&[])).unwrap();
-    let b = embed_proxy::embed_port_for("s1", &taken_ports(&[])).unwrap();
-    let c = embed_proxy::embed_port_for("s2", &taken_ports(&[])).unwrap();
-    assert_eq!(a, b, "同一个 id 每次必须落在同一个端口");
-    assert!((39000..=39999).contains(&a), "端口必须落在反代区间：{a}");
-    assert!((39000..=39999).contains(&c));
-    assert_ne!(a, c, "不同 id 不应挤在同一个端口（哈希碰撞才顺延）");
-}
-
-/// 端口被占时顺延，且不会越出区间；整段占满时明确返回 None。
-#[test]
-fn embed_port_skips_taken_and_reports_exhaustion() {
-    let first = embed_proxy::embed_port_for("s1", &taken_ports(&[])).unwrap();
-    let second = embed_proxy::embed_port_for("s1", &taken_ports(&[first])).unwrap();
-    assert_ne!(first, second);
-    assert!((39000..=39999).contains(&second));
-    let all: std::collections::BTreeSet<u16> = (39000..=39999).collect();
-    assert_eq!(embed_proxy::embed_port_for("s1", &all), None, "端口用尽要如实返回");
-}
-
-/// 只有内网 http 线路能走字节级转发；公网 https 不能在这里终结 TLS。
-#[test]
-fn embed_upstream_only_accepts_intranet_http() {
-    assert_eq!(
-        embed_proxy::parse_http_upstream("http://192.168.1.5:3081/path"),
-        Some(("192.168.1.5".to_string(), 3081))
-    );
-    assert_eq!(
-        embed_proxy::parse_http_upstream("http://mymac:3081"),
-        Some(("mymac".to_string(), 3081))
-    );
-    assert_eq!(
-        embed_proxy::parse_http_upstream("http://mymac"),
-        Some(("mymac".to_string(), 80))
-    );
-    assert_eq!(embed_proxy::parse_http_upstream("https://x.example.com"), None);
-    assert_eq!(embed_proxy::parse_http_upstream("不是地址"), None);
-    assert_eq!(embed_proxy::parse_http_upstream(""), None);
-    assert!(embed_proxy::upstream_for("http://192.168.1.5:3081", "  ").is_none(), "没 PIN 没法替用户登录");
-    let up = embed_proxy::upstream_for("http://192.168.1.5:3081", " pin-1 ").unwrap();
-    assert_eq!(up.host, "192.168.1.5");
-    assert_eq!(up.port, 3081);
-    assert_eq!(up.token, "pin-1");
-}
-
-/// 首次请求补 `?token=`；Host 改上游；Origin/Referer 原样——改了可能触发上游校验。
-#[test]
-fn embed_rewrite_injects_token_and_host_but_keeps_origin() {
-    let up = embed_proxy::upstream_for("http://192.168.1.5:3081", "pin 1&2").unwrap();
-    let head = "GET /?x=1 HTTP/1.1\r\nHost: 127.0.0.1:39000\r\nCookie: a=1\r\nOrigin: http://127.0.0.1:39000\r\nReferer: http://127.0.0.1:39000/\r\n\r\n";
-    let out = embed_proxy::rewrite_request_head(head, &up);
-    assert!(
-        out.starts_with("GET /?x=1&token=pin%201%262 HTTP/1.1\r\n"),
-        "首次请求要带上编码后的 PIN：{out}"
-    );
-    assert!(out.contains("Host: 192.168.1.5:3081\r\n"), "Host 必须指向上游：{out}");
-    assert!(out.contains("Cookie: a=1; dsh_pocket_token=pin 1&2"), "cookie 要归一化到本机 PIN：{out}");
-    assert!(out.contains("Origin: http://127.0.0.1:39000\r\n"), "Origin 不能改：{out}");
-    assert!(out.contains("Referer: http://127.0.0.1:39000/\r\n"), "Referer 不能改：{out}");
-    assert!(out.ends_with("\r\n\r\n"), "头部终止符必须保留：{out}");
-}
-
-/// 已经有 token 查询串 / 已经带了 cookie 时不再往地址栏塞 token。
-#[test]
-fn embed_rewrite_does_not_duplicate_token() {
-    let up = embed_proxy::upstream_for("http://192.168.1.5:3081", "pin-1").unwrap();
-    let by_query = embed_proxy::rewrite_request_head(
-        "GET /p?token=other HTTP/1.1\r\nHost: h\r\n\r\n",
-        &up,
-    );
-    assert!(by_query.starts_with("GET /p?token=other HTTP/1.1\r\n"), "已有 token 查询串不改写：{by_query}");
-
-    let by_cookie = embed_proxy::rewrite_request_head(
-        "GET /p HTTP/1.1\r\nHost: h\r\nCookie: dsh_pocket_token=old; b=2\r\n\r\n",
-        &up,
-    );
-    assert!(by_cookie.starts_with("GET /p HTTP/1.1\r\n"), "已带 cookie 时不加查询串：{by_cookie}");
-    assert!(by_cookie.contains("Cookie: b=2; dsh_pocket_token=pin-1"), "旧值必须换成本机 PIN：{by_cookie}");
-}
-
-/// 没有 Cookie 头时补一条；响应/请求里的其它头按原顺序保留。
-#[test]
-fn embed_rewrite_adds_cookie_when_missing() {
-    let up = embed_proxy::upstream_for("http://192.168.1.5:3081", "pin-1").unwrap();
-    let out = embed_proxy::rewrite_request_head(
-        "POST /api HTTP/1.1\r\nHost: h\r\nContent-Length: 0\r\n\r\n",
-        &up,
-    );
-    assert!(out.contains("\r\nCookie: dsh_pocket_token=pin-1\r\n"), "缺 Cookie 头要补：{out}");
-    assert!(out.contains("\r\nContent-Length: 0\r\n"), "其它头不能被吞：{out}");
-    assert!(out.starts_with("POST /api?token=pin-1 HTTP/1.1\r\n"), "首次请求补 token：{out}");
 }
 
 /// 顶栏首字母块：取名称第一个字符；中文原名、英文大写、空名称给问号。
@@ -1674,14 +1602,13 @@ fn bottom_bar_keeps_only_tool_keys() {
     );
 }
 
-/// 嵌入模式的面板页由前端自己画 UI（on_page_load 对它直接 return）：
-/// 注入只作用于顶层远程页，跨源 iframe 里的内容收不到。这条钉住边界，
-/// 免得以后有人以为「iframe 里也会被注入」而删掉面板页的兜底。
+/// 本地页由前端自己画 UI（on_page_load 对它直接 return）：
+/// 注入只作用于顶层远程页。这条钉住边界，免得以后有人删掉自己的页面判断。
 #[test]
-fn panel_page_is_not_facade_injected() {
+fn local_page_is_not_facade_injected() {
     assert!(
-        source().contains("embed_proxy::is_panel_url(&url)"),
-        "on_page_load 必须显式跳过面板页"
+        source().contains(r#"url.contains("tauri.localhost") || url.starts_with("tauri://localhost")"#),
+        "on_page_load 必须显式跳过本地页"
     );
 }
 

@@ -1,5 +1,5 @@
 #!/usr/bin/env node
-// dsh-pocket 自建中转服务端（跑在你自己的服务器上，替代 cloudflared）。
+// dsh-pocket 自建中转服务端（跑在你自己的服务器上，不依赖第三方隧道）。
 //
 // 拓扑：
 //   浏览器 ──https──▶ nginx ──http──▶ relay:8790 ──(ws 隧道)──▶ 这台 Mac 上的 dsh-pocket ──▶ 127.0.0.1:3081

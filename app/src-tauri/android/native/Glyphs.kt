@@ -832,7 +832,7 @@ object Glyphs {
   class EditBox(context: Context, color: Int, sizeDp: Float = 15f, weightDp: Float = 1.7f) :
     Path24(context, color, sizeDp, weightDp, "M12 3H5a2 2 0 0 0-2 2v14a2 2 0 0 0 2 2h14a2 2 0 0 0 2-2v-7M16.5 4.5l3 3L11 16l-4 1 1-4 8.5-8.5z")
 
-  /** 终端提示符 >_ ：运行命令活动行（截图样式）。 */
+  /** 终端提示符 >_ ：脚本活动行（截图样式）。 */
   class Terminal(context: Context, color: Int, sizeDp: Float = 15f, weightDp: Float = 1.7f) :
     Path24(context, color, sizeDp, weightDp, "M4 7l5 5-5 5M12 17h8")
 
