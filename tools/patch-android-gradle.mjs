@@ -16,7 +16,7 @@
  *  4. AndroidManifest.xml 补局域网 / 网络状态权限（Android 17 起必需）与通知权限
  *     POST_NOTIFICATIONS（Android 13 起必需，不声明就永远拿不到通知权限）。
  *  5. MainActivity.kt 整文件覆写：局域网权限请求 + 横屏模式（强制方向、桌面 UA、
- *     PocketOrientation JS 桥）+ 通知通道与 PocketNotify JS 桥。
+ *     PocketOrientation JS 桥）+ 通知通道与 PocketNotify JS 桥 + 状态栏配色跟随 Theme。
  *     同一份内容也在 gen/ 里的实体文件中。
  *  6. proguard-dshpocket.pro：保住横屏 / 通知 JS 桥的 @JavascriptInterface 方法不被 R8 删改。
  *  7. res/drawable/ic_pocket_notify.xml：通知栏小图标（纯白铃铛剪影）。
@@ -205,6 +205,7 @@ import com.yekz.dshpocket.native.ExitTracker
 import com.yekz.dshpocket.native.NativeShell
 import com.yekz.dshpocket.native.NativeShellBridge
 import com.yekz.dshpocket.native.NotifyPrefs
+import com.yekz.dshpocket.native.Theme
 import com.yekz.dshpocket.native.WebViewConfigurator
 import org.json.JSONObject
 import java.util.concurrent.atomic.AtomicInteger
@@ -500,6 +501,7 @@ class MainActivity : TauriActivity() {
     val night = (newConfig.uiMode and Configuration.UI_MODE_NIGHT_MASK) == Configuration.UI_MODE_NIGHT_YES
     if (night == lastNight) return
     lastNight = night
+    applyStatusBarTheme()
     val web = webView ?: return
     shell?.unmount()
     shell = null
@@ -509,6 +511,19 @@ class MainActivity : TauriActivity() {
 
   private fun isNightMode(): Boolean =
     (resources.configuration.uiMode and Configuration.UI_MODE_NIGHT_MASK) == Configuration.UI_MODE_NIGHT_YES
+
+  /**
+   * 状态栏的纸面与图标明暗都跟主题走。
+   *
+   * 窗口带 DRAWS_SYSTEM_BAR_BACKGROUNDS，不设这两个值时状态栏透明，系统画的白色图标
+   * 直接透在浅色纸面上——真机上就是顶部时间/信号/电量整条消失，深色模式却正常。
+   * 只用 Theme 的 paper 与 isDark 作出处，别在主题资源里再写一份颜色。
+   */
+  private fun applyStatusBarTheme() {
+    window.statusBarColor = Theme.palette(this).paper
+    WindowCompat.getInsetsController(window, window.decorView)
+      ?.isAppearanceLightStatusBars = !Theme.isDark(this)
+  }
 
   /**
    * wry 在「初次导航之前」回调 setWebView → onWebViewCreate（与 WebView 同一个主线程）。
@@ -1076,6 +1091,7 @@ class MainActivity : TauriActivity() {
     } else {
       controller.show(WindowInsetsCompat.Type.statusBars())
       WindowCompat.setDecorFitsSystemWindows(window, true)
+      applyStatusBarTheme()
     }
   }
 
