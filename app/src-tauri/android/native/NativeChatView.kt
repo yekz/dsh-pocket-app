@@ -292,14 +292,13 @@ class NativeChatView(private val activity: Activity, private val shell: ShellAct
   private val turnViews = LinkedHashMap<String, Turn>()
   /** 当前活动轮次的 View；读自 renderState.liveId。 */
   private val liveTurn: Turn? get() = renderState.liveId?.let { turnViews[it] }
-  /** 进行中文案与计时刷新：外部会话也在流，进行中状态要一直跟着走。 */
-  private var liveLabel = "正在思考"
+  /** 进行中刷新：绿点在顶栏、时长在统计栏；这里只刷运行中工具行的时长。 */
   private var liveTicking = false
   private val liveTick: Runnable = Runnable {
     val t = liveTurn
     if (t != null && busy) {
-      live(t, liveLabel)
-      // 运行中工具行右侧时长实时计算（截图需求）：只刷正在 stream 的行。
+      shell.chatElapsed = liveElapsed(t)
+      // 运行中工具行右侧时长实时计算：只刷正在 stream 的行。
       for (row in t.rows) {
         if (row.streaming && !row.isBody) row.dur.text = duration(row.startedAt)
       }
@@ -347,7 +346,7 @@ class NativeChatView(private val activity: Activity, private val shell: ShellAct
   /** 底栏四项的宿主投影快照：来自 /native/stats，换会话清空。 */
   private var stats: JSONObject? = null
   /** 统计行的固定部分（轮/步/tok/s/缓存/上下文），2.5s 统计轮询才变。 */
-  private var metaBase = "等待统计"
+  private var metaBase: CharSequence = "等待统计"
 
   /** 切会话计时只在第一帧打一次点：SSE 一拍几十帧，每帧都记会刷屏。 */
   private var switchFirstFrameMarked = false
@@ -1315,13 +1314,18 @@ class NativeChatView(private val activity: Activity, private val shell: ShellAct
     for (i in 0 until turns.length()) {
       if (turns.optJSONObject(i)?.optString("role") == "assistant") lastAssistant = i
     }
-    // 历史轮次 → 真人轮号（1-based），与后端 indexTurns 同口径：只有 user 轮才计数。
-    // 建轮时记下 (轮号, Turn)，画完统一拉摘要回填卡片；上滑 prepend 的更早轮也会带轮号。
+    // 历史轮次 → 真人轮号。优先用宿主事件的权威 data.turn（history 已带在 turn 上），
+    // 没有才退回窗口内 user 计数——后者每次分页都从 1 重数，会让人看到「总是第 1 轮」。
+    // 建轮时记下 (轮号, Turn)，画完统一拉摘要回填卡片。
     val historyRoundOf = HashMap<Int, Int>()
     var historyRoundNo = 0
     for (i in 0 until turns.length()) {
-      if (turns.optJSONObject(i)?.optString("role") == "user") historyRoundNo += 1
-      else if (turns.optJSONObject(i)?.optString("role") == "assistant") historyRoundOf[i] = historyRoundNo
+      val t = turns.optJSONObject(i) ?: continue
+      if (t.optString("role") == "user") historyRoundNo += 1
+      else if (t.optString("role") == "assistant") {
+        val authoritative = t.optInt("turn", 0)
+        historyRoundOf[i] = if (authoritative > 0) authoritative else historyRoundNo
+      }
     }
     val historyCardTargets = ArrayList<Pair<Int, Turn>>()
     // 本地未落盘气泡先取快照（快照归控制器，换会话已清），分帧画完再补回。
@@ -1867,7 +1871,7 @@ class NativeChatView(private val activity: Activity, private val shell: ShellAct
         if (text.isNotEmpty()) {
           renderState.markThoughtFromChunks(turn.state)
           appendThought(turn, text)
-          live(turn, "正在思考")
+          markLive(turn)
         }
       }
       "tool-call-delta" -> {
@@ -2604,7 +2608,7 @@ class NativeChatView(private val activity: Activity, private val shell: ShellAct
   private fun appendAnswer(turn: Turn, text: String, showLive: Boolean) {
     renderState.appendAnswer(turn.state, text)
     turn.answerBox.visibility = View.VISIBLE
-    if (showLive) live(turn, "正在思考") else turn.liveRow.visibility = View.GONE
+    if (showLive) markLive(turn) else turn.liveRow.visibility = View.GONE
     scheduleFlush()
   }
 
@@ -2616,12 +2620,11 @@ class NativeChatView(private val activity: Activity, private val shell: ShellAct
       else secs.toString() + " s"
   }
 
-  private fun live(turn: Turn, label: String) {
-    liveLabel = label
-    // 只让当前这一轮显示进行中：换轮时旧 liveRow 可能还留着，屏幕上就出现多份。
-    for (other in turnViews.values) if (other !== turn) other.liveRow.visibility = View.GONE
-    turn.liveText.text = "$label ${liveElapsed(turn)}"
-    turn.liveRow.visibility = View.VISIBLE
+  /** 标记进行中：绿点与时长交给顶栏与统计栏，消息区的 liveRow 不再显示。 */
+  private fun markLive(turn: Turn) {
+    turn.liveRow.visibility = View.GONE
+    shell.chatBusy = true
+    shell.chatElapsed = liveElapsed(turn)
     if (!liveTicking) {
       liveTicking = true
       postDelayed(liveTick, 100L)
@@ -3065,7 +3068,7 @@ class NativeChatView(private val activity: Activity, private val shell: ShellAct
     clearAttachments()
     newTurn()
     setBusy(true)
-    live(liveTurn!!, "正在思考")
+    markLive(liveTurn!!)
     streamClient.sendMessage(shell.currentSessionId, text, parts) { ok, error ->
       if (!ok) {
         setBusy(false)
@@ -3305,7 +3308,7 @@ class NativeChatView(private val activity: Activity, private val shell: ShellAct
   /**
    * 读一张图片并压成 base64。
    *
-   * 宿主 session.prompt 只收内联 base64（lib/agui.mjs:278-282），一张 8 MB 原图 base64 后
+   * 宿主发送端点只收内联 base64（lib/native/send.mjs），一张 8 MB 原图 base64 后
    * 超过 lib/native/send.mjs 的 4 MB 上限会被回 413，所以这里先按最长边采样，
    * 再按体积回退更小尺寸与更低画质，直到落进上限。
    */
@@ -3451,6 +3454,8 @@ class NativeChatView(private val activity: Activity, private val shell: ShellAct
 
   private fun setBusy(next: Boolean) {
     session.setBusy(next)
+    shell.chatBusy = next
+    if (!next) shell.chatElapsed = ""
     updateSendButton()
   }
 
@@ -3483,9 +3488,22 @@ class NativeChatView(private val activity: Activity, private val shell: ShellAct
     val count = if (turns >= 0L && steps >= 0L) turns.toString() + " 轮 " + steps.toString() + " 步 · " else ""
     val speed = if (tps >= 0.0) speedText(tps) + " t/s" else "— t/s"
     val cache = if (hit >= 0L) "缓 " + hit.toString() + "%" else "缓 —"
-    val context = if (ctx >= 0L) "文 " + ctx.toString() + "%" else "文 —"
     val usage = if (used >= 0L && win > 0L) " · ~" + compact(used) + "/" + compact(win) else ""
-    metaBase = count + speed + " · " + cache + " · " + context + usage
+    // 上下文占比：数字正常显示，圆环放在 token 用量（~345K/1M）后面，弧长就是占比，不拼百分号。
+    val base = SpannableStringBuilder()
+    base.append(count).append(speed).append(" · ").append(cache).append(" · ").append("文 ")
+    if (ctx >= 0L) base.append(ctx.toString()) else base.append("—")
+    base.append(usage)
+    if (ctx >= 0L) {
+      val p = Theme.palette(activity)
+      val ringStart = base.length
+      base.append("  ")
+      base.setSpan(
+        ContextRingSpan(ctx.toInt(), p.clay, p.lineStrong, Theme.dp(activity, 12f)),
+        ringStart, base.length, SpannableStringBuilder.SPAN_EXCLUSIVE_EXCLUSIVE,
+      )
+    }
+    metaBase = base
     renderMeta()
   }
 
@@ -3514,8 +3532,12 @@ class NativeChatView(private val activity: Activity, private val shell: ShellAct
 
   /** 统计行 = 固定统计 + 实时线路读数。网速由 metaTick 每 0.7s 重画。 */
   private fun renderMeta() {
+    val parts = ArrayList<String>()
+    if (shell.chatElapsed.isNotEmpty()) parts.add("进行 " + shell.chatElapsed)
     val line = lineReadout()
-    composerMeta.text = if (line.isEmpty()) metaBase else metaBase + " · " + line
+    if (line.isNotEmpty()) parts.add(line)
+    val suffix = parts.joinToString(" · ")
+    composerMeta.text = if (suffix.isEmpty()) metaBase else SpannableStringBuilder(metaBase).append(" · ").append(suffix)
   }
 
   private val metaTick = object : Runnable {
@@ -3554,8 +3576,8 @@ class NativeChatView(private val activity: Activity, private val shell: ShellAct
       val colors = if (top) intArrayOf(paper, clear) else intArrayOf(clear, paper)
       background = android.graphics.drawable.GradientDrawable().apply {
         shape = android.graphics.drawable.GradientDrawable.RECTANGLE
-        orientation = if (top) android.graphics.drawable.GradientDrawable.TOP_BOTTOM
-          else android.graphics.drawable.GradientDrawable.BOTTOM_TOP
+        orientation = if (top) android.graphics.drawable.GradientDrawable.Orientation.TOP_BOTTOM
+          else android.graphics.drawable.GradientDrawable.Orientation.BOTTOM_TOP
         setColors(colors)
       }
     }
