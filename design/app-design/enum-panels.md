@@ -14,7 +14,7 @@
 | 面板标题 | 点模型胶囊 | 标题「选择模型」，不画当前模型抬头；当前项由列表里的勾表示 | NativeChatView.kt `showModelPanel` |
 | 搜索框 | `searchHint="搜索模型"` | 单行 EditText，输入触发 `onQueryChanged` 重建分组 | NativeInlinePanel.kt:206-227；NativeChatView.kt:2514-2515 |
 | 快捷词 | `quickSearches` 非空 | `V4.1`、`flash`、`free`。点击填入搜索框并触发过滤 | NativeChatView.kt:2516；NativeInlinePanel.kt:229-252 |
-| 分组 | 遍历 `modelGroupsJson` | 按 provider 分组。标题左侧用宿主 `name` 的渠道名（缺失回退 `id`），tint 用主题色；右侧只在该渠道有积分时画 `积分 <credits>`。两侧都单行省略，右侧限宽 45% 屏宽，不换行、不挤压左侧 | NativeChatView.kt `buildModelGroups`；NativeInlinePanel.kt `addGroup` |
+| 分组 | 遍历 `modelGroupsJson` | 按 provider 分组。标题左侧用宿主 `name` 的渠道名（缺失回退 `id`），tint 用主题色；右侧只在该渠道有积分时画 `积分 <总分>`（该渠道各账号求和，最多两位小数）。两侧都单行省略，右侧限宽 45% 屏宽，不换行、不挤压左侧 | NativeChatView.kt `buildModelGroups`；NativeInlinePanel.kt `addGroup` |
 | 面板高度 | 所有内联面板 | 取实测内容高度（卡片内边距 + 非列表子视图 + 列表）与可用空间的较小值，最小 96dp；无标题、无搜索框的面板不预留空高 | NativeInlinePanel.kt `show` |
 | 当前项 | 供应商一致且 id 或 name 命中 `modelName` | `picked` 高亮：current 底 + clayText 粗字 + 右侧对勾 | NativeChatView.kt:2554-2557；NativeInlinePanel.kt:287-295,343-352 |
 | 倍率徽章 | 宿主带 badge/multiplier/price/context，或名字尾部 `· x0.40` | 右侧 11sp muted 右对齐。名字尾部倍率拆出后只留主体 | NativeChatView.kt:2558-2561,2570-2579；NativeInlinePanel.kt:332-340 |
@@ -188,6 +188,7 @@
 | 版本号 | 抽屉底栏左侧 | 10.5sp 等宽 muted，内容 `v<version>`。点击查看更新 | DrawerView.kt:163-169,1356-1371 |
 | 反馈行 | `hint(text)` 调用 | 临时占用版本号行 2.6 秒，随后还原 | DrawerView.kt:1335-1358 |
 | 刷新键 | 常驻底栏 | Refresh 图标。点击转 900ms 无限动画 + 变 clay，清插件缓存并重拉会话 | DrawerView.kt:170-185,1404-1423 |
+| 下拉完成态 | `shell.refreshSessions` 回调 | 顶部反馈条写「正在刷新…」→「已重新加载」，900ms 后收条；**不清插件缓存**，与底栏刷新键分开 | DrawerView.kt:1557-1590 |
 | 设置键 | 常驻底栏 | Sliders 图标，开设置页 | DrawerView.kt:186-189 |
 | 全局空态 | `snapshot.servers` 空且地址簿空 | 「还没有添加电脑」 | DrawerView.kt:274-281 |
 | 加载态 | 快照未回，地址簿有机器 | 每台一行占位。副文案取 `sessionsNote`，缺省「正在读取会话…」 | DrawerView.kt:282-285,1322-1333 |
