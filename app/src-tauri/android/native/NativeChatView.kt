@@ -1242,7 +1242,7 @@ class NativeChatView(private val activity: Activity, private val shell: ShellAct
       row.prev.text = toolPreview(name, args).ifEmpty { label }
     }
     if (cardData != null) row.prev.text = cardData.summary.ifEmpty { label }
-    if (hasDiff) setDiff(row.dur, diff)
+    if (hasDiff) setDiff(row.prev, diff)
     val rawOut = when {
       error.isNotEmpty() -> "错误：" + error
       diff.isNotEmpty() -> diff
@@ -1796,9 +1796,18 @@ class NativeChatView(private val activity: Activity, private val shell: ShellAct
     if (row.card == null) row.card = addIoBlock(row.detail, "card")
   }
 
+  /** 工具卡时间行：HH:mm，读不到起始时刻就写「—」，不编造相对时间。 */
+  private fun formatTime(ts: Long): String {
+    if (ts <= 0L) return "—"
+    val c = java.util.Calendar.getInstance().apply { timeInMillis = ts }
+    return "%02d:%02d".format(Locale.getDefault(),
+      c.get(java.util.Calendar.HOUR_OF_DAY), c.get(java.util.Calendar.MINUTE))
+  }
+
   /**
-   * 时间线工具调用卡：与浮窗的「任务 / 智能体团队」卡同一套版式。
-   * 圆角描边卡、标题行给计数，下面一行一个任务；状态点按色区分，P0/P1 单独标出。
+   * 时间线工具调用卡：参照 DSH「更新任务进展」新版版式。
+   * 卡头 = 标题 + 大号整体百分比 + 时间行；分隔线下一行一个任务，
+   * 行内是状态点、标题、说明、右侧状态徽章与行百分比。
    * 流式攒下的通用 IO 卡与专用文本卡都要撤掉，一次调用只留这一张。
    */
   private fun renderToolCallCard(row: Row, data: ToolCallCardData, label: String) {
@@ -1818,6 +1827,7 @@ class NativeChatView(private val activity: Activity, private val shell: ShellAct
         palette.lineStrong, IO_CARD_STROKE_DP)
       setPadding(Theme.dp(activity, 10f), Theme.dp(activity, 8f), Theme.dp(activity, 10f), Theme.dp(activity, 8f))
     }
+    // 卡头第一行：标题（左） + 大号整体百分比（右）。
     val head = LinearLayout(activity).apply {
       orientation = LinearLayout.HORIZONTAL
       gravity = Gravity.CENTER_VERTICAL
@@ -1827,37 +1837,27 @@ class NativeChatView(private val activity: Activity, private val shell: ShellAct
       maxLines = 1
       ellipsize = TextUtils.TruncateAt.END
     }, LinearLayout.LayoutParams(0, ViewGroup.LayoutParams.WRAP_CONTENT, 1f))
-    if (data.summary.isNotEmpty()) {
-      head.addView(Theme.text(activity, 10f, palette.faint, Theme.Face.MONO).apply {
-        text = data.summary
+    if (data.tasks.isNotEmpty()) {
+      head.addView(Theme.text(activity, 20f, palette.ink, bold = true).apply {
+        text = progressPercent(data.tasks)
         maxLines = 1
-        ellipsize = TextUtils.TruncateAt.END
       })
     }
     card.addView(head, LinearLayout.LayoutParams(ViewGroup.LayoutParams.MATCH_PARENT, ViewGroup.LayoutParams.WRAP_CONTENT))
-    // 与浮窗时间线卡同一套分格条：一格一条任务，状态选色，done=[x,y] 决定这一格填多少。
-    if (data.tasks.isNotEmpty()) {
-      val segments = data.tasks.map { task ->
-        val state = when (task.status) {
-          "done", "completed" -> "completed"
-          "active", "in_progress" -> "inProgress"
-          "blocked" -> "blocked"
-          else -> "pending"
-        }
-        val fraction = if (state == "completed") 1f
-          else if (task.doneTotal > 0) task.doneX.toFloat() / task.doneTotal.toFloat()
-          else if (state == "inProgress") 0.16f
-          else 0f
-        BarSegment(state, fraction.coerceIn(0f, 1f))
-      }
-      card.addView(
-        SegmentBar(activity).colors(palette.done, palette.clay, palette.lineStrong).setSegments(segments),
-        LinearLayout.LayoutParams(ViewGroup.LayoutParams.MATCH_PARENT, Theme.dp(activity, 3f)).apply {
-          topMargin = Theme.dp(activity, 8f)
-          bottomMargin = Theme.dp(activity, 4f)
-        },
-      )
-    }
+    // 卡头第二行：调用时刻，右对齐。时间来自工具事件 startMs，没有就写「—」。
+    card.addView(Theme.text(activity, 10f, palette.faint, Theme.Face.MONO).apply {
+      text = formatTime(row.startedAt)
+      gravity = Gravity.END
+    }, LinearLayout.LayoutParams(ViewGroup.LayoutParams.MATCH_PARENT, ViewGroup.LayoutParams.WRAP_CONTENT).apply {
+      topMargin = Theme.dp(activity, 2f)
+    })
+    // 分隔线：把卡头与任务明细分开。
+    card.addView(View(activity).apply {
+      background = Theme.rounded(palette.line, 0f)
+    }, LinearLayout.LayoutParams(ViewGroup.LayoutParams.MATCH_PARENT, 1).apply {
+      topMargin = Theme.dp(activity, 6f)
+      bottomMargin = Theme.dp(activity, 2f)
+    })
     for (task in data.tasks) {
       card.addView(timelineToolTaskRow(task))
     }
@@ -1912,12 +1912,19 @@ class NativeChatView(private val activity: Activity, private val shell: ShellAct
     }
     if (task.status.isNotEmpty() && task.status != "pending") {
       line.addView(Theme.text(activity, 10f, if (done) palette.faint else palette.clay, Theme.Face.MONO).apply {
-        text = task.statusText
+        text = task.badgeText
         maxLines = 1
       }, LinearLayout.LayoutParams(ViewGroup.LayoutParams.WRAP_CONTENT, ViewGroup.LayoutParams.WRAP_CONTENT).apply {
         leftMargin = Theme.dp(activity, 6f)
       })
     }
+    // 行尾百分比：新版卡要在右侧看到每条任务的进度。
+    line.addView(Theme.text(activity, 10f, palette.faint, Theme.Face.MONO).apply {
+      text = task.rowPercent
+      maxLines = 1
+    }, LinearLayout.LayoutParams(ViewGroup.LayoutParams.WRAP_CONTENT, ViewGroup.LayoutParams.WRAP_CONTENT).apply {
+      leftMargin = Theme.dp(activity, 6f)
+    })
     return line
   }
 

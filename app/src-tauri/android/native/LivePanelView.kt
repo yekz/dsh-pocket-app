@@ -412,6 +412,9 @@ class LivePanelView(private val activity: Activity, private val shell: ShellActi
       )
     }
     row.addView(textCol, LinearLayout.LayoutParams(0, ViewGroup.LayoutParams.WRAP_CONTENT, 1f))
+    // 行尾读数：状态文案 + 百分比，与聊天工具卡同一翻译与计算口径。
+    row.addView(side(statusLabel(item.status), hot = !done), sideLp())
+    row.addView(side(rowPercentOf(item.status), hot = false), sideLp())
     if (item.priority == "P0" || item.priority == "P1") {
       row.addView(side(item.priority, hot = item.priority == "P0"), sideLp())
     }
@@ -670,14 +673,14 @@ class LivePanelView(private val activity: Activity, private val shell: ShellActi
       setPadding(0, dp(6f), 0, dp(6f))
     }
     row.addView(
-      dot(if (member.running) "in_progress" else "completed"),
+      dot(if (member.running) "in_progress" else "ready"),
       LinearLayout.LayoutParams(dp(11f), dp(11f)).apply {
         rightMargin = dp(8f)
       },
     )
     row.addView(
       Theme.text(activity, 12.5f, p.ink2).apply {
-        text = member.label
+        text = agentLabel(member.label)
         maxLines = 1
         ellipsize = TextUtils.TruncateAt.END
       },

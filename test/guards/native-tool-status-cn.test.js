@@ -36,5 +36,5 @@ test('目标摘要与小字的阶段也走翻译', () => {
 });
 
 test('渲染层显示中文状态，不直接显示原始枚举', () => {
-  assert.match(view, /text = task\.statusText/, '行尾状态显示译文');
+  assert.match(view, /text = task\.badgeText/, '行尾状态徽章显示译文');
 });

@@ -1,0 +1,105 @@
+<!doctype html>
+<html lang="zh-CN">
+<head>
+<meta charset="UTF-8">
+<meta name="dsh-design" content="app">
+<meta name="viewport" content="width=device-width,initial-scale=1">
+<title>新版任务进展卡 · 任务树工具卡 · dsh-pocket</title>
+<link rel="stylesheet" href="tokens.css">
+<link rel="stylesheet" href="app.css">
+<link rel="stylesheet" href="task-card.css">
+</head>
+<body>
+<div class="screen">
+  <div class="status-bar"><span class="status-time">9:41</span><div class="status-icons"><svg width="16" height="12" viewBox="0 0 16 12" fill="currentColor" aria-hidden="true"><rect x="0" y="7" width="2.5" height="5" rx=".6"/><rect x="4.5" y="5" width="2.5" height="7" rx=".6"/><rect x="9" y="2.5" width="2.5" height="9.5" rx=".6"/><rect x="13.5" y="0" width="2.5" height="12" rx=".6"/></svg><div class="battery"><i></i></div></div></div>
+  <header class="topbar">
+    <button class="icon-btn" aria-label="会话列表"><svg class="icon"><use href="icons.svg#i-menu"/></svg></button>
+    <div class="title-wrap"><div class="title">交付文件下载列表与任务树中文化</div><div class="relay"><span class="dot"></span>内网 7ms</div></div>
+    <button class="icon-btn" aria-label="更多"><svg class="icon"><use href="icons.svg#i-more"/></svg></button>
+  </header>
+  <main class="msg-list">
+    <div class="acts open">
+      <button class="fold-row" aria-expanded="true"><span>进行了 <b>1</b> 次思考，<b>3</b> 次工具调用</span><svg class="icon-sm chev"><use href="icons.svg#i-chev-down"/></svg></button>
+      <div class="act-row" data-kind="tool"><svg class="icon-sm"><use href="icons.svg#i-tool"/></svg><span class="lbl">更新任务树</span><span class="prev">0/3 · tree-9ce948527098f917</span><span class="dur">0.0 s</span></div>
+    </div>
+
+    <!-- 新版任务进展卡：卡头标题 + 大号百分比 + 时间行 + 分隔线 + 任务行 -->
+    <div class="task-card">
+      <div class="tc-top">
+        <div class="tc-title-row">
+          <svg class="icon-sm tc-title-ico"><use href="icons.svg#i-plan"/></svg>
+          <span class="tc-title">交付文件下载列表与任务树中文化</span>
+          <span class="tc-percent">0.00<span class="tc-pct-mark">%</span></span>
+        </div>
+        <div class="tc-time">11:51 · 距离上次更新任务树 &lt; 1 分钟</div>
+      </div>
+      <div class="tc-divider"></div>
+      <div class="tc-rows">
+        <div class="task-row" data-status="blocked">
+          <span class="state-ring state-ring--blocked"></span>
+          <span class="tr-body">
+            <span class="tr-line"><span class="tr-name">确认后改 Kotlin 让状态文案全中文</span><span class="tr-badge">已阻塞</span></span>
+            <span class="tr-note">铁律 19：真实 Bug 候选方案须用户确认才可实施</span>
+          </span>
+          <span class="tr-percent">0.00%</span>
+        </div>
+        <div class="task-row" data-status="done">
+          <span class="state-check"><svg class="icon-xs"><use href="icons.svg#i-check"/></svg></span>
+          <span class="tr-body">
+            <span class="tr-line"><span class="tr-name">汇报三道闸并确认数据缺口</span><span class="tr-badge tr-badge--done">已完成</span></span>
+            <span class="tr-note">用户确认：不显示文件大小</span>
+          </span>
+          <span class="tr-percent">100.00%</span>
+        </div>
+        <div class="task-row" data-status="active">
+          <span class="state-ring state-ring--active"></span>
+          <span class="tr-body">
+            <span class="tr-line"><span class="tr-name">落地可点击下载列表</span><span class="tr-badge tr-badge--active">进行中</span></span>
+            <span class="tr-note">方向 A + 不显示大小</span>
+          </span>
+          <span class="tr-percent">0.00%</span>
+        </div>
+      </div>
+    </div>
+
+    <!-- 变化态：卡头百分比 25.00% > 50.00% -->
+    <div class="task-card" style="margin-top:var(--sp-4)">
+      <div class="tc-top">
+        <div class="tc-title-row">
+          <svg class="icon-sm tc-title-ico"><use href="icons.svg#i-plan"/></svg>
+          <span class="tc-title">交付文件下载列表落地</span>
+          <span class="tc-percent tc-percent--delta"><span class="tc-old">25.00%</span><span class="tc-arrow">&gt;</span><span class="tc-new">50.00<span class="tc-pct-mark">%</span></span></span>
+        </div>
+        <div class="tc-time">12:39 · 距离上次更新任务树 2 分钟</div>
+      </div>
+      <div class="tc-divider"></div>
+      <div class="tc-rows">
+        <div class="task-row" data-status="done">
+          <span class="state-check"><svg class="icon-xs"><use href="icons.svg#i-check"/></svg></span>
+          <span class="tr-body">
+            <span class="tr-line"><span class="tr-name">调研下载链路与数据形状</span><span class="tr-badge tr-badge--done">已完成</span></span>
+            <span class="tr-note">present 只有 path + description</span>
+          </span>
+          <span class="tr-percent">100.00%</span>
+        </div>
+        <div class="task-row" data-status="active">
+          <span class="state-ring state-ring--active"></span>
+          <span class="tr-body">
+            <span class="tr-line"><span class="tr-name">落地可点击下载列表</span><span class="tr-badge tr-badge--active">进行中</span></span>
+            <span class="tr-note">先改设计稿去掉大小列，再补红测</span>
+          </span>
+          <span class="tr-percent">0.00%</span>
+        </div>
+      </div>
+    </div>
+  </main>
+  <footer class="composer">
+    <div class="composer-box"><textarea class="composer-input" rows="1" placeholder="发消息或创建任务" readonly></textarea>
+      <div class="composer-bar"><button class="round-btn" aria-label="添加附件"><svg class="icon"><use href="icons.svg#i-plus"/></svg></button><button class="round-btn" aria-label="权限"><svg class="icon-sm"><use href="icons.svg#i-shield"/></svg></button><span class="model-chip"><span class="name">hy4-flash-free</span><svg class="icon-xs"><use href="icons.svg#i-chev-down"/></svg></span><span class="spacer"></span><button class="send-btn" aria-label="发送"><svg class="icon"><use href="icons.svg#i-send"/></svg></button></div>
+    </div>
+    <div class="composer-meta">8 轮 241 步 · 187.7 t/s · 缓存 98%</div>
+  </footer>
+  <div class="home-space"></div>
+</div>
+</body>
+</html>

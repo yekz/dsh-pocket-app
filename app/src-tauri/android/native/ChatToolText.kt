@@ -104,10 +104,13 @@ internal class ChatToolText(
   /** 历史时长只用事件自带时间戳，跟运行时钟无关，回放不会再清一色 0.0 s。 */
   fun historyDuration(start: Long, end: Long): String {
     val seconds = (end - start).coerceAtLeast(0L) / 1000.0
+    // 不到 1 秒的耗时没有信息量：空串让行首不显示，也不占位。
+    if (seconds < 1.0) return ""
     return String.format(Locale.CHINA, "%.1f", seconds) + " s"
   }
 
 
+  /** 把增删数追加到工具行文件名后（不是替换），右侧时间列留给耗时。 */
   fun setDiff(tv: TextView, diff: String) {
     var add = 0
     var del = 0
@@ -118,13 +121,17 @@ internal class ChatToolText(
         line.startsWith("-") -> del += 1
       }
     }
-    // 没有真实增删（add=0 且 del=0）时不显示 +0 -0，让位给正常耗时。
+    // 没有真实增删（add=0 且 del=0）时不显示 +0 -0。
     if (add == 0 && del == 0) return
-    val text = "+" + add + "  -" + del
-    val split = text.indexOf("  ")
-    val span = SpannableString(text)
-    span.setSpan(ForegroundColorSpan(palette.diffAdd), 0, split, Spanned.SPAN_EXCLUSIVE_EXCLUSIVE)
-    span.setSpan(ForegroundColorSpan(palette.diffDel), split, text.length, Spanned.SPAN_EXCLUSIVE_EXCLUSIVE)
+    val existing = tv.text?.toString() ?: ""
+    val marker = "  +" + add + " -" + del
+    val start = existing.length + 2
+    val span = SpannableString(existing + marker)
+    span.setSpan(ForegroundColorSpan(palette.diffAdd), start, start + 1 + add.toString().length,
+      Spanned.SPAN_EXCLUSIVE_EXCLUSIVE)
+    val delStart = span.length - del.toString().length - 1
+    span.setSpan(ForegroundColorSpan(palette.diffDel), delStart, span.length,
+      Spanned.SPAN_EXCLUSIVE_EXCLUSIVE)
     tv.text = span
   }
 

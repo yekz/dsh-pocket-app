@@ -114,17 +114,16 @@ test('创建树只画刚建的那一棵，更新树用树名而不是树 id', ()
   assert.match(view, /name\.equals\("timeline_tree", ignoreCase = true\)/, '调用点识别创建树');
 });
 
-test('工具卡画成分格条与完整任务行，不是只有树 id', () => {
+test('工具卡画成进度百分比与完整任务行，不是只有树 id', () => {
   const card = read('ToolCallCard.kt');
   assert.match(card, /doneX: Int = 0/, '任务行要带 done 分子');
   assert.match(card, /doneTotal: Int = 0/, '任务行要带 done 分母');
   assert.match(card, /val done = o\.optJSONArray\("done"\)/, '从任务数据读 done');
   assert.doesNotMatch(card, /\.ifEmpty \{ treeId \}\.ifEmpty \{ fallbackTitle \}/, '树 id 不能当卡头');
   const view = read('NativeChatView.kt');
-  assert.match(view, /SegmentBar\(activity\)\.colors\(palette\.done, palette\.clay, palette\.lineStrong\)\.setSegments\(segments\)/,
-    '卡内画与浮窗同一套分格条');
-  assert.match(view, /BarSegment\(state, fraction\.coerceIn\(0f, 1f\)\)/, '一格一条任务，按 done 比例填充');
-  assert.match(view, /text = task\.statusText/, '行尾显示中文状态译文');
+  assert.match(view, /text = progressPercent\(data\.tasks\)/, '卡头画整体完成百分比');
+  assert.match(view, /text = task\.rowPercent/, '每行右侧显示百分比');
+  assert.match(view, /text = task\.badgeText/, '行尾显示中文状态徽章');
 });
 
 test('工具结果入口把时间线与子代理工具接到卡片，不再画原始 JSON', () => {

@@ -39,7 +39,7 @@ test('统一结果渲染：diff 与 read 只画专用卡，通用才建 IO 卡',
   assert.match(body, /addIoCard\(row\)/, '通用工具建 IO 卡');
   assert.match(body, /row\.card\?\.text = renderDiff\(diff\)/, 'diff 写进专用卡');
   assert.match(body, /ReadRender\.render\(/, 'read 写进专用卡');
-  assert.match(body, /setDiff\(row\.dur, diff\)/, '行尾仍标增删行数');
+  assert.match(body, /setDiff\(row\.prev, diff\)/, '增删行数追加在文件名后');
   assert.match(body, /row\.ioIn\?\.text = renderToolInput\(/, '通用工具才画输入');
 });
 

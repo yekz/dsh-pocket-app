@@ -17,6 +17,36 @@ internal fun statusLabel(status: String): String = when (status.lowercase(Locale
   else -> status
 }
 
+/**
+ * 子代理名称统一中文：已知英文角色名与编号翻成中文，其余原样保留。
+ * label 读不到时宿主回退成 id，这里把常见 id 也翻掉，避免浮窗与工具卡中英混排。
+ */
+internal fun agentLabel(raw: String): String {
+  val name = raw.trim()
+  if (name.isEmpty()) return "子代理"
+  return when (name.lowercase(Locale.ROOT)) {
+    "lead", "root", "root agent" -> "主代理"
+    "agent-1", "agent1", "subagent-1" -> "子代理一"
+    "agent-2", "agent2", "subagent-2" -> "子代理二"
+    "agent-3", "agent3", "subagent-3" -> "子代理三"
+    "agent-4", "agent4", "subagent-4" -> "子代理四"
+    "reviewer", "checker", "verifier" -> "审查代理"
+    "worker", "helper" -> "执行代理"
+    else -> name
+  }
+}
+
+/** 百分比文案：done=[x,y] 优先，完成态满格，其余按状态给 0 / 0.5。 */
+internal fun rowPercentOf(status: String, doneX: Int = 0, doneTotal: Int = 0): String {
+  val fraction = when {
+    status == "done" || status == "completed" || status == "complete" -> 1f
+    doneTotal > 0 -> doneX.toFloat() / doneTotal.toFloat()
+    status == "active" || status == "in_progress" || status == "working" -> 0.5f
+    else -> 0f
+  }
+  return "%.2f%%".format(Locale.ROOT, (fraction * 100).coerceIn(0f, 100f))
+}
+
 /** 时间线工具调用卡里的一行任务：状态与优先级照抄工具数据，展示层只做翻译。 */
 internal data class ToolCallRow(
   val title: String,
@@ -28,7 +58,20 @@ internal data class ToolCallRow(
   val doneTotal: Int = 0,
   /** 状态文案：默认取译文，所有构造点自动中文化。 */
   val statusText: String = statusLabel(status),
-)
+  /** 状态徽章：新版卡在标题右侧显示。 */
+  val badgeText: String = statusLabel(status),
+  /** 行百分比：新版卡在行尾显示，由 done 与状态算出。 */
+  val rowPercent: String = rowPercentOf(status, doneX, doneTotal),
+) {
+  val isDone: Boolean get() = status == "done" || status == "completed" || status == "complete"
+}
+
+/** 整棵树的完成百分比：按完成任务数算，纯函数。 */
+internal fun progressPercent(tasks: List<ToolCallRow>): String {
+  if (tasks.isEmpty()) return "0.00%"
+  val done = tasks.count { it.status == "done" || it.status == "completed" }
+  return "%.2f%%".format(Locale.ROOT, done * 100f / tasks.size)
+}
 
 /** 一次时间线工具调用能画成卡的最小读数。 */
 internal data class ToolCallCardData(
@@ -236,7 +279,7 @@ internal object ToolCallCard {
 
   private fun subagentRow(o: JSONObject): ToolCallRow {
     val name = str(o, "name").ifEmpty { str(o, "model") }.ifEmpty { str(o, "id") }
-    val title = name.ifEmpty { str(o, "description") }.ifEmpty { str(o, "prompt") }
+    val title = name.ifEmpty { str(o, "description") }.ifEmpty { str(o, "prompt") }.let { agentLabel(it) }
     val detail = if (name.isNotEmpty()) str(o, "description") else str(o, "prompt")
     val note = detail.ifEmpty { str(o, "message") }.ifEmpty { str(o, "role") }
       .ifEmpty { str(o, "tier") }.ifEmpty { str(o, "status") }.let {

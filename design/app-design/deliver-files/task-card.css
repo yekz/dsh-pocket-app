@@ -1,0 +1,74 @@
+/* 新版任务进展卡 · 参照 DSH Web「更新任务进展」卡设计
+   骨架、配色、字号、间距来自 app.css + tokens.css，这里只写新组件。 */
+
+.task-card {
+  background: var(--surface-1);
+  border: 1px solid var(--border);
+  border-radius: var(--r-md);
+  overflow: hidden;
+}
+
+/* 卡头：列表图标 + 标题 + 大号百分比；下面一行时间 */
+.tc-top { padding: var(--sp-3) var(--sp-3) var(--sp-2); }
+.tc-title-row { display: flex; align-items: center; gap: var(--sp-2); }
+.tc-title-ico { color: var(--fg-3); flex: 0 0 auto; }
+.tc-title {
+  flex: 1 1 auto; min-width: 0; font-size: var(--fs-2); color: var(--fg);
+  white-space: nowrap; overflow: hidden; text-overflow: ellipsis;
+}
+.tc-percent {
+  flex: 0 0 auto; font-size: var(--fs-5); font-weight: 600; color: var(--fg);
+  font-variant-numeric: tabular-nums; letter-spacing: -0.02em; line-height: 1.1;
+}
+.tc-pct-mark { font-size: var(--fs-2); font-weight: 400; color: var(--fg-3); }
+.tc-time {
+  margin-top: var(--sp-1); text-align: right; font-size: var(--fs-1);
+  color: var(--fg-3); font-variant-numeric: tabular-nums;
+}
+
+/* 变化态：旧值删除线 + 箭头 + 新值绿 */
+.tc-percent--delta { display: flex; align-items: baseline; gap: var(--sp-1); }
+.tc-old { font-size: var(--fs-3); font-weight: 400; color: var(--fg-3); text-decoration: line-through; }
+.tc-arrow { font-size: var(--fs-2); color: var(--fg-3); }
+.tc-new { font-size: var(--fs-5); font-weight: 600; color: var(--success); }
+
+.tc-divider { height: 1px; background: var(--divider); }
+
+/* 任务行：状态图标 + 标题/说明 + 状态徽章 + 行百分比 */
+.tc-rows { padding: var(--sp-1) var(--sp-3); }
+.task-row {
+  display: flex; align-items: flex-start; gap: var(--sp-2);
+  padding: var(--sp-2) 0; border-bottom: 1px solid var(--divider);
+}
+.task-row:last-child { border-bottom: 0; }
+
+.state-ring {
+  width: 12px; height: 12px; flex: 0 0 auto; border-radius: 50%;
+  border: 2px solid var(--clay, var(--accent)); margin-top: 2px;
+}
+.state-ring--blocked { border-color: var(--accent); }
+.state-ring--active { border-color: var(--status-await, var(--accent)); }
+.state-check {
+  width: 14px; height: 14px; flex: 0 0 auto; color: var(--success); margin-top: 1px;
+  display: flex; align-items: center; justify-content: center;
+}
+
+.tr-body { flex: 1 1 auto; min-width: 0; display: flex; flex-direction: column; gap: 2px; }
+.tr-line { display: flex; align-items: center; gap: var(--sp-2); flex-wrap: wrap; }
+.tr-name { font-size: var(--fs-2); color: var(--fg); line-height: 1.4; }
+.tr-note {
+  font-size: var(--fs-1); color: var(--fg-3); line-height: 1.5;
+  white-space: nowrap; overflow: hidden; text-overflow: ellipsis;
+}
+.tr-badge {
+  flex: 0 0 auto; font-size: 10px; line-height: 1.5; padding: 0 var(--sp-1);
+  border-radius: var(--r-xs); background: var(--accent-wash); color: var(--accent-ink);
+}
+.tr-badge--done { background: transparent; color: var(--success); }
+.tr-badge--active { background: transparent; color: var(--fg-3); }
+.tr-percent {
+  flex: 0 0 auto; font-size: var(--fs-1); color: var(--fg-2);
+  font-variant-numeric: tabular-nums; margin-top: 2px;
+}
+
+.task-row[data-status="done"] .tr-name { color: var(--fg-3); }
