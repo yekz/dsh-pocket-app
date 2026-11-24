@@ -157,6 +157,14 @@ class NativeStreamClient(
       main.post { callback(null) }
       return
     }
+    // 设备侧副本命中就直接回包。View 拿到的形状与网络一致，不需要知道字节从哪来。
+    val cached = SessionStore.page(sessionId, before, limit)
+    if (cached != null) {
+      LineRelay.note("cache hit ${sessionId.take(8)} before=$before limit=$limit")
+      main.post { callback(cached) }
+      return
+    }
+    LineRelay.note("cache miss ${sessionId.take(8)} before=$before limit=$limit")
     Thread({
       var conn: HttpURLConnection? = null
       var result: JSONObject? = null
@@ -173,7 +181,11 @@ class NativeStreamClient(
         if (conn.responseCode in 200..299) {
           val text = conn.inputStream.bufferedReader().use { it.readText() }
           val body = runCatching { JSONObject(text) }.getOrNull()
-          if (body?.optBoolean("ok", false) == true) result = body
+          if (body?.optBoolean("ok", false) == true) {
+            // 先落盘再回调：强杀后要么有完整页，要么没有页，不会读到半份 JSON。
+            SessionStore.storePage(sessionId, before, limit, body)
+            result = body
+          }
         }
       } catch (_: Throwable) {
         result = null
@@ -431,6 +443,15 @@ class NativeStreamClient(
     if (seq != null) {
       if (seq <= lastPostedSeq) return
       lastPostedSeq = seq
+    }
+    // 只把落盘后的宿主事件写进设备副本。逐字分片是进程内临时数据，后续完整事件会覆盖它。
+    if (event == "session/event") {
+      val frame = runCatching { JSONObject(data) }.getOrNull()
+      if (frame != null && !frame.optBoolean("truncated", false)) {
+        val hostSeq = frame.optJSONObject("event")?.optLong("seq", -1L) ?: -1L
+        val sid = frame.optString("sessionId", "")
+        if (sid.isNotEmpty() && hostSeq > 0L) SessionStore.appendEvent(sid, hostSeq, frame)
+      }
     }
     main.post { onFrame(event, data, id) }
   }
