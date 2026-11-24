@@ -19,21 +19,44 @@ const body = (name, source) => {
   return source.slice(at, end);
 };
 
-test('会话行长按武装后右滑跟手，过阈值才归档，running 不参与', () => {
+test('会话行按下即武装右滑，过阈值立刻退场，running 不参与', () => {
   const view = drawer();
-  assert.match(view, /private var armedRow: View\? = null/, '要有唯一的武装行');
-  // 长按先露图标再武装；非 running 才给这个机会（宿主拒绝归档活动会话）。
+  assert.match(view, /private var swipeRow: View\? = null/, '右滑不能依赖长按');
+  assert.match(view, /private val archiving = HashSet<String>\(\)/, '要有乐观隐藏集合');
+  // 长按仍只负责露图标；右滑在 DOWN 就武装，非 running 才给这个机会。
   assert.match(view, /setOnLongClickListener \{\s*\n\s*if \(!session\.running\)/);
-  assert.match(view, /armedRow = row/);
   assert.match(view, /archiveIcon\.visibility = View\.VISIBLE/);
-  // RIGHT 滑：认武装行、横向占优、跟手写 translationX。
-  assert.match(view, /armedRow === v && !session\.running/);
+  assert.match(view, /swipeRow = if \(!session\.running\) v else null/);
+  assert.match(view, /swipeRow === v/);
   assert.match(view, /dxRaw > dp\(SWIPE_SLOP_DP\)\.toFloat\(\) && dxRaw > kotlin\.math\.abs\(dyRaw\)/);
   assert.match(view, /v\.parent\?\.requestDisallowInterceptTouchEvent\(true\)/, '不让抽屉/ScrollView 同时接管手势');
   assert.match(view, /v\.translationX = swipeDx/);
+  assert.match(view, /const val SWIPE_FIRE_DP = 24f/, '阈值要低到一次短滑就能触发');
   assert.match(view, /swipeDx >= dp\(SWIPE_FIRE_DP\)\.toFloat\(\)/, '位移过阈值才归档');
-  assert.match(view, /withEndAction \{\s*\n\s*v\.translationX = 0f\s*\n\s*shell\.archiveSession\(serverId, session\.id\)/);
-  assert.match(view, /hint\("已归档"\)/, '归档要有反馈，否则用户以为没生效');
+});
+
+test('归档在后台做：行先摘除，桥后台调，失败回滚', () => {
+  const view = drawer();
+  const fire = view.slice(
+    view.indexOf('archiving.add(session.id)'),
+    view.indexOf('} else {', view.indexOf('archiving.add(session.id)')),
+  );
+  assert.match(fire, /\(v\.parent as\? ViewGroup\)\?\.removeView\(v\)/, '松手当帧就摘行，不等动画');
+  assert.doesNotMatch(fire, /withEndAction/, '归档不能排在动画结束之后');
+  assert.match(fire, /shell\.archiveSession\(serverId, session\.id\)/, '归档桥要在后台调');
+  assert.match(fire, /hint\("已归档"\)/, '归档要有反馈，否则用户以为没生效');
+  assert.match(fire, /postDelayed\(\{/, '要有失败回滚定时器');
+  assert.match(fire, /if \(archiving\.remove\(session\.id\)\)/);
+  assert.match(fire, /lastSnapshot\?\.let\(::render\)/, '回滚要重画列表');
+  assert.match(fire, /hint\("归档未生效，会话已恢复"\)/);
+  assert.match(view, /const val ARCHIVE_ROLLBACK_MS = 8000L/);
+});
+
+test('乐观隐藏贯穿重画：签名纳入 archiving，渲染过滤与清理都在', () => {
+  const view = drawer();
+  assert.match(view, /archiving\.retainAll\(present\)/, '快照里已消失的会话要清出隐藏集合');
+  assert.match(view, /signature\(snapshot\) \+ "\|archiving=" \+ archiving\.sorted\(\)\.joinToString\(","\)/, '集合变化要触发重画');
+  assert.match(view, /\(!it\.blank \|\| it\.id == shell\.currentSessionId\) && !archiving\.contains\(it\.id\)/, '重画时继续挡住乐观隐藏的行');
 });
 
 test('右滑归档不吃掉轻点：点会话仍走 openSessionInMode，两条调用点不变', () => {
@@ -44,7 +67,7 @@ test('右滑归档不吃掉轻点：点会话仍走 openSessionInMode，两条�
     '进行中区与会话列表各一处，右滑不能多出第三条导航',
   );
   assert.match(view, /shell\.closeDrawer\(\)\s*\n\s*shell\.openSessionInMode\(serverId, session\.id\)/);
-  assert.match(view, /MotionEvent\.ACTION_DOWN[\s\S]{0,200}false/, 'DOWN 不能消费，长按照常触发');
+  assert.match(view, /MotionEvent\.ACTION_DOWN[\s\S]{0,240}false/, 'DOWN 不能消费，长按与轻点照常触发');
 });
 
 test('下拉刷新：顶部下拉由独立 ScrollView 接管，位移与阈值交给抽屉', () => {

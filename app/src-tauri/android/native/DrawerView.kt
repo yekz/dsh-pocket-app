@@ -100,8 +100,19 @@ class DrawerView(private val activity: Activity, private val shell: ShellActions
   private var refreshGlyph: Glyphs.Refresh? = null
   private var spinAnim: android.animation.ObjectAnimator? = null
 
-  /** 长按武装的那一行：右滑归档只认它，换一行先复位上一行的位移。 */
+  /** 长按武装的那一行：只控制归档图标的露出。 */
   private var armedRow: View? = null
+
+  /** 右滑武装的那一行：按下就认，不再要求长按。 */
+  private var swipeRow: View? = null
+
+  /**
+   * 乐观隐藏的会话：右滑后先把行移出列表，归档交给后台。
+   *
+   * 快照重画时按这个集合继续挡住，否则宿主还没确认归档，那一行会立刻回来。
+   * 宿主确认后快照里不再有它，集合自动清掉；8 秒还没生效就恢复并提示。
+   */
+  private val archiving = HashSet<String>()
 
   /** 下拉刷新的顶部反馈条：位置在抽屉最上层，不随列表滚走。 */
   private lateinit var pullGlyph: Glyphs.Refresh
@@ -284,7 +295,15 @@ class DrawerView(private val activity: Activity, private val shell: ShellActions
    */
   fun render(snapshot: SessionSnapshot) {
     lastSnapshot = snapshot
-    val sig = signature(snapshot)
+    // 宿主已经删掉的会话不必再挡；还在的就继续乐观隐藏，等它从快照里消失。
+    val present = HashSet<String>()
+    for (server in snapshot.servers) {
+      for (ws in server.workspaces) {
+        for (session in ws.sessions) present.add(session.id)
+      }
+    }
+    archiving.retainAll(present)
+    val sig = signature(snapshot) + "|archiving=" + archiving.sorted().joinToString(",")
     if (sig == lastSig && list.childCount > 0) return
     lastSig = sig
     noteShown = false
@@ -374,7 +393,9 @@ class DrawerView(private val activity: Activity, private val shell: ShellActions
     for (ws in server.workspaces) {
       // 空会话（开过、一句话没发）除了当前那条都藏起来：一屏全是没内容的行，
       // 找会话只能靠滑。当前那条要留——用户点回来就是为了接着看它。
-      val sessions = ws.sessions.filter { !it.blank || it.id == shell.currentSessionId }
+      val sessions = ws.sessions.filter {
+        (!it.blank || it.id == shell.currentSessionId) && !archiving.contains(it.id)
+      }
       if (sessions.isEmpty()) continue
 
       val key = ws.foldKey(server.id)
@@ -902,8 +923,7 @@ class DrawerView(private val activity: Activity, private val shell: ShellActions
     row.contentDescription = label
     row.setOnLongClickListener {
       if (!session.running) {
-        // 长按武装这一行：露出归档图标，下面的触摸监听才接右滑。
-        // 换一行要先把上一行的跟手位移复位，否则旧行会歪着留在那里。
+        // 长按只负责露出归档图标；右滑不再需要等它。
         armedRow?.let { old ->
           if (old !== row) {
             old.animate().cancel()
@@ -917,8 +937,8 @@ class DrawerView(private val activity: Activity, private val shell: ShellActions
         false
       }
     }
-    // 长按后往右拖：行跟手右移，过阈值松手直接归档。
-    // 只接管武装行的横向位移；竖向滚动与抽屉的左滑关抽屉仍走各自原来的通道。
+    // 右滑归档：按下就武装，过阈值松手立刻把行从列表撤掉。
+    // 归档桥丢到后台做，行既不等待宿主回执，也不等滑出动画。
     var swipeStartX = 0f
     var swipeStartY = 0f
     var swipeDx = 0f
@@ -930,13 +950,14 @@ class DrawerView(private val activity: Activity, private val shell: ShellActions
           swipeStartY = ev.rawY
           swipeDx = 0f
           swiping = false
-          // 不消费 DOWN：长按要照常触发，归档图标的点击也要留着。
+          swipeRow = if (!session.running) v else null
+          // 不消费 DOWN：长按露图标、图标点击与轻点开会话都保留。
           false
         }
         MotionEvent.ACTION_MOVE -> {
           val dxRaw = ev.rawX - swipeStartX
           val dyRaw = ev.rawY - swipeStartY
-          if (!swiping && armedRow === v && !session.running &&
+          if (!swiping && swipeRow === v &&
             dxRaw > dp(SWIPE_SLOP_DP).toFloat() && dxRaw > kotlin.math.abs(dyRaw)
           ) {
             swiping = true
@@ -957,16 +978,22 @@ class DrawerView(private val activity: Activity, private val shell: ShellActions
             swiping = false
             val archive = ev.actionMasked == MotionEvent.ACTION_UP && swipeDx >= dp(SWIPE_FIRE_DP).toFloat()
             swipeDx = 0f
+            swipeRow = null
             armedRow = null
             archiveIcon.visibility = View.GONE
             if (archive) {
-              // 先滑出屏幕再归档：松手到快照刷新之间留一帧，让行自己退场，
-              // 用户不会以为点了个没反应的图标。
-              v.animate().translationX(v.width.toFloat()).setDuration(SETTLE_MS).withEndAction {
-                v.translationX = 0f
-                shell.archiveSession(serverId, session.id)
-                hint("已归档")
-              }.start()
+              // 乐观退场：先摘 View，列表立刻合拢；归档与回执都在后台。
+              archiving.add(session.id)
+              (v.parent as? ViewGroup)?.removeView(v)
+              shell.archiveSession(serverId, session.id)
+              hint("已归档")
+              postDelayed({
+                if (archiving.remove(session.id)) {
+                  lastSig = null
+                  lastSnapshot?.let(::render)
+                  hint("归档未生效，会话已恢复")
+                }
+              }, ARCHIVE_ROLLBACK_MS)
             } else {
               v.animate().translationX(0f).setDuration(SETTLE_MS).start()
             }
@@ -1631,10 +1658,12 @@ class DrawerView(private val activity: Activity, private val shell: ShellActions
     const val WEDGE_DP = 18f
     /** 开着时「真往左拖了」的像素容差：小于它算没动，松手保持开着。 */
     const val CLOSE_PX = 0.5f
-    /** 长按武装后右滑归档：超过 10dp 才算滑，40dp 松手触发，最多跟手 96dp。 */
+    /** 右滑归档：超过 10dp 才算滑，24dp 松手就退场，最多跟手 96dp。 */
     const val SWIPE_SLOP_DP = 10f
-    const val SWIPE_FIRE_DP = 40f
+    const val SWIPE_FIRE_DP = 24f
     const val SWIPE_MAX_DP = 96f
+    /** 乐观隐藏后宿主 8 秒没确认归档，就把会话放回列表并说明原因。 */
+    const val ARCHIVE_ROLLBACK_MS = 8000L
     /** 下拉刷新：顶部拉过 56dp 松手才重拉会话，位移阻尼 0.5 让手感沉一点。 */
     const val PULL_FIRE_DP = 56f
     const val PULL_MAX_DP = 96f
