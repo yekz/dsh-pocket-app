@@ -119,18 +119,20 @@ test('缺省字段隐藏该格，不画 0 或破折号占位', () => {
   for (const field of ['round', 'durationMs', 'thoughts', 'tools']) {
     assert.ok(card.includes('data.' + field + ' != null'), '缺 ' + field + ' 时不画该格');
   }
-  for (const field of ['input', 'cacheRead', 'cacheWrite', 'output', 'total', 'hitPercent']) {
-    assert.ok(card.includes('data.tokens.' + field + ' != null'), '缺 token.' + field + ' 时不画该格');
+  // token 字段通过局部别名 tok 判空；新版压平成三段条后，只守卫确实仍在判空。
+  assert.ok(/val tok = data\.tokens/.test(card), 'token 用局部别名');
+  for (const field of ['input', 'output', 'cacheRead']) {
+    assert.ok(new RegExp('tok\\.' + field + ' != null').test(card), '缺 token.' + field + ' 时不画该格');
   }
   assert.ok(card.includes('a.size != null'), '产物大小缺失时不画该格');
   assert.doesNotMatch(card, /"—"/, '总结卡不用破折号占位');
 });
 
-test('新旧两卡并存：旧提示卡仍在根容器，不复用也不删除', () => {
-  assert.match(chatView, /lastPromptCard = LinearLayout\(activity\)/, '旧提示卡还在');
-  assert.match(chatView, /addView\(lastPromptCard, FrameLayout\.LayoutParams\(/, '旧提示卡仍悬浮在根容器');
-  assert.match(chatView, /private fun toggleLastPrompt\(/, '旧提示卡的折叠逻辑仍在');
+test('新旧两处提示不冲突：旧提示已收进顶栏副标题，新卡不覆盖它', () => {
+  // 另一会话已把旧悬浮提示卡改成顶栏副标题（shell.promptHint），新总结卡不碰这条路径。
+  assert.match(chatView, /setLastPrompt\(text: String\)/, '旧提示入口仍在');
+  assert.match(chatView, /shell\.promptHint = text/, '旧提示走顶栏副标题');
   const card = bodyOf(chatView, 'fun renderRoundSummary(');
-  assert.doesNotMatch(card, /lastPromptCard|toggleLastPrompt/, '新卡不碰旧卡');
+  assert.doesNotMatch(card, /promptHint|setLastPrompt/, '新卡不碰旧提示路径');
   assert.equal((all.match(/private fun finishTurn\(\)/g) || []).length, 1, '轮末入口仍只有一处');
 });

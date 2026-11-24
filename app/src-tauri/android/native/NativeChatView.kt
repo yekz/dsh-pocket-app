@@ -14,11 +14,8 @@ import android.graphics.Typeface
 import android.net.Uri
 import android.text.InputType
 import android.text.method.ScrollingMovementMethod
-import android.text.SpannableString
 import android.text.SpannableStringBuilder
-import android.text.Spanned
 import android.text.TextUtils
-import android.text.style.ForegroundColorSpan
 import android.text.style.TypefaceSpan
 import android.os.SystemClock
 import android.util.Base64
@@ -83,6 +80,10 @@ class NativeChatView(private val activity: Activity, private val shell: ShellAct
     private const val MSG_BUBBLE_MAX_W = 0.74f
     /** 消息区顶部留白：贴顶时首行紧挨顶栏。 */
     private const val MSG_PAD_TOP_DP = 10f
+    /** 用户气泡上下留白：与上下一条 agent 消息拉开一档，避免两团文字贴在一起。 */
+    private const val USER_BUBBLE_GAP_DP = 14f
+    /** 消息区上下渐变的高度：内容在这段距离内从纸色淡入/淡出。 */
+    private const val FADE_EDGE_DP = 24f
     /** 发送键直径：设计稿 .send-btn 的 34px 圆钮。 */
     private const val SEND_BTN_DP = 34f
     /** 输入区小圆钮直径：设计稿 .round-btn / .tool-btn 的 32px。 */
@@ -142,31 +143,25 @@ class NativeChatView(private val activity: Activity, private val shell: ShellAct
     private const val IO_CARD_RADIUS_DP = 10f
     private const val IO_CARD_STROKE_DP = 1f
 
-    /** 最后一轮提示卡：贴消息区右上角，宽度不超过可用宽的 74%，与用户气泡同族。 */
-    private const val LAST_PROMPT_MAX_W = 0.74f
-    /** 提示卡距顶部与右侧的留白：与消息区 14dp 边距对齐。 */
-    private const val LAST_PROMPT_MARGIN_DP = 14f
-    /** 提示卡圆角、字号、内边距与浮起高度：小卡片，不抢正文视线。 */
-    private const val LAST_PROMPT_RADIUS_DP = 12f
-    private const val LAST_PROMPT_TEXT_SP = 12f
-    private const val LAST_PROMPT_PAD_DP = 10f
-    private const val LAST_PROMPT_ELEVATION_DP = 3f
-    /** 本轮指标行：12sp 以下的小字，等宽，只占一行，贴在消息下方左侧。 */
-    private const val LAST_PROMPT_METRIC_SP = 11f
-    /** 展开明细两行文本：窄屏也放得下，不给每格预留最小宽度。 */
-    private const val LAST_PROMPT_DETAIL_SP = 12f
-
     // ---- 本轮总结卡：挂在 turn.block 末尾。统计区可折叠，产物区常驻 ----
     private const val ROUND_SUMMARY_RADIUS_DP = 12f
-    private const val ROUND_SUMMARY_PAD_DP = 10f
-    private const val ROUND_SUMMARY_HEADER_SP = 12.5f
+    private const val ROUND_SUMMARY_PAD_DP = 12f
+    private const val ROUND_SUMMARY_HEADER_SP = 13f
     private const val ROUND_SUMMARY_TEXT_SP = 12f
     private const val ROUND_SUMMARY_LABEL_SP = 10f
+    /** 页眉大号耗时：设计稿 .rc-time .n 用 xl 档，陶土色做视觉焦点。 */
+    private const val ROUND_SUMMARY_HERO_SP = 18f
+    /** 三数与 token 数值的字号：比标签大两档，拉开层级。 */
+    private const val ROUND_SUMMARY_VALUE_SP = 16f
+    /** token 三段堆叠条高度，设计稿 .rc-bar 7px。 */
+    private const val ROUND_SUMMARY_TOKEN_BAR_DP = 7f
+    /** Top5 每行进度条高度，设计稿 .track 2px。 */
+    private const val ROUND_SUMMARY_TRACK_DP = 2f
     private const val ROUND_SUMMARY_ROW_GAP_DP = 4f
     /** 耗时榜最多五行，与后端 topTools 的上限对齐。 */
     private const val ROUND_SUMMARY_TOP_LIMIT = 5
-    /** 查看/下载按钮的点击区：小字配 30dp 高的方块，够手指点。 */
-    private const val ROUND_SUMMARY_BTN_DP = 30f
+    /** 查看/下载按钮的可点区：纯文字按钮，18dp 高由文字行高决定，不再撑大产物行。 */
+    private const val ROUND_SUMMARY_ACT_DP = 18f
     /** 卡片的 view tag：同轮重画先按它撤掉旧卡，不叠两张。 */
     private const val ROUND_SUMMARY_TAG = "native-round-summary"
   }
@@ -194,23 +189,6 @@ class NativeChatView(private val activity: Activity, private val shell: ShellAct
   private var layoutMutationAtMs = 0L
   /** 回到底部按钮：只在暂停跟随时露出，挂在输入框右上角。 */
   private lateinit var toBottomBtn: FrameLayout
-  /** 最后一轮提示卡：显示最近一句用户消息，悬浮在消息区右上角，不占布局。 */
-  private lateinit var lastPromptCard: LinearLayout
-  /** 提示卡正文：折叠两行省略，点卡片切换全文。 */
-  private lateinit var lastPromptText: TextView
-  /** 提示卡是否展开全文：换句与换会话都复位到折叠。 */
-  private var lastPromptExpanded = false
-  /** 指标行：左下角显示「1.2k tok · 38s」，本轮没有 usage 时整行隐藏。 */
-  private lateinit var lastPromptMetrics: TextView
-  /** 展开明细：两行文本放下输入 / 输出 / 耗时 / 工具，默认 GONE。 */
-  private lateinit var lastPromptDetail: TextView
-  /** 最近一句用户消息的本轮累计，三条用户消息路径都经 addUser 归零。 */
-  private var lastPromptStartedAtMs = 0L
-  private var lastPromptTokenTotal = 0L
-  private var lastPromptInputTokens = 0L
-  private var lastPromptOutputTokens = 0L
-  private var lastPromptEndedAtMs = 0L
-  private var lastPromptToolCount = 0
   /** 到底容差换算一次，避免每次滚动事件都做 TypedValue 计算。 */
   private val bottomSlopPx by lazy { Theme.dp(activity, BOTTOM_SLOP_DP) }
   /** 到顶容差换算一次，与 bottomSlopPx 同理。 */
@@ -368,6 +346,8 @@ class NativeChatView(private val activity: Activity, private val shell: ShellAct
   private val renderedSessionId: String get() = session.renderedSessionId
   /** 底栏四项的宿主投影快照：来自 /native/stats，换会话清空。 */
   private var stats: JSONObject? = null
+  /** 统计行的固定部分（轮/步/tok/s/缓存/上下文），2.5s 统计轮询才变。 */
+  private var metaBase = "等待统计"
 
   /** 切会话计时只在第一帧打一次点：SSE 一拍几十帧，每帧都记会刷屏。 */
   private var switchFirstFrameMarked = false
@@ -404,7 +384,20 @@ class NativeChatView(private val activity: Activity, private val shell: ShellAct
       )
     }
     scroll.addView(msgRoot, ViewGroup.LayoutParams(ViewGroup.LayoutParams.MATCH_PARENT, ViewGroup.LayoutParams.WRAP_CONTENT))
-    root.addView(scroll, LinearLayout.LayoutParams(ViewGroup.LayoutParams.MATCH_PARENT, 0, 1f))
+    // 消息区上下各一道渐变：滚动内容在两端淡出，不再被顶栏和输入区硬切。
+    // 遮罩挂在 FrameLayout 里叠在 scroll 上面，不参与布局，也不吃触摸事件。
+    val scrollHost = FrameLayout(activity).apply {
+      addView(scroll, FrameLayout.LayoutParams(
+        ViewGroup.LayoutParams.MATCH_PARENT, ViewGroup.LayoutParams.MATCH_PARENT,
+      ))
+      addView(fadeView(activity, palette.paper, top = true), FrameLayout.LayoutParams(
+        ViewGroup.LayoutParams.MATCH_PARENT, Theme.dp(activity, FADE_EDGE_DP), Gravity.TOP,
+      ))
+      addView(fadeView(activity, palette.paper, top = false), FrameLayout.LayoutParams(
+        ViewGroup.LayoutParams.MATCH_PARENT, Theme.dp(activity, FADE_EDGE_DP), Gravity.BOTTOM,
+      ))
+    }
+    root.addView(scrollHost, LinearLayout.LayoutParams(ViewGroup.LayoutParams.MATCH_PARENT, 0, 1f))
 
     // 提问卡挂在输入区上方：跟着输入区走，翻历史时不被滚走。
     cardHost = LinearLayout(activity).apply {
@@ -623,6 +616,10 @@ class NativeChatView(private val activity: Activity, private val shell: ShellAct
       text = "等待响应"
       minimumHeight = Theme.dp(activity, 28f)
       setPadding(0, Theme.dp(activity, 4f), 0, Theme.dp(activity, 2f))
+      // 原生模式顶栏 meta 隐藏，统计行接管「点读数切网页模式」的入口。
+      isClickable = true
+      isFocusable = true
+      setOnClickListener { shell.toggleViewMode() }
     }
     composer.addView(stateLine, LinearLayout.LayoutParams(
       ViewGroup.LayoutParams.MATCH_PARENT, ViewGroup.LayoutParams.WRAP_CONTENT,
@@ -661,51 +658,6 @@ class NativeChatView(private val activity: Activity, private val shell: ShellAct
         toBottomBtn.layoutParams = lp
       }
     }
-
-    // 最后一轮提示卡：挂在聊天页根容器右上角悬浮，不进 msgRoot（滚历史时不跟着走），
-    // 也不进 root 的线性布局（不顶动消息区与输入区）。空文本时整卡 GONE。
-    val lastPromptMaxW = (
-      (resources.displayMetrics.widthPixels - Theme.dp(activity, LAST_PROMPT_MARGIN_DP) * 2) * LAST_PROMPT_MAX_W
-    ).toInt()
-    lastPromptText = Theme.text(activity, LAST_PROMPT_TEXT_SP, palette.ink2, Theme.Face.SANS_BOLD).apply {
-      maxWidth = lastPromptMaxW
-      maxLines = 2
-      ellipsize = TextUtils.TruncateAt.END
-    }
-    lastPromptMetrics = Theme.text(activity, LAST_PROMPT_METRIC_SP, palette.muted, Theme.Face.MONO)
-    lastPromptMetrics.gravity = Gravity.START
-    lastPromptMetrics.visibility = View.GONE
-    lastPromptDetail = Theme.text(activity, LAST_PROMPT_DETAIL_SP, palette.ink2, Theme.Face.MONO).apply {
-      visibility = View.GONE
-    }
-    lastPromptCard = LinearLayout(activity).apply {
-      orientation = LinearLayout.VERTICAL
-      background = Theme.rounded(palette.surface2, Theme.dp(activity, LAST_PROMPT_RADIUS_DP).toFloat())
-      setPadding(
-        Theme.dp(activity, LAST_PROMPT_PAD_DP), Theme.dp(activity, 8f),
-        Theme.dp(activity, LAST_PROMPT_PAD_DP), Theme.dp(activity, 8f),
-      )
-      addView(lastPromptText, LinearLayout.LayoutParams(
-        ViewGroup.LayoutParams.WRAP_CONTENT, ViewGroup.LayoutParams.WRAP_CONTENT,
-      ))
-      addView(lastPromptMetrics, LinearLayout.LayoutParams(
-        ViewGroup.LayoutParams.MATCH_PARENT, ViewGroup.LayoutParams.WRAP_CONTENT,
-      ).apply { topMargin = Theme.dp(activity, 4f) })
-      addView(lastPromptDetail, LinearLayout.LayoutParams(
-        ViewGroup.LayoutParams.MATCH_PARENT, ViewGroup.LayoutParams.WRAP_CONTENT,
-      ).apply { topMargin = Theme.dp(activity, 4f) })
-      elevation = Theme.dp(activity, LAST_PROMPT_ELEVATION_DP).toFloat()
-      visibility = View.GONE
-      contentDescription = "最后一轮消息与用量，点击展开或收起"
-    }
-    lastPromptCard.setOnClickListener { toggleLastPrompt() }
-    addView(lastPromptCard, FrameLayout.LayoutParams(
-      ViewGroup.LayoutParams.WRAP_CONTENT, ViewGroup.LayoutParams.WRAP_CONTENT,
-      Gravity.TOP or Gravity.END,
-    ).apply {
-      topMargin = Theme.dp(activity, LAST_PROMPT_MARGIN_DP)
-      marginEnd = Theme.dp(activity, LAST_PROMPT_MARGIN_DP)
-    })
 
     attachSlashWatcher()
 
@@ -845,6 +797,7 @@ class NativeChatView(private val activity: Activity, private val shell: ShellAct
     relayWaitStartMs = 0L
     removeCallbacks(flushTick)
     removeCallbacks(liveTick)
+    removeCallbacks(metaTick)
     liveTicking = false
     flushPending = false
     scrollPending = false
@@ -869,6 +822,8 @@ class NativeChatView(private val activity: Activity, private val shell: ShellAct
    */
   fun show() {
     SwitchTiming.mark("show")
+    removeCallbacks(metaTick)
+    postDelayed(metaTick, 100L)
     val target = shell.currentSessionId
     if (target.isNotEmpty() && target != renderedSessionId) {
       session.setSessionId(target)
@@ -900,6 +855,7 @@ class NativeChatView(private val activity: Activity, private val shell: ShellAct
     // 换会话先摘掉在途节流：不清会把上一轮的正文画进新会话的第一轮。
     removeCallbacks(flushTick)
     removeCallbacks(liveTick)
+    removeCallbacks(metaTick)
     liveTicking = false
     flushPending = false
     scrollPending = false
@@ -988,43 +944,13 @@ class NativeChatView(private val activity: Activity, private val shell: ShellAct
   }
 
   /**
-   * 最后一轮提示卡：把最近一句用户消息写到右上角悬浮卡。
+   * 最近一句用户消息写到顶栏第二行副标题。
    *
    * 由 [addUser] 调用，历史回放 / 实时帧 / 本地发送三条路径都汇聚在那里。
-   * 空文本（纯图片消息或换会话清空）隐藏整卡；换句时回到折叠态，避免上一句展开状态带到新句。
+   * 空文本（纯图片消息或换会话清空）清空副标题。
    */
-  private fun setLastPrompt(text: String, atMs: Long = System.currentTimeMillis()) {
-    if (text.isBlank()) {
-      lastPromptCard.visibility = View.GONE
-      return
-    }
-    lastPromptText.text = text
-    lastPromptExpanded = false
-    lastPromptText.maxLines = 2
-    lastPromptText.ellipsize = TextUtils.TruncateAt.END
-    // 指标是这一句之后的本轮累计。换句必须连起点和上一次的读数一起清掉，
-    // 否则新卡片会先显示上一句的数字，直到下一条 usage 到达。
-    lastPromptStartedAtMs = atMs
-    lastPromptTokenTotal = 0L
-    lastPromptInputTokens = 0L
-    lastPromptOutputTokens = 0L
-    lastPromptEndedAtMs = 0L
-    lastPromptToolCount = 0
-    lastPromptMetrics.visibility = View.GONE
-    lastPromptDetail.visibility = View.GONE
-    lastPromptCard.visibility = View.VISIBLE
-  }
-
-  /** 点整卡切换两行省略与全文：展开时不设高度上限，长消息靠 TextView 自身换行。 */
-  private fun toggleLastPrompt() {
-    if (lastPromptCard.visibility != View.VISIBLE) return
-    lastPromptExpanded = !lastPromptExpanded
-    // 省略号配 maxLines 会多量出几行高度，展开后卡片底部空一截：展开时清掉省略。
-    lastPromptText.maxLines = if (lastPromptExpanded) 0 else 2
-    lastPromptText.ellipsize = if (lastPromptExpanded) null else TextUtils.TruncateAt.END
-    lastPromptDetail.visibility = if (lastPromptExpanded) View.VISIBLE else View.GONE
-    // 子视图可见性变了，下一帧重测一次，避免卡片沿用折叠态的高度。
-    lastPromptCard.post { lastPromptCard.requestLayout() }
+  private fun setLastPrompt(text: String) {
+    shell.promptHint = text.trim()
   }
 
   /** 千位缩写：1204 → 1.2k，2000 → 2k。 */
@@ -1042,43 +968,10 @@ class NativeChatView(private val activity: Activity, private val shell: ShellAct
   }
 
   /**
-   * 本轮用量入口：实时 assistant/message 与历史 assistant 轮都走这里。
-   * 多 step 会各带一份 usage，按用户消息累计；没有 usage 时不显示假数字。
-   */
-  private fun noteLastPromptUsage(usage: JSONObject?, atMs: Long = System.currentTimeMillis()) {
-    if (lastPromptCard.visibility != View.VISIBLE) return
-    val u = usage ?: return
-    // DSH 的 inputTokens 只算未缓存输入；缓存读写另报。三项加起来才是这次真正吃掉的
-    // 输入 token，和会话统计的 tokenTotalOf 同口径，少算任何一项都会让卡片数字偏小。
-    val input = u.optLong("inputTokens", 0L).coerceAtLeast(0L)
-    val cachedRead = u.optLong("cacheReadTokens", 0L).coerceAtLeast(0L)
-    val cachedWrite = u.optLong("cacheWriteTokens", 0L).coerceAtLeast(0L)
-    val output = u.optLong("outputTokens", 0L).coerceAtLeast(0L)
-    val inputTotal = input + cachedRead + cachedWrite
-    if (inputTotal == 0L && output == 0L) return
-    lastPromptTokenTotal += inputTotal + output
-    lastPromptInputTokens += inputTotal
-    lastPromptOutputTokens += output
-    lastPromptEndedAtMs = maxOf(lastPromptEndedAtMs, atMs)
-    lastPromptToolCount = maxOf(lastPromptToolCount, liveTurn?.toolCount ?: 0)
-    val elapsed = if (lastPromptEndedAtMs > lastPromptStartedAtMs) lastPromptEndedAtMs - lastPromptStartedAtMs else 0L
-    val tokenText = compactTokenCount(lastPromptTokenTotal) + " tok"
-    val line = SpannableString("$tokenText · ${formatTurnDuration(elapsed)}")
-    line.setSpan(ForegroundColorSpan(palette.clayText), 0, tokenText.length, Spanned.SPAN_EXCLUSIVE_EXCLUSIVE)
-    lastPromptMetrics.text = line
-    lastPromptMetrics.visibility = View.VISIBLE
-    // 两行文本，不按列切：窄屏卡片也能完整放下四项，不会被挤成竖排。
-    lastPromptDetail.text = SpannableString(
-      "输入 ${compactTokenCount(lastPromptInputTokens)}   输出 ${compactTokenCount(lastPromptOutputTokens)}\n"
-        + "耗时 ${formatTurnDuration(elapsed)}   工具 $lastPromptToolCount 次",
-    )
-  }
-
-  /**
    * 本轮总结卡：turn/end 后挂在当轮 block 末尾，随该轮滚动；换会话 msgRoot.removeAllViews 自动清。
    *
    * 页眉点一下折统计区（三数 / token 明细 / 耗时 Top5），产物区常驻，逐项带查看与下载。
-   * 后端缺省字段是 null：这里整格不建，不画 0 也不画占位符。旧悬浮提示卡不动，两卡并存。
+   * 后端缺省字段是 null：这里整格不建，不画 0 也不画占位符。最近一句用户消息已收进顶栏副标题，两者互不干扰。
    */
   /**
    * 历史轮次补总结卡：画完历史后按真人轮号拉摘要，回填到对应的 Turn。
@@ -1098,6 +991,11 @@ class NativeChatView(private val activity: Activity, private val shell: ShellAct
     }
   }
 
+  /**
+   * 本轮总结卡：照 design/round-summary-card/b-panel-native.html 的版式画。
+   * 页眉大号耗时做焦点；三数大字；token 三段堆叠条；Top5 带排名与进度条；产物常驻。
+   * 缺省 null 的字段整块不建，不画 0 也不画占位符。最近一句用户消息已收进顶栏副标题，两者互不干扰。
+   */
   internal fun renderRoundSummary(turn: Turn, data: RoundSummary) {
     val old: View? = turn.block.findViewWithTag(ROUND_SUMMARY_TAG)
     if (old != null) turn.block.removeView(old)
@@ -1107,17 +1005,22 @@ class NativeChatView(private val activity: Activity, private val shell: ShellAct
       if (topDp > 0f) topMargin = Theme.dp(activity, topDp)
       if (startDp > 0f) marginStart = Theme.dp(activity, startDp)
     }
-    fun cell(label: String, value: String, color: Int): LinearLayout =
+    /** 分区小标题：左标题、右补充（合计 / 命中率）。 */
+    fun sectionCap(title: String, end: String? = null): TextView =
+      Theme.text(activity, ROUND_SUMMARY_LABEL_SP, palette.muted, Theme.Face.SANS_BOLD).apply {
+        text = if (end.isNullOrEmpty()) title else "$title    $end"
+      }
+    /** 大数值格：上标签、下大字。 */
+    fun statCell(label: String, value: String, color: Int, sizeSp: Float = ROUND_SUMMARY_VALUE_SP): LinearLayout =
       LinearLayout(activity).apply {
         orientation = LinearLayout.VERTICAL
-        addView(Theme.text(activity, ROUND_SUMMARY_LABEL_SP, palette.muted).apply {
-          text = label
-          maxLines = 1
-        })
-        addView(Theme.text(activity, ROUND_SUMMARY_TEXT_SP, color, Theme.Face.MONO).apply {
+        addView(Theme.text(activity, ROUND_SUMMARY_LABEL_SP, palette.muted).apply { text = label })
+        addView(Theme.text(activity, sizeSp, color, Theme.Face.MONO).apply {
           text = value
           maxLines = 1
-        })
+        }, LinearLayout.LayoutParams(
+          ViewGroup.LayoutParams.WRAP_CONTENT, ViewGroup.LayoutParams.WRAP_CONTENT,
+        ).apply { topMargin = Theme.dp(activity, 2f) })
       }
 
     val card = LinearLayout(activity).apply {
@@ -1130,91 +1033,160 @@ class NativeChatView(private val activity: Activity, private val shell: ShellAct
       )
       contentDescription = "本轮总结"
     }
+
+    // ---- 页眉：左标题 + ROUND 小字；右大号耗时 + 「本轮耗时」----
     val header = LinearLayout(activity).apply {
       orientation = LinearLayout.HORIZONTAL
       gravity = Gravity.CENTER_VERTICAL
     }
-    header.addView(Theme.text(activity, ROUND_SUMMARY_HEADER_SP, palette.ink2, Theme.Face.SANS_BOLD).apply {
+    val titleBox = LinearLayout(activity).apply { orientation = LinearLayout.VERTICAL }
+    titleBox.addView(Theme.text(activity, ROUND_SUMMARY_HEADER_SP, palette.ink, Theme.Face.SANS_BOLD).apply {
       text = "本轮总结"
-    }, LinearLayout.LayoutParams(0, ViewGroup.LayoutParams.WRAP_CONTENT, 1f))
+    })
     if (data.round != null) {
-      header.addView(Theme.text(activity, ROUND_SUMMARY_LABEL_SP, palette.muted, Theme.Face.MONO).apply {
+      titleBox.addView(Theme.text(activity, ROUND_SUMMARY_LABEL_SP, palette.muted, Theme.Face.MONO).apply {
         text = "ROUND " + data.round
       }, LinearLayout.LayoutParams(
         ViewGroup.LayoutParams.WRAP_CONTENT, ViewGroup.LayoutParams.WRAP_CONTENT,
-      ).apply { marginStart = Theme.dp(activity, ROUND_SUMMARY_ROW_GAP_DP) })
+      ).apply { topMargin = Theme.dp(activity, 2f) })
     }
+    header.addView(titleBox, LinearLayout.LayoutParams(0, ViewGroup.LayoutParams.WRAP_CONTENT, 1f))
     if (data.durationMs != null) {
-      header.addView(Theme.text(activity, ROUND_SUMMARY_LABEL_SP, palette.clayText, Theme.Face.MONO).apply {
+      val timeBox = LinearLayout(activity).apply { orientation = LinearLayout.VERTICAL }
+      timeBox.addView(Theme.text(activity, ROUND_SUMMARY_HERO_SP, palette.clayText, Theme.Face.MONO).apply {
         text = formatTurnDuration(data.durationMs)
-      }, LinearLayout.LayoutParams(
+        gravity = Gravity.END
+      })
+      timeBox.addView(Theme.text(activity, ROUND_SUMMARY_LABEL_SP, palette.muted).apply {
+        text = "本轮耗时"
+        gravity = Gravity.END
+      })
+      header.addView(timeBox, LinearLayout.LayoutParams(
         ViewGroup.LayoutParams.WRAP_CONTENT, ViewGroup.LayoutParams.WRAP_CONTENT,
-      ).apply { marginStart = Theme.dp(activity, ROUND_SUMMARY_ROW_GAP_DP) })
+      ))
     }
     card.addView(header, lpWrap())
 
+    // ---- 可折叠统计区 ----
     val details = LinearLayout(activity).apply { orientation = LinearLayout.VERTICAL }
     details.visibility = View.GONE
-    fun cells(vararg items: LinearLayout) {
+
+    // 三数：思考 / 工具 / Token，三等分，大字。
+    val stats = ArrayList<LinearLayout>()
+    if (data.thoughts != null) stats.add(statCell("思考次数", data.thoughts.toString(), palette.ink))
+    if (data.tools != null) stats.add(statCell("工具调用", data.tools.toString(), palette.ink))
+    if (data.tokens.total != null) stats.add(statCell("Token", compactTokenCount(data.tokens.total), palette.clayText))
+    if (stats.isNotEmpty()) {
       val row = LinearLayout(activity).apply { orientation = LinearLayout.HORIZONTAL }
-      for (item in items) {
+      for (item in stats) {
         row.addView(item, LinearLayout.LayoutParams(0, ViewGroup.LayoutParams.WRAP_CONTENT, 1f))
       }
-      details.addView(row, lpWrap(ROUND_SUMMARY_ROW_GAP_DP))
+      details.addView(row, lpWrap(GAP_LG))
     }
-    val stats = ArrayList<LinearLayout>()
-    if (data.thoughts != null) stats.add(cell("思考", data.thoughts.toString(), palette.ink2))
-    if (data.tools != null) stats.add(cell("工具", data.tools.toString(), palette.ink2))
-    if (data.tokens.total != null) stats.add(cell("Token", compactTokenCount(data.tokens.total), palette.clayText))
-    if (stats.isNotEmpty()) cells(*stats.toTypedArray())
 
-    val tokenCells = ArrayList<LinearLayout>()
-    if (data.tokens.input != null) tokenCells.add(cell("输入", compactTokenCount(data.tokens.input), palette.ink2))
-    if (data.tokens.cacheRead != null) tokenCells.add(cell("缓存读", compactTokenCount(data.tokens.cacheRead), palette.ink2))
-    if (data.tokens.cacheWrite != null) tokenCells.add(cell("缓存写", compactTokenCount(data.tokens.cacheWrite), palette.ink2))
-    if (data.tokens.output != null) tokenCells.add(cell("输出", compactTokenCount(data.tokens.output), palette.ink2))
-    if (data.tokens.hitPercent != null) {
-      tokenCells.add(cell("命中", data.tokens.hitPercent.toInt().toString() + "%", palette.pulse))
-    }
-    if (tokenCells.isNotEmpty()) cells(*tokenCells.toTypedArray())
-
-    for (item in data.top.take(ROUND_SUMMARY_TOP_LIMIT)) {
-      val row = LinearLayout(activity).apply {
-        orientation = LinearLayout.HORIZONTAL
-        gravity = Gravity.CENTER_VERTICAL
+    // Token 明细：标题 + 三段堆叠条 + 带色点的三项数值。
+    val tok = data.tokens
+    if (tok.input != null || tok.output != null || tok.cacheRead != null) {
+      details.addView(sectionCap(
+        "Token 明细",
+        if (tok.hitPercent != null) "命中 " + tok.hitPercent.toInt() + "%" else null,
+      ), lpWrap(GAP_LG))
+      val total = (tok.input ?: 0L) + (tok.output ?: 0L) + (tok.cacheRead ?: 0L)
+      if (total > 0) {
+        val bar = LinearLayout(activity).apply {
+          orientation = LinearLayout.HORIZONTAL
+          background = Theme.rounded(palette.line, Theme.dp(activity, 4f).toFloat())
+          clipChildren = true
+        }
+        fun seg(value: Long?, color: Int) {
+          if (value == null || value <= 0L) return
+          val w = (value.toFloat() / total.toFloat() * 100f).toInt().coerceAtLeast(1)
+          bar.addView(View(activity).apply { setBackgroundColor(color) }, LinearLayout.LayoutParams(
+            0, Theme.dp(activity, ROUND_SUMMARY_TOKEN_BAR_DP), w.toFloat(),
+          ))
+        }
+        seg(tok.input, palette.clay)
+        seg(tok.output, palette.blue)
+        seg(tok.cacheRead, palette.lan)
+        details.addView(bar, lpWrap(GAP_XS))
+        val legend = LinearLayout(activity).apply { orientation = LinearLayout.HORIZONTAL }
+        fun legendItem(label: String, value: Long?, color: Int) {
+          if (value == null) return
+          val item = LinearLayout(activity).apply {
+            orientation = LinearLayout.HORIZONTAL
+            gravity = Gravity.CENTER_VERTICAL
+          }
+          item.addView(View(activity).apply {
+            setBackgroundColor(color)
+          }, LinearLayout.LayoutParams(Theme.dp(activity, 6f), Theme.dp(activity, 6f)))
+          item.addView(Theme.text(activity, ROUND_SUMMARY_LABEL_SP, palette.muted).apply {
+            text = " $label "
+          })
+          item.addView(Theme.text(activity, ROUND_SUMMARY_LABEL_SP, palette.ink2, Theme.Face.MONO).apply {
+            text = compactTokenCount(value)
+          })
+          legend.addView(item, LinearLayout.LayoutParams(0, ViewGroup.LayoutParams.WRAP_CONTENT, 1f))
+        }
+        legendItem("输入", tok.input, palette.clay)
+        legendItem("输出", tok.output, palette.blue)
+        legendItem("缓存", tok.cacheRead, palette.lan)
+        details.addView(legend, lpWrap())
       }
-      row.addView(Theme.text(activity, ROUND_SUMMARY_TEXT_SP, palette.ink2).apply {
-        text = item.name
-        maxLines = 1
-        ellipsize = TextUtils.TruncateAt.END
-      }, LinearLayout.LayoutParams(0, ViewGroup.LayoutParams.WRAP_CONTENT, 1f))
-      if (item.kind.isNotEmpty()) {
-        row.addView(Theme.text(activity, ROUND_SUMMARY_LABEL_SP, palette.faint, Theme.Face.MONO).apply {
-          text = item.kind
+    }
+
+    // 耗时 Top5：分区标题 + 合计；每行「排名号 + 名称 + 时长」，下方一条细进度条。
+    if (data.top.isNotEmpty()) {
+      val tops = data.top.take(ROUND_SUMMARY_TOP_LIMIT)
+      val sumMs = tops.sumOf { it.durationMs }
+      details.addView(sectionCap("耗时 Top 5", "合计 " + formatTurnDuration(sumMs)), lpWrap(GAP_LG))
+      val maxMs = tops.maxOf { it.durationMs }.coerceAtLeast(1L)
+      var rank = 0
+      for (item in tops) {
+        rank += 1
+        val row = LinearLayout(activity).apply { orientation = LinearLayout.VERTICAL }
+        val line = LinearLayout(activity).apply {
+          orientation = LinearLayout.HORIZONTAL
+          gravity = Gravity.CENTER_VERTICAL
+        }
+        line.addView(Theme.text(activity, ROUND_SUMMARY_LABEL_SP, palette.muted, Theme.Face.MONO).apply {
+          text = rank.toString()
+        }, LinearLayout.LayoutParams(Theme.dp(activity, 16f), ViewGroup.LayoutParams.WRAP_CONTENT))
+        line.addView(Theme.text(activity, ROUND_SUMMARY_TEXT_SP, palette.ink2).apply {
+          text = item.name
           maxLines = 1
-        }, LinearLayout.LayoutParams(
-          ViewGroup.LayoutParams.WRAP_CONTENT, ViewGroup.LayoutParams.WRAP_CONTENT,
-        ).apply { marginStart = Theme.dp(activity, ROUND_SUMMARY_ROW_GAP_DP) })
+          ellipsize = TextUtils.TruncateAt.END
+        }, LinearLayout.LayoutParams(0, ViewGroup.LayoutParams.WRAP_CONTENT, 1f))
+        line.addView(Theme.text(activity, ROUND_SUMMARY_LABEL_SP, palette.clayText, Theme.Face.MONO).apply {
+          text = formatTurnDuration(item.durationMs)
+        })
+        row.addView(line)
+        val track = LinearLayout(activity).apply {
+          orientation = LinearLayout.HORIZONTAL
+          background = Theme.rounded(palette.line, Theme.dp(activity, 2f).toFloat())
+          clipChildren = true
+        }
+        val fillW = (item.durationMs.toFloat() / maxMs.toFloat() * 100f).toInt().coerceAtLeast(1)
+        track.addView(View(activity).apply { setBackgroundColor(palette.clay) }, LinearLayout.LayoutParams(
+          0, ViewGroup.LayoutParams.MATCH_PARENT, fillW.toFloat(),
+        ))
+        track.addView(View(activity), LinearLayout.LayoutParams(0, 1, (100 - fillW).toFloat().coerceAtLeast(0f)))
+        row.addView(track, LinearLayout.LayoutParams(
+          ViewGroup.LayoutParams.MATCH_PARENT, Theme.dp(activity, ROUND_SUMMARY_TRACK_DP),
+        ).apply { topMargin = Theme.dp(activity, 2f) })
+        details.addView(row, lpWrap(GAP_XS))
       }
-      row.addView(Theme.text(activity, ROUND_SUMMARY_LABEL_SP, palette.clayText, Theme.Face.MONO).apply {
-        text = formatTurnDuration(item.durationMs)
-      }, LinearLayout.LayoutParams(
-        ViewGroup.LayoutParams.WRAP_CONTENT, ViewGroup.LayoutParams.WRAP_CONTENT,
-      ).apply { marginStart = Theme.dp(activity, ROUND_SUMMARY_ROW_GAP_DP) })
-      details.addView(row, lpWrap(ROUND_SUMMARY_ROW_GAP_DP))
     }
     if (details.childCount > 0) {
-      card.addView(details, lpWrap(ROUND_SUMMARY_ROW_GAP_DP))
-    }
-    header.setOnClickListener {
-      details.visibility = if (details.visibility == View.VISIBLE) View.GONE else View.VISIBLE
+      card.addView(details, lpWrap(GAP_SM))
+      header.setOnClickListener {
+        details.visibility = if (details.visibility == View.VISIBLE) View.GONE else View.VISIBLE
+      }
     }
 
-    val artifactsBox = LinearLayout(activity).apply { orientation = LinearLayout.VERTICAL }
+    // ---- 产物区：常驻，不进折叠容器 ----
     if (data.artifacts.isNotEmpty()) {
-      artifactsBox.addView(Theme.text(activity, ROUND_SUMMARY_LABEL_SP, palette.muted, Theme.Face.SANS_BOLD).apply {
-        text = "本轮产物 " + data.artifacts.size
-      })
+      val artifactsBox = LinearLayout(activity).apply { orientation = LinearLayout.VERTICAL }
+      artifactsBox.addView(sectionCap("本轮产物", data.artifacts.size.toString()))
       val port = shell.relayPort
       val base = if (port > 0) "http://" + NativeStreamClient.hostFor(port) + ":" + port else ""
       fun artifactSize(n: Long): String = when {
@@ -1227,7 +1199,6 @@ class NativeChatView(private val activity: Activity, private val shell: ShellAct
         val row = LinearLayout(activity).apply {
           orientation = LinearLayout.HORIZONTAL
           gravity = Gravity.CENTER_VERTICAL
-          setPadding(0, Theme.dp(activity, GAP_XS), 0, Theme.dp(activity, GAP_XS))
         }
         row.addView(Theme.text(activity, ROUND_SUMMARY_TEXT_SP, palette.clayText).apply {
           text = display
@@ -1245,9 +1216,6 @@ class NativeChatView(private val activity: Activity, private val shell: ShellAct
         val viewBtn = Theme.text(activity, ROUND_SUMMARY_LABEL_SP, palette.clayText, Theme.Face.SANS_BOLD).apply {
           text = "查看"
           contentDescription = "查看 $display"
-          gravity = Gravity.CENTER
-          background = Theme.rounded(palette.current, Theme.dp(activity, 6f).toFloat())
-          setPadding(Theme.dp(activity, 3f), Theme.dp(activity, 4f), Theme.dp(activity, 3f), Theme.dp(activity, 4f))
           setOnClickListener {
             if (a.path.isNotEmpty() && base.isNotEmpty()) {
               shell.showArtifactPreview(display, base + RightDrawerView.ARTIFACT_PREVIEW_PATH +
@@ -1256,14 +1224,11 @@ class NativeChatView(private val activity: Activity, private val shell: ShellAct
           }
         }
         row.addView(viewBtn, LinearLayout.LayoutParams(
-          Theme.dp(activity, ROUND_SUMMARY_BTN_DP), Theme.dp(activity, ROUND_SUMMARY_BTN_DP),
+          ViewGroup.LayoutParams.WRAP_CONTENT, Theme.dp(activity, ROUND_SUMMARY_ACT_DP),
         ).apply { marginStart = Theme.dp(activity, GAP_XS) })
         val downloadBtn = Theme.text(activity, ROUND_SUMMARY_LABEL_SP, palette.clayText, Theme.Face.SANS_BOLD).apply {
           text = "下载"
           contentDescription = "下载 $display"
-          gravity = Gravity.CENTER
-          background = Theme.rounded(palette.current, Theme.dp(activity, 6f).toFloat())
-          setPadding(Theme.dp(activity, 3f), Theme.dp(activity, 4f), Theme.dp(activity, 3f), Theme.dp(activity, 4f))
           setOnClickListener {
             if (a.path.isNotEmpty() && base.isNotEmpty()) {
               shell.downloadArtifact(base + RightDrawerView.FILE_DOWNLOAD_PATH +
@@ -1272,7 +1237,7 @@ class NativeChatView(private val activity: Activity, private val shell: ShellAct
           }
         }
         row.addView(downloadBtn, LinearLayout.LayoutParams(
-          Theme.dp(activity, ROUND_SUMMARY_BTN_DP), Theme.dp(activity, ROUND_SUMMARY_BTN_DP),
+          ViewGroup.LayoutParams.WRAP_CONTENT, Theme.dp(activity, ROUND_SUMMARY_ACT_DP),
         ).apply { marginStart = Theme.dp(activity, GAP_XS) })
         artifactsBox.addView(row, lpWrap(GAP_XS))
       }
@@ -1429,11 +1394,6 @@ class NativeChatView(private val activity: Activity, private val shell: ShellAct
     // 整轮一次性建好（sub 要嵌进父行，必须整轮处理）；折叠由每个内容组自己的页眉管。
     buildHistoryContent(block, blocks, expandAll)
     renderState.setLiveId(null)
-    // 首屏历史按时间顺序重放，usage 归到最近一句用户消息；上滑 prepend 的是更早轮次，
-    // 不能让它们把当前卡片的累计和时长改掉。
-    if (insertIndex < 0) noteLastPromptUsage(
-      turn.optJSONObject("usage"), turn.optLong("time", 0L).let { if (it > 0L) it else System.currentTimeMillis() },
-    )
     return block
   }
 
@@ -1808,7 +1768,6 @@ class NativeChatView(private val activity: Activity, private val shell: ShellAct
     val turn = currentTurn()
     d.optJSONObject("usage")?.let {
       turn.lastUsage = it
-      noteLastPromptUsage(it)
       updateMeta()
     }
     val stream = d.optJSONArray("stream") ?: return
@@ -2874,7 +2833,7 @@ class NativeChatView(private val activity: Activity, private val shell: ShellAct
     if (text.isBlank() && images.isEmpty()) return
     // 三条用户消息路径（历史 / 实时 / 本地确认）都经这里，提示卡在这一点更新。
     // 上滑分页插的是更早消息，不能让它把「最后一轮」覆盖成旧句。
-    if (updatePrompt) setLastPrompt(text, timeMs ?: System.currentTimeMillis())
+    if (updatePrompt) setLastPrompt(text)
     val wrap = LinearLayout(activity).apply {
       orientation = LinearLayout.VERTICAL
       gravity = Gravity.END
@@ -2933,7 +2892,10 @@ class NativeChatView(private val activity: Activity, private val shell: ShellAct
       else if (liveTurn != null) msgRoot.childCount - 1 else msgRoot.childCount
     msgRoot.addView(wrap, index, LinearLayout.LayoutParams(
       ViewGroup.LayoutParams.MATCH_PARENT, ViewGroup.LayoutParams.WRAP_CONTENT,
-    ).apply { topMargin = Theme.dp(activity, 6f) })
+    ).apply {
+      topMargin = Theme.dp(activity, USER_BUBBLE_GAP_DP)
+      bottomMargin = Theme.dp(activity, USER_BUBBLE_GAP_DP)
+    })
     // prepend 更早历史时不能贴底：用户正在看顶部，跳到底会把刚加载的内容全划走。
     if (insertIndex < 0) scrollDown()
   }
@@ -3506,7 +3468,8 @@ class NativeChatView(private val activity: Activity, private val shell: ShellAct
   private fun updateMeta() {
     val s = stats
     if (s == null || !s.optBoolean("ok", false)) {
-      composerMeta.text = "等待统计"
+      metaBase = "等待统计"
+      renderMeta()
       return
     }
     val turns = s.optLong("turns", -1L)
@@ -3519,10 +3482,49 @@ class NativeChatView(private val activity: Activity, private val shell: ShellAct
     val win = s.optLong("contextWindow", -1L)
     val count = if (turns >= 0L && steps >= 0L) turns.toString() + " 轮 " + steps.toString() + " 步 · " else ""
     val speed = if (tps >= 0.0) speedText(tps) + " t/s" else "— t/s"
-    val cache = if (hit >= 0L) "缓存 " + hit.toString() + "%" else "缓存 —"
-    val context = if (ctx >= 0L) "上下文 " + ctx.toString() + "%" else "上下文 —"
+    val cache = if (hit >= 0L) "缓 " + hit.toString() + "%" else "缓 —"
+    val context = if (ctx >= 0L) "文 " + ctx.toString() + "%" else "文 —"
     val usage = if (used >= 0L && win > 0L) " · ~" + compact(used) + "/" + compact(win) else ""
-    composerMeta.text = count + speed + " · " + cache + " · " + context + usage
+    metaBase = count + speed + " · " + cache + " · " + context + usage
+    renderMeta()
+  }
+
+  /** 线路读数：当前线路的延时 + 实时网速，与顶栏同一份 LineStatus 口径。 */
+  private fun lineReadout(): String {
+    val current = shell.statuses.firstOrNull { it.id == shell.currentServerId }
+      ?: shell.statuses.firstOrNull { it.online }
+      ?: shell.statuses.firstOrNull()
+      ?: return ""
+    val label = when (current.channel) {
+      "lan" -> "内网"
+      "relay", "wan" -> "中转"
+      "tailcat" -> "Tailcat"
+      else -> ""
+    }
+    val ms = if (current.ms > 0L) current.ms.toString() + "ms" else "—"
+    val rate = LineRelay.bytesPerSecond().let { bps ->
+      when {
+        bps >= 1024L * 1024L -> String.format(Locale.US, "%.1f MB/s", bps / 1024.0 / 1024.0)
+        bps >= 1024L -> String.format(Locale.US, "%.0f KB/s", bps / 1024.0)
+        else -> bps.toString() + " B/s"
+      }
+    }
+    return listOf(label, ms, rate).filter { it.isNotEmpty() }.joinToString(" · ")
+  }
+
+  /** 统计行 = 固定统计 + 实时线路读数。网速由 metaTick 每 0.7s 重画。 */
+  private fun renderMeta() {
+    val line = lineReadout()
+    composerMeta.text = if (line.isEmpty()) metaBase else metaBase + " · " + line
+  }
+
+  private val metaTick = object : Runnable {
+    override fun run() {
+      if (shell.bootstrap.viewMode == "native") {
+        renderMeta()
+        postDelayed(this, 700L)
+      }
+    }
   }
 
   /** tok/s 文本：整数不补 .0，小数保留一位，与桌面端同口径。 */
@@ -3538,6 +3540,25 @@ class NativeChatView(private val activity: Activity, private val shell: ShellAct
     n >= 1000L -> (n / 1000).toString() + "K"
     else -> n.toString()
   }
+
+  /**
+   * 消息区边缘的渐变遮罩：从纸色过渡到透明（或反向）。
+   *
+   * 用 GradientDrawable 的线性渐变，不用半透明纯色：纯色会在边缘留一条硬线。
+   * 不设 clickable：触摸穿透到下面的 ScrollView，滚动照常。
+   */
+  private fun fadeView(context: android.content.Context, paper: Int, top: Boolean): View =
+    View(context).apply {
+      // 透明端必须与纸色同 RGB，否则 ARGB 插值会在中间画出灰带。
+      val clear = paper and 0x00FFFFFF
+      val colors = if (top) intArrayOf(paper, clear) else intArrayOf(clear, paper)
+      background = android.graphics.drawable.GradientDrawable().apply {
+        shape = android.graphics.drawable.GradientDrawable.RECTANGLE
+        orientation = if (top) android.graphics.drawable.GradientDrawable.TOP_BOTTOM
+          else android.graphics.drawable.GradientDrawable.BOTTOM_TOP
+        setColors(colors)
+      }
+    }
 
   private fun duration(start: Long): String {
     val end = if (lastFrameMs > 0L) lastFrameMs else System.currentTimeMillis()
