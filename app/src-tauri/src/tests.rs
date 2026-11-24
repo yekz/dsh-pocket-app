@@ -797,6 +797,15 @@ fn net_fingerprint_is_throttled() {
 }
 
 #[test]
+fn archive_url_carries_pin_and_path() {
+    // 原生模式归档走插件端点；路径与 lib/archive.mjs 的 ARCHIVE_PATH 同源，守卫盯着。
+    assert_eq!(
+        archive_url("http://192.168.1.5:3081/", "ab 12"),
+        "http://192.168.1.5:3081/__dsh-pocket/archive?token=ab%2012"
+    );
+}
+
+#[test]
 fn sessions_url_carries_pin_and_path() {
     // 壳没有 sessionKey，只能用 ?token=<PIN> 一次性过鉴权（服务端据此种 cookie）。
     assert_eq!(

@@ -341,7 +341,7 @@ class LivePanelView(private val activity: Activity, private val shell: ShellActi
     // 数量已经在页签上，卡头只留树名：切到非活动树时也能看出在看哪一组。
     val note = tl.activeTreeTitle
     val card = card("时间线", note, headExtra = timelineSwitcher())
-    val bar = SegmentBar(activity).colors(p.done, p.clay, p.lineStrong)
+    val bar = SegmentBar(activity).colors(p.done, p.clay, p.lineStrong, p.blocked)
     if (tl.segments.isNotEmpty()) bar.setSegments(tl.segments)
     else bar.setCounts(tl.total, tl.completed, tl.inProgress)
     card.body.addView(
@@ -413,7 +413,7 @@ class LivePanelView(private val activity: Activity, private val shell: ShellActi
     }
     row.addView(textCol, LinearLayout.LayoutParams(0, ViewGroup.LayoutParams.WRAP_CONTENT, 1f))
     // 行尾读数：状态文案 + 百分比。百分比读 done，与上面那条分格条同源。
-    row.addView(side(statusLabel(item.status), hot = !done), sideLp())
+    row.addView(statusSide(item.status, statusLabel(item.status)), sideLp())
     row.addView(side(rowPercentOf(item.status, item.doneX, item.doneTotal), hot = false), sideLp())
     if (item.priority == "P0" || item.priority == "P1") {
       row.addView(side(item.priority, hot = item.priority == "P0"), sideLp())
@@ -547,7 +547,7 @@ class LivePanelView(private val activity: Activity, private val shell: ShellActi
     val card = card("任务", note)
     if (snapshot.todoTotal > 0) {
       // 与底栏上沿同一个画法：完成格绿、进行中陶土、其余留轨。
-      val bar = SegmentBar(activity).colors(p.done, p.clay, p.lineStrong)
+      val bar = SegmentBar(activity).colors(p.done, p.clay, p.lineStrong, p.blocked)
       if (snapshot.todoSegments.isNotEmpty()) bar.setSegments(snapshot.todoSegments)
       else bar.setCounts(snapshot.todoTotal, snapshot.todoCompleted, snapshot.todoInProgress)
       card.body.addView(
@@ -829,6 +829,18 @@ class LivePanelView(private val activity: Activity, private val shell: ShellActi
       ellipsize = TextUtils.TruncateAt.END
     }
 
+  /** 状态文案：受阻用独立红色，完成用淡字，其余走进行中陶土色。 */
+  private fun statusSide(status: String, label: String): TextView =
+    Theme.text(activity, 10f, when (status) {
+      "blocked" -> p.blocked
+      "done", "completed" -> p.faint
+      else -> p.clay
+    }, Theme.Face.MONO).apply {
+      text = label
+      maxLines = 1
+      ellipsize = TextUtils.TruncateAt.END
+    }
+
   private fun sideLp(): LinearLayout.LayoutParams =
     LinearLayout.LayoutParams(ViewGroup.LayoutParams.WRAP_CONTENT, ViewGroup.LayoutParams.WRAP_CONTENT).apply {
       leftMargin = dp(6f)
@@ -850,8 +862,8 @@ class LivePanelView(private val activity: Activity, private val shell: ShellActi
         arrayOf(Theme.rounded(p.clay, size), Theme.rounded(p.paper, size)),
       ).apply { setLayerInset(1, dp(3f), dp(3f), dp(3f), dp(3f)) }
       "ready" -> Theme.ring(activity, p.blue)
-      "blocked" -> Theme.ring(activity, p.lineStrong).apply {
-        setStroke(dp(1.5f), p.lineStrong, dp(2f).toFloat(), dp(2f).toFloat())
+      "blocked" -> Theme.ring(activity, p.blocked).apply {
+        setStroke(dp(1.5f), p.blocked, dp(2f).toFloat(), dp(2f).toFloat())
       }
       else -> Theme.ring(activity, p.faint)
     }

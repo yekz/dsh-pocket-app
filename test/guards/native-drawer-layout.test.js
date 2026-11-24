@@ -299,7 +299,7 @@ test('正在看的会话在「进行中」里也要高亮，两处用的是同�
     '当前会话要有底衬，和下面会话列表同一个 p.current',
   );
   assert.ok(
-    /if \(isCurrent\) p\.clayText else p\.ink2/.test(body),
-    '当前会话标题用 clayText，和会话行同色',
+    /if \(isCurrent\) p\.clayText else p\.ink\)/.test(body),
+    '当前会话标题用 clayText，其余用主文字 ink',
   );
 });

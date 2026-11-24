@@ -356,7 +356,7 @@ class FootBarView(activity: Activity, private val shell: ShellActions) : FrameLa
 
     val total = task?.total ?: 0
     if (total > 0) {
-      progress.colors(p.done, p.clay, p.lineStrong)
+      progress.colors(p.done, p.clay, p.lineStrong, p.blocked)
       // 段位里有逐条任务的状态与百分比就按位置画；老页面没带段位才退回计数画法。
       if (task?.segments?.isNotEmpty() == true) progress.setSegments(task.segments)
       else progress.setCounts(total, task?.completed ?: 0, task?.inProgress ?: 0)

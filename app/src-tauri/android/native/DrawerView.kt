@@ -575,7 +575,8 @@ class DrawerView(private val activity: Activity, private val shell: ShellActions
       stateIcon(session, p),
       LinearLayout.LayoutParams(dp(12f), dp(12f)).apply { rightMargin = dp(8f) },
     )
-    val label = Theme.text(context, 13.5f, if (isCurrent) p.clayText else p.ink2).apply {
+    // 与会话列表同一口径：非当前会话用主文字色，不再整片压灰。
+    val label = Theme.text(context, 13.5f, if (isCurrent) p.clayText else p.ink).apply {
       maxLines = 1
       ellipsize = TextUtils.TruncateAt.END
       text = displayTitle(session)
@@ -898,7 +899,9 @@ class DrawerView(private val activity: Activity, private val shell: ShellActions
     row.addView(stateIcon(session, p), LinearLayout.LayoutParams(dp(12f), dp(12f)).apply { rightMargin = dp(8f) })
 
     val label = displayTitle(session)
-    val title = Theme.text(context, 13.5f, if (isCurrent) p.clayText else p.ink2).apply {
+    // 会话标题走主文字色：DESIGN_SPEC §2.2 左抽屉「会话标题 --text」。
+    // 从 ink2 换回 ink，离线机器下不再一片灰；当前会话仍是 clayText。
+    val title = Theme.text(context, 13.5f, if (isCurrent) p.clayText else p.ink).apply {
       maxLines = 1
       ellipsize = TextUtils.TruncateAt.END
       text = label

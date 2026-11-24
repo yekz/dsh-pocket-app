@@ -27,7 +27,6 @@ import androidx.core.view.WindowInsetsCompat
  */
 class TopBarView(activity: Activity, private val shell: ShellActions) : FrameLayout(activity) {
 
-  private val icon: Glyphs.Platform
   private val title: TextView
   private val meta: LinearLayout
   private val laneRow: LaneRow
@@ -41,12 +40,10 @@ class TopBarView(activity: Activity, private val shell: ShellActions) : FrameLay
     val p = Theme.palette(activity)
     setBackgroundDrawable(Theme.rounded(p.surface))
 
-    // 平台图标只是「这是台什么机器」的标记，用次要色 + 小尺寸，别和标题抢视线。
-    icon = Glyphs.Platform(activity, p.muted, "unknown", ICON_DP)
-
     title = Theme.text(activity, 14.5f, p.ink, Theme.Face.SERIF_BOLD).apply {
       maxLines = 1
       ellipsize = TextUtils.TruncateAt.END
+      gravity = Gravity.CENTER
     }
 
     laneRow = LaneRow(activity)
@@ -72,20 +69,19 @@ class TopBarView(activity: Activity, private val shell: ShellActions) : FrameLay
       orientation = LinearLayout.HORIZONTAL
       gravity = Gravity.CENTER_VERTICAL
       setPadding(dp(PAD_H_DP), 0, dp(PAD_H_DP), 0)
-      addView(icon, LinearLayout.LayoutParams(dp(ICON_DP), dp(ICON_DP)))
-      addView(
-        title,
-        LinearLayout.LayoutParams(0, ViewGroup.LayoutParams.WRAP_CONTENT, 1f).apply {
-          leftMargin = dp(GAP_DP)
-          rightMargin = dp(GAP_DP)
-        },
-      )
       addView(meta, LinearLayout.LayoutParams(ViewGroup.LayoutParams.WRAP_CONTENT, ViewGroup.LayoutParams.WRAP_CONTENT))
     }
     addView(row, FrameLayout.LayoutParams(ViewGroup.LayoutParams.MATCH_PARENT, dp(BAR_DP)))
 
-    val divider = View(activity).apply { setBackgroundDrawable(Theme.rounded(p.line)) }
-    addView(divider, FrameLayout.LayoutParams(ViewGroup.LayoutParams.MATCH_PARENT, dp(1f), Gravity.BOTTOM))
+    // 标题绝对居中：放在外层 FrameLayout，左右读数宽度变化不把它推偏。
+    // 标题在 row 之后 addView，绘制层级更高；右侧 meta 被点按切换模式时标题不挡点击。
+    addView(title, FrameLayout.LayoutParams(
+      ViewGroup.LayoutParams.WRAP_CONTENT, ViewGroup.LayoutParams.WRAP_CONTENT, Gravity.CENTER,
+    ).apply {
+      width = (activity.resources.displayMetrics.widthPixels * 0.5f).toInt()
+      leftMargin = dp(PAD_H_DP)
+      rightMargin = dp(PAD_H_DP)
+    })
 
     // 安全区只吃超出 10dp 的那部分：状态栏本身约 24dp，全吃进去整个顶栏会高出一截，
     // 和 0.3.85 的量出来的 44dp 对不上。横屏沉浸时 inset 为 0，同一个式子仍然成立。
@@ -126,16 +122,6 @@ class TopBarView(activity: Activity, private val shell: ShellActions) : FrameLay
     val saved = bootstrap.servers.firstOrNull { it.id == serverId }
       ?: bootstrap.servers.firstOrNull { it.id == current?.id }
       ?: bootstrap.servers.firstOrNull()
-
-    // 扫码添加的机器在地址簿里没有 platform（只有 id / 名字 / 两条线路），
-    // 但会话快照里那台机器带 platform——抽屉的机器行能画对图标就是靠它。
-    // 顶栏早先只读地址簿，于是这类机器一律落到 unknown（方框）。
-    val platform = saved?.platform?.takeIf { it.isNotEmpty() }
-      ?: hostPlatform.takeIf { it.isNotEmpty() }
-      ?: bootstrap.platform
-
-    icon.setColor(p.muted)
-    icon.setKind(platformKind(platform))
 
     title.text = when {
       !sessionTitle.isNullOrEmpty() -> sessionTitle
@@ -178,17 +164,6 @@ class TopBarView(activity: Activity, private val shell: ShellActions) : FrameLay
    */
   override fun onTouchEvent(ev: MotionEvent): Boolean = true
 
-  /** 平台字段五花八门：`darwin`/`macos`/`MacIntel` 都算 mac，`win32`/`Windows_NT` 都算 win。 */
-  private fun platformKind(platform: String): String {
-    val v = platform.lowercase()
-    return when {
-      v.contains("mac") || v.contains("darwin") || v.contains("apple") || v.contains("ios") -> "mac"
-      v.contains("win") -> "win"
-      v.contains("linux") || v.contains("android") -> "linux"
-      else -> "unknown"
-    }
-  }
-
   private fun dp(value: Float): Int = Theme.dp(context, value)
 
   /**
@@ -219,7 +194,6 @@ class TopBarView(activity: Activity, private val shell: ShellActions) : FrameLay
 
   private class LaneRow(context: android.content.Context) : LinearLayout(context) {
 
-    private val dot: Glyphs.Dot
     private val key: TextView
     private val value: TextView
 
@@ -227,7 +201,6 @@ class TopBarView(activity: Activity, private val shell: ShellActions) : FrameLay
       orientation = HORIZONTAL
       gravity = Gravity.CENTER_VERTICAL
       val p = Theme.palette(context)
-      dot = Glyphs.Dot(context, p.off, 5f)
       key = Theme.text(context, 9.5f, p.faint, Theme.Face.MONO).apply {
         text = ""
         maxLines = 1
@@ -237,7 +210,6 @@ class TopBarView(activity: Activity, private val shell: ShellActions) : FrameLay
         maxLines = 1
         gravity = Gravity.END or Gravity.CENTER_VERTICAL
       }
-      addView(dot, LayoutParams(dp(context, 5f), LayoutParams.WRAP_CONTENT).apply { rightMargin = dp(context, 3f) })
       // 标签吃掉剩余宽度，数值贴右——这就是 space-between 的等价写法。
       addView(key, LayoutParams(0, LayoutParams.WRAP_CONTENT, 1f))
       addView(value, LayoutParams(LayoutParams.WRAP_CONTENT, LayoutParams.WRAP_CONTENT))
@@ -254,7 +226,6 @@ class TopBarView(activity: Activity, private val shell: ShellActions) : FrameLay
       val p = Theme.palette(context)
       val known = ok && ms > 0 && !switching
       key.text = label
-      dot.setColor(if (known) p.pulse else p.off)
       key.setTextColor(if (known) p.muted else p.faint)
       value.setTextColor(if (known) p.ink2 else p.off)
       // 换网中写「切换中」：旧数字还在，但那不是当前这张网的读数。
@@ -271,8 +242,6 @@ class TopBarView(activity: Activity, private val shell: ShellActions) : FrameLay
   private companion object {
     const val BAR_DP = 44f
     const val PAD_H_DP = 14f
-    const val GAP_DP = 9f
-    const val ICON_DP = 15f
   }
 }
 

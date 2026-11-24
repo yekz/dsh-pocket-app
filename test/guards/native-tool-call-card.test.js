@@ -141,7 +141,8 @@ test('卡片用浮窗任务卡的圆角描边与状态点，P0/P1 单独标', ()
   assert.match(view, /private fun renderToolCallCard\(row: Row, data: ToolCallCardData, label: String\)/, '要有专用卡片绘制');
   assert.match(view, /Theme\.rounded\(palette\.current, Theme\.dp\(activity, IO_CARD_RADIUS_DP\)/, '沿用工具卡圆角描边');
   assert.match(view, /palette\.done/, '完成点用完成色');
-  assert.match(view, /"active", "in_progress", "blocked" -> palette\.clay/, '进行中/受阻点用主题色');
+  assert.match(view, /"blocked" -> palette\.blocked/, '受阻点用独立红');
+  assert.match(view, /"active", "in_progress" -> palette\.clay/, '进行中点用主题色');
   assert.match(view, /task\.priority == "P0" \|\| task\.priority == "P1"/, 'P0/P1 单独标出');
   assert.match(view, /if \(done\) paintFlags = paintFlags or Paint\.STRIKE_THRU_TEXT_FLAG/, '完成项加删除线');
 });

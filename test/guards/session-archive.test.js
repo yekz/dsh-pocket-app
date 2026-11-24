@@ -20,7 +20,9 @@ test('Kotlin 壳声明并实现归档桥，且按 serverId 走常驻 WebView 注
   assert.ok(iface.includes('fun archiveSession(serverId: String, sessionId: String)'), 'ShellActions 必须声明归档桥');
   const shell = nativeSource();
   assert.ok(shell.includes('override fun archiveSession('), 'NativeShell 必须实现归档桥');
-  assert.ok(shell.includes('pool.evaluate(serverId,'), '归档必须按 serverId 注入到目标机器的常驻页');
+  assert.ok(shell.includes('NativeShellBridge.submit("shell.archive", params)'),
+    '原生模式没有 DSH 页面钩子，归档必须经插件端点而不是注入 JS');
+  assert.doesNotMatch(shell, /globalThis\.__dshPocketArchiveSession/, '壳里不再注入页面钩子');
 });
 
 test('Glyphs 提供归档图标', () => {

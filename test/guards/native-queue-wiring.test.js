@@ -50,9 +50,9 @@ test('NativeChatView 挂载排队坞并定时刷新', () => {
   assert.match(chat, /loadQueue\(\)/, '发送后要立刻刷新');
 });
 
-test('排队坞宽度与圆角对齐输入框：左右 10dp、圆角 18dp', () => {
+test('排队坞宽度与圆角对齐输入框：左右 10dp、圆角 21dp', () => {
   const add = /root\.addView\(queueDock,[\s\S]*?\)\)/.exec(chat)?.[0] ?? '';
   assert.match(add, /marginStart = Theme\.dp\(activity, 10f\)/, '左边距要与 composer 的 10dp 一致');
   assert.match(add, /marginEnd = Theme\.dp\(activity, 10f\)/, '右边距要与 composer 的 10dp 一致');
-  assert.match(dock, /Theme\.rounded\(palette\.surface2, Theme\.dp\(activity, 18f\)\.toFloat\(\)\)/, '圆角要与输入框的 18dp 一致');
+  assert.match(dock, /Theme\.rounded\(palette\.surface2, Theme\.dp\(activity, 21f\)\.toFloat\(\)\)/, '圆角要与输入框的 21dp 一致');
 });

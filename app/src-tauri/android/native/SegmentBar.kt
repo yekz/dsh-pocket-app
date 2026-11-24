@@ -33,6 +33,7 @@ class SegmentBar(context: Context) : View(context) {
   private var segments: List<BarSegment> = emptyList()
   private var doneColor = Color.TRANSPARENT
   private var nowColor = Color.TRANSPARENT
+  private var blockedColor = Color.TRANSPARENT
   private var trackColor = Color.TRANSPARENT
   private val paint = Paint(Paint.ANTI_ALIAS_FLAG)
   private val rect = RectF()
@@ -43,9 +44,10 @@ class SegmentBar(context: Context) : View(context) {
    * 由调用方按当前主题传进来，本类不读 Theme——底栏与抽屉的底色不同，
    * 轨色要各自挑一个在这块底色上看得见的。
    */
-  fun colors(done: Int, now: Int, track: Int): SegmentBar {
+  fun colors(done: Int, now: Int, track: Int, blocked: Int = now): SegmentBar {
     doneColor = done
     nowColor = now
+    blockedColor = blocked
     trackColor = track
     invalidate()
     return this
@@ -109,7 +111,7 @@ class SegmentBar(context: Context) : View(context) {
         val color = when (seg.state) {
           "completed", "done" -> doneColor
           "inProgress", "active", "in_progress" -> nowColor
-          "blocked" -> nowColor
+          "blocked" -> blockedColor
           else -> trackColor
         }
         val fill = fillOf(seg)

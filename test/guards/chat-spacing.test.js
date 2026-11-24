@@ -40,9 +40,9 @@ test('消息块之间 12dp（GAP_MD），每段只带一份', () => {
     '工具段自带一份 12dp，段与段之间仍留一段间距');
 });
 
-// 行距与正文段间距本轮不动。
-test('行距统一到实时基准，正文段间距保持 8dp', () => {
-  assert.match(theme, /BODY_LINE_SPACING\s*=\s*1\.4f/);
+// 正文行距回到设计稿 1.6；思考与正文段间距不动。
+test('正文行距 1.6、思考 1.4，正文段间距保持 4dp', () => {
+  assert.match(theme, /BODY_LINE_SPACING\s*=\s*1\.6f/);
   assert.match(theme, /THINK_LINE_SPACING\s*=\s*1\.4f/);
   assert.match(theme, /setLineSpacing\(0f, 1\.15f\)/);
   assert.match(md, /val gapPx = dp\(context, 4f\)/, '正文段间距 4dp');

@@ -1428,6 +1428,32 @@ if (existsSync(nativeSrcDir)) {
   console.log(`[patch-android] 原生壳 Kotlin 同步完成（${wanted.length} 个文件，其中 ${copied} 个更新）`);
 }
 
+// ---------- 原生字面资源 ----------
+// 网页端的 woff2 只能给 CSS 用，Android 的 Typeface.createFromAsset 只认 ttf。
+// 静态实例从 design/app-v3/fonts 的可变字体烤出，字重锁成 400 / 600（见 fonts/README.md）。
+// 源目录与 Kotlin 源同在 android/，这样字体与读它的代码一起进 git，不会被 gen 清理冲掉。
+const fontSrcDir = join(appDir, 'src-tauri', 'android', 'fonts');
+const fontDstDir = join(genDir, 'src', 'main', 'assets', 'fonts');
+if (existsSync(fontSrcDir)) {
+  mkdirSync(fontDstDir, { recursive: true });
+  const wanted = readdirSync(fontSrcDir).filter((f) => f.endsWith('.ttf'));
+  let copied = 0;
+  for (const name of wanted) {
+    const from = join(fontSrcDir, name);
+    const to = join(fontDstDir, name);
+    const body = readFileSync(from);
+    if (!existsSync(to) || !readFileSync(to).equals(body)) {
+      writeFileSync(to, body);
+      copied += 1;
+    }
+  }
+  for (const name of readdirSync(fontDstDir)) {
+    if (!name.endsWith('.ttf') || wanted.includes(name)) continue;
+    rmSync(join(fontDstDir, name), { force: true });
+  }
+  console.log(`[patch-android] 原生字体同步完成（${wanted.length} 个文件，其中 ${copied} 个更新）`);
+}
+
 // ---------- vendored tailcat-kotlin 源码 ----------
 // tailcat-kotlin 未发布到 Maven Central，只能 vendor 源码（来源与裁剪见源目录 PROVENANCE.md）。
 // 它保留上游的 io/tailcat 包路径与目录层级，所以这里递归整棵拷进 gen 的 src/main/java。

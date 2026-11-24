@@ -61,6 +61,8 @@ object Theme {
     val blue: Int,
     /** 进度条完成格的绿。原是 SegmentBar 常量，两套主题共用，收进调色板统一出处。 */
     val done: Int,
+    /** 受阻状态的红。与进行中的陶土、完成的绿三色分开，扫一眼就能分出卡在哪。 */
+    val blocked: Int,
     /** 产物改动数的正绿 / 正红：新增用绿、删除用红。用户要正色，不复用带灰度的 done / off。 */
     val diffAdd: Int,
     val diffDel: Int,
@@ -112,6 +114,7 @@ object Theme {
     blue = 0xFF184F95.toInt(),
     clayText = 0xFFA8502B.toInt(),
     done = 0xFF1A7F37.toInt(),
+    blocked = 0xFFB31D28.toInt(),
     diffAdd = 0xFF1A7F37.toInt(),
     diffDel = 0xFFB31D28.toInt(),
     diffAddBg = 0xFFE6FFED.toInt(),
@@ -151,6 +154,7 @@ object Theme {
     blue = 0xFF8AB4F8.toInt(),
     clayText = 0xFFE08A67.toInt(),
     done = 0xFF7EE787.toInt(),
+    blocked = 0xFFFF9492.toInt(),
     diffAdd = 0xFF7EE787.toInt(),
     diffDel = 0xFFFF9492.toInt(),
     diffAddBg = 0xFF183D24.toInt(),
@@ -169,24 +173,51 @@ object Theme {
   /**
    * 三套字面：衬线标题、无衬线正文、等宽数字。
    *
-   * 安卓没有 Tiempos/Styrene，落到系统自带的 serif / sans-serif / monospace；
-   * 关键是不让标题跟着正文一起变成无衬线——0.3.85 的层次感一半来自这个对比。
+   * 字体在 assets/fonts/（设计稿 woff2 的静态 TTF 实例），由 [ensureFonts] 首次加载。
+   * 加载失败才退回系统字面——系统 serif / monospace 中英文各回退一套，正是质感丢失的来源。
    */
-  private val serif: Typeface = Typeface.create("serif", Typeface.NORMAL)
-  private val serifBold: Typeface = Typeface.create("serif", Typeface.BOLD)
-  private val mono: Typeface = Typeface.MONOSPACE
+  @Volatile private var fontsReady = false
+  private var sansRegular: Typeface = Typeface.DEFAULT
+  private var sansSemibold: Typeface = Typeface.DEFAULT_BOLD
+  private var serifRegular: Typeface = Typeface.create("serif", Typeface.NORMAL)
+  private var serifSemibold: Typeface = Typeface.create("serif", Typeface.BOLD)
+  private var monoRegular: Typeface = Typeface.MONOSPACE
+
+  /**
+   * 字体只加载一次。任何拿得到 Context 的入口都先走这里，[typeface] 只读缓存。
+   *
+   * 用 applicationContext 而不是 Activity：字体缓存活到进程结束，不跟着某个页面重建。
+   * createFromAsset 读的是 APK 内资源，不需要外部存储权限。
+   */
+  fun ensureFonts(context: Context) {
+    if (fontsReady) return
+    synchronized(this) {
+      if (fontsReady) return
+      val assets = context.applicationContext.assets
+      fun load(path: String, fallback: Typeface): Typeface =
+        try { Typeface.createFromAsset(assets, path) } catch (_: Exception) { fallback }
+      sansRegular = load("fonts/inter-regular.ttf", Typeface.DEFAULT)
+      sansSemibold = load("fonts/inter-semibold.ttf", Typeface.DEFAULT_BOLD)
+      serifRegular = load("fonts/noto-serif-regular.ttf", Typeface.create("serif", Typeface.NORMAL))
+      serifSemibold = load("fonts/noto-serif-semibold.ttf", Typeface.create("serif", Typeface.BOLD))
+      monoRegular = load("fonts/jetbrains-mono-regular.ttf", Typeface.MONOSPACE)
+      fontsReady = true
+    }
+  }
 
   /** 字面只有一处给出。span 与 TextView 共用同一份，中文回退口径才一致。 */
   fun typeface(face: Face): Typeface = when (face) {
-    Face.SANS -> Typeface.DEFAULT
-    Face.SANS_BOLD -> Typeface.DEFAULT_BOLD
-    Face.SERIF -> serif
-    Face.SERIF_BOLD -> serifBold
-    Face.MONO -> mono
+    Face.SANS -> sansRegular
+    Face.SANS_BOLD -> sansSemibold
+    Face.SERIF -> serifRegular
+    Face.SERIF_BOLD -> serifSemibold
+    Face.MONO -> monoRegular
   }
 
-  fun palette(context: Context): Palette =
-    if (isDark(context)) dark else light
+  fun palette(context: Context): Palette {
+    ensureFonts(context)
+    return if (isDark(context)) dark else light
+  }
 
   fun isDark(context: Context): Boolean {
     val mode = context.resources.configuration.uiMode and Configuration.UI_MODE_NIGHT_MASK
@@ -207,6 +238,8 @@ object Theme {
 
   /** 带字面选择的正文：标题走衬线、内/公两行走等宽，视觉层次靠它而不是靠粗细。 */
   fun text(context: Context, sizeSp: Float, color: Int, face: Face): TextView {
+    // FaceSpan 只持有 Face，没有 Context；建 TextView 时确保字体已经进缓存。
+    ensureFonts(context)
     val tv = TextView(context)
     tv.setTextSize(TypedValue.COMPLEX_UNIT_SP, sizeSp)
     tv.setTextColor(color)
@@ -218,13 +251,13 @@ object Theme {
 
   // ---- 排版尺度：对齐 design/app-design/DESIGN_SPEC.md §3 与三份 tokens.css，一个含义一个家 ----
   /** 正文行高倍数（DESIGN_SPEC §3 正文 1.6，app.css .bot-text var(--lh-body)）。 */
-  const val BODY_LINE_SPACING = 1.4f
-  /** 思考正文行高（DESIGN_SPEC §3 思考 1.7，衬线）。 */
+  const val BODY_LINE_SPACING = 1.6f
+  /** 思考正文行高（DESIGN_SPEC §3 思考 1.4，tokens.css --lh-think）。 */
   const val THINK_LINE_SPACING = 1.4f
   /** 正文字号（DESIGN_SPEC §3 级别 3 = 16sp）。 */
-  const val BODY_TEXT_SP = 14f
+  const val BODY_TEXT_SP = 16f
   /** 思考正文字号（衬线，DESIGN_SPEC §3 级别 2 = 14sp）。 */
-  const val THINK_TEXT_SP = 13f
+  const val THINK_TEXT_SP = 14f
 
   /** 正文 TextView：16sp + 1.6 行高，与网页版 .bot-text 一致。 */
   fun bodyText(context: Context, color: Int, face: Face = Face.SANS): TextView =

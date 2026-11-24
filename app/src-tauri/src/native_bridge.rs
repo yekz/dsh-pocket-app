@@ -72,6 +72,9 @@ pub enum Method {
     Status,
     /// 会话快照（抽屉三级列表）。
     Sessions,
+    /// 归档会话。参数 `{"serverId":"...","sessionId":"..."}`，回 `{"ok":true}` 或 `{"ok":false,"error":"..."}`。
+    /// 原生模式没有 DSH 页面钩子，必须经插件端点写宿主注册表。
+    Archive,
     /// 新增或改一台电脑。参数就是 `Server` 本体。
     SaveServer,
     /// 删一台电脑。参数 `{"id": "..."}`。
@@ -145,6 +148,7 @@ pub fn route(method: &str) -> Option<Method> {
         "shell.bootstrap" => Some(Method::Bootstrap),
         "shell.status" => Some(Method::Status),
         "shell.sessions" => Some(Method::Sessions),
+        "shell.archive" => Some(Method::Archive),
         "shell.saveServer" => Some(Method::SaveServer),
         "shell.deleteServer" => Some(Method::DeleteServer),
         "shell.openSession" => Some(Method::OpenSession),
@@ -559,6 +563,14 @@ fn dispatch_inner(method: &str, params: &str) -> String {
                 move || crate::recompute_sessions(&app, &shared)
             });
             cached.to_string()
+        }
+        Method::Archive => {
+            let server_id = field(params, "serverId");
+            let session_id = field(params, "sessionId");
+            match crate::archive_session_on_server(&ctx.shared, &server_id, &session_id) {
+                Ok(()) => json!({ "ok": true }).to_string(),
+                Err(error) => json!({ "ok": false, "error": error }).to_string(),
+            }
         }
         Method::SaveServer => {
             let parsed: Result<crate::Server, _> = serde_json::from_str(params);
@@ -1035,6 +1047,7 @@ mod tests {
         assert_eq!(route("shell.bootstrap"), Some(Method::Bootstrap));
         assert_eq!(route("shell.status"), Some(Method::Status));
         assert_eq!(route("shell.sessions"), Some(Method::Sessions));
+        assert_eq!(route("shell.archive"), Some(Method::Archive));
         // 设置页与抽屉会调下面这些：漏一个，真机上就是「点了没反应」。
         assert_eq!(route("shell.saveServer"), Some(Method::SaveServer));
         assert_eq!(route("shell.deleteServer"), Some(Method::DeleteServer));

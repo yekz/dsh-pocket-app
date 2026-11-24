@@ -59,15 +59,13 @@ test('顶栏高度是 44dp，安全区要减掉 10dp 再进 padding', () => {
   assert.match(bar, /dp\(10f\)/, '减掉的量是 10dp');
 });
 
-test('顶栏有平台图标槽位，并且按 mac / win / 其余三种形态画', () => {
+test('顶栏不再画平台图标，字形仍留在抽屉供机器行使用', () => {
   const bar = read('TopBarView.kt');
-  assert.match(bar, /Glyphs\.Platform/, '平台图标必须是 Glyphs.Platform，不是文字或 emoji');
+  assert.doesNotMatch(bar, /Glyphs\.Platform/, '顶栏不画平台图标，标题优先');
   const glyphs = read('Glyphs.kt');
-  assert.match(glyphs, /mac/, '要区分苹果');
-  assert.match(glyphs, /win/, '要区分 Windows');
-  // 认「切形态的入口 + 描边画法」而不是某个具体方法名：0.3.85 里 linux/unknown
-  // 是 1.5px 描边圆角方框（填充会糊成一块实心方块），mac/win 才是实心。
-  assert.match(glyphs, /setKind/, '平台图标要能在 mac / win / linux 之间切换形态');
+  assert.match(glyphs, /mac/, '字形库要区分苹果');
+  assert.match(glyphs, /win/, '字形库要区分 Windows');
+  assert.match(glyphs, /setKind/, '平台字形要能在 mac / win / linux 之间切换形态');
   assert.match(glyphs, /strokePaint/, 'linux / unknown 是描边方框，不是填充');
 });
 
@@ -90,12 +88,11 @@ test('顶栏只显示当前正在用的那条线路的延时', () => {
   assert.match(bar, /LaneRow/, '线路读数仍是一个独立单元，不能拼成一行字符串');
 });
 
-test('顶栏平台图标要收小、用次要色，别抢标题', () => {
+test('顶栏标题用正文色，不被装饰抢视线', () => {
   const bar = read('TopBarView.kt');
-  const size = bar.match(/ICON_DP\s*=\s*([\d.]+)f/);
-  assert.ok(size, '平台图标尺寸要有常量');
-  assert.ok(Number(size[1]) <= 16, `平台图标 20dp 太显眼，收到 16dp 以内，当前 ${size[1]}`);
-  assert.match(bar, /icon\.setColor\(p\.muted\)/, '平台图标用次要色，不用正文 ink');
+  assert.match(bar, /Theme\.text\(activity,\s*14\.5f,\s*p\.ink,\s*Theme\.Face\.SERIF_BOLD\)/,
+    '标题保持衬线加粗正文色');
+  assert.doesNotMatch(bar, /Glyphs\.Platform/, '顶栏没有平台图标抢标题');
 });
 
 test('底栏高度 40dp 并让出底部安全区', () => {

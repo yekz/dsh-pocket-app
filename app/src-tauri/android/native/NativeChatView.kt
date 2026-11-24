@@ -87,6 +87,8 @@ class NativeChatView(private val activity: Activity, private val shell: ShellAct
     private const val SEND_BTN_DP = 34f
     /** 输入区小圆钮直径：设计稿 .round-btn / .tool-btn 的 32px。 */
     private const val SMALL_BTN_DP = 32f
+    /** 输入区圆角：收起态盒高约 42dp，半径 21dp 让左右两端成半圆弧。 */
+    private const val COMPOSER_RADIUS_DP = 21f
     /** 活动行图标边长。 */
     private const val ROW_ICON_DP = 15f
   /** 工具行图标绘制尺寸：跟 11sp 标签同高，不再比文字大一圈。 */
@@ -442,8 +444,10 @@ class NativeChatView(private val activity: Activity, private val shell: ShellAct
       orientation = LinearLayout.VERTICAL
       // 专用底色 + 描边：surface2 对 paper 只有 1.1:1，输入框边界等于隐形。
       // 描边色对底色与背景都 ≥3:1，深浅主题各有一档，见 Theme.Palette.composerStroke。
+      // 半径取收起态高度的一半：输入框收起后只剩 32dp 工具行 + 上下各 5dp padding，
+      // 42dp 高的盒子配 21dp 圆角，左右两端正好是半圆弧。
       background = Theme.rounded(
-        palette.composerBox, Theme.dp(activity, 18f).toFloat(),
+        palette.composerBox, Theme.dp(activity, COMPOSER_RADIUS_DP).toFloat(),
         palette.composerStroke, 1f,
       )
       // 阴影补一层浮起感；纯描边在深色下够清楚，阴影只做质感不扛识别。
@@ -502,6 +506,8 @@ class NativeChatView(private val activity: Activity, private val shell: ShellAct
     permBtn = roundButton(Glyphs.Shield(activity, palette.ink2, 16f), "权限") {
       openPermissionSheet()
     }
+    // 权限键不画底与描边：只留图标，点击区仍由 roundButton 的 38dp 方格子撑着。
+    permBtn.background = null
     bar.addView(permBtn, LinearLayout.LayoutParams(
       Theme.dp(activity, SMALL_BTN_DP), Theme.dp(activity, SMALL_BTN_DP),
     ).apply { marginStart = Theme.dp(activity, 6f) })
@@ -520,7 +526,7 @@ class NativeChatView(private val activity: Activity, private val shell: ShellAct
       orientation = LinearLayout.HORIZONTAL
       gravity = Gravity.CENTER_VERTICAL
       minimumHeight = Theme.dp(activity, 32f)
-      background = Theme.rounded(palette.current, Theme.dp(activity, 16f).toFloat())
+      // 不画胶囊底：模型名与箭头直接落在输入区底色上，尺寸与点击区保持原样。
       setPadding(Theme.dp(activity, 10f), Theme.dp(activity, 2f), Theme.dp(activity, 8f), Theme.dp(activity, 2f))
       val lines = LinearLayout(activity).apply {
         orientation = LinearLayout.VERTICAL
@@ -2496,7 +2502,8 @@ class NativeChatView(private val activity: Activity, private val shell: ShellAct
     val done = task.isDone
     val dotColor = when {
       done -> palette.done
-      task.status == "active" || task.status == "in_progress" || task.status == "blocked" -> palette.clay
+      task.status == "blocked" -> palette.blocked
+      task.status == "active" || task.status == "in_progress" -> palette.clay
       else -> palette.lineStrong
     }
     val line = LinearLayout(activity).apply {
@@ -2547,7 +2554,8 @@ class NativeChatView(private val activity: Activity, private val shell: ShellAct
     val done = task.status == "done" || task.status == "completed"
     val dotColor = when (task.status) {
       "done", "completed" -> palette.done
-      "active", "in_progress", "blocked" -> palette.clay
+      "blocked" -> palette.blocked
+      "active", "in_progress" -> palette.clay
       else -> palette.lineStrong
     }
     val line = LinearLayout(activity).apply {

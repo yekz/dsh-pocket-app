@@ -1349,16 +1349,27 @@ class NativeShell(
     openSession(serverId, sessionId)
   }
 
-  /** 归档会话：把 client 注入的归档钩子打到目标机器，命中常驻页就走那台机器的 WebView。 */
+  /**
+   * 归档会话：走插件端点写宿主注册表，不依赖 DSH 页面里的钩子。
+   *
+   * 原生模式冷启动不再加载 DSH 网页（114a097），`__dshPocketArchiveSession` 根本不在页面上；
+   * 旧实现 inject 一发 JS 就当成功，宿主其实没写归档集合，8 秒后乐观隐藏回滚，
+   * 用户看到的就是「归档了，一刷新又回来」。Rust 按机器选线路、带 PIN POST，
+   * 失败写日志；抽屉那边的回滚定时器负责把行放回去。
+   */
   override fun archiveSession(serverId: String, sessionId: String) {
     if (serverId.isEmpty() || sessionId.isEmpty()) return
-    val quotedId = JSONObject.quote(sessionId)
-    val js = "globalThis.__dshPocketArchiveSession && globalThis.__dshPocketArchiveSession($quotedId)"
-    val pool = residentPool
-    if (pool != null && pool.hasResident(serverId)) {
-      pool.evaluate(serverId, js)
-    } else {
-      evalScript(js)
+    val params = JSONObject()
+      .put("serverId", serverId)
+      .put("sessionId", sessionId)
+      .toString()
+    NativeShellBridge.submit("shell.archive", params).whenComplete { raw, err ->
+      val ok = err == null && runCatching {
+        JSONObject(raw ?: "").optBoolean("ok")
+      }.getOrDefault(false)
+      if (!ok) {
+        android.util.Log.w("DshPocket", "archive: 归档失败 server=$serverId reason=${raw ?: err?.message}")
+      }
     }
   }
 

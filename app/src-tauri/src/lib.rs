@@ -1776,6 +1776,9 @@ pub(crate) fn urlencode(s: &str) -> String {
 
 /// 会话快照端点路径（与 lib/sessions.mjs 的 SESSIONS_PATH 同值，守卫测试盯着）。
 const SESSIONS_PATH: &str = "/__dsh-pocket/sessions";
+/// 归档端点路径（与 lib/archive.mjs 的 ARCHIVE_PATH 同值）。原生模式没有 DSH 页面钩子，
+/// 右滑归档只能经这条带 PIN 的本地端点写宿主注册表。
+const ARCHIVE_PATH: &str = "/__dsh-pocket/archive";
 /// 会话推流端点（与 lib/sessions.mjs 的 SESSIONS_STREAM_PATH 同值，守卫测试盯着）。
 const SESSIONS_STREAM_PATH: &str = "/__dsh-pocket/sessions/stream";
 /// 会话产物快照端点（与 lib/artifacts.mjs 的 ARTIFACTS_PATH 同值，守卫测试盯着）。
@@ -1967,6 +1970,57 @@ fn now_ms() -> u64 {
 /// 拉快照的地址：带 `?token=<PIN>` 一次性通过鉴权（服务端据此种 cookie）。
 fn sessions_url(base: &str, pin: &str) -> String {
     format!("{}{}?token={}", base.trim_end_matches('/'), SESSIONS_PATH, urlencode(pin.trim()))
+}
+
+/// 归档地址：同样带 `?token=<PIN>`，走代理统一鉴权，不新增免认证入口。
+fn archive_url(base: &str, pin: &str) -> String {
+    format!("{}{}?token={}", base.trim_end_matches('/'), ARCHIVE_PATH, urlencode(pin.trim()))
+}
+
+/// 原生壳右滑归档：按机器 id 找地址簿，逐条候选线路 POST 到插件的归档端点。
+/// 与拉快照共用线路选择，内网不通会自动退 Tailcat / 中转；全失败才回错误。
+pub(crate) fn archive_session_on_server(
+    shared: &Shared,
+    server_id: &str,
+    session_id: &str,
+) -> Result<(), String> {
+    let server_id = server_id.trim();
+    let session_id = session_id.trim();
+    if server_id.is_empty() || session_id.is_empty() {
+        return Err("machine / session 不能为空".to_string());
+    }
+    let (servers, statuses) = {
+        let st = shared.lock().unwrap_or_else(|e| e.into_inner());
+        (st.servers.clone(), st.status.clone())
+    };
+    let Some(server) = servers.iter().find(|s| s.id == server_id) else {
+        return Err("这台电脑不在地址簿里".to_string());
+    };
+    let body = serde_json::json!({ "sessionId": session_id }).to_string();
+    let mut last = String::new();
+    for (channel, base, pin) in sessions_candidates(server, statuses.get(&server.id)) {
+        let url = archive_url(&base, &pin);
+        let res = match app_tagged(build_probe_agent(SESSIONS_TIMEOUT_MS).post(&url))
+            .set("content-type", "application/json")
+            .send_string(&body)
+        {
+            Ok(res) => res,
+            Err(err) => {
+                last = format!("{channel} {}", why_failed(&err, SESSIONS_TIMEOUT_MS));
+                continue;
+            }
+        };
+        let code = res.status();
+        if code == 200 {
+            return Ok(());
+        }
+        if code == 401 || code == 403 || code == 429 {
+            last = format!("{channel} 需要密码或被限速（{code}）");
+            continue;
+        }
+        last = format!("{channel} HTTP {code}");
+    }
+    Err(if last.is_empty() { "没有可用线路".to_string() } else { last })
 }
 
 /// 订阅推流的地址：同样带 `?token=<PIN>`。SSE 是长连接，PIN 只在建连时校验一次。
