@@ -91,9 +91,13 @@ test('提示卡左下指标行：等宽、左对齐，没有 usage 时不编造�
 });
 
 test('展开态多出输入/输出/耗时/工具四格，默认收起', () => {
-  assert.match(chat, /lastPromptDetail = LinearLayout\(activity\)/, '四格容器');
+  assert.match(chat, /lastPromptDetail = Theme\.text\(activity, LAST_PROMPT_DETAIL_SP, palette\.ink2, Theme\.Face\.MONO\)/,
+    '明细用单个等宽 TextView，不给每列留最小宽度，窄屏也不会竖排');
   assert.match(chat, /lastPromptDetail\.visibility = View\.GONE/, '默认不展开');
-  assert.match(chat, /lastPromptDetailValues/, '四格读数有独立引用，换句可复位');
+  assert.match(chat, /输入 \$\{compactTokenCount\(lastPromptInputTokens\)\}   输出/,
+    '明细第一行是输入与输出');
+  assert.match(chat, /耗时 \$\{formatTurnDuration\(elapsed\)\}   工具 \$lastPromptToolCount 次/,
+    '明细第二行是耗时与工具');
   const toggle = bodyOf(chat, 'private fun toggleLastPrompt(');
   assert.match(toggle, /lastPromptDetail\.visibility = if \(lastPromptExpanded\) View\.VISIBLE else View\.GONE/,
     '点整卡同时切换全文与四格');
@@ -107,7 +111,8 @@ test('本轮 token 从 usage 累计，耗时按用户消息起算', () => {
   assert.match(note, /cacheWriteTokens/, '读缓存写入输入，避免少算');
   assert.match(note, /outputTokens/, '读输出 token');
   assert.match(note, /lastPromptTokenTotal \+= inputTotal \+ output/, '多 step 累加四项之和');
-  assert.match(note, /setLastPromptCell\(0, compactTokenCount\(lastPromptInputTokens\)/, '输入格含缓存输入');
+  assert.match(note, /lastPromptDetail\.text = SpannableString\(/, '四项读数写回明细');
+  assert.match(note, /compactTokenCount\(lastPromptInputTokens\)/, '输入含缓存输入');
   assert.match(note, /lastPromptEndedAtMs/, '记下本轮最后一次 usage 的时间');
   assert.match(note, /lastPromptMetrics\.text = /, '写回指标行');
   assert.match(chat, /private fun compactTokenCount\(/, '千位缩写成 k');

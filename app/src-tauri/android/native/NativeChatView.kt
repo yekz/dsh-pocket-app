@@ -18,7 +18,6 @@ import android.text.SpannableString
 import android.text.SpannableStringBuilder
 import android.text.Spanned
 import android.text.TextUtils
-import android.text.style.AbsoluteSizeSpan
 import android.text.style.ForegroundColorSpan
 import android.text.style.TypefaceSpan
 import android.os.SystemClock
@@ -152,9 +151,8 @@ class NativeChatView(private val activity: Activity, private val shell: ShellAct
     private const val LAST_PROMPT_ELEVATION_DP = 3f
     /** 本轮指标行：12sp 以下的小字，等宽，只占一行，贴在消息下方左侧。 */
     private const val LAST_PROMPT_METRIC_SP = 11f
-    /** 展开四格的标签与读数字号，沿用设计稿的 10/14dp。 */
-    private const val LAST_PROMPT_DETAIL_LABEL_SP = 10f
-    private const val LAST_PROMPT_DETAIL_VALUE_SP = 14f
+    /** 展开明细两行文本：窄屏也放得下，不给每格预留最小宽度。 */
+    private const val LAST_PROMPT_DETAIL_SP = 12f
 
     // ---- 本轮总结卡：挂在 turn.block 末尾。统计区可折叠，产物区常驻 ----
     private const val ROUND_SUMMARY_RADIUS_DP = 12f
@@ -202,9 +200,8 @@ class NativeChatView(private val activity: Activity, private val shell: ShellAct
   private var lastPromptExpanded = false
   /** 指标行：左下角显示「1.2k tok · 38s」，本轮没有 usage 时整行隐藏。 */
   private lateinit var lastPromptMetrics: TextView
-  /** 展开四格：输入 / 输出 / 耗时 / 工具，默认 GONE。 */
-  private lateinit var lastPromptDetail: LinearLayout
-  private lateinit var lastPromptDetailValues: Array<TextView>
+  /** 展开明细：两行文本放下输入 / 输出 / 耗时 / 工具，默认 GONE。 */
+  private lateinit var lastPromptDetail: TextView
   /** 最近一句用户消息的本轮累计，三条用户消息路径都经 addUser 归零。 */
   private var lastPromptStartedAtMs = 0L
   private var lastPromptTokenTotal = 0L
@@ -665,26 +662,8 @@ class NativeChatView(private val activity: Activity, private val shell: ShellAct
     lastPromptMetrics = Theme.text(activity, LAST_PROMPT_METRIC_SP, palette.muted, Theme.Face.MONO)
     lastPromptMetrics.gravity = Gravity.START
     lastPromptMetrics.visibility = View.GONE
-    lastPromptDetailValues = arrayOf(
-      lastPromptCell("输入"),
-      lastPromptCell("输出"),
-      lastPromptCell("耗时"),
-      lastPromptCell("工具"),
-    )
-    lastPromptDetail = LinearLayout(activity).apply {
-      orientation = LinearLayout.VERTICAL
+    lastPromptDetail = Theme.text(activity, LAST_PROMPT_DETAIL_SP, palette.ink2, Theme.Face.MONO).apply {
       visibility = View.GONE
-      for (row in 0 until 2) {
-        val line = LinearLayout(activity).apply { orientation = LinearLayout.HORIZONTAL }
-        for (col in 0 until 2) {
-          line.addView(lastPromptDetailValues[row * 2 + col], LinearLayout.LayoutParams(
-            0, ViewGroup.LayoutParams.WRAP_CONTENT, 1f,
-          ))
-        }
-        addView(line, LinearLayout.LayoutParams(
-          ViewGroup.LayoutParams.MATCH_PARENT, ViewGroup.LayoutParams.WRAP_CONTENT,
-        ).apply { topMargin = Theme.dp(activity, 4f) })
-      }
     }
     lastPromptCard = LinearLayout(activity).apply {
       orientation = LinearLayout.VERTICAL
@@ -1035,32 +1014,6 @@ class NativeChatView(private val activity: Activity, private val shell: ShellAct
     lastPromptCard.post { lastPromptCard.requestLayout() }
   }
 
-  /** 四格里的单格：上行 10dp 标签，下行 14dp 等宽读数。 */
-  private fun lastPromptCell(label: String): TextView =
-    Theme.text(activity, LAST_PROMPT_DETAIL_VALUE_SP, palette.ink2, Theme.Face.MONO).apply {
-      tag = label
-      text = lastPromptCellText(label, "—", accent = false)
-    }
-
-  private fun lastPromptCellText(label: String, value: String, accent: Boolean): CharSequence {
-    val text = SpannableString("$label\n$value")
-    val labelEnd = label.length
-    text.setSpan(
-      AbsoluteSizeSpan(Theme.dp(activity, LAST_PROMPT_DETAIL_LABEL_SP)),
-      0, labelEnd, Spanned.SPAN_EXCLUSIVE_EXCLUSIVE,
-    )
-    text.setSpan(ForegroundColorSpan(palette.muted), 0, labelEnd, Spanned.SPAN_EXCLUSIVE_EXCLUSIVE)
-    if (accent) {
-      text.setSpan(ForegroundColorSpan(palette.clayText), labelEnd + 1, text.length, Spanned.SPAN_EXCLUSIVE_EXCLUSIVE)
-    }
-    return text
-  }
-
-  private fun setLastPromptCell(index: Int, value: String, accent: Boolean = false) {
-    val cell = lastPromptDetailValues[index]
-    cell.text = lastPromptCellText(cell.tag as String, value, accent)
-  }
-
   /** 千位缩写：1204 → 1.2k，2000 → 2k。 */
   private fun compactTokenCount(n: Long): String {
     if (n < 1000L) return n.toString()
@@ -1101,10 +1054,11 @@ class NativeChatView(private val activity: Activity, private val shell: ShellAct
     line.setSpan(ForegroundColorSpan(palette.clayText), 0, tokenText.length, Spanned.SPAN_EXCLUSIVE_EXCLUSIVE)
     lastPromptMetrics.text = line
     lastPromptMetrics.visibility = View.VISIBLE
-    setLastPromptCell(0, compactTokenCount(lastPromptInputTokens), accent = true)
-    setLastPromptCell(1, compactTokenCount(lastPromptOutputTokens))
-    setLastPromptCell(2, formatTurnDuration(elapsed))
-    setLastPromptCell(3, "$lastPromptToolCount 次")
+    // 两行文本，不按列切：窄屏卡片也能完整放下四项，不会被挤成竖排。
+    lastPromptDetail.text = SpannableString(
+      "输入 ${compactTokenCount(lastPromptInputTokens)}   输出 ${compactTokenCount(lastPromptOutputTokens)}\n"
+        + "耗时 ${formatTurnDuration(elapsed)}   工具 $lastPromptToolCount 次",
+    )
   }
 
   /**
