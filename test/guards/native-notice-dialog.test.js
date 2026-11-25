@@ -46,6 +46,16 @@ test('主按钮按类型给出明确动作，忽略按钮保留', () => {
   assert.match(src, /minimumHeight = dp\(48f\)/, '两个按钮点击区至少 48dp');
 });
 
+test('弹窗两层背景：外层描边框 + 内层卡片，四边留白', () => {
+  const src = read(NOTICE);
+  assert.match(src, /FrameLayout\(activity\)/, '外层用 FrameLayout 包住卡片');
+  assert.match(src, /setPadding\(dp\(12f\), dp\(12f\), dp\(12f\), dp\(12f\)\)/, '四边留 12dp 边框');
+  assert.match(src, /Theme\.rounded\(p\.surface2, dp\(20f\)\.toFloat\(\), p\.lineStrong, 1f\)/, '外层用 surface2 加描边');
+  assert.match(src, /addView\(\s*box/, '内层卡片挂在外壳里');
+  assert.match(src, /setContentView\(outer\)/, '弹窗内容换成外壳');
+  assert.match(src, /ViewGroup\.LayoutParams\.MATCH_PARENT, ViewGroup\.LayoutParams\.WRAP_CONTENT/, '窗口满宽，边距由外壳提供');
+});
+
 test('弹窗没有忽略后果说明行', () => {
   const src = read(NOTICE);
   assert.doesNotMatch(src, /忽略后/, '删掉「忽略后……」那行');

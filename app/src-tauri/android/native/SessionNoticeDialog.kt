@@ -6,6 +6,7 @@ import android.text.TextUtils
 import android.text.method.ScrollingMovementMethod
 import android.view.Gravity
 import android.view.ViewGroup
+import android.widget.FrameLayout
 import android.widget.LinearLayout
 import android.widget.TextView
 
@@ -19,6 +20,9 @@ import android.widget.TextView
  * 失败压成「跑完了」，用户会误判结果。
  *
  * 同一时刻只弹一个：谁先来谁占屏，剩下的等下一次快照变化再说，免得连着盖三层。
+ *
+ * 外壳照底栏浮窗的两层背景：外层 surface2 描边框，内层 surface 卡片，四边留一圈白。
+ * 卡片贴着屏幕边时深色主题下分不清边界，长错误正文更难读。
  */
 
 /** 提醒类型。ask/plan/approval 都由 waiting 派生，done/error 由终态派生。 */
@@ -40,7 +44,11 @@ internal class SessionNoticeDialog(
   }
 
   override fun show() {
-    DialogStyle.sizeWindow(activity, this)
+    // 满宽窗口：边距由外层壳画，不再按 90% 屏宽裁卡片。
+    window?.let { w ->
+      w.setBackgroundDrawableResource(android.R.color.transparent)
+      w.setLayout(ViewGroup.LayoutParams.MATCH_PARENT, ViewGroup.LayoutParams.WRAP_CONTENT)
+    }
     super.show()
   }
 
@@ -144,7 +152,16 @@ internal class SessionNoticeDialog(
     )
     box.addView(bar)
 
-    setContentView(box)
+    // 两层背景：外层壳比内层卡片大一圈，深色主题下也能一眼看出卡片边界。
+    val outer = FrameLayout(activity).apply {
+      setPadding(dp(12f), dp(12f), dp(12f), dp(12f))
+      background = Theme.rounded(p.surface2, dp(20f).toFloat(), p.lineStrong, 1f)
+      addView(
+        box,
+        FrameLayout.LayoutParams(ViewGroup.LayoutParams.MATCH_PARENT, ViewGroup.LayoutParams.WRAP_CONTENT),
+      )
+    }
+    setContentView(outer)
   }
 
   /** 相对时间：0 与未来时刻不写负数，取不到就留空。 */

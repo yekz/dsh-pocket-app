@@ -13,7 +13,7 @@
 |---|---|---|---|
 | 面板标题 | 点模型胶囊 | 标题「选择模型」，不画当前模型抬头；当前项由列表里的勾表示 | NativeChatView.kt `showModelPanel` |
 | 搜索框 | `searchHint="搜索模型"` | 单行 EditText，输入触发 `onQueryChanged` 重建分组 | NativeInlinePanel.kt:206-227；NativeChatView.kt:2514-2515 |
-| 快捷词 | `quickSearches` 非空 | `V4.1`、`flash`、`free`。点击填入搜索框并触发过滤 | NativeChatView.kt:2516；NativeInlinePanel.kt:229-252 |
+| 快捷词 | `quickSearches` 非空 | `V4.1`、`flash`、`free`、`hy4`。点击填入搜索框并触发过滤 | NativeChatView.kt `showModelPanel`；NativeInlinePanel.kt `quickSearches` |
 | 分组 | 遍历 `modelGroupsJson` | 按 provider 分组。标题左侧用宿主 `name` 的渠道名（缺失回退 `id`），tint 用主题色；右侧只在该渠道有积分时画 `积分 <总分>`（该渠道各账号求和，最多两位小数）。标题行铺圆角淡底：供应商组用主题色淡底（clayWash，clayText 压底仍过 4.5:1），其它分组用中性淡底（current）；组间上 4dp / 下 2dp 间距，左右 6dp + 内缩 8dp 与模型行文字对齐。两侧都单行省略，右侧限宽 45% 屏宽，不换行、不挤压左侧 | NativeChatView.kt `buildModelGroups`；NativeInlinePanel.kt `addGroup` |
 | 模型图标 | 分组列表里的行 | 模型名左侧 14dp + 7dp 间距：认得出品牌就画 BrandMark 图形（与抽屉会话行同一份 `brandOf` → `BrandMarks` 数据，旧缓存没有 `brand` 时按模型名再归一化一次）；`brand="other"` 或图形缺失时画首字母方块（先取 `mark`，再按 BrandMarks 归一化键，最后用模型名首字）。权限 / 加号面板的行两者都没有，不画也不占位 | NativeChatView.kt:3986；NativeInlinePanel.kt:361-380 |
 | 面板高度 | 所有内联面板 | 取实测内容高度（卡片内边距 + 非列表子视图 + 列表）与可用空间的较小值，最小 96dp；无标题、无搜索框的面板不预留空高 | NativeInlinePanel.kt `show` |
@@ -107,6 +107,7 @@
 | 情况名 | 触发条件 | 显示内容 | 源码 |
 |---|---|---|---|
 | 通用结构 | 所有类型 | 状态行（状态词 + 相对时间 12sp）→ 会话标题（14sp/600，两行封顶）→ 机器 · 工作区（12sp 一行省略）→ 问题区（16sp/600，限高后卡内滚动）→ 动作区（忽略 + 主操作，均 ≥48dp）。**没有忽略说明行** | SessionNoticeDialog.kt |
+| 弹窗外壳 | 每次弹出 | 满宽窗口；外层 `surface2 + lineStrong` 描边框、四边 12dp，内层 `surface` 卡片。照底栏浮窗的两层背景，卡片不贴屏幕边 | SessionNoticeDialog.kt `show` / `build` |
 | 待答弹窗 | `NoticeKind.ASK` | 状态「需要你回答」，正文 `session.waiting`，空则「它停下来等你的答复。」，主操作「去回答」 | SessionNoticeDialog.kt |
 | 计划评审 | `NoticeKind.PLAN` | 状态「计划待确认」，正文 `session.waiting`，主操作「去确认」 | SessionNoticeDialog.kt |
 | 待审批 | `NoticeKind.APPROVAL` | 状态「等待审批」，正文 `session.waiting`，主操作「去处理」 | SessionNoticeDialog.kt |

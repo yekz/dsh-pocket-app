@@ -90,20 +90,24 @@
 
 ## 5. 会话提醒弹窗 SessionNoticeDialog
 
-- **页面名**：有条会话在等你回答 / 有条会话跑完了
-- **入口**：快照里出现新待答 / 待查看 / 失败会话，且非当前查看会话；`maybeAlert`（`NativeShell.kt:1200-1235`）；第一份快照只铺底不弹（`:1126-1163`）
-- **包含区块**：标题 + 副标题（会话名或 id）+ 正文 + 忽略 / 查看（`:37-67`）
+- **页面名**：别的会话在等你回答 / 跑完了 / 跑失败
+- **入口**：快照里出现新待答 / 待查看 / 失败会话，且非当前查看会话；`maybeAlert` 挡住同一时刻的后续弹窗，`alertShowing` 关掉才复位
+- **包含区块**：状态行（状态词 + 相对时间）→ 会话标题（两行封顶）→ 机器 · 工作区（一行省略）→ 问题原文（16sp 粗体，限高后卡内滚动）→ 忽略 / 主操作（≥48dp）。**没有忽略说明行**
+- **两层背景**：满宽窗口；外层 `surface2 + lineStrong` 描边框、四边 12dp，内层 `surface` 卡片。照底栏浮窗的层次，深色主题下卡片边界也看得清
 - **所有状态**：
-  - `asking=true`：标题「有条会话在等你回答」；正文取 `session.waiting`，空 →「它停下来等你的答复。」（`:40`、`:47-48`）
-  - `asking=false`：标题「有条会话跑完了」；正文「跑完了，结果还没看过。」（`:40`、`:49-51`）
-  - 副标题：会话标题非空取标题，否则 id（`:42-43`）
-  - 忽略：只关本次弹窗；会话在抽屉「进行中」里的蓝点 / 红问号仍在（`:54` 与类注释 `:8-18`）
-  - 查看：`dismiss` → `closeDrawer()` → `openSessionInMode(serverId, session.id)`（`:55-63`）
-  - 并发：同一时刻只弹一个，`alertShowing` 挡住后续，关掉才复位（`:70-73`、`NativeShell.kt:1126-1130`、`:1206-1235`）
-  - 前台 / 后台：后台且非当前机器还额外发系统通知（渠道：ask / plan / approval / done / error），前台不重复响（`NativeShell.kt:1132-1139`、`:1174-1198`、`:1222-1229`）
-  - 签名去重：`ask:<waiting>` / `review:<updatedAt>` / `error:<updatedAt>`，落盘 SharedPreferences（`:64-77`、`:1165-1172`）
-- **关键控件**：统一 `DialogStyle` 卡片、90% 屏宽（`:32-35`；`DialogStyle.kt:19-76`）；按钮「忽略」ink2、「查看」clay 加粗（`:53-64`）
-- **源码**：`SessionNoticeDialog.kt:19-73`
+  - `ASK` 需要你回答：正文取 `session.waiting`，空 →「它停下来等你的答复。」，主操作「去回答」
+  - `PLAN` 计划待确认：正文取 `session.waiting`，主操作「去确认」
+  - `APPROVAL` 等待审批：正文取 `session.waiting`，主操作「去处理」
+  - `DONE` 任务已完成：正文「跑完了，结果还没看过。」，主操作「看结果」
+  - `ERROR` 任务失败：正文取 `session.error`，主操作「查看详情」
+  - 副标题：会话标题非空取标题，否则 id
+  - 忽略：只关本次弹窗；会话在抽屉「进行中」里的状态点仍在
+  - 查看：`dismiss` → `closeDrawer()` → `openSessionInMode(serverId, session.id)`
+  - 并发：同一时刻只弹一个，谁先来谁占屏，其余等下一次快照变化
+  - 前台 / 后台：后台且非当前机器还额外发系统通知（渠道 ask / plan / approval / done / error），前台不重复响
+  - 签名去重：`ask:<waiting>` / `review:<updatedAt>` / `error:<updatedAt>`，落盘 SharedPreferences
+- **关键控件**：按钮「忽略」ink2、主操作 clay 加粗；卡片沿用 `DialogStyle.card` 的 16dp 圆角，但窗口不用它的 90% 屏宽
+- **源码**：`SessionNoticeDialog.kt`、`SessionLedger.kt`
 
 ---
 

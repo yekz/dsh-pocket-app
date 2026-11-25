@@ -3918,7 +3918,7 @@ class NativeChatView(private val activity: Activity, private val shell: ShellAct
       "选择模型",
       searchHint = "搜索模型", groups = buildModelGroups(""),
       onQueryChanged = { q -> inlinePanel.updateGroups(buildModelGroups(q)) },
-      quickSearches = listOf("V4.1", "flash", "free"),
+      quickSearches = listOf("V4.1", "flash", "free", "hy4"),
     ))
   }
 

@@ -57,6 +57,7 @@ test('模型面板不画当前模型抬头，搜索与快捷词保留', () => {
   assert.doesNotMatch(header, /header\s*=/, '面板不再传 header');
   assert.match(header, /searchHint = "搜索模型"/, '搜索框保留');
   assert.match(header, /quickSearches/, '快捷词保留');
+  assert.match(header, /quickSearches\s*=\s*listOf\([^\n]*"hy4"/, '快捷词含 hy4');
   const body = bodyOf(chatView, 'private fun openModelSheet(');
   assert.match(body, /showModelPanel/, 'openModelSheet 经 showModelPanel 显示面板');
 });
