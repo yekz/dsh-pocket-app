@@ -50,7 +50,7 @@
 | 情况名 | 触发条件 | 显示内容 | 源码 |
 |---|---|---|---|
 | 加号按钮 | 常驻输入栏 | 圆形按钮，Plus 图标 17f，contentDescription「添加附件」 | NativeChatView.kt:439 |
-| 图片 | 默认行 | 标题「图片」，说明「从相册选择图片或视频」，点开相册 | NativeChatView.kt:1813-1819 |
+| 图片 | 默认行 | 标题「图片」，说明「从相册选多张图片，最多 4 张」，点开系统多选相册 | NativeChatView.kt:openAttachSheet |
 | 拍照 | 默认行 | 标题「拍照」，说明「调用系统相机，拍完自动压到 1600px」 | NativeChatView.kt:1820 |
 | 添加文件 | 默认行 | 标题「添加文件」，说明「从手机里选择任意文件」 | NativeChatView.kt:1821-1824 |
 | 目标 /goal | 默认行 | 标题「目标 /goal」，说明「设定当前会话目标」 | NativeChatView.kt:1825-1827 |

@@ -50,3 +50,33 @@ test('任意文件选择保持可用，文本 mime 不被丢', () => {
   const read = bodyOf(chatView, 'private fun readImage(');
   assert.match(read, /image\//, '图片压缩路径仍只接收图片');
 });
+
+test('相册图片走系统多选 contract，回调收一批 URI', () => {
+  const picker = chatView.slice(
+    chatView.indexOf('private val pickPhoto'),
+    chatView.indexOf('private val pickFile'),
+  );
+  assert.match(picker, /GetMultipleContents\(\)/, '相册换成系统多选');
+  assert.doesNotMatch(picker, /ActivityResultContracts\.GetContent\(\)/, '不再走单选 contract');
+  assert.match(picker, /\{\s*uris: List<Uri>\s*->\s*onPicked\(uris\)\s*\}/, '回调把整批 URI 交给 onPicked');
+  assert.match(chatView, /private fun onPicked\(uris: List<Uri>\)/, '存在批量选图入口');
+});
+
+test('多选仍受每条消息 4 张上限约束，一次压缩后只刷新一次附件条', () => {
+  const picked = bodyOf(chatView, 'private fun onPicked(uris: List<Uri>)');
+  assert.match(picked, /MAX_ATTACHMENTS/, '上限仍来自具名常量');
+  assert.match(picked, /\.take\(room\)/, '超出上限的图丢弃');
+  assert.match(picked, /for \(uri in chosen\)/, '逐张读取压缩');
+  assert.match(picked, /attachments\.addAll\(picked\)/, '整批写回附件列表');
+  assert.match(picked, /renderAttachStrip\(\)/, '只刷新一次附件条');
+});
+
+test('拍照与添加文件仍按单张回传，共用批量压缩路径', () => {
+  const picker = chatView.slice(
+    chatView.indexOf('private val pickFile'),
+    chatView.indexOf('private val takePicture'),
+  );
+  assert.match(picker, /\{\s*uri: Uri\?\s*->\s*onPicked\(uri\)\s*\}/, '文件仍按单张回传');
+  const single = bodyOf(chatView, 'private fun onPicked(uri: Uri?)');
+  assert.match(single, /onPicked\(listOf\(uri\)\)/, '单 URI 委托给批量入口');
+});

@@ -68,7 +68,7 @@
 | 情况名 | 触发条件 | 显示内容 | 源码 file:line |
 |---|---|---|---|
 | 加号按钮 | 常驻 composer 工具排 | 32dp 圆形按钮，Plus 图标 17f，contentDescription「添加附件」 | NativeChatView.kt:439,550-563 |
-| 加号面板「图片」行 | 点加号 | 标题「图片」，副文案「从相册选择图片或视频」→ `GetContent` 启动 `image/*` | NativeChatView.kt:1813-1819,141-143 |
+| 加号面板「图片」行 | 点加号 | 标题「图片」，副文案「从相册选多张图片，最多 4 张」→ `GetMultipleContents` 启动 `image/*`，回调按 4 张名额截断后整批写回附件条 | NativeChatView.kt:openAttachSheet, onPicked |
 | 加号面板「拍照」行 | 点加号 | 标题「拍照」，副文案「调用系统相机，拍完自动压到 1600px」→ `launchCamera()` | NativeChatView.kt:1820,1932-1968 |
 | 加号面板「添加文件」行 | 点加号 | 标题「添加文件」，副文案「从手机里选择任意文件」→ `OpenDocument` 启动 `*/*` | NativeChatView.kt:1821-1824,144-146 |
 | 其它命令行 | 点加号 | 「目标 /goal」「计划 /plan」「权限 /permission」「/acp」；宿主 `commands.list` 异步补「指令」动态分组 | NativeChatView.kt:1825-1836,1842-1864 |

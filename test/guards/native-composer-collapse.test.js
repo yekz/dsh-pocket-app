@@ -49,8 +49,8 @@ test('发送成功收回；换会话与关页也回到收起态', () => {
 });
 
 test('加号选完图片就展开输入栏，附件还在时不许收起', () => {
-  const picked = bodyOf(view, 'private fun onPicked(');
-  assert.match(picked, /attachments\.add\(attachment\)/, '选完先入附件列表');
+  const picked = bodyOf(view, 'private fun onPicked(uris: List<Uri>)');
+  assert.match(picked, /attachments\.addAll\(picked\)/, '选完先整批入附件列表');
   assert.match(picked, /expandComposer\(\)/, '选完图要把输入栏展开');
   const collapse = bodyOf(view, 'private fun collapseComposer(');
   assert.match(collapse, /if \(attachments\.isNotEmpty\(\)\) return/, '还有附件时不收起');

@@ -259,8 +259,8 @@ class NativeChatView(private val activity: Activity, private val shell: ShellAct
   private val photoPickKey = "native-chat-photo-" + System.identityHashCode(this)
   private val filePickKey = "native-chat-file-" + System.identityHashCode(this)
   private val pickPhoto = pickerRegistry?.register(
-    photoPickKey, androidx.activity.result.contract.ActivityResultContracts.GetContent(),
-  ) { uri: Uri? -> onPicked(uri) }
+    photoPickKey, androidx.activity.result.contract.ActivityResultContracts.GetMultipleContents(),
+  ) { uris: List<Uri> -> onPicked(uris) }
   private val pickFile = pickerRegistry?.register(
     filePickKey, androidx.activity.result.contract.ActivityResultContracts.OpenDocument(),
   ) { uri: Uri? -> onPicked(uri) }
@@ -3364,7 +3364,7 @@ class NativeChatView(private val activity: Activity, private val shell: ShellAct
     val rows = ArrayList<NativeInlinePanel.Row>()
     rows.add(NativeInlinePanel.Row(
       "图片",
-      sub = "从相册选择图片或视频",
+      sub = "从相册选多张图片，最多 4 张",
     ) {
       inlinePanel.dismiss()
       pickPhoto?.launch("image/*") ?: toastNoPicker()
@@ -3544,20 +3544,37 @@ class NativeChatView(private val activity: Activity, private val shell: ShellAct
     }
   }
 
-  /** 选完回调：读取与压缩都在后台线程，主线程只更新附件条。 */
+  /** 拍照与添加文件仍是单张：转成一批交给批量入口，共用同一条读取与写回路径。 */
   private fun onPicked(uri: Uri?) {
-    if (uri == null) return
-    if (attachments.size >= MAX_ATTACHMENTS) {
+    if (uri != null) onPicked(listOf(uri))
+  }
+
+  /**
+   * 相册多选回调：读取与压缩都在后台线程，主线程只刷新一次附件条。
+   * 一次系统选图可能超出每条消息上限，先按剩余名额截断，不让超限批次把附件条塞爆。
+   */
+  private fun onPicked(uris: List<Uri>) {
+    if (uris.isEmpty()) return
+    val room = MAX_ATTACHMENTS - attachments.size
+    if (room <= 0) {
       Toast.makeText(context, "一条消息最多 " + MAX_ATTACHMENTS + " 张图片", Toast.LENGTH_SHORT).show()
       return
     }
+    val chosen = uris.take(room)
+    if (chosen.size < uris.size) {
+      Toast.makeText(context, "一条消息最多 " + MAX_ATTACHMENTS + " 张图片，已取前 " + room + " 张", Toast.LENGTH_SHORT).show()
+    }
     Thread({
-      val attachment = runCatching { readImage(uri) }.getOrNull()
+      val picked = ArrayList<ChatAttachment>(chosen.size)
+      for (uri in chosen) {
+        val attachment = runCatching { readImage(uri) }.getOrNull()
+        if (attachment != null) picked.add(attachment)
+      }
       post {
-        if (attachment == null) {
+        if (picked.isEmpty()) {
           Toast.makeText(context, "图片读取失败", Toast.LENGTH_SHORT).show()
         } else {
-          attachments.add(attachment)
+          attachments.addAll(picked)
           renderAttachStrip()
           // 加号在收起态也能点：选完图必须展开，否则附件条与输入框都看不见。
           expandComposer()
