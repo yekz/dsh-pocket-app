@@ -3705,10 +3705,13 @@ class NativeChatView(private val activity: Activity, private val shell: ShellAct
   private fun abort() {
     val turn = liveTurn
     streamClient.cancelRun(shell.currentSessionId) { ok, error ->
-      if (!ok && error.isNotEmpty()) Toast.makeText(context, "停止失败：" + error, Toast.LENGTH_SHORT).show()
+      if (!ok) {
+        if (error.isNotEmpty()) Toast.makeText(context, "停止失败：" + error, Toast.LENGTH_SHORT).show()
+        return@cancelRun
+      }
+      // 宿主确认取消才落「已停止」；它随后补的 turn/end 不能再改成「已完成」。
+      showEndStatus(EndKind.STOPPED)
     }
-    // 本地先落「已停止」：宿主随后补的 turn/end 不能再把它改成「已完成」。
-    showEndStatus(EndKind.STOPPED)
     if (turn != null) {
       finishBlocks(turn)
     }
