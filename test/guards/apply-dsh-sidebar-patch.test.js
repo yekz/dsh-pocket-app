@@ -65,6 +65,11 @@ test('补丁状态按版本号区分：原版 / 本版 / 旧版', async () => {
   assert.equal(detectPatchState('function dspProgressOf(a){}'), 'stale', '有旧版取数函数、没有版本号是旧版补丁');
   assert.equal(
     detectPatchState('const dspPatchRevision=2;\nfunction dspProgressOf(a){}'),
+    'stale',
+    '2 版没有品牌图标，必须重打'
+  );
+  assert.equal(
+    detectPatchState('const dspPatchRevision=3;\nfunction dspProgressOf(a){}'),
     'patched',
     '带本版版本号才算已打补丁'
   );

@@ -35,6 +35,55 @@ export function dspShortModel(rawName) {
   return parts[0] + tail;
 }
 
+/**
+ * 品牌归一化：把 provider/model 里的各种写法落到 app/src/brand-marks.json 的键。
+ * 与安卓 BrandMarks.canonical 同口径；数据里没有的键一律返回 'other'。
+ */
+export function dspBrandKey(provider, model) {
+  const raw = `${provider === undefined || provider === null ? '' : String(provider)}/${model === undefined || model === null ? '' : String(model)}`.toLowerCase();
+  if (raw.includes('claude') || raw.includes('anthropic')) return 'claude';
+  if (raw.includes('gemini') || raw.includes('google') || raw.includes('palm')) return 'gemini';
+  if (raw.includes('gemma')) return 'gemma';
+  if (raw.includes('openai') || raw.includes('gpt') || /\/(o1|o3)(\/|$)/.test(raw)) return 'openai';
+  if (raw.includes('deepseek')) return 'deepseek';
+  if (raw.includes('qwen') || raw.includes('dashscope') || raw.includes('aliyun')) return 'qwen';
+  if (raw.includes('glm') || raw.includes('zhipu') || raw.includes('zai')) return 'zai';
+  if (raw.includes('kimi') || raw.includes('moonshot')) return 'kimi';
+  if (raw.includes('grok') || raw.includes('xai')) return 'xai';
+  if (raw.includes('hunyuan') || raw.includes('tencent')) return 'tencent';
+  if (raw.includes('doubao') || raw.includes('volc') || raw.includes('bytedance')) return 'bytedance';
+  if (raw.includes('ernie') || raw.includes('baidu')) return 'baidu';
+  if (raw.includes('minimax') || raw.includes('abab')) return 'minimax';
+  if (raw.includes('step')) return 'stepfun';
+  if (raw.includes('mimo') || raw.includes('xiaomi')) return 'xiaomimimo';
+  if (raw.includes('llama') || raw.includes('meta')) return 'meta';
+  if (raw.includes('mistral') || raw.includes('magistral') || raw.includes('codestral')) return 'mistral';
+  if (raw.includes('sonar') || raw.includes('perplexity')) return 'perplexity';
+  if (raw.includes('nano')) return 'nanobanana';
+  if (raw.includes('longcat')) return 'longcat';
+  if (raw.includes('cohere') || raw.includes('command') || raw.includes('north')) return 'cohere';
+  if (raw.includes('nova')) return 'nova';
+  if (raw.includes('beam') || raw.includes('reflection')) return 'reflection';
+  if (raw.includes('mercury') || raw.includes('inception')) return 'inception';
+  if (raw.includes('celesto')) return 'celestoai';
+  if (raw.includes('azure')) return 'azure';
+  if (raw.includes('sensenova') || raw.includes('sense nova')) return 'sensenova';
+  if (raw.includes('thinkingmachines') || raw.includes('thinking machines')) return 'thinkingmachines';
+  if (raw.includes('upstage') || raw.includes('solar')) return 'upstage';
+  if (raw.includes('nvidia') || raw.includes('nemotron')) return 'nvidia';
+  if (raw.includes('microsoft') || raw.includes('phi-') || raw.includes('phi ')) return 'microsoft';
+  if (raw.includes('huawei') || raw.includes('pangu')) return 'huawei';
+  if (raw.includes('granite') || raw.includes('ibm')) return 'ibm';
+  if (raw.includes('liquid') || raw.includes('lfm')) return 'liquid';
+  if (raw.includes('sakana')) return 'sakana';
+  if (raw.includes('apodex')) return 'apodex';
+  if (raw.includes('kwaikat')) return 'kwaikat';
+  if (raw.includes('motif')) return 'motif';
+  if (raw.includes('spark')) return 'spark';
+  if (raw.includes('ling')) return 'ling';
+  return 'other';
+}
+
 /** 在跑子代理已进行时长 */
 export function dspElapsedMs(sub, now) {
   if (typeof sub.since !== 'number') return -1;

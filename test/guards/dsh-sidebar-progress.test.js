@@ -5,6 +5,7 @@ import test from 'node:test';
 import assert from 'node:assert/strict';
 
 import {
+  dspBrandKey,
   dspDurText,
   dspElapsedMs,
   dspProgressOf,
@@ -151,6 +152,15 @@ test('模型名简化：去品牌前缀、削版本 v、后续词取首字母', 
   assert.equal(dspShortModel(''), '');
 });
 
+test('品牌归一化：provider 的常见写法落到 brand-marks.json 的键', () => {
+  assert.equal(dspBrandKey('deepseek'), 'deepseek', 'deepseek 品牌直接用原键');
+  assert.equal(dspBrandKey('Anthropic'), 'claude', 'anthropic 归一到 claude');
+  assert.equal(dspBrandKey('google-gemini'), 'gemini', 'google 前缀归一到 gemini');
+  assert.equal(dspBrandKey('tencent/hunyuan'), 'tencent', 'hunyuan 归一到 tencent');
+  assert.equal(dspBrandKey('dashscope'), 'qwen', 'dashscope 归一到 qwen');
+  assert.equal(dspBrandKey('unknown-vendor'), 'other', '认不出时明确返回 other');
+});
+
 test('时长文案分秒与分:秒两档', () => {
   assert.equal(dspDurText(12000), '12s');
   assert.equal(dspDurText(65000), '1:05');
@@ -248,6 +258,26 @@ test('Timeline shape 认不出时退回团队任务，不抛错', () => {
   assert.equal(progress.total, 2, 'Timeline 不可读时仍用团队任务');
   assert.equal(progress.done, 1, '团队任务 completed 算完成');
   assert.deepEqual(progress.states, ['done', 'now'], '团队任务同样按位置给状态');
+});
+
+test('补丁内联品牌 SVG 并用 dspBrandGlyph 渲染，不再只画首字母', async () => {
+  const { readFile } = await import('node:fs/promises');
+  const patch = await readFile(new URL('../../backup/dsh-core/repack/patch.mjs', import.meta.url), 'utf8');
+  const bundle = await readFile(new URL('../../backup/dsh-core/work/client.js.patched', import.meta.url), 'utf8');
+
+  assert.ok(patch.includes('brand-marks.json'), '补丁脚本要读随包品牌数据');
+  assert.ok(bundle.includes('const DSP_BRANDS='), '补丁产物要把品牌数据内联进 bundle');
+  assert.ok(bundle.includes('function dspBrandGlyph('), '补丁产物要有 SVG 渲染函数');
+  const injected = bundle.slice(bundle.indexOf('function dspH('), bundle.indexOf('function sessionNode('));
+  assert.match(injected, /dspBrandGlyph\([^)]*\)/, '模型行要调用 SVG 渲染');
+  assert.ok(injected.includes('dangerouslySetInnerHTML'), 'SVG 走 innerHTML 保留 fill 与渐变');
+});
+
+test('补丁版本号为 3，旧的 2 版会被判成 stale 需重打', async () => {
+  const { detectPatchState } = await import('../../tools/apply-dsh-sidebar-patch.mjs');
+
+  assert.equal(detectPatchState('const dspPatchRevision=2;\nfunction dspProgressOf(a){}'), 'stale', '2 版不能再当本版');
+  assert.equal(detectPatchState('const dspPatchRevision=3;\nfunction dspProgressOf(a){}'), 'patched', '3 版才是本版');
 });
 
 test('补丁的选择器只引用宿主流里真实存在的行类名', async () => {

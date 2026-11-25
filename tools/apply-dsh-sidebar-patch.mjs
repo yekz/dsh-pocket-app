@@ -27,7 +27,7 @@ const MANIFEST = path.join(BACKUP_DIR, 'apply-manifest.json');
 
 const INTERNAL_PATH = 'dsh/node_modules/@deepseek-ai/dsh-client-ui-workspace/lib/client.js';
 // 补丁版本号由 patch.mjs 写进产物；旧版补丁没有这一行，按「需要先回退」处理。
-const PATCH_MARKER = 'const dspPatchRevision=2;';
+const PATCH_MARKER = 'const dspPatchRevision=3;';
 const LEGACY_PATCH_MARKER = 'dspProgressOf';
 const ASAR_DEFAULT_CANDIDATES = [
   process.env.DSH_DESKTOP_ASAR,
