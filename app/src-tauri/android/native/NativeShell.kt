@@ -1858,6 +1858,10 @@ class NativeShell(
           request: android.webkit.WebResourceRequest,
           errorResponse: android.webkit.WebResourceResponse,
         ) {
+          // favicon 等子资源的 404 不该关掉预览层。只处理主文档的 4xx。
+          if (!request.isForMainFrame) return
+          val code = errorResponse.statusCode
+          if (code < 400 || code > 499) return
           activity.runOnUiThread {
             view.stopLoading()
             closeArtifactPreview()

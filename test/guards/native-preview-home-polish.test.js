@@ -38,6 +38,16 @@ test('预览 WebView 收到 4xx 就关层并提示，不让 JSON 错误页露出
     '关层同时给文字提示');
 });
 
+test('HTTP 错误只拦主文档，子资源 404 不关预览层', () => {
+  const body = previewBody();
+  const at = body.indexOf('onReceivedHttpError');
+  const cb = body.slice(at, at + 900);
+  assert.match(cb, /isForMainFrame/,
+    'favicon 等子资源 404 不能把预览层关掉，必须只看主文档');
+  assert.match(cb, /statusCode/,
+    '只处理 4xx 主文档，别把重定向等响应也算失败');
+});
+
 test('首屏电脑插画不再画深色圆角底', () => {
   const art = home.slice(home.indexOf('private class HomeArt'));
   const draw = art.slice(art.indexOf('override fun onDraw'));
