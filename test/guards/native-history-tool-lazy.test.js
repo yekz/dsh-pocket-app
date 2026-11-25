@@ -39,7 +39,7 @@ test('applyToolResult 支持 lazyDetail', () => {
 test('lazy 时只算预览和 diff 统计，不建卡片', () => {
   const body = bodyOf(view, 'private fun applyToolResult(');
   assert.match(body, /if \(!hasDiff && !hasRead && args\.isNotEmpty\(\)\)/, '预览仍要立即算');
-  assert.match(body, /if \(hasDiff\) setDiff\(row\.prev, diff\)/, '+N -N 追加到文件名后，仍要立即算');
+  assert.match(body, /if \(hasDiff\) setDiff\(row\.diffStat, diff\)/, '+N -N 写入独立计数列，仍要立即算');
   assert.match(body, /if \(!lazyDetail \|\| row\.detailBuilt\)/, '已构建或实时路径要立即构建');
   assert.match(body, /row\.lazyDetail = build/, '延迟构建要挂到 row 上');
   assert.match(body, /row\.detail\.visibility == View\.VISIBLE/, '已是展开态要立即构建');

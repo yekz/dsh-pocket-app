@@ -14,12 +14,13 @@ import android.widget.TextView
  * 帧渲染、历史回放、工具卡等模块都能直接持有 Turn/Row，不再绕整个 View。
  * Turn 建 View 依赖 activity 与主题色，故用构造参数注入（[activity]/[palette]/[gapMd]）。
  */
-  /** 一条活动行：图标 + 两字标签 + 预览 + 右侧时长，明细在下方可展开区。 */
+  /** 一条活动行：图标 + 两字标签 + 预览 + Diff 计数 + 右侧时长，明细在下方可展开区。 */
   internal class Row(
     val kind: String,
     val rowView: LinearLayout,
     val label: TextView,
     val prev: TextView,
+    val diffStat: TextView,
     val dur: TextView,
     val detail: LinearLayout,
   ) {

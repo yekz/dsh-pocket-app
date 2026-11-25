@@ -9,6 +9,7 @@ import android.text.SpannableStringBuilder
 import android.text.Spanned
 import android.text.style.ForegroundColorSpan
 import android.text.style.ReplacementSpan
+import android.view.View
 import android.widget.TextView
 import java.util.Locale
 import org.json.JSONObject
@@ -110,8 +111,8 @@ internal class ChatToolText(
   }
 
 
-  /** 把增删数追加到工具行文件名后（不是替换），右侧时间列留给耗时。 */
-  fun setDiff(tv: TextView, diff: String) {
+  /** 把增删数写入工具行独立计数列，文件名列仍可单独省略，右侧时间列留给耗时。 */
+  fun setDiff(stat: TextView, diff: String) {
     var add = 0
     var del = 0
     diff.lineSequence().forEach { line ->
@@ -121,18 +122,20 @@ internal class ChatToolText(
         line.startsWith("-") -> del += 1
       }
     }
-    // 没有真实增删（add=0 且 del=0）时不显示 +0 -0。
-    if (add == 0 && del == 0) return
-    val existing = tv.text?.toString() ?: ""
-    val marker = "  +" + add + " -" + del
-    val start = existing.length + 2
-    val span = SpannableString(existing + marker)
-    span.setSpan(ForegroundColorSpan(palette.diffAdd), start, start + 1 + add.toString().length,
+    // 没有真实增删（add=0 且 del=0）时不显示 +0 -0，也不占列宽。
+    if (add == 0 && del == 0) {
+      stat.visibility = View.GONE
+      return
+    }
+    stat.visibility = View.VISIBLE
+    val marker = "+" + add + " -" + del
+    val span = SpannableString(marker)
+    span.setSpan(ForegroundColorSpan(palette.diffAdd), 0, 1 + add.toString().length,
       Spanned.SPAN_EXCLUSIVE_EXCLUSIVE)
     val delStart = span.length - del.toString().length - 1
     span.setSpan(ForegroundColorSpan(palette.diffDel), delStart, span.length,
       Spanned.SPAN_EXCLUSIVE_EXCLUSIVE)
-    tv.text = span
+    stat.text = span
   }
 
   /**

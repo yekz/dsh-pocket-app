@@ -6,7 +6,7 @@ import { dirname, join } from 'node:path';
 
 /**
  * 三处行尾读数守卫（2026-11-24 用户反馈）：
- * 1. 编辑工具的 +N -N 放文件名后，右侧留给时间；
+ * 1. 编辑工具的 +N -N 走独立计数列，右侧留给时间；
  * 2. <1s 的耗时不显示；
  * 3. 子代理没工作时浮窗用灰色图标，名称统一中文。
  */
@@ -16,9 +16,9 @@ const view = readFileSync(join(native, 'NativeChatView.kt'), 'utf8');
 const text = readFileSync(join(native, 'ChatToolText.kt'), 'utf8');
 const panel = readFileSync(join(native, 'LivePanelView.kt'), 'utf8');
 
-test('编辑工具的增删数放文件名后，右侧留给时间', () => {
-  assert.match(view, /setDiff\(row\.prev, diff\)/, '增删数画在文件名（prev）上');
-  assert.doesNotMatch(view, /setDiff\(row\.dur, diff\)/, '不再占用右侧时间列');
+test('编辑工具的增删数走独立列，右侧留给时间', () => {
+  assert.match(view, /setDiff\(row\.diffStat, diff\)/, '增删数画在独立计数列上');
+  assert.doesNotMatch(view, /setDiff\(row\.(prev|dur), diff\)/, '不再占用文件名或右侧时间列');
 });
 
 test('小于 1 秒的耗时不显示', () => {

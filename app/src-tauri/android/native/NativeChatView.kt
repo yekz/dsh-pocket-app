@@ -1548,7 +1548,7 @@ class NativeChatView(private val activity: Activity, private val shell: ShellAct
     }
     return out.toString().trim()
   }
-  private fun setDiff(tv: TextView, diff: String) = toolText.setDiff(tv, diff)
+  private fun setDiff(stat: TextView, diff: String) = toolText.setDiff(stat, diff)
   private fun toolTitle(name: String): String = toolText.toolTitle(name)
   private fun humanizeToolName(name: String): String = toolText.humanizeToolName(name)
   private fun toolPreview(name: String, args: String): String = toolText.toolPreview(name, args)
@@ -1745,7 +1745,7 @@ class NativeChatView(private val activity: Activity, private val shell: ShellAct
       row.prev.text = toolPreview(name, args).ifEmpty { label }
     }
     if (cardData != null) row.prev.text = cardData.summary.ifEmpty { label }
-    if (hasDiff) setDiff(row.prev, diff)
+    if (hasDiff) setDiff(row.diffStat, diff)
     val rawOut = when {
       error.isNotEmpty() -> "错误：" + error
       diff.isNotEmpty() -> diff
@@ -2117,6 +2117,15 @@ class NativeChatView(private val activity: Activity, private val shell: ShellAct
     rowView.addView(prev, LinearLayout.LayoutParams(0, Theme.dp(activity, ROW_ICON_DP), 1f).apply {
       marginStart = Theme.dp(activity, 6f)
     })
+    val diffStat = Theme.text(activity, 11f, palette.muted).apply {
+      visibility = View.GONE
+      maxLines = 1
+      gravity = Gravity.END or Gravity.CENTER_VERTICAL
+      includeFontPadding = false
+    }
+    rowView.addView(diffStat, LinearLayout.LayoutParams(
+      ViewGroup.LayoutParams.WRAP_CONTENT, Theme.dp(activity, ROW_ICON_DP),
+    ).apply { marginStart = Theme.dp(activity, 6f) })
     val dur = Theme.text(activity, 9.5f, palette.muted).apply {
       gravity = Gravity.END or Gravity.CENTER_VERTICAL
       includeFontPadding = false
@@ -2130,7 +2139,7 @@ class NativeChatView(private val activity: Activity, private val shell: ShellAct
       visibility = View.GONE
       setPadding(Theme.dp(activity, DETAIL_INSET_DP), 0, 0, Theme.dp(activity, GAP_XS))
     }
-    val row = Row(kind, rowView, labelView, prev, dur, detail)
+    val row = Row(kind, rowView, labelView, prev, diffStat, dur, detail)
     row.pulse = pulseDot
     rowView.setOnClickListener {
       val opening = detail.visibility != View.VISIBLE
