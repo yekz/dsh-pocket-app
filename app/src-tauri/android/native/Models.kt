@@ -70,7 +70,7 @@ data class LineStatus(
   val pluginRev: String = "",
 )
 
-data class ModelTag(val model: String = "", val brand: String = "")
+data class ModelTag(val model: String = "", val brand: String = "", val provider: String = "")
 
 /**
  * 一条会话的任务清单计数（宿主 `todos` 投影折出来的四档）。
@@ -435,7 +435,11 @@ object SessionParser {
           waiting = Json.str(o, "waiting"),
           waitKind = Json.str(o, "waitKind"),
           error = Json.str(o, "error"),
-          model = ModelTag(model = Json.str(m, "model"), brand = Json.str(m, "brand")),
+          model = ModelTag(
+            model = Json.str(m, "model"),
+            brand = Json.str(m, "brand"),
+            provider = Json.str(m, "provider"),
+          ),
           agents = ag?.let {
             AgentProgress(
               total = it.optInt("total", 0),

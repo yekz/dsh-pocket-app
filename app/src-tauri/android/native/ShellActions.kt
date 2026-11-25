@@ -34,6 +34,8 @@ interface ShellActions {
   // ---- 地址簿与会话 ----
   fun servers(): List<ServerInfo>
   fun activeSessions(): List<Triple<String, String, SessionRow>>
+  /** 会话投影行：聊天页按它显示这条会话自己的模型，不用宿主全局默认。 */
+  fun sessionRow(sessionId: String): SessionRow?
   fun stateOf(session: SessionRow): SessionState
   fun refreshSessions(done: (() -> Unit)? = null)
   fun markActioned(sessionId: String, stamp: Long)

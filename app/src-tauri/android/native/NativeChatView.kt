@@ -281,6 +281,10 @@ class NativeChatView(private val activity: Activity, private val shell: ShellAct
   /** 当前模型（能力端点的 current）：provider + model，用于 chip 文案与高亮。 */
   private var modelProvider = ""
   private var modelName = ""
+  /** 新建会话已用过 App 记忆的会话 id：这条会话不拿宿主默认的 current 覆盖芯片。 */
+  private var rememberedAppliedSessionId = ""
+  /** 本进程里点选过的会话模型，切回来时优先于快照（快照可能还没更新）。 */
+  private val sessionPicks = HashMap<String, NativeModelMemory.Pick>()
   /** 输入栏上方的内联面板：模型 / 权限 / 加号共用，不铺全屏遮罩。 */
   private val inlinePanel = NativeInlinePanel(activity, palette)
   // 本地已发快照归会话控制器：它跟会话身份一起清，View 不再自持一份跨会话的状态。
@@ -3854,14 +3858,34 @@ class NativeChatView(private val activity: Activity, private val shell: ShellAct
 
   // ---- 能力端点：模型 / 命令 / 提问卡 ----
 
-  /** 进会话自动拉一次当前模型；SSE/历史都不带模型信息，只有 capabilities 知道。 */
+  /** 会话投影里的模型：每条会话各自一份，不随宿主全局默认变。 */
+  private fun sessionModelTag(sessionId: String): ModelTag? = shell.sessionRow(sessionId)?.model
+
+  /** 进会话先按会话投影显示模型；投影还没到才回退 capabilities 的全局默认。 */
   private fun loadCurrentModel() {
     val sessionId = shell.currentSessionId
     if (sessionId.isEmpty()) return
+    // 0.2.x 的 models.list.current 是宿主全局默认，切会话时用它会把所有会话显示成同一个模型。
+    val picked = sessionPicks[sessionId]
+    val tag = if (picked == null) sessionModelTag(sessionId) else null
+    if (picked != null) {
+      modelProvider = picked.provider
+      applyModelLabel(picked.label)
+      rememberedAppliedSessionId = sessionId
+      return
+    }
+    if (tag != null && tag.model.isNotEmpty()) {
+      modelProvider = tag.provider
+      applyModelLabel(tag.model)
+      rememberedAppliedSessionId = sessionId
+      return
+    }
     val body = JSONObject().put("action", "models.list").put("sessionId", sessionId)
     NativeCapabilities.call(shell.relayPort, body) { result -> post {
       if (!result.optBoolean("ok")) return@post
       val current = result.optJSONObject("current") ?: return@post
+      // 新建会话已按 App 记忆选过模型：0.2.x 的 current 是宿主全局默认，回读会把芯片改回去。
+      if (sessionId == rememberedAppliedSessionId) return@post
       modelProvider = current.optString("provider", modelProvider)
       val label = current.optString("model", "")
       if (label.isNotEmpty()) applyModelLabel(label)
@@ -3908,6 +3932,7 @@ class NativeChatView(private val activity: Activity, private val shell: ShellAct
 
   /** 用 current 更新当前模型的高亮信息（provider + name）。 */
   private fun applyCurrentModel(current: JSONObject) {
+    if (shell.currentSessionId == rememberedAppliedSessionId) return
     modelProvider = current.optString("provider", modelProvider)
     val cur = current.optString("model", "")
     if (cur.isNotEmpty()) applyModelLabel(cur)
@@ -4006,6 +4031,26 @@ class NativeChatView(private val activity: Activity, private val shell: ShellAct
     return out
   }
 
+  /** 新建会话沿用这台电脑上次的模型：走既有 models.select，芯片同步更新。 */
+  fun applyRememberedModel(serverId: String, sessionId: String) {
+    val pick = NativeModelMemory.last(activity, serverId) ?: return
+    if (sessionId.isEmpty()) return
+    val body = JSONObject().put("action", "models.select").put("sessionId", sessionId)
+      .put("provider", pick.provider).put("model", pick.model)
+    NativeCapabilities.call(shell.relayPort, body) { result -> post {
+      if (!result.optBoolean("ok")) {
+        val msg = result.optJSONObject("error")?.optString("message", "") ?: ""
+        android.util.Log.i("DshPocket", "新建会话沿用上次模型失败 $msg")
+        return@post
+      }
+      if (!session.belongsTo(sessionId)) return@post
+      modelProvider = pick.provider
+      applyModelLabel(pick.label)
+      sessionPicks[sessionId] = pick
+      rememberedAppliedSessionId = sessionId
+    } }
+  }
+
   private fun selectModel(sessionId: String, provider: String, model: String, label: String) {
     val body = JSONObject().put("action", "models.select").put("sessionId", sessionId)
       .put("provider", provider).put("model", model)
@@ -4013,6 +4058,9 @@ class NativeChatView(private val activity: Activity, private val shell: ShellAct
       if (result.optBoolean("ok")) {
         modelProvider = provider
         applyModelLabel(label)
+        val pick = NativeModelMemory.Pick(provider, model, label)
+        NativeModelMemory.remember(activity, shell.currentServerId, pick)
+        sessionPicks[sessionId] = pick
         // 对齐网页版：选中即收起面板，不弹成功 Toast。失败保留面板让用户改选并提示。
         inlinePanel.dismiss()
       } else {

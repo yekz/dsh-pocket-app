@@ -1077,6 +1077,17 @@ class NativeShell(
   /** 电脑名。快照优先（用户改过名就是最新的），地址簿兜底（会话快照还没回来时）。 */
   // ---- 会话账本与提醒：判定委托给 SessionLedger，这里只保留对外签名 ----
   override fun activeSessions(): List<Triple<String, String, SessionRow>> = ledger.activeSessions()
+
+  /** 全量会话投影里的那一行：聊天页要在切会话时读它自己的模型。 */
+  override fun sessionRow(sessionId: String): SessionRow? {
+    for (server in snapshot.servers) {
+      for (workspace in server.workspaces) {
+        val row = workspace.sessions.firstOrNull { it.id == sessionId }
+        if (row != null) return row
+      }
+    }
+    return null
+  }
   override fun servers(): List<ServerInfo> = bootstrap.servers
   override fun stateOf(session: SessionRow): SessionState = ledger.stateOf(session)
   override fun markActioned(sessionId: String, stamp: Long) = ledger.markActioned(sessionId, stamp)
@@ -1580,6 +1591,8 @@ class NativeShell(
         if (sid.isNotEmpty()) {
           closeDrawer()
           openSessionInMode(serverId, sid)
+          // 新会话沿用这台电脑上次的模型：只调既有 models.select，不依赖插件侧状态。
+          chatView?.applyRememberedModel(serverId, sid)
         } else {
           // 网页模式没有 id：页面里的钩子已经建好，照旧只刷新抽屉。
           // 记下当前电脑：不写的话「当前在哪台」留在上一台，之后同机切会话
