@@ -3294,15 +3294,6 @@ class NativeChatView(private val activity: Activity, private val shell: ShellAct
     } }
   }
 
-  /** 权限档位文案：面板顶部的当前值与预设行共用。 */
-  private fun permissionLabel(value: String): String = when (value) {
-    "read-only" -> "仅可查看"
-    "workspace-write" -> "工作区内修改"
-    "danger-full-access" -> "完全权限"
-    "auto" -> "自动审查"
-    else -> value
-  }
-
   /** 权限预设档位的机器值 → 中文文案，供 header 与预设行共用。 */
   private val permissionPresets = arrayOf(
     arrayOf("read-only", "仅可查看", "只读，不改文件"),
@@ -3340,7 +3331,7 @@ class NativeChatView(private val activity: Activity, private val shell: ShellAct
     return listOf(NativeInlinePanel.Group("", rows))
   }
 
-  /** 切到某档：成功后同步本地缓存、toast、面板内状态。 */
+  /** 切到某档：成功后同步本地缓存与面板状态，不弹成功 Toast；失败保留提示。 */
   private fun applyPermission(value: String) {
     val sessionId = shell.currentSessionId
     if (sessionId.isEmpty()) return
@@ -3348,8 +3339,7 @@ class NativeChatView(private val activity: Activity, private val shell: ShellAct
       .put("line", "/permission " + value)
     NativeCapabilities.call(shell.relayPort, body) { result -> post {
       if (result.optBoolean("ok")) currentPermission = value
-      val note = if (result.optBoolean("ok")) "权限已切换为 " + permissionLabel(value) else "权限切换失败"
-      Toast.makeText(context, note, Toast.LENGTH_SHORT).show()
+      else Toast.makeText(context, "权限切换失败", Toast.LENGTH_SHORT).show()
       renderPermissionSheet()
     } }
   }
@@ -3957,9 +3947,8 @@ class NativeChatView(private val activity: Activity, private val shell: ShellAct
       if (result.optBoolean("ok")) {
         modelProvider = provider
         applyModelLabel(label)
-        // 对齐网页版：选中即收起面板。失败时保留面板，让用户接着改选而不丢搜索词。
+        // 对齐网页版：选中即收起面板，不弹成功 Toast。失败保留面板让用户改选并提示。
         inlinePanel.dismiss()
-        Toast.makeText(context, "已切换 " + label, Toast.LENGTH_SHORT).show()
       } else {
         val msg = result.optJSONObject("error")?.optString("message", "") ?: ""
         Toast.makeText(context, if (msg.isEmpty()) "切换失败" else msg, Toast.LENGTH_LONG).show()

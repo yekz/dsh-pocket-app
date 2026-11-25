@@ -55,7 +55,8 @@ test('权限面板只列四档，危险档在面板内二次确认', () => {
   ok(/NativeInlinePanel\.Group\("", rows\)/, sec, '分组名为空，不再画「切换权限」标题行');
   ok(/picked = value == currentPermission/, sec, '当前档位只在预设行用勾表示');
   ok(/PanelConfig\(\s*"",\s*groups = buildPermissionGroups\(\)/, sec, '面板标题与当前值行已去掉');
-  ok(/permissionLabel\(value\)/, sec, '切换结果仍报档位文案');
+  no(/权限已切换为/, sec, '切换成功不再弹 Toast');
+  ok(/权限切换失败/, sec, '失败仍提示');
   ok(/inlinePanel\.show\(permBtn/, sec, '锚在权限按钮上');
   ok(/showPermissionConfirm\(/, sec, '危险档走面板内确认');
   ok(/commands\.execute/, sec, '切换仍走命令');

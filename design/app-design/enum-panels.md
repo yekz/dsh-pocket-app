@@ -17,7 +17,7 @@
 | 分组 | 遍历 `modelGroupsJson` | 按 provider 分组。标题左侧用宿主 `name` 的渠道名（缺失回退 `id`），tint 用主题色；右侧只在该渠道有积分时画 `积分 <总分>`（该渠道各账号求和，最多两位小数）。两侧都单行省略，右侧限宽 45% 屏宽，不换行、不挤压左侧 | NativeChatView.kt `buildModelGroups`；NativeInlinePanel.kt `addGroup` |
 | 面板高度 | 所有内联面板 | 取实测内容高度（卡片内边距 + 非列表子视图 + 列表）与可用空间的较小值，最小 96dp；无标题、无搜索框的面板不预留空高 | NativeInlinePanel.kt `show` |
 | 当前项 | 供应商一致且 id 或 name 命中 `modelName` | `picked` 高亮：current 底 + clayText 粗字 + 右侧对勾 | NativeChatView.kt:2554-2557；NativeInlinePanel.kt:287-295,343-352 |
-| 选中后收起 | 点模型行且 `models.select` 成功 | 调 `inlinePanel.dismiss()` 收起面板，Toast「已切换 <模型名>」；失败保留面板与搜索词；后台刷新回包不把已收起的面板重弹 | NativeChatView.kt `selectModel` / `openModelSheet` |
+| 选中后收起 | 点模型行且 `models.select` 成功 | 调 `inlinePanel.dismiss()` 收起面板，不弹成功 Toast；失败保留面板与搜索词；后台刷新回包不把已收起的面板重弹 | NativeChatView.kt `selectModel` / `openModelSheet` |
 | 倍率徽章 | 宿主带 badge/multiplier/price/context，或名字尾部 `· x0.40` | 右侧 11sp muted 右对齐。名字尾部倍率拆出后只留主体 | NativeChatView.kt:2558-2561,2570-2579；NativeInlinePanel.kt:332-340 |
 | 促销标签 | `tags` 数组非空 | `inlineTag` 拼在模型名右侧。带底 chip + 描边。与右侧倍率分开 | NativeChatView.kt:2562-2568；NativeInlinePanel.kt:305-319 |
 | 描述行 | `description` 非空 | 11sp muted，单行省略。无描述不占这一行 | NativeChatView.kt:2583；NativeInlinePanel.kt:321-328 |
@@ -37,7 +37,7 @@
 | 档位四 | 同上 | `自动审查`，说明「每次调用前模型审查」 | NativeChatView.kt `permissionPresets` |
 | 选中态 | 档位值等于 `currentPermission` | `picked=true`，走 current 底 + clayText 粗字 + 对勾 | NativeChatView.kt:1914；NativeInlinePanel.kt:287-295,343-352 |
 | 风险确认 | 选「完全权限」或「自动审查」 | 面板标题「风险确认」。行「确认使用「X」」+ 说明「风险：放宽文件权限或跳过逐次审查」。另有「取消」行 | NativeChatView.kt:1891-1901,1914-1916 |
-| 切换反馈 | `commands.execute` 回来 | Toast 用中文档位文案；同一回调里 `renderPermissionSheet()` 同步 header 与预设行的勾，不能只弹 toast 留旧状态 | NativeChatView.kt `applyPermission` |
+| 切换反馈 | `commands.execute` 回来 | 成功只更新本地 `currentPermission` 并 `renderPermissionSheet()` 同步 header 与预设行的勾，不弹 Toast；失败 Toast「权限切换失败」 | NativeChatView.kt `applyPermission` |
 | 标签映射 | 面板抬头与预设行复用 | read-only→仅可查看，workspace-write→工作区内修改，danger-full-access→完全权限，auto→自动审查 | NativeChatView.kt:1868-1874 |
 
 注：档位行是 `NativeInlinePanel.Row`，结构体只有 label/sub/badge/picked/inlineTag，没有开关控件。见 NativeInlinePanel.kt:26-35。
