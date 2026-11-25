@@ -31,7 +31,7 @@ const slice = (from, to) => {
 test('connect_to 有一个「要不要探测」的开关', () => {
   assert.match(
     lib,
-    /pub\(crate\) fn connect_to\([\s\S]{0,320}?desktop_layout: bool,\s*probe_lines: bool,\s*did_navigate: Option<&mut bool>,?\s*\)/,
+    /pub\(crate\) fn connect_to\([\s\S]{0,320}?desktop_layout: bool,\s*probe_lines: bool,\s*did_navigate: Option<&mut bool>,\s*explicit_identity: Option<\(&str, &str\)>,\s*\)/,
     '探测与否必须是显式参数：默认探测会把「打开会话」和「切换线路」混成一件事',
   );
 });
@@ -46,16 +46,16 @@ test('打开会话与新建会话都传 false，不探测', () => {
     const end = nexts.length ? at + 10 + Math.min(...nexts) : lib.length;
     return lib.slice(at, end);
   };
-  // 末位是 did_navigate 回执（Some(&mut navigated)）——它不影响「不探测」这个意图，
-  // 只决定没导航时谁去消费 pending。
+  // 末两位是 did_navigate 回执与显式导航身份——它们不影响「不探测」这个意图，
+  // 前者决定没导航时谁消费 pending，后者避免原生模式从只写 map 猜会话。
   assert.match(
     body('open_session_inner'),
-    /connect_to\(app, shared\.clone\(\), id, None, false, false, Some\(&mut navigated\)\)/,
-    '点开会话：不探测',
+    /connect_to\(app, shared\.clone\(\), id, None, false, false, Some\(&mut navigated\), Some\(\(session_id, workspace\)\)\)/,
+    '点开会话：不探测，且带本次点击的会话身份',
   );
   assert.match(
     body('new_session_inner'),
-    /connect_to\(app, shared\.clone\(\), id, None, false, false, Some\(&mut navigated\)\)/,
+    /connect_to\(app, shared\.clone\(\), id, None, false, false, Some\(&mut navigated\), None\)/,
     '新建会话同理',
   );
 });

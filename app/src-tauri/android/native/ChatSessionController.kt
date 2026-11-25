@@ -255,6 +255,8 @@ internal class ChatSessionController(
   // ---- 历史向上分页：游标跟着会话走，换会话必须清零，否则把上一条会话的页接进新会话 ----
   /** 下一页起点：后端只回 seq < before 的轮。首屏回包的 nextBefore 写这里。 */
   var historyBefore: Int = 0
+  /** 宿主序号游标：尾部窗口只派生 limit 轮时，轮序号会归零，翻页改用这个 seq。 */
+  var historyBeforeSeq: Int = 0
   /** 还有没有更早的轮；首屏 nextBefore=0 表示已经到最早。 */
   var historyHasMore: Boolean = false
   /** 一次只发一个分页请求：到顶监听会被补偿滚动反复触发，没有锁会连拉同一页。 */
@@ -263,6 +265,7 @@ internal class ChatSessionController(
   /** 清掉分页游标与加载锁。换会话、关页时随 resetTiming 一起调。 */
   fun resetHistoryPaging() {
     historyBefore = 0
+    historyBeforeSeq = 0
     historyHasMore = false
     historyLoading = false
   }

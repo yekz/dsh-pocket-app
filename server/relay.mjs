@@ -29,6 +29,7 @@ import { WebSocketServer, WebSocket } from 'ws';
 
 import {
   ALLOWED_METHODS,
+  HEADER_LEN,
   HEARTBEAT_INTERVAL_MS,
   HOP_BY_HOP,
   MAX_CONCURRENT_STREAMS,
@@ -44,6 +45,7 @@ import {
   createFrameDecoder,
   createTtlMap,
   encodeFrame,
+  encodeFrameParts,
   isIpLiteral,
   isSafePath,
   jsonFrame,
@@ -74,6 +76,10 @@ const SECRET = String(process.env.RELAY_SECRET || '').trim();
 const MAX_UPLOAD = Number(process.env.RELAY_MAX_UPLOAD || MAX_UPLOAD_BYTES);
 
 const UPSTREAM_BODY_CHUNK = 64 * 1024;
+/** WS 没有 drain 事件：用 25ms 定时器按水位门排空整帧队列（与客户端同节拍）。 */
+const WS_PUMP_INTERVAL_MS = 25;
+/** WS 转发水位门，与客户端 PUMP_BUFFER_GATE_BYTES 同值；单帧超门限先入队。 */
+const WS_PUMP_BUFFER_GATE_BYTES = 512 * 1024;
 const CONTROL_PATH = '/_relay/connect';
 // dsh-mobile-plugin 把隧道地址写死成 `<relayUrl>/tunnel`（该插件 lib/relay/core.js），
 // 而本中转的控制口在 `/_relay/connect`。两个路径都收：控制口上直接认，
@@ -150,6 +156,8 @@ class Tunnel {
     this.streams = new Map(); // id → Stream
     this.nextId = 1;
     this.alive = true;
+    /** 整条隧道两个方向的 WS 队列字节数；上限沿用 MAX_TUNNEL_BUFFERED_BYTES。 */
+    this.wsQueuedBytes = 0;
   }
 
   get hostname() {
@@ -169,10 +177,21 @@ class Tunnel {
     throw new Error('stream id exhausted');
   }
 
-  send(buf) {
+  send(frame) {
     if (this.ws.readyState !== WebSocket.OPEN) return false;
     try {
-      this.ws.send(buf);
+      if (Array.isArray(frame)) {
+        const [header, body] = frame;
+        if (body.length === 0) {
+          this.ws.send(header, { binary: true });
+        } else {
+          // ws 8.x 的 send([a, b]) 会把数组当字节数组；用续帧让对端只看到一条完整消息。
+          this.ws.send(header, { binary: true, fin: false });
+          this.ws.send(body, { binary: true, fin: true });
+        }
+      } else {
+        this.ws.send(frame);
+      }
       return true;
     } catch {
       return false;
@@ -191,6 +210,7 @@ class Tunnel {
   dropAll(reason) {
     for (const [id, s] of this.streams) {
       this.streams.delete(id);
+      clearWsQueues(this, s);
       s.destroy?.(reason);
     }
   }
@@ -221,6 +241,11 @@ class Stream {
     this.upstreamEnded = false; // 对端发过 HTTP_END，等队列排空后再 end()
     this.headed = false;
     this.done = false;
+    // WS 帧不能切片：两个方向都整帧排队，水位回落再发（不重排、不丢帧）。
+    this.toTunnel = [];   // 浏览器 → Mac 隧道
+    this.toTunnelBytes = 0;
+    this.toBrowser = [];  // Mac 隧道 → 浏览器
+    this.toBrowserBytes = 0;
   }
 
   /** 写一块响应体到浏览器；res 顶不住就入队，等 'drain' 再继续。 */
@@ -622,8 +647,42 @@ function onTunnelSocket(ws, ip) {
 function abortStream(tunnel, id, reason) {
   const s = tunnel.streams.get(id);
   tunnel.streams.delete(id);
+  clearWsQueues(tunnel, s);
   s?.destroy?.(reason);
   tunnel.sendJson(TYPE.HTTP_ERROR, id, { message: truncateUtf8(reason ?? 'aborted', 200) });
+}
+
+/** 清空一条 WS 流两个方向的队列，并把字节数归还给整条隧道计数。 */
+function clearWsQueues(tunnel, s) {
+  if (!s) return;
+  tunnel.wsQueuedBytes -= s.toTunnelBytes + s.toBrowserBytes;
+  s.toTunnel.length = 0;
+  s.toTunnelBytes = 0;
+  s.toBrowser.length = 0;
+  s.toBrowserBytes = 0;
+}
+
+/** 超限断流：给隧道回 1009 close 帧，同时关掉浏览器侧，摘掉流与队列。 */
+function overflowWsStream(tunnel, id, s, reason) {
+  warn('ws backlog overflow on stream', id, reason);
+  clearWsQueues(tunnel, s);
+  tunnel.streams.delete(id);
+  const sig = Buffer.alloc(2);
+  sig.writeUInt16BE(1009, 0);
+  tunnel.send(encodeFrame(TYPE.WS_CLOSE, id, sig));
+  s.done = true;
+  if (s.browser?.readyState === WebSocket.OPEN) {
+    try { s.browser.close(1009, 'message backlog too large'); } catch { /* 忽略 */ }
+  } else {
+    try { s.socket?.destroy(); } catch { /* 忽略 */ }
+  }
+}
+
+/** 写给浏览器：文本帧必须发字符串，Buffer 会被前端判成非法 Remote stream 帧。 */
+function sendToBrowser(s, payload, binary) {
+  try {
+    s.browser.send(binary ? payload : payload.toString('utf8'), { binary });
+  } catch { /* 已关闭 */ }
 }
 
 function onHttpHead(tunnel, id, payload) {
@@ -692,17 +751,27 @@ function onWsOpen(tunnel, id) {
 function onWsFrame(tunnel, id, payload, binary) {
   const s = tunnel.streams.get(id);
   if (!s || s.kind !== 'ws' || !s.browser) return;
-  try {
-    // 文本帧要发字符串：给浏览器发 Buffer 会变成二进制帧，
-    // 前端拿到 Blob/ArrayBuffer，判成 "invalid Remote stream frame" 后自己 close(4002)。
-    s.browser.send(binary ? payload : payload.toString('utf8'), { binary });
-  } catch { /* 已关闭 */ }
+  if (payload.length > WS_PUMP_BUFFER_GATE_BYTES
+    || s.browser.bufferedAmount > WS_PUMP_BUFFER_GATE_BYTES
+    || s.toBrowser.length > 0) {
+    s.toBrowser.push({ payload, binary });
+    s.toBrowserBytes += payload.length;
+    tunnel.wsQueuedBytes += payload.length;
+    if (s.toBrowserBytes > MAX_HTTP_PENDING_BYTES || tunnel.wsQueuedBytes > MAX_TUNNEL_BUFFERED_BYTES) {
+      overflowWsStream(tunnel, id, s, 'to-browser backlog overflow');
+    }
+    return;
+  }
+  // 文本帧要发字符串：给浏览器发 Buffer 会变成二进制帧，
+  // 前端拿到 Blob/ArrayBuffer，判成 "invalid Remote stream frame" 后自己 close(4002)。
+  sendToBrowser(s, payload, binary);
 }
 
 function onWsClose(tunnel, id, payload) {
   const s = tunnel.streams.get(id);
   tunnel.streams.delete(id);
   if (!s) return;
+  clearWsQueues(tunnel, s);
   let code = 1000;
   if (payload.length >= 2) code = payload.readUInt16BE(0);
   if (!Number.isInteger(code) || code < 1000 || code > 4999) code = 1000;
@@ -721,6 +790,7 @@ function onWsError(tunnel, id, payload) {
   const s = tunnel.streams.get(id);
   tunnel.streams.delete(id);
   if (!s) return;
+  clearWsQueues(tunnel, s);
   const msg = parseJson(payload) ?? {};
   s.rejectOpen?.(new Error(msg.message ?? 'upstream websocket failed'), upgradeStatusOf(msg));
   try { s.browser?.close(1011, 'upstream error'); } catch { /* 忽略 */ }
@@ -912,6 +982,7 @@ busy.on('upgrade', (req, socket, head) => {
   const s = new Stream(tunnel, id, 'ws');
   s.socket = socket;
   s.destroy = () => {
+    clearWsQueues(tunnel, s);
     // 隧道断了给浏览器一个明确的 close 帧。历史流走这条 WS，浏览器拿到 1006
     // 无从判断该不该重试，红字「历史加载失败：Remote stream WebSocket closed」就一直挂着。
     if (s.browser && s.browser.readyState === WebSocket.OPEN) {
@@ -929,6 +1000,7 @@ busy.on('upgrade', (req, socket, head) => {
   const openTimer = setTimeout(() => {
     if (s.opened) return;
     tunnel.streams.delete(id);
+    clearWsQueues(tunnel, s);
     try { socket.destroy(); } catch { /* 忽略 */ }
     tunnel.send(encodeFrame(TYPE.WS_CLOSE, id, Buffer.from([0x03, 0xef]))); // 1007
   }, 30_000);
@@ -947,12 +1019,26 @@ busy.on('upgrade', (req, socket, head) => {
           try { browser.close(1009, 'message too big'); } catch { /* 已关闭 */ }
           return;
         }
-        tunnel.send(encodeFrame(isBinary ? TYPE.WS_BINARY : TYPE.WS_TEXT, id, buf));
+        const parts = encodeFrameParts(isBinary ? TYPE.WS_BINARY : TYPE.WS_TEXT, id, buf);
+        // 水位按线上字节算；硬上限只算正文——8MB 正文的合法单帧不能被 9 字节帧头顶超限。
+        if (HEADER_LEN + buf.length > WS_PUMP_BUFFER_GATE_BYTES
+          || tunnel.buffered() > WS_PUMP_BUFFER_GATE_BYTES
+          || s.toTunnel.length > 0) {
+          s.toTunnel.push(parts);
+          s.toTunnelBytes += buf.length;
+          tunnel.wsQueuedBytes += buf.length;
+          if (s.toTunnelBytes > MAX_HTTP_PENDING_BYTES || tunnel.wsQueuedBytes > MAX_TUNNEL_BUFFERED_BYTES) {
+            overflowWsStream(tunnel, id, s, 'to-tunnel backlog overflow');
+          }
+          return;
+        }
+        tunnel.send(parts);
       });
       browser.on('close', (code) => {
         if (s.done) return;
         s.done = true;
         tunnel.streams.delete(id);
+        clearWsQueues(tunnel, s);
         const sig = Buffer.alloc(2);
         sig.writeUInt16BE(Number.isInteger(code) && code >= 1000 && code <= 4999 ? code : 1000, 0);
         tunnel.send(encodeFrame(TYPE.WS_CLOSE, id, sig));
@@ -976,6 +1062,34 @@ busy.on('upgrade', (req, socket, head) => {
     try { socket.destroy(); } catch { /* 忽略 */ }
   };
 });
+
+/**
+ * WS 队列排空：ws 没有 drain 事件，按客户端的 25ms 节拍检查两端水位。
+ * 整帧出队、FIFO 发送；只有水位回落才继续，帧不切片也不重排。
+ */
+setInterval(() => {
+  for (const tunnel of tunnels.values()) {
+    for (const [id, s] of tunnel.streams) {
+      if (s.kind !== 'ws') continue;
+      while (s.toTunnel.length > 0
+        && tunnel.ws.readyState === WebSocket.OPEN
+        && tunnel.buffered() <= WS_PUMP_BUFFER_GATE_BYTES) {
+        const parts = s.toTunnel.shift();
+        s.toTunnelBytes -= parts[1].length;
+        tunnel.wsQueuedBytes -= parts[1].length;
+        if (!tunnel.send(parts)) break;
+      }
+      while (s.toBrowser.length > 0
+        && s.browser?.readyState === WebSocket.OPEN
+        && s.browser.bufferedAmount <= WS_PUMP_BUFFER_GATE_BYTES) {
+        const { payload, binary } = s.toBrowser.shift();
+        s.toBrowserBytes -= payload.length;
+        tunnel.wsQueuedBytes -= payload.length;
+        sendToBrowser(s, payload, binary);
+      }
+    }
+  }
+}, WS_PUMP_INTERVAL_MS).unref();
 
 // ---------- 启动与退出 ----------
 control.listen(PORT_CONTROL, BIND, () => {

@@ -126,6 +126,8 @@ class DrawerView(private val activity: Activity, private val shell: ShellActions
 
   /** 上一次画出来的数据签名，见 [signature]。 */
   private var lastSig: String? = null
+  /** 身份快路径要同时比对的壳状态：这些字段参与画面，却不在快照对象里。 */
+  private var lastShellSig: String? = null
 
   /** 这一轮是否已经给过「为什么这里没有会话」的说明，决定要不要补全局空态。 */
   private var noteShown = false
@@ -303,7 +305,17 @@ class DrawerView(private val activity: Activity, private val shell: ShellActions
    * 折叠状态不参与签名——折叠是本地视图状态，不该让它触发重画。
    */
   fun render(snapshot: SessionSnapshot) {
+    // 同一份快照对象且壳派生状态没变就跳过：切会话时三处入口各调一次 render，
+    // 每次都重算签名与重建 View。只看对象身份不够——currentSessionId / sessionsNote
+    // 决定高亮与等待文案，乐观归档集合与空快照的地址簿也参与画面，变了必须重画。
+    val shellSig = listOf(
+      shell.currentSessionId, shell.sessionsNote, goalActive.toString(), goalSessionId,
+      archiving.sorted().joinToString(","),
+      if (snapshot.servers.isEmpty()) shell.servers().joinToString("|") { it.id + ":" + it.name } else "",
+    ).joinToString("|")
+    if (snapshot === lastSnapshot && shellSig == lastShellSig && list.childCount > 0) return
     lastSnapshot = snapshot
+    lastShellSig = shellSig
     // 宿主已经删掉的会话不必再挡；还在的就继续乐观隐藏，等它从快照里消失。
     // 空快照是读取失败或还没回来，不能当成「会话都没了」——那会把隐藏集合一次清空，
     // 下一次成功的快照就把刚归档的行又画回来。

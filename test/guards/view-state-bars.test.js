@@ -33,9 +33,12 @@ test('只有一个 onViewState 统一回调', () => {
   assert.equal(defs.length, 1, 'onViewState 只能定义一次，所有三栏刷新都订阅它');
 });
 
-test('onViewState 经 renderAllBars 一次刷新顶栏/底栏/会话抽屉/设置面板', () => {
+test('onViewState 只投影状态，统一刷新由 nav ack 后的一次调度完成', () => {
   const cb = bodyOf('private fun onViewState(', 'private fun renderAllBars(');
-  assert.match(cb, /renderAllBars\(\)/, 'onViewState 必须调用统一刷新');
+  assert.doesNotMatch(cb, /renderAllBars\(\)/, 'onViewState 不再就地重画，避免一次切换渲染三遍');
+  const sched = bodyOf('private val navRender = Runnable', 'private fun openResident(');
+  assert.match(sched, /renderAllBars\(\)/, 'nav 渲染任务最终仍走统一刷新');
+  assert.match(sched, /mainHandler\.post\(navRender\)/, '三处入口合并成一次主线程投递');
 
   const bars = bodyOf('private fun renderAllBars(', '\n  private fun ');
   assert.match(bars, /renderTopBar\(\)/, '统一刷新要包含顶栏');
@@ -49,6 +52,9 @@ test('nav 事件解析 ViewState 后送进统一回调', () => {
   const body = bodyOf('private fun applyNav(', 'private fun applyOpenProgress(');
   assert.match(body, /ViewState\.fromNav/, 'applyNav 要从 nav 载荷解析权威 ViewState');
   assert.match(body, /onViewState\(/, 'applyNav 要把 ViewState 送进统一回调');
+  const view = body.indexOf('onViewState(');
+  const render = body.lastIndexOf('scheduleNavRender()');
+  assert.ok(view >= 0 && render > view, 'nav ack 之后才调度那一次统一渲染');
 });
 
 test('会话事件不再散落手写栏刷新组合', () => {

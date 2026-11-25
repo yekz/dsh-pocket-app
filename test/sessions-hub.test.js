@@ -88,7 +88,7 @@ test('未知路径：404，不泄漏索引', async () => {
   assert.equal(res.body.includes('性能审计'), false);
 });
 
-test('SSE：连上先给一帧 snapshot，变更后给 patch', async (t) => {
+test('SSE：连上先给带全量数据的 snapshot，变更后只给 signal 帧', async (t) => {
   t.mock.timers.enable({ apis: ['setTimeout', 'setInterval'] });
   const { hub } = makeHub();
   const req = fakeReq(SESSIONS_STREAM_PATH);
@@ -108,7 +108,10 @@ test('SSE：连上先给一帧 snapshot，变更后给 patch', async (t) => {
   await new Promise((resolve) => setImmediate(resolve));
 
   const appended = res.body.slice(before);
-  assert.match(appended, /event: patch/);
+  assert.match(appended, /^event: signal\ndata: \{\}\n\n$/, '变更帧只发信号，不再重发整份快照');
+  assert.ok(Buffer.byteLength(appended) < 100, '信号帧必须小于 100 字节');
+  assert.equal(appended.includes('性能审计'), false, '帧体不能带会话明细');
+  assert.match(res.body.slice(0, before), /性能审计/, '首帧 snapshot 仍要带全量数据');
 
   hub.stop();
 });

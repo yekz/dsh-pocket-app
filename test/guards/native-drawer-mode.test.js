@@ -43,7 +43,7 @@ test('跑完通知的「查看」按钮也走 openSessionInMode', () => {
   );
 });
 
-test('NativeShell.openSessionInMode 按模式分流：native 走本地聊天页桥，web 走远程', () => {
+test('NativeShell.openSessionInMode 按模式分流：native 直接报目标，web 走远程', () => {
   const shell = read(SHELL);
   assert.match(shell, /fun openSessionInMode\(serverId: String, sessionId: String\)/, '要有模式分流统一入口');
   assert.match(
@@ -53,8 +53,8 @@ test('NativeShell.openSessionInMode 按模式分流：native 走本地聊天页�
   );
   assert.match(
     shell,
-    /fun openSessionInMode\([\s\S]{0,1000}__pocketOpenChatView/,
-    'native 分支要经 JS 桥让本地页开聊天页',
+    /fun openSessionInMode\([\s\S]{0,1000}noteCurrentTarget\(serverId, sessionId\)/,
+    'native 分支直接报目标，不 eval 页面桥',
   );
   assert.match(
     shell,

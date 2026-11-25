@@ -42,7 +42,7 @@ test('历史画完后按轮拉摘要回填卡片', () => {
   const render = bodyOf(chat, 'private fun renderHistory(');
   assert.match(render, /loadHistoryRoundSummaries\(/, '画完调用历史摘要回填');
   const load = bodyOf(chat, 'private fun loadHistoryRoundSummaries(');
-  assert.match(load, /fetchRoundSummary\(/, '复用现有取数');
+  assert.match(load, /fetchRoundSummaries\(/, '历史轮一次批量取数，不按轮发 GET');
   assert.match(load, /renderRoundSummary\(/, '复用现有画卡');
   assert.match(load, /historyRenderGen/, '换代次作废旧回包');
   assert.match(load, /session\.belongsTo\(/, '换会话不画到新会话');

@@ -150,15 +150,15 @@ class NativeStreamClient(
    * 重进会话时屏幕上不能只有新消息，所以进页面先拉一次历史。
    * 失败或非 2xx 回调 null（上层据此保持 historyLoaded=false，下次再试），不抛异常。
    */
-  /** 分页拉历史：before>0 拉更早的轮，limit 控制每轮数量。回传整个 body（含 total/nextBefore）。 */
-  fun fetchHistoryPage(sessionId: String, before: Int, limit: Int, callback: (JSONObject?) -> Unit) {
+  /** 分页拉历史：beforeSeq>0 用宿主序号取更早的页，before 只给老插件兜底。 */
+  fun fetchHistoryPage(sessionId: String, before: Int, limit: Int, beforeSeq: Int = 0, callback: (JSONObject?) -> Unit) {
     val targetPort = port
     if (targetPort <= 0 || sessionId.isEmpty()) {
       main.post { callback(null) }
       return
     }
     // 设备侧副本命中就直接回包。View 拿到的形状与网络一致，不需要知道字节从哪来。
-    val cached = SessionStore.page(sessionId, before, limit)
+    val cached = SessionStore.page(sessionId, before, limit, beforeSeq)
     if (cached != null) {
       LineRelay.note("cache hit ${sessionId.take(8)} before=$before limit=$limit")
       main.post { callback(cached) }
@@ -172,6 +172,7 @@ class NativeStreamClient(
         val query = URLEncoder.encode(sessionId, "UTF-8")
         var path = NATIVE_HISTORY_PATH + "?sessionId=" + query + "&limit=" + limit
         if (before > 0) path += "&before=" + before
+        if (beforeSeq > 0) path += "&beforeSeq=" + beforeSeq
         val url = URL("http://" + hostFor(targetPort) + ":" + targetPort + path)
         conn = url.openConnection() as HttpURLConnection
         conn.requestMethod = "GET"
@@ -183,7 +184,7 @@ class NativeStreamClient(
           val body = runCatching { JSONObject(text) }.getOrNull()
           if (body?.optBoolean("ok", false) == true) {
             // 先落盘再回调：强杀后要么有完整页，要么没有页，不会读到半份 JSON。
-            SessionStore.storePage(sessionId, before, limit, body)
+            SessionStore.storePage(sessionId, before, limit, body, beforeSeq)
             result = body
           }
         }
@@ -316,6 +317,53 @@ class NativeStreamClient(
       }
       main.post { callback(result) }
     }, "native-round-summary").apply { isDaemon = true; start() }
+  }
+
+  /**
+   * 批量拉历史轮摘要：GET /__dsh-pocket/native/round-summary?sessionId=…&turns=1,2,3
+   *
+   * 首屏每个可见轮都要一张卡，逐轮 GET 会让服务端按轮重读历史。这里一次请求带全部轮号，
+   * 服务端读一次历史算完；回包 summaries 按轮号索引，缺的轮不画卡。
+   * 实时轮末仍走 [fetchRoundSummary] 的单轮路径。失败回空字典，上层保留空态。
+   */
+  fun fetchRoundSummaries(sessionId: String, turns: List<Int>, callback: (Map<Int, RoundSummary>) -> Unit) {
+    val targetPort = port
+    if (targetPort <= 0 || sessionId.isEmpty() || turns.isEmpty()) {
+      main.post { callback(emptyMap()) }
+      return
+    }
+    Thread({
+      var conn: HttpURLConnection? = null
+      val out = HashMap<Int, RoundSummary>()
+      try {
+        val path = NATIVE_ROUND_SUMMARY_PATH + "?sessionId=" + URLEncoder.encode(sessionId, "UTF-8") +
+          "&turns=" + turns.joinToString(",")
+        val url = URL("http://" + hostFor(targetPort) + ":" + targetPort + path)
+        conn = url.openConnection() as HttpURLConnection
+        conn.requestMethod = "GET"
+        conn.connectTimeout = CONNECT_TIMEOUT_MS
+        conn.readTimeout = ROUND_SUMMARY_TIMEOUT_MS
+        conn.setRequestProperty("Accept", "application/json")
+        if (conn.responseCode in 200..299) {
+          val text = conn.inputStream.bufferedReader().use { it.readText() }
+          val body = runCatching { JSONObject(text) }.getOrNull()
+          val summaries = if (body?.optBoolean("ok", false) == true) body.optJSONObject("summaries") else null
+          summaries?.keys()?.let { keys ->
+            while (keys.hasNext()) {
+              val key = keys.next()
+              val round = key.toIntOrNull() ?: continue
+              val value = summaries.optJSONObject(key) ?: continue
+              RoundSummaryParser.parse(JSONObject().put("summary", value))?.let { out[round] = it }
+            }
+          }
+        }
+      } catch (_: Throwable) {
+        out.clear()
+      } finally {
+        conn?.disconnect()
+      }
+      main.post { callback(out) }
+    }, "native-round-summary-batch").apply { isDaemon = true; start() }
   }
 
   /**

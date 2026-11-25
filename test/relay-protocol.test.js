@@ -8,6 +8,7 @@ import {
   TYPE_NAME,
   createFrameDecoder,
   encodeFrame,
+  encodeFrameParts,
   jsonFrame,
   parseJson,
   truncateUtf8,
@@ -116,4 +117,25 @@ test('TYPE_NAME 覆盖所有声明过的类型', () => {
   for (const [name, value] of Object.entries(TYPE)) {
     assert.equal(TYPE_NAME[value], name, `${name} 缺少 TYPE_NAME 映射`);
   }
+});
+
+test('encodeFrameParts 直接复用已有 body 缓冲，不再整块复制 8MB 帧体', () => {
+  const body = Buffer.alloc(64 * 1024, 0x41);
+  const parts = encodeFrameParts(TYPE.WS_BINARY, 17, body);
+  assert.ok(Array.isArray(parts), '编码结果必须是 [帧头, 正文] 两段');
+  assert.equal(parts.length, 2, '头部与正文分成两段');
+  assert.equal(parts[1], body, 'body 必须原样复用调用方的缓冲');
+  assert.equal(parts[0].length, HEADER_LEN, '第一段只放 9 字节帧头');
+  assert.deepEqual(Buffer.concat(parts), encodeFrame(TYPE.WS_BINARY, 17, body), '两段拼起来与原来的帧逐字节一致');
+});
+
+test('decoder 单帧无残留时移交 subarray，不复制帧体', () => {
+  const body = Buffer.alloc(64 * 1024, 0x7a);
+  const frame = encodeFrame(TYPE.HTTP_CHUNK, 11, body);
+  let got;
+  const decoder = createFrameDecoder((type, id, payload) => { got = payload; });
+  decoder.push(frame);
+  assert.equal(got.buffer, frame.buffer, '单帧无残留时应移交底层缓冲的子视图');
+  assert.equal(got.byteOffset, HEADER_LEN, '子视图从帧头之后开始');
+  assert.deepEqual(got, body, '移交的字节必须与原始正文一致');
 });

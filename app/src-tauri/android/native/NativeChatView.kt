@@ -1236,18 +1236,20 @@ class NativeChatView(private val activity: Activity, private val shell: ShellAct
    * 后端缺省字段是 null：这里整格不建，不画 0 也不画占位符。最近一句用户消息已收进顶栏副标题，两者互不干扰。
    */
   /**
-   * 历史轮次补总结卡：画完历史后按真人轮号拉摘要，回填到对应的 Turn。
-   * 与实时轮末共用 fetchRoundSummary / renderRoundSummary，不新开流客户端。
+   * 历史轮次补总结卡：画完历史后一次批量拉全部可见轮的摘要，回填到对应的 Turn。
+   * 与实时轮末共用 renderRoundSummary，但取数走 fetchRoundSummaries——逐轮 GET 会让
+   * 服务端按轮重读历史，首屏三张卡就是三份 200 事件。
    * 代次与会话双重判定：换会话或重画历史后，旧回包一律丢弃。
    */
   private fun loadHistoryRoundSummaries(targets: List<Pair<Int, Turn>>, gen: Int) {
     if (targets.isEmpty()) return
     val sessionId = renderedSessionId
     if (sessionId.isEmpty()) return
-    for ((roundNo, turn) in targets) {
-      streamClient.fetchRoundSummary(sessionId, roundNo) { data ->
-        if (data == null || gen != historyRenderGen || !session.belongsTo(sessionId)) return@fetchRoundSummary
-        if (turnViews[turn.id] !== turn) return@fetchRoundSummary
+    streamClient.fetchRoundSummaries(sessionId, targets.map { it.first }) { summaries ->
+      if (gen != historyRenderGen || !session.belongsTo(sessionId)) return@fetchRoundSummaries
+      for ((roundNo, turn) in targets) {
+        val data = summaries[roundNo] ?: continue
+        if (turnViews[turn.id] !== turn) continue
         renderRoundSummary(turn, data)
       }
     }
@@ -1614,10 +1616,11 @@ class NativeChatView(private val activity: Activity, private val shell: ShellAct
       renderHistory(body.optJSONArray("turns") ?: JSONArray())
       // 图片清单与轮次同一次请求拿到，分页只裁正文；历史失败时这里也不会走到。
       renderSessionImages(sessionId, body.optJSONArray("images") ?: JSONArray())
-      // 首屏游标：nextBefore 是上一页起点（= total - limit），0 表示已到最早。
-      // 写进控制器供上滑分页用；换会话时 resetTiming 会清零。
+      // 首屏游标：nextBefore 只作「还有更早」的标记，真正的翻页位置用宿主 seq。
+      // 尾部窗口派生刚好 limit 轮时轮序号会归零，只认它就会把上滑锁死。
       val nextBefore = body.optInt("nextBefore", 0)
       session.historyBefore = nextBefore
+      session.historyBeforeSeq = body.optInt("nextBeforeSeq", 0)
       session.historyHasMore = nextBefore > 0
     }
   }
@@ -1731,7 +1734,7 @@ class NativeChatView(private val activity: Activity, private val shell: ShellAct
     if (sessionId.isEmpty() || !session.belongsTo(sessionId)) return
     session.historyLoading = true
     val before = session.historyBefore
-    streamClient.fetchHistoryPage(sessionId, before, HISTORY_PAGE_SIZE) { body ->
+    streamClient.fetchHistoryPage(sessionId, before, HISTORY_PAGE_SIZE, session.historyBeforeSeq) { body ->
       session.historyLoading = false
       // 请求在途期间可能切了会话，旧页一律不画。
       if (!session.belongsTo(sessionId)) return@fetchHistoryPage
@@ -1740,7 +1743,8 @@ class NativeChatView(private val activity: Activity, private val shell: ShellAct
       prependHistory(turns)
       val next = body.optInt("nextBefore", 0)
       session.historyBefore = next
-      session.historyHasMore = next > 0
+      session.historyBeforeSeq = body.optInt("nextBeforeSeq", 0)
+      session.historyHasMore = next > 0 && session.historyBeforeSeq > 0
     }
   }
 

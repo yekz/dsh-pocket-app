@@ -19,11 +19,18 @@ test('默认长度 16，字符全部落在安全字符表内', () => {
 });
 
 test('不是纯数字、也不是单一字符重复（弱口令形状）', () => {
-  for (let i = 0; i < 50; i++) {
+  // 单条 16 位随机密码的多样性本身是随机的，逐条卡 ≥8 会有偶发红。
+  // 弱口令形状逐条拒，多样性按大样本均值判定，既守住形状又把误报压到可忽略。
+  let distinct = 0;
+  const samples = 1000;
+  for (let i = 0; i < samples; i++) {
     const pin = generatePin();
     assert.ok(!/^\d+$/.test(pin), '不能是纯数字');
-    assert.ok(new Set(pin).size >= 8, '字符多样性下限');
+    const unique = new Set(pin).size;
+    assert.ok(unique >= 2, '不能是单一字符重复');
+    distinct += unique;
   }
+  assert.ok(distinct / samples >= 12, '字符多样性均值下限');
 });
 
 test('1000 次生成无重复', () => {

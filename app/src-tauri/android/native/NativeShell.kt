@@ -646,6 +646,27 @@ class NativeShell(
    */
   private var openSeq = 0
 
+  /**
+   * 一次切会话只刷一次栏。
+   *
+   * 点会话、非驻留回包、nav 事件三处都会落到这里，主线程把多次投递合并成一次
+   * renderAllBars。调度发生在 navAck 提交之后：此时中继目标已落地，画面按新会话重画。
+   * refreshLive 自带按会话在途门，合并不改变取数去重，只是不重复建 View。
+   */
+  @Volatile private var pendingNavRender = false
+  private val navRender = Runnable {
+    if (!pendingNavRender) return@Runnable
+    pendingNavRender = false
+    renderAllBars()
+    syncHome()
+  }
+
+  private fun scheduleNavRender() {
+    if (pendingNavRender) return
+    pendingNavRender = true
+    mainHandler.post(navRender)
+  }
+
   private fun openResident(
     serverId: String,
     sessionId: String,
@@ -1202,11 +1223,8 @@ class NativeShell(
     if (bootstrap.viewMode != effectiveMode) {
       bootstrap = bootstrap.copy(viewMode = effectiveMode)
     }
-    syncFootChrome()
-    syncHome()
-    renderAllBars()
-    // nav 换了机器：右栏积分跟着当前机器重选，不留在上一台。
-    applyHostCredits()
+    // 这里只投影状态。重画统一由 applyNav 在 navAck 之后调度一次，
+    // 不再和点会话、回包各自拼一份渲染组合。
   }
 
   /**
@@ -1469,28 +1487,21 @@ class NativeShell(
     SwitchTiming.begin(sessionId)
     if (bootstrap.viewMode == "native") {
       // 先记下机器+会话再显示画面：chatView.show() 按当前会话判断要不要清屏重拉，
-      // 顺序反了就会拿上一条会话的消息铺在新会话上。
+      // 顺序反了就会拿上一条会话的消息铺在新会话上。栏位不在这里重画，统一交给 nav ack。
       activity.runOnUiThread {
         currentServerId = serverId
         // 缓存键按机器隔离。绑定要早于取数，否则首屏会把别的电脑的同名会话读进来。
         SessionStore.bindServer(serverId)
         currentSessionId = sessionId
         markSeen(sessionId, updatedAtOf(sessionId))
-        renderTopBar()
-        drawer?.render(snapshot)
-        refreshLive()
-        applyHostCredits()
-        syncFootChrome()
       }
-      // 页面侧也要收一次目标：本地页的 lastViewed 与侧边栏选中态靠它。原生模式下
-      // app/src/main.js:1056 只报目标不挂 React，所以这一步不会盖住原生聊天页。
-      evalScript("window.__pocketOpenChatView('" + serverId + "','" + sessionId + "')")
       // 原生模式也必须走一次会话打开：NavTarget、中继目标（lineRelay）与端口只在这条路上
-      // 登记。少了它中继没有转发目标，原生流的 SSE 与历史都会吃 503。页面在原生模式下
-      // 只报目标不挂 React（app/src/main.js 的 viewMode 分支），所以不会盖住原生聊天页。
+      // 登记。少了它中继没有转发目标，原生流的 SSE 与历史都会吃 503。
       // 顺序：先发导航让目标落地，再 show 起流。反了的话首波会撞上「端口已到、目标未到」的窗口。
       openSession(serverId, sessionId)
-      activity.runOnUiThread { chatView?.show(); syncFootChrome(); syncHome() }
+      // 页面桥的那次上报在原生模式下只为了拿 JNI 回包再 show 一遍。这里直接报目标，
+      // 页面侧 lastViewed 由冷启动与页面主动上报负责，不付 eval 与第二次 View 重建。
+      noteCurrentTarget(serverId, sessionId)
       return
     }
     openSession(serverId, sessionId)
@@ -1567,29 +1578,36 @@ class NativeShell(
       // 直接开会话会被 DSH 判成未知会话，留下的就是空会话。
       .put("workspaceId", workspaceOf(serverId, sessionId))
       .toString()
+    // 非驻留路径和常驻路径共用序号：A→B 连切时，A 的迟到回包不能再写当前身份。
+    val seq = ++openSeq
     NativeShellBridge.submit("shell.openSession", body).whenComplete { raw, err ->
+      if (seq != openSeq) return@whenComplete
       val text = raw ?: ""
       val why = if (err != null) (err.message ?: "打不开这条会话") else errorOf(text)
       if (why != null) {
         // 连电脑都没找到这类失败根本走不到导航，进度层收不到任何 stage；
         // 不在这里把结论写出来，用户只会看到遮罩一闪而过。
-        activity.runOnUiThread { openProgress?.fail(why) }
-        activity.runOnUiThread { flash(why) }
+        activity.runOnUiThread {
+          if (seq != openSeq) return@runOnUiThread
+          openProgress?.fail(why)
+        }
+        activity.runOnUiThread {
+          if (seq != openSeq) return@runOnUiThread
+          flash(why)
+        }
         return@whenComplete
       }
       // 记下当前会话：顶栏标题与抽屉高亮都靠它。放在成功分支里——
       // 打不开的会话若也记下来，顶栏会显示一条根本没打开的标题。
       SwitchTiming.mark("nav-ack")
       activity.runOnUiThread {
+        // 入队到执行之间还可能再切一次：过期的回包连身份都不许写。
+        if (seq != openSeq) return@runOnUiThread
         currentServerId = serverId
         currentSessionId = sessionId
         // 点开就算看过了：蓝色待查看点要当场消掉，不能等下一次快照刷新。
         // 时间戳取这条会话当前的 updatedAt，之后它再更新才会重新变蓝。
         markSeen(sessionId, updatedAtOf(sessionId))
-        renderTopBar()
-        drawer?.render(snapshot)
-        refreshLive()
-        applyHostCredits()
       }
     }
   }
@@ -2962,8 +2980,7 @@ class NativeShell(
         // 零字节，页面报 net::ERR_EMPTY_RESPONSE（0.3.194 只修了 serve 里的 closeOthers）。
         if (instance.setTarget(relay.toString())) LineRelay.scheduleDropAfterNav()
       }
-      // 同一帧的 ViewState 投影送进单一回调：顶栏/底栏/抽屉一次刷齐，
-      // 不再让 nav 只登记中继、把「刷哪几栏」留给各事件分支各自猜。
+      // 同一帧的 ViewState 只投影状态，渲染集中在 navAck 之后的一次调度里。
       if (vs != null) onViewState(vs)
       // 目标落地就不再等 700ms 轮询：直接唤醒聊天页起流。connect 会动 View，必须回主线程；
       // 唤醒带会话 id，只有当前正在看这条时才起，避免上一会话的 nav 迟到把新会话带偏。
@@ -2972,6 +2989,8 @@ class NativeShell(
         activity.runOnUiThread { chatView?.onNavTargetReady(target) }
       }
       NativeShellBridge.submit("shell.navAck", org.json.JSONObject().put("seq", seq).toString())
+      // 目标已落地，三处入口（点会话 / 回包 / nav）的栏位重画在此合并成一次。
+      scheduleNavRender()
     } catch (_: Throwable) {
     }
   }

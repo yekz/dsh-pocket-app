@@ -61,9 +61,9 @@ object SessionStore {
   }
 
   /** 命中就返回与网络同形状的回包；读坏即删，交给调用方走网络。 */
-  fun page(sessionId: String, before: Int, limit: Int): JSONObject? {
+  fun page(sessionId: String, before: Int, limit: Int, beforeSeq: Int = 0): JSONObject? {
     val base = baseOf(sessionId) ?: return null
-    val file = File(File(base, PAGES_DIR), pageName(before, limit))
+    val file = File(File(base, PAGES_DIR), pageName(before, limit, beforeSeq))
     if (!file.isFile) return null
     val body = try {
       val parsed = JSONObject(file.readText(Charsets.UTF_8))
@@ -92,7 +92,7 @@ object SessionStore {
   }
 
   /** 网络回包先落盘再由调用方渲染。宿主 seq 回退说明会话被压缩或重建，整份作废。 */
-  fun storePage(sessionId: String, before: Int, limit: Int, body: JSONObject) {
+  fun storePage(sessionId: String, before: Int, limit: Int, body: JSONObject, beforeSeq: Int = 0) {
     var base = baseOf(sessionId) ?: return
     if (!body.optBoolean("ok", false)) return
     val latest = body.optLong("latestSeq", 0L)
@@ -106,7 +106,7 @@ object SessionStore {
     }
     synchronized(ioLock) {
       val pages = File(base, PAGES_DIR).apply { mkdirs() }
-      atomicWrite(File(pages, pageName(before, limit)), body.toString())
+      atomicWrite(File(pages, pageName(before, limit, beforeSeq)), body.toString())
       if (latest > 0) {
         watermarks[key] = maxOf(prev, latest)
         writeIndex(base, watermarks[key] ?: latest)
@@ -271,7 +271,7 @@ object SessionStore {
     }
   }
 
-  private fun pageName(before: Int, limit: Int): String = "p_${before}_$limit.json"
+  private fun pageName(before: Int, limit: Int, beforeSeq: Int): String = "p_${before}_${limit}_s$beforeSeq.json"
 
   private fun keyOf(machine: String, sessionId: String): String = "$machine/$sessionId"
 

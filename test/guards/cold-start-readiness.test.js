@@ -37,9 +37,11 @@ test('导航登记早于显示聊天页', () => {
   const fn = bodyOf(shell, 'override fun openSessionInMode', 'fun archiveSession');
   assert.ok(fn.length > 0, '要找到 openSessionInMode 切片');
   const nav = fn.indexOf('openSession(serverId, sessionId)');
-  const show = fn.indexOf('chatView?.show()');
-  assert.ok(nav >= 0 && show >= 0, '两个调用都要在');
-  assert.ok(nav < show, 'openSession 必须在 chatView.show 之前，让 NavTarget 先落地');
+  const report = fn.indexOf('noteCurrentTarget(serverId, sessionId)');
+  assert.ok(nav >= 0 && report >= 0, '导航与目标上报都要在');
+  assert.ok(nav < report, 'openSession 必须在 noteCurrentTarget 之前，让 NavTarget 先落地');
+  const reportBody = bodyOf(shell, 'fun noteCurrentTarget(', 'fun notePageSession(');
+  assert.match(reportBody, /chatView\?\.show\(\)/, '原生接力仍要在目标上报里打开聊天页');
 });
 
 test('SSE 非 2xx 读错误体，文案能区分 503 原因', () => {

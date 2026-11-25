@@ -807,6 +807,18 @@ pub(crate) fn set_nav_target(
     let mut st = shared.lock().unwrap_or_else(|e| e.into_inner());
     st.nav_seq_next = st.nav_seq_next.wrapping_add(1);
     let seq = st.nav_seq_next;
+    // 产物 GET / SSE 的缓存 key 是 (session, 线路 base)：会话、机器、线路任一真变了才 bump，
+    // 让订阅按新 gen 重连、右栏快照缓存重建。同机同会话同线再导航（重连、503 回切）
+    // 保持订阅不动，省掉逐机串行重拉产物和右栏空窗。
+    // relay_port 只改页面地址与中继转发目标，不进 artifacts_url 的 base，不参与比较。
+    let identity_changed = match &st.nav_target {
+        Some(prev) => {
+            prev.session_id != session_id
+                || prev.server_id != server_id
+                || prev.channel != channel
+        }
+        None => !session_id.is_empty(),
+    };
     st.nav_target = Some(NavTarget {
         seq,
         server_id: server_id.clone(),
@@ -816,9 +828,9 @@ pub(crate) fn set_nav_target(
         relay_port,
         url: url.clone(),
     });
-    // 换会话让产物订阅按新 session 重连；否则 SSE 仍挂在旧会话，
-    // 新会话的快照缓存永远等不到 touch 失效，右栏就停在旧产物或空列表。
-    st.artifacts_bus.bump_gen();
+    if identity_changed {
+        st.artifacts_bus.bump_gen();
+    }
     // 派生 1：active 缓存。保留它只是为了顶栏/抽屉显示，写权只在 NavTarget。
     st.active = Some((server_id.clone(), channel));
     // 派生 2：注册这台机器的中继端口，页面首请求就不会绕过中继。
@@ -3749,7 +3761,7 @@ pub(crate) fn open_session_inner(
     #[cfg(mobile)]
     {
         let mut navigated = false;
-        connect_to(app, shared.clone(), id, None, false, false, Some(&mut navigated))
+        connect_to(app, shared.clone(), id, None, false, false, Some(&mut navigated), Some((session_id, workspace)))
             .map_err(|e| format!("打开这条会话失败：{e}"))?;
         // 只有「没导航」时页面加载才会缺这一跳，需要自己消费待办。
         // 导航了就交给新页的 on_page_load——那里已经 eval 了 open_session_js。
@@ -3860,7 +3872,7 @@ pub(crate) fn new_session_inner(
     #[cfg(mobile)]
     {
         let mut navigated = false;
-        connect_to(app, shared.clone(), id, None, false, false, Some(&mut navigated))
+        connect_to(app, shared.clone(), id, None, false, false, Some(&mut navigated), None)
             .map_err(|e| format!("新建会话失败：{e}"))?;
         // 同 open_session_inner：只有没导航才自己消费待办；导航了交给 on_page_load。
         if !navigated {
@@ -5208,7 +5220,7 @@ fn open_view_labeled(
                                         .pending_sessions
                                         .insert(view_label(&id, ch), sid);
                                 }
-                                let _ = connect_to(&app, shared, &id, None, false, false, None);
+                                let _ = connect_to(&app, shared, &id, None, false, false, None, None);
                             }
                         }
                         // 抽屉底部的两个入口：收起会话页、亮出 App，再让本地页自己切那一屏。
@@ -5553,8 +5565,24 @@ pub(crate) fn note_nav_failure(
         false,
         false,
         None,
+        None,
     );
     true
+}
+
+/// 导航权威携带的会话 / 工作区从哪来。
+/// 打开会话带本次点击的显式身份，优先采用；pending 只服务网页模式交接，
+/// 原生模式关掉了页面加载，那张只写表不能被当成导航权威。
+fn resolve_nav_identity(explicit: Option<(&str, &str)>, st: &AppState) -> (String, String) {
+    if let Some((session, workspace)) = explicit {
+        return (session.to_string(), workspace.to_string());
+    }
+    let sess = st.pending_sessions.values().next().cloned().unwrap_or_default();
+    let ws = st.pending_workspaces.values().next().cloned().unwrap_or_default();
+    (
+        sess.strip_prefix(PENDING_NEW_SESSION_PREFIX).unwrap_or(&sess).to_string(),
+        ws,
+    )
 }
 
 /// `did_navigate` 回传「这次到底导没导航」。caller 靠它决定是否自己消费 pending：
@@ -5568,6 +5596,7 @@ pub(crate) fn connect_to(
     desktop_layout: bool,
     probe_lines: bool,
     did_navigate: Option<&mut bool>,
+    explicit_identity: Option<(&str, &str)>,
 ) -> Result<String, String> {
     let server = {
         let st = shared.lock().unwrap_or_else(|e| e.into_inner());
@@ -5873,19 +5902,40 @@ pub(crate) fn connect_to(
         let st = shared.lock().unwrap_or_else(|e| e.into_inner());
         matches!(&st.active, Some((aid, _)) if aid == id)
     };
+    // 先把新线路写进 status，再让 set_nav_target 按 gen 唤醒产物订阅：
+    // 订阅线程醒来读 status 选 base（sessions_targets），晚写就会拿旧 base 重连，
+    // 右栏仍挂在换线前那条长连接上。nav 事件的 lineRelay 也据此用新线路推导。
+    {
+        let mut st = shared.lock().unwrap_or_else(|e| e.into_inner());
+        let mut ls = st.status.get(id).cloned().unwrap_or_default();
+        ls.channel = chosen.clone();
+        ls.reachable = true;
+        // 界面读数 ms 只放纯链路耗时，和探测写回同一个口径；完整请求留在 *_ms 里，
+        // 诊断面板单独显示。手动连接走的也是这条，否则连一次就把读数换成另一个量。
+        match chosen.as_str() {
+            "lan" => {
+                ls.lan_ok = true;
+                ls.ms = visible_ms(ls.lan_ms, ls.lan_conn_ms);
+            }
+            "tailcat" => {
+                ls.tailcat_ok = true;
+                ls.ms = visible_ms(ls.tailcat_ms, ls.tailcat_conn_ms);
+            }
+            _ => {
+                ls.wan_ok = true;
+                ls.ms = visible_ms(ls.wan_ms, ls.wan_conn_ms);
+            }
+        }
+        st.status.insert(id.to_string(), ls);
+    }
     // 唯一权威：一次写 NavTarget + active 缓存 + 中继端口，拿到全局单调 seq。
     // 以前这里只写 st.active，端口与待办 seq 各自在别处补，导航又紧随其后——
     // 跨线程推给 Kotlin 的中继目标常常晚于首个页面请求，表现为白屏 / 吃 503。
-    // session / workspace 从待办里取：connect_to 是共用的，打开会话这条路上
-    // open_session_inner 已经把它们按 pending_key 记好，这里读出来带进权威。
+    // 导航身份交给 resolve_nav_identity：打开会话带本次点击的显式参数，
+    // 其余入口仍靠 pending 待办与页面加载交接。
     let (nav_session, nav_workspace) = {
         let st = shared.lock().unwrap_or_else(|e| e.into_inner());
-        let sess = st.pending_sessions.values().next().cloned().unwrap_or_default();
-        let ws = st.pending_workspaces.values().next().cloned().unwrap_or_default();
-        (
-            sess.strip_prefix(PENDING_NEW_SESSION_PREFIX).unwrap_or(&sess).to_string(),
-            ws,
-        )
+        resolve_nav_identity(explicit_identity, &st)
     };
     let nav_port = relay_port_for(id);
     let nav_seq = set_nav_target(
@@ -5946,27 +5996,6 @@ pub(crate) fn connect_to(
         report_open_progress(app, "done", "页面已在中继上，只换线路");
     }
 
-    let mut st = shared.lock().unwrap_or_else(|e| e.into_inner());
-    let mut ls = st.status.get(id).cloned().unwrap_or_default();
-    ls.channel = chosen.clone();
-    ls.reachable = true;
-    // 界面读数 ms 只放纯链路耗时，和探测写回同一个口径；完整请求留在 *_ms 里，
-    // 诊断面板单独显示。手动连接走的也是这条，否则连一次就把读数换成另一个量。
-    match chosen.as_str() {
-        "lan" => {
-            ls.lan_ok = true;
-            ls.ms = visible_ms(ls.lan_ms, ls.lan_conn_ms);
-        }
-        "tailcat" => {
-            ls.tailcat_ok = true;
-            ls.ms = visible_ms(ls.tailcat_ms, ls.tailcat_conn_ms);
-        }
-        _ => {
-            ls.wan_ok = true;
-            ls.ms = visible_ms(ls.wan_ms, ls.wan_conn_ms);
-        }
-    }
-    st.status.insert(id.to_string(), ls);
     // 页面由 Rust 侧直接挂上（桌面端是独立 webview），前端不需要再跳转
     Ok(String::new())
 }
@@ -6244,7 +6273,7 @@ fn spawn_watcher(app: AppHandle, shared: Shared) {
                 if let Some((id, _)) = active.clone() {
                     // 回切本身就是一次导航，属于「用户会看见的变化」，此处不额外 emit，
                     // 由 connect_to 内部按需广播。
-                    let _ = connect_to(&app, shared.clone(), &id, Some(ch), false, false, None);
+                    let _ = connect_to(&app, shared.clone(), &id, Some(ch), false, false, None, None);
                 }
             }
 
@@ -6849,7 +6878,7 @@ pub(crate) fn probe_every_server(app: &AppHandle, shared: &Shared) {
 
 #[tauri::command]
 fn connect(app: AppHandle, state: tauri::State<Shared>, id: String, channel: Option<String>, desktop_layout: Option<bool>) -> Result<String, String> {
-    connect_to(&app, state.inner().clone(), &id, channel, desktop_layout.unwrap_or(false), true, None)
+    connect_to(&app, state.inner().clone(), &id, channel, desktop_layout.unwrap_or(false), true, None, None)
 }
 
 /// 一键分屏：地址簿里每台电脑各占一格，横向等分。
@@ -9706,3 +9735,109 @@ pub fn run() {
 
 #[cfg(test)]
 mod tests;
+
+#[cfg(test)]
+mod batch_d_tests {
+    use super::*;
+
+    /// 同机同会话再导航不该让全机产物订阅退订重连：gen 一变，
+    /// 每台机器都要按 5 秒超时串行重拉一次产物，右栏还会空一段。
+    /// 只有会话 id / 目标机器真变了才 bump，右栏缓存才需要失效重建。
+    #[test]
+    fn same_session_nav_does_not_bump_artifacts_gen() {
+        let shared = Shared::default();
+        let gen0 = shared.lock().unwrap_or_else(|e| e.into_inner()).artifacts_bus.gen();
+        set_nav_target(
+            &shared, "s-a".into(), "sess-1".into(), "ws-1".into(),
+            "lan".into(), 0, "u-1".into(),
+        );
+        let gen1 = shared.lock().unwrap_or_else(|e| e.into_inner()).artifacts_bus.gen();
+        set_nav_target(
+            &shared, "s-a".into(), "sess-1".into(), "ws-1".into(),
+            "lan".into(), 0, "u-2".into(),
+        );
+        let gen2 = shared.lock().unwrap_or_else(|e| e.into_inner()).artifacts_bus.gen();
+        assert!(gen1 > gen0, "首次带会话的导航要 bump，右栏从空会话切到该会话");
+        assert_eq!(gen2, gen1, "同机同会话同线再导航不该 bump 产物 gen");
+
+        set_nav_target(
+            &shared, "s-a".into(), "sess-2".into(), "ws-1".into(),
+            "lan".into(), 0, "u-3".into(),
+        );
+        let gen3 = shared.lock().unwrap_or_else(|e| e.into_inner()).artifacts_bus.gen();
+        assert!(gen3 > gen2, "真换会话必须 bump，右栏要换到新会话的产物");
+
+        set_nav_target(
+            &shared, "s-b".into(), "sess-2".into(), "ws-1".into(),
+            "lan".into(), 0, "u-4".into(),
+        );
+        let gen4 = shared.lock().unwrap_or_else(|e| e.into_inner()).artifacts_bus.gen();
+        assert!(gen4 > gen3, "换机器也必须 bump，目标机器的产物要重新订阅");
+    }
+
+    /// 看门狗把同一台电脑同一会话换线时，产物订阅必须按新 base 重连：
+    /// SSE 建连时把 base 捕获在线程里，只换 NavTarget.channel 不会让它自己换地址。
+    #[test]
+    fn line_change_bumps_artifacts_gen() {
+        let shared = Shared::default();
+        set_nav_target(
+            &shared, "s-a".into(), "sess-1".into(), "ws-1".into(),
+            "relay".into(), 47821, "u-1".into(),
+        );
+        let gen0 = shared.lock().unwrap_or_else(|e| e.into_inner()).artifacts_bus.gen();
+        set_nav_target(
+            &shared, "s-a".into(), "sess-1".into(), "ws-1".into(),
+            "lan".into(), 47822, "u-2".into(),
+        );
+        let gen1 = shared.lock().unwrap_or_else(|e| e.into_inner()).artifacts_bus.gen();
+        assert!(gen1 > gen0, "同机同会话换线必须 bump，产物 SSE 要按新线路重连");
+
+        set_nav_target(
+            &shared, "s-a".into(), "sess-1".into(), "ws-1".into(),
+            "lan".into(), 47822, "u-3".into(),
+        );
+        let gen2 = shared.lock().unwrap_or_else(|e| e.into_inner()).artifacts_bus.gen();
+        assert_eq!(gen2, gen1, "同线重复导航 / 503 回切不该 bump");
+    }
+
+    /// S7：原生模式 pending_sessions 只写不消费，导航会话 id 必须来自本次点击。
+    /// 连点 A→B→C 后权威停在最后点击的会话，不能被 pending 里任一条覆盖。
+    #[test]
+    fn nav_identity_follows_clicked_session_after_consecutive_switches() {
+        let shared = Shared::default();
+        {
+            let mut st = shared.lock().unwrap_or_else(|e| e.into_inner());
+            st.pending_sessions.insert("main".into(), "sess-a".into());
+            st.pending_workspaces.insert("main".into(), "ws-a".into());
+        }
+        for clicked in ["sess-b", "sess-c"] {
+            let (session, workspace) = {
+                let st = shared.lock().unwrap_or_else(|e| e.into_inner());
+                resolve_nav_identity(Some((clicked, "ws-b")), &st)
+            };
+            set_nav_target(
+                &shared, "s-a".into(), session, workspace,
+                "lan".into(), 0, String::new(),
+            );
+        }
+        let st = shared.lock().unwrap_or_else(|e| e.into_inner());
+        let target = st.nav_target.as_ref().unwrap();
+        assert_eq!(
+            target.session_id, "sess-c",
+            "连切后 NavTarget 必须等于最后点击的会话，不能取 pending map 任一条"
+        );
+        assert_eq!(target.workspace, "ws-b", "工作区也要来自本次点击");
+    }
+
+    /// 网页模式没有显式身份时仍从 pending 交接，页面加载后由 on_page_load 消费。
+    #[test]
+    fn nav_identity_falls_back_to_pending_for_web_handoff() {
+        let mut st = AppState::default();
+        st.pending_sessions.insert("main".into(), "sess-pending".into());
+        st.pending_workspaces.insert("main".into(), "ws-pending".into());
+        assert_eq!(
+            resolve_nav_identity(None, &st),
+            ("sess-pending".to_string(), "ws-pending".to_string())
+        );
+    }
+}

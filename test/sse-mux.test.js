@@ -1,12 +1,70 @@
 import test from 'node:test';
 import assert from 'node:assert/strict';
 import http from 'node:http';
+import { EventEmitter } from 'node:events';
+import { PassThrough } from 'node:stream';
+import vm from 'node:vm';
 import { WebSocketServer, WebSocket } from 'ws';
 
 import { createSseMuxSession, createSseMuxWebSocketServer, parseSseChunk, isMuxablePath, SSE_MUX_PATH } from '../lib/sse-mux.mjs';
 import { SSE_MUX_SHIM } from '../lib/proxy.mjs';
 
 const delay = (ms) => new Promise((r) => setTimeout(r, ms));
+
+// 用可控的 PassThrough 顶替上游 SSE 响应，观察 pause / resume / destroy 调用。
+function fakeUpstreamSse(t, onResponse) {
+  const origRequest = http.request;
+  const state = { res: null, pauseCalls: 0, resumeCalls: 0, destroyed: [] };
+  http.request = (opts) => {
+    const req = new EventEmitter();
+    req.destroy = () => { state.destroyed.push(opts.path); return req; };
+    req.end = () => {
+      const res = new PassThrough();
+      res.statusCode = 200;
+      const origPause = res.pause.bind(res);
+      const origResume = res.resume.bind(res);
+      res.pause = () => { state.pauseCalls++; return origPause(); };
+      res.resume = () => { state.resumeCalls++; return origResume(); };
+      state.res = res;
+      req.emit('response', res);
+      onResponse?.(res);
+    };
+    return req;
+  };
+  t.after(() => { http.request = origRequest; });
+  return state;
+}
+
+// 在 vm 里跑注入脚本本体，用假 WebSocket 驱动帧，避免依赖真实浏览器。
+function loadMuxShim() {
+  const sockets = [];
+  class FakeWebSocket {
+    constructor(url) {
+      this.url = url;
+      this.readyState = 0;
+      this.sent = [];
+      this.onopen = null; this.onmessage = null; this.onclose = null; this.onerror = null;
+      sockets.push(this);
+      setTimeout(() => { if (this.readyState === 0) { this.readyState = 1; this.onopen?.(); } }, 0);
+    }
+    send(data) { this.sent.push(JSON.parse(data)); }
+    close() { this.readyState = 3; this.onclose?.(); }
+    emit(obj) { this.onmessage?.({ data: JSON.stringify(obj) }); }
+  }
+  const fakeSelf = {
+    WebSocket: FakeWebSocket,
+    EventSource: class { constructor() { this.readyState = 0; } close() {} },
+    addEventListener() {},
+  };
+  const sandbox = {
+    self: fakeSelf,
+    location: { href: 'http://127.0.0.1:3081/', origin: 'http://127.0.0.1:3081', host: '127.0.0.1:3081', protocol: 'http:' },
+    URL, WebSocket: FakeWebSocket, setTimeout, clearTimeout,
+  };
+  const source = SSE_MUX_SHIM.replace(/^<script[^>]*>/, '').replace(/<\/script>$/, '');
+  vm.runInNewContext(source, sandbox);
+  return { sockets, EventSource: fakeSelf.EventSource };
+}
 
 test('SSE 解析：一次多个事件、CRLF、id/retry、半帧留在 rest', () => {
   const text = 'retry: 1500\nid: 42\nevent: tick\ndata: {"a":1}\n\n' + 'data: line1\r\ndata: line2\r\n\r\n' + 'data: 半截';
@@ -238,4 +296,112 @@ test('注入脚本：把 6 条 EventSource 收敛到 1 条 WebSocket，并保留
   assert.equal(afterClose, 0);
 
   t.after(() => { try { sock.close(); } catch {} });
+});
+
+test('合流服务端：WS 积压过 512KB 暂停上游响应流，回落到 128KB 恢复', async (t) => {
+  const fake = fakeUpstreamSse(t, (res) => { res.write('data: one\n\n'); });
+  let buffered = 600 * 1024;
+  const handlers = {};
+  const ws = {
+    readyState: 1,
+    get bufferedAmount() { return buffered; },
+    on: (ev, fn) => { handlers[ev] = fn; },
+    send: () => {},
+    close: () => {},
+  };
+  const session = createSseMuxSession({
+    ws, req: { headers: {} }, upstream: { host: '127.0.0.1', port: 1 },
+  });
+  t.after(() => { try { session.close(); } catch {} });
+
+  handlers.message(JSON.stringify({ op: 'sub', id: 's1', path: '/sse' }));
+  await delay(50);
+  assert.ok(fake.pauseCalls > 0, '积压 600KB 时必须暂停上游响应流');
+  assert.ok(fake.res.isPaused(), '上游响应流应处于 paused 状态');
+
+  buffered = 100 * 1024;
+  await delay(300);
+  assert.ok(fake.resumeCalls > 0, '积压回落到 100KB 时必须恢复上游响应流');
+  assert.ok(!fake.res.isPaused(), '上游响应流应已恢复读取');
+});
+
+test('合流服务端：WS 积压到 1MB 硬上限销毁订阅并回报 err', async (t) => {
+  const fake = fakeUpstreamSse(t, (res) => { res.write('data: one\n\n'); });
+  const received = [];
+  const handlers = {};
+  const ws = {
+    readyState: 1,
+    bufferedAmount: 1100 * 1024,
+    on: (ev, fn) => { handlers[ev] = fn; },
+    send: (raw) => { received.push(JSON.parse(raw)); },
+    close: () => {},
+  };
+  const session = createSseMuxSession({
+    ws, req: { headers: {} }, upstream: { host: '127.0.0.1', port: 1 },
+  });
+  t.after(() => { try { session.close(); } catch {} });
+
+  handlers.message(JSON.stringify({ op: 'sub', id: 's1', path: '/sse' }));
+  await delay(50);
+  assert.ok(
+    received.some((m) => m.op === 'err' && m.id === 's1' && /full|积压|上限/.test(m.message)),
+    '积压越过 1MB 硬上限必须回报 err',
+  );
+  assert.equal(session.subscriptions(), 0, '硬上限必须删掉该订阅');
+  assert.deepEqual(fake.destroyed, ['/sse'], '硬上限必须销毁上游请求');
+});
+
+test('注入脚本：单路 end 后按 retry 退避重订阅', async (t) => {
+  const { sockets, EventSource } = loadMuxShim();
+  const src = new EventSource('/git/events?path=%2Ftmp');
+  await delay(20);
+  const sock = sockets[0];
+  t.after(() => {
+    try { src.close(); } catch {}
+    try { sock.close(); } catch {}
+  });
+
+  assert.equal(sock.sent.filter((m) => m.op === 'sub' && m.id === src._id).length, 1);
+  sock.emit({ op: 'open', id: src._id });
+  sock.emit({ op: 'end', id: src._id, retry: 120 });
+  assert.equal(src.readyState, 0, 'end 后应回到 connecting');
+
+  await delay(250);
+  const resubs = sock.sent.filter((m) => m.op === 'sub' && m.id === src._id);
+  assert.equal(resubs.length, 2, '单路 end 后必须在退避后重发 sub，不能静默死亡');
+  assert.equal(resubs[1].path, '/git/events?path=%2Ftmp', '重订阅必须复用原 id 与 path');
+});
+
+test('注入脚本：非鉴权 err 重订阅，401 关闭且不重订阅', async (t) => {
+  const { sockets, EventSource } = loadMuxShim();
+  const a = new EventSource('/a');
+  const bad = new EventSource('/b');
+  await delay(20);
+  const sock = sockets[0];
+  t.after(() => {
+    try { a.close(); } catch {}
+    try { bad.close(); } catch {}
+    try { sock.close(); } catch {}
+  });
+
+  sock.emit({ op: 'err', id: a._id, message: 'upstream 500', status: 500, retry: 120 });
+  sock.emit({ op: 'err', id: bad._id, message: 'unauthorized', status: 401 });
+  assert.equal(bad.readyState, 2, '401 必须关闭');
+
+  await delay(250);
+  assert.equal(sock.sent.filter((m) => m.op === 'sub' && m.id === a._id).length, 2, '非 401/403 的 err 必须重订阅');
+  assert.equal(sock.sent.filter((m) => m.op === 'sub' && m.id === bad._id).length, 1, '401 不能重订阅');
+});
+
+test('注入脚本：close 取消在途重订阅', async (t) => {
+  const { sockets, EventSource } = loadMuxShim();
+  const src = new EventSource('/c');
+  await delay(20);
+  const sock = sockets[0];
+  t.after(() => { try { sock.close(); } catch {} });
+
+  sock.emit({ op: 'end', id: src._id, retry: 200 });
+  src.close();
+  await delay(300);
+  assert.equal(sock.sent.filter((m) => m.op === 'sub' && m.id === src._id).length, 1, 'close 后不能再发 sub');
 });

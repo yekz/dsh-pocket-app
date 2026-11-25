@@ -10,7 +10,14 @@ import { fileURLToPath } from 'node:url';
 import { WebSocket, WebSocketServer } from 'ws';
 
 import { startRelayTunnel } from '../lib/relay-client.mjs';
-import { MAX_CONCURRENT_STREAMS, MAX_FRAME_BYTES } from '../lib/relay-protocol.mjs';
+import {
+  MAX_CONCURRENT_STREAMS,
+  MAX_FRAME_BYTES,
+  TYPE,
+  createFrameDecoder,
+  encodeFrame,
+  jsonFrame,
+} from '../lib/relay-protocol.mjs';
 
 const ROOT = join(dirname(fileURLToPath(import.meta.url)), '..');
 const SECRET = 'server-limit-secret-0123456789abcdef012345';
@@ -100,6 +107,26 @@ async function connectTunnel(t, relay, upstreamPort, instanceId) {
   return tunnel;
 }
 
+/** 假 Mac 隧道：过注册密钥，记录服务端推来的帧；测试可主动往隧道里推帧。 */
+async function fakeTunnel(t, relay, instanceId) {
+  const ws = new WebSocket(`ws://127.0.0.1:${relay.controlPort}/_relay/connect`);
+  const frames = [];
+  const decoder = createFrameDecoder((type, id, payload) => {
+    frames.push({ type, id, payload });
+    // 假 Mac 侧要完成浏览器握手，否则服务端会一直等到 30s 的 openTimer。
+    if (type === TYPE.WS_UPGRADE) {
+      try { ws.send(encodeFrame(TYPE.WS_OPEN, id)); } catch { /* 已关闭 */ }
+    }
+  });
+  ws.on('message', (data) => decoder.push(Buffer.isBuffer(data) ? data : Buffer.from(data)));
+  ws.on('error', () => { /* outcome 由断言判定 */ });
+  await new Promise((resolve, reject) => { ws.once('open', resolve); ws.once('error', reject); });
+  ws.send(jsonFrame(TYPE.REGISTER, 0, { secret: SECRET, instanceId, name: 'ws-backpressure' }));
+  await waitFor(() => frames.some((f) => f.type === TYPE.REGISTERED), { label: '假隧道应注册成功' });
+  t.after(() => { try { ws.terminate(); } catch { /* 忽略 */ } });
+  return { ws, frames, send: (buf) => ws.send(buf) };
+}
+
 // ---- T-02：服务端 WS 升级路径也要有并发流上限 ----
 
 test('并发流已满时 WS 升级回 503，不为浏览器建立第 65 条流', async (t) => {
@@ -159,4 +186,56 @@ test('8MB 正文的 WS 消息穿过隧道，不被 1009 截断', { timeout: 30_0
 
   assert.equal(echoed.length, MAX_FRAME_BYTES, '8MB 正文必须一字节不差地往返');
   assert.equal(echoed[0], 0x5a, '回显内容不能被改动');
+});
+
+// ---- N6：服务端 WS 转发背压（两个方向都要有队列 + 硬上限） ----
+
+test('服务端：浏览器 WS 帧在隧道侧积压超限时回 1009 并清流', async (t) => {
+  const relay = await startRelay(t);
+  const mac = await fakeTunnel(t, relay, 'ws-bp-browser-to-tunnel');
+  const browser = new WebSocket(`ws://127.0.0.1:${relay.busyPort}/ws`);
+  const codes = [];
+  browser.on('close', (code) => codes.push(code));
+  browser.on('error', () => { /* outcome 由断言判定 */ });
+  t.after(() => browser.terminate());
+  await new Promise((resolve, reject) => { browser.once('open', resolve); browser.once('error', reject); });
+
+  // 真的让隧道侧不读：只靠「发得快」在覆盖率模式下会被调度器排空，测不到背压。
+  mac.ws._socket.pause();
+  const part = Buffer.alloc(1024 * 1024, 0x41);
+  for (let i = 0; i < 40; i += 1) browser.send(part, { binary: true });
+  await delay(300);
+  mac.ws._socket.resume(); // 让 close 帧从暂停的 socket 里流出来
+  await waitFor(
+    () => mac.frames.some((f) => f.type === TYPE.WS_CLOSE),
+    { timeoutMs: 15000, label: '隧道侧积压超限必须回 WS_CLOSE' },
+  );
+  const close = mac.frames.find((f) => f.type === TYPE.WS_CLOSE);
+  assert.equal(close.payload.readUInt16BE(0), 1009, '超限关闭码必须是 1009');
+  await waitFor(() => codes.length > 0 && codes[0] === 1009, { label: '浏览器侧也应收到 1009' });
+});
+
+test('服务端：发给慢浏览器的 WS 帧积压超限时回隧道 1009 并清流', async (t) => {
+  const relay = await startRelay(t);
+  const mac = await fakeTunnel(t, relay, 'ws-bp-tunnel-to-browser');
+  const browser = new WebSocket(`ws://127.0.0.1:${relay.busyPort}/ws`);
+  const codes = [];
+  browser.on('close', (code) => codes.push(code));
+  browser.on('error', () => { /* outcome 由断言判定 */ });
+  t.after(() => browser.terminate());
+  await new Promise((resolve, reject) => { browser.once('open', resolve); browser.once('error', reject); });
+  await waitFor(() => mac.frames.some((f) => f.type === TYPE.WS_UPGRADE), { label: '应收到上游 WS 升级帧' });
+  const upId = mac.frames.find((f) => f.type === TYPE.WS_UPGRADE).id;
+
+  // 暂停浏览器 socket：不挂 listener 仍会被 ws 读走，测不到背压。
+  browser._socket.pause();
+  const part = Buffer.alloc(1024 * 1024, 0x42);
+  for (let i = 0; i < 40; i += 1) mac.send(encodeFrame(TYPE.WS_BINARY, upId, part));
+  await delay(300);
+  browser._socket.resume(); // 让 1009 从暂停的 socket 里流出来
+  await waitFor(
+    () => mac.frames.some((f) => f.type === TYPE.WS_CLOSE && f.id === upId && f.payload.readUInt16BE(0) === 1009),
+    { timeoutMs: 15000, label: '慢浏览器积压超限必须回隧道 1009' },
+  );
+  await waitFor(() => codes.includes(1009), { timeoutMs: 8000, label: '浏览器侧也应收到 1009' });
 });

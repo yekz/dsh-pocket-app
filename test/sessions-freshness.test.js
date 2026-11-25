@@ -26,11 +26,13 @@ function fakeReq(url) {
   return { url, on() {}, once() {} };
 }
 
-/** 取最后一帧 data 里的会话行；初始 snapshot 与后续 patch 都在 body 里，最后一个即最新。 */
+/** 取最后一帧 snapshot 里的会话行；变更帧只发 signal，全量数据由壳重新 GET。 */
 function lastRow(body, id) {
+  let event = '';
   let last = null;
   for (const line of body.split('\n')) {
-    if (!line.startsWith('data: ')) continue;
+    if (line.startsWith('event: ')) { event = line.slice(7); continue; }
+    if (event !== 'snapshot' || !line.startsWith('data: ')) continue;
     try { last = JSON.parse(line.slice(6)); } catch { /* 非 JSON 帧 */ }
   }
   return last?.workspaces?.flatMap((w) => w.sessions).find((s) => s.id === id) ?? null;
@@ -65,7 +67,7 @@ function makeFixture({ catalog, onObserve } = {}) {
   };
 }
 
-test('子代理 catalog 事件后，SSE patch 帧的子代理计数变新', async (t) => {
+test('子代理 catalog 事件后，SSE 只发 signal，重取的快照计数变新', async (t) => {
   t.mock.timers.enable({ apis: ['setTimeout', 'setInterval'] });
   const fx = makeFixture();
   const res = fakeRes();
@@ -80,7 +82,10 @@ test('子代理 catalog 事件后，SSE patch 帧的子代理计数变新', asyn
   await new Promise((r) => setImmediate(r));
 
   assert.ok(fx.observeCalls > before, '子代理事件必须清掉进度缓存并重读投影');
-  assert.equal(lastRow(res.body.slice(mark), 'p1')?.agents?.total, 3, '推帧里的计数要变新');
+  assert.match(res.body.slice(mark), /^event: signal\ndata: \{\}\n\n$/, '变更帧只发信号');
+  const fresh = await fx.hub.snapshot();
+  const row = fresh.workspaces.flatMap((w) => w.sessions).find((s) => s.id === 'p1');
+  assert.equal(row?.agents?.total, 3, '壳收到信号后重取快照，计数要变新');
   fx.hub.stop();
 });
 
