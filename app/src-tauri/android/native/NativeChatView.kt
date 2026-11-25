@@ -748,18 +748,23 @@ class NativeChatView(private val activity: Activity, private val shell: ShellAct
     removeCallbacks(connectRetry)
     SwitchTiming.mark("connect")
     if (!session.enterWave1()) return
-    // 首波只放必需项：流与历史。统计/队列/模型/轮询是 WAVE2，等流连上再发，
-    // 避免目标刚落地就被一堆可选请求挤满，也让失败能分清是「还没就绪」还是「真连不上」。
+    // 首波：流、历史与统计。统计读本机短路的 /native/stats（宿主投影），不依赖 SSE
+    // 长连；留在 WAVE2 会让 SSE 退避 500ms→15s 期间统计行一直停在「等待统计」。
+    // 就绪门已保证目标对上本会话，这里与流/历史并行发，首屏就能出真数。
+    // 队列/模型/卡片仍是 WAVE2，等流连上再发，避免目标刚落地就被可选请求挤满。
     // SSE 是全宿主共享的一条长连，帧按 sessionId 过滤。同目标切会话直接复用，不掐 TCP、
     // 不重连上游——这是每切一次都慢半拍的主因。换机器端口变了，isLive 判假，照旧重连。
     if (streamClient.isLive(shell.relayPort)) {
-      // 复用时不会再有 CONNECTED 回调，WAVE2 得在这里手动推进，否则统计与轮询不起。
+      // 复用时不会再有 CONNECTED 回调，WAVE2 得在这里手动推进。
       if (session.enterWave2()) loadWave2()
     } else {
       streamClient.start(shell.relayPort)
     }
     // 历史仍按会话拉：它不在流里，复用流不等于复用历史。fetchHistory 用的是 start 写进的端口。
     loadHistory()
+    // 统计与轮询不等 SSE：就绪后立即拉一次并排上周期刷新。
+    loadStats()
+    startStatsPoll()
     // 清掉「正在连接…」：复用长连时不会再有 CONNECTED 回调来清它，
     // 不清的话即使历史已经画出来，用户仍看到「通了却一直显示正在连接」（真机实测）。
     state("")
@@ -767,11 +772,9 @@ class NativeChatView(private val activity: Activity, private val shell: ShellAct
 
   /** 流连上后发第二波：可选数据与轮询。只在 enterWave2 成功时走一次。 */
   private fun loadWave2() {
-    loadStats()
     loadQueue()
     loadCurrentModel()
     startCardPoll()
-    startStatsPoll()
     startQueuePoll()
   }
 
@@ -873,6 +876,8 @@ class NativeChatView(private val activity: Activity, private val shell: ShellAct
     clearSessionImageRow()
     sessionImageStrip.visibility = View.GONE
     input.setText("")
+    // 换会话必须丢掉上一会话的待发图片，否则 collapseComposer 会因附件还在拒绝收起。
+    clearAttachments()
     collapseComposer()
     setLastPrompt("")
     sheet.dismiss()
@@ -925,6 +930,9 @@ class NativeChatView(private val activity: Activity, private val shell: ShellAct
 
   /** 回到只留底栏的收起态：清焦点、收键盘，草稿留在输入框里等下次展开。 */
   private fun collapseComposer() {
+    // 待发图片还在时不收起：附件条藏在收起态里，收起等于把已选图片藏起来。
+    // 发送成功会先清空附件再调这里；换会话也会先清，不会把上一会话的图带过去。
+    if (attachments.isNotEmpty()) return
     composerExpanded = false
     input.visibility = View.GONE
     composerMeta.visibility = View.VISIBLE // 统计行常驻，收起也看得见轮数、速度与上下文
@@ -965,6 +973,19 @@ class NativeChatView(private val activity: Activity, private val shell: ShellAct
     val seconds = (ms + 500L) / 1000L
     if (seconds < 60L) return "${seconds.coerceAtLeast(0L)}s"
     return "${seconds / 60L}m ${seconds % 60L}s"
+  }
+
+  /** 输出速度与宿主一致：10 tok/s 起取整，以下保留一位小数。 */
+  private fun formatTokensPerSecond(value: Double): String {
+    val speed = value.coerceAtLeast(0.0)
+    return if (speed >= 10.0) String.format(Locale.US, "%.0f", speed)
+      else String.format(Locale.US, "%.1f", speed)
+  }
+
+  /** 首 token 平均不到一分钟时显示一位小数秒，避免整数吞掉 7.8 秒这类读数。 */
+  private fun formatFirstTokenAvg(ms: Double): String {
+    if (ms < 60_000.0) return String.format(Locale.US, "%.1f 秒", ms.coerceAtLeast(0.0) / 1000.0)
+    return formatTurnDuration(ms.toLong())
   }
 
   /**
@@ -1022,6 +1043,22 @@ class NativeChatView(private val activity: Activity, private val shell: ShellAct
           ViewGroup.LayoutParams.WRAP_CONTENT, ViewGroup.LayoutParams.WRAP_CONTENT,
         ).apply { topMargin = Theme.dp(activity, 2f) })
       }
+    /** 六项统计行：标签靠左，数值靠右，缺项由调用方不建行。 */
+    fun metricRow(label: String, value: String): LinearLayout =
+      LinearLayout(activity).apply {
+        orientation = LinearLayout.HORIZONTAL
+        gravity = Gravity.CENTER_VERTICAL
+        setPadding(0, Theme.dp(activity, GAP_XS), 0, Theme.dp(activity, GAP_XS))
+        addView(Theme.text(activity, ROUND_SUMMARY_TEXT_SP, palette.muted).apply { text = label },
+          LinearLayout.LayoutParams(0, ViewGroup.LayoutParams.WRAP_CONTENT, 1f))
+        addView(Theme.text(activity, ROUND_SUMMARY_TEXT_SP, palette.ink2, Theme.Face.MONO).apply {
+          text = value
+          maxLines = 1
+          gravity = Gravity.END
+        }, LinearLayout.LayoutParams(
+          ViewGroup.LayoutParams.WRAP_CONTENT, ViewGroup.LayoutParams.WRAP_CONTENT,
+        ).apply { marginStart = Theme.dp(activity, GAP_SM) })
+      }
 
     val card = LinearLayout(activity).apply {
       orientation = LinearLayout.VERTICAL
@@ -1070,6 +1107,23 @@ class NativeChatView(private val activity: Activity, private val shell: ShellAct
     // ---- 可折叠统计区 ----
     val details = LinearLayout(activity).apply { orientation = LinearLayout.VERTICAL }
     details.visibility = View.GONE
+
+    // 六项本轮统计：与宿主同口径，但只折当前真人 turn，历史轮卡互不污染。
+    val metrics = ArrayList<LinearLayout>()
+    if (data.round != null) metrics.add(metricRow("回合", data.round.toString()))
+    if (data.steps != null) metrics.add(metricRow("步骤", data.steps.toString()))
+    if (data.tokPerSecond != null) {
+      metrics.add(metricRow("输出速度", formatTokensPerSecond(data.tokPerSecond) + " tok/s"))
+    }
+    if (data.firstTokenAvgMs != null) {
+      metrics.add(metricRow("首 token 平均", formatFirstTokenAvg(data.firstTokenAvgMs)))
+    }
+    if (data.modelMs != null) metrics.add(metricRow("模型用时", formatTurnDuration(data.modelMs)))
+    if (data.toolMs != null) metrics.add(metricRow("工具调用用时", formatTurnDuration(data.toolMs)))
+    if (metrics.isNotEmpty()) {
+      details.addView(sectionCap("本轮统计"), lpWrap(GAP_LG))
+      for (item in metrics) details.addView(item, lpWrap())
+    }
 
     // 三数：思考 / 工具 / Token，三等分，大字。
     val stats = ArrayList<LinearLayout>()
@@ -1761,7 +1815,9 @@ class NativeChatView(private val activity: Activity, private val shell: ShellAct
       // 子工具唯一区别：左侧缩进。不加前缀、不加竖线、不嵌套进父行。
       if (indent) rowView.setPadding(Theme.dp(activity, DETAIL_INSET_DP), rowView.paddingTop, 0, rowView.paddingBottom)
     }
-    // 历史时长取事件时间；没有时间字段才回落到运行时时间。
+    // 历史行只认事件时间：标记来源，别让 finishRow 拿 lastFrameMs 当终点。
+    row.isHistory = true
+    row.endedAt = endMs
     if (startMs > 0L && endMs >= startMs) {
       row.dur.text = historyDuration(startMs, endMs)
       row.startedAt = startMs
@@ -2119,7 +2175,12 @@ class NativeChatView(private val activity: Activity, private val shell: ShellAct
     // 用户点开过的明细保持打开：自动收束只作用于没被手动展开的行。
     if (!row.userOpen) row.detail.visibility = View.GONE
     // 有 diff 的工具行（编辑）行尾保留 +N -N，别被时长覆盖。
-    if (row.dur.text.isNullOrEmpty()) row.dur.text = duration(row.startedAt)
+    // 历史行的终点只能是事件时间；亚秒或没终点就留空，不用 lastFrameMs 冒充执行时长。
+    if (row.dur.text.isNullOrEmpty() && !row.isHistory) row.dur.text = duration(row.startedAt)
+    if (row.isHistory && row.dur.text.isNullOrEmpty()
+      && row.startedAt > 0L && row.endedAt >= row.startedAt) {
+      row.dur.text = historyDuration(row.startedAt, row.endedAt)
+    }
     // 收束后不再运行：隐藏呼吸点并停动画。
     row.pulse?.setRunning(false)
     row.pulse?.visibility = View.GONE
@@ -3386,6 +3447,8 @@ class NativeChatView(private val activity: Activity, private val shell: ShellAct
         } else {
           attachments.add(attachment)
           renderAttachStrip()
+          // 加号在收起态也能点：选完图必须展开，否则附件条与输入框都看不见。
+          expandComposer()
         }
       }
     }, "native-attach").apply { isDaemon = true; start() }

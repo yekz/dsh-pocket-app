@@ -20,23 +20,30 @@ test('控制器有启动阶段状态机与重试上限', () => {
   assert.match(ctrl, /fun retryHistory\(\): Boolean/, '历史失败由控制器判是否重试');
 });
 
-test('connect 首波只起流与历史，不再直接拉统计/队列/模型', () => {
+test('connect 首波起流/历史/统计，统计不等 SSE', () => {
   const connect = bodyOf(view, 'fun connect()', 'private fun loadWave2()');
   assert.ok(connect.length > 0, '要找到 connect 切片');
   assert.match(connect, /enterWave1\(\)/, 'enterWave1 要被引擎调用');
   assert.match(connect, /loadHistory\(\)/, '历史是 WAVE1 必需项');
-  for (const call of ['loadStats()', 'loadQueue()', 'loadCurrentModel()', 'startCardPoll()', 'startStatsPoll()', 'startQueuePoll()']) {
+  // 统计行读本机短路的 /native/stats，不依赖 SSE 长连。它必须在就绪门之后、
+  // 与流和历史并行发出，否则 SSE 退避的 500ms→15s 会把统计行一直钉在「等待统计」。
+  assert.match(connect, /loadStats\(\)/, '统计首波要在 connect 里、与 SSE 并行发出');
+  assert.match(connect, /startStatsPoll\(\)/, '统计轮询要在 connect 里、不等 SSE');
+  for (const call of ['loadQueue()', 'loadCurrentModel()', 'startCardPoll()', 'startQueuePoll()']) {
     assert.ok(!connect.includes(call), `connect 不得直接调 ${call}，那是 WAVE2`);
   }
 });
 
-test('WAVE2 在流连上后才推进', () => {
+test('WAVE2 在流连上后才推进，只放队列/模型/卡片', () => {
   const onState = bodyOf(view, 'private fun onState(', '// ---- 历史 ----');
   assert.ok(onState.length > 0, '要找到 onState 切片');
   assert.match(onState, /enterWave2\(\)/, 'CONNECTED 时推进到 WAVE2');
-  const second = bodyOf(view, 'private fun loadWave2()', 'private fun state(');
-  for (const call of ['loadStats()', 'loadQueue()', 'loadCurrentModel()', 'startCardPoll()', 'startStatsPoll()', 'startQueuePoll()']) {
+  const second = bodyOf(view, 'private fun loadWave2()', '/** 点输入区外退出输入模式');
+  for (const call of ['loadQueue()', 'loadCurrentModel()', 'startCardPoll()', 'startQueuePoll()']) {
     assert.ok(second.includes(call), `WAVE2 要调 ${call}`);
+  }
+  for (const call of ['loadStats()', 'startStatsPoll()']) {
+    assert.ok(!second.includes(call), `WAVE2 不得再调 ${call}，统计已提前到就绪后`);
   }
 });
 

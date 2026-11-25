@@ -50,10 +50,22 @@ test('统计周期性刷新，随会话推进更新步数', () => {
   assert.ok(/STATS_POLL_MS\s*\/\s*POLL_TICK_MS/.test(sp), '统计按 STATS_POLL_MS 换算成拍数触发');
   assert.ok(/postDelayed\(this, POLL_TICK_MS\)/.test(sp), '统一 tick 按 POLL_TICK_MS 重排');
   assert.ok(/onStatsTick = \{[^}]*loadStats\(\)/.test(chat), '本页把 loadStats 注入为统计 tick（允许在途门外层）');
-  const c = bodyOf(chat, 'private fun loadWave2()');
-  assert.ok(/startStatsPoll\(\)/.test(c), 'WAVE2 要启动统计轮询');
+  const c = bodyOf(chat, 'fun connect()');
+  assert.ok(/startStatsPoll\(\)/.test(c), '就绪后要启动统计轮询');
   const cl = bodyOf(chat, 'fun close()');
   assert.ok(/stopStatsPoll\(\)/.test(cl), 'close 要停掉统计轮询');
   const rs = bodyOf(chat, 'private fun resetForSession()');
   assert.ok(/stopStatsPoll\(\)/.test(rs), '换会话要停掉统计轮询');
+});
+
+test('统计首波与轮询在就绪后立刻启动，不等 SSE CONNECTED', () => {
+  // /native/stats 是本机短路端点，读宿主投影不需要 SSE 长连。把它留在 WAVE2
+  // 会让 SSE 退避 500ms→15s 期间统计行一直「等待统计」，这是本次提速的根因。
+  const c = bodyOf(chat, 'fun connect()');
+  assert.ok(c.length > 0, '要找到 connect 切片');
+  assert.match(c, /loadStats\(\)/, 'connect 就绪后要立即拉一次统计');
+  assert.match(c, /startStatsPoll\(\)/, 'connect 就绪后要立即起统计轮询');
+  const w2 = bodyOf(chat, 'private fun loadWave2()');
+  assert.doesNotMatch(w2, /loadStats\(\)/, 'WAVE2 不得重复拉统计');
+  assert.doesNotMatch(w2, /startStatsPoll\(\)/, 'WAVE2 不得重复起统计轮询');
 });
