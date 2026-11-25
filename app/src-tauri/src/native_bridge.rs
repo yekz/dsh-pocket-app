@@ -794,8 +794,8 @@ fn dispatch_inner(method: &str, params: &str) -> String {
             };
             // 落地链接由 Rust 算（app_link / app_chat_link 是唯一拼 URL 的地方），
             // Kotlin 只管导航。切原生落聊天屏，并带上从远程页 eval 来的机器/会话定位，
-            // 本地页据此直接开原生聊天页，不再开空态。切网页的链接 Kotlin 用不上
-            // （它直接回切走前缓存的远程 URL），这里仍给一个会话屏兜底。
+            // 本地页据此直接开原生聊天页，不再开空态。切网页的链接只作兜底：
+            // Kotlin 走 openResident 回当前电脑的回环页，没有机器或会话时才用它。
             let server_id = field(params, "serverId");
             let session_id = field(params, "sessionId");
             let url = if mode == "native" {

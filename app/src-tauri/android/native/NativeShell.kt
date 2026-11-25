@@ -1230,6 +1230,9 @@ class NativeShell(
     val show = bootstrap.viewMode == "native" && chatView?.open != true
     if (!show) {
       home.visibility = View.GONE
+      // 切网页时 bootstrap 还是 native，这一支会先藏掉 WebView；等权威刷成 web
+      // 再进来时若不放回，顶栏底栏都在、正文却是空屏。原生聊天页开着时由它接管画面。
+      if (chatView?.open != true) currentWebView()?.visibility = View.VISIBLE
       return
     }
     val pick = newestSession()

@@ -89,6 +89,15 @@ test('原生壳挂载首屏，并让它在原生模式无聊天页时挡住 WebV
   assert.match(fn, /homeView\?\.render\(/, '把最近一条会话交给首屏画两态');
 });
 
+test('首页退场时把 WebView 放回来，原生聊天页开着时不动它', () => {
+  const start = shell.indexOf('private fun syncHome(');
+  const fn = shell.slice(start, shell.indexOf('\n  }', start));
+  const hide = fn.slice(fn.indexOf('if (!show)'), fn.indexOf('homeView?.render('));
+  assert.match(hide, /home\.visibility = View\.GONE/, '首页退场先收起自己');
+  assert.match(hide, /chatView\?\.open != true/, '只有原生聊天没开时才还原 WebView');
+  assert.match(hide, /currentWebView\(\)\?\.visibility = View\.VISIBLE/, '首页退场要还原 WebView，否则网页模式正文空屏');
+});
+
 test('冷启动与切模式都要同步首屏，返回退出聊天页要回到首屏', () => {
   const all = nativeSource();
   const count = (all.match(/syncHome\(\)/g) || []).length;
