@@ -94,8 +94,8 @@ class NativeChatView(private val activity: Activity, private val shell: ShellAct
     private const val SMALL_BTN_DP = 32f
     /** 输入区圆角：收起态盒高约 42dp，半径 21dp 让左右两端成半圆弧。 */
     private const val COMPOSER_RADIUS_DP = 21f
-    /** 活动行图标边长。 */
-    private const val ROW_ICON_DP = 15f
+    /** 活动行图标框：设计稿 .icon-16 的 16dp；加 6dp 标签间距正好是明细缩进 22dp，标题与输出左沿同轨。 */
+    private const val ROW_ICON_DP = 16f
   /** 工具行图标绘制尺寸：跟 11sp 标签同高，不再比文字大一圈。 */
   private const val TOOL_ICON_DP = 11f
     /** 一条消息最多几张图：与 lib/native/send.mjs 的 MAX_IMAGES 对齐。 */
