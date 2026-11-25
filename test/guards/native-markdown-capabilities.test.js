@@ -100,10 +100,10 @@ test('思考与正文共用块渲染器，只有字面与色阶不同', () => {
   const thought = bodyOf(renderer, 'fun renderThought(');
   assert.match(thought, /Markdown\.renderInto\(activity, palette, container, full, thinking = true/,
     '思考整段重渲染与正文同一个入口');
-  assert.match(md, /val face = if \(thinking\) Theme\.Face\.SERIF else Theme\.Face\.SANS/,
-    '字面只由 thinking 切换');
-  assert.match(md, /tv\.setTextColor\(if \(thinking\) palette\.ink2 else palette\.ink\)/,
-    '色阶只由 thinking 切换');
+  assert.match(md, /val face = if \(compact\) Theme\.Face\.MONO else if \(thinking\) Theme\.Face\.SERIF else Theme\.Face\.SANS/,
+    'compact 用等宽小字，思考用衬线，正文用无衬线');
+  assert.match(md, /tv\.setTextColor\(if \(compact \|\| thinking\) palette\.ink2 else palette\.ink\)/,
+    'compact 与思考都用次级色阶');
   assert.equal((view.match(/bodyContainer/g) ?? []).length >= 3, true, '历史与实时思考都挂容器');
   assert.match(thought, /Markdown\.applyLineHeight\(activity, appended, appendStart, thinking = true\)/,
     '增量追加的文字与整段共用固定行高');

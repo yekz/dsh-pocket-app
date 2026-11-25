@@ -6,6 +6,22 @@ import assert from 'node:assert/strict';
 import { readNative } from '../helpers/native-source.js';
 
 const chatView = readNative('NativeChatView.kt');
+const markdown = readNative('Markdown.kt');
+
+function functionBody(source, signature) {
+  const start = source.indexOf(signature);
+  assert.notEqual(start, -1, '找不到函数：' + signature);
+  const open = source.indexOf('{', start);
+  let depth = 0;
+  for (let i = open; i < source.length; i += 1) {
+    if (source[i] === '{') depth += 1;
+    else if (source[i] === '}') {
+      depth -= 1;
+      if (depth === 0) return source.slice(open, i + 1);
+    }
+  }
+  throw new Error('函数没有闭合：' + signature);
+}
 
 test('实时 user/message 把所有非 user 来源交给上下文注入行', () => {
   const start = chatView.indexOf('private fun handleUserMessage(');
@@ -45,4 +61,19 @@ test('上下文注入标题取 source.kind，展开保留完整 sections', () =>
   assert.match(body, /for \(i in 0 until sections\.length\(\)\)/, '展开内容遍历全部 sections');
   assert.match(body, /textOfContent\(it\)/, '没有 sections 的来源仍显示模型可见正文');
   assert.doesNotMatch(body, /firstName\.ifEmpty/, '不能再用首个 section 名当标题');
+});
+
+test('agent-instructions 从顶层 content 取正文，不读 source.content', () => {
+  const dispatch = functionBody(chatView, 'private fun handleUserMessage(');
+  assert.match(dispatch, /addContextInjection\([^)]*content/, '要把顶层 content 传给注入行');
+  const body = functionBody(chatView, 'private fun addContextInjection(');
+  assert.doesNotMatch(body, /source\?\.optJSONArray\("content"\)/, 'source 里没有 content，这样读必然空');
+  assert.match(body, /content\?\.let \{ textOfContent\(it\) \}/, '回退正文必须从顶层 content 参数读');
+});
+
+test('上下文注入正文用工具行 11sp 小字', () => {
+  const body = functionBody(chatView, 'private fun addContextInjection(');
+  assert.match(body, /compact = true/, '注入行启用 compact 渲染');
+  assert.match(markdown, /compact: Boolean = false/, 'renderInto 必须有 compact 开关');
+  assert.match(markdown, /if \(compact\) 11f/, 'compact 用工具行的 11sp 小字');
 });

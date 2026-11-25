@@ -1932,7 +1932,7 @@ class NativeChatView(private val activity: Activity, private val shell: ShellAct
     val source = d.optJSONObject("source")
     val kind = source?.optString("kind", "") ?: ""
     if (kind != "user") {
-      addContextInjection(source, kind)
+      addContextInjection(source, kind, d.optJSONArray("content"))
       return
     }
     val text = textOfContent(d.optJSONArray("content")) ?: d.optString("text", "")
@@ -1950,7 +1950,7 @@ class NativeChatView(private val activity: Activity, private val shell: ShellAct
    * 上下文注入行：标题取 source.kind，展开显示 sections[] 或模型可见正文。
    * 网页版逐条渲染所有非 user 来源，这里按同一口径，不按首个 section 猜标题。
    */
-  private fun addContextInjection(source: JSONObject?, kind: String) {
+  private fun addContextInjection(source: JSONObject?, kind: String, content: JSONArray?) {
     val sections = source?.optJSONArray("sections") ?: JSONArray()
     val turn = currentTurn()
     val row = addRow(turn, "context", kind.ifEmpty { "上下文注入" }, "上下文注入")
@@ -1964,11 +1964,11 @@ class NativeChatView(private val activity: Activity, private val shell: ShellAct
       md.append(text)
     }
     if (md.isEmpty()) {
-      val text = source?.optJSONArray("content")?.let { textOfContent(it) }.orEmpty()
+      val text = content?.let { textOfContent(it) }.orEmpty()
       md.append(text)
     }
     if (md.isEmpty()) md.append("（无可见正文）")
-    Markdown.renderInto(activity, palette, row.detail, md.toString(), thinking = false,
+    Markdown.renderInto(activity, palette, row.detail, md.toString(), thinking = false, compact = true,
       onLink = { url -> shell.openExternal(url) })
     finishRow(row)
     scrollDown()

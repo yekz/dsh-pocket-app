@@ -442,17 +442,18 @@ object Markdown {
   /**
    * 渲染到容器：[text] 里的表格、代码卡片、水平线是真 View，其它块是 TextView。
    * [thinking]=true 时用衬线 + 思考行高，否则用正文 sans + 正文行高。
+   * [compact]=true 用工具行的 11sp 等宽小字，给上下文注入这类辅助正文。
    */
   fun renderInto(
     context: Context, palette: Theme.Palette, container: LinearLayout, text: String,
-    thinking: Boolean = false, onLink: (String) -> Unit = {},
+    thinking: Boolean = false, onLink: (String) -> Unit = {}, compact: Boolean = false,
   ) {
     val lines = text.replace("\r\n", "\n").split('\n')
     val gapPx = dp(context, 4f)
     val indentPx = dp(context, 12f)
-    val sp = if (thinking) Theme.THINK_TEXT_SP else Theme.BODY_TEXT_SP
-    val lh = if (thinking) Theme.THINK_LINE_SPACING else Theme.BODY_LINE_SPACING
-    val face = if (thinking) Theme.Face.SERIF else Theme.Face.SANS
+    val sp = if (compact) 11f else if (thinking) Theme.THINK_TEXT_SP else Theme.BODY_TEXT_SP
+    val lh = if (compact || thinking) Theme.THINK_LINE_SPACING else Theme.BODY_LINE_SPACING
+    val face = if (compact) Theme.Face.MONO else if (thinking) Theme.Face.SERIF else Theme.Face.SANS
     var i = 0
     var out = SpannableStringBuilder()
     var pendingPara = false
@@ -460,7 +461,7 @@ object Markdown {
     fun flushOut() {
       if (out.isEmpty()) return
       val tv = Theme.text(context, sp, palette.ink, face)
-      tv.setTextColor(if (thinking) palette.ink2 else palette.ink)
+      tv.setTextColor(if (compact || thinking) palette.ink2 else palette.ink)
       // 固定行高是唯一权威：中和 Theme.text 设的 1.15 倍，否则两者叠加行距变大。
       tv.setLineSpacing(0f, 1f)
       val heightPx = (sp * lh * context.resources.displayMetrics.scaledDensity).toInt()
