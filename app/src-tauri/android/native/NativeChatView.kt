@@ -3985,6 +3985,10 @@ class NativeChatView(private val activity: Activity, private val shell: ShellAct
           badge = badge.ifEmpty { null },
           picked = picked,
           inlineTag = tagText.ifEmpty { null },
+          // 品牌图标由 models.list 给出（与抽屉会话行同一份 brandOf 推导）；
+          // 旧缓存没有这两个字段时留空，面板不画图标而不是画错一个。
+          brand = m.optString("brand", "").ifEmpty { null },
+          mark = m.optString("mark", "").ifEmpty { null },
         ) { selectModel(sessionId, provider, id, name) })
       }
       if (rows.isNotEmpty()) {

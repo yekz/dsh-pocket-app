@@ -33,6 +33,12 @@ internal class NativeInlinePanel(
     val picked: Boolean = false,
     /** 紧跟在模型名右侧的促销/状态标签（免费 / 限时免费 等），与右侧倍率 badge 分开。 */
     val inlineTag: String? = null,
+    /**
+     * 模型品牌图标：brand 是 BrandMarks 的键（models.list 由 brandOf 给出），
+     * mark 是认不出品牌时的首字母。两者都为空的行（权限、加号面板）不画图标。
+     */
+    val brand: String? = null,
+    val mark: String? = null,
     /** 关键词高亮组号 1..4（dsh-connect-credits 的 keywords.json）；0=没规则/没命中，走默认无色。 */
     val kwGroup: Int = 0,
     val onClick: () -> Unit,
@@ -278,17 +284,30 @@ internal class NativeInlinePanel(
       group.rows.forEach { row -> host.addView(buildRow(row)) }
       return
     }
-    val h = Theme.dp(activity, 28f)
+    val h = Theme.dp(activity, 26f)
     val header = LinearLayout(activity).apply {
       orientation = LinearLayout.HORIZONTAL
       gravity = Gravity.CENTER_VERTICAL
+      // 分组标题铺一层淡底：供应商的模型行连着排时，靠这条底色才分得清组界。
+      // 供应商组用主题色淡底（clayWash 上 clayText 仍过 4.5:1），其它分组用中性淡底。
+      background = Theme.rounded(
+        if (group.tint) palette.clayWash else palette.current,
+        Theme.dp(activity, 7f).toFloat(),
+      )
+      setPadding(Theme.dp(activity, 8f), 0, Theme.dp(activity, 8f), 0)
       layoutParams = LinearLayout.LayoutParams(
         LinearLayout.LayoutParams.MATCH_PARENT, h,
-      ).apply { setMargins(Theme.dp(activity, 14f), 0, Theme.dp(activity, 14f), 0) }
+      ).apply {
+        // 相邻分组的底色之间留出间距，否则两块淡底会连成一条。
+        topMargin = Theme.dp(activity, 4f)
+        bottomMargin = Theme.dp(activity, 2f)
+        marginStart = Theme.dp(activity, 6f)
+        marginEnd = Theme.dp(activity, 6f)
+      }
     }
     header.addView(Theme.text(activity, 11f, if (group.tint) palette.clayText else palette.faint, bold = group.tint).apply {
       text = group.name
-      // 标题与积分各占一行：长积分换行会把 28dp 的表头撑开，压到下面的模型行。
+      // 标题与积分各占一行：长积分换行会把 26dp 的表头撑开，压到下面的模型行。
       maxLines = 1
       ellipsize = android.text.TextUtils.TruncateAt.END
       layoutParams = LinearLayout.LayoutParams(0, LinearLayout.LayoutParams.WRAP_CONTENT, 1f)
@@ -338,6 +357,29 @@ internal class NativeInlinePanel(
         LinearLayout.LayoutParams.MATCH_PARENT, LinearLayout.LayoutParams.WRAP_CONTENT,
       )
       setOnClickListener { row.onClick() }
+
+      // 模型品牌图标：与抽屉会话行的模型 chip 同一份数据（brandOf → BrandMarks）。
+      // 认得出品牌画真 logo；models.list 给得出首字母就画方块；两样都没有的面板行
+      // （权限 / 加号）不占位，也不拿标签首字硬凑一个方块。
+      val hint = row.brand?.takeIf { it.isNotEmpty() && it != "other" } ?: row.label
+      val brandMark = BrandMark(activity, hint, icon, 14f)
+      val letter = (row.mark?.takeIf { it.isNotEmpty() }
+        ?: BrandMarks.canonical(hint).take(1).uppercase()
+          .ifEmpty { row.label.trim().take(1).uppercase() })
+        .takeIf { row.brand != null || row.mark != null }
+      if (brandMark.hasMark() || letter != null) {
+        val side = Theme.dp(activity, 14f)
+        val iconView: View = if (brandMark.hasMark()) brandMark else
+          Theme.text(activity, 9.5f, palette.clayDeep, Theme.Face.MONO).apply {
+            text = letter ?: "?"
+            gravity = Gravity.CENTER
+            includeFontPadding = false
+            background = Theme.rounded(palette.current, Theme.dp(activity, 3f).toFloat())
+          }
+        addView(iconView, LinearLayout.LayoutParams(side, side).apply {
+          marginEnd = Theme.dp(activity, 7f)
+        })
+      }
 
       val texts = LinearLayout(activity).apply {
         orientation = LinearLayout.VERTICAL

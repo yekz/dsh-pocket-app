@@ -14,7 +14,8 @@
 | 面板标题 | 点模型胶囊 | 标题「选择模型」，不画当前模型抬头；当前项由列表里的勾表示 | NativeChatView.kt `showModelPanel` |
 | 搜索框 | `searchHint="搜索模型"` | 单行 EditText，输入触发 `onQueryChanged` 重建分组 | NativeInlinePanel.kt:206-227；NativeChatView.kt:2514-2515 |
 | 快捷词 | `quickSearches` 非空 | `V4.1`、`flash`、`free`。点击填入搜索框并触发过滤 | NativeChatView.kt:2516；NativeInlinePanel.kt:229-252 |
-| 分组 | 遍历 `modelGroupsJson` | 按 provider 分组。标题左侧用宿主 `name` 的渠道名（缺失回退 `id`），tint 用主题色；右侧只在该渠道有积分时画 `积分 <总分>`（该渠道各账号求和，最多两位小数）。两侧都单行省略，右侧限宽 45% 屏宽，不换行、不挤压左侧 | NativeChatView.kt `buildModelGroups`；NativeInlinePanel.kt `addGroup` |
+| 分组 | 遍历 `modelGroupsJson` | 按 provider 分组。标题左侧用宿主 `name` 的渠道名（缺失回退 `id`），tint 用主题色；右侧只在该渠道有积分时画 `积分 <总分>`（该渠道各账号求和，最多两位小数）。标题行铺圆角淡底：供应商组用主题色淡底（clayWash，clayText 压底仍过 4.5:1），其它分组用中性淡底（current）；组间上 4dp / 下 2dp 间距，左右 6dp + 内缩 8dp 与模型行文字对齐。两侧都单行省略，右侧限宽 45% 屏宽，不换行、不挤压左侧 | NativeChatView.kt `buildModelGroups`；NativeInlinePanel.kt `addGroup` |
+| 模型图标 | 分组列表里的行 | 模型名左侧 14dp + 7dp 间距：认得出品牌就画 BrandMark 图形（与抽屉会话行同一份 `brandOf` → `BrandMarks` 数据，旧缓存没有 `brand` 时按模型名再归一化一次）；`brand="other"` 或图形缺失时画首字母方块（先取 `mark`，再按 BrandMarks 归一化键，最后用模型名首字）。权限 / 加号面板的行两者都没有，不画也不占位 | NativeChatView.kt:3986；NativeInlinePanel.kt:361-380 |
 | 面板高度 | 所有内联面板 | 取实测内容高度（卡片内边距 + 非列表子视图 + 列表）与可用空间的较小值，最小 96dp；无标题、无搜索框的面板不预留空高 | NativeInlinePanel.kt `show` |
 | 当前项 | 供应商一致且 id 或 name 命中 `modelName` | `picked` 高亮：current 底 + clayText 粗字 + 右侧对勾 | NativeChatView.kt:2554-2557；NativeInlinePanel.kt:287-295,343-352 |
 | 选中后收起 | 点模型行且 `models.select` 成功 | 调 `inlinePanel.dismiss()` 收起面板，不弹成功 Toast；失败保留面板与搜索词；后台刷新回包不把已收起的面板重弹 | NativeChatView.kt `selectModel` / `openModelSheet` |
@@ -40,7 +41,7 @@
 | 切换反馈 | `commands.execute` 回来 | 成功只更新本地 `currentPermission` 并 `renderPermissionSheet()` 同步 header 与预设行的勾，不弹 Toast；失败 Toast「权限切换失败」 | NativeChatView.kt `applyPermission` |
 | 标签映射 | 面板抬头与预设行复用 | read-only→仅可查看，workspace-write→工作区内修改，danger-full-access→完全权限，auto→自动审查 | NativeChatView.kt:1868-1874 |
 
-注：档位行是 `NativeInlinePanel.Row`，结构体只有 label/sub/badge/picked/inlineTag，没有开关控件。见 NativeInlinePanel.kt:26-35。
+注：档位行是 `NativeInlinePanel.Row`，结构体只有 label/sub/badge/picked/inlineTag/brand/mark/kwGroup，没有开关控件。见 NativeInlinePanel.kt:29-45。
 
 # 四、加号面板每一项
 

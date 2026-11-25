@@ -138,8 +138,7 @@ class SegmentBar(context: Context) : View(context) {
         val seg = segments[i]
         val color = when (seg.state) {
           "completed", "done" -> doneColor
-          "inProgress", "active", "in_progress" -> nowColor
-          "blocked" -> blockedColor
+          "inProgress", "active", "in_progress", "blocked" -> nowColor
           else -> trackColor
         }
         val fill = fillOf(seg)
