@@ -181,3 +181,71 @@ test('注入的渲染代码用 dspH 传 children，不直接用 jsx 三段式', 
     'jsx 的 children 在 props 里，按四段式传会被丢弃，注入段只能走 dspH'
   );
 });
+
+test('Timeline 活动树只数叶子：组与 retired 不占格，受阻单独计数', () => {
+  const list = listOf({
+    s1: {
+      values: {
+        todos: [],
+        timeline: {
+          activeTreeId: 't1',
+          trees: [
+            {
+              id: 't1',
+              title: '受阻进度条',
+              tasks: [
+                { id: 'a', title: '组', parent: null },
+                { id: 'b', title: '定位', parent: 'a', status: 'done' },
+                { id: 'c', title: '改色', parent: 'a', status: 'active' },
+                { id: 'd', title: '等确认', status: 'blocked' },
+                { id: 'e', title: '已撤', status: 'retired' },
+              ],
+            },
+          ],
+        },
+      },
+    },
+  });
+
+  const progress = dspProgressOf({ id: 's1', running: true }, list, new Map(), () => undefined);
+
+  assert.equal(progress.total, 3, '父节点与 retired 不计入总格数');
+  assert.equal(progress.done, 1, 'done 叶子算完成格');
+  assert.equal(progress.active, 1, 'active 叶子算进行中格');
+  assert.equal(progress.blocked, 1, '受阻叶子单独计数，不并进进行中');
+  assert.deepEqual(progress.states, ['done', 'now', 'blocked'], '段位按任务位置给状态');
+});
+
+test('有待办时不读 Timeline，同一件事不数两遍', () => {
+  const list = listOf({
+    s1: {
+      values: {
+        todos: [{ content: '写补丁', status: 'in_progress' }],
+        timeline: { trees: [{ id: 't1', tasks: [{ id: 'b', status: 'done' }] }] },
+      },
+    },
+  });
+
+  const progress = dspProgressOf({ id: 's1', running: true }, list, new Map(), () => undefined);
+
+  assert.equal(progress.total, 1, '待办优先，Timeline 不参与计数');
+  assert.deepEqual(progress.states, ['now'], '段位只用待办那一格');
+});
+
+test('Timeline shape 认不出时退回团队任务，不抛错', () => {
+  const list = listOf({
+    s1: {
+      values: {
+        todos: [],
+        timeline: { trees: 'not-an-array' },
+        agentTeam: { tasks: [{ id: 't1', status: 'completed' }, { id: 't2', status: 'in_progress' }] },
+      },
+    },
+  });
+
+  const progress = dspProgressOf({ id: 's1', running: true }, list, new Map(), () => undefined);
+
+  assert.equal(progress.total, 2, 'Timeline 不可读时仍用团队任务');
+  assert.equal(progress.done, 1, '团队任务 completed 算完成');
+  assert.deepEqual(progress.states, ['done', 'now'], '团队任务同样按位置给状态');
+});

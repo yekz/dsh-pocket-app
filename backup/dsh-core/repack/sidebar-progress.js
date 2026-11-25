@@ -44,9 +44,52 @@ export function dspElapsedMs(sub, now) {
 }
 
 /**
+ * 一条任务的状态 → 段位状态。
+ * 宿主三种来源的词表不同（todos 用 completed / in_progress，团队任务与 Timeline 用 done / active），
+ * 这里收成四个词：done 完成、now 进行中、blocked 受阻、todo 其余。
+ */
+export function dspSegmentState(status) {
+  if (status === 'completed' || status === 'done') return 'done';
+  if (status === 'in_progress' || status === 'active') return 'now';
+  if (status === 'blocked') return 'blocked';
+  return 'todo';
+}
+
+/**
+ * Timeline 投影 → 活动树的叶子任务。
+ * 组（有子节点或有 parent 的节点）与 retired 不占格：组的状态由叶子派生，数了就是重复计数。
+ * 认不出 shape 时返回空数组，调用方退回 todos 口径，不抛错。
+ */
+export function dspTimelineLeaves(value) {
+  if (value === null || typeof value !== 'object') return [];
+  const trees = Array.isArray(value.trees) ? value.trees : [];
+  if (trees.length === 0) return [];
+  const activeId = typeof value.activeTreeId === 'string' ? value.activeTreeId : '';
+  const tree = trees.find((item) => item !== null && item !== undefined && item.id === activeId)
+    ?? trees.find((item) => item !== null && typeof item === 'object');
+  const tasks = tree !== undefined && Array.isArray(tree.tasks)
+    ? tree.tasks.filter((task) => task !== null && typeof task === 'object')
+    : [];
+  if (tasks.length === 0) return [];
+  const parents = new Set();
+  for (const task of tasks) {
+    if (typeof task.parent === 'string' && task.parent !== '') parents.add(task.parent);
+  }
+  const leaves = [];
+  for (const task of tasks) {
+    if (task.status === 'retired') continue;
+    const id = typeof task.id === 'string' ? task.id : '';
+    if (id !== '' && parents.has(id)) continue;
+    leaves.push(task);
+  }
+  return leaves;
+}
+
+/**
  * 从会话列表快照算出这一行要展示的进度。
  * 只给进行中的行与等你回答的行加第二行，其余行不加。
- * 任务首选待办清单（todos 投影，todo_write 写的），没有待办才退回团队任务。
+ * 任务来源按可靠性排：待办清单（todos 投影）→ Timeline 活动树叶子 → 团队任务。
+ * Timeline 是新宿主替代 Todo 的任务真相；两者不同时算，避免同一件事数两遍。
  * @param summary 会话摘要（含 id、可选 running）
  * @param list 列表快照（projectionsBySession / byId）
  * @param statuses 会话状态 Map
@@ -76,22 +119,33 @@ export function dspProgressOf(summary, list, statuses, resolvePending) {
     let total = 0;
     let done = 0;
     let active = 0;
+    let blocked = 0;
+    const states = [];
     const rawTodos = values.todos;
     const todos = Array.isArray(rawTodos) ? rawTodos : rawTodos !== null && typeof rawTodos === 'object' && Array.isArray(rawTodos.items) ? rawTodos.items : [];
+    const pushState = (taskStatus) => {
+      const state = dspSegmentState(taskStatus);
+      states.push(state);
+      if (state === 'done') done += 1;
+      else if (state === 'now') active += 1;
+      else if (state === 'blocked') blocked += 1;
+    };
     if (todos.length > 0) {
       total = todos.length;
-      for (const todo of todos) {
-        if (todo.status === 'completed') done += 1;
-        else if (todo.status === 'in_progress') active += 1;
-      }
+      for (const todo of todos) pushState(todo.status);
     } else {
-      const taskList =
-        values.agentTeam !== undefined && Array.isArray(values.agentTeam.tasks) ? values.agentTeam.tasks : [];
-      for (const task of taskList) {
-        if (task.status === 'deleted') continue;
-        total += 1;
-        if (task.status === 'completed') done += 1;
-        else if (task.status === 'in_progress') active += 1;
+      const leaves = dspTimelineLeaves(values.timeline);
+      if (leaves.length > 0) {
+        total = leaves.length;
+        for (const leaf of leaves) pushState(leaf.status);
+      } else {
+        const taskList =
+          values.agentTeam !== undefined && Array.isArray(values.agentTeam.tasks) ? values.agentTeam.tasks : [];
+        for (const task of taskList) {
+          if (task.status === 'deleted') continue;
+          total += 1;
+          pushState(task.status);
+        }
       }
     }
 
@@ -138,7 +192,19 @@ export function dspProgressOf(summary, list, statuses, resolvePending) {
     // 空闲行保持原生高度，不加第二行。
     if (running !== true && ask !== true && subs.length === 0) return undefined;
 
-    return { total, done, active, subTotal, subs, model: modelInfo, ask, running, hasWork: total > 0 || subs.length > 0 };
+    return {
+      total,
+      done,
+      active,
+      blocked,
+      states,
+      subTotal,
+      subs,
+      model: modelInfo,
+      ask,
+      running,
+      hasWork: total > 0 || subs.length > 0,
+    };
   } catch {
     return undefined;
   }

@@ -12,13 +12,15 @@ node tools/apply-dsh-sidebar-patch.mjs --restore  # 用上次备份回退
 node tools/apply-dsh-sidebar-patch.mjs --asar <app.asar 路径>
 ```
 
-脚本自动完成：定位安装包 → 提取 `client.js` → 打补丁 → 重打包 → 校验 `MATCH=true` / `INTEGRITY_OK=true` → 备份 → 原子替换 → 安装后复核。备份落在 `original/app.asar.<sha8>.original` 与 `original/Info.plist.<sha8>.original`，清单是 `original/apply-manifest.json`，三者都被 `.gitignore` 忽略。
+脚本自动完成：定位安装包 → 提取 `client.js` → 打补丁 → 重打包 → 校验 `MATCH=true` / `INTEGRITY_OK=true` → 备份 → 原子替换 → 安装后复核。补丁产物带版本号（`dspPatchRevision`），`--check` 会区分「未打补丁 / 已打补丁 / 旧版补丁」三种状态。备份落在 `original/app.asar.<sha8>.original` 与 `original/Info.plist.<sha8>.original`，清单是 `original/apply-manifest.json`，三者都被 `.gitignore` 忽略。
 
 macOS 多一步（Windows 不需要）：Electron 按 `Contents/Info.plist` 的 `ElectronAsarIntegrity` 校验 asar 头哈希。重打包后必须把该值改成新包头哈希，否则启动直接白屏。脚本已内置这一步，手工做时用：
 
 ```bash
 plutil -replace 'ElectronAsarIntegrity.Resources/app\.asar.hash' -string <新包头 SHA256> "DeepSeek Harness.app/Contents/Info.plist"
 ```
+
+升级路径：旧版补丁没有版本号，`--check` 报「旧版补丁（需先 --restore 再应用）」。先 `--restore` 回退原包，再应用新版；直接重打会让注入段出现两份。
 
 重启：**必须完整退出 DSH 再打开**。只按 Cmd+R 重载窗口不行——运行中的主进程还持有旧 asar 的偏移表，会按旧长度读新文件，界面直接坏掉。
 
@@ -29,14 +31,14 @@ plutil -replace 'ElectronAsarIntegrity.Resources/app\.asar.hash' -string <新包
 | 路径 | 内容 |
 | --- | --- |
 | `../../tools/apply-dsh-sidebar-patch.mjs` | 一键应用 / 体检 / 试打 / 回退脚本，见第零节 |
-| `original/app.asar.<sha8>.original` | 一键脚本备份的原包；Windows 手工备份名是 `app.asar.original`，209021953 B，SHA256 `14CFD81C9135BF0AFB89417543C94F9ECFE09266574452A9B106890C698725AE` |
-| `original/src/workspace.client.js.original` | 目标文件改动前原文，205018 B，`@deepseek-ai/dsh-client-ui-workspace/lib/client.js` |
+| `original/app.asar.<sha8>.original` | 一键脚本备份的原包；Windows 手工备份名是 `app.asar.original`。大小与哈希以备份文件为准，不写死 |
+| `original/src/workspace.client.js.original` | 目标文件改动前原文（与当前安装版本一致），`@deepseek-ai/dsh-client-ui-workspace/lib/client.js` |
 | `original/src/Rows.tsx.original` | 同包 TSX 源码（只读参考，运行时不用） |
 | `original/src/Rows.module.css.original` | 同包样式（只读参考，运行时不用） |
 | `original/src/tree.ts.original` | 同包投影类型与 SessionNode 定义（只读参考） |
 | `work/client.js.current` | 从 asar 提取的目标文件（与 original 同内容，补丁输入） |
-| `work/client.js.patched` | 打完补丁的目标文件，215671 B，SHA256 `c43db29dd113083b1df7012cd1c9b0a67a684eb3e666fd08dad3acbc5b1ca8a1` |
-| `work/app.asar.patched` | Windows 手工流程的重打包产物，209032622 B，SHA256 `9F258CB10FF7261C203A37A0EE4554FC8CE478B5F884346D42BDBF3E983DD652`；macOS 一键脚本把补丁包写在临时目录，不落这里 |
+| `work/client.js.patched` | 打完补丁的目标文件（由 `repack/patch.mjs` 生成，SHA256 见它自检输出） |
+| `work/app.asar.patched` | Windows 手工流程的重打包产物；macOS 一键脚本把补丁包写在临时目录，不落这里。大小与哈希以产物为准 |
 | `repack/asar.mjs` | 自建 asar 读写工具（info / extract / pack / verify） |
 | `repack/patch.mjs` | 补丁脚本：client.js.current → client.js.patched |
 | `repack/sidebar-progress.js` | 补丁的唯一实现（纯逻辑，被 patch.mjs 内联进产物） |

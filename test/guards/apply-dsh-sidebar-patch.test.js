@@ -57,3 +57,15 @@ test('plistHash 能读到键名带点的 Resources/app.asar', { skip: process.pl
     fs.rmSync(dir, { recursive: true, force: true });
   }
 });
+
+test('补丁状态按版本号区分：原版 / 本版 / 旧版', async () => {
+  const { detectPatchState } = await import('../../tools/apply-dsh-sidebar-patch.mjs');
+
+  assert.equal(detectPatchState('var x=1;'), 'unpatched', '没有注入痕迹是原版');
+  assert.equal(detectPatchState('function dspProgressOf(a){}'), 'stale', '有旧版取数函数、没有版本号是旧版补丁');
+  assert.equal(
+    detectPatchState('const dspPatchRevision=2;\nfunction dspProgressOf(a){}'),
+    'patched',
+    '带本版版本号才算已打补丁'
+  );
+});

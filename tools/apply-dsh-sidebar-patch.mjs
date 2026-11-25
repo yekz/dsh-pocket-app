@@ -26,7 +26,9 @@ const BACKUP_DIR = path.join(REPO, 'backup/dsh-core/original');
 const MANIFEST = path.join(BACKUP_DIR, 'apply-manifest.json');
 
 const INTERNAL_PATH = 'dsh/node_modules/@deepseek-ai/dsh-client-ui-workspace/lib/client.js';
-const PATCH_MARKER = 'dspProgressOf';
+// 补丁版本号由 patch.mjs 写进产物；旧版补丁没有这一行，按「需要先回退」处理。
+const PATCH_MARKER = 'const dspPatchRevision=2;';
+const LEGACY_PATCH_MARKER = 'dspProgressOf';
 const ASAR_DEFAULT_CANDIDATES = [
   process.env.DSH_DESKTOP_ASAR,
   '/Applications/DeepSeek Harness.app/Contents/Resources/app.asar',
@@ -131,10 +133,27 @@ function extractClient(asarPath, workDir) {
   return out;
 }
 
+/**
+ * 判断安装包里的 client.js 处于哪一版：
+ * unpatched 原版、patched 本版补丁、stale 旧版补丁（缺版本号）。
+ * 旧版补丁不能直接再打一次——锚点还在，注入段会重复；先回退原包再应用。
+ * @param source 解出来的 client.js 全文
+ * @returns {'unpatched' | 'patched' | 'stale'}
+ */
+export function detectPatchState(source) {
+  if (source.includes(PATCH_MARKER)) return 'patched';
+  if (source.includes(LEGACY_PATCH_MARKER)) return 'stale';
+  return 'unpatched';
+}
+
 function makePatch(asarPath, workDir) {
   const current = extractClient(asarPath, workDir);
-  if (fs.readFileSync(current, 'utf8').includes(PATCH_MARKER)) {
+  const state = detectPatchState(fs.readFileSync(current, 'utf8'));
+  if (state === 'patched') {
     return { alreadyPatched: true, current };
+  }
+  if (state === 'stale') {
+    fail('当前安装包装的是旧版侧栏补丁（没有版本号）。先跑 --restore 回退到原包，再应用新版。');
   }
   run('打补丁', process.execPath, [path.join(REPACK, 'patch.mjs'), workDir]);
   const patched = path.join(workDir, 'client.js.patched');
@@ -203,8 +222,9 @@ function inspect(asarPath) {
   const workDir = fs.mkdtempSync(path.join(os.tmpdir(), 'dsh-asar-check-'));
   try {
     const current = extractClient(asarPath, workDir);
-    const patched = fs.readFileSync(current, 'utf8').includes(PATCH_MARKER);
-    log('补丁状态: ' + (patched ? '已打补丁' : '未打补丁'));
+    const state = detectPatchState(fs.readFileSync(current, 'utf8'));
+    const patched = state === 'patched';
+    log('补丁状态: ' + (patched ? '已打补丁' : state === 'stale' ? '旧版补丁（需先 --restore 再应用）' : '未打补丁'));
     const plist = plistPathOf(asarPath);
     if (plist !== null) {
       const stored = plistHash(plist);
