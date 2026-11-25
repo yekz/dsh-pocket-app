@@ -33,7 +33,7 @@ test('面板按完整项定高，指令组后到也要重算', () => {
   ok(/private fun layoutSheet\(\)/, panel, '定高只有 layoutSheet 一处，show 与 updateGroups 共用');
   ok(/layoutSheet\(\)/, bodyOf(panel, 'fun updateGroups('), '内容变化后必须重算高度，否则最后一项被切一半');
   ok(/MAX_VISIBLE_ITEMS/, panel, '视口项数要有上限，面板不占满屏');
-  ok(/isVerticalScrollBarEnabled = list != null && shown < list\.childCount/, panel, '超出视口才给滚动条，短面板不多一根孤条');
+  ok(/isVerticalScrollBarEnabled = overflow/, panel, '超出视口才给滚动条，短面板不多一根孤条');
   ok(/chrome \+ listH \+ h \+ head > available/, panel, '累积高度超可用空间就停在上一项，不许落半行');
 });
 

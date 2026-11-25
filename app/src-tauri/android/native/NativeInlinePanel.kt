@@ -25,7 +25,7 @@ internal class NativeInlinePanel(
 ) {
   /** 视口最多显示几项：再多就滚动，面板不占满整屏。 */
   private companion object {
-    const val MAX_VISIBLE_ITEMS = 8
+    const val MAX_VISIBLE_ITEMS = 7
   }
 
   /** 与底栏浮窗共用的双层外壳：遮罩 + 面板壳配色统一，定位仍按锚点走。 */
@@ -200,12 +200,17 @@ internal class NativeInlinePanel(
       }
     }
     val floor = Theme.dp(activity, 96f)
-    val panelHeight = (chrome + listH + head).coerceAtLeast(floor).coerceAtMost(maxOf(available, floor))
+    // 有内容被挡在视口外时再收 4dp：行边界是取整算出来的，留出余量才不会从视口底边
+    // 露出下一行的一条边——那正是「行被切一半」最刺眼的样子。
+    val overflow = list != null && shown < list.childCount
+    val clearance = if (overflow) Theme.dp(activity, 4f) else 0
+    val panelHeight = (chrome + listH + head - clearance)
+      .coerceAtLeast(floor).coerceAtMost(maxOf(available, floor))
     val params = sheet.layoutParams as? FrameLayout.LayoutParams ?: return
     params.height = panelHeight
     params.topMargin = maxOf(minTopPx, refTopPx - mountTopPx - panelHeight - gapPx)
     sheet.layoutParams = params
-    container.scroller.isVerticalScrollBarEnabled = list != null && shown < list.childCount
+    container.scroller.isVerticalScrollBarEnabled = overflow
   }
 
   /** 构造面板卡片：标题 + 可选搜索框 + 分组列表，整体是可滚动的 LinearLayout。 */
