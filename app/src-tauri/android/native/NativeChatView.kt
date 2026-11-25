@@ -4241,44 +4241,82 @@ class NativeChatView(private val activity: Activity, private val shell: ShellAct
    * 不另写一套解析——会话里怎么高亮命令/JSON/错误，这里就怎么画，避免两处显示不一致。
    */
   private fun showToolDetailDialog(item: RoundTop) {
-    val body = LinearLayout(activity).apply {
-      orientation = LinearLayout.VERTICAL
-      setPadding(Theme.dp(activity, 14f), Theme.dp(activity, 10f), Theme.dp(activity, 14f), Theme.dp(activity, 10f))
+    val dialog = Dialog(activity).apply {
+      setCancelable(true)
+      setCanceledOnTouchOutside(true)
     }
-    body.addView(Theme.text(activity, 13f, palette.ink, Theme.Face.SANS_BOLD).apply {
-      text = toolTitle(item.name)
+    val body = DialogStyle.card(activity).apply {
+      setPadding(
+        Theme.dp(activity, 20f), Theme.dp(activity, 18f),
+        Theme.dp(activity, 20f), Theme.dp(activity, 16f),
+      )
+    }
+    val header = LinearLayout(activity).apply {
+      orientation = LinearLayout.HORIZONTAL
+      gravity = Gravity.CENTER_VERTICAL
+    }
+    val titleBox = LinearLayout(activity).apply { orientation = LinearLayout.VERTICAL }
+    titleBox.addView(Theme.text(activity, 16f, palette.ink, Theme.Face.SANS_BOLD).apply {
+      text = "工具调用详情"
     })
-    body.addView(Theme.text(activity, 10.5f, palette.muted, Theme.Face.MONO).apply {
-      text = toolPreview(item.name, item.args)
-      maxLines = 2
-      ellipsize = TextUtils.TruncateAt.END
+    titleBox.addView(Theme.text(activity, 12f, palette.muted).apply {
+      text = toolTitle(item.name) + " · " + formatTurnDuration(item.durationMs)
+      setPadding(0, Theme.dp(activity, 4f), 0, 0)
     })
-    val scroll = ScrollView(activity).apply {
-      addView(LinearLayout(activity).apply {
-        orientation = LinearLayout.VERTICAL
-        addView(Theme.text(activity, 10.5f, palette.muted).apply { text = "输入" })
-        addView(Theme.text(activity, 10.5f, palette.ink2, Theme.Face.MONO).apply {
-          text = renderToolInput(item.name, item.args)
-        })
-        addView(Theme.text(activity, 10.5f, palette.muted).apply {
-          text = "输出"
-          setPadding(0, Theme.dp(activity, 10f), 0, 0)
-        })
-        val out = if (item.error.isNotEmpty()) "错误：" + item.error else item.output.ifEmpty { "{ }" }
-        addView(Theme.text(activity, 10.5f, palette.ink2, Theme.Face.MONO).apply {
-          text = renderToolOutput(out)
-        })
+    header.addView(titleBox, LinearLayout.LayoutParams(0, ViewGroup.LayoutParams.WRAP_CONTENT, 1f))
+    header.addView(Theme.text(activity, 20f, palette.ink2).apply {
+      text = "×"
+      gravity = Gravity.CENTER
+      contentDescription = "关闭"
+      setOnClickListener { dialog.dismiss() }
+    }, LinearLayout.LayoutParams(
+      Theme.dp(activity, 44f), Theme.dp(activity, 44f),
+    ))
+    body.addView(header)
+
+    val content = LinearLayout(activity).apply { orientation = LinearLayout.VERTICAL }
+    fun section(label: String, text: String, error: Boolean = false) {
+      content.addView(Theme.text(activity, 11f, palette.muted, Theme.Face.SANS_BOLD).apply {
+        this.text = label
+        setPadding(0, Theme.dp(activity, 16f), 0, Theme.dp(activity, 6f))
       })
+      content.addView(Theme.text(
+        activity, 12f, if (error) palette.blocked else palette.ink2, Theme.Face.MONO,
+      ).apply {
+        this.text = text
+        background = Theme.rounded(palette.surface2, Theme.dp(activity, 8f).toFloat())
+        setPadding(
+          Theme.dp(activity, 12f), Theme.dp(activity, 10f),
+          Theme.dp(activity, 12f), Theme.dp(activity, 10f),
+        )
+        setLineSpacing(Theme.dp(activity, 3f).toFloat(), 1.15f)
+        setTextIsSelectable(true)
+      })
+    }
+    section("输入", renderToolInput(item.name, item.args).ifEmpty { "无输入" }.toString())
+    val out = if (item.error.isNotEmpty()) "错误：" + item.error else item.output.ifEmpty { "无输出" }
+    section("输出", renderToolOutput(out).toString(), item.error.isNotEmpty())
+
+    val scroll = ScrollView(activity).apply {
+      setFillViewport(true)
+      clipToPadding = false
+      isVerticalScrollBarEnabled = true
+      overScrollMode = View.OVER_SCROLL_IF_CONTENT_SCROLLS
+      addView(content)
     }
     body.addView(scroll, LinearLayout.LayoutParams(
       ViewGroup.LayoutParams.MATCH_PARENT, 0, 1f,
-    ).apply { topMargin = Theme.dp(activity, 8f) })
-    val dialog = Dialog(activity).apply {
-      setTitle("工具调用详情")
-      setContentView(body)
-      window?.setLayout(
+    ).apply { topMargin = Theme.dp(activity, 12f) })
+
+    dialog.setContentView(body)
+    dialog.window?.apply {
+      setBackgroundDrawableResource(android.R.color.transparent)
+      setGravity(Gravity.CENTER)
+      setDimAmount(0.55f)
+      addFlags(android.view.WindowManager.LayoutParams.FLAG_DIM_BEHIND)
+      setLayout(
         (resources.displayMetrics.widthPixels * 0.92f).toInt(),
-        (resources.displayMetrics.heightPixels * 0.7f).toInt(),
+        (resources.displayMetrics.heightPixels * 0.78f).toInt(),
       )
     }
     dialog.show()
