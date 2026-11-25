@@ -12,6 +12,7 @@
 | 情况名 | 触发条件 | 显示内容 | 源码 |
 |---|---|---|---|
 | 面板标题 | 点模型胶囊 | 标题「选择模型」，不画当前模型抬头；当前项由列表里的勾表示 | NativeChatView.kt `showModelPanel` |
+| 顶部对齐 | 面板打开 | 标题 / 团队开关 / 搜索框 / 快捷词左右统一 10dp；团队开关行下方留 10dp 与搜索区分隔。副标题用短文案：开启「队友可领任务，共享任务板」，关闭「复杂任务可分给队友并行」 | NativeInlinePanel.kt `buildCard`；NativeChatView.kt `teamRow` |
 | 搜索框 | `searchHint="搜索模型"` | 单行 EditText，输入触发 `onQueryChanged` 重建分组 | NativeInlinePanel.kt:206-227；NativeChatView.kt:2514-2515 |
 | 快捷词 | `quickSearches` 非空 | `V4.1`、`flash`、`free`、`hy4`。点击填入搜索框并触发过滤 | NativeChatView.kt `showModelPanel`；NativeInlinePanel.kt `quickSearches` |
 | 分组 | 遍历 `modelGroupsJson` | 按 provider 分组。标题左侧用宿主 `name` 的渠道名（缺失回退 `id`），tint 用主题色；右侧只在该渠道有积分时画 `积分 <总分>`（该渠道各账号求和，最多两位小数）。标题行铺圆角淡底：供应商组用主题色淡底（clayWash，clayText 压底仍过 4.5:1），其它分组用中性淡底（current）；组间上 4dp / 下 2dp 间距，左右 6dp + 内缩 8dp 与模型行文字对齐。两侧都单行省略，右侧限宽 45% 屏宽，不换行、不挤压左侧 | NativeChatView.kt `buildModelGroups`；NativeInlinePanel.kt `addGroup` |

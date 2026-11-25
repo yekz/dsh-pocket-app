@@ -4421,7 +4421,7 @@ class NativeChatView(private val activity: Activity, private val shell: ShellAct
     if (!teamAvailable) return null
     return NativeInlinePanel.Row(
       "智能体团队协作",
-      sub = if (teamEnabled) "已开启：队友可领任务，共享同一张任务板" else "开启后复杂任务可分给队友并行",
+      sub = if (teamEnabled) "队友可领任务，共享任务板" else "复杂任务可分给队友并行",
       toggle = teamEnabled,
     ) { setTeamEnabled(!teamEnabled) }
   }

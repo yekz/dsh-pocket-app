@@ -257,7 +257,7 @@ internal class NativeInlinePanel(
           val h = Theme.dp(activity, 34f)
           layoutParams = LinearLayout.LayoutParams(
             LinearLayout.LayoutParams.MATCH_PARENT, h,
-          ).apply { setMargins(Theme.dp(activity, 14f), 0, Theme.dp(activity, 14f), 0) }
+          ).apply { setMargins(Theme.dp(activity, 10f), 0, Theme.dp(activity, 10f), 0) }
           gravity = Gravity.CENTER_VERTICAL
         })
       }
@@ -272,11 +272,12 @@ internal class NativeInlinePanel(
       }
 
       // 置顶行：智能体团队开关压在搜索框上方，开面板第一眼就能看到，不跟模型列表滚。
+      // 左右 10dp 与标题、搜索框、快捷词对齐；下方留 10dp，把开关与搜索区分成两块。
       config.pinnedRow?.let { pinned ->
         addView(buildRow(pinned), LinearLayout.LayoutParams(
           LinearLayout.LayoutParams.MATCH_PARENT, LinearLayout.LayoutParams.WRAP_CONTENT,
         ).apply {
-          setMargins(Theme.dp(activity, 6f), 0, Theme.dp(activity, 6f), Theme.dp(activity, 6f))
+          setMargins(Theme.dp(activity, 10f), 0, Theme.dp(activity, 10f), Theme.dp(activity, 10f))
         })
       }
 
