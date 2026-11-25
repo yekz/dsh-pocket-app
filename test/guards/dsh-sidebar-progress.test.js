@@ -249,3 +249,18 @@ test('Timeline shape 认不出时退回团队任务，不抛错', () => {
   assert.equal(progress.done, 1, '团队任务 completed 算完成');
   assert.deepEqual(progress.states, ['done', 'now'], '团队任务同样按位置给状态');
 });
+
+test('补丁的选择器只引用宿主流里真实存在的行类名', async () => {
+  const { readFile } = await import('node:fs/promises');
+  const patch = await readFile(new URL('../../backup/dsh-core/repack/patch.mjs', import.meta.url), 'utf8');
+  const bundle = await readFile(new URL('../../backup/dsh-core/work/client.js.current', import.meta.url), 'utf8');
+  const mapStart = bundle.indexOf('Rows_module_css_default={');
+  assert.notEqual(mapStart, -1, '目标 bundle 里要有 Rows 的 CSS 类映射');
+  const mapText = bundle.slice(mapStart, bundle.indexOf('}', mapStart));
+  const classNames = new Set([...mapText.matchAll(/"([a-zA-Z]+)":`/g)].map((match) => match[1]));
+  const suffixes = new Set([...patch.matchAll(/\[class\$=_([a-zA-Z]+)\]/g)].map((match) => match[1]));
+  assert.ok(suffixes.size >= 4, `补丁要按 class 后缀钩子选行内元素，实际 ${suffixes.size} 个`);
+  for (const suffix of suffixes) {
+    assert.ok(classNames.has(suffix), `选择器 [class$=_${suffix}] 在宿主类名里不存在，升级后会静默不命中`);
+  }
+});
