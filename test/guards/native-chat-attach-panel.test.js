@@ -71,6 +71,38 @@ test('多选仍受每条消息 4 张上限约束，一次压缩后只刷新一�
   assert.match(picked, /renderAttachStrip\(\)/, '只刷新一次附件条');
 });
 
+test('加号面板带搜索框，过滤覆盖名称与描述并重算高度', () => {
+  const body = bodyOf(chatView, 'private fun openAttachSheet(');
+  assert.match(body, /searchHint = /, '面板要有搜索框');
+  assert.match(body, /onQueryChanged = /, '搜索框要触发过滤');
+  assert.match(chatView, /private fun filterAttachGroups\(/, '要有本地过滤入口');
+  const filter = bodyOf(chatView, 'private fun filterAttachGroups(');
+  assert.match(filter, /lowercase\(Locale\.ROOT\)/, '过滤要忽略大小写');
+  assert.match(filter, /sub\.orEmpty\(\)/, '描述也要参与过滤');
+  assert.match(filter, /updateGroups\(/, '过滤后要刷新列表');
+});
+
+test('加号面板拉 skills.list 生成技能分组，点行补全斜杠', () => {
+  const body = chatView.slice(
+    chatView.indexOf('private fun openAttachSheet('),
+    chatView.indexOf('private fun mergeAttachGroups('),
+  );
+  assert.match(body, /"skills\.list"/, '要拉宿主技能目录');
+  assert.match(body, /Group\("技能"/, '技能单独成组');
+  assert.match(body, /insertSlash\(line\)/, '技能行点击补全为 /name');
+  assert.match(body, /whenToUse/, '使用提示参与技能行描述');
+});
+
+test('输入斜杠自动展开加号面板，随输入过滤，点选补全输入框', () => {
+  const watcher = bodyOf(chatView, 'private fun attachSlashWatcher(');
+  assert.match(watcher, /openAttachSheet\(/, '斜杠输入不再另起命令弹层，直接展开加号面板');
+  assert.doesNotMatch(watcher, /openCommandSheet\(/, '不再走独立命令弹层');
+  assert.match(chatView, /private fun insertSlash\(/, '要有补全入口');
+  const insert = bodyOf(chatView, 'private fun insertSlash(');
+  assert.match(insert, /input\.setText\(/, '补全写回输入框');
+  assert.match(insert, /setSelection\(/, '光标落到末尾');
+});
+
 test('拍照与添加文件仍按单张回传，共用批量压缩路径', () => {
   const picker = chatView.slice(
     chatView.indexOf('private val pickFile'),

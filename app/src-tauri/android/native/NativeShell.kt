@@ -1557,7 +1557,7 @@ class NativeShell(
    * 工作区加号：在某台机器的某工作区新建会话。走 Rust 的 `new_session_inner`，
    * 和 openSession 同源——页面不在那台机器时先切过去，加载完补建，不丢点击。
    */
-  override fun newSession(serverId: String, workspaceId: String) {
+  override fun newSession(serverId: String, workspaceId: String, agentPreset: String?) {
     if (serverId.isEmpty() || workspaceId.isEmpty()) return
     val pool = residentPool
     if (pool != null) {
@@ -1575,6 +1575,7 @@ class NativeShell(
     val body = JSONObject()
       .put("serverId", serverId)
       .put("workspaceId", workspaceId)
+      .apply { if (!agentPreset.isNullOrEmpty()) put("agentPreset", agentPreset) }
       .toString()
     NativeShellBridge.submit("shell.newSession", body).whenComplete { raw, err ->
       val text = raw ?: ""
@@ -1593,6 +1594,8 @@ class NativeShell(
           openSessionInMode(serverId, sid)
           // 新会话沿用这台电脑上次的模型：只调既有 models.select，不依赖插件侧状态。
           chatView?.applyRememberedModel(serverId, sid)
+          // 模式芯片读宿主给这条新会话的 preset，不用工具名猜。
+          chatView?.applyCurrentMode(serverId, sid)
         } else {
           // 网页模式没有 id：页面里的钩子已经建好，照旧只刷新抽屉。
           // 记下当前电脑：不写的话「当前在哪台」留在上一台，之后同机切会话
@@ -2345,6 +2348,17 @@ class NativeShell(
     leftPx = px.coerceIn(0f, Theme.drawerWidth(activity).toFloat())
     // 横竖都由 applyShift 落位：竖屏平移三件套，横屏只对竖轨宽度。
     applyShift(durationMs)
+  }
+
+  /**
+   * 原生横滚元素（会话图片条、查看器图片带）起手时锁住 Activity 的画布手势。
+   *
+   * Activity 在 ACTION_DOWN 先复位 swipeLocked，再 super 分发到原生视图；视图在
+   * onTouchEvent 里锁上，后续 ACTION_MOVE 到 Activity 时就不再被判成开抽屉。
+   * 与页面那份 lockSwipe 是同一个标志，只是入口不同：页面走 JS 桥，这里走内存调用。
+   */
+  override fun lockSwipe(locked: Boolean) {
+    (activity as? MainActivity)?.lockSwipe(locked)
   }
 
   /**

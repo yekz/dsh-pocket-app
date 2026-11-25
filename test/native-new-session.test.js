@@ -7,6 +7,7 @@ import {
   NEW_SESSION_PATH,
   MAX_BODY_BYTES,
   validWorkspaceId,
+  validAgentPreset,
   createNewSessionHandler,
 } from '../lib/native-new-session.mjs';
 
@@ -158,4 +159,40 @@ test('宿主没装团队服务时建会话照常成功', async () => {
   await createNewSessionHandler({ ctx }).handleRequest(fakeReq({ body: JSON.stringify({ workspaceId: 'ws-1' }) }), res);
   assert.equal(res.status, 200);
   assert.deepEqual(JSON.parse(res.body), { ok: true, sessionId: 's-x' });
+});
+
+test('preset id 只接受可见字符与合理长度', () => {
+  assert.equal(validAgentPreset('standard'), true);
+  assert.equal(validAgentPreset('cordis'), true);
+  assert.equal(validAgentPreset(''), false, '空值由调用方省略，不进请求');
+  assert.equal(validAgentPreset('a\nb'), false);
+  assert.equal(validAgentPreset('x'.repeat(201)), false);
+  assert.equal(validAgentPreset(42), false);
+});
+
+test('带 agentPreset 时把模式交给宿主 sessionController.create', async () => {
+  const calls = [];
+  const handler = createNewSessionHandler({
+    ctx: { get: (name) => (name === 'sessionController'
+      ? { create: async (request) => { calls.push(request); return { sessionId: 'session-mode' }; } }
+      : null) },
+  });
+  const res = fakeRes();
+  await handler.handleRequest(fakeReq({ body: JSON.stringify({ workspaceId: 'ws-1', agentPreset: 'ptc' }) }), res);
+  assert.equal(res.status, 200);
+  assert.deepEqual(calls, [{ workspaceId: 'ws-1', agentPreset: 'ptc' }]);
+});
+
+test('坏 preset 在建会话前被拒，不调宿主', async () => {
+  const calls = [];
+  const handler = createNewSessionHandler({
+    ctx: { get: () => ({ create: async (r) => calls.push(r) }) },
+  });
+  for (const preset of ['a\nb', 'x'.repeat(201), 42]) {
+    const res = fakeRes();
+    await handler.handleRequest(fakeReq({ body: JSON.stringify({ workspaceId: 'ws-1', agentPreset: preset }) }), res);
+    assert.equal(res.status, 400);
+    assert.equal(JSON.parse(res.body).error, 'invalid-agent-preset');
+  }
+  assert.deepEqual(calls, []);
 });

@@ -31,7 +31,7 @@ test('换电脑不整片清 WebView 缓存：文档靠一次性参数区分，�
   // 插件包按机器分键缓存在 PluginCache，换机器也能命中。
   const shell = nativeSource();
   const open = shell.slice(shell.indexOf('fun openSession(serverId: String, sessionId: String)'));
-  const fresh = shell.slice(shell.indexOf('fun newSession(serverId: String, workspaceId: String)'));
+  const fresh = shell.slice(shell.indexOf('fun newSession(serverId: String, workspaceId: String, agentPreset: String? = null)'));
   assert.doesNotMatch(open.slice(0, 2000), /dropStalePageCache\(\)/, '换电脑不许整片清缓存');
   assert.doesNotMatch(fresh.slice(0, 2000), /dropStalePageCache\(\)/, '新建会话也不许整片清缓存');
 });

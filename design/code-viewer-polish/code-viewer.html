@@ -1,0 +1,132 @@
+<!doctype html>
+<html lang="zh-CN" data-state="preview">
+<head>
+  <meta charset="UTF-8">
+  <meta name="dsh-design" content="app">
+  <meta name="dsh-states" content="preview:预览, diff:差异">
+  <meta name="viewport" content="width=device-width,initial-scale=1">
+  <title>代码预览 · DSH Pocket</title>
+  <link rel="stylesheet" href="tokens.css">
+  <link rel="stylesheet" href="app.css">
+</head>
+<body>
+  <div class="screen">
+
+    <div class="status">
+      <span>18:09</span>
+      <span class="indicators">
+        <span class="net"><i></i><i></i><i></i><i></i></span>
+        <svg width="16" height="12" viewBox="0 0 16 12" fill="currentColor" aria-hidden="true"><path d="M8 10.6 1.2 4.3a9.7 9.7 0 0 1 13.6 0L8 10.6Z"/></svg>
+        <svg width="16" height="12" viewBox="0 0 16 12" fill="currentColor" aria-hidden="true"><path d="M1 1h14v10H1z" opacity=".25"/><path d="M2.5 2.5h11v7h-11z"/></svg>
+        <span class="battery"><span></span></span>
+      </span>
+    </div>
+
+    <header class="topbar">
+      <a class="iconbtn" href="#" aria-label="返回">
+        <svg width="22" height="22" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><path d="m15 18-6-6 6-6"/></svg>
+      </a>
+      <div class="heading">
+        <div class="title">native-capabilities.test.js</div>
+        <div class="subtitle">JavaScript · 89 行 · UTF-8</div>
+      </div>
+      <div class="segmented">
+        <a class="seg-preview" href="?state=preview">预览</a>
+        <a class="seg-diff" href="?state=diff">diff</a>
+      </div>
+    </header>
+
+    <main class="codewrap">
+
+      <!-- 预览模式：完整文件内容 -->
+      <div class="code preview-only">
+        <div class="line"><span class="num">1</span><span class="src cm">// 原生能力端点：把宿主的模型/命令/提问能力暴露给本地聊天页。</span></div>
+        <div class="line"><span class="num">2</span><span class="src cm">// 契约来自 mobile plugin v0.5.73 源码调研（agent-11）：0.2.x 宿主全部走</span></div>
+        <div class="line"><span class="num">3</span><span class="src cm">// typertGateway.invoke({namespace,method,args,signal})，旧 apiProxy 兼容桥仍在。</span></div>
+        <div class="line"><span class="num">4</span><span class="src cm">// 本测验证：</span></div>
+        <div class="line"><span class="num">5</span><span class="src cm">//   ① 路径常量；</span></div>
+        <div class="line"><span class="num">6</span><span class="src cm">//   ② 7 个 action 各自的宿主调用形状（namespace/method/args 不能错）；</span></div>
+        <div class="line"><span class="num">7</span><span class="src cm">//   ③ 信封 ok:false 归一成 JSON error；</span></div>
+        <div class="line"><span class="num">8</span><span class="src cm">//   ④ 非法 action / 缺参返回 400。</span></div>
+        <div class="line"><span class="num">9</span><span class="src"> </span></div>
+        <div class="line"><span class="num">10</span><span class="src"><span class="kw">import</span> test <span class="kw">from</span> <span class="st">'node:test'</span>;</span></div>
+        <div class="line"><span class="num">11</span><span class="src"><span class="kw">import</span> assert <span class="kw">from</span> <span class="st">'node:assert/strict'</span>;</span></div>
+        <div class="line"><span class="num">12</span><span class="src"> </span></div>
+        <div class="line"><span class="num">13</span><span class="src"><span class="kw">import</span> {</span></div>
+        <div class="line"><span class="num">14</span><span class="src">  NATIVE_CAPABILITIES_PATH,</span></div>
+        <div class="line"><span class="num">15</span><span class="src">  CAP_ACTIONS,</span></div>
+        <div class="line"><span class="num">16</span><span class="src">  createCapabilitiesHandler,</span></div>
+        <div class="line"><span class="num">17</span><span class="src">  normalizeModels,</span></div>
+        <div class="line"><span class="num">18</span><span class="src">  normalizeCommands,</span></div>
+        <div class="line"><span class="num">19</span><span class="src">  normalizeSkills,</span></div>
+        <div class="line"><span class="num">20</span><span class="src">  splitKeywords,</span></div>
+        <div class="line"><span class="num">21</span><span class="src">  keywordGroupOf,</span></div>
+        <div class="line"><span class="num">22</span><span class="src">  creditsFromSnapshot,</span></div>
+        <div class="line"><span class="num">23</span><span class="src">  creditsBySupplier,</span></div>
+        <div class="line"><span class="num">24</span><span class="src">  creditsForModelGroup,</span></div>
+        <div class="line"><span class="num">25</span><span class="src">} <span class="kw">from</span> <span class="st">'../lib/native/capabilities.mjs'</span>;</span></div>
+        <div class="line"><span class="num">26</span><span class="src"> </span></div>
+        <div class="line active"><span class="num">27</span><span class="src"><span class="kw">function</span> <span class="fn">readRes</span>(res) {</span></div>
+        <div class="line"><span class="num">28</span><span class="src">  <span class="kw">let</span> body = <span class="st">''</span>;</span></div>
+        <div class="line"><span class="num">29</span><span class="src">  <span class="kw">let</span> status = <span class="nu">0</span>;</span></div>
+        <div class="line"><span class="num">30</span><span class="src">  <span class="kw">let</span> headers = {};</span></div>
+        <div class="line"><span class="num">31</span><span class="src">  <span class="kw">return</span> {</span></div>
+        <div class="line"><span class="num">32</span><span class="src">    <span class="fn">writeHead</span>(s, h) { status = s; headers = h || {}; },</span></div>
+        <div class="line"><span class="num">33</span><span class="src">    <span class="fn">write</span>(c) { body += c; },</span></div>
+        <div class="line"><span class="num">34</span><span class="src">    <span class="fn">end</span>(c) { <span class="kw">if</span> (c) body += c; <span class="kw">return</span> { status, headers, body }; },</span></div>
+        <div class="line"><span class="num">35</span><span class="src">    <span class="kw">get</span> <span class="fn">headersSent</span>() { <span class="kw">return</span> status &gt; <span class="nu">0</span>; },</span></div>
+        <div class="line"><span class="num">36</span><span class="src">    <span class="fn">result</span>() { <span class="kw">return</span> { status, headers, body }; },</span></div>
+        <div class="line"><span class="num">37</span><span class="src">  };</span></div>
+        <div class="line"><span class="num">38</span><span class="src">}</span></div>
+      </div>
+
+      <!-- diff 模式：真实工作区变更 -->
+      <div class="diffview diff-only">
+        <div class="diffstat">
+          <span>native-capabilities.test.js</span>
+          <span class="plus">+89</span>
+          <span class="minus">−1</span>
+          <span>4 处变更</span>
+        </div>
+        <div class="hunk">@@ -3,7 +3,7 @@</div>
+        <div class="dline"><span class="mark"> </span><span class="text cm">// typertGateway.invoke({namespace,method,args,signal})，旧 apiProxy 兼容桥仍在。</span></div>
+        <div class="dline"><span class="mark"> </span><span class="text cm">// 本测验证：</span></div>
+        <div class="dline"><span class="mark"> </span><span class="text cm">//   ① 路径常量；</span></div>
+        <div class="dline del"><span class="mark">−</span><span class="text cm">//   ② 6 个 action 各自的宿主调用形状（namespace/method/args 不能错）；</span></div>
+        <div class="dline add"><span class="mark">+</span><span class="text cm">//   ② 7 个 action 各自的宿主调用形状（namespace/method/args 不能错）；</span></div>
+        <div class="dline"><span class="mark"> </span><span class="text cm">//   ③ 信封 ok:false 归一成 JSON error；</span></div>
+        <div class="dline"><span class="mark"> </span><span class="text cm">//   ④ 非法 action / 缺参返回 400。</span></div>
+        <div class="hunk">@@ -16,6 +16,8 @@ import {</div>
+        <div class="dline"><span class="mark"> </span><span class="text">  createCapabilitiesHandler,</span></div>
+        <div class="dline"><span class="mark"> </span><span class="text">  normalizeModels,</span></div>
+        <div class="dline"><span class="mark"> </span><span class="text">  normalizeCommands,</span></div>
+        <div class="dline add"><span class="mark">+</span><span class="text">  normalizeSkills,</span></div>
+        <div class="dline add"><span class="mark">+</span><span class="text">  normalizeModes,</span></div>
+        <div class="dline"><span class="mark"> </span><span class="text">  splitKeywords,</span></div>
+        <div class="dline"><span class="mark"> </span><span class="text">  keywordGroupOf,</span></div>
+        <div class="dline"><span class="mark"> </span><span class="text">  creditsFromSnapshot,</span></div>
+        <div class="hunk">@@ -82,7 +84,7 @@</div>
+        <div class="dline"><span class="mark"> </span><span class="text">test(<span class="st">'路径常量与 action 清单稳定'</span>, () =&gt; {</span></div>
+        <div class="dline"><span class="mark"> </span><span class="text">  assert.equal(NATIVE_CAPABILITIES_PATH, <span class="st">'/__dsh-pocket/native/capabilities'</span>);</span></div>
+        <div class="dline del"><span class="mark">−</span><span class="text">  <span class="kw">for</span> (<span class="kw">const</span> a <span class="kw">of</span> [<span class="st">'models.list'</span>, <span class="st">'models.select'</span>, <span class="st">'commands.list'</span>, <span class="st">'commands.execute'</span>, <span class="st">'question.cards'</span>, <span class="st">'question.answer'</span>]) {</span></div>
+        <div class="dline add"><span class="mark">+</span><span class="text">  <span class="kw">for</span> (<span class="kw">const</span> a <span class="kw">of</span> [<span class="st">'models.list'</span>, <span class="st">'models.select'</span>, <span class="st">'commands.list'</span>, <span class="st">'commands.execute'</span>, <span class="st">'skills.list'</span>, <span class="st">'modes.list'</span>, <span class="st">'question.cards'</span>, <span class="st">'question.answer'</span>]) {</span></div>
+        <div class="dline"><span class="mark"> </span><span class="text">    assert.ok(CAP_ACTIONS.includes(a));</span></div>
+        <div class="dline"><span class="mark"> </span><span class="text">  });</span></div>
+        <div class="hunk">@@ -128,6 +130,47 @@</div>
+        <div class="dline add"><span class="mark">+</span><span class="text"><span class="kw">test</span>(<span class="st">'skills.list 走 gateway，namespace=skills'</span>, <span class="kw">async</span> () =&gt; {</span></div>
+        <div class="dline add"><span class="mark">+</span><span class="text">  <span class="kw">const</span> gatewayImpl = <span class="kw">async</span> (req) =&gt; {</span></div>
+        <div class="dline add"><span class="mark">+</span><span class="text">    calls.gateway.push(req);</span></div>
+        <div class="dline add"><span class="mark">+</span><span class="text">    <span class="kw">if</span> (req.namespace === <span class="st">'skills'</span> &amp;&amp; req.method === <span class="st">'list'</span>) {</span></div>
+        <div class="dline add"><span class="mark">+</span><span class="text">      <span class="kw">return</span> { result: { ok: <span class="nu">true</span>, value: { skills: [] } } };</span></div>
+        <div class="dline add"><span class="mark">+</span><span class="text">    }</span></div>
+        <div class="dline add"><span class="mark">+</span><span class="text">  };</span></div>
+        <div class="dline add"><span class="mark">+</span><span class="text">  <span class="kw">const</span> { status, data } = <span class="kw">await</span> post(handler, { action: <span class="st">'skills.list'</span> });</span></div>
+        <div class="dline add"><span class="mark">+</span><span class="text">  assert.equal(status, <span class="nu">200</span>);</span></div>
+        <div class="dline add"><span class="mark">+</span><span class="text">});</span></div>
+      </div>
+
+    </main>
+
+  </div>
+</body>
+</html>

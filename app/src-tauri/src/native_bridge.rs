@@ -634,7 +634,8 @@ fn dispatch_inner(method: &str, params: &str) -> String {
         Method::NewSession => {
             let server_id = field(params, "serverId");
             let workspace_id = field(params, "workspaceId");
-            match crate::new_session_inner(&ctx.app, &ctx.shared, &server_id, &workspace_id) {
+            let agent_preset = field(params, "agentPreset");
+            match crate::new_session_inner(&ctx.app, &ctx.shared, &server_id, &workspace_id, Some(&agent_preset)) {
                 // 原生模式回的是宿主建出的新会话 id；壳据此收抽屉并进入那条会话。
                 // 网页模式回空串，行为不变。
                 Ok(sid) => json!({ "ok": true, "sessionId": sid }).to_string(),

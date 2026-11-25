@@ -853,6 +853,14 @@ class MainActivity : TauriActivity() {
     shell?.openDrawer()
   }
 
+  /**
+   * 原生横滚元素（图片条、查看器图片带）与页面共用的一把锁。
+   * 页面通过 UiBridge.lockSwipe 转进来，原生视图直接调这里；只有一份字段。
+   */
+  fun lockSwipe(locked: Boolean) {
+    swipeLocked = locked
+  }
+
   /** 页面回报抽屉开关：抽屉一开，边缘条就让路，否则它会挡住抽屉自己的左边缘。 */
   inner class UiBridge {
     /**
@@ -888,7 +896,7 @@ class MainActivity : TauriActivity() {
      */
     @JavascriptInterface
     fun lockSwipe(locked: Boolean) {
-      swipeLocked = locked
+      this@MainActivity.lockSwipe(locked)
     }
 
     /** 松手：过阈值就展开，否则回弹。 */

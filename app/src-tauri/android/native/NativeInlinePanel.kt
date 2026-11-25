@@ -76,6 +76,8 @@ internal class NativeInlinePanel(
   )
 
   private var card: LinearLayout? = null
+  /** 当前面板配置：外部注入搜索词时要复用它自己的 onQueryChanged。 */
+  private var panelConfig: PanelConfig? = null
   /** 面板背后的透明拦截层：点面板以外的任何位置都关面板。 */
   private var scrim: View? = null
   private var listHost: LinearLayout? = null
@@ -104,7 +106,18 @@ internal class NativeInlinePanel(
     card = null
     contentPanel = null
     searchBox = null
+    panelConfig = null
     opened = false
+  }
+
+  /**
+   * 外部注入搜索词（输入框敲 `/` 时把命令前缀同步进面板）。
+   * 文本相同也主动回调一次：调用方可能刚补完异步行，需要按当前词重过滤。
+   */
+  fun setQuery(query: String) {
+    val box = searchBox ?: return
+    if (box.text.toString() == query) panelConfig?.onQueryChanged?.invoke(query)
+    else box.setText(query)
   }
 
   /**
@@ -134,6 +147,7 @@ internal class NativeInlinePanel(
     // `left:8px; right:8px`）。按锚点宽度算会让模型面板只有一颗 chip 那么宽，看不到简介与倍率。
     val side = Theme.dp(activity, 8f)
     sheetWidth = (root.width - side * 2).coerceAtLeast(Theme.dp(activity, 240f))
+    panelConfig = config
     val panel = buildCard(config)
     contentPanel = panel
 

@@ -31,7 +31,11 @@ test('权限弹层走 commands.execute /permission，危险档二次确认', () 
 });
 
 test('加号面板用 commands.list 生成动态命令行', () => {
-  const m = bodyOf(chat, 'private fun openAttachSheet(');
+  // 目录拉取抽到 fetchAttachCatalogs，与 openAttachSheet 一起构成加号面板接线。
+  const start = chat.indexOf('private fun openAttachSheet(');
+  const end = chat.indexOf('private fun mergeAttachGroups(');
+  const m = chat.slice(start, end);
   assert.ok(m.includes('commands.list'), '加号面板要拉 commands.list');
-  assert.ok(m.includes('runCommand('), '命令行点击要执行 runCommand');
+  assert.ok(m.includes('runCommand('), '静态快捷行仍直接执行 runCommand');
+  assert.ok(m.includes('insertSlash('), '动态命令行点选补全输入框');
 });

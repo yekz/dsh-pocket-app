@@ -58,9 +58,11 @@ test('加号选完图片就展开输入栏，附件还在时不许收起', () =>
   assert.match(reset, /clearAttachments\(\)[\s\S]*collapseComposer\(\)/, '换会话先清附件才能收回');
 });
 
-test('图片条与输入卡左右对齐：缩略图 44dp，间隔 6dp，外侧再补 10dp', () => {
-  const strip = view.slice(view.indexOf('sessionImageStrip = LinearLayout'), view.indexOf('composer.addView(sessionImageStrip'));
+test('图片条与输入卡左右对齐：栏高 44dp、按原图宽高比，间隔 6dp，外侧再补 10dp', () => {
+  const strip = view.slice(view.indexOf('sessionImageStrip = FrameLayout'), view.indexOf('composer.addView(sessionImageStrip'));
   assert.match(strip, /setPadding\(Theme\.dp\(activity, 10f\)/, 'composer 已有 10dp，图片条再补 10dp 才与输入卡 20dp 对齐');
-  assert.match(view, /SESSION_THUMB_DP = 44f/, '缩略图保持 44dp');
-  assert.match(view, /marginStart = Theme\.dp\(activity, 6f\)/, '缩略图间隔 6dp');
+  assert.match(view, /SESSION_STRIP_HEIGHT_DP = 44f/, '缩略图按固定栏高 44dp 排版');
+  assert.match(view, /SESSION_THUMB_PLACEHOLDER_DP = 44f/, '未取到字节时先按 44dp 方形占位');
+  assert.match(view, /marginStart = Theme\.dp\(activity, SESSION_THUMB_GAP_DP\)/, '缩略图间隔走统一常量');
+  assert.match(view, /SESSION_THUMB_GAP_DP = 6f/, '间隔保持 6dp');
 });

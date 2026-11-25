@@ -1,0 +1,49 @@
+/* 代码预览页 · 设计变量。深色为默认，沿用 dsh-pocket app-v3 的 Claude 风格色板。 */
+:root {
+  --font-sans: "PingFang SC", "HarmonyOS Sans SC", "MiSans", system-ui, sans-serif;
+  --font-mono: ui-monospace, "SF Mono", "JetBrains Mono", Menlo, Consolas, monospace;
+
+  --fs-cap: 12px;
+  --fs-code: 13px;
+  --fs-title: 15px;
+
+  --sp-1: 4px;
+  --sp-2: 8px;
+  --sp-3: 12px;
+  --sp-4: 16px;
+  --sp-6: 24px;
+
+  --r-sm: 6px;
+  --r-md: 10px;
+  --r-lg: 14px;
+  --r-pill: 999px;
+
+  --bg: #191919;
+  --surface: #1f1f1f;
+  --code-bg: #161616;
+  --line: rgba(255, 255, 255, 0.09);
+  --line-strong: rgba(255, 255, 255, 0.16);
+
+  --fg: #f0eded;
+  --fg-2: #bdb6b8;
+  --fg-3: #928a8c;
+
+  --accent: #d97757;
+  --accent-ink: #e6906a;
+  --accent-wash: rgba(217, 119, 87, 0.14);
+
+  --code-text: #ccc6c7;
+  --code-comment: #8b8385;
+  --code-keyword: #e6906a;
+  --code-string: #8fb8a8;
+  --code-fn: #ebe5e6;
+  --code-number: #d6a15f;
+  --code-active: rgba(217, 119, 87, 0.09);
+
+  --diff-add-bg: rgba(126, 231, 135, 0.10);
+  --diff-add: #7ee787;
+  --diff-del-bg: rgba(255, 148, 146, 0.10);
+  --diff-del: #ff9492;
+
+  --tap: 44px;
+}

@@ -2034,6 +2034,7 @@ pub(crate) fn new_session_on_server(
     shared: &Shared,
     server_id: &str,
     workspace_id: &str,
+    agent_preset: Option<&str>,
 ) -> Result<String, String> {
     let server_id = server_id.trim();
     let workspace_id = workspace_id.trim();
@@ -2047,7 +2048,14 @@ pub(crate) fn new_session_on_server(
     let Some(server) = servers.iter().find(|s| s.id == server_id) else {
         return Err("这台电脑不在地址簿里".to_string());
     };
-    let body = serde_json::json!({ "workspaceId": workspace_id }).to_string();
+    // 模式由用户在新建浮窗里选；没带就交给宿主默认 preset，保持旧行为。
+    let mut payload = serde_json::json!({ "workspaceId": workspace_id });
+    if let Some(preset) = agent_preset {
+        if !preset.trim().is_empty() {
+            payload["agentPreset"] = serde_json::Value::String(preset.trim().to_string());
+        }
+    }
+    let body = payload.to_string();
     let mut last = String::new();
     for (channel, base, pin) in sessions_candidates(server, statuses.get(&server.id)) {
         let url = new_session_url(&base, &pin);
@@ -3721,6 +3729,7 @@ pub(crate) fn new_session_inner(
     shared: &Shared,
     id: &str,
     workspace_id: &str,
+    agent_preset: Option<&str>,
 ) -> Result<String, String> {
     if workspace_id.trim().is_empty() {
         return Err("工作区 id 不能为空".into());
@@ -3730,7 +3739,7 @@ pub(crate) fn new_session_inner(
     #[cfg(mobile)]
     {
         if SUPPRESS_WEB_NAV.load(Ordering::Relaxed) {
-            return new_session_on_server(shared, id, workspace_id)
+            return new_session_on_server(shared, id, workspace_id, agent_preset)
                 .map_err(|e| format!("新建会话失败：{e}"));
         }
     }

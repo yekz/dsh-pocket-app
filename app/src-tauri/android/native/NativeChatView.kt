@@ -13,9 +13,13 @@ import android.graphics.Paint
 import android.graphics.Typeface
 import android.net.Uri
 import android.text.InputType
+import android.text.Spanned
+import android.text.TextPaint
+import android.text.method.LinkMovementMethod
 import android.text.method.ScrollingMovementMethod
 import android.text.SpannableStringBuilder
 import android.text.TextUtils
+import android.text.style.ClickableSpan
 import android.text.style.TypefaceSpan
 import android.os.SystemClock
 import android.util.Base64
@@ -115,10 +119,20 @@ class NativeChatView(private val activity: Activity, private val shell: ShellAct
     private const val STRIP_THUMB_DP = 40f
     /** 待发附件条缩略图圆角。 */
     private const val STRIP_RADIUS_DP = 8f
-    /** 会话图片条缩略图边长：贴着输入框上方那一带，44dp 一眼能认出是哪张。 */
-    private const val SESSION_THUMB_DP = 44f
+    /** 会话图片条高度：所有图按这个高度等比缩放，宽幅图更宽、竖幅图更窄，不再裁成方框。 */
+    private const val SESSION_STRIP_HEIGHT_DP = 44f
+    /** 未取到字节的占位图按正方形放，取到后按解码位图真实宽高比换算宽度。 */
+    private const val SESSION_THUMB_PLACEHOLDER_DP = 44f
+    /** 会话图片条缩略图圆角。 */
+    private const val SESSION_THUMB_RADIUS_DP = 8f
+    /** 相邻缩略图间距。 */
+    private const val SESSION_THUMB_GAP_DP = 6f
     /** 会话图片条最多几张：与 lib/native/history.mjs 的 IMAGE_STRIP_LIMIT 对齐。 */
     private const val SESSION_IMAGE_LIMIT = 30
+    /** 查看器底部图片带高度：比会话图条小一档，仍一眼能认出是哪张。 */
+    private const val VIEWER_STRIP_HEIGHT_DP = 44f
+    /** 当前张的边框宽度：图片带上用来标出正在看哪张。 */
+    private const val VIEWER_STRIP_ACTIVE_STROKE_DP = 2f
     /** 拍照请求码：过滤其它来源的 activity 结果。 */
     private const val CAMERA_REQUEST_CODE = 2201
     /** 到底容差：内容增长带来的高度抖动不算离底，用户得真的往上滑才暂停跟随。 */
@@ -178,7 +192,7 @@ class NativeChatView(private val activity: Activity, private val shell: ShellAct
       format = { firstSentence(it) },
       renderToolInput = { name, args -> renderToolInput(name, args) },
       toolPreview = { name, args -> toolPreview(name, args) },
-      onLink = { url -> shell.openExternal(url) },
+      onLink = { url -> handleChatLink(url) },
     )
   }
   private val streamClient: NativeStreamClient
@@ -231,7 +245,15 @@ class NativeChatView(private val activity: Activity, private val shell: ShellAct
   private val sessionImages = ArrayList<JSONObject>()
   /** attachmentId → 缩略图：只在本会话内复用，换会话清掉，不回收还挂在图条上的位图。 */
   private val sessionThumbs = HashMap<String, Bitmap>()
-  private lateinit var sessionImageStrip: LinearLayout
+  /** 外层 FrameLayout 让 +N 角标压在横向滚动区右侧，不占滚动内容的位置。 */
+  private lateinit var sessionImageStrip: FrameLayout
+  /** 横向滚动区，+N 计数按它的实测宽度算未铺出的张数。 */
+  private lateinit var sessionImageScroller: android.widget.HorizontalScrollView
+  /** 右下角 +N：超出一屏的张数，点它滚到第一张未铺出的图。 */
+  private lateinit var sessionImageMore: TextView
+  /** 大图查看器底部的图片带，与会话图条同源同一套缩略图缓存。 */
+  private lateinit var viewerStrip: android.widget.HorizontalScrollView
+  private var viewerStripRow: LinearLayout? = null
   private var sessionImageDialog: Dialog? = null
   private var sessionImageIndex = 0
   /** 查看器持有的三样：位图归对话框独占，关窗时回收；缩略图仍留在会话缓存里。 */
@@ -284,6 +306,15 @@ class NativeChatView(private val activity: Activity, private val shell: ShellAct
   /** 排队消息坞：输入区上方，读写走 lib/native/queue，本页只画。 */
   private lateinit var queueDock: QueueDockView
   private var lastCommandQuery = ""
+  /** 加号面板的完整行（静态行 + 技能 + 指令）：过滤时从这份全量派生，不被上一次过滤结果累坏。 */
+  private var attachGroups: List<NativeInlinePanel.Group> = emptyList()
+  /** 技能与指令两组各自异步到齐，先到的先存着，两组都到后才按固定顺序合并。 */
+  private var attachSkillGroup: NativeInlinePanel.Group? = null
+  private var attachCommandGroup: NativeInlinePanel.Group? = null
+  /** 加号面板当前搜索词：异步行后到时按它重过滤，保住用户输入。 */
+  private var attachQuery = ""
+  /** 加号面板每次打开递增：异步回包只认最后一次请求，切会话/重开不会把旧目录写回面板。 */
+  private var attachRequestSeq = 0
   /** 当前模型（能力端点的 current）：provider + model，用于 chip 文案与高亮。 */
   private var modelProvider = ""
   private var modelName = ""
@@ -524,7 +555,8 @@ class NativeChatView(private val activity: Activity, private val shell: ShellAct
     bar.addView(permBtn, LinearLayout.LayoutParams(
       Theme.dp(activity, SMALL_BTN_DP), Theme.dp(activity, SMALL_BTN_DP),
     ).apply { marginStart = Theme.dp(activity, 6f) })
-    // 模式 chip：只读纯文字，内容由会话里出现的工具名决定（见 noteToolMode）。
+    // 模式 chip：只读纯文字，显示宿主给这条会话的模式名（见 loadCurrentMode）。
+    // 不再按工具名猜 PTC / 原生——那只是工具呈现方式，不是 DSH 的模式。
     modeChip = Theme.text(activity, 10.5f, palette.muted).apply {
       text = ""
       gravity = Gravity.CENTER_VERTICAL
@@ -612,17 +644,29 @@ class NativeChatView(private val activity: Activity, private val shell: ShellAct
     ).apply { topMargin = Theme.dp(activity, 4f) })
     // 会话图片条：composer 的第一子行，贴在输入框上方。空时 GONE，不顶动输入区；
     // 不用浮层覆盖列表——网页版那套 pointer-events 穿透在真机上代价太大。
-    sessionImageStrip = LinearLayout(activity).apply {
-      orientation = LinearLayout.HORIZONTAL
+    sessionImageStrip = FrameLayout(activity).apply {
       visibility = View.GONE
       // composer 已有 10dp 内边距，这里再补 10dp，缩略图左边距才与输入卡文字对齐。
       setPadding(Theme.dp(activity, 10f), 0, Theme.dp(activity, 10f), 0)
-      addView(android.widget.HorizontalScrollView(activity).apply {
-        isHorizontalScrollBarEnabled = false
+      sessionImageScroller = imageScrollView {
         addView(LinearLayout(activity).apply { orientation = LinearLayout.HORIZONTAL })
-      }, LinearLayout.LayoutParams(
+      }
+      addView(sessionImageScroller, FrameLayout.LayoutParams(
         ViewGroup.LayoutParams.MATCH_PARENT, ViewGroup.LayoutParams.WRAP_CONTENT,
       ))
+      sessionImageMore = Theme.text(activity, 11f, palette.muted).apply {
+        visibility = View.GONE
+        gravity = Gravity.CENTER
+        background = Theme.rounded(palette.paper, Theme.dp(activity, 10f).toFloat())
+        setPadding(Theme.dp(activity, 8f), Theme.dp(activity, 4f), Theme.dp(activity, 8f), Theme.dp(activity, 4f))
+        setOnClickListener { scrollToFirstHiddenImage() }
+      }
+      addView(sessionImageMore, FrameLayout.LayoutParams(
+        ViewGroup.LayoutParams.WRAP_CONTENT, ViewGroup.LayoutParams.WRAP_CONTENT,
+      ).apply {
+        gravity = Gravity.END or Gravity.CENTER_VERTICAL
+        marginEnd = Theme.dp(activity, 6f)
+      })
     }
     composer.addView(sessionImageStrip, 0, LinearLayout.LayoutParams(
       ViewGroup.LayoutParams.MATCH_PARENT, ViewGroup.LayoutParams.WRAP_CONTENT,
@@ -828,9 +872,41 @@ class NativeChatView(private val activity: Activity, private val shell: ShellAct
   private fun loadWave2() {
     loadQueue()
     loadCurrentModel()
+    loadCurrentMode()
     loadTeamState()
     startCardPoll()
     startQueuePoll()
+  }
+
+  /**
+   * 模式芯片取宿主给的当前会话 preset。清单靠 [NativeModeMemory] 缓存在本机，
+   * 每个进程每台机器只同步一次；带 sessionId 的那次读当前模式，每次进会话都要做。
+   * 读不到模式时留空——显示一个猜出来的名字比不显示更误导。
+   */
+  private fun loadCurrentMode() {
+    val sessionId = shell.currentSessionId
+    if (sessionId.isEmpty()) return
+    NativeModeMemory.syncOnce(context, shell.currentServerId, shell.relayPort, sessionId) { snap ->
+      post {
+        if (!session.belongsTo(sessionId)) return@post
+        val id = snap.current.ifEmpty { snap.defaultId }
+        val name = snap.modes.firstOrNull { it.id == id }?.name.orEmpty()
+        modeChip.text = if (name.isEmpty()) "" else NativeModeMemory.shortName(name)
+      }
+    }
+  }
+
+  /** 新建会话拿到 id 后再读一次宿主：新会话的 preset 可能与宿主默认不同。 */
+  fun applyCurrentMode(serverId: String, sessionId: String) {
+    if (sessionId.isEmpty()) return
+    NativeModeMemory.syncOnce(context, serverId, shell.relayPort, sessionId) { snap ->
+      post {
+        if (!session.belongsTo(sessionId)) return@post
+        val id = snap.current.ifEmpty { snap.defaultId }
+        val name = snap.modes.firstOrNull { it.id == id }?.name.orEmpty()
+        modeChip.text = if (name.isEmpty()) "" else NativeModeMemory.shortName(name)
+      }
+    }
   }
 
   /** 点输入区外退出输入模式；点在 composer 内不拦，免得打断打字与按钮。 */
@@ -902,8 +978,8 @@ class NativeChatView(private val activity: Activity, private val shell: ShellAct
    * renderSessionImages 靠外层取 row；连外层一起清会让后续所有图片清单都画不出来。
    */
   private fun clearSessionImageRow() {
-    val scroller = sessionImageStrip.getChildAt(0) as? android.widget.HorizontalScrollView ?: return
-    (scroller.getChildAt(0) as? LinearLayout)?.removeAllViews()
+    (sessionImageScroller.getChildAt(0) as? LinearLayout)?.removeAllViews()
+    sessionImageMore.visibility = View.GONE
   }
 
   /** 换会话：清消息区与所有轮次状态，重新拉历史、重连流。 */
@@ -1675,6 +1751,95 @@ class NativeChatView(private val activity: Activity, private val shell: ShellAct
   private fun toolTitle(name: String): String = toolText.toolTitle(name)
   private fun humanizeToolName(name: String): String = toolText.humanizeToolName(name)
   private fun toolPreview(name: String, args: String): String = toolText.toolPreview(name, args)
+
+  // ---- 聊天页文件路径点击 → App 内预览页 ----
+
+  /** 当前线路回环基址。与「本轮产物」区同一拼法，token 由 LineRelay 自动补。 */
+  private fun artifactBaseUrl(): String {
+    val port = shell.relayPort
+    return if (port > 0) "http://" + NativeStreamClient.hostFor(port) + ":" + port else ""
+  }
+
+  /** 拼预览页 URL：path 必须是工作区绝对路径，name 决定渲染语言与标题。 */
+  private fun artifactPreviewUrl(path: String, name: String): String {
+    val base = artifactBaseUrl().trimEnd('/')
+    if (base.isEmpty() || path.isEmpty()) return ""
+    return base + RightDrawerView.ARTIFACT_PREVIEW_PATH +
+      "?path=" + Uri.encode(path) + "&name=" + Uri.encode(name.ifEmpty { path.substringAfterLast('/') })
+  }
+
+  /**
+   * Markdown 链接分流。带 scheme 的外链交系统；本地绝对路径走 App 内预览页。
+   *
+   * openExternal 底层是 opener().open_url()，只认带 scheme 的 URL；
+   * 相对路径没有解析基准，落到系统只会弹「打不开这个链接」。这里显式只放
+   * 绝对路径进预览，相对路径保持原行为，等会话带出工作目录再补。
+   */
+  private fun handleChatLink(url: String) {
+    val raw = url.trim()
+    if (raw.isEmpty()) return
+    val lower = raw.lowercase(Locale.ROOT)
+    if (lower.startsWith("http://") || lower.startsWith("https://") ||
+      lower.startsWith("mailto:") || lower.startsWith("tel:") ||
+      lower.startsWith("dshpocket://") || lower.startsWith("file://")) {
+      shell.openExternal(raw)
+      return
+    }
+    // 绝对路径（POSIX / Windows 盘符 / 用户目录）才预览；其余仍交系统，避免误判。
+    val isAbs = raw.startsWith("/") || raw.startsWith("~") ||
+      Regex("^[A-Za-z]:[\\\\/]").containsMatchIn(raw)
+    if (isAbs && RightDrawerView.isPreviewable(raw)) {
+      val previewUrl = artifactPreviewUrl(raw, raw.substringAfterLast('/').substringAfterLast('\\'))
+      if (previewUrl.isNotEmpty()) {
+        shell.showArtifactPreview(raw.substringAfterLast('/').substringAfterLast('\\'), previewUrl)
+        return
+      }
+    }
+    shell.openExternal(raw)
+  }
+
+  /** read / edit 卡路径点击的统一动作：不可预览的文件仍交系统。 */
+  private fun openFilePath(path: String) {
+    val raw = path.trim()
+    if (raw.isEmpty()) return
+    if (RightDrawerView.isPreviewable(raw)) {
+      val previewUrl = artifactPreviewUrl(raw, raw.substringAfterLast('/').substringAfterLast('\\'))
+      if (previewUrl.isNotEmpty()) {
+        shell.showArtifactPreview(raw.substringAfterLast('/').substringAfterLast('\\'), previewUrl)
+        return
+      }
+    }
+    shell.openExternal(raw)
+  }
+
+  /** 从工具参数里取文件路径：read/edit/write 的字段名按工具实现取第一个非空。 */
+  private fun pathFromArgs(args: String): String {
+    if (args.isBlank()) return ""
+    val obj = runCatching { JSONObject(args) }.getOrNull() ?: return ""
+    for (key in arrayOf("path", "file_path", "filePath")) {
+      val v = obj.optString(key, "")
+      if (v.isNotEmpty() && v != "null") return v
+    }
+    return ""
+  }
+
+  /**
+   * edit 卡头部加一行可点路径。路径用强调色与下划线，点击打开预览页；
+   * 只有可预览的文本文件才可点，其余画成普通文字，免得点了没反应。
+   */
+  private fun clickablePathHeader(path: String, body: CharSequence): CharSequence {
+    val display = toolText.relativePath(path)
+    val out = SpannableStringBuilder(display).append('\n').append(body)
+    if (!RightDrawerView.isPreviewable(path)) return out
+    out.setSpan(object : ClickableSpan() {
+      override fun onClick(widget: View) { openFilePath(path) }
+      override fun updateDrawState(ds: TextPaint) {
+        ds.color = palette.clayText
+        ds.isUnderlineText = true
+      }
+    }, 0, display.length, Spanned.SPAN_EXCLUSIVE_EXCLUSIVE)
+    return out
+  }
   private fun relativePath(raw: String): String = toolText.relativePath(raw)
   private fun jstr(o: JSONObject?, key: String, fallback: String = ""): String = toolText.jstr(o, key, fallback)
   private fun oneLine(raw: String): String = toolText.oneLine(raw)
@@ -1718,7 +1883,7 @@ class NativeChatView(private val activity: Activity, private val shell: ShellAct
         // 用 renderInto：表格会渲染成原生 TableLayout，其它块仍是 TextView span。
         val host = LinearLayout(activity).apply { orientation = LinearLayout.VERTICAL }
         Markdown.renderInto(activity, palette, host, answer, thinking = false,
-          onLink = { url -> shell.openExternal(url) })
+          onLink = { url -> handleChatLink(url) })
         // 跨 TextView 的段间距靠容器 margin：正文与正文、正文与工具统一 12dp。
         turn.contentBox.addView(host, LinearLayout.LayoutParams(
           ViewGroup.LayoutParams.MATCH_PARENT, ViewGroup.LayoutParams.WRAP_CONTENT,
@@ -1822,7 +1987,7 @@ class NativeChatView(private val activity: Activity, private val shell: ShellAct
           // 与正文共用 renderInto：只有字号与颜色由 thinking 参数切换，块效果一致。
           val body = LinearLayout(activity).apply { orientation = LinearLayout.VERTICAL }
           Markdown.renderInto(activity, palette, body, full, thinking = true,
-            onLink = { url -> shell.openExternal(url) })
+            onLink = { url -> handleChatLink(url) })
           row.detail.addView(body, LinearLayout.LayoutParams(
             ViewGroup.LayoutParams.MATCH_PARENT, ViewGroup.LayoutParams.WRAP_CONTENT,
           ))
@@ -1885,8 +2050,22 @@ class NativeChatView(private val activity: Activity, private val shell: ShellAct
         hasDiff || hasRead -> {
           // 专用卡只留一张：撤掉流式攒下的通用 IO 卡。
           useSpecialCard(row)
-          if (hasDiff) row.card?.text = renderDiff(diff)
-          else row.card?.text = ReadRender.render(activity, palette, readResult!!)
+          if (hasDiff) {
+            row.card?.text = renderDiff(diff)
+            // edit 卡：diff 正文上方补一行可点的文件路径，点了看完整文件。
+            val path = pathFromArgs(args)
+            val card = row.card
+            if (card != null && path.isNotEmpty()) {
+              card.text = clickablePathHeader(path, card.text)
+              card.movementMethod = LinkMovementMethod.getInstance()
+            }
+          } else {
+            val card = row.card
+            if (card != null) {
+              card.text = ReadRender.render(activity, palette, readResult!!) { openFilePath(it) }
+              card.movementMethod = LinkMovementMethod.getInstance()
+            }
+          }
         }
         else -> {
           if (row.ioCard == null) addIoCard(row)
@@ -1918,7 +2097,6 @@ class NativeChatView(private val activity: Activity, private val shell: ShellAct
     lastToolRows: HashMap<String, Row>, callIdRows: HashMap<String, Row>, indent: Boolean = false,
   ) {
     val name = jstr(b, "name")
-    if (!indent) noteToolMode(name)
     val args = jstr(b, "text")
     val output = jstr(b, "output")
     val diff = jstr(b, "diff")
@@ -2058,7 +2236,7 @@ class NativeChatView(private val activity: Activity, private val shell: ShellAct
     }
     if (md.isEmpty()) md.append("（无可见正文）")
     Markdown.renderInto(activity, palette, row.detail, md.toString(), thinking = false, compact = true,
-      onLink = { url -> shell.openExternal(url) })
+      onLink = { url -> handleChatLink(url) })
     finishRow(row)
     scrollDown()
   }
@@ -2119,24 +2297,12 @@ class NativeChatView(private val activity: Activity, private val shell: ShellAct
     }
   }
 
-  /**
-   * 工具呈现模式只在顶层工具名上判定：PTC 模式模型只看得到 run_code，
-   * native 模式直接暴露 bash/edit/read。PTC 子调用虽也带这些名字，但一旦
-   * 认出 PTC 就不再被子调用回退成原生。
-   */
-  private fun noteToolMode(name: String) {
-    if (name.isEmpty() || modeChip.text == "PTC") return
-    val next = if (name == "run_code" || name == "ptc-dispatch") "PTC" else "原生"
-    if (modeChip.text != next) modeChip.text = next
-  }
-
   /** 落盘后的 tool/result：出结果，带 diff 时同时标增删行数。 */
   private fun handleToolResult(data: JSONObject?) {
     val d = data ?: return
     val turn = currentTurn()
     val message = d.optJSONObject("message")
     val name = message?.optString("name") ?: ""
-    noteToolMode(name)
     val error = d.optString("error", "")
     // 结果里的 toolCallId 与 chunk.id 不是同一个值；按到达顺序回填第一张已完成的结果行。
     val key = renderState.pickResultKey(turn.state, turn.toolRows.keys)
@@ -2921,7 +3087,10 @@ class NativeChatView(private val activity: Activity, private val shell: ShellAct
     }
   }
 
-  /** 画出当前会话的图片条。清单变了就换代次，旧回调不再往新条子上画。 */
+  /**
+   * 画出当前会话的图片条。缩略图按解码位图的真实宽高比等比缩放，固定栏高不变：
+   * 横幅图宽、竖幅图窄，不再一律裁成方框。清单变了就换代次，旧回调不再往新条子上画。
+   */
   private fun renderSessionImages(sessionId: String, images: JSONArray) {
     val generation = ++sessionImageGeneration
     sessionImages.clear()
@@ -2930,33 +3099,22 @@ class NativeChatView(private val activity: Activity, private val shell: ShellAct
       if (ref.optString("attachmentId", "").isEmpty()) continue
       sessionImages.add(ref)
     }
-    val row = (sessionImageStrip.getChildAt(0) as? android.widget.HorizontalScrollView)
-      ?.getChildAt(0) as? LinearLayout ?: return
+    val row = sessionImageScroller.getChildAt(0) as? LinearLayout ?: return
     row.removeAllViews()
     if (sessionImages.isEmpty()) {
       sessionImageStrip.visibility = View.GONE
       return
     }
     sessionImageStrip.visibility = View.VISIBLE
+    val stripHeightPx = Theme.dp(activity, SESSION_STRIP_HEIGHT_DP)
     for ((index, ref) in sessionImages.withIndex()) {
       val id = ref.optString("attachmentId", "")
-      val view = ImageView(activity).apply {
-        scaleType = ImageView.ScaleType.CENTER_CROP
-        background = Theme.rounded(palette.surface2, Theme.dp(activity, STRIP_RADIUS_DP).toFloat())
-        clipToOutline = true
-        outlineProvider = object : ViewOutlineProvider() {
-          override fun getOutline(target: View, outline: Outline) {
-            outline.setRoundRect(0, 0, target.width, target.height, Theme.dp(activity, STRIP_RADIUS_DP).toFloat())
-          }
-        }
-        contentDescription = "会话图片 " + ref.optString("name", "").ifEmpty { id.take(8) }
-        sessionThumbs[id]?.let { setImageBitmap(it) }
-        setOnClickListener { showSessionImage(index) }
+      val cached = sessionThumbs[id]
+      val view = sessionThumbView(cached, "会话图片 " + ref.optString("name", "").ifEmpty { id.take(8) }) {
+        showSessionImage(index)
       }
-      row.addView(view, LinearLayout.LayoutParams(
-        Theme.dp(activity, SESSION_THUMB_DP), Theme.dp(activity, SESSION_THUMB_DP),
-      ).apply { if (index > 0) marginStart = Theme.dp(activity, 6f) })
-      if (sessionThumbs.containsKey(id)) continue
+      row.addView(view, thumbParams(cached, stripHeightPx, index > 0))
+      if (cached != null) continue
       NativeAttachment.fetch(shell.relayPort, sessionId, ref) { dataUrl ->
         if (!session.belongsTo(sessionId) || generation != sessionImageGeneration || dataUrl.isNullOrEmpty()) return@fetch
         Thread({
@@ -2968,13 +3126,121 @@ class NativeChatView(private val activity: Activity, private val shell: ShellAct
             if (!session.belongsTo(sessionId) || generation != sessionImageGeneration) return@post
             if (thumb != null) {
               sessionThumbs[id] = thumb
-              view.setImageBitmap(thumb)
+              setSessionThumb(view, thumb, stripHeightPx)
+              refreshSessionImageMore()
             }
           }
         }, "native-session-thumb").apply { isDaemon = true; start() }
       }
     }
+    // 图片宽度可能异步变化，布局完成后再算一次未铺出的张数。
+    row.post { refreshSessionImageMore() }
     if (stickToBottom) post { scrollDown() }
+  }
+
+  /**
+   * 图片条用的横滚容器：无滚动条，且起手就锁住 Activity 的画布手势。
+   *
+   * Activity 的 dispatchTouchEvent 在 ACTION_DOWN 先复位锁、再 super 分发到这里，
+   * 这里立刻锁上，后续 MOVE 就不会被判成开左右侧栏。不锁的话横滑图片会同时把
+   * 抽屉拖出来——用户看到图片没怎么动、侧栏先滑进来了。
+   */
+  private fun imageScrollView(build: android.widget.HorizontalScrollView.() -> Unit) =
+    android.widget.HorizontalScrollView(activity).apply {
+      isHorizontalScrollBarEnabled = false
+      setOnTouchListener { _, event ->
+        if (event.actionMasked == MotionEvent.ACTION_DOWN) shell.lockSwipe(true)
+        false
+      }
+      build()
+    }
+
+  /** 会话图条与查看器图带共用的缩略图：圆角、FIT_CENTER 保留整张图，点按由调用方给。 */
+  private fun sessionThumbView(bitmap: Bitmap?, description: String, onClick: () -> Unit): ImageView =
+    ImageView(activity).apply {
+      scaleType = ImageView.ScaleType.FIT_CENTER
+      background = Theme.rounded(palette.surface2, Theme.dp(activity, SESSION_THUMB_RADIUS_DP).toFloat())
+      clipToOutline = true
+      outlineProvider = object : ViewOutlineProvider() {
+        override fun getOutline(target: View, outline: Outline) {
+          outline.setRoundRect(0, 0, target.width, target.height, Theme.dp(activity, SESSION_THUMB_RADIUS_DP).toFloat())
+        }
+      }
+      contentDescription = description
+      bitmap?.let { setImageBitmap(it) }
+      setOnClickListener { onClick() }
+    }
+
+  /** 缩略图布局宽度：取到位图按真实宽高比算，未取到时先按正方形占位，避免宽度跳变。 */
+  private fun thumbParams(bitmap: Bitmap?, heightPx: Int, withGap: Boolean): LinearLayout.LayoutParams {
+    val widthPx = if (bitmap == null) {
+      Theme.dp(activity, SESSION_THUMB_PLACEHOLDER_DP)
+    } else {
+      (heightPx.toFloat() * bitmap.width / bitmap.height.coerceAtLeast(1))
+        .toInt().coerceAtLeast(Theme.dp(activity, 20f))
+    }
+    return LinearLayout.LayoutParams(widthPx, heightPx).apply {
+      if (withGap) marginStart = Theme.dp(activity, SESSION_THUMB_GAP_DP)
+    }
+  }
+
+  /** 位图到齐后按真实宽高比改布局宽度，不换 View，点按监听与代次都不受影响。 */
+  private fun setSessionThumb(view: ImageView, bitmap: Bitmap, heightPx: Int) {
+    view.setImageBitmap(bitmap)
+    val withGap = (view.layoutParams as? LinearLayout.LayoutParams)?.marginStart ?: 0 > 0
+    view.layoutParams = thumbParams(bitmap, heightPx, withGap)
+  }
+
+  /**
+   * 右侧 +N：用滚动区实测宽度与每张布局宽度算还有几张没铺出来。
+   * 只算「完全落在可视区右侧」的，露出一点点的不算。没有溢出就藏起来。
+   */
+  private fun refreshSessionImageMore() {
+    if (sessionImages.isEmpty()) {
+      sessionImageMore.visibility = View.GONE
+      return
+    }
+    val row = sessionImageScroller.getChildAt(0) as? LinearLayout ?: return
+    // 首帧宽度可能还是 0：主动量一次，别让角标一直不出现。
+    if (sessionImageScroller.width <= 0) {
+      sessionImageScroller.measure(
+        View.MEASURED_STATE_TOO_SMALL, View.MEASURED_STATE_TOO_SMALL,
+      )
+    }
+    val visible = sessionImageScroller.width - sessionImageScroller.paddingLeft - sessionImageScroller.paddingRight
+    if (visible <= 0) return
+    val rightEdge = sessionImageScroller.scrollX + visible
+    var edge = 0
+    var hidden = 0
+    for (i in 0 until row.childCount) {
+      val child = row.getChildAt(i)
+      val lp = child.layoutParams as? LinearLayout.LayoutParams ?: continue
+      edge += lp.marginStart + lp.width
+      if (edge > rightEdge) hidden += 1
+    }
+    if (hidden > 0) {
+      sessionImageMore.text = "+$hidden"
+      sessionImageMore.visibility = View.VISIBLE
+    } else {
+      sessionImageMore.visibility = View.GONE
+    }
+  }
+
+  /** 点 +N 滚到第一张还没完整铺出来的图，让被藏起来的那些进入视野。 */
+  private fun scrollToFirstHiddenImage() {
+    val row = sessionImageScroller.getChildAt(0) as? LinearLayout ?: return
+    val visible = sessionImageScroller.width
+    var edge = sessionImageScroller.paddingLeft
+    for (i in 0 until row.childCount) {
+      val child = row.getChildAt(i)
+      val lp = child.layoutParams as? LinearLayout.LayoutParams ?: continue
+      val start = edge + lp.marginStart
+      edge = start + lp.width
+      if (start + lp.width > visible) {
+        sessionImageScroller.smoothScrollTo(start, 0)
+        return
+      }
+    }
   }
 
   /** 点会话图条看大图：整屏 Dialog + 前后翻页，Esc / 返回键先收它。 */
@@ -3024,6 +3290,15 @@ class NativeChatView(private val activity: Activity, private val shell: ShellAct
         setOnClickListener { stepSessionImage(1) }
       })
     }
+    // 查看器底部图片带：与会话图条同一套缩略图，点哪张就跳到哪张，当前张描边高亮。
+    viewerStripRow = LinearLayout(activity).apply { orientation = LinearLayout.HORIZONTAL }
+    viewerStrip = imageScrollView {
+      setBackgroundColor(palette.surface)
+      addView(viewerStripRow, ViewGroup.LayoutParams(
+        ViewGroup.LayoutParams.WRAP_CONTENT, ViewGroup.LayoutParams.WRAP_CONTENT,
+      ))
+      setPadding(Theme.dp(activity, 10f), Theme.dp(activity, 6f), Theme.dp(activity, 10f), Theme.dp(activity, 6f))
+    }
     val box = LinearLayout(activity).apply {
       orientation = LinearLayout.VERTICAL
       setBackgroundColor(palette.paper)
@@ -3032,7 +3307,10 @@ class NativeChatView(private val activity: Activity, private val shell: ShellAct
       ))
       addView(nav, LinearLayout.LayoutParams(
         ViewGroup.LayoutParams.MATCH_PARENT, ViewGroup.LayoutParams.WRAP_CONTENT,
-      ).apply { bottomMargin = Theme.dp(activity, 12f) })
+      ).apply { bottomMargin = Theme.dp(activity, 8f) })
+      addView(viewerStrip, LinearLayout.LayoutParams(
+        ViewGroup.LayoutParams.MATCH_PARENT, ViewGroup.LayoutParams.WRAP_CONTENT,
+      ))
       setOnClickListener { dialog.dismiss() }
     }
     dialog.setContentView(box)
@@ -3046,6 +3324,8 @@ class NativeChatView(private val activity: Activity, private val shell: ShellAct
       sessionViewerFull = null
       sessionViewerPicture = null
       sessionViewerCounter = null
+      viewerStripRow?.removeAllViews()
+      viewerStripRow = null
       if (sessionImageDialog === dialog) sessionImageDialog = null
     }
     dialog.show()
@@ -3053,10 +3333,12 @@ class NativeChatView(private val activity: Activity, private val shell: ShellAct
   }
 
   /** 大图翻页：越界不动，和网页版查看器同一口径。 */
-  private fun stepSessionImage(delta: Int) {
-    val next = sessionImageIndex + delta
-    if (next < 0 || next >= sessionImages.size) return
-    sessionImageIndex = next
+  private fun stepSessionImage(delta: Int) = selectSessionImage(sessionImageIndex + delta)
+
+  /** 查看器内换张：越界不动，只换内容与图片带高亮，不重建 Dialog。 */
+  private fun selectSessionImage(index: Int) {
+    if (index < 0 || index >= sessionImages.size) return
+    sessionImageIndex = index
     sessionImageDialog?.let { refreshSessionViewer(it) }
   }
 
@@ -3067,6 +3349,7 @@ class NativeChatView(private val activity: Activity, private val shell: ShellAct
     val ref = sessionImages.getOrNull(sessionImageIndex) ?: return
     sessionViewerCounter?.text = (sessionImageIndex + 1).toString() + " / " + sessionImages.size.toString()
     sessionThumbs[ref.optString("attachmentId", "")]?.let { sessionViewerPicture?.setImageBitmap(it) }
+    renderViewerStrip()
     NativeAttachment.fetch(shell.relayPort, sessionId, ref) { dataUrl ->
       if (sessionImageDialog !== dialog || gen != sessionViewerGen || !session.belongsTo(sessionId) || dataUrl.isNullOrEmpty()) return@fetch
       Thread({
@@ -3089,6 +3372,53 @@ class NativeChatView(private val activity: Activity, private val shell: ShellAct
           }
         }
       }, "native-session-full").apply { isDaemon = true; start() }
+    }
+  }
+
+  /**
+   * 查看器底部图片带：每会话只画这一条，当前张描边高亮、横向居中滚动到可见位置。
+   * 缩略图来自会话缓存，缺字节的先放占位，后台按引用补齐后只更新那一格。
+   */
+  private fun renderViewerStrip() {
+    val row = viewerStripRow ?: return
+    row.removeAllViews()
+    val stripHeightPx = Theme.dp(activity, VIEWER_STRIP_HEIGHT_DP)
+    for ((index, ref) in sessionImages.withIndex()) {
+      val id = ref.optString("attachmentId", "")
+      val cached = sessionThumbs[id]
+      val active = index == sessionImageIndex
+      // 查看器已开着：只切当前张并重画图片带，不能再次 showSessionImage 重开一个 Dialog。
+      val view = sessionThumbView(cached, "查看第 " + (index + 1) + " 张") { selectSessionImage(index) }
+      view.background = Theme.rounded(
+        palette.surface2,
+        Theme.dp(activity, SESSION_THUMB_RADIUS_DP).toFloat(),
+        if (active) palette.clay else palette.line,
+        if (active) Theme.dp(activity, VIEWER_STRIP_ACTIVE_STROKE_DP).toFloat() else 0f,
+      )
+      row.addView(view, thumbParams(cached, stripHeightPx, index > 0))
+      if (cached != null) continue
+      NativeAttachment.fetch(shell.relayPort, renderedSessionId, ref) { dataUrl ->
+        if (dataUrl.isNullOrEmpty() || viewerStripRow !== row || sessionImageDialog == null) return@fetch
+        Thread({
+          val thumb = runCatching {
+            val bytes = Base64.decode(dataUrl.substring(dataUrl.indexOf(',') + 1), Base64.NO_WRAP)
+            decodeThumb(bytes)
+          }.getOrNull()
+          post {
+            if (viewerStripRow !== row || sessionImageDialog == null) return@post
+            if (thumb != null) {
+              sessionThumbs[id] = thumb
+              setSessionThumb(view, thumb, stripHeightPx)
+              refreshSessionImageMore()
+            }
+          }
+        }, "native-viewer-thumb").apply { isDaemon = true; start() }
+      }
+    }
+    viewerStrip.post {
+      val child = row.getChildAt(sessionImageIndex) ?: return@post
+      val target = child.left + child.width / 2 - viewerStrip.width / 2
+      viewerStrip.smoothScrollTo(target.coerceAtLeast(0), 0)
     }
   }
 
@@ -3376,11 +3706,23 @@ class NativeChatView(private val activity: Activity, private val shell: ShellAct
   // ---- 附件：相册 / 文件选择与图片压缩 ----
 
   /**
-   * 加号菜单：按设计稿列拍照 / 媒体 / 文件 / 目标 / 计划 / 权限 / 上下文行。
-   * 媒体行的原图与压缩是同一批图片的两种尺寸档，切换写回 [attachOriginal] 状态；
-   * 文件仍走 OpenDocument（文本 mime 不会被图片压缩路径丢掉），命令目录异步补进同一面板。
+   * 加号菜单：静态行 + 当前会话可见的全部技能 + 宿主命令目录，共用一个带搜索框的面板。
+   *
+   * 输入框敲 `/` 时 [attachSlashWatcher] 也调这里，把 `/` 后的词作为 [query] 注入搜索框：
+   * 展开的是同一个面板，不是另起的命令弹层。技能和指令行点击统一走 [insertSlash] 补全输入框，
+   * 用户补完参数再发送；静态快捷行仍保持原来的直接执行。
    */
-  private fun openAttachSheet() {
+  private fun openAttachSheet(query: String = "") {
+    if (inlinePanel.isOpen()) {
+      // 面板已展开（边打字边过滤）：只同步搜索词，不重复拉两份目录。
+      attachQuery = query
+      inlinePanel.setQuery(query)
+      return
+    }
+    val seq = ++attachRequestSeq
+    attachQuery = query
+    attachSkillGroup = null
+    attachCommandGroup = null
     val rows = ArrayList<NativeInlinePanel.Row>()
     rows.add(NativeInlinePanel.Row(
       "图片",
@@ -3410,30 +3752,88 @@ class NativeChatView(private val activity: Activity, private val shell: ShellAct
       rows.add(NativeInlinePanel.Row("清空已选图片", sub = attachments.size.toString() + " 张") { clearAttachments() })
     }
     val localGroups = listOf(NativeInlinePanel.Group("", rows))
-    inlinePanel.show(attachBtn, NativeInlinePanel.PanelConfig("", groups = localGroups))
-    // 命令目录由宿主决定，不硬编码：拉到后把动态行补到本地行后面，只刷新列表保住面板位置。
+    attachGroups = localGroups
+    inlinePanel.show(attachBtn, NativeInlinePanel.PanelConfig(
+      "",
+      searchHint = "搜索技能与指令",
+      groups = localGroups,
+      onQueryChanged = { q -> filterAttachGroups(q) },
+    ))
+    if (query.isNotEmpty()) inlinePanel.setQuery(query)
     val sessionId = shell.currentSessionId
     if (sessionId.isEmpty()) return
-    val body = JSONObject().put("action", "commands.list").put("sessionId", sessionId)
-    NativeCapabilities.call(shell.relayPort, body) { result -> post {
-      if (!result.optBoolean("ok") || !inlinePanel.isOpen()) return@post
+    fetchAttachCatalogs(sessionId, seq, localGroups)
+  }
+
+  /** 技能与指令各自异步拉取：任一失败只省掉对应分组，不影响静态行与另一个目录。 */
+  private fun fetchAttachCatalogs(sessionId: String, seq: Int, localGroups: List<NativeInlinePanel.Group>) {
+    val skillsBody = JSONObject().put("action", "skills.list").put("sessionId", sessionId)
+    NativeCapabilities.call(shell.relayPort, skillsBody) { result -> post {
+      if (seq != attachRequestSeq || !inlinePanel.isOpen()) return@post
+      if (!result.optBoolean("ok")) return@post
       val items = result.optJSONArray("items") ?: JSONArray()
-      if (items.length() == 0) return@post
+      val skills = ArrayList<NativeInlinePanel.Row>()
+      for (i in 0 until items.length()) {
+        val s = items.optJSONObject(i) ?: continue
+        val name = s.optString("name", "")
+        if (name.isEmpty()) continue
+        val line = "/" + name
+        val desc = s.optString("description", "")
+        val whenToUse = s.optString("whenToUse", "")
+        val sub = if (whenToUse.isNotEmpty() && whenToUse != desc) desc + " · " + whenToUse else desc
+        skills.add(NativeInlinePanel.Row(line, sub = sub) { insertSlash(line) })
+      }
+      if (skills.isNotEmpty()) attachSkillGroup = NativeInlinePanel.Group("技能", skills)
+      mergeAttachGroups(localGroups, seq)
+    } }
+    val commandsBody = JSONObject().put("action", "commands.list").put("sessionId", sessionId)
+    NativeCapabilities.call(shell.relayPort, commandsBody) { result -> post {
+      if (seq != attachRequestSeq || !inlinePanel.isOpen()) return@post
+      if (!result.optBoolean("ok")) return@post
+      val items = result.optJSONArray("items") ?: JSONArray()
       val commands = ArrayList<NativeInlinePanel.Row>()
       for (i in 0 until items.length()) {
         val c = items.optJSONObject(i) ?: continue
         val name = c.optString("name", "")
         if (name.isEmpty()) continue
-        val line = "/" + name
+        val line = if (name.startsWith("/")) name else "/" + name
         val desc = c.optString("description", "")
-        commands.add(NativeInlinePanel.Row(line, sub = desc) {
-          inlinePanel.dismiss()
-          input.setText("")
-          runCommand(line)
-        })
+        commands.add(NativeInlinePanel.Row(line, sub = desc) { insertSlash(line) })
       }
-      inlinePanel.updateGroups(localGroups + NativeInlinePanel.Group("指令", commands))
+      if (commands.isNotEmpty()) attachCommandGroup = NativeInlinePanel.Group("指令", commands)
+      mergeAttachGroups(localGroups, seq)
     } }
+  }
+
+  /** 两组都按「技能 → 指令」的固定顺序合并；先到的先存，不按网络回包顺序排。 */
+  private fun mergeAttachGroups(localGroups: List<NativeInlinePanel.Group>, seq: Int) {
+    if (seq != attachRequestSeq || !inlinePanel.isOpen()) return
+    val groups = ArrayList<NativeInlinePanel.Group>(localGroups)
+    attachSkillGroup?.let { groups.add(it) }
+    attachCommandGroup?.let { groups.add(it) }
+    attachGroups = groups
+    filterAttachGroups(attachQuery)
+  }
+
+  /** 面板内本地过滤：名称与描述都参与，忽略大小写；空分组不画，行数变了由 updateGroups 重算高度。 */
+  private fun filterAttachGroups(query: String) {
+    attachQuery = query
+    val q = query.trim().lowercase(Locale.ROOT)
+    val filtered = if (q.isEmpty()) attachGroups else attachGroups.mapNotNull { group ->
+      val rows = group.rows.filter { row ->
+        (row.label + " " + row.sub.orEmpty()).lowercase(Locale.ROOT).contains(q)
+      }
+      if (rows.isEmpty()) null else group.copy(rows = rows)
+    }
+    inlinePanel.updateGroups(filtered)
+  }
+
+  /** 点选技能 / 指令行：把 `/name ` 补进输入框并聚焦，用户接着补参数再发送。 */
+  private fun insertSlash(line: String) {
+    inlinePanel.dismiss()
+    input.setText(line + " ")
+    input.setSelection(input.text.length)
+    input.requestFocus()
   }
 
   /** 权限预设档位的机器值 → 中文文案，供 header 与预设行共用。 */
@@ -4255,7 +4655,7 @@ class NativeChatView(private val activity: Activity, private val shell: ShellAct
     modelLabel.text = short
   }
 
-  /** 输入框以 / 开头就查命令列表：命令由宿主执行，选中后清空输入。 */
+  /** 输入框以 `/` 开头就展开加号面板过滤技能与指令，点选补全到输入框。 */
   private fun attachSlashWatcher() {
     input.addTextChangedListener(object : android.text.TextWatcher {
       override fun beforeTextChanged(s: CharSequence?, start: Int, count: Int, after: Int) = Unit
@@ -4269,37 +4669,10 @@ class NativeChatView(private val activity: Activity, private val shell: ShellAct
         }
         if (text == lastCommandQuery) return
         lastCommandQuery = text
-        openCommandSheet(text)
+        // 展开加号面板本身（带搜索框与技能/指令分组），把 `/` 后的词注入搜索框边打边过滤。
+        openAttachSheet(text.removePrefix("/"))
       }
     })
-  }
-
-  private fun openCommandSheet(query: String) {
-    val sessionId = shell.currentSessionId
-    if (sessionId.isEmpty()) return
-    val body = JSONObject().put("action", "commands.list").put("sessionId", sessionId)
-    NativeCapabilities.call(shell.relayPort, body) { result -> post {
-      if (!result.optBoolean("ok")) {
-        android.util.Log.i("DshPocket", "commands.list 失败")
-        return@post
-      }
-      val items = result.optJSONArray("items") ?: JSONArray()
-      val rows = ArrayList<NativeSheet.Item>()
-      for (i in 0 until items.length()) {
-        val c = items.optJSONObject(i) ?: continue
-        val name = c.optString("name", "")
-        if (name.isEmpty()) continue
-        val line = if (name.startsWith("/")) name else "/" + name
-        if (query.length > 1 && !line.lowercase(Locale.ROOT).startsWith(query.lowercase(Locale.ROOT))) continue
-        val hint = c.optJSONObject("input")?.optString("hint", "") ?: ""
-        val desc = c.optString("description", "")
-        rows.add(NativeSheet.Item(label = line, sub = if (hint.isNotEmpty()) hint else desc) {
-          input.setText("")
-          runCommand(line)
-        })
-      }
-      if (rows.isNotEmpty()) sheet.show(this, "命令", rows)
-    } }
   }
 
   /** 执行一条斜杠命令，结果回一行系统提示（宿主执行结果不保证有正文）。 */

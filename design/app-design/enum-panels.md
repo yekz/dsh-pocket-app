@@ -58,8 +58,12 @@
 | 权限 /permission | 默认行 | 标题「权限 /permission」，说明「切换当前权限档位」，转权限面板 | NativeChatView.kt:1831-1833 |
 | /acp | 默认行 | 标题「/acp」，说明「查看上下文压缩状态」 | NativeChatView.kt:1834-1836 |
 | 清空已选图片 | `attachments` 非空 | 标题「清空已选图片」，说明「<N> 张」 | NativeChatView.kt:1837-1839 |
-| 指令组 | `commands.list` 返回 items 非空 | 分组「指令」。每行 `/<name>` + description，点行执行命令 | NativeChatView.kt:1842-1864 |
-| 面板定高 | 打开面板 / 内容变化 | 视口只落完整项，最多 8 项；`updateGroups` 后重算高度与位置，行数超出视口才开滚动条，不在行中间截断 | NativeInlinePanel.kt `layoutSheet` |
+| 技能组 | `skills.list` 返回 items 非空 | 分组「技能」，排在静态行之后、指令组之前。每行 `/<name>` + description；有 `whenToUse` 时拼成「description · whenToUse」。点行走 `insertSlash` 把 `/name ` 补进输入框，不直接执行 | NativeChatView.kt `fetchAttachCatalogs` |
+| 指令组 | `commands.list` 返回 items 非空 | 分组「指令」。每行 `/<name>` + description，点行同样走 `insertSlash` 补全输入框，用户补完参数再发送 | NativeChatView.kt `fetchAttachCatalogs` |
+| 搜索框 | 展开加号面板 | 标题留空省一行；搜索框 hint「搜索技能与指令」，单行 EditText。名称与描述都参与过滤，忽略大小写；空分组不画 | NativeInlinePanel.kt `buildSearch`；NativeChatView.kt `filterAttachGroups` |
+| 斜杠联动 | 输入框以 `/` 开头且无空格换行 | 展开同一个加号面板，`/` 后的词注入搜索框边打边过滤，不另起命令弹层 | NativeChatView.kt `attachSlashWatcher` / `openAttachSheet` |
+| 面板定高 | 打开面板 / 过滤 / 内容变化 | 视口只落完整项，最多 8 项；`updateGroups` 后重算高度与位置，行数超出视口才开滚动条，不在行中间截断 | NativeInlinePanel.kt `layoutSheet` |
+| 异步合并 | 技能与指令先后回包 | 先到先存，固定按「技能 → 指令」顺序合并；seq 只认最后一次打开，切会话不回写旧目录 | NativeChatView.kt `mergeAttachGroups` |
 
 注：这些行同样没有图标字段，也没有开关。`Row` 不支持 icon。见 NativeInlinePanel.kt:26-35。
 
@@ -67,11 +71,11 @@
 
 | 情况名 | 触发条件 | 显示内容 | 源码 |
 |---|---|---|---|
-| 触发 | 输入框以 `/` 开头，且不含空格与换行 | `attachSlashWatcher` 调 `openCommandSheet` | NativeChatView.kt:2621-2637 |
-| 列表容器 | `commands.list` 成功且行非空 | `NativeSheet.show(this, "命令", rows)` | NativeChatView.kt:2640-2665 |
-| 行内容 | 每个 command item | label 为 `/name`，sub 取 `input.hint`，无 hint 取 `description`。按输入前缀过滤 | NativeChatView.kt:2651-2663 |
-| 选中 | 点行 | 清空输入，`runCommand`。回一行系统提示「命令 <line> 已执行」或失败原因 | NativeChatView.kt:2659-2662,2668-2682 |
-| 空态 | 过滤后无行 | 不弹弹层 | NativeChatView.kt:2664 |
+| 触发 | 输入框以 `/` 开头，且不含空格与换行 | `attachSlashWatcher` 调 `openAttachSheet`，展开加号面板并注入搜索词 | NativeChatView.kt `attachSlashWatcher` |
+| 列表容器 | 加号面板（内联面板，非全屏弹层） | 搜索框 hint「搜索技能与指令」；技能组 + 指令组跟在静态行后 | NativeChatView.kt `openAttachSheet` |
+| 行内容 | 技能与命令 item | label 为 `/name`，sub 为 description（技能带 `whenToUse` 时拼接）。按名称与描述模糊过滤，忽略大小写 | NativeChatView.kt `filterAttachGroups` |
+| 选中 | 点技能 / 指令行 | 收起面板，把 `/name ` 补进输入框并聚焦，光标落末尾；不直接执行，用户补完参数再发送 | NativeChatView.kt `insertSlash` |
+| 空态 | 过滤后无行 | 只留静态行与搜索框；面板本身不画空文案 | NativeChatView.kt `filterAttachGroups` |
 
 # 六、提问卡
 

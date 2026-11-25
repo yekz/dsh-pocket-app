@@ -205,7 +205,7 @@ test('工作区抬头右侧挂新建会话加号，点击不误触折叠', () =>
   );
   // 转发给壳：带上机器 id 与工作区 id，跨机器由壳决定先切后建。
   assert.ok(
-    shell.includes('fun newSession(serverId: String, workspaceId: String)'),
+    shell.includes('fun newSession(serverId: String, workspaceId: String, agentPreset: String? = null)'),
     '壳要有 newSession 转发入口',
   );
 });

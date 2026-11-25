@@ -4,7 +4,12 @@
 
 import test from 'node:test';
 import assert from 'node:assert/strict';
+import { readFileSync } from 'node:fs';
+import { dirname, join } from 'node:path';
+import { fileURLToPath } from 'node:url';
 import { nativeSource, readNative } from '../helpers/native-source.js';
+
+const root = join(dirname(fileURLToPath(import.meta.url)), '../..');
 
 const chat = nativeSource();
 const chatView = readNative('NativeChatView.kt');
@@ -26,10 +31,11 @@ function bodyOf(source, signature) {
 }
 
 test('图片条是输入框上方的独立子行，不塞进输入 box 也不浮层压列表', () => {
-  assert.match(chat, /sessionImageStrip = LinearLayout\(/, '要建会话图片条');
+  assert.match(chat, /sessionImageStrip = FrameLayout\(/, '外层用 FrameLayout 才能让 +N 角标压在滚动区右侧');
   assert.match(chat, /composer\.addView\(sessionImageStrip, 0,/, '必须是 composer 第一子行，才能贴在输入区上方');
   assert.doesNotMatch(chat, /box\.addView\(sessionImageStrip/, '塞进输入 box 会顶动输入框高度');
   assert.match(chat, /HorizontalScrollView\(activity\)/, '多图横排可滑');
+  assert.match(chat, /isHorizontalScrollBarEnabled = false/, '横滑但不显示滚动条');
   assert.match(chat, /sessionImageStrip\.visibility = View\.GONE/, '无图时不占位');
 });
 
@@ -47,7 +53,43 @@ test('缩略图按引用现取字节、后台采样解码，失败留占位', ()
   assert.match(render, /NativeAttachment\.fetch\(/, '字节按需取，不跟历史一起搬');
   assert.match(render, /decodeThumb\(/, '缩略图走已有的 inSampleSize 解码');
   assert.match(render, /Thread\(/, '解码不能在 UI 线程');
-  assert.match(render, /contentDescription/, '缩略图要有可读标签');
+  assert.match(bodyOf(chatView, 'private fun sessionThumbView('), /contentDescription/, '缩略图要有可读标签');
+});
+
+test('缩略图按真实宽高比布局，不裁成方框', () => {
+  const render = bodyOf(chatView, 'private fun renderSessionImages(');
+  assert.match(render, /SESSION_STRIP_HEIGHT_DP/, '图片条按固定高度排版');
+  assert.match(chatView, /SESSION_THUMB_DP_PLACEHOLDER|SESSION_THUMB_PLACEHOLDER_DP/, '有占位宽度常量');
+  const view = bodyOf(chatView, 'private fun sessionThumbView(');
+  assert.match(view, /FIT_CENTER/, ' ImageView 用 FIT_CENTER 保留整张图的宽高比');
+  assert.doesNotMatch(view, /CENTER_CROP/, 'CENTER_CROP 会把所有图裁成方框');
+  const params = bodyOf(chatView, 'private fun thumbParams(');
+  assert.match(params, /bitmap\.width/, '宽度来自解码位图的真实宽度');
+  assert.match(params, /bitmap\.height/, '宽度来自解码位图的真实高度');
+  const update = bodyOf(chatView, 'private fun setSessionThumb(');
+  assert.match(update, /layoutParams/, '位图到齐后按真实宽高比改布局宽度');
+});
+
+test('超出屏幕的图不显示滚动条，右侧 +N 报未铺出的张数并可点跳转', () => {
+  const render = bodyOf(chatView, 'private fun renderSessionImages(');
+  assert.match(render, /refreshSessionImageMore\(/, '渲染时更新 +N 角标');
+  const more = bodyOf(chatView, 'private fun refreshSessionImageMore(');
+  assert.match(more, /measure/, '用实测可见宽度算未铺出的张数');
+  assert.match(more, /"\+\$hidden"/, '角标文案是 +N 形式');
+  assert.match(more, /sessionImageMore\.visibility = View\.GONE/, '没有溢出时角标藏起来');
+  const jump = bodyOf(chatView, 'private fun scrollToFirstHiddenImage(');
+  assert.match(jump, /smoothScrollTo/, '点角标滚到第一张未铺出的图');
+});
+
+test('查看器底部有可横滑图片带，当前张高亮、点选即切换', () => {
+  const viewer = bodyOf(chatView, 'private fun showSessionImage(');
+  assert.match(viewer, /viewerStrip/, '查看器底部建图片带');
+  assert.match(bodyOf(chatView, 'private fun imageScrollView('), /isHorizontalScrollBarEnabled = false/, '图片带不显示滚动条');
+  const render = bodyOf(chatView, 'private fun renderViewerStrip(');
+  assert.match(render, /sessionThumbs/, '用会话缩略图缓存画图片带');
+  assert.match(render, /sessionImageIndex/, '当前张由查看器下标决定高亮');
+  assert.match(render, /selectSessionImage\(/, '点带内缩略图在当前 Dialog 内换张，不重开');
+  assert.match(bodyOf(chatView, 'private fun refreshSessionViewer('), /renderViewerStrip\(/, '翻页后图片带跟着重画');
 });
 
 test('点图看大图：可翻页、越界不动，关闭时只回收对话框独占位图', () => {
@@ -55,11 +97,27 @@ test('点图看大图：可翻页、越界不动，关闭时只回收对话框�
   assert.match(viewer, /Dialog\(activity\)/, '全屏查看用 Dialog');
   assert.match(viewer, /MATCH_PARENT, ViewGroup\.LayoutParams\.MATCH_PARENT/, 'Dialog 铺满整屏');
   assert.match(viewer, /stepSessionImage\(/, '支持前后翻页');
-  const step = bodyOf(chatView, 'private fun stepSessionImage(');
-  assert.match(step, /if \(next < 0 \|\| next >= sessionImages\.size\) return/, '越界不动');
+  // stepSessionImage 是单行表达式体：bodyOf 抓不到花括号，直接看声明行。
+  assert.match(chatView, /private fun stepSessionImage\([^)]*\) = selectSessionImage\(/, '翻页走统一的换张入口');
+  const select = bodyOf(chatView, 'private fun selectSessionImage(');
+  assert.match(select, /if \(index < 0 \|\| index >= sessionImages\.size\) return/, '越界不动');
+  assert.match(select, /refreshSessionViewer\(/, '换张只刷新当前 Dialog，不重开');
   assert.match(bodyOf(chatView, 'private fun refreshSessionViewer('), /decodeFull\(/, '大图复用已有采样解码');
   assert.match(viewer, /recycle\(\)/, '关闭时回收对话框独占位图');
   assert.match(viewer, /setOnDismissListener/, '回收挂在关闭回调上');
+});
+
+test('横滑图片条不触发左右侧栏：起手锁住画布手势', () => {
+  const scroller = bodyOf(chatView, 'private fun imageScrollView(');
+  assert.match(scroller, /ACTION_DOWN/, '锁必须发生在起手那一刻');
+  assert.match(scroller, /shell\.lockSwipe\(true\)/, '横滚容器起手就锁住 Activity 的画布横滑');
+  assert.match(nativeSource(), /fun lockSwipe\(locked: Boolean\)/, '壳要有原生入口把锁传给 Activity');
+  const shell = readNative('NativeShell.kt');
+  assert.match(bodyOf(shell, 'override fun lockSwipe('), /MainActivity\)/,
+    '原生入口要写到 Activity 那份 swipeLocked，不能各存一份');
+  const patch = readFileSync(join(root, 'tools', 'patch-android-gradle.mjs'), 'utf8');
+  assert.match(patch, /fun lockSwipe\(locked: Boolean\) \{\s*swipeLocked = locked\s*\}/,
+    'Activity 上要有给原生视图用的公开入口，且与页面桥写同一个字段');
 });
 
 test('换会话、关页都清图片条与缓存，回到底部按钮跟着 composer 高度走', () => {

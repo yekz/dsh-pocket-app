@@ -3,7 +3,7 @@
 // typertGateway.invoke({namespace,method,args,signal})，旧 apiProxy 兼容桥仍在。
 // 本测验证：
 //   ① 路径常量；
-//   ② 6 个 action 各自的宿主调用形状（namespace/method/args 不能错）；
+//   ② 7 个 action 各自的宿主调用形状（namespace/method/args 不能错）；
 //   ③ 信封 ok:false 归一成 JSON error；
 //   ④ 非法 action / 缺参返回 400。
 
@@ -16,6 +16,8 @@ import {
   createCapabilitiesHandler,
   normalizeModels,
   normalizeCommands,
+  normalizeSkills,
+  normalizeModes,
   splitKeywords,
   keywordGroupOf,
   creditsFromSnapshot,
@@ -82,7 +84,7 @@ function harness({ gatewayImpl, apiProxy, questionCards, answerQuestion, credits
 
 test('路径常量与 action 清单稳定', () => {
   assert.equal(NATIVE_CAPABILITIES_PATH, '/__dsh-pocket/native/capabilities');
-  for (const a of ['models.list', 'models.select', 'commands.list', 'commands.execute', 'question.cards', 'question.answer']) {
+  for (const a of ['models.list', 'models.select', 'commands.list', 'commands.execute', 'skills.list', 'modes.list', 'question.cards', 'question.answer']) {
     assert.ok(CAP_ACTIONS.includes(a), `${a} 必须在 action 清单里`);
   }
 });
@@ -126,6 +128,47 @@ test('commands.list 走 gateway，namespace=commands / args 用 agentId（不是
   assert.equal(calls.gateway[0].args.sessionId, undefined, '不能塞 sessionId，否则 arguments-invalid');
   assert.ok(Array.isArray(data.items));
   assert.equal(data.items[0].name, 'model');
+});
+
+test('skills.list 走 gateway，namespace=skills / args.request 带 sessionId', async () => {
+  // 宿主 SessionSkillCatalog 的 @Remote 签名是 list(request: {sessionId}, signal)，
+  // typert 生成的 wire 参数名就是 request；塞 sessionId 到顶层会 arguments-invalid。
+  const gatewayImpl = async (req) => {
+    calls.gateway.push(req);
+    if (req.namespace === 'skills' && req.method === 'list') {
+      return { result: { ok: true, value: { skills: [
+        { name: 'ui-design', description: '做界面设计', whenToUse: '要出 UI 时', modelInvocable: true },
+      ] } } };
+    }
+    return { result: { ok: true, value: {} } };
+  };
+  const { handler, calls } = harness({ gatewayImpl });
+  const { status, data } = await post(handler, { action: 'skills.list', sessionId: 's1' });
+  assert.equal(status, 200);
+  assert.equal(data.ok, true);
+  assert.equal(calls.gateway.length, 1);
+  assert.equal(calls.gateway[0].namespace, 'skills');
+  assert.equal(calls.gateway[0].method, 'list');
+  assert.deepEqual(calls.gateway[0].args, { request: { sessionId: 's1' } });
+  assert.equal(calls.gateway[0].args.sessionId, undefined, 'sessionId 只能在 request 里面');
+  assert.ok(Array.isArray(data.items));
+  assert.equal(data.items[0].name, 'ui-design');
+});
+
+test('normalizeSkills 只收有效技能，保留描述与调用标记', () => {
+  const items = normalizeSkills({ skills: [
+    { name: 'ui-design', description: '做界面', whenToUse: '出 UI 时', modelInvocable: true },
+    { name: 'no-desc', modelInvocable: false },
+    { name: '', description: '无名' },
+    null,
+  ] });
+  assert.equal(items.length, 2, '无名条目和非对象要丢掉');
+  assert.equal(items[0].name, 'ui-design');
+  assert.equal(items[0].description, '做界面');
+  assert.equal(items[0].whenToUse, '出 UI 时');
+  assert.equal(items[0].modelInvocable, true);
+  assert.equal(items[1].modelInvocable, false, '仅用户可调用的技能也要列出');
+  assert.equal(items[1].description, undefined, '没有描述就不补空串');
 });
 
 test('commands.execute 传 line 与空 submittedAttachments', async () => {
@@ -427,4 +470,67 @@ test('team.set 缺 enabled 或非布尔值直接拒', async () => {
   const { data } = await post(handler, { action: 'team.set', sessionId: 's1' });
   assert.equal(data.ok, false);
   assert.equal(data.error.code, 'invalid-input');
+});
+
+test('normalizeModes 归一宿主模式清单：本地化名称、默认项、坏条目', () => {
+  const out = normalizeModes({ presets: [
+    { id: 'standard', name: { zh: '标准模式', en: 'Standard' }, description: { zh: '通用任务' }, isDefault: true },
+    { id: 'ptc', name: 'PTC 模式', isDefault: false },
+    { id: 'broken', name: '坏模式', broken: 'load failed', isDefault: false },
+    { name: '无名' },
+    null,
+  ] }, 'standard');
+  assert.deepEqual(out.items, [
+    { id: 'standard', name: '标准模式', description: '通用任务', isDefault: true },
+    { id: 'ptc', name: 'PTC 模式', isDefault: false },
+  ], '无名与加载失败的模式不能进清单');
+  assert.equal(out.current, 'standard');
+  assert.equal(out.defaultId, 'standard', '默认 preset 要单列，供新会话预选');
+});
+
+test('modes.list 从宿主 agentPresets 读清单，并读当前会话的 preset', async () => {
+  const calls = [];
+  const agentPresets = {
+    remoteExportList: async () => {
+      calls.push('roster');
+      return { presets: [
+        { id: 'standard', name: '标准模式', isDefault: true },
+        { id: 'ptc', name: 'PTC 模式', isDefault: false },
+      ] };
+    },
+  };
+  const sessions = { get: (id) => { calls.push('get:' + id); return { header: { agentPreset: 'ptc' } }; } };
+  const handler = createCapabilitiesHandler({ get: (n) => (n === 'agentPresets' ? agentPresets : n === 'sessions' ? sessions : null) });
+  const { data } = await post(handler, { action: 'modes.list', sessionId: 's1' });
+  assert.equal(data.ok, true);
+  assert.equal(data.items.length, 2);
+  assert.equal(data.current, 'ptc', '当前模式取这条会话自己的 preset，不取宿主默认');
+  assert.deepEqual(calls, ['roster', 'get:s1']);
+});
+
+test('modes.list 没有直连服务时回退 gateway agentPresets.list', async () => {
+  const seen = [];
+  const gatewayImpl = async (req) => {
+    seen.push(req);
+    if (req.namespace === 'agentPresets' && req.method === 'list') {
+      return { result: { ok: true, value: { presets: [{ id: 'standard', name: '标准模式', isDefault: true }] } } };
+    }
+    return { result: { ok: true, value: {} } };
+  };
+  const { handler } = harness({ gatewayImpl });
+  const { data } = await post(handler, { action: 'modes.list', sessionId: 's1' });
+  assert.equal(data.ok, true);
+  assert.equal(seen.length, 1);
+  assert.equal(seen[0].namespace, 'agentPresets');
+  assert.equal(seen[0].method, 'list');
+  assert.equal(data.items[0].id, 'standard');
+});
+
+test('modes.list 是宿主级清单，没有 sessionId 也能拉', async () => {
+  const presets = { remoteExportList: async () => ({ presets: [{ id: 'standard', name: '标准模式', isDefault: true }] }) };
+  const handler = createCapabilitiesHandler({ get: (n) => (n === 'agentPresets' ? presets : null) });
+  const { data } = await post(handler, { action: 'modes.list' });
+  assert.equal(data.ok, true);
+  assert.equal(data.items[0].id, 'standard');
+  assert.equal(data.current, '');
 });

@@ -75,7 +75,11 @@ test('权限面板只列四档，危险档在面板内二次确认', () => {
 });
 
 test('加号面板改内联，能力结果用 updateGroups 补命令行', () => {
-  const m = bodyOf(view, 'private fun openAttachSheet()');
+  // 目录拉取与过滤拆到 fetchAttachCatalogs / filterAttachGroups，一起构成加号面板接线。
+  const m = view.slice(
+    view.indexOf('private fun openAttachSheet('),
+    view.indexOf('private fun insertSlash('),
+  );
   ok(/inlinePanel\.show\(attachBtn/, m, '加号按钮锚点');
   ok(/commands\.list/, m, '仍拉命令目录');
   ok(/inlinePanel\.updateGroups\(/, m, '异步结果只刷新列表');

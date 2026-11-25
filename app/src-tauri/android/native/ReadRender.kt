@@ -5,9 +5,11 @@ import android.graphics.Canvas
 import android.graphics.Paint
 import android.text.SpannableStringBuilder
 import android.text.Spanned
+import android.text.style.ClickableSpan
 import android.text.style.ForegroundColorSpan
 import android.text.style.ReplacementSpan
 import android.text.style.TypefaceSpan
+import android.view.View
 import com.yekz.dshpocket.native.Theme.Palette
 import java.util.Locale
 
@@ -85,10 +87,24 @@ object ReadRender {
     }
   }
 
-  /** 头部一行「语言  路径」，下面按行号渲染，中间折叠段只留一行说明。 */
-  fun render(context: Context, palette: Palette, parsed: Parsed): CharSequence {
+  /**
+   * 头部一行「语言  路径」，下面按行号渲染，中间折叠段只留一行说明。
+   * [onPath] 非空时给头部路径挂可点击 span，点了交给聊天页打开预览页；
+   * 路径是唯一入口，正文行号仍保持纯文本，避免误触。
+   */
+  fun render(context: Context, palette: Palette, parsed: Parsed, onPath: ((String) -> Unit)? = null): CharSequence {
     val out = SpannableStringBuilder()
-    muted(out, palette, parsed.lang + "  " + parsed.path + "\n")
+    muted(out, palette, parsed.lang + "  ")
+    if (onPath != null) {
+      val start = out.length
+      out.append(parsed.path)
+      out.setSpan(object : ClickableSpan() {
+        override fun onClick(widget: View) { onPath(parsed.path) }
+      }, start, out.length, Spanned.SPAN_EXCLUSIVE_EXCLUSIVE)
+    } else {
+      out.append(parsed.path)
+    }
+    out.append('\n')
     val total = parsed.lines.size
     val collapsed = total > SHOW_LINES
     for (index in parsed.lines.indices) {

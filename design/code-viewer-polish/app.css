@@ -1,0 +1,194 @@
+/* 代码预览页 · 共享组件样式。所有颜色与尺寸取自 tokens.css。 */
+* { box-sizing: border-box; }
+html, body { margin: 0; padding: 0; }
+body {
+  background: #000;
+  color: var(--fg);
+  font-family: var(--font-sans);
+  font-size: var(--fs-title);
+  line-height: 1.5;
+  -webkit-font-smoothing: antialiased;
+}
+button { font: inherit; color: inherit; background: none; border: 0; padding: 0; cursor: pointer; }
+a { color: inherit; text-decoration: none; }
+svg { display: block; }
+
+.screen {
+  position: relative;
+  width: 100%;
+  max-width: 390px;
+  height: 844px;
+  margin: 0 auto;
+  display: flex;
+  flex-direction: column;
+  overflow: hidden;
+  background: var(--bg);
+  border: 1px solid var(--line);
+  border-radius: var(--r-lg);
+}
+
+/* 状态栏 */
+.status {
+  flex: 0 0 44px;
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  padding: 0 var(--sp-4);
+  font-size: var(--fs-cap);
+  font-weight: 600;
+  color: var(--fg);
+}
+.status .indicators { display: flex; align-items: center; gap: 5px; }
+.status .net { display: flex; align-items: flex-end; gap: 2px; height: 11px; }
+.status .net i { width: 3px; background: currentColor; border-radius: 1px; display: block; }
+.status .net i:nth-child(1) { height: 4px; }
+.status .net i:nth-child(2) { height: 6px; }
+.status .net i:nth-child(3) { height: 8px; }
+.status .net i:nth-child(4) { height: 11px; }
+.status .battery { width: 22px; height: 11px; border: 1px solid currentColor; border-radius: 3px; padding: 2px; position: relative; }
+.status .battery::after { content: ""; position: absolute; right: -3px; top: 3px; width: 2px; height: 5px; background: currentColor; border-radius: 0 1px 1px 0; }
+.status .battery span { display: block; height: 100%; width: 68%; background: currentColor; border-radius: 1px; }
+
+/* 顶栏 */
+.topbar {
+  flex: 0 0 56px;
+  display: grid;
+  grid-template-columns: var(--tap) 1fr auto;
+  align-items: center;
+  gap: var(--sp-1);
+  padding: 0 var(--sp-2);
+  border-bottom: 1px solid var(--line);
+}
+.iconbtn {
+  width: var(--tap);
+  height: var(--tap);
+  display: flex;
+  align-items: center;
+  justify-content: center;
+  border-radius: var(--r-pill);
+  color: var(--fg-2);
+}
+.iconbtn:active { background: var(--accent-wash); color: var(--accent-ink); }
+.topbar .heading { min-width: 0; text-align: center; }
+.topbar .title {
+  font-size: var(--fs-title);
+  font-weight: 600;
+  color: var(--fg);
+  white-space: nowrap;
+  overflow: hidden;
+  text-overflow: ellipsis;
+}
+.topbar .subtitle { margin-top: 2px; font-size: var(--fs-cap); color: var(--fg-3); }
+
+/* 标题栏内的模式切换 */
+.segmented {
+  display: flex;
+  padding: 2px;
+  border: 1px solid var(--line);
+  border-radius: var(--r-pill);
+  background: var(--surface);
+}
+.segmented a {
+  min-width: 56px;
+  height: 44px;
+  display: flex;
+  align-items: center;
+  justify-content: center;
+  border-radius: var(--r-pill);
+  font-size: var(--fs-cap);
+  color: var(--fg-3);
+}
+[data-state="preview"] .seg-preview,
+[data-state="diff"] .seg-diff {
+  background: var(--accent-wash);
+  color: var(--accent-ink);
+  font-weight: 600;
+}
+[data-state="preview"] .diff-only { display: none; }
+[data-state="diff"] .preview-only { display: none; }
+
+/* 代码区 */
+.codewrap {
+  flex: 1 1 auto;
+  min-height: 0;
+  overflow: auto;
+  background: var(--code-bg);
+  padding: var(--sp-3) 0 34px;
+  scrollbar-width: none;
+}
+.codewrap::-webkit-scrollbar { display: none; }
+.code {
+  min-width: max-content;
+  font-family: var(--font-mono);
+  font-size: var(--fs-code);
+  line-height: 1.75;
+}
+.line {
+  display: flex;
+  align-items: flex-start;
+  min-height: 23px;
+  padding-right: var(--sp-4);
+}
+.line.active { background: var(--code-active); }
+.num {
+  flex: 0 0 46px;
+  text-align: right;
+  padding-right: var(--sp-3);
+  color: var(--fg-3);
+  font-size: var(--fs-cap);
+  line-height: 23px;
+  user-select: none;
+}
+.src {
+  flex: 0 0 auto;
+  color: var(--code-text);
+  white-space: pre;
+}
+.cm { color: var(--code-comment); }
+.kw { color: var(--code-keyword); }
+.st { color: var(--code-string); }
+.fn { color: var(--code-fn); font-weight: 500; }
+.nu { color: var(--code-number); }
+
+/* diff 视图 */
+.diffstat {
+  display: flex;
+  align-items: center;
+  gap: var(--sp-2);
+  padding: var(--sp-2) var(--sp-4);
+  border-bottom: 1px solid var(--line);
+  font-size: var(--fs-cap);
+  color: var(--fg-2);
+}
+.diffstat .plus { color: var(--diff-add); font-weight: 600; }
+.diffstat .minus { color: var(--diff-del); font-weight: 600; }
+.hunk {
+  padding: var(--sp-2) var(--sp-4);
+  background: var(--accent-wash);
+  color: var(--accent-ink);
+  font-size: var(--fs-cap);
+  font-family: var(--font-mono);
+}
+.dline { display: flex; align-items: flex-start; min-height: 23px; padding-right: var(--sp-4); }
+.dline .mark {
+  flex: 0 0 24px;
+  text-align: center;
+  font-family: var(--font-mono);
+  font-size: var(--fs-code);
+  line-height: 23px;
+  color: var(--fg-3);
+  user-select: none;
+}
+.dline .text {
+  flex: 0 0 auto;
+  font-family: var(--font-mono);
+  font-size: var(--fs-code);
+  line-height: 23px;
+  white-space: pre;
+  color: var(--code-text);
+}
+.dline.add { background: var(--diff-add-bg); }
+.dline.add .mark, .dline.add .text .kw { color: var(--diff-add); }
+.dline.del { background: var(--diff-del-bg); }
+.dline.del .mark, .dline.del .text .kw { color: var(--diff-del); }
+.diffview { min-width: max-content; }
