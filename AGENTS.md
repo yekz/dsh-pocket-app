@@ -42,7 +42,7 @@
 17. **Git 协作：不卷入他人 WIP。** 改/删文件前先 `git pull`（merge，不用 rebase）。提交用明确路径，禁裸全量暂存。任务完成即收口：`git status` 核对 → 按 §1.9 跑绿并报读数 → `git add <明确路径>` → `git commit -- <明确路径>` → `git pull`(merge) → `git push origin main`。多会话共享工作区时只提交本任务文件，绝不卷入他人未提交 WIP；他人 WIP 让全量 check 恒红时，如实报读数、单独验证本任务相关守卫，不替他人提交、不谎报绿灯。远端前进一律 merge。
 18. **改动 A 必查 B/C/D。** 动手前按 §0 索引与 [ARCHITECTURE §5](docs/ARCHITECTURE.md) 的归属表，核对本次改动牵动的联动项（RPC 端点表 / 守卫白名单 / 跨层例外 / 文档引用 / 移动端样式钩子 / 待办条目）。被守卫拦下先回补联动，再改实现。
 19. **真实 Bug 走五步闭环，候选方案须确认才可实施。** ① 核实复现（贴日志，复现不出请用户补充）② 深度归因（禁凭表象臆断）③ 测试体系反思（盲区 / 用例数据 / 旧断言是否需演进）④ 给 ≥2 个候选方案含权衡 ⑤ 反馈闭环＝决策节点：呈现候选后须用户确认/选择才可编码，禁未确认先动手。
-21. **开发完成必须在 MuMu 模拟器实测通过才允许发版。** 编译过、单测绿、守卫绿都不算完成：本仓库的坑集中在真机时序（WebView 导航、中继转发、JNI 回调），只有模拟器里点一遍才能暴露。做法：`adb install -r dist/dsh-pocket-android-arm64.apk` → 起 App → 走一遍本次改动的主路径 → 看 `adb shell cat /data/data/com.yekz.dshpocket/pocket-log.txt` 里的 `[nav]` / `cache` 行与屏幕实况。只有在电脑上没有 MuMu 模拟器（`adb devices` 无设备）时才可跳过，并在回复里写明跳过原因。
+21. **开发完成必须在本机模拟器实测通过才允许发版。** 模拟器口径见 §3，不要混用平台。编译过、单测绿、守卫绿都不算完成：本仓库的坑集中在真机时序（WebView 导航、中继转发、JNI 回调），只有模拟器里点一遍才能暴露。做法：`adb devices` 确认有设备 → `adb install -r dist/dsh-pocket-android-arm64.apk` → 起 App → 走一遍本次改动的主路径 → 看 `adb shell cat /data/data/com.yekz.dshpocket/pocket-log.txt` 里的 `[nav]` / `cache` 行与屏幕实况。只有在 `adb devices` 无设备时才可跳过，并在回复里写明跳过原因。
 20. **开工先建任务清单和目标。** 任何多步任务，动手前先用 `todo_write` 列出步骤（一步一行、状态可查、边干边补），并在清单里写清这次的目标＝完成判据（可跑的命令 / 可看的测试 / 可核的文件，即 §7 三道闸第 3 条）。清单给人看进度、给 agent 防丢步；目标让「做完长什么样」可核对。不建清单、不写目标就开改，等于把「做到第几步、做完算不算成」交给记忆。详见 §7 开工前必做。
 22. **真机目视验收不记待办。** 「只过编译 / 单测 / 守卫，没上真机看过」不是待办：它是发版前置动作，归铁律 21 的发版门禁与 `docs/部署/发版流程.md` 的真机清单，结果写进发版记录与审计报告，不进 `docs/待办.md`。待办只记两类：① 有代码定位与可编码判据的缺陷或工程项（现象 + 文件:行 + 判据）；② 真机上已复现、能写明根因与修法的真 bug（记缺陷本身，不记「待真机看一眼」）。`test/guards/docs.test.js` 拦目视验收项回流。
 23. **打包产物进会话产物。** `npm run android` / `npm run mac` 产出 APK / dmg 后，收口时用 `present` 把 `dist/` 里的安装包呈进会话产物，用户可直接下载安装。产物不入库（铁律 8），只经 `present` 呈现。
@@ -73,6 +73,7 @@
 - **cloudflared**：优先用 `DSH_POCKET_CLOUDFLARED` 指定的可执行文件；否则从 GitHub / 镜像下载到 `$DSH_HOME/dsh-pocket/bin/`。Linux 上自动下载常失败，需手动装并在设置页填 `cloudflaredPath`。
 - **真机测试不是 CI**：`test/local/` 需要本机 3080 与真实隧道，失败必须红灯，不许降级成 skip。
 - **macOS 打包环境**（发版流程里写死）：`JAVA_HOME=/opt/homebrew/opt/openjdk@17`、`ANDROID_HOME=/opt/homebrew/share/android-commandlinetools`、`NDK_HOME=$ANDROID_HOME/ndk/27.0.12077973`；mac 与 android 构建不能并行。
+- **安卓模拟器口径**：macOS 用 Android Studio 模拟器（AVD），不用 MuMu。Windows 实测机继续用 MuMu（`tools/mumu.mjs`、`127.0.0.1:16384`）。有无设备一律看 `adb devices`，发版门禁按铁律 21 走。
 - **远端**：`origin` = `git@gitee.com:yechonghuo/dsh-pocket.git`（主，HTTPS 无凭据，用 SSH）；`yekz` = `git@github.com:yekz/dsh-pocket.git`（镜像）。npm 包名仍是 `dsh-pocket`。
 - **桌面端差异**：DSH Desktop 的 advanced 模式不支持手机访问；桌面环境里更新/重启被禁用（`lib/index.js` 用 Electron 特征识别，别再用已消失的 `desktopProfiles` 服务判定）。
 

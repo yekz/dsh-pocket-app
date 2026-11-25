@@ -2,6 +2,7 @@
 
 > 记录时间：2026-11-14。环境已就绪，以下命令可直接复现。
 > 工具链下载方法见 [android-toolchain-download.md](./android-toolchain-download.md)。
+> 平台口径：本文的 MuMu 接线只适用于 Windows 实测机。macOS 用 Android Studio 模拟器（AVD），口径以 AGENTS.md §3 为准。
 
 ## 一、结论
 
