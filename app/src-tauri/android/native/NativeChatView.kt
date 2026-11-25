@@ -3784,8 +3784,10 @@ class NativeChatView(private val activity: Activity, private val shell: ShellAct
       modelGroupsJson = result.optJSONArray("groups") ?: JSONArray()
       result.optJSONObject("current")?.let { applyCurrentModel(it) }
       saveModelCache(result)
-      if (inlinePanel.isOpen()) inlinePanel.updateGroups(buildModelGroups(""))
-      else showModelPanel()
+      // 有缓存时面板可能已被用户关掉（点遮罩，或刚选中模型后收起）：只刷新仍开着的面板，
+      // 不重新弹开。无缓存时面板还没出现过，回包后才第一次 show。
+      if (cached == null) showModelPanel()
+      else if (inlinePanel.isOpen()) inlinePanel.updateGroups(buildModelGroups(""))
     } }
   }
 
@@ -3892,6 +3894,8 @@ class NativeChatView(private val activity: Activity, private val shell: ShellAct
       if (result.optBoolean("ok")) {
         modelProvider = provider
         applyModelLabel(label)
+        // 对齐网页版：选中即收起面板。失败时保留面板，让用户接着改选而不丢搜索词。
+        inlinePanel.dismiss()
         Toast.makeText(context, "已切换 " + label, Toast.LENGTH_SHORT).show()
       } else {
         val msg = result.optJSONObject("error")?.optString("message", "") ?: ""
