@@ -18,7 +18,7 @@ function res() {
     writeHead(c, h) { this.code = c; this.headers = h; }, end(b) { this.body = b; } };
 }
 
-test('changed 产物 → 预览带看 diff → diff 端点按同坐标返回 hunks（全链）', async () => {
+test('changed 产物 → 预览带 diff 切换 → diff 端点按同坐标返回 hunks（全链）', async () => {
   const tmp = mkdtempSync(path.join(tmpdir(), 'diff-e2e-'));
   const file = path.join(tmp, 'app.js');
   writeFileSync(file, 'const a=1;\n');
@@ -37,7 +37,7 @@ test('changed 产物 → 预览带看 diff → diff 端点按同坐标返回 hun
   assert.equal(item.index, 0, 'diff 坐标 = files 下标');
   assert.equal(item.sessionId, SESSION);
 
-  // ② 预览端点带齐坐标，HTML 里出现「看 diff」切换与 diff 代理 URL。
+  // ② 预览端点带齐坐标，HTML 里出现「diff」切换与 diff 代理 URL。
   const previewRes = res();
   const q = 'path=' + encodeURIComponent(file) + '&name=app.js'
     + '&sessionId=' + SESSION + '&seq=' + SEQ + '&index=' + item.index;
@@ -45,7 +45,7 @@ test('changed 产物 → 预览带看 diff → diff 端点按同坐标返回 hun
     { method: 'GET', url: arts.ARTIFACT_PREVIEW_PATH + '?' + q, headers: {} }, previewRes);
   assert.equal(previewRes.code, 200);
   const html = String(previewRes.body);
-  assert.match(html, /看 diff/, '带坐标的 changed 产物显示看 diff 按钮');
+  assert.match(html, />diff</, '带坐标的 changed 产物显示 diff 按钮');
   assert.match(html, /changes-diff/, 'HTML 指向 diff 代理端点');
   assert.match(html, /sessionId=session-e2e/, '坐标里的 sessionId 进了 diff URL');
   assert.match(html, /seq=9/, 'seq 进了 diff URL');

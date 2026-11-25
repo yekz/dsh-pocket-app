@@ -1,6 +1,6 @@
 'use strict';
 /**
- * 预览页「看文件 / 看 diff」双模式的生成用例。buildPreviewHtml 产出的 HTML 必须
+ * 预览页「预览 / diff」双模式的生成用例。buildPreviewHtml 产出的 HTML 必须
  * 带切换按钮、diff 坐标、hunks 渲染，且仍走 DOMPurify 净化与右滑返回。
  */
 import assert from 'node:assert/strict';
@@ -8,15 +8,15 @@ import test from 'node:test';
 
 const preview = await import(new URL('../lib/artifact-preview.mjs', import.meta.url).href);
 
-test('buildPreviewHtml 接受 diffUrl：渲染看文件/看 diff 切换按钮', () => {
+test('buildPreviewHtml 接受 diffUrl：渲染预览/diff 切换按钮', () => {
   const html = preview.buildPreviewHtml({
     vendorJs: 'window.__VENDOR__=1;',
     name: 'app.js',
     content: 'const a=1;',
     diffUrl: '/__dsh-pocket/changes-diff?sessionId=s1&seq=9&index=2',
   });
-  assert.match(html, /看文件/, '必须有看文件按钮');
-  assert.match(html, /看 diff/, '必须有看 diff 按钮');
+  assert.match(html, />预览</, '必须有预览按钮');
+  assert.match(html, />diff</, '必须有 diff 按钮');
   assert.match(html, /pv-mode/, '必须有模式切换控件容器');
 });
 
@@ -28,12 +28,12 @@ test('buildPreviewHtml 把 diffUrl 安全嵌入脚本，不做可执行拼接', 
   assert.match(html, /DOMPurify/, 'diff 渲染也要经过净化');
 });
 
-test('buildPreviewHtml 无 diffUrl 时不渲染切换（交付文件只有看文件）', () => {
+test('buildPreviewHtml 无 diffUrl 时不渲染切换（交付文件只有预览）', () => {
   const html = preview.buildPreviewHtml({ name: 'notes.md', content: '# hi' });
   assert.ok(!html.includes('class="pv-mode"'), '无 diff 坐标就不显示切换按钮 DOM');
 });
 
-test('预览端点：URL 带齐 sessionId/seq/index 时下发的 HTML 含看 diff 切换', async () => {
+test('预览端点：URL 带齐 sessionId/seq/index 时下发的 HTML 含 diff 切换', async () => {
   const mod = await import(new URL('../lib/artifacts.mjs', import.meta.url).href);
   const { mkdtempSync, writeFileSync } = await import('node:fs');
   const { tmpdir } = await import('node:os');
@@ -49,7 +49,7 @@ test('预览端点：URL 带齐 sessionId/seq/index 时下发的 HTML 含看 dif
     isAllowed: (abs) => abs.startsWith(tmp), vendorJs: '',
   })({ method: 'GET', url: mod.ARTIFACT_PREVIEW_PATH + '?' + q, headers: {} }, res);
   assert.equal(res.code, 200);
-  assert.match(String(res.body), /看 diff/, '带齐坐标就显示看 diff 按钮');
+  assert.match(String(res.body), />diff</, '带齐坐标就显示 diff 按钮');
   assert.match(String(res.body), /changes-diff/, 'HTML 内含 diff 代理端点');
 });
 
