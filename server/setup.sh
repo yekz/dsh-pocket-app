@@ -77,6 +77,14 @@ fi
 NODE_MAJOR="$("$NODE_BIN" -p 'process.versions.node.split(".")[0]')"
 [ "$NODE_MAJOR" -ge 22 ] || die "Node 版本太低（$("$NODE_BIN" -v)），relay 需要 ≥22"
 
+# 部署配置与 relay.mjs 读同一份协议常量，避免两处端口/上传上限漂移。
+read_protocol_constant() {
+  "$NODE_BIN" --input-type=module -e "import { $1 } from '${SRC_ROOT}/lib/relay-protocol.mjs'; console.log($1);"
+}
+RELAY_PORT_BUSY="$(read_protocol_constant RELAY_PORT_BUSY_DEFAULT)"
+RELAY_PORT_CONTROL="$(read_protocol_constant RELAY_PORT_CONTROL_DEFAULT)"
+RELAY_MAX_UPLOAD="$(read_protocol_constant MAX_UPLOAD_BYTES)"
+
 # 机器上可能装了两套 nginx（系统包 + 宝塔），用 NGINX_BIN 显式指定正在跑的那个
 # 机器上常常装了两套 nginx（系统包 /usr/sbin/nginx + 宝塔 /www/server/nginx/sbin/nginx）。
 # 只有「正在监听 443 的那个」在真正服务公网，配置必须写到它的 include 目录里，
@@ -175,9 +183,9 @@ else
 RELAY_SECRET=${SECRET}
 RELAY_PUBLIC_HOST=${DOMAIN}:${PORT}
 RELAY_BIND=127.0.0.1
-RELAY_PORT_BUSY=8790
-RELAY_PORT_CONTROL=8791
-RELAY_MAX_UPLOAD=268435456
+RELAY_PORT_BUSY=${RELAY_PORT_BUSY}
+RELAY_PORT_CONTROL=${RELAY_PORT_CONTROL}
+RELAY_MAX_UPLOAD=${RELAY_MAX_UPLOAD}
 EOF
   chmod 600 "$ENV_FILE"
 fi
@@ -240,10 +248,10 @@ if [ "$DRY_RUN" = "1" ]; then
   echo '   [dry-run] 跳过自检'
 else
   systemctl is-active --quiet dsh-pocket-relay && echo "   进程：running" || { journalctl -u dsh-pocket-relay -n 30 --no-pager; die "relay 没起来"; }
-  ss -ltn 2>/dev/null | grep -q ':8790' && echo "   监听：8790 ok" || warn "8790 没在听"
-  ss -ltn 2>/dev/null | grep -q ':8791' && echo "   监听：8791 ok" || warn "8791 没在听"
+  ss -ltn 2>/dev/null | grep -q ":${RELAY_PORT_BUSY}" && echo "   监听：${RELAY_PORT_BUSY} ok" || warn "${RELAY_PORT_BUSY} 没在听"
+  ss -ltn 2>/dev/null | grep -q ":${RELAY_PORT_CONTROL}" && echo "   监听：${RELAY_PORT_CONTROL} ok" || warn "${RELAY_PORT_CONTROL} 没在听"
   echo -n "   健康检查："
-  curl -s --max-time 5 "http://127.0.0.1:8790/_relay/health" || warn "健康检查失败"
+  curl -s --max-time 5 "http://127.0.0.1:${RELAY_PORT_BUSY}/_relay/health" || warn "健康检查失败"
   echo
 fi
 
@@ -260,7 +268,7 @@ cat <<EOF
 
 排错：
   journalctl -u dsh-pocket-relay -n 50 --no-pager     # 进程日志
-  curl -s http://127.0.0.1:8790/_relay/health         # 有没有隧道连上来
+  curl -s http://127.0.0.1:${RELAY_PORT_BUSY}/_relay/health         # 有没有隧道连上来
   tail -f /var/log/nginx/dsh-pocket.access.log        # 浏览器请求
 ────────────────────────────────────────────────────────────
 EOF

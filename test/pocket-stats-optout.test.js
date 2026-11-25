@@ -16,13 +16,14 @@ import { test } from 'node:test'
 import assert from 'node:assert/strict'
 import { execFileSync } from 'node:child_process'
 import { readFileSync, writeFileSync } from 'node:fs'
+import { MOBILE_MAX_PX, MOBILE_RIGHTBAR_ATTRIBUTE } from '../client/api.js'
 
 const source = readFileSync(new URL('../client/mobile/mobile.css.ts', import.meta.url), 'utf8')
 const bundleUrl = new URL('../client/client.js', import.meta.url)
 const bundle = readFileSync(bundleUrl)
 const apply = readFileSync(new URL('../client/mobile/mobile-apply.tsx', import.meta.url), 'utf8')
 
-/** 取出 `export const NAME = \`…\`` 的模板正文（模板内没有插值，只需处理转义）。 */
+/** 取出 `export const NAME = \`…\`` 的模板正文；插值先按 client/api.js 常量求值。 */
 const templateOf = (text, name) => {
   // 源码是 `export const MOBILE_CSS = \u0060`，打包产物是 `var MOBILE_CSS = \u0060`：只认名字。
   // 等号两侧允许无空白：client/build.mjs 现在默认压空白（minifyWhitespace），产物里是
@@ -77,7 +78,11 @@ const rulesOf = (stylesheet) => {
   return found
 }
 
-const style = templateOf(source, 'MOBILE_CSS')
+const evaluateInterpolations = (text) => text
+  .replaceAll('${MOBILE_MAX_PX + 1}', String(MOBILE_MAX_PX + 1))
+  .replaceAll('${MOBILE_MAX_PX}', String(MOBILE_MAX_PX))
+  .replaceAll('${MOBILE_RIGHTBAR_ATTRIBUTE}', MOBILE_RIGHTBAR_ATTRIBUTE)
+const style = evaluateInterpolations(templateOf(source, 'MOBILE_CSS'))
 const bundleStyle = templateOf(bundle.toString('utf8'), 'MOBILE_CSS')
 const rules = rulesOf(style)
 
@@ -105,10 +110,12 @@ test('opt-out 隐藏规则：选择器干净、声明正确、只有一条', () 
 test('隐藏规则落在移动端媒体查询里，且外层条件在窄屏都成立', () => {
   const [rule] = optOutRules
   assert.ok(rule, '隐藏规则不存在，先看上一个用例')
-  const conditions = rule.atStack.map((entry) => normalize(entry))
+  const conditions = rule.atStack.map((entry) => normalize(entry)
+    .replaceAll('${MOBILE_MAX_PX + 1}', String(MOBILE_MAX_PX + 1))
+    .replaceAll('${MOBILE_MAX_PX}', String(MOBILE_MAX_PX)))
   assert.ok(
-    conditions.some((entry) => /max-width: 1023px/.test(entry)),
-    '隐藏规则必须落在 @media (max-width: 1023px) 内，当前外层是 ' + JSON.stringify(conditions),
+    conditions.some((entry) => new RegExp(`max-width:\\s*${MOBILE_MAX_PX}px`).test(entry)),
+    `隐藏规则必须落在 @media (max-width: ${MOBILE_MAX_PX}px) 内，当前外层是 ` + JSON.stringify(conditions),
   )
   for (const condition of conditions) {
     assert.equal(
@@ -118,7 +125,7 @@ test('隐藏规则落在移动端媒体查询里，且外层条件在窄屏都�
     )
     const min = /min-width:\s*(\d+)px/.exec(condition)
     assert.equal(
-      min === null || Number(min[1]) <= 1023,
+      min === null || Number(min[1]) <= MOBILE_MAX_PX,
       true,
       '隐藏规则的外层媒体查询在窄屏不成立（' + condition + '），等于不生效',
     )

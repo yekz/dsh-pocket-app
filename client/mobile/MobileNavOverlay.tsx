@@ -5,6 +5,7 @@ import { NS } from './locales.ts'
 import { MobileIcon } from './MobileIcon.tsx'
 import { resolveMobileIcons } from './icon-compat.mjs'
 import { subscribeDom, mutationElement } from './domScheduler.ts'
+import { MOBILE_MAX_PX } from '../api.js'
 import {
   DRAWER_SELECTOR,
   TOGGLE_SELECTOR,
@@ -21,8 +22,8 @@ export interface MobileNavOverlayProps extends PropsRuntime<'shell.overlay'>, Pr
   toggleSidebar: () => void
 }
 
-/** Same breakpoint as the shell's SIDEBAR_AUTO_COLLAPSE (viewport < 1024). */
-const MOBILE_QUERY = '(max-width: 1023px)'
+/** Narrow-mode query derived from the single client breakpoint constant. */
+const MOBILE_QUERY = `(max-width: ${MOBILE_MAX_PX}px)`
 
 /** Live matchMedia hook for the narrow breakpoint. */
 function useMobile(): boolean {
@@ -79,16 +80,10 @@ export function MobileNavOverlay({ toggleSidebar, t }: MobileNavOverlayProps) {
       setFabVisible(false)
       return
     }
-    // 性能修复 P0-1：改前这里挂在 documentElement 上（childList + subtree +
-    // attributes:['data-phase']），回调每批 DOM 变更都跑一次
-    // document.querySelector('[data-phase="active"]') 并 setState —— 流式输出期间
-    // 每个 token 级变更都会触发一次全树查询 + 一次 React 渲染（值未变时 React 会
-    // bail out，但查询本身照付）。这是清单里漏掉的第 9 个全树 observer。
-    // 改后接共享调度器：仍然由「childList（会话切换时整棵替换）」与
-    // 「data-phase 属性变化」两类事件驱动（触发条件不变），但一帧内的多次变更合并
-    // 成一次，并且先用本批变更点/属性变更元素判断是否可能改变结果——结果只取决于
-    // 「是否存在 [data-phase="active"]」，所以只在这类节点出现/消失或 data-phase
-    // 被改写时才重查，其余变更连查询都不做。
+    // 悬浮按钮的可见性只取决于「是否存在 [data-phase="active"]」。
+    // 共享调度器把 childList（会话切换时整棵替换）与 data-phase 属性变化两类事件
+    // 一帧合并一次；再按本批变更元素判断是否相关，其余变更不触发查询。
+    // 值没变时不 setState，避免多余调度。
     const PHASE = '[data-phase="active"]'
     const sync = (): void => {
       const next = document.querySelector(PHASE) === null
@@ -181,9 +176,8 @@ export function MobileNavOverlay({ toggleSidebar, t }: MobileNavOverlayProps) {
       const drawer = drawerRoot()
       selectedRowAtArm = drawer?.querySelector('[role="treeitem"][aria-selected="true"]') ?? null
       if (drawer === null) return
-      // 选中态的变化原来靠 armNav 自己 new 一个全子树 MutationObserver 盯着抽屉，
-      // 每次点按都挂一个、两秒后才拆。改接共享调度器：childList 与 aria-selected
-      // 两类事件一帧合并成一次 check，最后一个订阅注销时调度器自动断开观察者。
+      // 选中态变化走共享调度器：childList 与 aria-selected 两类事件一帧合并成
+      // 一次 check，最后一个订阅注销时调度器自动断开观察者。
       const check = (): void => {
         const frame = document.querySelector('[data-mobile-nav="frame"]')
         if (frame === null || frame.hasAttribute('data-sidebar-collapsed')) {

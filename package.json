@@ -23,6 +23,9 @@
   ],
   "scripts": {
     "build:client": "node client/build.mjs",
+    "gen:contracts": "node tools/gen-contracts.mjs",
+    "audit:ssot": "node tools/audit-ssot.mjs",
+    "verify:ssot": "node tools/verify-ssot.mjs",
     "test": "node --test --test-timeout=30000 \"test/*.test.js\" \"test/guards/*.test.js\"",
     "test:cov": "node --test --experimental-test-coverage --test-timeout=30000 \"test/*.test.js\" \"test/guards/*.test.js\"",
     "test:cov:gate": "node tools/cov-baseline.mjs",

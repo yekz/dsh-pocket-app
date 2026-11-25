@@ -8,18 +8,12 @@ const sourceDir = dirname(fileURLToPath(import.meta.url));
 const packageRoot = resolve(sourceDir, '..');
 const outputPath = resolve(packageRoot, 'client/client.js');
 const loaderId = process.env.DSH_POCKET_CLIENT_ID ?? 'dsh-pocket';
-// 默认压缩：这是要随插件分发、被每个 DSH 页面加载的产物，不是调试用中间件。
-// 旧实现在非 production 环境下完全不压缩，仓库里提交的 client/client.js 因此一直是
-// 未压缩形态（159 KB → gzip 40.9 KB / br 38.0 KB）。
-//
-// 这里刻意**只压空白与语法、不压标识符**（等价于 "minify: false" + 两个子开关，而不是
-// minify: true）：仓库有一批契约测试直接对产物做文本断言（mobile.css.ts 的 MOBILE_CSS
-// 模板、mobile-apply 引用的 Mobile* 组件是否真的在产物里有定义等），压掉标识符会让
-// 这些守卫全部失效。实测收益对比（同一份源码）：
-//   不压缩        159.0 KB / gzip 40.9 / br 38.0
-//   ws+syntax     133.5 KB / gzip 35.9 / br 33.7   ← 采用，标识符保留，测试照旧有效
-//   full minify   121.2 KB / gzip 34.1 / br 32.1   （多省 1.8 KB，但要重写两处守卫）
-// 需要排查时设 DSH_POCKET_CLIENT_NO_MINIFY=1 拿回完全可读的产物。
+// 默认压缩：产物随插件分发、被每个 DSH 页面加载，不是调试用中间件。
+// 这里只压空白与语法、不压标识符：仓库的契约测试直接对产物做文本断言
+// （mobile.css.ts 的 MOBILE_CSS 模板、mobile-apply 引用的 Mobile* 组件是否真的在
+// 产物里有定义等），压掉标识符会让这些守卫失效。全量压缩还能再省一点体积，
+// 但需要重写守卫，当前不采用。
+// 排查时设 DSH_POCKET_CLIENT_NO_MINIFY=1 拿回完全可读的产物。
 const noMinify = process.env.DSH_POCKET_CLIENT_NO_MINIFY === '1';
 const minifyFlags = noMinify
   ? { minify: false }

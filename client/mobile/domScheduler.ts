@@ -2,10 +2,9 @@
 //
 // 为什么要有这个文件：DSH 页面是流式输出（LLM 逐 token 改 DOM），
 // document.body / documentElement 上 {subtree:true} 的 MutationObserver 会被每个
-// token 唤醒一次。改前窄屏下 mobile-apply.tsx 挂 6 个、fileGuard.ts 挂 2 个，
-// MobileNavOverlay.tsx 还有 1 个 childList 全树观察 —— 全部没有 requestIdleCallback /
-// requestAnimationFrame 合并 / debounce，其中三个回调里还在跑
-// document.querySelectorAll('body *') 这类全树查询，开销被「token 数」直接放大。
+// token 唤醒一次。窄屏下移动端适配、文件守卫与悬浮按钮都依赖这类变更；
+// 若各自挂全树 observer，回调里的 document.querySelectorAll('body *') 开销会
+// 被「token 数」直接放大。
 //
 // 这里把「观察」和「何时处理」拆开：
 //   - 全页只保留 1 个 childList/characterData observer + 1 个 attributes observer
@@ -176,7 +175,7 @@ function schedule(): void {
 }
 
 function reportError(err: unknown): void {
-  // 单个消费者抛错不能连坐其他消费者（改前它们各自独立，互不影响）。
+  // 单个消费者抛错不能连坐其他消费者：逐个捕获并告警后继续投递。
   try {
     console.warn('[dsh-pocket] dom subscriber failed', err)
   } catch {

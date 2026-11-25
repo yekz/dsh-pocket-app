@@ -39,7 +39,9 @@ export function syntaxErrors(files) {
   const errors = [];
   for (const f of files) {
     try {
-      transformSync(readFileSync(f, 'utf8'), { loader: 'js' });
+      // client/index.jsx 是唯一入库的 JSX 源码；用 js loader 会在标签处误报。
+      const loader = f.endsWith('.jsx') ? 'jsx' : 'js';
+      transformSync(readFileSync(f, 'utf8'), { loader });
     } catch (e) {
       errors.push(`语法错误 ${relative(root, f)}
 ${String(e.message || e).trim()}`);
@@ -72,7 +74,7 @@ export function artifactErrors(rootDir = root) {
 
 export function main() {
   const ignored = ignoredFiles();
-  const scripts = walk(root, ignored).filter((f) => /\.(mjs|js)$/.test(f));
+  const scripts = walk(root, ignored).filter((f) => /\.(mjs|js|jsx)$/.test(f));
   const errors = [...syntaxErrors(scripts), ...artifactErrors()];
   if (errors.length > 0) {
     console.error(errors.join('\n\n'));

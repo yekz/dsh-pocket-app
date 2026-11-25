@@ -165,12 +165,14 @@ test('打包产物里带上抽屉规则的关键字', () => {
   }
 });
 
-test('手机端右边栏默认显示，设置关闭后隐藏稳定 header corner 入口', () => {
+test('手机端右边栏默认显示，设置关闭后隐藏稳定 header corner 入口', async () => {
   const css = readFileSync(new URL('../client/mobile/mobile.css.ts', import.meta.url), 'utf8');
   const apply = readFileSync(new URL('../client/mobile/mobile-apply.tsx', import.meta.url), 'utf8');
+  const { MOBILE_RIGHTBAR_ATTRIBUTE } = await import('../client/api.js');
+  assert.equal(MOBILE_RIGHTBAR_ATTRIBUTE, 'data-dsh-pocket-mobile-rightbar', '右栏属性名由 client/api.js 给出');
   assert.ok(
-    css.includes('body[data-dsh-pocket-mobile-rightbar="off"] [data-conversation-header-corner]'),
-    '仅在用户关闭设置时隐藏官方右栏入口',
+    css.includes('body[${MOBILE_RIGHTBAR_ATTRIBUTE}="off"] [data-conversation-header-corner]'),
+    '仅在用户关闭设置时隐藏官方右栏入口；CSS 必须插值常量',
   );
   assert.ok(
     !css.includes('[data-phase] header > :first-child > :last-child'),

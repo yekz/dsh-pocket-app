@@ -8,6 +8,8 @@ export const zh = {
   'backdrop': '点击关闭目录',
   'sessionLog': '导出会话日志',
   'files': '文件浏览',
+  'copy': '复制',
+  'copied': '已复制',
 } as const
 
 /** English dictionary, key-identical to the Chinese source of truth. */
@@ -17,6 +19,8 @@ export const en: Record<MobileNavKey, string> = {
   'backdrop': 'Click to close directory',
   'sessionLog': 'Session log',
   'files': 'Files',
+  'copy': 'Copy',
+  'copied': 'Copied',
 }
 
 /** Key domain of the `pocketMobileNav` namespace (zh is the source of truth). */

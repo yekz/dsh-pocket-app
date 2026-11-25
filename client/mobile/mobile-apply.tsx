@@ -6,7 +6,7 @@ import { MobileDrawerFooter } from './MobileDrawerFooter.tsx'
 import { startFileGuard } from './fileGuard.ts'
 import { subscribeDom, mutationElement, type AttributeBatch, type ContentBatch } from './domScheduler.ts'
 import { MOBILE_CSS } from './mobile.css.ts'
-import { POCKET_RPC_CHANNEL, POCKET_ENDPOINTS, MOBILE_RIGHTBAR_ATTRIBUTE, MOBILE_RIGHTBAR_EVENT } from '../api.js'
+import { POCKET_RPC_CHANNEL, POCKET_ENDPOINTS, MOBILE_RIGHTBAR_ATTRIBUTE, MOBILE_RIGHTBAR_EVENT, MOBILE_MAX_PX } from '../api.js'
 import { NS, en, zh } from './locales.ts'
 import type { MobileNavKey } from './locales.ts'
 import { resolveLayout, persistLayoutFromUrl } from './layout-mode.mjs'
@@ -31,7 +31,7 @@ export function mobileApply(ctx): void {
   // desktop 模式（宽屏手机/平板强制电脑布局）下整段 mobile 效果都不挂——
   // 不加 styles、不挂 slots、不跑 effects，直接走 DSH 原生桌面 UI。
   const urlValue = new URL(window.location.href).searchParams.get('dsh-layout') ?? '';
-  const narrowMQ = window.matchMedia('(max-width: 1023px)');
+  const narrowMQ = window.matchMedia(`(max-width: ${MOBILE_MAX_PX}px)`);
   const stored = persistLayoutFromUrl(urlValue);
   const layout = resolveLayout({ urlValue, stored, narrowMatch: narrowMQ.matches });
   document.body?.setAttribute('data-dsh-pocket-layout', layout);
@@ -44,6 +44,7 @@ export function mobileApply(ctx): void {
   }
 
   ctx.effect(() => ctx.locale.register(NS, { zh, en }), 'dsh-mobile-nav: dictionaries')
+  const navT = ctx.locale.bind(NS) as (key: MobileNavKey) => string
 
   ctx.effect(() => {
     let active = true
@@ -384,20 +385,12 @@ export function mobileApply(ctx): void {
         return
       }
     }
-    // 性能修复 P0-1：改前这里是「body 上 childList+subtree 的 observer → mark()」，
-    // 而 mark() 每次都用 document.querySelectorAll 扫全文档匹配 composer dock 里的
-    // 所有 *_root 并逐个读 textContent —— 流式输出期间每个 token 级 DOM 变更都跑一次
-    // 全树选择器查询。现在分两步收窄：
-    //   1) 触发收窄：只有本批变更确实落在 composer 区域（dock 或它的 composerStack
-    //      祖先，TPS 行是 dock 的兄弟节点，所以范围必须含 stack）才算相关；
-    //   2) 查询收窄：mark() 只在 dock 子树里找 *_root，不再扫全文档。
-    // 命中即 return（只标记第一个）以及 moveTps 幂等这两个语义保持不变。
-    //
-    // 契约选择器（改前全文档版，保留在此便于对照与回归）：
-    //   [data-slot="conversation.composer.dock"] [class$="_root"]
-    // 现在等价地拆成两步：先定位 dock，再只在 dock 子树里查 [class$="_root"]。
-    // 选择器语义完全一致（descendant combinator 只是把作用域从 document 收到 dock），
-    // 但每次 mark() 的匹配范围从整棵文档降到 composer dock 子树。
+    // 会话指标行标记按两步收窄匹配范围：
+    //   1) 触发收窄：只有本批变更落在 composer 区域（dock 或其 composerStack
+    //      祖先；TPS 行是 dock 的兄弟节点，范围必须含 stack）才算相关；
+    //   2) 查询收窄：先定位 dock，再只在 dock 子树里查 [class$="_root"]。
+    // 契约选择器等价于 [data-slot="conversation.composer.dock"] [class$="_root"]。
+    // 判据：命中第一个即 return，moveTps 幂等。
     const DOCK = '[data-slot="conversation.composer.dock"]'
     const METRICS = '[class$="_root"]'
     let scope: Element | null = null
@@ -415,8 +408,8 @@ export function mobileApply(ctx): void {
     const mark = (): void => {
       const dock = document.querySelector(DOCK)
       if (dock === null) return
-      // 语义对齐：改前的选择器带 `[data-phase]` 前缀，dock 不在任何 [data-phase]
-      // 里时（阶段切换的空窗）原本什么也不做，这里保持一致。
+      // 只标记处于 [data-phase] 的会话：dock 不在任何 [data-phase] 里时
+      // （阶段切换的空窗）不处理。
       if (dock.closest('[data-phase]') === null) return
       for (const root of dock.querySelectorAll(METRICS)) {
         const text = root.textContent ?? ''
@@ -511,8 +504,7 @@ export function mobileApply(ctx): void {
           }
         },
       },
-      // 列被插入 DOM 时也补一次（改前靠「style 变更」间接发现，新列插入后
-      // 宿主通常会立刻设内联 style，但为稳妥这里也直接响应插入）。
+      // 列被插入 DOM 时也补一次：宿主通常随即设内联 style，直接响应插入更稳妥。
       content: (batch: ContentBatch) => {
         for (const node of batch.added) {
           const el = mutationElement(node)
@@ -569,7 +561,7 @@ export function mobileApply(ctx): void {
         POCKET_ENDPOINTS.fileRead,
         { path: filePath, cwd: getWorkspaceCwd() },
       ) as Promise<{ ok: boolean; value?: { content: string; path: string; size: number }; error?: { message: string } }>
-    return startFileGuard(readFile)
+    return startFileGuard(readFile, navT)
   }, 'dsh-mobile-nav: file open guard + copy button + hide add-workspace (issue #17)')
 
   // 手机上模型 / 提供方设置加载失败：上游 dsh-web 会渲染「加载提供方目录失败 /
@@ -588,18 +580,11 @@ export function mobileApply(ctx): void {
       }
       return deepest
     }
-    // 性能修复 P0-1：改前 observer 回调直接调 patch()，而 patch() 是
-    // `for (const el of document.querySelectorAll('body *'))` —— 全文档每个元素
-    // 读一次 textContent，命中后再 findDeepest() 二次 querySelectorAll('*')。
-    // 流式输出期间这就是 O(全 DOM) 的重复扫描，只为了替换一条错误文案。
-    //
-    // 改后保留触发条件（childList + characterData + subtree，窄屏才挂），但把
-    // 「查什么」收窄到本批变更本身：
-    //   - 新增节点：读它自己的 textContent（覆盖整片新增子树）；
-    //   - 文本改写所属元素：读它的 textContent（宿主逐字渲染报错走这条）。
-    // 命中的仍是「包含报错原文的元素」，findDeepest 在其内部取最深节点替换，
-    // dataset.dshpModelNotice 守卫与文案都不变。首次挂载仍全量扫一次（那时 DOM
-    // 里可能已经有报错），只在挂载时付一次，不再按 token 频率付。
+    // 错误文案替换按本批变更收窄（窄屏才挂）：
+    //   - 新增节点：读它自己的 textContent，覆盖整片新增子树；
+    //   - 文本改写所属元素：读它的 textContent，宿主逐字渲染报错走这条。
+    // 命中包含报错原文的元素后，findDeepest 在其内部取最深节点替换；
+    // dataset.dshpModelNotice 防止重复处理。首次挂载全量扫一次，覆盖已有报错。
     const patchIn = (el: Element): void => {
       if ((el as HTMLElement).dataset?.dshpModelNotice === '1') return
       const t = el.textContent ?? ''
@@ -608,8 +593,7 @@ export function mobileApply(ctx): void {
       target.textContent = NOTICE
       ;(target as HTMLElement).dataset.dshpModelNotice = '1'
     }
-    // 挂载时的一次性全量扫描（改前每次回调都这么做，这里只保留首次；
-    // 用 'body *' 与改前完全同序同集，保证首次替换结果一致）。
+    // 挂载时按 'body *' 全量扫一次，覆盖进入窄屏前已渲染的报错；之后按批次增量处理。
     for (const el of document.querySelectorAll('body *')) patchIn(el)
     const unsubscribeNotice = subscribeDom({
       characterData: true,

@@ -4,9 +4,9 @@
 // 用法：
 //   dsh-pocket                 # 局域网模式：手机同一 WiFi 扫码访问
 //   dsh-pocket --public        # 公网模式：自建中转，人在外面也能访问
-//   dsh-pocket --port 3081     # 自定义代理端口（默认 3081；dsh web 保持 3080）
+//   dsh-pocket --port <port>   # 自定义代理端口（默认见 DEFAULT_PROXY_PORT）
 //
-// 前提：dsh web 已在 127.0.0.1:3080 运行。
+// 前提：dsh web 已在 DEFAULT_UPSTREAM 指定的 loopback 地址运行。
 // 手机看到的界面 = 电脑上的界面，实时同步（WebSocket 流式透传）。
 
 import { networkInterfaces } from 'node:os';
@@ -15,10 +15,11 @@ import { pathToFileURL } from 'node:url';
 import { createRequire } from 'node:module';
 import { randomBytes } from 'node:crypto';
 
-import { generatePin } from '../lib/pin.mjs';
-import { createPocketProxy, classifyHost } from '../lib/proxy.mjs';
+import { generatePin, PIN_LENGTH } from '../lib/pin.mjs';
+import { createPocketProxy, classifyHost, DEFAULT_UPSTREAM, DEFAULT_PROXY_PORT } from '../lib/proxy.mjs';
 import { startRelayTunnel } from '../lib/relay-client.mjs';
 import { relayUrl, relaySecret, relayInstanceId } from '../lib/settings.mjs';
+import { selectLanIPv4 } from '../lib/ip.mjs';
 
 const require = createRequire(import.meta.url);
 
@@ -27,17 +28,17 @@ export const MIN_PIN_LENGTH = 8;
 
 export function parseArgs(argv) {
   const args = {
-    port: 3081,
+    port: DEFAULT_PROXY_PORT,
     host: '0.0.0.0',
     public: false,
-    upstream: { host: '127.0.0.1', port: 3080 },
+    upstream: { ...DEFAULT_UPSTREAM },
     pin: null,
     noAuth: false,
   };
   for (let i = 0; i < argv.length; i++) {
     const a = argv[i];
     if (a === '--public') args.public = true;
-    else if (a === '--port') args.port = Number(argv[++i]) || 3081;
+    else if (a === '--port') args.port = Number(argv[++i]) || DEFAULT_PROXY_PORT;
     else if (a === '--host') args.host = argv[++i] ?? '0.0.0.0';
     else if (a === '--pin') args.pin = String(argv[++i] ?? '');
     else if (a === '--no-auth') args.noAuth = true;
@@ -106,28 +107,23 @@ function printHelp() {
 用法：
   dsh-pocket             局域网模式（手机同一 WiFi）
   dsh-pocket --public    公网模式（自建中转，需先在设置页填中转地址与密钥）
-  dsh-pocket --port 3081 自定义代理端口
+  dsh-pocket --port <port> 自定义代理端口（默认 ${DEFAULT_PROXY_PORT}）
   dsh-pocket --host      自定义监听地址（默认 0.0.0.0）
   dsh-pocket --pin <值>  自定义访问密码（至少 ${MIN_PIN_LENGTH} 位；也可用环境变量 DSH_POCKET_PIN）
   dsh-pocket --no-auth   关闭访问密码（不推荐，见下）
   dsh-pocket --help      帮助
 
-前提：dsh web 已在 127.0.0.1:3080 运行（npx @deepseek-ai/dsh web）。
+前提：dsh web 已在 ${DEFAULT_UPSTREAM.host}:${DEFAULT_UPSTREAM.port} 运行（npx @deepseek-ai/dsh web）。
 
-安全提醒：dsh web 能在这台机器上执行代码。默认会随机生成一个 8 位访问密码，
+安全提醒：dsh web 能在这台机器上执行代码。默认会随机生成一个 ${PIN_LENGTH} 位字母数字访问密码，
 二维码里已内嵌该密码（扫码直达），手动输入地址时需要填写。本机访问免密。
 --no-auth 会让任何能连到监听端口的人直接控制 dsh web，仅在完全可信的网络里用。
 `);
 }
 
+/** 与插件版共用选卡算法：VPN 虚拟网卡排在 WLAN 前面时也不能生成打不开的二维码。 */
 function lanIPv4() {
-  const addrs = [];
-  for (const ifaces of Object.values(networkInterfaces())) {
-    for (const i of ifaces ?? []) {
-      if (i.family === 'IPv4' && !i.internal) addrs.push(i.address);
-    }
-  }
-  return addrs[0] ?? null;
+  return selectLanIPv4(networkInterfaces());
 }
 
 function printQr(url, label) {

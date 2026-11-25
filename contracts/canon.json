@@ -1,0 +1,4 @@
+{
+  "$comment": "装配壳，不内联事实。改 contracts/domains/*.json，然后跑 npm run gen:contracts。",
+  "domains": ["protocol", "pin", "linkage"]
+}

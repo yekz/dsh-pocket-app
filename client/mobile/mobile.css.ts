@@ -1,3 +1,5 @@
+import { MOBILE_RIGHTBAR_ATTRIBUTE, MOBILE_MAX_PX } from '../api.js'
+
 /**
  * Mobile stylesheet for the DSH web shell.
  *
@@ -9,9 +11,9 @@
  * - `[data-shell-overlay]`         AppFrame overlay layer (used to locate the frame)
  * - `[data-phase]`                 conversation root phase (hero|active|settling)
  *
- * Below the official auto-collapse breakpoint (1024px) the rail is removed
- * from the grid entirely; the sidebar column becomes an overlay drawer that
- * slides in when the frame leaves the collapsed state (narrowExpanded).
+ * At widths up to MOBILE_MAX_PX the rail is removed from the grid entirely;
+ * the sidebar column becomes an overlay drawer that slides in when the frame
+ * leaves the collapsed state (narrowExpanded).
  */
 export const MOBILE_CSS = `
 /* ---------- base control styles (rendered at any width, hidden where unused) ---------- */
@@ -115,7 +117,7 @@ export const MOBILE_CSS = `
 /* Dimmed backdrop under the open drawer; above every column, below the drawer.
    pointer-events: none —— 点击穿透（issue #38）：backdrop 只负责视觉压暗，
    不抢点击。关闭抽屉改由 MobileNavOverlay 的 document 级「抽屉外点击」监听处理
-   （等价于原来的点击遮罩关闭，且抽屉内点击不再被 backdrop 吃掉）。 */
+   （抽屉内点击不会被 backdrop 吃掉）。 */
 [data-mobile-nav="backdrop"] {
   position: absolute;
   inset: 0;
@@ -155,7 +157,7 @@ export const MOBILE_CSS = `
 
 /* ---------- mobile-only layout ---------- */
 
-@media (max-width: 1023px) {
+@media (max-width: ${MOBILE_MAX_PX}px) {
   /* --- Phone chrome ---
      The system status bar stays visible (no fullscreen). Two adjustments
      make it behave:
@@ -184,7 +186,7 @@ export const MOBILE_CSS = `
     grid-template-columns: minmax(0, 1fr) 0 0 !important;
     /* 顶部不预留 padding：App 侧已关 edge-to-edge
        （WindowCompat.setDecorFitsSystemWindows），页面本来就从状态栏下方
-       开始，再垫一层只会白送一条空白（2026-11-14 去掉原先的 30px）。 */
+       开始，再垫一层只会白送一条空白，所以顶部 padding 固定为 0。 */
     padding-top: 0 !important;
   }
 
@@ -375,8 +377,8 @@ export const MOBILE_CSS = `
   [data-mobile-nav="frame"] [data-phase] [class$="_scrollBody"] th {
     font-size: 11.5px !important;
   }
-  /* 标题不跟着降：正文缩到 12.5px 后，标题保持原来的档位才能拉开层级
-     （18 / 16 / 14.5 / 13.5）。跟着一起缩会让 h3 和正文只差 1px。 */
+  /* 标题不跟着降：正文缩到 12.5px 时标题保留 18 / 16 / 14.5 / 13.5 的档位，
+     才能拉开层级；跟着缩会让 h3 与正文只差 1px。 */
   [data-mobile-nav="frame"] [data-phase] [class$="_scrollBody"] h1 { font-size: 18px !important; }
   [data-mobile-nav="frame"] [data-phase] [class$="_scrollBody"] h2 { font-size: 16px !important; }
   [data-mobile-nav="frame"] [data-phase] [class$="_scrollBody"] h3 { font-size: 14.5px !important; }
@@ -664,10 +666,10 @@ export const MOBILE_CSS = `
   }
   /* The native rightbar entry is visible by default. Users who prefer the
      compact header can turn it off in Pocket settings. */
-  body[data-dsh-pocket-mobile-rightbar="off"] [data-conversation-header-corner] {
+  body[${MOBILE_RIGHTBAR_ATTRIBUTE}="off"] [data-conversation-header-corner] {
     display: none !important;
   }
-  body:not([data-dsh-pocket-mobile-rightbar="off"]) [data-mobile-nav="files"] {
+  body:not([${MOBILE_RIGHTBAR_ATTRIBUTE}="off"]) [data-mobile-nav="files"] {
     right: 44px !important;
   }
 
@@ -1224,7 +1226,7 @@ export const MOBILE_CSS = `
  * that makes iOS Safari zoom the whole page on focus (and never recover).
  * Force the safe 16px minimum on narrow viewports only, so desktop keeps its
  * tighter metrics. !important is required to beat the inline styles. */
-@media (max-width: 1024px) {
+@media (max-width: ${MOBILE_MAX_PX}px) {
   input,
   textarea,
   [contenteditable="true"] {
@@ -1234,7 +1236,7 @@ export const MOBILE_CSS = `
 
 /* ---------- desktop: the mobile controls must never appear ---------- */
 
-@media (min-width: 1024px) {
+@media (min-width: ${MOBILE_MAX_PX + 1}px) {
   [data-mobile-nav="toggle"],
   [data-mobile-nav="files"],
   [data-mobile-nav="fab"],

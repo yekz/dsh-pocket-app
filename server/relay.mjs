@@ -28,18 +28,30 @@ import { createHash, timingSafeEqual } from 'node:crypto';
 import { WebSocketServer, WebSocket } from 'ws';
 
 import {
+  ALLOWED_METHODS,
+  HEARTBEAT_INTERVAL_MS,
+  HOP_BY_HOP,
+  MAX_CONCURRENT_STREAMS,
   MAX_FRAME_BYTES,
+  MAX_HTTP_PENDING_BYTES,
+  MAX_TUNNEL_BUFFERED_BYTES,
+  MAX_UPLOAD_BYTES,
+  PONG_TIMEOUT_MS,
+  RELAY_PORT_BUSY_DEFAULT,
+  RELAY_PORT_CONTROL_DEFAULT,
   TYPE,
   createFrameDecoder,
   encodeFrame,
+  isIpLiteral,
+  isSafePath,
   jsonFrame,
   parseJson,
   truncateUtf8,
 } from '../lib/relay-protocol.mjs';
 
 const BIND = process.env.RELAY_BIND || '127.0.0.1';
-const PORT_BUSY = Number(process.env.RELAY_PORT_BUSY || 8790);
-const PORT_CONTROL = Number(process.env.RELAY_PORT_CONTROL || 8791);
+const PORT_BUSY = Number(process.env.RELAY_PORT_BUSY || RELAY_PORT_BUSY_DEFAULT);
+const PORT_CONTROL = Number(process.env.RELAY_PORT_CONTROL || RELAY_PORT_CONTROL_DEFAULT);
 const RAW_PUBLIC_HOST = String(process.env.RELAY_PUBLIC_HOST || '').trim().toLowerCase();
 const RAW_PUBLIC_PORT = String(process.env.RELAY_PUBLIC_PORT || '').trim();
 // RELAY_PUBLIC_HOST 可以写成 "域名" 或 "域名:端口"（同一域名下的非 443 端口部署，
@@ -57,14 +69,9 @@ const PUBLIC_ORIGIN = `https://${PUBLIC_AUTHORITY}`;
 const DEVICE_DOMAIN = String(process.env.RELAY_DEVICE_DOMAIN || PUBLIC_HOST).trim().toLowerCase();
 const DEVICE_SUFFIX = `.${DEVICE_DOMAIN}`;
 const SECRET = String(process.env.RELAY_SECRET || '').trim();
-const MAX_UPLOAD = Number(process.env.RELAY_MAX_UPLOAD || 256 * 1024 * 1024);
+const MAX_UPLOAD = Number(process.env.RELAY_MAX_UPLOAD || MAX_UPLOAD_BYTES);
 
-const HEARTBEAT_INTERVAL_MS = 15_000;
-const PONG_TIMEOUT_MS = 45_000;
 const UPSTREAM_BODY_CHUNK = 64 * 1024;
-const MAX_TUNNEL_BUFFERED_BYTES = 16 * 1024 * 1024;
-const MAX_HTTP_PENDING_BYTES = 8 * 1024 * 1024;
-const MAX_CONCURRENT_STREAMS = 64;
 const CONTROL_PATH = '/_relay/connect';
 // dsh-mobile-plugin 把隧道地址写死成 `<relayUrl>/tunnel`（该插件 lib/relay/core.js），
 // 而本中转的控制口在 `/_relay/connect`。两个路径都收：控制口上直接认，
@@ -305,12 +312,7 @@ class Stream {
 }
 
 // ---------- 入站头清洗 ----------
-const HOP_BY_HOP = new Set([
-  'connection', 'keep-alive', 'proxy-authenticate', 'proxy-authorization', 'proxy-connection',
-  'te', 'trailer', 'transfer-encoding', 'upgrade', 'host', 'expect',
-]);
-const ALLOWED_METHODS = new Set(['GET', 'HEAD', 'POST', 'PUT', 'PATCH', 'DELETE', 'OPTIONS']);
-
+// 逐跳头名单与允许方法从 lib/relay-protocol.mjs 引入：server 只 import 这一个 lib 文件。
 /**
  * 把 nginx 转来的请求头清洗成可以交给 Mac 侧的形式。
  *
@@ -339,17 +341,7 @@ function sanitizeInbound(raw, clientIp) {
   return { headers, hostile };
 }
 
-// IP 字面量校验（IPv4 / IPv6）。F2：X-Real-IP 只认合法 IP，非法值一律当没带。
-// 这里不 import lib/relay-headers.mjs——AGENTS §4 规定 server/ 只许 import relay-protocol.mjs。
-function isIpLiteral(value) {
-  if (typeof value !== 'string' || !value) return false;
-  const s = value.trim();
-  if (/^\d{1,3}(?:\.\d{1,3}){3}$/.test(s)) {
-    return s.split('.').every((part) => Number(part) >= 0 && Number(part) <= 255);
-  }
-  return s.includes(':') && /^[0-9a-fA-F:.]+$/.test(s);
-}
-
+// F2：X-Real-IP 只认合法 IP，非法值一律当没带。isIpLiteral 从 relay-protocol.mjs 引入。
 function isLoopbackAddress(addr) {
   if (typeof addr !== 'string') return false;
   const s = addr.trim();
@@ -365,12 +357,6 @@ function clientIpOf(req) {
     return fromNginx.trim();
   }
   return remote;
-}
-
-function isSafePath(path) {
-  if (typeof path !== 'string' || !path.startsWith('/')) return false;
-  if (path.startsWith('//')) return false;
-  return !/[\r\n\0 ]/.test(path);
 }
 
 /**

@@ -1,0 +1,27 @@
+{
+  "retiredComponents": ["lib/tunnel.mjs", "cloudflared", "dsh-auth-"],
+  "currentDocs": ["AGENTS.md", "README.md", "README.en.md", "docs/待办.md", "docs/testing/测试体系.md", "docs/开发/本地联调.md"],
+  "rules": [
+    {
+      "id": "protocol.fact",
+      "trigger": ["contracts/domains/protocol.json"],
+      "sync": ["lib/protocol-constants.mjs", "lib/relay-protocol.mjs", "client/api.js", "app/src-tauri/src/generated/contracts.rs", "app/src-tauri/android/native/GeneratedContracts.kt"],
+      "severity": "BLOCK",
+      "hint": "npm run gen:contracts && node --test test/guards/contract-freshness.test.js"
+    },
+    {
+      "id": "pin.copy",
+      "trigger": ["contracts/domains/pin.json"],
+      "sync": ["lib/pin.mjs", "bin/dsh-pocket.mjs", "client/pocket-locales.js", "README.en.md"],
+      "severity": "BLOCK",
+      "hint": "node --test test/guards/pin-copy.test.js"
+    },
+    {
+      "id": "docs.current",
+      "trigger": ["AGENTS.md", "README.md", "README.en.md", "docs/待办.md"],
+      "sync": ["test/guards/docs-derived-numbers.test.js", "test/guards/ssot.test.js"],
+      "severity": "WARN",
+      "hint": "npm run audit:ssot -- --strict"
+    }
+  ]
+}

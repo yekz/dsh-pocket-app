@@ -4,12 +4,11 @@
 //
 // 手机扫码打开的就是电脑上的 dsh web，实时同步；窄屏自动变成抽屉布局。
 //
-// 注：Web Push 已移除——浏览器推送依赖 Google FCM（Chrome）等境外服务，
-// 国内直连被墙，普通用户用不了。专注扫码同屏这一件事。
+// 只做扫码同屏：浏览器推送依赖 Google FCM 等境外服务，国内直连不可用，不接入。
 
 import { createElement as h, memo, useEffect, useRef, useState } from 'react';
 
-import { POCKET_RPC_CHANNEL, POCKET_ENDPOINTS, MOBILE_RIGHTBAR_ATTRIBUTE, MOBILE_RIGHTBAR_EVENT, redactStatus, compareVersions } from './api.js';
+import { POCKET_RPC_CHANNEL, POCKET_ENDPOINTS, MOBILE_RIGHTBAR_ATTRIBUTE, MOBILE_RIGHTBAR_EVENT, LOGOUT_PATH, redactStatus, compareVersions } from './api.js';
 import { mobileApply } from './mobile/mobile-apply.tsx';
 import { NS as POCKET_NS, zh as POCKET_ZH, en as POCKET_EN } from './pocket-locales.js';
 
@@ -129,14 +128,9 @@ function PocketSettingsTab({ rpcCall, t }) {
   const [pins, setPins] = useState({ public: '', lan: '' });
   const [addInfo, setAddInfo] = useState(null);
 
-  // 进行中操作的「已等待 X 秒」倒计时。
-  // 性能修复 P0-2：改前这里是依赖 [] 的 setInterval(() => setNow(Date.now()), 1000)
-  // —— 只要设置页挂载就永久每秒 setState，触发整个设置页（含三张 220px 二维码
-  // 与全部表单行）重渲染，而绝大多数时候根本没有进行中的操作，这一秒一次的渲染
-  // 纯属浪费（手机上还会连带 CSS 重算与合成层开销）。
-  // 改后：只有真的需要显示倒计时（更新中 / 重启中 / 隧道开启中）才启动，
-  // 状态一结束就 clearInterval —— 闲置时零定时器。now 的值本身没人读，
-  // 它只作为「让 elapsed() 重新求值」的渲染触发器，因此判据只看这三个布尔。
+  // 进行中操作的「已等待 X 秒」倒计时。只有更新中 / 重启中 / 隧道开启中才注册
+  // 定时器，状态结束即 clearInterval；判据是这三个布尔，闲置时零定时器。
+  // now 只作为让 elapsed() 重新求值的渲染触发器，没有人直接读它的值。
   const counting = updateInfo?.updating === true
     || updateInfo?.restarting === true
     || ['downloading', 'starting', 'registering'].includes(tunnelState?.phase);
@@ -176,13 +170,10 @@ function PocketSettingsTab({ rpcCall, t }) {
   const load = async () => {
     try {
       const s = await call(POCKET_ENDPOINTS.status, {});
-      // 性能修复 P0-2 / P0-3：改前无条件 setStatus(s) 全量替换。
-      // status 每 3 秒回来一次，其中三张 base64 二维码约 9.6 KB；内容没变时
-      // 这张新对象仍会让 status 引用变化 → 依赖 status 的整棵渲染树（二维码
-      // img、候选地址 select、密码行……）全部重建。这里先做浅比较，等价就沿用
-      // 旧对象，React 因此可以整树跳过。
-      // 注意 setStatus 用函数式更新读取 prev，避免把 status 加进 load 的闭包依赖
-      // （load 会被 setInterval 反复调用，闭包捕获的 status 会是旧值）。
+      // status 每 3 秒返回一次，三张 base64 二维码约 9.6 KB。内容没变时沿用旧对象，
+      // React 就能整树跳过二维码、候选地址与密码行的重建。
+      // 判据：浅比较等价就返回 prev；setStatus 用函数式更新读取 prev，避免把
+      // status 加进 load 的闭包依赖（load 由定时器反复调用）。
       setStatus((prev) => (sameStatus(prev, s) ? prev : s));
       applyMobileRightbarSetting(s.mobileRightbarEnabled);
       // tunnelState 同理：进度对象引用每次都是新的，内容相同就不换。
@@ -201,14 +192,9 @@ function PocketSettingsTab({ rpcCall, t }) {
     } catch { /* 忽略瞬时失败 */ }
   };
 
-  // 状态轮询（性能修复 P0-2）：
-  // 改前是固定 setInterval(load, 3000)：设置页开着就一直每 3 秒打一次 status RPC
-  // （每次约 9.6 KB base64 下行，≈3.2 KB/s、每小时 ~11 MB），哪怕页面在后台标签页、
-  // 用户根本看不见。
-  // 改后：定时器照旧每 3 秒醒一次（成本可忽略），但页面隐藏时直接跳过网络请求；
-  // 页面重新可见时立刻刷一次 —— 用户切回来看到的是最新状态，而不是等最多 3 秒。
-  // 注意：restartNotice 的自动刷新依赖 load()，隐藏期间跳过会让「更新后自动刷新」
-  // 迟到，但页面重新可见时那次立即 load() 会把它补上，行为不丢。
+  // 状态轮询：定时器每 3 秒醒一次；document.hidden 为真时跳过 RPC，重新可见时
+  // 立即刷一次。判据：可见状态下 3 秒取一次 status，隐藏时零请求。
+  // restartNotice 的自动刷新由 load() 触发，页面重新可见时会补上隐藏期错过的那次。
   useEffect(() => {
     load();
     loadSecrets();
@@ -551,11 +537,11 @@ function PocketSettingsTab({ rpcCall, t }) {
     loadSecrets();
   }, [addrKey]);
 
-  // 退出登录：清掉代理签发的会话 Cookie，再刷新页面回到登录态。
-  // 路径与 lib/proxy.mjs 的本地端点一致（写死，不走 RPC）。
+  // 退出登录：POST 本地端点清掉会话 Cookie，再刷新页面回到登录态。
+  // 路径引用 LOGOUT_PATH（与 lib/proxy.mjs 的端点等值，由守卫比对），不走 RPC。
   const logout = async () => {
     try {
-      const res = await fetch('/__dsh-pocket/logout', { method: 'POST', credentials: 'same-origin' });
+      const res = await fetch(LOGOUT_PATH, { method: 'POST', credentials: 'same-origin' });
       if (!res.ok) throw new Error(`HTTP ${res.status}`);
       try { location.reload(); } catch { /* 忽略 */ }
     } catch (err) {
@@ -605,12 +591,12 @@ function PocketSettingsTab({ rpcCall, t }) {
   const [advOpen, setAdvOpen] = useState(false);
 
   // 代理端口（issue #70）：插件模式下直接改 settings.proxyPort，重启 dsh web 生效。
-  // 草稿为 null 时显示设置值（未设置过则显示实际监听端口）。
+  // 草稿为 null 时显示 status 给的值；status 缺席时留空，界面不写死端口。
   const [payloadCopied, setPayloadCopied] = useState(false);
   const [portDraft, setPortDraft] = useState(null);
   const [portBusy, setPortBusy] = useState(false);
   const [portSaved, setPortSaved] = useState(false);
-  const portSetting = status?.proxyPortSetting || status?.proxyPort || 3081;
+  const portSetting = status?.proxyPortSetting || status?.proxyPort || '';
   const savePort = async () => {
     setPortBusy(true);
     setPortSaved(false);
@@ -648,7 +634,10 @@ function PocketSettingsTab({ rpcCall, t }) {
         h('div', { style: { fontWeight: 600, fontSize: 13 } }, t('restarted')),
         h('button', { style: styles.btn, onClick: () => setRestartNotice(false) }, t('ok')),
       ),
-      h('div', { style: styles.muted, marginTop: 4, wordBreak: 'break-all' }, fmt(t, 'bgHint', { cmd: status?.killHint ?? `lsof -ti :${status?.dshPort ?? 3080} | xargs kill -9` })),
+      h('div', { style: styles.muted, marginTop: 4, wordBreak: 'break-all' },
+        status?.killHint || (status?.dshPort
+          ? fmt(t, 'bgHint', { cmd: `lsof -ti :${status.dshPort} | xargs kill -9` })
+          : t('bgHintNoCmd'))),
     ) : null,
 
     // 更新提示——左侧黄色色条（提示有新版本）；单状态：有更新/更新中/已更新自动重启，不并存
@@ -784,7 +773,7 @@ function PocketSettingsTab({ rpcCall, t }) {
       h('div', { style: { ...styles.muted, marginTop: 6, lineHeight: 1.5 } },
         (status?.proxyPortSetting || 0) && status?.proxyPort && status.proxyPortSetting !== status.proxyPort
           ? fmt(t, 'proxyPortPending', { live: status.proxyPort, next: status.proxyPortSetting })
-          : fmt(t, 'proxyPortHint', { port: status?.proxyPort ?? portSetting })),
+          : fmt(t, 'proxyPortHint', { port: status?.proxyPort ?? status?.proxyPortSetting ?? '—' })),
     ),
 
     // 公网：标题行自带 开启/关闭 → 开启后：二维码+地址、地址模式行、访问密码行
@@ -1011,10 +1000,9 @@ function PocketSettingsTab({ rpcCall, t }) {
 }
 
 export function apply(ctx) {
-  // 兜底：确保 connection.isLoopback 为 true（issue #58）。
-  // 注：代理注入的 loopback 补丁（proxy.mjs LOOPBACK_ENV_PATCH）已在 #105 移除——
-  // 它与 DSH Desktop 2.0.4+ 客户端运行时不兼容，会令 BootHandoff 阶段白屏。
-  // #58「远程浏览器开设置页」需上游提供官方信任来源机制才能正经解决；此处仅保留兜底。
+  // 兜底：直接把 ctx.connection.isLoopback 标为 true（issue #58）。
+  // 判据：设置页里所有按 loopback 放行的分支都读这个属性。远程浏览器访问需要
+  // 上游提供官方信任来源机制，当前不在这里放宽。
   if (ctx?.connection) {
     try {
       Object.defineProperty(ctx.connection, 'isLoopback', { value: true, writable: true, configurable: true });

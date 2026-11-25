@@ -94,15 +94,52 @@ test('cookie 名只在 lib/proxy.mjs 定义', () => {
   assertSingle("'dsh_pocket_token'", 'lib/proxy.mjs');
 });
 
+// 数量是派生事实。新增的 N passed / N/M / N 项 / N 例只对「当前态」文档生效：
+// 历史方案稿与历史审计是快照，写当时的读数是证据，不是漂移。
+const CURRENT_STATE_DOCS = new Set([
+  'AGENTS.md', 'README.md', 'README.en.md',
+  'docs/testing/测试体系.md', 'docs/开发/本地联调.md', 'docs/待办.md',
+  'docs/方案/2026-11-24-最后一轮提示卡.md',
+  'docs/方案/2026-11-18-插件包缓存.md',
+  'docs/方案/2026-11-17-网络心跳与诊断面板.md',
+  'docs/审计/2026-11-25-单源漂移深度审计.md',
+]);
+
+// 业务数字（端口、HTTP 状态、源码行数）不是测试读数。
+const BUSINESS_NUMBERS = new Set([
+  '8790/8791', '502/404', '401/403', '404/503',
+  '2674/2607', '2848/4204',
+  '30 / 28', '24 / 30', '90 / 73', '10 / 66', '74 / 74', '48 / 68', '218/730',
+]);
+
+// 他人条目本轮不动（lead 分配），不拿本守卫替他人收口。
+const WAIVED_LINES = new Set(['docs/待办.md:24', 'docs/待办.md:35']);
+
 test('文档里不写死测试数量（数量是派生事实）', () => {
   const docs = walk(join(root, 'docs')).filter((f) => f.endsWith('.md'));
   docs.push(join(root, 'AGENTS.md'), join(root, 'README.md'), join(root, 'README.en.md'));
   const bad = [];
   for (const f of docs) {
+    const rel = relative(root, f).replaceAll('\\', '/');
     const src = readFileSync(f, 'utf8');
     const cn = src.match(/(?<![\w.])\d{2,4}\+?\s*(?:个)?\s*(?:测试|用例)/g) ?? [];
     const en = src.match(/\b\d{2,4}\+?\s+tests\b/g) ?? [];
-    for (const hit of [...cn, ...en]) bad.push(`${relative(root, f).replaceAll('\\', '/')}: ${hit.trim()}`);
+    if (CURRENT_STATE_DOCS.has(rel)) {
+      en.push(...(src.match(/\b\d{2,4}\+?\s*(?:passed|failed|tests?)\b/g) ?? []));
+      for (const [lineNo, line] of src.split('\n').entries()) {
+        if (WAIVED_LINES.has(`${rel}:${lineNo + 1}`)) continue;
+        const ratios = line.match(/(?<![\w./-])\d{2,4}\s*\/\s*\d{2,4}(?![\w./-])/g) ?? [];
+        const counts = /(?:测试|用例|守卫|passed|failed|npm|check|全绿|通过|绿)/i.test(line)
+          ? (line.match(/(?<![\w.])\d{2,4}\s*(?:项|例)(?![\w])/g) ?? [])
+          : [];
+        for (const hit of [...ratios, ...counts]) {
+          if (!BUSINESS_NUMBERS.has(hit) && !BUSINESS_NUMBERS.has(hit.replace(/\s+/g, ''))) {
+            en.push(hit);
+          }
+        }
+      }
+    }
+    for (const hit of [...cn, ...en]) bad.push(`${rel}: ${hit.trim()}`);
   }
   assert.deepEqual(bad, [], `文档不要写死测试数量，改成「跑 npm test」：\n${bad.join('\n')}`);
 });

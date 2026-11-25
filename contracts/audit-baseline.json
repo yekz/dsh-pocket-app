@@ -1,0 +1,20 @@
+[
+  {
+    "kind": "duplicate-fact",
+    "fact": "protocol.logoutPath",
+    "value": "/__dsh-pocket/logout",
+    "locations": [
+      "lib/proxy.mjs",
+      "client/api.js"
+    ]
+  },
+  {
+    "kind": "duplicate-fact",
+    "fact": "protocol.tokenCookie",
+    "value": "dsh_pocket_token",
+    "locations": [
+      "lib/proxy.mjs",
+      "app/src-tauri/android/native/LineRelay.kt"
+    ]
+  }
+]

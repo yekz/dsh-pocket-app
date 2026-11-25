@@ -19,7 +19,7 @@ test('fileGuard 只依赖稳定结构（button/a + 路径文案），不依赖 h
 
 test('mobile-apply 已接线 startFileGuard（窄屏生效、传入 readFile，且不再接 fileCopy）', () => {
   assert.ok(apply.includes("import { startFileGuard } from './fileGuard.ts'"), '必须 import 模块');
-  assert.ok(apply.includes('startFileGuard(readFile)'), '必须调用 startFileGuard 并传入 readFile 回调');
+  assert.ok(apply.includes('startFileGuard(readFile, navT)'), '必须调用 startFileGuard 并传入 readFile 回调与绑定的 t()');
   assert.ok(apply.includes('POCKET_ENDPOINTS.fileRead'), 'readFile 回调必须打到 fileRead 端点');
   assert.ok(apply.includes('getWorkspaceCwd()'), 'readFile 必须携带工作区 cwd 以精确解析相对路径');
   assert.ok(apply.includes("'dsh-mobile-nav: file open guard + copy button + hide add-workspace (issue #17)'"), 'effect 标签应标注 issue #17');

@@ -15,8 +15,8 @@ import { subscribeDom, mutationElement, type ContentBatch } from './domScheduler
 const GUARD_MSG = '手机上无法直接打开电脑上的文件'
 /** 「添加工作区」入口的文案（随语言变化），两种都覆盖。 */
 const WS_LABELS = ['添加工作区', '添加工作区…', 'Add workspace', 'Add workspace…']
-/** 复制按钮文案。 */
-const COPY_LABEL = '复制'
+/** 当前语言下的文案查询，由 mobile-apply 绑定 pocketMobileNav 命名空间后传入。 */
+type NavT = (key: 'copy') => string
 
 /** 主机 fileRead 回调返回结构（与 client/api.js 的 FileReadResult 对齐）。 */
 interface ReadFileResponse {
@@ -62,6 +62,7 @@ async function copyText(text: string): Promise<boolean> {
 
 export function startFileGuard(
   readFile: (path: string) => Promise<ReadFileResponse>,
+  t: NavT,
 ): () => void {
   // 轻量 toast：自包含，不依赖 dsh-pocket 面板的 React 状态。
   let toastEl: HTMLElement | null = null
@@ -127,7 +128,7 @@ export function startFileGuard(
     const btn = document.createElement('button')
     btn.type = 'button'
     btn.setAttribute('data-mobile-nav', 'copy-file')
-    btn.textContent = COPY_LABEL
+    btn.textContent = t('copy')
     btn.addEventListener('click', async (e) => {
       e.preventDefault()
       e.stopPropagation()
@@ -152,7 +153,7 @@ export function startFileGuard(
         showToast(err instanceof Error ? err.message : '复制失败')
       } finally {
         btn.disabled = false
-        btn.textContent = COPY_LABEL
+        btn.textContent = t('copy')
       }
     })
     el.parentElement?.insertBefore(btn, el.nextSibling)
@@ -162,13 +163,9 @@ export function startFileGuard(
     if (root.matches('button, a')) injectOne(root)
     for (const el of root.querySelectorAll('button, a')) injectOne(el)
   }
-  // 性能修复 P0-1：改前这里是 `injectCopyButtons()` 全树扫 `button, a`，
-  // 并且 observer 的回调又是 `injectCopyButtons()` —— 自我递归式的全树扫描，
-  // 流式输出期间每批 DOM 变更都扫一遍整个文档。
-  // 改后：初始仍全量扫一次（挂载时保证既有链接都有按钮），之后只处理本批
-  // 新增节点（React 重渲染产生的新元素）与文本被改写的按钮/链接（文案变成路径）。
-  // 触发条件与原 observer 一致（childList + subtree，即窄屏下所有元素增删），
-  // 变的只是「扫多大范围」：只扫本次新增的那片 DOM，不再扫全文档。
+  // 挂载时全量扫一次，保证既有链接都有按钮；之后共享调度器只送回本批新增节点
+  // （React 重渲染产生的新元素）与文本被改写的按钮/链接（文案变成路径）。
+  // 判据：已标记 data-mobile-nav-copy 的链接跳过，避免重复注入。
   injectWithin(document.body)
   const unsubscribeCopy = subscribeDom({
     content: (batch) => {
@@ -198,10 +195,8 @@ export function startFileGuard(
     checkWsOne(root)
     for (const el of root.querySelectorAll(WS_SEL)) checkWsOne(el)
   }
-  // 性能修复 P0-1：改前这是**第三个**自建 observer（body childList+subtree），
-  // 与上面的复制按钮 observer 完全重叠 —— 同一批变更被两个全树 observer 各处理一次。
-  // 改后并入共享调度器的同一批次，只处理本批新增节点（该消费者本来就只关心新增，
-  // 语义不变），且与复制按钮共用一次 DOM 观察。
+  // 「添加工作区」隐藏逻辑与复制按钮共用同一个共享调度器，只处理本批新增节点；
+  // 判据：命中 WS_LABELS 的元素设 data-mobile-nav-hide 并隐藏。
   for (const el of document.querySelectorAll(WS_SEL)) checkWsOne(el)
   const unsubscribeWs = subscribeDom({
     content: (batch: ContentBatch) => {

@@ -1,21 +1,11 @@
 // DSH primitives 图标导出的跨版本兼容层。
 //
-// 背景（2026-09 实测，dsh 0.1.7-rc.2 + dsh-pocket 2.10.6）：
-// 移动端组件原来直接具名导入
-//   IconPanelLeftOutline16 / IconDownloadOutline16 / IconFolderOpenOutline16，
-// 而 @deepseek-ai/dsh-client-ui-primitives 在 0.1.7-rc 之后把图标导出改成了
-//   Icon<Name>OutlineRegular / Icon<Name>OutlineMedium（`16` 尺寸后缀被移除）。
-// 于是这些导入在运行期变成 undefined —— 组件一渲染就抛 React #130
-// （"Element type is invalid ... got: undefined"），slot 条目整条崩掉：
-// 移动样式表照样注入，但 `data-mobile-nav="frame"` 标记永远挂不上，抽屉彻底失效。
-// 手机上的表现：56px 侧栏图标条一直占位、正文被挤成一列（用户可见症状）。
-//
-// 这里做三件事：
-//   1. 不再按具体名字静态导入 —— 新版名字在旧版不存在、旧版名字在新版不存在；
-//      对真正的 ESM 来说，具名导入不存在的导出是**链接期**错误，比 undefined 更难查；
-//   2. 用候选名列表在运行时解析，先后覆盖新旧两代命名；
-//   3. 全都解析不到时返回 null（绝不返回 undefined），调用方用文字字形兜底 ——
-//      在任何一代 DSH 上都不会再把整条 slot 打崩。
+// 判据：不同 DSH 版本对同一图标给出 `Icon<Name>OutlineRegular|Medium`
+// 或带 `16` 尺寸后缀的候选名；这些名字不会同时存在。静态具名导入缺失导出
+// 在 ESM 链接期就报错，比运行期 undefined 更难定位。
+// 这里按候选顺序在运行时解析，全部未命中返回 null（绝不返回 undefined），
+// 调用方用文字字形兜底。否则 slot 条目整条渲染失败：样式表虽已注入，
+// `data-mobile-nav="frame"` 标记挂不上，侧栏占位把正文挤成一列。
 //
 // 纯数据 + 纯函数、无 DOM 依赖，便于 `node --test` 直接引（test/icon-compat.test.js）。
 

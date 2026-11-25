@@ -6,6 +6,8 @@
 //
 // 纯函数，便于单测；mobile-apply.tsx 读 DOM/localStorage 喂进来。
 
+import { LAYOUT_STORAGE_KEY } from '../api.js';
+
 /** @typedef {'mobile' | 'desktop'} ForcedLayout */
 
 /** 解析输入。 */
@@ -23,11 +25,11 @@ export function persistLayoutFromUrl(urlValue) {
   if (typeof localStorage === 'undefined') return '';
   const v = String(urlValue ?? '').trim();
   try {
-    if (v === 'desktop' || v === 'mobile') localStorage.setItem('dsh-pocket.layout', v);
-    else if (v === 'auto' || v === '') localStorage.removeItem('dsh-pocket.layout');
+    if (v === 'desktop' || v === 'mobile') localStorage.setItem(LAYOUT_STORAGE_KEY, v);
+    else if (v === 'auto' || v === '') localStorage.removeItem(LAYOUT_STORAGE_KEY);
   } catch { /* 隐私模式/无 storage → 静默 */ }
   try {
-    const s = localStorage.getItem('dsh-pocket.layout');
+    const s = localStorage.getItem(LAYOUT_STORAGE_KEY);
     return s === 'desktop' || s === 'mobile' ? s : '';
   } catch {
     return '';
@@ -38,7 +40,7 @@ export function persistLayoutFromUrl(urlValue) {
 export function readStoredLayout() {
   if (typeof localStorage === 'undefined') return '';
   try {
-    const v = localStorage.getItem('dsh-pocket.layout');
+    const v = localStorage.getItem(LAYOUT_STORAGE_KEY);
     return v === 'desktop' || v === 'mobile' ? v : '';
   } catch {
     return '';
