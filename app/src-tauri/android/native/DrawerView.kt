@@ -761,7 +761,9 @@ class DrawerView(private val activity: Activity, private val shell: ShellActions
     col.addView(line, LinearLayout.LayoutParams(ViewGroup.LayoutParams.MATCH_PARENT, dp(ACTIVE_DP)))
     if (tasks != null) {
       val bar = SegmentBar(context).apply {
-        colors(p.done, p.clay, p.lineStrong)
+        // 四种状态各占一色：完成绿、进行中陶土、受阻红、未到灰轨。
+        // 受阻不传第 4 个参数会退回进行中色，聚合看就是「卡住」和「在做」同色。
+        colors(p.done, p.clay, p.lineStrong, p.blocked)
         if (tasks.segments.isNotEmpty()) setSegments(tasks.segments)
         else setCounts(tasks.total, tasks.completed, tasks.inProgress)
         // 画出来的进度对读屏没有意义，数字已经在行尾念过一遍了。
