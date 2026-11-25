@@ -344,6 +344,65 @@ test('无 webServer 且无 connection.rpc.handle → 返回空 disposer + 警告
   dispose();
 });
 
+// ---------- 写入失败语义（安全审计 A6） ----------
+// RPC 必须把写入助手的失败信号当成错误，不能回显没落盘的新值。
+test('pin.setCustom：写入助手返回 null 时报错，不回显新密码', async () => {
+  const env = await setup({
+    opts: {
+      setCustomPin: () => null,
+      getPinCustom: () => false,
+    },
+  });
+  try {
+    const res = await postJson(env.port, `${POCKET_RPC_CHANNEL}/${POCKET_ENDPOINTS.pinSetCustom}`, {
+      rpcId: 'a6-1', method: POCKET_ENDPOINTS.pinSetCustom, payload: { which: 'public', value: 'NewPin456' },
+    });
+    assert.equal(res.status, 200);
+    const result = JSON.parse(res.body).result;
+    assert.equal(result.ok, false, '失败信号必须转成错误');
+    assert.equal(result.value, undefined, '不得回显新密码');
+  } finally { await env.stop(); }
+});
+
+test('pocket.port.set：写入助手返回 null 时报错，不回显新端口', async () => {
+  const env = await setup({ opts: { setProxyPort: () => null } });
+  try {
+    const res = await postJson(env.port, `${POCKET_RPC_CHANNEL}/${POCKET_ENDPOINTS.proxyPortSet}`, {
+      rpcId: 'a6-2', method: POCKET_ENDPOINTS.proxyPortSet, payload: { port: 4321 },
+    });
+    assert.equal(res.status, 200);
+    const result = JSON.parse(res.body).result;
+    assert.equal(result.ok, false, '失败信号必须转成错误');
+    assert.equal(result.value, undefined, '不得回显新端口');
+  } finally { await env.stop(); }
+});
+
+test('lanAuth.setEnabled：开关写入抛错时报错，不回显关闭状态', async () => {
+  const env = await setup({ opts: { setLanAuthEnabled: () => { throw new Error('设置写入失败'); } } });
+  try {
+    const res = await postJson(env.port, `${POCKET_RPC_CHANNEL}/${POCKET_ENDPOINTS.lanAuthSetEnabled}`, {
+      rpcId: 'a6-4', method: POCKET_ENDPOINTS.lanAuthSetEnabled, payload: { on: false },
+    });
+    assert.equal(res.status, 200);
+    const result = JSON.parse(res.body).result;
+    assert.equal(result.ok, false, '写入失败必须转成错误');
+    assert.equal(result.value, undefined, '不得回显未落盘的开关状态');
+  } finally { await env.stop(); }
+});
+
+test('token.lanRefresh：刷新写入抛错时报错，不返回新 PIN', async () => {
+  const env = await setup({ opts: { refreshLanToken: () => { throw new Error('密码写入失败'); } } });
+  try {
+    const res = await postJson(env.port, `${POCKET_RPC_CHANNEL}/${POCKET_ENDPOINTS.lanTokenRefresh}`, {
+      rpcId: 'a6-3', method: POCKET_ENDPOINTS.lanTokenRefresh, payload: {},
+    });
+    assert.equal(res.status, 200);
+    const result = JSON.parse(res.body).result;
+    assert.equal(result.ok, false, '写入异常必须转成错误');
+    assert.match(result.error.message, /写入失败/);
+  } finally { await env.stop(); }
+});
+
 test('代理端口：写 settings 并回显 live / needsRestart（issue #70）', async () => {
   let saved = 0;
   const env = await setup({

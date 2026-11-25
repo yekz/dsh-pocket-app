@@ -94,6 +94,10 @@ test('cookie 名只在 lib/proxy.mjs 定义', () => {
   assertSingle("'dsh_pocket_token'", 'lib/proxy.mjs');
 });
 
+test('tailcat 限速身份头只在 lib/proxy.mjs 定义', () => {
+  assertSingle("'x-dsh-pocket-tailcat-client'", 'lib/proxy.mjs');
+});
+
 // 数量是派生事实。新增的 N passed / N/M / N 项 / N 例只对「当前态」文档生效：
 // 历史方案稿与历史审计是快照，写当时的读数是证据，不是漂移。
 const CURRENT_STATE_DOCS = new Set([

@@ -36,11 +36,13 @@ import {
   MAX_HTTP_PENDING_BYTES,
   MAX_TUNNEL_BUFFERED_BYTES,
   MAX_UPLOAD_BYTES,
+  MAX_WS_PAYLOAD_BYTES,
   PONG_TIMEOUT_MS,
   RELAY_PORT_BUSY_DEFAULT,
   RELAY_PORT_CONTROL_DEFAULT,
   TYPE,
   createFrameDecoder,
+  createTtlMap,
   encodeFrame,
   isIpLiteral,
   isSafePath,
@@ -96,6 +98,10 @@ const REGISTER_TIMEOUT_MS =
     ? TEST_REGISTER_TIMEOUT_MS
     : 5_000;
 const MAX_FAILED_REGISTRATIONS_PER_MIN = 5;
+// T-05：失败计数按 IP 存，伪造来源或大量不同来源不能把这张表撑到无限大。
+// TTL 与 60s 限速窗口同长，容量按单台中转的合理规模给上限。
+const FAILED_ATTEMPT_TTL_MS = 60_000;
+const MAX_FAILED_ATTEMPT_IPS = 4096;
 
 if (!PUBLIC_HOST) fail('缺少 RELAY_PUBLIC_HOST（公网主机名，用于重建 Host 头）');
 if (SECRET.length < 32) fail('RELAY_SECRET 至少 32 个字符');
@@ -412,7 +418,10 @@ function multiDeviceHint() {  return [...tunnels.values()]
 }
 
 // ---------- 注册失败限速（F4：密钥爆破） ----------
-const failedAttempts = new Map(); // ip → { count, resetAt }
+const failedAttempts = createTtlMap({
+  ttlMs: FAILED_ATTEMPT_TTL_MS,
+  maxEntries: MAX_FAILED_ATTEMPT_IPS,
+}); // ip → { count, resetAt }
 
 function registrationAllowed(ip) {
   const now = Date.now();
@@ -444,7 +453,7 @@ const control = http.createServer((req, res) => {
   res.end('not found\n');
 });
 
-const wss = new WebSocketServer({ noServer: true, maxPayload: MAX_FRAME_BYTES });
+const wss = new WebSocketServer({ noServer: true, maxPayload: MAX_WS_PAYLOAD_BYTES });
 
 control.on('upgrade', (req, socket, head) => {
   const path = (req.url ?? '').split('?')[0];
@@ -854,7 +863,7 @@ const busy = http.createServer((req, res) => {
 });
 
 // WebSocket：浏览器 upgrade 也走同一条隧道
-const wsBusy = new WebSocketServer({ noServer: true, maxPayload: MAX_FRAME_BYTES });
+const wsBusy = new WebSocketServer({ noServer: true, maxPayload: MAX_WS_PAYLOAD_BYTES });
 
 busy.on('upgrade', (req, socket, head) => {
   // dsh-mobile-plugin 把隧道地址写死成 `<relayUrl>/tunnel`。线上 nginx 只给
@@ -878,6 +887,12 @@ busy.on('upgrade', (req, socket, head) => {
   if (!tunnel || !tunnel.alive) {
     socket.write('HTTP/1.1 503 Service Unavailable\r\n\r\n');
     socket.destroy();
+    return;
+  }
+  // T-02：WS 升级与 HTTP 共用 tunnel.streams，必须走同一条并发上限，
+  // 否则 HTTP 已限到 64 条时仍可无限开 WS 流把隧道内存撑爆。
+  if (tunnel.streams.size >= MAX_CONCURRENT_STREAMS) {
+    socket.end('HTTP/1.1 503 Service Unavailable\r\nretry-after: 2\r\nconnection: close\r\ncontent-length: 0\r\n\r\n');
     return;
   }
   const path = req.url ?? '/';

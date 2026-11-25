@@ -149,7 +149,8 @@ App 只走一条路径：原生 webview 加载远程页，再由 `lib.rs` 注入
 | PIN 规则 `^[a-zA-Z0-9]{8,64}$` | `lib/index.js` `PIN_RE` | CLI 只校验长度（`MIN_PIN_LENGTH`） |
 | 自动 PIN 长度/字符表 | `lib/pin.mjs` `PIN_LENGTH` / `PIN_ALPHABET` | 测试与文档引用常量，不抄数字 |
 | cookie 名与 30 天有效期 | `lib/proxy.mjs` `TOKEN_COOKIE` / `COOKIE_MAX_AGE` | Kotlin `LineRelay` 是消费者，`test/guards/relay-contract.test.js` 比对两边；不要在测试里另造 cookie 名 |
-| 失败限流参数 | `lib/proxy.mjs` `DEFAULT_RATE_LIMIT` | 单 IP + 全局两层 |
+| 失败限流参数 | `lib/proxy.mjs` `DEFAULT_RATE_LIMIT` | 单 IP + 全局两层；tailcat 桶按配对设备数放大，上限由 `TAILCAT_MAX_FAILURES_CAP` 定 |
+| tailcat 限速身份头 | `lib/proxy.mjs` `TAILCAT_CLIENT_HEADER` | 落脚代理剥掉客户端副本后写入服务端派生值（配对身份哈希 + 设备数）；代理只在回环来源采信。`test/guards/ssot.test.js` 钉住单一出处，`test/tailcat-rate-limit-identity.test.js` 钉住不可伪造 |
 | 通知端点 | `lib/notify.mjs` `NOTIFY_PATH` | 代理与注入脚本都引用它 |
 | 会话快照端点 | `lib/sessions.mjs` `SESSIONS_PATH` / `SESSIONS_STREAM_PATH` | 代理、壳侧拉取方都引用它，不硬编码路径 |
 | 归档端点 | `lib/archive.mjs` `ARCHIVE_PATH` | 代理短路、Rust 桥、Kotlin 与守卫比对同值；只在统一鉴权后接 POST |

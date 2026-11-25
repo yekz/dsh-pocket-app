@@ -1,0 +1,162 @@
+// 服务端并发与帧上限端到端：从公网口真的打 HTTP/WS 进 relay 子进程。
+// 与 relay-security.test.js 同款起法，但只钉住 2026-11-24 审计的 T-02 / T-06。
+import assert from 'node:assert/strict';
+import { spawn } from 'node:child_process';
+import http from 'node:http';
+import net from 'node:net';
+import { dirname, join } from 'node:path';
+import test from 'node:test';
+import { fileURLToPath } from 'node:url';
+import { WebSocket, WebSocketServer } from 'ws';
+
+import { startRelayTunnel } from '../lib/relay-client.mjs';
+import { MAX_CONCURRENT_STREAMS, MAX_FRAME_BYTES } from '../lib/relay-protocol.mjs';
+
+const ROOT = join(dirname(fileURLToPath(import.meta.url)), '..');
+const SECRET = 'server-limit-secret-0123456789abcdef012345';
+const PUBLIC_HOST = 'limits.test';
+const delay = (ms) => new Promise((r) => setTimeout(r, ms));
+
+function freePort() {
+  return new Promise((resolve, reject) => {
+    const srv = net.createServer();
+    srv.once('error', reject);
+    srv.listen(0, '127.0.0.1', () => {
+      const { port } = srv.address();
+      srv.close(() => resolve(port));
+    });
+  });
+}
+
+async function health(port) {
+  const res = await fetch(`http://127.0.0.1:${port}/_relay/health`);
+  return await res.json();
+}
+
+async function waitFor(predicate, { timeoutMs = 5000, label = '条件' } = {}) {
+  const deadline = Date.now() + timeoutMs;
+  let last;
+  while (Date.now() < deadline) {
+    try {
+      if (await predicate()) return;
+    } catch (err) {
+      last = err;
+    }
+    await delay(25);
+  }
+  throw new Error(`${label} 在 ${timeoutMs}ms 内未满足${last ? `：${last.message}` : ''}`);
+}
+
+async function startRelay(t) {
+  const [busyPort, controlPort] = await Promise.all([freePort(), freePort()]);
+  const child = spawn(process.execPath, ['server/relay.mjs'], {
+    cwd: ROOT,
+    env: {
+      ...process.env,
+      RELAY_BIND: '127.0.0.1',
+      RELAY_PORT_BUSY: String(busyPort),
+      RELAY_PORT_CONTROL: String(controlPort),
+      RELAY_PUBLIC_HOST: PUBLIC_HOST,
+      RELAY_SECRET: SECRET,
+    },
+    stdio: ['ignore', 'pipe', 'pipe'],
+  });
+  t.after(() => { try { child.kill('SIGKILL'); } catch { /* 忽略 */ } });
+  await waitFor(async () => (await health(busyPort)).ok === true, { label: 'relay 应已就绪' });
+  return { busyPort, controlPort };
+}
+
+/** 假上游：HTTP 请求挂着不回（占住流），WS 消息原样回显。 */
+async function holdingUpstream(t) {
+  const held = [];
+  const server = http.createServer((req, res) => { held.push(res); });
+  const wss = new WebSocketServer({ noServer: true });
+  wss.on('connection', (ws) => {
+    ws.on('message', (data, isBinary) => { ws.send(data, { binary: isBinary }); });
+  });
+  server.on('upgrade', (req, socket, head) => {
+    wss.handleUpgrade(req, socket, head, (ws) => wss.emit('connection', ws, req));
+  });
+  await new Promise((r) => server.listen(0, '127.0.0.1', r));
+  t.after(() => {
+    held.forEach((res) => { try { res.end(); } catch { /* 忽略 */ } });
+    wss.clients.forEach((c) => { try { c.terminate(); } catch { /* 忽略 */ } });
+    try { wss.close(); } catch { /* 忽略 */ }
+    server.closeAllConnections?.();
+    server.close();
+  });
+  return { port: server.address().port, wss };
+}
+
+async function connectTunnel(t, relay, upstreamPort, instanceId) {
+  const tunnel = await startRelayTunnel({
+    url: `ws://127.0.0.1:${relay.controlPort}/_relay/connect`,
+    secret: SECRET,
+    instanceId,
+    port: upstreamPort,
+  });
+  t.after(() => tunnel.kill());
+  await waitFor(async () => (await health(relay.busyPort)).tunnels.length === 1, { label: '隧道应已注册' });
+  return tunnel;
+}
+
+// ---- T-02：服务端 WS 升级路径也要有并发流上限 ----
+
+test('并发流已满时 WS 升级回 503，不为浏览器建立第 65 条流', async (t) => {
+  const relay = await startRelay(t);
+  const up = await holdingUpstream(t);
+  await connectTunnel(t, relay, up.port, 'ws-cap-instance');
+
+  const reqs = [];
+  for (let i = 0; i < MAX_CONCURRENT_STREAMS; i += 1) {
+    const req = http.request({ host: '127.0.0.1', port: relay.busyPort, path: '/hold', method: 'GET' });
+    req.on('error', () => { /* 收尾时 relay 已退出，忽略断连 */ });
+    req.end();
+    reqs.push(req);
+  }
+  t.after(() => reqs.forEach((req) => req.destroy()));
+  await waitFor(
+    async () => (await health(relay.busyPort)).tunnels[0]?.streams === MAX_CONCURRENT_STREAMS,
+    { label: `应先占满 ${MAX_CONCURRENT_STREAMS} 条流` },
+  );
+
+  const ws = new WebSocket(`ws://127.0.0.1:${relay.busyPort}/ws`);
+  ws.on('error', () => { /* outcome 已判定，后续断连不视为测试错误 */ });
+  t.after(() => ws.terminate());
+  const outcome = await new Promise((resolve) => {
+    ws.once('open', () => resolve('open'));
+    ws.once('error', (err) => resolve(err.message));
+  });
+  assert.match(String(outcome), /503/, `并发满时 WS 升级必须回 503，实际="${outcome}"`);
+  assert.equal(
+    (await health(relay.busyPort)).tunnels[0]?.streams,
+    MAX_CONCURRENT_STREAMS,
+    '被拒的 WS 升级不能占用流',
+  );
+});
+
+// ---- T-06：恰好 8MB 正文的 WS 消息必须完整往返 ----
+
+test('8MB 正文的 WS 消息穿过隧道，不被 1009 截断', { timeout: 30_000 }, async (t) => {
+  const relay = await startRelay(t);
+  const up = await holdingUpstream(t);
+  await connectTunnel(t, relay, up.port, 'frame-limit-instance');
+
+  const payload = Buffer.alloc(MAX_FRAME_BYTES, 0x5a);
+  const ws = new WebSocket(`ws://127.0.0.1:${relay.busyPort}/ws`);
+  ws.on('error', () => { /* 主 Promise 已判定，后续断连不视为测试错误 */ });
+  t.after(() => ws.terminate());
+  const echoed = await new Promise((resolve, reject) => {
+    const timer = setTimeout(() => reject(new Error('8MB 回显超时')), 20_000);
+    ws.once('open', () => ws.send(payload, { binary: true }));
+    ws.once('message', (data) => {
+      clearTimeout(timer);
+      resolve(Buffer.isBuffer(data) ? data : Buffer.from(data));
+    });
+    ws.once('error', (err) => { clearTimeout(timer); reject(err); });
+    ws.once('close', (code) => { clearTimeout(timer); reject(new Error(`WS 被关闭 ${code}`)); });
+  });
+
+  assert.equal(echoed.length, MAX_FRAME_BYTES, '8MB 正文必须一字节不差地往返');
+  assert.equal(echoed[0], 0x5a, '回显内容不能被改动');
+});

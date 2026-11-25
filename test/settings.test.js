@@ -1,7 +1,7 @@
 // 局域网访问密码开关（issue #24）：默认开启、持久化、可关可开
 import { test } from 'node:test';
 import assert from 'node:assert/strict';
-import { mkdtempSync, rmSync, existsSync, readFileSync, statSync, writeFileSync } from 'node:fs';
+import { mkdtempSync, rmSync, existsSync, readFileSync, statSync, writeFileSync, chmodSync } from 'node:fs';
 import { tmpdir } from 'node:os';
 import { join } from 'node:path';
 
@@ -265,4 +265,58 @@ test('自建中转实例 id：首次自动生成并固定（首次连上后不�
   // 换一个"进程"读同一份 settings：必须拿到同一个 id
   const mod = await import(`../lib/settings.mjs?reload=${Date.now()}`);
   assert.equal(mod.relayInstanceId(), first, '重新加载模块后仍是同一个 id');
+}));
+
+// ---------- 写入失败语义（安全审计 A6） ----------
+// 只读文件让 writeFileSync 失败，磁盘旧值仍可读，用来验证失败后旧设置权威。
+function withReadOnlySettings(home, fn) {
+  const file = join(home, 'dsh-pocket', 'settings.json');
+  chmodSync(file, 0o400);
+  try { return fn(file); } finally { chmodSync(file, 0o600); }
+}
+
+const posixOnly = { skip: process.platform === 'win32' };
+
+test('设置写入失败时 setLanAuthEnabled 抛错，旧开关值保持', posixOnly, () => withHome(async (home) => {
+  const { lanAuthEnabled, setLanAuthEnabled } = await import('../lib/settings.mjs');
+  assert.equal(setLanAuthEnabled(false), false, '先写入旧值');
+  withReadOnlySettings(home, () => {
+    assert.throws(() => setLanAuthEnabled(true), /写入失败|write failed/, '写入失败必须报错');
+  });
+  assert.equal(lanAuthEnabled(), false, '旧开关值仍生效');
+}));
+
+test('设置写入失败时 setLanIpOverride 抛错，旧地址保持', posixOnly, () => withHome(async (home) => {
+  const { lanIpOverride, setLanIpOverride } = await import('../lib/settings.mjs');
+  assert.equal(setLanIpOverride('10.0.0.7'), '10.0.0.7', '先写入旧值');
+  withReadOnlySettings(home, () => {
+    assert.throws(() => setLanIpOverride('10.0.0.8'), /写入失败|write failed/, '写入失败必须报错');
+  });
+  assert.equal(lanIpOverride(), '10.0.0.7', '旧地址仍生效');
+}));
+
+test('设置写入失败时 setPinCustom 抛错，自定义标记不误报', posixOnly, () => withHome(async (home) => {
+  const { pinCustom, setPinCustom } = await import('../lib/settings.mjs');
+  assert.equal(setPinCustom('lan', false), false, '先写入旧值');
+  withReadOnlySettings(home, () => {
+    assert.throws(() => setPinCustom('lan', true), /写入失败|write failed/, '写入失败必须报错');
+  });
+  assert.equal(pinCustom('lan'), false, '标记仍是旧值');
+}));
+
+test('设置写入失败时 setProxyPort 抛错，旧端口保持', posixOnly, () => withHome(async (home) => {
+  const { proxyPort, setProxyPort } = await import('../lib/settings.mjs');
+  assert.equal(setProxyPort(3082), 3082, '先写入旧值');
+  withReadOnlySettings(home, () => {
+    assert.throws(() => setProxyPort(4321), /写入失败|write failed/, '写入失败必须报错');
+  });
+  assert.equal(proxyPort(), 3082, '旧端口仍生效');
+}));
+
+test('设置写入失败时 writeTailcatState 返回失败，不抛错', posixOnly, () => withHome(async (home) => {
+  const { writeTailcatState, tailcatState, TAILCAT_STATE_KEY } = await import('../lib/settings.mjs');
+  assert.equal(writeTailcatState({ [TAILCAT_STATE_KEY]: 'tc-old' })?.[TAILCAT_STATE_KEY], 'tc-old', '先写入旧值');
+  const result = withReadOnlySettings(home, () => writeTailcatState({ [TAILCAT_STATE_KEY]: 'tc-new' }));
+  assert.equal(result, null, '写入失败返回 null，不抛出未捕获异常');
+  assert.equal(tailcatState(), 'tc-old', '旧状态仍生效');
 }));

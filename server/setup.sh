@@ -211,8 +211,8 @@ if [ "$DRY_RUN" = "1" ]; then
 else
   sed -e "s#^\( *listen *\)[0-9]\+ ssl;#\1${PORT} ssl;#" \
       -e "s#^\( *listen *\[::\]:\)[0-9]\+ ssl;#\1${PORT} ssl;#" \
-      -e "s#^\( *server_name *\).*;#\1${DOMAIN};#" \
-      -e "s#^\( *ssl_certificate *\)[^;]*;#\1${CERT};#" \
+      -e "s#^\( *server_name *\)[^ ;]*#\1${DOMAIN}#" \
+      -e "s#^\( *ssl_certificate \)[^;]*;#\1${CERT};#" \
       -e "s#^\( *ssl_certificate_key *\)[^;]*;#\1${KEY};#" \
       "$SRC_ROOT/server/nginx-pocket.conf" > "$NGINX_SITE"
   run mkdir -p /var/cache/nginx/dsh-pocket
