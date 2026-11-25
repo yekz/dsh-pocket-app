@@ -1,13 +1,11 @@
-// dsh-pocket 设置页签 RPC 契约（client 与 host 共享）
-export const POCKET_RPC_CHANNEL = '/dsh-pocket';
+// dsh-pocket 设置页签 RPC 契约（client 与 host 共享）。
+// 共享事实来自 client/contracts.generated.js；client 不 import lib。
+import { LOGOUT_PATH, LAYOUT_STORAGE_KEY, MOBILE_MAX_PX, RPC_CHANNEL } from './contracts.generated.js';
+
+export const POCKET_RPC_CHANNEL = RPC_CHANNEL;
+export { LOGOUT_PATH, LAYOUT_STORAGE_KEY, MOBILE_MAX_PX };
 export const MOBILE_RIGHTBAR_ATTRIBUTE = 'data-dsh-pocket-mobile-rightbar';
 export const MOBILE_RIGHTBAR_EVENT = 'dsh-pocket:mobile-rightbar';
-// 退出登录路径与 lib/proxy.mjs 的本地端点等值（由 client-contract-ssot 守卫比对）。
-export const LOGOUT_PATH = '/__dsh-pocket/logout';
-// 布局模式在 localStorage 的存储键；app 壳读写同一键（只读比对守卫）。
-export const LAYOUT_STORAGE_KEY = 'dsh-pocket.layout';
-// 窄屏断点：移动端 JS 与 CSS 的唯一口径；桌面侧由该值派生。
-export const MOBILE_MAX_PX = 1023;
 
 export const POCKET_ENDPOINTS = Object.freeze({
   status: 'pocket.status',

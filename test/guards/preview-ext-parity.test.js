@@ -8,6 +8,7 @@ const root = new URL('../../', import.meta.url);
 const read = (p) => readFileSync(new URL(p, root), 'utf8');
 const jsSrc = read('lib/artifact-preview.mjs');
 const ktSrc = read('app/src-tauri/android/native/RightDrawerView.kt');
+const genSrc = read('app/src-tauri/android/native/GeneratedContracts.kt');
 
 function quoted(src, re, label) {
   const m = src.match(re);
@@ -16,7 +17,8 @@ function quoted(src, re, label) {
 }
 
 const jsExt = quoted(jsSrc, /const PREVIEW_EXT = new Set\(\[([\s\S]*?)\]\);/, 'JS PREVIEW_EXT');
-const ktExt = quoted(ktSrc, /private val PREVIEW_EXT = setOf\(([\s\S]*?)\n    \)/, 'Kotlin PREVIEW_EXT');
+const ktExt = quoted(genSrc, /val PREVIEW_EXTENSIONS = listOf\(([\s\S]*?)\)/, 'Kotlin PREVIEW_EXTENSIONS');
+assert.match(ktSrc, /GeneratedContracts\.PREVIEW_EXTENSIONS/, 'RightDrawerView 必须引用生成常量');
 
 test('JS 与 Kotlin 的 PREVIEW_EXT 逐项相等', () => {
   const missing = jsExt.filter((e) => !ktExt.includes(e));

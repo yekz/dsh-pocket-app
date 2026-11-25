@@ -101,14 +101,21 @@
 
 # 八、会话通知弹窗
 
+弹窗是「决策卡」：问题原文是唯一视觉焦点，状态词与会话名只负责定位。
+弹窗按 `NoticeKind` 分流，不再用 `asking:Boolean` 把失败压成完成。
+
 | 情况名 | 触发条件 | 显示内容 | 源码 |
 |---|---|---|---|
-| 待答弹窗 | `asking=true`，别的会话在等你 | 标题「有条会话在等你回答」。副标题为会话标题或 id。正文为 `session.waiting`，空则「它停下来等你的答复。」 | SessionNoticeDialog.kt:40-48 |
-| 完成弹窗 | `asking=false` | 标题「有条会话跑完了」。正文「跑完了，结果还没看过。」 | SessionNoticeDialog.kt:40,49-50 |
-| 忽略按钮 | 弹窗底部左键 | 「忽略」，ink2 非粗体，只 `dismiss()` | SessionNoticeDialog.kt:53-54 |
-| 查看按钮 | 弹窗底部右键 | 「查看」，clay 粗体。`dismiss()` + `closeDrawer()` + `openSessionInMode()` | SessionNoticeDialog.kt:55-64 |
-| 单一弹窗 | 同一时刻多条动静 | 谁先来谁占屏，其余等下一次快照变化 | SessionNoticeDialog.kt:17 |
-| 关闭回调 | 任意关闭路径 | `onDismissed()` | SessionNoticeDialog.kt:70-73 |
+| 通用结构 | 所有类型 | 状态行（状态词 + 相对时间 12sp）→ 会话标题（14sp/600，两行封顶）→ 机器 · 工作区（12sp 一行省略）→ 问题区（16sp/600，限高后卡内滚动）→ 动作区（忽略 + 主操作，均 ≥48dp）。**没有忽略说明行** | SessionNoticeDialog.kt |
+| 待答弹窗 | `NoticeKind.ASK` | 状态「需要你回答」，正文 `session.waiting`，空则「它停下来等你的答复。」，主操作「去回答」 | SessionNoticeDialog.kt |
+| 计划评审 | `NoticeKind.PLAN` | 状态「计划待确认」，正文 `session.waiting`，主操作「去确认」 | SessionNoticeDialog.kt |
+| 待审批 | `NoticeKind.APPROVAL` | 状态「等待审批」，正文 `session.waiting`，主操作「去处理」 | SessionNoticeDialog.kt |
+| 完成弹窗 | `NoticeKind.DONE` | 状态「任务已完成」，正文「跑完了，结果还没看过。」，主操作「看结果」 | SessionNoticeDialog.kt |
+| 失败弹窗 | `NoticeKind.ERROR` | 状态「任务失败」，正文 `session.error`，主操作「查看详情」 | SessionNoticeDialog.kt |
+| 忽略按钮 | 弹窗底部左键 | 「忽略」，ink2 非粗体，只 `dismiss()` | SessionNoticeDialog.kt |
+| 主按钮 | 弹窗底部右键 | 按类型取上面的主操作文案，clay 粗体。`dismiss()` + `closeDrawer()` + `openSessionInMode()` | SessionNoticeDialog.kt |
+| 单一弹窗 | 同一时刻多条动静 | 谁先来谁占屏，其余等下一次快照变化 | SessionLedger.kt |
+| 关闭回调 | 任意关闭路径 | `onDismissed()` | SessionNoticeDialog.kt |
 
 ---
 

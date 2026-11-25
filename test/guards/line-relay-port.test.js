@@ -76,10 +76,12 @@ test('端口没送到 Rust 时，靠连一下默认端口兜住', () => {
 test('带 token 的请求只在没有 cookie 时补，否则上游 302 会打转', () => {
   const relay = read('app/src-tauri/android/native/LineRelay.kt');
   const proxy = read('lib/proxy.mjs');
-  const kotlinCookie = /TOKEN_COOKIE = "([^"]+)"/.exec(relay);
+  const generated = read('app/src-tauri/android/native/GeneratedContracts.kt');
+  const kotlinCookie = /const val TOKEN_COOKIE: String = "([^"]+)"/.exec(generated);
   const proxyCookie = /const TOKEN_COOKIE = '([^']+)'/.exec(proxy);
   assert.ok(kotlinCookie && proxyCookie, '两边都要有 cookie 名常量');
   assert.equal(kotlinCookie[1], proxyCookie[1], '中继与代理的 cookie 名必须一致');
+  assert.match(relay, /GeneratedContracts\.TOKEN_COOKIE/, '中继必须引用生成常量');
   // 上游对 ?token= 的回法是「种 cookie + 302 到干净地址」。每个请求都补 token，
   // 那个 302 就永远收敛不了——真机上是 ERR_TOO_MANY_REDIRECTS。
   assert.match(relay, /fun withToken\(path: String, token: String, hasCookie: Boolean\): String/);

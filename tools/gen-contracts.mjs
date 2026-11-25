@@ -68,8 +68,11 @@ function renderKotlin(contract) {
 }
 
 export function renderAll(contract) {
+  const js = renderJs(contract);
   return {
-    'lib/generated/contracts.mjs': renderJs(contract),
+    'lib/generated/contracts.mjs': js,
+    // client 不得 import lib，由同一契约生成 client 自己的副本。
+    'client/contracts.generated.js': js,
     'app/src-tauri/src/generated/contracts.rs': renderRust(contract),
     'app/src-tauri/android/native/GeneratedContracts.kt': renderKotlin(contract),
   };

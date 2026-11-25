@@ -33,7 +33,8 @@ private const val IDLE_TICK_MS = 5_000L
  */
 private const val DROP_FALLBACK_MS = 3_000L
 private const val RATE_WINDOW_MS = 400L
-private const val TOKEN_COOKIE = "dsh_pocket_token"
+// cookie 名来自契约生成物，避免与代理侧各写一份。
+private const val TOKEN_COOKIE = GeneratedContracts.TOKEN_COOKIE
 
 /** 导航 503 回切上报的去重窗口：同一跳可能被预开连接重放多次，只报第一发。 */
 private const val NAV_FAIL_DEDUPE_MS = 5_000L

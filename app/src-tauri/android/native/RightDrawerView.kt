@@ -46,17 +46,8 @@ class RightDrawerView(context: Context, private val shell: ShellActions) : Frame
     /** 与 lib/artifacts-diff.mjs 的 CHANGES_DIFF_PATH 同值；test/guards/artifact-preview-native.test.js 盯着。预览页据此取真实 diff。 */
     const val CHANGES_DIFF_PATH = "/__dsh-pocket/changes-diff"
 
-    /** 与后端 lib/artifact-preview.mjs 的 PREVIEW_EXT 对齐：代码 / Markdown 文本才预览，二进制仍下载。 */
-    private val PREVIEW_EXT = setOf(
-      "md", "markdown", "mdx",
-      "js", "jsx", "mjs", "cjs", "ts", "tsx",
-      "json", "jsonc", "yaml", "yml", "toml", "ini", "conf",
-      "py", "rb", "go", "rs", "java", "kt", "kts", "c", "h", "cpp", "hpp", "cs", "php", "swift",
-      "sh", "bash", "zsh", "fish", "ps1", "bat", "cmd",
-      "html", "htm", "css", "scss", "less", "sass", "vue", "svelte",
-      "sql", "graphql", "proto", "xml", "svg", "dockerfile", "makefile",
-      "txt", "log", "csv", "env", "properties", "diff", "patch", "gitignore",
-    )
+    /** 可预览扩展名来自契约生成物，与网页端共用同一集合。 */
+    private val PREVIEW_EXT = GeneratedContracts.PREVIEW_EXTENSIONS.toSet()
 
     /** 按文件名判是否 App 内预览。Dockerfile / Makefile / .gitignore 也算文本。 */
     fun isPreviewable(name: String): Boolean {

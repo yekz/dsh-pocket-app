@@ -23,5 +23,5 @@
   },
   "previewExtensions": ["md", "markdown", "mdx", "js", "jsx", "mjs", "cjs", "ts", "tsx", "json", "jsonc", "yaml", "yml", "toml", "ini", "conf", "py", "rb", "go", "rs", "java", "kt", "kts", "c", "h", "cpp", "hpp", "cs", "php", "swift", "sh", "bash", "zsh", "fish", "ps1", "bat", "cmd", "html", "htm", "css", "scss", "less", "sass", "vue", "svelte", "sql", "graphql", "proto", "xml", "svg", "dockerfile", "makefile", "txt", "log", "csv", "env", "properties", "diff", "patch", "gitignore"],
   "allowedMethods": ["GET", "HEAD", "POST", "PUT", "PATCH", "DELETE", "OPTIONS"],
-  "hopByHop": ["connection", "keep-alive", "proxy-authenticate", "proxy-authorization", "proxy-connection", "te", "trailer", "transfer-encoding", "upgrade", "sec-websocket-extensions", "sec-websocket-key", "sec-websocket-version", "sec-websocket-protocol", "sec-websocket-accept"]
+  "hopByHop": ["connection", "keep-alive", "proxy-authenticate", "proxy-authorization", "proxy-connection", "te", "trailer", "transfer-encoding", "upgrade", "host", "expect", "sec-websocket-extensions", "sec-websocket-key", "sec-websocket-version", "sec-websocket-protocol", "sec-websocket-accept"]
 }

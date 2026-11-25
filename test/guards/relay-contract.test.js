@@ -7,14 +7,15 @@ import { readFileSync } from 'node:fs';
 const read210 = (p) => readFileSync(new URL(`../../${p}`, import.meta.url), 'utf8');
 const JS = read210('lib/proxy.mjs');
 const KT = read210('app/src-tauri/android/native/LineRelay.kt');
+const GEN = read210('app/src-tauri/android/native/GeneratedContracts.kt');
 const cookieOf210 = (src, re) => re.exec(src)?.[1];
 
-test('两端登录 cookie 名同源：以 lib/proxy.mjs 为唯一权威', () => {
+test('两端登录 cookie 名同源：以契约生成物为唯一权威', () => {
   const js = cookieOf210(JS, /const TOKEN_COOKIE\s*=\s*'([^']+)'/);
-  const kt = cookieOf210(KT, /TOKEN_COOKIE = "([^"]+)"/);
+  const kt = cookieOf210(GEN, /const val TOKEN_COOKIE: String = "([^"]+)"/);
   assert.ok(js && kt, '两端都要定义 cookie 名常量');
-  assert.equal(js, 'dsh_pocket_token', '插件侧 cookie 名变了？先确认这是有意的');
-  assert.equal(kt, js, 'LineRelay.kt 的 cookie 名必须等于 lib/proxy.mjs');
+  assert.equal(js, kt, '插件侧 cookie 名必须等于契约生成值');
+  assert.match(KT, /GeneratedContracts\.TOKEN_COOKIE/, 'LineRelay 必须引用生成常量，不再手抄');
 });
 
 test('Host 一律改写成上游自己的名字（中转安全审计 F1：绝不透传客户端 Host）', () => {

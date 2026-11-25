@@ -240,6 +240,21 @@ internal class SessionLedger(
     else -> "done"
   }
 
+  /**
+   * 弹窗用哪种提醒类型。通知渠道是字符串（要传给系统通知），弹窗要的是
+   * [NoticeKind] 这种明确类型：完成与失败不能再压成 asking:Boolean。
+   */
+  private fun dialogKindOf(session: SessionRow): NoticeKind = when (stateOf(session)) {
+    SessionState.ASK -> when (session.waitKind) {
+      "plan" -> NoticeKind.PLAN
+      "approval" -> NoticeKind.APPROVAL
+      else -> NoticeKind.ASK
+    }
+    SessionState.REVIEW -> NoticeKind.DONE
+    SessionState.ERROR -> NoticeKind.ERROR
+    else -> NoticeKind.DONE
+  }
+
   /** 通知的标题与正文：机器名进标题，会话标题进正文，锁屏上一眼分得清是哪台在叫。 */
   private fun noticeText(server: ServerSessions, session: SessionRow, kind: String): Pair<String, String> {
     val host = server.name.ifEmpty { "DSH Pocket" }
@@ -269,7 +284,6 @@ internal class SessionLedger(
           if (announced[session.id] == sig) continue
           rememberAnnounced(session.id, sig)
           alertShowing = true
-          val asking = stateOf(session) == SessionState.ASK
           // 后台只有系统通知能叫人，前台已经有对话框，不重复响。
           // 正在看的那台也不发：页面自己那条轮询通道已经为它发过了。
           if (!foreground && server.id != host.currentServerId) {
@@ -277,7 +291,17 @@ internal class SessionLedger(
             val text = noticeText(server, session, kind)
             NoticePost.post(activity, kind, text.first, text.second)
           }
-          SessionNoticeDialog(activity, host.shell, server.id, session, asking) { alertShowing = false }.show()
+          val serverLabel = server.name.ifEmpty { "DSH Pocket" }
+          val workspaceLabel = ws.title.ifBlank { ws.path.substringAfterLast('/') }
+          SessionNoticeDialog(
+            activity,
+            host.shell,
+            server.id,
+            session,
+            dialogKindOf(session),
+            serverLabel,
+            workspaceLabel,
+          ) { alertShowing = false }.show()
           return
         }
       }

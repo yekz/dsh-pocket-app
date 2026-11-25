@@ -22,7 +22,7 @@ object GeneratedContracts {
   const val LIMITS_MAX_UPLOAD_BYTES: Int = 268435456
   val PREVIEW_EXTENSIONS = listOf("md", "markdown", "mdx", "js", "jsx", "mjs", "cjs", "ts", "tsx", "json", "jsonc", "yaml", "yml", "toml", "ini", "conf", "py", "rb", "go", "rs", "java", "kt", "kts", "c", "h", "cpp", "hpp", "cs", "php", "swift", "sh", "bash", "zsh", "fish", "ps1", "bat", "cmd", "html", "htm", "css", "scss", "less", "sass", "vue", "svelte", "sql", "graphql", "proto", "xml", "svg", "dockerfile", "makefile", "txt", "log", "csv", "env", "properties", "diff", "patch", "gitignore")
   val ALLOWED_METHODS = listOf("GET", "HEAD", "POST", "PUT", "PATCH", "DELETE", "OPTIONS")
-  val HOP_BY_HOP = listOf("connection", "keep-alive", "proxy-authenticate", "proxy-authorization", "proxy-connection", "te", "trailer", "transfer-encoding", "upgrade", "sec-websocket-extensions", "sec-websocket-key", "sec-websocket-version", "sec-websocket-protocol", "sec-websocket-accept")
+  val HOP_BY_HOP = listOf("connection", "keep-alive", "proxy-authenticate", "proxy-authorization", "proxy-connection", "te", "trailer", "transfer-encoding", "upgrade", "host", "expect", "sec-websocket-extensions", "sec-websocket-key", "sec-websocket-version", "sec-websocket-protocol", "sec-websocket-accept")
   const val MIN_LENGTH: Int = 8
   const val MAX_LENGTH: Int = 64
   const val GENERATED_LENGTH: Int = 16
