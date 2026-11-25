@@ -13,6 +13,8 @@ import android.view.View
 import android.view.ViewGroup
 import android.webkit.WebView
 import android.widget.FrameLayout
+import android.widget.LinearLayout
+import android.widget.ProgressBar
 import android.widget.TextView
 import androidx.core.view.ViewCompat
 import androidx.core.view.WindowInsetsCompat
@@ -287,6 +289,8 @@ class NativeShell(
   private var nativeBootRestored = false
   /** 冷启动补开原生聊天页还没兑现（等第一份有内容的会话快照）。 */
   private var nativeBootRestorePending = false
+  /** 冷启动恢复期间的加载层。盖在首页之上，恢复完成或超时后收起。 */
+  private var bootLoading: View? = null
 
   /**
    * 把「现在是不是 Wi-Fi」告诉 Rust。
@@ -789,9 +793,40 @@ class NativeShell(
     nativeBootRestored = true
     if (currentSessionId.isNotEmpty()) return
     nativeBootRestorePending = true
+    showBootLoading()
     // 快照可能比 bootstrap 先到：那次回调早于这里，等不到第二份就永远不开。
     maybeOpenNativeChatOnBoot()
     if (nativeBootRestorePending) refreshSessions(null)
+  }
+
+  /** 恢复期间的加载层：转圈加一句说明，别让用户对着空屏猜 App 在做什么。 */
+  private fun showBootLoading() {
+    if (bootLoading != null) return
+    val p = Theme.palette(activity)
+    val box = LinearLayout(activity).apply {
+      orientation = LinearLayout.VERTICAL
+      gravity = Gravity.CENTER
+      setBackgroundColor(p.paper)
+    }
+    box.addView(ProgressBar(activity).apply { isIndeterminate = true },
+      LinearLayout.LayoutParams(Theme.dp(activity, 36f), Theme.dp(activity, 36f)))
+    box.addView(Theme.text(activity, 14f, p.muted).apply {
+      text = "正在打开上次的会话…"
+      gravity = Gravity.CENTER
+    }, LinearLayout.LayoutParams(
+      ViewGroup.LayoutParams.WRAP_CONTENT, ViewGroup.LayoutParams.WRAP_CONTENT,
+    ).apply { topMargin = Theme.dp(activity, 16f) })
+    host.addView(box, FrameLayout.LayoutParams(
+      ViewGroup.LayoutParams.MATCH_PARENT, ViewGroup.LayoutParams.MATCH_PARENT,
+    ))
+    bootLoading = box
+    // 所有电脑都离线时快照可能永远不来，不能让用户对着转圈一直等。
+    host.postDelayed({ hideBootLoading() }, 8000L)
+  }
+
+  private fun hideBootLoading() {
+    bootLoading?.let { (it.parent as? ViewGroup)?.removeView(it) }
+    bootLoading = null
   }
 
   /**
@@ -805,11 +840,13 @@ class NativeShell(
     if (!nativeBootRestorePending) return
     if (chatView?.open == true || currentSessionId.isNotEmpty()) {
       nativeBootRestorePending = false
+      hideBootLoading()
       syncHome()
       return
     }
     val pick = newestSession() ?: return
     nativeBootRestorePending = false
+    hideBootLoading()
     openSessionInMode(pick.first, pick.second)
   }
 
@@ -1768,6 +1805,11 @@ class NativeShell(
    */
   override fun showArtifactPreview(name: String, url: String) {
     if (url.isEmpty()) return
+    // 不支持的文本类型先拦住：开 WebView 拿到 403 JSON 会变成黑屏。
+    if (!RightDrawerView.isPreviewable(name)) {
+      flash("这个文件不支持在手机上预览")
+      return
+    }
     closeArtifactPreview()
     val activity = activity
     val statusBar = activity.resources.getIdentifier("status_bar_height", "dimen", "android")
@@ -1808,7 +1850,21 @@ class NativeShell(
       settings.setSupportZoom(true)
       settings.builtInZoomControls = true
       settings.displayZoomControls = false
-      webViewClient = android.webkit.WebViewClient()
+      webViewClient = object : android.webkit.WebViewClient() {
+        // 服务端拒绝时返回 JSON，浏览器自带查看器会把它铺成黑屏。
+        // 直接收起预览层并给文字提示，不让错误页露出。
+        override fun onReceivedHttpError(
+          view: WebView,
+          request: android.webkit.WebResourceRequest,
+          errorResponse: android.webkit.WebResourceResponse,
+        ) {
+          activity.runOnUiThread {
+            view.stopLoading()
+            closeArtifactPreview()
+            flash("打不开这个文件：服务端拒绝了请求")
+          }
+        }
+      }
       // 只暴露关闭与就绪两个方法；HTML 由本仓库生成，文件内容已按 JSON 转义。
       addJavascriptInterface(object {
         @android.webkit.JavascriptInterface
