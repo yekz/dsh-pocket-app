@@ -40,8 +40,6 @@ import android.widget.TextView
     var body: TextView? = null
     /** 思考正文容器：与回答共用 renderInto，块卡片、表格、横线的视觉完全一致。 */
     var bodyContainer: LinearLayout? = null
-    /** 思考流式期间的两行步进窗口；收束时还原全文。 */
-    var stepWindow: StepWindow? = null
     /** 历史工具行的延迟详情构建：点开这一行才跑，折叠组展开时不建卡片。 */
     var lazyDetail: (() -> Unit)? = null
     var detailBuilt: Boolean = false

@@ -859,18 +859,10 @@ class NativeChatView(private val activity: Activity, private val shell: ShellAct
     (scroller.getChildAt(0) as? LinearLayout)?.removeAllViews()
   }
 
-  /** 换会话/关页：把还在流式的步进窗口全部还原，别让旧轮的裁剪与动画跟到新会话。 */
-  private fun releaseAllStepWindows() {
-    for (turn in turnViews.values) {
-      for (row in turn.rows) row.stepWindow?.release()
-    }
-  }
-
   /** 换会话：清消息区与所有轮次状态，重新拉历史、重连流。 */
   private fun resetForSession() {
     // 等目标的时间不能跨会话累计：新一轮从零开始等，否则旧会话的等待会吃掉新会话的窗口。
     relayWaitStartMs = 0L
-    releaseAllStepWindows()
     // 换会话先摘掉在途节流：不清会把上一轮的正文画进新会话的第一轮。
     removeCallbacks(flushTick)
     removeCallbacks(liveTick)
@@ -2151,7 +2143,6 @@ class NativeChatView(private val activity: Activity, private val shell: ShellAct
       ViewGroup.LayoutParams.MATCH_PARENT, ViewGroup.LayoutParams.WRAP_CONTENT,
     ))
     row.bodyContainer = body
-    row.stepWindow = StepWindow(activity, palette.paper)
     turn.thoughtRow = row
     turn.thoughtCount += 1
     return row
@@ -2664,8 +2655,6 @@ class NativeChatView(private val activity: Activity, private val shell: ShellAct
   private fun foldThought(turn: Turn) {
     turn.thoughtRow?.let { row ->
       row.prev.text = firstSentence(turn.thoughtText.toString())
-      // 思考窗口先撤：明细折回后读者点开看到的是全文，不是被裁过的两行。
-      row.stepWindow?.release()
       finishRow(row)
       turn.thoughtRow = null
     }
@@ -4199,7 +4188,7 @@ class NativeChatView(private val activity: Activity, private val shell: ShellAct
       if (row != null) {
         val full = turn.thoughtText.toString()
         turn.thoughtRenderedLen = turnRenderer.renderThought(
-          row.bodyContainer, row.prev, full, turn.thoughtRenderedLen, row.stepWindow,
+          row.bodyContainer, row.prev, full, turn.thoughtRenderedLen,
         )
       }
     }

@@ -412,8 +412,10 @@ class LivePanelView(private val activity: Activity, private val shell: ShellActi
       )
     }
     row.addView(textCol, LinearLayout.LayoutParams(0, ViewGroup.LayoutParams.WRAP_CONTENT, 1f))
-    // 行尾读数：状态文案 + 百分比。百分比读 done，与上面那条分格条同源。
-    row.addView(statusSide(item.status, statusLabel(item.status)), sideLp())
+    // 行尾读数：完成态的「已完成」不写——绿点 + 删除线已足够，只剩百分比读数。
+    if (item.status != "done" && item.status != "completed") {
+      row.addView(statusSide(item.status, statusLabel(item.status)), sideLp())
+    }
     row.addView(side(rowPercentOf(item.status, item.doneX, item.doneTotal), hot = false), sideLp())
     if (item.priority == "P0" || item.priority == "P1") {
       row.addView(side(item.priority, hot = item.priority == "P0"), sideLp())

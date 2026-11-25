@@ -67,20 +67,21 @@ test('调色板有专用 composerBox / composerStroke 字段，不动全局 surf
   assert.ok(hexOf(paletteBlock('dark'), 'surface2').toUpperCase() === '#212121', '深色 surface2 不改');
 });
 
-test('输入框描边对背景与容器都 ≥3:1（WCAG 非文本元素门槛）', () => {
+test('输入框靠容器色差与阴影识别边界，不用高对比硬描边', () => {
   for (const name of ['light', 'dark']) {
     const p = paletteBlock(name);
     const paper = hexOf(p, 'paper');
     const box = hexOf(p, 'composerBox');
     const stroke = hexOf(p, 'composerStroke');
-    assert.ok(contrast(stroke, paper) >= 3, `${name}: 描边对背景 ${contrast(stroke, paper).toFixed(2)}:1 应 ≥3`);
-    assert.ok(contrast(stroke, box) >= 3, `${name}: 描边对容器 ${contrast(stroke, box).toFixed(2)}:1 应 ≥3`);
-    // 容器本身与背景拉开一点（B 方案），但不要求 3:1——描边才是识别边界的主手段。
-    assert.ok(contrast(box, paper) >= 1.15, `${name}: 容器对背景 ${contrast(box, paper).toFixed(2)}:1 应比现状更明显`);
+    assert.ok(contrast(box, paper) >= 1.15,
+      `${name}: 容器对背景 ${contrast(box, paper).toFixed(2)}:1 要能拉开层次`);
+    // 浅色用极淡描边 + elevation 的柔和阴影；深色仍靠描边，但不再要求 3:1 硬边。
+    assert.ok(contrast(stroke, paper) >= 1.05,
+      `${name}: 描边对背景 ${contrast(stroke, paper).toFixed(2)}:1 至少可辨`);
   }
 });
 
-test('composerBox 加描边 + 阴影，且只作用于输入区', () => {
+test('composerBox 用底色 + 阴影，不画硬描边，且只作用于输入区', () => {
   // 定位 composerBox 构造段：从 composerBox = LinearLayout 到 composerBox = 赋值结束。
   const anchor = chat.indexOf('composerRoot = composer');
   assert.ok(anchor >= 0, '找不到输入区构造锚点');
@@ -90,7 +91,7 @@ test('composerBox 加描边 + 阴影，且只作用于输入区', () => {
   assert.ok(next > start, '找不到 composerBox 赋值');
   const block = chat.slice(start, next);
   assert.match(block, /Theme\.rounded\([\s\S]*?palette\.composerBox/, '用专用底色');
-  assert.match(block, /palette\.composerStroke/, '带描边');
+  assert.doesNotMatch(block, /palette\.composerStroke/, '不画硬描边');
   assert.match(block, /elevation\s*=\s*Theme\.dp\(/, '带阴影');
   // 旧的无描边写法不能残留。
   assert.doesNotMatch(block, /Theme\.rounded\(palette\.surface2, Theme\.dp\(activity, 18f\)\.toFloat\(\)\)/,

@@ -94,8 +94,9 @@ object Theme {
     surface = 0xFFFFFFFF.toInt(),
     surface2 = 0xFFF4F2F3.toInt(),
     panel = 0xFFFFFFFF.toInt(),
-    composerBox = 0xFFEDEBEB.toInt(),
-    composerStroke = 0xFF8A8381.toInt(),
+    composerBox = 0xFFF0EDEC.toInt(),
+    // 浅色不靠深描边划边界（那会画出硬边），靠容器色差 + 柔和阴影表达浮起。
+    composerStroke = 0xFFE4E0DC.toInt(),
     ink = 0xFF161616.toInt(),
     ink2 = 0xFF70696B.toInt(),
     muted = 0xFF686264.toInt(),

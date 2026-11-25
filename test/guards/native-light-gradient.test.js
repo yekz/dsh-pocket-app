@@ -10,8 +10,9 @@ test('顶栏渐变只在深色主题启用', () => {
   assert.match(body, /Theme\.rounded\(p\.surface\)/, '浅色用实色');
 });
 
-test('消息区边缘渐变只在深色主题挂', () => {
+test('消息区边缘渐变两种主题都挂', () => {
   const src = nativeSource();
-  assert.match(src, /fadeView\(activity, palette\.paper, top = true\)/, '深色仍挂顶部遮罩');
-  assert.match(src, /isDark\(activity\)/, '有主题判断');
+  const body = src.slice(src.indexOf('val scrollHost = FrameLayout'), src.indexOf('root.addView(scrollHost'));
+  assert.doesNotMatch(body, /if \(Theme\.isDark/, '不再按主题跳过');
+  assert.match(body, /fadeView\(activity, palette\.paper, top = true\)/, '顶部遮罩在');
 });

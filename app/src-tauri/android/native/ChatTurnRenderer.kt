@@ -39,7 +39,6 @@ internal class ChatTurnRenderer(
     prev: TextView,
     full: String,
     renderedLen: Int,
-    window: StepWindow? = null,
   ): Int {
     if (container == null) return renderedLen
     if (full.length <= renderedLen) return renderedLen
@@ -56,9 +55,6 @@ internal class ChatTurnRenderer(
       last.text = appended
       Markdown.enableLinks(last)
     }
-    // 思考逐字增长时套同一套两行窗口；block-end 收束由 View 侧 release()。
-    window?.attach(container)
-    window?.start()
     return full.length
   }
 

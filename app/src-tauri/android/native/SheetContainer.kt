@@ -47,7 +47,9 @@ internal class SheetContainer(private val activity: Activity) {
   fun paint() {
     val p = Theme.palette(activity)
     scrim.setBackgroundColor(p.scrim)
-    sheet.background = Theme.rounded(p.surface2, Theme.dp(activity, 14f).toFloat(), p.lineStrong, 1f)
+    // 不画描边：柔和卡片靠底色层次与阴影，硬描边会让浮窗像对话框边框。
+    sheet.background = Theme.rounded(p.surface2, Theme.dp(activity, 14f).toFloat())
+    sheet.elevation = Theme.dp(activity, 8f).toFloat()
     grabLine.setBackgroundDrawable(Theme.rounded(p.lineStrong, Theme.dp(activity, 1.5f).toFloat()))
   }
 
