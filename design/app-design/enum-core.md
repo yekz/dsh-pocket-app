@@ -62,7 +62,7 @@
 | `read` 读取 | `normalizeKind(read/read_file)`、`kindFromToolName(read/cat/open)` | 标签「读取」，ink2，File 图标 | `NativeChatView.kt:1294`、`1301`、`2434`、`2444` |
 | `code` 代码 | `normalizeKind(code)`、`kindFromToolName(code/exec/shell)` | 标签「代码」，ink2，Code 图标 | `NativeChatView.kt:1295`、`1302`、`2435`、`2445` |
 | `tool` 工具（兜底） | 所有未归类 kind、`tool/tool_call/toolCall`、未知工具名 | 标签「工具」，ink2，Tool 图标 | `NativeChatView.kt:1296`、`1304`、`2432`、`2436`、`2446` |
-| `context` 上下文注入 | `runtime-context` 用户消息、历史 context 块 | 标签由 `labelOverride` 强制为「上下文注入」，图标仍是 Tool；预览＝首个 section 的 `name`，空则「系统上下文」；detail 为 11f ink2 等宽文本 | `NativeChatView.kt:1143`、`1138-1161`、`896`、`988` |
+| `context` 上下文注入 | 所有非 `user` 来源的 `user/message`（含 `agent-instructions`、`runtime-context`、`skill-catalog`、`time-context` 与未知来源） | 每条注入单独一行；标题取 `source.kind`，空则「上下文注入」；detail 展开 `sections[]` 的 name + text，无 sections 时显示模型可见正文；detail 为 11f ink2 等宽文本 | `NativeChatView.kt` 的 `handleUserMessage` / `addContextInjection`、`lib/native/history.mjs` 的 `deriveTurns` |
 | 工具行标题覆盖 | `ensureTool`/`handleToolResult`/历史工具行 | 标题不是「工具」，而是 `toolTitle(name)` 的中文名，例如「运行命令」「读取图片」 | `NativeChatView.kt:1434`、`1243`、`924`、`938`、`1023`、`2228-2316` |
 | 历史子调用标题 | `inflateHistoryRows` 的 `sub` 块 | 标题前缀「↳ 」，如「↳ 查看目标」；`showIcon=false` 不画扳手图标 | `NativeChatView.kt:885` |
 | 实时子调用标题 | `handleSubCall` | 标题＝`toolTitle(name)`，无 ↳ 前缀，靠 21dp 缩进表达层级 | `NativeChatView.kt:2337`、`2340`、`2341` |
@@ -107,7 +107,7 @@
 | 预览路径压缩 | 命中的是 path 类字段 | 去 `/projects/<项目>/` 前缀，失败则取末两段 | `NativeChatView.kt:2394-2396`、`2403-2414` |
 | 预览非 JSON / 过长 | args 不是合法 JSON，或压一行超 60 字 | 非 JSON 直接 `oneLine`；超长取 59 字加「…」 | `NativeChatView.kt:2370-2374`、`2424-2427` |
 | diff 行尾统计 | diff 有增删 | `+N  -N` 两段分别着 diffAdd/diffDel 色；增删都为 0 则不显示，让位给耗时 | `NativeChatView.kt:2204-2222` |
-| 行耗时格式 | `finishRow` 时 dur 为空 | `duration`：用 `lastFrameMs`（无则用当前时间）减 `startedAt`，`%.1f s`，下限 0 | `NativeChatView.kt:2192-2196`、`1393` |
+| 行耗时格式 | 实时行 `finishRow` 时 dur 为空 | `duration`：用 `lastFrameMs`（无则用当前时间）减 `startedAt`，`%.1f s`，下限 0。历史行不走这条，只用事件的 `endedAt`，亚秒留空 | `NativeChatView.kt:2170-2183`、`3745` |
 
 ---
 
@@ -252,7 +252,7 @@
 | `liveTag` 不可达 | 无 addView、无 visibility 修改 | 「暂未响应」永远不出现在界面 | `NativeChatView.kt:287-288` |
 | `isBody` 不可达 | 只声明未使用 | 正文行没有独立的 `isBody` 标记 | `NativeChatView.kt:219` |
 | folded 仍显正文 | 有正文的 live 轮结束 | 页眉下方继续显示正文，不是「只有页眉」 | `NativeChatView.kt:784-787`、`1526` |
-| 两种计时口径 | 行尾 dur 与进行中 liveText | 行尾用事件时间 `lastFrameMs`、一位小数；进行中用当前时间、整数秒 | `NativeChatView.kt:2192-2196`、`1532-1537` |
+| 三种计时口径 | 历史行尾 / 实时行尾 / 进行中 liveText | 历史行尾用事件 `endedAt`、一位小数；实时行尾用 `lastFrameMs`、一位小数；进行中用当前时间、整数秒 | `NativeChatView.kt:2170-2183`、`3745` |
 | 预览空串 | 实时工具结果/flush 无可用语义字段 | 预览可能为空，不像历史路径回退到 `toolTitle` | `NativeChatView.kt:1255`、`2891` 对比 `945`、`1033` |
 | 历史分组计数口径 | 同一轮里有 context/sub | 分组页眉把 context/sub 算作「工具调用」，轮级页眉不算 | `NativeChatView.kt:841` 对比 `1051` |
 | 停止无文案 | 用户停止 | 行上看不到「已停止」，只有折叠页眉与已写出的耗时 | `NativeChatView.kt:2126-2136` |

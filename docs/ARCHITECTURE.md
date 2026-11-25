@@ -62,6 +62,7 @@
 | `poller.mjs` | 页面轮询的唯一调度器（`self.__dshPocketPoll(ms, fn)`）：单定时器、上一轮没回来就跳过、超时 abort、页面隐藏时降频 | 不认识业务；不决定探测谁 |
 | `notify.mjs` | 监听宿主 session 事件；页面轮询队列 + 本机系统通知；互斥规则 | 不发 Web Push |
 | `native/history.mjs` 的会话图片清单 | 从 history 已取到的事件窗口折图片引用（type=image 或 image/* 的 type=file，跳过块外 attachment，按 attachmentId 去重、最新在前、上限 30），成功与失败响应都带 `images`，只含引用不含字节；分页只裁正文 | 不取字节、不认识 UI |
+| `native/history.mjs` 的上下文注入派生 | `deriveTurns` 把所有非 `user` 来源的 `user/message` 逐条投影成 `context` 块：标题取 `source.kind`，正文优先取 `source.sections[]`，退回模型可见正文；与网页版逐条上下文行同口径 | 不按首个 section 猜标题；不丢未知来源 |
 | `native/attachment.mjs` | 原生会话图片条的字节端点：POST `{sessionId, attachment}` 转宿主 `session/attachment`，单张 base64 ≤ 4 MB、mediaType 白名单、失败回 `dataUrl:null`。只服务 Android 原生模式；不随历史批量取字节 | 不认识 UI；不缓存字节 |
 | `native/queue.mjs` | 原生聊天排队消息坞的端点：GET 读宿主 `session/state` 的 queued 项 + 逐张 `session/attachment` 换缩略图；POST 转 `session/updateQueue` 的 edit / remove / steer。只服务 Android 原生模式；不缓存队列、不放宽鉴权 |
 | `native/capabilities.mjs` | 模型列表 / 切换、命令列表 / 执行、提问卡 / 回答的唯一能力端点：`NATIVE_CAPABILITIES_PATH` 本地短路，POST + `text/event-stream` 单事件 `CAP_RESULT`，六个 action 由 `CAP_ACTIONS` 定死；提问走 `question-bridge.mjs`，高亮与积分装饰各自容错。Kotlin 原生端消费，网页端不再单接 | 不认识 UI；不绕过 proxy 统一鉴权；不放宽 action 白名单 |

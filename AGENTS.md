@@ -25,7 +25,7 @@
 
 1. **先读再写，先规划再动代码。** 改动超过两个文件、或碰到认证 / 隧道 / relay / 构建流程，先在回复里列步骤与验证方式；不要边猜边改。
 2. **测试先红。** 修 bug 先补一个当前会失败的 `node:test` 用例，再改实现让它转绿；新能力先写验收用例。测试跑不起来或只跑一部分，不算完成。
-3. **SSOT：一个事实只有一个家。** 端口、路径、端点名、帧格式、密码规则等，定义在代码里一次，其他位置引用；文档只解释、不复制数字。归属表见 [ARCHITECTURE §5](docs/ARCHITECTURE.md)。`test/guards/ssot.test.js` 会拦住已知的重复。
+3. **SSOT：一个事实只有一个家。** 端口、路径、端点名、帧格式、密码规则等写入 `contracts/domains/*.json`，三端常量由 `npm run gen:contracts` 生成；生成物禁手改，改事实只改域文件。其余代码引用常量，文档只解释、不复制数字。归属表见 [ARCHITECTURE §5](docs/ARCHITECTURE.md)。`test/guards/ssot.test.js` 拦已知重复，`npm run audit:ssot -- --strict` 拦新增漂移。
 4. **文档不复述代码，过时的结论直接改写。** 文档写「为什么」和「怎么判断」；函数签名、字段清单以源码为准，改了源码就顺手改引用它的文档。不在旧结论下面追加「更新：……」，也不保留“以前是这样”——历史在 git 与 PITFALLS 里。
 5. **待办只留未完成。** 做完就从 `docs/待办.md` 删除，不写「已完成」；新疑点当场入表，状态只用 未开始 / 进行中 / 受阻 / 搁置。
 6. **同一个坑踩两次，回写 PITFALLS。** 第二次遇到同一现象时（跨会话、跨工具、跨任务均算），在 [CHANGE_CHECKLIST-PITFALLS](docs/CHANGE_CHECKLIST-PITFALLS.md) 加一条：现象、根因、判据/姿势。回写前查重：命中既有条目只在原条目补复发标记，禁另起一条。禁只留在会话或 IDE 私有记忆（不留仓库 = 其它工具下等于不存在）。
@@ -54,8 +54,11 @@
 | 跑全部单测 + 守卫 | `npm test` |
 | 带覆盖率跑 | `npm run test:cov` |
 | 覆盖率棘轮（低于基线即红） | `npm run test:cov:gate`；提升后 `node tools/cov-baseline.mjs --update` |
-| 真机冒烟（需 dsh web + cloudflared） | `npm run test:local` |
+| 真机冒烟（需 dsh web + 可用中转） | `npm run test:local` |
 | 提交前总检 | `npm run check` |
+| 契约生成 | `npm run gen:contracts`；改 `contracts/domains/*.json` 后必跑 |
+| 漂移审计 | `npm run audit:ssot -- --strict`；新增漂移即红，基线更新用 `--update-baseline` |
+| SSOT 验收 | `npm run verify:ssot -- --check`（快档）/ `--quick` / 默认全量 |
 | 重新打包设置页 | `node client/build.mjs` |
 | CLI 直跑 | `node bin/dsh-pocket.mjs --public`（`--help` 看全部参数） |
 | 装 / 更新插件 | `dsh plugin --profile web add dsh-pocket -w`（0.x 升版加 `--latest`） |
@@ -69,8 +72,8 @@
 
 - **Node ≥ 22，纯 ESM。** `lib/`、`bin/`、`server/` 没有构建步骤；`client/` 用 esbuild 打成 CJS 包装产物。仓库没有 TypeScript 类型检查，`npm run check` 不含 tsc。
 - **上游必须先跑起来。** `dsh web` 监听 `127.0.0.1:3080`；插件代理默认监听 `0.0.0.0:3081`，被占时自动顺延最多 10 个端口（`lib/service.mjs`）。
-- **DSH 家目录**：`$DSH_HOME`（默认 `~/.dsh`），profile 通常是 `web` 或 `desktop`；插件装在 `<profile>/node_modules/dsh-pocket`。pocket 自己的状态在 `$DSH_HOME/dsh-pocket/`（`settings.json`、`token`、`token-lan`、`bin/cloudflared`）。
-- **cloudflared**：优先用 `DSH_POCKET_CLOUDFLARED` 指定的可执行文件；否则从 GitHub / 镜像下载到 `$DSH_HOME/dsh-pocket/bin/`。Linux 上自动下载常失败，需手动装并在设置页填 `cloudflaredPath`。
+- **DSH 家目录**：`$DSH_HOME`（默认 `~/.dsh`），profile 通常是 `web` 或 `desktop`；插件装在 `<profile>/node_modules/dsh-pocket`。pocket 自己的状态在 `$DSH_HOME/dsh-pocket/`（`settings.json`、`token`、`token-lan`）。
+- **公网入口**：自建 relay（`lib/relay-client.mjs` → `server/relay.mjs`）或 Tailcat 打洞直连。中继地址按实例标识固定，重启不变；Tailcat 的开关、配对与吊销在设置页。
 - **真机测试不是 CI**：`test/local/` 需要本机 3080 与真实隧道，失败必须红灯，不许降级成 skip。
 - **macOS 打包环境**（发版流程里写死）：`JAVA_HOME=/opt/homebrew/opt/openjdk@17`、`ANDROID_HOME=/opt/homebrew/share/android-commandlinetools`、`NDK_HOME=$ANDROID_HOME/ndk/27.0.12077973`；mac 与 android 构建不能并行。
 - **安卓模拟器口径**：macOS 用 Android Studio 模拟器（AVD），不用 MuMu。Windows 实测机继续用 MuMu（`tools/mumu.mjs`、`127.0.0.1:16384`）。有无设备一律看 `adb devices`，发版门禁按铁律 21 走。
@@ -79,18 +82,20 @@
 
 ## 4. 架构一句话
 
-浏览器里的「手机访问」设置页与移动端适配（`client/`）通过 WebSocket RPC 调本机插件（`lib/`），插件把请求代理给 `dsh web`，并按需开 Cloudflare 或自建 relay 隧道；`bin/` 是等价的独立 CLI，`server/` 是部署在服务器上的 relay，`app/` 是 Tauri 壳。
+浏览器里的「手机访问」设置页与移动端适配（`client/`）通过 WebSocket RPC 调本机插件（`lib/`），插件把请求代理给 `dsh web`，并按需开自建 relay 或 Tailcat 直连隧道；`bin/` 是等价的独立 CLI，`server/` 是部署在服务器上的 relay，`app/` 是 Tauri 壳。
 
 ```
 app/ (Tauri 壳，只加载网页)
         │
 client/ (浏览器包) ──WS RPC/HTTP──▶ lib/ (插件核心) ──HTTP──▶ dsh web :3080
         │                              │
-        │                              ├─▶ cloudflared / relay-client ─▶ server/relay.mjs
+        │                              ├─▶ relay-client / tailcat ─▶ server/relay.mjs
         │                              └─▶ $DSH_HOME/dsh-pocket/*
 bin/ (CLI) ──────────────────────────▶ lib/
 tools/ (构建/部署/发布) ──允许──▶ lib/、app/
 ```
+
+图中两条公网路径并列：relay-client 经 `server/relay.mjs` 转发；tailcat 打洞直连，不经过中继服务器。
 
 依赖只能向下：`bin` / `client` / `server` / `app` 不得被 `lib` 依赖；`server` 只允许 import `lib/relay-protocol.mjs`；`client` 不得 import `lib`。唯一的反向例外是 `lib/web-rpc.js` 复用 `client/api.js` 的 RPC 端点表，已在 ARCHITECTURE 登记并由守卫放行。
 

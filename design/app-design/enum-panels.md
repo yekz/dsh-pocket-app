@@ -181,7 +181,7 @@
 | 右滑归档 | 按下即武装，横向右拖 > 10dp | 行跟手右移（限幅 96dp），松手位移 ≥ 24dp 当帧摘行、后台调归档桥；8 秒未确认则恢复。running 不武装，轻点仍打开会话 | DrawerView.kt:900-1010 |
 | 下拉刷新 | 列表滚到顶后纵向下拉 > touchSlop | 列表按 0.5 阻尼跟手下移，顶部反馈条写「下拉刷新会话」→「松开刷新会话」；松手位移 ≥ 56dp 重拉会话 | DrawerView.kt:162-175,1535-1590,1738-1800 |
 | 进行中区 | `activeSessions()` 非空 | 固定在列表下方、版本行上方。两条 clay 线，最多占屏高 45%。目标靶心不在这里单列 | DrawerView.kt:59-79,191-225,437-470 |
-| 进行中行 | 每条 running 会话 | 平台图标 + 状态图标 + 标题 + 品牌 + 目标靶心 + 子代理徽标 + 任务计数 + 每秒已进行时间 | DrawerView.kt:505-597 |
+| 进行中行 | 每条 running 会话 | 平台图标 + 状态图标 + 标题 + 目标靶心 + 子代理徽标 + 任务计数 + 每秒已进行时间 + 品牌图标 | DrawerView.kt:505-597 |
 | 目标靶心（抽屉） | `goalActive` 且该行会话 id 等于目标所属会话 | Target 图标挂在行内统计簇前，取代区顶悬空图标；目标会话不在进行中列表时不画，底栏胶囊与浮窗仍带信号 | DrawerView.kt:274-290,594-610 |
 | 子代理徽标 | `agents.total>0` | Team 图标 + `working/total`。有人跑用 clayText + ink2，全闲用 muted | DrawerView.kt:599-623 |
 | 任务计数 | `tasks.total>0` | TaskList 图标 + `completed/total`。完成过用 lan，否则 muted | DrawerView.kt:553-576 |

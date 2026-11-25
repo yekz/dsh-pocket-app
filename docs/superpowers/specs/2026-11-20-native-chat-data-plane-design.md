@@ -17,7 +17,7 @@
 | --- | --- |
 | 桌面端的原生模式 | 桌面端走网页模式，不碰（m01317） |
 | 网页版聊天页 | 网页版就是代理 DSH 原版，与 AG-UI 无关（m01317） |
-| 删掉全仓 AG-UI 代码 | 本仓线上 AG-UI 的唯一消费者是即将被替换的 Android WebView 聊天页；桌面/网页不走它。先只删原生链路上的依赖，AG-UI 存量代码是否清理单列（§10 待批） |
+| AG-UI 代码 | 已从仓库移除。桌面与网页都不走 AG-UI；原生数据面由 `lib/native/*` 承载 |
 
 ### 完成判据
 
@@ -31,21 +31,21 @@
 | --- | --- |
 | native 模式当前没有原生聊天 View；聊天仍是 WebView 加载 `?pocket_view=chat` 再挂 React chat.jsx | `app/src/main.js:1034-1077,1710-1728`、`app/src/chat.jsx` |
 | 宿主全量事件已可订阅：`ctx.on('session/event', (session, event) => …)` | `lib/index.js:749-774` |
-| 插件进程内可直调宿主 `apiProxy.sessions[method]` | `lib/agui.mjs:482-527`、`lib/agui-capabilities.mjs:97-115` |
-| AG-UI 只发 13 种事件，工具输出不发、usage 丢、事件无时间戳 | `lib/agui.mjs:66-77,135-197,195` |
+| 插件进程内取宿主能力：`apiProxy.sessions[method]`，宿主 0.2.x 只剩 `typertGateway.invoke` | `lib/native/service.mjs`、`lib/native/send.mjs`、`lib/native/capabilities.mjs` |
+| 原生事件源是 `ctx.on('session/event')`，流式增量走本地 SSE 帧 | `lib/index.js`、`lib/native/stream.mjs`、`lib/native/frames.mjs` |
 | 参考实现已建好完整手机协议：`/api/mobile/v1/*` 约 60 端点，含 `/session/stream` SSE（seq + 15 s 心跳 + Last-Event-ID 回放 + 失活 resync）、`/session/stop` 真停止 | `/tmp/dsh-mobile-plugin/lib/routes/mobile-api.js:279-536`、`lib/mobile/stream.js` |
 | 参考实现原策略是裁剪明细（推理/工具参数/结果/diff 都不下发） | `wire-cut.js:1-25`、`live-steps.js` |
 | 用户已定：过程明细走全量 | m01142 |
 
-结论：去掉 AG-UI 后，取数层搬参考实现的核心算法与帧协议，把裁剪策略改成全量。E2EE、设备凭据、配对、审批、工作流等 App 私货不搬，鉴权改用本仓现有 PIN，事件源改用本仓 `ctx.on('session/event')` 与 `lib/live.mjs`。Kotlin 侧没有现成 SSE 客户端，解析是新增代码（m01401）。
+结论：取数层落在 `lib/native/`，沿用参考实现的帧协议，裁剪策略改成全量。E2EE、设备凭据、配对、审批、工作流等 App 私货不搬，鉴权用本仓现有 PIN，事件源用 `ctx.on('session/event')` 与 `lib/live.mjs`。Kotlin 侧自写 `BufferedReader` 行解析，不装新依赖。
 
 ## 3. 四个决策
 
 ### D1 删 AG-UI，用 mobile-plugin 协议替换
 
-原生聊天页不再走 `/__dsh-pocket/agui/run`。取而代之的是插件新增的本地 SSE 端点，帧格式沿用参考实现（`session/event` 等）。不引入参考实现的设备凭据与 E2EE，鉴权用本仓现有 PIN（m01401）。
+原生聊天页走 `lib/native/stream.mjs` 的本地 SSE 端点，帧格式沿用参考实现（`session/event` 等）。不引入参考实现的设备凭据与 E2EE，鉴权用本仓现有 PIN。
 
-理由：AG-UI 是给 CopilotKit 用的协议，Kotlin 原生端不用 CopilotKit。参考实现已经把「手机↔插件↔宿主」三层跑通，直接用它的协议省掉 AG-UI 的 lane 状态机（`lib/agui.mjs:57-133`）。
+理由：AG-UI 是给 CopilotKit 用的协议，Kotlin 原生端不用 CopilotKit。参考实现已经把「手机↔插件↔宿主」三层跑通，直接用它的帧省掉一套 lane 状态机。
 
 ### D2 过程明细全量
 
@@ -143,7 +143,7 @@ DSH 官方事实（`persistence-catalog.md`、`llm-streaming.md`）：
 | `session-step.js` 的单步详情 | 234 | `lib/native/step-detail.mjs` | 抽纯函数 |
 | `stats-collect.cjs` + `stats-ledger.cjs` 的四项指标 | 1980 | `lib/native/stats.mjs` | 抽纯函数：tok/s、缓存命中、上下文占用、窗口余量 |
 | `events.js` 的订阅与回放思路 | 314 | `lib/native/stream.mjs` | 自写薄 handler：`ctx.on('session/event')` → SSE，心跳 + seq + Last-Event-ID |
-| 发消息链路 `apiProxy.sessions.prompt` | — | `lib/native/send.mjs` | POST body `{sessionId,text}` → 宿主 `session.prompt`，取代 WebView 里的 AG-UI run |
+| 发消息链路 `apiProxy.sessions.prompt` | — | `lib/native/send.mjs` | POST body `{sessionId,text}` → 宿主 `session.prompt`，宿主 0.2.x 回退 `typertGateway.invoke` |
 
 参考行数 3797 行；实际新写预估 1200–1800 行。**不搬**：`stream.js` 的 E2EE/凭据/配对主流程、`approvals.js`、`jobs.js`、`workflow-live.js`、`turn-facts.js`、`sessions.js` 的 24 个宿主分支。
 
@@ -175,7 +175,7 @@ DSH 官方事实（`persistence-catalog.md`、`llm-streaming.md`）：
 | `tools/patch-android-gradle.mjs` | 不装新依赖；SSE 用 BufferedReader 行解析，不改 gradle |
 | `app/src/main.js:1710-1728` | native 模式不再 mount React chat.jsx（由壳层决定） |
 
-Kotlin 端点消费映射：聊天主屏 ← 本地 SSE（帧按 §5）；提问卡/模型 ← 现有 RPC（`ctx.get('apiProxy')`）；附件 ← 现有发送链路 content-part。发消息走本地 `native/send` 端点（`lib/native/send.mjs`），由它调宿主 `session.prompt`，不经 AG-UI run。不新建参考实现的问/模型/上传端点。
+Kotlin 端点消费映射：聊天主屏 ← 本地 SSE（帧按 §5）；提问卡/模型 ← `lib/native/capabilities.mjs` 与 `question-bridge.mjs`；附件 ← 现有发送链路 content-part。发消息走本地 `native/send` 端点（`lib/native/send.mjs`），由它调宿主 `session.prompt`（0.2.x 回退 `typertGateway`）。不新建参考实现的问/模型/上传端点。
 
 ## 8. 风险
 
@@ -193,6 +193,5 @@ Kotlin 端点消费映射：聊天主屏 ← 本地 SSE（帧按 §5）；提问
 
 待批：
 
-1. AG-UI 存量代码：本轮只断原生链路依赖（本文方案），还是单独立项清理全仓 `/__dsh-pocket/agui/*`？
-2. 搬运范围：已定 P1–P4 全做，按 core 方案（§6，参考 3797 行，新写预估 1200–1800 行）。
+1. 搬运范围：已定 P1–P4 全做，按 core 方案（§6，参考 3797 行，新写预估 1200–1800 行）。
 3. 设计稿遗留：30 处点击区 <44×44 是否撑开；统计页眉「X 次工具调用」是否改「X 次工具」。
