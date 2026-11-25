@@ -175,6 +175,13 @@
 - **判据**：切主题后顶栏最末一行像素等于纸色 `#191919`（每通道差 ≤ 6），不出现 > 200 的亮值；模拟器上 `adb shell cmd uimode night yes` 即可复现，冷启动深色不复现。
 - **姿势**：窗口底色与状态栏纸色写在同一次主题应用里（`applyStatusBarTheme()` 的 `window.setBackgroundDrawable(ColorDrawable(Theme.palette(this).paper))`），系统切换与手动翻面都走 `applyTheme()`；`test/guards/native-window-background.test.js` 钉住这一行。凡「背景渐变到透明」的视图，先确认它下面那层在两种主题下都被赋过色。
 
+### §4.10 新增原生全屏页的顶栏压在状态栏下面（同现象第二次）
+
+- **现象**：崩溃记录页顶栏「崩溃记录 / 刷新 / 复制 / 清空」与时钟、网速、5G 信号、电池图标重叠；诊断日志页没有这个问题。用户截图 sha256 `07f0adf77563f89ea3a0677f9532df5602bc51a80e87842e764c63d6260217ca`。
+- **根因**：MainActivity 开边到边，系统栏透明覆盖。`CrashView` 不消费 `statusBars` inset，顶栏画在 `y=0`，正文只有固定 `52dp` 顶距。`LogView` 在 `0dc830b`（2026-11-16）补过这套处理，崩溃页同批漏做；同款现象第一次只在源码注释里记了原因，没进本清单。
+- **判据**：竖屏下用 `am broadcast -a com.yekz.dshpocket.CRASHPAGE` 打开崩溃页，顶栏四个控件全部落在状态栏下沿之下，正文第一行不被压；`test/guards/crash-log.test.js` 钉住 `getInsets(statusBars()).top` 与两个子 View 的 `topMargin` 同步下移。横屏 inset 归零时同一式子仍成立。
+- **姿势**：新建全屏原生页时照 `LogView.applyInsets` / `CrashView.applyInsets` 接 `ViewCompat.setOnApplyWindowInsetsListener`，`init` 里再 `ViewCompat.requestApplyInsets(this)`；顶栏 `topMargin = top`、正文 `topMargin = top + 顶栏高`，改完写回 `layoutParams`。构造期请求发生在挂进窗口之前，重挂（切日夜拆层重建）后要再问一次，见 `NativeShell.kt` 的 `ViewCompat.requestApplyInsets(bar)`。
+
 ## §5 测试与文档
 
 ### §5.1 测试里用 `fetch` 发不出自定义 `Host`

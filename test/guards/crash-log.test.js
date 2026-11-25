@@ -54,6 +54,25 @@ test('崩溃记录和诊断日志是两个入口', () => {
   assert.match(crashView, /ClipboardManager/, '能复制');
 });
 
+test('崩溃页顶栏让出状态栏安全区', () => {
+  // 边到边布局下系统栏透明覆盖。崩溃页不消费 inset，顶栏就压在时钟、网速与电池上；
+  // 日志页在 0dc830b 修过同款问题，崩溃页当时漏了。日志页是已真机验证的口径。
+  assert.match(crashView, /import androidx\.core\.view\.ViewCompat/, '要用 ViewCompat 接 inset');
+  assert.match(crashView, /import androidx\.core\.view\.WindowInsetsCompat/, '要读 statusBars 类型');
+  assert.match(crashView, /setOnApplyWindowInsetsListener\(this\)/, '要监听本页的 inset');
+  assert.match(crashView, /getInsets\(WindowInsetsCompat\.Type\.statusBars\(\)\)\.top/, '按状态栏高度让位');
+  assert.match(crashView, /ViewCompat\.requestApplyInsets\(this\)/, '构造期要主动问一次 inset');
+  const insets = crashView.slice(
+    crashView.indexOf('fun applyInsets('),
+    crashView.indexOf('private fun header()'),
+  );
+  assert.match(insets, /getChildAt\(0\)/, '顶栏是第 0 个子 View');
+  assert.match(insets, /getChildAt\(1\)/, '正文滚动区是第 1 个子 View');
+  assert.match(insets, /it\.topMargin = top\b/, '顶栏顶距要跟着状态栏 inset 走');
+  assert.match(insets, /it\.topMargin = top \+ Theme\.dp\(activity, 52f\)/, '正文顶距 = inset + 52dp 顶栏');
+  assert.match(insets, /layoutParams = it/, '改完要写回布局参数才生效');
+});
+
 test('Rust 的 panic 也写进同一个崩溃文件', () => {
   assert.match(rustLog, /CRASH_FILE/, '要有一个崩溃文件句柄');
   // Android 上 Rust 的 app_data_dir 是包根目录，Kotlin 的 filesDir 是 files/：

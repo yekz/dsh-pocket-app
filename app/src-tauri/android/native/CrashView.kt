@@ -11,6 +11,8 @@ import android.widget.FrameLayout
 import android.widget.LinearLayout
 import android.widget.ScrollView
 import android.widget.TextView
+import androidx.core.view.ViewCompat
+import androidx.core.view.WindowInsetsCompat
 
 /**
  * 崩溃记录页：只显示崩溃，不掺运行日志。
@@ -25,6 +27,8 @@ class CrashView(private val activity: android.app.Activity, private val shell: S
   private val scroller = ScrollView(activity)
   private val title = TextView(activity)
   private var shownText = ""
+  /** 状态栏高度：顶栏从它下面开始画，否则标题和按钮压到时钟与信号上。 */
+  private var insetTop = 0
 
   init {
     setBackgroundColor(Theme.palette(activity).surface)
@@ -44,12 +48,32 @@ class CrashView(private val activity: android.app.Activity, private val shell: S
       Theme.dp(activity, 24f),
     )
     scroller.addView(body, ViewGroup.LayoutParams(ViewGroup.LayoutParams.MATCH_PARENT, ViewGroup.LayoutParams.WRAP_CONTENT))
-    addView(
-      scroller,
-      FrameLayout.LayoutParams(ViewGroup.LayoutParams.MATCH_PARENT, ViewGroup.LayoutParams.MATCH_PARENT).apply {
-        topMargin = Theme.dp(activity, 52f)
-      },
-    )
+    addView(scroller, FrameLayout.LayoutParams(ViewGroup.LayoutParams.MATCH_PARENT, ViewGroup.LayoutParams.MATCH_PARENT))
+
+    // 边到边布局下系统栏透明覆盖。这一页没有别的顶栏兜底，不自己让出状态栏，
+    // 标题与「刷新 / 复制 / 清空」就会钻到时钟和信号下面。口径与日志页一致：
+    // 读 statusBars inset，横屏隐藏时它归零，同一个式子仍然成立。
+    ViewCompat.setOnApplyWindowInsetsListener(this) { _, insets ->
+      applyInsets(insets.getInsets(WindowInsetsCompat.Type.statusBars()).top)
+      insets
+    }
+    ViewCompat.requestApplyInsets(this)
+  }
+
+  /** 顶栏与正文一起下移状态栏高度；写回布局参数才会触发重排。 */
+  fun applyInsets(top: Int) {
+    if (top == insetTop) return
+    insetTop = top
+    val headerBar = getChildAt(0)
+    (headerBar?.layoutParams as? FrameLayout.LayoutParams)?.let {
+      it.topMargin = top
+      headerBar.layoutParams = it
+    }
+    val scroll = getChildAt(1)
+    (scroll?.layoutParams as? FrameLayout.LayoutParams)?.let {
+      it.topMargin = top + Theme.dp(activity, 52f)
+      scroll.layoutParams = it
+    }
   }
 
   private fun header(): View {
