@@ -163,8 +163,8 @@ function downscale(src, srcSize, dstSize) {
   return dst;
 }
 
-/** 渲染一版 1024×1024 母版 PNG。 */
-export function renderMaster(palette) {
+/** 渲染一版 1024×1024 未编码的 RGBA 像素。 */
+function renderPixels(palette) {
   const bg = hexToRgb(palette.bg);
   const mark = hexToRgb(palette.mark);
   const accent = hexToRgb(palette.accent);
@@ -216,7 +216,12 @@ export function renderMaster(palette) {
       }
     }
   }
-  return encodePng(out, SIZE);
+  return out;
+}
+
+/** 渲染一版 1024×1024 母版 PNG。 */
+export function renderMaster(palette) {
+  return encodePng(renderPixels(palette), SIZE);
 }
 
 /** 把 1024 画布上的矩形换成自适应图标 108dp 视口的 pathData。 */
@@ -278,8 +283,8 @@ export function androidIconResources() {
 export function androidLegacyIcons() {
   const out = {};
   const masters = [
-    ['', renderMaster(ICON.day)],
-    ['night-', renderMaster(ICON.night)],
+    ['', renderPixels(ICON.day)],
+    ['night-', renderPixels(ICON.night)],
   ];
   for (const [density, px] of ANDROID_DENSITIES) {
     for (const [qualifier, master] of masters) {

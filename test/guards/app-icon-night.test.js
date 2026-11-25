@@ -37,12 +37,16 @@ test('自适应图标前景由 values(-night) 上色，且 v24 模板被覆盖',
   assert.match(res['mipmap-anydpi-v26/ic_launcher.xml'], /foreground android:drawable="@drawable\/ic_launcher_foreground"/);
 });
 
-test('旧式启动图标每种密度都有日夜两套', () => {
-  const keys = Object.keys(androidLegacyIcons());
+test('旧式启动图标每种密度都有日夜两套，且不是空白图', () => {
+  const icons = androidLegacyIcons();
   for (const [density] of ANDROID_DENSITIES) {
     for (const name of ['ic_launcher.png', 'ic_launcher_round.png']) {
-      assert.ok(keys.includes(`mipmap-${density}/${name}`), `缺日间 mipmap-${density}/${name}`);
-      assert.ok(keys.includes(`mipmap-night-${density}/${name}`), `缺夜间 mipmap-night-${density}/${name}`);
+      const day = icons[`mipmap-${density}/${name}`];
+      const night = icons[`mipmap-night-${density}/${name}`];
+      assert.ok(day, `缺日间 mipmap-${density}/${name}`);
+      assert.ok(night, `缺夜间 mipmap-night-${density}/${name}`);
+      assert.ok(day.length > 300 && night.length > 300, `${density}/${name} 是空白图：${day.length}/${night.length} bytes`);
+      assert.ok(!day.equals(night), `${density}/${name} 的日夜图相同`);
     }
   }
 });
