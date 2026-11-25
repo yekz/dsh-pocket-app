@@ -168,6 +168,13 @@
   ④ **先** `Copy-Item .../apk/arm64/release/app-arm64-release.apk dist/dsh-pocket-android-arm64.apk`，**再**单独跑 `node tools/clean-build.mjs` 清理。顺序反了就要重打一遍（25 s，不致命但会白等）。
 - **连带发现（比上面更坑）**：`test/guards/native-*.test.js` 那类「读源码断言字符串」的守卫，在 Kotlin **根本编译不过**时照样全绿。本轮 `DrawerView.kt:162` 把 `dp()`（Int）直接喂给 `Theme.rounded(radiusPx: Float, strokeDp: Float)`，守卫断言的正是同一行字符串，于是测试 560 条全绿、包一个都打不出来，靠真编译才暴露。姿势：动 Kotlin 必跑一次真编译 `.\gradlew.bat :app:compileArmReleaseKotlin`（**任务名带 ABI**，写 `compileReleaseKotlin` 会 `Ambiguous matches: compileArmReleaseKotlin / compileUniversalReleaseKotlin`）。另外两条本机前置：`JAVA_HOME=E:\android-dev\jdk-17.0.21.0.2+1`（`java` 不在 PATH），以及 `npm` 要在 PATH 里——`assembleRelease` 不带 ABI 时会去建 x86 / armv7，`BuildTask.kt` 用 `Command.create("npm", …)`，缺了就报 `A problem occurred starting process 'command 'npm.bat''`，`-x` 掉那些 `rustBuild*` 任务即可。
 
+### §4.9 深色顶栏下缘一条白带（看着像夜间配色写错）
+
+- **现象**：系统浅色启动后切到深色（系统日夜切换，或抽屉底部的日夜按钮），顶栏由 `#191919` 渐变成近白，到顶栏底边硬切回纸色；白色标题压在近白底上读不出来。冷启动就是深色时看不到这条白带。
+- **根因**：`TopBarView.topBarBackground` 的深色分支是「纸色 → 透明」竖向渐变，透明端透出窗口底色。窗口底色由启动时的主题资源解析一次，`AndroidManifest` 的 `configChanges` 带 `uiMode`，Activity 不重建，系统切换与手动翻面都不会重解析它。浅色启动时窗口底色是近白，深色顶栏就画在它上面。冷启动深色时窗口底色是 `#141218`，白带被掩盖，但它同样不是纸色。
+- **判据**：切主题后顶栏最末一行像素等于纸色 `#191919`（每通道差 ≤ 6），不出现 > 200 的亮值；模拟器上 `adb shell cmd uimode night yes` 即可复现，冷启动深色不复现。
+- **姿势**：窗口底色与状态栏纸色写在同一次主题应用里（`applyStatusBarTheme()` 的 `window.setBackgroundDrawable(ColorDrawable(Theme.palette(this).paper))`），系统切换与手动翻面都走 `applyTheme()`；`test/guards/native-window-background.test.js` 钉住这一行。凡「背景渐变到透明」的视图，先确认它下面那层在两种主题下都被赋过色。
+
 ## §5 测试与文档
 
 ### §5.1 测试里用 `fetch` 发不出自定义 `Host`

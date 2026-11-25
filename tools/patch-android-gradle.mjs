@@ -180,6 +180,7 @@ import android.content.pm.ActivityInfo
 import android.content.pm.PackageManager
 import android.content.res.Configuration
 import android.graphics.Color
+import android.graphics.drawable.ColorDrawable
 import android.os.Build
 import android.os.Bundle
 import android.os.IBinder
@@ -523,14 +524,20 @@ class MainActivity : TauriActivity() {
     (resources.configuration.uiMode and Configuration.UI_MODE_NIGHT_MASK) == Configuration.UI_MODE_NIGHT_YES
 
   /**
-   * 状态栏的纸面与图标明暗都跟主题走。
+   * 状态栏的纸面、窗口底色与图标明暗都跟主题走。
    *
    * 窗口带 DRAWS_SYSTEM_BAR_BACKGROUNDS，不设这两个值时状态栏透明，系统画的白色图标
    * 直接透在浅色纸面上——真机上就是顶部时间/信号/电量整条消失，深色模式却正常。
    * 只用 Theme 的 paper 与 isDark 作出处，别在主题资源里再写一份颜色。
+   *
+   * 窗口底色和状态栏一起写。顶栏深色背景是「纸色 → 透明」的渐变，透明端透出窗口底色；
+   * 窗口底色由启动时的主题资源解析一次，configChanges 带 uiMode 时 Activity 不重建，
+   * 系统日夜切换与抽屉里的手动翻面都不会重新解析它。不在这里重写，深色顶栏就画在
+   * 启动时的浅色窗口上，下缘是一条白带，白色标题压在白底上读不出来。
    */
   private fun applyStatusBarTheme() {
     window.statusBarColor = Theme.palette(this).paper
+    window.setBackgroundDrawable(ColorDrawable(Theme.palette(this).paper))
     WindowCompat.getInsetsController(window, window.decorView)
       ?.isAppearanceLightStatusBars = !Theme.isDark(this)
   }
