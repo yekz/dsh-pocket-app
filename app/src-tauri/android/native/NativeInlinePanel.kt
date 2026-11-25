@@ -25,7 +25,7 @@ internal class NativeInlinePanel(
 ) {
   /** 视口最多显示几项：再多就滚动，面板不占满整屏。 */
   private companion object {
-    const val MAX_VISIBLE_ITEMS = 7
+    const val MAX_VISIBLE_ITEMS = 8
   }
 
   /** 与底栏浮窗共用的双层外壳：遮罩 + 面板壳配色统一，定位仍按锚点走。 */
