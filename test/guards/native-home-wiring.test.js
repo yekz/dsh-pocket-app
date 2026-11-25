@@ -54,6 +54,22 @@ test('原生表单的扫码按钮给出明确提示，不再是死键', () => {
   assert.doesNotMatch(fn, /shell\.scanAdd\(\)/, '不再把请求丢给藏起来的 WebView');
 });
 
+test('首屏内容在可用高度内上下居中，内容超高仍可滚动', () => {
+  assert.match(home, /isFillViewport\s*=\s*true/, 'ScrollView 要先填满视口，内容不足时才有居中空间');
+  const inner = home.slice(home.indexOf('val inner = LinearLayout'), home.indexOf('scroller.addView(inner'));
+  assert.match(inner, /gravity = Gravity\.CENTER/, '内部容器要把内容整体居中');
+  assert.match(
+    inner,
+    /LinearLayout\.LayoutParams\([\s\S]{0,120}MATCH_PARENT[\s\S]{0,60}MATCH_PARENT/,
+    '内部容器高度要填满视口，gravity 才能纵向生效',
+  );
+  assert.doesNotMatch(
+    home,
+    /scroller\.addView\(inner,[\s\S]{0,120}WRAP_CONTENT/,
+    '挂载时不要再传 WRAP_CONTENT 覆盖填满视口的参数',
+  );
+});
+
 test('原生壳挂载首屏，并让它在原生模式无聊天页时挡住 WebView', () => {
   assert.match(shell, /private var homeView: NativeHomeView\?/, '壳要持有首屏');
   assert.match(shell, /homeView = NativeHomeView\(/, 'mount 里要建首屏');

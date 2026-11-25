@@ -79,14 +79,20 @@ class NativeHomeView(private val activity: Activity, private val shell: ShellAct
 
     val scroller = ScrollView(activity)
     scroller.isVerticalScrollBarEnabled = false
+    // 先填满视口再让内部容器按重心排版：内容少时上下居中，内容超过一屏仍由 ScrollView 滚。
+    scroller.isFillViewport = true
     val inner = LinearLayout(activity).apply {
       orientation = LinearLayout.VERTICAL
       gravity = Gravity.CENTER
+      layoutParams = LinearLayout.LayoutParams(
+        ViewGroup.LayoutParams.MATCH_PARENT, ViewGroup.LayoutParams.MATCH_PARENT,
+      )
       setPadding(Theme.dp(activity, 24f), Theme.dp(activity, 24f), Theme.dp(activity, 24f), Theme.dp(activity, 32f))
     }
     inner.addView(emptyBox, wrap())
     inner.addView(recentBox, wrap())
-    scroller.addView(inner, ViewGroup.LayoutParams(ViewGroup.LayoutParams.MATCH_PARENT, ViewGroup.LayoutParams.WRAP_CONTENT))
+    // 不再用 WRAP_CONTENT 覆盖 inner 的布局参数，否则填满视口与居中都会被抹掉。
+    scroller.addView(inner)
     addView(scroller, FrameLayout.LayoutParams(ViewGroup.LayoutParams.MATCH_PARENT, ViewGroup.LayoutParams.MATCH_PARENT))
   }
 
