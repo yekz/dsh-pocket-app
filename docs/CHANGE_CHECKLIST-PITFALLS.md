@@ -366,3 +366,18 @@
 - **根因**：`lib/native/history.mjs` 的 `endMsFor` 用 `step/start → step/end` 当工具执行时长。目标会话里 `step/start` 之后约 28 s 才落 `assistant/message`，工具调用在推理之后，step 区间几乎全是推理时间。
 - **判据**：解码 `session.v4.jsonl.zstd`，对同一 `callId` 比较 `tool/result.time − tool/call.time` 与 `step/end.time − step/start.time`。工具行秒数等于后者，即命中。`job/registered` / `job/settled` 的 `startedAt` / `finishedAt` 才是权威执行时长。
 - **姿势**：① 显示值优先用 job 计时，按 `jobId` 配对；② 没有 job 时用调用到结果的墙钟差；③ 结果落到别的 step、或间隔超过 `MAX_TOOL_GAP_MS`，就清零 `endMs`；④ 改 `endMs` 口径必须同时升 JS 与 Kotlin 的 `DURATION_VERSION`，旧缓存页才会重拉一次；⑤ 守卫要断言数值语义，只断言源码出现 `step/start` 这类字符串会放过错口径。
+
+### 5.25 历史行时长被 finishRow 的实时计时覆盖（同现象第三次）
+
+- **现象**：`session-a303b2f3` 的历史回放把 `printf "$DSH_HOME"` 显示为 171.7 s、`src/agent.ts` 显示为 189.3 s；解码事件后 job 计时只有 4 ms / 53 ms。
+- **根因**：`NativeChatView.kt` 的 `inflateToolRow` 在 `startMs > 0 && endMs >= startMs` 时把 `row.startedAt` 写成历史事件时刻，并让 `historyDuration` 格式化时长。不到 1 s 时该函数回空串；随后 `applyToolResult` 无条件调 `finishRow`，后者见空串就用 `duration(row.startedAt)` 回填，而 `duration` 的终点是全局 `session.lastFrameMs`。于是历史行显示的是「工具开始到当前帧」的累计秒数。反推五条行得到同一参考时刻 2026-11-25T04:49:12Z，即当时手机的 lastFrameMs，而非任何工具的结束时刻。
+- **判据**：对同一 `callId` 反推 `显示秒数 × 1000 + tool/call.time`，若多行收敛到同一个墙钟时刻，且该时刻不等于 job 的 `finishedAt`，即命中。真机上 job 计时的工具行应显示 0.1 s 级或空串，不得出现几十到几百秒的累计值。
+- **姿势**：历史行的终点只能来自事件数据，不能走实时帧。给 Row 带上历史终点并在 `finishRow` 里据此收束，或让历史行跳过 live 时长回填；不要改 `lastFrameMs`，它服务实时行。改完用源码守卫钉住历史行与实时行的终点各自来源，并在模拟器上回放同一会话复验。
+- **落地（2026-11-25）**：`ChatTurnModel.Row` 增 `isHistory` 与 `endedAt`。`addToolRow` 给历史行打标并写入事件终点。`finishRow` 只对非历史行用 `duration(row.startedAt)`；历史行从 `endedAt` 算，亚秒或没终点留空。守卫 `test/guards/native-history-duration.test.js` 钉住两条终点通道。
+
+### 5.26 并行会话在同一工作区提交，会把刚落地的改动回退
+
+- **现象**：提交后 `git show --stat` 里多出本任务以外的文件，内容是另一个会话刚提交的改动被改回旧版（本轮：`DrawerView.kt` / `SegmentBar.kt` 的受阻红、`native-blocked-color` 守卫、方案文档三处）。
+- **根因**：多个会话共用一个工作区。先 `git read-tree HEAD` 建临时索引，另一个会话在这之后提交，再执行 `git commit`。临时索引的树停在旧 HEAD，而提交的父提交是新 HEAD，两者相减就把对方的改动记成本提交的删除。
+- **判据**：提交后立刻看 `git show --stat HEAD`，文件清单必须等于本次任务的文件；多出文件且差异是删别人刚提交的行，即命中。提交前比对 `git rev-parse HEAD` 与建索引时的 sha 也能提前发现。
+- **姿势**：① 建临时索引后立刻提交，中间不插长操作；② 提交前重取 `git rev-parse HEAD`，与建索引时记下的 sha 不一致就重建索引；③ 提交后必看 `git show --stat HEAD`，一旦回退了别人的行，按对方提交的版本 `git checkout <sha> -- <路径>` 再补一个恢复提交，不 amend 已有他人在上的提交；④ 不用 `git checkout <sha> -- <路径>` 去覆盖别人未提交的工作树内容，恢复只针对已提交的版本；要救未提交的改动先 stash 或另存副本。
