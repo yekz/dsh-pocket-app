@@ -13,8 +13,8 @@ test('面板内容加左右下各 8dp 包围', () => {
 
 test('内容测量宽度扣掉包围，高度算进下方留白', () => {
   const src = readNative('NativeInlinePanel.kt');
-  const body = src.slice(src.indexOf('var contentH = panel.paddingTop'), src.indexOf('val topMargin ='));
-  assert.match(body, /width - Theme\.dp\(activity, 16f\)/, '子视图测量宽度扣左右包围');
+  const body = src.slice(src.indexOf('private fun layoutSheet()'), src.indexOf('private fun buildCard('));
+  assert.match(body, /sheetWidth - Theme\.dp\(activity, 16f\)/, '子视图测量宽度扣左右包围');
   assert.doesNotMatch(body, /list\.measure\(/, '列表不重复测量');
   assert.match(body, /Theme\.dp\(activity, 8f\)/, '总高含下方留白');
 });

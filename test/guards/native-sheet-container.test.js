@@ -20,8 +20,9 @@ test('共用容器两层配色与底栏浮窗一致', () => {
 });
 
 test('三个输入面板接入共用容器，底栏浮窗配色一致', () => {
-  const src = nativeSource();
-  assert.match(src, /NativeInlinePanel[\s\S]{0,200}?SheetContainer/, '内联面板接入');
+  // 断言读具体文件：全量拼接里「谁挨着谁」由文件排序决定，换个文件位置就会误报。
+  const panel = readNative('NativeInlinePanel.kt');
+  assert.match(panel, /private val container = SheetContainer\(activity\)/, '内联面板接入');
   const live = readNative('LivePanelView.kt');
   assert.match(live, /p\.surface2/, '底栏浮窗面板底色 surface2');
   assert.match(live, /p\.scrim/, '底栏浮窗遮罩 scrim');

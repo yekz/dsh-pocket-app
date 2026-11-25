@@ -24,10 +24,22 @@ test('聊天页持有 NativeInlinePanel 实例', () => {
 
 test('组件挂到最近的 FrameLayout，并减去挂载点自身屏幕偏移', () => {
   ok(/while \(parent != null && parent !is FrameLayout\) parent = parent\.parent/, panel, '向上找最近的 FrameLayout');
-  ok(/refTop - mountTop - panelHeight - gap/, panel, 'topMargin 必须相对挂载点计算');
+  ok(/refTopPx - mountTopPx - panelHeight - gapPx/, panel, 'topMargin 必须相对挂载点计算');
   ok(/fun updateGroups\(/, panel, '必须有 updateGroups 保住搜索框焦点');
-  ok(/minOf\(contentH, available\)/, panel, '面板高度取内容高与可用空间的较小值，不压输入框');
-  ok(/FrameLayout\.LayoutParams\(width, panelHeight\)/, panel, '面板用固定高度，不靠加权 ScrollView 的 WRAP_CONTENT 漂移');
+  ok(/FrameLayout\.LayoutParams\(width, 0\)|params\.height/, panel, '面板用固定高度，不靠加权 ScrollView 的 WRAP_CONTENT 漂移');
+});
+
+test('面板按完整项定高，指令组后到也要重算', () => {
+  ok(/private fun layoutSheet\(\)/, panel, '定高只有 layoutSheet 一处，show 与 updateGroups 共用');
+  ok(/layoutSheet\(\)/, bodyOf(panel, 'fun updateGroups('), '内容变化后必须重算高度，否则最后一项被切一半');
+  ok(/MAX_VISIBLE_ITEMS/, panel, '视口项数要有上限，面板不占满屏');
+  ok(/isVerticalScrollBarEnabled = list != null && shown < list\.childCount/, panel, '超出视口才给滚动条，短面板不多一根孤条');
+  ok(/chrome \+ listH \+ h \+ head > available/, panel, '累积高度超可用空间就停在上一项，不许落半行');
+});
+
+test('滚动容器保留边缘反馈', () => {
+  const sheet = read('app/src-tauri/android/native/SheetContainer.kt');
+  no(/OVER_SCROLL_NEVER/, sheet, '越过边界要被看见，不能把 overscroll 关死');
 });
 
 test('模式 chip 是纯文字只读，不设点击', () => {

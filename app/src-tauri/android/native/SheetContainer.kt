@@ -45,7 +45,8 @@ internal class SheetContainer(private val activity: Activity) {
       FrameLayout.LayoutParams.MATCH_PARENT, FrameLayout.LayoutParams.WRAP_CONTENT,
     ))
 
-    scroller.overScrollMode = View.OVER_SCROLL_NEVER
+    // 保留越过边界的回弹提示：内容超出一屏时用户要能看出「还能滚」，关掉 overscroll 就没了这个信号。
+    scroller.overScrollMode = View.OVER_SCROLL_IF_CONTENT_SCROLLS
     sheet.addView(scroller, LinearLayout.LayoutParams(
       FrameLayout.LayoutParams.MATCH_PARENT, 0, 1f,
     ))

@@ -23,6 +23,11 @@ internal class NativeInlinePanel(
   private val activity: Activity,
   private val palette: Theme.Palette,
 ) {
+  /** 视口最多显示几项：再多就滚动，面板不占满整屏。 */
+  private companion object {
+    const val MAX_VISIBLE_ITEMS = 8
+  }
+
   /** 与底栏浮窗共用的双层外壳：遮罩 + 面板壳配色统一，定位仍按锚点走。 */
   private val container = SheetContainer(activity)
   /** 一行配置。label 必填，其余可选；picked 决定高亮与勾选标记。 */
@@ -70,6 +75,14 @@ internal class NativeInlinePanel(
   private var listHost: LinearLayout? = null
   private var searchBox: EditText? = null
   private var opened = false
+  private var contentPanel: LinearLayout? = null
+  /* show 时记下的锚点几何：内容变化后按同一份几何重算高度与位置。 */
+  private var mountTopPx = 0
+  private var refTopPx = 0
+  private var available = 0
+  private var sheetWidth = 0
+  private var gapPx = 0
+  private var minTopPx = 0
 
 
   fun isOpen(): Boolean = opened
@@ -83,6 +96,7 @@ internal class NativeInlinePanel(
     container.scroller.removeAllViews()
     scrim = null
     card = null
+    contentPanel = null
     searchBox = null
     opened = false
   }
@@ -91,9 +105,8 @@ internal class NativeInlinePanel(
    * 把面板挂到输入区上方。
    *
    * 挂载点是从 anchor 向上找的最近 FrameLayout（输入栏按钮要跨好几层 LinearLayout）。
-   * 面板高度取「内容实际高度」与「输入区上方可用空间」的较小值，写死为固定高度，
-   * 不靠 WRAP_CONTENT + 加权 ScrollView 的 measure（那种组合在高板上会漂移，压住输入框）。
-   * topMargin = refTop - mountTop - panelHeight - gap，保证面板底边停在输入区上方。
+   * 这里只记锚点几何，高度交给 [layoutSheet]：指令组是异步补进来的，show 时按当时的
+   * 行数定死高度，后到的行就只能在视口底边被切一半。
    */
   fun show(anchor: View, config: PanelConfig) {
     dismiss()
@@ -102,44 +115,22 @@ internal class NativeInlinePanel(
     var parent = anchor.parent
     while (parent != null && parent !is FrameLayout) parent = parent.parent
     val root = parent as? FrameLayout ?: return
-    val mountTop = IntArray(2).also { root.getLocationOnScreen(it) }[1]
+    mountTopPx = IntArray(2).also { root.getLocationOnScreen(it) }[1]
 
     // 锚点取输入区容器（按钮 → bar → box）上沿，面板底边停在输入框上方，不压正文与输入框。
     val refView = (anchor.parent?.parent as? View) ?: anchor
-    val refTop = IntArray(2).also { refView.getLocationOnScreen(it) }[1]
-    val gap = Theme.dp(activity, 4f)
-    val minTop = Theme.dp(activity, 24f)
-    val available = refTop - mountTop - gap - minTop
+    refTopPx = IntArray(2).also { refView.getLocationOnScreen(it) }[1]
+    gapPx = Theme.dp(activity, 4f)
+    minTopPx = Theme.dp(activity, 24f)
+    available = refTopPx - mountTopPx - gapPx - minTopPx
 
     // 设计稿口径：面板左右各留 8dp，贴着输入区上沿铺满可用宽度（app.css .model-panel
     // `left:8px; right:8px`）。按锚点宽度算会让模型面板只有一颗 chip 那么宽，看不到简介与倍率。
     val side = Theme.dp(activity, 8f)
-    val width = (root.width - side * 2).coerceAtLeast(Theme.dp(activity, 240f))
+    sheetWidth = (root.width - side * 2).coerceAtLeast(Theme.dp(activity, 240f))
     val panel = buildCard(config)
+    contentPanel = panel
 
-    // 内容自然高度 = 卡片内边距 + 非列表子视图实测高度 + 列表实测高度。
-    // 固定 66dp 开销会坑到没有标题与搜索框的权限面板：内容只有四行，底部却空一大块。
-    // 列表仍单独 measure：加权 ScrollView 在 UNSPECIFIED 高度下量出来是 0。
-    var contentH = panel.paddingTop + panel.paddingBottom
-    for (i in 0 until panel.childCount) {
-      val child = panel.getChildAt(i)
-      if (child is ScrollView) continue
-      // 左右各留 8dp 包围，子视图按收窄后的宽度测量，否则文字按更宽布局。
-      child.measure(
-        View.MeasureSpec.makeMeasureSpec(width - Theme.dp(activity, 16f), View.MeasureSpec.EXACTLY),
-        View.MeasureSpec.makeMeasureSpec(0, View.MeasureSpec.UNSPECIFIED),
-      )
-      val lp = child.layoutParams as? ViewGroup.MarginLayoutParams
-      contentH += child.measuredHeight + (lp?.topMargin ?: 0) + (lp?.bottomMargin ?: 0)
-    }
-    // 列表已在上面的循环里按内容卡片子 View 测过一次，不再单独测——
-    // 重复测量会把内容高度算大，面板底部空出一大截。
-    // sheet 里还有抓手与下方包围，总高要算进去，否则内容区被压矮触发滚动。
-    val panelHeight = (minOf(contentH, available).coerceAtLeast(Theme.dp(activity, 96f)) +
-      container.grabHeight() + Theme.dp(activity, 8f))
-      .coerceAtMost(available)
-
-    val topMargin = maxOf(minTop, refTop - mountTop - panelHeight - gap)
     // 统一外壳：遮罩与面板两层都用共用容器，配色与底栏浮窗一致。
     // 内联面板贴输入区上方，不走容器默认的贴底定位，只复用它的两层 View 与配色。
     container.paint()
@@ -157,14 +148,64 @@ internal class NativeInlinePanel(
     root.addView(container.scrim, FrameLayout.LayoutParams(
       FrameLayout.LayoutParams.MATCH_PARENT, FrameLayout.LayoutParams.MATCH_PARENT,
     ))
-    root.addView(container.sheet, FrameLayout.LayoutParams(width, panelHeight).apply {
+    root.addView(container.sheet, FrameLayout.LayoutParams(sheetWidth, 0).apply {
       gravity = Gravity.TOP
-      this.topMargin = topMargin
       leftMargin = side
     })
     scrim = container.scrim
     card = container.sheet
     opened = true
+    layoutSheet()
+  }
+
+  /**
+   * 按当前内容定高与定位：视口只落在完整项上，最多 [MAX_VISIBLE_ITEMS] 项。
+   *
+   * 逐项累加，下一项会越过可用空间就停在上一项——视口底边永远压在行边界上，不出半截行。
+   * 内容超出才开滚动条；短面板下方不多一根孤条。show 与 [updateGroups] 共用这一处。
+   */
+  private fun layoutSheet() {
+    val panel = contentPanel ?: return
+    val sheet = card ?: return
+    val textWidth = (sheetWidth - Theme.dp(activity, 16f)).coerceAtLeast(Theme.dp(activity, 80f))
+    val exact = View.MeasureSpec.makeMeasureSpec(textWidth, View.MeasureSpec.EXACTLY)
+    val wrap = View.MeasureSpec.makeMeasureSpec(0, View.MeasureSpec.UNSPECIFIED)
+    val list = listHost
+
+    // 非列表部分：卡片内边距 + 标题 / 搜索框 / 快捷词。列表单独逐项量，加权 ScrollView
+    // 在 UNSPECIFIED 高度下量出来是 0。
+    var chrome = panel.paddingTop + panel.paddingBottom
+    for (i in 0 until panel.childCount) {
+      val child = panel.getChildAt(i)
+      if (child === list) continue
+      child.measure(exact, wrap)
+      val lp = child.layoutParams as? ViewGroup.MarginLayoutParams
+      chrome += child.measuredHeight + (lp?.topMargin ?: 0) + (lp?.bottomMargin ?: 0)
+    }
+
+    val head = container.grabHeight() + Theme.dp(activity, 8f)
+    var listH = 0
+    var shown = 0
+    if (list != null) {
+      for (i in 0 until list.childCount) {
+        if (shown >= MAX_VISIBLE_ITEMS) break
+        val item = list.getChildAt(i)
+        item.measure(exact, wrap)
+        val lp = item.layoutParams as? ViewGroup.MarginLayoutParams
+        val h = item.measuredHeight + (lp?.topMargin ?: 0) + (lp?.bottomMargin ?: 0)
+        // 第一项总是收下：面板再矮也得有内容，否则只剩一个空壳。
+        if (chrome + listH + h + head > available && shown > 0) break
+        listH += h
+        shown += 1
+      }
+    }
+    val floor = Theme.dp(activity, 96f)
+    val panelHeight = (chrome + listH + head).coerceAtLeast(floor).coerceAtMost(maxOf(available, floor))
+    val params = sheet.layoutParams as? FrameLayout.LayoutParams ?: return
+    params.height = panelHeight
+    params.topMargin = maxOf(minTopPx, refTopPx - mountTopPx - panelHeight - gapPx)
+    sheet.layoutParams = params
+    container.scroller.isVerticalScrollBarEnabled = list != null && shown < list.childCount
   }
 
   /** 构造面板卡片：标题 + 可选搜索框 + 分组列表，整体是可滚动的 LinearLayout。 */
@@ -225,7 +266,8 @@ internal class NativeInlinePanel(
     val host = listHost ?: return
     host.removeAllViews()
     groups.forEach { group -> addGroup(host, group) }
-
+    // 行数变了，高度必须跟着重算：指令组后到时沿用旧高度会把最后一行切在视口底边。
+    layoutSheet()
   }
 
   /** 搜索框：纯 EditText，不硬造 Glyphs.Search；文本变化只回调，不自行过滤。 */

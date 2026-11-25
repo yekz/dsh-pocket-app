@@ -59,6 +59,7 @@
 | /acp | 默认行 | 标题「/acp」，说明「查看上下文压缩状态」 | NativeChatView.kt:1834-1836 |
 | 清空已选图片 | `attachments` 非空 | 标题「清空已选图片」，说明「<N> 张」 | NativeChatView.kt:1837-1839 |
 | 指令组 | `commands.list` 返回 items 非空 | 分组「指令」。每行 `/<name>` + description，点行执行命令 | NativeChatView.kt:1842-1864 |
+| 面板定高 | 打开面板 / 内容变化 | 视口只落完整项，最多 8 项；`updateGroups` 后重算高度与位置，行数超出视口才开滚动条，不在行中间截断 | NativeInlinePanel.kt `layoutSheet` |
 
 注：这些行同样没有图标字段，也没有开关。`Row` 不支持 icon。见 NativeInlinePanel.kt:26-35。
 
