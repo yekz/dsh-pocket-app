@@ -188,8 +188,8 @@ test('buildIndex：modelSelection 投影变成会话行的 model（provider + mo
   assert.deepEqual(pick(byId.s1.model), { provider: 'loomy', model: 'spark-x2.6' }, 'next 优先于 lastUsed');
   assert.deepEqual(pick(byId.s2.model), { provider: 'dsh-opencode-go', model: 'deepseek-v4.1-flash' }, 'next 为空时回落到 lastUsed');
   assert.equal(byId.s3.model, null, '没有模型投影就是 null，壳据此不画那一行');
-  assert.equal(byId.s1.model.brand, 'other', 'spark-x2.6 认不出品牌，走 provider 首字母兜底');
-  assert.equal(byId.s1.model.mark, 'L');
+  assert.equal(byId.s1.model.brand, 'spark', 'spark-x2.6 认得出讯飞星火');
+  assert.equal(byId.s1.model.mark, 'S');
   assert.equal(byId.s2.model.brand, 'deepseek', 'deepseek-v4.1-flash 认得出品牌');
 });
 
@@ -202,7 +202,7 @@ test('brandOf：按模型名认品牌，认不出就用 provider 首字母兜底
   assert.equal(brandOf('gpt-6-luna', 'workbuddy').brand, 'openai');
   assert.equal(brandOf('claude-sonnet-4', 'x').brand, 'claude');
   // 认不出的模型名：按 provider 关键字，再不行就 provider 首字母 + 中性色。
-  assert.equal(brandOf('spark-x2.6', 'loomy').mark, 'L');
+  assert.equal(brandOf('zzz-9', 'unknown-vendor').mark, 'U', '认不出的模型名按 provider 首字母兜底');
   assert.equal(brandOf('', 'workbuddy').mark, 'W');
   assert.equal(brandOf(undefined, undefined).mark, '?');
   // 每个品牌都要有可画的东西：一个字 + 一个颜色。

@@ -2,7 +2,7 @@
 /**
  * 把 app/src/brand-marks.json 转成安卓原生壳要用的 Kotlin 常量。
  *
- * 为什么是代码生成而不是运行时解析 SVG：那 26 个 mark 是网页端（0.3.85 的
+ * 为什么是代码生成而不是运行时解析 SVG：这批 mark 是网页端（0.3.85 的
  * REMOTE_FACADE_JS）用的同一份数据，形状是「一层 translate/scale 的 <g> 包着若干
  * <path d>」。安卓上要显示它就两种做法：
  *
@@ -301,7 +301,7 @@ function toKotlin(brands) {
   lines.push('   */');
   lines.push('  fun get(brand: String): Mark? = ALL[canonical(brand)]');
   lines.push('');
-  lines.push('  /** 品牌键归一化：模型 provider 里的写法五花八门，落到这 26 个点上。 */');
+  lines.push(`  /** 品牌键归一化：模型 provider 里的写法五花八门，落到这 ${Object.keys(brands).length} 个键上。 */`);
   lines.push('  fun canonical(brand: String): String {');
   lines.push('    val b = brand.trim().lowercase()');
   lines.push('    if (b.isEmpty()) return ""');
@@ -333,6 +333,20 @@ function toKotlin(brands) {
   lines.push('      b.contains("mercury") || b.contains("inception") -> "inception"');
   lines.push('      b.contains("celesto") -> "celestoai"');
   lines.push('      b.contains("azure") -> "azure"');
+  lines.push('      b.contains("sensenova") || b.contains("sense nova") -> "sensenova"');
+  lines.push('      b.contains("thinkingmachines") || b.contains("thinking machines") -> "thinkingmachines"');
+  lines.push('      b.contains("upstage") || b.contains("solar") -> "upstage"');
+  lines.push('      b.contains("nvidia") || b.contains("nemotron") -> "nvidia"');
+  lines.push('      b.contains("microsoft") || b.contains("phi-") || b.contains("phi ") -> "microsoft"');
+  lines.push('      b.contains("huawei") || b.contains("pangu") -> "huawei"');
+  lines.push('      b.contains("granite") || b.contains("ibm") -> "ibm"');
+  lines.push('      b.contains("liquid") || b.contains("lfm") -> "liquid"');
+  lines.push('      b.contains("sakana") -> "sakana"');
+  lines.push('      b.contains("apodex") -> "apodex"');
+  lines.push('      b.contains("kwaikat") -> "kwaikat"');
+  lines.push('      b.contains("motif") -> "motif"');
+  lines.push('      b.contains("spark") -> "spark"');
+  lines.push('      b.contains("ling") -> "ling"');
   lines.push('      else -> ""');
   lines.push('    }');
   lines.push('  }');

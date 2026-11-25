@@ -46,6 +46,21 @@ test('brandOf 认得出的品牌，图标表里都要有对应 mark', () => {
     ['mistral-large', 'mistral'],
     ['ernie-5', 'baidu'],
     ['sonar-pro', 'perplexity'],
+    // 2026-11-25 同步进来的品牌：模型名里各自带品牌词，抽屉与面板据此挂真图标。
+    ['sensenova-6.8-flash', 'sensenova'],
+    ['spark-x2.6', 'spark'],
+    ['ling-3.2-flash', 'ling'],
+    ['nemotron-3.5-super', 'nvidia'],
+    ['phi-4-mini', 'microsoft'],
+    ['pangu-5', 'huawei'],
+    ['granite-4', 'ibm'],
+    ['lfm-2', 'liquid'],
+    ['sakana-1', 'sakana'],
+    ['thinkingmachines-1', 'thinkingmachines'],
+    ['solar-pro', 'upstage'],
+    ['apodex-x', 'apodex'],
+    ['kwaikat-kat', 'kwaikat'],
+    ['motif-1', 'motif'],
   ];
   for (const [model, brand] of samples) {
     const hit = brandOf(model, 'some-provider');
@@ -55,7 +70,7 @@ test('brandOf 认得出的品牌，图标表里都要有对应 mark', () => {
 });
 
 test('认不出的模型仍然给得出一个字，不依赖图标表', () => {
-  const hit = brandOf('spark-x2.6', 'loomy');
+  const hit = brandOf('zzz-9', 'unknown-vendor');
   assert.equal(hit.brand, 'other');
   assert.match(hit.mark, /^\S$/);
   assert.equal(marks.other, undefined, 'other 是兜底分支，不该在图标表里占位');

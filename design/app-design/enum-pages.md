@@ -250,7 +250,7 @@
 
 - **DialogStyle.kt:16-78**：两提示弹窗（会话提醒、心跳面板）共用壳——卡片圆角 16dp / surface / padding 20-18-20-10；标题 16sp 加粗 ink；副标题 13sp muted；正文 13sp ink2、行距 dp(4)×1.2；动作行右对齐；按钮 14sp padding 12/8；`sizeWindow` 清主题背景 + 90% 屏宽。
 - **BrandMark.kt:25-86**：抽屉会话行 12dp 品牌图标；path 只解析一次；外层 transform + viewBox 等比居中；`currentColor` 跟随构造墨色；`hasMark()` 为 false 时调用方退回首字母方块；`setTint` 支持日夜复用。
-- **BrandMarks.kt:15-379**：生成数据（由 `tools/android-brand-marks.mjs` 从 `app/src/brand-marks.json` 生成，禁手改）。26 个品牌 mark；`get()` 取不到返回 null，`canonical()` 把 provider 别名归一到 26 键（`:342-378`）；gradient / mask 品牌降级为首停色平涂（`:12-13`、`:116-121`、`:130-132`、`:173-174`、`:196-197`、`:231-232`、`:264-266`、`:285-287`）；无 UI 状态。
+- **BrandMarks.kt:15-544**：生成数据（由 `tools/android-brand-marks.mjs` 从 `app/src/brand-marks.json` 生成，禁手改）。品牌 mark 数量以 `app/src/brand-marks.json` 为准；图形来自 dsh-claude-style 的 Lobe lockup，用 `tools/sync-brand-marks.mjs` 同步；`get()` 取不到返回 null，`canonical()` 把 provider 别名归一到同一个键表（`:497-544`）；gradient / mask 品牌降级为首停色平涂；无 UI 状态。
 - **Theme / 尺寸口径**（散见上列文件）：颜色语义 `paper / surface / surface2 / ink / ink2 / muted / faint / line / lineStrong / lan / off / clay / clayDeep / done / blue / pulse`；等宽字体 `Theme.Face.MONO`、衬线加粗 `SERIF_BOLD`；`Theme.dp` 为尺寸单一来源；分割线普遍 1dp；边到边靠 `WindowInsets` 分别让状态栏 / 导航栏（`SettingsView.kt:47-54`、`NotifySettingsView.kt:158-163`、`LogView.kt:99-127`）。
 
 ---

@@ -282,7 +282,7 @@ test('normalizeModels 给每个模型带品牌键，认不出退回供应商首�
       { id: 'qmodel_latest', name: 'Kimi-K3.1-Pro · x1.00' },
       { id: 'smodel', name: 'Sonus · x8.00' },
     ] },
-    { id: 'loomy', name: 'Loomy', models: [{ id: 'spark-x2.6', name: 'Spark X2.6' }] },
+    { id: 'unknown-vendor', name: 'Unknown Vendor', models: [{ id: 'zzz-9', name: 'Zzz 9' }] },
   ] });
   const [kimi, sonus, unknown] = [
     grouped.groups[0].models[0], grouped.groups[0].models[1], grouped.groups[1].models[0],
@@ -290,7 +290,7 @@ test('normalizeModels 给每个模型带品牌键，认不出退回供应商首�
   assert.equal(kimi.brand, 'kimi', '展示名认得出品牌就给 brand，别名 id 不该把图标带偏');
   assert.equal(sonus.brand, 'qwen', '名字认不出时按供应商关键字兜底');
   assert.equal(unknown.brand, 'other', '认不出的品牌标成 other');
-  assert.equal(unknown.mark, 'L', 'other 时按供应商首字母兜底，不留空位');
+  assert.equal(unknown.mark, 'U', 'other 时按供应商首字母兜底，不留空位');
 });
 
 test('normalizeCommands 过滤无名命令并保留 input.hint', () => {
