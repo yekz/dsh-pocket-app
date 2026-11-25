@@ -111,6 +111,6 @@ test('下拉反馈条：下拉/松开两态文案跟着位移走，完成后写�
 test('下拉与抽屉横滑互不抢：原有拦截方向和底栏刷新行为都不变', () => {
   const view = drawer();
   assert.match(view, /val wants = if \(shell\.isDrawerOpen\(\)\) dx < -slop else dx > slop/, '抽屉横滑判据保持原样');
-  assert.match(view, /FootButton\(activity, refresh, "刷新会话并清插件缓存"\)/);
+  assert.match(view, /FootButton\(activity, clean, "清理缓存并刷新会话"\)/);
   assert.match(view, /shell\.refreshSessions \{ stopRefresh\(\) \}/, '底栏刷新守卫不能被下拉路径改写');
 });

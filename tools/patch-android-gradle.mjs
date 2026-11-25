@@ -501,6 +501,16 @@ class MainActivity : TauriActivity() {
     val night = (newConfig.uiMode and Configuration.UI_MODE_NIGHT_MASK) == Configuration.UI_MODE_NIGHT_YES
     if (night == lastNight) return
     lastNight = night
+    // 手动切换只管本次：系统日夜一变就撤销手动覆盖，重新跟随系统。
+    Theme.clearOverride()
+    applyTheme()
+  }
+
+  /**
+   * 重挂原生壳：系统日夜变化与抽屉里的手动切换共用这一条路。
+   * 拆掉旧壳再装一遍，比逐个 View 换色可靠；WebView 与其页面不动。
+   */
+  fun applyTheme() {
     applyStatusBarTheme()
     val web = webView ?: return
     shell?.unmount()

@@ -29,24 +29,67 @@
      浏览器里没有这两个变量，就退回 env()——那一层本来是对的。 */
   --safe-top: env(safe-area-inset-top, 0px);
   --safe-bottom: env(safe-area-inset-bottom, 0px);
-  --paper: #ffffff;
-  --surface: #f4f2f3;
-  --surface-2: #fafafa;
-  --ink: #161616;
-  --ink-2: #70696b;
-  --muted: #686264;
-  --faint: #6e686a;
-  --line: #e9e9e9;
-  --line-strong: #dedede;
-  --clay: #d97757;
-  --clay-deep: #c2603f;
-  --clay-wash: #faece7;
-  --lan: #17702f;
-  --wan: #8a5a18;
-  --relay: #184f95;
-  --tailcat: #6a5acd;
-  --off: #b31d28;
-  --shadow: 0 1px 2px rgba(20, 20, 19, .04), 0 8px 24px rgba(20, 20, 19, .05);
+
+  /* 两套色值各写一次。下面三个映射块（默认浅 / 系统深 / 手动覆盖）只引用它们，
+     手动切换就不会把整套色值复制一遍，改色也只改这里。 */
+  --l-paper: #ffffff;
+  --l-surface: #f4f2f3;
+  --l-surface-2: #fafafa;
+  --l-ink: #161616;
+  --l-ink-2: #70696b;
+  --l-muted: #686264;
+  --l-faint: #6e686a;
+  --l-line: #e9e9e9;
+  --l-line-strong: #dedede;
+  --l-clay: #d97757;
+  --l-clay-deep: #c2603f;
+  --l-clay-wash: #faece7;
+  --l-lan: #17702f;
+  --l-wan: #8a5a18;
+  --l-relay: #184f95;
+  --l-tailcat: #6a5acd;
+  --l-off: #b31d28;
+  --l-shadow: 0 1px 2px rgba(20, 20, 19, .04), 0 8px 24px rgba(20, 20, 19, .05);
+
+  --d-paper: #191919;
+  --d-surface: #191919;
+  --d-surface-2: #212121;
+  --d-ink: #fdfdfd;
+  --d-ink-2: #beb6b8;
+  --d-muted: #9a9395;
+  --d-faint: #9a9395;
+  --d-line: rgba(255,255,255,.09);
+  --d-line-strong: rgba(255,255,255,.18);
+  --d-clay: #d97757;
+  --d-clay-deep: #eda07f;
+  --d-clay-wash: rgba(217,119,87,.16);
+  --d-lan: #7ee787;
+  --d-wan: #c9a227;
+  --d-relay: #8ab4f8;
+  --d-tailcat: #a99cf0;
+  --d-off: #ff9492;
+  --d-shadow: 0 1px 2px rgba(0, 0, 0, .3), 0 10px 28px rgba(0, 0, 0, .35);
+
+  /* 默认浅色。系统深色与手动覆盖在下面两块里重映射同一组语义 token。 */
+  --paper: var(--l-paper);
+  --surface: var(--l-surface);
+  --surface-2: var(--l-surface-2);
+  --ink: var(--l-ink);
+  --ink-2: var(--l-ink-2);
+  --muted: var(--l-muted);
+  --faint: var(--l-faint);
+  --line: var(--l-line);
+  --line-strong: var(--l-line-strong);
+  --clay: var(--l-clay);
+  --clay-deep: var(--l-clay-deep);
+  --clay-wash: var(--l-clay-wash);
+  --lan: var(--l-lan);
+  --wan: var(--l-wan);
+  --relay: var(--l-relay);
+  --tailcat: var(--l-tailcat);
+  --off: var(--l-off);
+  --shadow: var(--l-shadow);
+
   /* 与 Claude 同一套气质：衬线标题 + 中性无衬线正文 + 等宽数字。
      三套字体已打包，作为首选；系统字体只作中文与加载失败的回退。 */
   --serif: "Claude Serif", "Songti SC", Georgia, serif;
@@ -57,33 +100,71 @@
   color-scheme: light dark;
 }
 
+/* 系统深色：只在没有手动覆盖时生效。手动值一撤销，立刻回到这一档。 */
 @media (prefers-color-scheme: dark) {
-  :root {
-  /* 安全区：Android 15 对 targetSdk 35 强制 edge-to-edge 之后，WebView 里
-     env(safe-area-inset-*) 拿到的是 0，页面内容会被状态栏压住。
-     原生侧把真实高度写成 --safe-top / --safe-bottom（MainActivity.bindWebView）；
-     浏览器里没有这两个变量，就退回 env()——那一层本来是对的。 */
-  --safe-top: env(safe-area-inset-top, 0px);
-  --safe-bottom: env(safe-area-inset-bottom, 0px);
-    --paper: #191919;
-    --surface: #191919;
-    --surface-2: #212121;
-    --ink: #fdfdfd;
-    --ink-2: #beb6b8;
-    --muted: #9a9395;
-    --faint: #9a9395;
-    --line: rgba(255,255,255,.09);
-    --line-strong: rgba(255,255,255,.18);
-    --clay: #d97757;
-    --clay-deep: #eda07f;
-    --clay-wash: rgba(217,119,87,.16);
-    --lan: #7ee787;
-    --wan: #c9a227;
-    --relay: #8ab4f8;
-    --tailcat: #a99cf0;
-    --off: #ff9492;
-    --shadow: 0 1px 2px rgba(0, 0, 0, .3), 0 10px 28px rgba(0, 0, 0, .35);
+  html:not([data-theme-override]) {
+    --paper: var(--d-paper);
+    --surface: var(--d-surface);
+    --surface-2: var(--d-surface-2);
+    --ink: var(--d-ink);
+    --ink-2: var(--d-ink-2);
+    --muted: var(--d-muted);
+    --faint: var(--d-faint);
+    --line: var(--d-line);
+    --line-strong: var(--d-line-strong);
+    --clay: var(--d-clay);
+    --clay-deep: var(--d-clay-deep);
+    --clay-wash: var(--d-clay-wash);
+    --lan: var(--d-lan);
+    --wan: var(--d-wan);
+    --relay: var(--d-relay);
+    --tailcat: var(--d-tailcat);
+    --off: var(--d-off);
+    --shadow: var(--d-shadow);
   }
+}
+
+/* 手动覆盖：写 html[data-theme-override]，与系统设置无关。
+   系统主题变化时 main.js 删掉这个属性，跟着系统走。 */
+html[data-theme-override="dark"] {
+  --paper: var(--d-paper);
+  --surface: var(--d-surface);
+  --surface-2: var(--d-surface-2);
+  --ink: var(--d-ink);
+  --ink-2: var(--d-ink-2);
+  --muted: var(--d-muted);
+  --faint: var(--d-faint);
+  --line: var(--d-line);
+  --line-strong: var(--d-line-strong);
+  --clay: var(--d-clay);
+  --clay-deep: var(--d-clay-deep);
+  --clay-wash: var(--d-clay-wash);
+  --lan: var(--d-lan);
+  --wan: var(--d-wan);
+  --relay: var(--d-relay);
+  --tailcat: var(--d-tailcat);
+  --off: var(--d-off);
+  --shadow: var(--d-shadow);
+}
+html[data-theme-override="light"] {
+  --paper: var(--l-paper);
+  --surface: var(--l-surface);
+  --surface-2: var(--l-surface-2);
+  --ink: var(--l-ink);
+  --ink-2: var(--l-ink-2);
+  --muted: var(--l-muted);
+  --faint: var(--l-faint);
+  --line: var(--l-line);
+  --line-strong: var(--l-line-strong);
+  --clay: var(--l-clay);
+  --clay-deep: var(--l-clay-deep);
+  --clay-wash: var(--l-clay-wash);
+  --lan: var(--l-lan);
+  --wan: var(--l-wan);
+  --relay: var(--l-relay);
+  --tailcat: var(--l-tailcat);
+  --off: var(--l-off);
+  --shadow: var(--l-shadow);
 }
 
 * { box-sizing: border-box; -webkit-tap-highlight-color: transparent; }

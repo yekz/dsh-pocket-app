@@ -2203,6 +2203,17 @@ class NativeShell(
 
   override fun isLandscape(): Boolean = (activity as? MainActivity)?.isLandscape() ?: false
 
+  /**
+   * 手动切换主题后重挂原生壳。
+   *
+   * 与系统 uiMode 变化同一条路：拆掉旧壳再装一遍，比逐个 View 换色可靠。
+   * 只动原生层，WebView 和它加载的 DSH 页面不受影响。
+   */
+  override fun applyTheme() {
+    val host = activity as? MainActivity ?: return
+    host.applyTheme()
+  }
+
   // ---- 抽屉 ----
 
   override fun openDrawer() {

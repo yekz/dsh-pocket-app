@@ -98,9 +98,11 @@ class DrawerView(private val activity: Activity, private val shell: ShellActions
     }
   }
 
-  /** 刷新图标：点下去转起来，会话回来后停。 */
-  private var refreshGlyph: Glyphs.Refresh? = null
+  /** 清理缓存的图标：点下去转起来，会话回来后停。 */
+  private var cleanGlyph: Glyphs.Clean? = null
   private var spinAnim: android.animation.ObjectAnimator? = null
+  /** 日夜按钮的图标：画成「点下去会变成哪样」，切换后跟着翻面。 */
+  private var themeGlyph: Glyphs.ThemeToggle? = null
 
   /** 长按武装的那一行：只控制归档图标的露出。 */
   private var armedRow: View? = null
@@ -207,21 +209,26 @@ class DrawerView(private val activity: Activity, private val shell: ShellActions
       setOnClickListener { checkUpdate() }
     }
     foot.addView(version, LinearLayout.LayoutParams(0, ViewGroup.LayoutParams.WRAP_CONTENT, 1f))
-    // 刷新按钮自己带反馈：点一下图标转起来并变主题色，等会话回来再停。
-    // 不靠底部 toast 之外的任何控件——抽屉里没有可以变「忙」的状态位，
-    // 用户点完看不到变化就会连点，一连点就是几次逐台 HTTP 重拉。
-    //
-    // 它同时清插件缓存：缓存是「强制缓存」（不看 rev），所以「刷新」就是这里唯一能拿到新
-    // 插件版本的动作。两件事一起做才说得通——刷了会话却还给旧 bundle，用户会以为刷新没用。
-    refreshGlyph = Glyphs.Refresh(activity, p.muted, 19f)
-    val refresh = refreshGlyph!!
+    // 清理按钮：清插件缓存 + 重拉会话，两件事一起做才拿得到新 bundle。
+    // 缓存是「强制缓存」（不看 rev），不重拉会话就只清了缓存却看不到新版本。
+    // 按钮自带反馈：图标转起来并变主题色，等会话回来再停，免得用户连点。
+    cleanGlyph = Glyphs.Clean(activity, p.muted, 19f)
+    val clean = cleanGlyph!!
     foot.addView(
-      FootButton(activity, refresh, "刷新会话并清插件缓存") {
+      FootButton(activity, clean, "清理缓存并刷新会话") {
         spinRefresh()
         hint(PluginCache.clear() + "，下次打开重下")
         shell.refreshSessions { stopRefresh() }
       },
       LinearLayout.LayoutParams(dp(HIT_DP), dp(HIT_DP)),
+    )
+    // 日夜切换只切原生壳，不碰 WebView 里的 DSH 页面。
+    // 手动选择只活在当前进程：系统 uiMode 一变，MainActivity 清掉覆盖重新跟随系统。
+    themeGlyph = Glyphs.ThemeToggle(activity, p.muted, Theme.isDark(activity), 19f)
+    val theme = themeGlyph!!
+    foot.addView(
+      FootButton(activity, theme, "切换日夜主题") { toggleTheme() },
+      LinearLayout.LayoutParams(dp(HIT_DP), dp(HIT_DP)).apply { leftMargin = dp(2f) },
     )
     foot.addView(
       FootButton(activity, Glyphs.Sliders(activity, p.muted, 19f), "设置") { shell.openSettings() },
@@ -1589,13 +1596,13 @@ class DrawerView(private val activity: Activity, private val shell: ShellActions
 
 
   /**
-   * 刷新反馈：图标转起来 + 变主题色。
+   * 清理反馈：图标转起来 + 变主题色。
    *
    * 用 ObjectAnimator 转 rotation 而不是换图：一次拖动请求就能让系统拿到新矩阵，
    * 不必每帧重画 path。停下时把角度复位，避免下一轮从歪掉的角度继续。
    */
   fun spinRefresh() {
-    val glyph = refreshGlyph ?: return
+    val glyph = cleanGlyph ?: return
     glyph.setColor(Theme.palette(context).clay)
     spinAnim?.cancel()
     spinAnim = android.animation.ObjectAnimator.ofFloat(glyph, "rotation", 0f, 360f).apply {
@@ -1609,10 +1616,23 @@ class DrawerView(private val activity: Activity, private val shell: ShellActions
   fun stopRefresh() {
     spinAnim?.cancel()
     spinAnim = null
-    refreshGlyph?.let {
+    cleanGlyph?.let {
       it.rotation = 0f
       it.setColor(Theme.palette(context).muted)
     }
+  }
+
+  /**
+   * 手动翻面日夜主题。
+   *
+   * 写进程内覆盖 + 让壳重挂；不落偏好、不改系统 uiMode，也不碰 WebView 页面。
+   * 下次系统主题变化时 MainActivity 会清掉覆盖，重新跟随系统。
+   */
+  fun toggleTheme() {
+    val next = !Theme.isDark(context)
+    Theme.setOverride(next)
+    themeGlyph?.setMode(next)
+    shell.applyTheme()
   }
 
   /** 下拉跟手：列表整体下移，顶部反馈条按进度变实，箭头跟着手指转。 */

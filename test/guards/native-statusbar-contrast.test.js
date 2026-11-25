@@ -44,10 +44,16 @@ test('状态栏配色要跟随 Theme：纸面做底色，浅色模式用深色�
 test('系统日夜热切换后要重设状态栏配色', () => {
   const src = patch();
   const body = bodyAfter(src, 'override fun onConfigurationChanged(newConfig: Configuration)');
+  const remount = bodyAfter(src, 'fun applyTheme()');
   assert.match(
     body,
-    /lastNight\s*=\s*night[\s\S]{0,120}?applyStatusBarTheme\(\)/,
-    'configChanges=uiMode 下 Activity 不重建，切完日夜必须主动重设，图标才会跟着翻色',
+    /lastNight\s*=\s*night[\s\S]{0,120}?applyTheme\(\)/,
+    'configChanges=uiMode 下 Activity 不重建，切完日夜必须主动重挂，图标才会跟着翻色',
+  );
+  assert.match(
+    remount,
+    /applyStatusBarTheme\(\)/,
+    '重挂里要重设状态栏配色',
   );
 });
 

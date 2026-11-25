@@ -215,12 +215,30 @@ object Theme {
     Face.MONO -> monoRegular
   }
 
+  /**
+   * 手动主题覆盖，只活在当前进程。
+   *
+   * 点日夜按钮时写入；系统 uiMode 一变，MainActivity 立刻清掉它，重新跟随系统。
+   * 不落 SharedPreferences：用户要的是「手动只管本次，下次跟着系统自动换」。
+   */
+  @Volatile private var themeOverride: Boolean? = null
+
+  fun setOverride(dark: Boolean) {
+    themeOverride = dark
+  }
+
+  fun clearOverride() {
+    themeOverride = null
+  }
+
   fun palette(context: Context): Palette {
     ensureFonts(context)
     return if (isDark(context)) dark else light
   }
 
   fun isDark(context: Context): Boolean {
+    val overridden = themeOverride
+    if (overridden != null) return overridden
     val mode = context.resources.configuration.uiMode and Configuration.UI_MODE_NIGHT_MASK
     return mode == Configuration.UI_MODE_NIGHT_YES
   }

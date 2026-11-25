@@ -4,7 +4,7 @@
 
 - App 是 Tauri v2 壳。WebView 里跑两类页面：**本地壳页** `app/index.html`（会话页 / 原生聊天页 / 设置页 / 抽屉 / 三个 dialog）与**远程 dsh web 整页**（连接电脑后由 Rust 导航过去）。
 - `client/` 不是独立路由应用，是以插件形式注入远程 dsh web 的两个挂载点：`settings.section` 的「手机访问」页签 + 移动端适配（`client/mobile/*`）。`client/client.js` 是 esbuild 产物，勿手改（`client/build.mjs:1-63`）。
-- **重要纠偏**：`client/` 设置页签和 Android 原生设置页里**都没有「缓存 / 主题」分区**。任务描述里的这两项要这样落地：缓存＝抽屉底栏「刷新会话并清插件缓存」（`DrawerView.kt:174-181`、`PluginCache.kt:10-15`），主题＝跟随系统/宿主的 `prefers-color-scheme` 与 `body[data-ds-dark-theme]`，没有用户开关。证据见 §5。
+- **重要纠偏**：`client/` 设置页签和 Android 原生设置页里**都没有「缓存 / 主题」分区**。缓存＝抽屉底栏「清理缓存并刷新会话」（`DrawerView.kt`、`PluginCache.kt:10-15`）。主题有两层：原生壳与本地页可由抽屉底栏日夜按钮手动翻面一次，系统 `prefers-color-scheme` / `body[data-ds-dark-theme]` 仍管远程 DSH 页；手动值只活在当前进程，系统主题一变立刻撤销，重新跟随系统。证据见 §5。
 
 ## 1. 目录结构与入口
 
@@ -134,8 +134,8 @@ client/
 
 ## 5. 「缓存 / 主题」的准确定位（供纠偏）
 
-- **缓存**：不是设置页分区。① 抽屉底栏刷新键＝「刷新会话并清插件缓存」（`DrawerView.kt:174-181`）；② 强制缓存实现 `PluginCache.kt:10-15`；③ 交接诊断面板显示「插件缓存 N 个 / M MB · 清空重下」（`docs/方案/2026-11-18-插件包缓存.md:53`、`:86-90`）；④ 远程页统计行里出现「cache」是会话指标，不是设置项（`mobile.css.ts:1058-1060`）。
-- **主题**：没有用户开关。本地页系统级 `prefers-color-scheme`（`app/src/style.css:39-66`）；远程 DSH 页 `body[data-ds-dark-theme]`（`mobile-apply.tsx:154-165`）；Android 由 `Theme.palette(activity)` 跟随。原生设置页全部行已枚举为 电脑/检查更新/通知与权限/诊断日志/崩溃记录（`SettingsView.kt:103, 117, 131, 139, 147`），无「外观/主题」。
+- **缓存**：不是设置页分区。① 抽屉底栏清理键＝「清理缓存并刷新会话」（`DrawerView.kt`，沿用原刷新动作：清插件缓存 + 重拉会话）；② 强制缓存实现 `PluginCache.kt:10-15`；③ 交接诊断面板显示「插件缓存 N 个 / M MB · 清空重下」（`docs/方案/2026-11-18-插件包缓存.md:53`、`:86-90`）；④ 远程页统计行里出现「cache」是会话指标，不是设置项（`mobile.css.ts:1058-1060`）。下拉刷新只重拉会话，不清缓存。
+- **主题**：抽屉底栏有日夜按钮，手动翻面一次，不落偏好、不下发网页。原生壳走 `Theme.setOverride()` + `MainActivity.applyTheme()`，系统 uiMode 变化时 `Theme.clearOverride()` 再重挂，重新跟随系统。本地页走 `html[data-theme-override]` 覆盖 `app/src/style.css` 的 token 映射，系统主题变化时 `main.js` 删掉属性。远程 DSH 页仍由 `body[data-ds-dark-theme]` 自己管（`mobile-apply.tsx:154-165`）。原生设置页全部行已枚举为 电脑/检查更新/通知与权限/诊断日志/崩溃记录（`SettingsView.kt:103, 117, 131, 139, 147`），无「外观/主题」。
 - 客户端设置页的全部 `t('…')` 键可在 `client/pocket-locales.js:6-145` 一一对账，其中无 cache/theme 键。
 
 > 说明：全程只读；未写文件、未改仓库。以上 file:line 均可直接跳转核对。

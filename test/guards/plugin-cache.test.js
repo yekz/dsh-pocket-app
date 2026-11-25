@@ -81,7 +81,7 @@ test('能手动清空重下：rev 只看文件元数据，重装插件可能内�
   assert.match(panel, /PluginCache\.clear\(\)/);
   // 抽屉底栏那颗刷新按钮就是最顺手的入口：缓存是强制的，刷新=拿新版本。
   const drawer = read('app/src-tauri/android/native/DrawerView.kt');
-  assert.match(drawer, /"刷新会话并清插件缓存"/);
+  assert.match(drawer, /"清理缓存并刷新会话"/);
   // 抽屉盖住了底部提示条，反馈要写在抽屉自己那一行（版本号位置）。
   assert.match(drawer, /hint\(PluginCache\.clear\(\) \+ "，下次打开重下"\)/);
 });

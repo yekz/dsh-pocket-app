@@ -264,6 +264,105 @@ object Glyphs {
   }
 
   /**
+   * 清理缓存：一只空垃圾桶。
+   *
+   * 与 [Refresh] 分开画。刷新是「重新取一次」，清理是「把本地留下的东西倒掉」，
+   * 两件事在同一颗按钮上做，图标就得说清后半件。
+   * 选垃圾桶不选扫帚：19dp 下扫帚的刷毛只剩几个像素，弧线和斜线糊成一团；
+   * 垃圾桶的直边和圆角在这个尺寸上仍然分得清。
+   * 24 单位 viewBox，描边宽度按边长换算，和 [Refresh] 同一套画法。
+   */
+  class Clean(context: Context, color: Int, sizeDp: Float = 19f, weightDp: Float = 1.8f) :
+    View(context) {
+
+    private val size = dp(context, sizeDp)
+    private val paint = strokePaint(color, size.toFloat(), weightDp)
+    private val toPx = Matrix().apply {
+      val k = size.toFloat() / 24f
+      setScale(k, k)
+    }
+
+    /** 桶盖提手：从盖沿往上拱起，两端都落在盖沿那条线上。 */
+    private val handle = scaledPath("M9 6V4.5A1.5 1.5 0 0 1 10.5 3h3A1.5 1.5 0 0 1 15 4.5V6")
+    /** 盖沿 + 桶身：底部两个圆角，四边都留在 viewBox 内，描边不会被裁。 */
+    private val body = scaledPath("M5 6h14M6.5 6v12a2 2 0 0 0 2 2h7a2 2 0 0 0 2-2V6")
+    /** 桶身两道竖纹：空桶不至于看成一个方框。 */
+    private val ribs = scaledPath("M10 10v6M14 10v6")
+
+    private fun scaledPath(d: String): Path =
+      Path().also { PathParser.createPathFromPathData(d)?.transform(toPx, it) }
+
+    fun setColor(next: Int) {
+      paint.color = next
+      invalidate()
+    }
+
+    override fun onMeasure(widthMeasureSpec: Int, heightMeasureSpec: Int) {
+      setMeasuredDimension(size, size)
+    }
+
+    override fun onDraw(canvas: Canvas) {
+      canvas.drawPath(handle, paint)
+      canvas.drawPath(body, paint)
+      canvas.drawPath(ribs, paint)
+    }
+  }
+
+  /**
+   * 日夜切换：图标画当前状态。浅色画太阳，深色画月亮。
+   *
+   * 早先只画了一个圆，深色时把光芒藏掉就成了空心圆，看不出是月亮，
+   * 用户只当按钮没画全。现在两套是各自完整的形状，切换时整套换掉。
+   * [dark] 由构造方给当前明暗，[setMode] 在切换后同步更新。
+   * 24 单位 viewBox，描边宽度按边长换算。
+   */
+  class ThemeToggle(context: Context, color: Int, private var dark: Boolean, sizeDp: Float = 19f, weightDp: Float = 1.8f) :
+    View(context) {
+
+    private val size = dp(context, sizeDp)
+    private val paint = strokePaint(color, size.toFloat(), weightDp)
+    private val toPx = Matrix().apply {
+      val k = size.toFloat() / 24f
+      setScale(k, k)
+    }
+
+    /** 太阳：半径 4 的实心圆轮廓 + 八条短线，短线都在圆外，不压到圆周。 */
+    private val sunCore = scaledPath("M12 8a4 4 0 1 0 0 8 4 4 0 1 0 0-8")
+    private val sunRays = scaledPath(
+      "M12 2v2M12 20v2M2 12h2M20 12h2" +
+        "M4.9 4.9l1.4 1.4M17.7 17.7l1.4 1.4M19.1 4.9l-1.4 1.4M6.3 17.7l-1.4 1.4"
+    )
+    /** 月亮：一条大弧挖去一条小弧，得到的月牙是闭合轮廓，不是半个圆。 */
+    private val moon = scaledPath("M21 12.79A9 9 0 1 1 11.21 3 7 7 0 0 0 21 12.79z")
+
+    private fun scaledPath(d: String): Path =
+      Path().also { PathParser.createPathFromPathData(d)?.transform(toPx, it) }
+
+    fun setMode(isDark: Boolean) {
+      dark = isDark
+      invalidate()
+    }
+
+    fun setColor(next: Int) {
+      paint.color = next
+      invalidate()
+    }
+
+    override fun onMeasure(widthMeasureSpec: Int, heightMeasureSpec: Int) {
+      setMeasuredDimension(size, size)
+    }
+
+    override fun onDraw(canvas: Canvas) {
+      if (dark) {
+        canvas.drawPath(moon, paint)
+      } else {
+        canvas.drawPath(sunCore, paint)
+        canvas.drawPath(sunRays, paint)
+      }
+    }
+  }
+
+  /**
    * 横竖屏切换：一台手机 + 一道旋转箭头，手机朝哪个方向躺由 [landscape] 决定。
    *
    * 与 0.3.85 的 `ORIENT_JS` 里那颗按钮同一形状（`<rect rx=2>` + 两段弧箭头），

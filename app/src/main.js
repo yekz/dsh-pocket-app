@@ -1866,11 +1866,31 @@ $('#settingsBack')?.addEventListener('click', closeSettings);
 $('#drawerSettings')?.addEventListener('click', openSettings);
 $('#footDrawer')?.addEventListener('click', toggleDrawer);
 $('#drawerMask')?.addEventListener('click', closeDrawer);
-$('#drawerRefresh')?.addEventListener('click', () => {
+$('#drawerClean')?.addEventListener('click', () => {
   const gen = ++sessionsGen;
   invoke('sessions_refresh').then((payload) => {
     if (applySessions(payload, gen)) renderDrawer();
   }).catch(() => {});
+});
+// 手动翻面日夜：写 html 属性覆盖，系统主题一变立刻撤掉，重新跟随系统。
+// 本地页的页面本身不重载，只换 CSS 变量；远程 DSH 页不在这里碰。
+const themeMQ = window.matchMedia?.('(prefers-color-scheme: dark)');
+$('#drawerTheme')?.addEventListener('click', () => {
+  const root = document.documentElement;
+  // 没有覆盖时取系统当前值当起点，再翻面。否则在深色系统里第一次点会写成 dark，
+  // 画面纹丝不动，用户以为按钮坏了。
+  const current = root.dataset.themeOverride
+    ? root.dataset.themeOverride === 'dark'
+    : Boolean(themeMQ?.matches);
+  root.dataset.themeOverride = current ? 'light' : 'dark';
+  const svg = $('#drawerTheme svg');
+  const dark = root.dataset.themeOverride === 'dark';
+  svg?.querySelector('.theme-sun-core')?.setAttribute('style', dark ? 'display:none' : '');
+  svg?.querySelector('.theme-sun-rays')?.setAttribute('style', dark ? 'display:none' : '');
+  svg?.querySelector('.theme-moon')?.setAttribute('style', dark ? '' : 'display:none');
+});
+themeMQ?.addEventListener?.('change', () => {
+  delete document.documentElement.dataset.themeOverride;
 });
 // Esc：先收抽屉，再收设置页（手机外接键盘 / 桌面端调试都能用）。
 document.addEventListener('keydown', (e) => {

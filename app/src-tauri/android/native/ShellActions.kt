@@ -62,6 +62,8 @@ interface ShellActions {
   fun toggleViewMode()
   fun toggleSidebar()
   fun toggleRightbar()
+  /** 手动切换日夜后重挂原生壳，让所有 View 用新调色板重画。 */
+  fun applyTheme()
 
   // ---- 底栏浮窗：任务 / 目标 / 智能体团队 / 共享任务 ----
 
