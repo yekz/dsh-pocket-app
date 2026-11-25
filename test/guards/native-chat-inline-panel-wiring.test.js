@@ -46,7 +46,7 @@ test('模式 chip 是纯文字，可点开模式浮窗', () => {
   const bar = view.slice(view.indexOf('val bar = LinearLayout(activity)'), view.indexOf('bar.addView(View(activity)'));
   ok(/modeChip = Theme\.text\(/, bar, '模式 chip 用纯 TextView');
   no(/text\s*=\s*"PTC"/, bar, '模式文案不许写死 PTC');
-  ok(/setOnClickListener \{ openModeSheet\(\) \}/, bar, '点模式 chip 打开模式浮窗');
+  ok(/setOnClickListener \{ if \(sessionCanChangeMode\) openModeSheet\(\) \}/, bar, '只有新会话点模式 chip 才打开浮窗');
 });
 
 test('模型面板分组 + 搜索 + 过滤后只更新列表', () => {

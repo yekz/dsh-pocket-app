@@ -22,7 +22,7 @@ test('原生首屏是独立的 Kotlin View，只用框架控件', () => {
 
 test('原生首屏两态文案与插画都在 Kotlin 里，不靠 WebView 兜底', () => {
   assert.match(home, /还没有打开的会话/, '空态标题');
-  assert.match(home, /从工作区挑一台电脑，或继续上次的会话。/, '空态说明');
+  assert.doesNotMatch(home, /从工作区挑一台电脑，或继续上次的会话。/, '空态不再画第二行说明');
   assert.match(home, /继续上次/, '有上次会话态的分区标题');
   assert.doesNotMatch(home, /接着上次的会话/, '有上次会话态不再显示冗余标题');
   assert.doesNotMatch(home, /点开就回到你上次看的位置/, '有上次会话态不再显示冗余说明');
@@ -31,6 +31,13 @@ test('原生首屏两态文案与插画都在 Kotlin 里，不靠 WebView 兜底
   assert.match(home, /override fun onDraw/, '空态插画用自绘，不引入图片资源');
   assert.doesNotMatch(home, /drawText\("d"\)/, '插画里不再画 d 徽章');
   assert.doesNotMatch(home, /RectF\(w \* 0\.62f/, '插画里不再画徽章方框');
+});
+
+test('空态插画以中轴左右对称，不偏左', () => {
+  const art = home.slice(home.indexOf('override fun onDraw('), home.indexOf('override fun onDraw(') + 1400);
+  assert.doesNotMatch(art, /RectF\(w \* 0\.06f, h \* 0\.08f, w \* 0\.94f, h \* 0\.82f\)/, '终端框背后不画方块');
+  assert.match(art, /RectF\(w \* 0\.14f, h \* 0\.18f, w \* 0\.86f, h \* 0\.70f\)/, '内屏中心在 0.5w');
+  assert.match(art, /canvas\.drawLine\(w \* 0\.42f, h \* 0\.80f, w \* 0\.58f/, '底托左右对称');
 });
 
 test('原生首屏的按钮接到壳动作与原生表单，不再走藏起来的 WebView', () => {

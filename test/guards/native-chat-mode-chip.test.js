@@ -8,9 +8,9 @@ import { readFileSync } from 'node:fs';
 const root = new URL('../../', import.meta.url);
 const view = readFileSync(new URL('app/src-tauri/android/native/NativeChatView.kt', root), 'utf8');
 
-test('模式 chip 可点，文案不写死', () => {
+test('模式 chip 仅新会话可点，文案不写死', () => {
   assert.match(view, /private lateinit var modeChip: TextView/, 'chip 要是字段，才能随会话更新');
-  assert.match(view, /setOnClickListener \{ openModeSheet\(\) \}/, '点芯片打开模式浮窗');
+  assert.match(view, /setOnClickListener \{ if \(sessionCanChangeMode\) openModeSheet\(\) \}/, '只有新会话点芯片才打开模式浮窗');
   assert.doesNotMatch(view, /modeChip\.text = "PTC"/, '不许写死 PTC');
   assert.doesNotMatch(view, /modeChip\.text = "原生"/, '不许写死原生');
 });

@@ -26,6 +26,8 @@ internal class NativeInlinePanel(
   /** 视口最多显示几项：再多就滚动，面板不占满整屏。 */
   private companion object {
     const val MAX_VISIBLE_ITEMS = 8
+    /** 滚动内容底部留白：最后一行不贴面板下沿，滚到底也能看到边距。 */
+    const val DOCK_BOTTOM_PAD_DP = 8f
   }
 
   /** 与底栏浮窗共用的双层外壳：遮罩 + 面板壳配色统一，定位仍按锚点走。 */
@@ -165,7 +167,7 @@ internal class NativeInlinePanel(
     ).apply {
       leftMargin = Theme.dp(activity, 8f)
       rightMargin = Theme.dp(activity, 8f)
-      bottomMargin = Theme.dp(activity, 8f)
+      bottomMargin = Theme.dp(activity, DOCK_BOTTOM_PAD_DP)
     })
     root.addView(container.scrim, FrameLayout.LayoutParams(
       FrameLayout.LayoutParams.MATCH_PARENT, FrameLayout.LayoutParams.MATCH_PARENT,
@@ -486,9 +488,8 @@ internal class NativeInlinePanel(
         if (!row.sub.isNullOrEmpty()) {
           addView(Theme.text(activity, 11f, palette.muted).apply {
             text = row.sub
-            // 描述只显示一行、超出省略，让模型行紧凑（无描述的模型直接不占这一行）。
-            maxLines = 1
-            ellipsize = android.text.TextUtils.TruncateAt.END
+            // 说明文字完整显示，不截断成一行：模式说明要读全才知道每个模式做什么。
+            // 行高随内容增长，长说明换行，不再省略。
           })
         }
       }

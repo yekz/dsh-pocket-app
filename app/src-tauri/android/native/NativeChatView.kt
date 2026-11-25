@@ -352,6 +352,12 @@ class NativeChatView(private val activity: Activity, private val shell: ShellAct
   private val turnViews = LinkedHashMap<String, Turn>()
   /** 当前活动轮次的 View；读自 renderState.liveId。 */
   private val liveTurn: Turn? get() = renderState.liveId?.let { turnViews[it] }
+  /**
+   * 只有新会话能改模式：DSH 的 preset 是建会话时定的，会话一旦开始就不能切。
+   * 判据取「历史已装载 + 画面没有任何轮次」，有轮次就说明会话已经开始。
+   */
+  private val sessionCanChangeMode: Boolean
+    get() = historyLoaded && turnViews.isEmpty() && msgRoot.childCount == 0
   /** 进行中刷新：绿点在顶栏、时长在统计栏；这里只刷运行中工具行的时长。 */
   private var liveTicking = false
   private val liveTick: Runnable = Runnable {
@@ -555,14 +561,15 @@ class NativeChatView(private val activity: Activity, private val shell: ShellAct
     bar.addView(permBtn, LinearLayout.LayoutParams(
       Theme.dp(activity, SMALL_BTN_DP), Theme.dp(activity, SMALL_BTN_DP),
     ).apply { marginStart = Theme.dp(activity, 6f) })
-    // 模式 chip：显示宿主给这条会话的模式名，点击切换（像权限一样）。
+    // 模式 chip：显示宿主给这条会话的模式名。只有新会话能点开浮窗切换：
+    // DSH 的 preset 是建会话时定的，会话一旦开始宿主不再接受改动。
     // 不再按工具名猜 PTC / 原生——那只是工具呈现方式，不是 DSH 的模式。
     modeChip = Theme.text(activity, 10.5f, palette.muted).apply {
       text = ""
       gravity = Gravity.CENTER_VERTICAL
       isClickable = true
       isFocusable = true
-      setOnClickListener { openModeSheet() }
+      setOnClickListener { if (sessionCanChangeMode) openModeSheet() }
     }
     bar.addView(modeChip, LinearLayout.LayoutParams(
       ViewGroup.LayoutParams.WRAP_CONTENT, Theme.dp(activity, 24f),
@@ -914,6 +921,7 @@ class NativeChatView(private val activity: Activity, private val shell: ShellAct
    * 清单已在 [NativeModeMemory] 里缓存；这里带 sessionId 读这条会话当前选了什么。
    */
   private fun openModeSheet() {
+    if (!sessionCanChangeMode) return
     val sessionId = shell.currentSessionId
     if (sessionId.isEmpty()) return
     NativeModeMemory.syncOnce(context, shell.currentServerId, shell.relayPort, sessionId) { snap -> post {

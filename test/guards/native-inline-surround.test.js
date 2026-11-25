@@ -8,7 +8,7 @@ test('面板内容加左右下各 8dp 包围', () => {
   const body = src.slice(src.indexOf('container.scroller.addView(panel'), src.indexOf('root.addView(container.scrim'));
   assert.match(body, /leftMargin = Theme\.dp\(activity, 8f\)/, '左边留白');
   assert.match(body, /rightMargin = Theme\.dp\(activity, 8f\)/, '右边留白');
-  assert.match(body, /bottomMargin = Theme\.dp\(activity, 8f\)/, '下方留白');
+  assert.match(body, /bottomMargin = Theme\.dp\(activity, DOCK_BOTTOM_PAD_DP\)/, '下方留白');
 });
 
 test('内容测量宽度扣掉包围，高度算进下方留白', () => {

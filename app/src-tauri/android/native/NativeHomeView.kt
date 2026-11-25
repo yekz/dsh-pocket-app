@@ -30,7 +30,6 @@ class NativeHomeView(private val activity: Activity, private val shell: ShellAct
   private val recentBox = LinearLayout(activity).apply { orientation = LinearLayout.VERTICAL }
   private val art = HomeArt(activity)
   private val emptyTitle = Theme.text(activity, 22f, Theme.palette(activity).ink, true)
-  private val emptySub = Theme.text(activity, 14f, Theme.palette(activity).muted)
   private val recentLabel = Theme.text(activity, 12f, Theme.palette(activity).muted)
   private val cardDot = View(activity)
   private val cardName = Theme.text(activity, 14f, Theme.palette(activity).ink, true)
@@ -50,11 +49,7 @@ class NativeHomeView(private val activity: Activity, private val shell: ShellAct
     })
     emptyTitle.text = "还没有打开的会话"
     emptyTitle.gravity = Gravity.CENTER
-    emptyBox.addView(emptyTitle, wrap())
-    emptySub.text = "从工作区挑一台电脑，或继续上次的会话。"
-    emptySub.gravity = Gravity.CENTER
-    emptySub.addRuleLessPadding()
-    emptyBox.addView(emptySub, wrap().apply { topMargin = Theme.dp(activity, 8f); bottomMargin = Theme.dp(activity, 32f) })
+    emptyBox.addView(emptyTitle, wrap().apply { bottomMargin = Theme.dp(activity, 32f) })
     emptyBox.addView(button("选择电脑", primary = true) { shell.openDrawer() })
     emptyBox.addView(addButton)
 
@@ -178,22 +173,20 @@ class NativeHomeView(private val activity: Activity, private val shell: ShellAct
       val h = height.toFloat()
       val s = Theme.dp(context, 1f).toFloat()
 
-      fill.color = p.surface2
-      canvas.drawRoundRect(RectF(w * 0.08f, h * 0.08f, w * 0.88f, h * 0.82f), 14 * s, 14 * s, fill)
-
+      // 所有 x 坐标以 0.5w 为中心左右对称：终端框与内屏都居中，插画不偏左。
       stroke.color = p.clay
-      canvas.drawRoundRect(RectF(w * 0.16f, h * 0.18f, w * 0.72f, h * 0.70f), 8 * s, 8 * s, stroke)
-      canvas.drawLine(w * 0.16f, h * 0.30f, w * 0.72f, h * 0.30f, stroke)
+      canvas.drawRoundRect(RectF(w * 0.14f, h * 0.18f, w * 0.86f, h * 0.70f), 8 * s, 8 * s, stroke)
+      canvas.drawLine(w * 0.14f, h * 0.30f, w * 0.86f, h * 0.30f, stroke)
       fill.color = p.clay
-      canvas.drawCircle(w * 0.20f, h * 0.24f, 2 * s, fill)
-      canvas.drawCircle(w * 0.25f, h * 0.24f, 2 * s, fill)
+      canvas.drawCircle(w * 0.18f, h * 0.24f, 2 * s, fill)
+      canvas.drawCircle(w * 0.23f, h * 0.24f, 2 * s, fill)
       stroke.color = p.clayText
-      canvas.drawLine(w * 0.26f, h * 0.42f, w * 0.32f, h * 0.49f, stroke)
-      canvas.drawLine(w * 0.32f, h * 0.49f, w * 0.26f, h * 0.56f, stroke)
-      canvas.drawLine(w * 0.36f, h * 0.56f, w * 0.49f, h * 0.56f, stroke)
+      canvas.drawLine(w * 0.38f, h * 0.42f, w * 0.44f, h * 0.49f, stroke)
+      canvas.drawLine(w * 0.44f, h * 0.49f, w * 0.38f, h * 0.56f, stroke)
+      canvas.drawLine(w * 0.48f, h * 0.56f, w * 0.61f, h * 0.56f, stroke)
       stroke.color = p.clay
-      canvas.drawLine(w * 0.44f, h * 0.70f, w * 0.44f, h * 0.80f, stroke)
-      canvas.drawLine(w * 0.36f, h * 0.80f, w * 0.52f, h * 0.80f, stroke)
+      canvas.drawLine(w * 0.50f, h * 0.70f, w * 0.50f, h * 0.80f, stroke)
+      canvas.drawLine(w * 0.42f, h * 0.80f, w * 0.58f, h * 0.80f, stroke)
     }
   }
 }

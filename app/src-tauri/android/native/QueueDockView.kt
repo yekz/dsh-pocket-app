@@ -31,6 +31,9 @@ class QueueDockView(
   private val QUEUE_THUMB_DP = 32f
   private val QUEUE_BUTTON_DP = 32f
   private val QUEUE_ICON_DP = 14f
+  /** 收起态与输入框同高：输入框收起约 42dp，两端半圆弧半径取一半。 */
+  private val DOCK_HEIGHT_DP = 42f
+  private val DOCK_RADIUS_DP = 21f
 
   private var collapsed = true
   private var running = false
@@ -48,7 +51,7 @@ class QueueDockView(
     orientation = LinearLayout.VERTICAL
     // 圆角与 composer 的 box（18dp）一致，视觉上贴着输入框的那一块。
     // 与输入区同一半径：收起态两端都是半圆弧，两个胶囊并排不出现一个方一个圆。
-    background = Theme.rounded(palette.surface2, Theme.dp(activity, 21f).toFloat())
+    background = Theme.rounded(palette.surface2, Theme.dp(activity, DOCK_RADIUS_DP).toFloat())
     setPadding(Theme.dp(activity, 8f), Theme.dp(activity, 4f), Theme.dp(activity, 6f), Theme.dp(activity, 4f))
 
     header = LinearLayout(activity).apply { orientation = LinearLayout.HORIZONTAL; gravity = Gravity.CENTER_VERTICAL }
@@ -61,7 +64,7 @@ class QueueDockView(
     header.addView(chevron, LinearLayout.LayoutParams(Theme.dp(activity, 16f), Theme.dp(activity, 16f)))
     header.setOnClickListener { collapsed = !collapsed; renderRows() }
     addView(header, LinearLayout.LayoutParams(
-      LinearLayout.LayoutParams.MATCH_PARENT, Theme.dp(activity, 32f),
+      LinearLayout.LayoutParams.MATCH_PARENT, Theme.dp(activity, DOCK_HEIGHT_DP - 8f),
     ))
 
     list = LinearLayout(activity).apply { orientation = LinearLayout.VERTICAL }
