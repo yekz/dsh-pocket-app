@@ -24,6 +24,13 @@ test('三套字体的静态 TTF 都在原生 assets 源目录', () => {
   }
 });
 
+test('字体文件是真 TTF，不是改了后缀的 WOFF2', () => {
+  for (const name of FONTS) {
+    const bytes = readFileSync(new URL(name, fontDir)).subarray(0, 4);
+    assert.equal(bytes.toString('hex'), '00010000', `${name} 必须是 TTF，Android 的 createFromAsset 不认 WOFF2`);
+  }
+});
+
 test('构建脚本把字体拷进 gen 的 assets/fonts', () => {
   const patch = readFileSync(patchScript, 'utf8');
   assert.match(patch, /src-tauri', 'android', 'fonts'/, '源目录要是 android/fonts');

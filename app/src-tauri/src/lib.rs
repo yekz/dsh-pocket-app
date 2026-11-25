@@ -41,7 +41,7 @@ pub const POLL_SECS: u64 = 10;
 /// 内网探测超时。局域网 RTT 是毫秒级：800ms 还没回就是真的不通，没必要陪着等 3 秒。
 /// 改前内网/公网共用 3 秒——手机在蜂窝上探内网、或内网掉线时，每次都要干等满额。
 pub const PROBE_TIMEOUT_LAN_MS: u64 = 800;
-/// 公网探测超时。要过中转（外网 RTT + TLS 握手），给 1.5 秒。
+/// 公网探测超时。要过中转（外网 RTT + TLS 握手），给 3 秒。
 pub const PROBE_TIMEOUT_WAN_MS: u64 = 3000;
 /// 纯链路延时（TCP 握手）的超时。握手比完整请求早结束，给一半就够，
 /// 免得后台轮询因为一个连不上的地址卡住整轮探测。
@@ -99,11 +99,6 @@ const SPLIT_MIN_CELL_PX: f64 = 120.0;
 /// 12 格已经很吃内存；再多的进行中会话等下一轮同步（关掉几格后）再补。
 #[cfg(desktop)]
 const OVERVIEW_MAX: usize = 12;
-/// 自动回切需要连续几次探测结果一致才动手（防抖）。
-/// 改之前一次探测抖动就整页 navigate，内网时通时不通时会每 10 秒重载一次。
-const SWITCH_STREAK: u32 = 2;
-/// 切过一次线路后的静默期：这段时间内不再自动切，避免来回弹跳。
-const SWITCH_COOLDOWN_SECS: u64 = 90;
 
 #[derive(Clone, Debug, Serialize, Deserialize, Default)]
 #[serde(rename_all = "camelCase")]
@@ -5579,7 +5574,7 @@ pub(crate) fn connect_to(
     let precheck_started = std::time::Instant::now();
 
     // 探内网 + 两条线的密码预检三件事并发抛出，但结果**先成功的先用**：
-    // 决定走哪条线之后，只等这条线的密码结论，不再为另一条线的 1.5 秒陪着等。
+    // 决定走哪条线之后，只等这条线的密码结论，不再为另一条线的 3 秒陪着等。
     // （改前用 thread::scope 一次性 join 全部：内网 50ms 就通了，也要等公网那条
     //  探到 3 秒超时——手机点「打开」最常见的等待就这么来的。）
     enum Pre {
@@ -5922,8 +5917,8 @@ pub(crate) fn connect_to(
 ///    改前不分好坏一律 10s，一条失效的公网线一天白打 8640 次。
 /// 3. **多台电脑并发探**：改前 `for s in &servers` 串行，3 台双线机器最坏 18s，
 ///    比 10 秒间隔还长，看门狗线程永远追不上。
-/// 4. **回切防抖**：连续 [`SWITCH_STREAK`] 轮同向才动手，切完静默
-///    [`SWITCH_COOLDOWN_SECS`] 秒；改前一次抖动就整页 navigate。
+/// 4. **回切防抖**：判定统一走 [`switch::decide`]，候选稳定 20 秒、切完静默
+///    60 秒才动手，避免一次抖动就整页 navigate。
 fn spawn_watcher(app: AppHandle, shared: Shared) {
     std::thread::spawn(move || {
         // 每台电脑下一轮该在什么时候探（线程本地，不进 AppState，免得前端读到脏值）

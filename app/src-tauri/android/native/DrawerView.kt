@@ -607,17 +607,6 @@ class DrawerView(private val activity: Activity, private val shell: ShellActions
     }
     row.addView(label, LinearLayout.LayoutParams(0, ViewGroup.LayoutParams.WRAP_CONTENT, 1f))
 
-    // 模型只画品牌图标、不写名字：这一行右侧还要放已进行时间，两样都写会把标题挤到只剩省略号。
-    // 有子代理徽标时品牌图标让位：行尾同时塞徽标、任务计数、时钟时标题只剩四五字，
-    // 而品牌是装饰信息、徽标是状态信息——该让的是前者。
-    val hasAgents = (session.agents?.total ?: 0) > 0
-    if (!hasAgents && (session.model.model.isNotEmpty() || session.model.brand.isNotEmpty())) {
-      row.addView(modelMark(session.model, p), LinearLayout.LayoutParams(dp(12f), dp(12f)).apply {
-        leftMargin = dp(10f)
-        rightMargin = dp(10f)
-      })
-    }
-
     // 目标属于这条会话：靶心挂在统计簇前，和任务/子代理徽标一起读。
     // 目标所属会话不在进行中列表时不画——底栏胶囊与浮窗仍带着目标信号。
     if (goalActive && session.id == goalSessionId) {
@@ -670,6 +659,17 @@ class DrawerView(private val activity: Activity, private val shell: ShellActions
     }
     row.addView(clock, wrap())
     activeTicks.add(clock to startOf(session))
+
+    // 模型只画品牌图标、不写名字，排在时钟之后：行尾只留这一枚不说话的徽标，
+    // 标题右边界才整齐；品牌名与倍率留给会话列表和模型面板。
+    // 有子代理徽标时品牌图标让位：行尾同时塞徽标、任务计数、时钟时标题只剩四五字，
+    // 而品牌是装饰信息、徽标是状态信息——该让的是前者。
+    val hasAgents = (session.agents?.total ?: 0) > 0
+    if (!hasAgents && (session.model.model.isNotEmpty() || session.model.brand.isNotEmpty())) {
+      row.addView(modelMark(session.model, p), LinearLayout.LayoutParams(dp(12f), dp(12f)).apply {
+        leftMargin = dp(10f)
+      })
+    }
 
     row.contentDescription = label.text.toString()
     row.setOnClickListener {

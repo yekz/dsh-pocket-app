@@ -389,7 +389,7 @@ test('原生产物下载路径与 Rust/JS 同源，且走已路由的 openExtern
   const shell = nativeSource();
   const rust = read('app/src-tauri/src/lib.rs');
   const js = read('lib/artifacts.mjs');
-  // 三处同一路径字面量：Rust 常量、JS 常量、Kotlin 常量。专门盯 Kotlin（SSOT 守卫不扫 .kt）。
+  // 三处同一路径字面量：Rust 常量、JS 常量、Kotlin 常量。本守卫负责比对 Kotlin 一端。
   assert.match(rust, /const FILE_DOWNLOAD_PATH: &str = "\/__dsh-pocket\/file";/);
   assert.match(js, /FILE_DOWNLOAD_PATH\s*=\s*'\/__dsh-pocket\/file'/);
   assert.match(src, /\/__dsh-pocket\/file/, 'Kotlin 侧下载路径要与 Rust/JS 同值');

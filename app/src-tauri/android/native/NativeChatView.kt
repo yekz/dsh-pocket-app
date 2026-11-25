@@ -105,10 +105,6 @@ class NativeChatView(private val activity: Activity, private val shell: ShellAct
      * 合并到 80ms 一次，观感仍是逐字，主线程只做 12 次/秒。
      */
     private const val FLUSH_INTERVAL_MS = 80L
-    /** 统计轮询间隔：宿主投影随会话推进更新，进会话拉一次会停在旧步数。 */
-    private const val STATS_POLL_MS = 2500L
-    /** 排队消息轮询间隔：宿主 inbox 由其它入口也会改，定时重拉才不会停在旧快照。 */
-    private const val QUEUE_POLL_MS = 2000L
     /** 气泡内缩略图最长边：再大就压住正文，160dp 一眼能认出是哪张图。 */
     private const val THUMB_MAX_DP = 160f
     /** 气泡内缩略图圆角：与文字气泡的 16dp 同族，取小一档。 */

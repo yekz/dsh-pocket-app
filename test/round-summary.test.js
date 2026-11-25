@@ -34,6 +34,11 @@ test('无数据时所有字段为 null，空数组不是编造的 0', () => {
   assert.equal(out.summary.durationMs, null, '没有时间源 → null');
   assert.equal(out.summary.tokens.total, null, '没有 usage → null，不写 0');
   assert.equal(out.summary.tokens.hitPercent, null);
+  assert.equal(out.summary.steps, null);
+  assert.equal(out.summary.tokPerSecond, null);
+  assert.equal(out.summary.firstTokenAvgMs, null);
+  assert.equal(out.summary.modelMs, null);
+  assert.equal(out.summary.toolMs, null);
   assert.deepEqual(out.summary.top, []);
   assert.deepEqual(out.summary.artifacts, []);
 });
@@ -104,4 +109,171 @@ test('统计口径与旧悬浮卡一致：thoughtCount/toolCount 直接透传', 
   const out = summarize()({ turn: assistantTurn({ thoughts: 4, tools: 9 }), artifacts: [] });
   assert.equal(out.summary.thoughts, 4);
   assert.equal(out.summary.tools, 9);
+});
+
+test('步骤按本轮 step/end 计数，不含其它轮', () => {
+  const events = [
+    { type: 'turn/start', time: 1000, data: { turn: 7 } },
+    { type: 'step/start', time: 1100, data: { turn: 7, step: 1 } },
+    { type: 'step/end', time: 1200, data: { turn: 7, step: 1 } },
+    { type: 'step/start', time: 1300, data: { turn: 7, step: 2 } },
+    { type: 'step/end', time: 1400, data: { turn: 7, step: 2 } },
+    { type: 'step/end', time: 1500, data: { turn: 8, step: 1 } },
+  ];
+  const out = summarize()({ turnNo: 7, turn: assistantTurn({ turn: 7 }), events });
+  assert.equal(out.summary.round, 7);
+  assert.equal(out.summary.steps, 2);
+});
+
+test('输出速度按本轮解码 token 总量除以解码总时长，不平均各步速度', () => {
+  const events = [
+    { type: 'turn/start', time: 900, data: { turn: 7 } },
+    { type: 'step/start', time: 1000, data: { turn: 7, step: 1 } },
+    { type: 'assistant/attempt', time: 1600, data: { turn: 7, step: 1, stream: [
+      { type: 'text-chunks', time0: 1500, dt: [], texts: ['首'] },
+    ] } },
+    { type: 'assistant/message', time: 2500, data: { turn: 7, step: 1, stream: [], usage: { outputTokens: 10 } } },
+    { type: 'step/end', time: 2600, data: { turn: 7, step: 1 } },
+    { type: 'step/start', time: 3000, data: { turn: 7, step: 2 } },
+    { type: 'assistant/message', time: 3700, data: { turn: 7, step: 2, stream: [
+      { type: 'chunk', time: 3200, chunk: { type: 'text-delta', text: '次' } },
+    ], usage: { outputTokens: 20 } } },
+    { type: 'step/end', time: 3800, data: { turn: 7, step: 2 } },
+  ];
+  const out = summarize()({ turnNo: 7, turn: assistantTurn({ turn: 7 }), events });
+  assert.equal(out.summary.tokPerSecond, 20);
+});
+
+test('首 token 平均只含有首 token 的步，步内重试不覆盖首个时间', () => {
+  const events = [
+    { type: 'turn/start', time: 900, data: { turn: 7 } },
+    { type: 'step/start', time: 1000, data: { turn: 7, step: 1 } },
+    { type: 'assistant/attempt', time: 1600, data: { turn: 7, step: 1, stream: [
+      { type: 'text-chunks', time0: 1500, dt: [], texts: ['首'] },
+    ] } },
+    { type: 'assistant/attempt', time: 1900, data: { turn: 7, step: 1, stream: [
+      { type: 'text-chunks', time0: 1800, dt: [], texts: ['重试'] },
+    ] } },
+    { type: 'assistant/message', time: 2500, data: { turn: 7, step: 1, stream: [], usage: { outputTokens: 10 } } },
+    { type: 'step/end', time: 2600, data: { turn: 7, step: 1 } },
+    { type: 'step/start', time: 3000, data: { turn: 7, step: 2 } },
+    { type: 'assistant/message', time: 5000, data: { turn: 7, step: 2, stream: [
+      { type: 'text-chunks', time0: 4500, dt: [], texts: ['次'] },
+    ], usage: { outputTokens: 20 } } },
+    { type: 'step/end', time: 5100, data: { turn: 7, step: 2 } },
+    { type: 'step/start', time: 6000, data: { turn: 7, step: 3 } },
+    { type: 'step/end', time: 6500, data: { turn: 7, step: 3 } },
+  ];
+  const out = summarize()({ turnNo: 7, turn: assistantTurn({ turn: 7 }), events });
+  assert.equal(out.summary.firstTokenAvgMs, 1000);
+});
+
+test('首 token 识别压缩流的 dt 重建时间与带名称的工具调用', () => {
+  const events = [
+    { type: 'turn/start', time: 900, data: { turn: 7 } },
+    { type: 'step/start', time: 1000, data: { turn: 7, step: 1 } },
+    { type: 'assistant/message', time: 2000, data: { turn: 7, step: 1, stream: [
+      { type: 'text-chunks', time0: 1100, dt: [20, 30], texts: ['', '', 'x'] },
+    ], usage: { outputTokens: 1 } } },
+    { type: 'step/end', time: 2100, data: { turn: 7, step: 1 } },
+    { type: 'step/start', time: 3000, data: { turn: 7, step: 2 } },
+    { type: 'assistant/message', time: 4000, data: { turn: 7, step: 2, stream: [
+      { type: 'tool-call-chunks', time0: 3500, dt: [], args: [''], id: 'c1', name: 'read' },
+    ], usage: { outputTokens: 1 } } },
+    { type: 'step/end', time: 4100, data: { turn: 7, step: 2 } },
+  ];
+  const out = summarize()({ turnNo: 7, turn: assistantTurn({ turn: 7 }), events });
+  assert.equal(out.summary.firstTokenAvgMs, 325);
+});
+
+test('模型用时只累加组装出消息的步，取消步不计时', () => {
+  const events = [
+    { type: 'turn/start', time: 900, data: { turn: 7 } },
+    { type: 'step/start', time: 1000, data: { turn: 7, step: 1 } },
+    { type: 'assistant/message', time: 2500, data: { turn: 7, step: 1, stream: [], usage: { outputTokens: 10 } } },
+    { type: 'step/end', time: 2600, data: { turn: 7, step: 1 } },
+    { type: 'step/start', time: 4000, data: { turn: 7, step: 2 } },
+    { type: 'assistant/message', time: 6000, data: { turn: 7, step: 2, stream: [], usage: { outputTokens: 20 } } },
+    { type: 'step/end', time: 6100, data: { turn: 7, step: 2 } },
+    { type: 'step/start', time: 7000, data: { turn: 7, step: 3 } },
+    { type: 'step/end', time: 8000, data: { turn: 7, step: 3 } },
+  ];
+  const out = summarize()({ turnNo: 7, turn: assistantTurn({ turn: 7 }), events });
+  assert.equal(out.summary.modelMs, 3500);
+});
+
+test('工具调用用时按 callId 配对累加，未匹配与其它轮不计', () => {
+  const events = [
+    { type: 'turn/start', time: 900, data: { turn: 7 } },
+    { type: 'tool/call', time: 2000, data: { turn: 7, step: 1, callId: 'c1', name: 'read' } },
+    { type: 'tool/call', time: 4000, data: { turn: 7, step: 2, callId: 'c2', name: 'bash' } },
+    { type: 'tool/result', time: 3500, data: { turn: 7, step: 1, message: { source: { callId: 'c1' } } } },
+    { type: 'tool/result', time: 6000, data: { turn: 7, step: 2, message: { source: { callId: 'c2' } } } },
+    { type: 'tool/call', time: 6500, data: { turn: 7, step: 2, callId: 'missing', name: 'wait' } },
+    { type: 'tool/call', time: 100, data: { turn: 8, step: 1, callId: 'other', name: 'read' } },
+    { type: 'tool/result', time: 900, data: { turn: 8, step: 1, message: { source: { callId: 'other' } } } },
+  ];
+  const out = summarize()({ turnNo: 7, turn: assistantTurn({ turn: 7 }), events });
+  assert.equal(out.summary.toolMs, 3500);
+});
+
+test('旧日志真人消息不带 turn 时，按后续权威事件识别本轮起点', () => {
+  const events = [
+    { type: 'user/message', time: 900, data: { source: { kind: 'user' }, content: [{ type: 'text', text: '旧日志问题' }] } },
+    { type: 'step/start', time: 1000, data: { turn: 7, step: 1 } },
+    { type: 'assistant/message', time: 2000, data: { turn: 7, step: 1, stream: [
+      { type: 'text-chunks', time0: 1500, dt: [], texts: ['答'] },
+    ], usage: { outputTokens: 10 } } },
+    { type: 'step/end', time: 2100, data: { turn: 7, step: 1 } },
+  ];
+  const out = summarize()({ turnNo: 7, turn: assistantTurn({ turn: 7 }), events });
+  assert.equal(out.summary.steps, 1);
+  assert.equal(out.summary.tokPerSecond, 20);
+  assert.equal(out.summary.firstTokenAvgMs, 500);
+  assert.equal(out.summary.modelMs, 1000);
+});
+
+test('完全没有权威 turn 的旧日志按真人消息序号归属本轮', () => {
+  const events = [
+    { type: 'user/message', time: 900, data: { source: { kind: 'user' }, content: [{ type: 'text', text: '旧日志问题' }] } },
+    { type: 'step/start', time: 1000, data: { step: 1 } },
+    { type: 'assistant/message', time: 2000, data: { step: 1, stream: [
+      { type: 'text-chunks', time0: 1500, dt: [], texts: ['答'] },
+    ], usage: { outputTokens: 10 } } },
+    { type: 'step/end', time: 2100, data: { step: 1 } },
+  ];
+  const out = summarize()({ turnNo: 1, turn: assistantTurn(), events });
+  assert.equal(out.summary.round, 1);
+  assert.equal(out.summary.steps, 1);
+  assert.equal(out.summary.tokPerSecond, 20);
+  assert.equal(out.summary.firstTokenAvgMs, 500);
+  assert.equal(out.summary.modelMs, 1000);
+});
+
+test('事件窗口缺本轮起点时六项指标全部为 null，不把半窗当整轮', () => {
+  const events = [
+    { type: 'step/start', time: 1000, data: { turn: 7, step: 3 } },
+    { type: 'assistant/message', time: 2000, data: { turn: 7, step: 3, stream: [
+      { type: 'text-chunks', time0: 1500, dt: [], texts: ['半窗'] },
+    ], usage: { outputTokens: 10 } } },
+    { type: 'step/end', time: 2100, data: { turn: 7, step: 3 } },
+  ];
+  const out = summarize()({ turnNo: 7, turn: assistantTurn({ turn: 7 }), events });
+  assert.equal(out.summary.round, null, '半窗不能把猜测的轮号当完整统计');
+  for (const field of ['steps', 'tokPerSecond', 'firstTokenAvgMs', 'modelMs', 'toolMs']) {
+    assert.equal(out.summary[field], null, field + ' 缺起点时必须为空');
+  }
+});
+
+test('无权威 turn 的半窗也不显示猜测轮号', () => {
+  const events = [
+    { type: 'step/start', time: 1000, data: { step: 3 } },
+    { type: 'assistant/message', time: 2000, data: { step: 3, stream: [
+      { type: 'text-chunks', time0: 1500, dt: [], texts: ['半窗'] },
+    ], usage: { outputTokens: 10 } } },
+    { type: 'step/end', time: 2100, data: { step: 3 } },
+  ];
+  const out = summarize()({ turnNo: 1, turn: assistantTurn(), events });
+  assert.equal(out.summary.round, null);
+  assert.equal(out.summary.steps, null);
 });

@@ -25,6 +25,10 @@ import android.widget.TextView
     val detail: LinearLayout,
   ) {
     var startedAt: Long = System.currentTimeMillis()
+    /** 历史回放行：时长只能取事件终点，不能按当前帧算「已用时间」。 */
+    var isHistory: Boolean = false
+    /** 历史事件的结束时刻；0 表示事件没给终点或这不是历史行。 */
+    var endedAt: Long = 0L
     var streaming: Boolean = true
     /** 用户手动点开过明细：收束时不再自动收起，否则点开就被下一次 block-end 立刻折回去。 */
     var userOpen: Boolean = false

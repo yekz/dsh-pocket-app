@@ -56,9 +56,9 @@ function fakePost(url, body) {
   };
 }
 
-function makeHandler({ events = twoRounds(), historyOk = true, artifacts, artifactsOk = true } = {}) {
+function makeHandler({ events = twoRounds(), historyOk = true, artifacts, artifactsOk = true, readEvents } = {}) {
   return createNativeRoundSummary({
-    nativeHistory: { readEvents: async () => ({ ok: historyOk, events }) },
+    nativeHistory: { readEvents: readEvents ?? (async () => ({ ok: historyOk, events })) },
     artifactsHub: {
       snapshot: async () => {
         if (!artifactsOk) throw new Error('artifacts down');
@@ -90,19 +90,124 @@ test('turn 指定 1-based 轮号时精确取该轮，Top5 来自工具块耗时'
   assert.equal(out.summary.top[0].durationMs, 1500);
 });
 
-test('多 step 一轮的多份 usage 累加，不被 deriveTurns 的覆盖写丢掉', async () => {
+test('权威轮号下多 step 的多份 usage 累加，不被窗口计数错配丢掉', async () => {
   const events = [
-    userEvent('多步问题', 1000),
-    assistantEvent('第一步', 2000, { inputTokens: 100, outputTokens: 10, at: 2000 }),
-    assistantEvent('第二步', 3000, { inputTokens: 50, cacheReadTokens: 20, outputTokens: 5, at: 3000 }),
+    { type: 'user/message', time: 1000, data: { source: { kind: 'user' }, content: [{ type: 'text', text: '多步问题' }] } },
+    { type: 'assistant/message', time: 2000, data: { turn: 7, step: 1, message: { content: [{ type: 'text', text: '第一步' }] }, usage: { inputTokens: 100, outputTokens: 10, at: 2000 } } },
+    { type: 'assistant/message', time: 3000, data: { turn: 7, step: 2, message: { content: [{ type: 'text', text: '第二步' }] }, usage: { inputTokens: 50, cacheReadTokens: 20, outputTokens: 5, at: 3000 } } },
   ];
   const res = fakeRes();
-  await makeHandler({ events }).handleRequest({ url: `${NATIVE_ROUND_SUMMARY_PATH}?sessionId=s1`, method: 'GET' }, res);
+  await makeHandler({ events }).handleRequest({ url: `${NATIVE_ROUND_SUMMARY_PATH}?sessionId=s1&turn=7`, method: 'GET' }, res);
   const out = JSON.parse(res.body);
+  assert.equal(out.summary.round, 7);
   assert.equal(out.summary.tokens.input, 150, '两份 usage 的 input 要累加');
   assert.equal(out.summary.tokens.output, 15);
   assert.equal(out.summary.tokens.total, 185);
   assert.equal(out.summary.durationMs, 2000, 'endedAt 取最后一份 usage 的时间');
+});
+
+test('端点把本轮完整事件交给聚合，输出六项统计', async () => {
+  const events = [
+    { type: 'user/message', time: 1000, data: { turn: 7, source: { kind: 'user' }, content: [{ type: 'text', text: '问题' }] } },
+    { type: 'turn/start', time: 1100, data: { turn: 7 } },
+    { type: 'step/start', time: 1200, data: { turn: 7, step: 1 } },
+    { type: 'tool/call', time: 1500, data: { turn: 7, step: 1, callId: 'c1', name: 'read', arguments: '{}' } },
+    { type: 'tool/result', time: 2000, data: { turn: 7, step: 1, message: { source: { callId: 'c1' }, content: 'ok' } } },
+    { type: 'assistant/message', time: 3000, data: { turn: 7, step: 1, message: { content: [{ type: 'text', text: '答' }] }, stream: [
+      { type: 'text-chunks', time0: 1700, dt: [], texts: ['答'] },
+    ], usage: { outputTokens: 20 } } },
+    { type: 'step/end', time: 3100, data: { turn: 7, step: 1 } },
+    { type: 'turn/end', time: 3200, data: { turn: 7, reason: { kind: 'completed' } } },
+  ];
+  const res = fakeRes();
+  await makeHandler({ events }).handleRequest({ url: `${NATIVE_ROUND_SUMMARY_PATH}?sessionId=s1&turn=7`, method: 'GET' }, res);
+  const out = JSON.parse(res.body);
+  assert.deepEqual({
+    round: out.summary.round,
+    steps: out.summary.steps,
+    tokPerSecond: out.summary.tokPerSecond,
+    firstTokenAvgMs: out.summary.firstTokenAvgMs,
+    modelMs: out.summary.modelMs,
+    toolMs: out.summary.toolMs,
+  }, {
+    round: 7,
+    steps: 1,
+    tokPerSecond: 20 / 1.3,
+    firstTokenAvgMs: 500,
+    modelMs: 1800,
+    toolMs: 500,
+  });
+});
+
+test('本轮起点不在首屏时按 beforeSeq 续取，补齐后才输出指标', async () => {
+  const older = [
+    { seq: 10, type: 'user/message', time: 1000, data: { turn: 7, source: { kind: 'user' }, content: [{ type: 'text', text: '问题' }] } },
+    { seq: 11, type: 'turn/start', time: 1100, data: { turn: 7 } },
+    { seq: 12, type: 'step/start', time: 1200, data: { turn: 7, step: 1 } },
+    { seq: 13, type: 'assistant/message', time: 2000, data: { turn: 7, step: 1, message: { content: [{ type: 'text', text: '前半' }] }, stream: [
+      { type: 'text-chunks', time0: 1500, dt: [], texts: ['前半'] },
+    ], usage: { outputTokens: 10 } } },
+    { seq: 14, type: 'step/end', time: 2100, data: { turn: 7, step: 1 } },
+  ];
+  const latest = [
+    { seq: 20, type: 'step/start', time: 2200, data: { turn: 7, step: 2 } },
+    { seq: 21, type: 'assistant/message', time: 3000, data: { turn: 7, step: 2, message: { content: [{ type: 'text', text: '后半' }] }, stream: [
+      { type: 'text-chunks', time0: 2500, dt: [], texts: ['后半'] },
+    ], usage: { outputTokens: 20 } } },
+    { seq: 22, type: 'step/end', time: 3100, data: { turn: 7, step: 2 } },
+  ];
+  const calls = [];
+  const handler = makeHandler({
+    readEvents: async (_sessionId, beforeSeq = 0) => {
+      calls.push(beforeSeq);
+      return beforeSeq === 0
+        ? { ok: true, events: latest, hasMore: true }
+        : { ok: true, events: older, hasMore: false };
+    },
+  });
+  const res = fakeRes();
+  await handler.handleRequest({ url: `${NATIVE_ROUND_SUMMARY_PATH}?sessionId=s1&turn=7`, method: 'GET' }, res);
+  const out = JSON.parse(res.body);
+  assert.deepEqual(calls, [0, 20]);
+  assert.equal(out.summary.steps, 2);
+  assert.equal(out.summary.tokPerSecond, 30);
+  assert.equal(out.summary.firstTokenAvgMs, 300);
+  assert.equal(out.summary.modelMs, 1600);
+});
+
+test('指定历史轮不在首屏时继续向前取，直到选中该轮', async () => {
+  const round7 = [
+    { seq: 10, type: 'user/message', time: 1000, data: { turn: 7, source: { kind: 'user' }, content: [{ type: 'text', text: '第七轮' }] } },
+    { seq: 11, type: 'turn/start', time: 1100, data: { turn: 7 } },
+    { seq: 12, type: 'step/start', time: 1200, data: { turn: 7, step: 1 } },
+    { seq: 13, type: 'assistant/message', time: 2000, data: { turn: 7, step: 1, message: { content: [{ type: 'text', text: '答七' }] }, stream: [
+      { type: 'text-chunks', time0: 1500, dt: [], texts: ['答七'] },
+    ], usage: { outputTokens: 10 } } },
+    { seq: 14, type: 'step/end', time: 2100, data: { turn: 7, step: 1 } },
+  ];
+  const round8 = [
+    { seq: 20, type: 'user/message', time: 3000, data: { turn: 8, source: { kind: 'user' }, content: [{ type: 'text', text: '第八轮' }] } },
+    { seq: 21, type: 'turn/start', time: 3100, data: { turn: 8 } },
+    { seq: 22, type: 'step/start', time: 3200, data: { turn: 8, step: 1 } },
+    { seq: 23, type: 'assistant/message', time: 4000, data: { turn: 8, step: 1, message: { content: [{ type: 'text', text: '答八' }] }, stream: [], usage: { outputTokens: 20 } } },
+    { seq: 24, type: 'step/end', time: 4100, data: { turn: 8, step: 1 } },
+  ];
+  const calls = [];
+  const handler = makeHandler({
+    readEvents: async (_sessionId, beforeSeq = 0) => {
+      calls.push(beforeSeq);
+      return beforeSeq === 0
+        ? { ok: true, events: round8, hasMore: true }
+        : { ok: true, events: round7, hasMore: false };
+    },
+  });
+  const res = fakeRes();
+  await handler.handleRequest({ url: `${NATIVE_ROUND_SUMMARY_PATH}?sessionId=s1&turn=7`, method: 'GET' }, res);
+  const out = JSON.parse(res.body);
+  assert.deepEqual(calls, [0, 20]);
+  assert.equal(out.summary.round, 7);
+  assert.equal(out.summary.steps, 1);
+  assert.equal(out.summary.tokPerSecond, 20);
 });
 
 test('turn=0 或非法值回退到最新一轮', async () => {

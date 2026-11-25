@@ -285,6 +285,17 @@ test('updatedAt 取不到的会话，点过一次也要能移出', () => {
   );
 });
 
+test('进行中行的模型图标排在时间右边，行尾只留品牌图标', () => {
+  const drawer = read(`${NATIVE_DIR}/DrawerView.kt`);
+  const body = drawer.match(/private fun activeRow\([\s\S]*?\n  \}/)?.[0] ?? '';
+  assert.ok(body.length > 200, `要能定位到 activeRow 的函数体，实际取到 ${body.length} 字符`);
+  const markAt = body.indexOf('row.addView(modelMark(session.model, p)');
+  const clockAt = body.indexOf('row.addView(clock,');
+  assert.ok(markAt > -1, '进行中行要画品牌图标');
+  assert.ok(clockAt > -1, '进行中行要画已进行时间');
+  assert.ok(markAt > clockAt, '品牌图标必须在时间之后添加，才会落在时间右边');
+});
+
 test('正在看的会话在「进行中」里也要高亮，两处用的是同一套当前态样式', () => {
   const drawer = read(`${NATIVE_DIR}/DrawerView.kt`);
   // 只取 activeRow 的函数体：会话行里也有一模一样的写法，全局搜等于没验。

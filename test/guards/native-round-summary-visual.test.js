@@ -32,6 +32,20 @@ test('页眉有大号耗时 hero 与「本轮耗时」标注，ROUND 退为小�
   assert.match(c, /ROUND_SUMMARY_HERO_SP[\s\S]{0,100}palette\.clayText/, '耗时用陶土色做 hero');
 });
 
+test('六项本轮统计按标签左、数值右渲染，缺项不建行', () => {
+  const c = card();
+  assert.match(c, /sectionCap\("本轮统计"\)/, '六项指标有独立分区标题');
+  assert.match(c, /fun metricRow\(label: String, value: String\)/, '统计行复用同一两列版式');
+  for (const label of ['回合', '步骤', '输出速度', '首 token 平均', '模型用时', '工具调用用时']) {
+    assert.ok(c.includes('metricRow("' + label + '"'), '缺少统计项：' + label);
+  }
+  for (const field of ['round', 'steps', 'tokPerSecond', 'firstTokenAvgMs', 'modelMs', 'toolMs']) {
+    assert.ok(c.includes('data.' + field + ' != null'), '缺 ' + field + ' 时不建统计行');
+  }
+  assert.match(c, /gravity = Gravity\.END/, '数值靠右对齐');
+  assert.doesNotMatch(c, /text = "—"/, '缺项不画占位符');
+});
+
 test('三数用大字号且与标签分层', () => {
   const c = card();
   assert.match(chat, /ROUND_SUMMARY_VALUE_SP\s*=\s*1[5-9]f/, '三数有大字号常量');

@@ -1,4 +1,5 @@
 // 原生输入栏收起/展开守卫：默认只留底栏，点底栏展开输入框，发送成功收回。
+// 加号选了图片后展开，附件还在时不收起；换会话先清附件再收回。
 // 真机交互靠 MuMu 验收，这里钉住结构，防止改回「一进会话就常驻输入框」。
 
 import test from 'node:test';
@@ -45,6 +46,16 @@ test('发送成功收回；换会话与关页也回到收起态', () => {
   assert.match(bodyOf(view, 'private fun send('), /collapseComposer\(\)/, '发送后收回输入栏');
   assert.match(bodyOf(view, 'private fun resetForSession('), /collapseComposer\(\)/, '换会话回到收起态');
   assert.match(bodyOf(view, 'fun close()'), /collapseComposer\(\)/, '关页回到收起态');
+});
+
+test('加号选完图片就展开输入栏，附件还在时不许收起', () => {
+  const picked = bodyOf(view, 'private fun onPicked(');
+  assert.match(picked, /attachments\.add\(attachment\)/, '选完先入附件列表');
+  assert.match(picked, /expandComposer\(\)/, '选完图要把输入栏展开');
+  const collapse = bodyOf(view, 'private fun collapseComposer(');
+  assert.match(collapse, /if \(attachments\.isNotEmpty\(\)\) return/, '还有附件时不收起');
+  const reset = bodyOf(view, 'private fun resetForSession(');
+  assert.match(reset, /clearAttachments\(\)[\s\S]*collapseComposer\(\)/, '换会话先清附件才能收回');
 });
 
 test('图片条与输入卡左右对齐：缩略图 44dp，间隔 6dp，外侧再补 10dp', () => {

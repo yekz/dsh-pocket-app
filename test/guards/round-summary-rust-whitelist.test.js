@@ -26,16 +26,20 @@ function whitelistBody() {
 
 test('IPC 白名单精确放行全部 native 端点，不放开整个 native 前缀', () => {
   const body = whitelistBody();
-  for (const path of [
+  const expected = [
     '/__dsh-pocket/native/stream',
     '/__dsh-pocket/native/capabilities',
     '/__dsh-pocket/native/send',
     '/__dsh-pocket/native/history',
     '/__dsh-pocket/native/cancel',
     '/__dsh-pocket/native/round-summary',
-  ]) {
+  ];
+  for (const path of expected) {
     assert.ok(body.includes(`"${path}"`), `流式桥必须精确放行 ${path}`);
   }
+  // 集合相等：新增第七条 native 端点必须显式更新本守卫，不能靠「只验下限」悄悄放行。
+  const actual = [...body.matchAll(/"(\/__dsh-pocket\/native\/[^"]+)"/g)].map((m) => m[1]);
+  assert.deepEqual([...new Set(actual)].sort(), [...expected].sort(), '白名单必须与六条权威端点逐项相等');
   assert.doesNotMatch(body, /starts_with\("\/__dsh-pocket\/native\/"\)/, '不能把整个 native 前缀放开');
 });
 

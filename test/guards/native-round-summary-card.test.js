@@ -55,9 +55,19 @@ test('端点路径常量钉死，取数是一次性 GET 且不新开 SSE', () =>
 
 test('Models 的摘要字段缺省是 nullable，不编造 0 或占位符', () => {
   const summary = fieldsOf(models, 'RoundSummary');
-  for (const field of ['round', 'startedAt', 'endedAt', 'durationMs', 'thoughts', 'tools']) {
+  for (const field of ['round', 'startedAt', 'endedAt', 'durationMs', 'thoughts', 'tools', 'steps', 'modelMs', 'toolMs']) {
     assert.ok(summary.includes(field + ': Int?') || summary.includes(field + ': Long?'),
       'RoundSummary.' + field + ' 必须可空');
+  }
+  for (const field of ['tokPerSecond', 'firstTokenAvgMs']) {
+    assert.ok(summary.includes(field + ': Double?'), 'RoundSummary.' + field + ' 必须可空');
+  }
+  assert.match(models, /fun numberOrNull\(key: String\)/, '坏类型不能折成 0，先验证 JSON number');
+  assert.match(models, /fun intOrNull\(key: String\)[\s\S]{0,160}numberOrNull\(key\)/, '整数指标复用 number 判空');
+  assert.match(models, /fun longOrNull\(key: String\)[\s\S]{0,160}numberOrNull\(key\)/, '长整数指标复用 number 判空');
+  assert.match(models, /fun doubleOrNull\(key: String\)[\s\S]{0,160}numberOrNull\(key\)/, '小数指标复用 number 判空');
+  for (const field of ['steps', 'tokPerSecond', 'firstTokenAvgMs', 'modelMs', 'toolMs']) {
+    assert.ok(models.includes(field + ' = '), 'RoundSummaryParser 必须读取 ' + field);
   }
   const tokens = fieldsOf(models, 'RoundTokens');
   for (const field of ['input', 'cacheRead', 'cacheWrite', 'output', 'total']) {

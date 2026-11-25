@@ -30,7 +30,7 @@ class NativeStreamClient(
     const val NATIVE_HISTORY_PATH = "/__dsh-pocket/native/history"
     const val NATIVE_CANCEL_PATH = "/__dsh-pocket/native/cancel"
     const val NATIVE_STATS_PATH = "/__dsh-pocket/native/stats"
-    /** 本轮总结：与后端 round-summary 路由同值；这里手对齐，SSOT 守卫只扫 lib/。 */
+    /** 本轮总结：与后端 round-summary 路由同值，逐字比对由端点守卫负责。 */
     const val NATIVE_ROUND_SUMMARY_PATH = "/__dsh-pocket/native/round-summary"
     // 与 LineRelay 的槽位一一对应：回环 IP 必须跟着 port 走，写 127.0.0.1 会连不上。
     const val RELAY_IP_A = "127.0.0.2"

@@ -301,7 +301,7 @@ fn http_probe(entry: &str, pin: &str) -> LineProbe {
     http_probe_with(entry, pin, None)
 }
 
-/// 同上，但可以指定探测超时。`None` 表示按入口地址自动选（内网 800ms / 公网 1500ms）。
+/// 同上，但可以指定探测超时。`None` 表示按入口地址自动选（内网 800ms / 公网 3000ms）。
 fn http_probe_with(entry: &str, pin: &str, timeout_ms: Option<u64>) -> LineProbe {
     let (ok, ms, _code, note, plugin_rev) = match timeout_ms {
         Some(timeout) => probe_detail_with(entry, pin, timeout),

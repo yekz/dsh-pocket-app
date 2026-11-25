@@ -44,3 +44,22 @@ test('Kotlin 用历史时间算时长，不再落 0 秒', () => {
   assert.match(body, /endMs/, '读历史块结束时间');
   assert.match(body, /historyDuration|durationFrom/, '用专门的时长函数');
 });
+
+test('历史行时长只用事件终点，不回落到 lastFrameMs', () => {
+  const model = readFileSync(new URL('../../app/src-tauri/android/native/ChatTurnModel.kt', import.meta.url), 'utf8');
+  const rowBody = model.slice(model.indexOf('internal class Row('), model.indexOf('internal class Turn('));
+  assert.match(rowBody, /var isHistory: Boolean = false/, 'Row 要区分历史行与实时行');
+  assert.match(rowBody, /var endedAt: Long = 0L/, 'Row 要带历史事件终点');
+
+  const finishStart = view.indexOf('private fun finishRow(');
+  const finishBody = view.slice(finishStart, view.indexOf('\n  }', finishStart));
+  assert.match(finishBody, /if \(row\.dur\.text\.isNullOrEmpty\(\) && !row\.isHistory\)/,
+    '历史行不得走 live 计时回填');
+  assert.match(finishBody, /historyDuration\(row\.startedAt, row\.endedAt\)/,
+    '历史行的空时长仍从事件终点算');
+
+  const addStart = view.indexOf('private fun addToolRow(');
+  const addBody = view.slice(addStart, view.indexOf('private fun onFrame(', addStart));
+  assert.match(addBody, /row\.isHistory = true/, '历史工具行要标记来源');
+  assert.match(addBody, /row\.endedAt = endMs/, '历史事件终点要写进 Row');
+});

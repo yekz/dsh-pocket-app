@@ -39,11 +39,11 @@ import java.util.Locale
 class RightDrawerView(context: Context, private val shell: ShellActions) : FrameLayout(context) {
 
   companion object {
-    /** 与 lib/artifacts.mjs 的 FILE_DOWNLOAD_PATH 同值（SSOT 守卫不扫 .kt，这里手动对齐）。 */
+    /** 与 lib/artifacts.mjs 的 FILE_DOWNLOAD_PATH 同值；test/guards/native-shell.test.js 盯三处对齐。 */
     const val FILE_DOWNLOAD_PATH = "/__dsh-pocket/file"
     /** 与 lib/artifact-preview.mjs 的 PREVIEW 端点同值；可预览文件走这里拿自包含 HTML。 */
     const val ARTIFACT_PREVIEW_PATH = "/__dsh-pocket/preview"
-    /** 与 lib/artifacts-diff.mjs 的 CHANGES_DIFF_PATH 同值（SSOT 守卫不扫 .kt，手动对齐）。预览页据此取真实 diff。 */
+    /** 与 lib/artifacts-diff.mjs 的 CHANGES_DIFF_PATH 同值；test/guards/artifact-preview-native.test.js 盯着。预览页据此取真实 diff。 */
     const val CHANGES_DIFF_PATH = "/__dsh-pocket/changes-diff"
 
     /** 与后端 lib/artifact-preview.mjs 的 PREVIEW_EXT 对齐：代码 / Markdown 文本才预览，二进制仍下载。 */
@@ -54,7 +54,7 @@ class RightDrawerView(context: Context, private val shell: ShellActions) : Frame
       "py", "rb", "go", "rs", "java", "kt", "kts", "c", "h", "cpp", "hpp", "cs", "php", "swift",
       "sh", "bash", "zsh", "fish", "ps1", "bat", "cmd",
       "html", "htm", "css", "scss", "less", "sass", "vue", "svelte",
-      "sql", "graphql", "proto", "xml", "svg",
+      "sql", "graphql", "proto", "xml", "svg", "dockerfile", "makefile",
       "txt", "log", "csv", "env", "properties", "diff", "patch", "gitignore",
     )
 

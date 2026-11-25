@@ -6,8 +6,9 @@ import assert from 'node:assert/strict';
 let mod;
 try { mod = await import('../lib/round-summary.mjs'); } catch { mod = null; }
 
-function userTurn(text, turn, time = 1000) {
-  return { type: 'user/message', time, data: { source: { kind: 'user' }, content: [{ type: 'text', text }], turn } };
+function userTurn(text, time = 1000) {
+  // 宿主 UserMessage 不带 turn，权威轮号在后续 assistant/message.data.turn。
+  return { type: 'user/message', time, data: { source: { kind: 'user' }, content: [{ type: 'text', text }] } };
 }
 function assistantTurn(turn, usage) {
   return {
@@ -35,7 +36,7 @@ async function roundOf(events, turnParam = null) {
 
 test('权威 data.turn 存在时 round 用它，不受窗口内 user 数影响', async () => {
   const events = [
-    userTurn('第 7 轮的问题', 7),
+    userTurn('第 7 轮的问题'),
     assistantTurn(7, { inputTokens: 10, outputTokens: 5 }),
   ];
   const out = await roundOf(events);
@@ -45,8 +46,8 @@ test('权威 data.turn 存在时 round 用它，不受窗口内 user 数影响',
 
 test('窗口里有多个历史轮时取最新一个的权威轮号', async () => {
   const events = [
-    userTurn('第 5 轮', 5), assistantTurn(5, { inputTokens: 10, outputTokens: 5 }),
-    userTurn('第 6 轮', 6), assistantTurn(6, { inputTokens: 10, outputTokens: 5 }),
+    userTurn('第 5 轮'), assistantTurn(5, { inputTokens: 10, outputTokens: 5 }),
+    userTurn('第 6 轮'), assistantTurn(6, { inputTokens: 10, outputTokens: 5 }),
   ];
   const out = await roundOf(events);
   assert.equal(out.summary.round, 6, '缺省取最新轮 6');
@@ -54,8 +55,8 @@ test('窗口里有多个历史轮时取最新一个的权威轮号', async () =>
 
 test('按权威轮号精确取历史轮', async () => {
   const events = [
-    userTurn('第 5 轮', 5), assistantTurn(5, { inputTokens: 10, outputTokens: 5 }),
-    userTurn('第 6 轮', 6), assistantTurn(6, { inputTokens: 20, outputTokens: 8 }),
+    userTurn('第 5 轮'), assistantTurn(5, { inputTokens: 10, outputTokens: 5 }),
+    userTurn('第 6 轮'), assistantTurn(6, { inputTokens: 20, outputTokens: 8 }),
   ];
   const out = await roundOf(events, 5);
   assert.equal(out.summary.round, 5);
@@ -64,7 +65,7 @@ test('按权威轮号精确取历史轮', async () => {
 
 test('没有权威 turn 时退回窗口内 user 计数，保持旧行为', async () => {
   const events = [
-    userTurn('问题', undefined), assistantTurn(undefined, { inputTokens: 10, outputTokens: 5 }),
+    userTurn('问题'), assistantTurn(undefined, { inputTokens: 10, outputTokens: 5 }),
   ];
   const out = await roundOf(events);
   assert.equal(out.summary.round, 1, '无权威轮号时退回 1-based 计数');

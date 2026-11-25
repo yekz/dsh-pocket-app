@@ -596,6 +596,11 @@ data class RoundSummary(
   val durationMs: Long? = null,
   val thoughts: Int? = null,
   val tools: Int? = null,
+  val steps: Int? = null,
+  val tokPerSecond: Double? = null,
+  val firstTokenAvgMs: Double? = null,
+  val modelMs: Long? = null,
+  val toolMs: Long? = null,
   val tokens: RoundTokens = RoundTokens(),
   val top: List<RoundTop> = emptyList(),
   val artifacts: List<RoundArtifact> = emptyList(),
@@ -636,16 +641,20 @@ data class RoundArtifact(
 object RoundSummaryParser {
   fun parse(body: JSONObject?): RoundSummary? {
     val s = body?.optJSONObject("summary") ?: return null
-    fun longOrNull(key: String): Long? =
-      if (s.has(key) && !s.isNull(key)) s.optLong(key) else null
-    fun intOrNull(key: String): Int? =
-      if (s.has(key) && !s.isNull(key)) s.optInt(key) else null
+    fun numberOrNull(key: String): Number? {
+      val value = s.opt(key)
+      return if (value is Number && value.toDouble().isFinite()) value else null
+    }
+    fun longOrNull(key: String): Long? = numberOrNull(key)?.toLong()
+    fun intOrNull(key: String): Int? = numberOrNull(key)?.toInt()
+    fun doubleOrNull(key: String): Double? = numberOrNull(key)?.toDouble()
     val tok = s.optJSONObject("tokens")
-    fun tokenOrNull(key: String): Long? =
-      if (tok != null && tok.has(key) && !tok.isNull(key)) tok.optLong(key) else null
-    val hit = if (tok != null && tok.has("hitPercent") && !tok.isNull("hitPercent")) {
-      tok.optDouble("hitPercent")
-    } else null
+    fun tokenOrNull(key: String): Long? {
+      val value = tok?.opt(key)
+      return if (value is Number && value.toDouble().isFinite()) value.toLong() else null
+    }
+    val hitValue = tok?.opt("hitPercent")
+    val hit = if (hitValue is Number && hitValue.toDouble().isFinite()) hitValue.toDouble() else null
 
     val top = ArrayList<RoundTop>()
     Json.arr(s, "top")?.let { arr ->
@@ -684,6 +693,11 @@ object RoundSummaryParser {
       durationMs = longOrNull("durationMs"),
       thoughts = intOrNull("thoughts"),
       tools = intOrNull("tools"),
+      steps = intOrNull("steps"),
+      tokPerSecond = doubleOrNull("tokPerSecond"),
+      firstTokenAvgMs = doubleOrNull("firstTokenAvgMs"),
+      modelMs = longOrNull("modelMs"),
+      toolMs = longOrNull("toolMs"),
       tokens = RoundTokens(
         input = tokenOrNull("input"),
         cacheRead = tokenOrNull("cacheRead"),
