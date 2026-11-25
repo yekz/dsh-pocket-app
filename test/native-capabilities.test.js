@@ -385,3 +385,46 @@ test('models.list 按渠道把积分写进对应分组，不把全局串复制�
   assert.equal(data.groups[3].credits, '宿主自带 7', '宿主自带的组尾积分不能被覆盖');
   assert.equal(data.credits, 'WorkBuddy 100 · WorkBuddy 50 · Trae 20', '顶层全局串仍保留');
 });
+
+test('team.get 回可用性与开关状态', async () => {
+  const agent = { id: 'a1' };
+  const ctx = {
+    get: (name) => (name === 'agentTeams'
+      ? { isEnabled: (a) => a === agent }
+      : name === 'sessionController'
+        ? { resolveAgent: async () => ({ agent }) }
+        : null),
+  };
+  const handler = createCapabilitiesHandler(ctx, { creditsOf: async () => null });
+  const { data } = await post(handler, { action: 'team.get', sessionId: 's1' });
+  assert.deepEqual(data, { ok: true, available: true, enabled: true });
+});
+
+test('team.get 在宿主没装团队服务时回 available:false', async () => {
+  const handler = createCapabilitiesHandler({ get: () => null }, { creditsOf: async () => null });
+  const { data } = await post(handler, { action: 'team.get', sessionId: 's1' });
+  assert.deepEqual(data, { ok: true, available: false, enabled: false });
+});
+
+test('team.set 把布尔目标状态交给宿主', async () => {
+  const calls = [];
+  const agent = { id: 'a1' };
+  const ctx = {
+    get: (name) => (name === 'agentTeams'
+      ? { setEnabled: async (a, on) => { calls.push([a, on]); } }
+      : name === 'sessionController'
+        ? { resolveAgent: async () => ({ agent }) }
+        : null),
+  };
+  const handler = createCapabilitiesHandler(ctx, { creditsOf: async () => null });
+  const { data } = await post(handler, { action: 'team.set', sessionId: 's1', enabled: false });
+  assert.deepEqual(data, { ok: true, available: true, enabled: false });
+  assert.deepEqual(calls, [[agent, false]]);
+});
+
+test('team.set 缺 enabled 或非布尔值直接拒', async () => {
+  const handler = createCapabilitiesHandler({ get: () => null }, { creditsOf: async () => null });
+  const { data } = await post(handler, { action: 'team.set', sessionId: 's1' });
+  assert.equal(data.ok, false);
+  assert.equal(data.error.code, 'invalid-input');
+});

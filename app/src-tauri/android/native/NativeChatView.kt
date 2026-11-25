@@ -300,6 +300,15 @@ class NativeChatView(private val activity: Activity, private val shell: ShellAct
   /** 权限档位记忆：能力端点无查询 action，进会话默认对齐设计稿的「完全权限」。 */
   private var currentPermission = "danger-full-access"
   private var modelGroupsJson = JSONArray()
+  /** 模型面板当前的搜索词：开关团队后按同一关键词重画，不能把用户刚敲的字吞掉。 */
+  private var modelQuery = ""
+  /** 智能体团队：宿主已装团队服务才显示开关；启用后输入栏模型胶囊左侧画团队图标。 */
+  private var teamAvailable = false
+  private var teamEnabled = false
+  /** 写开关在途：挡连点，避免两次请求互相覆盖。 */
+  private var teamSaving = false
+  /** 团队图标：只有「已启用」才显示，未启用与不可用都整块不占位。 */
+  private lateinit var teamIcon: View
 
 
 
@@ -543,6 +552,13 @@ class NativeChatView(private val activity: Activity, private val shell: ShellAct
       addView(lines, LinearLayout.LayoutParams(0, ViewGroup.LayoutParams.WRAP_CONTENT, 1f))
       setOnClickListener { openModelSheet() }
     }
+    // 团队图标：只有智能体团队启用后才出现，落在模型胶囊左侧；未启用时不占位。
+    teamIcon = Glyphs.Team(activity, palette.clayText, 15f)
+    teamIcon.contentDescription = "智能体团队已启用"
+    teamIcon.visibility = View.GONE
+    bar.addView(teamIcon, LinearLayout.LayoutParams(
+      ViewGroup.LayoutParams.WRAP_CONTENT, ViewGroup.LayoutParams.WRAP_CONTENT,
+    ).apply { marginStart = Theme.dp(activity, 6f) })
     bar.addView(modelChip)
 
     sendIcon = Glyphs.Send(activity, palette.paper, 17f)
@@ -812,6 +828,7 @@ class NativeChatView(private val activity: Activity, private val shell: ShellAct
   private fun loadWave2() {
     loadQueue()
     loadCurrentModel()
+    loadTeamState()
     startCardPoll()
     startQueuePoll()
   }
@@ -917,6 +934,11 @@ class NativeChatView(private val activity: Activity, private val shell: ShellAct
     clearSessionImageRow()
     sessionImageStrip.visibility = View.GONE
     input.setText("")
+    // 团队状态属于会话：换会话先收图标与开关，等 team.get 回包再按这条会话画。
+    teamAvailable = false
+    teamEnabled = false
+    modelQuery = ""
+    if (::teamIcon.isInitialized) applyTeamChip()
     // 换会话必须丢掉上一会话的待发图片，否则 collapseComposer 会因附件还在拒绝收起。
     clearAttachments()
     collapseComposer()
@@ -3943,6 +3965,73 @@ class NativeChatView(private val activity: Activity, private val shell: ShellAct
   /** 会话投影里的模型：每条会话各自一份，不随宿主全局默认变。 */
   private fun sessionModelTag(sessionId: String): ModelTag? = shell.sessionRow(sessionId)?.model
 
+  /** 团队开关行：宿主没装团队服务时不画（返回 null），面板只剩模型列表。 */
+  private fun teamRow(): NativeInlinePanel.Row? {
+    if (!teamAvailable) return null
+    return NativeInlinePanel.Row(
+      "智能体团队协作",
+      sub = if (teamEnabled) "已开启：队友可领任务，共享同一张任务板" else "开启后复杂任务可分给队友并行",
+      toggle = teamEnabled,
+    ) { setTeamEnabled(!teamEnabled) }
+  }
+
+  /** 读宿主团队开关：可用性与状态一起回来，壳据此决定画不画入口。 */
+  private fun loadTeamState() {
+    val sessionId = shell.currentSessionId
+    if (sessionId.isEmpty()) return
+    val body = JSONObject().put("action", "team.get").put("sessionId", sessionId)
+    NativeCapabilities.call(shell.relayPort, body) { result -> post {
+      // 回包时可能已经切了会话：按 sessionId 对号，不把上一条的状态画到这条上。
+      if (!result.optBoolean("ok") || shell.currentSessionId != sessionId) return@post
+      teamAvailable = result.optBoolean("available", false)
+      teamEnabled = result.optBoolean("enabled", false)
+      applyTeamChip()
+      if (inlinePanel.isOpen()) showModelPanel()
+    } }
+  }
+
+  /** 团队图标只表达「已启用」：不可用与关着都不画，不拿灰图标占位。 */
+  private fun applyTeamChip() {
+    if (!::teamIcon.isInitialized) return
+    teamIcon.visibility = if (teamAvailable && teamEnabled) View.VISIBLE else View.GONE
+  }
+
+  /**
+   * 写团队开关：先按目标状态画，宿主回包再对账。
+   * 失败回滚并提示——开关画着「开」而宿主仍是关的，比慢半拍更难查。
+   */
+  private fun setTeamEnabled(enabled: Boolean) {
+    if (teamSaving) return
+    val sessionId = shell.currentSessionId
+    if (sessionId.isEmpty()) return
+    teamSaving = true
+    val previous = teamEnabled
+    teamEnabled = enabled
+    applyTeamChip()
+    if (inlinePanel.isOpen()) showModelPanel()
+    val body = JSONObject()
+      .put("action", "team.set").put("sessionId", sessionId).put("enabled", enabled)
+    NativeCapabilities.call(shell.relayPort, body) { result -> post {
+      teamSaving = false
+      if (!result.optBoolean("ok")) {
+        teamEnabled = previous
+        applyTeamChip()
+        if (inlinePanel.isOpen()) showModelPanel()
+        val why = result.optJSONObject("error")?.optString("message", "").orEmpty()
+        Toast.makeText(
+          context,
+          if (why.isEmpty()) "团队开关保存失败" else "团队开关保存失败：" + why,
+          Toast.LENGTH_SHORT,
+        ).show()
+        return@post
+      }
+      teamAvailable = result.optBoolean("available", teamAvailable)
+      teamEnabled = result.optBoolean("enabled", enabled)
+      applyTeamChip()
+      if (inlinePanel.isOpen()) showModelPanel()
+    } }
+  }
+
   /** 进会话先按会话投影显示模型；投影还没到才回退 capabilities 的全局默认。 */
   private fun loadCurrentModel() {
     val sessionId = shell.currentSessionId
@@ -4023,9 +4112,15 @@ class NativeChatView(private val activity: Activity, private val shell: ShellAct
   private fun showModelPanel() {
     inlinePanel.show(modelChip, NativeInlinePanel.PanelConfig(
       "选择模型",
-      searchHint = "搜索模型", groups = buildModelGroups(""),
-      onQueryChanged = { q -> inlinePanel.updateGroups(buildModelGroups(q)) },
+      searchHint = "搜索模型", groups = buildModelGroups(modelQuery),
+      onQueryChanged = { q ->
+        modelQuery = q
+        inlinePanel.updateGroups(buildModelGroups(q))
+      },
       quickSearches = listOf("V4.1", "flash", "free", "hy4"),
+      // 团队开关置顶：它是「是否启用」的会话级选择，不跟模型列表一起滚。
+      pinnedRow = teamRow(),
+      initialQuery = modelQuery,
     ))
   }
 

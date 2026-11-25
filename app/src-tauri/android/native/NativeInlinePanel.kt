@@ -46,6 +46,8 @@ internal class NativeInlinePanel(
     val mark: String? = null,
     /** 关键词高亮组号 1..4（dsh-connect-credits 的 keywords.json）；0=没规则/没命中，走默认无色。 */
     val kwGroup: Int = 0,
+    /** 开关状态：非空时行尾画一个开关（智能体团队），点击仍走整行；null 的行不画。 */
+    val toggle: Boolean? = null,
     val onClick: () -> Unit,
   )
 
@@ -67,6 +69,10 @@ internal class NativeInlinePanel(
     val onQueryChanged: ((String) -> Unit)? = null,
     /** 搜索框下的快捷词，点击填入搜索框并触发过滤。 */
     val quickSearches: List<String> = emptyList(),
+    /** 置顶行：画在搜索框之上、不跟着列表滚（智能体团队开关用它）。 */
+    val pinnedRow: Row? = null,
+    /** 打开时搜索框里的初始词：重开面板要保住用户刚敲的关键词。 */
+    val initialQuery: String = "",
   )
 
   private var card: LinearLayout? = null
@@ -247,6 +253,15 @@ internal class NativeInlinePanel(
         })
       }
 
+      // 置顶行：智能体团队开关压在搜索框上方，开面板第一眼就能看到，不跟模型列表滚。
+      config.pinnedRow?.let { pinned ->
+        addView(buildRow(pinned), LinearLayout.LayoutParams(
+          LinearLayout.LayoutParams.MATCH_PARENT, LinearLayout.LayoutParams.WRAP_CONTENT,
+        ).apply {
+          setMargins(Theme.dp(activity, 6f), 0, Theme.dp(activity, 6f), Theme.dp(activity, 6f))
+        })
+      }
+
       if (config.searchHint != null) {
         addView(buildSearch(config))
       }
@@ -281,6 +296,11 @@ internal class NativeInlinePanel(
     return EditText(activity).apply {
       searchBox = this
       hint = config.searchHint
+      // 先填词再加 watcher：重开面板时不能把自己的初始词当成一次用户输入。
+      if (config.initialQuery.isNotEmpty()) {
+        setText(config.initialQuery)
+        setSelection(length())
+      }
       setTextColor(palette.ink)
       setHintTextColor(palette.faint)
       background = Theme.rounded(palette.current, Theme.dp(activity, 8f).toFloat())
@@ -468,6 +488,13 @@ internal class NativeInlinePanel(
         })
       }
 
+      // 开关行（智能体团队）：整行点击转开关，开关本身只显示状态，不消费触摸。
+      if (row.toggle != null) {
+        addView(buildToggle(row.toggle == true), LinearLayout.LayoutParams(
+          LinearLayout.LayoutParams.WRAP_CONTENT, LinearLayout.LayoutParams.WRAP_CONTENT,
+        ).apply { marginStart = Theme.dp(activity, 8f) })
+      }
+
       // Glyphs.Check 不存在，用通用 Path24 画一条对勾，不硬造图标类。
       if (row.picked) {
         addView(Glyphs.Path24(
@@ -481,4 +508,25 @@ internal class NativeInlinePanel(
       }
     }
   }
+
+  /**
+   * 行尾开关：框架 Switch + 主题色 tint，不另造一套控件。
+   * 只负责显示状态：点击交给整行（[Row.onClick]），开关本身不消费触摸。
+   */
+  private fun buildToggle(checked: Boolean): android.widget.Switch =
+    android.widget.Switch(activity).apply {
+      isChecked = checked
+      // 不画 ON/OFF 字样：状态由滑块与轨道色表达，行里已有标题。
+      isClickable = false
+      isFocusable = false
+      scaleX = 0.82f
+      scaleY = 0.82f
+      thumbTintList = android.content.res.ColorStateList.valueOf(
+        if (checked) palette.clay else palette.faint,
+      )
+      trackTintList = android.content.res.ColorStateList.valueOf(
+        if (checked) palette.clayWash else palette.line,
+      )
+    }
+
 }

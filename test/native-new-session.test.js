@@ -114,3 +114,48 @@ test('宿主回包缺 sessionId 算失败，不让壳拿着空 id 乱开', async
   assert.equal(res.status, 502);
   assert.equal(JSON.parse(res.body).ok, false);
 });
+
+test('新会话建完默认开启智能体团队', async () => {
+  const calls = [];
+  const agent = { id: 'a-fresh' };
+  const ctx = {
+    get: (name) => (name === 'sessionController'
+      ? { create: async () => ({ sessionId: 'session-fresh' }), resolveAgent: async () => ({ agent }) }
+      : name === 'agentTeams'
+        ? { setEnabled: async (a, on) => { calls.push([a, on]); } }
+        : null),
+  };
+  const handler = createNewSessionHandler({ ctx });
+  const res = fakeRes();
+  await handler.handleRequest(fakeReq({ body: JSON.stringify({ workspaceId: 'ws-1' }) }), res);
+  assert.equal(res.status, 200);
+  assert.deepEqual(JSON.parse(res.body), { ok: true, sessionId: 'session-fresh' });
+  assert.deepEqual(calls, [[agent, true]], 'App 新建的会话默认开启团队');
+});
+
+test('开团队失败不回滚建会话，仍是成功', async () => {
+  const warnings = [];
+  const ctx = {
+    get: (name) => (name === 'sessionController'
+      ? { create: async () => ({ sessionId: 'session-fresh' }), resolveAgent: async () => ({ agent: { id: 'a' } }) }
+      : name === 'agentTeams'
+        ? { setEnabled: async () => { throw new Error('team persistence failed'); } }
+        : null),
+  };
+  const handler = createNewSessionHandler({ ctx, log: { warn: (m) => warnings.push(m) } });
+  const res = fakeRes();
+  await handler.handleRequest(fakeReq({ body: JSON.stringify({ workspaceId: 'ws-1' }) }), res);
+  assert.equal(res.status, 200);
+  assert.equal(JSON.parse(res.body).ok, true, '团队开关失败不能把会话判成没建成');
+  assert.equal(warnings.length, 1);
+});
+
+test('宿主没装团队服务时建会话照常成功', async () => {
+  const ctx = {
+    get: (name) => (name === 'sessionController' ? { create: async () => ({ sessionId: 's-x' }) } : null),
+  };
+  const res = fakeRes();
+  await createNewSessionHandler({ ctx }).handleRequest(fakeReq({ body: JSON.stringify({ workspaceId: 'ws-1' }) }), res);
+  assert.equal(res.status, 200);
+  assert.deepEqual(JSON.parse(res.body), { ok: true, sessionId: 's-x' });
+});
