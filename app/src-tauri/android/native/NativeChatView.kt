@@ -555,11 +555,14 @@ class NativeChatView(private val activity: Activity, private val shell: ShellAct
     bar.addView(permBtn, LinearLayout.LayoutParams(
       Theme.dp(activity, SMALL_BTN_DP), Theme.dp(activity, SMALL_BTN_DP),
     ).apply { marginStart = Theme.dp(activity, 6f) })
-    // 模式 chip：只读纯文字，显示宿主给这条会话的模式名（见 loadCurrentMode）。
+    // 模式 chip：显示宿主给这条会话的模式名，点击切换（像权限一样）。
     // 不再按工具名猜 PTC / 原生——那只是工具呈现方式，不是 DSH 的模式。
     modeChip = Theme.text(activity, 10.5f, palette.muted).apply {
       text = ""
       gravity = Gravity.CENTER_VERTICAL
+      isClickable = true
+      isFocusable = true
+      setOnClickListener { openModeSheet() }
     }
     bar.addView(modeChip, LinearLayout.LayoutParams(
       ViewGroup.LayoutParams.WRAP_CONTENT, Theme.dp(activity, 24f),
@@ -701,10 +704,7 @@ class NativeChatView(private val activity: Activity, private val shell: ShellAct
       text = "等待响应"
       minimumHeight = Theme.dp(activity, 28f)
       setPadding(0, Theme.dp(activity, 4f), 0, Theme.dp(activity, 2f))
-      // 原生模式顶栏 meta 隐藏，统计行接管「点读数切网页模式」的入口。
-      isClickable = true
-      isFocusable = true
-      setOnClickListener { shell.toggleViewMode() }
+      // 统计行只读：模式切换入口留在顶栏读数与标题。
     }
     composer.addView(stateLine, LinearLayout.LayoutParams(
       ViewGroup.LayoutParams.MATCH_PARENT, ViewGroup.LayoutParams.WRAP_CONTENT,
@@ -907,6 +907,48 @@ class NativeChatView(private val activity: Activity, private val shell: ShellAct
         modeChip.text = if (name.isEmpty()) "" else NativeModeMemory.shortName(name)
       }
     }
+  }
+
+  /**
+   * 模式芯片点击：和权限面板共用一套内联浮窗，列出宿主给的模式。
+   * 清单已在 [NativeModeMemory] 里缓存；这里带 sessionId 读这条会话当前选了什么。
+   */
+  private fun openModeSheet() {
+    val sessionId = shell.currentSessionId
+    if (sessionId.isEmpty()) return
+    NativeModeMemory.syncOnce(context, shell.currentServerId, shell.relayPort, sessionId) { snap -> post {
+      if (!session.belongsTo(sessionId)) return@post
+      val rows = ArrayList<NativeInlinePanel.Row>()
+      rows.add(NativeInlinePanel.Row("默认（宿主设置）", sub = "用这台电脑当前的默认模式",
+        picked = snap.current.isEmpty()) {
+        inlinePanel.dismiss()
+      })
+      for (mode in snap.modes) {
+        val label = NativeModeMemory.shortName(mode.name)
+        rows.add(NativeInlinePanel.Row(label, sub = mode.description, picked = mode.id == snap.current) {
+          applyMode(sessionId, mode.id, label)
+        })
+      }
+      inlinePanel.show(modeChip, NativeInlinePanel.PanelConfig(
+        "选择模式", groups = listOf(NativeInlinePanel.Group("", rows)),
+      ))
+    } }
+  }
+
+  /** 改当前会话的模式：只作用于这条会话，成功后芯片立即更新并向宿主回读确认。 */
+  private fun applyMode(sessionId: String, preset: String, label: String) {
+    val body = JSONObject().put("action", "modes.select")
+      .put("sessionId", sessionId).put("agentPreset", preset)
+    NativeCapabilities.call(shell.relayPort, body) { result -> post {
+      if (!result.optBoolean("ok")) {
+        val msg = result.optJSONObject("error")?.optString("message", "") ?: ""
+        Toast.makeText(context, if (msg.isEmpty()) "模式切换失败" else msg, Toast.LENGTH_SHORT).show()
+        return@post
+      }
+      inlinePanel.dismiss()
+      modeChip.text = label
+      loadCurrentMode()
+    } }
   }
 
   /** 点输入区外退出输入模式；点在 composer 内不拦，免得打断打字与按钮。 */

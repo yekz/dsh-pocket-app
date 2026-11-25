@@ -9,7 +9,7 @@ import org.json.JSONObject
  *
  * 模式很少变，但每次进会话 / 新建会话都问宿主会让首屏多一次往返。这里把同步到的清单
  * 立刻落盘，下次冷启先用缓存画界面，再后台补一次同步。清单与当前会话的 preset 都来自
- * 能力端点的 modes.list；App 不内置模式名，也不猜。
+ * 能力端点的 modes.list；内置 preset 的中文名在 App 侧兜底，因为宿主常把 id 原样当 name 回传。
  */
 internal object NativeModeMemory {
   private const val PREFS = "dsh_pocket_modes"
@@ -20,6 +20,21 @@ internal object NativeModeMemory {
 
   /** 进程内每台机器只同步一次；冷启动后第一次用到才触发。 */
   private val synced = HashSet<String>()
+
+  /** 宿主内置 preset 常只回 id，中文名与宿主模式选择页一致。自定义 preset 仍用宿主给的名字。 */
+  private val builtInNames = mapOf(
+    "standard" to "标准模式",
+    "ptc" to "PTC 模式",
+    "minimal" to "极简模式",
+    "cordis" to "创造模式",
+    "design" to "设计模式",
+  )
+
+  /** 宿主给的名字为空、或就是把 id 当名字时，用中文名兜底。 */
+  fun displayName(id: String, hostName: String): String {
+    if (hostName.isNotEmpty() && hostName != id) return hostName
+    return builtInNames[id] ?: hostName.ifEmpty { id }
+  }
 
   /** 展示名去掉「模式」二字：宿主给的是「标准模式」，界面只画「标准」。 */
   fun shortName(name: String): String {
@@ -34,7 +49,8 @@ internal object NativeModeMemory {
       val row = arr.optJSONObject(i) ?: continue
       val id = row.optString("id", "")
       if (id.isEmpty()) continue
-      modes.add(Mode(id, row.optString("name", id), row.optString("description", ""), row.optBoolean("isDefault", false)))
+      val hostName = row.optString("name", id)
+      modes.add(Mode(id, displayName(id, hostName), row.optString("description", ""), row.optBoolean("isDefault", false)))
     }
     return Snapshot(modes, value.optString("current", ""), value.optString("defaultId", ""))
   }

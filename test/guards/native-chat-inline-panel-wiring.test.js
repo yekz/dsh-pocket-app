@@ -42,11 +42,11 @@ test('滚动容器保留边缘反馈', () => {
   no(/OVER_SCROLL_NEVER/, sheet, '越过边界要被看见，不能把 overscroll 关死');
 });
 
-test('模式 chip 是纯文字只读，不设点击', () => {
+test('模式 chip 是纯文字，可点开模式浮窗', () => {
   const bar = view.slice(view.indexOf('val bar = LinearLayout(activity)'), view.indexOf('bar.addView(View(activity)'));
   ok(/modeChip = Theme\.text\(/, bar, '模式 chip 用纯 TextView');
-  no(/text\s*=\s*"PTC"/, bar, '模式文案不许写死 PTC，由会话工具名决定');
-  no(/modeChip[\s\S]{0,200}?setOnClickListener/, bar, '模式 chip 只读，不可点');
+  no(/text\s*=\s*"PTC"/, bar, '模式文案不许写死 PTC');
+  ok(/setOnClickListener \{ openModeSheet\(\) \}/, bar, '点模式 chip 打开模式浮窗');
 });
 
 test('模型面板分组 + 搜索 + 过滤后只更新列表', () => {

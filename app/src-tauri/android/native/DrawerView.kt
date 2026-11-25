@@ -110,9 +110,6 @@ class DrawerView(private val activity: Activity, private val shell: ShellActions
   /** 右滑武装的那一行：按下就认，不再要求长按。 */
   private var swipeRow: View? = null
 
-  /** 工作区加号弹出的模式浮窗：与权限浮窗同一套内联面板，列表来自宿主。 */
-  private var modePanel: NativeInlinePanel? = null
-
   /**
    * 乐观隐藏的会话：右滑后先把行移出列表，归档交给后台。
    *
@@ -302,36 +299,6 @@ class DrawerView(private val activity: Activity, private val shell: ShellActions
   }
 
   /**
-   * 新建会话前先选模式：第一行是不指定（宿主默认），其余从缓存/宿主清单来。
-   * 清单每个 App 进程每台机器只懒同步一次；面板还开着时把同步结果补进列表。
-   */
-  private fun openNewSessionSheet(serverId: String, workspaceId: String, anchor: View) {
-    modePanel?.dismiss()
-    val panel = NativeInlinePanel(activity, Theme.palette(context))
-    modePanel = panel
-
-    fun groups(snap: NativeModeMemory.Snapshot): List<NativeInlinePanel.Group> {
-      val rows = ArrayList<NativeInlinePanel.Row>()
-      rows.add(NativeInlinePanel.Row("默认（宿主设置）", sub = "用这台电脑当前的默认模式", picked = true) {
-        panel.dismiss()
-        shell.newSession(serverId, workspaceId, null)
-      })
-      for (mode in snap.modes) {
-        rows.add(NativeInlinePanel.Row(NativeModeMemory.shortName(mode.name), sub = mode.description) {
-          panel.dismiss()
-          shell.newSession(serverId, workspaceId, mode.id)
-        })
-      }
-      return listOf(NativeInlinePanel.Group("", rows))
-    }
-
-    panel.show(anchor, NativeInlinePanel.PanelConfig("新建会话 · 选择模式", groups = groups(NativeModeMemory.cached(context, serverId))))
-    NativeModeMemory.syncOnce(context, serverId, shell.relayPort, "") { fresh -> post {
-      if (panel.isOpen()) panel.updateGroups(groups(fresh))
-    } }
-  }
-
-  /**
    * 数据变了才重画；同一份数据重复进来什么都不做。
    * 折叠状态不参与签名——折叠是本地视图状态，不该让它触发重画。
    */
@@ -492,8 +459,9 @@ class DrawerView(private val activity: Activity, private val shell: ShellActions
         isClickable = true
         isFocusable = true
       }
-      // 点加号先选模式，再新建会话；它是 wsRow 的子 View，消费掉点击就不会冒泡触发整行折叠。
-      plus.setOnClickListener { openNewSessionSheet(server.id, ws.id, plus) }
+      // 点加号直接建会话；模式在聊天页里像权限一样再选。
+      // 它是 wsRow 的子 View，消费掉点击就不会冒泡触发整行折叠。
+      plus.setOnClickListener { shell.newSession(server.id, ws.id) }
       wsRow.addView(plus, wrap().apply { leftMargin = dp(8f) })
       wsRow.contentDescription = foldLabel(wsName.text.toString(), isFolded)
       wsRow.setOnClickListener {

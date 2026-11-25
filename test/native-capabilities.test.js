@@ -84,7 +84,7 @@ function harness({ gatewayImpl, apiProxy, questionCards, answerQuestion, credits
 
 test('路径常量与 action 清单稳定', () => {
   assert.equal(NATIVE_CAPABILITIES_PATH, '/__dsh-pocket/native/capabilities');
-  for (const a of ['models.list', 'models.select', 'commands.list', 'commands.execute', 'skills.list', 'modes.list', 'question.cards', 'question.answer']) {
+  for (const a of ['models.list', 'models.select', 'commands.list', 'commands.execute', 'skills.list', 'modes.list', 'modes.select', 'question.cards', 'question.answer']) {
     assert.ok(CAP_ACTIONS.includes(a), `${a} 必须在 action 清单里`);
   }
 });
@@ -535,17 +535,53 @@ test('modes.list 是宿主级清单，没有 sessionId 也能拉', async () => {
   assert.equal(data.current, '');
 });
 
-test('内置 preset 没给 name 时用中文名，未知自定义 id 才回退 id', () => {
+test('模式清单保留宿主原始名字，中文显示由 App 侧负责', () => {
   const out = normalizeModes({ presets: [
-    { id: 'standard', isDefault: true },
-    { id: 'ptc' },
-    { id: 'minimal' },
-    { id: 'cordis' },
-    { id: 'design' },
-    { id: 'custom-x' },
-    { id: 'minimal', name: 'minimal', description: '宿主把 id 当名字给了' },
+    { id: 'standard', name: 'standard', isDefault: true },
+    { id: 'design', name: '设计模式' },
+    { name: '无名' },
   ] });
-  assert.deepEqual(out.items.map((i) => i.name), [
-    '标准模式', 'PTC 模式', '极简模式', '创造模式', '设计模式', 'custom-x', '极简模式',
-  ], '宿主内置 preset 常不给 name，或把 id 当 name；中文名要由本端补上，自定义 preset 仍用宿主名或 id');
+  assert.deepEqual(out.items.map((i) => i.name), ['standard', '设计模式'],
+    '端点不翻译名字：宿主给什么就传什么，中文名只在 App 显示层兜底');
+});
+
+test('modes.select 对当前会话的 agent 调宿主 agentPresets.select', async () => {
+  const calls = [];
+  const agent = { id: 's1', ctx: {} };
+  const ctx = {
+    get: (name) => (name === 'sessionController'
+      ? { resolveAgent: async (id) => { calls.push('resolve:' + id); return { agent }; } }
+      : name === 'agentPresets'
+        ? { select: async (a, preset) => { calls.push(`select:${a.id}:${preset}`); return preset; } }
+        : null),
+  };
+  const handler = createCapabilitiesHandler(ctx);
+  const { data } = await post(handler, { action: 'modes.select', sessionId: 's1', agentPreset: 'minimal' });
+  assert.equal(data.ok, true);
+  assert.equal(data.preset, 'minimal');
+  assert.deepEqual(calls, ['resolve:s1', 'select:s1:minimal']);
+});
+
+test('老宿主没有 select 时退回 agentPresets.recompose', async () => {
+  const calls = [];
+  const agent = { id: 's1', ctx: { tag: 'ctx' } };
+  const ctx = {
+    get: (name) => (name === 'sessionController'
+      ? { resolveAgent: async () => ({ agent }) }
+      : name === 'agentPresets'
+        ? { recompose: async (c, preset) => { calls.push(`recompose:${c.tag}:${preset}`); return preset; } }
+        : null),
+  };
+  const { data } = await post(createCapabilitiesHandler(ctx), { action: 'modes.select', sessionId: 's1', agentPreset: 'ptc' });
+  assert.equal(data.ok, true);
+  assert.deepEqual(calls, ['recompose:ctx:ptc']);
+});
+
+test('modes.select 缺 preset 或宿主没有 agentPresets 时失败', async () => {
+  const noPreset = await post(createCapabilitiesHandler({ get: () => null }), { action: 'modes.select', sessionId: 's1' });
+  assert.equal(noPreset.data.ok, false);
+  assert.equal(noPreset.data.error.code, 'invalid-input');
+  const noService = await post(createCapabilitiesHandler({ get: () => null }), { action: 'modes.select', sessionId: 's1', agentPreset: 'ptc' });
+  assert.equal(noService.data.ok, false);
+  assert.equal(noService.data.error.code, 'agent-unavailable');
 });

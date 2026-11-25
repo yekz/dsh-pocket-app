@@ -63,13 +63,14 @@ test('安全待验证项已在待办登记', () => {
   assert.match(todo, /新建会话端点鉴权复核/);
 });
 
-test('模式 preset 从抽屉浮窗一路传到宿主 create', () => {
+test('建会话链路保留可选 preset，抽屉加号按宿主默认直接建', () => {
   assert.match(mod, /export function validAgentPreset\(/, '插件侧要校验 preset id');
   assert.match(mod, /agentPreset \? \{ agentPreset \} : \{\}/, '有 preset 才交给宿主 create');
   assert.match(bridge, /field\(params, "agentPreset"\)/, 'JNI 桥要收 agentPreset');
   assert.match(bridge, /new_session_inner\([^)]*agent_preset/s, '桥要把 preset 传给 Rust');
   assert.match(rust, /payload\["agentPreset"\] = serde_json::Value::String\(preset\.trim\(\)\.to_string\(\)\)/, 'POST 体要带 agentPreset');
   const drawer = read('app/src-tauri/android/native/DrawerView.kt');
-  assert.match(drawer, /shell\.newSession\(serverId, workspaceId, mode\.id\)/, '抽屉加号要把选中的模式 id 交给壳');
-  assert.match(drawer, /openNewSessionSheet\(server\.id, ws\.id, plus\)/, '加号先弹模式浮窗再建会话');
+  assert.match(drawer, /plus\.setOnClickListener \{ shell\.newSession\(server\.id, ws\.id\) \}/,
+    '加号直接建会话，模式留给聊天页选');
+  assert.doesNotMatch(drawer, /openNewSessionSheet/, '抽屉不要预选浮窗');
 });
