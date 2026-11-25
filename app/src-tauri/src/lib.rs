@@ -2022,6 +2022,60 @@ pub(crate) fn archive_session_on_server(
     Err(if last.is_empty() { "没有可用线路".to_string() } else { last })
 }
 
+/// 原生代码查看器：按机器 id 选线路，从插件的文件端点拉工作区内文件文本。
+/// 路径白名单 / 大小上限 / 鉴权全由插件侧 `/__dsh-pocket/file` 负责，
+/// 这里只挑一条能通的线并原样回传内容，不新增免认证入口。
+pub(crate) fn fetch_file_on_server(
+    shared: &Shared,
+    server_id: &str,
+    path_value: &str,
+    name: &str,
+) -> Result<String, String> {
+    let server_id = server_id.trim();
+    let path_value = path_value.trim();
+    if server_id.is_empty() || path_value.is_empty() {
+        return Err("机器 / 路径 不能为空".to_string());
+    }
+    let (servers, statuses) = {
+        let st = shared.lock().unwrap_or_else(|e| e.into_inner());
+        (st.servers.clone(), st.status.clone())
+    };
+    let Some(server) = servers.iter().find(|s| s.id == server_id) else {
+        return Err("这台电脑不在地址簿里".to_string());
+    };
+    let mut last = String::new();
+    for (channel, base, pin) in sessions_candidates(server, statuses.get(&server.id)) {
+        let url = format!(
+            "{}{}?path={}&name={}&token={}",
+            base.trim_end_matches('/'),
+            FILE_DOWNLOAD_PATH,
+            urlencode(path_value),
+            urlencode(name.trim()),
+            urlencode(pin.trim()),
+        );
+        let res = match app_tagged(build_probe_agent(SESSIONS_TIMEOUT_MS).get(&url)).call() {
+            Ok(res) => res,
+            Err(err) => {
+                last = format!("{channel} {}", why_failed(&err, SESSIONS_TIMEOUT_MS));
+                continue;
+            }
+        };
+        let code = res.status();
+        if code == 200 {
+            // 只回文本：二进制文件由下载端点另走 DownloadManager，不塞进 bridge。
+            return res.into_string().map_err(|e| format!("读文件回包失败：{e}"));
+        }
+        if code == 401 || code == 403 || code == 429 {
+            // 403 通常是 path-outside-workspace：把插件的 JSON error 带回去给用户看。
+            let detail = res.into_string().unwrap_or_default();
+            last = format!("{channel} 拒绝（{code}）：{}", detail.trim());
+            continue;
+        }
+        last = format!("{channel} HTTP {code}");
+    }
+    Err(if last.is_empty() { "没有可用线路".to_string() } else { last })
+}
+
 /// 建会话地址：同样带 `?token=<PIN>`，走代理统一鉴权，不新增免认证入口。
 fn new_session_url(base: &str, pin: &str) -> String {
     format!("{}{}?token={}", base.trim_end_matches('/'), NEW_SESSION_PATH, urlencode(pin.trim()))

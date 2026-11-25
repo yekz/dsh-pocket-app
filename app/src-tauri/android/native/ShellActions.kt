@@ -90,6 +90,10 @@ interface ShellActions {
   fun showArtifactPreview(name: String, url: String)
   /** 其他文件走系统下载器，避免 ACTION_VIEW 在浏览器里打开下载链接。 */
   fun downloadArtifact(url: String, name: String)
+  /** 原生代码查看器：按机器 id 从文件端点拉内容，回 {"ok","content"} 或 {"ok":false,"error"}。 */
+  fun fetchFile(serverId: String, path: String, name: String, done: (String) -> Unit)
+  /** 打开 App 内原生查看器：内容已落盘到 filesDir，diff 可选。 */
+  fun showCodeViewer(name: String, path: String, diff: String)
 
   // ---- 反馈 ----
   fun flash(message: String)

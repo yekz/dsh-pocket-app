@@ -27,20 +27,18 @@ function bodyOf(source, signature) {
 test('聊天页有统一的链接分流：本地文件走预览，http(s)/mailto/tel 走系统', () => {
   assert.match(all, /fun handleChatLink\(/, '必须有统一链接分流入口');
   const handler = bodyOf(view, 'private fun handleChatLink(');
-  assert.match(handler, /showArtifactPreview/, '文件路径必须打开 App 内预览页');
+  assert.match(handler, /openFilePath/, '文件路径必须打开 App 内原生查看器');
   assert.match(handler, /openExternal/, '外部 scheme 仍交给系统');
   assert.match(handler, /startsWith\("http:\/\/"\)/, 'http 要显式识别');
   assert.match(handler, /"https:\/\/"|startsWith\("https/, 'https 要显式识别');
   assert.match(handler, /mailto|tel/, 'mailto/tel 不能误判成文件');
 });
 
-test('预览 URL 复用预览端点常量，path/name 都做 Uri.encode', () => {
-  assert.match(all, /fun artifactPreviewUrl\(/, '必须有预览 URL 拼装函数');
-  const url = bodyOf(view, 'private fun artifactPreviewUrl(');
-  assert.match(url, /ARTIFACT_PREVIEW_PATH/, '必须用预览端点常量');
-  assert.match(url, /Uri\.encode/, 'path/name 必须编码');
-  assert.match(all, /relayPort[\s\S]{0,200}hostFor|artifactBaseUrl[\s\S]{0,300}relayPort/,
-    'base 必须取当前线路回环地址');
+test('本地文件点击不再拼 WebView 预览 URL，改走 bridge 拉取', () => {
+  assert.doesNotMatch(view, /fun artifactPreviewUrl\(/, '不再拼预览 URL');
+  assert.doesNotMatch(view.slice(view.indexOf('private fun openFilePath(')),
+    /showArtifactPreview/, 'openFilePath 不再用 WebView 预览');
+  assert.match(all, /shell\.fetchFile/, '改走 bridge 拉取文件内容');
 });
 
 test('四处 Markdown onLink 全部接到分流入口，不再裸调 openExternal', () => {

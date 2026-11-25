@@ -86,6 +86,10 @@ pub enum Method {
     NewSession,
     /// 交系统打开链接（更新包、文档）。参数 `{"url": "..."}`。
     OpenExternal,
+    /// 原生代码查看器：按机器选线路拉文件内容。参数
+    /// `{"serverId":"...","path":"/abs/file.ts","name":"file.ts"}`。
+    /// 只走代理的文件端点，鉴权与工作区白名单由插件侧判定。
+    FetchFile,
     /// 取一次更新清单，取不到回 `{"info": null}`。
     CheckUpdate,
     /// 当前会话的任务/子代理计数（底栏胶囊）。参数 `{"sessionId": "..."}`。
@@ -154,6 +158,7 @@ pub fn route(method: &str) -> Option<Method> {
         "shell.openSession" => Some(Method::OpenSession),
         "shell.newSession" => Some(Method::NewSession),
         "shell.openExternal" => Some(Method::OpenExternal),
+        "shell.fetchFile" => Some(Method::FetchFile),
         "shell.checkUpdate" => Some(Method::CheckUpdate),
         "shell.live" => Some(Method::Live),
         "shell.notifySet" => Some(Method::NotifySet),
@@ -418,6 +423,11 @@ fn dispatch_inner(method: &str, params: &str) -> String {
         Method::OpenExternal if field(params, "url").is_empty() => {
             return json!({ "error": "url 不能为空" }).to_string();
         }
+        Method::FetchFile
+            if field(params, "serverId").is_empty() || field(params, "path").is_empty() =>
+        {
+            return json!({ "error": "serverId 与 path 都不能为空" }).to_string();
+        }
         Method::NotifySet | Method::NotifySetKind if field(params, "id").is_empty() => {
             return json!({ "error": "id 不能为空" }).to_string();
         }
@@ -650,6 +660,15 @@ fn dispatch_inner(method: &str, params: &str) -> String {
             match crate::open_external(ctx.app.clone(), url) {
                 Ok(()) => json!({ "ok": true }).to_string(),
                 Err(e) => json!({ "error": e }).to_string(),
+            }
+        }
+        Method::FetchFile => {
+            let server_id = field(params, "serverId");
+            let path = field(params, "path");
+            let name = field(params, "name");
+            match crate::fetch_file_on_server(&ctx.shared, &server_id, &path, &name) {
+                Ok(content) => json!({ "ok": true, "content": content }).to_string(),
+                Err(e) => json!({ "ok": false, "error": e }).to_string(),
             }
         }
         Method::Live => {
@@ -1051,6 +1070,8 @@ mod tests {
         assert_eq!(route("shell.status"), Some(Method::Status));
         assert_eq!(route("shell.sessions"), Some(Method::Sessions));
         assert_eq!(route("shell.archive"), Some(Method::Archive));
+        // 原生代码查看器：按机器选线路拉文件内容，工作区内文件才放行。
+        assert_eq!(route("shell.fetchFile"), Some(Method::FetchFile));
         // 设置页与抽屉会调下面这些：漏一个，真机上就是「点了没反应」。
         assert_eq!(route("shell.saveServer"), Some(Method::SaveServer));
         assert_eq!(route("shell.deleteServer"), Some(Method::DeleteServer));

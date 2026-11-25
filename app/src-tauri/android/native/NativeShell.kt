@@ -20,6 +20,7 @@ import androidx.core.view.WindowCompat
 import androidx.core.view.WindowInsetsControllerCompat
 import com.yekz.dshpocket.MainActivity
 import org.json.JSONObject
+import java.io.File
 
 /**
  * 原生壳的宿主：所有原生层挂在这个 FrameLayout 上，位于 WebView 之上。
@@ -1876,6 +1877,45 @@ class NativeShell(
   }
 
   /**
+   * 原生代码查看器的数据源：按机器 id 走 Rust bridge 的文件端点拉内容，
+   * 鉴权与工作区白名单由插件侧判定，这里不碰 token。回包交给调用方决定是否落盘。
+   */
+  override fun fetchFile(serverId: String, path: String, name: String, done: (String) -> Unit) {
+    val params = JSONObject().put("serverId", serverId).put("path", path).put("name", name).toString()
+    NativeShellBridge.submit("shell.fetchFile", params).whenComplete { raw, err ->
+      if (err != null) {
+        done(JSONObject().put("ok", false).put("error", err.message ?: "拉取失败").toString())
+      } else {
+        done(raw ?: JSONObject().put("ok", false).put("error", "空回包").toString())
+      }
+    }
+  }
+
+  /**
+   * 打开 App 内原生代码查看器。文件内容已由调用方拉到 filesDir，这里读回并展示；
+   * diff 可选（工具卡里由 old_string/new_string 生成），没有就只显示预览态。
+   */
+  override fun showCodeViewer(name: String, path: String, diff: String) {
+    closeCodeViewer()
+    val file = File(activity.filesDir, "code-view/" + path.replace(Regex("[\\\\/:*?\"<>|]"), "_"))
+    val text = try { file.readText() } catch (e: Throwable) {
+      flash("读取本地文件失败：${e.message ?: "未知错误"}")
+      return
+    }
+    val viewer = CodeViewerView(activity) { closeCodeViewer() }
+    viewer.load(name, text, diff)
+    host.addView(viewer, FrameLayout.LayoutParams(ViewGroup.LayoutParams.MATCH_PARENT, ViewGroup.LayoutParams.MATCH_PARENT))
+    codeViewer = viewer
+  }
+
+  private var codeViewer: CodeViewerView? = null
+
+  private fun closeCodeViewer() {
+    codeViewer?.let { (it.parent as? ViewGroup)?.removeView(it) }
+    codeViewer = null
+  }
+
+  /**
    * 查一次更新。bridge 现在回 `{ok, info}` 或 `{ok:false, error}`：
    * 取数失败与「真的没新版」分开回，UI 不再把失败说成「已是最新版本」。
    * 版本比较只认数字段：`0.3.10` 必须大于 `0.3.9`，字符串比较会判反。
@@ -2711,7 +2751,12 @@ class NativeShell(
 
   /** 返回键：通知页 → 日志页 → 设置页 → 右抽屉 → 左抽屉 → 交给系统。返回 true 表示已消费。 */
   fun handleBack(): Boolean {
-    // 预览层在最上面：返回键先关它，别让下面的抽屉跟着一起收。
+    // 原生查看器在最上面：返回键先关它，别让下面的抽屉跟着一起收。
+    if (codeViewer != null) {
+      closeCodeViewer()
+      return true
+    }
+    // 预览层次之：返回键先关它，别让下面的抽屉跟着一起收。
     if (previewOverlayOpen) {
       closeArtifactPreview()
       return true

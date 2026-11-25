@@ -1752,28 +1752,14 @@ class NativeChatView(private val activity: Activity, private val shell: ShellAct
   private fun humanizeToolName(name: String): String = toolText.humanizeToolName(name)
   private fun toolPreview(name: String, args: String): String = toolText.toolPreview(name, args)
 
-  // ---- 聊天页文件路径点击 → App 内预览页 ----
-
-  /** 当前线路回环基址。与「本轮产物」区同一拼法，token 由 LineRelay 自动补。 */
-  private fun artifactBaseUrl(): String {
-    val port = shell.relayPort
-    return if (port > 0) "http://" + NativeStreamClient.hostFor(port) + ":" + port else ""
-  }
-
-  /** 拼预览页 URL：path 必须是工作区绝对路径，name 决定渲染语言与标题。 */
-  private fun artifactPreviewUrl(path: String, name: String): String {
-    val base = artifactBaseUrl().trimEnd('/')
-    if (base.isEmpty() || path.isEmpty()) return ""
-    return base + RightDrawerView.ARTIFACT_PREVIEW_PATH +
-      "?path=" + Uri.encode(path) + "&name=" + Uri.encode(name.ifEmpty { path.substringAfterLast('/') })
-  }
+  // ---- 聊天页文件路径点击 → App 内原生查看器 ----
 
   /**
-   * Markdown 链接分流。带 scheme 的外链交系统；本地绝对路径走 App 内预览页。
+   * Markdown 链接分流。带 scheme 的外链交系统；本地绝对路径走 App 内原生查看器。
    *
    * openExternal 底层是 opener().open_url()，只认带 scheme 的 URL；
    * 相对路径没有解析基准，落到系统只会弹「打不开这个链接」。这里显式只放
-   * 绝对路径进预览，相对路径保持原行为，等会话带出工作目录再补。
+   * 绝对路径进查看器，相对路径保持原行为，等会话带出工作目录再补。
    */
   private fun handleChatLink(url: String) {
     val raw = url.trim()
@@ -1785,31 +1771,46 @@ class NativeChatView(private val activity: Activity, private val shell: ShellAct
       shell.openExternal(raw)
       return
     }
-    // 绝对路径（POSIX / Windows 盘符 / 用户目录）才预览；其余仍交系统，避免误判。
+    // 绝对路径（POSIX / Windows 盘符 / 用户目录）才拉到手机看；其余保持原行为。
     val isAbs = raw.startsWith("/") || raw.startsWith("~") ||
       Regex("^[A-Za-z]:[\\\\/]").containsMatchIn(raw)
     if (isAbs && RightDrawerView.isPreviewable(raw)) {
-      val previewUrl = artifactPreviewUrl(raw, raw.substringAfterLast('/').substringAfterLast('\\'))
-      if (previewUrl.isNotEmpty()) {
-        shell.showArtifactPreview(raw.substringAfterLast('/').substringAfterLast('\\'), previewUrl)
-        return
-      }
+      openFilePath(raw)
+      return
     }
     shell.openExternal(raw)
   }
 
-  /** read / edit 卡路径点击的统一动作：不可预览的文件仍交系统。 */
-  private fun openFilePath(path: String) {
+  /**
+   * read / edit 卡路径点击的统一动作：拉文件内容到手机本地，开 App 内原生查看器。
+   * 不再拼 WebView 预览 URL——服务端 403 时会把 JSON 错误页直接显示给用户。
+   * [diff] 由 edit 卡从工具参数生成，预览态/差异态在查看器里切换。
+   */
+  private fun openFilePath(path: String, diff: String = "") {
     val raw = path.trim()
     if (raw.isEmpty()) return
-    if (RightDrawerView.isPreviewable(raw)) {
-      val previewUrl = artifactPreviewUrl(raw, raw.substringAfterLast('/').substringAfterLast('\\'))
-      if (previewUrl.isNotEmpty()) {
-        shell.showArtifactPreview(raw.substringAfterLast('/').substringAfterLast('\\'), previewUrl)
-        return
+    if (!RightDrawerView.isPreviewable(raw)) {
+      shell.flash("这个文件不支持在手机上预览")
+      return
+    }
+    val display = raw.substringAfterLast('/').substringAfterLast('\\')
+    shell.fetchFile(shell.currentServerId, raw, display) { result ->
+      val obj = runCatching { JSONObject(result) }.getOrNull()
+      if (obj == null || !obj.optBoolean("ok", false)) {
+        val error = obj?.optString("error", "")?.ifEmpty { "拉取失败" } ?: "拉取失败"
+        activity.runOnUiThread { shell.flash("打不开文件：$error") }
+        return@fetchFile
+      }
+      // 内容先落盘到 App 私有目录，查看器只读本地文件，离线也能反复看。
+      val file = java.io.File(activity.filesDir, "code-view/" + display.replace(Regex("[\\\\/:*?\"<>|]"), "_"))
+      try {
+        file.parentFile?.mkdirs()
+        file.writeText(obj.optString("content", ""))
+        activity.runOnUiThread { shell.showCodeViewer(display, raw, diff) }
+      } catch (e: Throwable) {
+        activity.runOnUiThread { shell.flash("保存文件失败：${e.message ?: "未知错误"}") }
       }
     }
-    shell.openExternal(raw)
   }
 
   /** 从工具参数里取文件路径：read/edit/write 的字段名按工具实现取第一个非空。 */
@@ -1827,12 +1828,12 @@ class NativeChatView(private val activity: Activity, private val shell: ShellAct
    * edit 卡头部加一行可点路径。路径用强调色与下划线，点击打开预览页；
    * 只有可预览的文本文件才可点，其余画成普通文字，免得点了没反应。
    */
-  private fun clickablePathHeader(path: String, body: CharSequence): CharSequence {
+  private fun clickablePathHeader(path: String, body: CharSequence, diff: String = ""): CharSequence {
     val display = toolText.relativePath(path)
     val out = SpannableStringBuilder(display).append('\n').append(body)
     if (!RightDrawerView.isPreviewable(path)) return out
     out.setSpan(object : ClickableSpan() {
-      override fun onClick(widget: View) { openFilePath(path) }
+      override fun onClick(widget: View) { openFilePath(path, diff) }
       override fun updateDrawState(ds: TextPaint) {
         ds.color = palette.clayText
         ds.isUnderlineText = true
@@ -2056,7 +2057,7 @@ class NativeChatView(private val activity: Activity, private val shell: ShellAct
             val path = pathFromArgs(args)
             val card = row.card
             if (card != null && path.isNotEmpty()) {
-              card.text = clickablePathHeader(path, card.text)
+              card.text = clickablePathHeader(path, card.text, diff)
               card.movementMethod = LinkMovementMethod.getInstance()
             }
           } else {
