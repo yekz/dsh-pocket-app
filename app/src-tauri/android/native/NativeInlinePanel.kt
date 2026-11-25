@@ -130,9 +130,11 @@ internal class NativeInlinePanel(
   fun show(anchor: View, config: PanelConfig) {
     dismiss()
     // 输入栏按钮往上好几层才是 NativeChatView（FrameLayout）：bar→box→composer→root→chat。
-    // 不写死 parent.parent，向上找最近的 FrameLayout 作为挂载点。
+    // 不写死 parent.parent，向上找最近的「能挂两个子 View」的 FrameLayout。
+    // ScrollView 继承 FrameLayout，但只能有一个直接子 View；抽屉加号在 PullScrollView 里，
+    // 停在它上面会让下面的 scrim + sheet 两次 addView 抛 single-direct-child 闪退。
     var parent = anchor.parent
-    while (parent != null && parent !is FrameLayout) parent = parent.parent
+    while (parent != null && (parent !is FrameLayout || parent is ScrollView)) parent = parent.parent
     val root = parent as? FrameLayout ?: return
     mountTopPx = IntArray(2).also { root.getLocationOnScreen(it) }[1]
 

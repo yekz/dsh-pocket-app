@@ -22,8 +22,8 @@ test('聊天页持有 NativeInlinePanel 实例', () => {
   ok(/private val inlinePanel = NativeInlinePanel\(activity, palette\)/, view, '必须实例化内联面板');
 });
 
-test('组件挂到最近的 FrameLayout，并减去挂载点自身屏幕偏移', () => {
-  ok(/while \(parent != null && parent !is FrameLayout\) parent = parent\.parent/, panel, '向上找最近的 FrameLayout');
+test('组件挂到能容两个子 View 的 FrameLayout，并减去挂载点自身屏幕偏移', () => {
+  ok(/while \(parent != null && \(parent !is FrameLayout \|\| parent is ScrollView\)\) parent = parent\.parent/, panel, '跳过 ScrollView，向上找真正的 FrameLayout');
   ok(/refTopPx - mountTopPx - panelHeight - gapPx/, panel, 'topMargin 必须相对挂载点计算');
   ok(/fun updateGroups\(/, panel, '必须有 updateGroups 保住搜索框焦点');
   ok(/FrameLayout\.LayoutParams\(width, 0\)|params\.height/, panel, '面板用固定高度，不靠加权 ScrollView 的 WRAP_CONTENT 漂移');

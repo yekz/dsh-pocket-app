@@ -534,3 +534,18 @@ test('modes.list 是宿主级清单，没有 sessionId 也能拉', async () => {
   assert.equal(data.items[0].id, 'standard');
   assert.equal(data.current, '');
 });
+
+test('内置 preset 没给 name 时用中文名，未知自定义 id 才回退 id', () => {
+  const out = normalizeModes({ presets: [
+    { id: 'standard', isDefault: true },
+    { id: 'ptc' },
+    { id: 'minimal' },
+    { id: 'cordis' },
+    { id: 'design' },
+    { id: 'custom-x' },
+    { id: 'minimal', name: 'minimal', description: '宿主把 id 当名字给了' },
+  ] });
+  assert.deepEqual(out.items.map((i) => i.name), [
+    '标准模式', 'PTC 模式', '极简模式', '创造模式', '设计模式', 'custom-x', '极简模式',
+  ], '宿主内置 preset 常不给 name，或把 id 当 name；中文名要由本端补上，自定义 preset 仍用宿主名或 id');
+});

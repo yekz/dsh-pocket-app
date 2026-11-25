@@ -32,7 +32,7 @@ test('导出 PanelConfig / Group / Row 数据类', () => {
 
 test('面板锚在输入框上方，不用全屏黑遮罩', () => {
   assert.ok(src.includes('getLocationOnScreen'), '必须用 getLocationOnScreen 取 anchor 屏幕坐标');
-  assert.ok(/while \(parent != null && parent !is FrameLayout\) parent = parent\.parent/.test(src), '必须向上找最近的 FrameLayout 作为挂载点');
+  assert.ok(/while \(parent != null && \(parent !is FrameLayout \|\| parent is ScrollView\)\) parent = parent\.parent/.test(src), '挂载点要跳过 ScrollView，找能容两个子 View 的 FrameLayout');
   assert.ok(/gravity\s*=\s*Gravity\.TOP|Gravity\.TOP/.test(src), '布局必须 gravity=TOP');
   assert.ok(/topMargin/.test(src), '必须用 topMargin 把面板顶到 anchor 上方');
   assert.ok(!src.includes('0x99000000'), '禁止全屏黑色遮罩 0x99000000');
