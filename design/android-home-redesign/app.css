@@ -1,0 +1,92 @@
+/* 安卓首屏共用部件：状态栏、顶栏、底栏、按钮、卡片。样式只在这里写一次。 */
+*{box-sizing:border-box}
+html,body{margin:0;height:100%}
+body{
+  background:var(--bg);color:var(--text);font-family:var(--sans);
+  font-size:var(--fs-body);line-height:var(--lh-body);
+  -webkit-font-smoothing:antialiased;
+}
+button{font:inherit;color:inherit}
+.screen{display:flex;flex-direction:column;width:100%;height:100vh;height:100dvh;overflow:hidden}
+
+/* 系统状态栏 */
+.status{
+  flex:none;height:var(--status-h);padding:0 var(--sp-4);
+  display:flex;align-items:center;justify-content:space-between;
+  font-size:var(--fs-cap);font-weight:600;line-height:1;
+}
+.status .sys{display:flex;align-items:center;gap:6px}
+.status svg{display:block}
+
+/* 应用顶栏 */
+.appbar{
+  flex:none;height:var(--appbar-h);padding:0 var(--sp-2);
+  display:flex;align-items:center;gap:var(--sp-1);
+  background:var(--bg);border-bottom:1px solid var(--line);
+}
+.iconbtn{
+  width:var(--tap);height:var(--tap);flex:none;
+  display:grid;place-items:center;
+  border:0;border-radius:var(--r-pill);background:none;
+  color:var(--text);cursor:pointer;
+  transition:background .18s cubic-bezier(.2,.8,.2,1);
+}
+.iconbtn:hover{background:var(--surface-2)}
+.iconbtn:active{background:var(--brand-wash)}
+.title{flex:1;min-width:0;padding-left:var(--sp-1)}
+.title .t{font-size:var(--fs-title);font-weight:600;line-height:var(--lh-head)}
+.title .m{
+  display:flex;align-items:center;gap:6px;
+  margin-top:2px;font-size:var(--fs-meta);color:var(--muted);
+}
+.dot{width:6px;height:6px;border-radius:50%;background:var(--success);flex:none}
+
+/* 内容区 */
+.main{
+  flex:1;min-height:0;overflow-y:auto;
+  display:flex;flex-direction:column;
+  padding:0 var(--sp-6) var(--sp-4);
+}
+
+/* 按钮 */
+.btn{
+  width:100%;max-width:320px;height:var(--btn-h);
+  display:flex;align-items:center;justify-content:center;gap:var(--sp-2);
+  border:0;border-radius:var(--r-md);
+  font-size:var(--fs-body);font-weight:600;letter-spacing:.01em;
+  cursor:pointer;
+  transition:transform .18s cubic-bezier(.2,.8,.2,1),background .18s cubic-bezier(.2,.8,.2,1);
+}
+.btn:active{transform:scale(.985)}
+.btn.primary{background:var(--brand-ink);color:var(--on-brand);box-shadow:var(--shadow-card)}
+.btn.primary:hover{background:#944520}
+.btn.quiet{
+  min-height:var(--tap);background:none;color:var(--brand-ink);
+  font-weight:500;max-width:320px;
+}
+.btn.quiet:hover{background:var(--brand-wash)}
+
+/* 底栏 */
+.bottom{
+  flex:none;height:var(--bottom-h);padding:0 var(--sp-2);
+  display:flex;align-items:center;gap:var(--sp-1);
+  border-top:1px solid var(--line);background:var(--bg);
+}
+.chip{
+  flex:1;min-width:0;height:36px;margin:0 var(--sp-2);
+  display:flex;align-items:center;justify-content:center;gap:8px;
+  border-radius:var(--r-pill);background:var(--surface-2);
+  font-size:var(--fs-meta);color:var(--muted);
+}
+.chip b{font-weight:600;color:var(--text)}
+.gesture{
+  flex:none;height:var(--gesture-h);
+  display:flex;align-items:center;justify-content:center;
+}
+.gesture i{width:108px;height:4px;border-radius:var(--r-pill);background:var(--text);opacity:.85}
+
+:focus-visible{outline:2px solid var(--brand-ink);outline-offset:2px}
+
+@media (prefers-reduced-motion:reduce){
+  *{transition:none !important}
+}

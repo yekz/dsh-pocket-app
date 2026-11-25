@@ -1,0 +1,53 @@
+/* dsh-pocket 安卓首屏重设计 · 设计变量
+   1 设计 px = 1 Android dp；画幅 412 × 915。品牌沿用陶土色。 */
+@font-face{
+  font-family:"Pocket Inter";
+  src:url("fonts/InterVariable.woff2") format("woff2-variations");
+  font-weight:100 900;font-display:swap;
+}
+
+:root{
+  /* 颜色 · 角色 */
+  --bg:#ffffff;
+  --surface:#faf8f7;
+  --surface-2:#f4efec;
+  --text:#1c1917;
+  --muted:#6b625e;
+  --line:#e7e0dc;
+  --brand:#c2603f;          /* 图形、图标，白底上 ≥3:1 */
+  --brand-ink:#a8502b;      /* 文字与实心按钮，白底上 ≥4.5:1 */
+  --brand-wash:#f6e9e3;
+  --success:#1a7f37;
+  --on-brand:#ffffff;
+
+  /* 字体 */
+  --sans:"Pocket Inter","PingFang SC","HarmonyOS Sans SC","MiSans",system-ui,sans-serif;
+  --fs-cap:12px; --fs-meta:13px; --fs-body:14px; --fs-title:18px; --fs-head:22px;
+  --lh-body:1.6; --lh-head:1.25;
+
+  /* 间距 */
+  --sp-1:4px; --sp-2:8px; --sp-3:12px; --sp-4:16px; --sp-5:20px; --sp-6:24px; --sp-8:32px;
+
+  /* 圆角与高度 */
+  --r-sm:8px; --r-md:12px; --r-pill:999px;
+  --status-h:28px; --appbar-h:64px; --bottom-h:56px; --gesture-h:24px;
+  --tap:48px; --btn-h:52px;
+
+  /* 阴影 */
+  --shadow-card:0 1px 2px rgba(28,25,23,.04),0 8px 24px rgba(120,70,50,.06);
+}
+
+[data-theme="dark"]{
+  --bg:#151311;
+  --surface:#1d1a18;
+  --surface-2:#262220;
+  --text:#faf7f5;
+  --muted:#b9ada6;
+  --line:#332e2b;
+  --brand:#e08a67;
+  --brand-ink:#eb9b79;
+  --brand-wash:#2c211c;
+  --success:#7ee787;
+  --on-brand:#1c110b;
+  --shadow-card:0 8px 24px rgba(0,0,0,.35);
+}

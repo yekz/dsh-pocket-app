@@ -1,0 +1,76 @@
+// 原生首屏守卫：空态与「继续上次」两态必须由 Kotlin View 画，且冷启动默认显示。
+// 起因：原生模式已经强制开，但无会话时屏幕上仍是 WebView 本地页的空态，
+// 用户看到的是网页版那一屏，不是原生页。这个守卫钉住原生页与它的接线。
+import test from 'node:test';
+import assert from 'node:assert/strict';
+import { readFileSync } from 'node:fs';
+import { nativeSource } from '../helpers/native-source.js';
+
+const root = new URL('../../', import.meta.url);
+const read = (rel) => readFileSync(new URL(rel, root), 'utf8');
+const shell = read('app/src-tauri/android/native/NativeShell.kt');
+const home = read('app/src-tauri/android/native/NativeHomeView.kt');
+
+test('原生首屏是独立的 Kotlin View，只用框架控件', () => {
+  assert.ok(home.length > 0, 'app/src-tauri/android/native/ 里必须有 NativeHomeView.kt');
+  assert.match(home, /class NativeHomeView/, '要有 NativeHomeView 类');
+  const stripped = home.replace(/\/\/.*$/gm, '').replace(/\/\*[\s\S]*?\*\//g, '');
+  for (const banned of ['RecyclerView', 'ConstraintLayout', 'com.google.android.material', 'AlertDialog']) {
+    assert.ok(!stripped.includes(banned), `原生首屏不要用 ${banned}`);
+  }
+});
+
+test('原生首屏两态文案与插画都在 Kotlin 里，不靠 WebView 兜底', () => {
+  assert.match(home, /还没有打开的会话/, '空态标题');
+  assert.match(home, /从工作区挑一台电脑，或继续上次的会话。/, '空态说明');
+  assert.match(home, /继续上次/, '有上次会话态的分区标题');
+  assert.match(home, /接着上次的会话/, '有上次会话态标题');
+  assert.match(home, /继续会话/, '续会话按钮');
+  assert.match(home, /从屏幕左缘右滑，也能打开会话抽屉/, '手势提示');
+  assert.match(home, /override fun onDraw/, '空态插画用自绘，不引入图片资源');
+});
+
+test('原生首屏的三个按钮接到已有壳动作', () => {
+  assert.match(home, /shell\.openDrawer\(\)/, '选择电脑 / 别的电脑都要开抽屉');
+  assert.match(home, /shell\.scanAdd\(\)/, '添加电脑走扫码入口');
+  assert.match(home, /shell\.openSessionInMode\(/, '继续会话走会话入口');
+  assert.match(home, /last:/, '渲染要收最近一条会话');
+  assert.match(home, /server:/, '渲染要收机器名，避免会话卡片只有 id');
+});
+
+test('原生壳挂载首屏，并让它在原生模式无聊天页时挡住 WebView', () => {
+  assert.match(shell, /private var homeView: NativeHomeView\?/, '壳要持有首屏');
+  assert.match(shell, /homeView = NativeHomeView\(/, 'mount 里要建首屏');
+  assert.match(shell, /fun syncHome\(/, '要有统一的首屏显隐入口');
+  const fn = shell.slice(shell.indexOf('private fun syncHome('), shell.indexOf('private fun syncHome(') + 1200);
+  assert.match(fn, /bootstrap\.viewMode == "native"/, '只在原生模式显示');
+  assert.match(fn, /chatView\?\.open != true/, '聊天页开着时让位');
+  assert.match(fn, /View\.INVISIBLE/, '显示首屏时藏掉底下的 WebView 本地页');
+  assert.match(fn, /homeView\?\.render\(/, '把最近一条会话交给首屏画两态');
+});
+
+test('冷启动与切模式都要同步首屏，返回退出聊天页要回到首屏', () => {
+  const all = nativeSource();
+  const count = (all.match(/syncHome\(\)/g) || []).length;
+  assert.ok(count >= 6, `冷启动、快照、开会话、切模式、返回与抽屉联动都要同步首屏，实际 ${count} 处`);
+  assert.match(shell, /syncHome\(\)[\s\S]{0,80}\n  \}/, '至少有一处调用紧接在状态更新之后');
+});
+
+test('首屏可见时顶栏不显示已关会话的标题', () => {
+  const fn = shell.slice(shell.indexOf('private fun renderTopBar('), shell.indexOf('private fun renderTopBar(') + 700);
+  assert.match(fn, /chatView\?\.open == true/, '只有聊天页开着才把会话标题交给顶栏');
+  assert.match(fn, /sessionTitle\(\)/, '聊天页开着仍显示会话标题');
+  assert.match(fn, /null/, '首屏态传空标题，让顶栏退回机器名');
+});
+
+test('首屏可见时清掉底栏的聊天统计，不留上一条的进度条', () => {
+  const fn = shell.slice(shell.indexOf('fun refreshLive()'), shell.indexOf('fun refreshLive()') + 700);
+  assert.match(fn, /homeView/, '实时计数轮询要认首屏状态');
+  assert.match(fn, /renderLive\(null, null\)/, '首屏态清掉底栏胶囊');
+  assert.match(fn, /renderGoal\(false\)/, '首屏态清掉目标靶心');
+});
+
+test('首屏跟着抽屉平移，不留在原地露出半屏白', () => {
+  const fn = shell.slice(shell.indexOf('private fun applyShift('), shell.indexOf('private fun applyShift(') + 1600);
+  assert.match(fn, /homeView/, 'applyShift 要把首屏一起平移');
+});

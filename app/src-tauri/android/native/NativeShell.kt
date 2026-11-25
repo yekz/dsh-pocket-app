@@ -176,6 +176,12 @@ class NativeShell(
   private var chatView: NativeChatView? = null
 
   /**
+   * 原生首屏：原生模式没有打开的会话时盖住 WebView 本地页的那一屏。
+   * 与聊天页同级挂在正文区，两页互斥：聊天页开着就让位，关掉再回来。
+   */
+  private var homeView: NativeHomeView? = null
+
+  /**
    * 会话产物预览层：代码 / Markdown 在 App 内用它渲染，点和下载彻底分开。
    * 开着时独占返回键与横滑手势（panelSideFor 返回 0），避免被抽屉抢走。
    */
@@ -488,19 +494,35 @@ class NativeShell(
       },
     )
     chatView = chat
+
+    // 原生首屏：和聊天页同一层，两页互斥。冷启动无会话时它挡住底下那份 WebView 空态。
+    homeView = NativeHomeView(activity, this)
+    val home = homeView ?: return
+    home.visibility = View.GONE
+    host.addView(
+      home,
+      0,
+      FrameLayout.LayoutParams(ViewGroup.LayoutParams.MATCH_PARENT, ViewGroup.LayoutParams.MATCH_PARENT).apply {
+        topMargin = Theme.dp(activity, 54f)
+        bottomMargin = Theme.dp(activity, 56f)
+      },
+    )
+
     // 按顶栏/底栏的真实边界对一次 margin，消除写死的 54/56dp 与实际高度不符造成的空白。
     // 只按 bar.bottom / foot.top 量，不叠 ime（键盘交给 host 的 inset padding 统一处理）。
     val fitChatBars = {
       val bar = topBar
       val foot = footBar
-      val lp = chat.layoutParams as? FrameLayout.LayoutParams
-      if (bar != null && foot != null && lp != null && host.height > 0) {
-        val top = bar.bottom
-        val bottom = host.height - foot.top
-        if (top > 0 && bottom > 0 && (lp.topMargin != top || lp.bottomMargin != bottom)) {
-          lp.topMargin = top
-          lp.bottomMargin = bottom
-          chat.layoutParams = lp
+      val top = bar?.bottom ?: 0
+      val bottom = if (foot != null && host.height > 0) host.height - foot.top else 0
+      if (top > 0 && bottom > 0) {
+        for (v in listOf(chat, home)) {
+          val lp = v.layoutParams as? FrameLayout.LayoutParams ?: continue
+          if (lp.topMargin != top || lp.bottomMargin != bottom) {
+            lp.topMargin = top
+            lp.bottomMargin = bottom
+            v.layoutParams = lp
+          }
         }
       }
     }
@@ -522,6 +544,8 @@ class NativeShell(
     )
 
     NativeShellSink.add(this)
+    // 冷启动先画原生首屏，不让 WebView 本地页的空态抢先露出。
+    syncHome()
     // 先报网络类型再拉数据：手机上走蜂窝时，内网那条线注定白等一个超时。
     syncLanCapable()
     registerNetworkWatch()
@@ -559,6 +583,8 @@ class NativeShell(
     // 那种时序下 chatView.show() 取不到 WebView，藏不了；页面建好以后这里补一刀，
     // 否则网页整张贴在原生页上面，用户看到的是网页空态而不是聊天。
     if (chatView?.open == true) view.visibility = View.INVISIBLE
+    // 原生首屏也会盖住 WebView 本地页；WebView 晚于壳挂上来时在这里补齐。
+    syncHome()
     // 冷启动就是横屏时，竖轨的宽度得在拿到 WebView 后立刻让出来。
     applyRailSpace()
     // 只在自己切方向时让一次不够：转屏、窗口重排、Tauri 重新挂布局参数都会把边距
@@ -722,6 +748,7 @@ class NativeShell(
         bootstrap = if (viewModeToggledThisSession) parsed else parsed.copy(viewMode = "native")
         // 地址簿到齐才知道是不是原生模式：冷启动也要把底栏两端按键按模式收口。
         footBar?.setNativeChrome(bootstrap.viewMode == "native")
+        syncHome()
         renderTopBar()
         panels.renderSettings()
         // 原生模式：Rust 照常下发 nav 权威与中继目标，只跳过 WebView 导航。
@@ -777,6 +804,7 @@ class NativeShell(
     if (!nativeBootRestorePending) return
     if (chatView?.open == true || currentSessionId.isNotEmpty()) {
       nativeBootRestorePending = false
+      syncHome()
       return
     }
     val pick = newestSession() ?: return
@@ -1027,6 +1055,7 @@ class NativeShell(
         if (!alertsPrimed) primeAlerts(parsed) else maybeAlert(parsed)
         // 三栏与实时计数统一由这一处刷齐，别再各写一份组合漏掉顶栏。
         renderAllBars()
+        syncHome()
         done?.invoke()
       }
     }
@@ -1125,6 +1154,7 @@ class NativeShell(
       bootstrap = bootstrap.copy(viewMode = effectiveMode)
     }
     syncFootChrome()
+    syncHome()
     renderAllBars()
     // nav 换了机器：右栏积分跟着当前机器重选，不留在上一台。
     applyHostCredits()
@@ -1137,6 +1167,43 @@ class NativeShell(
    */
   private fun syncFootChrome() {
     footBar?.setNativeChrome(chatView?.open == true || bootstrap.viewMode == "native")
+  }
+
+  /**
+   * 首屏显隐的唯一入口。原生模式且没有聊天页打开时显示原生首页，并藏掉 WebView 本地页；
+   * 一旦聊天页打开（或切回网页模式）就让位，把 WebView 放回来。
+   *
+   * 「有上次会话」那一态的卡片数据取自同一份快照的最近一条非空会话，
+   * 没有就把空态画出来。两态共用一个 View，不另开一屏。
+   */
+  private fun syncHome() {
+    val home = homeView ?: return
+    val show = bootstrap.viewMode == "native" && chatView?.open != true
+    if (!show) {
+      home.visibility = View.GONE
+      return
+    }
+    val pick = newestSession()
+    val row = if (pick == null) null else newestSessionRow(pick.second)
+    homeView?.render(
+      if (pick == null || row == null) null else Triple(pick.first, pick.second, row),
+      nameOfServer(pick?.first.orEmpty()),
+    )
+    home.visibility = View.VISIBLE
+    // 底下的 WebView 本地页也有一个空态：不藏掉就成了两屏叠在一起。
+    currentWebView()?.visibility = View.INVISIBLE
+  }
+
+  /** 按 id 在快照里找那条会话，取不到就给空行，首屏还能画卡片的标题兜底。 */
+  private fun newestSessionRow(sessionId: String): SessionRow? {
+    for (server in snapshot.servers) {
+      for (ws in server.workspaces) {
+        for (s in ws.sessions) {
+          if (s.id == sessionId) return s
+        }
+      }
+    }
+    return null
   }
 
   /**
@@ -1161,7 +1228,9 @@ class NativeShell(
     // 横屏整屏都给页面用：0.3.85 在横屏把 #__pocket_top 整个 display:none 掉，
     // 因为那时正文已经是电脑版布局，机器名与延时没有位置也不该抢高度。
     topBar?.visibility = topBarVisibility()
-    topBar?.render(bootstrap, statuses, sessionTitle(), snapshotPlatform(), currentServerId, promptHint)
+    // 首屏态顶栏说的是「哪台电脑」，不是刚退回来的那条会话标题。
+    val title = if (chatView?.open == true) sessionTitle() else null
+    topBar?.render(bootstrap, statuses, title, snapshotPlatform(), currentServerId, promptHint)
   }
 
   /**
@@ -1194,6 +1263,12 @@ class NativeShell(
   private val liveTimeout = Runnable { liveInFlight = false }
 
   fun refreshLive() {
+    // 首屏盖住聊天页时，底栏不能继续挂上一条会话的进度条与目标计数。
+    if (homeView?.visibility == View.VISIBLE) {
+      footBar?.renderLive(null, null)
+      footBar?.renderGoal(false)
+      return
+    }
     val sessionId = currentSessionId
     if (sessionId.isEmpty()) {
       liveSnapshot = null
@@ -1363,7 +1438,7 @@ class NativeShell(
       // 只报目标不挂 React（app/src/main.js 的 viewMode 分支），所以不会盖住原生聊天页。
       // 顺序：先发导航让目标落地，再 show 起流。反了的话首波会撞上「端口已到、目标未到」的窗口。
       openSession(serverId, sessionId)
-      activity.runOnUiThread { chatView?.show(); syncFootChrome() }
+      activity.runOnUiThread { chatView?.show(); syncFootChrome(); syncHome() }
       return
     }
     openSession(serverId, sessionId)
@@ -1592,6 +1667,7 @@ class NativeShell(
       activity.runOnUiThread {
         chatView?.show()
         syncFootChrome()
+        syncHome()
       }
     } else {
       pendingChatTarget = true
@@ -1938,6 +2014,7 @@ class NativeShell(
         if (mode == "web") {
       chatView?.close()
       syncFootChrome()
+      syncHome()
     }
         // 空 sid（冷启动就在原生、还没开过会话）不能走 openResident：Rust 会把它当成
         // 「新建会话」造出一条空条目。这种情况退回 Rust 的会话屏落地页，让本地页自己续。
@@ -1978,6 +2055,7 @@ class NativeShell(
         if (mode == "native") {
       chatView?.show()
       syncFootChrome()
+      syncHome()
     }
         refreshBootstrap(force = true)
       }
@@ -2281,7 +2359,7 @@ class NativeShell(
     }
     val shift = leftPx - rightPx
     // 原生聊天页打开时也要跟着抽屉平移，否则抽屉推开后正文让位、聊天页却留在原地。
-    val targets = listOfNotNull(webView, topBar, footBar, chatView)
+    val targets = listOfNotNull(webView, topBar, footBar, chatView, homeView)
     if (durationMs <= 0L) {
       targets.forEach { it.translationX = shift }
       return
@@ -2614,6 +2692,7 @@ class NativeShell(
     if (chatView?.open == true) {
       chatView?.close()
       syncFootChrome()
+      syncHome()
       return true
     }
     if (panels.handleBack()) return true

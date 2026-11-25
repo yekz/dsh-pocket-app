@@ -62,7 +62,11 @@ test('横屏视口只让出右侧竖轨，抽屉不再改页面宽度', () => {
   const land = shift.slice(shift.indexOf('if (isLandscape())'), shift.indexOf('val shift ='));
   assert.match(land, /setMargin\(0, railPx\(\), 0L\)/, 'applyShift 横屏分支只对一次竖轨宽度，正文不位移');
   assert.match(land, /return/, '横屏分支到 setMargin 就结束，不进位移那段');
-  assert.match(shift, /listOfNotNull\(webView, topBar, footBar, chatView\)/, '竖屏下原生聊天页也要跟抽屉一起平移');
+  assert.match(
+    shift,
+    /listOfNotNull\(webView, topBar, footBar, chatView, homeView\)/,
+    '竖屏下原生聊天页与首屏都要跟抽屉一起平移',
+  );
 });
 
 test('横屏抽屉是覆盖式：不位移 WebView、不物理窄化', () => {
