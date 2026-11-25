@@ -158,8 +158,10 @@ class NativeChatView(private val activity: Activity, private val shell: ShellAct
     private const val ROUND_SUMMARY_ROW_GAP_DP = 4f
     /** 耗时榜最多五行，与后端 topTools 的上限对齐。 */
     private const val ROUND_SUMMARY_TOP_LIMIT = 5
-    /** 查看/下载按钮的可点区：纯文字按钮，18dp 高由文字行高决定，不再撑大产物行。 */
+    /** 下载图标的点击区：18dp 方形，图标居中，行高不被按钮撑大。 */
     private const val ROUND_SUMMARY_ACT_DP = 18f
+    /** 下载图标的视觉尺寸：比点击区小一档，与 10sp 标签同高。 */
+    private const val ROUND_SUMMARY_ICON_DP = 12f
     /** 卡片的 view tag：同轮重画先按它撤掉旧卡，不叠两张。 */
     private const val ROUND_SUMMARY_TAG = "native-round-summary"
   }
@@ -1027,7 +1029,7 @@ class NativeChatView(private val activity: Activity, private val shell: ShellAct
   /**
    * 本轮总结卡：turn/end 后挂在当轮 block 末尾，随该轮滚动；换会话 msgRoot.removeAllViews 自动清。
    *
-   * 页眉点一下折统计区（三数 / token 明细 / 耗时 Top5），产物区常驻，逐项带查看与下载。
+   * 页眉点一下折统计区（三数 / token 明细 / 耗时 Top5），产物区常驻，点文件名预览、点图标下载。
    * 后端缺省字段是 null：这里整格不建，不画 0 也不画占位符。最近一句用户消息已收进顶栏副标题，两者互不干扰。
    */
   /**
@@ -1309,21 +1311,15 @@ class NativeChatView(private val activity: Activity, private val shell: ShellAct
           orientation = LinearLayout.HORIZONTAL
           gravity = Gravity.CENTER_VERTICAL
         }
-        row.addView(Theme.text(activity, ROUND_SUMMARY_TEXT_SP, palette.clayText).apply {
+        // 文件名本身是预览入口；三段文字共用中线且去掉字体留白，大小与图标不再上下错开。
+        val fileName = Theme.text(activity, ROUND_SUMMARY_TEXT_SP, palette.clayText).apply {
           text = display
           maxLines = 1
           ellipsize = TextUtils.TruncateAt.END
-        }, LinearLayout.LayoutParams(0, ViewGroup.LayoutParams.WRAP_CONTENT, 1f))
-        if (a.size != null) {
-          row.addView(Theme.text(activity, ROUND_SUMMARY_LABEL_SP, palette.faint, Theme.Face.MONO).apply {
-            text = artifactSize(a.size)
-            maxLines = 1
-          }, LinearLayout.LayoutParams(
-            ViewGroup.LayoutParams.WRAP_CONTENT, ViewGroup.LayoutParams.WRAP_CONTENT,
-          ).apply { marginStart = Theme.dp(activity, GAP_XS) })
-        }
-        val viewBtn = Theme.text(activity, ROUND_SUMMARY_LABEL_SP, palette.clayText, Theme.Face.SANS_BOLD).apply {
-          text = "查看"
+          gravity = Gravity.CENTER_VERTICAL
+          includeFontPadding = false
+          isClickable = true
+          isFocusable = true
           contentDescription = "查看 $display"
           setOnClickListener {
             if (a.path.isNotEmpty() && base.isNotEmpty()) {
@@ -1332,11 +1328,25 @@ class NativeChatView(private val activity: Activity, private val shell: ShellAct
             }
           }
         }
-        row.addView(viewBtn, LinearLayout.LayoutParams(
-          ViewGroup.LayoutParams.WRAP_CONTENT, Theme.dp(activity, ROUND_SUMMARY_ACT_DP),
-        ).apply { marginStart = Theme.dp(activity, GAP_XS) })
-        val downloadBtn = Theme.text(activity, ROUND_SUMMARY_LABEL_SP, palette.clayText, Theme.Face.SANS_BOLD).apply {
-          text = "下载"
+        row.addView(fileName, LinearLayout.LayoutParams(0, ViewGroup.LayoutParams.WRAP_CONTENT, 1f))
+        if (a.size != null) {
+          row.addView(Theme.text(activity, ROUND_SUMMARY_LABEL_SP, palette.faint, Theme.Face.MONO).apply {
+            text = artifactSize(a.size)
+            maxLines = 1
+            gravity = Gravity.CENTER_VERTICAL
+            includeFontPadding = false
+          }, LinearLayout.LayoutParams(
+            ViewGroup.LayoutParams.WRAP_CONTENT, ViewGroup.LayoutParams.WRAP_CONTENT,
+          ).apply { marginStart = Theme.dp(activity, GAP_XS) })
+        }
+        val downloadBtn = FrameLayout(activity).apply {
+          addView(Glyphs.Download(activity, palette.clayText, ROUND_SUMMARY_ICON_DP),
+            FrameLayout.LayoutParams(
+              Theme.dp(activity, ROUND_SUMMARY_ICON_DP), Theme.dp(activity, ROUND_SUMMARY_ICON_DP),
+              Gravity.CENTER,
+            ))
+          isClickable = true
+          isFocusable = true
           contentDescription = "下载 $display"
           setOnClickListener {
             if (a.path.isNotEmpty() && base.isNotEmpty()) {
@@ -1346,7 +1356,7 @@ class NativeChatView(private val activity: Activity, private val shell: ShellAct
           }
         }
         row.addView(downloadBtn, LinearLayout.LayoutParams(
-          ViewGroup.LayoutParams.WRAP_CONTENT, Theme.dp(activity, ROUND_SUMMARY_ACT_DP),
+          Theme.dp(activity, ROUND_SUMMARY_ACT_DP), Theme.dp(activity, ROUND_SUMMARY_ACT_DP),
         ).apply { marginStart = Theme.dp(activity, GAP_XS) })
         artifactsBox.addView(row, lpWrap(GAP_XS))
       }

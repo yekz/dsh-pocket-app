@@ -113,18 +113,26 @@ test('页眉点击只折叠统计区，产物区常驻不进折叠容器', () =>
   assert.match(card, /data\.top\.take\(ROUND_SUMMARY_TOP_LIMIT\)/, 'Top5 只取前五');
 });
 
-test('每项产物同时有查看与下载按钮，URL 复用产物端点常量', () => {
+test('文件名点开预览，下载图标落盘，URL 复用产物端点常量', () => {
   const card = bodyOf(chatView, 'fun renderRoundSummary(');
-  assert.match(card, /text = "查看"/, '眼睛/查看按钮存在');
-  assert.match(card, /text = "下载"/, '下载按钮存在');
-  assert.match(card, /contentDescription = "查看/, '查看按钮有无障碍标签');
-  assert.match(card, /contentDescription = "下载/, '下载按钮有无障碍标签');
-  assert.match(card, /RightDrawerView\.ARTIFACT_PREVIEW_PATH/, '预览端点复用既有常量');
-  assert.match(card, /RightDrawerView\.FILE_DOWNLOAD_PATH/, '下载端点复用既有常量');
-  assert.match(card, /Uri\.encode\(/, '路径与文件名做 URL 编码');
+  const at = card.indexOf('for (a in data.artifacts)');
+  assert.ok(at > 0, '找不到产物行循环');
+  const row = card.slice(at);
+  assert.doesNotMatch(row, /text = "查看"/, '不再画「查看」按钮');
+  assert.doesNotMatch(row, /text = "下载"/, '下载文字换成图标');
+  assert.match(row, /val fileName = Theme\.text\(/, '文件名是独立 TextView');
+  const nameAt = row.indexOf('val fileName = Theme.text(');
+  assert.match(row.slice(nameAt, nameAt + 900), /setOnClickListener/,
+    '文件名本身挂点击，不再依赖旁边的按钮');
+  assert.ok(row.includes('contentDescription = "查看 $display"'), '文件名带预览无障碍标签');
+  assert.match(row, /Glyphs\.Download\(/, '下载按钮用自绘图标');
+  assert.ok(row.includes('contentDescription = "下载 $display"'), '下载图标带无障碍标签');
+  assert.match(row, /RightDrawerView\.ARTIFACT_PREVIEW_PATH/, '预览端点复用既有常量');
+  assert.match(row, /RightDrawerView\.FILE_DOWNLOAD_PATH/, '下载端点复用既有常量');
+  assert.match(row, /Uri\.encode\(/, '路径与文件名做 URL 编码');
   assert.match(card, /hostFor\(port\)/, '产物 URL 的回环 IP 跟 port 走');
-  assert.match(card, /shell\.showArtifactPreview\(/, '查看走 App 内预览');
-  assert.match(card, /shell\.downloadArtifact\(/, '下载走系统下载器');
+  assert.match(row, /shell\.showArtifactPreview\(/, '点文件名走 App 内预览');
+  assert.match(row, /shell\.downloadArtifact\(/, '点图标走系统下载器');
 });
 
 test('缺省字段隐藏该格，不画 0 或破折号占位', () => {

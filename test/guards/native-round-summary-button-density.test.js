@@ -1,5 +1,5 @@
-// 总结卡产物行的查看/下载按钮不要边框与固定高度：截图里两个圆角块把行高撑大。
-// 修法：去掉背景、固定 30dp 高度与内边距，改成纯文字按钮 + 可点区靠文字行高。
+// 总结卡产物行的紧凑版式：文件名可点预览，下载是图标，三者同排居中。
+// 截图曾暴露两处问题：文字按钮的圆角块把行高撑大；按钮文字与文件名、大小不在同一条中线。
 import test from 'node:test';
 import assert from 'node:assert/strict';
 import { readNative } from '../helpers/native-source.js';
@@ -21,36 +21,49 @@ function bodyOf(source, signature) {
   throw new Error('函数没有闭合：' + signature);
 }
 
-test('查看/下载按钮无背景无圆角框', () => {
+function artifactRow() {
   const card = bodyOf(chat, 'internal fun renderRoundSummary(');
-  for (const label of ['查看', '下载']) {
-    const idx = card.indexOf('text = "' + label + '"');
-    assert.ok(idx >= 0, '找不到按钮：' + label);
-    const btn = card.slice(idx - 120, idx + 700);
-    assert.doesNotMatch(btn, /background\s*=\s*Theme\.rounded/, label + ' 不应有圆角背景');
-    assert.doesNotMatch(btn, /setPadding\(/, label + ' 不应有内边距');
-  }
+  const at = card.indexOf('for (a in data.artifacts)');
+  assert.ok(at > 0, '找不到产物行循环');
+  return card.slice(at);
+}
+
+test('产物行没有文字按钮，也没有圆角块与固定文字按钮高度', () => {
+  const row = artifactRow();
+  assert.doesNotMatch(row, /text = "查看"|text = "下载"/, '不再画「查看」「下载」文字');
+  assert.doesNotMatch(row, /background\s*=\s*Theme\.rounded/, '产物行不画按钮边框');
+  assert.doesNotMatch(row, /ROUND_SUMMARY_BTN_DP/, '不写死旧文字按钮高度');
 });
 
-test('按钮不再固定 30dp 高度，行高由文字决定', () => {
-  const card = bodyOf(chat, 'internal fun renderRoundSummary(');
-  const idx = card.indexOf('text = "查看"');
-  const btn = card.slice(idx, idx + 900);
-  assert.doesNotMatch(btn, /ROUND_SUMMARY_BTN_DP/, '按钮布局不应写死高度');
-  // 点击区仍有最小高度，但比 30dp 小（文字 10sp + 上下各 2dp ≈ 18dp）。
+test('文件名、大小与下载图标按同一条中线对齐', () => {
+  const row = artifactRow();
+  assert.match(row, /gravity = Gravity\.CENTER_VERTICAL/, '产物行按中线对齐');
+  assert.ok((row.match(/gravity = Gravity\.CENTER_VERTICAL/g) || []).length >= 3,
+    '文件名、大小、图标三者各自居中');
+  assert.ok((row.match(/includeFontPadding = false/g) || []).length >= 2,
+    '两段文字都关掉字体留白，避免基线错开');
+});
+
+test('下载图标有独立 tap 区，视觉尺寸小于点击区', () => {
+  const row = artifactRow();
   assert.match(chat, /ROUND_SUMMARY_ACT_DP\s*=\s*(1[0-9]|2[0-6])f/, '要有更小的点击区常量');
+  assert.match(chat, /ROUND_SUMMARY_ICON_DP\s*=\s*1[0-2]f/, '图标尺寸常量比点击区小');
+  const at = row.indexOf('Glyphs.Download(');
+  assert.ok(at > 0, '找不到下载图标');
+  assert.match(row.slice(at - 200, at + 900), /ROUND_SUMMARY_ACT_DP/,
+    '图标外层保留点击区，图标本身不撑开行高');
 });
 
 test('产物行不再统一加上下 padding，行距压紧', () => {
-  const card = bodyOf(chat, 'internal fun renderRoundSummary(');
-  const rowStart = card.indexOf('val row = LinearLayout(activity).apply {');
-  assert.ok(rowStart >= 0, '找不到产物行');
-  const row = card.slice(rowStart, rowStart + 500);
-  assert.doesNotMatch(row, /setPadding\(0, Theme\.dp\(activity, GAP_XS\)/, '产物行不应再有 4dp 上下 padding');
+  const row = artifactRow();
+  assert.doesNotMatch(row, /setPadding\(0, Theme\.dp\(activity, GAP_XS\)/,
+    '产物行不应再有 4dp 上下 padding');
 });
 
-test('查看/下载点击行为仍在', () => {
-  const card = bodyOf(chat, 'internal fun renderRoundSummary(');
-  assert.match(card, /showArtifactPreview\(/, '查看仍开预览');
-  assert.match(card, /downloadArtifact\(/, '下载仍落盘');
+test('点击行为仍在：文件名开预览，图标落盘', () => {
+  const row = artifactRow();
+  assert.match(row, /fileName[\s\S]{0,900}setOnClickListener[\s\S]{0,300}showArtifactPreview\(/,
+    '点文件名开预览');
+  assert.match(row, /Glyphs\.Download[\s\S]{0,900}setOnClickListener[\s\S]{0,300}downloadArtifact\(/,
+    '点图标开始下载');
 });

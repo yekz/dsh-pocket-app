@@ -859,6 +859,10 @@ object Glyphs {
   class Send(context: Context, color: Int, sizeDp: Float = 17f, weightDp: Float = 2f) :
     Path24(context, color, sizeDp, weightDp, "M12 19V5M6 11l6-6 6 6")
 
+  /** 向下箭头落盘：产物行的下载动作。path 与设计稿 .rc-arts .act 的下载按钮同形。 */
+  class Download(context: Context, color: Int, sizeDp: Float = 12f) :
+    Path24(context, color, sizeDp, 1.8f, "M12 3v11m0 0l-4-4m4 4l4-4M4 17v2a2 2 0 0 0 2 2h12a2 2 0 0 0 2-2v-2")
+
   /**
    * 生成中图标：缺口圆环，持续旋转。设计稿 .send-btn .spinner 是一圈 2px 描边、右边缺一段。
    * 用 ValueAnimator 而不是 XML anim：本页所有图标都是自绘 View，不引动画资源。
