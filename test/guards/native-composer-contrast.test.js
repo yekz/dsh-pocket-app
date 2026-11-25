@@ -75,7 +75,7 @@ test('输入框靠容器色差与阴影识别边界，不用高对比硬描边',
     const stroke = hexOf(p, 'composerStroke');
     assert.ok(contrast(box, paper) >= 1.15,
       `${name}: 容器对背景 ${contrast(box, paper).toFixed(2)}:1 要能拉开层次`);
-    // 浅色用极淡描边 + elevation 的柔和阴影；深色仍靠描边，但不再要求 3:1 硬边。
+    // 靠容器底色与纸色的明度差标边界，不要求 3:1 硬边。
     assert.ok(contrast(stroke, paper) >= 1.05,
       `${name}: 描边对背景 ${contrast(stroke, paper).toFixed(2)}:1 至少可辨`);
   }
@@ -92,7 +92,7 @@ test('composerBox 用底色 + 阴影，不画硬描边，且只作用于输入�
   const block = chat.slice(start, next);
   assert.match(block, /Theme\.rounded\([\s\S]*?palette\.composerBox/, '用专用底色');
   assert.doesNotMatch(block, /palette\.composerStroke/, '不画硬描边');
-  assert.match(block, /elevation\s*=\s*Theme\.dp\(/, '带阴影');
+  assert.doesNotMatch(block, /elevation\s*=\s*Theme\.dp\(/, '不画 elevation 灰影');
   // 旧的无描边写法不能残留。
   assert.doesNotMatch(block, /Theme\.rounded\(palette\.surface2, Theme\.dp\(activity, 18f\)\.toFloat\(\)\)/,
     '旧的无描边输入框不能残留');

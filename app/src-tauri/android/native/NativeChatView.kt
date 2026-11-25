@@ -425,33 +425,27 @@ class NativeChatView(private val activity: Activity, private val shell: ShellAct
     root.addView(queueDock, LinearLayout.LayoutParams(
       ViewGroup.LayoutParams.MATCH_PARENT, ViewGroup.LayoutParams.WRAP_CONTENT,
     ).apply {
-      // 与 composer 的 setPadding(10dp) 同宽，否则坞贴满屏宽、输入框却内缩。
-      marginStart = Theme.dp(activity, 10f)
-      marginEnd = Theme.dp(activity, 10f)
+      // 与 composer 的 setPadding(14dp) 同宽，否则坞贴满屏宽、输入框却内缩。
+      marginStart = Theme.dp(activity, 14f)
+      marginEnd = Theme.dp(activity, 14f)
     })
 
     // 输入区：设计稿 composer-box（圆角 18dp）+ 底部一排圆钮 + 统计行。
     val composer = LinearLayout(activity).apply {
       orientation = LinearLayout.VERTICAL
       setBackgroundColor(palette.paper)
-      setPadding(Theme.dp(activity, 10f), Theme.dp(activity, 2f), Theme.dp(activity, 10f), Theme.dp(activity, 2f))
+      // 左右 14dp：圆角胶囊两端要留足余量，10dp 时视觉上会被裁掉一点。
+      setPadding(Theme.dp(activity, 14f), Theme.dp(activity, 2f), Theme.dp(activity, 14f), Theme.dp(activity, 2f))
     }
     composerRoot = composer
     val box = LinearLayout(activity).apply {
       orientation = LinearLayout.VERTICAL
       // 专用底色 + 描边：surface2 对 paper 只有 1.1:1，输入框边界等于隐形。
-      // 不画描边：描边在浅色底上是硬边，破坏柔和质感。靠专用底色与 elevation 阴影标边界。
+      // 不画描边也不画 elevation 阴影：浅色底上 elevation 会显出一圈灰影，质感差。
+      // 靠专用底色与纸色的明度差标边界，深浅主题表现一致。
       // 半径取收起态高度的一半：输入框收起后只剩 32dp 工具行 + 上下各 5dp padding，
       // 42dp 高的盒子配 21dp 圆角，左右两端正好是半圆弧。
       background = Theme.rounded(palette.composerBox, Theme.dp(activity, COMPOSER_RADIUS_DP).toFloat())
-      // 阴影跟随圆角轮廓：默认 outline 按矩形算，浅色底上会在圆角外画出一块方灰边。
-      outlineProvider = object : ViewOutlineProvider() {
-        override fun getOutline(view: View, outline: Outline) {
-          outline.setRoundRect(0, 0, view.width, view.height, Theme.dp(activity, COMPOSER_RADIUS_DP).toFloat())
-        }
-      }
-      clipToOutline = false
-      elevation = Theme.dp(activity, 2f).toFloat()
       setPadding(Theme.dp(activity, 10f), Theme.dp(activity, 8f), Theme.dp(activity, 10f), Theme.dp(activity, 5f))
     }
     composerBox = box
@@ -1838,19 +1832,17 @@ class NativeChatView(private val activity: Activity, private val shell: ShellAct
 
   /**
    * user/message 实时帧：外部会话（含网页/桌面同源会话）的用户消息要即时上屏。
-   * 只认 source.kind == user，与 lib/native/history.mjs 的判据一致；
+   * 与 lib/native/history.mjs 同口径：非 user 来源逐条画上下文注入行；
    * 文本与本地已发快照相同就跳过，避免 send() 本地气泡重复。
    */
   private fun handleUserMessage(data: JSONObject?) {
     val d = data ?: return
     val source = d.optJSONObject("source")
     val kind = source?.optString("kind", "") ?: ""
-    // 上下文注入（runtime-context）：网页版显示成「上下文注入」折叠行，App 也要画。
-    if (kind == "runtime-context") {
-      addContextInjection(source)
+    if (kind != "user") {
+      addContextInjection(source, kind)
       return
     }
-    if (kind != "user") return
     val text = textOfContent(d.optJSONArray("content")) ?: d.optString("text", "")
     if (text.isEmpty()) return
     // 本地发出的消息进过队列：帧到达才算真正上屏，此刻才画气泡（带原缩略图）。
@@ -1862,14 +1854,14 @@ class NativeChatView(private val activity: Activity, private val shell: ShellAct
     addUser(text)
   }
 
-  /** 上下文注入行：标签「上下文注入」，展开显示 source.sections[] 的 name + text。 */
-  private fun addContextInjection(source: JSONObject?) {
+  /**
+   * 上下文注入行：标题取 source.kind，展开显示 sections[] 或模型可见正文。
+   * 网页版逐条渲染所有非 user 来源，这里按同一口径，不按首个 section 猜标题。
+   */
+  private fun addContextInjection(source: JSONObject?, kind: String) {
     val sections = source?.optJSONArray("sections") ?: JSONArray()
     val turn = currentTurn()
-    // 预览取第一个 section 的 name（如 working-directory:current）。
-    val firstName = if (sections.length() > 0) sections.optJSONObject(0)?.optString("name", "") ?: "" else ""
-    val row = addRow(turn, "context", firstName.ifEmpty { "系统上下文" }, "上下文注入")
-    // 用统一渲染管线：sections 拼成 markdown，段间距由 renderInto 的 4dp ParagraphGap 控制。
+    val row = addRow(turn, "context", kind.ifEmpty { "上下文注入" }, "上下文注入")
     val md = StringBuilder()
     for (i in 0 until sections.length()) {
       val sec = sections.optJSONObject(i) ?: continue
@@ -1879,7 +1871,11 @@ class NativeChatView(private val activity: Activity, private val shell: ShellAct
       if (name.isNotEmpty()) md.append("· ").append(name).append("\n")
       md.append(text)
     }
-    // renderInto 落到 row.detail（LinearLayout），与正文/思考同一套行距与段间距。
+    if (md.isEmpty()) {
+      val text = source?.optJSONArray("content")?.let { textOfContent(it) }.orEmpty()
+      md.append(text)
+    }
+    if (md.isEmpty()) md.append("（无可见正文）")
     Markdown.renderInto(activity, palette, row.detail, md.toString(), thinking = false,
       onLink = { url -> shell.openExternal(url) })
     finishRow(row)

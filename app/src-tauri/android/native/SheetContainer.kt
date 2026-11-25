@@ -5,6 +5,7 @@ import android.view.Gravity
 import android.view.View
 import android.widget.FrameLayout
 import android.widget.LinearLayout
+import android.widget.ScrollView
 
 /**
  * 共用浮层容器：底栏浮窗与输入区三个面板（加号 / 权限 / 模型）统一用这一套外壳。
@@ -19,6 +20,8 @@ internal class SheetContainer(private val activity: Activity) {
 
   val scrim: View = View(activity)
   val sheet: LinearLayout = LinearLayout(activity)
+  /** 滚动容器直接挂 sheet：滚动条贴外框右缘，不贴内层内容卡片。 */
+  val scroller: ScrollView = ScrollView(activity)
   val grab: LinearLayout = LinearLayout(activity)
   private val grabLine: View = View(activity)
 
@@ -40,6 +43,11 @@ internal class SheetContainer(private val activity: Activity) {
     grab.addView(grabLine, LinearLayout.LayoutParams(Theme.dp(activity, 32f), Theme.dp(activity, 3f)))
     sheet.addView(grab, LinearLayout.LayoutParams(
       FrameLayout.LayoutParams.MATCH_PARENT, FrameLayout.LayoutParams.WRAP_CONTENT,
+    ))
+
+    scroller.overScrollMode = View.OVER_SCROLL_NEVER
+    sheet.addView(scroller, LinearLayout.LayoutParams(
+      FrameLayout.LayoutParams.MATCH_PARENT, 0, 1f,
     ))
   }
 

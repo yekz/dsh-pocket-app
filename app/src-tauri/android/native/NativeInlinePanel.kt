@@ -73,10 +73,8 @@ internal class NativeInlinePanel(
     val view = card ?: return
     view.parent?.let { (it as? ViewGroup)?.removeView(view) }
     scrim?.let { s -> s.parent?.let { (it as? ViewGroup)?.removeView(s) } }
-    // 共用壳里的内容要摘掉，只留抓手，下次 show 才能重新挂。
-    while (container.sheet.childCount > 1) {
-      container.sheet.removeViewAt(container.sheet.childCount - 1)
-    }
+    // 只清滚动容器里的内容卡片；sheet 里的抓手与滚动容器本身保留，下次 show 复用。
+    container.scroller.removeAllViews()
     scrim = null
     card = null
     searchBox = null
@@ -128,14 +126,8 @@ internal class NativeInlinePanel(
       val lp = child.layoutParams as? ViewGroup.MarginLayoutParams
       contentH += child.measuredHeight + (lp?.topMargin ?: 0) + (lp?.bottomMargin ?: 0)
     }
-    val list = listHost
-    if (list != null) {
-      // 列表可用宽要扣掉卡片左右内边距（各 11f），否则文字按更宽测量、
-      // 实际布局时换行，内容高度被算小——四项面板也会触发滚动。
-      val w = View.MeasureSpec.makeMeasureSpec(width - Theme.dp(activity, 38f), View.MeasureSpec.EXACTLY)
-      list.measure(w, View.MeasureSpec.makeMeasureSpec(0, View.MeasureSpec.UNSPECIFIED))
-      contentH += list.measuredHeight
-    }
+    // 列表已在上面的循环里按内容卡片子 View 测过一次，不再单独测——
+    // 重复测量会把内容高度算大，面板底部空出一大截。
     // sheet 里还有抓手与下方包围，总高要算进去，否则内容区被压矮触发滚动。
     val panelHeight = (minOf(contentH, available).coerceAtLeast(Theme.dp(activity, 96f)) +
       container.grabHeight() + Theme.dp(activity, 8f))
@@ -146,10 +138,11 @@ internal class NativeInlinePanel(
     // 内联面板贴输入区上方，不走容器默认的贴底定位，只复用它的两层 View 与配色。
     container.paint()
     container.scrim.setOnClickListener { dismiss() }
-    // 内容卡片（paper 底）挂进共用壳（surface2 底），左右下各留 8dp 包围，
-    // 与底栏浮窗的 cards 内边距一致，不贴外壳边缘。
-    container.addContent(panel, LinearLayout.LayoutParams(
-      LinearLayout.LayoutParams.MATCH_PARENT, 0, 1f,
+    // 内容卡片（paper 底）挂进外壳的滚动容器，滚动条贴外框右缘；
+    // 左右下各留 8dp 包围，与底栏浮窗的 cards 内边距一致。
+    container.scroller.removeAllViews()
+    container.scroller.addView(panel, FrameLayout.LayoutParams(
+      FrameLayout.LayoutParams.MATCH_PARENT, FrameLayout.LayoutParams.WRAP_CONTENT,
     ).apply {
       leftMargin = Theme.dp(activity, 8f)
       rightMargin = Theme.dp(activity, 8f)
@@ -214,14 +207,9 @@ internal class NativeInlinePanel(
         config.groups.forEach { group -> addGroup(this, group) }
       }
       listHost = list
-      addView(ScrollView(activity).apply {
-        layoutParams = LinearLayout.LayoutParams(
-          LinearLayout.LayoutParams.MATCH_PARENT, 0, 1f,
-        )
-        isFillViewport = true
-        addView(list)
-      }, LinearLayout.LayoutParams(
-        LinearLayout.LayoutParams.MATCH_PARENT, 0, 1f,
+      // 列表直接挂内容卡片；滚动容器在外层 sheet 上，滚动条贴外框右缘。
+      addView(list, LinearLayout.LayoutParams(
+        LinearLayout.LayoutParams.MATCH_PARENT, ViewGroup.LayoutParams.WRAP_CONTENT,
       ))
     }
   }

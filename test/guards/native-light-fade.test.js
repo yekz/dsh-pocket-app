@@ -18,5 +18,5 @@ test('输入框不画硬描边，靠底色与柔和阴影', () => {
   const block = src.slice(start, end);
   assert.match(block, /palette\.composerBox/, '用专用底色');
   assert.doesNotMatch(block, /palette\.composerStroke/, '不画描边');
-  assert.match(block, /elevation\s*=\s*Theme\.dp\(/, '保留柔和阴影');
+  assert.doesNotMatch(block, /elevation\s*=\s*Theme\.dp\(/, '不画 elevation 灰影，靠底色差');
 });
