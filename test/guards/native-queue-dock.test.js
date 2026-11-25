@@ -25,10 +25,23 @@ test('三个动作按钮用同一工厂、同一图标尺寸', () => {
   }
 });
 
-test('发送时排队消息不重复画进消息流', () => {
+test('发送成功才刷新队列坞，排队消息不重复画进消息流', () => {
   const start = view.indexOf('private fun send(');
   assert.notEqual(start, -1, 'send 入口');
-  const send = view.slice(start, start + 1600);
-  assert.doesNotMatch(send, /addUser\(/, '发送成功进队列前不能先画本地气泡');
-  assert.match(send, /loadQueue\(\)/, '发送后刷新队列坞');
+  const open = view.indexOf('{', start + 'private fun send('.length);
+  let depth = 0;
+  let end = -1;
+  for (let i = open; i < view.length; i += 1) {
+    if (view[i] === '{') depth += 1;
+    else if (view[i] === '}') {
+      depth -= 1;
+      if (depth === 0) { end = i + 1; break; }
+    }
+  }
+  assert.notEqual(end, -1, 'send 函数闭合');
+  const send = view.slice(start, end);
+  const successAt = send.indexOf('} else {');
+  assert.notEqual(successAt, -1, 'send 有成功分支');
+  assert.doesNotMatch(send.slice(0, successAt), /addUser\(/, '成功前不能先画本地气泡');
+  assert.match(send.slice(successAt), /loadQueue\(\)/, '发送成功后刷新队列坞');
 });

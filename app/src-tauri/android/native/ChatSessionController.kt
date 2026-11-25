@@ -224,6 +224,12 @@ internal class ChatSessionController(
     return pending
   }
 
+  /** 发送失败时撤掉本条快照：草稿还在输入框里，重试要重新登记，不能被旧快照顶掉。 */
+  fun dropPending(text: String) {
+    val pending = pendingLocal.firstOrNull { it.text == text } ?: return
+    pendingLocal.remove(pending)
+  }
+
   /** 历史重画后全量交出快照，由 View 补回气泡，随后清掉已落盘的部分。 */
   fun drainPending(): List<PendingLocal> {
     val out = pendingLocal.toList()

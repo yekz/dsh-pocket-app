@@ -208,6 +208,14 @@ class NativeChatView(private val activity: Activity, private val shell: ShellAct
   /** 模型胶囊第一行：供应商名（第二行是 modelLabel 模型名+倍率）。 */
   private val modelProviderLabel: TextView
   private val stateLine: TextView
+  /**
+   * 发送失败提示：贴着消息区下沿常驻，直到用户点掉或下一次发送成功。
+   *
+   * 原来只弹一条 2 秒的 Toast，真机上关掉就什么都不剩，用户既不知道失败原因、
+   * 也不知道草稿还在。这与 [stateLine] 分开：那是连接进度的临时状态，
+   * 收起输入栏就藏，失败原因收起也要看得见。
+   */
+  private lateinit var sendErrorLine: TextView
   private val composerMeta: TextView
   private var composerExpanded = false
   /** 提问卡与能力弹层：模型列表、斜杠命令共用一套底部弹层。 */
@@ -604,7 +612,20 @@ class NativeChatView(private val activity: Activity, private val shell: ShellAct
       topMargin = Theme.dp(activity, 6f)
       bottomMargin = Theme.dp(activity, 6f)
     })
-    // 顺序固定：图片条 → 输入框 → 状态行 → 统计行（统计行在输入框下方）。
+    // 发送失败提示：排在 composer 最上面，紧贴消息区下沿。收起态也常驻，
+    // 因为失败原因不能只在展开输入栏时看得见；点一下收起，下一次发送成功自动清掉。
+    sendErrorLine = Theme.text(activity, 11f, palette.blocked).apply {
+      visibility = View.GONE
+      setPadding(Theme.dp(activity, 10f), Theme.dp(activity, 2f), Theme.dp(activity, 10f), Theme.dp(activity, 2f))
+      // 长错误（HTTP 码 + 响应体片段）要能整段复制给排障，选择交给 TextView 自己。
+      setTextIsSelectable(true)
+      contentDescription = "发送失败提示，点一下收起"
+      setOnClickListener { clearSendError() }
+    }
+    composer.addView(sendErrorLine, 0, LinearLayout.LayoutParams(
+      ViewGroup.LayoutParams.MATCH_PARENT, ViewGroup.LayoutParams.WRAP_CONTENT,
+    ))
+    // 顺序固定：失败提示 → 图片条 → 输入框 → 状态行 → 统计行（统计行在输入框下方）。
     composer.addView(box, LinearLayout.LayoutParams(
       ViewGroup.LayoutParams.MATCH_PARENT, ViewGroup.LayoutParams.WRAP_CONTENT,
     ))
@@ -855,6 +876,8 @@ class NativeChatView(private val activity: Activity, private val shell: ShellAct
   private fun resetForSession() {
     // 等目标的时间不能跨会话累计：新一轮从零开始等，否则旧会话的等待会吃掉新会话的窗口。
     relayWaitStartMs = 0L
+    // 上一会话的发送失败原因属于那一条会话，不能跟着新会话继续挂着。
+    clearSendError()
     // 换会话先摘掉在途节流：不清会把上一轮的正文画进新会话的第一轮。
     removeCallbacks(flushTick)
     removeCallbacks(liveTick)
@@ -949,6 +972,23 @@ class NativeChatView(private val activity: Activity, private val shell: ShellAct
   private fun state(text: String) {
     stateLine.text = text
     stateLine.visibility = if (text.isEmpty() || !composerExpanded) View.GONE else View.VISIBLE
+  }
+
+  /**
+   * 发送失败留一条常驻提示：写清原因，直到用户点掉或下一次发送成功。
+   *
+   * 占位用 GONE/VISIBLE 而不是空文本：空文本的 TextView 仍占一行高度，
+   * 输入区会凭空高出一截。
+   */
+  private fun showSendError(detail: String) {
+    val reason = detail.trim()
+    sendErrorLine.text = if (reason.isEmpty()) "发送失败：原因未知，点一下收起重试" else "发送失败：$reason"
+    sendErrorLine.visibility = View.VISIBLE
+  }
+
+  private fun clearSendError() {
+    sendErrorLine.visibility = View.GONE
+    sendErrorLine.text = ""
   }
 
   /**
@@ -3197,7 +3237,8 @@ class NativeChatView(private val activity: Activity, private val shell: ShellAct
   private fun send() {
     val text = input.text.toString().trim()
     if (text.isEmpty() && attachments.isEmpty()) return
-    // 附件先快照成 parts 再清空界面：发送是异步的，清空后不能再读 attachments。
+    // 附件只快照成 parts，界面上的文本与附件要等发送成功后才清。
+    // 发送是异步的，失败必须保留用户编辑内容，不能在请求发出前就抹掉。
     val parts = JSONArray()
     val images = ArrayList<ChatAttachment>(attachments)
     for (a in images) {
@@ -3212,12 +3253,6 @@ class NativeChatView(private val activity: Activity, private val shell: ShellAct
     // 上屏时再画；这里只记一份本地快照用于去重和保留缩略图。
     setStick(true)
     session.addPending(text, images)
-    input.setText("")
-    // 发送后收键盘、去焦点：否则光标一直亮着，键盘挡住消息流。
-    input.clearFocus()
-    val imm = activity.getSystemService(Context.INPUT_METHOD_SERVICE) as? android.view.inputmethod.InputMethodManager
-    imm?.hideSoftInputFromWindow(input.windowToken, 0)
-    clearAttachments()
     newTurn()
     setBusy(true)
     markLive(liveTurn!!)
@@ -3225,11 +3260,23 @@ class NativeChatView(private val activity: Activity, private val shell: ShellAct
     // 那时 setBusy(false) / collapseComposer() 会改到别人的界面（审计 K5）。
     val sessionId = shell.currentSessionId
     streamClient.sendMessage(sessionId, text, parts) { ok, error ->
+      // 切会话后回包作废：当前输入框属于新会话，不能动它的草稿。
       if (!session.belongsTo(sessionId)) return@sendMessage
       if (!ok) {
         setBusy(false)
+        // 失败保留文本与附件，用户可改完重发；撤掉本条快照，避免重试被旧去重项顶掉。
+        session.dropPending(text)
+        // Toast 只够提示一瞬间，真机上错过就什么都不剩：原因同时写进常驻提示条。
+        showSendError(error)
         Toast.makeText(context, "发送失败：" + error, Toast.LENGTH_SHORT).show()
       } else {
+        // 只有成功才清输入：先清文本与附件，再收键盘、收起输入栏。
+        clearSendError()
+        input.setText("")
+        clearAttachments()
+        input.clearFocus()
+        val imm = activity.getSystemService(Context.INPUT_METHOD_SERVICE) as? android.view.inputmethod.InputMethodManager
+        imm?.hideSoftInputFromWindow(input.windowToken, 0)
         // 排队发送不会立刻上屏正文，坞里要能马上看到这条待发消息。
         loadQueue()
         // 自己刚发的图也要进会话图片条，不等下一轮 turn/end。
