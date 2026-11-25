@@ -31,8 +31,6 @@ class NativeHomeView(private val activity: Activity, private val shell: ShellAct
   private val art = HomeArt(activity)
   private val emptyTitle = Theme.text(activity, 22f, Theme.palette(activity).ink, true)
   private val emptySub = Theme.text(activity, 14f, Theme.palette(activity).muted)
-  private val recentTitle = Theme.text(activity, 18f, Theme.palette(activity).ink, true)
-  private val recentSub = Theme.text(activity, 14f, Theme.palette(activity).muted)
   private val recentLabel = Theme.text(activity, 12f, Theme.palette(activity).muted)
   private val cardDot = View(activity)
   private val cardName = Theme.text(activity, 14f, Theme.palette(activity).ink, true)
@@ -65,16 +63,12 @@ class NativeHomeView(private val activity: Activity, private val shell: ShellAct
     recentLabel.addRuleLessPadding()
     recentBox.addView(recentLabel, wrap().apply { bottomMargin = Theme.dp(activity, 12f) })
     recentBox.addView(sessionCard())
-    recentTitle.text = "接着上次的会话"
-    recentTitle.addRuleLessPadding()
-    recentBox.addView(recentTitle, wrap().apply { topMargin = Theme.dp(activity, 32f) })
-    recentSub.text = "点开就回到你上次看的位置，不用重新找电脑。"
-    recentSub.gravity = Gravity.CENTER
-    recentBox.addView(recentSub, wrap().apply { topMargin = Theme.dp(activity, 12f); bottomMargin = Theme.dp(activity, 24f) })
-    recentBox.addView(button("继续会话", primary = true) {
+    val continueButton = button("继续会话", primary = true) {
       val picked = last ?: return@button
       shell.openSessionInMode(picked.first, picked.second)
-    })
+    }
+    (continueButton.layoutParams as LinearLayout.LayoutParams).topMargin = Theme.dp(activity, 32f)
+    recentBox.addView(continueButton)
     recentBox.addView(button("选择别的电脑", primary = false) { shell.openDrawer() })
 
     val scroller = ScrollView(activity)
@@ -90,7 +84,11 @@ class NativeHomeView(private val activity: Activity, private val shell: ShellAct
       setPadding(Theme.dp(activity, 24f), Theme.dp(activity, 24f), Theme.dp(activity, 24f), Theme.dp(activity, 32f))
     }
     inner.addView(emptyBox, wrap())
-    inner.addView(recentBox, wrap())
+    // 有上次会话态要撑满可用宽度：删掉长说明后 recentBox 只由「继续上次」撑宽，
+    // 会话卡和按钮的 MATCH_PARENT 会退化成内容宽，按钮文字折行。
+    inner.addView(recentBox, LinearLayout.LayoutParams(
+      ViewGroup.LayoutParams.MATCH_PARENT, ViewGroup.LayoutParams.WRAP_CONTENT,
+    ))
     // 不再用 WRAP_CONTENT 覆盖 inner 的布局参数，否则填满视口与居中都会被抹掉。
     scroller.addView(inner)
     addView(scroller, FrameLayout.LayoutParams(ViewGroup.LayoutParams.MATCH_PARENT, ViewGroup.LayoutParams.MATCH_PARENT))

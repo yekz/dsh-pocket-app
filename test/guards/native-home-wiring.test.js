@@ -24,7 +24,8 @@ test('原生首屏两态文案与插画都在 Kotlin 里，不靠 WebView 兜底
   assert.match(home, /还没有打开的会话/, '空态标题');
   assert.match(home, /从工作区挑一台电脑，或继续上次的会话。/, '空态说明');
   assert.match(home, /继续上次/, '有上次会话态的分区标题');
-  assert.match(home, /接着上次的会话/, '有上次会话态标题');
+  assert.doesNotMatch(home, /接着上次的会话/, '有上次会话态不再显示冗余标题');
+  assert.doesNotMatch(home, /点开就回到你上次看的位置/, '有上次会话态不再显示冗余说明');
   assert.match(home, /继续会话/, '续会话按钮');
   assert.doesNotMatch(home, /从屏幕左缘右滑/, '手势说明行已去掉');
   assert.match(home, /override fun onDraw/, '空态插画用自绘，不引入图片资源');

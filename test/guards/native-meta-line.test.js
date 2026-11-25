@@ -28,10 +28,11 @@ test('统计行缓存用全称，上下文数字已删只留圆环', () => {
   assert.doesNotMatch(src, /append\("文 "\)/, '文 前缀已删，占比只用圆环');
 });
 
-test('原生模式统计行可点切回网页模式', () => {
-  const src = chat();
-  assert.match(src, /composerMeta[\s\S]{0,400}setOnClickListener \{ shell\.toggleViewMode\(\) \}/,
-    '统计行接管顶栏 meta 的模式切换入口');
+test('原生模式统计行不再可点切回网页模式', () => {
+  const block = /composerMeta = Theme\.text\(activity[\s\S]{0,600}?\n    \}/.exec(chat())?.[0];
+  assert.ok(block, '找不到统计行定义块');
+  assert.doesNotMatch(block, /toggleViewMode|setOnClickListener|isClickable|isFocusable/,
+    '统计行只显示读数，模式切换入口留在顶栏');
 });
 
 test('工具名 bash/pwsh 显示为脚本', () => {

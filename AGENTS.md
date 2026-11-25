@@ -42,10 +42,10 @@
 17. **Git 协作：不卷入他人 WIP。** 改/删文件前先 `git pull`（merge，不用 rebase）。提交用明确路径，禁裸全量暂存。任务完成即收口：`git status` 核对 → 按 §1.9 跑绿并报读数 → `git add <明确路径>` → `git commit -- <明确路径>` → `git pull`(merge) → `git push origin main`。多会话共享工作区时只提交本任务文件，绝不卷入他人未提交 WIP；他人 WIP 让全量 check 恒红时，如实报读数、单独验证本任务相关守卫，不替他人提交、不谎报绿灯。远端前进一律 merge。
 18. **改动 A 必查 B/C/D。** 动手前按 §0 索引与 [ARCHITECTURE §5](docs/ARCHITECTURE.md) 的归属表，核对本次改动牵动的联动项（RPC 端点表 / 守卫白名单 / 跨层例外 / 文档引用 / 移动端样式钩子 / 待办条目）。被守卫拦下先回补联动，再改实现。
 19. **真实 Bug 走五步闭环，候选方案须确认才可实施。** ① 核实复现（贴日志，复现不出请用户补充）② 深度归因（禁凭表象臆断）③ 测试体系反思（盲区 / 用例数据 / 旧断言是否需演进）④ 给 ≥2 个候选方案含权衡 ⑤ 反馈闭环＝决策节点：呈现候选后须用户确认/选择才可编码，禁未确认先动手。
+20. **开工先建任务清单和目标。** 任何多步任务，动手前先用任务清单工具列出步骤（一步一行、状态可查、边干边补）。工具名按当前 harness 实际可用的选，不写死。清单里写清这次的目标＝完成判据（可跑的命令 / 可看的测试 / 可核的文件，即 §7 三道闸第 3 条）。清单给人看进度、给 agent 防丢步。目标让「做完长什么样」可核对。不建清单、不写目标就开改，等于把「做到第几步、做完算不算成」交给记忆。详见 §7 开工前必做。
 21. **开发完成必须在本机模拟器实测通过才允许发版。** 模拟器口径见 §3，不要混用平台。编译过、单测绿、守卫绿都不算完成：本仓库的坑集中在真机时序（WebView 导航、中继转发、JNI 回调），只有模拟器里点一遍才能暴露。做法：`adb devices` 确认有设备 → `adb install -r dist/dsh-pocket-android-arm64.apk` → 起 App → 走一遍本次改动的主路径 → 看 `adb shell cat /data/data/com.yekz.dshpocket/pocket-log.txt` 里的 `[nav]` / `cache` 行与屏幕实况。只有在 `adb devices` 无设备时才可跳过，并在回复里写明跳过原因。
-20. **开工先建任务清单和目标。** 任何多步任务，动手前先用 `todo_write` 列出步骤（一步一行、状态可查、边干边补），并在清单里写清这次的目标＝完成判据（可跑的命令 / 可看的测试 / 可核的文件，即 §7 三道闸第 3 条）。清单给人看进度、给 agent 防丢步；目标让「做完长什么样」可核对。不建清单、不写目标就开改，等于把「做到第几步、做完算不算成」交给记忆。详见 §7 开工前必做。
 22. **真机目视验收不记待办。** 「只过编译 / 单测 / 守卫，没上真机看过」不是待办：它是发版前置动作，归铁律 21 的发版门禁与 `docs/部署/发版流程.md` 的真机清单，结果写进发版记录与审计报告，不进 `docs/待办.md`。待办只记两类：① 有代码定位与可编码判据的缺陷或工程项（现象 + 文件:行 + 判据）；② 真机上已复现、能写明根因与修法的真 bug（记缺陷本身，不记「待真机看一眼」）。`test/guards/docs.test.js` 拦目视验收项回流。
-23. **打包产物进会话产物。** `npm run android` / `npm run mac` 产出 APK / dmg 后，收口时用 `present` 把 `dist/` 里的安装包呈进会话产物，用户可直接下载安装。产物不入库（铁律 8），只经 `present` 呈现。
+23. **打包产物进会话产物。** `npm run android` / `npm run mac` 产出 APK / dmg 后，收口时用产物呈现工具（当前 harness 为 `present`）把 `dist/` 里的安装包呈进会话产物，用户可直接下载安装。产物不入库（铁律 8）。
 
 ## 2. 命令速查
 
@@ -61,7 +61,7 @@
 | SSOT 验收 | `npm run verify:ssot -- --check`（快档）/ `--quick` / 默认全量 |
 | 重新打包设置页 | `node client/build.mjs` |
 | CLI 直跑 | `node bin/dsh-pocket.mjs --public`（`--help` 看全部参数） |
-| 装 / 更新插件 | `dsh plugin --profile web add dsh-pocket -w`（0.x 升版加 `--latest`） |
+| 装 / 更新插件 | `dsh plugin --profile web add dsh-pocket -w`。升版用 `dsh plugin update dsh-pocket --latest`，见 ARCHITECTURE §4。 |
 | 重启 dsh web | 见 [本地联调 §二](docs/开发/本地联调.md)，必须 detached，`nohup` 会被终端回收 |
 | App 壳构建 | `cd app && npm run mac` / `npm run android`（环境变量见发版流程） |
 | Rust 测试 | `cd app/src-tauri && cargo test --lib` |
@@ -72,20 +72,21 @@
 
 - **Node ≥ 22，纯 ESM。** `lib/`、`bin/`、`server/` 没有构建步骤；`client/` 用 esbuild 打成 CJS 包装产物。仓库没有 TypeScript 类型检查，`npm run check` 不含 tsc。
 - **上游必须先跑起来。** `dsh web` 监听 `127.0.0.1:3080`；插件代理默认监听 `0.0.0.0:3081`，被占时自动顺延最多 10 个端口（`lib/service.mjs`）。
-- **DSH 家目录**：`$DSH_HOME`（默认 `~/.dsh`），profile 通常是 `web` 或 `desktop`；插件装在 `<profile>/node_modules/dsh-pocket`。pocket 自己的状态在 `$DSH_HOME/dsh-pocket/`（`settings.json`、`token`、`token-lan`）。
+- **DSH 家目录**：`$DSH_HOME`（默认 `~/.dsh`），profile 通常是 `web` 或 `desktop`。插件装在 `$DSH_HOME/profiles/<profile>/node_modules/dsh-pocket`。pocket 自己的状态在 `$DSH_HOME/dsh-pocket/`（`settings.json`、`token`、`token-lan`）。
 - **公网入口**：自建 relay（`lib/relay-client.mjs` → `server/relay.mjs`）或 Tailcat 打洞直连。中继地址按实例标识固定，重启不变；Tailcat 的开关、配对与吊销在设置页。
 - **真机测试不是 CI**：`test/local/` 需要本机 3080 与真实隧道，失败必须红灯，不许降级成 skip。
 - **macOS 打包环境**（发版流程里写死）：`JAVA_HOME=/opt/homebrew/opt/openjdk@17`、`ANDROID_HOME=/opt/homebrew/share/android-commandlinetools`、`NDK_HOME=$ANDROID_HOME/ndk/27.0.12077973`；mac 与 android 构建不能并行。
 - **安卓模拟器口径**：macOS 用 Android Studio 模拟器（AVD），不用 MuMu。Windows 实测机继续用 MuMu（`tools/mumu.mjs`、`127.0.0.1:16384`）。有无设备一律看 `adb devices`，发版门禁按铁律 21 走。
 - **远端**：`origin` = `git@gitee.com:yechonghuo/dsh-pocket.git`（主，HTTPS 无凭据，用 SSH）；`yekz` = `git@github.com:yekz/dsh-pocket.git`（镜像）。npm 包名仍是 `dsh-pocket`。
-- **桌面端差异**：DSH Desktop 的 advanced 模式不支持手机访问；桌面环境里更新/重启被禁用（`lib/index.js` 用 Electron 特征识别，别再用已消失的 `desktopProfiles` 服务判定）。
+- **桌面端差异**：DSH Desktop 的 advanced 模式不支持手机访问。桌面环境里更新/重启被禁用。`lib/index.js` 优先用 Electron 特征识别。旧 `desktopProfiles` / `desktopPnpm` 服务只作回退。
 
 ## 4. 架构一句话
 
-浏览器里的「手机访问」设置页与移动端适配（`client/`）通过 WebSocket RPC 调本机插件（`lib/`），插件把请求代理给 `dsh web`，并按需开自建 relay 或 Tailcat 直连隧道；`bin/` 是等价的独立 CLI，`server/` 是部署在服务器上的 relay，`app/` 是 Tauri 壳。
+浏览器里的「手机访问」设置页与移动端适配（`client/`）通过 WebSocket RPC 调本机插件（`lib/`）。插件把请求代理给 `dsh web`，并按需开自建 relay 或 Tailcat 直连隧道。`bin/` 是等价的独立 CLI。`server/` 是部署在服务器上的 relay。`app/` 在桌面是 Tauri 壳，加载本地页与远程页。Android 另有原生 Kotlin 壳，自绘首屏、聊天页、抽屉、设置。原生壳经 Rust/JNI 调插件的 `lib/native/*` 端点取数。
 
 ```
-app/ (Tauri 壳，只加载网页)
+app/ (桌面 Tauri 壳 / Android 原生 Kotlin 壳)
+        │ 桌面加载本地页与远程页。原生壳经 Rust/JNI ─▶ lib/native/* 端点
         │
 client/ (浏览器包) ──WS RPC/HTTP──▶ lib/ (插件核心) ──HTTP──▶ dsh web :3080
         │                              │
@@ -95,13 +96,13 @@ bin/ (CLI) ───────────────────────
 tools/ (构建/部署/发布) ──允许──▶ lib/、app/
 ```
 
-图中两条公网路径并列：relay-client 经 `server/relay.mjs` 转发；tailcat 打洞直连，不经过中继服务器。
+图中两条公网路径并列。relay-client 经 `server/relay.mjs` 转发。tailcat 打洞直连，不经过中继服务器。
 
-依赖只能向下：`bin` / `client` / `server` / `app` 不得被 `lib` 依赖；`server` 只允许 import `lib/relay-protocol.mjs`；`client` 不得 import `lib`。唯一的反向例外是 `lib/web-rpc.js` 复用 `client/api.js` 的 RPC 端点表，已在 ARCHITECTURE 登记并由守卫放行。
+依赖只能向下。`bin` / `client` / `server` / `app` 不得被 `lib` 依赖。`server` 只允许 import `lib/relay-protocol.mjs`。`client` 不得 import `lib`。唯一的反向例外是 `lib/web-rpc.js` 复用 `client/api.js` 的 RPC 端点表，已在 ARCHITECTURE 登记并由守卫放行。`test/guards/layering.test.js` 的 LAYERS 暂不含 app。app 与 lib 的依赖方向目前靠人工核对。
 
 ## 5. 代码约定
 
-- ESM 语法；`lib/` 统一用 `.mjs`（`lib/index.js`、`lib/web-rpc.js` 是历史文件名，仍是 ESM）。
+- ESM 语法。`lib/` 统一用 `.mjs`。少数历史文件用 `.js`：`lib/index.js`、`lib/web-rpc.js`、`lib/restart.js`、`lib/artifact-preview-entry.js`、`lib/artifact-preview-vendor.js`。它们仍是 ESM。
 - 测试用 `node:test` 的 `test('中文行为描述', ...)` + `node:assert/strict`；一个用例只断言一个行为，失败信息写清楚期望。
 - 测试文件与模块同名、kebab-case：`test/proxy.test.js` 对应 `lib/proxy.mjs`；跨模块契约放 `test/<主题>.test.js`；守卫放 `test/guards/`。
 - 导出用具名导出，不用 default；内部函数不导出，除非测试需要（测试需要时优先抽纯函数到 `lib/`）。
@@ -143,7 +144,7 @@ tools/ (构建/部署/发布) ──允许──▶ lib/、app/
 
 ### 后置收口
 
-回复按「结论 / 已执行 / 下一步」三段式排版。结论先说。结尾附需求-实现对照表。
+回复按「结论 / 已执行 / 下一步（按需）」排版。结论先说。结尾附需求-实现对照表。
 
 「已执行」段必须含两项：
 
@@ -177,7 +178,7 @@ tools/ (构建/部署/发布) ──允许──▶ lib/、app/
 1. **回写项目状态**：疑点写入 `docs/待办.md`。完成项立即从表删除，禁止留「已完成」行（铁律 5）。
 2. **提交并推送**：按铁律 17 的顺序收口（status 核对 → 跑绿报读数 → 明确路径 add/commit → pull merge → push）。
 3. **文档同步**：先 docs 后代码，不得执行完才补文档。
-4. **打包产物呈现**：本轮打了 APK / dmg 的，按铁律 23 用 `present` 呈进会话产物。
+4. **打包产物呈现**：本轮打了 APK / dmg 的，按铁律 23 用产物呈现工具呈进会话产物。
 
 ### 需求处理
 
