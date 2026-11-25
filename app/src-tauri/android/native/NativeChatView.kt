@@ -393,15 +393,13 @@ class NativeChatView(private val activity: Activity, private val shell: ShellAct
       addView(scroll, FrameLayout.LayoutParams(
         ViewGroup.LayoutParams.MATCH_PARENT, ViewGroup.LayoutParams.MATCH_PARENT,
       ))
-      // 浅色主题纸色是纯白，白→透明的渐变叠在白底上会糊住文字，只有深色才挂遮罩。
-      if (Theme.isDark(activity)) {
-        addView(fadeView(activity, palette.paper, top = true), FrameLayout.LayoutParams(
-          ViewGroup.LayoutParams.MATCH_PARENT, Theme.dp(activity, FADE_EDGE_DP), Gravity.TOP,
-        ))
-        addView(fadeView(activity, palette.paper, top = false), FrameLayout.LayoutParams(
-          ViewGroup.LayoutParams.MATCH_PARENT, Theme.dp(activity, FADE_EDGE_DP), Gravity.BOTTOM,
-        ))
-      }
+      // 两种主题都挂渐变：内容在上下两端淡出，不被顶栏和输入区硬切。
+      addView(fadeView(activity, palette.paper, top = true), FrameLayout.LayoutParams(
+        ViewGroup.LayoutParams.MATCH_PARENT, Theme.dp(activity, FADE_EDGE_DP), Gravity.TOP,
+      ))
+      addView(fadeView(activity, palette.paper, top = false), FrameLayout.LayoutParams(
+        ViewGroup.LayoutParams.MATCH_PARENT, Theme.dp(activity, FADE_EDGE_DP), Gravity.BOTTOM,
+      ))
     }
     root.addView(scrollHost, LinearLayout.LayoutParams(ViewGroup.LayoutParams.MATCH_PARENT, 0, 1f))
 
@@ -442,13 +440,10 @@ class NativeChatView(private val activity: Activity, private val shell: ShellAct
     val box = LinearLayout(activity).apply {
       orientation = LinearLayout.VERTICAL
       // 专用底色 + 描边：surface2 对 paper 只有 1.1:1，输入框边界等于隐形。
-      // 描边色对底色与背景都 ≥3:1，深浅主题各有一档，见 Theme.Palette.composerStroke。
+      // 不画描边：描边在浅色底上是硬边，破坏柔和质感。靠专用底色与 elevation 阴影标边界。
       // 半径取收起态高度的一半：输入框收起后只剩 32dp 工具行 + 上下各 5dp padding，
       // 42dp 高的盒子配 21dp 圆角，左右两端正好是半圆弧。
-      background = Theme.rounded(
-        palette.composerBox, Theme.dp(activity, COMPOSER_RADIUS_DP).toFloat(),
-        palette.composerStroke, 1f,
-      )
+      background = Theme.rounded(palette.composerBox, Theme.dp(activity, COMPOSER_RADIUS_DP).toFloat())
       // 阴影跟随圆角轮廓：默认 outline 按矩形算，浅色底上会在圆角外画出一块方灰边。
       outlineProvider = object : ViewOutlineProvider() {
         override fun getOutline(view: View, outline: Outline) {
