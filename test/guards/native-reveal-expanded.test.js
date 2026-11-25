@@ -13,8 +13,10 @@ test('展开行后等布局完成再滚动', () => {
   assert.match(body, /post \{[\s\S]{0,200}?getLocationOnScreen/, '下一帧测量后再定位');
 });
 
-test('回到底部按钮左右居中、仍在底部', () => {
+test('回到底部按钮左右居中、贴在消息区下沿', () => {
   const s = src();
   assert.match(s, /Gravity\.BOTTOM or Gravity\.CENTER_HORIZONTAL/,
-    '按钮靠底且水平居中');
+    '按钮水平居中');
+  assert.match(s, /composer\.addOnLayoutChangeListener[\s\S]{0,300}?bottomMargin = want/,
+    '位置跟随输入区高度，贴在消息区底部');
 });

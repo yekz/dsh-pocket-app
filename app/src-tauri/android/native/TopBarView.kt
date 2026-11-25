@@ -214,12 +214,18 @@ class TopBarView(activity: Activity, private val shell: ShellActions) : FrameLay
    *
    * 透明端必须与纸色同 RGB，否则 ARGB 插值会把中间染成灰带。
    */
-  private fun topBarBackground(p: Theme.Palette): android.graphics.drawable.GradientDrawable =
-    android.graphics.drawable.GradientDrawable().apply {
+  /**
+   * 顶栏背景：深色主题用纸色向下渐隐，内容在顶栏下缘自然淡出；
+   * 浅色主题纸色是纯白，白→透明的渐变叠在白底上只会把文字糊成一片，改用实色。
+   */
+  private fun topBarBackground(p: Theme.Palette): android.graphics.drawable.Drawable {
+    if (!Theme.isDark(context)) return Theme.rounded(p.surface)
+    return android.graphics.drawable.GradientDrawable().apply {
       shape = android.graphics.drawable.GradientDrawable.RECTANGLE
       orientation = android.graphics.drawable.GradientDrawable.Orientation.TOP_BOTTOM
       colors = intArrayOf(p.surface, p.surface and 0x00FFFFFF)
     }
+  }
 
   private fun dp(value: Float): Int = Theme.dp(context, value)
 

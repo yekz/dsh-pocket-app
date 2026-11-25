@@ -393,12 +393,15 @@ class NativeChatView(private val activity: Activity, private val shell: ShellAct
       addView(scroll, FrameLayout.LayoutParams(
         ViewGroup.LayoutParams.MATCH_PARENT, ViewGroup.LayoutParams.MATCH_PARENT,
       ))
-      addView(fadeView(activity, palette.paper, top = true), FrameLayout.LayoutParams(
-        ViewGroup.LayoutParams.MATCH_PARENT, Theme.dp(activity, FADE_EDGE_DP), Gravity.TOP,
-      ))
-      addView(fadeView(activity, palette.paper, top = false), FrameLayout.LayoutParams(
-        ViewGroup.LayoutParams.MATCH_PARENT, Theme.dp(activity, FADE_EDGE_DP), Gravity.BOTTOM,
-      ))
+      // 浅色主题纸色是纯白，白→透明的渐变叠在白底上会糊住文字，只有深色才挂遮罩。
+      if (Theme.isDark(activity)) {
+        addView(fadeView(activity, palette.paper, top = true), FrameLayout.LayoutParams(
+          ViewGroup.LayoutParams.MATCH_PARENT, Theme.dp(activity, FADE_EDGE_DP), Gravity.TOP,
+        ))
+        addView(fadeView(activity, palette.paper, top = false), FrameLayout.LayoutParams(
+          ViewGroup.LayoutParams.MATCH_PARENT, Theme.dp(activity, FADE_EDGE_DP), Gravity.BOTTOM,
+        ))
+      }
     }
     root.addView(scrollHost, LinearLayout.LayoutParams(ViewGroup.LayoutParams.MATCH_PARENT, 0, 1f))
 
@@ -446,7 +449,13 @@ class NativeChatView(private val activity: Activity, private val shell: ShellAct
         palette.composerBox, Theme.dp(activity, COMPOSER_RADIUS_DP).toFloat(),
         palette.composerStroke, 1f,
       )
-      // 阴影补一层浮起感；纯描边在深色下够清楚，阴影只做质感不扛识别。
+      // 阴影跟随圆角轮廓：默认 outline 按矩形算，浅色底上会在圆角外画出一块方灰边。
+      outlineProvider = object : ViewOutlineProvider() {
+        override fun getOutline(view: View, outline: Outline) {
+          outline.setRoundRect(0, 0, view.width, view.height, Theme.dp(activity, COMPOSER_RADIUS_DP).toFloat())
+        }
+      }
+      clipToOutline = false
       elevation = Theme.dp(activity, 2f).toFloat()
       setPadding(Theme.dp(activity, 10f), Theme.dp(activity, 8f), Theme.dp(activity, 10f), Theme.dp(activity, 5f))
     }
@@ -647,8 +656,19 @@ class NativeChatView(private val activity: Activity, private val shell: ShellAct
       Theme.dp(activity, SMALL_BTN_DP), Theme.dp(activity, SMALL_BTN_DP),
       Gravity.BOTTOM or Gravity.CENTER_HORIZONTAL,
     ).apply {
-      bottomMargin = Theme.dp(activity, TO_BOTTOM_GAP_DP + SMALL_BTN_DP + 12f)
+      // 挂在消息区下沿：底边距 = 输入区高度 + 间距，输入区展开/收起时跟着变。
+      bottomMargin = Theme.dp(activity, TO_BOTTOM_GAP_DP)
     })
+    // 输入区高度变化（展开输入框、附件条、统计行）时重新算按钮位置，
+    // 否则按钮会陷进输入栏里或盖住最后一条消息。
+    composer.addOnLayoutChangeListener { _, _, _, _, _, _, _, _, _ ->
+      val lp = toBottomBtn.layoutParams as FrameLayout.LayoutParams
+      val want = composer.height + Theme.dp(activity, TO_BOTTOM_GAP_DP)
+      if (lp.bottomMargin != want) {
+        lp.bottomMargin = want
+        toBottomBtn.layoutParams = lp
+      }
+    }
 
     attachSlashWatcher()
 
@@ -842,7 +862,6 @@ class NativeChatView(private val activity: Activity, private val shell: ShellAct
   /** 换会话/关页：把还在流式的步进窗口全部还原，别让旧轮的裁剪与动画跟到新会话。 */
   private fun releaseAllStepWindows() {
     for (turn in turnViews.values) {
-      turn.answerWindow.release()
       for (row in turn.rows) row.stepWindow?.release()
     }
   }
@@ -1477,6 +1496,23 @@ class NativeChatView(private val activity: Activity, private val shell: ShellAct
   private fun renderToolOutput(raw: String): CharSequence = toolText.renderToolOutput(raw)
   private fun renderDiff(diff: String): CharSequence = toolText.renderDiff(diff)
   private fun diffFromArgs(args: String): String = toolText.diffFromArgs(args)
+
+  /** 从实时结果的 meta.diffs[] 拼 diff：每项有 oldText / newText。 */
+  private fun diffFromMeta(meta: JSONObject?): String {
+    if (meta == null) return ""
+    val single = meta.optString("diff", "")
+    if (single.isNotEmpty()) return single
+    val arr = meta.optJSONArray("diffs") ?: return ""
+    val out = StringBuilder()
+    for (i in 0 until arr.length()) {
+      val o = arr.optJSONObject(i) ?: continue
+      val oldText = o.optString("oldText", "")
+      val newText = o.optString("newText", "")
+      if (oldText.isEmpty() && newText.isEmpty()) continue
+      out.append(toolText.diffFromTexts(oldText, newText)).append('\n')
+    }
+    return out.toString().trim()
+  }
   private fun setDiff(tv: TextView, diff: String) = toolText.setDiff(tv, diff)
   private fun toolTitle(name: String): String = toolText.toolTitle(name)
   private fun humanizeToolName(name: String): String = toolText.humanizeToolName(name)
@@ -1938,8 +1974,10 @@ class NativeChatView(private val activity: Activity, private val shell: ShellAct
     // 结果里的 toolCallId 与 chunk.id 不是同一个值；按到达顺序回填第一张已完成的结果行。
     val key = renderState.pickResultKey(turn.state, turn.toolRows.keys)
     val args = turn.toolArgsById[key]?.toString() ?: turn.toolArgs.toString()
-    // 实时结果事件通常不带 diff：从编辑入参补出来，和历史回放同口径。
-    var diff = d.optJSONObject("meta")?.optString("diff") ?: ""
+    // 宿主真实 diff 在 meta.diffs[]（每项 oldText/newText），优先读它；
+    // 没有才退回 meta.diff 单数字段，最后从编辑入参补——与历史回放同口径。
+    val meta = d.optJSONObject("meta")
+    var diff = diffFromMeta(meta)
     if (diff.isEmpty() && kindFromToolName(name) == "edit") diff = diffFromArgs(args)
     val kind = kindFromToolName(name)
     val resultText = textOfContent(message?.optJSONArray("content")) ?: message?.optString("content", "") ?: ""
@@ -2664,8 +2702,6 @@ class NativeChatView(private val activity: Activity, private val shell: ShellAct
     val turn = liveTurn ?: return
     flushNow()
     finishBlocks(turn)
-    // 正文步进窗口随本轮结束撤掉：还原全文，也停掉 840ms 的步进拍子。
-    turn.answerWindow.release()
     turn.liveRow.visibility = View.GONE
     setBusy(false)
     // 轮次结束必须释放 liveTurn，否则下一轮 chunk 会 currentTurn() 复用这个已折叠容器。
@@ -4155,7 +4191,7 @@ class NativeChatView(private val activity: Activity, private val shell: ShellAct
     // 判定与清标记留在 View；渲染动作委托给 ChatTurnRenderer，两条职责不再混在一个方法里。
     if (turn.answerDirty) {
       turn.answerDirty = false
-      turnRenderer.renderAnswer(turn.answerBox, turn.answerText.toString(), turn.answerWindow)
+      turnRenderer.renderAnswer(turn.answerBox, turn.answerText.toString())
     }
     if (turn.thoughtDirty) {
       turn.thoughtDirty = false

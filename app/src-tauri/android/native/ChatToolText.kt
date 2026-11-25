@@ -482,6 +482,9 @@ internal class ChatToolText(
     return ""
   }
 
+  /** 从 oldText/newText 生成 unified diff，供实时 meta.diffs[] 复用。 */
+  fun diffFromTexts(oldText: String, newText: String): String = unifiedDiff(oldText, newText)
+
   /** 逐行对比的简单 unified diff：DiffRender 只需 -/+ 行，不需要 LCS 行号。 */
   private fun unifiedDiff(oldText: String, newText: String): String {
     val oldLines = oldText.lines()

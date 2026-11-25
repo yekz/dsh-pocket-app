@@ -9,9 +9,10 @@ test('实时 tool/result 缺 diff 时从 args 生成', () => {
   assert.match(src, /old_string[\s\S]{0,200}?new_string/, '识别 edit 参数');
 });
 
-test('handleToolResult 用生成的 diff 兜底', () => {
+test('handleToolResult 优先读 meta.diffs[]，再兜底 args', () => {
   const src = nativeSource();
   const body = src.slice(src.indexOf('private fun handleToolResult('), src.indexOf('private fun ', src.indexOf('private fun handleToolResult(') + 10));
-  assert.match(body, /diffFromArgs\(/, '结果处理里调 diff 生成');
-  assert.match(body, /diff\.ifEmpty|diff\.isEmpty/, '只在缺 diff 时兜底');
+  assert.match(body, /diffFromMeta\(meta\)/, '优先读宿主 meta.diffs');
+  assert.match(body, /diffFromArgs\(args\)/, '缺 diff 时从 args 兜底');
+  assert.match(src, /"oldText"[\s\S]{0,120}?"newText"/, '解析 oldText/newText');
 });

@@ -129,11 +129,15 @@ internal class NativeInlinePanel(
     }
     val list = listHost
     if (list != null) {
-      val w = View.MeasureSpec.makeMeasureSpec(width - Theme.dp(activity, 8f), View.MeasureSpec.EXACTLY)
+      // 列表可用宽要扣掉卡片左右内边距（各 11f），否则文字按更宽测量、
+      // 实际布局时换行，内容高度被算小——四项面板也会触发滚动。
+      val w = View.MeasureSpec.makeMeasureSpec(width - Theme.dp(activity, 22f), View.MeasureSpec.EXACTLY)
       list.measure(w, View.MeasureSpec.makeMeasureSpec(0, View.MeasureSpec.UNSPECIFIED))
       contentH += list.measuredHeight
     }
-    val panelHeight = minOf(contentH, available).coerceAtLeast(Theme.dp(activity, 96f))
+    // sheet 里还有一条抓手，总高要把它算进去，否则内容区被压矮，四项面板也会滚动。
+    val panelHeight = (minOf(contentH, available).coerceAtLeast(Theme.dp(activity, 96f)) + container.grabHeight())
+      .coerceAtMost(available)
 
     val topMargin = maxOf(minTop, refTop - mountTop - panelHeight - gap)
     // 统一外壳：遮罩与面板两层都用共用容器，配色与底栏浮窗一致。
@@ -159,14 +163,14 @@ internal class NativeInlinePanel(
 
   /** 构造面板卡片：标题 + 可选搜索框 + 分组列表，整体是可滚动的 LinearLayout。 */
   private fun buildCard(config: PanelConfig): LinearLayout {
-    val pad = Theme.dp(activity, 4f)
-    val radius = Theme.dp(activity, 14f).toFloat()
+    // 内层卡片与底栏浮窗的 card() 同一套：10dp 圆角、11/10/11/8 内边距、line 描边。
+    val radius = Theme.dp(activity, 10f).toFloat()
     return LinearLayout(activity).apply {
       orientation = LinearLayout.VERTICAL
       // 内层卡片用 paper：外层 sheet 已是 surface2，两层拉开层次（与底栏浮窗一致）。
       background = Theme.rounded(palette.paper, radius, palette.line, 1f)
       elevation = Theme.dp(activity, 14f).toFloat()
-      setPadding(0, pad, 0, pad)
+      setPadding(Theme.dp(activity, 11f), Theme.dp(activity, 10f), Theme.dp(activity, 11f), Theme.dp(activity, 8f))
       // 点击面板外部由调用方处理；这里只吞掉面板自身的点击，不铺全屏遮罩。
       setOnClickListener { /* 面板内点击不关闭 */ }
 

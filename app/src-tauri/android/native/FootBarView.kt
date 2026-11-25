@@ -129,10 +129,10 @@ class FootBarView(activity: Activity, private val shell: ShellActions) : FrameLa
       LinearLayout.LayoutParams(dp(HIT_DP), dp(HIT_DP)),
     )
 
-    todoLabel = Theme.text(activity, 11f, p.ink, Theme.Face.MONO)
-    agentLabel = Theme.text(activity, 11f, p.ink, Theme.Face.MONO)
+    // 两行同字号、同行距：行距不一致会让两行文字基线错位，看着像间距忽大忽小。
+    todoLabel = Theme.text(activity, 11f, p.ink, Theme.Face.MONO).apply { setLineSpacing(0f, 1f) }
+    agentLabel = Theme.text(activity, 11f, p.ink, Theme.Face.MONO).apply { setLineSpacing(0f, 1f) }
     timelineTitleLabel = Theme.text(activity, 11f, p.ink, Theme.Face.SERIF).apply {
-      // Theme.text 默认 1.15 行距，两行胶囊按这个行距会顶出 40dp 底栏、下缘被屏幕裁掉。
       setLineSpacing(0f, 1f)
     }
     goalGlyph = Glyphs.Target(activity, p.lan, 13f)
@@ -172,12 +172,12 @@ class FootBarView(activity: Activity, private val shell: ShellActions) : FrameLa
       timelineTitleLabel.maxWidth = dp(CAPSULE_MAX_TITLE_DP.toFloat())
       addView(
         timelineTitleLabel,
-        LinearLayout.LayoutParams(ViewGroup.LayoutParams.WRAP_CONTENT, Theme.dp(activity, CAPSULE_LINE_DP)),
+        LinearLayout.LayoutParams(ViewGroup.LayoutParams.WRAP_CONTENT, ViewGroup.LayoutParams.WRAP_CONTENT),
       )
       timelineTitleLabel.visibility = View.GONE
       addView(
         countsRow,
-        LinearLayout.LayoutParams(ViewGroup.LayoutParams.WRAP_CONTENT, Theme.dp(activity, CAPSULE_LINE_DP)),
+        LinearLayout.LayoutParams(ViewGroup.LayoutParams.WRAP_CONTENT, ViewGroup.LayoutParams.WRAP_CONTENT),
       )
     }
 
@@ -526,8 +526,6 @@ class FootBarView(activity: Activity, private val shell: ShellActions) : FrameLa
     private const val CAPSULE_GAP_DP = 9f
     /** 上沿进度条的条高：比 1dp 分隔线厚一点才看得见格子，又不至于占掉底栏的高度。 */
     private const val PROGRESS_DP = 3f
-    /** 胶囊每行的固定高度：两行等高才能让文字与计数落在同一条中线上。 */
-    private const val CAPSULE_LINE_DP = 16f
   }
 }
 

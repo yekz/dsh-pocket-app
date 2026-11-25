@@ -11,10 +11,10 @@ test('card 支持 note 在前', () => {
   assert.match(src, /if \(noteFirst\)/, '按参数排布卡头');
 });
 
-test('时间线卡头传 noteFirst', () => {
+test('时间线卡头标题在前，副标题在后', () => {
   const src = view();
   const call = src.slice(src.indexOf('card("时间线"'), src.indexOf('card("时间线"') + 120);
-  assert.match(call, /noteFirst = true/, '时间线卡头 note 在前');
+  assert.doesNotMatch(call, /noteFirst = true/, '不启用 note 在前');
 });
 
 test('note 在前时先加 noteView 再加标题', () => {

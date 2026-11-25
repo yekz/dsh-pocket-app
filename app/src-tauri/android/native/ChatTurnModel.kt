@@ -62,8 +62,6 @@ import android.widget.TextView
     val rowsBox = LinearLayout(activity).apply { orientation = LinearLayout.VERTICAL }
     /** 实时正文容器：正文段/表格由 Markdown.renderInto 填充，表格出真 TableLayout。 */
     val answerBox = LinearLayout(activity).apply { orientation = LinearLayout.VERTICAL }
-    /** 正文流式期间的两行步进窗口；轮次结束时还原全文。 */
-    val answerWindow: StepWindow = StepWindow(activity, palette.paper)
     /** 历史回放：按原始事件顺序交错放正文段与工具组，替代 answerBox+rowsBox 的分离堆叠。 */
     val contentBox = LinearLayout(activity).apply { orientation = LinearLayout.VERTICAL }
     val liveRow = LinearLayout(activity)

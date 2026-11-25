@@ -23,13 +23,10 @@ internal class ChatTurnRenderer(
   private val onLink: (String) -> Unit,
 ) {
   /** 实时正文：renderInto 出真表格；渲染前清空容器，避免流式追加重复。 */
-  fun renderAnswer(box: LinearLayout, answerText: String, window: StepWindow? = null) {
+  fun renderAnswer(box: LinearLayout, answerText: String) {
     box.removeAllViews()
     Markdown.renderInto(activity, palette, box, answerText.trimStart(), thinking = false, onLink = onLink)
     box.visibility = View.VISIBLE
-    // 流式期间套两行步进窗口；轮次结束由 View 侧 release() 还原全文。
-    window?.attach(box)
-    window?.start()
   }
 
   /**

@@ -55,4 +55,10 @@ internal class SheetContainer(private val activity: Activity) {
   fun addContent(view: View, params: LinearLayout.LayoutParams) {
     sheet.addView(view, params)
   }
+
+  /** 抓手占的高度：调用方算面板总高时要加进去，否则内容被压矮触发滚动。 */
+  fun grabHeight(): Int {
+    grab.measure(View.MeasureSpec.UNSPECIFIED, View.MeasureSpec.UNSPECIFIED)
+    return grab.measuredHeight
+  }
 }

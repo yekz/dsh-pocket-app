@@ -340,7 +340,7 @@ class LivePanelView(private val activity: Activity, private val shell: ShellActi
     val tl = viewedTimeline(snapshot)
     // 数量已经在页签上，卡头只留树名：切到非活动树时也能看出在看哪一组。
     val note = tl.activeTreeTitle
-    val card = card("时间线", note, headExtra = timelineSwitcher(), noteFirst = true)
+    val card = card("时间线", note, headExtra = timelineSwitcher())
     val bar = SegmentBar(activity).colors(p.done, p.clay, p.lineStrong, p.blocked)
     if (tl.segments.isNotEmpty()) bar.setSegments(tl.segments)
     else bar.setCounts(tl.total, tl.completed, tl.inProgress)
@@ -744,14 +744,15 @@ class LivePanelView(private val activity: Activity, private val shell: ShellActi
       if (done) paintFlags = paintFlags or Paint.STRIKE_THRU_TEXT_FLAG
     }
     row.addView(tx, LinearLayout.LayoutParams(0, ViewGroup.LayoutParams.WRAP_CONTENT, 1f))
+    // 已完成不再写行尾状态：绿点 + 删除线已经一眼可辨，重复文字是噪音。
     val label = when {
-      done -> "已完成"
+      done -> ""
       now -> task.ownerName.ifEmpty { "进行中" }
       blocked -> "等 ${task.blockedBy} 个前置"
       task.ready -> "就绪"
       else -> "待处理"
     }
-    row.addView(side(label, hot = now), sideLp())
+    if (label.isNotEmpty()) row.addView(side(label, hot = now), sideLp())
     return row
   }
 
@@ -891,6 +892,16 @@ class LivePanelView(private val activity: Activity, private val shell: ShellActi
       "ready" -> Theme.ring(activity, p.blue)
       "blocked" -> Theme.ring(activity, p.blocked).apply {
         setStroke(dp(1.5f), p.blocked, dp(2f).toFloat(), dp(2f).toFloat())
+      }
+      // 暂停画双竖线：一眼与空心圈的待办、实心点的进行中分开。
+      "paused" -> android.graphics.drawable.LayerDrawable(
+        arrayOf(
+          Theme.rounded(p.faint, 1f),
+          Theme.rounded(p.faint, 1f),
+        ),
+      ).apply {
+        setLayerInset(0, 0, 0, dp(4f), 0)
+        setLayerInset(1, dp(4f), 0, 0, 0)
       }
       else -> Theme.ring(activity, p.faint)
     }
