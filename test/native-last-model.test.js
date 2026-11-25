@@ -93,6 +93,32 @@ test('adopt 记住上次点选，重建实例后仍能读到（跨会话/重启�
   assert.deepEqual(restarted.last(), { provider: 'deepseek', model: 'v4.1-flash' });
 }));
 
+test('每台电脑各存一份：两个 DSH_HOME 的插件实例互不串模型', async () => {
+  const homeA = mkdtempSync(join(tmpdir(), 'dshp-last-model-a-'));
+  const homeB = mkdtempSync(join(tmpdir(), 'dshp-last-model-b-'));
+  const prev = process.env.DSH_HOME;
+  try {
+    process.env.DSH_HOME = homeA;
+    const computerA = createNativeLastModel({ get: () => null });
+    computerA.adopt('s-a', { provider: 'pA', model: 'mA' });
+
+    process.env.DSH_HOME = homeB;
+    const computerB = createNativeLastModel({ get: () => null });
+    assert.equal(computerB.last(), null, '另一台电脑没选过时不能读到第一台的选择');
+    computerB.adopt('s-b', { provider: 'pB', model: 'mB' });
+
+    process.env.DSH_HOME = homeA;
+    assert.deepEqual(computerA.last(), { provider: 'pA', model: 'mA' }, '切回第一台仍读自己的模型');
+    process.env.DSH_HOME = homeB;
+    assert.deepEqual(computerB.last(), { provider: 'pB', model: 'mB' }, '第二台的模型没被第一台覆盖');
+  } finally {
+    if (prev === undefined) delete process.env.DSH_HOME;
+    else process.env.DSH_HOME = prev;
+    rmSync(homeA, { recursive: true, force: true });
+    rmSync(homeB, { recursive: true, force: true });
+  }
+});
+
 test('applyTo 把记住的模型写到新会话，并把那条会话记为已采用', async () => {
   const { ctx, calls } = capabilitiesCtx();
   const store = createNativeLastModel(ctx);
