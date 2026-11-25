@@ -43,16 +43,24 @@ test('排队坞画页眉与真缩略图，三个动作都接线', () => {
 
 test('NativeChatView 挂载排队坞并定时刷新', () => {
   assert.match(chat, /queueDock = QueueDockView/, '要挂到聊天页');
-  assert.match(chat, /root\.addView\(queueDock/, '要加进根布局，否则画不出来');
+  assert.match(chat, /composer\.addView\(queueDock/, '要加进 composer，否则画不出来');
   assert.match(chat, /NativeQueue\.fetch/, '要拉宿主快照');
   assert.match(chat, /startQueuePoll/, '要起轮询');
   assert.match(chat, /stopQueuePoll/, '关页/换会话要摘轮询');
   assert.match(chat, /loadQueue\(\)/, '发送后要立刻刷新');
 });
 
-test('排队坞宽度与圆角对齐输入框：左右 14dp、圆角 21dp', () => {
-  const add = /root\.addView\(queueDock,[\s\S]*?\)\)/.exec(chat)?.[0] ?? '';
-  assert.match(add, /marginStart = Theme\.dp\(activity, 14f\)/, '左边距要与 composer 的 14dp 一致');
-  assert.match(add, /marginEnd = Theme\.dp\(activity, 14f\)/, '右边距要与 composer 的 14dp 一致');
+test('排队坞在图片条下方、输入框上方', () => {
+  const imageAt = chat.indexOf('composer.addView(sessionImageStrip');
+  const dockAt = chat.indexOf('composer.addView(queueDock');
+  const boxAt = chat.indexOf('composer.addView(box');
+  assert.ok(imageAt >= 0 && dockAt >= 0 && boxAt >= 0, '三个视图都要挂进 composer');
+  assert.ok(imageAt < dockAt && dockAt < boxAt, '顺序必须是图片条 → 排队坞 → 输入框');
+  assert.doesNotMatch(chat, /root\.addView\(queueDock/, '排队坞不能再挂根布局，否则落在图片条上方');
+});
+
+test('排队坞宽度与圆角对齐输入框：随 composer 内边距、圆角 21dp', () => {
+  const add = /composer\.addView\(queueDock,[\s\S]*?\)\)/.exec(chat)?.[0] ?? '';
+  assert.doesNotMatch(add, /margin(Start|End) = Theme\.dp/, 'composer 已有左右 14dp 内边距，坞不能再加横向 margin');
   assert.match(dock, /Theme\.rounded\(palette\.surface2, Theme\.dp\(activity, 21f\)\.toFloat\(\)\)/, '圆角要与输入框的 21dp 一致');
 });

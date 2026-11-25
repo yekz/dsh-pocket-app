@@ -429,7 +429,8 @@ class NativeChatView(private val activity: Activity, private val shell: ShellAct
       ViewGroup.LayoutParams.MATCH_PARENT, ViewGroup.LayoutParams.WRAP_CONTENT,
     ))
 
-    // 排队消息坞：输入区上方，收起时只有一行页眉；没有排队项时整条 GONE。
+    // 排队消息坞：图片条下方、输入框上方，收起时只有一行页眉；没有排队项时整条 GONE。
+    // 挂在 composer 内而不是 root：root 里的位置在图片条之上，真机上会挡在图片前面。
     queueDock = QueueDockView(activity, palette) { id, kind, text ->
       val sessionId = shell.currentSessionId
       if (sessionId.isEmpty()) return@QueueDockView
@@ -438,13 +439,6 @@ class NativeChatView(private val activity: Activity, private val shell: ShellAct
         loadQueue()
       }
     }
-    root.addView(queueDock, LinearLayout.LayoutParams(
-      ViewGroup.LayoutParams.MATCH_PARENT, ViewGroup.LayoutParams.WRAP_CONTENT,
-    ).apply {
-      // 与 composer 的 setPadding(14dp) 同宽，否则坞贴满屏宽、输入框却内缩。
-      marginStart = Theme.dp(activity, 14f)
-      marginEnd = Theme.dp(activity, 14f)
-    })
 
     // 输入区：设计稿 composer-box（圆角 18dp）+ 底部一排圆钮 + 统计行。
     val composer = LinearLayout(activity).apply {
@@ -633,7 +627,11 @@ class NativeChatView(private val activity: Activity, private val shell: ShellAct
     composer.addView(sendErrorLine, 0, LinearLayout.LayoutParams(
       ViewGroup.LayoutParams.MATCH_PARENT, ViewGroup.LayoutParams.WRAP_CONTENT,
     ))
-    // 顺序固定：失败提示 → 图片条 → 输入框 → 状态行 → 统计行（统计行在输入框下方）。
+    // 排队坞插在图片条与输入框之间：composer 已有左右 14dp 内边距，坞不再另加横向 margin。
+    composer.addView(queueDock, 2, LinearLayout.LayoutParams(
+      ViewGroup.LayoutParams.MATCH_PARENT, ViewGroup.LayoutParams.WRAP_CONTENT,
+    ).apply { bottomMargin = Theme.dp(activity, 6f) })
+    // 顺序固定：失败提示 → 图片条 → 排队坞 → 输入框 → 状态行 → 统计行（统计行在输入框下方）。
     composer.addView(box, LinearLayout.LayoutParams(
       ViewGroup.LayoutParams.MATCH_PARENT, ViewGroup.LayoutParams.WRAP_CONTENT,
     ))
