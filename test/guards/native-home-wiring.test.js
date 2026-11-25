@@ -26,16 +26,32 @@ test('原生首屏两态文案与插画都在 Kotlin 里，不靠 WebView 兜底
   assert.match(home, /继续上次/, '有上次会话态的分区标题');
   assert.match(home, /接着上次的会话/, '有上次会话态标题');
   assert.match(home, /继续会话/, '续会话按钮');
-  assert.match(home, /从屏幕左缘右滑，也能打开会话抽屉/, '手势提示');
+  assert.doesNotMatch(home, /从屏幕左缘右滑/, '手势说明行已去掉');
   assert.match(home, /override fun onDraw/, '空态插画用自绘，不引入图片资源');
+  assert.doesNotMatch(home, /drawText\("d"\)/, '插画里不再画 d 徽章');
+  assert.doesNotMatch(home, /RectF\(w \* 0\.62f/, '插画里不再画徽章方框');
 });
 
-test('原生首屏的三个按钮接到已有壳动作', () => {
+test('原生首屏的按钮接到壳动作与原生表单，不再走藏起来的 WebView', () => {
   assert.match(home, /shell\.openDrawer\(\)/, '选择电脑 / 别的电脑都要开抽屉');
-  assert.match(home, /shell\.scanAdd\(\)/, '添加电脑走扫码入口');
+  assert.match(home, /AddServerDialog\(activity, shell\)\.show\(\)/, '添加电脑开原生表单');
+  assert.doesNotMatch(home, /shell\.scanAdd\(\)/, '添加电脑不能再走藏起来的本地页');
   assert.match(home, /shell\.openSessionInMode\(/, '继续会话走会话入口');
   assert.match(home, /last:/, '渲染要收最近一条会话');
   assert.match(home, /server:/, '渲染要收机器名，避免会话卡片只有 id');
+});
+
+test('地址簿有电脑时空态不再给「添加电脑」', () => {
+  const fn = home.slice(home.indexOf('fun render('), home.indexOf('fun render(') + 500);
+  assert.match(fn, /addButton\.visibility/, '渲染要按地址簿决定按钮显隐');
+  assert.match(fn, /shell\.servers\(\)\.isEmpty\(\)/, '只有一台电脑都没有时才显示');
+});
+
+test('原生表单的扫码按钮给出明确提示，不再是死键', () => {
+  const dialog = read('app/src-tauri/android/native/AddServerDialog.kt');
+  const fn = dialog.slice(dialog.indexOf('private fun scan()'), dialog.indexOf('private fun scan()') + 300);
+  assert.match(fn, /shell\.flash\(/, '点下去要有可见反馈');
+  assert.doesNotMatch(fn, /shell\.scanAdd\(\)/, '不再把请求丢给藏起来的 WebView');
 });
 
 test('原生壳挂载首屏，并让它在原生模式无聊天页时挡住 WebView', () => {

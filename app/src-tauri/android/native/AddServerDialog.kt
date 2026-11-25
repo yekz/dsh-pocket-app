@@ -164,10 +164,12 @@ class AddServerDialog(
     return wrap
   }
 
-  /** 扫码交给页面里那份实现（jsQR 已经在那儿，别在原生里再引一个二维码库）。 */
+  /**
+   * 原生首屏和设置页都盖着本地页 WebView，页面那份 jsQR 弹不出相机。
+   * 先明确告诉用户改用下面的配置串，别让这颗按钮点下去没有反应。
+   */
   private fun scan() {
-    dismiss()
-    shell.scanAdd()
+    shell.flash("扫码暂不可用，把配置串粘到下面")
   }
 
   private fun fillFromPair() {

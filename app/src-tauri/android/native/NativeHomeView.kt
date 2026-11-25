@@ -17,9 +17,8 @@ import android.widget.TextView
 /**
  * 安卓首屏：原生模式下没有打开的会话时显示的那一页。
  *
- * 以前这一屏是 WebView 本地页的 #session：原生模式已经开起来了，用户看到的却是网页版
- * 的空态，按钮走的是页面脚本。这里改成纯 Kotlin View，两态共用一套框架控件：
- * - 空态：插画 + 「选择电脑」+「添加电脑」；
+ * 纯 Kotlin View，不靠 WebView 本地页；两态共用一套框架控件：
+ * - 空态：插画 + 「选择电脑」；地址簿一台电脑都没有时才给「添加电脑」；
  * - 有上次会话：一张会话卡 + 「继续会话」+「选择别的电脑」。
  *
  * 插画自绘，不引图片资源；尺寸按 dp，和 tokens.css 的 412×915 设计稿同一档。
@@ -39,6 +38,8 @@ class NativeHomeView(private val activity: Activity, private val shell: ShellAct
   private val cardName = Theme.text(activity, 14f, Theme.palette(activity).ink, true)
   private val cardMeta = Theme.text(activity, 13f, Theme.palette(activity).muted)
   private var last: Triple<String, String, SessionRow>? = null
+  /** 地址簿有电脑就收起：添加入口归设置页加号，这里只给还没有电脑的人。 */
+  private val addButton = button("添加电脑", primary = false) { AddServerDialog(activity, shell).show() }
 
   init {
     val p = Theme.palette(activity)
@@ -57,8 +58,7 @@ class NativeHomeView(private val activity: Activity, private val shell: ShellAct
     emptySub.addRuleLessPadding()
     emptyBox.addView(emptySub, wrap().apply { topMargin = Theme.dp(activity, 8f); bottomMargin = Theme.dp(activity, 32f) })
     emptyBox.addView(button("选择电脑", primary = true) { shell.openDrawer() })
-    emptyBox.addView(button("添加电脑", primary = false) { shell.scanAdd() })
-    emptyBox.addView(hint())
+    emptyBox.addView(addButton)
 
     recentBox.gravity = Gravity.CENTER_HORIZONTAL
     recentLabel.text = "继续上次"
@@ -76,7 +76,6 @@ class NativeHomeView(private val activity: Activity, private val shell: ShellAct
       shell.openSessionInMode(picked.first, picked.second)
     })
     recentBox.addView(button("选择别的电脑", primary = false) { shell.openDrawer() })
-    recentBox.addView(hint())
 
     val scroller = ScrollView(activity)
     scroller.isVerticalScrollBarEnabled = false
@@ -94,6 +93,7 @@ class NativeHomeView(private val activity: Activity, private val shell: ShellAct
   /** 快照到齐后重画两态。server 是机器名，卡上不显示裸 id。 */
   fun render(last: Triple<String, String, SessionRow>?, server: String) {
     this.last = last
+    addButton.visibility = if (shell.servers().isEmpty()) View.VISIBLE else View.GONE
     emptyBox.visibility = if (last == null) View.VISIBLE else View.GONE
     recentBox.visibility = if (last == null) View.GONE else View.VISIBLE
     if (last == null) return
@@ -159,14 +159,7 @@ class NativeHomeView(private val activity: Activity, private val shell: ShellAct
     }
   }
 
-  private fun hint(): View = Theme.text(activity, 12f, Theme.palette(activity).muted).apply {
-    text = "从屏幕左缘右滑，也能打开会话抽屉"
-    gravity = Gravity.CENTER
-    addRuleLessPadding()
-    layoutParams = wrap().apply { topMargin = Theme.dp(activity, 24f) }
-  }
-
-  /** 空态插画：终端窗口 + 陶土色 d 标记。自绘省一张资源，也不跟着主题翻色出错。 */
+  /** 空态插画：终端窗口。自绘省一张资源，也不跟着主题翻色出错。 */
   private class HomeArt(context: Context) : View(context) {
     private val stroke = Paint(Paint.ANTI_ALIAS_FLAG).apply {
       style = Paint.Style.STROKE
@@ -197,19 +190,6 @@ class NativeHomeView(private val activity: Activity, private val shell: ShellAct
       stroke.color = p.clay
       canvas.drawLine(w * 0.44f, h * 0.70f, w * 0.44f, h * 0.80f, stroke)
       canvas.drawLine(w * 0.36f, h * 0.80f, w * 0.52f, h * 0.80f, stroke)
-
-      fill.color = p.clayText
-      canvas.drawRoundRect(
-        RectF(w * 0.62f, h * 0.56f, w * 0.94f, h * 0.94f),
-        13 * s, 13 * s, fill,
-      )
-      val mark = Paint(Paint.ANTI_ALIAS_FLAG).apply {
-        color = p.paper
-        textAlign = Paint.Align.CENTER
-        textSize = 30 * s
-        typeface = android.graphics.Typeface.SERIF
-      }
-      canvas.drawText("d", w * 0.78f, h * 0.86f, mark)
     }
   }
 }
