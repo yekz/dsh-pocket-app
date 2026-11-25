@@ -120,8 +120,9 @@ internal class NativeInlinePanel(
     for (i in 0 until panel.childCount) {
       val child = panel.getChildAt(i)
       if (child is ScrollView) continue
+      // 左右各留 8dp 包围，子视图按收窄后的宽度测量，否则文字按更宽布局。
       child.measure(
-        View.MeasureSpec.makeMeasureSpec(width, View.MeasureSpec.EXACTLY),
+        View.MeasureSpec.makeMeasureSpec(width - Theme.dp(activity, 16f), View.MeasureSpec.EXACTLY),
         View.MeasureSpec.makeMeasureSpec(0, View.MeasureSpec.UNSPECIFIED),
       )
       val lp = child.layoutParams as? ViewGroup.MarginLayoutParams
@@ -131,12 +132,13 @@ internal class NativeInlinePanel(
     if (list != null) {
       // 列表可用宽要扣掉卡片左右内边距（各 11f），否则文字按更宽测量、
       // 实际布局时换行，内容高度被算小——四项面板也会触发滚动。
-      val w = View.MeasureSpec.makeMeasureSpec(width - Theme.dp(activity, 22f), View.MeasureSpec.EXACTLY)
+      val w = View.MeasureSpec.makeMeasureSpec(width - Theme.dp(activity, 38f), View.MeasureSpec.EXACTLY)
       list.measure(w, View.MeasureSpec.makeMeasureSpec(0, View.MeasureSpec.UNSPECIFIED))
       contentH += list.measuredHeight
     }
-    // sheet 里还有一条抓手，总高要把它算进去，否则内容区被压矮，四项面板也会滚动。
-    val panelHeight = (minOf(contentH, available).coerceAtLeast(Theme.dp(activity, 96f)) + container.grabHeight())
+    // sheet 里还有抓手与下方包围，总高要算进去，否则内容区被压矮触发滚动。
+    val panelHeight = (minOf(contentH, available).coerceAtLeast(Theme.dp(activity, 96f)) +
+      container.grabHeight() + Theme.dp(activity, 8f))
       .coerceAtMost(available)
 
     val topMargin = maxOf(minTop, refTop - mountTop - panelHeight - gap)
@@ -144,10 +146,15 @@ internal class NativeInlinePanel(
     // 内联面板贴输入区上方，不走容器默认的贴底定位，只复用它的两层 View 与配色。
     container.paint()
     container.scrim.setOnClickListener { dismiss() }
-    // 内容卡片（paper 底）挂进共用壳（surface2 底），形成双层嵌套。
+    // 内容卡片（paper 底）挂进共用壳（surface2 底），左右下各留 8dp 包围，
+    // 与底栏浮窗的 cards 内边距一致，不贴外壳边缘。
     container.addContent(panel, LinearLayout.LayoutParams(
       LinearLayout.LayoutParams.MATCH_PARENT, 0, 1f,
-    ))
+    ).apply {
+      leftMargin = Theme.dp(activity, 8f)
+      rightMargin = Theme.dp(activity, 8f)
+      bottomMargin = Theme.dp(activity, 8f)
+    })
     root.addView(container.scrim, FrameLayout.LayoutParams(
       FrameLayout.LayoutParams.MATCH_PARENT, FrameLayout.LayoutParams.MATCH_PARENT,
     ))
