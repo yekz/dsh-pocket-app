@@ -132,7 +132,8 @@ test('工具结果入口把时间线与子代理工具接到卡片，不再画�
   assert.match(view, /ToolCallCard\.isSubagentTool\(name\)/, '统一入口也要认子代理工具');
   assert.match(view, /ToolCallCard\.parse\(args, output, label, subagentTool, goalTool, deliverTool, createTree, jobTool\)/, '按工具类别走对应解析');
   assert.match(view, /ToolCallCard\.isDeliverTool\(name\)/, '统一入口也要认交付文件工具');
-  assert.match(view, /cardData != null -> renderToolCallCard\(row, cardData, label\)/, '有任务数据时画卡片');
+  assert.match(view, /cardData != null -> \{\s*val body = renderToolCallCard\(row, cardData, label\)/,
+    '有任务数据时画卡片');
   assert.match(view, /if \(timeline\?\.hasData == true\) row\.timelineData = timeline/, '调用块与结果块分到达时保留数据');
 });
 

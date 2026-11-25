@@ -17,6 +17,19 @@ internal fun statusLabel(status: String): String = when (status.lowercase(Locale
   else -> status
 }
 
+/** 错误摘要翻中文：常见宿主错误给短句，其余原样，不让英文堆栈铺满卡片。 */
+internal fun toolErrorText(error: String): String {
+  val raw = error.trim()
+  if (raw.isEmpty()) return ""
+  val text = when {
+    raw.contains("invalid id", ignoreCase = true) || raw.contains("Invalid input", ignoreCase = true) -> "讨论 id 无效"
+    raw.contains("timeout", ignoreCase = true) -> "调用超时"
+    raw.contains("not found", ignoreCase = true) -> "目标不存在"
+    else -> raw
+  }
+  return if (text.length > 80) text.take(79) + "…" else text
+}
+
 /**
  * 子代理名称统一中文：已知英文角色名与编号翻成中文，其余原样保留。
  * label 读不到时宿主回退成 id，这里把常见 id 也翻掉，避免浮窗与工具卡中英混排。
@@ -36,6 +49,13 @@ internal fun agentLabel(raw: String): String {
   }
 }
 
+/** 百分比文案：整任务数给整数，done=[x,y] 给一位小数，不虚构测量精度。 */
+internal fun percentText(value: Float): String {
+  val pct = value.coerceIn(0f, 100f)
+  return if ((pct * 10f).toLong() % 10L == 0L) "%.0f%%".format(Locale.ROOT, pct)
+  else "%.1f%%".format(Locale.ROOT, pct)
+}
+
 /**
  * 百分比文案：读 done=[x,y]，完成态满格，待办态零格。
  * 没有 done 读数就给「—」，不按状态猜一个数——分格条读的是同一份 done，
@@ -48,7 +68,7 @@ internal fun rowPercentOf(status: String, doneX: Int = 0, doneTotal: Int = 0): S
     status == "pending" -> 0f
     else -> return "—"
   }
-  return "%.2f%%".format(Locale.ROOT, (fraction * 100).coerceIn(0f, 100f))
+  return percentText(fraction * 100f)
 }
 
 /** 时间线工具调用卡里的一行任务：状态与优先级照抄工具数据，展示层只做翻译。 */
@@ -72,9 +92,9 @@ internal data class ToolCallRow(
 
 /** 整棵树的完成百分比：按完成任务数算，纯函数。 */
 internal fun progressPercent(tasks: List<ToolCallRow>): String {
-  if (tasks.isEmpty()) return "0.00%"
+  if (tasks.isEmpty()) return "0%"
   val done = tasks.count { it.status == "done" || it.status == "completed" }
-  return "%.2f%%".format(Locale.ROOT, done * 100f / tasks.size)
+  return percentText(done * 100f / tasks.size)
 }
 
 /** 工具卡类别：版式按类别分派，百分比与时间只属于任务树。 */
@@ -205,7 +225,10 @@ internal object ToolCallCard {
     val note = buildString {
       if (phase.isNotEmpty()) append(statusLabel(phase))
       val id = str(source, "id").ifEmpty { str(argObj, "goal_id") }
-      if (id.isNotEmpty()) append(if (isNotEmpty()) " · " else "").append(id)
+      if (id.isNotEmpty()) {
+        val short = if (id.length > 8) id.take(8) + "…" else id
+        append(if (isNotEmpty()) " · " else "").append(short)
+      }
     }.let { if (it.length > 80) it.take(79) + "…" else it }
     val title = objective.ifEmpty { fallbackTitle }
     val row = ToolCallRow(title, status, "", note)

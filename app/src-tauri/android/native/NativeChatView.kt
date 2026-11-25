@@ -1705,7 +1705,10 @@ class NativeChatView(private val activity: Activity, private val shell: ShellAct
     }.ifEmpty { "{ }" }
     val build = {
       when {
-        cardData != null -> renderToolCallCard(row, cardData, label)
+        cardData != null -> {
+          val body = renderToolCallCard(row, cardData, label)
+          if (error.isNotEmpty()) body.addView(toolErrorRow(error))
+        }
         hasDiff || hasRead -> {
           // 专用卡只留一张：撤掉流式攒下的通用 IO 卡。
           useSpecialCard(row)
@@ -2279,7 +2282,7 @@ class NativeChatView(private val activity: Activity, private val shell: ShellAct
    * 工具卡入口：撤掉流式攒下的旧块，再按类别分派绘制。
    * 版式由数据类别决定：完成率与时间只属于任务树，其余工具按自己的字段画。
    */
-  private fun renderToolCallCard(row: Row, data: ToolCallCardData, label: String) {
+  private fun renderToolCallCard(row: Row, data: ToolCallCardData, label: String): LinearLayout {
     row.ioCard?.let { row.detail.removeView(it) }
     row.ioIn?.let { row.detail.removeView(it) }
     row.ioOut?.let { row.detail.removeView(it) }
@@ -2302,6 +2305,7 @@ class NativeChatView(private val activity: Activity, private val shell: ShellAct
       ViewGroup.LayoutParams.MATCH_PARENT, ViewGroup.LayoutParams.WRAP_CONTENT,
     ))
     row.toolCard = body
+    return body
   }
 
   /** 五类工具卡共用的卡壳：圆角描边 + 内边距 + 标题行，返回卡与标题行。 */
@@ -2362,6 +2366,11 @@ class NativeChatView(private val activity: Activity, private val shell: ShellAct
   /** 任务树卡：卡头完成率（有变化时画旧 > 新）+ 调用时刻，任务行带状态点与行进度。 */
   private fun renderTimelineCard(row: Row, data: ToolCallCardData, label: String): LinearLayout {
     val (card, head) = toolCardShell(data.heading.ifEmpty { label }, "")
+    // 没有任务时别留空分隔线与「距离上次更新」时间行，那会读成漏画了内容。
+    if (data.tasks.isEmpty()) {
+      card.addView(toolEmptyRow("没有任务"))
+      return card
+    }
     val delta = data.progressDelta
     if (data.tasks.isNotEmpty()) {
       if (delta != null) {
@@ -2562,6 +2571,12 @@ class NativeChatView(private val activity: Activity, private val shell: ShellAct
     setPadding(0, Theme.dp(activity, 8f), 0, Theme.dp(activity, 8f))
   }
 
+  /** 工具调用失败：卡片里给一句中文摘要，英文原文留在展开的 IO 里。 */
+  private fun toolErrorRow(error: String): View = Theme.text(activity, 11f, palette.blocked).apply {
+    text = "调用失败：" + toolErrorText(error)
+    setPadding(0, Theme.dp(activity, 4f), 0, Theme.dp(activity, 2f))
+  }
+
   /** 一行任务：左点、标题（详情小字在下面）、右侧优先级与行进度。 */
   private fun timelineToolTaskRow(task: ToolCallRow, oldPercent: String? = null): View {
     val done = task.status == "done" || task.status == "completed"
@@ -2614,8 +2629,8 @@ class NativeChatView(private val activity: Activity, private val shell: ShellAct
         leftMargin = Theme.dp(activity, 6f)
       })
     }
-    // 行尾百分比：有变化就画旧 > 新，否则只画当前值。
-    val old = oldPercent
+    // 行尾百分比：旧值是「—」表示当时没有真实读数，不能画成一次变化。
+    val old = oldPercent?.takeIf { it.isNotBlank() && it != "—" }
     val changed = old != null && old != task.rowPercent
     line.addView(Theme.text(activity, 10f, if (changed) palette.done else palette.faint, Theme.Face.MONO).apply {
       text = if (old != null && old != task.rowPercent) "$old > ${task.rowPercent}" else task.rowPercent
