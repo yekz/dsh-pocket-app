@@ -1,0 +1,129 @@
+<!doctype html>
+<html lang="zh-CN" data-mode="light">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<meta name="dsh-design" content="web">
+<title>方向 B · 空的设计 | DSH Pocket 图标</title>
+<style>
+  :root {
+    --paper: #f2f0e9;
+    --ink: #2a2926;
+    --muted: #69665d;
+    --accent: #c8613f;
+    --accent-text: #a34825;
+    --serif: Georgia, "Songti SC", "Noto Serif SC", serif;
+    --sans: "PingFang SC", "HarmonyOS Sans SC", -apple-system, sans-serif;
+  }
+  * { box-sizing: border-box; }
+  body { margin: 0; background: var(--paper); color: var(--ink); font-family: var(--sans); -webkit-font-smoothing: antialiased; }
+  .wrap { max-width: 1120px; margin: 0 auto; padding: 64px 32px 96px; }
+  .eyebrow { font: 400 12px/1.6 var(--serif); letter-spacing: .22em; color: var(--muted); }
+  h1 { font: 400 clamp(44px, 7vw, 84px)/1.05 var(--serif); letter-spacing: -.02em; margin: 12px 0 0; text-wrap: balance; }
+  .rule { width: 40px; height: 1px; background: var(--accent); margin: 36px 0 72px; }
+  .intro { max-width: 34em; font: 400 15px/1.9 var(--serif); color: var(--muted); margin: 0 0 96px; }
+  .intro em { font-style: normal; color: var(--ink); }
+  .toolbar { display: flex; flex-wrap: wrap; gap: 10px; align-items: center; margin-bottom: 88px; }
+  .toolbar span { font: 400 12px/1 var(--serif); letter-spacing: .12em; color: var(--muted); margin-right: 12px; }
+  button { font: 400 13px/1 var(--sans); padding: 10px 14px; border: 1px solid #cfccc2; background: transparent; color: var(--ink); cursor: pointer; min-height: 40px; }
+  button[aria-pressed="true"] { border-color: var(--ink); background: var(--ink); color: var(--paper); }
+  button:focus-visible { outline: 2px solid var(--accent); outline-offset: 2px; }
+  .study { display: grid; gap: 124px; }
+  .panel { display: grid; grid-template-columns: minmax(220px, 320px) 1fr; gap: 48px; align-items: center; }
+  .panel:nth-child(even) { grid-template-columns: 1fr minmax(220px, 320px); }
+  .panel:nth-child(even) .visual { order: 2; }
+  .visual { aspect-ratio: 1; }
+  .visual svg { width: 100%; height: 100%; display: block; }
+  .caption { max-width: 28em; }
+  .num { font: 400 12px/1 var(--serif); letter-spacing: .2em; color: var(--accent-text); }
+  .name { font: 400 28px/1.3 var(--serif); margin: 14px 0 18px; }
+  .desc { font: 400 14px/1.9 var(--serif); color: var(--muted); margin: 0; }
+  .hex { font: 400 12px/1.8 ui-monospace, Menlo, monospace; color: var(--muted); margin-top: 20px; letter-spacing: .04em; }
+  .badge { display: inline-block; font: 400 12px/1 var(--sans); color: var(--accent-text); border: 1px solid var(--accent-text); padding: 5px 8px; margin-top: 16px; opacity: 0; }
+  html[data-mode="light"] .panel[data-theme="light"] .badge,
+  html[data-mode="dark"] .panel[data-theme="dark"] .badge { opacity: 1; }
+  .panel[data-theme="light"] { --bg: #f8f7f2; --mark: #2a2926; --accent: #c8613f; }
+  .panel[data-theme="dark"] { --bg: #191817; --mark: #efece2; --accent: #e28a63; }
+  .footer { border-top: 1px solid #cfccc2; margin-top: 112px; padding-top: 24px; display: flex; flex-wrap: wrap; gap: 24px; justify-content: space-between; font: 400 12px/1.7 var(--serif); color: var(--muted); }
+  @media (max-width: 760px) {
+    .wrap { padding: 40px 20px 64px; }
+    .intro { margin-bottom: 56px; }
+    .toolbar { margin-bottom: 56px; }
+    .study { gap: 80px; }
+    .panel, .panel:nth-child(even) { grid-template-columns: 1fr; gap: 24px; }
+    .panel:nth-child(even) .visual { order: 0; }
+    .visual { max-width: 320px; }
+  }
+</style>
+</head>
+<body>
+<div class="wrap">
+  <div class="eyebrow">DSH POCKET · ICON STUDY 02</div>
+  <h1>口袋里，<br>只留一条线。</h1>
+  <div class="rule" aria-hidden="true"></div>
+  <p class="intro"><em>方向 B · 空的设计。</em>去掉字母与装饰，只留一个开口的形状。线细，留白多，一个橙点落在开口上方。日间像纸上的一笔，夜间像暗处的一道微光。</p>
+
+  <div class="toolbar">
+    <span>预览模式</span>
+    <button type="button" data-set="auto" aria-pressed="true">跟随系统</button>
+    <button type="button" data-set="light" aria-pressed="false">日间</button>
+    <button type="button" data-set="dark" aria-pressed="false">夜间</button>
+  </div>
+
+  <div class="study">
+    <section class="panel" data-theme="light">
+      <div class="visual">
+        <svg viewBox="0 0 512 512" role="img" aria-label="日间模式：留白底上的细线口袋图标">
+          <rect width="512" height="512" rx="112" fill="var(--bg)"/>
+          <g fill="none" stroke="var(--mark)" stroke-width="10" stroke-linecap="round" stroke-linejoin="round">
+            <path d="M168 224 L168 326 Q168 366 208 366 L304 366 Q344 366 344 326 L344 224"/>
+            <path d="M168 224 L344 262"/>
+          </g>
+          <rect x="302" y="162" width="20" height="20" fill="var(--accent)"/>
+        </svg>
+      </div>
+      <div class="caption">
+        <div class="num">01 / LIGHT</div>
+        <h2 class="name">日间 · 纸上的一笔</h2>
+        <p class="desc">底色取接近纸的暖白。线条只用一种墨色，不描边、不加阴影。橙点是唯一的色彩事件，位置固定在开口右上方。</p>
+        <div class="hex">BG #F8F7F2 / INK #2A2926 / DOT #C8613F</div>
+        <span class="badge">当前生效</span>
+      </div>
+    </section>
+    <section class="panel" data-theme="dark">
+      <div class="visual">
+        <svg viewBox="0 0 512 512" role="img" aria-label="夜间模式：深底上的亮线口袋图标">
+          <rect width="512" height="512" rx="112" fill="var(--bg)"/>
+          <g fill="none" stroke="var(--mark)" stroke-width="10" stroke-linecap="round" stroke-linejoin="round">
+            <path d="M168 224 L168 326 Q168 366 208 366 L304 366 Q344 366 344 326 L344 224"/>
+            <path d="M168 224 L344 262"/>
+          </g>
+          <rect x="302" y="162" width="20" height="20" fill="var(--accent)"/>
+        </svg>
+      </div>
+      <div class="caption">
+        <div class="num">02 / DARK</div>
+        <h2 class="name">夜间 · 暗处微光</h2>
+        <p class="desc">底色调到近黑，线条提亮到纸白。橙点同步提亮，避免深色背景上发闷。线的粗细不变，只在明度上换一档。</p>
+        <div class="hex">BG #191817 / INK #EFECE2 / DOT #E28A63</div>
+        <span class="badge">当前生效</span>
+      </div>
+    </section>
+  </div>
+
+  <div class="footer"><span>图形语言：单线 · 负空间 · 一点色</span><span>Android 自动切换 · 桌面静态日间图</span></div>
+</div>
+<script>
+  const mq = window.matchMedia('(prefers-color-scheme: dark)');
+  let choice = 'auto';
+  function apply() {
+    const mode = choice === 'auto' ? (mq.matches ? 'dark' : 'light') : choice;
+    document.documentElement.dataset.mode = mode;
+    document.querySelectorAll('[data-set]').forEach(b => b.setAttribute('aria-pressed', String(b.dataset.set === choice)));
+  }
+  document.querySelectorAll('[data-set]').forEach(b => b.addEventListener('click', () => { choice = b.dataset.set; apply(); }));
+  mq.addEventListener('change', apply);
+  apply();
+</script>
+</body>
+</html>

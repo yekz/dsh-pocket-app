@@ -1,0 +1,244 @@
+<!doctype html>
+<html lang="zh-CN" data-mode="light">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<meta name="dsh-design" content="web">
+<title>方向 11 · 专业科技 | DSH Pocket 图标</title>
+<style>
+  :root {
+    --page-bg: #F1F4F7;
+    --page-ink: #112232;
+    --page-muted: #415A6D;
+    --page-line: #C8D3DD;
+    --mono: ui-monospace, SFMono-Regular, Menlo, Consolas, monospace;
+    --sans: "PingFang SC", "HarmonyOS Sans SC", "MiSans", "Microsoft YaHei", system-ui, sans-serif;
+  }
+  html[data-mode="dark"] {
+    --page-bg: #0D1720;
+    --page-ink: #E7EFF6;
+    --page-muted: #AFC4D3;
+    --page-line: #2C3E4D;
+  }
+  * { box-sizing: border-box; }
+  body {
+    margin: 0;
+    background: var(--page-bg);
+    color: var(--page-ink);
+    font-family: var(--sans);
+    -webkit-font-smoothing: antialiased;
+  }
+  .shell { max-width: 1160px; margin: 0 auto; padding: 32px 32px 64px; }
+  .topbar {
+    display: flex;
+    flex-wrap: wrap;
+    justify-content: space-between;
+    gap: 12px;
+    font: 12px/1.5 var(--mono);
+    letter-spacing: .08em;
+    color: var(--page-muted);
+    padding-bottom: 12px;
+    border-bottom: 1px solid var(--page-line);
+  }
+  .masthead {
+    display: grid;
+    grid-template-columns: minmax(0, 1fr) auto;
+    align-items: end;
+    gap: 32px;
+    margin: 28px 0 22px;
+  }
+  h1 {
+    font-size: clamp(34px, 5vw, 46px);
+    line-height: 1.12;
+    letter-spacing: -.02em;
+    font-weight: 600;
+    margin: 0;
+  }
+  .sub { font-size: 14px; line-height: 1.65; color: var(--page-muted); margin: 10px 0 0; max-width: 38em; }
+  .idblock { font: 12px/1.9 var(--mono); color: var(--page-muted); text-align: right; white-space: nowrap; }
+  .idblock b { color: var(--page-ink); font-weight: 600; }
+  .metabar {
+    display: grid;
+    grid-template-columns: repeat(4, minmax(0, 1fr));
+    margin: 0 0 20px;
+    border-top: 1px solid var(--page-line);
+    border-bottom: 1px solid var(--page-line);
+  }
+  .metabar div { min-width: 0; padding: 12px 14px; border-right: 1px solid var(--page-line); }
+  .metabar div:last-child { border-right: 0; }
+  .metabar dt { font: 12px/1.4 var(--mono); letter-spacing: .08em; color: var(--page-muted); margin: 0 0 4px; }
+  .metabar dd { font: 14px/1.4 var(--mono); margin: 0; color: var(--page-ink); font-variant-numeric: tabular-nums; }
+  .controls { display: flex; flex-wrap: wrap; align-items: center; gap: 8px; margin-bottom: 20px; }
+  .controls .tag { font: 12px/1 var(--mono); letter-spacing: .1em; color: var(--page-muted); margin-right: auto; }
+  button {
+    font: 500 14px/1 var(--sans);
+    min-height: 44px;
+    padding: 0 18px;
+    border: 1px solid var(--page-line);
+    border-radius: 4px;
+    background: transparent;
+    color: var(--page-ink);
+    cursor: pointer;
+  }
+  button[aria-pressed="true"] { background: var(--page-ink); color: var(--page-bg); border-color: var(--page-ink); }
+  button:focus-visible { outline: 2px solid #1E6FA8; outline-offset: 2px; }
+  .status { font: 12px/1.4 var(--mono); color: var(--page-muted); }
+  .panels { display: grid; grid-template-columns: repeat(2, minmax(0, 1fr)); gap: 16px; }
+  .panel { border: 1px solid var(--panel-line); border-radius: 8px; padding: 18px; min-width: 0; }
+  .panel[data-theme="light"] {
+    --panel-bg: #E7EEF4;
+    --panel-ink: #122A3C;
+    --panel-muted: #405B6E;
+    --panel-line: #B7C7D3;
+    --mark: #14293B;
+    --dim: #456179;
+    --led: #0E8A69;
+    background: var(--panel-bg);
+    color: var(--panel-ink);
+  }
+  .panel[data-theme="dark"] {
+    --panel-bg: #111E29;
+    --panel-ink: #E4EDF5;
+    --panel-muted: #AFC3D3;
+    --panel-line: #31465A;
+    --mark: #DCE8F3;
+    --dim: #9FB8CC;
+    --led: #5FD3A4;
+    background: var(--panel-bg);
+    color: var(--panel-ink);
+  }
+  .panel-head {
+    display: flex;
+    flex-wrap: wrap;
+    justify-content: space-between;
+    gap: 8px;
+    font: 12px/1.4 var(--mono);
+    letter-spacing: .06em;
+    color: var(--panel-muted);
+    padding-bottom: 10px;
+    border-bottom: 1px solid var(--panel-line);
+  }
+  .badge { display: none; color: var(--panel-ink); font-weight: 600; }
+  html[data-mode="light"] .panel[data-theme="light"] .badge,
+  html[data-mode="dark"] .panel[data-theme="dark"] .badge { display: inline; }
+  .icon { display: block; width: 100%; max-width: 248px; margin: 16px auto 14px; }
+  .icon svg { display: block; width: 100%; height: auto; }
+  .rows {
+    font: 12px/1.8 var(--mono);
+    color: var(--panel-muted);
+    padding-top: 10px;
+    border-top: 1px solid var(--panel-line);
+    font-variant-numeric: tabular-nums;
+  }
+  .rows span { display: inline-block; margin-right: 14px; }
+  .notes {
+    display: grid;
+    grid-template-columns: repeat(2, minmax(0, 1fr));
+    gap: 24px;
+    margin-top: 24px;
+    padding-top: 16px;
+    border-top: 1px solid var(--page-line);
+  }
+  .notes h2 { font: 12px/1.4 var(--mono); letter-spacing: .08em; margin: 0 0 6px; color: var(--page-ink); }
+  .notes p { font-size: 14px; line-height: 1.7; color: var(--page-muted); margin: 0; }
+  @media (max-width: 760px) {
+    .shell { padding: 24px 20px 52px; }
+    .masthead { grid-template-columns: 1fr; gap: 12px; }
+    .idblock { text-align: left; }
+    .metabar { grid-template-columns: repeat(2, minmax(0, 1fr)); }
+    .metabar div:nth-child(2) { border-right: 0; }
+    .metabar div:nth-child(-n+2) { border-bottom: 1px solid var(--page-line); }
+    .controls .tag { width: 100%; }
+    .panels, .notes { grid-template-columns: 1fr; }
+  }
+  @media (prefers-reduced-motion: reduce) { * { transition: none !important; } }
+</style>
+</head>
+<body>
+<div class="shell">
+  <div class="topbar"><span>DSH POCKET / ICON SYSTEM</span><span>SPEC 11 · REV 2026-11-26</span></div>
+
+  <div class="masthead">
+    <div>
+      <h1>方向 11 · 专业科技</h1>
+      <p class="sub">口袋画成硬盘槽位：外框是设备面板，横槽是入口，三条刻度和一枚状态点表达已接入。信息按标签与数值对齐，数字用等宽字体。</p>
+    </div>
+    <div class="idblock">ID <b>PKT-11</b><br>FORMAT <b>512 × 512</b><br>STATE <b>EXPLORING</b></div>
+  </div>
+
+  <dl class="metabar">
+    <div><dt>SYMBOL</dt><dd>槽位 / 三刻度</dd></div>
+    <div><dt>RADIUS</dt><dd>112 px</dd></div>
+    <div><dt>STROKE</dt><dd>24 px</dd></div>
+    <div><dt>PALETTE</dt><dd>冷灰蓝</dd></div>
+  </dl>
+
+  <div class="controls">
+    <span class="tag">PREVIEW / MODE</span>
+    <button type="button" data-set="auto" aria-pressed="true">跟随系统</button>
+    <button type="button" data-set="light" aria-pressed="false">日间</button>
+    <button type="button" data-set="dark" aria-pressed="false">夜间</button>
+    <span class="status" id="status">当前生效：日间</span>
+  </div>
+
+  <div class="panels">
+    <section class="panel" data-theme="light">
+      <div class="panel-head"><span>DAY-01 / LIGHT</span><span class="badge">● 生效中</span></div>
+      <div class="icon">
+        <svg viewBox="0 0 512 512" role="img" aria-label="日间图标：冷灰蓝底上的硬盘槽位式口袋，带三条刻度与状态点">
+          <rect width="512" height="512" rx="112" fill="var(--panel-bg)"/>
+          <rect x="112" y="148" width="288" height="216" rx="28" fill="none" stroke="var(--mark)" stroke-width="24"/>
+          <rect x="148" y="188" width="216" height="28" rx="14" fill="var(--mark)"/>
+          <path d="M148 252 H364" stroke="var(--dim)" stroke-width="8" stroke-linecap="round"/>
+          <g fill="var(--dim)">
+            <rect x="148" y="288" width="40" height="16" rx="8"/>
+            <rect x="204" y="288" width="40" height="16" rx="8"/>
+            <rect x="260" y="288" width="40" height="16" rx="8"/>
+          </g>
+          <circle cx="346" cy="296" r="16" fill="var(--led)"/>
+        </svg>
+      </div>
+      <div class="rows"><span>BG #E7EEF4</span><span>INK #14293B</span><span>LED #0E8A69</span></div>
+    </section>
+
+    <section class="panel" data-theme="dark">
+      <div class="panel-head"><span>NIGHT-01 / DARK</span><span class="badge">● 生效中</span></div>
+      <div class="icon">
+        <svg viewBox="0 0 512 512" role="img" aria-label="夜间图标：深蓝底上的硬盘槽位式口袋，图形与日间一致">
+          <rect width="512" height="512" rx="112" fill="var(--panel-bg)"/>
+          <rect x="112" y="148" width="288" height="216" rx="28" fill="none" stroke="var(--mark)" stroke-width="24"/>
+          <rect x="148" y="188" width="216" height="28" rx="14" fill="var(--mark)"/>
+          <path d="M148 252 H364" stroke="var(--dim)" stroke-width="8" stroke-linecap="round"/>
+          <g fill="var(--dim)">
+            <rect x="148" y="288" width="40" height="16" rx="8"/>
+            <rect x="204" y="288" width="40" height="16" rx="8"/>
+            <rect x="260" y="288" width="40" height="16" rx="8"/>
+          </g>
+          <circle cx="346" cy="296" r="16" fill="var(--led)"/>
+        </svg>
+      </div>
+      <div class="rows"><span>BG #111E29</span><span>INK #DCE8F3</span><span>LED #5FD3A4</span></div>
+    </section>
+  </div>
+
+  <div class="notes">
+    <div><h2>01 / 图形</h2><p>外框与横槽构成入口，三条刻度代表槽位信道，状态点表示已连接。48 像素下保留外框、横槽与状态点三层。</p></div>
+    <div><h2>02 / 落地</h2><p>两版只改底色、线条色与状态点亮度，路径完全相同。Android 按系统配色取 values-night 资源，桌面端取日间静态图。</p></div>
+  </div>
+</div>
+<script>
+  const mq = window.matchMedia('(prefers-color-scheme: dark)');
+  let choice = 'auto';
+  function apply() {
+    const mode = choice === 'auto' ? (mq.matches ? 'dark' : 'light') : choice;
+    document.documentElement.dataset.mode = mode;
+    document.querySelectorAll('[data-set]').forEach(b => b.setAttribute('aria-pressed', String(b.dataset.set === choice)));
+    const source = choice === 'auto' ? (mq.matches ? '跟随系统 · 夜间' : '跟随系统 · 日间') : (mode === 'dark' ? '夜间手动' : '日间手动');
+    document.getElementById('status').textContent = '当前生效：' + source;
+  }
+  document.querySelectorAll('[data-set]').forEach(b => b.addEventListener('click', () => { choice = b.dataset.set; apply(); }));
+  mq.addEventListener('change', apply);
+  apply();
+</script>
+</body>
+</html>

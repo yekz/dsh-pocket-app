@@ -1,0 +1,234 @@
+<!doctype html>
+<html lang="zh-CN" data-mode="light">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<meta name="dsh-design" content="web">
+<title>方向 10 · 清新自然 | DSH Pocket 图标</title>
+<style>
+  :root {
+    --page-bg: #F6F9F5;
+    --page-ink: #173826;
+    --page-muted: #4C6B58;
+    --page-line: #CBDCCF;
+    --font: "PingFang SC", "HarmonyOS Sans SC", "MiSans", "Microsoft YaHei", system-ui, sans-serif;
+  }
+  html[data-mode="dark"] {
+    --page-bg: #101A15;
+    --page-ink: #E8F2E9;
+    --page-muted: #B0C8B6;
+    --page-line: #2E4436;
+  }
+  * { box-sizing: border-box; }
+  body {
+    margin: 0;
+    background: var(--page-bg);
+    color: var(--page-ink);
+    font-family: var(--font);
+    -webkit-font-smoothing: antialiased;
+  }
+  .wrap { max-width: 1120px; margin: 0 auto; padding: 40px 32px 72px; }
+  .overline {
+    display: flex;
+    flex-wrap: wrap;
+    justify-content: space-between;
+    gap: 12px;
+    font-size: 12px;
+    color: var(--page-muted);
+    letter-spacing: .12em;
+    padding-bottom: 14px;
+    border-bottom: 1px solid var(--page-line);
+  }
+  header {
+    display: grid;
+    grid-template-columns: minmax(0, 1fr) auto;
+    align-items: end;
+    gap: 32px;
+    margin: 36px 0 32px;
+  }
+  h1 {
+    font-size: clamp(36px, 6vw, 58px);
+    font-weight: 500;
+    letter-spacing: -.02em;
+    line-height: 1.15;
+    margin: 0;
+    text-wrap: balance;
+  }
+  .lede {
+    font-size: 14px;
+    line-height: 1.75;
+    color: var(--page-muted);
+    max-width: 34em;
+    margin: 14px 0 0;
+  }
+  .index {
+    font-size: 12px;
+    line-height: 1.9;
+    letter-spacing: .1em;
+    color: var(--page-muted);
+    text-align: right;
+    white-space: nowrap;
+  }
+  .toolbar { display: flex; flex-wrap: wrap; align-items: center; gap: 10px; margin-bottom: 28px; }
+  .toolbar .hint { font-size: 12px; color: var(--page-muted); margin-right: auto; }
+  button {
+    font: 500 14px/1 var(--font);
+    min-height: 44px;
+    padding: 0 20px;
+    border-radius: 999px;
+    border: 1px solid var(--page-line);
+    background: transparent;
+    color: var(--page-ink);
+    cursor: pointer;
+  }
+  button[aria-pressed="true"] { background: var(--page-ink); color: var(--page-bg); border-color: var(--page-ink); }
+  button:focus-visible { outline: 2px solid #2E7D57; outline-offset: 3px; }
+  .status { font-size: 12px; color: var(--page-muted); margin-left: 2px; }
+  .plates { display: grid; grid-template-columns: repeat(2, minmax(0, 1fr)); gap: 20px; }
+  .plate { border-radius: 28px; padding: 28px; min-width: 0; }
+  .plate[data-theme="light"] {
+    --plate-bg: #DCEBE0;
+    --plate-ink: #173F2D;
+    --plate-muted: #3F6652;
+    --plate-line: #B7D3BF;
+    --mark: #1C5B43;
+    --leaf: #3E9265;
+    --seed: #B96C3E;
+    background: var(--plate-bg);
+    color: var(--plate-ink);
+  }
+  .plate[data-theme="dark"] {
+    --plate-bg: #12231D;
+    --plate-ink: #E6F2E8;
+    --plate-muted: #B2CFBA;
+    --plate-line: #345544;
+    --mark: #DDEFE1;
+    --leaf: #8FD2A4;
+    --seed: #E7B77F;
+    background: var(--plate-bg);
+    color: var(--plate-ink);
+  }
+  .plate-head {
+    display: flex;
+    justify-content: space-between;
+    align-items: baseline;
+    gap: 12px;
+    font-size: 12px;
+    letter-spacing: .1em;
+    color: var(--plate-muted);
+  }
+  .badge { display: none; font-weight: 600; letter-spacing: 0; color: var(--plate-ink); }
+  html[data-mode="light"] .plate[data-theme="light"] .badge,
+  html[data-mode="dark"] .plate[data-theme="dark"] .badge { display: inline; }
+  .icon { display: block; width: 100%; max-width: 264px; margin: 16px auto 8px; }
+  .icon svg { display: block; width: 100%; height: auto; }
+  .plate-note {
+    font-size: 14px;
+    line-height: 1.7;
+    color: var(--plate-muted);
+    margin: 8px 0 0;
+    padding-top: 14px;
+    border-top: 1px solid var(--plate-line);
+  }
+  .plate-note b { color: var(--plate-ink); font-weight: 600; }
+  .specs {
+    display: grid;
+    grid-template-columns: repeat(2, minmax(0, 1fr));
+    gap: 24px 32px;
+    margin-top: 36px;
+    padding-top: 20px;
+    border-top: 1px solid var(--page-line);
+  }
+  .spec h2 { font-size: 12px; font-weight: 600; letter-spacing: .1em; margin: 0 0 6px; }
+  .spec p { font-size: 14px; line-height: 1.7; color: var(--page-muted); margin: 0; }
+  .swatches { display: flex; gap: 6px; margin-top: 10px; }
+  .sw { width: 24px; height: 24px; border-radius: 8px; border: 1px solid var(--page-line); }
+  @media (max-width: 760px) {
+    .wrap { padding: 24px 20px 56px; }
+    header { grid-template-columns: 1fr; gap: 12px; margin: 28px 0 24px; }
+    .index { text-align: left; }
+    .toolbar .hint { width: 100%; }
+    .plates, .specs { grid-template-columns: 1fr; }
+  }
+  @media (prefers-reduced-motion: reduce) { * { transition: none !important; } }
+</style>
+</head>
+<body>
+<div class="wrap">
+  <div class="overline"><span>DSH Pocket / 图标探索</span><span>10 — 清新自然</span></div>
+
+  <header>
+    <div>
+      <h1>一枚种子，落进口袋。</h1>
+      <p class="lede">方向 10 · 清新自然。口袋用一条圆头弧线勾出，留出敞开的袋口；种子从上方落入，两片叶子由几何圆弧构成。日间是浅绿纸面上的深绿线条，夜间只换配色与明度，图形一笔不改。</p>
+    </div>
+    <div class="index">ICON / 10<br>方案状态 · 探索稿<br>512 × 512</div>
+  </header>
+
+  <div class="toolbar">
+    <span class="hint">预览模式</span>
+    <button type="button" data-set="auto" aria-pressed="true">跟随系统</button>
+    <button type="button" data-set="light" aria-pressed="false">日间</button>
+    <button type="button" data-set="dark" aria-pressed="false">夜间</button>
+    <span class="status" id="status">当前生效：日间</span>
+  </div>
+
+  <div class="plates">
+    <section class="plate" data-theme="light">
+      <div class="plate-head"><span>日间 / DAY 01</span><span class="badge">● 生效中</span></div>
+      <div class="icon">
+        <svg viewBox="0 0 512 512" role="img" aria-label="日间图标：浅绿底上的种子、双叶与口袋轮廓">
+          <rect width="512" height="512" rx="112" fill="var(--plate-bg)"/>
+          <path d="M136 244 V340 C136 368 158 390 186 390 H326 C354 390 376 368 376 340 V244"
+                fill="none" stroke="var(--mark)" stroke-width="26" stroke-linecap="round" stroke-linejoin="round"/>
+          <path d="M256 206 C256 156 214 120 166 130 C174 176 204 204 256 206 Z" fill="var(--leaf)"/>
+          <path d="M256 206 C256 156 298 120 346 130 C338 176 308 204 256 206 Z" fill="var(--leaf)"/>
+          <path d="M256 200 V250" stroke="var(--mark)" stroke-width="16" stroke-linecap="round"/>
+          <path d="M256 246 C238 270 238 306 256 326 C274 306 274 270 256 246 Z" fill="var(--seed)"/>
+        </svg>
+      </div>
+      <p class="plate-note"><b>浅绿 #DCEBE0</b> 作底，深绿描口袋，叶色提亮一档，种子用暖赭点题。</p>
+    </section>
+
+    <section class="plate" data-theme="dark">
+      <div class="plate-head"><span>夜间 / NIGHT 01</span><span class="badge">● 生效中</span></div>
+      <div class="icon">
+        <svg viewBox="0 0 512 512" role="img" aria-label="夜间图标：深绿底上的种子、双叶与口袋轮廓，图形与日间一致">
+          <rect width="512" height="512" rx="112" fill="var(--plate-bg)"/>
+          <path d="M136 244 V340 C136 368 158 390 186 390 H326 C354 390 376 368 376 340 V244"
+                fill="none" stroke="var(--mark)" stroke-width="26" stroke-linecap="round" stroke-linejoin="round"/>
+          <path d="M256 206 C256 156 214 120 166 130 C174 176 204 204 256 206 Z" fill="var(--leaf)"/>
+          <path d="M256 206 C256 156 298 120 346 130 C338 176 308 204 256 206 Z" fill="var(--leaf)"/>
+          <path d="M256 200 V250" stroke="var(--mark)" stroke-width="16" stroke-linecap="round"/>
+          <path d="M256 246 C238 270 238 306 256 326 C274 306 274 270 256 246 Z" fill="var(--seed)"/>
+        </svg>
+      </div>
+      <p class="plate-note"><b>深松绿 #12231D</b> 作底，线条换成浅薄荷绿；赭色提亮，暗底上仍读得出种子。</p>
+    </section>
+  </div>
+
+  <div class="specs">
+    <div class="spec"><h2>符号</h2><p>袋口敞开，种子正好穿过袋口；两片叶子对生，只用圆弧闭合。缩到 48 像素，叶、种子、袋口仍是三个清楚的形。</p></div>
+    <div class="spec"><h2>落地</h2><p>Android 自适应图标把图形放进 foreground 图层，底色分别写入 values 与 values-night。切换由系统按配色偏好取图。</p></div>
+    <div class="spec"><h2>色板</h2><p>日间：深绿线条、浅绿叶、暖赭种子。夜间：薄荷线条、亮绿叶、浅赭种子。两版不改路径，不靠反色滤镜。</p>
+      <div class="swatches" aria-hidden="true"><i class="sw" style="background:#1C5B43"></i><i class="sw" style="background:#3E9265"></i><i class="sw" style="background:#B96C3E"></i><i class="sw" style="background:#DDEFE1"></i></div>
+    </div>
+    <div class="spec"><h2>边界</h2><p>不叠加投影，不加渐变。桌面端取日间静态图；iOS 不可随系统自动换图，只提供手动备选图标。</p></div>
+  </div>
+</div>
+<script>
+  const mq = window.matchMedia('(prefers-color-scheme: dark)');
+  let choice = 'auto';
+  function apply() {
+    const mode = choice === 'auto' ? (mq.matches ? 'dark' : 'light') : choice;
+    document.documentElement.dataset.mode = mode;
+    document.querySelectorAll('[data-set]').forEach(b => b.setAttribute('aria-pressed', String(b.dataset.set === choice)));
+    const source = choice === 'auto' ? (mq.matches ? '跟随系统 · 夜间' : '跟随系统 · 日间') : (mode === 'dark' ? '夜间手动' : '日间手动');
+    document.getElementById('status').textContent = '当前生效：' + source;
+  }
+  document.querySelectorAll('[data-set]').forEach(b => b.addEventListener('click', () => { choice = b.dataset.set; apply(); }));
+  mq.addEventListener('change', apply);
+  apply();
+</script>
+</body>
+</html>

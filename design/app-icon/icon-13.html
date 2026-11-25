@@ -1,0 +1,216 @@
+<!doctype html>
+<html lang="zh-CN" data-mode="light">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<meta name="dsh-design" content="web">
+<title>方向 13 · 柔和立体 | DSH Pocket 图标</title>
+<style>
+  :root {
+    --bg: #e7eaef;
+    --text: #252a31;
+    --muted: #5b626c;
+    --line: rgba(37, 42, 49, .12);
+    --accent: #42546b;
+    --dark: #c3c9d1;
+    --light: #ffffff;
+    --groove-a: #bdc5cf;
+    --groove-b: #edf0f4;
+    --bevel-a: #aeb7c3;
+    --bevel-b: #ffffff;
+    --sans: -apple-system, BlinkMacSystemFont, "PingFang SC", "Microsoft YaHei", sans-serif;
+  }
+  html[data-mode="dark"] {
+    --bg: #23272d;
+    --text: #eef1f4;
+    --muted: #aab2bd;
+    --line: rgba(238, 241, 244, .14);
+    --accent: #bcd7ee;
+    --dark: #12161a;
+    --light: #31373f;
+    --groove-a: #0f1318;
+    --groove-b: #2e343c;
+    --bevel-a: #0b0e12;
+    --bevel-b: #d6e6f5;
+  }
+  * { box-sizing: border-box; }
+  body {
+    margin: 0;
+    min-height: 100vh;
+    background: var(--bg);
+    color: var(--text);
+    font-family: var(--sans);
+    -webkit-font-smoothing: antialiased;
+  }
+  .page { max-width: 1120px; margin: 0 auto; padding: 64px 40px 88px; display: grid; grid-template-columns: minmax(0, .92fr) minmax(0, 1.08fr); gap: 64px; align-items: start; }
+  .eyebrow { font-size: 12px; line-height: 1.4; letter-spacing: .16em; color: var(--muted); }
+  h1 { font-size: clamp(38px, 5vw, 62px); line-height: 1.14; letter-spacing: -.03em; font-weight: 600; margin: 20px 0 20px; text-wrap: balance; }
+  .lede { font-size: 15px; line-height: 1.75; color: var(--muted); max-width: 34em; margin: 0; }
+  .lede strong { color: var(--text); font-weight: 600; }
+  .segmented {
+    display: inline-flex;
+    gap: 4px;
+    padding: 6px;
+    margin-top: 36px;
+    border-radius: 999px;
+    background: var(--bg);
+    box-shadow: inset 4px 4px 8px var(--dark), inset -4px -4px 8px var(--light);
+  }
+  .segmented button {
+    min-height: 44px;
+    padding: 0 18px;
+    display: inline-flex;
+    align-items: center;
+    gap: 8px;
+    border: 0;
+    border-radius: 999px;
+    background: transparent;
+    color: var(--muted);
+    font: 500 14px/1 var(--sans);
+    cursor: pointer;
+  }
+  .segmented button[aria-pressed="true"] {
+    background: var(--bg);
+    color: var(--text);
+    box-shadow: 3px 3px 7px var(--dark), -3px -3px 7px var(--light);
+  }
+  .segmented button:focus-visible { outline: 2px solid var(--accent); outline-offset: 3px; }
+  .dot { width: 6px; height: 6px; border-radius: 50%; background: var(--accent); opacity: 0; flex: none; }
+  button[aria-pressed="true"] .dot { opacity: 1; }
+  .hint { font-size: 12px; line-height: 1.6; color: var(--muted); margin: 16px 0 0; }
+  .device {
+    border-radius: 40px;
+    background: var(--bg);
+    padding: 28px;
+    box-shadow: 10px 10px 24px var(--dark), -10px -10px 24px var(--light);
+  }
+  .device-top { display: flex; justify-content: space-between; gap: 16px; font-size: 12px; line-height: 1.4; letter-spacing: .12em; color: var(--muted); margin-bottom: 24px; }
+  .trays { display: grid; grid-template-columns: repeat(2, minmax(0, 1fr)); gap: 24px; }
+  .tray {
+    border-radius: 36px;
+    background: var(--bg);
+    padding: 24px;
+    box-shadow: inset 8px 8px 18px var(--dark), inset -8px -8px 18px var(--light);
+  }
+  .tray svg { display: block; width: 100%; height: auto; }
+  .tray-label { display: flex; justify-content: space-between; gap: 12px; margin-top: 20px; font-size: 12px; line-height: 1.5; letter-spacing: .08em; color: var(--muted); }
+  .live { color: var(--accent); opacity: 0; }
+  html[data-mode="light"] .tray[data-theme="light"] .live,
+  html[data-mode="dark"] .tray[data-theme="dark"] .live { opacity: 1; }
+  .notes { margin-top: 32px; padding-top: 24px; border-top: 1px solid var(--line); }
+  .pill-row { display: flex; flex-wrap: wrap; gap: 12px; }
+  .pill {
+    border-radius: 999px;
+    padding: 10px 16px;
+    font-size: 12px;
+    line-height: 1.4;
+    color: var(--text);
+    background: var(--bg);
+    box-shadow: 3px 3px 7px var(--dark), -3px -3px 7px var(--light);
+  }
+  .notes p { font-size: 14px; line-height: 1.65; color: var(--muted); margin: 16px 0 0; }
+  footer { font-size: 12px; line-height: 1.6; color: var(--muted); margin-top: 32px; }
+  @media (max-width: 900px) {
+    .page { grid-template-columns: 1fr; gap: 40px; padding: 40px 20px 64px; }
+  }
+  @media (max-width: 520px) {
+    .trays { grid-template-columns: 1fr; }
+    .device { padding: 20px; border-radius: 32px; }
+    .tray { padding: 18px; }
+  }
+  @media (prefers-reduced-motion: reduce) {
+    .segmented button { transition: none; }
+  }
+</style>
+</head>
+<body>
+<div class="page">
+  <header>
+    <div class="eyebrow">DSH POCKET / ICON STUDY · 13</div>
+    <h1>按下去，<br>是一个口袋。</h1>
+    <p class="lede"><strong>方向 13 · 柔和立体。</strong>整块底同色，靠明度分出高光与暗面。口袋不是画上去的，是按进表面的凹槽。大圆角，两档同色明暗，不加第三层装饰。</p>
+    <div class="segmented" role="group" aria-label="预览模式">
+      <button type="button" data-set="auto" aria-pressed="true"><span class="dot" aria-hidden="true"></span>跟随系统</button>
+      <button type="button" data-set="light" aria-pressed="false"><span class="dot" aria-hidden="true"></span>日间</button>
+      <button type="button" data-set="dark" aria-pressed="false"><span class="dot" aria-hidden="true"></span>夜间</button>
+    </div>
+    <p class="hint">凹槽的亮边在左上。夜间换成冷白，暗面保持原来的深度。</p>
+  </header>
+
+  <main>
+    <section class="device" aria-label="图标预览">
+      <div class="device-top"><span>ICON / 512 × 512</span><span>PRESS · RELEASE</span></div>
+      <div class="trays">
+        <section class="tray" data-theme="light">
+          <svg viewBox="0 0 512 512" role="img" aria-label="日间图标：同色底上按下去的口袋凹槽">
+            <defs>
+              <linearGradient id="g13-day-base" x1="0" y1="0" x2="1" y2="1">
+                <stop offset="0" stop-color="#f1f3f7"/>
+                <stop offset="1" stop-color="#dce0e7"/>
+              </linearGradient>
+              <linearGradient id="g13-day-groove" x1="0" y1="0" x2="1" y2="1">
+                <stop offset="0" stop-color="#bdc5cf"/>
+                <stop offset="1" stop-color="#edf0f4"/>
+              </linearGradient>
+              <linearGradient id="g13-day-bevel" x1="0" y1="0" x2="1" y2="1">
+                <stop offset="0" stop-color="#aeb7c3"/>
+                <stop offset="1" stop-color="#ffffff"/>
+              </linearGradient>
+            </defs>
+            <rect width="512" height="512" rx="112" fill="url(#g13-day-base)"/>
+            <path d="M132 200 C132 172 154 150 182 150 L330 150 C358 150 380 172 380 200 L380 318 C380 356 350 386 312 386 L200 386 C162 386 132 356 132 318 Z" fill="url(#g13-day-groove)" stroke="url(#g13-day-bevel)" stroke-width="8"/>
+            <path d="M150 214 C212 262 300 262 362 214" fill="none" stroke="#aab3bf" stroke-width="6" stroke-linecap="round"/>
+            <path d="M150 218 C212 266 300 266 362 218" fill="none" stroke="#ffffff" stroke-opacity=".82" stroke-width="3" stroke-linecap="round"/>
+          </svg>
+          <div class="tray-label"><span>01 / 日间</span><span class="live">● 生效中</span></div>
+        </section>
+        <section class="tray" data-theme="dark">
+          <svg viewBox="0 0 512 512" role="img" aria-label="夜间图标：同色底上按下去的口袋凹槽，冷白高光">
+            <defs>
+              <linearGradient id="g13-night-base" x1="0" y1="0" x2="1" y2="1">
+                <stop offset="0" stop-color="#2b3037"/>
+                <stop offset="1" stop-color="#1d2127"/>
+              </linearGradient>
+              <linearGradient id="g13-night-groove" x1="0" y1="0" x2="1" y2="1">
+                <stop offset="0" stop-color="#0f1318"/>
+                <stop offset="1" stop-color="#2e343c"/>
+              </linearGradient>
+              <linearGradient id="g13-night-bevel" x1="0" y1="0" x2="1" y2="1">
+                <stop offset="0" stop-color="#0b0e12"/>
+                <stop offset="1" stop-color="#d6e6f5"/>
+              </linearGradient>
+            </defs>
+            <rect width="512" height="512" rx="112" fill="url(#g13-night-base)"/>
+            <path d="M132 200 C132 172 154 150 182 150 L330 150 C358 150 380 172 380 200 L380 318 C380 356 350 386 312 386 L200 386 C162 386 132 356 132 318 Z" fill="url(#g13-night-groove)" stroke="url(#g13-night-bevel)" stroke-width="8"/>
+            <path d="M150 214 C212 262 300 262 362 214" fill="none" stroke="#0b0e12" stroke-width="6" stroke-linecap="round"/>
+            <path d="M150 218 C212 266 300 266 362 218" fill="none" stroke="#d6e6f5" stroke-opacity=".82" stroke-width="3" stroke-linecap="round"/>
+          </svg>
+          <div class="tray-label"><span>02 / 夜间</span><span class="live">● 生效中</span></div>
+        </section>
+      </div>
+      <div class="notes">
+        <div class="pill-row">
+          <span class="pill">凹槽 / 不是贴片</span>
+          <span class="pill">圆角 112</span>
+          <span class="pill">同色明暗两档</span>
+        </div>
+        <p>底、槽、亮边都在一个色系里。缩到 48 像素，口袋的开口仍是一段可辨的弧。</p>
+      </div>
+    </section>
+  </main>
+  <footer>日间与夜间共用同一份路径，只改配色与明度。切换按钮中的圆点标出当前选择。</footer>
+</div>
+<script>
+  const mq = window.matchMedia('(prefers-color-scheme: dark)');
+  let choice = 'auto';
+  function apply() {
+    const mode = choice === 'auto' ? (mq.matches ? 'dark' : 'light') : choice;
+    document.documentElement.dataset.mode = mode;
+    document.querySelectorAll('[data-set]').forEach(b => b.setAttribute('aria-pressed', String(b.dataset.set === choice)));
+  }
+  document.querySelectorAll('[data-set]').forEach(b => b.addEventListener('click', () => { choice = b.dataset.set; apply(); }));
+  if (mq.addEventListener) mq.addEventListener('change', apply); else mq.addListener(apply);
+  apply();
+</script>
+</body>
+</html>

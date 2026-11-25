@@ -1,0 +1,207 @@
+<!doctype html>
+<html lang="zh-CN" data-mode="light">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<meta name="dsh-design" content="web">
+<title>方向 06 · 旧票夹 | DSH Pocket 图标</title>
+<style>
+  :root {
+    --paper: #efe4cf;
+    --paper-2: #e7d8b9;
+    --ink: #2b4034;
+    --muted: #63583f;
+    --orange: #c0562b;
+    --orange-text: #9a3d18;
+    --mustard: #b8891f;
+    --rule: #9a8b67;
+    --serif: Georgia, "Songti SC", "Noto Serif SC", "STSong", serif;
+  }
+  * { box-sizing: border-box; }
+  html { background: var(--paper); }
+  body {
+    margin: 0;
+    background: var(--paper);
+    color: var(--ink);
+    font-family: var(--serif);
+    -webkit-font-smoothing: antialiased;
+  }
+  .grain {
+    position: fixed; inset: 0; width: 100%; height: 100%;
+    pointer-events: none; opacity: .09; mix-blend-mode: multiply; z-index: 9;
+  }
+  .wrap { max-width: 1080px; margin: 0 auto; padding: 44px 32px 64px; position: relative; z-index: 1; }
+
+  .masthead {
+    border-top: 4px double var(--ink);
+    border-bottom: 1px solid var(--ink);
+    padding: 14px 0;
+    display: flex; justify-content: space-between; gap: 20px; flex-wrap: wrap;
+  }
+  .brand { font-weight: 700; font-size: 20px; letter-spacing: .06em; }
+  .brand-sub { font-size: 12px; color: var(--muted); letter-spacing: .14em; margin-top: 6px; }
+  .mast-right { text-align: right; }
+  .no { font-weight: 700; font-size: 28px; color: var(--orange); line-height: 1; }
+  .cat { font-size: 12px; color: var(--muted); letter-spacing: .1em; margin-top: 6px; }
+
+  .title-block { margin: 44px 0 32px; }
+  .eyebrow { font-size: 12px; letter-spacing: .28em; color: var(--muted); margin: 0 0 14px; }
+  h1 {
+    font-weight: 700; font-size: clamp(34px, 6vw, 72px);
+    line-height: 1.12; letter-spacing: -.02em; margin: 0; text-wrap: balance;
+  }
+  .intro { font-size: 15px; line-height: 1.9; color: var(--muted); max-width: 38em; margin: 24px 0 0; }
+  .intro strong { color: var(--ink); font-weight: 700; }
+
+  .toolbar {
+    display: flex; flex-wrap: wrap; align-items: center; gap: 10px;
+    border-top: 1px solid var(--rule); border-bottom: 1px solid var(--rule);
+    padding: 12px 0; margin-bottom: 36px;
+  }
+  .tb-label { font-size: 12px; letter-spacing: .16em; color: var(--muted); margin-right: auto; }
+  button {
+    font: 700 13px/1 var(--serif);
+    padding: 11px 16px; min-height: 44px;
+    border: 1px solid var(--ink); background: transparent; color: var(--ink); cursor: pointer;
+  }
+  button[aria-pressed="true"] { background: var(--ink); color: var(--paper); }
+  button:focus-visible { outline: 2px solid var(--orange); outline-offset: 2px; }
+
+  .ledger { display: grid; grid-template-columns: repeat(2, minmax(0, 1fr)); gap: 28px; }
+  .label {
+    position: relative; min-width: 0;
+    border: 1px solid var(--rule); border-top: 4px dashed var(--rule);
+    padding: 18px 18px 22px; background: var(--paper-2);
+  }
+  .label[data-theme="light"] { --bg: #f3e9d3; --mark: #2b4034; --accent: #c0562b; --dash: #b8891f; }
+  .label[data-theme="dark"] { --bg: #1b2a20; --mark: #e7dbc0; --accent: #e07a3e; --dash: #e0b24f; }
+  .label-top {
+    display: flex; justify-content: space-between; gap: 12px;
+    font-size: 12px; letter-spacing: .1em; color: var(--ink); margin-bottom: 16px;
+  }
+  .active-tag { color: var(--orange-text); font-weight: 700; opacity: 0; white-space: nowrap; }
+  html[data-mode="light"] .label[data-theme="light"] .active-tag,
+  html[data-mode="dark"] .label[data-theme="dark"] .active-tag { opacity: 1; }
+  .icon-frame { width: 100%; max-width: 300px; margin: 0 auto; aspect-ratio: 1; }
+  .icon-frame svg { width: 100%; height: 100%; display: block; }
+  .label-cap { border-top: 1px solid var(--rule); margin-top: 18px; padding-top: 14px; }
+  .cap-name { font-weight: 700; font-size: 18px; margin: 0 0 8px; }
+  .cap-desc { font-size: 13px; line-height: 1.75; color: var(--muted); margin: 0; }
+  .hex { font-size: 12px; letter-spacing: .04em; color: var(--muted); margin-top: 12px; }
+
+  .specs {
+    display: grid; grid-template-columns: repeat(3, minmax(0, 1fr)); gap: 28px;
+    border-top: 4px double var(--ink); margin-top: 48px; padding-top: 22px;
+  }
+  .spec h2 { font-size: 13px; letter-spacing: .14em; margin: 0 0 10px; color: var(--orange-text); }
+  .spec p { font-size: 13px; line-height: 1.8; color: var(--muted); margin: 0; }
+  .colophon {
+    margin-top: 40px; border-top: 1px solid var(--rule); padding-top: 16px;
+    display: flex; justify-content: space-between; gap: 16px; flex-wrap: wrap;
+    font-size: 12px; letter-spacing: .08em; color: var(--muted);
+  }
+  @media (max-width: 760px) {
+    .wrap { padding: 28px 18px 48px; }
+    .ledger { grid-template-columns: 1fr; }
+    .specs { grid-template-columns: 1fr; gap: 18px; }
+    h1 { font-size: clamp(30px, 9vw, 44px); }
+    .icon-frame { max-width: 260px; }
+  }
+</style>
+</head>
+<body>
+<svg class="grain" aria-hidden="true" xmlns="http://www.w3.org/2000/svg">
+  <filter id="paper-noise"><feTurbulence type="fractalNoise" baseFrequency="0.75" numOctaves="3" stitchTiles="stitch"/></filter>
+  <rect width="100%" height="100%" filter="url(#paper-noise)"/>
+</svg>
+<div class="wrap">
+  <header class="masthead">
+    <div class="mast-left">
+      <div class="brand">DSH POCKET</div>
+      <div class="brand-sub">图标样本册 · 卷二</div>
+    </div>
+    <div class="mast-right">
+      <div class="no">Nº 06</div>
+      <div class="cat">旧票夹 / TICKET POCKET</div>
+    </div>
+  </header>
+
+  <section class="title-block">
+    <p class="eyebrow">方向 06 · 复古</p>
+    <h1>把口袋，<br>做成一张旧车票。</h1>
+    <p class="intro"><strong>焦橙、芥末黄与墨绿，</strong>像从旧物店抽屉里翻出的一叠票根。粗衬线压在纸纹上，票面留一条裁切虚线，撕开就是入口。日间是仓库里的暖纸，夜间是灯下的一张旧票。</p>
+  </section>
+
+  <div class="toolbar" role="group" aria-label="预览模式">
+    <span class="tb-label">选择光线</span>
+    <button type="button" data-set="auto" aria-pressed="true">跟随系统</button>
+    <button type="button" data-set="light" aria-pressed="false">日间</button>
+    <button type="button" data-set="dark" aria-pressed="false">夜间</button>
+  </div>
+
+  <div class="ledger">
+    <section class="label" data-theme="light">
+      <div class="label-top"><span>票 01 / 日间</span><span class="active-tag">● 当前光线</span></div>
+      <div class="icon-frame">
+        <svg viewBox="0 0 512 512" role="img" aria-label="日间：焦橙旧车票与墨绿口袋，带裁切虚线">
+          <rect width="512" height="512" rx="112" fill="var(--bg)"/>
+          <path d="M144 180 H368 Q384 180 384 196 V316 Q384 332 368 332 H144 Q128 332 128 316 V196 Q128 180 144 180 Z" fill="var(--accent)"/>
+          <circle cx="128" cy="256" r="24" fill="var(--bg)"/>
+          <circle cx="384" cy="256" r="24" fill="var(--bg)"/>
+          <path d="M128 272 L384 232 L384 316 Q384 332 368 332 L144 332 Q128 332 128 316 Z" fill="var(--mark)"/>
+          <path d="M128 272 L384 232" fill="none" stroke="var(--dash)" stroke-width="10" stroke-linecap="square"/>
+          <path d="M336 190 V262" stroke="var(--bg)" stroke-width="8" stroke-dasharray="16 14"/>
+          <circle cx="172" cy="214" r="11" fill="var(--bg)"/>
+        </svg>
+      </div>
+      <div class="label-cap">
+        <p class="cap-name">日间 · 暖纸</p>
+        <p class="cap-desc">纸色底上压焦橙票面。两侧打孔，墨绿前片切出斜口，芥末黄勾出票口。虚线是撕口，不是装饰。</p>
+        <div class="hex">纸 #F3E9D3 / 墨 #2B4034 / 橙 #C0562B</div>
+      </div>
+    </section>
+
+    <section class="label" data-theme="dark">
+      <div class="label-top"><span>票 02 / 夜间</span><span class="active-tag">● 当前光线</span></div>
+      <div class="icon-frame">
+        <svg viewBox="0 0 512 512" role="img" aria-label="夜间：深绿底上的亮色车票与口袋，带裁切虚线">
+          <rect width="512" height="512" rx="112" fill="var(--bg)"/>
+          <path d="M144 180 H368 Q384 180 384 196 V316 Q384 332 368 332 H144 Q128 332 128 316 V196 Q128 180 144 180 Z" fill="var(--accent)"/>
+          <circle cx="128" cy="256" r="24" fill="var(--bg)"/>
+          <circle cx="384" cy="256" r="24" fill="var(--bg)"/>
+          <path d="M128 272 L384 232 L384 316 Q384 332 368 332 L144 332 Q128 332 128 316 Z" fill="var(--mark)"/>
+          <path d="M128 272 L384 232" fill="none" stroke="var(--dash)" stroke-width="10" stroke-linecap="square"/>
+          <path d="M336 190 V262" stroke="var(--bg)" stroke-width="8" stroke-dasharray="16 14"/>
+          <circle cx="172" cy="214" r="11" fill="var(--bg)"/>
+        </svg>
+      </div>
+      <div class="label-cap">
+        <p class="cap-name">夜间 · 灯下旧票</p>
+        <p class="cap-desc">底色换深绿，票面与前片各提亮一档。打孔、斜口、虚线的位置一律不动，只改明度与配色。</p>
+        <div class="hex">底 #1B2A20 / 墨 #E7DBC0 / 橙 #E07A3E</div>
+      </div>
+    </section>
+  </div>
+
+  <div class="specs">
+    <div class="spec"><h2>符号</h2><p>票根形的口袋。两侧缺口按旧车票的打孔裁出，墨绿前片压出斜口，芥末黄是票口，橙面上一条虚线是撕口。缩到 48 像素只认轮廓与斜口。</p></div>
+    <div class="spec"><h2>切换</h2><p>Android 用 foreground 图层放图形，background 颜色分 values 与 values-night。系统切深色时启动器取夜间票面。夜间只提亮明度，不换裁切与缺口。</p></div>
+    <div class="spec"><h2>边界</h2><p>桌面图标固定用日间票面。iOS 没有系统级自动换图，只提供备用图标。纸纹是页面效果，不进图标母版。</p></div>
+  </div>
+
+  <footer class="colophon"><span>图形语言：票根 · 斜口 · 打孔</span><span>DSH POCKET / ICON STUDY — 06</span></footer>
+</div>
+<script>
+  const mq = window.matchMedia('(prefers-color-scheme: dark)');
+  let choice = 'auto';
+  function apply() {
+    const mode = choice === 'auto' ? (mq.matches ? 'dark' : 'light') : choice;
+    document.documentElement.dataset.mode = mode;
+    document.querySelectorAll('[data-set]').forEach(b => b.setAttribute('aria-pressed', String(b.dataset.set === choice)));
+  }
+  document.querySelectorAll('[data-set]').forEach(b => b.addEventListener('click', () => { choice = b.dataset.set; apply(); }));
+  mq.addEventListener('change', apply);
+  apply();
+</script>
+</body>
+</html>

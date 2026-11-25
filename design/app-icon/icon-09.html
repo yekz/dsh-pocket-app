@@ -1,0 +1,282 @@
+<!doctype html>
+<html lang="zh-CN" data-mode="light">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<meta name="dsh-design" content="web">
+<title>方向 09 · 深色高级 | DSH Pocket 图标</title>
+<style>
+  :root {
+    --bg: #0c0c0b;
+    --text: #f1ede3;
+    --muted: #aaa496;
+    --gold: #d8bd87;
+    --hair: rgba(216, 189, 135, .26);
+    --serif: Georgia, "Songti SC", "Noto Serif CJK SC", "Source Han Serif SC", serif;
+    --mono: ui-monospace, "SFMono-Regular", Menlo, Consolas, "PingFang SC", monospace;
+  }
+  * { box-sizing: border-box; }
+  html { background: var(--bg); }
+  body {
+    margin: 0;
+    background: var(--bg);
+    color: var(--text);
+    font-family: var(--serif);
+    -webkit-font-smoothing: antialiased;
+  }
+  .page { max-width: 1120px; margin: 0 auto; padding: 64px 56px 88px; }
+
+  .toprail {
+    display: flex;
+    flex-wrap: wrap;
+    align-items: center;
+    justify-content: space-between;
+    gap: 16px;
+  }
+  .toprail .rule { width: 48px; height: 1px; background: var(--gold); }
+  .toprail .id {
+    font: 600 12px/1.4 var(--mono);
+    letter-spacing: .28em;
+    color: var(--gold);
+  }
+
+  .hero { margin-top: 72px; }
+  .eyebrow {
+    margin: 0 0 24px;
+    font: 600 12px/1.4 var(--mono);
+    letter-spacing: .24em;
+    color: var(--gold);
+  }
+  h1 {
+    margin: 0;
+    font-family: var(--serif);
+    font-size: clamp(48px, 7vw, 88px);
+    font-weight: 400;
+    line-height: 1.1;
+    letter-spacing: -.02em;
+    color: var(--text);
+  }
+  .dek {
+    margin: 28px 0 0;
+    max-width: 34em;
+    font: 400 14px/1.9 var(--serif);
+    color: var(--muted);
+  }
+
+  .toolbar {
+    display: flex;
+    flex-wrap: wrap;
+    align-items: center;
+    gap: 8px;
+    margin-top: 56px;
+    padding-top: 24px;
+    border-top: 1px solid var(--hair);
+  }
+  .toolbar .label {
+    margin-right: auto;
+    font: 600 12px/1.4 var(--mono);
+    letter-spacing: .2em;
+    color: var(--muted);
+  }
+  button {
+    min-height: 44px;
+    padding: 12px 18px;
+    border: 1px solid var(--hair);
+    background: transparent;
+    color: var(--muted);
+    font: 600 12px/1.2 var(--mono);
+    letter-spacing: .1em;
+    cursor: pointer;
+  }
+  button[aria-pressed="true"] { border-color: var(--gold); color: var(--gold); }
+  button[aria-pressed="true"]::after {
+    content: "";
+    display: inline-block;
+    width: 5px;
+    height: 5px;
+    margin-left: 9px;
+    background: var(--gold);
+    vertical-align: 2px;
+  }
+  button:focus-visible { outline: 2px solid var(--gold); outline-offset: 3px; }
+
+  .gallery {
+    display: grid;
+    grid-template-columns: repeat(2, minmax(0, 1fr));
+    gap: 24px;
+    margin-top: 48px;
+  }
+  .plate {
+    min-width: 0;
+    padding: 40px 32px;
+    border: 1px solid var(--card-line);
+    background: var(--card-bg);
+    color: var(--card-text);
+    display: flex;
+    flex-direction: column;
+  }
+  .plate[data-theme="light"] {
+    --card-bg: #f7f4ed;
+    --card-line: rgba(120, 92, 42, .24);
+    --card-text: #25231f;
+    --card-muted: #57534a;
+    --icon-bg: #f3f0e8;
+    --icon-gold: #785c2a;
+  }
+  .plate[data-theme="dark"] {
+    --card-bg: #131312;
+    --card-line: rgba(216, 189, 135, .24);
+    --card-text: #f1ede3;
+    --card-muted: #aaa496;
+    --icon-bg: #0e0e0d;
+    --icon-gold: #d8bd87;
+  }
+  .plate-head {
+    display: flex;
+    flex-wrap: wrap;
+    justify-content: space-between;
+    align-items: center;
+    gap: 8px;
+    padding-bottom: 16px;
+    border-bottom: 1px solid var(--card-line);
+    font: 600 12px/1.4 var(--mono);
+    letter-spacing: .18em;
+    color: var(--card-muted);
+  }
+  .badge {
+    display: inline-flex;
+    align-items: center;
+    gap: 6px;
+    color: var(--icon-gold);
+    opacity: 0;
+    visibility: hidden;
+  }
+  .badge i { width: 6px; height: 6px; background: currentColor; }
+  html[data-mode="light"] .plate[data-theme="light"] .badge,
+  html[data-mode="dark"] .plate[data-theme="dark"] .badge { opacity: 1; visibility: visible; }
+  .icon-frame {
+    width: 100%;
+    max-width: 248px;
+    margin: 48px auto;
+    aspect-ratio: 1;
+  }
+  .icon-frame svg { display: block; width: 100%; height: 100%; }
+  .plate-foot {
+    margin-top: auto;
+    padding-top: 16px;
+    border-top: 1px solid var(--card-line);
+    font: 400 12px/1.7 var(--mono);
+    color: var(--card-muted);
+  }
+
+  .notes {
+    display: grid;
+    grid-template-columns: repeat(2, minmax(0, 1fr));
+    gap: 48px;
+    margin-top: 96px;
+    padding-top: 32px;
+    border-top: 1px solid var(--hair);
+  }
+  .notes h2 {
+    margin: 0 0 16px;
+    font: 600 12px/1.4 var(--mono);
+    letter-spacing: .2em;
+    color: var(--gold);
+  }
+  .notes p {
+    margin: 0;
+    max-width: 34em;
+    font: 400 14px/1.9 var(--serif);
+    color: var(--muted);
+  }
+
+  .colophon {
+    display: flex;
+    flex-wrap: wrap;
+    justify-content: space-between;
+    gap: 8px 24px;
+    margin-top: 64px;
+    padding-top: 16px;
+    border-top: 1px solid var(--hair);
+    font: 600 12px/1.4 var(--mono);
+    letter-spacing: .16em;
+    color: var(--muted);
+  }
+  @media (max-width: 760px) {
+    .page { padding: 40px 24px 64px; }
+    .hero { margin-top: 56px; }
+    .toolbar { margin-top: 40px; }
+    .gallery { grid-template-columns: 1fr; gap: 16px; margin-top: 32px; }
+    .plate { padding: 28px 24px; }
+    .icon-frame { margin: 32px auto; max-width: 224px; }
+    .notes { grid-template-columns: 1fr; gap: 28px; margin-top: 64px; }
+  }
+</style>
+</head>
+<body>
+<div class="page">
+  <header class="toprail"><i class="rule" aria-hidden="true"></i><span class="id">DSH POCKET / 09</span></header>
+  <main>
+    <section class="hero">
+      <p class="eyebrow">方向 09 · 深色高级</p>
+      <h1>一道弧线，<br>一只口袋。</h1>
+      <p class="dek">开口只留一道金弧和一个小点。日间用暖白与深金，夜间用近黑与香槟金。两版共用同一几何，只换明度，不换形状。</p>
+    </section>
+
+    <div class="toolbar" role="group" aria-label="显示模式">
+      <span class="label">MODE</span>
+      <button type="button" data-set="auto" aria-pressed="true">跟随系统</button>
+      <button type="button" data-set="light" aria-pressed="false">日间</button>
+      <button type="button" data-set="dark" aria-pressed="false">夜间</button>
+    </div>
+
+    <section class="gallery" aria-label="图标的日间与夜间版本">
+      <section class="plate" data-theme="light">
+        <div class="plate-head"><span>DAYLIGHT / 日间</span><span class="badge"><i></i>生效中</span></div>
+        <div class="icon-frame">
+          <svg viewBox="0 0 512 512" role="img" aria-label="日间图标：暖白底上的一道深金弧线与一个小点，构成口袋开口">
+            <rect width="512" height="512" rx="112" fill="var(--icon-bg)"/>
+            <path d="M148 224 A108 108 0 0 0 364 224" fill="none" stroke="var(--icon-gold)" stroke-width="20" stroke-linecap="round"/>
+            <circle cx="256" cy="152" r="17" fill="var(--icon-gold)"/>
+          </svg>
+        </div>
+        <div class="plate-foot">BG #F3F0E8 / ARC #785C2A / 512 × 512</div>
+      </section>
+      <section class="plate" data-theme="dark">
+        <div class="plate-head"><span>AFTER DARK / 夜间</span><span class="badge"><i></i>生效中</span></div>
+        <div class="icon-frame">
+          <svg viewBox="0 0 512 512" role="img" aria-label="夜间图标：近黑底上的一道香槟金弧线与一个小点，几何与日间版相同">
+            <rect width="512" height="512" rx="112" fill="var(--icon-bg)"/>
+            <path d="M148 224 A108 108 0 0 0 364 224" fill="none" stroke="var(--icon-gold)" stroke-width="20" stroke-linecap="round"/>
+            <circle cx="256" cy="152" r="17" fill="var(--icon-gold)"/>
+          </svg>
+        </div>
+        <div class="plate-foot">BG #0E0E0D / ARC #D8BD87 / 512 × 512</div>
+      </section>
+    </section>
+
+    <section class="notes" aria-label="设计说明">
+      <div><h2>符号</h2><p>弧线是口袋张开的一道口，圆点是内容落进袋中的一刻。圆角方形作底，图形只占中间一区，边缘保持安静。</p></div>
+      <div><h2>切换</h2><p>跟随系统读取 prefers-color-scheme。生效的图右上角亮起金色方块，按钮用金色描边与小方块标出当前选择。</p></div>
+    </section>
+  </main>
+  <footer class="colophon"><span>DSH POCKET / ICON STUDY 09</span><span>ONE ARC · TWO LUMINANCES</span></footer>
+</div>
+<script>
+  const mq = window.matchMedia('(prefers-color-scheme: dark)');
+  let choice = 'auto';
+  function apply() {
+    const mode = choice === 'auto' ? (mq.matches ? 'dark' : 'light') : choice;
+    document.documentElement.dataset.mode = mode;
+    document.querySelectorAll('[data-set]').forEach(function (b) {
+      b.setAttribute('aria-pressed', String(b.dataset.set === choice));
+    });
+  }
+  document.querySelectorAll('[data-set]').forEach(function (b) {
+    b.addEventListener('click', function () { choice = b.dataset.set; apply(); });
+  });
+  if (mq.addEventListener) { mq.addEventListener('change', apply); } else { mq.addListener(apply); }
+  apply();
+</script>
+</body>
+</html>

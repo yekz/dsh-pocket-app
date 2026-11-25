@@ -1,0 +1,302 @@
+<!doctype html>
+<html lang="zh-CN" data-mode="light">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<meta name="dsh-design" content="web">
+<title>方向 20 · 瑞士品牌识别 | DSH Pocket 图标</title>
+<style>
+  :root {
+    --paper: #ffffff;
+    --surface: #f3f2ee;
+    --ink: #111111;
+    --muted: #57564f;
+    --line: #c9c7c0;
+    --red: #d3221a;
+    --sans: "PingFang SC", "HarmonyOS Sans SC", -apple-system, "Helvetica Neue", Arial, sans-serif;
+    --mono: ui-monospace, "SFMono-Regular", Menlo, Consolas, monospace;
+  }
+  * { box-sizing: border-box; }
+  body {
+    margin: 0;
+    background: var(--paper);
+    color: var(--ink);
+    font-family: var(--sans);
+    -webkit-font-smoothing: antialiased;
+  }
+  .wrap { max-width: 1180px; margin: 0 auto; padding: 40px 32px 72px; }
+
+  /* 识别稿页眉：一条细线，两栏，没有装饰。 */
+  .masthead {
+    display: flex;
+    flex-wrap: wrap;
+    justify-content: space-between;
+    gap: 8px 24px;
+    border-bottom: 1px solid var(--ink);
+    padding-bottom: 12px;
+    font: 600 12px/1.5 var(--mono);
+    letter-spacing: .1em;
+  }
+  .masthead .right { display: flex; gap: 24px; color: var(--muted); }
+
+  .hero {
+    display: grid;
+    grid-template-columns: minmax(0, 1fr) 96px;
+    gap: 32px;
+    align-items: end;
+    margin: 44px 0 40px;
+  }
+  .kicker {
+    margin: 0 0 18px;
+    font: 600 12px/1.4 var(--mono);
+    letter-spacing: .14em;
+    color: var(--red);
+  }
+  h1 {
+    margin: 0;
+    font-size: clamp(46px, 8.4vw, 96px);
+    font-weight: 800;
+    line-height: 1.04;
+    letter-spacing: -.045em;
+    text-wrap: balance;
+  }
+  h1 .stop { color: var(--red); }
+  .lede {
+    margin: 26px 0 0;
+    max-width: 38em;
+    font: 400 15px/1.8 var(--sans);
+    color: var(--muted);
+  }
+  .edition {
+    width: 96px;
+    height: 96px;
+    background: var(--red);
+    color: #ffffff;
+    display: flex;
+    flex-direction: column;
+    align-items: center;
+    justify-content: center;
+    gap: 2px;
+  }
+  .edition b { font: 700 44px/1 var(--mono); letter-spacing: -.04em; }
+  .edition span { font: 600 12px/1 var(--mono); letter-spacing: .08em; }
+
+  .toolbar {
+    display: flex;
+    flex-wrap: wrap;
+    align-items: center;
+    gap: 8px;
+    border-top: 1px solid var(--ink);
+    border-bottom: 1px solid var(--ink);
+    padding: 12px 0;
+    margin-bottom: 28px;
+  }
+  .toolbar .label {
+    margin-right: auto;
+    font: 600 12px/1.4 var(--mono);
+    letter-spacing: .1em;
+    color: var(--muted);
+  }
+  button {
+    min-height: 44px;
+    padding: 10px 16px;
+    border: 1px solid var(--ink);
+    background: var(--paper);
+    color: var(--ink);
+    font: 600 13px/1 var(--sans);
+    cursor: pointer;
+  }
+  button[aria-pressed="true"] { background: var(--ink); color: #ffffff; }
+  button[aria-pressed="true"]::before { content: "● "; color: #ff6b5c; }
+  button:focus-visible { outline: 2px solid var(--red); outline-offset: 2px; }
+
+  .plates {
+    display: grid;
+    grid-template-columns: repeat(2, minmax(0, 1fr));
+    border: 1px solid var(--line);
+  }
+  .plate {
+    min-width: 0;
+    padding: 24px;
+    border-top: 4px solid transparent;
+  }
+  .plate + .plate { border-left: 1px solid var(--line); }
+  html[data-mode="light"] .plate[data-theme="light"],
+  html[data-mode="dark"] .plate[data-theme="dark"] {
+    background: var(--surface);
+    border-top-color: var(--red);
+  }
+  .plate-head {
+    display: flex;
+    flex-wrap: wrap;
+    justify-content: space-between;
+    gap: 8px 16px;
+    border-bottom: 1px solid var(--line);
+    padding-bottom: 12px;
+    font: 600 12px/1.4 var(--mono);
+    letter-spacing: .1em;
+  }
+  .plate-head .flag { color: var(--red); opacity: 0; white-space: nowrap; }
+  html[data-mode="light"] .plate[data-theme="light"] .flag,
+  html[data-mode="dark"] .plate[data-theme="dark"] .flag { opacity: 1; }
+  .icon-frame { width: 100%; max-width: 320px; margin: 24px auto 0; aspect-ratio: 1; }
+  .icon-frame svg { display: block; width: 100%; height: 100%; }
+  .plate-note {
+    margin: 22px 0 0;
+    font: 400 13px/1.75 var(--sans);
+    color: var(--muted);
+  }
+  .plate-hex {
+    margin-top: 12px;
+    font: 400 12px/1.6 var(--mono);
+    color: var(--muted);
+  }
+  .plate[data-theme="light"] { --icon-bg: #ffffff; --icon-ink: #111111; --icon-red: #d3221a; }
+  .plate[data-theme="dark"] { --icon-bg: #141414; --icon-ink: #f3f2ee; --icon-red: #ff5a45; }
+
+  .specs {
+    display: grid;
+    grid-template-columns: repeat(3, minmax(0, 1fr));
+    gap: 32px;
+    margin-top: 52px;
+    border-top: 1px solid var(--ink);
+    padding-top: 24px;
+  }
+  .spec { min-width: 0; }
+  .spec h2 {
+    margin: 0 0 14px;
+    font: 700 12px/1.4 var(--mono);
+    letter-spacing: .12em;
+  }
+  .spec p { margin: 0; font: 400 13px/1.8 var(--sans); color: var(--muted); }
+  .spec b { color: var(--ink); font-weight: 600; }
+
+  .colophon {
+    display: flex;
+    flex-wrap: wrap;
+    justify-content: space-between;
+    gap: 8px 24px;
+    margin-top: 56px;
+    padding-top: 14px;
+    border-top: 1px solid var(--line);
+    font: 400 12px/1.6 var(--mono);
+    color: var(--muted);
+  }
+
+  @media (max-width: 760px) {
+    .wrap { padding: 28px 20px 56px; }
+    .masthead .right { gap: 12px; }
+    .hero { grid-template-columns: minmax(0, 1fr) 64px; gap: 16px; margin: 32px 0 30px; }
+    h1 { font-size: clamp(40px, 10.5vw, 60px); }
+    .lede { margin-top: 20px; }
+    .edition { width: 64px; height: 64px; }
+    .edition b { font-size: 30px; }
+    .edition span { font-size: 12px; }
+    .toolbar .label { width: 100%; margin-bottom: 4px; }
+    .plates { grid-template-columns: 1fr; }
+    .plate + .plate { border-left: 0; border-top: 1px solid var(--line); }
+    .specs { grid-template-columns: 1fr; gap: 24px; margin-top: 40px; }
+  }
+</style>
+</head>
+<body>
+<div class="wrap">
+  <header class="masthead">
+    <span>PENTAGRAM / MICHAEL BIERUT</span>
+    <span class="right"><span>DSH POCKET · 标志研究 20</span><span>2026 / 11</span></span>
+  </header>
+
+  <section class="hero">
+    <div>
+      <p class="kicker">IDENTITY STANDARD / 01</p>
+      <h1>三个字母，<br>一枚图标<span class="stop">。</span></h1>
+      <p class="lede">方向 20 · 瑞士品牌识别。字标就是图形，不需要口袋、螃蟹或吉祥物。D、S、H 用一套几何骨架挤进方形，S 的右上角压一枚红点。整页像一张严谨的识别稿：白纸、黑字、细网格，红色只在最关键处出现。</p>
+    </div>
+    <div class="edition" aria-label="第 20 号研究"><b>20</b><span>SERIES</span></div>
+  </section>
+
+  <div class="toolbar">
+    <span class="label">显示模式 / MODE</span>
+    <button type="button" data-set="auto" aria-pressed="true">跟随系统</button>
+    <button type="button" data-set="light" aria-pressed="false">日间</button>
+    <button type="button" data-set="dark" aria-pressed="false">夜间</button>
+  </div>
+
+  <div class="plates">
+    <section class="plate" data-theme="light">
+      <div class="plate-head"><span>FIG. 01 / 日间</span><span class="flag">● 当前生效</span></div>
+      <div class="icon-frame">
+        <svg viewBox="0 0 512 512" role="img" aria-label="日间模式：白底上的黑色 DSH 字标，S 右上角一枚红点">
+          <rect width="512" height="512" rx="112" fill="var(--icon-bg)"/>
+          <g fill="var(--icon-ink)">
+            <path fill-rule="evenodd" d="M88 166 H126 C158 166 176 204 176 256 C176 308 158 346 126 346 H88 Z M118 204 V308 H126 C136 308 144 288 144 256 C144 224 136 204 126 204 Z"/>
+            <path d="M288 186 H238 C218 186 208 200 208 218 C208 236 220 246 242 252 L274 262 C294 268 302 280 302 300 C302 320 288 332 268 332 H226" fill="none" stroke="var(--icon-ink)" stroke-width="34" stroke-linecap="butt" stroke-linejoin="round"/>
+            <rect x="332" y="166" width="30" height="180"/>
+            <rect x="394" y="166" width="30" height="180"/>
+            <rect x="332" y="238" width="92" height="36"/>
+          </g>
+          <circle cx="316" cy="164" r="15" fill="var(--icon-red)"/>
+        </svg>
+      </div>
+      <p class="plate-note">白底、黑字、红点。三个字母等重，字距压到最小，红点负责最后一处呼吸。</p>
+      <p class="plate-hex">BG #FFFFFF / INK #111111 / DOT #D3221A</p>
+    </section>
+
+    <section class="plate" data-theme="dark">
+      <div class="plate-head"><span>FIG. 02 / 夜间</span><span class="flag">● 当前生效</span></div>
+      <div class="icon-frame">
+        <svg viewBox="0 0 512 512" role="img" aria-label="夜间模式：深底上的暖白 DSH 字标，S 右上角一枚亮红点">
+          <rect width="512" height="512" rx="112" fill="var(--icon-bg)"/>
+          <g fill="var(--icon-ink)">
+            <path fill-rule="evenodd" d="M88 166 H126 C158 166 176 204 176 256 C176 308 158 346 126 346 H88 Z M118 204 V308 H126 C136 308 144 288 144 256 C144 224 136 204 126 204 Z"/>
+            <path d="M288 186 H238 C218 186 208 200 208 218 C208 236 220 246 242 252 L274 262 C294 268 302 280 302 300 C302 320 288 332 268 332 H226" fill="none" stroke="var(--icon-ink)" stroke-width="34" stroke-linecap="butt" stroke-linejoin="round"/>
+            <rect x="332" y="166" width="30" height="180"/>
+            <rect x="394" y="166" width="30" height="180"/>
+            <rect x="332" y="238" width="92" height="36"/>
+          </g>
+          <circle cx="316" cy="164" r="15" fill="var(--icon-red)"/>
+        </svg>
+      </div>
+      <p class="plate-note">路径与日间完全一致。深底把字标推到前面，红点提亮一档，明度反向而骨架不变。</p>
+      <p class="plate-hex">BG #141414 / INK #F3F2EE / DOT #FF5A45</p>
+    </section>
+  </div>
+
+  <section class="specs">
+    <div class="spec">
+      <h2>01 / 字标</h2>
+      <p><b>D、S、H</b> 共用 180 单位的高度。S 用一条连续折转的粗线，不用系统字体，因此不会随平台字形变化。</p>
+    </div>
+    <div class="spec">
+      <h2>02 / 色彩</h2>
+      <p>日间：<b>#111111</b> 字标、<b>#D3221A</b> 红点。夜间：<b>#F3F2EE</b> 字标、<b>#FF5A45</b> 红点。除红点外无彩色。</p>
+    </div>
+    <div class="spec">
+      <h2>03 / 网格</h2>
+      <p>512 单位方形，圆角 112。字标落在 88–424 的横带内。缩到 48 px，靠 30 单位以上的笔画仍能认出三个字母。</p>
+    </div>
+  </section>
+
+  <footer class="colophon">
+    <span>DSH POCKET / ICON STUDY 20</span>
+    <span>跟随系统读取 prefers-color-scheme，手动选择可覆盖。</span>
+  </footer>
+</div>
+<script>
+  const mq = window.matchMedia('(prefers-color-scheme: dark)');
+  let choice = 'auto';
+  function apply() {
+    const mode = choice === 'auto' ? (mq.matches ? 'dark' : 'light') : choice;
+    document.documentElement.dataset.mode = mode;
+    document.querySelectorAll('[data-set]').forEach(function (b) {
+      b.setAttribute('aria-pressed', String(b.dataset.set === choice));
+    });
+  }
+  document.querySelectorAll('[data-set]').forEach(function (b) {
+    b.addEventListener('click', function () { choice = b.dataset.set; apply(); });
+  });
+  mq.addEventListener('change', apply);
+  apply();
+</script>
+</body>
+</html>

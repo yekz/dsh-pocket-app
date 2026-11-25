@@ -1,125 +1,69 @@
 #!/usr/bin/env node
 /**
- * 生成 app/app-icon.png（1024×1024，RGBA）—— DSH Pocket 的图标母版。
+ * DSH Pocket 图标母版生成器。
  *
- *   node tools/make-icon.mjs
- *   cd app && npx tauri icon app-icon.png     # 生成 macOS/Windows/Android/iOS 全套
+ *   node tools/make-icon.mjs            # 写 app/app-icon.png 与 app/app-icon-night.png
+ *   cd app && npx tauri icon app-icon.png   # 生成桌面 / iOS 全套静态图标（取日间版）
+ *   node tools/make-icon.mjs --android  # 顺手写 gen/android 的旧式 mipmap（日 / 夜）
  *
  * 为什么不用 SVG 转位图：这台机器没有装 SVG 渲染器（rsvg/cairo 都没有），
- * 而图标只有圆角矩形 + 若干方块，直接用像素缓冲算出来最省事、零依赖。
- * app/app-icon.svg 是同一套几何的矢量对照版本，两者须一起改。
+ * 而图标只有圆角矩形与矩形模块，直接用像素缓冲算出来最省事、零依赖。
+ * app/app-icon.svg 与 app/app-icon-night.svg 是同一套几何的矢量对照版，须一起改。
  *
- * 图形：奶油色圆角底（100..924，半径 184）+ 橙色螃蟹（12×8 网格，格宽 48，
- * 原点 224,320），两只黑眼睛在第二行第 4、9 格。
+ * 图形：几何 P（Pocket 首字母），八乘八网格，硬边模块，一枚强调色方块。
+ * 日间与夜间共用同一几何，只换配色；Android 的夜间切换走 values-night 与
+ * mipmap-night-* 资源限定符，不靠运行时换图。
  */
 import { deflateSync } from 'node:zlib';
-import { existsSync, mkdirSync, writeFileSync } from 'node:fs';
+import { existsSync, mkdirSync, readFileSync, writeFileSync } from 'node:fs';
 import { dirname, join } from 'node:path';
 import { fileURLToPath } from 'node:url';
 
+export const ICON = {
+  day: { bg: '#F4F3EE', mark: '#121211', accent: '#D2341F' },
+  night: { bg: '#161615', mark: '#F4F3EE', accent: '#FF5C43' },
+};
+
 const SIZE = 1024;
 const SS = 4; // 超采样倍数，缩小后边缘干净
+const TILE_R = 224;
 
-const CREAM = [242, 243, 238];
-const ORANGE = [218, 118, 92];
-const INK = [20, 20, 19];
-
-const GRID_X = 224;
-const GRID_Y = 320;
-const UNIT = 48;
-
-// [col, row, colsWide, rowsHigh] 单位是格
-const ORANGE_CELLS = [
-  [2, 0, 8, 1], // 头顶
-  [2, 1, 1, 1], // 眼睛那一行的左段
-  [4, 1, 4, 1], // 中段
-  [9, 1, 1, 1], // 右段
-  [0, 2, 12, 2], // 手臂，整幅宽
-  [2, 4, 8, 2], // 下身
-  [2, 6, 1, 2], // 四条腿
-  [4, 6, 1, 2],
-  [7, 6, 1, 2],
-  [9, 6, 1, 2],
+// 1024 画布上的模块：[x, y, w, h]。网格起点 224，格宽 96。
+const MARK_CELLS = [
+  [224, 224, 96, 576],  // 字干
+  [320, 224, 288, 96],  // 字碗顶边
+  [608, 320, 96, 96],   // 字碗右边
+  [320, 416, 288, 96],  // 字碗底边
 ];
-const EYE_CELLS = [
-  [3, 1, 1, 1],
-  [8, 1, 1, 1],
+const ACCENT_CELL = [608, 608, 96, 96];
+
+export const ANDROID_DENSITIES = [
+  ['mdpi', 48],
+  ['hdpi', 72],
+  ['xhdpi', 96],
+  ['xxhdpi', 144],
+  ['xxxhdpi', 192],
 ];
 
-const TILE_X0 = 100;
-const TILE_Y0 = 100;
-const TILE_X1 = 924;
-const TILE_Y1 = 924;
-const TILE_R = 184;
+function hexToRgb(hex) {
+  const n = Number.parseInt(hex.slice(1), 16);
+  return [(n >> 16) & 255, (n >> 8) & 255, n & 255];
+}
 
 function insideRounded(x, y) {
-  if (x < TILE_X0 || x >= TILE_X1 || y < TILE_Y0 || y >= TILE_Y1) return false;
-  const cx = Math.min(Math.max(x, TILE_X0 + TILE_R), TILE_X1 - TILE_R);
-  const cy = Math.min(Math.max(y, TILE_Y0 + TILE_R), TILE_Y1 - TILE_R);
+  if (x < 0 || x >= SIZE || y < 0 || y >= SIZE) return false;
+  const cx = Math.min(Math.max(x, TILE_R), SIZE - TILE_R);
+  const cy = Math.min(Math.max(y, TILE_R), SIZE - TILE_R);
   const dx = x - cx;
   const dy = y - cy;
   return dx * dx + dy * dy <= TILE_R * TILE_R;
 }
 
-function rectCells(cells, x, y) {
-  for (const [col, row, w, h] of cells) {
-    const x0 = GRID_X + col * UNIT;
-    const y0 = GRID_Y + row * UNIT;
-    if (x >= x0 && x < x0 + w * UNIT && y >= y0 && y < y0 + h * UNIT) return true;
+function rectHit(cells, x, y) {
+  for (const [x0, y0, w, h] of cells) {
+    if (x >= x0 && x < x0 + w && y >= y0 && y < y0 + h) return true;
   }
   return false;
-}
-
-// 超采样缓冲：每个像素记一份 RGBA（未预乘）
-const hi = SIZE * SS;
-const acc = new Uint8Array(hi * hi * 4);
-
-for (let y = 0; y < hi; y++) {
-  const py = (y + 0.5) / SS;
-  for (let x = 0; x < hi; x++) {
-    const px = (x + 0.5) / SS;
-    let rgb = null;
-    if (rectCells(EYE_CELLS, px, py)) rgb = INK;
-    else if (rectCells(ORANGE_CELLS, px, py)) rgb = ORANGE;
-    else if (insideRounded(px, py)) rgb = CREAM;
-    const o = (y * hi + x) * 4;
-    if (rgb) {
-      acc[o] = rgb[0];
-      acc[o + 1] = rgb[1];
-      acc[o + 2] = rgb[2];
-      acc[o + 3] = 255;
-    }
-  }
-}
-
-// 盒式降采样到 1024，同时做颜色预乘平均，避免透明边缘发黑
-const out = Buffer.alloc(SIZE * SIZE * 4);
-for (let y = 0; y < SIZE; y++) {
-  for (let x = 0; x < SIZE; x++) {
-    let r = 0;
-    let g = 0;
-    let b = 0;
-    let a = 0;
-    for (let sy = 0; sy < SS; sy++) {
-      for (let sx = 0; sx < SS; sx++) {
-        const o = ((y * SS + sy) * hi + (x * SS + sx)) * 4;
-        const alpha = acc[o + 3];
-        if (alpha) {
-          r += acc[o] * alpha;
-          g += acc[o + 1] * alpha;
-          b += acc[o + 2] * alpha;
-          a += alpha;
-        }
-      }
-    }
-    const o = (y * SIZE + x) * 4;
-    if (a) {
-      out[o] = Math.round(r / a);
-      out[o + 1] = Math.round(g / a);
-      out[o + 2] = Math.round(b / a);
-      out[o + 3] = Math.round(a / (SS * SS));
-    }
-  }
 }
 
 // ---- 最小 PNG 编码器 ----
@@ -219,42 +163,177 @@ function downscale(src, srcSize, dstSize) {
   return dst;
 }
 
+/** 渲染一版 1024×1024 母版 PNG。 */
+export function renderMaster(palette) {
+  const bg = hexToRgb(palette.bg);
+  const mark = hexToRgb(palette.mark);
+  const accent = hexToRgb(palette.accent);
+  const hi = SIZE * SS;
+  const acc = new Uint8Array(hi * hi * 4);
+
+  for (let y = 0; y < hi; y++) {
+    const py = (y + 0.5) / SS;
+    for (let x = 0; x < hi; x++) {
+      const px = (x + 0.5) / SS;
+      let rgb = null;
+      if (rectHit([ACCENT_CELL], px, py)) rgb = accent;
+      else if (rectHit(MARK_CELLS, px, py)) rgb = mark;
+      else if (insideRounded(px, py)) rgb = bg;
+      if (!rgb) continue;
+      const o = (y * hi + x) * 4;
+      acc[o] = rgb[0];
+      acc[o + 1] = rgb[1];
+      acc[o + 2] = rgb[2];
+      acc[o + 3] = 255;
+    }
+  }
+
+  const out = Buffer.alloc(SIZE * SIZE * 4);
+  for (let y = 0; y < SIZE; y++) {
+    for (let x = 0; x < SIZE; x++) {
+      let r = 0;
+      let g = 0;
+      let b = 0;
+      let a = 0;
+      for (let sy = 0; sy < SS; sy++) {
+        for (let sx = 0; sx < SS; sx++) {
+          const o = ((y * SS + sy) * hi + (x * SS + sx)) * 4;
+          const alpha = acc[o + 3];
+          if (alpha) {
+            r += acc[o] * alpha;
+            g += acc[o + 1] * alpha;
+            b += acc[o + 2] * alpha;
+            a += alpha;
+          }
+        }
+      }
+      const o = (y * SIZE + x) * 4;
+      if (a) {
+        out[o] = Math.round(r / a);
+        out[o + 1] = Math.round(g / a);
+        out[o + 2] = Math.round(b / a);
+        out[o + 3] = Math.round(a / (SS * SS));
+      }
+    }
+  }
+  return encodePng(out, SIZE);
+}
+
+/** 把 1024 画布上的矩形换成自适应图标 108dp 视口的 pathData。 */
+function pathData([x, y, w, h]) {
+  const s = 108 / SIZE;
+  const n = (v) => Number((v * s).toFixed(3));
+  return `M${n(x)},${n(y)}h${n(w)}v${n(h)}h-${n(w)}z`;
+}
+
+/** Android 自适应图标的 foreground：两张颜色都由 values(-night) 提供。 */
+export function foregroundVector() {
+  const paths = MARK_CELLS.map(
+    (cell) => `  <path android:fillColor="@color/ic_launcher_mark" android:pathData="${pathData(cell)}"/>`,
+  );
+  paths.push(`  <path android:fillColor="@color/ic_launcher_accent" android:pathData="${pathData(ACCENT_CELL)}"/>`);
+  return `<?xml version="1.0" encoding="utf-8"?>
+<vector xmlns:android="http://schemas.android.com/apk/res/android" android:width="108dp" android:height="108dp" android:viewportWidth="108" android:viewportHeight="108">
+${paths.join('\n')}
+</vector>
+`;
+}
+
+/** Android 自适应图标资源。前景颜色与背景色都走 values-night，切系统深色即换图。 */
+export function androidIconResources() {
+  const colorXml = (name, value) => `<?xml version="1.0" encoding="utf-8"?>
+<resources>
+  <color name="${name}">${value}</color>
+</resources>
+`;
+  return {
+    'values/ic_launcher_background.xml': colorXml('ic_launcher_background', ICON.day.bg),
+    'values-night/ic_launcher_background.xml': colorXml('ic_launcher_background', ICON.night.bg),
+    'values/ic_launcher_colors.xml': `<?xml version="1.0" encoding="utf-8"?>
+<resources>
+  <color name="ic_launcher_mark">${ICON.day.mark}</color>
+  <color name="ic_launcher_accent">${ICON.day.accent}</color>
+</resources>
+`,
+    'values-night/ic_launcher_colors.xml': `<?xml version="1.0" encoding="utf-8"?>
+<resources>
+  <color name="ic_launcher_mark">${ICON.night.mark}</color>
+  <color name="ic_launcher_accent">${ICON.night.accent}</color>
+</resources>
+`,
+    'drawable/ic_launcher_foreground.xml': foregroundVector(),
+    // Tauri init 会留一份 v24 的机器人模板，API >= 24 时它优先于无限定符版本。
+    // 两份都写，避免 AdaptiveIconDrawable 取到机器人。
+    'drawable-v24/ic_launcher_foreground.xml': foregroundVector(),
+    'mipmap-anydpi-v26/ic_launcher.xml': `<?xml version="1.0" encoding="utf-8"?>
+<adaptive-icon xmlns:android="http://schemas.android.com/apk/res/android">
+  <foreground android:drawable="@drawable/ic_launcher_foreground"/>
+  <background android:drawable="@color/ic_launcher_background"/>
+</adaptive-icon>
+`,
+  };
+}
+
+/** 旧式启动图标（API < 26）：日间在 mipmap-*，夜间在 mipmap-night-*。 */
+export function androidLegacyIcons() {
+  const out = {};
+  const masters = [
+    ['', renderMaster(ICON.day)],
+    ['night-', renderMaster(ICON.night)],
+  ];
+  for (const [density, px] of ANDROID_DENSITIES) {
+    for (const [qualifier, master] of masters) {
+      const buf = encodePng(downscale(master, SIZE, px), px);
+      for (const name of ['ic_launcher.png', 'ic_launcher_round.png']) {
+        out[`mipmap-${qualifier}${density}/${name}`] = buf;
+      }
+    }
+  }
+  return out;
+}
+
+/** 把资源表写进 gen/android 的 res 目录，内容相同就跳过。 */
+export function writeAndroidResources(resDir) {
+  let count = 0;
+  for (const [rel, value] of Object.entries(androidIconResources())) {
+    const target = join(resDir, rel);
+    mkdirSync(dirname(target), { recursive: true });
+    const body = typeof value === 'string' ? value : value.toString('utf8');
+    if (!existsSync(target) || readFileSync(target, 'utf8') !== body) {
+      writeFileSync(target, body);
+      count += 1;
+    }
+  }
+  for (const [rel, buf] of Object.entries(androidLegacyIcons())) {
+    const target = join(resDir, rel);
+    mkdirSync(dirname(target), { recursive: true });
+    if (!existsSync(target) || !readFileSync(target).equals(buf)) {
+      writeFileSync(target, buf);
+      count += 1;
+    }
+  }
+  return count;
+}
+
 const root = join(dirname(fileURLToPath(import.meta.url)), '..');
 
-const target = join(root, 'app', 'app-icon.png');
-const png = encodePng(out, SIZE);
-writeFileSync(target, png);
-console.log(`wrote ${target} (${png.length} bytes)`);
+function main() {
+  const day = renderMaster(ICON.day);
+  writeFileSync(join(root, 'app', 'app-icon.png'), day);
+  console.log(`wrote app/app-icon.png (${day.length} bytes)`);
+  const night = renderMaster(ICON.night);
+  writeFileSync(join(root, 'app', 'app-icon-night.png'), night);
+  console.log(`wrote app/app-icon-night.png (${night.length} bytes)`);
 
-/**
- * --android：同步 Android 启动图标。
- *
- * 为什么要单独写：`tauri icon` 只生成 app/src-tauri/icons/，不会写 gen/android；
- * 而 gen/android 整套被 .gitignore 排除、又没有生成步骤，所以换图标后安卓包会一直
- * 沿用 mipmap-各密度目录里 ic_launcher.png 的旧图。这里按旧式启动图标密度直接落下。
- */
-const ANDROID_DENSITIES = [
-  ['mdpi', 48],
-  ['hdpi', 72],
-  ['xhdpi', 96],
-  ['xxhdpi', 144],
-  ['xxxhdpi', 192],
-];
-
-if (process.argv.includes('--android')) {
-  const resDir = join(root, 'app', 'src-tauri', 'gen', 'android', 'app', 'src', 'main', 'res');
-  if (!existsSync(resDir)) {
-    console.log('skip android：app/src-tauri/gen/android 不存在（先跑 tauri android init）');
-  } else {
-    for (const [density, px] of ANDROID_DENSITIES) {
-      const dir = join(resDir, `mipmap-${density}`);
-      mkdirSync(dir, { recursive: true });
-      const buf = encodePng(downscale(out, SIZE, px), px);
-      // ic_launcher 是 AndroidManifest 的 android:icon；round 变体摘不掉但同图即可
-      for (const name of ['ic_launcher.png', 'ic_launcher_round.png']) {
-        writeFileSync(join(dir, name), buf);
-      }
-      console.log(`wrote mipmap-${density}/ic_launcher.png (${px}x${px}, ${buf.length} bytes)`);
+  if (process.argv.includes('--android')) {
+    const resDir = join(root, 'app', 'src-tauri', 'gen', 'android', 'app', 'src', 'main', 'res');
+    if (!existsSync(resDir)) {
+      console.log('skip android：app/src-tauri/gen/android 不存在（先跑 tauri android init）');
+    } else {
+      const count = writeAndroidResources(resDir);
+      console.log(`android 图标资源已同步（${count} 个文件更新）`);
     }
   }
 }
+
+if (process.argv[1] && fileURLToPath(import.meta.url) === process.argv[1]) main();

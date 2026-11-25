@@ -1,0 +1,283 @@
+<!doctype html>
+<html lang="zh-CN" data-mode="light" data-choice="auto">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<meta name="dsh-design" content="web">
+<title>方向 04 · 粗野主义 | DSH Pocket 图标</title>
+<style>
+  :root {
+    --bg: #ffde00;
+    --ink: #0b0b0b;
+    --shadow: #0b0b0b;
+    --mono: ui-monospace, "SFMono-Regular", Menlo, Consolas, "Liberation Mono", monospace;
+  }
+  html[data-mode="dark"] {
+    --bg: #0b0b0b;
+    --ink: #ffde00;
+    --shadow: #ffde00;
+  }
+  * { box-sizing: border-box; }
+  html { -webkit-text-size-adjust: 100%; }
+  body {
+    margin: 0;
+    background: var(--bg);
+    color: var(--ink);
+    font-family: var(--mono);
+    font-size: 14px;
+    line-height: 1.6;
+    -webkit-font-smoothing: antialiased;
+  }
+  .top {
+    background: var(--ink);
+    color: var(--bg);
+    padding: 12px 20px;
+    display: flex;
+    flex-wrap: wrap;
+    gap: 8px 24px;
+    justify-content: space-between;
+    font-size: 12px;
+    line-height: 1.4;
+    letter-spacing: .08em;
+    font-weight: 700;
+  }
+  .wrap { max-width: 1180px; margin: 0 auto; padding: 40px 28px 72px; }
+  .hero {
+    display: grid;
+    grid-template-columns: 1fr auto;
+    gap: 24px;
+    align-items: end;
+    border-bottom: 4px solid var(--ink);
+    padding-bottom: 28px;
+  }
+  h1 {
+    font-size: clamp(44px, 9vw, 112px);
+    line-height: .92;
+    letter-spacing: -.055em;
+    font-weight: 800;
+    margin: 0;
+  }
+  .cursor {
+    display: inline-block;
+    width: .5em;
+    height: .78em;
+    background: var(--ink);
+    vertical-align: -.06em;
+    margin-left: .08em;
+  }
+  .stamp {
+    width: 64px;
+    height: 64px;
+    border: 4px solid var(--ink);
+    display: grid;
+    place-items: center;
+    font-size: 20px;
+    font-weight: 800;
+    line-height: 1;
+  }
+  .lede {
+    font-size: 14px;
+    line-height: 1.8;
+    max-width: 52ch;
+    margin: 24px 0 28px;
+  }
+  .lede b { font-weight: 800; }
+  .toolbar {
+    display: flex;
+    flex-wrap: wrap;
+    align-items: center;
+    gap: 12px;
+    border-top: 4px solid var(--ink);
+    border-bottom: 4px solid var(--ink);
+    padding: 16px 0;
+    margin-bottom: 32px;
+  }
+  .toolbar .label {
+    font-size: 12px;
+    font-weight: 800;
+    letter-spacing: .12em;
+    margin-right: auto;
+  }
+  button {
+    font: 700 12px/1 var(--mono);
+    letter-spacing: .06em;
+    min-height: 44px;
+    padding: 12px 16px;
+    border: 3px solid var(--ink);
+    background: transparent;
+    color: var(--ink);
+    cursor: pointer;
+    box-shadow: 5px 5px 0 var(--shadow);
+    display: inline-flex;
+    align-items: center;
+    gap: 8px;
+    transition: transform 150ms cubic-bezier(.2,.8,.2,1), box-shadow 150ms cubic-bezier(.2,.8,.2,1);
+  }
+  button:hover { transform: translate(-2px,-2px); box-shadow: 7px 7px 0 var(--shadow); }
+  button:active { transform: translate(3px,3px); box-shadow: 2px 2px 0 var(--shadow); }
+  button[aria-pressed="true"] { background: var(--ink); color: var(--bg); }
+  button[aria-pressed="true"]::before {
+    content: "";
+    width: 9px;
+    height: 9px;
+    background: currentColor;
+    display: inline-block;
+    flex: none;
+  }
+  button:focus-visible { outline: 3px solid var(--ink); outline-offset: 3px; }
+  .pair { display: grid; grid-template-columns: repeat(2, minmax(0, 1fr)); gap: 32px; }
+  .panel {
+    min-width: 0;
+    border: 4px solid var(--ink);
+    box-shadow: 10px 10px 0 var(--shadow);
+    background: var(--bg);
+    padding: 20px;
+  }
+  .panel-head {
+    display: flex;
+    flex-wrap: wrap;
+    gap: 8px 16px;
+    justify-content: space-between;
+    align-items: center;
+    border-bottom: 4px solid var(--ink);
+    padding-bottom: 12px;
+    margin-bottom: 20px;
+    font-size: 12px;
+    font-weight: 800;
+    letter-spacing: .1em;
+  }
+  .badge {
+    display: inline-flex;
+    align-items: center;
+    gap: 6px;
+    font-size: 12px;
+    letter-spacing: .04em;
+    opacity: 0;
+  }
+  .badge::before {
+    content: "";
+    width: 9px;
+    height: 9px;
+    background: currentColor;
+    display: inline-block;
+    flex: none;
+  }
+  html[data-mode="light"] .panel[data-theme="light"] .badge,
+  html[data-mode="dark"] .panel[data-theme="dark"] .badge { opacity: 1; }
+  .frame { width: 100%; max-width: 320px; margin: 0 auto; aspect-ratio: 1; }
+  .frame svg { display: block; width: 100%; height: 100%; }
+  .spec {
+    border-top: 4px solid var(--ink);
+    margin-top: 20px;
+    padding-top: 12px;
+    font-size: 12px;
+    line-height: 1.7;
+    letter-spacing: .02em;
+  }
+  .spec b { font-weight: 800; }
+  .icon--light { --tile: #ffde00; --edge: #0b0b0b; --mark: #0b0b0b; }
+  .icon--dark { --tile: #0b0b0b; --edge: #ffde00; --mark: #ffde00; }
+  .tile-fill { fill: var(--tile); }
+  .tile-edge { stroke: var(--edge); }
+  .mark-line { fill: none; stroke: var(--mark); }
+  .mark-fill { fill: var(--mark); }
+  .notes {
+    display: grid;
+    grid-template-columns: repeat(3, minmax(0, 1fr));
+    border: 4px solid var(--ink);
+    margin-top: 56px;
+    box-shadow: 10px 10px 0 var(--shadow);
+  }
+  .note { padding: 20px; min-width: 0; }
+  .note + .note { border-left: 4px solid var(--ink); }
+  .note h2 { font-size: 12px; font-weight: 800; letter-spacing: .1em; margin: 0 0 12px; }
+  .note p { font-size: 13px; line-height: 1.75; margin: 0; max-width: 32ch; }
+  .foot { margin-top: 32px; font-size: 12px; line-height: 1.7; letter-spacing: .04em; }
+  @media (max-width: 760px) {
+    .wrap { padding: 28px 18px 56px; }
+    .hero { grid-template-columns: 1fr 48px; gap: 16px; }
+    .stamp { width: 48px; height: 48px; font-size: 16px; border-width: 3px; }
+    .pair { grid-template-columns: 1fr; gap: 28px; }
+    .notes { grid-template-columns: 1fr; }
+    .note + .note { border-left: 0; border-top: 4px solid var(--ink); }
+    .toolbar .label { width: 100%; margin-right: 0; }
+  }
+  @media (max-width: 400px) {
+    h1 { font-size: 42px; }
+  }
+  @media (prefers-reduced-motion: reduce) {
+    button { transition: none; }
+  }
+</style>
+</head>
+<body>
+<div class="top"><span>DSH_POCKET / ICON STUDY</span><span>NO.04 — BRUTALISM</span></div>
+<div class="wrap">
+  <header class="hero">
+    <h1>把终端<br>塞进口袋<span class="cursor" aria-hidden="true"></span></h1>
+    <div class="stamp" aria-hidden="true">04</div>
+  </header>
+  <p class="lede"><b>方向 04 · 粗野主义。</b>方块化的 &gt;_ 是最诚实的终端符号。我把提示符放进一只硬边口袋，开口压成一道折线。黄底黑框是日间，黑底黄框是夜间；几何不动，只换明度。</p>
+
+  <div class="toolbar">
+    <span class="label">MODE / 预览模式</span>
+    <button type="button" data-set="auto" aria-pressed="true">跟随系统</button>
+    <button type="button" data-set="light" aria-pressed="false">日间</button>
+    <button type="button" data-set="dark" aria-pressed="false">夜间</button>
+  </div>
+
+  <div class="pair">
+    <section class="panel" data-theme="light">
+      <div class="panel-head"><span>01 / DAY — YELLOW</span><span class="badge">当前生效</span></div>
+      <div class="frame icon--light">
+        <svg viewBox="0 0 512 512" role="img" aria-label="日间模式：亮黄底黑粗框的口袋与终端提示符图标">
+          <rect x="12" y="12" width="488" height="488" rx="110" class="tile-fill tile-edge" stroke-width="20"/>
+          <path d="M104 196 H200 L256 228 L312 196 H408 L376 416 H136 Z" class="mark-line" stroke-width="26" stroke-linejoin="miter"/>
+          <path d="M208 272 L272 326 L208 380" class="mark-line" stroke-width="32" stroke-linecap="square" stroke-linejoin="miter"/>
+          <rect x="296" y="366" width="88" height="30" class="mark-fill"/>
+        </svg>
+      </div>
+      <div class="spec"><b>512 × 512</b> · 圆角 110 · 线宽 26 / 32 · 48px 可辨认</div>
+    </section>
+    <section class="panel" data-theme="dark">
+      <div class="panel-head"><span>02 / NIGHT — BLACK</span><span class="badge">当前生效</span></div>
+      <div class="frame icon--dark">
+        <svg viewBox="0 0 512 512" role="img" aria-label="夜间模式：黑底黄粗框的口袋与终端提示符图标">
+          <rect x="12" y="12" width="488" height="488" rx="110" class="tile-fill tile-edge" stroke-width="20"/>
+          <path d="M104 196 H200 L256 228 L312 196 H408 L376 416 H136 Z" class="mark-line" stroke-width="26" stroke-linejoin="miter"/>
+          <path d="M208 272 L272 326 L208 380" class="mark-line" stroke-width="32" stroke-linecap="square" stroke-linejoin="miter"/>
+          <rect x="296" y="366" width="88" height="30" class="mark-fill"/>
+        </svg>
+      </div>
+      <div class="spec"><b>同形换色</b> · 底色 #0B0B0B · 线条 #FFDE00 · 不用 invert</div>
+    </section>
+  </div>
+
+  <div class="notes">
+    <div class="note"><h2>符号</h2><p>口袋开口压成折线，提示符落在袋身中央。两笔几何，没有渐变，也没有装饰阴影。</p></div>
+    <div class="note"><h2>配色</h2><p>亮黄与黑是全部颜色。日间黄底黑线，夜间黑底黄线，明度对调后轮廓和线宽保持一致。</p></div>
+    <div class="note"><h2>切换</h2><p>跟随系统读取 prefers-color-scheme。系统切深色时启动器取夜间图，桌面保留日间静态图。</p></div>
+  </div>
+  <p class="foot">三枚按钮可切换预览。当前生效的图标会标出方块记号，选回「跟随系统」后继续随系统变化。</p>
+</div>
+<script>
+  (function () {
+    var mq = window.matchMedia('(prefers-color-scheme: dark)');
+    var choice = 'auto';
+    function apply() {
+      var mode = choice === 'auto' ? (mq.matches ? 'dark' : 'light') : choice;
+      document.documentElement.dataset.mode = mode;
+      document.documentElement.dataset.choice = choice;
+      document.querySelectorAll('[data-set]').forEach(function (b) {
+        b.setAttribute('aria-pressed', String(b.dataset.set === choice));
+      });
+    }
+    document.querySelectorAll('[data-set]').forEach(function (b) {
+      b.addEventListener('click', function () { choice = b.dataset.set; apply(); });
+    });
+    if (mq.addEventListener) { mq.addEventListener('change', apply); } else { mq.addListener(apply); }
+    apply();
+  })();
+</script>
+</body>
+</html>

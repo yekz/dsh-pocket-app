@@ -1,0 +1,305 @@
+<!doctype html>
+<html lang="zh-CN" data-mode="light">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<meta name="dsh-design" content="web">
+<title>方向 08 · 杂志编辑 | DSH Pocket 图标</title>
+<style>
+  :root {
+    --paper: #f4f2ec;
+    --sheet: #efece4;
+    --ink: #171613;
+    --muted: #57534a;
+    --red: #b4291a;
+    --night-bg: #171614;
+    --night-ink: #f4f2ec;
+    --night-muted: #b9b5aa;
+    --red-lift: #e04a33;
+    --serif: Georgia, "Songti SC", "Noto Serif CJK SC", "Source Han Serif SC", serif;
+    --mono: ui-monospace, "SFMono-Regular", Menlo, Consolas, "PingFang SC", monospace;
+  }
+  * { box-sizing: border-box; }
+  html { background: var(--paper); }
+  body {
+    margin: 0;
+    background: var(--paper);
+    color: var(--ink);
+    font-family: var(--serif);
+    -webkit-font-smoothing: antialiased;
+  }
+  .page { max-width: 1160px; margin: 0 auto; padding: 32px 32px 64px; }
+
+  .masthead {
+    display: flex;
+    flex-wrap: wrap;
+    justify-content: space-between;
+    gap: 8px 24px;
+    padding-bottom: 12px;
+    border-bottom: 2px solid var(--ink);
+    font: 600 12px/1.4 var(--mono);
+    letter-spacing: .14em;
+  }
+  .masthead span:last-child { color: var(--muted); }
+
+  .cover {
+    display: grid;
+    grid-template-columns: 1fr 160px;
+    gap: 32px;
+    padding: 40px 0 32px;
+    border-bottom: 1px solid var(--ink);
+  }
+  .issue {
+    margin: 0 0 20px;
+    font: 600 12px/1.4 var(--mono);
+    letter-spacing: .16em;
+    color: var(--red);
+  }
+  h1 {
+    margin: 0;
+    font-family: var(--serif);
+    font-size: clamp(56px, 9vw, 112px);
+    font-weight: 400;
+    line-height: .88;
+    letter-spacing: -.04em;
+    text-transform: uppercase;
+  }
+  .standfirst {
+    margin: 28px 0 0;
+    max-width: 30em;
+    font: 400 16px/1.75 var(--serif);
+    color: var(--muted);
+  }
+  .folio {
+    border-left: 1px solid var(--ink);
+    padding-left: 20px;
+    display: flex;
+    flex-direction: column;
+    justify-content: space-between;
+    align-items: flex-start;
+    font: 600 12px/1.4 var(--mono);
+    letter-spacing: .12em;
+  }
+  .folio .mark { width: 64px; height: 64px; background: var(--red); }
+
+  .toolbar {
+    display: flex;
+    flex-wrap: wrap;
+    align-items: center;
+    gap: 8px;
+    margin: 24px 0 32px;
+    padding: 12px 0;
+    border-top: 1px solid var(--ink);
+    border-bottom: 1px solid var(--ink);
+  }
+  .toolbar .label {
+    margin-right: auto;
+    font: 600 12px/1.4 var(--mono);
+    letter-spacing: .12em;
+    color: var(--muted);
+  }
+  button {
+    min-height: 44px;
+    padding: 10px 16px;
+    border: 1px solid var(--ink);
+    background: var(--paper);
+    color: var(--ink);
+    font: 600 12px/1.2 var(--mono);
+    letter-spacing: .06em;
+    cursor: pointer;
+  }
+  button[aria-pressed="true"] { background: var(--ink); color: var(--paper); }
+  button[aria-pressed="true"]::after {
+    content: "";
+    display: inline-block;
+    width: 6px;
+    height: 6px;
+    margin-left: 8px;
+    background: var(--red-lift);
+    vertical-align: 2px;
+  }
+  button:focus-visible { outline: 2px solid var(--red); outline-offset: 2px; }
+
+  .plates {
+    display: grid;
+    grid-template-columns: repeat(2, minmax(0, 1fr));
+    border: 1px solid var(--ink);
+  }
+  .plate { padding: 24px; min-width: 0; }
+  .plate + .plate { border-left: 1px solid var(--ink); }
+  .plate[data-theme="light"] {
+    --bg: #f4f2ec;
+    --mark: #171613;
+    --accent: #b4291a;
+    --plate-bg: #efece4;
+    --foot: #57534a;
+    background: var(--plate-bg);
+  }
+  .plate[data-theme="dark"] {
+    --bg: #171614;
+    --mark: #f4f2ec;
+    --accent: #e04a33;
+    --plate-bg: #171614;
+    --foot: #b9b5aa;
+    background: var(--plate-bg);
+    color: var(--night-ink);
+  }
+  .plate-head {
+    display: flex;
+    flex-wrap: wrap;
+    justify-content: space-between;
+    align-items: center;
+    gap: 8px;
+    padding-bottom: 12px;
+    margin-bottom: 24px;
+    border-bottom: 1px solid currentColor;
+    font: 600 12px/1.4 var(--mono);
+    letter-spacing: .1em;
+  }
+  .badge {
+    display: inline-flex;
+    align-items: center;
+    gap: 6px;
+    color: var(--accent);
+    opacity: 0;
+    visibility: hidden;
+  }
+  .badge i { width: 8px; height: 8px; background: currentColor; }
+  html[data-mode="light"] .plate[data-theme="light"] .badge,
+  html[data-mode="dark"] .plate[data-theme="dark"] .badge { opacity: 1; visibility: visible; }
+  .icon-frame { width: 100%; max-width: 288px; margin: 0 auto; aspect-ratio: 1; }
+  .icon-frame svg { display: block; width: 100%; height: 100%; }
+  .plate-foot {
+    margin-top: 20px;
+    padding-top: 12px;
+    border-top: 1px solid currentColor;
+    font: 400 12px/1.6 var(--mono);
+    color: var(--foot);
+  }
+
+  .notes {
+    display: grid;
+    grid-template-columns: repeat(3, minmax(0, 1fr));
+    gap: 32px;
+    margin-top: 40px;
+    padding-top: 24px;
+    border-top: 1px solid var(--ink);
+  }
+  .notes h2 {
+    margin: 0 0 12px;
+    font: 600 12px/1.4 var(--mono);
+    letter-spacing: .14em;
+    text-transform: uppercase;
+  }
+  .notes p {
+    margin: 0;
+    max-width: 32em;
+    font: 400 14px/1.75 var(--serif);
+    color: var(--muted);
+  }
+  .swatches { display: flex; gap: 4px; margin-top: 12px; }
+  .swatches i { width: 24px; height: 24px; border: 1px solid var(--ink); }
+
+  .colophon {
+    display: flex;
+    flex-wrap: wrap;
+    justify-content: space-between;
+    gap: 8px 24px;
+    margin-top: 48px;
+    padding-top: 12px;
+    border-top: 2px solid var(--ink);
+    font: 600 12px/1.4 var(--mono);
+    letter-spacing: .1em;
+    color: var(--muted);
+  }
+  @media (max-width: 760px) {
+    .page { padding: 24px 20px 56px; }
+    .cover { grid-template-columns: 1fr; gap: 20px; padding: 32px 0 24px; }
+    .folio {
+      flex-direction: row;
+      align-items: center;
+      justify-content: space-between;
+      border-left: 0;
+      border-top: 1px solid var(--ink);
+      padding: 12px 0 0;
+    }
+    .folio .mark { width: 40px; height: 40px; }
+    .plates { grid-template-columns: 1fr; }
+    .plate + .plate { border-left: 0; border-top: 1px solid var(--ink); }
+    .plate { padding: 20px; }
+    .notes { grid-template-columns: 1fr; gap: 20px; }
+    .standfirst { font-size: 16px; }
+  }
+</style>
+</head>
+<body>
+<div class="page">
+  <header class="masthead"><span>DSH POCKET</span><span>ICON STUDY / 08</span></header>
+  <main>
+    <section class="cover">
+      <div>
+        <p class="issue">方向 08 · 杂志编辑</p>
+        <h1>Fold<br>Pocket</h1>
+        <p class="standfirst">一只折出来的口袋。一条折线，一枚红色印记。图形收在圆角方形里，缩到 48 像素仍读得出开口。</p>
+      </div>
+      <div class="folio" aria-hidden="true"><span>第 08 号</span><i class="mark"></i></div>
+    </section>
+
+    <div class="toolbar" role="group" aria-label="显示模式">
+      <span class="label">显示模式 / MODE</span>
+      <button type="button" data-set="auto" aria-pressed="true">跟随系统</button>
+      <button type="button" data-set="light" aria-pressed="false">日间</button>
+      <button type="button" data-set="dark" aria-pressed="false">夜间</button>
+    </div>
+
+    <section class="plates" aria-label="图标的日间与夜间版本">
+      <section class="plate" data-theme="light">
+        <div class="plate-head"><span>01 / 日间</span><span class="badge"><i></i>生效中</span></div>
+        <div class="icon-frame">
+          <svg viewBox="0 0 512 512" role="img" aria-label="日间图标：纸色底上的折纸口袋，一条折线与一枚红色印记">
+            <rect width="512" height="512" rx="112" fill="var(--bg)"/>
+            <path d="M144 184 L256 268 L368 184 L368 336 Q368 368 336 368 H176 Q144 368 144 336 Z" fill="none" stroke="var(--mark)" stroke-width="20" stroke-linejoin="miter"/>
+            <rect x="232" y="292" width="48" height="48" fill="var(--accent)"/>
+          </svg>
+        </div>
+        <div class="plate-foot">BG #F4F2EC / MARK #171613 / ACCENT #B4291A</div>
+      </section>
+      <section class="plate" data-theme="dark">
+        <div class="plate-head"><span>02 / 夜间</span><span class="badge"><i></i>生效中</span></div>
+        <div class="icon-frame">
+          <svg viewBox="0 0 512 512" role="img" aria-label="夜间图标：深底上的同形折纸口袋，线条提亮，红色印记提亮">
+            <rect width="512" height="512" rx="112" fill="var(--bg)"/>
+            <path d="M144 184 L256 268 L368 184 L368 336 Q368 368 336 368 H176 Q144 368 144 336 Z" fill="none" stroke="var(--mark)" stroke-width="20" stroke-linejoin="miter"/>
+            <rect x="232" y="292" width="48" height="48" fill="var(--accent)"/>
+          </svg>
+        </div>
+        <div class="plate-foot">BG #171614 / MARK #F4F2EC / ACCENT #E04A33</div>
+      </section>
+    </section>
+
+    <section class="notes" aria-label="设计说明">
+      <div><h2>符号</h2><p>折线是口袋开口，也是一次折叠。红色方块落在袋身中央，像封面上的一枚印记。两版线条位置完全相同。</p><div class="swatches"><i style="background:#171613"></i><i style="background:#b4291a"></i><i style="background:#f4f2ec"></i></div></div>
+      <div><h2>切换</h2><p>三个按钮控制预览：跟随系统读取 prefers-color-scheme，日间与夜间固定取值。生效的图右上角出现红色方块。</p></div>
+      <div><h2>边界</h2><p>图形只用直线与一个圆角方形，没有渐变和阴影。夜间把墨色换成纸色，红色提亮，保持与小尺寸启动器的对比。</p></div>
+    </section>
+  </main>
+  <footer class="colophon"><span>DSH POCKET / ICON STUDY 08</span><span>FOLD · LIGHT &amp; DARK</span></footer>
+</div>
+<script>
+  const mq = window.matchMedia('(prefers-color-scheme: dark)');
+  let choice = 'auto';
+  function apply() {
+    const mode = choice === 'auto' ? (mq.matches ? 'dark' : 'light') : choice;
+    document.documentElement.dataset.mode = mode;
+    document.querySelectorAll('[data-set]').forEach(function (b) {
+      b.setAttribute('aria-pressed', String(b.dataset.set === choice));
+    });
+  }
+  document.querySelectorAll('[data-set]').forEach(function (b) {
+    b.addEventListener('click', function () { choice = b.dataset.set; apply(); });
+  });
+  if (mq.addEventListener) { mq.addEventListener('change', apply); } else { mq.addListener(apply); }
+  apply();
+</script>
+</body>
+</html>

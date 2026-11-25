@@ -3,7 +3,7 @@
  * app/src-tauri/gen/android 是 Tauri 生成的目录，且被 .gitignore 排除：
  * 每次 `tauri android init` 或 `tauri android build` 重新生成后，下面几处
  * 本地定制都会丢失，直接构建会得到一个「debug 签名 + 局域网 http 打不开 +
- * 白色自适应图标底」的包。这个脚本幂等地把它们补回去（npm run android 的
+ * 旧式图标底与无夜间图标」的包。这个脚本幂等地把它们补回去（npm run android 的
  * preandroid 会自动先跑一次）。
  *
  *   node ../tools/patch-android-gradle.mjs
@@ -12,7 +12,8 @@
  *  1. build.gradle.kts 增加 release signingConfig（keystore 与密码走环境变量，
  *     默认 $HOME/.dsh/pocket-app.keystore + pocketdev，不随仓库走）。
  *  2. release buildType 使用该签名，并放行明文 http（局域网入口是 http://）。
- *  3. res/values/ic_launcher_background.xml 底色改成图标奶油色 #F2F3EE。
+ *  3. 图标资源：几何 P 的 foreground 矢量图、values / values-night 两套颜色、
+ *     mipmap / mipmap-night 两套旧式启动图标，系统切深色时自动换图。
  *  4. AndroidManifest.xml 补局域网 / 网络状态权限（Android 17 起必需）与通知权限
  *     POST_NOTIFICATIONS（Android 13 起必需，不声明就永远拿不到通知权限）。
  *  5. MainActivity.kt 整文件覆写：局域网权限请求 + 横屏模式（强制方向、桌面 UA、
@@ -25,6 +26,7 @@ import { existsSync, readFileSync, writeFileSync, mkdirSync, readdirSync, rmSync
 import { dirname, join } from 'node:path';
 import { fileURLToPath } from 'node:url';
 import { ensurePermissions, ensureServiceDeclaration, ensureWindowSoftInputMode } from './manifest-permissions.mjs';
+import { writeAndroidResources } from './make-icon.mjs';
 
 const here = dirname(fileURLToPath(import.meta.url));
 const appDir = join(here, '..', 'app');
@@ -89,23 +91,15 @@ if (gradle !== original) {
   console.log('[patch-android] build.gradle.kts 已是目标状态');
 }
 
-const valuesDir = join(genDir, 'src', 'main', 'res', 'values');
-if (existsSync(valuesDir)) {
-  mkdirSync(valuesDir, { recursive: true });
-  const colorPath = join(valuesDir, 'ic_launcher_background.xml');
-  const wanted = `<?xml version="1.0" encoding="utf-8"?>
-<resources>
-  <color name="ic_launcher_background">#F2F3EE</color>
-</resources>
-`;
-  const current = existsSync(colorPath) ? readFileSync(colorPath, 'utf8') : '';
-  if (current !== wanted) {
-    writeFileSync(colorPath, wanted);
-    console.log('[patch-android] 自适应图标底色已设为 #F2F3EE');
-  } else {
-    console.log('[patch-android] 自适应图标底色已正确');
-  }
-}
+// 图标必须由 make-icon.mjs 的同一份几何生成，避免脚本与母版各写一套颜色。
+// values-night 与 mipmap-night-* 让系统切深色时自动换图，不需要运行时改图标。
+const resDir = join(genDir, 'src', 'main', 'res');
+const iconChanges = writeAndroidResources(resDir);
+console.log(
+  iconChanges > 0
+    ? `[patch-android] 图标资源已同步（${iconChanges} 个文件更新）`
+    : '[patch-android] 图标资源已是目标状态',
+);
 
 // ---------- 局域网 / 网络状态 / 通知权限 ----------
 // Android 17（API 37）起，targetSdk >= 37 的应用默认**不能**访问局域网：探测

@@ -1,26 +1,12 @@
 <svg xmlns="http://www.w3.org/2000/svg" width="1024" height="1024" viewBox="0 0 1024 1024">
-  <!-- DSH Pocket app icon source. Regenerate the PNG master with:
-       python3 tools/make-icon.py   (writes app/app-icon.png, 1024x1024)
-       npx tauri icon app/app-icon.png   (fills src-tauri/icons) -->
-  <rect x="100" y="100" width="824" height="824" rx="184" fill="#F2F3EE"/>
-  <g>
-    <!-- crab body: 12x8 grid, unit 48, origin (224, 320) -->
-    <g fill="#DA765C">
-      <rect x="320" y="320" width="384" height="48"/>
-      <rect x="224" y="464" width="576" height="96"/>
-      <rect x="320" y="560" width="384" height="96"/>
-      <rect x="320" y="656" width="48" height="96"/>
-      <rect x="416" y="656" width="48" height="96"/>
-      <rect x="560" y="656" width="48" height="96"/>
-      <rect x="656" y="656" width="48" height="96"/>
-      <!-- row 1 body segments around the eyes -->
-      <rect x="320" y="368" width="48" height="48"/>
-      <rect x="416" y="368" width="192" height="48"/>
-      <rect x="656" y="368" width="48" height="48"/>
-    </g>
-    <g fill="#141413">
-      <rect x="368" y="368" width="48" height="48"/>
-      <rect x="608" y="368" width="48" height="48"/>
-    </g>
+  <!-- DSH Pocket 图标母版 · 日间版 · 几何 P。
+       PNG 由 tools/make-icon.mjs 生成，SVG 与 PNG 必须保持同一几何。 -->
+  <rect width="1024" height="1024" rx="224" fill="#F4F3EE"/>
+  <g fill="#121211">
+    <rect x="224" y="224" width="96" height="576"/>
+    <rect x="320" y="224" width="288" height="96"/>
+    <rect x="608" y="320" width="96" height="96"/>
+    <rect x="320" y="416" width="288" height="96"/>
   </g>
+  <rect x="608" y="608" width="96" height="96" fill="#D2341F"/>
 </svg>

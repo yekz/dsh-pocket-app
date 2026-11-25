@@ -1,0 +1,258 @@
+<!doctype html>
+<html lang="zh-CN" data-mode="light">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<meta name="dsh-design" content="web">
+<title>方向 18 · 运动能量 | DSH Pocket 图标</title>
+<style>
+  :root {
+    --page: #0e100c;
+    --surface: #14170f;
+    --ink: #f1f4e9;
+    --muted: #a9b5a2;
+    --acid: #b6ef36;
+    --line: #2a3023;
+    --sans: "PingFang SC", "HarmonyOS Sans SC", -apple-system, "Helvetica Neue", Arial, sans-serif;
+    --mono: ui-monospace, "SFMono-Regular", Menlo, Consolas, monospace;
+  }
+  * { box-sizing: border-box; }
+  body {
+    margin: 0;
+    background: var(--page);
+    color: var(--ink);
+    font-family: var(--sans);
+    -webkit-font-smoothing: antialiased;
+  }
+  .wrap { max-width: 1180px; margin: 0 auto; padding: 0 32px 88px; }
+  .hatch {
+    height: 12px;
+    margin: 0 -32px;
+    background: repeating-linear-gradient(-58deg, var(--acid) 0 4px, transparent 4px 20px);
+  }
+  .topbar {
+    display: flex;
+    flex-wrap: wrap;
+    justify-content: space-between;
+    gap: 12px;
+    padding: 18px 0 14px;
+    font: 600 12px/1.4 var(--mono);
+    letter-spacing: .12em;
+    color: var(--muted);
+    border-bottom: 1px solid var(--line);
+  }
+  .topbar b { color: var(--acid); font-weight: 600; }
+  .hero {
+    display: grid;
+    grid-template-columns: 1fr auto;
+    gap: 32px;
+    align-items: end;
+    padding: 40px 0 36px;
+  }
+  .kicker {
+    font: 600 12px/1.4 var(--mono);
+    letter-spacing: .14em;
+    color: var(--acid);
+  }
+  h1 {
+    font: 800 clamp(38px, 6vw, 76px)/1.06 var(--sans);
+    letter-spacing: -.03em;
+    margin: 14px 0 0;
+    text-wrap: balance;
+  }
+  .lede {
+    font: 400 14px/1.85 var(--sans);
+    color: var(--muted);
+    max-width: 44em;
+    margin: 20px 0 0;
+  }
+  .hero-num {
+    font: 800 italic clamp(88px, 16vw, 184px)/1.1 var(--sans);
+    letter-spacing: -.07em;
+    color: var(--acid);
+    white-space: nowrap;
+  }
+  .toolbar {
+    display: flex;
+    flex-wrap: wrap;
+    align-items: center;
+    gap: 8px;
+    border-top: 1px solid var(--line);
+    border-bottom: 1px solid var(--line);
+    padding: 14px 0;
+    margin-bottom: 28px;
+  }
+  .toolbar .label {
+    margin-right: auto;
+    font: 600 12px/1 var(--mono);
+    letter-spacing: .1em;
+    color: var(--muted);
+  }
+  button {
+    font: 600 12px/1 var(--mono);
+    letter-spacing: .06em;
+    min-height: 40px;
+    padding: 10px 14px;
+    border: 1px solid var(--line);
+    background: transparent;
+    color: var(--ink);
+    cursor: pointer;
+  }
+  button[aria-pressed="true"] { background: var(--acid); border-color: var(--acid); color: #0b0d09; }
+  button[aria-pressed="true"]::before { content: "● "; }
+  button:focus-visible { outline: 2px solid var(--acid); outline-offset: 2px; }
+  .roster { display: grid; grid-template-columns: repeat(2, minmax(0, 1fr)); gap: 20px; }
+  .badge-card {
+    position: relative;
+    min-width: 0;
+    border: 1px solid var(--line);
+    border-left: 6px solid var(--acid);
+    background: var(--surface);
+    padding: 18px;
+  }
+  .badge-card .corner {
+    position: absolute;
+    top: -1px;
+    right: -1px;
+    width: 38px;
+    height: 38px;
+    background: var(--acid);
+    clip-path: polygon(100% 0, 100% 100%, 0 0);
+  }
+  .card-head {
+    display: flex;
+    justify-content: space-between;
+    align-items: center;
+    gap: 12px;
+    padding-right: 46px;
+    font: 600 12px/1.4 var(--mono);
+    letter-spacing: .1em;
+    color: var(--muted);
+    margin-bottom: 18px;
+  }
+  .flag { color: var(--acid); opacity: 0; white-space: nowrap; }
+  html[data-mode="light"] .badge-card[data-theme="light"] .flag,
+  html[data-mode="dark"] .badge-card[data-theme="dark"] .flag { opacity: 1; }
+  .icon-frame { width: 100%; max-width: 320px; margin: 0 auto; aspect-ratio: 1; }
+  .icon-frame svg { width: 100%; height: 100%; display: block; }
+  .card-foot {
+    font: 400 12px/1.7 var(--mono);
+    color: var(--muted);
+    border-top: 1px solid var(--line);
+    padding-top: 12px;
+    margin-top: 18px;
+  }
+  .badge-card[data-theme="light"] { --bg: #12150f; --mark: #f1f4e9; --accent: #a9e62e; }
+  .badge-card[data-theme="dark"] { --bg: #050705; --mark: #ffffff; --accent: #c8ff46; }
+  .stats {
+    display: grid;
+    grid-template-columns: repeat(3, minmax(0, 1fr));
+    gap: 1px;
+    background: var(--line);
+    border: 1px solid var(--line);
+    margin-top: 32px;
+  }
+  .stat { background: var(--page); padding: 18px 20px; min-width: 0; }
+  .stat b {
+    display: block;
+    font: 800 italic clamp(34px, 5vw, 56px)/1.3 var(--sans);
+    letter-spacing: -.05em;
+    color: var(--acid);
+  }
+  .stat span {
+    display: block;
+    font: 400 12px/1.7 var(--sans);
+    color: var(--muted);
+    margin-top: 10px;
+  }
+  .footer {
+    border-top: 1px solid var(--line);
+    margin-top: 40px;
+    padding-top: 18px;
+    font: 400 12px/1.7 var(--sans);
+    color: var(--muted);
+  }
+  @media (max-width: 760px) {
+    .wrap { padding: 0 20px 64px; }
+    .hatch { margin: 0 -20px; }
+    .hero { grid-template-columns: 1fr; gap: 12px; padding: 32px 0 28px; }
+    .hero-num { justify-self: start; font-size: 88px; }
+    .roster { grid-template-columns: 1fr; gap: 32px; }
+    .stats { grid-template-columns: 1fr; }
+  }
+</style>
+</head>
+<body>
+<div class="wrap">
+  <div class="hatch" aria-hidden="true"></div>
+  <header class="topbar"><span>DSH POCKET / ICON STUDY 18</span><span>SET 03 · <b>BADGE 01</b></span></header>
+
+  <section class="hero">
+    <div>
+      <div class="kicker">方向 18 / 运动能量</div>
+      <h1>把口袋<br>做成队徽。</h1>
+      <p class="lede">一道斜切开口，粗描边压在近黑底上，荧光绿只点在切口与角标。像球衣号码一样醒目，缩到 48 像素仍认得出口袋。日间压低亮度，夜间把绿提到最亮。</p>
+    </div>
+    <div class="hero-num" aria-hidden="true">18</div>
+  </section>
+
+  <div class="toolbar">
+    <span class="label">模式 / MODE</span>
+    <button type="button" data-set="auto" aria-pressed="true">跟随系统</button>
+    <button type="button" data-set="light" aria-pressed="false">日间</button>
+    <button type="button" data-set="dark" aria-pressed="false">夜间</button>
+  </div>
+
+  <div class="roster">
+    <section class="badge-card" data-theme="light">
+      <div class="corner" aria-hidden="true"></div>
+      <div class="card-head"><span>01 / HOME · 日间</span><span class="flag">● 生效中</span></div>
+      <div class="icon-frame">
+        <svg viewBox="0 0 512 512" role="img" aria-label="日间模式：近黑底上的斜切开口口袋队徽">
+          <rect width="512" height="512" rx="112" fill="var(--bg)"/>
+          <path d="M140 208 L372 140 L372 330 Q372 380 322 380 L190 380 Q140 380 140 330 Z" fill="none" stroke="var(--mark)" stroke-width="26" stroke-linejoin="miter" stroke-linecap="square"/>
+          <path d="M168 254 L344 198" fill="none" stroke="var(--accent)" stroke-width="24" stroke-linecap="square"/>
+          <path d="M344 198 L372 140" fill="none" stroke="var(--accent)" stroke-width="24" stroke-linecap="square"/>
+          <rect x="298" y="298" width="36" height="36" fill="var(--accent)"/>
+        </svg>
+      </div>
+      <div class="card-foot">BG #12150F / MARK #F1F4E9 / ACID #A9E62E</div>
+    </section>
+    <section class="badge-card" data-theme="dark">
+      <div class="corner" aria-hidden="true"></div>
+      <div class="card-head"><span>02 / AWAY · 夜间</span><span class="flag">● 生效中</span></div>
+      <div class="icon-frame">
+        <svg viewBox="0 0 512 512" role="img" aria-label="夜间模式：深黑底上的亮色斜切口袋队徽">
+          <rect width="512" height="512" rx="112" fill="var(--bg)"/>
+          <path d="M140 208 L372 140 L372 330 Q372 380 322 380 L190 380 Q140 380 140 330 Z" fill="none" stroke="var(--mark)" stroke-width="26" stroke-linejoin="miter" stroke-linecap="square"/>
+          <path d="M168 254 L344 198" fill="none" stroke="var(--accent)" stroke-width="24" stroke-linecap="square"/>
+          <path d="M344 198 L372 140" fill="none" stroke="var(--accent)" stroke-width="24" stroke-linecap="square"/>
+          <rect x="298" y="298" width="36" height="36" fill="var(--accent)"/>
+        </svg>
+      </div>
+      <div class="card-foot">BG #050705 / MARK #FFFFFF / ACID #C8FF46</div>
+    </section>
+  </div>
+
+  <div class="stats">
+    <div class="stat"><b>512</b><span>viewBox 边长，图形落在圆角方形内</span></div>
+    <div class="stat"><b>112</b><span>四角统一圆角，启动器裁切后仍完整</span></div>
+    <div class="stat"><b>48</b><span>最小可辨尺寸，斜切开口与角标仍清楚</span></div>
+  </div>
+
+  <div class="footer">Android 自适应图标换 foreground 图层，背景色走 values 与 values-night。桌面图标取日间静态图，iOS 需手动选备用图标。</div>
+</div>
+<script>
+  const mq = window.matchMedia('(prefers-color-scheme: dark)');
+  let choice = 'auto';
+  function apply() {
+    const mode = choice === 'auto' ? (mq.matches ? 'dark' : 'light') : choice;
+    document.documentElement.dataset.mode = mode;
+    document.querySelectorAll('[data-set]').forEach(b => b.setAttribute('aria-pressed', String(b.dataset.set === choice)));
+  }
+  document.querySelectorAll('[data-set]').forEach(b => b.addEventListener('click', () => { choice = b.dataset.set; apply(); }));
+  mq.addEventListener('change', apply);
+  apply();
+</script>
+</body>
+</html>

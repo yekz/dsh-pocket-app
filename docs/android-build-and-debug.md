@@ -78,21 +78,36 @@ android.builder.sdkDownload=false
 
 （AGP 自带下载器走代理会拉到 0 字节并卡死，组件已齐全时禁止它联网。）
 
-### 3. 换图标后安卓包还是旧图
+### 3. 换图标后安卓包还是旧图，或切深色不换图
 
-`app/src-tauri/icons/` 是 `tauri icon` 的产物，但安卓实际吃的是
-`gen/android/app/src/main/res/mipmap-*/ic_launcher.png`。`gen/` 整棵被 .gitignore、没有任何生成步骤，
-`tauri icon` 也不写它 —— 于是换图标之后安卓包会一直沿用当初 init 拷进去的旧图。
+`app/src-tauri/icons/` 是 `tauri icon` 的产物。安卓另吃 `gen/android/app/src/main/res/`，
+而 `gen/` 整棵被 .gitignore，重新生成后定制全丢。换母版后必须重跑生成链。
 
-判据：`aapt dump badging <apk>` 里 `application:` 的 `icon=` 指向的 png 抽出来看，或直接看桌面图标。
-做法（换图标后、打安卓包前）：
+图标母版有两套，几何相同、只换配色：
+
+- `app/app-icon.svg` / `app/app-icon.png`：日间版，桌面与 iOS 取这套静态图。
+- `app/app-icon-night.svg` / `app/app-icon-night.png`：夜间版，只供安卓切图。
+
+`tools/make-icon.mjs` 同时产出 PNG 母版、自适应图标的 foreground 矢量图、
+`values` / `values-night` 两套颜色，以及 `mipmap-*` / `mipmap-night-*` 两套旧式启动图标。
+`tools/patch-android-gradle.mjs` 在 `npm run android` 的 `preandroid` 阶段把这一整套写进 `gen/`，
+并覆盖 Tauri init 留下的 `drawable-v24` 机器人模板。
+
+判据：
+
+- `aapt dump badging <apk>` 里 `application:` 的 `icon=` 指向的 png 抽出来看，或直接看桌面图标。
+- 系统切深色后启动器取夜间图。部分启动器会缓存图标，需重启桌面或重装才刷新。
+
+做法（换图标后、打安卓包前，顺序不能反）：
 
 ```powershell
-node tools/make-icon.mjs --android   # 按 48/72/96/144/192 重写 mipmap-*/ic_launcher(.round).png
+node tools/make-icon.mjs            # 重写 app-icon.png 与 app-icon-night.png
+cd app; npx tauri icon app-icon.png  # 重写桌面 / iOS 静态图标，也会覆盖 gen 里的旧式图标
+cd ..; node tools/make-icon.mjs --android  # 把日夜两套 Android 资源写回 gen
+npm run android                     # preandroid 会再补一次，幂等
 ```
 
-manifest 只引用 `@mipmap/ic_launcher`，没有 `mipmap-anydpi-v26` 自适应图标，
-所以 `ic_launcher_foreground.png` / `ic_launcher_background.xml` 是 init 模板残留、不生效。
+iOS 不随系统深浅色自动换图标，只带日间静态图。
 
 ### 4. debug 包会把 .so 换成未 strip 的调试版
 
