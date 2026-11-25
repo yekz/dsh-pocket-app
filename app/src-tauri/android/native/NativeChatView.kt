@@ -82,6 +82,8 @@ class NativeChatView(private val activity: Activity, private val shell: ShellAct
     private const val MSG_BUBBLE_MAX_W = 0.74f
     /** 消息区顶部留白：贴顶时首行紧挨顶栏。 */
     private const val MSG_PAD_TOP_DP = 10f
+    /** 失败摘要在终态行里的显示上限，挡住宿主一次塞长响应体把输入栏顶走。 */
+    private const val END_ERROR_MAX = 160
     /** 用户气泡上下留白：与上下一条 agent 消息拉开一档，避免两团文字贴在一起。 */
     private const val USER_BUBBLE_GAP_DP = 14f
     /** 消息区上下渐变的高度：内容在这段距离内从纸色淡入/淡出。 */
@@ -214,6 +216,10 @@ class NativeChatView(private val activity: Activity, private val shell: ShellAct
    * 收起输入栏就藏，失败原因收起也要看得见。
    */
   private lateinit var sendErrorLine: TextView
+  /** 会话终态：完成 / 手工停止 / 失败。挂在输入栏上方，换会话与新一轮清掉。 */
+  private lateinit var endStatusLine: TextView
+  private enum class EndKind { DONE, STOPPED, FAILED }
+  private var endKind: EndKind? = null
   private val composerMeta: TextView
   private var composerExpanded = false
   /** 提问卡与能力弹层：模型列表、斜杠命令共用一套底部弹层。 */
@@ -648,6 +654,17 @@ class NativeChatView(private val activity: Activity, private val shell: ShellAct
     composer.addView(composerMeta, LinearLayout.LayoutParams(
       ViewGroup.LayoutParams.MATCH_PARENT, ViewGroup.LayoutParams.WRAP_CONTENT,
     ))
+    // 终态行：会话跑完 / 手工停掉 / 失败常驻在消息区与输入栏之间，收起输入栏也看得见。
+    // 与 stateLine 分开：连接态是瞬时提示，终态要留到用户发下一句或换会话。
+    endStatusLine = Theme.text(activity, 12f, palette.ink2).apply {
+      visibility = View.GONE
+      setPadding(Theme.dp(activity, MSG_PAD_H_DP), Theme.dp(activity, 6f),
+        Theme.dp(activity, MSG_PAD_H_DP), Theme.dp(activity, 6f))
+      contentDescription = "会话终态"
+    }
+    root.addView(endStatusLine, LinearLayout.LayoutParams(
+      ViewGroup.LayoutParams.MATCH_PARENT, ViewGroup.LayoutParams.WRAP_CONTENT,
+    ))
     root.addView(composer, LinearLayout.LayoutParams(
       ViewGroup.LayoutParams.MATCH_PARENT, ViewGroup.LayoutParams.WRAP_CONTENT,
     ))
@@ -880,6 +897,7 @@ class NativeChatView(private val activity: Activity, private val shell: ShellAct
     relayWaitStartMs = 0L
     // 上一会话的发送失败原因属于那一条会话，不能跟着新会话继续挂着。
     clearSendError()
+    clearEndStatus()
     // 换会话先摘掉在途节流：不清会把上一轮的正文画进新会话的第一轮。
     removeCallbacks(flushTick)
     removeCallbacks(liveTick)
@@ -991,6 +1009,41 @@ class NativeChatView(private val activity: Activity, private val shell: ShellAct
   private fun clearSendError() {
     sendErrorLine.visibility = View.GONE
     sendErrorLine.text = ""
+  }
+
+  /**
+   * 终态行：失败 > 停止 > 完成。
+   *
+   * 停止后宿主仍会补一帧 turn/end；若让 DONE 覆盖 STOPPED，用户手工停掉却被告诉「已完成」。
+   * 失败来自宿主会话投影，晚到也要盖掉本地推定的态。
+   */
+  private fun showEndStatus(kind: EndKind, detail: String = "") {
+    val rank = when (kind) {
+      EndKind.FAILED -> 3
+      EndKind.STOPPED -> 2
+      EndKind.DONE -> 1
+    }
+    val endRank = when (endKind) {
+      EndKind.FAILED -> 3
+      EndKind.STOPPED -> 2
+      EndKind.DONE -> 1
+      null -> 0
+    }
+    if (rank <= endRank) return
+    endKind = kind
+    endStatusLine.text = when (kind) {
+      EndKind.DONE -> "已完成"
+      EndKind.STOPPED -> "已停止"
+      EndKind.FAILED -> "失败：" + detail.take(END_ERROR_MAX)
+    }
+    endStatusLine.setTextColor(if (kind == EndKind.FAILED) palette.blocked else palette.ink2)
+    endStatusLine.visibility = View.VISIBLE
+  }
+
+  private fun clearEndStatus() {
+    endKind = null
+    endStatusLine.text = ""
+    endStatusLine.visibility = View.GONE
   }
 
   /**
@@ -1612,6 +1665,8 @@ class NativeChatView(private val activity: Activity, private val shell: ShellAct
   private var turnSeq = 0
   /** insertIndex>=0 时插到指定位置（上滑分页用，插到顶部），否则追加到末尾。 */
   private fun newTurn(step: Boolean = false, insertIndex: Int = -1): Turn {
+    // 新一轮开始：上一轮的终态不再成立，先清掉再画。
+    clearEndStatus()
     val id = "turn-" + (++turnSeq) + "-" + System.currentTimeMillis()
     val turn = Turn(id, activity, palette, GAP_MD)
     renderState.newTurn(turn.id)
@@ -2819,6 +2874,7 @@ class NativeChatView(private val activity: Activity, private val shell: ShellAct
     finishBlocks(turn)
     turn.liveRow.visibility = View.GONE
     setBusy(false)
+    showEndStatus(EndKind.DONE)
     // 轮次结束必须释放 liveTurn，否则下一轮 chunk 会 currentTurn() 复用这个已折叠容器。
     renderState.setLiveId(null)
     scrollDown()
@@ -3651,6 +3707,8 @@ class NativeChatView(private val activity: Activity, private val shell: ShellAct
     streamClient.cancelRun(shell.currentSessionId) { ok, error ->
       if (!ok && error.isNotEmpty()) Toast.makeText(context, "停止失败：" + error, Toast.LENGTH_SHORT).show()
     }
+    // 本地先落「已停止」：宿主随后补的 turn/end 不能再把它改成「已完成」。
+    showEndStatus(EndKind.STOPPED)
     if (turn != null) {
       finishBlocks(turn)
     }
@@ -3758,6 +3816,12 @@ class NativeChatView(private val activity: Activity, private val shell: ShellAct
     override fun run() {
       if (shell.bootstrap.viewMode == "native") {
         renderMeta()
+        // 失败摘要只在宿主会话投影里，SSE 流不带它；搭这条已有节拍读一次，不另起轮询。
+        val sessionId = renderedSessionId
+        if (sessionId.isNotEmpty()) {
+          val error = shell.sessionRow(sessionId)?.error.orEmpty()
+          if (error.isNotEmpty()) showEndStatus(EndKind.FAILED, error)
+        }
         postDelayed(this, 700L)
       }
     }
