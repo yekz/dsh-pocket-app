@@ -30,5 +30,5 @@ test('四处版本一致：package.json / tauri.conf.json / Cargo.toml / Cargo.l
     'app/src-tauri/Cargo.lock': lockVersion(read('app/src-tauri/Cargo.lock')),
   };
   assert.equal(new Set(Object.values(versions)).size, 1, `版本不一致：${JSON.stringify(versions)}`);
-  assert.equal(packageVersion, '0.3.252', '当前发版版本应为 0.3.252');
+  assert.equal(packageVersion, '0.3.253', '当前发版版本应为 0.3.253');
 });
