@@ -210,15 +210,16 @@ button { font-family: inherit; color: inherit; background: none; border: 0; padd
 .model-chip .mname { max-width: 128px; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
 /* 当前模式：只读文字，无背景无箭头，颜色 muted，cursor default（Kotlin 接线：mode chip） */
 .mode-chip { display: inline-flex; align-items: center; font-size: var(--fs-sm); color: var(--fg-muted); cursor: default; white-space: nowrap; }
+/* 信息优先：34px 点击区不缩，控件退到正文后面。淡底 + 中性箭头，与加号同族。 */
 .send-btn {
-  width: 34px; height: 34px; border-radius: 50%; background: var(--accent); color: var(--on-accent);
+  width: 34px; height: 34px; border-radius: 50%; background: var(--hl-current); color: var(--fg);
   display: flex; align-items: center; justify-content: center; flex: 0 0 auto;
 }
-.send-btn.stop { background: var(--hl-current); color: var(--fg); }
-/* 运行中：发送按钮转圈；输入内容后回到发送 */
+/* 运行中：陶土色只用来传达状态，输入内容后回到中性箭头 */
+.send-btn.stop { background: var(--hl-current); color: var(--accent-text); }
 .send-btn .spinner {
   width: 15px; height: 15px; border-radius: 50%;
-  border: 2px solid var(--on-accent); border-right-color: transparent;
+  border: 2px solid var(--accent-text); border-right-color: transparent;
   animation: spin .7s linear infinite;
 }
 @keyframes spin { to { transform: rotate(360deg); } }

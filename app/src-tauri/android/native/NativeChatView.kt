@@ -93,7 +93,7 @@ class NativeChatView(private val activity: Activity, private val shell: ShellAct
     private const val USER_BUBBLE_GAP_DP = 14f
     /** 消息区上下渐变的高度：内容在这段距离内从纸色淡入/淡出。 */
     private const val FADE_EDGE_DP = 24f
-    /** 发送键直径：设计稿 .send-btn 的 34px 圆钮。 */
+    /** 发送键点击区：34dp 不缩。弱化的是外观；陶土色只留给运行中的旋转图标。 */
     private const val SEND_BTN_DP = 34f
     /** 输入区小圆钮直径：设计稿 .round-btn / .tool-btn 的 32px。 */
     private const val SMALL_BTN_DP = 32f
@@ -637,8 +637,10 @@ class NativeChatView(private val activity: Activity, private val shell: ShellAct
     applyTeamChip()
     bar.addView(modelChip)
 
-    sendIcon = Glyphs.Send(activity, palette.paper, 17f)
-    stopIcon = Glyphs.Spinner(activity, palette.paper, 15f).apply { visibility = View.GONE }
+    // 信息优先：发送键不涂大块陶土色，跟加号一样只留淡底和中性箭头。
+    sendIcon = Glyphs.Send(activity, palette.ink, 17f)
+    // 旋转图标是运行状态，不是招揽点击，才用陶土色。
+    stopIcon = Glyphs.Spinner(activity, palette.clayText, 15f).apply { visibility = View.GONE }
     val sendInner = FrameLayout(activity).apply {
       addView(sendIcon, FrameLayout.LayoutParams(
         ViewGroup.LayoutParams.WRAP_CONTENT, ViewGroup.LayoutParams.WRAP_CONTENT, Gravity.CENTER,
@@ -648,7 +650,7 @@ class NativeChatView(private val activity: Activity, private val shell: ShellAct
       ))
     }
     sendBtn = FrameLayout(activity).apply {
-      background = Theme.rounded(palette.clay, Theme.dp(activity, SEND_BTN_DP / 2f).toFloat())
+      background = Theme.rounded(palette.current, Theme.dp(activity, SEND_BTN_DP / 2f).toFloat())
       addView(sendInner, FrameLayout.LayoutParams(
         ViewGroup.LayoutParams.MATCH_PARENT, ViewGroup.LayoutParams.MATCH_PARENT,
       ))

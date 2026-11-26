@@ -1,6 +1,6 @@
 // 原生聊天页视觉与行为守卫：消息区留白、每轮独立块、折叠三态、单行自动收起、发送键尺寸。
 // 本仓无 JVM，Kotlin 行为靠 MuMu 真机验证；这里钉住「结构不被改回去」。
-// 基准是 design/app-design/archive/native-chat/chat.html 与 app.css；改动前先读这两份。
+// 基准是 design/app-v3/chat.html 与 design/app-v3/pages/app.css；改动前先读这两份。
 import { test } from 'node:test';
 import assert from 'node:assert/strict';
 import { readFileSync } from 'node:fs';
@@ -71,8 +71,27 @@ test('单条活动行完成后自动收起明细', () => {
   assert.match(chatView, /finishRow\(row: Row\)[\s\S]{0,240}?detail\.visibility = View\.GONE/, '收束时明细收起');
 });
 
-test('输入区按设计稿：34dp 圆形发送键与模型 chip', () => {
-  assert.match(chatView, /SEND_BTN_DP = 34f/, '发送键是 34dp 圆钮');
+test('信息优先：34dp 点击区不变，发送键淡底中性箭头，运行状态才上陶土色', () => {
+  // 陶土实底圆钮是输入区唯一的大块饱和色，视线先落在控件上，与信息优先相反。
+  // 淡底与加号同族；陶土色只留给运行中的旋转图标，那是在传达状态而不是招揽点击。
+  assert.match(chatView, /SEND_BTN_DP = 34f/, '点击区仍是 34dp，弱化外观不缩触控面积');
+  assert.match(chatView, /sendIcon = Glyphs\.Send\(activity, palette\.ink, 17f\)/, '箭头用中性主文字色');
+  assert.match(chatView, /stopIcon = Glyphs\.Spinner\(activity, palette\.clayText, 15f\)/, '旋转图标用陶土色表示运行');
+  assert.match(
+    chatView,
+    /sendBtn = FrameLayout\(activity\)\.apply \{\n\s*background = Theme\.rounded\(palette\.current/,
+    '圆钮淡底，与加号同族',
+  );
+  assert.doesNotMatch(
+    chatView,
+    /sendBtn = FrameLayout\(activity\)\.apply \{\n\s*background = Theme\.rounded\(palette\.clay/,
+    '不得回到陶土实底',
+  );
+  const css = read('design/app-v3/pages/app.css');
+  const send = css.slice(css.indexOf('.send-btn {'), css.indexOf('@keyframes spin'));
+  assert.match(send, /background: var\(--hl-current\)/, '设计源同样用淡底');
+  assert.match(send, /\bcolor: var\(--fg\);/, '设计源箭头用中性主文字色');
+  assert.match(send, /border: 2px solid var\(--accent-text\)/, '设计源旋转图标用陶土色');
   assert.match(chatView, /modelChip/, '输入区要保留模型 chip');
   assert.match(chatView, /composerMeta/, '统计行单独一条，不塞进连接状态');
 });
