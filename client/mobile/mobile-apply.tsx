@@ -56,7 +56,10 @@ export function mobileApply(ctx): void {
     }
     const load = async (): Promise<void> => {
       try {
-        const result = await ctx.connection.rpc.call(POCKET_RPC_CHANNEL, POCKET_ENDPOINTS.status, {}) as {
+        // This startup probe only needs mobileRightbarEnabled. Mark it so the host
+        // does not consume the one-shot restart notice: the settings view must still
+        // receive it to show the restart banner and trigger the 2s reload (H-12).
+        const result = await ctx.connection.rpc.call(POCKET_RPC_CHANNEL, POCKET_ENDPOINTS.status, { skipRestartNotice: true }) as {
           ok?: boolean
           value?: { mobileRightbarEnabled?: boolean }
         }

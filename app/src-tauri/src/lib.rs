@@ -1116,12 +1116,15 @@ fn bad_status_note(code: u16, resp: ureq::Response) -> String {
     format!("HTTP {code}")
 }
 
-/// 取数（会话/产物）的 ureq 错误翻译：5xx 的正文带人话时用正文，其余沿用连通性判定。
+/// 取数（会话/产物/积分）的 ureq 错误翻译：状态码原样回传，5xx 的正文带人话时用正文。
 /// ureq 默认把 4xx/5xx 当 Err(Status) 返回，`.call()?` 会提前短路，
-/// 所以 503 不能靠下面的 `if code >= 400` 分支接住，必须在这里翻译。
+/// 所以 401/404/429/503 都到不了下面的 `if code >= 400` 分支，必须在这里翻译。
+/// 4xx 尤其不能压成 0：调用方靠 401/403/429 进密码冷却、靠 404 提示插件版本旧。
+/// 连通性判定（密码错也算线路通）仍在 `probe_detail` / `pin_valid`，这里只管取数。
 fn fetch_call_error(err: ureq::Error, timeout_ms: u64) -> (u16, String) {
     match err {
         ureq::Error::Status(code, resp) if code >= 500 => (code, bad_status_note(code, resp)),
+        ureq::Error::Status(code, _) => (code, format!("HTTP {code}")),
         other => (0, why_failed(&other, timeout_ms)),
     }
 }
@@ -1760,6 +1763,97 @@ fn pin_line_valid(server: &Server, channel: &str) -> Option<bool> {
         _ => (&server.lan_url, &server.lan_pin),
     };
     pin_valid(base, pin)
+}
+
+/// 「打开」时并发预检的结果按线路分槽。
+///
+/// Relay 与 Tailcat 共用 WAN PIN，但 Tailcat 走回环口，没有独立的 PIN 预检
+/// （[`pin_line_valid`] 对它恒返回 None）。以前 Tailcat 的 None 和 Relay 的结论
+/// 一起写进 wan 槽：先到的 None 会把轮换后的密码结论抹掉。现在分槽记账，
+/// Tailcat 自己的结果只落 tailcat，WAN PIN 的结论只由 Relay 那一路给。
+#[derive(Clone, Copy, Debug, Default)]
+struct PinVerdicts {
+    lan: Option<bool>,
+    lan_done: bool,
+    wan: Option<bool>,
+    wan_done: bool,
+    tailcat: Option<bool>,
+    tailcat_done: bool,
+}
+
+/// 一条预检回包。LanProbe 是内网连通性，不属于密码结论槽。
+enum Precheck {
+    LanProbe(bool, u64),
+    PinLan(Option<bool>),
+    PinWan(Option<bool>),
+    PinTailcat(Option<bool>),
+}
+
+fn apply_precheck(v: &mut PinVerdicts, pre: Precheck) {
+    match pre {
+        Precheck::LanProbe(_, _) => {}
+        Precheck::PinLan(x) => {
+            v.lan = x;
+            v.lan_done = true;
+        }
+        Precheck::PinWan(x) => {
+            v.wan = x;
+            v.wan_done = true;
+        }
+        Precheck::PinTailcat(x) => {
+            v.tailcat = x;
+            v.tailcat_done = true;
+        }
+    }
+}
+
+/// 这条线用哪套 PIN。Tailcat 和 Relay 一样吃中转密码。
+fn line_uses_wan_pin(ch: &str) -> bool {
+    matches!(
+        line::LineId::parse(ch),
+        Some(line::LineId::Relay) | Some(line::LineId::Tailcat)
+    )
+}
+
+/// 本线密码作废时退到哪条线。与下面 fallback 分支共用，避免两处规则漂移。
+fn fallback_line_for(ch: &str) -> &'static str {
+    if matches!(line::LineId::parse(ch), Some(line::LineId::Relay)) {
+        "lan"
+    } else {
+        "wan"
+    }
+}
+
+/// 预检收齐判据：本线结论必到；有回退候选时，另一条线的结论也要到。
+///
+/// 只看本线就收尾，会在「本线密码错、另一条线还可用」时把回退依据留成 None，
+/// 用户直接收到「密码变了」而不是自动切过去。总等待由调用方的
+/// CONNECT_DEADLINE_MS 兜底，不会因为多等一条线而无限挂住。
+fn precheck_verdicts_ready(
+    decided: &str,
+    probe_ready: bool,
+    expected_lan: bool,
+    expected_wan: bool,
+    v: &PinVerdicts,
+) -> bool {
+    if !probe_ready {
+        return false;
+    }
+    let own_done = if line_uses_wan_pin(decided) {
+        v.wan_done
+    } else {
+        v.lan_done
+    };
+    if !own_done {
+        return false;
+    }
+    let other = fallback_line_for(decided);
+    let (other_expected, other_done) = if line_uses_wan_pin(other) {
+        (expected_wan, v.wan_done)
+    } else {
+        (expected_lan, v.lan_done)
+    };
+    !(other_expected && !other_done)
 }
 
 pub(crate) fn urlencode(s: &str) -> String {
@@ -2477,27 +2571,95 @@ fn keep_learned_platform(incoming: &mut Server, existing: &Server) {
     }
 }
 
+/// 项目列表里有没有这条会话（快照与落盘缓存同一套形状）。纯函数，便于单测。
+fn workspaces_contain_session(workspaces: &serde_json::Value, session_id: &str) -> bool {
+    let Some(list) = workspaces.as_array() else { return false };
+    list.iter().any(|ws| {
+        ws.get("sessions")
+            .and_then(|v| v.as_array())
+            .is_some_and(|ss| {
+                ss.iter()
+                    .any(|s| s.get("id").and_then(|v| v.as_str()) == Some(session_id))
+            })
+    })
+}
+
+/// 这条会话属于哪台机器。nav_target 是「当前打开哪台电脑的哪个会话」的权威；
+/// 会话快照与落盘缓存是兜底（页面刚加载、nav 还没写全时）。
+///
+/// 认不出归属就返回空：底栏宁可保持原样，也不能拿另一台机器的空投影冒充 0 个任务。
+/// 两台机器恰好有同 id 会话时按 nav_target → 快照 → 缓存的顺序都试，顺序固定可复现。
+fn live_owner_ids(st: &AppState, session_id: &str) -> Vec<String> {
+    let mut ids: Vec<String> = Vec::new();
+    let mut push = |id: &str| {
+        if !id.trim().is_empty() && !ids.iter().any(|x| x == id) {
+            ids.push(id.to_string());
+        }
+    };
+    if let Some(t) = &st.nav_target {
+        if t.session_id == session_id {
+            push(&t.server_id);
+        }
+    }
+    if let Some(entries) = st.sessions_snapshot.get("servers").and_then(|v| v.as_array()) {
+        for entry in entries {
+            let Some(id) = entry.get("id").and_then(|v| v.as_str()) else { continue };
+            if entry.get("workspaces").is_some_and(|w| workspaces_contain_session(w, session_id)) {
+                push(id);
+            }
+        }
+    }
+    for (id, cached) in &st.session_cache {
+        if workspaces_contain_session(&cached.workspaces, session_id) {
+            push(id);
+        }
+    }
+    ids
+}
+
+/// live 回包能不能当「这条会话的真实计数」用。
+/// `available:false` 是宿主读不到，`sessionId` 不符是别台的缓存，缺 todos/agents
+/// 是老端点或空投影——三者都回 None，绝不把「读不到」画成 0 个任务。
+fn live_counts_doc(doc: serde_json::Value, session_id: &str) -> Option<serde_json::Value> {
+    let obj = doc.as_object()?;
+    if obj.get("available").and_then(|v| v.as_bool()) != Some(true) {
+        return None;
+    }
+    if obj.get("sessionId").and_then(|v| v.as_str()) != Some(session_id) {
+        return None;
+    }
+    if !obj.get("todos").is_some_and(|v| v.is_object())
+        || !obj.get("agents").is_some_and(|v| v.is_object())
+    {
+        return None;
+    }
+    Some(doc)
+}
+
 /// 读一台机器当前会话的任务/子代理计数（底栏胶囊用）。
 ///
 /// 与 [collect_sessions] 不同，这里**不聚合全网**：底栏要的是「我现在看的这条会话
-/// 有没有东西在跑」，逐台机器试一遍会让每 3 秒的轮询变成一串超时。所以先按地址簿
-/// 里的服务器顺序试，第一条能连上的就返回，全失败回 `None`（底栏保持原样，不闪）。
+/// 有没有东西在跑」。会话必须绑到归属机器——以前按地址簿顺序拿第一条 200，
+/// 会话跑在 B 上时 A 会用 200 + 空投影把它画成 0。认不出归属或回包不可信时回
+/// `None`（底栏保持原样，不闪），不猜、不造零。
 pub(crate) fn fetch_live_counts(shared: &Shared, session_id: &str) -> Option<serde_json::Value> {
-    if session_id.trim().is_empty() {
+    let sid = session_id.trim();
+    if sid.is_empty() {
         return None;
     }
-    let (servers, statuses) = {
+    let (servers, statuses, owners) = {
         let st = shared.lock().unwrap_or_else(|e| e.into_inner());
-        (st.servers.clone(), st.status.clone())
+        (st.servers.clone(), st.status.clone(), live_owner_ids(&st, sid))
     };
     let agent = build_probe_agent(SESSIONS_TIMEOUT_MS);
-    for server in &servers {
-        for (channel, base, pin) in sessions_candidates(server, statuses.get(&server.id)) {
+    for owner in owners {
+        let Some(server) = servers.iter().find(|s| s.id == owner) else { continue };
+        for (channel, base, pin) in sessions_candidates(server, statuses.get(&owner)) {
             let url = format!(
                 "{}{}?session={}&token={}",
                 base.trim_end_matches('/'),
                 LIVE_PATH,
-                urlencode(session_id.trim()),
+                urlencode(sid),
                 urlencode(pin.trim())
             );
             let Ok(res) = app_tagged(agent.get(&url)).call() else { continue };
@@ -2506,7 +2668,8 @@ pub(crate) fn fetch_live_counts(shared: &Shared, session_id: &str) -> Option<ser
                 continue;
             }
             let Ok(body) = res.into_string() else { continue };
-            let Ok(mut doc) = serde_json::from_str::<serde_json::Value>(&body) else { continue };
+            let Ok(doc) = serde_json::from_str::<serde_json::Value>(&body) else { continue };
+            let Some(mut doc) = live_counts_doc(doc, sid) else { continue };
             if let Some(obj) = doc.as_object_mut() {
                 // 带上是哪条线回的：底栏目前不用，排障时能一眼看出走的哪条。
                 obj.insert("channel".to_string(), serde_json::Value::String(channel.to_string()));
@@ -5665,16 +5828,12 @@ pub(crate) fn connect_to(
     let probe_lan = want_probe_lan && lan_capable;
     let precheck_started = std::time::Instant::now();
 
-    // 探内网 + 两条线的密码预检三件事并发抛出，但结果**先成功的先用**：
-    // 决定走哪条线之后，只等这条线的密码结论，不再为另一条线的 3 秒陪着等。
+    // 探内网 + 三条线的预检一起并发抛出，谁先回就先收谁；
+    // 但决定走哪条线后要等齐「本线 + 回退线」两份密码结论再收尾，
+    // 否则本线密码作废时不知道另一条线能不能退。整体仍由 CONNECT_DEADLINE_MS 兜底。
     // （改前用 thread::scope 一次性 join 全部：内网 50ms 就通了，也要等公网那条
     //  探到 3 秒超时——手机点「打开」最常见的等待就这么来的。）
-    enum Pre {
-        LanProbe(bool, u64),
-        PinLan(Option<bool>),
-        PinWan(Option<bool>),
-    }
-    let (tx, rx) = std::sync::mpsc::channel::<Pre>();
+    let (tx, rx) = std::sync::mpsc::channel::<Precheck>();
     let mut pending = 0usize;
     // 线路名走 LineId：`wan` 只是中转的老线上名，Tailcat 也吃中转那套地址与密码。
     let pin_expected = |ch: &str| {
@@ -5684,27 +5843,20 @@ pub(crate) fn connect_to(
         };
         !(base.trim().is_empty() || pin.trim().is_empty())
     };
-    // Tailcat 也吃中转那套密码（隧道流量在代理眼里算公网），所以「用中转密码」
-    // 这件事对 Relay 与 Tailcat 同时成立。以前只判 Relay，Tailcat 会拿内网密码
-    // 去问中转那条线，预检结论张冠李戴。
-    let uses_wan_pin = |ch: &str| {
-        matches!(
-            line::LineId::parse(ch),
-            Some(line::LineId::Relay) | Some(line::LineId::Tailcat)
-        )
-    };
+    let expected_lan = pin_expected("lan");
+    let expected_wan = pin_expected("relay");
     if probe_lan {
         pending += 1;
         let tx = tx.clone();
         let u = server.lan_url.clone();
         std::thread::spawn(move || {
             let (ok, ms, _) = probe(&u);
-            let _ = tx.send(Pre::LanProbe(ok, ms));
+            let _ = tx.send(Precheck::LanProbe(ok, ms));
         });
     }
     if probe_lines {
-        // 三条线都要预检：漏了 tailcat，从 Tailcat 打开时就没有密码结论，
-        // 只能等页面自己 401，用户看到的是「密码错误」而不是「改走另一条线」。
+        // 三条线都发预检，但结果各回各的槽：Tailcat 没有独立 PIN 探测，
+        // 它的 None 只落 tailcat 槽，不能覆盖 Relay 拿到的 WAN PIN 结论。
         // 打开会话这条路不预检：密码刚验过，链路刚通过；再问一遍就是白等一次往返。
         for ch in ["lan", "relay", "tailcat"] {
             if !pin_expected(ch) {
@@ -5715,18 +5867,19 @@ pub(crate) fn connect_to(
             let s = server.clone();
             std::thread::spawn(move || {
                 let v = pin_line_valid(&s, ch);
-                let wan_pin = uses_wan_pin(ch);
-                let _ = tx.send(if wan_pin { Pre::PinWan(v) } else { Pre::PinLan(v) });
+                let _ = tx.send(match ch {
+                    "lan" => Precheck::PinLan(v),
+                    "relay" => Precheck::PinWan(v),
+                    _ => Precheck::PinTailcat(v),
+                });
             });
         }
     }
     drop(tx);
 
     let mut lan_probe: Option<(bool, u64)> = None;
-    let mut pin_lan: Option<bool> = None;
-    let mut pin_wan: Option<bool> = None;
-    // 分开记「到没到」和「结论是什么」：None 结论代表「问不出来」，不能当成密码错
-    let (mut pin_lan_done, mut pin_wan_done) = (false, false);
+    // 结论与「到没到」分开记：None 结论代表「问不出来」，不能当成密码错。
+    let mut verdicts = PinVerdicts::default();
     let mut got = 0usize;
     loop {
         let decided: Option<&str> = match channel.as_deref() {
@@ -5741,9 +5894,10 @@ pub(crate) fn connect_to(
         };
         if let Some(ch) = decided {
             let probe_ready = channel.is_some() || !probe_lan || lan_probe.is_some();
-            let pin_ready = !pin_expected(ch)
-                || if uses_wan_pin(ch) { pin_wan_done } else { pin_lan_done };
-            if probe_ready && pin_ready {
+            let expected = if line_uses_wan_pin(ch) { expected_wan } else { expected_lan };
+            if precheck_verdicts_ready(ch, probe_ready, expected_lan, expected_wan, &verdicts)
+                || !expected
+            {
                 break;
             }
         }
@@ -5756,28 +5910,26 @@ pub(crate) fn connect_to(
             break;
         }
         match rx.recv_timeout(left) {
-            Ok(Pre::LanProbe(ok, ms)) => {
-                lan_probe = Some((ok, ms));
-                got += 1;
-            }
-            Ok(Pre::PinLan(v)) => {
-                pin_lan = v;
-                pin_lan_done = true;
-                got += 1;
-            }
-            Ok(Pre::PinWan(v)) => {
-                pin_wan = v;
-                pin_wan_done = true;
+            Ok(pre) => {
+                if let Precheck::LanProbe(ok, ms) = &pre {
+                    lan_probe = Some((*ok, *ms));
+                }
+                apply_precheck(&mut verdicts, pre);
                 got += 1;
             }
             Err(_) => break,
         }
     }
-    let (lan_probe, pin_lan, pin_wan) = (
-        lan_probe.unwrap_or((false, 0)),
-        pin_lan,
-        pin_wan,
-    );
+    let lan_probe = lan_probe.unwrap_or((false, 0));
+    // Tailcat 与 Relay 共用 WAN PIN：Tailcat 自己没有独立结论，
+    // 用 Relay 那一路的 verdict 判断轮换后的密码还能不能用。
+    let pin_of = |ch: &str| {
+        if line_uses_wan_pin(ch) {
+            verdicts.wan
+        } else {
+            verdicts.lan
+        }
+    };
 
     // 第三条线路的入口在探测状态里（Kotlin 上报的回环端口），不在地址簿。
     // 页面地址统一走 `view_entry`：有中继就停在回环口，没有才直连该线路。
@@ -5848,10 +6000,9 @@ pub(crate) fn connect_to(
     // 密码预检：插件重启、手动刷新、或换了自定义密码之后，存的 PIN 可能已经作废。
     // 先问一句再跳，别把用户丢进密码页——那看起来像「我明明配置好了」。
     // 结果来自上面那次并发，这里不再发请求。
-    let pin_of = |ch: &str| if uses_wan_pin(ch) { pin_wan } else { pin_lan };
     let deadline_hit = precheck_started.elapsed() >= Duration::from_millis(CONNECT_DEADLINE_MS);
     if let Some(false) = pin_of(&chosen) {
-        let other = if matches!(line::LineId::parse(&chosen), Some(line::LineId::Relay)) { "lan" } else { "wan" };
+        let other = fallback_line_for(&chosen);
         let other_label = line::LineId::parse(other).map_or("另一条线", |l| l.label());
         match (view_entry(&server, other, &tailcat_base), pin_of(other)) {
             (Some(other_url), Some(true)) if !deadline_hit => {

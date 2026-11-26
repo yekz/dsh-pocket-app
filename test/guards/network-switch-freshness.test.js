@@ -54,7 +54,7 @@ test('三条线路的入口查找与密码预检都不能只认 lan/wan', () => 
   assert.equal(loops.length, 2, '两处都要覆盖三条线：复用已有视图、密码预检');
   const parse = lib.slice(lib.indexOf('fn parse_view_label'));
   assert.match(parse.slice(0, 700), /line::LineId::parse\(ch\)\.is_none\(\)/, 'label 反解只认 LineId 认识的线路名');
-  assert.match(lib, /let uses_wan_pin = \|ch: &str\|/, '密码归属抽成一个判据，Tailcat 与中转共用');
+  assert.match(lib, /fn line_uses_wan_pin\(ch: &str\) -> bool/, '密码归属抽成一个判据，Tailcat 与中转共用');
   assert.match(lib, /Some\(line::LineId::Relay\) \| Some\(line::LineId::Tailcat\)/, 'Tailcat 吃中转那套密码');
 });
 

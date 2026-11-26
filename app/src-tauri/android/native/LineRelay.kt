@@ -331,6 +331,9 @@ class RelayInstance(val ip: String, val port: Int) {
     }
   }
 
+  /** 这条页面连接是否属于本实例。导航后的断连只应作用于拥有它的槽位。 */
+  fun owns(client: java.net.Socket): Boolean = links.containsKey(client) || live.contains(client)
+
   /**
    * 两端一起关。
    *
@@ -1142,8 +1145,19 @@ object LineRelay {
     if (!nav) return
     if (!dropAfterNavPending.compareAndSet(true, false)) return
     note("[nav] 首个导航响应写完，断开旧连接")
-    defaultInstance.dropConnectionsExcept(currentClient)
-    instances.values.forEach { it.dropConnectionsExcept(currentClient) }
+    dropAfterNavOnOwner(currentClient)
+  }
+
+  /**
+   * 只断拥有这条导航连接的中继实例。
+   *
+   * B 槽导航时默认 A 实例并没有这条连接；在它身上 dropConnectionsExcept 排除项落空，
+   * 会把 A 槽的 SSE/WS 与上游全关掉。
+   */
+  private fun dropAfterNavOnOwner(currentClient: java.net.Socket) {
+    val owner = (listOf(defaultInstance) + instances.values).firstOrNull { it.owns(currentClient) }
+      ?: return
+    owner.dropConnectionsExcept(currentClient)
   }
 
   fun forMachine(machine: String): RelayInstance {

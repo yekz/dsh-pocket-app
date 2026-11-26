@@ -2647,3 +2647,232 @@ fn nav_503_without_alternative_does_not_switch() {
         "没有别的可用线路时不要瞎换，免得反复导航"
     );
 }
+
+// ---------- 审计 H-13 / H-14：取数错误的 4xx 与 live 归属 ----------
+// 本机一次性 HTTP 服务：不发外网、不依赖固定端口，UREQ 自己解析回包。
+
+fn serve_http_once(status: u16, body: &str) -> (String, std::thread::JoinHandle<()>) {
+    use std::io::{Read, Write};
+    let listener = std::net::TcpListener::bind("127.0.0.1:0").unwrap();
+    let addr = listener.local_addr().unwrap();
+    let body = body.to_string();
+    let thread = std::thread::spawn(move || {
+        let (mut stream, _) = listener.accept().unwrap();
+        let mut buf = [0u8; 2048];
+        let _ = stream.read(&mut buf);
+        let reason = match status {
+            401 => "Unauthorized",
+            403 => "Forbidden",
+            404 => "Not Found",
+            429 => "Too Many Requests",
+            _ => "Service Unavailable",
+        };
+        let head = format!(
+            "HTTP/1.1 {status} {reason}\r\nContent-Length: {}\r\nConnection: close\r\n\r\n",
+            body.len()
+        );
+        let _ = stream.write_all(head.as_bytes());
+        let _ = stream.write_all(body.as_bytes());
+        let _ = stream.flush();
+    });
+    (format!("http://{addr}/"), thread)
+}
+
+fn status_error(status: u16, body: &str) -> ureq::Error {
+    let (url, thread) = serve_http_once(status, body);
+    let err = build_probe_agent(2000).get(&url).call().unwrap_err();
+    thread.join().unwrap();
+    err
+}
+
+/// ureq 把 4xx 当 Err(Status)。以前 H-13 只翻译 5xx，4xx 落到 code 0，
+/// 于是 fetch_sessions 里 401/403/429 的冷却分支全是死代码。
+#[test]
+fn audit_h13_fetch_call_error_preserves_auth_status_codes() {
+    for code in [401, 403, 429] {
+        let (got, _) = fetch_call_error(status_error(code, ""), 2000);
+        assert_eq!(got, code, "{code} 必须原样回传，否则密码冷却分支永远走不到");
+    }
+}
+
+/// 5xx 的正文人话不能被 4xx 修补顺手抹掉（中转未连接那句提示还在）。
+#[test]
+fn audit_h13_fetch_call_error_keeps_5xx_body_note() {
+    let (code, note) = fetch_call_error(status_error(503, "dsh-pocket 未连接"), 2000);
+    assert_eq!(code, 503);
+    assert!(note.contains("电脑端"), "5xx 正文里的人话要保留，实测: {note}");
+}
+
+fn live_doc(total: u32, available: bool) -> String {
+    serde_json::json!({
+        "sessionId": "sess-x",
+        "available": available,
+        "generatedAt": 1_700_000_000_000u64,
+        "todos": { "total": total, "pending": 0, "inProgress": 0, "completed": 0, "items": [], "segments": [] },
+        "agents": { "total": 0, "running": 0, "rows": [], "members": [] }
+    })
+    .to_string()
+}
+
+/// 服务线程不 join：归属绑定之后，另一台机器本来就不该收到请求。
+/// 客户端拿回响应即证明服务线程跑完；join 一台「不该被访问」的机器会永远卡住。
+fn live_server(body: &str) -> String {
+    use std::io::{Read, Write};
+    let listener = std::net::TcpListener::bind("127.0.0.1:0").unwrap();
+    let addr = listener.local_addr().unwrap();
+    let body = body.to_string();
+    std::thread::spawn(move || {
+        if let Ok((mut stream, _)) = listener.accept() {
+            let mut buf = [0u8; 2048];
+            let _ = stream.read(&mut buf);
+            let head = format!(
+                "HTTP/1.1 200 OK\r\nContent-Type: application/json\r\nContent-Length: {}\r\nConnection: close\r\n\r\n",
+                body.len()
+            );
+            let _ = stream.write_all(head.as_bytes());
+            let _ = stream.write_all(body.as_bytes());
+            let _ = stream.flush();
+        }
+    });
+    format!("http://{addr}/")
+}
+
+fn live_shared(a_base: &str, b_base: &str, nav_session: &str, owner: &str) -> Shared {
+    let shared: Shared = Arc::new(Mutex::new(AppState::default()));
+    {
+        let mut st = shared.lock().unwrap();
+        let mut a = server();
+        a.id = "s1".into();
+        a.lan_url = a_base.to_string();
+        a.wan_url.clear(); // 只留内网候选：测试不碰外网 DNS
+        let mut b = server();
+        b.id = "s2".into();
+        b.lan_url = b_base.to_string();
+        b.wan_url.clear();
+        st.servers = vec![a, b];
+        st.nav_target = Some(NavTarget {
+            seq: 1,
+            server_id: owner.to_string(),
+            session_id: nav_session.to_string(),
+            workspace: "ws".into(),
+            channel: "lan".into(),
+            relay_port: 0,
+            url: String::new(),
+        });
+    }
+    shared
+}
+
+/// H-14：会话在 B 上跑，A 也回 200 + 空投影。旧实现拿第一台就返回，
+/// 底栏把 B 的 3 条任务画成 0。必须按归属机器取数。
+#[test]
+fn audit_h14_live_counts_uses_the_owner_instead_of_first_200() {
+    let a_base = live_server(&live_doc(0, true));
+    let b_base = live_server(&live_doc(3, true));
+    let shared = live_shared(&a_base, &b_base, "sess-x", "s2");
+    let doc = fetch_live_counts(&shared, "sess-x").expect("归属机器有真实计数，不能返回 None");
+    assert_eq!(doc["todos"]["total"], 3, "必须读 B（会话归属机器），不是先答 200 的 A");
+}
+
+/// H-14：available:false = 这台宿主读不到。不能把它翻译成「0 个任务」。
+#[test]
+fn audit_h14_live_counts_rejects_unavailable_response() {
+    let a_base = live_server(&live_doc(0, false));
+    let b_base = live_server(&live_doc(3, true));
+    let shared = live_shared(&a_base, &b_base, "sess-x", "s1");
+    assert!(
+        fetch_live_counts(&shared, "sess-x").is_none(),
+        "available:false 不是 0 个任务，底栏应静默保持原样"
+    );
+}
+
+/// nav_target 没写全时，归属也能从会话快照补出来；认不出就给空，绝不猜第一台。
+#[test]
+fn audit_h14_live_owner_from_snapshot_and_empty_when_unknown() {
+    let mut st = AppState::default();
+    st.sessions_snapshot = sessions_fixture();
+    assert_eq!(live_owner_ids(&st, "sess-c"), vec!["s1".to_string()]);
+    assert!(live_owner_ids(&st, "不存在").is_empty(), "快照里没有就别猜归属");
+    st.nav_target = Some(NavTarget {
+        seq: 1,
+        server_id: "s2".into(),
+        session_id: "sess-c".into(),
+        workspace: "ws".into(),
+        channel: "lan".into(),
+        relay_port: 0,
+        url: String::new(),
+    });
+    assert_eq!(live_owner_ids(&st, "sess-c")[0], "s2", "nav_target 是权威，排在快照前面");
+}
+
+/// 回包不可信的三类形状都不能当真实计数（available:false / 会话不符 / 空投影）。
+#[test]
+fn audit_h14_live_counts_doc_rejects_untrustworthy_shapes() {
+    let good = live_doc(2, true);
+    let doc: serde_json::Value = serde_json::from_str(&good).unwrap();
+    assert!(live_counts_doc(doc.clone(), "sess-x").is_some());
+    assert!(live_counts_doc(doc, "别的会话").is_none(), "会话不符不能用");
+    let unavailable: serde_json::Value = serde_json::from_str(&live_doc(0, false)).unwrap();
+    assert!(live_counts_doc(unavailable, "sess-x").is_none());
+    let empty: serde_json::Value = serde_json::from_str(r#"{"sessionId":"sess-x","available":true}"#).unwrap();
+    assert!(live_counts_doc(empty, "sess-x").is_none(), "没有 todos/agents 是空投影");
+}
+
+// ---------- 审计 H-15 / H-16：预检结论分槽 + 等齐回退线 ----------
+
+/// H-15：Tailcat 预检没有 I/O，结论恒 None。它和 Relay 共用 WAN PIN，
+/// 但绝不能把 Relay 已经拿到的 Some(false) 覆盖掉，否则轮换后的 WAN PIN 被漏掉。
+#[test]
+fn audit_h15_tailcat_verdict_cannot_mask_relay_wan_slot() {
+    let mut v = PinVerdicts::default();
+    apply_precheck(&mut v, Precheck::PinWan(Some(false))); // relay：PIN 已作废
+    apply_precheck(&mut v, Precheck::PinTailcat(None)); // tailcat：零 I/O，无结论
+    assert_eq!(v.wan, Some(false), "tailcat 的 None 不能盖掉 relay 的密码结论");
+    assert!(v.wan_done && v.tailcat_done, "两个槽各自记到达，别混成一个");
+    assert_eq!(v.tailcat, None, "tailcat 槽只放自己的结果");
+}
+
+#[test]
+fn audit_h15_tailcat_shares_the_wan_pin_slot() {
+    assert!(line_uses_wan_pin("tailcat"), "Tailcat 吃中转密码");
+    assert!(line_uses_wan_pin("relay"));
+    assert!(line_uses_wan_pin("wan"));
+    assert!(!line_uses_wan_pin("lan"), "内网仍用自己的密码");
+}
+
+/// H-16：本线结论到了不能马上收尾；回退线的结论也要等到，
+/// 否则「本线密码错 + 另一条线还可用」会被误报成密码变了。
+#[test]
+fn audit_h16_relay_decision_waits_for_lan_fallback_verdict() {
+    let mut v = PinVerdicts::default();
+    apply_precheck(&mut v, Precheck::PinWan(Some(false)));
+    assert!(
+        !precheck_verdicts_ready("relay", true, true, true, &v),
+        "只拿到 relay 结论就收尾，会漏掉 lan 的回退机会"
+    );
+    apply_precheck(&mut v, Precheck::PinLan(Some(true)));
+    assert!(precheck_verdicts_ready("relay", true, true, true, &v));
+}
+
+#[test]
+fn audit_h16_lan_decision_waits_for_wan_fallback_verdict() {
+    let mut v = PinVerdicts::default();
+    apply_precheck(&mut v, Precheck::PinLan(Some(false)));
+    assert!(!precheck_verdicts_ready("lan", true, true, true, &v));
+    apply_precheck(&mut v, Precheck::PinWan(Some(true)));
+    assert!(precheck_verdicts_ready("lan", true, true, true, &v));
+}
+
+#[test]
+fn audit_h16_probe_and_unconfigured_line_do_not_block() {
+    let mut v = PinVerdicts::default();
+    apply_precheck(&mut v, Precheck::PinWan(Some(true)));
+    assert!(
+        !precheck_verdicts_ready("relay", false, false, true, &v),
+        "内网探测还没回来，不能提前定线"
+    );
+    assert!(
+        precheck_verdicts_ready("relay", true, false, true, &v),
+        "没配内网密码就没有回退候选，不必白等"
+    );
+}

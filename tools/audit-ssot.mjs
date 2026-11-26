@@ -4,6 +4,9 @@
 import { readFileSync, readdirSync, statSync, writeFileSync } from 'node:fs';
 import { join, relative } from 'node:path';
 import { loadContract } from './contract.mjs';
+import { isDirectRun } from './gen-contracts.mjs';
+
+export { isDirectRun } from './gen-contracts.mjs';
 
 const SKIP = new Set(['node_modules', '.git', 'dist', 'target', 'gen', 'generated']);
 const CODE_DIRS = ['lib', 'bin', 'client', 'server', 'app/src', 'app/src-tauri/src', 'app/src-tauri/android/native', 'tools'];
@@ -118,6 +121,6 @@ export function main(root = process.cwd(), argv = process.argv.slice(2)) {
   if (argv.includes('--strict') && novel.length > 0) process.exitCode = 1;
 }
 
-if (process.argv[1] && import.meta.url.endsWith(process.argv[1].split('/').pop())) {
+if (isDirectRun(process.argv[1], import.meta.url)) {
   main(process.cwd());
 }

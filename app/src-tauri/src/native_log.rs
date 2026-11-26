@@ -139,12 +139,14 @@ pub fn log(msg: impl AsRef<str>) {
 /// 日志落盘前的凭据脱敏。日志页支持整份复制外发（见 `dump`），所以这里是最后一道闸：
 /// 不管调用点在 dispatch、lib.rs 还是 tailcat，凡写进日志的文本都先抹掉凭据。
 ///
-/// 覆盖三类形态：
+/// 覆盖四类形态：
 /// 1. JSON 字段值：`"lanPin":"密文"`、`"wanPin": "密文"`、`"token":"密文"` 等；
 /// 2. 字面 token：`nodekey:<64hex>`、`privkey:<64hex>`；
-/// 3. URL query：`?token=密文` / `&token=密文`。
+/// 3. URL query：`?token=密文` / `&token=密文`；
+/// 4. tailcat 隧道地址：`tc:密文`（拿到就能拨进隧道，等同凭据）。
 ///
 /// 保留字段名与 `***` 标记，排障时还能看出「哪个字段被换了」，不至于丢失诊断线索。
+/// tc 地址额外留长度：enroll 注记要能看出写回成功、地址多长，而不是只剩一句「成功」。
 /// 不引入 regex crate：逐字符扫描，零分配（除结果串），发布档 abort 也不怕。
 fn redact(input: &str) -> String {
     const MASK: &str = "***";
@@ -210,6 +212,27 @@ fn redact(input: &str) -> String {
                 out.push_str(MASK);
                 i = end;
                 let _ = rest;
+                continue;
+            }
+        }
+        // 4. tailcat 地址：`tc:` 后至少 3 个非空白字符才算地址，截到空白或常见分隔符。
+        //    enroll 注记用 ` | ` 连接，JSON 值以引号收尾，两端都要正确断开。
+        if bytes[i..].len() >= 3 && bytes[i..i + 3].eq_ignore_ascii_case(b"tc:") {
+            let mut end = i + 3;
+            while end < bytes.len() {
+                let b = bytes[end];
+                if b.is_ascii_whitespace()
+                    || matches!(b, b'"' | b'\'' | b'|' | b',' | b';' | b')' | b']' | b'}' | b'<')
+                {
+                    break;
+                }
+                end += 1;
+            }
+            if end - (i + 3) >= 3 {
+                out.push_str("tc:***(len=");
+                out.push_str(&(end - i - 3).to_string());
+                out.push(')');
+                i = end;
                 continue;
             }
         }
@@ -494,5 +517,25 @@ mod tests {
         assert!(!text.contains("abcdef0123456789"), "nodekey 正文不得落进日志，实测: {text}");
         assert!(text.contains("lanPin"), "字段名要保留，排障需要知道是哪个字段被脱敏");
         assert!(text.contains("***"), "脱敏处要有可见标记");
+    }
+
+    /// H-17：tailcat 的 `tc:` 地址也是凭据（拿到就能拨进隧道），
+    /// enroll 注记里整串写进日志会让复制出去的诊断包泄露它。
+    /// 脱敏后仍要留下「哪一步、多长的地址」，否则排障分不清成功与半截回包。
+    #[test]
+    fn audit_h17_redacts_raw_tailcat_address_but_keeps_length() {
+        let redacted = redact("s1[lan]: 成功写入 tc:SECRET123456 | 下一台");
+        assert!(!redacted.contains("SECRET123456"), "tc 地址正文不得落进日志，实测: {redacted}");
+        assert!(redacted.contains("tc:"), "要保留是哪类地址，实测: {redacted}");
+        assert!(redacted.contains("len=12"), "要保留地址长度供排障，实测: {redacted}");
+        assert!(redacted.contains("成功写入"), "同一行其它诊断文字不能丢，实测: {redacted}");
+        assert!(redacted.contains("下一台"), "分隔符后的内容不能一起吃掉，实测: {redacted}");
+    }
+
+    #[test]
+    fn audit_h17_redacts_tailcat_address_in_json_field() {
+        let redacted = redact("{\"address\":\"tc://abcdefXYZ98765\"}");
+        assert!(!redacted.contains("abcdefXYZ98765"), "JSON 里的 tc 地址也要脱敏，实测: {redacted}");
+        assert!(redacted.contains("address"), "字段名保留");
     }
 }

@@ -49,6 +49,8 @@ class NativeStreamClient(
     /** 摘要读盘要 stat 产物并折一轮 history，比 stats 慢，给 10s 余量；超时回调 null。 */
     private const val ROUND_SUMMARY_TIMEOUT_MS = 10_000
     private const val MAX_BACKOFF_MS = 15_000L
+    /** 正常 EOF 后的重连间隔：服务端立刻关流时，无延迟重连就是空转。 */
+    private const val RECONNECT_DELAY_MS = 500L
   }
 
   @Volatile private var stopped = false
@@ -78,6 +80,8 @@ class NativeStreamClient(
       if (this.port == port && connected) return
       stop()
     }
+    // 换机器/换槽位：端口跟着变，旧机器的 seq 不能带到新服务端的回放里。
+    if (this.port != port) lastEventId = null
     this.port = port
     stopped = false
     connected = false
@@ -91,6 +95,8 @@ class NativeStreamClient(
   fun stop() {
     stopped = true
     connected = false
+    // 服务端 seq 按进程从 1 重数：停止后重连若带旧游标，会跳掉全部回放帧。
+    lastEventId = null
     generation++
     try { connection?.disconnect() } catch (_: Throwable) {}
     thread = null
@@ -420,6 +426,11 @@ class NativeStreamClient(
       connected = false
       try {
         connectOnce(gen)
+        // 干净 EOF：服务端可能刚换代，seq 从 1 重数。续传游标仍保留（服务端据此
+        // 不回放旧帧），只清去重水位，新帧才不会被当成重复丢掉。
+        if (!stopped && gen == generation) lastPostedSeq = 0L
+        // 正常 EOF 也要隔一拍：连上即关时无延迟重连是空转。
+        try { Thread.sleep(RECONNECT_DELAY_MS) } catch (_: InterruptedException) { break }
         backoff = 500L
       } catch (t: Throwable) {
         if (stopped || gen != generation) break
@@ -438,6 +449,7 @@ class NativeStreamClient(
     conn.readTimeout = 0
     conn.requestMethod = "GET"
     conn.setRequestProperty("Accept", "text/event-stream")
+    val sentCursor = lastEventId?.toLongOrNull() ?: 0L
     lastEventId?.let { conn.setRequestProperty("Last-Event-ID", it) }
     conn.doInput = true
     conn.connect()
@@ -467,6 +479,12 @@ class NativeStreamClient(
         when {
           line.isEmpty() -> {
             if (data.isNotEmpty()) {
+              val seq = id?.toLongOrNull()
+              if (seq != null && sentCursor > 0L && seq <= sentCursor) {
+                // 服务端换了进程：seq 从 1 重数，它不认我们发出的续传游标。
+                // 旧去重水位会把新帧全丢掉，见到换代证据就清零。
+                lastPostedSeq = 0L
+              }
               id?.let { lastEventId = it }
               postFrame(event, data.toString().removeSuffix("\n"), id)
             }

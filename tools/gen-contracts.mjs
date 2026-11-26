@@ -108,6 +108,12 @@ export function main(root = process.cwd(), { check = false } = {}) {
   }
 }
 
-if (process.argv[1] && import.meta.url.endsWith(process.argv[1].split('/').pop())) {
+/** 直接执行判定：argv[1] 在 Windows 含反斜杠，先归一化成 '/' 再比。 */
+export function isDirectRun(argv1, metaUrl) {
+  if (!argv1) return false;
+  return metaUrl === new URL(`file://${argv1.replace(/\\/g, '/')}`).href;
+}
+
+if (isDirectRun(process.argv[1], import.meta.url)) {
   main(process.cwd(), { check: process.argv.includes('--check') });
 }

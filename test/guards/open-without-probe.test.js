@@ -62,7 +62,7 @@ test('打开会话与新建会话都传 false，不探测', () => {
 
 test('不探测时不发起内网探测，也不验密码', () => {
   assert.match(lib, /let want_probe_lan = probe_lines && channel\.is_none\(\)/, '内网探测要受开关约束');
-  assert.match(lib, /if probe_lines \{\s*\/\/ 三条线都要预检/, '密码预检要整段受开关约束');
+  assert.match(lib, /if probe_lines \{\s*\/\/ 三条线都发预检/, '密码预检要整段受开关约束');
 });
 
 test('没指定线路时从状态里按偏好挑一条已知可用的，而不是现探', () => {

@@ -978,8 +978,34 @@ busy.on('upgrade', (req, socket, head) => {
     socket.destroy();
     return;
   }
+
+  // H-3：从 upgrade 接手到 WS_OPEN 最长等 30s，这段时间裸 socket 上没有 'error'
+  // 监听器。peer 发 RST 时 'error' 冒到 uncaughtException → process.exit(1)，
+  // 一条流断开会杀掉同一台 relay 上的所有隧道。先挂一个只管本次升级的监听器：
+  // 出错只断这一条流；ws 接管 socket 后立刻摘掉，交给 ws 自己的 socket 错误处理。
+  let pendingStream = null;
+  let pendingId = 0;
+  let openTimer = null;
+  const onUpgradeSocketError = (err) => {
+    warn('upgrade socket error on stream', pendingId, err?.message ?? err);
+    clearTimeout(openTimer);
+    if (pendingStream) {
+      tunnel.streams.delete(pendingId);
+      clearWsQueues(tunnel, pendingStream);
+      pendingStream.done = true;
+      // 告诉 Mac 侧别再把 upstream 握手往下推（它此时可能还停在 CONNECTING）。
+      const sig = Buffer.alloc(2);
+      sig.writeUInt16BE(1001, 0); // 1001 going away
+      tunnel.send(encodeFrame(TYPE.WS_CLOSE, pendingId, sig));
+    }
+    try { socket.destroy(); } catch { /* 忽略 */ }
+  };
+  socket.on('error', onUpgradeSocketError);
+
   const id = tunnel.allocId();
   const s = new Stream(tunnel, id, 'ws');
+  pendingStream = s;
+  pendingId = id;
   s.socket = socket;
   s.destroy = () => {
     clearWsQueues(tunnel, s);
@@ -997,7 +1023,7 @@ busy.on('upgrade', (req, socket, head) => {
   tunnel.sendJson(TYPE.WS_UPGRADE, id, { path, headers });
 
   // 等 Mac 侧连上它那边的 upstream 再完成浏览器握手；超时就断
-  const openTimer = setTimeout(() => {
+  openTimer = setTimeout(() => {
     if (s.opened) return;
     tunnel.streams.delete(id);
     clearWsQueues(tunnel, s);
@@ -1009,6 +1035,9 @@ busy.on('upgrade', (req, socket, head) => {
   s.confirmOpen = () => {
     clearTimeout(openTimer);
     wsBusy.handleUpgrade(req, socket, head, (browser) => {
+      // setSocket 已让 ws 接管 socket 的 error/close；摘掉窗口期的临时监听器，
+      // 避免同一次错误被两边各断一次。
+      socket.removeListener('error', onUpgradeSocketError);
       s.browser = browser;
       browser.on('message', (data, isBinary) => {
         const buf = Buffer.isBuffer(data) ? data : Buffer.from(String(data), 'utf8');
