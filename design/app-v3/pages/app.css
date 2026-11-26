@@ -217,6 +217,9 @@ button { font-family: inherit; color: inherit; background: none; border: 0; padd
 }
 /* 运行中：陶土色只用来传达状态，输入内容后回到中性箭头 */
 .send-btn.stop { background: var(--hl-current); color: var(--accent-text); }
+/* 在途：POST 未回包时按钮禁用，中性环与陶土停止环分开；统计行同时写「正在发送」 */
+.send-btn.sending { color: var(--fg2); cursor: default; }
+.send-btn.sending .spinner { border-color: var(--fg2); }
 .send-btn .spinner {
   width: 15px; height: 15px; border-radius: 50%;
   border: 2px solid var(--accent-text); border-right-color: transparent;

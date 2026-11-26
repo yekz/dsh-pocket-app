@@ -218,6 +218,8 @@ class NativeChatView(private val activity: Activity, private val shell: ShellAct
   private val sendBtn: FrameLayout
   private val sendIcon: View
   private val stopIcon: View
+  /** 发送中图标：中性缺口环。与陶土的停止环同形不同色，一眼分得清「在发」与「在生成」。 */
+  private val sendingIcon: View
   private val modelChip: LinearLayout
   private val modelLabel: TextView
   /** 模型胶囊第一行：供应商名（第二行是 modelLabel 模型名+倍率）。 */
@@ -237,6 +239,11 @@ class NativeChatView(private val activity: Activity, private val shell: ShellAct
   private var endKind: EndKind? = null
   private val composerMeta: TextView
   private var composerExpanded = false
+  /**
+   * POST 在途的 requestId。空串表示没有发送在飞。
+   * busy 说的是宿主在生成，这里说的是本地请求还没回包；弱网下两者会同时为真。
+   */
+  private var sendingRequestId = ""
   /** 提问卡与能力弹层：模型列表、斜杠命令共用一套底部弹层。 */
   private val sheet = NativeSheet(activity, palette)
   /** 待发图片：发送前先攒在这里，发送时拼成 content part。 */
@@ -641,11 +648,16 @@ class NativeChatView(private val activity: Activity, private val shell: ShellAct
     sendIcon = Glyphs.Send(activity, palette.ink, 17f)
     // 旋转图标是运行状态，不是招揽点击，才用陶土色。
     stopIcon = Glyphs.Spinner(activity, palette.clayText, 15f).apply { visibility = View.GONE }
+    // 在途环用中性色：它说的是请求没回来，不是宿主在生成。
+    sendingIcon = Glyphs.Spinner(activity, palette.ink2, 15f).apply { visibility = View.GONE }
     val sendInner = FrameLayout(activity).apply {
       addView(sendIcon, FrameLayout.LayoutParams(
         ViewGroup.LayoutParams.WRAP_CONTENT, ViewGroup.LayoutParams.WRAP_CONTENT, Gravity.CENTER,
       ))
       addView(stopIcon, FrameLayout.LayoutParams(
+        ViewGroup.LayoutParams.WRAP_CONTENT, ViewGroup.LayoutParams.WRAP_CONTENT, Gravity.CENTER,
+      ))
+      addView(sendingIcon, FrameLayout.LayoutParams(
         ViewGroup.LayoutParams.WRAP_CONTENT, ViewGroup.LayoutParams.WRAP_CONTENT, Gravity.CENTER,
       ))
     }
@@ -655,6 +667,8 @@ class NativeChatView(private val activity: Activity, private val shell: ShellAct
         ViewGroup.LayoutParams.MATCH_PARENT, ViewGroup.LayoutParams.MATCH_PARENT,
       ))
       setOnClickListener {
+        // POST 没回包时第二次点击会再开一轮：弱网下这里必须直接吞掉。
+        if (sendingRequestId.isNotEmpty()) return@setOnClickListener
         if (!composerExpanded && !busy) {
           expandComposer()
           return@setOnClickListener
@@ -1028,6 +1042,10 @@ class NativeChatView(private val activity: Activity, private val shell: ShellAct
     setStick(true)
     // 关页清 busy：下次打开同一条会话不会继承停止键与呼吸点。
     setBusy(false)
+    // 在途属于页面，不属于会话：关页即放弃等待，旧回包按会话归属作废。
+    sendingRequestId = ""
+    updateSendButton()
+    renderMeta()
     visibility = View.GONE
     shell.currentWebView()?.visibility = View.VISIBLE
     streamClient.stop()
@@ -1094,6 +1112,10 @@ class NativeChatView(private val activity: Activity, private val shell: ShellAct
     relayWaitStartMs = 0L
     // 上一会话的发送失败原因属于那一条会话，不能跟着新会话继续挂着。
     clearSendError()
+    // 旧会话的 POST 回包按会话归属作废，不能把新会话的按钮锁在在途态。
+    sendingRequestId = ""
+    updateSendButton()
+    renderMeta()
     clearEndStatus()
     // 换会话先摘掉在途节流：不清会把上一轮的正文画进新会话的第一轮。
     removeCallbacks(flushTick)
@@ -3858,6 +3880,8 @@ class NativeChatView(private val activity: Activity, private val shell: ShellAct
   }
 
   private fun send() {
+    // 在途门：按钮点击已挡一层，这里再挡一层，防止别的入口绕过按钮连发。
+    if (sendingRequestId.isNotEmpty()) return
     val text = input.text.toString().trim()
     if (text.isEmpty() && attachments.isEmpty()) return
     // 附件只快照成 parts，界面上的文本与附件要等发送成功后才清。
@@ -3875,6 +3899,10 @@ class NativeChatView(private val activity: Activity, private val shell: ShellAct
     // id 经 send 端点进 session.prompt，宿主写成 user/message 的 source.rpcId，
     // 帧到达时按它认领快照并画一次，重复帧跳过。
     val requestId = "native-send-" + UUID.randomUUID().toString()
+    // 在途态先上屏，再发请求。弱网下这段等待必须有可见反馈，且不可再次点击。
+    sendingRequestId = requestId
+    updateSendButton()
+    renderMeta()
     setStick(true)
     session.addPending(requestId, text, images)
     newTurn()
@@ -3884,6 +3912,12 @@ class NativeChatView(private val activity: Activity, private val shell: ShellAct
     // 那时 setBusy(false) / collapseComposer() 会改到别人的界面（审计 K5）。
     val sessionId = shell.currentSessionId
     streamClient.sendMessage(sessionId, text, requestId, parts) { ok, error ->
+      // 不管成功、失败还是会话作废，先清在途。只清自己那条，别误清新会话的在途。
+      if (sendingRequestId == requestId) {
+        sendingRequestId = ""
+        updateSendButton()
+        renderMeta()
+      }
       // 切会话后回包作废：当前输入框属于新会话，不能动它的草稿。
       if (!session.belongsTo(sessionId)) return@sendMessage
       if (!ok) {
@@ -4383,12 +4417,16 @@ class NativeChatView(private val activity: Activity, private val shell: ShellAct
     updateSendButton()
   }
 
-  /** 进行中输入了内容就让按钮变发送（插话），空输入才是停止。 */
+  /** POST 在途优先于生成态；其次进行中输入了内容就让按钮变发送（插话），空输入才是停止。 */
   private fun updateSendButton() {
     val composing = input.text.toString().trim().isNotEmpty() || attachments.isNotEmpty()
     val showSend = !busy || composing
-    sendIcon.visibility = if (showSend) View.VISIBLE else View.GONE
-    stopIcon.visibility = if (showSend) View.GONE else View.VISIBLE
+    val sending = sendingRequestId.isNotEmpty()
+    sendIcon.visibility = if (!sending && showSend) View.VISIBLE else View.GONE
+    stopIcon.visibility = if (!sending && !showSend) View.VISIBLE else View.GONE
+    sendingIcon.visibility = if (sending) View.VISIBLE else View.GONE
+    sendBtn.isEnabled = !sending
+    sendBtn.contentDescription = if (sending) "正在发送" else if (showSend) "发送" else "停止生成"
   }
 
   // ---- 统计与小工具 ----
@@ -4471,6 +4509,7 @@ class NativeChatView(private val activity: Activity, private val shell: ShellAct
   /** 统计行 = 固定统计 + 实时线路读数。网速由 metaTick 每 0.7s 重画。 */
   private fun renderMeta() {
     val parts = ArrayList<String>()
+    if (sendingRequestId.isNotEmpty()) parts.add("正在发送")
     if (shell.chatElapsed.isNotEmpty()) parts.add(shell.chatElapsed)
     val line = ""
     val suffix = parts.joinToString(" · ")
