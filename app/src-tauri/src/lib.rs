@@ -3271,6 +3271,13 @@ fn artifact_entry_json(server: &Server, error: Option<String>, snapshot: Option<
         .cloned()
         .unwrap_or_default();
     entry["artifacts"] = serde_json::Value::Array(artifacts);
+    // 项目信息与产物同一份快照下发：当前会话的 cwd / 分支 / worktree 由插件取，
+    // 壳只搬运，不在 Rust 里重算（重算必漂移）。缺字段给空对象，Kotlin 解析不必猜。
+    let project = snapshot
+        .and_then(|s| s.get("project"))
+        .cloned()
+        .unwrap_or_else(|| serde_json::json!({}));
+    entry["project"] = project;
     entry
 }
 

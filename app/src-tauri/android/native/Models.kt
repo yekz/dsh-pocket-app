@@ -483,11 +483,40 @@ data class Artifact(
   val index: Int = -1,
 )
 
-/** 一台机器的产物行：机器 id/name + 产物列表 + 可选错误 + 快照时间（标题行右侧显示）。 */
+/**
+ * 项目信息：当前会话的工作目录 / 分支 / Worktree。
+ * 与产物同机器同会话下发，字段与 lib/project.mjs 的 foldProject 输出一一对应。
+ * error 非空时右抽屉只画这一行错误，其余字段按空串处理。
+ */
+data class ProjectInfo(
+  val cwd: String = "",
+  val branch: String = "",
+  val detached: Boolean = false,
+  val worktreePath: String = "",
+  val linked: Boolean = false,
+  val error: String = "",
+)
+
+object ProjectParser {
+  fun parse(raw: org.json.JSONObject?): ProjectInfo {
+    if (raw == null) return ProjectInfo()
+    return ProjectInfo(
+      cwd = Json.str(raw, "cwd"),
+      branch = Json.str(raw, "branch"),
+      detached = Json.bool(raw, "detached"),
+      worktreePath = Json.str(raw, "worktreePath"),
+      linked = Json.bool(raw, "linked"),
+      error = Json.str(raw, "error"),
+    )
+  }
+}
+
+/** 一台机器的产物行：机器 id/name + 产物列表 + 项目信息 + 可选错误 + 快照时间（标题行右侧显示）。 */
 data class ArtifactServer(
   val id: String = "",
   val name: String = "",
   val artifacts: List<Artifact> = emptyList(),
+  val project: ProjectInfo = ProjectInfo(),
   val error: String = "",
   val at: Long = 0L,
 )
@@ -532,6 +561,7 @@ object ArtifactParser {
           id = Json.str(o, "id"),
           name = Json.str(o, "name"),
           artifacts = items,
+          project = ProjectParser.parse(Json.obj(o, "project")),
           error = Json.str(o, "error"),
           at = at,
         ),

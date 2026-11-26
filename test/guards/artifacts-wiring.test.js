@@ -80,3 +80,32 @@ test('Rust 壳订阅、聚合与三路广播接线钉死（端点常量跨语言
   assert.match(rust, /artifacts_snapshot/, 'AppState 缓存快照');
   assert.match(rust, /artifacts_bus/, 'AppState 订阅总线');
 });
+
+test('项目信息随产物快照落地：插件取数、Rust 透传、Kotlin 画在产物上方', () => {
+  const project = read('lib/project.mjs');
+  assert.match(project, /export function foldProject/, '纯折叠函数必须导出供测试');
+  assert.match(project, /export function createProjectSource/, '宿主取数适配层必须导出');
+
+  const artifacts = read('lib/artifacts.mjs');
+  assert.match(artifacts, /loadProject/, 'hub 必须接项目信息取数回调');
+  assert.match(artifacts, /artifacts, project \}/, '快照必须带 project 字段');
+  assert.match(artifacts, /signatureOf[\s\S]{0,300}project/, '签名必须含 project，分支变化才推帧');
+
+  const index = read('lib/index.js');
+  assert.match(index, /createProjectSource/, 'index 必须创建项目信息源');
+  assert.match(index, /loadProject: /, '项目信息源必须接进 artifacts hub');
+
+  const rust = read('app/src-tauri/src/lib.rs');
+  assert.match(rust, /fn artifact_entry_json[\s\S]{0,900}entry\["project"\]/, 'Rust 行必须透传 project');
+
+  const models = read('app/src-tauri/android/native/Models.kt');
+  assert.match(models, /data class ProjectInfo/, 'Kotlin 必须有 ProjectInfo 模型');
+  assert.match(models, /object ProjectParser/, 'Kotlin 必须有 ProjectParser');
+
+  const drawer = read('app/src-tauri/android/native/RightDrawerView.kt');
+  assert.match(drawer, /projectSection\(/, '右抽屉必须画项目信息章节');
+  assert.ok(
+    drawer.indexOf('projectSection(cur)') < drawer.indexOf('artifactsSection(cur)'),
+    '项目信息必须画在会话产物上方',
+  );
+});

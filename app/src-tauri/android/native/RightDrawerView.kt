@@ -181,7 +181,11 @@ class RightDrawerView(context: Context, private val shell: ShellActions) : Frame
     // 产物区独立于积分存在：积分还没推来时，产物也该能单独画。
     val cur = currentArtifacts()
     val artifactsSig = cur?.let { s ->
-      s.error + "|" + s.artifacts.joinToString("|") { it.path + ":" + it.name + ":" + it.source }
+      val proj = s.project
+      s.error + "|" + s.artifacts.joinToString("|") { it.path + ":" + it.name + ":" + it.source } +
+        // 项目信息也进签名：切分支 / 进 worktree 时产物列表没变，这一节必须重画。
+        "|P:" + proj.cwd + ":" + proj.branch + ":" + proj.detached +
+        ":" + proj.worktreePath + ":" + proj.linked + ":" + proj.error
     } ?: ""
     if (data == null && cur == null && hostError.isEmpty() && !nodata) {
       signature = ""
@@ -208,12 +212,17 @@ class RightDrawerView(context: Context, private val shell: ShellActions) : Frame
 
     val keepY = scroll.scrollY
     body.removeAllViews()
-    // 两块同级：产物在上、积分在下，中间一条淡线。nodata / 取数失败都只降级为
-    // 积分区一行说明；产物区照常 addView——旧分支先清屏再 return，把产物一起抹掉了。
+    // 三块同级：项目信息在上、产物在中、积分在下，相邻块之间一条淡线。
+    // nodata / 取数失败都只降级为积分区一行说明；前两块照常 addView。
+    val projectSection = projectSection(cur?.project)
+    if (projectSection != null) body.addView(projectSection)
     val artifactsSection = artifactsSection(cur)
-    if (artifactsSection != null) body.addView(artifactsSection)
+    if (artifactsSection != null) {
+      if (projectSection != null) body.addView(divider())
+      body.addView(artifactsSection)
+    }
     if (nodata || hostError.isNotEmpty() || totals == null) {
-      if (artifactsSection != null) body.addView(divider())
+      if (projectSection != null || artifactsSection != null) body.addView(divider())
       if (nodata) body.addView(nodataNote())
       else body.addView(note(if (hostError.isNotEmpty()) hostError else "还没有读到积分数据。"))
     } else {
@@ -234,6 +243,51 @@ class RightDrawerView(context: Context, private val shell: ShellActions) : Frame
 
   /** 时间戳 → HH:mm。两条数据路各带各的，不再共用顶栏那一处。 */
   private fun clock(ms: Long): String = SimpleDateFormat("HH:mm", Locale.getDefault()).format(Date(ms))
+
+  /**
+   * 项目信息章节：陶土短线 + 标题行（项目信息）+ 三行只读字段。
+   * 画在会话产物上方；与产物同一台机器、同一个当前会话，数据由插件随产物快照推来。
+   * 没有项目数据（老插件 / 还没取到）就整节不画，不占一块空标题。
+   */
+  private fun projectSection(proj: ProjectInfo?): View? {
+    if (proj == null || (proj.cwd.isEmpty() && proj.worktreePath.isEmpty() && proj.error.isEmpty())) return null
+    val box = LinearLayout(context).apply {
+      orientation = LinearLayout.VERTICAL
+      setPadding(Theme.dp(context, 12f), Theme.dp(context, 18f), Theme.dp(context, 12f), Theme.dp(context, 10f))
+    }
+    box.addView(dash())
+    // 项目信息没有独立时间戳：它与产物同一帧到来，标题右侧留空即可。
+    box.addView(sectionHead("项目信息", Theme.text(context, 12f, p.muted, Theme.Face.MONO), ""))
+    if (proj.error.isNotEmpty()) {
+      box.addView(note(proj.error))
+      return box
+    }
+    box.addView(projectRow("工作目录", proj.cwd))
+    box.addView(projectRow("Git 分支", if (proj.detached) "${proj.branch}（游离 HEAD）" else proj.branch))
+    box.addView(projectRow(
+      "Worktree",
+      if (proj.linked) proj.worktreePath else if (proj.worktreePath.isEmpty()) "主工作树" else "主工作树 · ${proj.worktreePath}",
+    ))
+    return box
+  }
+
+  /** 一行项目信息：左标签、右值；长路径单行省略，不把抽屉撑宽。 */
+  private fun projectRow(labelText: String, valueText: String): View {
+    val row = LinearLayout(context).apply {
+      orientation = LinearLayout.HORIZONTAL
+      gravity = Gravity.CENTER_VERTICAL
+      setPadding(0, Theme.dp(context, 4f), 0, Theme.dp(context, 4f))
+    }
+    val label = Theme.text(context, 11f, p.muted, Theme.Face.SANS)
+    label.text = labelText
+    row.addView(label, LinearLayout.LayoutParams(Theme.dp(context, 76f), LayoutParams.WRAP_CONTENT))
+    val value = Theme.text(context, 12.5f, p.ink, Theme.Face.MONO)
+    value.text = valueText.ifBlank { "—" }
+    value.isSingleLine = true
+    value.ellipsize = android.text.TextUtils.TruncateAt.END
+    row.addView(value, LinearLayout.LayoutParams(0, LayoutParams.WRAP_CONTENT, 1f))
+    return row
+  }
 
   /**
    * 产物章节（B 版）：陶土短线 + 标题行（会话产物 / 时间 / 项数）+ 每行文件名（可点下载）。
