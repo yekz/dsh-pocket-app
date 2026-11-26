@@ -106,7 +106,7 @@
   - 并发：同一时刻只弹一个，谁先来谁占屏，其余等下一次快照变化
   - 前台 / 后台：后台且非当前机器还额外发系统通知（渠道 ask / plan / approval / done / error），前台不重复响
   - 签名去重：`ask:<waiting>` / `review:<updatedAt>` / `error:<updatedAt>`，落盘 SharedPreferences
-- **关键控件**：按钮「忽略」ink2、主操作 clay 加粗；卡片沿用 `DialogStyle.card` 的 16dp 圆角，但窗口不用它的 90% 屏宽
+- **关键控件**：按钮「忽略」ink2、主操作 clay 加粗；卡片沿用 `DialogStyle.card` 的 16dp 圆角，窗口取屏宽 92%，不用 `DialogStyle` 的 90%
 - **源码**：`SessionNoticeDialog.kt`、`SessionLedger.kt`
 
 ---

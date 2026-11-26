@@ -113,7 +113,7 @@
 | 情况名 | 触发条件 | 显示内容 | 源码 |
 |---|---|---|---|
 | 通用结构 | 所有类型 | 状态行（状态词 + 相对时间 12sp）→ 会话标题（14sp/600，两行封顶）→ 机器 · 工作区（12sp 一行省略）→ 问题区（16sp/600，限高后卡内滚动）→ 动作区（忽略 + 主操作，均 ≥48dp）。**没有忽略说明行** | SessionNoticeDialog.kt |
-| 弹窗外壳 | 每次弹出 | 满宽窗口；外层 `surface2 + lineStrong` 描边框、四边 12dp，内层 `surface` 卡片。照底栏浮窗的两层背景，卡片不贴屏幕边 | SessionNoticeDialog.kt `show` / `build` |
+| 弹窗外壳 | 每次弹出 | 窗口取屏宽 92%，左右留出屏幕间距；外层 `surface2 + lineStrong` 描边框、四边 12dp，内层 `surface` 卡片。照底栏浮窗的两层背景 | SessionNoticeDialog.kt `show` / `build` |
 | 待答弹窗 | `NoticeKind.ASK` | 状态「需要你回答」，正文 `session.waiting`，空则「它停下来等你的答复。」，主操作「去回答」 | SessionNoticeDialog.kt |
 | 计划评审 | `NoticeKind.PLAN` | 状态「计划待确认」，正文 `session.waiting`，主操作「去确认」 | SessionNoticeDialog.kt |
 | 待审批 | `NoticeKind.APPROVAL` | 状态「等待审批」，正文 `session.waiting`，主操作「去处理」 | SessionNoticeDialog.kt |
