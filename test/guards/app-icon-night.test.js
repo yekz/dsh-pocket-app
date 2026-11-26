@@ -17,11 +17,26 @@ test('图标日/夜配色不同，几何母版同源', () => {
   assert.notEqual(ICON.day.accent, ICON.night.accent);
   for (const file of ['app/app-icon.svg', 'app/app-icon-night.svg']) {
     const svg = read(file);
-    assert.match(svg, /<rect x="224" y="224" width="96" height="576"/, `${file} 少了字干模块`);
-    assert.match(svg, /<rect x="608" y="608" width="96" height="96"/, `${file} 少了强调色模块`);
+    assert.match(svg, /<rect x="322" y="284" width="76" height="456"/, `${file} 少了字干模块`);
+    assert.match(svg, /<rect x="626" y="588" width="76" height="76"/, `${file} 少了强调色模块`);
   }
   assert.ok(read('app/app-icon.svg').includes(ICON.day.bg));
   assert.ok(read('app/app-icon-night.svg').includes(ICON.night.bg));
+});
+
+test('P 在画布里留出边距，不撑满图标', () => {
+  const svg = read('app/app-icon.svg');
+  const rects = [...svg.matchAll(/<rect x="(\d+)" y="(\d+)" width="(\d+)" height="(\d+)"/g)]
+    .map((m) => m.slice(1).map(Number));
+  assert.ok(rects.length >= 5, '母版 SVG 里找不到 P 的模块');
+  const minX = Math.min(...rects.map((r) => r[0]));
+  const maxX = Math.max(...rects.map((r) => r[0] + r[2]));
+  const minY = Math.min(...rects.map((r) => r[1]));
+  const maxY = Math.max(...rects.map((r) => r[1] + r[3]));
+  const widthRatio = (maxX - minX) / 1024;
+  const heightRatio = (maxY - minY) / 1024;
+  assert.ok(widthRatio <= 0.42, `P 宽度占比 ${widthRatio.toFixed(3)}，超过 42%`);
+  assert.ok(heightRatio <= 0.5, `P 高度占比 ${heightRatio.toFixed(3)}，超过 50%`);
 });
 
 test('自适应图标前景由 values(-night) 上色，且 v24 模板被覆盖', () => {
