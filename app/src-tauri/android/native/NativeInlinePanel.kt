@@ -10,7 +10,6 @@ import android.view.ViewGroup
 import android.widget.FrameLayout
 import android.widget.LinearLayout
 import android.widget.ScrollView
-import androidx.dynamicanimation.animation.SpringAnimation
 
 /**
  * 锚在输入框上方的内联面板。
@@ -104,11 +103,6 @@ internal class NativeInlinePanel(
   private var contentPanel: LinearLayout? = null
   /** 底部固定动作区：不随 scroller 滚动，关面板时清掉。 */
   private var footer: View? = null
-  /** 开合弹簧与关闭态。关闭动画期间 View 还在父容器里，状态位不能只看可见性。 */
-  private var spring: SpringAnimation? = null
-  private var closing = false
-  /** 重开时 +1，让上一轮弹簧的结束回调作废。 */
-  private var dismissSeq = 0
   /* show 时记下的锚点几何：内容变化后按同一份几何重算高度与位置。 */
   private var mountTopPx = 0
   private var refTopPx = 0
@@ -123,40 +117,8 @@ internal class NativeInlinePanel(
   /** 按身份判断：调用方只写回自己那块面板，避免搜索词串到模型/权限面板。 */
   fun isOpen(tag: String): Boolean = opened && panelTag == tag
 
-  /**
-   * 关掉面板：先弹回输入栏下方，弹簧落位后才从父容器移除。
-   * 关闭过程中再点不会重播；新面板要走 [show]，它用 [dismissNow] 立即清旧视图。
-   */
+  /** 关掉面板并从父容器移除；未打开时是空操作。 */
   fun dismiss() {
-    val view = card ?: return
-    if (closing) return
-    closing = true
-    opened = false
-    val seq = ++dismissSeq
-    cancelAnimations()
-    val scrimView = scrim
-    // 关闭动画期间拦截层还在视图树里。立刻让它不吞点击，用户再点权限键能直接重开。
-    scrimView?.isClickable = false
-    scrimView?.animate()?.alpha(0f)?.setDuration(160L)?.start()
-    view.animate().alpha(0.7f).setDuration(160L).start()
-    val down = Theme.dp(activity, SpringMotion.OFFSET_DP).toFloat()
-    spring = SpringMotion.play(view, view.translationY, down) { canceled ->
-      if (!canceled && seq == dismissSeq && closing) finishDismiss()
-    }
-  }
-
-  /** 取消在飞动画，但不动 View 树；由结束回调或 [dismissNow] 决定何时移除。 */
-  private fun cancelAnimations() {
-    spring?.cancel()
-    spring = null
-    card?.animate()?.cancel()
-    scrim?.animate()?.cancel()
-  }
-
-  /** 真正移除并清状态。关闭动画结束回调与立即清理共用这一处。 */
-  private fun finishDismiss() {
-    if (!closing) return
-    closing = false
     val view = card ?: return
     view.parent?.let { (it as? ViewGroup)?.removeView(view) }
     scrim?.let { s -> s.parent?.let { (it as? ViewGroup)?.removeView(s) } }
@@ -174,14 +136,6 @@ internal class NativeInlinePanel(
     panelConfig = null
     panelTag = ""
     opened = false
-  }
-
-  /** 换面板时不能等关闭动画：旧 view 还在，直接清掉再挂新的。 */
-  private fun dismissNow() {
-    dismissSeq += 1
-    closing = true
-    cancelAnimations()
-    finishDismiss()
   }
 
   /**
@@ -202,7 +156,7 @@ internal class NativeInlinePanel(
    * 行数定死高度，后到的行就只能在视口底边被切一半。
    */
   fun show(anchor: View, config: PanelConfig) {
-    dismissNow()
+    dismiss()
     // 输入栏按钮往上好几层才是 NativeChatView（FrameLayout）：bar→box→composer→root→chat。
     // 不写死 parent.parent，向上找最近的「能挂两个子 View」的 FrameLayout。
     // ScrollView 继承 FrameLayout，但只能有一个直接子 View；抽屉加号在 PullScrollView 里，
@@ -258,22 +212,10 @@ internal class NativeInlinePanel(
       gravity = Gravity.TOP
       leftMargin = side
     })
-    val scrimView = container.scrim
-    val sheetView = container.sheet
-    scrim = scrimView
-    card = sheetView
+    scrim = container.scrim
+    card = container.sheet
     opened = true
     layoutSheet()
-    // 从输入栏下方弹上来。遮罩只做淡入，不动位移，避免文字跟着抖。
-    val offset = Theme.dp(activity, SpringMotion.OFFSET_DP).toFloat()
-    scrimView.alpha = 0f
-    scrimView.isClickable = true
-    scrimView.animate().alpha(1f).setDuration(160L).start()
-    sheetView.alpha = 0.7f
-    sheetView.animate().alpha(1f).setDuration(160L).start()
-    spring = SpringMotion.play(sheetView, offset, 0f) { canceled ->
-      if (!canceled) spring = null
-    }
   }
 
   /**

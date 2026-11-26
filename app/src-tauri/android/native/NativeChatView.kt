@@ -36,7 +36,6 @@ import android.widget.ScrollView
 import android.widget.TextView
 import android.widget.Toast
 import androidx.core.content.FileProvider
-import androidx.dynamicanimation.animation.SpringAnimation
 import org.json.JSONArray
 import org.json.JSONObject
 import java.io.ByteArrayOutputStream
@@ -240,9 +239,6 @@ class NativeChatView(private val activity: Activity, private val shell: ShellAct
   private var endKind: EndKind? = null
   private val composerMeta: TextView
   private var composerExpanded = false
-  /** 输入框开合弹簧与序号：重开要取消在飞动画，旧回调不能把刚展开的输入框藏掉。 */
-  private var composerSpring: SpringAnimation? = null
-  private var composerSeq = 0
   /**
    * POST 在途的 requestId。空串表示没有发送在飞。
    * busy 说的是宿主在生成，这里说的是本地请求还没回包；弱网下两者会同时为真。
@@ -1200,10 +1196,6 @@ class NativeChatView(private val activity: Activity, private val shell: ShellAct
   private fun expandComposer() {
     if (composerExpanded) return
     composerExpanded = true
-    // 重开作废上一轮收起回调：否则弹簧结束时会把刚展开的输入框藏掉。
-    composerSeq += 1
-    composerSpring?.cancel()
-    composerSpring = null
     input.visibility = View.VISIBLE
     composerMeta.visibility = View.VISIBLE
     attachScrollerRoot.visibility = View.VISIBLE
@@ -1211,11 +1203,6 @@ class NativeChatView(private val activity: Activity, private val shell: ShellAct
     barRoot.layoutParams = (barRoot.layoutParams as LinearLayout.LayoutParams).apply {
       topMargin = Theme.dp(activity, 4f)
     }
-    input.alpha = 0f
-    input.animate().alpha(1f).setDuration(140L).start()
-    composerSpring = SpringMotion.play(
-      input, Theme.dp(activity, SpringMotion.OFFSET_DP).toFloat(), 0f,
-    ) { canceled -> if (!canceled) composerSpring = null }
     input.requestFocus()
     val imm = activity.getSystemService(Context.INPUT_METHOD_SERVICE) as? android.view.inputmethod.InputMethodManager
     imm?.showSoftInput(input, 0)
@@ -1227,11 +1214,7 @@ class NativeChatView(private val activity: Activity, private val shell: ShellAct
     // 发送成功会先清空附件再调这里；换会话也会先清，不会把上一会话的图带过去。
     if (attachments.isNotEmpty()) return
     composerExpanded = false
-    composerSeq += 1
-    composerSpring?.cancel()
-    composerSpring = null
-    val seq = composerSeq
-    val hideInput = { input.visibility = View.GONE }
+    input.visibility = View.GONE
     composerMeta.visibility = View.VISIBLE // 统计行常驻，收起也看得见轮数、速度与上下文
     stateLine.visibility = View.GONE
     // 收起后输入框与附件占位都不占高；发送按钮上下各留 5dp，不再有一截空白。
@@ -1241,17 +1224,6 @@ class NativeChatView(private val activity: Activity, private val shell: ShellAct
     input.clearFocus()
     val imm = activity.getSystemService(Context.INPUT_METHOD_SERVICE) as? android.view.inputmethod.InputMethodManager
     imm?.hideSoftInputFromWindow(input.windowToken, 0)
-    // 输入框留到弹簧落位再藏，动画期间键盘已经收走，不会挡住正文。
-    input.animate().alpha(0f).setDuration(140L).start()
-    composerSpring = SpringMotion.play(
-      input, input.translationY, Theme.dp(activity, SpringMotion.OFFSET_DP).toFloat(),
-    ) { canceled ->
-      if (!canceled && seq == composerSeq) {
-        hideInput()
-        input.alpha = 1f
-        composerSpring = null
-      }
-    }
   }
 
   private fun state(text: String) {
@@ -4475,16 +4447,18 @@ class NativeChatView(private val activity: Activity, private val shell: ShellAct
     val ctx = s.optLong("contextPercent", -1L)
     val used = s.optLong("contextUsedTokens", -1L)
     val win = s.optLong("contextWindow", -1L)
-    val count = if (turns >= 0L && steps >= 0L) turns.toString() + " 轮 " + steps.toString() + " 步" else ""
-    val speed = if (tps >= 0.0) speedText(tps) + " t/s" else "— t/s"
-    val cache = if (hit >= 0L) "缓存 " + hit.toString() + "%" else "缓存 —"
+    // 一格都省：统计行挤不下时圆环和耗时代会掉到第二行。
+    val count = if (turns >= 0L && steps >= 0L) turns.toString() + "轮" + steps.toString() + "步" else ""
+    val speed = if (tps >= 0.0) speedText(tps) + "t/s" else "—t/s"
+    // 命中率只留数字与百分号；缺数整段省略，不画占位文字。
+    val cache = if (hit >= 0L) hit.toString() + "%" else ""
     val usage = if (used >= 0L && win > 0L) "~" + compact(used) + "/" + compact(win) else ""
     // TTFT 紧跟轮步排第二：它是最常被盯的读数，放在速度前面。缺样本时整段省略。
     val ttftText = if (ttft >= 0.0) "TTFT " + formatTtft(ttft) else ""
-    // 统计行：轮步 / TTFT / t/s / 缓存 / token 用量，各段用「 · 」拼一次，不留空的段。
+    // 统计行：轮步 / TTFT / t/s / 命中率 / token 用量，段间不留空格。
     val parts = listOf(count, ttftText, speed, cache, usage).filter { it.isNotEmpty() }
     val base = SpannableStringBuilder()
-    base.append(parts.joinToString(" · "))
+    base.append(parts.joinToString("·"))
     if (ctx >= 0L) {
       // 圆环与用量之间留一格：空格得在 span 外，span 覆盖的字符会被圆环绘制替代。
       base.append(" ")
@@ -4539,8 +4513,8 @@ class NativeChatView(private val activity: Activity, private val shell: ShellAct
     if (sendingRequestId.isNotEmpty()) parts.add("正在发送")
     if (shell.chatElapsed.isNotEmpty()) parts.add(shell.chatElapsed)
     val line = ""
-    val suffix = parts.joinToString(" · ")
-    composerMeta.text = if (suffix.isEmpty()) metaBase else SpannableStringBuilder(metaBase).append(" · ").append(suffix)
+    val suffix = parts.joinToString("·")
+    composerMeta.text = if (suffix.isEmpty()) metaBase else SpannableStringBuilder(metaBase).append("·").append(suffix)
   }
 
   private val metaTick = object : Runnable {
