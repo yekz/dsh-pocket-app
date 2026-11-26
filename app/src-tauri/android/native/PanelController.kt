@@ -56,7 +56,8 @@ internal class PanelController(
     val panel = settings ?: return
     closeDrawer()
     settingsOpen = true
-    panel.render()
+    // 打开时强制重建：面板关闭期间主题或布局可能变过，后台推送会因指纹未变而短路。
+    panel.render(force = true)
     panel.visibility = View.VISIBLE
   }
 

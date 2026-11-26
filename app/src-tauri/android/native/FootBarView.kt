@@ -52,6 +52,18 @@ class FootBarView(activity: Activity, private val shell: ShellActions) : FrameLa
     right.visibility = if (nativeChromeHidden) View.GONE else View.VISIBLE
   }
 
+  /**
+   * 胶囊可见性的唯一收口。
+   *
+   * 横屏收成右侧竖轨后没有胶囊的位置；回竖屏时按当前读数恢复，不能只收不放。
+   * 只有时间线标题也算「有内容」：那一行写的是「现在在做什么」。
+   */
+  private fun applyCapsuleVisibility() {
+    val hasContent = lastTodoText.isNotEmpty() || lastAgentText.isNotEmpty()
+      || lastTitleText.isNotEmpty() || goalActive
+    capsule.visibility = if (landscape || !hasContent) View.GONE else View.VISIBLE
+  }
+
   /** 底栏那颗横竖屏键的图标。要按当前方向换形状，所以要留住引用。 */
   private val orientGlyph: Glyphs.Orient
 
@@ -69,6 +81,8 @@ class FootBarView(activity: Activity, private val shell: ShellActions) : FrameLa
   private var lastAgent: LiveCount? = null
   private var lastTodoText = ""
   private var lastAgentText = ""
+  /** 胶囊第一行的上一拍标题。只有时间线标题时也该露出胶囊，目标态变化要认它。 */
+  private var lastTitleText = ""
 
   init {
     val p = Theme.palette(activity)
@@ -257,7 +271,7 @@ class FootBarView(activity: Activity, private val shell: ShellActions) : FrameLa
       // 竖轨上的键放大到 44dp：横屏时手指落点比竖屏更不准。
       sizeGears(right, GEAR_LAND_DP, vertical = true)
       row.layoutParams = FrameLayout.LayoutParams(ViewGroup.LayoutParams.MATCH_PARENT, ViewGroup.LayoutParams.MATCH_PARENT)
-      capsule.visibility = GONE
+      applyCapsuleVisibility()
       divider.layoutParams = FrameLayout.LayoutParams(dp(1f), ViewGroup.LayoutParams.MATCH_PARENT, Gravity.START)
       setPadding(0, 0, 0, 0)
       layoutParams = FrameLayout.LayoutParams(dp(RAIL_DP), ViewGroup.LayoutParams.MATCH_PARENT, Gravity.END or Gravity.CENTER_VERTICAL)
@@ -283,6 +297,8 @@ class FootBarView(activity: Activity, private val shell: ShellActions) : FrameLa
       divider.layoutParams = FrameLayout.LayoutParams(ViewGroup.LayoutParams.MATCH_PARENT, dp(1f), Gravity.TOP)
       setPadding(0, 0, 0, if (insetBottom > 0) insetBottom else 0)
       layoutParams = FrameLayout.LayoutParams(ViewGroup.LayoutParams.MATCH_PARENT, ViewGroup.LayoutParams.WRAP_CONTENT, Gravity.BOTTOM)
+      // 从横屏竖轨回来：胶囊要按上一拍读数重新露出，否则只剩一条空底栏。
+      applyCapsuleVisibility()
     }
     requestLayout()
   }
@@ -377,11 +393,12 @@ class FootBarView(activity: Activity, private val shell: ShellActions) : FrameLa
     agentLabel.visibility = if (agentText.isEmpty()) GONE else VISIBLE
     // 第一行是活动树标题：有 Timeline 且标题非空才出现，占一排；没有就退回单行胶囊。
     val title = if (timeline != null) timelineTitle else ""
+    lastTitleText = title
     timelineTitleLabel.text = title
     timelineTitleLabel.visibility = if (title.isEmpty()) GONE else VISIBLE
     applyCapsuleColors()
-    // 有目标时即使计数为空也要露出胶囊——靶心本身就是「有目标在跑」的信号。
-    capsule.visibility = if (todoText.isEmpty() && agentText.isEmpty() && title.isEmpty() && !goalActive) GONE else VISIBLE
+    // 计数、标题、靶心任意一项有内容就露出胶囊，判定只在 applyCapsuleVisibility 一处。
+    applyCapsuleVisibility()
   }
 
   /**
@@ -395,8 +412,7 @@ class FootBarView(activity: Activity, private val shell: ShellActions) : FrameLa
     goalGlyph.visibility = if (active) VISIBLE else GONE
     val p = Theme.palette(context)
     goalGlyph.setColor(if (panelOpen) p.clayDeep else p.lan)
-    if (lastTodoText.isEmpty() && lastAgentText.isEmpty() && !active) capsule.visibility = GONE
-    else capsule.visibility = VISIBLE
+    applyCapsuleVisibility()
   }
 
   /** 浮窗开合时改胶囊的样子：摊开时整颗换成陶土淡底，提示「再点一下收起」。 */

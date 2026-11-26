@@ -1,8 +1,9 @@
 // 布局模式判定（issue #74：宽屏手机/Pad 可选电脑布局）
 //
 // 优先级：URL 参数 (?dsh-layout=desktop|mobile|auto) > localStorage > 默认 auto。
-//   - 'auto' 不写 localStorage，仅按 matchMedia 走；
-//   - 显式 'desktop' / 'mobile' 同步到 localStorage，下次无 URL 参数也走同样布局。
+//   - 'auto' 清掉 localStorage，仅按 matchMedia 走；
+//   - 显式 'desktop' / 'mobile' 同步到 localStorage，下次无 URL 参数也走同样布局；
+//   - 无 URL 参数（'' / null）只读不写，普通刷新必须保留用户已存的选择。
 //
 // 纯函数，便于单测；mobile-apply.tsx 读 DOM/localStorage 喂进来。
 
@@ -26,7 +27,8 @@ export function persistLayoutFromUrl(urlValue) {
   const v = String(urlValue ?? '').trim();
   try {
     if (v === 'desktop' || v === 'mobile') localStorage.setItem(LAYOUT_STORAGE_KEY, v);
-    else if (v === 'auto' || v === '') localStorage.removeItem(LAYOUT_STORAGE_KEY);
+    else if (v === 'auto') localStorage.removeItem(LAYOUT_STORAGE_KEY);
+    // 无 URL 参数 / 非法值：只读取，不删用户已存的选择（M-16）。
   } catch { /* 隐私模式/无 storage → 静默 */ }
   try {
     const s = localStorage.getItem(LAYOUT_STORAGE_KEY);

@@ -40,7 +40,18 @@ export function parseArgs(argv) {
     if (a === '--public') args.public = true;
     else if (a === '--port') args.port = Number(argv[++i]) || DEFAULT_PROXY_PORT;
     else if (a === '--host') args.host = argv[++i] ?? '0.0.0.0';
-    else if (a === '--pin') args.pin = String(argv[++i] ?? '');
+    else if (a === '--pin') {
+      // 不能无条件吃下一个 token：`--pin --public` 会把 '--public' 当密码，
+      // 既得到可猜的 8 位字符串，又静默关掉公网模式。flag 后面必须跟真正的值。
+      const next = argv[i + 1];
+      if (next === undefined || String(next).startsWith('-')) {
+        throw new Error(next === undefined
+          ? `--pin 缺少值：必须在 --pin 后面写一个访问密码（至少 ${MIN_PIN_LENGTH} 位） | --pin requires a value`
+          : `--pin 缺少值：下一个 token ${next} 以 '-' 开头，看起来是另一个参数 | --pin requires a value`);
+      }
+      args.pin = String(next);
+      i += 1;
+    }
     else if (a === '--no-auth') args.noAuth = true;
     else if (a === '--help' || a === '-h') { printHelp(); process.exit(0); }
   }

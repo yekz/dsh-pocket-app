@@ -549,6 +549,13 @@ function onTunnelSocket(ws, ip) {
         try { ws.close(1008, 'register first'); } catch { /* 忽略 */ }
         return;
       }
+      // F4：upgrade 处的检查只挡「新建连接」。同一条连接可以在关闭握手期间连发多帧
+      // REGISTER（ws.close() 不会让已排队的消息消失），所以每一帧都要复核限速。
+      if (!registrationAllowed(ip)) {
+        warn('registration rate-limited for', ip);
+        try { ws.terminate(); } catch { /* 忽略 */ }
+        return;
+      }
       const msg = parseJson(payload) ?? {};
       if (!secretMatches(msg.secret)) {
         noteRegistrationFailure(ip);

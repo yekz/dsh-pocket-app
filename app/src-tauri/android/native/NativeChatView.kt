@@ -1081,6 +1081,10 @@ class NativeChatView(private val activity: Activity, private val shell: ShellAct
     session.resetTiming()
     session.resetStartup()
     setBusy(false)
+    // 统计属于会话：不清会让上一会话的轮步/tok-s 继续挂在底栏，
+    // 本页按 stats.turns 拉回合总结时也会用上一会话的轮号。
+    stats = null
+    metaBase = "等待统计"
     state("")
     composerMeta.text = "等待响应"
   }
@@ -4196,7 +4200,11 @@ class NativeChatView(private val activity: Activity, private val shell: ShellAct
   /** 停止生成：请求宿主取消本轮，本地先把界面收回可发送态。 */
   private fun abort() {
     val turn = liveTurn
-    streamClient.cancelRun(shell.currentSessionId) { ok, error ->
+    // 捕获点停止那一刻的会话：取消是异步的，慢链路上回包可能落进另一条会话。
+    val sessionId = shell.currentSessionId
+    streamClient.cancelRun(sessionId) { ok, error ->
+      // 与 send() 同一条归属规则：旧会话的确认不能在新会话里画「已停止」。
+      if (!session.belongsTo(sessionId)) return@cancelRun
       if (!ok) {
         if (error.isNotEmpty()) Toast.makeText(context, "停止失败：" + error, Toast.LENGTH_SHORT).show()
         return@cancelRun

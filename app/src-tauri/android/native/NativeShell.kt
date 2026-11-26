@@ -255,7 +255,7 @@ class NativeShell(
   /** refreshSessions 的请求序号：只有最新一发的回包可以落快照。 */
   @Volatile private var sessionsSeq = 0
   /** refreshLive 当前在途的会话：切会话时不能被上一发的在途门挡住。 */
-  private var liveSessionId: String = ""
+  @Volatile private var liveSessionId: String = ""
 
   /** 当前正在看的是哪台机器；顶栏的平台图标与标题兜底靠它。 */
   override var currentServerId: String = ""
@@ -1358,11 +1358,13 @@ class NativeShell(
     liveHandler.postDelayed(liveTimeout, 15_000L)
     val body = JSONObject().put("sessionId", sessionId).toString()
     NativeShellBridge.submit("shell.live", body).whenComplete { raw, err ->
+      // 先认这条回包属于哪一次请求：旧会话回包晚到时，新会话的在途门与 15s 超时
+      // 必须留着，否则新会话的轮询会堆在隧道里且再没有兜底释放（审计 M-31）。
+      if (liveSessionId != sessionId) return@whenComplete
       liveInFlight = false
       liveHandler.removeCallbacks(liveTimeout)
-      if (err != null || raw == null) return@whenComplete
       // 回包复核会话：慢链路上旧会话的回包不能落进新会话的计数/浮窗（审计 K3）。
-      if (sessionId != currentSessionId) return@whenComplete
+      if (err != null || raw == null || sessionId != currentSessionId) return@whenComplete
       // 一份 JSON 两处用：底栏只要计数，浮窗要明细，别为同一份数据发两次请求。
       val snapshot = parseLiveSnapshot(raw) ?: return@whenComplete
       val todo = LiveCount(

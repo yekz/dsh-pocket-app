@@ -264,6 +264,10 @@ fn store_probe(st: &mut AppState, id: &str, ls: LineStatus, seq: u64) -> LineSta
 #[derive(Debug, Deserialize, Default)]
 #[serde(rename_all = "camelCase")]
 pub struct ProbeStatusPatch {
+    /// fetch 前从 `reserve_webview_probe_seq` 领的序号。JS 必须原样带回；
+    /// 0 留给旧调用方（回写时才领号），新路径一律带非零值。
+    #[serde(default)]
+    pub seq: u64,
     #[serde(default)]
     pub channel: String,
     #[serde(default)]
@@ -285,8 +289,7 @@ pub struct ProbeStatusPatch {
 }
 
 /// WebView 复核回写的核心逻辑。以 st.status 现有值为基底，只覆盖白名单字段，
-/// 再走 reserve_probe_seq + store_probe 参与 H7 序号仲裁并记一格心跳，
-/// 让面板（读心跳）与卡片（读 effectiveStatus）看到一致的可达性。
+/// 再走序号仲裁并记一格心跳，让面板（读心跳）与卡片（读 effectiveStatus）看到一致的可达性。
 fn apply_webview_fallback(st: &mut AppState, id: &str, patch: ProbeStatusPatch) -> Result<LineStatus, String> {
     if !st.servers.iter().any(|s| s.id == id) {
         return Err("电脑不存在".to_string());
@@ -301,8 +304,18 @@ fn apply_webview_fallback(st: &mut AppState, id: &str, patch: ProbeStatusPatch) 
     next.wan_ms = patch.wan_ms;
     next.lan_note = patch.lan_note;
     next.wan_note = patch.wan_note;
-    let seq = reserve_probe_seq(st);
+    // patch.seq 是 JS 在 fetch 前从 reserve_probe_seq 领的号，原样带回参与仲裁；
+    // 没带（旧调用方）才在这里补领，兼容旧版页面。
+    let seq = if patch.seq > 0 { patch.seq } else { reserve_probe_seq(st) };
     Ok(store_probe(st, id, next, seq))
+}
+
+/// fetch 前领序号：WebView 的复核是「先 fetch、后回写」，回写时再领号就分不出新旧。
+/// 调用方拿到这个数后必须放进 `apply_webview_probe` 的 patch.seq 原样带回。
+#[tauri::command]
+fn reserve_webview_probe_seq(state: tauri::State<Shared>) -> u64 {
+    let mut st = state.lock().unwrap_or_else(|e| e.into_inner());
+    reserve_probe_seq(&mut st)
 }
 
 /// WebView 侧 fetch 复核的结果回写 Rust 状态与心跳。
@@ -483,7 +496,9 @@ fn mark_network_changed(st: &mut AppState) {
     for state in st.switch_state.values_mut() {
         state.on_network_changed();
     }
-    st.net_changed_pending = true;
+    // 没有 active 就没有可切的线。留着这个信号会在下次连接时被 switch::decide
+    // 当成「刚换过网」，绕过切换冷却，所以只在真有线路时标记。
+    st.net_changed_pending = st.active.is_some();
     // 换了网，上一张网的延迟读数就作废了：抽屉与顶栏据此写「切换中」，
     // 而不是继续显示旧数字骗用户「还是通的」。下一轮探测写回时清掉（见 store_probe）。
     for ls in st.status.values_mut() {
@@ -493,6 +508,16 @@ fn mark_network_changed(st: &mut AppState) {
         mem.ok = true;
         mem.fail_streak = 0;
     }
+}
+
+/// 取走本轮的换网信号。没有 active 时直接丢弃，不让无人消费的信号
+/// 留到下一次连接后绕过切换冷却。有 active 时也只读一次，避免同一件事反复触发乐观切换。
+fn consume_net_changed(st: &mut AppState) -> bool {
+    if st.active.is_none() {
+        st.net_changed_pending = false;
+        return false;
+    }
+    std::mem::take(&mut st.net_changed_pending)
 }
 
 /// 当前默认出口的源地址，当作「网络指纹」：换 Wi-Fi / 切蜂窝 / 换热点都会换一个。
@@ -839,6 +864,36 @@ pub(crate) fn set_nav_target(
         remember_relay_port(&server_id, relay_port);
     }
     seq
+}
+
+/// 页面已在内存（桌面）或就在同一台机器（手机）的快路径专用：没有 connect_to，
+/// 点开会话后也要写导航权威，否则产物 / SSE 订阅仍挂在上一台电脑的会话上。
+pub(crate) fn sync_nav_target_for_injected_session(
+    shared: &Shared,
+    id: &str,
+    session_id: &str,
+    workspace: &str,
+    channel: &str,
+) -> u64 {
+    // 快路径不导航，页面地址沿用当前权威。机器或线路对不上时给空串，
+    // 绝不把旧机器的 URL 记成新会话的地址。
+    let url = {
+        let st = shared.lock().unwrap_or_else(|e| e.into_inner());
+        st.nav_target
+            .as_ref()
+            .filter(|t| t.server_id == id && t.channel == channel)
+            .map(|t| t.url.clone())
+            .unwrap_or_default()
+    };
+    set_nav_target(
+        shared,
+        id.to_string(),
+        session_id.to_string(),
+        workspace.to_string(),
+        channel.to_string(),
+        relay_port_for(id),
+        url,
+    )
 }
 
 /// Kotlin 把中继目标落地后回执。只接受 >= 当前值的 seq，避免旧事件迟到把序号倒退。
@@ -1753,6 +1808,57 @@ fn recovery_target(
     Some((id.clone(), url))
 }
 
+/// 一轮并发探测结束后重新读 active。循环开头那份快照只用来记录
+/// 「探测期间换了机器/线路」，绝不拿来判恢复或导航。
+pub(crate) fn recovery_active_after_probes(
+    shared: &Shared,
+    snapshot: &Option<(String, String)>,
+) -> Option<(String, String)> {
+    let active = {
+        let st = shared.lock().unwrap_or_else(|e| e.into_inner());
+        st.active.clone()
+    };
+    if snapshot.as_ref() != active.as_ref() {
+        crate::native_log::log(format!(
+            "[recover] active 在探测期间变化：{snapshot:?}→{active:?}，按新值判定"
+        ));
+    }
+    active
+}
+
+/// 纯判定：拿探测后重新读到的 active 和本轮该线的通断，更新基线并决定要不要恢复。
+pub(crate) fn recovery_after_probes(
+    active: &Option<(String, String)>,
+    online: bool,
+    cur: &HashMap<String, LineStatus>,
+    servers: &[Server],
+    last_active_key: &mut Option<(String, String)>,
+    last_online: &mut Option<bool>,
+) -> Option<(String, String, String)> {
+    let (id, channel) = active.as_ref()?;
+    let key = (id.clone(), channel.clone());
+    // 换了机器或线路：基线作废重建，本轮不触发恢复（避免刚连上就误重载）。
+    if last_active_key.as_ref() != Some(&key) {
+        *last_active_key = Some(key);
+        *last_online = None;
+        return None;
+    }
+    let prev = match *last_online {
+        Some(prev) => prev,
+        None => {
+            *last_online = Some(online);
+            return None;
+        }
+    };
+    let target = if !prev && online {
+        recovery_target(Some(prev), active, cur, servers)
+    } else {
+        None
+    };
+    *last_online = Some(online);
+    target.map(|(rid, url)| (rid, channel.clone(), url))
+}
+
 /// 某条线上存的密码还认不认：拿它去问代理（见 [`pin_valid`]）。
 fn pin_line_valid(server: &Server, channel: &str) -> Option<bool> {
     let (base, pin) = match channel {
@@ -1934,6 +2040,20 @@ const SESSIONS_STREAM_RETRY_SECS: u64 = 3;
 /// 流式转发读超时（秒）。一轮流式响应最长约 120s，这里留足余量；
 /// SSE 是流式响应，不能设整体 timeout，只设单次读超时。
 const NATIVE_STREAM_READ_TIMEOUT_SECS: u64 = 130;
+/// 连续读超时的上限。流式响应可能长时间没数据，但不能无限等：
+/// 2 次 × 130s ≈ 260s 没有任何字节就放弃这条线，交给下一条候选。
+const NATIVE_STREAM_MAX_QUIET_READS: u32 = 2;
+
+/// 静默读数是否超预算。收到任何字节都要把计数清零。
+fn native_stream_quiet_exceeded(quiet: u32) -> bool {
+    quiet >= NATIVE_STREAM_MAX_QUIET_READS
+}
+
+/// 只有「收到过数据 + 正常 EOF」才算这条流成功。空响应体和中途读失败都要如实报错。
+fn native_stream_succeeded(clean_eof: bool, got_any: bool) -> bool {
+    clean_eof && got_any
+}
+
 /// Channel 每次 send 的载荷上限。Tauri 2 对 >=1024 字节的 InvokeResponseBody::Raw
 /// 走 fetch 通道（plugin:__TAURI_CHANNEL__|fetch），Android WebView 本地页上该通道
 /// 取不到数据，块会静默丢失（真机实测：后端读完 12670 字节，前端只拿到 195 字节）。
@@ -3849,7 +3969,7 @@ pub(crate) fn open_session_inner(
     if session_id.trim().is_empty() {
         return Err("会话 id 不能为空".into());
     }
-    let (label, pending_key, _machine) = {
+    let (label, pending_key, channel) = {
         let st = shared.lock().unwrap_or_else(|e| e.into_inner());
         let server = st
             .servers
@@ -3870,13 +3990,15 @@ pub(crate) fn open_session_inner(
                     .map(|l| l.as_str())
             })
             .unwrap_or("lan");
-        (view_label(&server.id, channel), pending_label(&server.id, channel), server.name)
+        (view_label(&server.id, channel), pending_label(&server.id, channel), channel)
     };
 
     #[cfg(desktop)]
     {
         // 页面已在内存里：直接切过去 + 注入。没有这个 label 就说明还没连过这台。
         if let Some(view) = app.get_webview(&label) {
+            // 不走 connect_to，产物订阅的权威得在这里补写，否则仍挂在上一台电脑的会话上。
+            sync_nav_target_for_injected_session(shared, id, session_id, workspace, channel);
             let _ = view.eval(&open_session_js(session_id, workspace));
             activate_view(app, shared, &label)?;
             return Ok(());
@@ -3905,6 +4027,8 @@ pub(crate) fn open_session_inner(
                 .or_else(|| app.webview_windows().values().next().cloned())
             {
                 // 同一台电脑、页面就在眼前：不导航，直接注入点开。进度层只留一句就走。
+                // 会话换了，导航权威与产物订阅 gen 仍要跟着换。
+                sync_nav_target_for_injected_session(shared, id, session_id, workspace, channel);
                 report_open_progress(app, "open", "页面已在当前电脑上，直接点开会话…");
                 let _ = view.eval(&open_session_js(session_id, workspace));
                 return Ok(());
@@ -6334,29 +6458,21 @@ fn spawn_watcher(app: AppHandle, shared: Shared) {
             // 立刻用带 PIN 的 fresh 地址重导航，把停在 401 的页面救回来（无感重认证）。
             // 只在本轮确实探过 active 机器时更新基线，避免错峰轮询读到 stale 状态造成假跃变。
             let mut did_recover = false;
-            if let Some((id, channel)) = active.as_ref() {
-                let key = (id.clone(), channel.clone());
+            let active_now = recovery_active_after_probes(&shared, &active);
+            if let Some((id, channel)) = active_now.as_ref() {
                 let ls = next_status.get(id);
-                // 按 active 记的那条线取通断。字面量比较会把 relay/tailcat 读成内网，
+                // 按重新读到的 active 那条线取通断。字面量比较会把 relay/tailcat 读成内网，
                 // 于是「内网 false→true」被当成「当前线路恢复」而误重载页面。
                 let online = match (ls, line::LineId::parse(channel)) {
                     (Some(s), Some(line)) => s.ok_for(line),
                     _ => false,
                 };
-                if last_active_key.as_ref() != Some(&key) {
-                    // 换了机器或线路：基线作废重建，本轮不触发恢复（避免刚连上就误重载）
-                    last_active_key = Some(key);
-                    last_online = None;
-                } else if let Some(prev) = last_online {
-                    if !prev && online {
-                        if let Some((rid, url)) = recovery_target(Some(prev), &active, &next_status, &servers) {
-                            recover_active_view(&app, &rid, &channel, &url);
-                            did_recover = true;
-                        }
-                    }
-                    last_online = Some(online);
-                } else {
-                    last_online = Some(online);
+                if let Some((rid, ch, url)) = recovery_after_probes(
+                    &active_now, online, &next_status, &servers,
+                    &mut last_active_key, &mut last_online,
+                ) {
+                    recover_active_view(&app, &rid, &ch, &url);
+                    did_recover = true;
                 }
             }
 
@@ -6403,7 +6519,7 @@ fn spawn_watcher(app: AppHandle, shared: Shared) {
                             probe.ok = false;
                         }
                     }
-                    let network_changed = std::mem::take(&mut st.net_changed_pending);
+                    let network_changed = consume_net_changed(&mut st);
                     let state = st.switch_state.entry(id.clone()).or_default();
                     if let Some((line, reason)) = switch::decide(state, now_ms(), current, &probes, network_changed) {
                         // 页面停在回环口时这次切换只是换转发目标，不重新导航；
@@ -6541,25 +6657,40 @@ fn get_view_mode(app: AppHandle) -> String {
     load_settings(&app).view_mode
 }
 
+/// 写盘结果决定对外报什么。所有权威读取都走磁盘，所以写失败时只能报磁盘上的旧值，
+/// 也不能广播新模式——否则三栏显示新状态，重启后却回到旧状态。
+fn view_mode_write_outcome(
+    write: &Result<(), String>,
+    requested: &str,
+    disk_current: &str,
+) -> (String, bool) {
+    match write {
+        Ok(()) => (normalize_view_mode(requested), true),
+        Err(_) => (normalize_view_mode(disk_current), false),
+    }
+}
+
 /// 写视图模式的共用实现。command 与原生桥都走这里，归一逻辑只有一份。
-pub(crate) fn set_view_mode_inner(app: &AppHandle, mode: &str) -> String {
+/// 写盘失败如实返回 Err：不假报新模式，也不广播。
+pub(crate) fn set_view_mode_inner(app: &AppHandle, mode: &str) -> Result<String, String> {
     let mut settings = load_settings(app);
+    let disk_current = settings.view_mode.clone();
     settings.view_mode = normalize_view_mode(mode);
-    // 写盘失败不让内存状态跟着回退：模式切换本身要在本次运行生效，
-    // 落盘失败只是「重启后可能丢」，那由日志与下次读取兜底。
-    if let Err(e) = write_settings(app, &settings) {
-        eprintln!("写视图模式失败：{e}");
+    let written = write_settings(app, &settings);
+    let (effective, emit) = view_mode_write_outcome(&written, &settings.view_mode, &disk_current);
+    if !emit {
+        return Err(written.err().unwrap_or_else(|| "写视图模式失败".to_string()));
     }
     // 模式是跨三栏（Kotlin 顶/底/右 + 本地页前端）的共享状态。写完权威立刻广播,
     // 订阅者据此刷新自己的视图，不再各自读过期快照/镜像。
-    let _ = app.emit("pocket://view-mode", serde_json::json!({ "mode": settings.view_mode }));
-    settings.view_mode
+    let _ = app.emit("pocket://view-mode", serde_json::json!({ "mode": effective }));
+    Ok(effective)
 }
 
 /// 写视图模式。只接受 native / web，其余归一为 web。返回值是实际写入值。
 #[tauri::command]
 fn set_view_mode(app: AppHandle, mode: String) -> Result<String, String> {
-    Ok(set_view_mode_inner(&app, &mode))
+    set_view_mode_inner(&app, &mode)
 }
 
 /// 当前 App 版本（来自 package_info，构建时由 Cargo.toml 注入）。
@@ -6664,6 +6795,8 @@ fn pocket_fetch_stream(
 
     let mut last_err = String::new();
     for (channel, base, pin) in candidates {
+        // 每条线独立记错，别把上一条线的 HTTP 500 当成这条线空响应体的原因。
+        last_err.clear();
         let url = native_stream_url(&base, &pin, &path);
         let res = match app_tagged(agent.post(&url))
             .set("content-type", "application/json")
@@ -6685,12 +6818,18 @@ fn pocket_fetch_stream(
         let mut reader = res.into_reader();
         let mut buf = [0u8; 4096];
         let mut got_any = false;
+        let mut clean_eof = false;
+        let mut quiet = 0u32;
         let mut total = 0usize;
         loop {
             match reader.read(&mut buf) {
-                Ok(0) => break,
+                Ok(0) => {
+                    clean_eof = true;
+                    break;
+                }
                 Ok(n) => {
                     got_any = true;
+                    quiet = 0;
                     total += n;
                     // 强制切成 <1024 的小块走 eval 直注通道：>=1024 的块走 fetch 通道，
                     // 在 Android WebView 本地页会整块丢失（真机实测丢 12475/12670 字节）。
@@ -6705,19 +6844,34 @@ fn pocket_fetch_stream(
                         }
                     }
                 }
-                Err(e) if matches!(e.kind(), std::io::ErrorKind::TimedOut | std::io::ErrorKind::WouldBlock) => continue,
-                Err(e) => {
-                    if !got_any {
-                        last_err = format!("{channel} 读失败：{e}");
+                Err(e) if matches!(e.kind(), std::io::ErrorKind::TimedOut | std::io::ErrorKind::WouldBlock) => {
+                    // SSE 允许长时间无数据，但必须有界：连续超时超预算就收线，
+                    // 否则服务端静默挂住时这条命令永远不返回。
+                    quiet += 1;
+                    if native_stream_quiet_exceeded(quiet) {
+                        last_err = format!("{channel} 连续 {quiet} 次读超时，停止等待");
+                        break;
                     }
+                    continue;
+                }
+                Err(e) => {
+                    // 中途读失败也是失败：已推出的字节不能让调用方以为整条流完整到达。
+                    last_err = format!("{channel} 读失败：{e}");
                     break;
                 }
             }
         }
         crate::native_log::log(format!(
-            "[native流桥] {channel} 读完 HTTP {http_status}，累计 {total} 字节，got_any={got_any}"
+            "[native流桥] {channel} 读完 HTTP {http_status}，累计 {total} 字节，got_any={got_any}，clean_eof={clean_eof}，quiet={quiet}"
         ));
-        return Ok(());
+        if native_stream_succeeded(clean_eof, got_any) {
+            return Ok(());
+        }
+        // 空响应体 / 超时耗尽 / 中途读失败：如实报错，主循环再试下一条候选线路。
+        if last_err.is_empty() {
+            last_err = format!("{channel} 空响应体或未完整读完（累计 {total} 字节）");
+        }
+        continue;
     }
     Err(format!("native 流式转发失败：{last_err}"))
 }
@@ -9726,6 +9880,7 @@ pub fn run() {
             overview_resize,
             overview_close,
             probe_now,
+            reserve_webview_probe_seq,
             apply_webview_probe,
             sessions_refresh, notify_set, notify_set_kind,
             open_session,

@@ -234,6 +234,9 @@ object Markdown {
       val w = paint.measureText(text, start, end)
       val rect = RectF(x, top.toFloat(), x + w + padPx * 2, bottom.toFloat())
       val r = (bottom - top).toFloat() / 2f
+      val oldColor = paint.color
+      val oldStyle = paint.style
+      val oldWidth = paint.strokeWidth
       paint.style = Paint.Style.FILL
       paint.color = bg
       canvas.drawRoundRect(rect, r, r, paint)
@@ -244,6 +247,9 @@ object Markdown {
       paint.style = Paint.Style.FILL
       paint.color = fg
       canvas.drawText(text, start, end, x + padPx, y.toFloat(), paint)
+      paint.color = oldColor
+      paint.style = oldStyle
+      paint.strokeWidth = oldWidth
     }
   }
 

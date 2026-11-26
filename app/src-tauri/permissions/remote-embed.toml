@@ -18,6 +18,8 @@ commands.allow = [
   # WebView 复核回写：探针在 WebView 里补判通后，把字段白名单结果写回 Rust 心跳。
   # 与 probe_now 同级，守卫要求 generate_handler 里的命令都列在这张表。
   "apply_webview_probe",
+  # WebView 复核必须在 fetch 前领序号，序号大的旧结果由 Rust 仲裁丢弃。
+  "reserve_webview_probe_seq",
   "sessions_refresh",
   "notify_set",
   "notify_set_kind",

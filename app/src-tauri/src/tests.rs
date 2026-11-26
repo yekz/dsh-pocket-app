@@ -2876,3 +2876,183 @@ fn audit_h16_probe_and_unconfigured_line_do_not_block() {
         "没配内网密码就没有回退候选，不必白等"
     );
 }
+
+// ---------- 中危 M-18..M-24（先红后绿） ----------
+
+/// M-18：WebView 的 fetch 是异步的，序号必须在 fetch 前领好并原样带回。
+/// 回写时再领号，慢的旧 fetch 就会拿到更大的号覆盖新探测。
+#[test]
+fn mid_rust_webview_probe_carries_seq_reserved_before_fetch() {
+    let mut st = AppState::default();
+    st.servers.push(Server { id: "s1".into(), ..Default::default() });
+    store_probe(
+        &mut st,
+        "s1",
+        LineStatus { channel: "lan".into(), reachable: true, ms: 8, ..Default::default() },
+        100,
+    );
+    // JS 在 fetch 前领到 101，fetch 完成后带回来。当前代码不认这个字段，
+    // 会在回写时重新领一个比 100 小的序号，把新探测覆盖掉。
+    let patch: ProbeStatusPatch =
+        serde_json::from_str(r#"{"seq":101,"channel":"relay","reachable":true,"ms":9}"#).unwrap();
+    let out = apply_webview_fallback(&mut st, "s1", patch).unwrap();
+    assert_eq!(out.channel, "relay", "fetch 前领的序号必须原样参与仲裁");
+}
+
+#[test]
+fn mid_rust_webview_probe_late_write_loses_to_newer_probe() {
+    let mut st = AppState::default();
+    st.servers.push(Server { id: "s1".into(), ..Default::default() });
+    let seq_a = reserve_probe_seq(&mut st); // fetch A 先领号
+    let seq_b = reserve_probe_seq(&mut st); // fetch B 后领号
+    store_probe(
+        &mut st,
+        "s1",
+        LineStatus { channel: "relay".into(), reachable: true, ms: 5, ..Default::default() },
+        seq_b,
+    );
+    let patch: ProbeStatusPatch =
+        serde_json::from_str(&format!(r#"{{"seq":{seq_a},"channel":"lan","reachable":true,"ms":9}}"#)).unwrap();
+    let out = apply_webview_fallback(&mut st, "s1", patch).unwrap();
+    assert_eq!(out.channel, "relay", "迟到的旧 fetch 回写不能覆盖新探测");
+}
+
+#[test]
+fn mid_rust_webview_probe_seq_helper_uses_provided_or_reserves() {
+    let mut st = AppState::default();
+    st.servers.push(Server { id: "s1".into(), ..Default::default() });
+    let no_seq = ProbeStatusPatch { channel: "lan".into(), ..Default::default() };
+    apply_webview_fallback(&mut st, "s1", no_seq).unwrap();
+    assert_eq!(st.probe_seq_next, 1, "没带序号时仍按就地领号兼容旧调用方");
+    let with_seq = ProbeStatusPatch { seq: 42, channel: "lan".into(), ..Default::default() };
+    apply_webview_fallback(&mut st, "s1", with_seq).unwrap();
+    assert_eq!(st.probe_seq_next, 1, "带了序号就不再重复领号");
+    assert_eq!(st.probe_seq.get("s1"), Some(&42), "带回来的序号原样落进仲裁表");
+}
+
+/// M-19：桌面端页面已在内存、手机端页面就在同一台机器时，都不走 connect_to。
+/// 这两条快路径也必须先写导航权威，否则产物/SSE 订阅仍挂在上一台电脑的会话上。
+#[test]
+fn mid_rust_injected_session_fast_path_updates_nav_authority() {
+    let shared = nav_shared();
+    let seq0 = set_nav_target(
+        &shared, "s-a".into(), "sess-old".into(), "".into(), "lan".into(), 0,
+        "http://127.0.0.1:3081/?token=x".into(),
+    );
+    let gen0 = shared.lock().unwrap().artifacts_bus.gen();
+    let seq1 = sync_nav_target_for_injected_session(&shared, "s-a", "sess-new", "ws-9", "lan");
+    let st = shared.lock().unwrap();
+    assert!(seq1 > seq0, "快路径也要拿到新的导航序号");
+    let t = st.nav_target.as_ref().unwrap();
+    assert_eq!(t.session_id, "sess-new", "权威必须记本次点开的会话");
+    assert_eq!(t.workspace, "ws-9");
+    assert_eq!(t.url, "http://127.0.0.1:3081/?token=x", "没有导航就不该换页面地址");
+    assert_eq!(st.active, Some(("s-a".into(), "lan".into())), "active 派生要跟着权威走");
+    assert!(st.artifacts_bus.gen() > gen0, "会话变了必须 bump 产物订阅 gen");
+}
+
+/// M-20：探测是并发的，循环开头那份 active 在探测期间可能已经被用户换了。
+/// 恢复判定必须用探测写回后重新读到的 active。
+#[test]
+fn mid_rust_recovery_uses_active_reread_after_probes() {
+    let shared = nav_shared();
+    {
+        let mut st = shared.lock().unwrap();
+        st.active = Some(("s-b".into(), "lan".into()));
+    }
+    let snapshot = Some(("s-a".into(), "lan".into())); // 循环开头的旧快照
+    let mut cur = HashMap::new();
+    cur.insert("s-a".into(), status(true, false));
+    cur.insert("s-b".into(), status(true, false));
+    let servers = shared.lock().unwrap().servers.clone();
+    let mut last_key = Some(("s-a".into(), "lan".into()));
+    let mut last_online = Some(false);
+    let active_now = recovery_active_after_probes(&shared, &snapshot);
+    let got = recovery_after_probes(
+        &active_now, true, &cur, &servers, &mut last_key, &mut last_online,
+    );
+    assert!(got.is_none(), "换机那一轮只重建基线，不导航");
+    assert_eq!(last_key, Some(("s-b".into(), "lan".into())), "基线要跟到探测后的新机器");
+    assert_eq!(last_online, None, "基线重建后没有上一轮通断可比");
+
+    // 下一轮：循环开头的快照仍是旧的 s-a，但 active 已经是 s-b，且上一轮 s-b 是离线。
+    // 恢复必须打在新机器上，不能被快照带回 s-a。
+    last_online = Some(false);
+    let got = recovery_after_probes(
+        &active_now, true, &cur, &servers, &mut last_key, &mut last_online,
+    );
+    assert_eq!(
+        got.as_ref().map(|(id, _, _)| id.as_str()),
+        Some("s-b"),
+        "探测期间换了机器，恢复必须按重新读到的 active 走"
+    );
+}
+
+#[test]
+fn mid_rust_recovery_baseline_drops_when_active_cleared() {
+    let shared = nav_shared();
+    let snapshot = Some(("s-a".into(), "lan".into()));
+    let mut cur = HashMap::new();
+    cur.insert("s-a".into(), status(true, false));
+    let servers = shared.lock().unwrap().servers.clone();
+    let mut last_key = Some(("s-a".into(), "lan".into()));
+    let mut last_online = Some(false);
+    let active_now = recovery_active_after_probes(&shared, &snapshot);
+    let got = recovery_after_probes(
+        &active_now, false, &cur, &servers, &mut last_key, &mut last_online,
+    );
+    assert!(got.is_none(), "active 清空后不恢复旧会话");
+    assert_eq!(last_online, Some(false), "没有 active 时不动基线");
+}
+
+/// M-21：读超时必须有上限，不然服务端静默挂住时这个命令永远不返回。
+#[test]
+fn mid_rust_native_stream_quiet_reads_are_bounded() {
+    assert!(!native_stream_quiet_exceeded(0));
+    assert!(!native_stream_quiet_exceeded(NATIVE_STREAM_MAX_QUIET_READS - 1));
+    assert!(native_stream_quiet_exceeded(NATIVE_STREAM_MAX_QUIET_READS));
+    assert!(native_stream_quiet_exceeded(NATIVE_STREAM_MAX_QUIET_READS + 10));
+}
+
+/// M-22：只有收到数据且正常 EOF 才能报成功；空体与中途读失败必须如实报错。
+#[test]
+fn mid_rust_native_stream_rejects_empty_or_broken_body() {
+    assert!(!native_stream_succeeded(true, false), "空响应体不能报成功");
+    assert!(!native_stream_succeeded(false, true), "中途读失败不能报成功");
+    assert!(!native_stream_succeeded(false, false));
+    assert!(native_stream_succeeded(true, true), "收到数据且正常结束才算成功");
+}
+
+/// M-23：没有 active 线路时留下的换网信号会在下次连接时绕过切换冷却。
+#[test]
+fn mid_rust_net_change_pending_only_with_active_line() {
+    let mut st = AppState::default();
+    mark_network_changed(&mut st);
+    assert!(!st.net_changed_pending, "没有 active 就不该留一个无人消费的换网信号");
+    st.active = Some(("s1".into(), "lan".into()));
+    mark_network_changed(&mut st);
+    assert!(st.net_changed_pending, "有 active 时仍要标记换网，供本轮切线使用");
+}
+
+#[test]
+fn mid_rust_net_change_pending_is_consumed_once() {
+    let mut st = AppState::default();
+    st.net_changed_pending = true;
+    assert!(!consume_net_changed(&mut st), "没有 active 时直接丢弃");
+    st.active = Some(("s1".into(), "lan".into()));
+    st.net_changed_pending = true;
+    assert!(consume_net_changed(&mut st));
+    assert!(!consume_net_changed(&mut st), "一次换网只能消费一次");
+}
+
+/// M-24：写盘失败时不能对外报新模式，也不能广播；权威留在磁盘上。
+#[test]
+fn mid_rust_view_mode_write_failure_keeps_disk_authority() {
+    let (mode, emit) = view_mode_write_outcome(&Ok(()), "native", "web");
+    assert_eq!(mode, "native");
+    assert!(emit, "写盘成功才广播新模式");
+
+    let (mode, emit) = view_mode_write_outcome(&Err("写设置失败：磁盘满".into()), "native", "web");
+    assert_eq!(mode, "web", "写盘失败必须回到磁盘权威");
+    assert!(!emit, "写盘失败不许广播新模式");
+}

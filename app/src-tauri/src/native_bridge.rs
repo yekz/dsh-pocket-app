@@ -187,6 +187,18 @@ fn to_value<T: Serialize>(value: &T) -> Value {
     serde_json::to_value(value).unwrap_or(Value::Null)
 }
 
+/// 写视图模式的结果落到桥的返回值上。写盘失败如实回到磁盘权威：
+/// 不报新模式，Kotlin 也不按新模式导航，避免内存与磁盘状态分叉。
+fn view_mode_after_write(written: Result<String, String>, app: &AppHandle) -> String {
+    match written {
+        Ok(mode) => mode,
+        Err(e) => {
+            crate::native_log::log(format!("[view-mode] 写盘失败，保持磁盘权威：{e}"));
+            crate::load_settings(app).view_mode
+        }
+    }
+}
+
 /// 首屏载荷。`settings` 由调用方传值，避免这里再依赖设置结构的字段名。
 pub fn bootstrap_payload(
     servers: &[crate::Server],
@@ -790,7 +802,7 @@ fn dispatch_inner(method: &str, params: &str) -> String {
             let mode = if requested.is_empty() {
                 crate::load_settings(&ctx.app).view_mode
             } else {
-                crate::set_view_mode_inner(&ctx.app, &requested)
+                view_mode_after_write(crate::set_view_mode_inner(&ctx.app, &requested), &ctx.app)
             };
             // 落地链接由 Rust 算（app_link / app_chat_link 是唯一拼 URL 的地方），
             // Kotlin 只管导航。切原生落聊天屏，并带上从远程页 eval 来的机器/会话定位，

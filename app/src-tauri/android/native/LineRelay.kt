@@ -383,10 +383,9 @@ class RelayInstance(val ip: String, val port: Int) {
     running.set(false)
     try { server?.close() } catch (_: Throwable) {}
     server = null
-    for (s in live) {
-      try { s.close() } catch (_: Throwable) {}
-    }
-    live.clear()
+    // LRU 淘汰实例时也要断净：只关页面侧唤不醒阻塞在上游 read 的线程，
+    // 残留的上游连接和读线程会一直挂着。断连入口按 link 关双端并清掉 liveUpstreams。
+    dropConnections()
   }
 
   /**

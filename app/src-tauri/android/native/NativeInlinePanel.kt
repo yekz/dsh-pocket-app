@@ -28,6 +28,8 @@ internal class NativeInlinePanel(
     const val MAX_VISIBLE_ITEMS = 8
     /** 滚动内容底部留白：最后一行不贴面板下沿，滚到底也能看到边距。 */
     const val DOCK_BOTTOM_PAD_DP = 8f
+    /** 内容卡片左右内边距。量行高时必须扣掉，否则把卡片外框当成文字宽度。 */
+    const val CARD_PAD_H_DP = 11f
   }
 
   /** 与底栏浮窗共用的双层外壳：遮罩 + 面板壳配色统一，定位仍按锚点走。 */
@@ -191,7 +193,10 @@ internal class NativeInlinePanel(
   private fun layoutSheet() {
     val panel = contentPanel ?: return
     val sheet = card ?: return
-    val textWidth = (sheetWidth - Theme.dp(activity, 16f)).coerceAtLeast(Theme.dp(activity, 80f))
+    // 卡片在 sheet 里左右各留 8dp，卡片自己再左右各留 11dp 内边距。
+    // 按 sheetWidth-16dp 量会让长文案少换一行，行数算多、最后一行被视口切一半。
+    val cardWidth = (sheetWidth - Theme.dp(activity, 16f)).coerceAtLeast(Theme.dp(activity, 80f))
+    val textWidth = (cardWidth - Theme.dp(activity, CARD_PAD_H_DP * 2f)).coerceAtLeast(Theme.dp(activity, 80f))
     val exact = View.MeasureSpec.makeMeasureSpec(textWidth, View.MeasureSpec.EXACTLY)
     val wrap = View.MeasureSpec.makeMeasureSpec(0, View.MeasureSpec.UNSPECIFIED)
     val list = listHost
@@ -246,7 +251,10 @@ internal class NativeInlinePanel(
       // 内层卡片用 paper：外层 sheet 已是 surface2，两层拉开层次（与底栏浮窗一致）。
       background = Theme.rounded(palette.paper, radius, palette.line, 1f)
       elevation = Theme.dp(activity, 14f).toFloat()
-      setPadding(Theme.dp(activity, 11f), Theme.dp(activity, 10f), Theme.dp(activity, 11f), Theme.dp(activity, 8f))
+      setPadding(
+        Theme.dp(activity, CARD_PAD_H_DP), Theme.dp(activity, 10f),
+        Theme.dp(activity, CARD_PAD_H_DP), Theme.dp(activity, 8f),
+      )
       // 点击面板外部由调用方处理；这里只吞掉面板自身的点击，不铺全屏遮罩。
       setOnClickListener { /* 面板内点击不关闭 */ }
 

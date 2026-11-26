@@ -21,8 +21,8 @@ import androidx.core.view.WindowInsetsCompat
  * WebView 还没加载出来时也能用；而且增删机器后不该等页面重载才看到结果。
  *
  * 结构固定为「顶栏 / 滚动区 / 底栏」三块，[render] 只重建滚动区里的卡片与底栏数值。
- * 每次状态推送都全量重建整页，会把手指正按着的按钮换掉（点击落空），
- * 也会把滚动位置弹回顶部。后台每 10 秒推一次状态，这两点都会被放大。
+ * 状态推送按读数指纹短路：读数没变就不动卡片，避免换掉手指下的按钮、
+ * 把滚动位置弹回顶部。后台每 10 秒推一次状态，这两点都会被放大。
  */
 class SettingsView(
   private val activity: Activity,
@@ -39,6 +39,9 @@ class SettingsView(
   /** 底栏右侧的当前值：跟着数据变，所以提出来单独改文本。 */
   private val versionValue = rowValue()
   private val notifyValue = rowValue()
+
+  /** 上一次画进卡片区的读数指纹。后台每 10 秒推一次状态，读数没变就别换按钮。 */
+  private var cardsSignature = ""
 
   init {
     // 不透明底色：这一层要盖住下面的 WebView。半透明会把远程页透出来。
@@ -157,20 +160,39 @@ class SettingsView(
   }
 
   /**
-   * 重画这一页。幂等：先清空卡片区再按当前数据重建。
+   * 重画这一页。
+   *
+   * 卡片区按读数指纹短路：状态推送没改变机器与线路读数时，原卡片留在原地，
+   * 手指正按着的按钮不会被换掉，滚动位置也不会弹回顶部。底栏数值原地改文本。
    *
    * 由 NativeShell 在 bootstrap / sessions 刷新、以及设置页打开时调用。
    */
-  fun render() {
-    renderCards()
+  fun render(force: Boolean = false) {
+    renderCards(force)
     renderFooter()
   }
 
   // ---- 卡片区 ----
 
-  private fun renderCards() {
-    cardsBox.removeAllViews()
+  private fun renderCards(force: Boolean = false) {
     val servers = shell.servers()
+    // 指纹只收这一页真正画出来的读数：线路状态每拍都推，多数拍与上次完全相同。
+    val signature = servers.joinToString("\u001f") { server ->
+      val st = shell.statuses.firstOrNull { it.id == server.id }
+      listOf(
+        // 主题换了也要重建卡片，否则指纹相同时颜色还停在上一种主题。
+        Theme.isDark(activity).toString(),
+        server.id, server.name, server.platform,
+        server.lanUrl, server.wanUrl, server.tailcatUrl,
+        st?.online?.toString().orEmpty(),
+        st?.lanOk?.toString().orEmpty(), st?.lanConnMs?.toString().orEmpty(),
+        st?.wanOk?.toString().orEmpty(), st?.wanConnMs?.toString().orEmpty(),
+        st?.tailcatOk?.toString().orEmpty(), st?.tailcatConnMs?.toString().orEmpty(),
+      ).joinToString("\u001e")
+    }
+    if (!force && signature == cardsSignature) return
+    cardsSignature = signature
+    cardsBox.removeAllViews()
     if (servers.isEmpty()) {
       cardsBox.addView(emptyState())
       return

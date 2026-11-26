@@ -1262,14 +1262,16 @@ class DrawerView(private val activity: Activity, private val shell: ShellActions
     }
   }
 
-  /** 状态推送回来了就回填条，不重画列表。机器离线时条停在上次的窗口，不清空。 */
+  /** 状态推送回来了就回填条，不重画列表。机器离线时把历史绿格降级，不点亮缓存值。 */
   fun refreshLines() {
     if (slots.isEmpty()) return
     for (slot in slots) {
       val line = shell.statuses.firstOrNull { it.id == slot.id } ?: continue
       // 读数和条一起更新：只重绑条会让文字停在最后一次整页渲染的值。
       slot.apply(line)
-      slot.strip.bind(line.beat, line.channel)
+      // 与 lineNote 首绘同一口径：离线机器不能把缓存的绿格重新点亮。
+      val beat = if (line.online) line.beat else line.beat.map { it.copy(level = Beat.DOWN, ms = null) }
+      slot.strip.bind(beat, line.channel)
     }
   }
 
@@ -1373,7 +1375,9 @@ class DrawerView(private val activity: Activity, private val shell: ShellActions
             } ?: '-')
             .append(
               session.agents?.let { a ->
-                "${a.working}/${a.total}:" + a.rows.joinToString(",") { it.id + '@' + it.startAt }
+                "${a.working}/${a.total}:" + a.rows.joinToString(",") {
+                  it.id + '@' + it.startAt + ':' + it.waiting + ':' + it.label
+                }
               } ?: '-',
             )
         }

@@ -263,9 +263,10 @@ function PocketSettingsTab({ rpcCall, t }) {
       ]);
       setUpdateInfo((u) => ({ ...u, restarting: true, result: 'ok' }));
     } catch (err) {
-      // 网络断连/超时同样视为「已请求重启」——旧进程即将退出，等新进程起来后刷新即可
+      // 网络断连/超时同样视为「已请求重启」——旧进程即将退出，等新进程起来后刷新即可。
+      // 3s 兜底超时文案是 "restart requested ..."，显式纳入软失败，别判成硬失败（M-15）。
       const msg = String(err?.message ?? '');
-      if (/connection|socket|fetch|network|abort|cancelled|ECONN|disconnect|closed|timeout/i.test(msg)) {
+      if (/connection|socket|fetch|network|abort|cancelled|ECONN|disconnect|closed|timeout|restart requested/i.test(msg)) {
         setUpdateInfo((u) => ({ ...u, restarting: true, result: 'ok' }));
         return;
       }
@@ -354,10 +355,11 @@ function PocketSettingsTab({ rpcCall, t }) {
       const next = await call(POCKET_ENDPOINTS.pocketReset, { confirm: true });
       setStatus(next);
       applyMobileRightbarSetting(next.mobileRightbarEnabled);
-      setTunnelCfg(null);
       setRelayCfg(null);
       setCustomPin(null);
       setAdvOpen(false);
+      // 重置后密码与二维码全变了，旧明文不能留（M-17）。
+      loadSecrets();
       showToast(t('resetDone'));
     } catch (err) {
       setError(err.message);

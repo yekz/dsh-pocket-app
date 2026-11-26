@@ -185,6 +185,10 @@ async function runFallback(id, st, s) {
   if (fallbackPending.has(key)) return;
   fallbackPending.add(key);
   try {
+    // seq 必须在 fetch 之前领：并发探测的完成顺序不等于发起顺序，
+    // 回写时再领号会让慢的旧探测带着更大的 seq 覆盖新结果。
+    // 老版 Rust 没有这条命令时退回 0，由后端按旧口径在回写时补号。
+    const seq = await invoke('reserve_webview_probe_seq').catch(() => 0);
     const results = await Promise.all(jobs.map(async ([kind, url]) =>
       [kind, await webviewProbe(`${url.replace(/\/$/, '')}/?pocket-check=1`)]));
     const entry = { sig: key, at: Date.now() };
@@ -199,6 +203,7 @@ async function runFallback(id, st, s) {
       void invoke('apply_webview_probe', {
         id,
         patch: {
+          seq,
           channel: merged.channel,
           reachable: merged.reachable,
           ms: merged.ms,

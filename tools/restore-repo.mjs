@@ -8,9 +8,9 @@
 //   node tools/restore-repo.mjs --repair   缺指针则补写，缺文件则从 HEAD 取回
 
 import { execFileSync } from 'node:child_process';
-import { existsSync, readFileSync, writeFileSync, statSync, renameSync } from 'node:fs';
+import { existsSync, readFileSync, realpathSync, writeFileSync, statSync, renameSync } from 'node:fs';
 import { dirname, join, resolve } from 'node:path';
-import { fileURLToPath } from 'node:url';
+import { fileURLToPath, pathToFileURL } from 'node:url';
 
 const REPO_ROOT = resolve(dirname(fileURLToPath(import.meta.url)), '..');
 const DOT_GIT = join(REPO_ROOT, '.git');
@@ -48,6 +48,40 @@ export function assessStatus(raw) {
     deleted: deleted.length,
     looksWiped: deleted.length > 20,
   };
+}
+
+// git status 对非 ASCII / 控制字符路径会输出 C 风格引号，路径必须解码才能当 pathspec。
+function decodeGitPath(raw) {
+  const text = String(raw);
+  if (!(text.startsWith('"') && text.endsWith('"'))) return text;
+  const body = text.slice(1, -1);
+  const bytes = [];
+  let plain = '';
+  const flush = () => {
+    if (plain) { bytes.push(...Buffer.from(plain, 'utf8')); plain = ''; }
+  };
+  const escaped = { a: 7, b: 8, f: 12, n: 10, r: 13, t: 9, v: 11, '\\': 92, '"': 34 };
+  for (let i = 0; i < body.length; i++) {
+    const c = body[i];
+    if (c !== '\\') { plain += c; continue; }
+    flush();
+    const n = body[++i];
+    if (Object.hasOwn(escaped, n)) bytes.push(escaped[n]);
+    else if (/[0-7]/.test(n ?? '')) {
+      let oct = n;
+      while (oct.length < 3 && /[0-7]/.test(body[i + 1] ?? '')) oct += body[++i];
+      bytes.push(parseInt(oct, 8));
+    } else if (n !== undefined) bytes.push(...Buffer.from(n, 'utf8'));
+  }
+  flush();
+  return Buffer.from(bytes).toString('utf8');
+}
+
+// 纯判定：只取「工作区删除」的行，返回要补回的路径。第一列是索引状态，
+// 所以 ` D path` 才是要补的；`D  path` 是已暂存的删除，不该由这里回滚。
+export function deletedPaths(statusLines) {
+  const lines = Array.isArray(statusLines) ? statusLines : String(statusLines ?? '').split('\n');
+  return lines.filter((line) => /^ D /.test(line)).map((line) => decodeGitPath(line.slice(3)));
 }
 
 function readPointer() {
@@ -96,17 +130,20 @@ function repair(gitdir, statusLines) {
     done.push(`已补写指针 → ${gitdir}`);
   }
 
-  // 第二步：补回整批缺失文件。
+  // 第二步：只补回被删的路径。
   // 用 checkout -f 而不是 git archive：中文路径走 tar 会报 Invalid empty pathname 并铺出乱码目录。
-  const deleted = statusLines.filter((line) => /^ D /.test(line));
+  // pathspec 必须是那批删除文件本身：`-- .` 会把用户没提交的改动一起冲掉。
+  // --literal-pathspecs 让文件名里的 * / [ 不被当通配符。
+  const deleted = deletedPaths(statusLines);
   if (deleted.length > 0) {
     execFileSync('git', [
       '--git-dir', gitdir,
       '--work-tree', REPO_ROOT,
       '-c', 'core.quotepath=false',
-      'checkout', '-f', 'HEAD', '--', '.',
+      '--literal-pathspecs',
+      'checkout', '-f', 'HEAD', '--', ...deleted,
     ], { cwd: REPO_ROOT, stdio: 'inherit' });
-    done.push(`已从 HEAD 补回 ${deleted.length} 个缺失文件`);
+    done.push(`已从 HEAD 补回 ${deleted.length} 个缺失文件（其它未提交改动保持原样）`);
   }
 
   return done;
@@ -153,7 +190,13 @@ function main() {
   return 0;
 }
 
-// 被 import 做单测时不执行 CLI。
-if (process.argv[1] && resolve(process.argv[1]) === resolve(fileURLToPath(import.meta.url))) {
-  process.exit(main());
-}
+// 被 import 做单测时不执行 CLI。macOS 的 /tmp 是 /private/tmp 的软链，
+// argv[1] 与 import.meta.url 会一个带软链一个不带，必须先 realpath 再比。
+const invoked = (() => {
+  try {
+    return import.meta.url === pathToFileURL(realpathSync(process.argv[1] ?? '')).href;
+  } catch {
+    return false;
+  }
+})();
+if (invoked) process.exitCode = main();
