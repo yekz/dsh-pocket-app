@@ -11,12 +11,17 @@
       "default": "./lib/index.js"
     },
     "./client": "./client/client.js",
+    "./locale/*.json": "./locale/*.json",
+    "./icon": "./icon.svg",
     "./package.json": "./package.json"
   },
   "files": [
     "bin",
     "lib",
     "client",
+    "locale/*.json",
+    "docs/DETAIL.md",
+    "icon.svg",
     "cordis.patch.yml",
     "README.md",
     "LICENSE"

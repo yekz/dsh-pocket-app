@@ -10,6 +10,7 @@ import { createElement as h, memo, useEffect, useRef, useState } from 'react';
 
 import { POCKET_RPC_CHANNEL, POCKET_ENDPOINTS, MOBILE_RIGHTBAR_ATTRIBUTE, MOBILE_RIGHTBAR_EVENT, LOGOUT_PATH, redactStatus, compareVersions } from './api.js';
 import { mobileApply } from './mobile/mobile-apply.tsx';
+import { creditsFactory } from './credits-legacy.js';
 import { NS as POCKET_NS, zh as POCKET_ZH, en as POCKET_EN } from './pocket-locales.js';
 
 // 逐类型通知开关的行（kind → 词典 key）。顺序即设置页展示顺序，与 lib/notify.mjs 的
@@ -1170,6 +1171,17 @@ export function apply(ctx) {
 
   // 移动端适配（dsh-web-mobile 移植）：抽屉布局/触控/安全区，仅窄屏生效
   mobileApply(ctx);
+
+  // 积分网页 hack（合并自 dsh-connect-credits）：侧栏积分面板、模型促销胶囊、
+  // 服务商分组头积分、关键词高亮、会话图片条与移动端样式收口。
+  // 单包单插件，宿主只加载 dsh-pocket 一个 client 模块；积分模块作为本模块内的
+  // 子 apply 挂上，沿用 ctx.effect 释放资源。整块 try/catch：积分是装饰能力，
+  // 它失败不能把设置页与移动端适配一起带走。
+  try {
+    creditsFactory(typeof require === 'function' ? require : () => null).apply(ctx);
+  } catch (error) {
+    if (typeof console !== 'undefined' && console.warn) console.warn('[dsh-pocket] credits apply failed', error);
+  }
 
   const rpcCall = (endpoint, payload, signal) =>
     ctx.connection.rpc.call(POCKET_RPC_CHANNEL, endpoint, payload, signal);

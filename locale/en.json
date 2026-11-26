@@ -1,0 +1,7 @@
+{
+  "meta": {
+    "title": "DSH Pocket: mobile access and credits",
+    "description": "One plugin for LAN and public mobile access, mobile layout, connector credits, model promo chips, keyword highlights and the session image strip. Credits and keyword rules are read on the host side so desktop and phone share one source of truth.",
+    "detail": "docs/DETAIL.md"
+  }
+}

@@ -84,6 +84,8 @@
 
 浏览器里的「手机访问」设置页与移动端适配（`client/`）通过 WebSocket RPC 调本机插件（`lib/`）。插件把请求代理给 `dsh web`，并按需开自建 relay 或 Tailcat 直连隧道。`bin/` 是等价的独立 CLI。`server/` 是部署在服务器上的 relay。`app/` 在桌面是 Tauri 壳，加载本地页与远程页。Android 另有原生 Kotlin 壳，自绘首屏、聊天页、抽屉、设置。原生壳经 Rust/JNI 调插件的 `lib/native/*` 端点取数。
 
+原独立插件 `dsh-connect-credits` 已合并进本包：网页侧的积分面板、促销胶囊、分组头积分、关键词高亮、会话图片条与移动端样式收口在 `client/credits-legacy.js`，由本包 client 在 `apply()` 里挂载；主题补丁与四组关键词的权威路由在 `lib/credits-routes.mjs`。桌面与手机只装 `dsh-pocket` 一个插件，不再依赖旧包。
+
 ```
 app/ (桌面 Tauri 壳 / Android 原生 Kotlin 壳)
         │ 桌面加载本地页与远程页。原生壳经 Rust/JNI ─▶ lib/native/* 端点
