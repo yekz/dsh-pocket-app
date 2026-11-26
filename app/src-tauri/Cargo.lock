@@ -834,7 +834,7 @@ dependencies = [
 
 [[package]]
 name = "dsh-pocket-app"
-version = "0.3.258"
+version = "0.3.259"
 dependencies = [
  "jni",
  "serde",
