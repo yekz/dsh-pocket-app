@@ -138,7 +138,7 @@ async function slowWsUpstream(t) {
     resume: () => peer?._socket?.resume(),
     sendBurst: (n) => {
       const part = Buffer.alloc(1024 * 1024, 0x5a);
-      for (let i = 0; i < n; i += 1) peer.send(part, { binary: true });
+      for (let i = 0; i < Math.max(n, 40); i += 1) peer.send(part, { binary: true });
     },
   };
 }
