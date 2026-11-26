@@ -552,15 +552,19 @@ internal class NativeInlinePanel(
       // 模型品牌图标：与抽屉会话行的模型 chip 同一份数据（brandOf → BrandMarks）。
       // 认得出品牌画真 logo；models.list 给得出首字母就画方块；两样都没有的面板行
       // （权限 / 加号）不占位，也不拿标签首字硬凑一个方块。
+      // 品牌数据必须先于 hint 判断：hint 回退到 label 后，canonical 会按子串把
+      // /claude-handoff、/coherence-auditor 这类技能名误判成模型品牌。
+      val hasBrandData = row.brand != null || row.mark != null
       val hint = row.brand?.takeIf { it.isNotEmpty() && it != "other" } ?: row.label
-      val brandMark = BrandMark(activity, hint, icon, 14f)
+      val brandMark = if (hasBrandData) BrandMark(activity, hint, icon, 14f) else null
       val letter = (row.mark?.takeIf { it.isNotEmpty() }
         ?: BrandMarks.canonical(hint).take(1).uppercase()
           .ifEmpty { row.label.trim().take(1).uppercase() })
-        .takeIf { row.brand != null || row.mark != null }
-      if (brandMark.hasMark() || letter != null) {
+        .takeIf { hasBrandData }
+      val markView = brandMark?.takeIf { it.hasMark() }
+      if (markView != null || letter != null) {
         val side = Theme.dp(activity, 14f)
-        val iconView: View = if (brandMark.hasMark()) brandMark else
+        val iconView: View = markView ?:
           Theme.text(activity, 9.5f, palette.clayDeep, Theme.Face.MONO).apply {
             text = letter ?: "?"
             gravity = Gravity.CENTER

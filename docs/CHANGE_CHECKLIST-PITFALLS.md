@@ -412,3 +412,10 @@
 - **根因**：8dp 留白分散在两处：child 的 `bottomMargin`（被 `ScrollView` 吞掉）与后来加的 `scroller.paddingBottom`（形成内层卡片下的独立带）。顶部把手又占了额外一条，使大框套小框不能四边等距。
 - **判据**：截图里底部白带与外圈之间有可见边界或阴影，且顶部多出一条把手；源码里 `container.scroller.addView(panel, ...)` 仍带边距，或 `container.sheet` 没有四边 `setPadding`。
 - **姿势**：完整大框套小框，8dp 留白全由外壳 `sheet.setPadding` 四边统一提供；小窗 `LayoutParams` 不带任何边距；收起 `container.grab`，高度计算去掉抓手并加外壳上下各 8dp。不要靠放大溢出视口或单独垫滚动容器来补留白，前者会露出下一行一条边，后者会割裂外圈。守卫 `test/guards/native-inline-surround.test.js`、`test/guards/native-mode-sheet-facts.test.js` 与 `test/guards/native-inline-panel-clipping.test.js` 钉住这套口径。
+
+### 5.29 加号面板的技能行被画成模型品牌图标
+
+- **现象**：原生加号面板的技能列表里，`/claude-handoff` 前画了 Claude 橙花、`/coherence-auditor` 前画了 Cohere 双色点，文字还被图标挤缩进。两个技能与模型无关。
+- **根因**：`NativeInlinePanel.buildRow` 的 `hint` 在 `brand` 为空时回退到 `row.label`，`BrandMarks.canonical` 按子串把 `/claude-handoff` 命中 `claude`、`/coherence-auditor` 命中 `cohere`。`letter` 有 `takeIf { brand / mark 非空 }` 守卫，`brandMark` 没有，于是无品牌数据的行也拿到图标。同类第二次：上一次是 `ModelDecorations.groupOf(row.label)` 让命令行继承模型关键词配色，根因同为「模型专用推导在无品牌数据行上回退到 label」。
+- **判据**：守卫 `test/guards/model-panel-brand-icon.test.js` 断言 `hasBrandData` 同时包住 `BrandMark` 构造与首字母回退；模拟器上加号面板技能行无图标、不缩进，模型面板图标照旧。
+- **姿势**：先判 `brand / mark` 是否存在，再决定是否构造 `BrandMark`。`hint` 回退到 `label` 只在有品牌数据时成立，不能反过来用 label 推导品牌。面板行与模型行共用 `Row` 时，模型专属字段必须带存在性守卫。

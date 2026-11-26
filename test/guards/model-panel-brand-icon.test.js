@@ -33,6 +33,16 @@ test('抽屉与面板的首字母回退取同一套品牌键', () => {
   assert.match(body, /BrandMarks\.canonical\(/, '回退字母按 BrandMarks 归一化后的键取');
 });
 
+test('没有 brand / mark 的行不画图标，技能名不按子串命中模型品牌', () => {
+  const body = bodyOf(panel, 'private fun buildRow(');
+  assert.match(body, /val hasBrandData = row\.brand != null \|\| row\.mark != null/,
+    'brand / mark 同时缺席时要有明确的门');
+  assert.match(body, /if \(hasBrandData\) BrandMark\(activity/,
+    'BrandMark 构造必须在门内，否则 label 会按子串命中 claude / cohere');
+  assert.match(body, /brandMark\?\.takeIf \{ it\.hasMark\(\) \}/,
+    '判图标走可空 BrandMark 的安全调用');
+});
+
 test('models.list 的 brand/mark 透传进 Row', () => {
   const chat = readNative('NativeChatView.kt');
   const body = bodyOf(chat, 'private fun buildModelGroups(');
