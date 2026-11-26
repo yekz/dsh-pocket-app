@@ -149,3 +149,11 @@ test('撤转发失败不影响作答与钩子结算', async () => {
   assert.equal(r.ok, true, '撤转发失败不能吞掉回答');
   assert.deepEqual(await hook, { answers: [{ id: 'q1', selected: ['A'] }] });
 });
+
+test('answer 回报宿主 callId，供抽屉问号即时清除', async () => {
+  const bridge = createQuestionBridge();
+  bridge.onRequest({ ...reqOf('s1'), wait: { callId: 'call-77' } }, neverNext);
+  const rpcId = bridge.list('s1')[0].rpcId;
+  const result = bridge.answer('s1', rpcId, { answers: [{ id: 'q1', selected: ['A'] }] });
+  assert.equal(result.callId, 'call-77', '请求带了 callId 就要回传，让 notify 精确清信号');
+});

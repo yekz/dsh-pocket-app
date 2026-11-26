@@ -592,3 +592,55 @@ test('listSignals：每条信号带 kind，跨机器通知才分得清该走哪�
   hub.onSessionEvent(session(), { type: 'approval/decided', data: { id: 'ap9', outcome: 'allowed' } });
   assert.equal(hub.listSignals()[SID].kind, '', '审批结束后类型清空');
 });
+
+// 回答动作必须能立刻灭问号：晚到的 tool/result 不是唯一凭据。
+test('clearWaiting：按 callId 清问号，callId 对不上不动正在挂的那一问', () => {
+  const hub = createNotifyHub({ sendNative: () => {} });
+  hub.onSessionEvent(session(), {
+    type: 'tool/call',
+    data: {
+      turn: 1, step: 1, callId: 'c1', name: 'ask_user_question',
+      arguments: JSON.stringify({ questions: [{ question: '第一问？' }] }),
+    },
+  });
+  assert.match(hub.listSignals()[SID].waiting, /第一问/, '提问后先亮问号');
+
+  assert.equal(hub.clearWaiting(SID, 'c-other'), false, '别的 callId 不能清掉这一问');
+  assert.match(hub.listSignals()[SID].waiting, /第一问/, '错配后问号要留着');
+
+  assert.equal(hub.clearWaiting(SID, 'c1'), true, '作答成功应立即清');
+  assert.equal(hub.listSignals()[SID].waiting, '', '清完 waiting 要空');
+  assert.equal(hub.listSignals()[SID].kind, '', 'kind 要同进同退');
+});
+
+test('clearWaiting：老宿主没给 callId 时清当前会话挂着的那一问', () => {
+  const hub = createNotifyHub({ sendNative: () => {} });
+  hub.onSessionEvent(session(), {
+    type: 'tool/call',
+    data: {
+      turn: 1, step: 1, callId: 'c9', name: 'ask_user_question',
+      arguments: JSON.stringify({ questions: [{ question: '老宿主提问？' }] }),
+    },
+  });
+  assert.equal(hub.clearWaiting(SID), true, '不带 callId 也要能清');
+  assert.equal(hub.listSignals()[SID].waiting, '', '问号要灭');
+});
+
+test('user/message 的 user-question-reply 按 callId 清问号（超时后补答）', () => {
+  const hub = createNotifyHub({ sendNative: () => {} });
+  hub.onSessionEvent(session(), {
+    type: 'tool/call',
+    data: {
+      turn: 1, step: 1, callId: 'c2', name: 'ask_user_question',
+      arguments: JSON.stringify({ questions: [{ question: '补答这题？' }] }),
+    },
+  });
+  const reply = (callId) => ({
+    type: 'user/message',
+    data: { source: { kind: 'user-question-reply', callId }, content: [] },
+  });
+  hub.onSessionEvent(session(), reply('c-other'));
+  assert.match(hub.listSignals()[SID].waiting, /补答这题/, '别人的回答不能清这一问');
+  hub.onSessionEvent(session(), reply('c2'));
+  assert.equal(hub.listSignals()[SID].waiting, '', '自己的补答要灭问号');
+});
