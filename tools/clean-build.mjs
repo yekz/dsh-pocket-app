@@ -12,18 +12,23 @@
 //   app/src-tauri/gen/android/app/build  gradle 输出（APK 已复制到 dist/）
 //   app/src-tauri/gen/android/app/.cxx   NDK 中间目录
 //   dist/ 里的旧包（--keep-dist 时跳过）
+//   macOS 系统 TMPDIR 里本仓测试遗留（前缀 + 1 小时门槛，见 clean-temp-dirs.mjs）
+// --temp-only 只做最后这条平台清理，不碰上面的构建中间产物与 dist/。
 
 import { execFileSync } from 'node:child_process'
 import { cpSync, mkdirSync, readdirSync, readFileSync, rmSync, statSync, existsSync } from 'node:fs'
 import { join, resolve } from 'node:path'
 
+import { cleanupForPlatform } from './clean-temp-dirs.mjs'
 import { devModeProblem } from './native-lib.mjs'
 
 const root = resolve(import.meta.dirname, '..')
 const keepDist = process.argv.includes('--keep-dist')
 const collect = process.argv.includes('--collect')
+// --temp-only 只走平台分派这一步，用来当场清存量，不碰构建中间产物。
+const tempOnly = process.argv.includes('--temp-only')
 
-const targets = [
+const targets = tempOnly ? [] : [
   'app/src-tauri/target/debug',
   'app/src-tauri/gen/android/app/build',
   'app/src-tauri/gen/android/app/.cxx',
@@ -50,7 +55,7 @@ function freeBytes() {
 }
 
 // --collect：先把手打的产物复制进 dist/，再清理（否则 APK 跟着 build/ 一起没了）
-if (collect) {
+if (collect && !tempOnly) {
   // 收包前先验原生库：dev 模式（裸 cargo build 出来的）装上只有一行红字，
   // 发出去等于发一个打不开的版本（0.3.57 就是这么坏的）。判据见 tools/native-lib.mjs。
   const nativeLib = join(root, 'app/src-tauri/gen/android/app/src/main/jniLibs/arm64-v8a/libdsh_pocket_app_lib.so')
@@ -117,7 +122,7 @@ for (const rel of targets) {
   console.log(`removed ${rel}  (${gb(size)})`)
 }
 
-if (!keepDist) {
+if (!keepDist && !tempOnly) {
   // dist/ 只留最新的 app / apk / dmg：同名多份通常是重命名遗留
   const dist = join(root, 'dist')
   if (existsSync(dist)) {
@@ -133,6 +138,15 @@ if (!keepDist) {
       console.log(`removed dist/${name}  (${gb(size)})`)
     }
   }
+}
+
+// 同一条清理流程先看平台：macOS 清 /var/folders 的测试遗留，其它平台只走上面的公共中间产物。
+if (process.platform === 'darwin') {
+  const stale = cleanupForPlatform({ platform: process.platform })
+  freed += stale.bytes
+  console.log(`[clean-temp] macOS 测试临时目录：清理 ${stale.removed} 个（${gb(stale.bytes)}）`)
+} else {
+  console.log(`[clean-temp] ${process.platform} 平台：跳过 macOS 临时目录清理`)
 }
 
 const after = freeBytes()

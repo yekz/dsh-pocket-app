@@ -18,7 +18,9 @@ function cleanProject() {
   const base = mkdtempSync(join(tmpdir(), 'low-tools-clean-'));
   mkdirSync(join(base, 'tools'));
   mkdirSync(join(base, 'dist'));
+  mkdirSync(join(base, 'tmp'));
   copyFileSync(join(tools, 'clean-build.mjs'), join(base, 'tools', 'clean-build.mjs'));
+  copyFileSync(join(tools, 'clean-temp-dirs.mjs'), join(base, 'tools', 'clean-temp-dirs.mjs'));
   copyFileSync(join(tools, 'native-lib.mjs'), join(base, 'tools', 'native-lib.mjs'));
   writeFileSync(join(base, 'dist', 'update.json'), JSON.stringify({ version: '9.9.9' }));
   for (const name of ['dsh-pocket-android-arm64.apk', 'dsh-pocket-macos-arm64.dmg']) {
@@ -33,6 +35,8 @@ test('L-15：默认 clean 保留 dist/update.json 发布清单，同时删掉陈
   try {
     const out = execFileSync(process.execPath, [join(base, 'tools', 'clean-build.mjs')], {
       cwd: base, encoding: 'utf8', stdio: ['ignore', 'pipe', 'pipe'],
+      // 平台清理只在传入的临时根里跑，测试不许碰真实 TMPDIR。
+      env: { ...process.env, TMPDIR: join(base, 'tmp'), TMP: join(base, 'tmp'), TEMP: join(base, 'tmp') },
     });
     assert.equal(existsSync(join(base, 'dist', 'update.json')), true, 'update.json 是发布清单，默认 clean 不能删');
     assert.equal(readFileSync(join(base, 'dist', 'update.json'), 'utf8'), '{"version":"9.9.9"}');

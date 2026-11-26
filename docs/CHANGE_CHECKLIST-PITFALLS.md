@@ -396,3 +396,11 @@
 - **根因**：多个会话共用一个工作区。先 `git read-tree HEAD` 建临时索引，另一个会话在这之后提交，再执行 `git commit`。临时索引的树停在旧 HEAD，而提交的父提交是新 HEAD，两者相减就把对方的改动记成本提交的删除。
 - **判据**：提交后立刻看 `git show --stat HEAD`，文件清单必须等于本次任务的文件；多出文件且差异是删别人刚提交的行，即命中。提交前比对 `git rev-parse HEAD` 与建索引时的 sha 也能提前发现。
 - **姿势**：① 建临时索引后立刻提交，中间不插长操作；② 提交前重取 `git rev-parse HEAD`，与建索引时记下的 sha 不一致就重建索引；③ 提交后必看 `git show --stat HEAD`，一旦回退了别人的行，按对方提交的版本 `git checkout <sha> -- <路径>` 再补一个恢复提交，不 amend 已有他人在上的提交；④ 不用 `git checkout <sha> -- <路径>` 去覆盖别人未提交的工作树内容，恢复只针对已提交的版本；要救未提交的改动先 stash 或另存副本。
+
+### 5.27 打包后清理照跑，`/var/folders` 还是涨到 15 GB
+
+- **现象**：macOS 上每轮发版后可用空间持续下降，`/var/folders/<用户>/T/` 涨到 15 GB。`hubtest-*` 1092 个目录占 7.77 GB，`dltest-*` 155 个占 7.57 GB，另有 `hub-e2e-`、`previewtest-`、`check-*`、`pocket-rev-*` 等共 3133 个。打包末尾的 `tools/clean-build.mjs --collect` 一直在跑，但它只删 `target/debug`、`gen/android/app/build`、`dist/` 陈旧包，从不碰 TMPDIR。
+- **根因**：`test/artifacts-hub.test.js` 与 `test/guards/file-download.test.js` 等多处用 `mkdtempSync(path.join(tmpdir(), ...))` 建目录后不回收，其中两个用例各写一个 `ARTIFACT_DOWNLOAD_MAX + 1`（50 MB）的 `big.bin`。发版流程打包前跑 `npm test`，约 156 轮累积成 15 GB。
+- **判据**：跑一次 `npm test`，系统 TMPDIR 里本仓前缀目录数净增 0；`du -sh "$TMPDIR"` 降到百 MB 级；`npm run check` 全绿。
+- **姿势**：① macOS 上 `npm test` / `npm run test:cov` 走 `tools/run-tests.mjs`，把 `TMPDIR` 指向每次独立的 `dsh-pocket-tests-*` 根，退出前删掉；② 唯一清理流程仍是 `tools/clean-build.mjs`，先看 `process.platform`，macOS 调 `cleanupForPlatform()` 按本仓前缀 + 1 小时门槛清遗留，其它平台跳过；③ `node tools/clean-build.mjs --temp-only` 只做这一步，用来清存量；④ 新增 `mkdtemp` 调用点同步 `TEST_TEMP_PREFIXES`，否则遗留清不掉。
+- **落地（2026-11-26）**：实测清理 3133 个目录 / 15.33 GB，TMPDIR 从 15 GB 降到 135 MB，可用空间从 10 GiB 回到 26 GiB。守卫 `test/guards/temp-cleanup.test.js`。
