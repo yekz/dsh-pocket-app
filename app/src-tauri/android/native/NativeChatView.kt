@@ -3983,9 +3983,6 @@ class NativeChatView(private val activity: Activity, private val shell: ShellAct
     rows.add(NativeInlinePanel.Row("计划 /plan", sub = "查看或调整会话计划") {
       inlinePanel.dismiss(); input.setText(""); runCommand("/plan")
     })
-    rows.add(NativeInlinePanel.Row("权限 /permission", sub = "切换当前权限档位") {
-      inlinePanel.dismiss(); openPermissionSheet()
-    })
     rows.add(NativeInlinePanel.Row("/acp", sub = "查看上下文压缩状态") {
       inlinePanel.dismiss(); input.setText(""); runCommand("/acp")
     })

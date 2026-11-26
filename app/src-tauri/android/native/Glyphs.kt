@@ -944,6 +944,13 @@ object Glyphs {
       "M14 3H7a2 2 0 0 0-2 2v14a2 2 0 0 0 2 2h10a2 2 0 0 0 2-2V8l-5-5zM14 3v5h5 M9 13h6M9 17h4",
     )
 
+  /** 调色板：左侧栏底部的选色入口。24 网格，与底栏其它图标同一支笔画。 */
+  class Palette(context: Context, color: Int, sizeDp: Float = 19f, weightDp: Float = 1.7f) :
+    Path24(
+      context, color, sizeDp, weightDp,
+      "M12 3a9 9 0 0 0 0 18h1.5a2 2 0 0 0 1.3-3.5 1.5 1.5 0 0 1 1-2.6H19a2 2 0 0 0 2-2A9 9 0 0 0 12 3z M7.5 10a1 1 0 1 0 0 2 1 1 0 0 0 0-2z M11 7a1 1 0 1 0 0 2 1 1 0 0 0 0-2z M15.5 8.5a1 1 0 1 0 0 2 1 1 0 0 0 0-2z",
+    )
+
   /** 铅笔：编辑活动行。设计稿 i-pencil。 */
   class Pencil(context: Context, color: Int, sizeDp: Float = 15f, weightDp: Float = 1.7f) :
     Path24(context, color, sizeDp, weightDp, "M4 20h4L20 8l-4-4L4 16v4z")

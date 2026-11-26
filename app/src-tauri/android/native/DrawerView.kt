@@ -232,6 +232,13 @@ class DrawerView(private val activity: Activity, private val shell: ShellActions
       FootButton(activity, theme, "切换日夜主题") { toggleTheme() },
       LinearLayout.LayoutParams(dp(HIT_DP), dp(HIT_DP)).apply { leftMargin = dp(2f) },
     )
+    // 选色入口：和设置页那条主题色行同一个弹窗，点一下直接弹，不用先翻设置页。
+    foot.addView(
+      FootButton(activity, Glyphs.Palette(activity, p.muted, 19f), "选择主题色") {
+        ThemeColorDialog(activity!!, shell).show()
+      },
+      LinearLayout.LayoutParams(dp(HIT_DP), dp(HIT_DP)).apply { leftMargin = dp(2f) },
+    )
     foot.addView(
       FootButton(activity, Glyphs.Sliders(activity, p.muted, 19f), "设置") { shell.openSettings() },
       LinearLayout.LayoutParams(dp(HIT_DP), dp(HIT_DP)).apply { leftMargin = dp(2f) },

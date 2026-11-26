@@ -15,14 +15,54 @@ internal object ThemeColorPrefs {
 
   data class Swatch(val label: String, val hex: String)
 
-  /** 第一项是默认陶土色。顺序即弹窗里的展示顺序。 */
-  val PRESETS = listOf(
+  /** 第一项是默认陶土色。顺序即弹窗「常用」一行的展示顺序。 */
+  val COMMON_PRESETS = listOf(
     Swatch("陶土", "#D97757"),
     Swatch("靛蓝", "#3B5BDB"),
     Swatch("松绿", "#1A7F37"),
     Swatch("紫罗兰", "#7048E8"),
     Swatch("玫红", "#C2255C"),
   )
+
+  /**
+   * 2000–2026 年潘通年度代表色。2016 与 2021 各两款，共 29 条。
+   * 标签写「年份 + 英文名 + 中文名」。HEX 是屏幕近似值，实物以 PANTONE TCX 码为准。
+   * 色值与中文名取自同一份中文参考，避免两家来源的 HEX 互相打架。
+   */
+  val PANTONE_PRESETS = listOf(
+    Swatch("2026 Cloud Dancer 云上舞白", "#F0EEE9"),
+    Swatch("2025 Mocha Mousse 摩卡慕斯", "#A47864"),
+    Swatch("2024 Peach Fuzz 柔和桃", "#FFBE98"),
+    Swatch("2023 Viva Magenta 非凡洋红", "#BE3455"),
+    Swatch("2022 Very Peri 长春花蓝", "#6667AB"),
+    Swatch("2021 Illuminating 明亮黄", "#F5DF4D"),
+    Swatch("2021 Ultimate Gray 极致灰", "#939597"),
+    Swatch("2020 Classic Blue 经典蓝", "#0F4C81"),
+    Swatch("2019 Living Coral 活珊瑚橘", "#FF6F61"),
+    Swatch("2018 Ultra Violet 紫外光", "#5F4B8B"),
+    Swatch("2017 Greenery 草木绿", "#88B04B"),
+    Swatch("2016 Rose Quartz 水晶粉", "#F7CAC9"),
+    Swatch("2016 Serenity 宁静蓝", "#92A8D1"),
+    Swatch("2015 Marsala 玛萨拉酒红", "#955251"),
+    Swatch("2014 Radiant Orchid 璀璨紫兰花", "#B565A7"),
+    Swatch("2013 Emerald 翡翠绿", "#009B77"),
+    Swatch("2012 Tangerine Tango 探戈橘", "#DD4124"),
+    Swatch("2011 Honeysuckle 忍冬红", "#D94F70"),
+    Swatch("2010 Turquoise 绿松石", "#45B5AA"),
+    Swatch("2009 Mimosa 含羞草黄", "#F0C05A"),
+    Swatch("2008 Blue Iris 蓝鸢尾", "#5A5B9F"),
+    Swatch("2007 Chili Pepper 辣椒红", "#9B1B30"),
+    Swatch("2006 Sand Dollar 沙色", "#DECDBE"),
+    Swatch("2005 Blue Turquoise 蓝绿松石", "#53B0AE"),
+    Swatch("2004 Tigerlily 虎皮百合", "#E2583E"),
+    Swatch("2003 Aqua Sky 水色天空", "#7BC4C4"),
+    Swatch("2002 True Red 真红", "#BF1932"),
+    Swatch("2001 Fuchsia Rose 紫红玫瑰", "#C74375"),
+    Swatch("2000 Cerulean 千禧蓝", "#9BB7D4"),
+  )
+
+  /** 选中态与输入框读数只认这一份顺序：常用在前，潘通在后。 */
+  val PRESETS = COMMON_PRESETS + PANTONE_PRESETS
 
   private fun prefs(context: Context) = context.getSharedPreferences(PREFS_NAME, Context.MODE_PRIVATE)
 

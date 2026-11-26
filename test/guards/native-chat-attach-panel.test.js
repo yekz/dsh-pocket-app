@@ -36,7 +36,7 @@ test('加号面板顶部是图片 / 拍照 / 文件三按钮，下面四类静�
   assert.match(body, /"文件"/, '文件按钮');
   assert.match(body, /\/goal/, '目标 /goal 行');
   assert.match(body, /\/plan/, '计划 /plan 行');
-  assert.match(body, /\/permission/, '权限 /permission 行');
+  assert.doesNotMatch(body, /\/permission/, '权限命令已移到外部入口');
   assert.match(body, /\/acp/, '上下文 /acp 行');
 });
 

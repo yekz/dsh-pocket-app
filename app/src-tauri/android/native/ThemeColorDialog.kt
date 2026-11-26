@@ -27,6 +27,11 @@ class ThemeColorDialog(
   private val shell: ShellActions,
 ) : Dialog(activity) {
 
+  private companion object {
+    /** 两列：标签要写年份 + 英文名 + 中文名，一列放不下。 */
+    const val PANTONE_COLUMNS = 2
+  }
+
   private val palette: Theme.Palette get() = Theme.palette(context)
   private lateinit var input: EditText
   private lateinit var error: TextView
@@ -62,39 +67,9 @@ class ThemeColorDialog(
       background = Theme.rounded(p.surface, dp(16f).toFloat())
     }
     box.addView(Theme.text(activity, 16f, p.ink, bold = true).apply { text = "主题色" })
-    box.addView(Theme.text(activity, 12f, p.muted).apply {
-      text = "选一个预设色，或填十六进制色值。"
-      setPadding(0, dp(4f), 0, 0)
-    })
-
-    val row = LinearLayout(activity).apply {
-      orientation = LinearLayout.HORIZONTAL
-      setPadding(0, dp(14f), 0, 0)
-    }
-    ThemeColorPrefs.PRESETS.forEachIndexed { index, swatch ->
-      val cell = LinearLayout(activity).apply {
-        orientation = LinearLayout.VERTICAL
-        gravity = Gravity.CENTER_HORIZONTAL
-      }
-      val dot = View(activity).apply {
-        contentDescription = swatch.label
-      }
-      dots.add(dot)
-      cell.addView(dot, LinearLayout.LayoutParams(dp(32f), dp(32f)))
-      val label = Theme.text(activity, 11f, p.muted).apply { text = swatch.label }
-      labels.add(label)
-      cell.addView(label, LinearLayout.LayoutParams(ViewGroup.LayoutParams.WRAP_CONTENT, ViewGroup.LayoutParams.WRAP_CONTENT).apply {
-        topMargin = dp(6f)
-      })
-      cell.setOnClickListener {
-        input.setText(swatch.hex)
-        selectedIndex = index
-        error.visibility = View.GONE
-        paintSwatches()
-      }
-      row.addView(cell, LinearLayout.LayoutParams(0, ViewGroup.LayoutParams.WRAP_CONTENT, 1f))
-    }
-    box.addView(row, LinearLayout.LayoutParams(ViewGroup.LayoutParams.MATCH_PARENT, ViewGroup.LayoutParams.WRAP_CONTENT))
+    box.addView(buildCommonRow(p))
+    box.addView(sectionLabel("潘通年度色"))
+    box.addView(buildPantoneGrid(p))
     paintSwatches()
 
     input = EditText(activity).apply {
@@ -146,6 +121,80 @@ class ThemeColorDialog(
       addView(box, FrameLayout.LayoutParams(ViewGroup.LayoutParams.MATCH_PARENT, ViewGroup.LayoutParams.WRAP_CONTENT))
     }
     setContentView(scroller)
+  }
+
+  private fun sectionLabel(text: String): TextView = Theme.text(activity, 12f, palette.muted, bold = true).apply {
+    this.text = text
+    setPadding(0, dp(12f), 0, dp(4f))
+  }
+
+  private fun selectSwatch(index: Int, hex: String) {
+    input.setText(hex)
+    selectedIndex = index
+    error.visibility = View.GONE
+    paintSwatches()
+  }
+
+  /** 常用色左对齐，色块与文字并排，不拉伸占满整行。 */
+  private fun buildCommonRow(p: Theme.Palette): LinearLayout = LinearLayout(activity).apply {
+    orientation = LinearLayout.HORIZONTAL
+    gravity = Gravity.CENTER_VERTICAL
+    ThemeColorPrefs.COMMON_PRESETS.forEachIndexed { index, swatch ->
+      val cell = LinearLayout(activity).apply {
+        orientation = LinearLayout.HORIZONTAL
+        gravity = Gravity.CENTER_VERTICAL
+        setPadding(0, dp(8f), 0, dp(8f))
+        setOnClickListener { selectSwatch(index, swatch.hex) }
+      }
+      val dot = View(activity).apply { contentDescription = swatch.label }
+      dots.add(dot)
+      cell.addView(dot, LinearLayout.LayoutParams(dp(24f), dp(24f)))
+      val label = Theme.text(activity, 11f, p.muted).apply { text = swatch.label }
+      labels.add(label)
+      cell.addView(label, LinearLayout.LayoutParams(
+        ViewGroup.LayoutParams.WRAP_CONTENT, ViewGroup.LayoutParams.WRAP_CONTENT,
+      ).apply { leftMargin = dp(6f) })
+      addView(cell, LinearLayout.LayoutParams(
+        ViewGroup.LayoutParams.WRAP_CONTENT, ViewGroup.LayoutParams.WRAP_CONTENT,
+      ).apply { rightMargin = dp(12f) })
+    }
+  }
+
+  /** 29 条年度色按两列排，标签拆成「年份 + 英文名」和中文名两行。 */
+  private fun buildPantoneGrid(p: Theme.Palette): LinearLayout = LinearLayout(activity).apply {
+    orientation = LinearLayout.VERTICAL
+    val offset = ThemeColorPrefs.COMMON_PRESETS.size
+    ThemeColorPrefs.PANTONE_PRESETS.forEachIndexed { i, swatch ->
+      if (i % PANTONE_COLUMNS == 0) {
+        addView(LinearLayout(activity).apply { orientation = LinearLayout.HORIZONTAL },
+          LinearLayout.LayoutParams(ViewGroup.LayoutParams.MATCH_PARENT, ViewGroup.LayoutParams.WRAP_CONTENT))
+      }
+      val row = getChildAt(childCount - 1) as LinearLayout
+      val bits = swatch.label.split(' ')
+      val cell = LinearLayout(activity).apply {
+        orientation = LinearLayout.HORIZONTAL
+        gravity = Gravity.CENTER_VERTICAL
+        setPadding(dp(4f), dp(6f), dp(4f), dp(6f))
+        setOnClickListener { selectSwatch(offset + i, swatch.hex) }
+      }
+      val dot = View(activity).apply { contentDescription = swatch.label }
+      dots.add(dot)
+      cell.addView(dot, LinearLayout.LayoutParams(dp(20f), dp(20f)))
+      val texts = LinearLayout(activity).apply {
+        orientation = LinearLayout.VERTICAL
+        setPadding(dp(6f), 0, 0, 0)
+      }
+      val title = Theme.text(activity, 10.5f, p.muted).apply {
+        text = bits.take(3).joinToString(" ")
+      }
+      labels.add(title)
+      texts.addView(title)
+      texts.addView(Theme.text(activity, 9.5f, p.faint).apply {
+        text = bits.drop(3).joinToString(" ")
+      })
+      cell.addView(texts)
+      row.addView(cell, LinearLayout.LayoutParams(0, ViewGroup.LayoutParams.WRAP_CONTENT, 1f))
+    }
   }
 
   private fun paintSwatches() {
