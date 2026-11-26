@@ -101,12 +101,12 @@
 | 初始/换会话占位 | 进会话、未拿到投影 | `composerMeta = "等待响应"`（10.5f，居中，muted） | NativeChatView.kt:527-531,670 |
 | 统计未就绪 | `stats == null` 或 `ok != true` | 显示「等待统计」 | NativeChatView.kt:2155-2161 |
 | ① 轮/步 | `turns >= 0 && steps >= 0` | `"N 轮 M 步 · "`；缺字段则该段省略 | NativeChatView.kt:2162-2163,2170 |
-| ② 速度 | `tokPerSecond >= 0`（double，保留一位，去 .0） | `"X t/s"`；无值显示「— t/s」 | NativeChatView.kt:2165,2171,2178-2183 |
-| ③ 缓存命中 | `cacheHitPercent >= 0` | `"缓存 N%"`；无值「缓存 —」 | NativeChatView.kt:2166,2172 |
-| ④ 上下文占用 | `contextPercent >= 0` | `"上下文 N%"`；无值「上下文 —」 | NativeChatView.kt:2167,2173 |
-| ⑤ TTFT | `ttftAverageMs >= 0`，由端点按 `ttftMs / ttftSteps` 折算 | `"TTFT 0.3s"`（不足一分钟一位小数秒，长耗时用分秒）；缺样本整段省略，不画 0 | NativeChatView.kt:updateMeta / formatFirstTokenAvg |
+| ② TTFT | `ttftAverageMs >= 0`，由端点按 `ttftMs / ttftSteps` 折算 | `"TTFT 0.3"`（不足一分钟一位小数、不写「秒」字；长耗时用分秒）；缺样本整段省略，不画 0 | NativeChatView.kt:updateMeta / formatTtft |
+| ③ 速度 | `tokPerSecond >= 0`（double，保留一位，去 .0） | `"X t/s"`；无值显示「— t/s」 | NativeChatView.kt:2165,2171,2178-2183 |
+| ④ 缓存命中 | `cacheHitPercent >= 0` | `"缓存 N%"`；无值「缓存 —」 | NativeChatView.kt:2166,2172 |
+| ⑤ 上下文占用 | `contextPercent >= 0` | `"上下文 N%"`；无值「上下文 —」 | NativeChatView.kt:2167,2173 |
 | ⑥ token 用量（附加） | `contextUsedTokens >= 0 && contextWindow > 0` | `" · ~<used>/<win>"`（compact 缩写） | NativeChatView.kt:2168-2169,2174 |
-| 完整拼装 | 全部字段齐 | `N 轮 M 步 · X t/s · 缓存 N% · 上下文 N% · TTFT 0.3s · ~used/win` | NativeChatView.kt:updateMeta |
+| 完整拼装 | 全部字段齐 | `N 轮 M 步 · TTFT 0.3 · X t/s · 缓存 N% · 上下文 N% · ~used/win` | NativeChatView.kt:updateMeta |
 | 数据来源 | `GET /native/stats`，每 2.5s 轮询；失败保留上次读数不闪空白 | 投影端点由 `lib/native/session-stats.mjs` 折算（contextWindow 不在 usage 里，不反算；TTFT 取 sessionStats 的累计首 token 耗时除以有首 token 的步数） | NativeChatView.kt:97-98,673-683,2155；NativeStreamClient.kt:172-209 |
 
 stateLine（状态行，位于 meta 上方，9.5f muted，`GONE` 默认）：

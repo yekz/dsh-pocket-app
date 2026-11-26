@@ -1290,6 +1290,12 @@ class NativeChatView(private val activity: Activity, private val shell: ShellAct
     return formatTurnDuration(ms.toLong())
   }
 
+  /** 统计行的 TTFT：与总结卡同口径，但不写「秒」字——统计行每格都要短。 */
+  private fun formatTtft(ms: Double): String {
+    if (ms < 60_000.0) return String.format(Locale.US, "%.1f", ms.coerceAtLeast(0.0) / 1000.0)
+    return formatTurnDuration(ms.toLong())
+  }
+
   /**
    * 本轮总结卡：turn/end 后挂在当轮 block 末尾，随该轮滚动；换会话 msgRoot.removeAllViews 自动清。
    *
@@ -4407,10 +4413,10 @@ class NativeChatView(private val activity: Activity, private val shell: ShellAct
     val speed = if (tps >= 0.0) speedText(tps) + " t/s" else "— t/s"
     val cache = if (hit >= 0L) "缓存 " + hit.toString() + "%" else "缓存 —"
     val usage = if (used >= 0L && win > 0L) "~" + compact(used) + "/" + compact(win) else ""
-    // TTFT 与总结卡的「首 token 平均」同一口径：不到一分钟一位小数秒，长耗时用分秒。
-    val ttftText = if (ttft >= 0.0) "TTFT " + formatFirstTokenAvg(ttft) else ""
-    // 统计行：轮步 / t/s / 缓存 / token 用量 / TTFT，各段用「 · 」拼一次，不留空的段。
-    val parts = listOf(count, speed, cache, usage, ttftText).filter { it.isNotEmpty() }
+    // TTFT 紧跟轮步排第二：它是最常被盯的读数，放在速度前面。缺样本时整段省略。
+    val ttftText = if (ttft >= 0.0) "TTFT " + formatTtft(ttft) else ""
+    // 统计行：轮步 / TTFT / t/s / 缓存 / token 用量，各段用「 · 」拼一次，不留空的段。
+    val parts = listOf(count, ttftText, speed, cache, usage).filter { it.isNotEmpty() }
     val base = SpannableStringBuilder()
     base.append(parts.joinToString(" · "))
     if (ctx >= 0L) {

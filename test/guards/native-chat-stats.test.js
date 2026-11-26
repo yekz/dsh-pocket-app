@@ -45,6 +45,18 @@ test('updateMeta 把首 token 平均并进统计行', () => {
   assert.match(m, /if \([^)]*ttft[^)]*\)/, '缺 TTFT 时要跳过这一段，不能画 0');
 });
 
+test('TTFT 排在统计行第二项，读数不带「秒」字', () => {
+  const m = bodyOf(chat, 'private fun updateMeta()');
+  const parts = m.match(/val parts = listOf\(([^)]*)\)/);
+  assert.ok(parts, '统计行应有一处 listOf 拼装');
+  const cells = parts[1].split(',').map((cell) => cell.trim());
+  assert.deepEqual(cells.slice(0, 3), ['count', 'ttftText', 'speed'], 'TTFT 要紧跟轮步，排在第二项');
+  assert.doesNotMatch(m, /formatFirstTokenAvg\(/, '统计行不能复用总结卡带「秒」字的格式化');
+  const fmt = bodyOf(chat, 'private fun formatTtft(');
+  assert.ok(fmt.length > 0, '统计行要有独立的紧凑格式化');
+  assert.doesNotMatch(fmt, /秒/, '紧凑格式化不写「秒」字');
+});
+
 test('统计周期性刷新，随会话推进更新步数', () => {
   // 轮询调度已抽到 ChatSessionController，tick 取数经 onStatsTick 回调留在本页。
   const ctrl = readNative('ChatSessionController.kt');
