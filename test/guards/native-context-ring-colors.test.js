@@ -1,4 +1,5 @@
-// 统计行：去掉延时与「文 N」数字；圆环按 1/3、2/3 分档着色，缩小并垂直居中。
+// 统计行：去掉延时与「文 N」数字；圆环按 1/3、2/3 分档着色，缩小并垂直居中，
+// 与前面的用量留出可见间距；整行数字用等宽字面。
 import { test } from 'node:test';
 import assert from 'node:assert/strict';
 import { readNative } from '../helpers/native-source.js';
@@ -31,7 +32,19 @@ test('圆环按 1/3、2/3 阈值分绿/陶土/红', () => {
 test('圆环缩小、左边留距、垂直居中', () => {
   const src = chat();
   assert.match(src, /Theme\.dp\(activity, 10f\)/, '圆环尺寸 10dp');
-  assert.match(src, /append\("   "\)/, '左边留三个空格与用量分开');
+  const block = src.slice(src.indexOf('if (ctx >= 0L) {'), src.indexOf('metaBase = base'));
+  const gapAt = block.search(/base\.append\(" +"\)/);
+  const markAt = block.indexOf('val ringStart = base.length');
+  assert.ok(gapAt >= 0, '圆环前要追加空格');
+  assert.ok(gapAt < markAt, '空格得写在 span 之前；span 覆盖的字符被圆环绘制替代，写在里面看不见');
+  assert.match(block, /ringStart, base\.length/, 'span 只覆盖占位字符');
+});
+
+test('统计行数字用等宽字面', () => {
+  const src = chat();
+  assert.match(src,
+    /composerMeta = Theme\.text\(activity, 10\.5f, palette\.muted, Theme\.Face\.MONO\)/,
+    '统计行用 MONO 字面，数字等宽');
 });
 
 test('圆环 span 按 fontMetrics 垂直居中', () => {

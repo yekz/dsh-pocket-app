@@ -756,7 +756,7 @@ class NativeChatView(private val activity: Activity, private val shell: ShellAct
       ViewGroup.LayoutParams.MATCH_PARENT, ViewGroup.LayoutParams.WRAP_CONTENT,
     ))
     stateLine = Theme.text(activity, 9.5f, palette.muted).apply { visibility = View.GONE }
-    composerMeta = Theme.text(activity, 10.5f, palette.muted).apply {
+    composerMeta = Theme.text(activity, 10.5f, palette.muted, Theme.Face.MONO).apply {
       gravity = Gravity.CENTER
       text = "等待响应"
       minimumHeight = Theme.dp(activity, 28f)
@@ -4457,9 +4457,10 @@ class NativeChatView(private val activity: Activity, private val shell: ShellAct
     val base = SpannableStringBuilder()
     base.append(parts.joinToString(" · "))
     if (ctx >= 0L) {
+      // 圆环与用量之间留一格：空格得在 span 外，span 覆盖的字符会被圆环绘制替代。
+      base.append(" ")
       val ringStart = base.length
-      // 圆环与前面的用量之间留一点间距，别贴在一起。
-      base.append("   ")
+      base.append(" ")
       base.setSpan(
         ContextRingSpan(ctx.toInt(), contextRingColor(ctx.toInt()), Theme.palette(activity).lineStrong,
           Theme.dp(activity, 10f)),
