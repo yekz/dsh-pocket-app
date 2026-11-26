@@ -47,8 +47,8 @@ test('团队行、搜索框、快捷词文字左沿都落在供应商行的 14dp
   const quick = bodyOf(panel, 'private fun buildQuickSearches(');
   assert.match(
     quick,
-    /setMargins\(Theme\.dp\(activity, 4f\), Theme\.dp\(activity, 2f\), Theme\.dp\(activity, 4f\), 0\)/,
-    '快捷词 4dp margin + 10dp chip 内边距 = 14dp',
+    /setMargins\(Theme\.dp\(activity, 4f\), Theme\.dp\(activity, 2f\), Theme\.dp\(activity, 4f\), Theme\.dp\(activity, 6f\)\)/,
+    '快捷词左右 4dp 保持 14dp 文字轨，底部留 6dp 与供应商行分开',
   );
 });
 

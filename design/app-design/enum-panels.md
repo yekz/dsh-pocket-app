@@ -12,7 +12,7 @@
 | 情况名 | 触发条件 | 显示内容 | 源码 |
 |---|---|---|---|
 | 面板标题 | 点模型胶囊 | 不画面板标题，也不画当前模型抬头；当前项由列表里的勾表示 | NativeChatView.kt `showModelPanel` |
-| 顶部对齐 | 面板打开 | 团队开关 / 搜索框 / 快捷词文字左沿都落在供应商行的 14dp；团队开关行下方留 10dp 与搜索区分隔。副标题用短文案：开启「队友可领任务，共享任务板」，关闭「复杂任务可分给队友并行」 | NativeInlinePanel.kt `buildCard` / `buildSearch` / `buildQuickSearches`；NativeChatView.kt `teamRow` |
+| 顶部对齐 | 面板打开 | 团队开关 / 搜索框 / 快捷词文字左沿都落在供应商行的 14dp；团队开关行下方留 10dp 与搜索区分隔，快捷词行底部留 6dp、与供应商分组标题合计 10dp。副标题用短文案：开启「队友可领任务，共享任务板」，关闭「复杂任务可分给队友并行」 | NativeInlinePanel.kt `buildCard` / `buildSearch` / `buildQuickSearches`；NativeChatView.kt `teamRow` |
 | 开关轨道 | 面板打开 | 开启态用 40% alpha 陶土色，关闭态用 lineStrong；不用 14% alpha 的 clayWash，浅色纸面上几乎看不见 | NativeInlinePanel.kt `buildToggle` / `clayTrack` |
 | 搜索框 | `searchHint="搜索模型"` | 单行 EditText，输入触发 `onQueryChanged` 重建分组 | NativeInlinePanel.kt:206-227；NativeChatView.kt:2514-2515 |
 | 快捷词 | `quickSearches` 非空 | `V4.1`、`flash`、`free`、`hy4`。点击填入搜索框并触发过滤 | NativeChatView.kt `showModelPanel`；NativeInlinePanel.kt `quickSearches` |

@@ -355,9 +355,10 @@ internal class NativeInlinePanel(
       gravity = Gravity.CENTER_VERTICAL
       layoutParams = LinearLayout.LayoutParams(
         LinearLayout.LayoutParams.MATCH_PARENT, LinearLayout.LayoutParams.WRAP_CONTENT,
-      ).apply { setMargins(Theme.dp(activity, 4f), Theme.dp(activity, 2f), Theme.dp(activity, 4f), 0) }
+      ).apply { setMargins(Theme.dp(activity, 4f), Theme.dp(activity, 2f), Theme.dp(activity, 4f), Theme.dp(activity, 6f)) }
     }
     // 4dp margin + 10dp chip 内边距 = 14dp，让快捷词文字也落在供应商行那条线上。
+    // 底部 6dp 加分组标题自带 4dp topMargin，胶囊与供应商行之间留 10dp。
     for (word in config.quickSearches) {
       row.addView(Theme.text(activity, 11f, palette.clayText).apply {
         text = word
