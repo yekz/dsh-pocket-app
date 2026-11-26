@@ -11,6 +11,7 @@ import android.text.style.TypefaceSpan
 import android.util.TypedValue
 import android.view.View
 import android.widget.TextView
+import kotlin.math.pow
 
 /**
  * 原生壳的设计变量：与 app/src/style.css 的 :root 一一对应。
@@ -231,9 +232,71 @@ object Theme {
     themeOverride = null
   }
 
+  /**
+   * 全壳取色的唯一出口。
+   *
+   * 自定义色只覆盖强调四档，其余语义色（绿/红/蓝、纸面、线条）仍按日夜取各自的
+   * 默认值。这样选了蓝色也不会把「完成绿」「受阻红」一起带偏。
+   */
   fun palette(context: Context): Palette {
     ensureFonts(context)
-    return if (isDark(context)) dark else light
+    val night = isDark(context)
+    val base = if (night) dark else light
+    val custom = ThemeColorPrefs.custom(context) ?: return base
+    return accentPalette(base, custom, night)
+  }
+
+  /**
+   * 从用户色派生 clay / clayDeep / clayWash / clayText 四档。
+   *
+   * clay 用原色；wash 沿用默认调色板的 alpha，深/浅两份不一样；
+   * deep 是深一档图形色；text 要压在纸面上读得清，按对比度循环调光而不是写死档数。
+   */
+  private fun accentPalette(base: Palette, accent: Int, dark: Boolean): Palette {
+    val rgb = accent and 0x00FFFFFF
+    val washAlpha = if (dark) 0x29 else 0x24
+    return base.copy(
+      clay = 0xFF000000.toInt() or rgb,
+      clayWash = (washAlpha shl 24) or rgb,
+      clayDeep = shade(accent, if (dark) 0.14f else -0.14f, -0.04f),
+      clayText = readableAccent(accent, base.paper, dark),
+    )
+  }
+
+  /** 按 HSV 调明度与饱和度：深浅主题走相反方向，不会算出负数或越过 1。 */
+  private fun shade(color: Int, valueDelta: Float, satDelta: Float): Int {
+    val hsv = FloatArray(3)
+    Color.colorToHSV(color, hsv)
+    hsv[1] = (hsv[1] + satDelta).coerceIn(0f, 1f)
+    hsv[2] = (hsv[2] + valueDelta).coerceIn(0.05f, 1f)
+    return Color.HSVToColor(Color.alpha(color), hsv)
+  }
+
+  /** 标题用的文字色：至少 4.5:1 才停，深色主题往亮处调，浅色主题往暗处调。 */
+  private fun readableAccent(accent: Int, paper: Int, dark: Boolean): Int {
+    var candidate = accent
+    repeat(24) {
+      if (contrast(candidate, paper) >= 4.5f) return candidate
+      candidate = shade(candidate, if (dark) 0.06f else -0.06f, 0f)
+    }
+    return candidate
+  }
+
+  /** WCAG 相对亮度算对比。文字色压在纸面上要过 AA 正文档。 */
+  private fun contrast(a: Int, b: Int): Float {
+    val la = luminance(a)
+    val lb = luminance(b)
+    return (maxOf(la, lb) + 0.05f) / (minOf(la, lb) + 0.05f)
+  }
+
+  private fun luminance(color: Int): Float {
+    fun channel(value: Int): Float {
+      val c = value / 255f
+      return if (c <= 0.03928f) c / 12.92f else ((c + 0.055f) / 1.055f).pow(2.4f)
+    }
+    return 0.2126f * channel(Color.red(color)) +
+      0.7152f * channel(Color.green(color)) +
+      0.0722f * channel(Color.blue(color))
   }
 
   fun isDark(context: Context): Boolean {

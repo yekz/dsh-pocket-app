@@ -38,6 +38,7 @@ class SettingsView(
 
   /** 底栏右侧的当前值：跟着数据变，所以提出来单独改文本。 */
   private val versionValue = rowValue()
+  private val themeValue = rowValue()
   private val notifyValue = rowValue()
 
   /** 上一次画进卡片区的读数指纹。后台每 10 秒推一次状态，读数没变就别换按钮。 */
@@ -129,6 +130,11 @@ class SettingsView(
       }
     }
     footer.addView(updateRow, LinearLayout.LayoutParams(ViewGroup.LayoutParams.MATCH_PARENT, ViewGroup.LayoutParams.WRAP_CONTENT))
+    footer.addView(divider())
+
+    val themeRow = settingRow("主题色", themeValue)
+    themeRow.setOnClickListener { ThemeColorDialog(activity, shell).show() }
+    footer.addView(themeRow, LinearLayout.LayoutParams(ViewGroup.LayoutParams.MATCH_PARENT, ViewGroup.LayoutParams.WRAP_CONTENT))
     footer.addView(divider())
 
     val notifyRow = settingRow("通知与权限", notifyValue)
@@ -342,6 +348,10 @@ class SettingsView(
   private fun renderFooter() {
     val version = shell.bootstrap.version
     versionValue.text = if (version.isBlank()) "—" else version
+
+    // 主题色是 App 级偏好，和当前连着哪台电脑无关。
+    val accent = ThemeColorPrefs.custom(activity)
+    themeValue.text = if (accent == null) "陶土" else ThemeColorPrefs.currentHex(activity)
 
     // 通知是 App 级偏好，显示的是本地总开关，和当前连着哪台电脑无关。
     notifyValue.text = if (NotifyPrefs.enabled(activity)) "已开" else "已关"
