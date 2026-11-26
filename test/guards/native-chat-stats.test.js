@@ -37,6 +37,14 @@ test('updateMeta 读投影字段，不再读 usage.contextWindow', () => {
   assert.doesNotMatch(m, /u\.opt(L|Double|String)\("contextWindow"/, '不得再从 usage 变量算 contextWindow（SSE 从不带这个字段）');
 });
 
+test('updateMeta 把首 token 平均并进统计行', () => {
+  const m = bodyOf(chat, 'private fun updateMeta()');
+  assert.ok(m.length > 0, 'updateMeta 必须存在');
+  assert.ok(m.includes('ttftAverageMs'), '统计行要读端点折出的 TTFT 字段');
+  assert.ok(/TTFT/.test(m), '统计行要有 TTFT 标签，不能只画数值');
+  assert.match(m, /if \([^)]*ttft[^)]*\)/, '缺 TTFT 时要跳过这一段，不能画 0');
+});
+
 test('统计周期性刷新，随会话推进更新步数', () => {
   // 轮询调度已抽到 ChatSessionController，tick 取数经 onStatsTick 回调留在本页。
   const ctrl = readNative('ChatSessionController.kt');

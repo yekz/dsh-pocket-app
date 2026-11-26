@@ -4299,6 +4299,8 @@ class NativeChatView(private val activity: Activity, private val shell: ShellAct
     val steps = s.optLong("steps", -1L)
     // tok/s 是小数：宿主投影给 201.4，optLong 会截成 201，读数对不上桌面端。
     val tps = s.optDouble("tokPerSecond", -1.0)
+    // 首 token 平均由端点折好（ttftMs / ttftSteps），这里只负责显示；缺样本时端点给 null，JSON 里读不到就是缺省。
+    val ttft = s.optDouble("ttftAverageMs", -1.0)
     val hit = s.optLong("cacheHitPercent", -1L)
     val ctx = s.optLong("contextPercent", -1L)
     val used = s.optLong("contextUsedTokens", -1L)
@@ -4307,8 +4309,10 @@ class NativeChatView(private val activity: Activity, private val shell: ShellAct
     val speed = if (tps >= 0.0) speedText(tps) + " t/s" else "— t/s"
     val cache = if (hit >= 0L) "缓存 " + hit.toString() + "%" else "缓存 —"
     val usage = if (used >= 0L && win > 0L) "~" + compact(used) + "/" + compact(win) else ""
-    // 统计行：轮步 / t/s / 缓存 / token 用量，各段用「 · 」拼一次，不留空的段。
-    val parts = listOf(count, speed, cache, usage).filter { it.isNotEmpty() }
+    // TTFT 与总结卡的「首 token 平均」同一口径：不到一分钟一位小数秒，长耗时用分秒。
+    val ttftText = if (ttft >= 0.0) "TTFT " + formatFirstTokenAvg(ttft) else ""
+    // 统计行：轮步 / t/s / 缓存 / token 用量 / TTFT，各段用「 · 」拼一次，不留空的段。
+    val parts = listOf(count, speed, cache, usage, ttftText).filter { it.isNotEmpty() }
     val base = SpannableStringBuilder()
     base.append(parts.joinToString(" · "))
     if (ctx >= 0L) {

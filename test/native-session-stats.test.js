@@ -30,6 +30,31 @@ test('投影齐全时四个值都算对', () => {
   assert.equal(stats.contextWindow, 200000);
 });
 
+test('首 token 用时按有首 token 的步求平均', () => {
+  const stats = foldSessionStats(fullValues());
+  assert.equal(stats.ttftAverageMs, 75, '300 ms / 4 步 = 75 ms');
+
+  const fine = fullValues();
+  fine.sessionStats = { ...fine.sessionStats, ttftMs: 325, ttftSteps: 2 };
+  assert.equal(foldSessionStats(fine).ttftAverageMs, 162.5, '保留一位小数，不吞掉 162.5 ms');
+});
+
+test('首 token 用时缺样本时是 null，不画 0 或 Infinity', () => {
+  assert.equal(foldSessionStats({}).ttftAverageMs, null, '整块缺失时没有 TTFT');
+
+  const noSteps = fullValues();
+  noSteps.sessionStats.ttftSteps = 0;
+  assert.equal(foldSessionStats(noSteps).ttftAverageMs, null, '0 步不能除出 Infinity');
+
+  const noMs = fullValues();
+  delete noMs.sessionStats.ttftMs;
+  assert.equal(foldSessionStats(noMs).ttftAverageMs, null, '缺总耗时时不能退成 0 ms');
+
+  const negative = fullValues();
+  negative.sessionStats.ttftMs = -1;
+  assert.equal(foldSessionStats(negative).ttftAverageMs, null, '负耗时按缺省处理');
+});
+
 test('contextWindow 缺省时上下文百分比是 null 而不是 0', () => {
   const values = fullValues();
   delete values.contextPressure.contextWindow;
@@ -136,6 +161,7 @@ test('端点回 {ok:true, stats} 并带 no-store', async () => {
   assert.equal(body.ok, true);
   assert.equal(body.stats.tokPerSecond, 183);
   assert.equal(body.stats.cacheHitPercent, 80);
+  assert.equal(body.stats.ttftAverageMs, 75, '统计端点要带首 token 平均，壳不用另拉总结卡');
 });
 
 test('端点缺 sessionId 时回 400', async () => {
