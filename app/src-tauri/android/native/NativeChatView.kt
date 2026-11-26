@@ -333,13 +333,13 @@ class NativeChatView(private val activity: Activity, private val shell: ShellAct
   private var modelGroupsJson = JSONArray()
   /** 模型面板当前的搜索词：开关团队后按同一关键词重画，不能把用户刚敲的字吞掉。 */
   private var modelQuery = ""
-  /** 智能体团队：宿主已装团队服务才显示开关；启用后输入栏模型胶囊左侧画团队图标。 */
+  /** 智能体团队：宿主已装团队服务才显示开关；输入栏模型胶囊左侧常驻团队图标。 */
   private var teamAvailable = false
   private var teamEnabled = false
   /** 写开关在途：挡连点，避免两次请求互相覆盖。 */
   private var teamSaving = false
-  /** 团队图标：只有「已启用」才显示，未启用与不可用都整块不占位。 */
-  private lateinit var teamIcon: View
+  /** 团队图标常驻：本会话有共享任务上主题色，否则默认色；开关状态只在模型面板里画。 */
+  private lateinit var teamIcon: Glyphs.Team
 
 
 
@@ -594,13 +594,12 @@ class NativeChatView(private val activity: Activity, private val shell: ShellAct
       addView(lines, LinearLayout.LayoutParams(0, ViewGroup.LayoutParams.WRAP_CONTENT, 1f))
       setOnClickListener { openModelSheet() }
     }
-    // 团队图标：只有智能体团队启用后才出现，落在模型胶囊左侧；未启用时不占位。
-    teamIcon = Glyphs.Team(activity, palette.clayText, 15f)
-    teamIcon.contentDescription = "智能体团队已启用"
-    teamIcon.visibility = View.GONE
+    // 团队图标常驻，落在模型胶囊左侧：颜色只说本会话有没有共享任务，不说开关状态。
+    teamIcon = Glyphs.Team(activity, palette.ink2, 15f)
     bar.addView(teamIcon, LinearLayout.LayoutParams(
       ViewGroup.LayoutParams.WRAP_CONTENT, ViewGroup.LayoutParams.WRAP_CONTENT,
     ).apply { marginStart = Theme.dp(activity, 6f) })
+    applyTeamChip()
     bar.addView(modelChip)
 
     sendIcon = Glyphs.Send(activity, palette.paper, 17f)
@@ -1060,11 +1059,10 @@ class NativeChatView(private val activity: Activity, private val shell: ShellAct
     clearSessionImageRow()
     sessionImageStrip.visibility = View.GONE
     input.setText("")
-    // 团队状态属于会话：换会话先收图标与开关，等 team.get 回包再按这条会话画。
+    // 团队开关属于会话：换会话先复位开关，等 team.get 回包再按这条会话画。
     teamAvailable = false
     teamEnabled = false
     modelQuery = ""
-    if (::teamIcon.isInitialized) applyTeamChip()
     // 换会话必须丢掉上一会话的待发图片，否则 collapseComposer 会因附件还在拒绝收起。
     clearAttachments()
     collapseComposer()
@@ -1084,6 +1082,8 @@ class NativeChatView(private val activity: Activity, private val shell: ShellAct
     // 统计属于会话：不清会让上一会话的轮步/tok-s 继续挂在底栏，
     // 本页按 stats.turns 拉回合总结时也会用上一会话的轮号。
     stats = null
+    // 团队图标跟着会话走：上一会话的共享任务数不能留到这一条上。
+    applyTeamChip()
     metaBase = "等待统计"
     state("")
     composerMeta.text = "等待响应"
@@ -1100,6 +1100,7 @@ class NativeChatView(private val activity: Activity, private val shell: ShellAct
       session.pollDone(ChatSessionController.POLL_STATS, sessionId)
       if (result != null && session.belongsTo(sessionId)) {
         stats = result
+        applyTeamChip()
         updateMeta()
       }
     }
@@ -4448,15 +4449,24 @@ class NativeChatView(private val activity: Activity, private val shell: ShellAct
       if (!result.optBoolean("ok") || shell.currentSessionId != sessionId) return@post
       teamAvailable = result.optBoolean("available", false)
       teamEnabled = result.optBoolean("enabled", false)
-      applyTeamChip()
       if (inlinePanel.isOpen()) showModelPanel()
     } }
   }
 
-  /** 团队图标只表达「已启用」：不可用与关着都不画，不拿灰图标占位。 */
+  /**
+   * 团队图标只说一件事：本会话有没有共享任务。
+   *
+   * 读壳里的 /live 快照而不是 /native/stats——后者只有轮步、token 与上下文，不带
+   * 共享任务数。开关「开」但还没派任务不算真用了团队，所以颜色不读 teamEnabled。
+   * 图标常驻，有任务上主题色，没有回默认色。
+   */
   private fun applyTeamChip() {
     if (!::teamIcon.isInitialized) return
-    teamIcon.visibility = if (teamAvailable && teamEnabled) View.VISIBLE else View.GONE
+    val sessionId = shell.currentSessionId
+    val used = sessionId.isNotEmpty() && shell.teamTaskTotal(sessionId) > 0
+    teamIcon.setColor(if (used) palette.clayText else palette.ink2)
+    teamIcon.contentDescription = if (used) "当前会话用了智能体团队" else "当前会话未用智能体团队"
+    teamIcon.visibility = View.VISIBLE
   }
 
   /**
@@ -4470,7 +4480,6 @@ class NativeChatView(private val activity: Activity, private val shell: ShellAct
     teamSaving = true
     val previous = teamEnabled
     teamEnabled = enabled
-    applyTeamChip()
     if (inlinePanel.isOpen()) showModelPanel()
     val body = JSONObject()
       .put("action", "team.set").put("sessionId", sessionId).put("enabled", enabled)
@@ -4478,7 +4487,6 @@ class NativeChatView(private val activity: Activity, private val shell: ShellAct
       teamSaving = false
       if (!result.optBoolean("ok")) {
         teamEnabled = previous
-        applyTeamChip()
         if (inlinePanel.isOpen()) showModelPanel()
         val why = result.optJSONObject("error")?.optString("message", "").orEmpty()
         Toast.makeText(
@@ -4490,7 +4498,6 @@ class NativeChatView(private val activity: Activity, private val shell: ShellAct
       }
       teamAvailable = result.optBoolean("available", teamAvailable)
       teamEnabled = result.optBoolean("enabled", enabled)
-      applyTeamChip()
       if (inlinePanel.isOpen()) showModelPanel()
     } }
   }

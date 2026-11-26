@@ -163,6 +163,8 @@ class NativeShell(
 
   /** 最近一拍的完整读数。浮窗开着时每拍都拿它重画，不重发请求。 */
   private var liveSnapshot: LiveSnapshot? = null
+  /** 这份读数属于哪条会话：晚到的旧回包不能给新会话上色。 */
+  private var liveSnapshotSessionId: String = ""
 
   /** 浮窗是否开着。收起动画要 140ms，用视图可见性当状态会让动画中途再点变成空转。 */
   private var livePanelOpen = false
@@ -1342,6 +1344,7 @@ class NativeShell(
     val sessionId = currentSessionId
     if (sessionId.isEmpty()) {
       liveSnapshot = null
+      liveSnapshotSessionId = ""
       footBar?.renderLive(null, null)
       // 会话都没了，目标态一并熄掉，靶心不能留在上一拍的状态。
       footBar?.renderGoal(false)
@@ -1385,6 +1388,7 @@ class NativeShell(
         )
       } else null
       liveSnapshot = snapshot
+      liveSnapshotSessionId = sessionId
       // 目标靶心两处共用同一信号：进行中或受阻才算 active，暂停/完成就熄掉。
       val goalActive = snapshot.goal != null && snapshot.goal.phase != "complete"
       activity.runOnUiThread {
@@ -1710,6 +1714,15 @@ class NativeShell(
   }
 
   override fun isLivePanelOpen(): Boolean = livePanelOpen
+
+  /**
+   * 本会话共享任务条数，给输入栏团队图标上色。
+   *
+   * 与底栏同一份 /live 快照，不另发请求；快照带取数时的会话 id，旧会话晚到的回包
+   * 不能让新会话的图标亮起来。没有快照（还没取到或没有会话）按 0，走默认色。
+   */
+  override fun teamTaskTotal(sessionId: String): Int =
+    if (sessionId.isNotEmpty() && sessionId == liveSnapshotSessionId) liveSnapshot?.team?.total ?: 0 else 0
 
   /**
    * 页面报上「现在看的是哪条会话」。

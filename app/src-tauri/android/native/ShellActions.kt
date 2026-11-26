@@ -76,6 +76,8 @@ interface ShellActions {
   fun toggleLivePanel()
   fun closeLivePanel()
   fun isLivePanelOpen(): Boolean
+  /** 本会话的共享任务条数：输入栏团队图标据此上色；快照不属于这条会话时给 0。 */
+  fun teamTaskTotal(sessionId: String): Int
   fun isLandscape(): Boolean
   fun setLandscape(on: Boolean)
   fun openExternal(url: String)
