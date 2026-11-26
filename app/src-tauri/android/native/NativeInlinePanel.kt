@@ -172,7 +172,7 @@ internal class NativeInlinePanel(
     // 内联面板贴输入区上方，不走容器默认的贴底定位，只复用它的两层 View 与配色。
     container.paint()
     container.scrim.setOnClickListener { dismiss() }
-    // 内容卡片（paper 底）挂进外壳的滚动容器，滚动条贴外框右缘；
+    // 内容卡片（paper 底）挂进外壳的滚动容器，滚动条由外壳永久关掉；
     // 左右下各留 8dp 包围，与底栏浮窗的 cards 内边距一致。
     container.scroller.removeAllViews()
     container.scroller.addView(panel, FrameLayout.LayoutParams(
@@ -277,7 +277,6 @@ internal class NativeInlinePanel(
     params.height = panelHeight
     params.topMargin = maxOf(minTopPx, refTopPx - mountTopPx - panelHeight - gapPx)
     sheet.layoutParams = params
-    container.scroller.isVerticalScrollBarEnabled = overflow
   }
 
   /** 构造面板卡片：标题 + 可选搜索框 + 分组列表，整体是可滚动的 LinearLayout。 */

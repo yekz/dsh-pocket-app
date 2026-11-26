@@ -20,7 +20,7 @@ internal class SheetContainer(private val activity: Activity) {
 
   val scrim: View = View(activity)
   val sheet: LinearLayout = LinearLayout(activity)
-  /** 滚动容器直接挂 sheet：滚动条贴外框右缘，不贴内层内容卡片。 */
+  /** 滚动容器直接挂 sheet：滚动条永久隐藏，内容超出仍可滚。 */
   val scroller: ScrollView = ScrollView(activity)
   val grab: LinearLayout = LinearLayout(activity)
   private val grabLine: View = View(activity)
@@ -45,6 +45,9 @@ internal class SheetContainer(private val activity: Activity) {
       FrameLayout.LayoutParams.MATCH_PARENT, FrameLayout.LayoutParams.WRAP_CONTENT,
     ))
 
+    // 浮窗不画滚动条：卡片右缘的一根细条很显眼，内容多时靠视口封顶与越界回弹提示还能滚。
+    scroller.isVerticalScrollBarEnabled = false
+    scroller.isHorizontalScrollBarEnabled = false
     // 保留越过边界的回弹提示：内容超出一屏时用户要能看出「还能滚」，关掉 overscroll 就没了这个信号。
     scroller.overScrollMode = View.OVER_SCROLL_IF_CONTENT_SCROLLS
     sheet.addView(scroller, LinearLayout.LayoutParams(
