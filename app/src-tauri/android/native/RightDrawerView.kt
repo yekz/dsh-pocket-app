@@ -271,11 +271,12 @@ class RightDrawerView(context: Context, private val shell: ShellActions) : Frame
     return box
   }
 
-  /** 一行项目信息：左标签、右值；长路径单行省略，不把抽屉撑宽。 */
+  /** 一行项目信息：左标签贴首行，右值按剩余宽度折行，长路径完整可见。 */
   private fun projectRow(labelText: String, valueText: String): View {
     val row = LinearLayout(context).apply {
       orientation = LinearLayout.HORIZONTAL
-      gravity = Gravity.CENTER_VERTICAL
+      // 值会折成多行，标签对齐第一行，不跟着整块垂直居中。
+      gravity = Gravity.TOP
       setPadding(0, Theme.dp(context, 4f), 0, Theme.dp(context, 4f))
     }
     val label = Theme.text(context, 11f, p.muted, Theme.Face.SANS)
@@ -283,8 +284,7 @@ class RightDrawerView(context: Context, private val shell: ShellActions) : Frame
     row.addView(label, LinearLayout.LayoutParams(Theme.dp(context, 76f), LayoutParams.WRAP_CONTENT))
     val value = Theme.text(context, 12.5f, p.ink, Theme.Face.MONO)
     value.text = valueText.ifBlank { "—" }
-    value.isSingleLine = true
-    value.ellipsize = android.text.TextUtils.TruncateAt.END
+    // 不设 singleLine / ellipsize：路径比抽屉宽时折行，避免末尾变成省略号。
     row.addView(value, LinearLayout.LayoutParams(0, LayoutParams.WRAP_CONTENT, 1f))
     return row
   }
