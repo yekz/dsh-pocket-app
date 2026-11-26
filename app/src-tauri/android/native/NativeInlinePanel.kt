@@ -64,11 +64,20 @@ internal class NativeInlinePanel(
     val trailing: String? = null,
   )
 
+  /** 顶部动作：等宽大按钮，icon 取 Glyphs 的三枚 24 网格图标键。 */
+  data class TopAction(
+    val label: String,
+    val icon: String,
+    val onClick: () -> Unit,
+  )
+
   /** 面板的完整描述。searchHint 为空时不显示搜索框。 */
   data class PanelConfig(
     val title: String,
     val header: String? = null,
     val searchHint: String? = null,
+    /** 顶部等宽动作行：加号面板的图片 / 拍照 / 文件。 */
+    val topActions: List<TopAction> = emptyList(),
     val groups: List<Group>,
     val onQueryChanged: ((String) -> Unit)? = null,
     /** 搜索框下的快捷词，点击填入搜索框并触发过滤。 */
@@ -172,18 +181,17 @@ internal class NativeInlinePanel(
     // 内联面板贴输入区上方，不走容器默认的贴底定位，只复用它的两层 View 与配色。
     container.paint()
     container.scrim.setOnClickListener { dismiss() }
-    // 小窗挂进大窗的滚动容器，滚动条由外壳永久关掉；四边同一个留白，不贴任一边。
-    // ScrollView 会吞掉 child 的 bottomMargin：滚到底时卡片下沿贴住外壳，看不到留白。
-    // 底边留白改由 scroller 自己的 paddingBottom 提供，它属于视口，滚动到不了这一层。
+    // 完整的大框套小框：8dp 留白由外壳四边统一给，小窗只管自己内容，不带边距。
+    // 顶部把手在这种结构里会多占一条，直接收掉，让小窗四周等距。
+    container.grab.visibility = View.GONE
+    container.sheet.setPadding(
+      Theme.dp(activity, DOCK_PAD_DP), Theme.dp(activity, DOCK_PAD_DP),
+      Theme.dp(activity, DOCK_PAD_DP), Theme.dp(activity, DOCK_PAD_DP),
+    )
     container.scroller.removeAllViews()
-    container.scroller.setPadding(0, 0, 0, Theme.dp(activity, DOCK_PAD_DP))
     container.scroller.addView(panel, FrameLayout.LayoutParams(
       FrameLayout.LayoutParams.MATCH_PARENT, FrameLayout.LayoutParams.WRAP_CONTENT,
-    ).apply {
-      leftMargin = Theme.dp(activity, DOCK_PAD_DP)
-      rightMargin = Theme.dp(activity, DOCK_PAD_DP)
-      topMargin = Theme.dp(activity, DOCK_PAD_DP)
-    })
+    ))
     root.addView(container.scrim, FrameLayout.LayoutParams(
       FrameLayout.LayoutParams.MATCH_PARENT, FrameLayout.LayoutParams.MATCH_PARENT,
     ))
@@ -228,8 +236,9 @@ internal class NativeInlinePanel(
       chrome += child.measuredHeight + (lp?.topMargin ?: 0) + (lp?.bottomMargin ?: 0)
     }
 
-    val grab = container.grabHeight()
-    val head = grab + Theme.dp(activity, DOCK_PAD_DP)
+    // 把手已收起，上方 8dp 由外壳 paddingTop 提供，不再额外算高度。
+    val grab = 0
+    val head = Theme.dp(activity, DOCK_PAD_DP)
     var listH = 0
     var shown = 0
     if (list != null) {
@@ -272,10 +281,10 @@ internal class NativeInlinePanel(
     val viewportHeight = if (overflow) {
       cardHeight - panel.paddingBottom
     } else {
-      cardHeight + Theme.dp(activity, DOCK_PAD_DP)
+      cardHeight
     }
-    // 大窗高度 = 视口 + 抓手 + 小窗上方留白。漏掉上留白会把卡片顶边压进抓手，底边也跟着溢出。
-    val panelHeight = (viewportHeight + grab + Theme.dp(activity, DOCK_PAD_DP))
+    // 大窗高度 = 视口 + 外壳上下各 8dp 留白。抓手已收起，不再单独占高。
+    val panelHeight = (viewportHeight + Theme.dp(activity, DOCK_PAD_DP) * 2)
       .coerceAtLeast(floor).coerceAtMost(maxOf(available, floor))
     val params = sheet.layoutParams as? FrameLayout.LayoutParams ?: return
     params.height = panelHeight
@@ -331,6 +340,9 @@ internal class NativeInlinePanel(
         })
       }
 
+      if (config.topActions.isNotEmpty()) {
+        addView(buildTopActions(config))
+      }
       if (config.searchHint != null) {
         addView(buildSearch(config))
       }
@@ -357,6 +369,44 @@ internal class NativeInlinePanel(
     groups.forEach { group -> addGroup(host, group) }
     // 行数变了，高度必须跟着重算：指令组后到时沿用旧高度会把最后一行切在视口底边。
     layoutSheet()
+  }
+
+  /**
+   * 顶部动作行：三颗等宽大按钮占满卡片宽度，图标在上、文字在下。
+   * 图标走 Glyphs 的 24 网格自绘 View，与聊天页其它图标同一支笔画。
+   */
+  private fun buildTopActions(config: PanelConfig): LinearLayout = LinearLayout(activity).apply {
+    orientation = LinearLayout.HORIZONTAL
+    gravity = Gravity.CENTER_VERTICAL
+    layoutParams = LinearLayout.LayoutParams(
+      LinearLayout.LayoutParams.MATCH_PARENT, LinearLayout.LayoutParams.WRAP_CONTENT,
+    ).apply { bottomMargin = Theme.dp(activity, 4f) }
+    for (action in config.topActions) {
+      val cell = LinearLayout(activity).apply {
+        orientation = LinearLayout.VERTICAL
+        gravity = Gravity.CENTER
+        minimumHeight = Theme.dp(activity, 72f)
+        background = Theme.rounded(palette.current, Theme.dp(activity, 10f).toFloat())
+        setPadding(Theme.dp(activity, 4f), Theme.dp(activity, 8f), Theme.dp(activity, 4f), Theme.dp(activity, 8f))
+        setOnClickListener { action.onClick() }
+        val mark: View = when (action.icon) {
+          "photo" -> Glyphs.Photo(activity, palette.ink)
+          "camera" -> Glyphs.Camera(activity, palette.ink)
+          "file" -> Glyphs.AttachFile(activity, palette.ink)
+          else -> Glyphs.AttachFile(activity, palette.ink)
+        }
+        addView(mark)
+        addView(Theme.text(activity, 12f, palette.ink, bold = true).apply {
+          text = action.label
+          gravity = Gravity.CENTER
+        }, LinearLayout.LayoutParams(
+          LinearLayout.LayoutParams.WRAP_CONTENT, LinearLayout.LayoutParams.WRAP_CONTENT,
+        ).apply { topMargin = Theme.dp(activity, 5f) })
+      }
+      addView(cell, LinearLayout.LayoutParams(0, LinearLayout.LayoutParams.WRAP_CONTENT, 1f).apply {
+        marginEnd = Theme.dp(activity, if (action === config.topActions.last()) 0f else 6f)
+      })
+    }
   }
 
   /** 搜索框：纯 EditText，不画图标；文本变化只回调，不自行过滤。 */

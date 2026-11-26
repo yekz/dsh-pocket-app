@@ -58,9 +58,9 @@ test('内容超出视口时 → 视口底边停在行边界，不露出下一行
     /cardHeight - panel\.paddingBottom/,
     '隐藏行恢复后，卡片下内边距会跑到下一行前面；溢出视口必须扣掉它',
   );
-  assert.match(
+  assert.doesNotMatch(
     body,
     /else\s*\{\s*cardHeight \+ Theme\.dp\(activity, DOCK_PAD_DP\)/,
-    '短面板不溢出时仍保留 8dp 底部留白',
+    '短面板底边留白由外壳 padding 提供，视口不再自己加 8dp',
   );
 });

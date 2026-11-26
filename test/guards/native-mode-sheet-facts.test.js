@@ -34,13 +34,13 @@ test('模式说明文字完整显示，不再一行省略', () => {
 
 test('弹窗列表滚到底部留边距，最后一行不贴面板边', () => {
   assert.match(panel, /DOCK_PAD_DP\s*=\s*8f/, '四边留白常量');
-  const scroller = panel.slice(panel.indexOf('container.scroller.removeAllViews()'), panel.indexOf('root.addView(container.scrim'));
-  // ScrollView 吞 child 的 bottomMargin；底边留白必须给 scroller 自己的 paddingBottom。
+  const body = panel.slice(panel.indexOf('container.paint()'), panel.indexOf('root.addView(container.scrim'));
   assert.match(
-    scroller,
-    /scroller\.setPadding\(\s*0\s*,\s*0\s*,\s*0\s*,\s*Theme\.dp\(activity, DOCK_PAD_DP\)\s*\)/,
-    '滚动容器底部留 8dp，滚到底不贴面板边',
+    body,
+    /sheet\.setPadding\(\s*Theme\.dp\(activity, DOCK_PAD_DP\)\s*,\s*Theme\.dp\(activity, DOCK_PAD_DP\)\s*,\s*Theme\.dp\(activity, DOCK_PAD_DP\)\s*,\s*Theme\.dp\(activity, DOCK_PAD_DP\)\s*,?\s*\)/,
+    '外壳四边 8dp，小窗底部留白与大框一体',
   );
+  assert.match(body, /grab\.visibility = View\.GONE/, '面板不画把手');
 });
 
 test('排队坞收起态与输入框同高，两端半圆弧', () => {

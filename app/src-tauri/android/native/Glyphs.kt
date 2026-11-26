@@ -923,6 +923,27 @@ object Glyphs {
   class File(context: Context, color: Int, sizeDp: Float = 15f, weightDp: Float = 1.7f) :
     Path24(context, color, sizeDp, weightDp, "M14 3H7a2 2 0 0 0-2 2v14a2 2 0 0 0 2 2h10a2 2 0 0 0 2-2V8l-5-5zM14 3v5h5")
 
+  /** 相框加山与太阳：加号面板「图片」。24 网格，与其余自绘图标同一支笔画。 */
+  class Photo(context: Context, color: Int, sizeDp: Float = 24f, weightDp: Float = 1.8f) :
+    Path24(
+      context, color, sizeDp, weightDp,
+      "M3 5h18v14H3z M3 16l5-5 4 4 3-3 6 6 M15.5 8.5a1.5 1.5 0 1 0 0 3 1.5 1.5 0 0 0 0-3z",
+    )
+
+  /** 机身加镜头：加号面板「拍照」。 */
+  class Camera(context: Context, color: Int, sizeDp: Float = 24f, weightDp: Float = 1.8f) :
+    Path24(
+      context, color, sizeDp, weightDp,
+      "M3 8h4l2-3h6l2 3h4v11H3z M12 10a3.5 3.5 0 1 0 0 7 3.5 3.5 0 0 0 0-7z",
+    )
+
+  /** 折角文档加两行文本：加号面板「文件」，与活动行的 File 区分尺寸和细节。 */
+  class AttachFile(context: Context, color: Int, sizeDp: Float = 24f, weightDp: Float = 1.8f) :
+    Path24(
+      context, color, sizeDp, weightDp,
+      "M14 3H7a2 2 0 0 0-2 2v14a2 2 0 0 0 2 2h10a2 2 0 0 0 2-2V8l-5-5zM14 3v5h5 M9 13h6M9 17h4",
+    )
+
   /** 铅笔：编辑活动行。设计稿 i-pencil。 */
   class Pencil(context: Context, color: Int, sizeDp: Float = 15f, weightDp: Float = 1.7f) :
     Path24(context, color, sizeDp, weightDp, "M4 20h4L20 8l-4-4L4 16v4z")

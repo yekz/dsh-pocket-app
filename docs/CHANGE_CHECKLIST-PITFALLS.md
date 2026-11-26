@@ -405,9 +405,9 @@
 - **姿势**：① macOS 上 `npm test` / `npm run test:cov` 走 `tools/run-tests.mjs`，把 `TMPDIR` 指向每次独立的 `dsh-pocket-tests-*` 根，退出前删掉；② 唯一清理流程仍是 `tools/clean-build.mjs`，先看 `process.platform`，macOS 调 `cleanupForPlatform()` 按本仓前缀 + 1 小时门槛清遗留，其它平台跳过；③ `node tools/clean-build.mjs --temp-only` 只做这一步，用来清存量；④ 新增 `mkdtemp` 调用点同步 `TEST_TEMP_PREFIXES`，否则遗留清不掉。
 - **落地（2026-11-26）**：实测清理 3133 个目录 / 15.33 GB，TMPDIR 从 15 GB 降到 135 MB，可用空间从 10 GiB 回到 26 GiB。守卫 `test/guards/temp-cleanup.test.js`。
 
-### 5.28 加号 / 指令浮窗滚到底仍不贴外壳，最后一行贴卡片边
+### 5.28 加号 / 指令浮窗底部留白与外壳割裂
 
-- **现象**：2026-11-26 真机截图里，加号浮窗滚到底时最后一行文字（`3D-asset-generation` 的描述）贴着卡片下沿；指令浮窗滚到底时 `/timeline` 说明同样贴边。对照时间线浮窗，后者卡片底部留有约 30 dp 空白。
-- **根因**：`NativeInlinePanel.show()` 把内容卡片作为 child 挂进 `ScrollView`，并在 child 的 `FrameLayout.LayoutParams` 上设 `bottomMargin = 8dp`。Android `ScrollView` 不把 child 的 `bottomMargin` 计入可滚动内容，滚到底时这个外边距被吞掉，卡片下沿直接贴住外壳。另一个改法是给 `layoutSheet()` 的溢出视口加高，但那会重新露出 `4bbe828` 修过的「下一行一条边」问题。
-- **判据**：`adb` 截图里滚动到底，小窗卡片与外壳底边无留白；源码里 `container.scroller.addView(panel, ...)` 的 `layoutParams` 只有 `bottomMargin` 而没有 `scroller.setPadding(..., bottom)`。
-- **姿势**：底边留白交给 `ScrollView` 自己的 `paddingBottom`，它属于视口，滚不到底边之外；左右与上边距仍留在 child 的 `layoutParams`。不要靠放大 `layoutSheet()` 的视口高度补留白，那会破坏行边界裁切。守卫 `test/guards/native-inline-surround.test.js` 与 `test/guards/native-mode-sheet-facts.test.js` 钉住 paddingBottom 口径。
+- **现象**：2026-11-26 真机截图里，加号浮窗滚到底时最后一行文字（`3D-asset-generation` 的描述）贴着卡片下沿；指令浮窗滚到底时 `/timeline` 说明同样贴边。第一次修复把 8dp 加在 `ScrollView.paddingBottom` 上，底部变成一条独立白带，与外圈不融合。
+- **根因**：8dp 留白分散在两处：child 的 `bottomMargin`（被 `ScrollView` 吞掉）与后来加的 `scroller.paddingBottom`（形成内层卡片下的独立带）。顶部把手又占了额外一条，使大框套小框不能四边等距。
+- **判据**：截图里底部白带与外圈之间有可见边界或阴影，且顶部多出一条把手；源码里 `container.scroller.addView(panel, ...)` 仍带边距，或 `container.sheet` 没有四边 `setPadding`。
+- **姿势**：完整大框套小框，8dp 留白全由外壳 `sheet.setPadding` 四边统一提供；小窗 `LayoutParams` 不带任何边距；收起 `container.grab`，高度计算去掉抓手并加外壳上下各 8dp。不要靠放大溢出视口或单独垫滚动容器来补留白，前者会露出下一行一条边，后者会割裂外圈。守卫 `test/guards/native-inline-surround.test.js`、`test/guards/native-mode-sheet-facts.test.js` 与 `test/guards/native-inline-panel-clipping.test.js` 钉住这套口径。

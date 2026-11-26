@@ -28,11 +28,12 @@ test('注册拍照 contract 与 FileProvider', () => {
   assert.match(chatView, /takePicture|photoUri|cameraUri/, '持有拍照 URI');
 });
 
-test('加号面板含设计稿四类静态行', () => {
+test('加号面板顶部是图片 / 拍照 / 文件三按钮，下面四类静态行保留', () => {
   const body = bodyOf(chatView, 'private fun openAttachSheet(');
-  assert.match(body, /拍照/, '拍照行');
-  assert.match(body, /"图片"/, '图片行（原添加媒体）');
-  assert.match(body, /添加文件/, '添加文件行');
+  assert.match(body, /topActions\s*=\s*listOf\(/, '三个入口改为顶部按钮');
+  assert.match(body, /"图片"/, '图片按钮');
+  assert.match(body, /"拍照"/, '拍照按钮');
+  assert.match(body, /"文件"/, '文件按钮');
   assert.match(body, /\/goal/, '目标 /goal 行');
   assert.match(body, /\/plan/, '计划 /plan 行');
   assert.match(body, /\/permission/, '权限 /permission 行');

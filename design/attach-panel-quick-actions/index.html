@@ -1,0 +1,204 @@
+<!doctype html>
+<html lang="zh-CN">
+<head>
+<meta charset="UTF-8">
+<meta name="dsh-design" content="app">
+<title>加号面板三按钮 · DSH Pocket</title>
+<script src="https://unpkg.com/react@18.3.1/umd/react.development.js" integrity="sha384-hD6/rw4ppMLGNu3tX5cjIb+uRZ7UkRJ6BPkLpg4hAu/6onKUg4lLsHAs9EBPT82L" crossorigin="anonymous"></script>
+<script src="https://unpkg.com/react-dom@18.3.1/umd/react-dom.development.js" integrity="sha384-u6aeetuaXnQ38mYT8rp6sbXaQe3NL9t+IBXmnYxwkUI2Hw4bsp2Wvmx4yRQF1uAm" crossorigin="anonymous"></script>
+<script src="https://unpkg.com/@babel/standalone@7.29.0/babel.min.js" integrity="sha384-m08KidiNqLdpJqLq95G/LEi8Qvjl/xUYll3QILypMoQ65QorJ9Lvtp2RXYGBFj1y" crossorigin="anonymous"></script>
+<style>
+  :root {
+    --paper: #ffffff;
+    --surface2: #f4f2f3;
+    --composer: #f0edec;
+    --line: #e9e9e9;
+    --current: rgba(20, 20, 20, 0.055);
+    --ink: #161616;
+    --muted: #686264;
+    --faint: #6e686a;
+    --clay: #d97757;
+    --clay-text: #a8502b;
+    --scrim: rgba(0, 0, 0, 0.4);
+  }
+  * { box-sizing: border-box; }
+  body {
+    margin: 0;
+    padding: 32px;
+    background: #f7f7f7;
+    font-family: "PingFang SC", "HarmonyOS Sans SC", "MiSans", "Microsoft YaHei", system-ui, sans-serif;
+    color: var(--ink);
+  }
+  h1 { font-size: 20px; font-weight: 600; margin: 0 0 6px; }
+  .lede { font-size: 13px; color: var(--muted); margin: 0 0 24px; max-width: 980px; line-height: 1.6; }
+  .row { display: flex; gap: 24px; align-items: flex-start; flex-wrap: wrap; }
+  .variant { width: 330px; }
+  .variant-label { font-size: 13px; font-weight: 600; margin-bottom: 8px; }
+  .variant-note { font-size: 11px; color: var(--muted); margin-top: 10px; line-height: 1.6; }
+  .recommended { color: var(--clay-text); }
+  #root { width: 100%; }
+</style>
+</head>
+<body>
+<h1>加号面板 · 顶部三按钮</h1>
+<p class="lede">
+  假设：顺序沿用图片 / 拍照 / 添加文件，三个按钮等宽占满面板宽度，沿用现有纸面配色与圆角。
+  保留完整大框套小框，外壳四边各留 8dp，去掉顶部把手。三个图标均为同一套 24 网格线性描边。
+</p>
+<div id="root"></div>
+
+<script type="text/babel">
+const androidFrameStyles = {
+  wrapper: { display: 'inline-block', padding: 8, background: '#1a1a1a', borderRadius: 40,
+    boxShadow: '0 0 0 2px #2a2a2a, 0 18px 44px rgba(0,0,0,0.25)', position: 'relative' },
+  screen: { position: 'relative', borderRadius: 32, overflow: 'hidden', background: '#fff' },
+  statusBar: { position: 'absolute', top: 0, left: 0, right: 0, height: 30, display: 'flex',
+    alignItems: 'center', justifyContent: 'space-between', padding: '0 20px', fontSize: 12,
+    fontWeight: 500, fontFamily: 'Roboto, -apple-system, sans-serif', zIndex: 20, pointerEvents: 'none' },
+  punchHole: { position: 'absolute', top: 8, left: '50%', transform: 'translateX(-50%)',
+    width: 12, height: 12, background: '#000', borderRadius: '50%', zIndex: 30 },
+  content: { position: 'absolute', top: 30, left: 0, right: 0, bottom: 20, overflow: 'hidden' },
+  navBar: { position: 'absolute', bottom: 0, left: 0, right: 0, height: 20,
+    display: 'flex', alignItems: 'center', justifyContent: 'center', zIndex: 10 },
+  navButton: { width: 88, height: 3, background: 'rgba(0,0,0,0.4)', borderRadius: 999 },
+};
+
+function AndroidFrame({ children, width = 330, height = 690, time = '9:41' }) {
+  return (
+    <div style={androidFrameStyles.wrapper}>
+      <div style={{ ...androidFrameStyles.screen, width, height }}>
+        <div style={{ ...androidFrameStyles.statusBar, color: '#161616' }}>
+          <span>{time}</span>
+          <span style={{ fontSize: 11, fontWeight: 600 }}>100%</span>
+        </div>
+        <div style={androidFrameStyles.punchHole} />
+        <div style={androidFrameStyles.content}>{children}</div>
+        <div style={androidFrameStyles.navBar}>
+          <div style={androidFrameStyles.navButton} />
+        </div>
+      </div>
+    </div>
+  );
+}
+
+const iconStroke = { stroke: 'var(--ink)', strokeWidth: 1.8, strokeLinecap: 'round', strokeLinejoin: 'round', fill: 'none' };
+
+function PhotoIcon() {
+  return (
+    <svg width="24" height="24" viewBox="0 0 24 24" aria-hidden="true">
+      <rect x="3" y="5" width="18" height="14" rx="2" {...iconStroke} />
+      <path d="M3 16l5-5 4 4 3-3 6 6" {...iconStroke} />
+      <circle cx="15.5" cy="9.5" r="1.4" {...iconStroke} />
+    </svg>
+  );
+}
+function CameraIcon() {
+  return (
+    <svg width="24" height="24" viewBox="0 0 24 24" aria-hidden="true">
+      <path d="M3 8h4l2-3h6l2 3h4v11H3z" {...iconStroke} />
+      <circle cx="12" cy="13.5" r="3.4" {...iconStroke} />
+    </svg>
+  );
+}
+function FileIcon() {
+  return (
+    <svg width="24" height="24" viewBox="0 0 24 24" aria-hidden="true">
+      <path d="M14 3H7a2 2 0 0 0-2 2v14a2 2 0 0 0 2 2h10a2 2 0 0 0 2-2V8l-5-5z" {...iconStroke} />
+      <path d="M14 3v5h5" {...iconStroke} />
+      <path d="M9 13h6M9 17h4" {...iconStroke} />
+    </svg>
+  );
+}
+
+const actions = [
+  { label: '图片', Icon: PhotoIcon },
+  { label: '拍照', Icon: CameraIcon },
+  { label: '文件', Icon: FileIcon },
+];
+
+const shell = { padding: 8, background: '#fff', border: '1px solid var(--line)', borderRadius: 14,
+  boxShadow: '0 8px 28px rgba(0,0,0,0.08)' };
+const card = { background: '#fff', border: '1px solid var(--line)', borderRadius: 10, padding: '10px 11px 8px' };
+const rowStyle = { display: 'flex', alignItems: 'baseline', gap: 8, padding: '7px 14px', minHeight: 40 };
+const rowTitle = { fontSize: 14, fontWeight: 600, color: 'var(--ink)' };
+const rowSub = { fontSize: 11, color: 'var(--muted)' };
+const search = { height: 38, borderRadius: 8, background: 'var(--current)', display: 'flex', alignItems: 'center',
+  padding: '0 12px', fontSize: 12.5, color: 'var(--faint)', marginBottom: 2 };
+
+function Panel({ style }) {
+  return (
+    <div style={{ position: 'absolute', left: 8, right: 8, bottom: 8 }}>
+      <div style={shell}>
+        <div style={card}>
+          <div style={{ display: 'flex', gap: 8, marginBottom: 8 }}>
+            {actions.map(({ label, Icon }) => (
+              <div key={label} style={{
+                flex: 1, minWidth: 0, height: style.vertical ? 76 : 66, borderRadius: 10,
+                background: style.outline ? 'transparent' : 'var(--current)',
+                border: style.outline ? '1px solid var(--line)' : '1px solid transparent',
+                display: 'flex', flexDirection: style.vertical ? 'column' : 'row',
+                alignItems: 'center', justifyContent: 'center', gap: style.vertical ? 5 : 7,
+              }}>
+                <Icon />
+                <span style={{ fontSize: 12, fontWeight: 600, whiteSpace: 'nowrap' }}>{label}</span>
+              </div>
+            ))}
+          </div>
+          <div style={search}>搜索技能与指令</div>
+          {[['目标 /goal', '设定当前会话目标'], ['计划 /plan', '查看或调整会话计划'],
+            ['权限 /permission', '切换当前权限档位'], ['/acp', '查看上下文压缩状态']]
+            .map(([t, s]) => (
+              <div key={t} style={rowStyle}>
+                <span style={rowTitle}>{t}</span><span style={rowSub}>{s}</span>
+              </div>
+            ))}
+        </div>
+      </div>
+    </div>
+  );
+}
+
+function Screen({ style }) {
+  return (
+    <AndroidFrame>
+      <div style={{ position: 'relative', width: '100%', height: '100%', background: '#fff' }}>
+        <div style={{ height: 46, display: 'flex', alignItems: 'center', justifyContent: 'center',
+          fontSize: 14, fontWeight: 600, borderBottom: '1px solid var(--line)' }}>DSH Pocket</div>
+        <div style={{ position: 'absolute', inset: '46px 0 0', background: 'var(--scrim)' }}>
+          <div style={{ position: 'absolute', left: 0, right: 0, bottom: 0, height: 56,
+            background: 'rgba(240,237,236,0.92)', display: 'flex', alignItems: 'center',
+            justifyContent: 'space-between', padding: '0 16px' }}>
+            <span style={{ fontSize: 24, color: 'var(--muted)' }}>＋</span>
+            <span style={{ fontSize: 12, color: 'var(--muted)' }}>标准</span>
+          </div>
+        </div>
+        <Panel style={style} />
+      </div>
+    </AndroidFrame>
+  );
+}
+
+const variants = [
+  { label: 'A · 图标在上，文字在下', note: '推荐。三颗大按钮等宽、占满面板宽度。填充淡底，与面板同色系，靠圆角和留白分层。', style: { vertical: true } },
+  { label: 'B · 图标在左，文字在右', note: '横向排布，按钮更矮，列表能多露一行。文字与图标同一基线，靠左对齐。', style: { vertical: false } },
+  { label: 'C · 描边按钮', note: '按钮只留 1px 描边，不加填充。更轻，但在深色主题下需要重新校对比度。', style: { vertical: true, outline: true } },
+];
+
+function App() {
+  return (
+    <div className="row">
+      {variants.map((v) => (
+        <div className="variant" key={v.label}>
+          <div className={'variant-label' + (v.label.startsWith('A') ? ' recommended' : '')}>{v.label}</div>
+          <Screen style={v.style} />
+          <div className="variant-note">{v.note}</div>
+        </div>
+      ))}
+    </div>
+  );
+}
+
+ReactDOM.createRoot(document.getElementById('root')).render(<App />);
+</script>
+</body>
+</html>

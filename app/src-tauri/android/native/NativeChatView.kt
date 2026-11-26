@@ -3966,18 +3966,17 @@ class NativeChatView(private val activity: Activity, private val shell: ShellAct
     attachSkillGroup = null
     attachCommandGroup = null
     val rows = ArrayList<NativeInlinePanel.Row>()
-    rows.add(NativeInlinePanel.Row(
-      "图片",
-      sub = "从相册选多张图片，最多 4 张",
-    ) {
-      inlinePanel.dismiss()
-      pickPhoto?.launch("image/*") ?: toastNoPicker()
-    })
-    rows.add(NativeInlinePanel.Row("拍照", sub = "调用系统相机，拍完自动压到 1600px") { launchCamera() })
-    rows.add(NativeInlinePanel.Row("添加文件", sub = "从手机里选择任意文件") {
-      val launcher = pickFile
-      if (launcher == null) toastNoPicker() else launcher.launch(arrayOf("*/*"))
-    })
+    val topActions = listOf(
+      NativeInlinePanel.TopAction("图片", "photo") {
+        inlinePanel.dismiss()
+        pickPhoto?.launch("image/*") ?: toastNoPicker()
+      },
+      NativeInlinePanel.TopAction("拍照", "camera") { launchCamera() },
+      NativeInlinePanel.TopAction("文件", "file") {
+        val launcher = pickFile
+        if (launcher == null) toastNoPicker() else launcher.launch(arrayOf("*/*"))
+      },
+    )
     rows.add(NativeInlinePanel.Row("目标 /goal", sub = "设定当前会话目标") {
       inlinePanel.dismiss(); input.setText(""); runCommand("/goal")
     })
@@ -3998,6 +3997,7 @@ class NativeChatView(private val activity: Activity, private val shell: ShellAct
     inlinePanel.show(attachBtn, NativeInlinePanel.PanelConfig(
       "",
       searchHint = "搜索技能与指令",
+      topActions = topActions,
       groups = localGroups,
       onQueryChanged = { q -> filterAttachGroups(q) },
       tag = "attach",
