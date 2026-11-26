@@ -1,5 +1,5 @@
 // 线路读数归位：原生模式放统计行，网页模式回顶栏。
-// 统计行文案缩写：缓存 → 缓，上下文 → 文。
+// 统计行不写缓存与上下文标签：命中率只留百分比，上下文只用圆环。
 import { test } from 'node:test';
 import assert from 'node:assert/strict';
 import { readNative, nativeSource } from '../helpers/native-source.js';
@@ -20,11 +20,11 @@ test('统计行带线路延时与实时网速', () => {
   assert.match(src, /metaTick/, '网速要定时刷新，不能等 2.5s 统计轮询');
 });
 
-test('统计行缓存用全称，上下文数字已删只留圆环', () => {
+test('统计行缓存标签已删，上下文数字已删只留圆环', () => {
   assert.doesNotMatch(chat(), /"上下文 " \+/, '统计行不再写上下文');
   const src = chat();
-  assert.match(src, /"缓存 " \+/, '缓存恢复全称');
-  assert.doesNotMatch(src, /"缓 " \+/, '不再用缓缩写');
+  assert.doesNotMatch(src, /"缓存 " \+|"缓 " \+/, '缓存标签连同缩写一起删掉');
+  assert.match(src, /hit\.toString\(\) \+ "%"/, '命中率只留数字与百分号');
   assert.doesNotMatch(src, /append\("文 "\)/, '文 前缀已删，占比只用圆环');
 });
 
