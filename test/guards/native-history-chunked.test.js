@@ -54,7 +54,7 @@ test('关页也要清缓冲与代次', () => {
 
 test('本地未落盘气泡在分帧画完后补回', () => {
   const body = bodyOf(view, 'private fun renderHistory(');
-  assert.match(body, /session\.drainPending\(/, '仍要快照本地气泡');
-  assert.match(body, /historyUserTexts/, '仍按已落盘文本去重');
+  assert.match(body, /session\.peekPending\(/, '快照只读不取走，帧去重还要用');
+  assert.match(body, /historyUserCounts/, '按已落盘文本计数去重');
   assert.match(body, /addUser\(/, '画完补回气泡');
 });

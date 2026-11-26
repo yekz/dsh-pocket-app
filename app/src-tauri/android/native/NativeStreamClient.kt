@@ -105,10 +105,17 @@ class NativeStreamClient(
   /**
    * 发一条用户消息：后台线程 POST 到 /__dsh-pocket/native/send，主线程回调。
    *
-   * body 是 {"sessionId":..., "text":...}；鉴权由 LineRelay 补 token，这里不拼 PIN。
+   * body 是 {"sessionId":..., "text":..., "requestId":...}；鉴权由 LineRelay 补 token，这里不拼 PIN。
+   * requestId 由 View 分配，宿主把它写成 user/message 的 source.rpcId，用来认领乐观上屏的那条。
    * 非 2xx 视为失败，响应体前 200 字作为错误详情带回。
    */
-  fun sendMessage(sessionId: String, text: String, parts: JSONArray? = null, callback: (ok: Boolean, error: String) -> Unit) {
+  fun sendMessage(
+    sessionId: String,
+    text: String,
+    requestId: String,
+    parts: JSONArray? = null,
+    callback: (ok: Boolean, error: String) -> Unit,
+  ) {
     val targetPort = port
     Thread({
       var conn: HttpURLConnection? = null
@@ -124,6 +131,7 @@ class NativeStreamClient(
         val body = JSONObject().apply {
           put("sessionId", sessionId)
           put("text", text)
+          put("requestId", requestId)
           // 图片附件：lib/native/send.mjs 会把它翻成宿主认的 image content part。
           if (parts != null && parts.length() > 0) put("parts", parts)
         }.toString()

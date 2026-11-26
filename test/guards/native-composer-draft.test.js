@@ -50,7 +50,8 @@ test('发送前不清空附件：附件快照后只在成功回调里清界面',
 test('失败回包保留草稿：失败分支不许清空文本或收起输入栏', () => {
   const failBranch = send.slice(send.indexOf('if (!ok) {'), send.indexOf('} else {'));
   assert.match(failBranch, /setBusy\(false\)/, '失败要退出 busy 态');
-  assert.match(failBranch, /session\.dropPending\(text\)/, '失败要撤掉本条去重快照，保证重试能重新登记');
+  assert.match(failBranch, /session\.dropPending\(requestId\)/, '失败要按 id 撤掉本条快照，保证重试能重新登记');
+  assert.match(failBranch, /localBubbleViews\.remove\(requestId\)/, '失败要撤掉刚画的乐观气泡');
   assert.doesNotMatch(failBranch, /setText\(""\)/, '失败不能清空文本');
   assert.doesNotMatch(failBranch, /clearAttachments\(/, '失败不能清空附件');
   assert.doesNotMatch(failBranch, /collapseComposer\(/, '失败不能收起输入栏');
@@ -63,10 +64,10 @@ test('会话作废回包保留草稿：切会话后不清空当前输入框', ()
   assert.doesNotMatch(guard, /clearAttachments\(/, '会话作废不能清空附件');
 });
 
-test('去重快照有失败撤销入口：Controller 提供 dropPending 且按文本删一条', () => {
+test('去重快照有失败撤销入口：Controller 提供 dropPending 且按 id 删一条', () => {
   const controller = readNative('ChatSessionController.kt');
   const drop = controller.slice(controller.indexOf('fun dropPending('));
-  assert.match(drop, /pendingLocal\.remove\(pending\)/, '按文本删除匹配的那一条快照');
+  assert.match(drop, /pendingLocal\.remove\(pending\)/, '按 id 删除匹配的那一条快照');
 });
 
 test('失败要留下可见原因：失败分支把错误写进输入区下方的提示条，不只弹 Toast', () => {

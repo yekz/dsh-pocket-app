@@ -42,7 +42,7 @@ test('K5 send：捕获 sessionId 且回包用 belongsTo 守卫', () => {
   const body = bodyOf(src, 'fun send(');
   assert.ok(body.length > 0, 'send 必须存在');
   assert.match(body, /val sessionId = shell\.currentSessionId/, '发消息时捕获会话');
-  assert.match(body, /streamClient\.sendMessage\(sessionId, text, parts\)/, '用捕获的会话发消息');
+  assert.match(body, /streamClient\.sendMessage\(sessionId, text, requestId, parts\)/, '用捕获的会话与本机 requestId 发消息');
   assert.match(body, /session\.belongsTo\(sessionId\)/, '回包必须判会话归属');
 });
 

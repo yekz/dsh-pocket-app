@@ -14,8 +14,12 @@ internal data class ChatAttachment(
   val thumb: Bitmap,
 )
 
-/** 一条本地已发但未落盘的消息：文本 + 原图。只属于当前会话。 */
+/**
+ * 一条本地已发但未落盘的消息：requestId + 文本 + 原图。只属于当前会话。
+ * id 由 Kotlin 分配，经 send 端点写成宿主 user/message 的 source.rpcId，用于精确认领。
+ */
 internal data class PendingLocal(
+  val id: String,
   val text: String,
   val images: List<ChatAttachment>,
 )
@@ -228,35 +232,32 @@ internal class ChatSessionController(
 
   /**
    * 本地已发但未落盘的消息快照。历史两段式注入会在首连时整体重画消息区，
-   * 若用户消息还没进历史，重画会抹掉刚发的气泡。这里留快照补回，
-   * 同时给实时 user/message 帧去重（文本相同即同一条）。
+   * 若用户消息还没进历史，重画会抹掉刚发的气泡。这里留快照补回。
    * 它是会话状态：换会话必须清掉，否则上一会话的消息与图片会被画进新会话。
    */
   private val pendingLocal = ArrayList<PendingLocal>()
 
-  fun addPending(text: String, images: List<ChatAttachment>) {
-    pendingLocal.add(PendingLocal(text, images))
+  fun addPending(id: String, text: String, images: List<ChatAttachment>) {
+    pendingLocal.add(PendingLocal(id, text, images))
   }
 
-  /** 帧到达时取走同名快照；没有就返回 null，View 按普通远端消息画。 */
-  fun takePending(text: String): PendingLocal? {
-    val pending = pendingLocal.firstOrNull { it.text == text } ?: return null
+  /**
+   * 这一帧是不是本机刚发的。先按 requestId 精确比对；旧插件不回显 id 时退回文本，
+   * 免得服务端那条被当成外部消息再画一次。快照不在这里消费：历史重画还要用它。
+   */
+  fun isLocal(id: String, text: String): Boolean {
+    if (id.isNotEmpty() && pendingLocal.any { it.id == id }) return true
+    return pendingLocal.any { it.text == text }
+  }
+
+  /** 发送失败、或历史已落盘时按 id 撤掉一条快照。 */
+  fun dropPending(id: String) {
+    val pending = pendingLocal.firstOrNull { it.id == id } ?: return
     pendingLocal.remove(pending)
-    return pending
   }
 
-  /** 发送失败时撤掉本条快照：草稿还在输入框里，重试要重新登记，不能被旧快照顶掉。 */
-  fun dropPending(text: String) {
-    val pending = pendingLocal.firstOrNull { it.text == text } ?: return
-    pendingLocal.remove(pending)
-  }
-
-  /** 历史重画后全量交出快照，由 View 补回气泡，随后清掉已落盘的部分。 */
-  fun drainPending(): List<PendingLocal> {
-    val out = pendingLocal.toList()
-    pendingLocal.clear()
-    return out
-  }
+  /** 历史重画只读快照：补回气泡后仍要留着认领服务端帧。 */
+  fun peekPending(): List<PendingLocal> = pendingLocal.toList()
 
   fun clearPending() {
     pendingLocal.clear()

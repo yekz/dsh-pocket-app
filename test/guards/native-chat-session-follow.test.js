@@ -60,11 +60,12 @@ test('pendingLocal 归会话控制器，View 不再自持', () => {
   const viewOnly = readNative('NativeChatView.kt');
   assert.ok(!viewOnly.includes('private val pendingLocal'),
     'NativeChatView 不该再声明 pendingLocal：它是会话状态，换会话要跟身份一起清');
-  assert.match(controller, /data class PendingLocal\(/, '控制器要有本地已发快照类型（文本 + 图片）');
+  assert.match(controller, /data class PendingLocal\(/, '控制器要有本地已发快照类型（id + 文本 + 图片）');
   assert.match(controller, /private val pendingLocal = ArrayList<PendingLocal>\(\)/, '控制器持有快照队列');
-  assert.match(controller, /fun addPending\(/, '发送时记一份快照');
-  assert.match(controller, /fun takePending\(/, 'user/message 帧到达时取走并去重');
-  assert.match(controller, /fun clearPending\(\)/, '历史重画后清掉已落盘的快照');
+  assert.match(controller, /fun addPending\(/, '发送时按 requestId 记一份快照');
+  assert.match(controller, /fun isLocal\(/, '帧按 requestId 认领本地已发消息');
+  assert.match(controller, /fun peekPending\(/, '历史重画只读快照，不取走');
+  assert.match(controller, /fun clearPending\(\)/, '换会话清掉全部快照');
 });
 
 test('换会话与关页都清掉本地快照', () => {

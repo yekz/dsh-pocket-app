@@ -41,6 +41,7 @@ import org.json.JSONObject
 import java.io.ByteArrayOutputStream
 import java.io.File
 import java.util.Locale
+import java.util.UUID
 
 /**
  * 原生聊天页的消息区：只画消息流与输入区，不含顶栏与底栏。
@@ -425,6 +426,14 @@ class NativeChatView(private val activity: Activity, private val shell: ShellAct
   private var historyRenderGen = 0
   private var historyRendering = false
   private val pendingFrames = ArrayList<String>()
+
+  /**
+   * 乐观气泡的视图索引：id → View。历史整体重画会把旧视图全丢掉，补回时换新的；
+   * 发送失败时按 id 撤掉那一条，草稿仍留在输入框里。
+   */
+  private val localBubbleViews = HashMap<String, View>()
+  /** 本机发出去的 id。帧按 source.rpcId 认领；历史重画后回放也不能再画一次。 */
+  private val localSentIds = HashSet<String>()
 
   var open: Boolean = false
     private set
@@ -976,6 +985,8 @@ class NativeChatView(private val activity: Activity, private val shell: ShellAct
     historyRenderGen += 1
     historyRendering = false
     pendingFrames.clear()
+    localBubbleViews.clear()
+    localSentIds.clear()
     removeCallbacks(connectRetry)
     relayWaitStartMs = 0L
     removeCallbacks(flushTick)
@@ -1071,6 +1082,8 @@ class NativeChatView(private val activity: Activity, private val shell: ShellAct
     msgRoot.removeAllViews()
     renderState.clearTurns()
     turnViews.clear()
+    localBubbleViews.clear()
+    localSentIds.clear()
     historyLoaded = false
     switchFirstFrameMarked = false
     historyRenderGen += 1
@@ -1631,15 +1644,21 @@ class NativeChatView(private val activity: Activity, private val shell: ShellAct
   }
 
   private fun renderHistory(turns: JSONArray) {
-    // 整体重画前先记下历史里已有的用户文本，稍后据此补回尚未落盘的本地气泡。
-    val historyUserTexts = HashSet<String>()
+    // 按文本计数，而不是去重集合：连发两条相同文本时，历史里只落了一条，
+    // 集合会把两条本地快照都当成已落盘，第二条气泡就凭空消失。
+    val historyUserCounts = HashMap<String, Int>()
     for (i in 0 until turns.length()) {
       val t = turns.optJSONObject(i) ?: continue
-      if (t.optString("role") == "user") historyUserTexts.add(t.optString("text"))
+      if (t.optString("role") == "user") {
+        val text = t.optString("text")
+        historyUserCounts[text] = (historyUserCounts[text] ?: 0) + 1
+      }
     }
     msgRoot.removeAllViews()
     renderState.clearTurns()
     turnViews.clear()
+    // 旧视图已随 removeAllViews 作废；localSentIds 不清，回放帧仍要按 id 跳过。
+    localBubbleViews.clear()
     // 最近一轮 assistant 不折叠、不显示统计页眉：过程直接铺开，读起来连贯。
     var lastAssistant = -1
     for (i in 0 until turns.length()) {
@@ -1659,8 +1678,21 @@ class NativeChatView(private val activity: Activity, private val shell: ShellAct
       }
     }
     val historyCardTargets = ArrayList<Pair<Int, Turn>>()
-    // 本地未落盘气泡先取快照（快照归控制器，换会话已清），分帧画完再补回。
-    val pending = session.drainPending()
+    // 本地未落盘气泡先只读快照（快照归控制器，换会话已清），分帧画完再补回。
+    // 不清快照：服务端帧随后到达时还要按 id 认领，不能当成外部消息再画一遍。
+    val pending = session.peekPending()
+    fun restoreLocalBubbles() {
+      for (p in pending) {
+        val landed = historyUserCounts[p.text] ?: 0
+        if (landed > 0) {
+          // 已落盘的那条由历史负责画，快照与 id 都撤掉，免得帧回放再画第二遍。
+          historyUserCounts[p.text] = landed - 1
+          session.dropPending(p.id)
+          continue
+        }
+        localBubbleViews[p.id] = addUser(p.text, p.images)
+      }
+    }
     // 换代次：在途的旧块作废。渲染窗由 loadHistory 在取数前就打开，期间到的实时帧
     // 已经进了 pendingFrames，这里绝不能清——清了就把历史回包前到的帧丢了。
     val gen = ++historyRenderGen
@@ -2251,8 +2283,9 @@ class NativeChatView(private val activity: Activity, private val shell: ShellAct
 
   /**
    * user/message 实时帧：外部会话（含网页/桌面同源会话）的用户消息要即时上屏。
-   * 与 lib/native/history.mjs 同口径：非 user 来源逐条画上下文注入行；
-   * 文本与本地已发快照相同就跳过，避免 send() 本地气泡重复。
+   * 与 lib/native/history.mjs 同口径：非 user 来源逐条画上下文注入行。
+   * 本机刚发的那条在 send() 里已经画好气泡：宿主把 requestId 写成 source.rpcId，
+   * 命中本机 id 就跳过；旧插件不回显时退回文本判据，两者都不画第二遍。
    */
   private fun handleUserMessage(data: JSONObject?) {
     val d = data ?: return
@@ -2264,12 +2297,11 @@ class NativeChatView(private val activity: Activity, private val shell: ShellAct
     }
     val text = textOfContent(d.optJSONArray("content")) ?: d.optString("text", "")
     if (text.isEmpty()) return
-    // 本地发出的消息进过队列：帧到达才算真正上屏，此刻才画气泡（带原缩略图）。
-    val pending = session.takePending(text)
-    if (pending != null) {
-      addUser(text, pending.images)
-      return
-    }
+    // 宿主 session.prompt 的 requestId 落在 user/message 的 source.rpcId 上。
+    // 历史分段回包可能已经重画过消息区，localSentIds 仍留着这笔账，回放帧也不会重画。
+    val rpcId = d.optJSONObject("source")?.optString("rpcId", "") ?: ""
+    if (rpcId.isNotEmpty() && localSentIds.contains(rpcId)) return
+    if (session.isLocal(rpcId, text)) return
     addUser(text)
   }
 
@@ -3500,15 +3532,15 @@ class NativeChatView(private val activity: Activity, private val shell: ShellAct
     timeMs: Long? = null,
     insertIndex: Int = -1,
     updatePrompt: Boolean = true,
-  ) {
-    if (text.isBlank() && images.isEmpty()) return
-    // 三条用户消息路径（历史 / 实时 / 本地确认）都经这里，提示卡在这一点更新。
-    // 上滑分页插的是更早消息，不能让它把「最后一轮」覆盖成旧句。
-    if (updatePrompt) setLastPrompt(text)
+  ): View {
     val wrap = LinearLayout(activity).apply {
       orientation = LinearLayout.VERTICAL
       gravity = Gravity.END
     }
+    if (text.isBlank() && images.isEmpty()) return wrap
+    // 三条用户消息路径（历史 / 实时 / 本地确认）都经这里，提示卡在这一点更新。
+    // 上滑分页插的是更早消息，不能让它把「最后一轮」覆盖成旧句。
+    if (updatePrompt) setLastPrompt(text)
     if (text.isNotBlank()) {
       // 宽度上限按消息区内容宽算：整屏宽乘 0.74 比可用宽还大，气泡永远顶满整行。
       val maxBubble = (
@@ -3569,6 +3601,7 @@ class NativeChatView(private val activity: Activity, private val shell: ShellAct
     })
     // prepend 更早历史时不能贴底：用户正在看顶部，跳到底会把刚加载的内容全划走。
     if (insertIndex < 0) scrollDown()
+    return wrap
   }
 
   /**
@@ -3724,24 +3757,29 @@ class NativeChatView(private val activity: Activity, private val shell: ShellAct
         .put("data", a.base64)
         .put("name", a.name))
     }
-    // 发消息一律进宿主队列（send.mjs 的 mode=queue）。排队期间这条只属于排队坞，
-    // 不能先画成消息流里的气泡，否则同一句话两处出现。等 user/message 帧确认真正
-    // 上屏时再画；这里只记一份本地快照用于去重和保留缩略图。
+    // 乐观上屏：点发送就画气泡和缩略图，不等宿主排队、拉流、回帧。
+    // id 经 send 端点进 session.prompt，宿主写成 user/message 的 source.rpcId，
+    // 帧回来时按它认领，不能把同一句话画第二遍。
+    val requestId = "native-send-" + UUID.randomUUID().toString()
     setStick(true)
-    session.addPending(text, images)
+    session.addPending(requestId, text, images)
     newTurn()
+    localBubbleViews[requestId] = addUser(text, images)
+    localSentIds.add(requestId)
     setBusy(true)
     markLive(liveTurn!!)
     // 捕获发送那一刻的会话：慢链路上回包可能在新会话里落地，
     // 那时 setBusy(false) / collapseComposer() 会改到别人的界面（审计 K5）。
     val sessionId = shell.currentSessionId
-    streamClient.sendMessage(sessionId, text, parts) { ok, error ->
+    streamClient.sendMessage(sessionId, text, requestId, parts) { ok, error ->
       // 切会话后回包作废：当前输入框属于新会话，不能动它的草稿。
       if (!session.belongsTo(sessionId)) return@sendMessage
       if (!ok) {
         setBusy(false)
-        // 失败保留文本与附件，用户可改完重发；撤掉本条快照，避免重试被旧去重项顶掉。
-        session.dropPending(text)
+        // 没发出去就撤掉乐观气泡，草稿与附件留在原处，用户改完可重发。
+        session.dropPending(requestId)
+        localSentIds.remove(requestId)
+        localBubbleViews.remove(requestId)?.let { msgRoot.removeView(it) }
         // Toast 只够提示一瞬间，真机上错过就什么都不剩：原因同时写进常驻提示条。
         showSendError(error)
         Toast.makeText(context, "发送失败：" + error, Toast.LENGTH_SHORT).show()

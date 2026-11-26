@@ -56,7 +56,9 @@ test('POST body 走 apiProxy.sessions.prompt：method / content-part / requestId
   await send.handleRequest(fakeReq('POST', { sessionId: 's-1', text: '你好' }), res);
 
   assert.equal(res.statusCode, 200, '成功应回 200');
-  assert.deepEqual(JSON.parse(res.body), { ok: true });
+  const body = JSON.parse(res.body);
+  assert.equal(body.ok, true, '成功应回 ok:true');
+  assert.match(body.requestId, /^native-send-/, '没带 requestId 时端点也应生成一个，供客户端对帧');
   assert.equal(calls.length, 1, 'prompt 应被调用一次');
   const [arg, signal] = calls[0];
   assert.equal(arg.method, 'session.prompt');
@@ -205,7 +207,7 @@ test('无 apiProxy 时回退 typertGateway：namespace/method/request 形状正�
   await send.handleRequest(fakeReq('POST', { sessionId: 's-1', text: '你好' }), res);
 
   assert.equal(res.statusCode, 200, '网关回退成功应回 200');
-  assert.deepEqual(JSON.parse(res.body), { ok: true });
+  assert.equal(JSON.parse(res.body).ok, true, '网关回退成功应回 ok:true');
   assert.equal(invokes.length, 1, '网关应被调用一次');
   const request = invokes[0];
   assert.equal(request.namespace, 'session');
@@ -319,4 +321,46 @@ test('单张图片超过上限回 413 并说明原因', async () => {
   assert.equal(JSON.parse(res.body).ok, false);
   assert.match(String(JSON.parse(res.body).error), /图片|image/i);
   assert.equal(calls.length, 0);
+});
+
+// 乐观上屏的精确去重：客户端分配 requestId，宿主把它写成 user/message 的 source.rpcId。
+// 端点必须原样透传并回显，Kotlin 才能按 id 认领自己刚发的那条。
+test('客户端 requestId 原样透传给 prompt 并回显在 200 响应里', async () => {
+  const calls = [];
+  const { ctx } = okCtx(calls);
+  const send = createNativeSend({ ctx });
+  const requestId = 'native-send-550e8400-e29b-41d4-a716-446655440000';
+  const res = fakeRes();
+  await send.handleRequest(fakeReq('POST', { sessionId: 's-1', text: '你好', requestId }), res);
+
+  assert.equal(res.statusCode, 200);
+  assert.deepEqual(JSON.parse(res.body), { ok: true, requestId }, '回显客户端 id，Kotlin 可核对');
+  assert.equal(calls[0][0].payload.requestId, requestId, 'prompt 必须带客户端 id，不能另造一个');
+});
+
+test('网关回退也透传客户端 requestId', async () => {
+  const invokes = [];
+  const gateway = { invoke(request) { invokes.push(request); return Promise.resolve({ result: { ok: true } }); } };
+  const ctx = { get: (key) => (key === 'typertGateway' ? gateway : null) };
+  const send = createNativeSend({ ctx });
+  const requestId = 'native-send-client-1234';
+  const res = fakeRes();
+  await send.handleRequest(fakeReq('POST', { sessionId: 's-1', text: '你好', requestId }), res);
+
+  assert.equal(res.statusCode, 200);
+  assert.equal(JSON.parse(res.body).requestId, requestId);
+  assert.equal(invokes[0].args.request.requestId, requestId, '网关 prompt 也必须带客户端 id');
+});
+
+test('非法 requestId 回 400，不调 prompt', async () => {
+  const calls = [];
+  const { ctx } = okCtx(calls);
+  const send = createNativeSend({ ctx });
+  for (const requestId of ['', 'a b', '<script>', 'x'.repeat(129), 123]) {
+    const res = fakeRes();
+    await send.handleRequest(fakeReq('POST', { sessionId: 's-1', text: '你好', requestId }), res);
+    assert.equal(res.statusCode, 400, `requestId=${String(requestId).slice(0, 20)} 应被拒`);
+    assert.equal(JSON.parse(res.body).ok, false);
+  }
+  assert.equal(calls.length, 0, '非法 id 不能进宿主');
 });

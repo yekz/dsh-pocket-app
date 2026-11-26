@@ -143,7 +143,7 @@ DSH 官方事实（`persistence-catalog.md`、`llm-streaming.md`）：
 | `session-step.js` 的单步详情 | 234 | `lib/native/step-detail.mjs` | 抽纯函数 |
 | `stats-collect.cjs` + `stats-ledger.cjs` 的四项指标 | 1980 | `lib/native/stats.mjs` | 抽纯函数：tok/s、缓存命中、上下文占用、窗口余量 |
 | `events.js` 的订阅与回放思路 | 314 | `lib/native/stream.mjs` | 自写薄 handler：`ctx.on('session/event')` → SSE，心跳 + seq + Last-Event-ID |
-| 发消息链路 `apiProxy.sessions.prompt` | — | `lib/native/send.mjs` | POST body `{sessionId,text}` → 宿主 `session.prompt`，宿主 0.2.x 回退 `typertGateway.invoke` |
+| 发消息链路 `apiProxy.sessions.prompt` | — | `lib/native/send.mjs` | POST body `{sessionId,text,requestId?}` → 宿主 `session.prompt`，宿主 0.2.x 回退 `typertGateway.invoke`；requestId 由 Kotlin 分配，宿主写成 user/message 的 source.rpcId |
 
 参考行数 3797 行；实际新写预估 1200–1800 行。**不搬**：`stream.js` 的 E2EE/凭据/配对主流程、`approvals.js`、`jobs.js`、`workflow-live.js`、`turn-facts.js`、`sessions.js` 的 24 个宿主分支。
 
@@ -175,7 +175,7 @@ DSH 官方事实（`persistence-catalog.md`、`llm-streaming.md`）：
 | `tools/patch-android-gradle.mjs` | 不装新依赖；SSE 用 BufferedReader 行解析，不改 gradle |
 | `app/src/main.js:1710-1728` | native 模式不再 mount React chat.jsx（由壳层决定） |
 
-Kotlin 端点消费映射：聊天主屏 ← 本地 SSE（帧按 §5）；提问卡/模型 ← `lib/native/capabilities.mjs` 与 `question-bridge.mjs`；附件 ← 现有发送链路 content-part。发消息走本地 `native/send` 端点（`lib/native/send.mjs`），由它调宿主 `session.prompt`（0.2.x 回退 `typertGateway`）。不新建参考实现的问/模型/上传端点。
+Kotlin 端点消费映射：聊天主屏 ← 本地 SSE（帧按 §5）；提问卡/模型 ← `lib/native/capabilities.mjs` 与 `question-bridge.mjs`；附件 ← 现有发送链路 content-part。发消息走本地 `native/send` 端点（`lib/native/send.mjs`），由它调宿主 `session.prompt`（0.2.x 回退 `typertGateway`）。Kotlin 点发送就画乐观气泡，不等拉流；宿主回推的 user/message 帧按 `source.rpcId` 与本机 requestId 比对，命中就跳过绘制，失败则撤掉气泡并保留草稿。不新建参考实现的问/模型/上传端点。
 
 ## 8. 风险
 
