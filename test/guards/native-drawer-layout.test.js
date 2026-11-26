@@ -103,6 +103,22 @@ test('模型名去掉版本 v 与连接符，右缘整块对齐', () => {
   );
 });
 
+test('抽屉脚注线与底栏上沿齐平：脚注栏 39dp 加 1dp 线等于底栏 40dp', () => {
+  const drawer = read(`${NATIVE_DIR}/DrawerView.kt`);
+  const footBar = read(`${NATIVE_DIR}/FootBarView.kt`);
+  const footDp = drawer.match(/const val FOOT_DP = ([\d.]+)f/)?.[1];
+  const barDp = footBar.match(/const val BAR_DP = ([\d.]+)f/)?.[1];
+  assert.ok(footDp && barDp, '两边底栏高度都要由常量定死');
+  assert.equal(barDp, '40', '底栏总高 40dp，那 1dp 分隔线画在栏内');
+  assert.equal(footDp, '39', '抽屉脚注栏 39dp，加上面那条 1dp 线才与底栏齐平');
+  // 线是 root 的独立子 View、排在脚注栏之前；否则 1dp 会算进 39dp 里，线又低回去。
+  assert.ok(
+    drawer.indexOf('root.addView(footLine,') > -1 &&
+      drawer.indexOf('root.addView(footLine,') < drawer.indexOf('root.addView(foot,'),
+    '分隔线要紧贴在脚注栏上面，两行都在 root 里',
+  );
+});
+
 test('当前会话标题用 clayText，clay 本色对比度不够', () => {
   const theme = read(`${NATIVE_DIR}/Theme.kt`);
   const drawer = read(`${NATIVE_DIR}/DrawerView.kt`);

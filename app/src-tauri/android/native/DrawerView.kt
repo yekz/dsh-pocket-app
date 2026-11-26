@@ -1749,8 +1749,8 @@ class DrawerView(private val activity: Activity, private val shell: ShellActions
     const val TREE_INDENT_DP = 34f
     /** 计数徽标前那枚图标的边长：和行尾 12dp 的平台/模型图标同一档，略小一圈不抢戏。 */
     const val COUNT_ICON_DP = 11f
-    /** 抽屉底栏高度：与 0.3.85 的 `.pd-foot` 40px 对齐。 */
-    const val FOOT_DP = 40f
+    /** 脚注栏 39dp + 上面那条 1dp 线 = 底栏的 40dp：两条线同高，不会差一丝。 */
+    const val FOOT_DP = 39f
     const val HIT_DP = 38f
     /** 位移超过这个比例就算「要开」，比一半低一点：松手时更愿意停在开着的状态。 */
     const val OPEN_RATIO = 0.35f
