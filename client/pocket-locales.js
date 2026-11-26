@@ -131,6 +131,7 @@ export const zh = {
   'error': '❌ 开启失败：{detail}（可重试；若是代理/VPN 问题见 README 排障）',
   'unknownError': '未知错误',
   'feedback': '有问题？欢迎到 GitHub Issues 反馈 🙏',
+  'logout': '退出登录',
 }
 
 /** English dictionary, key-identical to the Chinese source of truth. */
@@ -261,4 +262,5 @@ export const en = {
   'error': '❌ Failed to enable: {detail} (you can retry; for proxy/VPN issues see the README)',
   'unknownError': 'unknown error',
   'feedback': '🙏 Questions? Open an issue on GitHub',
+  'logout': 'Log out',
 }

@@ -16,6 +16,7 @@
 use std::collections::HashMap;
 use std::sync::atomic::{AtomicU64, Ordering};
 use std::sync::OnceLock;
+use std::time::Instant;
 
 use serde::Serialize;
 use serde_json::{json, Value};
@@ -865,13 +866,27 @@ fn dispatch_inner(method: &str, params: &str) -> String {
 static STATUS_PROBE_AT: AtomicU64 = AtomicU64::new(0);
 static SESSIONS_AT: AtomicU64 = AtomicU64::new(0);
 
+/// 节流时钟的锚点。SystemTime 会被 NTP 或用户往回拨：回拨后 `now - last` 恒为 0，
+/// 所有后台探测 / 会话重算都会被节流窗口挡掉。Instant 从进程启动起算，只增不减。
+static THROTTLE_ANCHOR: OnceLock<Instant> = OnceLock::new();
+
+/// 节流用的单调毫秒数。锚点只在首次调用时取，之后一直是相对值。
+fn throttle_millis() -> u64 {
+    THROTTLE_ANCHOR
+        .get_or_init(Instant::now)
+        .elapsed()
+        .as_millis() as u64
+}
+
 /// 原子认领一个节流窗口：距上次不足 `every_ms` 返回 false；否则把 slot 更新为
 /// `now` 并返回 true。`compare_exchange_weak` 保证并发调用只有一个赢家，
 /// 避免 load→store 之间被抢占导致同轮起多份探测。
 fn try_claim(slot: &AtomicU64, now: u64, every_ms: u64) -> bool {
     let mut last = slot.load(Ordering::Relaxed);
     loop {
-        if now.saturating_sub(last) < every_ms {
+        // now < last 只可能是旧时钟留下的未来值或锚点重置；当作窗口过期认领一次，
+        // 不能让一次时钟回跳永久卡死后台任务。
+        if now >= last && now - last < every_ms {
             return false;
         }
         match slot.compare_exchange_weak(last, now, Ordering::AcqRel, Ordering::Relaxed) {
@@ -882,11 +897,8 @@ fn try_claim(slot: &AtomicU64, now: u64, every_ms: u64) -> bool {
 }
 
 /// 距上次不足 `every_ms` 就跳过，否则在后台线程跑一次。
-fn spawn_throttled(slot: &AtomicU64, every_ms: u64, job: impl FnOnce() + Send + 'static) {
-    let now = std::time::SystemTime::now()
-        .duration_since(std::time::UNIX_EPOCH)
-        .map(|d| d.as_millis() as u64)
-        .unwrap_or(0);
+pub(crate) fn spawn_throttled(slot: &AtomicU64, every_ms: u64, job: impl FnOnce() + Send + 'static) {
+    let now = throttle_millis();
     if !try_claim(slot, now, every_ms) {
         return;
     }

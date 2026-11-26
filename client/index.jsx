@@ -995,7 +995,7 @@ function PocketSettingsTab({ rpcCall, t }) {
       h('a', { href: 'https://github.com/shaobeichen/dsh-pocket/issues', target: '_blank', rel: 'noreferrer', style: { fontSize: 12, color: 'var(--dsw-alias-label-secondary,#6b7280)', textDecoration: 'none' } },
         t('feedback')),
       h('div', { style: { marginTop: 10 } },
-        h('button', { style: { ...styles.btn, height: 28, padding: '0 12px', fontSize: 12 }, onClick: logout }, '退出登录'),
+        h('button', { style: { ...styles.btn, height: 28, padding: '0 12px', fontSize: 12 }, onClick: logout }, t('logout')),
       ),
     ),
   );

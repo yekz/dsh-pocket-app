@@ -391,7 +391,7 @@ internal class ChatToolText(
     val keys = when {
       // 命令类工具先显示真正执行的命令：只看 description 用户不知道跑了什么。
       n.contains("run_code") || n.contains("execute") || n.contains("shell") ||
-        n.contains("bash") || n.contains("terminal") -> arrayOf("command", "cmd", "description")
+        n.contains("bash") || n.contains("terminal") -> arrayOf("code", "command", "cmd", "description")
       n.contains("read") || n.contains("cat") || n.contains("open") ->
         arrayOf("path", "file_path", "filePath", "url", "pattern")
       n.contains("search") || n.contains("grep") || n.contains("find") || n.contains("query") ->

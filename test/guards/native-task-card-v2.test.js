@@ -22,8 +22,8 @@ test('任务行带状态徽章与行百分比', () => {
 test('整体进度按完成任务数算，纯函数', () => {
   assert.match(card, /fun progressPercent\(tasks: List<ToolCallRow>\): String/,
     '要有整体进度计算函数');
-  assert.match(card, /tasks\.count \{ it\.status == "done" \|\| it\.status == "completed" \}/,
-    '完成数从 done/completed 数');
+  assert.match(card, /tasks\.count \{ it\.isDone \}/,
+    '完成数与行级完成判据同口径，complete 也算完成');
 });
 
 test('浮窗任务行右侧显示状态文案与百分比', () => {

@@ -1585,14 +1585,23 @@ pub(crate) fn relay_port_for(machine: &str) -> u16 {
 /// 按机器算它该用的完整回环地址（IP + 端口），不验活。
 /// 布局判断（页面是不是停在回环口）要的是「该在哪个地址」，不是「现在连不连得上」。
 pub(crate) fn relay_addr_for(machine: &str) -> (String, u16) {
-    let slots = RELAY_SLOTS.lock().unwrap_or_else(|e| e.into_inner());
-    match slots.iter().find(|(id, _)| id == machine) {
-        Some((_, p)) => (relay_ip_for_port(*p).to_string(), *p),
-        None => {
-            let p = effective_relay_port();
-            (relay_ip_for_port(p).to_string(), p)
-        }
-    }
+    relay_addr_with_probe(machine, effective_relay_port)
+}
+
+/// 槽位命中就用槽位端口；没命中才调 `probe` 探全局中继。
+/// 探针可注入，用来钉住「探测期间不持 RELAY_SLOTS」这条约束。
+pub(crate) fn relay_addr_with_probe(machine: &str, probe: impl FnOnce() -> u16) -> (String, u16) {
+    // 先把槽位端口拷出来、把锁放下，再探全局中继：probe 最多两轮 300ms TCP，
+    // 持锁探会让 relaySlots / rememberRelayPort 一起堵在后面。
+    let slot_port = {
+        let slots = RELAY_SLOTS.lock().unwrap_or_else(|e| e.into_inner());
+        slots.iter().find(|(id, _)| id == machine).map(|(_, p)| *p)
+    };
+    let port = match slot_port {
+        Some(p) => p,
+        None => probe(),
+    };
+    (relay_ip_for_port(port).to_string(), port)
 }
 
 /// 按机器算它该用的回环地址，验活后再给。不拿一个没起来的口糊页面。

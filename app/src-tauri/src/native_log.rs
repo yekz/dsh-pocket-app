@@ -311,15 +311,16 @@ fn write_to_path(path: &PathBuf, line: &str) {
 
 /// 从一行已格式化的日志里取出等级，找不到标签返回 None。
 /// 只用于给 attach 前的早期行补写等级文件，格式与 [`log_at`] 一致。
-fn level_from_line(line: &str) -> Option<Level> {
-    if line.contains("[INFO]") {
-        Some(Level::Info)
-    } else if line.contains("[WARN]") {
-        Some(Level::Warn)
-    } else if line.contains("[ERROR]") {
-        Some(Level::Error)
-    } else {
-        None
+pub(crate) fn level_from_line(line: &str) -> Option<Level> {
+    // log_at 的格式固定为 `YYYY-MM-DD HH:MM:SS [LEVEL] 正文`：时间戳 19 字节 + 1 空格，
+    // 标签从第 20 字节起。只认这个位置，正文里出现 `[INFO]` 不能改变等级归属。
+    let tag = line.get(20..)?.strip_prefix('[')?;
+    let end = tag.find(']')?;
+    match &tag[..end] {
+        "INFO" => Some(Level::Info),
+        "WARN" => Some(Level::Warn),
+        "ERROR" => Some(Level::Error),
+        _ => None,
     }
 }
 

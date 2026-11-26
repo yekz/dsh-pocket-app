@@ -78,6 +78,12 @@ internal class ChatSessionController(
   private val pollInFlight = BooleanArray(3)
   /** 在途兜底定时器：回包丢了也要按时放行，不能让这一路永久停摆。 */
   private val pollTimers = arrayOfNulls<Runnable>(3)
+  /** 轮询代次：换会话/重启轮询时自增，旧回包与旧兜底定时器不能再放行新会话的门。 */
+  private var pollGeneration = 0
+  /** 每路请求发起时的代次，pollDone 据此拒绝过期回包。 */
+  private val pollFireGeneration = IntArray(3)
+  /** 每路请求发起时的会话，旧会话回包不能放行新会话的门。 */
+  private val pollFireSession = arrayOfNulls<String>(3)
 
   companion object {
     const val STATS_POLL_MS = 2500L
@@ -158,7 +164,13 @@ internal class ChatSessionController(
   fun firePoll(kind: Int, action: () -> Unit) {
     if (pollInFlight[kind]) return
     pollInFlight[kind] = true
+    val gen = pollGeneration
+    val session = sessionIdOf()
+    pollFireGeneration[kind] = gen
+    pollFireSession[kind] = session
     val timer = Runnable {
+      // 旧代次的兜底定时器不能放开新会话已经 armed 的门。
+      if (gen != pollGeneration) return@Runnable
       pollInFlight[kind] = false
       pollTimers[kind] = null
     }
@@ -167,8 +179,15 @@ internal class ChatSessionController(
     action()
   }
 
-  /** 回包到达后提前放行，不必等 15 秒兜底。 */
-  fun pollDone(kind: Int) {
+  /**
+   * 回包到达后提前放行，不必等 15 秒兜底。
+   *
+   * 只认发起时的会话与代次：切会话后旧回包到达时，新会话可能已经 armed 同一通道，
+   * 无条件放开会让两条并发请求的回包互相放行，慢链路上就会继续堆请求。
+   */
+  fun pollDone(kind: Int, sessionId: String) {
+    if (sessionId != pollFireSession[kind]) return
+    if (pollFireGeneration[kind] != pollGeneration) return
     pollInFlight[kind] = false
     pollTimers[kind]?.let { scheduler.removeCallbacks(it) }
     pollTimers[kind] = null
@@ -183,11 +202,13 @@ internal class ChatSessionController(
   }
 
   fun stopAllPolls() {
+    pollGeneration++
     statsPoll?.let { scheduler.removeCallbacks(it) }
     statsPoll = null
     for (kind in 0..2) {
       pollTimers[kind]?.let { scheduler.removeCallbacks(it) }
       pollTimers[kind] = null
+      pollFireSession[kind] = null
       pollInFlight[kind] = false
     }
     onCardsCleared()
@@ -290,12 +311,14 @@ internal class ChatSessionController(
     val target = sessionIdOf()
     if (target.isEmpty() || target == renderedSessionId) return false
     renderedSessionId = target
+    pollGeneration++
     onSessionSwitched()
     return true
   }
 
-  /** 记录当前会话身份，来自 View 的 show() 入口。 */
+  /** 记录当前会话身份，来自 View 的 show() 入口。换身份即换代次，旧回包不再匹配。 */
   fun setSessionId(id: String) {
+    if (id != renderedSessionId) pollGeneration++
     renderedSessionId = id
   }
 

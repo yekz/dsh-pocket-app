@@ -2,6 +2,7 @@ package com.yekz.dshpocket.native
 
 import org.json.JSONObject
 import java.io.BufferedInputStream
+import java.io.ByteArrayOutputStream
 import java.net.HttpURLConnection
 import java.net.URL
 import java.util.concurrent.Executors
@@ -70,17 +71,19 @@ object NativeCapabilities {
   }
 
   private fun readCapped(input: java.io.InputStream): String {
-    val out = StringBuilder()
+    val bytes = ByteArrayOutputStream()
     BufferedInputStream(input).use { buf ->
       val chunk = ByteArray(8192)
       while (true) {
         val n = buf.read(chunk)
         if (n <= 0) break
-        out.append(String(chunk, 0, n, Charsets.UTF_8))
-        if (out.length > MAX_BODY_BYTES) break
+        bytes.write(chunk, 0, n)
+        if (bytes.size() > MAX_BODY_BYTES) break
       }
     }
-    return out.toString()
+    // 逐块 UTF-8 解码会把跨块边界的中文截成 U+FFFD：按字节收齐，末尾一次解码。
+    val raw = bytes.toByteArray()
+    return String(raw, Charsets.UTF_8)
   }
 
   /** 解析 SSE：找 event: CAP_RESULT 的块，拼 data 行并解析 JSON。 */

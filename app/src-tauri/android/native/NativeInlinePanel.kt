@@ -346,7 +346,7 @@ internal class NativeInlinePanel(
     }
   }
 
-  /** 搜索框下的快捷词：点击填入搜索框并触发 onQueryChanged。 */
+  /** 搜索框下的快捷词：点击填入搜索框，由 TextWatcher 触发 onQueryChanged。 */
   private fun buildQuickSearches(config: PanelConfig): LinearLayout {
     val row = LinearLayout(activity).apply {
       orientation = LinearLayout.HORIZONTAL
@@ -362,7 +362,6 @@ internal class NativeInlinePanel(
         setPadding(Theme.dp(activity, 10f), Theme.dp(activity, 3f), Theme.dp(activity, 10f), Theme.dp(activity, 3f))
         setOnClickListener {
           searchBox?.setText(word)
-          config.onQueryChanged?.invoke(word)
         }
       }, LinearLayout.LayoutParams(
         LinearLayout.LayoutParams.WRAP_CONTENT, LinearLayout.LayoutParams.WRAP_CONTENT,

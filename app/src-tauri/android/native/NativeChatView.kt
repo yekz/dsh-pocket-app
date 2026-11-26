@@ -791,11 +791,11 @@ class NativeChatView(private val activity: Activity, private val shell: ShellAct
   private fun loadQueue() {
     val sessionId = shell.currentSessionId
     if (sessionId.isEmpty()) {
-      session.pollDone(ChatSessionController.POLL_QUEUE)
+      session.pollDone(ChatSessionController.POLL_QUEUE, sessionId)
       return
     }
     NativeQueue.fetch(shell.relayPort, sessionId) { snap ->
-      session.pollDone(ChatSessionController.POLL_QUEUE)
+      session.pollDone(ChatSessionController.POLL_QUEUE, sessionId)
       if (snap != null && session.belongsTo(sessionId)) queueDock.render(snap)
     }
   }
@@ -1093,11 +1093,11 @@ class NativeChatView(private val activity: Activity, private val shell: ShellAct
   private fun loadStats() {
     val sessionId = shell.currentSessionId
     if (sessionId.isEmpty()) {
-      session.pollDone(ChatSessionController.POLL_STATS)
+      session.pollDone(ChatSessionController.POLL_STATS, sessionId)
       return
     }
     streamClient.fetchStats(sessionId) { result ->
-      session.pollDone(ChatSessionController.POLL_STATS)
+      session.pollDone(ChatSessionController.POLL_STATS, sessionId)
       if (result != null && session.belongsTo(sessionId)) {
         stats = result
         updateMeta()
@@ -4776,12 +4776,12 @@ class NativeChatView(private val activity: Activity, private val shell: ShellAct
   private fun pollCards() {
     val sessionId = shell.currentSessionId
     if (sessionId.isEmpty() || shell.relayPort <= 0) {
-      session.pollDone(ChatSessionController.POLL_CARD)
+      session.pollDone(ChatSessionController.POLL_CARD, sessionId)
       return
     }
     val body = JSONObject().put("action", "question.cards").put("sessionId", sessionId)
     NativeCapabilities.call(shell.relayPort, body) { result ->
-      session.pollDone(ChatSessionController.POLL_CARD)
+      session.pollDone(ChatSessionController.POLL_CARD, sessionId)
       if (!result.optBoolean("ok")) return@call
       val cards = result.optJSONArray("cards") ?: JSONArray()
       post {

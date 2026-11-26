@@ -3056,3 +3056,88 @@ fn mid_rust_view_mode_write_failure_keeps_disk_authority() {
     assert_eq!(mode, "web", "写盘失败必须回到磁盘权威");
     assert!(!emit, "写盘失败不许广播新模式");
 }
+
+// ---------- 审计低危项 L-7 / L-8 / L-9 ----------
+
+/// L-7：没命中槽位时要先放开 RELAY_SLOTS，再进两轮 300ms TCP 探测。
+/// 持锁探测会把 relaySlots / rememberRelayPort 一起堵在后面。
+#[test]
+fn audit_l7_relay_addr_for_frees_slots_lock_before_probe() {
+    use std::sync::mpsc;
+    use std::time::Duration;
+
+    let (entered_tx, entered_rx) = mpsc::channel::<()>();
+    let (answer_tx, answer_rx) = mpsc::channel::<bool>();
+    let watcher = std::thread::spawn(move || {
+        let _ = entered_rx.recv();
+        let mut acquired = false;
+        // 探测最长两轮 300ms；这里只等 500ms，持锁就一定抢不到。
+        for _ in 0..50 {
+            if RELAY_SLOTS.try_lock().is_ok() {
+                acquired = true;
+                break;
+            }
+            std::thread::sleep(Duration::from_millis(10));
+        }
+        let _ = answer_tx.send(acquired);
+    });
+
+    let (ip, port) = relay_addr_with_probe("audit-l7-unknown-machine", || {
+        let _ = entered_tx.send(());
+        let acquired = answer_rx
+            .recv_timeout(Duration::from_secs(2))
+            .unwrap_or(false);
+        assert!(acquired, "探测期间必须已释放 RELAY_SLOTS，否则槽位上报会被两轮 300ms 探测堵住");
+        0
+    });
+    watcher.join().expect("观察线程应正常退出");
+    assert_eq!(port, 0, "注入的探测端口原样返回");
+    assert_eq!(ip, RELAY_IP_A, "端口 0 落在 A 槽地址");
+}
+
+/// L-8：时钟回跳后 slot 里留下未来时刻，不能让后台任务被永久丢弃。
+#[test]
+fn audit_l8_spawn_throttled_survives_backward_clock_jump() {
+    use std::sync::atomic::AtomicU64;
+    use std::sync::mpsc;
+    use std::time::Duration;
+
+    let slot = AtomicU64::new(u64::MAX); // 旧实现里这是未来的 wall-clock 毫秒
+    let (tx, rx) = mpsc::channel::<()>();
+    native_bridge::spawn_throttled(&slot, 50, move || {
+        let _ = tx.send(());
+    });
+    assert!(
+        rx.recv_timeout(Duration::from_secs(2)).is_ok(),
+        "时钟回跳后仍要认领后台任务，不能因 saturating_sub 恒为 0 就全丢"
+    );
+
+    let (tx2, rx2) = mpsc::channel::<()>();
+    native_bridge::spawn_throttled(&slot, 60_000, move || {
+        let _ = tx2.send(());
+    });
+    assert!(
+        rx2.recv_timeout(Duration::from_millis(100)).is_err(),
+        "刚认领过的 slot 在间隔内不能起第二份任务"
+    );
+}
+
+/// L-9：等级标签取时间戳后的固定位置，正文里出现 [INFO] 不能把 ERROR 行归进 info。
+#[test]
+fn audit_l9_level_from_line_reads_fixed_tag_only() {
+    assert_eq!(
+        native_log::level_from_line("2026-01-01 00:00:00 [ERROR] 回包正文里也写了 [INFO]"),
+        Some(native_log::Level::Error),
+        "ERROR 行正文含 [INFO] 时仍要判成 error"
+    );
+    assert_eq!(
+        native_log::level_from_line("2026-01-01 00:00:00 [WARN] 提到 [INFO] 与 [ERROR]"),
+        Some(native_log::Level::Warn),
+        "WARN 行正文含其它标签时仍要判成 warn"
+    );
+    assert_eq!(
+        native_log::level_from_line("2026-01-01 00:00:00 正文里有 [INFO] 但没有标签"),
+        None,
+        "固定位置没有标签就不能靠正文猜等级"
+    );
+}

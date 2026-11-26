@@ -93,7 +93,7 @@ internal data class ToolCallRow(
 /** 整棵树的完成百分比：按完成任务数算，纯函数。 */
 internal fun progressPercent(tasks: List<ToolCallRow>): String {
   if (tasks.isEmpty()) return "0%"
-  val done = tasks.count { it.status == "done" || it.status == "completed" }
+  val done = tasks.count { it.isDone }
   return percentText(done * 100f / tasks.size)
 }
 

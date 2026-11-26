@@ -691,10 +691,8 @@ class MainActivity : TauriActivity() {
    */
   private fun installNativeShell(view: WebView) {
     clearStaleWebCache(view)
-    // 原生那套顶栏 / 工作区抽屉 / 设置页暂时不挂：用户要的是 0.3.81 的设计——
-    // 顶栏、底栏、工作区抽屉都由本地页自己画（style.css 的那一套）。
-    // 页面侧在 Rust 里也不再挂 .native-shell 标记，所以本地页的 Web 壳是完整可见的。
-    // 要恢复原生壳：把 NATIVE_CHROME_ENABLED 改回 true，并在 lib.rs 恢复 NATIVE_SHELL_LOCAL_JS。
+    // 原生顶栏 / 工作区抽屉 / 设置页由 NativeShell 挂在 WebView 之上：
+    // NATIVE_CHROME_ENABLED 当前为 true，这道开关放行，页面只负责画内容。
     if (!NATIVE_CHROME_ENABLED) return
     val decor = window.decorView as? ViewGroup ?: return
     val kept = shell
@@ -1370,7 +1368,7 @@ class MainActivity : TauriActivity() {
     // 系统返回手势占最左约 20dp，接管条要盖住它才收得到事件。
     // 24dp 只能蹭着最边上划，拇指常常落在条外面被系统吃掉；32dp 覆盖习惯的落点。
     const val EDGE_STRIP_DP = 32.0
-  /** 原生顶栏 / 抽屉 / 设置页是否接管页面（0.3.81 那套是网页自己画的，先交回网页）。 */
+  /** 原生顶栏 / 抽屉 / 设置页是否接管页面：true = 原生壳挂上，页面只画内容。 */
   const val NATIVE_CHROME_ENABLED = true
     const val EDGE_BAND_DP = 200.0
     /** adb 可编程验证：发这条广播读 NavTarget 权威快照，见 navStateReceiver。 */

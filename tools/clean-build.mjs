@@ -121,7 +121,9 @@ if (!keepDist) {
   // dist/ 只留最新的 app / apk / dmg：同名多份通常是重命名遗留
   const dist = join(root, 'dist')
   if (existsSync(dist)) {
-    const keep = new Set(['DSH Pocket.app', 'dsh-pocket-android-arm64.apk', 'dsh-pocket-macos-arm64.dmg', 'dsh-pocket-windows-x64-setup.exe'])
+    // update.json 是 publish-update 写的发布清单，不是可再生成的中间产物：
+    // 删掉它，App 端更新检查就拿不到清单。这里只清掉清单之外的陈旧包。
+    const keep = new Set(['DSH Pocket.app', 'dsh-pocket-android-arm64.apk', 'dsh-pocket-macos-arm64.dmg', 'dsh-pocket-windows-x64-setup.exe', 'update.json'])
     for (const name of readdirSync(dist)) {
       if (keep.has(name)) continue
       const p = join(dist, name)
