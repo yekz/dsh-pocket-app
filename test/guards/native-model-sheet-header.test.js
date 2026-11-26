@@ -42,7 +42,7 @@ test('团队行、搜索框、快捷词文字左沿都落在供应商行的 14dp
   assert.match(
     search,
     /setMargins\(Theme\.dp\(activity, 2f\), 0, Theme\.dp\(activity, 2f\), Theme\.dp\(activity, 2f\)\)/,
-    '搜索框 2dp margin + 12dp 内边距 = 14dp',
+    '搜索框 2dp margin + max(10dp 内边距, 10dp 图标 + 2dp 间距) = 14dp',
   );
   const quick = bodyOf(panel, 'private fun buildQuickSearches(');
   assert.match(
@@ -64,4 +64,13 @@ test('开关轨道在浅色纸面上看得见', () => {
   assert.doesNotMatch(toggle, /palette\.clayWash/, 'clayWash 只有 14% alpha，浅色纸面上几乎看不见');
   assert.match(toggle, /palette\.lineStrong/, '关闭态用深一档灰，不用极淡的 line');
   assert.match(panel, /private fun clayTrack\(\)[\s\S]{0,120}?0x66 shl 24/, '开启态用 40% alpha 陶土色');
+});
+
+test('搜索框有放大镜、淡底色和更矮的高度', () => {
+  const search = bodyOf(panel, 'private fun buildSearch(');
+  assert.match(search, /setCompoundDrawablesWithIntrinsicBounds\(searchIcon\(\), null, null, null\)/, '左侧画放大镜');
+  assert.match(search, /Theme\.rounded\(searchFill\(\)/, '底色用更淡的一档，不再铺整块 current');
+  assert.match(search, /Theme\.dp\(activity, 38f\)/, '高度从 40dp 收到 38dp');
+  assert.match(panel, /private fun searchIcon\(\)/, '放大镜自绘，不引系统旧版图标');
+  assert.match(panel, /private fun searchFill\(\)/, '淡底色有单一出处');
 });

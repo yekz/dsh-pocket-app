@@ -14,7 +14,7 @@
 | 面板标题 | 点模型胶囊 | 不画面板标题，也不画当前模型抬头；当前项由列表里的勾表示 | NativeChatView.kt `showModelPanel` |
 | 顶部对齐 | 面板打开 | 团队开关 / 搜索框 / 快捷词文字左沿都落在供应商行的 14dp；团队开关行下方留 10dp 与搜索区分隔，快捷词行底部留 6dp、与供应商分组标题合计 10dp。副标题用短文案：开启「队友可领任务，共享任务板」，关闭「复杂任务可分给队友并行」 | NativeInlinePanel.kt `buildCard` / `buildSearch` / `buildQuickSearches`；NativeChatView.kt `teamRow` |
 | 开关轨道 | 面板打开 | 开启态用 40% alpha 陶土色，关闭态用 lineStrong；不用 14% alpha 的 clayWash，浅色纸面上几乎看不见 | NativeInlinePanel.kt `buildToggle` / `clayTrack` |
-| 搜索框 | `searchHint="搜索模型"` | 单行 EditText，输入触发 `onQueryChanged` 重建分组 | NativeInlinePanel.kt:206-227；NativeChatView.kt:2514-2515 |
+| 搜索框 | `searchHint="搜索模型"` | 单行 EditText，高 38dp；左侧自绘 10dp 放大镜占 padding、不推文字，文字左沿仍 14dp；底色比 current 淡一档。输入触发 `onQueryChanged` 重建分组 | NativeInlinePanel.kt `buildSearch` / `searchIcon` / `searchFill` |
 | 快捷词 | `quickSearches` 非空 | `V4.1`、`flash`、`free`、`hy4`。点击填入搜索框并触发过滤 | NativeChatView.kt `showModelPanel`；NativeInlinePanel.kt `quickSearches` |
 | 分组 | 遍历 `modelGroupsJson` | 按 provider 分组。标题左侧用宿主 `name` 的渠道名（缺失回退 `id`），tint 用主题色；右侧只在该渠道有积分时画 `积分 <总分>`（该渠道各账号求和，最多两位小数）。标题行铺圆角淡底：供应商组用主题色淡底（clayWash，clayText 压底仍过 4.5:1），其它分组用中性淡底（current）；组间上 4dp / 下 2dp 间距，左右 6dp + 内缩 8dp 与模型行文字对齐。两侧都单行省略，右侧限宽 45% 屏宽，不换行、不挤压左侧 | NativeChatView.kt `buildModelGroups`；NativeInlinePanel.kt `addGroup` |
 | 模型图标 | 分组列表里的行 | 模型名左侧 14dp + 7dp 间距：认得出品牌就画 BrandMark 图形（与抽屉会话行同一份 `brandOf` → `BrandMarks` 数据，旧缓存没有 `brand` 时按模型名再归一化一次）；`brand="other"` 或图形缺失时画首字母方块（先取 `mark`，再按 BrandMarks 归一化键，最后用模型名首字）。权限 / 加号面板的行两者都没有，不画也不占位 | NativeChatView.kt:3986；NativeInlinePanel.kt:361-380 |
