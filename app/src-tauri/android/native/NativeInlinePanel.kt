@@ -173,14 +173,16 @@ internal class NativeInlinePanel(
     container.paint()
     container.scrim.setOnClickListener { dismiss() }
     // 小窗挂进大窗的滚动容器，滚动条由外壳永久关掉；四边同一个留白，不贴任一边。
+    // ScrollView 会吞掉 child 的 bottomMargin：滚到底时卡片下沿贴住外壳，看不到留白。
+    // 底边留白改由 scroller 自己的 paddingBottom 提供，它属于视口，滚动到不了这一层。
     container.scroller.removeAllViews()
+    container.scroller.setPadding(0, 0, 0, Theme.dp(activity, DOCK_PAD_DP))
     container.scroller.addView(panel, FrameLayout.LayoutParams(
       FrameLayout.LayoutParams.MATCH_PARENT, FrameLayout.LayoutParams.WRAP_CONTENT,
     ).apply {
       leftMargin = Theme.dp(activity, DOCK_PAD_DP)
       rightMargin = Theme.dp(activity, DOCK_PAD_DP)
       topMargin = Theme.dp(activity, DOCK_PAD_DP)
-      bottomMargin = Theme.dp(activity, DOCK_PAD_DP)
     })
     root.addView(container.scrim, FrameLayout.LayoutParams(
       FrameLayout.LayoutParams.MATCH_PARENT, FrameLayout.LayoutParams.MATCH_PARENT,

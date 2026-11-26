@@ -5,10 +5,17 @@ import { readNative } from '../helpers/native-source.js';
 
 test('小窗四周各留同一个 8dp 边距，不贴大窗边缘', () => {
   const src = readNative('NativeInlinePanel.kt');
-  const body = src.slice(src.indexOf('container.scroller.addView(panel'), src.indexOf('root.addView(container.scrim'));
-  for (const side of ['left', 'right', 'top', 'bottom']) {
+  const body = src.slice(src.indexOf('container.scroller.removeAllViews()'), src.indexOf('root.addView(container.scrim'));
+  for (const side of ['left', 'right', 'top']) {
     assert.match(body, new RegExp(`${side}Margin = Theme\\.dp\\(activity, DOCK_PAD_DP\\)`), `${side} 留白用同一常量`);
   }
+  // ScrollView 吞 child 的 bottomMargin，底边留白只能给 scroller 自己。
+  assert.match(
+    body,
+    /scroller\.setPadding\(\s*0\s*,\s*0\s*,\s*0\s*,\s*Theme\.dp\(activity, DOCK_PAD_DP\)\s*\)/,
+    'scroller 要有 8dp paddingBottom，滚到底才不贴外壳',
+  );
+  assert.doesNotMatch(body, /bottomMargin = Theme\.dp/, 'child 的 bottomMargin 会被 ScrollView 吞掉，不能当留白');
   assert.doesNotMatch(src, /DOCK_BOTTOM_PAD_DP/, '不再有只管一边的留白常量');
 });
 

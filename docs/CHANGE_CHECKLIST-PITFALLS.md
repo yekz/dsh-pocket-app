@@ -404,3 +404,10 @@
 - **判据**：跑一次 `npm test`，系统 TMPDIR 里本仓前缀目录数净增 0；`du -sh "$TMPDIR"` 降到百 MB 级；`npm run check` 全绿。
 - **姿势**：① macOS 上 `npm test` / `npm run test:cov` 走 `tools/run-tests.mjs`，把 `TMPDIR` 指向每次独立的 `dsh-pocket-tests-*` 根，退出前删掉；② 唯一清理流程仍是 `tools/clean-build.mjs`，先看 `process.platform`，macOS 调 `cleanupForPlatform()` 按本仓前缀 + 1 小时门槛清遗留，其它平台跳过；③ `node tools/clean-build.mjs --temp-only` 只做这一步，用来清存量；④ 新增 `mkdtemp` 调用点同步 `TEST_TEMP_PREFIXES`，否则遗留清不掉。
 - **落地（2026-11-26）**：实测清理 3133 个目录 / 15.33 GB，TMPDIR 从 15 GB 降到 135 MB，可用空间从 10 GiB 回到 26 GiB。守卫 `test/guards/temp-cleanup.test.js`。
+
+### 5.28 加号 / 指令浮窗滚到底仍不贴外壳，最后一行贴卡片边
+
+- **现象**：2026-11-26 真机截图里，加号浮窗滚到底时最后一行文字（`3D-asset-generation` 的描述）贴着卡片下沿；指令浮窗滚到底时 `/timeline` 说明同样贴边。对照时间线浮窗，后者卡片底部留有约 30 dp 空白。
+- **根因**：`NativeInlinePanel.show()` 把内容卡片作为 child 挂进 `ScrollView`，并在 child 的 `FrameLayout.LayoutParams` 上设 `bottomMargin = 8dp`。Android `ScrollView` 不把 child 的 `bottomMargin` 计入可滚动内容，滚到底时这个外边距被吞掉，卡片下沿直接贴住外壳。另一个改法是给 `layoutSheet()` 的溢出视口加高，但那会重新露出 `4bbe828` 修过的「下一行一条边」问题。
+- **判据**：`adb` 截图里滚动到底，小窗卡片与外壳底边无留白；源码里 `container.scroller.addView(panel, ...)` 的 `layoutParams` 只有 `bottomMargin` 而没有 `scroller.setPadding(..., bottom)`。
+- **姿势**：底边留白交给 `ScrollView` 自己的 `paddingBottom`，它属于视口，滚不到底边之外；左右与上边距仍留在 child 的 `layoutParams`。不要靠放大 `layoutSheet()` 的视口高度补留白，那会破坏行边界裁切。守卫 `test/guards/native-inline-surround.test.js` 与 `test/guards/native-mode-sheet-facts.test.js` 钉住 paddingBottom 口径。
