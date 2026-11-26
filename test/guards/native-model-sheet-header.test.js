@@ -1,5 +1,5 @@
-// 守卫模型面板顶部四块的视觉对齐与团队开关短文案。
-// 只钉排版规则，不重复 native-chat-model-badge.test.js 的功能断言。
+// 守卫模型面板顶部：不画标题、文字左沿对齐供应商行、开关轨道看得见。
+// 只钉排版与可见性规则，不重复 native-chat-model-badge.test.js 的功能断言。
 import { test } from 'node:test';
 import assert from 'node:assert/strict';
 import { readFileSync } from 'node:fs';
@@ -24,19 +24,31 @@ function bodyOf(source, signature) {
   throw new Error('函数没有闭合：' + signature);
 }
 
-test('模型面板标题与团队开关行左右统一 10dp', () => {
+test('模型面板不画标题', () => {
+  const p = bodyOf(view, 'private fun showModelPanel(');
+  assert.match(p, /PanelConfig\(\s*""/, '标题参数留空，省一整行高度');
+  assert.doesNotMatch(p, /"选择模型"/, '面板顶部不再写标题');
+});
+
+test('团队行、搜索框、快捷词文字左沿都落在供应商行的 14dp', () => {
   const card = bodyOf(panel, 'private fun buildCard(');
-  const title = card.slice(card.indexOf('config.title.isNotEmpty()'), card.indexOf('config.header'));
-  assert.match(
-    title,
-    /setMargins\(Theme\.dp\(activity, 10f\), 0, Theme\.dp\(activity, 10f\), 0\)/,
-    '标题左右边距要与搜索框、快捷词同为 10dp',
-  );
   const pinned = card.slice(card.indexOf('config.pinnedRow?.let'), card.indexOf('config.searchHint'));
   assert.match(
     pinned,
-    /setMargins\(Theme\.dp\(activity, 10f\), 0, Theme\.dp\(activity, 10f\), Theme\.dp\(activity, 10f\)\)/,
-    '团队开关行左右 10dp，下方留 10dp 与搜索区分隔',
+    /setMargins\(Theme\.dp\(activity, 0f\), 0, Theme\.dp\(activity, 0f\), Theme\.dp\(activity, 10f\)\)/,
+    '团队行 0dp margin + 14dp 内边距 = 14dp，与供应商行文字同轨',
+  );
+  const search = bodyOf(panel, 'private fun buildSearch(');
+  assert.match(
+    search,
+    /setMargins\(Theme\.dp\(activity, 2f\), 0, Theme\.dp\(activity, 2f\), Theme\.dp\(activity, 2f\)\)/,
+    '搜索框 2dp margin + 12dp 内边距 = 14dp',
+  );
+  const quick = bodyOf(panel, 'private fun buildQuickSearches(');
+  assert.match(
+    quick,
+    /setMargins\(Theme\.dp\(activity, 4f\), Theme\.dp\(activity, 2f\), Theme\.dp\(activity, 4f\), 0\)/,
+    '快捷词 4dp margin + 10dp chip 内边距 = 14dp',
   );
 });
 
@@ -45,4 +57,11 @@ test('团队开关副标题不重复状态、不写长说明', () => {
   assert.doesNotMatch(row, /已开启：/, '开关已表达状态，副标题不重复状态词');
   assert.doesNotMatch(row, /同一张任务板/, '副标题去掉长说明');
   assert.match(row, /队友可领任务/, '副标题保留队友可领任务的信息');
+});
+
+test('开关轨道在浅色纸面上看得见', () => {
+  const toggle = bodyOf(panel, 'private fun buildToggle(');
+  assert.doesNotMatch(toggle, /palette\.clayWash/, 'clayWash 只有 14% alpha，浅色纸面上几乎看不见');
+  assert.match(toggle, /palette\.lineStrong/, '关闭态用深一档灰，不用极淡的 line');
+  assert.match(panel, /private fun clayTrack\(\)[\s\S]{0,120}?0x66 shl 24/, '开启态用 40% alpha 陶土色');
 });

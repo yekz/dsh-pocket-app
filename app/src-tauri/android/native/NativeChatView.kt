@@ -4581,7 +4581,7 @@ class NativeChatView(private val activity: Activity, private val shell: ShellAct
 
   private fun showModelPanel() {
     inlinePanel.show(modelChip, NativeInlinePanel.PanelConfig(
-      "选择模型",
+      "",
       searchHint = "搜索模型", groups = buildModelGroups(modelQuery),
       onQueryChanged = { q ->
         modelQuery = q

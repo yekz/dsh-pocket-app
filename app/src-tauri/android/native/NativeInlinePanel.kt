@@ -279,13 +279,14 @@ internal class NativeInlinePanel(
         })
       }
 
-      // 置顶行：智能体团队开关压在搜索框上方，开面板第一眼就能看到，不跟模型列表滚。
-      // 左右 10dp 与标题、搜索框、快捷词对齐；下方留 10dp，把开关与搜索区分成两块。
+      // 置顶行：智能体团队开关压在搜索框上方，不跟模型列表滚。
+      // buildRow 自带 14dp 内边距，margin 归零后文字左沿正好落在供应商行的 14dp 上；
+      // 下方留 10dp，把开关与搜索区分成两块。
       config.pinnedRow?.let { pinned ->
         addView(buildRow(pinned), LinearLayout.LayoutParams(
           LinearLayout.LayoutParams.MATCH_PARENT, LinearLayout.LayoutParams.WRAP_CONTENT,
         ).apply {
-          setMargins(Theme.dp(activity, 10f), 0, Theme.dp(activity, 10f), Theme.dp(activity, 10f))
+          setMargins(Theme.dp(activity, 0f), 0, Theme.dp(activity, 0f), Theme.dp(activity, 10f))
         })
       }
 
@@ -334,7 +335,8 @@ internal class NativeInlinePanel(
       isSingleLine = true
       layoutParams = LinearLayout.LayoutParams(
         LinearLayout.LayoutParams.MATCH_PARENT, h,
-      ).apply { setMargins(Theme.dp(activity, 10f), 0, Theme.dp(activity, 10f), Theme.dp(activity, 2f)) }
+      ).apply { setMargins(Theme.dp(activity, 2f), 0, Theme.dp(activity, 2f), Theme.dp(activity, 2f)) }
+      // 2dp margin + 12dp 内边距 = 14dp，与供应商分组标题、模型行的文字同轨。
       setPadding(Theme.dp(activity, 12f), 0, Theme.dp(activity, 12f), 0)
       addTextChangedListener(object : TextWatcher {
         override fun beforeTextChanged(s: CharSequence?, start: Int, count: Int, after: Int) = Unit
@@ -353,8 +355,9 @@ internal class NativeInlinePanel(
       gravity = Gravity.CENTER_VERTICAL
       layoutParams = LinearLayout.LayoutParams(
         LinearLayout.LayoutParams.MATCH_PARENT, LinearLayout.LayoutParams.WRAP_CONTENT,
-      ).apply { setMargins(Theme.dp(activity, 10f), Theme.dp(activity, 2f), Theme.dp(activity, 10f), 0) }
+      ).apply { setMargins(Theme.dp(activity, 4f), Theme.dp(activity, 2f), Theme.dp(activity, 4f), 0) }
     }
+    // 4dp margin + 10dp chip 内边距 = 14dp，让快捷词文字也落在供应商行那条线上。
     for (word in config.quickSearches) {
       row.addView(Theme.text(activity, 11f, palette.clayText).apply {
         text = word
@@ -550,8 +553,11 @@ internal class NativeInlinePanel(
         if (checked) palette.clay else palette.faint,
       )
       trackTintList = android.content.res.ColorStateList.valueOf(
-        if (checked) palette.clayWash else palette.line,
+        if (checked) clayTrack() else palette.lineStrong,
       )
     }
+
+  /** 轨道用 40% alpha 陶土色：clayWash 只有 14% alpha，浅色纸面上几乎看不见。 */
+  private fun clayTrack(): Int = (palette.clay and 0x00FFFFFF) or (0x66 shl 24)
 
 }
