@@ -120,3 +120,16 @@ test('项目信息长路径折行显示，值不压单行也不省略', () => {
   assert.match(row, /gravity\s*=\s*Gravity\.TOP/, '折行后标签要贴第一行，不跟整块居中');
   assert.match(row, /LinearLayout\.LayoutParams\(0, LayoutParams\.WRAP_CONTENT, 1f\)/, '值要占满剩余宽度才能按抽屉宽度折行');
 });
+
+test('两节内容与章节标题左对齐：内容行不再自带左缩进', () => {
+  const drawer = read('app/src-tauri/android/native/RightDrawerView.kt');
+  for (const name of ['summary', 'groupHead', 'accountRow', 'note']) {
+    const signature = `private fun ${name}(`;
+    const start = drawer.indexOf(signature);
+    assert.ok(start >= 0, `右抽屉必须有 ${name}`);
+    const body = drawer.slice(start, drawer.indexOf('\n  }', start));
+    assert.match(body, /setPadding\(0,/, `${name} 的左 padding 必须为 0，才能贴齐标题`);
+    assert.doesNotMatch(body, /setPadding\(Theme\.dp\(context, 12f\)/, `${name} 不能再左缩进 12dp`);
+    assert.match(body, /setPadding\(0,[\s\S]*?Theme\.dp\(context, 12f\)/, `${name} 要保留右 padding，内容不贴抽屉边`);
+  }
+});

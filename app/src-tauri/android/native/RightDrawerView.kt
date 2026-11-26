@@ -462,7 +462,7 @@ class RightDrawerView(context: Context, private val shell: ShellActions) : Frame
   private fun summary(totals: JSONObject): View {
     val row = LinearLayout(context).apply {
       orientation = LinearLayout.HORIZONTAL
-      setPadding(Theme.dp(context, 12f), 0, Theme.dp(context, 12f), Theme.dp(context, 10f))
+      setPadding(0, 0, Theme.dp(context, 12f), Theme.dp(context, 10f))
     }
     val limited = totals.optInt("limited", 0)
     val cells = listOf(
@@ -497,7 +497,7 @@ class RightDrawerView(context: Context, private val shell: ShellActions) : Frame
     val head = LinearLayout(context).apply {
       orientation = LinearLayout.HORIZONTAL
       gravity = Gravity.CENTER_VERTICAL
-      setPadding(Theme.dp(context, 12f), Theme.dp(context, 10f), Theme.dp(context, 12f), Theme.dp(context, 2f))
+      setPadding(0, Theme.dp(context, 10f), Theme.dp(context, 12f), Theme.dp(context, 2f))
     }
     val n = Theme.text(context, 11f, p.muted, Theme.Face.SANS_BOLD)
     n.text = name.ifBlank { "未命名渠道" }
@@ -512,7 +512,7 @@ class RightDrawerView(context: Context, private val shell: ShellActions) : Frame
     val row = LinearLayout(context).apply {
       orientation = LinearLayout.HORIZONTAL
       gravity = Gravity.CENTER_VERTICAL
-      setPadding(Theme.dp(context, 12f), Theme.dp(context, 5f), Theme.dp(context, 12f), Theme.dp(context, 5f))
+      setPadding(0, Theme.dp(context, 5f), Theme.dp(context, 12f), Theme.dp(context, 5f))
     }
     val current = a.optBoolean("current", false)
     val dot = View(context).apply {
@@ -554,7 +554,8 @@ class RightDrawerView(context: Context, private val shell: ShellActions) : Frame
 
   private fun note(text: String): View = Theme.text(context, 11f, p.faint, Theme.Face.SANS).apply {
     this.text = text
-    setPadding(Theme.dp(context, 12f), Theme.dp(context, 2f), Theme.dp(context, 12f), Theme.dp(context, 6f))
+    // 左 padding 为 0：与所属章节的标题贴齐，右 12dp 留边。
+    setPadding(0, Theme.dp(context, 2f), Theme.dp(context, 12f), Theme.dp(context, 6f))
   }
 
   /** 旧插件兜底路没有 `__DCC_CREDITS__`：积分区一行说明，不清空产物区。 */
