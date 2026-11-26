@@ -33,12 +33,11 @@ test('抽屉自己的动作把反馈写在版本号那一行：底部提示条�
   assert.match(view, /if \(!hinting\) paintVersion\(\)/);
 });
 
-test('清理按钮顺手清插件缓存，反馈走抽屉那一行', () => {
+test('抽屉底栏不再清缓存，会话刷新只留在下拉手势', () => {
   const view = drawer();
-  assert.match(view, /FootButton\(activity, clean, "清理缓存并刷新会话"\)/);
-  assert.match(view, /hint\(PluginCache\.clear\(\) \+ "，下次打开重下"\)/);
-  assert.match(view, /shell\.refreshSessions \{ stopRefresh\(\) \}/);
-  assert.doesNotMatch(view, /shell\.flash\(PluginCache\.clear\(\)/, '抽屉盖住底部提示条，别再用它报缓存结果');
+  assert.doesNotMatch(view, /清理缓存并刷新会话/, '清缓存入口搬到设置页');
+  assert.doesNotMatch(view, /PluginCache\.clear\(\)/, '抽屉不再清插件缓存');
+  assert.match(view, /startPullRefresh\(\)/, '下拉刷新会话仍保留');
 });
 
 test('版本号不能被临时提示永久顶掉，也不能被首次空文本卡死', () => {

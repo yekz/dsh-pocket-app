@@ -48,10 +48,11 @@ test('原生查看器有 preview/diff 双态，复用现有渲染器', () => {
   assert.match(all, /SegmentBar|segmented|段控件/, '要有切换控件');
 });
 
-test('查看器落盘到 App 私有目录，不是系统下载目录', () => {
+test('查看器读 App 私有目录的本地副本，不是系统下载目录', () => {
   const body = bodyOf(shell, 'override fun showCodeViewer(');
-  assert.match(body, /filesDir|cacheDir|openFileOutput/, '写到 App 私有目录');
-  assert.doesNotMatch(body, /DIRECTORY_DOWNLOADS/, '不写系统下载目录');
+  assert.match(body, /CodeViewCache\.read\(/, '读统一缓存对象');
+  assert.match(readNative('CodeViewCache.kt'), /context\.filesDir/, '副本写 App 私有目录');
+  assert.doesNotMatch(body, /DIRECTORY_DOWNLOADS/, '不读系统下载目录');
 });
 
 test('聊天页点击改接原生查看器：先拉取再展示，失败给提示而非 JSON 页', () => {
@@ -60,4 +61,18 @@ test('聊天页点击改接原生查看器：先拉取再展示，失败给提�
   assert.match(body, /showCodeViewer/, '成功后开原生查看器');
   assert.match(body, /flash\(/, '失败给明确提示');
   assert.doesNotMatch(body, /showArtifactPreview/, '不再用 WebView 预览本地文件');
+});
+
+test('缓存键由 CodeViewCache 单点生成：拉取端写入键与查看器读取键相等', () => {
+  const cache = readNative('CodeViewCache.kt');
+  assert.match(cache, /private fun keyOf\(path: String\)/, '键的生成只留一处');
+  assert.match(cache, /replace\(Regex\(/, '完整路径展平规则由缓存单点持有');
+  assert.match(cache, /\.machine/, '旁车文件记机器 id，旧条目按当前电脑归属');
+  const fetch = bodyOf(shell, 'override fun fetchFile(');
+  const read = bodyOf(shell, 'override fun showCodeViewer(');
+  const chat = bodyOf(view, 'private fun openFilePath(');
+  assert.match(fetch, /CodeViewCache\.store\(/, 'shell 拉取端走统一写入');
+  assert.match(read, /CodeViewCache\.read\(/, '查看器走同一个键的读取口');
+  assert.match(chat, /CodeViewCache\.store\(/, '聊天页拉取端也走统一写入');
+  assert.doesNotMatch(fetch + read + chat, /"code-view\/" \+/, '不允许再手拼缓存路径');
 });

@@ -22,6 +22,9 @@ object NativeImageCache {
 
   private const val DIR_NAME = "native-image-cache"
 
+  /** 机器归属写在旁车文件里，单条图片格式与 SHA-256 键都不动。 */
+  private const val OWNER_SUFFIX = ".machine"
+
   /** 格式版本写在文件头里；改了落盘方式就换 magic，旧条目自动作废。 */
   private const val MAGIC = "DSHPIMG1"
 
@@ -59,16 +62,19 @@ object NativeImageCache {
     val bytes = try {
       val raw = entry.readBytes()
       if (raw.size < HEADER_BYTES || String(raw, 0, MAGIC.length, Charsets.US_ASCII) != MAGIC) {
-        entry.delete()
+        File(entry.absolutePath + OWNER_SUFFIX).delete()
+      entry.delete()
         return null
       }
       val len = ByteBuffer.wrap(raw, MAGIC.length, 4).order(ByteOrder.BIG_ENDIAN).getInt()
       if (len <= 0 || len > MAX_ENTRY_BYTES || len != raw.size - HEADER_BYTES) {
-        entry.delete()
+        File(entry.absolutePath + OWNER_SUFFIX).delete()
+      entry.delete()
         return null
       }
       raw.copyOfRange(HEADER_BYTES, raw.size)
     } catch (_: Throwable) {
+      File(entry.absolutePath + OWNER_SUFFIX).delete()
       entry.delete()
       misses += 1
       return null
@@ -79,8 +85,11 @@ object NativeImageCache {
     return bytes
   }
 
+  /** 旧调用方不传机器时写入空归属；读取路径不依赖旁车。 */
+  fun put(attachmentId: String, bytes: ByteArray) = put(attachmentId, bytes, "")
+
   /** 写失败不能影响取图：临时文件删掉，正式条目保持原样。 */
-  fun put(attachmentId: String, bytes: ByteArray) {
+  fun put(attachmentId: String, bytes: ByteArray, machine: String) {
     val dir = root ?: return
     if (attachmentId.isEmpty() || bytes.isEmpty() || bytes.size > MAX_ENTRY_BYTES) return
     val name = key(attachmentId)
@@ -97,6 +106,9 @@ object NativeImageCache {
           out.fd.sync()
         }
         if (!tmp.renameTo(entry)) return
+        if (machine.isNotEmpty()) {
+          File(entry.absolutePath + OWNER_SUFFIX).writeText(machine, Charsets.UTF_8)
+        }
         entry.setLastModified(System.currentTimeMillis())
         prune(dir)
       }
@@ -104,6 +116,51 @@ object NativeImageCache {
       tmp.delete()
     }
   }
+
+  /** 按机器汇总占用。没有旁车的旧条目按用户选择归到当前电脑。 */
+  fun bytesByMachine(current: String): Map<String, Long> {
+    val dir = root ?: return emptyMap()
+    val out = HashMap<String, Long>()
+    for (entry in entryFiles()) {
+      val owner = ownerOf(entry, current)
+      out[owner] = (out[owner] ?: 0L) + entry.length()
+    }
+    return out
+  }
+
+  /** 只清指定电脑的图片字节，旁车一起删。 */
+  fun clear(machine: String, current: String): String {
+    if (machine.isBlank()) return "没有机器标识，未清空"
+    return clearWhere(current, "已清空「$machine」的图片缓存") { it == machine }
+  }
+
+  /** 清掉不属于地址簿里任何一台电脑的残留条目。 */
+  fun clearUnknown(known: Set<String>, current: String): String =
+    clearWhere(current, "已清空未归属的图片缓存") { it !in known }
+
+  private fun clearWhere(current: String, done: String, match: (String) -> Boolean): String {
+    var bytes = 0L
+    var count = 0
+    for (entry in entryFiles()) {
+      if (!match(ownerOf(entry, current))) continue
+      bytes += entry.length()
+      File(entry.absolutePath + OWNER_SUFFIX).delete()
+      if (entry.delete()) count += 1
+    }
+    return if (count == 0) "没有可清理的图片缓存" else "$done $count 张（${PluginCache.mb(bytes)}）"
+  }
+
+  private fun entryFiles(): List<File> {
+    val dir = root ?: return emptyList()
+    return (dir.listFiles { f ->
+      f.isFile && !f.name.endsWith(".tmp") && !f.name.endsWith(OWNER_SUFFIX)
+    } ?: emptyArray()).toList()
+  }
+
+  private fun ownerOf(entry: File, current: String): String =
+    File(entry.absolutePath + OWNER_SUFFIX).takeIf { it.isFile }
+      ?.readText()?.trim()?.ifEmpty { current }
+      ?: current
 
   /** 只给日志用，避免为一行读数再查一次盘。 */
   fun describe(): String =
@@ -117,7 +174,9 @@ object NativeImageCache {
 
   /** 淘汰只针对正式条目；半写的 .tmp 由下一次写入自己覆盖。 */
   private fun prune(dir: File) {
-    val files = dir.listFiles { f -> f.isFile && !f.name.endsWith(".tmp") } ?: return
+    val files = dir.listFiles { f ->
+      f.isFile && !f.name.endsWith(".tmp") && !f.name.endsWith(OWNER_SUFFIX)
+    } ?: return
     var total = files.sumOf { it.length() }
     if (total <= MAX_TOTAL_BYTES) return
     for (file in files.sortedBy { it.lastModified() }) {

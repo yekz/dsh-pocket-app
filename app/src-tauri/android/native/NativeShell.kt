@@ -74,6 +74,8 @@ class NativeShell(
     startLineRelay()
     // 会话副本写 App 私有 filesDir：正文比插件包敏感，也不能被系统随手清掉。
     SessionStore.init(activity)
+    // 代码查看器的文件副本也在 filesDir，启动就交给统一缓存对象管键与归属。
+    CodeViewCache.init(activity)
     reportLogTimezone()
     // 崩溃记录要独立落盘：先拿到 filesDir，再装未捕获异常兜底。
     CrashLog.init(activity)
@@ -1990,23 +1992,29 @@ class NativeShell(
   override fun fetchFile(serverId: String, path: String, name: String, done: (String) -> Unit) {
     val params = JSONObject().put("serverId", serverId).put("path", path).put("name", name).toString()
     NativeShellBridge.submit("shell.fetchFile", params).whenComplete { raw, err ->
-      if (err != null) {
-        done(JSONObject().put("ok", false).put("error", err.message ?: "拉取失败").toString())
+      val text = if (err != null) {
+        JSONObject().put("ok", false).put("error", err.message ?: "拉取失败").toString()
       } else {
-        done(raw ?: JSONObject().put("ok", false).put("error", "空回包").toString())
+        raw ?: JSONObject().put("ok", false).put("error", "空回包").toString()
       }
+      val obj = runCatching { JSONObject(text) }.getOrNull()
+      if (obj?.optBoolean("ok") == true) {
+        // 缓存键按完整路径展平：同名文件在不同目录不互相覆盖。机器 id 写旁车，
+        // 设置页才能按电脑分别显示与清理；写失败不影响这次返回给查看器。
+        CodeViewCache.store(serverId, path, obj.optString("content", ""))
+      }
+      done(text)
     }
   }
 
   /**
-   * 打开 App 内原生代码查看器。文件内容已由调用方拉到 filesDir，这里读回并展示；
+   * 打开 App 内原生代码查看器。fetchFile 已按完整路径把内容写进 filesDir，这里按同一把键读回；
    * diff 可选（工具卡里由 old_string/new_string 生成），没有就只显示预览态。
    */
   override fun showCodeViewer(name: String, path: String, diff: String) {
     closeCodeViewer()
-    val file = File(activity.filesDir, "code-view/" + path.replace(Regex("[\\\\/:*?\"<>|]"), "_"))
-    val text = try { file.readText() } catch (e: Throwable) {
-      flash("读取本地文件失败：${e.message ?: "未知错误"}")
+    val text = CodeViewCache.read(path) ?: run {
+      flash("读取本地文件失败：本地副本不存在")
       return
     }
     val viewer = CodeViewerView(activity) { closeCodeViewer() }

@@ -137,6 +137,13 @@ class SettingsView(
     footer.addView(themeRow, LinearLayout.LayoutParams(ViewGroup.LayoutParams.MATCH_PARENT, ViewGroup.LayoutParams.WRAP_CONTENT))
     footer.addView(divider())
 
+    // 清缓存按电脑分开统计。弹窗自己读四类占用，不在这里预取——设置页每 10 秒重画一次，
+    // 缓存目录扫描放到点开的那一刻才不会拖慢每次状态刷新。
+    val cacheRow = settingRow("清除缓存", rowValue().apply { text = "按电脑查看" })
+    cacheRow.setOnClickListener { ClearCacheDialog(activity, shell).show() }
+    footer.addView(cacheRow, LinearLayout.LayoutParams(ViewGroup.LayoutParams.MATCH_PARENT, ViewGroup.LayoutParams.WRAP_CONTENT))
+    footer.addView(divider())
+
     val notifyRow = settingRow("通知与权限", notifyValue)
     notifyRow.setOnClickListener { shell.openNotifySettings() }
     footer.addView(notifyRow, LinearLayout.LayoutParams(ViewGroup.LayoutParams.MATCH_PARENT, ViewGroup.LayoutParams.WRAP_CONTENT))

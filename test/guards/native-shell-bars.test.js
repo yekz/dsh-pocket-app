@@ -667,11 +667,14 @@ test('选中树后任务卡画那棵树的数据，再点同一棵回到活动�
     '再点已选中的树要清掉选择，回到活动树');
 });
 
-test('页签底边与标题对齐，不再靠上', () => {
+test('页签文字在胶囊内上下居中，不再靠下', () => {
+  // 回归：真机截图里三档文字贴着胶囊下沿，上方空出一截；
+  // 根因是盒子 1dp + 文字 2dp 只加在上边，下边都是 0。
   const panel = read('LivePanelView.kt');
   const switcher = bodyOf(panel, 'private fun timelineSwitcher(): View');
-  assert.match(switcher, /setPadding\(dp\(2f\), dp\(1f\), dp\(2f\), 0\)/, '切换器盒子底部不留内边距');
-  assert.match(switcher, /setPadding\(dp\(5f\), dp\(2f\), dp\(5f\), 0\)/, '页签文字底部不留内边距，与标题底边对齐');
+  assert.match(switcher, /setPadding\(dp\(2f\), dp\(1f\), dp\(2f\), dp\(1f\)\)/, '盒子上下各留 1dp');
+  assert.match(switcher, /setPadding\(dp\(5f\), 0, dp\(5f\), 0\)/, '页签文字不再单侧加 2dp 上内边距');
+  assert.match(switcher, /setLineSpacing\(0f, 1f\)/, '页签行距压到 1.0：1.15 的额外行距会把字面顶离中心');
 });
 
 // ---- 既有守卫 ----

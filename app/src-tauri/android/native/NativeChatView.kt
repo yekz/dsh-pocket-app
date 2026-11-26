@@ -36,6 +36,7 @@ import android.widget.ScrollView
 import android.widget.TextView
 import android.widget.Toast
 import androidx.core.content.FileProvider
+import androidx.dynamicanimation.animation.SpringAnimation
 import org.json.JSONArray
 import org.json.JSONObject
 import java.io.ByteArrayOutputStream
@@ -239,6 +240,9 @@ class NativeChatView(private val activity: Activity, private val shell: ShellAct
   private var endKind: EndKind? = null
   private val composerMeta: TextView
   private var composerExpanded = false
+  /** 输入框开合弹簧与序号：重开要取消在飞动画，旧回调不能把刚展开的输入框藏掉。 */
+  private var composerSpring: SpringAnimation? = null
+  private var composerSeq = 0
   /**
    * POST 在途的 requestId。空串表示没有发送在飞。
    * busy 说的是宿主在生成，这里说的是本地请求还没回包；弱网下两者会同时为真。
@@ -938,6 +942,12 @@ class NativeChatView(private val activity: Activity, private val shell: ShellAct
     startQueuePoll()
   }
 
+  /** 标准模式是默认态，不再占一行；其它模式才在输入栏露出模式 chip。 */
+  private fun renderModeChip(label: String) {
+    modeChip.text = label
+    modeChip.visibility = if (label.isEmpty() || label == "标准") View.GONE else View.VISIBLE
+  }
+
   /**
    * 模式芯片取宿主给的当前会话 preset。清单靠 [NativeModeMemory] 缓存在本机，
    * 每个进程每台机器只同步一次；带 sessionId 的那次读当前模式，每次进会话都要做。
@@ -951,7 +961,7 @@ class NativeChatView(private val activity: Activity, private val shell: ShellAct
         if (!session.belongsTo(sessionId)) return@post
         val id = snap.current.ifEmpty { snap.defaultId }
         val name = snap.modes.firstOrNull { it.id == id }?.name.orEmpty()
-        modeChip.text = if (name.isEmpty()) "" else NativeModeMemory.shortName(name)
+        renderModeChip(if (name.isEmpty()) "" else NativeModeMemory.shortName(name))
       }
     }
   }
@@ -964,7 +974,7 @@ class NativeChatView(private val activity: Activity, private val shell: ShellAct
         if (!session.belongsTo(sessionId)) return@post
         val id = snap.current.ifEmpty { snap.defaultId }
         val name = snap.modes.firstOrNull { it.id == id }?.name.orEmpty()
-        modeChip.text = if (name.isEmpty()) "" else NativeModeMemory.shortName(name)
+        renderModeChip(if (name.isEmpty()) "" else NativeModeMemory.shortName(name))
       }
     }
   }
@@ -1007,7 +1017,7 @@ class NativeChatView(private val activity: Activity, private val shell: ShellAct
         return@post
       }
       inlinePanel.dismiss()
-      modeChip.text = label
+      renderModeChip(label)
       loadCurrentMode()
     } }
   }
@@ -1190,6 +1200,10 @@ class NativeChatView(private val activity: Activity, private val shell: ShellAct
   private fun expandComposer() {
     if (composerExpanded) return
     composerExpanded = true
+    // 重开作废上一轮收起回调：否则弹簧结束时会把刚展开的输入框藏掉。
+    composerSeq += 1
+    composerSpring?.cancel()
+    composerSpring = null
     input.visibility = View.VISIBLE
     composerMeta.visibility = View.VISIBLE
     attachScrollerRoot.visibility = View.VISIBLE
@@ -1197,6 +1211,11 @@ class NativeChatView(private val activity: Activity, private val shell: ShellAct
     barRoot.layoutParams = (barRoot.layoutParams as LinearLayout.LayoutParams).apply {
       topMargin = Theme.dp(activity, 4f)
     }
+    input.alpha = 0f
+    input.animate().alpha(1f).setDuration(140L).start()
+    composerSpring = SpringMotion.play(
+      input, Theme.dp(activity, SpringMotion.OFFSET_DP).toFloat(), 0f,
+    ) { canceled -> if (!canceled) composerSpring = null }
     input.requestFocus()
     val imm = activity.getSystemService(Context.INPUT_METHOD_SERVICE) as? android.view.inputmethod.InputMethodManager
     imm?.showSoftInput(input, 0)
@@ -1208,7 +1227,11 @@ class NativeChatView(private val activity: Activity, private val shell: ShellAct
     // 发送成功会先清空附件再调这里；换会话也会先清，不会把上一会话的图带过去。
     if (attachments.isNotEmpty()) return
     composerExpanded = false
-    input.visibility = View.GONE
+    composerSeq += 1
+    composerSpring?.cancel()
+    composerSpring = null
+    val seq = composerSeq
+    val hideInput = { input.visibility = View.GONE }
     composerMeta.visibility = View.VISIBLE // 统计行常驻，收起也看得见轮数、速度与上下文
     stateLine.visibility = View.GONE
     // 收起后输入框与附件占位都不占高；发送按钮上下各留 5dp，不再有一截空白。
@@ -1218,6 +1241,17 @@ class NativeChatView(private val activity: Activity, private val shell: ShellAct
     input.clearFocus()
     val imm = activity.getSystemService(Context.INPUT_METHOD_SERVICE) as? android.view.inputmethod.InputMethodManager
     imm?.hideSoftInputFromWindow(input.windowToken, 0)
+    // 输入框留到弹簧落位再藏，动画期间键盘已经收走，不会挡住正文。
+    input.animate().alpha(0f).setDuration(140L).start()
+    composerSpring = SpringMotion.play(
+      input, input.translationY, Theme.dp(activity, SpringMotion.OFFSET_DP).toFloat(),
+    ) { canceled ->
+      if (!canceled && seq == composerSeq) {
+        hideInput()
+        input.alpha = 1f
+        composerSpring = null
+      }
+    }
   }
 
   private fun state(text: String) {
@@ -1963,14 +1997,9 @@ class NativeChatView(private val activity: Activity, private val shell: ShellAct
         return@fetchFile
       }
       // 内容先落盘到 App 私有目录，查看器只读本地文件，离线也能反复看。
-      val file = java.io.File(activity.filesDir, "code-view/" + display.replace(Regex("[\\\\/:*?\"<>|]"), "_"))
-      try {
-        file.parentFile?.mkdirs()
-        file.writeText(obj.optString("content", ""))
-        activity.runOnUiThread { shell.showCodeViewer(display, raw, diff) }
-      } catch (e: Throwable) {
-        activity.runOnUiThread { shell.flash("保存文件失败：${e.message ?: "未知错误"}") }
-      }
+      // 键由 CodeViewCache 单点生成，和 shell 拉取端、查看器读取端完全一致。
+      CodeViewCache.store(shell.currentServerId, raw, obj.optString("content", ""))
+      activity.runOnUiThread { shell.showCodeViewer(display, raw, diff) }
     }
   }
 
@@ -4075,11 +4104,11 @@ class NativeChatView(private val activity: Activity, private val shell: ShellAct
     val token = commandToken(text)
     val kept = if (token == null) "" else text.substring(0, token.first)
     val next = kept + line + " "
+    // setText 会同步触发 watcher：去重键必须先写好，否则 watcher 把整行又注入面板搜索框。
+    lastCommandQuery = next.trimEnd()
+    expandComposer()
     input.setText(next)
     input.setSelection(input.text.length)
-    // setText 会触发 watcher：同步去重键，补完的指令不能再把面板弹回来。
-    lastCommandQuery = next.trimEnd()
-    input.requestFocus()
   }
 
   /** 权限预设档位的机器值 → 中文文案，供 header 与预设行共用。 */

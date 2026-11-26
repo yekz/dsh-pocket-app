@@ -79,11 +79,10 @@ test('能手动清空重下：rev 只看文件元数据，重装插件可能内�
   assert.match(shell, /PluginCache\.init\(activity\)/, '启动时就要把 cacheDir 交给缓存');
   assert.match(panel, /rowAction\("插件缓存"/);
   assert.match(panel, /PluginCache\.clear\(\)/);
-  // 抽屉底栏那颗刷新按钮就是最顺手的入口：缓存是强制的，刷新=拿新版本。
-  const drawer = read('app/src-tauri/android/native/DrawerView.kt');
-  assert.match(drawer, /"清理缓存并刷新会话"/);
-  // 抽屉盖住了底部提示条，反馈要写在抽屉自己那一行（版本号位置）。
-  assert.match(drawer, /hint\(PluginCache\.clear\(\) \+ "，下次打开重下"\)/);
+  // 抽屉清缓存键已撤掉。清缓存收进设置页弹窗，诊断面板保留应急入口。
+  const settings = read('app/src-tauri/android/native/SettingsView.kt');
+  assert.match(settings, /"清除缓存"/, '设置页要有清缓存行');
+  assert.match(settings, /ClearCacheDialog\(activity, shell\)\.show\(\)/, '入口弹设置页自己的弹窗');
 });
 
 test('每次打开会话清零统计，并把本次插件流量摊在「页面已加载」那步', () => {

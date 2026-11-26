@@ -237,6 +237,46 @@ object PluginCache {
     }
   }
 
+  /** 按机器汇总占用，给设置页弹窗逐台显示。旁车 `machine` 是唯一归属来源。 */
+  fun bytesByMachine(): Map<String, Long> {
+    val out = HashMap<String, Long>()
+    for ((owner, dir) in entriesWithOwner()) {
+      var bytes = 0L
+      for (file in dir.listFiles() ?: emptyArray()) bytes += file.length()
+      out[owner] = (out[owner] ?: 0L) + bytes
+    }
+    return out
+  }
+
+  /** 清掉不属于地址簿里任何一台电脑的残留条目（删机器后可能剩下的）。 */
+  fun clearUnknown(known: Set<String>): String {
+    synchronized(lock) {
+      val dir = root ?: return "缓存目录未就绪"
+      var bytes = 0L
+      var count = 0
+      for ((owner, entry) in entriesWithOwner()) {
+        if (owner in known) continue
+        for (f in entry.listFiles() ?: emptyArray()) bytes += f.length()
+        entry.deleteRecursively()
+        count += 1
+      }
+      dir.mkdirs()
+      resetStats()
+      return if (count == 0) "没有未归属的插件缓存" else "已清空 $count 个未归属条目（${mb(bytes)}）"
+    }
+  }
+
+  private fun entriesWithOwner(): List<Pair<String, File>> {
+    val dir = root ?: return emptyList()
+    val out = ArrayList<Pair<String, File>>()
+    for (d in dir.listFiles() ?: emptyArray()) {
+      if (!d.isDirectory) continue
+      val owner = File(d, "machine").takeIf { it.isFile }?.readText()?.trim().orEmpty()
+      out.add(owner to d)
+    }
+    return out
+  }
+
   /** 清空并让下一次打开重新下载。返回清掉了什么，给提示用。 */
   fun clear(): String {
     synchronized(lock) {
@@ -340,7 +380,7 @@ object PluginCache {
 
   private fun nameOf(header: String): String = header.substringBefore(':').trim().lowercase()
 
-  private fun mb(bytes: Long): String = String.format(java.util.Locale.US, "%.1f MB", bytes / (1024.0 * 1024.0))
+  fun mb(bytes: Long): String = String.format(java.util.Locale.US, "%.1f MB", bytes / (1024.0 * 1024.0))
 
   private fun sha1(text: String): String {
     val md = MessageDigest.getInstance("SHA-1")

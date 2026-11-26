@@ -10,6 +10,7 @@ import android.view.ViewGroup
 import android.widget.FrameLayout
 import android.widget.LinearLayout
 import android.widget.ScrollView
+import androidx.dynamicanimation.animation.SpringAnimation
 
 /**
  * 锚在输入框上方的内联面板。
@@ -101,6 +102,13 @@ internal class NativeInlinePanel(
   private var searchBox: EditText? = null
   private var opened = false
   private var contentPanel: LinearLayout? = null
+  /** 底部固定动作区：不随 scroller 滚动，关面板时清掉。 */
+  private var footer: View? = null
+  /** 开合弹簧与关闭态。关闭动画期间 View 还在父容器里，状态位不能只看可见性。 */
+  private var spring: SpringAnimation? = null
+  private var closing = false
+  /** 重开时 +1，让上一轮弹簧的结束回调作废。 */
+  private var dismissSeq = 0
   /* show 时记下的锚点几何：内容变化后按同一份几何重算高度与位置。 */
   private var mountTopPx = 0
   private var refTopPx = 0
@@ -115,8 +123,40 @@ internal class NativeInlinePanel(
   /** 按身份判断：调用方只写回自己那块面板，避免搜索词串到模型/权限面板。 */
   fun isOpen(tag: String): Boolean = opened && panelTag == tag
 
-  /** 关掉面板并从父容器移除；未打开时是空操作。 */
+  /**
+   * 关掉面板：先弹回输入栏下方，弹簧落位后才从父容器移除。
+   * 关闭过程中再点不会重播；新面板要走 [show]，它用 [dismissNow] 立即清旧视图。
+   */
   fun dismiss() {
+    val view = card ?: return
+    if (closing) return
+    closing = true
+    opened = false
+    val seq = ++dismissSeq
+    cancelAnimations()
+    val scrimView = scrim
+    // 关闭动画期间拦截层还在视图树里。立刻让它不吞点击，用户再点权限键能直接重开。
+    scrimView?.isClickable = false
+    scrimView?.animate()?.alpha(0f)?.setDuration(160L)?.start()
+    view.animate().alpha(0.7f).setDuration(160L).start()
+    val down = Theme.dp(activity, SpringMotion.OFFSET_DP).toFloat()
+    spring = SpringMotion.play(view, view.translationY, down) { canceled ->
+      if (!canceled && seq == dismissSeq && closing) finishDismiss()
+    }
+  }
+
+  /** 取消在飞动画，但不动 View 树；由结束回调或 [dismissNow] 决定何时移除。 */
+  private fun cancelAnimations() {
+    spring?.cancel()
+    spring = null
+    card?.animate()?.cancel()
+    scrim?.animate()?.cancel()
+  }
+
+  /** 真正移除并清状态。关闭动画结束回调与立即清理共用这一处。 */
+  private fun finishDismiss() {
+    if (!closing) return
+    closing = false
     val view = card ?: return
     view.parent?.let { (it as? ViewGroup)?.removeView(view) }
     scrim?.let { s -> s.parent?.let { (it as? ViewGroup)?.removeView(s) } }
@@ -124,13 +164,24 @@ internal class NativeInlinePanel(
     // 滚动偏移也在清卡时归零：共享 scroller 留着上一块面板的位置会把新面板顶行切掉。
     container.scroller.removeAllViews()
     container.scroller.scrollTo(0, 0)
+    // 底部动作区在 show 里挂到外壳 sheet 上，也要一起摘掉，否则下次开面板会叠一层。
+    footer?.let { container.sheet.removeView(it) }
     scrim = null
     card = null
     contentPanel = null
+    footer = null
     searchBox = null
     panelConfig = null
     panelTag = ""
     opened = false
+  }
+
+  /** 换面板时不能等关闭动画：旧 view 还在，直接清掉再挂新的。 */
+  private fun dismissNow() {
+    dismissSeq += 1
+    closing = true
+    cancelAnimations()
+    finishDismiss()
   }
 
   /**
@@ -151,7 +202,7 @@ internal class NativeInlinePanel(
    * 行数定死高度，后到的行就只能在视口底边被切一半。
    */
   fun show(anchor: View, config: PanelConfig) {
-    dismiss()
+    dismissNow()
     // 输入栏按钮往上好几层才是 NativeChatView（FrameLayout）：bar→box→composer→root→chat。
     // 不写死 parent.parent，向上找最近的「能挂两个子 View」的 FrameLayout。
     // ScrollView 继承 FrameLayout，但只能有一个直接子 View；抽屉加号在 PullScrollView 里，
@@ -192,6 +243,14 @@ internal class NativeInlinePanel(
     container.scroller.addView(panel, FrameLayout.LayoutParams(
       FrameLayout.LayoutParams.MATCH_PARENT, FrameLayout.LayoutParams.WRAP_CONTENT,
     ))
+    // 三按钮是外壳底部固定区，不塞进滚动卡片；列表滚动时它一直可见。
+    if (config.topActions.isNotEmpty()) {
+      val actions = buildTopActions(config)
+      footer = actions
+      container.sheet.addView(actions, LinearLayout.LayoutParams(
+        LinearLayout.LayoutParams.MATCH_PARENT, LinearLayout.LayoutParams.WRAP_CONTENT,
+      ))
+    }
     root.addView(container.scrim, FrameLayout.LayoutParams(
       FrameLayout.LayoutParams.MATCH_PARENT, FrameLayout.LayoutParams.MATCH_PARENT,
     ))
@@ -199,10 +258,22 @@ internal class NativeInlinePanel(
       gravity = Gravity.TOP
       leftMargin = side
     })
-    scrim = container.scrim
-    card = container.sheet
+    val scrimView = container.scrim
+    val sheetView = container.sheet
+    scrim = scrimView
+    card = sheetView
     opened = true
     layoutSheet()
+    // 从输入栏下方弹上来。遮罩只做淡入，不动位移，避免文字跟着抖。
+    val offset = Theme.dp(activity, SpringMotion.OFFSET_DP).toFloat()
+    scrimView.alpha = 0f
+    scrimView.isClickable = true
+    scrimView.animate().alpha(1f).setDuration(160L).start()
+    sheetView.alpha = 0.7f
+    sheetView.animate().alpha(1f).setDuration(160L).start()
+    spring = SpringMotion.play(sheetView, offset, 0f) { canceled ->
+      if (!canceled) spring = null
+    }
   }
 
   /**
@@ -223,6 +294,9 @@ internal class NativeInlinePanel(
     val textWidth = (cardWidth - Theme.dp(activity, CARD_PAD_H_DP * 2f)).coerceAtLeast(Theme.dp(activity, 80f))
     val exact = View.MeasureSpec.makeMeasureSpec(textWidth, View.MeasureSpec.EXACTLY)
     val wrap = View.MeasureSpec.makeMeasureSpec(0, View.MeasureSpec.UNSPECIFIED)
+    // 底部动作区固定占高，列表只能用剩下的空间。
+    footer?.measure(View.MeasureSpec.makeMeasureSpec(cardWidth, View.MeasureSpec.EXACTLY), wrap)
+    val footerH = footer?.measuredHeight ?: 0
     val list = listHost
 
     // 非列表部分：卡片内边距 + 标题 / 搜索框 / 快捷词。列表单独逐项量，加权 ScrollView
@@ -249,7 +323,7 @@ internal class NativeInlinePanel(
         val lp = item.layoutParams as? ViewGroup.MarginLayoutParams
         val h = item.measuredHeight + (lp?.topMargin ?: 0) + (lp?.bottomMargin ?: 0)
         // 第一项总是收下：面板再矮也得有内容，否则只剩一个空壳。
-        if (chrome + listH + h + head > available && shown > 0) break
+        if (chrome + listH + h + head > available - footerH && shown > 0) break
         listH += h
         shown += 1
       }
@@ -283,8 +357,8 @@ internal class NativeInlinePanel(
     } else {
       cardHeight
     }
-    // 大窗高度 = 视口 + 外壳上下各 8dp 留白。抓手已收起，不再单独占高。
-    val panelHeight = (viewportHeight + Theme.dp(activity, DOCK_PAD_DP) * 2)
+    // 大窗高度 = 视口 + 底部固定动作区 + 外壳上下各 8dp 留白。抓手已收起，不再单独占高。
+    val panelHeight = (viewportHeight + footerH + Theme.dp(activity, DOCK_PAD_DP) * 2)
       .coerceAtLeast(floor).coerceAtMost(maxOf(available, floor))
     val params = sheet.layoutParams as? FrameLayout.LayoutParams ?: return
     params.height = panelHeight
@@ -340,9 +414,6 @@ internal class NativeInlinePanel(
         })
       }
 
-      if (config.topActions.isNotEmpty()) {
-        addView(buildTopActions(config))
-      }
       if (config.searchHint != null) {
         addView(buildSearch(config))
       }

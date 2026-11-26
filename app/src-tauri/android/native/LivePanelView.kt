@@ -307,14 +307,16 @@ class LivePanelView(private val activity: Activity, private val shell: ShellActi
     val box = LinearLayout(activity).apply {
       orientation = LinearLayout.HORIZONTAL
       background = Theme.rounded(p.surface2, dp(8f).toFloat())
-      // 底部不留内边距：三档文字底边要与左侧 12.5 标题底边齐平，不能靠上。
-      setPadding(dp(2f), dp(1f), dp(2f), 0)
+      // 上下都留 1dp：三档字面在胶囊里居中，底边仍与左侧 12.5 标题字面近似齐平。
+      setPadding(dp(2f), dp(1f), dp(2f), dp(1f))
     }
     fun tab(label: String, section: Int) {
       box.addView(
         Theme.text(activity, 10f, if (timelineSection == section) p.clay else p.faint, Theme.Face.MONO).apply {
           text = label
-          setPadding(dp(5f), dp(2f), dp(5f), 0)
+          // Theme.text 默认 1.15 行距；单行标签留着它会把字面顶离胶囊中心。
+          setLineSpacing(0f, 1f)
+          setPadding(dp(5f), 0, dp(5f), 0)
           setOnClickListener {
             if (timelineSection == section) return@setOnClickListener
             timelineSection = section

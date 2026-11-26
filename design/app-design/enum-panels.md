@@ -209,8 +209,8 @@
 | 子代理树 | `agents.rows` 非空 | 待答者排最前。红问号或呼吸点 + 名字 + 各自已进行时间。点行下钻子会话 | DrawerView.kt:639-752 |
 | 版本号 | 抽屉底栏左侧 | 10.5sp 等宽 muted，内容 `v<version>`。点击查看更新 | DrawerView.kt:163-169,1356-1371 |
 | 反馈行 | `hint(text)` 调用 | 临时占用版本号行 2.6 秒，随后还原 | DrawerView.kt:1335-1358 |
-| 刷新键 | 常驻底栏 | Refresh 图标。点击转 900ms 无限动画 + 变 clay，清插件缓存并重拉会话 | DrawerView.kt:170-185,1404-1423 |
-| 下拉完成态 | `shell.refreshSessions` 回调 | 顶部反馈条写「正在刷新…」→「已重新加载」，900ms 后收条；**不清插件缓存**，与底栏刷新键分开 | DrawerView.kt:1557-1590 |
+| 下拉忙态 | 下拉手势触发 | 顶部反馈图标转 900ms 无限动画 + 变 clay；清缓存不在这里，入口已收进设置页弹窗 | DrawerView.kt |
+| 下拉完成态 | `shell.refreshSessions` 回调 | 顶部反馈条写「正在刷新…」→「已重新加载」，900ms 后收条；**不清插件缓存** | DrawerView.kt |
 | 设置键 | 常驻底栏 | Sliders 图标，开设置页 | DrawerView.kt:186-189 |
 | 全局空态 | `snapshot.servers` 空且地址簿空 | 「还没有添加电脑」 | DrawerView.kt:274-281 |
 | 加载态 | 快照未回，地址簿有机器 | 每台一行占位。副文案取 `sessionsNote`，缺省「正在读取会话…」 | DrawerView.kt:282-285,1322-1333 |

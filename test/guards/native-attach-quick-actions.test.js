@@ -28,11 +28,11 @@ test('面板配置支持顶部动作行，按钮等宽占满宽度', () => {
   assert.match(body, /Glyphs\.AttachFile\(/, '文件图标接线');
 });
 
-test('顶部动作画在搜索框之前，不跟列表一起滚', () => {
+test('三按钮画在外壳底部，不跟列表一起滚', () => {
   const card = panel.slice(panel.indexOf('private fun buildCard('), panel.indexOf('fun updateGroups('));
-  const actionsAt = card.indexOf('buildTopActions(');
-  const searchAt = card.indexOf('buildSearch(');
-  assert.ok(actionsAt > -1 && searchAt > actionsAt, '三按钮在搜索框上方');
+  assert.doesNotMatch(card, /buildTopActions\(/, '按钮不画在滚动卡片里');
+  const show = panel.slice(panel.indexOf('fun show('), panel.indexOf('/**\n   * 按当前内容定高'));
+  assert.match(show, /buildTopActions\(config\)/, '按钮在外壳底部构造');
 });
 
 test('加号面板用三按钮替换图片 / 拍照 / 文件的静态行，点击仍走原入口', () => {

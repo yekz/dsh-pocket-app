@@ -98,8 +98,7 @@ class DrawerView(private val activity: Activity, private val shell: ShellActions
     }
   }
 
-  /** 清理缓存的图标：点下去转起来，会话回来后停。 */
-  private var cleanGlyph: Glyphs.Clean? = null
+  /** 下拉刷新忙态转在反馈图标上；清缓存已经搬到设置页弹窗。 */
   private var spinAnim: android.animation.ObjectAnimator? = null
   /** 日夜按钮的图标：画成「点下去会变成哪样」，切换后跟着翻面。 */
   private var themeGlyph: Glyphs.ThemeToggle? = null
@@ -211,19 +210,8 @@ class DrawerView(private val activity: Activity, private val shell: ShellActions
       setOnClickListener { checkUpdate() }
     }
     foot.addView(version, LinearLayout.LayoutParams(0, ViewGroup.LayoutParams.WRAP_CONTENT, 1f))
-    // 清理按钮：清插件缓存 + 重拉会话，两件事一起做才拿得到新 bundle。
-    // 缓存是「强制缓存」（不看 rev），不重拉会话就只清了缓存却看不到新版本。
-    // 按钮自带反馈：图标转起来并变主题色，等会话回来再停，免得用户连点。
-    cleanGlyph = Glyphs.Clean(activity, p.muted, 19f)
-    val clean = cleanGlyph!!
-    foot.addView(
-      FootButton(activity, clean, "清理缓存并刷新会话") {
-        spinRefresh()
-        hint(PluginCache.clear() + "，下次打开重下")
-        shell.refreshSessions { stopRefresh() }
-      },
-      LinearLayout.LayoutParams(dp(HIT_DP), dp(HIT_DP)),
-    )
+    // 清缓存不放在底栏：入口已经收进设置页弹窗，按电脑分开显示与清理。
+    // 底栏只留主题、设置，下拉手势仍负责重拉会话。
     // 日夜切换只切原生壳，不碰 WebView 里的 DSH 页面。
     // 手动选择只活在当前进程：系统 uiMode 一变，MainActivity 清掉覆盖重新跟随系统。
     themeGlyph = Glyphs.ThemeToggle(activity, p.muted, Theme.isDark(activity), 19f)
@@ -1622,13 +1610,14 @@ class DrawerView(private val activity: Activity, private val shell: ShellActions
 
 
   /**
-   * 清理反馈：图标转起来 + 变主题色。
+   * 下拉刷新反馈：图标转起来 + 变主题色。
    *
-   * 用 ObjectAnimator 转 rotation 而不是换图：一次拖动请求就能让系统拿到新矩阵，
-   * 不必每帧重画 path。停下时把角度复位，避免下一轮从歪掉的角度继续。
+   * 清缓存搬去设置页后，忙态跟着下拉反馈图标走。用 ObjectAnimator 转 rotation
+   * 而不是换图：一次拖动请求就能让系统拿到新矩阵，不必每帧重画 path。
+   * 停下时把角度复位，避免下一轮从歪掉的角度继续。
    */
   fun spinRefresh() {
-    val glyph = cleanGlyph ?: return
+    val glyph = pullGlyph
     glyph.setColor(Theme.palette(context).clay)
     spinAnim?.cancel()
     spinAnim = android.animation.ObjectAnimator.ofFloat(glyph, "rotation", 0f, 360f).apply {
@@ -1642,10 +1631,8 @@ class DrawerView(private val activity: Activity, private val shell: ShellActions
   fun stopRefresh() {
     spinAnim?.cancel()
     spinAnim = null
-    cleanGlyph?.let {
-      it.rotation = 0f
-      it.setColor(Theme.palette(context).muted)
-    }
+    pullGlyph.rotation = 0f
+    pullGlyph.setColor(Theme.palette(context).muted)
   }
 
   /**

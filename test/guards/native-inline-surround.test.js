@@ -22,5 +22,5 @@ test('内容测量宽度扣掉四周包围，高度算进上下留白', () => {
   const body = src.slice(src.indexOf('private fun layoutSheet()'), src.indexOf('private fun buildCard('));
   assert.match(body, /sheetWidth - Theme\.dp\(activity, DOCK_PAD_DP \* 2f\)/, '子视图测量宽度扣左右包围');
   assert.doesNotMatch(body, /list\.measure\(/, '列表不重复测量');
-  assert.match(body, /viewportHeight \+ Theme\.dp\(activity, DOCK_PAD_DP\) \* 2/, '总高含外壳上下 8dp 留白');
+  assert.match(body, /viewportHeight \+ footerH \+ Theme\.dp\(activity, DOCK_PAD_DP\) \* 2/, '总高含底部固定动作区和外壳上下 8dp 留白');
 });

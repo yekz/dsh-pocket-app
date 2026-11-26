@@ -66,7 +66,7 @@ object NativeAttachment {
                 result = dataUrl
                 runCatching {
                   val bytes = Base64.decode(dataUrl.substring(dataUrl.indexOf(',') + 1), Base64.NO_WRAP)
-                  NativeImageCache.put(attachmentId, bytes)
+                  NativeImageCache.put(attachmentId, bytes, SessionStore.currentMachine())
                 }
                 android.util.Log.d("DshPocket", "[image-cache] store " + attachmentId.take(12))
               }

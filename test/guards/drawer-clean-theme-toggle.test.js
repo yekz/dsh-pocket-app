@@ -18,15 +18,15 @@ function body(source, signature) {
   return source.slice(open, close);
 }
 
-test('清理按钮沿用刷新动作，但图标和标签都换成清理语义', () => {
+test('清理图标从抽屉撤退，清缓存入口搬到设置页', () => {
   const view = drawer();
   const g = glyphs();
-  assert.match(g, /class Clean\(/, 'Glyphs 要有新的清理图标，不复用旋转刷新箭头');
-  assert.match(view, /cleanGlyph\s*=\s*Glyphs\.Clean\(/, '抽屉底栏用清理图标');
-  assert.match(view, /FootButton\(activity, clean, "清理缓存并刷新会话"\)/, '标签改成清理语义');
-  assert.match(view, /PluginCache\.clear\(\)/, '清理仍清插件缓存');
-  assert.match(view, /shell\.refreshSessions/, '清理仍重拉会话');
-  // 下拉手势仍用旧刷新图标：它不是清理按钮，别混成同一个语义。
+  const settings = read(D + 'SettingsView.kt');
+  assert.doesNotMatch(g, /class Clean\(/, '抽屉不用清理图标了，别留死图标');
+  assert.doesNotMatch(view, /cleanGlyph/, '底栏不再挂清理键');
+  assert.doesNotMatch(view, /PluginCache\.clear\(\)/, '抽屉不清缓存');
+  assert.match(settings, /ClearCacheDialog/, '清缓存改在设置页弹窗');
+  // 下拉手势仍用刷新图标：忙态动画跟着它走。
   assert.match(view, /pullGlyph\s*=\s*Glyphs\.Refresh\(/, '下拉反馈继续用刷新箭头');
 });
 

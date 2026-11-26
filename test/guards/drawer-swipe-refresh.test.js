@@ -101,16 +101,17 @@ test('下拉反馈条：下拉/松开两态文案跟着位移走，完成后写�
   assert.match(pull, /"下拉刷新会话"/);
   assert.match(view, /^  private fun hidePull\(\)/m, '松手复位要有独立入口');
   assert.match(release, /pullLabel\.text = "正在刷新…"/);
-  assert.match(release, /spinRefresh\(\)/, '底栏刷新图标同一套忙态');
+  assert.match(release, /spinRefresh\(\)/, '忙态转给下拉反馈图标');
   assert.match(release, /shell\.refreshSessions \{/, '真正重拉会话');
   assert.match(release, /pullLabel\.text = "已重新加载"/, '完成要有可见结论');
   assert.match(release, /pullBusy = false/);
-  assert.doesNotMatch(release, /PluginCache\.clear\(\)/, '下拉是高频手势，不清插件缓存（底栏刷新键才清）');
+  assert.doesNotMatch(release, /PluginCache\.clear\(\)/, '下拉是高频手势，不清插件缓存');
 });
 
-test('下拉与抽屉横滑互不抢：原有拦截方向和底栏刷新行为都不变', () => {
+test('下拉与抽屉横滑互不抢：拦截方向与刷新链路都不变', () => {
   const view = drawer();
+  const release = body('startPullRefresh', view);
   assert.match(view, /val wants = if \(shell\.isDrawerOpen\(\)\) dx < -slop else dx > slop/, '抽屉横滑判据保持原样');
-  assert.match(view, /FootButton\(activity, clean, "清理缓存并刷新会话"\)/);
-  assert.match(view, /shell\.refreshSessions \{ stopRefresh\(\) \}/, '底栏刷新守卫不能被下拉路径改写');
+  assert.doesNotMatch(view, /FootButton\(activity, clean,/, '底栏清理键已撤掉');
+  assert.match(release, /shell\.refreshSessions \{/, '下拉仍真正重拉会话');
 });
