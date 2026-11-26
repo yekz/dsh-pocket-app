@@ -1,6 +1,7 @@
 package com.yekz.dshpocket.native
 
 import android.app.Activity
+import android.text.TextUtils
 import android.view.Gravity
 import android.view.View
 import android.view.ViewGroup
@@ -141,6 +142,7 @@ object NativeChatWidgets {
     val picked = LinkedHashMap<String, MutableList<String>>()
     val dots = ArrayList<View>()
     var step = 0
+    var collapsed = false
 
     val root = LinearLayout(activity).apply {
       orientation = LinearLayout.VERTICAL
@@ -178,6 +180,14 @@ object NativeChatWidgets {
       setPadding(Theme.dp(activity, 10f), 0, 0, 0)
     }
     head.addView(counter)
+    // 折叠开关：点整条页眉收起卡片，把屏幕还给聊天正文。对应 DSH 的「收起 / 展开问题卡片」。
+    val fold = Theme.text(activity, 12f, palette.clayText, Theme.Face.SANS).apply {
+      text = "收起"
+      gravity = Gravity.CENTER
+      minimumHeight = Theme.dp(activity, 40f)
+      setPadding(Theme.dp(activity, 10f), 0, Theme.dp(activity, 2f), 0)
+    }
+    head.addView(fold)
     root.addView(head)
 
     // 题目区：一次只画一道题，卡片整体限高 58% 屏高，超出在卡内滚。
@@ -198,6 +208,13 @@ object NativeChatWidgets {
     }
     val hint = Theme.text(activity, 11.5f, palette.muted)
     foot.addView(hint, LinearLayout.LayoutParams(0, ViewGroup.LayoutParams.WRAP_CONTENT, 1f))
+    val skip = Theme.text(activity, 13f, palette.ink2, Theme.Face.SANS).apply {
+      text = "跳过"
+      gravity = Gravity.CENTER
+      minimumHeight = Theme.dp(activity, 44f)
+      setPadding(Theme.dp(activity, 12f), 0, Theme.dp(activity, 10f), 0)
+    }
+    foot.addView(skip)
     val prev = Theme.text(activity, 14f, palette.ink2, Theme.Face.SANS).apply {
       text = "上一题"
       gravity = Gravity.CENTER
@@ -217,6 +234,13 @@ object NativeChatWidgets {
       ViewGroup.LayoutParams.WRAP_CONTENT, ViewGroup.LayoutParams.WRAP_CONTENT,
     ).apply { marginStart = Theme.dp(activity, 8f) })
     root.addView(foot)
+
+    /** 点页眉收起题目区与导航，只留一行；再点展开。 */
+    fun applyFold() {
+      scroller.visibility = if (collapsed) View.GONE else View.VISIBLE
+      foot.visibility = if (collapsed) View.GONE else View.VISIBLE
+      fold.text = if (collapsed) "展开" else "收起"
+    }
 
     fun submitAll() {
       onSubmit((0 until total).mapNotNull { k ->
@@ -242,10 +266,22 @@ object NativeChatWidgets {
       }
       val text = q?.optString("question", "") ?: card.optString("question", "需要你的确认")
       if (text.isNotEmpty()) {
-        body.addView(Theme.text(activity, 16f, palette.ink, Theme.Face.SANS).apply {
+        val label = Theme.text(activity, 16f, palette.ink, Theme.Face.SANS).apply {
           this.text = text
           setPadding(0, Theme.dp(activity, 10f), 0, Theme.dp(activity, 12f))
-        })
+        }
+        body.addView(label)
+        addExpandableText(activity, palette, body, label, text, 3)
+      }
+      // detail 是题目正文（计划评审里就是计划正文）。旧实现完全不画，用户看不到依据。
+      val detail = q?.optString("detail", "") ?: card.optString("detail", "")
+      if (detail.isNotEmpty()) {
+        val detailLabel = Theme.text(activity, 13.5f, palette.muted, Theme.Face.SANS).apply {
+          this.text = detail
+          setPadding(0, Theme.dp(activity, 2f), 0, Theme.dp(activity, 8f))
+        }
+        body.addView(detailLabel)
+        addExpandableText(activity, palette, body, detailLabel, detail, 2)
       }
       val options = q?.optJSONArray("options") ?: JSONArray()
       val multi = q?.optBoolean("multiSelect", false) == true || q?.optBoolean("multiple", false) == true
@@ -318,13 +354,58 @@ object NativeChatWidgets {
       }
     }
 
+    /** 跳过当前题：该题交空 selected，其余题草稿原样保留；最后一题跳过即整组提交。 */
+    fun skipCurrent() {
+      val q = if (step < total) questions.optJSONObject(step) else null
+      val qid = q?.optString("id", "q-$step") ?: "q-0"
+      picked[qid] = ArrayList()
+      if (step < total - 1) {
+        step += 1
+        renderStep()
+      } else {
+        submitAll()
+      }
+    }
+
+    head.setOnClickListener { collapsed = !collapsed; applyFold() }
     prev.setOnClickListener { if (step > 0) { step -= 1; renderStep() } }
+    skip.setOnClickListener { skipCurrent() }
     next.setOnClickListener {
       if (step < total - 1) { step += 1; renderStep() } else submitAll()
     }
 
     renderStep()
     return root
+  }
+
+  /**
+   * 长文展开/收起：收起态限 collapsedLines 行并截断，点「展开」原地放开。
+   * 用字数判溢出而不是量 lineCount —— 截断后 lineCount 恒等于 maxLines，量不出真实溢出。
+   */
+  private fun addExpandableText(
+    activity: Activity,
+    palette: Theme.Palette,
+    container: LinearLayout,
+    label: TextView,
+    text: String,
+    collapsedLines: Int,
+  ) {
+    label.maxLines = collapsedLines
+    label.ellipsize = TextUtils.TruncateAt.END
+    if (text.length <= 90 && !text.contains('\n')) return
+    val toggle = Theme.text(activity, 11.5f, palette.clayText, Theme.Face.SANS).apply {
+      this.text = "展开"
+      setPadding(0, Theme.dp(activity, 2f), 0, Theme.dp(activity, 10f))
+      minimumHeight = Theme.dp(activity, 32f)
+    }
+    container.addView(toggle)
+    var expanded = false
+    toggle.setOnClickListener {
+      expanded = !expanded
+      label.maxLines = if (expanded) Int.MAX_VALUE else collapsedLines
+      label.ellipsize = if (expanded) null else TextUtils.TruncateAt.END
+      toggle.text = if (expanded) "收起" else "展开"
+    }
   }
 
   /** 选项 JSON → (显示文案, 提交值)：优先 label/name/title，其次 value/id，最后序号。 */

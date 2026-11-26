@@ -84,17 +84,21 @@
 | 情况名 | 触发条件 | 显示内容 | 源码 |
 |---|---|---|---|
 | 卡片容器 | `showCards` 收到带 rpcId 的 card | 圆角 12dp，surface2 底 + line 描边。按 rpcId 幂等，消失即移除 | NativeChatSheets.kt:133-152；NativeChatView.kt:2663-2676 |
-| 进度头 | 常驻 | 「需要你确认」11.5sp muted + 圆点（当前题陶土色）+ `1 / N` 12sp 等宽 | NativeChatSheets.kt:154-180,304-307 |
-| 当前题目 | `renderStep()` 每步只画一题 | 标签 11.5sp 强调字淡底；正文 16sp 常规字重，上下 10/12dp | NativeChatSheets.kt:229-250 |
-| 无 questions 兜底 | `questions.length()==0` | 显示 `card.question`，缺省「需要你的确认」，只留一个「提交」按钮 | NativeChatSheets.kt:243-245,209 |
-| 选项行 | `options` 数组 | 行高 ≥ 48dp，单选圆环 20dp + 14sp 正文。label/value 由 `optionOf` 解析 | NativeChatSheets.kt:340-374 |
-| 已选与切换 | `multiSelect` 或 `multiple` 为真 | 单选清空后只留一个，多选累加。点击改淡底 + 陶土圆环 + 实心点，翻页不清空 | NativeChatSheets.kt:271-281 |
-| 默认确认项 | 某题 `options` 为空 | 加一行「确认」，value 为 `ok` | NativeChatSheets.kt:281-287 |
-| 底部导航 | 多题卡 | 左侧「还有 N 题 / 最后一题」，右侧「上一题 / 下一题」；首页上一题置灰 | NativeChatSheets.kt:193-219,299-302 |
-| 最后一题提交 | `step == total-1` | 右侧按钮文案变「提交」，陶土底 | NativeChatSheets.kt:303 |
-| 卡片限高 | 内容超出屏高 58% | 题目区在卡内滚动，进度头与底部导航常驻 | NativeChatSheets.kt:310-314 |
-| 提交契约 | 点提交 | 每题一条 `{id, selected[]}`，走 `question.answer`。成功移除卡片 | NativeChatView.kt:2679-2699 |
-| 补充输入 / 跳过 | 不存在 | 原生实现未包含这两种控件 | NativeChatSheets.kt:133-330 |
+| 进度头 | 常驻 | 「需要你确认」11.5sp muted + 圆点（当前题陶土色）+ `1 / N` 12sp 等宽，右侧「收起 / 展开」 | `questionCard` 的 `head` / `fold` |
+| 折叠整卡 | 点页眉或「收起」 | 只留一行进度头，题目区与底部导航隐藏，屏幕还给聊天正文；再点「展开」恢复 | `questionCard` 的 `collapsed` / `applyFold()` |
+| 当前题目 | `renderStep()` 每步只画一题 | 标签 11.5sp 强调字淡底；正文 16sp 常规字重，上下 10/12dp | `questionCard` 的 `renderStep()` |
+| 题目长文 | 超过 3 行或含换行 | 默认 3 行截断，下方「展开」；点开原地放开，按钮变「收起」 | `addExpandableText()` |
+| 正文 detail | 题目带 `detail` | 13.5sp muted 画在题目下方；超过 2 行同样可展开/收起。计划评审的正文就是它 | `questionCard` 的 `renderStep()` |
+| 无 questions 兜底 | `questions.length()==0` | 显示 `card.question`，缺省「需要你的确认」，只留一个「提交」按钮 | `questionCard` 的 `renderStep()` |
+| 选项行 | `options` 数组 | 行高 ≥ 48dp，单选圆环 20dp + 14sp 正文。label/value 由 `optionOf` 解析 | `questionOption()` |
+| 已选与切换 | `multiSelect` 或 `multiple` 为真 | 单选清空后只留一个，多选累加。点击改淡底 + 陶土圆环 + 实心点，翻页不清空 | `questionCard` 的 `repaint()` |
+| 默认确认项 | 某题 `options` 为空 | 加一行「确认」，value 为 `ok` | `questionCard` 的 `renderStep()` |
+| 底部导航 | 多题卡 | 左侧进度提示，右侧「跳过 / 上一题 / 下一题」；首页上一题置灰 | `questionCard` 的 `foot` |
+| 最后一题提交 | `step == total-1` | 右侧按钮文案变「提交」，陶土底 | `questionCard` 的 `renderStep()` |
+| 卡片限高 | 内容超出屏高 58% | 题目区在卡内滚动，进度头与底部导航常驻 | `questionCard` 的 `scroller.post` |
+| 提交契约 | 点提交 | 每题一条 `{id, selected[]}`，走 `question.answer`。成功移除卡片 | `NativeChatView.answerCard()` |
+| 跳过当前题 | 点「跳过」 | 该题写空 `selected: []`，其他题草稿不动；最后一题跳过即整组提交 | `questionCard` 的 `skipCurrent()` |
+| 补充输入 | 不存在 | 原生未画自由文本框；带 `custom` 的回答桥仍放行 | — |
 
 # 七、模型胶囊两行文案与状态
 
