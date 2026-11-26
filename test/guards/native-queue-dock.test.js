@@ -25,7 +25,7 @@ test('三个动作按钮用同一工厂、同一图标尺寸', () => {
   }
 });
 
-test('乐观气泡即时上屏，队列坞仍只在发送成功后刷新', () => {
+test('主输入框发送不画气泡，队列坞只在发送成功后刷新', () => {
   const start = view.indexOf('private fun send(');
   assert.notEqual(start, -1, 'send 入口');
   const open = view.indexOf('{', start + 'private fun send('.length);
@@ -42,7 +42,6 @@ test('乐观气泡即时上屏，队列坞仍只在发送成功后刷新', () =>
   const send = view.slice(start, end);
   const successAt = send.indexOf('} else {');
   assert.notEqual(successAt, -1, 'send 有成功分支');
-  assert.match(send.slice(0, successAt), /addUser\(/, '点发送就画气泡，不等服务端帧');
-  assert.match(send.slice(0, successAt), /localBubbleViews\[requestId\]/, '按 id 记下气泡，失败时才能撤掉');
+  assert.doesNotMatch(send.slice(0, successAt), /addUser\(/, '排队消息不能先出现在会话窗口');
   assert.match(send.slice(successAt), /loadQueue\(\)/, '发送成功后刷新队列坞');
 });

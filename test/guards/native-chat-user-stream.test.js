@@ -1,5 +1,5 @@
-// 原生聊天页「乐观上屏 + requestId 精确去重」守卫：发送即画气泡，服务端帧命中本机 id 跳过。
-// 本仓无 JVM，Kotlin 行为靠 MuMu 真机验证；这里钉住分派分支与去重结构不被改回空实现。
+// 原生聊天页守卫：主输入框发送只进排队坞；排队坞点发送才乐观上屏，服务端帧按 requestId 去重。
+// 本仓无 JVM，Kotlin 行为靠模拟器真机验证；这里钉住分派分支与去重结构不被改回空实现。
 import { test } from 'node:test';
 import assert from 'node:assert/strict';
 import { readFileSync } from 'node:fs';
@@ -24,45 +24,59 @@ function bodyOf(source, signature) {
 }
 
 test('onFrame 分派 user/message 到专用处理函数', () => {
-  // type 路由抽到 ChatSessionController.parseFrame，View 只按 FrameEvent 调 handler。双边断言。
   assert.match(controller, /"user\/message"\s*->/, '控制器必须把 user/message 识别成 User 动作');
   const body = bodyOf(chatView, 'private fun onFrame(');
   assert.match(body, /FrameEvent\.User\s*->\s*handleUserMessage\(/, 'View 收到 User 动作交给 handleUserMessage');
 });
 
-test('handleUserMessage 按 source.rpcId 精确认领本地已发消息', () => {
+test('handleUserMessage 按 requestId 认领快照，重复帧跳过', () => {
   const body = bodyOf(chatView, 'private fun handleUserMessage(');
   assert.match(body, /"user"/, '按 source.kind === user 判定，避免把系统消息画成用户气泡');
-  assert.match(body, /source/, '从 data.source 取来源');
-  assert.match(body, /rpcId/, '宿主把 prompt 的 requestId 写成 user/message 的 source.rpcId');
-  assert.match(body, /localSentIds/, '本机 id 命中直接跳过，历史重画后的回放也不能重复画');
-  assert.match(body, /session\.isLocal\(/, '旧插件不回显 id 时按文本兜底去重');
+  assert.match(body, /rpcId/, '宿主把 requestId 写成 user/message 的 source.rpcId');
+  assert.match(body, /session\.isDrawn\(/, '已画过的 id 不再画第二遍');
+  assert.match(body, /session\.pendingFor\(/, '拿到本机快照的图片缩略图');
+  assert.match(body, /session\.markDrawn\(/, '画完标记已上屏');
   assert.match(body, /addUser\(/, '外部会话的消息仍要画');
 });
 
-test('send 立刻画气泡并登记 requestId', () => {
+test('主输入框发送只排队，不在会话窗口画气泡', () => {
   const body = bodyOf(chatView, 'private fun send(');
-  assert.match(body, /addUser\(/, '发送消息当场进消息流，不等服务端帧');
+  assert.doesNotMatch(body, /addUser\(/, '排队消息不能先出现在会话窗口');
   assert.match(body, /requestId/, '每条消息带唯一 id，供帧精确认领');
-  assert.match(body, /session\.addPending\(requestId, text, images\)/, '本地快照按 id 登记，供历史重画补回');
-  assert.match(body, /localBubbleViews\[requestId\]/, '气泡视图按 id 记下，失败时才能撤掉');
-  assert.doesNotMatch(body, /session\.drainPending\(/, 'send 只登记，不取走快照');
+  assert.match(body, /session\.addPending\(requestId, text, images\)/, '本地快照按 id 登记');
+  assert.match(body, /streamClient\.sendMessage\(sessionId, text, requestId, parts\)/, '仍走原生发送端点');
+  assert.match(body, /loadQueue\(\)/, '成功后刷新排队坞');
 });
 
-test('失败撤掉乐观气泡但保留草稿', () => {
+test('主输入框发送失败保留草稿并按 id 撤快照', () => {
   const send = bodyOf(chatView, 'private fun send(');
   const failBranch = send.slice(send.indexOf('if (!ok) {'), send.indexOf('} else {'));
-  assert.match(failBranch, /localBubbleViews\.remove\(requestId\)/, '失败要撤掉本条气泡视图');
-  assert.match(failBranch, /msgRoot\.removeView\(/, '还要把视图从消息区移除');
   assert.match(failBranch, /session\.dropPending\(requestId\)/, '失败要撤掉本条快照，保证重试能重新登记');
+  assert.doesNotMatch(failBranch, /msgRoot\.removeView\(/, '主输入框没画气泡，无需撤视图');
+  assert.doesNotMatch(failBranch, /setText\(""\)/, '失败不能清空文本');
+  assert.doesNotMatch(failBranch, /clearAttachments\(/, '失败不能清空附件');
 });
 
-test('renderHistory 重画后用快照补回未落盘气泡', () => {
+test('排队坞点发送走 updateQueue 且乐观上屏', () => {
+  const start = chatView.indexOf('queueDock = QueueDockView(');
+  assert.notEqual(start, -1, '找不到排队坞回调');
+  const chunk = chatView.slice(start, chatView.indexOf('// 输入区', start));
+  assert.match(chunk, /kind == "steer"/, '只对排队坞的发送按钮开新逻辑');
+  assert.match(chunk, /session\.addPending\(steerRequestId, steerText, images\)/, '登记本地快照');
+  assert.match(chunk, /addUser\(/, '点排队坞发送才立即画气泡');
+  assert.match(chunk, /session\.markDrawn\(/, '画完标记已上屏，帧回来不重复');
+  assert.match(chunk, /NativeQueue\.update\(shell\.relayPort, sessionId, id, kind, text\)/, '仍走 updateQueue');
+  assert.match(chunk, /msgRoot\.removeView\(/, '失败要撤掉刚画的气泡');
+});
+
+test('renderHistory 只补回已上屏的本地快照', () => {
   const body = bodyOf(chatView, 'private fun renderHistory(');
   assert.match(body, /removeAllViews\(\)/, '历史仍整体重画');
-  assert.match(body, /session\.peekPending\(/, '快照只读不取走，帧去重还要用它');
-  assert.match(body, /historyUserCounts/, '按文本计数判已落盘，重复文本不会被一次吃掉两条');
-  assert.match(body, /localBubbleViews\[p\.id\] = addUser\(/, '补回的气泡仍按 id 记住');
+  assert.match(body, /session\.peekPending\(/, '快照只读不取走');
+  assert.match(body, /historyUserCounts/, '按文本计数判已落盘');
+  assert.match(body, /p\.drawn/, '只补已上屏的快照，仍在排队的不上会话窗口');
+  assert.match(body, /addUser\(p\.text, p\.images\)/, '补回气泡带原缩略图');
+  assert.match(body, /session\.dropPending\(p\.id\)/, '已落盘的撤掉快照');
   assert.doesNotMatch(body, /session\.drainPending\(/, '重画不能清空已发快照');
 });
 
@@ -75,11 +89,14 @@ test('发送端点请求体带 requestId，宿主才能把它写成 source.rpcId
   assert.match(body, /put\("requestId", requestId\)/, 'POST body 必须带 id');
 });
 
-test('Controller 用 id 认领，文本只作旧版兜底', () => {
+test('Controller 区分排队与已上屏快照', () => {
   assert.match(controller, /data class PendingLocal\(/, '本地快照仍是会话状态');
   assert.match(controller, /val id: String/, '快照带 requestId');
+  assert.match(controller, /var drawn: Boolean = false/, '快照带已上屏标记');
   assert.match(controller, /fun addPending\(id: String, text: String/, '登记按 id');
-  assert.match(controller, /fun isLocal\(id: String, text: String\): Boolean/, 'id 命中优先，文本兜底');
+  assert.match(controller, /fun pendingFor\(id: String, text: String\)/, '按 id 优先、文本兜底取快照');
+  assert.match(controller, /fun isDrawn\(id: String, text: String\): Boolean/, '判重按已上屏标记');
+  assert.match(controller, /fun markDrawn\(id: String, text: String\)/, '画完标记');
   assert.match(controller, /fun peekPending\(\): List<PendingLocal>/, '历史重画只读快照');
   assert.match(controller, /fun dropPending\(id: String\)/, '失败与已落盘按 id 撤销');
   assert.doesNotMatch(controller, /fun takePending\(/, '不再按文本消费快照');

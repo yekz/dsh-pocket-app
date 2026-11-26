@@ -22,6 +22,8 @@ internal data class PendingLocal(
   val id: String,
   val text: String,
   val images: List<ChatAttachment>,
+  /** true=已在会话窗口画过气泡。排队中的消息为 false，历史重画不能把它补进会话。 */
+  var drawn: Boolean = false,
 )
 
 /**
@@ -241,13 +243,21 @@ internal class ChatSessionController(
     pendingLocal.add(PendingLocal(id, text, images))
   }
 
-  /**
-   * 这一帧是不是本机刚发的。先按 requestId 精确比对；旧插件不回显 id 时退回文本，
-   * 免得服务端那条被当成外部消息再画一次。快照不在这里消费：历史重画还要用它。
-   */
-  fun isLocal(id: String, text: String): Boolean {
-    if (id.isNotEmpty() && pendingLocal.any { it.id == id }) return true
-    return pendingLocal.any { it.text == text }
+  /** 按 requestId 找本机快照；旧插件不回显 id 时退回文本。快照不消费，历史重画还要用。 */
+  fun pendingFor(id: String, text: String): PendingLocal? {
+    if (id.isNotEmpty()) pendingLocal.firstOrNull { it.id == id }?.let { return it }
+    return pendingLocal.firstOrNull { it.text == text }
+  }
+
+  /** 这一条是否已经画进会话窗口。画过的帧（含重连回放）不能再画第二遍。 */
+  fun isDrawn(id: String, text: String): Boolean {
+    if (id.isNotEmpty() && pendingLocal.any { it.id == id && it.drawn }) return true
+    return pendingLocal.any { it.text == text && it.drawn }
+  }
+
+  /** 画完就标记。标记留在快照里，直到落盘或失败才撤掉。 */
+  fun markDrawn(id: String, text: String) {
+    pendingFor(id, text)?.drawn = true
   }
 
   /** 发送失败、或历史已落盘时按 id 撤掉一条快照。 */

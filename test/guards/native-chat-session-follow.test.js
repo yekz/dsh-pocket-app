@@ -63,7 +63,8 @@ test('pendingLocal 归会话控制器，View 不再自持', () => {
   assert.match(controller, /data class PendingLocal\(/, '控制器要有本地已发快照类型（id + 文本 + 图片）');
   assert.match(controller, /private val pendingLocal = ArrayList<PendingLocal>\(\)/, '控制器持有快照队列');
   assert.match(controller, /fun addPending\(/, '发送时按 requestId 记一份快照');
-  assert.match(controller, /fun isLocal\(/, '帧按 requestId 认领本地已发消息');
+  assert.match(controller, /fun pendingFor\(/, '帧按 requestId 认领本地快照');
+  assert.match(controller, /fun isDrawn\(/, '已上屏的帧跳过');
   assert.match(controller, /fun peekPending\(/, '历史重画只读快照，不取走');
   assert.match(controller, /fun clearPending\(\)/, '换会话清掉全部快照');
 });

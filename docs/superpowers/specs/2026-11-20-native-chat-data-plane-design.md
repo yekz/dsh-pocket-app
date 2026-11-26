@@ -175,7 +175,7 @@ DSH 官方事实（`persistence-catalog.md`、`llm-streaming.md`）：
 | `tools/patch-android-gradle.mjs` | 不装新依赖；SSE 用 BufferedReader 行解析，不改 gradle |
 | `app/src/main.js:1710-1728` | native 模式不再 mount React chat.jsx（由壳层决定） |
 
-Kotlin 端点消费映射：聊天主屏 ← 本地 SSE（帧按 §5）；提问卡/模型 ← `lib/native/capabilities.mjs` 与 `question-bridge.mjs`；附件 ← 现有发送链路 content-part。发消息走本地 `native/send` 端点（`lib/native/send.mjs`），由它调宿主 `session.prompt`（0.2.x 回退 `typertGateway`）。Kotlin 点发送就画乐观气泡，不等拉流；宿主回推的 user/message 帧按 `source.rpcId` 与本机 requestId 比对，命中就跳过绘制，失败则撤掉气泡并保留草稿。不新建参考实现的问/模型/上传端点。
+Kotlin 端点消费映射：聊天主屏 ← 本地 SSE（帧按 §5）；提问卡/模型 ← `lib/native/capabilities.mjs` 与 `question-bridge.mjs`；附件 ← 现有发送链路 content-part。发消息走本地 `native/send` 端点（`lib/native/send.mjs`），由它调宿主 `session.prompt`（0.2.x 回退 `typertGateway`）。主输入框发送只进排队坞，会话窗口不画气泡；点排队坞的发送按钮才乐观上屏，并继续走 `session/updateQueue`。宿主回推的 user/message 帧按 `source.rpcId` 认领本机快照：排队消息在帧到达时画一次并带原缩略图；已乐观画过的回放帧跳过。失败撤掉气泡与快照，草稿保留。不新建参考实现的问/模型/上传端点。
 
 ## 8. 风险
 

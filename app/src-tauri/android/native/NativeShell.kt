@@ -237,6 +237,15 @@ class NativeShell(
   override var chatBusy: Boolean = false
   override var chatElapsed: String = ""
 
+  /**
+   * 聊天页的 busy 是即时信号，顶栏不能等下一次导航或快照才刷。
+   * 这里同时收口写入：视图报告状态，壳改自己的投影并只重画呼吸点。
+   */
+  override fun onChatBusyChanged(busy: Boolean) {
+    chatBusy = busy
+    activity.runOnUiThread { topBar?.setBusy(busy) }
+  }
+
   /** 开着的诊断面板，以及它显示的那台机器。状态推送来了只回填这一张。 */
   private var heartbeat: HeartbeatPanel? = null
   private var heartbeatId: String = ""
@@ -1106,6 +1115,8 @@ class NativeShell(
           else -> ""
         }
         snapshot = parsed
+        // 主动拉取这条路也要回灌：推送与拉取只到一份时，按钮不能停在旧态。
+        chatView?.syncRunning(sessionRow(currentSessionId))
         // 冷启动补开原生聊天页要等这份快照：它没内容时挑不出会话，只能等下一份。
         maybeOpenNativeChatOnBoot()
         // 第一次见到的会话按当前时间当作「已看过」：不这么做，冷启动那几十条
@@ -2913,6 +2924,8 @@ class NativeShell(
       is ShellEvent.Status -> applyStatuses(event.statuses)
       is ShellEvent.Sessions -> {
         snapshot = event.snapshot
+        // 权威 running 先回灌聊天页，再刷栏：按钮与顶栏不会比抽屉慢一拍。
+        chatView?.syncRunning(sessionRow(currentSessionId))
         // 冷启动的快照常常是推过来的（不经过 refreshSessions）：补开聊天页也要认这条路。
         maybeOpenNativeChatOnBoot()
         // 先补「已看过」的基准，再判要不要提醒：顺序反了会把刚记录的已读当成新事件。

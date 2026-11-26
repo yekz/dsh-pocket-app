@@ -56,5 +56,6 @@ test('本地未落盘气泡在分帧画完后补回', () => {
   const body = bodyOf(view, 'private fun renderHistory(');
   assert.match(body, /session\.peekPending\(/, '快照只读不取走，帧去重还要用');
   assert.match(body, /historyUserCounts/, '按已落盘文本计数去重');
+  assert.match(body, /p\.drawn/, '只补回已上屏快照，排队中的不上会话窗口');
   assert.match(body, /addUser\(/, '画完补回气泡');
 });

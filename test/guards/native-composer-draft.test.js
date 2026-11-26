@@ -51,7 +51,6 @@ test('失败回包保留草稿：失败分支不许清空文本或收起输入�
   const failBranch = send.slice(send.indexOf('if (!ok) {'), send.indexOf('} else {'));
   assert.match(failBranch, /setBusy\(false\)/, '失败要退出 busy 态');
   assert.match(failBranch, /session\.dropPending\(requestId\)/, '失败要按 id 撤掉本条快照，保证重试能重新登记');
-  assert.match(failBranch, /localBubbleViews\.remove\(requestId\)/, '失败要撤掉刚画的乐观气泡');
   assert.doesNotMatch(failBranch, /setText\(""\)/, '失败不能清空文本');
   assert.doesNotMatch(failBranch, /clearAttachments\(/, '失败不能清空附件');
   assert.doesNotMatch(failBranch, /collapseComposer\(/, '失败不能收起输入栏');

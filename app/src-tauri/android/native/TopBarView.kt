@@ -135,6 +135,15 @@ class TopBarView(activity: Activity, private val shell: ShellActions) : FrameLay
   }
 
   /**
+   * 只刷标题左侧的呼吸点。busy 是即时信号，走 [render] 要等下一次导航/快照，
+   * 真机上就表现为「在跑却没呼吸」；这里让聊天页一变 busy 就能点亮。
+   */
+  fun setBusy(busy: Boolean) {
+    livePulse.visibility = if (busy) View.VISIBLE else View.GONE
+    livePulse.setRunning(busy)
+  }
+
+  /**
    * 同一份数据重复调用只改文字，不增删子 View；一台机器都没有时也不白屏。
    *
    * [sessionTitle] 非空说明正在看某条会话，标题换成会话名——0.3.85 里顶栏标题
@@ -154,8 +163,7 @@ class TopBarView(activity: Activity, private val shell: ShellActions) : FrameLay
     // 原生模式：延时与网速移到聊天页统计行，顶栏只留标题与副标题。
     // 网页模式：顶栏恢复线路读数，聊天页不显示，读数回到这里。
     meta.visibility = if (bootstrap.viewMode == "native") View.GONE else View.VISIBLE
-    livePulse.visibility = if (shell.chatBusy) View.VISIBLE else View.GONE
-    livePulse.setRunning(shell.chatBusy)
+    setBusy(shell.chatBusy)
     subtitle.text = promptHint
     subtitle.visibility = if (promptHint.isEmpty()) View.GONE else View.VISIBLE
     // 顶栏说的是「当前正在看的这台」。早先取 `statuses` 里第一个在线的机器，

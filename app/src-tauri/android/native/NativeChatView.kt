@@ -361,6 +361,11 @@ class NativeChatView(private val activity: Activity, private val shell: ShellAct
     get() = historyLoaded && turnViews.isEmpty() && msgRoot.childCount == 0
   /** 进行中刷新：绿点在顶栏、时长在统计栏；这里只刷运行中工具行的时长。 */
   private var liveTicking = false
+  /**
+   * 本地已收到 turn/end 或点了停止。会话快照经 300ms 防抖，可能晚于实时帧到达：
+   * 这条闸门让迟到的 running=true 不能把停止键与呼吸点重新点亮。
+   */
+  private var localTerminal = false
   private val liveTick: Runnable = Runnable {
     val t = liveTurn
     if (t != null && busy) {
@@ -427,13 +432,8 @@ class NativeChatView(private val activity: Activity, private val shell: ShellAct
   private var historyRendering = false
   private val pendingFrames = ArrayList<String>()
 
-  /**
-   * 乐观气泡的视图索引：id → View。历史整体重画会把旧视图全丢掉，补回时换新的；
-   * 发送失败时按 id 撤掉那一条，草稿仍留在输入框里。
-   */
-  private val localBubbleViews = HashMap<String, View>()
-  /** 本机发出去的 id。帧按 source.rpcId 认领；历史重画后回放也不能再画一次。 */
-  private val localSentIds = HashSet<String>()
+  /** 排队坞最近一次快照。点坞里的发送按钮时，按 id 找回文本与缩略图乐观上屏。 */
+  private var queueSnapshot = NativeQueue.Snapshot(false, emptyList())
 
   var open: Boolean = false
     private set
@@ -489,7 +489,33 @@ class NativeChatView(private val activity: Activity, private val shell: ShellAct
     queueDock = QueueDockView(activity, palette) { id, kind, text ->
       val sessionId = shell.currentSessionId
       if (sessionId.isEmpty()) return@QueueDockView
+      // 点排队坞的发送才乐观上屏。其余两项（编辑 / 删除）仍旧只改宿主队列。
+      var steerRequestId = ""
+      val steerView: View? = if (kind == "steer") {
+        val steerText = text.orEmpty()
+        val row = queueSnapshot.items.firstOrNull { it.id == id }
+        val images = ArrayList<ChatAttachment>()
+        for (image in row?.images.orEmpty()) {
+          val dataUrl = image.dataUrl ?: continue
+          val comma = dataUrl.indexOf(',')
+          if (comma < 0) continue
+          val base64 = dataUrl.substring(comma + 1)
+          val bytes = runCatching { Base64.decode(base64, Base64.NO_WRAP) }.getOrNull() ?: continue
+          val thumb = decodeThumb(bytes) ?: continue
+          images.add(ChatAttachment(image.name, image.mediaType, base64, thumb))
+        }
+        steerRequestId = "native-steer-" + UUID.randomUUID().toString()
+        session.addPending(steerRequestId, steerText, images)
+        session.markDrawn(steerRequestId, steerText)
+        setStick(true)
+        addUser(steerText, images)
+      } else null
       NativeQueue.update(shell.relayPort, sessionId, id, kind, text) { ok, error ->
+        if (!ok && steerView != null) {
+          // 宿主没接住：撤掉刚画的气泡与快照，下一轮排队坞刷新会把这条带回来。
+          session.dropPending(steerRequestId)
+          msgRoot.removeView(steerView)
+        }
         if (!ok) Toast.makeText(context, "排队操作失败：" + error, Toast.LENGTH_SHORT).show()
         loadQueue()
       }
@@ -804,7 +830,10 @@ class NativeChatView(private val activity: Activity, private val shell: ShellAct
     }
     NativeQueue.fetch(shell.relayPort, sessionId) { snap ->
       session.pollDone(ChatSessionController.POLL_QUEUE, sessionId)
-      if (snap != null && session.belongsTo(sessionId)) queueDock.render(snap)
+      if (snap != null && session.belongsTo(sessionId)) {
+        queueSnapshot = snap
+        queueDock.render(snap)
+      }
     }
   }
 
@@ -985,8 +1014,7 @@ class NativeChatView(private val activity: Activity, private val shell: ShellAct
     historyRenderGen += 1
     historyRendering = false
     pendingFrames.clear()
-    localBubbleViews.clear()
-    localSentIds.clear()
+    queueSnapshot = NativeQueue.Snapshot(false, emptyList())
     removeCallbacks(connectRetry)
     relayWaitStartMs = 0L
     removeCallbacks(flushTick)
@@ -996,6 +1024,8 @@ class NativeChatView(private val activity: Activity, private val shell: ShellAct
     flushPending = false
     scrollPending = false
     setStick(true)
+    // 关页清 busy：下次打开同一条会话不会继承停止键与呼吸点。
+    setBusy(false)
     visibility = View.GONE
     shell.currentWebView()?.visibility = View.VISIBLE
     streamClient.stop()
@@ -1031,6 +1061,20 @@ class NativeChatView(private val activity: Activity, private val shell: ShellAct
     // 首次进页时 WebView 可能还没挂上，下一帧再藏一次，否则它的页面会盖在原生页上面。
     post { shell.currentWebView()?.visibility = View.INVISIBLE }
     connect()
+    // 打开一条已经在跑的会话时本地还没有 chunk：按快照补齐 busy，按钮与顶栏立即跟上。
+    // 进页即开闸：上一屏的终态不能再压住这一屏的运行态。
+    localTerminal = false
+    syncRunning(shell.sessionRow(target))
+  }
+
+  /**
+   * 快照的 running 是权威运行态。只升级不降级：进页或新快照说在跑就补 busy；
+   * 结束由 turn/end 的 [finishTurn] 收口，避免旧快照把正在跑的会话熄掉。
+   */
+  fun syncRunning(row: SessionRow?) {
+    if (!open || localTerminal || row == null || !row.running) return
+    if (row.id != shell.currentSessionId) return
+    if (!busy) setBusy(true)
   }
 
   /**
@@ -1082,8 +1126,7 @@ class NativeChatView(private val activity: Activity, private val shell: ShellAct
     msgRoot.removeAllViews()
     renderState.clearTurns()
     turnViews.clear()
-    localBubbleViews.clear()
-    localSentIds.clear()
+    queueSnapshot = NativeQueue.Snapshot(false, emptyList())
     historyLoaded = false
     switchFirstFrameMarked = false
     historyRenderGen += 1
@@ -1657,8 +1700,6 @@ class NativeChatView(private val activity: Activity, private val shell: ShellAct
     msgRoot.removeAllViews()
     renderState.clearTurns()
     turnViews.clear()
-    // 旧视图已随 removeAllViews 作废；localSentIds 不清，回放帧仍要按 id 跳过。
-    localBubbleViews.clear()
     // 最近一轮 assistant 不折叠、不显示统计页眉：过程直接铺开，读起来连贯。
     var lastAssistant = -1
     for (i in 0 until turns.length()) {
@@ -1690,7 +1731,8 @@ class NativeChatView(private val activity: Activity, private val shell: ShellAct
           session.dropPending(p.id)
           continue
         }
-        localBubbleViews[p.id] = addUser(p.text, p.images)
+        // 还在排队的消息不能进会话窗口。只有点过坞里发送、已经画过气泡的才补回。
+        if (p.drawn) addUser(p.text, p.images)
       }
     }
     // 换代次：在途的旧块作废。渲染窗由 loadHistory 在取数前就打开，期间到的实时帧
@@ -2295,11 +2337,16 @@ class NativeChatView(private val activity: Activity, private val shell: ShellAct
     }
     val text = textOfContent(d.optJSONArray("content")) ?: d.optString("text", "")
     if (text.isEmpty()) return
-    // 宿主 session.prompt 的 requestId 落在 user/message 的 source.rpcId 上。
-    // 历史分段回包可能已经重画过消息区，localSentIds 仍留着这笔账，回放帧也不会重画。
+    // 宿主把 requestId 写成 user/message 的 source.rpcId。排队坞点发送时已画过气泡，
+    // 这里只跳过重复帧；主输入框发送的气泡要等这一帧才画，并带原缩略图。
     val rpcId = d.optJSONObject("source")?.optString("rpcId", "") ?: ""
-    if (rpcId.isNotEmpty() && localSentIds.contains(rpcId)) return
-    if (session.isLocal(rpcId, text)) return
+    if (session.isDrawn(rpcId, text)) return
+    val pending = session.pendingFor(rpcId, text)
+    if (pending != null) {
+      session.markDrawn(rpcId, text)
+      addUser(text, pending.images)
+      return
+    }
     addUser(text)
   }
 
@@ -3143,7 +3190,7 @@ class NativeChatView(private val activity: Activity, private val shell: ShellAct
   /** 标记进行中：绿点与时长交给顶栏与统计栏，消息区的 liveRow 不再显示。 */
   private fun markLive(turn: Turn) {
     turn.liveRow.visibility = View.GONE
-    shell.chatBusy = true
+    setBusy(true)
     shell.chatElapsed = liveElapsed(turn)
     if (!liveTicking) {
       liveTicking = true
@@ -3158,6 +3205,7 @@ class NativeChatView(private val activity: Activity, private val shell: ShellAct
     finishBlocks(turn)
     turn.liveRow.visibility = View.GONE
     setBusy(false)
+    localTerminal = true
     showEndStatus(EndKind.DONE)
     // 轮次结束必须释放 liveTurn，否则下一轮 chunk 会 currentTurn() 复用这个已折叠容器。
     renderState.setLiveId(null)
@@ -3763,15 +3811,13 @@ class NativeChatView(private val activity: Activity, private val shell: ShellAct
         .put("data", a.base64)
         .put("name", a.name))
     }
-    // 乐观上屏：点发送就画气泡和缩略图，不等宿主排队、拉流、回帧。
+    // 主输入框发送一律进宿主队列。排队消息只出现在排队坞，不能先画进会话窗口。
     // id 经 send 端点进 session.prompt，宿主写成 user/message 的 source.rpcId，
-    // 帧回来时按它认领，不能把同一句话画第二遍。
+    // 帧到达时按它认领快照并画一次，重复帧跳过。
     val requestId = "native-send-" + UUID.randomUUID().toString()
     setStick(true)
     session.addPending(requestId, text, images)
     newTurn()
-    localBubbleViews[requestId] = addUser(text, images)
-    localSentIds.add(requestId)
     setBusy(true)
     markLive(liveTurn!!)
     // 捕获发送那一刻的会话：慢链路上回包可能在新会话里落地，
@@ -3782,10 +3828,8 @@ class NativeChatView(private val activity: Activity, private val shell: ShellAct
       if (!session.belongsTo(sessionId)) return@sendMessage
       if (!ok) {
         setBusy(false)
-        // 没发出去就撤掉乐观气泡，草稿与附件留在原处，用户改完可重发。
+        // 失败保留草稿与附件，用户改完可重发；没画过气泡，只需撤掉快照。
         session.dropPending(requestId)
-        localSentIds.remove(requestId)
-        localBubbleViews.remove(requestId)?.let { msgRoot.removeView(it) }
         // Toast 只够提示一瞬间，真机上错过就什么都不剩：原因同时写进常驻提示条。
         showSendError(error)
         Toast.makeText(context, "发送失败：" + error, Toast.LENGTH_SHORT).show()
@@ -4268,11 +4312,13 @@ class NativeChatView(private val activity: Activity, private val shell: ShellAct
       finishBlocks(turn)
     }
     setBusy(false)
+    localTerminal = true
   }
 
   private fun setBusy(next: Boolean) {
     session.setBusy(next)
-    shell.chatBusy = next
+    if (next) localTerminal = false
+    shell.onChatBusyChanged(next)
     if (!next) shell.chatElapsed = ""
     updateSendButton()
   }
