@@ -266,7 +266,11 @@ internal class NativeInlinePanel(
     // 量完恢复可见后，最后一条完整行下面会多出卡片 paddingBottom 这段空白。
     // 溢出视口时扣掉这段空白，底边才压在完整行边界上，不露出下一行的一条边。
     val overflow = list != null && shown < list.childCount
-    val viewportHeight = if (overflow) cardHeight - panel.paddingBottom else cardHeight
+    val viewportHeight = if (overflow) {
+      cardHeight - panel.paddingBottom
+    } else {
+      cardHeight + Theme.dp(activity, 8f)
+    }
     val panelHeight = (viewportHeight + grab)
       .coerceAtLeast(floor).coerceAtMost(maxOf(available, floor))
     val params = sheet.layoutParams as? FrameLayout.LayoutParams ?: return
