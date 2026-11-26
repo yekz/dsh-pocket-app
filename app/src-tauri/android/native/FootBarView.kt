@@ -1,6 +1,7 @@
 package com.yekz.dshpocket.native
 
 import android.app.Activity
+import android.text.TextUtils
 import android.view.Gravity
 import android.view.View
 import android.view.ViewGroup
@@ -50,6 +51,21 @@ class FootBarView(activity: Activity, private val shell: ShellActions) : FrameLa
   private fun applyChromeVisibility() {
     left.visibility = if (nativeChromeHidden || landscape) View.GONE else View.VISIBLE
     right.visibility = if (nativeChromeHidden) View.GONE else View.VISIBLE
+    applyTitleMaxWidth()
+  }
+
+  /**
+   * 第一行标题按底栏形状限宽：原生模式两端键收起，标题可用接近满宽；
+   * 网页模式两侧工具键还在，沿用旧上限，不让标题盖住键。
+   * 限宽只决定省略号何时出现，标题始终只画一排。
+   */
+  private fun applyTitleMaxWidth() {
+    val screen = context.resources.displayMetrics.widthPixels
+    timelineTitleLabel.maxWidth = if (nativeChromeHidden) {
+      (screen - dp(PAD_H_DP) * 2).coerceAtLeast(dp(80f))
+    } else {
+      dp(CAPSULE_MAX_TITLE_DP.toFloat())
+    }
   }
 
   /**
@@ -148,6 +164,9 @@ class FootBarView(activity: Activity, private val shell: ShellActions) : FrameLa
     agentLabel = Theme.text(activity, 11f, p.ink, Theme.Face.MONO).apply { setLineSpacing(0f, 1f) }
     timelineTitleLabel = Theme.text(activity, 11f, p.ink, Theme.Face.SERIF).apply {
       setLineSpacing(0f, 1f)
+      // 第一行只占一排：长标题按可用宽度省略，不把胶囊撑成两行顶出 40dp 底栏。
+      maxLines = 1
+      ellipsize = TextUtils.TruncateAt.END
     }
     goalGlyph = Glyphs.Target(activity, p.lan, 13f)
     // 胶囊两行：第一行时间线标题（有 Timeline 时才出现），第二行任务/子代理计数。
@@ -183,7 +202,7 @@ class FootBarView(activity: Activity, private val shell: ShellActions) : FrameLa
       visibility = GONE
       setOnClickListener { shell.toggleLivePanel() }
       // maxWidth 是 TextView 的属性，不是 LayoutParams 的。写进参数里 Kotlin 编译不过。
-      timelineTitleLabel.maxWidth = dp(CAPSULE_MAX_TITLE_DP.toFloat())
+      applyTitleMaxWidth()
       addView(
         timelineTitleLabel,
         LinearLayout.LayoutParams(ViewGroup.LayoutParams.WRAP_CONTENT, ViewGroup.LayoutParams.WRAP_CONTENT),
@@ -522,7 +541,7 @@ class FootBarView(activity: Activity, private val shell: ShellActions) : FrameLa
   companion object {
     const val BAR_DP = 40f
     const val HIT_DP = 38f
-    /** 胶囊第一行标题的最宽值：再长会顶满屏幕，超出的字由 TextView 自己截。 */
+    /** 网页模式第一行标题的上限：两端工具键还在，标题不能盖住键；原生模式按屏幕实宽放宽。 */
     const val CAPSULE_MAX_TITLE_DP = 200
     /**
      * 横屏右侧竖轨的宽度。

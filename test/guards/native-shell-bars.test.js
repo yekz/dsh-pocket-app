@@ -558,6 +558,23 @@ test('底栏两行胶囊压进 40dp：两行都 11sp、行距 1.0、上下 paddi
   assert.match(foot, /BAR_DP\s*=\s*40f/, '底栏仍是 40dp，不靠加高掩盖溢出');
 });
 
+test('底栏胶囊第一行标题永不折行：宽屏先用满，真放不下才省略', () => {
+  const foot = read('FootBarView.kt');
+  const label = foot.slice(
+    foot.indexOf('timelineTitleLabel = Theme.text('),
+    foot.indexOf('goalGlyph = Glyphs.Target'),
+  );
+  assert.match(label, /maxLines = 1/, '第一行压成单行，不换行');
+  assert.match(label, /ellipsize = TextUtils\.TruncateAt\.END/, '真放不下时末尾省略');
+  assert.match(foot, /import android\.text\.TextUtils/, '省略号常量要有 import');
+  assert.doesNotMatch(foot, /timelineTitleLabel\.maxWidth = dp\(CAPSULE_MAX_TITLE_DP/,
+    '不再写死 200dp：底栏还有富余就先用满');
+  assert.match(foot, /applyTitleMaxWidth\(\)/, '标题限宽有统一收口');
+  assert.match(foot, /displayMetrics\.widthPixels/, '限宽按屏幕实宽算');
+  const chrome = foot.slice(foot.indexOf('private fun applyChromeVisibility()'), foot.indexOf('胶囊可见性的唯一收口'));
+  assert.match(chrome, /applyTitleMaxWidth\(\)/, '两端工具键收起后要放宽标题');
+});
+
 test('壳把 timeline 计数从同一份快照推给底栏与进行中区', () => {
   const shell = nativeSource();
   assert.match(shell, /val timeline = if \(snapshot\.timeline\.enabled\)/, '壳要从快照折出 timeline 计数');
