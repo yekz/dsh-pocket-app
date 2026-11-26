@@ -357,7 +357,7 @@ internal class NativeInlinePanel(
     layoutSheet()
   }
 
-  /** 搜索框：左侧自绘放大镜 + EditText；文本变化只回调，不自行过滤。 */
+  /** 搜索框：纯 EditText，不画图标；文本变化只回调，不自行过滤。 */
   private fun buildSearch(config: PanelConfig): EditText {
     val h = Theme.dp(activity, 38f)
     return EditText(activity).apply {
@@ -375,11 +375,8 @@ internal class NativeInlinePanel(
       layoutParams = LinearLayout.LayoutParams(
         LinearLayout.LayoutParams.MATCH_PARENT, h,
       ).apply { setMargins(Theme.dp(activity, 2f), 0, Theme.dp(activity, 2f), Theme.dp(activity, 2f)) }
-      // 图标占左侧 padding，不把文字推右：
-      // 2dp margin + max(10dp 内边距, 10dp 图标 + 2dp 间距) = 14dp，文字仍与供应商行同轨。
-      setPadding(Theme.dp(activity, 10f), 0, Theme.dp(activity, 12f), 0)
-      setCompoundDrawablesWithIntrinsicBounds(searchIcon(), null, null, null)
-      compoundDrawablePadding = Theme.dp(activity, 2f)
+      // 不画图标后左右各 12dp 内边距：2dp margin + 12dp = 14dp，文字仍与供应商行同轨。
+      setPadding(Theme.dp(activity, 12f), 0, Theme.dp(activity, 12f), 0)
       addTextChangedListener(object : TextWatcher {
         override fun beforeTextChanged(s: CharSequence?, start: Int, count: Int, after: Int) = Unit
         override fun onTextChanged(s: CharSequence?, start: Int, before: Int, count: Int) {
@@ -388,29 +385,6 @@ internal class NativeInlinePanel(
         override fun afterTextChanged(s: android.text.Editable?) = Unit
       })
     }
-  }
-
-  /** 放大镜：自绘一个，笔画口径与面板其它自绘图元一致，不引系统旧版图标。 */
-  private fun searchIcon(): android.graphics.drawable.Drawable {
-    val size = Theme.dp(activity, 10f)
-    return object : android.graphics.drawable.Drawable() {
-      private val paint = android.graphics.Paint(android.graphics.Paint.ANTI_ALIAS_FLAG).apply {
-        color = palette.faint
-        style = android.graphics.Paint.Style.STROKE
-        strokeWidth = Theme.dp(activity, 1.3f).toFloat()
-        strokeCap = android.graphics.Paint.Cap.ROUND
-      }
-      override fun draw(canvas: android.graphics.Canvas) {
-        val r = size * 0.27f
-        val cx = size * 0.37f
-        val cy = size * 0.37f
-        canvas.drawCircle(cx, cy, r, paint)
-        canvas.drawLine(cx + r * 0.72f, cy + r * 0.72f, size * 0.84f, size * 0.84f, paint)
-      }
-      override fun setAlpha(alpha: Int) { paint.alpha = alpha }
-      override fun setColorFilter(cf: android.graphics.ColorFilter?) { paint.colorFilter = cf }
-      override fun getOpacity(): Int = android.graphics.PixelFormat.TRANSLUCENT
-    }.apply { setBounds(0, 0, size, size) }
   }
 
   /** 搜索框底色：比 current 再淡一档，大片灰底在浅色纸面上太重。 */
