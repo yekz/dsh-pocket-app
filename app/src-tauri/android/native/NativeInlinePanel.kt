@@ -77,11 +77,15 @@ internal class NativeInlinePanel(
     val pinnedRow: Row? = null,
     /** 打开时搜索框里的初始词：重开面板要保住用户刚敲的关键词。 */
     val initialQuery: String = "",
+    /** 面板身份：命令搜索与异步目录只认 attach，不劫持同时开着的模型/权限面板。 */
+    val tag: String = "",
   )
 
   private var card: LinearLayout? = null
   /** 当前面板配置：外部注入搜索词时要复用它自己的 onQueryChanged。 */
   private var panelConfig: PanelConfig? = null
+  /** 当前面板身份，由 PanelConfig.tag 在 show 时写入。 */
+  private var panelTag = ""
   /** 面板背后的透明拦截层：点面板以外的任何位置都关面板。 */
   private var scrim: View? = null
   private var listHost: LinearLayout? = null
@@ -99,18 +103,24 @@ internal class NativeInlinePanel(
 
   fun isOpen(): Boolean = opened
 
+  /** 按身份判断：调用方只写回自己那块面板，避免搜索词串到模型/权限面板。 */
+  fun isOpen(tag: String): Boolean = opened && panelTag == tag
+
   /** 关掉面板并从父容器移除；未打开时是空操作。 */
   fun dismiss() {
     val view = card ?: return
     view.parent?.let { (it as? ViewGroup)?.removeView(view) }
     scrim?.let { s -> s.parent?.let { (it as? ViewGroup)?.removeView(s) } }
     // 只清滚动容器里的内容卡片；sheet 里的抓手与滚动容器本身保留，下次 show 复用。
+    // 滚动偏移也在清卡时归零：共享 scroller 留着上一块面板的位置会把新面板顶行切掉。
     container.scroller.removeAllViews()
+    container.scroller.scrollTo(0, 0)
     scrim = null
     card = null
     contentPanel = null
     searchBox = null
     panelConfig = null
+    panelTag = ""
     opened = false
   }
 
@@ -154,6 +164,7 @@ internal class NativeInlinePanel(
     val side = Theme.dp(activity, 8f)
     sheetWidth = (root.width - side * 2).coerceAtLeast(Theme.dp(activity, 240f))
     panelConfig = config
+    panelTag = config.tag
     val panel = buildCard(config)
     contentPanel = panel
 
@@ -187,8 +198,10 @@ internal class NativeInlinePanel(
   /**
    * 按当前内容定高与定位：视口只落在完整项上，最多 [MAX_VISIBLE_ITEMS] 项。
    *
-   * 逐项累加，下一项会越过可用空间就停在上一项——视口底边永远压在行边界上，不出半截行。
-   * 内容超出才开滚动条；短面板下方不多一根孤条。show 与 [updateGroups] 共用这一处。
+   * 先按真实宽度逐项量出「收下几行」，再把多出的行临时隐藏，量一次最终卡片。
+   * 最终高度以这张卡片的实测高度为准：逐项高度相加会漏掉卡片内边距与分组标题的
+   * 外边距，相加出来的值偏小，视口底边就会切在文字中间。
+   * show 与 [updateGroups] 共用这一处。
    */
   private fun layoutSheet() {
     val panel = contentPanel ?: return
@@ -212,7 +225,8 @@ internal class NativeInlinePanel(
       chrome += child.measuredHeight + (lp?.topMargin ?: 0) + (lp?.bottomMargin ?: 0)
     }
 
-    val head = container.grabHeight() + Theme.dp(activity, 8f)
+    val grab = container.grabHeight()
+    val head = grab + Theme.dp(activity, 8f)
     var listH = 0
     var shown = 0
     if (list != null) {
@@ -228,12 +242,32 @@ internal class NativeInlinePanel(
         shown += 1
       }
     }
+
+    // 只留视口内的行，按卡片真实宽度量一次；多出的行恢复可见后仍可在 scroller 里滚到。
+    val hidden = mutableListOf<View>()
+    if (list != null) {
+      for (i in shown until list.childCount) {
+        val item = list.getChildAt(i)
+        if (item.visibility != View.GONE) {
+          hidden.add(item)
+          item.visibility = View.GONE
+        }
+      }
+    }
+    panel.measure(
+      View.MeasureSpec.makeMeasureSpec(cardWidth, View.MeasureSpec.EXACTLY),
+      wrap,
+    )
+    val cardHeight = panel.measuredHeight
+    hidden.forEach { it.visibility = View.VISIBLE }
+
     val floor = Theme.dp(activity, 96f)
-    // 有内容被挡在视口外时再收 4dp：行边界是取整算出来的，留出余量才不会从视口底边
-    // 露出下一行的一条边——那正是「行被切一半」最刺眼的样子。
+    // 量最终卡片时把多出的行临时收成 GONE，实测高度里不含它们的下边距。
+    // 量完恢复可见后，最后一条完整行下面会多出卡片 paddingBottom 这段空白。
+    // 溢出视口时扣掉这段空白，底边才压在完整行边界上，不露出下一行的一条边。
     val overflow = list != null && shown < list.childCount
-    val clearance = if (overflow) Theme.dp(activity, 4f) else 0
-    val panelHeight = (chrome + listH + head - clearance)
+    val viewportHeight = if (overflow) cardHeight - panel.paddingBottom else cardHeight
+    val panelHeight = (viewportHeight + grab)
       .coerceAtLeast(floor).coerceAtMost(maxOf(available, floor))
     val params = sheet.layoutParams as? FrameLayout.LayoutParams ?: return
     params.height = panelHeight
@@ -461,8 +495,8 @@ internal class NativeInlinePanel(
     val minH = if (row.sub.isNullOrEmpty()) Theme.dp(activity, 30f) else Theme.dp(activity, 40f)
     val icon = if (row.picked) palette.clayText else palette.ink
     // 命中关键词才上色；颜色沿用 dsh-connect-credits 的四组（蓝/绿/橙/紫），没命中走默认 icon。
-    // 显式 kwGroup 优先；没传就查全局规则（由 models.list 下发），缺规则走 0 无色。
-    val group = if (row.kwGroup > 0) row.kwGroup else ModelDecorations.groupOf(row.label)
+    // 组号由模型行在 buildModelGroups 里显式算出；命令行等其它行不查模型高亮规则，走 0 无色。
+    val group = row.kwGroup
     val nameColor = when (group) {
       1 -> Color.parseColor("#5686FE")
       2 -> Color.parseColor("#009273")
