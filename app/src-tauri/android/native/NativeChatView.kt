@@ -2145,14 +2145,15 @@ class NativeChatView(private val activity: Activity, private val shell: ShellAct
     val hasRead = readResult != null
     // 只有编辑类工具显示 diff：run_code 等代码工具不变成 diff 卡。
     val hasDiff = diff.isNotEmpty() && !hasRead && kind == "edit"
-    // 时间线、子代理、目标工具都用浮窗任务/子代理卡的版式画数据，不再让用户读原始 JSON。
+    // 时间线、子代理、消息投递、目标等工具都用浮窗卡的版式画数据，不再让用户读原始 JSON。
     val subagentTool = ToolCallCard.isSubagentTool(name)
+    val messageTool = ToolCallCard.isMessageTool(name)
     val goalTool = ToolCallCard.isGoalTool(name)
     val deliverTool = ToolCallCard.isDeliverTool(name)
     val createTree = name.equals("timeline_tree", ignoreCase = true)
     val jobTool = ToolCallCard.isJobTool(name)
-    var timeline = if (ToolCallCard.isTimelineTool(name) || subagentTool || goalTool || deliverTool || jobTool) {
-      ToolCallCard.parse(args, output, label, subagentTool, goalTool, deliverTool, createTree, jobTool)
+    var timeline = if (ToolCallCard.isTimelineTool(name) || subagentTool || messageTool || goalTool || deliverTool || jobTool) {
+      ToolCallCard.parse(args, output, label, subagentTool, goalTool, deliverTool, createTree, jobTool, messageTool)
     } else null
     // 历史回放也按顺序写缓存：同一棵树前一次更新的读数就是这一次的旧值。
     // 重开会话时缓存从空开始，最早那张卡没有旧值，之后的卡照常画出旧 > 新。
@@ -2798,6 +2799,7 @@ class NativeChatView(private val activity: Activity, private val shell: ShellAct
     val body = when (data.kind) {
       ToolCardKind.TIMELINE -> renderTimelineCard(row, data, label)
       ToolCardKind.SUBAGENT -> renderSubagentCard(data, label)
+      ToolCardKind.MESSAGE -> renderMessageCard(data, label)
       ToolCardKind.GOAL -> renderGoalCard(data, label)
       ToolCardKind.DELIVER -> renderDeliverCard(data, label)
       ToolCardKind.JOB -> renderJobCard(data, label)
@@ -2923,6 +2925,56 @@ class NativeChatView(private val activity: Activity, private val shell: ShellAct
     val (card, _) = toolCardShell(data.heading.ifEmpty { label }, data.summary)
     if (data.tasks.isEmpty()) card.addView(toolEmptyRow("没有子代理"))
     else for (task in data.tasks) card.addView(toolStatusRow(task))
+    return card
+  }
+
+  /**
+   * 消息投递卡：跟网页端同一套信息层级。卡头给代理名，卡内先写「调用结果」，
+   * 结果行是状态点 + 代理名 + 送达状态，最后一行是消息全文，不省略号截断。
+   */
+  private fun renderMessageCard(data: ToolCallCardData, label: String): LinearLayout {
+    val (card, _) = toolCardShell(label.ifEmpty { "发送消息" }, data.summary)
+    card.addView(Theme.text(activity, 10f, palette.faint).apply {
+      text = "调用结果"
+    }, LinearLayout.LayoutParams(ViewGroup.LayoutParams.MATCH_PARENT,
+      ViewGroup.LayoutParams.WRAP_CONTENT).apply { topMargin = Theme.dp(activity, 6f) })
+    val msg = data.tasks.firstOrNull()
+    if (msg == null) {
+      card.addView(toolEmptyRow("没有消息"))
+      return card
+    }
+    val statusColor = when (msg.status) {
+      "done" -> palette.done
+      "active" -> palette.clay
+      else -> palette.blocked
+    }
+    val head = LinearLayout(activity).apply {
+      orientation = LinearLayout.HORIZONTAL
+      gravity = Gravity.CENTER_VERTICAL
+      setPadding(0, Theme.dp(activity, 6f), 0, 0)
+    }
+    head.addView(View(activity).apply {
+      background = Theme.rounded(statusColor, Theme.dp(activity, 3f).toFloat())
+    }, LinearLayout.LayoutParams(Theme.dp(activity, 7f), Theme.dp(activity, 7f)).apply {
+      rightMargin = Theme.dp(activity, 8f)
+    })
+    head.addView(Theme.text(activity, 12f, palette.ink, bold = true).apply {
+      text = msg.title
+      maxLines = 1
+      ellipsize = TextUtils.TruncateAt.END
+    }, LinearLayout.LayoutParams(0, ViewGroup.LayoutParams.WRAP_CONTENT, 1f))
+    head.addView(Theme.text(activity, 10f, statusColor).apply {
+      text = msg.statusText
+      maxLines = 1
+    }, LinearLayout.LayoutParams(ViewGroup.LayoutParams.WRAP_CONTENT,
+      ViewGroup.LayoutParams.WRAP_CONTENT).apply { leftMargin = Theme.dp(activity, 6f) })
+    card.addView(head)
+    if (msg.note.isNotEmpty()) {
+      card.addView(Theme.text(activity, 11.5f, palette.ink2).apply {
+        text = msg.note
+      }, LinearLayout.LayoutParams(ViewGroup.LayoutParams.MATCH_PARENT,
+        ViewGroup.LayoutParams.WRAP_CONTENT).apply { topMargin = Theme.dp(activity, 6f) })
+    }
     return card
   }
 

@@ -388,6 +388,13 @@ internal class ChatToolText(
       return oneLine(trimmed)
     }
     val n = name.lowercase(Locale.ROOT)
+    // 消息投递：折叠行只给代理名，跟网页端「发送消息 · 代理名」同一口径，
+    // 不把整包 JSON 摊在一行里挤掉标题。
+    if (n.contains("send_message")) {
+      val agent = obj.optString("agent", "").ifEmpty { obj.optString("to", "") }
+        .let { if (it == "null") "" else it }
+      return if (agent.isEmpty()) "子代理" else "· $agent"
+    }
     val keys = when {
       // 命令类工具先显示真正执行的命令：只看 description 用户不知道跑了什么。
       n.contains("run_code") || n.contains("execute") || n.contains("shell") ||

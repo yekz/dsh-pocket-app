@@ -50,7 +50,7 @@ test('更新任务树的数组参数也能解析，命中工具名就出卡', ()
 
 test('子代理工具清单与行提取共用同一张卡', () => {
   const card = read('ToolCallCard.kt');
-  for (const name of ['subagent', 'subagent_fork', 'omd_delegate', 'list_agents', 'send_message', 'wait_agent', 'list_subagent_models']) {
+  for (const name of ['subagent', 'subagent_fork', 'omd_delegate', 'list_agents', 'wait_agent', 'list_subagent_models']) {
     assert.match(card, new RegExp(`"${name}"`), `${name} 要走卡片渲染`);
   }
   assert.match(card, /fun isSubagentTool\(name: String\): Boolean/, '要有子代理工具判定入口');
@@ -76,7 +76,7 @@ test('目标工具也画成同一张卡', () => {
   assert.match(card, /phase\.contains\("complete"\) \|\| phase\.contains\("done"\)/, '完成态映射到完成点');
   const view = read('NativeChatView.kt');
   assert.match(view, /ToolCallCard\.isGoalTool\(name\)/, '统一入口要认目标工具');
-  assert.match(view, /parse\(args, output, label, subagentTool, goalTool, deliverTool, createTree, jobTool\)/, '目标走对应解析');
+  assert.match(view, /parse\(args, output, label, subagentTool, goalTool, deliverTool, createTree, jobTool, messageTool\)/, '目标走对应解析');
 });
 
 test('交付文件工具也画成同一张卡', () => {
@@ -130,7 +130,7 @@ test('工具结果入口把时间线与子代理工具接到卡片，不再画�
   const view = read('NativeChatView.kt');
   assert.match(view, /ToolCallCard\.isTimelineTool\(name\)/, '统一入口要认时间线工具');
   assert.match(view, /ToolCallCard\.isSubagentTool\(name\)/, '统一入口也要认子代理工具');
-  assert.match(view, /ToolCallCard\.parse\(args, output, label, subagentTool, goalTool, deliverTool, createTree, jobTool\)/, '按工具类别走对应解析');
+  assert.match(view, /ToolCallCard\.parse\(args, output, label, subagentTool, goalTool, deliverTool, createTree, jobTool, messageTool\)/, '按工具类别走对应解析');
   assert.match(view, /ToolCallCard\.isDeliverTool\(name\)/, '统一入口也要认交付文件工具');
   assert.match(view, /cardData != null -> \{\s*val body = renderToolCallCard\(row, cardData, label\)/,
     '有任务数据时画卡片');

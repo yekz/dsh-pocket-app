@@ -98,7 +98,7 @@ internal fun progressPercent(tasks: List<ToolCallRow>): String {
 }
 
 /** 工具卡类别：版式按类别分派，百分比与时间只属于任务树。 */
-internal enum class ToolCardKind { TIMELINE, SUBAGENT, GOAL, DELIVER, JOB, TREE_CREATE }
+internal enum class ToolCardKind { TIMELINE, SUBAGENT, MESSAGE, GOAL, DELIVER, JOB, TREE_CREATE }
 
 /** 一次进度更新的前后读数：旧值来自 App 侧缓存，不是工具数据。 */
 internal data class ToolProgressDelta(
@@ -146,8 +146,11 @@ internal object ToolCallCard {
   /** 子代理相关工具：与任务树工具共用同一张浮窗卡版式。 */
   private val SUBAGENT_TOOLS = setOf(
     "subagent", "subagent_fork", "omd_delegate", "list_agents",
-    "send_message", "wait_agent", "list_subagent_models",
+    "wait_agent", "list_subagent_models",
   )
+
+  /** 消息投递不是代理清单：网页端画成「发送消息 + 送达状态 + 消息正文」。 */
+  private val MESSAGE_TOOLS = setOf("send_message")
 
   fun isTimelineTool(name: String): Boolean = name.lowercase(Locale.ROOT) in TOOLS
 
@@ -158,6 +161,8 @@ internal object ToolCallCard {
   fun isJobTool(name: String): Boolean = name.lowercase(Locale.ROOT) in JOB_TOOLS
 
   fun isSubagentTool(name: String): Boolean = name.lowercase(Locale.ROOT) in SUBAGENT_TOOLS
+
+  fun isMessageTool(name: String): Boolean = name.lowercase(Locale.ROOT) in MESSAGE_TOOLS
 
   fun isGoalTool(name: String): Boolean = name.lowercase(Locale.ROOT) in GOAL_TOOLS
 
@@ -172,8 +177,10 @@ internal object ToolCallCard {
     deliver: Boolean = false,
     createTree: Boolean = false,
     job: Boolean = false,
+    message: Boolean = false,
   ): ToolCallCardData {
     if (subagent) return parseSubagent(args, output, fallbackTitle)
+    if (message) return parseMessage(args, output, fallbackTitle)
     if (goal) return parseGoal(args, output, fallbackTitle)
     if (deliver) return parseDeliver(args, output, fallbackTitle)
     if (job) return parseJobs(args, output, fallbackTitle)
@@ -182,6 +189,43 @@ internal object ToolCallCard {
     if (!createTree) return parsed
     // 新建树只有标题，没有任务行、完成率与调用时刻。单独一类，交给自己的卡壳画。
     return parsed.copy(tasks = emptyList(), summary = "任务树", kind = ToolCardKind.TREE_CREATE)
+  }
+
+  /**
+   * 消息投递：代理名与消息正文来自调用参数，结果决定送达状态。
+   * 与子代理清单分开画，消息全文不塞进代理行的小字里。
+   */
+  private fun parseMessage(args: String, output: String, fallbackTitle: String): ToolCallCardData {
+    val argObj = objOf(args)
+    val outObj = objOf(output)
+    val agent = str(argObj, "agent").ifEmpty { str(argObj, "to") }
+      .ifEmpty { str(argObj, "agentName") }.ifEmpty { str(outObj, "agent") }
+    val message = str(argObj, "message").ifEmpty { str(argObj, "text") }
+      .ifEmpty { str(outObj, "message") }
+    val result = output.trim().lineSequence().firstOrNull { it.isNotBlank() }.orEmpty()
+    val failed = result.contains("失败") || result.contains("error", ignoreCase = true) ||
+      result.contains("failed", ignoreCase = true)
+    val statusText = when {
+      result.isEmpty() -> "消息发送中"
+      failed -> "消息未送达"
+      result.length <= 16 -> result
+      else -> "消息已送达"
+    }
+    val status = when (statusText) {
+      "消息发送中" -> "active"
+      "消息未送达" -> "pending"
+      else -> "done"
+    }
+    val row = ToolCallRow(
+      title = agentLabel(agent.ifEmpty { "子代理" }),
+      status = status,
+      priority = "",
+      note = message,
+      statusText = statusText,
+      badgeText = statusText,
+    )
+    val summary = if (agent.isEmpty()) "" else "· $agent"
+    return ToolCallCardData(fallbackTitle, summary, listOf(row), true, ToolCardKind.MESSAGE)
   }
 
   /** 交付文件：files[] 里每个文件一行，路径作标题、说明作小字。 */
