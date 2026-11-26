@@ -60,7 +60,7 @@ test('内容超出视口时 → 视口底边停在行边界，不露出下一行
   );
   assert.match(
     body,
-    /else\s*\{\s*cardHeight \+ Theme\.dp\(activity, 8f\)/,
+    /else\s*\{\s*cardHeight \+ Theme\.dp\(activity, DOCK_PAD_DP\)/,
     '短面板不溢出时仍保留 8dp 底部留白',
   );
 });

@@ -10,11 +10,12 @@ import android.widget.ScrollView
 /**
  * 共用浮层容器：底栏浮窗与输入区三个面板（加号 / 权限 / 模型）统一用这一套外壳。
  *
- * 双层结构：
+ * 大窗包小窗：
  * - 外层遮罩 scrim，统一用 [Theme.Palette.scrim]（40% 黑），点它关闭；
- * - 内层面板 sheet，统一用 [Theme.Palette.surface2] 底 + lineStrong 描边，卡片再叠 [Theme.Palette.paper]。
+ * - 大窗 sheet 与小窗卡片同用 [Theme.Palette.paper]，两层都有圆角，靠细描边和阴影勾边；
+ * - 小窗四边留白由调用方给同一个常量，留白区和大窗同色，不出现上灰下白的色带。
  *
- * 两层共用一处，改配色只改这里；三个面板不再各画各的底与遮罩。
+ * 配色只改这里；三个面板不再各画各的底与遮罩。
  */
 internal class SheetContainer(private val activity: Activity) {
 
@@ -59,8 +60,8 @@ internal class SheetContainer(private val activity: Activity) {
   fun paint() {
     val p = Theme.palette(activity)
     scrim.setBackgroundColor(p.scrim)
-    // 不画描边：柔和卡片靠底色层次与阴影，硬描边会让浮窗像对话框边框。
-    sheet.background = Theme.rounded(p.surface2, Theme.dp(activity, 14f).toFloat())
+    // 大窗与小窗同色：1dp 细描边只勾边界，四边留白因此不会变成一条灰带。
+    sheet.background = Theme.rounded(p.paper, Theme.dp(activity, 14f).toFloat(), p.line, 1f)
     sheet.elevation = Theme.dp(activity, 8f).toFloat()
     grabLine.setBackgroundDrawable(Theme.rounded(p.lineStrong, Theme.dp(activity, 1.5f).toFloat()))
   }

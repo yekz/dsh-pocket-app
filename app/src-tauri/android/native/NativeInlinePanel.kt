@@ -26,8 +26,8 @@ internal class NativeInlinePanel(
   /** 视口最多显示几项：再多就滚动，面板不占满整屏。 */
   private companion object {
     const val MAX_VISIBLE_ITEMS = 8
-    /** 滚动内容底部留白：最后一行不贴面板下沿，滚到底也能看到边距。 */
-    const val DOCK_BOTTOM_PAD_DP = 8f
+    /** 大窗与小窗之间四边共用的留白：小窗不贴外壳，四边等距。 */
+    const val DOCK_PAD_DP = 8f
     /** 内容卡片左右内边距。量行高时必须扣掉，否则把卡片外框当成文字宽度。 */
     const val CARD_PAD_H_DP = 11f
   }
@@ -168,19 +168,19 @@ internal class NativeInlinePanel(
     val panel = buildCard(config)
     contentPanel = panel
 
-    // 统一外壳：遮罩与面板两层都用共用容器，配色与底栏浮窗一致。
+    // 统一外壳：遮罩与大窗都用共用容器，外壳与内层卡片同色，靠描边与阴影分层。
     // 内联面板贴输入区上方，不走容器默认的贴底定位，只复用它的两层 View 与配色。
     container.paint()
     container.scrim.setOnClickListener { dismiss() }
-    // 内容卡片（paper 底）挂进外壳的滚动容器，滚动条由外壳永久关掉；
-    // 左右下各留 8dp 包围，与底栏浮窗的 cards 内边距一致。
+    // 小窗挂进大窗的滚动容器，滚动条由外壳永久关掉；四边同一个留白，不贴任一边。
     container.scroller.removeAllViews()
     container.scroller.addView(panel, FrameLayout.LayoutParams(
       FrameLayout.LayoutParams.MATCH_PARENT, FrameLayout.LayoutParams.WRAP_CONTENT,
     ).apply {
-      leftMargin = Theme.dp(activity, 8f)
-      rightMargin = Theme.dp(activity, 8f)
-      bottomMargin = Theme.dp(activity, DOCK_BOTTOM_PAD_DP)
+      leftMargin = Theme.dp(activity, DOCK_PAD_DP)
+      rightMargin = Theme.dp(activity, DOCK_PAD_DP)
+      topMargin = Theme.dp(activity, DOCK_PAD_DP)
+      bottomMargin = Theme.dp(activity, DOCK_PAD_DP)
     })
     root.addView(container.scrim, FrameLayout.LayoutParams(
       FrameLayout.LayoutParams.MATCH_PARENT, FrameLayout.LayoutParams.MATCH_PARENT,
@@ -206,9 +206,10 @@ internal class NativeInlinePanel(
   private fun layoutSheet() {
     val panel = contentPanel ?: return
     val sheet = card ?: return
-    // 卡片在 sheet 里左右各留 8dp，卡片自己再左右各留 11dp 内边距。
-    // 按 sheetWidth-16dp 量会让长文案少换一行，行数算多、最后一行被视口切一半。
-    val cardWidth = (sheetWidth - Theme.dp(activity, 16f)).coerceAtLeast(Theme.dp(activity, 80f))
+    // 小窗在大窗里四边各留 DOCK_PAD_DP，卡片自己再左右各留 11dp 内边距。
+    // 按 sheetWidth 减掉左右留白量，长文案才不会少换一行、把最后一行切一半。
+    val cardWidth = (sheetWidth - Theme.dp(activity, DOCK_PAD_DP * 2f))
+      .coerceAtLeast(Theme.dp(activity, 80f))
     val textWidth = (cardWidth - Theme.dp(activity, CARD_PAD_H_DP * 2f)).coerceAtLeast(Theme.dp(activity, 80f))
     val exact = View.MeasureSpec.makeMeasureSpec(textWidth, View.MeasureSpec.EXACTLY)
     val wrap = View.MeasureSpec.makeMeasureSpec(0, View.MeasureSpec.UNSPECIFIED)
@@ -226,7 +227,7 @@ internal class NativeInlinePanel(
     }
 
     val grab = container.grabHeight()
-    val head = grab + Theme.dp(activity, 8f)
+    val head = grab + Theme.dp(activity, DOCK_PAD_DP)
     var listH = 0
     var shown = 0
     if (list != null) {
@@ -269,9 +270,10 @@ internal class NativeInlinePanel(
     val viewportHeight = if (overflow) {
       cardHeight - panel.paddingBottom
     } else {
-      cardHeight + Theme.dp(activity, 8f)
+      cardHeight + Theme.dp(activity, DOCK_PAD_DP)
     }
-    val panelHeight = (viewportHeight + grab)
+    // 大窗高度 = 视口 + 抓手 + 小窗上方留白。漏掉上留白会把卡片顶边压进抓手，底边也跟着溢出。
+    val panelHeight = (viewportHeight + grab + Theme.dp(activity, DOCK_PAD_DP))
       .coerceAtLeast(floor).coerceAtMost(maxOf(available, floor))
     val params = sheet.layoutParams as? FrameLayout.LayoutParams ?: return
     params.height = panelHeight

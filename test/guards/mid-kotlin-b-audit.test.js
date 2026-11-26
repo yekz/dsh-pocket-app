@@ -85,7 +85,7 @@ test('M-34 横屏收起胶囊后，回竖屏必须按状态恢复', () => {
 
 test('M-35 行高按卡片真实内容宽度测量，不是外壳宽度', () => {
   const layout = bodyOf(panel, 'private fun layoutSheet()');
-  assert.match(layout, /sheetWidth - Theme\.dp\(activity, 16f\)/, '先扣掉卡片左右各 8dp 包围');
+  assert.match(layout, /sheetWidth - Theme\.dp\(activity, DOCK_PAD_DP \* 2f\)/, '先扣掉卡片左右各 8dp 包围');
   assert.match(layout, /cardWidth - Theme\.dp\(activity, CARD_PAD_H_DP \* 2f\)/, '再扣掉卡片左右内边距');
   assert.match(layout, /val exact = View\.MeasureSpec\.makeMeasureSpec\(textWidth, View\.MeasureSpec\.EXACTLY\)/, '量的是内容宽度');
   assert.match(panel, /CARD_PAD_H_DP = 11f/, '卡片左右内边距要有具名常量');

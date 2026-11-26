@@ -13,13 +13,18 @@ test('有共用浮层容器组件，且不自行挂载子 View', () => {
   assert.doesNotMatch(container, /addView\(scrim/, '遮罩不挂到容器自身');
 });
 
-test('共用容器两层配色与底栏浮窗一致', () => {
+test('大窗包小窗：外壳与卡片同色，四边留白同色', () => {
   const src = readNative('SheetContainer.kt');
   assert.match(src, /p\.scrim/, '遮罩用 scrim');
-  assert.match(src, /p\.surface2/, '面板底色用 surface2');
+  assert.match(
+    src,
+    /sheet\.background = Theme\.rounded\(p\.paper, Theme\.dp\(activity, 14f\)\.toFloat\(\), p\.line, 1f\)/,
+    '外壳与内层卡片同用 paper，靠细描边勾边',
+  );
+  assert.doesNotMatch(src, /sheet\.background = Theme\.rounded\(p\.surface2/, '外壳不再画灰色边带');
 });
 
-test('三个输入面板接入共用容器，底栏浮窗配色一致', () => {
+test('三个输入面板接入共用容器，底栏浮窗保持自己的 surface2', () => {
   // 断言读具体文件：全量拼接里「谁挨着谁」由文件排序决定，换个文件位置就会误报。
   const panel = readNative('NativeInlinePanel.kt');
   assert.match(panel, /private val container = SheetContainer\(activity\)/, '内联面板接入');
