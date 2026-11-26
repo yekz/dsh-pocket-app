@@ -1713,9 +1713,7 @@ class NativeChatView(private val activity: Activity, private val shell: ShellAct
         return
       }
       // 全部历史画完：补回本地气泡，再重放缓冲的实时帧，收尾滚动与计时。
-      for (p in pending) {
-        if (!historyUserTexts.contains(p.text)) addUser(p.text, p.images)
-      }
+      restoreLocalBubbles()
       historyRendering = false
       val buffered = pendingFrames.toList()
       pendingFrames.clear()
@@ -1726,7 +1724,7 @@ class NativeChatView(private val activity: Activity, private val shell: ShellAct
     }
     if (turns.length() == 0) {
       // 空历史也要关窗、补气泡、放 buffered，否则首连前的帧永远卡在缓冲里。
-      for (p in pending) addUser(p.text, p.images)
+      restoreLocalBubbles()
       historyRendering = false
       val buffered = pendingFrames.toList()
       pendingFrames.clear()
@@ -2475,7 +2473,15 @@ class NativeChatView(private val activity: Activity, private val shell: ShellAct
       // 活动行之间不留空行：正文容器自带上下 margin，工具行紧贴即可。
       setPadding(0, 0, 0, 0)
     }
-    rowView.addView(icon, LinearLayout.LayoutParams(
+    // 自绘图标的 Path24.onMeasure 只认自己的 size，直接塞进 ROW_ICON_DP 的 LayoutParams
+    // 会被压回 11dp，标签就从 17dp 起，卡片底色从 22dp 起，左沿差 5dp。
+    // 套一层固定 16dp 的槽，标签左沿才真的等于 icon + gap，与明细缩进同一条线。
+    val iconSlot = FrameLayout(activity).apply {
+      addView(icon, FrameLayout.LayoutParams(
+        ViewGroup.LayoutParams.WRAP_CONTENT, ViewGroup.LayoutParams.WRAP_CONTENT, Gravity.CENTER,
+      ))
+    }
+    rowView.addView(iconSlot, LinearLayout.LayoutParams(
       Theme.dp(activity, ROW_ICON_DP), Theme.dp(activity, ROW_ICON_DP),
     ))
     val labelView = Theme.text(activity, 11f, labelColor, kind == "thought").apply {
@@ -3806,12 +3812,12 @@ class NativeChatView(private val activity: Activity, private val shell: ShellAct
   /**
    * 加号菜单：静态行 + 当前会话可见的全部技能 + 宿主命令目录，共用一个带搜索框的面板。
    *
-   * 输入框敲 `/` 时 [attachSlashWatcher] 也调这里，把 `/` 后的词作为 [query] 注入搜索框：
-   * 展开的是同一个面板，不是另起的命令弹层。技能和指令行点击统一走 [insertSlash] 补全输入框，
-   * 用户补完参数再发送；静态快捷行仍保持原来的直接执行。
+   * 输入框出现行首或空白后的 `/` 时 [attachSlashWatcher] 也调这里，把斜杠后的词作为 [query]
+   * 注入搜索框：展开的是同一个面板，不是另起的命令弹层。技能和指令行点击统一走 [insertSlash]
+   * 替换斜杠指令并保留前面正文，用户补完参数再发送；静态快捷行仍保持原来的直接执行。
    */
   private fun openAttachSheet(query: String = "") {
-    if (inlinePanel.isOpen()) {
+    if (inlinePanel.isOpen("attach")) {
       // 面板已展开（边打字边过滤）：只同步搜索词，不重复拉两份目录。
       attachQuery = query
       inlinePanel.setQuery(query)
@@ -3856,6 +3862,7 @@ class NativeChatView(private val activity: Activity, private val shell: ShellAct
       searchHint = "搜索技能与指令",
       groups = localGroups,
       onQueryChanged = { q -> filterAttachGroups(q) },
+      tag = "attach",
     ))
     if (query.isNotEmpty()) inlinePanel.setQuery(query)
     val sessionId = shell.currentSessionId
@@ -3867,7 +3874,7 @@ class NativeChatView(private val activity: Activity, private val shell: ShellAct
   private fun fetchAttachCatalogs(sessionId: String, seq: Int, localGroups: List<NativeInlinePanel.Group>) {
     val skillsBody = JSONObject().put("action", "skills.list").put("sessionId", sessionId)
     NativeCapabilities.call(shell.relayPort, skillsBody) { result -> post {
-      if (seq != attachRequestSeq || !inlinePanel.isOpen()) return@post
+      if (seq != attachRequestSeq || !inlinePanel.isOpen("attach")) return@post
       if (!result.optBoolean("ok")) return@post
       val items = result.optJSONArray("items") ?: JSONArray()
       val skills = ArrayList<NativeInlinePanel.Row>()
@@ -3886,7 +3893,7 @@ class NativeChatView(private val activity: Activity, private val shell: ShellAct
     } }
     val commandsBody = JSONObject().put("action", "commands.list").put("sessionId", sessionId)
     NativeCapabilities.call(shell.relayPort, commandsBody) { result -> post {
-      if (seq != attachRequestSeq || !inlinePanel.isOpen()) return@post
+      if (seq != attachRequestSeq || !inlinePanel.isOpen("attach")) return@post
       if (!result.optBoolean("ok")) return@post
       val items = result.optJSONArray("items") ?: JSONArray()
       val commands = ArrayList<NativeInlinePanel.Row>()
@@ -3905,7 +3912,7 @@ class NativeChatView(private val activity: Activity, private val shell: ShellAct
 
   /** 两组都按「技能 → 指令」的固定顺序合并；先到的先存，不按网络回包顺序排。 */
   private fun mergeAttachGroups(localGroups: List<NativeInlinePanel.Group>, seq: Int) {
-    if (seq != attachRequestSeq || !inlinePanel.isOpen()) return
+    if (seq != attachRequestSeq || !inlinePanel.isOpen("attach")) return
     val groups = ArrayList<NativeInlinePanel.Group>(localGroups)
     attachSkillGroup?.let { groups.add(it) }
     attachCommandGroup?.let { groups.add(it) }
@@ -3926,11 +3933,17 @@ class NativeChatView(private val activity: Activity, private val shell: ShellAct
     inlinePanel.updateGroups(filtered)
   }
 
-  /** 点选技能 / 指令行：把 `/name ` 补进输入框并聚焦，用户接着补参数再发送。 */
+  /** 点选技能 / 指令行：只替换输入框里的斜杠指令，保留前面的正文并聚焦。 */
   private fun insertSlash(line: String) {
     inlinePanel.dismiss()
-    input.setText(line + " ")
+    val text = input.text.toString()
+    val token = commandToken(text)
+    val kept = if (token == null) "" else text.substring(0, token.first)
+    val next = kept + line + " "
+    input.setText(next)
     input.setSelection(input.text.length)
+    // setText 会触发 watcher：同步去重键，补完的指令不能再把面板弹回来。
+    lastCommandQuery = next.trimEnd()
     input.requestFocus()
   }
 
@@ -4582,6 +4595,8 @@ class NativeChatView(private val activity: Activity, private val shell: ShellAct
     val cached = loadModelCache()
     if (cached != null) {
       modelGroupsJson = cached.optJSONArray("groups") ?: JSONArray()
+      // 高亮规则在模型行组装时就算进 kwGroup：冷启走缓存也要 adopt，否则要等下次网络回包才上色。
+      ModelDecorations.adopt(cached)
       cached.optJSONObject("current")?.let { applyCurrentModel(it) }
       showModelPanel()
     }
@@ -4701,6 +4716,8 @@ class NativeChatView(private val activity: Activity, private val shell: ShellAct
           badge = badge.ifEmpty { null },
           picked = picked,
           inlineTag = tagText.ifEmpty { null },
+          // 关键词高亮只给模型行算一次，命令行/技能行不查模型规则，避免复用面板时串色。
+          kwGroup = ModelDecorations.groupOf(label),
           // 品牌图标由 models.list 给出（与抽屉会话行同一份 brandOf 推导）；
           // 旧缓存没有这两个字段时留空，面板不画图标而不是画错一个。
           brand = m.optString("brand", "").ifEmpty { null },
@@ -4763,22 +4780,43 @@ class NativeChatView(private val activity: Activity, private val shell: ShellAct
     modelLabel.text = short
   }
 
-  /** 输入框以 `/` 开头就展开加号面板过滤技能与指令，点选补全到输入框。 */
+  /**
+   * 找输入框里最后一个可用的斜杠指令：斜杠必须在行首或空白后。
+   * 这条约束挡住 URL（http://）与分数（3/4）里的斜杠；搜索词取到下一个空白。
+   */
+  private fun commandToken(text: String): Pair<Int, String>? {
+    var from = text.length
+    while (from > 0) {
+      val slash = text.lastIndexOf('/', from - 1)
+      if (slash < 0) return null
+      if (slash == 0 || text[slash - 1].isWhitespace()) {
+        var end = slash + 1
+        while (end < text.length && !text[end].isWhitespace()) end += 1
+        return Pair(slash, text.substring(slash + 1, end))
+      }
+      from = slash
+    }
+    return null
+  }
+
+  /** 输入框任意位置出现可用斜杠就展开加号面板，把斜杠后的词注入搜索框边打边过滤。 */
   private fun attachSlashWatcher() {
     input.addTextChangedListener(object : android.text.TextWatcher {
       override fun beforeTextChanged(s: CharSequence?, start: Int, count: Int, after: Int) = Unit
       override fun onTextChanged(s: CharSequence?, start: Int, before: Int, count: Int) = Unit
       override fun afterTextChanged(s: android.text.Editable?) {
         updateSendButton()
-        val text = s?.toString()?.trim() ?: return
-        if (text.isEmpty() || !text.startsWith("/") || text.contains(' ') || text.contains('\n')) {
+        val text = s?.toString() ?: return
+        val token = commandToken(text)
+        if (token == null) {
           lastCommandQuery = ""
           return
         }
-        if (text == lastCommandQuery) return
-        lastCommandQuery = text
-        // 展开加号面板本身（带搜索框与技能/指令分组），把 `/` 后的词注入搜索框边打边过滤。
-        openAttachSheet(text.removePrefix("/"))
+        // 整行去重：insertSlash 补完指令后 watcher 会再跑一次，不能把面板弹回来。
+        val key = text.trimEnd()
+        if (key == lastCommandQuery) return
+        lastCommandQuery = key
+        openAttachSheet(token.second)
       }
     })
   }

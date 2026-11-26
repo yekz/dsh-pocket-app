@@ -15,14 +15,25 @@ test('无描述的模型行不占 40dp 固定高度，有描述才用双行高�
   assert.match(panel, /30f/, '无描述行用更紧凑的高度');
 });
 
-test('Row 带 kwGroup 字段，buildRow 按组号给模型名上色，缺规则走全局查询', () => {
+test('模型名高亮显式传给行，命令行不再查模型的全局规则', () => {
   assert.match(panel, /val kwGroup: Int = 0/, 'Row 带默认 0 的 kwGroup，缺失走默认无色');
-  assert.match(panel, /val group = if \(row\.kwGroup > 0\)/, '显式 kwGroup 优先');
-  assert.match(panel, /ModelDecorations\.groupOf\(row\.label\)/, '没传时查全局高亮规则');
+  assert.doesNotMatch(panel, /ModelDecorations\.groupOf\(row\.label\)/, 'buildRow 不再兜底查模型高亮规则');
+  assert.match(panel, /val group = row\.kwGroup/, '只用调用方显式给出的组号');
+  const chat = read('app/src-tauri/android/native/NativeChatView.kt');
+  const start = chat.indexOf('private fun buildModelGroups(');
+  const body = chat.slice(start, chat.indexOf('\n  private fun ', start + 1));
+  assert.match(body, /kwGroup = ModelDecorations\.groupOf\(label\)/, '只有模型行显式算组号');
   assert.match(panel, /5686fe|0x5686FE/i, '第 1 组蓝');
   assert.match(panel, /009273|0x009273/i, '第 2 组绿');
   assert.match(panel, /e08a00|0xE08A00/i, '第 3 组橙');
   assert.match(panel, /9e56fe|0x9E56FE/i, '第 4 组紫');
+});
+
+test('模型缓存路径也喂高亮规则，冷启动直接开面板不丢颜色', () => {
+  const chat = read('app/src-tauri/android/native/NativeChatView.kt');
+  const start = chat.indexOf('private fun openModelSheet(');
+  const body = chat.slice(start, chat.indexOf('\n  private fun ', start + 1));
+  assert.match(body, /ModelDecorations\.adopt\(cached\)/, '读缓存时也要 adopt，冷启不等网络就有颜色');
 });
 
 test('独立高亮模块：收到 models.list 结果才 adopt，命中取最小组号', () => {

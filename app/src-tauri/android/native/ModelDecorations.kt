@@ -6,7 +6,7 @@ import org.json.JSONObject
  * 模型名关键词高亮：规则来自 dsh-connect-credits 的 keywords.json，经 models.list 下发。
  *
  * 独立成模块是为了解耦：规则有没有、命不命中都不影响模型列表本身。
- * NativeCapabilities 收到 models.list 结果时 [adopt] 一次；NativeInlinePanel 画每行时 [groupOf]。
+ * NativeCapabilities 收到 models.list 结果时 [adopt] 一次；NativeChatView 组装模型行时 [groupOf] 一次。
  * 四组颜色与 dsh-connect-credits 一致，组号即优先级，命中多组时取最小组号。
  */
 internal object ModelDecorations {

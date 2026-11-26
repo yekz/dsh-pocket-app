@@ -36,3 +36,12 @@ test('Kotlin 图标框与标签间距照抄设计稿', () => {
   assert.equal(labelGapDp, cssGapPx, '标签间距与设计稿 .act-row gap 同宽');
   assert.equal(insetDp, detailPx, '明细缩进与设计稿 .act-detail padding-left 同宽');
 });
+
+// 常量相等不等于像素相等：Path24.onMeasure 强制用自己的 size，直接塞进 16dp 的
+// LayoutParams 会被压回 11dp，标签实际从 17dp 起，卡片底色从 22dp 起，左沿差 5dp。
+test('自绘图标套固定 16dp 槽，标签左沿真的落在明细缩进上', () => {
+  const addRow = view.slice(view.indexOf('private fun addRow('), view.indexOf('private fun markRowRunning('));
+  assert.match(addRow, /val iconSlot = FrameLayout\(activity\)/, '图标要套固定尺寸的槽');
+  assert.match(addRow, /rowView\.addView\(iconSlot,[\s\S]{0,160}?ROW_ICON_DP/, '槽宽必须取 ROW_ICON_DP');
+  assert.doesNotMatch(addRow, /rowView\.addView\(icon,/, '不能把自绘图标直接塞进 LayoutParams');
+});
