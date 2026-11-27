@@ -385,12 +385,42 @@ fn live_servers(ctx: &Ctx) -> Vec<crate::Server> {
     disk
 }
 
+/// 给桥回包套一层代次与身份信封。Kotlin 用它丢弃旧回包、拒绝跨会话写入。
+/// CTX 还没装好（冷启动早帧）时原样返回，Kotlin 按 gen=0 走兼容路径。
+fn wrap_envelope(out: String) -> String {
+    let Some(ctx) = CTX.get() else {
+        return out;
+    };
+    let (gen, server_id, session_id) = {
+        let st = ctx.shared.lock().unwrap_or_else(|e| e.into_inner());
+        let target = st.nav_target.as_ref();
+        (
+            st.view_gen,
+            target.map(|t| t.server_id.clone()).unwrap_or_default(),
+            target.map(|t| t.session_id.clone()).unwrap_or_default(),
+        )
+    };
+    let mut value = match serde_json::from_str::<Value>(&out) {
+        Ok(v) => v,
+        Err(_) => return out,
+    };
+    let Some(obj) = value.as_object_mut() else {
+        return out;
+    };
+    obj.insert("gen".into(), json!(gen));
+    obj.insert(
+        "identity".into(),
+        json!({ "serverId": server_id, "sessionId": session_id }),
+    );
+    value.to_string()
+}
+
 /// 同步分发。返回 JSON 字符串；任何失败都退化成 `{"error": "..."}`，
 /// 让 Kotlin 侧能显示原因，而不是拿一个空串猜。
 pub fn dispatch(method: &str, params: &str) -> String {
     let started = std::time::Instant::now();
     crate::native_log::log(format!("→ {method} {}", clip(params, 120)));
-    let out = dispatch_inner(method, params);
+    let out = wrap_envelope(dispatch_inner(method, params));
     crate::native_log::log(format!(
         "← {method} {}ms {}",
         started.elapsed().as_millis(),
@@ -975,7 +1005,19 @@ pub fn push_status(shared: &Shared) {
 /// 桌面端没有这个 sink，调用即空转——所以 `lib.rs` 里推送点可以无条件调。
 pub fn push_event(kind: &str, payload: &Value) {
     #[cfg(target_os = "android")]
-    android_sink::push(kind, payload);
+    {
+        // 推事件与桥回包共用同一个 gen 源。payload 是借用，这里 clone 后加信封，
+        // 调用方拿到的原值不变——桌面端与非 Android 构建完全不受影响。
+        let gen = CTX
+            .get()
+            .map(|ctx| crate::view_gen_of(&ctx.shared))
+            .unwrap_or(0);
+        let mut enriched = payload.clone();
+        if let Some(obj) = enriched.as_object_mut() {
+            obj.insert("gen".into(), json!(gen));
+        }
+        android_sink::push(kind, &enriched);
+    }
     #[cfg(not(target_os = "android"))]
     {
         let _ = (kind, payload);

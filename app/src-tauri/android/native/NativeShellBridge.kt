@@ -1,8 +1,38 @@
 package com.yekz.dshpocket.native
 
+import org.json.JSONObject
 import java.util.Collections
 import java.util.concurrent.CompletableFuture
 import java.util.concurrent.Executors
+
+/**
+ * 桥回包的代次与身份信封。Rust 在 native_bridge::dispatch 里统一加，
+ * 老插件 / 冷启动早帧没有信封时 gen=0、identity 空，走兼容路径。
+ */
+internal data class BridgeReply(val gen: Long, val identity: SessionKey, val body: String) {
+  val hasEnvelope: Boolean get() = gen > 0L || !identity.isEmpty
+
+  companion object {
+    fun parse(raw: String): BridgeReply {
+      val obj = try {
+        JSONObject(raw)
+      } catch (_: Throwable) {
+        null
+      } ?: return BridgeReply(0L, SessionKey(), raw)
+      val gen = obj.optLong("gen", 0L)
+      val id = obj.optJSONObject("identity")
+      val identity = if (id == null) {
+        SessionKey()
+      } else {
+        SessionKey(id.optString("serverId", ""), id.optString("sessionId", ""))
+      }
+      if (gen == 0L && id == null) return BridgeReply(0L, SessionKey(), raw)
+      obj.remove("gen")
+      obj.remove("identity")
+      return BridgeReply(gen, identity, obj.toString())
+    }
+  }
+}
 
 /**
  * Kotlin → Rust 的数据桥。
@@ -53,6 +83,20 @@ object NativeShellBridge {
     }
   }
 
+  /**
+   * 回包门控：代次落后或身份不符时返回 null，调用方不得用它改状态。
+   * B0 只提供这一处统一判据；B1-B3 把各调用点逐步迁到它上面，
+   * 在那之前 [submit] 仍返回裸 body，保证每批可独立回退。
+   */
+  internal fun guarded(reply: BridgeReply, store: NativeStateStore): BridgeReply? {
+    if (reply.gen > 0L && reply.gen <= store.appliedGen) return null
+    val mine = store.current.identity
+    if (!reply.identity.isEmpty && !mine.isEmpty &&
+      (reply.identity.serverId != mine.serverId || reply.identity.sessionId != mine.sessionId)
+    ) return null
+    return reply
+  }
+
   fun submit(method: String, paramsJson: String = "{}"): CompletableFuture<String> =
     CompletableFuture.supplyAsync({
       val startedAt = System.currentTimeMillis()
@@ -62,7 +106,9 @@ object NativeShellBridge {
         "{\"error\":\"bridge: " + (e.message ?: e.javaClass.simpleName) + "\"}"
       }
       record(method, startedAt, out)
-      out
+      // 拆掉信封再交给调用方：现有 33 处 whenComplete 不需要改，
+      // 需要代次判据的调用点改用 guarded(reply, store)。
+      BridgeReply.parse(out).body
     }, worker)
 
   fun callSync(method: String, paramsJson: String = "{}"): String =

@@ -41,13 +41,12 @@ class NativeShell(
   /** 所有原生层的容器。加进 decorView 后就在 WebView 之上。 */
   private val mainHandler = android.os.Handler(android.os.Looper.getMainLooper())
 
-  /** 事件总线：解析后的事件先过专用 handler，其余回落到本壳的 when 分发。 */
+  /** 事件总线：专用 handler 消费后返回 true，其余由 onEvent 调一次核心分发。 */
   private val eventBus by lazy {
     ShellEventBus(
       onSettings = { openSettings() },
       onTailcatEnrolled = { refreshBootstrap(true) },
       onUpdate = { panels.renderSettings() },
-      fallback = { dispatchCoreEvent(it) },
     )
   }
 

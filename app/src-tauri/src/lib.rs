@@ -764,6 +764,9 @@ pub(crate) struct AppState {
     /// 本机稳定的 tailcat nodekey，由 Kotlin 经 shell.tailcatIdentity 上报。
     /// 探测到内网/公网通、且 tailcat 打开时，用它向电脑注册白名单换 tc 地址。
     tailcat_nodekey: String,
+    /// 原生视图状态的全局单调代次。所有推事件与桥回包都带它，Kotlin 按它丢弃旧帧。
+    /// 与 nav_seq 分工：nav_seq 管一次导航回合，view_gen 管所有视图数据的新旧。
+    view_gen: u64,
 }
 
 impl Default for AppState {
@@ -807,6 +810,7 @@ impl Default for AppState {
             probe_seq: HashMap::new(),
             tailcat_states: Vec::new(),
             tailcat_nodekey: String::new(),
+            view_gen: 0,
         }
     }
 }
@@ -852,6 +856,7 @@ pub(crate) fn set_nav_target(
     });
     if identity_changed {
         st.artifacts_bus.bump_gen();
+        st.view_gen = st.view_gen.saturating_add(1);
     }
     // 派生 1：active 缓存。保留它只是为了顶栏/抽屉显示，写权只在 NavTarget。
     st.active = Some((server_id.clone(), channel));
@@ -891,6 +896,14 @@ pub(crate) fn sync_nav_target_for_injected_session(
         relay_port_for(id),
         url,
     )
+}
+
+/// 当前视图代次。桥回包与推事件都读它，让 Kotlin 能丢弃旧帧。
+pub(crate) fn view_gen_of(shared: &Shared) -> u64 {
+    shared
+        .lock()
+        .unwrap_or_else(|e| e.into_inner())
+        .view_gen
 }
 
 /// Kotlin 把中继目标落地后回执。只接受 >= 当前值的 seq，避免旧事件迟到把序号倒退。
@@ -2932,7 +2945,7 @@ fn cached_sessions_payload(shared: &Shared) -> serde_json::Value {
         .map(|s| session_entry_json(s, None, None, cached.get(&s.id), None))
         .collect();
     apply_session_line_meta(&mut entries, &statuses);
-    serde_json::json!({ "at": now_ms(), "servers": entries })
+    serde_json::json!({ "at": now_ms(), "pending": true, "servers": entries })
 }
 
 /// 逐台拉取：一台完成就回调一次，不等最慢那台。
@@ -2995,7 +3008,7 @@ fn collect_sessions_streaming(
         }));
     }
     apply_session_line_meta(&mut entries, &statuses);
-    serde_json::json!({ "at": now_ms(), "servers": entries })
+    serde_json::json!({ "at": now_ms(), "pending": false, "servers": entries })
 }
 
 /// 普通聚合：测试与桌面端用，不推中间快照。

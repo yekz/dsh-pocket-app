@@ -1735,6 +1735,16 @@ fn session_fetch_honors_short_budget() {
     assert!(elapsed < Duration::from_millis(900), "300ms 预算实测 {:?}", elapsed);
 }
 
+/// 缓存底稿是中间态，最终快照不是。抽屉靠这个字段区分要不要画离线横幅。
+#[test]
+fn sessions_snapshot_marks_pending_state() {
+    let shared = Shared::default();
+    let base = cached_sessions_payload(&shared);
+    assert_eq!(base["pending"], true, "缓存底稿要标成进行中");
+    let final_payload = collect_sessions(&shared);
+    assert_eq!(final_payload["pending"], false, "拉完的快照不能再标进行中");
+}
+
 /// 两台机器同时慢时不该把各自的等待串起来：并行拉取后总耗时≈最慢那台。
 #[test]
 fn sessions_fetch_runs_machines_in_parallel() {
@@ -3209,4 +3219,42 @@ fn audit_l9_level_from_line_reads_fixed_tag_only() {
         None,
         "固定位置没有标签就不能靠正文猜等级"
     );
+}
+
+// ---------- B0 代次基座：nav 身份变化才 bump，重连不 bump ----------
+
+#[test]
+fn view_gen_bumps_on_identity_change_only() {
+    let shared: Shared = Arc::new(Mutex::new(AppState::default()));
+    assert_eq!(view_gen_of(&shared), 0, "冷启动代次从 0 开始");
+    set_nav_target(
+        &shared,
+        "m1".into(),
+        "s1".into(),
+        "w".into(),
+        "lan".into(),
+        0,
+        "http://x".into(),
+    );
+    assert_eq!(view_gen_of(&shared), 1, "第一次写入身份要 bump");
+    set_nav_target(
+        &shared,
+        "m1".into(),
+        "s1".into(),
+        "w".into(),
+        "lan".into(),
+        0,
+        "http://x".into(),
+    );
+    assert_eq!(view_gen_of(&shared), 1, "同机同会话同线重连不 bump 代次");
+    set_nav_target(
+        &shared,
+        "m1".into(),
+        "s2".into(),
+        "w".into(),
+        "lan".into(),
+        0,
+        "http://x".into(),
+    );
+    assert_eq!(view_gen_of(&shared), 2, "换会话要 bump 代次");
 }
