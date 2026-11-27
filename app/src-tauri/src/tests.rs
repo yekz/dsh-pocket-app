@@ -1735,6 +1735,16 @@ fn session_fetch_honors_short_budget() {
     assert!(elapsed < Duration::from_millis(900), "300ms 预算实测 {:?}", elapsed);
 }
 
+/// 只有冷启动才推逐台中间态；后台重算走最终快照，避免横幅反复闪。
+#[test]
+fn partial_snapshots_only_on_cold_start() {
+    assert!(sessions_snapshot_is_empty(&serde_json::json!({ "servers": [] })));
+    assert!(sessions_snapshot_is_empty(&serde_json::json!({})), "没有快照字段也算冷");
+    assert!(!sessions_snapshot_is_empty(
+        &serde_json::json!({ "servers": [{ "id": "x" }] })
+    ));
+}
+
 /// 缓存底稿是中间态，最终快照不是。抽屉靠这个字段区分要不要画离线横幅。
 #[test]
 fn sessions_snapshot_marks_pending_state() {

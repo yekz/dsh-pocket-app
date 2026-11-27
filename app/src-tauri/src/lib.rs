@@ -3086,6 +3086,15 @@ fn learn_platforms(app: &AppHandle, shared: &Shared, payload: &serde_json::Value
     }
 }
 
+/// 当前快照还没有任何机器条目，才算冷启动。
+/// 后台重算不能再走逐台中间态，否则每轮都把离线横幅撤掉再画回来。
+fn sessions_snapshot_is_empty(payload: &serde_json::Value) -> bool {
+    payload
+        .get("servers")
+        .and_then(|v| v.as_array())
+        .map_or(true, |a| a.is_empty())
+}
+
 /// 按签名去重后推一份快照。缓存底稿、逐台中间态与最终快照都走这里。
 fn publish_snapshot(app: &AppHandle, shared: &Shared, payload: &serde_json::Value) -> bool {
     let changed = {
@@ -3105,17 +3114,27 @@ fn publish_snapshot(app: &AppHandle, shared: &Shared, payload: &serde_json::Valu
     true
 }
 
-/// 聚合的唯一出口：缓存底稿 → 逐台更新 → 最终快照。
+/// 聚合的唯一出口：冷启动时缓存底稿 → 逐台更新 → 最终快照；后台重算只推最终快照。
 /// SSE 来帧、兜底轮询、用户点刷新、配置变更都只调它，不再各写一份 emit。
 fn recompute_sessions(app: &AppHandle, shared: &Shared) {
-    // 本地副本先上屏：两台电脑里有一台没开 DSH，也不该让另一台的会话晚出现。
-    let base = cached_sessions_payload(shared);
-    publish_snapshot(app, shared, &base);
+    let cold = {
+        let st = shared.lock().unwrap_or_else(|e| e.into_inner());
+        sessions_snapshot_is_empty(&st.sessions_snapshot)
+    };
+    // 只有冷启动才把本地副本先上屏并逐台推。后台每几秒一轮，中间态会让
+    // 离线横幅反复撤掉又画回来，真机上就是「不刷新也一直闪」。
+    if cold {
+        let base = cached_sessions_payload(shared);
+        publish_snapshot(app, shared, &base);
+    }
 
     let payload = collect_sessions_streaming(
         shared,
         |ev| native_bridge::push_event("sessionsProgress", ev),
         |entry| {
+            if !cold {
+                return;
+            }
             let mut partial = cached_sessions_payload(shared);
             if let (Some(arr), Some(id)) = (
                 partial.get_mut("servers").and_then(|v| v.as_array_mut()),
