@@ -35,7 +35,7 @@ test('统计行缓存段只留百分比，不再写「缓存」两字', () => {
 test('轮步紧凑，速度单位前留一格', () => {
   const m = meta();
   assert.match(m, /turns\.toString\(\) \+ "轮" \+ steps\.toString\(\) \+ "步"/, '轮步写成 1轮147步');
-  assert.match(m, /speedText\(tps\) \+ " t\/s"/, '速度写成 195.2 t/s');
+  assert.match(m, /speedText\(tps\) \+ " t\/s"/, '速度写成整数 t/s');
   assert.doesNotMatch(m, /" 轮 " \+|" 步"/, '轮步两侧多余空格已删');
 });
 

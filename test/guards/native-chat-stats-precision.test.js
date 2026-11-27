@@ -31,8 +31,15 @@ test('tok/s 按小数读，不再被 optLong 截掉一位小数', () => {
   assert.ok(body.includes('speedText('), 'tok/s 文本由 speedText 统一格式化');
 });
 
-test('speedText 整数不补 .0，小数保留一位', () => {
+test('speedText 一律取整，不再保留一位小数', () => {
   const body = bodyOf(chatView, 'private fun speedText(');
-  assert.ok(body.includes('%.1f'), '小数值保留一位小数');
-  assert.ok(body.includes('round'), '整数值走整数分支，避免 201.0 tok/s');
+  assert.doesNotMatch(body, /%\.1f/, 't/s 不保留一位小数');
+  assert.match(body, /Math\.round\(tps\)\.toString\(\)/, 't/s 四舍五入成整数文本');
+});
+
+test('formatTtft 显示整秒，不再保留一位小数', () => {
+  const body = bodyOf(chatView, 'private fun formatTtft(');
+  assert.doesNotMatch(body, /%\.1f/, 'TTFT 不保留一位小数');
+  assert.match(body, /Math\.round\(ms\.coerceAtLeast\(0\.0\) \/ 1000\.0\)/, '毫秒四舍五入成整秒');
+  assert.doesNotMatch(body, /秒/, '统计行不写单位');
 });

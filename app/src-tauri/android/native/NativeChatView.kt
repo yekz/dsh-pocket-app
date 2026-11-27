@@ -1320,9 +1320,9 @@ class NativeChatView(private val activity: Activity, private val shell: ShellAct
     return formatTurnDuration(ms.toLong())
   }
 
-  /** 统计行的 TTFT：与总结卡同口径，但不写「秒」字——统计行每格都要短。 */
+  /** 统计行 TTFT：整秒显示，不写单位；超过一分钟沿用分秒格式。 */
   private fun formatTtft(ms: Double): String {
-    if (ms < 60_000.0) return String.format(Locale.US, "%.1f", ms.coerceAtLeast(0.0) / 1000.0)
+    if (ms < 60_000.0) return Math.round(ms.coerceAtLeast(0.0) / 1000.0).toString()
     return formatTurnDuration(ms.toLong())
   }
 
@@ -4560,11 +4560,9 @@ class NativeChatView(private val activity: Activity, private val shell: ShellAct
     }
   }
 
-  /** tok/s 文本：整数不补 .0，小数保留一位，与桌面端同口径。 */
+  /** tok/s 文本：四舍五入成整数，不保留小数。 */
   private fun speedText(tps: Double): String {
-    val rounded = Math.round(tps)
-    return if (Math.abs(tps - rounded) < 0.05) rounded.toString()
-      else String.format(Locale.CHINA, "%.1f", tps)
+    return Math.round(tps).toString()
   }
 
   private fun compact(n: Long): String = when {
