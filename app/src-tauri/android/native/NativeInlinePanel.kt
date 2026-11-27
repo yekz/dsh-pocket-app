@@ -100,6 +100,8 @@ internal class NativeInlinePanel(
   private var listHost: LinearLayout? = null
   private var searchBox: EditText? = null
   private var opened = false
+  /** 收起动画期间 View 还在父容器里，状态位不能只看 opened。 */
+  private var closing = false
   private var contentPanel: LinearLayout? = null
   /** 底部固定动作区：不随 scroller 滚动，关面板时清掉。 */
   private var footer: View? = null
@@ -117,11 +119,24 @@ internal class NativeInlinePanel(
   /** 按身份判断：调用方只写回自己那块面板，避免搜索词串到模型/权限面板。 */
   fun isOpen(tag: String): Boolean = opened && panelTag == tag
 
-  /** 关掉面板并从父容器移除；未打开时是空操作。 */
+  /**
+   * 关掉面板：与底栏浮窗走同一套收起动画，原路回落后才移除 View。
+   * 状态立刻翻成关闭，期间点别的按钮可以直接开新面板；新面板走 [show] 的即时清理。
+   */
   fun dismiss() {
+    if (closing || !opened) return
+    closing = true
+    opened = false
+    // 遮罩在动画期间还在视图树里；立刻不吞点击，用户再点权限键能直接重开。
+    scrim?.isClickable = false
+    container.playClose { finishDismiss() }
+  }
+
+  /** 真正移除并清状态；收起动画结束回调与换面板的即时清理共用这一处。 */
+  private fun finishDismiss() {
+    if (!closing) return
+    closing = false
     val view = card ?: return
-    // 可能在浮入动画途中被点掉：先撤在飞动画，再移除 View，避免回调碰到已拆掉的树。
-    container.cancelAnimations()
     view.parent?.let { (it as? ViewGroup)?.removeView(view) }
     scrim?.let { s -> s.parent?.let { (it as? ViewGroup)?.removeView(s) } }
     // 只清滚动容器里的内容卡片；sheet 里的抓手与滚动容器本身保留，下次 show 复用。
@@ -138,6 +153,13 @@ internal class NativeInlinePanel(
     panelConfig = null
     panelTag = ""
     opened = false
+  }
+
+  /** 换面板时不能等收起动画：旧 View 还在，直接清掉再挂新的。 */
+  private fun dismissNow() {
+    closing = true
+    container.cancelAnimations()
+    finishDismiss()
   }
 
   /**
@@ -158,7 +180,7 @@ internal class NativeInlinePanel(
    * 行数定死高度，后到的行就只能在视口底边被切一半。
    */
   fun show(anchor: View, config: PanelConfig) {
-    dismiss()
+    dismissNow()
     // 输入栏按钮往上好几层才是 NativeChatView（FrameLayout）：bar→box→composer→root→chat。
     // 不写死 parent.parent，向上找最近的「能挂两个子 View」的 FrameLayout。
     // ScrollView 继承 FrameLayout，但只能有一个直接子 View；抽屉加号在 PullScrollView 里，
@@ -188,6 +210,8 @@ internal class NativeInlinePanel(
     // 内联面板贴输入区上方，不走容器默认的贴底定位；浮起起点也和底栏不同。
     container.paint()
     container.scrim.setOnClickListener { dismiss() }
+    // 上一轮收起曾把遮罩设为不吃点击；重开时要恢复，否则点外面关不掉。
+    container.scrim.isClickable = true
     // 大框套小框：左右与底部各留 8dp，顶部由共享抓手占位，小窗不再自带边距。
     container.sheet.setPadding(
       Theme.dp(activity, DOCK_PAD_DP), 0,

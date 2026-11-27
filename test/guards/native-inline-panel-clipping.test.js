@@ -28,9 +28,9 @@ function functionBody(name) {
 
 test('dismiss 关闭面板时 → 共享 scroller 回到顶部，下一块面板不继承滚动偏移', () => {
   assert.match(
-    functionBody('dismiss'),
+    functionBody('finishDismiss'),
     /scroller\.scrollTo\(\s*0\s*,\s*0\s*\)|scroller\.scrollY\s*=\s*0/,
-    'dismiss 必须把 container.scroller 的滚动位置清零',
+    'finishDismiss 必须把 container.scroller 的滚动位置清零',
   );
 });
 
