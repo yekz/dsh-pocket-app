@@ -25,6 +25,15 @@ test('chip 从宿主模式清单取名，并去掉「模式」二字', () => {
   assert.doesNotMatch(body, /run_code|ptc-dispatch/, '不许从工具名推断');
 });
 
+test('新会话标准模式也露出模式芯片，已开始的会话仍藏标准', () => {
+  const start = view.indexOf('private fun renderModeChip(');
+  assert.notEqual(start, -1, '要有统一的芯片显隐入口');
+  const body = view.slice(start, start + 320);
+  assert.match(body, /sessionCanChangeMode/, '显隐要区分空白会话与已开始的会话');
+  assert.match(body, /label == "标准" && !sessionCanChangeMode/, '只有已开始会话才藏标准模式');
+  assert.match(body, /label\.isEmpty\(\)/, '读不到模式时仍不显示假名字');
+});
+
 test('模式浮窗对齐网页端：五项全称带描述、默认打勾、没有默认行', () => {
   const start = view.indexOf('private fun openModeSheet(');
   assert.notEqual(start, -1, '要有统一的模式浮窗入口');

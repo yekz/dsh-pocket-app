@@ -938,10 +938,13 @@ class NativeChatView(private val activity: Activity, private val shell: ShellAct
     startQueuePoll()
   }
 
-  /** 标准模式是默认态，不再占一行；其它模式才在输入栏露出模式 chip。 */
+  /**
+   * 新会话的芯片常显：标准模式也要露出，否则模式浮窗在空白会话里没有入口。
+   * 已开始的会话不能再改模式，标准模式继续收起，不让默认态白占一行。
+   */
   private fun renderModeChip(label: String) {
     modeChip.text = label
-    modeChip.visibility = if (label.isEmpty() || label == "标准") View.GONE else View.VISIBLE
+    modeChip.visibility = if (label.isEmpty() || (label == "标准" && !sessionCanChangeMode)) View.GONE else View.VISIBLE
   }
 
   /**
