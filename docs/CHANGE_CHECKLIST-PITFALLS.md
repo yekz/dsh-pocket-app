@@ -426,3 +426,10 @@
 - **根因**：① shell 在一条 `export A=... B=$A` 里先展开全部右值再赋值，`$ANDROID_HOME` 取到的是旧值（空串），`NDK_HOME` 变成 `/ndk/...`。② `cc-rs` 只认 PATH 上的 `aarch64-linux-android-clang`。NDK 只带带 API 号的 `aarch64-linux-android24-clang`，不带无号版本；Gradle 与 Tauri 构建会自己注入工具链，单独跑 `cargo check` 不会。
 - **判据**：`env | grep -E 'NDK_HOME|ANDROID_HOME'` 里 `NDK_HOME` 必须是 `/opt/homebrew/share/android-commandlinetools/ndk/27.0.12077973`，不能是 `/ndk/...`；`cargo check --target aarch64-linux-android` 退出码 0 才算门禁过，不能拿 `cargo test --lib` 代替。
 - **姿势**：① 三条 `export` 分三行写，先 `ANDROID_HOME` 再 `NDK_HOME="$ANDROID_HOME/ndk/27.0.12077973"`，再补 `ANDROID_NDK_HOME="$NDK_HOME"`；不要把 `NDK_HOME` 写成相对 `$ANDROID_HOME` 的一条 `export`。② 单独跑 `cargo check` 前把 `$NDK_HOME/toolchains/llvm/prebuilt/darwin-x86_64/bin` 加进 `PATH`，并设 `CC_aarch64_linux_android=aarch64-linux-android24-clang`、`AR_aarch64_linux_android=llvm-ar`、`CARGO_TARGET_AARCH64_LINUX_ANDROID_LINKER=aarch64-linux-android24-clang`。③ 完整命令与位置写在 [发版流程 §1](部署/发版流程.md)；AGENTS.md §3 只留恒真路径与「必须分行」的边界，不复制整套 env。
+
+### 5.31 浅色卡片叠加 elevation 会在圆角外显灰影
+
+- **现象**：原生权限面板截图里，内层纸白卡片的四个圆角各有一块扇形灰影。用户先说「内框圆角下面的颜色不对」，指出上面两个角后说「上面两个脚也有问题」。修图填白只改了截图，界面本身没变。
+- **根因**：`NativeInlinePanel.kt` 的 `buildCard` 给内层卡片设 `elevation = 14dp`。卡片底色 `paper` 与外层 `sheet` 的 `paper` 同色，阴影只能投在卡片外沿，圆角处露出扇形灰楔。同类现象第二次：第一次是 `NativeChatView.kt` 的输入框，已在 542 行注释「浅色底上 elevation 会显出一圈灰影」并去掉阴影。
+- **判据**：截图里卡片四角有扇形灰块，或源码里 `buildCard` 仍出现 `elevation =`；模拟器打开权限面板目视四角应只有白卡片与 1dp 描边。
+- **姿势**：浅色底上的分层靠专用底色与细描边，不靠 elevation。`NativeInlinePanel` 这类模型 / 权限 / 命令 / 加号共用的卡片尤其不能加 elevation，否则一次改动影响所有入口。守卫 `test/guards/native-inline-panel-elevation.test.js` 钉住「不设 elevation、保留 paper 圆角底与 line 描边」。
