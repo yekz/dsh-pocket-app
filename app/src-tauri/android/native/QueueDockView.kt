@@ -105,8 +105,10 @@ class QueueDockView(
     val host = LinearLayout(activity).apply {
       orientation = LinearLayout.HORIZONTAL
       gravity = Gravity.CENTER_VERTICAL
-      minimumHeight = Theme.dp(activity, 44f)
-      setPadding(0, Theme.dp(activity, 2f), 0, Theme.dp(activity, 2f))
+      // 行高 = 坞高减去上下各 4dp padding：单行坞总高与收起态输入框同为 42dp。
+      minimumHeight = Theme.dp(activity, DOCK_HEIGHT_DP - 8f)
+      // 32dp 按钮加上下各 1dp 正好 34dp，不会再撑破行高。
+      setPadding(0, Theme.dp(activity, 1f), 0, Theme.dp(activity, 1f))
     }
     for (image in row.images) host.addView(buildThumb(image))
 

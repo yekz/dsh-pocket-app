@@ -50,3 +50,13 @@ test('排队坞收起态与输入框同高，两端半圆弧', () => {
   assert.match(init, /Theme\.rounded\(palette\.surface2, Theme\.dp\(activity, DOCK_RADIUS_DP\)\.toFloat\(\)\)/, '圆角用常量');
   assert.match(init, /addView\(header,[\s\S]{0,160}DOCK_HEIGHT_DP - 8f\)/, '页眉高度扣掉上下 4dp padding 后正好等于坞高');
 });
+
+test('排队坞单行总高 42 dp：行高 = 坞高 - 上下 4 dp', () => {
+  const outer = dock.slice(dock.indexOf('init {'), dock.indexOf('header = LinearLayout'));
+  assert.match(outer, /setPadding\(Theme\.dp\(activity, 8f\), Theme\.dp\(activity, 4f\), Theme\.dp\(activity, 6f\), Theme\.dp\(activity, 4f\)\)/,
+    '坞上下各 4 dp，不能靠压缩外边距凑高度');
+  const row = dock.slice(dock.indexOf('private fun buildRow('), dock.indexOf('for (image in row.images)'));
+  assert.match(row, /minimumHeight = Theme\.dp\(activity, DOCK_HEIGHT_DP - 8f\)/, '行高 34 dp，加坞上下 4 dp 才等于 42 dp');
+  assert.match(row, /setPadding\(0, Theme\.dp\(activity, 1f\), 0, Theme\.dp\(activity, 1f\)\)/,
+    '行内上下各 1 dp，32 dp 按钮刚好撑到 34 dp');
+});
