@@ -36,6 +36,15 @@ test('加号面板用 commands.list 生成动态命令行', () => {
   const end = chat.indexOf('private fun mergeAttachGroups(');
   const m = chat.slice(start, end);
   assert.ok(m.includes('commands.list'), '加号面板要拉 commands.list');
-  assert.ok(m.includes('runCommand('), '静态快捷行仍直接执行 runCommand');
-  assert.ok(m.includes('insertSlash('), '动态命令行点选补全输入框');
+  assert.ok(m.includes('insertSlash('), '命令行点选补全输入框');
+  assert.doesNotMatch(m, /runCommand\(/, '静态快捷行不再直接执行命令');
+});
+
+test('三条静态命令行都补全输入框，压缩命令用 /compact', () => {
+  const body = bodyOf(chat, 'private fun openAttachSheet(');
+  assert.match(body, /insertSlash\("\/goal"\)/, '目标行填 /goal 进输入框');
+  assert.match(body, /insertSlash\("\/plan"\)/, '计划行填 /plan 进输入框');
+  assert.match(body, /insertSlash\("\/compact"\)/, '压缩行填 /compact 进输入框');
+  assert.doesNotMatch(body, /\/acp/, '不再出现来源不明的 /acp');
+  assert.doesNotMatch(chat, /private fun runCommand\(/, '没有调用点后删掉 runCommand 死代码');
 });

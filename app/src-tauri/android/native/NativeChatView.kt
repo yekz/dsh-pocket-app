@@ -3963,8 +3963,8 @@ class NativeChatView(private val activity: Activity, private val shell: ShellAct
    * 加号菜单：静态行 + 当前会话可见的全部技能 + 宿主命令目录，共用一个带搜索框的面板。
    *
    * 输入框出现行首或空白后的 `/` 时 [attachSlashWatcher] 也调这里，把斜杠后的词作为 [query]
-   * 注入搜索框：展开的是同一个面板，不是另起的命令弹层。技能和指令行点击统一走 [insertSlash]
-   * 替换斜杠指令并保留前面正文，用户补完参数再发送；静态快捷行仍保持原来的直接执行。
+   * 注入搜索框：展开的是同一个面板，不是另起的命令弹层。所有命令行点击统一走 [insertSlash]
+   * 替换斜杠指令并保留前面正文，用户补完参数再发送，没有点选即提交的路径。
    */
   private fun openAttachSheet(query: String = "") {
     if (inlinePanel.isOpen("attach")) {
@@ -3989,15 +3989,9 @@ class NativeChatView(private val activity: Activity, private val shell: ShellAct
         if (launcher == null) toastNoPicker() else launcher.launch(arrayOf("*/*"))
       },
     )
-    rows.add(NativeInlinePanel.Row("目标 /goal", sub = "设定当前会话目标") {
-      inlinePanel.dismiss(); input.setText(""); runCommand("/goal")
-    })
-    rows.add(NativeInlinePanel.Row("计划 /plan", sub = "查看或调整会话计划") {
-      inlinePanel.dismiss(); input.setText(""); runCommand("/plan")
-    })
-    rows.add(NativeInlinePanel.Row("/acp", sub = "查看上下文压缩状态") {
-      inlinePanel.dismiss(); input.setText(""); runCommand("/acp")
-    })
+    rows.add(NativeInlinePanel.Row("目标 /goal", sub = "设置或查看长期任务目标") { insertSlash("/goal") })
+    rows.add(NativeInlinePanel.Row("计划 /plan", sub = "进入或退出计划模式") { insertSlash("/plan") })
+    rows.add(NativeInlinePanel.Row("压缩 /compact", sub = "压缩以上对话内容") { insertSlash("/compact") })
     if (attachments.isNotEmpty()) {
       rows.add(NativeInlinePanel.Row("清空已选图片", sub = attachments.size.toString() + " 张") { clearAttachments() })
     }
@@ -4980,22 +4974,6 @@ class NativeChatView(private val activity: Activity, private val shell: ShellAct
         openAttachSheet(token.second)
       }
     })
-  }
-
-  /** 执行一条斜杠命令，结果回一行系统提示（宿主执行结果不保证有正文）。 */
-  private fun runCommand(line: String) {
-    val sessionId = shell.currentSessionId
-    if (sessionId.isEmpty()) return
-    val body = JSONObject().put("action", "commands.execute").put("sessionId", sessionId).put("line", line)
-    NativeCapabilities.call(shell.relayPort, body) { result -> post {
-      val note = if (result.optBoolean("ok")) "命令 " + line + " 已执行"
-      else "命令执行失败：" + (result.optJSONObject("error")?.optString("message", "") ?: "")
-      val tv = Theme.text(activity, 10.5f, palette.muted).apply { text = note }
-      msgRoot.addView(tv, LinearLayout.LayoutParams(
-        ViewGroup.LayoutParams.MATCH_PARENT, ViewGroup.LayoutParams.WRAP_CONTENT,
-      ).apply { topMargin = Theme.dp(activity, 4f) })
-      scrollDown()
-    } }
   }
 
   // ---- 轮询调度委托给 ChatSessionController，tick 的具体取数经回调留在本页 ----
