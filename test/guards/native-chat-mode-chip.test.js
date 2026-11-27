@@ -25,6 +25,20 @@ test('chip 从宿主模式清单取名，并去掉「模式」二字', () => {
   assert.doesNotMatch(body, /run_code|ptc-dispatch/, '不许从工具名推断');
 });
 
+test('模式浮窗对齐网页端：五项全称带描述、默认打勾、没有默认行', () => {
+  const start = view.indexOf('private fun openModeSheet(');
+  assert.notEqual(start, -1, '要有统一的模式浮窗入口');
+  const body = view.slice(start, start + 1600);
+  assert.doesNotMatch(body, /默认（宿主设置）/, '网页端面板只有五个模式，没有额外的默认行');
+  assert.match(body, /NativeInlinePanel\.Row\(mode\.name/, '浮窗行用完整名称，如「标准模式」');
+  assert.doesNotMatch(body, /shortName\(mode\.name\)/, '浮窗不再把名称去掉「模式」二字');
+  assert.match(body, /sub = mode\.description/, '描述继续来自宿主清单兜底后的文案');
+  assert.match(body, /snap\.current\.ifEmpty \{ snap\.defaultId \}/, '当前模式为空时勾选宿主默认项');
+  assert.match(body, /applyMode\(sessionId, mode\.id, mode\.name\)/, '选中后把完整名称交给芯片更新');
+  const apply = view.slice(view.indexOf('private fun applyMode('), view.indexOf('private fun applyMode(') + 700);
+  assert.match(apply, /renderModeChip\(NativeModeMemory\.shortName\(label\)\)/, '芯片仍显示短名，标准模式继续隐藏');
+});
+
 test('工具入口不再改模式 chip', () => {
   assert.doesNotMatch(view, /noteToolMode\(/, '旧的按工具名判定要整段消失');
   const addTool = view.slice(view.indexOf('private fun addToolRow('), view.indexOf('private fun addToolRow(') + 900);

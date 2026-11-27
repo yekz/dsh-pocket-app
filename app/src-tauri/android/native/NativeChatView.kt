@@ -976,8 +976,9 @@ class NativeChatView(private val activity: Activity, private val shell: ShellAct
   }
 
   /**
-   * 模式芯片点击：和权限面板共用一套内联浮窗，列出宿主给的模式。
-   * 清单已在 [NativeModeMemory] 里缓存；这里带 sessionId 读这条会话当前选了什么。
+   * 模式芯片点击：和权限面板共用一套内联浮窗，按网页端面板列出五项模式。
+   * 清单来自宿主，中文名与说明由 [NativeModeMemory] 兜底；这里带 sessionId 读这条会话当前选了什么。
+   * 当前模式为空时勾宿主默认项，与网页端首屏勾「标准模式」一致。
    */
   private fun openModeSheet() {
     if (!sessionCanChangeMode) return
@@ -986,14 +987,10 @@ class NativeChatView(private val activity: Activity, private val shell: ShellAct
     NativeModeMemory.syncOnce(context, shell.currentServerId, shell.relayPort, sessionId) { snap -> post {
       if (!session.belongsTo(sessionId)) return@post
       val rows = ArrayList<NativeInlinePanel.Row>()
-      rows.add(NativeInlinePanel.Row("默认（宿主设置）", sub = "用这台电脑当前的默认模式",
-        picked = snap.current.isEmpty()) {
-        inlinePanel.dismiss()
-      })
+      val pickedId = snap.current.ifEmpty { snap.defaultId }
       for (mode in snap.modes) {
-        val label = NativeModeMemory.shortName(mode.name)
-        rows.add(NativeInlinePanel.Row(label, sub = mode.description, picked = mode.id == snap.current) {
-          applyMode(sessionId, mode.id, label)
+        rows.add(NativeInlinePanel.Row(mode.name, sub = mode.description, picked = mode.id == pickedId) {
+          applyMode(sessionId, mode.id, mode.name)
         })
       }
       inlinePanel.show(modeChip, NativeInlinePanel.PanelConfig(
@@ -1013,7 +1010,7 @@ class NativeChatView(private val activity: Activity, private val shell: ShellAct
         return@post
       }
       inlinePanel.dismiss()
-      renderModeChip(label)
+      renderModeChip(NativeModeMemory.shortName(label))
       loadCurrentMode()
     } }
   }

@@ -24,7 +24,7 @@ test('聊天页模式芯片可点，浮窗样式仿权限面板', () => {
   const sheet = chat.slice(chat.indexOf('private fun openModeSheet('), chat.indexOf('private fun openModeSheet(') + 1400);
   assert.match(sheet, /NativeInlinePanel/, '复用与权限面板相同的内联面板');
   assert.match(sheet, /modes\.select/, '选中后调能力端点改当前会话模式');
-  assert.match(sheet, /shortName|displayName/, '显示中文短名');
+  assert.match(sheet, /NativeInlinePanel\.Row\(mode\.name/, '浮窗行显示网页端同款完整名称');
 });
 
 test('内置模式中文名在 App 侧兜底，端点不重复翻译', () => {
