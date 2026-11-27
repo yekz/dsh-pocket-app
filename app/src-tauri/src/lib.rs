@@ -857,6 +857,11 @@ pub(crate) fn set_nav_target(
     if identity_changed {
         st.artifacts_bus.bump_gen();
         st.view_gen = st.view_gen.saturating_add(1);
+        let gen = st.view_gen;
+        drop(st);
+        // 只推独立原子快照，不持 shared 锁。桥出口读它，避免与长 I/O 争锁。
+        native_bridge::publish_bridge_identity(gen, server_id.clone(), session_id.clone());
+        st = shared.lock().unwrap_or_else(|e| e.into_inner());
     }
     // 派生 1：active 缓存。保留它只是为了顶栏/抽屉显示，写权只在 NavTarget。
     st.active = Some((server_id.clone(), channel));

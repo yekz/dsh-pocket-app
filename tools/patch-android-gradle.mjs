@@ -386,11 +386,14 @@ class MainActivity : TauriActivity() {
     // 可编程验证：点名开会话 + 落当前状态，验收切电脑时序不依赖坐标与截图。
     // 只有 NAVSTATE（JNI 同步取权威，会阻塞）走 diagHandler；其余碰 WebView / UI 的留主线程。
     try {
-      registerReceiver(openSessionReceiver, android.content.IntentFilter(ACTION_OPEN))
+      // Android 14 起非系统广播必须显式声明导出标志，否则 registerReceiver 抛
+      // IllegalArgumentException，四个调试钩子一起失效（真机上广播 result=0）。
+      val flags = android.content.Context.RECEIVER_EXPORTED
+      registerReceiver(openSessionReceiver, android.content.IntentFilter(ACTION_OPEN), flags)
       // UISTATE 读 WebView.url，必须在主线程；它只是纯 Kotlin 读，不阻塞。
-      registerReceiver(uiStateReceiver, android.content.IntentFilter(ACTION_UISTATE))
-      registerReceiver(crashTestReceiver, android.content.IntentFilter(ACTION_CRASHTEST))
-      registerReceiver(crashPageReceiver, android.content.IntentFilter(ACTION_CRASHPAGE))
+      registerReceiver(uiStateReceiver, android.content.IntentFilter(ACTION_UISTATE), flags)
+      registerReceiver(crashTestReceiver, android.content.IntentFilter(ACTION_CRASHTEST), flags)
+      registerReceiver(crashPageReceiver, android.content.IntentFilter(ACTION_CRASHPAGE), flags)
     } catch (e: Throwable) {
       android.util.Log.w("DshPocket", "debug receiver failed: " + e.message)
     }

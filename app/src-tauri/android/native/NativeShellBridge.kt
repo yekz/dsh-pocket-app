@@ -111,7 +111,17 @@ object NativeShellBridge {
     }, worker)
 
   fun submit(method: String, paramsJson: String = "{}"): CompletableFuture<String> =
-    submitReply(method, paramsJson).thenApply { it.body }
+    CompletableFuture.supplyAsync({
+      val startedAt = System.currentTimeMillis()
+      val out = try {
+        call(method, paramsJson)
+      } catch (e: Throwable) {
+        "{\"error\":\"bridge: " + (e.message ?: e.javaClass.simpleName) + "\"}"
+      }
+      record(method, startedAt, out)
+      // 拆掉信封再交给调用方：现有 33 处 whenComplete 不需要改。
+      BridgeReply.parse(out).body
+    }, worker)
 
   fun callSync(method: String, paramsJson: String = "{}"): String =
     try {

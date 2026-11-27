@@ -32,6 +32,22 @@ struct Ctx {
 
 static CTX: OnceLock<Ctx> = OnceLock::new();
 
+/// 桥回包信封的独立快照。不能从 `shared` 读：tailcat 自动配对会持 shared 锁
+/// 做最长 30 秒的网络 I/O，桥出口再拿同一把锁就会把所有回包卡住——
+/// 真机症状是 status / openSession / live 全部不回包，nav 到不了、会话空白。
+/// 这里只放 gen 与身份两个值，由 set_nav_target 主动推送，读侧无锁或极短锁。
+static BRIDGE_GEN: AtomicU64 = AtomicU64::new(0);
+static BRIDGE_IDENTITY: std::sync::RwLock<(String, String)> =
+    std::sync::RwLock::new((String::new(), String::new()));
+
+/// 导航权威变化时同步桥信封快照。调用方不得持有 shared 锁。
+pub(crate) fn publish_bridge_identity(gen: u64, server_id: String, session_id: String) {
+    if let Ok(mut guard) = BRIDGE_IDENTITY.write() {
+        *guard = (server_id, session_id);
+    }
+    BRIDGE_GEN.store(gen, Ordering::Relaxed);
+}
+
 /// 由 `run()` 的 setup 调用一次。重复调用无副作用。
 pub fn install(app: AppHandle, shared: Shared) {
     let _ = CTX.set(Ctx { app, shared });
@@ -388,18 +404,12 @@ fn live_servers(ctx: &Ctx) -> Vec<crate::Server> {
 /// 给桥回包套一层代次与身份信封。Kotlin 用它丢弃旧回包、拒绝跨会话写入。
 /// CTX 还没装好（冷启动早帧）时原样返回，Kotlin 按 gen=0 走兼容路径。
 fn wrap_envelope(out: String) -> String {
-    let Some(ctx) = CTX.get() else {
-        return out;
-    };
-    let (gen, server_id, session_id) = {
-        let st = ctx.shared.lock().unwrap_or_else(|e| e.into_inner());
-        let target = st.nav_target.as_ref();
-        (
-            st.view_gen,
-            target.map(|t| t.server_id.clone()).unwrap_or_default(),
-            target.map(|t| t.session_id.clone()).unwrap_or_default(),
-        )
-    };
+    // 只读独立原子快照，绝不拿 shared 锁——理由见 BRIDGE_GEN 的注释。
+    let gen = BRIDGE_GEN.load(Ordering::Relaxed);
+    let (server_id, session_id) = BRIDGE_IDENTITY
+        .read()
+        .map(|g| (g.0.clone(), g.1.clone()))
+        .unwrap_or_default();
     let mut value = match serde_json::from_str::<Value>(&out) {
         Ok(v) => v,
         Err(_) => return out,
@@ -1008,10 +1018,7 @@ pub fn push_event(kind: &str, payload: &Value) {
     {
         // 推事件与桥回包共用同一个 gen 源。payload 是借用，这里 clone 后加信封，
         // 调用方拿到的原值不变——桌面端与非 Android 构建完全不受影响。
-        let gen = CTX
-            .get()
-            .map(|ctx| crate::view_gen_of(&ctx.shared))
-            .unwrap_or(0);
+        let gen = BRIDGE_GEN.load(Ordering::Relaxed);
         let mut enriched = payload.clone();
         if let Some(obj) = enriched.as_object_mut() {
             obj.insert("gen".into(), json!(gen));

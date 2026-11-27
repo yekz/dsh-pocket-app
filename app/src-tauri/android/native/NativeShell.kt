@@ -1230,9 +1230,9 @@ class NativeShell(
     store.dispatch(
       StateIntent.IdentityChanged(gen, SessionKey(vs.serverId, vs.sessionId), effectiveMode, vs.pageKind)
     )
-    // 现有字段继续写，36 处调用点保持可用；B3 会改成只读 Store。
-    currentServerId = vs.serverId
-    currentSessionId = vs.sessionId
+    // 不能在这里写 currentServerId / currentSessionId：nav 早帧的身份可能为空，
+    // 而 loadHistory() 用 currentSessionId，空值就静默 return，会话页只剩空白。
+    // 这两个字段的写入权仍在 openSessionInMode / noteCurrentTarget / notePageSession。
   }
 
   /**
