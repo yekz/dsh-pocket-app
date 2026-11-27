@@ -16,14 +16,14 @@ const drawer = () => read('app/src-tauri/android/native/DrawerView.kt');
 
 test('Rust 带回调聚合，普通 collect_sessions 仍不发副作用', () => {
   const rs = lib();
-  assert.match(rs, /fn collect_sessions_with\(shared: &Shared, on_progress: impl Fn\(&serde_json::Value\)\)/);
+  assert.match(rs, /fn collect_sessions_with\(\s*shared: &Shared,\s*on_progress: impl Fn\(&serde_json::Value\) \+ Sync,\s*\)/);
   assert.match(rs, /fn collect_sessions\(shared: &Shared\) -> serde_json::Value \{\s*\n\s*collect_sessions_with\(shared, \|_\| \{\}\)/);
 });
 
 test('每条线拉取前后都发进度，重算把进度推给原生壳', () => {
   const rs = lib();
-  const at = rs.indexOf('fn collect_sessions_with(');
-  assert.ok(at >= 0, '找不到带回调的聚合函数');
+  const at = rs.indexOf('fn collect_server_entry(');
+  assert.ok(at >= 0, '找不到单机拉取函数');
   const body = rs.slice(at, rs.indexOf('\n}\n', at) + 2);
   assert.match(body, /session_read_progress\(server, channel, index \+ 1, total\)/);
   assert.match(body, /"phase": "done"/, '一台机器拉完要发完成帧');

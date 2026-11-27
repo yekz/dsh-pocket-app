@@ -1685,9 +1685,9 @@ fn session_read_progress_reports_each_line_in_order() {
             ..Default::default()
         });
     }
-    let events = std::cell::RefCell::new(Vec::new());
-    let _ = collect_sessions_with(&shared, |ev| events.borrow_mut().push(ev.clone()));
-    let events = events.into_inner();
+    let events = std::sync::Mutex::new(Vec::new());
+    let _ = collect_sessions_with(&shared, |ev| events.lock().unwrap().push(ev.clone()));
+    let events = events.into_inner().unwrap();
     let reading: Vec<_> = events.iter().filter(|e| e["phase"] == "reading").collect();
     assert_eq!(reading.len(), 1, "一条内网线只发一条读取进度");
     assert_eq!(reading[0]["id"], "p");
@@ -1696,6 +1696,58 @@ fn session_read_progress_reports_each_line_in_order() {
     assert_eq!(reading[0]["index"], 1);
     assert_eq!(reading[0]["total"], 1);
     assert_eq!(events.last().unwrap()["phase"], "done", "拉完要发完成帧");
+}
+
+/// 两台机器同时慢时不该把各自的等待串起来：并行拉取后总耗时≈最慢那台。
+#[test]
+fn sessions_fetch_runs_machines_in_parallel() {
+    use std::io::{Read, Write};
+    use std::net::TcpListener;
+
+    let listeners: Vec<_> = (0..2)
+        .map(|_| TcpListener::bind("127.0.0.1:0").unwrap())
+        .collect();
+    let ports: Vec<u16> = listeners.iter().map(|l| l.local_addr().unwrap().port()).collect();
+    let slow: Vec<_> = listeners
+        .into_iter()
+        .map(|listener| {
+            std::thread::spawn(move || {
+                if let Ok(stream) = listener.accept().map(|(s, _)| s) {
+                    let mut stream = stream;
+                    let mut buf = [0u8; 128];
+                    let _ = stream.read(&mut buf);
+                    std::thread::sleep(Duration::from_millis(1200));
+                    let _ = stream.write_all(b"HTTP/1.1 500 \r\nContent-Length: 0\r\n\r\n");
+                }
+            })
+        })
+        .collect();
+
+    let shared = Shared::default();
+    {
+        let mut st = shared.lock().unwrap();
+        for (i, port) in ports.iter().enumerate() {
+            st.servers.push(Server {
+                id: format!("m{i}"),
+                name: format!("Machine{i}"),
+                lan_url: format!("http://127.0.0.1:{port}"),
+                lan_pin: "11112222".into(),
+                ..Default::default()
+            });
+        }
+    }
+    let started = Instant::now();
+    let payload = collect_sessions(&shared);
+    let elapsed = started.elapsed();
+    for handle in slow {
+        handle.join().unwrap();
+    }
+    assert_eq!(payload["servers"].as_array().unwrap().len(), 2, "两台都要出快照条目");
+    assert!(
+        elapsed < Duration::from_millis(2000),
+        "两台各等 1200ms，串行会超过 2s，实测 {:?}",
+        elapsed
+    );
 }
 
 /// 远程页抽屉按「电脑 → 工作区 → 会话」分组：分组数据必须由壳注入（LINKS + SNAPSHOT）。

@@ -2805,11 +2805,87 @@ fn session_read_progress(server: &Server, channel: &str, index: usize, total: us
     })
 }
 
+/// 拉一台机器的快照。机器之间并行，机器内部仍按内网 → Tailcat → 中转逐条试：
+/// 同时打两条线会让弱网下的流量翻倍，而且「内网通了就别走公网」的判据也失效。
+/// 返回这一轮新发现的密码冷却项，由聚合方统一写回状态。
+fn collect_server_entry(
+    server: &Server,
+    status: Option<&LineStatus>,
+    holds: &HashMap<String, Instant>,
+    lan_capable: bool,
+    cached: Option<&CachedWorkspaces>,
+    now: Instant,
+    on_progress: &impl Fn(&serde_json::Value),
+) -> (serde_json::Value, Vec<(String, Instant)>) {
+    let line = sessions_line(server, status);
+    let mut hold_until = Vec::new();
+    // 冷却期内不碰这台：继续拿同一个错密码去试，只会让限速锁一直续期。
+    if let Some(until) = holds.get(&server.id).filter(|until| **until > now) {
+        let left = (*until - now).as_secs().max(1);
+        return (
+            session_entry_json(
+                server,
+                line,
+                None,
+                cached,
+                Some(format!("密码不对或刚被临时锁定，{left} 秒后自动重试；也可以现在在设置里改掉密码")),
+            ),
+            hold_until,
+        );
+    }
+    // 手机明确没连 Wi-Fi 时不试内网：每条内网线都要等满超时，
+    // 而结果注定不通，纯浪费射频（和探测那边 `lan_capable` 同一个判断）。
+    let mut candidates = sessions_candidates(server, status);
+    if !lan_capable {
+        candidates.retain(|c| c.0 != "lan");
+    }
+    if candidates.is_empty() {
+        return (session_entry_json(server, None, None, cached, None), hold_until);
+    }
+    // 逐条线试：一条拉到就停（抽屉要的是「能连上的都显示出来」，
+    // 不是「等探测结论说通了才去拉」——那会让没探测过的机器永远空白）。
+    let mut last_err: Option<String> = None;
+    crate::native_log::log(format!(
+        "拉会话 {} 线={} 内网开关={}",
+        server.name,
+        candidates.len(),
+        lan_capable
+    ));
+    let total = candidates.len();
+    for (index, (channel, base, pin)) in candidates.into_iter().enumerate() {
+        on_progress(&session_read_progress(server, channel, index + 1, total));
+        match fetch_sessions(channel, &base, &pin) {
+            Ok(snapshot) => {
+                on_progress(&serde_json::json!({ "id": server.id, "phase": "done" }));
+                return (
+                    session_entry_json(server, Some((channel, base, pin)), Some(snapshot), cached, None),
+                    hold_until,
+                );
+            }
+            Err((code, err)) => {
+                crate::native_log::log(format!(
+                    "拉会话失败 {name} {channel} {base} -> {code} {err}",
+                    name = server.name
+                ));
+                if matches!(code, 401 | 403 | 429) {
+                    hold_until.push((server.id.clone(), now + SESSION_AUTH_HOLD));
+                }
+                last_err = Some(err);
+            }
+        }
+    }
+    on_progress(&serde_json::json!({ "id": server.id, "phase": "done" }));
+    (session_entry_json(server, line, None, cached, last_err), hold_until)
+}
+
 /// 聚合一次所有机器的快照。
 ///
 /// `on_progress` 由重算入口注入，逐线拉取时推给原生壳；普通调用（含测试）传空闭包，
-/// 保持纯取数——直接调它没有事件副作用。
-fn collect_sessions_with(shared: &Shared, on_progress: impl Fn(&serde_json::Value)) -> serde_json::Value {
+/// 保持纯取数——直接调它没有事件副作用。回调跨 scoped 线程共享，所以要求 Sync。
+fn collect_sessions_with(
+    shared: &Shared,
+    on_progress: impl Fn(&serde_json::Value) + Sync,
+) -> serde_json::Value {
     let (servers, statuses, lan_capable, holds, cached) = {
         let st = shared.lock().unwrap_or_else(|e| e.into_inner());
         // 用落盘过的缓存而不是上一轮快照：重启后第一轮就能回填上次的项目。
@@ -2823,80 +2899,49 @@ fn collect_sessions_with(shared: &Shared, on_progress: impl Fn(&serde_json::Valu
         )
     };
     let now = Instant::now();
-    // 这一轮里新出现的「密码不对/被锁」要写回状态，下一轮直接跳过（见 session_auth_hold 注释）。
-    let mut hold_until: Vec<(String, Instant)> = Vec::new();
-    let mut entries: Vec<serde_json::Value> = Vec::with_capacity(servers.len());
 
-    for server in &servers {
-        let status = statuses.get(&server.id);
-        let line = sessions_line(server, status);
-        // 冷却期内不碰这台：继续拿同一个错密码去试，只会让限速锁一直续期。
-        if let Some(until) = holds.get(&server.id) {
-            if *until > now {
-                let left = (*until - now).as_secs().max(1);
-                entries.push(session_entry_json(
-                    server,
-                    line,
-                    None,
-                    cached.get(&server.id),
-                    Some(format!("密码不对或刚被临时锁定，{left} 秒后自动重试；也可以现在在设置里改掉密码")),
-                ));
-                continue;
-            }
+    // 机器之间并行：一台慢机不再把其他机器一起拖住。每台内部仍按线序逐条试，
+    // 所以快机一回来就先画出来，慢机继续等自己的超时。
+    // scoped 线程借用上面的状态快照，无需 Arc 包裹，也不会活过这一轮聚合。
+    let collected = std::thread::scope(|scope| {
+        let mut handles = Vec::with_capacity(servers.len());
+        for (index, server) in servers.iter().enumerate() {
+            let status = statuses.get(&server.id);
+            let cached = cached.get(&server.id);
+            let holds = &holds;
+            let on_progress = &on_progress;
+            handles.push((index, scope.spawn(move || {
+                collect_server_entry(server, status, holds, lan_capable, cached, now, on_progress)
+            })));
         }
-        // 手机明确没连 Wi-Fi 时不试内网：每条内网线都要等满超时，
-        // 而结果注定不通，纯浪费射频（和探测那边 `lan_capable` 同一个判断）。
-        let mut candidates = sessions_candidates(server, status);
-        if !lan_capable {
-            candidates.retain(|c| c.0 != "lan");
-        }
-        if candidates.is_empty() {
-            entries.push(session_entry_json(server, None, None, cached.get(&server.id), None));
-            continue;
-        }
-        // 逐条线试：一条拉到就停（抽屉要的是「能连上的都显示出来」，
-        // 不是「等探测结论说通了才去拉」——那会让没探测过的机器永远空白）。
-        let mut last_err: Option<String> = None;
-        let mut done = false;
-        crate::native_log::log(format!(
-            "拉会话 {} 线={} 内网开关={}",
-            server.name,
-            candidates.len(),
-            lan_capable
-        ));
-        let total = candidates.len();
-        for (index, (channel, base, pin)) in candidates.into_iter().enumerate() {
-            on_progress(&session_read_progress(server, channel, index + 1, total));
-            match fetch_sessions(channel, &base, &pin) {
-                Ok(snapshot) => {
-                    entries.push(session_entry_json(
-                        server,
-                        Some((channel, base, pin)),
-                        Some(snapshot),
-                        cached.get(&server.id),
+        let mut out = Vec::with_capacity(handles.len());
+        for (index, handle) in handles {
+            let result = handle.join().unwrap_or_else(|_| {
+                // 一台机器的线程 panic 不能让整轮抽屉空掉：这台按离线回填兜底。
+                crate::native_log::log(format!("会话拉取线程异常：{}", servers[index].name));
+                (
+                    session_entry_json(
+                        &servers[index],
                         None,
-                    ));
-                    done = true;
-                    break;
-                }
-                Err((code, err)) => {
-                    crate::native_log::log(format!(
-                        "拉会话失败 {name} {channel} {base} -> {code} {err}",
-                        name = server.name
-                    ));
-                    if matches!(code, 401 | 403 | 429) {
-                        hold_until.push((server.id.clone(), now + SESSION_AUTH_HOLD));
-                    }
-                    last_err = Some(err);
-                }
-            }
+                        None,
+                        cached.get(&servers[index].id),
+                        Some("读取线程异常".to_string()),
+                    ),
+                    Vec::new(),
+                )
+            });
+            out.push((index, result));
         }
-        on_progress(&serde_json::json!({ "id": server.id, "phase": "done" }));
-        if !done {
-            entries.push(session_entry_json(server, line, None, cached.get(&server.id), last_err));
-        }
-    }
+        out
+    });
 
+    let mut entries: Vec<serde_json::Value> = Vec::with_capacity(collected.len());
+    let mut hold_until: Vec<(String, Instant)> = Vec::new();
+    for (_, (entry, holds)) in collected {
+        entries.push(entry);
+        hold_until.extend(holds);
+    }
+    // 这一轮里新出现的「密码不对/被锁」要写回状态，下一轮直接跳过。
     if !hold_until.is_empty() {
         let mut st = shared.lock().unwrap_or_else(|e| e.into_inner());
         for (id, until) in hold_until {

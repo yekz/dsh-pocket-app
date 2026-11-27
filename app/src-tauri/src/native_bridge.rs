@@ -14,7 +14,7 @@
 //! 方法名与返回结构见 `docs/方案/2026-11-15-安卓原生化壳.md` §3。
 
 use std::collections::HashMap;
-use std::sync::atomic::{AtomicU64, Ordering};
+use std::sync::atomic::{AtomicBool, AtomicU64, Ordering};
 use std::sync::OnceLock;
 use std::time::Instant;
 
@@ -580,11 +580,26 @@ fn dispatch_inner(method: &str, params: &str) -> String {
                 let st = ctx.shared.lock().unwrap_or_else(|e| e.into_inner());
                 st.sessions_snapshot.clone()
             };
-            spawn_throttled(&SESSIONS_AT, 800, {
+            let job = {
                 let app = ctx.app.clone();
                 let shared = ctx.shared.clone();
                 move || crate::recompute_sessions(&app, &shared)
-            });
+            };
+            // 冷启动时缓存是空快照。若这一轮被 800ms 节流吞掉，就要等 30 秒兜底
+            // 轮询才出会话——真机上表现为「打开后卡一分钟」。这里只抢一次强制名额。
+            let cold_empty = cached.get("servers")
+                .and_then(|v| v.as_array())
+                .map_or(true, |a| a.is_empty());
+            if cold_empty
+                && !SESSIONS_COLD_DONE.load(Ordering::Relaxed)
+                && SESSIONS_COLD_DONE
+                    .compare_exchange(false, true, Ordering::AcqRel, Ordering::Relaxed)
+                    .is_ok()
+            {
+                std::thread::spawn(job);
+            } else {
+                spawn_throttled(&SESSIONS_AT, 800, job);
+            }
             cached.to_string()
         }
         Method::Archive => {
@@ -865,6 +880,9 @@ fn dispatch_inner(method: &str, params: &str) -> String {
 /// 上一次后台刷新是什么时候（毫秒时间戳）。连点刷新不该把每台机器探三遍。
 static STATUS_PROBE_AT: AtomicU64 = AtomicU64::new(0);
 static SESSIONS_AT: AtomicU64 = AtomicU64::new(0);
+/// 冷启动那一轮只强制重算一次。之后回到 800ms 节流，避免冷启动的三条 bootstrap
+/// 重试链把同一批机器连打三遍。
+static SESSIONS_COLD_DONE: AtomicBool = AtomicBool::new(false);
 
 /// 节流时钟的锚点。SystemTime 会被 NTP 或用户往回拨：回拨后 `now - last` 恒为 0，
 /// 所有后台探测 / 会话重算都会被节流窗口挡掉。Instant 从进程启动起算，只增不减。
