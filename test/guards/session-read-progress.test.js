@@ -27,7 +27,7 @@ test('每条线拉取前后都发进度，重算把进度推给原生壳', () =>
   const body = rs.slice(at, rs.indexOf('\n}\n', at) + 2);
   assert.match(body, /session_read_progress\(server, channel, index \+ 1, total\)/);
   assert.match(body, /"phase": "done"/, '一台机器拉完要发完成帧');
-  assert.match(rs, /collect_sessions_with\(shared, \|ev\| native_bridge::push_event\("sessionsProgress", ev\)\)/);
+  assert.match(rs, /\|ev\| native_bridge::push_event\("sessionsProgress", ev\)/);
 });
 
 test('进度帧带机器名、线路名与序号', () => {
@@ -52,8 +52,8 @@ test('Kotlin 事件链接住 sessionsProgress', () => {
 
 test('等待文案显示机器、线路与秒数，不再承诺点击重试', () => {
   const sh = shell();
-  const at = sh.indexOf('override val sessionsNote');
-  assert.ok(at >= 0, 'sessionsNote 必须按当前进度现算');
+  const at = sh.indexOf('override fun sessionsNoteFor(');
+  assert.ok(at >= 0, '进度文案必须按机器 id 现算');
   const note = sh.slice(at, sh.indexOf('\n\n', at));
   assert.match(note, /正在读取/);
   assert.match(note, /\$\{sec\} 秒/);
@@ -63,9 +63,9 @@ test('等待文案显示机器、线路与秒数，不再承诺点击重试', ()
 
 test('抽屉每秒重写等待文案，不重画整棵列表', () => {
   const view = drawer();
-  assert.match(view, /private val pendingNotes = ArrayList<TextView>\(\)/);
+  assert.match(view, /private val pendingNotes = ArrayList<Pair<TextView, String>>\(\)/);
   assert.match(view, /private val noteTicker = object : Runnable/);
-  assert.match(view, /pendingNotes\.forEach \{ it\.text = text \}/);
+  assert.match(view, /pendingNotes\.forEach \{ \(view, id\) -> view\.text = text\(id\) \}/);
   assert.match(view, /postDelayed\(this, NOTE_TICK_MS\)/);
   assert.match(view, /const val NOTE_TICK_MS = 1000L/);
 });

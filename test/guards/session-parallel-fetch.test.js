@@ -11,13 +11,13 @@ const bridge = () => read('app/src-tauri/src/native_bridge.rs');
 
 test('逐台拉取并行：每台机器一个 scoped 线程，结果按原顺序落回', () => {
   const rs = lib();
-  const at = rs.indexOf('fn collect_sessions_with(');
-  assert.ok(at >= 0, '找不到聚合函数');
-  const body = rs.slice(at, rs.indexOf('fn collect_sessions(shared:', at));
+  const at = rs.indexOf('fn collect_sessions_streaming(');
+  assert.ok(at >= 0, '找不到流式聚合函数');
+  const body = rs.slice(at, rs.indexOf('\n}\n', at) + 2);
   assert.match(body, /std::thread::scope\(\|scope\|/);
   assert.match(body, /scope\.spawn\(move \|\|/);
-  assert.match(body, /handles\.push\(\(index, /, '线程句柄要带地址簿序号');
-  assert.match(body, /for \(index, handle\) in handles/, 'join 后按序号写回，顺序不能乱');
+  assert.match(body, /let tx = tx\.clone\(\)/, '每台机器一个发送端');
+  assert.match(body, /slots\[index\] = Some\(entry\)/, '按地址簿序号写回，顺序不能乱');
   assert.match(body, /collect_server_entry\(server, status, holds, lan_capable, cached, now, on_progress\)/);
 });
 
@@ -37,7 +37,9 @@ test('冷启动空快照只强制重算一次，其余仍走 800ms 节流', () =
   const at = rs.indexOf('Method::Sessions =>');
   assert.ok(at >= 0, '找不到 shell.sessions 分支');
   const body = rs.slice(at, rs.indexOf('Method::Archive =>', at));
-  assert.match(body, /compare_exchange\(false, true/);
+  assert.match(body, /claim_cold_sessions\(cold_empty, server_count, &SESSIONS_COLD_DONE\)/);
+  const helper = rs.slice(rs.indexOf('pub(crate) fn claim_cold_sessions('));
+  assert.match(helper, /compare_exchange\(false, true/);
   assert.match(body, /std::thread::spawn\(job\)/, '冷启动那一轮必须立刻重算');
   assert.match(body, /spawn_throttled\(&SESSIONS_AT, 800, job\)/, '后续刷新仍要节流');
 });

@@ -23,6 +23,8 @@ interface ShellActions {
   /** 中继目标是不是给这条会话的。换会话不能直接沿用上一条留下的 ready 布尔。 */
   fun lineRelayReadyFor(sessionId: String): Boolean
   val sessionsNote: String
+  /** 某台电脑的读取进度。并行拉取时两个骨架行不能共用第一条进度。 */
+  fun sessionsNoteFor(id: String): String
   var statuses: List<LineStatus>
   /** 最近一句用户消息：原生聊天页写入，顶栏第二行副标题读。 */
   var promptHint: String

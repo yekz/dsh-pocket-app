@@ -282,7 +282,7 @@ test('平台上一次学到就写回地址簿：机器配置过，离线也画�
     '写的是地址簿条目的 platform 字段',
   );
   assert.ok(
-    /fn recompute_sessions\([\s\S]{0,400}learn_platforms\(/.test(lib),
+    /fn recompute_sessions\([\s\S]{0,2500}learn_platforms\(/.test(lib),
     '聚合收口里调用，别散在某个调用点',
   );
   assert.ok(lib.includes('fn keep_learned_platform('), '网页设置页的保存不带 platform，要保住学到的值');

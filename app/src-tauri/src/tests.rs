@@ -1698,6 +1698,43 @@ fn session_read_progress_reports_each_line_in_order() {
     assert_eq!(events.last().unwrap()["phase"], "done", "拉完要发完成帧");
 }
 
+/// 冷启动名额不能浪费在「地址簿还没加载」的那一次调用上。
+#[test]
+fn cold_recompute_claim_waits_for_nonempty_address_book() {
+    let flag = AtomicBool::new(false);
+    let claim = crate::native_bridge::claim_cold_sessions;
+    assert!(!claim(true, 0, &flag), "0 台机器时不消耗强制名额");
+    assert!(!flag.load(Ordering::Relaxed), "名额要留给地址簿就位后的调用");
+    assert!(claim(true, 2, &flag), "两台机器时立刻重算");
+    assert!(!claim(true, 2, &flag), "同一进程只强制一次");
+    assert!(!claim(false, 2, &AtomicBool::new(false)), "缓存已有快照时不需要强制");
+}
+
+/// 单台机器的短超时必须真的短。ureq 的连接/读取超时之外，还要能被预算收紧。
+#[test]
+fn session_fetch_honors_short_budget() {
+    use std::io::{Read, Write};
+    use std::net::TcpListener;
+
+    let listener = TcpListener::bind("127.0.0.1:0").unwrap();
+    let port = listener.local_addr().unwrap().port();
+    let slow = std::thread::spawn(move || {
+        if let Ok(stream) = listener.accept().map(|(s, _)| s) {
+            let mut stream = stream;
+            let mut buf = [0u8; 128];
+            let _ = stream.read(&mut buf);
+            std::thread::sleep(Duration::from_millis(1500));
+            let _ = stream.write_all(b"HTTP/1.1 500 \r\nContent-Length: 0\r\n\r\n");
+        }
+    });
+    let started = Instant::now();
+    let result = fetch_sessions("lan", &format!("http://127.0.0.1:{port}"), "11112222", 300);
+    let elapsed = started.elapsed();
+    slow.join().unwrap();
+    assert!(result.is_err(), "慢机应超时而不是等到它回包");
+    assert!(elapsed < Duration::from_millis(900), "300ms 预算实测 {:?}", elapsed);
+}
+
 /// 两台机器同时慢时不该把各自的等待串起来：并行拉取后总耗时≈最慢那台。
 #[test]
 fn sessions_fetch_runs_machines_in_parallel() {

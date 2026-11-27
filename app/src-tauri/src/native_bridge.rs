@@ -576,9 +576,9 @@ fn dispatch_inner(method: &str, params: &str) -> String {
             // 抽屉就永远停着「正在读取会话…」。回上一份快照，后台重算完再推。
             // 地址簿自愈要在取快照之前：内存空的时候重算出来的也还是空。
             live_servers(ctx);
-            let cached = {
+            let (cached, server_count) = {
                 let st = ctx.shared.lock().unwrap_or_else(|e| e.into_inner());
-                st.sessions_snapshot.clone()
+                (st.sessions_snapshot.clone(), st.servers.len())
             };
             let job = {
                 let app = ctx.app.clone();
@@ -590,12 +590,7 @@ fn dispatch_inner(method: &str, params: &str) -> String {
             let cold_empty = cached.get("servers")
                 .and_then(|v| v.as_array())
                 .map_or(true, |a| a.is_empty());
-            if cold_empty
-                && !SESSIONS_COLD_DONE.load(Ordering::Relaxed)
-                && SESSIONS_COLD_DONE
-                    .compare_exchange(false, true, Ordering::AcqRel, Ordering::Relaxed)
-                    .is_ok()
-            {
+            if claim_cold_sessions(cold_empty, server_count, &SESSIONS_COLD_DONE) {
                 std::thread::spawn(job);
             } else {
                 spawn_throttled(&SESSIONS_AT, 800, job);
@@ -875,6 +870,18 @@ fn dispatch_inner(method: &str, params: &str) -> String {
             json!({ "ok": true }).to_string()
         }
     }
+}
+
+/// 冷启动强制重算的名额只看「缓存空 + 地址簿已就位」。
+/// 地址簿没加载时抢名额会让唯一一次强制机会浪费在 0 台机器上，之后只能等 30 秒兜底。
+pub(crate) fn claim_cold_sessions(cached_empty: bool, server_count: usize, done: &AtomicBool) -> bool {
+    if !cached_empty || server_count == 0 {
+        return false;
+    }
+    !done.load(Ordering::Relaxed)
+        && done
+            .compare_exchange(false, true, Ordering::AcqRel, Ordering::Relaxed)
+            .is_ok()
 }
 
 /// 上一次后台刷新是什么时候（毫秒时间戳）。连点刷新不该把每台机器探三遍。

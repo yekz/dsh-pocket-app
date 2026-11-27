@@ -136,13 +136,13 @@ class DrawerView(private val activity: Activity, private val shell: ShellActions
   /** 列表滚动容器。下拉手势由抽屉顶层认，这里只负责滚。 */
   private lateinit var scroll: DrawerScrollView
 
-  /** 空快照时画出的机器骨架行里那句等待文案。每秒只改文字，不重画整棵树。 */
-  private val pendingNotes = ArrayList<TextView>()
+  /** 空快照时的机器骨架行：TextView 与机器 id 配对，每秒按各自进度改文字。 */
+  private val pendingNotes = ArrayList<Pair<TextView, String>>()
   private val noteTicker = object : Runnable {
     override fun run() {
       if (pendingNotes.isEmpty()) return
-      val text = shell.sessionsNote.ifBlank { "正在读取会话…" }
-      pendingNotes.forEach { it.text = text }
+      fun text(id: String) = shell.sessionsNoteFor(id).ifBlank { "正在读取会话…" }
+      pendingNotes.forEach { (view, id) -> view.text = text(id) }
       postDelayed(this, NOTE_TICK_MS)
     }
   }
@@ -371,7 +371,7 @@ class DrawerView(private val activity: Activity, private val shell: ShellActions
         return
       }
       machines.forEach { machine ->
-        list.addView(pendingServer(machine.name.ifBlank { machine.id }, p), wrap())
+        list.addView(pendingServer(machine.id, machine.name.ifBlank { machine.id }, p), wrap())
       }
       if (pendingNotes.isNotEmpty()) postDelayed(noteTicker, NOTE_TICK_MS)
       return
@@ -1589,16 +1589,16 @@ class DrawerView(private val activity: Activity, private val shell: ShellActions
     View(context).apply { setBackgroundDrawable(Theme.rounded(color)) }
 
   /** 机器已收录、会话还没拉回来时占的那一行。 */
-  private fun pendingServer(name: String, p: Theme.Palette): View =
+  private fun pendingServer(id: String, name: String, p: Theme.Palette): View =
     LinearLayout(context).apply {
       orientation = LinearLayout.VERTICAL
       setPadding(dp(12f), dp(8f), dp(14f), dp(8f))
       addView(Theme.text(context, 14f, p.ink, Theme.Face.SERIF_BOLD).apply { text = name })
       addView(Theme.text(context, 12.5f, p.faint).apply {
-        // 正在读就写真实进度（机器 / 线路 / 已等秒数）；读失败就把原因写出来。
-        text = shell.sessionsNote.ifBlank { "正在读取会话…" }
+        // 正在读就写这台机器自己的进度；读失败就把原因写出来。
+        text = shell.sessionsNoteFor(id).ifBlank { "正在读取会话…" }
         setPadding(0, dp(3f), 0, 0)
-        pendingNotes.add(this)
+        pendingNotes.add(this to id)
       })
     }
 

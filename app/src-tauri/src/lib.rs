@@ -2028,8 +2028,11 @@ const SESSIONS_STREAM_OLD_PLUGIN_RETRY_SECS: u64 = 60;
 /// 订阅线程等待「地址簿/网络/前台变化」的周期（秒）：即使没信号也定期回看状态。
 const SESSIONS_SUB_IDLE_SECS: u64 = 5;
 
-/// 单台机器拉快照的超时（毫秒）。内网抖一下不该让抽屉等三秒。
+/// 单台机器拉快照的单条线路超时（毫秒）。内网抖一下不该让抽屉等三秒。
 const SESSIONS_TIMEOUT_MS: u64 = 5000;
+/// 一台机器这一轮的总预算。两台电脑互不干扰的前提：离线那台最多占 3 秒，
+/// 不把另一台的会话一起扣住。机内仍按内网 → 公网顺序试，预算按剩余时间收紧。
+const SESSION_MACHINE_BUDGET_MS: u64 = 3000;
 /// enroll POST 的超时（毫秒）。服务端要推助手重载节点再等它产出隧道地址，
 /// 预算与 tailcat-session 的 ENROLL_TIMEOUT_MS（6 秒）对齐，不能沿用 2500ms 的快照超时。
 const ENROLL_HTTP_TIMEOUT_MS: u64 = 8_000;
@@ -2763,16 +2766,28 @@ pub(crate) fn fetch_live_counts(shared: &Shared, session_id: &str) -> Option<ser
     None
 }
 /// 拉一台机器的快照（阻塞；调用方在后台线程里跑）。
-fn fetch_sessions(channel: &str, base: &str, pin: &str) -> Result<serde_json::Value, (u16, String)> {
-    let agent = build_probe_agent(SESSIONS_TIMEOUT_MS);
+fn fetch_sessions(channel: &str, base: &str, pin: &str, timeout_ms: u64) -> Result<serde_json::Value, (u16, String)> {
+    // 线路名只从 LineId 取：以前按 lan/else 二分，relay 与 tailcat 都被叫成「公网」。
+    let line = line::LineId::parse(channel).map_or("线路", |l| l.label());
+    // ureq 的 .timeout() 管不到 getaddrinfo。手机在弱网或 mDNS 卡住时，系统解析器
+    // 能把一次会话读取拖到半分钟——正是抽屉里「内网 1/2 已 28 秒」的来源。
+    // 探测路径已有有界解析，取数也必须走同一条，否则最坏耗时仍无上限。
+    if let Some((host, port)) = host_port_of(base) {
+        let literal = host.parse::<std::net::IpAddr>().is_ok();
+        if !literal
+            && !host.eq_ignore_ascii_case("localhost")
+            && resolve_bounded(&host, port, timeout_ms.min(PROBE_TIMEOUT_DNS_MS)).is_none()
+        {
+            return Err((0, format!("{line} 线路域名解析超时")));
+        }
+    }
+    let agent = build_probe_agent(timeout_ms);
     // App 后台请求带 x-dsh-pocket-app：代理据此不算「猜密码」，否则 PIN 过期时
     // 每轮 ?token= 都记一次失败，能把 IP 锁在限速窗里（源码安全审计）。
     let res = app_tagged(agent.get(&sessions_url(base, pin)))
         .call()
-        .map_err(|e| fetch_call_error(e, SESSIONS_TIMEOUT_MS))?;
+        .map_err(|e| fetch_call_error(e, timeout_ms))?;
     let code = res.status();
-    // 线路名只从 LineId 取：以前按 lan/else 二分，relay 与 tailcat 都被叫成「公网」。
-    let line = line::LineId::parse(channel).map_or("线路", |l| l.label());
     // 404 是个特殊信号：线路是通的，但这台电脑的插件还没有会话推送接口（版本旧）。
     // 说清楚比让用户以为「没会话」有用——升级插件后抽屉里才会出现它。
     if code == 404 {
@@ -2853,8 +2868,15 @@ fn collect_server_entry(
     ));
     let total = candidates.len();
     for (index, (channel, base, pin)) in candidates.into_iter().enumerate() {
+        // 单台总预算：这一台卡住时不能让另一台一直等。剩余时间不够就不再开新线路。
+        let used = now.elapsed().as_millis() as u64;
+        let remaining = SESSION_MACHINE_BUDGET_MS.saturating_sub(used);
+        if remaining == 0 {
+            break;
+        }
+        let timeout_ms = SESSIONS_TIMEOUT_MS.min(remaining);
         on_progress(&session_read_progress(server, channel, index + 1, total));
-        match fetch_sessions(channel, &base, &pin) {
+        match fetch_sessions(channel, &base, &pin, timeout_ms) {
             Ok(snapshot) => {
                 on_progress(&serde_json::json!({ "id": server.id, "phase": "done" }));
                 return (
@@ -2878,17 +2900,50 @@ fn collect_server_entry(
     (session_entry_json(server, line, None, cached, last_err), hold_until)
 }
 
-/// 聚合一次所有机器的快照。
-///
-/// `on_progress` 由重算入口注入，逐线拉取时推给原生壳；普通调用（含测试）传空闭包，
-/// 保持纯取数——直接调它没有事件副作用。回调跨 scoped 线程共享，所以要求 Sync。
-fn collect_sessions_with(
+/// 给快照每行补上当前线路读数。抽出来是为了缓存底稿与逐台更新共用同一套口径。
+fn apply_session_line_meta(entries: &mut [serde_json::Value], statuses: &HashMap<String, LineStatus>) {
+    for entry in entries {
+        let st = statuses.get(entry["id"].as_str().unwrap_or(""));
+        let line = entry["channel"].as_str().and_then(line::LineId::parse);
+        let active = match (st, line) {
+            (Some(s), Some(l)) if s.ok_for(l) && s.ms_for(l) > 0 => s.ms_for(l),
+            _ => 0,
+        };
+        entry["lanMs"] = serde_json::json!(st.map(|s| if s.lan_ok && s.lan_ms > 0 { s.lan_ms } else { 0 }).unwrap_or(0));
+        entry["wanMs"] = serde_json::json!(st.map(|s| if s.wan_ok && s.wan_ms > 0 { s.wan_ms } else { 0 }).unwrap_or(0));
+        entry["tailcatMs"] = serde_json::json!(st.map(|s| if s.tailcat_ok && s.tailcat_ms > 0 { s.tailcat_ms } else { 0 }).unwrap_or(0));
+        entry["lineLabel"] = serde_json::json!(line.map_or("", |l| l.label()));
+        entry["switching"] = serde_json::json!(st.map(|s| s.switching).unwrap_or(false));
+        if active > 0 {
+            entry["ms"] = serde_json::json!(active);
+        }
+    }
+}
+
+/// 重启后立刻能画的那一份：每台机器都用落盘缓存回填，标成离线/陈旧。
+/// 网络读取还在后台跑，列表先出来——两台机器互不干扰的第一步。
+fn cached_sessions_payload(shared: &Shared) -> serde_json::Value {
+    let (servers, cached, statuses) = {
+        let st = shared.lock().unwrap_or_else(|e| e.into_inner());
+        (st.servers.clone(), st.session_cache.clone(), st.status.clone())
+    };
+    let mut entries: Vec<serde_json::Value> = servers
+        .iter()
+        .map(|s| session_entry_json(s, None, None, cached.get(&s.id), None))
+        .collect();
+    apply_session_line_meta(&mut entries, &statuses);
+    serde_json::json!({ "at": now_ms(), "servers": entries })
+}
+
+/// 逐台拉取：一台完成就回调一次，不等最慢那台。
+/// 机器之间并行，机内仍按内网 → Tailcat → 中转逐条试。
+fn collect_sessions_streaming(
     shared: &Shared,
     on_progress: impl Fn(&serde_json::Value) + Sync,
+    mut on_entry: impl FnMut(&serde_json::Value),
 ) -> serde_json::Value {
     let (servers, statuses, lan_capable, holds, cached) = {
         let st = shared.lock().unwrap_or_else(|e| e.into_inner());
-        // 用落盘过的缓存而不是上一轮快照：重启后第一轮就能回填上次的项目。
         let cached = st.session_cache.clone();
         (
             st.servers.clone(),
@@ -2899,78 +2954,56 @@ fn collect_sessions_with(
         )
     };
     let now = Instant::now();
-
-    // 机器之间并行：一台慢机不再把其他机器一起拖住。每台内部仍按线序逐条试，
-    // 所以快机一回来就先画出来，慢机继续等自己的超时。
-    // scoped 线程借用上面的状态快照，无需 Arc 包裹，也不会活过这一轮聚合。
-    let collected = std::thread::scope(|scope| {
-        let mut handles = Vec::with_capacity(servers.len());
+    let (tx, rx) = std::sync::mpsc::channel();
+    let mut slots: Vec<Option<serde_json::Value>> = (0..servers.len()).map(|_| None).collect();
+    let mut hold_until: Vec<(String, Instant)> = Vec::new();
+    std::thread::scope(|scope| {
         for (index, server) in servers.iter().enumerate() {
+            let tx = tx.clone();
             let status = statuses.get(&server.id);
             let cached = cached.get(&server.id);
             let holds = &holds;
             let on_progress = &on_progress;
-            handles.push((index, scope.spawn(move || {
-                collect_server_entry(server, status, holds, lan_capable, cached, now, on_progress)
-            })));
-        }
-        let mut out = Vec::with_capacity(handles.len());
-        for (index, handle) in handles {
-            let result = handle.join().unwrap_or_else(|_| {
-                // 一台机器的线程 panic 不能让整轮抽屉空掉：这台按离线回填兜底。
-                crate::native_log::log(format!("会话拉取线程异常：{}", servers[index].name));
-                (
-                    session_entry_json(
-                        &servers[index],
-                        None,
-                        None,
-                        cached.get(&servers[index].id),
-                        Some("读取线程异常".to_string()),
-                    ),
-                    Vec::new(),
-                )
+            scope.spawn(move || {
+                let result = collect_server_entry(server, status, holds, lan_capable, cached, now, on_progress);
+                let _ = tx.send((index, result));
             });
-            out.push((index, result));
         }
-        out
+        drop(tx);
+        // 接收放在 scope 内：一台回包就推一台，不等其他机器跑完。
+        for _ in 0..servers.len() {
+            match rx.recv() {
+                Ok((index, (entry, holds))) => {
+                    on_entry(&entry);
+                    slots[index] = Some(entry);
+                    hold_until.extend(holds);
+                }
+                Err(_) => break, // 线程全没了，剩下的按缓存兜底
+            }
+        }
     });
-
-    let mut entries: Vec<serde_json::Value> = Vec::with_capacity(collected.len());
-    let mut hold_until: Vec<(String, Instant)> = Vec::new();
-    for (_, (entry, holds)) in collected {
-        entries.push(entry);
-        hold_until.extend(holds);
-    }
-    // 这一轮里新出现的「密码不对/被锁」要写回状态，下一轮直接跳过。
     if !hold_until.is_empty() {
         let mut st = shared.lock().unwrap_or_else(|e| e.into_inner());
         for (id, until) in hold_until {
             st.session_auth_hold.insert(id, until);
         }
     }
-
-    for entry in &mut entries {
-        // 抽屉的机器行只显示**当前这条线**的延迟：以前内网、公网各画一行，
-        // 用户要自己在两条读数里猜「现在到底走哪条」。线路名用全称（内网/中转/Tailcat）。
-        let st = statuses.get(entry["id"].as_str().unwrap_or(""));
-        let line = entry["channel"]
-            .as_str()
-            .and_then(line::LineId::parse);
-        let active = match (st, line) {
-            (Some(s), Some(l)) if s.ok_for(l) && s.ms_for(l) > 0 => s.ms_for(l),
-            _ => 0,
-        };
-        entry["lanMs"] = serde_json::json!(st.map(|s| if s.lan_ok && s.lan_ms > 0 { s.lan_ms } else { 0 }).unwrap_or(0));
-        entry["wanMs"] = serde_json::json!(st.map(|s| if s.wan_ok && s.wan_ms > 0 { s.wan_ms } else { 0 }).unwrap_or(0));
-        entry["tailcatMs"] = serde_json::json!(st.map(|s| if s.tailcat_ok && s.tailcat_ms > 0 { s.tailcat_ms } else { 0 }).unwrap_or(0));
-        entry["lineLabel"] = serde_json::json!(line.map_or("", |l| l.label()));
-        // 切网中：延迟读数已经不代表新网了，界面要写「切换中」而不是继续显示旧数字。
-        entry["switching"] = serde_json::json!(st.map(|s| s.switching).unwrap_or(false));
-        if active > 0 {
-            entry["ms"] = serde_json::json!(active);
-        }
+    let mut entries = Vec::with_capacity(servers.len());
+    for (index, server) in servers.iter().enumerate() {
+        entries.push(slots[index].take().unwrap_or_else(|| {
+            session_entry_json(server, None, None, cached.get(&server.id), None)
+        }));
     }
+    apply_session_line_meta(&mut entries, &statuses);
     serde_json::json!({ "at": now_ms(), "servers": entries })
+}
+
+/// 普通聚合：测试与桌面端用，不推中间快照。
+fn collect_sessions_with(
+    shared: &Shared,
+    on_progress: impl Fn(&serde_json::Value) + Sync,
+) -> serde_json::Value {
+    collect_sessions_streaming(shared, on_progress, |_| {})
 }
 
 /// 无回调版本：测试与只取数的调用点用它，行为与原来一致。
@@ -3040,10 +3073,48 @@ fn learn_platforms(app: &AppHandle, shared: &Shared, payload: &serde_json::Value
     }
 }
 
-/// 聚合的唯一出口：collect → 真 diff → 写回 → emit → eval 补推。
+/// 按签名去重后推一份快照。缓存底稿、逐台中间态与最终快照都走这里。
+fn publish_snapshot(app: &AppHandle, shared: &Shared, payload: &serde_json::Value) -> bool {
+    let changed = {
+        let mut st = shared.lock().unwrap_or_else(|e| e.into_inner());
+        let changed = sessions_signature(payload) != sessions_signature(&st.sessions_snapshot);
+        if changed {
+            st.sessions_snapshot = payload.clone();
+        }
+        changed
+    };
+    if !changed {
+        return false;
+    }
+    native_bridge::push_event("sessions", payload);
+    let _ = app.emit("pocket://sessions", payload.clone());
+    push_sessions_snapshot(app, payload);
+    true
+}
+
+/// 聚合的唯一出口：缓存底稿 → 逐台更新 → 最终快照。
 /// SSE 来帧、兜底轮询、用户点刷新、配置变更都只调它，不再各写一份 emit。
 fn recompute_sessions(app: &AppHandle, shared: &Shared) {
-    let payload = collect_sessions_with(shared, |ev| native_bridge::push_event("sessionsProgress", ev));
+    // 本地副本先上屏：两台电脑里有一台没开 DSH，也不该让另一台的会话晚出现。
+    let base = cached_sessions_payload(shared);
+    publish_snapshot(app, shared, &base);
+
+    let payload = collect_sessions_streaming(
+        shared,
+        |ev| native_bridge::push_event("sessionsProgress", ev),
+        |entry| {
+            let mut partial = cached_sessions_payload(shared);
+            if let (Some(arr), Some(id)) = (
+                partial.get_mut("servers").and_then(|v| v.as_array_mut()),
+                entry["id"].as_str(),
+            ) {
+                if let Some(slot) = arr.iter_mut().find(|e| e["id"] == id) {
+                    *slot = entry.clone();
+                }
+            }
+            publish_snapshot(app, shared, &partial);
+        },
+    );
     // 快照里带的系统名顺手写回地址簿：之后这台机器离线，图标还能画对。
     learn_platforms(app, shared, &payload);
     let count = payload
@@ -3053,32 +3124,22 @@ fn recompute_sessions(app: &AppHandle, shared: &Shared) {
         .unwrap_or(0);
     let cache_to_save = {
         let mut st = shared.lock().unwrap_or_else(|e| e.into_inner());
-        // 先记这一轮在线读到的东西：离线回填与重启后的列表都靠它。
-        // 内容没变不写盘，所以正常轮询不会产生磁盘写。
+        // 最终快照才写缓存：中间态里还有机器没读完，写进去会丢掉那台的旧数据。
         let dirty = remember_workspaces(&mut st.session_cache, &payload, now_ms());
-        let silent = sessions_signature(&payload) == sessions_signature(&st.sessions_snapshot);
-        if !silent {
-            st.sessions_snapshot = payload.clone();
-        }
-        (silent, dirty.then(|| st.session_cache.clone()))
+        dirty.then(|| st.session_cache.clone())
     };
-    let (silent, cache) = cache_to_save;
-    if let Some(cache) = cache {
+    if let Some(cache) = cache_to_save {
         if let Err(e) = write_sessions_cache(app, &cache) {
             eprintln!("写会话缓存失败：{e}");
         }
     }
-    if silent {
+    if !publish_snapshot(app, shared, &payload) {
         crate::native_log::log(format!("会话重算：内容没变（{count} 台），不重推"));
         return;
     }
     crate::native_log::log(format!("会话快照已更新：{count} 台"));
     #[cfg(desktop)]
     sync_overview(app, shared, &payload);
-    // 同上：原生抽屉吃这一条，页面那条也照旧。
-    native_bridge::push_event("sessions", &payload);
-    let _ = app.emit("pocket://sessions", payload.clone());
-    push_sessions_snapshot(app, &payload);
 }
 
 /// 后台聚合线程：等 SSE 信号或低频兜底，醒来就委托给 [`recompute_sessions`]。

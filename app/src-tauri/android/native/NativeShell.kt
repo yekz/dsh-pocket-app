@@ -1085,6 +1085,7 @@ class NativeShell(
     sessionLoadError = ""
     sessionReadStartedAt = startedAt
     reading.clear()
+    readingStart.clear()
     NativeShellBridge.submit("shell.sessions").whenComplete { raw, err ->
       if (seq != sessionsSeq) return@whenComplete
       val text = raw ?: ""
@@ -1457,26 +1458,34 @@ class NativeShell(
   private var sessionReadStartedAt = 0L
   /** 每台机器当前在试哪条线。Rust 事件都在主线程到达，这里不需要加锁。 */
   private val reading = LinkedHashMap<String, SessionReadProgress>()
+  /** 每台机器这一轮的起点。并行拉取时不能拿最早那次的起点给所有机器共用。 */
+  private val readingStart = HashMap<String, Long>()
 
-  /** 抽屉骨架行的等待文案：机器名、线路序号、已等秒数都来自当前状态，不写死失败。 */
-  override val sessionsNote: String
-    get() {
-      if (sessionLoadError.isNotEmpty()) return sessionLoadError
-      if (snapshot.servers.isNotEmpty() || bootstrap.servers.isEmpty()) return ""
-      val start = if (sessionReadStartedAt > 0L) sessionReadStartedAt else System.currentTimeMillis()
-      val sec = ((System.currentTimeMillis() - start).coerceAtLeast(0L) / 1000L).coerceAtMost(599L)
-      val r = reading.values.firstOrNull()
-      if (r == null || r.label.isEmpty()) return "正在读取会话…（已 ${sec} 秒）"
-      return "正在读取 ${r.name.ifBlank { r.id }}（${r.label} ${r.index}/${r.total}，已 ${sec} 秒）"
-    }
+  /** 兼容旧的全局读取点；有机器 id 时一律走 [sessionsNoteFor]。 */
+  override val sessionsNote: String get() = sessionsNoteFor("")
 
-  /** 收到一条逐线进度：done 帧撤掉那台机器，其余记住改了什么再让抽屉重画骨架行。 */
+  /** 某台电脑骨架行的等待文案：机器名、线路序号与已等秒数都按那台机器自己算。 */
+  override fun sessionsNoteFor(id: String): String {
+    if (sessionLoadError.isNotEmpty()) return sessionLoadError
+    if (snapshot.servers.isNotEmpty() || bootstrap.servers.isEmpty()) return ""
+    val r = reading[id]
+    val start = readingStart[r?.id ?: id] ?: sessionReadStartedAt
+    val at = if (start > 0L) start else System.currentTimeMillis()
+    val sec = ((System.currentTimeMillis() - at).coerceAtLeast(0L) / 1000L).coerceAtMost(599L)
+    if (r == null || r.label.isEmpty()) return "正在读取会话…（已 ${sec} 秒）"
+    return "正在读取 ${r.name.ifBlank { r.id }}（${r.label} ${r.index}/${r.total}，已 ${sec} 秒）"
+  }
+
+  /** 收到一条逐线进度：新的一轮（index=1）给那台机器重置起点，done 帧撤掉它。 */
   private fun applyReadProgress(row: SessionReadProgress) {
     if (row.done) {
-      if (reading.remove(row.id) == null) return
+      reading.remove(row.id)
+      readingStart.remove(row.id)
     } else {
-      if (sessionReadStartedAt <= 0L) sessionReadStartedAt = System.currentTimeMillis()
-      if (reading.put(row.id, row) == row) return
+      if (row.index == 1 || !readingStart.containsKey(row.id)) {
+        readingStart[row.id] = System.currentTimeMillis()
+      }
+      reading[row.id] = row
     }
     if (drawerOpen && snapshot.servers.isEmpty()) drawer?.render(snapshot)
   }
@@ -2937,6 +2946,7 @@ class NativeShell(
           sessionLoadError = ""
           sessionReadStartedAt = 0L
           reading.clear()
+          readingStart.clear()
         }
         snapshot = event.snapshot
         // 权威 running 先回灌聊天页，再刷栏：按钮与顶栏不会比抽屉慢一拍。
