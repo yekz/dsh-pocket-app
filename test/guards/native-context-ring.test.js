@@ -8,7 +8,7 @@ test('圆环放在 token 用量后面，「文 N」数字与百分号都去掉',
   assert.match(chat, /ContextRingSpan/, '用圆环 span 画占比');
   assert.doesNotMatch(chat, /append\("文 "\)/, '文 前缀已删');
   assert.doesNotMatch(chat, /base\.append\(ctx\.toString\(\)\)/, '数字已删');
-  assert.match(chat, /joinToString\("·"\)[\s\S]{0,200}?ContextRingSpan/, '圆环在统计段之后');
+  assert.match(chat, /joinToString\(" · "\)[\s\S]{0,200}?ContextRingSpan/, '圆环在统计段之后');
 });
 
 test('圆环 span 按占比画弧', () => {

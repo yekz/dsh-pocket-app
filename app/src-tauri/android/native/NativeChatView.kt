@@ -1608,25 +1608,34 @@ class NativeChatView(private val activity: Activity, private val shell: ShellAct
         else -> (n / (1024L * 1024L)).toString() + " MB"
       }
       for (a in data.artifacts) {
+        // stat 失败（文件已被 revert 删除）时 size 为 null：置灰加删除线，预览与下载都不挂。
+        val missing = a.size == null
         val display = a.name.ifBlank { a.path.substringAfterLast('/') }
         val row = LinearLayout(activity).apply {
           orientation = LinearLayout.HORIZONTAL
           gravity = Gravity.CENTER_VERTICAL
         }
         // 文件名本身是预览入口；三段文字共用中线且去掉字体留白，大小与图标不再上下错开。
-        val fileName = Theme.text(activity, ROUND_SUMMARY_TEXT_SP, palette.clayText).apply {
+        val fileName = Theme.text(activity, ROUND_SUMMARY_TEXT_SP,
+          if (missing) palette.faint else palette.clayText).apply {
           text = display
           maxLines = 1
           ellipsize = TextUtils.TruncateAt.END
           gravity = Gravity.CENTER_VERTICAL
           includeFontPadding = false
-          isClickable = true
-          isFocusable = true
-          contentDescription = "查看 $display"
-          setOnClickListener {
-            if (a.path.isNotEmpty() && base.isNotEmpty()) {
-              shell.showArtifactPreview(display, base + RightDrawerView.ARTIFACT_PREVIEW_PATH +
-                "?path=" + Uri.encode(a.path) + "&name=" + Uri.encode(display))
+          if (missing) {
+            paintFlags = paintFlags or Paint.STRIKE_THRU_TEXT_FLAG
+            contentDescription = "已删除 $display"
+          }
+          if (!missing) {
+            isClickable = true
+            isFocusable = true
+            contentDescription = "查看 $display"
+            setOnClickListener {
+              if (a.path.isNotEmpty() && base.isNotEmpty()) {
+                shell.showArtifactPreview(display, base + RightDrawerView.ARTIFACT_PREVIEW_PATH +
+                  "?path=" + Uri.encode(a.path) + "&name=" + Uri.encode(display))
+              }
             }
           }
         }
@@ -1641,25 +1650,27 @@ class NativeChatView(private val activity: Activity, private val shell: ShellAct
             ViewGroup.LayoutParams.WRAP_CONTENT, ViewGroup.LayoutParams.WRAP_CONTENT,
           ).apply { marginStart = Theme.dp(activity, GAP_XS) })
         }
-        val downloadBtn = FrameLayout(activity).apply {
-          addView(Glyphs.Download(activity, palette.clayText, ROUND_SUMMARY_ICON_DP),
-            FrameLayout.LayoutParams(
-              Theme.dp(activity, ROUND_SUMMARY_ICON_DP), Theme.dp(activity, ROUND_SUMMARY_ICON_DP),
-              Gravity.CENTER,
-            ))
-          isClickable = true
-          isFocusable = true
-          contentDescription = "下载 $display"
-          setOnClickListener {
-            if (a.path.isNotEmpty() && base.isNotEmpty()) {
-              shell.downloadArtifact(base + RightDrawerView.FILE_DOWNLOAD_PATH +
-                "?path=" + Uri.encode(a.path) + "&name=" + Uri.encode(display), display)
+        if (!missing) {
+          val downloadBtn = FrameLayout(activity).apply {
+            addView(Glyphs.Download(activity, palette.clayText, ROUND_SUMMARY_ICON_DP),
+              FrameLayout.LayoutParams(
+                Theme.dp(activity, ROUND_SUMMARY_ICON_DP), Theme.dp(activity, ROUND_SUMMARY_ICON_DP),
+                Gravity.CENTER,
+              ))
+            isClickable = true
+            isFocusable = true
+            contentDescription = "下载 $display"
+            setOnClickListener {
+              if (a.path.isNotEmpty() && base.isNotEmpty()) {
+                shell.downloadArtifact(base + RightDrawerView.FILE_DOWNLOAD_PATH +
+                  "?path=" + Uri.encode(a.path) + "&name=" + Uri.encode(display), display)
+              }
             }
           }
+          row.addView(downloadBtn, LinearLayout.LayoutParams(
+            Theme.dp(activity, ROUND_SUMMARY_ACT_DP), Theme.dp(activity, ROUND_SUMMARY_ACT_DP),
+          ).apply { marginStart = Theme.dp(activity, GAP_XS) })
         }
-        row.addView(downloadBtn, LinearLayout.LayoutParams(
-          Theme.dp(activity, ROUND_SUMMARY_ACT_DP), Theme.dp(activity, ROUND_SUMMARY_ACT_DP),
-        ).apply { marginStart = Theme.dp(activity, GAP_XS) })
         artifactsBox.addView(row, lpWrap(GAP_XS))
       }
       card.addView(artifactsBox, lpWrap(GAP_SM))
@@ -4447,18 +4458,18 @@ class NativeChatView(private val activity: Activity, private val shell: ShellAct
     val ctx = s.optLong("contextPercent", -1L)
     val used = s.optLong("contextUsedTokens", -1L)
     val win = s.optLong("contextWindow", -1L)
-    // 一格都省：统计行挤不下时圆环和耗时代会掉到第二行。
+    // 轮步紧凑来省空间；段间与单位前仍留一格，别把读数挤成一团。
     val count = if (turns >= 0L && steps >= 0L) turns.toString() + "轮" + steps.toString() + "步" else ""
-    val speed = if (tps >= 0.0) speedText(tps) + "t/s" else "—t/s"
+    val speed = if (tps >= 0.0) speedText(tps) + " t/s" else "— t/s"
     // 命中率只留数字与百分号；缺数整段省略，不画占位文字。
     val cache = if (hit >= 0L) hit.toString() + "%" else ""
     val usage = if (used >= 0L && win > 0L) "~" + compact(used) + "/" + compact(win) else ""
     // TTFT 紧跟轮步排第二：它是最常被盯的读数，放在速度前面。缺样本时整段省略。
     val ttftText = if (ttft >= 0.0) "TTFT " + formatTtft(ttft) else ""
-    // 统计行：轮步 / TTFT / t/s / 命中率 / token 用量，段间不留空格。
+    // 统计行：轮步 / TTFT / t/s / 命中率 / token 用量；段间留一格，空段不画。
     val parts = listOf(count, ttftText, speed, cache, usage).filter { it.isNotEmpty() }
     val base = SpannableStringBuilder()
-    base.append(parts.joinToString("·"))
+    base.append(parts.joinToString(" · "))
     if (ctx >= 0L) {
       // 圆环与用量之间留一格：空格得在 span 外，span 覆盖的字符会被圆环绘制替代。
       base.append(" ")
@@ -4513,8 +4524,8 @@ class NativeChatView(private val activity: Activity, private val shell: ShellAct
     if (sendingRequestId.isNotEmpty()) parts.add("正在发送")
     if (shell.chatElapsed.isNotEmpty()) parts.add(shell.chatElapsed)
     val line = ""
-    val suffix = parts.joinToString("·")
-    composerMeta.text = if (suffix.isEmpty()) metaBase else SpannableStringBuilder(metaBase).append("·").append(suffix)
+    val suffix = parts.joinToString(" · ")
+    composerMeta.text = if (suffix.isEmpty()) metaBase else SpannableStringBuilder(metaBase).append(" · ").append(suffix)
   }
 
   private val metaTick = object : Runnable {
