@@ -1608,34 +1608,25 @@ class NativeChatView(private val activity: Activity, private val shell: ShellAct
         else -> (n / (1024L * 1024L)).toString() + " MB"
       }
       for (a in data.artifacts) {
-        // stat 失败（文件已被 revert 删除）时 size 为 null：置灰加删除线，预览与下载都不挂。
-        val missing = a.size == null
         val display = a.name.ifBlank { a.path.substringAfterLast('/') }
         val row = LinearLayout(activity).apply {
           orientation = LinearLayout.HORIZONTAL
           gravity = Gravity.CENTER_VERTICAL
         }
         // 文件名本身是预览入口；三段文字共用中线且去掉字体留白，大小与图标不再上下错开。
-        val fileName = Theme.text(activity, ROUND_SUMMARY_TEXT_SP,
-          if (missing) palette.faint else palette.clayText).apply {
+        val fileName = Theme.text(activity, ROUND_SUMMARY_TEXT_SP, palette.clayText).apply {
           text = display
           maxLines = 1
           ellipsize = TextUtils.TruncateAt.END
           gravity = Gravity.CENTER_VERTICAL
           includeFontPadding = false
-          if (missing) {
-            paintFlags = paintFlags or Paint.STRIKE_THRU_TEXT_FLAG
-            contentDescription = "已删除 $display"
-          }
-          if (!missing) {
-            isClickable = true
-            isFocusable = true
-            contentDescription = "查看 $display"
-            setOnClickListener {
-              if (a.path.isNotEmpty() && base.isNotEmpty()) {
-                shell.showArtifactPreview(display, base + RightDrawerView.ARTIFACT_PREVIEW_PATH +
-                  "?path=" + Uri.encode(a.path) + "&name=" + Uri.encode(display))
-              }
+          isClickable = true
+          isFocusable = true
+          contentDescription = "查看 $display"
+          setOnClickListener {
+            if (a.path.isNotEmpty() && base.isNotEmpty()) {
+              shell.showArtifactPreview(display, base + RightDrawerView.ARTIFACT_PREVIEW_PATH +
+                "?path=" + Uri.encode(a.path) + "&name=" + Uri.encode(display))
             }
           }
         }
@@ -1650,27 +1641,25 @@ class NativeChatView(private val activity: Activity, private val shell: ShellAct
             ViewGroup.LayoutParams.WRAP_CONTENT, ViewGroup.LayoutParams.WRAP_CONTENT,
           ).apply { marginStart = Theme.dp(activity, GAP_XS) })
         }
-        if (!missing) {
-          val downloadBtn = FrameLayout(activity).apply {
-            addView(Glyphs.Download(activity, palette.clayText, ROUND_SUMMARY_ICON_DP),
-              FrameLayout.LayoutParams(
-                Theme.dp(activity, ROUND_SUMMARY_ICON_DP), Theme.dp(activity, ROUND_SUMMARY_ICON_DP),
-                Gravity.CENTER,
-              ))
-            isClickable = true
-            isFocusable = true
-            contentDescription = "下载 $display"
-            setOnClickListener {
-              if (a.path.isNotEmpty() && base.isNotEmpty()) {
-                shell.downloadArtifact(base + RightDrawerView.FILE_DOWNLOAD_PATH +
-                  "?path=" + Uri.encode(a.path) + "&name=" + Uri.encode(display), display)
-              }
+        val downloadBtn = FrameLayout(activity).apply {
+          addView(Glyphs.Download(activity, palette.clayText, ROUND_SUMMARY_ICON_DP),
+            FrameLayout.LayoutParams(
+              Theme.dp(activity, ROUND_SUMMARY_ICON_DP), Theme.dp(activity, ROUND_SUMMARY_ICON_DP),
+              Gravity.CENTER,
+            ))
+          isClickable = true
+          isFocusable = true
+          contentDescription = "下载 $display"
+          setOnClickListener {
+            if (a.path.isNotEmpty() && base.isNotEmpty()) {
+              shell.downloadArtifact(base + RightDrawerView.FILE_DOWNLOAD_PATH +
+                "?path=" + Uri.encode(a.path) + "&name=" + Uri.encode(display), display)
             }
           }
-          row.addView(downloadBtn, LinearLayout.LayoutParams(
-            Theme.dp(activity, ROUND_SUMMARY_ACT_DP), Theme.dp(activity, ROUND_SUMMARY_ACT_DP),
-          ).apply { marginStart = Theme.dp(activity, GAP_XS) })
         }
+        row.addView(downloadBtn, LinearLayout.LayoutParams(
+          Theme.dp(activity, ROUND_SUMMARY_ACT_DP), Theme.dp(activity, ROUND_SUMMARY_ACT_DP),
+        ).apply { marginStart = Theme.dp(activity, GAP_XS) })
         artifactsBox.addView(row, lpWrap(GAP_XS))
       }
       card.addView(artifactsBox, lpWrap(GAP_SM))
