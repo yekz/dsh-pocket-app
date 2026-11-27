@@ -1670,6 +1670,34 @@ fn auth_hold_stops_retrying_a_locked_machine() {
     );
 }
 
+/// 会话进度：逐线拉取时把机器名、线路名与序号推给原生壳。
+/// 普通 collect_sessions 仍不接回调，测试直接调它没有事件副作用。
+#[test]
+fn session_read_progress_reports_each_line_in_order() {
+    let shared = Shared::default();
+    {
+        let mut st = shared.lock().unwrap();
+        st.servers.push(Server {
+            id: "p".into(),
+            name: "Progress".into(),
+            lan_url: "http://127.0.0.1:1".into(),
+            lan_pin: "11112222".into(),
+            ..Default::default()
+        });
+    }
+    let events = std::cell::RefCell::new(Vec::new());
+    let _ = collect_sessions_with(&shared, |ev| events.borrow_mut().push(ev.clone()));
+    let events = events.into_inner();
+    let reading: Vec<_> = events.iter().filter(|e| e["phase"] == "reading").collect();
+    assert_eq!(reading.len(), 1, "一条内网线只发一条读取进度");
+    assert_eq!(reading[0]["id"], "p");
+    assert_eq!(reading[0]["name"], "Progress");
+    assert_eq!(reading[0]["label"], "内网", "线路名用 LineId 的全称");
+    assert_eq!(reading[0]["index"], 1);
+    assert_eq!(reading[0]["total"], 1);
+    assert_eq!(events.last().unwrap()["phase"], "done", "拉完要发完成帧");
+}
+
 /// 远程页抽屉按「电脑 → 工作区 → 会话」分组：分组数据必须由壳注入（LINKS + SNAPSHOT）。
 #[test]
 fn facade_drawer_groups_sessions_under_each_machine() {

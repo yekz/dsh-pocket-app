@@ -80,25 +80,46 @@ test('右滑归档不吃掉轻点：点会话仍走 openSessionInMode，两条�
   assert.match(view, /MotionEvent\.ACTION_DOWN[\s\S]{0,240}false/, 'DOWN 不能消费，长按与轻点照常触发');
 });
 
-test('下拉刷新：顶部下拉由独立 ScrollView 接管，位移与阈值交给抽屉', () => {
+test('下拉刷新：抽屉顶层接管整栏下拉，内容整体跟手', () => {
   const view = drawer();
-  assert.match(view, /^private class PullScrollView\(/m, '下拉手势要有具名的顶层 ScrollView');
-  assert.match(view, /onPull: \(Float\) -> Unit/);
-  assert.match(view, /onRelease: \(Float\) -> Unit/);
-  assert.match(view, /scrollY <= 0 && dy > slop && dy > kotlin\.math\.abs\(dx\)/, '只在顶部、纵向占优时接管');
-  assert.match(view, /distance = \(\(dy - slop\) \* PULL_RATIO\)\.coerceIn\(0f, maxPullPx\)/, '阻尼后位移要限幅');
-  assert.match(view, /const val PULL_FIRE_DP = 56f/);
-  assert.match(view, /distance >= dp\(PULL_FIRE_DP\)\.toFloat\(\)\) startPullRefresh\(\)/);
+  const intercept = view.slice(
+    view.indexOf('override fun onInterceptTouchEvent('),
+    view.indexOf('override fun dispatchTouchEvent('),
+  );
+  assert.match(intercept, /shell\.isDrawerOpen\(\) &&\s*dy > slop &&\s*dy > kotlin\.math\.abs\(dx\)/, '整栏下拉只认往下拽');
+  assert.match(intercept, /scroll\.scrollY <= 0 && activeScroll\.scrollY <= 0/, '两块可滚区都在顶才接管');
+  assert.match(intercept, /pulling = true/);
+  assert.match(intercept, /return dragging \|\| pulling/, '横滑与下拉共用一层拦截');
+  const dispatch = view.slice(view.indexOf('override fun dispatchTouchEvent('), view.indexOf('private fun settle('));
+  assert.match(dispatch, /if \(pulling\) \{/, '下拉由抽屉自己跟手');
+  assert.match(dispatch, /showPull\(pullDistance\)/);
+  assert.match(dispatch, /finishPull\(finalDistance\)/);
+  assert.match(view, /root\.translationY = distance/, '列表、进行中与底栏一起下移');
+  assert.match(view, /^private class DrawerScrollView\(/m, '滚动容器不再自己认手势');
+  assert.doesNotMatch(view, /^private class PullScrollView\(/m);
+});
+
+test('列表滚动不许掐断整栏下拉判定，只有右滑归档放行', () => {
+  const view = drawer();
+  assert.match(view, /override fun requestDisallowInterceptTouchEvent\(disallowIntercept: Boolean\)/);
+  const gate = view.slice(
+    view.indexOf('override fun requestDisallowInterceptTouchEvent('),
+    view.indexOf('init {'),
+  );
+  assert.match(gate, /if \(disallowIntercept && !rowSwiping && !dragging\) return/, 'ScrollView 起滚会让父层收不到后续 MOVE');
+  assert.match(view, /rowSwiping = true/, '右滑归档要先声明自己接管');
+  assert.match(view, /rowSwiping = false/, '松手要归还拦截权');
 });
 
 test('下拉反馈条：下拉/松开两态文案跟着位移走，完成后写「已重新加载」', () => {
   const view = drawer();
   const pull = body('showPull', view);
   const release = body('startPullRefresh', view);
-  assert.match(pull, /list\.translationY = distance/, '列表要跟手下移');
+  assert.match(pull, /root\.translationY = distance/, '整条抽屉要跟手下移');
   assert.match(pull, /pullHeader\.visibility = View\.VISIBLE/);
   assert.match(pull, /"松开刷新会话"/);
   assert.match(pull, /"下拉刷新会话"/);
+  assert.match(view, /root\.animate\(\)\.translationY\(0f\)/, '松手后整栏弹回');
   assert.match(view, /^  private fun hidePull\(\)/m, '松手复位要有独立入口');
   assert.match(release, /pullLabel\.text = "正在刷新…"/);
   assert.match(release, /spinRefresh\(\)/, '忙态转给下拉反馈图标');

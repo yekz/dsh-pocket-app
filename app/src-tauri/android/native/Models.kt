@@ -194,6 +194,16 @@ data class SessionSnapshot(
   val servers: List<ServerSessions> = emptyList(),
 )
 
+/** 一台机器正在读哪条线。Rust 逐线拉取时推来，抽屉据此写真实等待进度。 */
+data class SessionReadProgress(
+  val id: String = "",
+  val name: String = "",
+  val label: String = "",
+  val index: Int = 0,
+  val total: Int = 0,
+  val done: Boolean = false,
+)
+
 data class Bootstrap(
   val version: String = "",
   val platform: String = "",
@@ -278,6 +288,21 @@ object SessionParser {
       platform = Json.str(root, "platform"),
       servers = servers,
       viewMode = if (mode == "native") "native" else "web",
+    )
+  }
+
+  /** Rust 的 sessionsProgress 帧。done 帧只带机器 id，其余字段按缺省值处理。 */
+  fun parseReadProgress(raw: String): SessionReadProgress? {
+    val root = Json.parseObject(raw) ?: return null
+    val id = Json.str(root, "id")
+    if (id.isEmpty()) return null
+    return SessionReadProgress(
+      id = id,
+      name = Json.str(root, "name"),
+      label = Json.str(root, "label"),
+      index = Json.long(root, "index").toInt(),
+      total = Json.long(root, "total").toInt(),
+      done = Json.str(root, "phase") == "done",
     )
   }
 

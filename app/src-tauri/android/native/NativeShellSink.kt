@@ -14,6 +14,8 @@ object NativeShellSink {
   /** 与 Rust 侧 `native_bridge::push_event` 的 kind 一致。 */
   const val KIND_STATUS = "status"
   const val KIND_SESSIONS = "sessions"
+  /** 逐台机器逐线拉取时的进度：抽屉等快照期间显示真实等待，不再写死失败文案。 */
+  const val KIND_SESSIONS_PROGRESS = "sessionsProgress"
   /** 会话产物快照：Rust 聚合完推过来，右抽屉画在积分面板上方。 */
   const val KIND_ARTIFACTS = "artifacts"
   /** 机器积分快照：Rust 按机器聚合完推过来，右抽屉按当前机器选一行画。 */

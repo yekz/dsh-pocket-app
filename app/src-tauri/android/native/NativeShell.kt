@@ -1082,6 +1082,9 @@ class NativeShell(
   override fun refreshSessions(done: (() -> Unit)?) {
     val startedAt = System.currentTimeMillis()
     val seq = ++sessionsSeq
+    sessionLoadError = ""
+    sessionReadStartedAt = startedAt
+    reading.clear()
     NativeShellBridge.submit("shell.sessions").whenComplete { raw, err ->
       if (seq != sessionsSeq) return@whenComplete
       val text = raw ?: ""
@@ -1093,11 +1096,8 @@ class NativeShell(
       val parsed = if (failure.isEmpty()) SessionParser.parseSessions(text) else SessionSnapshot()
       activity.runOnUiThread {
         if (seq != sessionsSeq) return@runOnUiThread
-        sessionsNote = when {
-          failure.isNotEmpty() -> "读取失败：$failure"
-          parsed.servers.isEmpty() -> "这次没有取到会话（点 ↻ 重试）"
-          else -> ""
-        }
+        // 空快照只是「这一刻还没读到」，不是失败。等待文案由 sessionsNote 现算。
+        sessionLoadError = if (failure.isNotEmpty()) "读取失败：$failure" else ""
         snapshot = parsed
         // 主动拉取这条路也要回灌：推送与拉取只到一份时，按钮不能停在旧态。
         chatView?.syncRunning(sessionRow(currentSessionId))
@@ -1115,18 +1115,6 @@ class NativeShell(
         done?.invoke()
       }
     }
-    // 五秒还没回来就把话说明白：抽屉里一直「正在读取会话…」等于不说。
-    // 真机上这段等待来自逐台机器的 HTTP 超时，不看着点会被当成卡死。
-    mainHandler.postDelayed({
-      if (seq != sessionsSeq) return@postDelayed
-      if (sessionsNote.isEmpty() &&
-        snapshot.servers.isEmpty() &&
-        System.currentTimeMillis() - startedAt >= SESSIONS_SLOW_MS
-      ) {
-        sessionsNote = "读取还没回来（已 ${(System.currentTimeMillis() - startedAt) / 1000} 秒），点 ↻ 重试"
-        if (drawerOpen) drawer?.render(snapshot)
-      }
-    }, SESSIONS_SLOW_MS)
   }
 
 
@@ -1463,9 +1451,35 @@ class NativeShell(
     }
   }
 
-  /** 抽屉骨架行要说的话：空串表示正在读，非空就把原因写出来。 */
-  override var sessionsNote: String = ""
-    private set
+  /** 读会话时出错才写这里。空快照不是错误，Waiting 文案由 [sessionsNote] 现算。 */
+  private var sessionLoadError = ""
+  /** 本轮开始拉会话的时刻。0 表示还没起轮询，秒数按 0 算。 */
+  private var sessionReadStartedAt = 0L
+  /** 每台机器当前在试哪条线。Rust 事件都在主线程到达，这里不需要加锁。 */
+  private val reading = LinkedHashMap<String, SessionReadProgress>()
+
+  /** 抽屉骨架行的等待文案：机器名、线路序号、已等秒数都来自当前状态，不写死失败。 */
+  override val sessionsNote: String
+    get() {
+      if (sessionLoadError.isNotEmpty()) return sessionLoadError
+      if (snapshot.servers.isNotEmpty() || bootstrap.servers.isEmpty()) return ""
+      val start = if (sessionReadStartedAt > 0L) sessionReadStartedAt else System.currentTimeMillis()
+      val sec = ((System.currentTimeMillis() - start).coerceAtLeast(0L) / 1000L).coerceAtMost(599L)
+      val r = reading.values.firstOrNull()
+      if (r == null || r.label.isEmpty()) return "正在读取会话…（已 ${sec} 秒）"
+      return "正在读取 ${r.name.ifBlank { r.id }}（${r.label} ${r.index}/${r.total}，已 ${sec} 秒）"
+    }
+
+  /** 收到一条逐线进度：done 帧撤掉那台机器，其余记住改了什么再让抽屉重画骨架行。 */
+  private fun applyReadProgress(row: SessionReadProgress) {
+    if (row.done) {
+      if (reading.remove(row.id) == null) return
+    } else {
+      if (sessionReadStartedAt <= 0L) sessionReadStartedAt = System.currentTimeMillis()
+      if (reading.put(row.id, row) == row) return
+    }
+    if (drawerOpen && snapshot.servers.isEmpty()) drawer?.render(snapshot)
+  }
 
   override fun saveServer(json: String, done: (String) -> Unit) {
     NativeShellBridge.submit("shell.saveServer", json).whenComplete { raw, err ->
@@ -2918,6 +2932,12 @@ class NativeShell(
     when (event) {
       is ShellEvent.Status -> applyStatuses(event.statuses)
       is ShellEvent.Sessions -> {
+        // 真快照到了就收起等待态：后续后台重算还会发进度，不该再顶着这一行。
+        if (event.snapshot.servers.isNotEmpty()) {
+          sessionLoadError = ""
+          sessionReadStartedAt = 0L
+          reading.clear()
+        }
         snapshot = event.snapshot
         // 权威 running 先回灌聊天页，再刷栏：按钮与顶栏不会比抽屉慢一拍。
         chatView?.syncRunning(sessionRow(currentSessionId))
@@ -2929,6 +2949,7 @@ class NativeShell(
         maybeAlert(snapshot)
         renderAllBars()
       }
+      is ShellEvent.SessionsProgress -> applyReadProgress(event.row)
       is ShellEvent.Artifacts -> {
         // 必须按当前机器取中继槽位：常驻多机时 A/B 各绑一个回环口，用全局 relayPort 会发错槽。
         val instance = LineRelay.forMachine(currentServerId)
@@ -3103,8 +3124,6 @@ class NativeShell(
 
     /** 底栏计数的轮询间隔：计数没有可订阅的事件，3 秒够用又不浪费。 */
     const val LIVE_POLL_MS = 3000L
-    /** 会话读取多久没回来就直说，别让抽屉一直挂着「正在读取会话…」。 */
-    const val SESSIONS_SLOW_MS = 5000L
     /** 桥上下文就绪的重试间隔与上限：25 × 200ms = 5s，覆盖 setup 的启动窗口；就绪事件会提前结束。 */
     const val BRIDGE_READY_DELAY_MS = 200L
     const val BRIDGE_READY_TRIES = 25

@@ -12,7 +12,6 @@ import android.util.TypedValue
 import android.view.Gravity
 import android.view.MotionEvent
 import android.view.VelocityTracker
-import android.view.ViewConfiguration
 import android.view.View
 import android.view.ViewGroup
 import android.widget.FrameLayout
@@ -134,13 +133,42 @@ class DrawerView(private val activity: Activity, private val shell: ShellActions
   private var insetTop = -1
   private var insetBottom = -1
 
+  /** 列表滚动容器。下拉手势由抽屉顶层认，这里只负责滚。 */
+  private lateinit var scroll: DrawerScrollView
+
+  /** 空快照时画出的机器骨架行里那句等待文案。每秒只改文字，不重画整棵树。 */
+  private val pendingNotes = ArrayList<TextView>()
+  private val noteTicker = object : Runnable {
+    override fun run() {
+      if (pendingNotes.isEmpty()) return
+      val text = shell.sessionsNote.ifBlank { "正在读取会话…" }
+      pendingNotes.forEach { it.text = text }
+      postDelayed(this, NOTE_TICK_MS)
+    }
+  }
+
   private var dragStartX = 0f
   private var downY = 0f
   private var dragStartTx = 0f
   /** 按下那一刻抽屉是不是开着：决定松手时走「拉开」还是「收起」的判据。 */
   private var dragStartOpen = false
   private var dragging = false
+  /** 下拉刷新跟手状态。与 dragging 互斥：一次拖动只认一个方向。 */
+  private var pulling = false
+  private var pullDistance = 0f
+  /** 会话行右滑归档已接管：此时才放行子 View 关掉抽屉的触摸拦截。 */
+  private var rowSwiping = false
   private var tracker: VelocityTracker? = null
+
+  /**
+   * 滚动容器一开始滚动就会要求父层别再拦截。整栏下拉必须在这一层裁决，
+   * 否则手指在列表里刚过竖滑阈值，ScrollView 就掐断了抽屉的拦截，下拉永远认不到。
+   * 右滑归档是唯一例外：那一行已经自己接管横向位移，必须让它说完。
+   */
+  override fun requestDisallowInterceptTouchEvent(disallowIntercept: Boolean) {
+    if (disallowIntercept && !rowSwiping && !dragging) return
+    super.requestDisallowInterceptTouchEvent(disallowIntercept)
+  }
 
   init {
     val p = Theme.palette(activity)
@@ -185,12 +213,7 @@ class DrawerView(private val activity: Activity, private val shell: ShellActions
       addView(pullLabel, wrap())
     }
 
-    val scroll = PullScrollView(
-      activity,
-      dp(PULL_MAX_DP).toFloat(),
-      onPull = { distance -> showPull(distance) },
-      onRelease = { distance -> if (distance >= dp(PULL_FIRE_DP).toFloat()) startPullRefresh() else hidePull() },
-    ).apply {
+    scroll = DrawerScrollView(activity).apply {
       // 滚动条永久不显示：手机上它只是一条灰线，内容照样能滚（用户明确要求）。
       isVerticalScrollBarEnabled = false
       isHorizontalScrollBarEnabled = false
@@ -311,6 +334,9 @@ class DrawerView(private val activity: Activity, private val shell: ShellActions
     if (snapshot === lastSnapshot && shellSig == lastShellSig && list.childCount > 0) return
     lastSnapshot = snapshot
     lastShellSig = shellSig
+    // 等待文案的旧引用全部作废；下面若还画骨架行，会重新登记并重启秒级刷新。
+    removeCallbacks(noteTicker)
+    pendingNotes.clear()
     // 宿主已经删掉的会话不必再挡；还在的就继续乐观隐藏，等它从快照里消失。
     // 空快照是读取失败或还没回来，不能当成「会话都没了」——那会把隐藏集合一次清空，
     // 下一次成功的快照就把刚归档的行又画回来。
@@ -347,6 +373,7 @@ class DrawerView(private val activity: Activity, private val shell: ShellActions
       machines.forEach { machine ->
         list.addView(pendingServer(machine.name.ifBlank { machine.id }, p), wrap())
       }
+      if (pendingNotes.isNotEmpty()) postDelayed(noteTicker, NOTE_TICK_MS)
       return
     }
 
@@ -1002,6 +1029,7 @@ class DrawerView(private val activity: Activity, private val shell: ShellActions
             dxRaw > dp(SWIPE_SLOP_DP).toFloat() && dxRaw > kotlin.math.abs(dyRaw)
           ) {
             swiping = true
+            rowSwiping = true
             v.parent?.requestDisallowInterceptTouchEvent(true)
           }
           if (swiping) {
@@ -1013,6 +1041,7 @@ class DrawerView(private val activity: Activity, private val shell: ShellActions
           }
         }
         MotionEvent.ACTION_UP, MotionEvent.ACTION_CANCEL -> {
+          rowSwiping = false
           if (!swiping) {
             false
           } else {
@@ -1403,6 +1432,8 @@ class DrawerView(private val activity: Activity, private val shell: ShellActions
         dragStartTx = translationX
         dragStartOpen = shell.isDrawerOpen()
         dragging = false
+        pulling = false
+        pullDistance = 0f
         tracker?.recycle()
         tracker = VelocityTracker.obtain().also { it.addMovement(ev) }
       }
@@ -1415,19 +1446,44 @@ class DrawerView(private val activity: Activity, private val shell: ShellActions
         if (!dragging && wants && kotlin.math.abs(dx) > kotlin.math.abs(dy)) {
           dragging = true
           animate().cancel()
+        } else if (!dragging && !pulling && shell.isDrawerOpen() &&
+          dy > slop && dy > kotlin.math.abs(dx) &&
+          scroll.scrollY <= 0 && activeScroll.scrollY <= 0
+        ) {
+          // 整条抽屉都能下拉：列表、进行中、底栏落在同一层拦截里。
+          pulling = true
+          animate().cancel()
         }
       }
       MotionEvent.ACTION_UP, MotionEvent.ACTION_CANCEL -> {
-        if (!dragging) {
+        if (!dragging && !pulling) {
           tracker?.recycle()
           tracker = null
         }
       }
     }
-    return dragging
+    return dragging || pulling
   }
 
   override fun dispatchTouchEvent(ev: MotionEvent): Boolean {
+    if (pulling) {
+      when (ev.actionMasked) {
+        MotionEvent.ACTION_MOVE -> {
+          val slop = Theme.dp(context, TOUCH_SLOP_DP)
+          pullDistance = ((ev.rawY - downY - slop) * PULL_RATIO).coerceIn(0f, dp(PULL_MAX_DP).toFloat())
+          showPull(pullDistance)
+          return true
+        }
+        MotionEvent.ACTION_UP, MotionEvent.ACTION_CANCEL -> {
+          val finalDistance = if (ev.actionMasked == MotionEvent.ACTION_UP) pullDistance else 0f
+          pulling = false
+          pullDistance = 0f
+          finishPull(finalDistance)
+          return true
+        }
+      }
+      return true
+    }
     if (dragging) {
       when (ev.actionMasked) {
         MotionEvent.ACTION_MOVE -> {
@@ -1539,9 +1595,10 @@ class DrawerView(private val activity: Activity, private val shell: ShellActions
       setPadding(dp(12f), dp(8f), dp(14f), dp(8f))
       addView(Theme.text(context, 14f, p.ink, Theme.Face.SERIF_BOLD).apply { text = name })
       addView(Theme.text(context, 12.5f, p.faint).apply {
-        // 正在读就写正在读；读失败/超时就把原因写出来，别让人对着同一句话等。
+        // 正在读就写真实进度（机器 / 线路 / 已等秒数）；读失败就把原因写出来。
         text = shell.sessionsNote.ifBlank { "正在读取会话…" }
         setPadding(0, dp(3f), 0, 0)
+        pendingNotes.add(this)
       })
     }
 
@@ -1648,19 +1705,24 @@ class DrawerView(private val activity: Activity, private val shell: ShellActions
     shell.applyTheme()
   }
 
-  /** 下拉跟手：列表整体下移，顶部反馈条按进度变实，箭头跟着手指转。 */
+  /** 下拉跟手：整条抽屉下移，顶部反馈条按进度变实，箭头跟着手指转。 */
   private fun showPull(distance: Float) {
     if (pullBusy) return
-    list.translationY = distance
+    root.translationY = distance
     pullHeader.visibility = View.VISIBLE
     pullHeader.alpha = (distance / dp(PULL_FIRE_DP).toFloat()).coerceIn(0.15f, 1f)
     pullLabel.text = if (distance >= dp(PULL_FIRE_DP).toFloat()) "松开刷新会话" else "下拉刷新会话"
     pullGlyph.rotation = distance * 2f
   }
 
-  /** 松手复位：没过阈值或刷新结束，收条子并把列表推回原位。 */
+  /** 松手判定：过阈值才重拉会话，否则整条抽屉弹回原位。 */
+  private fun finishPull(distance: Float) {
+    if (distance >= dp(PULL_FIRE_DP).toFloat()) startPullRefresh() else hidePull()
+  }
+
+  /** 松手复位：没过阈值或刷新结束，收条子并把整栏推回原位。 */
   private fun hidePull() {
-    list.animate().translationY(0f).setDuration(SETTLE_MS).start()
+    root.animate().translationY(0f).setDuration(SETTLE_MS).start()
     pullHeader.animate().alpha(0f).setDuration(SETTLE_MS).withEndAction {
       pullHeader.visibility = View.GONE
       pullHeader.alpha = 1f
@@ -1678,7 +1740,7 @@ class DrawerView(private val activity: Activity, private val shell: ShellActions
     }
     pullBusy = true
     pullHeader.alpha = 1f
-    list.translationY = dp(PULL_FIRE_DP).toFloat()
+    root.translationY = dp(PULL_FIRE_DP).toFloat()
     pullLabel.text = "正在刷新…"
     pullGlyph.rotation = 0f
     val spin = android.animation.ObjectAnimator.ofFloat(pullGlyph, "rotation", 0f, 360f).apply {
@@ -1758,6 +1820,10 @@ class DrawerView(private val activity: Activity, private val shell: ShellActions
     /** 下拉刷新：顶部拉过 56dp 松手才重拉会话，位移阻尼 0.5 让手感沉一点。 */
     const val PULL_FIRE_DP = 56f
     const val PULL_MAX_DP = 96f
+    /** 手指拉 2 像素、整栏跟 1 像素；比 1:1 沉一点，不容易误触刷新。 */
+    const val PULL_RATIO = 0.5f
+    /** 等待文案的秒数刷新间隔：只改文字，不重画列表。 */
+    const val NOTE_TICK_MS = 1000L
     /** 「进行中」右侧的计时器刷新间隔：秒级足够，再密就白烧电。 */
     const val TICK_MS = 1000L
     /** 「进行中」区的上下留白：松紧要给在容器上，不给行高。 */
@@ -1850,71 +1916,12 @@ private class CornerWedge(context: Context, private val color: Int, private val 
 }
 
 /**
- * 会话列表的滚动容器：顶部往下拽时接住手势，把位移交给抽屉画反馈条。
+ * 会话列表的滚动容器。
  *
- * 只认「已经滚到顶」且纵向占优的拖拽。抽屉自身的横滑关抽屉由外层拦截，
- * 这里拿到 ACTION_CANCEL 就直接放行，两边不会同时动。
- * [onRelease] 交回最终阻尼后的位移，阈值由抽屉判——手势层不认识「刷新」的语义。
+ * 下拉刷新已收归抽屉顶层：这里只滚列表。若在这里再认一次下拉，手指在列表顶部
+ * 会同时触发列表与整栏两份位移，真机上表现是「一拽闪一下、松手不刷新」。
  */
-private class PullScrollView(
-  context: Context,
-  private val maxPullPx: Float,
-  private val onPull: (Float) -> Unit,
-  private val onRelease: (Float) -> Unit,
-) : ScrollView(context) {
-
-  private val slop = ViewConfiguration.get(context).scaledTouchSlop
-  private var downX = 0f
-  private var downY = 0f
-  private var distance = 0f
-  private var pulling = false
-
-  override fun onInterceptTouchEvent(ev: MotionEvent): Boolean {
-    when (ev.actionMasked) {
-      MotionEvent.ACTION_DOWN -> {
-        downX = ev.rawX
-        downY = ev.rawY
-        distance = 0f
-        pulling = false
-      }
-      MotionEvent.ACTION_MOVE -> {
-        val dx = ev.rawX - downX
-        val dy = ev.rawY - downY
-        if (!pulling && scrollY <= 0 && dy > slop && dy > kotlin.math.abs(dx)) {
-          pulling = true
-        }
-      }
-      MotionEvent.ACTION_UP, MotionEvent.ACTION_CANCEL -> pulling = false
-    }
-    return pulling || super.onInterceptTouchEvent(ev)
-  }
-
-  override fun onTouchEvent(ev: MotionEvent): Boolean {
-    if (pulling) {
-      when (ev.actionMasked) {
-        MotionEvent.ACTION_MOVE -> {
-          val dy = ev.rawY - downY
-          distance = ((dy - slop) * PULL_RATIO).coerceIn(0f, maxPullPx)
-          onPull(distance)
-          return true
-        }
-        MotionEvent.ACTION_UP, MotionEvent.ACTION_CANCEL -> {
-          val finalDistance = if (ev.actionMasked == MotionEvent.ACTION_UP) distance else 0f
-          pulling = false
-          distance = 0f
-          onRelease(finalDistance)
-          return true
-        }
-      }
-    }
-    return super.onTouchEvent(ev)
-  }
-
-  private companion object {
-    /** 手指拉 2 像素、列表跟 1 像素；比 1:1 沉一点，不容易误触刷新。 */
-    const val PULL_RATIO = 0.5f
-  }
-}
+private class DrawerScrollView(context: Context) : ScrollView(context)
 
 /**
  * 树上的一段连线：主干竖线 + 到名字那一段的肘形横线。

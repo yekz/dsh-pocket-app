@@ -2792,8 +2792,24 @@ fn fetch_sessions(channel: &str, base: &str, pin: &str) -> Result<serde_json::Va
     serde_json::from_str(&body).map_err(|e| (0, format!("快照不是合法 JSON：{e}")))
 }
 
-/// 聚合一次所有机器的快照。纯取数，不发事件（测试直接调它）。
-fn collect_sessions(shared: &Shared) -> serde_json::Value {
+/// 一条线路的读取进度：只报「正试哪台机器的哪条线」，不猜这条线通不通。
+fn session_read_progress(server: &Server, channel: &str, index: usize, total: usize) -> serde_json::Value {
+    serde_json::json!({
+        "id": server.id,
+        "name": server.name,
+        "channel": channel,
+        "label": line::LineId::parse(channel).map_or("线路", |l| l.label()),
+        "index": index,
+        "total": total,
+        "phase": "reading",
+    })
+}
+
+/// 聚合一次所有机器的快照。
+///
+/// `on_progress` 由重算入口注入，逐线拉取时推给原生壳；普通调用（含测试）传空闭包，
+/// 保持纯取数——直接调它没有事件副作用。
+fn collect_sessions_with(shared: &Shared, on_progress: impl Fn(&serde_json::Value)) -> serde_json::Value {
     let (servers, statuses, lan_capable, holds, cached) = {
         let st = shared.lock().unwrap_or_else(|e| e.into_inner());
         // 用落盘过的缓存而不是上一轮快照：重启后第一轮就能回填上次的项目。
@@ -2848,7 +2864,9 @@ fn collect_sessions(shared: &Shared) -> serde_json::Value {
             candidates.len(),
             lan_capable
         ));
-        for (channel, base, pin) in candidates {
+        let total = candidates.len();
+        for (index, (channel, base, pin)) in candidates.into_iter().enumerate() {
+            on_progress(&session_read_progress(server, channel, index + 1, total));
             match fetch_sessions(channel, &base, &pin) {
                 Ok(snapshot) => {
                     entries.push(session_entry_json(
@@ -2873,6 +2891,7 @@ fn collect_sessions(shared: &Shared) -> serde_json::Value {
                 }
             }
         }
+        on_progress(&serde_json::json!({ "id": server.id, "phase": "done" }));
         if !done {
             entries.push(session_entry_json(server, line, None, cached.get(&server.id), last_err));
         }
@@ -2907,6 +2926,11 @@ fn collect_sessions(shared: &Shared) -> serde_json::Value {
         }
     }
     serde_json::json!({ "at": now_ms(), "servers": entries })
+}
+
+/// 无回调版本：测试与只取数的调用点用它，行为与原来一致。
+fn collect_sessions(shared: &Shared) -> serde_json::Value {
+    collect_sessions_with(shared, |_| {})
 }
 
 /// 真 diff 用的签名：去掉每轮都变的 `at`，只比 servers 内容。
@@ -2974,7 +2998,7 @@ fn learn_platforms(app: &AppHandle, shared: &Shared, payload: &serde_json::Value
 /// 聚合的唯一出口：collect → 真 diff → 写回 → emit → eval 补推。
 /// SSE 来帧、兜底轮询、用户点刷新、配置变更都只调它，不再各写一份 emit。
 fn recompute_sessions(app: &AppHandle, shared: &Shared) {
-    let payload = collect_sessions(shared);
+    let payload = collect_sessions_with(shared, |ev| native_bridge::push_event("sessionsProgress", ev));
     // 快照里带的系统名顺手写回地址簿：之后这台机器离线，图标还能画对。
     learn_platforms(app, shared, &payload);
     let count = payload
