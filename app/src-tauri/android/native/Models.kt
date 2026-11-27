@@ -191,6 +191,8 @@ data class ServerSessions(
 
 data class SessionSnapshot(
   val at: Long = 0,
+  /** 逐台推送的中间态。此时未拉完的机器不算真的离线，抽屉不画故障横幅。 */
+  val pending: Boolean = false,
   val servers: List<ServerSessions> = emptyList(),
 )
 
@@ -389,7 +391,7 @@ object SessionParser {
         )
       }
     }
-    return SessionSnapshot(at = Json.long(root, "at"), servers = servers)
+    return SessionSnapshot(at = Json.long(root, "at"), pending = Json.bool(root, "pending"), servers = servers)
   }
 
   private fun parseWorkspaces(arr: JSONArray?): List<WorkspaceRow> {

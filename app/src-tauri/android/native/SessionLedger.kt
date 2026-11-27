@@ -270,6 +270,8 @@ internal class SessionLedger(
 
   /** 检查这一份快照里有没有「刚发生」的待处理事件，有就弹一次窗。 */
   fun maybeAlert(next: SessionSnapshot) {
+    // 中间快照里的离线/陈旧只是「还没轮到」，不能当成新的待处理事件去提醒。
+    if (next.pending) return
     if (!alertsPrimed) {
       primeAlerts(next)
       return

@@ -381,7 +381,7 @@ class DrawerView(private val activity: Activity, private val shell: ShellActions
 
     var rendered = 0
     snapshot.servers.forEach { server ->
-      rendered += addServer(server, p)
+      rendered += addServer(server, p, snapshot.pending)
     }
     if (rendered == 0 && !noteShown) {
       list.addView(note("还没有可显示的会话（已归档的不在这里）", p), wrap())
@@ -394,7 +394,7 @@ class DrawerView(private val activity: Activity, private val shell: ShellActions
   // ---- 列表 ----
 
   /** 画一台机器，返回画出来的会话行数。 */
-  private fun addServer(server: ServerSessions, p: Theme.Palette): Int {
+  private fun addServer(server: ServerSessions, p: Theme.Palette, pending: Boolean): Int {
     val tone = if (server.online) p.ink else p.faint
     val group = LinearLayout(context).apply { orientation = LinearLayout.VERTICAL }
     // 机器下面所有内容（离线横幅 + 工作区）挂同一个容器：点机器头一次全收起/展开。
@@ -433,7 +433,9 @@ class DrawerView(private val activity: Activity, private val shell: ShellActions
     head.addView(lineNote(server, line, p), wrap())
     group.addView(head, match().apply { height = dp(HEAD_DP) })
 
-    if (!server.online) {
+    if (!server.online && !pending) {
+      // 中间快照里还没轮到的机器不是「连不上」。等最终快照再写故障横幅，
+      // 否则每台机器每推一次就闪一次「连不上这台电脑」。
       // 离线不等于没会话：上一轮读到的项目与会话继续画，故障只写在机器下方这条横幅里。
       // 隐藏整块会让用户以为会话被删了，也失去离线时翻看上次内容的能力。
       bodyHost.addView(
