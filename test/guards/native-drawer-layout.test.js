@@ -245,17 +245,17 @@ test('启动即是空闲的老会话不进进行中，只有本轮跑过的才�
   const drawer = read(`${NATIVE_DIR}/DrawerView.kt`);
   // 0.3.119 真机炸法：冷启动 actionedAt 是空的，所有历史终态会话都算「没点过」，
   // 一次涌进进行中。前提条件是本轮真的跑过它，所以要单独登记。
-  assert.ok(/private val engaged = HashSet<String>\(\)/.test(shell), 'Shell 要登记本轮见过非空闲的会话');
+  assert.ok(/private val engaged = HashSet<SessionKey>\(\)/.test(shell), 'Shell 要登记本轮见过非空闲的会话，键带机器');
   assert.ok(shell.includes('fun wasEngaged('), '要能查这条会话本轮跑过没有');
   assert.ok(
-    /fun trackEngaged\([\s\S]{0,400}stateOf\(session\) != SessionState\.IDLE[\s\S]{0,120}engaged\.add/.test(shell),
-    '非空闲才登记，一直空闲的老会话不该登记',
+    /fun trackEngaged\([\s\S]{0,400}stateOf\(session, server\.id\) != SessionState\.IDLE[\s\S]{0,160}engaged\.add\(SessionKey\(server\.id, session\.id\)\)/.test(shell),
+    '非空闲才登记，一直空闲的老会话不该登记，且按机器加会话存',
   );
   // 过滤已经搬到 shell.activeSessions()：抽屉与底栏数字共用一份判定，
   // 两处各写一遍迟早会「抽屉 3 条、底栏写 2」。
   assert.ok(drawer.includes('shell.activeSessions()'), '抽屉那一列要走共用清单');
   assert.ok(
-    /SessionState\.IDLE\s*\|\|\s*\(\s*wasEngaged\(s\.id\)\s*&&\s*!wasActioned\(s\.id, s\.updatedAt\)\)/.test(shell),
+    /SessionState\.IDLE\s*\|\|\s*\(\s*wasEngaged\(s\.id, server\.id\)\s*&&\s*!wasActioned\(s\.id, s\.updatedAt, server\.id\)\)/.test(shell),
     '进行中过滤器要先过 engaged，再看点没点过',
   );
 });
@@ -268,7 +268,7 @@ test('离线机器的会话不进「进行中」：那一列只回答「现在�
   // 离线时 Rust 只能回填上次的会话缓存（stale），里面的 RUNNING 是断开那刻的状态。
   assert.ok(/if \(!server\.online\) continue/.test(body), '离线机器整台跳过，缓存里的状态不算现在');
   assert.ok(
-    body.indexOf('server.online') < body.indexOf('stateOf(s)'),
+    body.indexOf('server.online') < body.indexOf('stateOf(s, server.id)'),
     '先跳过离线机器，再判会话状态',
   );
 });
@@ -296,7 +296,7 @@ test('updatedAt 取不到的会话，点过一次也要能移出', () => {
   const shell = nativeSource();
   // stamp 为 0 时旧写法「stamp > 0L && stamp <= seen」恒假，这类会话点多少次都出不去。
   assert.ok(
-    /fun wasActioned\(sessionId: String, stamp: Long\): Boolean \{[\s\S]{0,240}return stamp <= seen/.test(shell),
+    /fun wasActioned\(sessionId: String, stamp: Long, serverId: String = host\.currentServerId\): Boolean \{[\s\S]{0,240}return stamp <= seen/.test(shell),
     '点过的判定不能因为 stamp 为 0 就恒假',
   );
 });

@@ -36,6 +36,8 @@ import java.io.File
 class NativeShell(
   private val activity: Activity,
   private val decor: ViewGroup,
+  /** Activity 级唯一状态家。主题重挂只换订阅，这个实例不重建。 */
+  private val store: NativeStateStore,
 ) : NativeShellSink.Listener, ShellActions, LedgerHost {
 
   /** 所有原生层的容器。加进 decorView 后就在 WebView 之上。 */
@@ -1198,18 +1200,28 @@ class NativeShell(
   /**
    * 视图状态单一回调：Rust nav 事件解析成 [ViewState] 后只送到这里。
    *
-   * 顶栏/底栏/会话抽屉/设置面板的「状态变了要重画」全部由它统一触发，
-   * 各事件分支不再各写一份刷新组合。bootstrap.viewMode 是只读 val，
-   * 顶栏按钮文案据此显示，所以这里用 copy 换新快照而不是改字段。
+   * 全字段投影进 Store：机器、会话、模式、页面类型、代次。旧实现只取 viewMode，
+   * 其余下载即丢，身份改由点击回包和页面回报多处写入——那正是跨会话污染的来源。
+   * seq 是导航回合序号，用来丢弃迟到的 nav；gen 是全局代次，交给 Store 判新旧。
    */
+  private var lastNavSeq = 0L
+
   private fun onViewState(vs: ViewState) {
+    if (vs.seq > 0L && vs.seq <= lastNavSeq) return
+    lastNavSeq = maxOf(lastNavSeq, vs.seq)
     // 还没点过切换：忽略 Rust 报的 viewMode，始终按原生；点过之后才跟随用户选择。
     val effectiveMode = if (viewModeToggledThisSession) vs.viewMode else "native"
     if (bootstrap.viewMode != effectiveMode) {
       bootstrap = bootstrap.copy(viewMode = effectiveMode)
     }
-    // 这里只投影状态。重画统一由 applyNav 在 navAck 之后调度一次，
-    // 不再和点会话、回包各自拼一份渲染组合。
+    // 老插件不发 gen，退用 nav seq 当代次，保证每帧仍能投进 Store。
+    val gen = if (vs.gen > 0L) vs.gen else vs.seq
+    store.dispatch(
+      StateIntent.IdentityChanged(gen, SessionKey(vs.serverId, vs.sessionId), effectiveMode, vs.pageKind)
+    )
+    // 现有字段继续写，36 处调用点保持可用；B3 会改成只读 Store。
+    currentServerId = vs.serverId
+    currentSessionId = vs.sessionId
   }
 
   /**

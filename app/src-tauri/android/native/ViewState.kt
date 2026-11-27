@@ -13,6 +13,8 @@ import org.json.JSONObject
  */
 internal data class ViewState(
   val seq: Long = 0,
+  /** Rust 推事件统一带的全局代次，与 seq 的导航回合语义不同。 */
+  val gen: Long = 0,
   val serverId: String = "",
   val sessionId: String = "",
   val viewMode: String = "web",
@@ -26,6 +28,7 @@ internal data class ViewState(
       val mode = Json.str(o, "viewMode", "web")
       return ViewState(
         seq = Json.long(o, "seq"),
+        gen = Json.long(o, "gen"),
         serverId = Json.str(o, "serverId"),
         sessionId = Json.str(o, "sessionId"),
         viewMode = if (mode == "native") "native" else "web",

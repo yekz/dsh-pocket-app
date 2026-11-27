@@ -75,12 +75,12 @@ test('状态文案与错误文案分开，失败不再显示成跑完', () => {
 test('调用链把类型、机器名、工作区名传进弹窗', () => {
   const src = read(LEDGER);
   assert.match(src, /fun dialogKindOf\(/, '账本要明确类型的判定入口');
-  assert.match(src, /dialogKindOf\(session\)/, 'maybeAlert 调用类型判定');
+  assert.match(src, /dialogKindOf\(session, server\.id\)/, 'maybeAlert 调用类型判定，带机器维度');
   assert.match(src, /server\.name/, '机器名取自服务器快照');
   assert.match(src, /ws\.title/, '工作区名取自工作区快照');
   assert.match(
     src,
-    /SessionNoticeDialog\([\s\S]{0,400}dialogKindOf\(session\)/,
+    /SessionNoticeDialog\([\s\S]{0,400}dialogKindOf\(session, server\.id\)/,
     '弹窗构造参数要传明确类型',
   );
   assert.doesNotMatch(src, /val asking = stateOf\(session\)/, '不再把状态压成 asking 布尔值');

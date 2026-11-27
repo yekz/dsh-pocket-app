@@ -11,12 +11,12 @@ package com.yekz.dshpocket.native
  * 顺序不能换：先去重再判身份，才能让同一帧在所有会话都只处理一次；
  * 先判身份再去重，跨会话的旧帧会占用 gen，把当前会话的新帧挡掉。
  */
-internal data class SessionKey(val serverId: String = "", val sessionId: String = "") {
+data class SessionKey(val serverId: String = "", val sessionId: String = "") {
   val isEmpty: Boolean get() = serverId.isEmpty() && sessionId.isEmpty()
 }
 
 /** 业务域的显式状态。失败必须落到 [Failed]，不允许静默沿用旧值。 */
-internal sealed class Domain<out T> {
+sealed class Domain<out T> {
   object Idle : Domain<Nothing>()
   object Loading : Domain<Nothing>()
   data class Ready<T>(val value: T) : Domain<T>()
@@ -24,7 +24,7 @@ internal sealed class Domain<out T> {
 }
 
 /** 跨壳要保住的 UI 开合态。每帧变化的拖拽位移、滚动位置不在这里。 */
-internal data class ChromeState(
+data class ChromeState(
   val drawerOpen: Boolean = false,
   val rightOpen: Boolean = false,
   val chatOpen: Boolean = false,
@@ -33,7 +33,7 @@ internal data class ChromeState(
   val panelStack: List<String> = emptyList(),
 )
 
-internal data class NativeState(
+data class NativeState(
   val gen: Long = 0L,
   val identity: SessionKey = SessionKey(),
   val viewMode: String = "native",
@@ -47,7 +47,7 @@ internal data class NativeState(
 )
 
 /** 一次写入。身份与代次由投递方填写，Store 统一门控。 */
-internal sealed class StateIntent {
+sealed class StateIntent {
   abstract val gen: Long
   abstract val identity: SessionKey
 
@@ -79,7 +79,7 @@ internal sealed class StateIntent {
   ) : StateIntent()
 }
 
-internal class NativeStateStore {
+class NativeStateStore {
   var current: NativeState = NativeState()
     private set
 

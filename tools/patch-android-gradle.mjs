@@ -198,6 +198,7 @@ import androidx.core.view.WindowInsetsControllerCompat
 import com.yekz.dshpocket.native.ExitTracker
 import com.yekz.dshpocket.native.NativeShell
 import com.yekz.dshpocket.native.NativeShellBridge
+import com.yekz.dshpocket.native.NativeStateStore
 import com.yekz.dshpocket.native.NotifyPrefs
 import com.yekz.dshpocket.native.Theme
 import com.yekz.dshpocket.native.WebViewConfigurator
@@ -270,10 +271,12 @@ class MainActivity : TauriActivity() {
   private var webView: WebView? = null
   private var defaultUserAgent: String? = null
   private val notifyId = AtomicInteger(1000)
-  /** 抽屉开着的状态：返回键与左边缘接管条都要据此决定行为。 */
-  @Volatile private var drawerOpen = false
-  /** 右侧积分面板开着：返回键先收它（面板画在页面里，原生只记状态）。 */
-  @Volatile private var rightDrawerOpen = false
+  /** 抽屉开关只读壳的状态：Activity 不再存第二份镜像，避免返回键清错那一份。 */
+  private val drawerOpen: Boolean get() = shell?.isDrawerOpen() == true
+  /** 右侧积分面板同理，唯一状态在壳里。 */
+  private val rightDrawerOpen: Boolean get() = shell?.isRightDrawerOpen() == true
+  /** Activity 级状态家。日夜切换不重建 Activity，重挂壳时这个实例保留。 */
+  private var stateStore: NativeStateStore? = null
   /** 左边缘那条透明接管条：系统手势区里的触摸根本到不了 WebView，只能原生先接。 */
   private var edgeStrip: View? = null
   private var edgeStartX = 0f
@@ -508,7 +511,6 @@ class MainActivity : TauriActivity() {
     val web = webView ?: return
     shell?.unmount()
     shell = null
-    drawerOpen = false
     installNativeShell(web)
   }
 
@@ -581,6 +583,8 @@ class MainActivity : TauriActivity() {
     if (isFinishing) ExitTracker.markNormalExit()
     // diag 线程随 Activity 收尾，别让它在退出后空转。
     diagThread.quit()
+    stateStore?.clear()
+    stateStore = null
     super.onDestroy()
   }
 
@@ -698,7 +702,7 @@ class MainActivity : TauriActivity() {
       kept.attachWebView(view)
       return
     }
-    val created = NativeShell(this, decor)
+    val created = NativeShell(this, decor, stateStore ?: NativeStateStore().also { stateStore = it })
     created.mount()
     created.attachWebView(view)
     shell = created
@@ -731,19 +735,16 @@ class MainActivity : TauriActivity() {
       override fun handleOnBackPressed() {
         // 原生层的返回优先级：设置页 → 抽屉 → 交回系统。
         if (shell?.handleBack() == true) {
-          drawerOpen = false
           edgeStrip?.visibility = View.VISIBLE
           return
         }
         // 右侧积分面板是覆盖式的一层，压在抽屉之上：先收它。
         if (rightDrawerOpen) {
-          rightDrawerOpen = false
           shell?.markRightDrawer(false)
           webView?.evaluateJavascript("window.__pocketCloseRightDrawer && window.__pocketCloseRightDrawer()", null)
           return
         }
         if (drawerOpen) {
-          drawerOpen = false
           edgeStrip?.visibility = View.VISIBLE
           webView?.evaluateJavascript("window.__pocketCloseDrawer && window.__pocketCloseDrawer()", null)
           return
@@ -859,7 +860,6 @@ class MainActivity : TauriActivity() {
      */
     @JavascriptInterface
     fun setDrawerOpen(open: Boolean) {
-      drawerOpen = open
       runOnUiThread {
         val s = shell
         if (s == null) {
@@ -895,7 +895,6 @@ class MainActivity : TauriActivity() {
       runOnUiThread {
         val s = shell ?: return@runOnUiThread
         s.settle(open)
-        drawerOpen = s.isDrawerOpen()
         edgeStrip?.visibility = if (drawerOpen) View.GONE else View.VISIBLE
       }
     }
@@ -910,7 +909,6 @@ class MainActivity : TauriActivity() {
       val s = shell ?: return false
       runOnUiThread {
         s.openDrawer()
-        drawerOpen = true
         edgeStrip?.visibility = View.GONE
       }
       return true
@@ -941,7 +939,6 @@ class MainActivity : TauriActivity() {
      */
     @JavascriptInterface
     fun setRightDrawerOpen(open: Boolean) {
-      rightDrawerOpen = open
       runOnUiThread {
         shell?.markRightDrawer(open)
         // 面板开着时左边缘那条接管条要让开，否则贴边滑动会被它吃掉。
@@ -967,7 +964,6 @@ class MainActivity : TauriActivity() {
     fun rightOpen() {
       runOnUiThread {
         shell?.openRightDrawer()
-        rightDrawerOpen = true
         edgeStrip?.visibility = View.GONE
       }
     }
@@ -976,7 +972,6 @@ class MainActivity : TauriActivity() {
     fun rightClose() {
       runOnUiThread {
         shell?.closeRightDrawer()
-        rightDrawerOpen = false
         edgeStrip?.visibility = if (drawerOpen) View.GONE else View.VISIBLE
       }
     }
@@ -992,7 +987,6 @@ class MainActivity : TauriActivity() {
       runOnUiThread {
         val s = shell ?: return@runOnUiThread
         s.settleRight(open)
-        rightDrawerOpen = s.isRightDrawerOpen()
         edgeStrip?.visibility = if (rightDrawerOpen || drawerOpen) View.GONE else View.VISIBLE
       }
     }

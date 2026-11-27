@@ -317,7 +317,7 @@ test('会话失败信号：error 进 ERROR 态，点过后降回 IDLE', () => {
     'stateOf 要按 error 判 ERROR',
   );
   assert.ok(
-    shell.includes('wasActioned(session.id, session.updatedAt)'),
+    shell.includes('wasActioned(session.id, session.updatedAt, serverId)'),
     '点过的终态会话要能降回 IDLE',
   );
   assert.ok(shell.includes('fun markActioned('), '要有记「点过」的入口');

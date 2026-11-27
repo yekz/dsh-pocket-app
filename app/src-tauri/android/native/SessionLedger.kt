@@ -24,7 +24,11 @@ internal class SessionLedger(
   private val activity: Activity,
   private val host: LedgerHost,
 ) {
-  private val announced = HashMap<String, String>()
+  private val announced = HashMap<SessionKey, String>()
+
+  /** 账本一律按机器加会话索引：两台机器同 id 会话不能互相串已读、已点、提醒。 */
+  private fun keyOf(sessionId: String): SessionKey = SessionKey(host.currentServerId, sessionId)
+  private fun SessionKey.storageKey(): String = "$serverId|$sessionId"
   private val announcedPrefs by lazy {
     activity.getSharedPreferences("dsh_pocket_notice", android.content.Context.MODE_PRIVATE)
   }
@@ -34,14 +38,20 @@ internal class SessionLedger(
   private fun ensureAnnouncedLoaded() {
     if (announcedLoaded) return
     announcedLoaded = true
-    announcedPrefs.all.forEach { (id, sig) -> if (sig is String) announced[id] = sig }
+    announcedPrefs.all.forEach { (raw, sig) ->
+      if (sig !is String) return@forEach
+      val parts = raw.split('|', limit = 2)
+      val key = if (parts.size == 2) SessionKey(parts[0], parts[1]) else SessionKey("", raw)
+      announced[key] = sig
+    }
   }
 
   /** 记下「这个签名已经叫过」，同时落到磁盘，重启不再重放。 */
-  private fun rememberAnnounced(sessionId: String, sig: String) {
-    announced[sessionId] = sig
+  private fun rememberAnnounced(serverId: String, sessionId: String, sig: String) {
+    val key = SessionKey(serverId, sessionId)
+    announced[key] = sig
     if (announcedPrefs.all.size > 400) announcedPrefs.edit().clear().apply()
-    announcedPrefs.edit().putString(sessionId, sig).apply()
+    announcedPrefs.edit().putString(key.storageKey(), sig).apply()
   }
 
   /**
@@ -51,23 +61,26 @@ internal class SessionLedger(
    * 不去读宿主的「已读」状态——那条信息不在会话快照里，硬猜会把没看过的
    * 显示成看过了。看过就把它记进 seenAt，updatedAt 再变才会重新变蓝。
    */
-  private val seenAt = HashMap<String, Long>()
+  private val seenAt = HashMap<SessionKey, Long>()
 
   /** 一条会话是不是「已完成待查看」。 */
   fun awaitingReview(session: SessionRow): Boolean {
     if (session.running || session.blank) return false
     // 当前正在看的那条不算待查看：屏幕上就是它的内容。
-    if (session.id == host.currentSessionId) return false
+    if (keyOf(session.id).sessionId == host.currentSessionId &&
+      keyOf(session.id).serverId == host.currentServerId
+    ) return false
     val stamp = session.updatedAt
     if (stamp <= 0L) return false
-    return stamp > (seenAt[session.id] ?: 0L)
+    return stamp > (seenAt[keyOf(session.id)] ?: 0L)
   }
 
   /** 记下「这条看过了」：点开它、或者它自己的更新被我们看到时调用。 */
   fun markSeen(sessionId: String, stamp: Long) {
     if (sessionId.isEmpty() || stamp <= 0L) return
-    val old = seenAt[sessionId] ?: 0L
-    if (stamp > old) seenAt[sessionId] = stamp
+    val key = keyOf(sessionId)
+    val old = seenAt[key] ?: 0L
+    if (stamp > old) seenAt[key] = stamp
   }
 
   /**
@@ -76,7 +89,7 @@ internal class SessionLedger(
    * key 是会话 id（终态里 updatedAt 不再变，单凭 id 就够）。任务完成或失败后
    * 只要没点过，就一直留在「进行中」里让人看见；点过那一下才真正移出。
    */
-  private val actionedAt = HashMap<String, Long>()
+  private val actionedAt = HashMap<SessionKey, Long>()
 
   /**
    * 本轮 App 运行期间「见过它非空闲」的会话。
@@ -85,17 +98,20 @@ internal class SessionLedger(
    * 抽屉里几十条历史会话逐条都是终态，只按「没点过」判的话会一次性全涌进进行中
    * （0.3.119 真机就这么炸的）。所以只有这里登记过的会话，跑完才有资格留一次。
    */
-  private val engaged = HashSet<String>()
+  private val engaged = HashSet<SessionKey>()
 
   /** 这条会话本轮跑过没有（跑过才谈得上「跑完还没点」）。 */
-  fun wasEngaged(sessionId: String): Boolean = engaged.contains(sessionId)
+  fun wasEngaged(sessionId: String, serverId: String = host.currentServerId): Boolean =
+    engaged.contains(SessionKey(serverId, sessionId))
 
   /** 每份新快照登记一次：算出非空闲就算本轮跑过，登记一次就够。 */
   fun trackEngaged(next: SessionSnapshot) {
     for (server in next.servers) {
       for (ws in server.workspaces) {
         for (session in ws.sessions) {
-          if (session.id.isNotEmpty() && stateOf(session) != SessionState.IDLE) engaged.add(session.id)
+          if (session.id.isNotEmpty() && stateOf(session, server.id) != SessionState.IDLE) {
+            engaged.add(SessionKey(server.id, session.id))
+          }
         }
       }
     }
@@ -107,16 +123,17 @@ internal class SessionLedger(
    * 点击就作废、重新算没点过。`updatedAt` 取不到（0）时按 0 比——0 不大于记录，
    * 于是「点过」成立；旧写法要求 `stamp > 0L`，这类会话点多少次都出不去。
    */
-  fun wasActioned(sessionId: String, stamp: Long): Boolean {
-    val seen = actionedAt[sessionId] ?: return false
+  fun wasActioned(sessionId: String, stamp: Long, serverId: String = host.currentServerId): Boolean {
+    val seen = actionedAt[SessionKey(serverId, sessionId)] ?: return false
     return stamp <= seen
   }
 
   /** 记下「这条点过了」：从抽屉点开它时调用。只留更大的 stamp，别让旧轮次把新轮次盖掉。 */
   fun markActioned(sessionId: String, stamp: Long) {
     if (sessionId.isEmpty()) return
-    val old = actionedAt[sessionId]
-    if (old == null || stamp > old) actionedAt[sessionId] = stamp
+    val key = keyOf(sessionId)
+    val old = actionedAt[key]
+    if (old == null || stamp > old) actionedAt[key] = stamp
   }
 
   /**
@@ -127,10 +144,10 @@ internal class SessionLedger(
    * 不会跟在跑里的任务抢。一个人同时只能看一条会话，所以「正在看的这条」永远不算待查看——
    * 屏幕上就是它的内容，再标蓝等于让人反复确认自己正在看的东西。
    */
-  fun stateOf(session: SessionRow): SessionState = when {
+  fun stateOf(session: SessionRow, serverId: String = host.currentServerId): SessionState = when {
     session.waiting.isNotEmpty() -> SessionState.ASK
     // 失败信号：只在「没点过」时亮红叉，点开一次就降下去，别让人反复看同一个错。
-    session.error.isNotEmpty() && !wasActioned(session.id, session.updatedAt) -> SessionState.ERROR
+    session.error.isNotEmpty() && !wasActioned(session.id, session.updatedAt, serverId) -> SessionState.ERROR
     session.running -> SessionState.RUNNING
     awaitingReview(session) -> SessionState.REVIEW
     else -> SessionState.IDLE
@@ -146,8 +163,8 @@ internal class SessionLedger(
       for (ws in server.workspaces) {
         for (s in ws.sessions) {
           if (!s.blank && (
-              stateOf(s) != SessionState.IDLE ||
-                (wasEngaged(s.id) && !wasActioned(s.id, s.updatedAt))
+              stateOf(s, server.id) != SessionState.IDLE ||
+                (wasEngaged(s.id, server.id) && !wasActioned(s.id, s.updatedAt, server.id))
               )
           ) {
             out.add(Triple(server.id, server.platform, s))
@@ -189,7 +206,8 @@ internal class SessionLedger(
     for (server in next.servers) {
       for (ws in server.workspaces) {
         for (session in ws.sessions) {
-          if (!seenAt.containsKey(session.id)) seenAt[session.id] = session.updatedAt
+          val key = SessionKey(server.id, session.id)
+          if (!seenAt.containsKey(key)) seenAt[key] = session.updatedAt
         }
       }
     }
@@ -215,8 +233,8 @@ internal class SessionLedger(
     for (server in next.servers) {
       for (ws in server.workspaces) {
         for (session in ws.sessions) {
-          val sig = alertSignature(session) ?: continue
-          rememberAnnounced(session.id, sig)
+          val sig = alertSignature(session, server.id) ?: continue
+          rememberAnnounced(server.id, session.id, sig)
         }
       }
     }
@@ -224,7 +242,7 @@ internal class SessionLedger(
   }
 
   /** 这条会话「值得提醒」时的签名；空闲或正在跑返回 null（跑完了才算一件事）。 */
-  private fun alertSignature(session: SessionRow): String? = when (stateOf(session)) {
+  private fun alertSignature(session: SessionRow, serverId: String): String? = when (stateOf(session, serverId)) {
     SessionState.ASK -> "ask:${session.waiting}"
     SessionState.REVIEW -> "review:${session.updatedAt}"
     // 跑挂了也得叫一声：只在抽屉里画个红叉，人得自己想起来去翻。
@@ -233,7 +251,7 @@ internal class SessionLedger(
   }
 
   /** 这次提醒该走哪个通知渠道。 */
-  private fun noticeKindOf(session: SessionRow): String = when (stateOf(session)) {
+  private fun noticeKindOf(session: SessionRow, serverId: String): String = when (stateOf(session, serverId)) {
     SessionState.ASK -> session.waitKind.ifEmpty { "ask" }
     SessionState.REVIEW -> "done"
     SessionState.ERROR -> "error"
@@ -244,7 +262,7 @@ internal class SessionLedger(
    * 弹窗用哪种提醒类型。通知渠道是字符串（要传给系统通知），弹窗要的是
    * [NoticeKind] 这种明确类型：完成与失败不能再压成 asking:Boolean。
    */
-  private fun dialogKindOf(session: SessionRow): NoticeKind = when (stateOf(session)) {
+  private fun dialogKindOf(session: SessionRow, serverId: String): NoticeKind = when (stateOf(session, serverId)) {
     SessionState.ASK -> when (session.waitKind) {
       "plan" -> NoticeKind.PLAN
       "approval" -> NoticeKind.APPROVAL
@@ -281,15 +299,15 @@ internal class SessionLedger(
     for (server in next.servers) {
       for (ws in server.workspaces) {
         for (session in ws.sessions) {
-          if (session.blank || session.id == host.currentSessionId) continue
-          val sig = alertSignature(session) ?: continue
-          if (announced[session.id] == sig) continue
-          rememberAnnounced(session.id, sig)
+          if (session.blank || (server.id == host.currentServerId && session.id == host.currentSessionId)) continue
+          val sig = alertSignature(session, server.id) ?: continue
+          if (announced[SessionKey(server.id, session.id)] == sig) continue
+          rememberAnnounced(server.id, session.id, sig)
           alertShowing = true
           // 后台只有系统通知能叫人，前台已经有对话框，不重复响。
           // 正在看的那台也不发：页面自己那条轮询通道已经为它发过了。
           if (!foreground && server.id != host.currentServerId) {
-            val kind = noticeKindOf(session)
+            val kind = noticeKindOf(session, server.id)
             val text = noticeText(server, session, kind)
             NoticePost.post(activity, kind, text.first, text.second)
           }
@@ -300,7 +318,7 @@ internal class SessionLedger(
             host.shell,
             server.id,
             session,
-            dialogKindOf(session),
+            dialogKindOf(session, server.id),
             serverLabel,
             workspaceLabel,
           ) { alertShowing = false }.show()
