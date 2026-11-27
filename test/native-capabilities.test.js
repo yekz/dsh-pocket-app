@@ -508,6 +508,34 @@ test('modes.list 从宿主 agentPresets 读清单，并读当前会话的 preset
   assert.deepEqual(calls, ['roster', 'get:s1']);
 });
 
+test('modes.list 当前模式取投影，不被冻结的创建 header 带偏', async () => {
+  const calls = [];
+  const agentPresets = {
+    remoteExportList: async () => ({ presets: [
+      { id: 'standard', name: '标准模式', isDefault: true },
+      { id: 'minimal', name: '极简模式' },
+    ] }),
+    presetForSession: (session) => { calls.push('projection:' + session.id); return 'minimal'; },
+  };
+  const sessions = { get: () => ({ id: 's1', header: { agentPreset: 'standard' } }) };
+  const handler = createCapabilitiesHandler({ get: (n) => (n === 'agentPresets' ? agentPresets : n === 'sessions' ? sessions : null) });
+  const { data } = await post(handler, { action: 'modes.list', sessionId: 's1' });
+  assert.equal(data.ok, true);
+  assert.equal(data.current, 'minimal', 'select 记进投影后，芯片要读新值，不读创建时的 header');
+  assert.deepEqual(calls, ['projection:s1']);
+});
+
+test('投影读取抛错时退回 header，不让芯片变空', async () => {
+  const agentPresets = {
+    remoteExportList: async () => ({ presets: [{ id: 'standard', name: '标准模式', isDefault: true }] }),
+    presetForSession: () => { throw new Error('projection unavailable'); },
+  };
+  const sessions = { get: () => ({ id: 's1', header: { agentPreset: 'standard' } }) };
+  const handler = createCapabilitiesHandler({ get: (n) => (n === 'agentPresets' ? agentPresets : n === 'sessions' ? sessions : null) });
+  const { data } = await post(handler, { action: 'modes.list', sessionId: 's1' });
+  assert.equal(data.current, 'standard', '老宿主没有投影能力时仍用 header 兜底');
+});
+
 test('modes.list 没有直连服务时回退 gateway agentPresets.list', async () => {
   const seen = [];
   const gatewayImpl = async (req) => {
