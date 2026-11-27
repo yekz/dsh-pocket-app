@@ -75,7 +75,7 @@
 - **DSH 家目录**：`$DSH_HOME`（默认 `~/.dsh`），profile 通常是 `web` 或 `desktop`。插件装在 `$DSH_HOME/profiles/<profile>/node_modules/dsh-pocket`。pocket 自己的状态在 `$DSH_HOME/dsh-pocket/`（`settings.json`、`token`、`token-lan`）。
 - **公网入口**：自建 relay（`lib/relay-client.mjs` → `server/relay.mjs`）或 Tailcat 打洞直连。中继地址按实例标识固定，重启不变；Tailcat 的开关、配对与吊销在设置页。
 - **真机测试不是 CI**：`test/local/` 需要本机 3080 与真实隧道，失败必须红灯，不许降级成 skip。
-- **macOS 打包环境**（发版流程里写死）：`JAVA_HOME=/opt/homebrew/opt/openjdk@17`、`ANDROID_HOME=/opt/homebrew/share/android-commandlinetools`、`NDK_HOME=$ANDROID_HOME/ndk/27.0.12077973`；mac 与 android 构建不能并行。
+- **macOS 打包环境**（发版流程里写死）：`JAVA_HOME=/opt/homebrew/opt/openjdk@17`、`ANDROID_HOME=/opt/homebrew/share/android-commandlinetools`、`NDK_HOME=/opt/homebrew/share/android-commandlinetools/ndk/27.0.12077973`；mac 与 android 构建不能并行。三条 `export` 必须分三行写：同一条 `export` 里的 `$ANDROID_HOME` 在赋值前展开，会把 `NDK_HOME` 变成 `/ndk/...`，Tauri 报「Android NDK invalid」。详见 [发版流程](docs/部署/发版流程.md) 与 [PITFALLS §5.30](docs/CHANGE_CHECKLIST-PITFALLS.md)。
 - **安卓模拟器口径**：macOS 用 Android Studio 模拟器（AVD），不用 MuMu。Windows 实测机继续用 MuMu（`tools/mumu.mjs`、`127.0.0.1:16384`）。有无设备一律看 `adb devices`，发版门禁按铁律 21 走。
 - **远端**：`origin` = `git@gitee.com:yechonghuo/dsh-pocket.git`（主，HTTPS 无凭据，用 SSH）；`yekz` = `git@github.com:yekz/dsh-pocket.git`（镜像）。npm 包名仍是 `dsh-pocket`。
 - **桌面端差异**：DSH Desktop 的 advanced 模式不支持手机访问。桌面环境里更新/重启被禁用。`lib/index.js` 优先用 Electron 特征识别。旧 `desktopProfiles` / `desktopPnpm` 服务只作回退。

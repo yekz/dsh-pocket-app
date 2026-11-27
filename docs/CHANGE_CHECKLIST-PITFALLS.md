@@ -419,3 +419,10 @@
 - **根因**：`NativeInlinePanel.buildRow` 的 `hint` 在 `brand` 为空时回退到 `row.label`，`BrandMarks.canonical` 按子串把 `/claude-handoff` 命中 `claude`、`/coherence-auditor` 命中 `cohere`。`letter` 有 `takeIf { brand / mark 非空 }` 守卫，`brandMark` 没有，于是无品牌数据的行也拿到图标。同类第二次：上一次是 `ModelDecorations.groupOf(row.label)` 让命令行继承模型关键词配色，根因同为「模型专用推导在无品牌数据行上回退到 label」。
 - **判据**：守卫 `test/guards/model-panel-brand-icon.test.js` 断言 `hasBrandData` 同时包住 `BrandMark` 构造与首字母回退；模拟器上加号面板技能行无图标、不缩进，模型面板图标照旧。
 - **姿势**：先判 `brand / mark` 是否存在，再决定是否构造 `BrandMark`。`hint` 回退到 `label` 只在有品牌数据时成立，不能反过来用 label 推导品牌。面板行与模型行共用 `Row` 时，模型专属字段必须带存在性守卫。
+
+### 5.30 发版环境变量：NDK_HOME 变 `/ndk/...`，或 cc-rs 找不到 android clang
+
+- **现象**：发版时两次红灯。① `npm run android` 报 `failed to ensure Android environment: Android NDK invalid. Make sure the NDK_HOME environment variable has correct value.`，`env | grep NDK_HOME` 显示 `NDK_HOME=/ndk/27.0.12077973`。② 门禁 `cargo check --target aarch64-linux-android` 报 `cc-rs: failed to find tool "aarch64-linux-android-clang"`，即使 `NDK_HOME` 正确也失败。两个坑在 2026-11-27 发 0.3.265 时同轮命中。
+- **根因**：① shell 在一条 `export A=... B=$A` 里先展开全部右值再赋值，`$ANDROID_HOME` 取到的是旧值（空串），`NDK_HOME` 变成 `/ndk/...`。② `cc-rs` 只认 PATH 上的 `aarch64-linux-android-clang`。NDK 只带带 API 号的 `aarch64-linux-android24-clang`，不带无号版本；Gradle 与 Tauri 构建会自己注入工具链，单独跑 `cargo check` 不会。
+- **判据**：`env | grep -E 'NDK_HOME|ANDROID_HOME'` 里 `NDK_HOME` 必须是 `/opt/homebrew/share/android-commandlinetools/ndk/27.0.12077973`，不能是 `/ndk/...`；`cargo check --target aarch64-linux-android` 退出码 0 才算门禁过，不能拿 `cargo test --lib` 代替。
+- **姿势**：① 三条 `export` 分三行写，先 `ANDROID_HOME` 再 `NDK_HOME="$ANDROID_HOME/ndk/27.0.12077973"`，再补 `ANDROID_NDK_HOME="$NDK_HOME"`；不要把 `NDK_HOME` 写成相对 `$ANDROID_HOME` 的一条 `export`。② 单独跑 `cargo check` 前把 `$NDK_HOME/toolchains/llvm/prebuilt/darwin-x86_64/bin` 加进 `PATH`，并设 `CC_aarch64_linux_android=aarch64-linux-android24-clang`、`AR_aarch64_linux_android=llvm-ar`、`CARGO_TARGET_AARCH64_LINUX_ANDROID_LINKER=aarch64-linux-android24-clang`。③ 完整命令与位置写在 [发版流程 §1](部署/发版流程.md)；AGENTS.md §3 只留恒真路径与「必须分行」的边界，不复制整套 env。
