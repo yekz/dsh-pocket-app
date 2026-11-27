@@ -11,6 +11,7 @@ import android.view.View
 import android.view.ViewGroup
 import android.widget.FrameLayout
 import android.widget.LinearLayout
+import android.widget.ProgressBar
 import android.widget.ScrollView
 import android.widget.TextView
 
@@ -29,6 +30,7 @@ class NativeHomeView(private val activity: Activity, private val shell: ShellAct
   private val emptyBox = LinearLayout(activity).apply { orientation = LinearLayout.VERTICAL }
   private val recentBox = LinearLayout(activity).apply { orientation = LinearLayout.VERTICAL }
   private val art = HomeArt(activity)
+  private val loadingSpin = ProgressBar(activity).apply { isIndeterminate = true }
   private val emptyTitle = Theme.text(activity, 22f, Theme.palette(activity).ink, true)
   private val recentLabel = Theme.text(activity, 12f, Theme.palette(activity).muted)
   private val cardDot = View(activity)
@@ -47,6 +49,11 @@ class NativeHomeView(private val activity: Activity, private val shell: ShellAct
     emptyBox.addView(art, LinearLayout.LayoutParams(Theme.dp(activity, 168f), Theme.dp(activity, 132f)).apply {
       bottomMargin = Theme.dp(activity, 24f)
     })
+    // 冷启动恢复期间用转圈顶替插画；按钮留在原位，抽屉与顶底栏都不受影响。
+    loadingSpin.visibility = View.GONE
+    emptyBox.addView(loadingSpin, LinearLayout.LayoutParams(
+      Theme.dp(activity, 30f), Theme.dp(activity, 30f),
+    ).apply { bottomMargin = Theme.dp(activity, 24f) })
     emptyTitle.text = "还没有打开的会话"
     emptyTitle.gravity = Gravity.CENTER
     emptyBox.addView(emptyTitle, wrap().apply { bottomMargin = Theme.dp(activity, 32f) })
@@ -98,6 +105,16 @@ class NativeHomeView(private val activity: Activity, private val shell: ShellAct
     if (last == null) return
     cardName.text = last.third.title.ifBlank { "未命名会话" }
     cardMeta.text = listOf(server.ifBlank { "电脑" }, "dsh-pocket").joinToString(" · ")
+  }
+
+  /**
+   * 冷启动恢复期间的加载态。只换掉插画与标题，按钮仍在原位可点。
+   * 不往宿主加遮罩，用户随时能开抽屉或改用别的电脑。
+   */
+  fun setLoading(loading: Boolean) {
+    art.visibility = if (loading) View.GONE else View.VISIBLE
+    loadingSpin.visibility = if (loading) View.VISIBLE else View.GONE
+    emptyTitle.text = if (loading) "正在打开上次的会话…" else "还没有打开的会话"
   }
 
   private fun wrap() = LinearLayout.LayoutParams(
