@@ -402,8 +402,8 @@ test('原生产物下载路径与 Rust/JS 同源，且走已路由的 openExtern
   // 多机时必须按机器取槽位（A=127.0.0.1 / B=127.0.0.2），不能用全局 relayPort，
   // 否则机器 B 的产物链接打进 A 槽 → 下错文件或 401。
   assert.ok(
-    /LineRelay\.forMachine\(currentServerId\)/.test(shell),
-    '下载链接要按当前机器取对应中继槽位，不能只用全局 relayPort',
+    /LineRelay\.forMachine\(s\.id\)/.test(shell),
+    '产物事件要给每台机器各取中继槽位，不能只用当前机器或全局 relayPort',
   );
   assert.ok(
     /http:\/\/\$\{instance\.ip\}:\$port/.test(shell),

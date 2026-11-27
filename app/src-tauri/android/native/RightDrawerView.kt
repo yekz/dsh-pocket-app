@@ -81,7 +81,8 @@ class RightDrawerView(context: Context, private val shell: ShellActions) : Frame
   private var hostAt: Long = 0L
   private var artifactServers: List<ArtifactServer> = emptyList()
   /** 下载链接的回环基址（http://127.0.0.1:<relayPort>），由宿主在拿到中继端口后设进来。 */
-  private var artifactBaseUrl: String = ""
+  /** 每台机器各有回环端口，切机器后不能沿用事件到达时那一台的基址。 */
+  private var artifactBaseUrls: MutableMap<String, String> = HashMap()
 
   init {
     // 面板铺满全高，会盖到顶底栏那两行，也就会压到状态栏下面；让系统栏的 inset 变成内边距。
@@ -149,9 +150,9 @@ class RightDrawerView(context: Context, private val shell: ShellActions) : Frame
    * [servers] 是整份快照里的机器行，[baseUrl] 是本机回环绝对地址（http://127.0.0.1:<端口>）；
    * token 不在这里拼——LineRelay 会给每个请求自动补当前线路的 token。
    */
-  fun renderArtifacts(servers: List<ArtifactServer>, baseUrl: String) {
+  fun renderArtifacts(servers: List<ArtifactServer>, baseUrls: Map<String, String>) {
     artifactServers = servers
-    artifactBaseUrl = baseUrl
+    artifactBaseUrls = HashMap(baseUrls)
     paint()
   }
 
@@ -180,6 +181,10 @@ class RightDrawerView(context: Context, private val shell: ShellActions) : Frame
     val nodata = !useHost && data != null && data.optBoolean("nodata", false)
     // 产物区独立于积分存在：积分还没推来时，产物也该能单独画。
     val cur = currentArtifacts()
+    val git = cur?.project?.git ?: GitInfo()
+    val gitSig = "|G:" + git.error + ":" + git.truncated +
+      ":" + git.staged.joinToString("|") { it.code + it.path + it.abs } +
+      ":" + git.changed.joinToString("|") { it.code + it.path + it.abs }
     val artifactsSig = cur?.let { s ->
       val proj = s.project
       s.error + "|" + s.artifacts.joinToString("|") { it.path + ":" + it.name + ":" + it.source } +
@@ -201,7 +206,7 @@ class RightDrawerView(context: Context, private val shell: ShellActions) : Frame
     val totals = data?.optJSONObject("totals")
     val totalsStr = if (totals == null) "" else totals.toString()
     val sig = totalsStr + "|" + (data?.optJSONArray("groups")?.toString() ?: "") +
-      "|" + (data?.let { str(it, "status") } ?: "") + "|A:" + artifactsSig +
+      "|" + (data?.let { str(it, "status") } ?: "") + "|A:" + artifactsSig + gitSig +
       "|E:" + hostError + "|N:" + nodata
     if (sig == signature) {
       // 内容没变也要刷新两块标题行的时间，否则时间会冻在上一次重画那一刻。
@@ -221,8 +226,13 @@ class RightDrawerView(context: Context, private val shell: ShellActions) : Frame
       if (projectSection != null) body.addView(divider())
       body.addView(artifactsSection)
     }
-    if (nodata || hostError.isNotEmpty() || totals == null) {
+    val gitSection = gitSection(git, cur?.project)
+    if (gitSection != null) {
       if (projectSection != null || artifactsSection != null) body.addView(divider())
+      body.addView(gitSection)
+    }
+    if (nodata || hostError.isNotEmpty() || totals == null) {
+      if (projectSection != null || artifactsSection != null || gitSection != null) body.addView(divider())
       if (nodata) body.addView(nodataNote())
       else body.addView(note(if (hostError.isNotEmpty()) hostError else "还没有读到积分数据。"))
     } else {
@@ -235,10 +245,12 @@ class RightDrawerView(context: Context, private val shell: ShellActions) : Frame
   /** 内容没变时只改两块标题行的时间TextView，不重建列表（避免 2 秒整屏闪）。 */
   private fun refreshSectionTimes() {
     artifactTimeView?.text = if (artifactAt > 0L) clock(artifactAt) else ""
+    gitTimeView?.text = if (artifactAt > 0L) clock(artifactAt) else ""
     creditsTimeView?.text = if (creditsAt > 0L) clock(creditsAt) else ""
   }
 
   private var artifactTimeView: android.widget.TextView? = null
+  private var gitTimeView: android.widget.TextView? = null
   private var creditsTimeView: android.widget.TextView? = null
 
   /** 时间戳 → HH:mm。两条数据路各带各的，不再共用顶栏那一处。 */
@@ -316,6 +328,90 @@ class RightDrawerView(context: Context, private val shell: ShellActions) : Frame
       box.addView(artifactRow(a))
     }
     return box
+  }
+
+  /**
+   * Git 章节：画在积分上方，与产物 / 积分同级。
+   * 两组文件都来自同一份产物快照里的 project.git；取数失败只降级这一段。
+   */
+  private fun gitSection(git: GitInfo, proj: ProjectInfo?): View? {
+    if (git.staged.isEmpty() && git.changed.isEmpty() && git.error.isEmpty()) return null
+    val box = LinearLayout(context).apply {
+      orientation = LinearLayout.VERTICAL
+      setPadding(Theme.dp(context, 12f), Theme.dp(context, 18f), Theme.dp(context, 12f), Theme.dp(context, 10f))
+    }
+    box.addView(dash())
+    gitTimeView = Theme.text(context, 12f, p.muted, Theme.Face.MONO)
+    val total = git.staged.size + git.changed.size
+    val count = if (git.error.isNotEmpty()) "" else "$total 项" + if (git.truncated) "+" else ""
+    box.addView(sectionHead("Git", gitTimeView!!, count))
+    gitTimeView?.text = if (artifactAt > 0L) clock(artifactAt) else ""
+    if (git.error.isNotEmpty()) {
+      box.addView(note(git.error))
+      return box
+    }
+    box.addView(gitGroupHead("已暂存", git.staged.size))
+    if (git.staged.isEmpty()) box.addView(note("无"))
+    for (f in git.staged) box.addView(gitRow(f, proj, true))
+    box.addView(gitGroupHead("变更", git.changed.size))
+    if (git.changed.isEmpty()) box.addView(note("无"))
+    for (f in git.changed) box.addView(gitRow(f, proj, false))
+    if (git.truncated) box.addView(note("每组只显示前 50 项，还有更多改动"))
+    return box
+  }
+
+  /** Git 分组小标题：左组名，右计数。 */
+  private fun gitGroupHead(name: String, size: Int): View {
+    val row = LinearLayout(context).apply {
+      orientation = LinearLayout.HORIZONTAL
+      gravity = Gravity.CENTER_VERTICAL
+      setPadding(0, Theme.dp(context, 10f), Theme.dp(context, 12f), Theme.dp(context, 2f))
+    }
+    val label = Theme.text(context, 11f, p.muted, Theme.Face.SANS_BOLD)
+    label.text = name
+    row.addView(label, LinearLayout.LayoutParams(0, LayoutParams.WRAP_CONTENT, 1f))
+    val count = Theme.text(context, 11f, p.faint, Theme.Face.MONO)
+    count.text = "$size"
+    row.addView(count)
+    return row
+  }
+
+  /** 一行 Git 文件：状态字符 + 路径。点一下进 App 内预览看真实 git diff。 */
+  private fun gitRow(f: GitFile, proj: ProjectInfo?, staged: Boolean): View {
+    val row = LinearLayout(context).apply {
+      orientation = LinearLayout.HORIZONTAL
+      gravity = Gravity.CENTER_VERTICAL
+      setPadding(0, Theme.dp(context, 5f), 0, Theme.dp(context, 5f))
+    }
+    val badge = Theme.text(context, 10f, p.clayText, Theme.Face.MONO)
+    badge.text = f.code.ifBlank { "?" }
+    row.addView(badge, LinearLayout.LayoutParams(Theme.dp(context, 18f), LayoutParams.WRAP_CONTENT))
+    val name = Theme.text(context, 12.5f, p.ink, Theme.Face.MONO)
+    name.text = f.path.ifBlank { f.display }
+    name.isSingleLine = true
+    name.ellipsize = android.text.TextUtils.TruncateAt.END
+    row.addView(name, LinearLayout.LayoutParams(0, LayoutParams.WRAP_CONTENT, 1f))
+
+    val display = f.display.ifBlank { f.path.substringAfterLast('/') }
+    val baseUrl = artifactBaseUrls[shell.currentServerId].orEmpty()
+    if (baseUrl.isEmpty()) return row
+    // abs 由插件算好；旧快照缺 abs 时用项目信息的 cwd 兜底（git status 带 --relative）。
+    val base = proj?.cwd.orEmpty().trimEnd('/')
+    val abs = f.abs.ifBlank { if (base.isEmpty()) f.path else base + "/" + f.path }
+    if (abs.isEmpty()) return row
+    val scopeParam = if (staged) "&gitScope=staged" else "&gitScope=unstaged"
+    val preview = isPreviewable(display)
+    val url = if (preview) {
+      baseUrl.trimEnd('/') + ARTIFACT_PREVIEW_PATH +
+        "?path=" + Uri.encode(abs) + "&name=" + Uri.encode(display) + scopeParam
+    } else {
+      baseUrl.trimEnd('/') + FILE_DOWNLOAD_PATH +
+        "?path=" + Uri.encode(abs) + "&name=" + Uri.encode(display)
+    }
+    row.setOnClickListener {
+      if (preview) shell.showArtifactPreview(display, url) else shell.downloadArtifact(url, display)
+    }
+    return row
   }
 
   /** 积分章节（B 版）：与产物同级，陶土短线 + 标题行（积分 / 时间 / 渠道数）+ 原积分内容。 */
@@ -437,8 +533,9 @@ class RightDrawerView(context: Context, private val shell: ShellActions) : Frame
     }
     // 点击分流：代码 / Markdown 走 App 内预览 WebView，其它文件走系统 DownloadManager。
     // 两条 URL 的 token 都由 LineRelay 按当前线路自动补，这里不手拼（它也没有 token 明文）。
-    if (a.path.isNotEmpty() && artifactBaseUrl.isNotEmpty()) {
-      val base = artifactBaseUrl.trimEnd('/')
+    val baseUrl = artifactBaseUrls[shell.currentServerId].orEmpty()
+    if (a.path.isNotEmpty() && baseUrl.isNotEmpty()) {
+      val base = baseUrl.trimEnd('/')
       val display = a.name.ifBlank { a.path }
       if (isPreviewable(display)) {
         var url = base + ARTIFACT_PREVIEW_PATH +

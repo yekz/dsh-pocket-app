@@ -97,7 +97,8 @@ object NativeShellBridge {
     return reply
   }
 
-  fun submit(method: String, paramsJson: String = "{}"): CompletableFuture<String> =
+  /** 带信封的桥调用。需要代次与身份判据的调用点用这一条。 */
+  internal fun submitReply(method: String, paramsJson: String = "{}"): CompletableFuture<BridgeReply> =
     CompletableFuture.supplyAsync({
       val startedAt = System.currentTimeMillis()
       val out = try {
@@ -106,10 +107,11 @@ object NativeShellBridge {
         "{\"error\":\"bridge: " + (e.message ?: e.javaClass.simpleName) + "\"}"
       }
       record(method, startedAt, out)
-      // 拆掉信封再交给调用方：现有 33 处 whenComplete 不需要改，
-      // 需要代次判据的调用点改用 guarded(reply, store)。
-      BridgeReply.parse(out).body
+      BridgeReply.parse(out)
     }, worker)
+
+  fun submit(method: String, paramsJson: String = "{}"): CompletableFuture<String> =
+    submitReply(method, paramsJson).thenApply { it.body }
 
   fun callSync(method: String, paramsJson: String = "{}"): String =
     try {

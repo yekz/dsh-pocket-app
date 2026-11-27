@@ -1360,16 +1360,39 @@ class NativeShell(
     liveHandler.removeCallbacks(liveTimeout)
     liveHandler.postDelayed(liveTimeout, 15_000L)
     val body = JSONObject().put("sessionId", sessionId).toString()
-    NativeShellBridge.submit("shell.live", body).whenComplete { raw, err ->
+    NativeShellBridge.submitReply("shell.live", body).whenComplete { reply, err ->
       // 先认这条回包属于哪一次请求：旧会话回包晚到时，新会话的在途门与 15s 超时
       // 必须留着，否则新会话的轮询会堆在隧道里且再没有兜底释放（审计 M-31）。
       if (liveSessionId != sessionId) return@whenComplete
       liveInFlight = false
       liveHandler.removeCallbacks(liveTimeout)
       // 回包复核会话：慢链路上旧会话的回包不能落进新会话的计数/浮窗（审计 K3）。
-      if (err != null || raw == null || sessionId != currentSessionId) return@whenComplete
+      if (sessionId != currentSessionId) return@whenComplete
+      val gen = reply?.gen ?: 0L
+      val key = SessionKey(currentServerId, sessionId)
+      val reason = when {
+        err != null -> err.message ?: err.javaClass.simpleName
+        reply == null || reply.body.isEmpty() -> "桥没有返回内容"
+        else -> ""
+      }
+      // 失败必须写进状态机：静默 return 会让底栏与浮窗继续画上一会话的数字。
+      if (reason.isNotEmpty()) {
+        liveSnapshot = null
+        liveSnapshotSessionId = ""
+        footBar?.renderLive(null, null, null, "")
+        footBar?.renderGoal(false)
+        store.dispatch(StateIntent.DomainFailed(gen, key, "live", reason))
+        return@whenComplete
+      }
       // 一份 JSON 两处用：底栏只要计数，浮窗要明细，别为同一份数据发两次请求。
-      val snapshot = parseLiveSnapshot(raw) ?: return@whenComplete
+      val snapshot = parseLiveSnapshot(reply!!.body)
+      if (snapshot == null) {
+        liveSnapshot = null
+        liveSnapshotSessionId = ""
+        store.dispatch(StateIntent.DomainFailed(gen, key, "live", "读数解析失败"))
+        return@whenComplete
+      }
+      store.dispatch(StateIntent.DomainReady(gen, key, "live", snapshot))
       val todo = LiveCount(
         total = snapshot.todoTotal,
         completed = snapshot.todoCompleted,
@@ -1405,6 +1428,11 @@ class NativeShell(
   /** 按当前版式重画浮窗。读数每拍都变，但重播开启动画会让人觉得点错了。 */
   private fun syncLivePanel(animate: Boolean = false) {
     val panel = livePanel ?: return
+    // 上一会话的快照晚到时画空态，不让它带着旧任务/目标/团队数据出现在新会话。
+    if (liveSnapshotSessionId != currentSessionId) {
+      panel.open(LiveSnapshot(), isLandscape(), footBarHeight(), topBarHeight(), animate)
+      return
+    }
     panel.open(liveSnapshot ?: LiveSnapshot(), isLandscape(), footBarHeight(), topBarHeight(), animate)
   }
 
@@ -2972,11 +3000,15 @@ class NativeShell(
       }
       is ShellEvent.SessionsProgress -> applyReadProgress(event.row)
       is ShellEvent.Artifacts -> {
-        // 必须按当前机器取中继槽位：常驻多机时 A/B 各绑一个回环口，用全局 relayPort 会发错槽。
-        val instance = LineRelay.forMachine(currentServerId)
-        val port = instance.port()
-        val base = if (port > 0) "http://${instance.ip}:$port" else ""
-        rightDrawer?.renderArtifacts(event.servers, base)
+        // 常驻多机时 A/B 各绑一个回环口。事件到达时只算当前机器，切机器后
+        // URL 会继续指向旧端口，所以按机器各存一份，画的时候再取。
+        val baseUrls = HashMap<String, String>()
+        for (s in event.servers) {
+          val instance = LineRelay.forMachine(s.id)
+          val port = instance.port()
+          baseUrls[s.id] = if (port > 0) "http://${instance.ip}:$port" else ""
+        }
+        rightDrawer?.renderArtifacts(event.servers, baseUrls)
       }
       is ShellEvent.Credits -> {
         // 一次收齐全机器的积分快照；选哪台留给 applyHostCredits，切机器时复用同一条路。
