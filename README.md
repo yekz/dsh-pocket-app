@@ -12,7 +12,7 @@
   <a href="https://www.npmjs.com/package/dsh-pocket"><img alt="npm" src="https://img.shields.io/npm/v/dsh-pocket?color=4d6bfe&label=npm"></a>
   <a href="https://www.npmjs.com/package/dsh-pocket"><img alt="downloads" src="https://img.shields.io/npm/dm/dsh-pocket?color=4d6bfe"></a>
   <a href="https://github.com/shaobeichen/dsh-pocket/actions"><img alt="CI" src="https://github.com/shaobeichen/dsh-pocket/actions/workflows/release.yml/badge.svg"></a>
-  <a href="LICENSE"><img alt="License: MIT" src="https://img.shields.io/badge/license-GPL--2.0-red.svg"></a>
+  <a href="LICENSE"><img alt="License: GPL-2.0" src="https://img.shields.io/badge/license-GPL--2.0-red.svg"></a>
   <a href="https://github.com/shaobeichen/dsh-pocket/stargazers"><img alt="GitHub stars" src="https://img.shields.io/github/stars/shaobeichen/dsh-pocket"></a>
   <a href="https://awesome-dsh-plugin.com/zh/"><img alt="Awesome DSH Plugin" src="https://awesome-dsh-plugin.com/badge.svg"></a>
 </p>
@@ -205,7 +205,7 @@ Agent 跑完之后不必盯着屏幕——**任务完成 / 任务失败终止 / 
 | `lib/relay-protocol.mjs` | 中转线协议：9 字节帧头 + 二进制帧编解码（与 dsh-mobile-plugin v2 一致）                                                                                                           |
 | `lib/relay-headers.mjs` | 中转头处理：逐跳头剥离、`Host` 重建、`cf-connecting-ip` 派生                                                                                                                       |
 | `server/`            | 服务端部署件：`relay.mjs`（Node 单进程）+ nginx server 块 + systemd unit + 部署说明                                                                                                |
-| `lib/web-rpc.js`     | loopback RPC：`status` / `tunnel.start` / `tunnel.stop` / `lan.setEnabled` / `version` / `update` / `restart`                                                                      |
+| `lib/web-rpc.js`     | loopback RPC：`pocket.status` / `tunnel.start` / `tunnel.stop` / `lan.setEnabled` / `pocket.version` / `pocket.update` / `pocket.restart`                                                                      |
 | `client/`            | 设置页「手机访问」+ 移动端适配（dsh-web-mobile 移植）                                                                                                                              |
 | `bin/dsh-pocket.mjs` | CLI：局域网/公网模式，打印 URL + 二维码                                                                                                                                            |
 

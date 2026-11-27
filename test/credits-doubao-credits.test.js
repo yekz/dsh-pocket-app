@@ -11,7 +11,7 @@ const source = readFileSync(new URL('../client/credits-legacy.js', import.meta.u
 function sliceFn(name, next) {
   const a = source.indexOf('function ' + name)
   const b = source.indexOf(next, a)
-  assert.ok(a > 0 && b > a, 'client.js 里找不到函数 ' + name)
+  assert.ok(a > 0 && b > a, 'client/credits-legacy.js 里找不到函数 ' + name)
   return source.slice(a, b)
 }
 

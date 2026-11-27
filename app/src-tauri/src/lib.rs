@@ -1,10 +1,8 @@
 // DSH Pocket App 的 Rust 侧：地址簿持久化、线路探测、连接与后台回切。
 //
-// 一条记录最多两套入口：
-//   lan（http://192.168.x.x:3081 + 密码）——同一个 Wi-Fi 下最快；
-//   wan（https://xxx.trycloudflare.com + 密码）——出门在外走这条。
-// 连接策略：先探内网，通就用内网；不通退到公网；连着公网时每 10 秒回探内网，
-// 一旦内网通了自动切回去（用户在外面回到家不用手动点）。
+// 一台电脑最多三条线路：内网、中转、Tailcat。线路判定只走 line.rs 的统一抽象。
+// 连接优先内网；内网不通时按线路状态选可用的一条；连着外网时后台回探内网，
+// 内网恢复后再切回去（用户从外面回到家不用手动点）。
 
 use serde::{Deserialize, Serialize};
 use std::collections::HashMap;
@@ -320,10 +318,9 @@ fn reserve_webview_probe_seq(state: tauri::State<Shared>) -> u64 {
 
 /// WebView 侧 fetch 复核的结果回写 Rust 状态与心跳。
 ///
-/// 安全边界（当前态）：Tauri v1 没有 per-command ACL，generate_handler 注册的命令
-/// 对已加载的 webview 都可调用——本命令与 probe_now / set_lan_capable 同级，
-/// 没有新增任何网络监听面。安全靠三件事：id 必须在地址簿存在、字段白名单
-/// （ProbeStatusPatch）、以及 store_probe 的序号仲裁（慢的旧回写不覆盖新探测）。
+/// 安全边界：本命令与 probe_now / set_lan_capable 同级，没有新增网络监听面。
+/// 安全靠三件事：id 必须在地址簿存在、字段白名单（ProbeStatusPatch）、
+/// 以及 store_probe 的序号仲裁（慢的旧回写不覆盖新探测）。
 /// 不在应用层做 token 校验：现有命令都没有，引入会造成不一致。
 #[tauri::command]
 fn apply_webview_probe(app: AppHandle, state: tauri::State<Shared>, id: String, patch: ProbeStatusPatch) -> Result<LineStatus, String> {
@@ -2012,27 +2009,6 @@ const KIND_CREDITS: &str = "credits";
 const FILE_DOWNLOAD_PATH: &str = "/__dsh-pocket/file";
 /// 任务/子代理计数端点（与 lib/live.mjs 的 LIVE_PATH 同值，守卫测试盯着）。
 const LIVE_PATH: &str = "/__dsh-pocket/live";
-/// IPC 流式桥只放行本插件自己的 native 端点（精确路径，不是前缀）。
-/// 这个是安全边界：command 从前端收 path，不校验就会被当成任意 URL 的代理。
-/// 六条路径同走回环、同靠 `?token=<PIN>` 过鉴权；用精确集合，
-/// 避免放开 `/__dsh-pocket/native/` 下其它端点。
-fn native_stream_path_allowed(path: &str) -> bool {
-    matches!(
-        path,
-        "/__dsh-pocket/native/stream"
-            | "/__dsh-pocket/native/capabilities"
-            | "/__dsh-pocket/native/send"
-            | "/__dsh-pocket/native/history"
-            | "/__dsh-pocket/native/cancel"
-            | "/__dsh-pocket/native/round-summary"
-    )
-}
-
-/// native 流式转发地址：带 `?token=<PIN>` 一次性过鉴权，与 sessions_url 同构。
-fn native_stream_url(base: &str, pin: &str, path: &str) -> String {
-    format!("{}{}?token={}", base.trim_end_matches('/'), path, urlencode(pin.trim()))
-}
-
 /// 兜底聚合的间隔（秒）。改名/新建会话由 SSE 长连接即时唤醒，这里只兜住
 /// 「订阅断了还没重连上」的那段窗口，不再靠 10 秒轮询撑实时性。
 const SESSIONS_SYNC_SECS: u64 = 30;
@@ -2046,28 +2022,6 @@ const SESSIONS_STREAM_CONNECT_SECS: u64 = 5;
 const SESSIONS_STREAM_READ_SECS: u64 = 30;
 /// 一条 SSE 流断开后的重连退避（秒）：插件重启时要给它时间回来，也不该空转猛连。
 const SESSIONS_STREAM_RETRY_SECS: u64 = 3;
-/// 流式转发读超时（秒）。一轮流式响应最长约 120s，这里留足余量；
-/// SSE 是流式响应，不能设整体 timeout，只设单次读超时。
-const NATIVE_STREAM_READ_TIMEOUT_SECS: u64 = 130;
-/// 连续读超时的上限。流式响应可能长时间没数据，但不能无限等：
-/// 2 次 × 130s ≈ 260s 没有任何字节就放弃这条线，交给下一条候选。
-const NATIVE_STREAM_MAX_QUIET_READS: u32 = 2;
-
-/// 静默读数是否超预算。收到任何字节都要把计数清零。
-fn native_stream_quiet_exceeded(quiet: u32) -> bool {
-    quiet >= NATIVE_STREAM_MAX_QUIET_READS
-}
-
-/// 只有「收到过数据 + 正常 EOF」才算这条流成功。空响应体和中途读失败都要如实报错。
-fn native_stream_succeeded(clean_eof: bool, got_any: bool) -> bool {
-    clean_eof && got_any
-}
-
-/// Channel 每次 send 的载荷上限。Tauri 2 对 >=1024 字节的 InvokeResponseBody::Raw
-/// 走 fetch 通道（plugin:__TAURI_CHANNEL__|fetch），Android WebView 本地页上该通道
-/// 取不到数据，块会静默丢失（真机实测：后端读完 12670 字节，前端只拿到 195 字节）。
-/// 切成 <1024 强制走 eval 直注通道，该通道已在真机验证可用。
-const MAX_CHANNEL_CHUNK: usize = 512;
 /// 插件没有推流端点（404）时的退避（秒）：这类机器由 30 秒兜底轮询覆盖，
 /// 订阅线程按这个间隔慢重试，升级插件后一个周期内就能接上，绝不空转猛连。
 const SESSIONS_STREAM_OLD_PLUGIN_RETRY_SECS: u64 = 60;
@@ -4195,22 +4149,8 @@ pub(crate) fn new_session_inner(
     Ok(String::new())
 }
 
-/// 设置页「任务通知」开关：改的是**那台电脑插件**里的 notifyEnabled（会话结束/等你回答
-/// 时由插件弹通知），不是 App 本地状态——通知本来就从页面里发出，本地存一份没有意义。
-/// 走插件的 RPC 通道（与浏览器设置页同一条），因此需要带 PIN。
-#[tauri::command]
-fn notify_set(
-    app: AppHandle,
-    state: tauri::State<Shared>,
-    id: String,
-    on: bool,
-) -> Result<bool, String> {
-    let shared = state.inner().clone();
-    notify_set_inner(&app, &shared, &id, on)
-}
-
-/// `notify_set` 的实体。JNI 桥（原生设置页）与 IPC 命令都转发到这里——
-/// 复制一份实现迟早分叉，症状是「原生点了没反应、页面点正常」。
+/// 通知开关的实体。原生设置页经 JNI 桥调到这里，网页设置页那一份已撤掉——
+/// 通知开关只在原生侧维护，不在本地页再放一个开关。
 pub(crate) fn notify_set_inner(
     app: &AppHandle,
     shared: &Shared,
@@ -4280,22 +4220,7 @@ pub(crate) fn notify_set_inner(
     Ok(enabled)
 }
 
-/// 设置页「逐类型通知」开关：改的是**那台电脑插件**里的 notifyKinds[kind]。
-/// 与 notify_set 同一条 RPC 通道、同一份“.setEnabled”以外的 notify.setKind 端点；
-/// 复制一份转发逻辑会让原生页与网页设置页逐渐分叉，因此共用 sessions_candidates 等出口。
-#[tauri::command]
-fn notify_set_kind(
-    app: AppHandle,
-    state: tauri::State<Shared>,
-    id: String,
-    kind: String,
-    on: bool,
-) -> Result<bool, String> {
-    let shared = state.inner().clone();
-    notify_set_kind_inner(&app, &shared, &id, &kind, on)
-}
-
-/// `notify_set_kind` 的实体。JNI 桥（原生设置页）与 IPC 命令都转发到这里。
+/// 逐类型通知开关的实体。原生设置页经 JNI 桥调到这里，与通知总开关共用出口。
 pub(crate) fn notify_set_kind_inner(
     app: &AppHandle,
     shared: &Shared,
@@ -5160,12 +5085,6 @@ fn overview_resize(
     Ok(payload)
 }
 
-#[cfg(desktop)]
-#[tauri::command]
-fn overview_close(app: AppHandle, state: tauri::State<Shared>, label: String) -> Result<(), String> {
-    close_overview_cell(&app, state.inner(), &label)
-}
-
 #[cfg(mobile)]
 #[tauri::command]
 fn overview_all(_app: AppHandle, _state: tauri::State<Shared>) -> Result<Vec<String>, String> {
@@ -5196,12 +5115,6 @@ fn overview_resize(
     _index: usize,
     _fraction: f64,
 ) -> Result<serde_json::Value, String> {
-    Err("手机上没有会话全览".to_string())
-}
-
-#[cfg(mobile)]
-#[tauri::command]
-fn overview_close(_app: AppHandle, _state: tauri::State<Shared>, _label: String) -> Result<(), String> {
     Err("手机上没有会话全览".to_string())
 }
 
@@ -6763,133 +6676,6 @@ fn fetch_text(url: String, timeout_ms: Option<u64>) -> Result<String, String> {
         .call()
         .map_err(|e| format!("拉取失败：{e}"))?;
     res.into_string().map_err(|e| format!("读取失败：{e}"))
-}
-
-/// native 流式桥：把本地页的 native 端点 POST 转发到插件，
-/// 再把 SSE 响应用 Channel 逐块推回前端。
-///
-/// 动机与 fetch_text 相同（本地页在 tauri://localhost，直接 fetch 跨站会被 CORS 拦），
-/// 但 native 流是 SSE 长连接，不能像 fetch_text 那样整段返回，必须边读边推。
-///
-/// - path 只放行本插件的 native 精确路径，杜绝被当成任意 URL 代理；
-/// - 认证沿用 ?token=<PIN> + x-dsh-pocket-app（与会话快照同一套）；
-/// - 线路按 lan → tailcat → relay 排序，先通先用。
-#[tauri::command]
-fn pocket_fetch_stream(
-    state: tauri::State<Shared>,
-    id: String,
-    path: String,
-    body: String,
-    on_chunk: tauri::ipc::Channel<tauri::ipc::InvokeResponseBody>,
-) -> Result<(), String> {
-    if !native_stream_path_allowed(&path) {
-        return Err(format!("路径不在白名单：{path}"));
-    }
-    let candidates: Vec<(String, String, String)> = {
-        let st = state.lock().unwrap_or_else(|e| e.into_inner());
-        let server = st
-            .servers
-            .iter()
-            .find(|s| s.id == id)
-            .cloned()
-            .ok_or_else(|| "电脑不存在".to_string())?;
-        sessions_candidates(&server, st.status.get(&server.id))
-            .into_iter()
-            .map(|(channel, base, pin)| (channel.to_string(), base, pin))
-            .collect()
-    };
-    if candidates.is_empty() {
-        return Err("这台电脑当前没有可用线路".into());
-    }
-    crate::native_log::log(format!("[native流桥] 进入 path={path} id={id} 候选线路={}", candidates.len()));
-
-    let agent = ureq::AgentBuilder::new()
-        .timeout_connect(Duration::from_secs(SESSIONS_STREAM_CONNECT_SECS))
-        .timeout_read(Duration::from_secs(NATIVE_STREAM_READ_TIMEOUT_SECS))
-        .redirects(0)
-        .build();
-
-    let mut last_err = String::new();
-    for (channel, base, pin) in candidates {
-        // 每条线独立记错，别把上一条线的 HTTP 500 当成这条线空响应体的原因。
-        last_err.clear();
-        let url = native_stream_url(&base, &pin, &path);
-        let res = match app_tagged(agent.post(&url))
-            .set("content-type", "application/json")
-            .set("accept", "text/event-stream")
-            .send_string(&body)
-        {
-            Ok(res) => res,
-            Err(ureq::Error::Status(code, _)) => {
-                last_err = format!("{channel} HTTP {code}");
-                continue;
-            }
-            Err(e) => {
-                last_err = format!("{channel} {e}");
-                continue;
-            }
-        };
-        // 读到第一块就认为这条线可用，之后把整条流推完。
-        let http_status = res.status();
-        let mut reader = res.into_reader();
-        let mut buf = [0u8; 4096];
-        let mut got_any = false;
-        let mut clean_eof = false;
-        let mut quiet = 0u32;
-        let mut total = 0usize;
-        loop {
-            match reader.read(&mut buf) {
-                Ok(0) => {
-                    clean_eof = true;
-                    break;
-                }
-                Ok(n) => {
-                    got_any = true;
-                    quiet = 0;
-                    total += n;
-                    // 强制切成 <1024 的小块走 eval 直注通道：>=1024 的块走 fetch 通道，
-                    // 在 Android WebView 本地页会整块丢失（真机实测丢 12475/12670 字节）。
-                    // 前端按字节拼回流，碎片落在 SSE 行中间也不影响解析，只要顺序不变。
-                    for piece in buf[..n].chunks(MAX_CHANNEL_CHUNK) {
-                        if on_chunk
-                            .send(tauri::ipc::InvokeResponseBody::Raw(piece.to_vec()))
-                            .is_err()
-                        {
-                            crate::native_log::log(format!("[native流桥] {channel} 前端已断开，停止推送（累计 {total} 字节）"));
-                            return Ok(()); // 前端已断开（比如取消发送），停止推送。
-                        }
-                    }
-                }
-                Err(e) if matches!(e.kind(), std::io::ErrorKind::TimedOut | std::io::ErrorKind::WouldBlock) => {
-                    // SSE 允许长时间无数据，但必须有界：连续超时超预算就收线，
-                    // 否则服务端静默挂住时这条命令永远不返回。
-                    quiet += 1;
-                    if native_stream_quiet_exceeded(quiet) {
-                        last_err = format!("{channel} 连续 {quiet} 次读超时，停止等待");
-                        break;
-                    }
-                    continue;
-                }
-                Err(e) => {
-                    // 中途读失败也是失败：已推出的字节不能让调用方以为整条流完整到达。
-                    last_err = format!("{channel} 读失败：{e}");
-                    break;
-                }
-            }
-        }
-        crate::native_log::log(format!(
-            "[native流桥] {channel} 读完 HTTP {http_status}，累计 {total} 字节，got_any={got_any}，clean_eof={clean_eof}，quiet={quiet}"
-        ));
-        if native_stream_succeeded(clean_eof, got_any) {
-            return Ok(());
-        }
-        // 空响应体 / 超时耗尽 / 中途读失败：如实报错，主循环再试下一条候选线路。
-        if last_err.is_empty() {
-            last_err = format!("{channel} 空响应体或未完整读完（累计 {total} 字节）");
-        }
-        continue;
-    }
-    Err(format!("native 流式转发失败：{last_err}"))
 }
 
 /// 交给系统打开链接：Android 上是 ACTION_VIEW（.apk 会先下载再拉起安装器）。
@@ -9372,7 +9158,7 @@ const REMOTE_FACADE_JS: &str = r#"
   };
 
   // ---------- 右侧栏：积分（向左滑拉开、向右滑关闭，跟手） ----------
-  // 数据只读 dsh-connect-credits 自己写在 window.__DCC_CREDITS__ 上的结构化快照
+  // 数据只读本包 client 写在 window.__DCC_CREDITS__ 上的结构化快照
   // （它每次渲染都刷新一次，带 at 时间戳）。这里不重拉任何接口：积分要过宿主同源鉴权、
   // 还有账号级的限流语义，自己再算一遍必然和宿主面板对不上。
   // 面板开着时每 2 秒比一次 at，变了就重画；关掉就停表，不留定时器。
@@ -9653,7 +9439,7 @@ const REMOTE_FACADE_JS: &str = r#"
       var empty = text('div', 'pr-empty');
       empty.appendChild(document.createTextNode('还没有读到积分数据。'));
       empty.appendChild(document.createElement('br'));
-      empty.appendChild(document.createTextNode('这台机器没装 dsh-connect-credits，或者插件还没加载完。'));
+      empty.appendChild(document.createTextNode('本包积分模块还没加载完，或插件版本过旧。'));
       rCreditsBody.appendChild(empty);
       return;
     }
@@ -9894,11 +9680,10 @@ pub fn run() {
             overview_state,
             overview_layout,
             overview_resize,
-            overview_close,
             probe_now,
             reserve_webview_probe_seq,
             apply_webview_probe,
-            sessions_refresh, notify_set, notify_set_kind,
+            sessions_refresh,
             open_session,
             set_lan_capable,
             notify_network_changed,
@@ -9907,7 +9692,6 @@ pub fn run() {
             app_version,
             app_platform,
             fetch_text,
-            pocket_fetch_stream,
             open_external,
             get_view_mode,
             set_view_mode

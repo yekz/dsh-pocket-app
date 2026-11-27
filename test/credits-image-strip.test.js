@@ -2,7 +2,7 @@
 //
 // 取图口径照 dsh-mobile-plugin：会话事件窗口里的图片块只带 attachment 引用，
 // 清单要从事件里折，字节另取。这里测两件事——
-//   ① 折清单的那几个纯函数（从 client.js 里切出来跑，不依赖 DOM）；
+//   ① 折清单的那几个纯函数（从 client/credits-legacy.js 里切出来跑，不依赖 DOM）；
 //   ② 组装侧确实挂在 composer 卡片上、走客户端服务取 URL、并按引用去重缓存。
 import assert from 'node:assert/strict'
 import { readFileSync } from 'node:fs'
@@ -15,7 +15,7 @@ const START = 'function isImageAttachment'
 const END = '// 取可显示的 URL'
 const startAt = source.indexOf(START)
 const endAt = source.indexOf(END)
-assert.ok(startAt > 0 && endAt > startAt, 'client.js 里找不到图片块聚合函数')
+assert.ok(startAt > 0 && endAt > startAt, 'client/credits-legacy.js 里找不到图片块聚合函数')
 
 const harness = new Function(
   'var IMAGE_STRIP_LIMIT = 30;' +

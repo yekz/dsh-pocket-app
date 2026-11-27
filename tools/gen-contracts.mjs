@@ -1,17 +1,14 @@
-// 契约生成器：从 contracts/domains/*.json 生成三端常量。
+// 契约生成器：从 contracts/domains/*.json 生成 JS / Kotlin 常量。
 // 生成物禁手改。改事实只改域文件，然后跑 npm run gen:contracts。
 import { mkdirSync, readFileSync, writeFileSync } from 'node:fs';
 import { dirname, join } from 'node:path';
 import { loadContract, symbolOf } from './contract.mjs';
 
-const HEADER = (lang) => {
-  const mark = lang === 'rust' || lang === 'kotlin' ? '//' : '//';
-  return [
-    `${mark} GEN:BLOCK contract — 禁手改。事实源：contracts/domains/*.json`,
-    `${mark} 生成命令：npm run gen:contracts；新鲜度守卫：test/guards/contract-freshness.test.js`,
-    '',
-  ].join('\n');
-};
+const HEADER = () => [
+  '// GEN:BLOCK contract — 禁手改。事实源：contracts/domains/*.json',
+  '// 生成命令：npm run gen:contracts；新鲜度守卫：test/guards/contract-freshness.test.js',
+  '',
+].join('\n');
 
 function codeFacts(contract) {
   return Object.entries(contract.facts).filter(([key]) => !key.startsWith('linkage.'));
@@ -22,18 +19,6 @@ function jsValue(value) {
   return JSON.stringify(value);
 }
 
-function rustValue(value) {
-  if (Array.isArray(value)) return `&[${value.map((v) => JSON.stringify(v)).join(', ')}]`;
-  if (typeof value === 'number') return String(value);
-  return JSON.stringify(value);
-}
-
-function rustType(value) {
-  if (Array.isArray(value)) return '&[&str]';
-  if (typeof value === 'number') return 'i64';
-  return '&str';
-}
-
 function kotlinValue(value) {
   if (Array.isArray(value)) return `listOf(${value.map((v) => JSON.stringify(v)).join(', ')})`;
   if (typeof value === 'number') return String(value);
@@ -41,23 +26,15 @@ function kotlinValue(value) {
 }
 
 function renderJs(contract) {
-  const lines = [HEADER('js')];
+  const lines = [HEADER()];
   for (const [key, value] of codeFacts(contract)) {
     lines.push(`export const ${symbolOf(key)} = ${jsValue(value)};`);
   }
   return `${lines.join('\n')}\n`;
 }
 
-function renderRust(contract) {
-  const lines = [HEADER('rust')];
-  for (const [key, value] of codeFacts(contract)) {
-    lines.push(`pub const ${symbolOf(key)}: ${rustType(value)} = ${rustValue(value)};`);
-  }
-  return `${lines.join('\n')}\n`;
-}
-
 function renderKotlin(contract) {
-  const lines = [HEADER('kotlin'), 'object GeneratedContracts {'];
+  const lines = [HEADER(), 'object GeneratedContracts {'];
   for (const [key, value] of codeFacts(contract)) {
     const modifier = Array.isArray(value) ? 'val' : 'const val';
     const type = Array.isArray(value) ? '' : (typeof value === 'number' ? ': Int' : ': String');
@@ -73,7 +50,6 @@ export function renderAll(contract) {
     'lib/generated/contracts.mjs': js,
     // client 不得 import lib，由同一契约生成 client 自己的副本。
     'client/contracts.generated.js': js,
-    'app/src-tauri/src/generated/contracts.rs': renderRust(contract),
     'app/src-tauri/android/native/GeneratedContracts.kt': renderKotlin(contract),
   };
 }

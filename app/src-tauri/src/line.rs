@@ -324,20 +324,6 @@ fn http_probe_with(entry: &str, pin: &str, timeout_ms: Option<u64>) -> LineProbe
 /// 一次整轮探测的结果：每条线一格。
 pub type LineProbes = BTreeMap<LineId, LineProbe>;
 
-/// 从一条 `LineStatus` 的拆列字段还原一格探测结果。
-///
-/// 只在自动回切这类「已经有状态、不想再探一次」的地方用。
-/// 正式探测走 [`LineAdapter::measure`]，不经过这里。
-pub fn to_line_probe(ok: bool, ms: u64, note: &str, conn_ms: Option<u64>) -> LineProbe {
-    LineProbe {
-        ok,
-        ms,
-        note: note.to_string(),
-        conn_ms,
-        plugin_rev: String::new(),
-    }
-}
-
 /// 按优先级把整轮探测跑完。
 ///
 /// 三条线并发探——串行会让一轮最坏耗时变成三条超时相加，比轮询间隔还长。

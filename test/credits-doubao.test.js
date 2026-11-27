@@ -17,13 +17,13 @@ const START = 'var DOUBAO_QUOTA_URL'
 const END = 'function buildGroups'
 const startAt = source.indexOf(START)
 const endAt = source.indexOf(END, startAt)
-assert.ok(startAt > 0 && endAt > startAt, 'client.js 里找不到豆包数据源代码块')
+assert.ok(startAt > 0 && endAt > startAt, 'client/credits-legacy.js 里找不到豆包数据源代码块')
 
 // 依赖的纯函数从源码原文切片，保证测的是真正跑在生产里的实现。
 function sliceFn(name, next) {
   const a = source.indexOf('function ' + name)
   const b = source.indexOf(next, a)
-  assert.ok(a > 0 && b > a, 'client.js 里找不到函数 ' + name)
+  assert.ok(a > 0 && b > a, 'client/credits-legacy.js 里找不到函数 ' + name)
   return source.slice(a, b)
 }
 const helpers =

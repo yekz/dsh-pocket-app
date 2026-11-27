@@ -84,13 +84,8 @@ async function fetchManifest() {
   const data = JSON.parse(raw);
   if (!data || !data.version) throw new Error('更新清单缺字段');
   const files = data.files && typeof data.files === 'object' ? data.files : {};
-  // 顶层 url/size/sha256 是给「最早那版只有单文件清单」的 App 用的兼容字段，
-  // 而那个单文件永远只有一个东西：Android 的 APK。
-  // 所以它只能给 Android 兜底——否则桌面端会因为清单里没有 macos 包而
-  // 退到顶层字段，拿 APK 的版本号去比，弹出「电脑端有安卓更新」这种荒唐提示。
   const pick = await platformKey();
-  const legacy = pick === 'android' && data.url ? { url: data.url, size: data.size, sha256: data.sha256 } : null;
-  const file = (pick && files[pick]) || legacy;
+  const file = pick ? files[pick] : null;
   return {
     latest: String(data.version),
     notes: String(data.notes || ''),

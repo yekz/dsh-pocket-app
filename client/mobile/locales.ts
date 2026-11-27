@@ -4,19 +4,16 @@ export const NS = 'pocketMobileNav'
 /** Simplified Chinese dictionary (the key-set source of truth). */
 export const zh = {
   'open': '打开目录',
-  'close': '收起目录',
-  'backdrop': '点击关闭目录',
   'sessionLog': '导出会话日志',
   'files': '文件浏览',
   'copy': '复制',
+  // 与 pocket 词典的 copied 文本保持一致（test/guards/client-contract-ssot.test.js 钉住）。
   'copied': '已复制',
 } as const
 
 /** English dictionary, key-identical to the Chinese source of truth. */
 export const en: Record<MobileNavKey, string> = {
   'open': 'Open directory',
-  'close': 'Close directory',
-  'backdrop': 'Click to close directory',
   'sessionLog': 'Session log',
   'files': 'Files',
   'copy': 'Copy',

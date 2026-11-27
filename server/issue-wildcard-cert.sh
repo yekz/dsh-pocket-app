@@ -48,4 +48,3 @@ echo
 echo "接下来（不需要 root）："
 echo "  1) nginx 站点改用 /etc/nginx/ssl/${DOMAIN}/ 这张证书，server_name 加 *.${DOMAIN}"
 echo "  2) relay.env 里 RELAY_DEVICE_DOMAIN=${DOMAIN}"
-echo "  3) bash /www/wwwroot/dsh-pocket/relay/restart.sh"

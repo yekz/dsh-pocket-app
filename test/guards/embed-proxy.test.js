@@ -35,16 +35,17 @@ test('主进程不引用 shell-embed', () => {
   assert.doesNotMatch(read('app/src/main.js'), /shell-embed/, '主进程不得重新接回嵌入壳');
 });
 
-test('generate_handler 登记的命令都在权限清单里（漏一个就有一块功能瘫掉）', () => {
+test('generate_handler 登记的命令都在清单里（漏一个就有一块功能瘫掉）', () => {
   const lib = read('app/src-tauri/src/lib.rs');
+  // 这张清单只供守卫比对，不是运行时授权表；文件缺失时不去读生成物或旧文件。
   const permission = read('app/src-tauri/permissions/remote-embed.toml');
   const block = /invoke_handler\(tauri::generate_handler!\[([\s\S]*?)\]\)/.exec(lib)?.[1] ?? '';
   const commands = block.split(',').map((s) => s.trim()).filter(Boolean);
   assert.ok(commands.length > 10, '命令表解析失败，守卫会变成空转');
   for (const cmd of commands) {
-    assert.ok(permission.includes(`"${cmd}"`), `权限文件缺少命令 ${cmd}`);
+    assert.ok(permission.includes(`"${cmd}"`), `清单缺少命令 ${cmd}`);
   }
-  assert.ok(permission.includes('"pocket_fetch_stream"'), '流式桥命令必须保留');
+  assert.doesNotMatch(permission, /"pocket_fetch_stream"/, '退役的流式桥命令不得回到清单');
   assert.ok(permission.includes('"get_view_mode"'), '视图模式读命令必须保留');
   assert.ok(permission.includes('"set_view_mode"'), '视图模式写命令必须保留');
 });

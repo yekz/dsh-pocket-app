@@ -1,7 +1,7 @@
 #!/usr/bin/env node
 // asar 工具：读取 header、提取单文件、替换单文件后重打包、校验。
 // 用途：为「安卓抽屉任务进度 + 子代理树 → DSH 左侧会话列表行内常驻 UI」落地时
-// 安全地改动 D:\dsh\resources\app.asar 内的 dsh-client-ui-workspace/lib/client.js。
+// 安全地改动 <DSH 安装目录>/resources/app.asar 内的 dsh-client-ui-workspace/lib/client.js。
 //
 // 为什么自己写而不装 @electron/asar：本机离线风险高，且原 asar 21717 个文件全部带
 // SHA256 完整性哈希（Electron 读取时逐文件校验，块大小 4MB）。自己打包可以原样搬 header、

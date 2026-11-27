@@ -72,7 +72,7 @@
 
 ## Approaches（考虑过的方式）
 
-1. **复活已退役的 iframe / 嵌入模式**：`shell-embed.js` 还在、但守卫
+1. **复活已退役的 iframe / 嵌入模式**：`shell-embed.js` 已删除，守卫
    `test/guards/embed-wiring.test.js` 主动禁止接回，且明文 http 下跨站 cookie 带不上
    （`SameSite=None` 必须 `Secure`）。否决。
 2. **把 `st.split` 一维横排的格子从「机器」改成「会话」**：改动最小，但 12 个会话

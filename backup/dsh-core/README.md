@@ -58,28 +58,25 @@ node tools/apply-dsh-sidebar-patch.mjs --restore
 手工回退（Windows 示例）：
 
 ```powershell
-Copy-Item 'E:\projects\dsh-pocket\backup\dsh-core\original\app.asar.original' 'D:\dsh\resources\app.asar' -Force
+Copy-Item 'backup/dsh-core/original/app.asar.original' '<DSH 安装目录>\resources\app.asar' -Force
 ```
 
 macOS 手工回退还要把 `Info.plist` 的 asar 头哈希改回原值。回退后必须完整退出并重开 DSH，不要只按 Cmd+R。
 
 ## 三、从原版 client.js 重新生成补丁包
 
-```powershell
-$node='C:\Program Files\nodejs\node.exe'
-$r='E:\projects\dsh-pocket\backup\dsh-core\repack'
-$w='E:\projects\dsh-pocket\backup\dsh-core\work'
-& $node "$r\patch.mjs"
-& $node "$r\asar.mjs" pack 'D:\dsh\resources\app.asar' 'dsh/node_modules/@deepseek-ai/dsh-client-ui-workspace/lib/client.js' "$w\client.js.patched" "$w\app.asar.patched"
-& $node "$r\asar.mjs" verify "$w\app.asar.patched" 'dsh/node_modules/@deepseek-ai/dsh-client-ui-workspace/lib/client.js' "$w\client.js.patched"
+```bash
+node backup/dsh-core/repack/patch.mjs
+node backup/dsh-core/repack/asar.mjs pack '<DSH 安装目录>/resources/app.asar' 'dsh/node_modules/@deepseek-ai/dsh-client-ui-workspace/lib/client.js' backup/dsh-core/work/client.js.patched backup/dsh-core/work/app.asar.patched
+node backup/dsh-core/repack/asar.mjs verify backup/dsh-core/work/app.asar.patched 'dsh/node_modules/@deepseek-ai/dsh-client-ui-workspace/lib/client.js' backup/dsh-core/work/client.js.patched
 ```
 
 `verify` 必须打印 `MATCH=true` 与 `INTEGRITY_OK=true`，否则不要安装。
-安装＝把 `work/app.asar.patched` 覆盖到 `D:\dsh\resources\app.asar`，再重载界面。
+安装＝把 `backup/dsh-core/work/app.asar.patched` 覆盖到 `<DSH 安装目录>/resources/app.asar`，再重载界面。
 
 ## 四、环境事实（踩过的坑）
 
-1. asar 内路径不能用原生 `Copy-Item` / `Test-Path`（报「找不到路径」）。读文件用 `D:\dsh\DeepSeek Harness.exe` + `ELECTRON_RUN_AS_NODE=1` 跑 node 脚本（asar shim 生效）；自己解析 header 时设 `process.noAsar=true`，但**不能**用带 noAsar 的进程列 asar 内目录（readdir 报 ENOENT）。
+1. asar 内路径不能用原生 `Copy-Item` / `Test-Path`（报「找不到路径」）。读文件用 `<DSH 安装目录>/DeepSeek Harness.exe` + `ELECTRON_RUN_AS_NODE=1` 跑 node 脚本（asar shim 生效）；自己解析 header 时设 `process.noAsar=true`，但**不能**用带 noAsar 的进程列 asar 内目录（readdir 报 ENOENT）。
 2. asar header 是 pickle：`[0..8)` 是 size pickle；header pickle 内依次为 `payloadLen`、`jsonLen`、JSON。`JSON.parse` 必须跳过前 4 字节长度前缀，否则报 `Unexpected token 'P'`。
 3. 条目 `offset` 是**相对数据区起点**（`dataStart=12+payloadLen`）的偏移，不是文件绝对偏移。写成绝对偏移会让重打包后的包「header 里的哈希对、按 offset 读出来的字节是别人的」。
 4. 目标文件全部带 integrity（整文件 SHA256 + 每 4194304 B 块 SHA256），改内容必须同时重算，否则 Electron 拒绝加载。
@@ -94,4 +91,4 @@ $w='E:\projects\dsh-pocket\backup\dsh-core\work'
 - 分格进度条：一格一件事，完成格 `#29C258`、进行中格主题色、剩余轨道色；超过 14 格退化为连续条。
 - 子代理树：只列在跑的，全部显示不折叠，每行带各自已进行时长与缩进折线；点节点打开子会话，点行其余位置仍打开父会话。
 
-口径与样式来源＝安卓原生抽屉（`app/src-tauri/android/native/DrawerView.kt`、`SegmentBar.kt`），设计定稿＝`.huashu-design/app-design/archive/progress-tree/proto/02-inline.html`。
+口径与样式来源＝安卓原生抽屉（`app/src-tauri/android/native/DrawerView.kt`、`SegmentBar.kt`），设计定稿＝`design/app-design/archive/progress-tree/proto/02-inline.html`。

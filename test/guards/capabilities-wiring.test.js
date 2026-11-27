@@ -9,7 +9,7 @@ const read = (p) => readFileSync(new URL(`../../${p}`, import.meta.url), 'utf8')
 const exists = (p) => existsSync(new URL(`../../${p}`, import.meta.url));
 
 test('聊天页能力 UI 文件已删除', () => {
-  for (const file of ['app/src/chat.jsx', 'app/src/capabilities.js', 'app/src/ipc-fetch.js']) {
+  for (const file of ['app/src/capabilities.js', 'app/src/ipc-fetch.js']) {
     assert.equal(exists(file), false, `${file} 不应存在`);
   }
 });

@@ -1,22 +1,22 @@
 # DSH Pocket App（Tauri v2）
 
-把电脑上的 DSH 装进口袋：一台手机/桌面客户端，管理多台电脑，**内网优先、公网兜底、回家自动切回内网**。
+把电脑上的 DSH 装进口袋：一台手机/桌面客户端，管理多台电脑，**内网优先、中转/Tailcat 兜底、回家自动切回内网**。
 
 ## 它能做什么
 
-- **地址簿**：一台电脑最多两套入口 —— 内网（`http://192.168.x.x:3081`）与公网（`https://xxx.trycloudflare.com`），各自带访问密码。
-- **连接策略**：点「连接」先探内网；内网不通自动走公网；连着公网时后台每 10 秒回探内网，通了自动切回。
-- **扫码添加**：扫电脑上 DSH「手机访问」里的二维码，内网 + 公网地址和密码一次配齐（载荷 `dshpocket://add?v=1&…`，由插件 `buildAddPayload()` 生成）。旧的 `http://…/?token=…` 二维码也能识别。
-- **连接控制条**：打开远程页面后右下角有一个小条：当前线路 + 切到内网/公网 + 回列表。
+- **地址簿**：一台电脑最多三条线路 —— 内网（`http://192.168.x.x:3081`）、中转（`https://xxx.dsh-pocket.vip:8443`）、Tailcat 直连（`tc...`），各自带访问密码。
+- **连接策略**：点会话先探内网；内网不通按线路状态选中转或 Tailcat；连着外网时后台回探内网，通了自动切回。线路名统一为内网 / 中转 / Tailcat。
+- **扫码添加**：扫电脑上 DSH「手机访问」里的二维码，线路与密码一次配齐（载荷 `dshpocket://add?v=1&…`，由插件 `buildAddPayload()` 生成）。旧的 `http://…/?token=…` 二维码也能识别。
+- **工作区抽屉**：会话页底栏的「工作区」打开抽屉，按电脑 → 项目 → 会话三级挑会话；换电脑、进设置都在抽屉里。Android 原生壳有自己那份抽屉，桌面用本地页那份。
 
 ## 目录
 
 ```
 app/
-  index.html  src/main.js  src/style.css     本地页（会话页、设置页；桌面仍承担地址簿与扫码）
-  src-tauri/src/lib.rs                        Rust：持久化、探活、连接、后台回切、注入控制条
-  src-tauri/src/native_bridge.rs              JNI 桥：shell.* 命令与 onEvent 事件
-  src-tauri/android/native/                   安卓原生壳 Kotlin 真源（33 文件）
+  index.html  src/main.js  src/style.css     本地页（会话页、设置页、工作区抽屉）
+  src-tauri/src/lib.rs                       Rust：持久化、探活、选线、会话聚合、注入立面
+  src-tauri/src/native_bridge.rs             JNI 桥：shell.* 命令与 onEvent 事件
+  src-tauri/android/native/                  安卓原生壳 Kotlin 真源（78 文件）
   src-tauri/android/tailcat/                  tailcat 自研网络栈 Kotlin 真源
   src-tauri/tauri.conf.json                   打包配置（桌面 + 移动端共用）
 ```
@@ -31,7 +31,7 @@ app/
 
 同步机制：`npm run android` 的 `preandroid` 先跑 `tools/patch-android-gradle.mjs`。这个脚本把 `android/native/`、`android/tailcat/` 的 Kotlin 逐字铺进 `gen/android/`，并补签名、明文 http、权限、通知渠道、proguard 等本地定制。看定制项清单以这个脚本头部注释为准，不要在文档里复制一份。`gen/` 下次生成会被覆盖，改动必须落在 `android/` 真源。
 
-发版前要在 MuMu 模拟器走一遍改动主路径，并看 `adb shell cat /data/data/com.yekz.dshpocket/pocket-log.txt`。这是 AGENTS.md 铁律 21，编译过、单测绿都不算完成。
+发版前要在模拟器走一遍改动主路径，并看 `adb shell cat /data/data/com.yekz.dshpocket/pocket-log.txt`。这是 AGENTS.md 铁律 21：编译过、单测绿都不算完成。macOS 用 Android Studio 模拟器（AVD），不用 MuMu；Windows 实测机用 MuMu（`tools/mumu.mjs`、`127.0.0.1:16384`）。有无设备一律看 `adb devices`。
 
 ## 开发
 

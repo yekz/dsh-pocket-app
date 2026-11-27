@@ -35,14 +35,10 @@ const BUSINESS_NUMBERS = new Set([
   '30 / 28', '24 / 30', '90 / 73', '10 / 66', '74 / 74', '48 / 68', '218/730',
 ]);
 
-// 他人条目本轮不动（lead 分配），不拿本守卫替他人收口。
-const WAIVED = new Set(['docs/待办.md:24', 'docs/待办.md:35']);
-
 function badLines(predicate) {
   const bad = [];
   for (const p of CURRENT_DOCS) {
     for (const [i, line] of linesOf(p).entries()) {
-      if (WAIVED.has(`${p}:${i + 1}`)) continue;
       const hit = predicate(line);
       if (hit) bad.push(`${p}:${i + 1}: ${hit}`);
     }

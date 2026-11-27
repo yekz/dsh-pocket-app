@@ -64,7 +64,7 @@ pub enum Method {
     /// 按等级读日志页内容。参数 `{"level":"info|warn|error"}`，返回 `{"text":"..."}`。
     /// 只返回对应等级文件，不含其它等级：用户点哪个等级就看哪一份。
     LogLevel,
-    /// 前端（本地聊天页 ipc-fetch 等）上报一行日志。参数 `{"level":"info|warn|error","message":"..."}`。
+    /// 前端上报一行日志。参数 `{"level":"info|warn|error","message":"..."}`。
     /// release WebView 吞 console，这是真机上唯一能拿到前端诊断的途径。
     LogWrite,
     /// 首屏：平台、版本、地址簿、设置。

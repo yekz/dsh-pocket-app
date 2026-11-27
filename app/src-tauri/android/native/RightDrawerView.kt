@@ -558,11 +558,11 @@ class RightDrawerView(context: Context, private val shell: ShellActions) : Frame
     setPadding(0, Theme.dp(context, 2f), Theme.dp(context, 12f), Theme.dp(context, 6f))
   }
 
-  /** 旧插件兜底路没有 `__DCC_CREDITS__`：积分区一行说明，不清空产物区。 */
-  private fun nodataNote(): View = note("还没有积分数据。页面没有发布 __DCC_CREDITS__（旧插件兜底路）。")
+  /** 页面没发布 `__DCC_CREDITS__`：积分区一行说明，不清空产物区。 */
+  private fun nodataNote(): View = note("还没有积分数据。页面没有发布 __DCC_CREDITS__。")
 
   private fun emptyNote(): View = Theme.text(context, 12f, p.muted, Theme.Face.SANS).apply {
-    text = "还没有读到积分数据。\n这台机器没装 dsh-connect-credits，或者插件还没加载完。"
+    text = "还没有读到积分数据。\n本包积分模块还没加载完，或插件版本过旧。"
     setPadding(Theme.dp(context, 12f), Theme.dp(context, 8f), Theme.dp(context, 12f), Theme.dp(context, 8f))
   }
 

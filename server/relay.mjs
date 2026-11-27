@@ -805,7 +805,7 @@ function onWsError(tunnel, id, payload) {
 
 const busy = http.createServer((req, res) => {
   // 部署自检用：nginx 里映射成 location = /_relay/health，不经过隧道
-  if (req.url === '/_relay/health' || req.url === '/relay-healthz') {
+  if (req.url === '/_relay/health') {
     const body = JSON.stringify({
       ok: true,
       uptimeSec: Math.round(process.uptime()),
@@ -1047,6 +1047,9 @@ busy.on('upgrade', (req, socket, head) => {
       socket.removeListener('error', onUpgradeSocketError);
       s.browser = browser;
       browser.on('message', (data, isBinary) => {
+        // 溢出后 s.done 已置位，迟到的消息不能再进队列：否则会二次溢出并
+        // 走 socket.destroy()，浏览器拿到 1006 而不是已发出的 1009 close 帧。
+        if (s.done) return;
         const buf = Buffer.isBuffer(data) ? data : Buffer.from(String(data), 'utf8');
         // WS 消息必须整条转发：协议里 WS_TEXT/WS_BINARY 帧没有「续帧」语义，
         // 按 64KB 切片会让对端把一条 JSON 当成多条消息（拆开就是非法 JSON），

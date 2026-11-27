@@ -6,6 +6,10 @@ import assert from 'node:assert/strict';
 import { existsSync, readFileSync } from 'node:fs';
 import { readNative, nativeSource } from '../helpers/native-source.js';
 
+// gen/ 被 gitignore：全新检出没有镜像，只有本机跑过 Android 构建才有。
+const genDir = new URL('../../app/src-tauri/gen/android/app/src/main/java/com/yekz/dshpocket/native/', import.meta.url);
+const genAvailable = existsSync(genDir);
+
 const settings = readNative('SettingsView.kt');
 const drawer = readNative('DrawerView.kt');
 const dialog = (() => {
@@ -68,7 +72,7 @@ test('抽屉底部不再有清理按钮，下拉刷新忙态保留', () => {
   assert.match(drawer, /spinRefresh\(\)/, '下拉刷新仍用原来的忙态');
 });
 
-test('新增与改动的 Kotlin 已同步进 gen 镜像', () => {
+test('新增与改动的 Kotlin 已同步进 gen 镜像', { skip: !genAvailable }, () => {
   const names = [
     'ClearCacheDialog.kt', 'CacheReport.kt', 'CodeViewCache.kt',
     'SettingsView.kt', 'DrawerView.kt', 'Glyphs.kt', 'NativeShell.kt',

@@ -116,9 +116,6 @@ const BUSINESS_NUMBERS = new Set([
   '30 / 28', '24 / 30', '90 / 73', '10 / 66', '74 / 74', '48 / 68', '218/730',
 ]);
 
-// 他人条目本轮不动（lead 分配），不拿本守卫替他人收口。
-const WAIVED_LINES = new Set(['docs/待办.md:24', 'docs/待办.md:35']);
-
 test('文档里不写死测试数量（数量是派生事实）', () => {
   const docs = walk(join(root, 'docs')).filter((f) => f.endsWith('.md'));
   docs.push(join(root, 'AGENTS.md'), join(root, 'README.md'), join(root, 'README.en.md'));
@@ -130,8 +127,7 @@ test('文档里不写死测试数量（数量是派生事实）', () => {
     const en = src.match(/\b\d{2,4}\+?\s+tests\b/g) ?? [];
     if (CURRENT_STATE_DOCS.has(rel)) {
       en.push(...(src.match(/\b\d{2,4}\+?\s*(?:passed|failed|tests?)\b/g) ?? []));
-      for (const [lineNo, line] of src.split('\n').entries()) {
-        if (WAIVED_LINES.has(`${rel}:${lineNo + 1}`)) continue;
+      for (const line of src.split('\n')) {
         const ratios = line.match(/(?<![\w./-])\d{2,4}\s*\/\s*\d{2,4}(?![\w./-])/g) ?? [];
         const counts = /(?:测试|用例|守卫|passed|failed|npm|check|全绿|通过|绿)/i.test(line)
           ? (line.match(/(?<![\w.])\d{2,4}\s*(?:项|例)(?![\w])/g) ?? [])

@@ -11,7 +11,7 @@
 #   DOMAIN=dsh-pocket.chonghuo.vip     公网域名（默认）
 #   PORT=8443                          中转端口（443 被占用时用非标端口）
 #   APP_DIR=/www/wwwroot/dsh-pocket-relay
-#   RUN_USER=www                       systemd 运行用户
+#   RUN_USER=relay                     systemd 运行用户
 #   CERT=/root/.acme.sh/chonghuo.vip_ecc/fullchain.cer
 #   KEY=/root/.acme.sh/chonghuo.vip_ecc/chonghuo.vip.key
 #   DRY_RUN=1                          只打印将要做什么
@@ -24,7 +24,7 @@ set -euo pipefail
 DOMAIN="${DOMAIN:-dsh-pocket.chonghuo.vip}"
 PORT="${PORT:-8443}"
 APP_DIR="${APP_DIR:-/www/wwwroot/dsh-pocket-relay}"
-RUN_USER="${RUN_USER:-www}"
+RUN_USER="${RUN_USER:-relay}"
 CERT="${CERT:-/root/.acme.sh/chonghuo.vip_ecc/fullchain.cer}"
 KEY="${KEY:-/root/.acme.sh/chonghuo.vip_ecc/chonghuo.vip.key}"
 ENV_FILE="${ENV_FILE:-/etc/dsh-pocket-relay.env}"

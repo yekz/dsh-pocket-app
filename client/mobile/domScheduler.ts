@@ -27,8 +27,6 @@ export interface ContentBatch {
   targets: Element[]
   /** 被改写的文本节点所属元素（已去重；替代文本节点本身，便于 closest()）。 */
   texts: Element[]
-  /** 本帧 childList 记录数（含删除）；为 0 表示只有文本改写。 */
-  childListCount: number
 }
 
 /** 属性的一批变更（一帧内合并，已按订阅者的 filter 过滤）。 */
@@ -75,7 +73,6 @@ let scheduled = false
 let pendingAdded: Node[] = []
 let pendingTargets: Element[] = []
 let pendingTexts: Element[] = []
-let pendingChildList = 0
 let pendingAttrs: Array<{ name: string; target: Element }> = []
 
 /** 取节点所属元素：元素本身，或文本/注释节点的父元素。 */
@@ -138,7 +135,6 @@ function unionAttributeNames(): string[] {
 function onContentMutations(records: MutationRecord[]): void {
   for (const record of records) {
     if (record.type === 'childList') {
-      pendingChildList += 1
       if (record.target instanceof Element) pushOnce(pendingTargets, record.target)
       for (const node of record.addedNodes) pushOnce(pendingAdded, node)
     } else if (record.type === 'characterData') {
@@ -200,17 +196,15 @@ function flush(): void {
   const added = pruneContained(pendingAdded)
   const targets = pendingTargets
   const texts = pendingTexts
-  const childListCount = pendingChildList
   const attrs = pendingAttrs
   pendingAdded = []
   pendingTargets = []
   pendingTexts = []
-  pendingChildList = 0
   pendingAttrs = []
 
   const content: ContentBatch | null =
     added.length > 0 || targets.length > 0 || texts.length > 0
-      ? { added, targets, texts, childListCount }
+      ? { added, targets, texts }
       : null
 
   for (const sub of [...subscribers]) {
@@ -281,7 +275,6 @@ function teardown(): void {
   pendingAdded = []
   pendingTargets = []
   pendingTexts = []
-  pendingChildList = 0
   pendingAttrs = []
 }
 

@@ -4,7 +4,7 @@
 // 这是纯状态机，node:test 直接测；main.js 只做接线。
 import test from 'node:test';
 import assert from 'node:assert/strict';
-import { existsSync, readFileSync } from 'node:fs';
+import { readFileSync } from 'node:fs';
 import { createLandingCoordinator } from '../app/src/landing-epoch.js';
 
 test('begin 递增 epoch 并盖上遮罩', () => {
@@ -61,6 +61,5 @@ test('openChatView 用协调器 begin，所有出口都揭盖', () => {
 test('旧历史注入链路已删除：落地代次只由协调器管理', () => {
   const main = read('app/src/main.js');
   assert.doesNotMatch(main, /history-agent|chat-scroll|run-status/, 'main.js 不再引用已删除的聊天模块');
-  assert.equal(existsSync(new URL('../app/src/chat.jsx', import.meta.url)), false, '旧聊天页已删除');
   assert.match(main, /landing\.begin\(/, '落地仍从协调器领取 epoch');
 });

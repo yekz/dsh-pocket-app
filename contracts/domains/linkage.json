@@ -1,11 +1,11 @@
 {
-  "retiredComponents": ["lib/tunnel.mjs", "cloudflared", "dsh-auth-"],
+  "retiredComponents": ["lib/tunnel.mjs", "cloudflared"],
   "currentDocs": ["AGENTS.md", "README.md", "README.en.md", "docs/待办.md", "docs/testing/测试体系.md", "docs/开发/本地联调.md"],
   "rules": [
     {
       "id": "protocol.fact",
       "trigger": ["contracts/domains/protocol.json"],
-      "sync": ["lib/protocol-constants.mjs", "lib/relay-protocol.mjs", "client/api.js", "app/src-tauri/src/generated/contracts.rs", "app/src-tauri/android/native/GeneratedContracts.kt"],
+      "sync": ["lib/protocol-constants.mjs", "lib/relay-protocol.mjs", "client/api.js", "app/src-tauri/android/native/GeneratedContracts.kt"],
       "severity": "BLOCK",
       "hint": "npm run gen:contracts && node --test test/guards/contract-freshness.test.js"
     },

@@ -88,7 +88,7 @@ function sameValue(a, b) {
 // 为什么：三张二维码是 220×220 的 base64 data URL（1.94 + 2.59 + 5.06 KB），
 // 只要父组件因为任何别的状态（倒计时 tick、busy、toast、表单输入……）重渲染，
 // 它们就会跟着重建 <img> 节点——memo 的浅比较让 src/url/hint 没变时直接跳过
-// 整个子树，浏览器不会重新解码这三张图。与上面 sameStatus 是两道独立的防线：
+// 整个子树，浏览器不会重新解码这三张图。与 sameStatus 是两道独立的防线：
 // sameStatus 挡住「数据没变」的重渲染，memo 挡住「数据没变但父组件别的原因重渲染」。
 const QrImage = memo(function QrImage({ src, alt, style }) {
   return h('img', { src, alt, style });
@@ -125,7 +125,8 @@ function PocketSettingsTab({ rpcCall, t }) {
   const [notifyPerm, setNotifyPerm] = useState('unknown');
   const [now, setNow] = useState(Date.now()); // 每秒 tick，驱动倒计时
   // 明文 PIN 与组合二维码按需从独立 RPC 端点取（安全修复 P0）：
-  // status 每 3 秒轮询一次，只回 tokenSet/lanTokenSet 布尔，不再携带明文或二维码。
+  // status 每 3 秒轮询一次，只回 tokenSet/lanTokenSet 布尔，不再回明文 PIN 与 addQr 组合码。
+  // 单张二维码 data URL 仍随 status 下发，供设置页直接渲染。
   const [pins, setPins] = useState({ public: '', lan: '' });
   const [addInfo, setAddInfo] = useState(null);
 
@@ -1003,9 +1004,9 @@ function PocketSettingsTab({ rpcCall, t }) {
 }
 
 export function apply(ctx) {
-  // 兜底：直接把 ctx.connection.isLoopback 标为 true（issue #58）。
-  // 判据：设置页里所有按 loopback 放行的分支都读这个属性。远程浏览器访问需要
-  // 上游提供官方信任来源机制，当前不在这里放宽。
+  // 兼容：远程页面的 loopback 信任由 lib/proxy.mjs 的页内 shim 在文档开头声明 ownsHost。
+  // 本块只补一个晚到的 client 属性，不改变设置镜像已定的持久化模式。
+  // 鉴权始终走服务端，这里不放宽任何权限。
   if (ctx?.connection) {
     try {
       Object.defineProperty(ctx.connection, 'isLoopback', { value: true, writable: true, configurable: true });
@@ -1035,14 +1036,6 @@ export function apply(ctx) {
   // 「这个页面能开会话了吗」：客户端服务是异步装上的，会话视图会在 sessions 服务
   // 还没注册时就渲染出来，此时点开会话会抛 `conversation.input: sessions service
   // unavailable`，界面留下一条空会话或半截页面。壳侧等到这个标记再调钩子。
-  // 只声明注入、不读值：宿主没有 sessions 服务时也不会让整个插件装不上。
-  try {
-    ctx.inject(['sessions'], () => {
-      globalThis.__dshPocketReady = true;
-    });
-  } catch {
-    // 老宿主：不置标记，壳侧的超时兜底会照旧尝试
-  }
   // 会话目录：换电脑后页面是整页重载的，DSH 的新页只拉回「上次那个工作区」的
   // 会话目录。用户点的会话若属于另一个工作区，`openSession` 会被判成未知会话
   // （`sessions.retain: unknown session`），界面留在首页。`sessions.refresh()`
@@ -1108,8 +1101,8 @@ export function apply(ctx) {
     // 老宿主没有 uiWorkspace：钩子保持未定义，壳侧退化成 __dshPocketOpenSession
   }
 
-  // 嵌在 App 壳的 iframe 里时，父页用 postMessage 请求「切到某个会话」。
-  // 只认 window.parent 发来的：页面本身没有别的跨窗口来源，`event.source` 比 origin 更准。
+  // App 壳的 webview 用 postMessage 请求「切到某个会话 / 新建会话」。
+  // 只认 window.parent 发来的：`event.source` 比 origin 更能证明来源。
   try {
     // 新建会话：工作区加号走 uiWorkspace.startSession(workspaceId)，让宿主在该工作区
     // 开一条新会话；没有工作区 id 就不动手——否则会在错误的地方开一条空会话。
@@ -1148,8 +1141,6 @@ export function apply(ctx) {
     // 老宿主没有 uiWorkspace：钩子保持未定义，壳侧点击归档不会生效
   }
 
-  // 嵌在 App 壳的 iframe 里时，父页用 postMessage 请求「切会话 / 新建会话」。
-  // 只认 window.parent 发来的：页面本身没有别的跨窗口来源，`event.source` 比 origin 更准。
   try {
     globalThis.addEventListener?.('message', (event) => {
       if (event.source !== globalThis.parent) return;
@@ -1178,7 +1169,7 @@ export function apply(ctx) {
   // 子 apply 挂上，沿用 ctx.effect 释放资源。整块 try/catch：积分是装饰能力，
   // 它失败不能把设置页与移动端适配一起带走。
   try {
-    creditsFactory(typeof require === 'function' ? require : () => null).apply(ctx);
+    creditsFactory().apply(ctx);
   } catch (error) {
     if (typeof console !== 'undefined' && console.warn) console.warn('[dsh-pocket] credits apply failed', error);
   }

@@ -8,10 +8,8 @@ const bridge = readFileSync(new URL('../../app/src-tauri/src/native_bridge.rs', 
 const lineRelay = readFileSync(new URL('../../app/src-tauri/android/native/LineRelay.kt', import.meta.url), 'utf8');
 const shell = nativeSource();
 const sink = readFileSync(new URL('../../app/src-tauri/android/native/NativeShellSink.kt', import.meta.url), 'utf8');
-const activity = readFileSync(
-  new URL('../../app/src-tauri/gen/android/app/src/main/java/com/yekz/dshpocket/MainActivity.kt', import.meta.url),
-  'utf8',
-);
+// gen/ 是 gitignored 的生成物；MainActivity 的权威源是 patch 脚本里的模板。
+const activity = readFileSync(new URL('../../tools/patch-android-gradle.mjs', import.meta.url), 'utf8');
 
 // 「当前打开哪台电脑的哪个会话」必须只有一个权威。此前它散在 st.active、
 // pocket://status 推送、中继 target、URL 参数、pending_sessions（手机 key 恒 main）、
@@ -84,7 +82,7 @@ test('导航请求从中继权威现问目标，不再用可能过时的本地 t
   assert.match(lineRelay, /shell\.navState/, 'refreshTarget 走权威钩子');
 });
 
-test('adb 可编程验证：广播触发 dump 到文件，不靠截图', () => {
+test('adb 可编程验证：模板里的广播触发 dump 到文件，不靠截图', () => {
   assert.match(activity, /NAVSTATE/, '广播 action');
   assert.match(activity, /navstate\.json/, '结构化结果落盘路径');
   assert.match(activity, /callSync\(/, '同步读权威快照');

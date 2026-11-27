@@ -187,7 +187,6 @@ import android.webkit.JavascriptInterface
 import android.webkit.WebView
 import android.widget.FrameLayout
 import androidx.activity.OnBackPressedCallback
-import androidx.activity.enableEdgeToEdge
 import androidx.core.app.ActivityCompat
 import androidx.core.app.NotificationCompat
 import androidx.core.app.NotificationManagerCompat
@@ -392,10 +391,9 @@ class MainActivity : TauriActivity() {
     } catch (e: Throwable) {
       android.util.Log.w("DshPocket", "debug receiver failed: " + e.message)
     }
-    // 不再 enableEdgeToEdge()：那一版是为原生顶栏铺到状态栏下面准备的。现在顶栏由
-    // 本地页画，页面的 env(safe-area-inset-top) 在 WebView 里拿到的是 0，
-    // 再叠一层 edge-to-edge 就变成状态栏压在「DSH Pocket」上（模拟器实测）。
-    // 让系统把状态栏的位置留出来，页面自己那条 padding-top 就正好是 0。
+    // 不调用 enableEdgeToEdge()。原生顶栏由 NativeShell 挂在 WebView 之上；
+    // 系统栏高度由 MainActivity 的 applyBarsPadding 与 applyStatusBarTheme 处理，
+    // Android 15 起系统强制 edge-to-edge，留边统一走 ViewCompat 的 insets 回调。
     super.onCreate(savedInstanceState)
     ExitTracker.init(applicationContext)
     val prefs = getSharedPreferences(PREFS, MODE_PRIVATE)

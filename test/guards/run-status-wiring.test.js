@@ -9,7 +9,6 @@ const read = (rel) => readFileSync(new URL(`../../${rel}`, import.meta.url), 'ut
 // 状态机纯逻辑与页面接线都已删除；下面钉住文件与样式不残留。
 
 test('运行状态页文件已删除', () => {
-  assert.equal(exists('app/src/chat.jsx'), false, 'chat.jsx 不应存在');
   assert.equal(exists('app/src/run-status.js'), false, 'run-status.js 不应存在');
 });
 

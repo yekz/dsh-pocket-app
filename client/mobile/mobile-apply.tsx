@@ -18,8 +18,6 @@ declare module '@deepseek-ai/dsh-client-ui-slots' {
   }
 }
 
-/** Required services (cordis fiber inject — the loader passes all module exports as an object plugin). */
-
 /**
  * Mobile-adaptive shell, browser half: injects the mobile stylesheet, then
  * contributes the directory toggle to the session header and the backdrop +
@@ -569,7 +567,7 @@ export function mobileApply(ctx): void {
 
   // 手机上模型 / 提供方设置加载失败：上游 dsh-web 会渲染「加载提供方目录失败 /
   // Settings are unavailable in this browser」。这条文案不是 dsh-pocket 的，但手机侧
-  // 本就不支持改模型设置，原报错只会吓到用户。窄屏下用 MutationObserver 就地把该报错
+  // 本就不支持改模型设置，原报错只会吓到用户。窄屏下用共享 DOM 调度器就地把该报错
   // 文本替换成「去电脑端修改」的引导提示（仅手机，桌面端不受影响）。
   ctx.effect(() => {
     if (!narrow.matches) return () => {}

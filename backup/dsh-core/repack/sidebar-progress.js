@@ -1,6 +1,6 @@
 // DSH 侧栏行内「任务进度 + 子代理树」的纯逻辑
 // 这份文件是唯一实现：patch.mjs 读它并把 export 去掉注入 client.js，测试直接 import 它。
-// 设计口径见 E:\projects\dsh-pocket\.huashu-design\proto\02-inline.html
+// 设计口径见 design/app-design/archive/progress-tree/proto/02-inline.html
 
 /** 两位补零 */
 export function dspPad2(value) {

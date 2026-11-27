@@ -7,7 +7,7 @@ import { dirname, join } from 'node:path';
 // 异常退出检测的守卫。Kotlin 不进 node:test 编译，这里照 crash-log.test.js 的
 // 做法把源码当文本断言，把「忘了接哪一处」的漂移拦在提交前。
 //  1. ExitTracker 用运行标记区分正常/异常退出；
-//  2. MainActivity 的模板与 gen 实体都必须接上三个生命周期钩子；
+//  2. MainActivity 的入库模板必须接上三个生命周期钩子（gen/ 是 gitignored 生成物）；
 //  3. 崩溃页显示提示与时间线。
 const root = join(dirname(fileURLToPath(import.meta.url)), '../..');
 const read = (p) => {
@@ -20,7 +20,6 @@ const read = (p) => {
 
 const tracker = read('app/src-tauri/android/native/ExitTracker.kt');
 const patch = read('tools/patch-android-gradle.mjs');
-const activity = read('app/src-tauri/gen/android/app/src/main/java/com/yekz/dshpocket/MainActivity.kt');
 const crashView = read('app/src-tauri/android/native/CrashView.kt');
 
 test('ExitTracker 用运行标记区分正常与异常退出', () => {
@@ -33,16 +32,11 @@ test('ExitTracker 用运行标记区分正常与异常退出', () => {
   assert.match(tracker, /TIMELINE_LIMIT = 20/, '时间线要有上限');
 });
 
-test('MainActivity 的模板与实体都接上退出追踪的三个钩子', () => {
-  for (const [name, src] of [
-    ['patch 模板', patch],
-    ['gen 实体', activity],
-  ]) {
-    assert.match(src, /import com\.yekz\.dshpocket\.native\.ExitTracker/, `${name} 要 import ExitTracker`);
-    assert.match(src, /ExitTracker\.init\(applicationContext\)/, `${name} 要在 onCreate 初始化`);
-    assert.match(src, /ExitTracker\.markBackground\(\)/, `${name} 要在 onPause 记最后活跃`);
-    assert.match(src, /if \(isFinishing\) ExitTracker\.markNormalExit\(\)/, `${name} 只在真正退出时记正常`);
-  }
+test('MainActivity 的入库模板接上退出追踪的三个钩子', () => {
+  assert.match(patch, /import com\.yekz\.dshpocket\.native\.ExitTracker/, '模板要 import ExitTracker');
+  assert.match(patch, /ExitTracker\.init\(applicationContext\)/, '模板要在 onCreate 初始化');
+  assert.match(patch, /ExitTracker\.markBackground\(\)/, '模板要在 onPause 记最后活跃');
+  assert.match(patch, /if \(isFinishing\) ExitTracker\.markNormalExit\(\)/, '模板只在真正退出时记正常');
 });
 
 test('崩溃页显示上次异常退出提示与退出时间线', () => {

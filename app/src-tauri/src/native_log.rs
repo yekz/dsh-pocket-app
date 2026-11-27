@@ -17,8 +17,8 @@ use std::io::Write;
 use std::path::PathBuf;
 use std::sync::{Mutex, OnceLock};
 
-/// 日志等级。前端（ipc-fetch 等）经桥上报时也走这套，日志页据此分色与筛选。
-/// 等级名与 Kotlin `LogView`、`app/src/ipc-fetch.js` 保持一致，守卫测试会钉住。
+/// 日志等级。前端经 PocketUI 桥上报时也走这套，日志页据此分色与筛选。
+/// 等级名与 Kotlin `LogView` 保持一致，守卫测试会钉住。
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
 pub enum Level {
     Info,

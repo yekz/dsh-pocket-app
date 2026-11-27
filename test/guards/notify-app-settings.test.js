@@ -42,13 +42,13 @@ test('Rust 桥：notifySetKind 有路由、有分发，并转发到 notify_set_k
   assert.match(shell, /submit\("shell\.notifySetKind"/, 'NativeShell 要调 shell.notifySetKind');
 });
 
-test('Rust 命令：notify_set_kind 走 notify.setKind 端点并注册到 handler', () => {
+test('Rust 写回实体：notify_set_kind_inner 走 notify.setKind，不再注册 IPC wrapper', () => {
   const rust = read('app/src-tauri/src/lib.rs');
-  assert.match(rust, /fn notify_set_kind\(/, '要有 notify_set_kind command');
-  assert.match(rust, /fn notify_set_kind_inner\(/, '要有 notify_set_kind_inner 实体');
+  assert.match(rust, /fn notify_set_kind_inner\(/, '要有 JNI 共用的写回实体');
+  assert.doesNotMatch(rust, /fn notify_set_kind\(/, '页面侧 IPC wrapper 已退役');
   assert.match(rust, /notify\.setKind/, '写回端点必须是 notify.setKind');
   const handler = rust.slice(rust.indexOf('generate_handler!'));
-  assert.match(handler, /notify_set_kind/, 'notify_set_kind 要注册进 invoke_handler（页面侧也要能用）');
+  assert.doesNotMatch(handler, /notify_set_kind\s*,/, '退役 wrapper 不得回到 invoke_handler');
 });
 
 test('Rust 快照：每台机器带出 host.notifyKinds，原生设置页才能回显', () => {

@@ -2,7 +2,7 @@
 // 正文/思考行距曾在三处各自漂移（CSS 1.62/1.65、Kotlin 1.55/1.6），此守卫锁死一致性。
 import test from 'node:test';
 import assert from 'node:assert/strict';
-import { readFileSync } from 'node:fs';
+import { existsSync, readFileSync } from 'node:fs';
 
 const root = new URL('../../', import.meta.url);
 const read = (rel) => readFileSync(new URL(rel, root), 'utf8');
@@ -57,7 +57,8 @@ test('Theme.kt 排版常量 = 设计稿：正文 16sp/1.6、思考 14sp/1.4、�
   assert.doesNotMatch(kt, /setLineSpacing\(0f, 1\.4f\)/, '禁止保留 1.4f 默认行距');
 });
 
-test('Theme.kt 与 gen 镜像逐字节一致', () => {
+// gen/ 被 gitignore：全新检出没有镜像，只有本机跑过 Android 构建才有。
+test('Theme.kt 与 gen 镜像逐字节一致', { skip: !existsSync(new URL(THEME_MIRROR, root)) }, () => {
   assert.equal(read(THEME), read(THEME_MIRROR), '改 Theme.kt 必须同步 gen 镜像');
 });
 

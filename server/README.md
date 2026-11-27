@@ -1,6 +1,6 @@
 # dsh-pocket 自建中转（服务端）
 
-把你的服务器当成 dsh-pocket 的公网入口，替代 Cloudflare 快速隧道。
+把你的服务器当成 dsh-pocket 的公网入口，提供固定域名与可控带宽的公网访问。
 
 ```
 手机/浏览器 ──https──▶ 你的服务器 nginx ──http──▶ relay:8790 ──┐
@@ -103,12 +103,11 @@ Mac 侧：设置页 → 手机访问 → 公网模式选「自建中转」，地
 | 首屏还是很慢 | 静态资源没命中缓存：`curl -I https://<域名>/assets/xxx.js` 看 `X-Relay-Cache`；MISS 说明 `proxy_cache` 没挂上，或缓存键里的 cookie 每次都在变（PIN 轮换） |
 | 电脑上有多个 DSH 实例 | 现在按 `instanceId` 登记、按 `Host` 选隧道：单隧道时全部流量给它；多隧道需各自配不同域名（`RELAY_PUBLIC_HOST` 只用于重建 Host，路由看注册时上报的公网地址） |
 
-## 与 Cloudflare 两路的关系
+## 与 Tailcat 直连的关系
 
-`quick`（随机 trycloudflare 域名）与 `named`（自有域名 + Tunnel Token）**原样保留**，设置页三选一。自建中转不替换它们，只是多了一条更可控的路：
+Tailcat 是另一条公网路径：手机与本机打洞直连，流量不经过中转服务器。开关、配对与吊销都在设置页。自建中转不替换它，只是多了一条更可控的路：
 
-- 想立刻验证手机能不能连：`quick`
-- 域名固定但不想自建：`named`
+- 想让两台设备直接通信：`Tailcat`
 - 已有服务器、想要稳定带宽与自己的域名：`self`
 
 ## 本机自测
@@ -144,17 +143,6 @@ conf 文件（nginx 同一端口不允许同名 server）。做法是把 `nginx-
 
 才会真的命中缓存（观察响应头 `x-relay-cache: HIT`）。
 
-## 没有 root 时的持久化
-
-拿不到 root（装不了 systemd unit）也能跑：用运行用户的 crontab
-
-    @reboot /bin/bash /www/wwwroot/dsh-pocket/relay/start.sh >> /www/wwwroot/dsh-pocket/relay/relay.log 2>&1
-    */5 * * * * pgrep -f 'server/relay.mjs' >/dev/null || /bin/bash /www/wwwroot/dsh-pocket/relay/start.sh >> /www/wwwroot/dsh-pocket/relay/relay.log 2>&1
-
-注意 `pgrep -f` 的匹配串要和进程 args 一致（`start.sh` 里是 `cd` 到 relay 目录再
-`exec node server/relay.mjs`，所以进程 args 是 `server/relay.mjs`，写成带目录前缀的
-`relay/server/relay.mjs` 会永远匹配不到，每 5 分钟白起一个进程）。
-
 ## 多台设备：每台一个子域
 
 一台中转可以挂多台机器。每台注册后由 relay 按 `instanceId` 派生一个固定子域
@@ -183,5 +171,4 @@ https://d0438e6bf4e.mtj.chonghuo.vip:8443/
 # 1) root 签发（泛域名必须 DNS-01，acme.sh 在 /root/.acme.sh）
 bash /www/wwwroot/dsh-pocket/relay/issue-wildcard-cert.sh
 # 2) nginx：证书换成 /etc/nginx/ssl/dsh-pocket.chonghuo.vip/，server_name 加 *.dsh-pocket.chonghuo.vip
-# 3) relay.env: RELAY_DEVICE_DOMAIN=dsh-pocket.chonghuo.vip && bash restart.sh
 ```

@@ -5,6 +5,10 @@ import assert from 'node:assert/strict';
 import { existsSync, readFileSync } from 'node:fs';
 import { nativeSource, readNative } from '../helpers/native-source.js';
 
+// gen/ 被 gitignore：全新检出没有镜像，只有本机跑过 Android 构建才有。
+const genDir = new URL('../../app/src-tauri/gen/android/app/src/main/java/com/yekz/dshpocket/native/', import.meta.url);
+const genAvailable = existsSync(genDir);
+
 const theme = readNative('Theme.kt');
 const settings = readNative('SettingsView.kt');
 const all = nativeSource();
@@ -91,7 +95,7 @@ test('品牌图标沿用原色，不被主题色设置改掉', () => {
   assert.ok(all.includes('object ThemeColorPrefs'), '偏好对象要接入原生壳源码集');
 });
 
-test('改动的 Kotlin 已同步进 gen 镜像', () => {
+test('改动的 Kotlin 已同步进 gen 镜像', { skip: !genAvailable }, () => {
   for (const name of ['Theme.kt', 'ThemeColorPrefs.kt', 'ThemeColorDialog.kt', 'SettingsView.kt']) {
     const mirror = new URL(`../../app/src-tauri/gen/android/app/src/main/java/com/yekz/dshpocket/native/${name}`, import.meta.url);
     assert.ok(existsSync(mirror), `${name} 的 gen 镜像缺失，先跑 node tools/patch-android-gradle.mjs`);

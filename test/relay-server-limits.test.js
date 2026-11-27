@@ -68,6 +68,9 @@ async function startRelay(t) {
     },
     stdio: ['ignore', 'pipe', 'pipe'],
   });
+  // 不排空子进程的管道，警告写多时会把 relay 卡在 stderr 上，close 帧就发不出来。
+  child.stdout.resume();
+  child.stderr.resume();
   t.after(() => { try { child.kill('SIGKILL'); } catch { /* 忽略 */ } });
   await waitFor(async () => (await health(busyPort)).ok === true, { label: 'relay 应已就绪' });
   return { busyPort, controlPort };
@@ -212,7 +215,7 @@ test('服务端：浏览器 WS 帧在隧道侧积压超限时回 1009 并清流'
   );
   const close = mac.frames.find((f) => f.type === TYPE.WS_CLOSE);
   assert.equal(close.payload.readUInt16BE(0), 1009, '超限关闭码必须是 1009');
-  await waitFor(() => codes.length > 0 && codes[0] === 1009, { label: '浏览器侧也应收到 1009' });
+  await waitFor(() => codes.length > 0 && codes[0] === 1009, { timeoutMs: 8000, label: '浏览器侧也应收到 1009' });
 });
 
 test('服务端：发给慢浏览器的 WS 帧积压超限时回隧道 1009 并清流', async (t) => {

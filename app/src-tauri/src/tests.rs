@@ -913,36 +913,6 @@ fn sessions_candidates_tries_every_configured_line() {
     assert!(sessions_candidates(&bare, None).is_empty());
 }
 
-/// native 流式桥只放行本插件的六条精确路径，杜绝被当成任意 URL 代理。
-#[test]
-fn native_stream_path_allowed_only_exact_plugin_paths() {
-    for path in [
-        "/__dsh-pocket/native/stream",
-        "/__dsh-pocket/native/capabilities",
-        "/__dsh-pocket/native/send",
-        "/__dsh-pocket/native/history",
-        "/__dsh-pocket/native/cancel",
-        "/__dsh-pocket/native/round-summary",
-    ] {
-        assert!(native_stream_path_allowed(path), "精确路径必须放行：{path}");
-    }
-    assert!(!native_stream_path_allowed("/api/health"));
-    assert!(!native_stream_path_allowed("/__dsh-pocket/sessions"));
-    assert!(!native_stream_path_allowed("/__dsh-pocket/native/unknown"));
-    assert!(!native_stream_path_allowed("/__dsh-pocket/native/stream/extra"));
-    assert!(!native_stream_path_allowed("https://evil.example/__dsh-pocket/native/stream"));
-    assert!(!native_stream_path_allowed(""));
-}
-
-/// native 流式转发地址带 PIN 且编码，与 sessions_url 同构。
-#[test]
-fn native_stream_url_carries_encoded_pin_and_path() {
-    assert_eq!(
-        native_stream_url("http://192.168.1.5:3081/", "ab 12", "/__dsh-pocket/native/stream"),
-        "http://192.168.1.5:3081/__dsh-pocket/native/stream?token=ab%2012"
-    );
-}
-
 /// 推流订阅走的端点必须与快照端点同根，带同一个 PIN 过鉴权。
 #[test]
 fn sessions_stream_url_matches_stream_path_and_token() {
@@ -1991,7 +1961,7 @@ fn facade_right_panel_shares_the_gesture() {
     );
 }
 
-/// 积分数值来自 dsh-connect-credits 发布到 window 的快照；面板开着时按 at 轮询刷新。
+/// 积分数值来自本包 client 发布到 window.__DCC_CREDITS__ 的快照；面板开着时按 at 轮询刷新。
 #[test]
 fn facade_right_drawer_reads_credits_snapshot() {
     assert!(
@@ -3003,24 +2973,6 @@ fn mid_rust_recovery_baseline_drops_when_active_cleared() {
     );
     assert!(got.is_none(), "active 清空后不恢复旧会话");
     assert_eq!(last_online, Some(false), "没有 active 时不动基线");
-}
-
-/// M-21：读超时必须有上限，不然服务端静默挂住时这个命令永远不返回。
-#[test]
-fn mid_rust_native_stream_quiet_reads_are_bounded() {
-    assert!(!native_stream_quiet_exceeded(0));
-    assert!(!native_stream_quiet_exceeded(NATIVE_STREAM_MAX_QUIET_READS - 1));
-    assert!(native_stream_quiet_exceeded(NATIVE_STREAM_MAX_QUIET_READS));
-    assert!(native_stream_quiet_exceeded(NATIVE_STREAM_MAX_QUIET_READS + 10));
-}
-
-/// M-22：只有收到数据且正常 EOF 才能报成功；空体与中途读失败必须如实报错。
-#[test]
-fn mid_rust_native_stream_rejects_empty_or_broken_body() {
-    assert!(!native_stream_succeeded(true, false), "空响应体不能报成功");
-    assert!(!native_stream_succeeded(false, true), "中途读失败不能报成功");
-    assert!(!native_stream_succeeded(false, false));
-    assert!(native_stream_succeeded(true, true), "收到数据且正常结束才算成功");
 }
 
 /// M-23：没有 active 线路时留下的换网信号会在下次连接时绕过切换冷却。

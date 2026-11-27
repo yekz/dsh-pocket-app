@@ -1,4 +1,4 @@
-export function creditsFactory(require) {
+export function creditsFactory() {
     var BUILD = '1.11.34';
     var STORAGE_KEY = 'dsh-connect-credits:shown';
     // 移动端面板可以拖着走，位置按「视口宽高占比」存，换设备/横竖屏都不会飘出屏幕。
@@ -80,7 +80,6 @@ export function creditsFactory(require) {
       '.dcc-panel{position:fixed;z-index:120;max-height:min(56vh,460px);overflow:auto;pointer-events:auto;background:var(--dsh-claude-card, var(--dsw-alias-bg-overlay, var(--dsw-alias-bg-layer-2)));color:var(--dsw-alias-label-primary);border:1px solid var(--dsh-claude-divider, var(--dsw-alias-border-l2));border-radius:10px;padding:8px 9px 7px;box-sizing:border-box;font-size:11.5px;line-height:1.5;text-align:left}',
       '.dcc-panel[data-collapsed="true"]{padding:6px 9px 5px;touch-action:none}',
       '.dcc-panel{--dcc-w:264px;width:var(--dcc-w)}',
-      '.dcc-anchor{display:none}',
       '.dcc-head-amount{margin-left:auto;margin-right:2px;color:var(--dsw-alias-label-secondary);font-variant-numeric:tabular-nums;font-size:10.5px;font-weight:500}',
       '.dcc-head{display:flex;align-items:center;gap:2px;margin-bottom:7px}',
       '.dcc-title{font-size:10.5px;font-weight:500;flex:1 1 auto;min-width:0;color:var(--dsw-alias-label-tertiary, var(--dsw-alias-label-secondary));letter-spacing:0.06em}',
@@ -138,8 +137,6 @@ export function creditsFactory(require) {
       '.dcc-mini .dcc-name{color:var(--dsw-alias-label-secondary)}',
 
       '.dcc-iconbtn:hover{background:var(--dsh-claude-hover-bg, var(--dsw-alias-bg-layer-1));color:var(--dsw-alias-label-primary)}',
-      '.dcc-iconbtn[data-spin="true"] svg{animation:dcc-spin 1s linear infinite}',
-      '@keyframes dcc-spin{to{transform:rotate(360deg)}}',
       '.dcc-total{display:flex;align-items:baseline;flex-wrap:wrap;gap:7px;row-gap:3px;padding:7px 9px;border-radius:8px;background:var(--dsh-claude-chip, var(--dsw-alias-bg-layer-1));margin-bottom:9px}',
       // 窄面板下这一行塞了三个指标（合计 / 限流 / 临期）。允许整块换行，但每个
       // 指标内部不许折断，否则会出现「合计积/分」「临/期」这种断字。
@@ -481,8 +478,7 @@ export function creditsFactory(require) {
       // 没装的依赖插件（{entry,label}[]）：只提示安装，不计入 failures。
       missingPlugins: [],
       freeModel: 'idle',
-      freeModelReason: null,
-      build: BUILD
+      freeModelReason: null
     });
 
     function patch(partial) {
@@ -2137,8 +2133,7 @@ export function creditsFactory(require) {
           missingPlugins: missing,
           freeModel: freeModel.ok ? 'ready' : 'unavailable',
           freeModelReason: freeModel.ok ? null : freeModel.reason,
-          updatedAt: Date.now(),
-          cached: false
+          updatedAt: Date.now()
         });
         writeCreditsCache(store.get());
       } catch (error) {
@@ -2158,13 +2153,10 @@ export function creditsFactory(require) {
     }
 
     // ── 侧边栏底部的常驻面板 ──────────────────────────────────────────────────
-    // 宿主的 sidebar.footer.action 是一行「共享」按钮区：它自己的盒子是 0 宽 0 高，
-    // 位置又正好被底部账号行压住，往里塞内容只会被别的按钮盖掉。所以这里只借它
-    // 当一个挂载点 —— 从它往上找到侧边栏底部那一层（position:relative 的 footArea），
-    // 把面板作为它的绝对定位子节点插进去：面板永远贴在账号行上方，宽度自动跟随
-    // 侧边栏（折叠成窄轨时也跟着变窄），且不受共享按钮区的挤压。
+    // 面板挂在 body 上、fixed 定位（见 CSS .dcc-panel 与 positionPanel）：
+    // 以左下角头像行为锚点算出 left / bottom，宽度跟随侧边栏量级。
+    // 侧边栏底部槽位只提供挂载时机，不作为 DOM 容器。
     var panelNode = null;
-    var panelHost = null;
 
     // 同一个页面里可能同时活着一份旧插件实例：宿主热更新时老的 apply 不会立刻
     // 拆掉，它那条每 3 秒跑一次的 positionPanel 会把自己的节点重新 append 回
@@ -2589,22 +2581,10 @@ export function creditsFactory(require) {
           cursorUp = cursorUp.parentElement;
         }
         if (!best || column > best.column) {
-          var holder = target.parentElement;
-          while (holder && holder !== document.body) {
-            var holderStyle = window.getComputedStyle(holder);
-            if (holderStyle.position !== 'static' && holder.getBoundingClientRect().width > 0) break;
-            holder = holder.parentElement;
-          }
-          if (holder === document.body) holder = null;
-          best = { left: targetRect.left, top: targetRect.top, width: targetRect.width, column: column, colLeft: colLeft, row: target, holder: holder };
+          best = { left: targetRect.left, top: targetRect.top, width: targetRect.width, column: column, colLeft: colLeft, row: target };
         }
       }
       return best;
-    }
-
-    function findHolder() {
-      var info = avatarRowRect();
-      return info && info.holder ? info.holder : null;
     }
 
     function positionPanel() {
@@ -4306,10 +4286,6 @@ export function creditsFactory(require) {
     }
 
     function requireStyles() {
-      // 宿主提供 styles.insert（随 Client run 清理）；旧宿主上退回自己插入 <style>。
-      if (typeof styles !== 'undefined' && styles && typeof styles.insert === 'function') {
-        return styles.insert(CSS);
-      }
       var style = document.createElement('style');
       style.setAttribute('data-dsh-plugin', 'dsh-connect-credits');
       style.textContent = CSS;

@@ -18,7 +18,7 @@ const WS_LABELS = ['添加工作区', '添加工作区…', 'Add workspace', 'Ad
 /** 当前语言下的文案查询，由 mobile-apply 绑定 pocketMobileNav 命名空间后传入。 */
 type NavT = (key: 'copy') => string
 
-/** 主机 fileRead 回调返回结构（与 client/api.js 的 FileReadResult 对齐）。 */
+/** 主机 fileRead 回调返回结构（本模块本地定义，不落在 client/api.js）。 */
 interface ReadFileResponse {
   ok: boolean;
   value?: { content: string; path: string; size: number };

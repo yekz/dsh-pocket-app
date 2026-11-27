@@ -1180,7 +1180,7 @@ export const MOBILE_CSS = `
 
   /* ---------- 隐藏「添加工作区」入口（手机上配工作区无意义，issue #17 修正） ----------
      图标按钮的 aria-label 随语言变化（zh「添加工作区」/ en「Add workspace」），
-     两种都覆盖；下拉菜单里的「添加工作区…」项由 fileGuard.ts 的 MutationObserver
+     两种都覆盖；下拉菜单里的「添加工作区…」项由 fileGuard.ts 经共享 DOM 调度器
      按文案兜底隐藏（CSS 选不到纯文本节点）。只在窄屏生效——桌面端照常保留。 */
   button[aria-label="添加工作区"],
   button[aria-label="添加工作区…"],

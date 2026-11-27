@@ -2,7 +2,6 @@ import test from 'node:test';
 import assert from 'node:assert/strict';
 import { existsSync, readFileSync } from 'node:fs';
 
-const exists = (rel) => existsSync(new URL(`../../${rel}`, import.meta.url));
 const css = () => readFileSync(new URL('../../app/src/style.css', import.meta.url), 'utf8');
 
 /**
@@ -12,8 +11,7 @@ const css = () => readFileSync(new URL('../../app/src/style.css', import.meta.ur
  */
 
 test('聊天页输入区文件已删除', () => {
-  assert.equal(exists('app/src/chat.jsx'), false, 'chat.jsx 不应存在');
-  assert.equal(exists('app/src/attachment-fetch.js'), false, 'attachment-fetch.js 不应存在');
+  assert.equal(existsSync(new URL('../../app/src/attachment-fetch.js', import.meta.url)), false, 'attachment-fetch.js 不应存在');
 });
 
 test('输入区与模型/命令/提问卡私有样式已删除', () => {

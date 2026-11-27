@@ -1,5 +1,6 @@
-# 远程来源页面可调用的 App 命令清单。Tauri 2 不认「本地页」那套隐式命令授权，
-# 必须由 capabilities 显式授予这个权限；守卫要求 generate_handler 登记的命令都列在表里。
+# generate_handler 登记的命令清单，供守卫比对，不是运行时授权表。
+# 当前 capabilities/default.json 没有显式授予 remote-embed-panel；本地页命令按 Tauri 默认行为可达，
+# 原生路径走 JNI 的 *_inner，不经过这张表。
 [[permission]]
 identifier = "remote-embed-panel"
 description = "远程来源页面可调用的 App 命令（与本地页同一套地址簿/连接能力）。"
@@ -21,8 +22,6 @@ commands.allow = [
   # WebView 复核必须在 fetch 前领序号，序号大的旧结果由 Rust 仲裁丢弃。
   "reserve_webview_probe_seq",
   "sessions_refresh",
-  "notify_set",
-  "notify_set_kind",
   "open_session",
   # 会话全览：格子列表与布局。命令在壳侧，远端页面用不到，
   # 但守卫要求 generate_handler 里登记过的命令都在这张表里（漏一个就有一块功能瘫掉）。
@@ -30,7 +29,6 @@ commands.allow = [
   "overview_state",
   "overview_layout",
   "overview_resize",
-  "overview_close",
   "overview_exit",
   "set_lan_capable",
   "notify_network_changed",
@@ -40,9 +38,6 @@ commands.allow = [
   "app_platform",
   "fetch_text",
   "open_external",
-  # native 流式桥：本地页经 IPC 把 native 端点的 POST 交给 Rust 转发，
-  # SSE 用 Channel 逐块回流。本命令由 app/src/ipc-fetch.js 调用。
-  "pocket_fetch_stream",
   # 视图模式：本地页启动从 Rust 读权威模式（网页模式下 WebView 停在远程页，
   # 本地页的 localStorage 加载不到，只有壳侧那份持久）。桌面顶栏按钮写回同一处。
   "get_view_mode",

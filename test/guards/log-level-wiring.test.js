@@ -11,7 +11,6 @@ const exists = (rel) => existsSync(new URL(`../../${rel}`, import.meta.url));
 
 test('JS 侧日志桥文件已删除', () => {
   assert.equal(exists('app/src/ipc-fetch.js'), false, 'ipc-fetch.js 不应存在');
-  assert.equal(exists('app/src/chat.jsx'), false, 'chat.jsx 不应存在');
 });
 
 test('主进程不再引用已删除的日志桥模块', () => {

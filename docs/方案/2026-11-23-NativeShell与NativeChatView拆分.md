@@ -1,6 +1,6 @@
 # 原生壳两个上帝文件的拆分重构（2026-11-23）
 
-- 状态：B0 守卫安全网、B1 账本+提醒（SessionLedger）、B2 Turn/Row（ChatTurnModel）、B3 工具卡文本（ChatToolText）已落地并全绿。B4 待实施。
+- 状态：B0 守卫安全网、B1 账本+提醒（SessionLedger）、B2 Turn/Row（ChatTurnModel）、B3 工具卡文本（ChatToolText）、B4.1–B4.4 已落地并全绿。剩余 B4.5：重写 View 渲染循环与重设宿主契约，按新架构立项处理，见 §4 B4.5。
 - 顺序调整（2026-11-23）：NativeChatView 侧所有模块都压在 `Turn`/`Row` 上，先抽 `ChatTurnModel` 再做其它，原 B1–B4 的 Chat 部分整体后移。见 §5。
 - 实测体量：NativeShell 3004→2674 行、NativeChatView 2983→2650 行；三个新类 289+124+280 行。
 - 范围：Android 原生层 Kotlin 源码（`app/src-tauri/android/native/`）。桌面端与网页端不动。

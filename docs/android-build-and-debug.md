@@ -227,7 +227,7 @@ Remove-Item Env:CARGO_HTTP_PROXY,Env:CARGO_HTTPS_PROXY -ErrorAction SilentlyCont
 | `mumu shell CMD` | 设备内执行命令 |
 | `mumu uninstall` | 卸载 |
 
-诊断包拼装逻辑、命令清单、广播 action 都在 `tools/mumu.mjs`。`test/mumu.test.js` 钉命令拼装，`test/guards/mumu-wiring.test.js` 钉 action 与设备常量三端一致（patch 模板、gen 实体、mumu 工具）。
+诊断包拼装逻辑、命令清单、广播 action 都在 `tools/mumu.mjs`。`test/mumu.test.js` 钉命令拼装，`test/guards/mumu-wiring.test.js` 钉 action 与设备常量在 patch 模板与 mumu 工具两端一致；gen 实体不在仓库，另一个守卫按生成物是否存在决定是否跳过逐字节比对。
 
 3. 实测通过的调试动作：
 

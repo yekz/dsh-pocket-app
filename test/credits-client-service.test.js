@@ -13,7 +13,7 @@ const START = 'function clientService'
 const END = 'function currentSessionId'
 const startAt = source.indexOf(START)
 const endAt = source.indexOf(END)
-assert.ok(startAt > 0 && endAt > startAt, 'client.js 里找不到 clientService')
+assert.ok(startAt > 0 && endAt > startAt, 'client/credits-legacy.js 里找不到 clientService')
 
 const harness = new Function(source.slice(startAt, endAt) + 'return { clientService };')
 const { clientService } = harness()

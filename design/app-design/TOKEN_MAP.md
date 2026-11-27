@@ -77,16 +77,16 @@
 
 ## 四、逐文件影响清单
 
-### 1. `design/native-chat/tokens.css`（59 行）
+### 1. `design/app-design/archive/native-chat/tokens.css`（59 行）
 改 38 个 token 值，两段（:root 与 html[data-theme=dark]）。`--faint` 取**文字档** `#6E686A` / 深色 `#9A9395`，因为它在这里用于「…（已截断）」文字。
 
-### 2. `design/native-chat/app.css`（336 行）
+### 2. `design/app-design/archive/native-chat/app.css`（336 行）
 预期零改动。复核 3 处透色：`.stream .caret`、`.codeblock`、`.io-v` 都走 rgba 黑 5%，在纯白上仍成立。
 
-### 3. `design/native-chat` 五屏
+### 3. `design/app-design/archive/native-chat` 五屏
 零改动，只引用 tokens.css 与 app.css。
 
-### 4. `design/drawer.css`（89 行）
+### 4. `design/app-design/archive/right-drawer/drawer.css`（89 行）
 改 11 个 token 值，两段。`--faint` 在此未使用，按图形档 `#7D7779` 给值。**4 处写死值需单独确认**：
 
 - `body{background:#E4E0D6}`：预览台底色，不是产品界面 → 建议 `#EFEFEF` 或保留。
@@ -94,7 +94,7 @@
 - `.panel{box-shadow:0 8px 30px rgba(0,0,0,.12)}`：纯白底上偏重 → 建议 `.10`。
 - `.toggle` 的描边走 token，自动跟随。
 
-### 5. `design/live-panel/panel.css`（185 行，只有深色）
+### 5. `design/app-design/archive/live-panel/panel.css`（185 行，只有深色）
 改 9 个 token 值。`--faint` 取**图形档** `#776F71`，`--faintTx` 取 `#9A9395`。**5 处写死值需单独确认**：
 
 - `.chip{... border:1px solid rgba(224,138,103,.4)}` → `rgba(217,119,87,.4)`
@@ -103,10 +103,10 @@
 - `.iconbtn:hover{background:rgba(255,255,255,.05)}` → 保留
 - 两处阴影 `rgba(0,0,0,.3)/(.42)` → 保留
 
-### 6. `design/live-panel` 三版式页（A/B/C）
+### 6. `design/app-design/archive/live-panel` 三版式页（A/B/C）
 A 零写死色值。B 有 1 处、C 有 3 处，逐条核对后再定。
 
-### 7. `design/A|B|C-*.html`（出版式 / 陶土短线 / 顶线小标）
+### 7. `design/app-design/archive/right-drawer/A|B|C-*.html`（出版式 / 陶土短线 / 顶线小标）
 零写死色值，全部走 drawer.css 的 token，改 token 即生效。
 
 ### 8. `app/src/style.css`（1118 行，WebView 壳页）
@@ -126,10 +126,10 @@ A 零写死色值。B 有 1 处、C 有 3 处，逐条核对后再定。
 3. **视觉**：每改完一个文件，在设计台打开对应页面，确认「结构没变、只有色与对比变了」。
 4. **回归**：五屏 + 抽屉三版式 + 浮窗三版式 + A/B/C 三版式逐页对照改前截图。
 
-## 六、需要你确认的 5 件事
+## 六、迁移决议留档
 
-1. `--faint` 分文字档与图形档两套值，可以吗。
-2. `--muted` 用 `#686264`（而不是 PALETTE 的 `#6E686A`）以保住四层文字层级，可以吗。
-3. `--wan` 从 `#A06F2C` 改到 `#8A5A18`（达标所需），可以吗。
-4. `--clayWash` 从 `.24` 降到 `.14`，气泡会比现在淡，接受吗。
-5. 预览台底色（`#E4E0D6` / `#171716`）改不改，它不属于产品界面。
+1. `--faint` 分文字档与图形档两套值：已按此落地，文字档用于小字标签，图形档用于圆点与状态环。
+2. `--muted` 用 `#686264`：已按此落地，保住四层文字层级。
+3. `--wan` 从 `#A06F2C` 改到 `#8A5A18`：已按此落地，满足白底对比度。
+4. `--clayWash` 从 `.24` 降到 `.14`：已按此落地，气泡更淡。
+5. 预览台底色（`#E4E0D6` / `#171716`）：保留为设计预览底色，不属于产品界面，不随 token 迁移。

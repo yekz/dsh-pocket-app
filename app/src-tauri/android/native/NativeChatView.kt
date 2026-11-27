@@ -2142,6 +2142,9 @@ class NativeChatView(private val activity: Activity, private val shell: ShellAct
       }
       when (val kind = b.optString("kind")) {
         "sub" -> addToolRow(turn, b, host, lastToolRows, callIdRows, indent = true)
+        "notice" -> {
+          addNoticeCard(turn, b.optString("name"), b.optString("subtitle"), b.optString("text"), host)
+        }
         "context" -> {
           val row = addRow(turn, "context", b.optString("name"), "上下文注入", host)
           val body = Theme.selectableText(activity, 11f, palette.ink2, Theme.Face.MONO)
@@ -2372,6 +2375,11 @@ class NativeChatView(private val activity: Activity, private val shell: ShellAct
     val source = d.optJSONObject("source")
     val kind = source?.optString("kind", "") ?: ""
     if (kind != "user") {
+      val meta = noticeMeta(kind, source?.optString("form", "") ?: "")
+      if (meta != null) {
+        addNoticeCard(currentTurn(), meta.first, meta.second, noticeText(source, d.optJSONArray("content")))
+        return
+      }
       addContextInjection(source, kind, d.optJSONArray("content"))
       return
     }
@@ -2388,6 +2396,58 @@ class NativeChatView(private val activity: Activity, private val shell: ShellAct
       return
     }
     addUser(text)
+  }
+
+  /** 任务通知白名单：与 lib/native/history.mjs 的 NOTICE_META 同源，只认固定的 kind + form。 */
+  private fun noticeMeta(kind: String, form: String): Pair<String, String>? = when {
+    kind == "subagent-settled" && form == "notice" -> "子智能体已完成任务" to "已完成"
+    kind == "agent-message" && form == "relay" -> "收到任务消息" to "子智能体来信"
+    else -> null
+  }
+
+  /** 正文口径与数据层一致：去掉英文摘要与转发前缀，只留真正的回报正文。 */
+  private fun noticeText(source: JSONObject?, content: JSONArray?): String {
+    val texts = ArrayList<String>()
+    if (content != null) {
+      for (i in 0 until content.length()) {
+        val part = content.optJSONObject(i) ?: continue
+        val text = part.optString("text", "")
+        if (text.isNotEmpty()) texts.add(text)
+      }
+    }
+    val body = if (source?.optString("kind", "") == "subagent-settled") {
+      val marker = texts.indexOfFirst { it.matches(Regex("(?i)^Its closing message:\\s*$")) }
+      if (marker >= 0) texts.drop(marker + 1) else texts.drop(1)
+    } else {
+      texts.filterNot { it.matches(Regex("(?i)^Agent\\s+.+\\s+sent a message:\\s*$")) }
+    }
+    return body.joinToString("\n").trim().ifEmpty { textOfContent(content).orEmpty() }
+  }
+
+  /** 任务通知卡：中文标题 + 副标题 + 正文；历史回放与实时帧共用同一张卡。 */
+  private fun addNoticeCard(
+    turn: Turn, name: String, subtitle: String, text: String, container: LinearLayout? = null,
+  ) {
+    val row = addRow(turn, "notice", "", name, container, false)
+    val p = palette
+    row.rowView.background = Theme.rounded(p.surface2, Theme.dp(activity, 10f).toFloat(), p.line, 1f)
+    row.rowView.setPadding(
+      Theme.dp(activity, 10f), Theme.dp(activity, 8f), Theme.dp(activity, 10f), Theme.dp(activity, 8f),
+    )
+    row.label.setTextColor(p.clayText)
+    row.prev.visibility = View.GONE
+    row.dur.visibility = View.GONE
+    row.detail.visibility = View.VISIBLE
+    if (subtitle.isNotEmpty()) {
+      row.detail.addView(
+        Theme.text(activity, 10.5f, p.clayText, bold = true).apply { this.text = subtitle },
+        LinearLayout.LayoutParams(ViewGroup.LayoutParams.MATCH_PARENT, ViewGroup.LayoutParams.WRAP_CONTENT),
+      )
+    }
+    Markdown.renderInto(activity, p, row.detail, text, thinking = false, compact = true,
+      onLink = { url -> handleChatLink(url) })
+    row.userOpen = true
+    scrollDown()
   }
 
   /**

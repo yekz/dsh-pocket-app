@@ -12,7 +12,7 @@ const source = readFileSync(new URL('../client/credits-legacy.js', import.meta.u
 function slice(start, end) {
   const a = source.indexOf(start)
   const b = source.indexOf(end, a)
-  assert.ok(a > 0 && b > a, `client.js 里找不到代码段 ${start} → ${end}`)
+  assert.ok(a > 0 && b > a, `client/credits-legacy.js 里找不到代码段 ${start} → ${end}`)
   return source.slice(a, b)
 }
 

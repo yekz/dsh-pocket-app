@@ -1,6 +1,6 @@
 // 给 dsh-client-ui-workspace/lib/client.js 打「行内任务进度 + 子代理树」补丁。
 // 取数逻辑在 sidebar-progress.js（唯一实现，测试直接 import 它），这里只做注入与渲染装配。
-// 设计口径见 E:\projects\dsh-pocket\.huashu-design\proto\02-inline.html
+// 设计口径见 design/app-design/archive/progress-tree/proto/02-inline.html
 import fs from 'node:fs';
 import path from 'node:path';
 import crypto from 'node:crypto';

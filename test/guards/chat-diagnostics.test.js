@@ -1,9 +1,8 @@
 import test from 'node:test';
 import assert from 'node:assert/strict';
-import { existsSync, readFileSync } from 'node:fs';
+import { readFileSync } from 'node:fs';
 
 const read = (rel) => readFileSync(new URL(`../../${rel}`, import.meta.url), 'utf8');
-const exists = (rel) => existsSync(new URL(`../../${rel}`, import.meta.url));
 
 // 原生会话入口的诊断日志仍要保留：release WebView 吞 console，点会话卡住时
 // 必须靠 PocketUI.logWrite 把入口参数与真实错误写到 Rust 日志页。
@@ -31,7 +30,6 @@ test('openChatView 异常仍上报到日志页，不吞真实错误', () => {
 });
 
 test('React 聊天页的挂载诊断随页面删除', () => {
-  assert.equal(exists('app/src/chat.jsx'), false, 'chat.jsx 不应存在');
   const main = read('app/src/main.js');
   assert.doesNotMatch(main, /mountChat/, '不得再调 mountChat');
   assert.doesNotMatch(main, /import\(['"]\.\/chat\.jsx['"]\)/, '不得再动态 import chat.jsx');

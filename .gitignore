@@ -35,6 +35,10 @@ tools/publish-update.json
 # 本机排查临时产物（真机截图 / uiautomator dump）
 .tmp/
 
+# design-flow 工具自管状态：只留 flow.yaml 与 prototype.html 入库，工具运行时重建状态文件
+/.design-flow/*/.last-valid.yaml
+/.design-flow/*/approval.json
+
 # DSH 核心包备份里的整包二进制：单文件 209 MB，超托管上限。
 # 可回退性由「原版 client.js + repack 脚本」保证，见 backup/dsh-core/README.md。
 backup/dsh-core/original/app.asar*.original

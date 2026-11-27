@@ -15,10 +15,15 @@ function codeOf(src) {
   return src.replace(/\/\*[\s\S]*?\*\//g, '').replace(/(^|[^:])\/\/.*$/gm, '$1');
 }
 
-test('端口权威常量由 proxy.mjs 导出，值锁定为 3080 / 3081', async () => {
+test('端口权威常量由生成契约定义，proxy.mjs 只做重导出', async () => {
+  const contracts = await import('../../lib/generated/contracts.mjs');
+  assert.equal(contracts.PORTS_UPSTREAM, 3080, 'dsh web 上游端口在生成契约里锁定');
+  assert.equal(contracts.PORTS_PROXY, 3081, '代理默认端口在生成契约里锁定');
+
   const { DEFAULT_UPSTREAM, DEFAULT_PROXY_PORT } = await import('../../lib/proxy.mjs');
-  assert.deepEqual(DEFAULT_UPSTREAM, { host: '127.0.0.1', port: 3080 }, 'dsh web 上游地址是端口 SSOT');
-  assert.equal(DEFAULT_PROXY_PORT, 3081, '代理默认端口是端口 SSOT');
+  assert.deepEqual(DEFAULT_UPSTREAM, { host: '127.0.0.1', port: contracts.PORTS_UPSTREAM }, '上游地址必须派生自契约');
+  assert.equal(DEFAULT_PROXY_PORT, contracts.PORTS_PROXY, '代理端口必须派生自契约');
+  assert.doesNotMatch(codeOf(read('lib/proxy.mjs')), /\b(?:3080|3081)\b/, 'proxy.mjs 不得再写裸端口字面量');
 });
 
 test('端口消费方不再出现裸 3080/3081，改为引用权威常量', () => {

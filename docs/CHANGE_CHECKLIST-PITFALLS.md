@@ -10,7 +10,7 @@
 
 - **现象**：源码改了、`dsh web` 也重启了，手机看到的还是旧界面。
 - **根因**：DSH 加载的是打包产物 `client/client.js`，不是 `client/index.jsx`；忘了 `node client/build.mjs`。
-- **判据**：页面引用的 `client.js?rev=<sha1前12位>` 与 `shasum -a 1 client/client.js | cut -c1-12` 不一致。
+- **判据**：本机换代读 `curl -sI 'http://127.0.0.1:3081/?pocket-check=1' | grep -i x-dsh-pocket-plugin-rev`。页面 URL 的 `rev` 来自产物文件元数据，不是内容哈希，不作为判据。
 - **姿势**：改完 `client/**` 先 `node client/build.mjs`，再重启；提交时把 `client/client.js` 一起带上。
 
 ### §1.2 `kill` 后用 `nohup` 拉起的 `dsh web` 一会儿就没了

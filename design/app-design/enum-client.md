@@ -9,17 +9,17 @@
 ## 1. 目录结构与入口
 
 ```
-app/src/                         app/index.html + src/main.js（入口 <script type=module src="/src/main.js"> index.html:211）
-  main.js 1900   路由/视图/连接/抽屉/扫码/更新
-  style.css 1118 本地页设计变量
+app/src/                         app/index.html + src/main.js（入口 <script type=module src="/src/main.js">）
+  main.js        路由/视图/连接/抽屉/扫码/更新
+  style.css      本地页设计变量
   chat.jsx       本地聊天页（自管 React + native 数据面 SSE，动态 import）
-  ipc-fetch.js 172 / history*.js / chat-*.js / split-layout.js / view-mode-store.js / update.js 等
+  ipc-fetch.js / history*.js / chat-*.js / split-layout.js / view-mode-store.js / update.js 等
 
 client/
-  index.jsx 1279  入口：apply(ctx)→settings.section + mobileApply(ctx)（1264-1277）
-  api.js 104      RPC 契约 POCKET_ENDPOINTS + redactStatus + compareVersions
-  pocket-locales.js 286  zh/en 词典（NS='pocket'）
-  build.mjs / client.js(产物 1261)
+  index.jsx      入口：apply(ctx)→settings.section + mobileApply(ctx)
+  api.js         RPC 契约 POCKET_ENDPOINTS + redactStatus + compareVersions
+  pocket-locales.js  zh/en 词典（NS='pocket'）
+  build.mjs / client.js（产物）
   mobile/
     mobile-apply.tsx 671  适配总入口（29-662）
     mobile.css.ts 1249    MOBILE_CSS 字符串（16-1249）
@@ -128,8 +128,8 @@ client/
 |---|---|---|
 | `client/index.jsx:41-55` | 直接消费 DSH 官方 `--dsw-alias-*`（bg-layer-1/2、border-l2/l3、label-primary/secondary/tertiary、button-primary-fill、brand-primary、state-warn/error/ok-primary、switch-thumb），全部带 hex 回退 | 按钮 md 36 px 胶囊、sm 28 px；正文 13 px；4 px 栅格。变量本身定义在宿主 `dsh-client-ui-theme/design-platform.css`，本仓库不定义 |
 | `client/mobile/mobile.css.ts:16-1249` | 同一套 `--dsw-alias-*`，另用 `--ds-ease-in-out` / `--ds-ease-out` 动效曲线（`:125, 703, 708`） | 移动端全部颜色/圆角/边框跟随 DSH 明暗主题；本文件是字符串样式表，无独立 `.css` 文件 |
-| `app/src/style.css:4-37, 39-66` | 本地壳页自定义 `:root`：`--paper/--surface/--surface-2/--ink/--ink-2/--muted/--faint/--line/--line-strong/--clay/--clay-deep/--clay-wash/--lan/--wan/--relay/--tailcat/--off/--shadow`；字体 `--serif/--sans/--mono`；`--drawer-w: min(80vw,320px)`；安全区 `--safe-top/--safe-bottom` | 浅色暖纸感；`prefers-color-scheme: dark` 整套换暖炭色；与远程页变量体系**不同**，设计规范需分两套 token |
-| `design/native-chat/tokens.css`、`design/app-design/tokens.css`、`design/live-panel/panel.css:1`、`design/drawer.css` | 原型/设计稿 token，注明与 `app/src/style.css` 深色同源 | 仅作设计参考，非运行时 |
+| `app/src/style.css` | 本地壳页自定义 `:root` 与深色覆盖：`--paper/--surface/--surface-2/--ink/--ink-2/--muted/--faint/--line/--line-strong/--clay/--clay-deep/--clay-wash/--lan/--wan/--relay/--tailcat/--off/--shadow`；字体 `--serif/--sans/--mono`；`--drawer-w: min(80vw,320px)`；安全区 `--safe-top/--safe-bottom` | 浅色已切纯白口径，深色取对应暗色；当前取值以源码为准；与远程页变量体系**不同**，设计规范需分两套 token |
+| `design/app-design/archive/native-chat/tokens.css`、`design/app-design/tokens.css`、`design/app-design/archive/live-panel/panel.css`、`design/app-design/archive/right-drawer/drawer.css` | 原型/设计稿 token，注明与 `app/src/style.css` 深色同源 | 仅作设计参考，非运行时 |
 | `app/src-tauri/android/native/Theme.kt` | Kotlin `Theme.Palette`（paper/surface/ink/muted/clay/lan/wan/...） | 原生页的设计变量真源，与 `app/src/style.css` 语义对齐 |
 
 ## 5. 「缓存 / 主题」的准确定位（供纠偏）

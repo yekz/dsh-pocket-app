@@ -9,8 +9,7 @@ const read = (rel) => readFileSync(new URL(`../../${rel}`, import.meta.url), 'ut
 // 原生会话页的滚动与分页由 Kotlin NativeChatView 负责，不再有 WebView 侧接线。
 // 下面最后一条仍然钉住原生模式早退，防止 React 页被接回后抢画面。
 
-test('聊天页与滚动逻辑文件已删除', () => {
-  assert.equal(exists('app/src/chat.jsx'), false, 'chat.jsx 不应存在');
+test('滚动逻辑文件已删除', () => {
   assert.equal(exists('app/src/chat-scroll.js'), false, 'chat-scroll.js 不应存在');
   assert.equal(exists('app/src/history.js'), false, 'history.js 不应存在');
 });
