@@ -1558,6 +1558,8 @@ class DrawerView(private val activity: Activity, private val shell: ShellActions
    */
   fun stopTicker() {
     removeCallbacks(ticker)
+    // noteTicker 同样自我续命（骨架行每秒改一次文字），只摘 ticker 会留下它一直醒着。
+    removeCallbacks(noteTicker)
   }
 
   /**

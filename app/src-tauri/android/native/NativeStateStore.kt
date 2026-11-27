@@ -94,6 +94,17 @@ class NativeStateStore {
     listeners.add(listener)
   }
 
+  /**
+   * 本地 UI 开合态的写入口。开合不来自 Rust，没有代次，因此不走 [dispatch] 的
+   * 身份/代次门控；但写入仍集中在这里，Activity 与 Shell 不再各存一份。
+   */
+  fun setChrome(transform: (ChromeState) -> ChromeState) {
+    val next = transform(current.chrome)
+    if (next == current.chrome) return
+    current = current.copy(chrome = next)
+    listeners.toList().forEach { it(current, StateIntent.ChromeChanged(0L, current.identity, next)) }
+  }
+
   fun clear() {
     current = NativeState()
     appliedGen = 0L

@@ -229,7 +229,10 @@ class NativeShell(
     }
   }
 
-  private var drawerOpen = false
+  /** 抽屉开关只读 Store 的 chrome，Activity 与 Shell 不再各存一份。 */
+  private var drawerOpen: Boolean
+    get() = store.current.chrome.drawerOpen
+    set(value) = store.setChrome { it.copy(drawerOpen = value) }
   /** 桥上下文还没就绪时的重试次数，就绪后归零。 */
   private var bridgeReadyTries = 0
 
@@ -575,6 +578,14 @@ class NativeShell(
   fun unmount() {
     NativeShellSink.remove(this)
     mainHandler.removeCallbacks(livePoller)
+    // 网络回调、抽屉的两种 ticker 都跟着壳走。少了这几行，重挂与销毁后
+    // 后台还在每秒改已经移除的 View，真机表现为白烧电与偶发 NPE。
+    networkCallback?.let { cb ->
+      val cm = activity.getSystemService(Context.CONNECTIVITY_SERVICE) as? ConnectivityManager
+      runCatching { cm?.unregisterNetworkCallback(cb) }
+      networkCallback = null
+    }
+    drawer?.stopTicker()
     (host.parent as? ViewGroup)?.removeView(host)
   }
 
@@ -2766,7 +2777,9 @@ class NativeShell(
   private val VISIBLE_PX = 1f
 
   /** 右侧抽屉是否打开：返回键据此决定「先收面板」还是退页。 */
-  private var rightOpen = false
+  private var rightOpen: Boolean
+    get() = store.current.chrome.rightOpen
+    set(value) = store.setChrome { it.copy(rightOpen = value) }
   /** 顶底栏是否已为网页版面板让位（只给不认识新桥的旧页面用，见 setChromeHidden）。 */
   private var chromeHidden = false
 
@@ -2923,6 +2936,11 @@ class NativeShell(
     // 预览层次之：返回键先关它，别让下面的抽屉跟着一起收。
     if (previewOverlayOpen) {
       closeArtifactPreview()
+      return true
+    }
+    // 切机/建会话的进度层盖在聊天页上：返回键先收它，别让下面的画面跟着关。
+    if (openProgress?.visibility == android.view.View.VISIBLE) {
+      openProgress?.finish()
       return true
     }
     if (chatView?.open == true) {

@@ -128,10 +128,14 @@ internal class PanelController(
 
   fun isNotifyOpen(): Boolean = notifyOpen
 
-  /** 返回键：通知页 → 日志页 → 设置页 → 交给 NativeShell 关抽屉。 */
+  /** 返回键：通知页 → 崩溃页 → 日志页 → 设置页 → 交给 NativeShell 关抽屉。 */
   fun handleBack(): Boolean {
     if (notifyOpen) {
       closeNotifySettings()
+      return true
+    }
+    if (crashOpen) {
+      closeCrashes()
       return true
     }
     if (logOpen) {

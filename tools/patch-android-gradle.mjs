@@ -583,6 +583,8 @@ class MainActivity : TauriActivity() {
     if (isFinishing) ExitTracker.markNormalExit()
     // diag 线程随 Activity 收尾，别让它在退出后空转。
     diagThread.quit()
+    shell?.unmount()
+    shell = null
     stateStore?.clear()
     stateStore = null
     super.onDestroy()
