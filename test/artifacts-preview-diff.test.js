@@ -20,6 +20,16 @@ test('buildPreviewHtml 接受 diffUrl：渲染预览/diff 切换按钮', () => {
   assert.match(html, /pv-mode/, '必须有模式切换控件容器');
 });
 
+test('有 diff 时默认进入 diff，预览仍保留为可切换标签', () => {
+  const html = preview.buildPreviewHtml({
+    name: 'app.js', content: 'const a=1;',
+    diffUrl: '/__dsh-pocket/changes-diff?sessionId=s1&seq=9&index=2',
+  });
+  assert.match(html, /id="pv-tab-diff" class="pv-tab on"/, 'diff 按钮初始为选中态');
+  assert.match(html, /id="pv-tab-file" class="pv-tab"/, '预览按钮初始不选');
+  assert.match(html, /if \(HAS_DIFF\) \{ setMode\("diff"\); \}/, '打开页面直接渲染 diff');
+});
+
 test('buildPreviewHtml 把 diffUrl 安全嵌入脚本，不做可执行拼接', () => {
   const diffUrl = '/__dsh-pocket/changes-diff?sessionId=s1&seq=9&index=2';
   const html = preview.buildPreviewHtml({ name: 'app.js', content: 'x', diffUrl });
