@@ -98,12 +98,12 @@ test('预览页内联 highlight.js token 着色规则（代码高亮）', () => 
   assert.match(html, /\.hljs-comment[^}]*color:/, '注释要有颜色');
 });
 
-test('预览页无返回按钮、无四周边距（顶部避让交给原生）', () => {
+test('预览页无返回按钮，正文左右留 16px 边距、上下仍为 0', () => {
   const html = preview.buildPreviewHtml({ vendorJs: '', name: 'a.md', content: 'x' });
   assert.ok(!html.includes('id="pv-close"'), '不要渲染「返回」按钮，靠右滑与系统返回键');
   const bodyRule = html.match(/\.pv-body\{padding:[^}]*\}/)?.[0] ?? '';
-  assert.ok(/\.pv-body\{padding:0\}/.test(bodyRule), '四周 padding 全为 0，顶部避让由原生 WebView topMargin 处理');
-  assert.ok(!/14px|24px|safe-top|calc/.test(bodyRule), '左右/底部/顶部 padding 都要为 0');
+  assert.ok(/\.pv-body\{padding:0 16px\}/.test(bodyRule), '左右 padding 对齐 app-v3 --sp-4 的 16px');
+  assert.ok(!/safe-top|calc|60px/.test(bodyRule), '顶部避让仍交给原生 WebView topMargin');
 });
 
 test('预览页顶栏用普通流布局，不做 CSS 双重顶部避让', () => {
