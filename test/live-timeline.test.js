@@ -299,3 +299,87 @@ test('报告折叠：坏形状与空数组不抛错', () => {
     assert.deepEqual(summarizeReports(bad), []);
   }
 });
+
+// ---- 子任务层级：浮窗要按父子结构画，计数仍只算叶子 ----
+
+test('层级节点：组与子任务都下发，retired 不进节点', () => {
+  const out = summarizeTimeline({
+    trees: [{
+      id: 't',
+      title: '清理',
+      tasks: [
+        leaf('g', 'active', { title: '分流并执行安全清理' }),
+        leaf('l1', 'done', { parent: 'g', title: '清理 server' }),
+        leaf('l2', 'active', { parent: 'g', title: '清理 client' }),
+        leaf('r', 'retired', { parent: 'g', title: '已废弃' }),
+      ],
+    }],
+    activeTreeId: 't',
+  });
+  assert.deepEqual(out.nodes.map((n) => [n.id, n.parent, n.group]), [
+    ['g', '', true],
+    ['l1', 'g', false],
+    ['l2', 'g', false],
+  ], '按投影顺序给全部未 retired 任务，parent 为根时是空串');
+  assert.deepEqual(out.items.map((i) => i.title), ['清理 server', '清理 client'], '明细仍只列叶子');
+  assert.equal(out.total, 2, '计数仍是叶子口径，组与 retired 不重复');
+});
+
+test('组进度按 timeShare 加权派生，状态由子任务收敛', () => {
+  const out = summarizeTimeline({
+    trees: [{
+      id: 't',
+      tasks: [
+        leaf('g', 'pending', { title: '组', timeShare: 3 }),
+        leaf('a', 'done', { parent: 'g', title: '重子任务', timeShare: 3, done: [1, 1] }),
+        leaf('b', 'active', { parent: 'g', title: '轻子任务', timeShare: 1, done: [0, 1] }),
+      ],
+    }],
+    activeTreeId: 't',
+  });
+  const group = out.nodes.find((n) => n.id === 'g');
+  assert.equal(group.status, 'active', '子任务在跑，组就是进行中，不读组自身旧状态');
+  assert.equal(group.progress, 0.75, '权重 3 完成 + 权重 1 在跑，组进度 75%');
+  assert.deepEqual(group.done, [75, 100], '行尾百分比读同一份派生进度');
+  assert.equal(group.priority, '');
+});
+
+test('多层子任务：逐层派生，叶子保留原始 done', () => {
+  const out = summarizeTimeline({
+    trees: [{
+      id: 't',
+      tasks: [
+        leaf('root', 'pending', { timeShare: 1 }),
+        leaf('mid', 'pending', { parent: 'root', timeShare: 1 }),
+        leaf('leaf', 'done', { parent: 'mid', title: '最深层', priority: 'P0', done: [1, 1], note: '注' }),
+      ],
+    }],
+    activeTreeId: 't',
+  });
+  assert.deepEqual(out.nodes.map((n) => [n.id, n.parent, n.group, n.progress]), [
+    ['root', '', true, 1],
+    ['mid', 'root', true, 1],
+    ['leaf', 'mid', false, 1],
+  ], '祖先与中间组都从叶子派生；叶子 done 原样保留');
+  assert.equal(out.nodes[2].priority, 'P0');
+  assert.equal(out.nodes[2].note, '注');
+});
+
+test('没有时间线或形状不对时 nodes 为空', () => {
+  assert.deepEqual(emptyLive('s1').timeline.nodes, []);
+  for (const bad of [undefined, null, 'x', 7, {}, { trees: 'x' }]) {
+    assert.deepEqual(summarizeTimeline(bad).nodes, []);
+  }
+});
+
+test('切树时每棵树带自己的层级节点', () => {
+  const trees = summarizeTrees({
+    trees: [
+      { id: 'a', title: 'A', tasks: [leaf('g', 'active'), leaf('l', 'done', { parent: 'g' })] },
+      { id: 'b', title: 'B', tasks: [leaf('x', 'pending')] },
+    ],
+    activeTreeId: 'a',
+  });
+  assert.deepEqual(trees[0].nodes.map((n) => n.id), ['g', 'l']);
+  assert.deepEqual(trees[1].nodes.map((n) => n.id), ['x']);
+});

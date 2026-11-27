@@ -44,6 +44,9 @@ class LivePanelView(private val activity: Activity, private val shell: ShellActi
   /** 当前在树列表里查看哪棵树；空表示跟着宿主活动树。存在视图外扛住 3 秒重建。 */
   private var timelineSelectedTree: String = ""
 
+  /** 折叠起来的组 id：与选树一样存在视图外，3 秒重画不把用户展开的层级收回去。 */
+  private val timelineCollapsed = HashSet<String>()
+
   /** 时间线卡的外壳：切页签只重建这一张卡，不整屏重画、不把滚动位置弹回顶部。 */
   private var timelineHost: LinearLayout? = null
 
@@ -239,6 +242,7 @@ class LivePanelView(private val activity: Activity, private val shell: ShellActi
       inProgress = tree.inProgress,
       reportCount = snapshot.timeline.reportCount,
       items = tree.items,
+      nodes = tree.nodes,
       segments = tree.segments,
       reports = snapshot.timeline.reports,
       trees = snapshot.timeline.trees,
@@ -280,8 +284,8 @@ class LivePanelView(private val activity: Activity, private val shell: ShellActi
 
   /**
    * 时间线卡：DSH 的 Timeline 工具代替 Todo 时，这里才是「现在在做什么」的真相。
-   * 卡头用活动树标题 + 计数 + 报告数；下面只列叶子（组由叶子派生，重复列会数两遍）。
-   * 优先级 P0/P1 在行尾用一枚小标签标出来，P0 填陶土底——它是宿主会单独提醒的状态。
+   * 卡头计数仍只算叶子；下面按 nodes 画父子层级，组行只是可折叠的标题、不额外计数。
+   * 没有 nodes 的老读数退回平铺叶子。P0/P1 在行尾标出，P0 填陶土底。
    */
   private fun timelineCard(snapshot: LiveSnapshot): View {
     val tl = viewedTimeline(snapshot)
@@ -298,15 +302,101 @@ class LivePanelView(private val activity: Activity, private val shell: ShellActi
         bottomMargin = dp(4f)
       },
     )
-    if (tl.items.isEmpty()) {
+    if (tl.items.isEmpty() && tl.nodes.isEmpty()) {
       card.body.addView(empty("活动树还没有叶子任务"))
       return card.root
     }
-    // 数据层不再截断：有多少条叶子就列多少条，条数由滚动区承接。
-    for (item in tl.items) {
-      card.body.addView(timelineRow(item))
+    if (tl.nodes.isNotEmpty()) {
+      renderTimelineNodes(card.body, tl.nodes, "", 0)
+    } else {
+      // 老数据没有层级字段：有多少条叶子就列多少条，条数由滚动区承接。
+      for (item in tl.items) {
+        card.body.addView(timelineRow(item))
+      }
     }
     return card.root
+  }
+
+  /**
+   * 按 parent 逐层展开：每层只取挂在 parent 下的节点，组的子节点跟在组行后面。
+   * 用投影顺序，不在这里排序；折叠的组只跳过子树，组行本身仍可见。
+   */
+  private fun renderTimelineNodes(host: LinearLayout, nodes: List<LiveTimelineTask>, parent: String, depth: Int) {
+    for (node in nodes) {
+      if (node.parent != parent) continue
+      if (node.group) {
+        host.addView(timelineGroupRow(node, depth))
+        if (!timelineCollapsed.contains(node.id)) renderTimelineNodes(host, nodes, node.id, depth + 1)
+      } else {
+        host.addView(timelineTreeRow(node, depth))
+      }
+    }
+  }
+
+  /** 子行按层级缩进并画竖向连接线；正文仍走 timelineRow，不另写一套行版式。 */
+  private fun timelineTreeRow(item: LiveTimelineTask, depth: Int): View {
+    val levels = Math.min(depth, 4)
+    val wrap = FrameLayout(activity)
+    for (level in 1..levels) {
+      wrap.addView(
+        View(activity).apply { setBackgroundColor(p.lineStrong) },
+        FrameLayout.LayoutParams(dp(1f), ViewGroup.LayoutParams.MATCH_PARENT).apply {
+          leftMargin = dp(14f) * level - dp(7f)
+        },
+      )
+    }
+    wrap.addView(
+      timelineRow(item),
+      FrameLayout.LayoutParams(ViewGroup.LayoutParams.MATCH_PARENT, ViewGroup.LayoutParams.WRAP_CONTENT).apply {
+        leftMargin = dp(14f) * levels + dp(6f)
+      },
+    )
+    return wrap
+  }
+
+  /** 组行：折角 + 派生状态点 + 标题 + 行尾百分比；点一下只折这棵子树。 */
+  private fun timelineGroupRow(node: LiveTimelineTask, depth: Int): View {
+    val collapsed = timelineCollapsed.contains(node.id)
+    val row = LinearLayout(activity).apply {
+      orientation = LinearLayout.HORIZONTAL
+      gravity = Gravity.TOP
+      setPadding(dp(14f) * Math.min(depth, 4), dp(6f), 0, dp(6f))
+      isClickable = true
+      isFocusable = true
+      setOnClickListener {
+        if (timelineCollapsed.contains(node.id)) timelineCollapsed.remove(node.id)
+        else timelineCollapsed.add(node.id)
+        bound?.let { refreshCards(it) }
+      }
+    }
+    row.addView(
+      Theme.text(activity, 10f, p.faint, Theme.Face.MONO).apply {
+        text = if (collapsed) "▸" else "▾"
+        setPadding(0, dp(2f), dp(6f), 0)
+      },
+      LinearLayout.LayoutParams(dp(16f), ViewGroup.LayoutParams.WRAP_CONTENT),
+    )
+    val status = when (node.status) {
+      "done" -> "completed"
+      "active" -> "in_progress"
+      "blocked" -> "blocked"
+      else -> "ready"
+    }
+    row.addView(dot(status), LinearLayout.LayoutParams(dp(11f), dp(11f)).apply {
+      topMargin = dp(2f)
+      rightMargin = dp(8f)
+    })
+    row.addView(
+      Theme.text(activity, 12.5f, p.ink, bold = true).apply {
+        text = node.title
+        maxLines = 2
+        ellipsize = TextUtils.TruncateAt.END
+      },
+      LinearLayout.LayoutParams(0, ViewGroup.LayoutParams.WRAP_CONTENT, 1f),
+    )
+    row.addView(statusSide(node.status, statusLabel(node.status)), sideLp())
+    row.addView(side(rowPercentOf(node.status, node.doneX, node.doneTotal), hot = false), sideLp())
+    return row
   }
 
   private fun timelineRow(item: LiveTimelineTask): View {
@@ -954,8 +1044,9 @@ data class LiveTask(
 
 /**
  * Timeline 工具的活动树读数。数据层只数叶子、不数派生组，这里照搬：
- * `total` 是叶子总数（不含 retired），`completed/inProgress/pending` 是叶子分档，
- * `items` 是明细（最多 8 条）。`enabled=false` 表示这条会话没用 Timeline。
+ * `total` 是叶子总数（不含 retired），`completed/inProgress/pending` 是叶子分档。
+ * `items` 是平铺叶子；`nodes` 是带 id/parent 的父子层级，浮窗优先按它画。
+ * `enabled=false` 表示这条会话没用 Timeline。
  */
 data class LiveTimeline(
   val enabled: Boolean = false,
@@ -966,6 +1057,7 @@ data class LiveTimeline(
   val inProgress: Int = 0,
   val reportCount: Int = 0,
   val items: List<LiveTimelineTask> = emptyList(),
+  val nodes: List<LiveTimelineTask> = emptyList(),
   val segments: List<BarSegment> = emptyList(),
   val reports: List<LiveReport> = emptyList(),
   val trees: List<LiveTree> = emptyList(),
@@ -981,10 +1073,14 @@ data class LiveTree(
   val inProgress: Int = 0,
   val active: Boolean = false,
   val items: List<LiveTimelineTask> = emptyList(),
+  val nodes: List<LiveTimelineTask> = emptyList(),
   val segments: List<BarSegment> = emptyList(),
 )
 
-/** 时间线叶子一条：status 原样透传（done/active/pending/blocked/paused），P0/P1 标在行尾。 */
+/**
+ * 时间线一条：status 原样透传（done/active/pending/blocked/paused），P0/P1 标在行尾。
+ * items 里 id/parent/group 留空；nodes 里带层级，组的 status/progress 由子任务派生。
+ */
 data class LiveTimelineTask(
   val title: String,
   val status: String,
@@ -994,6 +1090,10 @@ data class LiveTimelineTask(
   /** done=[已步,总步]：行尾百分比与分格条读同一份进度。 */
   val doneX: Int = 0,
   val doneTotal: Int = 0,
+  val id: String = "",
+  val parent: String = "",
+  val group: Boolean = false,
+  val progress: Float = 0f,
 )
 
 /** 一份定时报告：level 0/1/2，start/end 是它覆盖的时间窗，progress 是摘要首段。 */
@@ -1083,6 +1183,32 @@ private fun timelineTasksOf(obj: JSONObject): List<LiveTimelineTask> {
   return out
 }
 
+/** 层级明细：与 items 同字段，多带 id / parent / group / 派生进度；老读数没有 nodes 时给空。 */
+private fun timelineNodesOf(obj: JSONObject): List<LiveTimelineTask> {
+  val out = ArrayList<LiveTimelineTask>()
+  val arr = obj.optJSONArray("nodes") ?: return out
+  for (i in 0 until arr.length()) {
+    val item = arr.optJSONObject(i) ?: continue
+    val done = item.optJSONArray("done")
+    out.add(
+      LiveTimelineTask(
+        title = str(item, "title"),
+        status = str(item, "status").ifEmpty { "pending" },
+        priority = str(item, "priority"),
+        details = str(item, "details"),
+        note = str(item, "note"),
+        doneX = if (done != null && done.length() >= 2) done.optInt(0, 0) else 0,
+        doneTotal = if (done != null && done.length() >= 2) done.optInt(1, 0) else 0,
+        id = str(item, "id"),
+        parent = str(item, "parent"),
+        group = item.optBoolean("group", false),
+        progress = item.optDouble("progress", 0.0).coerceIn(0.0, 1.0).toFloat(),
+      ),
+    )
+  }
+  return out
+}
+
 private fun treesOf(arr: JSONArray?): List<LiveTree> {
   if (arr == null) return emptyList()
   val out = ArrayList<LiveTree>(arr.length())
@@ -1098,6 +1224,7 @@ private fun treesOf(arr: JSONArray?): List<LiveTree> {
         inProgress = t.optInt("inProgress", 0),
         active = t.optBoolean("active", false),
         items = timelineTasksOf(t),
+        nodes = timelineNodesOf(t),
         segments = segmentsOf(t.optJSONArray("segments")),
       ),
     )
@@ -1181,6 +1308,7 @@ fun parseLiveSnapshot(raw: String?): LiveSnapshot? {
   // 缺键给空对象：str() 收的是非空 JSONObject，null 直接用会编译不过。
   val timeline = root.optJSONObject("timeline") ?: JSONObject()
   val timelineItems = timelineTasksOf(timeline)
+  val timelineNodes = timelineNodesOf(timeline)
 
   return LiveSnapshot(
     timeline = LiveTimeline(
@@ -1192,6 +1320,7 @@ fun parseLiveSnapshot(raw: String?): LiveSnapshot? {
       inProgress = timeline.optInt("inProgress", 0),
       reportCount = timeline.optInt("reportCount", 0),
       items = timelineItems,
+      nodes = timelineNodes,
       segments = segmentsOf(timeline.optJSONArray("segments")),
       reports = reportsOf(timeline.optJSONArray("reports")),
       trees = treesOf(timeline.optJSONArray("trees")),
