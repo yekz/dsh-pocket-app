@@ -148,8 +148,9 @@
 | 实时速度 | 每 700ms 轮询 | 安静时 `0 B/s`。按量级显示 `N KB/s` 或 `N MB/s` | TopBarView.kt:202-207,279-286 |
 | 右侧操作 | 点右上角延时读数 | `shell.toggleViewMode()`，切原生 / 网页模式 | TopBarView.kt:62-65 |
 | 平台图标 | platform 字段归一化 | mac / win / linux / unknown | TopBarView.kt:133-138,181-190 |
+| 计划徽标 | 当前会话快照的 `planActive` 为 true | 标题右侧 9.5sp 等宽主题色描边方框，写 `plan`；未激活或首屏态不显示 | TopBarView.kt:59-66,163-166；NativeShell.kt:1317-1322 |
 
-注：顶栏没有独立的「进行中状态」标记，也没有独立右侧操作按钮。唯一可点是延时读数整块。
+注：顶栏没有独立的「进行中状态」标记，也没有独立右侧操作按钮。唯一可点是延时读数整块。计划徽标只反映宿主 `plan` 投影的 `active`；`pending`（`/plan` 已选未提交）不点亮，切会话随当前会话行更新。
 
 # 十、底栏（FootBarView）
 

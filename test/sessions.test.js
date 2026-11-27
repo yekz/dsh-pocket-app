@@ -285,6 +285,30 @@ test('buildIndex：sessionListMetadata.lastPromptAt 透成 promptAt，供壳判�
   assert.equal(index.workspaces[0].sessions[0].promptAt, promptedAt);
 });
 
+test('buildIndex：plan 投影的 active 透成 planActive，未激活或缺投影都是 false', () => {
+  const index = buildIndex({
+    now: NOW,
+    summaries: [
+      session('s1', {
+        cwd: '/w',
+        projections: { kind: 'cached', asOfSeq: 1, values: { plan: { active: true, pending: false } } },
+      }),
+      session('s2', {
+        cwd: '/w',
+        projections: { kind: 'cached', asOfSeq: 1, values: { plan: { active: false, pending: true } } },
+      }),
+      session('s3', { cwd: '/w' }),
+    ],
+    workspaces: [{ id: 'w', title: 'W', path: '/w', status: 'ok' }],
+    archivedIds: [],
+    pinnedIds: [],
+  });
+  const rows = index.workspaces[0].sessions;
+  assert.equal(rows.find((r) => r.id === 's1').planActive, true, '已进入计划模式要透 true');
+  assert.equal(rows.find((r) => r.id === 's2').planActive, false, 'pending 只是待生效，不能提前亮图标');
+  assert.equal(rows.find((r) => r.id === 's3').planActive, false, '老宿主没有 plan 投影时是 false');
+});
+
 test('buildIndex：userQuestions 投影里有待答提问时透成 waiting，正文取第一个问题', () => {
   const index = buildIndex({
     now: NOW,

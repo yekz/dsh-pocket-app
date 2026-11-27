@@ -128,6 +128,8 @@ data class SessionRow(
   val waiting: String = "",
   /** waiting 的类型：ask / plan / approval；空串表示老插件没给（按 ask 处理）。 */
   val waitKind: String = "",
+  /** 当前会话是否在计划模式：顶栏标题旁的主题色 plan 徽标读它。 */
+  val planActive: Boolean = false,
   /** 非空表示上一轮异常终止，内容是失败摘要。抽屉据此画红叉，点开就降回空闲。 */
   val error: String = "",
   val model: ModelTag = ModelTag(),
@@ -434,6 +436,7 @@ object SessionParser {
           promptAt = Json.long(o, "promptAt"),
           waiting = Json.str(o, "waiting"),
           waitKind = Json.str(o, "waitKind"),
+          planActive = Json.bool(o, "planActive"),
           error = Json.str(o, "error"),
           model = ModelTag(
             model = Json.str(m, "model"),

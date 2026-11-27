@@ -13,7 +13,7 @@ import androidx.core.view.ViewCompat
 import androidx.core.view.WindowInsetsCompat
 
 /**
- * 吸顶的原生顶栏：平台标记 → 标题 → 当前线路的延时。
+ * 吸顶的原生顶栏：平台标记 → 标题 → 计划徽标 → 当前线路的延时。
  *
  * 版式与 0.3.85 的 `#__pocket_top` 对齐：条高 44dp（安全区只吃超出 10dp 的部分），
  * 左右各 14dp，三块之间 9dp；平台标记 15dp、标题衬线 600/14.5sp、线路一行右对齐
@@ -30,6 +30,10 @@ class TopBarView(activity: Activity, private val shell: ShellActions) : FrameLay
   private val title: TextView
   /** 会话进行中：标题左侧的呼吸绿点，取代消息区的「正在思考」行。 */
   private val livePulse: Glyphs.Pulse
+  /** 计划模式：标题右侧的主题色方框，文字写 plan。不占第三行，只随会话态显隐。 */
+  private val planBadge: TextView
+  /** 标题可用宽度。徽标出现时让出一段，免得长标题把它挤出顶栏。 */
+  private var titleMax: Int = 0
   /** 顶栏第二行：最近一句用户消息，字号与聊天页统计行一致。 */
   private val subtitle: TextView
   private val meta: LinearLayout
@@ -50,6 +54,14 @@ class TopBarView(activity: Activity, private val shell: ShellActions) : FrameLay
       gravity = Gravity.CENTER
     }
     livePulse = Glyphs.Pulse(activity, p.pulse, 8f, pulsing = true).apply {
+      visibility = View.GONE
+    }
+    planBadge = Theme.text(activity, 9.5f, p.clay, Theme.Face.MONO).apply {
+      text = "plan"
+      gravity = Gravity.CENTER
+      setPadding(dp(4f), dp(1f), dp(4f), dp(1f))
+      // 方框套字：主题色描边、透明底。纸色深浅由父视图底色透上来。
+      background = Theme.rounded(android.graphics.Color.TRANSPARENT, dp(3f).toFloat(), p.clay, 1f)
       visibility = View.GONE
     }
     // 副标题与统计行同字号 10.5f，只显示最近一句用户消息的一行摘要。
@@ -101,9 +113,13 @@ class TopBarView(activity: Activity, private val shell: ShellActions) : FrameLay
       addView(title, LinearLayout.LayoutParams(
         ViewGroup.LayoutParams.WRAP_CONTENT, ViewGroup.LayoutParams.WRAP_CONTENT,
       ))
+      addView(planBadge, LinearLayout.LayoutParams(
+        ViewGroup.LayoutParams.WRAP_CONTENT, ViewGroup.LayoutParams.WRAP_CONTENT,
+      ).apply { marginStart = dp(5f) })
     }
-    // 长标题限宽，别把绿点挤出屏幕；省略号由 title 自己处理。
-    title.maxWidth = (activity.resources.displayMetrics.widthPixels * 0.5f).toInt()
+    // 长标题限宽，别把绿点和徽标挤出屏幕；省略号由 title 自己处理。
+    titleMax = (activity.resources.displayMetrics.widthPixels * 0.5f).toInt()
+    title.maxWidth = titleMax
     val titleBox = LinearLayout(activity).apply {
       orientation = LinearLayout.VERTICAL
       gravity = Gravity.CENTER_HORIZONTAL
@@ -141,6 +157,12 @@ class TopBarView(activity: Activity, private val shell: ShellActions) : FrameLay
   fun setBusy(busy: Boolean) {
     livePulse.visibility = if (busy) View.VISIBLE else View.GONE
     livePulse.setRunning(busy)
+  }
+
+  /** 计划模式随当前会话切换：不等下一次 render，直接改徽标可见性与标题限宽。 */
+  fun setPlanMode(active: Boolean) {
+    planBadge.visibility = if (active) View.VISIBLE else View.GONE
+    title.maxWidth = if (active) (titleMax - dp(38f)).coerceAtLeast(dp(90f)) else titleMax
   }
 
   /**
