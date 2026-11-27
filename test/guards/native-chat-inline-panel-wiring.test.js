@@ -34,7 +34,7 @@ test('面板按完整项定高，指令组后到也要重算', () => {
   ok(/layoutSheet\(\)/, bodyOf(panel, 'fun updateGroups('), '内容变化后必须重算高度，否则最后一项被切一半');
   ok(/MAX_VISIBLE_ITEMS/, panel, '视口项数要有上限，面板不占满屏');
   no(/isVerticalScrollBarEnabled\s*=/, panel, '定高不再切换滚动条，显示与否由共用外壳统一关死');
-  ok(/chrome \+ listH \+ h \+ head > available/, panel, '累积高度超可用空间就停在上一项，不许落半行');
+  ok(/chrome \+ listH \+ h \+ grab > available/, panel, '累积高度超可用空间就停在上一项，不许落半行');
 });
 
 test('滚动容器保留边缘反馈', () => {

@@ -193,7 +193,8 @@ test('浮窗跟系统日夜切换：调色板现读，切换后重铺底色与�
     '调色板要现读，不能缓存',
   );
   assert.ok(live.includes('override fun onConfigurationChanged('), '日夜切换要接配置变更');
-  assert.ok(live.includes('private fun paintChrome()'), '底色与抓手的重铺收在一处');
+  const onCfg = live.slice(live.indexOf('override fun onConfigurationChanged('), live.indexOf('/** 摊开：'));
+  assert.match(onCfg, /container\.paint\(\)/, '底色与抓手的重铺收在公共外壳的 paint()');
 });
 
 test('起手先问原生哪块板开着：壳会绕开页面直接开关面板', () => {
@@ -687,13 +688,14 @@ test('浮窗层级低于底栏，抽出动画起点把卡片藏到底栏背后',
   assert.ok(atLive > -1 && atFoot > -1, '浮窗与底栏都要在 mount 里挂上');
   assert.ok(atLive < atFoot, '浮窗要加在底栏之前：FrameLayout 越靠后越靠上，底栏必须在浮窗之上才能盖住它');
   const live = read('LivePanelView.kt');
+  const container = read('SheetContainer.kt');
   assert.match(
-    live,
-    /private fun sheetBehindFootOffset\(\): Float = \(sheetHeight \+ dp\(8f\) \+ dp\(8f\)\)/,
-    '起点位移要是「卡片高度 + 两段间距」，把整块压到底栏顶边之下',
+    container,
+    /Origin\.FOOT -> \(sheetHeight \+ Theme\.dp\(activity, 16f\)\)\.toFloat\(\)/,
+    '起点位移仍是「卡片高度 + 两段间距」，把整块压到底栏顶边之下',
   );
-  assert.match(live, /sheet\.translationY = sheetBehindFootOffset\(\)/, '开动画起点走底栏背后位移');
-  assert.match(live, /\.translationY\(sheetBehindFootOffset\(\)\)/, '收动画回到同一个底栏背后位移');
+  assert.match(live, /container\.playOpen\(SheetContainer\.Origin\.FOOT, animate\)/, '开动画走底栏背后位移');
+  assert.match(container, /fun playClose\(/, '收动画由公共外壳按同一位移回落');
 });
 
 

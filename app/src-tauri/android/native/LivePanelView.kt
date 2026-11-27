@@ -7,11 +7,8 @@ import android.text.TextUtils
 import android.view.Gravity
 import android.view.View
 import android.view.ViewGroup
-import android.view.animation.AccelerateInterpolator
-import android.view.animation.DecelerateInterpolator
 import android.widget.FrameLayout
 import android.widget.LinearLayout
-import android.widget.ScrollView
 import android.widget.TextView
 import android.content.res.Configuration
 import org.json.JSONArray
@@ -35,11 +32,8 @@ class LivePanelView(private val activity: Activity, private val shell: ShellActi
   // 一旦把调色板存成 val，浮窗会一直停在切换前那套色上。
   private val p: Theme.Palette get() = Theme.palette(activity)
 
-  private val scrim = View(activity)
-  private val sheet = LinearLayout(activity)
-  private val grab = LinearLayout(activity)
-  private val grabLine = View(activity)
-  private val scroller = ScrollView(activity)
+  // 外壳交给公共容器：样式与开合动画只写一份，这里只留卡片区与宿主读数。
+  private val container = SheetContainer(activity)
   private val cards = LinearLayout(activity)
 
   private var bound: LiveSnapshot? = null
@@ -57,53 +51,22 @@ class LivePanelView(private val activity: Activity, private val shell: ShellActi
   private var goalExpanded = false
   private var teamShowAll = false
 
-  /** 上一帧算出的浮窗高度：收起动画要从 0 位移到「整块藏到底栏后面」。 */
-  private var sheetHeight = 0
-
   /** 记住开浮窗时的版式，展开/收起后按同一版式重算高度，口径与 open 一致。 */
   private var layLandscape = false
   private var layFootHeight = 0
   private var layTopHeight = 0
 
-  /** 收起动画正在跑。期间被重新打开的话，动画结束回调不能把浮窗藏掉。 */
-  private var closing = false
-
   init {
     visibility = View.GONE
-    // 与宿主抽屉同一档压暗：40% 黑，看得清被盖住的正文，又不挡读。
-    scrim.setBackgroundColor(p.scrim)
-    scrim.setOnClickListener { shell.closeLivePanel() }
-    addView(scrim, FrameLayout.LayoutParams(ViewGroup.LayoutParams.MATCH_PARENT, ViewGroup.LayoutParams.MATCH_PARENT))
-
-    sheet.orientation = LinearLayout.VERTICAL
-    sheet.background = Theme.rounded(p.surface2, dp(14f).toFloat(), p.lineStrong, 1f)
-    // 卡片之间的空白属于浮窗，点它不该穿透到遮罩上把浮窗关掉。
-    sheet.isClickable = true
-    addView(sheet, FrameLayout.LayoutParams(ViewGroup.LayoutParams.MATCH_PARENT, ViewGroup.LayoutParams.WRAP_CONTENT, Gravity.BOTTOM))
-
-    // 抓手：32×3 的一条线。它是「这块能收」的唯一提示，不给就不像浮层。
-    grab.orientation = LinearLayout.HORIZONTAL
-    grab.gravity = Gravity.CENTER
-    grab.setPadding(0, dp(7f), 0, dp(3f))
-    grabLine.setBackgroundDrawable(Theme.rounded(p.lineStrong, dp(1.5f).toFloat()))
-    grab.addView(grabLine, LinearLayout.LayoutParams(dp(32f), dp(3f)))
-    sheet.addView(grab, LinearLayout.LayoutParams(ViewGroup.LayoutParams.MATCH_PARENT, ViewGroup.LayoutParams.WRAP_CONTENT))
-
+    container.scrim.setOnClickListener { shell.closeLivePanel() }
+    // 底栏浮窗的卡片区不画回弹：内容封顶后滚动到底就是底，不给「还能拉」的错觉。
+    container.scroller.overScrollMode = View.OVER_SCROLL_NEVER
     cards.orientation = LinearLayout.VERTICAL
     cards.setPadding(dp(8f), 0, dp(8f), dp(8f))
-    scroller.overScrollMode = View.OVER_SCROLL_NEVER
-    scroller.addView(cards, FrameLayout.LayoutParams(ViewGroup.LayoutParams.MATCH_PARENT, ViewGroup.LayoutParams.WRAP_CONTENT))
-    // 高度 0 加 weight 1：浮窗总高在 open() 里算好后，滚动区吃剩下的全部空间。
-    sheet.addView(scroller, LinearLayout.LayoutParams(ViewGroup.LayoutParams.MATCH_PARENT, 0, 1f))
-  }
-
-  /**
-   * 按当前调色板重铺底色与描边。日夜切换不重建 Activity，这几处不重画就会停在旧主题上。
-   */
-  private fun paintChrome() {
-    scrim.setBackgroundColor(p.scrim)
-    sheet.background = Theme.rounded(p.surface2, dp(14f).toFloat(), p.lineStrong, 1f)
-    grabLine.setBackgroundDrawable(Theme.rounded(p.lineStrong, dp(1.5f).toFloat()))
+    container.scroller.addView(
+      cards,
+      FrameLayout.LayoutParams(ViewGroup.LayoutParams.MATCH_PARENT, ViewGroup.LayoutParams.WRAP_CONTENT),
+    )
   }
 
   /**
@@ -112,7 +75,7 @@ class LivePanelView(private val activity: Activity, private val shell: ShellActi
    */
   override fun onConfigurationChanged(newConfig: Configuration) {
     super.onConfigurationChanged(newConfig)
-    paintChrome()
+    container.paint()
     val snapshot = bound
     bound = null
     if (snapshot != null && visibility == View.VISIBLE) bind(snapshot)
@@ -120,11 +83,8 @@ class LivePanelView(private val activity: Activity, private val shell: ShellActi
 
   /** 摊开：先按内容算高，再压到底栏上沿，超出部分留给滚动。 */
   fun open(snapshot: LiveSnapshot, landscape: Boolean, footHeight: Int, topHeight: Int, animate: Boolean = true) {
-    paintChrome()
+    container.paint()
     bind(snapshot)
-    closing = false
-    animate().cancel()
-    sheet.animate().cancel()
 
     // 记住开浮窗时的版式，展开/收起后按同一版式重算高度。
     layLandscape = landscape
@@ -139,42 +99,33 @@ class LivePanelView(private val activity: Activity, private val shell: ShellActi
     // 与底栏留一道缝：贴死了就像底栏长出的一截，分不出哪块是浮窗哪块是底栏。
     val gap = dp(8f)
 
-    val scrimLp = scrim.layoutParams as FrameLayout.LayoutParams
+    // 容器只造 View 不挂载：首次打开时挂到本浮窗，层级仍低于底栏。
+    if (container.scrim.parent == null) {
+      addView(container.scrim, FrameLayout.LayoutParams(ViewGroup.LayoutParams.MATCH_PARENT, ViewGroup.LayoutParams.MATCH_PARENT))
+    }
+    if (container.sheet.parent == null) {
+      addView(container.sheet, FrameLayout.LayoutParams(ViewGroup.LayoutParams.MATCH_PARENT, ViewGroup.LayoutParams.WRAP_CONTENT, Gravity.BOTTOM))
+    }
+
+    val scrimLp = container.scrim.layoutParams as FrameLayout.LayoutParams
     scrimLp.bottomMargin = foot
     scrimLp.rightMargin = rail
-    scrim.layoutParams = scrimLp
+    container.scrim.layoutParams = scrimLp
 
-    val sheetLp = sheet.layoutParams as FrameLayout.LayoutParams
+    val sheetLp = container.sheet.layoutParams as FrameLayout.LayoutParams
     sheetLp.leftMargin = dp(8f)
     sheetLp.rightMargin = dp(8f) + rail
     sheetLp.bottomMargin = foot + gap
-    sheetHeight = measureSheet(panelWidth, panelHeight)
+    val sheetHeight = measureSheet(panelWidth, panelHeight)
+    container.setSheetHeight(sheetHeight)
     sheetLp.height = sheetHeight
-    sheet.layoutParams = sheetLp
+    container.sheet.layoutParams = sheetLp
 
     visibility = View.VISIBLE
     // 读数刷新沿用同一套版式，但不重播开启动画：每 3 秒抖一下会让人以为点错了。
-    if (!animate) {
-      scrim.alpha = 1f
-      sheet.translationY = 0f
-      sheet.alpha = 1f
-      return
-    }
-    // 从底栏背后向上抽出：起点把卡片压到底栏顶边之下（完全藏住），滑到最终位置。
-    // 本浮窗层级低于底栏，抽出过程被底栏挡住，观感就是「从底栏下面长出来」。
-    scrim.alpha = 0f
-    scrim.animate().alpha(1f).setDuration(180).start()
-    sheet.translationY = sheetBehindFootOffset()
-    sheet.alpha = 0.7f
-    sheet.animate().translationY(0f).alpha(1f).setDuration(260)
-      .setInterpolator(DecelerateInterpolator()).start()
+    // 起点由公共容器按 Origin.FOOT 算：整块先藏到底栏背后，再向上抽出。
+    container.playOpen(SheetContainer.Origin.FOOT, animate)
   }
-
-  /**
-   * 抽出动画的起点位移：把卡片顶边压到底栏顶边之下，整块藏进底栏背后。
-   * 底栏高度 + 那道缝就是卡片下移量——这样滑出时先被底栏遮住，看着像从底栏下面长出来。
-   */
-  private fun sheetBehindFootOffset(): Float = (sheetHeight + dp(8f) + dp(8f)).toFloat()
 
   /**
    * 按当前卡片内容算浮窗高度，口径与 open 一致：内容矮就贴着内容收边，
@@ -202,26 +153,20 @@ class LivePanelView(private val activity: Activity, private val shell: ShellActi
       val panelWidth = width
       val panelHeight = height
       val newHeight = measureSheet(panelWidth, panelHeight)
-      if (newHeight != sheetHeight) {
-        sheetHeight = newHeight
-        val lp = sheet.layoutParams as FrameLayout.LayoutParams
-        lp.height = sheetHeight
-        sheet.layoutParams = lp
+      val currentHeight = (container.sheet.layoutParams as? FrameLayout.LayoutParams)?.height ?: 0
+      if (newHeight != currentHeight) {
+        container.setSheetHeight(newHeight)
+        val lp = container.sheet.layoutParams as FrameLayout.LayoutParams
+        lp.height = newHeight
+        container.sheet.layoutParams = lp
       }
     }
   }
 
   fun close() {
     if (visibility != View.VISIBLE) return
-    closing = true
-    // 与抽出同一个位移量往回落，末段加速：像被底栏收回去，不是原地淡出。
-    sheet.animate()
-      .translationY(sheetBehindFootOffset()).alpha(0.7f)
-      .setDuration(200)
-      .setInterpolator(AccelerateInterpolator())
-      .withEndAction { if (closing) visibility = View.GONE }
-      .start()
-    scrim.animate().alpha(0f).setDuration(180).start()
+    // 与抽出同一个位移量回落，末段加速；重开会作废旧回调。
+    container.playClose { visibility = View.GONE }
   }
 
   /** 重画四张卡。同一份读数重复推过来时不重建视图——3 秒一拍，没人想每拍删建几十行。 */

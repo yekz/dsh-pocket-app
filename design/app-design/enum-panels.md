@@ -12,7 +12,8 @@
 | 情况名 | 触发条件 | 显示内容 | 源码 |
 |---|---|---|---|
 | 面板标题 | 点模型胶囊 | 不画面板标题，也不画当前模型抬头；当前项由列表里的勾表示 | NativeChatView.kt `showModelPanel` |
-| 浮窗外壳 | 所有内联面板 | 大窗包小窗：外壳 14dp 圆角、卡片 10dp 圆角，两层同用 paper 底色与 1dp line 描边；小窗四边各留 8dp（`DOCK_PAD_DP` 单一来源），留白区与外壳同色，不出现上灰下白的色带 | `SheetContainer.kt` `paint()`；`NativeInlinePanel.kt` `show` / `layoutSheet` |
+| 浮窗外壳 | 底栏浮窗、所有内联面板 | 两者共用 `SheetContainer`：外壳 14dp 圆角、surface2 底 + lineStrong 1dp 描边、居中抓手、scrim 遮罩；内层卡片仍是 10dp 圆角 paper + line 1dp。内联面板左右与底部各留 8dp（`DOCK_PAD_DP`），顶部由抓手占位 | `SheetContainer.kt` `paint()` / `playOpen()`；`NativeInlinePanel.kt` `show` / `layoutSheet` |
+| 浮起起点 | 打开任一浮层 | 同一套浮入动画只换起点：底栏浮窗先整块藏到栏后（卡片高 + 16dp）再向上抽出；内联面板从输入框上方 16dp 浮上来 | `SheetContainer.kt` `Origin` / `entryOffset()`；`LivePanelView.kt` `open`；`NativeInlinePanel.kt` `show` |
 | 顶部对齐 | 面板打开 | 团队开关 / 搜索框 / 快捷词文字左沿都落在供应商行的 14dp；团队开关行下方留 10dp 与搜索区分隔，快捷词行底部留 6dp、与供应商分组标题合计 10dp。副标题用短文案：开启「队友可领任务，共享任务板」，关闭「复杂任务可分给队友并行」 | NativeInlinePanel.kt `buildCard` / `buildSearch` / `buildQuickSearches`；NativeChatView.kt `teamRow` |
 | 开关轨道 | 面板打开 | 开启态用 40% alpha 陶土色，关闭态用 lineStrong；不用 14% alpha 的 clayWash，浅色纸面上几乎看不见 | NativeInlinePanel.kt `buildToggle` / `clayTrack` |
 | 搜索框 | `searchHint="搜索模型"` | 单行 EditText，高 38dp；左侧自绘 10dp 放大镜占 padding、不推文字，文字左沿仍 14dp；底色比 current 淡一档。输入触发 `onQueryChanged` 重建分组 | NativeInlinePanel.kt `buildSearch` / `searchIcon` / `searchFill` |

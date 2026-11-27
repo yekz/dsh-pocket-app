@@ -120,6 +120,8 @@ internal class NativeInlinePanel(
   /** 关掉面板并从父容器移除；未打开时是空操作。 */
   fun dismiss() {
     val view = card ?: return
+    // 可能在浮入动画途中被点掉：先撤在飞动画，再移除 View，避免回调碰到已拆掉的树。
+    container.cancelAnimations()
     view.parent?.let { (it as? ViewGroup)?.removeView(view) }
     scrim?.let { s -> s.parent?.let { (it as? ViewGroup)?.removeView(s) } }
     // 只清滚动容器里的内容卡片；sheet 里的抓手与滚动容器本身保留，下次 show 复用。
@@ -182,15 +184,13 @@ internal class NativeInlinePanel(
     val panel = buildCard(config)
     contentPanel = panel
 
-    // 统一外壳：遮罩与大窗都用共用容器，外壳与内层卡片同色，靠描边与阴影分层。
-    // 内联面板贴输入区上方，不走容器默认的贴底定位，只复用它的两层 View 与配色。
+    // 统一外壳：遮罩、面板壳、抓手、滚动区与配色都来自公共容器，样式与底栏浮窗一致。
+    // 内联面板贴输入区上方，不走容器默认的贴底定位；浮起起点也和底栏不同。
     container.paint()
     container.scrim.setOnClickListener { dismiss() }
-    // 完整的大框套小框：8dp 留白由外壳四边统一给，小窗只管自己内容，不带边距。
-    // 顶部把手在这种结构里会多占一条，直接收掉，让小窗四周等距。
-    container.grab.visibility = View.GONE
+    // 大框套小框：左右与底部各留 8dp，顶部由共享抓手占位，小窗不再自带边距。
     container.sheet.setPadding(
-      Theme.dp(activity, DOCK_PAD_DP), Theme.dp(activity, DOCK_PAD_DP),
+      Theme.dp(activity, DOCK_PAD_DP), 0,
       Theme.dp(activity, DOCK_PAD_DP), Theme.dp(activity, DOCK_PAD_DP),
     )
     container.scroller.removeAllViews()
@@ -216,6 +216,8 @@ internal class NativeInlinePanel(
     card = container.sheet
     opened = true
     layoutSheet()
+    // 与底栏浮窗同一套浮入动画，只换起点：从输入框上方 16dp 浮上来。
+    container.playOpen(SheetContainer.Origin.ABOVE_INPUT)
   }
 
   /**
@@ -252,9 +254,8 @@ internal class NativeInlinePanel(
       chrome += child.measuredHeight + (lp?.topMargin ?: 0) + (lp?.bottomMargin ?: 0)
     }
 
-    // 把手已收起，上方 8dp 由外壳 paddingTop 提供，不再额外算高度。
-    val grab = 0
-    val head = Theme.dp(activity, DOCK_PAD_DP)
+    // 共享外壳保留抓手：抓手高度要从可用空间里扣掉，否则列表被压矮、最后一行被切。
+    val grab = container.grabHeight()
     var listH = 0
     var shown = 0
     if (list != null) {
@@ -265,7 +266,7 @@ internal class NativeInlinePanel(
         val lp = item.layoutParams as? ViewGroup.MarginLayoutParams
         val h = item.measuredHeight + (lp?.topMargin ?: 0) + (lp?.bottomMargin ?: 0)
         // 第一项总是收下：面板再矮也得有内容，否则只剩一个空壳。
-        if (chrome + listH + h + head > available - footerH && shown > 0) break
+        if (chrome + listH + h + grab > available - footerH && shown > 0) break
         listH += h
         shown += 1
       }
@@ -299,8 +300,8 @@ internal class NativeInlinePanel(
     } else {
       cardHeight
     }
-    // 大窗高度 = 视口 + 底部固定动作区 + 外壳上下各 8dp 留白。抓手已收起，不再单独占高。
-    val panelHeight = (viewportHeight + footerH + Theme.dp(activity, DOCK_PAD_DP) * 2)
+    // 大窗高度 = 视口 + 底部固定动作区 + 共享抓手 + 外壳底部 8dp 留白。
+    val panelHeight = (viewportHeight + footerH + grab + Theme.dp(activity, DOCK_PAD_DP))
       .coerceAtLeast(floor).coerceAtMost(maxOf(available, floor))
     val params = sheet.layoutParams as? FrameLayout.LayoutParams ?: return
     params.height = panelHeight

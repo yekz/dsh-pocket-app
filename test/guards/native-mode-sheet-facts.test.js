@@ -37,10 +37,10 @@ test('弹窗列表滚到底部留边距，最后一行不贴面板边', () => {
   const body = panel.slice(panel.indexOf('container.paint()'), panel.indexOf('root.addView(container.scrim'));
   assert.match(
     body,
-    /sheet\.setPadding\(\s*Theme\.dp\(activity, DOCK_PAD_DP\)\s*,\s*Theme\.dp\(activity, DOCK_PAD_DP\)\s*,\s*Theme\.dp\(activity, DOCK_PAD_DP\)\s*,\s*Theme\.dp\(activity, DOCK_PAD_DP\)\s*,?\s*\)/,
-    '外壳四边 8dp，小窗底部留白与大框一体',
+    /sheet\.setPadding\(\s*Theme\.dp\(activity, DOCK_PAD_DP\)\s*,\s*0f?\s*,\s*Theme\.dp\(activity, DOCK_PAD_DP\)\s*,\s*Theme\.dp\(activity, DOCK_PAD_DP\)\s*,?\s*\)/,
+    '外壳左右与底部 8dp，顶部由共享抓手占位',
   );
-  assert.match(body, /grab\.visibility = View\.GONE/, '面板不画把手');
+  assert.doesNotMatch(body, /grab\.visibility = View\.GONE/, '共用外壳保留把手');
 });
 
 test('排队坞收起态与输入框同高，两端半圆弧', () => {
