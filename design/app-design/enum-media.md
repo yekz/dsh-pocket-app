@@ -71,7 +71,7 @@
 | 加号面板「图片」行 | 点加号 | 标题「图片」，副文案「从相册选多张图片，最多 4 张」→ `GetMultipleContents` 启动 `image/*`，回调按 4 张名额截断后整批写回附件条 | NativeChatView.kt:openAttachSheet, onPicked |
 | 加号面板「拍照」行 | 点加号 | 标题「拍照」，副文案「调用系统相机，拍完自动压到 1600px」→ `launchCamera()` | NativeChatView.kt:1820,1932-1968 |
 | 加号面板「添加文件」行 | 点加号 | 标题「添加文件」，副文案「从手机里选择任意文件」→ `OpenDocument` 启动 `*/*` | NativeChatView.kt:1821-1824,144-146 |
-| 其它命令行 | 点加号 | 「目标 /goal」「计划 /plan」「压缩 /compact」三行点击都填输入框不提交；权限走输入框外的盾牌按钮；宿主 `commands.list` 异步补「指令」动态分组 | NativeChatView.kt `openAttachSheet` / `fetchAttachCatalogs` |
+| 其它命令行 | 点加号 | 「目标 /goal」「计划 /plan」「压缩 /compact」三行点击直接走 `commands.execute` 执行，不填输入框；权限走输入框外的盾牌按钮；宿主 `commands.list` 异步补「指令」动态分组 | NativeChatView.kt `openAttachSheet` / `runHostCommand` / `fetchAttachCatalogs` |
 | 相机权限未授予 | 点「拍照」且无 CAMERA 权限 | 拉起 `RequestPermission`；拒绝则 Toast「需要相机权限才能拍照」 | NativeChatView.kt:151-155,1938-1945 |
 | 相机不可用降级 | 无 `TakePicture` / FileProvider 失败 / launch 抛错 | Toast 提示后退回相册（`pickPhoto("image/*")`），文案分别：「当前系统不支持拍照，已改用相册」「拍照文件无法共享，已改用相册」「系统相机不可用，已改用相册」 | NativeChatView.kt:1946-1967 |
 | 拍照落点 | 授权成功 | `cacheDir/Pictures/camera-<ts>.jpg`，经 FileProvider 共享 content:// 给系统相机，成功后读该 URI | NativeChatView.kt:156-157,1952-1962 |

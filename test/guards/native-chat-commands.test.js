@@ -40,11 +40,19 @@ test('加号面板用 commands.list 生成动态命令行', () => {
   assert.doesNotMatch(m, /runCommand\(/, '静态快捷行不再直接执行命令');
 });
 
-test('三条静态命令行都补全输入框，压缩命令用 /compact', () => {
+test('三条静态命令行都走 commands.execute 直接执行，压缩命令用 /compact', () => {
   const body = bodyOf(chat, 'private fun openAttachSheet(');
-  assert.match(body, /insertSlash\("\/goal"\)/, '目标行填 /goal 进输入框');
-  assert.match(body, /insertSlash\("\/plan"\)/, '计划行填 /plan 进输入框');
-  assert.match(body, /insertSlash\("\/compact"\)/, '压缩行填 /compact 进输入框');
+  assert.match(body, /runHostCommand\("\/goal"\)/, '目标行直接执行 /goal');
+  assert.match(body, /runHostCommand\("\/plan"\)/, '计划行直接执行 /plan');
+  assert.match(body, /runHostCommand\("\/compact"\)/, '压缩行直接执行 /compact');
+  assert.doesNotMatch(body, /insertSlash\("\/goal"\)/, '目标行不再填输入框');
+  assert.doesNotMatch(body, /insertSlash\("\/plan"\)/, '计划行不再填输入框');
+  assert.doesNotMatch(body, /insertSlash\("\/compact"\)/, '压缩行不再填输入框');
   assert.doesNotMatch(body, /\/acp/, '不再出现来源不明的 /acp');
+  const exec = bodyOf(chat, 'private fun runHostCommand(');
+  assert.ok(exec.length > 0, '要有宿主命令执行入口');
+  assert.match(exec, /commands\.execute/, '必须走 commands.execute');
+  assert.match(exec, /sessionId/, '要带 sessionId');
+  assert.match(exec, /line/, '要带 line');
   assert.doesNotMatch(chat, /private fun runCommand\(/, '没有调用点后删掉 runCommand 死代码');
 });

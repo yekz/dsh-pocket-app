@@ -3989,9 +3989,9 @@ class NativeChatView(private val activity: Activity, private val shell: ShellAct
         if (launcher == null) toastNoPicker() else launcher.launch(arrayOf("*/*"))
       },
     )
-    rows.add(NativeInlinePanel.Row("目标 /goal", sub = "设置或查看长期任务目标") { insertSlash("/goal") })
-    rows.add(NativeInlinePanel.Row("计划 /plan", sub = "进入或退出计划模式") { insertSlash("/plan") })
-    rows.add(NativeInlinePanel.Row("压缩 /compact", sub = "压缩以上对话内容") { insertSlash("/compact") })
+    rows.add(NativeInlinePanel.Row("目标 /goal", sub = "设置或查看长期任务目标") { runHostCommand("/goal") })
+    rows.add(NativeInlinePanel.Row("计划 /plan", sub = "进入或退出计划模式") { runHostCommand("/plan") })
+    rows.add(NativeInlinePanel.Row("压缩 /compact", sub = "压缩以上对话内容") { runHostCommand("/compact") })
     if (attachments.isNotEmpty()) {
       rows.add(NativeInlinePanel.Row("清空已选图片", sub = attachments.size.toString() + " 张") { clearAttachments() })
     }
@@ -4086,6 +4086,29 @@ class NativeChatView(private val activity: Activity, private val shell: ShellAct
     expandComposer()
     input.setText(next)
     input.setSelection(input.text.length)
+  }
+
+  /**
+   * 宿主用户命令（/goal /plan /compact）必须经 commands.execute 直接执行。
+   * 它们是 ctx.commands 注册的命令，不是发给模型的普通文本：填进输入框走
+   * session.prompt 只会把字面量送进模型，宿主命令不会触发。/permission 已走这条路。
+   * 执行后刷新会话快照，让 /plan 的徽标与 /compact 的状态跟上宿主。
+   */
+  private fun runHostCommand(line: String) {
+    inlinePanel.dismiss()
+    val sessionId = shell.currentSessionId
+    if (sessionId.isEmpty()) {
+      Toast.makeText(context, "请先打开一条会话", Toast.LENGTH_SHORT).show()
+      return
+    }
+    val body = JSONObject().put("action", "commands.execute").put("sessionId", sessionId).put("line", line)
+    NativeCapabilities.call(shell.relayPort, body) { result -> post {
+      if (!result.optBoolean("ok")) {
+        Toast.makeText(context, line + " 执行失败：" + result.optString("error", "未知原因"), Toast.LENGTH_SHORT).show()
+      } else {
+        shell.refreshSessions()
+      }
+    } }
   }
 
   /** 权限预设档位的机器值 → 中文文案，供 header 与预设行共用。 */

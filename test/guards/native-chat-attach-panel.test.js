@@ -38,10 +38,12 @@ test('加号面板顶部是图片 / 拍照 / 文件三按钮，下面四类静�
   assert.match(body, /\/plan/, '计划 /plan 行');
   assert.doesNotMatch(body, /\/permission/, '权限命令已移到外部入口');
   assert.match(body, /\/compact/, '压缩 /compact 行');
-  assert.match(body, /insertSlash\("\/goal"\)/, '目标行只填输入框不提交');
-  assert.match(body, /insertSlash\("\/plan"\)/, '计划行只填输入框不提交');
-  assert.match(body, /insertSlash\("\/compact"\)/, '压缩行只填输入框不提交');
-  assert.doesNotMatch(body, /runCommand\(/, '静态行不再直接执行命令');
+  assert.match(body, /runHostCommand\("\/goal"\)/, '目标行直接执行 /goal');
+  assert.match(body, /runHostCommand\("\/plan"\)/, '计划行直接执行 /plan');
+  assert.match(body, /runHostCommand\("\/compact"\)/, '压缩行直接执行 /compact');
+  assert.doesNotMatch(body, /insertSlash\("\/goal"\)/, '目标行不再填输入框');
+  assert.doesNotMatch(body, /insertSlash\("\/plan"\)/, '计划行不再填输入框');
+  assert.doesNotMatch(body, /insertSlash\("\/compact"\)/, '压缩行不再填输入框');
 });
 
 test('媒体行点击直接打开相册，不再切换原图/压缩', () => {

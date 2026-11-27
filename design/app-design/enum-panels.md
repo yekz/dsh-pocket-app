@@ -56,10 +56,10 @@
 | 图片 | 默认行 | 标题「图片」，说明「从相册选多张图片，最多 4 张」，点开系统多选相册 | NativeChatView.kt:openAttachSheet |
 | 拍照 | 默认行 | 标题「拍照」，说明「调用系统相机，拍完自动压到 1600px」 | NativeChatView.kt:1820 |
 | 添加文件 | 默认行 | 标题「添加文件」，说明「从手机里选择任意文件」 | NativeChatView.kt:1821-1824 |
-| 目标 /goal | 默认行 | 标题「目标 /goal」，说明「设置或查看长期任务目标」，点击填输入框不提交 | NativeChatView.kt `openAttachSheet` |
-| 计划 /plan | 默认行 | 标题「计划 /plan」，说明「进入或退出计划模式」，点击填输入框不提交 | NativeChatView.kt `openAttachSheet` |
+| 目标 /goal | 默认行 | 标题「目标 /goal」，说明「设置或查看长期任务目标」，点击直接执行宿主命令 | NativeChatView.kt `runHostCommand` |
+| 计划 /plan | 默认行 | 标题「计划 /plan」，说明「进入或退出计划模式」，点击直接执行宿主命令 | NativeChatView.kt `runHostCommand` |
 | 权限 /permission | 默认行 | 标题「权限 /permission」，说明「切换当前权限档位」，转权限面板 | NativeChatView.kt `permBtn` |
-| 压缩 /compact | 默认行 | 标题「压缩 /compact」，说明「压缩以上对话内容」，点击填输入框不提交 | NativeChatView.kt `openAttachSheet` |
+| 压缩 /compact | 默认行 | 标题「压缩 /compact」，说明「压缩以上对话内容」，点击直接执行宿主命令 | NativeChatView.kt `runHostCommand` |
 | 清空已选图片 | `attachments` 非空 | 标题「清空已选图片」，说明「<N> 张」 | NativeChatView.kt:1837-1839 |
 | 技能组 | `skills.list` 返回 items 非空 | 分组「技能」，排在静态行之后、指令组之前。每行 `/<name>` + description；有 `whenToUse` 时拼成「description · whenToUse」。点行走 `insertSlash` 把 `/name ` 补进输入框，不直接执行 | NativeChatView.kt `fetchAttachCatalogs` |
 | 指令组 | `commands.list` 返回 items 非空 | 分组「指令」。每行 `/<name>` + description，点行同样走 `insertSlash` 补全输入框，用户补完参数再发送 | NativeChatView.kt `fetchAttachCatalogs` |
