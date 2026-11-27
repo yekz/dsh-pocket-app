@@ -243,15 +243,19 @@ internal class ChatSessionController(
     pendingLocal.add(PendingLocal(id, text, images))
   }
 
-  /** 按 requestId 找本机快照；旧插件不回显 id 时退回文本。快照不消费，历史重画还要用。 */
+  /**
+   * 按 requestId 找本机快照。id 非空时只认 id——连发两条相同文本时，
+   * 文本兜底会把第二条认成第一条，第二帧的气泡和图片就丢了。
+   * 只有旧插件不回显 id 才退文本，且只认还没被认领的那一条。
+   */
   fun pendingFor(id: String, text: String): PendingLocal? {
-    if (id.isNotEmpty()) pendingLocal.firstOrNull { it.id == id }?.let { return it }
-    return pendingLocal.firstOrNull { it.text == text }
+    if (id.isNotEmpty()) return pendingLocal.firstOrNull { it.id == id }
+    return pendingLocal.firstOrNull { it.text == text && !it.drawn }
   }
 
   /** 这一条是否已经画进会话窗口。画过的帧（含重连回放）不能再画第二遍。 */
   fun isDrawn(id: String, text: String): Boolean {
-    if (id.isNotEmpty() && pendingLocal.any { it.id == id && it.drawn }) return true
+    if (id.isNotEmpty()) return pendingLocal.any { it.id == id && it.drawn }
     return pendingLocal.any { it.text == text && it.drawn }
   }
 

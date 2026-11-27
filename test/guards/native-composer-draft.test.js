@@ -99,3 +99,12 @@ test('切换会话清掉上一会话的失败提示', () => {
   const reset = bodyOf(view, 'private fun resetForSession(');
   assert.match(reset, /clearSendError\(\)/, '换会话不能带着上一会话的失败原因');
 });
+
+test('成功回包只清本次发出的文本，不抹在途新草稿', () => {
+  const successBranch = send.slice(send.indexOf('} else {'));
+  assert.match(
+    successBranch,
+    /val draftChanged = input\.text\.toString\(\)\.trim\(\)\s*!=\s*text/,
+    '回包时先比对当前文本与本次发出的文本，不一致就保留新草稿',
+  );
+});

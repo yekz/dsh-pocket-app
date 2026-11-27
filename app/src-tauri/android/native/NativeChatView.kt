@@ -4000,19 +4000,23 @@ class NativeChatView(private val activity: Activity, private val shell: ShellAct
         showSendError(error)
         Toast.makeText(context, "发送失败：" + error, Toast.LENGTH_SHORT).show()
       } else {
-        // 只有成功才清输入：先清文本与附件，再收键盘、收起输入栏。
+        // 只清本次发出去的内容。POST 在途期间用户可能又打了新草稿或加了新附件，
+        // 无条件 input.setText("") 会把新内容一起抹掉——先比对当前文本。
         clearSendError()
-        input.setText("")
-        clearAttachments()
-        input.clearFocus()
-        val imm = activity.getSystemService(Context.INPUT_METHOD_SERVICE) as? android.view.inputmethod.InputMethodManager
-        imm?.hideSoftInputFromWindow(input.windowToken, 0)
+        val draftChanged = input.text.toString().trim() != text
+        if (!draftChanged) {
+          input.setText("")
+          clearAttachments()
+          input.clearFocus()
+          val imm = activity.getSystemService(Context.INPUT_METHOD_SERVICE) as? android.view.inputmethod.InputMethodManager
+          imm?.hideSoftInputFromWindow(input.windowToken, 0)
+        }
         // 排队发送不会立刻上屏正文，坞里要能马上看到这条待发消息。
         loadQueue()
         // 自己刚发的图也要进会话图片条，不等下一轮 turn/end。
         refreshSessionImages()
-        // 发完收回输入栏，屏幕还给消息流；下一次点底栏再展开。
-        collapseComposer()
+        // 有新草稿时保持输入栏展开，别把用户刚打的字一起收掉。
+        if (!draftChanged) collapseComposer()
       }
     }
   }
