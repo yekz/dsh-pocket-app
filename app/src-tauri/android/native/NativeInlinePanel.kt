@@ -316,7 +316,6 @@ internal class NativeInlinePanel(
       orientation = LinearLayout.VERTICAL
       // 内层卡片用 paper：外层 sheet 已是 surface2，两层拉开层次（与底栏浮窗一致）。
       background = Theme.rounded(palette.paper, radius, palette.line, 1f)
-      elevation = Theme.dp(activity, 14f).toFloat()
       setPadding(
         Theme.dp(activity, CARD_PAD_H_DP), Theme.dp(activity, 10f),
         Theme.dp(activity, CARD_PAD_H_DP), Theme.dp(activity, 8f),
