@@ -201,7 +201,7 @@ native 端点 28 · relay 端口 6+ · 安装命令 6+ · token cookie 6 · PIN 
 
 ### round 11 · 服务解析兜底单源（已合，复审 NO-GO 修复后 PASS）
 
-- 改动：`lib/live.mjs`、`lib/archive.mjs`、`lib/sessions.mjs` 的无保护本地服务解析（4 处）改用 `lib/native/service.mjs` 的 `serviceOf(ctx)`（吞 ctx.get 与 ctx[name] 两道 inject 异常）；新建 `test/guards/service-resolution-single-source.test.js`（14 用例）。ADR-011 记录决策。
+- 改动：`lib/live.mjs`、`lib/archive.mjs`、`lib/sessions.mjs` 的无保护本地服务解析（4 处）改用 `lib/native/service.mjs` 的 `serviceOf(ctx)`（吞 ctx.get 与 ctx[name] 两道 inject 异常）；新建 `test/guards/service-resolution-single-source.test.js`。ADR-011 记录决策。
 - 三分区各自提交后串行合并：A `fd301a2`、B `f6ef8b2`、C `bd44435`。首轮复审 NO-GO 一项：`native/service.mjs:6-8` 注释「与 live 里另写一份的不同」已失效（铁律 7/18），当场改注释并修正 ADR 计数，复测守卫 14/14、check 全绿。
 - 五指标前后：循环依赖 2→2、跨层违规 0→0（lib→lib/native 向下，守卫 6/6）、导出面不变、重复实现数 39→39（服务解析实现处 5→1，属同组内部收敛）、单概念「服务解析实现处」5→1。
 - 验证：`npm run check` exit 0（全量绿）；新守卫 14/14、live 54/54、archive/sessions 36/36、分层 6/6；复审行为实测：ctx.get 抛 inject 时，基线 live/archive/sessions 冒泡异常，HEAD 全部回兜底（registry-unavailable、available:false、[] 等）。三种变异（live 改回本地、archive 删 import、serviceOf 去 try）均触发对应守卫失败。Deletion Test：拿掉抽象需复制约 34 个 try/catch，复杂性扩散，保留。
