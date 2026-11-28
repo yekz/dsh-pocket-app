@@ -266,6 +266,8 @@ class NativeShell(
 
   /** host 积分快照的机器行（credits 事件）。按 currentServerId 选一行画右栏，切机器时重选。 */
   private var hostCreditsServers: List<CreditServer> = emptyList()
+  /** artifacts 事件的机器行：总结条与右抽屉共用这份项目/git 快照，不再另发 HTTP。 */
+  private var artifactServers: List<ArtifactServer> = emptyList()
 
   /**
    * 上一次写给页面的视口形态（`mobile` 或 `desktop:<可用CSS宽>`）。
@@ -1751,6 +1753,17 @@ class NativeShell(
   override fun teamTaskTotal(sessionId: String): Int =
     if (sessionId.isNotEmpty() && sessionId == liveSnapshotSessionId) liveSnapshot?.team?.total ?: 0 else 0
 
+  /** 总结条取浮窗同一份快照：会话对不上就给 null，旧回包不能画进新会话。 */
+  override fun stripLive(sessionId: String): LiveSnapshot? =
+    if (sessionId.isNotEmpty() && sessionId == liveSnapshotSessionId) liveSnapshot else null
+
+  /** 总结条取右抽屉同一份 artifacts 快照：优先当前机器，没对上就用第一行。 */
+  override fun stripProject(): ProjectInfo? {
+    val servers = artifactServers
+    if (servers.isEmpty()) return null
+    return (servers.firstOrNull { it.id == currentServerId } ?: servers.first()).project
+  }
+
   /**
    * 页面报上「现在看的是哪条会话」。
    *
@@ -2889,6 +2902,7 @@ class NativeShell(
         // 常驻多机时 A/B 各绑一个回环口。事件到达时只算当前机器，切机器后
         // URL 会继续指向旧端口，所以按机器各存一份，画的时候再取。
         val baseUrls = HashMap<String, String>()
+        artifactServers = event.servers
         for (s in event.servers) {
           val instance = LineRelay.forMachine(s.id)
           val port = instance.port()

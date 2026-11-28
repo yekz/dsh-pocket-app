@@ -170,10 +170,11 @@ test('总结条两侧可点：左侧摊开原生浮窗，右侧打开积分抽�
     assert.match(chat, new RegExp(target + '\\.setOnClickListener \\{ toggleSummaryLivePanel\\(\\) \\}'),
       target + ' 要点开浮窗');
   }
-  for (const target of ['summaryWorkspace', 'summaryGit']) {
-    assert.match(chat, new RegExp(target + '\\.setOnClickListener \\{ openSummaryRightDrawer\\(\\) \\}'),
-      target + ' 要点开右侧抽屉');
-  }
+  const rightColumn = /val rightColumn = LinearLayout\(activity\)\.apply \{[\s\S]*?\n        \}/.exec(chat)?.[0] ?? '';
+  assert.match(rightColumn, /setOnClickListener \{ openSummaryRightDrawer\(\) \}/,
+    '右侧整列（工作区 + git）都要能点开抽屉，数据为空时也点得到');
+  assert.doesNotMatch(chat, /summaryWorkspace\.setOnClickListener|summaryGit\.setOnClickListener/,
+    '两个文本不再各自挂监听，统一由右列容器接管');
   const liveClick = bodyOf(chat, 'private fun toggleSummaryLivePanel(');
   assert.match(liveClick, /summaryStrip\.visibility != View\.VISIBLE/, '空态不点开上一会话的浮窗');
   assert.match(liveClick, /shell\.toggleLivePanel\(\)/, '浮窗开关仍走壳的入口');

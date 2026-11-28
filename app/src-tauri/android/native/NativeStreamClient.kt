@@ -32,8 +32,6 @@ class NativeStreamClient(
     const val NATIVE_STATS_PATH = "/__dsh-pocket/native/stats"
     /** 本轮总结：与后端 round-summary 路由同值，逐字比对由端点守卫负责。 */
     const val NATIVE_ROUND_SUMMARY_PATH = "/__dsh-pocket/native/round-summary"
-    /** 总结条：与后端 summary-strip 路由同值，逐字比对由端点守卫负责。 */
-    const val NATIVE_SUMMARY_STRIP_PATH = "/__dsh-pocket/native/summary-strip"
     // 与 LineRelay 的槽位一一对应：回环 IP 必须跟着 port 走，写 127.0.0.1 会连不上。
     const val RELAY_IP_A = "127.0.0.2"
     const val RELAY_PORT_A = 47821
@@ -333,40 +331,6 @@ class NativeStreamClient(
       }
       main.post { callback(result) }
     }, "native-round-summary").apply { isDaemon = true; start() }
-  }
-
-  /**
-   * 拉总结条：GET /__dsh-pocket/native/summary-strip?sessionId=…
-   * 一次 HTTP，不碰 SSE 长连。失败回调 null，上层保留空态。
-   */
-  fun fetchSummaryStrip(sessionId: String, callback: (SummaryStrip?) -> Unit) {
-    val targetPort = port
-    if (targetPort <= 0 || sessionId.isEmpty()) {
-      main.post { callback(null) }
-      return
-    }
-    Thread({
-      var conn: HttpURLConnection? = null
-      var result: SummaryStrip? = null
-      try {
-        val path = NATIVE_SUMMARY_STRIP_PATH + "?sessionId=" + URLEncoder.encode(sessionId, "UTF-8")
-        val url = URL("http://" + hostFor(targetPort) + ":" + targetPort + path)
-        conn = url.openConnection() as HttpURLConnection
-        conn.requestMethod = "GET"
-        conn.connectTimeout = CONNECT_TIMEOUT_MS
-        conn.readTimeout = ROUND_SUMMARY_TIMEOUT_MS
-        conn.setRequestProperty("Accept", "application/json")
-        if (conn.responseCode in 200..299) {
-          val text = conn.inputStream.bufferedReader().use { it.readText() }
-          result = SummaryStripParser.parse(runCatching { JSONObject(text) }.getOrNull())
-        }
-      } catch (_: Throwable) {
-        result = null
-      } finally {
-        conn?.disconnect()
-      }
-      main.post { callback(result) }
-    }, "native-summary-strip").apply { isDaemon = true; start() }
   }
 
   /**

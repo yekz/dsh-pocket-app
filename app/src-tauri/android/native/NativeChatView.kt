@@ -83,6 +83,14 @@ class NativeChatView(private val activity: Activity, private val shell: ShellAct
     private const val NOTICE_HEADER_PAD_V_DP = 5f
     /** 通知卡副标题与正文的段间距：设计稿 --sp-1。 */
     private const val NOTICE_LINE_GAP_DP = 4f
+    /** 通知卡之间的上下留白：连续两张通知卡不能贴在一起。 */
+    private const val NOTICE_CARD_GAP_V_DP = 6f
+    /** 工具卡与相邻行的上下留白：卡片不贴着上下文行。 */
+    private const val TOOL_CARD_GAP_V_DP = 6f
+    /** 工具卡卡头与明细之间的段间距。 */
+    private const val TOOL_CARD_HEAD_GAP_DP = 6f
+    /** 子代理行上下留白：文字回到卡头左沿后，行内还留出呼吸空间。 */
+    private const val TOOL_CARD_ROW_PAD_V_DP = 8f
 
     /** 消息区左右留白：比设计稿 14dp 稍宽一档，文字不贴边。 */
     private const val MSG_PAD_H_DP = 18f
@@ -148,8 +156,6 @@ class NativeChatView(private val activity: Activity, private val shell: ShellAct
     private const val SUMMARY_AGENT_ROW_DP = 24f
     /** 树脊短横长度：从 2dp 处的竖线向右伸 6dp。 */
     private const val SUMMARY_TICK_DP = 6f
-    /** 总结条读数刷新间隔：耗时走壳里的投影，git 数字随右抽屉同一拍更新。 */
-    private const val SUMMARY_REFRESH_MS = 3000L
     /** 查看器底部图片带高度：比会话图条小一档，仍一眼能认出是哪张。 */
     private const val VIEWER_STRIP_HEIGHT_DP = 44f
     /** 当前张的边框宽度：图片带上用来标出正在看哪张。 */
@@ -261,24 +267,23 @@ class NativeChatView(private val activity: Activity, private val shell: ShellAct
   private val composerMeta: TextView
   /** 输入条上方的本轮总结：进度、目标、子代理与会话图片，空数据整条 GONE。 */
   private lateinit var summaryStrip: LinearLayout
-  private lateinit var summaryProgressFill: View
-  private lateinit var summaryProgressRest: View
+  private lateinit var summaryProgress: SegmentBar
   private lateinit var summaryGoal: TextView
+  /** 三格读数各自整体隐藏，缺数时不留 0/0 占位。 */
+  private lateinit var summaryGoalCell: View
+  private lateinit var summaryTimelineCell: View
+  private lateinit var summaryAgentCell: View
   /** 目标数：等宽绿字，与靶心同色。 */
   private lateinit var summaryCounts: TextView
   private lateinit var summaryTimelineCount: TextView
   private lateinit var summaryAgentCount: TextView
   private lateinit var summaryWorkspace: TextView
   private lateinit var summaryGit: TextView
-  /** 第一行耗时后面的活动树标题，随每次回包更新，节拍里只重拼文字。 */
+  /** 第一行耗时后面的活动树标题，随快照更新，节拍里只重拼文字。 */
   private var summaryTimelineTitle = ""
-  /** 下一拍刷新时刻：3s 内耗时与 git 读数都不会重新取。 */
-  private var summaryNextRefreshAtMs = 0L
   private lateinit var summaryAgents: FrameLayout
   private lateinit var summaryAgentSpine: View
   private lateinit var summaryAgentRowsBox: LinearLayout
-  /** 总结条异步回包的代次：换会话或新一轮取数后，旧回包不许覆盖新条。 */
-  private var summaryGeneration = 0
   private var composerExpanded = false
   /**
    * POST 在途的 requestId。空串表示没有发送在飞。
@@ -743,101 +748,104 @@ class NativeChatView(private val activity: Activity, private val shell: ShellAct
     box.addView(bar, LinearLayout.LayoutParams(
       ViewGroup.LayoutParams.MATCH_PARENT, ViewGroup.LayoutParams.WRAP_CONTENT,
     ).apply { topMargin = Theme.dp(activity, 4f) })
-    // 本轮总结条：贴着输入卡上沿，上圆角下直角；左右再收 10dp 与图片条同宽。
-    // 顶部 3dp 进度条铺满卡片（负边距抵消内收），下面依次是目标、子代理与会话图片。
+    // 本轮总结条：比输入卡左右各窄 10dp，上圆角下直角，贴出「浮在输入卡上」的层次。
+    // 顶部 3dp 分格条沿用底栏 SegmentBar，下面依次是目标、子代理与会话图片。
     summaryStrip = LinearLayout(activity).apply {
       orientation = LinearLayout.VERTICAL
       visibility = View.GONE
-      // 进度条要盖到卡片边缘，不能被 10dp 内边距裁掉。
-      clipToPadding = false
-      setPadding(Theme.dp(activity, SUMMARY_INSET_DP), 0, Theme.dp(activity, SUMMARY_INSET_DP), 0)
+      // 内边距归零：卡片外沿已由 composer 的 10dp 外缩给出，文字左沿仍与输入卡文字对齐。
+      setPadding(0, 0, 0, 0)
       val radius = Theme.dp(activity, SUMMARY_TOP_RADIUS_DP).toFloat()
-      // Theme.rounded 四角同半径；下沿要直角才能与输入卡无缝接平。
+      // 只圆上沿；下沿与输入卡贴平。
       background = Theme.rounded(palette.composerBox, radius).apply {
         setCornerRadii(floatArrayOf(radius, radius, radius, radius, 0f, 0f, 0f, 0f))
       }
-      val progress = LinearLayout(activity).apply {
-        orientation = LinearLayout.HORIZONTAL
-        weightSum = 100f
-        // 进度条铺到卡片边缘，轨道与满格填充都沿用卡片的上圆角，底角保持直角。
-        background = Theme.rounded(palette.line, radius).apply {
-          setCornerRadii(floatArrayOf(radius, radius, radius, radius, 0f, 0f, 0f, 0f))
-        }
-        summaryProgressFill = View(activity).apply {
-          background = Theme.rounded(palette.done, radius).apply {
-            setCornerRadii(floatArrayOf(radius, radius, radius, radius, 0f, 0f, 0f, 0f))
-          }
-        }
-        addView(summaryProgressFill, LinearLayout.LayoutParams(
-          0, ViewGroup.LayoutParams.MATCH_PARENT, 0f,
-        ))
-        summaryProgressRest = View(activity)
-        addView(summaryProgressRest, LinearLayout.LayoutParams(
-          0, ViewGroup.LayoutParams.MATCH_PARENT, 100f,
-        ))
+      // 一格一片叶子：完成绿、其余轨色，画法与底栏同一处。内缩圆半径避免盖住卡片圆角。
+      summaryProgress = SegmentBar(activity).apply {
+        colors(palette.done, palette.lineStrong, palette.lineStrong, palette.lineStrong)
       }
-      // 进度条只铺内容宽度，不越过卡片圆角；负边距会让绿条盖住圆角外的背景。
-      addView(progress, LinearLayout.LayoutParams(
+      addView(summaryProgress, LinearLayout.LayoutParams(
         ViewGroup.LayoutParams.MATCH_PARENT, Theme.dp(activity, SUMMARY_PROGRESS_DP),
-      ))
-      // 两列两行：同一行的左右值共享基线；目标数绿，git 增删各用正色。
+      ).apply {
+        marginStart = Theme.dp(activity, SUMMARY_TOP_RADIUS_DP)
+        marginEnd = Theme.dp(activity, SUMMARY_TOP_RADIUS_DP)
+      })
+      // 两列两行：左右各一列、行高一致共享基线；右半整列都能点开抽屉。
       val summaryBody = LinearLayout(activity).apply {
-        orientation = LinearLayout.VERTICAL
+        orientation = LinearLayout.HORIZONTAL
         setPadding(0, Theme.dp(activity, 10f), 0, Theme.dp(activity, 2f))
-        val row1 = LinearLayout(activity).apply {
-          orientation = LinearLayout.HORIZONTAL
-          gravity = Gravity.CENTER_VERTICAL
-        }
+        val rowHeight = Theme.dp(activity, 20f)
+        val leftColumn = LinearLayout(activity).apply { orientation = LinearLayout.VERTICAL }
         summaryGoal = Theme.text(activity, 12f, palette.ink, true).apply {
           isSingleLine = true
           ellipsize = TextUtils.TruncateAt.END
         }
-        summaryWorkspace = Theme.text(activity, 11f, palette.muted).apply {
-          isSingleLine = true
-          gravity = Gravity.END
-        }
-        row1.addView(summaryGoal, LinearLayout.LayoutParams(
-          0, ViewGroup.LayoutParams.WRAP_CONTENT, 1f,
+        leftColumn.addView(summaryGoal, LinearLayout.LayoutParams(
+          ViewGroup.LayoutParams.MATCH_PARENT, rowHeight,
         ))
-        row1.addView(summaryWorkspace, LinearLayout.LayoutParams(
-          ViewGroup.LayoutParams.WRAP_CONTENT, ViewGroup.LayoutParams.WRAP_CONTENT,
-        ).apply { marginStart = Theme.dp(activity, GAP_SM) })
-        addView(row1, LinearLayout.LayoutParams(
-          ViewGroup.LayoutParams.MATCH_PARENT, ViewGroup.LayoutParams.WRAP_CONTENT,
-        ))
-        val row2 = LinearLayout(activity).apply {
+        val icons = LinearLayout(activity).apply {
           orientation = LinearLayout.HORIZONTAL
           gravity = Gravity.CENTER_VERTICAL
         }
-        val left = LinearLayout(activity).apply {
-          orientation = LinearLayout.HORIZONTAL
-          gravity = Gravity.CENTER_VERTICAL
-        }
-        // 图标与左侧栏同一套：靶心=目标、清单=时间线、团队=子代理，不再写中文字。
-        fun iconCount(icon: View, color: Int): TextView {
-          left.addView(icon, LinearLayout.LayoutParams(
+        // 图标与左侧栏同一套：靶心=目标、清单=时间线、团队=子代理。整格可隐藏，不留 0/0。
+        fun iconCount(icon: View, color: Int): Pair<View, TextView> {
+          val cell = LinearLayout(activity).apply {
+            orientation = LinearLayout.HORIZONTAL
+            gravity = Gravity.CENTER_VERTICAL
+          }
+          cell.addView(icon, LinearLayout.LayoutParams(
             Theme.dp(activity, 13f), Theme.dp(activity, 13f),
           ).apply { marginEnd = Theme.dp(activity, GAP_XS) })
           val number = Theme.text(activity, 11f, color, Theme.Face.MONO).apply { isSingleLine = true }
-          left.addView(number, LinearLayout.LayoutParams(
+          cell.addView(number, LinearLayout.LayoutParams(
+            ViewGroup.LayoutParams.WRAP_CONTENT, ViewGroup.LayoutParams.WRAP_CONTENT,
+          ))
+          icons.addView(cell, LinearLayout.LayoutParams(
             ViewGroup.LayoutParams.WRAP_CONTENT, ViewGroup.LayoutParams.WRAP_CONTENT,
           ).apply { marginEnd = Theme.dp(activity, GAP_SM) })
-          return number
+          return cell to number
         }
-        summaryCounts = iconCount(Glyphs.Target(activity, palette.done, 13f), palette.done)
-        summaryTimelineCount = iconCount(Glyphs.TaskList(activity, palette.ink2, 13f), palette.ink2)
-        summaryAgentCount = iconCount(Glyphs.Team(activity, palette.ink2, 13f), palette.ink2)
+        iconCount(Glyphs.Target(activity, palette.done, 13f), palette.done).let {
+          summaryGoalCell = it.first
+          summaryCounts = it.second
+        }
+        iconCount(Glyphs.TaskList(activity, palette.ink2, 13f), palette.ink2).let {
+          summaryTimelineCell = it.first
+          summaryTimelineCount = it.second
+        }
+        iconCount(Glyphs.Team(activity, palette.ink2, 13f), palette.ink2).let {
+          summaryAgentCell = it.first
+          summaryAgentCount = it.second
+        }
+        leftColumn.addView(icons, LinearLayout.LayoutParams(
+          ViewGroup.LayoutParams.MATCH_PARENT, rowHeight,
+        ).apply { topMargin = Theme.dp(activity, GAP_XS) })
+
+        // 工作区与 git 同属一个可点区域：git 为空时右半依旧能打开右抽屉。
+        val rightColumn = LinearLayout(activity).apply {
+          orientation = LinearLayout.VERTICAL
+          isClickable = true
+          contentDescription = "工作区与改动，点按打开右侧抽屉"
+          setOnClickListener { openSummaryRightDrawer() }
+        }
+        summaryWorkspace = Theme.text(activity, 11f, palette.muted).apply {
+          isSingleLine = true
+          gravity = Gravity.END or Gravity.CENTER_VERTICAL
+        }
+        rightColumn.addView(summaryWorkspace, LinearLayout.LayoutParams(
+          ViewGroup.LayoutParams.WRAP_CONTENT, rowHeight,
+        ))
         summaryGit = Theme.text(activity, 11f, palette.muted, Theme.Face.MONO).apply {
           isSingleLine = true
-          gravity = Gravity.END
+          gravity = Gravity.END or Gravity.CENTER_VERTICAL
         }
-        row2.addView(left, LinearLayout.LayoutParams(0, ViewGroup.LayoutParams.WRAP_CONTENT, 1f))
-        row2.addView(summaryGit, LinearLayout.LayoutParams(
+        rightColumn.addView(summaryGit, LinearLayout.LayoutParams(
+          ViewGroup.LayoutParams.WRAP_CONTENT, rowHeight,
+        ).apply { topMargin = Theme.dp(activity, GAP_XS) })
+        addView(leftColumn, LinearLayout.LayoutParams(0, ViewGroup.LayoutParams.WRAP_CONTENT, 1f))
+        addView(rightColumn, LinearLayout.LayoutParams(
           ViewGroup.LayoutParams.WRAP_CONTENT, ViewGroup.LayoutParams.WRAP_CONTENT,
         ).apply { marginStart = Theme.dp(activity, GAP_SM) })
-        addView(row2, LinearLayout.LayoutParams(
-          ViewGroup.LayoutParams.MATCH_PARENT, ViewGroup.LayoutParams.WRAP_CONTENT,
-        ).apply { topMargin = Theme.dp(activity, GAP_XS) })
       }
       addView(summaryBody, LinearLayout.LayoutParams(
         ViewGroup.LayoutParams.MATCH_PARENT, ViewGroup.LayoutParams.WRAP_CONTENT,
@@ -884,13 +892,12 @@ class NativeChatView(private val activity: Activity, private val shell: ShellAct
         marginEnd = Theme.dp(activity, 6f)
       })
     }
-    // 总结条左右两半各自可点：左侧开底栏浮窗，右侧开右抽屉。数据没画出来时点不响应。
+    // 左半读数组开浮窗；右半整列在构造时已绑定开抽屉，空 git 也能点。
+    // 数据没画出来时 summaryStrip 为 GONE，两个入口都不响应。
     summaryGoal.setOnClickListener { toggleSummaryLivePanel() }
     summaryCounts.setOnClickListener { toggleSummaryLivePanel() }
     summaryTimelineCount.setOnClickListener { toggleSummaryLivePanel() }
     summaryAgentCount.setOnClickListener { toggleSummaryLivePanel() }
-    summaryWorkspace.setOnClickListener { openSummaryRightDrawer() }
-    summaryGit.setOnClickListener { openSummaryRightDrawer() }
     summaryStrip.addView(sessionImageStrip, LinearLayout.LayoutParams(
       ViewGroup.LayoutParams.MATCH_PARENT, ViewGroup.LayoutParams.WRAP_CONTENT,
     ).apply { topMargin = Theme.dp(activity, GAP_SM) })
@@ -900,7 +907,11 @@ class NativeChatView(private val activity: Activity, private val shell: ShellAct
     ).apply { bottomMargin = Theme.dp(activity, 6f) })
     composer.addView(summaryStrip, 1, LinearLayout.LayoutParams(
       ViewGroup.LayoutParams.MATCH_PARENT, ViewGroup.LayoutParams.WRAP_CONTENT,
-    ))
+    ).apply {
+      // 比输入卡左右各窄 10dp，输入卡自己的上圆角才露得出来。
+      marginStart = Theme.dp(activity, SUMMARY_INSET_DP)
+      marginEnd = Theme.dp(activity, SUMMARY_INSET_DP)
+    })
     // 发送失败提示：跟在排队坞与总结条后面，紧贴消息区下沿。收起态也常驻，
     // 因为失败原因不能只在展开输入栏时看得见；点一下收起，下一次发送成功自动清掉。
     sendErrorLine = Theme.text(activity, 11f, palette.blocked).apply {
@@ -920,8 +931,8 @@ class NativeChatView(private val activity: Activity, private val shell: ShellAct
     ))
     stateLine = Theme.text(activity, 9.5f, palette.muted).apply { visibility = View.GONE }
     composerMeta = Theme.text(activity, 10.5f, palette.muted, Theme.Face.MONO).apply {
-      // 耗时与统计读数已移入输入框上方的总结条，这一行保留但不占高度。
-      visibility = View.GONE
+      // 统计行恢复常驻；耗时同时显示在上方总结条，两处口径都来自壳投影。
+      visibility = View.VISIBLE
       gravity = Gravity.CENTER
       text = "等待响应"
       minimumHeight = Theme.dp(activity, 28f)
@@ -1085,8 +1096,8 @@ class NativeChatView(private val activity: Activity, private val shell: ShellAct
     }
     // 历史仍按会话拉：它不在流里，复用流不等于复用历史。fetchHistory 用的是 start 写进的端口。
     loadHistory()
-    // 总结条随进会话取一次：首屏就有目标与工作区，不必等第一轮结束。
-    refreshSummaryStrip()
+    // 进会话先按壳里已有的快照画一次，首屏就有目标与工作区。
+    renderSummaryStrip()
     // 统计与轮询不等 SSE：就绪后立即拉一次并排上周期刷新。
     loadStats()
     startStatsPoll()
@@ -1310,8 +1321,7 @@ class NativeChatView(private val activity: Activity, private val shell: ShellAct
     sessionThumbs.clear()
     clearSessionImageRow()
     sessionImageStrip.visibility = View.GONE
-    // 总结条属于会话：换代次再藏，旧会话的回包不能落进新会话。
-    summaryGeneration += 1
+    // 总结条属于会话：换会话先藏，下一拍按新会话的快照重画。
     summaryStrip.visibility = View.GONE
     input.setText("")
     // 团队开关属于会话：换会话先复位开关，等 team.get 回包再按这条会话画。
@@ -1367,7 +1377,7 @@ class NativeChatView(private val activity: Activity, private val shell: ShellAct
     if (composerExpanded) return
     composerExpanded = true
     input.visibility = View.VISIBLE
-    composerMeta.visibility = View.GONE // 读数在总结条，展开输入栏也不恢复底下的统计行
+    composerMeta.visibility = View.VISIBLE // 展开时统计行照常显示
     attachScrollerRoot.visibility = View.VISIBLE
     composerBox.setPadding(Theme.dp(activity, 10f), Theme.dp(activity, 8f), Theme.dp(activity, 10f), Theme.dp(activity, 5f))
     barRoot.layoutParams = (barRoot.layoutParams as LinearLayout.LayoutParams).apply {
@@ -1385,7 +1395,7 @@ class NativeChatView(private val activity: Activity, private val shell: ShellAct
     if (attachments.isNotEmpty()) return
     composerExpanded = false
     input.visibility = View.GONE
-    composerMeta.visibility = View.GONE // 耗时读数跟着总结条走，统计行不再露出来
+    composerMeta.visibility = View.VISIBLE // 统计行常驻，收起也看得见轮数、速度与上下文
     stateLine.visibility = View.GONE
     // 收起后输入框与附件占位都不占高；发送按钮上下各留 5dp，不再有一截空白。
     attachScrollerRoot.visibility = View.GONE
@@ -1858,8 +1868,8 @@ class NativeChatView(private val activity: Activity, private val shell: ShellAct
         if (session.enterWave2()) loadWave2()
         // 首波历史若在连接前吃了 503，重连后再补一次；成功过就不再拉。
         if (!historyLoaded) loadHistory()
-        // 连接恢复后再取一次总结条：进会话时的 503 不会让这一条一直空着。
-        refreshSummaryStrip()
+        // 连接恢复后按快照重画一次：早到的空态不会一直挂着。
+        renderSummaryStrip()
         ""
       }
       NativeStreamClient.State.CLOSED -> "连接已关闭"
@@ -2424,8 +2434,12 @@ class NativeChatView(private val activity: Activity, private val shell: ShellAct
       }
       row.detailBuilt = true
     }
-    if (cardData != null) {
-      // 工具调用相关的数据直接显示：标成用户已展开，finishRow 就不会自动折回去。
+    if (cardData != null && (cardData.kind == ToolCardKind.SUBAGENT || cardData.kind == ToolCardKind.GOAL)) {
+      // 等待消息卡无法指出在等哪个代理，目标卡结果也只是一行摘要：
+      // 先给折叠行的摘要，点开这一行才建卡，别让这类卡一结果就占满屏幕。
+      if (!lazyDetail || row.detailBuilt) build() else row.lazyDetail = build
+    } else if (cardData != null) {
+      // 任务树等其它卡直接显示：标成用户已展开，finishRow 就不会自动折回去。
       row.userOpen = true
       row.detail.visibility = View.VISIBLE
       build()
@@ -2503,8 +2517,8 @@ class NativeChatView(private val activity: Activity, private val shell: ShellAct
         finishTurn()
         // 一轮结束可能落了新图（截图、生成图），图片条跟着刷新一次。
         refreshSessionImages()
-        // 目标、时间线与子代理也随轮末更新，总结条同一拍重取。
-        refreshSummaryStrip()
+        // 目标、时间线与子代理随轮末更新，总结条同一拍按快照重画。
+        renderSummaryStrip()
       }
       // 每个 step 是新一轮：旧 turn 已折叠，currentTurn() 若复用它会把新行画进 GONE 的容器。
       FrameEvent.StepStart -> newTurn(step = true)
@@ -2606,6 +2620,9 @@ class NativeChatView(private val activity: Activity, private val shell: ShellAct
   ) {
     val row = addRow(turn, "notice", "", name, container, false)
     val p = palette
+    (row.rowView.layoutParams as? LinearLayout.LayoutParams)?.apply {
+      topMargin = Theme.dp(activity, NOTICE_CARD_GAP_V_DP)
+    }
     row.rowView.background = Theme.rounded(p.surface2, Theme.dp(activity, 10f).toFloat(), p.line, 1f)
     // 横向留 0：标题从 addRow 的 16dp 图标槽加 6dp 间距起，正好落在明细的 22dp 左沿。
     row.rowView.setPadding(
@@ -2625,6 +2642,9 @@ class NativeChatView(private val activity: Activity, private val shell: ShellAct
     }
     Markdown.renderInto(activity, p, row.detail, text, thinking = false, compact = true,
       onLink = { url -> handleChatLink(url) })
+    (row.detail.layoutParams as? LinearLayout.LayoutParams)?.apply {
+      bottomMargin = Theme.dp(activity, NOTICE_CARD_GAP_V_DP)
+    }
     row.userOpen = true
     scrollDown()
   }
@@ -3085,7 +3105,10 @@ class NativeChatView(private val activity: Activity, private val shell: ShellAct
     }
     row.detail.addView(body, LinearLayout.LayoutParams(
       ViewGroup.LayoutParams.MATCH_PARENT, ViewGroup.LayoutParams.WRAP_CONTENT,
-    ))
+    ).apply {
+      topMargin = Theme.dp(activity, TOOL_CARD_GAP_V_DP)
+      bottomMargin = Theme.dp(activity, TOOL_CARD_GAP_V_DP)
+    })
     row.toolCard = body
     return body
   }
@@ -3198,12 +3221,66 @@ class NativeChatView(private val activity: Activity, private val shell: ShellAct
     return card
   }
 
-  /** 子代理卡：名字 + 描述 + 状态点与状态文案，代理没有完成百分比。 */
+  /** 子代理卡：卡头下面先留一段间距，再逐行画代理；代理没有完成百分比。 */
   private fun renderSubagentCard(data: ToolCallCardData, label: String): LinearLayout {
     val (card, _) = toolCardShell(data.heading.ifEmpty { label }, data.summary)
     if (data.tasks.isEmpty()) card.addView(toolEmptyRow("没有子代理"))
-    else for (task in data.tasks) card.addView(toolStatusRow(task))
+    else {
+      card.addView(View(activity), LinearLayout.LayoutParams(
+        ViewGroup.LayoutParams.MATCH_PARENT, Theme.dp(activity, TOOL_CARD_HEAD_GAP_DP)))
+      for (task in data.tasks) card.addView(toolAgentRow(task))
+    }
     return card
+  }
+
+  /**
+   * 子代理行：文字从卡头同一条左沿起，状态点与状态文案收在行尾。
+   * 通用状态行把圆点放在文字前面，会把代理名整体右推 15dp，跟卡头不对齐。
+   */
+  private fun toolAgentRow(task: ToolCallRow): View {
+    val done = task.isDone
+    val dotColor = when {
+      done -> palette.done
+      task.status == "blocked" -> palette.blocked
+      task.status == "active" || task.status == "in_progress" -> palette.clay
+      else -> palette.lineStrong
+    }
+    val line = LinearLayout(activity).apply {
+      orientation = LinearLayout.HORIZONTAL
+      gravity = Gravity.CENTER_VERTICAL
+      setPadding(0, Theme.dp(activity, TOOL_CARD_ROW_PAD_V_DP),
+        0, Theme.dp(activity, TOOL_CARD_ROW_PAD_V_DP))
+    }
+    val body = LinearLayout(activity).apply { orientation = LinearLayout.VERTICAL }
+    body.addView(Theme.text(activity, 11.5f, if (done) palette.faint else palette.ink2).apply {
+      text = task.title
+      maxLines = 2
+      ellipsize = TextUtils.TruncateAt.END
+      if (done) paintFlags = paintFlags or Paint.STRIKE_THRU_TEXT_FLAG
+    })
+    if (task.note.isNotEmpty()) {
+      body.addView(Theme.text(activity, 10f, palette.faint).apply {
+        text = task.note
+        maxLines = 2
+        ellipsize = TextUtils.TruncateAt.END
+      }, LinearLayout.LayoutParams(ViewGroup.LayoutParams.MATCH_PARENT,
+        ViewGroup.LayoutParams.WRAP_CONTENT).apply { topMargin = Theme.dp(activity, GAP_XS) })
+    }
+    line.addView(body, LinearLayout.LayoutParams(0, ViewGroup.LayoutParams.WRAP_CONTENT, 1f))
+    line.addView(LinearLayout(activity).apply {
+      orientation = LinearLayout.HORIZONTAL
+      gravity = Gravity.CENTER_VERTICAL
+      addView(View(activity).apply {
+        background = Theme.rounded(dotColor, Theme.dp(activity, 3f).toFloat())
+      }, LinearLayout.LayoutParams(Theme.dp(activity, 7f), Theme.dp(activity, 7f)))
+      addView(Theme.text(activity, 10f, if (done) palette.faint else palette.clay, Theme.Face.MONO).apply {
+        text = task.statusText
+        maxLines = 1
+      }, LinearLayout.LayoutParams(ViewGroup.LayoutParams.WRAP_CONTENT,
+        ViewGroup.LayoutParams.WRAP_CONTENT).apply { leftMargin = Theme.dp(activity, GAP_XS) })
+    }, LinearLayout.LayoutParams(ViewGroup.LayoutParams.WRAP_CONTENT,
+      ViewGroup.LayoutParams.WRAP_CONTENT).apply { leftMargin = Theme.dp(activity, GAP_SM) })
+    return line
   }
 
   /**
@@ -3574,30 +3651,10 @@ class NativeChatView(private val activity: Activity, private val shell: ShellAct
     shell.openRightDrawer()
   }
 
-  /** 进会话与轮末各取一次总结条：一次 HTTP，失败留空态，不碰图片条的滚动与缓存。 */
-  private fun refreshSummaryStrip() {
-    val sessionId = renderedSessionId
-    if (sessionId.isEmpty()) return
-    val generation = ++summaryGeneration
-    streamClient.fetchSummaryStrip(sessionId) { data ->
-      android.util.Log.d("DshPocket", "[summary-strip] session=" + sessionId + " data=" + (data != null))
-      if (!session.belongsTo(sessionId) || generation != summaryGeneration) return@fetchSummaryStrip
-      renderSummaryStrip(data)
-    }
-  }
-
-  /** 总结条贴住输入卡时把输入卡上沿拉直，避免两处圆角之间露出缺口；无总结条时恢复全圆角。 */
-  private fun setComposerTopSquare(square: Boolean) {
-    val r = Theme.dp(activity, COMPOSER_RADIUS_DP).toFloat()
-    (composerBox.background as? android.graphics.drawable.GradientDrawable)?.cornerRadii =
-      if (square) floatArrayOf(0f, 0f, 0f, 0f, r, r, r, r)
-      else floatArrayOf(r, r, r, r, r, r, r, r)
-  }
-
-  /** 第一行左侧：耗时来自壳投影，后面接活动树标题；3s 一拍只重拼文字。 */
+  /** 第一行左侧：只在进行中显示耗时，后面接活动树标题；每一次 metaTick 都重拼。 */
   private fun updateSummaryElapsed() {
     if (summaryStrip.visibility != View.VISIBLE) return
-    val elapsed = shell.chatElapsed
+    val elapsed = if (session.busy) shell.chatElapsed else ""
     summaryGoal.text = when {
       elapsed.isEmpty() -> summaryTimelineTitle
       summaryTimelineTitle.isEmpty() -> elapsed
@@ -3606,40 +3663,53 @@ class NativeChatView(private val activity: Activity, private val shell: ShellAct
   }
 
   /**
-   * 画总结条：进度条按百分比分权重，统计两列同行共享基线，子代理无数据整块 GONE。
-   * 图片条是总结条的最后一子行，这里只换上面的几行，不动它的横向滚动与缩略图。
+   * 画总结条：直接读壳里已经推到位的 live 与 artifacts 快照，不另发请求。
+   * 与浮窗、右抽屉同一份数据；顶部分格条复用底栏的 SegmentBar。
    */
-  private fun renderSummaryStrip(data: SummaryStrip?) {
-    if (data == null) {
+  private fun renderSummaryStrip() {
+    val sessionId = renderedSessionId
+    val live = if (sessionId.isEmpty()) null else shell.stripLive(sessionId)
+    val project = shell.stripProject()
+    if (live == null && project == null) {
       summaryStrip.visibility = View.GONE
-      setComposerTopSquare(false)
       return
     }
     summaryStrip.visibility = View.VISIBLE
-    setComposerTopSquare(true)
-    val percent = data.progressPercent.coerceIn(0, 100)
-    summaryProgressFill.layoutParams = LinearLayout.LayoutParams(
-      0, ViewGroup.LayoutParams.MATCH_PARENT, percent.toFloat(),
-    )
-    summaryProgressRest.layoutParams = LinearLayout.LayoutParams(
-      0, ViewGroup.LayoutParams.MATCH_PARENT, (100 - percent).toFloat(),
-    )
+    val goal = live?.goal
+    val timeline = live?.timeline ?: LiveTimeline()
+    val git = project?.git ?: GitInfo()
+    val goalCompleted = goal?.roundsStarted ?: 0
+    val goalTotal = goal?.maxRounds ?: 0
+    val agentTotal = live?.agentTotal ?: 0
+    val running = live?.agents?.filter { it.running }.orEmpty()
+    // 这棵树的 segments 可能没下发：用同一份 live 计数补格，仍是底栏那套 SegmentBar。
+    val cells = timeline.segments.ifEmpty {
+      val count = timeline.total.coerceIn(0, SegmentBar.MAX_SEGMENTS)
+      val done = timeline.completed.coerceIn(0, count)
+      List(count) { i -> BarSegment(state = if (i < done) "completed" else "pending") }
+    }
+    summaryProgress.setSegments(cells)
     // 第一行左侧是耗时与活动树标题，目标标题不再占这一行。
-    summaryTimelineTitle = data.timelineTitle
+    summaryTimelineTitle = timeline.activeTreeTitle
     updateSummaryElapsed()
-    summaryCounts.text = data.goalCompleted.toString() + "/" + data.goalTotal
-    summaryTimelineCount.text = data.timelineCompleted.toString() + "/" + data.timelineTotal
-    summaryAgentCount.text = data.agentTotal.toString()
+    // 没有总数的读数组整格隐藏，不写 0/0 占位。
+    summaryGoalCell.visibility = if (goalTotal > 0) View.VISIBLE else View.GONE
+    summaryTimelineCell.visibility = if (timeline.total > 0) View.VISIBLE else View.GONE
+    summaryAgentCell.visibility = if (agentTotal > 0) View.VISIBLE else View.GONE
+    summaryCounts.text = goalCompleted.toString() + "/" + goalTotal
+    summaryTimelineCount.text = timeline.completed.toString() + "/" + timeline.total
+    summaryAgentCount.text = agentTotal.toString()
 
-    // 右上角取 git 分支，和右侧抽屉同一份来源。
-    summaryWorkspace.text = data.gitBranch
-    if (data.gitFiles <= 0) {
+    // 右上角与右抽屉同一份项目快照。
+    summaryWorkspace.text = project?.branch.orEmpty()
+    val gitFiles = git.staged.size + git.changed.size
+    if (gitFiles <= 0) {
       summaryGit.visibility = View.GONE
     } else {
       summaryGit.visibility = View.VISIBLE
-      val prefix = data.gitFiles.toString() + " 文件 "
-      val add = "+" + data.gitAdditions
-      val del = "-" + data.gitDeletions
+      val prefix = gitFiles.toString() + " 文件 "
+      val add = "+" + git.additions
+      val del = "-" + git.deletions
       val git = SpannableStringBuilder(prefix).append(add).append(' ').append(del)
       git.setSpan(ForegroundColorSpan(palette.diffAdd), prefix.length, prefix.length + add.length,
         Spanned.SPAN_EXCLUSIVE_EXCLUSIVE)
@@ -3650,16 +3720,16 @@ class NativeChatView(private val activity: Activity, private val shell: ShellAct
     }
 
     summaryAgentRowsBox.removeAllViews()
-    if (data.agentRows.isEmpty()) {
+    if (running.isEmpty()) {
       summaryAgents.visibility = View.GONE
       return
     }
     summaryAgents.visibility = View.VISIBLE
     // 竖脊高度按行数给足：父容器是 wrap_content，MATCH_PARENT 在这里量不出高度。
     summaryAgentSpine.layoutParams = FrameLayout.LayoutParams(
-      Theme.dp(activity, 1f), Theme.dp(activity, SUMMARY_AGENT_ROW_DP) * data.agentRows.size,
+      Theme.dp(activity, 1f), Theme.dp(activity, SUMMARY_AGENT_ROW_DP) * running.size,
     ).apply { leftMargin = Theme.dp(activity, 2f) }
-    for (row in data.agentRows) {
+    for (row in running) {
       val holder = FrameLayout(activity).apply {
         minimumHeight = Theme.dp(activity, SUMMARY_AGENT_ROW_DP)
       }
@@ -3672,7 +3742,7 @@ class NativeChatView(private val activity: Activity, private val shell: ShellAct
         gravity = Gravity.CENTER_VERTICAL
         setPadding(Theme.dp(activity, 10f), 0, 0, 0)
       }
-      // 端点下发的都是运行中的子代理，状态点沿用左侧栏的进行中色。
+      // 只画 running 的子代理，状态点沿用左侧栏的进行中色。
       line.addView(Glyphs.Dot(activity, palette.clay, 6f), LinearLayout.LayoutParams(
         Theme.dp(activity, 6f), Theme.dp(activity, 6f),
       ).apply { marginEnd = Theme.dp(activity, GAP_SM) })
@@ -3682,7 +3752,7 @@ class NativeChatView(private val activity: Activity, private val shell: ShellAct
         ellipsize = TextUtils.TruncateAt.END
       }, LinearLayout.LayoutParams(0, ViewGroup.LayoutParams.WRAP_CONTENT, 1f))
       line.addView(Theme.text(activity, 12f, palette.muted, Theme.Face.MONO).apply {
-        text = formatStripDuration(row.durationMs)
+        text = formatStripDuration(row.activeMs)
         gravity = Gravity.END
       }, LinearLayout.LayoutParams(
         ViewGroup.LayoutParams.WRAP_CONTENT, ViewGroup.LayoutParams.WRAP_CONTENT,
@@ -4336,7 +4406,7 @@ class NativeChatView(private val activity: Activity, private val shell: ShellAct
         // 自己刚发的图也要进会话图片条，不等下一轮 turn/end。
         refreshSessionImages()
         // 新轮开始的目标与工作区状态也跟着刷新。
-        refreshSummaryStrip()
+        renderSummaryStrip()
         // 有新草稿时保持输入栏展开，别把用户刚打的字一起收掉。
         if (!draftChanged) collapseComposer()
       }
@@ -4935,13 +5005,9 @@ class NativeChatView(private val activity: Activity, private val shell: ShellAct
     override fun run() {
       if (shell.bootstrap.viewMode == "native") {
         renderMeta()
-        // 耗时与 git 数字按 3s 一拍刷新：耗时用壳投影，git 走总结条端点。
-        val now = System.currentTimeMillis()
-        if (now >= summaryNextRefreshAtMs) {
-          summaryNextRefreshAtMs = now + SUMMARY_REFRESH_MS
-          updateSummaryElapsed()
-          refreshSummaryStrip()
-        }
+        // 总结条直接读壳里已推到位的 live / artifacts 快照，每拍重画一次。
+        updateSummaryElapsed()
+        renderSummaryStrip()
         // 失败摘要只在宿主会话投影里，SSE 流不带它；搭这条已有节拍读一次，不另起轮询。
         val sessionId = renderedSessionId
         if (sessionId.isNotEmpty()) {

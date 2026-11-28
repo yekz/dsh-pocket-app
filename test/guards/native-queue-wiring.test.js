@@ -66,7 +66,9 @@ test('排队坞在总结条（含图片条）上方、输入框上方', () => {
 });
 
 test('排队坞宽度与圆角对齐输入框：随 composer 内边距、圆角 21dp', () => {
-  const add = /composer\.addView\(queueDock,[\s\S]*?\)\)/.exec(chat)?.[0] ?? '';
+  const from = chat.indexOf('composer.addView(queueDock,');
+  const end = chat.indexOf('composer.addView(summaryStrip,', from);
+  const add = chat.slice(from, end > 0 ? end : from + 400);
   assert.doesNotMatch(add, /margin(Start|End) = Theme\.dp/, 'composer 已有左右 14dp 内边距，坞不能再加横向 margin');
   assert.match(dock, /Theme\.rounded\(palette\.surface2, Theme\.dp\(activity, DOCK_RADIUS_DP\)\.toFloat\(\)\)/, '圆角常量要与输入框的 21dp 一致');
   assert.match(dock, /DOCK_RADIUS_DP = 21f/, '半径 21dp');

@@ -84,6 +84,10 @@ interface ShellActions {
   fun isLivePanelOpen(): Boolean
   /** 本会话的共享任务条数：输入栏团队图标据此上色；快照不属于这条会话时给 0。 */
   fun teamTaskTotal(sessionId: String): Int
+  /** 输入条上方的总结条取数：只认当前会话的 live 快照，与浮窗同一份。 */
+  fun stripLive(sessionId: String): LiveSnapshot?
+  /** 总结条右半区的项目读数：与右侧抽屉同源，按当前机器选一行。 */
+  fun stripProject(): ProjectInfo?
   fun isLandscape(): Boolean
   fun setLandscape(on: Boolean)
   fun openExternal(url: String)
