@@ -85,6 +85,7 @@ test('项目信息随产物快照落地：插件取数、Rust 透传、Kotlin �
   const project = read('lib/project.mjs');
   assert.match(project, /export function foldProject/, '纯折叠函数必须导出供测试');
   assert.match(project, /export function createProjectSource/, '宿主取数适配层必须导出');
+  assert.match(project, /readWorkingDirectory/, '项目信息源必须认得 worktree 的真实 cwd');
 
   const artifacts = read('lib/artifacts.mjs');
   assert.match(artifacts, /loadProject/, 'hub 必须接项目信息取数回调');
@@ -93,6 +94,8 @@ test('项目信息随产物快照落地：插件取数、Rust 透传、Kotlin �
 
   const index = read('lib/index.js');
   assert.match(index, /createProjectSource/, 'index 必须创建项目信息源');
+  assert.match(index, /observeProjectionValues[\s\S]{0,300}workingDirectory/, 'index 必须从宿主投影读真实工作目录');
+  assert.match(index, /readWorkingDirectory,/, 'index 必须把工作目录读取器接进项目信息源');
   assert.match(index, /loadProject: /, '项目信息源必须接进 artifacts hub');
 
   const rust = read('app/src-tauri/src/lib.rs');

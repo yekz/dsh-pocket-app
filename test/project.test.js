@@ -198,3 +198,69 @@ test('真实 git 仓库：loadProject 取到 staged / changed，路径相对会�
     rmSync(root, { recursive: true, force: true });
   }
 });
+
+/** 假 git 执行器：记录每条命令的 cwd，返回对应 stdout，不跑真实 git。 */
+function fakeGitRunner(outputByArg) {
+  const calls = [];
+  const runGit = async (cwd, args) => {
+    calls.push({ cwd, args: [...args] });
+    return outputByArg[args[1] ?? args[0]] ?? '';
+  };
+  return { runGit, calls };
+}
+
+const MAIN_GIT_OUTPUT = {
+  '--abbrev-ref': 'main\n',
+  '--short': 'abc1234\n',
+  '--show-toplevel': '/repo\n',
+  '--absolute-git-dir': '/repo/.git\n',
+  '--git-common-dir': '/repo/.git\n',
+};
+
+test('关联工作树会话：workingDirectory 投影优先，git 命令都跑在工作树里', async () => {
+  const wt = '/repo/.agents/worktrees/feature-x';
+  const { runGit, calls } = fakeGitRunner({
+    ...MAIN_GIT_OUTPUT,
+    '--abbrev-ref': 'feature/x\n',
+    '--show-toplevel': `${wt}\n`,
+    '--absolute-git-dir': '/repo/.git/worktrees/feature-x\n',
+  });
+  const source = createProjectSource({
+    listSummaries: async () => [{ sessionId: 's1', cwd: '/repo' }],
+    readWorkingDirectory: async (sid) => (sid === 's1' ? wt : ''),
+    dirExists: (p) => p === wt,
+    runGit,
+  });
+  const got = await source.loadProject('s1');
+  assert.equal(got.error, '');
+  assert.equal(got.cwd, wt, '真实 cwd 取投影，不是会话身份里的工作区根');
+  assert.equal(got.branch, 'feature/x');
+  assert.equal(got.linked, true);
+  assert.equal(got.worktreePath, wt);
+  assert.ok(calls.length > 0, 'git 命令确实发出');
+  assert.ok(calls.every((c) => c.cwd === wt), `所有 git 命令都在工作树里跑：${JSON.stringify(calls)}`);
+});
+
+test('投影为空时回退会话列表 cwd', async () => {
+  const { runGit } = fakeGitRunner(MAIN_GIT_OUTPUT);
+  const source = createProjectSource({
+    listSummaries: async () => [{ sessionId: 's1', cwd: '/repo' }],
+    readWorkingDirectory: async () => null,
+    runGit,
+  });
+  const got = await source.loadProject('s1');
+  assert.equal(got.cwd, '/repo');
+  assert.equal(got.linked, false);
+});
+
+test('投影指向已删除的工作树时回退会话列表 cwd', async () => {
+  const { runGit } = fakeGitRunner(MAIN_GIT_OUTPUT);
+  const source = createProjectSource({
+    listSummaries: async () => [{ sessionId: 's1', cwd: '/repo' }],
+    readWorkingDirectory: async () => '/repo/.agents/worktrees/already-gone',
+    runGit,
+  });
+  const got = await source.loadProject('s1');
+  assert.equal(got.cwd, '/repo', '失效的工作树路径不能顶掉可用的会话 cwd');
+  assert.equal(got.linked, false);
+});
