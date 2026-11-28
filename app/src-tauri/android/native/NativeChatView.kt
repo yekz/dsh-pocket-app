@@ -1328,6 +1328,8 @@ class NativeChatView(private val activity: Activity, private val shell: ShellAct
     removeCallbacks(flushTick)
     removeCallbacks(liveTick)
     removeCallbacks(metaTick)
+    // 换会话把节拍摘掉了就必须重新挂上：不重挂，总结条与统计行会停在换会话那一刻的读数。
+    postDelayed(metaTick, 100L)
     liveTicking = false
     flushPending = false
     scrollPending = false
@@ -3696,9 +3698,30 @@ class NativeChatView(private val activity: Activity, private val shell: ShellAct
   }
 
   /** 第一行左侧：只在进行中显示耗时，后面接活动树标题；每一次 metaTick 都重拼。 */
+  /**
+   * 本轮进行中的时长：底栏统计行与总结条左上角都调这一个函数。
+   * 两处各算一次必然漂移（一处 43 s、一处 3 s），所以只留一份现算口径。
+   */
+  private fun elapsedText(): String {
+    if (!session.busy) {
+      shell.chatElapsed = ""
+      return ""
+    }
+    val start = if (runStartedAt > 0L) runStartedAt else (liveTurn?.startedAt ?: 0L)
+    if (start <= 0L) return shell.chatElapsed
+    val secs = ((System.currentTimeMillis() - start) / 1000L).coerceAtLeast(0L)
+    val text = if (secs >= 60L) {
+      (secs / 60L).toString() + "分" + (secs % 60L).toString() + "秒"
+    } else {
+      secs.toString() + " s"
+    }
+    shell.chatElapsed = text
+    return text
+  }
+
   private fun updateSummaryElapsed() {
     if (summaryStrip.visibility != View.VISIBLE) return
-    val elapsed = if (session.busy) shell.chatElapsed else ""
+    val elapsed = elapsedText()
     summaryGoal.text = when {
       elapsed.isEmpty() -> summaryTimelineTitle
       summaryTimelineTitle.isEmpty() -> elapsed
@@ -3714,34 +3737,38 @@ class NativeChatView(private val activity: Activity, private val shell: ShellAct
     val sessionId = renderedSessionId
     val live = if (sessionId.isEmpty()) null else shell.stripLive(sessionId)
     val project = shell.stripProject()
-    if (live == null && project == null) {
+    // 任务与子代理计数取抽屉同一份会话行：它随每次 sessions 推送更新，不受 /live 会话门影响。
+    val row = if (sessionId.isEmpty()) null else shell.sessionRow(sessionId)
+    val goal = live?.goal
+    val git = project?.git ?: GitInfo()
+    val goalCompleted = goal?.roundsStarted ?: 0
+    val goalTotal = goal?.maxRounds ?: 0
+    val tasks = row?.tasks
+    val timelineTotal = tasks?.total ?: 0
+    val timelineCompleted = (tasks?.completed ?: 0).coerceAtMost(timelineTotal)
+    val agentTotal = row?.agents?.total ?: 0
+    val running = row?.agents?.rows.orEmpty()
+    if (live == null && project == null
+      && goalTotal <= 0 && timelineTotal <= 0 && agentTotal <= 0 && running.isEmpty()
+    ) {
       summaryStrip.visibility = View.GONE
       return
     }
     summaryStrip.visibility = View.VISIBLE
-    val goal = live?.goal
-    val timeline = live?.timeline ?: LiveTimeline()
-    val git = project?.git ?: GitInfo()
-    val goalCompleted = goal?.roundsStarted ?: 0
-    val goalTotal = goal?.maxRounds ?: 0
-    val agentTotal = live?.agentTotal ?: 0
-    val running = live?.agents?.filter { it.running }.orEmpty()
-    // 这棵树的 segments 可能没下发：用同一份 live 计数补格，仍是底栏那套 SegmentBar。
-    val cells = timeline.segments.ifEmpty {
-      val count = timeline.total.coerceIn(0, SegmentBar.MAX_SEGMENTS)
-      val done = timeline.completed.coerceIn(0, count)
-      List(count) { i -> BarSegment(state = if (i < done) "completed" else "pending") }
-    }
+    // 抽屉已按任务下发分格：直接照画；老插件没带时按同一份计数补格。
+    val cells = tasks?.segments?.takeIf { it.isNotEmpty() } ?: List(
+      timelineTotal.coerceIn(0, SegmentBar.MAX_SEGMENTS),
+    ) { i -> BarSegment(state = if (i < timelineCompleted) "completed" else "pending") }
     summaryProgress.setSegments(cells)
     // 第一行左侧是耗时与活动树标题，目标标题不再占这一行。
-    summaryTimelineTitle = timeline.activeTreeTitle
+    summaryTimelineTitle = live?.timeline?.activeTreeTitle.orEmpty()
     updateSummaryElapsed()
     // 没有总数的读数组整格隐藏，不写 0/0 占位。
     summaryGoalCell.visibility = if (goalTotal > 0) View.VISIBLE else View.GONE
-    summaryTimelineCell.visibility = if (timeline.total > 0) View.VISIBLE else View.GONE
+    summaryTimelineCell.visibility = if (timelineTotal > 0) View.VISIBLE else View.GONE
     summaryAgentCell.visibility = if (agentTotal > 0) View.VISIBLE else View.GONE
     summaryCounts.text = goalCompleted.toString() + "/" + goalTotal
-    summaryTimelineCount.text = timeline.completed.toString() + "/" + timeline.total
+    summaryTimelineCount.text = timelineCompleted.toString() + "/" + timelineTotal
     summaryAgentCount.text = agentTotal.toString()
 
     // 右上角与右抽屉同一份项目快照。
@@ -3795,8 +3822,10 @@ class NativeChatView(private val activity: Activity, private val shell: ShellAct
         isSingleLine = true
         ellipsize = TextUtils.TruncateAt.END
       }, LinearLayout.LayoutParams(0, ViewGroup.LayoutParams.WRAP_CONTENT, 1f))
+      // 时长与抽屉一致：从开始那一刻算到现在，抽屉没给起点就写破折号。
+      val elapsedMs = if (row.startAt > 0) System.currentTimeMillis() - row.startAt else null
       line.addView(Theme.text(activity, 12f, palette.muted, Theme.Face.MONO).apply {
-        text = formatStripDuration(row.activeMs)
+        text = formatStripDuration(elapsedMs)
         gravity = Gravity.END
       }, LinearLayout.LayoutParams(
         ViewGroup.LayoutParams.WRAP_CONTENT, ViewGroup.LayoutParams.WRAP_CONTENT,
@@ -5039,18 +5068,20 @@ class NativeChatView(private val activity: Activity, private val shell: ShellAct
   private fun renderMeta() {
     val parts = ArrayList<String>()
     if (sendingRequestId.isNotEmpty()) parts.add("正在发送")
-    if (shell.chatElapsed.isNotEmpty()) parts.add(shell.chatElapsed)
+    val elapsed = elapsedText()
+    if (elapsed.isNotEmpty()) parts.add(elapsed)
     val line = ""
     val suffix = parts.joinToString(" · ")
     composerMeta.text = if (suffix.isEmpty()) metaBase else SpannableStringBuilder(metaBase).append(" · ").append(suffix)
+    // 统计行每次重画都同步一次总结条耗时：谁先刷新都不会让两处各报一个时长。
+    updateSummaryElapsed()
   }
 
   private val metaTick = object : Runnable {
     override fun run() {
       if (shell.bootstrap.viewMode == "native") {
         renderMeta()
-        // 总结条直接读壳里已推到位的 live / artifacts 快照，每拍重画一次。
-        updateSummaryElapsed()
+        // 总结条直接读壳里已推到位的 sessions / artifacts 快照，每拍重画一次。
         renderSummaryStrip()
         // 失败摘要只在宿主会话投影里，SSE 流不带它；搭这条已有节拍读一次，不另起轮询。
         val sessionId = renderedSessionId

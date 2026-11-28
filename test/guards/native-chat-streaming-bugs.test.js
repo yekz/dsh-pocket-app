@@ -78,7 +78,13 @@ test('深度求索中显示实时计时', () => {
   const tick = bodyOf(chat, 'private val liveTick');
   assert.match(tick, /shell\.chatElapsed\s*=\s*liveElapsed\(t\)/, '每拍重算耗时，不是只打一次点');
   assert.match(tick, /postDelayed\(liveTick, 100L\)/, '100ms 一拍保持实时');
+  // 底栏统计行与总结条左上角都调 elapsedText()：只留一份现算口径，两处不会再各报一个时长。
   const meta = bodyOf(chat, 'private fun renderMeta(');
-  assert.match(meta, /shell\.chatElapsed\.isNotEmpty\(\)[\s\S]{0,80}?parts\.add\(shell\.chatElapsed\)/,
-    '统计行显示耗时，不带「进行」前缀');
+  assert.match(meta, /val elapsed = elapsedText\(\)[\s\S]{0,80}?parts\.add\(elapsed\)/,
+    '统计行读统一耗时，不带「进行」前缀');
+  const unified = bodyOf(chat, 'private fun elapsedText(');
+  assert.ok(unified, '耗时要有一个统一入口');
+  assert.match(unified, /runStartedAt[\s\S]{0,80}?liveTurn\?\.startedAt/, '起点口径与 liveElapsed 一致');
+  assert.match(bodyOf(chat, 'private fun updateSummaryElapsed('), /elapsedText\(\)/,
+    '总结条左上角读同一个函数');
 });
