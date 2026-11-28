@@ -107,6 +107,7 @@ native 端点 28 · relay 端口 6+ · 安装命令 6+ · token cookie 6 · PIN 
 - 覆盖率 TOLERANCE=0.5 是否保留：属 P1 修复项，需确认「只升不降」口径后再改。
 - 复审残留（非阻塞，下轮候选）：守卫只切片 `resetBody`，把「随机 8 位」写进 `resetDone` 或 `resetIntro` 仍可绕过；ssot 文档计数正则漏掉本账的「240 个 #[test]」。
 - `lib/index.js` 的 `PIN_RE` 硬编码 `{8,64}` 未收敛（该文件有他人 WIP，按协作铁律本批不碰）。
+- **复发坑（round 1、round 3 各一次）**：在 `docs/arch-entropy/PROGRESS.md` 写「N tests / N 个用例」会触发 `test/guards/ssot.test.js` 的「文档不写死测试数量」守卫。记账只写「全量绿」，具体读数放聊天汇报，不进文档。两轮都当场修复，无遗留红灯。
 
 ### round 2 · HTTP JSON 响应助手单源（已合，独立复审 PASS）
 
