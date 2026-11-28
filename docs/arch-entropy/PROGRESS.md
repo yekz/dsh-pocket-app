@@ -64,7 +64,7 @@ native 端点 28 · relay 端口 6+ · 安装命令 6+ · token cookie 6 · PIN 
 6. Rust 内嵌 JS 与 `app/src` UI + 更新检查分叉：仍是真实 P0，改动面大，留待后续轮次。
 
 ### P1
-1. ~~PIN 文案与生成值冲突~~ —— round 1 已合，移除。残留：`lib/index.js` 的 `PIN_RE` `{8,64}` 未收敛（含他人 WIP，下轮评估）。
+1. ~~PIN 文案与生成值冲突~~ —— round 1、round 8 已合。`lib/index.js` 的 PIN_RE 与校验文案改从契约 MIN/MAX_LENGTH 构造。残留：client 侧输入提示「8–64 chars」与 proxy 登录页 `minlength="8" maxlength="64"` 仍写死（round 8 复审发现，非阻塞，下轮候选）。
 2. SSOT 权威口径分裂：`AGENTS.md:28` 称全部写入 contracts 并生成，`docs/ARCHITECTURE.md:158-195` 却把大量同类事实真源写成 `lib/*.mjs` 常量 + 守卫比对。
 3. CI 不跑原生测试：240 个 Rust `#[test]` 与全部 Kotlin 代码无 CI 执行入口。
 4. 真机测试内 `t.skip`：`test/local/lan-public-access.test.js:111,120,129` 与铁律「失败必须红灯」冲突。
@@ -168,4 +168,14 @@ native 端点 28 · relay 端口 6+ · 安装命令 6+ · token cookie 6 · PIN 
 - 删除：两端共 5 处关闭码字面量（3 处注释描述按 ADR 保留）。
 - 冻结点未碰：contracts/、生成物、client、测试里的 assert 1009 均未改。复审发现 ADR-007「6 处」计数与源码 5 处不符，已修正。
 
-round 7/24 · armed
+### round 8 · 自定义 PIN 长度边界单源（已合，独立复审 PASS）
+
+- 改动：`lib/pin.mjs` 转出 `MIN_LENGTH`/`MAX_LENGTH`；`lib/index.js` 的 PIN_RE 从 `{8,64}` 改为 `new RegExp(...)` 构造，校验错误文案位数改插值；`ssot.test.js` 守卫改口径；`pin-copy.test.js` 补文案插值守卫。ADR-008 记录决策。
+- 三分区各自提交后串行合并：A `e7de6e`、B `615200d`、C `d948b3c`。合后回测发现守卫只接受模板插值、不接受实际用的字符串拼接，当场修复 `558404c`；复审又发现模板插值兼容是纸面兼容（提取切片含不到反引号），再修 `3c12481`，变异测试确认拼接/模板两种写法均绿、写死 8–64 红。
+- 五指标前后：循环依赖 2→2、跨层违规 0→0、导出面 +2（pin.mjs 转出两常量）、重复实现数 40→40、单概念「自定义 PIN 长度边界实现处」2→1。行为等价实测 7 组用例全 EQ，字符表 `[a-zA-Z0-9]` 未变。
+- 验证：`npm run check` exit 0（全量绿）；pin 测试 18/18、ssot 13/13、pin-copy 7/7；独立复审 PASS 0 阻塞。变异测试：PIN_RE 改回字面量、文案改回写死、删 pin.mjs 转出——三种均触发对应守卫失败。
+- 删除：index.js 内 `{8,64}` 字面量与写死文案。
+- 冻结点未碰：contracts/ 与生成物零 diff。
+- 新发现（防下轮误判）：client 侧仍有同事实硬编码——`client/index.jsx:516-517` 的 `minLength:8/maxLength:64`、`client/pocket-locales.js:78,205` 的「8–64 位/8–64 chars」提示、`lib/proxy.mjs:584` 登录页 `minlength="8" maxlength="64"`。这些在基线已存在、本批未新增；client 已有 `contracts.generated.js` 可用，无需反向 import lib。改 client/index.jsx 后须重建 client.js（铁律 8）。建议单独批次。
+
+round 8/24 · armed
