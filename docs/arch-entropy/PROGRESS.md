@@ -239,4 +239,14 @@ native 端点 28 · relay 端口 6+ · 安装命令 6+ · token cookie 6 · PIN 
 - 冻端点未碰：`lib/native/*` 端点契约零 diff，contracts/ 与生成物零 diff。
 - 复审非阻塞判定：`lib/credits.mjs:64` 的 numberOrNull 等近似候选语义不同（拒绝数字字符串、积分/面板域），ADR-014 范围外。
 
-round 14/24 · armed
+### round 15 · PIN 边界测试契约跟随（已合，独立复审 PASS）
+
+- 改动：`test/guards/pin-ui-bounds.test.js` 的边界值断言改为从 `contracts/domains/pin.json` 读；`test/proxy.test.js` 的登录页长度断言改用生成物 `MIN_LENGTH`/`MAX_LENGTH` 拼接；新建 `test/guards/pin-bound-tests-no-hardcode.test.js` 元守卫钉住两测试不写死派生值。ADR-015 记录决策。
+- 三分区各自提交后串行合并：A `36183b5`、B `b2fdd9c`、C `006bac4`。复审 PASS 0 阻塞；收尾按复审建议给元守卫补「proxy.test.js 从生成物导入两常量」断言（删 import 变异由元守卫命中）。
+- 五指标：均为纯测试改动，循环/跨层/导出面/重复组/单概念实现数全不变。治理维度是「测试脆弱性」：契约值从 8 改 6 后，基线两测试误红、HEAD 跟随绿（主 agent 与复审各自独立实测，64/64 与 58 项对比）。
+- 验证：`npm run check` exit 0（全量绿）；元守卫 7/7、pin-ui-bounds 14/14、proxy 44/44；三种变异（改回写死值×2、删 import）均由元守卫命中。断言强度未削弱（仍验导出值/渲染与契约一致）。
+- 删除：两测试文件里写死的 8/64 正向期望值。
+- 冻结点与运行时零 diff：仅 3 个测试文件变更，lib/client/app/contracts 未动。
+- 复审非阻塞（下批候选）：`test/settings.test.js:124-126` 的 `/8–64 位/` 断言是同类残留；元守卫正则可被 `assert.ok(api.MIN_LENGTH === 8)` 绕过（成本低但本批未做）。
+
+round 15/24 · armed
