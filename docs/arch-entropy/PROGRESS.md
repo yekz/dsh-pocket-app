@@ -219,4 +219,14 @@ native 端点 28 · relay 端口 6+ · 安装命令 6+ · token cookie 6 · PIN 
 - 冻结点未碰：serviceOf 实现本身零 diff，contracts/ 与生成物零 diff。
 - 复审非阻塞观察（下批候选）：`lib/index.js:502-503` 的 desktopProfiles/desktopPnpm 裸 ctx.get（桌面环境探测、非端点取数，范围外）；守卫行为用例未覆盖 loadEvents/changesDiff/fileReadRoots（结构用例已覆盖）。
 
-round 12/24 · armed
+### round 13 · 桌面探测服务解析收口（已合，复审 NO-GO 修复后 PASS）
+
+- 改动：`lib/index.js` 桌面探测两处 `ctx.get?.('desktopProfiles')`/`'desktopPnpm'` 改用共享 `serviceOf(ctx)`，判据 `!== undefined` → `!== null`（serviceOf 取不到回 null）；`test/plugin-home.test.js` 补 cordis Proxy throwing ctx 下 apply 不抛的红测；守卫新增 3 用例。ADR-013 记录决策，承接 ADR-011/012。
+- 三分区各自提交后串行合并：A `323b54e`、B `448361e`、C `0335b00`。合后守卫 33/33、check 全绿，无需修复实现。复审 NO-GO 一项：ADR-013 把优先级顺序写反（写成 Electron > ctx > internals，实际 internals > Electron > ctx），当场改正并限定计数措辞。
+- 五指标前后：循环依赖 2→2、跨层违规 0→0、导出面不变、重复实现数 39→39、桌面探测段落裸 ctx.get 由 2→0。
+- 验证：`npm run check` exit 0（全量绿）；守卫 29/29、plugin-home 4/4、分层全绿；复审行为实测：cordis throwing ctx 下基线 apply() 抛 `cannot get property "desktopProfiles" without inject`（§5.18 fatal 机制），HEAD 正常完成且 status.desktop=false。判据陷阱实测：若留 `!== undefined`，null 会被误判为桌面（status.desktop=true），守卫与 plugin-home 均会红。三种变异（回退裸 get、判据改回 !== undefined、删 serviceOf import）均触发对应守卫失败。
+- 删除：桌面探测两处裸 ctx.get 取服务。
+- 冻结点未碰：serviceOf 实现零 diff，contracts/ 与生成物零 diff。
+- 复审非阻塞观察：`lib/credits.mjs:245`、`lib/theme-patch.js:170` 的 ctx.get 有 try/catch 且非服务解析，ADR-013 范围外；plugin-home 新用例中和 ELECTRON_RUN_AS_NODE=1 但不中和 process.versions.electron（按设计，Electron 运行时本应判桌面）。
+
+round 13/24 · armed
