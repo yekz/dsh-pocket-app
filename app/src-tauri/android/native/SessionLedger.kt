@@ -63,16 +63,16 @@ internal class SessionLedger(
    */
   private val seenAt = HashMap<SessionKey, Long>()
 
-  /** 一条会话是不是「已完成待查看」。 */
-  fun awaitingReview(session: SessionRow): Boolean {
+  /** 一条会话是不是「已完成待查看」。serverId 必须是这条会话所属的机器。 */
+  fun awaitingReview(session: SessionRow, serverId: String): Boolean {
     if (session.running || session.blank) return false
     // 当前正在看的那条不算待查看：屏幕上就是它的内容。
-    if (keyOf(session.id).sessionId == host.currentSessionId &&
-      keyOf(session.id).serverId == host.currentServerId
-    ) return false
+    if (serverId == host.currentServerId && session.id == host.currentSessionId) return false
     val stamp = session.updatedAt
     if (stamp <= 0L) return false
-    return stamp > (seenAt[keyOf(session.id)] ?: 0L)
+    // 账本键按「所属机器」写（seedSeen 用 server.id），这里必须用同一把键查，
+    // 否则非当前机器的每条历史会话都查不到时间戳，被误判成待查看涌进进行中。
+    return stamp > (seenAt[SessionKey(serverId, session.id)] ?: 0L)
   }
 
   /** 记下「这条看过了」：点开它、或者它自己的更新被我们看到时调用。 */
@@ -149,7 +149,7 @@ internal class SessionLedger(
     // 失败信号：只在「没点过」时亮红叉，点开一次就降下去，别让人反复看同一个错。
     session.error.isNotEmpty() && !wasActioned(session.id, session.updatedAt, serverId) -> SessionState.ERROR
     session.running -> SessionState.RUNNING
-    awaitingReview(session) -> SessionState.REVIEW
+    awaitingReview(session, serverId) -> SessionState.REVIEW
     else -> SessionState.IDLE
   }
 
