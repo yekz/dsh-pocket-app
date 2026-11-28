@@ -13,18 +13,27 @@ test('项目信息解析 project.git 的 staged / changed 两组文件', () => {
   assert.match(models, /GitParser\.parse\(raw\.optJSONObject\("git"\)\)/, 'ProjectParser 要解析嵌套 git');
   assert.match(models, /"staged"/, '解析已暂存组');
   assert.match(models, /"changed"/, '解析变更组');
+  assert.match(models, /additions = raw\.optInt\("additions"/, '解析增删行数的新增');
+  assert.match(models, /deletions = raw\.optInt\("deletions"/, '解析增删行数的删除');
 });
 
-test('右栏在积分上方画 Git 章节，且两组文件都渲染', () => {
-  assert.match(view, /private fun gitSection\(/, 'RightDrawerView 要有 Git 章节');
-  assert.match(view, /sectionHead\("Git"/, '章节标题是 Git');
-  assert.match(view, /已暂存/, '要画已暂存组');
-  assert.match(view, /变更/, '要画变更组');
+test('右栏首块画环境卡片，本地变更在末行且可展开两组文件', () => {
+  assert.match(view, /private fun environmentSection\(/, 'RightDrawerView 要有环境卡片');
+  assert.match(view, /sectionHead\("环境"/, '章节标题是环境');
+  assert.match(view, /envRow\("机器"/, '第一行画当前连接的机器');
+  assert.match(view, /envRow\("模式"/, '第二行画模式');
+  assert.match(view, /envRow\("项目"/, '画项目');
+  assert.match(view, /envRow\("分支"/, '画分支');
+  assert.match(view, /changeLabel\.text = "本地变更"/, '末行画本地变更');
+  assert.match(view, /changesExpanded = !changesExpanded/, '本地变更可展开收起');
+  assert.match(view, /已暂存/, '展开后画已暂存组');
+  assert.match(view, /变更/, '展开后画变更组');
   const paint = view.slice(view.indexOf('private fun paint()'), view.indexOf('private fun refreshSectionTimes()'));
-  const gitAt = paint.indexOf('gitSection(');
+  const envAt = paint.indexOf('environmentSection(');
+  const artifactsAt = paint.indexOf('artifactsSection(');
   const creditsAt = paint.indexOf('creditsSection(');
-  assert.ok(gitAt > 0 && creditsAt > 0, 'paint 里两节都要挂');
-  assert.ok(gitAt < creditsAt, 'Git 必须在积分上方');
+  assert.ok(envAt > 0 && artifactsAt > 0 && creditsAt > 0, 'paint 里三节都要挂');
+  assert.ok(envAt < artifactsAt && artifactsAt < creditsAt, '环境在产物上方，积分在最后');
 });
 
 test('点 Git 文件行带 gitScope 走 App 内预览，不触发任何 Git 写操作', () => {

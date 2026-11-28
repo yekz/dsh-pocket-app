@@ -541,6 +541,9 @@ data class GitInfo(
   val staged: List<GitFile> = emptyList(),
   val changed: List<GitFile> = emptyList(),
   val truncated: Boolean = false,
+  /** 相对 HEAD 的增删行数；老插件缺字段时按 0 处理，不画 +/−。 */
+  val additions: Int = 0,
+  val deletions: Int = 0,
   val error: String = "",
 )
 
@@ -565,6 +568,8 @@ object GitParser {
       staged = rows("staged"),
       changed = rows("changed"),
       truncated = Json.bool(raw, "truncated"),
+      additions = raw.optInt("additions", 0),
+      deletions = raw.optInt("deletions", 0),
       error = Json.str(raw, "error"),
     )
   }

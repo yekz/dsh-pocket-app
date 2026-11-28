@@ -7,7 +7,7 @@ import path from 'node:path';
 import { mkdtempSync, mkdirSync, writeFileSync, rmSync } from 'node:fs';
 import { tmpdir } from 'node:os';
 import { execFileSync } from 'node:child_process';
-import { foldProject, foldGitStatus, emptyProject, createProjectSource } from '../lib/project.mjs';
+import { foldProject, foldGitStatus, foldNumstat, emptyProject, createProjectSource } from '../lib/project.mjs';
 
 test('主工作树 + 普通分支：branch 取分支名，linked 为 false', () => {
   const cwd = '/repo/sub';
@@ -26,7 +26,7 @@ test('主工作树 + 普通分支：branch 取分支名，linked 为 false', () 
     worktreePath: '/repo',
     linked: false,
     error: '',
-    git: { staged: [], changed: [], truncated: false, error: '' },
+    git: { staged: [], changed: [], truncated: false, additions: 0, deletions: 0, error: '' },
   });
 });
 
@@ -154,8 +154,13 @@ test('foldProject 把 Git 文件坐标补成绝对路径与文件名', () => {
 
 test('emptyProject 给完整 Git 字段，Kotlin 解析不必猜', () => {
   assert.deepEqual(emptyProject('还没有打开会话').git, {
-    staged: [], changed: [], truncated: false, error: '',
+    staged: [], changed: [], truncated: false, additions: 0, deletions: 0, error: '',
   });
+});
+
+test('foldNumstat：按 HEAD 合计增删行，跳过坏行', () => {
+  const got = foldNumstat('12\t3\tsrc/a.js\n-\t-\tbinary.png\n4\t0\tsrc/b.js\nnoise\n');
+  assert.deepEqual(got, { additions: 16, deletions: 3 });
 });
 
 /** 真实 git 仓库：不注入命令输出，直接跑 git，拦住「命令参数非法」这类盲区。 */
@@ -215,6 +220,7 @@ const MAIN_GIT_OUTPUT = {
   '--show-toplevel': '/repo\n',
   '--absolute-git-dir': '/repo/.git\n',
   '--git-common-dir': '/repo/.git\n',
+  '--numstat': '13\t2\tsrc/a.js\n',
 };
 
 test('关联工作树会话：workingDirectory 投影优先，git 命令都跑在工作树里', async () => {
@@ -237,6 +243,10 @@ test('关联工作树会话：workingDirectory 投影优先，git 命令都跑�
   assert.equal(got.branch, 'feature/x');
   assert.equal(got.linked, true);
   assert.equal(got.worktreePath, wt);
+  assert.deepEqual(
+    { additions: got.git.additions, deletions: got.git.deletions },
+    { additions: 13, deletions: 2 },
+  );
   assert.ok(calls.length > 0, 'git 命令确实发出');
   assert.ok(calls.every((c) => c.cwd === wt), `所有 git 命令都在工作树里跑：${JSON.stringify(calls)}`);
 });

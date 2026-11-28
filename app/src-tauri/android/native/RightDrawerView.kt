@@ -182,15 +182,16 @@ class RightDrawerView(context: Context, private val shell: ShellActions) : Frame
     // 产物区独立于积分存在：积分还没推来时，产物也该能单独画。
     val cur = currentArtifacts()
     val git = cur?.project?.git ?: GitInfo()
-    val gitSig = "|G:" + git.error + ":" + git.truncated +
+    loadModeLabel()
+    val gitSig = "|G:" + git.error + ":" + git.truncated + ":" + git.additions + ":" + git.deletions +
       ":" + git.staged.joinToString("|") { it.code + it.path + it.abs } +
       ":" + git.changed.joinToString("|") { it.code + it.path + it.abs }
     val artifactsSig = cur?.let { s ->
       val proj = s.project
       s.error + "|" + s.artifacts.joinToString("|") { it.path + ":" + it.name + ":" + it.source } +
-        // 项目信息也进签名：切分支 / 进 worktree 时产物列表没变，这一节必须重画。
-        "|P:" + proj.cwd + ":" + proj.branch + ":" + proj.detached +
-        ":" + proj.worktreePath + ":" + proj.linked + ":" + proj.error
+        // 环境卡片的机器 / 项目 / 分支也进签名：切会话、切机器、切 worktree 都要重画。
+        "|P:" + s.name + ":" + proj.cwd + ":" + proj.branch + ":" + proj.detached +
+        ":" + proj.worktreePath + ":" + proj.linked + ":" + proj.error + ":" + modeLabel
     } ?: ""
     if (data == null && cur == null && hostError.isEmpty() && !nodata) {
       signature = ""
@@ -217,22 +218,17 @@ class RightDrawerView(context: Context, private val shell: ShellActions) : Frame
 
     val keepY = scroll.scrollY
     body.removeAllViews()
-    // 三块同级：项目信息在上、产物在中、积分在下，相邻块之间一条淡线。
-    // nodata / 取数失败都只降级为积分区一行说明；前两块照常 addView。
-    val projectSection = projectSection(cur?.project)
-    if (projectSection != null) body.addView(projectSection)
+    // 环境卡片在最前，其后依次是会话产物、积分。相邻块之间一条淡线。
+    // nodata / 取数失败只降级为积分区一行说明；环境卡片照常 addView。
+    val environmentSection = environmentSection(cur)
+    if (environmentSection != null) body.addView(environmentSection)
     val artifactsSection = artifactsSection(cur)
     if (artifactsSection != null) {
-      if (projectSection != null) body.addView(divider())
+      if (environmentSection != null) body.addView(divider())
       body.addView(artifactsSection)
     }
-    val gitSection = gitSection(git, cur?.project)
-    if (gitSection != null) {
-      if (projectSection != null || artifactsSection != null) body.addView(divider())
-      body.addView(gitSection)
-    }
     if (nodata || hostError.isNotEmpty() || totals == null) {
-      if (projectSection != null || artifactsSection != null || gitSection != null) body.addView(divider())
+      if (environmentSection != null || artifactsSection != null) body.addView(divider())
       if (nodata) body.addView(nodataNote())
       else body.addView(note(if (hostError.isNotEmpty()) hostError else "还没有读到积分数据。"))
     } else {
@@ -245,49 +241,136 @@ class RightDrawerView(context: Context, private val shell: ShellActions) : Frame
   /** 内容没变时只改两块标题行的时间TextView，不重建列表（避免 2 秒整屏闪）。 */
   private fun refreshSectionTimes() {
     artifactTimeView?.text = if (artifactAt > 0L) clock(artifactAt) else ""
-    gitTimeView?.text = if (artifactAt > 0L) clock(artifactAt) else ""
     creditsTimeView?.text = if (creditsAt > 0L) clock(creditsAt) else ""
   }
+  /** 本地变更展开态。签名相同不重画时也要留住，重画后按这个值恢复。 */
+  private var changesExpanded = false
+  /** 当前会话的模式名，与聊天页模式 chip 同源；读不到就不画这一行。 */
+  private var modeLabel = ""
+  private var modeKey = ""
+
+  /** 模式按机器 + 会话同步一次；每次进新会话都要重读当前 preset，和聊天页口径一致。 */
+  private fun loadModeLabel() {
+    val serverId = shell.currentServerId
+    val sessionId = shell.currentSessionId
+    val key = serverId + ":" + sessionId
+    if (key == modeKey || sessionId.isEmpty()) return
+    modeKey = key
+    NativeModeMemory.syncOnce(context, serverId, shell.relayPort, sessionId) { snap ->
+      post {
+        val id = snap.current.ifEmpty { snap.defaultId }
+        val name = snap.modes.firstOrNull { it.id == id }?.name.orEmpty()
+        if (name != modeLabel) {
+          modeLabel = name
+          paint()
+        }
+      }
+    }
+  }
+
 
   private var artifactTimeView: android.widget.TextView? = null
-  private var gitTimeView: android.widget.TextView? = null
   private var creditsTimeView: android.widget.TextView? = null
 
   /** 时间戳 → HH:mm。两条数据路各带各的，不再共用顶栏那一处。 */
   private fun clock(ms: Long): String = SimpleDateFormat("HH:mm", Locale.getDefault()).format(Date(ms))
 
   /**
-   * 项目信息章节：陶土短线 + 标题行（项目信息）+ 三行只读字段。
-   * 画在会话产物上方；与产物同一台机器、同一个当前会话，数据由插件随产物快照推来。
-   * 没有项目数据（老插件 / 还没取到）就整节不画，不占一块空标题。
+   * 环境卡片：机器 / 模式 / 项目 / 分支 / 本地变更，画在所有章节最前。
+   * 项目信息与 Git 合成同一张卡；本地变更那行点一下展开文件列表。
+   * 没有机器行（老插件 / 还没取到产物快照）就整节不画，不占一条空标题。
    */
-  private fun projectSection(proj: ProjectInfo?): View? {
-    if (proj == null || (proj.cwd.isEmpty() && proj.worktreePath.isEmpty() && proj.error.isEmpty())) return null
+  private fun environmentSection(cur: ArtifactServer?): View? {
+    if (cur == null) return null
+    val proj = cur.project
+    val git = proj.git
+    if (proj.cwd.isEmpty() && proj.worktreePath.isEmpty() && proj.error.isEmpty()
+      && git.staged.isEmpty() && git.changed.isEmpty() && git.error.isEmpty()) return null
     val box = LinearLayout(context).apply {
       orientation = LinearLayout.VERTICAL
       setPadding(Theme.dp(context, 12f), Theme.dp(context, 18f), Theme.dp(context, 12f), Theme.dp(context, 10f))
     }
     box.addView(dash())
-    // 项目信息没有独立时间戳：它与产物同一帧到来，标题右侧留空即可。
-    box.addView(sectionHead("项目信息", Theme.text(context, 12f, p.muted, Theme.Face.MONO), ""))
-    if (proj.error.isNotEmpty()) {
-      box.addView(note(proj.error))
-      return box
+    // 与产物同一帧到来，没有独立时间戳：标题右侧留空。
+    box.addView(sectionHead("环境", Theme.text(context, 12f, p.muted, Theme.Face.MONO), ""))
+    box.addView(envRow("机器", cur.name.ifBlank { "本机" }))
+    if (modeLabel.isNotEmpty()) box.addView(envRow("模式", modeLabel))
+    box.addView(envRow("项目", projectLabel(proj.cwd)))
+    val branchValue = buildString {
+      when {
+        proj.error.isNotEmpty() -> append(proj.error)
+        proj.branch.isEmpty() -> append("—")
+        else -> {
+          append(proj.branch)
+          if (proj.linked) {
+            // 关联工作树并进同一行，不再单占一条：目录名通常与分支同名。
+            val wt = proj.worktreePath.substringAfterLast('/')
+            if (wt.isNotEmpty()) append(" · ").append(wt)
+          } else if (proj.detached) append("（游离 HEAD）")
+        }
+      }
     }
-    box.addView(projectRow("工作目录", proj.cwd))
-    box.addView(projectRow("Git 分支", if (proj.detached) "${proj.branch}（游离 HEAD）" else proj.branch))
-    box.addView(projectRow(
-      "Worktree",
-      if (proj.linked) proj.worktreePath else if (proj.worktreePath.isEmpty()) "主工作树" else "主工作树 · ${proj.worktreePath}",
-    ))
+    box.addView(envRow("分支", branchValue))
+
+    val total = git.staged.size + git.changed.size
+    val changeRow = LinearLayout(context).apply {
+      orientation = LinearLayout.HORIZONTAL
+      gravity = Gravity.CENTER_VERTICAL
+      setPadding(0, Theme.dp(context, 4f), 0, Theme.dp(context, 4f))
+    }
+    val changeLabel = Theme.text(context, 11f, p.muted, Theme.Face.SANS)
+    changeLabel.text = "本地变更"
+    changeRow.addView(changeLabel, LinearLayout.LayoutParams(Theme.dp(context, 76f), LayoutParams.WRAP_CONTENT))
+    val changeValue = Theme.text(context, 12.5f, p.ink, Theme.Face.MONO)
+    changeValue.text = if (git.error.isNotEmpty()) git.error else "$total 个文件"
+    changeRow.addView(changeValue, LinearLayout.LayoutParams(0, LayoutParams.WRAP_CONTENT, 1f))
+    if (git.additions > 0 || git.deletions > 0) {
+      val meta = "+${git.additions} −${git.deletions}"
+      val colored = SpannableString(meta).apply {
+        val plus = meta.indexOf('+')
+        val minus = meta.indexOf('−')
+        if (plus >= 0) setSpan(ForegroundColorSpan(p.diffAdd), plus, if (minus > plus) minus else length, Spanned.SPAN_EXCLUSIVE_EXCLUSIVE)
+        if (minus >= 0) setSpan(ForegroundColorSpan(p.diffDel), minus, length, Spanned.SPAN_EXCLUSIVE_EXCLUSIVE)
+      }
+      val count = Theme.text(context, 11f, p.faint, Theme.Face.MONO)
+      count.text = colored
+      changeRow.addView(count, LinearLayout.LayoutParams(LayoutParams.WRAP_CONTENT, LayoutParams.WRAP_CONTENT).apply {
+        leftMargin = Theme.dp(context, 6f)
+      })
+    }
+    val chevron = Theme.text(context, 12f, p.faint, Theme.Face.SANS)
+    chevron.text = if (changesExpanded) "▴" else "▾"
+    changeRow.addView(chevron, LinearLayout.LayoutParams(LayoutParams.WRAP_CONTENT, LayoutParams.WRAP_CONTENT).apply {
+      leftMargin = Theme.dp(context, 6f)
+    })
+    box.addView(changeRow)
+
+    val details = LinearLayout(context).apply {
+      orientation = LinearLayout.VERTICAL
+      visibility = if (changesExpanded) View.VISIBLE else View.GONE
+    }
+    if (git.error.isNotEmpty()) {
+      details.addView(note(git.error))
+    } else {
+      details.addView(gitGroupHead("已暂存", git.staged.size))
+      if (git.staged.isEmpty()) details.addView(note("无")) else for (f in git.staged) details.addView(gitRow(f, proj, true))
+      details.addView(gitGroupHead("变更", git.changed.size))
+      if (git.changed.isEmpty()) details.addView(note("无")) else for (f in git.changed) details.addView(gitRow(f, proj, false))
+      if (git.truncated) details.addView(note("每组只显示前 50 项，还有更多改动"))
+    }
+    changeRow.setOnClickListener {
+      changesExpanded = !changesExpanded
+      details.visibility = if (changesExpanded) View.VISIBLE else View.GONE
+      chevron.text = if (changesExpanded) "▴" else "▾"
+    }
+    box.addView(details)
     return box
   }
 
-  /** 一行项目信息：左标签贴首行，右值按剩余宽度折行，长路径完整可见。 */
-  private fun projectRow(labelText: String, valueText: String): View {
+  /** 环境卡片的一行：左标签贴首行，右值按剩余宽度折行，长路径完整可见。 */
+  private fun envRow(labelText: String, valueText: String): View {
     val row = LinearLayout(context).apply {
       orientation = LinearLayout.HORIZONTAL
-      // 值会折成多行，标签对齐第一行，不跟着整块垂直居中。
       gravity = Gravity.TOP
       setPadding(0, Theme.dp(context, 4f), 0, Theme.dp(context, 4f))
     }
@@ -297,6 +380,19 @@ class RightDrawerView(context: Context, private val shell: ShellActions) : Frame
     val value = Theme.text(context, 12.5f, p.ink, Theme.Face.MONO)
     value.text = valueText.ifBlank { "—" }
     // 不设 singleLine / ellipsize：路径比抽屉宽时折行，避免末尾变成省略号。
+  /** 项目行：目录名 · 父目录，home 缩成 ~；路径比抽屉宽时整串折行。 */
+  private fun projectLabel(cwd: String): String {
+    if (cwd.isEmpty()) return "—"
+    val normalized = cwd.trimEnd('/')
+    val home = System.getProperty("user.home").orEmpty()
+    val short = if (home.isNotEmpty() && (normalized == home || normalized.startsWith(home + "/"))) {
+      "~" + normalized.removePrefix(home)
+    } else normalized
+    val name = normalized.substringAfterLast('/')
+    val parent = short.substringBeforeLast('/', "")
+    return if (parent.isEmpty()) name else "$name · $parent"
+  }
+
     row.addView(value, LinearLayout.LayoutParams(0, LayoutParams.WRAP_CONTENT, 1f))
     return row
   }
@@ -330,37 +426,7 @@ class RightDrawerView(context: Context, private val shell: ShellActions) : Frame
     return box
   }
 
-  /**
-   * Git 章节：画在积分上方，与产物 / 积分同级。
-   * 两组文件都来自同一份产物快照里的 project.git；取数失败只降级这一段。
-   */
-  private fun gitSection(git: GitInfo, proj: ProjectInfo?): View? {
-    if (git.staged.isEmpty() && git.changed.isEmpty() && git.error.isEmpty()) return null
-    val box = LinearLayout(context).apply {
-      orientation = LinearLayout.VERTICAL
-      setPadding(Theme.dp(context, 12f), Theme.dp(context, 18f), Theme.dp(context, 12f), Theme.dp(context, 10f))
-    }
-    box.addView(dash())
-    gitTimeView = Theme.text(context, 12f, p.muted, Theme.Face.MONO)
-    val total = git.staged.size + git.changed.size
-    val count = if (git.error.isNotEmpty()) "" else "$total 项" + if (git.truncated) "+" else ""
-    box.addView(sectionHead("Git", gitTimeView!!, count))
-    gitTimeView?.text = if (artifactAt > 0L) clock(artifactAt) else ""
-    if (git.error.isNotEmpty()) {
-      box.addView(note(git.error))
-      return box
-    }
-    box.addView(gitGroupHead("已暂存", git.staged.size))
-    if (git.staged.isEmpty()) box.addView(note("无"))
-    for (f in git.staged) box.addView(gitRow(f, proj, true))
-    box.addView(gitGroupHead("变更", git.changed.size))
-    if (git.changed.isEmpty()) box.addView(note("无"))
-    for (f in git.changed) box.addView(gitRow(f, proj, false))
-    if (git.truncated) box.addView(note("每组只显示前 50 项，还有更多改动"))
-    return box
-  }
-
-  /** Git 分组小标题：左组名，右计数。 */
+  /** Git 分组小标题：左组名，右计数。展开态下由环境卡片的本地变更行带出来。 */
   private fun gitGroupHead(name: String, size: Int): View {
     val row = LinearLayout(context).apply {
       orientation = LinearLayout.HORIZONTAL

@@ -106,17 +106,17 @@ test('项目信息随产物快照落地：插件取数、Rust 透传、Kotlin �
   assert.match(models, /object ProjectParser/, 'Kotlin 必须有 ProjectParser');
 
   const drawer = read('app/src-tauri/android/native/RightDrawerView.kt');
-  assert.match(drawer, /projectSection\(/, '右抽屉必须画项目信息章节');
+  assert.match(drawer, /environmentSection\(/, '右抽屉必须画环境卡片');
   assert.ok(
-    drawer.indexOf('projectSection(cur)') < drawer.indexOf('artifactsSection(cur)'),
-    '项目信息必须画在会话产物上方',
+    drawer.indexOf('environmentSection(cur)') < drawer.indexOf('artifactsSection(cur)'),
+    '环境卡片必须画在会话产物上方',
   );
 });
 
-test('项目信息长路径折行显示，值不压单行也不省略', () => {
+test('环境卡片长路径折行显示，值不压单行也不省略', () => {
   const drawer = read('app/src-tauri/android/native/RightDrawerView.kt');
-  const start = drawer.indexOf('private fun projectRow(');
-  assert.ok(start >= 0, '右抽屉必须有 projectRow');
+  const start = drawer.indexOf('private fun envRow(');
+  assert.ok(start >= 0, '右抽屉必须有 envRow');
   const row = drawer.slice(start, drawer.indexOf('\n  }', start));
   assert.doesNotMatch(row, /isSingleLine\s*=\s*true/, '长路径压成单行会被截断');
   assert.doesNotMatch(row, /ellipsize\s*=\s*TruncateAt/, '省略号会让工作目录看不全');
