@@ -249,4 +249,14 @@ native 端点 28 · relay 端口 6+ · 安装命令 6+ · token cookie 6 · PIN 
 - 冻结点与运行时零 diff：仅 3 个测试文件变更，lib/client/app/contracts 未动。
 - 复审非阻塞（下批候选）：`test/settings.test.js:124-126` 的 `/8–64 位/` 断言是同类残留；元守卫正则可被 `assert.ok(api.MIN_LENGTH === 8)` 绕过（成本低但本批未做）。
 
-round 15/24 · armed
+### round 16 · settings 测试契约跟随（已合，独立复审 PASS）
+
+- 改动：`test/settings.test.js` 的 setCustomPin 用例把 PIN 长度边界派生值（非法输入夹具、错误文案正则、合法 PIN 夹具、长度断言）改为从生成物 MIN_LENGTH/MAX_LENGTH 读；元守卫 `pin-bound-tests-no-hardcode.test.js` 扩展覆盖 settings.test.js（+2 用例）。ADR-016 记录决策，承接 ADR-015。
+- 两分区各自提交后串行合并：A `21d683e`、B `4055407`。合后元守卫 9/9、check 全绿，无需修复。规模裁量：本批仅 2 个互斥文件，按「文件数控制在能审完的量」拆 2 分区（凑 3 区会制造无意义改动）。
+- 五指标：均为纯测试改动，全部不变；治理维度为测试脆弱性。契约 8/64→6/32 漂移实测：基线 settings.test.js 误红 1 例（7 位 PIN 在新契约下合法，旧断言仍期望拒绝），HEAD 全绿。断言强度未削弱（两侧 assert.equal 13 / match 1 / throws 4 完全一致）。
+- 验证：`npm run check` exit 0（全量绿）；元守卫 9/9、settings.test 23/23；独立复审 PASS 0 阻塞。三种变异（恢复写死文案正则、恢复 repeat(65)、删 MIN_LENGTH import）均由元守卫命中。Deletion Test：回退后脆弱性与守卫盲区同时恢复，保留。
+- 删除：settings.test.js 里写死的长度派生值与固定边界夹具。
+- 冻结点与运行时零 diff：仅 2 个测试文件变更。
+- 复审非阻塞残留：`test/settings.test.js:178-179` 出厂设置用例的固定 8 字符夹具（非边界断言，漂移下仍绿，ADR-016 明示允许）；`:155,185-186` 的 {16} 属 GENERATED_LENGTH，非 min/max 边界。
+
+round 16/24 · armed
