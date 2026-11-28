@@ -52,7 +52,7 @@ const rows = ssotSection.split('\n')
 // 命中「契约源 / contracts/ / 生成物 / generated」即视为契约出处；措辞微调不误报。
 const CONTRACT_SOURCE = /contracts\/|生成物|generated|契约源/i;
 // 只拦「唯一出处就是 lib/xxx」这类与契约直接冲突的断言，不拦把 lib 写成消费方。
-const LIB_ONLY_SOURCE = /唯一(?:出处|真源)[^。；\n]{0,24}(?:就是|是|为)\s*lib[\/ ]/;
+const LIB_ONLY_SOURCE = /唯一(?:出处|真源)[^。；\n]{0,24}(?:就是|是|为)\s*`?lib[\/ ]/;
 
 function sourceCell({ concepts = [], keys = [] }, label) {
   // 先按概念名定位行；keys 只在概念没命中时兜底。否则「PIN_RE」这类键会误命中
@@ -153,4 +153,20 @@ test('归属表保留 COOKIE_MAX_AGE 的暂未契约化事实', () => {
 test('归属表保留代理重试策略的暂未契约化事实', () => {
   assert.match(ssotSection, /重试|顺延|retry/i,
     'ADR-005 标为「暂未契约化」的代理重试/端口顺延策略在归属表中消失，且未见补进契约');
+});
+
+test('归属表声称来自契约的键必须在契约 JSON 中真实存在', () => {
+  const allKeys = new Set([...protocolKeys, ...pinKeys]);
+  const claimed = [];
+  for (const cells of rows) {
+    const source = cells[1] ?? '';
+    if (!/contracts\/domains\//.test(source)) continue;
+    // 取出处列里 `contracts/domains/xxx.json` 后续的反引号键名（点号路径或顶层键）。
+    for (const m of source.matchAll(/contracts\/domains\/\w+\.json`\s*([`\w.]+)/g)) {
+      for (const token of m[1].split(/[`\s、/]+/).filter(Boolean)) claimed.push(token);
+    }
+  }
+  assert.ok(claimed.length > 0, '归属表应至少有一条声称来自契约的键');
+  const missing = claimed.filter((k) => !allKeys.has(k) && ![...allKeys].some((full) => full.endsWith('.' + k)));
+  assert.deepEqual(missing, [], `归属表声称来自契约但契约里没有的键：\n${missing.join('\n')}`);
 });
