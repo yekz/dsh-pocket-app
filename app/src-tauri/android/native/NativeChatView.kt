@@ -78,6 +78,10 @@ class NativeChatView(private val activity: Activity, private val shell: ShellAct
     private const val DETAIL_INSET_DP = 22f
     /** 活动行最小高度：设计稿 .act-row min-height:28px。 */
     private const val ROW_MIN_H_DP = 20f
+    /** 通知卡标题灰条竖向内边距：一行 11sp 标题不需要 8dp 上下留白，收窄到 5dp。 */
+    private const val NOTICE_HEADER_PAD_V_DP = 5f
+    /** 通知卡副标题与正文的段间距：设计稿 --sp-1。 */
+    private const val NOTICE_LINE_GAP_DP = 4f
 
     /** 消息区左右留白：比设计稿 14dp 稍宽一档，文字不贴边。 */
     private const val MSG_PAD_H_DP = 18f
@@ -2433,8 +2437,9 @@ class NativeChatView(private val activity: Activity, private val shell: ShellAct
     val row = addRow(turn, "notice", "", name, container, false)
     val p = palette
     row.rowView.background = Theme.rounded(p.surface2, Theme.dp(activity, 10f).toFloat(), p.line, 1f)
+    // 横向留 0：标题从 addRow 的 16dp 图标槽加 6dp 间距起，正好落在明细的 22dp 左沿。
     row.rowView.setPadding(
-      Theme.dp(activity, 10f), Theme.dp(activity, 8f), Theme.dp(activity, 10f), Theme.dp(activity, 8f),
+      0, Theme.dp(activity, NOTICE_HEADER_PAD_V_DP), 0, Theme.dp(activity, NOTICE_HEADER_PAD_V_DP),
     )
     row.label.setTextColor(p.clayText)
     row.prev.visibility = View.GONE
@@ -2443,7 +2448,9 @@ class NativeChatView(private val activity: Activity, private val shell: ShellAct
     if (subtitle.isNotEmpty()) {
       row.detail.addView(
         Theme.text(activity, 10.5f, p.clayText, bold = true).apply { this.text = subtitle },
-        LinearLayout.LayoutParams(ViewGroup.LayoutParams.MATCH_PARENT, ViewGroup.LayoutParams.WRAP_CONTENT),
+        LinearLayout.LayoutParams(ViewGroup.LayoutParams.MATCH_PARENT, ViewGroup.LayoutParams.WRAP_CONTENT).apply {
+          bottomMargin = Theme.dp(activity, NOTICE_LINE_GAP_DP)
+        },
       )
     }
     Markdown.renderInto(activity, p, row.detail, text, thinking = false, compact = true,
