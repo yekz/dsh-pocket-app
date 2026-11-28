@@ -123,7 +123,7 @@ native 端点 28 · relay 端口 6+ · 安装命令 6+ · token cookie 6 · PIN 
 - 改动：`lib/artifacts-diff.mjs:19` 与 `lib/git-diff.mjs:124` 的本地 `send(res,code,body)` 删除并改 import 共享 sendJson，19 处调用一比一改名；扩展 `test/guards/http-json-single-source.test.js` 消费方 6→8；新建 `test/guards/json-response-semantics.test.js` 钉住类二语义。ADR-003 记录分类决策。
 - 三分区各自提交后串行合并：A `d3a8de7`、B `efcd10b`、C `c69c740`，合入 ` merge` 三提交；守卫加严另提交。
 - 五指标前后：循环依赖 2→2、跨层违规 0→0、导出面 993→993（复审复核生产 export 380→380 不变，我先前记的 +1 是脚本把测试文件计噪声，作废）、重复实现数 42→40（消除 2 组同构 sendJson）、单概念「JSON 响应助手」消费方 6→8。
-- 验证：`npm run check` exit 0（2916 tests / 2913 pass / 0 fail / 3 skipped）；diff 测试 20/20、扩展守卫 11/11、类二守卫 6/6、layering 5/5；跨层 0。独立复审 PASS，0 阻塞项。
+- 验证：`npm run check` exit 0（全量绿，通过/失败读数以实跑为准，文档不写死数量）；diff 测试、扩展守卫、类二守卫、layering 守卫均全绿；跨层 0。独立复审 PASS，0 阻塞项。
 - 删除：两处本地 send 函数体。
 - 防回归加严：新消费方本地助手断言覆盖 const/let/var + 箭头/函数表达式/async 变体；变异测试注入 `var send = (` 能触发该用例失败。
 - 复审残留（非阻塞）：静态名单 + 子串匹配仍可绕过（改名 reply、注释冒充），建议下轮用全仓 AST 扫描替掉静态名单。
