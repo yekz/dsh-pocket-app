@@ -42,6 +42,7 @@ import {
   RELAY_PORT_BUSY_DEFAULT,
   RELAY_PORT_CONTROL_DEFAULT,
   TYPE,
+  WS_BACKPRESSURE_CLOSE_CODE,
   createFrameDecoder,
   createTtlMap,
   encodeFrame,
@@ -675,11 +676,11 @@ function overflowWsStream(tunnel, id, s, reason) {
   clearWsQueues(tunnel, s);
   tunnel.streams.delete(id);
   const sig = Buffer.alloc(2);
-  sig.writeUInt16BE(1009, 0);
+  sig.writeUInt16BE(WS_BACKPRESSURE_CLOSE_CODE, 0);
   tunnel.send(encodeFrame(TYPE.WS_CLOSE, id, sig));
   s.done = true;
   if (s.browser?.readyState === WebSocket.OPEN) {
-    try { s.browser.close(1009, 'message backlog too large'); } catch { /* 忽略 */ }
+    try { s.browser.close(WS_BACKPRESSURE_CLOSE_CODE, 'message backlog too large'); } catch { /* 忽略 */ }
   } else {
     try { s.socket?.destroy(); } catch { /* 忽略 */ }
   }
@@ -1055,7 +1056,7 @@ busy.on('upgrade', (req, socket, head) => {
         // 按 64KB 切片会让对端把一条 JSON 当成多条消息（拆开就是非法 JSON），
         // DSH 的历史快照很容易超过 64KB，表现为「历史加载失败：invalid Remote stream frame」。
         if (buf.length > MAX_FRAME_BYTES) {
-          try { browser.close(1009, 'message too big'); } catch { /* 已关闭 */ }
+          try { browser.close(WS_BACKPRESSURE_CLOSE_CODE, 'message too big'); } catch { /* 已关闭 */ }
           return;
         }
         const parts = encodeFrameParts(isBinary ? TYPE.WS_BINARY : TYPE.WS_TEXT, id, buf);
