@@ -52,8 +52,40 @@ function assertSingle(needle, allowed, extra = []) {
   assert.deepEqual(wrong, [], `「${needle}」只应定义在 ${allowed}，实际出现在：\n${wrong.join('\n')}`);
 }
 
-test('PIN 规则只定义在 lib/index.js', () => {
-  assertSingle('const PIN_RE = /^[a-zA-Z0-9]{8,64}$/;', 'lib/index.js');
+test('自定义 PIN 长度边界来自契约生成物', () => {
+  const index = readFileSync(join(root, 'lib/index.js'), 'utf8');
+  const pin = readFileSync(join(root, 'lib/pin.mjs'), 'utf8');
+
+  assert.doesNotMatch(
+    index,
+    /PIN_RE\s*=\s*\/\^\[a-zA-Z0-9\]\{\d+,\d+\}\$/,
+    'index.js 不得写死自定义 PIN 的长度边界字面量',
+  );
+
+  const pinImport = index.match(/import\s*\{([^}]*)\}\s*from\s*['"]\.\/pin\.mjs['"]/);
+  assert.ok(pinImport, 'index.js 必须从 ./pin.mjs import PIN 规则');
+  assert.match(pinImport[1], /\bMIN_LENGTH\b/, 'index.js 必须从 ./pin.mjs import MIN_LENGTH');
+  assert.match(pinImport[1], /\bMAX_LENGTH\b/, 'index.js 必须从 ./pin.mjs import MAX_LENGTH');
+
+  const pinRe = index.match(/const\s+PIN_RE\s*=\s*(?:new\s+)?RegExp\(([\s\S]*?)\)/);
+  assert.ok(pinRe, 'PIN_RE 必须由 RegExp 构造，而不是写死字面量');
+  assert.match(pinRe[1], /\bMIN_LENGTH\b/, 'PIN_RE 必须用 MIN_LENGTH 构造长度下界');
+  assert.match(pinRe[1], /\bMAX_LENGTH\b/, 'PIN_RE 必须用 MAX_LENGTH 构造长度上界');
+
+  const contractImport = pin.match(/import\s*\{([^}]*)\}\s*from\s*['"]\.\/generated\/contracts\.mjs['"]/);
+  assert.ok(contractImport, 'pin.mjs 必须从 ./generated/contracts.mjs import 长度边界');
+  assert.match(contractImport[1], /\bMIN_LENGTH\b/, 'pin.mjs 必须 import MIN_LENGTH');
+  assert.match(contractImport[1], /\bMAX_LENGTH\b/, 'pin.mjs 必须 import MAX_LENGTH');
+  assert.match(
+    pin,
+    /export\s*\{[^}]*\bMIN_LENGTH\b[^}]*\}|export\s+const\s+MIN_LENGTH\b/,
+    'pin.mjs 必须转出 MIN_LENGTH',
+  );
+  assert.match(
+    pin,
+    /export\s*\{[^}]*\bMAX_LENGTH\b[^}]*\}|export\s+const\s+MAX_LENGTH\b/,
+    'pin.mjs 必须转出 MAX_LENGTH',
+  );
 });
 
 test('通知端点字符串只出现一次', () => {
