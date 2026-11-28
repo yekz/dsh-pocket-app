@@ -7,6 +7,7 @@ import assert from 'node:assert/strict';
 import { readFileSync, readdirSync, statSync } from 'node:fs';
 import { join, relative } from 'node:path';
 import { fileURLToPath } from 'node:url';
+import { TOKEN_COOKIE } from '../../lib/generated/contracts.mjs';
 
 const root = fileURLToPath(new URL('../..', import.meta.url));
 
@@ -94,8 +95,20 @@ test('RPC 通道名只在 client/api.js 定义', () => {
   assertSingle('export const POCKET_RPC_CHANNEL', 'client/api.js');
 });
 
-test('cookie 名只在 lib/proxy.mjs 定义', () => {
-  assertSingle("'dsh_pocket_token'", 'lib/proxy.mjs');
+test('cookie 名只在契约定义，proxy 引用生成物', () => {
+  const generated = readFileSync(join(root, 'lib/generated/contracts.mjs'), 'utf8');
+  assert.match(generated, /^export const TOKEN_COOKIE = /m, '契约生成物必须具名导出 TOKEN_COOKIE');
+
+  const protocol = JSON.parse(readFileSync(join(root, 'contracts/domains/protocol.json'), 'utf8'));
+  assert.equal(protocol.tokenCookie, TOKEN_COOKIE, 'protocol.json 的 tokenCookie 必须等于生成值');
+
+  const proxy = readFileSync(join(root, 'lib/proxy.mjs'), 'utf8');
+  assert.match(
+    proxy,
+    /import\s*\{[^}]*\bTOKEN_COOKIE\b[^}]*\}\s*from\s*['"]\.\/generated\/contracts\.mjs['"]/,
+    'proxy 必须从 ./generated/contracts.mjs import TOKEN_COOKIE',
+  );
+  assert.doesNotMatch(proxy, /const\s+TOKEN_COOKIE\s*=\s*['"][^'"]+['"]/, 'proxy 不得再写死 cookie 名字面量');
 });
 
 test('tailcat 限速身份头只在 lib/proxy.mjs 定义', () => {
