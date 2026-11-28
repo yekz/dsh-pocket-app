@@ -58,6 +58,30 @@ test('滚动到顶触发 loadOlderHistory，且带加载锁', () => {
   assert.match(older, /fetchHistoryPage\(/, '走分页端点拉更早页');
 });
 
+test('第二页仍有更早轮时不因缺少 seq 游标锁死翻页', () => {
+  const older = bodyOf(chatView, 'private fun loadOlderHistory(');
+  assert.match(older, /historyHasMore\s*=\s*next\s*>\s*0\b/,
+    'nextBefore>0 就允许继续翻页');
+  assert.doesNotMatch(older, /historyHasMore\s*=\s*next\s*>\s*0\s*&&/,
+    'nextBeforeSeq=0 只表示没有 seq 游标，不能当成已经到最早');
+});
+
+test('上滑加载更早时显示 loading，所有回包路径都收起', () => {
+  assert.match(chatView, /private fun showHistoryLoading\(/, '要有显示加载态的方法');
+  assert.match(chatView, /private fun hideHistoryLoading\(/, '要有收起加载态的方法');
+  assert.match(chatView, /ProgressBar\(activity\)/, '加载态要有转圈');
+  assert.match(chatView, /正在加载更早会话/, '加载态要有中文文案');
+  const older = bodyOf(chatView, 'private fun loadOlderHistory(');
+  assert.match(older, /showHistoryLoading\(\)/, '发请求前显示加载态');
+  const release = older.indexOf('session.historyLoading = false');
+  const hide = older.indexOf('hideHistoryLoading()');
+  const crossSession = older.indexOf('if (!session.belongsTo(sessionId))');
+  assert.ok(release >= 0 && hide > release, '回包先释放加载锁再收起加载态');
+  assert.ok(hide < crossSession, '跨会话与失败分支之前收起加载态');
+  const reset = bodyOf(chatView, 'private fun resetForSession()');
+  assert.match(reset, /hideHistoryLoading\(\)/, '换会话要收起加载态');
+});
+
 test('更早页 prepend 到消息区顶部并补偿 scrollY，不整体重画', () => {
   const prepend = bodyOf(chatView, 'private fun prependHistory(');
   assert.match(prepend, /var index = 0/, '插入位置从 0 起，即消息区顶部');

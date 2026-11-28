@@ -33,6 +33,7 @@ import android.widget.EditText
 import android.widget.FrameLayout
 import android.widget.ImageView
 import android.widget.LinearLayout
+import android.widget.ProgressBar
 import android.widget.ScrollView
 import android.widget.TextView
 import android.widget.Toast
@@ -237,6 +238,8 @@ class NativeChatView(private val activity: Activity, private val shell: ShellAct
   private val bottomSlopPx by lazy { Theme.dp(activity, BOTTOM_SLOP_DP) }
   /** 到顶容差换算一次，与 bottomSlopPx 同理。 */
   private val topSlopPx by lazy { Theme.dp(activity, TOP_SLOP_DP) }
+  /** 上滑补更早轮时的加载态：浮在消息区顶部，请求在途才露出，不吃触摸。 */
+  private lateinit var historyLoadingBox: LinearLayout
   private val input: EditText
   private lateinit var composerRoot: LinearLayout
   private lateinit var composerBox: LinearLayout
@@ -524,6 +527,25 @@ class NativeChatView(private val activity: Activity, private val shell: ShellAct
       addView(fadeView(activity, palette.paper, top = false), FrameLayout.LayoutParams(
         ViewGroup.LayoutParams.MATCH_PARENT, Theme.dp(activity, FADE_EDGE_DP), Gravity.BOTTOM,
       ))
+      // 加载态盖在渐变之上：翻页取数在慢链路上要能看见，但仍能照常上下滑。
+      historyLoadingBox = LinearLayout(activity).apply {
+        orientation = LinearLayout.HORIZONTAL
+        gravity = Gravity.CENTER_VERTICAL
+        visibility = View.GONE
+        isClickable = false
+        setPadding(Theme.dp(activity, 10f), Theme.dp(activity, 5f), Theme.dp(activity, 12f), Theme.dp(activity, 5f))
+        background = Theme.rounded(palette.current, Theme.dp(activity, 999f).toFloat())
+        addView(ProgressBar(activity).apply {
+          isIndeterminate = true
+          val size = Theme.dp(activity, 14f)
+          layoutParams = LinearLayout.LayoutParams(size, size).apply { marginEnd = Theme.dp(activity, 6f) }
+        })
+        addView(Theme.text(activity, 11f, palette.paper).apply { text = "正在加载更早会话…" })
+      }
+      addView(historyLoadingBox, FrameLayout.LayoutParams(
+        ViewGroup.LayoutParams.WRAP_CONTENT, ViewGroup.LayoutParams.WRAP_CONTENT,
+        Gravity.TOP or Gravity.CENTER_HORIZONTAL,
+      ).apply { topMargin = Theme.dp(activity, 10f) })
     }
     root.addView(scrollHost, LinearLayout.LayoutParams(ViewGroup.LayoutParams.MATCH_PARENT, 0, 1f))
 
@@ -1230,6 +1252,7 @@ class NativeChatView(private val activity: Activity, private val shell: ShellAct
     sendingRequestId = ""
     updateSendButton()
     renderMeta()
+    hideHistoryLoading()
     visibility = View.GONE
     shell.currentWebView()?.visibility = View.VISIBLE
     streamClient.stop()
@@ -1342,6 +1365,7 @@ class NativeChatView(private val activity: Activity, private val shell: ShellAct
     historyRenderGen += 1
     historyRendering = false
     pendingFrames.clear()
+    hideHistoryLoading()
     session.resetTiming()
     session.resetStartup()
     setBusy(false)
@@ -2038,15 +2062,28 @@ class NativeChatView(private val activity: Activity, private val shell: ShellAct
     return block
   }
 
+  private fun showHistoryLoading() {
+    if (!::historyLoadingBox.isInitialized) return
+    historyLoadingBox.visibility = View.VISIBLE
+  }
+
+  private fun hideHistoryLoading() {
+    if (!::historyLoadingBox.isInitialized) return
+    historyLoadingBox.visibility = View.GONE
+  }
+
   /** 上滑到顶：拉更早的一页。锁在控制器里，回调跨会话与失败都要放锁。 */
   private fun loadOlderHistory() {
     if (session.historyLoading || !session.historyHasMore || session.historyBefore <= 0) return
     val sessionId = shell.currentSessionId
     if (sessionId.isEmpty() || !session.belongsTo(sessionId)) return
     session.historyLoading = true
+    showHistoryLoading()
     val before = session.historyBefore
     streamClient.fetchHistoryPage(sessionId, before, HISTORY_PAGE_SIZE, session.historyBeforeSeq) { body ->
       session.historyLoading = false
+      // 回包无论成败都收起加载态：失败若留着转圈，用户会以为一直还在取。
+      hideHistoryLoading()
       // 请求在途期间可能切了会话，旧页一律不画。
       if (!session.belongsTo(sessionId)) return@fetchHistoryPage
       if (body == null || !body.optBoolean("ok", false)) return@fetchHistoryPage
@@ -2055,7 +2092,8 @@ class NativeChatView(private val activity: Activity, private val shell: ShellAct
       val next = body.optInt("nextBefore", 0)
       session.historyBefore = next
       session.historyBeforeSeq = body.optInt("nextBeforeSeq", 0)
-      session.historyHasMore = next > 0 && session.historyBeforeSeq > 0
+      // seq 只是可选游标：宿主没有更早事件时为 0，但轮窗口里还有更早轮，照旧能翻页。
+      session.historyHasMore = next > 0
     }
   }
 
