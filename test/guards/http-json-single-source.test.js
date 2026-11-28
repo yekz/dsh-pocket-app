@@ -1,0 +1,95 @@
+// HTTP JSON 响应助手单源守卫（ADR-002）：六个本地端点共用 lib/http-json.mjs 的 sendJson。
+// 边界外：notify.mjs 的 sendJson(code, obj) 写 SSE 通知，relay-client.mjs 的
+// sendJson(type, id, obj) 写隧道帧，两者签名不同，不纳入本守卫的消费方名单。
+import test from 'node:test';
+import assert from 'node:assert/strict';
+import { existsSync, readFileSync } from 'node:fs';
+import { fileURLToPath } from 'node:url';
+
+const root = fileURLToPath(new URL('../..', import.meta.url));
+const read = (p) => readFileSync(`${root}/${p}`, 'utf8');
+
+// ADR-002 的迁移名单恰好六个，新增本地 JSON 端点必须复用同一助手。
+const CONSUMERS = [
+  'lib/archive.mjs',
+  'lib/native-new-session.mjs',
+  'lib/native/attachment.mjs',
+  'lib/native/cancel.mjs',
+  'lib/native/queue.mjs',
+  'lib/native/send.mjs',
+];
+const SHARED = 'lib/http-json.mjs';
+
+/** 取共享模块里 sendJson 的函数体；取不到就返回空串，让断言给出中文失败信息。 */
+function sendJsonBody() {
+  if (!existsSync(`${root}/${SHARED}`)) return '';
+  const src = read(SHARED);
+  const def = /(?:function\s+sendJson\s*\([^)]*\)|const\s+sendJson\s*=\s*(?:\([^)]*\)|[\w$]+)\s*=>)\s*\{/.exec(src);
+  if (!def) return '';
+  const start = src.indexOf('{', def.index + def[0].length - 1);
+  if (start < 0) return '';
+  let depth = 0;
+  for (let i = start; i < src.length; i += 1) {
+    if (src[i] === '{') depth += 1;
+    else if (src[i] === '}') {
+      depth -= 1;
+      if (depth === 0) return src.slice(start + 1, i);
+    }
+  }
+  return '';
+}
+
+test('ADR-002 六个消费方都不再定义本地 sendJson', () => {
+  for (const p of CONSUMERS) {
+    assert.doesNotMatch(read(p), /function\s+sendJson\s*\(/, `${p} 不得保留本地 function sendJson 定义`);
+  }
+});
+
+test('ADR-002 六个消费方都从 http-json.mjs 导入 sendJson', () => {
+  for (const p of CONSUMERS) {
+    assert.match(
+      read(p),
+      /^import\s*\{[^}]*\bsendJson\b[^}]*\}\s*from\s*['"][^'"]*http-json\.mjs['"]/m,
+      `${p} 必须 import { sendJson } from '.../http-json.mjs'`,
+    );
+  }
+});
+
+test('共享模块存在并具名导出 sendJson', () => {
+  assert.ok(existsSync(`${root}/${SHARED}`), `${SHARED} 必须存在`);
+  assert.match(
+    read(SHARED),
+    /export\s+(?:async\s+)?function\s+sendJson\b|export\s+(?:const|let|var)\s+sendJson\b|export\s*\{[^}]*\bsendJson\b[^}]*\}/,
+    `${SHARED} 必须具名导出 sendJson`,
+  );
+});
+
+test('sendJson 函数体写入 JSON content-type 响应头', () => {
+  const body = sendJsonBody();
+  assert.ok(body, `${SHARED} 的 sendJson 必须有可检查的函数体`);
+  assert.ok(body.includes("'content-type'"), "函数体必须包含 'content-type' 头名");
+  assert.ok(body.includes("'application/json; charset=utf-8'"), "函数体必须写 'application/json; charset=utf-8'");
+});
+
+test('sendJson 函数体写入 no-store 缓存头', () => {
+  const body = sendJsonBody();
+  assert.ok(body, `${SHARED} 的 sendJson 必须有可检查的函数体`);
+  assert.ok(body.includes("'cache-control'"), "函数体必须包含 'cache-control' 头名");
+  assert.ok(body.includes("'no-store'"), "函数体必须写 'no-store'");
+});
+
+test('ADR-002 名单排除 notify.mjs 的 SSE sendJson', () => {
+  assert.equal(
+    CONSUMERS.includes('lib/notify.mjs'),
+    false,
+    'notify.mjs 的 sendJson(code, obj) 写 SSE 通知，边界外，不得纳入单源名单',
+  );
+});
+
+test('ADR-002 名单排除 relay-client.mjs 的隧道帧 sendJson', () => {
+  assert.equal(
+    CONSUMERS.includes('lib/relay-client.mjs'),
+    false,
+    'relay-client.mjs 的 sendJson(type, id, obj) 写隧道帧，边界外，不得纳入单源名单',
+  );
+});
