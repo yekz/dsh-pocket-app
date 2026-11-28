@@ -209,4 +209,14 @@ native 端点 28 · relay 端口 6+ · 安装命令 6+ · token cookie 6 · PIN 
 - 冻结点未碰：`native/service.mjs` 实现本身零 diff（仅注释），contracts/ 与生成物零 diff。
 - 复审残留（非阻塞，下批候选）：仍在范围外的无保护解析——`lib/index.js:351` hostArtifactsSource 本地 svc（resolveCurrentSession 等在 throwing ctx 下 THROW）、`:623` changesDiff 内联 svc（外层 try 接住，低优先）、`lib/web-rpc.js:136` fileReadRoots 本地 svc（外层 try 接住）、`lib/native-new-session.mjs:75` 裸 ctx.get('sessionController')（THROW 冒泡）。守卫 CONSUMERS 只列三文件，覆盖不到这些。
 
-round 11/24 · armed
+### round 12 · 服务解析残留收口（已合，独立复审 PASS）
+
+- 改动：`lib/index.js`（hostArtifactsSource + changesDiff 两处）、`lib/web-rpc.js`（fileReadRoots）、`lib/native-new-session.mjs`（裸 ctx.get('sessionController')）全部改用共享 `serviceOf(ctx)`；守卫 `service-resolution-single-source.test.js` 的 CONSUMERS 由 3 扩到 6。ADR-012 记录决策，承接 ADR-011。
+- 四分区各自提交后串行合并：A `a463213`、B `391876b`、C `74f47ad`、D `26936c6`。合后守卫全绿，无需修复实现。复审后收窄守卫 import 路径（6 个根层消费方只接受 `./native/service.mjs`，不接受不存在的 `./service.mjs`）、把 ADR-012 精确行号改为函数名锚点。
+- 五指标前后：循环依赖 2→2、跨层违规 0→0（web-rpc→client/api.js 唯一例外仍在，新增 lib→lib/native 向下、分层 6/6）、导出面不变、重复实现数 39→39、服务解析覆盖端点 3→6。
+- 验证：`npm run check` exit 0（全量绿）；守卫全绿、index artifacts 46/46、web-rpc 39/39、native-new-session 25/25；独立复审 PASS 0 阻塞。复审行为实测：基线在 cordis Proxy ctx 下 hostArtifactsSource 三个方法 + 建会话端点 THROW 冒泡 inject 异常（§5.18 fatal 机制），HEAD 全部回兜底（空 id/空数组/null/503 controller-unavailable）；正常 ctx 逐字等价。三种变异（index 回退内联、web-rpc 删 import、native-new-session 回退裸 get）均触发对应守卫失败。
+- 删除：4 处无保护本地服务解析（index 两处、web-rpc 一处、native-new-session 一处裸 get）。
+- 冻结点未碰：serviceOf 实现本身零 diff，contracts/ 与生成物零 diff。
+- 复审非阻塞观察（下批候选）：`lib/index.js:502-503` 的 desktopProfiles/desktopPnpm 裸 ctx.get（桌面环境探测、非端点取数，范围外）；守卫行为用例未覆盖 loadEvents/changesDiff/fileReadRoots（结构用例已覆盖）。
+
+round 12/24 · armed
