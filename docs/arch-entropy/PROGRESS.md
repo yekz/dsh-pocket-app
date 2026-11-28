@@ -130,4 +130,14 @@ native 端点 28 · relay 端口 6+ · 安装命令 6+ · token cookie 6 · PIN 
 - 复审残留（非阻塞）：静态名单 + 子串匹配仍可绕过（改名 reply、注释冒充），建议下轮用全仓 AST 扫描替掉静态名单。
 - 新发现（防下轮误判）：`lib/artifacts.mjs:625` 的 `send(res, code, body, headers = {})` 有第 4 参数 headers 且 body 可为字符串直通，既非类一（三参数无额外头）也非列明的类二，属「类三：headers 可变」。不迁、不在三方/八方名单。
 
-round 3/24 · armed
+### round 4 · 分层守卫纳入 app/src（已合，独立复审复核 PASS）
+
+- 改动：`test/guards/layering.test.js` 的 LAYERS 纳入 `app/src` 并加横向依赖规则；新增 `test/guards/app-layering.test.js` 钉住 `tests.rs` 的 include_str! 例外与 lib 不反向依赖 app/src；`docs/ARCHITECTURE.md` 与 `AGENTS.md:103` 同步覆盖说明。ADR-004 记录决策。
+- 三分区各自提交后串行合并：A `717c626`、B `7841e0b`、C `69f2bcc`。
+- 首轮复审 NO-GO 两项，当场修复后复核 PASS：① SSOT 文档漂移（AGENTS.md/PROGRESS.md 仍自述旧盲区），已改当前态；② app-layering 守卫按行匹配漏掉多行与动态 import，改为全源码 stripComments + 跨行正则，变异测试确认多行/动态 import 触发失败、纯注释不触发。
+- 五指标前后：循环依赖 2→2、跨层违规 0→0（守卫覆盖面扩大，实测无违规）、导出面 993→993（脚本含测试噪声）、重复实现数 40→40、单概念不变。本批价值在防回归能力提升，非数字变化。
+- 验证：`npm run check` exit 0（全量绿）；layering 6/6 + app-layering 2/2；严格跨层扫描 0 违规；SSOT 全绿。独立复审复核 PASS，0 残留。
+- 删除：无。
+- 联动：round 1-4 治理成果于 2026-11-28 随 0.3.276 发版合入 main（`e65fc98`）并推送；治理分支已 fast-forward 到 main。
+
+round 4/24 · armed
