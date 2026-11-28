@@ -70,7 +70,7 @@ native 端点 28 · relay 端口 6+ · 安装命令 6+ · token cookie 6 · PIN 
 4. 真机测试内 `t.skip`：`test/local/lan-public-access.test.js:111,120,129` 与铁律「失败必须红灯」冲突。
 5. 覆盖率容差泄漏：TOLERANCE=0.5 让低于基线判绿。
 6. Android 双向 import 环：`MainActivity↔NativeShell`；宽口径图显示 `NativeShell` 牵连 55 模块。
-7. 分层守卫盲区：`LAYERS` 不含 app，不解析 Rust/Kotlin/require/动态 import/include_str!。
+7. ~~分层守卫盲区~~ —— round 4 已合：LAYERS 纳入 app/src，新增 app-layering 守卫钉住 include_str! 例外与 lib 不反向依赖 app/src（含多行与动态 import）。残余边界：Rust/Kotlin 仍不做全量图分析，只钉住已知例外。
 8. 铁律 12/22 冲突：安全复核行判据全绿仍挂未开始。
 
 ### P2

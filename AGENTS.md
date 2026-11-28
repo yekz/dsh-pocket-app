@@ -100,7 +100,7 @@ tools/ (构建/部署/发布) ──允许──▶ lib/、app/
 
 图中两条公网路径并列。relay-client 经 `server/relay.mjs` 转发。tailcat 打洞直连，不经过中继服务器。
 
-依赖只能向下。`bin` / `client` / `server` / `app` 不得被 `lib` 依赖。`server` 只允许 import `lib/relay-protocol.mjs`。`client` 不得 import `lib`。唯一的反向例外是 `lib/web-rpc.js` 复用 `client/api.js` 的 RPC 端点表，已在 ARCHITECTURE 登记并由守卫放行。`test/guards/layering.test.js` 的 LAYERS 暂不含 app。app 与 lib 的依赖方向目前靠人工核对。
+依赖只能向下。`bin` / `client` / `server` / `app` 不得被 `lib` 依赖。`server` 只允许 import `lib/relay-protocol.mjs`。`client` 不得 import `lib`。唯一的反向例外是 `lib/web-rpc.js` 复用 `client/api.js` 的 RPC 端点表，已在 ARCHITECTURE 登记并由守卫放行。`test/guards/layering.test.js` 的 LAYERS 含 `app/src`（JS 可依赖 `lib`，不得依赖 `client` / `server` / `bin`）。Rust / Kotlin 不解析 import，`tests.rs` 用 `include_str!` 读 `lib` 源码这类例外由 `test/guards/app-layering.test.js` 文本守卫钉住方向，不做全量图分析。
 
 ## 5. 代码约定
 
