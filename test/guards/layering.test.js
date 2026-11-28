@@ -1,5 +1,7 @@
 // 分层守卫：依赖只能向下，跨层例外必须显式登记。
 //
+// 覆盖 lib / client / server / bin / tools / app/src 的 JS（含 JSX / TS / TSX）。
+// app 的 Rust / Kotlin 不在此守卫的解析范围内，其已知例外由 app-layering.test.js 钉住。
 // 规则与 docs/ARCHITECTURE.md §4 / §6 一致；改规则前先改文档。
 import { test } from 'node:test';
 import assert from 'node:assert/strict';
@@ -20,7 +22,7 @@ function walk(dir, out = []) {
   return out;
 }
 
-const LAYERS = ['lib', 'client', 'server', 'bin', 'tools'];
+const LAYERS = ['lib', 'client', 'server', 'bin', 'tools', 'app/src'];
 const SOURCE_RE = /\.(mjs|js|jsx|ts|tsx)$/;
 
 function importsOf(file) {
@@ -106,4 +108,15 @@ test('bin 只依赖 lib（以及 node 内置 / 第三方包）', () => {
     }
   }
   assert.deepEqual(bad, [], `CLI 不应依赖浏览器包或部署件：\n${bad.join('\n')}`);
+});
+
+test('app/src 不得横向依赖 client / server / bin', () => {
+  const bad = [];
+  for (const f of files.filter((x) => layerOf(x) === 'app/src')) {
+    for (const spec of importsOf(f)) {
+      const rel = relative(root, resolve(dirname(f), spec));
+      if (/^(client|server|bin)\//.test(rel)) bad.push(`${relative(root, f)} → ${rel}`);
+    }
+  }
+  assert.deepEqual(bad, [], `app/src 只能依赖自身与 lib：\n${bad.join('\n')}`);
 });
