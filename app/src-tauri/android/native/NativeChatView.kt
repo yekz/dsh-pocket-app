@@ -180,7 +180,8 @@ class NativeChatView(private val activity: Activity, private val shell: ShellAct
     /** 耗时榜最多五行，与后端 topTools 的上限对齐。 */
     private const val ROUND_SUMMARY_TOP_LIMIT = 5
     /** 下载图标的点击区：18dp 方形，图标居中，行高不被按钮撑大。 */
-    private const val ROUND_SUMMARY_ACT_DP = 18f
+    // 下载点击区 40dp：18dp 时手指稍偏左就落到可点的文件名上进预览。图标仍是 12dp，行高由点击区撑住。
+    private const val ROUND_SUMMARY_ACT_DP = 40f
     /** 下载图标的视觉尺寸：比点击区小一档，与 10sp 标签同高。 */
     private const val ROUND_SUMMARY_ICON_DP = 12f
     /** 卡片的 view tag：同轮重画先按它撤掉旧卡，不叠两张。 */

@@ -1,5 +1,6 @@
-// 总结卡产物行的紧凑版式：文件名可点预览，下载是图标，三者同排居中。
+// 总结卡产物行的版式：文件名可点预览，下载是图标，三者同排居中。
 // 截图曾暴露两处问题：文字按钮的圆角块把行高撑大；按钮文字与文件名、大小不在同一条中线。
+// 下载图标的视觉尺寸保持紧凑，但点击区不小于 40dp：18dp 时误触文件名会进预览。
 import test from 'node:test';
 import assert from 'node:assert/strict';
 import { readNative } from '../helpers/native-source.js';
@@ -44,9 +45,9 @@ test('文件名、大小与下载图标按同一条中线对齐', () => {
     '两段文字都关掉字体留白，避免基线错开');
 });
 
-test('下载图标有独立 tap 区，视觉尺寸小于点击区', () => {
+test('下载图标有独立 tap 区，点击区不小于 40dp，视觉尺寸仍更小', () => {
   const row = artifactRow();
-  assert.match(chat, /ROUND_SUMMARY_ACT_DP\s*=\s*(1[0-9]|2[0-6])f/, '要有更小的点击区常量');
+  assert.match(chat, /ROUND_SUMMARY_ACT_DP\s*=\s*4[0-8]f/, '点击区至少 40dp，避免误触到文件名进预览');
   assert.match(chat, /ROUND_SUMMARY_ICON_DP\s*=\s*1[0-2]f/, '图标尺寸常量比点击区小');
   const at = row.indexOf('Glyphs.Download(');
   assert.ok(at > 0, '找不到下载图标');
