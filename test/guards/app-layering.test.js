@@ -23,14 +23,22 @@ function walk(dir, out = []) {
 
 const libSources = walk(join(root, 'lib')).filter((f) => /\.(mjs|js)$/.test(f));
 
-// 只认真正的 import / export-from / require 语句，注释里的陈旧引用不算依赖。
-const DEP_RE = /\b(?:import|export)\b[^'"\n]*?\bfrom\s*['"]([^'"]+)['"]|\bimport\s*['"]([^'"]+)['"]|\brequire\s*\(\s*['"]([^'"]+)['"]\s*\)/g;
+// 去掉整行注释与块注释，只留可能含依赖语句的代码；陈旧注释引用不算依赖。
+function stripComments(src) {
+  return src
+    .replace(/\/\*[\s\S]*?\*\//g, '')
+    .split(/\r?\n/)
+    .filter((line) => !line.trim().startsWith('//'))
+    .join('\n');
+}
 
-function importSpecs(line) {
-  const trimmed = line.trim();
-  if (trimmed.startsWith('//') || trimmed.startsWith('/*') || trimmed.startsWith('*')) return [];
+// 全源码匹配（可跨行）：静态 import / export-from、副作用 import、动态 import()、require。
+// 按行匹配会漏掉多行 import 与动态 import()，故必须在整份源码上跑。
+const DEP_RE = /\b(?:import|export)\b[\s\S]*?\bfrom\s*['"]([^'"]+)['"]|\bimport\s*\(\s*['"]([^'"]+)['"]\s*\)|\bimport\s*['"]([^'"]+)['"]|\brequire\s*\(\s*['"]([^'"]+)['"]\s*\)/g;
+
+function importSpecs(src) {
   const specs = [];
-  for (const m of line.matchAll(DEP_RE)) specs.push(m[1] ?? m[2] ?? m[3]);
+  for (const m of stripComments(src).matchAll(DEP_RE)) specs.push(m[1] ?? m[2] ?? m[3] ?? m[4]);
   return specs;
 }
 
@@ -43,13 +51,11 @@ test('Rust 测试侧 include_str! 仍从 lib/live.mjs 读取插件源码（app�
   );
 });
 
-test('lib 源码不得 import 或 require app/src（注释里的陈旧引用不算）', () => {
+test('lib 源码不得 import 或 require app/src（含多行与动态 import，注释里的陈旧引用不算）', () => {
   const bad = [];
   for (const file of libSources) {
-    for (const [index, line] of read(file).split(/\r?\n/).entries()) {
-      for (const spec of importSpecs(line)) {
-        if (spec.includes('app/src')) bad.push(`${relative(root, file)}:${index + 1} → ${spec}`);
-      }
+    for (const spec of importSpecs(read(file))) {
+      if (spec.includes('app/src')) bad.push(`${relative(root, file)} → ${spec}`);
     }
   }
   assert.deepEqual(bad, [], `lib 不允许反向依赖 app/src：\n${bad.join('\n')}`);
