@@ -7,6 +7,7 @@ import { connect } from 'node:net';
 import { WebSocket, WebSocketServer } from 'ws';
 
 import { createPocketProxy, createHandshakeTracker } from '../lib/proxy.mjs';
+import { MIN_LENGTH, MAX_LENGTH } from '../lib/generated/contracts.mjs';
 
 /**
  * 带竞速的安全超时：主 promise 先完成就立即清掉兜底计时器，避免它挂在事件循环上拖尾。
@@ -628,7 +629,7 @@ test('访问令牌认证（issue #13）：公网需登录、cookie 放行、局�
   const r1 = await raw(publicH);
   assert.equal(r1.status, 200);
   assert.ok(r1.body.includes('访问密码'), '返回登录页');
-  assert.match(r1.body, /minlength="8" maxlength="64"/, '登录页允许输入 8–64 位自定义 PIN');
+  assert.match(r1.body, new RegExp(`minlength="${MIN_LENGTH}" maxlength="${MAX_LENGTH}"`), '登录页长度属性与契约一致');
   assert.match(r1.body, /id="current-password"[^>]+autocomplete="off"/, '短期轮换 PIN 不请求密码管理器保存');
   assert.doesNotMatch(r1.body, /autocomplete="username"/, '短期轮换 PIN 不伪装成可保存的完整登录项');
   assert.match(r1.body, /for="current-password"/, '登录页为密码输入框提供关联 label');

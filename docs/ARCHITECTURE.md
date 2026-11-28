@@ -159,11 +159,11 @@ App 只走一条路径：原生 webview 加载远程页，再由 `lib.rs` 注入
 
 | 事实 | 唯一出处 | 消费方 / 注意 |
 | --- | --- | --- |
-| 上游地址默认 `127.0.0.1:3080` | `lib/proxy.mjs` `DEFAULT_UPSTREAM` | 文档只写「dsh web 默认 3080」 |
-| 代理默认端口 3081、被占顺延 | `lib/proxy.mjs` `createPocketProxy` + `lib/service.mjs` 重试循环 | 不要在别处写「固定 3081」 |
-| PIN 规则 `^[a-zA-Z0-9]{8,64}$` | `lib/index.js` `PIN_RE` | CLI 只校验长度（`MIN_PIN_LENGTH`） |
-| 自动 PIN 长度/字符表 | `lib/pin.mjs` `PIN_LENGTH` / `PIN_ALPHABET` | 测试与文档引用常量，不抄数字 |
-| cookie 名与 30 天有效期 | `lib/proxy.mjs` `TOKEN_COOKIE` / `COOKIE_MAX_AGE` | Kotlin `LineRelay` 是消费者，`test/guards/relay-contract.test.js` 比对两边；不要在测试里另造 cookie 名 |
+| 上游地址默认 `127.0.0.1:3080` | `contracts/domains/protocol.json` `ports.upstream`（契约源 + 生成物 `PORTS_UPSTREAM`） | `lib/proxy.mjs` 的 `DEFAULT_UPSTREAM` 取生成物；文档只写「dsh web 默认 3080」 |
+| 代理默认端口 3081、被占顺延 | `contracts/domains/protocol.json` `ports.proxy`（契约源 + 生成物 `PORTS_PROXY`） | `lib/proxy.mjs` 的 `DEFAULT_PROXY_PORT` 取生成物；被占顺延是 `lib/service.mjs` 的运行时端口重试逻辑，暂未契约化，真源留在该循环；不要在别处写「固定 3081」 |
+| PIN 正则 `^[a-zA-Z0-9]{8,64}$` | `lib/index.js` `PIN_RE`（暂未契约化） | 正则真源只在 `lib/index.js`；CLI 的 `MIN_PIN_LENGTH` 取生成物 `MIN_LENGTH` |
+| 自动 PIN 长度/字符表 | `contracts/domains/pin.json` `minLength` / `maxLength` / `generatedLength` / `alphabet`（契约源 + 生成物 `MIN_LENGTH` / `MAX_LENGTH` / `GENERATED_LENGTH` / `ALPHABET`） | `lib/pin.mjs` 的 `PIN_LENGTH` / `PIN_ALPHABET` 取生成物，CLI 取 `MIN_LENGTH`；测试与文档引用常量，不抄数字 |
+| cookie 名与 30 天有效期 | `contracts/domains/protocol.json` `tokenCookie`（契约源 + 生成物 `TOKEN_COOKIE`）；`COOKIE_MAX_AGE` 是 `lib/proxy.mjs` 常量 | 生成物 `TOKEN_COOKIE` 由 `lib/generated/contracts.mjs` 生成，Kotlin `GeneratedContracts.kt` 消费，`LineRelay` 引用它，`test/guards/relay-contract.test.js` 比对两边；30 天有效期暂未契约化，真源留在 `lib/proxy.mjs`；不要在测试里另造 cookie 名 |
 | 失败限流参数 | `lib/proxy.mjs` `DEFAULT_RATE_LIMIT` | 单 IP + 全局两层；tailcat 桶按配对设备数放大，上限由 `TAILCAT_MAX_FAILURES_CAP` 定 |
 | tailcat 限速身份头 | `lib/proxy.mjs` `TAILCAT_CLIENT_HEADER` | 落脚代理剥掉客户端副本后写入服务端派生值（配对身份哈希 + 设备数）；代理只在回环来源采信。`test/guards/ssot.test.js` 钉住单一出处，`test/tailcat-rate-limit-identity.test.js` 钉住不可伪造 |
 | 通知端点 | `lib/notify.mjs` `NOTIFY_PATH` | 代理与注入脚本都引用它 |

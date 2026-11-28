@@ -4,6 +4,7 @@ import assert from 'node:assert/strict';
 import { mkdtempSync, rmSync, existsSync, readFileSync, statSync, writeFileSync, chmodSync } from 'node:fs';
 import { tmpdir } from 'node:os';
 import { join } from 'node:path';
+import { MIN_LENGTH, MAX_LENGTH } from '../lib/generated/contracts.mjs';
 
 // 每个测试用独立 DSH_HOME，互不干扰（settings.mjs 每次调用都读磁盘/环境变量）
 async function withHome(fn) {
@@ -117,30 +118,36 @@ test('PIN 自定义标记（issue #33）：默认 false，设置/清除持久化
   assert.equal(pinCustom('lan'), false, '互不影响');
 }));
 
-test('setCustomPin / rotateAccessToken（issue #33）：8–64 位字母数字自定义 + 自定义后公网不轮换；非法输入抛错', () => withHome(async () => {
+test('setCustomPin / rotateAccessToken（issue #33）：按契约长度边界的字母数字自定义 + 自定义后公网不轮换；非法输入抛错', () => withHome(async () => {
   const { setCustomPin, rotateAccessToken, getAccessToken } = await import('../lib/index.js');
   const { pinCustom } = await import('../lib/settings.mjs');
+  const invalidPinMessage = new RegExp(MIN_LENGTH + '–' + MAX_LENGTH + ' 位英文字母或数字');
+  const digitsPin = '8'.repeat(MIN_LENGTH);
+  const mixedSeed = 'aB3xY9k2';
+  const mixedPin = mixedSeed.repeat(Math.ceil(MIN_LENGTH / mixedSeed.length)).slice(0, MIN_LENGTH);
+  const lanPin = '7'.repeat(MIN_LENGTH);
   // 非法输入
-  assert.throws(() => setCustomPin('public', '1234567'), /8–64 位英文字母或数字/, '少于 8 位拒绝');
-  assert.throws(() => setCustomPin('public', 'abc$ef12'), /8–64 位英文字母或数字/, '特殊符号拒绝');
-  assert.throws(() => setCustomPin('public', 'a'.repeat(65)), /8–64 位英文字母或数字/, '超过 64 位拒绝');
-  assert.throws(() => setCustomPin('other', '12345678'), /未知/, '未知类型拒绝');
+  assert.throws(() => setCustomPin('public', 'a'.repeat(MIN_LENGTH - 1)), invalidPinMessage, '少于最小长度拒绝');
+  assert.throws(() => setCustomPin('public', 'a'.repeat(MIN_LENGTH - 1) + '$'), invalidPinMessage, '特殊符号拒绝');
+  assert.throws(() => setCustomPin('public', 'a'.repeat(MAX_LENGTH + 1)), invalidPinMessage, '超过最大长度拒绝');
+  assert.throws(() => setCustomPin('other', digitsPin), /未知/, '未知类型拒绝');
   // 合法自定义：公网（纯数字）
-  assert.equal(setCustomPin('public', '88886666'), '88886666', '公网自定义成功（纯数字）');
+  assert.equal(setCustomPin('public', digitsPin), digitsPin, '公网自定义成功（纯数字）');
   assert.equal(pinCustom('public'), true, '公网标记自定义');
-  assert.equal(getAccessToken(), '88886666', '值已写入');
+  assert.equal(getAccessToken(), digitsPin, '值已写入');
   // 自定义后 rotateAccessToken 不轮换（值保持）
-  assert.equal(rotateAccessToken(), '88886666', '自定义后开启公网不换新');
-  assert.equal(getAccessToken(), '88886666', '值未被覆盖');
+  assert.equal(rotateAccessToken(), digitsPin, '自定义后开启公网不换新');
+  assert.equal(getAccessToken(), digitsPin, '值未被覆盖');
   // 合法自定义：公网（字母 + 数字混合，大小写均可）
-  assert.equal(setCustomPin('public', 'aB3xY9k2'), 'aB3xY9k2', '公网自定义成功（字母数字混合）');
-  assert.equal(getAccessToken(), 'aB3xY9k2', '混合密码已写入');
-  const longPin = 'Ab3'.repeat(21) + 'Z';
-  assert.equal(longPin.length, 64, '测试密码为 64 位');
-  assert.equal(setCustomPin('public', longPin), longPin, '64 位自定义密码成功');
-  assert.equal(getAccessToken(), longPin, '64 位密码已写入');
+  assert.equal(setCustomPin('public', mixedPin), mixedPin, '公网自定义成功（字母数字混合）');
+  assert.equal(getAccessToken(), mixedPin, '混合密码已写入');
+  const longSeed = 'Ab3';
+  const longPin = longSeed.repeat(Math.floor(MAX_LENGTH / longSeed.length)) + 'Z'.repeat(MAX_LENGTH % longSeed.length);
+  assert.equal(longPin.length, MAX_LENGTH, '测试密码为契约最大长度');
+  assert.equal(setCustomPin('public', longPin), longPin, '最大长度自定义密码成功');
+  assert.equal(getAccessToken(), longPin, '最大长度密码已写入');
   // 合法自定义：局域网
-  assert.equal(setCustomPin('lan', '77775555'), '77775555', '局域网自定义成功');
+  assert.equal(setCustomPin('lan', lanPin), lanPin, '局域网自定义成功');
   assert.equal(pinCustom('lan'), true, '局域网标记自定义');
   // 清除自定义 PIN 回退随机
   const cleared = setCustomPin('public', '');

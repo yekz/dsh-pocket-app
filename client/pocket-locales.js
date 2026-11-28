@@ -1,5 +1,7 @@
 // dsh-pocket 设置页签 i18n 词典（与 client/mobile/locales.ts 同款：zh 为源真，en 为译文）。
 // 需要新增字符串时：先加到 zh（key-set 唯一来源），再补 en（key 必须与 zh 完全一致）。
+import { MIN_LENGTH, MAX_LENGTH } from './contracts.generated.js';
+
 export const NS = 'pocket'
 
 /** Simplified Chinese dictionary (the key-set source of truth). */
@@ -75,7 +77,7 @@ export const zh = {
   'lanPin': '局域网访问密码',
   'refresh': '刷新',
   'customize': '自定义',
-  'customizing': '新密码（8–64 位，英文字母或数字）：',
+  'customizing': `新密码（${MIN_LENGTH}–${MAX_LENGTH} 位，英文字母或数字）：`,
   'save': '保存',
   'cancel': '取消',
   'pinCustomHint': '自定义密码不会因隧道启停改变',
@@ -202,7 +204,7 @@ export const en = {
   'lanPin': 'LAN access PIN',
   'refresh': 'Refresh',
   'customize': 'Customize',
-  'customizing': 'New PIN (8–64 chars, letters/digits): ',
+  'customizing': `New PIN (${MIN_LENGTH}–${MAX_LENGTH} chars, letters/digits): `,
   'save': 'Save',
   'cancel': 'Cancel',
   'pinCustomHint': 'custom PINs stay unchanged when the tunnel starts or stops',

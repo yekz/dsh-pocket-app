@@ -197,6 +197,7 @@
 - **根因**：把派生数字写进文档，每加一个用例就漂移一次。
 - **判据**：`npm test` 的 `tests` 数与文档不一致。
 - **姿势**：文档只说「跑 `npm test`」，不写数量；`test/guards/ssot.test.js` 会拦文档里的测试数量写法。
+- **复发（2026-11-28，架构降熵 round 1/3/10/11/12）**：治理账本 `docs/arch-entropy/PROGRESS.md` 五度写「N 用例 / N tests」触发该守卫。记账只写「全量绿」，具体读数放聊天汇报。根治办法：写完账本先跑 `node --test test/guards/ssot.test.js` 再提交。
 
 ### §5.3 注释说「端口被占会抛错」，实际会自动顺延
 
