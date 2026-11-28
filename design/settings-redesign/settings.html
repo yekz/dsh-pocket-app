@@ -24,14 +24,14 @@
 
   .device{
     background:var(--surface);border:1px solid var(--line);
-    border-radius:var(--r-lg);padding:var(--sp-4);box-shadow:var(--shadow-card);
+    border-radius:var(--r-lg);padding:var(--sp-2) var(--sp-4) var(--sp-1);box-shadow:var(--shadow-card);
   }
   .device-head{display:flex;align-items:center;gap:var(--sp-3)}
   .dev-logo{
-    width:44px;height:44px;flex:none;display:grid;place-items:center;
-    border-radius:var(--r-md);background:var(--brand-wash);color:var(--brand-ink);
+    width:24px;height:24px;flex:none;display:grid;place-items:center;
+    color:var(--brand-ink);
   }
-  .dev-logo.win{background:var(--win-bg);color:var(--win-fg)}
+  .dev-logo.win{color:var(--win-fg)}
   .dev-id{flex:1;min-width:0}
   .dev-name{
     display:flex;align-items:center;gap:var(--sp-2);
@@ -50,9 +50,9 @@
   .online .off{display:none}
   .routes{margin-top:var(--sp-4);padding-top:var(--sp-2);border-top:1px solid var(--line)}
   .route{
-    display:grid;grid-template-columns:18px 44px minmax(0,1fr) auto;
+    display:grid;grid-template-columns:18px 44px minmax(0,1fr) 60px;
     align-items:center;column-gap:var(--sp-2);
-    min-height:44px;padding:var(--sp-2) 0;border-bottom:1px solid var(--line);
+    min-height:36px;padding:var(--sp-1) 0;border-bottom:1px solid var(--line);
   }
   .route:last-child{border-bottom:0}
   .ri{width:18px;height:18px;color:var(--muted)}
@@ -63,7 +63,7 @@
     white-space:nowrap;overflow:hidden;text-overflow:ellipsis;min-width:0;
   }
   /* 状态标签放在一个格子里，offline 态的两枚标签轮换显示 */
-  .tagcell{display:flex;justify-content:flex-end;min-width:0}
+  .tagcell{display:flex;justify-content:flex-end;width:60px;min-width:0}
   .tag{
     padding:3px 8px;border-radius:var(--r-pill);
     font-size:var(--fs-cap);font-weight:500;line-height:1.4;white-space:nowrap;

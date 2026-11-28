@@ -23,6 +23,15 @@ class ClearCacheDialog(
 
   private val palette: Theme.Palette get() = Theme.palette(context)
   private val rows = LinearLayout(activity).apply { orientation = LinearLayout.VERTICAL }
+  private val scroller = ScrollView(activity).apply {
+    isVerticalScrollBarEnabled = false
+    isHorizontalScrollBarEnabled = false
+    overScrollMode = ScrollView.OVER_SCROLL_IF_CONTENT_SCROLLS
+    addView(
+      rows,
+      FrameLayout.LayoutParams(ViewGroup.LayoutParams.MATCH_PARENT, ViewGroup.LayoutParams.WRAP_CONTENT),
+    )
+  }
 
   private val labels = listOf(
     CacheReport.Kind.PLUGIN to "插件缓存",
@@ -49,20 +58,11 @@ class ClearCacheDialog(
     val card = DialogStyle.card(activity)
     card.addView(DialogStyle.title(activity, "清除缓存"))
 
-    val scroller = ScrollView(activity).apply {
-      isVerticalScrollBarEnabled = false
-      isHorizontalScrollBarEnabled = false
-      overScrollMode = ScrollView.OVER_SCROLL_IF_CONTENT_SCROLLS
-      addView(
-        rows,
-        FrameLayout.LayoutParams(ViewGroup.LayoutParams.MATCH_PARENT, ViewGroup.LayoutParams.WRAP_CONTENT),
-      )
-    }
     card.addView(
       scroller,
       LinearLayout.LayoutParams(
         ViewGroup.LayoutParams.MATCH_PARENT,
-        (activity.resources.displayMetrics.heightPixels * 0.55f).toInt(),
+        ViewGroup.LayoutParams.WRAP_CONTENT,
       ),
     )
 
@@ -89,6 +89,7 @@ class ClearCacheDialog(
         text = "还没有添加电脑，暂时没有可统计的缓存"
         setPadding(0, dp(14f), 0, dp(14f))
       })
+      fitScrollerHeight()
       return
     }
     for (group in groups) {
@@ -96,6 +97,20 @@ class ClearCacheDialog(
         ViewGroup.LayoutParams.MATCH_PARENT,
         ViewGroup.LayoutParams.WRAP_CONTENT,
       ).apply { bottomMargin = dp(10f) })
+    }
+    fitScrollerHeight()
+  }
+
+  /** 弹窗高度跟着内容走。内容超过七成屏高才封顶，避免出现一大片空白。 */
+  private fun fitScrollerHeight() {
+    scroller.post {
+      val desired = rows.height
+      val cap = (activity.resources.displayMetrics.heightPixels * 0.70f).toInt()
+      val target = minOf(desired, cap)
+      if (scroller.layoutParams.height != target) {
+        scroller.layoutParams.height = target
+        scroller.requestLayout()
+      }
     }
   }
 
@@ -132,8 +147,8 @@ class ClearCacheDialog(
     val row = LinearLayout(activity).apply {
       orientation = LinearLayout.HORIZONTAL
       gravity = Gravity.CENTER_VERTICAL
-      minimumHeight = dp(44f)
-      setPadding(0, dp(4f), 0, dp(4f))
+      minimumHeight = dp(36f)
+      setPadding(0, dp(2f), 0, dp(2f))
     }
     row.addView(
       Theme.text(activity, 13f, p.ink2).apply { text = label },
@@ -147,9 +162,8 @@ class ClearCacheDialog(
       Theme.text(activity, 12f, p.clayText, bold = true).apply {
         text = "清理"
         gravity = Gravity.CENTER
-        minimumHeight = dp(44f)
-        setPadding(dp(12f), dp(8f), dp(12f), dp(8f))
-        background = Theme.rounded(p.clayWash, dp(999f).toFloat())
+        minimumHeight = dp(36f)
+        setPadding(dp(12f), dp(6f), dp(12f), dp(6f))
         setOnClickListener {
           shell.flash(CacheReport.clear(kind, group, shell.servers(), shell.currentServerId))
           render()

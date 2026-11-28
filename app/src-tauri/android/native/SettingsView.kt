@@ -35,6 +35,11 @@ class SettingsView(
   private val header = FrameLayout(activity)
   private val cardsBox = LinearLayout(activity)
   private val footer = LinearLayout(activity)
+  /** 设置项与电脑卡共用一个滚动内容，底栏不再独立占屏。 */
+  private val pageContent = LinearLayout(activity).apply {
+    orientation = LinearLayout.VERTICAL
+    setPadding(dp(14f), dp(10f), dp(14f), dp(18f))
+  }
 
   /** 底栏右侧的当前值：跟着数据变，所以提出来单独改文本。 */
   private val versionValue = rowValue()
@@ -56,7 +61,7 @@ class SettingsView(
     ViewCompat.setOnApplyWindowInsetsListener(this) { _, insets ->
       val bars = insets.getInsets(WindowInsetsCompat.Type.systemBars())
       header.setPadding(dp(6f), bars.top, dp(6f), 0)
-      footer.setPadding(0, 0, 0, bars.bottom)
+      pageContent.setPadding(dp(14f), dp(10f), dp(14f), dp(18f) + bars.bottom)
       insets
     }
   }
@@ -111,10 +116,7 @@ class SettingsView(
       isFillViewport = true
       overScrollMode = View.OVER_SCROLL_IF_CONTENT_SCROLLS
     }
-    val content = LinearLayout(activity).apply {
-      orientation = LinearLayout.VERTICAL
-      setPadding(dp(14f), dp(10f), dp(14f), dp(18f))
-    }
+    val content = pageContent
     val heading = LinearLayout(activity).apply {
       orientation = LinearLayout.HORIZONTAL
       gravity = Gravity.CENTER_VERTICAL
@@ -149,14 +151,18 @@ class SettingsView(
         topMargin = dp(2f)
       },
     )
+    pageContent.addView(
+      footer,
+      LinearLayout.LayoutParams(ViewGroup.LayoutParams.MATCH_PARENT, ViewGroup.LayoutParams.WRAP_CONTENT),
+    )
     scroller.addView(
       content,
       FrameLayout.LayoutParams(ViewGroup.LayoutParams.MATCH_PARENT, ViewGroup.LayoutParams.WRAP_CONTENT),
     )
 
-    // ---- 底栏：一行一件事，右边是当前值 ----
+    // ---- 设置区：跟着电脑卡一起滚，左右边距由 pageContent 统一给 ----
     footer.orientation = LinearLayout.VERTICAL
-    footer.setPadding(dp(14f), dp(4f), dp(14f), dp(18f))
+    footer.setPadding(0, dp(4f), 0, 0)
 
     footer.addView(groupLabel("应用"))
     val updateRow = settingRow("检查更新", versionValue)
@@ -205,9 +211,8 @@ class SettingsView(
 
     val column = LinearLayout(activity).apply { orientation = LinearLayout.VERTICAL }
     column.addView(header, LinearLayout.LayoutParams(ViewGroup.LayoutParams.MATCH_PARENT, ViewGroup.LayoutParams.WRAP_CONTENT))
-    // height=0 + weight=1：滚动区吃掉顶栏与底栏之间的剩余高度，底栏永远贴底。
+    // height=0 + weight=1：滚动区吃掉顶栏以下的全部高度，设置项跟着电脑卡一起滚。
     column.addView(scroller, LinearLayout.LayoutParams(ViewGroup.LayoutParams.MATCH_PARENT, 0, 1f))
-    column.addView(footer, LinearLayout.LayoutParams(ViewGroup.LayoutParams.MATCH_PARENT, ViewGroup.LayoutParams.WRAP_CONTENT))
     addView(column, FrameLayout.LayoutParams(ViewGroup.LayoutParams.MATCH_PARENT, ViewGroup.LayoutParams.MATCH_PARENT))
   }
 
@@ -266,7 +271,7 @@ class SettingsView(
 
     val card = LinearLayout(activity).apply {
       orientation = LinearLayout.VERTICAL
-      setPadding(dp(14f), dp(14f), dp(14f), dp(8f))
+      setPadding(dp(14f), dp(10f), dp(14f), dp(6f))
       background = Theme.rounded(p.surface, dp(14f).toFloat(), p.line, dp(1f).toFloat())
     }
 
@@ -274,14 +279,10 @@ class SettingsView(
       orientation = LinearLayout.HORIZONTAL
       gravity = Gravity.CENTER_VERTICAL
     }
-    val tile = FrameLayout(activity).apply {
-      background = Theme.rounded(p.clayWash, dp(10f).toFloat())
-    }
-    tile.addView(
-      Glyphs.Platform(activity, p.clayText, platformKind(server.platform), 22f),
-      FrameLayout.LayoutParams(dp(22f), dp(22f), Gravity.CENTER),
+    head.addView(
+      Glyphs.Platform(activity, p.clayText, platformKind(server.platform), 24f),
+      LinearLayout.LayoutParams(dp(24f), dp(24f)).apply { rightMargin = dp(10f) },
     )
-    head.addView(tile, LinearLayout.LayoutParams(dp(40f), dp(40f)).apply { rightMargin = dp(10f) })
     val name = Theme.text(activity, 17f, p.ink, bold = true).apply {
       text = server.name.ifEmpty { "未命名电脑" }
       maxLines = 1
@@ -363,14 +364,14 @@ class SettingsView(
     return box
   }
 
-  /** 一条线路：标签 + 地址 + 状态胶囊。地址为空时右侧不画状态，只写「未填写」。 */
+  /** 一条线路：标签 + 单行地址 + 状态胶囊。地址为空时右侧不画状态，只写「未填写」。 */
   private fun lineRow(label: String, url: String, ok: Boolean?, ms: Long): LinearLayout {
     val p = palette
     val row = LinearLayout(activity).apply {
       orientation = LinearLayout.HORIZONTAL
       gravity = Gravity.CENTER_VERTICAL
-      minimumHeight = dp(44f)
-      setPadding(0, dp(4f), 0, dp(4f))
+      minimumHeight = dp(36f)
+      setPadding(0, dp(2f), 0, dp(2f))
     }
     row.addView(
       Theme.text(activity, 12f, p.muted).apply { text = label },
@@ -378,7 +379,7 @@ class SettingsView(
     )
     val address = Theme.text(activity, 11f, if (url.isEmpty()) p.faint else p.ink, Theme.Face.MONO).apply {
       text = if (url.isEmpty()) "未填写" else url
-      maxLines = 2
+      maxLines = 1
       ellipsize = TextUtils.TruncateAt.END
     }
     row.addView(
@@ -440,7 +441,7 @@ class SettingsView(
     val row = LinearLayout(activity).apply {
       orientation = LinearLayout.HORIZONTAL
       gravity = Gravity.CENTER_VERTICAL
-      minimumHeight = dp(56f)
+      minimumHeight = dp(48f)
       setPadding(dp(16f), 0, dp(16f), 0)
       isClickable = true
     }
@@ -494,7 +495,7 @@ class SettingsView(
   private fun groupLabel(text: String): TextView =
     Theme.text(activity, 12f, palette.muted, bold = true).apply {
       this.text = text
-      setPadding(dp(2f), dp(12f), dp(2f), dp(6f))
+      setPadding(dp(2f), dp(10f), dp(2f), dp(4f))
     }
 
   // ---- 删除确认 ----
