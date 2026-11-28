@@ -81,6 +81,10 @@ test('产物快照 / 推送 / 下载三个端点字符串各只定义一次', ()
   assertSingle("'/__dsh-pocket/file'", 'lib/artifacts.mjs');
 });
 
+test('右栏 Git diff 端点字符串只定义一次', () => {
+  assertSingle("'/__dsh-pocket/git-diff'", 'lib/git-diff.mjs');
+});
+
 test('relay 帧常量只定义在 relay-protocol.mjs', () => {
   assertSingle('export const HEADER_LEN', 'lib/relay-protocol.mjs');
   assertSingle('export const MAX_FRAME_BYTES', 'lib/relay-protocol.mjs');

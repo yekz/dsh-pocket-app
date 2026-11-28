@@ -525,7 +525,50 @@ data class ProjectInfo(
   val worktreePath: String = "",
   val linked: Boolean = false,
   val error: String = "",
+  val git: GitInfo = GitInfo(),
 )
+
+/** 一行 Git 工作树文件：path 用于显示，abs 用于拼预览 URL，code 是 porcelain 状态字符。 */
+data class GitFile(
+  val path: String = "",
+  val abs: String = "",
+  val code: String = "",
+  val display: String = "",
+)
+
+/** 当前会话工作树的暂存 / 变更两组；每条数据路各带各的错误，坏快照只降级这一段。 */
+data class GitInfo(
+  val staged: List<GitFile> = emptyList(),
+  val changed: List<GitFile> = emptyList(),
+  val truncated: Boolean = false,
+  val error: String = "",
+)
+
+object GitParser {
+  fun parse(raw: org.json.JSONObject?): GitInfo {
+    if (raw == null) return GitInfo()
+    fun rows(key: String): List<GitFile> {
+      val arr = raw.optJSONArray(key) ?: return emptyList()
+      val out = ArrayList<GitFile>(arr.length())
+      for (i in 0 until arr.length()) {
+        val row = arr.optJSONObject(i) ?: continue
+        out.add(GitFile(
+          path = Json.str(row, "path"),
+          abs = Json.str(row, "abs"),
+          code = Json.str(row, "code"),
+          display = Json.str(row, "display"),
+        ))
+      }
+      return out
+    }
+    return GitInfo(
+      staged = rows("staged"),
+      changed = rows("changed"),
+      truncated = Json.bool(raw, "truncated"),
+      error = Json.str(raw, "error"),
+    )
+  }
+}
 
 object ProjectParser {
   fun parse(raw: org.json.JSONObject?): ProjectInfo {
@@ -537,6 +580,7 @@ object ProjectParser {
       worktreePath = Json.str(raw, "worktreePath"),
       linked = Json.bool(raw, "linked"),
       error = Json.str(raw, "error"),
+      git = GitParser.parse(raw.optJSONObject("git")),
     )
   }
 }

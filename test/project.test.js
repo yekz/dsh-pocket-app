@@ -4,7 +4,7 @@
 import { test } from 'node:test';
 import assert from 'node:assert/strict';
 import path from 'node:path';
-import { foldProject } from '../lib/project.mjs';
+import { foldProject, foldGitStatus, emptyProject } from '../lib/project.mjs';
 
 test('主工作树 + 普通分支：branch 取分支名，linked 为 false', () => {
   const cwd = '/repo/sub';
@@ -23,6 +23,7 @@ test('主工作树 + 普通分支：branch 取分支名，linked 为 false', () 
     worktreePath: '/repo',
     linked: false,
     error: '',
+    git: { staged: [], changed: [], truncated: false, error: '' },
   });
 });
 
@@ -90,4 +91,63 @@ test('cwd 与 toplevel 缺失时给空串，不抛异常', () => {
 test('绝对路径判定不受路径分隔符影响', () => {
   const resolved = path.resolve('/a', './.git');
   assert.equal(resolved, '/a/.git');
+});
+
+test('porcelain -z：X 进 staged、Y 进 changed，未跟踪只进 changed', () => {
+  const got = foldGitStatus('M  a.txt\0 M b.txt\0?? c.txt\0AM d.txt\0');
+  assert.deepEqual(got.staged, [
+    { path: 'a.txt', code: 'M' },
+    { path: 'd.txt', code: 'A' },
+  ]);
+  assert.deepEqual(got.changed, [
+    { path: 'b.txt', code: 'M' },
+    { path: 'c.txt', code: '?' },
+    { path: 'd.txt', code: 'M' },
+  ]);
+  assert.equal(got.truncated, false);
+  assert.equal(got.error, '');
+});
+
+test('porcelain -z：忽略文件不列，坏记录跳过不抛', () => {
+  const got = foldGitStatus('!! ignored.log\0bad\0M  ok.txt\0');
+  assert.deepEqual(got.staged, [{ path: 'ok.txt', code: 'M' }]);
+  assert.deepEqual(got.changed, []);
+});
+
+test('porcelain -z：每组超过 50 条时截断并置 truncated', () => {
+  const staged = Array.from({ length: 51 }, (_, i) => `M  s${i}.txt`).join('\0');
+  const changed = Array.from({ length: 51 }, (_, i) => ` M c${i}.txt`).join('\0');
+  const got = foldGitStatus(staged + '\0' + changed);
+  assert.equal(got.staged.length, 50);
+  assert.equal(got.changed.length, 50);
+  assert.equal(got.truncated, true);
+});
+
+test('Git 状态取数失败：空列表 + 错误说明，不清空其它字段', () => {
+  const got = foldGitStatus('M  a.txt', '读取 Git 状态失败');
+  assert.deepEqual(got.staged, []);
+  assert.deepEqual(got.changed, []);
+  assert.equal(got.error, '读取 Git 状态失败');
+});
+
+test('foldProject 把 Git 文件坐标补成绝对路径与文件名', () => {
+  const got = foldProject({
+    cwd: '/repo/sub',
+    branch: 'main\n',
+    sha: '63defbc\n',
+    toplevel: '/repo\n',
+    gitDir: '/repo/.git\n',
+    commonDir: '/repo/.git\n',
+    status: 'M  src/a.js\0 M docs/b.md\0',
+  });
+  assert.equal(got.git.staged[0].abs, path.join('/repo/sub', 'src/a.js'));
+  assert.equal(got.git.staged[0].display, 'a.js');
+  assert.equal(got.git.changed[0].abs, path.join('/repo/sub', 'docs/b.md'));
+  assert.equal(got.git.changed[0].display, 'b.md');
+});
+
+test('emptyProject 给完整 Git 字段，Kotlin 解析不必猜', () => {
+  assert.deepEqual(emptyProject('还没有打开会话').git, {
+    staged: [], changed: [], truncated: false, error: '',
+  });
 });
