@@ -62,6 +62,7 @@ native 端点 28 · relay 端口 6+ · 安装命令 6+ · token cookie 6 · PIN 
 4. ~~生成常量被绕过（cookie/logout 部分）~~ —— round 5 立 ADR-005 统一文档口径，round 6 立 ADR-006 并落地：proxy 的 TOKEN_COOKIE/LOGOUT_PATH 改引生成物，5 守卫同步。残留：`lib.rs` layout key 硬编码（他人 WIP 区，未碰）、nginx 部署配置副本（已有守卫绑定）。
 5. 积分 TTL：round 2 核实为不同语义层（服务端缓存 120s、客户端轮询 120s、账号补全 10min、磁盘缓存 24h），不宜合并。唯一可收口的是 120s 同档无守卫。降为 P2 配置散落。
 6. Rust 内嵌 JS 与 `app/src` UI + 更新检查分叉：仍是真实 P0，改动面大，留待后续轮次。
+7. 服务解析残留（round 11 复审发现）：`lib/index.js:351` hostArtifactsSource 本地 svc 与 `lib/native-new-session.mjs:75` 裸 ctx.get 在 throwing ctx 下冒泡 inject 异常（ADR-011「所有 lib 端点」口径覆盖，本批未列）；`lib/index.js:623`、`lib/web-rpc.js:136` 有外层 try 兜底，低优先。下批改并扩充 service-resolution 守卫 CONSUMERS。
 
 ### P1
 1. ~~PIN 文案与生成值冲突~~ —— round 1、round 8 已合。`lib/index.js` 的 PIN_RE 与校验文案改从契约 MIN/MAX_LENGTH 构造。残留：client 侧输入提示「8–64 chars」与 proxy 登录页 `minlength="8" maxlength="64"` 仍写死（round 8 复审发现，非阻塞，下轮候选）。
@@ -198,4 +199,14 @@ native 端点 28 · relay 端口 6+ · 安装命令 6+ · token cookie 6 · PIN 
 - 冻结点未碰：contracts/ 与生成物零 diff。
 - 复审非阻塞观察：`lib/native-new-session.mjs:89` 的 sessionId 健全性检查无 200 上限、失败走 502，语义不同，判 ADR-010 范围外未改。
 
-round 10/24 · armed
+### round 11 · 服务解析兜底单源（已合，复审 NO-GO 修复后 PASS）
+
+- 改动：`lib/live.mjs`、`lib/archive.mjs`、`lib/sessions.mjs` 的无保护本地服务解析（4 处）改用 `lib/native/service.mjs` 的 `serviceOf(ctx)`（吞 ctx.get 与 ctx[name] 两道 inject 异常）；新建 `test/guards/service-resolution-single-source.test.js`（14 用例）。ADR-011 记录决策。
+- 三分区各自提交后串行合并：A `fd301a2`、B `f6ef8b2`、C `bd44435`。首轮复审 NO-GO 一项：`native/service.mjs:6-8` 注释「与 live 里另写一份的不同」已失效（铁律 7/18），当场改注释并修正 ADR 计数，复测守卫 14/14、check 全绿。
+- 五指标前后：循环依赖 2→2、跨层违规 0→0（lib→lib/native 向下，守卫 6/6）、导出面不变、重复实现数 39→39（服务解析实现处 5→1，属同组内部收敛）、单概念「服务解析实现处」5→1。
+- 验证：`npm run check` exit 0（全量绿）；新守卫 14/14、live 54/54、archive/sessions 36/36、分层 6/6；复审行为实测：ctx.get 抛 inject 时，基线 live/archive/sessions 冒泡异常，HEAD 全部回兜底（registry-unavailable、available:false、[] 等）。三种变异（live 改回本地、archive 删 import、serviceOf 去 try）均触发对应守卫失败。Deletion Test：拿掉抽象需复制约 34 个 try/catch，复杂性扩散，保留。
+- 删除：4 处无保护的本地服务解析实现。
+- 冻结点未碰：`native/service.mjs` 实现本身零 diff（仅注释），contracts/ 与生成物零 diff。
+- 复审残留（非阻塞，下批候选）：仍在范围外的无保护解析——`lib/index.js:351` hostArtifactsSource 本地 svc（resolveCurrentSession 等在 throwing ctx 下 THROW）、`:623` changesDiff 内联 svc（外层 try 接住，低优先）、`lib/web-rpc.js:136` fileReadRoots 本地 svc（外层 try 接住）、`lib/native-new-session.mjs:75` 裸 ctx.get('sessionController')（THROW 冒泡）。守卫 CONSUMERS 只列三文件，覆盖不到这些。
+
+round 11/24 · armed
