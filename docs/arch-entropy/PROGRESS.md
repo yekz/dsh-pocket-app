@@ -229,4 +229,14 @@ native 端点 28 · relay 端口 6+ · 安装命令 6+ · token cookie 6 · PIN 
 - 冻结点未碰：serviceOf 实现零 diff，contracts/ 与生成物零 diff。
 - 复审非阻塞观察：`lib/credits.mjs:245`、`lib/theme-patch.js:170` 的 ctx.get 有 try/catch 且非服务解析，ADR-013 范围外；plugin-home 新用例中和 ELECTRON_RUN_AS_NODE=1 但不中和 process.versions.electron（按设计，Electron 运行时本应判桌面）。
 
-round 13/24 · armed
+### round 14 · 数值清洗助手单源（已合，独立复审 PASS）
+
+- 改动：新建 `lib/numeric.mjs` 导出 `finite`/`nonNegative`；`lib/native/session-stats.mjs` 与 `lib/round-summary.mjs` 删除本地同构副本改 import（前者只导入 nonNegative，后者导入两者）；新建 `test/guards/numeric-helpers-single-source.test.js`。ADR-014 记录决策。
+- 三分区各自提交后串行合并：A `d1063b2`、B `f2048fa`、C `9fc5303`。复审 PASS 0 阻塞；收尾按复审建议收紧 session-stats 的未使用具名 import（只留 nonNegative）并让守卫按助手粒度断言。
+- 五指标前后：循环依赖 2→2、跨层违规 0→0、导出面 +2（numeric.mjs 两导出）、重复实现数 39→38（数值清洗组 2→1）、单概念「数值清洗实现处」2→1。
+- 验证：`npm run check` exit 0（全量绿）；守卫 21/21、round-summary 32/32、session-stats 19/19；独立复审 PASS 0 阻塞。两函数体 MD5 与基线一致（finite `5e734a5a...`、nonNegative `d9020e76...`），54 组行为等价。三种变异（恢复本地定义、删 import、负数折 0）均触发对应守卫失败。Deletion Test：拿掉抽象需写回 4 份定义，复杂性扩散，保留。
+- 删除：两处本地 finite/nonNegative 副本；`count` 保留（round-summary 专属）。
+- 冻端点未碰：`lib/native/*` 端点契约零 diff，contracts/ 与生成物零 diff。
+- 复审非阻塞判定：`lib/credits.mjs:64` 的 numberOrNull 等近似候选语义不同（拒绝数字字符串、积分/面板域），ADR-014 范围外。
+
+round 14/24 · armed
