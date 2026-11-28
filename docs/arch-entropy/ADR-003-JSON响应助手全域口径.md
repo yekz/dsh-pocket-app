@@ -38,6 +38,10 @@ ADR-002 第 9 行写「所有返回 JSON 的本地 HTTP 端点必须 import 它�
 
 按项目原则「语义不同的概念各自独立，形式整齐让位于准确」，这两处**不纳入** sendJson 单源。
 
+## 类三：headers 可变（不属于类一或类二）
+
+`lib/artifacts.mjs:625` 的 `send(res, code, body, headers = {})` 有第 4 参数 `headers` 展开进 writeHead，且 body 为字符串时直通（文件下载场景）。它既不满足类一「三参数、无额外头」，也不是类二的 content-length / 写失败保护。**保持独立，不迁、不入名单**。此记录防止下轮重扫把它误判为漏迁。
+
 ## 后果与防回归
 
 - 扩展 `test/guards/http-json-single-source.test.js` 的消费方名单到 8 方；同时明确排除 credits-routes / tailcat-enroll-endpoint 并说明理由。
