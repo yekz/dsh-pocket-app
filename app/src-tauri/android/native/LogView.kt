@@ -9,7 +9,6 @@ import android.text.SpannableString
 import android.text.style.ForegroundColorSpan
 import android.text.TextWatcher
 import android.view.Gravity
-import android.view.MotionEvent
 import android.view.View
 import android.view.ViewGroup
 import android.widget.EditText
@@ -101,7 +100,6 @@ class LogView(private val activity: android.app.Activity, private val shell: She
       insets
     }
     ViewCompat.requestApplyInsets(this)
-    addSwipeBack()
     // 初始化等级按钮选中态（默认 INFO），并拉一次该等级文件。
     setLevelFilter("INFO")
   }
@@ -318,52 +316,4 @@ class LogView(private val activity: android.app.Activity, private val shell: She
     shell.flash("日志已复制")
   }
 
-  /**
-   * 右滑返回：从屏幕左缘起手、向右拖过半屏就退出这一页。
-   *
-   * 只认「起手点落在左缘 40dp 内」的横向拖动，否则会和日志正文的上下滚动打架。
-   * 不给手势加动画：这一页是一次性诊断视图，直接收起比滑回过渡更省事。
-   */
-  private fun addSwipeBack() {
-    val edge = Theme.dp(activity, 40f)
-    val threshold = resources.displayMetrics.widthPixels * 0.5f
-    var startX = 0f
-    var startY = 0f
-    var dragging = false
-    setOnTouchListener { view, ev ->
-      when (ev.actionMasked) {
-        MotionEvent.ACTION_DOWN -> {
-          startX = ev.rawX
-          startY = ev.rawY
-          dragging = startX <= edge
-          false
-        }
-        MotionEvent.ACTION_MOVE -> {
-          if (!dragging) {
-            false
-          } else {
-            val dx = ev.rawX - startX
-            // 只要横向位移压过纵向，就吃掉这次手势，避免正文跟着滚。
-            if (dx > 0f && dx > kotlin.math.abs(ev.rawY - startY)) {
-              view.parent?.requestDisallowInterceptTouchEvent(true)
-              true
-            } else {
-              false
-            }
-          }
-        }
-        MotionEvent.ACTION_UP -> {
-          val goBack = dragging && ev.rawX - startX > threshold
-          dragging = false
-          if (goBack) shell.closeLog()
-          goBack
-        }
-        MotionEvent.ACTION_CANCEL -> {
-          dragging = false
-          false
-        }
-        else -> false
-      }
-    }
-  }
 }

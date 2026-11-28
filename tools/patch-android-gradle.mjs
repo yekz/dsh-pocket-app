@@ -261,6 +261,9 @@ class NotifyKeepAliveService : Service() {
 class MainActivity : TauriActivity() {
   /** 判定成横向滑动的最小位移。小于它只当点击手抖。 */
   private val SWIPE_SLOP_DP = 10f
+  /** 右滑返回：起手落在屏幕左缘这一带，横移过阈值才收页。 */
+  private val SWIPE_BACK_EDGE_DP = 40f
+  private val SWIPE_BACK_DP = 96f
 
   /**
    * 横屏模式：强制横屏 + 把 WebView 的 UA 换成桌面 UA，让远程 DSH 出电脑版页面。
@@ -304,6 +307,7 @@ class MainActivity : TauriActivity() {
   private var swipeStartX = 0f
   private var swipeStartY = 0f
   private var swipeTook = false
+  private var swipeBack = false
   private var swipeSide = 0
   private var swipeInPanel = false
   /** 页面报上来的「这一指落在横向可滚元素里」：那种横向不该被画布手势吃掉。 */
@@ -426,6 +430,7 @@ class MainActivity : TauriActivity() {
     when (ev.actionMasked) {
       MotionEvent.ACTION_DOWN -> {
         swipeTook = false
+        swipeBack = false
         swipeSide = 0
         // 锁横滑只对当前这一手有效：页面在下面 super 分发时才上报，上 Y 手的残留
         // 必须在这里清掉。不清的话，一次落在横向可滚元素里的起手会把后面所有滑动
@@ -442,6 +447,17 @@ class MainActivity : TauriActivity() {
       MotionEvent.ACTION_MOVE -> {
         val dx = ev.rawX - swipeStartX
         val dy = ev.rawY - swipeStartY
+        // 二级页与文件查看器先认右滑返回：这一手要收页，不能拿去开抽屉。
+        // 判据问壳，页面不自己存布尔；阈值与返回键共用一份，避免两条路分叉。
+        if (!swipeBack && !swipeLocked && ev.pointerCount == 1 && s.swipeBackPageOpen() &&
+          swipeStartX <= SWIPE_BACK_EDGE_DP * resources.displayMetrics.density &&
+          dx > SWIPE_SLOP_DP * resources.displayMetrics.density &&
+          dx > kotlin.math.abs(dy) * 1.5f
+        ) {
+          swipeBack = true
+          cancelWebViewTouch(ev)
+        }
+        if (swipeBack) return true
         if (!swipeTook) {
           if (swipeLocked || ev.pointerCount > 1) return super.dispatchTouchEvent(ev)
           val slop = SWIPE_SLOP_DP * resources.displayMetrics.density
@@ -462,6 +478,18 @@ class MainActivity : TauriActivity() {
         return true
       }
       MotionEvent.ACTION_UP, MotionEvent.ACTION_CANCEL -> {
+        if (swipeBack) {
+          val dx = ev.rawX - swipeStartX
+          // 取消时不收页：手指被系统抢走就停在原状。
+          if (ev.actionMasked == MotionEvent.ACTION_UP &&
+            dx > SWIPE_BACK_DP * resources.displayMetrics.density
+          ) {
+            s.handleBack()
+          }
+          swipeBack = false
+          swipeLocked = false
+          return true
+        }
         if (swipeTook) {
           val dx = ev.rawX - swipeStartX
           // 取消时按 0 传：停在原状，不因为手指被系统抢走就顺手关掉面板。

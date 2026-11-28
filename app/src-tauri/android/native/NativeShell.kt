@@ -2654,6 +2654,13 @@ class NativeShell(
   }
 
   /**
+   * 右滑返回接管的页面：二级页、文件查看器与预览层。
+   * 抽屉与浮窗各有自己的拖拽关闭路径，不在这里抢手势。
+   */
+  fun swipeBackPageOpen(): Boolean =
+    codeViewer != null || previewOverlayOpen || panels.hasOpenPage()
+
+  /**
    * 这一手该由哪块板跟：左 = -1、右 = 1、不该接 = 0。
    *
    * 顺序是「已露出来的量 → 开合状态 → 方向」。只认布尔的话，半开的一侧不算可见，
@@ -2729,14 +2736,8 @@ class NativeShell(
     val panel = drawer ?: return
     val width = Theme.drawerWidth(activity).toFloat()
     if (open) {
-      if (!drawerOpen) {
-        drawerOpen = true
-        panel.visibility = View.VISIBLE
-        panel.render(snapshot)
-        refreshSessions(null)
-      }
-      panel.animate().translationX(0f).setDuration(ANIM_MS).start()
-      pushDrawer(width, ANIM_MS)
+      // 跟手拉开的这一路也要走 openDrawer：它负责收底栏浮窗、互斥右抽屉并同步页面布尔。
+      openDrawer()
       return
     }
     if (drawerOpen) {
@@ -2930,14 +2931,13 @@ class NativeShell(
     host.scanAdd()
   }
 
-  /** 返回键：通知页 → 日志页 → 设置页 → 右抽屉 → 左抽屉 → 交给系统。返回 true 表示已消费。 */
+  /** 返回键与右滑共用这一条链：按 View 的 Z 序自顶向下收，返回 true 表示已消费。 */
   fun handleBack(): Boolean {
-    // 原生查看器在最上面：返回键先关它，别让下面的抽屉跟着一起收。
+    // 查看器与预览层在最上面：先关它们，别让下面的抽屉跟着一起收。
     if (codeViewer != null) {
       closeCodeViewer()
       return true
     }
-    // 预览层次之：返回键先关它，别让下面的抽屉跟着一起收。
     if (previewOverlayOpen) {
       closeArtifactPreview()
       return true
@@ -2947,24 +2947,24 @@ class NativeShell(
       openProgress?.finish()
       return true
     }
-    if (chatView?.open == true) {
-      chatView?.close()
-      syncFootChrome()
-      syncHome()
-      return true
-    }
+    // 二级面板的层级高于抽屉与浮窗；聊天页在最底层，必须最后收。
     if (panels.handleBack()) return true
-    // 浮窗盖住正文、层级低于二级面板，所以排在面板之后、抽屉之前。
-    if (isLivePanelOpen()) {
-      closeLivePanel()
-      return true
-    }
     if (rightOpen) {
       closeRightDrawer()
       return true
     }
     if (drawerOpen) {
       closeDrawer()
+      return true
+    }
+    if (isLivePanelOpen()) {
+      closeLivePanel()
+      return true
+    }
+    if (chatView?.open == true) {
+      chatView?.close()
+      syncFootChrome()
+      syncHome()
       return true
     }
     return false

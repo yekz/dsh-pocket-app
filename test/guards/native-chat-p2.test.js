@@ -37,13 +37,13 @@ test('聊天 View 继承 FrameLayout 并持有 ShellActions', () => {
   assert.match(chatView, /class NativeChatView\(private val activity: Activity, private val shell: ShellActions\)\s*:\s*FrameLayout\(activity\)/);
 });
 
-test('NativeShell 挂聊天 View 并在返回键链中优先消费', () => {
+test('NativeShell 挂聊天 View，返回键按 Z 序先收二级面板', () => {
   assert.match(shell, /NativeChatView\(/, '要实例化聊天 View');
   const back = shell.slice(shell.indexOf('fun handleBack()'));
-  const chatPos = back.indexOf('chatView');
+  const chatPos = back.indexOf('chatView?.open');
   assert.ok(chatPos > 0, 'handleBack 要引用聊天 View');
-  const panelsPos = back.indexOf('panels');
-  assert.ok(panelsPos > chatPos, '返回键要先关聊天 View，再交二级面板');
+  const panelsPos = back.indexOf('panels.handleBack()');
+  assert.ok(panelsPos > 0 && panelsPos < chatPos, '二级面板盖在聊天页之上，返回键先收面板');
 });
 
 test('SSE 客户端按 port 选回环 IP，不写死 127.0.0.1', () => {

@@ -128,6 +128,9 @@ internal class PanelController(
 
   fun isNotifyOpen(): Boolean = notifyOpen
 
+  /** 右滑返回的页判据：任一二级页开着就把手势交给返回链，不去开抽屉。 */
+  fun hasOpenPage(): Boolean = notifyOpen || crashOpen || logOpen || settingsOpen
+
   /** 返回键：通知页 → 崩溃页 → 日志页 → 设置页 → 交给 NativeShell 关抽屉。 */
   fun handleBack(): Boolean {
     if (notifyOpen) {
