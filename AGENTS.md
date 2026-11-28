@@ -25,7 +25,7 @@
 
 1. **先读再写，先规划再动代码。** 改动超过两个文件、或碰到认证 / 隧道 / relay / 构建流程，先在回复里列步骤与验证方式；不要边猜边改。
 2. **测试先红。** 修 bug 先补一个当前会失败的 `node:test` 用例，再改实现让它转绿；新能力先写验收用例。测试跑不起来或只跑一部分，不算完成。
-3. **SSOT：一个事实只有一个家。** 端口、路径、端点名、帧格式、密码规则等写入 `contracts/domains/*.json`，JS、客户端副本与 Rust / Kotlin 常量由 `npm run gen:contracts` 生成；生成物禁手改，改事实只改域文件。其余代码引用常量，文档只解释、不复制数字。归属表见 [ARCHITECTURE §5](docs/ARCHITECTURE.md)。`test/guards/ssot.test.js` 拦已知重复，`npm run audit:ssot -- --strict` 拦新增漂移。
+3. **SSOT：一个事实只有一个家。** 已在契约中定义的事实以契约源为准，归属表见 [ARCHITECTURE §5](docs/ARCHITECTURE.md)。尚未契约化的事实暂以 lib 常量为真源，须在归属表标注。契约生成物由 `npm run gen:contracts` 生成；生成物禁手改，改事实只改域文件。其余代码引用常量，文档只解释、不复制数字。`test/guards/ssot.test.js` 拦已知重复，`npm run audit:ssot -- --strict` 拦新增漂移。
 4. **文档不复述代码，过时的结论直接改写。** 文档写「为什么」和「怎么判断」；函数签名、字段清单以源码为准，改了源码就顺手改引用它的文档。不在旧结论下面追加「更新：……」，也不保留“以前是这样”——历史在 git 与 PITFALLS 里。
 5. **待办只留未完成。** 做完就从 `docs/待办.md` 删除，不写「已完成」；新疑点当场入表，状态只用 未开始 / 进行中 / 受阻 / 搁置。
 6. **同一个坑踩两次，回写 PITFALLS。** 第二次遇到同一现象时（跨会话、跨工具、跨任务均算），在 [CHANGE_CHECKLIST-PITFALLS](docs/CHANGE_CHECKLIST-PITFALLS.md) 加一条：现象、根因、判据/姿势。回写前查重：命中既有条目只在原条目补复发标记，禁另起一条。禁只留在会话或 IDE 私有记忆（不留仓库 = 其它工具下等于不存在）。
