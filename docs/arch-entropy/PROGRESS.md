@@ -30,7 +30,7 @@
 
 ## 概念清单（处数 >1 为候选）
 
-native 端点 28 · PIN 10 · relay 端口 6+ · 安装命令 6+ · token cookie 6 · 3080/3081 5 · 布局键 5 · 预览扩展名 5 · 单图上限 5+3 · 通道名 5 · 版本号 4 · 移动端钩子 4+3 · 版本比较 3 · 通知类型 3 · 积分/关键词 2 · settings 路径 2
+native 端点 28 · relay 端口 6+ · 安装命令 6+ · token cookie 6 · PIN 8（round 1 由 10 降，剩 lib/index.js PIN_RE 等）· 3080/3081 5 · 布局键 5 · 预览扩展名 5 · 单图上限 5+3 · 通道名 5 · 版本号 4 · 移动端钩子 4+3 · 版本比较 3 · 通知类型 3 · 积分/关键词 2 · settings 路径 2
 
 单源已收口：RPC 端点表 1（`client/api.js`，`lib/web-rpc.js` 跨层例外复用）、relay 帧格式 1（`lib/relay-protocol.mjs`）、LAN IP 1（`lib/ip.mjs`）。
 
@@ -64,7 +64,7 @@ native 端点 28 · PIN 10 · relay 端口 6+ · 安装命令 6+ · token cookie
 6. Rust 内嵌 JS 与 `app/src` UI + 更新检查分叉（`shortModel`/`platformClass`/`render`/`checkUpdate` 成对重复）。
 
 ### P1
-1. PIN 文案与生成值冲突：`client/pocket-locales.js:49,170` 写 8 位，生成值 16 位（`contracts/domains/pin.json`）。
+1. ~~PIN 文案与生成值冲突~~ —— round 1 已合，移除。残留：`lib/index.js` 的 `PIN_RE` `{8,64}` 未收敛（含他人 WIP，下轮评估）。
 2. SSOT 权威口径分裂：`AGENTS.md:28` 称全部写入 contracts 并生成，`docs/ARCHITECTURE.md:158-195` 却把大量同类事实真源写成 `lib/*.mjs` 常量 + 守卫比对。
 3. CI 不跑原生测试：240 个 Rust `#[test]` 与全部 Kotlin 代码无 CI 执行入口。
 4. 真机测试内 `t.skip`：`test/local/lan-public-access.test.js:111,120,129` 与铁律「失败必须红灯」冲突。
@@ -87,15 +87,25 @@ native 端点 28 · PIN 10 · relay 端口 6+ · 安装命令 6+ · token cookie
 
 ## 已合批次
 
-（空）
+### round 1 · PIN 事实单源（已合，独立复审 PASS）
+
+- 改动：`client/pocket-locales.js` resetBody zh/en 自动密码位数 8→16；`bin/dsh-pocket.mjs` 的 `MIN_PIN_LENGTH` 改引生成物 `MIN_LENGTH`；`test/guards/pin-copy.test.js` 补 2 个守卫；重建 `client/client.js` 产物。ADR-001 记录决策。
+- 三分区各自提交后串行合并：A `e1df487`、B `e07c4bc`、C `89d0b73`，合入提交 `45c9a54`/`41ee512`/`e84fca4`；账本修复 `db32504`、产物 `e066d35`。
+- 五指标前后：循环依赖 2→2、跨层违规 0→0、导出面按文件作用域不变（locales 3、cli 5 前后一致）、PIN 概念实现处 10→8（消除 locales 两处硬编码）、重复实现数 42→42。批次未碰 Kotlin/分层/生成物。
+- 验证：`npm run check` exit 0（全量用例绿）；pin-copy 6/6、ssot 13/13、cli-auth 7/7；`gen:contracts --check` 与 `audit:ssot --strict` 均 exit 0。独立复审子 agent 判定 PASS，0 阻塞项。
+- 删除：无。
+- 合后修复：账本原写死用例数触发 ssot 守卫，已改为不写数字；client.js 随文案重建。
+- 环境处置：治理 worktree 与三个分区 worktree 从 `.agents/worktrees/`（路径含 `/.agents/`，触发 check.test.js 的环境断言）迁到 `/private/tmp/dsh-arch-entropy-fresh` 与主仓同级。commit `e066d35`。
 
 ## 已确认 ADR
 
-（空。项目无 ADR 目录与固定格式；最接近的载体是 `docs/方案/YYYY-MM-DD-中文标题.md`，仅 6/52 篇带状态字段。跨轮不可逆决策写在此处，位置随项目规范。）
+- `ADR-001-PIN事实单源.md`（round 1）：PIN 事实唯一来源是 `contracts/domains/pin.json`，经生成物导出；文案位数与 CLI 最短长度都必须引用生成值。后续轮次照此执行。
 
 ## 开放待确认
 
 - 启动基线选 `origin/main` 而非 `arch-entropy-work`（后者有 12 批历史治理，13 ahead / 3 behind）。用户已在点火批准中确认「两支保留不动，从当前 main HEAD 新建」。
 - 覆盖率 TOLERANCE=0.5 是否保留：属 P1 修复项，需确认「只升不降」口径后再改。
+- 复审残留（非阻塞，下轮候选）：守卫只切片 `resetBody`，把「随机 8 位」写进 `resetDone` 或 `resetIntro` 仍可绕过；ssot 文档计数正则漏掉本账的「240 个 #[test]」。
+- `lib/index.js` 的 `PIN_RE` 硬编码 `{8,64}` 未收敛（该文件有他人 WIP，按协作铁律本批不碰）。
 
-基线 · armed
+round 1/24 · armed
