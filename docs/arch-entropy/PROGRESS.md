@@ -178,4 +178,14 @@ native 端点 28 · relay 端口 6+ · 安装命令 6+ · token cookie 6 · PIN 
 - 冻结点未碰：contracts/ 与生成物零 diff。
 - 新发现（防下轮误判）：client 侧仍有同事实硬编码——`client/index.jsx:516-517` 的 `minLength:8/maxLength:64`、`client/pocket-locales.js:78,205` 的「8–64 位/8–64 chars」提示、`lib/proxy.mjs:584` 登录页 `minlength="8" maxlength="64"`。这些在基线已存在、本批未新增；client 已有 `contracts.generated.js` 可用，无需反向 import lib。改 client/index.jsx 后须重建 client.js（铁律 8）。建议单独批次。
 
-round 8/24 · armed
+### round 9 · 自定义 PIN 长度边界 UI 层单源（已合，独立复审 PASS）
+
+- 改动：`client/api.js` 从 contracts.generated.js 转出 MIN/MAX_LENGTH；`client/index.jsx` 输入框属性与注释、`client/pocket-locales.js` 中英提示文案、`lib/proxy.mjs` 登录页属性都改用常量；重建 `client/client.js`。ADR-009 记录决策。承接 ADR-008。
+- 三分区各自提交后串行合并：A `a7063f`、B `b2584a`、C `b90aa6`。合后回测发现守卫笔误（未定义变量 loginInputLine）当场修复；产物重建单独提交。复审发现 `lib/settings.mjs:251` 注释仍写 8–64，按铁律 7 改为引用契约。
+- 五指标前后：循环依赖 2→2、跨层违规 0→0（client 仍不 import lib，仅指向生成物门面）、导出面 +2（api.js 转出两常量）、重复实现数 40→40、单概念「自定义 PIN 长度边界实现处」在 UI 层 3 处收敛到契约。
+- 验证：`npm run check` exit 0（全量绿）；pin-ui-bounds 14/14、proxy 44/44、分层 6/6、产物新鲜度 2/2；独立复审 PASS 0 阻塞。复审实测契约 minLength 改 6 后：基线 UI 层不跟随（输入框拒 6 位、文案写 8–64），HEAD UI 层跟随。四种变异（index.jsx/locale/proxy/api.js 改回写死或删转出）均触发对应守卫失败。
+- 删除：UI 层四处写死的 8–64 边界字面量。
+- 冻结点未碰：contracts/ 与三端生成物内容零 diff；client/client.js 随源码重建。
+- 复审非阻塞观察（下轮参考）：守卫与 `test/proxy.test.js:631` 钉住当前值 8/64，契约改值需同步更新；`pocket-locales.js` 直连生成物而 `index.jsx` 走 api.js 门面，路径略不一致但不影响正确性。
+
+round 9/24 · armed
