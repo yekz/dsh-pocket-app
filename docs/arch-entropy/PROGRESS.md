@@ -261,4 +261,13 @@ native 端点 28 · relay 端口 6+ · 安装命令 6+ · token cookie 6 · PIN 
 - 判收敛：无适合在自动循环内安全闭环且可本机完整验证的候选。剩余项需用户决策或跨语言重构。治理成果（round 5-16）仍在治理分支，领先 main 113 提交，未合并、未发版。
 - 下一步：向用户报告治理边界，请其决定剩余项处理方式（合并发版 / 处理需决策项 / 结束循环进 FINAL）。
 
+### round 17（续）· 治理成果发版与重扫确认
+
+- 用户确认「合并治理成果并发新版」。治理分支 round 5-17 合入 main（提交 `5d249f1`，无冲突）；因线上已有 0.3.277（另一会话发布），本版避撞发 0.3.278。
+- 门禁：`npm run check` 3080/3080、`cargo test --lib` 240/240、`cargo check --target aarch64-linux-android` EXIT 0。APK sha256 `6bba5d90...`，线上 update.json 核验一致，已推 origin（`5cd42cc..eb4ccd0`）。模拟器原生 UI 与数据通道正常，截图受模拟器横竖屏元数据错位影响未完整捕获 WebView 正文，已如实记入 `docs/审计/2026-11-28-发版记录-0.3.278.md`。
+- 治理分支已 fast-forward 到 main（`eb4ccd0`，0/0），账本与 ADR 随合并进入 main。
+- 重扫确认：SCC 2 / 跨层 0 / 导出面不变 / SSOT 全绿；`/tmp/dupscan.mjs` 全仓 lib/ 函数体哈希比对，精确重复仍只剩 `dropTimers` 1 组（闭包绑定，参数化后复杂性扩散，Deletion Test 不过）。
+- 判收敛：可自动闭环的重复/单源候选已耗尽。候选池剩余 P0 2 项（Rust 内嵌 JS 分叉、lib.rs layout key，跨语言结构障碍）、P1 5 项（CI 原生测试、t.skip、覆盖率容差、Android import 环、铁律 12/22，均需用户决策或跨语言重构）。无适合在自动循环内安全闭环且可本机完整验证的批次。
+- 下一步：待用户裁定——处理需决策项 / 强行跨语言重构 / 结束循环写 FINAL 收尾。
+
 round 17/24 · armed
