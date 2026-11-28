@@ -71,6 +71,8 @@ test('自定义 PIN 校验文案的长度边界取自契约常量', () => {
   assert.ok(msg, '找不到自定义 PIN 校验错误文案');
   const errText = msg[0];
   assert.doesNotMatch(errText, /8[–—-]64 (?:位|characters)/, '错误文案不应写死 8–64 位或 8–64 characters');
-  assert.match(errText, /`[^`]*\$\{MIN_LENGTH\}[^`]*\$\{MAX_LENGTH\}[^`]*`/, '错误文案应由 MIN_LENGTH 与 MAX_LENGTH 拼接');
+  const usesTemplate = /`[^`]*\$\{MIN_LENGTH\}[^`]*\$\{MAX_LENGTH\}[^`]*`/.test(errText);
+  const usesConcat = /MIN_LENGTH[\s\S]*MAX_LENGTH/.test(errText) && /[^。\n]*'\s*\+\s*MIN_LENGTH/.test(errText);
+  assert.ok(usesTemplate || usesConcat, '错误文案应由 MIN_LENGTH 与 MAX_LENGTH 拼接（模板插值或字符串拼接均可）');
   assert.match(src, /import \{(?=[^}]*\bMIN_LENGTH\b)(?=[^}]*\bMAX_LENGTH\b)[^}]*\} from '\.\/pin\.mjs'/, '应从 ./pin.mjs 导入 MIN_LENGTH 与 MAX_LENGTH');
 });
