@@ -67,12 +67,14 @@ test('CLI 自定义密码最短长度取自 MIN_LENGTH，不写死 8', () => {
 
 test('自定义 PIN 校验文案的长度边界取自契约常量', () => {
   const src = read('lib/index.js');
-  const msg = src.match(/密码必须是[^\n]*PIN must be[^\n]*/);
+  // 取整行而非从「密码必须是」起，才能覆盖模板插值时行首的反引号。
+  const msg = src.match(/^[^\n]*密码必须是[^\n]*PIN must be[^\n]*$/m);
   assert.ok(msg, '找不到自定义 PIN 校验错误文案');
   const errText = msg[0];
   assert.doesNotMatch(errText, /8[–—-]64 (?:位|characters)/, '错误文案不应写死 8–64 位或 8–64 characters');
-  const usesTemplate = /`[^`]*\$\{MIN_LENGTH\}[^`]*\$\{MAX_LENGTH\}[^`]*`/.test(errText);
-  const usesConcat = /MIN_LENGTH[\s\S]*MAX_LENGTH/.test(errText) && /[^。\n]*'\s*\+\s*MIN_LENGTH/.test(errText);
+  const usesTemplate = /\$\{MIN_LENGTH\}[^\n]*\$\{MAX_LENGTH\}/.test(errText)
+    && /`[^`]*密码必须是/.test(errText);
+  const usesConcat = /MIN_LENGTH[^\n]*MAX_LENGTH/.test(errText) && /'\s*\+\s*MIN_LENGTH/.test(errText);
   assert.ok(usesTemplate || usesConcat, '错误文案应由 MIN_LENGTH 与 MAX_LENGTH 拼接（模板插值或字符串拼接均可）');
   assert.match(src, /import \{(?=[^}]*\bMIN_LENGTH\b)(?=[^}]*\bMAX_LENGTH\b)[^}]*\} from '\.\/pin\.mjs'/, '应从 ./pin.mjs 导入 MIN_LENGTH 与 MAX_LENGTH');
 });
