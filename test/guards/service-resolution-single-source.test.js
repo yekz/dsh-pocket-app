@@ -222,3 +222,52 @@ test('throwing ctx 下原生建会话回 controller-unavailable，不漏 inject 
     '必须走既有编码兜底，不冒充建会话成功',
   );
 });
+
+/** 桌面探测段落：const isDesktop 定义前后，含服务解析与 Electron 特征判断。 */
+function desktopProbeBlock(src) {
+  const marker = src.indexOf('const isDesktop');
+  assert.ok(marker >= 0, 'lib/index.js 必须有 const isDesktop 桌面探测段落');
+  const end = src.indexOf('if (isDesktop)', marker);
+  assert.ok(end > marker, 'lib/index.js 桌面探测段落必须以 if (isDesktop) 收口');
+  return src.slice(Math.max(0, marker - 700), end);
+}
+
+/** 裸调 ctx.get?.('name')，容忍引号与空格；同时覆盖 ctx.get('name') 形态。 */
+const bareGetOf = (name) => new RegExp(
+  `\\bctx\\s*\\??\\.\\s*get\\s*(?:\\?\\.)?\\s*\\(\\s*['"]${name}['"]\\s*\\)`
+);
+
+test('lib/index.js 桌面探测不裸调 ctx.get 取服务', () => {
+  const src = stripComments(read('lib/index.js'));
+  assert.ok(src, '必须能读到 lib/index.js 源码');
+  for (const name of ['desktopProfiles', 'desktopPnpm']) {
+    assert.equal(
+      bareGetOf(name).test(src),
+      false,
+      `lib/index.js 不得裸调 ctx.get?.('${name}')：cordis 未 inject 时会抛异常`,
+    );
+  }
+  assert.match(
+    desktopProbeBlock(src),
+    /\bserviceOf\s*\(\s*ctx\s*\)/,
+    '桌面探测段落必须通过 serviceOf(ctx) 解析 desktopProfiles / desktopPnpm',
+  );
+});
+
+test('serviceOf 取不到服务返回 null 而不是 undefined', async () => {
+  const { serviceOf } = await serviceModule();
+  assert.equal(
+    serviceOf({})('desktopProfiles'),
+    null,
+    '空 ctx 取不到 desktopProfiles 必须回 null，不能回 undefined',
+  );
+});
+
+test('桌面探测判据用 !== null 而不是 !== undefined', () => {
+  const probe = desktopProbeBlock(stripComments(read('lib/index.js')));
+  const offsets = ['desktopProfiles', 'desktopPnpm'].map((n) => probe.indexOf(n)).filter((i) => i >= 0);
+  assert.ok(offsets.length > 0, '桌面探测段落必须出现 desktopProfiles 或 desktopPnpm');
+  const criterion = probe.slice(Math.min(...offsets));
+  assert.match(criterion, /!==\s*null/, '桌面探测服务判据必须用 !== null：serviceOf 取不到回 null');
+  assert.doesNotMatch(criterion, /!==\s*undefined/, '桌面探测服务判据不得沿用 !== undefined');
+});
