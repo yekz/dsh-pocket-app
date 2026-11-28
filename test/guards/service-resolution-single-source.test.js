@@ -23,7 +23,8 @@ const CONSUMERS = [
   'lib/native-new-session.mjs',
 ];
 // lib/ 下的端点从 './native/service.mjs' 导入；lib/native/ 下的从 './service.mjs' 导入。
-const SHARED_IMPORT_PATHS = ['./native/service.mjs', './service.mjs'];
+// CONSUMERS 全在 lib 根层，共享模块位于 lib/native/service.mjs，正确路径只有一条。
+const SHARED_IMPORT_PATHS = ['./native/service.mjs'];
 const escapeRegExp = (s) => s.replace(/[.*+?^${}()|[\]\\]/g, '\\$&');
 // 全局正则：一次数出同一文件里所有内联 svc，index.js 有两处也要报全。
 const INLINE_SVC = /\b(?:const|let|var)\s+svc\s*=\s*(?:async\s*)?(?:\([^)]*\)|[\w$]+)\s*=>/g;
@@ -120,7 +121,7 @@ for (const file of CONSUMERS) {
     ).test(src));
     assert.ok(
       imported,
-      `${file} 必须 import { serviceOf } from './native/service.mjs'（lib/native/ 下用 './service.mjs'），引号风格不限`,
+      `${file} 必须 import { serviceOf } from './native/service.mjs'（lib 根层消费方），引号风格不限`,
     );
   });
 }
