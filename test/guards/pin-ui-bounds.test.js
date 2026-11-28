@@ -90,7 +90,7 @@ test('proxy.mjs 登录页密码框用 MIN_LENGTH 与 MAX_LENGTH 插值', () => {
   const line = proxySrc.split('\n').find((l) => l.includes('id="current-password"'));
   assert.ok(line, '找不到登录页密码输入框');
   assert.match(line, /\$\{MIN_LENGTH\}/, '登录页密码框必须插值 ${MIN_LENGTH}');
-  assert.match(loginInputLine, /\$\{MAX_LENGTH\}/, '登录页密码框必须插值 ${MAX_LENGTH}');
+  assert.match(line, /\$\{MAX_LENGTH\}/, '登录页密码框必须插值 ${MAX_LENGTH}');
 });
 
 test('proxy.mjs 从 ./generated/contracts.mjs 导入 MIN_LENGTH 与 MAX_LENGTH', () => {
