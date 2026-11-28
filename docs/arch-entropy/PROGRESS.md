@@ -190,7 +190,7 @@ native 端点 28 · relay 端口 6+ · 安装命令 6+ · token cookie 6 · PIN 
 
 ### round 10 · ID 校验助手单源（已合，独立复审 PASS）
 
-- 改动：新建 `lib/id-validator.mjs` 导出 `isValidId`/`MAX_ID_LENGTH=200`；`lib/archive.mjs` 的 `validSessionId` 与 `lib/native-new-session.mjs` 的 `validWorkspaceId`/`validAgentPreset` 保留具名导出改为薄包装 `return isValidId(value);`；新建 `test/guards/id-validator-single-source.test.js`（22 用例）。ADR-010 记录决策。
+- 改动：新建 `lib/id-validator.mjs` 导出 `isValidId`/`MAX_ID_LENGTH=200`；`lib/archive.mjs` 的 `validSessionId` 与 `lib/native-new-session.mjs` 的 `validWorkspaceId`/`validAgentPreset` 保留具名导出改为薄包装 `return isValidId(value);`；新建 `test/guards/id-validator-single-source.test.js`。ADR-010 记录决策。
 - 三分区各自提交后串行合并：A `c6775be`、B `be1029a`、C `66732e2`。合后守卫 22/22、check 全绿，无需额外修复。复审后修正 ADR-010 措辞（行为等价由行为用例保证，不加脆弱的文本断言）。
 - 五指标前后：循环依赖 2→2、跨层违规 0→0、导出面 +1（id-validator 两个导出）、重复实现数 40→39（ID 校验组 3→1）、单概念「ID 校验实现处」3→1。
 - 验证：`npm run check` exit 0（全量绿）；新守卫 22/22、archive 5/5、native-new-session 全绿；独立复审 PASS 0 阻塞。复审实测长度漂移：基线只改一处 200→64 会导致三处校验行为分叉，HEAD 只改 MAX_ID_LENGTH 一处即可。四类变异（archive 改回内联、native 删 import、isValidId 去控制字符判断、包装改 const）均触发对应守卫失败。45 组行为对比 0 mismatch。
