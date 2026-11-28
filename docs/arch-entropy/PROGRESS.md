@@ -108,6 +108,7 @@ native 端点 28 · relay 端口 6+ · 安装命令 6+ · token cookie 6 · PIN 
 - 复审残留（非阻塞，下轮候选）：守卫只切片 `resetBody`，把「随机 8 位」写进 `resetDone` 或 `resetIntro` 仍可绕过；ssot 文档计数正则漏掉本账的「240 个 #[test]」。
 - `lib/index.js` 的 `PIN_RE` 硬编码 `{8,64}` 未收敛（该文件有他人 WIP，按协作铁律本批不碰）。
 - **复发坑（round 1、round 3 各一次）**：在 `docs/arch-entropy/PROGRESS.md` 写「N tests / N 个用例」会触发 `test/guards/ssot.test.js` 的「文档不写死测试数量」守卫。记账只写「全量绿」，具体读数放聊天汇报，不进文档。两轮都当场修复，无遗留红灯。
+- P0-4 运行时残留（round 5 复审观察，未改）：`lib/proxy.mjs:432` 仍有 `const TOKEN_COOKIE = 'dsh_pocket_token'` 本地字面量未 import 生成物，`test/guards/relay-contract.test.js` 只比对它等于 Kotlin 生成值。§5 写「唯一出处＝契约源+生成物」是 ADR-005 决策口径，运行时仍是受守卫约束的副本。ADR-005 明禁改运行时，留待单独批次并先解守卫口径。
 
 ### round 2 · HTTP JSON 响应助手单源（已合，独立复审 PASS）
 
@@ -140,4 +141,13 @@ native 端点 28 · relay 端口 6+ · 安装命令 6+ · token cookie 6 · PIN 
 - 删除：无。
 - 联动：round 1-4 治理成果于 2026-11-28 随 0.3.276 发版合入 main（`e65fc98`）并推送；治理分支已 fast-forward 到 main。
 
-round 4/24 · armed
+### round 5 · SSOT 文档口径统一（已合，独立复审 PASS）
+
+- 改动：`docs/ARCHITECTURE.md` §5 归属表 5 行真源改为契约源+生成物，未契约化项标注；`AGENTS.md:28` 铁律 3 删去枚举式绝对断言；新建 `test/guards/ssot-doc-alignment.test.js` 钉住文档归属与契约键一致。ADR-005 记录决策。
+- 三分区各自提交后串行合并：A `c2e3a29`、B `095d947`、C `97c1ca1`，合入三 merge 提交；守卫修复与加固另提交。
+- 五指标前后：循环依赖 2→2、跨层违规 0→0、导出面不变、重复实现数 40→40、单概念实现数不变。本轮量化指标「归属表契约化事实标注准确率」由 1/5 → 5/5（复审逐条核实 ports.upstream/ports.proxy/tokenCookie/pin 四键均真实存在于契约，PIN_RE/COOKIE_MAX_AGE/端口重试确实未契约化）。
+- 验证：`npm run check` exit 0（全量绿）；新守卫 11/11、文档守卫 22/22；独立复审 PASS 0 阻塞。复审给 2 条守卫盲区观察，当场加固：① LIB_ONLY_SOURCE 恢复反引号兼容；② 新增「归属表声称的契约键必须真实存在」用例。变异测试：改回 lib-only、改回旧铁律措辞、删未契约化标记、声称 PIN_RE 来自契约——四种变异均触发对应用例失败。
+- 删除：无。冻结点（contracts/、生成物、运行时代码）未碰。
+- 联动：round 1-4 已随 0.3.276 发版合入 main 并推送；治理分支已 ff 到 main，round 4 记账已补录。
+
+round 5/24 · armed
