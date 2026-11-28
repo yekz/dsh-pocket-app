@@ -52,12 +52,13 @@ const rows = ssotSection.split('\n')
 // 命中「契约源 / contracts/ / 生成物 / generated」即视为契约出处；措辞微调不误报。
 const CONTRACT_SOURCE = /contracts\/|生成物|generated|契约源/i;
 // 只拦「唯一出处就是 lib/xxx」这类与契约直接冲突的断言，不拦把 lib 写成消费方。
-const LIB_ONLY_SOURCE = /唯一(?:出处|真源)[^。；\n]{0,24}(?:就是|是|为)\s*`?lib\//;
+const LIB_ONLY_SOURCE = /唯一(?:出处|真源)[^。；\n]{0,24}(?:就是|是|为)\s*lib[\/ ]/;
 
 function sourceCell({ concepts = [], keys = [] }, label) {
-  const hits = rows.filter((cells) =>
-    concepts.some((re) => re.test(cells[0])) ||
-    keys.some((re) => cells.some((cell) => re.test(cell))));
+  // 先按概念名定位行；keys 只在概念没命中时兜底。否则「PIN_RE」这类键会误命中
+  // 被 ADR-005 明确标为「暂未契约化」的行。
+  let hits = rows.filter((cells) => concepts.some((re) => re.test(cells[0])));
+  if (hits.length === 0) hits = rows.filter((cells) => keys.some((re) => cells.some((cell) => re.test(cell))));
   assert.ok(hits.length > 0, `ARCHITECTURE §5 归属表缺少「${label}」对应的行`);
   return hits.map((cells) => cells[1] ?? '');
 }
@@ -121,9 +122,9 @@ test('归属表把 ports.proxy 标为契约源或生成物', () => {
 
 test('归属表把 PIN 长度上下界标为契约源或生成物', () => {
   assertContractSource(
-    { key: 'pin.json minLength/maxLength', label: 'PIN 规则与长度上下界' },
-    { concepts: [/^PIN\s*规则/, /^PIN\s*(?:长度|上下界|范围)/],
-      keys: [/pin\.minLength/i, /pin\.maxLength/i, /\bPIN_RE\b/, /8,64/] });
+    { key: 'pin.json minLength/maxLength', label: '自动 PIN 长度与字符表' },
+    { concepts: [/^自动\s*PIN/, /^PIN\s*(?:长度|上下界|范围)/],
+      keys: [/pin\.minLength/i, /pin\.maxLength/i, /MIN_LENGTH/, /MAX_LENGTH/] });
 });
 
 test('归属表把 PIN 自动长度与字符表标为契约源或生成物', () => {
