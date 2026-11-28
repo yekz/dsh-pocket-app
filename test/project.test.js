@@ -4,7 +4,10 @@
 import { test } from 'node:test';
 import assert from 'node:assert/strict';
 import path from 'node:path';
-import { foldProject, foldGitStatus, emptyProject } from '../lib/project.mjs';
+import { mkdtempSync, mkdirSync, writeFileSync, rmSync } from 'node:fs';
+import { tmpdir } from 'node:os';
+import { execFileSync } from 'node:child_process';
+import { foldProject, foldGitStatus, emptyProject, createProjectSource } from '../lib/project.mjs';
 
 test('主工作树 + 普通分支：branch 取分支名，linked 为 false', () => {
   const cwd = '/repo/sub';
@@ -138,16 +141,60 @@ test('foldProject 把 Git 文件坐标补成绝对路径与文件名', () => {
     toplevel: '/repo\n',
     gitDir: '/repo/.git\n',
     commonDir: '/repo/.git\n',
-    status: 'M  src/a.js\0 M docs/b.md\0',
+    status: 'M  sub/src/a.js\0 M sub/docs/b.md\0 M outside.txt\0',
   });
+  assert.equal(got.git.staged[0].path, 'src/a.js');
   assert.equal(got.git.staged[0].abs, path.join('/repo/sub', 'src/a.js'));
   assert.equal(got.git.staged[0].display, 'a.js');
+  assert.equal(got.git.changed[0].path, 'docs/b.md');
   assert.equal(got.git.changed[0].abs, path.join('/repo/sub', 'docs/b.md'));
   assert.equal(got.git.changed[0].display, 'b.md');
+  assert.equal(got.git.staged.length + got.git.changed.length, 2, 'cwd 外的文件不列');
 });
 
 test('emptyProject 给完整 Git 字段，Kotlin 解析不必猜', () => {
   assert.deepEqual(emptyProject('还没有打开会话').git, {
     staged: [], changed: [], truncated: false, error: '',
   });
+});
+
+/** 真实 git 仓库：不注入命令输出，直接跑 git，拦住「命令参数非法」这类盲区。 */
+function makeGitRepo() {
+  const root = mkdtempSync(path.join(tmpdir(), 'pocket-git-'));
+  const sub = path.join(root, 'sub');
+  mkdirSync(sub);
+  writeFileSync(path.join(sub, 'a.txt'), 'a\n');
+  writeFileSync(path.join(root, 'outside.txt'), 'o\n');
+  const git = (cwd, args) => execFileSync(
+    'git', ['-c', 'user.email=a@b', '-c', 'user.name=x', ...args],
+    { cwd, encoding: 'utf8', stdio: ['ignore', 'pipe', 'pipe'] },
+  );
+  git(root, ['init', '-q']);
+  git(root, ['add', '.']);
+  git(root, ['commit', '-qm', 'init']);
+  return { root, sub, git };
+}
+
+test('真实 git 仓库：loadProject 取到 staged / changed，路径相对会话 cwd', async () => {
+  const { root, sub, git } = makeGitRepo();
+  try {
+    writeFileSync(path.join(sub, 'a.txt'), 'a\nstaged\n');
+    git(sub, ['add', 'a.txt']);
+    writeFileSync(path.join(sub, 'a.txt'), 'a\nstaged\nworktree\n');
+    writeFileSync(path.join(root, 'outside.txt'), 'o\noutside cwd\n');
+    const warns = [];
+    const source = createProjectSource({
+      listSummaries: async () => [{ sessionId: 's1', cwd: sub }],
+      log: { warn: (m) => warns.push(m) },
+    });
+    const got = await source.loadProject('s1');
+    assert.equal(got.error, '', warns.join('\n'));
+    assert.equal(got.git.error, '', warns.join('\n'));
+    assert.deepEqual(got.git.staged.map((r) => r.path), ['a.txt']);
+    assert.deepEqual(got.git.changed.map((r) => r.path), ['a.txt']);
+    assert.equal(got.git.staged[0].abs, path.join(sub, 'a.txt'));
+    assert.equal(got.git.changed[0].abs, path.join(sub, 'a.txt'));
+  } finally {
+    rmSync(root, { recursive: true, force: true });
+  }
 });
