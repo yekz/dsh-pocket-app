@@ -16,6 +16,6 @@ round 0 侦察与 round 10 复核实测：三个函数体逐字节一致（去�
 
 - 不删三个具名导出：测试直接 import 它们，`native-new-session-wiring.test.js:67` 还要求 `validAgentPreset` 为 `export function` 形式。薄包装满足这两点。
 - 不改 `MAX_LEN=200` 与控制字符表（行为等价）。
-- 新增守卫：断言三个文件不再各自重复完整函数体、都 import `isValidId`；`isValidId` 函数体与历史三份一致。
+- 新增守卫：断言三个文件不再各自重复完整函数体、都 import `isValidId`、包装函数为 `return isValidId(value);`，并用行为用例钉住 `isValidId` 的语义（真/空/200 边界/控制字符/非字符串）。行为等价由这些用例保证，不另加脆弱的函数体文本断言。
 - Deletion Test：拿掉共享助手后，校验逻辑扩散回三个包装函数——复杂性扩散，故保留。
 - 五指标中的「ID 校验实现处」由 3 降为 1。
