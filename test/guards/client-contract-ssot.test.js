@@ -8,16 +8,29 @@ const root = new URL('../../', import.meta.url);
 const read = (path) => readFileSync(new URL(path, root), 'utf8');
 const api = await import(new URL('client/api.js', root).href);
 const pocket = await import(new URL('client/pocket-locales.js', root).href);
+const generated = await import(new URL('lib/generated/contracts.mjs', root).href);
 
 test('退出登录端点与布局存储键由 client/api.js 单点导出', () => {
   assert.equal(api.LOGOUT_PATH, '/__dsh-pocket/logout');
   assert.equal(api.LAYOUT_STORAGE_KEY, 'dsh-pocket.layout');
 });
 
-test('lib/proxy.mjs 的退出登录路径字面量与 client/api.js 常量等值', () => {
-  const src = read('lib/proxy.mjs');
-  const matches = [...src.matchAll(/LOGOUT_PATH\s*=\s*(['"])([^'"]+)\1/g)].map((m) => m[2]);
-  assert.deepEqual([...new Set(matches)], [api.LOGOUT_PATH], '两侧退出登录路径必须等值');
+test('退出登录端点由契约生成，proxy 与 client 同源', () => {
+  const proxy = read('lib/proxy.mjs');
+  assert.match(
+    proxy,
+    /import\s*\{[^}]*\bLOGOUT_PATH\b[^}]*\}\s*from\s*'\.\/generated\/contracts\.mjs'/,
+    'proxy 必须从 ./generated/contracts.mjs 导入 LOGOUT_PATH',
+  );
+  assert.doesNotMatch(proxy, /const\s+LOGOUT_PATH\s*=/, 'proxy 不得自带 LOGOUT_PATH 字面量定义');
+  const client = read('client/api.js');
+  assert.match(
+    client,
+    /import\s*\{[^}]*\bLOGOUT_PATH\b[^}]*\}\s*from\s*'\.\/contracts\.generated\.js'/,
+    'client/api.js 必须从 ./contracts.generated.js 导入 LOGOUT_PATH',
+  );
+  const protocol = JSON.parse(read('contracts/domains/protocol.json'));
+  assert.equal(protocol.logoutPath, generated.LOGOUT_PATH, '契约域文件 logoutPath 必须等于生成物 LOGOUT_PATH');
 });
 
 test('index.jsx 不写死退出登录路径与端口兜底，只引用常量与 status 值', () => {
