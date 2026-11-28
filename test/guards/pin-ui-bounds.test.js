@@ -8,6 +8,9 @@ import { fileURLToPath, pathToFileURL } from 'node:url';
 
 const root = fileURLToPath(new URL('../..', import.meta.url));
 const read = (p) => readFileSync(join(root, p), 'utf8');
+const pinContract = JSON.parse(read('contracts/domains/pin.json'));
+const pinMin = pinContract.minLength;
+const pinMax = pinContract.maxLength;
 const api = await import(pathToFileURL(join(root, 'client/api.js')).href);
 
 test('client/api.js 从 ./contracts.generated.js 导入长度边界常量', () => {
@@ -23,9 +26,9 @@ test('client/api.js 对外导出 MIN_LENGTH 与 MAX_LENGTH', () => {
   assert.equal(typeof api.MAX_LENGTH, 'number', 'client/api.js 必须导出 MAX_LENGTH');
 });
 
-test('client/api.js 导出的自定义 PIN 边界等于当前契约值 8 与 64', () => {
-  assert.equal(api.MIN_LENGTH, 8, 'MIN_LENGTH 当前应为 8');
-  assert.equal(api.MAX_LENGTH, 64, 'MAX_LENGTH 当前应为 64');
+test('client/api.js 导出的自定义 PIN 边界等于契约值', () => {
+  assert.equal(api.MIN_LENGTH, pinMin, 'MIN_LENGTH 应等于契约 minLength');
+  assert.equal(api.MAX_LENGTH, pinMax, 'MAX_LENGTH 应等于契约 maxLength');
 });
 
 test('契约域 pin.json 的 minLength 与 maxLength 与 client/api.js 导出一致', () => {
@@ -36,7 +39,7 @@ test('契约域 pin.json 的 minLength 与 maxLength 与 client/api.js 导出一
 
 const indexSrc = read('client/index.jsx');
 
-test('index.jsx 自定义 PIN 输入框不再写死 minLength: 8 与 maxLength: 64', () => {
+test('index.jsx 自定义 PIN 输入框不写死长度字面量', () => {
   assert.ok(!/minLength\s*:\s*8\b/.test(indexSrc), '输入框 minLength 不应写死 8');
   assert.ok(!/maxLength\s*:\s*64\b/.test(indexSrc), '输入框 maxLength 不应写死 64');
 });
