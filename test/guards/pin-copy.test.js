@@ -1,9 +1,10 @@
-// PIN 文案守卫：自动生成密码的规则只从 lib/pin.mjs 取，不写死位数或轮换节奏。
+// PIN 文案守卫：自动密码位数来自契约生成物（经 lib/pin.mjs），文案不写死位数或轮换节奏。
 import { test } from 'node:test';
 import assert from 'node:assert/strict';
 import { readFileSync } from 'node:fs';
 import { join } from 'node:path';
 import { fileURLToPath } from 'node:url';
+import { GENERATED_LENGTH } from '../../lib/generated/contracts.mjs';
 
 const root = fileURLToPath(new URL('../..', import.meta.url));
 const read = (p) => readFileSync(join(root, p), 'utf8');
@@ -37,4 +38,29 @@ test('英文 README 与中文一致：16 位字母数字、公网密码不自动
   assert.doesNotMatch(en, /8-character PIN/, '局域网密码位数已变更');
   assert.match(en, /16-character alphanumeric PIN/, '应写当前默认密码');
   assert.match(en, /\*\*not auto-rotated\*\*/, '公网密码不自动轮换');
+});
+
+test('中英 resetBody 的自动密码位数取自 GENERATED_LENGTH，不写死 8 位', () => {
+  const src = read('client/pocket-locales.js');
+  const zhSection = src.slice(src.indexOf('export const zh'), src.indexOf('export const en'));
+  const enSection = src.slice(src.indexOf('export const en'));
+  const resetBodyOf = (section) => {
+    const m = section.match(/['"]resetBody['"]:\s*'((?:[^'\\]|\\.)*)'/);
+    assert.ok(m, '找不到 resetBody 文案');
+    return m[1];
+  };
+  const zhBody = resetBodyOf(zhSection);
+  const enBody = resetBodyOf(enSection);
+
+  assert.doesNotMatch(zhBody, /随机 8 位/, '中文 resetBody 不应写死随机 8 位');
+  assert.match(zhBody, new RegExp(`随机 ${GENERATED_LENGTH} 位`), `中文 resetBody 应写随机 ${GENERATED_LENGTH} 位`);
+  assert.doesNotMatch(enBody, /8-character/, '英文 resetBody 不应写死 8-character');
+  assert.match(enBody, new RegExp(`${GENERATED_LENGTH}-character`), `英文 resetBody 应写 ${GENERATED_LENGTH}-character`);
+});
+
+test('CLI 自定义密码最短长度取自 MIN_LENGTH，不写死 8', () => {
+  const src = read('bin/dsh-pocket.mjs');
+  assert.match(src, /MIN_PIN_LENGTH\s*=\s*MIN_LENGTH/, '自定义密码最短长度应使用契约常量 MIN_LENGTH');
+  assert.match(src, /import \{[^}]*\bMIN_LENGTH\b[^}]*\} from '\.\.\/lib\/generated\/contracts\.mjs'/, '应从 ../lib/generated/contracts.mjs 导入 MIN_LENGTH');
+  assert.doesNotMatch(src, /MIN_PIN_LENGTH\s*=\s*8\b/, '不应写死 MIN_PIN_LENGTH = 8');
 });

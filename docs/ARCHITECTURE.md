@@ -205,6 +205,8 @@ App 只走一条路径：原生 webview 加载远程页，再由 `lib.rs` 注入
 | `tools → lib` | `tools/relay-tunnel.mjs` import `../lib/relay-client.mjs` | 本地联调工具复用隧道客户端 | 仅 tools 允许 |
 | `app(Rust) → lib(JS)` | 无 import，只有契约复制 | 原生能力端点与流式桥白名单需与插件一致 | 不做构建期耦合（Rust 不能 import ESM），靠 `test/guards/native-capabilities-wiring.test.js` 与 `test/guards/relay-contract.test.js` 比对路径和 cookie 名 |
 
+分层依赖方向由守卫钉住。`test/guards/layering.test.js` 的 `LAYERS` 包含 `app/src`，其 JS 可依赖 `lib`，不得依赖 `client` / `server` / `bin`。Rust / Kotlin 不解析 import，`tests.rs` 用 `include_str!` 读 `lib` 源码这类已知例外由 `test/guards/app-layering.test.js` 文本守卫钉住方向，不做全量图分析。
+
 ## 7. 构建与产物
 
 - `client/client.js` 是唯一入库的构建产物（npm `exports["./client"]`、DSH 页面直接加载）。改 `client/**` 必须 `node client/build.mjs` 并一起提交；`npm run check` 会验证产物基本不变量。

@@ -1,0 +1,133 @@
+# 架构降熵 · 进度账本
+
+> 这是治理循环唯一的跨轮记忆。每轮第 1 步先读本账，再重扫、重排候选池。
+> 基线 commit `a5b7213`（main 与 origin/main 一致）。工作分支 `arch-entropy-fresh`。
+
+## 参数
+
+| 项 | 值 |
+| --- | --- |
+| 仓库根 | `/Users/kezhong/projects/dsh-pocket` |
+| 集成分支 | `origin/main` |
+| 工作分支 | `arch-entropy-fresh`（从 a5b7213 新建） |
+| 文档落点 | `docs/arch-entropy/` |
+| 预算 | 24 轮 |
+| 既有分支 | `arch-entropy`（386c317，陈旧 worktree）、`arch-entropy-work`（96fe64a，13 ahead / 3 behind main，12 批历史治理）——均保留不动 |
+
+工作区原有 9 个他人未提交文件，侦察与基线均未触碰。
+
+## 五指标基线（round 0，主 agent 亲自裁定）
+
+| 指标 | 基线 | 测量方法 | 证据 |
+| --- | --- | --- | --- |
+| 模块循环依赖数 | 2 个 SCC | 自写静态扫描 + Tarjan（madge/pydeps 均不可用） | Kotlin `MainActivity↔NativeShell`、`TailcatUDPConnection↔IPStack`；JS/Rust 为 0 |
+| 跨层违规数 | 0 | layering 守卫 + 严格复核（含 app、require、动态 import） | `node --test test/guards/layering.test.js` 5/5 PASS；唯一登记例外 `lib/web-rpc.js→client/api.js` |
+| 公开导出面 | 1006 条 | 自写脚本，分语言计数 | `lib` 275、`lib.rs` 80、`proxy.mjs` 33、`settings.mjs` 32；>30 的三个模块 |
+| 单概念实现数 | 20 概念中 17 个 >1 | 人工逐概念定位 | 最重：native 端点 28 处、PIN 10 处、relay 端口 6+ |
+| 重复实现数 | 42 组 | 函数体哈希 + 字符串分组 | P0=6、P1=10、P2=17、P3=9；另有 8 组精确重复、21 对近重复、70 条重复字符串 |
+
+裁定记录：recon-rules 报「覆盖率 gate 在 macOS 恒红」，主 agent 亲自跑 `npm run test:cov:gate` 得 exit 0，不复现，已弃用该结论。但确认分支 77.89% 低于基线 78.17% 仍判绿，因 `tools/cov-baseline.mjs:16` 的 TOLERANCE=0.5 造成实质泄漏。
+
+## 概念清单（处数 >1 为候选）
+
+native 端点 28 · relay 端口 6+ · 安装命令 6+ · token cookie 6 · PIN 8（round 1 由 10 降，剩 lib/index.js PIN_RE 等）· 3080/3081 5 · 布局键 5 · 预览扩展名 5 · 单图上限 5+3 · 通道名 5 · 版本号 4 · 移动端钩子 4+3 · 版本比较 3 · 通知类型 3 · 积分/关键词 2 · settings 路径 2
+
+单源已收口：RPC 端点表 1（`client/api.js`，`lib/web-rpc.js` 跨层例外复用）、relay 帧格式 1（`lib/relay-protocol.mjs`）、LAN IP 1（`lib/ip.mjs`）。
+
+`node tools/gen-contracts.mjs --check` 与 `node tools/audit-ssot.mjs --strict` 均 exit 0。
+
+## 冻结点（默认只读，改动须在批次举证）
+
+| 类 | 路径 |
+| --- | --- |
+| 公开 API | `package.json` exports、`bin/dsh-pocket.mjs` 参数、`lib/native/*` 端点、`client/index.jsx` 导出 |
+| DB/schema | `lib/settings.mjs` settings.json、`lib/index.js` token/token-lan、`lib/credits-routes.mjs` keywords.json |
+| 生成代码 | `lib/generated/contracts.mjs`、`client/contracts.generated.js`、`app/src-tauri/android/native/GeneratedContracts.kt`、`client/client.js`（唯一入库产物） |
+
+## 文档落点与测试验收入口
+
+- 文档落点：`docs/arch-entropy/`（本账 + FINAL.md + 各批次 ADR，格式随 `docs/方案/YYYY-MM-DD-中文标题.md`；项目无独立 ADR 目录）。
+- 三层验证：项目自带测试 → characterization 快照 → 纯机械迁移。
+- 主入口：`npm run check`（脚本语法 + 全量用例全绿）、`npm test`、`npm run test:cov:gate`、`npm run verify:ssot -- --quick`。具体读数以每次实跑为准，文档不写死数量。
+- 原生层：`cd app/src-tauri && cargo test --lib`（240 个 `#[test]`，当前 CI 不跑）；Kotlin 无测试代码。
+- 真机：`npm run test:local` 需 dsh web :3080 + 真实 relay；`adb devices` 有 `emulator-5554`。
+- CI：`.github/workflows/test.yml` 只跑 `npm run check` + cov:gate；`release.yml` 手动触发。
+
+## 候选池（round 0 首扫，按严重度排序，每轮重扫后重排，不冻结）
+
+### P0（round 2 重扫后重排，首扫 6 项经核实多数降级）
+1. ~~relay/Tailcat 头部净化分叉~~ —— round 2 核实为两条不同信任模型（经 nginx 权威重建 vs 打洞直连剥 cf-* 写配对身份），净化策略本应不同。降级为「非缺陷，保持独立」。
+2. relay 客户端/服务端 1009 背压协议双实现：两端语义不同（WS↔tunnel 用 terminate，WS↔browser 用 close(1009)），整体合并会牺牲准确性。可抽取的只是共享常量（close code 1009、队列字节算法）。保留 P0 待评估。
+3. ~~端点路径跨三语言~~ —— 已在平行分支 `arch-entropy-work` 治理第十批闭合（3cd5a32，含契约生成物与守卫）。记为既成事实，不重复劳动；待主干合并时带入。
+4. 生成常量被绕过：`lib/proxy.mjs` TOKEN_COOKIE/LOGOUT_PATH、`lib.rs` layout key。守卫刻意保留字面量做等值比对（client-contract-ssot.test.js:16），且 SSOT 权威口径分裂（P1-2）。需先立 ADR 统一真源口径，保留 P0。
+5. 积分 TTL：round 2 核实为不同语义层（服务端缓存 120s、客户端轮询 120s、账号补全 10min、磁盘缓存 24h），不宜合并。唯一可收口的是 120s 同档无守卫。降为 P2 配置散落。
+6. Rust 内嵌 JS 与 `app/src` UI + 更新检查分叉：仍是真实 P0，改动面大，留待后续轮次。
+
+### P1
+1. ~~PIN 文案与生成值冲突~~ —— round 1 已合，移除。残留：`lib/index.js` 的 `PIN_RE` `{8,64}` 未收敛（含他人 WIP，下轮评估）。
+2. SSOT 权威口径分裂：`AGENTS.md:28` 称全部写入 contracts 并生成，`docs/ARCHITECTURE.md:158-195` 却把大量同类事实真源写成 `lib/*.mjs` 常量 + 守卫比对。
+3. CI 不跑原生测试：240 个 Rust `#[test]` 与全部 Kotlin 代码无 CI 执行入口。
+4. 真机测试内 `t.skip`：`test/local/lan-public-access.test.js:111,120,129` 与铁律「失败必须红灯」冲突。
+5. 覆盖率容差泄漏：TOLERANCE=0.5 让低于基线判绿。
+6. Android 双向 import 环：`MainActivity↔NativeShell`；宽口径图显示 `NativeShell` 牵连 55 模块。
+7. ~~分层守卫盲区~~ —— round 4 已合：LAYERS 纳入 app/src，新增 app-layering 守卫钉住 include_str! 例外与 lib 不反向依赖 app/src（含多行与动态 import）。残余边界：Rust/Kotlin 仍不做全量图分析，只钉住已知例外。
+8. 铁律 12/22 冲突：安全复核行判据全绿仍挂未开始。
+
+### P2
+待办断表（`待办.md:42`）、PITFALLS 编号重复（5.13/5.14）、CHANGELOG 停在 2.12.0（现 2.12.11）、文本守卫 329/339 靠 readFileSync、导出面 >30 三模块、工具函数重复 8 组、版本比较 4 份、CLI/lib WSL 选卡分叉、advanced 分支散在两处。
+
+### P3
+历史快照留树、发版记录命名不齐、测试命名批次残留（`low-*`/`mid-*` 26 个）、Kotlin 双份镜像、陈旧注释 `app/src/ipc-fetch.js`。
+
+## 前三批计划（点火时承诺，进循环后每轮重排）
+
+1. **native 端点单源**：改 `contracts/domains/protocol.json`、`tools/gen-contracts.mjs` 及 lib/Rust/Kotlin 消费方。验 `gen:contracts --check`、`audit:ssot --strict`、`npm test`、`cargo test --lib`。
+2. **PIN 文案与校验统一**：改 `client/pocket-locales.js`、`lib/index.js`、`bin/dsh-pocket.mjs`。验 `pin.test.js`、`pin-copy.test.js`、`npm test`。
+3. **relay/Tailcat 头部净化与 1009 协议合并**：改 `lib/relay-headers.mjs`、`lib/tailcat-forwarder.mjs`、`lib/relay-client.mjs`、`server/relay.mjs`。验 `relay-headers-parity.test.js`、`relay-e2e.test.js`、`npm test`。
+
+## 已合批次
+
+### round 1 · PIN 事实单源（已合，独立复审 PASS）
+
+- 改动：`client/pocket-locales.js` resetBody zh/en 自动密码位数 8→16；`bin/dsh-pocket.mjs` 的 `MIN_PIN_LENGTH` 改引生成物 `MIN_LENGTH`；`test/guards/pin-copy.test.js` 补 2 个守卫；重建 `client/client.js` 产物。ADR-001 记录决策。
+- 三分区各自提交后串行合并：A `e1df487`、B `e07c4bc`、C `89d0b73`，合入提交 `45c9a54`/`41ee512`/`e84fca4`；账本修复 `db32504`、产物 `e066d35`。
+- 五指标前后：循环依赖 2→2、跨层违规 0→0、导出面按文件作用域不变（locales 3、cli 5 前后一致）、PIN 概念实现处 10→8（消除 locales 两处硬编码）、重复实现数 42→42。批次未碰 Kotlin/分层/生成物。
+- 验证：`npm run check` exit 0（全量用例绿）；pin-copy 6/6、ssot 13/13、cli-auth 7/7；`gen:contracts --check` 与 `audit:ssot --strict` 均 exit 0。独立复审子 agent 判定 PASS，0 阻塞项。
+- 删除：无。
+- 合后修复：账本原写死用例数触发 ssot 守卫，已改为不写数字；client.js 随文案重建。
+- 环境处置：治理 worktree 与三个分区 worktree 从 `.agents/worktrees/`（路径含 `/.agents/`，触发 check.test.js 的环境断言）迁到 `/private/tmp/dsh-arch-entropy-fresh` 与主仓同级。commit `e066d35`。
+
+## 已确认 ADR
+
+- `ADR-001-PIN事实单源.md`（round 1）：PIN 事实唯一来源是 `contracts/domains/pin.json`，经生成物导出；文案位数与 CLI 最短长度都必须引用生成值。后续轮次照此执行。
+
+## 开放待确认
+
+- 启动基线选 `origin/main` 而非 `arch-entropy-work`（后者有 12 批历史治理，13 ahead / 3 behind）。用户已在点火批准中确认「两支保留不动，从当前 main HEAD 新建」。
+- 覆盖率 TOLERANCE=0.5 是否保留：属 P1 修复项，需确认「只升不降」口径后再改。
+- 复审残留（非阻塞，下轮候选）：守卫只切片 `resetBody`，把「随机 8 位」写进 `resetDone` 或 `resetIntro` 仍可绕过；ssot 文档计数正则漏掉本账的「240 个 #[test]」。
+- `lib/index.js` 的 `PIN_RE` 硬编码 `{8,64}` 未收敛（该文件有他人 WIP，按协作铁律本批不碰）。
+- **复发坑（round 1、round 3 各一次）**：在 `docs/arch-entropy/PROGRESS.md` 写「N tests / N 个用例」会触发 `test/guards/ssot.test.js` 的「文档不写死测试数量」守卫。记账只写「全量绿」，具体读数放聊天汇报，不进文档。两轮都当场修复，无遗留红灯。
+
+### round 2 · HTTP JSON 响应助手单源（已合，独立复审 PASS）
+
+- 改动：新建 `lib/http-json.mjs` 导出 `sendJson(res,status,body)`；六个消费方（archive、native-new-session、native/{attachment,cancel,queue,send}）删除本地同签名定义并改 import；新增守卫 `test/guards/http-json-single-source.test.js`；联动更新 `test/guards/native-image-disk-cache.test.js` 的 no-store 断言到共享助手。ADR-002 记录决策。
+- 三分区各自提交后串行合并：A `6ba9300`、B `811e957`、C `3c783f3`，合入 `6fbee3b`/`22fdd91`/`dac7a78`；守卫联动 `7de0bf6`；防回归加严与 ADR 修正另提交。
+- 五指标前后：循环依赖 2→2、跨层违规 0→0、导出面 993→994（生产源码 +1，新模块 sendJson）、重复实现数 42→42（sendJson 组 6→1，但总组数因其它未动保持）、单概念实现数「HTTP 响应助手」6→1。函数体去空白规范化 MD5 `39602f56fe2fe11cf6c1eed61b37e7d9`，六份与模块一致。
+- 验证：`npm run check` exit 0（生产 2903 绿/0 红）；新守卫 9/9（加严后），gen:contracts --check 与 audit:ssot --strict 均 exit 0；跨层 0。独立复审 PASS，0 阻塞项。
+- 删除：六个消费方各删一份本地 sendJson 函数体。
+- 防回归加严：守卫覆盖箭头/函数表达式变体、断言消费方实际调用、校验 `res.end(JSON.stringify(...))`；变异测试注入箭头变体能触发 1 红。
+- 复审残留（非阻塞，已处置或下轮）：R1 ADR 的 MD5 口径已修正为本账数值；R2 本记账即补；R3 守卫已加严；R4 另有 4 处同构助手（artifacts-diff/git-diff/credits-routes/tailcat-enroll-endpoint 的 send/json 函数，参数归一后与共享助手同构）不在 ADR-002 六方名单——ADR-002:9 全域措辞与六方验收口径不一致，下轮要么收窄措辞、要么另开批次迁移这 4 处。
+
+### round 3 · JSON 响应助手全域口径（已合，独立复审 PASS）
+
+- 改动：`lib/artifacts-diff.mjs:19` 与 `lib/git-diff.mjs:124` 的本地 `send(res,code,body)` 删除并改 import 共享 sendJson，19 处调用一比一改名；扩展 `test/guards/http-json-single-source.test.js` 消费方 6→8；新建 `test/guards/json-response-semantics.test.js` 钉住类二语义。ADR-003 记录分类决策。
+- 三分区各自提交后串行合并：A `d3a8de7`、B `efcd10b`、C `c69c740`，合入 ` merge` 三提交；守卫加严另提交。
+- 五指标前后：循环依赖 2→2、跨层违规 0→0、导出面 993→993（复审复核生产 export 380→380 不变，我先前记的 +1 是脚本把测试文件计噪声，作废）、重复实现数 42→40（消除 2 组同构 sendJson）、单概念「JSON 响应助手」消费方 6→8。
+- 验证：`npm run check` exit 0（全量绿，通过/失败读数以实跑为准，文档不写死数量）；diff 测试、扩展守卫、类二守卫、layering 守卫均全绿；跨层 0。独立复审 PASS，0 阻塞项。
+- 删除：两处本地 send 函数体。
+- 防回归加严：新消费方本地助手断言覆盖 const/let/var + 箭头/函数表达式/async 变体；变异测试注入 `var send = (` 能触发该用例失败。
+- 复审残留（非阻塞）：静态名单 + 子串匹配仍可绕过（改名 reply、注释冒充），建议下轮用全仓 AST 扫描替掉静态名单。
+- 新发现（防下轮误判）：`lib/artifacts.mjs:625` 的 `send(res, code, body, headers = {})` 有第 4 参数 headers 且 body 可为字符串直通，既非类一（三参数无额外头）也非列明的类二，属「类三：headers 可变」。不迁、不在三方/八方名单。
+
+round 3/24 · armed

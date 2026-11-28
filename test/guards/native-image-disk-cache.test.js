@@ -14,6 +14,7 @@ const cache = readNative('NativeImageCache.kt');
 const client = readNative('NativeAttachment.kt');
 const shell = readNative('NativeShell.kt');
 const nodeEndpoint = readFileSync(resolve(root, 'lib/native/attachment.mjs'), 'utf8');
+const httpJson = readFileSync(resolve(root, 'lib/http-json.mjs'), 'utf8');
 
 test('缓存键只由 attachmentId 派生，内容寻址不带 sessionId', () => {
   assert.match(cache, /object NativeImageCache/, '缓存要是独立 object，不塞进 View');
@@ -70,6 +71,7 @@ test('命中路径拼 data URL 时限制 mediaType，与 Node 侧白名单同口
   assert.match(client, /image\/png/, '非法类型回落 png');
 });
 
-test('Node 字节端点保持 no-store，客户端缓存不依赖 HTTP 缓存', () => {
-  assert.match(nodeEndpoint, /'cache-control': 'no-store'/, '服务端仍声明 no-store，缓存只在客户端');
+test('Node 字节端点走 sendJson 共享助手，助手声明 no-store，客户端缓存不依赖 HTTP 缓存', () => {
+  assert.match(nodeEndpoint, /import \{ sendJson \} from '\.\.\/http-json\.mjs'/, '端点应走共享 JSON 助手，不再自带响应实现');
+  assert.match(httpJson, /'cache-control': 'no-store'/, '助手仍声明 no-store，缓存只在客户端');
 });
