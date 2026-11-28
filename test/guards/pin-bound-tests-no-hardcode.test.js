@@ -56,6 +56,14 @@ test('proxy.test.js 不再写死 minlength="8" maxlength="64"', () => {
   );
 });
 
+test('proxy.test.js 从生成物导入 MIN_LENGTH 与 MAX_LENGTH', () => {
+  assert.match(
+    proxyTestSrc,
+    /import\s*\{[^}]*\bMIN_LENGTH\b[^}]*\bMAX_LENGTH\b[^}]*\}\s*from\s*['"][^'"]*generated\/contracts\.mjs['"]/,
+    'proxy.test.js 必须从生成物 import MIN_LENGTH 与 MAX_LENGTH，否则模板里的标识符未定义',
+  );
+});
+
 // 行为锚点：基准值从生成物读取，只验类型为有限正整数，不在守卫里复制 8/64。
 test('契约生成物的 MIN_LENGTH 是有限正整数', () => {
   assert.ok(
