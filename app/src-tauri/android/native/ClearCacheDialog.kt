@@ -23,7 +23,6 @@ class ClearCacheDialog(
 
   private val palette: Theme.Palette get() = Theme.palette(context)
   private val rows = LinearLayout(activity).apply { orientation = LinearLayout.VERTICAL }
-  private val status: TextView = DialogStyle.subtitle(activity, "清理只删手机本地副本，电脑上的文件与会话不动。")
 
   private val labels = listOf(
     CacheReport.Kind.PLUGIN to "插件缓存",
@@ -47,10 +46,8 @@ class ClearCacheDialog(
   }
 
   private fun build() {
-    val p = palette
     val card = DialogStyle.card(activity)
     card.addView(DialogStyle.title(activity, "清除缓存"))
-    card.addView(DialogStyle.subtitle(activity, "按电脑分开显示。清理后下次访问会重新下载。"))
 
     val scroller = ScrollView(activity).apply {
       isVerticalScrollBarEnabled = false
@@ -68,10 +65,18 @@ class ClearCacheDialog(
         (activity.resources.displayMetrics.heightPixels * 0.55f).toInt(),
       ),
     )
-    card.addView(status)
 
+    val p = palette
+    val close = Theme.text(activity, 14f, p.clayText, bold = true).apply {
+      text = "关闭"
+      gravity = Gravity.CENTER
+      minimumHeight = dp(44f)
+      setPadding(dp(18f), dp(8f), dp(18f), dp(8f))
+      background = Theme.rounded(p.clayWash, dp(999f).toFloat())
+      setOnClickListener { dismiss() }
+    }
     val bar = DialogStyle.actionBar(activity)
-    bar.addView(DialogStyle.button(activity, "关闭", p.ink2, bold = false) { dismiss() })
+    bar.addView(close)
     card.addView(bar)
     setContentView(card)
   }
@@ -101,7 +106,18 @@ class ClearCacheDialog(
       setPadding(dp(12f), dp(10f), dp(12f), dp(6f))
       background = Theme.rounded(p.surface2, dp(12f).toFloat(), p.line, dp(1f).toFloat())
     }
-    card.addView(Theme.text(activity, 14f, p.ink, bold = true).apply { text = group.name })
+    val head = LinearLayout(activity).apply {
+      orientation = LinearLayout.HORIZONTAL
+      gravity = Gravity.CENTER_VERTICAL
+    }
+    head.addView(
+      Glyphs.Dot(activity, p.clayText, 6f),
+      LinearLayout.LayoutParams(ViewGroup.LayoutParams.WRAP_CONTENT, ViewGroup.LayoutParams.WRAP_CONTENT).apply {
+        rightMargin = dp(8f)
+      },
+    )
+    head.addView(Theme.text(activity, 14f, p.ink, bold = true).apply { text = group.name })
+    card.addView(head, LinearLayout.LayoutParams(ViewGroup.LayoutParams.MATCH_PARENT, ViewGroup.LayoutParams.WRAP_CONTENT))
     for ((kind, label) in labels) {
       card.addView(cacheRow(group, kind, label))
     }
@@ -116,7 +132,8 @@ class ClearCacheDialog(
     val row = LinearLayout(activity).apply {
       orientation = LinearLayout.HORIZONTAL
       gravity = Gravity.CENTER_VERTICAL
-      minimumHeight = dp(40f)
+      minimumHeight = dp(44f)
+      setPadding(0, dp(4f), 0, dp(4f))
     }
     row.addView(
       Theme.text(activity, 13f, p.ink2).apply { text = label },
@@ -129,9 +146,12 @@ class ClearCacheDialog(
     row.addView(
       Theme.text(activity, 12f, p.clayText, bold = true).apply {
         text = "清理"
-        setPadding(dp(8f), dp(6f), dp(8f), dp(6f))
+        gravity = Gravity.CENTER
+        minimumHeight = dp(44f)
+        setPadding(dp(12f), dp(8f), dp(12f), dp(8f))
+        background = Theme.rounded(p.clayWash, dp(999f).toFloat())
         setOnClickListener {
-          status.text = CacheReport.clear(kind, group, shell.servers(), shell.currentServerId)
+          shell.flash(CacheReport.clear(kind, group, shell.servers(), shell.currentServerId))
           render()
         }
       },

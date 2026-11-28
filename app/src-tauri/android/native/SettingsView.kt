@@ -41,6 +41,9 @@ class SettingsView(
   private val themeValue = rowValue()
   private val notifyValue = rowValue()
 
+  /** 标题右侧的台数徽标：机器增减时原地改文本。 */
+  private val pageCount = Theme.text(activity, 13f, palette.clayText, bold = true)
+
   /** 上一次画进卡片区的读数指纹。后台每 10 秒推一次状态，读数没变就别换按钮。 */
   private var cardsSignature = ""
 
@@ -73,10 +76,10 @@ class SettingsView(
       FrameLayout.LayoutParams(dp(44f), dp(56f), Gravity.START).apply { leftMargin = dp(2f) },
     )
 
-    val add = Theme.text(activity, 20f, p.ink).apply {
+    val add = Theme.text(activity, 22f, p.clayText).apply {
       text = "＋"
       gravity = Gravity.CENTER
-      background = Theme.rounded(p.surface2, dp(20f).toFloat(), p.line, dp(1f).toFloat())
+      background = Theme.rounded(p.clayWash, dp(20f).toFloat())
     }
     Theme.tag(add, "添加电脑")
     add.setOnClickListener { AddServerDialog(activity, shell).show() }
@@ -93,6 +96,14 @@ class SettingsView(
       title,
       FrameLayout.LayoutParams(ViewGroup.LayoutParams.WRAP_CONTENT, dp(56f), Gravity.CENTER),
     )
+    header.setBackgroundColor(p.surface)
+    val headerLine = View(activity).apply {
+      setBackgroundColor(p.line)
+    }
+    header.addView(
+      headerLine,
+      FrameLayout.LayoutParams(ViewGroup.LayoutParams.MATCH_PARENT, dp(1f), Gravity.BOTTOM),
+    )
 
     // ---- 滚动区：只装卡片区，卡片由 render 重建 ----
     cardsBox.orientation = LinearLayout.VERTICAL
@@ -104,10 +115,39 @@ class SettingsView(
       orientation = LinearLayout.VERTICAL
       setPadding(dp(14f), dp(10f), dp(14f), dp(18f))
     }
-    content.addView(groupLabel("电脑"))
+    val heading = LinearLayout(activity).apply {
+      orientation = LinearLayout.HORIZONTAL
+      gravity = Gravity.CENTER_VERTICAL
+      setPadding(dp(2f), dp(4f), dp(2f), dp(2f))
+    }
+    heading.addView(
+      Theme.text(activity, 20f, p.ink, bold = true).apply { text = "我的电脑" },
+      LinearLayout.LayoutParams(0, ViewGroup.LayoutParams.WRAP_CONTENT, 1f),
+    )
+    pageCount.background = Theme.rounded(p.clayWash, dp(10f).toFloat())
+    pageCount.setPadding(dp(8f), dp(2f), dp(8f), dp(2f))
+    heading.addView(pageCount, LinearLayout.LayoutParams(ViewGroup.LayoutParams.WRAP_CONTENT, ViewGroup.LayoutParams.WRAP_CONTENT))
+    content.addView(heading)
+    content.addView(Theme.text(activity, 12f, p.muted).apply {
+      text = "管理远程连接与本机设置"
+      setPadding(dp(2f), 0, dp(2f), dp(10f))
+    })
     content.addView(
       cardsBox,
       LinearLayout.LayoutParams(ViewGroup.LayoutParams.MATCH_PARENT, ViewGroup.LayoutParams.WRAP_CONTENT),
+    )
+    val addRow = Theme.text(activity, 14f, p.clayText, bold = true).apply {
+      text = "＋ 添加电脑"
+      gravity = Gravity.CENTER
+      setPadding(dp(12f), dp(12f), dp(12f), dp(12f))
+      background = Theme.rounded(p.surface, dp(12f).toFloat(), p.line, dp(1f).toFloat())
+      setOnClickListener { AddServerDialog(activity, shell).show() }
+    }
+    content.addView(
+      addRow,
+      LinearLayout.LayoutParams(ViewGroup.LayoutParams.MATCH_PARENT, ViewGroup.LayoutParams.WRAP_CONTENT).apply {
+        topMargin = dp(2f)
+      },
     )
     scroller.addView(
       content,
@@ -116,8 +156,9 @@ class SettingsView(
 
     // ---- 底栏：一行一件事，右边是当前值 ----
     footer.orientation = LinearLayout.VERTICAL
-    footer.addView(divider())
+    footer.setPadding(dp(14f), dp(4f), dp(14f), dp(18f))
 
+    footer.addView(groupLabel("应用"))
     val updateRow = settingRow("检查更新", versionValue)
     updateRow.setOnClickListener {
       shell.flash("正在检查更新…")
@@ -129,32 +170,27 @@ class SettingsView(
         }
       }
     }
-    footer.addView(updateRow, LinearLayout.LayoutParams(ViewGroup.LayoutParams.MATCH_PARENT, ViewGroup.LayoutParams.WRAP_CONTENT))
-    footer.addView(divider())
-
     val themeRow = settingRow("主题色", themeValue)
     themeRow.setOnClickListener { ThemeColorDialog(activity, shell).show() }
-    footer.addView(themeRow, LinearLayout.LayoutParams(ViewGroup.LayoutParams.MATCH_PARENT, ViewGroup.LayoutParams.WRAP_CONTENT))
-    footer.addView(divider())
 
     // 清缓存按电脑分开统计。弹窗自己读四类占用，不在这里预取——设置页每 10 秒重画一次，
     // 缓存目录扫描放到点开的那一刻才不会拖慢每次状态刷新。
     val cacheRow = settingRow("清除缓存", rowValue().apply { text = "按电脑查看" })
     cacheRow.setOnClickListener { ClearCacheDialog(activity, shell).show() }
-    footer.addView(cacheRow, LinearLayout.LayoutParams(ViewGroup.LayoutParams.MATCH_PARENT, ViewGroup.LayoutParams.WRAP_CONTENT))
-    footer.addView(divider())
+    footer.addView(
+      sectionCard(listOf(updateRow, themeRow, cacheRow)),
+      LinearLayout.LayoutParams(ViewGroup.LayoutParams.MATCH_PARENT, ViewGroup.LayoutParams.WRAP_CONTENT),
+    )
 
+    footer.addView(groupLabel("安全与诊断"))
     val notifyRow = settingRow("通知与权限", notifyValue)
     notifyRow.setOnClickListener { shell.openNotifySettings() }
-    footer.addView(notifyRow, LinearLayout.LayoutParams(ViewGroup.LayoutParams.MATCH_PARENT, ViewGroup.LayoutParams.WRAP_CONTENT))
-    footer.addView(divider())
 
     // 诊断日志：真机上拿不到 logcat，出了问题得能在这里看到桥与聚合走到哪一步。
     val logValue = rowValue()
     logValue.text = "查看"
     val logRow = settingRow("诊断日志", logValue)
     logRow.setOnClickListener { shell.openLog() }
-    footer.addView(logRow, LinearLayout.LayoutParams(ViewGroup.LayoutParams.MATCH_PARENT, ViewGroup.LayoutParams.WRAP_CONTENT))
 
     // 崩溃记录：和诊断日志分开两个入口。用户报「闪退」时先看这一页，
     // 它只收未捕获异常与 panic，不会被几百行运行日志淹掉。
@@ -162,7 +198,10 @@ class SettingsView(
     crashValue.text = CrashLog.summary()
     val crashRow = settingRow("崩溃记录", crashValue)
     crashRow.setOnClickListener { shell.openCrashes() }
-    footer.addView(crashRow, LinearLayout.LayoutParams(ViewGroup.LayoutParams.MATCH_PARENT, ViewGroup.LayoutParams.WRAP_CONTENT))
+    footer.addView(
+      sectionCard(listOf(notifyRow, logRow, crashRow)),
+      LinearLayout.LayoutParams(ViewGroup.LayoutParams.MATCH_PARENT, ViewGroup.LayoutParams.WRAP_CONTENT),
+    )
 
     val column = LinearLayout(activity).apply { orientation = LinearLayout.VERTICAL }
     column.addView(header, LinearLayout.LayoutParams(ViewGroup.LayoutParams.MATCH_PARENT, ViewGroup.LayoutParams.WRAP_CONTENT))
@@ -189,6 +228,7 @@ class SettingsView(
 
   private fun renderCards(force: Boolean = false) {
     val servers = shell.servers()
+    pageCount.text = "${servers.size} 台"
     // 指纹只收这一页真正画出来的读数：线路状态每拍都推，多数拍与上次完全相同。
     val signature = servers.joinToString("\u001f") { server ->
       val st = shell.statuses.firstOrNull { it.id == server.id }
@@ -226,16 +266,23 @@ class SettingsView(
 
     val card = LinearLayout(activity).apply {
       orientation = LinearLayout.VERTICAL
-      // 圆角 12dp、surface2 底：比页面底色抬一层，对应本地页的 .card
-      setPadding(dp(14f), dp(12f), dp(14f), dp(8f))
-      background = Theme.rounded(p.surface2, dp(12f).toFloat(), p.line, dp(1f).toFloat())
+      setPadding(dp(14f), dp(14f), dp(14f), dp(8f))
+      background = Theme.rounded(p.surface, dp(14f).toFloat(), p.line, dp(1f).toFloat())
     }
 
     val head = LinearLayout(activity).apply {
       orientation = LinearLayout.HORIZONTAL
       gravity = Gravity.CENTER_VERTICAL
     }
-    val name = Theme.text(activity, 16f, p.ink, bold = true).apply {
+    val tile = FrameLayout(activity).apply {
+      background = Theme.rounded(p.clayWash, dp(10f).toFloat())
+    }
+    tile.addView(
+      Glyphs.Platform(activity, p.clayText, platformKind(server.platform), 22f),
+      FrameLayout.LayoutParams(dp(22f), dp(22f), Gravity.CENTER),
+    )
+    head.addView(tile, LinearLayout.LayoutParams(dp(40f), dp(40f)).apply { rightMargin = dp(10f) })
+    val name = Theme.text(activity, 17f, p.ink, bold = true).apply {
       text = server.name.ifEmpty { "未命名电脑" }
       maxLines = 1
       ellipsize = TextUtils.TruncateAt.END
@@ -247,11 +294,23 @@ class SettingsView(
     )
     // 没探测过就不写「离线」：那是假信息，等 status 到了再画。
     if (st != null) {
-      val state = Theme.text(activity, 11f, if (st.online) p.lan else p.off).apply {
-        text = if (st.online) "在线" else "离线"
+      val stateBox = LinearLayout(activity).apply {
+        orientation = LinearLayout.HORIZONTAL
+        gravity = Gravity.CENTER_VERTICAL
       }
+      stateBox.addView(
+        Glyphs.Dot(activity, if (st.online) p.lan else p.off, 5f),
+        LinearLayout.LayoutParams(ViewGroup.LayoutParams.WRAP_CONTENT, ViewGroup.LayoutParams.WRAP_CONTENT).apply {
+          rightMargin = dp(6f)
+        },
+      )
+      stateBox.addView(
+        Theme.text(activity, 12f, if (st.online) p.lan else p.off).apply {
+          text = if (st.online) "在线" else "离线"
+        },
+      )
       head.addView(
-        state,
+        stateBox,
         LinearLayout.LayoutParams(ViewGroup.LayoutParams.WRAP_CONTENT, ViewGroup.LayoutParams.WRAP_CONTENT).apply {
           leftMargin = dp(8f)
         },
@@ -259,25 +318,29 @@ class SettingsView(
     }
     card.addView(head, LinearLayout.LayoutParams(ViewGroup.LayoutParams.MATCH_PARENT, ViewGroup.LayoutParams.WRAP_CONTENT))
 
-    // 三条线路统一称呼：内网 / 中转 / Tailcat。以前第二条写「公网」，
-    // 与抽屉、诊断面板叫的不是同一个名字，用户要在两套词之间换算。
+    // 三条线路并列，称呼与抽屉、诊断面板一致。
+    card.addView(divider())
     card.addView(lineRow("内网", server.lanUrl, st?.lanOk, st?.lanConnMs ?: 0L))
+    card.addView(divider())
     card.addView(lineRow("中转", server.wanUrl, st?.wanOk, st?.wanConnMs ?: 0L))
     if (server.tailcatUrl.isNotEmpty()) {
+      card.addView(divider())
       card.addView(lineRow("Tailcat", server.tailcatUrl, st?.tailcatOk, st?.tailcatConnMs ?: 0L))
     }
 
+    card.addView(divider())
     val actions = LinearLayout(activity).apply {
       orientation = LinearLayout.HORIZONTAL
-      gravity = Gravity.END
-      setPadding(0, dp(6f), 0, 0)
+      gravity = Gravity.CENTER
+      setPadding(0, dp(2f), 0, 0)
     }
-    actions.addView(textButton("编辑", p.ink2) { AddServerDialog(activity, shell, server).show() })
+    actions.addView(
+      textButton("编辑", p.muted) { AddServerDialog(activity, shell, server).show() },
+      LinearLayout.LayoutParams(0, ViewGroup.LayoutParams.WRAP_CONTENT, 1f),
+    )
     actions.addView(
       textButton("删除", p.off) { confirmDelete(server) },
-      LinearLayout.LayoutParams(ViewGroup.LayoutParams.WRAP_CONTENT, ViewGroup.LayoutParams.WRAP_CONTENT).apply {
-        leftMargin = dp(12f)
-      },
+      LinearLayout.LayoutParams(0, ViewGroup.LayoutParams.WRAP_CONTENT, 1f),
     )
     card.addView(actions, LinearLayout.LayoutParams(ViewGroup.LayoutParams.MATCH_PARENT, ViewGroup.LayoutParams.WRAP_CONTENT))
 
@@ -300,22 +363,22 @@ class SettingsView(
     return box
   }
 
-  /** 一条线路：标签 + 地址 + 右侧延迟。地址为空时右侧不画状态，只写「未填写」。 */
+  /** 一条线路：标签 + 地址 + 状态胶囊。地址为空时右侧不画状态，只写「未填写」。 */
   private fun lineRow(label: String, url: String, ok: Boolean?, ms: Long): LinearLayout {
     val p = palette
     val row = LinearLayout(activity).apply {
       orientation = LinearLayout.HORIZONTAL
       gravity = Gravity.CENTER_VERTICAL
-      setPadding(0, dp(4f), 0, 0)
+      minimumHeight = dp(44f)
+      setPadding(0, dp(4f), 0, dp(4f))
     }
     row.addView(
-      Theme.text(activity, 11f, p.faint).apply { text = label },
-      LinearLayout.LayoutParams(dp(30f), ViewGroup.LayoutParams.WRAP_CONTENT),
+      Theme.text(activity, 12f, p.muted).apply { text = label },
+      LinearLayout.LayoutParams(dp(48f), ViewGroup.LayoutParams.WRAP_CONTENT),
     )
-    val address = Theme.text(activity, 12f, if (url.isEmpty()) p.faint else p.muted).apply {
+    val address = Theme.text(activity, 11f, if (url.isEmpty()) p.faint else p.ink, Theme.Face.MONO).apply {
       text = if (url.isEmpty()) "未填写" else url
-      typeface = Typeface.MONOSPACE
-      maxLines = 1
+      maxLines = 2
       ellipsize = TextUtils.TruncateAt.END
     }
     row.addView(
@@ -324,9 +387,10 @@ class SettingsView(
     )
     // 只有拿到过状态才画延迟：没探测过就写「不通」同样是假信息。
     if (url.isNotEmpty() && ok != null) {
-      val side = Theme.text(activity, 12f, if (ok) p.lan else p.off).apply {
+      val side = Theme.text(activity, 12f, if (ok) p.lan else p.off, bold = true).apply {
         text = if (ok) "$ms ms" else "不通"
-        typeface = Typeface.MONOSPACE
+        background = Theme.rounded(p.surface2, dp(8f).toFloat())
+        setPadding(dp(8f), dp(3f), dp(8f), dp(3f))
       }
       row.addView(side, LinearLayout.LayoutParams(ViewGroup.LayoutParams.WRAP_CONTENT, ViewGroup.LayoutParams.WRAP_CONTENT))
     }
@@ -337,7 +401,7 @@ class SettingsView(
     Theme.text(activity, 11f, palette.muted).apply {
       this.text = text
       setPadding(dp(8f), dp(3f), dp(8f), dp(3f))
-      background = Theme.rounded(palette.paper, dp(6f).toFloat(), palette.lineStrong, dp(1f).toFloat())
+      background = Theme.rounded(palette.surface2, dp(8f).toFloat())
     }
 
   /**
@@ -348,6 +412,13 @@ class SettingsView(
     "win32" -> "Windows"
     "linux" -> "Linux"
     else -> "自动"
+  }
+
+  /** 图标用的平台标识，和展示用的中文名分开。 */
+  private fun platformKind(platform: String): String = when (platform) {
+    "darwin" -> "mac"
+    "win32" -> "win"
+    else -> "unknown"
   }
 
   // ---- 底栏 ----
@@ -369,8 +440,7 @@ class SettingsView(
     val row = LinearLayout(activity).apply {
       orientation = LinearLayout.HORIZONTAL
       gravity = Gravity.CENTER_VERTICAL
-      // 约 48dp 一行：手指点得准，也和本地页的 .set-row 高度接近。
-      minimumHeight = dp(48f)
+      minimumHeight = dp(56f)
       setPadding(dp(16f), 0, dp(16f), 0)
       isClickable = true
     }
@@ -379,7 +449,26 @@ class SettingsView(
       LinearLayout.LayoutParams(0, ViewGroup.LayoutParams.WRAP_CONTENT, 1f),
     )
     row.addView(value, LinearLayout.LayoutParams(ViewGroup.LayoutParams.WRAP_CONTENT, ViewGroup.LayoutParams.WRAP_CONTENT))
+    row.addView(
+      Theme.text(activity, 16f, p.faint).apply { text = "›" },
+      LinearLayout.LayoutParams(ViewGroup.LayoutParams.WRAP_CONTENT, ViewGroup.LayoutParams.WRAP_CONTENT).apply {
+        leftMargin = dp(8f)
+      },
+    )
     return row
+  }
+
+  /** 设置项的卡片外壳：行间细线只在相邻两行之间出现。 */
+  private fun sectionCard(rows: List<View>): LinearLayout {
+    val box = LinearLayout(activity).apply {
+      orientation = LinearLayout.VERTICAL
+      background = Theme.rounded(palette.surface, dp(12f).toFloat(), palette.line, dp(1f).toFloat())
+    }
+    rows.forEachIndexed { index, row ->
+      box.addView(row, LinearLayout.LayoutParams(ViewGroup.LayoutParams.MATCH_PARENT, ViewGroup.LayoutParams.WRAP_CONTENT))
+      if (index < rows.size - 1) box.addView(divider())
+    }
+    return box
   }
 
   private fun rowValue(): TextView =
@@ -394,18 +483,18 @@ class SettingsView(
   }
 
   private fun textButton(label: String, color: Int, onClick: () -> Unit): TextView =
-    Theme.text(activity, 13f, color).apply {
+    Theme.text(activity, 14f, color).apply {
       text = label
       gravity = Gravity.CENTER
+      minimumHeight = dp(44f)
       setPadding(dp(8f), dp(6f), dp(8f), dp(6f))
       setOnClickListener { onClick() }
     }
 
   private fun groupLabel(text: String): TextView =
-    Theme.text(activity, 11f, palette.faint, bold = true).apply {
+    Theme.text(activity, 12f, palette.muted, bold = true).apply {
       this.text = text
-      letterSpacing = 0.08f
-      setPadding(dp(2f), dp(2f), dp(2f), dp(8f))
+      setPadding(dp(2f), dp(12f), dp(2f), dp(6f))
     }
 
   // ---- 删除确认 ----

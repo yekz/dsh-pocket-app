@@ -1,0 +1,75 @@
+/* dsh-pocket 设置页重设计 · 设计变量
+   对齐 app-design/DESIGN_SPEC v2 的 Claude Style 陶土色板；1 设计 px = 1 Android dp。 */
+:root{
+  /* 表面与文字：纯白口径，与 Theme.kt light 同值 */
+  --bg:#ffffff;
+  --surface:#ffffff;
+  --surface-2:#f4f2f3;
+  --text:#161616;
+  --muted:#686264;
+  --line:#e9e9e9;
+
+  /* 主色与状态色：陶土，不再用紫色 */
+  --brand:#d97757;
+  --brand-ink:#a8502b;
+  --brand-wash:rgba(217,119,87,.10);
+  --success:#17702f;
+  --success-wash:rgba(23,112,47,.10);
+  --danger:#b31d28;
+  --danger-wash:rgba(179,29,40,.10);
+  --win-bg:#eaf1fd;
+  --win-fg:#2f61b8;
+
+  /* 字体 */
+  --sans:"Claude Style Inter",-apple-system,BlinkMacSystemFont,"PingFang SC","HarmonyOS Sans SC","Microsoft YaHei",system-ui,sans-serif;
+  --mono:"JetBrains Mono",ui-monospace,"SF Mono",Menlo,Consolas,monospace;
+  --fs-cap:12px;
+  --fs-meta:14px;
+  --fs-body:16px;
+  --fs-title:20px;
+  --fs-head:24px;
+  --lh-body:1.6;
+  --lh-head:1.3;
+
+  /* 间距 */
+  --sp-1:4px;
+  --sp-2:8px;
+  --sp-3:12px;
+  --sp-4:16px;
+  --sp-5:20px;
+  --sp-6:24px;
+  --sp-8:32px;
+
+  /* 圆角与高度 */
+  --r-sm:8px;
+  --r-md:12px;
+  --r-lg:16px;
+  --r-pill:999px;
+  --status-h:44px;
+  --appbar-h:56px;
+  --gesture-h:34px;
+  --tap:44px;
+
+  /* 阴影：最多一档，与 DESIGN_SPEC 一致 */
+  --shadow-card:0 1px 2px rgba(22,22,22,.04),0 4px 12px rgba(22,22,22,.06);
+}
+
+/* 深色：与 Theme.kt dark / app-design/tokens.css 同值 */
+html[data-theme="dark"],[data-theme="dark"]{
+  --bg:#191919;
+  --surface:#1f1f1f;
+  --surface-2:#212121;
+  --text:#fdfdfd;
+  --muted:#beb6b8;
+  --line:rgba(255,255,255,.09);
+  --brand:#d97757;
+  --brand-ink:#e08a67;
+  --brand-wash:rgba(217,119,87,.16);
+  --success:#7ee787;
+  --success-wash:rgba(126,231,135,.14);
+  --danger:#ff9492;
+  --danger-wash:rgba(255,148,146,.14);
+  --win-bg:rgba(138,180,248,.14);
+  --win-fg:#8ab4f8;
+  --shadow-card:0 1px 2px rgba(0,0,0,.2),0 4px 12px rgba(0,0,0,.24);
+}
