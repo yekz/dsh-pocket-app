@@ -77,11 +77,12 @@ test('ADR-003 八方消费方实际调用导入的 sendJson', () => {
 });
 
 test('ADR-003 两个新增消费方不再定义本地 send JSON 响应助手', () => {
+  const anyLocalHelper = /(?:(?:const|let|var)\s+send\s*=\s*(?:\(|function\b|async\b)|function\s+send\s*\()/;
   for (const p of ['lib/artifacts-diff.mjs', 'lib/git-diff.mjs']) {
     assert.doesNotMatch(
       read(p),
-      /const\s+send\s*=\s*\(/,
-      `${p} 已迁移到 sendJson，不得保留 const send = (...) 形式的本地 JSON 响应助手`,
+      anyLocalHelper,
+      `${p} 已迁移到 sendJson，不得保留 send 的本地定义（箭头/函数表达式/async 变体）`,
     );
   }
 });
