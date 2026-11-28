@@ -90,6 +90,9 @@ class FootBarView(activity: Activity, private val shell: ShellActions) : FrameLa
 
   /** 有进行中目标时胶囊旁挂一枚靶心。目标是最需要被看见的状态，不能只在浮窗里看。 */
   private val goalGlyph: Glyphs.Target
+  /** 靶心旁的 n/max：宿主给了轮次上限才画，空串时不占胶囊宽度。 */
+  private val goalRoundsLabel: TextView
+  private lateinit var goalGlyphLp: LinearLayout.LayoutParams
   private var goalActive = false
 
   /** 上一拍读数。主题重绘时照着它们上色，否则文字会退回灰色、把「正在动」的信号丢掉。 */
@@ -169,18 +172,24 @@ class FootBarView(activity: Activity, private val shell: ShellActions) : FrameLa
       ellipsize = TextUtils.TruncateAt.END
     }
     goalGlyph = Glyphs.Target(activity, p.lan, 13f)
+    goalRoundsLabel = Theme.text(activity, 10.5f, p.lan, Theme.Face.MONO).apply {
+      includeFontPadding = false
+      visibility = View.GONE
+    }
+    goalGlyphLp = LinearLayout.LayoutParams(dp(13f), dp(13f)).apply { rightMargin = dp(CAPSULE_GAP_DP) }
     // 胶囊两行：第一行时间线标题（有 Timeline 时才出现），第二行任务/子代理计数。
     // 标题在上：它是「现在在做什么」，计数是补充；没有 Timeline 时仍是一行计数。
     val countsRow = LinearLayout(activity).apply {
       orientation = LinearLayout.HORIZONTAL
       gravity = Gravity.CENTER_VERTICAL
+      addView(goalGlyph, goalGlyphLp)
+      goalGlyph.visibility = View.GONE
       addView(
-        goalGlyph,
-        LinearLayout.LayoutParams(dp(13f), dp(13f)).apply {
+        goalRoundsLabel,
+        LinearLayout.LayoutParams(ViewGroup.LayoutParams.WRAP_CONTENT, ViewGroup.LayoutParams.WRAP_CONTENT).apply {
           rightMargin = dp(CAPSULE_GAP_DP)
         },
       )
-      goalGlyph.visibility = View.GONE
       addView(todoLabel, LinearLayout.LayoutParams(ViewGroup.LayoutParams.WRAP_CONTENT, ViewGroup.LayoutParams.WRAP_CONTENT))
       addView(
         agentLabel,
@@ -421,14 +430,19 @@ class FootBarView(activity: Activity, private val shell: ShellActions) : FrameLa
   }
 
   /**
-   * 有进行中目标时点亮胶囊旁的靶心。
+   * 有进行中目标时点亮胶囊旁的靶心，并把轮次贴在靶心右边。
    *
-   * 目标有无由壳从 liveSnapshot 判定后推过来：底栏不自己解析目标，
-   * 判定只写一处，免得底栏与浮窗各画一套。
+   * 目标有无与轮次文案都由壳从 liveSnapshot 判定后推过来：底栏不自己解析目标，
+   * 判定只写一处，免得底栏与抽屉各画一套。有轮次时靶心与数字贴紧，
+   * 没轮次时靶心沿用原来的间距，不让计数贴上来。
    */
-  fun renderGoal(active: Boolean) {
+  fun renderGoal(active: Boolean, rounds: String = "") {
     goalActive = active
     goalGlyph.visibility = if (active) VISIBLE else GONE
+    goalRoundsLabel.text = rounds
+    goalRoundsLabel.visibility = if (active && rounds.isNotEmpty()) VISIBLE else GONE
+    goalGlyphLp.rightMargin = dp(if (active && rounds.isNotEmpty()) 3f else CAPSULE_GAP_DP)
+    goalGlyph.layoutParams = goalGlyphLp
     val p = Theme.palette(context)
     goalGlyph.setColor(if (panelOpen) p.clayDeep else p.lan)
     applyCapsuleVisibility()
@@ -455,6 +469,7 @@ class FootBarView(activity: Activity, private val shell: ShellActions) : FrameLa
       todoLabel.setTextColor(p.clayDeep)
       agentLabel.setTextColor(p.clayDeep)
       goalGlyph.setColor(p.clayDeep)
+      goalRoundsLabel.setTextColor(p.clayDeep)
       return
     }
     capsule.background = null
@@ -463,6 +478,7 @@ class FootBarView(activity: Activity, private val shell: ShellActions) : FrameLa
     todoLabel.setTextColor(if ((lastTodo?.inProgress ?: 0) > 0) p.lan else p.ink)
     agentLabel.setTextColor(if ((lastAgent?.running ?: 0) > 0) p.lan else p.ink)
     goalGlyph.setColor(p.lan)
+    goalRoundsLabel.setTextColor(p.lan)
   }
 
   private fun applyColors(group: LinearLayout, p: Theme.Palette) {

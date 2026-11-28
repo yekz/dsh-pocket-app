@@ -64,7 +64,7 @@ test('M-33 目标态切换时，时间线标题也算胶囊有内容', () => {
   const helper = bodyOf(foot, 'private fun applyCapsuleVisibility()');
   assert.match(helper, /lastTitleText\.isNotEmpty\(\)/, '标题参与可见性判定');
   assert.match(helper, /goalActive/, '目标态参与可见性判定');
-  const renderGoal = bodyOf(foot, 'fun renderGoal(active: Boolean)');
+  const renderGoal = bodyOf(foot, 'fun renderGoal(active: Boolean, rounds: String = "")');
   assert.match(renderGoal, /applyCapsuleVisibility\(\)/, 'renderGoal 走统一收口');
   const renderLive = bodyOf(foot, 'fun renderLive(');
   assert.match(renderLive, /lastTitleText = title/, '标题要记进上一拍读数');

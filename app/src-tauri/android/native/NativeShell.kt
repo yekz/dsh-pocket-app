@@ -1425,12 +1425,16 @@ class NativeShell(
       liveSnapshotSessionId = sessionId
       // 目标靶心两处共用同一信号：进行中或受阻才算 active，暂停/完成就熄掉。
       val goalActive = snapshot.goal != null && snapshot.goal.phase != "complete"
+      // 轮次上限为 0 表示宿主没给轮次计划，两处靶心都不挂数字。
+      val goalRounds = snapshot.goal?.let { goal ->
+        if (goal.maxRounds > 0) "${goal.roundsStarted}/${goal.maxRounds}" else ""
+      } ?: ""
       activity.runOnUiThread {
         // 主线程再判一次：whenComplete 在工作线程，切会话可能发生在排队期间。
         if (sessionId != currentSessionId) return@runOnUiThread
         footBar?.renderLive(todo, agent, timeline, snapshot.timeline.activeTreeTitle)
-        footBar?.renderGoal(goalActive)
-        drawer?.renderGoal(goalActive, sessionId)
+        footBar?.renderGoal(goalActive, goalRounds)
+        drawer?.renderGoal(goalActive, sessionId, goalRounds)
         if (isLivePanelOpen()) syncLivePanel()
       }
     }

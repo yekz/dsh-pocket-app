@@ -74,6 +74,8 @@ class DrawerView(private val activity: Activity, private val shell: ShellActions
   /** 目标属于哪条会话：靶心画在那条会话的进行中行统计区，和底栏那颗同一信号。 */
   private var goalActive = false
   private var goalSessionId = ""
+  /** 靶心旁的 n/max，与底栏同一份文案；空串表示宿主没给轮次上限。 */
+  private var goalRounds = ""
   /** 最近一次画的会话快照：目标态变化时重算进行中区要用，避免再向壳要一份。 */
   private var lastSnapshot: SessionSnapshot? = null
   /** 底栏上方那条线：进行中区自己带下描边时它让位，免得两条线叠在一起。 */
@@ -306,15 +308,17 @@ class DrawerView(private val activity: Activity, private val shell: ShellActions
   }
 
   /**
-   * 记住目标属于哪条会话，重画进行中区让靶心落到那一行。
+   * 记住目标属于哪条会话与轮次，重画进行中区让靶心落到那一行。
    *
    * 与底栏同一信号，由壳从 liveSnapshot 判定后推过来。目标所属会话不在进行中列表里
-   * 就不画：底栏胶囊与浮窗仍带着目标信号，抽屉里不凭空造一行。
+   * 就不画：底栏胶囊与浮窗仍带着目标信号，抽屉里不凭空造一行。轮次单独变化也要重画，
+   * 否则快照不变时数字会停在上一次读数。
    */
-  fun renderGoal(active: Boolean, sessionId: String) {
-    if (goalActive == active && goalSessionId == sessionId) return
+  fun renderGoal(active: Boolean, sessionId: String, rounds: String = "") {
+    if (goalActive == active && goalSessionId == sessionId && goalRounds == rounds) return
     goalActive = active
     goalSessionId = sessionId
+    goalRounds = rounds
     lastSnapshot?.let { renderActive(it, Theme.palette(context)) }
   }
 
@@ -327,7 +331,7 @@ class DrawerView(private val activity: Activity, private val shell: ShellActions
     // 每次都重算签名与重建 View。只看对象身份不够——currentSessionId / sessionsNote
     // 决定高亮与等待文案，乐观归档集合与空快照的地址簿也参与画面，变了必须重画。
     val shellSig = listOf(
-      shell.currentSessionId, shell.sessionsNote, goalActive.toString(), goalSessionId,
+      shell.currentSessionId, shell.sessionsNote, goalActive.toString(), goalSessionId, goalRounds,
       archiving.sorted().joinToString(","),
       if (snapshot.servers.isEmpty()) shell.servers().joinToString("|") { it.id + ":" + it.name } else "",
     ).joinToString("|")
@@ -646,14 +650,29 @@ class DrawerView(private val activity: Activity, private val shell: ShellActions
 
     // 目标属于这条会话：靶心挂在统计簇前，和任务/子代理徽标一起读。
     // 目标所属会话不在进行中列表时不画——底栏胶囊与浮窗仍带着目标信号。
+    // 轮次跟靶心合成一枚徽标：宿主没给轮次上限时只画靶心，不空出数字位。
     if (goalActive && session.id == goalSessionId) {
-      row.addView(
+      val goalBadge = LinearLayout(context).apply {
+        orientation = LinearLayout.HORIZONTAL
+        gravity = Gravity.CENTER_VERTICAL
+      }
+      goalBadge.addView(
         Glyphs.Target(context, p.lan, COUNT_ICON_DP).apply {
-          contentDescription = "目标进行中"
+          contentDescription = if (goalRounds.isEmpty()) "目标进行中" else "目标进行中 第 $goalRounds 轮"
           importantForAccessibility = IMPORTANT_FOR_ACCESSIBILITY_YES
         },
-        wrap().apply { rightMargin = dp(8f) },
+        LinearLayout.LayoutParams(dp(COUNT_ICON_DP), dp(COUNT_ICON_DP)).apply {
+          rightMargin = if (goalRounds.isNotEmpty()) dp(3f) else 0
+        },
       )
+      if (goalRounds.isNotEmpty()) {
+        val goalRoundsLabel = Theme.text(context, 10.5f, p.lan, Theme.Face.MONO).apply {
+          text = goalRounds
+          includeFontPadding = false
+        }
+        goalBadge.addView(goalRoundsLabel)
+      }
+      row.addView(goalBadge, wrap().apply { rightMargin = dp(8f) })
     }
 
     // 子代理：一共几个、现在几个在干活。徽标排在任务计数左边，两枚图标同一套笔画，

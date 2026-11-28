@@ -473,7 +473,35 @@ test('目标靶心挂在目标会话的进行中行统计区，不悬在进行�
   assert.match(renderGoal, /goalSessionId\s*=\s*sessionId/, '抽屉要记住目标属于哪条会话');
 
   const shell = nativeSource();
-  assert.match(shell, /drawer\?\.renderGoal\(goalActive,\s*sessionId\)/, '壳把目标所属会话 id 推给抽屉');
+  assert.match(shell, /drawer\?\.renderGoal\(goalActive,\s*sessionId,\s*goalRounds\)/, '壳把目标所属会话 id 与轮次推给抽屉');
+});
+
+test('目标靶心旁显示 n/max 轮次，无轮次上限不显示', () => {
+  // 轮次是「这条目标还要跟多久」的唯一数字；两处图标读同一份文案，不能各画一套。
+  const shell = nativeSource();
+  assert.match(shell, /maxRounds > 0/, '只有配了轮次上限才算有轮次');
+  assert.match(shell, /roundsStarted\}\/\$\{goal\.maxRounds\}/, '轮次取已开始轮数与上限');
+  assert.match(shell, /val goalRounds =/, '壳折出一份轮次文案');
+  assert.match(shell, /renderGoal\(goalActive, goalRounds\)/, '底栏收到同一份轮次文案');
+  assert.match(shell, /renderGoal\(goalActive, sessionId, goalRounds\)/, '抽屉收到同一份轮次文案');
+
+  const foot = read('FootBarView.kt');
+  assert.match(foot, /fun renderGoal\(active: Boolean, rounds: String = ""\)/, '底栏 renderGoal 带轮次参数');
+  const footGoal = bodyOf(foot, 'fun renderGoal(');
+  assert.match(footGoal, /goalRoundsLabel\.text = rounds/, '底栏把文案写进靶心旁的标签');
+  assert.match(footGoal, /goalRoundsLabel\.visibility = if \(active && rounds\.isNotEmpty\(\)\)/, '无轮次或目标不活动时收起标签');
+  const colors = bodyOf(foot, 'private fun applyCapsuleColors()');
+  assert.match(colors, /goalRoundsLabel\.setTextColor/, '胶囊换色时轮次标签跟着换');
+
+  const drawer = read('DrawerView.kt');
+  assert.match(drawer, /fun renderGoal\(active: Boolean, sessionId: String, rounds: String = ""\)/, '抽屉 renderGoal 带轮次参数');
+  const drawerGoal = bodyOf(drawer, 'fun renderGoal(');
+  assert.match(drawerGoal, /goalRounds = rounds/, '抽屉记住轮次文案');
+  const render = bodyOf(drawer, 'fun render(snapshot: SessionSnapshot)');
+  assert.match(render, /goalRounds/, '轮次变化要触发进行中区重画');
+  const row = bodyOf(drawer, 'private fun activeRow(');
+  assert.match(row, /goalRounds\.isNotEmpty\(\)/, '只有有轮次才在靶心旁加数字');
+  assert.match(row, /goalRoundsLabel/, '轮次文字挂在靶心旁');
 });
 
 test('目标与团队卡点展开收起都会强制重画并重算浮窗高度', () => {
