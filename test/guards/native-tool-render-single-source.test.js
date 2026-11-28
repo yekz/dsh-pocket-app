@@ -2,9 +2,12 @@
 import test from 'node:test';
 import assert from 'node:assert/strict';
 import { readFileSync } from 'node:fs';
-import { nativeSource } from '../helpers/native-source.js';
+import { nativeSource, readNative } from '../helpers/native-source.js';
 const root = new URL('../../', import.meta.url);
-const view = nativeSource();
+const all = nativeSource();
+// 判定「工具结果渲染」的单源只看聊天页：NativeShell.openArtifact 里的 hasDiff
+// 是「要不要取 diff」的另一件事，不能混进这条计数。
+const view = readNative('NativeChatView.kt');
 
 test('工具结果渲染有单一函数 applyToolResult', () => {
   assert.match(view, /private fun applyToolResult\(/, '必须有统一渲染函数');

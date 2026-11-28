@@ -127,11 +127,11 @@ test('文件名点开预览，下载图标落盘，URL 复用产物端点常量'
   assert.ok(row.includes('contentDescription = "查看 $display"'), '文件名带预览无障碍标签');
   assert.match(row, /Glyphs\.Download\(/, '下载按钮用自绘图标');
   assert.ok(row.includes('contentDescription = "下载 $display"'), '下载图标带无障碍标签');
-  assert.match(row, /RightDrawerView\.ARTIFACT_PREVIEW_PATH/, '预览端点复用既有常量');
+  assert.match(row, /shell\.openArtifact\(display, a\.path, "", "", "", ""\)/, '点文件名走原生查看器统一入口');
+  assert.doesNotMatch(row, /ARTIFACT_PREVIEW_PATH|showArtifactPreview/, '不再拼预览 URL');
   assert.match(row, /RightDrawerView\.FILE_DOWNLOAD_PATH/, '下载端点复用既有常量');
   assert.match(row, /Uri\.encode\(/, '路径与文件名做 URL 编码');
   assert.match(card, /hostFor\(port\)/, '产物 URL 的回环 IP 跟 port 走');
-  assert.match(row, /shell\.showArtifactPreview\(/, '点文件名走 App 内预览');
   assert.match(row, /shell\.downloadArtifact\(/, '点图标走系统下载器');
 });
 

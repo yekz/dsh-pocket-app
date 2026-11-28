@@ -8,44 +8,56 @@ const root = new URL('../../', import.meta.url);
 const read = (p) => readFileSync(new URL(p, root), 'utf8');
 const D = 'app/src-tauri/android/native/';
 const shell = read(D + 'NativeShell.kt');
+const chat = read(D + 'NativeChatView.kt');
 const home = read(D + 'NativeHomeView.kt');
 
-const previewBody = () => shell.slice(
-  shell.indexOf('override fun showArtifactPreview'),
-  shell.indexOf('private fun closeArtifactPreview'),
-);
+function bodyOf(source, signature) {
+  const start = source.indexOf(signature);
+  assert.notEqual(start, -1, '找不到函数：' + signature);
+  const open = source.indexOf('{', start + signature.length - 1);
+  let depth = 0;
+  for (let i = open; i < source.length; i += 1) {
+    if (source[i] === '{') depth += 1;
+    else if (source[i] === '}') {
+      depth -= 1;
+      if (depth === 0) return source.slice(open, i + 1);
+    }
+  }
+  throw new Error('函数没有闭合：' + signature);
+}
 
-test('产物预览先判扩展名，不支持直接提示不开 WebView', () => {
-  const body = previewBody();
-  assert.match(body, /RightDrawerView\.isPreviewable\(name\)/,
+test('产物预览先判扩展名，不支持直接提示不开查看器', () => {
+  const body = bodyOf(chat, 'private fun openFilePath(');
+  assert.match(body, /RightDrawerView\.isPreviewable\(raw\)/,
     '预览入口必须复用产物抽屉的扩展名白名单');
-  assert.match(body, /if \(!RightDrawerView\.isPreviewable\(name\)\)/,
+  assert.match(body, /if \(!RightDrawerView\.isPreviewable\(raw\)\)/,
     '不支持的文件必须早退');
-  const at = body.indexOf('if (!RightDrawerView.isPreviewable(name))');
+  const at = body.indexOf('if (!RightDrawerView.isPreviewable(raw))');
   assert.match(body.slice(at, at + 260), /flash\(/,
     '早退前要给用户明确提示，不能静默');
-  assert.ok(body.indexOf('loadUrl(url)') > at,
-    '早退必须发生在 loadUrl 之前，否则仍会弹黑屏');
+  assert.ok(body.indexOf('fetchFile(') > at,
+    '早退必须发生在拉取文件内容之前，否则会白拉一遍');
 });
 
-test('预览 WebView 收到 4xx 就关层并提示，不让 JSON 错误页露出', () => {
-  const body = previewBody();
-  assert.match(body, /onReceivedHttpError/, '必须监听 HTTP 错误响应');
-  const at = body.indexOf('onReceivedHttpError');
-  assert.match(body.slice(at, at + 600), /closeArtifactPreview/,
-    '403 path-outside-workspace 这类响应要关掉预览层');
-  assert.match(body.slice(at, at + 600), /flash\(/,
-    '关层同时给文字提示');
+test('取数失败就提示并停住，不让 JSON 错误页露给用户', () => {
+  const body = bodyOf(chat, 'private fun openFilePath(');
+  assert.match(body, /optBoolean\("ok", false\)/, '按回包 ok 字段判断成功');
+  const at = body.indexOf('optBoolean("ok", false)');
+  assert.match(body.slice(at, at + 420), /flash\(/, '失败要给文字提示');
+  assert.match(body.slice(at, at + 420), /return@fetchFile/, '失败不能继续开查看器');
+  const open = bodyOf(shell, 'override fun openArtifact(');
+  assert.match(open, /optBoolean\("ok"\)/, '统一入口也判 ok');
+  assert.match(open, /flash\("打不开文件：/, '统一入口失败也有提示');
+  assert.doesNotMatch(chat + shell, /onReceivedHttpError|closeArtifactPreview/,
+    '不再靠 WebView 错误回调关层');
 });
 
-test('HTTP 错误只拦主文档，子资源 404 不关预览层', () => {
-  const body = previewBody();
-  const at = body.indexOf('onReceivedHttpError');
-  const cb = body.slice(at, at + 900);
-  assert.match(cb, /isForMainFrame/,
-    'favicon 等子资源 404 不能把预览层关掉，必须只看主文档');
-  assert.match(cb, /statusCode/,
-    '只处理 4xx 主文档，别把重定向等响应也算失败');
+test('错误判定只看取数回包，不再被子资源响应干扰', () => {
+  const body = bodyOf(chat, 'private fun openFilePath(');
+  assert.match(body, /obj\?\.optString\("error", ""\)/, '错误文案来自回包的 error 字段');
+  assert.match(body, /"拉取失败"/, '没有 error 字段时给兜底文案');
+  assert.doesNotMatch(chat + shell, /isForMainFrame|statusCode|onReceivedHttpError/,
+    '纯原生查看器没有主文档/子资源之分，不靠 HTTP 响应回调判断');
 });
 
 test('首屏电脑插画不再画深色圆角底', () => {

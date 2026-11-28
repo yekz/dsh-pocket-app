@@ -41,10 +41,6 @@ class RightDrawerView(context: Context, private val shell: ShellActions) : Frame
   companion object {
     /** 与 lib/artifacts.mjs 的 FILE_DOWNLOAD_PATH 同值；test/guards/native-shell.test.js 盯三处对齐。 */
     const val FILE_DOWNLOAD_PATH = "/__dsh-pocket/file"
-    /** 与 lib/artifact-preview.mjs 的 PREVIEW 端点同值；可预览文件走这里拿自包含 HTML。 */
-    const val ARTIFACT_PREVIEW_PATH = "/__dsh-pocket/preview"
-    /** 与 lib/artifacts-diff.mjs 的 CHANGES_DIFF_PATH 同值；test/guards/artifact-preview-native.test.js 盯着。预览页据此取真实 diff。 */
-    const val CHANGES_DIFF_PATH = "/__dsh-pocket/changes-diff"
 
     /** 可预览扩展名来自契约生成物，与网页端共用同一集合。 */
     private val PREVIEW_EXT = GeneratedContracts.PREVIEW_EXTENSIONS.toSet()
@@ -243,6 +239,10 @@ class RightDrawerView(context: Context, private val shell: ShellActions) : Frame
     artifactTimeView?.text = if (artifactAt > 0L) clock(artifactAt) else ""
     creditsTimeView?.text = if (creditsAt > 0L) clock(creditsAt) else ""
   }
+
+  private var artifactTimeView: android.widget.TextView? = null
+  private var creditsTimeView: android.widget.TextView? = null
+
   /** 本地变更展开态。签名相同不重画时也要留住，重画后按这个值恢复。 */
   private var changesExpanded = false
   /** 当前会话的模式名，与聊天页模式 chip 同源；读不到就不画这一行。 */
@@ -267,10 +267,6 @@ class RightDrawerView(context: Context, private val shell: ShellActions) : Frame
       }
     }
   }
-
-
-  private var artifactTimeView: android.widget.TextView? = null
-  private var creditsTimeView: android.widget.TextView? = null
 
   /** 时间戳 → HH:mm。两条数据路各带各的，不再共用顶栏那一处。 */
   private fun clock(ms: Long): String = SimpleDateFormat("HH:mm", Locale.getDefault()).format(Date(ms))
@@ -380,6 +376,10 @@ class RightDrawerView(context: Context, private val shell: ShellActions) : Frame
     val value = Theme.text(context, 12.5f, p.ink, Theme.Face.MONO)
     value.text = valueText.ifBlank { "—" }
     // 不设 singleLine / ellipsize：路径比抽屉宽时折行，避免末尾变成省略号。
+    row.addView(value, LinearLayout.LayoutParams(0, LayoutParams.WRAP_CONTENT, 1f))
+    return row
+  }
+
   /** 项目行：目录名 · 父目录，home 缩成 ~；路径比抽屉宽时整串折行。 */
   private fun projectLabel(cwd: String): String {
     if (cwd.isEmpty()) return "—"
@@ -391,10 +391,6 @@ class RightDrawerView(context: Context, private val shell: ShellActions) : Frame
     val name = normalized.substringAfterLast('/')
     val parent = short.substringBeforeLast('/', "")
     return if (parent.isEmpty()) name else "$name · $parent"
-  }
-
-    row.addView(value, LinearLayout.LayoutParams(0, LayoutParams.WRAP_CONTENT, 1f))
-    return row
   }
 
   /**
@@ -465,17 +461,12 @@ class RightDrawerView(context: Context, private val shell: ShellActions) : Frame
     val base = proj?.cwd.orEmpty().trimEnd('/')
     val abs = f.abs.ifBlank { if (base.isEmpty()) f.path else base + "/" + f.path }
     if (abs.isEmpty()) return row
-    val scopeParam = if (staged) "&gitScope=staged" else "&gitScope=unstaged"
     val preview = isPreviewable(display)
-    val url = if (preview) {
-      baseUrl.trimEnd('/') + ARTIFACT_PREVIEW_PATH +
-        "?path=" + Uri.encode(abs) + "&name=" + Uri.encode(display) + scopeParam
-    } else {
-      baseUrl.trimEnd('/') + FILE_DOWNLOAD_PATH +
-        "?path=" + Uri.encode(abs) + "&name=" + Uri.encode(display)
-    }
+    val scope = if (staged) "staged" else "unstaged"
+    val url = baseUrl.trimEnd('/') + FILE_DOWNLOAD_PATH +
+      "?path=" + Uri.encode(abs) + "&name=" + Uri.encode(display)
     row.setOnClickListener {
-      if (preview) shell.showArtifactPreview(display, url) else shell.downloadArtifact(url, display)
+      if (preview) shell.openArtifact(display, abs, scope, "", "", "") else shell.downloadArtifact(url, display)
     }
     return row
   }
@@ -604,15 +595,21 @@ class RightDrawerView(context: Context, private val shell: ShellActions) : Frame
       val base = baseUrl.trimEnd('/')
       val display = a.name.ifBlank { a.path }
       if (isPreviewable(display)) {
-        var url = base + ARTIFACT_PREVIEW_PATH +
-          "?path=" + Uri.encode(a.path) + "&name=" + Uri.encode(display)
-        // 改动项带全 diff 坐标，预览页才显示「看文件 / 看 diff」切换。
-        // seq 用产物快照带的 seq；sessionId/index 只有新插件快照才有，旧插件缺就只有看文件。
+        // 改动项带全 diff 坐标，原生查看器才显示「预览 / diff」切换。
+        // seq 用产物快照带的 seq；sessionId/index 只有新插件快照才有，旧插件缺就只有预览。
+        val sid: String
+        val seq: String
+        val idx: String
         if (a.sessionId.isNotEmpty() && a.index >= 0) {
-          url += "&sessionId=" + Uri.encode(a.sessionId) +
-            "&seq=" + a.seq + "&index=" + a.index
+          sid = a.sessionId
+          seq = a.seq.toString()
+          idx = a.index.toString()
+        } else {
+          sid = ""
+          seq = ""
+          idx = ""
         }
-        row.setOnClickListener { shell.showArtifactPreview(display, url) }
+        row.setOnClickListener { shell.openArtifact(display, a.path, "", sid, seq, idx) }
       } else {
         val url = base + FILE_DOWNLOAD_PATH +
           "?path=" + Uri.encode(a.path) + "&name=" + Uri.encode(display)

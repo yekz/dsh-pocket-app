@@ -60,10 +60,11 @@ test('产物行不再统一加上下 padding，行距压紧', () => {
     '产物行不应再有 4dp 上下 padding');
 });
 
-test('点击行为仍在：文件名开预览，图标落盘', () => {
+test('点击行为仍在：文件名开原生查看器，图标落盘', () => {
   const row = artifactRow();
-  assert.match(row, /fileName[\s\S]{0,900}setOnClickListener[\s\S]{0,300}showArtifactPreview\(/,
-    '点文件名开预览');
+  assert.match(row, /fileName[\s\S]{0,900}setOnClickListener[\s\S]{0,300}shell\.openArtifact\(/,
+    '点文件名进原生查看器统一入口');
+  assert.doesNotMatch(row, /showArtifactPreview|ARTIFACT_PREVIEW_PATH/, '不再拼 WebView 预览 URL');
   assert.match(row, /Glyphs\.Download[\s\S]{0,900}setOnClickListener[\s\S]{0,300}downloadArtifact\(/,
     '点图标开始下载');
 });

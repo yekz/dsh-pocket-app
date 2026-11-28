@@ -2025,6 +2025,10 @@ const KIND_CREDITS: &str = "credits";
 /// 产物文件下载端点（与 lib/artifacts.mjs 的 FILE_DOWNLOAD_PATH 同值）。
 /// 立面里的下载链接由壳注入这个值，不在 JS 里硬编码第二份（SSOT）。
 const FILE_DOWNLOAD_PATH: &str = "/__dsh-pocket/file";
+/// 改动文件 diff 端点（与 lib/artifacts-diff.mjs 的 CHANGES_DIFF_PATH 同值）。
+const CHANGES_DIFF_PATH: &str = "/__dsh-pocket/changes-diff";
+/// 右栏 Git 文件 diff 端点（与 lib/git-diff.mjs 的 GIT_DIFF_PATH 同值）。
+const GIT_DIFF_PATH: &str = "/__dsh-pocket/git-diff";
 /// 任务/子代理计数端点（与 lib/live.mjs 的 LIVE_PATH 同值，守卫测试盯着）。
 const LIVE_PATH: &str = "/__dsh-pocket/live";
 /// 兜底聚合的间隔（秒）。改名/新建会话由 SSE 长连接即时唤醒，这里只兜住
@@ -2277,6 +2281,73 @@ pub(crate) fn fetch_file_on_server(
         }
         if code == 401 || code == 403 || code == 429 {
             // 403 通常是 path-outside-workspace：把插件的 JSON error 带回去给用户看。
+            let detail = res.into_string().unwrap_or_default();
+            last = format!("{channel} 拒绝（{code}）：{}", detail.trim());
+            continue;
+        }
+        last = format!("{channel} HTTP {code}");
+    }
+    Err(if last.is_empty() { "没有可用线路".to_string() } else { last })
+}
+
+/// 原生代码查看器的 diff 取数：按机器选线路，从插件的 diff 端点取 unified 文本。
+/// 两类坐标共用一条通路：git 走 path+scope，会话改动走 sessionId+seq+index。
+/// 端点校验、白名单、鉴权全在插件侧，这里不新增免认证入口。
+pub(crate) fn fetch_diff_on_server(
+    shared: &Shared,
+    server_id: &str,
+    git_path: &str,
+    scope: &str,
+    session_id: &str,
+    seq: &str,
+    index: &str,
+) -> Result<String, String> {
+    let server_id = server_id.trim();
+    if server_id.is_empty() {
+        return Err("机器不能为空".to_string());
+    }
+    let (path_value, scope, session_id, seq, index) = (
+        git_path.trim(), scope.trim(), session_id.trim(), seq.trim(), index.trim(),
+    );
+    let is_git = !path_value.is_empty() && (scope == "staged" || scope == "unstaged");
+    let is_change = session_id.len() > 0 && seq.chars().all(|c| c.is_ascii_digit())
+        && index.chars().all(|c| c.is_ascii_digit()) && !seq.is_empty() && !index.is_empty();
+    if !is_git && !is_change {
+        return Err("diff 坐标不完整".to_string());
+    }
+    let (servers, statuses) = {
+        let st = shared.lock().unwrap_or_else(|e| e.into_inner());
+        (st.servers.clone(), st.status.clone())
+    };
+    let Some(server) = servers.iter().find(|s| s.id == server_id) else {
+        return Err("这台电脑不在地址簿里".to_string());
+    };
+    let mut last = String::new();
+    for (channel, base, pin) in sessions_candidates(server, statuses.get(&server.id)) {
+        let suffix = if is_git {
+            format!("{}?path={}&scope={}&token={}",
+                GIT_DIFF_PATH, urlencode(path_value), urlencode(scope), urlencode(pin.trim()))
+        } else {
+            format!("{}?sessionId={}&seq={}&index={}&token={}",
+                CHANGES_DIFF_PATH, urlencode(session_id), urlencode(seq), urlencode(index), urlencode(pin.trim()))
+        };
+        let url = format!("{}{}", base.trim_end_matches('/'), suffix);
+        let res = match app_tagged(build_probe_agent(SESSIONS_TIMEOUT_MS).get(&url)).call() {
+            Ok(res) => res,
+            Err(err) => {
+                last = format!("{channel} {}", why_failed(&err, SESSIONS_TIMEOUT_MS));
+                continue;
+            }
+        };
+        let code = res.status();
+        if code == 200 {
+            let body = res.into_string().map_err(|e| format!("读 diff 回包失败：{e}"))?;
+            let doc: serde_json::Value = serde_json::from_str(&body)
+                .map_err(|e| format!("diff 回包不是 JSON：{e}"))?;
+            // 端点 404 时回 JSON {error:...}，没有 text：按「无 diff」处理，不报错打断预览。
+            return Ok(doc.get("text").and_then(|v| v.as_str()).unwrap_or("").to_string());
+        }
+        if code == 401 || code == 403 || code == 429 {
             let detail = res.into_string().unwrap_or_default();
             last = format!("{channel} 拒绝（{code}）：{}", detail.trim());
             continue;

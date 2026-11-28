@@ -107,6 +107,10 @@ pub enum Method {
     /// `{"serverId":"...","path":"/abs/file.ts","name":"file.ts"}`。
     /// 只走代理的文件端点，鉴权与工作区白名单由插件侧判定。
     FetchFile,
+    /// 原生代码查看器的 diff：按机器选线路取 unified 文本。参数
+    /// `{"serverId":"...","gitPath":"...","scope":"staged|unstaged","sessionId":"...","seq":"...","index":"..."}`。
+    /// 两类坐标二选一：git 路径+scope，或会话改动 sessionId+seq+index。
+    FetchDiff,
     /// 取一次更新清单，取不到回 `{"info": null}`。
     CheckUpdate,
     /// 当前会话的任务/子代理计数（底栏胶囊）。参数 `{"sessionId": "..."}`。
@@ -176,6 +180,7 @@ pub fn route(method: &str) -> Option<Method> {
         "shell.newSession" => Some(Method::NewSession),
         "shell.openExternal" => Some(Method::OpenExternal),
         "shell.fetchFile" => Some(Method::FetchFile),
+        "shell.fetchDiff" => Some(Method::FetchDiff),
         "shell.checkUpdate" => Some(Method::CheckUpdate),
         "shell.live" => Some(Method::Live),
         "shell.notifySet" => Some(Method::NotifySet),
@@ -481,6 +486,9 @@ fn dispatch_inner(method: &str, params: &str) -> String {
         {
             return json!({ "error": "serverId 与 path 都不能为空" }).to_string();
         }
+        Method::FetchDiff if field(params, "serverId").is_empty() => {
+            return json!({ "error": "serverId 不能为空" }).to_string();
+        }
         Method::NotifySet | Method::NotifySetKind if field(params, "id").is_empty() => {
             return json!({ "error": "id 不能为空" }).to_string();
         }
@@ -731,6 +739,18 @@ fn dispatch_inner(method: &str, params: &str) -> String {
             let name = field(params, "name");
             match crate::fetch_file_on_server(&ctx.shared, &server_id, &path, &name) {
                 Ok(content) => json!({ "ok": true, "content": content }).to_string(),
+                Err(e) => json!({ "ok": false, "error": e }).to_string(),
+            }
+        }
+        Method::FetchDiff => {
+            let server_id = field(params, "serverId");
+            let git_path = field(params, "gitPath");
+            let scope = field(params, "scope");
+            let session_id = field(params, "sessionId");
+            let seq = field(params, "seq");
+            let index = field(params, "index");
+            match crate::fetch_diff_on_server(&ctx.shared, &server_id, &git_path, &scope, &session_id, &seq, &index) {
+                Ok(diff) => json!({ "ok": true, "diff": diff }).to_string(),
                 Err(e) => json!({ "ok": false, "error": e }).to_string(),
             }
         }
@@ -1170,6 +1190,7 @@ mod tests {
         assert_eq!(route("shell.archive"), Some(Method::Archive));
         // 原生代码查看器：按机器选线路拉文件内容，工作区内文件才放行。
         assert_eq!(route("shell.fetchFile"), Some(Method::FetchFile));
+        assert_eq!(route("shell.fetchDiff"), Some(Method::FetchDiff));
         // 设置页与抽屉会调下面这些：漏一个，真机上就是「点了没反应」。
         assert_eq!(route("shell.saveServer"), Some(Method::SaveServer));
         assert_eq!(route("shell.deleteServer"), Some(Method::DeleteServer));

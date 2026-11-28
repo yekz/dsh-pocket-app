@@ -17,8 +17,6 @@ import android.widget.LinearLayout
 import android.widget.TextView
 import androidx.core.view.ViewCompat
 import androidx.core.view.WindowInsetsCompat
-import androidx.core.view.WindowCompat
-import androidx.core.view.WindowInsetsControllerCompat
 import com.yekz.dshpocket.MainActivity
 import org.json.JSONObject
 import java.io.File
@@ -187,16 +185,6 @@ class NativeShell(
    * 与聊天页同级挂在正文区，两页互斥：聊天页开着就让位，关掉再回来。
    */
   private var homeView: NativeHomeView? = null
-
-  /**
-   * 会话产物预览层：代码 / Markdown 在 App 内用它渲染，点和下载彻底分开。
-   * 开着时独占返回键与横滑手势（panelSideFor 返回 0），避免被抽屉抢走。
-   */
-  private var artifactPreview: WebView? = null
-  private var artifactPreviewOverlay: android.widget.FrameLayout? = null
-  private var previewOverlayOpen = false
-  /** 进入预览前的状态栏配色，关闭预览时还原，避免预览层污染宿主。 */
-  private var previewStatusBarRestore: (() -> Unit)? = null
 
   /** 导航期间的流量刷新器。收尾或失败都要停，否则遮罩撤了还在跑。 */
   private var trafficTick: Runnable? = null
@@ -1777,7 +1765,7 @@ class NativeShell(
     // 抽屉与浮窗都是「盖住正文」的层，同屏两个会互相抢遮罩，开这个先收那个。
     closeDrawer()
     closeRightDrawer()
-    closeArtifactPreview()
+    closeCodeViewer()
     livePanelOpen = true
     syncLivePanel(animate = true)
     footBar?.setPanelOpen(true)
@@ -1909,116 +1897,6 @@ class NativeShell(
     }
   }
 
-  /**
-   * 会话产物预览：把代码 / Markdown 产物装进 App 内独立 WebView。
-   *
-   * 独立 WebView 而不是复用主 WebView：预览页要盖在抽屉之上、单独吃返回键与右滑手势，
-   * 复用会污染远程页的历史栈与导航权威。url 指向本机回环的 /__dsh-pocket/preview，
-   * token 由 LineRelay 按当前线路自动补，这里不碰凭据。
-   */
-  override fun showArtifactPreview(name: String, url: String) {
-    if (url.isEmpty()) return
-    // 不支持的文本类型先拦住：开 WebView 拿到 403 JSON 会变成黑屏。
-    if (!RightDrawerView.isPreviewable(name)) {
-      flash("这个文件不支持在手机上预览")
-      return
-    }
-    closeArtifactPreview()
-    val activity = activity
-    val statusBar = activity.resources.getIdentifier("status_bar_height", "dimen", "android")
-      .let { if (it > 0) activity.resources.getDimensionPixelSize(it) else 0 }
-
-    // 预览 WebView 是独立层，状态栏配色要自己做：页面深色时白字无法辨认。
-    // 跟随系统 uiMode 明暗，保存原值供关闭时还原。
-    val night = (activity.resources.configuration.uiMode
-      and android.content.res.Configuration.UI_MODE_NIGHT_MASK) ==
-      android.content.res.Configuration.UI_MODE_NIGHT_YES
-    val pageBg = if (night) android.graphics.Color.rgb(0x1E, 0x1E, 0x1E)
-      else android.graphics.Color.rgb(0xFA, 0xF9, 0xF7)
-    val window = activity.window
-    val origColor = window.statusBarColor
-    val origLight = WindowCompat.getInsetsController(window, window.decorView)
-      ?.isAppearanceLightStatusBars == true
-    previewStatusBarRestore = {
-      window.statusBarColor = origColor
-      WindowCompat.getInsetsController(window, window.decorView)
-        ?.isAppearanceLightStatusBars = origLight
-    }
-    window.statusBarColor = pageBg
-    WindowCompat.getInsetsController(window, window.decorView)
-      ?.isAppearanceLightStatusBars = !night
-
-    val outer = android.widget.FrameLayout(activity).apply {
-      setBackgroundColor(pageBg)
-      // 整块覆盖层压在宿主最上层；WebView 自带 topMargin 避开系统状态栏。
-      fitsSystemWindows = false
-    }
-
-    val web = WebView(activity).apply {
-      settings.javaScriptEnabled = true
-      settings.domStorageEnabled = true
-      // 主壳 MainActivity.kt:427 用 false：true 会缩放页面，把标题顶下一大截。
-      settings.loadWithOverviewMode = false
-      settings.useWideViewPort = true
-      settings.setSupportZoom(true)
-      settings.builtInZoomControls = true
-      settings.displayZoomControls = false
-      webViewClient = object : android.webkit.WebViewClient() {
-        // 服务端拒绝时返回 JSON，浏览器自带查看器会把它铺成黑屏。
-        // 直接收起预览层并给文字提示，不让错误页露出。
-        override fun onReceivedHttpError(
-          view: WebView,
-          request: android.webkit.WebResourceRequest,
-          errorResponse: android.webkit.WebResourceResponse,
-        ) {
-          // favicon 等子资源的 404 不该关掉预览层。只处理主文档的 4xx。
-          if (!request.isForMainFrame) return
-          val code = errorResponse.statusCode
-          if (code < 400 || code > 499) return
-          activity.runOnUiThread {
-            view.stopLoading()
-            closeArtifactPreview()
-            flash("打不开这个文件：服务端拒绝了请求")
-          }
-        }
-      }
-      // 只暴露关闭与就绪两个方法；HTML 由本仓库生成，文件内容已按 JSON 转义。
-      addJavascriptInterface(object {
-        @android.webkit.JavascriptInterface
-        fun close() { activity.runOnUiThread { closeArtifactPreview() } }
-        @android.webkit.JavascriptInterface
-        fun ready() { /* 渲染完成信号，供自动化验收读取 */ }
-      }, "DshPreview")
-    }
-
-    outer.addView(web, android.widget.FrameLayout.LayoutParams(
-      ViewGroup.LayoutParams.MATCH_PARENT, ViewGroup.LayoutParams.MATCH_PARENT,
-    ).apply { topMargin = statusBar })
-    host.addView(outer, android.widget.FrameLayout.LayoutParams(
-      ViewGroup.LayoutParams.MATCH_PARENT, ViewGroup.LayoutParams.MATCH_PARENT,
-    ))
-    artifactPreview = web
-    artifactPreviewOverlay = outer
-    previewOverlayOpen = true
-    web.loadUrl(url)
-    android.util.Log.d("DshPocket", "[artifact] 预览打开：$name")
-  }
-
-  /** 关预览层：返回键、页面里的返回按钮、右滑返回都走这里。 */
-  private fun closeArtifactPreview() {
-    if (!previewOverlayOpen) return
-    previewOverlayOpen = false
-    previewStatusBarRestore?.invoke()
-    previewStatusBarRestore = null
-    artifactPreviewOverlay?.let { (it.parent as? ViewGroup)?.removeView(it) }
-    artifactPreview?.let { wv ->
-      wv.stopLoading()
-      wv.clearHistory()
-      wv.destroy()
-    }
-    artifactPreview = null
-    artifactPreviewOverlay = null
-  }
 
   /**
    * 其他文件走系统 DownloadManager。
@@ -2068,6 +1946,43 @@ class NativeShell(
         CodeViewCache.store(serverId, path, obj.optString("content", ""))
       }
       done(text)
+    }
+  }
+
+  /** 原生查看器的 diff 取数：git 走 path+scope，会话改动走 sessionId+seq+index。 */
+  override fun fetchDiff(serverId: String, path: String, scope: String, sessionId: String, seq: String, index: String, done: (String) -> Unit) {
+    val params = JSONObject()
+      .put("serverId", serverId).put("gitPath", path).put("scope", scope)
+      .put("sessionId", sessionId).put("seq", seq).put("index", index).toString()
+    NativeShellBridge.submit("shell.fetchDiff", params).whenComplete { raw, err ->
+      val text = if (err != null) {
+        JSONObject().put("ok", false).put("error", err.message ?: "取 diff 失败").toString()
+      } else {
+        raw ?: JSONObject().put("ok", false).put("error", "空回包").toString()
+      }
+      done(text)
+    }
+  }
+
+  /** 产物预览统一入口：拉内容 → 取 diff → 开原生查看器。三个入口共用，避免各写一份取数顺序。 */
+  override fun openArtifact(name: String, path: String, gitScope: String, sessionId: String, seq: String, index: String) {
+    if (path.isEmpty()) return
+    val machine = currentServerId
+    fetchFile(machine, path, name) { raw ->
+      val obj = runCatching { JSONObject(raw) }.getOrNull()
+      if (obj?.optBoolean("ok") != true) {
+        activity.runOnUiThread { flash("打不开文件：${obj?.optString("error", "拉取失败") ?: "拉取失败"}") }
+        return@fetchFile
+      }
+      val hasDiff = gitScope.isNotEmpty() || (sessionId.isNotEmpty() && seq.isNotEmpty() && index.isNotEmpty())
+      if (!hasDiff) {
+        activity.runOnUiThread { showCodeViewer(name, path, "") }
+        return@fetchFile
+      }
+      fetchDiff(machine, path, gitScope, sessionId, seq, index) { diffRaw ->
+        val diff = runCatching { JSONObject(diffRaw) }.getOrNull()?.optString("diff", "") ?: ""
+        activity.runOnUiThread { showCodeViewer(name, path, diff) }
+      }
     }
   }
 
@@ -2654,11 +2569,10 @@ class NativeShell(
   }
 
   /**
-   * 右滑返回接管的页面：二级页、文件查看器与预览层。
+   * 右滑返回接管的页面：二级页与文件查看器（含 diff 模式）。
    * 抽屉与浮窗各有自己的拖拽关闭路径，不在这里抢手势。
    */
-  fun swipeBackPageOpen(): Boolean =
-    codeViewer != null || previewOverlayOpen || panels.hasOpenPage()
+  fun swipeBackPageOpen(): Boolean = codeViewer != null || panels.hasOpenPage()
 
   /**
    * 这一手该由哪块板跟：左 = -1、右 = 1、不该接 = 0。
@@ -2667,8 +2581,6 @@ class NativeShell(
    * 另一侧就会把这一手抢走，表现成两块板同时往外露。
    */
   fun panelSideFor(dx: Float): Int {
-    // 预览层开着时独占手势：画布不再接管横滑，右滑交给预览 WebView 自己处理。
-    if (previewOverlayOpen) return 0
     if (leftPx > VISIBLE_PX) return -1
     if (rightPx > VISIBLE_PX) return 1
     if (drawerOpen) return -1
@@ -2933,13 +2845,9 @@ class NativeShell(
 
   /** 返回键与右滑共用这一条链：按 View 的 Z 序自顶向下收，返回 true 表示已消费。 */
   fun handleBack(): Boolean {
-    // 查看器与预览层在最上面：先关它们，别让下面的抽屉跟着一起收。
+    // 文件查看器在最上面：先关它，别让下面的抽屉跟着一起收。
     if (codeViewer != null) {
       closeCodeViewer()
-      return true
-    }
-    if (previewOverlayOpen) {
-      closeArtifactPreview()
       return true
     }
     // 切机/建会话的进度层盖在聊天页上：返回键先收它，别让下面的画面跟着关。

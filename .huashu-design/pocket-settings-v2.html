@@ -1,22 +1,18 @@
 <!doctype html>
 <!--
-  手机访问 · 配置页重构设计稿 v2（huashu-design）
+  手机访问 · 配置页重构设计稿 v3（huashu-design）
   ============================================================
-  Junior pass — 假设与理由（请先看这里，错了早改）:
-  1. 这是嵌在 DSH 设置面板里的插件页：主体沿用宿主主题变量 --dsw-alias-*，
-     保证宿主换肤/暗色时自动跟随；仅页头 logo 用真实品牌资产 app-icon.svg 的蟹橙。
-  2. 三条连接路（局域网 / 中转 / Tailcat）重排为统一结构的一组卡片，
-     对齐「统一 adopter 接口」的架构思想：并排、同构、一眼看懂是三条连法。
-  3. 去掉原稿满屏 emoji 与 left-border 色块（AI slop），改状态点 + 文字 + 分区细线。
-  4. 组合二维码是诚实占位（不画假码）。
-  5. Tailcat 全自动：手机扫「添加这台电脑」码、连上内网或中转即自动配对建隧道，只留开关。
-  状态：设计探索稿，不碰生产代码。用户点头后再落地 client/index.jsx。
+  对照当前 client/index.jsx 与 client/pocket-locales.js 校正系统能力，删掉 v2 里
+  已经不存在或说错的东西：公网地址并非「每次开启换新」、Tailcat 只留开关、
+  版本号按插件包口径。链接地址按用户要求只显示一行，超出省略。
+  二维码为诚实占位。设计探索稿，不碰生产代码。
 -->
-<html lang="zh-CN">
+<html lang="zh-CN" data-state="default">
 <head>
 <meta charset="utf-8">
 <meta name="viewport" content="width=device-width, initial-scale=1">
-<title>手机访问 · 配置页重构 v2</title>
+<meta name="dsh-states" content="default:局域网开·公网关, relay-on:公网已开启, lan-off:局域网已关闭">
+<title>手机访问 · 配置页重构 v3</title>
 <style>
   :root{
     --bg:var(--dsw-alias-bg-layer-1,#ffffff);
@@ -26,9 +22,9 @@
     --ink2:var(--dsw-alias-label-secondary,#60646c);
     --ink3:var(--dsw-alias-label-tertiary,#666b75);
     --brand:var(--dsw-alias-brand-primary,#3b5bdb);
-    --ok:var(--dsw-alias-state-ok-primary,#16a34a);
+    --ok:var(--dsw-alias-state-ok-primary,#17702f);
     --warn:var(--dsw-alias-state-warn-primary,#b45309);
-    --err:var(--dsw-alias-state-error-primary,#d13b3b);
+    --err:var(--dsw-alias-state-error-primary,#b31d28);
     --crab:#da765c;
   }
   *{box-sizing:border-box}
@@ -46,7 +42,7 @@
   .brand{display:flex;align-items:center;gap:13px}
   .logo{width:46px;height:46px;flex:0 0 auto;border-radius:12px;background:#f2f3ee;display:grid;place-items:center}
   .logo svg{width:34px;height:34px}
-  .brand h1{margin:0;font-size:19px;font-weight:650;letter-spacing:-.01em}
+  .brand h1{margin:0;font-size:19px;font-weight:600;letter-spacing:-.01em}
   .brand p{margin:1px 0 0;color:var(--ink3);font-size:12px}
   .gh{margin-left:auto;align-self:flex-start;font-size:12px;color:var(--brand);text-decoration:none;padding:6px 4px;white-space:nowrap}
 
@@ -57,13 +53,12 @@
   .banner.info .dot{background:var(--brand)}
   .banner.warn{background:var(--bg2)}
   .banner.warn .dot{background:var(--warn)}
-  .banner strong{font-weight:650}
+  .banner strong{font-weight:600}
   .banner .act{margin-left:auto;flex:0 0 auto;border:1px solid var(--line);background:var(--bg);color:var(--ink);font:inherit;font-size:12px;padding:5px 12px;border-radius:999px;cursor:pointer}
   .banner .act.primary{background:var(--brand);border-color:var(--brand);color:#fff}
 
   /* 分区 */
   .group{border-top:1px solid var(--line);padding:18px 24px}
-  .group:first-of-type{border-top:none}
   .group > .sec-title{margin-bottom:14px}
 
   /* 线路卡：三条同构 */
@@ -72,13 +67,14 @@
   .line-head{display:flex;align-items:center;gap:10px}
   .glyph{width:30px;height:30px;border-radius:8px;background:var(--bg2);display:grid;place-items:center;flex:0 0 auto;color:var(--ink2)}
   .glyph svg{width:17px;height:17px}
-  .line-name{font-weight:650;font-size:14px}
-  .line-sub{font-size:12px;color:var(--ink3);margin-top:1px}
+  .line-name{font-weight:600;font-size:14px}
+  .line-head > div:nth-child(2){min-width:0;flex:1}
+  .line-sub{font-size:12px;color:var(--ink3);margin-top:1px;white-space:nowrap;overflow:hidden;text-overflow:ellipsis}
   .state{display:inline-flex;align-items:center;gap:5px;font-size:12px;color:var(--ink2);background:var(--bg2);padding:2px 8px;border-radius:999px;margin-left:2px}
   .state i{width:6px;height:6px;border-radius:50%;background:var(--ok);display:inline-block}
   .state.off i{background:var(--ink3)}
   .state.wait i{background:var(--warn)}
-  .head-act{margin-left:auto;display:flex;align-items:center;gap:8px}
+  .head-act{margin-left:auto;display:flex;align-items:center;gap:8px;flex:0 0 auto}
   .btn{border:1px solid var(--line);background:var(--bg);color:var(--ink);font:inherit;font-size:13px;padding:6px 13px;border-radius:999px;cursor:pointer;white-space:nowrap}
   .btn.pri{background:var(--brand);border-color:var(--brand);color:#fff}
   .btn.danger{color:var(--err)}
@@ -89,34 +85,32 @@
   .line-body{margin-top:13px;padding-top:13px;border-top:1px dashed var(--line)}
   .qr-row{display:flex;gap:14px;align-items:center}
   .qr{width:104px;height:104px;flex:0 0 auto;border:1px dashed var(--line);border-radius:8px;background:repeating-linear-gradient(45deg,#fafbfc,#fafbfc 6px,#f2f4f7 6px,#f2f4f7 12px);display:grid;place-items:center;color:var(--ink3);font-size:12px;text-align:center}
-  .qr-meta{min-width:0;font-size:12px;color:var(--ink2);line-height:1.7}
-  .qr-meta code{display:block;font:12px ui-monospace,Menlo,monospace;color:var(--ink);background:var(--bg2);padding:5px 8px;border-radius:6px;word-break:break-all;margin:5px 0}
-  .kv{display:flex;align-items:center;justify-content:space-between;gap:10px;margin-top:11px;padding-top:11px;border-top:1px solid var(--line);font-size:13px}
-  .kv .k{color:var(--ink2)}
-  .kv .v{font-family:ui-monospace,Menlo,monospace;letter-spacing:.08em}
+  .qr-meta{min-width:0;flex:1}
+  .qr-meta strong{display:block;color:var(--ink)}
+  .qr-meta div{font-size:12px;color:var(--ink2);line-height:1.6}
+  /* 链接地址只占一行，超出省略，不换行撑断布局 */
+  .qr-meta code{
+    display:block;font:12px ui-monospace,Menlo,monospace;color:var(--ink);
+    background:var(--bg2);padding:5px 8px;border-radius:6px;margin:5px 0;
+    white-space:nowrap;overflow:hidden;text-overflow:ellipsis;max-width:100%;
+  }
+  .subtle{display:block;font-size:12px;color:var(--ink3)}
+  .kv{display:flex;align-items:center;justify-content:space-between;gap:10px;margin-top:11px;padding-top:11px;border-top:1px solid var(--line);font-size:13px;min-width:0}
+  .kv .k{color:var(--ink2);white-space:nowrap;flex:0 0 auto}
+  .kv .v{
+    font-family:ui-monospace,Menlo,monospace;min-width:0;
+    white-space:nowrap;overflow:hidden;text-overflow:ellipsis;text-align:right;
+  }
+  .kv .v.plain{font-family:inherit;letter-spacing:0}
   .note{font-size:12px;color:var(--ink3);margin-top:9px;line-height:1.6}
-
-  /* Tailcat 配对态 */
-  .pair-box{border-radius:9px;background:var(--bg2);padding:12px;margin-top:12px}
-  .pair-box .ttl{font-size:12px;font-weight:650;display:flex;align-items:center;gap:7px}
-  .pair-box .ttl .pulse{width:6px;height:6px;border-radius:50%;background:var(--warn);box-shadow:0 0 0 3px rgba(180,83,9,.14)}
-  .pair-box .expire{float:right;font-weight:400;color:var(--warn);font-variant-numeric:tabular-nums}
-  .pair-box .qr{margin:11px 0 6px;width:100%;height:96px}
-  .allow{list-style:none;margin:10px 0 0;padding:0}
-  .allow li{display:flex;align-items:center;gap:9px;padding:8px 0;border-top:1px solid var(--line);font-size:13px}
-  .allow li:first-child{border-top:none}
-  .allow li .dev{width:6px;height:6px;border-radius:50%;background:var(--ok);flex:0 0 auto}
-  .allow li .name{flex:1;min-width:0;overflow:hidden;text-overflow:ellipsis;white-space:nowrap}
-  .allow li .mini{border:none;background:none;color:var(--ink3);font:inherit;font-size:12px;cursor:pointer;padding:6px 10px}
-  .allow li .mini:hover{color:var(--err)}
-  .demo-tag{font-size:12px;color:var(--ink3);border:1px solid var(--line);border-radius:4px;padding:0 5px;margin-left:6px;font-weight:400}
+  .note.warn{border-left:3px solid var(--warn);background:var(--bg2);border-radius:6px;padding:7px 10px;color:var(--ink2)}
 
   /* 普通设置行 */
   .row{display:flex;align-items:center;justify-content:space-between;gap:12px;padding:11px 0;border-top:1px solid var(--line)}
   .row:first-child{border-top:none}
-  .row .label{font-size:13.5px}
+  .row .label{font-size:13.5px;font-weight:500}
   .row .hint{font-size:12px;color:var(--ink3);margin-top:2px}
-  .row .ctl{display:flex;align-items:center;gap:8px}
+  .row .ctl{display:flex;align-items:center;gap:8px;flex:0 0 auto}
   .num{width:76px;text-align:center;padding:6px;border:1px solid var(--line);border-radius:7px;font:inherit;font-size:13px;background:var(--bg);color:var(--ink)}
   .perm{font-size:12px;color:var(--ok)}
   .perm.ask{color:var(--warn)}
@@ -132,6 +126,7 @@
   .foot a{display:inline-block;padding:6px 10px;font-size:12px;color:var(--ink3);text-decoration:none}
   .foot button{display:block;margin:12px auto 0;border:1px solid var(--line);background:var(--bg);color:var(--ink2);font:inherit;font-size:12px;padding:6px 16px;border-radius:999px;cursor:pointer}
   .danger-zone .row .label{color:var(--err)}
+  .demo-tag{font-size:12px;color:var(--ink3);border:1px solid var(--line);border-radius:4px;padding:0 5px;margin-left:6px;font-weight:400}
 
   /* 设计说明侧栏 */
   .side{width:320px;max-width:100%;background:#fff;border:1px solid #e5e7eb;border-radius:16px;padding:22px 24px;box-shadow:0 12px 40px rgba(20,20,19,.06)}
@@ -142,7 +137,18 @@
   .side li{margin-bottom:5px}
   .side .tag{display:inline-block;font-size:12px;background:#f2f3ee;color:#6b5a4f;border-radius:5px;padding:1px 7px;margin-right:5px}
   .side .new{background:#eef1ff;color:#3f52ad}
+  .side .fix{background:#fdeee7;color:#9a4b2f}
   @media(max-width:920px){.side{order:-1}}
+  /* 窄屏下二维码与说明分两行，链接地址仍只占一行 */
+  @media(max-width:520px){.qr-row{flex-direction:column;align-items:flex-start}.qr-meta{width:100%}}
+
+  /* 状态：局域网关闭 / 公网开启 */
+  .only-default{display:block}
+  .only-relay,.only-off{display:none}
+  [data-state="relay-on"] .only-default{display:none}
+  [data-state="relay-on"] .only-relay{display:block}
+  [data-state="lan-off"] .only-default{display:none}
+  [data-state="lan-off"] .only-off{display:block}
 </style>
 </head>
 <body>
@@ -150,29 +156,30 @@
 
   <!-- ============ 设计说明（仅供评审，不进生产） ============ -->
   <aside class="side">
-    <h2>配置页重构 · 设计说明</h2>
-    <p class="lead">v2 稿 · 2026-11-17 · 请在设计台点选要改的地方</p>
+    <h2>配置页重构 · 设计说明 v3</h2>
+    <p class="lead">对照 2026-11-28 的系统能力复核 v2，已改掉说错与缺失的点</p>
 
-    <h3>这次改了什么</h3>
+    <h3>本轮按系统能力修正</h3>
     <ul>
-      <li><span class="tag">信息架构</span>三条连法（局域网 / 中转 / Tailcat）合成一组同构卡片，一眼看懂是并列关系。</li>
-      <li><span class="tag new">新</span>Tailcat 直连区块：只留开关；手机连上内网/中转后全自动配对建隧道。</li>
-      <li><span class="tag">反 slop</span>去掉原文案里满屏 emoji 和 left-border 色块，改状态点 + 分区细线。</li>
-      <li><span class="tag">资产</span>页头用真实螃蟹图标（来自 app-icon.svg），不画假 logo。</li>
+      <li><span class="tag fix">事实</span>公网地址改为「长期有效，关闭后立即失效」；v2 写的「每次开启换新」是错的。</li>
+      <li><span class="tag fix">事实</span>Tailcat 只留开关；v2 的「连接状态 / 已配对设备 / 吊销」当前并不存在，已删。</li>
+      <li><span class="tag fix">补齐</span>局域网补上总开关、访问密码开关、高级·手动选地址三项。</li>
+      <li><span class="tag fix">补齐</span>公网开启后补二维码、访问密码、免责声明提示；关闭态提示每次开启需确认。</li>
+      <li><span class="tag fix">版本号</span>改用插件包口径 v2.12.11，不再是过期的 v0.3.13x。</li>
+      <li><span class="tag fix">通知</span>这里管电脑侧「是否产生通知」，App 里管手机侧「是否投递」，两道闸门串联，不是同一个开关。</li>
+      <li><span class="tag">单行</span>所有链接地址只显示一行，超出省略号。</li>
     </ul>
 
     <h3>刻意保留</h3>
     <ul>
-      <li>全部现有设置项与顺序逻辑（代理端口 / 手机右边栏 / 通知 / 恢复出厂）。</li>
-      <li>所有交互色用宿主主题变量，换肤与暗色自动跟随。</li>
-      <li>二维码为诚实占位，落地时接真实 base64 图。</li>
+      <li>三线路按同一结构排布；交互色继续用宿主主题变量，换肤/暗色自动跟随。</li>
+      <li>二维码诚实占位；任务通知五类与现有 NOTIFY_KINDS 一致。</li>
     </ul>
 
     <h3>待你确认</h3>
     <ul>
-      <li>三线路合并为一组，是否符合你的心智？</li>
-      <li>Tailcat 只留开关、全自动配对，是否符合预期？</li>
-      <li>状态徽标（已连接 / 等待配对 / 未启用）措辞是否要改？</li>
+      <li>三态（局域网关 / 公网开 / 默认）是否够覆盖，要不要再画更新与免责弹窗。</li>
+      <li>公网二维码与地址是否还要显示「地址固定、重启不变」这行说明。</li>
     </ul>
   </aside>
 
@@ -195,12 +202,11 @@
           <h1>手机访问</h1>
           <p>手机扫码打开的就是电脑上的这个界面 · 实时同步</p>
         </div>
-        <a class="gh" href="#">GitHub ↗</a>
       </div>
 
       <div class="banner warn">
         <span class="dot"></span>
-        <span><strong>新版本 v0.3.137</strong> 可用 — 当前 v0.3.136</span>
+        <span><strong>新版本 v2.13.0</strong> 可用 — 当前 v2.12.11 <span class="demo-tag">示例数据</span></span>
         <button class="act primary">更新</button>
       </div>
     </div>
@@ -211,10 +217,11 @@
       <div class="qr-row">
         <div class="qr">二维码<br>占位</div>
         <div class="qr-meta">
-          <strong style="color:var(--ink)">用手机 App 添加这台电脑</strong>
-          <div>扫一次，把内网与中转两套地址和密码全部配好，不用手输。</div>
-          <code>dshpocket://add?v=1&…</code>
-          <button class="btn" style="padding:4px 12px;font-size:12px">复制配置内容</button>
+          <strong>用手机 App 添加这台电脑</strong>
+          <div>扫一次，把内网与公网地址、密码全部配好，不用手输。</div>
+          <code>dshpocket://add?v=1&amp;…</code>
+          <span class="subtle">内网优先，不通自动走中转</span>
+          <button class="btn" style="padding:4px 12px;font-size:12px;margin-top:6px">复制配置内容</button>
         </div>
       </div>
     </section>
@@ -230,22 +237,36 @@
             <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.7"><path d="M4 8.5 12 4l8 4.5v7L12 20l-8-4.5z"/><path d="M4 8.5 12 13l8-4.5M12 13v7"/></svg>
           </div>
           <div>
-            <div class="line-name">局域网 <span class="state"><i></i>已连接</span></div>
+            <div class="line-name">局域网 <span class="state"><i></i>已开启</span></div>
             <div class="line-sub">同一 WiFi · 延迟最低</div>
           </div>
-          <div class="head-act"><button class="switch on" aria-label="局域网开关"><i></i></button></div>
+          <div class="head-act"><button class="switch on" aria-label="局域网总开关"><i></i></button></div>
         </div>
-        <div class="line-body">
+        <div class="line-body only-default">
           <div class="qr-row">
             <div class="qr">二维码<br>占位</div>
             <div class="qr-meta">
-              手机连上同一 WiFi，扫码即可打开。
+              <div>连上同一 WiFi，扫码即可打开。</div>
               <code>http://192.168.1.24:3081</code>
-              <span style="color:var(--ink3)">自动获取 · 可手动指定</span>
+              <span class="subtle">自动获取 · 可手动指定</span>
             </div>
           </div>
-          <div class="kv"><span class="k">访问密码</span><span><span class="v">a7k2·m9q1</span> <button class="btn" style="padding:2px 9px;font-size:12px;margin-left:6px">刷新</button> <button class="btn" style="padding:2px 9px;font-size:12px">自定义</button></span></div>
-          <div class="note">密码已关闭时，同一局域网内扫码直连无需密码。</div>
+          <div class="kv">
+            <span class="k">访问密码</span>
+            <span class="ctl"><span class="v">a7k2·m9q1</span> <button class="btn" style="padding:2px 9px;font-size:12px">刷新</button> <button class="btn" style="padding:2px 9px;font-size:12px">自定义</button></span>
+          </div>
+          <div class="kv">
+            <span class="k">访问密码开关</span>
+            <button class="switch on" aria-label="局域网密码开关"><i></i></button>
+          </div>
+          <div class="kv">
+            <span class="k">高级 · 手动选地址</span>
+            <button class="btn" style="padding:2px 9px;font-size:12px">自动（推荐）›</button>
+          </div>
+          <div class="note">密码关闭后，同一局域网内扫码直连无需密码；公网仍需密码。</div>
+        </div>
+        <div class="line-body only-off">
+          <div class="note warn">局域网访问已关闭：同一 WiFi 下的手机扫码与链接立即失效，公网访问不受影响。点右上角开关恢复。</div>
         </div>
       </div>
 
@@ -259,35 +280,45 @@
             <div class="line-name">中转 <span class="state off"><i></i>未开启</span></div>
             <div class="line-sub">人在外面 · 经自建中转服务器</div>
           </div>
-          <div class="head-act"><button class="btn pri">开启中转</button></div>
+          <div class="head-act"><button class="btn pri">开启公网访问</button></div>
         </div>
-        <div class="line-body">
-          <div class="kv" style="margin-top:0;padding-top:0;border-top:none"><span class="k">地址模式</span><span class="v" style="letter-spacing:0">自建中转 · 已配置</span></div>
-          <div class="kv"><span class="k">中转地址</span><span class="v" style="letter-spacing:0;font-size:12px">wss://pocket.example.com/_relay/connect</span></div>
-          <div class="kv"><span class="k">注册密钥</span><span class="v" style="letter-spacing:0">已配置</span></div>
-          <div class="note">链接仅在本次开启期间有效；每次开启都会换新，请勿收藏。</div>
+        <div class="line-body only-default">
+          <div class="kv" style="margin-top:0;padding-top:0;border-top:none">
+            <span class="k">地址模式</span><span class="v plain">自建中转 · 已配置</span>
+          </div>
+          <div class="kv"><span class="k">中转地址</span><span class="v" style="font-size:12px">wss://r.example.com/_relay</span></div>
+          <div class="kv"><span class="k">注册密钥</span><span class="v plain">已配置</span></div>
+          <div class="note">开启公网前需勾选安全声明；地址按实例标识固定，重启不变。</div>
+        </div>
+        <div class="line-body only-relay">
+          <div class="qr-row">
+            <div class="qr">二维码<br>占位</div>
+            <div class="qr-meta">
+              <div>任何网络扫码打开。</div>
+              <code>https://d0438e6b.dsh.work</code>
+              <span class="subtle">自建中转 · 地址固定，重启后不变</span>
+            </div>
+          </div>
+          <div class="kv"><span class="k">访问密码</span><span class="v">a7k2·m9q1 <button class="btn" style="padding:2px 9px;font-size:12px;margin-left:6px">自定义</button></span></div>
+          <div class="kv"><span class="k">地址模式</span><span class="v plain">自建中转 <button class="btn" style="padding:2px 9px;font-size:12px;margin-left:6px">修改</button></span></div>
+          <div class="note warn">⚠️ 公网地址长期有效，但只应认当前页面给的码。请勿收藏来路不明的二维码；关闭公网后地址立即失效。</div>
         </div>
       </div>
 
-      <!-- 线路 3 / Tailcat（新） -->
+      <!-- 线路 3 / Tailcat -->
       <div class="line" style="border-color:var(--crab)">
         <div class="line-head">
           <div class="glyph" style="color:var(--crab)">
             <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.7"><path d="M7 7 3 4M17 7l4-3M7 7h10l1 4-2 2-2-1M7 7 6 11l2 2 2-1"/><path d="M8 13c-2 1-3 3-3 5M16 13c2 1 3 3 3 5"/><circle cx="12" cy="12" r="2"/></svg>
           </div>
           <div>
-            <div class="line-name">Tailcat 直连 <span class="state"><i></i>已连接</span></div>
+            <div class="line-name">Tailcat 直连 <span class="state"><i></i>已开启</span></div>
             <div class="line-sub">点对点直连 · 不经第三方服务器</div>
           </div>
           <div class="head-act"><button class="switch on" aria-label="Tailcat 开关"><i></i></button></div>
         </div>
         <div class="line-body">
-          <div class="kv" style="margin-top:0;padding-top:0;border-top:none">
-            <span class="k">连接状态</span>
-            <span><span class="v" style="letter-spacing:0;color:var(--ok,#16a34a)">已连接 · 全自动</span></span>
-          </div>
-          <div class="note" style="margin-top:2px">开启后，手机扫「添加这台电脑」码、连上内网或中转，即自动完成配对并建隧道，无需额外操作。</div>
-          <div class="note">已配对设备由手机(nodekey)自动登记；要移除，用下方「吊销」。<span class="demo-tag">示例数据</span></div>
+          <div class="note" style="margin-top:0">开启后，手机连上内网或中转即全自动配对并建隧道，无需额外操作。<span class="demo-tag">示例数据</span></div>
         </div>
       </div>
     </section>
@@ -300,7 +331,7 @@
         <div class="ctl"><input class="num" value="3081" readonly><button class="btn" style="padding:5px 12px;font-size:12px">保存</button></div>
       </div>
       <div class="row">
-        <div><div class="label">手机端右边栏</div><div class="hint">折叠屏展开后使用更方便</div></div>
+        <div><div class="label">手机端右边栏</div><div class="hint">普通手机可按需关闭；折叠屏展开后使用更方便</div></div>
         <button class="switch on" aria-label="手机端右边栏"><i></i></button>
       </div>
     </section>
@@ -309,13 +340,14 @@
     <section class="group">
       <p class="sec-title">任务通知</p>
       <div class="row">
-        <div><div class="label">任务通知</div><div class="hint">完成 / 失败 / 等你回答时弹通知，后台锁屏也能收到</div></div>
+        <div><div class="label">任务通知</div><div class="hint">控制这台电脑是否产生通知 · 关掉后所有端都收不到</div></div>
         <button class="switch on" aria-label="任务通知"><i></i></button>
       </div>
       <div class="row">
-        <div><div class="hint perm">已允许通知 · 事件发生时弹到系统通知中心</div></div>
+        <div><div class="hint perm">浏览器通知已允许 · 网页端由当前页面弹出</div></div>
         <button class="btn" style="padding:4px 12px;font-size:12px">授权通知</button>
       </div>
+      <div class="note" style="margin-top:0">手机端能否弹出另由 App「设置 → 通知与权限」决定。两边是串联的两道闸门，都要打开才会弹；五类名称一致，但各存各的，互不覆盖。</div>
       <div class="kinds">
         <div class="kind"><span>等你回答</span><button class="switch on" aria-label="等你回答"><i></i></button></div>
         <div class="kind"><span>计划评审</span><button class="switch on" aria-label="计划评审"><i></i></button></div>
@@ -328,7 +360,7 @@
     <!-- 危险操作 -->
     <section class="group danger-zone">
       <div class="row">
-        <div><div class="label">恢复出厂设置</div><div class="hint" style="color:var(--ink3)">清空本机配置并重置随机密码 · DSH 会话与模型不受影响</div></div>
+        <div><div class="label">恢复出厂设置</div><div class="hint">清空本机配置并重设随机密码 · DSH 会话与模型不受影响</div></div>
         <button class="btn danger" style="padding:6px 14px;font-size:12px">恢复</button>
       </div>
     </section>

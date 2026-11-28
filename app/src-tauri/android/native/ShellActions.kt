@@ -92,14 +92,19 @@ interface ShellActions {
   fun showHeartbeat(serverId: String, name: String, platform: String, line: LineStatus)
 
   // ---- 会话产物 ----
-  /** App 内预览代码 / Markdown 产物。url 已带当前线路 token，独立 WebView 里渲染。 */
-  fun showArtifactPreview(name: String, url: String)
   /** 其他文件走系统下载器，避免 ACTION_VIEW 在浏览器里打开下载链接。 */
   fun downloadArtifact(url: String, name: String)
   /** 原生代码查看器：按机器 id 从文件端点拉内容，回 {"ok","content"} 或 {"ok":false,"error"}。 */
   fun fetchFile(serverId: String, path: String, name: String, done: (String) -> Unit)
+  /** 原生查看器的 diff：git 用 path+scope，会话改动用 sessionId+seq+index，回 {"ok","diff"}。 */
+  fun fetchDiff(serverId: String, path: String, scope: String, sessionId: String, seq: String, index: String, done: (String) -> Unit)
   /** 打开 App 内原生查看器：内容已落盘到 filesDir，diff 可选。 */
   fun showCodeViewer(name: String, path: String, diff: String)
+  /**
+   * 产物预览统一入口：先拉内容，再按坐标取 diff，最后开原生查看器。
+   * git 文件传 path+scope；会话改动传 sessionId+seq+index；两者都空则只显示文件。
+   */
+  fun openArtifact(name: String, path: String, gitScope: String, sessionId: String, seq: String, index: String)
 
   // ---- 反馈 ----
   fun flash(message: String)

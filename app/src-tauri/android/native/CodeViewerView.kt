@@ -8,6 +8,8 @@ import android.widget.FrameLayout
 import android.widget.LinearLayout
 import android.widget.ScrollView
 import android.widget.TextView
+import androidx.core.view.ViewCompat
+import androidx.core.view.WindowInsetsCompat
 
 /**
  * App 内原生代码查看器：按 design/code-viewer-polish 的双态布局。
@@ -84,7 +86,24 @@ internal class CodeViewerView(
     }
     root.addView(body, LinearLayout.LayoutParams(ViewGroup.LayoutParams.MATCH_PARENT, 0, 1f))
     paintTabs()
+
+    // 这个覆盖层挂在 decorView 上，系统状态栏会压住顶栏。与 LogView / TopBarView
+    // 同一口径：读 statusBars inset 让出顶部；横屏沉浸时 inset 归零，式子仍成立。
+    ViewCompat.setOnApplyWindowInsetsListener(this) { _, insets ->
+      val top = insets.getInsets(WindowInsetsCompat.Type.statusBars()).top
+      if (top != insetTop) {
+        insetTop = top
+        (root.layoutParams as? LayoutParams)?.let {
+          it.topMargin = top
+          root.layoutParams = it
+        }
+      }
+      insets
+    }
+    ViewCompat.requestApplyInsets(this)
   }
+
+  private var insetTop = -1
 
   private fun tab(label: String, onClick: () -> Unit): TextView = Theme.text(activity, 12f, palette.ink2, Theme.Face.SANS).apply {
     text = label

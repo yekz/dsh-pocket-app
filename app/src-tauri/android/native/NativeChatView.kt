@@ -1632,9 +1632,8 @@ class NativeChatView(private val activity: Activity, private val shell: ShellAct
             isFocusable = true
             contentDescription = "查看 $display"
             setOnClickListener {
-              if (a.path.isNotEmpty() && base.isNotEmpty()) {
-                shell.showArtifactPreview(display, base + RightDrawerView.ARTIFACT_PREVIEW_PATH +
-                  "?path=" + Uri.encode(a.path) + "&name=" + Uri.encode(display))
+              if (a.path.isNotEmpty()) {
+                shell.openArtifact(display, a.path, "", "", "", "")
               }
             }
           }

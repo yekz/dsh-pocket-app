@@ -36,22 +36,23 @@ test('右栏首块画环境卡片，本地变更在末行且可展开两组文�
   assert.ok(envAt < artifactsAt && artifactsAt < creditsAt, '环境在产物上方，积分在最后');
 });
 
-test('点 Git 文件行带 gitScope 走 App 内预览，不触发任何 Git 写操作', () => {
-  assert.match(view, /gitScope=staged/, '已暂存文件预览带 staged scope');
-  assert.match(view, /gitScope=unstaged/, '变更文件预览带 unstaged scope');
-  assert.match(view, /showArtifactPreview\(/, '走 App 内预览 WebView');
+test('点 Git 文件行带 gitScope 走原生查看器，不触发任何 Git 写操作', () => {
+  assert.match(view, /val scope = if \(staged\) "staged" else "unstaged"/, '已暂存 / 变更二选一');
+  assert.match(view, /shell\.openArtifact\(display, abs, scope, "", "", ""\)/, 'scope 进原生统一入口');
+  assert.doesNotMatch(view, /ARTIFACT_PREVIEW_PATH|gitScope=|diffUrl|showArtifactPreview/, '不再拼 HTML 预览 URL');
   assert.doesNotMatch(view, /git add|git commit|git checkout/, '右栏只读，不执行 Git 写命令');
 });
 
-test('插件侧接线：端点经 proxy 统一鉴权短路，预览按 gitScope 拼 diffUrl', () => {
+test('插件侧接线：端点经 proxy 统一鉴权短路，diff 端点只认两个 scope', () => {
   const index = readFileSync(new URL('../../lib/index.js', import.meta.url), 'utf8');
   const proxy = readFileSync(new URL('../../lib/proxy.mjs', import.meta.url), 'utf8');
-  const artifacts = readFileSync(new URL('../../lib/artifacts.mjs', import.meta.url), 'utf8');
+  const gitDiffSrc = readFileSync(new URL('../../lib/git-diff.mjs', import.meta.url), 'utf8');
   assert.match(index, /createGitDiffEndpoint/, '插件创建 Git diff 端点');
   assert.match(index, /gitDiff,/, '端点交给 service 组装');
   assert.match(proxy, /gitDiff\(req, res\)/, 'proxy 短路转交 handler');
   assert.match(proxy, /gitDiffPath === GIT_DIFF_PATH/, '短路按唯一端点常量匹配');
-  assert.match(artifacts, /gitScope === 'staged' \|\| gitScope === 'unstaged'/, '预览只认两个 scope');
+  assert.match(gitDiffSrc, /const SCOPES = new Set\(\['staged', 'unstaged'\]\)/, 'diff 端点只认两个 scope');
+  assert.match(gitDiffSrc, /!SCOPES\.has\(scope\)/, '越界 scope 被拒');
 });
 
 test('Git 内容进重画签名，状态变化才重画', () => {

@@ -45,7 +45,8 @@ const styles = {
   card: { background: 'var(--dsw-alias-bg-layer-1,#fff)', border: '1px solid var(--dsw-alias-border-l2,#e5e7eb)', borderRadius: 12, padding: '16px 20px', maxWidth: 480 },
   block: { borderTop: '1px solid var(--dsw-alias-border-l2,#e5e7eb)', marginTop: 16, paddingTop: 16 },
   muted: { color: 'var(--dsw-alias-label-tertiary,#8b93a1)', fontSize: 12, lineHeight: 1.5 },
-  code: { fontFamily: 'ui-monospace,Menlo,monospace', fontSize: 12, wordBreak: 'break-all', margin: '6px 0 10px', color: 'var(--dsw-alias-label-primary,inherit)' },
+  // 地址单行省略：不换行，超出裁掉并显示省略号；外层 QrArea 已经有 padding，不需要 break-all。
+  code: { fontFamily: 'ui-monospace,Menlo,monospace', fontSize: 12, whiteSpace: 'nowrap', overflow: 'hidden', textOverflow: 'ellipsis', maxWidth: '100%', margin: '6px 0 10px', color: 'var(--dsw-alias-label-primary,inherit)' },
   // 主按钮：官方 md 胶囊形（36px）
   primary: { font: 'inherit', cursor: 'pointer', border: 'none', background: 'var(--dsw-alias-button-primary-fill, var(--dsw-alias-brand-primary,#4f6ef7))', color: 'var(--dsw-alias-label-primary-foreground, #fff)', height: 36, padding: '0 16px', borderRadius: 999, fontSize: 13, fontWeight: 500, display: 'inline-flex', alignItems: 'center', justifyContent: 'center' },
   // 次级按钮：官方 outline/ghost 胶囊形
@@ -591,6 +592,33 @@ function PocketSettingsTab({ rpcCall, t }) {
   const row = (label, control, extra) => h('div', { style: { borderTop: '1px solid var(--dsw-alias-border-l2,#e5e7eb)', paddingTop: 9, marginTop: 9 } },
     h('div', { style: { display: 'flex', alignItems: 'center', justifyContent: 'space-between', gap: 8 } },
       h('span', { style: { fontSize: 13 } }, label), control), extra ?? null);
+  // 分组标题：三条连接路同属一组，和快速开始 / 系统 / 通知拉开层次。
+  const sectionTitle = (label) => h('div', { style: { fontSize: 12, letterSpacing: '.14em', color: 'var(--dsw-alias-label-tertiary,#666b75)', fontWeight: 600, textTransform: 'uppercase', margin: '0 0 12px' } }, label);
+  // 状态胶囊：圆点 + 文案，开用成功色，关用中性色。
+  const statePill = (label, on) => h('span', {
+    style: { display: 'inline-flex', alignItems: 'center', gap: 5, fontSize: 12, color: on ? 'var(--dsw-alias-state-ok-primary,#17702f)' : 'var(--dsw-alias-label-secondary,#60646c)', background: 'var(--dsw-alias-bg-layer-2,#f4f5f7)', padding: '2px 8px', borderRadius: 999, marginLeft: 6 },
+  },
+    h('i', { style: { width: 6, height: 6, borderRadius: '50%', background: on ? 'var(--dsw-alias-state-ok-primary,#17702f)' : 'var(--dsw-alias-label-tertiary,#666b75)' } }), label);
+  // 三线路图标：同一套 24 网格线性图标，颜色跟着 lineCard 的字面色走。
+  const lanGlyph = h('svg', { width: 17, height: 17, viewBox: '0 0 24 24', fill: 'none', stroke: 'currentColor', strokeWidth: 1.7 },
+    h('path', { d: 'M4 8.5 12 4l8 4.5v7L12 20l-8-4.5z' }), h('path', { d: 'M4 8.5 12 13l8-4.5M12 13v7' }));
+  const wanGlyph = h('svg', { width: 17, height: 17, viewBox: '0 0 24 24', fill: 'none', stroke: 'currentColor', strokeWidth: 1.7 },
+    h('circle', { cx: 12, cy: 12, r: 8.5 }), h('path', { d: 'M3.5 12h17M12 3.5c2.5 2.4 2.5 14.6 0 17M12 3.5c-2.5 2.4-2.5 14.6 0 17' }));
+  const tcGlyph = h('svg', { width: 17, height: 17, viewBox: '0 0 24 24', fill: 'none', stroke: 'currentColor', strokeWidth: 1.7 },
+    h('path', { d: 'M7 7 3 4M17 7l4-3M7 7h10l1 4-2 2-2-1M7 7 6 11l2 2 2-1' }), h('circle', { cx: 12, cy: 12, r: 2 }));
+  // 线路卡：图标 + 名称 + 状态胶囊 + 副标题，右侧放开关或按钮。三线路共用同一外形。
+  const lineCard = (glyph, name, sub, stateLabel, stateOn, action, body) => h('div', {
+    style: { border: '1px solid var(--dsw-alias-border-l2,#e5e7eb)', borderRadius: 12, padding: '14px 15px', marginTop: 11, background: 'var(--dsw-alias-bg-layer-1,#fff)' },
+  },
+    h('div', { style: { display: 'flex', alignItems: 'center', gap: 10 } },
+      h('span', { style: { width: 30, height: 30, borderRadius: 8, background: 'var(--dsw-alias-bg-layer-2,#f4f5f7)', display: 'grid', placeItems: 'center', flexShrink: 0, color: 'var(--dsw-alias-label-secondary,#60646c)' } }, glyph),
+      h('div', { style: { minWidth: 0, flex: 1 } },
+        h('div', { style: { fontWeight: 600, fontSize: 14 } },
+          name,
+          statePill(stateLabel, stateOn)),
+        h('div', { style: { fontSize: 12, color: 'var(--dsw-alias-label-tertiary,#666b75)', marginTop: 1, whiteSpace: 'nowrap', overflow: 'hidden', textOverflow: 'ellipsis' } }, sub)),
+      h('div', { style: { marginLeft: 'auto', display: 'flex', alignItems: 'center', gap: 8, flexShrink: 0 } }, action)),
+    body ? h('div', { style: { marginTop: 13, paddingTop: 13, borderTop: '1px dashed var(--dsw-alias-border-l2,#e5e7eb)' } }, body) : null);
   // 高级（手动选地址）展开态
   const [advOpen, setAdvOpen] = useState(false);
 
@@ -672,6 +700,7 @@ function PocketSettingsTab({ rpcCall, t }) {
         : fmt(t, 'versionRange', { cur: updateInfo.current, latest: updateInfo.latest })),
     ) : null,
 
+    addInfo?.addQr ? sectionTitle(t('quickStart')) : null,
     // 手机 App「添加这台电脑」组合二维码：内网 + 公网两套地址与密码一次配齐，
     // 扫一次就不用再手填（载荷 dshpocket://add?v=1&…，见 lib/web-rpc.js buildAddPayload）。
     addInfo?.addQr
@@ -711,12 +740,15 @@ function PocketSettingsTab({ rpcCall, t }) {
       )
       : null,
 
-    // 局域网：标题行自带总开关 → 二维码+地址 → 设置行（访问密码 / 高级·手动选地址）
-    h('div', { style: styles.block },
-      h('div', { style: { display: 'flex', alignItems: 'center', justifyContent: 'space-between' } },
-        h('span', { style: { fontWeight: 600, fontSize: 13 } }, t('lanAccess')),
-        Switch(status?.lanEnabled !== false, () => requestLanToggle(status?.lanEnabled === false)),
-      ),
+    sectionTitle(t('connections')),
+    // 局域网：总开关 → 二维码+地址 → 设置行（访问密码 / 高级·手动选地址）
+    lineCard(
+      lanGlyph,
+      t('lanAccess'),
+      t('lanHint'),
+      status?.lanEnabled !== false ? t('stateOn') : t('stateOff'),
+      status?.lanEnabled !== false,
+      Switch(status?.lanEnabled !== false, () => requestLanToggle(status?.lanEnabled === false)),
       status?.lanEnabled === false
         ? h('div', { style: { marginTop: 8, fontSize: 12, color: 'var(--dsw-alias-state-warn-primary,#b45309)', lineHeight: 1.5 } }, t('lanDisabledHint'))
         : (lanUrl
@@ -755,6 +787,7 @@ function PocketSettingsTab({ rpcCall, t }) {
           : h('div', { style: styles.muted }, t('lanStarting'))),
     ),
 
+    sectionTitle(t('systemSection')),
     // 代理端口（issue #70）：插件模式下改 settings.proxyPort（等价 CLI 的 dsh-pocket --port）
     h('div', { style: styles.block },
       row(t('proxyPort'),
@@ -780,23 +813,26 @@ function PocketSettingsTab({ rpcCall, t }) {
           : fmt(t, 'proxyPortHint', { port: status?.proxyPort ?? status?.proxyPortSetting ?? '—' })),
     ),
 
-    // 公网：标题行自带 开启/关闭 → 开启后：二维码+地址、地址模式行、访问密码行
-    h('div', { style: styles.block },
-      h('div', { style: { display: 'flex', alignItems: 'center', justifyContent: 'space-between' } },
-        h('span', { style: { fontWeight: 600, fontSize: 13 } }, t('wanAccess')),
-        tunnelUrl
-          ? h('button', { style: { ...styles.btn, height: 28, padding: '0 12px', fontSize: 12, color: 'var(--dsw-alias-state-error-primary,#dc2626)' }, onClick: stopTunnel }, t('stopTunnel'))
-          : h('button', { style: { ...styles.primary, height: 28, padding: '0 14px', fontSize: 12 }, onClick: startTunnel, disabled: busy || tunnelStarting }, busy || tunnelStarting ? t('opening') : t('enable')),
-      ),
-      tunnelStarting
-        ? h('div', { style: { marginTop: 8, fontSize: 12, color: 'var(--dsw-alias-label-secondary,#6b7280)' } },
-          fmt(t, 'connecting', { s: elapsed(tunnelStateStarted), suffix: elapsed(tunnelStateStarted) > 30 ? t('slowHint') : '' }))
-        : tunnelPhase === 'error'
-          ? h('div', { style: { marginTop: 8, fontSize: 12, color: 'var(--dsw-alias-state-error-primary,#dc2626)' } },
-            fmt(t, 'error', { detail: errText(tunnelStateDetail) || t('unknownError') }))
-          : (!tunnelUrl && !isDesktop ? h('div', { style: { ...styles.muted, marginTop: 8 } }, t('wanOffHint')) : null),
+    // 公网：开启/关闭 → 开启后：二维码+地址、地址模式行、访问密码行
+    lineCard(
+      wanGlyph,
+      t('wanAccess'),
+      t('selfRunningHint'),
+      tunnelUrl ? t('stateOn') : t('stateOff'),
+      !!tunnelUrl,
       tunnelUrl
-        ? h('div', null,
+        ? h('button', { style: { ...styles.btn, height: 28, padding: '0 12px', fontSize: 12, color: 'var(--dsw-alias-state-error-primary,#dc2626)' }, onClick: stopTunnel }, t('stopTunnel'))
+        : h('button', { style: { ...styles.primary, height: 28, padding: '0 14px', fontSize: 12 }, onClick: startTunnel, disabled: busy || tunnelStarting }, busy || tunnelStarting ? t('opening') : t('enable')),
+      h('div', null,
+        tunnelStarting
+          ? h('div', { style: { marginTop: 8, fontSize: 12, color: 'var(--dsw-alias-label-secondary,#6b7280)' } },
+            fmt(t, 'connecting', { s: elapsed(tunnelStateStarted), suffix: elapsed(tunnelStateStarted) > 30 ? t('slowHint') : '' }))
+          : tunnelPhase === 'error'
+            ? h('div', { style: { marginTop: 8, fontSize: 12, color: 'var(--dsw-alias-state-error-primary,#dc2626)' } },
+              fmt(t, 'error', { detail: errText(tunnelStateDetail) || t('unknownError') }))
+            : (!tunnelUrl && !isDesktop ? h('div', { style: { ...styles.muted, marginTop: 8 } }, t('wanOffHint')) : null),
+        tunnelUrl
+          ? h('div', null,
           qrArea(status.tunnelQr, tunnelUrl, t('selfRunningHint')),
           // 防钓鱼 / 别收藏：公网地址长期有效，但只应认当前页面给的码
           h('div', { style: { marginTop: 8, fontSize: 12, lineHeight: 1.5, borderLeft: '4px solid var(--dsw-alias-state-warn-primary,#b45309)', background: 'var(--dsw-alias-bg-layer-2,#f3f4f6)', borderRadius: 8, padding: '8px 10px' } }, t('wanEphemeralWarn')),
@@ -862,17 +898,19 @@ function PocketSettingsTab({ rpcCall, t }) {
                 status?.publicPinCustom ? h('div', { style: { ...styles.warn } }, t('pinCustomHint')) : null,
                 h('div', { style: { ...styles.warn } }, t('selfSecurity'))))
             : null,
-        )
-        : null,
+          )
+          : null,
+      ),
     ),
 
     // Tailcat 直连隧道：只留开关。手机连上内网/公网后全自动配对，无需配对码。
-    h('div', { style: styles.block },
-      row(
-        t('tailcatTitle'),
-        Switch(status?.tailcat?.enabled === true, () => setTailcat(status?.tailcat?.enabled !== true)),
-        h('div', { style: { ...styles.muted, marginTop: 6 } }, t('tailcatHint')),
-      ),
+    lineCard(
+      tcGlyph,
+      t('tailcatTitle'),
+      t('tailcatHint'),
+      status?.tailcat?.enabled === true ? t('stateOn') : t('stateOff'),
+      status?.tailcat?.enabled === true,
+      Switch(status?.tailcat?.enabled === true, () => setTailcat(status?.tailcat?.enabled !== true)),
     ),
 
     h('div', { style: styles.block },
@@ -903,6 +941,7 @@ function PocketSettingsTab({ rpcCall, t }) {
         ),
     ),
 
+    h('div', { style: { ...styles.muted, marginTop: 6, lineHeight: 1.6 } }, t('notifyTwoGates')),
     // 按事件类型：逐类开关（对应 App 设置页那一组）。总开关关掉时这一组没有意义，一起灰掉。
     status?.notifyKinds
       ? h('div', { style: styles.block },
