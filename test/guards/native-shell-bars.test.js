@@ -162,22 +162,28 @@ test('底栏上沿把 1dp 分隔线换成整宽分格进度条', () => {
   assert.ok(bar.includes('class SegmentBar(context: Context) : View(context)'), '两处共用一个画法');
 });
 
-test('底栏任务计数可点：点一下摊开原生浮窗，不再转给页面', () => {
-  const foot = read('FootBarView.kt');
+test('总结条两侧可点：左侧摊开原生浮窗，右侧打开积分抽屉', () => {
+  const chat = read('NativeChatView.kt');
   const shell = nativeSource();
-  // 需求：进度就摆在眼前，不该为了看一眼它先开抽屉再滑回对话。
-  assert.ok(
-    foot.includes('setOnClickListener { shell.toggleLivePanel() }'),
-    '计数胶囊要接点击，转给壳的浮窗开关',
-  );
-  assert.ok(
-    !foot.includes('isClickable = false'),
-    '不能再声明「计数是只读状态」：点了没反应才是真 bug',
-  );
-  assert.ok(foot.includes('fun setPanelOpen('), '胶囊要有打开态：摊开时换成陶土淡底');
+  // 底栏已移除，入口搬到输入栏上方的总结条：左侧目标/计数开浮窗，右侧工作区/git 开抽屉。
+  for (const target of ['summaryGoal', 'summaryCounts']) {
+    assert.match(chat, new RegExp(target + '\\.setOnClickListener \\{ toggleSummaryLivePanel\\(\\) \\}'),
+      target + ' 要点开浮窗');
+  }
+  for (const target of ['summaryWorkspace', 'summaryGit']) {
+    assert.match(chat, new RegExp(target + '\\.setOnClickListener \\{ openSummaryRightDrawer\\(\\) \\}'),
+      target + ' 要点开右侧抽屉');
+  }
+  const liveClick = bodyOf(chat, 'private fun toggleSummaryLivePanel(');
+  assert.match(liveClick, /summaryStrip\.visibility != View\.VISIBLE/, '空态不点开上一会话的浮窗');
+  assert.match(liveClick, /shell\.toggleLivePanel\(\)/, '浮窗开关仍走壳的入口');
+  const rightClick = bodyOf(chat, 'private fun openSummaryRightDrawer(');
+  assert.match(rightClick, /summaryStrip\.visibility != View\.VISIBLE/, '空态不点开上一会话的抽屉');
+  assert.match(rightClick, /shell\.openRightDrawer\(\)/, '右侧抽屉走壳的新入口');
   assert.ok(shell.includes('override fun toggleLivePanel()'), '壳要有一个开合入口');
   assert.ok(shell.includes('override fun closeLivePanel()'), '遮罩与返回键都要能收它');
   assert.ok(shell.includes('override fun isLivePanelOpen()'), '开合是状态，返回键与轮询都要问');
+  assert.ok(shell.includes('override fun openRightDrawer()'), '壳要有右侧抽屉入口');
   assert.ok(
     !shell.includes('window.__pocketToggleTodos'),
     '浮窗是原生画的：四段都来自 /__dsh-pocket/live，不该再转页面里那颗插件面板',
@@ -384,13 +390,13 @@ test('底栏抽屉键旁边是进行中会话数，只有数字', () => {
   assert.match(foot, /gravity = Gravity\.CENTER\b/, '数字自己居中，别靠格子撑');
 });
 
-test('抽屉与底栏共用同一份进行中清单', () => {
+test('抽屉沿用同一份进行中清单，底栏不再收计数', () => {
   const shell = nativeSource();
   assert.match(shell, /fun activeSessions\(\)/, '判定要有单一出处，两处各写一套必然漂移');
   const drawer = read('DrawerView.kt');
   assert.match(drawer, /shell\.activeSessions\(\)/, '抽屉那一列要用这份清单');
   assert.doesNotMatch(drawer, /wasEngaged\(s\.id\)/, '抽屉里不该再自己算一遍');
-  assert.match(shell, /footBar\?\.renderActive\(activeSessions\(\)\.size\)/, '底栏数字读的是同一份清单');
+  assert.doesNotMatch(shell, /footBar\?\.renderActive\(/, '底栏已移除，不再推进行中计数');
 });
 
 test('目标受阻原因为 JSON null 时不画「等：null」', () => {
@@ -423,13 +429,13 @@ test('浮窗只画有内容的那几段，全空时只留一句', () => {
   assert.match(panel, /if \(cards\.childCount == 0\) addCard\(blankCard\(\)\)/, '四段全空也要有一句话，不留空底');
 });
 
-test('重挂原生壳后重问一次安全区：切日夜不能把顶栏顶进状态栏', () => {
+test('重挂原生壳后重问一次顶栏安全区：切日夜不能把顶栏顶进状态栏', () => {
   const shell = nativeSource();
   // 构造期请求发生在挂进窗口之前，系统不回派；切日夜拆层重建后顶栏就压住时钟。
   const barAt = shell.indexOf('topBar = bar');
   const reqAt = shell.indexOf('ViewCompat.requestApplyInsets(bar)');
   assert.ok(barAt > -1 && reqAt > barAt, '挂上顶栏之后要再问一次 insets');
-  assert.match(shell, /ViewCompat\.requestApplyInsets\(foot\)/, '底栏同一条理，也要重问');
+  assert.doesNotMatch(shell, /ViewCompat\.requestApplyInsets\(foot\)/, '底栏已移除，不再重问');
 });
 
 test('切日夜重挂原生壳后向页面补问一次会话 id：页面自己不会重报', () => {
@@ -476,13 +482,13 @@ test('目标靶心挂在目标会话的进行中行统计区，不悬在进行�
   assert.match(shell, /drawer\?\.renderGoal\(goalActive,\s*sessionId,\s*goalRounds\)/, '壳把目标所属会话 id 与轮次推给抽屉');
 });
 
-test('目标靶心旁显示 n/max 轮次，无轮次上限不显示', () => {
-  // 轮次是「这条目标还要跟多久」的唯一数字；两处图标读同一份文案，不能各画一套。
+test('目标靶心旁显示 n/max 轮次，抽屉收到同一份文案', () => {
+  // 轮次是「这条目标还要跟多久」的唯一数字；图标读同一份文案，不能各画一套。
   const shell = nativeSource();
   assert.match(shell, /maxRounds > 0/, '只有配了轮次上限才算有轮次');
   assert.match(shell, /roundsStarted\}\/\$\{goal\.maxRounds\}/, '轮次取已开始轮数与上限');
   assert.match(shell, /val goalRounds =/, '壳折出一份轮次文案');
-  assert.match(shell, /renderGoal\(goalActive, goalRounds\)/, '底栏收到同一份轮次文案');
+  assert.doesNotMatch(shell, /renderGoal\(goalActive, goalRounds\)/, '底栏已移除，不再收轮次文案');
   assert.match(shell, /renderGoal\(goalActive, sessionId, goalRounds\)/, '抽屉收到同一份轮次文案');
 
   const foot = read('FootBarView.kt');
@@ -604,10 +610,11 @@ test('底栏胶囊第一行标题永不折行：宽屏先用满，真放不下�
   assert.match(chrome, /applyTitleMaxWidth\(\)/, '两端工具键收起后要放宽标题');
 });
 
-test('壳把 timeline 计数从同一份快照推给底栏与进行中区', () => {
+test('壳把 timeline 计数折进快照，底栏不再收胶囊', () => {
   const shell = nativeSource();
   assert.match(shell, /val timeline = if \(snapshot\.timeline\.enabled\)/, '壳要从快照折出 timeline 计数');
-  assert.match(shell, /footBar\?\.renderLive\(todo, agent, timeline, snapshot\.timeline\.activeTreeTitle\)/, '同一份快照推给底栏胶囊，含活动树标题');
+  assert.match(shell, /liveSnapshot = snapshot/, '同一份快照留给浮窗按当前会话重画');
+  assert.doesNotMatch(shell, /footBar\?\.renderLive\(/, '底栏已移除，不再推胶囊计数');
   const footer = read('FootBarView.kt');
   assert.match(footer, /fun renderLive\(todo: LiveCount\?, agent: LiveCount\?, timeline: LiveCount\? = null, timelineTitle: String = ""\)/, '胶囊签名带标题，作为第一行');
   assert.match(footer, /timelineTitleLabel\.visibility = if \(title\.isEmpty\(\)\) GONE else VISIBLE/, '无标题收起第一行，退回单行胶囊');
@@ -708,13 +715,12 @@ test('页签文字在胶囊内上下居中，不再靠下', () => {
 
 // ---- 既有守卫 ----
 
-test('浮窗层级低于底栏，抽出动画起点把卡片藏到底栏背后', () => {
-  // 需求：底栏盖住浮窗；抽出时起点要把整块卡片压到底栏顶边之下，看着像从底栏下面长出来。
+test('浮窗仍独立挂载，抽出动画保留底栏背后起点', () => {
+  // 底栏已移除，不再有层级遮住浮窗；抽出起点仍用 Origin.FOOT 的既有位移。
   const shell = nativeSource();
   const atLive = shell.indexOf('val live = LivePanelView');
-  const atFoot = shell.indexOf('val foot = FootBarView');
-  assert.ok(atLive > -1 && atFoot > -1, '浮窗与底栏都要在 mount 里挂上');
-  assert.ok(atLive < atFoot, '浮窗要加在底栏之前：FrameLayout 越靠后越靠上，底栏必须在浮窗之上才能盖住它');
+  assert.ok(atLive > -1, '浮窗仍挂在壳里');
+  assert.doesNotMatch(shell, /val foot = FootBarView/, '底栏不再挂载');
   const live = read('LivePanelView.kt');
   const container = read('SheetContainer.kt');
   assert.match(

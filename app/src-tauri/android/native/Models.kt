@@ -750,6 +750,67 @@ data class RoundArtifact(
   val turn: Int = 0,
 )
 
+/**
+ * 总结条：GET /__dsh-pocket/native/summary-strip 的回包。
+ * 左两行取 goal，右两行取工作区与 git 改动，下面接在跑的子代理与会话图片。
+ */
+data class SummaryStrip(
+  val workspace: String = "",
+  val goalTitle: String = "",
+  val goalCompleted: Int = 0,
+  val goalTotal: Int = 0,
+  val timelineCompleted: Int = 0,
+  val timelineTotal: Int = 0,
+  val agentTotal: Int = 0,
+  val agentRows: List<SummaryAgentRow> = emptyList(),
+  val gitFiles: Int = 0,
+  val gitAdditions: Int = 0,
+  val gitDeletions: Int = 0,
+  val progressPercent: Int = 0,
+)
+
+/** 总结条里的一条在跑子代理：名称与已运行时长，时长未知给 null。 */
+data class SummaryAgentRow(
+  val label: String = "",
+  val durationMs: Long? = null,
+)
+
+/** summary-strip 端点回包解析：顶层 ok=true 才读，坏字段退到空值，不抛异常。 */
+object SummaryStripParser {
+  fun parse(body: JSONObject?): SummaryStrip? {
+    if (body?.optBoolean("ok", false) != true) return null
+    val goal = body.optJSONObject("goal")
+    val timeline = body.optJSONObject("timeline")
+    val agents = body.optJSONObject("agents")
+    val git = body.optJSONObject("git")
+    val rows = ArrayList<SummaryAgentRow>()
+    Json.arr(agents, "rows")?.let { arr ->
+      for (i in 0 until arr.length()) {
+        val row = arr.optJSONObject(i) ?: continue
+        val duration = row.opt("durationMs")
+        rows.add(SummaryAgentRow(
+          label = Json.str(row, "label"),
+          durationMs = if (duration is Number && duration.toDouble().isFinite()) duration.toLong() else null,
+        ))
+      }
+    }
+    return SummaryStrip(
+      workspace = Json.str(body, "workspace"),
+      goalTitle = Json.str(goal, "title"),
+      goalCompleted = goal?.optInt("completed", 0) ?: 0,
+      goalTotal = goal?.optInt("total", 0) ?: 0,
+      timelineCompleted = timeline?.optInt("completed", 0) ?: 0,
+      timelineTotal = timeline?.optInt("total", 0) ?: 0,
+      agentTotal = agents?.optInt("total", 0) ?: 0,
+      agentRows = rows,
+      gitFiles = git?.optInt("files", 0) ?: 0,
+      gitAdditions = git?.optInt("additions", 0) ?: 0,
+      gitDeletions = git?.optInt("deletions", 0) ?: 0,
+      progressPercent = body.optInt("progressPercent", 0),
+    )
+  }
+}
+
 /** round-summary 端点回包解析：顶层 ok=true 才读 summary，坏字段退到 null，不抛异常。 */
 object RoundSummaryParser {
   fun parse(body: JSONObject?): RoundSummary? {

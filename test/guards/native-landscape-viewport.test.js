@@ -64,8 +64,8 @@ test('横屏视口只让出右侧竖轨，抽屉不再改页面宽度', () => {
   assert.match(land, /return/, '横屏分支到 setMargin 就结束，不进位移那段');
   assert.match(
     shift,
-    /listOfNotNull\(webView, topBar, footBar, chatView, homeView\)/,
-    '竖屏下原生聊天页与首屏都要跟抽屉一起平移',
+    /listOfNotNull\(webView, topBar, chatView, homeView\)/,
+    '竖屏下原生聊天页与首屏都要跟抽屉一起平移（底栏已移除）',
   );
 });
 

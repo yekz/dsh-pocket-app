@@ -1,4 +1,5 @@
-// 三栏统一刷新收口：NativeShell 只有一个 onViewState 回调，顶栏/底栏/会话抽屉都经它刷新。
+// 统一刷新收口：NativeShell 只有一个 onViewState 回调，顶栏/会话抽屉/设置面板/浮窗计数都经它刷新。
+// 底栏已移除，不再参与统一刷新。
 // 行为由 Rust view_state.rs 单测穷举页面分类；这份守卫只锁 Kotlin 接线结构，
 // 防止未来把「切模式/导航后刷哪几栏」再拆成各事件分支各写一份（曾经漏 renderTopBar）。
 import test from 'node:test';
@@ -42,10 +43,10 @@ test('onViewState 只投影状态，统一刷新由 nav ack 后的一次调度�
 
   const bars = bodyOf('private fun renderAllBars(', '\n  private fun ');
   assert.match(bars, /renderTopBar\(\)/, '统一刷新要包含顶栏');
-  assert.match(bars, /footBar\?\.renderActive\(/, '统一刷新要包含底栏会话计数');
+  assert.doesNotMatch(bars, /footBar/, '底栏已移除，统一刷新不再包含它');
   assert.match(bars, /drawer\?\.render\(snapshot\)/, '统一刷新要包含会话抽屉');
   assert.match(bars, /panels\.renderSettings\(\)/, '统一刷新要包含设置面板');
-  assert.match(bars, /refreshLive\(\)/, '统一刷新要包含底栏实时计数');
+  assert.match(bars, /refreshLive\(\)/, '统一刷新要包含实时计数轮询');
 });
 
 test('nav 事件解析 ViewState 后送进统一回调', () => {

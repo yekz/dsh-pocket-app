@@ -50,13 +50,16 @@ test('NativeChatView 挂载排队坞并定时刷新', () => {
   assert.match(chat, /loadQueue\(\)/, '发送后要立刻刷新');
 });
 
-test('排队坞在图片条下方、输入框上方', () => {
-  const imageAt = chat.indexOf('composer.addView(sessionImageStrip');
-  const dockAt = chat.indexOf('composer.addView(queueDock');
+test('排队坞在总结条（含图片条）下方、输入框上方', () => {
+  const summaryAt = chat.indexOf('composer.addView(summaryStrip, 0,');
+  const imageAt = chat.indexOf('summaryStrip.addView(sessionImageStrip,');
+  const dockAt = chat.indexOf('composer.addView(queueDock, 2,');
   const boxAt = chat.indexOf('composer.addView(box');
-  assert.ok(imageAt >= 0 && dockAt >= 0 && boxAt >= 0, '三个视图都要挂进 composer');
-  assert.ok(imageAt < dockAt && dockAt < boxAt, '顺序必须是图片条 → 排队坞 → 输入框');
-  assert.doesNotMatch(chat, /root\.addView\(queueDock/, '排队坞不能再挂根布局，否则落在图片条上方');
+  assert.ok(summaryAt >= 0 && imageAt >= 0 && dockAt >= 0 && boxAt >= 0, '四个视图都要挂进正确父容器');
+  assert.ok(summaryAt < dockAt && dockAt < boxAt, 'composer 顺序必须是总结条 → 排队坞 → 输入框');
+  assert.match(chat, /composer\.addView\(queueDock, 2,/, '坞插在总结条之后、输入框之前，不能被插到最顶');
+  assert.match(chat, /summaryStrip\.addView\(sessionImageStrip,/, '图片条归总结条所有，位于坞之上');
+  assert.doesNotMatch(chat, /root\.addView\(queueDock/, '排队坞不能再挂根布局，否则离开 composer 顺序');
 });
 
 test('排队坞宽度与圆角对齐输入框：随 composer 内边距、圆角 21dp', () => {

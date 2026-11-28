@@ -112,11 +112,11 @@ test('首屏可见时顶栏不显示已关会话的标题', () => {
   assert.match(fn, /null/, '首屏态传空标题，让顶栏退回机器名');
 });
 
-test('首屏可见时清掉底栏的聊天统计，不留上一条的进度条', () => {
+test('首屏可见时实时轮询直接返回，不把上一会话读数带过来', () => {
   const fn = shell.slice(shell.indexOf('fun refreshLive()'), shell.indexOf('fun refreshLive()') + 700);
-  assert.match(fn, /homeView/, '实时计数轮询要认首屏状态');
-  assert.match(fn, /renderLive\(null, null\)/, '首屏态清掉底栏胶囊');
-  assert.match(fn, /renderGoal\(false\)/, '首屏态清掉目标靶心');
+  assert.match(fn, /homeView\?\.visibility == View\.VISIBLE/, '实时计数轮询要认首屏状态');
+  assert.match(fn, /if \(homeView\?\.visibility == View\.VISIBLE\) \{\s*return/, '首屏可见直接返回');
+  assert.doesNotMatch(fn, /renderLive\(/, '底栏已移除，不再清底栏胶囊');
 });
 
 test('首屏跟着抽屉平移，不留在原地露出半屏白', () => {

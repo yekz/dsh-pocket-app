@@ -154,7 +154,6 @@ class NativeShell(
   }
 
   private var topBar: TopBarView? = null
-  private var footBar: FootBarView? = null
   private var drawer: DrawerView? = null
   private var rightDrawer: RightDrawerView? = null
 
@@ -435,32 +434,14 @@ class NativeShell(
     // 还没挂进窗口，系统不回派，顶栏就顶进状态栏里（实测切换主题后标题压住时钟）。
     ViewCompat.requestApplyInsets(bar)
 
-    // 底栏浮窗：层级比底栏低一级——先加浮窗、后加底栏，底栏盖住浮窗。
-    // 这样它从底栏背后向上抽出时，滑出过程被底栏挡住，观感是「从底栏下面长出来」。
-    // 遮罩仍铺满全屏（只到浮窗自己这一层），自己只由胶囊和遮罩关闭；
-    // 层级仍在二级面板之下——设置页打开时它必须被盖住。
+    // 底栏浮窗：任务 / 目标 / 智能体团队 / 共享任务的明细层，仍可独立打开。
+    // 底栏已移除，遮罩铺满全屏，关闭只靠浮窗自己的按钮；层级在二级面板之下。
     val live = LivePanelView(activity, this)
     host.addView(
       live,
       FrameLayout.LayoutParams(ViewGroup.LayoutParams.MATCH_PARENT, ViewGroup.LayoutParams.MATCH_PARENT),
     )
     livePanel = live
-
-    // 底栏要先于抽屉加进来：抽屉打开时整屏铺开、自己带版本号与两颗工具的脚注，
-    // 要把它底下那条底栏完全盖住。加在后面就变成「抽屉盖不住底栏」，底边露两条。
-    val foot = FootBarView(activity, this)
-    host.addView(
-      foot,
-      FrameLayout.LayoutParams(ViewGroup.LayoutParams.MATCH_PARENT, ViewGroup.LayoutParams.WRAP_CONTENT, Gravity.BOTTOM),
-    )
-    footBar = foot
-    // 冷启动就处于原生模式时也要隐藏底栏两端按键（onViewState 只在模式变化时触发）。
-    foot.setNativeChrome(bootstrap.viewMode == "native")
-    ViewCompat.requestApplyInsets(foot)
-    // 冷启动就是横屏时，建完立刻收成右侧竖轨（mount 里 addView 会覆盖 layoutParams）。
-    foot.setLandscape(isLandscape())
-    // 快照还没回来时先写 0：底栏那颗数字不能挂着上一次进程留下的数。
-    foot.renderActive(0)
 
     val panel = DrawerView(activity, this)
     host.addView(
@@ -498,7 +479,7 @@ class NativeShell(
       0,
       FrameLayout.LayoutParams(ViewGroup.LayoutParams.MATCH_PARENT, ViewGroup.LayoutParams.MATCH_PARENT).apply {
         topMargin = Theme.dp(activity, 54f)     // 顶栏 44dp + 状态栏超出 10dp
-        bottomMargin = Theme.dp(activity, 56f)  // 底栏 40dp + 手势区约 16dp
+        bottomMargin = Theme.dp(activity, 16f)  // 底栏已移除，只留手势区
       },
     )
     chatView = chat
@@ -512,17 +493,15 @@ class NativeShell(
       0,
       FrameLayout.LayoutParams(ViewGroup.LayoutParams.MATCH_PARENT, ViewGroup.LayoutParams.MATCH_PARENT).apply {
         topMargin = Theme.dp(activity, 54f)
-        bottomMargin = Theme.dp(activity, 56f)
+        bottomMargin = Theme.dp(activity, 16f)
       },
     )
 
-    // 按顶栏/底栏的真实边界对一次 margin，消除写死的 54/56dp 与实际高度不符造成的空白。
-    // 只按 bar.bottom / foot.top 量，不叠 ime（键盘交给 host 的 inset padding 统一处理）。
+    // 按顶栏真实边界对一次 margin，消除写死的 54dp 与实际高度不符造成的空白。
+    // 底边只留 16dp 手势区；不叠 ime（键盘交给 host 的 inset padding 统一处理）。
     val fitChatBars = {
-      val bar = topBar
-      val foot = footBar
-      val top = bar?.bottom ?: 0
-      val bottom = if (foot != null && host.height > 0) host.height - foot.top else 0
+      val top = topBar?.bottom ?: 0
+      val bottom = Theme.dp(activity, 16f)
       if (top > 0 && bottom > 0) {
         for (v in listOf(chat, home)) {
           val lp = v.layoutParams as? FrameLayout.LayoutParams ?: continue
@@ -784,7 +763,6 @@ class NativeShell(
         // 每次冷启动强制原生：未点过切换时忽略 Rust bootstrap 里的 web。
         bootstrap = if (viewModeToggledThisSession) parsed else parsed.copy(viewMode = "native")
         // 地址簿到齐才知道是不是原生模式：冷启动也要把底栏两端按键按模式收口。
-        footBar?.setNativeChrome(bootstrap.viewMode == "native")
         syncHome()
         renderTopBar()
         panels.renderSettings()
@@ -1223,14 +1201,8 @@ class NativeShell(
     // 这两个字段的写入权仍在 openSessionInMode / noteCurrentTarget / notePageSession。
   }
 
-  /**
-   * 底栏两端按键（工作区抽屉 / 侧边栏 / 右侧栏 / 横竖屏）只在原生聊天页开着时收起。
-   * bootstrap.viewMode 可能滞后于真正显示的页面，message flow 里就按 chatView.open
-   * 这个权威状态判定；两样都算，任一为原生就收。
-   */
-  private fun syncFootChrome() {
-    footBar?.setNativeChrome(chatView?.open == true || bootstrap.viewMode == "native")
-  }
+  /** 底栏已移除，聊天页开合不再需要同步底栏按键。 */
+  private fun syncFootChrome() = Unit
 
   /**
    * 首屏显隐的唯一入口。原生模式且没有聊天页打开时显示原生首页，并藏掉 WebView 本地页；
@@ -1281,10 +1253,9 @@ class NativeShell(
    */
   private fun renderAllBars() {
     renderTopBar()
-    footBar?.renderActive(activeSessions().size)
     if (drawerOpen) drawer?.render(snapshot)
     panels.renderSettings()
-    // 翻转改了底栏形状（横栏 ↔ 右侧竖轨）：浮窗开着就按新尺寸重铺一次，不等下一拍读数。
+    // 翻转改了顶栏尺寸：浮窗开着就按新尺寸重铺一次，不等下一拍读数。
     if (isLivePanelOpen()) syncLivePanel()
     refreshLive()
   }
@@ -1323,36 +1294,32 @@ class NativeShell(
   }
 
   /**
-   * 拉一次任务/子代理计数，喂给底栏胶囊。
+   * 拉一次任务/子代理计数，喂给底栏浮窗与右侧抽屉。
    *
-   * 这是壳唯一主动轮询的东西：计数变化没有任何事件可订阅，而底栏那颗是
+   * 这是壳唯一主动轮询的东西：计数变化没有任何事件可订阅，浮窗是
    * 「现在有没有东西在跑」的唯一提示。频次压到 3 秒，没有会话时不发。
    */
-  /** 底栏计数轮询的在途门与超时兜底：慢链路上 3 秒一发会堆出十条请求。 */
+  /** 计数轮询的在途门与超时兜底：慢链路上 3 秒一发会堆出十条请求。 */
   @Volatile private var liveInFlight = false
   private val liveHandler = android.os.Handler(android.os.Looper.getMainLooper())
   private val liveTimeout = Runnable { liveInFlight = false }
 
   fun refreshLive() {
-    // 首屏盖住聊天页时，底栏不能继续挂上一条会话的进度条与目标计数。
+    // 首屏盖住聊天页时不刷浮窗读数，免得把上一会话的明细带过来。
     if (homeView?.visibility == View.VISIBLE) {
-      footBar?.renderLive(null, null)
-      footBar?.renderGoal(false)
       return
     }
     val sessionId = currentSessionId
     if (sessionId.isEmpty()) {
       liveSnapshot = null
       liveSnapshotSessionId = ""
-      footBar?.renderLive(null, null)
-      // 会话都没了，目标态一并熄掉，靶心不能留在上一拍的状态。
-      footBar?.renderGoal(false)
+      // 会话没了：右侧抽屉的目标态一并熄掉，靶心不能留在上一拍的状态。
       drawer?.renderGoal(false, "")
-      // 胶囊这时整颗隐藏：浮窗还开着的话，用户就没有能点回去关它的东西了。
+      // 没有会话就收掉浮窗，不留上一会话的明细。
       closeLivePanel()
       return
     }
-    // 在途门认会话：同会话在途才跳过；切会话后必须放行，否则新会话的底栏最长空 15s。
+    // 在途门认会话：同会话在途才跳过；切会话后必须放行，否则新会话的浮窗最长空 15s。
     if (liveInFlight && liveSessionId == sessionId) return
     liveInFlight = true
     liveSessionId = sessionId
@@ -1374,16 +1341,14 @@ class NativeShell(
         reply == null || reply.body.isEmpty() -> "桥没有返回内容"
         else -> ""
       }
-      // 失败必须写进状态机：静默 return 会让底栏与浮窗继续画上一会话的数字。
+      // 失败必须写进状态机：静默 return 会让浮窗继续画上一会话的数字。
       if (reason.isNotEmpty()) {
         liveSnapshot = null
         liveSnapshotSessionId = ""
-        footBar?.renderLive(null, null, null, "")
-        footBar?.renderGoal(false)
         store.dispatch(StateIntent.DomainFailed(gen, key, "live", reason))
         return@whenComplete
       }
-      // 一份 JSON 两处用：底栏只要计数，浮窗要明细，别为同一份数据发两次请求。
+      // 一份 JSON 两处用：抽屉只要目标态，浮窗要明细，别为同一份数据发两次请求。
       val snapshot = parseLiveSnapshot(reply!!.body)
       if (snapshot == null) {
         liveSnapshot = null
@@ -1420,8 +1385,6 @@ class NativeShell(
       activity.runOnUiThread {
         // 主线程再判一次：whenComplete 在工作线程，切会话可能发生在排队期间。
         if (sessionId != currentSessionId) return@runOnUiThread
-        footBar?.renderLive(todo, agent, timeline, snapshot.timeline.activeTreeTitle)
-        footBar?.renderGoal(goalActive, goalRounds)
         drawer?.renderGoal(goalActive, sessionId, goalRounds)
         if (isLivePanelOpen()) syncLivePanel()
       }
@@ -1439,7 +1402,8 @@ class NativeShell(
     panel.open(liveSnapshot ?: LiveSnapshot(), isLandscape(), footBarHeight(), topBarHeight(), animate)
   }
 
-  private fun footBarHeight(): Int = if (footBar?.visibility == View.VISIBLE) footBar?.height ?: 0 else 0
+  /** 底栏已移除：浮窗按屏幕底缘铺开，不再给任何栏留高度。 */
+  private fun footBarHeight(): Int = 0
 
   private fun topBarHeight(): Int = if (topBar?.visibility == View.VISIBLE) topBar?.height ?: 0 else 0
 
@@ -1750,7 +1714,7 @@ class NativeShell(
   }
 
   /**
-   * 展开/收起底栏浮窗（点底栏那颗计数胶囊）。
+   * 展开/收起底栏浮窗（聊天页总结条左侧与浮窗按钮都能调）。
    *
    * 浮窗是原生画的，不转给页面：宿主那份任务面板藏在插件里，手机上要开抽屉、滑回对话
    * 才点得到，看一眼进度得走三步。四段（任务 / 目标 / 智能体团队 / 共享任务）都在
@@ -1768,14 +1732,12 @@ class NativeShell(
     closeCodeViewer()
     livePanelOpen = true
     syncLivePanel(animate = true)
-    footBar?.setPanelOpen(true)
   }
 
   override fun closeLivePanel() {
     if (!livePanelOpen) return
     livePanelOpen = false
     livePanel?.close()
-    footBar?.setPanelOpen(false)
   }
 
   override fun isLivePanelOpen(): Boolean = livePanelOpen
@@ -2223,9 +2185,7 @@ class NativeShell(
     }
     target.setLandscape(on)
     // 切换方向时 MainActivity 会重载页面（换 UA + dsh-layout），本机这层要跟着重画：
-    // 底栏换成右侧竖轨，顶栏在横屏没有位置（见 renderTopBar），正文要让出竖轨的宽度。
-    footBar?.setLandscape(on)
-    footBar?.render()
+    // 顶栏在横屏没有位置（见 renderTopBar），底栏已移除，正文不再让出竖轨宽度。
     renderTopBar()
     applyRailSpace()
     panels.renderSettings()
@@ -2323,12 +2283,11 @@ class NativeShell(
     wv.post { wv.evaluateJavascript(js, null) }
   }
 
-  /** 横屏竖轨的像素宽度；竖屏与「顶底栏已让位」时为 0。 */
-  private fun railPx(): Int =
-    if (chromeHidden || !isLandscape()) 0 else Theme.dp(activity, FootBarView.RAIL_DP)
+  /** 底栏已移除，横屏不再有右侧竖轨。 */
+  private fun railPx(): Int = 0
 
   /**
-   * 横向的两个边距：left 给抽屉让位，right 给竖轨让位。
+   * 横向的两个边距：left 给抽屉让位。
    *
    * 上下的边距归 MainActivity 管（`applyBarsPadding` 只写 top/bottom），这里只碰
    * 左右两个，互不覆盖。
@@ -2508,8 +2467,7 @@ class NativeShell(
    * 宽度不变就不会重排，也就没有白带可言。
    * 竖屏保持原样：整屏宽，正文与顶底栏一起平移 leftPx−rightPx。
    *
-   * 顶栏横屏本就 GONE；竖轨是原生 FootBarView，固定在右缘不推，
-   * 否则右缘会凭空多出一条与页面无关的空白。
+   * 顶栏横屏本就 GONE；底栏已移除，横屏不再给右缘留竖轨宽度。
    */
   private fun applyShift(durationMs: Long) {
     if (isLandscape()) {
@@ -2520,7 +2478,7 @@ class NativeShell(
     }
     val shift = leftPx - rightPx
     // 原生聊天页打开时也要跟着抽屉平移，否则抽屉推开后正文让位、聊天页却留在原地。
-    val targets = listOfNotNull(webView, topBar, footBar, chatView, homeView)
+    val targets = listOfNotNull(webView, topBar, chatView, homeView)
     if (durationMs <= 0L) {
       targets.forEach { it.translationX = shift }
       return
@@ -2712,7 +2670,7 @@ class NativeShell(
   }
 
   /** 开到全开。重复调用只是再吸附一次——跟手拖到半开又松手时要靠这个回位。 */
-  fun openRightDrawer() {
+  override fun openRightDrawer() {
     val panel = rightDrawer ?: return
     // 浮窗与右侧栏同在右侧：浮窗还开着就被挡住半个屏幕，先收它。
     closeLivePanel()
@@ -2789,9 +2747,7 @@ class NativeShell(
   fun setChromeHidden(hidden: Boolean) {
     chromeHidden = hidden
     topBar?.visibility = if (hidden) View.GONE else topBarVisibility()
-    footBar?.visibility = if (hidden) View.GONE else View.VISIBLE
-    // 横屏时底栏是一条右侧竖轨，正文为它让出了宽度；面板打开要连那条宽度一起收掉，
-    // 否则积分面板右边会缺一块、页面也还是按窄视口排。
+    // 底栏已移除，横屏不再有竖轨宽度可收；仍按当前版式对一次页面边距。
     applyRailSpace()
     // 不再把状态栏 / 导航栏像素喂给页面：WebView 自己已经被 MainActivity.applyBarsPadding
     // 让出了系统栏（topMargin / bottomMargin），视口顶端就在状态栏下沿。面板再叠一次

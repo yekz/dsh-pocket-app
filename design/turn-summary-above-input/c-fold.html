@@ -1,0 +1,67 @@
+<!doctype html><html lang="zh-CN" data-state="working"><head><meta charset="UTF-8"><meta name="dsh-design" content="app"><meta name="viewport" content="width=device-width,initial-scale=1"><meta name="dsh-states" content="working:子代理运行中, idle:无子代理"><title>方向 C · 左签右数</title>
+<link rel="stylesheet" href="app.css">
+<style>
+/* 方向 C：左侧一个签名标签，右侧四项数字右对齐，整条只有一行。 */
+:root{ --label:#9b9ba2; --text:#dcdce0; --clay:#e08a67; --line:#343438; --add:#7fb08f; --del:#e08a67; }
+.summary{ padding:11px 14px; }
+.c-line{display:flex;align-items:center;gap:10px;white-space:nowrap}
+.c-mark{width:6px;height:6px;flex:0 0 6px;border-radius:50%;background:var(--clay)}
+.c-title{font-size:11px;font-weight:600;color:#e6e6e8}
+.c-stats{margin-left:auto;display:flex;align-items:baseline;gap:8px;font:11px "SF Mono",ui-monospace,Menlo,monospace;color:var(--text)}
+.c-stats span + span{border-left:1px solid var(--line);padding-left:8px}
+.c-stats b{font:400 10px -apple-system,"PingFang SC",sans-serif;color:var(--label);font-weight:400;margin-right:3px}
+.c-stats .add{color:var(--add)}
+.c-stats .del{color:var(--del)}
+</style></head><body><div class="screen">
+
+<div class="statusbar">
+  <span class="time">19:51</span>
+  <span class="status-right">
+    <svg width="15" height="10" viewBox="0 0 15 10" fill="currentColor"><rect x="0" y="6" width="2" height="4" rx=".5"/><rect x="4" y="4" width="2" height="6" rx=".5"/><rect x="8" y="2" width="2" height="8" rx=".5"/><rect x="12" y="0" width="2" height="10" rx=".5"/></svg>
+    <span>5G</span>
+    <svg width="14" height="11" viewBox="0 0 14 11" fill="none" stroke="currentColor" stroke-width="1.6" stroke-linecap="round"><path d="M1 4a9 9 0 0 1 12 0M3.5 6.5a5.5 5.5 0 0 1 7 0M6 9a1.8 1.8 0 0 1 2 0"/></svg>
+    <svg width="22" height="11" viewBox="0 0 22 11" fill="none" stroke="currentColor" stroke-width="1.2"><rect x=".5" y=".5" width="18" height="10" rx="2.5"/><rect x="2" y="2" width="13" height="7" rx="1" fill="currentColor" stroke="none"/><path d="M20.5 4v3" stroke-linecap="round"/></svg>
+    <span>88%</span>
+  </span>
+</div>
+<div class="page-title">Mac</div>
+<main class="thread"></main>
+
+<div class="dock">
+  <section class="summary">
+    <div class="c-line">
+      <span class="c-mark"></span><span class="c-title">本轮</span>
+      <span class="c-stats">
+        <span>4轮 58 步</span>
+        <span>8:42</span>
+        <span>5 <span class="add">+256</span> <span class="del">-177</span></span>
+      </span>
+    </div>
+    <div class="agents">
+      <div class="agent-row"><i class="dot running"></i><span class="nm">explore-layout</span><span class="meta">运行中 · 12s</span></div>
+      <div class="agent-row"><i class="dot done"></i><span class="nm">review-copy</span><span class="meta">1.2k tokens</span></div>
+    </div>
+    <div class="img-row">
+      <img src="assets/comparison.png" alt="设计对比截图">
+      <img src="assets/native-collapsed.png" alt="原生界面截图">
+      <img src="assets/native-dark-expanded.png" alt="深色界面截图">
+      <span class="more">+3</span>
+    </div>
+  </section>
+
+  <div class="composer">
+    <div class="composer-input">把最新一轮的本轮总结显示到输入框上方，吸附在输入框上方，宽度比输入框窄一点</div>
+    <div class="composer-tools">
+      <span class="tap" aria-label="添加"><svg viewBox="0 0 24 24"><path d="M12 5v14M5 12h14"/></svg></span>
+      <span class="tool-label"><svg viewBox="0 0 24 24"><path d="M12 3l7 3v5c0 4.5-3 8-7 10-4-2-7-5.5-7-10V6l7-3z"/></svg>标准</span>
+      <span class="model">
+        <svg viewBox="0 0 24 24"><circle cx="9" cy="8" r="3"/><path d="M3 20c0-3.3 2.7-6 6-6s6 2.7 6 6M16 5.2a3 3 0 0 1 0 5.6M18 14c2.4.8 4 2.9 4 5.5"/></svg>
+        <span class="txt"><b>dsh opencode g</b>Hy4 flash Free</span>
+      </span>
+      <span class="tap send" aria-label="发送"><svg viewBox="0 0 24 24"><path d="M12 19V5M6 11l6-6 6 6"/></svg></span>
+    </div>
+  </div>
+</div>
+<div class="home-indicator"><i></i></div>
+
+</div></body></html>

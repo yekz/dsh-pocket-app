@@ -1,0 +1,76 @@
+/* 深色会话壳 · 对齐截图里的手机界面：近黑底、圆角输入框、底部状态行 */
+* { box-sizing: border-box; }
+html, body { margin: 0; height: 100%; }
+body {
+  background: #1a1a1c;
+  color: #ededee;
+  font-family: -apple-system, BlinkMacSystemFont, "PingFang SC", "Hiragino Sans GB", "Microsoft YaHei", system-ui, sans-serif;
+  -webkit-font-smoothing: antialiased;
+}
+.screen { height: 100%; display: flex; flex-direction: column; overflow: hidden; }
+
+.statusbar {
+  height: 44px; flex: 0 0 44px;
+  display: flex; align-items: center; justify-content: space-between;
+  padding: 0 16px; font-size: 13px; font-weight: 600;
+}
+.status-right { display: flex; align-items: center; gap: 5px; font-size: 10px; font-weight: 500; color: #d0d0d3; }
+.status-right svg { display: block; }
+
+.page-title {
+  height: 40px; flex: 0 0 40px;
+  display: flex; align-items: center; justify-content: center;
+  font-size: 17px; font-weight: 600; letter-spacing: .01em;
+}
+
+.thread { flex: 1 1 auto; min-height: 0; }
+
+.dock { flex: 0 0 auto; padding: 0 16px 8px; display: flex; flex-direction: column; align-items: center; }
+/* 总结条贴着输入框：底部直角、上圆角，宽度与原生 app 的图片区一致（输入卡再内收 10dp） */
+.dock .summary { width: calc(100% - 20px); margin: 0 auto; }
+.summary { background: #242427; border: 1px solid #343438; border-bottom: 0; border-radius: 16px 16px 0 0; overflow: hidden; }
+
+.composer {
+  width: 100%; background: #2a2a2d; border: 1px solid #343438;
+  border-radius: 22px; padding: 12px 14px 10px;
+}
+.composer-input { min-height: 50px; font-size: 15px; line-height: 1.55; color: #e6e6e8; }
+.composer-tools { display: flex; align-items: center; gap: 10px; margin-top: 4px; }
+.tap {
+  width: 36px; height: 36px; flex: 0 0 36px; border-radius: 50%;
+  display: flex; align-items: center; justify-content: center;
+  background: #3a3a3e; color: #e2e2e4;
+}
+.tap.send { background: #3d3d41; }
+.tap svg { width: 18px; height: 18px; stroke: currentColor; fill: none; stroke-width: 1.9; stroke-linecap: round; stroke-linejoin: round; }
+.tool-label { font-size: 13px; color: #c8c8cc; display: flex; align-items: center; gap: 6px; }
+.tool-label svg { width: 17px; height: 17px; stroke: currentColor; fill: none; stroke-width: 1.8; }
+.model { margin-left: auto; display: flex; align-items: center; gap: 7px; text-align: right; }
+.model svg { width: 17px; height: 17px; stroke: #9a9aa0; fill: none; stroke-width: 1.8; }
+.model .txt { font-size: 10px; line-height: 1.25; color: #929298; }
+.model .txt b { display: block; font-size: 11px; font-weight: 600; color: #d8d8dc; }
+
+/* 子代理行：照搬左侧栏的 28px 行、gap 8、行高 20；无额外内层边距，与上方统计行左右对齐。 */
+.agents{display:none;flex-direction:column}
+[data-state="working"] .agents{display:flex}
+.agent-row{display:flex;align-items:center;gap:8px;min-height:28px;padding:4px 0}
+.agent-row .dot{width:6px;height:6px;flex:0 0 6px;border-radius:50%}
+.agent-row .dot.running{background:#ef6a52}
+.agent-row .dot.done{background:#7fb08f}
+.agent-row .nm{font-size:12px;line-height:20px;color:#dcdce0;min-width:0;overflow:hidden;text-overflow:ellipsis;white-space:nowrap}
+.agent-row.running .nm{color:#ef6a52}
+.agent-row .meta{margin-left:auto;font-size:12px;line-height:20px;font-variant-numeric:tabular-nums;color:#9b9ba2;white-space:nowrap}
+/* 模型标记：左侧栏行尾的蓝色圆点。 */
+.agent-row .model-dot{width:10px;height:10px;flex:0 0 10px;margin-left:2px;border-radius:50%;background:radial-gradient(circle at 35% 30%,#b6dcff,#3f83d8 60%,#1e4f9a)}
+/* 左侧栏的树状分支：竖脊加每行短横，子行沿用同一套 28px 行高。 */
+.agent-tree{position:relative;padding-left:10px}
+.agent-tree::before{content:"";position:absolute;left:2px;top:0;bottom:12px;width:1px;background:#4a4743}
+.agent-tree .agent-row{position:relative;min-height:24px;padding:2px 0}
+.agent-tree .agent-row::before{content:"";position:absolute;left:-8px;top:50%;width:6px;height:1px;background:#4a4743}
+/* 图片列表：从输入框上方移入总结条，横排缩略图与 +N 入口。 */
+.img-row{display:flex;align-items:center;gap:6px;overflow:hidden;border-top:1px solid #343438;padding:10px 0;min-height:58px}
+.img-row img{height:38px;width:54px;object-fit:cover;border-radius:8px;flex:0 0 auto;border:1px solid #3a3a3e}
+.img-row .more{margin-left:auto;font:11px "SF Mono",ui-monospace,Menlo,monospace;color:#9b9ba2;background:#343438;border-radius:10px;padding:3px 8px;white-space:nowrap}
+
+.home-indicator { height: 34px; flex: 0 0 34px; display: flex; align-items: center; justify-content: center; }
+.home-indicator i { width: 134px; height: 5px; border-radius: 3px; background: #5c5c60; }

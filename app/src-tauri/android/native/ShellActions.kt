@@ -53,6 +53,8 @@ interface ShellActions {
 
   // ---- 抽屉与面板 ----
   fun openDrawer()
+  /** 右侧抽屉：聊天页总结条的右半区据此打开。 */
+  fun openRightDrawer()
   fun closeDrawer()
   fun isDrawerOpen(): Boolean
   fun pushDrawer(px: Float, durationMs: Long = 0L)

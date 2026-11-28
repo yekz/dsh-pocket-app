@@ -1,0 +1,76 @@
+<!doctype html><html lang="zh-CN" data-state="working"><head><meta charset="UTF-8"><meta name="dsh-design" content="app"><meta name="viewport" content="width=device-width,initial-scale=1"><meta name="dsh-states" content="working:子代理运行中, idle:无子代理"><title>方向 A · 单行叙述</title>
+<link rel="stylesheet" href="app.css">
+<style>
+/* 方向 A：四项压在一行里，用间隔点分段，不加任何额外结构。 */
+:root{ --label:#929298; --text:#dcdce0; --sep:#9b9ba2; --add:#7fb08f; --del:#e08a67; }
+/* 表头两列两行：左边本轮进度，右边当前 git 工作区与其变更。 */
+.summary{ padding:0 14px; }
+.progress{height:3px;background:#343438;margin:0 -14px}
+.progress i{display:block;height:100%;background:#5ec97e}
+.stats{display:grid;grid-template-columns:minmax(0,1fr) auto;column-gap:8px;row-gap:4px;align-items:baseline;padding:10px 0 2px}
+.stats .r1,.stats .r2{text-align:right}
+.stats .l1{font-size:12px;color:#e8e8ea;white-space:nowrap}
+.stats .l2{display:flex;align-items:center;gap:4px;font:11px "SF Mono",ui-monospace,Menlo,monospace;color:#dcdce0;white-space:nowrap}
+.stats .l2 svg{width:13px;height:13px;stroke:#7fb08f;fill:none;stroke-width:1.8;flex:0 0 13px}
+.stats .l2 .goal{color:#7fb08f;font-weight:600}
+.stats .r1{font-size:11px;color:var(--label);white-space:nowrap}
+.stats .r2{font-size:11px;color:var(--label);white-space:nowrap}
+.stats .r2 b{font:600 11px "SF Mono",ui-monospace,Menlo,monospace;color:var(--text)}
+.stats .r2 .add{color:var(--add);font:600 11px "SF Mono",ui-monospace,Menlo,monospace}
+.stats .r2 .del{color:var(--del);font:600 11px "SF Mono",ui-monospace,Menlo,monospace}
+</style></head><body><div class="screen">
+
+<div class="statusbar">
+  <span class="time">19:51</span>
+  <span class="status-right">
+    <svg width="15" height="10" viewBox="0 0 15 10" fill="currentColor"><rect x="0" y="6" width="2" height="4" rx=".5"/><rect x="4" y="4" width="2" height="6" rx=".5"/><rect x="8" y="2" width="2" height="8" rx=".5"/><rect x="12" y="0" width="2" height="10" rx=".5"/></svg>
+    <span>5G</span>
+    <svg width="14" height="11" viewBox="0 0 14 11" fill="none" stroke="currentColor" stroke-width="1.6" stroke-linecap="round"><path d="M1 4a9 9 0 0 1 12 0M3.5 6.5a5.5 5.5 0 0 1 7 0M6 9a1.8 1.8 0 0 1 2 0"/></svg>
+    <svg width="22" height="11" viewBox="0 0 22 11" fill="none" stroke="currentColor" stroke-width="1.2"><rect x=".5" y=".5" width="18" height="10" rx="2.5"/><rect x="2" y="2" width="13" height="7" rx="1" fill="currentColor" stroke="none"/><path d="M20.5 4v3" stroke-linecap="round"/></svg>
+    <span>88%</span>
+  </span>
+</div>
+<main class="thread"></main>
+
+<div class="dock">
+  <section class="summary">
+    <div class="progress"><i style="width:96%"></i></div>
+    <div class="stats">
+      <div class="l1">架构降熵侦察</div>
+      <div class="r1">dsh-pocket</div>
+      <div class="l2">
+        <svg viewBox="0 0 24 24"><circle cx="12" cy="12" r="8"/><circle cx="12" cy="12" r="4"/><circle cx="12" cy="12" r="1"/><path d="M12 2v2M12 20v2M2 12h2M20 12h2"/></svg>
+        <span class="goal">16/24</span><span>时间线 79/84</span><span>子代理 71</span>
+      </div>
+      <div class="r2"><b>5</b> 文件 <span class="add">+256</span> <span class="del">-177</span></div>
+    </div>
+    <div class="agents">
+      <div class="agent-tree">
+        <div class="agent-row"><i class="dot running"></i><span class="nm">reviewer</span><span class="meta">0:34</span></div>
+        <div class="agent-row"><i class="dot done"></i><span class="nm">checker</span><span class="meta">1:06</span></div>
+      </div>
+    </div>
+    <div class="img-row">
+      <img src="assets/comparison.png" alt="设计对比截图">
+      <img src="assets/native-collapsed.png" alt="原生界面截图">
+      <img src="assets/native-dark-expanded.png" alt="深色界面截图">
+      <span class="more">+3</span>
+    </div>
+  </section>
+
+  <div class="composer">
+    <div class="composer-input">把最新一轮的本轮总结显示到输入框上方，吸附在输入框上方，宽度比输入框窄一点</div>
+    <div class="composer-tools">
+      <span class="tap" aria-label="添加"><svg viewBox="0 0 24 24"><path d="M12 5v14M5 12h14"/></svg></span>
+      <span class="tool-label"><svg viewBox="0 0 24 24"><path d="M12 3l7 3v5c0 4.5-3 8-7 10-4-2-7-5.5-7-10V6l7-3z"/></svg>标准</span>
+      <span class="model">
+        <svg viewBox="0 0 24 24"><circle cx="9" cy="8" r="3"/><path d="M3 20c0-3.3 2.7-6 6-6s6 2.7 6 6M16 5.2a3 3 0 0 1 0 5.6M18 14c2.4.8 4 2.9 4 5.5"/></svg>
+        <span class="txt"><b>dsh opencode g</b>Hy4 flash Free</span>
+      </span>
+      <span class="tap send" aria-label="发送"><svg viewBox="0 0 24 24"><path d="M12 19V5M6 11l6-6 6 6"/></svg></span>
+    </div>
+  </div>
+</div>
+<div class="home-indicator"><i></i></div>
+
+</div></body></html>

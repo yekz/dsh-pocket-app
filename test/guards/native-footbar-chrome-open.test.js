@@ -1,21 +1,18 @@
-// 底栏隐藏守卫：原生聊天页实际打开时就收两端按钮，不只看 bootstrap.viewMode。
+// 底栏已移除：壳保留 syncFootChrome 空实现，旧调用点无需逐个删改。
 import test from 'node:test';
 import assert from 'node:assert/strict';
-import { readFileSync } from 'node:fs';
-import { nativeSource } from '../helpers/native-source.js';
-const root = new URL('../../', import.meta.url);
-const shell = nativeSource();
+import { nativeSource, readNative } from '../helpers/native-source.js';
+const shell = readNative('NativeShell.kt');
+const all = nativeSource();
 
-test('有统一同步函数，按聊天页实际开合收放底栏两端', () => {
-  assert.match(shell, /private fun syncFootChrome\(/, '要有统一同步入口');
-  const body = shell.slice(shell.indexOf('private fun syncFootChrome('), shell.indexOf('private fun syncFootChrome(') + 500);
-  assert.match(body, /chatView\?\.open == true/, '聊天页开着就隐藏');
-  assert.match(body, /bootstrap\.viewMode == "native"/, '原生模式也隐藏');
-  assert.match(body, /setNativeChrome\(/, '落到 FootBarView');
+test('底栏已移除，syncFootChrome 退化成空实现', () => {
+  assert.match(shell, /private fun syncFootChrome\(\) = Unit/, '统一入口保留为空实现，兼容旧调用点');
+  assert.doesNotMatch(shell, /private var footBar/, '壳不再持有底栏');
+  assert.doesNotMatch(all, /syncFootChrome\(\)[\s\S]{0,80}?setNativeChrome\(/, '不再收放底栏两端按键');
 });
 
-test('聊天页 show/close 都会同步底栏', () => {
-  // NativeChatView 的 open 由 show/close 维护；壳在每个调用点之后同步底栏。
+test('聊天页 show/close 调用点仍保留同步入口', () => {
+  // NativeChatView 的 open 由 show/close 维护；壳在每个调用点之后调一次空实现。
   const calls = [...shell.matchAll(/chatView\?\.(show|close)\(\)/g)];
   assert.ok(calls.length >= 4, '壳里有多个 show/close 调用点');
   for (const m of calls) {

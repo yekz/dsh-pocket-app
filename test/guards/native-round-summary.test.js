@@ -44,15 +44,17 @@ test('proxy.mjs 注册常量、参数与 GET/POST 本地短路分支', () => {
   assert.match(proxy, /NATIVE_ROUND_SUMMARY_PATH[\s\S]{0,240}?req\.method\s*===\s*'GET'[\s\S]{0,120}?req\.method\s*===\s*'POST'|NATIVE_ROUND_SUMMARY_PATH[\s\S]{0,240}?\[\s*'GET'\s*,\s*'POST'\s*\]/);
 });
 
-test('round-summary 短路在 ?token=→302 之前，且紧邻 nativeStats 分支', () => {
+test('round-summary 短路在 ?token=→302 之前，中间可插 summary-strip 分支', () => {
   const shortAt = proxy.indexOf('nativeRoundSummary.handleRequest(req, res)');
   const statsAt = proxy.indexOf('nativeStats.handleRequest(req, res)');
+  const stripAt = proxy.indexOf('nativeSummaryStrip.handleRequest(req, res)');
   const token302At = proxy.indexOf('res.writeHead(302, { location: clean');
   assert.ok(shortAt > 0, 'round-summary 短路分支必须存在');
   assert.ok(statsAt > 0, 'nativeStats 短路分支必须存在');
+  assert.ok(stripAt > 0, 'summary-strip 短路分支必须存在');
   assert.ok(token302At > 0, '?token=→302 分支必须存在');
+  assert.ok(statsAt < stripAt && stripAt < shortAt, '顺序应为 nativeStats → summary-strip → round-summary');
   assert.ok(shortAt < token302At, 'round-summary 短路必须在 ?token=→302 之前，带 PIN 的 GET/POST 不能被跳走');
-  assert.ok(shortAt > statsAt && shortAt - statsAt < 800, 'round-summary 短路应紧邻 nativeStats 分支');
 });
 
 test('service.mjs 参数表加 nativeRoundSummary 并转发给 proxy', () => {

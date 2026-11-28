@@ -1,4 +1,4 @@
-// 原生会话图片条守卫（先红）：图片条是 composer 的第一个子行、空时 GONE，
+// 原生会话图片条守卫（先红）：图片条是总结条的最后一子行、空时 GONE，
 // 字节按 attachmentId 现取，点缩略图开可翻页的全屏查看；换会话必须清干净。
 // 本仓无 JVM，Kotlin 行为靠 MuMu 真机验证，这里钉结构不被改回「不显示」或压住输入。
 
@@ -30,9 +30,13 @@ function bodyOf(source, signature) {
   throw new Error('函数没有闭合：' + signature);
 }
 
-test('图片条是输入框上方的独立子行，不塞进输入 box 也不浮层压列表', () => {
+test('图片条是总结条的最后一子行，不塞进输入 box 也不浮层压列表', () => {
   assert.match(chat, /sessionImageStrip = FrameLayout\(/, '外层用 FrameLayout 才能让 +N 角标压在滚动区右侧');
-  assert.match(chat, /composer\.addView\(sessionImageStrip, 0,/, '必须是 composer 第一子行，才能贴在输入区上方');
+  const agentsAt = chat.indexOf('addView(summaryAgents, LinearLayout.LayoutParams(');
+  const imageAt = chat.indexOf('summaryStrip.addView(sessionImageStrip, LinearLayout.LayoutParams(');
+  assert.ok(agentsAt >= 0 && imageAt > agentsAt, '图片条挂在子代理行之后，是总结条最后一行');
+  assert.match(chat, /composer\.addView\(summaryStrip, 0,/, '总结条是 composer 第一子行，贴在输入区上方');
+  assert.doesNotMatch(chat, /composer\.addView\(sessionImageStrip/, '图片条不再直接挂 composer');
   assert.doesNotMatch(chat, /box\.addView\(sessionImageStrip/, '塞进输入 box 会顶动输入框高度');
   assert.match(chat, /HorizontalScrollView\(activity\)/, '多图横排可滑');
   assert.match(chat, /isHorizontalScrollBarEnabled = false/, '横滑但不显示滚动条');
