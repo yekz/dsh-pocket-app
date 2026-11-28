@@ -41,7 +41,11 @@ function sendJsonBody() {
 
 test('ADR-002 六个消费方都不再定义本地 sendJson', () => {
   for (const p of CONSUMERS) {
-    assert.doesNotMatch(read(p), /function\s+sendJson\s*\(/, `${p} 不得保留本地 function sendJson 定义`);
+    assert.doesNotMatch(
+      read(p),
+      /(?:function\s+sendJson\s*\(|(?:const|let|var)\s+sendJson\s*=)/,
+      `${p} 不得保留本地 sendJson 定义（含 function 声明、箭头与函数表达式）`,
+    );
   }
 });
 
@@ -52,6 +56,14 @@ test('ADR-002 六个消费方都从 http-json.mjs 导入 sendJson', () => {
       /^import\s*\{[^}]*\bsendJson\b[^}]*\}\s*from\s*['"][^'"]*http-json\.mjs['"]/m,
       `${p} 必须 import { sendJson } from '.../http-json.mjs'`,
     );
+  }
+});
+
+test('ADR-002 六个消费方实际调用导入的 sendJson', () => {
+  for (const p of CONSUMERS) {
+    const src = read(p);
+    const calls = [...src.matchAll(/\bsendJson\s*\(/g)];
+    assert.ok(calls.length >= 1, `${p} 必须实际调用 sendJson，不能只 import 不用`);
   }
 });
 
@@ -76,6 +88,12 @@ test('sendJson 函数体写入 no-store 缓存头', () => {
   assert.ok(body, `${SHARED} 的 sendJson 必须有可检查的函数体`);
   assert.ok(body.includes("'cache-control'"), "函数体必须包含 'cache-control' 头名");
   assert.ok(body.includes("'no-store'"), "函数体必须写 'no-store'");
+});
+
+test('sendJson 函数体用 JSON.stringify 序列化 body', () => {
+  const body = sendJsonBody();
+  assert.ok(body, `${SHARED} 的 sendJson 必须有可检查的函数体`);
+  assert.match(body, /\.end\s*\(\s*JSON\.stringify\s*\(/, '函数体必须用 res.end(JSON.stringify(...)) 序列化，不能退化成 String(body)');
 });
 
 test('ADR-002 名单排除 notify.mjs 的 SSE sendJson', () => {
