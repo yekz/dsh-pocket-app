@@ -48,7 +48,7 @@ native 端点 28 · PIN 10 · relay 端口 6+ · 安装命令 6+ · token cookie
 
 - 文档落点：`docs/arch-entropy/`（本账 + FINAL.md + 各批次 ADR，格式随 `docs/方案/YYYY-MM-DD-中文标题.md`；项目无独立 ADR 目录）。
 - 三层验证：项目自带测试 → characterization 快照 → 纯机械迁移。
-- 主入口：`npm run check`（604 脚本语法 + 2898 用例全绿）、`npm test`、`npm run test:cov:gate`、`npm run verify:ssot -- --quick`。
+- 主入口：`npm run check`（脚本语法 + 全量用例全绿）、`npm test`、`npm run test:cov:gate`、`npm run verify:ssot -- --quick`。具体读数以每次实跑为准，文档不写死数量。
 - 原生层：`cd app/src-tauri && cargo test --lib`（240 个 `#[test]`，当前 CI 不跑）；Kotlin 无测试代码。
 - 真机：`npm run test:local` 需 dsh web :3080 + 真实 relay；`adb devices` 有 `emulator-5554`。
 - CI：`.github/workflows/test.yml` 只跑 `npm run check` + cov:gate；`release.yml` 手动触发。
