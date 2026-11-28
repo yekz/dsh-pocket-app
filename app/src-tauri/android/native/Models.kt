@@ -761,8 +761,12 @@ data class SummaryStrip(
   val goalTotal: Int = 0,
   val timelineCompleted: Int = 0,
   val timelineTotal: Int = 0,
+  /** 当前活动树标题：与耗时并排放在总结条第一行。 */
+  val timelineTitle: String = "",
   val agentTotal: Int = 0,
   val agentRows: List<SummaryAgentRow> = emptyList(),
+  /** 当前工作区的分支名：与右侧抽屉同源。 */
+  val gitBranch: String = "",
   val gitFiles: Int = 0,
   val gitAdditions: Int = 0,
   val gitDeletions: Int = 0,
@@ -801,8 +805,10 @@ object SummaryStripParser {
       goalTotal = goal?.optInt("total", 0) ?: 0,
       timelineCompleted = timeline?.optInt("completed", 0) ?: 0,
       timelineTotal = timeline?.optInt("total", 0) ?: 0,
+      timelineTitle = timeline?.optString("title", "").orEmpty(),
       agentTotal = agents?.optInt("total", 0) ?: 0,
       agentRows = rows,
+      gitBranch = git?.optString("branch", "").orEmpty(),
       gitFiles = git?.optInt("files", 0) ?: 0,
       gitAdditions = git?.optInt("additions", 0) ?: 0,
       gitDeletions = git?.optInt("deletions", 0) ?: 0,

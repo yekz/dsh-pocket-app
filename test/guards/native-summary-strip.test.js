@@ -22,11 +22,12 @@ test('端点常量唯一权威是 /__dsh-pocket/native/summary-strip', async () 
   assert.match(endpoint, /export const NATIVE_SUMMARY_STRIP_PATH\s*=\s*['"]\/__dsh-pocket\/native\/summary-strip['"]/);
 });
 
-test('取数层复用 hostLiveSource，git 只读 numstat 不执行 shell', () => {
+test('取数层复用 hostLiveSource 与右侧栏同源的 projectSource', () => {
   assert.match(endpoint, /import\s*\{[^}]*\bhostLiveSource\b[^}]*\}\s*from\s*['"]\.\.\/live\.mjs['"]/);
-  assert.match(endpoint, /import\s*\{[^}]*\bexecFile\b[^}]*\}\s*from\s*['"]node:child_process['"]/);
-  assert.match(endpoint, /run\(['"]git['"]\s*,\s*\[['"]diff['"]\s*,\s*['"]--numstat['"]/);
+  assert.match(endpoint, /loadProject\(sessionId\)/);
+  assert.doesNotMatch(endpoint, /node:child_process/);
   assert.match(endpoint, /export function createNativeSummaryStrip/);
+  assert.match(index, /loadProject:\s*\(sessionId\)\s*=>\s*projectSource\.loadProject\(sessionId\)/);
 });
 
 test('proxy 注册常量、参数与 GET 本地短路分支', () => {
@@ -42,7 +43,7 @@ test('proxy 注册常量、参数与 GET 本地短路分支', () => {
 test('service 与 index 把端点接进代理', () => {
   assert.ok(/nativeSummaryStrip\s*=\s*null/.test(service), 'service 参数表要有 nativeSummaryStrip = null');
   assert.match(service, /\.\.\.\(nativeSummaryStrip\s*\?\s*\{ nativeSummaryStrip \}\s*:\s*\{\}\)/);
-  assert.match(index, /createNativeSummaryStrip\(\{ ctx, log: logger \}\)/);
+  assert.match(index, /createNativeSummaryStrip\(\{[\s\S]{0,200}?loadProject:[\s\S]{0,120}?projectSource\.loadProject/);
   assert.match(index, /nativeSummaryStrip,\s*\n\s*\/\/ 原生排队消息坞端点/);
 });
 

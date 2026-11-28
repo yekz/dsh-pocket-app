@@ -89,8 +89,9 @@ test('失败提示条常驻：收起输入栏不许藏掉它，点一下才能�
   assert.match(banner, /setOnClickListener \{ clearSendError\(\) \}/, '点提示条即收起');
 });
 
-test('失败提示条落在输入区上方：composer 里 index 0，文字写明发送失败', () => {
-  assert.match(view, /composer\.addView\(sendErrorLine, 0,/, '提示条排在最上，紧贴消息区下方');
+test('失败提示条在总结条下方、输入框上方：composer 里 index 2，文字写明发送失败', () => {
+  assert.match(view, /composer\.addView\(sendErrorLine, 2,/, '提示条排在排队坞与总结条之后');
+  assert.match(view, /composer\.addView\(summaryStrip, 1,/, '总结条在提示条上方');
   assert.match(view, /"发送失败："/, '文案写明是发送失败');
   assert.match(view, /sendErrorLine = Theme\.text\(activity, [\d.]+f, palette\.blocked\)/, '用受阻红，与普通状态行区分');
 });

@@ -24,18 +24,18 @@ function bodyOf(source, signature) {
   throw new Error('函数没有闭合：' + signature);
 }
 
-test('默认收起：只藏输入框，底栏与统计行常驻，底栏可点开输入', () => {
+test('默认收起：只藏输入框，底栏可点开输入，统计行常隐', () => {
   assert.match(view, /composerExpanded\s*=|var composerExpanded/, '要有收起/展开状态');
   assert.match(view, /bar\.setOnClickListener\s*\{\s*expandComposer\(\)/, '点底栏空白处进入输入模式');
   assert.match(view, /override fun dispatchTouchEvent/, '点输入区外要能收起');
   assert.match(bodyOf(view, 'override fun dispatchTouchEvent('), /collapseComposer\(\)/, '点输入区外真正收起');
   const expand = bodyOf(view, 'private fun expandComposer(');
   assert.match(expand, /input\.visibility = View\.VISIBLE/, '展开时输入框出现');
-  assert.match(expand, /composerMeta\.visibility = View\.VISIBLE/, '展开时统计行出现');
+  assert.match(expand, /composerMeta\.visibility = View\.GONE/, '读数在总结条，展开也不恢复统计行');
   assert.match(expand, /input\.requestFocus\(\)/, '展开即聚焦输入框');
   const collapse = bodyOf(view, 'private fun collapseComposer(');
   assert.match(collapse, /input\.visibility = View\.GONE/, '收起时输入框消失');
-  assert.match(collapse, /composerMeta\.visibility = View\.VISIBLE/, '收起时统计行继续显示');
+  assert.match(collapse, /composerMeta\.visibility = View\.GONE/, '收起时统计行继续隐藏');
   assert.match(collapse, /attachScrollerRoot\.visibility = View\.GONE/, '收起时附件占位一起收掉');
   assert.match(collapse, /composerBox\.setPadding\(Theme\.dp\(activity, 10f\), Theme\.dp\(activity, 5f\), Theme\.dp\(activity, 10f\), Theme\.dp\(activity, 5f\)\)/,
     '发送按钮上下留白都是 5dp，不再留出空输入框的位置');
@@ -58,11 +58,12 @@ test('加号选完图片就展开输入栏，附件还在时不许收起', () =>
   assert.match(reset, /clearAttachments\(\)[\s\S]*collapseComposer\(\)/, '换会话先清附件才能收回');
 });
 
-test('图片条与输入卡左右对齐：栏高 44dp、按原图宽高比，间隔 6dp，外侧再补 10dp', () => {
-  const strip = view.slice(view.indexOf('sessionImageStrip = FrameLayout'), view.indexOf('composer.addView(sessionImageStrip'));
-  assert.match(strip, /setPadding\(Theme\.dp\(activity, 10f\)/, 'composer 已有 10dp，图片条再补 10dp 才与输入卡 20dp 对齐');
-  assert.match(view, /SESSION_STRIP_HEIGHT_DP = 44f/, '缩略图按固定栏高 44dp 排版');
-  assert.match(view, /SESSION_THUMB_PLACEHOLDER_DP = 44f/, '未取到字节时先按 44dp 方形占位');
-  assert.match(view, /marginStart = Theme\.dp\(activity, SESSION_THUMB_GAP_DP\)/, '缩略图间隔走统一常量');
+test('图片条与输入卡左右对齐：固定 54×38dp，间隔 6dp，外侧再补 10dp', () => {
+  const strip = view.slice(view.indexOf('sessionImageStrip = FrameLayout'), view.indexOf('summaryStrip.addView(sessionImageStrip'));
+  assert.match(strip, /marginEnd = Theme\.dp\(activity, SESSION_MORE_RESERVE_DP\)/, '右侧给 +N 角标留位，不压住缩略图');
+  assert.match(view, /SESSION_MORE_RESERVE_DP = 52f/, '留位常量按角标宽度给足');
+  assert.match(view, /SESSION_STRIP_HEIGHT_DP = 38f/, '缩略图固定高 38dp');
+  assert.match(view, /SESSION_STRIP_WIDTH_DP = 54f/, '缩略图固定宽 54dp');
   assert.match(view, /SESSION_THUMB_GAP_DP = 6f/, '间隔保持 6dp');
+  assert.match(view, /SUMMARY_INSET_DP = 10f/, '总结条内收 10dp，与输入卡左沿对齐');
 });

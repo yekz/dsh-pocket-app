@@ -35,7 +35,8 @@ test('图片条是总结条的最后一子行，不塞进输入 box 也不浮层
   const agentsAt = chat.indexOf('addView(summaryAgents, LinearLayout.LayoutParams(');
   const imageAt = chat.indexOf('summaryStrip.addView(sessionImageStrip, LinearLayout.LayoutParams(');
   assert.ok(agentsAt >= 0 && imageAt > agentsAt, '图片条挂在子代理行之后，是总结条最后一行');
-  assert.match(chat, /composer\.addView\(summaryStrip, 0,/, '总结条是 composer 第一子行，贴在输入区上方');
+  assert.match(chat, /composer\.addView\(queueDock, 0,/, '排队坞是 composer 第一子行');
+  assert.match(chat, /composer\.addView\(summaryStrip, 1,/, '总结条排在坞之后，贴在输入区上方');
   assert.doesNotMatch(chat, /composer\.addView\(sessionImageStrip/, '图片条不再直接挂 composer');
   assert.doesNotMatch(chat, /box\.addView\(sessionImageStrip/, '塞进输入 box 会顶动输入框高度');
   assert.match(chat, /HorizontalScrollView\(activity\)/, '多图横排可滑');
@@ -60,18 +61,19 @@ test('缩略图按引用现取字节、后台采样解码，失败留占位', ()
   assert.match(bodyOf(chatView, 'private fun sessionThumbView('), /contentDescription/, '缩略图要有可读标签');
 });
 
-test('缩略图按真实宽高比布局，不裁成方框', () => {
+test('会话图条缩略图固定 54×38 裁切，查看器仍按原图宽高比', () => {
   const render = bodyOf(chatView, 'private fun renderSessionImages(');
-  assert.match(render, /SESSION_STRIP_HEIGHT_DP/, '图片条按固定高度排版');
-  assert.match(chatView, /SESSION_THUMB_DP_PLACEHOLDER|SESSION_THUMB_PLACEHOLDER_DP/, '有占位宽度常量');
+  assert.match(render, /crop = true/, '会话图条走固定尺寸裁切');
+  assert.match(chatView, /SESSION_STRIP_HEIGHT_DP = 38f/, '固定高 38dp');
+  assert.match(chatView, /SESSION_STRIP_WIDTH_DP = 54f/, '固定宽 54dp');
   const view = bodyOf(chatView, 'private fun sessionThumbView(');
-  assert.match(view, /FIT_CENTER/, ' ImageView 用 FIT_CENTER 保留整张图的宽高比');
-  assert.doesNotMatch(view, /CENTER_CROP/, 'CENTER_CROP 会把所有图裁成方框');
+  assert.match(view, /scaleType = if \(crop\) ImageView\.ScaleType\.CENTER_CROP else ImageView\.ScaleType\.FIT_CENTER/,
+    '会话图条居中裁切，查看器保留整张图');
+  assert.match(chatView, /fixedWidthPx: Int\? = null/, '会话图条传固定宽度，查看器仍传空');
   const params = bodyOf(chatView, 'private fun thumbParams(');
-  assert.match(params, /bitmap\.width/, '宽度来自解码位图的真实宽度');
-  assert.match(params, /bitmap\.height/, '宽度来自解码位图的真实高度');
-  const update = bodyOf(chatView, 'private fun setSessionThumb(');
-  assert.match(update, /layoutParams/, '位图到齐后按真实宽高比改布局宽度');
+  assert.match(params, /bitmap\.width[\s\S]{0,120}?bitmap\.height/, '查看器宽度仍按真实宽高比算');
+  const viewer = bodyOf(chatView, 'private fun renderViewerStrip(');
+  assert.doesNotMatch(viewer, /crop = true/, '查看器图带不裁成方框');
 });
 
 test('超出屏幕的图不显示滚动条，右侧 +N 报未铺出的张数并可点跳转', () => {
