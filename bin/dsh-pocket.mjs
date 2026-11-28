@@ -16,6 +16,7 @@ import { createRequire } from 'node:module';
 import { randomBytes } from 'node:crypto';
 
 import { generatePin, PIN_LENGTH } from '../lib/pin.mjs';
+import { MIN_LENGTH } from '../lib/generated/contracts.mjs';
 import { createPocketProxy, classifyHost, DEFAULT_UPSTREAM, DEFAULT_PROXY_PORT } from '../lib/proxy.mjs';
 import { startRelayTunnel } from '../lib/relay-client.mjs';
 import { relayUrl, relaySecret, relayInstanceId } from '../lib/settings.mjs';
@@ -24,7 +25,7 @@ import { selectLanIPv4 } from '../lib/ip.mjs';
 const require = createRequire(import.meta.url);
 
 /** 自定义密码的最短长度（issue #40：别让人设 `1234`）。 */
-export const MIN_PIN_LENGTH = 8;
+export const MIN_PIN_LENGTH = MIN_LENGTH;
 
 export function parseArgs(argv) {
   const args = {
