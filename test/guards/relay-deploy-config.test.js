@@ -131,9 +131,10 @@ test('Mac 侧客户端不再自带协议阈值的第二份定义', () => {
   assert.doesNotMatch(CLIENT, /MAX_HTTP_PENDING_BYTES」/, '注释不应引用本文件不存在的常量名');
 });
 
-test('nginx 的缓存旁路 cookie 名与 lib/proxy.mjs 同值', () => {
-  const cookie = /const TOKEN_COOKIE = '([^']+)'/.exec(PROXY);
-  assert.ok(cookie, 'lib/proxy.mjs 要有 TOKEN_COOKIE 常量');
+test('nginx 的缓存旁路 cookie 名与契约生成物同值', () => {
+  const cookie = /export const TOKEN_COOKIE = "([^"]+)"/.exec(read('lib/generated/contracts.mjs'));
+  assert.ok(cookie, '契约生成物要有 TOKEN_COOKIE 常量');
+  assert.match(PROXY, /import \{[^}]*\bTOKEN_COOKIE\b[^}]*\} from '\.\/generated\/contracts\.mjs'/, '代理必须引用生成常量');
   const names = [...NGINX.matchAll(/\$cookie_([A-Za-z0-9_]+)/g)].map((m) => m[1]);
   assert.ok(names.length > 0, 'nginx 配置里要有 cookie 旁路标记');
   for (const name of names) {
