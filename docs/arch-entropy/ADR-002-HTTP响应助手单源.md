@@ -12,7 +12,7 @@
 
 ## 理由
 
-round 0 侦察与 round 2 复核实测：`lib/archive.mjs`、`lib/native-new-session.mjs`、`lib/native/attachment.mjs`、`lib/native/cancel.mjs`、`lib/native/queue.mjs`、`lib/native/send.mjs` 六处的 `sendJson(res, status, body)` 函数体 MD5 完全一致（`15820c705a4714f1eae6302a26b1e698`），无测试直接引用内部函数。这是复制粘贴式重复（P1），任一处修改（如加安全头、改 content-type）都要改六处，漏改即行为分叉。
+round 0 侦察与 round 2 复核实测：`lib/archive.mjs`、`lib/native-new-session.mjs`、`lib/native/attachment.mjs`、`lib/native/cancel.mjs`、`lib/native/queue.mjs`、`lib/native/send.mjs` 六处的 `sendJson(res, status, body)` 函数体完全一致，无测试直接引用内部函数。核验口径：逐字提取大括号配平的函数体、去掉 `export` 前缀后逐字节比对；再去空白规范化后 MD5 为 `39602f56fe2fe11cf6c1eed61b37e7d9`（`res.writeHead(...);res.end(JSON.stringify(body));`，空白不参与）。这是复制粘贴式重复（P1），任一处修改（如加安全头、改 content-type）都要改六处，漏改即行为分叉。
 
 ## 边界
 
