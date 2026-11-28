@@ -1,5 +1,5 @@
-// ADR-015 · PIN 边界测试契约跟随的元守卫。
-// 被测的两份测试只验证「实现跟随契约」，不得把当前契约值 8/64 写进断言。
+// ADR-015 / ADR-016 · PIN 边界测试契约跟随的元守卫。
+// 被测的三份测试只验证「实现跟随契约」，不得把当前契约值 8/64 写进断言。
 // 本文件只读测试源码，不 import 被测测试文件，避免守卫反过来依赖被守卫的文件。
 import { test } from 'node:test';
 import assert from 'node:assert/strict';
@@ -14,6 +14,7 @@ const read = (p) => readFileSync(join(root, p), 'utf8');
 
 const uiBoundsSrc = read('test/guards/pin-ui-bounds.test.js');
 const proxyTestSrc = read('test/proxy.test.js');
+const settingsTestSrc = read('test/settings.test.js');
 
 test('pin-ui-bounds.test.js 从 pin.json 或 contracts.generated.js 读取长度边界', () => {
   const readsPinJson = /['"]contracts\/domains\/pin\.json['"]/.test(uiBoundsSrc);
@@ -61,6 +62,35 @@ test('proxy.test.js 从生成物导入 MIN_LENGTH 与 MAX_LENGTH', () => {
     proxyTestSrc,
     /import\s*\{[^}]*\bMIN_LENGTH\b[^}]*\bMAX_LENGTH\b[^}]*\}\s*from\s*['"][^'"]*generated\/contracts\.mjs['"]/,
     'proxy.test.js 必须从生成物 import MIN_LENGTH 与 MAX_LENGTH，否则模板里的标识符未定义',
+  );
+});
+
+test('settings.test.js 从生成物导入 MIN_LENGTH 与 MAX_LENGTH', () => {
+  const importsFromContracts = (name) =>
+    new RegExp(
+      `import\\s*\\{[^}]*\\b${name}\\b[^}]*\\}\\s*from\\s*['"][^'"]*generated/contracts\\.mjs['"]`,
+    ).test(settingsTestSrc);
+  assert.ok(
+    importsFromContracts('MIN_LENGTH') && importsFromContracts('MAX_LENGTH'),
+    'settings.test.js 必须从生成物 import MIN_LENGTH 与 MAX_LENGTH，导入顺序与引号不限',
+  );
+});
+
+test('settings.test.js 不再写死边界派生值', () => {
+  assert.doesNotMatch(
+    settingsTestSrc,
+    /\/\s*8\s*(?:–|-)\s*64\s*位/,
+    'settings.test.js 不得写死 /8–64 位/ 这类错误文案正则，边界须由 MIN_LENGTH/MAX_LENGTH 拼出',
+  );
+  assert.doesNotMatch(
+    settingsTestSrc,
+    /\.repeat\s*\(\s*(?:21|64|65)\s*\)/,
+    'settings.test.js 不得写死 repeat(21/64/65) 这类边界夹具，长度须由 MAX_LENGTH 派生',
+  );
+  assert.match(
+    settingsTestSrc,
+    /assert\s*\.\s*(?:equal|strictEqual|ok)\s*\(\s*longPin\s*\.\s*length\s*(?:,|===?)\s*MAX_LENGTH\b/,
+    'settings.test.js 的 longPin.length 断言必须用 MAX_LENGTH 作期望值',
   );
 });
 
