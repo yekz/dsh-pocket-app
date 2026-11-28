@@ -1,9 +1,9 @@
 // dsh-pocket 设置页签 RPC 契约（client 与 host 共享）。
 // 共享事实来自 client/contracts.generated.js；client 不 import lib。
-import { LOGOUT_PATH, LAYOUT_STORAGE_KEY, MOBILE_MAX_PX, RPC_CHANNEL } from './contracts.generated.js';
+import { LOGOUT_PATH, LAYOUT_STORAGE_KEY, MOBILE_MAX_PX, RPC_CHANNEL, MIN_LENGTH, MAX_LENGTH } from './contracts.generated.js';
 
 export const POCKET_RPC_CHANNEL = RPC_CHANNEL;
-export { LOGOUT_PATH, LAYOUT_STORAGE_KEY, MOBILE_MAX_PX };
+export { LOGOUT_PATH, LAYOUT_STORAGE_KEY, MOBILE_MAX_PX, MIN_LENGTH, MAX_LENGTH };
 export const MOBILE_RIGHTBAR_ATTRIBUTE = 'data-dsh-pocket-mobile-rightbar';
 export const MOBILE_RIGHTBAR_EVENT = 'dsh-pocket:mobile-rightbar';
 
