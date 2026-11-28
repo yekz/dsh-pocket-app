@@ -1947,6 +1947,10 @@ class NativeChatView(private val activity: Activity, private val shell: ShellAct
       }
     }
     val historyCardTargets = ArrayList<Pair<Int, Turn>>()
+    // 进行中会话的历史尾部轮还没有 turn/end：不给它补总结卡，等 finishTurn 画。
+    // 尾部必须是 assistant——后面还跟着 user 时，上一轮已经收口，卡片照旧补。
+    val runningTail = busy && turns.length() > 0
+      && turns.optJSONObject(turns.length() - 1)?.optString("role") == "assistant"
     // 本地未落盘气泡先只读快照（快照归控制器，换会话已清），分帧画完再补回。
     // 不清快照：服务端帧随后到达时还要按 id 认领，不能当成外部消息再画一遍。
     val pending = session.peekPending()
@@ -1976,7 +1980,9 @@ class NativeChatView(private val activity: Activity, private val shell: ShellAct
         val turn = turns.optJSONObject(i) ?: continue
         val built = buildHistoryTurn(turn, expandAll = i == lastAssistant)
         val roundNo = historyRoundOf[i]
-        if (built != null && roundNo != null) historyCardTargets.add(roundNo to built)
+        if (built != null && roundNo != null && !(runningTail && i == lastAssistant)) {
+          historyCardTargets.add(roundNo to built)
+        }
       }
       if (to < turns.length()) {
         post { drawChunk(to) }

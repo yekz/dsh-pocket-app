@@ -48,6 +48,14 @@ test('历史画完后按轮拉摘要回填卡片', () => {
   assert.match(load, /session\.belongsTo\(/, '换会话不画到新会话');
 });
 
+test('进行中会话不给历史尾部未结束轮补总结卡', () => {
+  const render = bodyOf(chat, 'private fun renderHistory(');
+  assert.match(render, /val runningTail = busy/, '用会话运行态识别尾部未结束轮');
+  const chunk = bodyOf(chat, 'fun drawChunk(');
+  assert.match(chunk, /built != null && roundNo != null && !\(runningTail && i == lastAssistant\)/,
+    '未结束轮不进补卡集合，等 turn/end 由 finishTurn 出卡');
+});
+
 test('历史卡片不新开 SSE，不破坏单读者守卫', () => {
   const load = bodyOf(chat, 'private fun loadHistoryRoundSummaries(');
   assert.doesNotMatch(load, /NativeStreamClient\(/, '不新建流客户端');
