@@ -81,7 +81,50 @@ async function fixture(t) {
       dispose,
     };
   }
-  return { dir, mount, hasMarker, starts: () => starts, restores: () => restores };
+  function mountThrowing() {
+    let handler;
+    let proxyReady = false;
+    let disposed = false;
+    let cleanup;
+    // cordis 形态：未 inject 的服务经 get 调用与属性访问两条路都抛 inject 错，
+    // 不是返回 undefined。仅放行 apply 实际用到的宿主能力，其余名字一律抛。
+    const base = {
+      webServer: { port: 3080 },
+      connection: { rpc: { handle: (_channel, fn) => { handler = fn; return () => {}; } } },
+      get: (name) => { throw new Error(`cannot get property "${name}" without inject`); },
+      logger: () => ({
+        info(message) { if (message.includes('proxy ready')) proxyReady = true; },
+        warn() {}, error() {},
+      }),
+      effect: (callback) => { cleanup = callback(); },
+      on: undefined,
+    };
+    const ctx = new Proxy(base, {
+      get(target, prop) {
+        if (typeof prop === 'symbol') return undefined;
+        if (prop in target) return target[prop];
+        throw new Error(`cannot get property "${String(prop)}" without inject`);
+      },
+    });
+    setRelayUrl('wss://relay.test/_relay/connect');
+    setRelaySecret('relay-secret-' + 'x'.repeat(24));
+    apply(ctx, {}, {
+      createProxy: async () => ({ port: 3081, close: async () => {} }),
+      startTunnel: async () => ({ url: 'https://example.trycloudflare.com', kill() {} }),
+      startRelayTunnel: async () => ({ url: 'https://device.relay.test', kill() {}, onExit() {} }),
+      lanIPv4: () => '192.168.1.2',
+      lanCandidates: async () => ['192.168.1.2'],
+      encodeQr: async () => 'data:qr',
+    });
+    const dispose = async () => { if (!disposed) { disposed = true; await cleanup(); } };
+    disposers.push(dispose);
+    return {
+      ready: () => waitFor(() => proxyReady, 'entry did not start its proxy'),
+      call: (endpoint, payload = {}) => handler(endpoint, payload),
+      dispose,
+    };
+  }
+  return { dir, mount, mountThrowing, hasMarker, starts: () => starts, restores: () => restores };
 }
 
 for (const desktop of [false, true]) {
@@ -115,4 +158,21 @@ test('plugin entry preserves an explicit persistence home override', async (t) =
   assert.equal((await entry.call(POCKET_ENDPOINTS.tunnelStart, { disclaimer: true })).ok, true);
   await waitFor(() => f.hasMarker(override), 'explicit persistence home was not used');
   assert.equal(await f.hasMarker(), false, 'DSH_HOME must not replace an explicit home');
+});
+
+test('cordis Proxy 未 inject 桌面服务：apply 不抛异常且 status 标记非桌面', async (t) => {
+  // 宿主进程带了 ELECTRON_RUN_AS_NODE=1，会把桌面短路条件提前成立；本用例要验的是服务解析
+  const previousRunAsNode = process.env.ELECTRON_RUN_AS_NODE;
+  delete process.env.ELECTRON_RUN_AS_NODE;
+  t.after(() => {
+    if (previousRunAsNode === undefined) delete process.env.ELECTRON_RUN_AS_NODE;
+    else process.env.ELECTRON_RUN_AS_NODE = previousRunAsNode;
+  });
+  const f = await fixture(t);
+  const entry = f.mountThrowing();
+  await entry.ready();
+  const status = await entry.call(POCKET_ENDPOINTS.status, {});
+  assert.equal(status.ok, true, '未 inject 服务抛 inject 错时 apply 必须正常完成');
+  assert.equal(status.value.desktop, false, '没有 Electron 特征与桌面服务时必须按非桌面降级');
+  await entry.dispose();
 });
