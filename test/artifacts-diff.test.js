@@ -48,6 +48,15 @@ test('diff 代理：按 sessionId+seq+index 调用宿主 diff，返回 JSON no-s
   assert.equal(JSON.parse(res.body).hunks.length, 1);
 });
 
+test('diff 代理：回包带 unified text，供原生 DiffRender 直接渲染', async () => {
+  const { handler } = makeHandler();
+  const res = fakeRes();
+  await handler({ method: 'GET', url: url('sessionId=s1&seq=9&index=2'), headers: {} }, res);
+  const body = JSON.parse(res.body);
+  assert.match(body.text, /^@@ -1,2 \+1,2 @@/, 'hunk 头与 hunks 同坐标');
+  assert.match(body.text, /\n-b\n\+c/, '改动行带 +/- 前缀');
+});
+
 test('diff 代理：坐标缺失或非法返回 400，不调用宿主', async () => {
   const { handler, calls } = makeHandler();
   for (const q of ['seq=9&index=2', 'sessionId=s1&index=2', 'sessionId=s1&seq=x&index=2', 'sessionId=s1&seq=9&index=-1']) {

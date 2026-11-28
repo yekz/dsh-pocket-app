@@ -56,6 +56,20 @@ test('Git diff 端点：按绝对路径与 scope 取 diff，返回 JSON no-store
   assert.equal(JSON.parse(res.body).hunks.length, 1);
 });
 
+test('Git diff 取数：回包带 unified text，供原生 DiffRender 直接渲染', async () => {
+  const { mkdtemp, writeFile } = await import('node:fs/promises');
+  const dir = await mkdtemp(join(tmpdir(), 'gitdifftext-'));
+  const f = join(dir, 'a.js');
+  await writeFile(f, 'a\nc\n');
+  const source = mod.createGitDiffSource({
+    cwdOf: async () => dir,
+    runGit: async (_cwd, args) => args[0] === 'show' ? 'a\nb\n' : '',
+  });
+  const got = await source(f, 'unstaged');
+  assert.equal(got.text, '@@ -1,3 +1,3 @@\n a\n-b\n+c\n ', 'text 与 hunks 同源');
+  await rm(dir, { recursive: true, force: true });
+});
+
 test('Git diff 端点：缺 path / 相对路径 / 越界路径 / 坏 scope 一律 400，不调用取数', async () => {
   const { handler, calls } = makeHandler();
   const cases = [

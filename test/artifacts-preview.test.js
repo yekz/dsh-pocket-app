@@ -1,21 +1,23 @@
 'use strict';
 /**
- * 产物预览端点的行为用例：与 file-download.test.js 同款 fake req/res，
- * 不启真实网络。预览端点必须沿用下载端点的鉴权 / 白名单 / 上限 / 不记 token，
- * 只是把响应从 attachment 换成一个自带渲染库的自包含 HTML。
+ * 产物预览判定与取数端点的行为用例。
+ *
+ * 预览渲染已搬到原生 CodeViewerView：JS 侧只保留「文件能不能预览」的判定，
+ * 以及把字节交给原生查看器的下载端点。旧预览端点的鉴权 / 白名单 / 不记 token
+ * 约束随下载端点保留下来；HTML 生成与 WebView 预览模块已删除。
  */
 import assert from 'node:assert/strict';
 import test from 'node:test';
-import { mkdtempSync, writeFileSync } from 'node:fs';
+import { existsSync, mkdtempSync, writeFileSync } from 'node:fs';
 import { tmpdir } from 'node:os';
 import path from 'node:path';
 
 const mod = await import(new URL('../lib/artifacts.mjs', import.meta.url).href);
-const preview = await import(new URL('../lib/artifact-preview.mjs', import.meta.url).href);
+const contracts = await import(new URL('../lib/generated/contracts.mjs', import.meta.url).href);
 
-const tmp = mkdtempSync(path.join(tmpdir(), 'previewtest-'));
+const tmp = mkdtempSync(path.join(tmpdir(), 'nativepreview-'));
 const mdFile = path.join(tmp, 'notes.md');
-writeFileSync(mdFile, '# 你好预览' + '\n' + '正文内容');
+writeFileSync(mdFile, '# 你好预览\n正文内容');
 const jsFile = path.join(tmp, 'app.js');
 writeFileSync(jsFile, 'export const a = 1;');
 const binFile = path.join(tmp, 'data.bin');
@@ -31,41 +33,54 @@ function fakeRes() {
 function makeHandler(extra = {}) {
   return mod.createFileDownloadHandler({
     isAllowed: (abs) => abs.startsWith(tmp),
-    vendorJs: 'window.__VENDOR_MARK__=1;',
     ...extra,
   });
 }
 const urlFor = (p, name) =>
-  `${mod.ARTIFACT_PREVIEW_PATH}?path=${encodeURIComponent(p)}&name=${encodeURIComponent(name)}`;
+  `${mod.FILE_DOWNLOAD_PATH}?path=${encodeURIComponent(p)}&name=${encodeURIComponent(name)}`;
 
-test('预览端点常量只定义一次，且不等于下载端点', () => {
-  assert.equal(mod.ARTIFACT_PREVIEW_PATH, '/__dsh-pocket/preview');
-  assert.notEqual(mod.ARTIFACT_PREVIEW_PATH, mod.FILE_DOWNLOAD_PATH);
+test('预览判定只认扩展名：md 与代码可预览，二进制与无扩展名不可', () => {
+  assert.equal(mod.isPreviewable('notes.md'), true);
+  assert.equal(mod.isPreviewable('app.js'), true);
+  assert.equal(mod.isPreviewable('style.css'), true);
+  assert.equal(mod.isPreviewable(contracts.PREVIEW_EXTENSIONS.length + '.rare'), false);
+  assert.equal(mod.isPreviewable('data.bin'), false);
+  assert.equal(mod.isPreviewable('noext'), false);
 });
 
-test('扩展名判定：md 与代码文件可预览，二进制不可', () => {
-  assert.equal(preview.isPreviewable('notes.md'), true);
-  assert.equal(preview.isPreviewable('app.js'), true);
-  assert.equal(preview.isPreviewable('style.css'), true);
-  assert.equal(preview.isPreviewable('data.bin'), false);
-  assert.equal(preview.isPreviewable('noext'), false);
+test('无点但语义为文本的文件名按大写名放行，其余无点名不放行', () => {
+  assert.equal(mod.isPreviewable('Dockerfile'), true);
+  assert.equal(mod.isPreviewable('path/to/Makefile'), true);
+  assert.equal(mod.isPreviewable('GITIGNORE'), true);
+  assert.equal(mod.isPreviewable('.gitignore'), false);
+  assert.equal(mod.isPreviewable('LICENSE'), false);
 });
 
-test('预览端点返回自包含 HTML：含三库、内容，不下载，no-store', async () => {
-  const res = fakeRes();
-  await makeHandler()({ method: 'GET', url: urlFor(mdFile, 'notes.md'), headers: {} }, res);
-  assert.equal(res.code, 200);
-  assert.match(res.headers['content-type'], /text\/html/);
-  assert.equal(res.headers['content-disposition'], undefined, '预览不能带 attachment');
-  assert.equal(res.headers['cache-control'], 'no-store');
-  const body = String(res.body);
-  assert.match(body, /__VENDOR_MARK__/, 'HTML 必须内联渲染库');
-  assert.match(body, /DOMPurify/, '渲染脚本必须经过 DOMPurify 净化');
-  assert.match(body, /markdownit/, '渲染脚本必须用 markdown-it');
-  assert.ok(body.includes('你好预览'), 'HTML 内嵌文件内容');
+test('扩展名大小写不敏感，带目录路径只看最后一段', () => {
+  assert.equal(mod.isPreviewable('NOTES.MD'), true);
+  assert.equal(mod.isPreviewable('/tmp/data.bin/notes.md'), true);
+  assert.equal(mod.isPreviewable('/tmp/notes.md/data.bin'), false);
+  assert.equal(mod.isPreviewable(123), false);
 });
 
-test('预览端点：checkAuth 拒绝返回 401，不泄露内容', async () => {
+test('预览端点与 WebView 预览模块已删除，不再有第二条取数面', () => {
+  assert.equal(mod.ARTIFACT_PREVIEW_PATH, undefined, '不能再导出预览端点常量');
+  for (const rel of [
+    '../lib/artifact-preview.mjs',
+    '../lib/artifact-preview-entry.js',
+    '../lib/artifact-preview-vendor.js',
+    '../tools/build-artifact-preview.mjs',
+  ]) {
+    assert.equal(existsSync(new URL(rel, import.meta.url)), false, `${rel} 必须删除`);
+  }
+});
+
+test('下载端点是原生查看器唯一取数面，常量值钉死', () => {
+  assert.equal(mod.FILE_DOWNLOAD_PATH, '/__dsh-pocket/file');
+  assert.notEqual(mod.FILE_DOWNLOAD_PATH, mod.ARTIFACTS_PATH);
+});
+
+test('取数端点：checkAuth 拒绝返回 401，不泄露内容', async () => {
   const res = fakeRes();
   await makeHandler({ checkAuth: () => false })(
     { method: 'GET', url: urlFor(mdFile, 'notes.md'), headers: {} }, res);
@@ -73,7 +88,7 @@ test('预览端点：checkAuth 拒绝返回 401，不泄露内容', async () => 
   assert.ok(!String(res.body).includes('你好预览'));
 });
 
-test('预览端点：白名单外路径被拒，不返回内容', async () => {
+test('取数端点：白名单外路径被拒，不返回内容', async () => {
   const res = fakeRes();
   await makeHandler({ isAllowed: () => false })(
     { method: 'GET', url: urlFor('/etc/passwd', 'passwd'), headers: {} }, res);
@@ -81,7 +96,7 @@ test('预览端点：白名单外路径被拒，不返回内容', async () => {
   assert.ok(!String(res.body).includes('root'));
 });
 
-test('预览端点：审计日志不记 token 原文', async () => {
+test('取数端点审计日志不记 token 原文', async () => {
   const lines = [];
   const log = { info: (s) => lines.push(s), warn: () => {} };
   const res = fakeRes();
@@ -90,37 +105,27 @@ test('预览端点：审计日志不记 token 原文', async () => {
   assert.ok(!lines.join('\n').includes('SUPERSECRETPIN'), '日志不得含 token 原文');
 });
 
-test('预览页内联 highlight.js token 着色规则（代码高亮）', () => {
-  const html = preview.buildPreviewHtml({ vendorJs: '', name: 'a.js', content: 'const x = 1;' });
-  // hljs 库生成 hljs-keyword / hljs-string / hljs-comment 类名，必须有对应颜色规则才看得到高亮。
-  assert.match(html, /\.hljs-keyword[^}]*color:/, '关键字要有颜色，否则代码块全黑');
-  assert.match(html, /\.hljs-string[^}]*color:/, '字符串要有颜色');
-  assert.match(html, /\.hljs-comment[^}]*color:/, '注释要有颜色');
-});
-
-test('预览页无返回按钮，正文左右留 16px 边距、上下仍为 0', () => {
-  const html = preview.buildPreviewHtml({ vendorJs: '', name: 'a.md', content: 'x' });
-  assert.ok(!html.includes('id="pv-close"'), '不要渲染「返回」按钮，靠右滑与系统返回键');
-  const bodyRule = html.match(/\.pv-body\{padding:[^}]*\}/)?.[0] ?? '';
-  assert.ok(/\.pv-body\{padding:0 16px\}/.test(bodyRule), '左右 padding 对齐 app-v3 --sp-4 的 16px');
-  assert.ok(!/safe-top|calc|60px/.test(bodyRule), '顶部避让仍交给原生 WebView topMargin');
-});
-
-test('预览页顶栏用普通流布局，不做 CSS 双重顶部避让', () => {
-  const html = preview.buildPreviewHtml({ vendorJs: '', name: 'a.js', content: 'x' });
-  const css = html.match(/<style>([\s\S]*?)<\/style>/)?.[1] ?? '';
-  assert.ok(css.length > 0, '必须能取到内联 CSS，不能用空串假过');
-  // 顶部避让交给原生 WebView 的 topMargin；CSS 再算一次会把标题顶下去。
-  const barRule = css.match(/\.pv-bar\{[^}]*\}/)?.[0] ?? '';
-  assert.ok(barRule.includes('.pv-bar'), '必须取到 .pv-bar 规则');
-  assert.ok(!/position:fixed/.test(barRule), '顶栏不要 position:fixed，改普通流布局让标题贴顶');
-  const bodyRule = css.match(/\.pv-body\{padding:[^}]*\}/)?.[0] ?? '';
-  assert.ok(!/safe-top/.test(bodyRule), '正文 padding 不能再算 safe-top（原生已让出状态栏）');
-  assert.ok(!/calc\(60px/.test(bodyRule), '正文 padding 不要 60px 双重避让');
-});
-
-test('非 GET 返回 405', async () => {
+test('非 GET 返回 405，不给原生查看器误当文件读', async () => {
   const res = fakeRes();
   await makeHandler()({ method: 'POST', url: urlFor(mdFile, 'notes.md'), headers: {} }, res);
   assert.equal(res.code, 405);
+  assert.match(String(res.body), /method-not-allowed/);
+});
+
+test('成功取数返回字节与 octet-stream，仍带 no-store', async () => {
+  const res = fakeRes();
+  await makeHandler()({ method: 'GET', url: urlFor(jsFile, 'app.js'), headers: {} }, res);
+  assert.equal(res.code, 200);
+  assert.equal(res.headers['content-type'], 'application/octet-stream');
+  assert.equal(res.headers['cache-control'], 'no-store');
+  assert.match(res.headers['content-disposition'], /attachment/);
+  assert.equal(String(res.body), 'export const a = 1;');
+});
+
+test('不可预览的文件仍由下载端点取字节，预览判定只管 UI 分流', async () => {
+  assert.equal(mod.isPreviewable(binFile), false);
+  const res = fakeRes();
+  await makeHandler()({ method: 'GET', url: urlFor(binFile, 'data.bin'), headers: {} }, res);
+  assert.equal(res.code, 200);
+  assert.equal(String(res.body), 'binary-placeholder');
 });

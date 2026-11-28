@@ -1,71 +1,125 @@
 'use strict';
 /**
- * 预览页「预览 / diff」双模式的生成用例。buildPreviewHtml 产出的 HTML 必须
- * 带切换按钮、diff 坐标、hunks 渲染，且仍走 DOMPurify 净化与右滑返回。
+ * diff 交付给原生查看器的行为用例。
+ *
+ * 旧预览页在 HTML 里拼 diffUrl / 切换按钮；现在两个 diff 端点回包同时带
+ * hunks 与 unified text，Kotlin 取回纯文本交给 DiffRender 渲染。这里钉住
+ * 坐标校验、双份载荷、原生只看文本字段这三条，不再断言 HTML。
  */
 import assert from 'node:assert/strict';
 import test from 'node:test';
+import { mkdtempSync, writeFileSync } from 'node:fs';
+import { tmpdir } from 'node:os';
+import path from 'node:path';
+import { nativeSource, readNative } from './helpers/native-source.js';
 
-const preview = await import(new URL('../lib/artifact-preview.mjs', import.meta.url).href);
+const changes = await import(new URL('../lib/artifacts-diff.mjs', import.meta.url).href);
+const git = await import(new URL('../lib/git-diff.mjs', import.meta.url).href);
+const { hunksToUnifiedText } = await import(new URL('../lib/native/diff.mjs', import.meta.url).href);
 
-test('buildPreviewHtml 接受 diffUrl：渲染预览/diff 切换按钮', () => {
-  const html = preview.buildPreviewHtml({
-    vendorJs: 'window.__VENDOR__=1;',
-    name: 'app.js',
-    content: 'const a=1;',
-    diffUrl: '/__dsh-pocket/changes-diff?sessionId=s1&seq=9&index=2',
+const tmp = mkdtempSync(path.join(tmpdir(), 'nativediff-'));
+const file = path.join(tmp, 'app.js');
+writeFileSync(file, 'const a=1;\n');
+const HUNKS = [{
+  oldStart: 1, oldLines: 1, newStart: 1, newLines: 1,
+  lines: ['-const a=0;', '+const a=1;'],
+}];
+
+function res() {
+  return {
+    code: null, headers: null, body: null,
+    writeHead(c, h) { this.code = c; this.headers = h; }, end(b) { this.body = b; },
+  };
+}
+const isAllowed = (abs) => abs.startsWith(path.resolve(tmp) + path.sep);
+
+test('改动 diff 回包同时带 hunks 与 unified text，原生渲染器可直接消费', async () => {
+  const calls = [];
+  const handler = changes.createChangesDiffEndpoint({
+    diff: (sid, seq, index) => { calls.push([sid, seq, index]); return { kind: 'text', path: file, hunks: HUNKS }; },
+    isAllowed,
   });
-  assert.match(html, />预览</, '必须有预览按钮');
-  assert.match(html, />diff</, '必须有 diff 按钮');
-  assert.match(html, /pv-mode/, '必须有模式切换控件容器');
+  const out = res();
+  await handler({ method: 'GET', url: changes.CHANGES_DIFF_PATH + '?sessionId=s1&seq=9&index=2', headers: {} }, out);
+  assert.equal(out.code, 200);
+  assert.deepEqual(calls, [['s1', 9, 2]], '坐标原样传给宿主取数');
+  const body = JSON.parse(out.body);
+  assert.deepEqual(body.hunks, HUNKS, 'structured 载荷仍在，供其它消费者使用');
+  assert.equal(body.text, hunksToUnifiedText(HUNKS), 'unified text 由同一份 hunks 生成');
+  assert.match(body.text, /@@ -1 \+1 @@/);
+  assert.match(body.text, /\+const a=1;/);
 });
 
-test('有 diff 时默认进入 diff，预览仍保留为可切换标签', () => {
-  const html = preview.buildPreviewHtml({
-    name: 'app.js', content: 'const a=1;',
-    diffUrl: '/__dsh-pocket/changes-diff?sessionId=s1&seq=9&index=2',
+test('坐标缺失或非法返回 400，不调宿主取数', async () => {
+  let calls = 0;
+  const handler = changes.createChangesDiffEndpoint({
+    diff: () => { calls += 1; return { kind: 'text', path: file, hunks: HUNKS }; },
+    isAllowed,
   });
-  assert.match(html, /id="pv-tab-diff" class="pv-tab on"/, 'diff 按钮初始为选中态');
-  assert.match(html, /id="pv-tab-file" class="pv-tab"/, '预览按钮初始不选');
-  assert.match(html, /if \(HAS_DIFF\) \{ setMode\("diff"\); \}/, '打开页面直接渲染 diff');
+  for (const q of ['sessionId=s1&seq=x&index=2', 'sessionId=&seq=9&index=2', 'sessionId=s1&seq=9&index=-1']) {
+    const out = res();
+    await handler({ method: 'GET', url: changes.CHANGES_DIFF_PATH + '?' + q, headers: {} }, out);
+    assert.equal(out.code, 400, `${q} 应被判非法坐标`);
+  }
+  assert.equal(calls, 0, '坐标不完整时不能向宿主发 diff 请求');
 });
 
-test('buildPreviewHtml 把 diffUrl 安全嵌入脚本，不做可执行拼接', () => {
-  const diffUrl = '/__dsh-pocket/changes-diff?sessionId=s1&seq=9&index=2';
-  const html = preview.buildPreviewHtml({ name: 'app.js', content: 'x', diffUrl });
-  assert.ok(html.includes('changes-diff'), '脚本知道 diff 代理端点');
-  assert.match(html, /hunks/, 'diff 模式必须渲染 hunks');
-  assert.match(html, /DOMPurify/, 'diff 渲染也要经过净化');
+test('改动 diff 端点鉴权 401、越界路径 403，不把 diff 文本带出去', async () => {
+  const ok = res();
+  await changes.createChangesDiffEndpoint({ diff: () => ({ kind: 'text', path: file, hunks: HUNKS }), isAllowed, checkAuth: () => false })(
+    { method: 'GET', url: changes.CHANGES_DIFF_PATH + '?sessionId=s1&seq=9&index=2', headers: {} }, ok);
+  assert.equal(ok.code, 401);
+  assert.ok(!String(ok.body).includes('const a=1'));
+
+  const bad = res();
+  await changes.createChangesDiffEndpoint({ diff: () => ({ kind: 'text', path: '/etc/passwd', hunks: HUNKS }), isAllowed })(
+    { method: 'GET', url: changes.CHANGES_DIFF_PATH + '?sessionId=s1&seq=9&index=2', headers: {} }, bad);
+  assert.equal(bad.code, 403);
+  assert.ok(!String(bad.body).includes('root'), '回包里的路径也要过白名单');
 });
 
-test('buildPreviewHtml 无 diffUrl 时不渲染切换（交付文件只有预览）', () => {
-  const html = preview.buildPreviewHtml({ name: 'notes.md', content: '# hi' });
-  assert.ok(!html.includes('class="pv-mode"'), '无 diff 坐标就不显示切换按钮 DOM');
+test('Git diff 回包同样带 hunks 与 text，scope 原样送到取数函数', async () => {
+  const calls = [];
+  const handler = git.createGitDiffEndpoint({
+    diff: (abs, scope) => { calls.push([abs, scope]); return { kind: 'text', path: abs, hunks: HUNKS, text: 'legacy' }; },
+    isAllowed,
+  });
+  const out = res();
+  await handler({ method: 'GET', url: git.GIT_DIFF_PATH + '?path=' + encodeURIComponent(file) + '&scope=staged', headers: {} }, out);
+  assert.equal(out.code, 200);
+  assert.deepEqual(calls, [[file, 'staged']]);
+  const body = JSON.parse(out.body);
+  assert.deepEqual(body.hunks, HUNKS);
+  assert.equal(body.text, 'legacy', '取数自带的 unified text 不被覆盖');
 });
 
-test('预览端点：URL 带齐 sessionId/seq/index 时下发的 HTML 含 diff 切换', async () => {
-  const mod = await import(new URL('../lib/artifacts.mjs', import.meta.url).href);
-  const { mkdtempSync, writeFileSync } = await import('node:fs');
-  const { tmpdir } = await import('node:os');
-  const nodePath = await import('node:path');
-  const tmp = mkdtempSync(nodePath.join(tmpdir(), 'previewdiff-'));
-  const f = nodePath.join(tmp, 'app.js');
-  writeFileSync(f, 'const a=1;');
-  const res = { code: null, headers: null, body: null,
-    writeHead(c, h) { this.code = c; this.headers = h; }, end(b) { this.body = b; } };
-  const q = 'path=' + encodeURIComponent(f) + '&name=app.js'
-    + '&sessionId=s1&seq=9&index=2';
-  await mod.createFileDownloadHandler({
-    isAllowed: (abs) => abs.startsWith(tmp), vendorJs: '',
-  })({ method: 'GET', url: mod.ARTIFACT_PREVIEW_PATH + '?' + q, headers: {} }, res);
-  assert.equal(res.code, 200);
-  assert.match(String(res.body), />diff</, '带齐坐标就显示 diff 按钮');
-  assert.match(String(res.body), /changes-diff/, 'HTML 内含 diff 代理端点');
+test('Git diff 只接受 staged / unstaged，越界 scope 不给 diff', async () => {
+  let calls = 0;
+  const handler = git.createGitDiffEndpoint({
+    diff: () => { calls += 1; return { kind: 'text', path: file, hunks: HUNKS }; },
+    isAllowed,
+  });
+  const out = res();
+  await handler({ method: 'GET', url: git.GIT_DIFF_PATH + '?path=' + encodeURIComponent(file) + '&scope=bogus', headers: {} }, out);
+  assert.equal(out.code, 400);
+  assert.equal(calls, 0);
 });
 
-test('buildPreviewHtml 对 diffUrl 做 < > & 转义，防脚本闭合注入', () => {
-  const evil = '/x?</script><script>alert(1)//';
-  const html = preview.buildPreviewHtml({ name: 'app.js', content: 'x', diffUrl: evil });
-  assert.ok(!html.includes('</script><script>alert(1)'), '原始闭合标签不得出现');
-  assert.ok(html.includes('\\u003c/script\\u003e'), '危险字符被转成 unicode 转义');
+test('hunksToUnifiedText 对空/坏输入退化为空串，不拼出可执行 HTML', () => {
+  assert.equal(hunksToUnifiedText([]), '');
+  assert.equal(hunksToUnifiedText(null), '');
+  assert.equal(hunksToUnifiedText([{ oldStart: 1, oldLines: 1, newStart: 1, newLines: 1, lines: ['</script><script>alert(1)//'] }]),
+    '@@ -1 +1 @@\n</script><script>alert(1)//');
+  const diffText = hunksToUnifiedText(HUNKS);
+  assert.ok(!diffText.includes('<script>'), '数据载荷是 diff 文本，不是可执行脚本');
+});
+
+test('原生只认 diff 文本字段：取回后交给 DiffRender，不再拼 diffUrl', () => {
+  const shell = readNative('NativeShell.kt');
+  const viewer = readNative('CodeViewerView.kt');
+  assert.match(shell, /optString\("diff", ""\)/, 'bridge 回包的 diff 字段是原生唯一载荷');
+  assert.match(shell, /showCodeViewer\(name, path, diff\)/, 'diff 文本传到查看器');
+  assert.match(viewer, /DiffRender\.render\(palette, diffText\)/, 'diff 作为纯文本渲染');
+  assert.doesNotMatch(nativeSource(), /diffUrl|buildPreviewHtml|showArtifactPreview/, '不再有 HTML 预览接线');
+  assert.doesNotMatch(nativeSource(), /ARTIFACT_PREVIEW_PATH|CHANGES_DIFF_PATH/, '端点常量只在 Rust 侧持有');
 });
