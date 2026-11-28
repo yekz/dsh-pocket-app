@@ -1,0 +1,101 @@
+# 架构降熵 · 进度账本
+
+> 这是治理循环唯一的跨轮记忆。每轮第 1 步先读本账，再重扫、重排候选池。
+> 基线 commit `a5b7213`（main 与 origin/main 一致）。工作分支 `arch-entropy-fresh`。
+
+## 参数
+
+| 项 | 值 |
+| --- | --- |
+| 仓库根 | `/Users/kezhong/projects/dsh-pocket` |
+| 集成分支 | `origin/main` |
+| 工作分支 | `arch-entropy-fresh`（从 a5b7213 新建） |
+| 文档落点 | `docs/arch-entropy/` |
+| 预算 | 24 轮 |
+| 既有分支 | `arch-entropy`（386c317，陈旧 worktree）、`arch-entropy-work`（96fe64a，13 ahead / 3 behind main，12 批历史治理）——均保留不动 |
+
+工作区原有 9 个他人未提交文件，侦察与基线均未触碰。
+
+## 五指标基线（round 0，主 agent 亲自裁定）
+
+| 指标 | 基线 | 测量方法 | 证据 |
+| --- | --- | --- | --- |
+| 模块循环依赖数 | 2 个 SCC | 自写静态扫描 + Tarjan（madge/pydeps 均不可用） | Kotlin `MainActivity↔NativeShell`、`TailcatUDPConnection↔IPStack`；JS/Rust 为 0 |
+| 跨层违规数 | 0 | layering 守卫 + 严格复核（含 app、require、动态 import） | `node --test test/guards/layering.test.js` 5/5 PASS；唯一登记例外 `lib/web-rpc.js→client/api.js` |
+| 公开导出面 | 1006 条 | 自写脚本，分语言计数 | `lib` 275、`lib.rs` 80、`proxy.mjs` 33、`settings.mjs` 32；>30 的三个模块 |
+| 单概念实现数 | 20 概念中 17 个 >1 | 人工逐概念定位 | 最重：native 端点 28 处、PIN 10 处、relay 端口 6+ |
+| 重复实现数 | 42 组 | 函数体哈希 + 字符串分组 | P0=6、P1=10、P2=17、P3=9；另有 8 组精确重复、21 对近重复、70 条重复字符串 |
+
+裁定记录：recon-rules 报「覆盖率 gate 在 macOS 恒红」，主 agent 亲自跑 `npm run test:cov:gate` 得 exit 0，不复现，已弃用该结论。但确认分支 77.89% 低于基线 78.17% 仍判绿，因 `tools/cov-baseline.mjs:16` 的 TOLERANCE=0.5 造成实质泄漏。
+
+## 概念清单（处数 >1 为候选）
+
+native 端点 28 · PIN 10 · relay 端口 6+ · 安装命令 6+ · token cookie 6 · 3080/3081 5 · 布局键 5 · 预览扩展名 5 · 单图上限 5+3 · 通道名 5 · 版本号 4 · 移动端钩子 4+3 · 版本比较 3 · 通知类型 3 · 积分/关键词 2 · settings 路径 2
+
+单源已收口：RPC 端点表 1（`client/api.js`，`lib/web-rpc.js` 跨层例外复用）、relay 帧格式 1（`lib/relay-protocol.mjs`）、LAN IP 1（`lib/ip.mjs`）。
+
+`node tools/gen-contracts.mjs --check` 与 `node tools/audit-ssot.mjs --strict` 均 exit 0。
+
+## 冻结点（默认只读，改动须在批次举证）
+
+| 类 | 路径 |
+| --- | --- |
+| 公开 API | `package.json` exports、`bin/dsh-pocket.mjs` 参数、`lib/native/*` 端点、`client/index.jsx` 导出 |
+| DB/schema | `lib/settings.mjs` settings.json、`lib/index.js` token/token-lan、`lib/credits-routes.mjs` keywords.json |
+| 生成代码 | `lib/generated/contracts.mjs`、`client/contracts.generated.js`、`app/src-tauri/android/native/GeneratedContracts.kt`、`client/client.js`（唯一入库产物） |
+
+## 文档落点与测试验收入口
+
+- 文档落点：`docs/arch-entropy/`（本账 + FINAL.md + 各批次 ADR，格式随 `docs/方案/YYYY-MM-DD-中文标题.md`；项目无独立 ADR 目录）。
+- 三层验证：项目自带测试 → characterization 快照 → 纯机械迁移。
+- 主入口：`npm run check`（604 脚本语法 + 2898 用例全绿）、`npm test`、`npm run test:cov:gate`、`npm run verify:ssot -- --quick`。
+- 原生层：`cd app/src-tauri && cargo test --lib`（240 个 `#[test]`，当前 CI 不跑）；Kotlin 无测试代码。
+- 真机：`npm run test:local` 需 dsh web :3080 + 真实 relay；`adb devices` 有 `emulator-5554`。
+- CI：`.github/workflows/test.yml` 只跑 `npm run check` + cov:gate；`release.yml` 手动触发。
+
+## 候选池（round 0 首扫，按严重度排序，每轮重扫后重排，不冻结）
+
+### P0
+1. relay 与 Tailcat 头部净化分叉：`lib/relay-headers.mjs buildUpstreamHeaders`（allowlist）对 `lib/tailcat-forwarder.mjs stripClientSourceHeaders/forwardedHeaders/upgradeHead`（denylist）。
+2. relay 客户端/服务端 1009 背压协议双实现：`lib/relay-client.mjs:334,344,349,860` 对 `server/relay.mjs:663,673,678`。
+3. 端点路径跨 lib/Rust/Kotlin 三份未进 SSOT：~27 个端点硬编码，Rust `lib.rs:2006-2030`，Kotlin `NativeCapabilities.kt:23` 等。
+4. 生成常量被绕过：`lib/proxy.mjs:432` TOKEN_COOKIE、`:435` LOGOUT_PATH；`lib.rs:7811` `dsh-pocket.layout`。
+5. 积分 TTL 三档：`lib/credits.mjs:19` 120s、`client/credits-legacy.js:13` 120s、`:4315` 24h、`:1633` 10min。
+6. Rust 内嵌 JS 与 `app/src` UI + 更新检查分叉（`shortModel`/`platformClass`/`render`/`checkUpdate` 成对重复）。
+
+### P1
+1. PIN 文案与生成值冲突：`client/pocket-locales.js:49,170` 写 8 位，生成值 16 位（`contracts/domains/pin.json`）。
+2. SSOT 权威口径分裂：`AGENTS.md:28` 称全部写入 contracts 并生成，`docs/ARCHITECTURE.md:158-195` 却把大量同类事实真源写成 `lib/*.mjs` 常量 + 守卫比对。
+3. CI 不跑原生测试：240 个 Rust `#[test]` 与全部 Kotlin 代码无 CI 执行入口。
+4. 真机测试内 `t.skip`：`test/local/lan-public-access.test.js:111,120,129` 与铁律「失败必须红灯」冲突。
+5. 覆盖率容差泄漏：TOLERANCE=0.5 让低于基线判绿。
+6. Android 双向 import 环：`MainActivity↔NativeShell`；宽口径图显示 `NativeShell` 牵连 55 模块。
+7. 分层守卫盲区：`LAYERS` 不含 app，不解析 Rust/Kotlin/require/动态 import/include_str!。
+8. 铁律 12/22 冲突：安全复核行判据全绿仍挂未开始。
+
+### P2
+待办断表（`待办.md:42`）、PITFALLS 编号重复（5.13/5.14）、CHANGELOG 停在 2.12.0（现 2.12.11）、文本守卫 329/339 靠 readFileSync、导出面 >30 三模块、工具函数重复 8 组、版本比较 4 份、CLI/lib WSL 选卡分叉、advanced 分支散在两处。
+
+### P3
+历史快照留树、发版记录命名不齐、测试命名批次残留（`low-*`/`mid-*` 26 个）、Kotlin 双份镜像、陈旧注释 `app/src/ipc-fetch.js`。
+
+## 前三批计划（点火时承诺，进循环后每轮重排）
+
+1. **native 端点单源**：改 `contracts/domains/protocol.json`、`tools/gen-contracts.mjs` 及 lib/Rust/Kotlin 消费方。验 `gen:contracts --check`、`audit:ssot --strict`、`npm test`、`cargo test --lib`。
+2. **PIN 文案与校验统一**：改 `client/pocket-locales.js`、`lib/index.js`、`bin/dsh-pocket.mjs`。验 `pin.test.js`、`pin-copy.test.js`、`npm test`。
+3. **relay/Tailcat 头部净化与 1009 协议合并**：改 `lib/relay-headers.mjs`、`lib/tailcat-forwarder.mjs`、`lib/relay-client.mjs`、`server/relay.mjs`。验 `relay-headers-parity.test.js`、`relay-e2e.test.js`、`npm test`。
+
+## 已合批次
+
+（空）
+
+## 已确认 ADR
+
+（空。项目无 ADR 目录与固定格式；最接近的载体是 `docs/方案/YYYY-MM-DD-中文标题.md`，仅 6/52 篇带状态字段。跨轮不可逆决策写在此处，位置随项目规范。）
+
+## 开放待确认
+
+- 启动基线选 `origin/main` 而非 `arch-entropy-work`（后者有 12 批历史治理，13 ahead / 3 behind）。用户已在点火批准中确认「两支保留不动，从当前 main HEAD 新建」。
+- 覆盖率 TOLERANCE=0.5 是否保留：属 P1 修复项，需确认「只升不降」口径后再改。
+
+基线 · armed
