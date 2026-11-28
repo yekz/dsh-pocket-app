@@ -11,10 +11,11 @@ const read = (p) => (existsSync(`${root}/${p}`) ? readFileSync(`${root}/${p}`, '
 const stripComments = (src) => src.replace(/\/\*[\s\S]*?\*\//g, '').replace(/\/\/[^\n]*/g, '');
 
 const SHARED = 'lib/numeric.mjs';
-// ADR-014 的迁移名单恰好两个消费方；新增消费方要先更新 ADR。
+// ADR-014 的迁移名单恰好两个消费方；session-stats 只业务调用 nonNegative，
+// 故只导入它（finite 由 nonNegative 内部使用），round-summary 两者都用。
 const CONSUMERS = [
-  { file: 'lib/native/session-stats.mjs', specifier: '../numeric.mjs' },
-  { file: 'lib/round-summary.mjs', specifier: './numeric.mjs' },
+  { file: 'lib/native/session-stats.mjs', specifier: '../numeric.mjs', helpers: ['nonNegative'] },
+  { file: 'lib/round-summary.mjs', specifier: './numeric.mjs', helpers: ['finite', 'nonNegative'] },
 ];
 const HELPERS = ['finite', 'nonNegative'];
 
@@ -46,8 +47,8 @@ test('lib/numeric.mjs 具名导出 nonNegative', () => {
   assert.match(read(SHARED), namedExport('nonNegative'), `${SHARED} 必须具名导出 nonNegative`);
 });
 
-for (const { file, specifier } of CONSUMERS) {
-  for (const name of HELPERS) {
+for (const { file, specifier, helpers } of CONSUMERS) {
+  for (const name of helpers) {
     test(`${file} 从 ${specifier} 导入 ${name}`, () => {
       const pattern = new RegExp(`\\bimport\\s*\\{[^}]*\\b${name}\\b[^}]*\\}\\s*from\\s*['"]${escapeRe(specifier)}['"]`);
       assert.match(read(file), pattern, `${file} 必须 import { ${name} } from '${specifier}'`);
