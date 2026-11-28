@@ -90,11 +90,19 @@ internal data class ToolCallRow(
   val isDone: Boolean get() = status == "done" || status == "completed" || status == "complete"
 }
 
-/** 整棵树的完成百分比：按完成任务数算，纯函数。 */
+/** 整棵树的完成百分比：按完成任务数算，只作拿不到全树读数时的兜底。 */
 internal fun progressPercent(tasks: List<ToolCallRow>): String {
   if (tasks.isEmpty()) return "0%"
   val done = tasks.count { it.isDone }
   return percentText(done * 100f / tasks.size)
+}
+
+/** 卡头整体进度：与网页端 formatProgress 同口径，两位小数，未满的树封顶 99.99%。 */
+internal fun formatOverallProgress(value: Double): String {
+  val ratio = value.coerceIn(0.0, 1.0)
+  val pct = ratio * 100.0
+  val shown = if (ratio < 1.0) minOf(pct, 99.99) else 100.0
+  return "%.2f%%".format(Locale.ROOT, shown)
 }
 
 /** 工具卡类别：版式按类别分派，百分比与时间只属于任务树。 */
@@ -116,6 +124,8 @@ internal data class ToolCallCardData(
   val hasData: Boolean,
   val kind: ToolCardKind = ToolCardKind.TIMELINE,
   val treeId: String = "",
+  /** 全树更新后的整体进度；没有读数时为空，由渲染层按卡片任务行兜底。 */
+  val overall: String = "",
   val progressDelta: ToolProgressDelta? = null,
 )
 
@@ -133,8 +143,8 @@ internal fun fileExt(path: String): String {
  * 聊天里的工具行原本只画原始 JSON。任务树相关的工具调用用浮窗「任务 / 子代理」卡的版式
  * 画出来：从调用参数与结果里取任务行，按状态上色，优先级 P0/P1 单独标出。
  *
- * 真机实测的形状不止一种：更新任务树把 `tasks` 放在调用参数里，结果只有 `tree` 与
- * `progress`；创建任务树把 `title` 放在参数里；历史回放里调用块与结果块分两次到达。
+ * 真机实测的形状不止一种：更新任务树把任务行放在调用参数里，结果带 `tree` 与整体进度；
+ * 创建任务树把 `title` 放在参数里；历史回放里调用块与结果块分两次到达。
  * 所以两边都解析，且 JSON 对象、数组、带前后说明的文字都要能读。
  */
 internal object ToolCallCard {
@@ -167,6 +177,69 @@ internal object ToolCallCard {
   fun isGoalTool(name: String): Boolean = name.lowercase(Locale.ROOT) in GOAL_TOOLS
 
   fun isDeliverTool(name: String): Boolean = name.lowercase(Locale.ROOT) in DELIVER_TOOLS
+
+  /**
+   * 宿主没给整体进度时，按任务的 weight 与 done 复算根进度，口径与网页端 measureAll 一致。
+   * 分组进度由子任务加权得出；叶子读 done=[已步,总步]，完成态记满格。
+   */
+  internal fun measureOverallProgress(tasks: JSONArray): Double {
+    val children = HashMap<String?, MutableList<JSONObject>>()
+    for (i in 0 until tasks.length()) {
+      val task = tasks.optJSONObject(i) ?: continue
+      if (str(task, "status") == "retired") continue
+      val parent = str(task, "parent").ifEmpty { null }
+      children.getOrPut(parent) { ArrayList() }.add(task)
+    }
+    fun leafProgress(task: JSONObject): Double {
+      if (str(task, "status") in setOf("done", "completed", "complete")) return 1.0
+      val done = task.optJSONArray("done") ?: return 0.0
+      val total = done.optDouble(1, 0.0)
+      return if (total > 0.0) (done.optDouble(0, 0.0) / total).coerceIn(0.0, 1.0) else 0.0
+    }
+    fun weightOf(task: JSONObject): Double {
+      val weight = task.optDouble("weight", 1.0)
+      return if (weight.isFinite() && weight > 0.0) weight else 1.0
+    }
+    fun groupProgress(rows: List<JSONObject>, visiting: MutableSet<String>): Double {
+      val values = rows.map { row ->
+        val id = str(row, "id")
+        if (id.isEmpty() || !visiting.add(id)) leafProgress(row)
+        else try {
+          val kids = children[id]
+          if (kids.isNullOrEmpty()) leafProgress(row) else groupProgress(kids, visiting)
+        } finally {
+          visiting.remove(id)
+        }
+      }
+      val weights = rows.map { weightOf(it) }
+      val largest = weights.maxOrNull() ?: 1.0
+      val total = weights.sumOf { it / largest }
+      if (values.all { it >= 1.0 }) return 1.0
+      if (total <= 0.0) return 0.0
+      val weighted = weights.indices.sumOf { values[it] * weights[it] / largest } / total
+      return minOf(0.9999, weighted)
+    }
+    return groupProgress(children[null].orEmpty(), HashSet())
+  }
+
+  /**
+   * 工具结果里的全树整体进度。优先读宿主给出的读数；缺字段时用结果里的任务树复算。
+   * 两条路都没有时返回空串，交给调用方按卡片任务行兜底。
+   */
+  internal fun overallProgressOf(output: String): String {
+    val root = objOf(output) ?: return ""
+    val tree = root.optJSONObject("tree") ?: root
+    val progress = tree.optJSONObject("progress")
+    if (progress != null) {
+      val value = progress.optDouble("progress", Double.NaN)
+      if (value.isFinite()) return formatOverallProgress(value)
+    }
+    val direct = root.optDouble("progress", Double.NaN)
+    if (direct.isFinite()) return formatOverallProgress(direct)
+    val tasks = tree.optJSONArray("tasks") ?: return ""
+    if (tasks.length() == 0) return ""
+    return formatOverallProgress(measureOverallProgress(tasks))
+  }
 
   fun parse(
     args: String,
@@ -438,7 +511,8 @@ internal object ToolCallCard {
       if (isEmpty()) append("工具调用")
     }
     // 命中工具名就画卡：即使形状认不出，也比把原始 JSON 摊在聊天里可读。
-    return ToolCallCardData(heading, summary, tasks.values.toList(), true, ToolCardKind.TIMELINE, treeId)
+    return ToolCallCardData(heading, summary, tasks.values.toList(), true, ToolCardKind.TIMELINE, treeId,
+      overall = overallProgressOf(output))
   }
 
   private fun addTasks(target: LinkedHashMap<String, ToolCallRow>, rows: List<ToolCallRow>) {

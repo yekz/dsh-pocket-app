@@ -2881,7 +2881,7 @@ class NativeChatView(private val activity: Activity, private val shell: ShellAct
   private fun attachProgressDelta(data: ToolCallCardData): ToolCallCardData {
     val tree = data.treeId.ifEmpty { data.heading }
     if (tree.isEmpty()) return data
-    val overall = progressPercent(data.tasks)
+    val overall = data.overall.ifEmpty { progressPercent(data.tasks) }
     val rows = data.tasks.associate { it.title to it.rowPercent }
     val now = System.currentTimeMillis()
     val old = treeProgressCache[tree]
@@ -3002,7 +3002,7 @@ class NativeChatView(private val activity: Activity, private val shell: ShellAct
         head.addView(box)
       } else {
         head.addView(Theme.text(activity, 20f, palette.ink, bold = true).apply {
-          text = progressPercent(data.tasks)
+          text = data.overall.ifEmpty { progressPercent(data.tasks) }
           maxLines = 1
         })
       }

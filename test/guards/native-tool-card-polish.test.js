@@ -57,9 +57,10 @@ test('目标卡 id 只显示前 8 位', () => {
   assert.match(body, /"…"/, '缩略后加省略号');
 });
 
-test('百分比按整数与一位小数输出，不再固定两位小数', () => {
+test('行与兜底百分比按整数与一位小数输出', () => {
   assert.match(card, /internal fun percentText\(/, '要有统一格式函数');
-  assert.ok(!card.includes('"%.2f%%"'), '不得再固定两位小数');
+  assert.ok(!bodyOf(card, 'percentText').includes('"%.2f%%"'), '行与兜底格式不得固定两位小数');
   assert.match(bodyOf(card, 'rowPercentOf'), /percentText\(/, '行进度走统一格式');
-  assert.match(bodyOf(card, 'progressPercent'), /percentText\(/, '整体进度走统一格式');
+  assert.match(bodyOf(card, 'progressPercent'), /percentText\(/, '兜底整体进度走统一格式');
+  assert.match(bodyOf(card, 'formatOverallProgress'), /"%.2f%%"/, '卡头全树进度与网页端同为两位小数');
 });

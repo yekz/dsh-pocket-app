@@ -43,8 +43,8 @@ test('更新任务树的数组参数也能解析，命中工具名就出卡', ()
   assert.match(card, /tasksFromArray\(args\)/, '参数包成数组时也能取到任务');
   assert.match(card, /tasksFromArray\(output\)/, '结果包成数组时也能取到任务');
   assert.match(card, /str\(outObj, "tree"\)/, '结果里的 tree 也能当卡头');
-  assert.match(card, /ToolCallCardData\(heading, summary, tasks\.values\.toList\(\), true, ToolCardKind\.TIMELINE, treeId\)/,
-    '命中工具名就画任务树卡，不再回退到原始 JSON');
+  assert.match(card, /ToolCallCardData\(heading, summary, tasks\.values\.toList\(\), true, ToolCardKind\.TIMELINE, treeId,\s*overall = overallProgressOf\(output\)\)/,
+    '命中工具名就画任务树卡，卡头取全树整体进度');
   assert.match(card, /balanced\(trimmed, '\{', '\}'\)/, '带前后说明的 JSON 段也能读');
 });
 
@@ -121,7 +121,8 @@ test('工具卡画成进度百分比与完整任务行，不是只有树 id', ()
   assert.match(card, /val done = o\.optJSONArray\("done"\)/, '从任务数据读 done');
   assert.doesNotMatch(card, /\.ifEmpty \{ treeId \}\.ifEmpty \{ fallbackTitle \}/, '树 id 不能当卡头');
   const view = read('NativeChatView.kt');
-  assert.match(view, /text = progressPercent\(data\.tasks\)/, '卡头画整体完成百分比');
+  assert.match(view, /text = data\.overall\.ifEmpty \{ progressPercent\(data\.tasks\) \}/,
+    '卡头先画全树整体进度，拿不到才按卡片任务行兜底');
   assert.match(view, /task\.rowPercent/, '每行右侧显示百分比');
   assert.match(view, /text = task\.badgeText/, '行尾显示中文状态徽章');
 });
