@@ -2,6 +2,11 @@
 import assert from 'node:assert/strict';
 import test from 'node:test';
 import path from 'node:path';
+import { mkdtemp, rm } from 'node:fs/promises';
+import { tmpdir } from 'node:os';
+import { setTimeout } from 'node:timers/promises';
+import { join } from 'node:path';
+import { apply } from '../lib/index.js';
 
 const mod = await import(new URL('../lib/git-diff.mjs', import.meta.url).href);
 
@@ -140,4 +145,46 @@ test('Git diff 取数：unstaged 取 index 与工作区文件，工作区外路�
   assert.equal(got.hunks.length, 1);
   const outside = await source(path.resolve('/etc/passwd'), 'unstaged');
   assert.equal(outside, null);
+});
+
+test('Git diff 端点：apply 注入的 cwdOf 不引用作用域外变量', async (t) => {
+  const dir = await mkdtemp(join(tmpdir(), 'dsh-pocket-gitdiff-'));
+  const previousHome = process.env.DSH_HOME;
+  process.env.DSH_HOME = dir;
+  let cleanup = () => {};
+  t.after(async () => {
+    await cleanup();
+    if (previousHome === undefined) delete process.env.DSH_HOME;
+    else process.env.DSH_HOME = previousHome;
+    await rm(dir, { recursive: true, force: true });
+  });
+  let proxyOptions;
+  const ctx = {
+    webServer: { port: 3080 },
+    connection: { rpc: { handle: () => () => {} } },
+    get: () => undefined,
+    logger: () => ({ info() {}, warn() {}, error() {} }),
+    effect: (callback) => { cleanup = callback(); },
+  };
+  apply(ctx, {}, {
+    home: dir,
+    createProxy: async (options) => { proxyOptions = options; return { port: 3081, close: async () => {} }; },
+    startTunnel: async () => ({ url: 'https://tunnel.test', kill() {}, onExit() {} }),
+    startRelayTunnel: async () => ({ url: 'https://relay.test', kill() {}, onExit() {} }),
+    lanIPv4: () => '192.168.1.2',
+    lanCandidates: async () => ['192.168.1.2'],
+    encodeQr: async () => 'data:qr',
+  });
+  for (let i = 0; i < 200 && !proxyOptions; i += 1) await setTimeout(10);
+  assert.ok(proxyOptions, '代理选项未捕获');
+  assert.equal(typeof proxyOptions.gitDiff, 'function');
+  const res = fakeRes();
+  const file = path.resolve('package.json');
+  await proxyOptions.gitDiff({
+    method: 'GET',
+    url: url('path=' + encodeURIComponent(file) + '&scope=staged'),
+    headers: {},
+  }, res);
+  // 没有当前会话时 cwd 为空，取数返回 null → 404；502 说明 cwdOf 抛了 ReferenceError。
+  assert.equal(res.code, 404, String(res.body));
 });
