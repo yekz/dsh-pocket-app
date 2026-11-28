@@ -55,13 +55,13 @@ native 端点 28 · relay 端口 6+ · 安装命令 6+ · token cookie 6 · PIN 
 
 ## 候选池（round 0 首扫，按严重度排序，每轮重扫后重排，不冻结）
 
-### P0
-1. relay 与 Tailcat 头部净化分叉：`lib/relay-headers.mjs buildUpstreamHeaders`（allowlist）对 `lib/tailcat-forwarder.mjs stripClientSourceHeaders/forwardedHeaders/upgradeHead`（denylist）。
-2. relay 客户端/服务端 1009 背压协议双实现：`lib/relay-client.mjs:334,344,349,860` 对 `server/relay.mjs:663,673,678`。
-3. 端点路径跨 lib/Rust/Kotlin 三份未进 SSOT：~27 个端点硬编码，Rust `lib.rs:2006-2030`，Kotlin `NativeCapabilities.kt:23` 等。
-4. 生成常量被绕过：`lib/proxy.mjs:432` TOKEN_COOKIE、`:435` LOGOUT_PATH；`lib.rs:7811` `dsh-pocket.layout`。
-5. 积分 TTL 三档：`lib/credits.mjs:19` 120s、`client/credits-legacy.js:13` 120s、`:4315` 24h、`:1633` 10min。
-6. Rust 内嵌 JS 与 `app/src` UI + 更新检查分叉（`shortModel`/`platformClass`/`render`/`checkUpdate` 成对重复）。
+### P0（round 2 重扫后重排，首扫 6 项经核实多数降级）
+1. ~~relay/Tailcat 头部净化分叉~~ —— round 2 核实为两条不同信任模型（经 nginx 权威重建 vs 打洞直连剥 cf-* 写配对身份），净化策略本应不同。降级为「非缺陷，保持独立」。
+2. relay 客户端/服务端 1009 背压协议双实现：两端语义不同（WS↔tunnel 用 terminate，WS↔browser 用 close(1009)），整体合并会牺牲准确性。可抽取的只是共享常量（close code 1009、队列字节算法）。保留 P0 待评估。
+3. ~~端点路径跨三语言~~ —— 已在平行分支 `arch-entropy-work` 治理第十批闭合（3cd5a32，含契约生成物与守卫）。记为既成事实，不重复劳动；待主干合并时带入。
+4. 生成常量被绕过：`lib/proxy.mjs` TOKEN_COOKIE/LOGOUT_PATH、`lib.rs` layout key。守卫刻意保留字面量做等值比对（client-contract-ssot.test.js:16），且 SSOT 权威口径分裂（P1-2）。需先立 ADR 统一真源口径，保留 P0。
+5. 积分 TTL：round 2 核实为不同语义层（服务端缓存 120s、客户端轮询 120s、账号补全 10min、磁盘缓存 24h），不宜合并。唯一可收口的是 120s 同档无守卫。降为 P2 配置散落。
+6. Rust 内嵌 JS 与 `app/src` UI + 更新检查分叉：仍是真实 P0，改动面大，留待后续轮次。
 
 ### P1
 1. ~~PIN 文案与生成值冲突~~ —— round 1 已合，移除。残留：`lib/index.js` 的 `PIN_RE` `{8,64}` 未收敛（含他人 WIP，下轮评估）。
@@ -108,4 +108,14 @@ native 端点 28 · relay 端口 6+ · 安装命令 6+ · token cookie 6 · PIN 
 - 复审残留（非阻塞，下轮候选）：守卫只切片 `resetBody`，把「随机 8 位」写进 `resetDone` 或 `resetIntro` 仍可绕过；ssot 文档计数正则漏掉本账的「240 个 #[test]」。
 - `lib/index.js` 的 `PIN_RE` 硬编码 `{8,64}` 未收敛（该文件有他人 WIP，按协作铁律本批不碰）。
 
-round 1/24 · armed
+### round 2 · HTTP JSON 响应助手单源（已合，独立复审 PASS）
+
+- 改动：新建 `lib/http-json.mjs` 导出 `sendJson(res,status,body)`；六个消费方（archive、native-new-session、native/{attachment,cancel,queue,send}）删除本地同签名定义并改 import；新增守卫 `test/guards/http-json-single-source.test.js`；联动更新 `test/guards/native-image-disk-cache.test.js` 的 no-store 断言到共享助手。ADR-002 记录决策。
+- 三分区各自提交后串行合并：A `6ba9300`、B `811e957`、C `3c783f3`，合入 `6fbee3b`/`22fdd91`/`dac7a78`；守卫联动 `7de0bf6`；防回归加严与 ADR 修正另提交。
+- 五指标前后：循环依赖 2→2、跨层违规 0→0、导出面 993→994（生产源码 +1，新模块 sendJson）、重复实现数 42→42（sendJson 组 6→1，但总组数因其它未动保持）、单概念实现数「HTTP 响应助手」6→1。函数体去空白规范化 MD5 `39602f56fe2fe11cf6c1eed61b37e7d9`，六份与模块一致。
+- 验证：`npm run check` exit 0（生产 2903 绿/0 红）；新守卫 9/9（加严后），gen:contracts --check 与 audit:ssot --strict 均 exit 0；跨层 0。独立复审 PASS，0 阻塞项。
+- 删除：六个消费方各删一份本地 sendJson 函数体。
+- 防回归加严：守卫覆盖箭头/函数表达式变体、断言消费方实际调用、校验 `res.end(JSON.stringify(...))`；变异测试注入箭头变体能触发 1 红。
+- 复审残留（非阻塞，已处置或下轮）：R1 ADR 的 MD5 口径已修正为本账数值；R2 本记账即补；R3 守卫已加严；R4 另有 4 处同构助手（artifacts-diff/git-diff/credits-routes/tailcat-enroll-endpoint 的 send/json 函数，参数归一后与共享助手同构）不在 ADR-002 六方名单——ADR-002:9 全域措辞与六方验收口径不一致，下轮要么收窄措辞、要么另开批次迁移这 4 处。
+
+round 2/24 · armed
