@@ -59,7 +59,7 @@ native 端点 28 · relay 端口 6+ · 安装命令 6+ · token cookie 6 · PIN 
 1. ~~relay/Tailcat 头部净化分叉~~ —— round 2 核实为两条不同信任模型（经 nginx 权威重建 vs 打洞直连剥 cf-* 写配对身份），净化策略本应不同。降级为「非缺陷，保持独立」。
 2. relay 客户端/服务端 1009 背压协议双实现：两端语义不同（WS↔tunnel 用 terminate，WS↔browser 用 close(1009)），整体合并会牺牲准确性。可抽取的只是共享常量（close code 1009、队列字节算法）。保留 P0 待评估。
 3. ~~端点路径跨三语言~~ —— 已在平行分支 `arch-entropy-work` 治理第十批闭合（3cd5a32，含契约生成物与守卫）。记为既成事实，不重复劳动；待主干合并时带入。
-4. 生成常量被绕过：`lib/proxy.mjs` TOKEN_COOKIE/LOGOUT_PATH、`lib.rs` layout key。守卫刻意保留字面量做等值比对（client-contract-ssot.test.js:16），且 SSOT 权威口径分裂（P1-2）。需先立 ADR 统一真源口径，保留 P0。
+4. ~~生成常量被绕过（cookie/logout 部分）~~ —— round 5 立 ADR-005 统一文档口径，round 6 立 ADR-006 并落地：proxy 的 TOKEN_COOKIE/LOGOUT_PATH 改引生成物，5 守卫同步。残留：`lib.rs` layout key 硬编码（他人 WIP 区，未碰）、nginx 部署配置副本（已有守卫绑定）。
 5. 积分 TTL：round 2 核实为不同语义层（服务端缓存 120s、客户端轮询 120s、账号补全 10min、磁盘缓存 24h），不宜合并。唯一可收口的是 120s 同档无守卫。降为 P2 配置散落。
 6. Rust 内嵌 JS 与 `app/src` UI + 更新检查分叉：仍是真实 P0，改动面大，留待后续轮次。
 
@@ -108,7 +108,7 @@ native 端点 28 · relay 端口 6+ · 安装命令 6+ · token cookie 6 · PIN 
 - 复审残留（非阻塞，下轮候选）：守卫只切片 `resetBody`，把「随机 8 位」写进 `resetDone` 或 `resetIntro` 仍可绕过；ssot 文档计数正则漏掉本账的「240 个 #[test]」。
 - `lib/index.js` 的 `PIN_RE` 硬编码 `{8,64}` 未收敛（该文件有他人 WIP，按协作铁律本批不碰）。
 - **复发坑（round 1、round 3 各一次）**：在 `docs/arch-entropy/PROGRESS.md` 写「N tests / N 个用例」会触发 `test/guards/ssot.test.js` 的「文档不写死测试数量」守卫。记账只写「全量绿」，具体读数放聊天汇报，不进文档。两轮都当场修复，无遗留红灯。
-- P0-4 运行时残留（round 5 复审观察，未改）：`lib/proxy.mjs:432` 仍有 `const TOKEN_COOKIE = 'dsh_pocket_token'` 本地字面量未 import 生成物，`test/guards/relay-contract.test.js` 只比对它等于 Kotlin 生成值。§5 写「唯一出处＝契约源+生成物」是 ADR-005 决策口径，运行时仍是受守卫约束的副本。ADR-005 明禁改运行时，留待单独批次并先解守卫口径。
+- ~~P0-4 运行时残留~~ —— round 6 已合：`lib/proxy.mjs` 的 TOKEN_COOKIE / LOGOUT_PATH 改为 import 契约生成物，5 个守卫口径同步。非阻塞残留：`server/nginx-pocket.conf` 的 `$cookie_dsh_pocket_token` 属部署配置，由 `relay-deploy-config.test.js` 绑定生成值，契约漂移会让它红。
 
 ### round 2 · HTTP JSON 响应助手单源（已合，独立复审 PASS）
 
@@ -150,4 +150,13 @@ native 端点 28 · relay 端口 6+ · 安装命令 6+ · token cookie 6 · PIN 
 - 删除：无。冻结点（contracts/、生成物、运行时代码）未碰。
 - 联动：round 1-4 已随 0.3.276 发版合入 main 并推送；治理分支已 ff 到 main，round 4 记账已补录。
 
-round 5/24 · armed
+### round 6 · 运行时常量收敛到契约（已合，独立复审 PASS）
+
+- 改动：`lib/proxy.mjs` 的 TOKEN_COOKIE / LOGOUT_PATH 从字面量改为 import `lib/generated/contracts.mjs` 的生成常量；5 个守卫（ssot、relay-contract、client-contract-ssot、line-relay-port、relay-deploy-config）口径从「读 proxy 字面量比对等值」改为「断言 proxy 引用生成常量、与契约/client/Kotlin/nginx 同源」。ADR-006 记录决策。
+- 三分区各自提交后串行合并：A `23f2a0e`、B `3f54bee`、C `a09c041`，合入三 merge 提交。合后回测发现 2 处联动遗漏（line-relay-port、relay-deploy-config 仍读字面量），当场修复并单独提交 `aa47221`。
+- 五指标前后：循环依赖 2→2、跨层违规 0→0、导出面不变、重复实现数 40→40、单概念「cookie 名实现处」2→1（契约生成物唯一，proxy 引用）。生成值 `dsh_pocket_token` / `/__dsh-pocket/logout` 与原字面量逐字相同，运行时行为不变。
+- 验证：`npm run check` exit 0（全量绿）；proxy 测试、5 个受影响守卫、gen-contracts --check、audit-ssot --strict 全绿。独立复审 PASS 0 阻塞。变异测试：proxy 改回字面量、删 import、契约漂移不同步生成物——均触发对应守卫失败。
+- 删除：proxy 内两处字面量定义。
+- 冻结点未碰：contracts/、生成物内容、client、app 运行时均零 diff。
+
+round 6/24 · armed
