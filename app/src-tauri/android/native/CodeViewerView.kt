@@ -105,6 +105,13 @@ internal class CodeViewerView(
 
   private var insetTop = -1
 
+  override fun onAttachedToWindow() {
+    super.onAttachedToWindow()
+    // 查看器由 showCodeViewer 动态 addView。构造期那次请求早于挂载，首帧拿不到 inset，
+    // 状态栏就会压住顶栏。挂载后重问一次，让 inset 监听器把 root.topMargin 设上。
+    ViewCompat.requestApplyInsets(this)
+  }
+
   private fun tab(label: String, onClick: () -> Unit): TextView = Theme.text(activity, 12f, palette.ink2, Theme.Face.SANS).apply {
     text = label
     gravity = Gravity.CENTER
@@ -121,7 +128,8 @@ internal class CodeViewerView(
     val lines = text.lineSequence().count()
     subtitleView.text = languageOf(name) + " · " + lines + " 行 · UTF-8"
     diffTab.visibility = if (diff.isEmpty()) View.GONE else View.VISIBLE
-    switchMode(if (diff.isEmpty()) MODE_PREVIEW else mode)
+    // 有 diff 就进 diff 态：实例初值恒为预览，沿用它会让「有 diff」仍停在源码页。
+    switchMode(if (diff.isEmpty()) MODE_PREVIEW else MODE_DIFF)
   }
 
   private fun renderPreview(name: String, text: String): CharSequence {

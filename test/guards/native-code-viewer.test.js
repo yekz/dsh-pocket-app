@@ -100,6 +100,22 @@ test('原生查看器处理状态栏 inset，顶栏不被系统栏压住', () =>
   assert.match(viewer, /ViewCompat\.requestApplyInsets\(this\)/, '首帧也要拿到 inset');
 });
 
+test('查看器有 diff 时默认进 diff，无 diff 才停在预览', () => {
+  const viewer = readNative('CodeViewerView.kt');
+  const load = bodyOf(viewer, 'fun load(');
+  assert.match(
+    load,
+    /switchMode\(if \(diff\.isEmpty\(\)\) MODE_PREVIEW else MODE_DIFF\)/,
+    '有 diff 必须默认显示 diff，不能沿用实例初值的预览态',
+  );
+});
+
+test('动态覆盖层挂载后再请求 inset，首帧顶栏不被状态栏压住', () => {
+  const viewer = readNative('CodeViewerView.kt');
+  const attached = bodyOf(viewer, 'override fun onAttachedToWindow()');
+  assert.match(attached, /ViewCompat\.requestApplyInsets\(this\)/, '挂载后要重问 inset');
+});
+
 test('预览不再经 WebView：原生源码无预览端点、覆盖层与 HTTP 错误回调', () => {
   assert.doesNotMatch(all,
     /showArtifactPreview|closeArtifactPreview|previewOverlayOpen|ARTIFACT_PREVIEW_PATH|onReceivedHttpError/,
