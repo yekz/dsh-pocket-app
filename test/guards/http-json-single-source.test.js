@@ -1,6 +1,8 @@
-// HTTP JSON 响应助手单源守卫（ADR-002）：六个本地端点共用 lib/http-json.mjs 的 sendJson。
+// HTTP JSON 响应助手单源守卫（ADR-003）：八个本地端点共用 lib/http-json.mjs 的 sendJson。
 // 边界外：notify.mjs 的 sendJson(code, obj) 写 SSE 通知，relay-client.mjs 的
 // sendJson(type, id, obj) 写隧道帧，两者签名不同，不纳入本守卫的消费方名单。
+// 类二边界外：credits-routes.mjs 与 tailcat-enroll-endpoint.mjs 带 content-length
+// 或写失败保护，语义不同，ADR-003 明确排除。
 import test from 'node:test';
 import assert from 'node:assert/strict';
 import { existsSync, readFileSync } from 'node:fs';
@@ -9,7 +11,7 @@ import { fileURLToPath } from 'node:url';
 const root = fileURLToPath(new URL('../..', import.meta.url));
 const read = (p) => readFileSync(`${root}/${p}`, 'utf8');
 
-// ADR-002 的迁移名单恰好六个，新增本地 JSON 端点必须复用同一助手。
+// ADR-003 的迁移名单恰好八方，新增无 content-length 的本地 JSON 端点必须复用同一助手。
 const CONSUMERS = [
   'lib/archive.mjs',
   'lib/native-new-session.mjs',
@@ -17,6 +19,13 @@ const CONSUMERS = [
   'lib/native/cancel.mjs',
   'lib/native/queue.mjs',
   'lib/native/send.mjs',
+  'lib/artifacts-diff.mjs',
+  'lib/git-diff.mjs',
+];
+// 类二两文件带 content-length / 写失败保护，语义不同，ADR-003 排除在单源名单之外。
+const EXCLUDED_CLASS_TWO = [
+  'lib/credits-routes.mjs',
+  'lib/tailcat-enroll-endpoint.mjs',
 ];
 const SHARED = 'lib/http-json.mjs';
 
@@ -39,7 +48,7 @@ function sendJsonBody() {
   return '';
 }
 
-test('ADR-002 六个消费方都不再定义本地 sendJson', () => {
+test('ADR-003 八方消费方都不再定义本地 sendJson', () => {
   for (const p of CONSUMERS) {
     assert.doesNotMatch(
       read(p),
@@ -49,7 +58,7 @@ test('ADR-002 六个消费方都不再定义本地 sendJson', () => {
   }
 });
 
-test('ADR-002 六个消费方都从 http-json.mjs 导入 sendJson', () => {
+test('ADR-003 八方消费方都从 http-json.mjs 导入 sendJson', () => {
   for (const p of CONSUMERS) {
     assert.match(
       read(p),
@@ -59,11 +68,21 @@ test('ADR-002 六个消费方都从 http-json.mjs 导入 sendJson', () => {
   }
 });
 
-test('ADR-002 六个消费方实际调用导入的 sendJson', () => {
+test('ADR-003 八方消费方实际调用导入的 sendJson', () => {
   for (const p of CONSUMERS) {
     const src = read(p);
     const calls = [...src.matchAll(/\bsendJson\s*\(/g)];
     assert.ok(calls.length >= 1, `${p} 必须实际调用 sendJson，不能只 import 不用`);
+  }
+});
+
+test('ADR-003 两个新增消费方不再定义本地 send JSON 响应助手', () => {
+  for (const p of ['lib/artifacts-diff.mjs', 'lib/git-diff.mjs']) {
+    assert.doesNotMatch(
+      read(p),
+      /const\s+send\s*=\s*\(/,
+      `${p} 已迁移到 sendJson，不得保留 const send = (...) 形式的本地 JSON 响应助手`,
+    );
   }
 });
 
@@ -110,4 +129,14 @@ test('ADR-002 名单排除 relay-client.mjs 的隧道帧 sendJson', () => {
     false,
     'relay-client.mjs 的 sendJson(type, id, obj) 写隧道帧，边界外，不得纳入单源名单',
   );
+});
+
+test('ADR-003 名单排除带 content-length / 写失败保护的类二端点', () => {
+  for (const p of EXCLUDED_CLASS_TWO) {
+    assert.equal(
+      CONSUMERS.includes(p),
+      false,
+      `${p} 带 content-length / 写失败保护，语义不同，ADR-003 边界外，不得纳入单源名单`,
+    );
+  }
 });
