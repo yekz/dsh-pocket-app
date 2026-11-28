@@ -57,7 +57,7 @@ native 端点 28 · relay 端口 6+ · 安装命令 6+ · token cookie 6 · PIN 
 
 ### P0（round 2 重扫后重排，首扫 6 项经核实多数降级）
 1. ~~relay/Tailcat 头部净化分叉~~ —— round 2 核实为两条不同信任模型（经 nginx 权威重建 vs 打洞直连剥 cf-* 写配对身份），净化策略本应不同。降级为「非缺陷，保持独立」。
-2. relay 客户端/服务端 1009 背压协议双实现：两端语义不同（WS↔tunnel 用 terminate，WS↔browser 用 close(1009)），整体合并会牺牲准确性。可抽取的只是共享常量（close code 1009、队列字节算法）。保留 P0 待评估。
+2. ~~relay 客户端/服务端 1009 背压协议双实现~~ —— round 7 已合：关闭码 1009 收敛到 `lib/relay-protocol.mjs` 的 `WS_BACKPRESSURE_CLOSE_CODE`，两端引用；流管理差异（terminate vs close）按语义独立保留。队列字节算法仍未合并（两端语义不同，非缺陷）。
 3. ~~端点路径跨三语言~~ —— 已在平行分支 `arch-entropy-work` 治理第十批闭合（3cd5a32，含契约生成物与守卫）。记为既成事实，不重复劳动；待主干合并时带入。
 4. ~~生成常量被绕过（cookie/logout 部分）~~ —— round 5 立 ADR-005 统一文档口径，round 6 立 ADR-006 并落地：proxy 的 TOKEN_COOKIE/LOGOUT_PATH 改引生成物，5 守卫同步。残留：`lib.rs` layout key 硬编码（他人 WIP 区，未碰）、nginx 部署配置副本（已有守卫绑定）。
 5. 积分 TTL：round 2 核实为不同语义层（服务端缓存 120s、客户端轮询 120s、账号补全 10min、磁盘缓存 24h），不宜合并。唯一可收口的是 120s 同档无守卫。降为 P2 配置散落。
@@ -159,4 +159,13 @@ native 端点 28 · relay 端口 6+ · 安装命令 6+ · token cookie 6 · PIN 
 - 删除：proxy 内两处字面量定义。
 - 冻结点未碰：contracts/、生成物内容、client、app 运行时均零 diff。
 
-round 6/24 · armed
+### round 7 · 背压关闭码单源（已合，独立复审 PASS）
+
+- 改动：`lib/relay-protocol.mjs` 导出 `WS_BACKPRESSURE_CLOSE_CODE = 1009`；`lib/relay-client.mjs` 2 处、`server/relay.mjs` 3 处关闭码字面量改为引用该常量；新建 `test/guards/relay-close-code.test.js`（5 用例）钉住常量值与两端不写死字面量。ADR-007 记录决策。
+- 三分区各自提交后串行合并：A `bbe5652`、B `683c0b6`、C `699b2e7`。
+- 五指标前后：循环依赖 2→2、跨层违规 0→0、导出面 +1（relay-protocol 新导出常量）、重复实现数 40→40（关闭码实现处 5→1）、单概念不变。两端流管理差异（terminate vs close）保持独立，按「语义不同各自独立」。
+- 验证：`npm run check` exit 0（全量绿）；新守卫 5/5、relay 子集 17/17；独立复审 PASS 0 阻塞。变异测试：client 改回字面量、server 改回 close(1009)、常量改 1011——三种变异均触发对应守卫与行为测试失败。
+- 删除：两端共 5 处关闭码字面量（3 处注释描述按 ADR 保留）。
+- 冻结点未碰：contracts/、生成物、client、测试里的 assert 1009 均未改。复审发现 ADR-007「6 处」计数与源码 5 处不符，已修正。
+
+round 7/24 · armed
