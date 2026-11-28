@@ -55,24 +55,18 @@ native 端点 28 · relay 端口 6+ · 安装命令 6+ · token cookie 6 · PIN 
 
 ## 候选池（round 0 首扫，按严重度排序，每轮重扫后重排，不冻结）
 
-### P0（round 2 重扫后重排，首扫 6 项经核实多数降级）
-1. ~~relay/Tailcat 头部净化分叉~~ —— round 2 核实为两条不同信任模型（经 nginx 权威重建 vs 打洞直连剥 cf-* 写配对身份），净化策略本应不同。降级为「非缺陷，保持独立」。
-2. ~~relay 客户端/服务端 1009 背压协议双实现~~ —— round 7 已合：关闭码 1009 收敛到 `lib/relay-protocol.mjs` 的 `WS_BACKPRESSURE_CLOSE_CODE`，两端引用；流管理差异（terminate vs close）按语义独立保留。队列字节算法仍未合并（两端语义不同，非缺陷）。
-3. ~~端点路径跨三语言~~ —— 已在平行分支 `arch-entropy-work` 治理第十批闭合（3cd5a32，含契约生成物与守卫）。记为既成事实，不重复劳动；待主干合并时带入。
-4. ~~生成常量被绕过（cookie/logout 部分）~~ —— round 5 立 ADR-005 统一文档口径，round 6 立 ADR-006 并落地：proxy 的 TOKEN_COOKIE/LOGOUT_PATH 改引生成物，5 守卫同步。残留：`lib.rs` layout key 硬编码（他人 WIP 区，未碰）、nginx 部署配置副本（已有守卫绑定）。
-5. 积分 TTL：round 2 核实为不同语义层（服务端缓存 120s、客户端轮询 120s、账号补全 10min、磁盘缓存 24h），不宜合并。唯一可收口的是 120s 同档无守卫。降为 P2 配置散落。
-6. Rust 内嵌 JS 与 `app/src` UI + 更新检查分叉：仍是真实 P0，改动面大，留待后续轮次。
-7. 服务解析残留（round 11 复审发现）：`lib/index.js:351` hostArtifactsSource 本地 svc 与 `lib/native-new-session.mjs:75` 裸 ctx.get 在 throwing ctx 下冒泡 inject 异常（ADR-011「所有 lib 端点」口径覆盖，本批未列）；`lib/index.js:623`、`lib/web-rpc.js:136` 有外层 try 兜底，低优先。下批改并扩充 service-resolution 守卫 CONSUMERS。
+### P0（round 17 重扫，仅列未闭合项）
+1. Rust 内嵌 JS 与 `app/src` 本机页 UI + 更新检查分叉：`shortModel`/`platformClass`/`modelLine`/`checkUpdate` 在 `app/src-tauri/src/lib.rs` 的 raw-string JS 与 `app/src/main.js` 各一份。**跨语言结构性障碍**：Rust 壳把 JS 内联进二进制，与 app/src 的 Vite 打包是两套体系，统一需重构注入机制 + 动 Tauri 构建流程。守卫 `drawer-session-row.test.js` 明确要求两处都保留。判定：不宜在自动循环收口，列入 FINAL 技术债。
+2. `lib.rs:7882` layout key 字符串字面量：契约与 Kotlin 生成物都有 `LAYOUT_STORAGE_KEY`。Rust 侧要把 raw-string 内嵌 JS 改成 `format!` 注入需转义所有 `{}`，风险 >> 收益。判定：技术债，列入 FINAL。
+3. ~~其余首扫 P0~~ —— 1（头部净化）round 2 证伪非缺陷；2（1009 背压）round 7 已合；3（端点跨语言）平行分支已合；4（生成常量绕过）round 5/6/11/12/13 全链收口；5（积分 TTL）语义不同降 P2；7（服务解析残留）round 11/12/13 全链收口。均已闭合或证伪。
 
-### P1
-1. ~~PIN 文案与生成值冲突~~ —— round 1、round 8 已合。`lib/index.js` 的 PIN_RE 与校验文案改从契约 MIN/MAX_LENGTH 构造。残留：client 侧输入提示「8–64 chars」与 proxy 登录页 `minlength="8" maxlength="64"` 仍写死（round 8 复审发现，非阻塞，下轮候选）。
-2. SSOT 权威口径分裂：`AGENTS.md:28` 称全部写入 contracts 并生成，`docs/ARCHITECTURE.md:158-195` 却把大量同类事实真源写成 `lib/*.mjs` 常量 + 守卫比对。
-3. CI 不跑原生测试：240 个 Rust `#[test]` 与全部 Kotlin 代码无 CI 执行入口。
-4. 真机测试内 `t.skip`：`test/local/lan-public-access.test.js:111,120,129` 与铁律「失败必须红灯」冲突。
-5. 覆盖率容差泄漏：TOLERANCE=0.5 让低于基线判绿。
-6. Android 双向 import 环：`MainActivity↔NativeShell`；宽口径图显示 `NativeShell` 牵连 55 模块。
-7. ~~分层守卫盲区~~ —— round 4 已合：LAYERS 纳入 app/src，新增 app-layering 守卫钉住 include_str! 例外与 lib 不反向依赖 app/src（含多行与动态 import）。残余边界：Rust/Kotlin 仍不做全量图分析，只钉住已知例外。
-8. 铁律 12/22 冲突：安全复核行判据全绿仍挂未开始。
+### P1（round 17 重扫，仅列未闭合项）
+1. CI 不跑原生测试：`cargo test --lib`（240 例，`tests.rs` 174 例纯逻辑）与 Kotlin 无 CI 入口。可行性已评估：`tests.rs` 不直接用 tauri GUI 类型，headless 可行；但 CI 需装 webkit2gtk 等系统库，**无法本机验证 GitHub Actions 环境**，只能靠 characterization。需用户决策是否接受此风险。
+2. 真机测试内 `t.skip`（`test/local/lan-public-access.test.js:111,120,129`）：「无 LAN IP 环境降级」与铁律 21「不许降级成 skip」冲突，但删 skip 会让无 LAN 环境恒红，语义有争议。需用户决策。
+3. 覆盖率容差 TOLERANCE=0.5：`tools/cov-baseline.mjs` 让 branch 77.89 < 基线 78.17 仍判绿。注释说明是 Node 小版本抖动容差，属有意设计。开放待确认里悬置，需用户决策。
+4. Android 双向 import 环（MainActivity↔NativeShell、宽口径 55 模块 SCC）：Rust/Kotlin 跨语言，改动面大且涉及原生壳启动。列入 FINAL。
+5. 铁律 12/22 冲突：安全复核行判据全绿仍挂未开始，文档/待办语义问题，需用户裁定待办状态。
+6. ~~其余首扫 P1~~ —— PIN 文案（round 1/8/9/15/16 全链收口）、SSOT 口径分裂（round 5 收口）、分层守卫盲区（round 4 收口）。均已闭合。
 
 ### P2
 待办断表（`待办.md:42`）、PITFALLS 编号重复（5.13/5.14）、CHANGELOG 停在 2.12.0（现 2.12.11）、文本守卫 329/339 靠 readFileSync、导出面 >30 三模块、工具函数重复 8 组、版本比较 4 份、CLI/lib WSL 选卡分叉、advanced 分支散在两处。
@@ -259,4 +253,12 @@ native 端点 28 · relay 端口 6+ · 安装命令 6+ · token cookie 6 · PIN 
 - 冻结点与运行时零 diff：仅 2 个测试文件变更。
 - 复审非阻塞残留：`test/settings.test.js:178-179` 出厂设置用例的固定 8 字符夹具（非边界断言，漂移下仍绿，ADR-016 明示允许）；`:155,185-186` 的 {16} 属 GENERATED_LENGTH，非 min/max 边界。
 
-round 16/24 · armed
+### round 17 · 重扫与候选池校准（无代码批次）
+
+- 本轮重扫：五指标不变（循环 2 / 跨层 0 / 导出面不变 / 重复组 39 / 单概念不变）。`npm run check` exit 0（全量绿）；gen-contracts --check 与 audit-ssot --strict 均 exit 0；layering + app-layering 守卫全绿。
+- 系统扫描：`/tmp/dupscan.mjs` 全仓 lib/ 函数体哈希比对，精确重复仅剩 1 组（`dropTimers` 2 份，闭包绑定、参数化后复杂性扩散，Deletion Test 不过，不宜合并）。至此函数体级复制粘贴重复已收敛。
+- 候选池校准（本轮实质产出）：把首扫的过时条目按 16 轮治理结果改写为当前态——已闭合/证伪项标记删除，仅列未闭合的 P0 2 项、P1 5 项，并为每项标注「不宜自动收口」的具体理由（跨语言结构障碍 / 需用户决策 / CI 环境不可本机验证）。
+- 判收敛：无适合在自动循环内安全闭环且可本机完整验证的候选。剩余项需用户决策或跨语言重构。治理成果（round 5-16）仍在治理分支，领先 main 113 提交，未合并、未发版。
+- 下一步：向用户报告治理边界，请其决定剩余项处理方式（合并发版 / 处理需决策项 / 结束循环进 FINAL）。
+
+round 17/24 · armed
