@@ -3,7 +3,7 @@
 import { test } from 'node:test';
 import assert from 'node:assert/strict';
 import { readFileSync } from 'node:fs';
-import { nativeSource } from '../helpers/native-source.js';
+import { nativeSource, readNative } from '../helpers/native-source.js';
 
 const root = new URL('../../', import.meta.url);
 const read = (p) => {
@@ -85,7 +85,12 @@ test('深度求索中显示实时计时', () => {
   assert.doesNotMatch(meta, /parts\.add\(elapsed\)/, '统计行不再重复显示时长');
   const unified = bodyOf(chat, 'private fun elapsedText(');
   assert.ok(unified, '耗时要有一个统一入口');
-  assert.match(unified, /runStartedAt[\s\S]{0,80}?liveTurn\?\.startedAt/, '起点口径与 liveElapsed 一致');
+  // 起点必须与左侧栏「进行中」行同一份口径：会话最后一次提问，不是本页打开的时刻。
+  assert.match(unified, /sessionElapsedText\(row, System\.currentTimeMillis\(\)\)/,
+    '进行时长与抽屉共用 sessionElapsedText');
+  const drawer = readNative('DrawerView.kt');
+  assert.match(drawer, /internal fun sessionElapsedText\(/, '口径的唯一实现放在 DrawerView');
+  assert.match(drawer, /if \(session\.promptAt > 0\) session\.promptAt else session\.updatedAt/, '起点是 promptAt');
   assert.match(bodyOf(chat, 'private fun updateSummaryElapsed('), /elapsedText\(\)/,
     '总结条左上角读同一个函数');
 });

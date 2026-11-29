@@ -590,24 +590,7 @@ class DrawerView(private val activity: Activity, private val shell: ShellActions
    * 是唯一能当起点的时刻——它就是你按下回车的那一刻。取不到就退回 `updatedAt`，
    * 再取不到写空串（宁可少一行信息，也别写出「已进行 56 年」）。
    */
-  private fun elapsedOf(session: SessionRow, now: Long): String = elapsedSince(startOf(session), now)
-
-  /** 这一行的计时起点：提问时刻优先，没有就退回最后更新时间。 */
-  private fun startOf(session: SessionRow): Long =
-    if (session.promptAt > 0) session.promptAt else session.updatedAt
-
-  /** 起点 → `m:ss`（过一小时写 `h:mm:ss`）。起点取不到或还没到，写空串。 */
-  private fun elapsedSince(start: Long, now: Long): String {
-    if (start <= 0 || now <= start) return ""
-    val total = (now - start) / 1000
-    val h = total / 3600
-    val m = (total % 3600) / 60
-    val s = total % 60
-    return when {
-      h > 0 -> "%d:%02d:%02d".format(h, m, s)
-      else -> "%d:%02d".format(m, s)
-    }
-  }
+  private fun elapsedOf(session: SessionRow, now: Long): String = sessionElapsedText(session, now)
 
   /**
    * 「进行中」里的一行：和会话行同一套左轨与字号。
@@ -714,7 +697,7 @@ class DrawerView(private val activity: Activity, private val shell: ShellActions
       includeFontPadding = false
     }
     row.addView(clock, wrap())
-    activeTicks.add(clock to startOf(session))
+    activeTicks.add(clock to sessionStartOf(session))
 
     // 模型只画品牌图标、不写名字，排在时钟之后：行尾只留这一枚不说话的徽标，
     // 标题右边界才整齐；品牌名与倍率留给会话列表和模型面板。
@@ -1978,3 +1961,30 @@ private class TreeElbow(
     canvas.drawLine(x, mid, x + elbowLen, mid, paint)
   }
 }
+
+/**
+ * 会话进行时长：抽屉「进行中」行与聊天页总结条共用这一份口径。
+ *
+ * 宿主没有「本轮开始时间」，`promptAt`（`sessionListMetadata.lastPromptAt`，你按下回车那刻）
+ * 是唯一能当起点的时刻；取不到退回 `updatedAt`，两者都没有就写空串，
+ * 不拿「打开页面」的时刻充数，否则两处会各报一个不一样的时间。
+ */
+internal fun sessionStartOf(session: SessionRow): Long =
+  if (session.promptAt > 0) session.promptAt else session.updatedAt
+
+/** 起点 → `m:ss`（过一小时写 `h:mm:ss`）。起点取不到或还没到，写空串。 */
+internal fun elapsedSince(start: Long, now: Long): String {
+  if (start <= 0 || now <= start) return ""
+  val total = (now - start) / 1000
+  val h = total / 3600
+  val m = (total % 3600) / 60
+  val s = total % 60
+  return when {
+    h > 0 -> "%d:%02d:%02d".format(h, m, s)
+    else -> "%d:%02d".format(m, s)
+  }
+}
+
+/** 一条会话当前该显示的进行时长；非进行中的会话由调用方自己决定要不要画。 */
+internal fun sessionElapsedText(session: SessionRow, now: Long): String =
+  elapsedSince(sessionStartOf(session), now)

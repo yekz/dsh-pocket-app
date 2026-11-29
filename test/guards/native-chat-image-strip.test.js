@@ -61,11 +61,12 @@ test('缩略图按引用现取字节、后台采样解码，失败留占位', ()
   assert.match(bodyOf(chatView, 'private fun sessionThumbView('), /contentDescription/, '缩略图要有可读标签');
 });
 
-test('会话图条缩略图固定 54×38 裁切，查看器仍按原图宽高比', () => {
+test('会话图条缩略图固定高度、宽度按各自宽高比，查看器同一套', () => {
   const render = bodyOf(chatView, 'private fun renderSessionImages(');
-  assert.match(render, /crop = true/, '会话图条走固定尺寸裁切');
+  assert.match(render, /thumbParams\(cached, stripHeightPx, index > 0\)/, '按每张自己的宽高比定宽');
+  assert.doesNotMatch(render, /crop = true/, '不再统一裁切');
   assert.match(chatView, /SESSION_STRIP_HEIGHT_DP = 38f/, '固定高 38dp');
-  assert.match(chatView, /SESSION_STRIP_WIDTH_DP = 54f/, '固定宽 54dp');
+  assert.doesNotMatch(chatView, /SESSION_STRIP_WIDTH_DP/, '不再写死统一宽度');
   const view = bodyOf(chatView, 'private fun sessionThumbView(');
   assert.match(view, /scaleType = if \(crop\) ImageView\.ScaleType\.CENTER_CROP else ImageView\.ScaleType\.FIT_CENTER/,
     '会话图条居中裁切，查看器保留整张图');

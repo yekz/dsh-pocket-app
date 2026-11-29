@@ -63,7 +63,7 @@ test('图片条与输入卡左右对齐：固定 54×38dp，间隔 6dp，外侧�
   assert.match(strip, /marginEnd = Theme\.dp\(activity, SESSION_MORE_RESERVE_DP\)/, '右侧给 +N 角标留位，不压住缩略图');
   assert.match(view, /SESSION_MORE_RESERVE_DP = 52f/, '留位常量按角标宽度给足');
   assert.match(view, /SESSION_STRIP_HEIGHT_DP = 38f/, '缩略图固定高 38dp');
-  assert.match(view, /SESSION_STRIP_WIDTH_DP = 54f/, '缩略图固定宽 54dp');
+  assert.doesNotMatch(view, /SESSION_STRIP_WIDTH_DP/, '缩略图宽度按各自宽高比，不再固定');
   assert.match(view, /SESSION_THUMB_GAP_DP = 6f/, '间隔保持 6dp');
   assert.doesNotMatch(view, /marginStart = Theme\.dp\(activity, SUMMARY_INSET_DP\)/, '总结条与输入卡同宽，不再左右内收');
   // 两块连成一块：总结条显示时输入卡上沿拉直，靠圆角衔接，不再画分割线。
