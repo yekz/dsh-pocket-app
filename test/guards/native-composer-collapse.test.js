@@ -65,5 +65,6 @@ test('图片条与输入卡左右对齐：固定 54×38dp，间隔 6dp，外侧�
   assert.match(view, /SESSION_STRIP_HEIGHT_DP = 38f/, '缩略图固定高 38dp');
   assert.match(view, /SESSION_STRIP_WIDTH_DP = 54f/, '缩略图固定宽 54dp');
   assert.match(view, /SESSION_THUMB_GAP_DP = 6f/, '间隔保持 6dp');
-  assert.match(view, /SUMMARY_INSET_DP = 10f/, '总结条内收 10dp，与输入卡左沿对齐');
+  assert.doesNotMatch(view, /marginStart = Theme\.dp\(activity, SUMMARY_INSET_DP\)/, '总结条与输入卡同宽，不再左右内收');
+  assert.match(view, /总结条与输入卡之间的分界线/, '两块之间要有一条 1dp 分界线');
 });

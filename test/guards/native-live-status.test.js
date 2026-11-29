@@ -27,7 +27,10 @@ test('消息区不再显示「正在思考」行', () => {
   assert.match(src, /markLive\(/, '改由 markLive 只更新顶栏与统计栏');
 });
 
-test('统计栏含会话时长', () => {
+test('会话时长只在总结条显示，统计栏不再重复', () => {
   const src = chat();
-  assert.match(src, /chatElapsed/, '统计行取会话时长');
+  const at = src.indexOf('private fun renderMeta(');
+  const meta = src.slice(at, src.indexOf('private val metaTick', at));
+  assert.doesNotMatch(meta, /parts\.add\(elapsed\)/, '统计行不再拼时长');
+  assert.match(src, /elapsedText\(\)/, '时长仍由统一入口算给总结条');
 });

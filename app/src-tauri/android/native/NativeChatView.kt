@@ -148,7 +148,6 @@ class NativeChatView(private val activity: Activity, private val shell: ShellAct
     /** 会话图片条最多几张：与 lib/native/history.mjs 的 IMAGE_STRIP_LIMIT 对齐。 */
     private const val SESSION_IMAGE_LIMIT = 30
     /** 总结条横向内收：与图片条一样在 composer 的 14dp 上再补 10dp，文字左沿才对齐。 */
-    private const val SUMMARY_INSET_DP = 10f
     /** 总结条只圆上沿，下沿与输入卡贴平。 */
     private const val SUMMARY_TOP_RADIUS_DP = 16f
     /** 卡片内容左右内缩：标题、图标计数、git 与图片共用同一条左沿。 */
@@ -944,16 +943,18 @@ class NativeChatView(private val activity: Activity, private val shell: ShellAct
     summaryStrip.addView(sessionImageStrip, LinearLayout.LayoutParams(
       ViewGroup.LayoutParams.MATCH_PARENT, ViewGroup.LayoutParams.WRAP_CONTENT,
     ))
+    // 总结条与输入卡之间的分界线：整宽一条线，随总结条一起显隐。
+    summaryStrip.addView(View(activity).apply { setBackgroundColor(palette.line) },
+      LinearLayout.LayoutParams(
+        ViewGroup.LayoutParams.MATCH_PARENT, Theme.dp(activity, 1f),
+      ))
     composer.addView(queueDock, 0, LinearLayout.LayoutParams(
       ViewGroup.LayoutParams.MATCH_PARENT, ViewGroup.LayoutParams.WRAP_CONTENT,
     ).apply { bottomMargin = Theme.dp(activity, 6f) })
+    // 与输入卡同宽：上下两块共用同一条左右边沿，中间的 1dp 线负责分界。
     composer.addView(summaryStrip, 1, LinearLayout.LayoutParams(
       ViewGroup.LayoutParams.MATCH_PARENT, ViewGroup.LayoutParams.WRAP_CONTENT,
-    ).apply {
-      // 比输入卡左右各窄 10dp，输入卡自己的上圆角才露得出来。
-      marginStart = Theme.dp(activity, SUMMARY_INSET_DP)
-      marginEnd = Theme.dp(activity, SUMMARY_INSET_DP)
-    })
+    ))
     // 发送失败提示：跟在排队坞与总结条后面，紧贴消息区下沿。收起态也常驻，
     // 因为失败原因不能只在展开输入栏时看得见；点一下收起，下一次发送成功自动清掉。
     sendErrorLine = Theme.text(activity, 11f, palette.blocked).apply {
@@ -5102,8 +5103,8 @@ class NativeChatView(private val activity: Activity, private val shell: ShellAct
   private fun renderMeta() {
     val parts = ArrayList<String>()
     if (sendingRequestId.isNotEmpty()) parts.add("正在发送")
-    val elapsed = elapsedText()
-    if (elapsed.isNotEmpty()) parts.add(elapsed)
+    // 时长只在总结条左上角显示，统计行不再重复一遍。
+    elapsedText()
     val line = ""
     val suffix = parts.joinToString(" · ")
     composerMeta.text = if (suffix.isEmpty()) metaBase else SpannableStringBuilder(metaBase).append(" · ").append(suffix)
