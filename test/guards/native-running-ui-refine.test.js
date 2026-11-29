@@ -29,8 +29,8 @@ function bodyOf(source, signature) {
 
 test('进行中的发送键是中性圆角方块，不用旋转图标也不用主题色', () => {
   assert.doesNotMatch(chat, /stopIcon = Glyphs\.Spinner/, '停止态不再是转圈');
-  assert.match(chat, /stopIcon = View\(activity\)\.apply \{[\s\S]{0,220}?background = Theme\.rounded\(palette\.ink2/,
-    '方块用中性墨色，不抢主题色');
+  assert.match(chat, /stopIcon = View\(activity\)\.apply \{[\s\S]{0,220}?background = Theme\.rounded\(palette\.lineStrong/,
+    '方块用浅一档的中性色，不抢主题色');
   assert.match(chat, /addView\(stopIcon, FrameLayout\.LayoutParams\(\s*Theme\.dp\(activity, \d+f\)/,
     '方块给固定边长，不留 wrap 被内容撑圆');
   // 在途 POST 的环仍保留：它说的是请求没回来，不是 Agent 在跑。
@@ -68,4 +68,11 @@ test('浮窗支持下滑收起，内容没到顶先滚内层', () => {
   assert.match(fn, /translationY/, '到顶后跟手位移外壳');
   assert.match(fn, /onClose\(\)/, '拉过阈值调用调用方收起');
   assert.match(live, /enableSwipeClose \{ shell\.closeLivePanel\(\) \}/, '只有任务浮窗开启');
+});
+
+test('进行中方块收小到 8dp 并用浅描边色，不抢视线', () => {
+  assert.match(chat, /background = Theme\.rounded\(palette\.lineStrong/,
+    '方块改用浅一档的线色，不再是深灰实块');
+  assert.match(chat, /addView\(stopIcon, FrameLayout\.LayoutParams\(\s*Theme\.dp\(activity, 8f\), Theme\.dp\(activity, 8f\)/,
+    '方块边长收到 8dp');
 });
