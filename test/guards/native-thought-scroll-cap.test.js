@@ -48,6 +48,16 @@ test('区内滚动到边界才把手势交还外层消息流', () => {
   assert.match(src, /ACTION_UP|ACTION_CANCEL/, '抬手释放拦截');
 });
 
+test('自己的跟底滚动不关闭跟随，且等正文布局完成后再滚', () => {
+  const src = readNative('ThoughtScrollView.kt');
+  const scroll = bodyOf('setOnScrollChangeListener', src);
+  assert.match(scroll, /programmaticScroll/, '自己的滚动事件不参与跟随判定');
+  const follow = bodyOf('fun followBottom(', src);
+  assert.match(follow, /post\s*\{[\s\S]*post\s*\{/, '跟底排两帧，避开重建中间帧');
+  assert.match(follow, /programmaticScroll\s*=\s*true/, '跟底前打标记');
+  assert.match(follow, /programmaticScroll\s*=\s*false/, '跟底后解除标记');
+});
+
 test('流式思考在区内跟随到底，用户上翻后暂停跟随', () => {
   const src = readNative('ThoughtScrollView.kt');
   assert.match(src, /var follow/, '区内跟随状态存在');

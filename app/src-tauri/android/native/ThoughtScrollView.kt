@@ -21,11 +21,13 @@ internal class ThoughtScrollView(
 
   private var downY = 0f
   private val bottomSlop = (8f * context.resources.displayMetrics.density).toInt()
+  /** 跟底自己发起的滚动事件；它不等于用户上翻，不能关掉跟随。 */
+  private var programmaticScroll = false
 
   init {
     isVerticalScrollBarEnabled = false
     setOnScrollChangeListener { v, _, scrollY, _, oldScrollY ->
-      if (scrollY == oldScrollY) return@setOnScrollChangeListener
+      if (programmaticScroll || scrollY == oldScrollY) return@setOnScrollChangeListener
       val child = (v as? ScrollView)?.getChildAt(0) ?: return@setOnScrollChangeListener
       // 内容变高但 scrollY 没变时不触发这里，跟随状态不会被自己发起的追加打断。
       follow = scrollY + v.height >= child.measuredHeight - bottomSlop
@@ -74,8 +76,16 @@ internal class ThoughtScrollView(
   /** 思考新增文本落盘后调用：只有仍停在区内底部的才继续跟到底。 */
   fun followBottom() {
     if (!follow) return
+    // 正文重建会先清空容器再回填，滚动范围中间会缩一下。等两帧再滚，
+    // 否则落在重建前的旧底部；逐字帧看着就停在开头。
     post {
-      if (follow) fullScroll(ScrollView.FOCUS_DOWN)
+      post {
+        if (!follow) return@post
+        programmaticScroll = true
+        fullScroll(ScrollView.FOCUS_DOWN)
+        // fullScroll 的滚动事件在调用内同步发出，下一帧才解除屏蔽。
+        post { programmaticScroll = false }
+      }
     }
   }
 }
