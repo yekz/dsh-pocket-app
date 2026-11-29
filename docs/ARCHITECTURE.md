@@ -86,7 +86,7 @@
 | 文件 | 职责 |
 | --- | --- |
 | `index.jsx` | 设置页「手机访问」：状态、二维码、密码、隧道、通知、端口、重置；在 `apply()` 里挂载合并进来的积分模块 |
-| `credits-legacy.js` | 合并自 `dsh-connect-credits` 的网页 hack：侧栏积分面板、模型促销胶囊、分组头积分、关键词高亮、会话图片条、移动端样式收口；主题启用时还按 `data-dsh-claude-control=stop` 给工作中的发送键补高对比配色；导出 `creditsFactory`，由 `index.jsx` 调用 |
+| `credits-legacy.js` | 合并自 `dsh-connect-credits` 的网页 hack：侧栏积分面板、模型促销胶囊、分组头积分、关键词高亮、会话图片条、移动端样式收口；导出 `creditsFactory`，由 `index.jsx` 调用 |
 | `api.js` | RPC 通道名、端点表、`redactStatus`、版本比较；**同时被 lib/web-rpc.js 复用** |
 | `pocket-locales.js` | 设置页中英文案 |
 | `mobile/*` | 从 dsh-web-mobile（MIT）移植的移动端布局、导航、图标兼容、文件守卫、文案 |

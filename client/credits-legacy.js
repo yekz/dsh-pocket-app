@@ -367,14 +367,6 @@ export function creditsFactory() {
       '[data-dsh-claude-context-meter] button{padding-left:0!important;padding-right:0!important;margin-left:0!important;margin-right:0!important}',
       '[data-dsh-claude-context-meter] svg{margin-left:0!important;margin-right:0!important}',
       '}',
-      // 工作中的发送键换成停止键后，主题用 caption 色画方块、chip 色画圆底，
-      // 两种主题下都和底色太近，看着像 disabled。这里只给主题启用时的 composer
-      // 停止键上实底和反向字，保证图标可辨。
-      // 宿主/主题钩子：data-dsh-claude-composer-active 表示主题接管了输入区，
-      // data-ds-dark-theme 区分明暗，data-composer-card 与 data-dsh-claude-control=stop
-      // 定位按钮。主题改掉这些属性后规则会失效，表现为按钮重新变淡；升级主题时复核。
-      'body[data-dsh-claude-style][data-dsh-claude-composer-active]:not([data-ds-dark-theme]) [data-composer-card] button[data-dsh-claude-control=stop]{background:#2b2b2b!important;color:#ffffff!important;border-color:#2b2b2b!important;box-shadow:none!important}',
-      'body[data-dsh-claude-style][data-dsh-claude-composer-active][data-ds-dark-theme] [data-composer-card] button[data-dsh-claude-control=stop]{background:#f5f4f0!important;color:#171717!important;border-color:#f5f4f0!important;box-shadow:none!important}',
       // ── 模型名里的关键词高亮 ──────────────────────────────────────────────
       // 命中后整条模型名上色：只给 .dsh-claude-model-name 打一个 data-dcc-kw，
       // 绝不拆它的子节点 —— 品牌图标是独立 <svg>，重排文本会把它吃掉。
