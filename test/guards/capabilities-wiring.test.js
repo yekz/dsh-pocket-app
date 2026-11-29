@@ -37,7 +37,7 @@ test('原生发送自己构造 content part（文本+图片）', () => {
   const send = read('lib/native/send.mjs');
   assert.match(send, /const content = \[\.\.\.images\]/, '图片先进入 content 数组');
   assert.match(send, /content\.push\(\{ type: 'text', text: rawText \}\)/, '纯文本也走 content-part 数组');
-  assert.match(send, /payload: \{ sessionId, content, requestId: rpcId \}/, '宿主按 content part 形状收消息');
+  assert.match(send, /payload: \{ sessionId, content, mode: selectedMode, requestId: rpcId \}/, '宿主按 content part + mode 形状收消息');
 });
 
 test('index 接了能力端点与提问卡收集器', () => {

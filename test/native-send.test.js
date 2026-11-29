@@ -4,7 +4,31 @@
 import test from 'node:test';
 import assert from 'node:assert/strict';
 
-import { MAX_BODY_BYTES, MAX_IMAGE_BASE64_CHARS, MAX_IMAGES, NATIVE_SEND_PATH, createNativeSend } from '../lib/native/send.mjs';
+import {
+  BUSY_ENTER_PACKAGE,
+  MAX_BODY_BYTES,
+  MAX_IMAGE_BASE64_CHARS,
+  MAX_IMAGES,
+  NATIVE_SEND_PATH,
+  createNativeSend,
+  readBusyEnter,
+  resolveSendMode,
+} from '../lib/native/send.mjs';
+
+/** 造一个宿主 config 服务：按包名给出 ui-conversation.busyEnter 的实时值。 */
+function configCtx(snapshot) {
+  return {
+    get(key) {
+      if (key !== 'config') return null;
+      return {
+        resolveConfigByPackage(packageName) {
+          if (packageName !== BUSY_ENTER_PACKAGE) return null;
+          return { busyEnter: { getSnapshot: () => ({ value: snapshot }) } };
+        },
+      };
+    },
+  };
+}
 
 /** 造一个记录 writeHead/end 的假 res，供 handleRequest 直接写响应。 */
 function fakeRes() {
@@ -363,4 +387,113 @@ test('非法 requestId 回 400，不调 prompt', async () => {
     assert.equal(JSON.parse(res.body).ok, false);
   }
   assert.equal(calls.length, 0, '非法 id 不能进宿主');
+});
+
+// 宿主 ui-conversation.busyEnter：运行中且偏好 steer 才插话，其余一律排队。
+test('resolveSendMode 只在运行中且偏好 steer 时回 steer', () => {
+  assert.equal(resolveSendMode('steer', true), 'steer');
+  assert.equal(resolveSendMode('steer', false), 'queue');
+  assert.equal(resolveSendMode('queue', true), 'queue');
+  assert.equal(resolveSendMode('unknown', true), 'queue');
+});
+
+test('readBusyEnter 从宿主 config 服务读 ui-conversation.busyEnter', () => {
+  assert.equal(BUSY_ENTER_PACKAGE, '@deepseek-ai/dsh-client-ui-conversation');
+  assert.equal(readBusyEnter(configCtx('steer')), 'steer');
+  assert.equal(readBusyEnter(configCtx('queue')), 'queue');
+  assert.equal(readBusyEnter({ get: () => null }), 'queue', '宿主没有 config 服务时回默认 queue');
+  assert.equal(readBusyEnter(configCtx('garbage')), 'queue', '未知取值回退 queue');
+});
+
+/** 造一个同时回答 session/state 与 session/prompt 的网关。 */
+function stateGateway(running, promptResult = { result: { ok: true, value: null } }) {
+  const invokes = [];
+  return {
+    invokes,
+    invoke(request) {
+      invokes.push(request);
+      if (request.method === 'state') {
+        return Promise.resolve({ result: { ok: true, value: { running } } });
+      }
+      return Promise.resolve(promptResult);
+    },
+  };
+}
+
+test('宿主偏好 steer 且会话运行时，网关 prompt 带 mode=steer', async () => {
+  const gateway = stateGateway(true);
+  const ctx = {
+    get(key) {
+      if (key === 'config') return configCtx('steer').get('config');
+      if (key === 'typertGateway') return gateway;
+      return null;
+    },
+  };
+  const res = fakeRes();
+  await createNativeSend({ ctx }).handleRequest(fakeReq('POST', { sessionId: 's-1', text: '插话' }), res);
+
+  assert.equal(res.statusCode, 200);
+  const prompt = gateway.invokes.find((r) => r.method === 'prompt');
+  assert.equal(prompt.args.request.mode, 'steer', '偏好插话且会话在跑时应 steer');
+});
+
+test('宿主偏好 steer 但会话空闲时仍走 queue', async () => {
+  const gateway = stateGateway(false);
+  const ctx = {
+    get(key) {
+      if (key === 'config') return configCtx('steer').get('config');
+      if (key === 'typertGateway') return gateway;
+      return null;
+    },
+  };
+  const res = fakeRes();
+  await createNativeSend({ ctx }).handleRequest(fakeReq('POST', { sessionId: 's-1', text: '排队' }), res);
+
+  assert.equal(res.statusCode, 200);
+  const prompt = gateway.invokes.find((r) => r.method === 'prompt');
+  assert.equal(prompt.args.request.mode, 'queue', '会话空闲时不插话');
+});
+
+test('apiProxy 路径也带宿主选定的 mode', async () => {
+  const calls = [];
+  const { ctx: proxyCtx, apiProxy } = okCtx(calls);
+  const gateway = stateGateway(true);
+  const ctx = {
+    get(key) {
+      if (key === 'config') return configCtx('steer').get('config');
+      if (key === 'apiProxy') return apiProxy;
+      if (key === 'typertGateway') return gateway;
+      return null;
+    },
+  };
+  assert.ok(proxyCtx);
+  const res = fakeRes();
+  await createNativeSend({ ctx }).handleRequest(fakeReq('POST', { sessionId: 's-1', text: '插话' }), res);
+
+  assert.equal(res.statusCode, 200);
+  assert.equal(calls[0][0].payload.mode, 'steer', 'apiProxy 也要收到 mode');
+});
+
+test('宿主拒绝 steer 时退回 queue 重发一次', async () => {
+  const gateway = stateGateway(true);
+  const originalInvoke = gateway.invoke;
+  const sentModes = [];
+  gateway.invoke = (request) => {
+    if (request.method === 'state') return originalInvoke(request);
+    sentModes.push(request.args.request.mode);
+    if (sentModes.length === 1) return Promise.resolve({ result: { ok: false, error: { code: 'session/steer-unavailable' } } });
+    return originalInvoke(request);
+  };
+  const ctx = {
+    get(key) {
+      if (key === 'config') return configCtx('steer').get('config');
+      if (key === 'typertGateway') return gateway;
+      return null;
+    },
+  };
+  const res = fakeRes();
+  await createNativeSend({ ctx }).handleRequest(fakeReq('POST', { sessionId: 's-1', text: '插话' }), res);
+
+  assert.equal(res.statusCode, 200, 'steer 被拒后按 queue 重发应成功');
+  assert.deepEqual(sentModes, ['steer', 'queue'], '先 steer 后 queue 共两次');
 });
