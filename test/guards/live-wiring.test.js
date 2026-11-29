@@ -22,7 +22,7 @@ test('插件把中枢接进代理：createLiveHub → createPocketService → pr
   assert.match(index, /import \{[^}]*createLiveHub[^}]*\} from '\.\/live\.mjs'/, 'index 必须 import 中枢工厂');
   assert.match(index, /createLiveHub\(\{/, 'index 必须真的创建中枢');
   assert.match(index, /live: liveHub/, '中枢必须传给 createPocketService');
-  assert.match(index, /liveHub\.touch\(\)/, 'session/event 必须让计数缓存失效');
+  assert.match(index, /syncBus\.request\(\{ kind: 'live'/, 'session/event 必须经总线让计数缓存失效');
   assert.match(index, /liveHub\.stop\?\.\(\)/, '卸载时必须停掉中枢');
 
   const service = read('lib/service.mjs');

@@ -2370,7 +2370,7 @@ pub(crate) fn new_session_on_server(
     server_id: &str,
     workspace_id: &str,
     agent_preset: Option<&str>,
-) -> Result<String, String> {
+) -> Result<(String, String), String> {
     let server_id = server_id.trim();
     let workspace_id = workspace_id.trim();
     if server_id.is_empty() || workspace_id.is_empty() {
@@ -2419,7 +2419,10 @@ pub(crate) fn new_session_on_server(
         if value.get("ok") == Some(&serde_json::Value::Bool(true)) {
             if let Some(id) = value.get("sessionId").and_then(|v| v.as_str()) {
                 if !id.trim().is_empty() {
-                    return Ok(id.to_string());
+                    // 工作区标题随会话 id 一起回外壳：新会话还没进会话快照，
+                    // 抽屉乐观补行与总结条左侧都要这一份显示名。
+                    let title = value.get("workspaceTitle").and_then(|v| v.as_str()).unwrap_or("");
+                    return Ok((id.to_string(), title.trim().to_string()));
                 }
             }
             last = format!("{channel} 宿主没有回会话 id");
@@ -4291,7 +4294,7 @@ pub(crate) fn new_session_inner(
     id: &str,
     workspace_id: &str,
     agent_preset: Option<&str>,
-) -> Result<String, String> {
+) -> Result<(String, String), String> {
     if workspace_id.trim().is_empty() {
         return Err("工作区 id 不能为空".into());
     }
@@ -4333,7 +4336,7 @@ pub(crate) fn new_session_inner(
         if let Some(view) = app.get_webview(&label) {
             let _ = view.eval(&new_session_js(workspace_id));
             activate_view(app, shared, &label)?;
-            return Ok(String::new());
+            return Ok((String::new(), String::new()));
         }
     }
 
@@ -4356,7 +4359,7 @@ pub(crate) fn new_session_inner(
                 .or_else(|| app.webview_windows().values().next().cloned())
             {
                 let _ = view.eval(&new_session_js(workspace_id));
-                return Ok(String::new());
+                return Ok((String::new(), String::new()));
             }
         }
     }
@@ -4384,7 +4387,7 @@ pub(crate) fn new_session_inner(
         }
     }
 
-    Ok(String::new())
+    Ok((String::new(), String::new()))
 }
 
 /// 通知开关的实体。原生设置页经 JNI 桥调到这里，网页设置页那一份已撤掉——

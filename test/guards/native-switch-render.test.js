@@ -49,7 +49,7 @@ test('统一渲染是主线程合并的单次 Runnable，refreshLive 在途门�
   assert.match(nativeSource(), /pendingNavRender/, '要有在途标记，多次投递合并成一次');
   const runnable = bodyOf(shell, 'private val navRender = Runnable');
   assert.match(runnable, /renderAllBars\(\)/, '合并目的地是 renderAllBars');
-  assert.match(bodyOf(shell, 'private fun renderAllBars()'), /refreshLive\(\)/, '实时计数仍走原有在途门');
+  assert.match(bodyOf(shell, 'private fun renderAllBars()'), /requestSync\("live"/, '实时计数经统一同步入口，不在栏位合并里另拉一次');
 });
 
 test('抽屉对同一快照对象且壳状态未变时跳过重画', () => {

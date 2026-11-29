@@ -29,7 +29,11 @@ function fakeCtx() {
 
 async function runApply() {
   const { ctx, handlers, disposeFns, offCalls } = fakeCtx();
-  const state = { touches: 0, stopped: 0 };
+  const state = { touches: 0, stopped: 0, requests: [], busStopped: 0 };
+  const syncBus = {
+    request(event) { state.requests.push(event); return true; },
+    stop() { state.busStopped += 1; },
+  };
   const sessions = {
     handleRequest() {},
     snapshot: async () => ({ workspaces: [] }),
@@ -47,6 +51,7 @@ async function runApply() {
   apply(ctx, {}, {
     service,
     sessions,
+    syncBus,
     notify,
     runUpdate: { currentVersion: () => '1.0.20', loadedVersion: () => '1.0.20', perform: async () => ({ ok: true }) },
     restart: () => ({ helperPid: 1, logOut: '', logErr: '' }),
@@ -61,7 +66,9 @@ test('session/event 触发抽屉快照刷新', async () => {
   const { state, handlers } = await runApply();
   assert.ok(handlers.has('session/event'), '必须订阅 session/event');
   handlers.get('session/event')({ id: 'session-1' }, { type: 'turn-end' });
-  assert.equal(state.touches, 1);
+  assert.equal(state.requests.filter((e) => e.kind === 'sessions').length, 1);
+  assert.equal(state.requests.filter((e) => e.kind === 'artifacts').length, 1);
+  assert.equal(state.requests.filter((e) => e.kind === 'live').length, 1);
 });
 
 test('归档与取消归档事件都触发刷新', async () => {
@@ -70,7 +77,7 @@ test('归档与取消归档事件都触发刷新', async () => {
   assert.ok(handlers.has('workspace/session-unarchiving'), '必须订阅取消归档事件');
   handlers.get('workspace/session-archived')('session-1');
   handlers.get('workspace/session-unarchiving')('session-2');
-  assert.equal(state.touches, 2);
+  assert.equal(state.requests.filter((e) => e.kind === 'sessions').length, 2);
 });
 
 test('卸载时停掉中枢并退订所有宿主事件', async () => {
@@ -81,6 +88,7 @@ test('卸载时停掉中枢并退订所有宿主事件', async () => {
   assert.equal(typeof cleanup, 'function', 'effect 返回的才是清理函数');
   await cleanup();
   assert.equal(state.stopped, 1, 'dispose 必须停掉中枢的定时器与 SSE 连接');
+  assert.equal(state.busStopped, 1, 'dispose 必须停掉同步总线的队列');
   for (const name of ['session/event', 'workspace/session-archived', 'workspace/session-unarchiving']) {
     assert.ok(offCalls.includes(name), `必须退订 ${name}`);
   }

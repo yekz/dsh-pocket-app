@@ -33,7 +33,9 @@ test('插件创建产物中枢、接进代理，并在 session/event 上 touch',
   assert.match(index, /import \{[^}]*createArtifactsHub[^}]*\} from '\.\/artifacts\.mjs'/, 'index 必须 import 中枢工厂');
   assert.match(index, /createArtifactsHub\(\{/, 'index 必须真的创建中枢');
   assert.match(index, /artifacts: artifactsHub/, '中枢必须传给 createPocketService');
-  assert.match(index, /artifactsHub\.touch\(event\)/, 'session/event 必须把事件传给中枢');
+  assert.match(index, /syncBus\.request\(\{ kind: 'artifacts'/, 'session/event 必须经总线通知产物中枢');
+  const artifacts = read('lib/artifacts.mjs');
+  assert.match(artifacts, /function touchNow\(event\)/, '总线 immediate 要有即时重建入口');
 
   const service = read('lib/service.mjs');
   assert.match(service, /artifacts = null/, 'service 必须接收 artifacts 选项');

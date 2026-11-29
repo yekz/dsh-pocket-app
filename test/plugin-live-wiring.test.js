@@ -29,7 +29,8 @@ function fakeCtx() {
 
 async function runApply() {
   const { ctx, handlers, disposeFns, offCalls } = fakeCtx();
-  const state = { touches: 0, stopped: 0 };
+  const state = { touches: 0, stopped: 0, requests: [] };
+  const syncBus = { request(event) { state.requests.push(event); return true; }, stop() {} };
   const live = {
     handleRequest() {},
     snapshot: async () => ({}),
@@ -46,6 +47,7 @@ async function runApply() {
   apply(ctx, {}, {
     service,
     live,
+    syncBus,
     sessions: { handleRequest() {}, snapshot: async () => ({ workspaces: [] }), touch() {}, stop() {} },
     notify: { onSessionEvent() {}, handleRequest() {}, dispose() {} },
     runUpdate: { currentVersion: () => '1.0.20', loadedVersion: () => '1.0.20', perform: async () => ({ ok: true }) },
@@ -59,7 +61,7 @@ async function runApply() {
 test('任何 session/event 都让计数缓存失效（子代理进度在子会话里）', async () => {
   const { state, handlers } = await runApply();
   handlers.get('session/event')({ id: 'child-1' }, { type: 'subagent/catalog' });
-  assert.equal(state.touches, 1, '子会话事件也要清掉父会话的计数缓存');
+  assert.equal(state.requests.filter((e) => e.kind === 'live').length, 1, '子会话事件也要经总线清计数缓存');
 });
 
 test('卸载时停掉计数中枢', async () => {

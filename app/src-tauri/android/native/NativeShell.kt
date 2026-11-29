@@ -45,7 +45,7 @@ class NativeShell(
   private val eventBus by lazy {
     ShellEventBus(
       onSettings = { openSettings() },
-      onTailcatEnrolled = { refreshBootstrap(true) },
+      onTailcatEnrolled = { requestSync("machine", "force", immediate = true) },
       onUpdate = { panels.renderSettings() },
     )
   }
@@ -385,7 +385,7 @@ class NativeShell(
       startLineRelay()
       reportLogTimezone()
       syncLanCapable()
-      refreshBootstrap(true)
+      requestSync("machine", "force", immediate = true)
       refreshStatus(true)
     }, BRIDGE_READY_DELAY_MS)
   }
@@ -659,6 +659,34 @@ class NativeShell(
     mainHandler.post(navRender)
   }
 
+  /**
+   * 统一同步请求的本地合并点。
+   * 用户动作 immediate，后台推送合到一拍。数据域按 kind 区分，scope 只记归属不记数据。
+   * 产物 / 项目 / git 由 Rust 推送落地，这里不再重复拉一次。
+   */
+  private val syncPending = java.util.Collections.synchronizedMap(HashMap<String, String>())
+  private val syncImmediate = java.util.Collections.synchronizedSet(HashSet<String>())
+  private val syncFlush = Runnable {
+    val pending = synchronized(syncPending) { HashMap(syncPending).also { syncPending.clear() } }
+    synchronized(syncImmediate) { syncImmediate.clear() }
+    for ((kind, scope) in pending) {
+      when (kind) {
+        "sessions", "notify" -> refreshSessions(null)
+        "live" -> refreshLive()
+        "machine" -> refreshBootstrap(scope == "force")
+        else -> Unit
+      }
+    }
+  }
+
+  /** 通知壳同步管理方拉一次数据。immediate 用于新建 / 停止 / 回答等用户动作。 */
+  fun requestSync(kind: String, scope: String = "", immediate: Boolean = false) {
+    synchronized(syncPending) { syncPending[kind] = scope }
+    if (immediate) synchronized(syncImmediate) { syncImmediate.add(kind) }
+    mainHandler.removeCallbacks(syncFlush)
+    mainHandler.postDelayed(syncFlush, if (immediate) 0L else 120L)
+  }
+
   private fun openResident(
     serverId: String,
     sessionId: String,
@@ -718,7 +746,7 @@ class NativeShell(
         drawer?.render(snapshot)
         // 等页面把会话钩子挂上再注入；脚本自带重试。
         pool.evaluate(serverId, script)
-        refreshLive()
+        requestSync("live", sessionId, immediate = true)
         applyHostCredits()
       }
     }
@@ -808,7 +836,7 @@ class NativeShell(
     showBootLoading()
     // 快照可能比 bootstrap 先到：那次回调早于这里，等不到第二份就永远不开。
     maybeOpenNativeChatOnBoot()
-    if (nativeBootRestorePending) refreshSessions(null)
+    if (nativeBootRestorePending) requestSync("sessions", currentServerId, immediate = true)
   }
 
   /**
@@ -1259,7 +1287,7 @@ class NativeShell(
     panels.renderSettings()
     // 翻转改了顶栏尺寸：浮窗开着就按新尺寸重铺一次，不等下一拍读数。
     if (isLivePanelOpen()) syncLivePanel()
-    refreshLive()
+    requestSync("live", currentSessionId)
   }
 
   /** 顶栏标题与内/公两行一起重画。所有 render 调用点都走这里，别各写一份参数。 */
@@ -1501,7 +1529,7 @@ class NativeShell(
   override fun saveServer(json: String, done: (String) -> Unit) {
     NativeShellBridge.submit("shell.saveServer", json).whenComplete { raw, err ->
       activity.runOnUiThread { done(if (err != null) "{\"error\":\"$err\"}" else (raw ?: "")) }
-      refreshBootstrap()
+      requestSync("machine", "force", immediate = true)
     }
   }
 
@@ -1510,7 +1538,7 @@ class NativeShell(
       // 删电脑时连设备侧正文一起清，别在手机上留一份没人能打开的会话副本。
       SessionStore.clearServer(id)
       activity.runOnUiThread { done(if (err != null) "{\"error\":\"$err\"}" else (raw ?: "")) }
-      refreshBootstrap()
+      requestSync("machine", "force", immediate = true)
     }
   }
 
@@ -1684,10 +1712,27 @@ class NativeShell(
       // 原生模式桥会回宿主刚建出的会话 id。拿到它就收抽屉、开新会话，
       // 和点抽屉里一条会话走同一条路；不写的话用户只看到抽屉还开着，像没点。
       val sid = try { JSONObject(text).optString("sessionId", "") } catch (_: Throwable) { "" }
+      val title = try { JSONObject(text).optString("workspaceTitle", "") } catch (_: Throwable) { "" }
       activity.runOnUiThread {
         if (sid.isNotEmpty()) {
+          pendingNewSessionId = sid
+          pendingNewSessionTitle = title
           closeDrawer()
           openSessionInMode(serverId, sid)
+          // 新行还没随快照推送到达，先按回包在工作区里补一条空会话，抽屉立刻可见。
+          val row = SessionRow(id = sid, title = "", blank = true, updatedAt = System.currentTimeMillis())
+          snapshot = snapshot.copy(servers = snapshot.servers.map { server ->
+            if (server.id != serverId) server else server.copy(workspaces = server.workspaces.map { ws ->
+              if ((ws.id != workspaceId && ws.path != workspaceId) || ws.sessions.any { it.id == sid }) ws
+              else ws.copy(sessions = ws.sessions + row)
+            })
+          })
+          drawer?.render(snapshot)
+          // 真快照一到就替换乐观行；取数失败也不会让这一行永远留着。
+          requestSync("sessions", serverId, immediate = true)
+          requestSync("live", sid, immediate = true)
+          // 新会话直接进输入态。post 排在 show() 的 UI 投递之后，不会被收起态冲掉。
+          chatView?.post { chatView?.focusForNewSession() }
           // 新会话沿用这台电脑上次的模型：只调既有 models.select，不依赖插件侧状态。
           chatView?.applyRememberedModel(serverId, sid)
           // 模式芯片读宿主给这条新会话的 preset，不用工具名猜。
@@ -1698,7 +1743,7 @@ class NativeShell(
           // 都会被判成跨机器，进度层一直闪。
           currentServerId = serverId
           drawer?.render(snapshot)
-          refreshLive()
+          requestSync("live", "", immediate = true)
           applyHostCredits()
         }
       }
@@ -1764,6 +1809,30 @@ class NativeShell(
     return (servers.firstOrNull { it.id == currentServerId } ?: servers.first()).project
   }
 
+  /** 新建会话回包带的标题。新行还没进快照时，抽屉乐观行与总结条左侧都用这一份。 */
+  private var pendingNewSessionId: String = ""
+  private var pendingNewSessionTitle: String = ""
+
+  /**
+   * 总结条左半区的项目名。
+   * 新建会话还没进会话快照时取回包标题；之后按当前会话所在工作区取标题，
+   * 工作区没有标题再退回路径末段。右侧已经显示分支，左侧不再重复分支。
+   */
+  override fun stripProjectName(sessionId: String): String {
+    if (sessionId.isEmpty()) return ""
+    if (sessionId == pendingNewSessionId && pendingNewSessionTitle.isNotEmpty()) return pendingNewSessionTitle
+    for (server in snapshot.servers) {
+      for (ws in server.workspaces) {
+        if (!ws.sessions.any { it.id == sessionId }) continue
+        val title = ws.title.trim()
+        if (title.isNotEmpty()) return title
+        val fromPath = ws.path.trim().trimEnd('/', '\\').substringAfterLast('/').substringAfterLast('\\')
+        if (fromPath.isNotEmpty()) return fromPath
+      }
+    }
+    return stripProject()?.cwd?.trim()?.trimEnd('/', '\\')?.substringAfterLast('/')?.substringAfterLast('\\') ?: ""
+  }
+
   /**
    * 页面报上「现在看的是哪条会话」。
    *
@@ -1779,6 +1848,7 @@ class NativeShell(
    */
   fun noteCurrentTarget(serverId: String, sessionId: String) {
     if (serverId.isEmpty() || sessionId.isEmpty()) return
+    if (sessionId != pendingNewSessionId) { pendingNewSessionId = ""; pendingNewSessionTitle = "" }
     val changed = serverId != currentServerId || sessionId != currentSessionId
     currentServerId = serverId
     currentSessionId = sessionId
@@ -1786,7 +1856,7 @@ class NativeShell(
       activity.runOnUiThread {
         markSeen(sessionId, updatedAtOf(sessionId))
         renderTopBar()
-        refreshLive()
+        requestSync("live", sessionId, immediate = true)
         // 页面报了新机器：右栏积分按新机器重选。
         applyHostCredits()
       }
@@ -1809,7 +1879,7 @@ class NativeShell(
     currentSessionId = sessionId
     activity.runOnUiThread {
       renderTopBar()
-      refreshLive()
+      requestSync("live", sessionId)
     }
   }
 
@@ -2045,7 +2115,7 @@ class NativeShell(
         }
         done(ok && text.contains("\"notify\":true"))
       }
-      if (ok) refreshSessions(null)
+      if (ok) requestSync("sessions", currentServerId, immediate = true)
     }
   }
 
@@ -2074,7 +2144,7 @@ class NativeShell(
         val applied = Json.bool(Json.parseObject(text), "on", on)
         done(ok && applied)
       }
-      if (ok) refreshSessions(null)
+      if (ok) requestSync("sessions", currentServerId, immediate = true)
     }
   }
 
@@ -2182,7 +2252,7 @@ class NativeShell(
       syncFootChrome()
       syncHome()
     }
-        refreshBootstrap(force = true)
+        requestSync("machine", "force", immediate = true)
       }
     }
   }
@@ -2432,7 +2502,7 @@ class NativeShell(
     pushDrawer(Theme.drawerWidth(activity).toFloat(), ANIM_MS)
     panel.resumeTicker()
     panel.render(snapshot)
-    refreshSessions(null)
+    requestSync("sessions", currentServerId, immediate = true)
     // 同右侧：底栏 ☰、左缘接管条、返回键都从这里开，页面布尔得跟着走。
     evalScript("try{window.__pocketDrawer&&window.__pocketDrawer.sync(true)}catch(e){}")
   }
@@ -2921,7 +2991,7 @@ class NativeShell(
         retryScheduled = false
         if (!bootstrapped) {
           syncLanCapable()
-          refreshBootstrap(true)
+          requestSync("machine", "force", immediate = true)
         }
       }
       is ShellEvent.OpenProgress -> applyOpenProgress(event.raw)

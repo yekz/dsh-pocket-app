@@ -35,7 +35,7 @@ test('归档短路排在统一鉴权之后：不带 PIN 的写请求进不来', 
 test('插件把宿主注册表和会话中枢接到归档 handler', () => {
   assert.match(index, /import \{ createArchiveHandler \} from '\.\/archive\.mjs'/);
   assert.match(index, /archive = internals\.archive \?\? createArchiveHandler\(\{/);
-  assert.match(index, /touch: \(\) => sessionsHub\.touch\(\)/, '归档成功要让会话快照重算');
+  assert.match(index, /touch: \(\) => syncBus\.request\(\{ kind: 'sessions', reason: 'archive' \}\)/, '归档成功要经总线重算会话快照');
   assert.match(index, /^\s+archive,$/m, '归档 handler 要传给 service');
   assert.match(service, /archive = null/);
   assert.match(service, /\.\.\.\(archive \? \{ archive \} : \{\}\)/);

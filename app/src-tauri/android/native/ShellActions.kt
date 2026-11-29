@@ -88,6 +88,8 @@ interface ShellActions {
   fun stripLive(sessionId: String): LiveSnapshot?
   /** 总结条右半区的项目读数：与右侧抽屉同源，按当前机器选一行。 */
   fun stripProject(): ProjectInfo?
+  /** 总结条左半区的项目名：新建回包的标题 → 会话所在工作区 → 工作目录末段。 */
+  fun stripProjectName(sessionId: String): String
   fun isLandscape(): Boolean
   fun setLandscape(on: Boolean)
   fun openExternal(url: String)

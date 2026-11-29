@@ -1501,6 +1501,12 @@ class NativeChatView(private val activity: Activity, private val shell: ShellAct
     }
   }
 
+  /** 新建会话打开后直接进输入态。普通切会话不走这里，免得每次切都弹键盘。 */
+  fun focusForNewSession() {
+    if (!open) return
+    expandComposer()
+  }
+
   /** 点底栏进入输入模式：输入框出现，光标落在输入框并弹键盘；统计行已移入总结条。 */
   private fun expandComposer() {
     if (composerExpanded) return
@@ -4232,12 +4238,13 @@ class NativeChatView(private val activity: Activity, private val shell: ShellAct
    * 插件没观测到这一轮才回退最后一次提问（promptAt）——两处仍报同一个数。
    */
   private fun elapsedText(): String {
-    if (!session.busy) {
+    // 归属门：刚建出的会话还没进快照，上一会话的 busy 与行不能把旧耗时带过来。
+    if (!session.busy || !session.belongsTo(renderedSessionId)) {
       shell.chatElapsed = ""
       return ""
     }
     val row = shell.sessionRow(renderedSessionId)
-    val text = if (row != null && sessionStartOf(row) > 0L) {
+    val text = if (row != null && row.id == renderedSessionId && sessionStartOf(row) > 0L) {
       sessionElapsedText(row, System.currentTimeMillis())
     } else {
       ""
@@ -4249,9 +4256,12 @@ class NativeChatView(private val activity: Activity, private val shell: ShellAct
   private fun updateSummaryElapsed() {
     if (summaryStrip.visibility != View.VISIBLE) return
     val elapsed = elapsedText()
-    summaryGoal.text = elapsed
-    summaryGoal.visibility = if (elapsed.isEmpty()) View.GONE else View.VISIBLE
-    summaryPulse.visibility = summaryGoal.visibility
+    // 左侧没有耗时就写项目名：新会话刚建好时右侧只有分支，左边不该空着。
+    val label = elapsed.ifEmpty { shell.stripProjectName(renderedSessionId) }
+    summaryGoal.text = label
+    summaryGoal.visibility = if (label.isEmpty()) View.GONE else View.VISIBLE
+    summaryGoal.setTextColor(if (elapsed.isEmpty()) palette.muted else palette.ink)
+    summaryPulse.visibility = if (elapsed.isEmpty()) View.GONE else View.VISIBLE
     summaryPulse.setRunning(elapsed.isNotEmpty())
     // 标题前面补分隔点：时长不显示时也不留孤零零的「·」。
     summaryTimelineTitleView.text = when {
@@ -5752,10 +5762,13 @@ class NativeChatView(private val activity: Activity, private val shell: ShellAct
       }
       val err = d.optBoolean("isError", false)
       val out = d.optJSONArray("content")?.optJSONObject(0)?.optString("text", "") ?: ""
-      target.ioOut = target.ioOut ?: addIoBlock(target.detail, "输出")
-      target.ioOut?.text = if (err) "错误：" + out else renderToolOutput(out.ifEmpty { "{ }" })
-      target.prev.text = summary.ifEmpty { label }
-      finishRow(target)
+      // 子调用也走统一卡：read_image 的结果里带 image 块时，图直接画在子行，
+      // 不再把 <path>…<type>image</type> 信封当输出摊给用户。
+      applyToolResult(
+        target, name, args?.toString() ?: "", out, "",
+        if (err) out else "", label,
+        images = toolImageRefs(d.optJSONArray("content")),
+      )
     }
     scrollDown()
   }

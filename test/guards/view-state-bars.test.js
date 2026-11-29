@@ -46,7 +46,7 @@ test('onViewState 只投影状态，统一刷新由 nav ack 后的一次调度�
   assert.doesNotMatch(bars, /footBar/, '底栏已移除，统一刷新不再包含它');
   assert.match(bars, /drawer\?\.render\(snapshot\)/, '统一刷新要包含会话抽屉');
   assert.match(bars, /panels\.renderSettings\(\)/, '统一刷新要包含设置面板');
-  assert.match(bars, /refreshLive\(\)/, '统一刷新要包含实时计数轮询');
+  assert.match(bars, /requestSync\("live"/, '统一刷新要经同步入口补实时计数');
 });
 
 test('nav 事件解析 ViewState 后送进统一回调', () => {

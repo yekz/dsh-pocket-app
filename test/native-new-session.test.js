@@ -57,9 +57,23 @@ test('POST 合法 id 调宿主 sessionController.create 并回新会话 id', asy
   const res = fakeRes();
   await handler.handleRequest(fakeReq({ body: JSON.stringify({ workspaceId: 'ws-1' }) }), res);
   assert.equal(res.status, 200);
-  assert.deepEqual(JSON.parse(res.body), { ok: true, sessionId: 'session-fresh' });
+  assert.deepEqual(JSON.parse(res.body), { ok: true, sessionId: 'session-fresh', workspaceTitle: '' });
   assert.deepEqual(calls, [{ workspaceId: 'ws-1' }], '必须把工作区 id 交给宿主');
   assert.equal(touched, 1, '建完要让会话中枢重画，抽屉才拿得到新行');
+});
+
+test('回包带上工作区标题，取不到标题也不让建会话失败', async () => {
+  const handler = createNewSessionHandler({
+    ctx: { get: () => ({ create: async () => ({ sessionId: 's-2' }) }) },
+    workspaceTitleOf: async (id) => (id === 'ws-2' ? 'dsh-pocket' : ''),
+    touch: () => {},
+  });
+  const good = fakeRes();
+  await handler.handleRequest(fakeReq({ body: JSON.stringify({ workspaceId: 'ws-2' }) }), good);
+  assert.equal(JSON.parse(good.body).workspaceTitle, 'dsh-pocket', '外壳据此在总结条左侧与抽屉补一行');
+  const missing = fakeRes();
+  await handler.handleRequest(fakeReq({ body: JSON.stringify({ workspaceId: 'ws-3' }) }), missing);
+  assert.equal(JSON.parse(missing.body).workspaceTitle, '', '标题取不到要回空串，不影响建会话');
 });
 
 test('GET 与别的路径不建会话', async () => {
@@ -130,7 +144,7 @@ test('新会话建完默认开启智能体团队', async () => {
   const res = fakeRes();
   await handler.handleRequest(fakeReq({ body: JSON.stringify({ workspaceId: 'ws-1' }) }), res);
   assert.equal(res.status, 200);
-  assert.deepEqual(JSON.parse(res.body), { ok: true, sessionId: 'session-fresh' });
+  assert.deepEqual(JSON.parse(res.body), { ok: true, sessionId: 'session-fresh', workspaceTitle: '' });
   assert.deepEqual(calls, [[agent, true]], 'App 新建的会话默认开启团队');
 });
 
@@ -158,7 +172,7 @@ test('宿主没装团队服务时建会话照常成功', async () => {
   const res = fakeRes();
   await createNewSessionHandler({ ctx }).handleRequest(fakeReq({ body: JSON.stringify({ workspaceId: 'ws-1' }) }), res);
   assert.equal(res.status, 200);
-  assert.deepEqual(JSON.parse(res.body), { ok: true, sessionId: 's-x' });
+  assert.deepEqual(JSON.parse(res.body), { ok: true, sessionId: 's-x', workspaceTitle: '' });
 });
 
 test('preset id 只接受可见字符与合理长度', () => {
