@@ -2789,11 +2789,10 @@ class NativeChatView(private val activity: Activity, private val shell: ShellAct
     } else {
       null
     }
-    val row = merged ?: addRow(turn, kindFromToolName(name), toolPreview(name, args), label, container).apply {
+    val row = merged ?: addRow(turn, kindFromToolName(name), toolPreview(name, args), label,
+      container, indent = indent).apply {
       lastToolRows[name] = this
       if (callId.isNotEmpty()) callIdRows[callId] = this
-      // 子工具唯一区别：左侧缩进。不加前缀、不加竖线、不嵌套进父行。
-      if (indent) rowView.setPadding(Theme.dp(activity, DETAIL_INSET_DP), rowView.paddingTop, 0, rowView.paddingBottom)
     }
     // 在途调用：历史里只有 tool/call，没有 tool/result。别走结果渲染，否则一见面就收束：
     // 没有呼吸点、没有读秒，预览还会被参数造出的假摘要顶掉（「0 在跑 · 1位」）。
@@ -3091,10 +3090,15 @@ class NativeChatView(private val activity: Activity, private val shell: ShellAct
     val pending = if (resultCallId.isNotEmpty()) pendingToolRows.remove(resultCallId) else null
     // 认领到在途行时不需要实时轮：凭空开一轮只会在消息区尾部留一条空行。
     val turn = liveTurn ?: if (pending == null) newTurn() else null
-    val key = if (turn != null && pending == null) {
-      renderState.pickResultKey(turn.state, turn.toolRows.keys)
-    } else {
-      ""
+    // 子工具已经进了同一个 toolRows：结果自带 callId 时精确认领，
+    // 不再让「第一个没结束的键」把父结果塞进子行。
+    val exactKey = if (turn != null && pending == null && resultCallId.isNotEmpty()
+      && turn.toolRows.containsKey(resultCallId)) resultCallId else ""
+    if (exactKey.isNotEmpty() && turn != null) renderState.markToolDone(turn.state, exactKey)
+    val key = when {
+      exactKey.isNotEmpty() -> exactKey
+      turn != null && pending == null -> renderState.pickResultKey(turn.state, turn.toolRows.keys)
+      else -> ""
     }
     val turnArgs = turn?.toolArgsById?.get(key)?.toString() ?: turn?.toolArgs?.toString() ?: ""
     val args = pending?.args ?: turnArgs
@@ -3124,7 +3128,7 @@ class NativeChatView(private val activity: Activity, private val shell: ShellAct
       ?: turn?.toolNamesById?.get(key) ?: name.ifEmpty { turn?.currentToolName ?: "" }
     // 结果渲染（含 read/diff 判定、卡片、收束）与历史共用统一入口。
     // 父工具摘要常把子调用结果再带一份：子行已经画过的图不再画到父行。
-    val claimed = turn?.subRows?.values?.flatMap { it.imageIds }?.toSet().orEmpty()
+    val claimed = turn?.toolRows?.values?.filter { it.isSubTool }?.flatMap { it.imageIds }?.toSet().orEmpty()
     val images = toolImageRefs(message?.optJSONArray("content"))
       .filterNot { claimed.contains(it.optString("attachmentId", "")) }
     applyToolResult(row, toolName, args, resultText, diff, error, toolTitle(toolName), images = images)
@@ -3150,7 +3154,7 @@ class NativeChatView(private val activity: Activity, private val shell: ShellAct
 
   private fun addRow(
     turn: Turn, kind: String, preview: String, labelOverride: String? = null,
-    container: LinearLayout? = null, showIcon: Boolean = true,
+    container: LinearLayout? = null, showIcon: Boolean = true, indent: Boolean = false,
   ): Row {
     val host = container ?: turn.rowsBox
     val label = labelOverride ?: when (kind) {
@@ -3240,6 +3244,11 @@ class NativeChatView(private val activity: Activity, private val shell: ShellAct
       setPadding(Theme.dp(activity, DETAIL_INSET_DP), 0, 0, Theme.dp(activity, GAP_XS))
     }
     val row = Row(kind, rowView, labelView, prev, diffStat, dur, detail)
+    // 子工具的唯一差别：建行时多一段左缩进。其余渲染路径与普通工具完全相同。
+    row.isSubTool = indent
+    if (indent) {
+      rowView.setPadding(Theme.dp(activity, DETAIL_INSET_DP), rowView.paddingTop, 0, rowView.paddingBottom)
+    }
     row.pulse = pulseDot
     rowView.setOnClickListener {
       val opening = detail.visibility != View.VISIBLE
@@ -3342,7 +3351,7 @@ class NativeChatView(private val activity: Activity, private val shell: ShellAct
     scheduleFlush()
   }
 
-  private fun ensureTool(turn: Turn, callId: String = ""): Row {
+  private fun ensureTool(turn: Turn, callId: String = "", indent: Boolean = false): Row {
     val key = callId.ifEmpty { turn.currentToolName }
     turn.toolRows[key]?.let {
       turn.toolRow = it
@@ -3352,7 +3361,7 @@ class NativeChatView(private val activity: Activity, private val shell: ShellAct
     }
     val name = turn.toolNamesById[key] ?: turn.currentToolName
     // 前面已经有「工具」标签，预览再写「工具调用」就成了「工具 工具调用」。
-    val row = addRow(turn, kindFromToolName(name), name.ifEmpty { "调用" }, toolTitle(name))
+    val row = addRow(turn, kindFromToolName(name), name.ifEmpty { "调用" }, toolTitle(name), indent = indent)
     addIoCard(row)
     // 工具行默认收起，用户点行才展开明细。
     turn.toolRows[key] = row
@@ -5738,38 +5747,40 @@ class NativeChatView(private val activity: Activity, private val shell: ShellAct
    * 子调用（tool/ptc-dispatch*）：宿主把 run_code 内部的 get_goal 等按 subCallId 嵌在父行下。
    * arguments 已是解析好的对象，折叠行用 toolTitle 显示子工具标题。
    */
+  /**
+   * 子调用（tool/ptc-dispatch*）：与普通工具共用 toolRows 键空间、参数表和结果渲染，
+   * 唯一差别是建行时多一段缩进（Row.isSubTool）。
+   */
   private fun handleSubCall(data: JSONObject?, done: Boolean) {
     val d = data ?: return
     val subId = d.optString("subCallId", "")
     val name = d.optString("name", "")
     if (subId.isEmpty() && name.isEmpty()) return
     val turn = currentTurn()
-    val args = d.optJSONObject("arguments")
-    val summary = if (args != null) toolPreview(name, args.toString()) else ""
+    val argsStr = d.optJSONObject("arguments")?.toString().orEmpty()
     val label = toolTitle(name)
-    var row = turn.subRows[subId]
-    if (row == null && !done) {
-      row = addRow(turn, kindFromToolName(name), summary, label)
-      row.rowView.setPadding(Theme.dp(activity, DETAIL_INSET_DP), row.rowView.paddingTop, 0, row.rowView.paddingBottom)
-      turn.subRows[subId] = row
-    }
-    if (done) {
-      val target = turn.subRows[subId] ?: run {
-        val created = addRow(turn, kindFromToolName(name), summary, label)
-        created.rowView.setPadding(Theme.dp(activity, DETAIL_INSET_DP), created.rowView.paddingTop, 0, created.rowView.paddingBottom)
-        turn.subRows[subId] = created
-        created
+    val row = ensureTool(turn, subId, indent = true)
+    if (name.isNotEmpty()) renderState.setToolName(turn.state, subId, name)
+    if (!done) {
+      if (argsStr.isNotEmpty()) {
+        turn.toolArgsById[subId] = StringBuilder(argsStr)
+        row.prev.text = toolPreview(name, argsStr).ifEmpty { label }
       }
-      val err = d.optBoolean("isError", false)
-      val out = d.optJSONArray("content")?.optJSONObject(0)?.optString("text", "") ?: ""
-      // 子调用也走统一卡：read_image 的结果里带 image 块时，图直接画在子行，
-      // 不再把 <path>…<type>image</type> 信封当输出摊给用户。
-      applyToolResult(
-        target, name, args?.toString() ?: "", out, "",
-        if (err) out else "", label,
-        images = toolImageRefs(d.optJSONArray("content")),
-      )
+      scrollDown()
+      return
     }
+    val toolName = turn.toolNamesById[subId] ?: name
+    val args = turn.toolArgsById[subId]?.toString().orEmpty().ifEmpty { argsStr }
+    val err = d.optBoolean("isError", false)
+    val out = textOfContent(d.optJSONArray("content"))
+      ?: d.optJSONArray("content")?.optJSONObject(0)?.optString("text", "")
+      ?: ""
+    renderState.markToolDone(turn.state, subId)
+    applyToolResult(
+      row, toolName, args, out, diffFromMeta(d.optJSONObject("meta")),
+      if (err) out else "", toolTitle(toolName),
+      images = toolImageRefs(d.optJSONArray("content")),
+    )
     scrollDown()
   }
 

@@ -18,5 +18,5 @@ test('sub 块传 indent=true，普通工具 indent=false，用缩进区分', () 
   assert.match(sub, /indent = true/, 'sub 块带缩进');
   assert.match(fn, /else -> addToolRow\([^)]*indent = false/, '普通工具不缩进');
   assert.match(view, /indent: Boolean = false/, 'addToolRow 有 indent 开关');
-  assert.match(view, /if \(indent\) rowView\.setPadding\(Theme\.dp\(activity, DETAIL_INSET_DP\)/, '缩进用 DETAIL_INSET_DP');
+  assert.match(view, /if \(indent\) \{[\s\S]{0,120}?DETAIL_INSET_DP/, '缩进在 addRow 里统一加，用 DETAIL_INSET_DP');
 });

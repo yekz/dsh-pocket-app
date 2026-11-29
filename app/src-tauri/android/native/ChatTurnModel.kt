@@ -42,6 +42,8 @@ import android.widget.TextView
     var toolCard: LinearLayout? = null
     /** 工具结果里的图片条：读取图片这类工具把图直接画在明细顶部，重复回调只建一次。 */
     var imagesBox: LinearLayout? = null
+    /** 子工具行：唯一作用是在建行时多一段左缩进，渲染路径与普通工具完全相同。 */
+    var isSubTool: Boolean = false
     /** 这一行已经认领的图片 id：父行据此避开子调用已经画过的同一张图。 */
     var imageIds: Set<String> = emptySet()
     /** 调用块与结果块分两次到达时，保留上一次解析出的任务数据。 */
@@ -82,8 +84,6 @@ import android.widget.TextView
     var toolRow: Row? = null
     /** 同一轮可有几个工具调用：按 chunk.id（= tool/call.callId）分行，结果按同一 callId 回填。 */
     val toolRows = LinkedHashMap<String, Row>()
-    /** 子调用（tool/ptc-dispatch）按 subCallId 追踪，嵌在父工具行详情里独立展开。 */
-    val subRows = HashMap<String, Row>()
 
     /**
      * 一轮的纯状态（脏标记、文本、工具映射、游标等）。委托转发保留原有 `turn.xxx` 调用点，

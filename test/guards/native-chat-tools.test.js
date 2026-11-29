@@ -45,7 +45,7 @@ test('toolTitle 覆盖新版插件工具且键不重复', () => {
 test('onFrame 分派子调用 ptc-dispatch 事件', () => {
   assert.ok(chat.includes('"tool/ptc-dispatch-start"'), '要处理子调用开始');
   assert.ok(chat.includes('"tool/ptc-dispatch"'), '要处理子调用结果');
-  assert.ok(chat.includes('subRows'), '要按 subCallId 追踪子行');
+  assert.ok(chat.includes('subId, indent = true'), '子行进同一键空间，只多缩进');
 });
 
 test('折叠行标签用工具标题，不是笼统的「工具」', () => {

@@ -19,5 +19,5 @@ test('工具行统一画图标，子工具不特殊关图标', () => {
 
 test('子工具只有缩进差异', () => {
   assert.doesNotMatch(view, /↳/, '无 ↳ 前缀');
-  assert.match(view, /if \(indent\) rowView\.setPadding/, '子工具缩进');
+  assert.match(view, /if \(indent\) \{[\s\S]{0,120}?rowView\.setPadding/, '子工具缩进只在建行处');
 });

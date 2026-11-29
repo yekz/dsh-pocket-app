@@ -75,6 +75,11 @@ internal class ChatRenderState {
    * 结果回填：按到达顺序选第一张未完成的结果行，标记完成，返回 callId。
    * keys 由 View 传入（toolRows 含 Row/View 引用，留在 View 侧），done 集合在 state 里。
    */
+  /** 结果自带 callId 时精确标记完成，不靠到达顺序猜。 */
+  fun markToolDone(state: ChatTurnState, callId: String) {
+    if (callId.isNotEmpty()) state.toolDone.add(callId)
+  }
+
   fun pickResultKey(state: ChatTurnState, keys: Collection<String>): String {
     val key = keys.firstOrNull { !state.toolDone.contains(it) }
       ?: keys.lastOrNull()
