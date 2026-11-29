@@ -107,7 +107,7 @@ test('点图看大图：可翻页、越界不动，关闭时只回收对话框�
   // stepSessionImage 是单行表达式体：bodyOf 抓不到花括号，直接看声明行。
   assert.match(chatView, /private fun stepSessionImage\([^)]*\) = selectSessionImage\(/, '翻页走统一的换张入口');
   const select = bodyOf(chatView, 'private fun selectSessionImage(');
-  assert.match(select, /if \(index < 0 \|\| index >= sessionImages\.size\) return/, '越界不动');
+  assert.match(select, /if \(index < 0 \|\| index >= viewerRefs\.size\) return/, '越界按查看器当前清单判');
   assert.match(select, /refreshSessionViewer\(/, '换张只刷新当前 Dialog，不重开');
   assert.match(bodyOf(chatView, 'private fun refreshSessionViewer('), /decodeFull\(/, '大图复用已有采样解码');
   assert.match(viewer, /recycle\(\)/, '关闭时回收对话框独占位图');

@@ -46,7 +46,7 @@ test('图片引用判据与图片条同口径：type=image 或 image/* 的 type=
 
 test('图片画在明细顶部、默认展开，不再只留一行路径文本', () => {
   const apply = bodyOf(chatView, 'private fun applyToolResult(');
-  assert.match(apply, /images\.isNotEmpty\(\) -> \{\s*renderToolImages\(row, images\)/, '有图先铺图，不落到通用 IO 卡');
+  assert.match(apply, /images\.isNotEmpty\(\) -> \{[\s\S]{0,160}?renderToolImages\(row, images\)/, '有图先铺图，不落到通用 IO 卡');
   assert.match(apply, /if \(images\.isNotEmpty\(\)\)[\s\S]{0,220}?row\.userOpen = true/, '有图直接展开明细');
   const render = bodyOf(chatView, 'private fun renderToolImages(');
   assert.match(render, /ToolImageCard\.container\(/, '图片条容器来自 ToolImageCard');
@@ -68,8 +68,25 @@ test('版式与会话图片条同源：FIT_CENTER、按宽高比定宽、圆角�
   assert.match(card, /Theme\.rounded\(palette\.inset, Theme\.dp\(activity, RADIUS_DP\)\.toFloat\(\)\)/, '底与圆角跟图片条一致');
 });
 
-test('点工具图打开会话查看器，引用不在清单里时保持静态', () => {
+test('自渲染图片卡撤掉通用 IO 卡，不给原始 JSON 信封留位置', () => {
+  const apply = bodyOf(chatView, 'private fun applyToolResult(');
+  assert.match(apply, /images\.isNotEmpty\(\) -> \{[\s\S]{0,240}?clearIoCard\(row\)/,
+    '有图先撤掉流式攒下的输入输出卡');
+  const clear = bodyOf(chatView, 'private fun clearIoCard(');
+  assert.match(clear, /row\.ioCard\?\.let \{ row\.detail\.removeView\(it\) \}/, '撤掉卡容器');
+  assert.match(clear, /row\.ioIn = null/, '清输入引用');
+  assert.match(clear, /row\.ioOut = null/, '清输出引用');
+  assert.doesNotMatch(clear, /addIoBlock/, '不新建任何卡');
+});
+
+test('点工具图直接开查看器：用这次工具结果的引用，不依赖会话图片条', () => {
   const render = bodyOf(chatView, 'private fun renderToolImages(');
-  assert.match(render, /sessionImages\.indexOfFirst/, '按 attachmentId 在会话清单里找下标');
-  assert.match(render, /showSessionImage\(at\)/, '找到就开现有全屏查看器');
+  assert.match(render, /showSessionImage\(index, images\)/, '把工具自己的图片清单交给查看器');
+  assert.doesNotMatch(render, /sessionImages\.indexOfFirst/, '不再依赖会话图片条里有没有这张');
+  const show = bodyOf(chatView, 'private fun showSessionImage(');
+  assert.match(show, /viewerRefs = refs/, '查看器记住这次的引用清单');
+  assert.match(show, /refs\.isEmpty\(\)/, '空清单不开窗');
+  assert.match(bodyOf(chatView, 'private fun selectSessionImage('), /viewerRefs\.size/, '翻页按当前清单越界');
+  assert.match(bodyOf(chatView, 'private fun refreshSessionViewer('), /viewerRefs/, '换张按当前清单取字节');
+  assert.match(bodyOf(chatView, 'private fun renderViewerStrip('), /viewerRefs/, '图片带按当前清单画');
 });

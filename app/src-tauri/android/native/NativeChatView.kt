@@ -319,6 +319,8 @@ class NativeChatView(private val activity: Activity, private val shell: ShellAct
   private lateinit var attachStrip: LinearLayout
   /** 当前会话产出的图片引用（history 的 images）。与待发附件分开：点按看大图，不移除。 */
   private val sessionImages = ArrayList<JSONObject>()
+  /** 查看器当前翻的不是会话图条本身：工具结果里的图用本次工具自己的清单。 */
+  private var viewerRefs: List<JSONObject> = emptyList()
   /** attachmentId → 缩略图：只在本会话内复用，换会话清掉，不回收还挂在图条上的位图。 */
   private val sessionThumbs = HashMap<String, Bitmap>()
   /** 外层 FrameLayout 让 +N 角标压在横向滚动区右侧，不占滚动内容的位置。 */
@@ -2607,8 +2609,10 @@ class NativeChatView(private val activity: Activity, private val shell: ShellAct
     }.ifEmpty { "{ }" }
     val build = {
       when {
-        // 结果里有图：图就是这一步的产出，先把图铺出来，原始信封不再摊给用户。
+        // 结果里有图：图就是这一步的产出。先撤掉流式攒下的通用 IO 卡，
+        // 再把图铺出来——原始入参与信封正文都不该压在图片下面。
         images.isNotEmpty() -> {
+          clearIoCard(row)
           renderToolImages(row, images)
           if (error.isNotEmpty()) row.detail.addView(toolErrorRow(error))
         }
@@ -2709,8 +2713,8 @@ class NativeChatView(private val activity: Activity, private val shell: ShellAct
           activity, palette, cached,
           "工具图片 " + ref.optString("name", "").ifEmpty { id.take(8) },
         ) {
-          val at = sessionImages.indexOfFirst { it.optString("attachmentId", "") == id }
-          if (at >= 0) showSessionImage(at)
+          // 工具图未必在会话图条里（图条只收 30 张正文图），按本次工具自己的清单开窗。
+          showSessionImage(index, images)
         }
         box.addView(view, ToolImageCard.params(activity, cached, index > 0))
         if (cached != null) continue
@@ -3400,6 +3404,19 @@ class NativeChatView(private val activity: Activity, private val shell: ShellAct
    * 专门渲染（diff / read）替代通用输入/输出：撤掉流式攒下的卡或两块，只留一张专用卡。
    * 历史结果块合并进调用行时也会走到这里，所以按视图移除而不是只清引用。
    */
+  /**
+   * 自渲染卡接管这一行时，撤掉流式攒下的通用入参/输出卡。
+   * 只删视图不清 [Row.card]：专用卡由各自分支按需新建，这里不凭空造一张空卡。
+   */
+  private fun clearIoCard(row: Row) {
+    row.ioCard?.let { row.detail.removeView(it) }
+    row.ioIn?.let { row.detail.removeView(it) }
+    row.ioOut?.let { row.detail.removeView(it) }
+    row.ioIn = null
+    row.ioOut = null
+    row.ioCard = null
+  }
+
   private fun useSpecialCard(row: Row) {
     row.ioCard?.let { row.detail.removeView(it) }
     row.ioIn?.let { row.detail.removeView(it) }
@@ -4444,9 +4461,14 @@ class NativeChatView(private val activity: Activity, private val shell: ShellAct
     }
   }
 
-  /** 点会话图条看大图：整屏 Dialog + 前后翻页，Esc / 返回键先收它。 */
-  private fun showSessionImage(index: Int) {
-    if (sessionImages.isEmpty() || index !in sessionImages.indices) return
+  /**
+   * 看大图：整屏 Dialog + 前后翻页，Esc / 返回键先收它。
+   * [refs] 缺省是会话图条；工具结果里的图传本次工具自己的清单，
+   * 这样即使图条没收到这张，点击也能放大。
+   */
+  private fun showSessionImage(index: Int, refs: List<JSONObject> = sessionImages) {
+    if (refs.isEmpty() || index !in refs.indices) return
+    viewerRefs = refs
     closeSessionImageDialog()
     sessionImageIndex = index
     val dialog = Dialog(activity)
@@ -4538,7 +4560,7 @@ class NativeChatView(private val activity: Activity, private val shell: ShellAct
 
   /** 查看器内换张：越界不动，只换内容与图片带高亮，不重建 Dialog。 */
   private fun selectSessionImage(index: Int) {
-    if (index < 0 || index >= sessionImages.size) return
+    if (index < 0 || index >= viewerRefs.size) return
     sessionImageIndex = index
     sessionImageDialog?.let { refreshSessionViewer(it) }
   }
@@ -4547,8 +4569,8 @@ class NativeChatView(private val activity: Activity, private val shell: ShellAct
   private fun refreshSessionViewer(dialog: Dialog) {
     val sessionId = renderedSessionId
     val gen = ++sessionViewerGen
-    val ref = sessionImages.getOrNull(sessionImageIndex) ?: return
-    sessionViewerCounter?.text = (sessionImageIndex + 1).toString() + " / " + sessionImages.size.toString()
+    val ref = viewerRefs.getOrNull(sessionImageIndex) ?: return
+    sessionViewerCounter?.text = (sessionImageIndex + 1).toString() + " / " + viewerRefs.size.toString()
     sessionThumbs[ref.optString("attachmentId", "")]?.let { sessionViewerPicture?.setImageBitmap(it) }
     renderViewerStrip()
     NativeAttachment.fetch(shell.relayPort, sessionId, ref) { dataUrl ->
@@ -4584,7 +4606,7 @@ class NativeChatView(private val activity: Activity, private val shell: ShellAct
     val row = viewerStripRow ?: return
     row.removeAllViews()
     val stripHeightPx = Theme.dp(activity, VIEWER_STRIP_HEIGHT_DP)
-    for ((index, ref) in sessionImages.withIndex()) {
+    for ((index, ref) in viewerRefs.withIndex()) {
       val id = ref.optString("attachmentId", "")
       val cached = sessionThumbs[id]
       val active = index == sessionImageIndex
