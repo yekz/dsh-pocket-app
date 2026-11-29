@@ -838,7 +838,14 @@ class NativeChatView(private val activity: Activity, private val shell: ShellAct
           Theme.dp(activity, SUMMARY_SIDE_DP), Theme.dp(activity, 10f),
           Theme.dp(activity, SUMMARY_SIDE_DP), Theme.dp(activity, 2f),
         )
-        val leftColumn = LinearLayout(activity).apply { orientation = LinearLayout.VERTICAL }
+        // 左列整块是浮窗入口：标题、计数与它们之间的空白都算，不用非得点中文字。
+        val leftColumn = LinearLayout(activity).apply {
+          orientation = LinearLayout.VERTICAL
+          isClickable = true
+          isFocusable = true
+          contentDescription = "本轮任务与子代理，点按查看详情"
+          setOnClickListener { toggleSummaryLivePanel() }
+        }
         // 第一行拆成两段：时长是数字，用等宽；标题是文字，用常规字重。混在一格里字宽会跳。
         val titleRow = LinearLayout(activity).apply {
           orientation = LinearLayout.HORIZONTAL
@@ -996,13 +1003,7 @@ class NativeChatView(private val activity: Activity, private val shell: ShellAct
         gravity = Gravity.END or Gravity.CENTER_VERTICAL
       })
     }
-    // 左半读数组开浮窗；右半整列在构造时已绑定开抽屉，空 git 也能点。
-    // 数据没画出来时 summaryStrip 为 GONE，两个入口都不响应。
-    summaryGoal.setOnClickListener { toggleSummaryLivePanel() }
-    summaryTimelineTitleView.setOnClickListener { toggleSummaryLivePanel() }
-    summaryCounts.setOnClickListener { toggleSummaryLivePanel() }
-    summaryTimelineCount.setOnClickListener { toggleSummaryLivePanel() }
-    summaryAgentCount.setOnClickListener { toggleSummaryLivePanel() }
+    // 左列整块在构造时已绑定开浮窗，右列整块绑定开抽屉；这里不再逐段挂监听。
     summaryStrip.addView(sessionImageStrip, LinearLayout.LayoutParams(
       ViewGroup.LayoutParams.MATCH_PARENT, ViewGroup.LayoutParams.WRAP_CONTENT,
     ))
@@ -2585,7 +2586,11 @@ class NativeChatView(private val activity: Activity, private val shell: ShellAct
     val jobTool = ToolCallCard.isJobTool(name)
     // 终端类结果（读取任务输出 / 读取终端等）单独成卡：结果是一段终端文本 + 尾部元信息。
     val ptyTool = ToolCallCard.isPtyTool(name)
-    var timeline = if (ToolCallCard.isTimelineTool(name) || subagentTool || messageTool || goalTool || deliverTool || jobTool || ptyTool) {
+    // 提问工具的题目与选择各有语义，别把 questions/answers 两段 JSON 摊在聊天里。
+    val askTool = ToolCallCard.isAskTool(name)
+    var timeline = if (askTool) {
+      ToolCallCard.parseAsk(args, output, label)
+    } else if (ToolCallCard.isTimelineTool(name) || subagentTool || messageTool || goalTool || deliverTool || jobTool || ptyTool) {
       ToolCallCard.parse(args, output, label, subagentTool, goalTool, deliverTool, createTree, jobTool, messageTool, ptyTool)
     } else null
     // 历史回放也按顺序写缓存：同一棵树前一次更新的读数就是这一次的旧值。
@@ -2602,7 +2607,7 @@ class NativeChatView(private val activity: Activity, private val shell: ShellAct
     }
     // 只有真拿到结果才用卡片摘要顶掉预览。没有结果时卡片是从参数里推的，
     // 顶上去就会变成假读数：等待消息的参数只有超时，摘要却写着「0 在跑 · 1位」。
-    if (cardData != null && (output.isNotEmpty() || diff.isNotEmpty() || error.isNotEmpty())) {
+    if (cardData != null && (output.isNotEmpty() || diff.isNotEmpty() || error.isNotEmpty()) && !askTool) {
       row.prev.text = cardData.summary.ifEmpty { label }
       // 失败结果整行转失败色：折叠态也要一眼看出这次调用没成功。
       row.prev.setTextColor(if (cardData.failed) palette.blocked else palette.muted)
@@ -2790,9 +2795,19 @@ class NativeChatView(private val activity: Activity, private val shell: ShellAct
       row.isHistory = false
       row.streaming = true
       row.startedAt = if (startMs > 0L) startMs else System.currentTimeMillis()
-      // 等结果时点开要能看到这次调用发了什么；结果到达后卡片会替掉这张 IO 卡。
-      addIoCard(row)
-      if (args.isNotEmpty()) row.ioIn?.text = renderToolInput(name, args)
+      // 提问工具等待时先画题目卡；结果到达后同一行改写成已回答。
+      // 其它工具保留通用 IO 卡，点开能看到这次调用发了什么。
+      val askData = if (ToolCallCard.isAskTool(name)) ToolCallCard.parseAsk(args, "", label) else null
+      if (askData?.hasData == true) {
+        row.timelineData = askData
+        row.prev.text = askData.tasks.firstOrNull()?.title.orEmpty().ifEmpty { label }
+        row.userOpen = true
+        row.detail.visibility = View.VISIBLE
+        renderToolCallCard(row, askData, label)
+      } else {
+        addIoCard(row)
+        if (args.isNotEmpty()) row.ioIn?.text = renderToolInput(name, args)
+      }
       row.detailBuilt = true
       markRowRunning(turn, row)
       if (callId.isNotEmpty()) pendingToolRows[callId] = PendingToolRow(name, args, row)
@@ -3485,6 +3500,7 @@ class NativeChatView(private val activity: Activity, private val shell: ShellAct
       ToolCardKind.JOB -> renderJobCard(data, label)
       ToolCardKind.PTY -> renderPtyCard(data, label)
       ToolCardKind.TREE_CREATE -> renderTreeCreateCard(data, label)
+      ToolCardKind.ASK -> renderAskCard(data, label)
     }
     row.detail.addView(body, LinearLayout.LayoutParams(
       ViewGroup.LayoutParams.MATCH_PARENT, ViewGroup.LayoutParams.WRAP_CONTENT,
@@ -3714,6 +3730,54 @@ class NativeChatView(private val activity: Activity, private val shell: ShellAct
         text = msg.note
       }, LinearLayout.LayoutParams(ViewGroup.LayoutParams.MATCH_PARENT,
         ViewGroup.LayoutParams.WRAP_CONTENT).apply { topMargin = Theme.dp(activity, 6f) })
+    }
+    return card
+  }
+
+  /**
+   * 提问工具卡：卡头两态，卡内逐题画题目与已选答案。
+   * 等待期间也能看到问了什么；结果到达后同一张卡改写为「已回答」，不另起一张。
+   */
+  private fun renderAskCard(data: ToolCallCardData, label: String): LinearLayout {
+    val (card, _) = toolCardShell(label.ifEmpty { "提问" }, data.summary)
+    if (data.tasks.isEmpty()) {
+      card.addView(toolEmptyRow("需要你的确认"))
+      return card
+    }
+    for (task in data.tasks) {
+      val answered = task.status == "done"
+      val tone = if (answered) palette.done else palette.clay
+      val head = LinearLayout(activity).apply {
+        orientation = LinearLayout.HORIZONTAL
+        gravity = Gravity.CENTER_VERTICAL
+        setPadding(0, Theme.dp(activity, 7f), 0, 0)
+      }
+      head.addView(View(activity).apply {
+        background = Theme.rounded(tone, Theme.dp(activity, 3f).toFloat())
+      }, LinearLayout.LayoutParams(Theme.dp(activity, 7f), Theme.dp(activity, 7f)))
+      head.addView(Theme.text(activity, 11.5f, palette.ink2).apply {
+        text = task.title
+        maxLines = 4
+        ellipsize = TextUtils.TruncateAt.END
+      }, LinearLayout.LayoutParams(0, ViewGroup.LayoutParams.WRAP_CONTENT, 1f).apply {
+        leftMargin = Theme.dp(activity, 8f)
+      })
+      head.addView(Theme.text(activity, 10f, tone).apply {
+        text = task.statusText
+        maxLines = 1
+      }, LinearLayout.LayoutParams(ViewGroup.LayoutParams.WRAP_CONTENT,
+        ViewGroup.LayoutParams.WRAP_CONTENT).apply { leftMargin = Theme.dp(activity, 6f) })
+      card.addView(head, LinearLayout.LayoutParams(ViewGroup.LayoutParams.MATCH_PARENT,
+        ViewGroup.LayoutParams.WRAP_CONTENT))
+      if (task.note.isNotEmpty()) {
+        card.addView(Theme.text(activity, 11f, if (answered) palette.ink2 else palette.faint).apply {
+          text = task.note
+        }, LinearLayout.LayoutParams(ViewGroup.LayoutParams.MATCH_PARENT,
+          ViewGroup.LayoutParams.WRAP_CONTENT).apply {
+          topMargin = Theme.dp(activity, 4f)
+          leftMargin = Theme.dp(activity, 15f)
+        })
+      }
     }
     return card
   }
@@ -4013,6 +4077,25 @@ class NativeChatView(private val activity: Activity, private val shell: ShellAct
 
 
 
+
+  /**
+   * 流式参数先读到题目时就把提问行换成待答卡。JSON 还没流完整时解析不出题目，
+   * 留着通用 IO 卡；每次参数变化才重建，避免逐字刷新把卡片反复掀掉。
+   */
+  private fun refreshAskCards(turn: Turn) {
+    for ((callId, row) in turn.toolRows) {
+      val args = turn.toolArgsById[callId]?.toString().orEmpty()
+      val name = turn.toolNamesById[callId].orEmpty().ifEmpty { turn.currentToolName }
+      if (!ToolCallCard.isAskTool(name)) continue
+      val data = ToolCallCard.parseAsk(args, "", name)
+      if (!data.hasData || data == row.timelineData) continue
+      row.timelineData = data
+      row.prev.text = data.tasks.firstOrNull()?.title.orEmpty().ifEmpty { row.label.text.toString() }
+      row.userOpen = true
+      row.detail.visibility = View.VISIBLE
+      renderToolCallCard(row, data, row.label.text.toString())
+    }
+  }
 
   private fun refreshTool(turn: Turn, callId: String = "") {
     val key = callId.ifEmpty { turn.currentToolName }
@@ -6294,6 +6377,7 @@ class NativeChatView(private val activity: Activity, private val shell: ShellAct
     if (turn.toolDirty) {
       turn.toolDirty = false
       turnRenderer.refreshToolRows(turn.toolRows, turn.toolArgsById, turn.toolNamesById, turn.currentToolName)
+      refreshAskCards(turn)
     }
     // 落盘不再滚动：滚动由调用方按场景决定。
   }

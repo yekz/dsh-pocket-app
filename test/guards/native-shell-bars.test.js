@@ -167,11 +167,13 @@ test('底栏上沿把 1dp 分隔线换成整宽分格进度条', () => {
 test('总结条两侧可点：左侧摊开原生浮窗，右侧打开积分抽屉', () => {
   const chat = read('NativeChatView.kt');
   const shell = nativeSource();
-  // 底栏已移除，入口搬到输入栏上方的总结条：左侧目标/计数开浮窗，右侧工作区/git 开抽屉。
-  for (const target of ['summaryGoal', 'summaryCounts']) {
-    assert.match(chat, new RegExp(target + '\\.setOnClickListener \\{ toggleSummaryLivePanel\\(\\) \\}'),
-      target + ' 要点开浮窗');
-  }
+  // 底栏已移除，入口搬到输入栏上方的总结条：左列整块开浮窗，右列整块开抽屉。
+  const leftColumn = /val leftColumn = LinearLayout\(activity\)\.apply \{[\s\S]*?\n        \}/.exec(chat)?.[0] ?? '';
+  assert.match(leftColumn, /setOnClickListener \{ toggleSummaryLivePanel\(\) \}/,
+    '左列整块（标题、计数与它们之间的空白）都要能开浮窗');
+  assert.match(leftColumn, /isClickable = true/, '空白处也要能点');
+  assert.doesNotMatch(chat, /summaryGoal\.setOnClickListener|summaryCounts\.setOnClickListener/,
+    '逐段监听已撤，统一由左列容器接管');
   const rightColumn = /val rightColumn = LinearLayout\(activity\)\.apply \{[\s\S]*?\n        \}/.exec(chat)?.[0] ?? '';
   assert.match(rightColumn, /setOnClickListener \{ openSummaryRightDrawer\(\) \}/,
     '右侧整列（工作区 + git）都要能点开抽屉，数据为空时也点得到');

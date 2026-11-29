@@ -47,10 +47,10 @@ test('读秒前面有主题色呼吸点，顶栏绿点移除', () => {
   assert.doesNotMatch(top, /livePulse/, '顶栏不再画绿点');
 });
 
-test('读秒与时间线标题都开任务浮窗', () => {
-  assert.match(chat, /summaryGoal\.setOnClickListener \{ toggleSummaryLivePanel\(\) \}/, '读秒照旧可点');
-  assert.match(chat, /summaryTimelineTitleView\.setOnClickListener \{ toggleSummaryLivePanel\(\) \}/,
-    '时间线标题也开同一浮窗');
+test('左列整块（含读秒与标题）都开任务浮窗', () => {
+  const leftColumn = /val leftColumn = LinearLayout\(activity\)\.apply \{[\s\S]*?\n        \}/.exec(chat)?.[0] ?? '';
+  assert.match(leftColumn, /setOnClickListener \{ toggleSummaryLivePanel\(\) \}/,
+    '入口挂在左列容器上，读秒、标题与空白都算点击区');
 });
 
 test('输入框上方图片条去圆角：不画圆角底也不裁圆角轮廓', () => {
