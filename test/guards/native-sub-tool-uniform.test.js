@@ -64,3 +64,29 @@ test('历史回放的子行也走 addRow 的缩进参数', () => {
   assert.match(hist, /addRow\([\s\S]{0,300}?indent = indent/, '历史与实时同一套建行');
   assert.doesNotMatch(hist, /rowView\.setPadding\(Theme\.dp\(activity, DETAIL_INSET_DP\)/, '不再单独补缩进');
 });
+
+test('父子标题行共用 toolPreview：专属口径优先，description 兜底', () => {
+  const text = readNative('ChatToolText.kt');
+  const preview = text.slice(text.indexOf('fun toolPreview('));
+  assert.match(preview, /arrayOf\("path", "file_path", "filePath", "url", "pattern"\)/,
+    '读取类先看路径');
+  assert.match(preview, /arrayOf\("path", "file_path", "filePath", "description"\)/,
+    '写入类先看路径');
+  assert.match(preview, /arrayOf\("description", "code", "command", "cmd"\)/,
+    '代码类先看 description');
+  const sub = bodyOf(chat, 'private fun handleSubCall(');
+  assert.doesNotMatch(sub, /row\.label\.text =/, '左侧标签仍是工具类型，不改成描述');
+  const live = bodyOf(chat, 'private fun handleToolResult(');
+  assert.match(live, /applyToolResult\(/, '父行同样走统一结果入口');
+});
+
+test('历史与实时都把工具参数归一成同一套再渲染', () => {
+  const hist = bodyOf(chat, 'private fun addToolRow(');
+  const live = bodyOf(chat, 'private fun handleToolResult(');
+  const sub = bodyOf(chat, 'private fun handleSubCall(');
+  for (const [name, body] of [['历史', hist], ['实时父行', live], ['实时子行', sub]]) {
+    assert.match(body, /applyToolResult\(/, name + '走同一个渲染入口');
+  }
+  assert.match(bodyOf(chat, 'private fun toolImageRefs('), /optString\("attachmentId", ""\)/,
+    '图片引用归一按 attachmentId');
+});
