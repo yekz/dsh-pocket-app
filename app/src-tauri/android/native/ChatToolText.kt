@@ -95,9 +95,11 @@ internal class ChatToolText(
     return JsonHighlight.render(activity, palette, raw)
   }
 
-  /** 工具输出渲染：先判定是不是 JSON，是就按 JSON 高亮，否则保留原文。 */
-  fun renderToolOutput(raw: String): CharSequence =
-    JsonHighlight.renderAuto(activity, palette, raw)
+  /** 工具输出渲染：带终端转义序列的按终端上色，是 JSON 就按 JSON 高亮，否则保留原文。 */
+  fun renderToolOutput(raw: String): CharSequence {
+    if (AnsiText.hasEscape(raw)) return AnsiText.render(raw, Theme.isDark(activity))
+    return JsonHighlight.renderAuto(activity, palette, raw)
+  }
 
   /** diff 渲染交给 DiffRender：unified hunk、行底色、+/- 标记与词级高亮都收在那里。 */
   fun renderDiff(diff: String): CharSequence = DiffRender.render(palette, diff)
