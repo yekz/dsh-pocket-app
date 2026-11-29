@@ -869,6 +869,8 @@ class NativeChatView(private val activity: Activity, private val shell: ShellAct
         val icons = LinearLayout(activity).apply {
           orientation = LinearLayout.HORIZONTAL
           gravity = Gravity.CENTER_VERTICAL
+          // 三格可能全空（骨架态）：固定一行高度，数字到了也不会把卡片撑高。
+          minimumHeight = Theme.dp(activity, 16f)
         }
         // 与左侧栏「进行中」行同一顺序与配色：目标 → 子代理 → 任务。
         // 图标本身是自绘 View，换色要换实例；这里先建三枚并登记，渲染时按状态换。
@@ -1441,9 +1443,8 @@ class NativeChatView(private val activity: Activity, private val shell: ShellAct
     clearSessionImageRow()
     sessionImageStrip.visibility = View.GONE
     summaryImageDivider.visibility = View.GONE
-    // 总结条属于会话：换会话先藏，下一拍按新会话的快照重画。
-    summaryStrip.visibility = View.GONE
-    setComposerTopSquare(false)
+    // 总结条常驻：换会话只清内容、不摘视图，输入框上方的高度不跳。
+    renderSummarySkeleton()
     input.setText("")
     // 团队开关属于会话：换会话先复位开关，等 team.get 回包再按这条会话画。
     teamAvailable = false
@@ -4178,6 +4179,24 @@ class NativeChatView(private val activity: Activity, private val shell: ShellAct
    * 画总结条：直接读壳里已经推到位的 live 与 artifacts 快照，不另发请求。
    * 与浮窗、右抽屉同一份数据；顶部分格条复用底栏的 SegmentBar。
    */
+  /**
+   * 空骨架：进度条清空、三格与 git 收起，耗时/标题留空行。
+   * 换会话与冷启动先用它占位，输入框上方的高度不会跳。
+   */
+  private fun renderSummarySkeleton() {
+    summaryStrip.visibility = View.VISIBLE
+    setComposerTopSquare(true)
+    summaryProgress.setSegments(emptyList())
+    summaryGoal.text = ""
+    summaryTimelineTitleView.text = ""
+    summaryGoalCell.visibility = View.GONE
+    summaryAgentCell.visibility = View.GONE
+    summaryTimelineCell.visibility = View.GONE
+    summaryWorkspace.text = ""
+    summaryGit.visibility = View.GONE
+    summaryAgents.visibility = View.GONE
+  }
+
   private fun renderSummaryStrip() {
     val sessionId = renderedSessionId
     val live = if (sessionId.isEmpty()) null else shell.stripLive(sessionId)
@@ -4206,14 +4225,7 @@ class NativeChatView(private val activity: Activity, private val shell: ShellAct
     // 新会话三样都空时不整条撑在那里——只剩一列 git 的空白块比没有更碍眼，
     // 右侧的 git 读数在右抽屉里照样看得到。
     // 时长先现算一次：本方法也会被非节拍路径调用，不能指望 shell.chatElapsed 已经是最新值。
-    val elapsedNow = elapsedText()
-    val hasActivity = elapsedNow.isNotEmpty() ||
-      goalTotal > 0 || timelineTotal > 0 || agentTotal > 0
-    if (!hasActivity) {
-      summaryStrip.visibility = View.GONE
-      setComposerTopSquare(false)
-      return
-    }
+    // 这一块常驻：读数据期间先把框架占住，数字到了再填，不在切会话时抽掉一条高度。
     summaryStrip.visibility = View.VISIBLE
     setComposerTopSquare(true)
     // 与底栏同一套画法：带逐条段位就按段位画（含进行中 / 阻塞各自的颜色），
