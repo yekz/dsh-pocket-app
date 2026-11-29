@@ -795,8 +795,9 @@ class NativeChatView(private val activity: Activity, private val shell: ShellAct
       }
       // 分格条压着上圆角画，靠 outline 裁掉圆角外的像素，不再内缩留缺口。
       clipToOutline = true
+      // 四档色与底栏完全一致：完成绿、进行中陶土、轨道、阻塞红。
       summaryProgress = SegmentBar(activity).apply {
-        colors(palette.done, palette.lineStrong, palette.lineStrong, palette.lineStrong)
+        colors(palette.done, palette.clay, palette.lineStrong, palette.blocked)
       }
       addView(summaryProgress, LinearLayout.LayoutParams(
         ViewGroup.LayoutParams.MATCH_PARENT, Theme.dp(activity, SUMMARY_PROGRESS_DP),
@@ -3809,13 +3810,16 @@ class NativeChatView(private val activity: Activity, private val shell: ShellAct
     }
     summaryStrip.visibility = View.VISIBLE
     setComposerTopSquare(true)
-    // 抽屉已按任务下发分格：直接照画；老插件没带时按同一份计数补格。
+    // 与底栏同一套画法：带逐条段位就按段位画（含进行中 / 阻塞各自的颜色），
+    // 没有段位才退回「前 completed 绿、接着 inProgress 陶土」的计数画法。
     val cells = tasks?.segments?.takeIf { it.isNotEmpty() }
       ?: liveTimeline?.segments?.takeIf { it.isNotEmpty() }
-      ?: List(
-      timelineTotal.coerceIn(0, SegmentBar.MAX_SEGMENTS),
-    ) { i -> BarSegment(state = if (i < timelineCompleted) "completed" else "pending") }
-    summaryProgress.setSegments(cells)
+    if (cells != null) {
+      summaryProgress.setSegments(cells)
+    } else {
+      val inProgress = tasks?.inProgress ?: liveTimeline?.inProgress ?: 0
+      summaryProgress.setCounts(timelineTotal, timelineCompleted, inProgress)
+    }
     // 第一行左侧是耗时与活动树标题，目标标题不再占这一行。
     summaryTimelineTitle = live?.timeline?.activeTreeTitle.orEmpty()
     updateSummaryElapsed()
