@@ -174,6 +174,59 @@ test('时间线段位：组不占格，retired 不占格', () => {
   ]);
 });
 
+test('时间线段位：子任务晚于同级创建时按树序对位，不按投影顺序', () => {
+  const value = {
+    trees: [{
+      id: 't',
+      tasks: [
+        leaf('a', 'done'),
+        leaf('b', 'done'),
+        leaf('g', 'active'),
+        leaf('c', 'pending'),
+        leaf('d', 'pending'),
+        leaf('e', 'done'),
+        leaf('f', 'done'),
+        leaf('g1', 'active', { parent: 'g' }),
+        leaf('g2', 'pending', { parent: 'g' }),
+      ],
+    }],
+    activeTreeId: 't',
+  };
+  const expected = [
+    { state: 'completed', progress: 1 },
+    { state: 'completed', progress: 1 },
+    { state: 'inProgress', progress: 0 },
+    { state: 'pending', progress: 0 },
+    { state: 'pending', progress: 0 },
+    { state: 'pending', progress: 0 },
+    { state: 'completed', progress: 1 },
+    { state: 'completed', progress: 1 },
+  ];
+  assert.deepEqual(timelineSegments(value), expected, '段位按深度优先树序，与列表行顺序一一对应');
+  const out = summarizeTimeline(value);
+  assert.deepEqual(out.segments, expected, 'summarizeTimeline 的段位与 live 端点同源同序');
+  assert.deepEqual(out.items.map((i) => i.title), ['a', 'b', 'g1', 'g2', 'c', 'd', 'e', 'f'], '叶子明细与段位同序');
+});
+
+test('时间线段位：多层组的叶子插在投影末尾仍紧跟组的展示位置', () => {
+  const value = {
+    trees: [{
+      id: 't',
+      tasks: [
+        leaf('g1', 'active', { title: '父组' }),
+        leaf('g2', 'active', { parent: 'g1', title: '子组' }),
+        leaf('s', 'pending', { title: '同级叶子' }),
+        leaf('deep', 'done', { parent: 'g2', title: '深层叶子', done: [1, 1] }),
+      ],
+    }],
+    activeTreeId: 't',
+  };
+  assert.deepEqual(timelineSegments(value), [
+    { state: 'completed', progress: 1 },
+    { state: 'pending', progress: 0 },
+  ], '深层叶子按树序排第一格，同级叶子排第二格');
+});
+
 test('todos 段位：一条一格，status 映射到状态，无百分比', () => {
   assert.deepEqual(
     todoSegments([
