@@ -62,7 +62,19 @@ test('proxy 在统一认证之后短路下载端点，不新建免认证入口',
 function fakeRes() {
   return {
     code: null, headers: null, body: null,
-    writeHead(code, headers) { this.code = code; this.headers = headers; },
+    // 与 Node ServerResponse.writeHead 同口径，头值里的中文必须当场抛错，
+    // 否则下载端点的中文名会把代理兜底成 500，测试却看不出来。
+    writeHead(code, headers) {
+      for (const [key, value] of Object.entries(headers ?? {})) {
+        if (/[^\t\x20-\x7e\x80-\xff]/.test(String(value))) {
+          const err = new Error(`Invalid character in header content [${key}]`);
+          err.code = 'ERR_INVALID_CHAR';
+          throw err;
+        }
+      }
+      this.code = code;
+      this.headers = headers;
+    },
     end(body) { this.body = body; },
   };
 }

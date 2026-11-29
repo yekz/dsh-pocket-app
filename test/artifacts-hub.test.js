@@ -22,7 +22,19 @@ function fakeRes() {
   res.written = '';
   res.code = null;
   res.headers = null;
-  res.writeHead = (code, headers) => { res.code = code; res.headers = headers; };
+  // 和 Node 的 ServerResponse.writeHead 同口径：头值含 >0xff 的字符会抛
+  // ERR_INVALID_CHAR。旧桩只存头不校验，中文名写进 filename="..." 时假绿。
+  res.writeHead = (code, headers) => {
+    for (const [key, value] of Object.entries(headers ?? {})) {
+      if (/[^\t\x20-\x7e\x80-\xff]/.test(String(value))) {
+        const err = new Error(`Invalid character in header content [${key}]`);
+        err.code = 'ERR_INVALID_CHAR';
+        throw err;
+      }
+    }
+    res.code = code;
+    res.headers = headers;
+  };
   res.write = (chunk) => { res.written += chunk; return true; };
   res.end = (chunk) => { if (chunk) res.written += chunk; };
   return res;
@@ -252,6 +264,22 @@ test('下载 handler：目录被拒、超限文件 413、正常文件字节正�
   assert.equal(good.written, 'hello');
   assert.match(good.headers['content-disposition'], /attachment/);
   assert.match(good.headers['content-disposition'], /filename\*=UTF-8/);
+});
+
+test('下载 handler：中文名不写进 ASCII filename 头（避免代理 500）', async () => {
+  const dir = mkdtempSync(path.join(tmpdir(), 'hubtest-'));
+  const file = path.join(dir, 'a.txt');
+  writeFileSync(file, 'hello');
+  const handler = createFileDownloadHandler({ isAllowed: () => true });
+  const res = fakeRes();
+  const url = `/__dsh-pocket/file?path=${encodeURIComponent(file)}&name=${encodeURIComponent('报告.txt')}`;
+  // 模拟 proxy 的 async 兜底：handler 抛 ERR_INVALID_CHAR 时代理回 500。
+  await Promise.resolve(handler(fakeReq(url), res)).catch(() => { res.code = 500; });
+  assert.equal(res.code, 200, '中文名不能触发代理的 500 兜底');
+  const cd = res.headers['content-disposition'];
+  const ascii = cd.match(/filename="([^"]*)"/)?.[1] ?? '';
+  assert.match(ascii, /^[\x20-\x7e]*$/, `ASCII filename 不能含非 ASCII 字符：${ascii}`);
+  assert.match(cd, /filename\*=UTF-8''%E6%8A%A5%E5%91%8A\.txt/, '真名仍交给 filename*');
 });
 
 test('handleStream：snapshot 构建抛错时仍推空首帧', async () => {
