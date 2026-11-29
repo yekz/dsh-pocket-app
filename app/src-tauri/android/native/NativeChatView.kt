@@ -181,6 +181,8 @@ class NativeChatView(private val activity: Activity, private val shell: ShellAct
     private const val RELAY_READY_TIMEOUT_MS = 15_000L
     /** 通用 IO 卡每块最大高度；超出时在块内滚动，不把另一块顶出屏幕。 */
     private const val IO_MAX_HEIGHT_DP = 150f
+    /** 终端结果正文的限高：比通用 IO 段高一档，一次能读到十几行终端输出。 */
+    private const val PTY_MAX_HEIGHT_DP = 220f
     /** 通用 IO 卡的圆角与描边，整卡一个轮廓，中间用分割线接住两块。 */
     private const val IO_CARD_RADIUS_DP = 10f
     private const val IO_CARD_STROKE_DP = 1f
@@ -2466,8 +2468,10 @@ class NativeChatView(private val activity: Activity, private val shell: ShellAct
     val deliverTool = ToolCallCard.isDeliverTool(name)
     val createTree = name.equals("timeline_tree", ignoreCase = true)
     val jobTool = ToolCallCard.isJobTool(name)
-    var timeline = if (ToolCallCard.isTimelineTool(name) || subagentTool || messageTool || goalTool || deliverTool || jobTool) {
-      ToolCallCard.parse(args, output, label, subagentTool, goalTool, deliverTool, createTree, jobTool, messageTool)
+    // 终端类结果（读取任务输出 / 读取终端等）单独成卡：结果是一段终端文本 + 尾部元信息。
+    val ptyTool = ToolCallCard.isPtyTool(name)
+    var timeline = if (ToolCallCard.isTimelineTool(name) || subagentTool || messageTool || goalTool || deliverTool || jobTool || ptyTool) {
+      ToolCallCard.parse(args, output, label, subagentTool, goalTool, deliverTool, createTree, jobTool, messageTool, ptyTool)
     } else null
     // 历史回放也按顺序写缓存：同一棵树前一次更新的读数就是这一次的旧值。
     // 重开会话时缓存从空开始，最早那张卡没有旧值，之后的卡照常画出旧 > 新。
@@ -2481,7 +2485,11 @@ class NativeChatView(private val activity: Activity, private val shell: ShellAct
     if (!hasDiff && !hasRead && args.isNotEmpty()) {
       row.prev.text = toolPreview(name, args).ifEmpty { label }
     }
-    if (cardData != null) row.prev.text = cardData.summary.ifEmpty { label }
+    if (cardData != null) {
+      row.prev.text = cardData.summary.ifEmpty { label }
+      // 失败结果整行转失败色：折叠态也要一眼看出这次调用没成功。
+      row.prev.setTextColor(if (cardData.failed) palette.blocked else palette.muted)
+    }
     if (hasDiff) setDiff(row.diffStat, diff)
     val rawOut = when {
       error.isNotEmpty() -> "错误：" + error
@@ -3186,9 +3194,19 @@ class NativeChatView(private val activity: Activity, private val shell: ShellAct
       movementMethod = ScrollingMovementMethod.getInstance()
       setPadding(Theme.dp(activity, 10f), Theme.dp(activity, 8f), Theme.dp(activity, 10f), Theme.dp(activity, 8f))
     }
-    // 外层 ScrollView 默认抢走竖向手势，IO 段自己就滚不了。这里只在段内还有内容
-    // 可滚时拦父级；滑到边界就交还，外层消息流照常上下滑。返回 false 让 TextView
-    // 的 ScrollingMovementMethod 自己完成滚动。
+    allowInnerScroll(value)
+    parent.addView(value, LinearLayout.LayoutParams(
+      ViewGroup.LayoutParams.MATCH_PARENT, ViewGroup.LayoutParams.WRAP_CONTENT,
+    ))
+    return value
+  }
+
+  /**
+   * 段内可滚的等宽文本块：外层 ScrollView 默认抢走竖向手势，块自己就滚不了。
+   * 这里只在段内还有内容可滚时拦父级；滑到边界就交还，外层消息流照常上下滑。
+   * 返回 false 让 TextView 的 ScrollingMovementMethod 自己完成滚动。
+   */
+  private fun allowInnerScroll(value: TextView) {
     var downY = 0f
     value.setOnTouchListener { v, ev ->
       val tv = v as TextView
@@ -3273,6 +3291,7 @@ class NativeChatView(private val activity: Activity, private val shell: ShellAct
       ToolCardKind.GOAL -> renderGoalCard(data, label)
       ToolCardKind.DELIVER -> renderDeliverCard(data, label)
       ToolCardKind.JOB -> renderJobCard(data, label)
+      ToolCardKind.PTY -> renderPtyCard(data, label)
       ToolCardKind.TREE_CREATE -> renderTreeCreateCard(data, label)
     }
     row.detail.addView(body, LinearLayout.LayoutParams(
@@ -3287,12 +3306,7 @@ class NativeChatView(private val activity: Activity, private val shell: ShellAct
 
   /** 五类工具卡共用的卡壳：圆角描边 + 内边距 + 标题行，返回卡与标题行。 */
   private fun toolCardShell(title: String, summary: String): Pair<LinearLayout, LinearLayout> {
-    val card = LinearLayout(activity).apply {
-      orientation = LinearLayout.VERTICAL
-      background = Theme.rounded(palette.current, Theme.dp(activity, IO_CARD_RADIUS_DP).toFloat(),
-        palette.lineStrong, IO_CARD_STROKE_DP)
-      setPadding(Theme.dp(activity, 10f), Theme.dp(activity, 8f), Theme.dp(activity, 10f), Theme.dp(activity, 8f))
-    }
+    val card = toolCardBox()
     val head = LinearLayout(activity).apply {
       orientation = LinearLayout.HORIZONTAL
       gravity = Gravity.CENTER_VERTICAL
@@ -3311,6 +3325,14 @@ class NativeChatView(private val activity: Activity, private val shell: ShellAct
     }
     card.addView(head, LinearLayout.LayoutParams(ViewGroup.LayoutParams.MATCH_PARENT, ViewGroup.LayoutParams.WRAP_CONTENT))
     return card to head
+  }
+
+  /** 工具卡的空壳：圆角描边 + 内边距，不带卡头。折叠行已是卡头时用它，避免标题写两遍。 */
+  private fun toolCardBox(): LinearLayout = LinearLayout(activity).apply {
+    orientation = LinearLayout.VERTICAL
+    background = Theme.rounded(palette.current, Theme.dp(activity, IO_CARD_RADIUS_DP).toFloat(),
+      palette.lineStrong, IO_CARD_STROKE_DP)
+    setPadding(Theme.dp(activity, 10f), Theme.dp(activity, 8f), Theme.dp(activity, 10f), Theme.dp(activity, 8f))
   }
 
   /**
@@ -3598,6 +3620,82 @@ class NativeChatView(private val activity: Activity, private val shell: ShellAct
       }
     }
     return card
+  }
+
+  /**
+   * 终端类结果卡：与网页端同一套层级。
+   * 折叠行已经是「工具名 · 会话 id」的卡头，卡内不再重复标题，直接从「调用结果」开始：
+   * 结果行是状态点 + id + 中文状态，元信息一行（wait / 第 A-B 行，共 N 行），
+   * 正文用等宽块，限高可滚。失败结果没有正文：整段错误文本独占结果行并转失败色。
+   */
+  private fun renderPtyCard(data: ToolCallCardData, label: String): LinearLayout {
+    val name = label.ifEmpty { "终端" }
+    val card = toolCardBox()
+    card.addView(Theme.text(activity, 10f, palette.faint).apply {
+      text = "调用结果"
+    }, LinearLayout.LayoutParams(ViewGroup.LayoutParams.MATCH_PARENT,
+      ViewGroup.LayoutParams.WRAP_CONTENT))
+    val statusColor = when (data.status) {
+      "done" -> palette.done
+      "active" -> palette.clay
+      "blocked" -> palette.blocked
+      else -> palette.faint
+    }
+    val head = LinearLayout(activity).apply {
+      orientation = LinearLayout.HORIZONTAL
+      gravity = Gravity.CENTER_VERTICAL
+      setPadding(0, Theme.dp(activity, TOOL_CARD_ROW_PAD_V_DP), 0, 0)
+    }
+    if (data.status.isNotEmpty()) {
+      head.addView(View(activity).apply {
+        background = Theme.rounded(statusColor, Theme.dp(activity, 3f).toFloat())
+      }, LinearLayout.LayoutParams(Theme.dp(activity, 7f), Theme.dp(activity, 7f)).apply {
+        rightMargin = Theme.dp(activity, 8f)
+      })
+    }
+    head.addView(Theme.selectableText(activity, 12f, if (data.failed) palette.blocked else palette.ink,
+      Theme.Face.MONO).apply {
+      text = if (data.failed) data.summary else data.target.ifEmpty { name }
+      maxLines = if (data.meta.isEmpty() && data.body.isEmpty()) 6 else 1
+      ellipsize = TextUtils.TruncateAt.END
+    }, LinearLayout.LayoutParams(0, ViewGroup.LayoutParams.WRAP_CONTENT, 1f))
+    if (!data.failed && data.status.isNotEmpty()) {
+      head.addView(Theme.text(activity, 10f, statusColor).apply {
+        text = statusLabel(data.status)
+        maxLines = 1
+      }, LinearLayout.LayoutParams(ViewGroup.LayoutParams.WRAP_CONTENT,
+        ViewGroup.LayoutParams.WRAP_CONTENT).apply { leftMargin = Theme.dp(activity, GAP_SM) })
+    }
+    card.addView(head)
+    for (line in data.meta) {
+      card.addView(Theme.text(activity, 10f, palette.faint, Theme.Face.MONO).apply {
+        text = line
+        maxLines = 2
+        ellipsize = TextUtils.TruncateAt.END
+      }, LinearLayout.LayoutParams(ViewGroup.LayoutParams.MATCH_PARENT,
+        ViewGroup.LayoutParams.WRAP_CONTENT).apply { topMargin = Theme.dp(activity, GAP_XS) })
+    }
+    if (data.body.isEmpty()) return card
+    val body = if (data.bodyCode) ptyBodyBlock(data.body) else Theme.text(activity, 11.5f, palette.ink2).apply {
+      text = data.body
+    }
+    card.addView(body, LinearLayout.LayoutParams(ViewGroup.LayoutParams.MATCH_PARENT,
+      ViewGroup.LayoutParams.WRAP_CONTENT).apply { topMargin = Theme.dp(activity, TOOL_CARD_HEAD_GAP_DP) })
+    return card
+  }
+
+  /** 终端输出块：等宽、可选中、限高可滚，滚动口径与通用 IO 段一致。 */
+  private fun ptyBodyBlock(body: String): TextView {
+    val value = Theme.selectableText(activity, 10f, palette.ink2, Theme.Face.MONO).apply {
+      text = body
+      maxHeight = Theme.dp(activity, PTY_MAX_HEIGHT_DP)
+      movementMethod = ScrollingMovementMethod.getInstance()
+      background = Theme.rounded(palette.line, Theme.dp(activity, GAP_XS).toFloat())
+      setPadding(Theme.dp(activity, 10f), Theme.dp(activity, 8f),
+        Theme.dp(activity, 10f), Theme.dp(activity, 8f))
+    }
+    allowInnerScroll(value)
+    return value
   }
 
   /** 状态行：状态点 + 标题 + 说明 + 中文状态，任务树之外复用。 */

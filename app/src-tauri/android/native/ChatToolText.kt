@@ -395,6 +395,13 @@ internal class ChatToolText(
         .let { if (it == "null") "" else it }
       return if (agent.isEmpty()) "子代理" else "· $agent"
     }
+    // 终端类工具：折叠行只给会话 / 作业 id，跟网页端「读取终端 · pty-1」同一口径，
+    // 不把 {"sessionId":…}、{"job_id":…} 摊在一行里挤掉标题。
+    if (ToolCallCard.isPtyTool(name)) {
+      val id = obj.optString("job_id", "").ifEmpty { obj.optString("jobId", "") }
+        .ifEmpty { obj.optString("sessionId", "") }.ifEmpty { obj.optString("id", "") }
+      if (id.isNotEmpty() && id != "null") return "· $id"
+    }
     val keys = when {
       // 命令类工具先显示真正执行的命令：只看 description 用户不知道跑了什么。
       n.contains("run_code") || n.contains("execute") || n.contains("shell") ||

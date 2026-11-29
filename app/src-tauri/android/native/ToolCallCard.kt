@@ -106,7 +106,7 @@ internal fun formatOverallProgress(value: Double): String {
 }
 
 /** 工具卡类别：版式按类别分派，百分比与时间只属于任务树。 */
-internal enum class ToolCardKind { TIMELINE, SUBAGENT, MESSAGE, GOAL, DELIVER, JOB, TREE_CREATE }
+internal enum class ToolCardKind { TIMELINE, SUBAGENT, MESSAGE, GOAL, DELIVER, JOB, PTY, TREE_CREATE }
 
 /** 一次进度更新的前后读数：旧值来自 App 侧缓存，不是工具数据。 */
 internal data class ToolProgressDelta(
@@ -127,6 +127,18 @@ internal data class ToolCallCardData(
   /** 全树更新后的整体进度；没有读数时为空，由渲染层按卡片任务行兜底。 */
   val overall: String = "",
   val progressDelta: ToolProgressDelta? = null,
+  /** 终端类结果的会话 / 作业 id：折叠行与结果行都显示它。 */
+  val target: String = "",
+  /** 结果状态：done / active / blocked，空串表示结果没给状态。 */
+  val status: String = "",
+  /** 结果元信息行：`wait: xxx` 与「第 A-B 行，共 N 行」。 */
+  val meta: List<String> = emptyList(),
+  /** 结果正文：终端输出，已剥掉尾部元信息。 */
+  val body: String = "",
+  /** 正文画成等宽块：多行或长文本才用块，一句话的收尾提示用普通正文。 */
+  val bodyCode: Boolean = false,
+  /** 结果为失败：正文是错误文本，折叠行与结果行都转失败色。 */
+  val failed: Boolean = false,
 )
 
 /** 交付文件的类型角标：取路径扩展名，没有扩展名就写 FILE。 */
@@ -167,6 +179,17 @@ internal object ToolCallCard {
   private val GOAL_TOOLS = setOf("create_goal", "get_goal", "update_goal")
   private val DELIVER_TOOLS = setOf("present")
   private val JOB_TOOLS = setOf("job_list", "job_output", "job_kill")
+
+  /**
+   * 终端类工具：结果是一段终端文本，尾部带一行元信息。
+   * job_output 尾标记是 `[status: completed, wait: inferred_idle]`，
+   * terminal_read 是 `[lines: 450-475 of 503]`。job_list 回的是作业清单，仍走后台任务卡。
+   */
+  private val PTY_TOOLS = setOf(
+    "job_output", "job_kill", "terminal_read", "terminal_open", "terminal_send", "terminal_close",
+  )
+
+  fun isPtyTool(name: String): Boolean = name.lowercase(Locale.ROOT) in PTY_TOOLS
 
   fun isJobTool(name: String): Boolean = name.lowercase(Locale.ROOT) in JOB_TOOLS
 
@@ -251,7 +274,9 @@ internal object ToolCallCard {
     createTree: Boolean = false,
     job: Boolean = false,
     message: Boolean = false,
+    pty: Boolean = false,
   ): ToolCallCardData {
+    if (pty) return parsePty(args, output, fallbackTitle)
     if (subagent) return parseSubagent(args, output, fallbackTitle)
     if (message) return parseMessage(args, output, fallbackTitle)
     if (goal) return parseGoal(args, output, fallbackTitle)
@@ -352,6 +377,93 @@ internal object ToolCallCard {
     return ToolCallCardData(fallbackTitle,
       if (phase.isEmpty()) "目标" else statusLabel(phase), listOf(row), true, ToolCardKind.GOAL)
   }
+
+  /**
+   * 终端类结果：正文是终端输出，末行带一行方括号元信息。
+   * 元信息只在「贴着末尾、且整段都是 key: value」时才算尾标记，正文里的方括号不动。
+   * 失败结果的正文以 `Error:` 开头，没有尾标记。
+   */
+  private fun parsePty(args: String, output: String, fallbackTitle: String): ToolCallCardData {
+    val argObj = objOf(args)
+    val raw = output.trim()
+    var body = raw
+    val marks = ArrayList<String>()
+    while (body.endsWith("]")) {
+      val open = body.lastIndexOf('[')
+      if (open <= 0 || body[open - 1] != '\n') break
+      val inner = body.substring(open + 1, body.length - 1)
+      if (!isMetaSegment(inner)) break
+      marks.add(0, inner)
+      body = body.substring(0, open).trimEnd()
+    }
+
+    var status = ""
+    val meta = ArrayList<String>()
+    for (mark in marks) {
+      for (part in mark.split(',').map { it.trim() }.filter { it.isNotEmpty() }) {
+        val key = part.substringBefore(':').trim()
+        val value = part.substringAfter(':').trim()
+        when (key) {
+          "status" -> status = when {
+            value.startsWith("fail") || value.startsWith("error") -> "blocked"
+            value.startsWith("run") || value.startsWith("activ") || value.startsWith("start") -> "active"
+            else -> "done"
+          }
+          "wait" -> meta.add("wait: $value")
+          "lines" -> meta.add(lineWindow(value))
+          else -> meta.add("$key: $value")
+        }
+      }
+    }
+
+    val failed = body.startsWith("Error:")
+    val target = str(argObj, "job_id").ifEmpty { str(argObj, "jobId") }
+      .ifEmpty { str(argObj, "id") }.ifEmpty { str(argObj, "sessionId") }
+      .ifEmpty { idFromText(raw) }
+    val text = if (failed) "" else body
+    val code = marks.isNotEmpty() || text.contains('\n') || text.length > 160
+    return ToolCallCardData(
+      heading = fallbackTitle,
+      summary = if (failed) singleLine(body) else if (target.isEmpty()) "终端" else "· $target",
+      tasks = emptyList(),
+      hasData = true,
+      kind = ToolCardKind.PTY,
+      target = target,
+      status = status,
+      meta = meta,
+      body = text,
+      bodyCode = code,
+      failed = failed,
+    )
+  }
+
+  /** 尾标记判据：逗号分段，每段都是 `key: value`。 */
+  private fun isMetaSegment(segment: String): Boolean {
+    val parts = segment.split(',').map { it.trim() }.filter { it.isNotEmpty() }
+    if (parts.isEmpty()) return false
+    for (part in parts) {
+      val colon = part.indexOf(':')
+      if (colon <= 0 || colon + 1 >= part.length || part[colon + 1] != ' ') return false
+      // 键里允许空格：作业结果是 `exit code: 0`，按单字段名判会漏掉整段尾标记。
+      if (!part.substring(0, colon).all { it.isLetter() || it == '_' || it == ' ' }) return false
+    }
+    return true
+  }
+
+  /** 行窗口元信息：`450-475 of 503` 翻成「第 450-475 行，共 503 行」，读不懂就原样给。 */
+  private fun lineWindow(value: String): String {
+    val match = Regex("""^(\d+)-(\d+) of (\d+)$""").find(value.trim()) ?: return "lines: $value"
+    val (from, to, total) = match.destructured
+    return "第 $from-$to 行，共 $total 行"
+  }
+
+  /** 参数里没有 id 时从结果首句取：`started background job pty-…`、`closed terminal session pty-1`。 */
+  private fun idFromText(text: String): String =
+    Regex("""\b(?:pty|job|bash|shell)-[A-Za-z0-9]{1,64}""").find(text)?.value ?: ""
+
+  /** 折叠行只放一行：元信息与多行正文都压成单行，超出交给 TextView 省略。 */
+  private fun singleLine(text: String): String =
+    text.lineSequence().map { it.trim() }.filter { it.isNotEmpty() }.joinToString(" ")
 
   /** 后台任务：jobs[] 里每个后台作业一行，作业名/命令作标题、状态与输出作小字。 */
   private fun parseJobs(args: String, output: String, fallbackTitle: String): ToolCallCardData {

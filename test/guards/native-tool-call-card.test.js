@@ -76,7 +76,7 @@ test('目标工具也画成同一张卡', () => {
   assert.match(card, /phase\.contains\("complete"\) \|\| phase\.contains\("done"\)/, '完成态映射到完成点');
   const view = read('NativeChatView.kt');
   assert.match(view, /ToolCallCard\.isGoalTool\(name\)/, '统一入口要认目标工具');
-  assert.match(view, /parse\(args, output, label, subagentTool, goalTool, deliverTool, createTree, jobTool, messageTool\)/, '目标走对应解析');
+  assert.match(view, /parse\(args, output, label, subagentTool, goalTool, deliverTool, createTree, jobTool, messageTool, ptyTool\)/, '目标走对应解析');
 });
 
 test('交付文件工具也画成同一张卡', () => {
@@ -131,7 +131,7 @@ test('工具结果入口把时间线与子代理工具接到卡片，不再画�
   const view = read('NativeChatView.kt');
   assert.match(view, /ToolCallCard\.isTimelineTool\(name\)/, '统一入口要认时间线工具');
   assert.match(view, /ToolCallCard\.isSubagentTool\(name\)/, '统一入口也要认子代理工具');
-  assert.match(view, /ToolCallCard\.parse\(args, output, label, subagentTool, goalTool, deliverTool, createTree, jobTool, messageTool\)/, '按工具类别走对应解析');
+  assert.match(view, /ToolCallCard\.parse\(args, output, label, subagentTool, goalTool, deliverTool, createTree, jobTool, messageTool, ptyTool\)/, '按工具类别走对应解析');
   assert.match(view, /ToolCallCard\.isDeliverTool\(name\)/, '统一入口也要认交付文件工具');
   assert.match(view, /cardData != null -> \{\s*val body = renderToolCallCard\(row, cardData, label\)/,
     '有任务数据时画卡片');

@@ -29,8 +29,10 @@ test('IO 段限高且保留 ScrollingMovementMethod', () => {
 
 test('IO 段按可滚动方向与边界决定手势归属', () => {
   assert.match(view, /import android\.view\.MotionEvent/, '要读触摸事件');
-  const body = bodyOf('private fun addIoSection(');
-  assert.match(body, /setOnTouchListener/, 'IO 段要有自己的触摸处理');
+  // 手势归属逻辑收在 allowInnerScroll：IO 段与终端结果块共用一份，改了要两处都不跑偏。
+  assert.match(bodyOf('private fun addIoSection('), /allowInnerScroll\(value\)/, 'IO 段挂共用滚动处理');
+  const body = bodyOf('private fun allowInnerScroll(');
+  assert.match(body, /setOnTouchListener/, '段内要有自己的触摸处理');
   assert.match(body, /canScrollVertically\(1\)/, '向下还有内容才吃掉上滑');
   assert.match(body, /canScrollVertically\(-1\)/, '向上还有内容才吃掉下滑');
   assert.match(body, /requestDisallowInterceptTouchEvent\(true\)/, '可滚时阻止父 ScrollView 抢手势');

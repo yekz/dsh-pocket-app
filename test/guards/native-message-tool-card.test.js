@@ -55,7 +55,7 @@ test('原生聊天把 send_message 接到消息卡，画出结果标签与正文
   assert.match(view, /ToolCallCard\.isMessageTool\(name\)/, '统一入口要认消息工具');
   assert.match(
     view,
-    /parse\(args, output, label, subagentTool, goalTool, deliverTool, createTree, jobTool, messageTool\)/,
+    /parse\(args, output, label, subagentTool, goalTool, deliverTool, createTree, jobTool, messageTool, ptyTool\)/,
     '按类别把消息工具交给对应解析',
   );
   assert.match(view, /ToolCardKind\.MESSAGE -> renderMessageCard\(data, label\)/, '消息类别分派到专用绘制');
