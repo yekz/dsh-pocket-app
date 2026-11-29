@@ -244,13 +244,14 @@ test('query 优先于 body，同名时以 query 为准', async () => {
 
 test('产物 size 由 stat 现取，失败给 null，且不改 hub 内部结构', async () => {
   const hubArtifact = Object.freeze({ name: 'pkg.json', path: packagePath, turn: 2, source: 'delivered' });
-  const missing = Object.freeze({ name: 'gone.txt', path: '/no/such/file/round-summary.txt', turn: 2, source: 'changed' });
+  const missing = Object.freeze({ name: 'gone.txt', path: '/no/such/file/round-summary.txt', turn: 2, source: 'delivered' });
+  const changed = Object.freeze({ name: 'edited.ts', path: '/w/edited.ts', turn: 2, source: 'changed' });
   const res = fakeRes();
-  await makeHandler({ artifacts: [hubArtifact, missing] }).handleRequest({
+  await makeHandler({ artifacts: [hubArtifact, missing, changed] }).handleRequest({
     url: `${NATIVE_ROUND_SUMMARY_PATH}?sessionId=s1`, method: 'GET',
   }, res);
   const arts = JSON.parse(res.body).summary.artifacts;
-  assert.equal(arts.length, 2);
+  assert.equal(arts.length, 2, '文件变更不进本轮产物');
   assert.ok(arts[0].size > 0, '真实文件应拿到 stat.size');
   assert.equal(arts[1].size, null, 'stat 失败给 null');
   assert.equal('size' in hubArtifact, false, 'hub 内部对象保持原样');

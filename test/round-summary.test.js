@@ -96,13 +96,24 @@ test('Top5 按工具块耗时降序，取满 5 个，无 endMs 的块不进榜',
 test('产物按 turn 过滤，size 缺失为 null，查看/下载信息齐全', () => {
   const artifacts = [
     { name: 'a.html', path: '/tmp/a.html', turn: 7, source: 'delivered', size: 12 },
-    { name: 'b.css', path: '/tmp/b.css', turn: 7, source: 'changed', size: null },
+    { name: 'b.css', path: '/tmp/b.css', turn: 7, source: 'delivered', size: null },
     { name: 'old.png', path: '/tmp/old.png', turn: 5, source: 'delivered', size: 99 },
   ];
   const out = summarize()({ turn: assistantTurn(), artifacts, turnNo: 7 });
   assert.equal(out.summary.round, 7);
   assert.deepEqual(out.summary.artifacts.map((a) => a.name), ['a.html', 'b.css']);
   assert.equal(out.summary.artifacts[1].size, null);
+});
+
+test('本轮产物只收 present 交付文件，文件变更留在右抽屉', () => {
+  const artifacts = [
+    { name: 'present.html', path: '/tmp/present.html', turn: 7, source: 'delivered', size: 12 },
+    { name: 'changed.css', path: '/tmp/changed.css', turn: 7, source: 'changed', size: 30 },
+    { name: 'unknown.txt', path: '/tmp/unknown.txt', turn: 7, size: 5 },
+  ];
+  const out = summarize()({ turn: assistantTurn(), artifacts, turnNo: 7 });
+  assert.deepEqual(out.summary.artifacts.map((a) => a.name), ['present.html'],
+    '只有 present 交付文件进总结卡，changed 与无来源标记的不进');
 });
 
 test('统计口径与旧悬浮卡一致：thoughtCount/toolCount 直接透传', () => {
