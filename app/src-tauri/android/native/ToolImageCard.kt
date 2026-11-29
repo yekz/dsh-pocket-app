@@ -41,14 +41,32 @@ object ToolImageCard {
     setOnClickListener { onClick() }
   }
 
-  /** 布局：高度固定，宽度按解码位图的宽高比换算；没取到就给方形占位。 */
-  fun params(activity: Activity, bitmap: Bitmap?, withGap: Boolean): LinearLayout.LayoutParams {
-    val heightPx = Theme.dp(activity, HEIGHT_DP)
-    val widthPx = if (bitmap == null) {
-      Theme.dp(activity, PLACEHOLDER_DP)
+  /**
+   * 布局：在图卡最大宽高内按原比例收口。
+   * 竖图仍按 HEIGHT_DP 定高、宽度按宽高比算；宽图顶到 [maxWidthPx] 后高度同比缩小，
+   * 否则 132dp 高乘一个很大的宽高比会把卡片顶出消息区。
+   * [maxWidthPx] 由调用方按消息区实际内边距算，这里不另写一份屏宽口径。
+   */
+  fun params(
+    activity: Activity, bitmap: Bitmap?, withGap: Boolean, maxWidthPx: Int,
+  ): LinearLayout.LayoutParams {
+    val maxHeightPx = Theme.dp(activity, HEIGHT_DP)
+    val minSidePx = Theme.dp(activity, 20f)
+    if (bitmap == null) {
+      return LinearLayout.LayoutParams(
+        Theme.dp(activity, PLACEHOLDER_DP).coerceAtMost(maxWidthPx), maxHeightPx,
+      ).apply { if (withGap) marginStart = Theme.dp(activity, GAP_DP) }
+    }
+    val aspect = bitmap.width.toFloat() / bitmap.height.coerceAtLeast(1)
+    val widthPx: Int
+    val heightPx: Int
+    if (aspect * maxHeightPx > maxWidthPx) {
+      // 宽图：先按可用宽度收口，高度同比缩小，FIT_CENTER 才不会上下留白。
+      widthPx = maxWidthPx
+      heightPx = (widthPx / aspect).toInt().coerceAtLeast(minSidePx)
     } else {
-      (heightPx.toFloat() * bitmap.width / bitmap.height.coerceAtLeast(1))
-        .toInt().coerceAtLeast(Theme.dp(activity, 20f))
+      widthPx = (maxHeightPx * aspect).toInt().coerceAtLeast(minSidePx)
+      heightPx = maxHeightPx
     }
     return LinearLayout.LayoutParams(widthPx, heightPx).apply {
       if (withGap) marginStart = Theme.dp(activity, GAP_DP)

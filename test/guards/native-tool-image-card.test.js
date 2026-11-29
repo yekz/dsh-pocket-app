@@ -90,3 +90,15 @@ test('点工具图直接开查看器：用这次工具结果的引用，不依�
   assert.match(bodyOf(chatView, 'private fun refreshSessionViewer('), /viewerRefs/, '换张按当前清单取字节');
   assert.match(bodyOf(chatView, 'private fun renderViewerStrip('), /viewerRefs/, '图片带按当前清单画');
 });
+
+test('宽图按可用宽度收口，高度同比缩小，不溢出消息区', () => {
+  const params = bodyOf(card, 'fun params(');
+  assert.match(params, /maxWidthPx/, '宽度有上限参数，不再按高度无限外推');
+  assert.match(params, /aspect \* maxHeightPx > maxWidthPx/, '先判宽图是否顶破上限');
+  assert.match(params, /widthPx = maxWidthPx/, '顶破时宽度收到上限');
+  assert.match(params, /heightPx = \(widthPx \/ aspect\)/, '高度按同一比例缩小，不拉伸留白');
+  const render = bodyOf(chatView, 'private fun renderToolImages(');
+  assert.match(render, /MSG_PAD_H_DP/, '上限取自消息区左右内边距，不另造一个数字');
+  assert.match(render, /ToolImageCard\.params\(activity, cached, index > 0, maxWidthPx\)/, '首帧占位按上限排版');
+  assert.match(render, /ToolImageCard\.params\(activity, thumb, index > 0, maxWidthPx\)/, '异步换图后仍按上限排版');
+});
