@@ -834,9 +834,10 @@ class NativeChatView(private val activity: Activity, private val shell: ShellAct
       // 左列两行（耗时标题 / 图标计数），右列两行（分支 / git 改动）；行距 4dp，两列共享基线。
       val summaryBody = LinearLayout(activity).apply {
         orientation = LinearLayout.HORIZONTAL
+        // 上下留白对齐：分格条已经占了 3dp，这里顶部再收一档，标题不至于被顶空一截。
         setPadding(
-          Theme.dp(activity, SUMMARY_SIDE_DP), Theme.dp(activity, 10f),
-          Theme.dp(activity, SUMMARY_SIDE_DP), Theme.dp(activity, 2f),
+          Theme.dp(activity, SUMMARY_SIDE_DP), Theme.dp(activity, 6f),
+          Theme.dp(activity, SUMMARY_SIDE_DP), Theme.dp(activity, 6f),
         )
         // 左列整块是浮窗入口：标题、计数与它们之间的空白都算，不用非得点中文字。
         val leftColumn = LinearLayout(activity).apply {
@@ -3939,10 +3940,10 @@ class NativeChatView(private val activity: Activity, private val shell: ShellAct
     return card
   }
 
-  /** 终端输出块：等宽、可选中、限高可滚，滚动口径与通用 IO 段一致。 */
+  /** 终端输出块：等宽、可选中、限高可滚，滚动口径与通用 IO 段一致；SGR 序列落成颜色。 */
   private fun ptyBodyBlock(body: String): TextView {
     val value = Theme.selectableText(activity, 10f, palette.ink2, Theme.Face.MONO).apply {
-      text = body
+      text = AnsiText.render(body, Theme.isDark(activity))
       maxHeight = Theme.dp(activity, PTY_MAX_HEIGHT_DP)
       movementMethod = ScrollingMovementMethod.getInstance()
       background = Theme.rounded(palette.line, Theme.dp(activity, GAP_XS).toFloat())
