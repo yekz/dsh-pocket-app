@@ -461,15 +461,11 @@ class NativeChatView(private val activity: Activity, private val shell: ShellAct
     for (pending in pendingToolRows.values) {
       if (pending.row.streaming) pending.row.dur.text = historyDuration(pending.row.startedAt, now)
     }
-    if (t != null && busy) {
-      shell.chatElapsed = liveElapsed(t)
-      // 运行中工具行右侧时长实时计算：只刷正在 stream 的行。
-      for (row in t.rows) {
-        if (row.streaming && !row.isBody) row.dur.text = historyDuration(row.startedAt, now)
-      }
-      postDelayed(liveTick, 100L)
-    } else if (pendingToolRows.isNotEmpty()) {
-      // 只有历史在途行、没有实时轮时也要继续排：否则等待中的读秒停在第一格。
+    val liveToolRunning = t?.rows?.any { it.streaming && !it.isBody } == true
+    if (t != null && busy) shell.chatElapsed = liveElapsed(t)
+    // 刷新条件不只看 busy：一次 block-end 之后结果还没到，快照的 busy 可能先翻假，
+    // 但工具行还在 stream。只要还有行在跑，秒表就不能停，否则读秒冻在最后一格。
+    if (liveToolRunning || (t != null && busy) || pendingToolRows.isNotEmpty()) {
       postDelayed(liveTick, 100L)
     } else {
       liveTicking = false
@@ -641,17 +637,14 @@ class NativeChatView(private val activity: Activity, private val shell: ShellAct
       orientation = LinearLayout.VERTICAL
       setBackgroundColor(palette.paper)
       // 左右 14dp：圆角胶囊两端要留足余量，10dp 时视觉上会被裁掉一点。
-      setPadding(Theme.dp(activity, 14f), Theme.dp(activity, 2f), Theme.dp(activity, 14f), Theme.dp(activity, 2f))
+      setPadding(Theme.dp(activity, 14f), Theme.dp(activity, 2f), Theme.dp(activity, 14f), 0)
     }
     composerRoot = composer
     val box = LinearLayout(activity).apply {
       orientation = LinearLayout.VERTICAL
-      // 输入框用 panel 一档 + 发丝描边 + 顶部内高光：只靠底色差，纸面上 1.06:1 等于隐形。
-      // 不画描边也不画 elevation 阴影：浅色底上 elevation 会显出一圈灰影，质感差。
-      // 靠专用底色与纸色的明度差标边界，深浅主题表现一致。
-      // 半径取收起态高度的一半：输入框收起后只剩 32dp 工具行 + 上下各 5dp padding，
-      // 42dp 高的盒子配 21dp 圆角，左右两端正好是半圆弧。
-      background = Theme.card(activity, palette.panel, Theme.dp(activity, COMPOSER_RADIUS_DP).toFloat(), palette.line)
+      // 输入卡不画外圈描边：它与上方总结条拼成一整块，边界由底色差与中间那条线交代，
+      // 再套一圈发丝线会像嵌了第二个框。半径取收起态高度的一半，两端仍是半圆弧。
+      background = Theme.rounded(palette.panel, Theme.dp(activity, COMPOSER_RADIUS_DP).toFloat())
       setPadding(Theme.dp(activity, 10f), Theme.dp(activity, 8f), Theme.dp(activity, 10f), Theme.dp(activity, 5f))
     }
     composerBox = box
@@ -2705,6 +2698,9 @@ class NativeChatView(private val activity: Activity, private val shell: ShellAct
     if (images.isEmpty()) return
     val sessionId = renderedSessionId
     if (row.imagesBox == null) {
+      // 消息区左右各留 MSG_PAD_H_DP：图再宽也不能顶出屏幕。
+      val maxWidthPx = (resources.displayMetrics.widthPixels - Theme.dp(activity, MSG_PAD_H_DP) * 2)
+        .coerceAtLeast(Theme.dp(activity, 96f))
       val box = ToolImageCard.container(activity)
       for ((index, ref) in images.withIndex()) {
         val id = ref.optString("attachmentId", "")
@@ -2716,7 +2712,7 @@ class NativeChatView(private val activity: Activity, private val shell: ShellAct
           // 工具图未必在会话图条里（图条只收 30 张正文图），按本次工具自己的清单开窗。
           showSessionImage(index, images)
         }
-        box.addView(view, ToolImageCard.params(activity, cached, index > 0))
+        box.addView(view, ToolImageCard.params(activity, cached, index > 0, maxWidthPx))
         if (cached != null) continue
         NativeAttachment.fetch(shell.relayPort, sessionId, ref) { dataUrl ->
           if (dataUrl.isNullOrEmpty() || !session.belongsTo(sessionId)) return@fetch
@@ -2729,7 +2725,7 @@ class NativeChatView(private val activity: Activity, private val shell: ShellAct
               if (thumb != null) {
                 sessionThumbs[id] = thumb
                 view.setImageBitmap(thumb)
-                view.layoutParams = ToolImageCard.params(activity, thumb, index > 0)
+                view.layoutParams = ToolImageCard.params(activity, thumb, index > 0, maxWidthPx)
               }
             }
           }, "native-tool-image").apply { isDaemon = true; start() }
@@ -3311,6 +3307,8 @@ class NativeChatView(private val activity: Activity, private val shell: ShellAct
     val key = callId.ifEmpty { turn.currentToolName }
     turn.toolRows[key]?.let {
       turn.toolRow = it
+      // 同一张卡的参数继续到：秒表可能被上一拍停过，先确保它还在走。
+      ensureLiveTicking()
       return it
     }
     val name = turn.toolNamesById[key] ?: turn.currentToolName
@@ -3323,6 +3321,8 @@ class NativeChatView(private val activity: Activity, private val shell: ShellAct
     turn.toolRow = row
     turn.toolCount += 1
     markRowRunning(turn, row)
+    // 一轮可能从工具调用开始，没有思考行先点亮计时：这里自己把秒表挂上。
+    ensureLiveTicking()
     return row
   }
 
@@ -4012,10 +4012,15 @@ class NativeChatView(private val activity: Activity, private val shell: ShellAct
     // 收束前先落盘：折叠后正文不再重排，脏标记留着就永远画不出最后一截。
     flushNow()
     foldThought(turn)
-    // block-end 只表示这一批 chunk 收完，不等于工具结果已到（tool/result 在后面）。
-    // 这里只把行标成「停止计时」，不清 toolRow / 参数：tool/result 还要按 callId 回填输出。
-    for (row in turn.toolRows.values) finishRow(row)
+    // block-end 只表示这一批 chunk 收完，工具这时候才开始跑，结果还在后面。
+    // 工具行的终点是 tool/result（收在 applyToolResult）或轮末与停止（收在 finishToolRows）。
+    // 这里收束会把呼吸点和读秒一起停掉，等待期间看起来就像已经跑完。
     turn.liveRow.visibility = View.GONE
+  }
+
+  /** 收掉本轮所有工具行：没等到结果的按此刻收口，呼吸点停、时长停。 */
+  private fun finishToolRows(turn: Turn) {
+    for (row in turn.toolRows.values) finishRow(row)
   }
 
   /** 思考收束：明细折回，预览留首句。 */
@@ -4047,10 +4052,14 @@ class NativeChatView(private val activity: Activity, private val shell: ShellAct
     turn.liveRow.visibility = View.GONE
     setBusy(true)
     shell.chatElapsed = liveElapsed(turn)
-    if (!liveTicking) {
-      liveTicking = true
-      postDelayed(liveTick, 100L)
-    }
+    ensureLiveTicking()
+  }
+
+  /** 秒表挂上，幂等：思考、正文、工具行谁先到都能开始读秒，不用互相等。 */
+  private fun ensureLiveTicking() {
+    if (liveTicking) return
+    liveTicking = true
+    postDelayed(liveTick, 100L)
   }
 
   /** turn/end：本轮结束，隐藏进行中行，活动行保持展开。 */
@@ -4060,6 +4069,8 @@ class NativeChatView(private val activity: Activity, private val shell: ShellAct
     val turn = liveTurn ?: return
     flushNow()
     finishBlocks(turn)
+    // 轮末兜底：等不到结果的行（取消或链路断了）在这里收，别留一颗长期呼吸的点。
+    finishToolRows(turn)
     turn.liveRow.visibility = View.GONE
     setBusy(false)
     localTerminal = true
@@ -5421,6 +5432,7 @@ class NativeChatView(private val activity: Activity, private val shell: ShellAct
     }
     if (turn != null) {
       finishBlocks(turn)
+      finishToolRows(turn)
     }
     setBusy(false)
     localTerminal = true

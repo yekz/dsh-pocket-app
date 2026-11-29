@@ -56,6 +56,6 @@ test('权限键与模型 chip 去掉底色和描边，布局参数不动', () =>
 test('输入框圆角 21dp，收起态左右成半圆弧', () => {
   const src = chat();
   assert.match(src, /COMPOSER_RADIUS_DP = 21f/, '半径要有具名常量');
-  assert.match(src, /Theme\.card\(activity, palette\.panel, Theme\.dp\(activity, COMPOSER_RADIUS_DP\)\.toFloat\(\), palette\.line\)/,
-    '输入框用半圆半径：panel 底 + line 描边');
+  assert.match(src, /Theme\.rounded\(palette\.panel, Theme\.dp\(activity, COMPOSER_RADIUS_DP\)\.toFloat\(\)\)/,
+    '输入框用半圆半径：只画 panel 底，不套描边');
 });

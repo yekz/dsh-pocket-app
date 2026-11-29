@@ -1,5 +1,5 @@
-// 原生输入区表面档位守卫：底色取 panel 一档，边界由 Theme.card 的 1dp line 描边
-// 与顶部内高光一次画完；表面只认 paper / panel / inset / hover 四档。
+// 原生输入区表面档位守卫：底色取 panel 一档，外圈不画描边（与总结条拼成一整块，
+// 边界靠底色差与中间那条线）；表面只认 paper / panel / inset / hover 四档。
 import test from 'node:test';
 import assert from 'node:assert/strict';
 import { nativeSource, readNative } from '../helpers/native-source.js';
@@ -68,7 +68,7 @@ function composerBlock() {
   return chat.slice(start, next);
 }
 
-test('调色板表面只有 paper / panel / inset / hover 四档，输入框用 panel 底与 line 描边', () => {
+test('调色板表面只有 paper / panel / inset / hover 四档，输入框用 panel 底、不画描边', () => {
   const fields = paletteFields();
   for (const field of ['paper', 'panel', 'inset', 'hover']) {
     assert.match(fields, new RegExp(`val ${field}: Int`), `表面档位要有 ${field}`);
@@ -79,12 +79,12 @@ test('调色板表面只有 paper / panel / inset / hover 四档，输入框用 
   }
   assert.match(
     composerBlock(),
-    /Theme\.card\(activity, palette\.panel, Theme\.dp\(activity, COMPOSER_RADIUS_DP\)\.toFloat\(\), palette\.line\)/,
-    '输入框用 Theme.card：panel 底 + line 描边',
+    /Theme\.rounded\(palette\.panel, Theme\.dp\(activity, COMPOSER_RADIUS_DP\)\.toFloat\(\)\)/,
+    '输入框只画 panel 底：外圈不再套发丝描边',
   );
 });
 
-test('输入框底色只比纸面深一档，边界交给 1dp 发丝描边', () => {
+test('输入框底色只比纸面深一档，边界由底色差交代', () => {
   const gap = contrast(hexOf(paletteBlock('light'), 'panel'), hexOf(paletteBlock('light'), 'paper'));
   assert.ok(gap > 1.02 && gap < 1.15,
     `日间 panel 对 paper ${gap.toFixed(2)}:1，应只差一档：太近看不见，太高就成了硬底`);
@@ -97,10 +97,10 @@ test('输入框底色只比纸面深一档，边界交给 1dp 发丝描边', () 
   assert.match(theme, /rounded\(fill, radiusPx, stroke, strokePx\)/, '底色与描边在同一张底图里画');
 });
 
-test('输入框外壳由 Theme.card 画底，不叠 elevation 灰影', () => {
+test('输入框外壳只画底色，不套描边、不叠 elevation 灰影', () => {
   const block = composerBlock();
-  assert.match(block, /Theme\.card\(activity, palette\.panel,/, '底色与描边一起画在输入框外壳上');
-  assert.doesNotMatch(block, /Theme\.rounded\(/, '不能在 card 之外再手拼一层底');
+  assert.match(block, /Theme\.rounded\(palette\.panel,/, '只画 panel 底色');
+  assert.doesNotMatch(block, /palette\.line\)/, '不再给输入卡套一圈 line 描边');
   assert.doesNotMatch(block, /elevation\s*=\s*Theme\.dp\(/, '不画 elevation 灰影');
   assert.doesNotMatch(block, /palette\.(composerBox|composerStroke)/, '不再有输入框专用色');
 });

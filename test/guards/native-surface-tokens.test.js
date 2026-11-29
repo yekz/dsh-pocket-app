@@ -151,8 +151,9 @@ test('卡片类表面用 Theme.card 画，不再各自手拼底色与描边', ()
   const md = read(`${NATIVE}Markdown.kt`);
   assert.match(sv, /Theme\.card\(activity, palette\.inset, Theme\.dp\(activity, 16f\)\.toFloat\(\), palette\.line\)/,
     '用户气泡用 Theme.card：inset 底 + 发丝描边 + 顶部内高光');
-  assert.match(sv, /Theme\.card\(activity, palette\.panel, Theme\.dp\(activity, COMPOSER_RADIUS_DP\)\.toFloat\(\), palette\.line\)/,
-    '输入框用 Theme.card：panel 底 + 发丝描边');
+  // 输入卡是唯一例外：它与上方总结条拼成一整块，外圈描边会画成第二层框。
+  assert.match(sv, /Theme\.rounded\(palette\.panel, Theme\.dp\(activity, COMPOSER_RADIUS_DP\)\.toFloat\(\)\)/,
+    '输入框只画 panel 底，不套描边');
   assert.match(md, /Theme\.card\(context, palette\.inset, dp\(context, CODE_RADIUS_DP\)\.toFloat\(\), palette\.line\)/,
     '代码卡用 Theme.card');
   assert.match(md, /Theme\.card\(context, palette\.inset, dp\(context, TABLE_RADIUS_DP\)\.toFloat\(\), palette\.line\)/,
