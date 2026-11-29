@@ -749,10 +749,11 @@ class NativeChatView(private val activity: Activity, private val shell: ShellAct
 
     // 信息优先：发送键不涂大块陶土色，跟加号一样只留淡底和中性箭头。
     sendIcon = Glyphs.Send(activity, palette.ink, 17f)
-    // 进行中的方块：8dp 浅灰小结，只在按钮中央点一下「在跑」，不再是一块显眼的深方格。
+    // 进行中的方块：沿用加号 / 权限图标的 ink2 中性色，压在 hover 圆底上能看清，
+    // 又不涂陶土色抢视觉焦点；lineStrong 是描边色，在这里太淡会像 disabled。
     stopIcon = View(activity).apply {
       visibility = View.GONE
-      background = Theme.rounded(palette.lineStrong, Theme.dp(activity, 2f).toFloat())
+      background = Theme.rounded(palette.ink2, Theme.dp(activity, 2f).toFloat())
     }
     // 在途环用中性色：它说的是请求没回来，不是宿主在生成。
     sendingIcon = Glyphs.Spinner(activity, palette.ink2, 15f).apply { visibility = View.GONE }

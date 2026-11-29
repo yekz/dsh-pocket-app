@@ -29,8 +29,8 @@ function bodyOf(source, signature) {
 
 test('进行中的发送键是中性圆角方块，不用旋转图标也不用主题色', () => {
   assert.doesNotMatch(chat, /stopIcon = Glyphs\.Spinner/, '停止态不再是转圈');
-  assert.match(chat, /stopIcon = View\(activity\)\.apply \{[\s\S]{0,220}?background = Theme\.rounded\(palette\.lineStrong/,
-    '方块用浅一档的中性色，不抢主题色');
+  assert.match(chat, /stopIcon = View\(activity\)\.apply \{[\s\S]{0,220}?background = Theme\.rounded\(palette\.ink2/,
+    '方块用加号同档的 ink2 中性色，不抢主题色');
   assert.match(chat, /addView\(stopIcon, FrameLayout\.LayoutParams\(\s*Theme\.dp\(activity, \d+f\)/,
     '方块给固定边长，不留 wrap 被内容撑圆');
   // 在途 POST 的环仍保留：它说的是请求没回来，不是 Agent 在跑。
