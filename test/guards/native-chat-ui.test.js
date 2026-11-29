@@ -76,7 +76,7 @@ test('信息优先：34dp 点击区不变，发送键淡底中性箭头，运行
   // 淡底与加号同族；陶土色只留给运行中的旋转图标，那是在传达状态而不是招揽点击。
   assert.match(chatView, /SEND_BTN_DP = 34f/, '点击区仍是 34dp，弱化外观不缩触控面积');
   assert.match(chatView, /sendIcon = Glyphs\.Send\(activity, palette\.ink, 17f\)/, '箭头用中性主文字色');
-  assert.match(chatView, /stopIcon = Glyphs\.Spinner\(activity, palette\.clayText, 15f\)/, '旋转图标用陶土色表示运行');
+  assert.match(chatView, /stopIcon = View\(activity\)\.apply \{/, '运行态是方块，不再转圈');
   assert.match(
     chatView,
     /sendBtn = FrameLayout\(activity\)\.apply \{\n\s*background = Theme\.rounded\(palette\.hover/,

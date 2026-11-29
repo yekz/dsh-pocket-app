@@ -64,6 +64,8 @@ class LivePanelView(private val activity: Activity, private val shell: ShellActi
     container.scrim.setOnClickListener { shell.closeLivePanel() }
     // 底栏浮窗的卡片区不画回弹：内容封顶后滚动到底就是底，不给「还能拉」的错觉。
     container.scroller.overScrollMode = View.OVER_SCROLL_NEVER
+    // 上滑到顶再往下拉收起：内容没到顶时外壳把手势让回 scroller。
+    container.enableSwipeClose { shell.closeLivePanel() }
     cards.orientation = LinearLayout.VERTICAL
     cards.setPadding(dp(8f), 0, dp(8f), dp(8f))
     container.scroller.addView(

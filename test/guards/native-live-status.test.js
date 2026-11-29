@@ -13,11 +13,10 @@ test('ShellActions 暴露进行中状态与会话时长', () => {
   assert.match(src, /var chatElapsed: String/, '会话时长给统计栏读');
 });
 
-test('顶栏标题左侧有呼吸点', () => {
+test('顶栏标题左侧不再画呼吸点', () => {
   const src = top();
-  assert.match(src, /Glyphs\.Pulse/, '用呼吸点，不用静态圆');
-  assert.match(src, /addView\(livePulse/, '挂在标题组里');
-  assert.match(src, /chatBusy/, '随进行中状态显隐');
+  assert.doesNotMatch(src, /livePulse/, '呼吸点移到总结条读秒前面');
+  assert.match(src, /fun setBusy\(busy: Boolean\) = Unit/, '保留窄 setter 但不再画点');
 });
 
 test('消息区不再显示「正在思考」行', () => {

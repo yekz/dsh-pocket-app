@@ -28,8 +28,6 @@ import androidx.core.view.WindowInsetsCompat
 class TopBarView(activity: Activity, private val shell: ShellActions) : FrameLayout(activity) {
 
   private val title: TextView
-  /** 会话进行中：标题左侧的呼吸绿点，取代消息区的「正在思考」行。 */
-  private val livePulse: Glyphs.Pulse
   /** 计划模式：标题右侧的主题色方框，文字写 plan。不占第三行，只随会话态显隐。 */
   private val planBadge: TextView
   /** 标题可用宽度。徽标出现时让出一段，免得长标题把它挤出顶栏。 */
@@ -52,9 +50,6 @@ class TopBarView(activity: Activity, private val shell: ShellActions) : FrameLay
       maxLines = 1
       ellipsize = TextUtils.TruncateAt.END
       gravity = Gravity.CENTER
-    }
-    livePulse = Glyphs.Pulse(activity, p.pulse, 8f, pulsing = true).apply {
-      visibility = View.GONE
     }
     planBadge = Theme.text(activity, 9.5f, p.clay, Theme.Face.MONO).apply {
       text = "plan"
@@ -103,13 +98,12 @@ class TopBarView(activity: Activity, private val shell: ShellActions) : FrameLay
     // 左右读数宽度变化不把它推偏。标题组在 row 之后 addView，绘制层级更高。
     val titleRow = LinearLayout(activity).apply {
       orientation = LinearLayout.HORIZONTAL
-      // 整体居中：绿点与标题文字贴在一起，不再因 title 占满剩余宽度而空出半行。
+      // 整体居中：标题与徽标贴在一起，不再因 title 占满剩余宽度而空出半行。
       gravity = Gravity.CENTER
       // 原生模式线路读数已移到统计行，这里点标题就是切回网页模式的入口。
       isClickable = true
       isFocusable = true
       setOnClickListener { shell.toggleViewMode() }
-      addView(livePulse, LinearLayout.LayoutParams(dp(8f), dp(8f)).apply { marginEnd = dp(3f) })
       addView(title, LinearLayout.LayoutParams(
         ViewGroup.LayoutParams.WRAP_CONTENT, ViewGroup.LayoutParams.WRAP_CONTENT,
       ))
@@ -117,7 +111,7 @@ class TopBarView(activity: Activity, private val shell: ShellActions) : FrameLay
         ViewGroup.LayoutParams.WRAP_CONTENT, ViewGroup.LayoutParams.WRAP_CONTENT,
       ).apply { marginStart = dp(5f) })
     }
-    // 长标题限宽，别把绿点和徽标挤出屏幕；省略号由 title 自己处理。
+    // 长标题限宽，别把徽标挤出屏幕；省略号由 title 自己处理。
     titleMax = (activity.resources.displayMetrics.widthPixels * 0.5f).toInt()
     title.maxWidth = titleMax
     val titleBox = LinearLayout(activity).apply {
@@ -151,13 +145,10 @@ class TopBarView(activity: Activity, private val shell: ShellActions) : FrameLay
   }
 
   /**
-   * 只刷标题左侧的呼吸点。busy 是即时信号，走 [render] 要等下一次导航/快照，
-   * 真机上就表现为「在跑却没呼吸」；这里让聊天页一变 busy 就能点亮。
+   * 顶栏不再画进行中点：呼吸点移到聊天页总结条的读秒前面。
+   * 保留这个窄 setter 是为了让 busy 的即时通知入口不散落到各调用方，受控地变成空操作。
    */
-  fun setBusy(busy: Boolean) {
-    livePulse.visibility = if (busy) View.VISIBLE else View.GONE
-    livePulse.setRunning(busy)
-  }
+  fun setBusy(busy: Boolean) = Unit
 
   /** 计划模式随当前会话切换：不等下一次 render，直接改徽标可见性与标题限宽。 */
   fun setPlanMode(active: Boolean) {

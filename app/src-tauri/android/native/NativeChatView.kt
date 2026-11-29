@@ -282,6 +282,8 @@ class NativeChatView(private val activity: Activity, private val shell: ShellAct
   /** 输入条上方的本轮总结：进度、目标、子代理与会话图片，空数据整条 GONE。 */
   private lateinit var summaryStrip: LinearLayout
   private lateinit var summaryProgress: SegmentBar
+  /** 读秒前的主题色呼吸点：顶栏绿点移除后，进行中状态只在总结条上报。 */
+  private lateinit var summaryPulse: Glyphs.Pulse
   private lateinit var summaryGoal: TextView
   /** 第一行右侧的标题（非数字），与耗时分开两段，字体各自一套。 */
   private lateinit var summaryTimelineTitleView: TextView
@@ -747,8 +749,11 @@ class NativeChatView(private val activity: Activity, private val shell: ShellAct
 
     // 信息优先：发送键不涂大块陶土色，跟加号一样只留淡底和中性箭头。
     sendIcon = Glyphs.Send(activity, palette.ink, 17f)
-    // 旋转图标是运行状态，不是招揽点击，才用陶土色。
-    stopIcon = Glyphs.Spinner(activity, palette.clayText, 15f).apply { visibility = View.GONE }
+    // 进行中的方块：略带圆角的中性色块，不转圈、不用主题色抢视线。
+    stopIcon = View(activity).apply {
+      visibility = View.GONE
+      background = Theme.rounded(palette.ink2, Theme.dp(activity, 3f).toFloat())
+    }
     // 在途环用中性色：它说的是请求没回来，不是宿主在生成。
     sendingIcon = Glyphs.Spinner(activity, palette.ink2, 15f).apply { visibility = View.GONE }
     val sendInner = FrameLayout(activity).apply {
@@ -756,7 +761,7 @@ class NativeChatView(private val activity: Activity, private val shell: ShellAct
         ViewGroup.LayoutParams.WRAP_CONTENT, ViewGroup.LayoutParams.WRAP_CONTENT, Gravity.CENTER,
       ))
       addView(stopIcon, FrameLayout.LayoutParams(
-        ViewGroup.LayoutParams.WRAP_CONTENT, ViewGroup.LayoutParams.WRAP_CONTENT, Gravity.CENTER,
+        Theme.dp(activity, 14f), Theme.dp(activity, 14f), Gravity.CENTER,
       ))
       addView(sendingIcon, FrameLayout.LayoutParams(
         ViewGroup.LayoutParams.WRAP_CONTENT, ViewGroup.LayoutParams.WRAP_CONTENT, Gravity.CENTER,
@@ -839,6 +844,12 @@ class NativeChatView(private val activity: Activity, private val shell: ShellAct
           orientation = LinearLayout.HORIZONTAL
           gravity = Gravity.CENTER_VERTICAL
         }
+        summaryPulse = Glyphs.Pulse(activity, palette.clay, 5f, pulsing = true).apply {
+          visibility = View.GONE
+        }
+        titleRow.addView(summaryPulse, LinearLayout.LayoutParams(
+          Theme.dp(activity, 5f), Theme.dp(activity, 5f),
+        ).apply { marginEnd = Theme.dp(activity, 4f) })
         summaryGoal = Theme.text(activity, 12f, palette.ink, Theme.Face.MONO).apply {
           isSingleLine = true
         }
@@ -986,6 +997,7 @@ class NativeChatView(private val activity: Activity, private val shell: ShellAct
     // 左半读数组开浮窗；右半整列在构造时已绑定开抽屉，空 git 也能点。
     // 数据没画出来时 summaryStrip 为 GONE，两个入口都不响应。
     summaryGoal.setOnClickListener { toggleSummaryLivePanel() }
+    summaryTimelineTitleView.setOnClickListener { toggleSummaryLivePanel() }
     summaryCounts.setOnClickListener { toggleSummaryLivePanel() }
     summaryTimelineCount.setOnClickListener { toggleSummaryLivePanel() }
     summaryAgentCount.setOnClickListener { toggleSummaryLivePanel() }
@@ -4150,6 +4162,8 @@ class NativeChatView(private val activity: Activity, private val shell: ShellAct
     val elapsed = elapsedText()
     summaryGoal.text = elapsed
     summaryGoal.visibility = if (elapsed.isEmpty()) View.GONE else View.VISIBLE
+    summaryPulse.visibility = summaryGoal.visibility
+    summaryPulse.setRunning(elapsed.isNotEmpty())
     // 标题前面补分隔点：时长不显示时也不留孤零零的「·」。
     summaryTimelineTitleView.text = when {
       summaryTimelineTitle.isEmpty() -> ""
@@ -4386,13 +4400,7 @@ class NativeChatView(private val activity: Activity, private val shell: ShellAct
   private fun sessionThumbView(bitmap: Bitmap?, description: String, crop: Boolean = false, onClick: () -> Unit): ImageView =
     ImageView(activity).apply {
       scaleType = if (crop) ImageView.ScaleType.CENTER_CROP else ImageView.ScaleType.FIT_CENTER
-      background = Theme.rounded(palette.inset, Theme.dp(activity, SESSION_THUMB_RADIUS_DP).toFloat())
-      clipToOutline = true
-      outlineProvider = object : ViewOutlineProvider() {
-        override fun getOutline(target: View, outline: Outline) {
-          outline.setRoundRect(0, 0, target.width, target.height, Theme.dp(activity, SESSION_THUMB_RADIUS_DP).toFloat())
-        }
-      }
+      // 图片条按直角铺满，不画圆角底也不裁轮廓。
       contentDescription = description
       bitmap?.let { setImageBitmap(it) }
       setOnClickListener { onClick() }

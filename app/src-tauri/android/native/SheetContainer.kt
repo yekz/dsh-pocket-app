@@ -2,7 +2,9 @@ package com.yekz.dshpocket.native
 
 import android.app.Activity
 import android.view.Gravity
+import android.view.MotionEvent
 import android.view.View
+import android.view.ViewConfiguration
 import android.view.animation.AccelerateInterpolator
 import android.view.animation.DecelerateInterpolator
 import android.widget.FrameLayout
@@ -23,8 +25,20 @@ internal class SheetContainer(private val activity: Activity) {
   /** 浮起起点。底栏整块藏在栏后抽出；输入区面板只从输入框上方挪一小段。 */
   enum class Origin { FOOT, ABOVE_INPUT }
 
+  /**
+   * 外壳要在子 View 之前看到触摸：普通 OnTouchListener 只有子 View 不消费时才被调用，
+   * 而浮窗内容几乎总是可点的，那样就永远收不到下滑手势。
+   */
+  private inner class SwipeSheet : LinearLayout(activity) {
+    var swipe: ((MotionEvent) -> Boolean)? = null
+    override fun dispatchTouchEvent(ev: MotionEvent): Boolean {
+      if (swipe?.invoke(ev) == true) return true
+      return super.dispatchTouchEvent(ev)
+    }
+  }
+
   val scrim: View = View(activity)
-  val sheet: LinearLayout = LinearLayout(activity)
+  val sheet: LinearLayout = SwipeSheet()
   /** 滚动容器直接挂 sheet：滚动条永久隐藏，内容超出仍可滚。 */
   val scroller: ScrollView = ScrollView(activity)
   val grab: LinearLayout = LinearLayout(activity)
@@ -87,6 +101,52 @@ internal class SheetContainer(private val activity: Activity) {
   /** 调用方量出内容后回填外壳高度，底栏起点要用它算藏到栏后的位移。 */
   fun setSheetHeight(height: Int) {
     sheetHeight = height
+  }
+
+  /**
+   * 可选的下滑收起：内容没滚到顶时把手势交回 ScrollView，到顶后外壳跟手下移，
+   * 松手拉过阈值就调 [onClose] 收起，否则弹回原位。只有任务浮窗这类长内容面板才开，
+   * 输入区那几个短面板仍只走遮罩点击。
+   */
+  fun enableSwipeClose(onClose: () -> Unit) {
+    val slop = ViewConfiguration.get(activity).scaledTouchSlop
+    val threshold = Theme.dp(activity, 72f)
+    var downY = 0f
+    var dragging = false
+    (sheet as SwipeSheet).swipe = { ev ->
+      when (ev.actionMasked) {
+        MotionEvent.ACTION_DOWN -> {
+          // 用屏幕坐标：sheet 一旦跟手位移，view 内的 ev.y 会跟着变小，downY 会失真。
+          downY = ev.rawY
+          dragging = false
+          false
+        }
+        MotionEvent.ACTION_MOVE -> {
+          // 内容还能往上滚就先让它滚，浮窗不抢手势。
+          if (!dragging && scroller.canScrollVertically(-1)) false
+          else if (!dragging && ev.rawY - downY < slop) false
+          else {
+            dragging = true
+            sheet.translationY = maxOf(0f, ev.rawY - downY)
+            true
+          }
+        }
+        MotionEvent.ACTION_UP, MotionEvent.ACTION_CANCEL -> {
+          if (!dragging) false
+          else {
+            dragging = false
+            if (ev.rawY - downY >= threshold) {
+              android.util.Log.d("DshPocket", "[sheet] 下滑收起 " + (ev.rawY - downY).toInt() + "px")
+              onClose()
+            } else {
+              sheet.animate().translationY(0f).setDuration(160).start()
+            }
+            true
+          }
+        }
+        else -> false
+      }
+    }
   }
 
   /** 调用方把外壳 addView 完、定好位置后调用：按起点播放同一套浮入动画。 */

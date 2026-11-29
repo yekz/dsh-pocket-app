@@ -24,14 +24,12 @@ test('ShellActions 提供 busy 变化回调，壳据此即刷顶栏', () => {
   assert.match(method, /topBar\?\.setBusy\(busy\)/, '只刷呼吸点，不重算整条顶栏');
 });
 
-test('顶栏窄 setter 与 render 共用一份呼吸点逻辑', () => {
+test('顶栏窄 setter 收为空操作，render 不再画呼吸点', () => {
   const src = top();
-  const setter = bodyOf(src, 'fun setBusy(busy: Boolean)');
-  assert.match(setter, /livePulse\.visibility/, 'setter 管显隐');
-  assert.match(setter, /livePulse\.setRunning\(busy\)/, 'setter 管动画启停');
+  assert.match(src, /fun setBusy\(busy: Boolean\) = Unit/, '顶栏不再画进行中点');
   const render = bodyOf(src, 'fun render(');
-  assert.match(render, /setBusy\(shell\.chatBusy\)/, 'render 走同一个 setter');
-  assert.doesNotMatch(render, /livePulse\.visibility/, 'render 不再另写一份显隐');
+  assert.match(render, /setBusy\(shell\.chatBusy\)/, 'busy 通知入口仍走同一个 setter');
+  assert.doesNotMatch(render, /livePulse/, 'render 不再另写显隐');
 });
 
 test('聊天页 busy 变化走壳回调，markLive 与 close 都收口', () => {
