@@ -70,9 +70,10 @@ object Markdown {
   }
   private val BULLET_RE = Regex("^(\\s*)[-*+]\\s+(.*)$")
   private val ORDERED_RE = Regex("^(\\s*)(\\d+)\\.\\s+(.*)$")
-  /** 顺序即优先级：粗体 / 删除线 / 行内码 / 图片 / 链接 / 斜体。 */
+  /** 顺序即优先级：粗体 / 删除线 / 行内码 / 图片 / 链接 / 斜体。
+   * 行内码用反引用配对等长反引号串，``a `b` c`` 里的单反引号对是内容而不是结束符。 */
   private val INLINE_PATTERN = Regex(
-    "\\*\\*(.+?)\\*\\*|~~(.+?)~~|`([^`]+)`|!\\[([^\\]]*)]\\(([^)]*)\\)" +
+    "\\*\\*(.+?)\\*\\*|~~(.+?)~~|(`+)(.+?)\\3|!\\[([^\\]]*)]\\(([^)]*)\\)" +
       "|\\[([^\\]]+)]\\(([^)]*)\\)|\\*(.+?)\\*|_(.+?)_",
   )
 
@@ -850,27 +851,28 @@ object Markdown {
           out.setSpan(ForegroundColorSpan(palette.ink2), s, out.length, Spanned.SPAN_EXCLUSIVE_EXCLUSIVE)
         }
         m.groupValues[3].isNotEmpty() -> {
-          val s = out.length; out.append(m.groupValues[3])
+          // 反引号串成对才算代码段，其中的短反引号串（如 `→`）按字面留在内容里。
+          val s = out.length; out.append(m.groupValues[4])
           out.setSpan(FaceSpan(Theme.Face.MONO), s, out.length, Spanned.SPAN_EXCLUSIVE_EXCLUSIVE)
           val pad = (context.resources.displayMetrics.density * 1f).toInt().coerceAtLeast(1)
           out.setSpan(InlineCodeSpan(palette.inset, palette.line, palette.ink, pad),
             s, out.length, Spanned.SPAN_EXCLUSIVE_EXCLUSIVE)
         }
-        m.groupValues[4].isNotEmpty() || m.groupValues[5].isNotEmpty() -> {
-          val alt = m.groupValues[4].ifEmpty { "图片" }
+        m.groupValues[5].isNotEmpty() || m.groupValues[6].isNotEmpty() -> {
+          val alt = m.groupValues[5].ifEmpty { "图片" }
           val s = out.length
           out.append(' ')
           val pad = dp(context, 3f)
           out.setSpan(ImagePlaceholderSpan(alt, palette.inset, palette.lineStrong, palette.muted, pad),
             s, out.length, Spanned.SPAN_EXCLUSIVE_EXCLUSIVE)
         }
-        m.groupValues[6].isNotEmpty() -> {
-          val s = out.length; out.append(m.groupValues[6])
-          out.setSpan(LinkSpan(m.groupValues[7], palette.clayText, onLink),
+        m.groupValues[7].isNotEmpty() -> {
+          val s = out.length; out.append(m.groupValues[7])
+          out.setSpan(LinkSpan(m.groupValues[8], palette.clayText, onLink),
             s, out.length, Spanned.SPAN_EXCLUSIVE_EXCLUSIVE)
         }
-        m.groupValues[8].isNotEmpty() || m.groupValues[9].isNotEmpty() -> {
-          val text = m.groupValues[8].ifEmpty { m.groupValues[9] }
+        m.groupValues[9].isNotEmpty() || m.groupValues[10].isNotEmpty() -> {
+          val text = m.groupValues[9].ifEmpty { m.groupValues[10] }
           val s = out.length; out.append(text)
           out.setSpan(StyleSpan(Typeface.ITALIC), s, out.length, Spanned.SPAN_EXCLUSIVE_EXCLUSIVE)
         }
