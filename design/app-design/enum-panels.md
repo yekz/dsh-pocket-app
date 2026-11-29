@@ -102,6 +102,18 @@
 | 跳过当前题 | 点「跳过」 | 该题写空 `selected: []`，其他题草稿不动；最后一题跳过即整组提交 | `questionCard` 的 `skipCurrent()` |
 | 补充输入 | 不存在 | 原生未画自由文本框；带 `custom` 的回答桥仍放行 | — |
 
+# 六·补、提问工具卡（聊天工具行）
+
+只读卡片，和上面可作答的提问弹层是两条链路。判据见 `test/guards/native-ask-tool-card.test.js`。
+
+| 情况名 | 触发条件 | 显示内容 | 源码 |
+|---|---|---|---|
+| 待回答 | `ask_user_question` 有 questions、无 answers | 卡头「待回答」，逐题正文 + 「等待你的答复」，状态点 clay；呼吸点与读秒照走 | `ToolCallCard.parseAsk` / `NativeChatView.renderAskCard` |
+| 已回答 | tool/result 带 answers[] | 同一张卡改写为「已回答」，selected[] 按 id 对齐画「已选：…」，状态点 done | `ToolCallCard.parseAsk` / `NativeChatView.applyToolResult` |
+| 流式与历史在途 | 参数先到、结果未到 | 先画待答卡；题目 JSON 未完整时保留通用 IO 卡 | `NativeChatView.refreshAskCards` / `addToolRow` |
+| 折叠行 | 任意状态 | 显示第一题正文，不显示 JSON | `ChatToolText.toolPreview` |
+| 拿不到题目 | questions 为空 | 卡内空态「需要你的确认」，不画半截卡 | `NativeChatView.renderAskCard` |
+
 # 七、模型胶囊两行文案与状态
 
 | 情况名 | 触发条件 | 显示内容 | 源码 |

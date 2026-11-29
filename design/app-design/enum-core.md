@@ -258,5 +258,16 @@
 | 停止无文案 | 用户停止 | 行上看不到「已停止」，只有折叠页眉与已写出的耗时 | `NativeChatView.kt:2126-2136` |
 | 新轮不折叠旧轮 | 连续 `step/start` 而中间无 `turn/end` | 多轮 rowsBox 同时可见；代码 1075 行的注释假定旧轮已折叠，但无强制逻辑 | `NativeChatView.kt:764-774`、`1075-1076` |
 
-以上共覆盖 9 类渲染面、约 120 条分支。所有引用均来自 `app/src-tauri/android/native/NativeChatView.kt` 当前工作区内容。
+## 12. 提问工具卡（聊天工具行）
+
+| 情况名 | 触发条件 | 显示内容 | 源码 |
+|---|---|---|---|
+| 工具名 | `tool/call` 或 `tool/result` 的 name 为 `ask_user_question` | 折叠行标签「提问」，预览取第一题 question 正文，不摊整包 JSON | `ChatToolText.kt` `toolPreview`；`ToolCallCard.kt` `isAskTool` |
+| 待回答 | 有 questions、无 answers | 卡头「待回答」，逐题画 question 正文与「等待你的答复」，状态点 clay；呼吸点继续走 | `ToolCallCard.kt` `parseAsk`；`NativeChatView.kt` `renderAskCard` |
+| 已回答 | 结果带 answers[] | 同一行改写卡头「已回答」，selected[] 按 id 对齐画「已选：…」，状态点 done；不另起一行 | `ToolCallCard.kt` `parseAsk`；`NativeChatView.kt` `applyToolResult` |
+| 流式在途 | `tool-call-delta` 的 questions 已流完整 | `refreshAskCards` 换上待答卡；JSON 未完整时保留通用 IO 卡，不画半截题目 | `NativeChatView.kt` `refreshAskCards` |
+| 历史在途 | 尾部块只有 call、无 result | 先画待答卡并保留读秒；结果按 callId 认领同一行改写 | `NativeChatView.kt` `addToolRow` 的 `tailPending` 分支 |
+| 与底部弹层分工 | 卡来自 `question.cards` 轮询 | 可作答的提问卡由 `NativeChatSheets` 独立负责；聊天里的提问工具卡只读，不提供作答按钮 | `NativeChatSheets.kt` `questionCard` |
+
+以上共覆盖 10 类渲染面。所有引用均来自 `app/src-tauri/android/native/` 当前工作区内容。
 

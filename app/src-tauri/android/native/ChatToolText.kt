@@ -394,6 +394,14 @@ internal class ChatToolText(
       val ms = obj.optLong("timeout_ms", 0L)
       return if (ms > 0L) "最多等 " + (ms / 60000L) + " 分钟" else "等子代理回信"
     }
+    // 提问工具：折叠行给第一题正文，别把整包 questions JSON 摊在一行里挤掉标题。
+    if (n == "ask_user_question") {
+      val questions = obj.optJSONArray("questions")
+      val first = if (questions != null && questions.length() > 0) questions.optJSONObject(0) else null
+      val question = (first?.optString("question", "") ?: "").ifEmpty { jstr(first, "header") }
+        .let { if (it == "null") "" else it }
+      return oneLine(question.ifEmpty { trimmed })
+    }
     // 消息投递：折叠行只给代理名，跟网页端「发送消息 · 代理名」同一口径，
     // 不把整包 JSON 摊在一行里挤掉标题。
     if (n.contains("send_message")) {

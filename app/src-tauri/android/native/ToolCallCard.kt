@@ -106,7 +106,7 @@ internal fun formatOverallProgress(value: Double): String {
 }
 
 /** 工具卡类别：版式按类别分派，百分比与时间只属于任务树。 */
-internal enum class ToolCardKind { TIMELINE, SUBAGENT, MESSAGE, GOAL, DELIVER, JOB, PTY, TREE_CREATE }
+internal enum class ToolCardKind { TIMELINE, SUBAGENT, MESSAGE, GOAL, DELIVER, JOB, PTY, TREE_CREATE, ASK }
 
 /** 一次进度更新的前后读数：旧值来自 App 侧缓存，不是工具数据。 */
 internal data class ToolProgressDelta(
@@ -174,6 +174,9 @@ internal object ToolCallCard {
   /** 消息投递不是代理清单：网页端画成「发送消息 + 送达状态 + 消息正文」。 */
   private val MESSAGE_TOOLS = setOf("send_message")
 
+  /** 提问工具在聊天里画成题目卡，两态由 tool/result 是否到达决定。 */
+  private val ASK_TOOLS = setOf("ask_user_question")
+
   fun isTimelineTool(name: String): Boolean = name.lowercase(Locale.ROOT) in TOOLS
 
   private val GOAL_TOOLS = setOf("create_goal", "get_goal", "update_goal")
@@ -196,6 +199,8 @@ internal object ToolCallCard {
   fun isSubagentTool(name: String): Boolean = name.lowercase(Locale.ROOT) in SUBAGENT_TOOLS
 
   fun isMessageTool(name: String): Boolean = name.lowercase(Locale.ROOT) in MESSAGE_TOOLS
+
+  fun isAskTool(name: String): Boolean = name.lowercase(Locale.ROOT) in ASK_TOOLS
 
   fun isGoalTool(name: String): Boolean = name.lowercase(Locale.ROOT) in GOAL_TOOLS
 
@@ -324,6 +329,56 @@ internal object ToolCallCard {
     )
     val summary = if (agent.isEmpty()) "" else "· $agent"
     return ToolCallCardData(fallbackTitle, summary, listOf(row), true, ToolCardKind.MESSAGE)
+  }
+
+  /**
+   * 提问工具：questions 是题目，answers 是用户选择。
+   * 结果没到按参数画题目并标「待回答」；结果到了按 id 对齐，把 selected 写进题目并标「已回答」。
+   * 参数还没流完整时取不到题目，hasData 为假，调用方继续画通用 IO 卡，不画半截卡。
+   */
+  internal fun parseAsk(args: String, output: String, fallbackTitle: String): ToolCallCardData {
+    val argObj = objOf(args)
+    val outObj = objOf(output)
+    val questions = argObj?.optJSONArray("questions") ?: outObj?.optJSONArray("questions") ?: JSONArray()
+    val answerArr = outObj?.optJSONArray("answers") ?: argObj?.optJSONArray("answers") ?: JSONArray()
+    val selectedById = LinkedHashMap<String, String>()
+    for (i in 0 until answerArr.length()) {
+      val answer = answerArr.optJSONObject(i) ?: continue
+      val id = str(answer, "id")
+      val values = ArrayList<String>()
+      val choices = answer.optJSONArray("selected")
+      if (choices != null) {
+        for (j in 0 until choices.length()) {
+          val value = choices.optString(j, "")
+          if (value.isNotEmpty() && value != "null") values.add(value)
+        }
+      }
+      val single = str(answer, "selected")
+      if (single.isNotEmpty()) values.add(single)
+      if (id.isNotEmpty()) selectedById[id] = values.joinToString("、")
+    }
+    val answered = answerArr.length() > 0
+    val rows = ArrayList<ToolCallRow>()
+    for (i in 0 until questions.length()) {
+      val q = questions.optJSONObject(i) ?: continue
+      val title = str(q, "question").ifEmpty { str(q, "header") }.ifEmpty { fallbackTitle }
+      val selected = selectedById[str(q, "id")].orEmpty()
+      val statusText = if (answered) "已回答" else "待回答"
+      rows.add(ToolCallRow(
+        title = title,
+        status = if (answered) "done" else "pending",
+        priority = "",
+        note = when {
+          !answered -> "等待你的答复"
+          selected.isEmpty() -> statusText
+          else -> "已选：$selected"
+        },
+        statusText = statusText,
+        badgeText = statusText,
+      ))
+    }
+    if (rows.isEmpty()) return ToolCallCardData(fallbackTitle, "", emptyList(), false, ToolCardKind.ASK)
+    return ToolCallCardData(fallbackTitle, if (answered) "已回答" else "待回答", rows, true, ToolCardKind.ASK)
   }
 
   /** 交付文件：files[] 里每个文件一行，路径作标题、说明作小字。 */
