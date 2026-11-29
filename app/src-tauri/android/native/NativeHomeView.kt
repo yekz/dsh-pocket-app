@@ -132,7 +132,7 @@ class NativeHomeView(private val activity: Activity, private val shell: ShellAct
     card.orientation = LinearLayout.HORIZONTAL
     card.gravity = Gravity.CENTER_VERTICAL
     card.setPadding(Theme.dp(activity, 16f), Theme.dp(activity, 16f), Theme.dp(activity, 16f), Theme.dp(activity, 16f))
-    card.background = Theme.rounded(p.surface, Theme.dp(activity, 12f).toFloat(), p.line, 1f)
+    card.background = Theme.rounded(p.paper, Theme.dp(activity, 12f).toFloat(), p.line, 1f)
     card.layoutParams = LinearLayout.LayoutParams(
       ViewGroup.LayoutParams.MATCH_PARENT, ViewGroup.LayoutParams.WRAP_CONTENT,
     )

@@ -65,7 +65,7 @@ test('字节按引用现取、后台解码，缩略图与会话图片条共用�
 test('版式与会话图片条同源：FIT_CENTER、按宽高比定宽、圆角一致', () => {
   assert.match(card, /ImageView\.ScaleType\.FIT_CENTER/, '不裁切，保留整张图');
   assert.match(card, /bitmap\.width[\s\S]{0,120}?bitmap\.height/, '按真实宽高比算宽度');
-  assert.match(card, /Theme\.rounded\(palette\.surface2/, '底与圆角跟图片条一致');
+  assert.match(card, /Theme\.rounded\(palette\.inset, Theme\.dp\(activity, RADIUS_DP\)\.toFloat\(\)\)/, '底与圆角跟图片条一致');
 });
 
 test('点工具图打开会话查看器，引用不在清单里时保持静态', () => {

@@ -22,7 +22,7 @@ test('顶栏背景是纸色向下渐隐', () => {
   const src = top();
   assert.match(src, /topBarBackground/, '顶栏用渐变背景');
   assert.match(src, /GradientDrawable\.Orientation\.TOP_BOTTOM/, '从上到下渐隐');
-  assert.match(src, /p\.surface and 0x00FFFFFF/, '透明端同 RGB，不起灰带');
+  assert.match(src, /p\.paper and 0x00FFFFFF/, '透明端同 RGB，不起灰带');
 });
 
 test('顶栏不再画平台图标，抽屉仍保留平台字形', () => {
@@ -56,6 +56,6 @@ test('权限键与模型 chip 去掉底色和描边，布局参数不动', () =>
 test('输入框圆角 21dp，收起态左右成半圆弧', () => {
   const src = chat();
   assert.match(src, /COMPOSER_RADIUS_DP = 21f/, '半径要有具名常量');
-  assert.match(src, /Theme\.rounded\([\s\S]{0,160}?palette\.composerBox, Theme\.dp\(activity, COMPOSER_RADIUS_DP\)/,
-    '输入框用半圆半径');
+  assert.match(src, /Theme\.card\(activity, palette\.panel, Theme\.dp\(activity, COMPOSER_RADIUS_DP\)\.toFloat\(\), palette\.line\)/,
+    '输入框用半圆半径：panel 底 + line 描边');
 });

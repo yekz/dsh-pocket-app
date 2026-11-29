@@ -24,7 +24,7 @@ function bodyOf(signature) {
 test('带 parentCallId 的历史块按子工具缩进渲染', () => {
   const body = bodyOf('private fun buildActivityRows(');
   assert.match(body, /jstr\(b, "parentCallId"\)\.isNotEmpty\(\)/, '先按 parentCallId 判子调用');
-  assert.match(body, /addToolRow\(turn, b, host, lastToolRows, callIdRows, indent = true\)/, '子调用要缩进');
+  assert.match(body, /addToolRow\(turn, b, host, lastToolRows, callIdRows, indent = true(?:, tailPending = pending)?\)/, '子调用要缩进');
   assert.match(body, /continue/, '命中后不再落进顶层 kind 分派');
 });
 

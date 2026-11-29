@@ -481,7 +481,7 @@ class NativeShell(
       0,
       FrameLayout.LayoutParams(ViewGroup.LayoutParams.MATCH_PARENT, ViewGroup.LayoutParams.MATCH_PARENT).apply {
         topMargin = Theme.dp(activity, 54f)     // 顶栏 44dp + 状态栏超出 10dp
-        bottomMargin = Theme.dp(activity, 8f)  // 底栏已移除，只留手势区
+        bottomMargin = Theme.dp(activity, 6f)  // 底栏已移除，只留手势区
       },
     )
     chatView = chat
@@ -495,7 +495,7 @@ class NativeShell(
       0,
       FrameLayout.LayoutParams(ViewGroup.LayoutParams.MATCH_PARENT, ViewGroup.LayoutParams.MATCH_PARENT).apply {
         topMargin = Theme.dp(activity, 54f)
-        bottomMargin = Theme.dp(activity, 8f)
+        bottomMargin = Theme.dp(activity, 6f)
       },
     )
 

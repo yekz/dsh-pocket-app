@@ -56,7 +56,7 @@ class UpdateDialog(
     val box = LinearLayout(activity).apply {
       orientation = LinearLayout.VERTICAL
       setPadding(dp(20f), dp(18f), dp(20f), dp(10f))
-      background = Theme.rounded(p.surface, dp(16f).toFloat())
+      background = Theme.rounded(p.paper, dp(16f).toFloat())
     }
 
     box.addView(Theme.text(activity, 16f, p.ink, bold = true).apply { text = "发现新版本" })

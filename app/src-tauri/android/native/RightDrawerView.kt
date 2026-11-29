@@ -84,7 +84,7 @@ class RightDrawerView(context: Context, private val shell: ShellActions) : Frame
     // 面板铺满全高，会盖到顶底栏那两行，也就会压到状态栏下面；让系统栏的 inset 变成内边距。
     fitsSystemWindows = true
     // 四角直角：面板是整块画布的一部分，圆角只会在屏幕边缘切出一条缝。
-    setBackgroundDrawable(Theme.rounded(p.surface))
+    setBackgroundDrawable(Theme.rounded(p.paper))
 
     addView(
       View(context).apply { setBackgroundColor(p.line) },

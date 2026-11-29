@@ -12,7 +12,7 @@ import android.widget.ScrollView
 /**
  * 共用浮层容器：底栏浮窗与输入区三个面板（命令 / 权限 / 模型）统一用这一套外壳。
  *
- * 外壳照底栏浮窗画：surface2 底 + lineStrong 1dp 描边，抓手居中，遮罩统一 scrim。
+ * 外壳照底栏浮窗画：inset 底 + lineStrong 1dp 描边，抓手居中，遮罩统一 scrim。
  * 调用方只给定位与浮起起点 [Origin]，浮入 / 收起动画也只在这里写一份。
  *
  * 不把 scrim / sheet 挂到容器自己身上：调用方各自 addView 到宿主，否则二次挂载会抛
@@ -69,7 +69,7 @@ internal class SheetContainer(private val activity: Activity) {
   fun paint() {
     val p = Theme.palette(activity)
     scrim.setBackgroundColor(p.scrim)
-    sheet.background = Theme.rounded(p.surface2, Theme.dp(activity, 14f).toFloat(), p.lineStrong, 1f)
+    sheet.background = Theme.rounded(p.inset, Theme.dp(activity, 14f).toFloat(), p.lineStrong, 1f)
     grabLine.setBackgroundDrawable(Theme.rounded(p.lineStrong, Theme.dp(activity, 1.5f).toFloat()))
   }
 

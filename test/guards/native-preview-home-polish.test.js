@@ -63,7 +63,7 @@ test('错误判定只看取数回包，不再被子资源响应干扰', () => {
 test('首屏电脑插画不再画深色圆角底', () => {
   const art = home.slice(home.indexOf('private class HomeArt'));
   const draw = art.slice(art.indexOf('override fun onDraw'));
-  assert.doesNotMatch(draw, /fill\.color = p\.surface2/,
+  assert.doesNotMatch(draw, /fill\.color = p\.inset/,
     '插画底下不应再有 surface2 填充');
   assert.equal((draw.match(/canvas\.drawRoundRect/g) || []).length, 1,
     '只留终端窗口那一圈描边，不画背景方块');

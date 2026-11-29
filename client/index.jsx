@@ -644,117 +644,97 @@ function PocketSettingsTab({ rpcCall, t }) {
     }
   };
 
+  // 页头：真实品牌图标 + 标题 + 副标题 + GitHub 入口（设计稿 v3）
+  const crabLogo = h('svg', { viewBox: '0 0 1024 1024', width: 34, height: 34, 'aria-label': 'DSH Pocket' },
+    h('g', { fill: '#DA765C' },
+      h('rect', { x: 320, y: 320, width: 384, height: 48 }), h('rect', { x: 224, y: 464, width: 576, height: 96 }), h('rect', { x: 320, y: 560, width: 384, height: 96 }),
+      h('rect', { x: 320, y: 656, width: 48, height: 96 }), h('rect', { x: 416, y: 656, width: 48, height: 96 }), h('rect', { x: 560, y: 656, width: 48, height: 96 }), h('rect', { x: 656, y: 656, width: 48, height: 96 }),
+      h('rect', { x: 320, y: 368, width: 48, height: 48 }), h('rect', { x: 416, y: 368, width: 192, height: 48 }), h('rect', { x: 656, y: 368, width: 48, height: 48 })),
+    h('g', { fill: '#141413' }, h('rect', { x: 368, y: 368, width: 48, height: 48 }), h('rect', { x: 608, y: 368, width: 48, height: 48 })),
+  );
+
   return h('div', { style: styles.card },
-    h('div', { style: { display: 'flex', alignItems: 'center', justifyContent: 'space-between', gap: 8 } },
-      h('div', null,
-        h('strong', null, t('title')),
+    // 页头
+    h('div', { style: { display: 'flex', alignItems: 'flex-start', gap: 13 } },
+      h('span', { style: { width: 46, height: 46, borderRadius: 12, background: 'var(--dsw-alias-bg-layer-2,#f2f3ee)', display: 'grid', placeItems: 'center', flexShrink: 0 } }, crabLogo),
+      h('div', { style: { minWidth: 0, flex: 1 } },
+        h('strong', { style: { fontSize: 19, fontWeight: 600, letterSpacing: '-.01em' } }, t('title')),
         h('div', { style: styles.muted }, t('subtitle')),
       ),
-      h('div', { style: { fontSize: 12, color: 'var(--dsw-alias-label-tertiary,#8b93a1)', textAlign: 'right' } },
-        h('div', { style: { whiteSpace: 'nowrap' } }, t('developer')),
-        h('div', { style: { whiteSpace: 'nowrap' } }, t('starAsk')),
-        h('a', { href: 'https://github.com/shaobeichen/dsh-pocket', target: '_blank', rel: 'noreferrer', style: { color: 'var(--dsw-alias-brand-primary,#4f6ef7)', fontSize: 12, lineHeight: 1.6, textDecoration: 'underline' } },
-          t('starCta')),
-      ),
+      h('a', { href: 'https://github.com/shaobeichen/dsh-pocket', target: '_blank', rel: 'noreferrer', style: { color: 'var(--dsw-alias-brand-primary,#3b5bdb)', fontSize: 12, textDecoration: 'none', padding: '6px 4px', whiteSpace: 'nowrap', flexShrink: 0 } }, 'GitHub ↗'),
     ),
 
-    // 桌面端不显示更新/重启横幅（更新由 DSH Desktop 管理），也不需要额外提示
-
-    // 重启后提示（进程在后台运行，停止方法）——左侧蓝色色条（桌面端不会触发本插件的自重启）
-    !isDesktop && restartNotice ? h('div', { style: { ...styles.block, borderLeft: '4px solid var(--dsw-alias-brand-primary,#4f6ef7)', borderRadius: 8, background: 'var(--dsw-alias-bg-layer-2,#f3f4f6)', padding: '10px 12px' } },
-      h('div', { style: { display: 'flex', alignItems: 'center', justifyContent: 'space-between', gap: 8 } },
-        h('div', { style: { fontWeight: 600, fontSize: 13 } }, t('restarted')),
-        h('button', { style: styles.btn, onClick: () => setRestartNotice(false) }, t('ok')),
-      ),
-      h('div', { style: styles.muted, marginTop: 4, wordBreak: 'break-all' },
-        status?.killHint || (status?.dshPort
-          ? fmt(t, 'bgHint', { cmd: `lsof -ti :${status.dshPort} | xargs kill -9` })
-          : t('bgHintNoCmd'))),
-    ) : null,
-
-    // 更新提示——左侧黄色色条（提示有新版本）；单状态：有更新/更新中/已更新自动重启，不并存
-    // 桌面端不渲染（更新由 DSH Desktop 管理）
-    !isDesktop && updateInfo ? h('div', { style: { ...styles.block, borderLeft: '4px solid var(--dsw-alias-state-warn-primary,#b45309)', borderRadius: 8, background: 'var(--dsw-alias-bg-layer-2,#f3f4f6)', padding: '10px 12px' } },
-      h('div', { style: { display: 'flex', alignItems: 'center', justifyContent: 'space-between', gap: 8 } },
-        h('div', { style: { fontWeight: 600, fontSize: 13 } },
+    // 更新横幅：单状态（有更新 / 更新中 / 已更新），桌面端不渲染
+    !isDesktop && updateInfo ? h('div', { style: { ...styles.block, borderLeft: '4px solid var(--dsw-alias-state-warn-primary,#b45309)', borderRadius: 8, background: 'var(--dsw-alias-bg-layer-2,#f3f4f6)', padding: '9px 12px', display: 'flex', alignItems: 'center', gap: 10 } },
+      h('span', { style: { width: 7, height: 7, borderRadius: '50%', background: 'var(--dsw-alias-state-warn-primary,#b45309)', flexShrink: 0 } }),
+      h('div', { style: { fontSize: 13, lineHeight: 1.5, flex: 1, minWidth: 0 } },
+        h('strong', { style: { fontWeight: 600 } },
           updateInfo.updated
             ? fmt(t, 'updatedRestart', { ver: updateInfo.current })
             : updateInfo.result === 'ok'
               ? (updateInfo.autoRestart ? fmt(t, 'updateAutoRestarting', { ver: updateInfo.latest }) : fmt(t, 'updatedOk', { ver: updateInfo.latest }))
               : fmt(t, 'updateAvailable', { ver: updateInfo.latest })),
-        updateInfo.result !== 'ok'
-          ? h('button', { style: styles.primary, onClick: () => setUpdateConfirmOpen(true), disabled: updateInfo.updating }, updateInfo.updating ? t('updating') : fmt(t, 'updateTo', { ver: updateInfo.latest }))
-          : updateInfo.autoRestart
-            ? h('button', { style: styles.btn, disabled: true }, t('restartingNow'))
-            : h('button', { style: styles.primary, onClick: restartPocket, disabled: updateInfo.restarting }, updateInfo.restarting ? t('restarting') : t('restartNow')),
+        h('div', { style: styles.muted, marginTop: 2 },
+          updateInfo.updating
+            ? fmt(t, 'updatingDetail', { s: elapsed(updateInfo.startedAt) })
+            : updateInfo.restarting
+              ? fmt(t, 'restartingDetail', { s: elapsed(updateInfo.startedAt) })
+              : updateInfo.result === 'ok'
+                ? (updateInfo.autoRestart ? t('updatedAutoDetail') : t('updatedRestartDetail'))
+                : updateInfo.result === 'fail' ? fmt(t, 'updateFailed', { err: errText(updateInfo.output) || t('unknownError') })
+                  : fmt(t, 'versionRange', { cur: updateInfo.current, latest: updateInfo.latest })),
       ),
-      h('div', { style: styles.muted, marginTop: 4 },
-        updateInfo.updating
-          ? fmt(t, 'updatingDetail', { s: elapsed(updateInfo.startedAt) })
-        : updateInfo.restarting
-          ? fmt(t, 'restartingDetail', { s: elapsed(updateInfo.startedAt) })
-        : updateInfo.result === 'ok'
-          ? (updateInfo.autoRestart ? t('updatedAutoDetail')
-            : t('updatedRestartDetail'))
-        : updateInfo.result === 'fail' ? fmt(t, 'updateFailed', { err: errText(updateInfo.output) || t('unknownError') })
-        : fmt(t, 'versionRange', { cur: updateInfo.current, latest: updateInfo.latest })),
+      updateInfo.result !== 'ok'
+        ? h('button', { style: { ...styles.btn, height: 28, padding: '0 12px', fontSize: 12, flexShrink: 0 }, onClick: () => setUpdateConfirmOpen(true), disabled: updateInfo.updating }, updateInfo.updating ? t('updating') : fmt(t, 'updateTo', { ver: updateInfo.latest }))
+        : updateInfo.autoRestart
+          ? h('button', { style: { ...styles.btn, height: 28, padding: '0 12px', fontSize: 12, flexShrink: 0 }, disabled: true }, t('restartingNow'))
+          : h('button', { style: { ...styles.primary, height: 28, padding: '0 14px', fontSize: 12, flexShrink: 0 }, onClick: restartPocket, disabled: updateInfo.restarting }, updateInfo.restarting ? t('restarting') : t('restartNow')),
     ) : null,
 
-    addInfo?.addQr ? sectionTitle(t('quickStart')) : null,
-    // 手机 App「添加这台电脑」组合二维码：内网 + 公网两套地址与密码一次配齐，
-    // 扫一次就不用再手填（载荷 dshpocket://add?v=1&…，见 lib/web-rpc.js buildAddPayload）。
-    addInfo?.addQr
-      ? h('div', { style: styles.block },
-        h('div', { style: { fontWeight: 600, fontSize: 13 } }, t('addQrTitle')),
-        h('div', { style: styles.muted }, t('addQrHint')),
-        h('div', { style: { background: 'var(--dsw-alias-bg-layer-2,#f3f4f6)', borderRadius: 10, padding: '10px 12px', textAlign: 'center', margin: '10px 0' } },
-          // 第三张 base64 二维码（~5 KB）：同样走 memo 化的 QrImage，父组件别的原因
-          // 重渲染时不会重建 <img>（性能修复 P0-3）。
-          h(QrImage, { src: addInfo.addQr, alt: 'App QR', style: styles.qr }),
-          h('div', { style: styles.muted }, status?.tunnelUrl ? t('addQrScanBoth') : t('addQrScanLan'))),
-        // 电脑上没法扫码：把载荷原文给出来，一键复制/全选，粘到 App 的粘贴框即可
-        h('div', { style: { marginTop: 8 } },
-          h('div', { style: { ...styles.muted, marginBottom: 6 } }, t('addPayload')),
-          h('div', { style: { display: 'flex', gap: 8, alignItems: 'stretch' } },
-            h('input', {
-              readOnly: true,
-              value: addInfo?.addPayload ?? '',
-              'aria-label': t('addPayload'),
-              onFocus: (ev) => ev.target.select(),
-              onClick: (ev) => ev.target.select(),
-              style: { flex: 1, minWidth: 0, font: '12px/1.6 ui-monospace,Menlo,monospace', padding: '7px 9px', borderRadius: 8, border: '1px solid var(--dsw-alias-border-l2,#e5e7eb)', background: 'var(--dsw-alias-bg-layer-2,#f3f4f6)', color: 'inherit' },
-            }),
-            h('button', {
-              style: { ...styles.btn, height: 32, padding: '0 12px', fontSize: 12, flexShrink: 0 },
-              onClick: async () => {
-                const text = addInfo?.addPayload ?? '';
-                try {
-                  await navigator.clipboard.writeText(text);
-                } catch {
-                  // 非 https / 无剪贴板权限时退回手选：用户点输入框即全选
-                }
-                setPayloadCopied(true);
-                setTimeout(() => setPayloadCopied(false), 1600);
-              },
-            }, payloadCopied ? t('copied') : t('copy')))),
-      )
-      : null,
+    // 快速开始：二维码左侧，说明与配置串右侧
+    addInfo?.addQr ? h('div', null,
+      sectionTitle(t('quickStart')),
+      h('div', { style: { display: 'flex', gap: 14, alignItems: 'center' } },
+        h(QrImage, { src: addInfo.addQr, alt: 'App QR', style: { ...styles.qr, width: 140, height: 140, margin: '8px 0' } }),
+        h('div', { style: { minWidth: 0, flex: 1 } },
+          h('strong', { style: { fontSize: 13 } }, t('addQrTitle')),
+          h('div', { style: styles.muted }, t('addQrHint')),
+          h('span', { style: { ...styles.muted, display: 'block', marginTop: 4 } }, status?.tunnelUrl ? t('addQrScanBoth') : t('addQrScanLan')),
+        ),
+      ),
+      h('div', { style: { marginTop: 10 } },
+        h('div', { style: { ...styles.muted, marginBottom: 6 } }, t('addPayload')),
+        h('div', { style: { display: 'flex', gap: 8, alignItems: 'stretch' } },
+          h('input', {
+            readOnly: true, value: addInfo?.addPayload ?? '', 'aria-label': t('addPayload'),
+            onFocus: (ev) => ev.target.select(), onClick: (ev) => ev.target.select(),
+            style: { flex: 1, minWidth: 0, font: '12px/1.6 ui-monospace,Menlo,monospace', padding: '7px 9px', borderRadius: 8, border: '1px solid var(--dsw-alias-border-l2,#e5e7eb)', background: 'var(--dsw-alias-bg-layer-2,#f3f4f6)', color: 'inherit', whiteSpace: 'nowrap', overflow: 'hidden', textOverflow: 'ellipsis' },
+          }),
+          h('button', {
+            style: { ...styles.btn, height: 32, padding: '0 12px', fontSize: 12, flexShrink: 0 },
+            onClick: async () => {
+              const text = addInfo?.addPayload ?? '';
+              try { await navigator.clipboard.writeText(text); } catch { /* 无剪贴板权限时靠输入框全选兜底 */ }
+              setPayloadCopied(true);
+              setTimeout(() => setPayloadCopied(false), 1600);
+            },
+          }, payloadCopied ? t('copied') : t('copy')),
+        ),
+      ),
+    ) : null,
 
+    // 连接方式：三条同构卡片
     sectionTitle(t('connections')),
-    // 局域网：总开关 → 二维码+地址 → 设置行（访问密码 / 高级·手动选地址）
     lineCard(
-      lanGlyph,
-      t('lanAccess'),
-      t('lanHint'),
+      lanGlyph, t('lanAccess'), t('lanHint'),
       status?.lanEnabled !== false ? t('stateOn') : t('stateOff'),
       status?.lanEnabled !== false,
       Switch(status?.lanEnabled !== false, () => requestLanToggle(status?.lanEnabled === false)),
       status?.lanEnabled === false
-        ? h('div', { style: { marginTop: 8, fontSize: 12, color: 'var(--dsw-alias-state-warn-primary,#b45309)', lineHeight: 1.5 } }, t('lanDisabledHint'))
+        ? h('div', { style: { fontSize: 12, color: 'var(--dsw-alias-state-warn-primary,#b45309)', lineHeight: 1.5 } }, t('lanDisabledHint'))
         : (lanUrl
           ? h('div', null,
             qrArea(status.lanQr, lanUrl, t('lanHint')),
-            // 访问密码行：开关 + 值（关闭时提示直连）
             row(t('lanPin'), Switch(status?.lanAuthEnabled !== false, () => setLanAuth(status?.lanAuthEnabled === false)),
               status?.lanAuthEnabled === false
                 ? h('div', { style: { ...styles.muted, marginTop: 6 } }, t('lanPinOff'))
@@ -766,7 +746,6 @@ function PocketSettingsTab({ rpcCall, t }) {
                     customBtn('lan'),
                     status?.lanPinCustom ? h('span', { style: { fontSize: 11, color: 'var(--dsw-alias-state-warn-primary,#b45309)' } }, t('pinCustomHint')) : null,
                   ))),
-            // 高级：手动选地址（默认收起）
             row(t('advAddress'),
               h('button', { style: { border: 'none', background: 'none', font: 'inherit', cursor: 'pointer', fontSize: 12, color: 'var(--dsw-alias-label-tertiary,#8b93a1)', padding: 0 }, onClick: () => setAdvOpen((v) => !v) },
                 (status?.lanIpOverride || t('lanAddressAuto')) + ' ›'),
@@ -786,24 +765,84 @@ function PocketSettingsTab({ rpcCall, t }) {
           )
           : h('div', { style: styles.muted }, t('lanStarting'))),
     ),
+    lineCard(
+      wanGlyph, t('wanAccess'), t('selfRunningHint'),
+      tunnelUrl ? t('stateOn') : t('stateOff'), !!tunnelUrl,
+      tunnelUrl
+        ? h('button', { style: { ...styles.btn, height: 28, padding: '0 12px', fontSize: 12, color: 'var(--dsw-alias-state-error-primary,#dc2626)' }, onClick: stopTunnel }, t('stopTunnel'))
+        : h('button', { style: { ...styles.primary, height: 28, padding: '0 14px', fontSize: 12 }, onClick: startTunnel, disabled: busy || tunnelStarting }, busy || tunnelStarting ? t('opening') : t('enable')),
+      h('div', null,
+        tunnelStarting
+          ? h('div', { style: { marginTop: 8, fontSize: 12, color: 'var(--dsw-alias-label-secondary,#6b7280)' } }, fmt(t, 'connecting', { s: elapsed(tunnelStateStarted), suffix: elapsed(tunnelStateStarted) > 30 ? t('slowHint') : '' }))
+          : tunnelPhase === 'error'
+            ? h('div', { style: { marginTop: 8, fontSize: 12, color: 'var(--dsw-alias-state-error-primary,#dc2626)' } }, fmt(t, 'error', { detail: errText(tunnelStateDetail) || t('unknownError') }))
+            : (!tunnelUrl && !isDesktop ? h('div', { style: { ...styles.muted, marginTop: 8 } }, t('wanOffHint')) : null),
+        tunnelUrl
+          ? h('div', null,
+            qrArea(status.tunnelQr, tunnelUrl, t('selfRunningHint')),
+            h('div', { style: { marginTop: 8, fontSize: 12, lineHeight: 1.5, borderLeft: '4px solid var(--dsw-alias-state-warn-primary,#b45309)', background: 'var(--dsw-alias-bg-layer-2,#f3f4f6)', borderRadius: 8, padding: '8px 10px' } }, t('wanEphemeralWarn')),
+            row(t('modeLabel'),
+              h('button', { style: { ...styles.btn, height: 28, padding: '0 12px', fontSize: 12, fontWeight: 600 }, onClick: toggleRelayEditor }, t('modeSelf')),
+              h('div', { style: { marginTop: 6 } },
+                selfMode && !relayCfg ? h('div', { style: styles.muted },
+                  fmt(t, 'selfSummary', { url: tunnelModeView.relayUrl || '—', secret: tunnelModeView.relaySecretSet ? t('selfSecretSet') : t('selfSecretMissing') }),
+                  h('button', { style: { ...styles.btn, height: 26, padding: '0 10px', fontSize: 12, marginLeft: 8 }, onClick: toggleRelayEditor }, t('selfEdit')),
+                  h('div', { style: { ...styles.muted, marginTop: 4 } }, t('selfHow')),
+                  !tunnelModeView.relayUrl || !tunnelModeView.relaySecretSet
+                    ? h('div', { style: { marginTop: 2, color: 'var(--dsw-alias-state-error-primary,#dc2626)' } }, t('selfNeedCfg')) : null,
+                ) : null,
+                relayCfg ? h('div', { style: { marginTop: 6, fontSize: 12, color: 'var(--dsw-alias-label-secondary,#6b7280)', lineHeight: 1.6 } },
+                  h('div', null, t('selfUrlLabel'),
+                    h('input', { style: { margin: '4px 0 0 6px', padding: '4px 8px', fontSize: 13, border: '1px solid var(--dsw-alias-border-l2,#d1d5db)', borderRadius: 6, outline: 'none', width: 260 }, placeholder: 'wss://pocket.example.com/_relay/connect', value: relayCfg.url ?? '', autoFocus: true,
+                      onChange: (e) => setRelayCfg((c) => ({ ...c, url: e.target.value.trim(), err: null })),
+                      onKeyDown: (e) => { if (e.key === 'Enter') saveRelayTunnel(); if (e.key === 'Escape') setRelayCfg(null); } }),
+                  ),
+                  h('div', null, t('selfSecretLabel'),
+                    h('input', { style: { margin: '4px 0 0 6px', padding: '4px 8px', fontSize: 13, border: '1px solid var(--dsw-alias-border-l2,#d1d5db)', borderRadius: 6, outline: 'none', width: 260, fontFamily: 'ui-monospace,Menlo,monospace' }, type: 'password', value: relayCfg.secret ?? '',
+                      onChange: (e) => setRelayCfg((c) => ({ ...c, secret: e.target.value.trim(), err: null })),
+                      onKeyDown: (e) => { if (e.key === 'Enter') saveRelayTunnel(); if (e.key === 'Escape') setRelayCfg(null); } }),
+                  ),
+                  h('div', { style: { marginTop: 6, display: 'flex', gap: 8 } },
+                    h('button', { style: { ...styles.btn, height: 26, padding: '0 10px', fontSize: 12 }, onClick: saveRelayTunnel }, t('save')),
+                    h('button', { style: { ...styles.btn, height: 26, padding: '0 10px', fontSize: 12 }, onClick: () => setRelayCfg(null) }, t('cancel')),
+                  ),
+                  h('div', { style: { ...styles.muted, marginTop: 6 } }, t('selfHow')),
+                  h('div', { style: { marginTop: 2, fontSize: 11, color: 'var(--dsw-alias-state-warn-primary,#b45309)', lineHeight: 1.5 } }, t('selfSecurity')),
+                  relayCfg.err ? h('div', { style: { color: 'var(--dsw-alias-state-error-primary,#dc2626)', marginTop: 4 } }, errText(relayCfg.err)) : null,
+                ) : null,
+              ),
+            ),
+            status.tokenSet
+              ? row(t('pinLabel'),
+                customPin?.which === 'public' ? null : h('span', { style: { display: 'inline-flex', alignItems: 'center', gap: 8 } },
+                  h('span', { style: { fontFamily: 'ui-monospace,Menlo,monospace', fontSize: 13, letterSpacing: 1 } }, pins.public || '••••••••'),
+                  customBtn('public')),
+                h('div', { style: { marginTop: 6 } },
+                  customPin?.which === 'public' ? customPinRow('public') : null,
+                  status?.publicPinCustom ? h('div', { style: styles.warn }, t('pinCustomHint')) : null,
+                  h('div', { style: styles.warn }, t('selfSecurity'))))
+              : null,
+          ) : null,
+      ),
+    ),
+    lineCard(
+      tcGlyph, t('tailcatTitle'), t('tailcatHint'),
+      status?.tailcat?.enabled === true ? t('stateOn') : t('stateOff'),
+      status?.tailcat?.enabled === true,
+      Switch(status?.tailcat?.enabled === true, () => setTailcat(status?.tailcat?.enabled !== true)),
+      h('div', { style: styles.muted }, t('tailcatHint')),
+    ),
 
+    // 系统
     sectionTitle(t('systemSection')),
-    // 代理端口（issue #70）：插件模式下改 settings.proxyPort（等价 CLI 的 dsh-pocket --port）
     h('div', { style: styles.block },
       row(t('proxyPort'),
         h('div', { style: { display: 'flex', alignItems: 'center', gap: 8, flexWrap: 'wrap' } },
-          h('input', {
-            type: 'number', min: 1, max: 65535, inputMode: 'numeric',
-            value: portDraft ?? String(portSetting),
+          h('input', { type: 'number', min: 1, max: 65535, inputMode: 'numeric', value: portDraft ?? String(portSetting),
             onChange: (e) => { setPortDraft(e.target.value); setPortSaved(false); },
             onKeyDown: (e) => { if (e.key === 'Enter') savePort(); },
-            style: { width: 92, padding: '4px 8px', fontSize: 13, textAlign: 'center', border: '1px solid var(--dsw-alias-border-l2,#d1d5db)', borderRadius: 6, outline: 'none', font: 'inherit' },
-          }),
-          h('button', {
-            style: { ...styles.btn, height: 26, padding: '0 10px', fontSize: 12 },
-            onClick: savePort,
-            disabled: portBusy,
-          }, portBusy ? t('saving') : t('save')),
+            style: { width: 92, padding: '4px 8px', fontSize: 13, textAlign: 'center', border: '1px solid var(--dsw-alias-border-l2,#d1d5db)', borderRadius: 6, outline: 'none', font: 'inherit' } }),
+          h('button', { style: { ...styles.btn, height: 26, padding: '0 10px', fontSize: 12 }, onClick: savePort, disabled: portBusy }, portBusy ? t('saving') : t('save')),
           portSaved ? h('span', { style: { fontSize: 12, color: 'var(--dsw-alias-state-ok-primary,#16a34a)' } }, t('proxyPortSaved')) : null,
         ),
       ),
@@ -811,158 +850,45 @@ function PocketSettingsTab({ rpcCall, t }) {
         (status?.proxyPortSetting || 0) && status?.proxyPort && status.proxyPortSetting !== status.proxyPort
           ? fmt(t, 'proxyPortPending', { live: status.proxyPort, next: status.proxyPortSetting })
           : fmt(t, 'proxyPortHint', { port: status?.proxyPort ?? status?.proxyPortSetting ?? '—' })),
+      row(t('mobileRightbar'), Switch(status?.mobileRightbarEnabled !== false, () => setMobileRightbar(status?.mobileRightbarEnabled === false)),
+        h('div', { style: { ...styles.muted, marginTop: 6 } }, t('mobileRightbarHint'))),
     ),
 
-    // 公网：开启/关闭 → 开启后：二维码+地址、地址模式行、访问密码行
-    lineCard(
-      wanGlyph,
-      t('wanAccess'),
-      t('selfRunningHint'),
-      tunnelUrl ? t('stateOn') : t('stateOff'),
-      !!tunnelUrl,
-      tunnelUrl
-        ? h('button', { style: { ...styles.btn, height: 28, padding: '0 12px', fontSize: 12, color: 'var(--dsw-alias-state-error-primary,#dc2626)' }, onClick: stopTunnel }, t('stopTunnel'))
-        : h('button', { style: { ...styles.primary, height: 28, padding: '0 14px', fontSize: 12 }, onClick: startTunnel, disabled: busy || tunnelStarting }, busy || tunnelStarting ? t('opening') : t('enable')),
-      h('div', null,
-        tunnelStarting
-          ? h('div', { style: { marginTop: 8, fontSize: 12, color: 'var(--dsw-alias-label-secondary,#6b7280)' } },
-            fmt(t, 'connecting', { s: elapsed(tunnelStateStarted), suffix: elapsed(tunnelStateStarted) > 30 ? t('slowHint') : '' }))
-          : tunnelPhase === 'error'
-            ? h('div', { style: { marginTop: 8, fontSize: 12, color: 'var(--dsw-alias-state-error-primary,#dc2626)' } },
-              fmt(t, 'error', { detail: errText(tunnelStateDetail) || t('unknownError') }))
-            : (!tunnelUrl && !isDesktop ? h('div', { style: { ...styles.muted, marginTop: 8 } }, t('wanOffHint')) : null),
-        tunnelUrl
-          ? h('div', null,
-          qrArea(status.tunnelQr, tunnelUrl, t('selfRunningHint')),
-          // 防钓鱼 / 别收藏：公网地址长期有效，但只应认当前页面给的码
-          h('div', { style: { marginTop: 8, fontSize: 12, lineHeight: 1.5, borderLeft: '4px solid var(--dsw-alias-state-warn-primary,#b45309)', background: 'var(--dsw-alias-bg-layer-2,#f3f4f6)', borderRadius: 8, padding: '8px 10px' } }, t('wanEphemeralWarn')),
-          // 地址模式行：公网只有自建中转这一条路
-          row(t('modeLabel'),
-            h('button', { style: { ...styles.btn, height: 28, padding: '0 12px', fontSize: 12, fontWeight: 600 }, onClick: toggleRelayEditor }, t('modeSelf')),
-            h('div', { style: { marginTop: 6 } },
-              // 自建中转：已保存摘要 + 修改入口（非编辑态）
-              selfMode && !relayCfg ? h('div', { style: { ...styles.muted } },
-                fmt(t, 'selfSummary', {
-                  url: tunnelModeView.relayUrl || '—',
-                  secret: tunnelModeView.relaySecretSet ? t('selfSecretSet') : t('selfSecretMissing'),
-                }),
-                h('button', { style: { ...styles.btn, height: 26, padding: '0 10px', fontSize: 12, marginLeft: 8 }, onClick: toggleRelayEditor }, t('selfEdit')),
-                h('div', { style: { ...styles.muted, marginTop: 4 } }, t('selfHow')),
-                !tunnelModeView.relayUrl || !tunnelModeView.relaySecretSet
-                  ? h('div', { style: { marginTop: 2, color: 'var(--dsw-alias-state-error-primary,#dc2626)' } }, t('selfNeedCfg'))
-                  : null,
-              ) : null,
-              // 自建中转：编辑表单（地址 + 密钥，密钥留空保持不变）
-              relayCfg ? h('div', { style: { marginTop: 6, fontSize: 12, color: 'var(--dsw-alias-label-secondary,#6b7280)', lineHeight: 1.6 } },
-                h('div', null,
-                  t('selfUrlLabel'),
-                  h('input', {
-                    style: { margin: '4px 0 0 6px', padding: '4px 8px', fontSize: 13, border: '1px solid var(--dsw-alias-border-l2,#d1d5db)', borderRadius: 6, outline: 'none', width: 260 },
-                    placeholder: 'wss://pocket.example.com/_relay/connect',
-                    value: relayCfg.url ?? '',
-                    autoFocus: true,
-                    onChange: (e) => setRelayCfg((c) => ({ ...c, url: e.target.value.trim(), err: null })),
-                    onKeyDown: (e) => { if (e.key === 'Enter') saveRelayTunnel(); if (e.key === 'Escape') setRelayCfg(null); },
-                  }),
-                ),
-                h('div', { style: { marginTop: 6 } },
-                  t('selfSecretLabel'),
-                  h('input', {
-                    style: { margin: '4px 0 0 6px', padding: '4px 8px', fontSize: 13, border: '1px solid var(--dsw-alias-border-l2,#d1d5db)', borderRadius: 6, outline: 'none', width: 260, fontFamily: 'ui-monospace,Menlo,monospace' },
-                    type: 'password',
-                    value: relayCfg.secret ?? '',
-                    onChange: (e) => setRelayCfg((c) => ({ ...c, secret: e.target.value.trim(), err: null })),
-                    onKeyDown: (e) => { if (e.key === 'Enter') saveRelayTunnel(); if (e.key === 'Escape') setRelayCfg(null); },
-                  }),
-                ),
-                h('div', { style: { marginTop: 6, display: 'flex', gap: 8 } },
-                  h('button', { style: { ...styles.btn, height: 26, padding: '0 10px', fontSize: 12 }, onClick: saveRelayTunnel }, t('save')),
-                  h('button', { style: { ...styles.btn, height: 26, padding: '0 10px', fontSize: 12 }, onClick: () => setRelayCfg(null) }, t('cancel')),
-                ),
-                h('div', { style: { ...styles.muted, marginTop: 6 } }, t('selfHow')),
-                h('div', { style: { marginTop: 2, fontSize: 11, color: 'var(--dsw-alias-state-warn-primary,#b45309)', lineHeight: 1.5 } }, t('selfSecurity')),
-                relayCfg.err ? h('div', { style: { color: 'var(--dsw-alias-state-error-primary,#dc2626)', marginTop: 4 } }, errText(relayCfg.err)) : null,
-              ) : null,
-            ),
-          ),
-          // 访问密码行：值 + 自定义（自定义输入态整体替换）
-          status.tokenSet
-            ? row(t('pinLabel'),
-              customPin?.which === 'public'
-                ? null
-                : h('span', { style: { display: 'inline-flex', alignItems: 'center', gap: 8 } },
-                  h('span', { style: { fontFamily: 'ui-monospace,Menlo,monospace', fontSize: 13, letterSpacing: 1 } }, pins.public || '••••••••'),
-                  customBtn('public')),
-              h('div', { style: { marginTop: 6 } },
-                customPin?.which === 'public' ? customPinRow('public') : null,
-                status?.publicPinCustom ? h('div', { style: { ...styles.warn } }, t('pinCustomHint')) : null,
-                h('div', { style: { ...styles.warn } }, t('selfSecurity'))))
-            : null,
-          )
-          : null,
-      ),
-    ),
-
-    // Tailcat 直连隧道：只留开关。手机连上内网/公网后全自动配对，无需配对码。
-    lineCard(
-      tcGlyph,
-      t('tailcatTitle'),
-      t('tailcatHint'),
-      status?.tailcat?.enabled === true ? t('stateOn') : t('stateOff'),
-      status?.tailcat?.enabled === true,
-      Switch(status?.tailcat?.enabled === true, () => setTailcat(status?.tailcat?.enabled !== true)),
-    ),
-
+    // 任务通知：两道闸门说明 + 五类开关
+    sectionTitle(t('notifyTitle')),
     h('div', { style: styles.block },
-      row(
-        t('mobileRightbar'),
-        Switch(status?.mobileRightbarEnabled !== false, () => setMobileRightbar(status?.mobileRightbarEnabled === false)),
-        h('div', { style: { ...styles.muted, marginTop: 6 } }, t('mobileRightbarHint')),
-      ),
-    ),
-
-    // 任务通知：任务完成 / 失败终止 / Agent 等你回答时弹通知。
-    // 开关只管「生不生成通知」；能不能弹出取决于浏览器权限，这里给一行状态 + 授权按钮。
-    h('div', { style: styles.block },
-      row(
-        t('notifyTitle'),
-        Switch(status?.notifyEnabled !== false, () => setNotify(status?.notifyEnabled === false)),
-        h('div', { style: { ...styles.muted, marginTop: 6 } }, t('notifyHint')),
-      ),
+      row(t('notifyTitle'), Switch(status?.notifyEnabled !== false, () => setNotify(status?.notifyEnabled === false)),
+        h('div', { style: { ...styles.muted, marginTop: 6 } }, t('notifyHint'))),
       notifyPerm === 'granted'
         ? h('div', { style: { ...styles.muted, marginTop: 6 } }, t('notifyGranted'))
         : h('div', { style: { marginTop: 6, display: 'flex', alignItems: 'center', gap: 8, flexWrap: 'wrap' } },
           h('button', { style: { ...styles.btn, height: 28, padding: '0 12px', fontSize: 12 }, onClick: requestNotifyPerm },
             notifyPerm === 'denied' ? t('notifyRetry') : t('notifyAllow')),
           h('span', { style: styles.muted },
-            notifyPerm === 'unsupported' ? t('notifyUnsupported')
-              : notifyPerm === 'denied' ? t('notifyDenied')
-                : t('notifyAsk')),
+            notifyPerm === 'unsupported' ? t('notifyUnsupported') : notifyPerm === 'denied' ? t('notifyDenied') : t('notifyAsk')),
         ),
+      h('div', { style: { ...styles.muted, marginTop: 8, lineHeight: 1.6 } }, t('notifyTwoGates')),
+      status?.notifyKinds
+        ? h('div', { style: { marginTop: 10 } },
+          h('div', { style: { fontWeight: 600, fontSize: 13 } }, t('notifyKindsTitle')),
+          h('div', { style: { ...styles.muted, marginTop: 6 } }, t('notifyKindsHint')),
+          ...NOTIFY_KIND_ROWS.map(([kind, labelKey]) => h('div', { key: kind, style: { display: 'flex', alignItems: 'center', justifyContent: 'space-between', gap: 8, marginTop: 10 } },
+            h('span', { style: { fontSize: 13, opacity: status?.notifyEnabled === false ? 0.5 : 1 } }, t(labelKey)),
+            Switch(status?.notifyKinds?.[kind] !== false && status?.notifyEnabled !== false, () => {
+              if (status?.notifyEnabled === false) return;
+              setNotifyKind(kind, status?.notifyKinds?.[kind] === false);
+            }),
+          )),
+        )
+        : null,
     ),
-
-    h('div', { style: { ...styles.muted, marginTop: 6, lineHeight: 1.6 } }, t('notifyTwoGates')),
-    // 按事件类型：逐类开关（对应 App 设置页那一组）。总开关关掉时这一组没有意义，一起灰掉。
-    status?.notifyKinds
-      ? h('div', { style: styles.block },
-        h('div', { style: { fontWeight: 600, fontSize: 13 } }, t('notifyKindsTitle')),
-        h('div', { style: { ...styles.muted, marginTop: 6 } }, t('notifyKindsHint')),
-        ...NOTIFY_KIND_ROWS.map(([kind, labelKey]) => h('div', { key: kind, style: { display: 'flex', alignItems: 'center', justifyContent: 'space-between', gap: 8, marginTop: 10 } },
-          h('span', { style: { fontSize: 13, opacity: status?.notifyEnabled === false ? 0.5 : 1 } }, t(labelKey)),
-          Switch(status?.notifyKinds?.[kind] !== false && status?.notifyEnabled !== false, () => {
-            if (status?.notifyEnabled === false) return;
-            setNotifyKind(kind, status?.notifyKinds?.[kind] === false);
-          }),
-        )),
-      )
-      : null,
 
     error ? h('div', { style: { color: 'var(--dsw-alias-state-error-primary,#dc2626)', fontSize: 12, marginTop: 8 } }, `❌ ${errText(error)}`) : null,
 
-    // 恢复出厂设置：设置出问题时的临时兜底（最底部，避免误触）
+    // 恢复出厂设置
     h('div', { style: styles.block },
       h('div', { style: { display: 'flex', alignItems: 'center', justifyContent: 'space-between', gap: 8 } },
-        h('span', { style: { fontWeight: 600, fontSize: 13 } }, t('resetFactory')),
+        h('span', { style: { fontWeight: 600, fontSize: 13, color: 'var(--dsw-alias-state-error-primary,#dc2626)' } }, t('resetFactory')),
         h('button', { style: { ...styles.btn, height: 28, padding: '0 12px', fontSize: 12, color: 'var(--dsw-alias-state-error-primary,#dc2626)' }, onClick: () => setResetOpen(true) }, t('resetGo')),
       ),
       h('div', { style: { ...styles.muted, marginTop: 6 } }, t('resetIntro')),
@@ -980,12 +906,10 @@ function PocketSettingsTab({ rpcCall, t }) {
       ),
     ) : null,
 
-    // Toast：重置等操作的即时反馈（固定屏幕正中央，2.6s 自动消失）
-    toast ? h('div', {
-      style: { position: 'fixed', left: '50%', top: '50%', transform: 'translate(-50%, -50%)', zIndex: 10001, width: 'auto', maxWidth: 280, background: 'rgba(17,24,39,.92)', color: '#fff', border: 'none', borderRadius: 10, padding: '10px 16px', fontSize: 13, lineHeight: 1.5, textAlign: 'center', boxShadow: '0 8px 24px rgba(0,0,0,.22)' },
-    }, toast) : null,
+    // Toast
+    toast ? h('div', { style: { position: 'fixed', left: '50%', top: '50%', transform: 'translate(-50%, -50%)', zIndex: 10001, width: 'auto', maxWidth: 280, background: 'rgba(17,24,39,.92)', color: '#fff', border: 'none', borderRadius: 10, padding: '10px 16px', fontSize: 13, lineHeight: 1.5, textAlign: 'center', boxShadow: '0 8px 24px rgba(0,0,0,.22)' } }, toast) : null,
 
-    // 局域网访问开关确认弹框（关闭/打开时弹窗提醒）
+    // 局域网访问开关确认弹框
     lanToggleOpen !== null ? h('div', { style: { position: 'fixed', inset: 0, zIndex: 10000, background: 'rgba(0,0,0,.5)', display: 'flex', alignItems: 'center', justifyContent: 'center', padding: 20 } },
       h('div', { style: { background: 'var(--dsw-alias-bg-layer-1,#fff)', borderRadius: 12, maxWidth: 420, width: '100%', padding: '20px 22px', boxShadow: '0 8px 32px rgba(0,0,0,.18)' } },
         h('div', { style: { fontWeight: 600, fontSize: 15, color: lanToggleOpen ? 'var(--dsw-alias-brand-primary,#4f6ef7)' : 'var(--dsw-alias-state-warn-primary,#b45309)', marginBottom: 10 } }, t(lanToggleOpen ? 'lanToggleTitleOn' : 'lanToggleTitleOff')),
@@ -997,7 +921,7 @@ function PocketSettingsTab({ rpcCall, t }) {
       ),
     ) : null,
 
-    // 更新确认弹框（方案 C）：先预览版本号，再显式确认安装，杜绝误点静默装 latest。
+    // 更新确认弹框：先预览版本号，再显式确认安装
     updateConfirmOpen && updateInfo ? h('div', { style: { position: 'fixed', inset: 0, zIndex: 10001, background: 'rgba(0,0,0,.5)', display: 'flex', alignItems: 'center', justifyContent: 'center', padding: 20 } },
       h('div', { style: { background: 'var(--dsw-alias-bg-layer-1,#fff)', borderRadius: 12, maxWidth: 420, width: '100%', padding: '20px 22px', boxShadow: '0 8px 32px rgba(0,0,0,.18)' } },
         h('div', { style: { fontWeight: 600, fontSize: 15, marginBottom: 10 } }, t('updateConfirmTitle')),
@@ -1010,7 +934,7 @@ function PocketSettingsTab({ rpcCall, t }) {
       ),
     ) : null,
 
-    // 安全免责声明弹框（issue #31）：每次开启公网访问前确认
+    // 安全免责声明弹框
     disclaimerOpen ? h('div', { style: { position: 'fixed', inset: 0, zIndex: 10000, background: 'rgba(0,0,0,.5)', display: 'flex', alignItems: 'center', justifyContent: 'center', padding: 20 } },
       h('div', { style: { background: 'var(--dsw-alias-bg-layer-1,#fff)', borderRadius: 12, maxWidth: 420, width: '100%', padding: '20px 22px', boxShadow: '0 8px 32px rgba(0,0,0,.18)' } },
         h('div', { style: { fontWeight: 600, fontSize: 15, color: 'var(--dsw-alias-state-warn-primary,#b45309)', marginBottom: 10 } }, t('disclaimerTitle')),
@@ -1021,23 +945,16 @@ function PocketSettingsTab({ rpcCall, t }) {
         ),
         h('div', { style: { display: 'flex', gap: 8, marginTop: 16 } },
           h('button', { style: { ...styles.btn, flex: 1 }, onClick: () => setDisclaimerOpen(false) }, t('cancel')),
-          h('button', {
-            style: { ...styles.primary, flex: 1, opacity: disclaimerChecked ? 1 : .5 },
-            disabled: !disclaimerChecked,
-            onClick: confirmDisclaimer,
-          }, t('disclaimerAgree')),
+          h('button', { style: { ...styles.primary, flex: 1, opacity: disclaimerChecked ? 1 : .5 }, disabled: !disclaimerChecked, onClick: confirmDisclaimer }, t('disclaimerAgree')),
         ),
         !disclaimerChecked ? h('div', { style: { marginTop: 8, fontSize: 12, color: 'var(--dsw-alias-state-error-primary,#dc2626)' } }, t('disclaimerHint')) : null,
       ),
     ) : null,
 
-    // 页面最底部：反馈入口 + 退出登录
+    // 底部
     h('div', { style: { ...styles.block, textAlign: 'center' } },
-      h('a', { href: 'https://github.com/shaobeichen/dsh-pocket/issues', target: '_blank', rel: 'noreferrer', style: { fontSize: 12, color: 'var(--dsw-alias-label-secondary,#6b7280)', textDecoration: 'none' } },
-        t('feedback')),
-      h('div', { style: { marginTop: 10 } },
-        h('button', { style: { ...styles.btn, height: 28, padding: '0 12px', fontSize: 12 }, onClick: logout }, t('logout')),
-      ),
+      h('a', { href: 'https://github.com/shaobeichen/dsh-pocket/issues', target: '_blank', rel: 'noreferrer', style: { fontSize: 12, color: 'var(--dsw-alias-label-secondary,#6b7280)', textDecoration: 'none' } }, t('feedback')),
+      h('div', { style: { marginTop: 10 } }, h('button', { style: { ...styles.btn, height: 28, padding: '0 12px', fontSize: 12 }, onClick: logout }, t('logout'))),
     ),
   );
 }

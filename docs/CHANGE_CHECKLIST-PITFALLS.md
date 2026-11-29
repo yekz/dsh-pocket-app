@@ -441,3 +441,17 @@
 - **根因**：`NativeChatView.renderRoundSummary` 的产物行是横向 `LinearLayout`，行高取行内子 View 的最大高度。提交 10d64db 为修误触，把下载点击区从 18dp 方形改成 40dp 方形，于是每行被 40dp 的 `FrameLayout` 顶到 40dp，再加 `lpWrap(GAP_XS)` 的 4dp 行距，行距从 22dp 变成 44dp。设计稿 `design/round-summary-card/b-panel-native.html` 的 `.rc-arts li` 是 24px 行高、动作块 24×24。守卫只断言点击区落在 40–48dp 区间，没有断言行高，所以翻倍没被拦。
 - **判据**：`ROUND_SUMMARY_ACT_H_DP` 必须 ≤ 24dp 且与宽度分成两个常量；产物行 `artifactsBox.addView(row, lpWrap(0f))`。守卫 `test/guards/native-round-summary-button-density.test.js` 钉住这两条。截图上五行产物的行距应约等于一行文字高度加 8dp。
 - **姿势**：触摸区尺寸与视觉尺寸要分开，且触摸区的「纵向」尺寸受行高约束。要加宽误触余量只加宽，不要用一个常量同时定宽高。
+
+### 5.33 每个组件各写一档灰，四档挤在 4 个色阶内
+
+- **现象**：日间主题的真机上，输入框、用户气泡、工具卡、代码块、行内码是五种不同的灰。用户看截图说「灰色背景色很没有质感」「像粗陋的网页」，又补一句「而且还有多种背景色混搭」。
+- **根因**：`Theme.kt` 的 Palette 里并存四套「浮起」口径：`surface2 #F4F2F3`、`composerBox #F0EDEC`、`current`（5% 黑叠白 → 实算 `#F3F3F3`）、`inlineCodeBg`（5% `#1E1E1E` → 实算 `#F4F4F4`）。四者亮度差最大 4 个色阶、色相一个中性一个偏粉一个偏暖，既分不出层级，又互相打架。表头那种更深的块，还是 `surface2` 上再叠一层 5% 黑算出来的复合色。调用点各自挑一档，没有「这个位置该用哪一档」的约定。
+- **判据**：`palette.surface2` / `composerBox` / `current` / `inlineCode*` 在 `app/src-tauri/android/native/` 下出现即回退。表面只允许 paper / panel / inset / hover 四档加 line / lineStrong 两档描边；卡片类一律 `Theme.card(...)` 画（填充 + 1dp 描边 + 顶部 26% 内高光）。守卫 `test/guards/native-surface-tokens.test.js` 比对 `Theme.kt` 与 `design/app-design/tokens.css` 的取值，并拦 Theme.kt 之外的灰色字面量。
+- **姿势**：色号只有一处出处，档位数写死。判断「分不分得出层级」看 sRGB 相对亮度差，低于 0.02 就是白做。改色只改 Palette，不要在调用点补色；要改观感先改档位。
+
+### 5.34 历史回放把在途工具调用当成已结束（等待消息没有呼吸点与读秒）
+
+- **现象**：等待消息行在等待中既没有呼吸点也没有读秒，折叠行还写着「0 在跑 · 1位」。截图 2026-11-29 12:59，`session-61e0978c` 的 `wait_agent` 从 12:56:37 等到 13:02:27，共 350 s，行上什么都没动。结果到达后还会再多出一张同样的等待消息。
+- **根因**：`NativeChatView.addToolRow` 对历史里只有 `tool/call`、没有 `tool/result` 的块也调 `applyToolResult`。空输出照样走结果路径：预览被参数里造出的卡片摘要顶掉（`parseSubagent` 把 `{"timeout_ms":600000}` 当成一条空代理，统计成「1 位」），`finishRow` 立刻收束（隐藏呼吸点，`endMs = 0` 不写时长）；而点亮呼吸点的 `markRowRunning` 只认实时行。结果到达时 `handleToolResult` 在实时轮里找不到这张行，于是新建第二张。
+- **判据**：`endMs == 0` 且 output / diff / error 全空，且这是进行中会话尾部轮的最后一块。命中时该行不亮呼吸点、时长空、`isHistory` 为真；同一 `callId` 结果到达后出现两张工具行也是同一条。
+- **姿势**：尾部在途块走单独支路。不调 `applyToolResult`，标成非历史行，`startedAt` 取调用事件时刻，点亮呼吸点，登记进 `pendingToolRows[callId]`。`liveTick` 带上在途表并用当前时刻读秒，等待期间没有新帧，`lastFrameMs` 会停在调用那一刻。`handleToolResult` 先按结果里的 `source.callId` / `toolCallId` 认领，认领不到才新建。轮末、关页、换会话、重画历史都清表。预览只在真有结果时用卡片摘要覆盖。守卫 `test/guards/native-history-pending-tool-row.test.js`。

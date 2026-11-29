@@ -30,6 +30,6 @@ test('发送后收键盘', () => {
 
 test('code 语言标签提亮到 ink2 并加粗', () => {
   const toolText = readFileSync(new URL('app/src-tauri/android/native/ChatToolText.kt', root), 'utf8');
-  assert.match(toolText, /ChipSpan\("typescript", palette\.surface2, palette\.lineStrong, palette\.ink2/, '标签用更亮的 ink2');
+  assert.match(toolText, /ChipSpan\("typescript", palette\.inset, palette\.lineStrong, palette\.ink2/, '标签底色取 inset 一档，文字提亮到 ink2');
   assert.match(toolText, /Typeface\.DEFAULT_BOLD/, '标签加粗');
 });

@@ -35,7 +35,7 @@ object ToolImageCard {
     activity: Activity, palette: Theme.Palette, bitmap: Bitmap?, description: String, onClick: () -> Unit,
   ): ImageView = ImageView(activity).apply {
     scaleType = ImageView.ScaleType.FIT_CENTER
-    background = Theme.rounded(palette.surface2, Theme.dp(activity, RADIUS_DP).toFloat())
+    background = Theme.rounded(palette.inset, Theme.dp(activity, RADIUS_DP).toFloat())
     contentDescription = description
     bitmap?.let { setImageBitmap(it) }
     setOnClickListener { onClick() }

@@ -37,7 +37,7 @@ class NativeSheet(private val activity: Activity, private val palette: Theme.Pal
     }
     val card = LinearLayout(activity).apply {
       orientation = LinearLayout.VERTICAL
-      background = Theme.rounded(palette.surface2, Theme.dp(activity, 16f).toFloat())
+      background = Theme.rounded(palette.inset, Theme.dp(activity, 16f).toFloat())
       setPadding(
         Theme.dp(activity, 14f), Theme.dp(activity, 12f),
         Theme.dp(activity, 14f), Theme.dp(activity, 10f),
@@ -85,7 +85,7 @@ class NativeSheet(private val activity: Activity, private val palette: Theme.Pal
       gravity = Gravity.CENTER_VERTICAL
       minimumHeight = Theme.dp(activity, 44f)
       background = Theme.rounded(
-        if (item.picked) palette.current else 0x00000000,
+        if (item.picked) palette.inset else 0x00000000,
         Theme.dp(activity, 10f).toFloat(),
       )
       setPadding(Theme.dp(activity, 8f), Theme.dp(activity, 6f), Theme.dp(activity, 8f), Theme.dp(activity, 6f))
@@ -146,7 +146,7 @@ object NativeChatWidgets {
 
     val root = LinearLayout(activity).apply {
       orientation = LinearLayout.VERTICAL
-      background = Theme.rounded(palette.surface2, Theme.dp(activity, 12f).toFloat(), palette.line, 1f)
+      background = Theme.rounded(palette.inset, Theme.dp(activity, 12f).toFloat(), palette.line, 1f)
       setPadding(
         Theme.dp(activity, 12f), Theme.dp(activity, 10f),
         Theme.dp(activity, 12f), Theme.dp(activity, 10f),
@@ -167,7 +167,7 @@ object NativeChatWidgets {
     }
     for (i in 0 until maxOf(total, 1)) {
       val d = View(activity).apply {
-        background = Theme.rounded(palette.current, Theme.dp(activity, 3f).toFloat())
+        background = Theme.rounded(palette.hover, Theme.dp(activity, 3f).toFloat())
       }
       dots.add(d)
       dotRow.addView(d, LinearLayout.LayoutParams(
@@ -340,7 +340,7 @@ object NativeChatWidgets {
       next.text = if (step >= total - 1) "提交" else "下一题"
       for (k in dots.indices) {
         dots[k].background = Theme.rounded(
-          if (k == step) palette.clay else palette.current,
+          if (k == step) palette.clay else palette.hover,
           Theme.dp(activity, 3f).toFloat(),
         )
       }

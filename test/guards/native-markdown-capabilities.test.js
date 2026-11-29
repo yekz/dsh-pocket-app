@@ -69,9 +69,9 @@ test('代码块在 renderInto 出圆角卡片，在 render 出 span 卡片', () 
   assert.match(md, /class CodeCardSpan/, 'render 路径用 span 卡片');
   assert.match(md, /drawRoundRect/, 'span 卡片要画圆角矩形');
   const into = bodyOf(md, 'fun renderInto(');
-  assert.doesNotMatch(into, /BackgroundColorSpan\(palette\.current\)/, '不许再用半透明底色冒充卡片');
+  assert.doesNotMatch(into, /BackgroundColorSpan\(palette\.inset\)/, '不许再用半透明底色冒充卡片');
   const legacy = bodyOf(md, 'fun render(');
-  assert.doesNotMatch(legacy, /BackgroundColorSpan\(palette\.current\)/, '思考路径同样不许将就');
+  assert.doesNotMatch(legacy, /BackgroundColorSpan\(palette\.inset\)/, '思考路径同样不许将就');
 });
 
 test('引用块、斜体、删除线、任务列表都进 inline 解析', () => {
@@ -126,7 +126,7 @@ test('工具输入的语言标签是 chip，不是文本行', () => {
 test('diff hunk 头有底色，词级高亮用具名色', () => {
   const hunkStart = diff.indexOf('line.startsWith("@@")');
   const hunk = diff.slice(hunkStart, diff.indexOf('isDel(line) ->', hunkStart));
-  assert.match(hunk, /BackgroundColorSpan\(palette\.surface2\)/, 'hunk 头要有浅底');
+  assert.match(hunk, /BackgroundColorSpan\(palette\.inset\)/, 'hunk 头要有浅底');
   assert.match(diff, /diffWordAddBg/, '新增词级高亮用具名色');
   assert.match(diff, /diffWordDelBg/, '删除词级高亮用具名色');
   assert.doesNotMatch(diff, /withAlpha/, '不许再用半透明叠加猜颜色');

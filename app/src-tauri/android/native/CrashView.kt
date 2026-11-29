@@ -31,7 +31,7 @@ class CrashView(private val activity: android.app.Activity, private val shell: S
   private var insetTop = 0
 
   init {
-    setBackgroundColor(Theme.palette(activity).surface)
+    setBackgroundColor(Theme.palette(activity).paper)
     addView(
       header(),
       FrameLayout.LayoutParams(ViewGroup.LayoutParams.MATCH_PARENT, Theme.dp(activity, 52f), Gravity.TOP),

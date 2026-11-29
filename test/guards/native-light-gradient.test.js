@@ -7,7 +7,7 @@ test('顶栏渐变只在深色主题启用', () => {
   const src = nativeSource();
   const body = src.slice(src.indexOf('private fun topBarBackground('), src.indexOf('private fun dp(', src.indexOf('private fun topBarBackground(')));
   assert.match(body, /isDark/, '按主题判断');
-  assert.match(body, /Theme\.rounded\(p\.surface\)/, '浅色用实色');
+  assert.match(body, /Theme\.rounded\(p\.paper\)/, '浅色用实色');
 });
 
 test('消息区边缘渐变两种主题都挂', () => {

@@ -255,7 +255,7 @@ class LivePanelView(private val activity: Activity, private val shell: ShellActi
     val viewed = bound?.let { viewedTimeline(it) } ?: tl
     val box = LinearLayout(activity).apply {
       orientation = LinearLayout.HORIZONTAL
-      background = Theme.rounded(p.surface2, dp(8f).toFloat())
+      background = Theme.rounded(p.inset, dp(8f).toFloat())
       // 上下都留 1dp：三档字面在胶囊里居中，底边仍与左侧 12.5 标题字面近似齐平。
       setPadding(dp(2f), dp(1f), dp(2f), dp(1f))
     }

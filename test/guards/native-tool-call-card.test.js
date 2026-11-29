@@ -141,7 +141,7 @@ test('工具结果入口把时间线与子代理工具接到卡片，不再画�
 test('卡片用浮窗任务卡的圆角描边与状态点，P0/P1 单独标', () => {
   const view = read('NativeChatView.kt');
   assert.match(view, /private fun renderToolCallCard\(row: Row, data: ToolCallCardData, label: String\)/, '要有专用卡片绘制');
-  assert.match(view, /Theme\.rounded\(palette\.current, Theme\.dp\(activity, IO_CARD_RADIUS_DP\)/, '沿用工具卡圆角描边');
+  assert.match(view, /Theme\.card\(activity, palette\.inset, Theme\.dp\(activity, IO_CARD_RADIUS_DP\)\.toFloat\(\), palette\.line/, '沿用工具卡圆角描边');
   assert.match(view, /palette\.done/, '完成点用完成色');
   assert.match(view, /"blocked" -> palette\.blocked/, '受阻点用独立红');
   assert.match(view, /"active", "in_progress" -> palette\.clay/, '进行中点用主题色');

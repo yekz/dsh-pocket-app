@@ -13,12 +13,12 @@ test('有共用浮层容器组件，且不自行挂载子 View', () => {
   assert.doesNotMatch(container, /addView\(scrim/, '遮罩不挂到容器自身');
 });
 
-test('大窗包小窗：外壳照底栏那套 surface2 细描边', () => {
+test('大窗包小窗：外壳照底栏那套 inset 细描边', () => {
   const src = readNative('SheetContainer.kt');
   assert.match(src, /p\.scrim/, '遮罩用 scrim');
   assert.match(
     src,
-    /sheet\.background = Theme\.rounded\(p\.surface2, Theme\.dp\(activity, 14f\)\.toFloat\(\), p\.lineStrong, 1f\)/,
+    /sheet\.background = Theme\.rounded\(p\.inset, Theme\.dp\(activity, 14f\)\.toFloat\(\), p\.lineStrong, 1f\)/,
     '外壳底色与描边照底栏浮窗',
   );
   assert.doesNotMatch(src, /sheet\.background = Theme\.rounded\(p\.paper/, '不再用 paper 外壳');

@@ -97,7 +97,7 @@ object DiffRender {
 
       when {
         line.startsWith("@@") -> {
-          out.setSpan(BackgroundColorSpan(palette.surface2), start, end, Spanned.SPAN_EXCLUSIVE_EXCLUSIVE)
+          out.setSpan(BackgroundColorSpan(palette.inset), start, end, Spanned.SPAN_EXCLUSIVE_EXCLUSIVE)
           out.setSpan(ForegroundColorSpan(palette.muted), start, textEnd, Spanned.SPAN_EXCLUSIVE_EXCLUSIVE)
           out.setSpan(StyleSpan(Typeface.BOLD), start, textEnd, Spanned.SPAN_EXCLUSIVE_EXCLUSIVE)
           continue

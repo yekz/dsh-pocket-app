@@ -21,7 +21,7 @@ import android.widget.TextView
  *
  * 同一时刻只弹一个：谁先来谁占屏，剩下的等下一次快照变化再说，免得连着盖三层。
  *
- * 外壳照底栏浮窗的两层背景：外层 surface2 描边框，内层 surface 卡片，四边留一圈白。
+ * 外壳照底栏浮窗的两层背景：外层 inset 描边框，内层 paper 卡片，四边留一圈白。
  * 窗口按屏宽 92% 内缩，左右露出屏幕间距，深色主题下也能看清卡片边界。
  */
 
@@ -121,7 +121,7 @@ internal class SessionNoticeDialog(
         maxHeight = dp(240f)
         movementMethod = ScrollingMovementMethod.getInstance()
         setPadding(dp(14f), dp(14f), dp(14f), dp(14f))
-        background = Theme.rounded(p.surface2, dp(12f).toFloat())
+        background = Theme.rounded(p.inset, dp(12f).toFloat())
       },
       LinearLayout.LayoutParams(ViewGroup.LayoutParams.MATCH_PARENT, ViewGroup.LayoutParams.WRAP_CONTENT).apply {
         topMargin = dp(16f)
@@ -158,7 +158,7 @@ internal class SessionNoticeDialog(
     // 两层背景：外层壳比内层卡片大一圈，深色主题下也能一眼看出卡片边界。
     val outer = FrameLayout(activity).apply {
       setPadding(dp(12f), dp(12f), dp(12f), dp(12f))
-      background = Theme.rounded(p.surface2, dp(20f).toFloat(), p.lineStrong, 1f)
+      background = Theme.rounded(p.inset, dp(20f).toFloat(), p.lineStrong, 1f)
       addView(
         box,
         FrameLayout.LayoutParams(ViewGroup.LayoutParams.MATCH_PARENT, ViewGroup.LayoutParams.WRAP_CONTENT),

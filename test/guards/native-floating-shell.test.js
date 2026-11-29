@@ -35,10 +35,10 @@ test('三个输入面板接入同一外壳，起点改为输入框上方', () =>
   assert.doesNotMatch(inline, /grab\.visibility = View\.GONE/, '公共外壳保留抓手');
 });
 
-test('外壳样式取底栏那套：surface2 外壳配 lineStrong 细描边', () => {
+test('外壳样式取底栏那套：inset 外壳配 lineStrong 细描边', () => {
   assert.match(
     container,
-    /sheet\.background = Theme\.rounded\(p\.surface2, Theme\.dp\(activity, 14f\)\.toFloat\(\), p\.lineStrong, 1f\)/,
+    /sheet\.background = Theme\.rounded\(p\.inset, Theme\.dp\(activity, 14f\)\.toFloat\(\), p\.lineStrong, 1f\)/,
     '外壳底色与描边照底栏浮窗',
   );
   assert.doesNotMatch(container, /sheet\.background = Theme\.rounded\(p\.paper/, '不再用 paper 外壳');

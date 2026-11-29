@@ -25,7 +25,7 @@ test('问题原文是视觉焦点：16sp 粗体、独立容器、卡内滚动', 
   assert.match(src, /Theme\.text\(activity, 16f[^)]*bold = true\)/, '问题原文用 16sp 粗体');
   assert.match(src, /movementMethod = ScrollingMovementMethod/, '长问题在 TextView 内滚动');
   assert.match(src, /maxHeight = dp\(/, '问题区限高，按钮不被挤出屏幕');
-  assert.match(src, /p\.surface2/, '问题区用次级表面色与卡片分层');
+  assert.match(src, /background = Theme\.rounded\(p\.inset, dp\(12f\)\.toFloat\(\)\)/, '问题区用次级表面色与卡片分层');
 });
 
 test('弹窗带机器、工作区与相对时间，用户不点进去也能定位会话', () => {
@@ -50,7 +50,7 @@ test('弹窗两层背景 + 窗口内缩：左右留出屏幕间距', () => {
   const src = read(NOTICE);
   assert.match(src, /FrameLayout\(activity\)/, '外层用 FrameLayout 包住卡片');
   assert.match(src, /setPadding\(dp\(12f\), dp\(12f\), dp\(12f\), dp\(12f\)\)/, '四边留 12dp 边框');
-  assert.match(src, /Theme\.rounded\(p\.surface2, dp\(20f\)\.toFloat\(\), p\.lineStrong, 1f\)/, '外层用 surface2 加描边');
+  assert.match(src, /Theme\.rounded\(p\.inset, dp\(20f\)\.toFloat\(\), p\.lineStrong, 1f\)/, '外层用 inset 加描边');
   assert.match(src, /addView\(\s*box/, '内层卡片挂在外壳里');
   assert.match(src, /setContentView\(outer\)/, '弹窗内容换成外壳');
   assert.match(src, /widthPixels \* 0\.92f\)\.toInt\(\)/, '窗口取屏宽 92%，外壳两侧露出屏幕');

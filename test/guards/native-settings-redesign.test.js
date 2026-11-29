@@ -21,7 +21,7 @@ test('设置项分成「应用」与「安全与诊断」两组卡片', () => {
 
 test('电脑卡片有平台图标、无背景框', () => {
   assert.match(settings, /Glyphs\.Platform\(/, '平台图标来自共用的 Glyphs');
-  assert.match(settings, /Theme\.rounded\(p\.surface, dp\(14f\)/, '卡片底色与圆角跟着主题走');
+  assert.match(settings, /Theme\.rounded\(p\.paper, dp\(14f\)/, '卡片底色与圆角跟着主题走');
   assert.doesNotMatch(settings, /val tile = FrameLayout/, '平台图标不要背景框');
 });
 
@@ -53,6 +53,12 @@ test('缓存弹窗的清理键是文字按钮，不是紫色胶囊', () => {
   const body = dialog.slice(at, dialog.indexOf('\n  }', at));
   assert.doesNotMatch(body, /Theme\.rounded\(p\.clayWash/, '清理键不要背景框');
   assert.match(body, /minimumHeight = dp\(36f\)/, '缓存行回到紧凑高度');
+});
+
+test('缓存弹窗的四类行之间有细分隔线', () => {
+  const at = dialog.indexOf('private fun groupCard(');
+  const body = dialog.slice(at, dialog.indexOf('\n  }', at));
+  assert.match(body, /if \(index > 0\) card\.addView\(divider\(\)\)/, '相邻缓存行之间要有一条细线');
 });
 
 test('缓存弹窗高度按内容收缩，上限 70% 屏高', () => {

@@ -101,7 +101,7 @@ class SettingsView(
       title,
       FrameLayout.LayoutParams(ViewGroup.LayoutParams.WRAP_CONTENT, dp(56f), Gravity.CENTER),
     )
-    header.setBackgroundColor(p.surface)
+    header.setBackgroundColor(p.paper)
     val headerLine = View(activity).apply {
       setBackgroundColor(p.line)
     }
@@ -142,7 +142,7 @@ class SettingsView(
       text = "＋ 添加电脑"
       gravity = Gravity.CENTER
       setPadding(dp(12f), dp(12f), dp(12f), dp(12f))
-      background = Theme.rounded(p.surface, dp(12f).toFloat(), p.line, dp(1f).toFloat())
+      background = Theme.rounded(p.paper, dp(12f).toFloat(), p.line, dp(1f).toFloat())
       setOnClickListener { AddServerDialog(activity, shell).show() }
     }
     content.addView(
@@ -272,7 +272,7 @@ class SettingsView(
     val card = LinearLayout(activity).apply {
       orientation = LinearLayout.VERTICAL
       setPadding(dp(14f), dp(10f), dp(14f), dp(6f))
-      background = Theme.rounded(p.surface, dp(14f).toFloat(), p.line, dp(1f).toFloat())
+      background = Theme.rounded(p.paper, dp(14f).toFloat(), p.line, dp(1f).toFloat())
     }
 
     val head = LinearLayout(activity).apply {
@@ -390,7 +390,7 @@ class SettingsView(
     if (url.isNotEmpty() && ok != null) {
       val side = Theme.text(activity, 12f, if (ok) p.lan else p.off, bold = true).apply {
         text = if (ok) "$ms ms" else "不通"
-        background = Theme.rounded(p.surface2, dp(8f).toFloat())
+        background = Theme.rounded(p.inset, dp(8f).toFloat())
         setPadding(dp(8f), dp(3f), dp(8f), dp(3f))
       }
       row.addView(side, LinearLayout.LayoutParams(ViewGroup.LayoutParams.WRAP_CONTENT, ViewGroup.LayoutParams.WRAP_CONTENT))
@@ -402,7 +402,7 @@ class SettingsView(
     Theme.text(activity, 11f, palette.muted).apply {
       this.text = text
       setPadding(dp(8f), dp(3f), dp(8f), dp(3f))
-      background = Theme.rounded(palette.surface2, dp(8f).toFloat())
+      background = Theme.rounded(palette.inset, dp(8f).toFloat())
     }
 
   /**
@@ -463,7 +463,7 @@ class SettingsView(
   private fun sectionCard(rows: List<View>): LinearLayout {
     val box = LinearLayout(activity).apply {
       orientation = LinearLayout.VERTICAL
-      background = Theme.rounded(palette.surface, dp(12f).toFloat(), palette.line, dp(1f).toFloat())
+      background = Theme.rounded(palette.paper, dp(12f).toFloat(), palette.line, dp(1f).toFloat())
     }
     rows.forEachIndexed { index, row ->
       box.addView(row, LinearLayout.LayoutParams(ViewGroup.LayoutParams.MATCH_PARENT, ViewGroup.LayoutParams.WRAP_CONTENT))
@@ -511,7 +511,7 @@ class SettingsView(
     val box = LinearLayout(activity).apply {
       orientation = LinearLayout.VERTICAL
       setPadding(dp(20f), dp(18f), dp(20f), dp(10f))
-      background = Theme.rounded(p.surface, dp(16f).toFloat())
+      background = Theme.rounded(p.paper, dp(16f).toFloat())
     }
     box.addView(Theme.text(activity, 16f, p.ink, bold = true).apply { text = "删除这台电脑？" })
     box.addView(Theme.text(activity, 13f, p.muted).apply {

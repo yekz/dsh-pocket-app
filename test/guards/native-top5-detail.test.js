@@ -48,7 +48,7 @@ test('工具详情弹窗使用主题卡片、自定义页眉与输入输出分�
   assert.match(fn, /contentDescription = "关闭"/, '关闭按钮有无障碍标签');
   assert.match(fn, /section\("输入"/, '输入分区标题');
   assert.match(fn, /section\("输出"/, '输出分区标题');
-  assert.match(fn, /palette\.surface2/, '代码块使用主题次级表面');
+  assert.match(fn, /background = Theme\.rounded\(palette\.inset, Theme\.dp\(activity, 8f\)\.toFloat\(\)\)/, '代码块使用主题次级表面');
   assert.match(fn, /setTextIsSelectable\(true\)/, '长内容可选中复制');
   assert.match(fn, /setBackgroundDrawableResource\(android\.R\.color\.transparent\)/, '清掉系统白底');
   assert.match(fn, /setDimAmount\(0\.55f\)/, '弹窗后方压暗');

@@ -47,7 +47,7 @@ test('排队坞收起态与输入框同高，两端半圆弧', () => {
   assert.match(dock, /DOCK_HEIGHT_DP\s*=\s*42f/, '与输入框收起态同高');
   assert.match(dock, /DOCK_RADIUS_DP\s*=\s*21f/, '两端半圆弧半径取高度一半');
   const init = dock.slice(dock.indexOf('init {'), dock.indexOf('list = LinearLayout'));
-  assert.match(init, /Theme\.rounded\(palette\.surface2, Theme\.dp\(activity, DOCK_RADIUS_DP\)\.toFloat\(\)\)/, '圆角用常量');
+  assert.match(init, /Theme\.rounded\(palette\.inset, Theme\.dp\(activity, DOCK_RADIUS_DP\)\.toFloat\(\)\)/, '圆角用常量');
   assert.match(init, /addView\(header,[\s\S]{0,160}DOCK_HEIGHT_DP - 8f\)/, '页眉高度扣掉上下 4dp padding 后正好等于坞高');
 });
 

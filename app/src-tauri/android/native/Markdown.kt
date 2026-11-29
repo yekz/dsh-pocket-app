@@ -2,6 +2,7 @@ package com.yekz.dshpocket.native
 
 import android.content.Context
 import android.graphics.Canvas
+import android.graphics.Color
 import android.graphics.Paint
 import android.graphics.Path
 import android.graphics.RectF
@@ -45,6 +46,8 @@ object Markdown {
   /** 代码卡片与水平线的上下留白。 */
   private const val CODE_GAP_DP = 8f
   private const val CODE_RADIUS_DP = 8f
+  /** 表格是一整块卡：圆角比代码卡大一档，和消息区里的其它卡片同族。 */
+  private const val TABLE_RADIUS_DP = 10f
   private const val CODE_PAD_DP = 10f
   private const val RULE_GAP_DP = 8f
   private const val STROKE_PX = 1f
@@ -634,8 +637,7 @@ object Markdown {
   ): LinearLayout {
     val card = LinearLayout(context).apply {
       orientation = LinearLayout.VERTICAL
-      background = Theme.rounded(palette.surface2, dp(context, CODE_RADIUS_DP).toFloat(),
-        palette.lineStrong, STROKE_PX)
+      background = Theme.card(context, palette.inset, dp(context, CODE_RADIUS_DP).toFloat(), palette.line)
       setPadding(dp(context, CODE_PAD_DP), dp(context, CODE_PAD_DP),
         dp(context, CODE_PAD_DP), dp(context, CODE_PAD_DP))
     }
@@ -663,7 +665,7 @@ object Markdown {
     val cols = rows.maxOf { it.size }
     val table = TableLayout(context).apply {
       isStretchAllColumns = false
-      setBackgroundColor(palette.surface2)
+      background = Theme.card(context, palette.inset, dp(context, TABLE_RADIUS_DP).toFloat(), palette.line)
     }
     for ((r, row) in rows.withIndex()) {
       val tr = TableRow(context)
@@ -730,7 +732,7 @@ object Markdown {
         gap(true)
         val labelStart = out.length
         out.append(' ')
-        out.setSpan(CodeLabelSpan(language, palette.surface2, palette.lineStrong, palette.ink2,
+        out.setSpan(CodeLabelSpan(language, palette.hover, Color.TRANSPARENT, palette.ink2,
           dp(context, 4f)), labelStart, out.length, Spanned.SPAN_EXCLUSIVE_EXCLUSIVE)
         out.append('\n')
         val code = body.toString().trimEnd('\n').lines().joinToString("\n") { "  " + it }
@@ -738,7 +740,7 @@ object Markdown {
         out.append(code)
         out.setSpan(FaceSpan(Theme.Face.MONO), s, out.length, Spanned.SPAN_EXCLUSIVE_EXCLUSIVE)
         out.setSpan(ForegroundColorSpan(palette.ink), s, out.length, Spanned.SPAN_EXCLUSIVE_EXCLUSIVE)
-        out.setSpan(CodeCardSpan(palette.surface2, palette.lineStrong, padPx,
+        out.setSpan(CodeCardSpan(palette.inset, palette.line, padPx,
           dp(context, CODE_RADIUS_DP).toFloat(), s, out.length),
           s, out.length, Spanned.SPAN_EXCLUSIVE_EXCLUSIVE)
         out.append("\n"); pending = true
@@ -851,7 +853,7 @@ object Markdown {
           val s = out.length; out.append(m.groupValues[3])
           out.setSpan(FaceSpan(Theme.Face.MONO), s, out.length, Spanned.SPAN_EXCLUSIVE_EXCLUSIVE)
           val pad = (context.resources.displayMetrics.density * 1f).toInt().coerceAtLeast(1)
-          out.setSpan(InlineCodeSpan(palette.inlineCodeBg, palette.inlineCodeBorder, palette.inlineCodeFg, pad),
+          out.setSpan(InlineCodeSpan(palette.inset, palette.line, palette.ink, pad),
             s, out.length, Spanned.SPAN_EXCLUSIVE_EXCLUSIVE)
         }
         m.groupValues[4].isNotEmpty() || m.groupValues[5].isNotEmpty() -> {
@@ -859,7 +861,7 @@ object Markdown {
           val s = out.length
           out.append(' ')
           val pad = dp(context, 3f)
-          out.setSpan(ImagePlaceholderSpan(alt, palette.surface2, palette.lineStrong, palette.muted, pad),
+          out.setSpan(ImagePlaceholderSpan(alt, palette.inset, palette.lineStrong, palette.muted, pad),
             s, out.length, Spanned.SPAN_EXCLUSIVE_EXCLUSIVE)
         }
         m.groupValues[6].isNotEmpty() -> {

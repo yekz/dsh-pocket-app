@@ -5,7 +5,9 @@ import android.content.res.Configuration
 import android.graphics.Color
 import android.graphics.Paint
 import android.graphics.Typeface
+import android.graphics.drawable.Drawable
 import android.graphics.drawable.GradientDrawable
+import android.graphics.drawable.LayerDrawable
 import android.text.TextPaint
 import android.text.style.TypefaceSpan
 import android.util.TypedValue
@@ -28,16 +30,22 @@ object Theme {
    */
   val snackBg = 0xFF2A2A2A.toInt()
 
+  /**
+   * 表面只有三档，外加纸面：paper → panel → inset → hover。
+   *
+   * 判据是离纸面多远，不是色值大小：浅色向纸面下叠灰，深色向纸面上提亮。
+   * 同一个 role 在两套主题里保持同一层级——输入框永远比卡片更贴纸面。
+   * 档位之间按 sRGB 每档 8–10 点拉开，低于 6 点两档在屏幕上分不出，就是「灰糊一片」。
+   * 对应 design/app-design/tokens.css 的 --bg / --panel / --inset / --hover，值由守卫比对。
+   */
   data class Palette(
     val paper: Int,
-    val surface: Int,
-    val surface2: Int,
-    /** 浮层面板（模型/权限/加号）背景：比 surface2 更亮，和正文拉开层次。 */
+    /** 一档：输入框、浮层里的容器底。 */
     val panel: Int,
-    /** 输入区容器底色。与 paper 拉开一档，靠 composerStroke 描边识别边界（surface2 对 paper 只有 1.1:1）。 */
-    val composerBox: Int,
-    /** 输入区描边：对 paper 与 composerBox 都 ≥3:1（WCAG 非文本元素门槛）。 */
-    val composerStroke: Int,
+    /** 两档：卡片、用户气泡、表格、代码块、选中行、缩略图底。 */
+    val inset: Int,
+    /** 三档：表头、按下与悬停、输入框圆钮。再远纸面一档，用来在卡片上再压一层。 */
+    val hover: Int,
     val ink: Int,
     val ink2: Int,
     val muted: Int,
@@ -47,7 +55,6 @@ object Theme {
     val clay: Int,
     val clayDeep: Int,
     val clayWash: Int,
-    val current: Int,
     val lan: Int,
     /**
      * 心跳格、折线与线路读数的统一绿。
@@ -84,32 +91,25 @@ object Theme {
      * 深色下 5.6:1，两种主题都过 AA 正文档。
      */
     val clayText: Int,
-    /** 行内代码：底色 / 边框 / 文字。深浅两套，对齐宿主 CSS oklch 值。 */
-    val inlineCodeBg: Int,
-    val inlineCodeBorder: Int,
-    val inlineCodeFg: Int,
   )
 
   private val light = Palette(
     paper = 0xFFFFFFFF.toInt(),
-    surface = 0xFFFFFFFF.toInt(),
-    surface2 = 0xFFF4F2F3.toInt(),
-    panel = 0xFFFFFFFF.toInt(),
-    composerBox = 0xFFF0EDEC.toInt(),
-    // 浅色不靠深描边划边界（那会画出硬边），靠容器色差 + 柔和阴影表达浮起。
-    composerStroke = 0xFFE4E0DC.toInt(),
+    panel = 0xFFF8F8F8.toInt(),
+    inset = 0xFFF2F2F2.toInt(),
+    hover = 0xFFEAEAEA.toInt(),
     ink = 0xFF161616.toInt(),
     ink2 = 0xFF70696B.toInt(),
     muted = 0xFF686264.toInt(),
     faint = 0xFF6E686A.toInt(),
-    line = 0xFFE9E9E9.toInt(),
-    lineStrong = 0xFFDEDEDE.toInt(),
+    // 描边比卡片底深一档：卡片边缘要能看见，但不能画成网页表格那种硬线。
+    line = 0xFFE6E6E6.toInt(),
+    lineStrong = 0xFFD8D8D8.toInt(),
     clay = 0xFFD97757.toInt(),
     clayDeep = 0xFFC2603F.toInt(),
     // 0.3.85 的 --bar-wash 是半透明叠色，不是实色：压在纸色上要能透出纸色，
     // 写死成 #F7E7DF 在深色和分栏底色上就是一块脏斑。
     clayWash = 0x24D97757,
-    current = 0x0D141413,
     lan = 0xFF17702F.toInt(),
     pulse = 0xFF1A7F37.toInt(),
     off = 0xFFB31D28.toInt(),
@@ -126,19 +126,13 @@ object Theme {
     diffWordAddBg = 0xFFC6E9D2.toInt(),
     diffWordDelBg = 0xFFFFD2D8.toInt(),
     scrim = 0x66000000,
-    // 浅色：bg=深色5%、border=#EEEEEE、fg=#333333（oklch 0.118/0.933/0.20019）。
-    inlineCodeBg = 0x0D1E1E1E,
-    inlineCodeBorder = 0xFFEEEEEE.toInt(),
-    inlineCodeFg = 0xFF333333.toInt(),
   )
 
   private val dark = Palette(
     paper = 0xFF191919.toInt(),
-    surface = 0xFF191919.toInt(),
-    surface2 = 0xFF212121.toInt(),
-    panel = 0xFF1F1F1F.toInt(),
-    composerBox = 0xFF262626.toInt(),
-    composerStroke = 0xFF757575.toInt(),
+    panel = 0xFF262626.toInt(),
+    inset = 0xFF212121.toInt(),
+    hover = 0xFF282828.toInt(),
     ink = 0xFFFDFDFD.toInt(),
     ink2 = 0xFFBEB6B8.toInt(),
     muted = 0xFF9A9395.toInt(),
@@ -148,7 +142,6 @@ object Theme {
     clay = 0xFFD97757.toInt(),
     clayDeep = 0xFFEDA07F.toInt(),
     clayWash = 0x29D97757,
-    current = 0x0FFFFFFF,
     lan = 0xFF7EE787.toInt(),
     // 暗色主题用参考稿实测的亮绿（1380 px 截图上取到的 #3AC56A 一带）。
     pulse = 0xFF7EE787.toInt(),
@@ -166,10 +159,6 @@ object Theme {
     diffWordAddBg = 0xFF2F6B45.toInt(),
     diffWordDelBg = 0xFF6E3340.toInt(),
     scrim = 0x66000000,
-    // 深色：bg=白5%、border=白9%、fg=#FDFDFD（oklch 1/1/0.99405）。
-    inlineCodeBg = 0x0DFFFFFF,
-    inlineCodeBorder = 0x17FFFFFF,
-    inlineCodeFg = 0xFFFDFDFD.toInt(),
   )
 
   /**
@@ -372,6 +361,43 @@ object Theme {
     d.cornerRadius = radiusPx
     if (stroke != Color.TRANSPARENT && strokeDp > 0f) d.setStroke(strokeDp.toInt(), stroke)
     return d
+  }
+
+  /**
+   * 卡片底：填充 + 发丝描边 + 顶部一线内高光。
+   *
+   * 原生观感靠这三样，不靠 elevation 阴影——浅色纸面上 elevation 会投出一圈灰晕，
+   * 看起来比现在更脏。内高光只铺顶部 26%，模拟纸片抬起时上沿先受光：
+   * 铺满整块会让灰底泛白，两级反而更平。
+   */
+  fun card(context: Context, fill: Int, radiusPx: Float, stroke: Int, strokeDp: Float = 1f): Drawable {
+    val strokePx = dp(context, strokeDp).toFloat().coerceAtLeast(1f)
+    val base = rounded(fill, radiusPx, stroke, strokePx)
+    val sheenTop = if (isDark(context)) 0x12FFFFFF else 0x2EFFFFFF
+    val sheen = GradientDrawable().apply {
+      shape = GradientDrawable.RECTANGLE
+      cornerRadius = radiusPx
+      setColors(intArrayOf(sheenTop, 0x00FFFFFF, 0x00FFFFFF), floatArrayOf(0f, 0.26f, 1f))
+      gradientType = GradientDrawable.LINEAR_GRADIENT
+      orientation = GradientDrawable.Orientation.TOP_BOTTOM
+    }
+    return LayerDrawable(arrayOf(base, sheen)).apply {
+      setLayerInset(1, strokePx.toInt(), strokePx.toInt(), strokePx.toInt(), strokePx.toInt())
+    }
+  }
+
+  /**
+   * 改一张底图的圆角（四角各一份 radii）。
+   *
+   * [card] 返回的是 LayerDrawable，直接 (background as? GradientDrawable) 会拿到 null：
+   * 输入卡收起时要拉直上沿，那一处会静默失效、圆角一直不跟着变。这里逐层下发。
+   */
+  fun setRadii(drawable: Drawable?, radii: FloatArray) {
+    when (drawable) {
+      is GradientDrawable -> drawable.cornerRadii = radii
+      is LayerDrawable -> for (i in 0 until drawable.numberOfLayers) setRadii(drawable.getDrawable(i), radii)
+      else -> Unit
+    }
   }
 
   /** 空心圆：空闲会话的状态点。0.3.85 用 border 画，不是实心点。 */

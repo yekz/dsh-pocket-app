@@ -70,7 +70,7 @@ class AddServerDialog(
     val box = LinearLayout(activity).apply {
       orientation = LinearLayout.VERTICAL
       setPadding(dp(20f), dp(18f), dp(20f), dp(12f))
-      background = Theme.rounded(p.surface, dp(16f).toFloat())
+      background = Theme.rounded(p.paper, dp(16f).toFloat())
     }
 
     box.addView(Theme.text(activity, 16f, p.ink, bold = true).apply {
@@ -151,7 +151,7 @@ class AddServerDialog(
       setPadding(dp(10f), dp(8f), dp(10f), dp(8f))
       maxLines = 3
       minLines = 1
-      setBackground(Theme.rounded(p.surface2, dp(10f).toFloat(), p.line, dp(1f).toFloat()))
+      setBackground(Theme.rounded(p.inset, dp(10f).toFloat(), p.line, dp(1f).toFloat()))
     }
     pairBox = input
     wrap.addView(input, LinearLayout.LayoutParams(ViewGroup.LayoutParams.MATCH_PARENT, ViewGroup.LayoutParams.WRAP_CONTENT))

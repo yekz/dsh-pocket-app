@@ -1,6 +1,5 @@
-// 原生输入区「输入框容器 vs 背景」对比度守卫。
-// 现状：surface2 与 paper 只差 1.09:1，输入框边界事实上隐形。
-// 修法：专用 composerBox 色 + 描边 + 阴影，三个一起上；不全局改 surface2（16 处引用会连带）。
+// 原生输入区表面档位守卫：底色取 panel 一档，边界由 Theme.card 的 1dp line 描边
+// 与顶部内高光一次画完；表面只认 paper / panel / inset / hover 四档。
 import test from 'node:test';
 import assert from 'node:assert/strict';
 import { nativeSource, readNative } from '../helpers/native-source.js';
@@ -58,44 +57,52 @@ function paletteBlock(name) {
   throw new Error(name + ' 没有闭合');
 }
 
-test('调色板有专用 composerBox / composerStroke 字段，不动全局 surface2', () => {
-  const fields = paletteFields();
-  assert.match(fields, /composerBox:/, '要有输入框专用底色');
-  assert.match(fields, /composerStroke:/, '要有输入框专用描边色');
-  // 全局 surface2 仍保持原值，确保 16 处引用不受影响。
-  assert.ok(hexOf(paletteBlock('light'), 'surface2').toUpperCase() === '#F4F2F3', '浅色 surface2 不改');
-  assert.ok(hexOf(paletteBlock('dark'), 'surface2').toUpperCase() === '#212121', '深色 surface2 不改');
-});
-
-test('输入框靠容器色差与阴影识别边界，不用高对比硬描边', () => {
-  for (const name of ['light', 'dark']) {
-    const p = paletteBlock(name);
-    const paper = hexOf(p, 'paper');
-    const box = hexOf(p, 'composerBox');
-    const stroke = hexOf(p, 'composerStroke');
-    assert.ok(contrast(box, paper) >= 1.15,
-      `${name}: 容器对背景 ${contrast(box, paper).toFixed(2)}:1 要能拉开层次`);
-    // 靠容器底色与纸色的明度差标边界，不要求 3:1 硬边。
-    assert.ok(contrast(stroke, paper) >= 1.05,
-      `${name}: 描边对背景 ${contrast(stroke, paper).toFixed(2)}:1 至少可辨`);
-  }
-});
-
-test('composerBox 用底色 + 阴影，不画硬描边，且只作用于输入区', () => {
-  // 定位 composerBox 构造段：从 composerBox = LinearLayout 到 composerBox = 赋值结束。
+/** 截出输入框外壳的构造段：从外壳 LinearLayout 到 composerBox 赋值。 */
+function composerBlock() {
   const anchor = chat.indexOf('composerRoot = composer');
   assert.ok(anchor >= 0, '找不到输入区构造锚点');
   const start = chat.indexOf('val box = LinearLayout(activity).apply {', anchor);
-  assert.ok(start >= 0, '找不到 composerBox 构造');
+  assert.ok(start >= 0, '找不到输入框外壳构造');
   const next = chat.indexOf('composerBox = box', start);
-  assert.ok(next > start, '找不到 composerBox 赋值');
-  const block = chat.slice(start, next);
-  assert.match(block, /Theme\.rounded\([\s\S]*?palette\.composerBox/, '用专用底色');
-  assert.doesNotMatch(block, /palette\.composerStroke/, '不画硬描边');
+  assert.ok(next > start, '找不到输入框外壳赋值');
+  return chat.slice(start, next);
+}
+
+test('调色板表面只有 paper / panel / inset / hover 四档，输入框用 panel 底与 line 描边', () => {
+  const fields = paletteFields();
+  for (const field of ['paper', 'panel', 'inset', 'hover']) {
+    assert.match(fields, new RegExp(`val ${field}: Int`), `表面档位要有 ${field}`);
+  }
+  for (const gone of ['surface2', 'composerBox', 'composerStroke', 'current']) {
+    assert.doesNotMatch(fields, new RegExp(`val ${gone}: Int`),
+      `表面只认四档，不该再有 ${gone} 这一档`);
+  }
+  assert.match(
+    composerBlock(),
+    /Theme\.card\(activity, palette\.panel, Theme\.dp\(activity, COMPOSER_RADIUS_DP\)\.toFloat\(\), palette\.line\)/,
+    '输入框用 Theme.card：panel 底 + line 描边',
+  );
+});
+
+test('输入框底色只比纸面深一档，边界交给 1dp 发丝描边', () => {
+  const gap = contrast(hexOf(paletteBlock('light'), 'panel'), hexOf(paletteBlock('light'), 'paper'));
+  assert.ok(gap > 1.02 && gap < 1.15,
+    `日间 panel 对 paper ${gap.toFixed(2)}:1，应只差一档：太近看不见，太高就成了硬底`);
+  // 描边由 Theme.card 默认 1dp 给出，调用方不再自己选粗细。
+  assert.match(
+    theme,
+    /fun card\(context: Context, fill: Int, radiusPx: Float, stroke: Int, strokeDp: Float = 1f\)/,
+    'Theme.card 默认 1dp 描边',
+  );
+  assert.match(theme, /rounded\(fill, radiusPx, stroke, strokePx\)/, '底色与描边在同一张底图里画');
+});
+
+test('输入框外壳由 Theme.card 画底，不叠 elevation 灰影', () => {
+  const block = composerBlock();
+  assert.match(block, /Theme\.card\(activity, palette\.panel,/, '底色与描边一起画在输入框外壳上');
+  assert.doesNotMatch(block, /Theme\.rounded\(/, '不能在 card 之外再手拼一层底');
   assert.doesNotMatch(block, /elevation\s*=\s*Theme\.dp\(/, '不画 elevation 灰影');
-  // 旧的无描边写法不能残留。
-  assert.doesNotMatch(block, /Theme\.rounded\(palette\.surface2, Theme\.dp\(activity, 18f\)\.toFloat\(\)\)/,
-    '旧的无描边输入框不能残留');
+  assert.doesNotMatch(block, /palette\.(composerBox|composerStroke)/, '不再有输入框专用色');
 });
 
 test('原有输入框交互守卫不回归', () => {

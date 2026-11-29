@@ -322,8 +322,8 @@ test('正在看的会话在「进行中」里也要高亮，两处用的是同�
     '「进行中」那行也要知道自己是不是当前会话',
   );
   assert.ok(
-    /if \(isCurrent\) setBackgroundDrawable\(Theme\.rounded\(p\.current\)\)/.test(body),
-    '当前会话要有底衬，和下面会话列表同一个 p.current',
+    /if \(isCurrent\) setBackgroundDrawable\(Theme\.rounded\(p\.inset\)\)/.test(body),
+    '当前会话要有底衬，和下面会话列表同一个 p.inset',
   );
   assert.ok(
     /if \(isCurrent\) p\.clayText else p\.ink\)/.test(body),

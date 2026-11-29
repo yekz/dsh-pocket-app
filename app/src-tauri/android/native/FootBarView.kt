@@ -105,7 +105,7 @@ class FootBarView(activity: Activity, private val shell: ShellActions) : FrameLa
 
   init {
     val p = Theme.palette(activity)
-    setBackgroundDrawable(Theme.rounded(p.surface))
+    setBackgroundDrawable(Theme.rounded(p.paper))
 
     left = LinearLayout(activity).apply {
       orientation = LinearLayout.HORIZONTAL
@@ -350,7 +350,7 @@ class FootBarView(activity: Activity, private val shell: ShellActions) : FrameLa
   /** 主题切换或重绘时重上一次颜色。子 View 复用，不重建。 */
   fun render() {
     val p = Theme.palette(context)
-    setBackgroundDrawable(Theme.rounded(p.surface))
+    setBackgroundDrawable(Theme.rounded(p.paper))
     divider.setBackgroundDrawable(Theme.rounded(p.line))
     applyColors(left, p)
     applyColors(right, p)

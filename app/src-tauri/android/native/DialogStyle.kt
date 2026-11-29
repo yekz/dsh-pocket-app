@@ -21,7 +21,7 @@ object DialogStyle {
     return LinearLayout(activity).apply {
       orientation = LinearLayout.VERTICAL
       setPadding(dp(activity, 20f), dp(activity, 18f), dp(activity, 20f), dp(activity, 10f))
-      background = Theme.rounded(p.surface, dp(activity, 16f).toFloat())
+      background = Theme.rounded(p.paper, dp(activity, 16f).toFloat())
     }
   }
 

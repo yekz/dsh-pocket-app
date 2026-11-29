@@ -3,6 +3,7 @@ package com.yekz.dshpocket.native
 import android.app.Activity
 import android.app.Dialog
 import android.view.Gravity
+import android.view.View
 import android.view.ViewGroup
 import android.widget.FrameLayout
 import android.widget.LinearLayout
@@ -119,7 +120,7 @@ class ClearCacheDialog(
     val card = LinearLayout(activity).apply {
       orientation = LinearLayout.VERTICAL
       setPadding(dp(12f), dp(10f), dp(12f), dp(6f))
-      background = Theme.rounded(p.surface2, dp(12f).toFloat(), p.line, dp(1f).toFloat())
+      background = Theme.rounded(p.inset, dp(12f).toFloat(), p.line, dp(1f).toFloat())
     }
     val head = LinearLayout(activity).apply {
       orientation = LinearLayout.HORIZONTAL
@@ -133,10 +134,17 @@ class ClearCacheDialog(
     )
     head.addView(Theme.text(activity, 14f, p.ink, bold = true).apply { text = group.name })
     card.addView(head, LinearLayout.LayoutParams(ViewGroup.LayoutParams.MATCH_PARENT, ViewGroup.LayoutParams.WRAP_CONTENT))
-    for ((kind, label) in labels) {
+    labels.forEachIndexed { index, (kind, label) ->
+      if (index > 0) card.addView(divider())
       card.addView(cacheRow(group, kind, label))
     }
     return card
+  }
+
+  /** 行间细线：与设置页同一套线色，不靠空白分隔四类缓存。 */
+  private fun divider(): View = View(activity).apply {
+    setBackgroundColor(palette.line)
+    layoutParams = LinearLayout.LayoutParams(ViewGroup.LayoutParams.MATCH_PARENT, dp(1f))
   }
 
   private fun cacheRow(group: CacheReport.Group, kind: CacheReport.Kind, label: String): LinearLayout {

@@ -339,7 +339,7 @@ internal class NativeInlinePanel(
     val radius = Theme.dp(activity, 10f).toFloat()
     return LinearLayout(activity).apply {
       orientation = LinearLayout.VERTICAL
-      // 内层卡片用 paper：外层 sheet 已是 surface2，两层拉开层次（与底栏浮窗一致）。
+      // 内层卡片用 paper：外层 sheet 已是 inset，两层拉开层次（与底栏浮窗一致）。
       background = Theme.rounded(palette.paper, radius, palette.line, 1f)
       setPadding(
         Theme.dp(activity, CARD_PAD_H_DP), Theme.dp(activity, 10f),
@@ -423,7 +423,7 @@ internal class NativeInlinePanel(
         orientation = LinearLayout.VERTICAL
         gravity = Gravity.CENTER
         minimumHeight = Theme.dp(activity, 72f)
-        background = Theme.rounded(palette.current, Theme.dp(activity, 10f).toFloat())
+        background = Theme.rounded(palette.panel, Theme.dp(activity, 10f).toFloat())
         setPadding(Theme.dp(activity, 4f), Theme.dp(activity, 8f), Theme.dp(activity, 4f), Theme.dp(activity, 8f))
         setOnClickListener { action.onClick() }
         val mark: View = when (action.icon) {
@@ -493,7 +493,7 @@ internal class NativeInlinePanel(
     for (word in config.quickSearches) {
       row.addView(Theme.text(activity, 11f, palette.clayText).apply {
         text = word
-        background = Theme.rounded(palette.current, Theme.dp(activity, 12f).toFloat())
+        background = Theme.rounded(palette.hover, Theme.dp(activity, 12f).toFloat())
         setPadding(Theme.dp(activity, 10f), Theme.dp(activity, 3f), Theme.dp(activity, 10f), Theme.dp(activity, 3f))
         setOnClickListener {
           searchBox?.setText(word)
@@ -519,7 +519,7 @@ internal class NativeInlinePanel(
       // 分组标题铺一层淡底：供应商的模型行连着排时，靠这条底色才分得清组界。
       // 供应商组用主题色淡底（clayWash 上 clayText 仍过 4.5:1），其它分组用中性淡底。
       background = Theme.rounded(
-        if (group.tint) palette.clayWash else palette.current,
+        if (group.tint) palette.clayWash else palette.hover,
         Theme.dp(activity, 7f).toFloat(),
       )
       setPadding(Theme.dp(activity, 8f), 0, Theme.dp(activity, 8f), 0)
@@ -556,7 +556,7 @@ internal class NativeInlinePanel(
     group.rows.forEach { row -> host.addView(buildRow(row)) }
   }
 
-  /** 单行：picked 用 palette.current 背景 + palette.clayText 文字 + 右侧勾；badge 右对齐；sub 一行省略。 */
+  /** 单行：picked 用 palette.hover 背景 + palette.clayText 文字 + 右侧勾；badge 右对齐；sub 一行省略。 */
   private fun buildRow(row: Row): LinearLayout {
     val pad = Theme.dp(activity, 3f)
     // 没有描述的模型不占双行高度：无 sub 时行高贴近单行文字，有 sub 才给 40dp。
@@ -577,7 +577,7 @@ internal class NativeInlinePanel(
       gravity = Gravity.CENTER_VERTICAL
       minimumHeight = minH
       background = Theme.rounded(
-        if (row.picked) palette.current else Color.TRANSPARENT,
+        if (row.picked) palette.hover else Color.TRANSPARENT,
         Theme.dp(activity, 10f).toFloat(),
       )
       setPadding(Theme.dp(activity, 14f), pad, Theme.dp(activity, 14f), pad)
@@ -606,7 +606,7 @@ internal class NativeInlinePanel(
             text = letter ?: "?"
             gravity = Gravity.CENTER
             includeFontPadding = false
-            background = Theme.rounded(palette.current, Theme.dp(activity, 3f).toFloat())
+            background = Theme.rounded(palette.hover, Theme.dp(activity, 3f).toFloat())
           }
         addView(iconView, LinearLayout.LayoutParams(side, side).apply {
           marginEnd = Theme.dp(activity, 7f)
@@ -624,7 +624,7 @@ internal class NativeInlinePanel(
           if (!row.inlineTag.isNullOrEmpty()) {
             addView(Theme.text(activity, 9.5f, palette.clayText).apply {
               text = row.inlineTag
-              background = Theme.rounded(palette.current, Theme.dp(activity, 6f).toFloat(), palette.clayText, 1f)
+              background = Theme.rounded(palette.hover, Theme.dp(activity, 6f).toFloat(), palette.clayText, 1f)
               setPadding(Theme.dp(activity, 5f), Theme.dp(activity, 1f), Theme.dp(activity, 5f), Theme.dp(activity, 1f))
             }, LinearLayout.LayoutParams(
               LinearLayout.LayoutParams.WRAP_CONTENT, LinearLayout.LayoutParams.WRAP_CONTENT,

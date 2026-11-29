@@ -179,8 +179,8 @@ class DrawerView(private val activity: Activity, private val shell: ShellActions
     // 抽屉自己保持直角：它贴着屏幕左缘，圆了只会把屏幕边缘切出一条缝。
     // 要圆的是拉开后露出来的正文视窗（靠抽屉那一侧的左上 / 左下两个角），
     // 具体由下面挂的两枚角楔负责。
-    root.setBackgroundColor(p.surface)
-    setBackgroundColor(p.surface)
+    root.setBackgroundColor(p.paper)
+    setBackgroundColor(p.paper)
 
     // 视窗圆角的角楔：抽屉右缘外侧挂两枚 18dp 方块，抠掉贴视窗那侧的四分之一圆，
     // 剩下的那点面积涂成抽屉底色。它们跟着抽屉一起平移，于是正文在圆内、
@@ -188,8 +188,8 @@ class DrawerView(private val activity: Activity, private val shell: ShellActions
     // 角楔画在抽屉右缘外侧，所以这一层不能裁子元素。
     clipChildren = false
     listOf(
-      CornerWedge(activity, p.surface, atTop = true) to Gravity.TOP,
-      CornerWedge(activity, p.surface, atTop = false) to Gravity.BOTTOM,
+      CornerWedge(activity, p.paper, atTop = true) to Gravity.TOP,
+      CornerWedge(activity, p.paper, atTop = false) to Gravity.BOTTOM,
     ).forEach { (wedge, gravity) ->
       addView(
         wedge,
@@ -210,7 +210,7 @@ class DrawerView(private val activity: Activity, private val shell: ShellActions
       gravity = Gravity.CENTER_VERTICAL
       visibility = View.GONE
       setPadding(dp(10f), dp(5f), dp(10f), dp(5f))
-      background = Theme.rounded(p.current, dp(8f).toFloat())
+      background = Theme.rounded(p.hover, dp(8f).toFloat())
       addView(pullGlyph, wrap().apply { rightMargin = dp(6f) })
       addView(pullLabel, wrap())
     }
@@ -597,7 +597,7 @@ class DrawerView(private val activity: Activity, private val shell: ShellActions
    *
    * 正在看的那条也要在这里认出来：这一区按紧急程度排序，当前会话常常排在中间，
    * 不标出来就分不清「我手上这条」和「别的机器在等我」。底衬与标题色跟下面
-   * 会话列表用同一对（`p.current` / `p.clayText`），两处不许各画一套。
+   * 会话列表用同一对（`p.inset` / `p.clayText`），两处不许各画一套。
    */
   private fun activeRow(serverId: String, platform: String, session: SessionRow, p: Theme.Palette): View {
     val isCurrent = session.id == shell.currentSessionId
@@ -609,7 +609,7 @@ class DrawerView(private val activity: Activity, private val shell: ShellActions
       setPadding(dp(12f), 0, dp(14f), 0)
       isClickable = true
       isFocusable = true
-      if (isCurrent) setBackgroundDrawable(Theme.rounded(p.current))
+      if (isCurrent) setBackgroundDrawable(Theme.rounded(p.inset))
     }
     // 行首先是这台电脑的平台图标，再是会话状态：这一区把不同机器的会话混在一起排，
     // 不带机器标记的话，一眼分不出这条是在哪台机器上跑的。
@@ -954,7 +954,7 @@ class DrawerView(private val activity: Activity, private val shell: ShellActions
       setPadding(dp(34f), 0, dp(14f), 0)
       isClickable = true
       isFocusable = true
-      if (isCurrent) setBackgroundDrawable(Theme.rounded(p.current))
+      if (isCurrent) setBackgroundDrawable(Theme.rounded(p.inset))
     }
 
     // 状态点：空闲是空心圈、跑起来是主题色实心点并呼吸、跑完没看过是蓝点、
@@ -1104,7 +1104,7 @@ class DrawerView(private val activity: Activity, private val shell: ShellActions
       text = brandLetter(model)
       gravity = Gravity.CENTER
       includeFontPadding = false
-      setBackgroundDrawable(Theme.rounded(p.current, dp(3f).toFloat()))
+      setBackgroundDrawable(Theme.rounded(p.hover, dp(3f).toFloat()))
     }
   }
 
@@ -1125,7 +1125,7 @@ class DrawerView(private val activity: Activity, private val shell: ShellActions
         text = brandLetter(model)
         gravity = Gravity.CENTER
         includeFontPadding = false
-        setBackgroundDrawable(Theme.rounded(p.current, dp(3f).toFloat()))
+        setBackgroundDrawable(Theme.rounded(p.hover, dp(3f).toFloat()))
       }
       row.addView(letter, LinearLayout.LayoutParams(dp(12f), dp(12f)).apply { rightMargin = dp(5f) })
     }
@@ -1667,7 +1667,7 @@ class DrawerView(private val activity: Activity, private val shell: ShellActions
       setPadding(dp(9f), dp(5f), dp(9f), dp(5f))
       maxLines = 3
       ellipsize = TextUtils.TruncateAt.END
-      background = Theme.rounded(p.current, dp(7f).toFloat())
+      background = Theme.rounded(p.hover, dp(7f).toFloat())
     }
   }
 

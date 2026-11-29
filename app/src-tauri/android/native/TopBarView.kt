@@ -249,11 +249,11 @@ class TopBarView(activity: Activity, private val shell: ShellActions) : FrameLay
    * 浅色主题纸色是纯白，白→透明的渐变叠在白底上只会把文字糊成一片，改用实色。
    */
   private fun topBarBackground(p: Theme.Palette): android.graphics.drawable.Drawable {
-    if (!Theme.isDark(context)) return Theme.rounded(p.surface)
+    if (!Theme.isDark(context)) return Theme.rounded(p.paper)
     return android.graphics.drawable.GradientDrawable().apply {
       shape = android.graphics.drawable.GradientDrawable.RECTANGLE
       orientation = android.graphics.drawable.GradientDrawable.Orientation.TOP_BOTTOM
-      colors = intArrayOf(p.surface, p.surface and 0x00FFFFFF)
+      colors = intArrayOf(p.paper, p.paper and 0x00FFFFFF)
     }
   }
 

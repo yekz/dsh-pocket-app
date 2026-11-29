@@ -70,7 +70,7 @@ class LogView(private val activity: android.app.Activity, private val shell: She
   private var insetTop = 0
 
   init {
-    setBackgroundColor(Theme.palette(activity).surface)
+    setBackgroundColor(Theme.palette(activity).paper)
     addView(header(), FrameLayout.LayoutParams(
       ViewGroup.LayoutParams.MATCH_PARENT, Theme.dp(activity, 52f), Gravity.TOP,
     ))
@@ -157,7 +157,7 @@ class LogView(private val activity: android.app.Activity, private val shell: She
     val bar = LinearLayout(activity)
     bar.orientation = LinearLayout.HORIZONTAL
     bar.gravity = Gravity.CENTER_VERTICAL
-    bar.setBackgroundColor(p.surface2)
+    bar.setBackgroundColor(p.inset)
     bar.setPadding(Theme.dp(activity, 12f), 0, Theme.dp(activity, 12f), 0)
     Theme.tag(bar, "log-search")
 

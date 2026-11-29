@@ -79,7 +79,7 @@ test('信息优先：34dp 点击区不变，发送键淡底中性箭头，运行
   assert.match(chatView, /stopIcon = Glyphs\.Spinner\(activity, palette\.clayText, 15f\)/, '旋转图标用陶土色表示运行');
   assert.match(
     chatView,
-    /sendBtn = FrameLayout\(activity\)\.apply \{\n\s*background = Theme\.rounded\(palette\.current/,
+    /sendBtn = FrameLayout\(activity\)\.apply \{\n\s*background = Theme\.rounded\(palette\.hover/,
     '圆钮淡底，与加号同族',
   );
   assert.doesNotMatch(

@@ -32,8 +32,8 @@ test('切换按钮文案用「预览 / diff」，与设计稿一致', () => {
 test('查看器颜色取主题调色板，深浅主题自动成立，不写死深色底', () => {
   const init = initBody();
   assert.match(view, /Theme\.palette\(activity\)/, '颜色从主题取');
-  assert.match(init, /setBackgroundColor\(palette\.surface\)/, '底色用调色板语义色');
-  assert.match(init, /Theme\.rounded\(palette\.surface2/, '顶栏底色跟随主题');
+  assert.match(init, /setBackgroundColor\(palette\.paper\)/, '底色用调色板语义色');
+  assert.match(init, /Theme\.rounded\(palette\.inset/, '顶栏底色跟随主题');
   assert.doesNotMatch(view, /#191919|Color\.WHITE|Color\.BLACK/, '不能写死颜色，否则深色模式白底白字');
 });
 

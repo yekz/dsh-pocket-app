@@ -75,7 +75,7 @@ class OpenProgressOverlay(private val activity: Activity) : FrameLayout(activity
   private fun build() {
     card.orientation = LinearLayout.VERTICAL
     card.setPadding(dp(20f), dp(18f), dp(20f), dp(16f))
-    card.background = Theme.rounded(p.surface, radiusPx = dp(14f).toFloat(), stroke = p.line, strokeDp = 1f)
+    card.background = Theme.rounded(p.paper, radiusPx = dp(14f).toFloat(), stroke = p.line, strokeDp = 1f)
     card.isClickable = true // 吃掉点击，避免点卡片空白也把遮罩撤掉
 
     head.text = "正在打开"

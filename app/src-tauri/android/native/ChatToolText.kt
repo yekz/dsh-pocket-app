@@ -77,7 +77,7 @@ internal class ChatToolText(
         val chipStart = out.length
         out.append(' ')
         out.setSpan(
-          ChipSpan("typescript", palette.surface2, palette.lineStrong, palette.ink2, Theme.dp(activity, 6f)),
+          ChipSpan("typescript", palette.inset, palette.lineStrong, palette.ink2, Theme.dp(activity, 6f)),
           chipStart, out.length, Spanned.SPAN_EXCLUSIVE_EXCLUSIVE,
         )
         out.append("\n")
@@ -388,6 +388,12 @@ internal class ChatToolText(
       return oneLine(trimmed)
     }
     val n = name.lowercase(Locale.ROOT)
+    // 等待消息的参数只有超时：等待中这一行要一直挂着，别把原始 JSON 摊在折叠行上。
+    // 等待期间读不到结果，预览只能来自参数，见 NativeChatView 的在途行分支。
+    if (n == "wait_agent") {
+      val ms = obj.optLong("timeout_ms", 0L)
+      return if (ms > 0L) "最多等 " + (ms / 60000L) + " 分钟" else "等子代理回信"
+    }
     // 消息投递：折叠行只给代理名，跟网页端「发送消息 · 代理名」同一口径，
     // 不把整包 JSON 摊在一行里挤掉标题。
     if (n.contains("send_message")) {

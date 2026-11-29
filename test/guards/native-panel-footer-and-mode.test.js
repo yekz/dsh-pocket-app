@@ -20,9 +20,9 @@ test('三按钮作为外壳底部固定 footer，不跟着列表滚', () => {
   assert.match(layout, /footerH/, '高度计算计入 footer');
 });
 
-test('标准模式隐藏模式 chip，其他模式才显示', () => {
-  assert.match(chat, /private fun renderModeChip\(/, '模式 chip 有统一渲染入口');
-  assert.match(chat, /label == "标准"/, '标准模式被判为隐藏');
+test('标准模式隐藏模式 chip，新会话例外常显', () => {
+  assert.match(chat, /private fun syncModeChip\(/, '模式 chip 有统一重算入口');
+  assert.match(chat, /modeChipLabel == "标准" && !sessionCanChangeMode/, '已开始会话才藏标准模式');
   assert.match(chat, /modeChip\.visibility = if/, '按模式设置显隐');
   assert.doesNotMatch(chat, /modeChip\.text = if \(name\.isEmpty\(\)\)/, '旧的直接赋值已收口');
 });

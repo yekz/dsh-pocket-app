@@ -33,7 +33,7 @@ test('buildHistoryTurn 返回 Turn 供历史卡片回填', () => {
 test('历史回放收集每轮 Turn 与轮号', () => {
   const render = bodyOf(chat, 'private fun renderHistory(');
   assert.match(render, /historyCardTargets/, '要有历史卡片目标集合');
-  assert.match(render, /buildHistoryTurn\(turn[^\n]*\)/, '建轮');
+  assert.match(render, /buildHistoryTurn\(\s*turn[^;]*?\)/, '建轮：每轮历史都经 buildHistoryTurn');
   assert.match(render, /historyCardTargets\.add\(/, '建轮结果入集合');
   assert.match(render, /userCount|roundNo|historyRound/, '按真人轮号记账');
 });

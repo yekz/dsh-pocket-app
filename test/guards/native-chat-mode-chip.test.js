@@ -26,12 +26,31 @@ test('chip 从宿主模式清单取名，并去掉「模式」二字', () => {
 });
 
 test('新会话标准模式也露出模式芯片，已开始的会话仍藏标准', () => {
-  const start = view.indexOf('private fun renderModeChip(');
+  const start = view.indexOf('private fun syncModeChip(');
   assert.notEqual(start, -1, '要有统一的芯片显隐入口');
   const body = view.slice(start, start + 320);
   assert.match(body, /sessionCanChangeMode/, '显隐要区分空白会话与已开始的会话');
-  assert.match(body, /label == "标准" && !sessionCanChangeMode/, '只有已开始会话才藏标准模式');
-  assert.match(body, /label\.isEmpty\(\)/, '读不到模式时仍不显示假名字');
+  assert.match(body, /modeChipLabel == "标准" && !sessionCanChangeMode/, '只有已开始会话才藏标准模式');
+  assert.match(body, /modeChipLabel\.isEmpty\(\)/, '读不到模式时仍不显示假名字');
+});
+
+test('模式芯片标签存字段，轮次增减都重算显隐', () => {
+  assert.match(view, /private var modeChipLabel: String = ""/, '标签要存成字段，轮次变化后才能重算');
+  const render = view.slice(view.indexOf('private fun renderModeChip('), view.indexOf('private fun renderModeChip(') + 320);
+  assert.match(render, /modeChipLabel = label/, '渲染时先存标签');
+  assert.match(render, /syncModeChip\(\)/, '存完立刻重算显隐');
+  const sync = view.slice(view.indexOf('private fun syncModeChip('), view.indexOf('private fun syncModeChip(') + 340);
+  assert.match(sync, /modeChipLabel\.isEmpty\(\)/, '空标签不显示假名字');
+  assert.match(sync, /modeChipLabel == "标准" && !sessionCanChangeMode/, '只有已开始会话才藏标准');
+
+  // 会话从「新」变「已开始」的各处都要重算，否则标准模式会一直挂在输入栏。
+  const addUser = view.indexOf('msgRoot.addView(wrap, index', view.indexOf('private fun addUser('));
+  assert.match(view.slice(addUser, addUser + 420), /syncModeChip\(\)/, '用户气泡落地后要重算');
+  const newTurn = view.indexOf('msgRoot.addView(turn.block', view.indexOf('private fun newTurn('));
+  assert.match(view.slice(newTurn, newTurn + 260), /syncModeChip\(\)/, '助手轮次落地后要重算');
+
+  const calls = (view.match(/syncModeChip\(\)/g) || []).length;
+  assert.ok(calls >= 7, `重算调用点至少 7 处（渲染/换会话/历史/气泡/轮次），实际 ${calls}`);
 });
 
 test('模式浮窗对齐网页端：五项全称带描述、默认打勾、没有默认行', () => {

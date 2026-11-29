@@ -129,7 +129,9 @@ test('壳每 3 秒拉一次计数，卸载时停表', () => {
 test('抽屉的会话状态点是空心 / 进行中实心，当前那条要高亮', () => {
   const drawer = read('DrawerView.kt');
   assert.match(drawer, /currentSessionId|currentSession/, '抽屉要知道当前会话是谁，否则高亮不到');
-  assert.match(drawer, /p\.current/, '当前会话一层底色（主题的 current，不是写死的灰）');
+  const currentRow = /if \(isCurrent\) setBackgroundDrawable\(Theme\.rounded\(p\.inset\)\)/g;
+  assert.equal((drawer.match(currentRow) ?? []).length, 2,
+    '进行中与下面列表两处都用 p.inset 衬当前会话，不许只亮一处');
 });
 
 test('原生壳总开关打开：否则以上全部是死代码', () => {

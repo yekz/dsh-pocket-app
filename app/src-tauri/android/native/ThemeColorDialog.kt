@@ -64,7 +64,7 @@ class ThemeColorDialog(
     val box = LinearLayout(activity).apply {
       orientation = LinearLayout.VERTICAL
       setPadding(dp(20f), dp(18f), dp(20f), dp(12f))
-      background = Theme.rounded(p.surface, dp(16f).toFloat())
+      background = Theme.rounded(p.paper, dp(16f).toFloat())
     }
     box.addView(Theme.text(activity, 16f, p.ink, bold = true).apply { text = "主题色" })
     box.addView(buildCommonRow(p))
@@ -79,7 +79,7 @@ class ThemeColorDialog(
       inputType = InputType.TYPE_CLASS_TEXT or InputType.TYPE_TEXT_FLAG_NO_SUGGESTIONS
       setTextColor(p.ink)
       setHintTextColor(p.faint)
-      background = Theme.rounded(p.composerBox, dp(8f).toFloat())
+      background = Theme.rounded(p.panel, dp(8f).toFloat())
       setPadding(dp(10f), dp(8f), dp(10f), dp(8f))
       addTextChangedListener(object : TextWatcher {
         override fun beforeTextChanged(s: CharSequence?, start: Int, count: Int, after: Int) = Unit

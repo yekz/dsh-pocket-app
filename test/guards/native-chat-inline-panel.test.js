@@ -44,9 +44,9 @@ test('有 EditText 搜索框并回调 onQueryChanged', () => {
   assert.ok(src.includes('onQueryChanged'), '文本变化必须回调 onQueryChanged');
 });
 
-test('picked 行用 palette.current 高亮并显示勾选', () => {
+test('picked 行用 palette.hover 高亮并显示勾选', () => {
   assert.ok(/row\.picked|picked\s*->/.test(src), '必须读取 Row.picked');
-  assert.ok(src.includes('palette.current'), 'picked 行背景必须用 palette.current');
+  assert.ok(/if \(row\.picked\) palette\.hover else Color\.TRANSPARENT/.test(src), 'picked 行背景必须用 palette.hover');
+  assert.match(src, /if \(row\.picked\) \{\s*addView\(Glyphs\.Path24\(/, 'picked 行必须画勾选标记');
   assert.ok(src.includes('palette.clayText'), 'picked 行文字必须用 palette.clayText');
-  assert.ok(/check|Check|Path24/.test(src), 'picked 行必须显示勾选标记');
 });

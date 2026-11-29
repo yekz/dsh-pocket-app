@@ -39,7 +39,7 @@ internal class CodeViewerView(
   private var diffText: String = ""
 
   init {
-    setBackgroundColor(palette.surface)
+    setBackgroundColor(palette.paper)
     val root = LinearLayout(activity).apply { orientation = LinearLayout.VERTICAL }
     addView(root, LayoutParams(ViewGroup.LayoutParams.MATCH_PARENT, ViewGroup.LayoutParams.MATCH_PARENT))
 
@@ -48,7 +48,7 @@ internal class CodeViewerView(
       orientation = LinearLayout.HORIZONTAL
       gravity = Gravity.CENTER_VERTICAL
       setPadding(Theme.dp(activity, 12f), Theme.dp(activity, 10f), Theme.dp(activity, 12f), Theme.dp(activity, 10f))
-      background = Theme.rounded(palette.surface2, 0f)
+      background = Theme.rounded(palette.inset, 0f)
     }
     val back = Theme.text(activity, 22f, palette.ink, Theme.Face.SANS).apply {
       text = "‹"
@@ -81,7 +81,7 @@ internal class CodeViewerView(
     }
     body = ScrollView(activity).apply {
       overScrollMode = View.OVER_SCROLL_IF_CONTENT_SCROLLS
-      setBackgroundColor(palette.surface)
+      setBackgroundColor(palette.paper)
       addView(content, LinearLayout.LayoutParams(ViewGroup.LayoutParams.MATCH_PARENT, ViewGroup.LayoutParams.WRAP_CONTENT))
     }
     root.addView(body, LinearLayout.LayoutParams(ViewGroup.LayoutParams.MATCH_PARENT, 0, 1f))
