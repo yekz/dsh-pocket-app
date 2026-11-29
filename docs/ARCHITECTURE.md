@@ -182,6 +182,7 @@ App 只走一条路径：原生 webview 加载远程页，再由 `lib.rs` 注入
 | 原生排队消息端点 | `lib/native/queue.mjs` `NATIVE_QUEUE_PATH` | 代理短路、Kotlin `NativeQueue.PATH` 与守卫 `test/guards/native-queue-wiring.test.js` 三处比对同值；编辑/删除/插话的 wire 形状见 `docs/方案/2026-11-22-排队消息.md` |
 | 原生 diff 算法与渲染 | `lib/native/diff.mjs` `diffLines` / `unifiedDiff` | 行对齐与 hunk 头只在这里生成，`lib/native/history.mjs` 的 `diffFromTexts` / `diffFromArgs` 复用；Kotlin `DiffRender.kt` 只负责上色，配色取自 `Theme.Palette`。活动行加减数走独立计数列，文件名省略不会吞掉统计。守卫 `test/guards/native-chat-diff-render.test.js` |
 | 历史在途工具行 | Kotlin `NativeChatView.pendingToolRows`；判据＝尾部轮最后一块 + `endMs == 0` + 无输出/错误 | 历史回放里只有 `tool/call`、没有 `tool/result` 的调用按运行中画：亮呼吸点、按调用时刻读秒；结果到达先按 `source.callId` 认领这一行再渲染，不新建第二张卡；轮末、关页、换会话、重画历史都清表。`lib/native/history.mjs` 只负责给出 `endMs = 0` 这个事实，不做「是否还在跑」的判断。守卫 `test/guards/native-history-pending-tool-row.test.js` |
+| 实时工具行收束时机 | Kotlin `NativeChatView.finishToolRows`；终点＝`tool/result` / 轮末 / 停止 | `block-end` 只代表参数流结束、工具才开始跑，不能在那里 `finishRow`。秒表 `ensureLiveTicking()` 幂等，`liveTick` 按 `streaming` 续排，不依赖 `busy` 快照。守卫 `test/guards/native-live-tool-row-running.test.js` |
 | 右栏 Git diff 端点 | `lib/git-diff.mjs` `GIT_DIFF_PATH` | 代理短路、预览页 diffUrl 由 `lib/artifacts.mjs` 按 `gitScope` 拼出；`test/guards/ssot.test.js` 与 `test/git-diff.test.js` 钉单一出处与鉴权边界 |
 | 底栏计数端点 | `lib/live.mjs` `LIVE_PATH` | 代理引用它；壳里注入脚本写的字面量由 `test/guards/live-wiring.test.js` 与 `app/src-tauri/src/lib.rs` 的 Rust 用例双向比对 |
 | SSE 合流端点 | `lib/sse-mux.mjs` `SSE_MUX_PATH` | 注入脚本用 JSON 拼入 |

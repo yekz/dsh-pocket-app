@@ -455,3 +455,10 @@
 - **根因**：`NativeChatView.addToolRow` 对历史里只有 `tool/call`、没有 `tool/result` 的块也调 `applyToolResult`。空输出照样走结果路径：预览被参数里造出的卡片摘要顶掉（`parseSubagent` 把 `{"timeout_ms":600000}` 当成一条空代理，统计成「1 位」），`finishRow` 立刻收束（隐藏呼吸点，`endMs = 0` 不写时长）；而点亮呼吸点的 `markRowRunning` 只认实时行。结果到达时 `handleToolResult` 在实时轮里找不到这张行，于是新建第二张。
 - **判据**：`endMs == 0` 且 output / diff / error 全空，且这是进行中会话尾部轮的最后一块。命中时该行不亮呼吸点、时长空、`isHistory` 为真；同一 `callId` 结果到达后出现两张工具行也是同一条。
 - **姿势**：尾部在途块走单独支路。不调 `applyToolResult`，标成非历史行，`startedAt` 取调用事件时刻，点亮呼吸点，登记进 `pendingToolRows[callId]`。`liveTick` 带上在途表并用当前时刻读秒，等待期间没有新帧，`lastFrameMs` 会停在调用那一刻。`handleToolResult` 先按结果里的 `source.callId` / `toolCallId` 认领，认领不到才新建。轮末、关页、换会话、重画历史都清表。预览只在真有结果时用卡片摘要覆盖。守卫 `test/guards/native-history-pending-tool-row.test.js`。
+
+### 5.35 block-end 把实时工具行当成跑完（会话中不读秒，重开才读秒）
+
+- **现象**：用户反馈「只有重新打开会话才会显示读秒，会话中不会显示」。5.34 修好历史回放后，重开会话能看到呼吸点和秒数；但工具正在跑的那几分钟里，实时页面上的行仍是静止的。
+- **根因**：`NativeChatView.finishBlocks` 在 `block-end` 时对 `turn.toolRows` 每行调 `finishRow`。`block-end` 只表示这一批参数流完了，工具这时候才开始执行，`tool/result` 还在后面。`finishRow` 把 `streaming` 置假并隐藏呼吸点，`liveTick` 的刷新判据是 `row.streaming`，于是秒表再也不刷这一行。重开会话走 5.34 的在途支路，才重新亮起来。
+- **判据**：在 `finishBlocks` 里找到 `finishRow`；或真机上工具调用发出后，行尾时长停在 0、呼吸点灭，而会话总结条还在进行中。区分 5.34：那条只在重开后的历史回放出现，本条只在正在跑的实时页出现。
+- **姿势**：工具行的终点是 `tool/result`（`applyToolResult` 收）、轮末或手动停止（`finishToolRows` 收），不是 `block-end`。`block-end` 只折思考与进行中行。建工具行时经 `ensureLiveTicking()` 挂上幂等秒表，不依赖思考行先点亮。`liveTick` 的续排条件不只看 `busy`：快照可能先翻假，但工具行还在 `streaming`，按 `liveToolRunning` 独立续排。守卫 `test/guards/native-live-tool-row-running.test.js`。
