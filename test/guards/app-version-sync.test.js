@@ -30,5 +30,6 @@ test('四处版本一致：package.json / tauri.conf.json / Cargo.toml / Cargo.l
     'app/src-tauri/Cargo.lock': lockVersion(read('app/src-tauri/Cargo.lock')),
   };
   assert.equal(new Set(Object.values(versions)).size, 1, `版本不一致：${JSON.stringify(versions)}`);
-  assert.equal(packageVersion, '0.3.282', '当前发版版本应为 0.3.282');
+  // 四处一致就够了：硬编码当前版本会让每次发版先红一轮，改号只需改四处事实源。
+  assert.match(packageVersion, /^\d+\.\d+\.\d+$/, '版本号应为 x.y.z 三段数字');
 });
