@@ -124,6 +124,8 @@ data class SessionRow(
   val updatedAt: Long = 0L,
   /** 最后一次人工提问的时间（毫秒）。更新晚于它就是「跑完了还没点开过」。 */
   val promptAt: Long = 0L,
+  /** 本轮开始时刻（毫秒，插件在 turn/start 记下）。进行中时长的起点；0 表示没观测到这一轮。 */
+  val turnAt: Long = 0L,
   /** 非空表示 Agent 卡在等人回答上，内容是这个问题的正文。 */
   val waiting: String = "",
   /** waiting 的类型：ask / plan / approval；空串表示老插件没给（按 ask 处理）。 */
@@ -461,6 +463,7 @@ object SessionParser {
           blank = Json.bool(o, "blank"),
           updatedAt = Json.long(o, "updatedAt"),
           promptAt = Json.long(o, "promptAt"),
+          turnAt = Json.long(o, "turnAt"),
           waiting = Json.str(o, "waiting"),
           waitKind = Json.str(o, "waitKind"),
           planActive = Json.bool(o, "planActive"),

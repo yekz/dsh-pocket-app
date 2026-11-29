@@ -2448,10 +2448,11 @@ class NativeChatView(private val activity: Activity, private val shell: ShellAct
    * 工具结果渲染的唯一入口：判定 read/diff 专用卡、填输入/输出/预览、收束。
    * 历史回放与实时流都调它，hasDiff/hasRead 判定与卡片选择只此一处。
    * [output] 传工具输出（read 走专用卡解析）；[error] 非空时覆盖输出。
+   * [images] 是结果内容里的图片引用：读取图片这类工具要当场画出来。
    */
   private fun applyToolResult(
     row: Row, name: String, args: String, output: String, diff: String, error: String, label: String,
-    lazyDetail: Boolean = false,
+    lazyDetail: Boolean = false, images: List<JSONObject> = emptyList(),
   ) {
     val kind = kindFromToolName(name)
     val readResult = if (kind == "read") ReadRender.parse(output) else null
@@ -2489,6 +2490,11 @@ class NativeChatView(private val activity: Activity, private val shell: ShellAct
     }.ifEmpty { "{ }" }
     val build = {
       when {
+        // 结果里有图：图就是这一步的产出，先把图铺出来，原始信封不再摊给用户。
+        images.isNotEmpty() -> {
+          renderToolImages(row, images)
+          if (error.isNotEmpty()) row.detail.addView(toolErrorRow(error))
+        }
         cardData != null -> {
           val body = renderToolCallCard(row, cardData, label)
           if (error.isNotEmpty()) body.addView(toolErrorRow(error))
@@ -2521,6 +2527,14 @@ class NativeChatView(private val activity: Activity, private val shell: ShellAct
       }
       row.detailBuilt = true
     }
+    // 结果里有图：明细不再懒建，直接展开，不让用户再点一次才看见图。
+    if (images.isNotEmpty()) {
+      row.userOpen = true
+      row.detail.visibility = View.VISIBLE
+      build()
+      finishRow(row)
+      return
+    }
     if (cardData != null && (cardData.kind == ToolCardKind.SUBAGENT || cardData.kind == ToolCardKind.GOAL)) {
       // 等待消息卡无法指出在等哪个代理，目标卡结果也只是一行摘要：
       // 先给折叠行的摘要，点开这一行才建卡，别让这类卡一结果就占满屏幕。
@@ -2539,6 +2553,75 @@ class NativeChatView(private val activity: Activity, private val shell: ShellAct
       row.lazyDetail = build
     }
     finishRow(row)
+  }
+
+  /**
+   * 工具结果里的图片引用：与历史派生、会话图片条同一判据。
+   * 认 `type=image`，以及 mediaType 以 image 开头的 `type=file`；按 attachmentId 去重。
+   * 历史行读块上的 `images` 数组，实时帧读结果的 `content` 数组，两处都收敛到这里。
+   */
+  private fun toolImageRefs(content: JSONArray?): List<JSONObject> {
+    if (content == null) return emptyList()
+    val out = LinkedHashMap<String, JSONObject>()
+    for (i in 0 until content.length()) {
+      val block = content.optJSONObject(i) ?: continue
+      val attachment = block.optJSONObject("attachment") ?: continue
+      val id = attachment.optString("attachmentId", "")
+      if (id.isEmpty() || out.containsKey(id)) continue
+      val image = block.optString("type") == "image" ||
+        attachment.optString("mediaType", "").startsWith("image/")
+      if (image) out[id] = attachment
+    }
+    return out.values.toList()
+  }
+
+  /**
+   * 工具行明细顶部的图片：读取图片读到的图直接画出来，不再只留一行路径。
+   * 字节按引用现取、后台采样解码，缩略图进 [sessionThumbs] 与会话图片条共用一份；
+   * 同一行重复回调只建一次容器。点图打开会话查看器（引用不在清单里时保持静态）。
+   */
+  private fun renderToolImages(row: Row, images: List<JSONObject>) {
+    if (images.isEmpty()) return
+    val sessionId = renderedSessionId
+    if (row.imagesBox == null) {
+      val box = ToolImageCard.container(activity)
+      for ((index, ref) in images.withIndex()) {
+        val id = ref.optString("attachmentId", "")
+        val cached = sessionThumbs[id]
+        val view = ToolImageCard.image(
+          activity, palette, cached,
+          "工具图片 " + ref.optString("name", "").ifEmpty { id.take(8) },
+        ) {
+          val at = sessionImages.indexOfFirst { it.optString("attachmentId", "") == id }
+          if (at >= 0) showSessionImage(at)
+        }
+        box.addView(view, ToolImageCard.params(activity, cached, index > 0))
+        if (cached != null) continue
+        NativeAttachment.fetch(shell.relayPort, sessionId, ref) { dataUrl ->
+          if (dataUrl.isNullOrEmpty() || !session.belongsTo(sessionId)) return@fetch
+          Thread({
+            val thumb = runCatching {
+              decodeThumb(Base64.decode(dataUrl.substring(dataUrl.indexOf(',') + 1), Base64.NO_WRAP))
+            }.getOrNull()
+            post {
+              if (!session.belongsTo(sessionId) || view.parent == null) return@post
+              if (thumb != null) {
+                sessionThumbs[id] = thumb
+                view.setImageBitmap(thumb)
+                view.layoutParams = ToolImageCard.params(activity, thumb, index > 0)
+              }
+            }
+          }, "native-tool-image").apply { isDaemon = true; start() }
+        }
+      }
+      row.detail.addView(box, 0, LinearLayout.LayoutParams(
+        ViewGroup.LayoutParams.MATCH_PARENT, ViewGroup.LayoutParams.WRAP_CONTENT,
+      ).apply { bottomMargin = Theme.dp(activity, GAP_SM) })
+      row.imagesBox = box
+    }
+    // 图片是这一行的结果：明细默认展开，finishRow 不再把它折回去。
+    row.userOpen = true
+    row.detail.visibility = View.VISIBLE
   }
 
   /** 工具行统一构建：所有工具平级，输入/输出/diff/错误/结果合并。 */
@@ -2577,7 +2660,8 @@ class NativeChatView(private val activity: Activity, private val shell: ShellAct
     }
     // 结果渲染（含 read/diff 判定、卡片、收束）只走统一入口。
     // 历史工具行：折叠组展开只建轻量行，输入/输出卡等点开这一行再构建。
-    applyToolResult(row, name, args, output, diff, error, label, lazyDetail = true)
+    applyToolResult(row, name, args, output, diff, error, label, lazyDetail = true,
+      images = toolImageRefs(b.optJSONArray("images")))
   }
 
   // ---- 帧分派 ----
@@ -2849,7 +2933,8 @@ class NativeChatView(private val activity: Activity, private val shell: ShellAct
     if (name.isNotEmpty()) renderState.setCurrentToolName(turn.state, name)
     val toolName = turn.toolNamesById[key] ?: name.ifEmpty { turn.currentToolName }
     // 结果渲染（含 read/diff 判定、卡片、收束）与历史共用统一入口。
-    applyToolResult(row, toolName, args, resultText, diff, error, toolTitle(toolName))
+    applyToolResult(row, toolName, args, resultText, diff, error, toolTitle(toolName),
+      images = toolImageRefs(message?.optJSONArray("content")))
     scrollDown()
   }
 
@@ -3752,7 +3837,8 @@ class NativeChatView(private val activity: Activity, private val shell: ShellAct
 
   /**
    * 进行中的时长：与左侧栏「进行中」行同一份口径，都走 sessionElapsedText。
-   * 起点是这条会话最后一次提问（promptAt），不是本页打开的时刻——两处必须报同一个数。
+   * 起点是本轮 turn/start（turnAt）：中途插话不会重置，与网页端计时一致。
+   * 插件没观测到这一轮才回退最后一次提问（promptAt）——两处仍报同一个数。
    */
   private fun elapsedText(): String {
     if (!session.busy) {

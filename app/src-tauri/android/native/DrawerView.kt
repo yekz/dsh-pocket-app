@@ -1965,12 +1965,17 @@ private class TreeElbow(
 /**
  * 会话进行时长：抽屉「进行中」行与聊天页总结条共用这一份口径。
  *
- * 宿主没有「本轮开始时间」，`promptAt`（`sessionListMetadata.lastPromptAt`，你按下回车那刻）
- * 是唯一能当起点的时刻；取不到退回 `updatedAt`，两者都没有就写空串，
- * 不拿「打开页面」的时刻充数，否则两处会各报一个不一样的时间。
+ * 起点优先 `turnAt`——插件在宿主的 `turn/start` 上记下的本轮开始时刻，与网页端计时同一口径。
+ * 中途插话只刷新 `promptAt`（`sessionListMetadata.lastPromptAt`），不刷新 `turnAt`，
+ * 所以不会再出现「网页 9 分钟、app 1 分钟」的分叉。
+ * 插件没观测到这一轮（重启后进到一半的会话）才回退 `promptAt`，再没有就 `updatedAt`。
+ * 三者都没有就写空串，不拿「打开页面」的时刻充数。
  */
-internal fun sessionStartOf(session: SessionRow): Long =
-  if (session.promptAt > 0) session.promptAt else session.updatedAt
+internal fun sessionStartOf(session: SessionRow): Long = when {
+  session.turnAt > 0 -> session.turnAt
+  session.promptAt > 0 -> session.promptAt
+  else -> session.updatedAt
+}
 
 /** 起点 → `m:ss`（过一小时写 `h:mm:ss`）。起点取不到或还没到，写空串。 */
 internal fun elapsedSince(start: Long, now: Long): String {

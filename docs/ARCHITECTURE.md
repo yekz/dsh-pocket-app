@@ -168,6 +168,7 @@ App 只走一条路径：原生 webview 加载远程页，再由 `lib.rs` 注入
 | tailcat 限速身份头 | `lib/proxy.mjs` `TAILCAT_CLIENT_HEADER` | 落脚代理剥掉客户端副本后写入服务端派生值（配对身份哈希 + 设备数）；代理只在回环来源采信。`test/guards/ssot.test.js` 钉住单一出处，`test/tailcat-rate-limit-identity.test.js` 钉住不可伪造 |
 | 通知端点 | `lib/notify.mjs` `NOTIFY_PATH` | 代理与注入脚本都引用它 |
 | 会话快照端点 | `lib/sessions.mjs` `SESSIONS_PATH` / `SESSIONS_STREAM_PATH` | 代理、壳侧拉取方都引用它，不硬编码路径 |
+| 会话「进行中」时长起点 | `lib/notify.mjs` 的信号 `turnAt`（记录宿主 `turn/start` 的事件时刻，`turn/end` 清 0），经 `lib/sessions.mjs` 会话行 `turnAt` 下发 | 与网页端计时同一口径：中途插话只刷新 `promptAt`，不重置本数。Kotlin `sessionStartOf` 依次取 `turnAt` → `promptAt` → `updatedAt`，抽屉与聊天页总结条共用这一份；`test/sessions-turn-at.test.js` 钉住信号与透传，`test/guards/native-chat-streaming-bugs.test.js` 钉住回退顺序 |
 | 归档端点 | `lib/archive.mjs` `ARCHIVE_PATH` | 代理短路、Rust 桥、Kotlin 与守卫比对同值；只在统一鉴权后接 POST |
 | 原生建会话端点 | `lib/native-new-session.mjs` `NEW_SESSION_PATH` | 代理短路、Rust `new_session_url`、守卫 `test/guards/native-new-session-wiring.test.js` 比对同值；只在统一鉴权后接 POST。原生模式桥回新会话 id，壳据此收抽屉并进入会话 |
 | 原生上次模型 | Android `NativeModelMemory.kt` 的 SharedPreferences，按机器 id 分桶 | 记忆在 App 侧；生效仍走既有 `models.select` 端点，因为模型由宿主持有。`test/guards/native-app-model-memory.test.js` 钉住记忆与新建会话应用两处接线 |

@@ -90,7 +90,9 @@ test('深度求索中显示实时计时', () => {
     '进行时长与抽屉共用 sessionElapsedText');
   const drawer = readNative('DrawerView.kt');
   assert.match(drawer, /internal fun sessionElapsedText\(/, '口径的唯一实现放在 DrawerView');
-  assert.match(drawer, /if \(session\.promptAt > 0\) session\.promptAt else session\.updatedAt/, '起点是 promptAt');
+  // 起点优先本轮 turn/start（与网页端同一口径），没观测到这一轮才回退 promptAt。
+  assert.match(drawer, /session\.turnAt > 0 -> session\.turnAt/, '起点优先本轮开始时刻');
+  assert.match(drawer, /session\.promptAt > 0 -> session\.promptAt/, '观测不到回合才回退 promptAt');
   assert.match(bodyOf(chat, 'private fun updateSummaryElapsed('), /elapsedText\(\)/,
     '总结条左上角读同一个函数');
 });

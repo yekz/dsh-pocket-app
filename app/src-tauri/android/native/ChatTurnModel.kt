@@ -40,6 +40,8 @@ import android.widget.TextView
     var card: TextView? = null
     /** 时间线工具调用卡：用浮窗任务/子代理卡的版式画任务行，默认展开。 */
     var toolCard: LinearLayout? = null
+    /** 工具结果里的图片条：读取图片这类工具把图直接画在明细顶部，重复回调只建一次。 */
+    var imagesBox: LinearLayout? = null
     /** 调用块与结果块分两次到达时，保留上一次解析出的任务数据。 */
     var timelineData: ToolCallCardData? = null
     var body: TextView? = null
