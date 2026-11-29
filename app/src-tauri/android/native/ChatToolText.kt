@@ -419,9 +419,10 @@ internal class ChatToolText(
       if (id.isNotEmpty() && id != "null") return "· $id"
     }
     val keys = when {
-      // 命令类工具先显示真正执行的命令：只看 description 用户不知道跑了什么。
+      // 代码与命令类工具按网页端口径先取 description 作标题，折叠行就能看到这次在做什么；
+      // 没有标题再退回 code / command，避免露出整包 JSON。代码本身仍在展开明细里。
       n.contains("run_code") || n.contains("execute") || n.contains("shell") ||
-        n.contains("bash") || n.contains("terminal") -> arrayOf("code", "command", "cmd", "description")
+        n.contains("bash") || n.contains("terminal") -> arrayOf("description", "code", "command", "cmd")
       n.contains("read") || n.contains("cat") || n.contains("open") ->
         arrayOf("path", "file_path", "filePath", "url", "pattern")
       n.contains("search") || n.contains("grep") || n.contains("find") || n.contains("query") ->
