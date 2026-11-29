@@ -108,8 +108,9 @@
 
 | 情况名 | 触发条件 | 显示内容 | 源码 |
 |---|---|---|---|
-| 待回答 | `ask_user_question` 有 questions、无 answers | 卡头「待回答」，逐题正文 + 「等待你的答复」，状态点 clay；呼吸点与读秒照走 | `ToolCallCard.parseAsk` / `NativeChatView.renderAskCard` |
-| 已回答 | tool/result 带 answers[] | 同一张卡改写为「已回答」，selected[] 按 id 对齐画「已选：…」，状态点 done | `ToolCallCard.parseAsk` / `NativeChatView.applyToolResult` |
+| 待回答 | `ask_user_question` 有 questions、无 answers | 卡头只写工具名，题目行写「待回答」，逐题正文 + 「等待你的答复」，状态点 clay；呼吸点与读秒照走 | `ToolCallCard.parseAsk` / `NativeChatView.renderAskCard` |
+| 已回答 | tool/result 带 answers[] | 同一张卡改写为「已回答」，selected[] 按 id 对齐画「已选：…」，状态点 done；卡头不重复状态 | `ToolCallCard.parseAsk` / `NativeChatView.applyToolResult` |
+| 已选去重 | selected 是数组或标量 | 数组只取元素，标量才当单值，重复值只留一项 | `ToolCallCard.parseAsk` |
 | 流式与历史在途 | 参数先到、结果未到 | 先画待答卡；题目 JSON 未完整时保留通用 IO 卡 | `NativeChatView.refreshAskCards` / `addToolRow` |
 | 折叠行 | 任意状态 | 显示第一题正文，不显示 JSON | `ChatToolText.toolPreview` |
 | 拿不到题目 | questions 为空 | 卡内空态「需要你的确认」，不画半截卡 | `NativeChatView.renderAskCard` |

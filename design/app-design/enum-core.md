@@ -263,8 +263,9 @@
 | 情况名 | 触发条件 | 显示内容 | 源码 |
 |---|---|---|---|
 | 工具名 | `tool/call` 或 `tool/result` 的 name 为 `ask_user_question` | 折叠行标签「提问」，预览取第一题 question 正文，不摊整包 JSON | `ChatToolText.kt` `toolPreview`；`ToolCallCard.kt` `isAskTool` |
-| 待回答 | 有 questions、无 answers | 卡头「待回答」，逐题画 question 正文与「等待你的答复」，状态点 clay；呼吸点继续走 | `ToolCallCard.kt` `parseAsk`；`NativeChatView.kt` `renderAskCard` |
-| 已回答 | 结果带 answers[] | 同一行改写卡头「已回答」，selected[] 按 id 对齐画「已选：…」，状态点 done；不另起一行 | `ToolCallCard.kt` `parseAsk`；`NativeChatView.kt` `applyToolResult` |
+| 待回答 | 有 questions、无 answers | 卡头只写工具名，题目行写「待回答」与 question 正文，另起一行「等待你的答复」，状态点 clay；呼吸点继续走 | `ToolCallCard.kt` `parseAsk`；`NativeChatView.kt` `renderAskCard` |
+| 已回答 | 结果带 answers[] | 同一行改写为「已回答」，selected[] 按 id 对齐画「已选：…」，状态点 done；卡头不重复状态 | `ToolCallCard.kt` `parseAsk`；`NativeChatView.kt` `applyToolResult` |
+| 已选去重 | selected 是数组或标量 | 数组只取元素，标量才当单值，重复值只留一项；不把 `["..."]` 字面量画出来 | `ToolCallCard.kt` `parseAsk` |
 | 流式在途 | `tool-call-delta` 的 questions 已流完整 | `refreshAskCards` 换上待答卡；JSON 未完整时保留通用 IO 卡，不画半截题目 | `NativeChatView.kt` `refreshAskCards` |
 | 历史在途 | 尾部块只有 call、无 result | 先画待答卡并保留读秒；结果按 callId 认领同一行改写 | `NativeChatView.kt` `addToolRow` 的 `tailPending` 分支 |
 | 与底部弹层分工 | 卡来自 `question.cards` 轮询 | 可作答的提问卡由 `NativeChatSheets` 独立负责；聊天里的提问工具卡只读，不提供作答按钮 | `NativeChatSheets.kt` `questionCard` |

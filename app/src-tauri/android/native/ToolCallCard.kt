@@ -347,15 +347,18 @@ internal object ToolCallCard {
       val id = str(answer, "id")
       val values = ArrayList<String>()
       val choices = answer.optJSONArray("selected")
-      if (choices != null) {
+      if (choices == null) {
+        // org.json 的 optString 对数组会返回它的字面量。只有标量才当单值，
+        // 否则数组元素和 ["..."] 会被当成两项画出来。
+        val single = str(answer, "selected")
+        if (single.isNotEmpty() && !single.startsWith("[")) values.add(single)
+      } else {
         for (j in 0 until choices.length()) {
           val value = choices.optString(j, "")
           if (value.isNotEmpty() && value != "null") values.add(value)
         }
       }
-      val single = str(answer, "selected")
-      if (single.isNotEmpty()) values.add(single)
-      if (id.isNotEmpty()) selectedById[id] = values.joinToString("、")
+      if (id.isNotEmpty()) selectedById[id] = values.distinct().joinToString("、")
     }
     val answered = answerArr.length() > 0
     val rows = ArrayList<ToolCallRow>()
@@ -378,7 +381,8 @@ internal object ToolCallCard {
       ))
     }
     if (rows.isEmpty()) return ToolCallCardData(fallbackTitle, "", emptyList(), false, ToolCardKind.ASK)
-    return ToolCallCardData(fallbackTitle, if (answered) "已回答" else "待回答", rows, true, ToolCardKind.ASK)
+    // 状态只在题目行画一次。卡头再写一遍会变成两处「已回答」。
+    return ToolCallCardData(fallbackTitle, "", rows, true, ToolCardKind.ASK)
   }
 
   /** 交付文件：files[] 里每个文件一行，路径作标题、说明作小字。 */

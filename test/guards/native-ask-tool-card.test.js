@@ -66,6 +66,23 @@ test('实时流式与历史在途都先画待答卡', () => {
   assert.match(pending, /ToolCallCard\.parseAsk\(args, "", label\)/, '历史在途也先画待答卡');
 });
 
+test('selected 是数组时只取元素，标量兜底且去重', () => {
+  const body = bodyOf(card, 'fun parseAsk(');
+  assert.match(body, /val choices = answer\.optJSONArray\("selected"\)/, '先按数组读取');
+  assert.match(body, /if \(choices == null\)/, '数组不在才走标量兜底');
+  assert.doesNotMatch(body, /val single = str\(answer, "selected"\)\s*\n\s*if \(single\.isNotEmpty\(\)\) values\.add\(single\)/,
+    '不能把数组字面量也当成一项');
+  assert.match(body, /values\.distinct\(\)\.joinToString\("、"\)/, '已选值去重后拼接');
+});
+
+test('状态只在题目行画一次，卡头摘要留空', () => {
+  const body = bodyOf(card, 'fun parseAsk(');
+  assert.match(body, /ToolCallCardData\(fallbackTitle, "", rows, true, ToolCardKind\.ASK\)/, '卡头不重复状态文案');
+  assert.match(body, /statusText = statusText/, '题目行保留状态文案');
+  const cardBody = bodyOf(view, 'private fun renderAskCard(');
+  assert.match(cardBody, /task\.statusText/, '状态文案只在题目行画');
+});
+
 test('折叠行按第一题正文预览，不摊整包 JSON', () => {
   const preview = bodyOf(text, 'fun toolPreview(');
   assert.match(preview, /"ask_user_question"/, '预览要认提问工具');
