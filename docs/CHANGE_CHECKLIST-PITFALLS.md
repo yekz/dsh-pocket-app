@@ -462,3 +462,10 @@
 - **根因**：`NativeChatView.finishBlocks` 在 `block-end` 时对 `turn.toolRows` 每行调 `finishRow`。`block-end` 只表示这一批参数流完了，工具这时候才开始执行，`tool/result` 还在后面。`finishRow` 把 `streaming` 置假并隐藏呼吸点，`liveTick` 的刷新判据是 `row.streaming`，于是秒表再也不刷这一行。重开会话走 5.34 的在途支路，才重新亮起来。
 - **判据**：在 `finishBlocks` 里找到 `finishRow`；或真机上工具调用发出后，行尾时长停在 0、呼吸点灭，而会话总结条还在进行中。区分 5.34：那条只在重开后的历史回放出现，本条只在正在跑的实时页出现。
 - **姿势**：工具行的终点是 `tool/result`（`applyToolResult` 收）、轮末或手动停止（`finishToolRows` 收），不是 `block-end`。`block-end` 只折思考与进行中行。建工具行时经 `ensureLiveTicking()` 挂上幂等秒表，不依赖思考行先点亮。`liveTick` 的续排条件不只看 `busy`：快照可能先翻假，但工具行还在 `streaming`，按 `liveToolRunning` 独立续排。守卫 `test/guards/native-live-tool-row-running.test.js`。
+
+### 5.36 别人按文件暂存，把我新文件之外的半截改动带进了 HEAD
+
+- **现象**：安卓构建在别人提交之后解析不到 `AnsiText`。`git show 8bef6bc --stat` 只报 `NativeChatView.kt` 改 5 行加 4 行，提交说明写的是列表条间距；但 HEAD 里已经有一行 `text = AnsiText.render(...)`，而 `AnsiText.kt` 还在本地未入库。
+- **根因**：多会话共用同一个工作区。另一个会话改的是同一批 Kotlin 文件，暂存时按文件整份进索引，把我当时未提交的 1 行顺手带进了它的提交。新增文件在我的工作区仍是未跟踪状态，于是 HEAD 出现「有引用、没实现」。
+- **判据**：`git log -S "<新符号>" -- <文件>` 查到的提交不是引入该符号的那次；或 `git cat-file -e HEAD:<新文件>` 失败而 HEAD 里的旧文件已经引用它。
+- **姿势**：新增文件与它的第一处引用必须落在同一次提交，不要分开提。改到共享文件、又新增了配套文件时，先提配套文件；改用索引写 blob（`git hash-object -w` + `git update-index --cacheinfo`）只隔离别人的 hunk，管不了「别人随后按整文件暂存」。提交后自查一遍 `git cat-file -e HEAD:<新文件>`，以及 `git log -S` 指向自己这次提交。
