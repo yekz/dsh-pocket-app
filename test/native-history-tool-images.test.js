@@ -90,3 +90,60 @@ test('扁平块视图同样带图片引用（与轮次视图同口径）', () =>
   assert.ok(block, '扁平视图也要有工具块');
   assert.equal(block.images?.[0]?.attachmentId, 'sha256:aa', '两处视图口径一致');
 });
+
+/** 宿主在 run_code 里调 read_image 的形状：子调用结果和父调用摘要都带同一张图。 */
+function subImageEvents() {
+  const attachment = { ...ATTACHMENT, attachmentId: 'sha256:sub' };
+  return [
+    {
+      type: 'assistant/message',
+      data: {
+        message: {
+          content: [{
+            type: 'tool-call', id: 'root-1', name: 'run_code',
+            arguments: '{"code":"inspect(await tools.read_image(...))"}',
+          }],
+        },
+      },
+    },
+    {
+      type: 'tool/ptc-dispatch-start',
+      data: {
+        rootCallId: 'root-1', parentCallId: 'root-1', subCallId: 'root-1:ptc:1',
+        name: 'read_image', arguments: { file_path: '/tmp/sub.png' },
+      },
+    },
+    {
+      type: 'tool/ptc-dispatch',
+      data: {
+        rootCallId: 'root-1', parentCallId: 'root-1', subCallId: 'root-1:ptc:1',
+        name: 'read_image',
+        content: [
+          { type: 'text', text: '<path>/tmp/sub.png</path>\n<type>image</type>' },
+          { type: 'image', attachment },
+        ],
+      },
+    },
+    {
+      type: 'tool/result',
+      data: {
+        turn: 1,
+        step: 1,
+        message: {
+          role: 'tool', toolCallId: 'root-1',
+          content: [{ type: 'image', attachment }, { type: 'text', text: 'done' }],
+        },
+      },
+    },
+  ];
+}
+
+test('子调用的 image 归到子工具块，父块不重复挂同一张', () => {
+  const blocks = deriveTurns(subImageEvents())[0].blocks;
+  const sub = blocks.find((b) => b.callId === 'root-1:ptc:1');
+  const parent = blocks.find((b) => b.callId === 'root-1' && b.name === 'run_code');
+  assert.ok(sub, '子调用块要存在');
+  assert.equal(sub.images?.[0]?.attachmentId, 'sha256:sub', '图挂在真正读图的子行');
+  assert.ok(parent, '父调用块也要存在');
+  assert.equal(parent.images, undefined, '同一张图不再重复挂在父行');
+});

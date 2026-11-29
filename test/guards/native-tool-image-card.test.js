@@ -102,3 +102,13 @@ test('宽图按可用宽度收口，高度同比缩小，不溢出消息区', ()
   assert.match(render, /ToolImageCard\.params\(activity, cached, index > 0, maxWidthPx\)/, '首帧占位按上限排版');
   assert.match(render, /ToolImageCard\.params\(activity, thumb, index > 0, maxWidthPx\)/, '异步换图后仍按上限排版');
 });
+
+test('子调用的图走统一工具卡入口，父行不重复画同一张', () => {
+  const sub = bodyOf(chatView, 'private fun handleSubCall(');
+  assert.match(sub, /applyToolResult\(\s*target, name/, '子调用结果走统一渲染入口');
+  assert.match(sub, /toolImageRefs\(d\.optJSONArray\("content"\)\)/, '子结果里的 image 块交给图片卡');
+  assert.doesNotMatch(sub, /target\.ioOut\?\.text = if \(err\)/, '不再只写原始信封文本');
+  const live = bodyOf(chatView, 'private fun handleToolResult(');
+  assert.match(live, /subRows\?.values/, '父行按子行已认领的图片去重');
+  assert.match(nativeSource(), /var imageIds: Set<String>/, 'Row 记住自己已认领的图片 id');
+});

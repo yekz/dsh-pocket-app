@@ -2715,6 +2715,7 @@ class NativeChatView(private val activity: Activity, private val shell: ShellAct
    */
   private fun renderToolImages(row: Row, images: List<JSONObject>) {
     if (images.isEmpty()) return
+    row.imageIds = images.map { it.optString("attachmentId", "") }.toSet()
     val sessionId = renderedSessionId
     if (row.imagesBox == null) {
       // 消息区左右各留 MSG_PAD_H_DP：图再宽也不能顶出屏幕。
@@ -3116,8 +3117,11 @@ class NativeChatView(private val activity: Activity, private val shell: ShellAct
     val toolName = pending?.name?.takeIf { it.isNotEmpty() }
       ?: turn?.toolNamesById?.get(key) ?: name.ifEmpty { turn?.currentToolName ?: "" }
     // 结果渲染（含 read/diff 判定、卡片、收束）与历史共用统一入口。
-    applyToolResult(row, toolName, args, resultText, diff, error, toolTitle(toolName),
-      images = toolImageRefs(message?.optJSONArray("content")))
+    // 父工具摘要常把子调用结果再带一份：子行已经画过的图不再画到父行。
+    val claimed = turn?.subRows?.values?.flatMap { it.imageIds }?.toSet().orEmpty()
+    val images = toolImageRefs(message?.optJSONArray("content"))
+      .filterNot { claimed.contains(it.optString("attachmentId", "")) }
+    applyToolResult(row, toolName, args, resultText, diff, error, toolTitle(toolName), images = images)
     scrollDown()
   }
 

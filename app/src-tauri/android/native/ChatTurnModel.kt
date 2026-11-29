@@ -42,6 +42,8 @@ import android.widget.TextView
     var toolCard: LinearLayout? = null
     /** 工具结果里的图片条：读取图片这类工具把图直接画在明细顶部，重复回调只建一次。 */
     var imagesBox: LinearLayout? = null
+    /** 这一行已经认领的图片 id：父行据此避开子调用已经画过的同一张图。 */
+    var imageIds: Set<String> = emptySet()
     /** 调用块与结果块分两次到达时，保留上一次解析出的任务数据。 */
     var timelineData: ToolCallCardData? = null
     var body: TextView? = null
