@@ -30,7 +30,8 @@ function bodyOf(text, signature) {
 test('ANSI 渲染是独立纯函数模块，解析与绘制分开', () => {
   const ansi = read('AnsiText.kt');
   assert.match(ansi, /internal object AnsiText/, '要独立成对象，纯文本进、带颜色出');
-  assert.match(ansi, /fun render\(raw: String, dark: Boolean\): CharSequence/, '渲染入口只认原文与深浅主题');
+  assert.match(ansi, /fun render\(\s*raw: String,\s*dark: Boolean,/, '渲染入口认原文与深浅主题');
+  assert.match(ansi, /\): CharSequence \{/, '返回可直接塞进 TextView 的带色文本');
   assert.match(ansi, /\\u001b/, '入口认转义符');
   assert.match(ansi, /SpannableStringBuilder/, '颜色靠 span 上到原文上');
   assert.match(ansi, /ForegroundColorSpan/, 'SGR 颜色段要上前景色');
@@ -68,4 +69,26 @@ test('终端结果块与工具输出都走 ANSI 渲染', () => {
   const tool = read('ChatToolText.kt');
   const output = bodyOf(tool, 'fun renderToolOutput(');
   assert.match(output, /AnsiText\./, '工具输出里有转义序列时也上色');
+});
+
+test('变暗按背景混合，不当普通字色', () => {
+  const ansi = read('AnsiText.kt');
+  assert.match(ansi, /code == 2 -> style = style\.copy\(dim = true\)/, 'ESC[2m 记为变暗');
+  assert.match(ansi, /22 ->/, 'ESC[22m 取消变暗');
+  assert.match(ansi, /fun blend\(/, '变暗靠往背景色混合，不是换一档灰');
+  assert.match(ansi, /ink: Int = Color\.TRANSPARENT/, '渲染入口要拿到正文色');
+  assert.match(ansi, /base: Int = Color\.TRANSPARENT/, '渲染入口要拿到块底色');
+});
+
+test('回行首、清行、移动光标按终端语义落在字符网格上', () => {
+  const ansi = read('AnsiText.kt');
+  assert.match(ansi, /private class Screen/, '要有一块字符网格：行、列、光标');
+  assert.ok(ansi.includes("'\\r' ->"), '\\r 回行首，后写的字符盖掉前写的');
+  assert.match(ansi, /fun put\(ch: Char, style: Style\)/, '写字符走光标位置');
+  assert.match(ansi, /fun eraseLine\(/, '清了整行只留最后一版');
+  assert.match(ansi, /fun eraseScreen\(/, '清了屏不把旧行留着');
+  for (const key of ["'K' ->", "'J' ->", "'A' ->", "'B' ->", "'C' ->", "'D' ->", "'G' ->"]) {
+    assert.ok(ansi.includes(key), `${key} 要按终端语义处理，不能当普通字符`);
+  }
+  assert.match(ansi, /MAX_ROWS/, '刷屏输出要有行数上限');
 });

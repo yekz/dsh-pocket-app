@@ -3943,7 +3943,7 @@ class NativeChatView(private val activity: Activity, private val shell: ShellAct
   /** 终端输出块：等宽、可选中、限高可滚，滚动口径与通用 IO 段一致；SGR 序列落成颜色。 */
   private fun ptyBodyBlock(body: String): TextView {
     val value = Theme.selectableText(activity, 10f, palette.ink2, Theme.Face.MONO).apply {
-      text = AnsiText.render(body, Theme.isDark(activity))
+      text = AnsiText.render(body, Theme.isDark(activity), palette.ink2, palette.line)
       maxHeight = Theme.dp(activity, PTY_MAX_HEIGHT_DP)
       movementMethod = ScrollingMovementMethod.getInstance()
       background = Theme.rounded(palette.line, Theme.dp(activity, GAP_XS).toFloat())

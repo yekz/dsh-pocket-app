@@ -97,7 +97,7 @@ internal class ChatToolText(
 
   /** 工具输出渲染：带终端转义序列的按终端上色，是 JSON 就按 JSON 高亮，否则保留原文。 */
   fun renderToolOutput(raw: String): CharSequence {
-    if (AnsiText.hasEscape(raw)) return AnsiText.render(raw, Theme.isDark(activity))
+    if (AnsiText.hasEscape(raw)) return AnsiText.render(raw, Theme.isDark(activity), palette.ink2, palette.inset)
     return JsonHighlight.renderAuto(activity, palette, raw)
   }
 

@@ -10,91 +10,128 @@ import android.text.style.StyleSpan
 import android.text.style.UnderlineSpan
 
 /**
- * 终端转义序列渲染：把 SGR 序列落成正文颜色，其余控制序列丢掉。
+ * 终端转义序列渲染：把 PTY 原始字节按终端的读法画成带颜色的正文。
  *
- * 终端工具把 PTY 的原始字节回给聊天页：构建日志带 `ESC[1m ESC[32m` 这类序列，
- * 当普通文字画出来就是满屏 `[1m[32m`。这里按终端的读法走一遍：
- * SGR 改当前画笔，正文只留可见字符，颜色用 span 落到对应字上。
+ * 聊天卡拿到的是一段字节流：颜色靠 SGR，进度条靠 `\r` 回行首后重写，清行靠 `ESC[K`。
+ * 只剥序列不重放这些动作，用户看到的是每一版进度叠在一起、外加满屏 `[1m[32m`。
+ * 这里先落一块字符网格（行、列、光标），把回行首、清行、上移这类动作在网格上走一遍，
+ * 再把结果按颜色切成 span —— 和终端屏幕上剩下的东西一致。
  *
- * 颜色按主题分两套：纸色上用深一档，夜色上用亮一档，都保证在卡片底上能读。
- * 基本色 30-37 / 90-97 走主题表；38;5;n 与 38;2;r;g;b 是宿主自己指定的颜色，按原值画。
+ * 颜色按主题分两套：纸色一档深，夜色一档亮。基本色走主题表；
+ * 38;5;n 与 38;2;r;g;b 是宿主指定的颜色，按原值画。变暗（SGR 2）往块底色混，不另设灰阶。
  */
 internal object AnsiText {
 
   private const val ESC = '\u001b'
+  /** 网格行数上限：循环刷屏的输出不会把整段历史撑进内存，超出丢最上面的行。 */
+  private const val MAX_ROWS = 2000
+  /** 单行字符上限：正常输出远低于此，超出只丢尾部，不换行重排。 */
+  private const val MAX_COLS = 4000
 
-  /** 一段文字的画笔：前景、背景、粗体、斜体、下划线。 */
+  private val SPAN = Spanned.SPAN_EXCLUSIVE_EXCLUSIVE
+  private val CUBE = intArrayOf(0, 95, 135, 175, 215, 255)
+
+  /** 一段文字的画笔：前景、背景、粗体、斜体、下划线、变暗。 */
   private data class Style(
     val fg: Int? = null,
     val bg: Int? = null,
     val bold: Boolean = false,
     val italic: Boolean = false,
     val underline: Boolean = false,
+    val dim: Boolean = false,
   ) {
-    val plain: Boolean get() = fg == null && bg == null && !bold && !italic && !underline
+    val plain: Boolean get() = fg == null && bg == null && !bold && !italic && !underline && !dim
   }
 
-  /** 有没有转义序列：没有就交给 JSON 高亮或原文，不走这条慢路。 */
+  /** 网格里的一格：字符加画法。被覆盖的格子直接换掉，不叠两层。 */
+  private data class Cell(val ch: Char, val style: Style)
+
+  /** 有没有转义序列：没有就走 JSON 高亮或原文，不绕网格。 */
   fun hasEscape(raw: String): Boolean = raw.indexOf(ESC) >= 0
 
-  /** 原文 → 带颜色的文本。换色只改后续字符，已画好的段不受影响。 */
-  fun render(raw: String, dark: Boolean): CharSequence {
+  /**
+   * 原文 → 带颜色的文本。
+   * [ink] 是正文默认色，[base] 是这一段所在的底色：只给变暗用，两个都透明时变暗按原色画。
+   */
+  fun render(
+    raw: String,
+    dark: Boolean,
+    ink: Int = Color.TRANSPARENT,
+    base: Int = Color.TRANSPARENT,
+  ): CharSequence {
     val table = if (dark) DARK else LIGHT
-    val text = SpannableStringBuilder()
+    val screen = Screen()
     var style = Style()
-    var runStart = 0
     var i = 0
     val n = raw.length
 
-    fun flush(end: Int) {
-      if (end > runStart && !style.plain) {
-        style.fg?.let { text.setSpan(ForegroundColorSpan(it), runStart, end, SPAN) }
-        style.bg?.let { text.setSpan(BackgroundColorSpan(it), runStart, end, SPAN) }
-        if (style.bold || style.italic) {
-          val flags = (if (style.bold) Typeface.BOLD else 0) or
-            (if (style.italic) Typeface.ITALIC else 0)
-          text.setSpan(StyleSpan(flags), runStart, end, SPAN)
+    /** CSI 序列：参数与结尾字节都在这里分派，返回下一个待读位置。 */
+    fun csi(from: Int): Int {
+      var j = from
+      while (j < n && raw[j] in '0'..'?') j += 1
+      val params = raw.substring(from, j)
+      while (j < n && raw[j] in ' '..'/') j += 1
+      if (j >= n) return n
+      val final = raw[j]
+      // 私有模式（`?25h` 这类）带问号前缀，取参数时去掉它。
+      val body = params.removePrefix("?")
+      when (final) {
+        'm' -> style = applySgr(body, style, table)
+        // 清行 / 清屏：进度条靠它把上一版擦掉，擦完只留最后写的一版。
+        // 清行 / 清屏的参数是模式号（0/1/2），不是步数，不能套 countOf。
+        'K' -> screen.eraseLine(argsOf(body).firstOrNull() ?: 0)
+        'J' -> screen.eraseScreen(argsOf(body).firstOrNull() ?: 0)
+        'A' -> screen.moveUp(countOf(body))
+        'B' -> screen.moveDown(countOf(body))
+        'C' -> screen.moveRight(countOf(body))
+        'D' -> screen.moveLeft(countOf(body))
+        'E' -> { screen.moveDown(countOf(body)); screen.col = 0 }
+        'F' -> { screen.moveUp(countOf(body)); screen.col = 0 }
+        'G' -> screen.col = (countOf(body) - 1).coerceAtLeast(0)
+        'd' -> screen.moveTo(countOf(body) - 1, screen.col)
+        'H', 'f' -> {
+          // 行列都是 1 起算，缺省或 0 当 1。
+          val args = argsOf(body)
+          val rowArg = args.getOrNull(0) ?: 0
+          val colArg = args.getOrNull(1) ?: 0
+          screen.moveTo((if (rowArg > 0) rowArg else 1) - 1, (if (colArg > 0) colArg else 1) - 1)
         }
-        if (style.underline) text.setSpan(UnderlineSpan(), runStart, end, SPAN)
       }
-      runStart = end
+      return j + 1
+    }
+
+    /** OSC 序列（窗口标题一类）：到 BEL 或 ST 为止，整段不进正文。 */
+    fun osc(from: Int): Int {
+      var j = from
+      while (j < n) {
+        if (raw[j] == '\u0007') return j + 1
+        if (raw[j] == ESC && j + 1 < n && raw[j + 1] == '\\') return j + 2
+        j += 1
+      }
+      return n
     }
 
     while (i < n) {
       val c = raw[i]
-      if (c != ESC) {
-        text.append(c)
-        i += 1
-        continue
-      }
-      // 转义序列：CSI 与 OSC 各自找结尾，其余两字节序列整段吞掉。
-      if (i + 1 >= n) break
-      when (raw[i + 1]) {
-        '[' -> {
-          var j = i + 2
-          while (j < n && raw[j] in '0'..'?') j += 1
-          while (j < n && raw[j] in ' '..'/') j += 1
-          if (j >= n) return text.also { flush(it.length) }
-          if (raw[j] == 'm') {
-            flush(text.length)
-            style = applySgr(raw.substring(i + 2, j), style, table)
+      when {
+        c == ESC -> {
+          if (i + 1 >= n) break
+          i = when (raw[i + 1]) {
+            '[' -> csi(i + 2)
+            ']' -> osc(i + 2)
+            else -> i + 2
           }
-          i = j + 1
         }
-        ']' -> {
-          var j = i + 2
-          while (j < n) {
-            if (raw[j] == '\u0007') { j += 1; break }
-            if (raw[j] == ESC && j + 1 < n && raw[j + 1] == '\\') { j += 2; break }
-            j += 1
-          }
-          i = j
-        }
-        else -> i += 2
+        // 回车把光标送回行首：后面的字覆盖这一行，这就是进度条只剩最后一版的原因。
+        c == '\r' -> { screen.col = 0; i += 1 }
+        c == '\n' -> { screen.newline(); i += 1 }
+        c == '\b' -> { if (screen.col > 0) screen.col -= 1; i += 1 }
+        c == '\t' -> { screen.col = ((screen.col / 8) + 1) * 8; i += 1 }
+        c < ' ' -> i += 1
+        else -> { screen.put(c, style); i += 1 }
       }
     }
-    flush(text.length)
-    return text
+    return screen.toText(ink, base)
   }
 
   /** SGR 参数 → 新画笔。空参数等于复位，`ESC[m` 与 `ESC[0m` 同义。 */
@@ -109,10 +146,10 @@ internal object AnsiText {
       when {
         code == 0 -> style = Style()
         code == 1 -> style = style.copy(bold = true)
-        // 2 是变暗：纸面上没有更淡又够读的一档，按常规画，不把字压到看不清。
+        code == 2 -> style = style.copy(dim = true)
         code == 3 -> style = style.copy(italic = true)
         code == 4 -> style = style.copy(underline = true)
-        code == 22 -> style = style.copy(bold = false)
+        code == 22 -> style = style.copy(bold = false, dim = false)
         code == 23 -> style = style.copy(italic = false)
         code == 24 -> style = style.copy(underline = false)
         code == 39 -> style = style.copy(fg = null)
@@ -151,6 +188,16 @@ internal object AnsiText {
     }
   }
 
+  /** CSI 的数字参数；缺省与 0 都当 0，交调用点按各自语义兜底。 */
+  private fun argsOf(params: String): List<Int> =
+    if (params.isEmpty()) emptyList() else params.split(';').map { it.toIntOrNull() ?: 0 }
+
+  /** 带方向的参数：缺省与 0 都按 1 步算。 */
+  private fun countOf(params: String): Int {
+    val first = argsOf(params).firstOrNull() ?: 0
+    return if (first <= 0) 1 else first
+  }
+
   /** xterm 256 色：前 16 个用主题表，6×6×6 立方与 24 级灰阶按标准公式算。 */
   private fun xterm(value: Int, table: IntArray): Int {
     val index = value.coerceIn(0, 255)
@@ -163,10 +210,167 @@ internal object AnsiText {
     return Color.rgb(level, level, level)
   }
 
-  private val SPAN = Spanned.SPAN_EXCLUSIVE_EXCLUSIVE
+  /** 变暗：往块底色混，保持在同一色相上，不换一种灰。底色不明时按原色画。 */
+  private fun blend(color: Int, base: Int, amount: Float): Int {
+    if (Color.alpha(base) == 0) return color
+    val a = amount.coerceIn(0f, 1f)
+    fun mix(c: Int, b: Int): Int = (c + (b - c) * a).toInt().coerceIn(0, 255)
+    return Color.rgb(
+      mix(Color.red(color), Color.red(base)),
+      mix(Color.green(color), Color.green(base)),
+      mix(Color.blue(color), Color.blue(base)),
+    )
+  }
 
-  /** 256 色立方每通道的六档取值。 */
-  private val CUBE = intArrayOf(0, 95, 135, 175, 215, 255)
+  /**
+   * 字符网格：行、列、光标按终端语义走一遍，最后转成带 span 的文本。
+   * 只保留屏幕上最终看到的字符——被 `\r` 与清行盖掉的内容不会出现在结果里。
+   */
+  private class Screen {
+    private val rows = ArrayList<ArrayList<Cell>>()
+    var col = 0
+      set(value) { field = value.coerceIn(0, MAX_COLS) }
+    private var row = 0
+
+    init { rows.add(ArrayList()) }
+
+    /** 取当前行；光标下移越过末尾时补空行。 */
+    private fun line(): ArrayList<Cell> {
+      while (rows.size <= row) rows.add(ArrayList())
+      return rows[row]
+    }
+
+    fun put(ch: Char, style: Style) {
+      if (col >= MAX_COLS) return
+      val line = line()
+      while (line.size < col) line.add(Cell(' ', Style()))
+      if (col < line.size) line[col] = Cell(ch, style) else line.add(Cell(ch, style))
+      col += 1
+    }
+
+    fun newline() {
+      row += 1
+      col = 0
+      line()
+      scroll()
+    }
+
+    fun moveUp(count: Int) { row = (row - count).coerceAtLeast(0) }
+
+    fun moveDown(count: Int) {
+      row += count
+      line()
+      scroll()
+    }
+
+    fun moveRight(count: Int) { col += count }
+
+    fun moveLeft(count: Int) { col = (col - count).coerceAtLeast(0) }
+
+    fun moveTo(targetRow: Int, targetCol: Int) {
+      row = targetRow.coerceAtLeast(0)
+      line()
+      scroll()
+      col = targetCol
+    }
+
+    /** 清行：0 光标到行尾、1 行首到光标、2 整行。 */
+    fun eraseLine(mode: Int) {
+      val line = line()
+      when (mode) {
+        0 -> if (col < line.size) {
+          while (line.size > col) line.removeAt(line.size - 1)
+        }
+        1 -> for (k in 0..minOf(col, line.size - 1)) line[k] = Cell(' ', Style())
+        2 -> line.clear()
+      }
+    }
+
+    /** 清屏：0 光标到屏尾、1 屏首到光标、2 整屏。 */
+    fun eraseScreen(mode: Int) {
+      when (mode) {
+        0 -> {
+          eraseLine(0)
+          while (rows.size > row + 1) rows.removeAt(rows.size - 1)
+        }
+        1 -> {
+          eraseLine(1)
+          for (k in 0 until row.coerceAtMost(rows.size)) rows[k].clear()
+        }
+        2 -> {
+          rows.clear()
+          rows.add(ArrayList())
+          row = 0
+          col = 0
+        }
+      }
+    }
+
+    /** 行数超上限时丢最上面的行，光标跟着上移，保持指向同一行内容。 */
+    private fun scroll() {
+      while (rows.size > MAX_ROWS) {
+        rows.removeAt(0)
+        row = (row - 1).coerceAtLeast(0)
+      }
+    }
+
+    /**
+     * 网格 → 文本：行尾空格只在没有底色时剪掉，避免右侧拖出一片空块；
+     * 连续同画法的字合并成一段，span 数量按颜色段算，不按字符算。
+     */
+    fun toText(ink: Int, base: Int): CharSequence {
+      while (rows.size > 1 && rows.last().all { it.ch == ' ' && it.style.bg == null }) {
+        rows.removeAt(rows.size - 1)
+      }
+      val out = SpannableStringBuilder()
+      rows.forEachIndexed { index, line ->
+        if (index > 0) out.append('\n')
+        var end = line.size
+        while (end > 0) {
+          val cell = line[end - 1]
+          if (cell.ch != ' ' || cell.style.bg != null) break
+          end -= 1
+        }
+        var runStart = out.length
+        var runStyle: Style? = null
+        for (k in 0 until end) {
+          val cell = line[k]
+          if (cell.style != runStyle) {
+            if (runStyle != null) paint(out, runStart, out.length, runStyle, ink, base)
+            runStart = out.length
+            runStyle = cell.style
+          }
+          out.append(cell.ch)
+        }
+        if (runStyle != null) paint(out, runStart, out.length, runStyle, ink, base)
+      }
+      return out
+    }
+
+    /** 一段同画法的字 → span。变暗在这一步混合，不然要另开一套灰阶。 */
+    private fun paint(
+      out: SpannableStringBuilder,
+      start: Int,
+      end: Int,
+      style: Style,
+      ink: Int,
+      base: Int,
+    ) {
+      if (end <= start) return
+      val raw = style.fg ?: if (style.dim) ink else null
+      if (raw != null && raw != Color.TRANSPARENT) {
+        out.setSpan(ForegroundColorSpan(if (style.dim) blend(raw, base, 0.55f) else raw),
+          start, end, SPAN)
+      }
+      style.bg?.let { out.setSpan(BackgroundColorSpan(it), start, end, SPAN) }
+      if (style.bold || style.italic) {
+        val flags = (if (style.bold) Typeface.BOLD else 0) or
+          (if (style.italic) Typeface.ITALIC else 0)
+        out.setSpan(StyleSpan(flags), start, end, SPAN)
+      }
+      if (style.underline) out.setSpan(UnderlineSpan(), start, end, SPAN)
+    }
+  }
 
   /** 纸色主题：终端基本色压深一档，卡片底上够读。 */
   private val LIGHT = intArrayOf(
