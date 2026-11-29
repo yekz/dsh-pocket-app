@@ -45,14 +45,30 @@ test('文件名、大小与下载图标按同一条中线对齐', () => {
     '两段文字都关掉字体留白，避免基线错开');
 });
 
-test('下载图标有独立 tap 区，点击区不小于 40dp，视觉尺寸仍更小', () => {
+test('下载图标有独立 tap 区，宽度不小于 40dp，视觉尺寸仍更小', () => {
   const row = artifactRow();
-  assert.match(chat, /ROUND_SUMMARY_ACT_DP\s*=\s*4[0-8]f/, '点击区至少 40dp，避免误触到文件名进预览');
+  assert.match(chat, /ROUND_SUMMARY_ACT_W_DP\s*=\s*4[0-8]f/, '点击区宽度至少 40dp，避免误触到文件名进预览');
   assert.match(chat, /ROUND_SUMMARY_ICON_DP\s*=\s*1[0-2]f/, '图标尺寸常量比点击区小');
   const at = row.indexOf('Glyphs.Download(');
   assert.ok(at > 0, '找不到下载图标');
-  assert.match(row.slice(at - 200, at + 900), /ROUND_SUMMARY_ACT_DP/,
+  assert.match(row.slice(at - 200, at + 900), /ROUND_SUMMARY_ACT_W_DP/,
     '图标外层保留点击区，图标本身不撑开行高');
+});
+
+test('点击区高度跟随设计稿行高 24dp，不许再撑高产物行', () => {
+  const row = artifactRow();
+  assert.match(chat, /ROUND_SUMMARY_ACT_H_DP\s*=\s*(1[6-9]|2[0-4])f/,
+    '点击区高度不超过 24dp：40dp 方形会把每行行距从 22dp 撑到 44dp');
+  const at = row.indexOf('Glyphs.Download(');
+  const near = row.slice(at - 200, at + 900);
+  assert.match(near, /LinearLayout\.LayoutParams\(\s*Theme\.dp\(activity, ROUND_SUMMARY_ACT_W_DP\),\s*Theme\.dp\(activity, ROUND_SUMMARY_ACT_H_DP\)/,
+    '宽用 40dp、高用 24dp 两个常量，不能再拿一个常量定两边');
+});
+
+test('产物行行距压到 0，行高只由 24dp 点击区决定', () => {
+  const row = artifactRow();
+  assert.match(row, /artifactsBox\.addView\(row, lpWrap\(\s*0f\s*\)\)/,
+    '产物行之间不额外加行距，否则 24dp 行高又变 28dp');
 });
 
 test('产物行不再统一加上下 padding，行距压紧', () => {

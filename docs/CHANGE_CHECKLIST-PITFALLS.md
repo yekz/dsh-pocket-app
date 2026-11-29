@@ -434,3 +434,10 @@
 - **根因**：`NativeInlinePanel.kt` 的 `buildCard` 给内层卡片设 `elevation = 14dp`。卡片底色 `paper` 与外层 `sheet` 的 `paper` 同色，阴影只能投在卡片外沿，圆角处露出扇形灰楔。同类现象第二次：第一次是 `NativeChatView.kt` 的输入框，已在 542 行注释「浅色底上 elevation 会显出一圈灰影」并去掉阴影。
 - **判据**：截图里卡片四角有扇形灰块，或源码里 `buildCard` 仍出现 `elevation =`；模拟器打开权限面板目视四角应只有白卡片与 1dp 描边。
 - **姿势**：浅色底上的分层靠专用底色与细描边，不靠 elevation。`NativeInlinePanel` 这类模型 / 权限 / 命令 / 加号共用的卡片尤其不能加 elevation，否则一次改动影响所有入口。守卫 `test/guards/native-inline-panel-elevation.test.js` 钉住「不设 elevation、保留 paper 圆角底与 line 描边」。
+
+### 5.32 产物行的点击区把整行行高撑大，行距翻倍
+
+- **现象**：本轮总结卡「本轮产物」五行拉得很开，卡片下半张显得松散。用户问「为什么之前是挺紧凑的」。同一张卡先前的同类现象是文字按钮的圆角块把行高撑大。
+- **根因**：`NativeChatView.renderRoundSummary` 的产物行是横向 `LinearLayout`，行高取行内子 View 的最大高度。提交 10d64db 为修误触，把下载点击区从 18dp 方形改成 40dp 方形，于是每行被 40dp 的 `FrameLayout` 顶到 40dp，再加 `lpWrap(GAP_XS)` 的 4dp 行距，行距从 22dp 变成 44dp。设计稿 `design/round-summary-card/b-panel-native.html` 的 `.rc-arts li` 是 24px 行高、动作块 24×24。守卫只断言点击区落在 40–48dp 区间，没有断言行高，所以翻倍没被拦。
+- **判据**：`ROUND_SUMMARY_ACT_H_DP` 必须 ≤ 24dp 且与宽度分成两个常量；产物行 `artifactsBox.addView(row, lpWrap(0f))`。守卫 `test/guards/native-round-summary-button-density.test.js` 钉住这两条。截图上五行产物的行距应约等于一行文字高度加 8dp。
+- **姿势**：触摸区尺寸与视觉尺寸要分开，且触摸区的「纵向」尺寸受行高约束。要加宽误触余量只加宽，不要用一个常量同时定宽高。
