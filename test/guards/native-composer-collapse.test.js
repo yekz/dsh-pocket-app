@@ -66,5 +66,9 @@ test('图片条与输入卡左右对齐：固定 54×38dp，间隔 6dp，外侧�
   assert.match(view, /SESSION_STRIP_WIDTH_DP = 54f/, '缩略图固定宽 54dp');
   assert.match(view, /SESSION_THUMB_GAP_DP = 6f/, '间隔保持 6dp');
   assert.doesNotMatch(view, /marginStart = Theme\.dp\(activity, SUMMARY_INSET_DP\)/, '总结条与输入卡同宽，不再左右内收');
-  assert.match(view, /总结条与输入卡之间的分界线/, '两块之间要有一条 1dp 分界线');
+  // 两块连成一块：总结条显示时输入卡上沿拉直，靠圆角衔接，不再画分割线。
+  assert.match(view, /private fun setComposerTopSquare\(/, '要有拉直输入卡上沿的入口');
+  assert.match(view, /setComposerTopSquare\(true\)/, '总结条显示时拉直');
+  assert.match(view, /setComposerTopSquare\(false\)/, '无总结条时恢复圆角');
+  assert.match(view, /总结条与输入卡的分界线/, '两块之间要有一条整宽 1dp 分界线');
 });

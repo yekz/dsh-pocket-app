@@ -203,9 +203,16 @@ class NativeChatView(private val activity: Activity, private val shell: ShellAct
     private const val ROUND_SUMMARY_ROW_GAP_DP = 4f
     /** 耗时榜最多五行，与后端 topTools 的上限对齐。 */
     private const val ROUND_SUMMARY_TOP_LIMIT = 5
-    /** 下载图标的点击区：18dp 方形，图标居中，行高不被按钮撑大。 */
-    // 下载点击区 40dp：18dp 时手指稍偏左就落到可点的文件名上进预览。图标仍是 12dp，行高由点击区撑住。
-    private const val ROUND_SUMMARY_ACT_DP = 40f
+    /**
+     * 下载图标的点击区宽度：40dp。18dp 时手指稍偏左就落到可点的文件名上进预览。
+     * 宽度不撑行高，只决定手指从左数多远还算下载。
+     */
+    private const val ROUND_SUMMARY_ACT_W_DP = 40f
+    /**
+     * 下载图标的点击区高度：与设计稿 .rc-arts li 的 24px 行高一致。
+     * 行高取行内子 View 的最大高度，这里一旦给 40dp，五行产物就从 22dp 行距撑到 44dp。
+     */
+    private const val ROUND_SUMMARY_ACT_H_DP = 24f
     /** 下载图标的视觉尺寸：比点击区小一档，与 10sp 标签同高。 */
     private const val ROUND_SUMMARY_ICON_DP = 12f
     /** 卡片的 view tag：同轮重画先按它撤掉旧卡，不叠两张。 */
@@ -943,11 +950,12 @@ class NativeChatView(private val activity: Activity, private val shell: ShellAct
     summaryStrip.addView(sessionImageStrip, LinearLayout.LayoutParams(
       ViewGroup.LayoutParams.MATCH_PARENT, ViewGroup.LayoutParams.WRAP_CONTENT,
     ))
-    // 总结条与输入卡之间的分界线：整宽一条线，随总结条一起显隐。
+    // 总结条与输入卡的分界线：整宽 1dp，贴在卡片下沿，随总结条一起显隐。
     summaryStrip.addView(View(activity).apply { setBackgroundColor(palette.line) },
       LinearLayout.LayoutParams(
         ViewGroup.LayoutParams.MATCH_PARENT, Theme.dp(activity, 1f),
       ))
+
     composer.addView(queueDock, 0, LinearLayout.LayoutParams(
       ViewGroup.LayoutParams.MATCH_PARENT, ViewGroup.LayoutParams.WRAP_CONTENT,
     ).apply { bottomMargin = Theme.dp(activity, 6f) })
@@ -1370,6 +1378,7 @@ class NativeChatView(private val activity: Activity, private val shell: ShellAct
     summaryImageDivider.visibility = View.GONE
     // 总结条属于会话：换会话先藏，下一拍按新会话的快照重画。
     summaryStrip.visibility = View.GONE
+    setComposerTopSquare(false)
     input.setText("")
     // 团队开关属于会话：换会话先复位开关，等 team.get 回包再按这条会话画。
     teamAvailable = false
@@ -1895,10 +1904,11 @@ class NativeChatView(private val activity: Activity, private val shell: ShellAct
             }
           }
           row.addView(downloadBtn, LinearLayout.LayoutParams(
-            Theme.dp(activity, ROUND_SUMMARY_ACT_DP), Theme.dp(activity, ROUND_SUMMARY_ACT_DP),
+            Theme.dp(activity, ROUND_SUMMARY_ACT_W_DP), Theme.dp(activity, ROUND_SUMMARY_ACT_H_DP),
           ).apply { marginStart = Theme.dp(activity, GAP_XS) })
         }
-        artifactsBox.addView(row, lpWrap(GAP_XS))
+        // 行间不加行距：24dp 的行高本身已含文字上下留白，再加 4dp 就回到松散版式。
+        artifactsBox.addView(row, lpWrap(0f))
       }
       card.addView(artifactsBox, lpWrap(GAP_SM))
     }
@@ -3721,6 +3731,17 @@ class NativeChatView(private val activity: Activity, private val shell: ShellAct
 
   /** 第一行左侧：只在进行中显示耗时，后面接活动树标题；每一次 metaTick 都重拼。 */
   /**
+   * 总结条显示时把输入卡上沿拉直，两块拼成「上圆角 + 下圆角」的一整块；
+   * 没有总结条时恢复四角圆角，单独一张输入卡仍然成立。
+   */
+  private fun setComposerTopSquare(square: Boolean) {
+    val r = Theme.dp(activity, COMPOSER_RADIUS_DP).toFloat()
+    (composerBox.background as? android.graphics.drawable.GradientDrawable)?.cornerRadii =
+      if (square) floatArrayOf(0f, 0f, 0f, 0f, r, r, r, r)
+      else floatArrayOf(r, r, r, r, r, r, r, r)
+  }
+
+  /**
    * 本轮进行中的时长：底栏统计行与总结条左上角都调这一个函数。
    * 两处各算一次必然漂移（一处 43 s、一处 3 s），所以只留一份现算口径。
    */
@@ -3783,9 +3804,11 @@ class NativeChatView(private val activity: Activity, private val shell: ShellAct
       && goalTotal <= 0 && timelineTotal <= 0 && agentTotal <= 0 && running.isEmpty()
     ) {
       summaryStrip.visibility = View.GONE
+      setComposerTopSquare(false)
       return
     }
     summaryStrip.visibility = View.VISIBLE
+    setComposerTopSquare(true)
     // 抽屉已按任务下发分格：直接照画；老插件没带时按同一份计数补格。
     val cells = tasks?.segments?.takeIf { it.isNotEmpty() }
       ?: liveTimeline?.segments?.takeIf { it.isNotEmpty() }
