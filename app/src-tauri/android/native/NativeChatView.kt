@@ -4266,8 +4266,12 @@ class NativeChatView(private val activity: Activity, private val shell: ShellAct
   private fun updateSummaryElapsed() {
     if (summaryStrip.visibility != View.VISIBLE) return
     val elapsed = elapsedText()
-    // 左侧没有耗时就写项目名：新会话刚建好时右侧只有分支，左边不该空着。
-    val label = elapsed.ifEmpty { shell.stripProjectName(renderedSessionId) }
+    // 项目名只是空态兜底：耗时或活动树标题有内容时都不许和它并排拼在一起。
+    val label = when {
+      elapsed.isNotEmpty() -> elapsed
+      summaryTimelineTitle.isEmpty() -> shell.stripProjectName(renderedSessionId)
+      else -> ""
+    }
     summaryGoal.text = label
     summaryGoal.visibility = if (label.isEmpty()) View.GONE else View.VISIBLE
     summaryGoal.setTextColor(if (elapsed.isEmpty()) palette.muted else palette.ink)
@@ -5760,8 +5764,10 @@ class NativeChatView(private val activity: Activity, private val shell: ShellAct
     val turn = currentTurn()
     val argsStr = d.optJSONObject("arguments")?.toString().orEmpty()
     val label = toolTitle(name)
-    val row = ensureTool(turn, subId, indent = true)
+    // 先按 subCallId 登记工具名，ensureTool 建行时才能取到本次的标签与图标；
+    // 晚一步登记会让子行沿用上一个工具的「代码 / 写入」。
     if (name.isNotEmpty()) renderState.setToolName(turn.state, subId, name)
+    val row = ensureTool(turn, subId, indent = true)
     if (!done) {
       if (argsStr.isNotEmpty()) {
         turn.toolArgsById[subId] = StringBuilder(argsStr)
