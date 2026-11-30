@@ -202,18 +202,33 @@ test('isPublicRequest：局域网来源伪造的 tailcat 标记不算公网信�
 
 test('login 限速：局域网来源伪造 tailcat 标记与身份头不能换桶，5 次失败后被锁', async () => {
   const up = http.createServer((_req, res) => res.end('ok'));
-  await new Promise((resolve) => up.listen(0, '127.0.0.1', resolve));
+  // Windows 上本机临时端口偶发 EADDRNOTAVAIL，重试几次再放弃。
+  for (let attempt = 0; ; attempt += 1) {
+    try {
+      await new Promise((resolve, reject) => {
+        const onError = (err) => { up.removeListener('listening', onListen); reject(err); };
+        const onListen = () => { up.removeListener('error', onError); resolve(); };
+        up.once('error', onError);
+        up.once('listening', onListen);
+        up.listen(0, '127.0.0.1');
+      });
+      break;
+    } catch (err) {
+      if (attempt >= 3 || err?.code !== 'EADDRNOTAVAIL') throw err;
+    }
+  }
+  const lan = lanAddress();
+  // 代理绑到局域网地址，客户端也从该地址进出；Windows 不允许 localAddress 跨网段连 127.0.0.1。
   const proxy = await createPocketProxy({
     port: 0,
-    host: '127.0.0.1',
+    host: lan,
     upstream: { host: '127.0.0.1', port: up.address().port },
     auth: { getToken: () => '12345678', isProtected: () => true },
     rateLimit: { windowMs: 60_000, maxFailures: 5, lockMs: 60_000, globalMaxFailures: 100, globalLockMs: 60_000 },
   });
-  const lan = lanAddress();
   const login = (index) => new Promise((resolve, reject) => {
     const req = http.request({
-      host: '127.0.0.1',
+      host: lan,
       port: proxy.port,
       localAddress: lan,
       method: 'POST',

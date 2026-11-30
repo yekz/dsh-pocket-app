@@ -84,6 +84,6 @@ test('新增与改动的 Kotlin 已同步进 gen 镜像', { skip: !genAvailable 
       import.meta.url,
     );
     assert.ok(existsSync(mirror), `${name} 的 gen 镜像缺失，先跑 node tools/patch-android-gradle.mjs`);
-    assert.equal(readFileSync(mirror, 'utf8'), readNative(name), `${name} 改了源目录就要同步 gen 镜像`);
+    assert.equal(readFileSync(mirror, 'utf8').replaceAll('\r\n', '\n'), readNative(name), `${name} 改了源目录就要同步 gen 镜像`);
   }
 });

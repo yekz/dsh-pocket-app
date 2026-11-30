@@ -4,7 +4,7 @@ import test from 'node:test';
 import assert from 'node:assert/strict';
 import { readFileSync } from 'node:fs';
 
-const read = (rel) => readFileSync(new URL(`../../${rel}`, import.meta.url), 'utf8');
+const read = (rel) => readFileSync(new URL(`../../${rel}`, import.meta.url), 'utf8').replaceAll('\r\n', '\n');
 const lib = () => read('app/src-tauri/src/lib.rs');
 
 test('聚合提供缓存底稿与逐台流式回调', () => {

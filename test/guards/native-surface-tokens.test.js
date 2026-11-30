@@ -94,7 +94,7 @@ function sameColor(a, b) {
   return x.r === y.r && x.g === y.g && x.b === y.b && Math.abs(x.a - y.a) <= 0.03;
 }
 
-const css = read('design/app-design/tokens.css');
+const css = read('design/app-design/tokens.css').replaceAll('\r\n', '\n');
 const lightMap = declarations(block(css, ':root {'));
 const darkMap = declarations(block(css, 'html[data-theme="dark"], [data-theme="dark"] {'));
 for (const [k, v] of declarations(block(css, '/* 语义别名 */\n:root, html[data-theme="dark"], [data-theme="dark"] {'))) {

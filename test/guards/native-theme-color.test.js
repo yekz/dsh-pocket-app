@@ -99,6 +99,6 @@ test('改动的 Kotlin 已同步进 gen 镜像', { skip: !genAvailable }, () => 
   for (const name of ['Theme.kt', 'ThemeColorPrefs.kt', 'ThemeColorDialog.kt', 'SettingsView.kt']) {
     const mirror = new URL(`../../app/src-tauri/gen/android/app/src/main/java/com/yekz/dshpocket/native/${name}`, import.meta.url);
     assert.ok(existsSync(mirror), `${name} 的 gen 镜像缺失，先跑 node tools/patch-android-gradle.mjs`);
-    assert.equal(readFileSync(mirror, 'utf8'), readNative(name), `${name} 改了源目录就要同步 gen 镜像`);
+    assert.equal(readFileSync(mirror, 'utf8').replaceAll('\r\n', '\n'), readNative(name), `${name} 改了源目录就要同步 gen 镜像`);
   }
 });

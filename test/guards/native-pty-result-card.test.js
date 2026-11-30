@@ -16,7 +16,7 @@ const root = join(dirname(fileURLToPath(import.meta.url)), '..', '..');
 const native = join(root, 'app', 'src-tauri', 'android', 'native');
 
 function read(name) {
-  return readFileSync(join(native, name), 'utf8');
+  return readFileSync(join(native, name), 'utf8').replaceAll('\r\n', '\n');
 }
 
 function bodyOf(text, signature) {

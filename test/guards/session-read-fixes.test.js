@@ -3,7 +3,7 @@ import test from 'node:test';
 import assert from 'node:assert/strict';
 import { readFileSync } from 'node:fs';
 
-const read = (rel) => readFileSync(new URL(`../../${rel}`, import.meta.url), 'utf8');
+const read = (rel) => readFileSync(new URL(`../../${rel}`, import.meta.url), 'utf8').replaceAll('\r\n', '\n');
 const bridge = () => read('app/src-tauri/src/native_bridge.rs');
 const lib = () => read('app/src-tauri/src/lib.rs');
 const shell = () => read('app/src-tauri/android/native/NativeShell.kt');

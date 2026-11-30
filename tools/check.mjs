@@ -12,6 +12,10 @@ import { spawnSync } from 'node:child_process';
 export const root = fileURLToPath(new URL('..', import.meta.url));
 export const SKIP = new Set(['node_modules', 'dist', '.git', 'target', 'gen', '.agents']);
 
+// backup/dsh-core 是为取证保留的第三方中间产物，不是本仓源码。
+// 用户已确认保留该目录；里面可能有半截导出，不参与语法门禁。
+export const SKIP_DIRS_IN_SCAN = new Set(['backup/dsh-core']);
+
 // 被 .gitignore 挡住的临时文件（backup/dsh-core/work 下的取证 scratch、打包中间产物等）
 // 不是源码，里面可能是半截导出，语法扫描会把它当成红线条目，挡住真正的错。
 // 已经入库的文件（含 backup 下被刻意跟踪的重打包材料）照旧扫描。

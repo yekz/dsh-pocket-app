@@ -9,7 +9,7 @@ import { NATIVE_IMAGE_BASE64_MAX } from '../../lib/protocol-constants.mjs';
 
 const root = new URL('../../', import.meta.url);
 const read = (p) => {
-  try { return readFileSync(new URL(p, root), 'utf8'); } catch { return ''; }
+  try { return readFileSync(new URL(p, root), 'utf8').replaceAll('\r\n', '\n'); } catch { return ''; }
 };
 
 /** 取一个 Kotlin 函数体：从签名行到下一个同缩进的 '  }'。 */

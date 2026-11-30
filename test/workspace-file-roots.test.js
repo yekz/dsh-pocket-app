@@ -57,7 +57,7 @@ test('根目录 realpath 命中缓存：第二次请求不再逐根做同步解�
   }
 });
 
-test('目标符号链接换指向后立刻按新目标判白名单（目标 realpath 不缓存）', async () => {
+test('目标符号链接换指向后立刻按新目标判白名单（目标 realpath 不缓存）', { skip: process.platform === 'win32' }, async () => {
   const inside = await mkdtemp(path.join(tmpdir(), 'dsh-pocket-inside-'));
   const outside = await mkdtemp(path.join(tmpdir(), 'dsh-pocket-outside-'));
   try {

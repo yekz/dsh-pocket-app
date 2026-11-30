@@ -25,7 +25,7 @@ function withRoots({ roots, clockRef }) {
 
 test('访问 200 个历史工作区后，白名单根不超过容量上限', async () => {
   const clockRef = { value: 1_000 };
-  const roots = Array.from({ length: 200 }, (_, i) => `/ws/project-${i}`);
+  const roots = Array.from({ length: 200 }, (_, i) => path.resolve(`/ws/project-${i}`));
   const hub = withRoots({ roots, clockRef });
   for (let i = 0; i < roots.length; i += 1) await hub.snapshot(`s${i}`);
 
@@ -38,9 +38,10 @@ test('访问 200 个历史工作区后，白名单根不超过容量上限', asy
 
 test('工作区根超过 TTL 后从白名单消失', async () => {
   const clockRef = { value: 1_000 };
-  const hub = withRoots({ roots: ['/ws/old'], clockRef });
+  const root = path.resolve('/ws/old');
+  const hub = withRoots({ roots: [root], clockRef });
   await hub.snapshot('s1');
-  assert.deepEqual(hub.getWorkspaceRoots(), ['/ws/old']);
+  assert.deepEqual(hub.getWorkspaceRoots(), [root]);
 
   clockRef.value = 1_000 + TTL_MS + 1;
   assert.deepEqual(hub.getWorkspaceRoots(), [], '过期的根不能再放行文件读取');

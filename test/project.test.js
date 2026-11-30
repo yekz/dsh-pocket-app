@@ -93,7 +93,7 @@ test('cwd 与 toplevel 缺失时给空串，不抛异常', () => {
 
 test('绝对路径判定不受路径分隔符影响', () => {
   const resolved = path.resolve('/a', './.git');
-  assert.equal(resolved, '/a/.git');
+  assert.equal(resolved, path.resolve('/a/.git'));
 });
 
 test('porcelain -z：X 进 staged、Y 进 changed，未跟踪只进 changed', () => {
@@ -144,10 +144,10 @@ test('foldProject 把 Git 文件坐标补成绝对路径与文件名', () => {
     status: 'M  sub/src/a.js\0 M sub/docs/b.md\0 M outside.txt\0',
   });
   assert.equal(got.git.staged[0].path, 'src/a.js');
-  assert.equal(got.git.staged[0].abs, path.join('/repo/sub', 'src/a.js'));
+  assert.equal(got.git.staged[0].abs, path.resolve('/repo/sub', 'src/a.js'));
   assert.equal(got.git.staged[0].display, 'a.js');
   assert.equal(got.git.changed[0].path, 'docs/b.md');
-  assert.equal(got.git.changed[0].abs, path.join('/repo/sub', 'docs/b.md'));
+  assert.equal(got.git.changed[0].abs, path.resolve('/repo/sub', 'docs/b.md'));
   assert.equal(got.git.changed[0].display, 'b.md');
   assert.equal(got.git.staged.length + got.git.changed.length, 2, 'cwd 外的文件不列');
 });

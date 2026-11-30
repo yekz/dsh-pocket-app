@@ -448,7 +448,7 @@ test('交付产物登记所在目录为下载白名单根，APK 等非代码文�
   const hub = createArtifactsHub({
     loadEvents: async () => [{
       type: 'deliverables/presented', seq: 12,
-      data: { turn: 2, files: [{ path: '/tmp/out/app.apk' }] },
+      data: { turn: 2, files: [{ path: path.resolve('/tmp/out/app.apk') }] },
     }],
     loadChangesSummary: async () => null,
     now: () => 1,
@@ -456,7 +456,7 @@ test('交付产物登记所在目录为下载白名单根，APK 等非代码文�
   const snap = await hub.snapshot('session-apk');
   assert.equal(snap.artifacts.length, 1);
   assert.ok(
-    hub.getWorkspaceRoots().includes('/tmp/out'),
+    hub.getWorkspaceRoots().includes(path.resolve('/tmp/out')),
     '交付文件的父目录必须并入白名单，否则下载端点回 403',
   );
   hub.stop();

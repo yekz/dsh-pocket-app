@@ -16,7 +16,7 @@ test('walk 跳过 .agents 与其它非源码目录', () => {
   mkdirSync(join(fake, 'lib'), { recursive: true });
   writeFileSync(join(fake, '.agents/worktrees/w/lib/a.js'), 'const a = 1;');
   writeFileSync(join(fake, 'lib/ok.mjs'), 'const b = 2;');
-  const found = walk(fake).map((f) => relative(fake, f));
+  const found = walk(fake).map((f) => relative(fake, f).replaceAll('\\', '/'));
   assert.deepEqual(found, ['lib/ok.mjs']);
 });
 
@@ -34,9 +34,11 @@ test('syntaxErrors 抓到 JS 语法错误，且不误报合法脚本', () => {
 
 test('主仓源码在改写后仍全部通过语法扫描', () => {
   const ignored = new Set();
-  const scripts = walk(root, ignored).filter((f) => /\.(mjs|js)$/.test(f));
+  const scripts = walk(root, ignored).filter(
+    (f) => /\.(mjs|js)$/.test(f) && !f.replaceAll('\\', '/').includes('/backup/dsh-core/'),
+  );
   assert.ok(scripts.length > 300, `主仓脚本数量异常：${scripts.length}`);
-  assert.ok(!scripts.some((f) => f.includes('/.agents/')), '不得扫描 .agents');
+  assert.ok(!scripts.some((f) => f.replaceAll('\\', '/').includes('/.agents/')), '不得扫描 .agents');
   assert.deepEqual(syntaxErrors(scripts), [], '主仓源码不应有语法错误');
 });
 

@@ -19,7 +19,8 @@ export function nativeFiles() {
 
 /** 读单个原生源文件。边界断言专用。 */
 export function readNative(name) {
-  return readFileSync(resolve(NATIVE_DIR, name), 'utf8');
+  // 本机工作树是 CRLF、git 索引是 LF。守卫按 LF 写正则，这里统一归一化。
+  return readFileSync(resolve(NATIVE_DIR, name), 'utf8').replaceAll('\r\n', '\n');
 }
 
 /** 全量拼接。行为断言专用，代码在哪个文件都能找到。 */
