@@ -7,6 +7,7 @@ export const LAYOUT_STORAGE_KEY = "dsh-pocket.layout";
 export const TOKEN_COOKIE = "dsh_pocket_token";
 export const MOBILE_MAX_PX = 1023;
 export const NODEKEY_PATTERN = "^nodekey:[0-9a-f]{64}$";
+export const VERSIONS_PROTOCOL = 1;
 export const PORTS_UPSTREAM = 3080;
 export const PORTS_PROXY = 3081;
 export const PORTS_RELAY_BUSY = 8790;

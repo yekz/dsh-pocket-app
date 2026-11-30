@@ -15,7 +15,7 @@ const sourceDir = resolve(root, 'client');
 const outputPath = resolve(sourceDir, 'client.js');
 
 async function rebuild() {
-  const loaderId = process.env.DSH_POCKET_CLIENT_ID ?? 'dsh-pocket';
+  const loaderId = process.env.DSH_POCKET_CLIENT_ID ?? 'dsh-pocket-plugin';
   const noMinify = process.env.DSH_POCKET_CLIENT_NO_MINIFY === '1';
   const minifyFlags = noMinify
     ? { minify: false }

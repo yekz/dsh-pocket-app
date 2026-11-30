@@ -8,6 +8,7 @@ object GeneratedContracts {
   const val TOKEN_COOKIE: String = "dsh_pocket_token"
   const val MOBILE_MAX_PX: Int = 1023
   const val NODEKEY_PATTERN: String = "^nodekey:[0-9a-f]{64}$"
+  const val VERSIONS_PROTOCOL: Int = 1
   const val PORTS_UPSTREAM: Int = 3080
   const val PORTS_PROXY: Int = 3081
   const val PORTS_RELAY_BUSY: Int = 8790

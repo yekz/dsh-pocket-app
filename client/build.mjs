@@ -7,7 +7,7 @@ import { build } from 'esbuild';
 const sourceDir = dirname(fileURLToPath(import.meta.url));
 const packageRoot = resolve(sourceDir, '..');
 const outputPath = resolve(packageRoot, 'client/client.js');
-const loaderId = process.env.DSH_POCKET_CLIENT_ID ?? 'dsh-pocket';
+const loaderId = process.env.DSH_POCKET_CLIENT_ID ?? 'dsh-pocket-plugin';
 // 默认压缩：产物随插件分发、被每个 DSH 页面加载，不是调试用中间件。
 // 这里只压空白与语法、不压标识符：仓库的契约测试直接对产物做文本断言
 // （mobile.css.ts 的 MOBILE_CSS 模板、mobile-apply 引用的 Mobile* 组件是否真的在

@@ -2,6 +2,7 @@
   "name": "dsh-pocket-app",
   "private": true,
   "version": "0.3.292",
+  "dshPocket": { "minPlugin": "2.12.11" },
   "type": "module",
   "scripts": {
     "dev": "vite",

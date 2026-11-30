@@ -1,5 +1,5 @@
 {
-  "name": "dsh-pocket",
+  "name": "dsh-pocket-plugin",
   "description": "把 DeepSeek Harness 装进你的口袋：一个包、一个设置页，手机扫码即同步访问电脑上的 DSH（局域网 + 公网，实时同屏）。",
   "type": "module",
   "main": "lib/index.js",
@@ -85,15 +85,16 @@
   },
   "repository": {
     "type": "git",
-    "url": "git+https://github.com/shaobeichen/dsh-pocket.git"
+    "url": "git+https://github.com/yekz/dsh-pocket-plugin.git"
   },
   "bugs": {
-    "url": "https://github.com/shaobeichen/dsh-pocket/issues"
+    "url": "https://github.com/yekz/dsh-pocket-plugin/issues"
   },
-  "homepage": "https://github.com/shaobeichen/dsh-pocket",
+  "homepage": "https://github.com/yekz/dsh-pocket-plugin",
   "publishConfig": {
     "access": "public",
     "registry": "https://registry.npmjs.org/"
   },
-  "version": "2.12.11"
+  "version": "2.12.11",
+  "dshPocket": { "minRelay": "0.1.0", "minApp": "0.3.292" }
 }

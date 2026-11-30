@@ -5,6 +5,7 @@
   "tokenCookie": "dsh_pocket_token",
   "mobileMaxPx": 1023,
   "nodekeyPattern": "^nodekey:[0-9a-f]{64}$",
+  "versions": { "protocol": 1 },
   "ports": {
     "upstream": 3080,
     "proxy": 3081,
