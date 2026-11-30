@@ -1,5 +1,6 @@
 #!/usr/bin/env node
-// 把各平台安装包与 update.json 发布到「明天見」服务器。
+// 为 GitHub Release 生成 App 更新清单与每个产物的签名。
+// 不再 SSH 上传到自建服务器：资产直接挂在 Release 上，URL 由配置里的 releaseBase 给出。
 //
 // 用法：
 //   node tools/publish-update.mjs                     # 用 tools/publish-update.json 里的配置发布
@@ -8,12 +9,10 @@
 //
 // 配置（tools/publish-update.json，先照 tools/publish-update.example.json 复制一份）：
 //   {
-//     "sshTarget": "user@server",            // scp/ssh 的目标，走 ~/.ssh/config 里的别名也可以
-//     "sshKey": "~/chonghuo.pem",            // 可选：私钥路径（不给就用 ssh-agent / 默认密钥）
-//     "remoteDir": "/var/www/dsh-pocket",    // 服务器上放安装包与 update.json 的目录
-//     "publicBase": "https://example.com/dsh-pocket", // App 访问用的公网前缀
+//     "releaseBase": "https://github.com/<owner>/<repo>/releases/latest/download",
 //     "apkName": "dsh-pocket-android-arm64.apk"
 //   }
+// 签名私钥从 TAURI_SIGNING_PRIVATE_KEY 环境变量读，不写进配置或仓库。
 //
 // update.json 的字段是 App 端更新逻辑的契约：
 //   { version, files: { android: {...}, macos: {...} }, notes, publishedAt }
@@ -135,7 +134,7 @@ export function main(argv = process.argv.slice(2)) {
     console.error(`配置解析失败：${configPath}\n${error.message}`);
     return 2;
   }
-  for (const key of ['sshTarget', 'remoteDir', 'publicBase']) {
+  for (const key of ['releaseBase']) {
     if (!cfg[key] || String(cfg[key]).includes('example.com')) {
       console.error(`配置项 ${key} 还没填（当前：${cfg[key] ?? '空'}）`);
       return 2;
@@ -167,7 +166,7 @@ export function main(argv = process.argv.slice(2)) {
   }
 
   const shaOf = (p) => createHash('sha256').update(readFileSync(p)).digest('hex');
-  const base = String(cfg.publicBase).replace(/\/$/, '');
+  const base = String(cfg.releaseBase).replace(/\/$/, '');
 
   // 每个平台只领自己的产物；没有本平台的包时，新版 App 直接判定「无需更新」。
   const files = {
@@ -187,25 +186,21 @@ export function main(argv = process.argv.slice(2)) {
   if (files.windows) console.log(`exe sha256 ${files.windows.sha256.slice(0, 16)}…`);
   console.log(manifestPath);
 
-  const target = `${cfg.sshTarget}:${String(cfg.remoteDir).replace(/\/$/, '')}/`;
-  const keyArgs = cfg.sshKey ? ['-i', String(cfg.sshKey).replace(/^~(?=\/)/, process.env.HOME ?? '~')] : [];
-  const push = (local, name) => {
-    const cmd = ['scp', '-q', ...keyArgs, local, target + name];
-    console.log(`$ ${cmd.join(' ')}`);
+  // Tauri updater 要每个产物旁边有一份 .sig 签名。私钥只从环境变量读，绝不入库。
+  const privateKey = process.env.TAURI_SIGNING_PRIVATE_KEY || '';
+  if (!privateKey) {
+    console.error('缺少 TAURI_SIGNING_PRIVATE_KEY，拒绝生成未签名的更新资产');
+    return 2;
+  }
+  for (const [name, path] of [[apkName, apkPath], ['dsh-pocket-macos-arm64.dmg', dmgPath], ['dsh-pocket-windows-x64-setup.exe', exePath]]) {
+    if (!existsSync(path)) continue;
+    const cmd = ['npx', 'tauri', 'signer', 'sign', '--private-key', privateKey, path];
+    console.log(`$ npx tauri signer sign ${name}`);
     if (!dryRun) execFileSync(cmd[0], cmd.slice(1), { stdio: 'inherit' });
-  };
-  const ensureDir = () => {
-    const cmd = ['ssh', ...keyArgs, cfg.sshTarget, `mkdir -p '${String(cfg.remoteDir).replace(/'/g, "'\\''")}'`];
-    console.log(`$ ${cmd.join(' ')}`);
-    if (!dryRun) execFileSync(cmd[0], cmd.slice(1), { stdio: 'inherit' });
-  };
-  ensureDir();
-  push(apkPath, apkName);
-  if (files.macos) push(dmgPath, dmgName);
-  if (files.windows) push(exePath, exeName);
-  push(manifestPath, 'update.json');
+  }
 
-  console.log(dryRun ? '\n（dry-run，没有真的上传）' : '\n已上传。');
+  console.log(dryRun ? '\n（dry-run，没有真的签名）' : '\n签名完成。');
+  console.log(`把 dist/ 下的安装包、.sig 与 update.json 上传到 GitHub Release v${version}。`);
   console.log(`App 里的更新清单：${base}/update.json`);
   return 0;
 }

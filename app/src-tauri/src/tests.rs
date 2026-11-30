@@ -625,15 +625,15 @@ fn current_session_reads_the_visible_conversation() {
     );
 }
 
-/// 端点路径跨语言同值：插件里是 lib/live.mjs 的常量，壳里的注入脚本写的字面量。
+/// 端点路径在本仓内单源：Rust 的 LIVE_PATH 是权威，注入脚本必须用它同值。
+/// 拆仓后不再读插件源码；插件侧的端点常量由插件仓自己的守卫维护。
 #[test]
-fn live_path_matches_plugin_endpoint() {
-    let plugin = include_str!(concat!(env!("CARGO_MANIFEST_DIR"), "/../../lib/live.mjs"));
+fn live_path_matches_injected_script() {
+    assert_eq!(LIVE_PATH, "/__dsh-pocket/live", "端点常量不能被改掉");
     assert!(
-        plugin.contains("'/__dsh-pocket/live'"),
-        "lib/live.mjs 的端点常量改了，这里要一起改"
+        INJECT_JS.contains("/__dsh-pocket/live"),
+        "注入脚本必须拉插件那条端点"
     );
-    assert!(INJECT_JS.contains("/__dsh-pocket/live"), "注入脚本必须拉插件那条端点");
 }
 
             #[test]

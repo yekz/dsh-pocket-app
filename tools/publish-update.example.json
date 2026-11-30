@@ -1,6 +1,4 @@
 {
-  "sshTarget": "user@your-server",
-  "remoteDir": "/var/www/dsh-pocket",
-  "publicBase": "https://example.com/dsh-pocket",
+  "releaseBase": "https://github.com/<owner>/<repo>/releases/latest/download",
   "apkName": "dsh-pocket-android-arm64.apk"
 }

@@ -1,30 +1,31 @@
 name: Release
 
-# 手动触发（Actions 页面 → Release → Run workflow）：
-# push 只更新代码，本地测过没问题后再来这里手动发版（semantic-release
-# 按自上次发版以来的提交自动定版本号，无需手动填）
+# App 发版：本地打包并验证通过后，手动触发；workflow 只负责建 GitHub Release。
+# 安装包与 update.json 由本地 tools/publish-update.mjs --dry-run 生成后上传。
 on:
   workflow_dispatch:
+    inputs:
+      version:
+        description: "App 版本（与 app/package.json 一致）"
+        required: true
+        type: string
 
 permissions:
   contents: write
-  issues: write
-  pull-requests: write
 
 jobs:
   release:
     runs-on: ubuntu-latest
     steps:
       - uses: actions/checkout@v4
-        with:
-          fetch-depth: 0
-      - uses: actions/setup-node@v4
-        with:
-          node-version: 22
-      - run: npm ci
-      - run: npm run check
-      - name: Publish release
+      - name: Validate version matches package.json
+        run: |
+          pkg=$(node -p "require('./app/package.json').version")
+          test "$pkg" = "${{ inputs.version }}" || { echo "version mismatch: $pkg != ${{ inputs.version }}"; exit 1; }
+      - name: Create GitHub Release
         env:
-          GITHUB_TOKEN: ${{ secrets.GITHUB_TOKEN }}
-          NPM_TOKEN: ${{ secrets.NPM_TOKEN }}
-        run: npm run release
+          GH_TOKEN: ${{ secrets.GITHUB_TOKEN }}
+        run: |
+          gh release create "app-v${{ inputs.version }}" \
+            --title "DSH Pocket App ${{ inputs.version }}" \
+            --generate-notes
