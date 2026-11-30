@@ -9,9 +9,16 @@ import path from 'node:path';
 import { installPocketRpc, isFileReadAllowed } from '../lib/web-rpc.js';
 import { POCKET_ENDPOINTS } from '../client/api.js';
 
-function makeConn() {
+/** 挂 RPC：workspaceRoot 注册成宿主工作区根（真实宿主一定有 workspaceRegistry，
+ *  payload.cwd 只有落在已注册的根内才会并入白名单）。 */
+function makeConn(workspaceRoot = null) {
   let handler = null;
-  installPocketRpc({ connection: { rpc: { handle: (_c, fn) => { handler = fn; return () => {}; } } } }, {
+  installPocketRpc({
+    get: (name) => (workspaceRoot && name === 'workspaceRegistry'
+      ? { list: () => [{ id: 'w1', path: workspaceRoot }] }
+      : null),
+    connection: { rpc: { handle: (_c, fn) => { handler = fn; return () => {}; } } },
+  }, {
     service: {},
     log: { error() {}, warn() {} },
   });
@@ -24,7 +31,7 @@ test('fileRead：cwd 之外的文件被拒，cwd 内的文件可读', async () =
   try {
     await writeFile(path.join(root, 'ok.txt'), 'hello inside', 'utf8');
     await writeFile(path.join(outside, 'secret.txt'), 'secret outside', 'utf8');
-    const read = makeConn();
+    const read = makeConn(root);
 
     const good = await read(POCKET_ENDPOINTS.fileRead, { path: 'ok.txt', cwd: root });
     assert.equal(good.ok, true, 'cwd 内文件可读');

@@ -1214,8 +1214,10 @@ fn probe_agent_wan() -> &'static ureq::Agent {
     AGENT.get_or_init(|| build_probe_agent(PROBE_TIMEOUT_WAN_MS))
 }
 
-/// App 自发的请求都带这个头：代理侧据此把「App 后台轮询」排除在
-/// 密码猜错锁定之外（否则 PIN 一过期就把手机 IP 锁死，页面全 401 → 内容白屏）。
+/// App 自发的请求都带 `x-dsh-pocket-app`：只标明「这条请求来自 App」，不改变鉴权结论。
+///
+/// `lib/proxy.mjs` 不读这个头：该头可伪造，拿它豁免 `?token=` 限速等于给穷举开
+/// 旁路。PIN 过期时 App 靠 401 进 `session_auth_hold` 冷却，不靠这个头。
 fn app_tagged(request: ureq::Request) -> ureq::Request {
     request.set("x-dsh-pocket-app", env!("CARGO_PKG_VERSION"))
 }
@@ -2874,8 +2876,8 @@ fn fetch_sessions(channel: &str, base: &str, pin: &str, timeout_ms: u64) -> Resu
         }
     }
     let agent = build_probe_agent(timeout_ms);
-    // App 后台请求带 x-dsh-pocket-app：代理据此不算「猜密码」，否则 PIN 过期时
-    // 每轮 ?token= 都记一次失败，能把 IP 锁在限速窗里（源码安全审计）。
+    // 带 x-dsh-pocket-app 只标明请求来自 App，不参与限速判断：`?token=` 一律算一次
+    // 密码尝试。PIN 过期时靠下面的 401/429 进 session_auth_hold 冷却，不再打网络。
     let res = app_tagged(agent.get(&sessions_url(base, pin)))
         .call()
         .map_err(|e| fetch_call_error(e, timeout_ms))?;
@@ -3328,8 +3330,8 @@ fn stream_sessions(shared: &Shared, base: &str, pin: &str, gen: u64) -> StreamOu
         .timeout_read(Duration::from_secs(SESSIONS_STREAM_READ_SECS))
         .redirects(0)
         .build();
-    // 每次重连都带 ?token=<PIN>：带上 x-dsh-pocket-app，代理才不把它记成「猜密码」，
-    // 否则 PIN 过期时重连风暴会把 IP 锁在限速窗里（源码安全审计）。
+    // 每次重连都带 ?token=<PIN>：`x-dsh-pocket-app` 不参与限速判断，`?token=` 照样
+    // 算一次密码尝试。PIN 过期时同一轮 401 让这台电脑进 session_auth_hold 冷却。
     // ureq 把非 2xx 作为 Err(Error::Status(code, _)) 返回，所以 404 要在 Err 分支里认，
     // 不能等 Ok 之后再判 status——那样永远走不到。
     let res = match app_tagged(agent.get(&sessions_stream_url(base, pin)))
@@ -3429,7 +3431,7 @@ fn spawn_sessions_subscribers(shared: Shared) {
 /// 拉一台机器的产物快照（阻塞；调用方在后台线程里跑）。
 fn fetch_artifacts(channel: &str, base: &str, pin: &str, session: &str) -> Result<serde_json::Value, (u16, String)> {
     let agent = build_probe_agent(SESSIONS_TIMEOUT_MS);
-    // 带 x-dsh-pocket-app：PIN 过期时不让每轮 ?token= 记一次猜密码（源码安全审计）。
+    // 带 x-dsh-pocket-app 只标明请求来自 App，不参与限速判断（见 app_tagged）。
     let res = app_tagged(agent.get(&artifacts_url(base, pin, session)))
         .call()
         .map_err(|e| fetch_call_error(e, SESSIONS_TIMEOUT_MS))?;
@@ -3762,7 +3764,7 @@ fn spawn_artifacts_subscribers(shared: Shared) {
 /// 拉一台机器的积分快照（阻塞；调用方在后台线程里跑）。
 fn fetch_credits(channel: &str, base: &str, pin: &str) -> Result<serde_json::Value, (u16, String)> {
     let agent = build_probe_agent(SESSIONS_TIMEOUT_MS);
-    // 带 x-dsh-pocket-app：PIN 过期时不让每轮 ?token= 记一次猜密码（源码安全审计）。
+    // 带 x-dsh-pocket-app 只标明请求来自 App，不参与限速判断（见 app_tagged）。
     let res = app_tagged(agent.get(&credits_url(base, pin)))
         .call()
         .map_err(|e| fetch_call_error(e, SESSIONS_TIMEOUT_MS))?;

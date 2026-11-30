@@ -468,6 +468,17 @@ class RelayInstance(val ip: String, val port: Int) {
   /** WARN 通道的转发。start() 里绑口失败要靠它写日志，类内调用不能直接够到 object。 */
   private fun noteWarn(message: String) = LineRelay.noteWarn(message)
 
+  /**
+   * 写进日志的请求地址：只留 pathname，query 整条丢掉。
+   *
+   * `req.path` 是原始 request-target。没有凭据 cookie 时 [withToken] 会把 `token=<PIN>`
+   * 拼进 query，整条写进 pocket-log.txt 就是把设备访问密码明文落盘。
+   * 诊断只需要知道页面请求了哪个路径，query 没有增量信息。
+   */
+  private fun logPath(path: String): String {
+    return path.substringBefore('?')
+  }
+
   /** 只记页面级导航：静态资源与 API 不记，否则一个首屏就是几十行。 */
   private fun isNav(head: Head): Boolean {
     if (head.method != "GET") return false
@@ -504,11 +515,11 @@ class RelayInstance(val ip: String, val port: Int) {
         // 电脑的页面取回来，再被下一次状态推送到断掉，用户看到的就是「卡几秒、跳首页」。
         val t = if (nav) refreshTarget() else currentTarget()
         if (t == null) {
-          if (nav) note("[nav] 线路尚未就绪 ${req.path}")
+          if (nav) note("[nav] 线路尚未就绪 ${logPath(req.path)}")
           fallback(cout, "线路尚未就绪")
           break
         }
-        if (nav) note("[nav] → http://$ip:$port${req.path} 经 ${t.line} ${t.host}:${t.port}")
+        if (nav) note("[nav] → http://$ip:$port${logPath(req.path)} 经 ${t.line} ${t.host}:${t.port}")
         // 目标变了（换线）：旧上游整条扔掉，用新线路重开。
         if (up != null && upTarget != t) {
           liveUpstreams.remove(up)
@@ -526,7 +537,7 @@ class RelayInstance(val ip: String, val port: Int) {
         if (up == null || uin == null || uout == null) {
           val fresh = connect(t)
           if (fresh == null) {
-            if (nav) note("[nav] 线路连不上 ${req.path}")
+            if (nav) note("[nav] 线路连不上 ${logPath(req.path)}")
             fallback(cout, "线路连不上")
             break
           }
@@ -560,7 +571,7 @@ class RelayInstance(val ip: String, val port: Int) {
         if (resp.start.isEmpty()) break
         if (nav) {
           val hs = resp.header("x-dsh-pocket-handshake")?.let { " handshake=$it" }.orEmpty()
-          note("[nav] ← ${resp.status}${hs} ${req.path}")
+          note("[nav] ← ${resp.status}${hs} ${logPath(req.path)}")
           // 中转通了但电脑端没开公网访问：这条线当场判死，不等看门狗下一轮（真机实测 12 秒）。
           if (resp.status == 503) synchronized(navFailLock) {
             val now = nowMs()
@@ -1077,6 +1088,16 @@ object LineRelay {
   private val lock = Any()
 
   /**
+   * 日志兜底遮罩：消息里出现 `token=<PIN>` 一律打成 `token=***`。
+   *
+   * 调用点已经只记 pathname（见 [RelayInstance.logPath]），这里再兜一次：以后谁往
+   * 日志里拼了整条地址，也不会把设备访问密码写进 pocket-log.txt。
+   */
+  private val TOKEN_IN_LOG = Regex("""token=[^&\s"]*""")
+
+  private fun redactForLog(message: String): String = message.replace(TOKEN_IN_LOG, "token=***")
+
+  /**
    * 记一条日志到应用内日志（诊断面板可见）。
    *
    * 真机排障只有这一条可见通道：页面卡住、渲染进程被回收、注入失败，都要留下痕迹，
@@ -1084,7 +1105,7 @@ object LineRelay {
    */
   fun note(message: String) {
     try {
-      val text = message.replace("\\", "\\\\").replace("\"", "\\\"").replace("\n", " ")
+      val text = redactForLog(message).replace("\\", "\\\\").replace("\"", "\\\"").replace("\n", " ")
       NativeShellBridge.submit("shell.logWrite", "{\"level\":\"info\",\"message\":\"$text\"}")
     } catch (_: Throwable) {
     }
@@ -1097,7 +1118,7 @@ object LineRelay {
    */
   fun noteWarn(message: String) {
     try {
-      val text = message.replace("\\", "\\\\").replace("\"", "\\\"").replace("\n", " ")
+      val text = redactForLog(message).replace("\\", "\\\\").replace("\"", "\\\"").replace("\n", " ")
       NativeShellBridge.submit("shell.logWrite", "{\"level\":\"warn\",\"message\":\"$text\"}")
     } catch (_: Throwable) {
     }

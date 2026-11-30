@@ -223,7 +223,11 @@ class RightDrawerView(context: Context, private val shell: ShellActions) : Frame
       if (environmentSection != null) body.addView(divider())
       body.addView(artifactsSection)
     }
-    if (nodata || hostError.isNotEmpty() || totals == null) {
+    // 积分插件没装时整节不画，也不留空态说明；宿主路由仍在，只是没有数据可显示。
+    val pluginInstalled = data?.optBoolean("pluginInstalled", true) ?: true
+    if (!pluginInstalled) {
+      // 不 addView 任何积分区，环境卡片与产物区照常画。
+    } else if (nodata || hostError.isNotEmpty() || totals == null) {
       if (environmentSection != null || artifactsSection != null) body.addView(divider())
       if (nodata) body.addView(nodataNote())
       else body.addView(note(if (hostError.isNotEmpty()) hostError else "还没有读到积分数据。"))
