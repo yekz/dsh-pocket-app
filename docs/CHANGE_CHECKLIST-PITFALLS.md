@@ -475,3 +475,10 @@
 - **根因**：多会话共用同一个工作区。另一个会话改的是同一批 Kotlin 文件，暂存时按文件整份进索引，把我当时未提交的 1 行顺手带进了它的提交。新增文件在我的工作区仍是未跟踪状态，于是 HEAD 出现「有引用、没实现」。
 - **判据**：`git log -S "<新符号>" -- <文件>` 查到的提交不是引入该符号的那次；或 `git cat-file -e HEAD:<新文件>` 失败而 HEAD 里的旧文件已经引用它。
 - **姿势**：新增文件与它的第一处引用必须落在同一次提交，不要分开提。改到共享文件、又新增了配套文件时，先提配套文件；改用索引写 blob（`git hash-object -w` + `git update-index --cacheinfo`）只隔离别人的 hunk，管不了「别人随后按整文件暂存」。提交后自查一遍 `git cat-file -e HEAD:<新文件>`，以及 `git log -S` 指向自己这次提交。
+
+### 5.37 账本按机器复合键后，调用方没传所属机器，非当前机器的会话全变待查看
+
+- **现象**：用户 2026-11-30 13:28 截图里，打开 App 后 Mac 机器下所有会话行首是实心蓝点，点任意会话后那条恢复空心圈。模拟器 causal 复现：当前机器为 Mac 时 Mac 会话空心、INFINITE 会话蓝点；点开 INFINITE 那条后 Mac 全部变蓝、被点那条变空心。
+- **根因**：2026-11-28 的 e8f6bcd 已把 `SessionLedger.awaitingReview` 改成按 `(serverId, sessionId)` 查 `seenAt`，但只改了账本内部。抽屉 `DrawerView.stateIcon` 两处调用仍用 `shell.stateOf(session)`，接口 `ShellActions.stateOf` 与 `NativeShell.stateOf` 都只收 session，`SessionLedger.stateOf` 于是用默认值 `host.currentServerId` 查账本。非当前机器的会话查不到时间戳，被判 REVIEW 画成蓝点。点开会话会切当前机器并 `markSeen`，所以点完就对。
+- **判据**：`test/guards/review-key-machine.test.js` 只钉账本内部，挡不住本条。新守卫 `test/guards/review-dot-machine.test.js` 钉住接口签名、壳转发、抽屉两处调用都带 `serverId`。模拟器切机器后，非当前机器的历史会话必须保持空心，不应整片变蓝。
+- **姿势**：复合键的语义要沿整条调用链传到底。账本改签名时，往外逐个查调用方，补守卫钉「调用方传参」而不只钉「函数内部用参」。改完 Kotlin 源目录要同步 `app/src-tauri/gen/android/.../native/` 镜像，否则 `test/guards/native-cache-settings.test.js` 的镜像守卫红灯。

@@ -1142,7 +1142,7 @@ class NativeShell(
     return null
   }
   override fun servers(): List<ServerInfo> = bootstrap.servers
-  override fun stateOf(session: SessionRow): SessionState = ledger.stateOf(session)
+  override fun stateOf(session: SessionRow, serverId: String): SessionState = ledger.stateOf(session, serverId)
   override fun markActioned(sessionId: String, stamp: Long) = ledger.markActioned(sessionId, stamp)
   fun awaitingReview(session: SessionRow, serverId: String): Boolean = ledger.awaitingReview(session, serverId)
   fun markSeen(sessionId: String, stamp: Long) = ledger.markSeen(sessionId, stamp)

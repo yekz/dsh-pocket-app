@@ -40,7 +40,8 @@ interface ShellActions {
   fun activeSessions(): List<Triple<String, String, SessionRow>>
   /** 会话投影行：聊天页按它显示这条会话自己的模型，不用宿主全局默认。 */
   fun sessionRow(sessionId: String): SessionRow?
-  fun stateOf(session: SessionRow): SessionState
+  /** 会话状态点：serverId 必须是这条会话所属机器，账本按机器隔离已读。 */
+  fun stateOf(session: SessionRow, serverId: String): SessionState
   fun refreshSessions(done: (() -> Unit)? = null)
   fun markActioned(sessionId: String, stamp: Long)
   fun openSessionInMode(serverId: String, sessionId: String)

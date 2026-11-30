@@ -620,7 +620,7 @@ class DrawerView(private val activity: Activity, private val shell: ShellActions
     )
     // 和下面会话列表用的是同一个状态图标，两处的颜色/形状不能各画一套。
     row.addView(
-      stateIcon(session, p),
+      stateIcon(session, serverId, p),
       LinearLayout.LayoutParams(dp(12f), dp(12f)).apply { rightMargin = dp(8f) },
     )
     // 与会话列表同一口径：非当前会话用主文字色，不再整片压灰。
@@ -901,8 +901,8 @@ class DrawerView(private val activity: Activity, private val shell: ShellActions
    * 尺寸统一 12dp（圆点本身 8dp，问号占满 12dp），这样两处行首的图标
    * 在一条竖线上对齐，不会因为一种是圆点一种是字而错开。
    */
-  private fun stateIcon(session: SessionRow, p: Theme.Palette): View {
-    val state = shell.stateOf(session)
+  private fun stateIcon(session: SessionRow, serverId: String, p: Theme.Palette): View {
+    val state = shell.stateOf(session, serverId)
     // 各画法统一 10dp 外径（问号是字，占满 12dp 才不显小）：同一个位置上
     // 谁都不该比谁大一圈。之前空心圈铺满 12dp 槽、实心点只有 8dp，
     // 一列扫下去像是两种尺寸的图标混排。失败红叉同为字宽，也取 12dp。
@@ -961,7 +961,7 @@ class DrawerView(private val activity: Activity, private val shell: ShellActions
     // 卡在等人回答是红色问号。四种状态一套画法，见 [stateIcon]。
     // 呼吸用 Glyphs.Pulse 而不是给 View 换背景：它自己管动画的启停，
     // 抽屉里几十行会话全开着动画会一直占绘制回路，空闲时必须停。
-    row.addView(stateIcon(session, p), LinearLayout.LayoutParams(dp(12f), dp(12f)).apply { rightMargin = dp(8f) })
+    row.addView(stateIcon(session, serverId, p), LinearLayout.LayoutParams(dp(12f), dp(12f)).apply { rightMargin = dp(8f) })
 
     val label = displayTitle(session)
     // 会话标题走主文字色：DESIGN_SPEC §2.2 左抽屉「会话标题 --text」。
