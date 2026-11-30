@@ -1,25 +1,25 @@
 #!/bin/bash
-# 给设备子域签一张通配证书：*.dsh-pocket.chonghuo.vip
+# 给设备子域签一张通配证书：*.<DOMAIN>
 #
-# 为什么要 root：acme.sh 装在 /root/.acme.sh（www 无权执行），签完要写
+# 为什么要 root：acme.sh 装在 /root/.acme.sh（普通用户无权执行），签完要写
 # /etc/nginx/ssl（root 600）。
 #
 # 用法（在服务器上，root）：
-#   bash /www/wwwroot/dsh-pocket/relay/issue-wildcard-cert.sh
+#   DOMAIN=relay.example.com bash /path/to/dsh-pocket-deploy/server/issue-wildcard-cert.sh
 #
 # 关键点：
 #   * 必须 --server letsencrypt —— acme.sh 新版本默认用 ZeroSSL，未注册账户会报
-#     "Please update your account with an email address first."；现有 *.chonghuo.vip
-#     那张也是 Let's Encrypt 签的。
-#   * 泛域名（*.xxx）只能 DNS-01，所以必须能读阿里云 DNS 凭据（现有证书就是
-#     用 /root/.acme.sh 里保存的 dns_ali 凭据自动续期的）。
+#     "Please update your account with an email address first."。
+#   * 泛域名（*.xxx）只能 DNS-01，所以必须能读阿里云 DNS 凭据（acme.sh 里保存的
+#     dns_ali 凭据会自动续期）。
 set -euo pipefail
 
-DOMAIN="${DOMAIN:-dsh-pocket.chonghuo.vip}"
+DOMAIN="${DOMAIN:-}"
 ACME="${ACME:-/root/.acme.sh/acme.sh}"
-EMAIL="${EMAIL:-admin@chonghuo.vip}"
+EMAIL="${EMAIL:-admin@example.com}"
 OUT_DIR="/etc/nginx/ssl/${DOMAIN}"
 
+[ -n "$DOMAIN" ] || { echo "请用 DOMAIN=<你的域名> 指定要签的域名（例如 DOMAIN=relay.example.com）"; exit 1; }
 [ -x "$ACME" ] || { echo "找不到 acme.sh：$ACME"; exit 1; }
 
 # 凭据自检：acme.sh 的 dns_ali 读 SAVED_Ali_Key / Ali_Secret

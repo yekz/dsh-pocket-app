@@ -16,14 +16,16 @@
 //
 // 环境变量：
 //   RELAY_SECRET          隧道注册密钥（必填，≥32 字符）
-//   RELAY_PUBLIC_HOST     公网主机名（必填，如 dsh-pocket.chonghuo.vip:8443），用于重建 Host
+//   RELAY_PUBLIC_HOST     公网主机名（必填，如 relay.example.com:8443），用于重建 Host
 //   RELAY_PORT_BUSY       业务口（默认 8790）
 //   RELAY_PORT_CONTROL    控制口（默认 8791）
 //   RELAY_BIND            绑定地址（默认 127.0.0.1，只允许 nginx 直连）
 //   RELAY_MAX_UPLOAD      单请求体上限字节（默认 256MB）
 
+import { readFileSync } from 'node:fs';
 import http from 'node:http';
 import { createHash, timingSafeEqual } from 'node:crypto';
+import { fileURLToPath } from 'node:url';
 
 import { WebSocketServer, WebSocket } from 'ws';
 
@@ -39,6 +41,7 @@ import {
   MAX_UPLOAD_BYTES,
   MAX_WS_PAYLOAD_BYTES,
   PONG_TIMEOUT_MS,
+  PROTOCOL_VERSION,
   RELAY_PORT_BUSY_DEFAULT,
   RELAY_PORT_CONTROL_DEFAULT,
   TYPE,
@@ -47,6 +50,7 @@ import {
   createTtlMap,
   encodeFrame,
   encodeFrameParts,
+  evaluateCompatibility,
   isIpLiteral,
   isSafePath,
   jsonFrame,
@@ -54,13 +58,24 @@ import {
   truncateUtf8,
 } from '../lib/relay-protocol.mjs';
 
+/** 版本与最低插件要求只从 relay 仓自己的 package.json 读，不放共享契约。 */
+const relayManifest = (() => {
+  try {
+    return JSON.parse(readFileSync(fileURLToPath(new URL('./package.json', import.meta.url)), 'utf8'));
+  } catch {
+    return { version: '0.0.0', dshPocket: {} };
+  }
+})();
+const RELAY_VERSION = String(relayManifest.version ?? '0.0.0');
+const MIN_PLUGIN_VERSION = String(relayManifest.dshPocket?.minPlugin ?? '0.0.0');
+
 const BIND = process.env.RELAY_BIND || '127.0.0.1';
 const PORT_BUSY = Number(process.env.RELAY_PORT_BUSY || RELAY_PORT_BUSY_DEFAULT);
 const PORT_CONTROL = Number(process.env.RELAY_PORT_CONTROL || RELAY_PORT_CONTROL_DEFAULT);
 const RAW_PUBLIC_HOST = String(process.env.RELAY_PUBLIC_HOST || '').trim().toLowerCase();
 const RAW_PUBLIC_PORT = String(process.env.RELAY_PUBLIC_PORT || '').trim();
 // RELAY_PUBLIC_HOST 可以写成 "域名" 或 "域名:端口"（同一域名下的非 443 端口部署，
-// 例如 dsh-pocket.chonghuo.vip:8443 —— 443 被管理后台占着时只能这么放）。
+// 例如 relay.example.com:8443 —— 443 被别的站点占着时只能这么放）。
 const PUBLIC_HOST_MATCH = /^([a-z0-9.-]+)(?::(\d+))?$/.exec(RAW_PUBLIC_HOST);
 const PUBLIC_HOST = PUBLIC_HOST_MATCH ? PUBLIC_HOST_MATCH[1] : RAW_PUBLIC_HOST;
 const PUBLIC_PORT = (PUBLIC_HOST_MATCH && PUBLIC_HOST_MATCH[2]) || RAW_PUBLIC_PORT || '';
@@ -68,13 +83,18 @@ const PUBLIC_PORT = (PUBLIC_HOST_MATCH && PUBLIC_HOST_MATCH[2]) || RAW_PUBLIC_PO
 const PUBLIC_AUTHORITY = PUBLIC_PORT && PUBLIC_PORT !== '443' ? `${PUBLIC_HOST}:${PUBLIC_PORT}` : PUBLIC_HOST;
 // 二维码/跳转里用的完整 origin
 const PUBLIC_ORIGIN = `https://${PUBLIC_AUTHORITY}`;
-// 每台设备自己的子域：<slug>.dsh-pocket.chonghuo.vip。
+// 每台设备自己的子域：<slug>.relay.example.com。
 // slug 由 instanceId 派生（persistent：instanceId 存在 ~/.dsh/dsh-pocket/settings.json 里，
 // 重装以外不会变），所以「自动、唯一、持久」，不用编号、不用手工分配。
 const DEVICE_DOMAIN = String(process.env.RELAY_DEVICE_DOMAIN || PUBLIC_HOST).trim().toLowerCase();
 const DEVICE_SUFFIX = `.${DEVICE_DOMAIN}`;
 const SECRET = String(process.env.RELAY_SECRET || '').trim();
 const MAX_UPLOAD = Number(process.env.RELAY_MAX_UPLOAD || MAX_UPLOAD_BYTES);
+// 测试专用详细状态端点：线上健康检查必须去标识，测试又需要观察每条隧道的流数、
+// 心跳与实例号。与 RELAY_TEST_REGISTER_TIMEOUT_MS 同一套双门闩：必须同时满足
+// NODE_ENV=test 且 RELAY_TEST_STATUS=1；生产环境两个条件都成立不了。
+const TEST_STATUS_ENABLED =
+  process.env.NODE_ENV === 'test' && process.env.RELAY_TEST_STATUS === '1';
 
 const UPSTREAM_BODY_CHUNK = 64 * 1024;
 /** WS 没有 drain 事件：用 25ms 定时器按水位门排空整帧队列（与客户端同节拍）。 */
@@ -397,7 +417,7 @@ function clientIpOf(req) {
  *    instanceId）→ 精确命中那台机器；指名了却不在线时**不退回**其它隧道，
  *    猜错就是串台，宁可 503 让手机重连。头里只有"已注册隧道的 instanceId"能命中，
  *    所以它只在本中转的隧道集合里选路，不构成新入口（设备访问仍要宿主侧凭据）。
- * ② 设备自己的子域：`<slug>.dsh-pocket.chonghuo.vip` → 精确命中那台机器
+ * ② 设备自己的子域：`<slug>.relay.example.com` → 精确命中那台机器
  * ③ 主域名：只有一条隧道在线时直接用它（兼容单设备的老地址/二维码）
  * ④ 注册时自带 hostname 的按 hostname 兜底
  */
@@ -434,13 +454,6 @@ function isDeviceHost(hostHeader) {
   if (host === '') return false;
   for (const t of tunnels.values()) if (t.hostname && t.hostname === host) return true;
   return false;
-}
-
-// 多台在线却用主域名访问时的提示（把各自的设备地址列出来，方便对照）
-function multiDeviceHint() {  return [...tunnels.values()]
-    .filter((t) => t.slug)
-    .map((t) => `  ${t.name}：${t.publicUrl}`)
-    .join('\n');
 }
 
 // ---------- 注册失败限速（F4：密钥爆破） ----------
@@ -542,8 +555,8 @@ function onTunnelSocket(ws, ip) {
 
   const decoder = createFrameDecoder((type, id, payload) => {
     lastSeenAt = Date.now();
-    // /_relay/health 里的 lastSeenSecAgo 读的是 tunnel.lastSeenAt，和心跳用的
-    // 局部变量不是同一个；不在这里同步的话自检页永远显示「好久没消息」。
+    // 测试用 /_relay/status 里的 lastSeenSecAgo 读的是 tunnel.lastSeenAt，和心跳用的
+    // 局部变量不是同一个；不在这里同步的话测试读到的永远是「好久没消息」。
     if (tunnel) tunnel.lastSeenAt = Date.now();
     if (!tunnel) {
       if (type !== TYPE.REGISTER) {
@@ -563,6 +576,16 @@ function onTunnelSocket(ws, ip) {
         warn('bad registration secret from', ip);
         try { ws.close(1008, 'bad registration secret'); } catch { /* 忽略 */ }
         return;
+      }
+      // 版本检查只出声不硬断：老客户端没有 protocol 字段，按未知放行。
+      // 运维设置 RELAY_FORCE_UPGRADE=1 才把明确过旧的客户端挡在门外。
+      const compat = evaluateCompatibility(msg.protocol, 'dsh-pocket plugin', MIN_PLUGIN_VERSION);
+      if (!compat.ok) {
+        warn('outdated client from', ip, '|', compat.warning);
+        if (process.env.RELAY_FORCE_UPGRADE === '1') {
+          try { ws.close(1011, 'upgrade required'); } catch { /* 忽略 */ }
+          return;
+        }
       }
       const instanceId = String(msg.instanceId ?? '').trim() || ip;
       const requested = typeof msg.publicUrl === 'string' ? msg.publicUrl.trim() : '';
@@ -586,7 +609,11 @@ function onTunnelSocket(ws, ip) {
       clearTimeout(registerTimer);
       // `mirror:false` 是 dsh-mobile-plugin 读的开关：它据此认定中转不存镜像，
       // 于是只推摘要、不推离线镜像帧（那类帧我们收到只会当未知帧丢掉）。
-      tunnel.sendJson(TYPE.REGISTERED, 0, { publicUrl, instanceId, slug, mirror: false });
+      tunnel.sendJson(TYPE.REGISTERED, 0, {
+        publicUrl, instanceId, slug, mirror: false,
+        protocol: { v: PROTOCOL_VERSION, version: RELAY_VERSION, minPlugin: MIN_PLUGIN_VERSION },
+        ...(compat.ok ? {} : { warning: compat.warning }),
+      });
       log('tunnel registered:', instanceId, tunnel.name, 'from', ip, '→', publicUrl);
       return;
     }
@@ -805,8 +832,23 @@ function onWsError(tunnel, id, payload) {
 }
 
 const busy = http.createServer((req, res) => {
-  // 部署自检用：nginx 里映射成 location = /_relay/health，不经过隧道
+  // 部署自检用：nginx 里映射成 location = /_relay/health，且只 allow 127.0.0.1。
+  // 这个口匿名可读，所以只回非标识字段：设备名、实例号、子域、公网地址、流数量
+  // 与心跳时间一概不给 —— 公网侧不该靠一个探活口说清楚「现在连着几台、是谁」。
   if (req.url === '/_relay/health') {
+    const body = JSON.stringify({ ok: true, uptimeSec: Math.round(process.uptime()) });
+    res.writeHead(200, { 'content-type': 'application/json; charset=utf-8', 'cache-control': 'no-store' });
+    res.end(`${body}\n`);
+    return;
+  }
+
+  // 测试专用详细状态：双门闩（NODE_ENV=test && RELAY_TEST_STATUS=1），并且要带注册密钥。
+  // 带设备标识的字段只出现在这里，供测试观察注册、心跳与流表回收；三层条件缺一不答，
+  // 即使生产环境误开了两个环境变量，匿名请求也读不到。
+  const statusRequested = TEST_STATUS_ENABLED
+    && req.url === '/_relay/status'
+    && secretMatches(req.headers['x-relay-secret']);
+  if (statusRequested) {
     const body = JSON.stringify({
       ok: true,
       uptimeSec: Math.round(process.uptime()),
@@ -848,7 +890,8 @@ const busy = http.createServer((req, res) => {
     res.end(wanted !== ''
       ? `指定的实例未连接：${wanted} | instance not connected\n`
       : (tunnels.size > 1
-        ? `多台设备同时在线，请用各自的中转地址访问 | multiple devices online, use the device URL\n${multiDeviceHint()}\n`
+        // 匿名请求不列设备：名字与公网地址只发给已认证的那台机器，这里只回通用文案。
+        ? '多台设备同时在线，请用各自的中转地址访问 | multiple devices online, use the device URL\n'
         : 'dsh-pocket 未连接（手机端请确认电脑上的公网访问已开启） | no device is connected\n'));
     return;
   }

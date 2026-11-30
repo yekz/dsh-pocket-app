@@ -62,6 +62,8 @@ function startRelay(busyPort, controlPort) {
       RELAY_BIND: '127.0.0.1',
       RELAY_PORT_BUSY: String(busyPort),
       RELAY_PORT_CONTROL: String(controlPort),
+      NODE_ENV: 'test',
+      RELAY_TEST_STATUS: '1',
     },
     stdio: ['ignore', 'pipe', 'pipe'],
   });
@@ -81,9 +83,10 @@ function startRelay(busyPort, controlPort) {
   return { child, ready };
 }
 
-async function health(busyPort) {
-  const res = await fetch(`http://127.0.0.1:${busyPort}/_relay/health`, {
-    headers: { host: PUBLIC_HOST },
+/** 详细隧道状态：只在 NODE_ENV=test + RELAY_TEST_STATUS=1 的测试进程里存在。 */
+async function status(busyPort) {
+  const res = await fetch(`http://127.0.0.1:${busyPort}/_relay/status`, {
+    headers: { host: PUBLIC_HOST, 'x-relay-secret': SECRET },
   });
   return await res.json();
 }
@@ -126,7 +129,7 @@ test('中转重启后隧道自动重连', { timeout: 30_000 }, async (t) => {
   });
   t.after(() => tunnel.kill());
 
-  assert.equal((await health(busyPort)).tunnels.length, 1);
+  assert.equal((await status(busyPort)).tunnels.length, 1);
 
   // 重启中转：等旧进程真正退出（隧道收到 1001），新进程在同端口起来
   const oldChild = relay.child;
@@ -139,7 +142,7 @@ test('中转重启后隧道自动重连', { timeout: 30_000 }, async (t) => {
   let tunnels = [];
   for (let i = 0; i < 40; i += 1) {
     await delay(250);
-    tunnels = (await health(busyPort)).tunnels;
+    tunnels = (await status(busyPort)).tunnels;
     if (tunnels.length === 1) break;
   }
   assert.equal(tunnels.length, 1, '中转重启后隧道应自动重连');

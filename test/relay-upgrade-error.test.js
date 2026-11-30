@@ -33,17 +33,20 @@ function delay(ms) {
   return new Promise((r) => setTimeout(r, ms));
 }
 
-async function fetchHealth(busyPort) {
-  const res = await fetch(`http://127.0.0.1:${busyPort}/_relay/health`);
+/** 详细隧道状态：只在 NODE_ENV=test + RELAY_TEST_STATUS=1 的测试进程里存在。 */
+async function fetchStatus(busyPort) {
+  const res = await fetch(`http://127.0.0.1:${busyPort}/_relay/status`, {
+    headers: { 'x-relay-secret': SECRET },
+  });
   return res.json();
 }
 
-async function waitForHealth(busyPort, timeoutMs = 10_000) {
+async function waitForStatus(busyPort, timeoutMs = 10_000) {
   const deadline = Date.now() + timeoutMs;
   let lastErr;
   while (Date.now() < deadline) {
     try {
-      return await fetchHealth(busyPort);
+      return await fetchStatus(busyPort);
     } catch (err) {
       lastErr = err;
     }
@@ -57,7 +60,7 @@ async function waitForStreamCount(busyPort, want, timeoutMs = 5000) {
   const deadline = Date.now() + timeoutMs;
   let seen = -1;
   while (Date.now() < deadline) {
-    const health = await fetchHealth(busyPort).catch(() => null);
+    const health = await fetchStatus(busyPort).catch(() => null);
     seen = health?.tunnels?.[0]?.streams ?? -1;
     if (seen === want) return;
     await delay(25);
@@ -104,6 +107,7 @@ test('握手等待窗口内 peer RST：只清掉这一条流，不杀 relay 进�
     env: {
       ...process.env,
       NODE_ENV: 'test',
+      RELAY_TEST_STATUS: '1',
       RELAY_BIND: '127.0.0.1',
       RELAY_PORT_BUSY: String(busyPort),
       RELAY_PORT_CONTROL: String(controlPort),
@@ -130,7 +134,7 @@ test('握手等待窗口内 peer RST：只清掉这一条流，不杀 relay 进�
     if (child.exitCode === null) child.kill('SIGKILL');
   });
 
-  await waitForHealth(busyPort);
+  await waitForStatus(busyPort);
   tunnel = await startRelayTunnel({
     url: `ws://127.0.0.1:${controlPort}/_relay/connect`,
     secret: SECRET,
@@ -157,7 +161,7 @@ test('握手等待窗口内 peer RST：只清掉这一条流，不杀 relay 进�
     `peer RST 不应杀掉 relay 进程；日志：${relayLog.join('')}`,
   );
 
-  const health = await fetchHealth(busyPort);
+  const health = await fetchStatus(busyPort);
   assert.equal(
     health.tunnels[0]?.streams,
     0,

@@ -7,13 +7,13 @@
 #   # 2) 执行
 #   bash /root/dsh-pocket-deploy/server/setup.sh
 #
-# 可选环境变量：
-#   DOMAIN=dsh-pocket.chonghuo.vip     公网域名（默认）
+# 环境变量：
+#   DOMAIN=relay.example.com           公网域名（必填，示例值）
 #   PORT=8443                          中转端口（443 被占用时用非标端口）
 #   APP_DIR=/www/wwwroot/dsh-pocket-relay
 #   RUN_USER=relay                     systemd 运行用户
-#   CERT=/root/.acme.sh/chonghuo.vip_ecc/fullchain.cer
-#   KEY=/root/.acme.sh/chonghuo.vip_ecc/chonghuo.vip.key
+#   CERT=/etc/nginx/ssl/relay.example.com/fullchain.pem   证书路径（默认按 DOMAIN 推）
+#   KEY=/etc/nginx/ssl/relay.example.com/key.pem          私钥路径（默认按 DOMAIN 推）
 #   DRY_RUN=1                          只打印将要做什么
 #
 # 幂等：已存在的 /etc/dsh-pocket-relay.env 不会被覆盖（密钥保持稳定），
@@ -21,17 +21,17 @@
 
 set -euo pipefail
 
-DOMAIN="${DOMAIN:-dsh-pocket.chonghuo.vip}"
+DOMAIN="${DOMAIN:-}"
 PORT="${PORT:-8443}"
 APP_DIR="${APP_DIR:-/www/wwwroot/dsh-pocket-relay}"
 RUN_USER="${RUN_USER:-relay}"
-CERT="${CERT:-/root/.acme.sh/chonghuo.vip_ecc/fullchain.cer}"
-KEY="${KEY:-/root/.acme.sh/chonghuo.vip_ecc/chonghuo.vip.key}"
+CERT="${CERT:-/etc/nginx/ssl/${DOMAIN}/fullchain.pem}"
+KEY="${KEY:-/etc/nginx/ssl/${DOMAIN}/key.pem}"
 ENV_FILE="${ENV_FILE:-/etc/dsh-pocket-relay.env}"
 UNIT_FILE="${UNIT_FILE:-/etc/systemd/system/dsh-pocket-relay.service}"
 DRY_RUN="${DRY_RUN:-0}"
 
-# 找代码根目录：含 server/relay.mjs 与 lib/relay-protocol.mjs 的那一层。
+# 找代码根目录：含 server/relay.mjs、lib/relay-protocol.mjs 与 lib/generated/contracts.mjs 的那一层。
 # 支持几种放法（都是把仓库的 server/ 与 lib/ 一起传上来）：
 #   /root/dsh-pocket-deploy/{server,lib}   → 脚本在 server/ 里，根目录是上一级
 #   /root/dsh-pocket-deploy/setup.sh + 同目录的 server/ lib/
@@ -40,7 +40,7 @@ find_src_root() {
   for d in "$(cd "$(dirname "${BASH_SOURCE[0]}")/.." && pwd)" \
            "$(cd "$(dirname "${BASH_SOURCE[0]}")" && pwd)" \
            "$PWD" /root/dsh-pocket-deploy /root /www/wwwroot/dsh-pocket-relay; do
-    if [ -f "$d/server/relay.mjs" ] && [ -f "$d/lib/relay-protocol.mjs" ]; then
+    if [ -f "$d/server/relay.mjs" ] && [ -f "$d/lib/relay-protocol.mjs" ] && [ -f "$d/lib/generated/contracts.mjs" ]; then
       ( cd "$d" && pwd )
       return 0
     fi
@@ -57,12 +57,14 @@ run()  { if [ "$DRY_RUN" = "1" ]; then printf '   [dry-run] %s\n' "$*"; else "$@
 
 # ---------- 0. 前置检查 ----------
 [ "$DRY_RUN" = "1" ] || [ "$(id -u)" = "0" ] || die "请用 root 执行（sudo bash $0）"
+[ -n "$DOMAIN" ] || die "请用 DOMAIN=<你的域名> 指定公网域名（例如 DOMAIN=relay.example.com）"
 [ -n "$SRC_ROOT" ] || die "没找到代码。需要这样的目录结构：
   <某个目录>/server/relay.mjs
   <某个目录>/lib/relay-protocol.mjs
+  <某个目录>/lib/generated/contracts.mjs
 当前脚本位置：$(cd "$(dirname "${BASH_SOURCE[0]}")" && pwd)；当前目录：$PWD
 从 Mac 一条命令传上来：
-  rsync -av --relative lib/relay-protocol.mjs server/ www@8.137.20.100:/root/dsh-pocket-deploy/
+  rsync -av --relative lib/relay-protocol.mjs lib/generated/contracts.mjs server/ www@<your-host>:/root/dsh-pocket-deploy/
 （或在宝塔「文件」里把 server/ 和 lib/ 两个目录上传到 /root/dsh-pocket-deploy/，
   然后把 server/setup.sh 也放进去，执行 bash /root/dsh-pocket-deploy/server/setup.sh）"
 
@@ -149,10 +151,12 @@ say "nginx    ${NGINX_BIN} （站点配置 ${NGINX_SITE}）"
 
 # ---------- 1. 代码 ----------
 say "1/7 复制代码"
-run mkdir -p "$APP_DIR/server" "$APP_DIR/lib"
+run mkdir -p "$APP_DIR/server" "$APP_DIR/lib" "$APP_DIR/lib/generated"
 run cp -f "$SRC_ROOT/server/relay.mjs" "$APP_DIR/server/relay.mjs"
 run cp -f "$SRC_ROOT/server/package.json" "$APP_DIR/server/package.json"
 run cp -f "$SRC_ROOT/lib/relay-protocol.mjs" "$APP_DIR/lib/relay-protocol.mjs"
+# 协议层静态 import 生成物：漏了这份，relay 启动就 ERR_MODULE_NOT_FOUND。
+run cp -f "$SRC_ROOT/lib/generated/contracts.mjs" "$APP_DIR/lib/generated/contracts.mjs"
 
 # ---------- 2. 依赖 ----------
 say "2/7 安装依赖（ws）"

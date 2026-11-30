@@ -72,29 +72,38 @@ test('服务端与客户端的 WS maxPayload 都预留帧头', () => {
 
 // ---- T-07：setup.sh 渲染站点时保留设备子域 ----
 
-/** 抽出 setup.sh 第 5 步的 sed 表达式，在真实 nginx-pocket.conf 上跑一遍。 */
+/**
+ * 抽出 setup.sh 第 5 步的 sed 表达式，在真实 nginx-pocket.conf 上跑一遍。
+ *
+ * 不套一层 bash：Windows 的 System32\bash.exe（WSL）会把传给 -c 的脚本再求值一次，
+ * 变量被第一次求值吃空，渲染结果变成空路径。sed 表达式本身才是这句用例要验的东西，
+ * 所以直接调 sed，变量由这里替换。
+ */
 function renderSite(setup, domain) {
   const at = setup.indexOf('# ---------- 5. nginx ----------');
   assert.ok(at >= 0, 'setup.sh 必须有 nginx 段');
   const section = setup.slice(at, setup.indexOf('# ---------- 6.', at));
   const exprs = [...section.matchAll(/-e "([^"]+)"/g)].map((m) => m[1]);
   assert.ok(exprs.length >= 4, '必须找到 nginx 站点渲染的 sed 表达式');
-  const script = [
-    `DOMAIN='${domain}'`,
-    "PORT='8443'",
-    "CERT='/etc/ssl/cert.pem'",
-    "KEY='/etc/ssl/key.pem'",
-    `SRC_ROOT='${ROOT}'`,
-    `sed ${exprs.map((e) => `-e "${e}"`).join(' ')} "$SRC_ROOT/server/nginx-pocket.conf"`,
-  ].join('\n');
-  return execFileSync('bash', ['-c', script], { encoding: 'utf8' });
+  const vars = {
+    DOMAIN: domain,
+    PORT: '8443',
+    CERT: '/etc/ssl/cert.pem',
+    KEY: '/etc/ssl/key.pem',
+    SRC_ROOT: ROOT,
+  };
+  const rendered = exprs.map((e) => e.replace(/\$\{(\w+)\}/g, (_, name) => vars[name] ?? ''));
+  return execFileSync('sed', [
+    ...rendered.flatMap((e) => ['-e', e]),
+    join(ROOT, 'server/nginx-pocket.conf'),
+  ], { encoding: 'utf8' });
 }
 
 test('setup.sh 渲染站点时保留设备子域通配符', () => {
-  const rendered = renderSite(read('server/setup.sh'), 'dsh-pocket.chonghuo.vip');
+  const rendered = renderSite(read('server/setup.sh'), 'relay.example.com');
   assert.match(
     rendered,
-    /^\s*server_name\s+dsh-pocket\.chonghuo\.vip\s+\*\.dsh-pocket\.chonghuo\.vip;\s*$/m,
+    /^\s*server_name\s+relay\.example\.com\s+\*\.relay\.example\.com;\s*$/m,
     '设备子域通配符不能被 setup.sh 抹掉',
   );
 });
@@ -103,13 +112,13 @@ test('setup.sh 换主域名时只替换第一段并保留后续名称', () => {
   const rendered = renderSite(read('server/setup.sh'), 'pocket.example.com');
   assert.match(
     rendered,
-    /^\s*server_name\s+pocket\.example\.com\s+\*\.dsh-pocket\.chonghuo\.vip;\s*$/m,
+    /^\s*server_name\s+pocket\.example\.com\s+\*\.relay\.example\.com;\s*$/m,
     '替换主域名不能连带删掉通配符',
   );
 });
 
 test('setup.sh 渲染站点时私钥行不能被误写成证书行', () => {
-  const rendered = renderSite(read('server/setup.sh'), 'dsh-pocket.chonghuo.vip');
+  const rendered = renderSite(read('server/setup.sh'), 'relay.example.com');
   const certLines = rendered.split('\n').filter((line) => /^\s*ssl_certificate(_key)?\s/.test(line));
   assert.equal(certLines.length, 2, '证书与私钥必须各保留一行');
   assert.match(rendered, /^\s*ssl_certificate\s+\/etc\/ssl\/cert\.pem;\s*$/m, '证书路径必须写入');

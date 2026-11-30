@@ -16,7 +16,7 @@
 
 [Unit]
 Description=dsh-pocket self-hosted relay (HTTPS/WSS -> outbound tunnel to your Mac)
-Documentation=https://github.com/shaobeichen/dsh-pocket
+Documentation=https://github.com/yekz/dsh-pocket-relay
 After=network-online.target nginx.service
 Wants=network-online.target
 

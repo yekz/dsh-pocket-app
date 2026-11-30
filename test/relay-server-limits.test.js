@@ -35,8 +35,11 @@ function freePort() {
   });
 }
 
-async function health(port) {
-  const res = await fetch(`http://127.0.0.1:${port}/_relay/health`);
+/** 详细隧道状态：只在 NODE_ENV=test + RELAY_TEST_STATUS=1 的测试进程里存在。 */
+async function status(port) {
+  const res = await fetch(`http://127.0.0.1:${port}/_relay/status`, {
+    headers: { 'x-relay-secret': SECRET },
+  });
   return await res.json();
 }
 
@@ -65,6 +68,8 @@ async function startRelay(t) {
       RELAY_PORT_CONTROL: String(controlPort),
       RELAY_PUBLIC_HOST: PUBLIC_HOST,
       RELAY_SECRET: SECRET,
+      NODE_ENV: 'test',
+      RELAY_TEST_STATUS: '1',
     },
     stdio: ['ignore', 'pipe', 'pipe'],
   });
@@ -72,7 +77,7 @@ async function startRelay(t) {
   child.stdout.resume();
   child.stderr.resume();
   t.after(() => { try { child.kill('SIGKILL'); } catch { /* 忽略 */ } });
-  await waitFor(async () => (await health(busyPort)).ok === true, { label: 'relay 应已就绪' });
+  await waitFor(async () => (await status(busyPort)).ok === true, { label: 'relay 应已就绪' });
   return { busyPort, controlPort };
 }
 
@@ -106,7 +111,7 @@ async function connectTunnel(t, relay, upstreamPort, instanceId) {
     port: upstreamPort,
   });
   t.after(() => tunnel.kill());
-  await waitFor(async () => (await health(relay.busyPort)).tunnels.length === 1, { label: '隧道应已注册' });
+  await waitFor(async () => (await status(relay.busyPort)).tunnels.length === 1, { label: '隧道应已注册' });
   return tunnel;
 }
 
@@ -146,7 +151,7 @@ test('并发流已满时 WS 升级回 503，不为浏览器建立第 65 条流',
   }
   t.after(() => reqs.forEach((req) => req.destroy()));
   await waitFor(
-    async () => (await health(relay.busyPort)).tunnels[0]?.streams === MAX_CONCURRENT_STREAMS,
+    async () => (await status(relay.busyPort)).tunnels[0]?.streams === MAX_CONCURRENT_STREAMS,
     { label: `应先占满 ${MAX_CONCURRENT_STREAMS} 条流` },
   );
 
@@ -159,7 +164,7 @@ test('并发流已满时 WS 升级回 503，不为浏览器建立第 65 条流',
   });
   assert.match(String(outcome), /503/, `并发满时 WS 升级必须回 503，实际="${outcome}"`);
   assert.equal(
-    (await health(relay.busyPort)).tunnels[0]?.streams,
+    (await status(relay.busyPort)).tunnels[0]?.streams,
     MAX_CONCURRENT_STREAMS,
     '被拒的 WS 升级不能占用流',
   );

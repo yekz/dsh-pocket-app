@@ -50,6 +50,24 @@ async function waitForHealth(port, timeoutMs = 10_000) {
   throw new Error(`relay 没起来: ${lastErr?.message ?? 'timeout'}`);
 }
 
+/** 详细隧道状态：双门闩（NODE_ENV=test && RELAY_TEST_STATUS=1）下的测试观察口。 */
+async function waitForStatus(port, timeoutMs = 10_000) {
+  const deadline = Date.now() + timeoutMs;
+  let lastErr;
+  while (Date.now() < deadline) {
+    try {
+      const res = await fetch(`http://127.0.0.1:${port}/_relay/status`, {
+        headers: { 'x-relay-secret': SECRET },
+      });
+      if (res.ok) return await res.json();
+    } catch (err) {
+      lastErr = err;
+    }
+    await delay(50);
+  }
+  throw new Error(`relay 测试状态口没起来: ${lastErr?.message ?? 'timeout'}`);
+}
+
 /** 请求直连（绕过隧道），用来对比"隧道里看到的样子"。 */
 function request(port, { method = 'GET', path: p = '/', body, headers = {} } = {}) {
   return new Promise((resolve, reject) => {
@@ -151,6 +169,8 @@ test('自建中转端到端：HTTP / WS / 背压 / 认证边界', async (t) => {
       RELAY_PORT_CONTROL: String(controlPort),
       RELAY_PUBLIC_HOST: PUBLIC_HOST,
       RELAY_SECRET: SECRET,
+      NODE_ENV: 'test',
+      RELAY_TEST_STATUS: '1',
     },
     stdio: ['ignore', 'pipe', 'pipe'],
   });
@@ -204,10 +224,10 @@ test('自建中转端到端：HTTP / WS / 背压 / 认证边界', async (t) => {
   // 注册回来的是这台设备自己的子域（由 instanceId 派生，唯一且持久）
   assert.match(tunnel.url, new RegExp(`^https://d[0-9a-f]{10}\\.${PUBLIC_HOST.replace(/\./g, '\\.')}$`));
 
-  const health = await waitForHealth(busyPort);
-  assert.equal(health.ok, true);
-  assert.equal(health.tunnels.length, 1);
-  assert.equal(health.tunnels[0].instanceId, 'e2e-instance');
+  const status = await waitForStatus(busyPort);
+  assert.equal(status.ok, true);
+  assert.equal(status.tunnels.length, 1);
+  assert.equal(status.tunnels[0].instanceId, 'e2e-instance');
 
   // 4) 普通 GET：Host 被强制成公网域名，客户端伪造的 Head 被丢掉
   const get = await request(busyPort, {
@@ -329,7 +349,7 @@ test('自建中转端到端：HTTP / WS / 背压 / 认证边界', async (t) => {
   // 12) 浏览器关掉 WS 后，隧道的流表要清空（不能泄漏）
   ws.close();
   await delay(200);
-  const after = await waitForHealth(busyPort);
+  const after = await waitForStatus(busyPort);
   assert.equal(after.tunnels[0].streams, 0);
 
   // 13) 顶替：同 instanceId 再注册一次，旧连接必须收到 1012 并被替换

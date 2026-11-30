@@ -122,11 +122,14 @@ test('多设备：各拿一个子域，互不干扰', async (t) => {
   const unknown = await request(busyPort, 'd0000000000.pocket.test', '/who');
   assert.equal(unknown.status, 503);
 
-  // 多台在线却用主域名：明确提示，而不是随机挑一台
+  // 多台在线却用主域名：明确提示，而不是随机挑一台；
+  // 匿名请求不列设备 —— 名字与公网地址不能出现在 503 正文里。
   const base = await request(busyPort, PUBLIC_HOST, '/who');
   assert.equal(base.status, 503);
   assert.match(base.body, /多台设备同时在线|multiple devices online/);
-  assert.match(base.body, new RegExp(hostA));
+  for (const leak of [hostA, hostB, a.url, b.url]) {
+    assert.ok(!base.body.includes(leak), `匿名 503 不得回显设备地址：${leak}`);
+  }
 
   // 主动收掉隧道：不等 after（--test 子进程模式下残留句柄会让整个文件被判定挂起）
   for (const tn of tunnels) { try { tn.kill(); } catch { /* 忽略 */ } }
