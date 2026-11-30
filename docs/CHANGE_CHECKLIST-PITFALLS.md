@@ -105,6 +105,12 @@
 - **姿势**：`ChatSessionController` 三路轮询与 `NativeShell.refreshLive` 都加在途门和 15 s 兜底；WAN 探针 3000 ms、会话 5000 ms；`relay-client.mjs` 的 `sortStreamsForPump` 按待发字节升序调度，发送门限从 8 MB 降到 512 KB；首屏历史 8 轮改 3 轮，更多靠上滑分页。守卫：`test/guards/poll-inflight.test.js`、`test/relay-pump-priority.test.js`。
 - **原生冷启动不加载网页（0.3.230 已做）**：Rust 加 `SUPPRESS_WEB_NAV`，`connect_to` 的 nav 权威、seq、lineRelay 照常下发并推给 Kotlin，只在 `webview.navigate` 前拦住真正加载；Kotlin 在原生启动时置位、切网页模式时清除、切回原生再置位。之前误判「跳过导航导致空态」——真机复验发现那次空态是会话快照未到的暂态，与抑制无关。判据：冷启动日志无 `[nav] →`；切网页模式后出现 `[nav] →`；原生切会话 `first-frame 375ms`、503 计数 0。守卫 `test/guards/native-boot-no-web.test.js`。
 
+### §3.7 大文件 diff 预览显示整段删除又新增
+
+- **现象**：右栏点开 `NativeChatView.kt`（约 6400 行）的 diff，hunk 头是 `@@ -4266,2150 +4266,2154 @@`，从改动点铺到文件末尾、两千多行红绿；而同页「本地变更」只写 `+6 −2`。
+- **根因**：`lib/native/diff.mjs` 的 LCS 有 `MAX_DIFF_CELLS = 250000` 上限，超过就走 `positionalDiff` 按位置逐行比。文件 6415×6421 ≈ 4119 万单元远超阈值，中间插 4 行就让后续每行错位，全被判成「删一行又加一行」。600 行文件只有 36 万单元也超阈值，但只改一行时位置不偏移，所以看着正常——这个坑只在「大文件 + 插入/删除行」时暴露。
+- **判据**：`node --test test/git-diff.test.js` 的大文件插一行用例，未修时 `504 !== 4`（hunk 铺 504 行）。hunk 头 oldLines 远大于实际改动行数即命中。
+- **姿势**：`lib/git-diff.mjs` 优先跑 `git diff --no-color --unified=3` 用 git 原生 unified hunk，git 按行对齐不受阈值影响；`parseUnifiedHunks` 放行 hunk 头尾部的函数上下文；`git diff` 输出为空（未跟踪文件）才退回 `git show` + `lib/native/diff.mjs` 自算。改动工具卡的 diff 仍走 LCS，那段输入只有几十行。逐文件增删由 `foldNumstatByPath` 附到 GitFile，`gitRow` 显示 `+N −N`。
 ## §4 发版与 App
 
 ### §4.1 mac 与 android 同时打包，Gradle 报 `app-metadata.properties` 不存在

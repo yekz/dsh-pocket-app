@@ -237,6 +237,11 @@ internal object Json {
     return o.optLong(key, fallback)
   }
 
+  fun int(o: JSONObject?, key: String, fallback: Int = 0): Int {
+    if (o == null) return fallback
+    return o.optInt(key, fallback)
+  }
+
   fun obj(o: JSONObject?, key: String): JSONObject? =
     if (o == null) null else o.optJSONObject(key)
 
@@ -537,6 +542,9 @@ data class GitFile(
   val abs: String = "",
   val code: String = "",
   val display: String = "",
+  /** 相对 HEAD 的逐文件增删行；老插件缺字段时按 0 处理，不画 +/−。 */
+  val added: Int = 0,
+  val deleted: Int = 0,
 )
 
 /** 当前会话工作树的暂存 / 变更两组；每条数据路各带各的错误，坏快照只降级这一段。 */
@@ -563,6 +571,8 @@ object GitParser {
           abs = Json.str(row, "abs"),
           code = Json.str(row, "code"),
           display = Json.str(row, "display"),
+          added = Json.int(row, "added"),
+          deleted = Json.int(row, "deleted"),
         ))
       }
       return out

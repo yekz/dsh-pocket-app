@@ -321,15 +321,8 @@ class RightDrawerView(context: Context, private val shell: ShellActions) : Frame
     changeValue.text = if (git.error.isNotEmpty()) git.error else "$total 个文件"
     changeRow.addView(changeValue, LinearLayout.LayoutParams(0, LayoutParams.WRAP_CONTENT, 1f))
     if (git.additions > 0 || git.deletions > 0) {
-      val meta = "+${git.additions} −${git.deletions}"
-      val colored = SpannableString(meta).apply {
-        val plus = meta.indexOf('+')
-        val minus = meta.indexOf('−')
-        if (plus >= 0) setSpan(ForegroundColorSpan(p.diffAdd), plus, if (minus > plus) minus else length, Spanned.SPAN_EXCLUSIVE_EXCLUSIVE)
-        if (minus >= 0) setSpan(ForegroundColorSpan(p.diffDel), minus, length, Spanned.SPAN_EXCLUSIVE_EXCLUSIVE)
-      }
       val count = Theme.text(context, 11f, p.faint, Theme.Face.MONO)
-      count.text = colored
+      count.text = coloredDiffStat(git.additions, git.deletions)
       changeRow.addView(count, LinearLayout.LayoutParams(LayoutParams.WRAP_CONTENT, LayoutParams.WRAP_CONTENT).apply {
         leftMargin = Theme.dp(context, 6f)
       })
@@ -438,7 +431,17 @@ class RightDrawerView(context: Context, private val shell: ShellActions) : Frame
     return row
   }
 
-  /** 一行 Git 文件：状态字符 + 路径。点一下进 App 内预览看真实 git diff。 */
+  /** 加减速的共用着色：+ 用增色，− 用删色，其余沿用调用方的淡色。 */
+  private fun coloredDiffStat(added: Int, deleted: Int): CharSequence {
+    val meta = "+$added −$deleted"
+    return SpannableString(meta).apply {
+      val plus = meta.indexOf('+')
+      val minus = meta.indexOf('−')
+      if (plus >= 0) setSpan(ForegroundColorSpan(p.diffAdd), plus, if (minus > plus) minus else length, Spanned.SPAN_EXCLUSIVE_EXCLUSIVE)
+      if (minus >= 0) setSpan(ForegroundColorSpan(p.diffDel), minus, length, Spanned.SPAN_EXCLUSIVE_EXCLUSIVE)
+    }
+  }
+  /** 一行 Git 文件：状态字符 + 路径 + 逐文件增删。点一下进 App 内预览看真实 git diff。 */
   private fun gitRow(f: GitFile, proj: ProjectInfo?, staged: Boolean): View {
     val row = LinearLayout(context).apply {
       orientation = LinearLayout.HORIZONTAL
@@ -453,6 +456,14 @@ class RightDrawerView(context: Context, private val shell: ShellActions) : Frame
     name.isSingleLine = true
     name.ellipsize = android.text.TextUtils.TruncateAt.END
     row.addView(name, LinearLayout.LayoutParams(0, LayoutParams.WRAP_CONTENT, 1f))
+    // 逐文件增删行相对 HEAD；老插件不带这两项时为 0，不画，避免满屏 +0 −0。
+    if (f.added > 0 || f.deleted > 0) {
+      val stat = Theme.text(context, 10f, p.faint, Theme.Face.MONO)
+      stat.text = coloredDiffStat(f.added, f.deleted)
+      row.addView(stat, LinearLayout.LayoutParams(LayoutParams.WRAP_CONTENT, LayoutParams.WRAP_CONTENT).apply {
+        leftMargin = Theme.dp(context, 6f)
+      })
+    }
 
     val display = f.display.ifBlank { f.path.substringAfterLast('/') }
     val baseUrl = artifactBaseUrls[shell.currentServerId].orEmpty()

@@ -152,6 +152,23 @@ test('foldProject 把 Git 文件坐标补成绝对路径与文件名', () => {
   assert.equal(got.git.staged.length + got.git.changed.length, 2, 'cwd 外的文件不列');
 });
 
+test('foldProject：逐文件增删行附到 git 项，路径按 cwd 换算', () => {
+  const got = foldProject({
+    cwd: '/repo/sub',
+    toplevel: '/repo\n',
+    gitDir: '/repo/.git\n',
+    commonDir: '/repo/.git\n',
+    status: ' M sub/a.js\0M  sub/b.js\0?? sub/new.js\0',
+    numstat: '5\t2\tsub/a.js\n3\t0\tsub/b.js\n-\t-\tsub/bin.png\n',
+  });
+  const changedA = got.git.changed.find((f) => f.path === 'a.js');
+  assert.deepEqual({ added: changedA.added, deleted: changedA.deleted }, { added: 5, deleted: 2 });
+  const stagedB = got.git.staged.find((f) => f.path === 'b.js');
+  assert.deepEqual({ added: stagedB.added, deleted: stagedB.deleted }, { added: 3, deleted: 0 });
+  const untracked = got.git.changed.find((f) => f.path === 'new.js');
+  assert.deepEqual({ added: untracked.added, deleted: untracked.deleted }, { added: 0, deleted: 0 });
+});
+
 test('emptyProject 给完整 Git 字段，Kotlin 解析不必猜', () => {
   assert.deepEqual(emptyProject('还没有打开会话').git, {
     staged: [], changed: [], truncated: false, additions: 0, deletions: 0, error: '',

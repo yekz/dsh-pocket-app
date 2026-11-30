@@ -132,30 +132,30 @@ test('Git diff 端点：非 GET 返回 405', async () => {
   assert.equal(res.code, 405);
 });
 
-test('Git diff 取数：staged 取 HEAD 与 index，hunk 由 unifiedDiff 生成', async () => {
+test('Git diff 取数：git 原生输出为空才退回 staged 取 HEAD 与 index', async () => {
   const calls = [];
   const source = mod.createGitDiffSource({
     cwdOf: () => Promise.resolve(path.resolve('/repo')),
-    runGit: (cwd, args) => { calls.push(args.join(' ')); return Promise.resolve(args[1] === 'HEAD:src/a.js' ? 'old' : 'new'); },
+    runGit: (cwd, args) => { calls.push(args.join(' ')); return Promise.resolve(args[1] === 'HEAD:src/a.js' ? 'old' : args[1] === ':src/a.js' ? 'new' : ''); },
     readFile: () => Promise.resolve('unused'),
   });
   const got = await source(ABS, 'staged');
-  assert.deepEqual(calls, ['show HEAD:src/a.js', 'show :src/a.js']);
+  assert.deepEqual(calls, ['diff --cached --no-color --unified=3 -- src/a.js', 'show HEAD:src/a.js', 'show :src/a.js']);
   assert.equal(got.kind, 'text');
   assert.equal(got.hunks.length, 1);
   assert.deepEqual(got.hunks[0].lines, ['-old', '+new']);
 });
 
-test('Git diff 取数：unstaged 取 index 与工作区文件，工作区外路径给 null', async () => {
+test('Git diff 取数：git 原生输出为空才退回 unstaged 取 index 与工作区文件，工作区外路径给 null', async () => {
   const calls = [];
   const source = mod.createGitDiffSource({
     cwdOf: () => Promise.resolve(path.resolve('/repo')),
-    runGit: (cwd, args) => { calls.push(args.join(' ')); return Promise.resolve('old'); },
+    runGit: (cwd, args) => { calls.push(args.join(' ')); return Promise.resolve(args[0] === 'show' ? 'old' : ''); },
     readFile: () => Promise.resolve('new'),
     stat: () => Promise.resolve({ isFile: () => true, size: 3 }),
   });
   const got = await source(ABS, 'unstaged');
-  assert.deepEqual(calls, ['show :src/a.js']);
+  assert.deepEqual(calls, ['diff --no-color --unified=3 -- src/a.js', 'show :src/a.js']);
   assert.equal(got.hunks.length, 1);
   const outside = await source(path.resolve('/etc/passwd'), 'unstaged');
   assert.equal(outside, null);
@@ -201,4 +201,26 @@ test('Git diff 端点：apply 注入的 cwdOf 不引用作用域外变量', asyn
   }, res);
   // 没有当前会话时 cwd 为空，取数返回 null → 404；502 说明 cwdOf 抛了 ReferenceError。
   assert.equal(res.code, 404, String(res.body));
+});
+
+test('Git diff 取数：大文件中间插一行，hunk 头只覆盖改动附近，不误报整段', async () => {
+  const { mkdtemp, writeFile, rm } = await import('node:fs/promises');
+  const { execFileSync } = await import('node:child_process');
+  const dir = await mkdtemp(join(tmpdir(), 'gitdiff-large-'));
+  const run = (args) => execFileSync('git', args, { cwd: dir, encoding: 'utf8' });
+  run(['init', '-q']);
+  run(['config', 'user.email', 't@t.t']);
+  run(['config', 'user.name', 'test']);
+  const file = join(dir, 'big.kt');
+  const L = String.fromCharCode(10);
+  const base = Array.from({ length: 600 }, (_, i) => 'line ' + (i + 1)).join(L) + L;
+  await writeFile(file, base);
+  run(['add', 'big.kt']);
+  await writeFile(file, base.replace('line 100' + L, 'line 100' + L + ' inserted' + L));
+  const source = mod.createGitDiffSource({ cwdOf: () => Promise.resolve(dir) });
+  const got = await source(file, 'unstaged');
+  assert.equal(got.hunks.length, 1);
+  assert.equal(got.hunks[0].oldLines, 6, 'git 原生 hunk 只覆盖 3 行上下文 + 改动点，不铺到文件末尾');
+  assert.match(got.text, /^@@ -98,6 \+98,7 @@/, 'hunk 头用 git 原生计数');
+  await rm(dir, { recursive: true, force: true });
 });
