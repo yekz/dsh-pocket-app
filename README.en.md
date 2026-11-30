@@ -4,197 +4,136 @@
 
 <h1 align="center">DSH Pocket</h1>
 
-<p align="center"><a href="README.en.md">English</a> | <a href="README.md">中文</a></p>
+<p align="center">English | <a href="README.md">中文</a></p>
 
-<p align="center"><a href="https://trendshift.io/repositories/166736?utm_source=trendshift-badge&amp;utm_medium=badge&amp;utm_campaign=badge-trendshift-166736" target="_blank" rel="noopener noreferrer"><img src="https://trendshift.io/api/badge/trendshift/repositories/166736/daily?language=JavaScript" alt="shaobeichen%2Fdsh-pocket | Trendshift" width="250" height="55"/></a></p>
+<p align="center"><sub>GPL-2.0 · Node ≥ 22 · version in <code>package.json</code></sub></p>
 
-<p align="center">
-  <a href="https://www.npmjs.com/package/dsh-pocket"><img alt="npm" src="https://img.shields.io/npm/v/dsh-pocket?color=4d6bfe&label=npm"></a>
-  <a href="https://www.npmjs.com/package/dsh-pocket"><img alt="downloads" src="https://img.shields.io/npm/dm/dsh-pocket?color=4d6bfe"></a>
-  <a href="https://github.com/shaobeichen/dsh-pocket/actions"><img alt="CI" src="https://github.com/shaobeichen/dsh-pocket/actions/workflows/release.yml/badge.svg"></a>
-  <a href="LICENSE"><img alt="License: GPL-2.0" src="https://img.shields.io/badge/license-GPL--2.0-red.svg"></a>
-  <a href="https://github.com/shaobeichen/dsh-pocket/stargazers"><img alt="GitHub stars" src="https://img.shields.io/github/stars/shaobeichen/dsh-pocket"></a>
-  <a href="https://awesome-dsh-plugin.com"><img alt="Awesome DSH Plugin" src="https://awesome-dsh-plugin.com/badge.svg"></a>
-</p>
+> **DeepSeek Harness in your pocket.** One DSH host plugin, one settings page. Scan a QR code and your phone shows the very same UI that is running on your computer — live, and fully interactive.
 
-> Put **DeepSeek Harness in your pocket**: one package, one settings tab — scan a QR code and your phone shows exactly what's on your computer screen, live, from anywhere.
+## What it is
 
-<p align="center">
-  ⭐ A Star would make the author's day &nbsp;·&nbsp; <a href="https://github.com/shaobeichen/dsh-pocket">Here, take one</a>
-</p>
+**You are away from the keyboard, but you still want your DeepSeek Harness.**
 
-## What is this
+A task is running on your computer and you want to see how far it got. You want the agent to look something up, and there is no remote desktop and no SSH at hand. The computer sits in a dorm or an office and you want to send a task, watch the output, tap an approval.
 
-**You want to use DeepSeek Harness on your computer, even when you're not at the computer.**
-
-- On your way home, the agent is running a task on your computer — pull out your phone and see where it is, what it produced.
-- Out and about, you want the agent on your computer to look something up or write a snippet — no remote desktop, no SSH.
-- The computer is at home or in the office, you're elsewhere, and you want to **drive your DeepSeek Harness from your phone** — send tasks, watch the output, tap approvals.
-
-That's what DSH Pocket does: **install it, scan a QR code, and your phone shows and controls the DeepSeek Harness UI in real time — from anywhere.**
-
-What it looks like — the phone shows the exact same UI as your computer, live:
+DSH Pocket does one thing: it proxies the local `dsh web` out to your phone, safely. What you open on the phone is the same UI, in sync, both directions. Install the plugin, restart `dsh web`, and a **Phone Access** tab appears in Settings with QR codes, passwords, tunnels and notifications.
 
 <p align="center">
   <img src="docs/assets/interface.jpg" alt="DSH UI on the phone" width="100%">
 </p>
 
-## ✨ Features
+## ✨ Highlights
 
-| Feature                      | Description                                                                                                                                                                                                                                                                       |
-| ---------------------------- | --------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
-| 📶 LAN QR access             | Works out of the box: Settings → Phone access — scan the LAN QR on the same Wi-Fi (auto-detects the LAN IP; **under WSL it picks the Windows host's physical NIC IP**)                                                                                                            |
-| 🚪 LAN switch                | **Turn LAN access off/on with one click** in Settings (a confirmation dialog shows each time): off kills the LAN QR code and link instantly; public access is unaffected                                                                                                          |
-| 🌐 Public QR (from anywhere) | Click "Enable anywhere" → self-hosted relay → scan the public QR over 4G / any network. The public address is derived from the instance id and stays fixed across restarts                                                                                                        |
-| ⚡ Tailcat direct             | Device-to-device hole punching, no relay server. Pair and revoke from the settings page                                                                                                                                                                                         |
-| 🔐 Access PIN                | Public links use a **16-character alphanumeric PIN** by default (**not auto-rotated**; customizable to a fixed PIN); LAN has its own separate **16-character alphanumeric PIN** (on by default; switchable off in Settings — then LAN scans connect directly) |
-| 🔑 Custom PINs               | Both the public and LAN PINs can be **set to a fixed 8–64-character PIN using letters and digits in Settings** (custom PINs are never auto-rotated)                                                                                                                               |
-| 🧘 Session persistence       | Enter the PIN once and you're set for a long time (login is tied to the computer's dsh web process: as long as it stays up, the phone won't ask again; **after a dsh web restart/update, enter it once more**)                                                                    |
-| ⚡ Real-time sync            | Streaming output passes through WebSocket untouched — what the computer renders, the phone renders live; fully interactive both ways; built-in WS heartbeat keep-alive (defeats silent NAT/battery link drops with auto-reconnect)                                                |
-| 📱 Mobile-adaptive layout    | Narrow screens get a drawer layout automatically (ported from dsh-web-mobile, MIT): sidebar drawer, full-width conversation, safe-area insets, touch optimizations                                                                                                                |
-| 🧭 Optional right sidebar    | Shows the native right-sidebar entry on mobile; disable it for a compact phone header or keep it available alongside the terminal dock on an unfolded display                                                                                                                     |
-| 📁 File browser              | The mobile "Files" entries need a host-side explorer panel (a dsh-web-ui component); on stock DSH without it the entries are auto-hidden instead of doing nothing                                                                                                                 |
-| 🗜️ Transfer compression      | Large JSON responses are gzip/brotli'd on the fly (17MB session history → ~1MB; brotli quality 6: fast and bandwidth-friendly) — faster loads, less mobile data                                                                                                                   |
-| 🔔 Task notifications        | Get notified when a task completes, fails, or the agent is waiting on your answer (browser vs. system notification adapts: quiet while the page is focused, system notification when the phone is locked); switchable off in Settings                                                            |
-| 🔁 Tunnel auto-restore       | After a DSH restart the previously-running public tunnel comes back automatically                                                                                                                                                                                                 |
-| 🧩 Zero-dependency install   | One npm package, one settings tab — no core/adapter split, no account, no server                                                                                                                                                                                                  |
+1. **One package, one settings page.** No separate core and adapter, no account, no server required up front. Mobile layout, QR codes, passwords, tunnels, notifications and ports all live on that one page.
+2. **Scan and go on your LAN.** The local address is detected for you. Under WSL it picks the Windows physical adapter, so it never hands your phone an address it cannot reach.
+3. **Three routes, picked per situation.** Direct on the same Wi-Fi, your own relay when you are away, or Tailcat hole punching when you do not want to run a server.
+4. **Authentication stays on your computer.** The relay only moves bytes. Passwords, cookies and the `Host → loopback` rewrite all happen in the local proxy. Public detection fails closed: any host it cannot classify is treated as public, so a different domain is not a way around the password.
+5. **Rate limiting against brute force.** Five failures within 60 seconds from one IP locks it for 60 seconds. More than 50 global failures in a minute triggers a short global lock, which covers distributed scanning.
+6. **Transport work that shows.** Large JSON responses are compressed on the fly with gzip or brotli, so long session histories stop saturating your uplink. The page's EventSources are multiplexed into a single WebSocket, dodging the six-connection-per-origin limit of HTTP/1.1.
+7. **Notifications that pick their moment.** Five event kinds — question, plan review, approval, done, failure — each switchable. Nothing pops while the page is in the foreground, and system notifications arrive when the phone is locked.
+8. **An optional app.** Tauri shell on macOS and Windows, a native Kotlin shell on Android, with a multi-computer address book, split view and a session overview. The browser works without it. See [app/README.md](app/README.md).
 
-## 🚀 Usage
+## 🚀 Quick start
 
-**Where the entry is**: after installing and restarting `dsh web`, open **Settings** — the left sidebar shows **"Phone access"** at the top level (same level as General / Models):
-
-<p align="center">
-  <img src="docs/assets/entry.jpg" alt="Phone access entry" width="70%">
-</p>
-
-**Prerequisite**: [DeepSeek Harness](https://github.com/deepseek-ai/deepseek-harness) installed. If your terminal says `dsh: command not found`, install it first:
+**Requires** Node ≥ 22 and a working DeepSeek Harness install. If `dsh` is not on your PATH:
 
 ```sh
-npm install -g @deepseek-ai/dsh     # global install; verify: dsh --version
-# No global install? Prefix every command with: npx @deepseek-ai/dsh
+npm install -g @deepseek-ai/dsh    # check with: dsh --version
 ```
 
 ```sh
-# 1. Install the plugin (everything in one package)
-dsh plugin --profile web add dsh-pocket -w
+# 1. install the plugin
+dsh plugin --profile web add dsh-pocket-plugin -w
 
-# 2. Restart dsh web
+# 2. restart dsh web
 npx @deepseek-ai/dsh web
 ```
 
-### LAN (same Wi-Fi)
+Open **Settings**. A **Phone Access** entry now sits next to General and Models:
 
-Settings → **Phone access** → scan the "📶 LAN" QR code → enter the **LAN PIN** (shown in the LAN block; hit **Refresh** to roll a new one, or **Customize** to set an 8–64-character alphanumeric PIN) → the phone opens the exact same DSH, in real time.
+<p align="center">
+  <img src="docs/assets/entry.jpg" alt="Phone Access entry" width="70%">
+</p>
 
-> The "**LAN access**" switch is **on by default** and can be **turned off/on with one click** (a confirmation dialog shows each time). Off kills the LAN QR code and link instantly (phones can't open them); **public access is unaffected**. Tap "On" to restore it.
->
-> The LAN PIN is **on by default** (security-first). If you're the only user and find typing it every time annoying, flip "LAN access PIN" to **Off** in the LAN block — LAN scans then connect directly with no PIN (LAN-only devices; the **public tunnel always requires a PIN**, unaffected).
->
-> After logging in once, the phone **won't ask again**: as long as the computer's dsh web keeps running, reopening the phone needs no PIN (**a dsh web restart/update asks for it once more**).
->
-> Advanced option: auto-detection may not pick a reachable address for Tailscale/VPN setups. You can select a detected IP from the "LAN address" dropdown; normally no change is needed.
+Put the phone on the same Wi-Fi, scan the **LAN** QR code, enter the LAN password shown on the page, and you are looking at your computer's DSH.
 
-### Public (from anywhere)
+Upgrade later:
 
-On the same page click "**Enable anywhere**" → **a security disclaimer pops up every time — check "I understand and agree" to proceed** (on a corporate/classified network, confirm compliance first) → wait for the outbound relay connection to come up → scan the "🌐 Public" QR code → the phone opens the link and **enters the access PIN** (shown in the settings page's public section; the default is a **16-character alphanumeric PIN** that is **not auto-rotated**, or use **Customize** for a fixed 8–64-character alphanumeric PIN) → works from outside (4G / office network).
+```sh
+dsh plugin --profile web update dsh-pocket-plugin --latest -w
+```
 
-> Upgrading: `dsh plugin --profile web update dsh-pocket --latest -w` (`--latest` is required across major versions — a `^0.x` range won't auto-jump to 1.x).
+> The trailing `-w` works around the pnpm 9 workspace-root restriction. Always restart `dsh web` afterwards — a running process does not hot-reload the plugin.
 
-### Self-hosted relay (optional)
+## 🔌 Three ways to connect
 
-Public access uses your own relay server. The computer opens one outbound WSS connection; the server only forwards bytes. The public address derives from the instance id and **stays fixed across restarts**.
+| Route | Path | When | Needs |
+| --- | --- | --- | --- |
+| **LAN** | phone → `http://<lan-ip>:3081` | same Wi-Fi | LAN password, can be disabled |
+| **Self-hosted relay** | phone → your nginx → relay → outbound WSS → computer | away, with a server | a Node 22 server |
+| **Tailcat** | direct hole punching between phone and computer | away, no server | the toggle plus one-time pairing |
 
-1. Set up the relay and nginx on your server as described in [`server/README.md`](./server/README.md) (one `systemctl` unit, one nginx server block; the relay listens on loopback only)
-2. In Settings → **Phone access** → public section: choose "**Self-hosted relay**", enter the relay URL and secret (must match the server's `RELAY_SECRET`, at least 32 characters), then save
-3. Click "Enable anywhere" → the QR code carries your own domain
+The computer always dials out, so no public IP and no port forwarding are needed. The relay address is fixed per instance and survives restarts. Deployment steps are in [`server/README.md`](./server/README.md).
 
-The secret is stored locally only (`$DSH_HOME/dsh-pocket/settings.json`, readable by your user only) and is never echoed back in the UI.
+## 🔐 Security model
 
-### Task notifications
+DSH runs code on your computer, so the defaults close the door first.
 
-You don't have to babysit the screen: you get a notification when a task **completes**, **fails**, or the agent is **waiting on your answer**. Settings → **Phone access** → "Task notifications" (on by default, switchable off).
+- **Public access is off by default.** Every enable requires accepting the security disclaimer, and the server validates that flag — the front end cannot skip it.
+- **The LAN requires a password by default.** You can turn it off, which only affects same-network devices.
+- **Public access always requires a password.** A 16-character alphanumeric PIN is generated by default; custom pins accept the length range from `package.json`. The public PIN is **not auto-rotated** — rotate it yourself from the settings page.
+- **Sessions last 30 days** in a cookie bound to the `dsh web` process. Restart or update the host and you sign in once more.
+- **Secrets stay local** in `$DSH_HOME/dsh-pocket/` (`token`, `token-lan`, `settings.json`) with `0600` permissions. The settings page never echoes them back.
+- **Rate limiting** as described above, with counters cleared after a successful sign-in.
 
-The delivery channel adapts so it only interrupts you when it should:
+> Do not hand the QR code, the public URL or the password to anyone else. Turn public access off when you are done. Do not enable it on networks you do not control.
 
-- **Page in the foreground**: nothing pops (you're already looking at it)
-- **Page in the background with notification permission granted**: the page raises a notification itself; tap it to return to DSH
-- **Inside the Android app**: the app's own native notification (in the status bar; tap to return to the app). Android's system WebView has no Web Notification API, so the page route cannot work there — the app wires up a separate native channel
-- **No page watching at all** (phone locked, browser closed): your **computer** raises a system notification — macOS Notification Center, Linux via `notify-send`
+## 🗂 Architecture
 
-> **On a phone, grant permission once** via the "Allow notifications" button in Settings. Browsers only expose the Notification API in a **secure context**: `localhost` and the public tunnel (https) qualify; a plain **LAN http address does not** — in that case delivery falls back to the computer's system notification, which is what makes "get notified while the phone is locked" work over direct LAN access.
->
-> **The Android app asks for notification permission on first launch**: notifications are a runtime permission since Android 13, and the app pops the system dialog as soon as it opens. If you denied it once by accident, the system will never prompt again — the button in Settings then takes you straight to the app's notification settings.
->
-> Notification bodies carry the **session title** and the failure reason so you can tell at a glance what finished. Subagent turns stay quiet; only the main session notifies.
+```
+        phone (browser / app)
+                 │
+      ┌──────────┴───────────┐
+      │ LAN over http        │ public: relay wss / Tailcat
+      ▼                      ▼
+┌─────────────────────────────────────────────────┐
+│ computer                                        │
+│  lib/proxy.mjs   header rewrite + auth + gzip   │
+│        │ 127.0.0.1:3080                         │
+│  dsh web (DeepSeek Harness)                     │
+│                                                 │
+│  lib/relay-client.mjs ──outbound WSS──▶ server/relay.mjs
+└─────────────────────────────────────────────────┘
+```
 
-## ⚠️ Security (read first)
-
-- **DSH can execute code on your computer.** **LAN** QR/URL plus its own **16-character alphanumeric PIN** is the key (PIN **on by default**, switchable off — then LAN scans connect directly, same-network devices only) — **never share the LAN QR, URL or PIN**.
-- **Read and accept the security disclaimer before enabling public access** (the dialog shows on every enable; the server enforces it, so it can't be bypassed): public = exposing a code-executing DSH to the internet — use a strong PIN, turn it off when done, never on classified networks.
-- **Public** access uses a **16-character alphanumeric PIN** by default: the address is fixed by instance id, and the PIN is **not auto-rotated**. Replace it with a custom PIN when needed. **A custom PIN may contain 8–64 letters and digits**.
-- Phone login state is tied to the computer's dsh web process: **no re-entry while dsh web stays up; one re-entry after a restart/update**.
-- **Login rate limiting** (anti brute-force): **5** consecutive wrong PINs from the same IP lock it for **60s**; a global failure threshold briefly locks everyone (blocks distributed IP-rotation scans); a successful login resets the counter.
-- The public URL is derived from the instance id and **stays the same across restarts**. The PIN is not auto-rotated; change it with a custom PIN when needed.
-- **Public detection is fail-closed** (issue #66): everything except loopback and private LAN addresses is treated as **public and PIN-gated** — including any self-hosted tunnel / reverse proxy pointing at the local port with its own hostname. There is no "change the domain to bypass the PIN" hole.
-- LAN mode exposes nothing publicly; only devices on the same network can reach it.
-- Built for personal use; the public PIN lives in `$DSH_HOME/dsh-pocket/token` (changed manually or by reset, never auto-rotated), the LAN PIN in `$DSH_HOME/dsh-pocket/token-lan` (refreshed manually in Settings), and switches/custom flags in `$DSH_HOME/dsh-pocket/settings.json`.
-
-## 💻 DSH Desktop
-
-- In the desktop app, **QR screen-mirroring works**; **update/restart are managed by the desktop app** (auto-disabled here).
-- ⚠️ The desktop **advanced mode** doesn't support phone access yet (it disables the web layout; the phone gets no layout service → blank screen). Switch back to **compatibility** mode and restart; phones opening an advanced-mode page will see a clear notice overlay.
-
-## 🩹 Troubleshooting (traps users step on)
-
-| Symptom                                                                         | Cause & fix                                                                                                                                                                                                                                                                                                                                                                                                                      |
-| ------------------------------------------------------------------------------- | -------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
-| `dsh: command not found` / "DSH is not defined"                                 | dsh CLI missing: `npm install -g @deepseek-ai/dsh`, or prefix commands with `npx @deepseek-ai/dsh`                                                                                                                                                                                                                                                                                                                               |
-| `ERR_PNPM_ADDING_TO_ROOT`                                                       | pnpm 9 workspace-root restriction: append `-w` (`--workspace-root`) to install/update commands                                                                                                                                                                                                                                                                                                                                   |
-| Nothing changed after install/update                                            | **You must restart `dsh web`**; the running process still loads the old code                                                                                                                                                                                                                                                                                                                                                     |
-| `listen EADDRINUSE ... :3081`                                                   | A stale dsh-pocket process holds the port: macOS/Linux `lsof -ti :3081 \| xargs kill -9`; Windows `netstat -ano \| findstr :3081` (find the LISTENING PID) → `taskkill /PID <PID> /F`, then retry                                                                                                                                                                                                                                |
-| Want a different port (issue #70)                                               | Plugin mode: write `"proxyPort": 3082` into `$DSH_HOME/dsh-pocket/settings.json` and restart `dsh web`. If 3082 is busy the proxy tries the next ports automatically; check the actual port in the settings page. CLI mode: `dsh-pocket --port 3082` (a busy port returns `EADDRINUSE`)                                                                                                                                                                                              |
-| Issue a temporary PIN to a guest                                                | Not available: the temporary access PIN feature (issue #69) was removed in 2.6.x (it crashed on revoke). To share access, send the main PIN or a `?token=<main PIN>` link, then hit "Refresh" in Settings once the guest is done                                                                                                                                                                                                 |
-| Version stuck below 1.x                                                         | `^0.x` ranges never jump to 1.x: update with `--latest` (`dsh plugin --profile web update dsh-pocket --latest -w`)                                                                                                                                                                                                                                                                                                               |
-| Public page does not load                                                       | Check `curl https://<your-domain>/health` on the server, then follow [`server/README.md`](./server/README.md) for nginx headers and the relay process. A local proxy/VPN in TUN mode can also block the outbound WSS connection                                                                                                                                                                                                                               |
-| After "Restart dsh web", the page says the process is running in the background | The new process from in-page self-restart is a detached background process (not attached to your terminal) — that's the standard way to apply updates in-page; stop it: macOS/Linux `lsof -ti :3080 \| xargs kill -9`; Windows `netstat -ano \| findstr :3080` → `taskkill /PID <PID> /F` (logs under `$DSH_HOME` as `dsh-pocket-restart-*.log`)                                                                                 |
-
-## 🗂 Architecture (single package)
-
-| File                 | Purpose                                                                                                                                                                                                                      |
-| -------------------- | ---------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
-| `lib/index.js`       | Plugin entry: auto-start proxy + register RPC + access-PIN management (public: 16-character alphanumeric PIN, not auto-rotated; LAN: separate PIN, manually refreshable / switchable) + LAN access switch + DSH Desktop detection     |
-| `lib/settings.mjs`   | Settings persistence: LAN access switch (on by default) + LAN-PIN switch (on by default) stored in `$DSH_HOME/dsh-pocket/settings.json`                                                                                      |
-| `lib/service.mjs`    | Service: proxy lifecycle (port auto-fallback), public tunnel (auto-restore), status snapshot (with QR data URLs)                                                                                                             |
-| `lib/proxy.mjs`      | Header-rewriting reverse proxy: Host/Origin → loopback, HTTP + WebSocket passthrough + polyfill injection + gzip/brotli compression + per-host token auth (public always; LAN per switch) + blocks LAN Hosts when LAN is off |
-| `lib/relay-client.mjs` | Self-hosted relay client: outbound WSS, register/heartbeat/reconnect, HTTP and WS forwarding                                                                                                                                |
-| `lib/tailcat-wiring.mjs` | Tailcat direct connection: switch, pairing window, revocation and status                                                                                                                                                    |
-| `lib/web-rpc.js`     | Loopback RPC: `pocket.status` / `tunnel.start` / `tunnel.stop` / `lan.setEnabled` / `pocket.version` / `pocket.update` / `pocket.restart`                                                                                   |
-| `client/`            | "Phone access" settings tab + mobile adaptation (dsh-web-mobile port)                                                                                                                                                        |
-| `bin/dsh-pocket.mjs` | CLI: LAN/public modes, prints URL + QR                                                                                                                                                                                       |
+The settings page and mobile layout in `client/` talk to the local plugin over WebSocket RPC. The plugin proxies to `dsh web` and opens a relay or Tailcat tunnel when asked. `bin/` is an equivalent standalone CLI, and `server/` is the relay deployed on your own box.
 
 ## 🛠 Development
 
 ```sh
 npm install
 node client/build.mjs   # rebuild after editing client/
-npm test                # proxy / auth / compression / relay / tailcat / service / RPC / settings
+npm test                # unit tests and guards
+npm run check           # pre-commit gate
 ```
 
-Read [AGENTS.md](./AGENTS.md) before contributing: engineering rules, architecture map, backlog, testing and pitfalls live there.
+Read [AGENTS.md](./AGENTS.md) before contributing: engineering rules, the architecture map, the backlog, the test strategy and the pitfall log all live there.
 
-**Want to try your changes locally without publishing?** Point the installed plugin at your local checkout with a symlink and restart dsh web. Full steps (including switching back to the npm release) are in [local development](docs/开发/本地联调.md).
+## 🐛 Something broke?
 
-## 🤝 Credits
+Check the FAQ in the Chinese README, then [the pitfall log](./docs/CHANGE_CHECKLIST-PITFALLS.md) — only problems hit twice get written down there, so the hit rate is decent.
 
-- Mobile adaptation ported from [mexiaosqwq/dsh-web-mobile](https://github.com/mexiaosqwq/dsh-web-mobile) (MIT)
-- Public access uses a self-hosted relay and Tailcat direct connection; no third-party tunnel binary
+Still stuck? **Hand the code to your AI**, let it read and reason about a fix, and have it file the issue for you. That would make our day. A pull request would make our week.
+
+Please include reproduction steps, your OS and Node version, and the full error text. "It does not work" leaves even a very smart AI guessing.
+
+## 🤝 Credits and provenance
+
+> **About this package**: `dsh-pocket-plugin` is a fork of [shaobeichen/dsh-pocket](https://github.com/shaobeichen/dsh-pocket), modified here and maintained independently in this repository. It is not an official release of the upstream project. Upstream badges and release assets do not apply to this package.
+
+- The mobile layout is ported from `dsh-web-mobile` (MIT, GPL-compatible). Its notice is kept in `client/mobile/LICENSE.dsh-web-mobile`.
+- Public access uses a self-hosted relay or Tailcat hole punching, with no third-party tunnel binary.
 
 ## 📄 License
 
-[GPL-2.0](LICENSE) — copyleft: free to use, modify, and redistribute, but **derivatives must stay GPL** and keep the copyright notice; commercial use included.
-
-> Note: the mobile-adaptation portion is ported from [dsh-web-mobile](https://github.com/mexiaosqwq/dsh-web-mobile) (MIT, GPL-compatible); its copyright notice stays in `client/mobile/LICENSE.dsh-web-mobile`.
-
----
-
-**Questions? Feedback welcome**: bugs, ideas, or feature requests — open an issue at [GitHub Issues](https://github.com/shaobeichen/dsh-pocket/issues) 🙏
+[GPL-2.0](./LICENSE). Use, modify and redistribute freely. Modified versions must stay under the same license and keep the copyright notices. The `LICENSE` text is authoritative.
