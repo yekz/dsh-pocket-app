@@ -90,3 +90,12 @@ test('历史与实时都把工具参数归一成同一套再渲染', () => {
   assert.match(bodyOf(chat, 'private fun toolImageRefs('), /optString\("attachmentId", ""\)/,
     '图片引用归一按 attachmentId');
 });
+
+test('子行先登记工具名再建行，标签不串到上一个工具', () => {
+  const sub = bodyOf(chat, 'private fun handleSubCall(');
+  const setName = sub.indexOf('renderState.setToolName(turn.state, subId, name)');
+  const ensure = sub.indexOf('ensureTool(turn, subId, indent = true)');
+  assert.ok(setName >= 0, '子调用名要进同一张表');
+  assert.ok(ensure >= 0, '子行由统一入口建');
+  assert.ok(setName < ensure, '先登记名字再建行，否则图标与标签取自上一个工具');
+});
