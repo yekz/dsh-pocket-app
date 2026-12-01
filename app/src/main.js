@@ -1622,7 +1622,7 @@ async function showVersion() {
         dismissed.clear();
         const r = await checkUpdate(true);
         if (r === 'latest') verdict = '已是最新';
-        else if (r === 'no-package') verdict = '暂无安装包';
+        else if (r === 'no-package') verdict = '';
         else if (r === 'no-server') { verdict = '没配更新服务器'; tone = 'bad'; }
         else if (r === 'error') { verdict = '检查失败'; tone = 'bad'; }
         else verdict = '';

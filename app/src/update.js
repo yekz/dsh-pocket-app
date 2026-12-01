@@ -1,4 +1,4 @@
-// 版本更新：从「明天見」服务器取 update.json，比版本号，提示下载安装。
+// 版本更新：从 GitHub Release 取 update.json，比版本号，提示下载安装。
 // 校验放在 Rust 侧做（WebView 的 origin 是 tauri://localhost，直接 fetch 会被 CORS 拦）。
 
 const invoke = window.__TAURI__?.core?.invoke ?? (() => Promise.reject(new Error('不在 Tauri 里运行')));
@@ -12,7 +12,7 @@ try {
   updaterCheck = null;
 }
 
-/** 更新清单地址；构建时可用 VITE_UPDATE_URL 覆盖，运行时可用 localStorage 覆盖（调试用）。 */
+/** 更新清单地址：构建时从 .env 烘进来，运行时只认这一处。 */
 const DEFAULT_MANIFEST = import.meta.env.VITE_UPDATE_URL || '';
 
 let currentVersion = '';
@@ -87,7 +87,7 @@ function note(text, bad = false) {
 
 /** 返回 { latest, url, notes, size } 或 null（没有更新 / 未配置）。 */
 async function fetchManifest() {
-  const url = localStorage.getItem('dsh-pocket.updateUrl') || DEFAULT_MANIFEST;
+  const url = DEFAULT_MANIFEST;
   if (!url) return null;
   const raw = await invoke('fetch_text', { url, timeoutMs: 8000 });
   const data = JSON.parse(raw);
@@ -154,12 +154,11 @@ export async function checkUpdate(manual = false) {
       if (manual) quietNote('已是最新版本', 'ok');
       return 'latest';
     }
-    // 清单里没有本平台的包，就不该提示「有更新」——那只是别的平台发了版（上游 ebd5b32）。
-    // 同样收掉旧按钮，避免上一次留下的下载按钮继续挂着。
+    // 清单里没有本平台的包：别的平台发了版，这台设备用不上。
+    // 不提醒、不挂按钮——反复说「有新版本但没包」只是打扰。收掉上一次留下的按钮。
     if (!info.file) {
       lastSeenVersion = '';
       if (updateBtn) { updateBtn.remove(); updateBtn = null; }
-      if (manual) quietNote(`新版本 ${info.latest} 暂时没有这台设备的安装包`, 'ok');
       return 'no-package';
     }
     // 自动检查命中更新：直接弹窗，比角落里一行字更难被错过。

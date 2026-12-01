@@ -2075,7 +2075,8 @@ class NativeShell(
             val info = parseUpdate(text)
             if (info == null) {
               UpdateDialog.UpdateResult(false, error = "更新清单缺少版本信息")
-            } else if (compareVersion(info.latest, bootstrap.version) > 0) {
+            } else if (compareVersion(info.latest, bootstrap.version) > 0 && info.url.isNotBlank()) {
+              // 有新版本但清单里没有安卓包：静默当作没更新，不弹「发现新版本」框。
               UpdateDialog.UpdateResult(true, info = info)
             } else {
               UpdateDialog.UpdateResult(true)
