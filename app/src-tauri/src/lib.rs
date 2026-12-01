@@ -8630,6 +8630,18 @@ html.pd-ncred #__pocket_credits,html.pd-ncred #__pocket_cmask{display:none!impor
 .pr-stitle{font:600 15px/1.3 var(--pd-sans);color:var(--bar-ink)}
 .pr-time{font:10px/1 var(--pd-mono);color:var(--bar-dim);font-variant-numeric:tabular-nums;margin-left:8px}
 .pr-cnt{margin-left:auto;font:10px/1 var(--pd-mono);color:var(--bar-dim);font-variant-numeric:tabular-nums}
+/* OpenCode Go 三窗口额度：读积分快照的 goQuota，缺字段整节隐藏。 */
+.pr-go-rings{display:flex;gap:10px;padding:2px 0 4px}
+.pr-go-item{flex:1 1 0;min-width:0;text-align:center}
+.pr-go-ring{--go-tone:var(--bar-clay);position:relative;width:56px;height:56px;margin:0 auto 6px;border-radius:50%;background:conic-gradient(var(--go-tone) calc(var(--p,0) * 1%), var(--bar-line) 0)}
+.pr-go-ring[data-level="high"]{--go-tone:var(--bar-wan)}
+.pr-go-ring[data-level="limited"]{--go-tone:var(--bar-off)}
+.pr-go-ring::before{content:"";position:absolute;inset:6px;border-radius:50%;background:var(--bar-solid)}
+.pr-go-num{position:relative;z-index:1;display:inline-block;margin-top:14px;font:600 13px/1 var(--pd-sans);color:var(--bar-ink);font-variant-numeric:tabular-nums}
+.pr-go-label{font:500 11px/1.4 var(--pd-sans);color:var(--bar-ink)}
+.pr-go-reset{font:10px/1.3 var(--pd-mono);color:var(--bar-dim);font-variant-numeric:tabular-nums}
+.pr-go-alert{margin-top:6px;padding:5px 7px;border-radius:5px;font:10px/1.4 var(--pd-sans);color:var(--bar-off);background:color-mix(in srgb, var(--bar-off) 12%, transparent)}
+
 #__pocket_artifacts .pa-row{display:flex;align-items:baseline;gap:6px;padding:6px 0;border-top:1px solid var(--bar-line)}
 /* 文件名是可点下载链接：点一下浏览器按 content-disposition 存到系统下载目录。 */
 #__pocket_artifacts .pa-name{flex:1 1 auto;min-width:0;overflow:hidden;text-overflow:ellipsis;white-space:nowrap;font:12.5px/1.3 var(--pd-sans);color:var(--bar-clay);text-decoration:none;-webkit-tap-highlight-color:transparent}
@@ -9552,10 +9564,22 @@ const REMOTE_FACADE_JS: &str = r#"
   rCredits.appendChild(rCreditsBody);
   rBody.appendChild(rCredits);
 
+  // 三窗口额度：与积分同级的一节，读快照的 goQuota；没有就整节隐藏。
+  var rGoQuota = document.createElement('div');
+  rGoQuota.className = 'pr-sec pr-go';
+  rGoQuota.style.display = 'none';
+  rGoQuota.appendChild(text('div', 'pr-dash'));
+  var rGoHead = text('div', 'pr-srow');
+  rGoHead.appendChild(text('span', 'pr-stitle', 'OpenCode Go 额度'));
+  rGoQuota.appendChild(rGoHead);
+  var rGoBody = text('div', 'pr-go-body');
+  rGoQuota.appendChild(rGoBody);
+
   /** 重建正文时先把两块同级章节挂回去：清 rBody 会把它们一起清掉。 */
   function resetBody() {
     rBody.textContent = '';
     rBody.appendChild(aBox);
+    rBody.appendChild(rGoQuota);
     rBody.appendChild(rCredits);
   }
 
@@ -9649,6 +9673,29 @@ const REMOTE_FACADE_JS: &str = r#"
    * 每 2 秒清空重画一次会让正在滚的列表跳回原位、几十个节点重建还会卡。
    */
   var rRows = { sum: [], groups: [] };
+  /** 三圆环只在快照带完整 goQuota 时画；缺字段消费方整节隐藏，不画假 0。 */
+  function buildGoQuota(quota) {
+    rGoBody.textContent = '';
+    var rings = text('div', 'pr-go-rings');
+    for (var qi = 0; qi < quota.windows.length; qi++) {
+      var w = quota.windows[qi] || {};
+      var percent = Math.min(100, Math.max(0, Number(w.percent) || 0));
+      var item = text('div', 'pr-go-item');
+      var ring = text('div', 'pr-go-ring');
+      ring.style.setProperty('--p', String(percent));
+      if (w.level && w.level !== 'ok') ring.setAttribute('data-level', w.level);
+      ring.appendChild(text('span', 'pr-go-num', Math.round(percent) + '%'));
+      item.appendChild(ring);
+      item.appendChild(text('div', 'pr-go-label', w.label || ''));
+      item.appendChild(text('div', 'pr-go-reset', w.resetText || ''));
+      rings.appendChild(item);
+    }
+    rGoBody.appendChild(rings);
+    if (quota.monthlyHigh === true) {
+      var monthly = quota.windows[2] || {};
+      rGoBody.appendChild(text('div', 'pr-go-alert', '月度额度已用 ' + Math.round(Number(monthly.percent) || 0) + '%'));
+    }
+  }
   function buildCredits(data) {
     var totals = data.totals || {};
     var groups = data.groups || [];
@@ -9750,6 +9797,8 @@ const REMOTE_FACADE_JS: &str = r#"
     // 但重画都在这里发生——不另起一个定时器，省得开合抽屉时两处状态对不上。
     renderArtifacts();
     var data = window.__DCC_CREDITS__;
+    var quotaObj = data && data.goQuota;
+    var quotaStr = quotaObj ? JSON.stringify(quotaObj) : '';
     var nat = nativeRight();
     if (nat) {
       // 真原生面板才是可见的那一份：整份快照推过去，页面这边一个节点都不碰。
@@ -9773,6 +9822,7 @@ const REMOTE_FACADE_JS: &str = r#"
       rSig = '';
       rCreditsTime.textContent = '';
       resetBody();
+      rGoQuota.style.display = 'none';
       var empty = text('div', 'pr-empty');
       empty.appendChild(document.createTextNode('还没有读到积分数据。'));
       empty.appendChild(document.createElement('br'));
@@ -9783,7 +9833,7 @@ const REMOTE_FACADE_JS: &str = r#"
     // 滚动期间这一拍直接跳过：2 秒一次的重排叠在惯性滚动上，手感就是「卡」。
     if (Date.now() - rScrollAt < R_SCROLL_HOLD_MS) return;
     var at = data.at || 0;
-    var sig = at + '|' + (data.status || '');
+    var sig = at + '|' + (data.status || '') + '|Q:' + quotaStr;
     if (sig === rSig) return;
     var rebuilt = !rRows.sum.length;
     if (!rebuilt) {
@@ -9798,6 +9848,12 @@ const REMOTE_FACADE_JS: &str = r#"
     rSig = sig;
     buildCredits(data);
     patchCredits(data);
+    if (quotaStr && Array.isArray(quotaObj.windows) && quotaObj.windows.length === 3) {
+      buildGoQuota(quotaObj);
+      rGoQuota.style.display = '';
+    } else {
+      rGoQuota.style.display = 'none';
+    }
   }
 
   // 安卓原生壳的顶栏/底栏是原生 View，页面 CSS 藏不到它们：请原生让位。

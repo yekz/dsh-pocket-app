@@ -1,6 +1,9 @@
 package com.yekz.dshpocket.native
 
 import android.content.Context
+import android.graphics.Canvas
+import android.graphics.Paint
+import android.graphics.RectF
 import android.graphics.drawable.GradientDrawable
 import android.net.Uri
 import android.text.SpannableString
@@ -202,8 +205,9 @@ class RightDrawerView(context: Context, private val shell: ShellActions) : Frame
     // 时间戳单独更新，不牵动列表。
     val totals = data?.optJSONObject("totals")
     val totalsStr = if (totals == null) "" else totals.toString()
+    val quotaStr = data?.optJSONObject("goQuota")?.toString() ?: ""
     val sig = totalsStr + "|" + (data?.optJSONArray("groups")?.toString() ?: "") +
-      "|" + (data?.let { str(it, "status") } ?: "") + "|A:" + artifactsSig + gitSig +
+      "|" + (data?.let { str(it, "status") } ?: "") + "|Q:" + quotaStr + "|A:" + artifactsSig + gitSig +
       "|E:" + hostError + "|N:" + nodata
     if (sig == signature) {
       // 内容没变也要刷新两块标题行的时间，否则时间会冻在上一次重画那一刻。
@@ -234,6 +238,12 @@ class RightDrawerView(context: Context, private val shell: ShellActions) : Frame
     } else {
       body.addView(divider())
       body.addView(creditsSection(data!!, totals))
+      val quota = data!!.optJSONObject("goQuota")
+      val quotaSection = if (quota != null) goQuotaSection(quota) else null
+      if (quotaSection != null) {
+        body.addView(divider())
+        body.addView(quotaSection)
+      }
     }
     scroll.post { scroll.scrollTo(0, keepY) }
   }
@@ -727,6 +737,100 @@ class RightDrawerView(context: Context, private val shell: ShellActions) : Frame
     return row
   }
 
+
+  /** OpenCode Go 三窗口额度：只在快照带完整 windows 时画，缺字段就不画这一节。 */
+  private fun goQuotaSection(quota: JSONObject): View? {
+    val windows = quota.optJSONArray("windows") ?: return null
+    if (windows.length() != 3) return null
+    val box = LinearLayout(context).apply {
+      orientation = LinearLayout.VERTICAL
+      setPadding(Theme.dp(context, 12f), 0, 0, 0)
+    }
+    box.addView(dash())
+    box.addView(sectionHead("OpenCode Go 额度", Theme.text(context, 12f, p.muted, Theme.Face.MONO), "", 12f))
+    val ringRow = LinearLayout(context).apply { orientation = LinearLayout.HORIZONTAL }
+    for (i in 0 until windows.length()) {
+      val w = windows.optJSONObject(i) ?: continue
+      val raw = optNum(w, "percent")
+      val percent = if (raw.isNaN()) 0.0 else raw.coerceIn(0.0, 100.0)
+      val arcColor = when (str(w, "level")) {
+        "limited" -> p.blocked
+        "high" -> p.clayDeep
+        else -> p.clay
+      }
+      val col = LinearLayout(context).apply {
+        orientation = LinearLayout.VERTICAL
+        gravity = Gravity.CENTER_HORIZONTAL
+      }
+      col.layoutParams = LinearLayout.LayoutParams(0, LinearLayout.LayoutParams.WRAP_CONTENT, 1f)
+      col.addView(QuotaRingView(context, percent, p.line, arcColor, p.ink))
+      val label = Theme.text(context, 11f, p.ink, Theme.Face.SANS)
+      label.text = str(w, "label")
+      label.gravity = Gravity.CENTER
+      col.addView(label)
+      val reset = Theme.text(context, 10f, p.muted, Theme.Face.MONO)
+      reset.text = str(w, "resetText")
+      reset.gravity = Gravity.CENTER
+      col.addView(reset)
+      ringRow.addView(col)
+    }
+    box.addView(ringRow)
+    if (quota.optBoolean("monthlyHigh")) {
+      val raw = optNum(windows.optJSONObject(2), "percent")
+      val pct = if (raw.isNaN()) 0 else raw.toInt()
+      val alert = Theme.text(context, 11f, p.blocked, Theme.Face.SANS)
+      alert.text = "月度额度已用 $pct%"
+      alert.setPadding(Theme.dp(context, 6f), Theme.dp(context, 4f), Theme.dp(context, 6f), Theme.dp(context, 4f))
+      box.addView(alert, LinearLayout.LayoutParams(
+        LinearLayout.LayoutParams.WRAP_CONTENT, LinearLayout.LayoutParams.WRAP_CONTENT,
+      ).apply { topMargin = Theme.dp(context, 6f) })
+    }
+    return box
+  }
+
+  /** 单个圆环：轨道 + 已用弧 + 圆心百分比，固定 56dp。 */
+  private class QuotaRingView(
+    context: Context,
+    private val percent: Double,
+    track: Int,
+    arc: Int,
+    ink: Int,
+  ) : View(context) {
+    private val stroke = Theme.dp(context, 6f).toFloat()
+    private val trackPaint = Paint(Paint.ANTI_ALIAS_FLAG).apply {
+      style = Paint.Style.STROKE
+      color = track
+      strokeWidth = this@QuotaRingView.stroke
+    }
+    private val arcPaint = Paint(Paint.ANTI_ALIAS_FLAG).apply {
+      style = Paint.Style.STROKE
+      color = arc
+      strokeWidth = this@QuotaRingView.stroke
+    }
+    private val textPaint = Paint(Paint.ANTI_ALIAS_FLAG).apply {
+      color = ink
+      textAlign = Paint.Align.CENTER
+      textSize = Theme.dp(context, 13f).toFloat()
+    }
+
+    override fun onMeasure(widthMeasureSpec: Int, heightMeasureSpec: Int) {
+      val size = Theme.dp(context, 56f)
+      setMeasuredDimension(size, size)
+    }
+
+    override fun onDraw(canvas: Canvas) {
+      val cx = width / 2f
+      val cy = height / 2f
+      val radius = (minOf(width, height) - stroke) / 2f
+      canvas.drawCircle(cx, cy, radius, trackPaint)
+      val sweep = 360f * (percent / 100.0).toFloat()
+      if (sweep > 0f) {
+        canvas.drawArc(RectF(cx - radius, cy - radius, cx + radius, cy + radius), -90f, sweep, false, arcPaint)
+      }
+      val text = "${percent.toInt()}%"
+      canvas.drawText(text, cx, cy - (textPaint.descent() + textPaint.ascent()) / 2f, textPaint)
+    }
+  }
   private fun note(text: String): View = Theme.text(context, 11f, p.faint, Theme.Face.SANS).apply {
     this.text = text
     // 左 padding 为 0：与所属章节的标题贴齐，右 12dp 留边。

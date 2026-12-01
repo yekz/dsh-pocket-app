@@ -2125,6 +2125,31 @@ fn facade_right_drawer_reads_credits_snapshot() {
     );
 }
 
+
+/// App 右侧栏的三窗口额度来自积分快照的 goQuota 字段，缺字段就整节隐藏。
+#[test]
+fn facade_right_drawer_reads_go_quota() {
+    assert!(
+        REMOTE_FACADE_JS.contains("data.goQuota"),
+        "额度只能读积分快照里的 goQuota，抽屉不自己拉接口"
+    );
+    assert!(
+        REMOTE_FACADE_JS.contains("function buildGoQuota("),
+        "要有独立的三圆环构建函数，别和积分列表混在一起"
+    );
+    assert!(
+        REMOTE_FACADE_JS.contains("rGoQuota.style.display = 'none'"),
+        "读不到额度时整节隐藏，不画空卡或假 0"
+    );
+    assert!(
+        REMOTE_FACADE_JS.contains("'|Q:' + quotaStr") && REMOTE_FACADE_JS.contains("quotaStr"),
+        "额度变化要进重画签名，否则圆环会停在旧读数"
+    );
+    assert!(
+        REMOTE_FACADE_CSS.contains(".pr-go-ring{") && REMOTE_FACADE_CSS.contains(".pr-go-rings{"),
+        "三圆环要有独立样式，不复用积分表格类名"
+    );
+}
 /// 面板内容只建一次：快照每 2 秒换一个新 `at`，整块清空重画会让正在滚的列表跳一下，
 /// 节点多了还会卡。所以节点留着、只改文字，滚动期间干脆跳过这一拍。
 #[test]
