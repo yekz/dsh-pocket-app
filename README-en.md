@@ -8,7 +8,7 @@
   <img src="docs/assets/hero.png" alt="DSH Pocket: desktop split screen and mobile sessions" width="100%">
 </p>
 
-> Run DSH on your computer. Connect from your phone or desktop. Manage several machines from one client: LAN first, relay and Tailcat as fallback, and back to LAN when you get home.
+> A native rebuild of the full DSH session flow, with every tool card redrawn. Progress for every running session and the current one, all at a glance.
 
 <p align="center">
   <a href="https://github.com/yekz/dsh-pocket-app/actions/workflows/test.yml"><img src="https://github.com/yekz/dsh-pocket-app/actions/workflows/test.yml/badge.svg" alt="Test"></a>

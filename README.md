@@ -8,7 +8,7 @@
   <img src="docs/assets/hero.png" alt="DSH Pocket：桌面多机分屏与手机端会话" width="100%">
 </p>
 
-> 电脑上跑着 DSH，手机和桌面都能连上它。一个客户端管多台电脑：内网优先，中转与 Tailcat 兜底，回到家自动切回内网。
+> 原生复刻 DSH 完整会话流，重绘每一种工具卡。进行中的会话与当前会话的进度，一眼看清。
 
 <p align="center">
   <a href="https://github.com/yekz/dsh-pocket-app/actions/workflows/test.yml"><img src="https://github.com/yekz/dsh-pocket-app/actions/workflows/test.yml/badge.svg" alt="Test"></a>
