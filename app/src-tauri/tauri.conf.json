@@ -30,6 +30,14 @@
       "csp": null
     }
   },
+  "plugins": {
+    "updater": {
+      "pubkey": "dW50cnVzdGVkIGNvbW1lbnQ6IG1pbmlzaWduIHB1YmxpYyBrZXk6IDZFNEUxRkMwNDMxMzQ1RDcKUldUWFJSTkR3QjlPYmdnSzdPZ3V2YlFPZEo0UC9CV1NYNUowb0ovL3I4QUYwVWRnSktIb2xxWTEK",
+      "endpoints": [
+        "https://github.com/yekz/dsh-pocket-app/releases/latest/download/update.json"
+      ]
+    }
+  },
   "bundle": {
     "active": true,
     "targets": "all",

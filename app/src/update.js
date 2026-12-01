@@ -3,6 +3,15 @@
 
 const invoke = window.__TAURI__?.core?.invoke ?? (() => Promise.reject(new Error('不在 Tauri 里运行')));
 
+/** 桌面端更新走 Tauri 签名插件；安卓端插件不支持，仍用系统下载器。 */
+let updaterCheck = null;
+try {
+  const mod = await import('@tauri-apps/plugin-updater');
+  updaterCheck = mod.check;
+} catch {
+  updaterCheck = null;
+}
+
 /** 更新清单地址；构建时可用 VITE_UPDATE_URL 覆盖，运行时可用 localStorage 覆盖（调试用）。 */
 const DEFAULT_MANIFEST = import.meta.env.VITE_UPDATE_URL || '';
 
@@ -101,14 +110,19 @@ export async function downloadAndInstall(info) {
   }
   note(`正在下载新版本 ${info.latest}…`);
   try {
-    // 交给系统打开链接：Android 上是 ACTION_VIEW → 系统下载器拉 .apk 再拉起安装界面
-    //（只需用户点一下「安装」）；桌面端则是浏览器下载 dmg/exe，用户自己覆盖安装。
+    if (updaterCheck && !(await isAndroid())) {
+      // 桌面端：插件下载并验签后再安装，签名不对会抛错，不会落到系统下载器。
+      const update = await updaterCheck();
+      if (!update) { note('已是最新版本'); return; }
+      await update.downloadAndInstall();
+      note(`${info.latest} 已下载并安装，重启后生效。`);
+      return;
+    }
+    // 安卓端 updater 插件不支持，交给 ACTION_VIEW → 系统下载器拉 .apk。
     await invoke('open_external', { url: info.file.url });
-    note(await isAndroid()
-      ? `已交给系统下载 ${info.latest}，下载完成后点「安装」即可。`
-      : `已打开 ${info.latest} 的下载链接，下载后覆盖安装即可。`);
+    note(`已交给系统下载 ${info.latest}，下载完成后点「安装」即可。`);
   } catch (err) {
-    note(`打不开下载地址：${err}`, true);
+    note(`下载或校验失败：${err}`, true);
   }
 }
 

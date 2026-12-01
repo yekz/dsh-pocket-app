@@ -9906,6 +9906,13 @@ pub fn run() {
 
     tauri::Builder::default()
         .plugin(tauri_plugin_opener::init())
+        .setup(|app| {
+            // updater 插件只支持桌面端；安卓走系统应用市场，不在这里检查更新。
+            #[cfg(desktop)]
+            app.handle()
+                .plugin(tauri_plugin_updater::Builder::new().build())?;
+            Ok(())
+        })
         .manage(shared.clone())
         .invoke_handler(tauri::generate_handler![
             list_servers,

@@ -2,7 +2,9 @@
   "name": "dsh-pocket-app",
   "private": true,
   "version": "0.3.292",
-  "dshPocket": { "minPlugin": "2.12.11" },
+  "dshPocket": {
+    "minPlugin": "2.12.11"
+  },
   "type": "module",
   "scripts": {
     "dev": "vite",
@@ -18,6 +20,7 @@
     "win": "tauri build --bundles nsis && node ../tools/clean-build.mjs --collect"
   },
   "dependencies": {
+    "@tauri-apps/plugin-updater": "^2.14.1",
     "jsqr": "^1.4.0"
   },
   "devDependencies": {
