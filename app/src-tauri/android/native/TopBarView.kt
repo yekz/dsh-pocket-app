@@ -173,9 +173,9 @@ class TopBarView(activity: Activity, private val shell: ShellActions) : FrameLay
     val p = Theme.palette(context)
     setBackgroundDrawable(topBarBackground(p))
     title.setTextColor(p.ink)
-    // 原生模式：延时与网速移到聊天页统计行，顶栏只留标题与副标题。
-    // 网页模式：顶栏恢复线路读数，聊天页不显示，读数回到这里。
-    meta.visibility = if (bootstrap.viewMode == "native") View.GONE else View.VISIBLE
+    // 顶栏不再显示线路延时与网速：原生模式有聊天页统计行，网页模式没有 App 底栏，
+    // 这块读数只是占位。切模式仍走标题组的点击，不依赖这里。
+    meta.visibility = View.GONE
     setBusy(shell.chatBusy)
     subtitle.text = promptHint
     subtitle.visibility = if (promptHint.isEmpty()) View.GONE else View.VISIBLE

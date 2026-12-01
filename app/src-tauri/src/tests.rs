@@ -3332,6 +3332,22 @@ fn grid_exit_target_resolves_clicked_cell() {
     );
 }
 
+/// 安卓顶栏不再显示网络延时与网速：网页模式没有 App 底栏，左侧这块纯属占位。
+/// 模式切换仍走标题组，不能因为隐藏 meta 把入口一起藏掉。
+#[test]
+fn android_top_bar_never_shows_network_meta() {
+    let kt = include_str!("../android/native/TopBarView.kt");
+    assert!(
+        !kt.contains("meta.visibility = if (bootstrap.viewMode == \"native\") View.GONE else View.VISIBLE"),
+        "网页模式也不能显示顶栏网络延时块"
+    );
+    assert!(kt.contains("meta.visibility = View.GONE"), "顶栏 meta 必须恒隐藏");
+    assert!(
+        kt.contains("setOnClickListener { shell.toggleViewMode() }"),
+        "标题组仍是切原生/网页的入口"
+    );
+}
+
 // ---------- B0 代次基座：nav 身份变化才 bump，重连不 bump ----------
 
 #[test]
