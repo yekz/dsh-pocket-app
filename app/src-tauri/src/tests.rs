@@ -3243,6 +3243,93 @@ fn desktop_capability_grants_app_commands() {
     );
 }
 
+/// 桌面本地页的品牌位直接用 App 图标，不再画占位字母 d。
+#[test]
+fn local_page_uses_app_icon_instead_of_letter_mark() {
+    let html = include_str!("../../index.html");
+    assert!(
+        html.contains("src=\"/app-icon.png\""),
+        "顶栏与空态必须引用 App 图标"
+    );
+    assert!(
+        !html.contains("class=\"mark\" aria-hidden=\"true\">d<"),
+        "顶栏不再画 d 字标"
+    );
+    assert!(
+        !html.contains("class=\"session-mark\" aria-hidden=\"true\">d<"),
+        "空态不再画 d 字标"
+    );
+}
+
+/// 分屏 / 会话全览每格的注入底栏都要有退出键，点哪一格就退出整套布局并落到那格会话。
+#[test]
+fn grid_exit_button_is_wired_into_injected_bar() {
+    let src = source().replace("\\\"", "\"");
+    assert!(
+        src.contains("id=\"__pocket_grid_exit\""),
+        "底栏模板必须输出退出键"
+    );
+    assert!(
+        src.contains("dshpocket://exit-grid?label="),
+        "退出键走 on_navigation 已有协议口，不新增命令"
+    );
+    assert!(
+        src.contains("\"exit-grid\" =>"),
+        "on_navigation 必须拦下 exit-grid 并在 Rust 侧复核 label"
+    );
+    assert!(
+        src.contains("pocketCurrentSession()"),
+        "点击那一刻才取当前会话，不能注入时烘死"
+    );
+    assert!(
+        src.contains("encodeURIComponent(sid)"),
+        "会话 id 必须编码进协议查询串"
+    );
+    assert!(
+        BAR_CSS.contains("html[data-pocket-split=\"1\"] #__pocket_bar .grid-exit")
+            && BAR_CSS.contains("html[data-pocket-cell=\"1\"] #__pocket_bar .grid-exit"),
+        "退出键只在分屏与全览两态显示"
+    );
+}
+
+#[test]
+fn grid_exit_target_resolves_clicked_cell() {
+    let shared: Shared = Arc::new(Mutex::new(AppState::default()));
+    let split_label = view_label("m1", "lan");
+    let ov = OverviewCell {
+        server_id: String::from("m2"),
+        channel: String::from("wan"),
+        session_id: String::from("s2"),
+        title: String::from("t"),
+    };
+    let ov_label = overview_label("m2", "wan", "s2");
+    {
+        let mut st = shared.lock().unwrap();
+        st.split.push(split_label.clone());
+        st.overview.push(ov);
+    }
+    let st = shared.lock().unwrap();
+    assert_eq!(
+        resolve_grid_exit_target(&st, &split_label, Some("s1")),
+        Some((String::from("m1"), String::from("lan"), String::from("s1"), String::new()))
+    );
+    assert_eq!(
+        resolve_grid_exit_target(&st, &ov_label, Some("s3")),
+        Some((String::from("m2"), String::from("wan"), String::from("s3"), String::new())),
+        "格内换过会话时 URL 的 sid 优先"
+    );
+    assert_eq!(
+        resolve_grid_exit_target(&st, &ov_label, Some("")),
+        Some((String::from("m2"), String::from("wan"), String::from("s2"), String::new())),
+        "全览格没带 sid 时回退该格注册的会话"
+    );
+    assert_eq!(
+        resolve_grid_exit_target(&st, "pocket-unknown-lan", Some("s1")),
+        None,
+        "不在当前布局内的 label 不能触发退出"
+    );
+}
+
 // ---------- B0 代次基座：nav 身份变化才 bump，重连不 bump ----------
 
 #[test]

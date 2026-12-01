@@ -211,14 +211,10 @@ body[data-view="settings"] .topbar { display: none; }
 }
 .topbar .spacer { flex: 1; }
 .app-title { margin: 0; font: 600 16px/1.25 var(--serif); letter-spacing: .01em; white-space: nowrap; }
+/* 顶栏品牌位直接用 App 图标，图标自带底色与圆角。 */
 .mark {
   width: 26px; height: 26px; flex: none;
-  display: grid; place-items: center;
-  border-radius: 8px;
-  background: var(--clay);
-  color: #fff;
-  font: 600 14px/1 var(--serif);
-  letter-spacing: .02em;
+  display: block; object-fit: contain;
 }
 /* 右侧按钮组：桌面端只有一个分屏键，窄屏收紧内边距，绝不折行 */
 .topbar .actions { display: flex; align-items: center; gap: 8px; flex: none; }
@@ -246,9 +242,7 @@ body[data-view="settings"] .topbar { display: none; }
 .session-inner { width: 100%; max-width: 340px; margin: auto; padding: 40px 20px 48px; text-align: center; }
 .session-mark {
   width: 46px; height: 46px; margin: 0 auto 16px;
-  display: grid; place-items: center; border-radius: 13px;
-  background: var(--clay); color: #fff;
-  font: 600 24px/1 var(--serif);
+  display: block; object-fit: contain;
 }
 .session-title { margin: 0 0 8px; font: 600 19px/1.35 var(--serif); letter-spacing: .01em; }
 .session-sub { margin: 0 0 22px; color: var(--muted); font-size: 13.5px; line-height: 1.65; }
