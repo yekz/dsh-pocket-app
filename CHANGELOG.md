@@ -1,4 +1,6 @@
-# [2.12.0](https://github.com/shaobeichen/dsh-pocket/compare/v2.11.0...v2.12.0) (2026-10-17)
+# [4.0.2](https://github.com/yekz/dsh-pocket-app/compare/app-v4.0.1...app-v4.0.2) (2026-12-02)
+
+> 本文件顶部为 App 仓版本。4.0.1 与 4.0.0 的发布说明见 [GitHub Releases](https://github.com/yekz/dsh-pocket-app/releases)。以下为拆仓前的插件仓历史记录。
 
 
 ### Bug Fixes
