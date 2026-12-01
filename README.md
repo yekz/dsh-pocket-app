@@ -1,4 +1,4 @@
-# dsh-pocket-app
+<h1 align="center"><img src="https://raw.githubusercontent.com/yekz/dsh-pocket-app/main/app/app-icon.svg" alt="DSH Pocket 图标" width="48" height="48" align="absmiddle"> dsh-pocket-app</h1>
 
 > DSH Pocket 的桌面与安卓客户端。电脑上跑着 DSH，手机和桌面都能连上它。一个客户端管多台电脑：内网优先，中转与 Tailcat 兜底，回到家自动切回内网。
 
