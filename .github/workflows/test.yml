@@ -29,6 +29,10 @@ jobs:
         run: npm ci
       - name: Build frontend
         working-directory: app
+        # 构建校验要求 VITE_UPDATE_URL；CI 不发包，用占位地址满足校验即可。
+        # 真实地址在 app/.env（不入库），只在本地发版时提供。
+        env:
+          VITE_UPDATE_URL: https://example.com/update.json
         run: npm run build
       - uses: dtolnay/rust-toolchain@stable
       - name: Run Rust unit tests
