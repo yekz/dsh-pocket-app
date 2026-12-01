@@ -1295,11 +1295,12 @@ class NativeShell(
     // 横屏整屏都给页面用：0.3.85 在横屏把 #__pocket_top 整个 display:none 掉，
     // 因为那时正文已经是电脑版布局，机器名与延时没有位置也不该抢高度。
     topBar?.visibility = topBarVisibility()
-    // 首屏态顶栏说的是「哪台电脑」，不是刚退回来的那条会话标题。
-    val viewingSession = chatView?.open == true
-    val title = if (viewingSession) sessionTitle() else null
+    // 原生首屏还没进会话，顶栏说「哪台电脑」；聊天页开着或网页模式正在看某条会话，
+    // 就跟着显示会话名。网页模式没有 chatView，单靠它判会把标题永远停在机器名。
+    val inSession = chatView?.open == true || bootstrap.viewMode != "native"
+    val title = if (inSession) sessionTitle() else null
     // 计划徽标跟当前会话行走：切会话后旧行的 active 不能留在顶栏。
-    val planActive = viewingSession && currentSessionId.isNotEmpty() &&
+    val planActive = inSession && currentSessionId.isNotEmpty() &&
       sessionRow(currentSessionId)?.planActive == true
     topBar?.setPlanMode(planActive)
     topBar?.render(bootstrap, statuses, title, snapshotPlatform(), currentServerId, promptHint)

@@ -3332,6 +3332,32 @@ fn grid_exit_target_resolves_clicked_cell() {
     );
 }
 
+/// 安卓原生壳把注入的底栏整体隐藏了，就不能再给 body 留一条底部空白。
+/// 这条空白原先是给 App 底栏让位的，底栏移到原生层之后页面底部只剩一条白带。
+#[test]
+fn native_shell_css_removes_injected_bar_reservation() {
+    let src = include_str!("lib.rs");
+    assert!(
+        src.contains("body{padding-bottom:0!important}"),
+        "原生壳里底栏已隐藏，body 不能再为它留底部空白"
+    );
+    assert!(
+        src.contains("html{--pocket-bar-h:0px!important}"),
+        "JS 会把 --pocket-bar-h 写成 inline 40px，要用 !important 压回 0"
+    );
+}
+
+/// 网页模式顶栏要跟着当前会话显示会话名，不能只停在电脑名。
+/// 原生聊天页没开时仍按旧判据显示电脑名，首页不该挂着刚退回来的会话标题。
+#[test]
+fn android_top_bar_shows_session_title_in_web_mode() {
+    let kt = include_str!("../android/native/NativeShell.kt");
+    assert!(
+        kt.contains("val inSession = chatView?.open == true || bootstrap.viewMode != \"native\""),
+        "网页模式也算正在看会话，顶栏标题要取会话名"
+    );
+}
+
 /// 抽屉底部要有一颗紧挨日夜键的网页/原生切换键：顶栏入口在网页模式会被遮住，
 /// 抽屉是手机上唯一稳定的入口。模式权威在 Rust settings.json，抽屉只读 bootstrap
 /// 画图标、点击仍走壳已有的 toggleViewMode，不另造一条切换路径。

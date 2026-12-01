@@ -8389,6 +8389,10 @@ const NATIVE_SHELL_LOCAL_JS: &str = "document.documentElement.classList.add('nat
 #[cfg(mobile)]
 const NATIVE_SHELL_CSS: &str = r#"
 #__pocket_top,#__pocket_bar,#__pocket_live,#__pocket_drawer,#__pocket_mask{display:none!important}
+/* 底栏 DOM 已经隐藏，BAR_CSS 给 body 留的 40px 让位就成了纯白带。
+   --pocket-bar-h 由注入 JS 写成 inline 值，只有 !important 压得住。 */
+body{padding-bottom:0!important}
+html{--pocket-bar-h:0px!important}
 html.pd-open body > *{transform:none!important}
 /* 原生抽屉是覆盖层，另画在 WebView 之外：页面骨架一旦按 pd-dock 垫出 --pd-w，
    那一条内边距就是纯空白（抽屉本体已 display:none）。真机横屏左侧 320px 白条即此。
