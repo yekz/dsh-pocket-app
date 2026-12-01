@@ -1013,6 +1013,36 @@ fn session_for_page_load(st: &mut AppState, label: &str) -> Option<String> {
     take_pending(st, label)
 }
 
+/// 布局退出键的目标解析。label 必须属于当前生效的分屏 / 全览表，
+/// 页面自己伪造的 label 一律拒绝（铁律 10：不新增免认证入口）。
+/// 返回 (机器 id, 线路, 会话 id, 工作区)。会话优先取点击时从页面读到的 sid；
+/// 全览格没带 sid 时回退该格注册时的会话。
+#[cfg(desktop)]
+fn resolve_grid_exit_target(
+    st: &AppState,
+    label: &str,
+    session: Option<&str>,
+) -> Option<(String, String, String, String)> {
+    let ws = st.pending_workspaces.get(label).cloned().unwrap_or_default();
+    if is_overview_label(label) {
+        let cell = st.overview.iter().find(|c| pending_key(c) == label)?;
+        let sid = session
+            .filter(|s| !s.is_empty())
+            .unwrap_or(&cell.session_id)
+            .to_string();
+        if sid.is_empty() {
+            return None;
+        }
+        return Some((cell.server_id.clone(), cell.channel.clone(), sid, ws));
+    }
+    if !st.split.iter().any(|l| l == label) {
+        return None;
+    }
+    let (id, ch) = parse_view_label(label)?;
+    let sid = session.filter(|s| !s.is_empty())?.to_string();
+    Some((id, ch, sid, ws))
+}
+
 /// 广播线路状态——但只在**真的变了**的时候。
 ///
 /// 改前是 4 处各自 `let payload = status.clone(); app.emit(...)` 无条件全量推：
@@ -5467,7 +5497,7 @@ fn inject_bar(app: &AppHandle, shared: &Shared, webview: &tauri::Webview) {
     // 全览格 pocket-ov-{id}-{channel}-{hash} 从 st.overview 里按 label 找回 OverviewCell。
     // 退回 st.active 会让全览里每一格都画成「当前那台」的工具条。
     let label = webview.label().to_string();
-    let (servers, active_id, channel, status, snapshot, update, cell_label, closable) = {
+    let (servers, active_id, channel, status, snapshot, update, cell_label, grid_label, closable) = {
         let st = shared.lock().unwrap_or_else(|e| e.into_inner());
         let (id, ch, cell_label, closable) = if is_overview_label(&label) {
             match st.overview.iter().find(|c| pending_key(c) == label) {
@@ -5489,6 +5519,9 @@ fn inject_bar(app: &AppHandle, shared: &Shared, webview: &tauri::Webview) {
             };
             (id, ch, String::new(), false)
         };
+        // 退出键只在分屏 / 全览格里出现。单屏页的 label（main 或普通机器页）不带它，
+        // Rust 侧再复核一次 label 属于当前布局，页面伪造无效。
+        let in_layout = is_overview_label(&label) || st.split.iter().any(|l| l == &label);
         (
             st.servers.clone(),
             id,
@@ -5497,6 +5530,7 @@ fn inject_bar(app: &AppHandle, shared: &Shared, webview: &tauri::Webview) {
             st.sessions_snapshot.clone(),
             st.update_info.clone(),
             cell_label,
+            if in_layout { label.clone() } else { String::new() },
             closable,
         )
     };
@@ -5507,7 +5541,7 @@ fn inject_bar(app: &AppHandle, shared: &Shared, webview: &tauri::Webview) {
     let version = app.package_info().version.to_string();
     let script = control_bar(
         &servers, &active_id, &channel, &status, &origin, &snapshot, &update, &version,
-        &cell_label,
+        &cell_label, &grid_label,
     );
     // 分屏状态在页面生命周期里会变（进分屏 / 退分屏），而注入是幂等的
     // （`#__pocket_bar` 已存在就直接 return），所以状态不能只靠模板替换传进去。
@@ -5655,6 +5689,37 @@ fn open_view_labeled(
                         "list" => {
                             exit_split(&app, &shared);
                             hide_views(&app);
+                        }
+                        // 分屏 / 全览每格的退出键：退出整套布局，并把主窗口落到点下去的那格会话。
+                        "exit-grid" => {
+                            let clicked = want_label.clone().unwrap_or_default();
+                            let target = {
+                                let st = shared.lock().unwrap_or_else(|e| e.into_inner());
+                                resolve_grid_exit_target(&st, &clicked, want_session.as_deref())
+                            };
+                            if let Some((id, ch, sid, ws)) = target {
+                                // 先写导航权威：产物/SSE 订阅与抽屉都跟着这一格，
+                                // exit_split 按派生的 active 收拢时也不会落到别的机器。
+                                sync_nav_target_for_injected_session(&shared, &id, &sid, &ws, &ch);
+                                exit_split(&app, &shared);
+                                // 全览格 label 不在 st.split 里，不能靠 active 猜——显式留被点的那格。
+                                hide_views_except(&app, std::slice::from_ref(&clicked));
+                                if let Some(view) = app.get_webview(&clicked) {
+                                    let _ = view.show();
+                                    let _ = view.set_focus();
+                                    if let Some(window) = app.get_window("main") {
+                                        if let Ok(size) = window.inner_size() {
+                                            let s = size.to_logical::<f64>(window.scale_factor().unwrap_or(1.0));
+                                            let _ = view.set_position(LogicalPosition::new(0.0, 0.0));
+                                            let _ = view.set_size(LogicalSize::new(s.width, s.height));
+                                        }
+                                    }
+                                    // 退出后这格不再是全览/分屏格，把注入时挂的两枚标记清掉。
+                                    let _ = view.eval(r#"document.documentElement.removeAttribute('data-pocket-cell');var f=window.__pocketSetSplit;if(f)try{f(false)}catch(e){}"#);
+                                    let _ = view.eval(&open_session_js(&sid, &ws));
+                                }
+                                show_main(app);
+                            }
                         }
                         "switch" => {
                             if let Some(id) = want {
@@ -7421,6 +7486,8 @@ fn control_bar(
     version: &str,
     // 会话全览格自身的 label（普通页面为空）：决定要不要挂「关闭分区」键及其 href。
     cell_label: &str,
+    // 分屏 / 全览格的 label（单屏为空）：退出键靠它告诉 Rust 是从哪一格点的。
+    grid_label: &str,
 ) -> String {
     // 配色跟管理页同一套：奶油纸底 / 暖炭底由 prefers-color-scheme 切换，
     // 这里只引用变量，别在行内写死颜色（否则亮色 DSH 页面上会压一条黑带）。
@@ -7536,18 +7603,31 @@ stroke-width=\"1.7\" stroke-linecap=\"round\" stroke-linejoin=\"round\"><path d=
         format!("dshpocket://close-cell?label={}", esc_attr(cell_label)),
     );
 
+    // 布局退出键：只在分屏 / 全览格的底栏出现（CSS 按 data-pocket-* 切）。
+    // href 带格子 label；会话 id 由注入脚本在点击那一刻补上，不能在这里烘死。
+    let grid_btn = format!(
+        "<a class=\"gear grid-exit\" id=\"__pocket_grid_exit\" data-grid-label=\"{}\" \
+href=\"dshpocket://exit-grid?label={}\" title=\"退出分屏\" aria-label=\"退出分屏\">\
+<svg width=\"15\" height=\"15\" viewBox=\"0 0 24 24\" fill=\"none\" stroke=\"currentColor\" \
+stroke-width=\"1.7\" stroke-linecap=\"round\" stroke-linejoin=\"round\">\
+<path d=\"M9 4H4v5M15 4h5v5M9 20H4v-5M15 20h5v-5\"/></svg></a>",
+        esc_attr(grid_label),
+        esc_attr(grid_label),
+    );
+
     let html = format!(
         "<div class=\"pbl\">\
 <button class=\"gear\" id=\"__pocket_drawer_btn\" type=\"button\" title=\"工作区\" aria-label=\"工作区\">{drawer}</button>\
 <button class=\"gear\" id=\"__pocket_menu\" type=\"button\" title=\"侧边栏\" aria-label=\"侧边栏\">{menu}</button></div>\
 {live}\
 <div class=\"pbr\">\
-{close}\
+{grid}{close}\
 <button class=\"gear\" id=\"__pocket_right\" type=\"button\" title=\"右侧栏\" aria-label=\"右侧栏\">{panel}</button></div>",
         drawer = drawer_icon,
         menu = menu,
         panel = panel,
         live = live,
+        grid = grid_btn,
         close = close_btn,
     );
 
@@ -7820,6 +7900,17 @@ const INJECT_JS: &str = r#"
     btn.setAttribute('aria-disabled', closable ? 'false' : 'true');
     btn.classList.toggle('cell-close-off', !closable);
   };
+
+  // 布局退出键：会话 id 必须在点击那一刻从这一格页面读，不能注入时烘死——
+  // 用户可能在格内换过会话，格子的 OverviewCell.session_id 已经过期。
+  var gridExit = document.getElementById('__pocket_grid_exit');
+  if (gridExit) gridExit.addEventListener('click', function () {
+    var sid = '';
+    try { sid = pocketCurrentSession() || ''; } catch (e) {}
+    var label = gridExit.getAttribute('data-grid-label') || '';
+    gridExit.setAttribute('href', 'dshpocket://exit-grid?label=' + encodeURIComponent(label)
+      + '&session=' + encodeURIComponent(sid));
+  }, true);
 
   // 横屏：底栏上下两栏、DSH 视窗按 16:9 居中装箱。
   // 方向可能来自原生桥（点了横竖屏按钮），也可能是用户自己转了屏幕，两种都认。
@@ -8280,6 +8371,11 @@ html[data-pocket-cell="1"] #__pocket_bar .cell-close{display:inline-flex}
 /* 会话进行中：Rust 把 aria-disabled 推成 true，钩子加 cell-close-off；
    两层都落到「不吃点击」，避免关掉后又被下一轮同步补回来。 */
 #__pocket_bar .cell-close[aria-disabled="true"],#__pocket_bar .cell-close.cell-close-off{opacity:.32;pointer-events:none;cursor:default;color:var(--bar-dim)}
+
+/* 布局退出键：单屏不出现；分屏与全览每格都有，点哪格退哪格。 */
+#__pocket_bar .grid-exit{display:none}
+html[data-pocket-split="1"] #__pocket_bar .grid-exit,
+html[data-pocket-cell="1"] #__pocket_bar .grid-exit{display:inline-flex}
 
 :root{--bar-rail:56px;--pocket-bar-h:calc(40px + env(safe-area-inset-bottom,0px))}
 "#;
