@@ -2,13 +2,13 @@
 
 > DSH Pocket 的桌面与安卓客户端。电脑上跑着 DSH，手机和桌面都能连上它。一个客户端管多台电脑：内网优先，中转与 Tailcat 兜底，回到家自动切回内网。
 
-本仓是原 `dsh-pocket` 单仓拆分后留下的 App 主体。插件、relay 与积分插件已各自独立，安装包经 GitHub Release 分发。
+本仓是原 `dsh-pocket` 单仓拆分后留下的 App 主体。插件、relay 与积分插件已各自独立，安装包经 GitHub Release 分发。GitHub 仓名是 `dsh-pocket-app`，本地目录名沿用 `dsh-pocket`。
 
 ## 相关仓库
 
 本仓是四个独立仓之一，各自有 GitHub 页面：
 
-- **dsh-pocket-app（本仓）** — 桌面 Tauri 壳 / Android 原生壳
+- [dsh-pocket-app（本仓）](https://github.com/yekz/dsh-pocket-app) — 桌面 Tauri 壳 / Android 原生壳
 - [dsh-pocket-plugin](https://github.com/yekz/dsh-pocket-plugin) — DSH 宿主插件、设置页、代理
 - [dsh-pocket-relay](https://github.com/yekz/dsh-pocket-relay) — 自建中转服务端
 - [dsh-connect-credits](https://github.com/yekz/dsh-connect-credits) — 积分与界面样式插件
@@ -67,6 +67,16 @@ rustup target add aarch64-linux-android armv7-linux-androideabi i686-linux-andro
 ```
 
 > 三条 `export` 必须分三行写。写在同一行时 `$ANDROID_HOME` 在赋值前展开，`NDK_HOME` 变成 `/ndk/...`，Tauri 报「Android NDK invalid」。mac 与 android 构建不能并行。
+
+Windows 构建环境（本机实测口径）：
+
+```sh
+JAVA_HOME=E:\android-dev\jdk-17.0.21.0.2+1
+ANDROID_HOME=E:\android-dev\sdk
+NDK_HOME=E:\android-dev\sdk\ndk\27.0.12077973
+```
+
+另需把 `%JAVA_HOME%\bin` 与 `%ANDROID_HOME%\platform-tools` 加进 PATH。Windows 上 Tauri 创建 JNI 符号链接需要管理员权限或开发者模式，否则打包会在建链接时中断（Rust 编译本身可通过）。
 
 发版流程见 [docs/部署/发版流程.md](docs/部署/发版流程.md)。安装包走 GitHub Release，更新经 Tauri updater 验签。
 
