@@ -3332,6 +3332,32 @@ fn grid_exit_target_resolves_clicked_cell() {
     );
 }
 
+/// 抽屉底部要有一颗紧挨日夜键的网页/原生切换键：顶栏入口在网页模式会被遮住，
+/// 抽屉是手机上唯一稳定的入口。模式权威在 Rust settings.json，抽屉只读 bootstrap
+/// 画图标、点击仍走壳已有的 toggleViewMode，不另造一条切换路径。
+#[test]
+fn android_drawer_has_view_mode_toggle_next_to_theme() {
+    let drawer = include_str!("../android/native/DrawerView.kt");
+    assert!(
+        drawer.contains("FootButton(activity, theme, \"切换日夜主题\")"),
+        "抽屉底部仍要有日夜键，作为模式键的相邻锚点"
+    );
+    assert!(
+        drawer.contains("FootButton(activity, mode, \"切换网页/原生模式\")")
+            && drawer.contains("shell.toggleViewMode()"),
+        "抽屉底部要有模式键，点击走壳已有的 toggleViewMode"
+    );
+    assert!(
+        drawer.contains("modeGlyph?.setMode(shell.bootstrap.viewMode == \"native\")"),
+        "图标要随 bootstrap.viewMode 校正，不能停在冷启动状态"
+    );
+    let glyphs = include_str!("../android/native/Glyphs.kt");
+    assert!(
+        glyphs.contains("class ViewMode("),
+        "Glyphs 要有可翻面的网页/原生图标"
+    );
+}
+
 /// 安卓顶栏不再显示网络延时与网速：网页模式没有 App 底栏，左侧这块纯属占位。
 /// 模式切换仍走标题组，不能因为隐藏 meta 把入口一起藏掉。
 #[test]

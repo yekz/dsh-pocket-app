@@ -141,7 +141,7 @@ App 只走一条路径：原生 webview 加载远程页，再由 `lib.rs` 注入
 
 **右栏 Git 章节**：同一份产物快照的 `project.git` 带出当前会话工作树的 staged / changed 两组文件（`lib/project.mjs` 只读 `git status --porcelain=v1 -z`（porcelain 路径恒相对仓库根，`enrichGit` 换算成会话 cwd 相对路径，cwd 外不列），每组上限 50）。原生右栏把它画在积分节上方、产物节下方；每组按状态字符分色，点一行进 App 内预览，URL 带 `gitScope=staged|unstaged`，预览页据此拉 `GIT_DIFF_PATH` 看真实 git diff（旧文本取 HEAD / index，新文本取 index / 工作区文件，hunk 只由 `lib/native/diff.mjs` 生成）。网页立面不画这一节。取数失败只让 Git 节降级为一行说明，不牵动产物与积分。
 
-原生抽屉的下拉刷新在 `DrawerView` 顶层裁决：列表滚动容器不再自己认手势，`requestDisallowInterceptTouchEvent` 只放行会话行右滑归档，拦住 ScrollView 起滚后掐断父层拦截的那一下；下拉时列表、进行中区、底栏一起跟手。空快照期间的骨架行不再写死「点 ↻ 重试」：`lib.rs` 的 `collect_sessions_with` 逐线推 `sessionsProgress`（机器名、线路全称、序号、`phase`），Kotlin 按机器记进度，抽屉每秒只改那行文字、不重画列表。守卫 `test/guards/session-read-progress.test.js` 与 `test/guards/drawer-swipe-refresh.test.js` 钉住两条链路。
+原生抽屉的下拉刷新在 `DrawerView` 顶层裁决：列表滚动容器不再自己认手势，`requestDisallowInterceptTouchEvent` 只放行会话行右滑归档，拦住 ScrollView 起滚后掐断父层拦截的那一下；下拉时列表、进行中区、底栏一起跟手。空快照期间的骨架行不再写死「点 ↻ 重试」：`lib.rs` 的 `collect_sessions_with` 逐线推 `sessionsProgress`（机器名、线路全称、序号、`phase`），Kotlin 按机器记进度，抽屉每秒只改那行文字、不重画列表。守卫 `test/guards/session-read-progress.test.js` 与 `test/guards/drawer-swipe-refresh.test.js` 钉住两条链路。 抽屉底部工具键里网页/原生切换紧贴日夜键：网页模式没有 App 顶栏读数，顶栏那颗入口会被宿主顶栏遮住，手机上只能从抽屉切回原生；图标画当前模式，权威仍读 Rust settings.json 经 bootstrap 投影下来的 viewMode，点击只调壳已有的 toggleViewMode，不另造切换路径。
 
 ## 4. 关键链路
 

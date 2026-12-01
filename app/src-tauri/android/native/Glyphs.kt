@@ -318,6 +318,67 @@ object Glyphs {
   }
 
   /**
+   * 视图模式切换：图标画当前状态。原生画手机，网页画浏览器窗口。
+   *
+   * 与 [ThemeToggle] 同一套画法：两套形状各自完整，切换时整套换掉，
+   * 19dp 下也能一眼认出现在在哪一侧。[isNative] 由构造方给当前模式，
+   * [setMode] 只换形状；点击走壳的 toggleViewMode，本类不碰模式权威。
+   */
+  class ViewMode(
+    context: Context,
+    color: Int,
+    private var isNative: Boolean,
+    sizeDp: Float = 19f,
+    weightDp: Float = 1.8f,
+  ) : View(context) {
+
+    private val size = dp(context, sizeDp)
+    private val paint = strokePaint(color, size.toFloat(), weightDp)
+    private val dot = fillPaint(color)
+    private val toPx = Matrix().apply {
+      val k = size.toFloat() / 24f
+      setScale(k, k)
+    }
+    /** 窗口分隔线与手机听筒都先缩到像素，再和机身共用一个描边宽度。 */
+    private val browserBar = scaledPath("M3 9h18")
+    private val earpiece = scaledPath("M10.5 5h3")
+
+    private fun scaledPath(d: String): Path =
+      Path().also { PathParser.createPathFromPathData(d)?.transform(toPx, it) }
+
+    fun setMode(nextIsNative: Boolean) {
+      if (nextIsNative == isNative) return
+      isNative = nextIsNative
+      invalidate()
+    }
+
+    fun setColor(next: Int) {
+      paint.color = next
+      dot.color = next
+      invalidate()
+    }
+
+    override fun onMeasure(widthMeasureSpec: Int, heightMeasureSpec: Int) {
+      setMeasuredDimension(size, size)
+    }
+
+    override fun onDraw(canvas: Canvas) {
+      val s = scaleFor(size.toFloat())
+      if (isNative) {
+        // 手机：竖机身 + 听筒 + 底部圆点，和横竖屏那颗同一套机身比例。
+        canvas.drawRoundRect(RectF(7f * s, 2f * s, 17f * s, 22f * s), 2f * s, 2f * s, paint)
+        canvas.drawPath(earpiece, paint)
+        canvas.drawCircle(12f * s, 19f * s, 0.9f * s, dot)
+      } else {
+        // 窗口：外框 + 顶栏分隔线 + 左上角一个点，和手机轮廓明显不同。
+        canvas.drawRoundRect(RectF(3f * s, 4f * s, 21f * s, 20f * s), 2f * s, 2f * s, paint)
+        canvas.drawPath(browserBar, paint)
+        canvas.drawCircle(6f * s, 6.5f * s, 0.9f * s, dot)
+      }
+    }
+  }
+
+  /**
    * 横竖屏切换：一台手机 + 一道旋转箭头，手机朝哪个方向躺由 [landscape] 决定。
    *
    * 与 0.3.85 的 `ORIENT_JS` 里那颗按钮同一形状（`<rect rx=2>` + 两段弧箭头），

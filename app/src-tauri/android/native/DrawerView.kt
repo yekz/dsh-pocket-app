@@ -104,6 +104,9 @@ class DrawerView(private val activity: Activity, private val shell: ShellActions
   /** 日夜按钮的图标：画成「点下去会变成哪样」，切换后跟着翻面。 */
   private var themeGlyph: Glyphs.ThemeToggle? = null
 
+  /** 模式按钮的图标：画当前模式；点击乐观翻面，render 时按 bootstrap 校正。 */
+  private var modeGlyph: Glyphs.ViewMode? = null
+
   /** 长按武装的那一行：只控制归档图标的露出。 */
   private var armedRow: View? = null
 
@@ -245,6 +248,18 @@ class DrawerView(private val activity: Activity, private val shell: ShellActions
       FootButton(activity, theme, "切换日夜主题") { toggleTheme() },
       LinearLayout.LayoutParams(dp(HIT_DP), dp(HIT_DP)).apply { leftMargin = dp(2f) },
     )
+    // 模式切换紧跟日夜键：顶栏那颗在网页模式会被 DSH 自己的顶栏盖住，抽屉是稳定入口。
+    // 权威在 Rust settings.json，这里只读 bootstrap 画图标，点击走壳已有的 toggleViewMode。
+    modeGlyph = Glyphs.ViewMode(activity, p.muted, shell.bootstrap.viewMode == "native", 19f)
+    val mode = modeGlyph!!
+    foot.addView(
+      FootButton(activity, mode, "切换网页/原生模式") {
+        // 桥是异步的：先按目标翻面，写失败时下一次 render 会按权威状态校正回来。
+        mode.setMode(shell.bootstrap.viewMode != "native")
+        shell.toggleViewMode()
+      },
+      LinearLayout.LayoutParams(dp(HIT_DP), dp(HIT_DP)).apply { leftMargin = dp(2f) },
+    )
     // 选色入口：和设置页那条主题色行同一个弹窗，点一下直接弹，不用先翻设置页。
     foot.addView(
       FootButton(activity, Glyphs.Palette(activity, p.muted, 19f), "选择主题色") {
@@ -327,6 +342,8 @@ class DrawerView(private val activity: Activity, private val shell: ShellActions
    * 折叠状态不参与签名——折叠是本地视图状态，不该让它触发重画。
    */
   fun render(snapshot: SessionSnapshot) {
+    // 模式可以从顶栏或桥回调改；抽屉即使命中签名短路也要把图标校正到权威状态。
+    modeGlyph?.setMode(shell.bootstrap.viewMode == "native")
     // 同一份快照对象且壳派生状态没变就跳过：切会话时三处入口各调一次 render，
     // 每次都重算签名与重建 View。只看对象身份不够——currentSessionId / sessionsNote
     // 决定高亮与等待文案，乐观归档集合与空快照的地址簿也参与画面，变了必须重画。
