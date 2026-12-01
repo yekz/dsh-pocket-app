@@ -8311,12 +8311,6 @@ html[data-pocket-land="1"] #__pocket_bar .pbc{display:none!important}
 #__pocket_bar .gear:active{background:var(--bar-wash);color:var(--bar-clay)}
 @media (hover:hover){#__pocket_bar .gear:hover{background:var(--bar-current);color:var(--bar-ink)}}
 
-/* 左上角那颗是 DSH 自带的侧边栏开关，位置压在系统状态栏底下（真机 y≈11px）：
-   手指够不到，还一直挡着会话标题。底栏最左已经有同功能入口（更顺拇指、永远够得着），
-   手机端就把这颗藏掉。抽屉里那颗（_sidebarCol 内的 toggle）是抽屉自己的关闭按钮，
-   不能连带藏；桌面窗口也还要用它开关侧栏，所以按 data-pocket-desktop 排除出去。 */
-html:not([data-pocket-desktop]) [data-mobile-nav="frame"] > [class*="_leadingSeat"]{display:none!important}
-
 /* ---------- 横屏：没有底栏，左右两条竖栏 ---------- */
 html[data-pocket-land="1"] [data-sidebar-mask],html[data-pocket-land="1"] [class*="_drawerMask"],html[data-pocket-land="1"] [class*="_mask"][class*="PIRFFq"],html[data-pocket-land="1"] [class*="scrim"],html[data-pocket-land="1"] [class*="backdrop"]{display:none!important;backdrop-filter:none!important;-webkit-backdrop-filter:none!important;background:transparent!important}
 html[data-pocket-land="1"] #__pocket_bar{top:0;bottom:0;height:auto!important;background:transparent!important;border:0!important;padding:0!important;display:block!important;pointer-events:none;backdrop-filter:none!important;-webkit-backdrop-filter:none!important}

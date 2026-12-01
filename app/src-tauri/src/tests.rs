@@ -524,13 +524,15 @@ fn rightbar_toggle_reads_overlay_markers() {
     );
 }
 
-/// 手机左上角那颗 DSH 自带侧栏按钮压在状态栏下面（y≈11px）点不到，还会挡标题；
-/// 底栏最左已经有同功能入口，所以只在手机端藏掉 leadingSeat 那一颗。
-/// 桌面窗口还要用它，抽屉里那颗（_sidebarCol 内）是抽屉自己的关闭按钮，都不能动。
+/// 网页模式没有我们自己的底栏：必须保留 DSH 页面左上角的侧栏开关，
+/// 否则用户打不开左侧菜单。不要再恢复隐藏 leadingSeat 的 hack。
 #[test]
-fn leading_seat_toggle_hidden_on_mobile_only() {
+fn leading_seat_toggle_stays_visible_without_app_bar() {
     let rule = r#":not([data-pocket-desktop]) [data-mobile-nav="frame"] > [class*="_leadingSeat"]"#;
-    assert!(BAR_CSS.contains(rule), "手机端要藏掉 leadingSeat 里的侧栏按钮，且不能连带桌面端一起藏");
+    assert!(
+        !BAR_CSS.contains(rule),
+        "网页模式没有 App 底栏，必须保留 DSH 自带侧栏入口"
+    );
     assert!(
         !BAR_CSS.contains(r#"[class*="_sidebarCol"] [class*="_toggle"]"#),
         "抽屉里那颗 sideBar toggle 是抽屉自己的关闭按钮，不能一起藏"
