@@ -1,6 +1,7 @@
 name: Test
 
-# push/PR 时只跑测试，不发版（发版走手动的 Release workflow）
+# push/PR 时只跑 App 壳门禁，不发版（发版走手动的 Release workflow）
+# 测试真源在 app/src-tauri/src/tests.rs（Rust），前端只做构建验收
 on:
   push:
     branches: [main]
@@ -17,6 +18,19 @@ jobs:
       - uses: actions/setup-node@v4
         with:
           node-version: 22
-      - run: npm ci
-      - run: npm run check
-      - run: npm run test:cov:gate
+      # Tauri 桌面壳在 Linux 上编译需要的系统库；仅构建前端时不需要，
+      # 但 cargo test --lib 会编译 tauri 依赖树，缺这些库会失败。
+      - name: Install system dependencies
+        run: |
+          sudo apt-get update
+          sudo apt-get install -y libwebkit2gtk-4.1-dev build-essential curl wget file libxdo-dev libssl-dev libayatana-appindicator3-dev librsvg2-dev
+      - name: Install frontend dependencies
+        working-directory: app
+        run: npm ci
+      - name: Build frontend
+        working-directory: app
+        run: npm run build
+      - uses: dtolnay/rust-toolchain@stable
+      - name: Run Rust unit tests
+        working-directory: app/src-tauri
+        run: cargo test --lib
