@@ -1,9 +1,8 @@
-# generate_handler 登记的命令清单，供守卫比对，不是运行时授权表。
-# 当前 capabilities/default.json 没有显式授予 remote-embed-panel；本地页命令按 Tauri 默认行为可达，
-# 原生路径走 JNI 的 *_inner，不经过这张表。
+# 桌面本地页可调用的 App 命令清单。capabilities/default.json 明确授予本表，
+# Tauri 2 的自定义命令不授予即拒绝。远程页拿不到 IPC，原生路径走 JNI 的 *_inner。
 [[permission]]
 identifier = "remote-embed-panel"
-description = "远程来源页面可调用的 App 命令（与本地页同一套地址簿/连接能力）。"
+description = "桌面本地页可调用的 App 命令（地址簿、连接、会话与视图能力）。"
 commands.allow = [
   "list_servers",
   "save_server",

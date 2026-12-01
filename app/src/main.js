@@ -1678,7 +1678,12 @@ try {
 } catch {
   /* 非 Tauri 环境下忽略 */
 }
-await refresh();
+// 单条命令失败不能让整页变成静态壳：后面还有全部按钮绑定。
+try {
+  await refresh();
+} catch (err) {
+  console.error('[boot] 首屏地址簿刷新失败，继续绑定交互', err);
+}
 // Rust 侧一启动就拉一轮所有机器的会话，但那一次 emit 可能早于本地页挂监听：
 // 这里主动取一次快照，抽屉第一次拉开就是全的（之后靠 pocket://sessions 增量）。
 // 原生聊天页的兜底链也要读这份快照——网页模式下 WebView 停在远程页、本地抽屉不开，
@@ -1861,7 +1866,11 @@ function toggleDrawer() {
 }
 
 // 会话页空态 → 打开抽屉挑电脑；「继续上次」只在有记录时出现。
-$('#sessionPick')?.addEventListener('click', openDrawer);
+$('#sessionPick')?.addEventListener('click', () => {
+  // 空地址簿先去设置页加电脑；有电脑才开抽屉挑会话。
+  if (!servers.length) openSettings();
+  else openDrawer();
+});
 $('#sessionResume')?.addEventListener('click', () => { void resumeLast(); });
 // 顶栏模式切换 + 原生聊天页的抽屉入口（和会话页底栏那颗等价）。
 $('#modeBtn')?.addEventListener('click', toggleMode);

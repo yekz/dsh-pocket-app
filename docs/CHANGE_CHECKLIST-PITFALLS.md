@@ -238,6 +238,8 @@
 
 **判据/姿势**：桌面浏览器打开 `app/index.html`（或临时桩掉 `window.__TAURI__`）就能在 console 看到那条 ReferenceError；启动路径上的辅助函数一律放模块顶层，别缩在渲染函数里。守卫 `test/guards/mobile-ia.test.js` 里有一条断言钉住 `platformClass` 必须是模块级定义。
 
+**第二次（2026-12-01，mac 4.0.1 桌面首启）**：现象同上，报错换成 `list_servers not allowed. Permissions associated with this command: remote-embed-panel`。`capabilities/default.json` 只留 `core:default` / `opener:default`，自定义命令一条都没授予；`permissions/remote-embed.toml` 的注释误判「本地页命令按 Tauri 默认行为可达」。Rust 侧 4 秒兜底 show 让静态页照常显示，更容易误判成样式问题。判据：dev 页挂全局 error 监听即可读到这条授权错误；守卫 `desktop_capability_grants_app_commands` 钉住 capability。姿势：Tauri 2 自定义命令必须显式授予；启动期 `await refresh()` 包 try/catch，按钮绑定不要排在 await 之后。
+
 ### 5.6 用 headless Chrome 截图验收手机版式，看到「右侧被切」
 
 - **现象**：`--headless --window-size=390,844 --screenshot=...` 截出来的图，卡片右边、胶囊、动作按钮全被切掉，看起来像布局溢出；量 DOM 却报 `vw=500 sw=500`。

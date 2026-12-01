@@ -3231,6 +3231,18 @@ fn audit_l9_level_from_line_reads_fixed_tag_only() {
     );
 }
 
+/// 桌面本地页必须拿到自定义命令授权。
+/// 少这一条时 Tauri 拒绝 list_servers，main.js 顶层 await 中断，
+/// 首启整页按钮全部无响应（2026-12-01 实测）。
+#[test]
+fn desktop_capability_grants_app_commands() {
+    let caps = include_str!("../capabilities/default.json");
+    assert!(
+        caps.contains("remote-embed-panel"),
+        "capabilities/default.json 必须授予 remote-embed-panel，否则本地页所有自定义命令被拒绝"
+    );
+}
+
 // ---------- B0 代次基座：nav 身份变化才 bump，重连不 bump ----------
 
 #[test]
