@@ -64,7 +64,7 @@
 | --- | --- |
 | 前端构建 | `cd app && npm run build` |
 | Rust 测试 | `cd app/src-tauri && cargo test --lib` |
-| App 打包 | `cd app && npm run mac` / `npm run android`（环境变量见发版流程） |
+| App 打包 | `cd app && npm run mac` / `npm run android`（环境变量见发版流程）；Windows 为 `cd app && npm run win` |
 | 生成更新清单与签名 | `node tools/publish-update.mjs --dry-run`（需 `TAURI_SIGNING_PRIVATE_KEY`） |
 | 推代码 | `git push origin main`（Gitee）；`git push yekz main`（GitHub `dsh-pocket-app`） |
 
@@ -79,6 +79,8 @@
 - **安卓模拟器口径**：macOS 用 Android Studio 模拟器（AVD），不用 MuMu。Windows 实测机继续用 MuMu（`tools/mumu.mjs`、`127.0.0.1:16384`）。有无设备一律看 `adb devices`，发版门禁按铁律 21 走。
 - **远端**：`origin` = `git@gitee.com:yechonghuo/dsh-pocket.git`；`yekz` = `git@github.com:yekz/dsh-pocket-app.git`。安装包走 GitHub Release，不经自建分发站。
 - **桌面端差异**：Tauri 桌面壳只负责 UI 与更新；手机访问能力由本机插件提供。更新走 Tauri updater 插件验签，安卓端由系统下载器安装。
+- **Windows 打包**：`cd app && npm run win`，直接跑，不要先探测工具链。脚本是 `tauri build --bundles nsis && node ../tools/clean-build.mjs --collect`，产物为 `dist/dsh-pocket-windows-x64-setup.exe`。普通 PowerShell 里 cargo 不在 PATH，报错时按下一节注入 MSVC 环境即可；本机 VS 2022 BuildTools + Windows SDK 已装好。
+- **Tauri 更新签名私钥**：本机在仓库根目录 `tauri.key`，用户目录另有一份 `~/.tauri-keys/dsh-pocket-app/tauri.key`（两份 hash 相同）。`tauri.conf.json` 的 `pubkey` 与它配对，私钥绝不入库，`.gitignore` 已排除 `tauri.key` 与 `tauri.pub`。普通 PowerShell 打包需设 `$env:TAURI_SIGNING_PRIVATE_KEY = [System.IO.File]::ReadAllText("E:\projects\dsh-pocket\tauri.key")`，否则 Tauri 报「public key has been found, but no private key」并中止收包。
 
 ## 4. 架构一句话
 
