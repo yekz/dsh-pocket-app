@@ -588,9 +588,13 @@ const drawerHost = {
   getBrandMarks: () => brandMarks,
   getInitialOpen: () => true,  // 冷启动展开
   refreshSessions: () => {
-    const gen = ++sessionsGen;
+    // 显式刷新是最新数据，直接落地并重画：走代次比较会被并发的事件推送挡掉，
+    // 表现为「点了刷新/刚打开抽屉，列表还是空的」。
     invoke('sessions_refresh').then((payload) => {
-      if (applySessions(payload, gen)) Drawer.update(sessionsData);
+      if (!payload || !Array.isArray(payload.servers)) return;
+      sessionsGen += 1;
+      sessionsData = payload;
+      Drawer.update(sessionsData);
     }).catch(() => { /* 拉不到就显示上一份缓存 */ });
   },
   openSession: (serverId, sessionId) => {
@@ -667,6 +671,9 @@ const drawerHost = {
 const drawerRoot = $('#drawer');
 if (drawerRoot) drawerRoot.hidden = false;
 Drawer.mount(drawerHost, drawerRoot);
+// 冷启动主动拉一次会话：真实环境里 Rust 也会推 pocket://sessions，但推送可能晚于首帧，
+// 抽屉会先显示「没有电脑」。这里补一次主动拉取，首屏就有人内容可看。
+drawerHost.refreshSessions();
 function openDrawer() {
   // 原生壳接管时仍转给原生；未接管则统一走共享抽屉的开合。
   if (window.PocketUI && window.PocketUI.openDrawer) {
@@ -1031,6 +1038,9 @@ async function toggleOverview() {
     overviewLabels = [];
   } finally {
     if (btn) btn.disabled = false;
+    // 全览会先自动退出分屏：两个按钮的文案必须一起复位，
+    // 否则分屏按钮还写着「退出分屏（N）」而实际已经回到单屏。
+    syncSplitBtn();
     syncOverviewBtn();
   }
 }

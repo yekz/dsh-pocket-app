@@ -129,7 +129,10 @@ function lineFor(host, server, statusMap) {
   var status = (statusMap && id != null ? statusMap[id] : null) || {};
   var ms = status.ms != null ? status.ms : server.ms;
   var channel = status.channel || server.channel || '';
-  var label = server.lineLabel || channel;
+  // 线路称呼统一三档：内网 / 中转 / Tailcat。宿主没给 lineLabel 时按 channel 映射，
+  // 不要直接显示 lan/war 这类内部标识。
+  var LABELS = { lan: '内网', wan: '中转', relay: '中转', tailcat: 'Tailcat' };
+  var label = server.lineLabel || status.lineLabel || LABELS[channel] || '';
   var text = label || '';
   if (server.switching || status.switching) return '切换中';
   if (ms != null && ms !== '' && ms !== 0) text += ' ' + ms + 'ms';
@@ -753,8 +756,16 @@ function renderEmptyState(host, snap) {
     return '<div class="dsh-drawer-empty">' + skeletons + '</div>';
   }
   if (servers.length === 0 && !pending) {
-    // 桌面本地页中央已有完整空态（插画 + 去设置添加电脑）。抽屉里只留一句轻提示，
-    // 不再重复整块空态与按钮——否则用户会看到两个「还没有打开的会话」。
+    // 地址簿里已经有电脑、只是会话快照还没到：说「正在读取」，
+    // 别说「还没有电脑」——用户明明刚在设置页看到两台。
+    var known = fn(host, 'getMachines') ? (call(host, 'getMachines') || []) : [];
+    if (known.length) {
+      var skeleton = '';
+      for (var k = 0; k < known.length; k++) {
+        skeleton += '<p class="dsh-drawer-skeleton">' + escapeHtml(known[k].name || known[k].id || '电脑') + ' · 正在读取会话…</p>';
+      }
+      return '<div class="dsh-drawer-empty">' + skeleton + '</div>';
+    }
     return '<p class="dsh-drawer-empty-hint">还没有电脑，去设置添加</p>';
   }
   return '';
