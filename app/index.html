@@ -7,11 +7,6 @@
   <meta name="viewport" content="width=device-width, initial-scale=1, maximum-scale=1, minimum-scale=1, user-scalable=no, viewport-fit=cover" />
   <meta name="color-scheme" content="light dark" />
   <title>DSH Pocket</title>
-  <script>
-    // 启动诊断：前端致命错误与未捕获拒绝都写进窗口标题，打包版排障时可直接读。
-    window.addEventListener('error', function (e) { document.title = 'ERR:' + (e.message || 'error'); });
-    window.addEventListener('unhandledrejection', function (e) { document.title = 'REJ:' + String((e.reason && e.reason.message) || e.reason); });
-  </script>
   <link rel="stylesheet" href="/src/style.css" />
   <!-- 共享抽屉资产：本地页与远程页使用同一份 JS/CSS。 -->
   <link rel="stylesheet" href="/src/drawer/drawer.css" />
