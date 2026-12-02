@@ -7430,11 +7430,18 @@ fn report_stage_bounds(state: tauri::State<'_, Shared>, x: f64, y: f64, width: f
 #[cfg(desktop)]
 const DESKTOP_RAIL_W: f64 = 70.0;
 #[cfg(desktop)]
-const DESKTOP_FOOT_H: f64 = 64.0;
+const DESKTOP_FOOT_H: f64 = 44.0;
 
 /// 会话区矩形。桌面本地壳固定：左侧竖条 70px + 工作区抽屉 300px，底部会话栏 64px。
 /// 远程 WebView 只占剩下的内容区，不覆盖本地壳。
 /// 抽屉开合由 JS `report_stage_bounds` 更新；没上报时用「抽屉展开」的初始态。
+/// 桌面本地壳的底栏胶囊 / 浮窗数据：与安卓 shell.live 走同一个抓取函数，
+/// 读当前会话所在电脑的 /__dsh-pocket/live。读不到回 null，不画零。
+#[tauri::command]
+fn live_counts(state: tauri::State<'_, Shared>, session_id: String) -> Option<serde_json::Value> {
+    fetch_live_counts(state.inner(), &session_id)
+}
+
 #[cfg(desktop)]
 fn stage_rect(app: &AppHandle, shared: &Shared) -> (f64, f64, f64, f64) {
     let from_state = shared.lock().unwrap_or_else(|e| e.into_inner()).stage_bounds;
@@ -7784,6 +7791,7 @@ stroke-width=\"1.7\" stroke-linecap=\"round\" stroke-linejoin=\"round\">\
         .replace("__PIN__", &pin_lit)
         .replace("__DESKTOP__", if cfg!(desktop) { "true" } else { "false" })
         .replace("__CELL__", if cell_label.is_empty() { "false" } else { "true" })
+        .replace("__GRID__", if grid_label.is_empty() { "false" } else { "true" })
         .replace("__BG__", BG)
         .replace("__FG__", FG)
         .replace("__LINE__", LINE)
@@ -8571,18 +8579,15 @@ html[data-pocket-desktop="1"] #__pocket_mask{display:none!important}
    （表现：底栏在、但缺左侧工作区/侧边栏键与中间胶囊）。 */
 html[data-pocket-desktop="1"] #__pocket_bar{display:none!important}
 /* 共享底栏：常驻，胶囊是浮窗唯一入口。 */
-#__pocket_footbar{position:fixed;left:var(--dsh-rail-w,70px);right:0;bottom:0;height:64px;z-index:2147483647;pointer-events:none}
+#__pocket_footbar{position:fixed;left:var(--dsh-rail-w,70px);right:0;bottom:0;height:44px;z-index:2147483647;pointer-events:none}
 #__pocket_footbar .dsh-drawer-footbar-row{height:100%}
 /* 抽屉展开时底栏跟着右移：否则最左侧那颗「收起抽屉」的键会被抽屉压在下面，
    用户只能靠点正文或返回键关，感觉像「收不起来」。 */
 html.pd-open #__pocket_footbar{left:calc(var(--dsh-rail-w,70px) + var(--pd-w))!important}
-/* 分屏 / 全览格：每格只是一个内容视窗，不要各自的竖条、抽屉与底栏——
-   否则窗口里会出现好几套左侧工具条。竖条与抽屉只在「整窗一台机器」那一份显示。 */
-html[data-pocket-split="1"] #__pocket_rail,
-html[data-pocket-split="1"] #__pocket_footbar,
-html[data-pocket-split="1"] #__pocket_drawer,
-html[data-pocket-cell="1"] #__pocket_rail,
-html[data-pocket-cell="1"] #__pocket_footbar,
+/* 竖条全局只有本地页一份：任何远程页都不画竖条。 */
+#__pocket_rail{display:none!important}
+/* 分屏格：每格一份工作区抽屉 + 底栏（底栏中间是会话进度，必须每格都有）。 */
+/* 全览格：不要左抽屉（格子窄，抽屉会盖住内容），但保留底栏显示进度。 */
 html[data-pocket-cell="1"] #__pocket_drawer{display:none!important}
 /* 整窗远程页：抽屉与竖条是「顶开」而不是盖住内容。 */
 html[data-pocket-desktop="1"]:not([data-pocket-split="1"]):not([data-pocket-cell="1"]) body{padding-left:var(--dsh-rail-w,70px)!important;box-sizing:border-box}
@@ -8598,10 +8603,14 @@ html[data-pocket-desktop="1"].pd-open:not([data-pocket-split="1"]):not([data-poc
 /* 正文让开竖条（+抽屉）：桌面端竖条常驻，正文始终从竖条右侧开始；
    抽屉展开时再多让出一条抽屉宽。用 padding 而不是 transform，避免 fixed 子层错位。 */
 html{--dsh-rail-w:70px}
-html[data-pocket-desktop="1"] [data-mobile-nav="frame"],
-html[data-pocket-desktop="1"] *:has(> [data-shell-overlay]){box-sizing:border-box!important;padding-left:var(--dsh-rail-w,70px)!important}
-html[data-pocket-desktop="1"].pd-open [data-mobile-nav="frame"],
-html[data-pocket-desktop="1"].pd-open *:has(> [data-shell-overlay]){padding-left:calc(var(--dsh-rail-w,70px) + var(--pd-w))!important}
+/* 单屏远程页让开本地壳的竖条（+抽屉）。分屏/全览格在内容区里，格内不再让位。 */
+html[data-pocket-desktop="1"]:not([data-pocket-split="1"]):not([data-pocket-cell="1"]) [data-mobile-nav="frame"],
+html[data-pocket-desktop="1"]:not([data-pocket-split="1"]):not([data-pocket-cell="1"]) *:has(> [data-shell-overlay]){box-sizing:border-box!important;padding-left:var(--dsh-rail-w,70px)!important}
+html[data-pocket-desktop="1"].pd-open:not([data-pocket-split="1"]):not([data-pocket-cell="1"]) [data-mobile-nav="frame"],
+html[data-pocket-desktop="1"].pd-open:not([data-pocket-split="1"]):not([data-pocket-cell="1"]) *:has(> [data-shell-overlay]){padding-left:calc(var(--dsh-rail-w,70px) + var(--pd-w))!important}
+/* 格里的底栏贴格底，不占整窗宽。 */
+html[data-pocket-split="1"] #__pocket_footbar,html[data-pocket-cell="1"] #__pocket_footbar{left:0!important;height:34px!important}
+html[data-pocket-split="1"] .dsh-drawer-footbar-row,html[data-pocket-cell="1"] .dsh-drawer-footbar-row{height:100%!important}
 html[data-pocket-desktop="1"] #__pocket_drawer.dsh-drawer-root{transform:translateX(-100%)}
 html[data-pocket-desktop="1"] #__pocket_drawer.dsh-drawer-root.is-open{transform:none}
 #__pocket_footbar .dsh-drawer-footbar-row{pointer-events:auto}
@@ -8824,22 +8833,24 @@ const REMOTE_FACADE_JS: &str = r#"
 // 渲染真源是 app/src/drawer/drawer.js（window.DshDrawer）。这里只实现远程 adapter：
 // 取数、跳转、主题、导航等宿主能力留在壳里，共享 JS 只画壳给的数据。
 (function () {
-  // 桌面新架构：竖条、工作区抽屉、底栏都在本地固定壳里，远程页只占会话区。
-  // 这里不创建/不 mount 任何壳 UI；DSH 自带侧栏的开关由 INJECT_JS 里的按钮 hack
-  // 继续负责，用户也能自己点开。桌面只暴露两个全局钩子给本地底栏调用。
+  // 桌面单屏：竖条、工作区抽屉、底栏都在本地固定壳里，远程页只占会话区。
+  // 这里不 mount 自己的壳；只暴露两个全局钩子给本地底栏调 DSH 侧栏。
+  // 分屏 / 全览格例外：每格要自己的抽屉与底栏，照常往下 mount。
   var DESKTOP_SHELL = document.documentElement.getAttribute('data-pocket-desktop') === '1';
+  var IN_GRID = __GRID__;
   if (DESKTOP_SHELL) {
     window.__pocketToggleSidebar = function () {
       var b = document.getElementById('__pocket_menu');
-      if (b && b.getClientRects().length) { b.click(); return true; }
+      if (b && typeof b.click === 'function') { b.click(); return true; }
       return false;
     };
     window.__pocketToggleRightbar = function () {
       var b = document.getElementById('__pocket_right');
-      if (b && b.getClientRects().length) { b.click(); return true; }
+      if (b && typeof b.click === 'function') { b.click(); return true; }
       return false;
     };
-    return;
+    // 单屏格：壳在本地页，这里停。分屏/全览格：每格要有自己的抽屉与底栏，往下 mount。
+    if (!IN_GRID) return;
   }
 
   var existing = document.getElementById('__pocket_drawer');
@@ -10141,6 +10152,7 @@ pub fn run() {
             set_polling_paused,
             show_main,
             report_stage_bounds,
+            live_counts,
             app_version,
             app_platform,
             fetch_text,

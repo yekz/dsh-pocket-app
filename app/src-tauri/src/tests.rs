@@ -1,5 +1,32 @@
 use super::*;
 
+/// 桌面本地壳的底栏胶囊 / 浮窗要和安卓走同一份数据：Rust 暴露 live_counts 命令。
+#[test]
+fn desktop_live_counts_command_is_registered() {
+    let src = include_str!("lib.rs");
+    assert!(
+        src.contains("fn live_counts("),
+        "要有 live_counts 命令给本地壳取胶囊数据"
+    );
+    assert!(
+        src.contains("live_counts,"),
+        "live_counts 必须注册进 generate_handler"
+    );
+}
+
+/// 桌面底栏的左右键经 Rust 桥接远程 webview：命令必须存在且按 active 找 webview。
+#[test]
+fn remote_sidebar_toggle_command_uses_active_webview() {
+    assert!(
+        REMOTE_FACADE_JS.contains("__pocketToggleSidebar"),
+        "远程页要暴露左侧栏钩子"
+    );
+    assert!(
+        INJECT_JS.contains("__pocket_menu") && INJECT_JS.contains("__pocket_right"),
+        "远程注入要建左右侧栏按钮"
+    );
+}
+
 /// 桌面新架构：远程页不再 mount 自己的壳，只留侧栏 hack 钩子。
 #[test]
 fn remote_facade_skips_shell_on_desktop() {

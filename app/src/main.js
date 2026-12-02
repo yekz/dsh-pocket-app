@@ -17,6 +17,25 @@ import marks from './brand-marks.json';
 
 const invoke = window.__TAURI__?.core?.invoke ?? (() => Promise.reject(new Error('不在 Tauri 里运行')));
 
+// 桌面本地壳的 LIVE 数据：底栏胶囊与浮窗共用，来源与安卓一致（Rust fetch_live_counts）。
+let liveData = null;
+async function refreshLive() {
+  const colon = activeSession.indexOf(':');
+  const sid = colon >= 0 ? activeSession.slice(colon + 1) : '';
+  if (!sid) { if (liveData) { liveData = null; Drawer.updateLive(null); } return; }
+  try {
+    const raw = await invoke('live_counts', { sessionId: sid });
+    const next = raw || null;
+    liveData = next;
+    Drawer.updateLive(next);
+  } catch { /* 读不到就保留上一次，不画零 */ }
+}
+// 每 4 秒刷一次，与远程页注入脚本的 pocketLiveTick 同频。
+setInterval(() => { void refreshLive(); }, 4000);
+// 启动兜底：冷启动自动续会话时 activeSession 会在 resumeLast 里设置并触发刷新；
+// 这里再拉一次，覆盖「已经看过某会话但没走 resumeLast」的路径。
+void refreshLive();
+
 const $ = (sel) => document.querySelector(sel);
 
 // 跨机器切会话的本地过渡层：整页导航前一直盖住旧画面。
@@ -776,7 +795,9 @@ const drawerHost = {
     if (s) void pickSession(s, { id: agentId });
     else setNote('子代理会话暂不可用', false);
   },
-  getLive: () => null,  // 桌面本地页暂无 LIVE 同源数据源，预留安全默认
+  // 底栏胶囊 / 浮窗与安卓共用 Rust 的 live_counts（读插件 /__dsh-pocket/live）。
+  // 按当前会话定时刷新；读不到回 null，胶囊保持空壳不画零。
+  getLive: () => liveData,
 };
 
 // 挂载共享抽屉：#drawer 同时是兼容容器与共享根。
@@ -830,6 +851,7 @@ async function pickSession(server, sess) {
   rememberLast({ serverId: server.id, sessionId: sess.id });
   noteViewed(server.id, sess.id);
   activeSession = `${server.id}:${sess.id}`;
+  void refreshLive(); // 切到新会话立即取它的 LIVE，不等下一轮 4 秒
 
   if (viewModeStore.get() === 'native') {
     void openChatView(server.id, sess.id);

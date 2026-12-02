@@ -1322,6 +1322,13 @@ function renderLive() {
 }
 
 function updateLive(snapshot) {
+  // null 表示当前会话读不到 LIVE（或还没点开会话）：清空旧胶囊，别把上一会话的数字留在这一会话。
+  if (snapshot === null || snapshot === undefined || snapshot === '') {
+    liveSnapshot = null;
+    lastLiveSig = '';
+    renderLive();
+    return;
+  }
   var parsed = parseLiveSnapshot(snapshot);
   if (!parsed) return;
   liveSnapshot = parsed;
