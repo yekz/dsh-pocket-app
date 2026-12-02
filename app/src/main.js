@@ -31,7 +31,9 @@ function showBootCover(text) {
 function hideBootCover() {
   document.documentElement.removeAttribute('data-boot-cover');
 }
-setTimeout(hideBootCover, 8000);
+// 遮罩最长只挂 1.5 秒：8 秒太久，连接失败/事件丢失时用户会以为整个 App 卡死。
+// 现在它 pointer-events:none，即使来不及揭也不吞点击。
+setTimeout(hideBootCover, 1500);
 // 落地的唯一代次源：遮罩揭盖、历史异步注入都认它的 epoch。
 // 旧实现的遮罩只能等 8s 兜底定时器揭，用户以为「卡住」；历史回包也没有代次，
 // 旧会话的刷新会盖掉新会话。统一从这里发号，过期结果一律不作数。

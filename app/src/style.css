@@ -483,6 +483,8 @@ input:focus { outline: 2px solid color-mix(in oklab, var(--clay) 45%, transparen
   font: 14px/1.6 var(--sans);
 }
 html[data-boot-cover="1"] #bootCover { display: flex; }
+/* 兜底：遮罩永远不吞点击。它只是视觉过渡，不该成为「整条竖条点了没反应」的元凶。 */
+#bootCover { pointer-events: none !important; }
 
 #splitHandles {
   position: fixed; inset: 0; z-index: 9999;
