@@ -91,6 +91,14 @@ jobs:
       - name: npm ci
         working-directory: app
         run: npm ci
+      # tauri android build 不执行 beforeBuildCommand，前端必须在这里显式构建，
+      # 否则 APK 里没有 index.html/JS，装上去是空壳（点版本号会报「没配更新服务器」）。
+      - name: 构建前端
+        working-directory: app
+        run: npm run build
+      - name: 校验前端产物已生成
+        shell: bash
+        run: test -s app/dist/index.html
       - name: 初始化 Android 工程
         working-directory: app
         run: npx tauri android init
@@ -130,6 +138,12 @@ jobs:
       - name: npm ci
         working-directory: app
         run: npm ci
+      - name: 构建前端
+        working-directory: app
+        run: npm run build
+      - name: 校验前端产物已生成
+        shell: bash
+        run: test -s app/dist/index.html
       # 只打 .app，绕开 tauri dmg 目标在无 Finder 授权时的 -1743 报错。
       - name: 构建 .app
         working-directory: app
@@ -167,6 +181,13 @@ jobs:
       - name: npm ci
         working-directory: app
         run: npm ci
+      - name: 构建前端
+        working-directory: app
+        shell: bash
+        run: npm run build
+      - name: 校验前端产物已生成
+        shell: bash
+        run: test -s app/dist/index.html
       - name: 构建 NSIS 安装包
         working-directory: app
         shell: bash
