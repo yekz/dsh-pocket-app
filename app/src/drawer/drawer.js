@@ -184,11 +184,20 @@ function iconMarkup(name) {
   return '<svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true">' + (paths[name] || '') + '</svg>';
 }
 
+// App 图标：与 app/app-icon.svg（日）与 app-icon-night.svg（夜）同一几何。
+// 几何 P 由 5 个矩形拼成，不是 path 描出来的；配色走 CSS 变量，日夜跟着换。
 function appMark() {
   return '<div class="dsh-drawer-appmark" title="DSH Pocket" aria-hidden="true">' +
-    '<svg viewBox="0 0 24 24" fill="none"><path d="M7 4h7a4 4 0 0 1 0 8h-7V4Z" fill="currentColor"/>' +
-    '<path d="M7 12h8v4H7v-4Z" fill="var(--dsh-drawer-clay, #c96f4a)"/>' +
-    '<circle cx="17.5" cy="17.5" r="2.5" fill="var(--dsh-drawer-clay, #c96f4a)"/></svg></div>';
+    '<svg viewBox="0 0 36 36">' +
+    '<rect class="dsh-drawer-appmark-bg" width="36" height="36" rx="8"/>' +
+    '<g class="dsh-drawer-appmark-ink">' +
+    '<rect x="9" y="8" width="3.4" height="20"/>' +
+    '<rect x="12.4" y="8" width="10" height="3.4"/>' +
+    '<rect x="22.4" y="11.4" width="3.4" height="3.4"/>' +
+    '<rect x="12.4" y="14.8" width="10" height="3.4"/>' +
+    '</g>' +
+    '<rect class="dsh-drawer-appmark-accent" x="22.4" y="21.2" width="3.4" height="3.4"/>' +
+    '</svg></div>';
 }
 
 
@@ -488,13 +497,39 @@ function taskStateIcon(status) {
 }
 
 
+// 平台图标：path 与缩放规则逐字照抄安卓 Glyphs.Platform（MAC_PATH / WIN_PATH）。
+// 苹果 path 实际范围 x 4.9..19.1、y 0..21.6；Windows 是满格 0..24，缩 0.86 再下移 5%
+// 才和苹果视觉重量一致。用 tight viewBox + preserveAspectRatio 复刻「按包围盒等比铺满」。
+var PLATFORM_MAC_PATH =
+  'M12.152 6.896c-.948 0-2.415-1.078-3.96-1.04-2.04.027-3.91 1.183-4.961 3.014' +
+  '-2.117 3.675-.546 9.103 1.519 12.09 1.013 1.454 2.208 3.09 3.792 3.039' +
+  '1.52-.065 2.09-.987 3.935-.987 1.831 0 2.35.987 3.96.948 1.637-.026 2.676-1.48 ' +
+  '3.676-2.948 1.156-1.688 1.636-3.325 1.662-3.415-.039-.013-3.182-1.221-3.22-4.857' +
+  '-.026-3.04 2.48-4.494 2.597-4.559-1.429-2.09-3.623-2.324-4.39-2.376-2-.156-3.675 ' +
+  '1.09-4.61 1.09zM15.53 3.83c.843-1.012 1.4-2.427 1.245-3.83-1.207.052-2.662.805' +
+  '-3.532 1.818-.78.896-1.454 2.338-1.273 3.714 1.338.104 2.715-.688 3.559-1.701';
+var PLATFORM_WIN_PATH =
+  'M0 3.449L9.75 2.1v9.451H0m10.949-9.602L24 0v11.4H10.949M0 12.6h9.75v9.451L0 20.699' +
+  'M10.949 12.6H24V24l-12.9-1.801';
+
 function platformMarkup(platform) {
   var p = String(platform || '').toLowerCase();
-  var glyph;
-  if (p.indexOf('darwin') >= 0 || p.indexOf('mac') >= 0) glyph = '<path d="M8 2.5c1.7 0 2.4 1.3 2.4 2.6 0 1.2-.9 2.3-2.1 2.3-.5 0-.9-.3-1.4-.3s-.8.3-1.3.3C4.3 7.4 3.5 6.2 3.5 5c0-1.7 1-2.9 2.4-2.9.5 0 .9.3 1.4.3.4 0 .8-.3 1.4-.3Z"/><path d="M9.7 6.2c-.2 1 .1 2.7 1.2 3.8.8.8 1.8.5 2.2.2.3-.2.6-.6.6-1.1-1.5-.4-2.1-1.7-2-3.1"/>';
-  else if (p.indexOf('win') >= 0) glyph = '<path d="M3 4.2l4-.6v4.1H3V4.2Z"/><path d="M8 3.5l5-.8v5.1H8V3.5Z"/><path d="M3 8.6h4v4.1l-4-.6V8.6Z"/><path d="M8 8.6h5v5.1l-5-.8V8.6Z"/>';
-  else glyph = '<rect x="3" y="3" width="10" height="10" rx="2"/><path d="M3 6h10M6 6v7"/>';
-  return '<svg class="dsh-drawer-platform-icon" viewBox="0 0 16 16" fill="none" stroke="currentColor" stroke-width="1.2" stroke-linejoin="round" aria-hidden="true">' + glyph + '</svg>';
+  var kind = (p.indexOf('darwin') >= 0 || p.indexOf('mac') >= 0) ? 'mac'
+    : (p.indexOf('win') >= 0) ? 'win' : 'box';
+  var svgAttr = 'class="dsh-drawer-platform-icon" fill="currentColor" aria-hidden="true"';
+  if (kind === 'mac') {
+    // 苹果 path 的紧包围盒；fill 模式不带描边，与安卓 fillPaint 一致。
+    return '<svg ' + svgAttr + ' viewBox="4.9 0 14.2 21.6" preserveAspectRatio="xMidYMid meet">' +
+      '<path d="' + PLATFORM_MAC_PATH + '"/></svg>';
+  }
+  if (kind === 'win') {
+    // 24 / 0.86 = 27.907 的框，居中后再下移 1.2/0.86 = 1.395。
+    return '<svg ' + svgAttr + ' viewBox="-1.9535 -3.3485 27.907 27.907" preserveAspectRatio="xMidYMid meet">' +
+      '<path d="' + PLATFORM_WIN_PATH + '"/></svg>';
+  }
+  // linux / unknown：描边方框，比果身矮一截（安卓 drawBox：inset 4.5、y 6..18、r 3、线宽 1.5）。
+  return '<svg ' + svgAttr + ' viewBox="0 0 24 24" preserveAspectRatio="xMidYMid meet" fill="none" stroke="currentColor" stroke-width="1.5">' +
+    '<rect x="4.5" y="6" width="15" height="12" rx="3"/></svg>';
 }
 
 function heartbeatMarkup(status, online) {
@@ -587,14 +622,16 @@ function renderWorkspaces(host, server, statusMap) {
     var sessions = ws.sessions || [];
     var folded = isFolded(host, serverId, ws.id);
     var title = ws.title || ws.path || ws.id || '';
+    // 工作区行用 div 当容器而不是 button：加号是嵌套按钮，HTML 不允许按钮套按钮，
+    // 浏览器会提前闭合外层 button，把加号挤到下一行（之前就是这个症状）。
     html += '<div class="dsh-drawer-workspace">' +
-      '<button type="button" class="dsh-drawer-workspace-head" data-dsh-drawer-fold="' + escapeHtml(foldKey(serverId, ws.id)) + '"' +
+      '<div class="dsh-drawer-workspace-head" role="button" tabindex="0" data-dsh-drawer-fold="' + escapeHtml(foldKey(serverId, ws.id)) + '"' +
       ' data-server-id="' + escapeHtml(serverId) + '" data-workspace-id="' + escapeHtml(ws.id) + '"' +
       ' aria-expanded="' + (folded ? 'false' : 'true') + '">' +
       '<span class="dsh-drawer-caret" aria-hidden="true">' + iconMarkup(folded ? 'caretRight' : 'caretDown') + '</span>' +
       '<span class="dsh-drawer-ws-title">' + escapeHtml(title) + '</span>' +
       '<button type="button" class="dsh-drawer-ws-plus" data-dsh-drawer-action="newSession" data-server-id="' + escapeHtml(serverId) + '" data-workspace-id="' + escapeHtml(ws.id) + '" aria-label="新建会话">' + iconMarkup('plus') + '</button>' +
-      '</button>';
+      '</div>';
     if (!folded) html += renderSessions(host, sessions, serverId, ws.id);
     html += '</div>';
   }
