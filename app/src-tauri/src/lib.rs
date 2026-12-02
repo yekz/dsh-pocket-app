@@ -8563,8 +8563,11 @@ html[data-pocket-cell="1"] #__pocket_drawer{display:none!important}
 html[data-pocket-desktop="1"]:not([data-pocket-split="1"]):not([data-pocket-cell="1"]) body{padding-left:var(--dsh-rail-w,70px)!important;box-sizing:border-box}
 html[data-pocket-desktop="1"].pd-open:not([data-pocket-split="1"]):not([data-pocket-cell="1"]) body{padding-left:calc(var(--dsh-rail-w,70px) + var(--pd-w))!important}
 /* 左侧竖条：远程页自己也要有，点会话导航过来后用户才不会觉得「侧边栏不见了」。 */
-#__pocket_rail{position:fixed;top:0;bottom:0;left:0;width:var(--dsh-rail-w,70px);z-index:2147483647;pointer-events:none}
-#__pocket_rail .dsh-drawer-rail{pointer-events:auto}
+#__pocket_rail{position:fixed;top:0;bottom:0;left:0;width:var(--dsh-rail-w,70px);z-index:2147483647;pointer-events:auto}
+#__pocket_rail .dsh-drawer-rail-tool{pointer-events:auto}
+/* 共享 CSS 给整根竖条加了 pointer-events:none（为浮窗层准备的），
+   远程页这里必须覆盖回 auto，否则按钮命中测试落到 BODY，点/hover 全没反应。 */
+#__pocket_rail.dsh-drawer-rail{pointer-events:auto!important}
 /* 抽屉让开竖条：远程页的抽屉从 70px 起，与本地页同口径。 */
 #__pocket_drawer.dsh-drawer-root{left:var(--dsh-rail-w,70px)!important}
 /* 正文让开竖条（+抽屉）：桌面端竖条常驻，正文始终从竖条右侧开始；
@@ -8796,7 +8799,11 @@ const REMOTE_FACADE_JS: &str = r#"
 // 渲染真源是 app/src/drawer/drawer.js（window.DshDrawer）。这里只实现远程 adapter：
 // 取数、跳转、主题、导航等宿主能力留在壳里，共享 JS 只画壳给的数据。
 (function () {
-  if (document.getElementById('__pocket_drawer')) return;
+  var existing = document.getElementById('__pocket_drawer');
+  // 幂等：已经 mount 过就别重复建。但「根存在却没 mount」是常见状态
+  // （INJECT_JS 先建过根 / 上次 mount 抛错），这时必须继续往下走复用它，
+  // 否则竖条和底栏永远不会渲染，用户看到「工具条完全没反应」。
+  if (existing && existing.__dshMounted) return;
 
   var mask = document.createElement('div');
   mask.id = '__pocket_mask';
@@ -8804,11 +8811,13 @@ const REMOTE_FACADE_JS: &str = r#"
   // 桌面端不挂「点外面关」的透明命中层：点 DSH 视窗不该收抽屉。
   var DESKTOP_NO_MASK = document.documentElement.getAttribute('data-pocket-desktop') === '1';
 
-  var drawer = document.createElement('aside');
-  drawer.id = '__pocket_drawer';
-  drawer.setAttribute('aria-label', '工作区');
-  drawer.setAttribute('aria-hidden', 'true');
-  document.documentElement.appendChild(drawer);
+  var drawer = existing || document.createElement('aside');
+  if (!existing) {
+    drawer.id = '__pocket_drawer';
+    drawer.setAttribute('aria-label', '工作区');
+    drawer.setAttribute('aria-hidden', 'true');
+    document.documentElement.appendChild(drawer);
+  }
 
   // 两份数据都由壳注入：LINKS = 机器表（名字/地址/状态），SNAPSHOT = 多机聚合会话。
   var LINKS = __LINKS__;
@@ -8901,7 +8910,19 @@ const REMOTE_FACADE_JS: &str = r#"
     if (href) { coverForSwitch(m.name); location.href = href; }
   }
 
+  // 更新弹窗用的小助手：旧 facade 重构时删掉了 text()，但 showUpdate 还在调，
+  // 结果点了版本号就抛「text is not defined」，后续事件绑定全部中断。
+  function text(tag, cls, value) {
+    var n = document.createElement(tag);
+    if (cls) n.className = cls;
+    if (value != null) n.textContent = String(value);
+    return n;
+  }
+
   // 更新清单的读取/弹窗在下方（cmpVersion / showUpdate / checkUpdate），adapter 转发过去。
+  // UPDATE 常量在 facade 重构时被移除，但更新弹窗还在读；
+  // 直接改用注入占位符，避免每次调用都抛「UPDATE is not defined」。
+  var UPDATE = __UPDATE_INFO__;
   function updateInfo() { return window.__pocketUpdate || UPDATE; }
 
   // 远程 adapter：25 个方法与 drawer-core README 对齐。共享 JS 只认这一个接口。
@@ -8985,7 +9006,25 @@ const REMOTE_FACADE_JS: &str = r#"
   // 共享抽屉 mount：根节点用旧 id（保持外部契约），渲染与开合全交给 window.DshDrawer。
   var drawerApi = window.DshDrawer;
   if (drawerApi && drawerApi.mount) {
-    drawerApi.mount(drawerHost, drawer);
+    try {
+      drawerApi.mount(drawerHost, drawer);
+      drawer.__dshMounted = true;
+    } catch (e) {
+      // mount 中途抛错会让竖条/底栏一个都不渲染，用户看到「工具条完全没反应」。
+      // 用最小 adapter 再挂一次：哪怕功能不全，壳也必须可见可点。
+      console.warn('[pocket] 共享抽屉 mount 失败，降级重挂', e);
+      var minimal = {
+        getData: function () { return SNAPSHOT; }, getStatus: function () { return statusMap; },
+        getCurrentSessionId: function () { return ''; }, getCollapsed: function () { return false; },
+        setCollapsed: function () {}, getBrandMarks: function () { return BRANDS; },
+        getVersion: function () { return VERSION; }, getInitialOpen: function () { return true; },
+        openSettings: function () { location.href = '__APP_SETTINGS__'; },
+        setTheme: function () {}, chooseColor: function () {}, openUpdate: function () {},
+        setSingleWindow: function () {}, splitScreen: function () {}, overview: function () {},
+        refreshSessions: function () { loadSessions(); }, openSession: openSession
+      };
+      try { drawerApi.mount(minimal, drawer); } catch (e2) { console.warn('[pocket] 降级挂载也失败', e2); }
+    }
     // 线路读数只在注入那一刻烘入，后续没有实时事件；只在初次 mount 后推一次，
     // 签名变化由 drawer.js 的 updateStatus 自己拦，不在每次 update 时重复推。
     if (drawerApi.updateStatus) drawerApi.updateStatus(statusMap);

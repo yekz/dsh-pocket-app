@@ -1,5 +1,17 @@
 use super::*;
 
+/// 诊断用：把完整注入脚本写到 /tmp，便于在浏览器里复现远程页的 DOM 与事件。
+/// 只在 DUMP_INJECT_JS=1 时生效，正常测试不写盘。
+#[test]
+fn dump_inject_js_for_browser_repro() {
+    if std::env::var("DUMP_INJECT_JS").ok().as_deref() != Some("1") { return; }
+    let servers: Vec<Server> = vec![];
+    let status = HashMap::new();
+    let script = control_bar(&servers, "s1", "lan", &status, "http://127.0.0.1:3081",
+        &serde_json::json!({"at":0,"servers":[]}), &serde_json::json!(null), "4.0.3", "", "");
+    let _ = std::fs::write("/tmp/dsh-inject.js", script);
+}
+
 // ---------- 视图模式：模式白名单 + 老配置回落（步骤D，先红后绿） ----------
 
 /// 模式只认 native / web。settings.json 被手改坏、桥传了意外值，
@@ -1421,8 +1433,8 @@ fn control_bar_inlines_shared_drawer_js_and_mounts_adapter() {
         "远程 adapter 要调共享 mount"
     );
     assert!(
-        REMOTE_FACADE_JS.contains("if (document.getElementById('__pocket_drawer')) return;"),
-        "重复注入不能再 mount 第二份"
+        REMOTE_FACADE_JS.contains("existing.__dshMounted") && REMOTE_FACADE_JS.contains("drawer.__dshMounted = true"),
+        "重复注入不能再 mount 第二份；已挂载标记要写在根节点上"
     );
 }
 
