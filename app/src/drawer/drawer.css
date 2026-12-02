@@ -211,14 +211,20 @@ html[data-theme-override="light"] {
   50% { opacity: 1; }
 }
 
+/* 模型标签：内置品牌图标 12px + 短名，贴右、无胶囊底框（对齐安卓 modelChip）。 */
 .dsh-drawer-model, .dsh-drawer-goal {
-  font: 11px/1.2 var(--dsh-drawer-sans);
+  display: inline-flex; align-items: center; gap: 5px;
+  font: 10.5px/1.2 var(--dsh-drawer-sans);
   color: var(--dsh-drawer-muted);
-  border: 1px solid var(--dsh-drawer-line);
-  border-radius: 999px;
-  padding: 2px 6px;
   white-space: nowrap;
 }
+.dsh-drawer-brand { width: 12px; height: 12px; flex: 0 0 12px; display: inline-grid; place-items: center; }
+.dsh-drawer-brand svg { width: 12px; height: 12px; display: block; }
+.dsh-drawer-brand.letter {
+  font: 600 9px/1 var(--dsh-drawer-sans); color: var(--dsh-drawer-clay-deep);
+  background: rgba(20,20,19,.06); border-radius: 3px;
+}
+.dsh-drawer-model-name { overflow: hidden; text-overflow: ellipsis; max-width: 90px; }
 
 .dsh-drawer-empty {
   display: flex;
@@ -431,13 +437,13 @@ html[data-theme-override="light"] {
 .dsh-drawer-state.state-idle { border-radius: 50%; border: 1.5px solid var(--dsh-drawer-muted); }
 
 /* 心跳 16 格 + 线路读数 */
-.dsh-drawer-line-note { display: flex; flex-direction: column; align-items: flex-end; gap: 2px; }
+.dsh-drawer-line-note { display: flex; flex-direction: column; align-items: flex-end; gap: 2px; white-space: nowrap; }
 .dsh-drawer-line-dot { display: none; }
-.dsh-drawer-line-text { font: 10.5px/1 var(--dsh-drawer-live-mono); color: var(--dsh-drawer-lan-deep); }
+.dsh-drawer-line-text { font: 10.5px/1 var(--dsh-drawer-live-mono); color: var(--dsh-drawer-lan-deep); white-space: nowrap; }
 .dsh-drawer-beat { border: 0; background: none; padding: 0; cursor: pointer; display: flex; gap: 1.4px; }
 .dsh-drawer-beat i { width: 2.6px; height: 3.5px; border-radius: 1px; background: var(--dsh-drawer-lan); }
 .dsh-drawer-beat i.beat-slow { opacity: .4; }
-.dsh-drawer-beat i.beat-down { background: transparent; border: 1px solid var(--dsh-drawer-live-off); }
+.dsh-drawer-beat i.beat-down { background: transparent; border: 1px solid var(--dsh-drawer-line); }
 .dsh-drawer-server.is-stale { opacity: .55; }
 .dsh-drawer-server-fold { border: 0; background: none; cursor: pointer; color: var(--dsh-drawer-muted); font-size: 11px; }
 
@@ -447,6 +453,14 @@ html[data-theme-override="light"] {
 .dsh-drawer-active-row.is-current { background: var(--dsh-drawer-clay-wash); }
 .dsh-drawer-active-title { flex: 1; min-width: 80px; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
 .dsh-drawer-goal-badge, .dsh-drawer-agent-badge, .dsh-drawer-task-badge, .dsh-drawer-model-mark { font: 10.5px/1 var(--dsh-drawer-live-mono); color: var(--dsh-drawer-lan-deep); border-radius: 4px; padding: 2px 4px; background: rgba(20,20,19,.05); }
+/* 徽标里的图标按 11px 固定，不参与文字行高。 */
+.dsh-drawer-goal-badge, .dsh-drawer-agent-badge, .dsh-drawer-task-badge {
+  display: inline-flex; align-items: center; gap: 3px;
+}
+.dsh-drawer-goal-badge svg, .dsh-drawer-agent-badge svg, .dsh-drawer-task-badge svg {
+  width: 11px; height: 11px; flex: 0 0 11px;
+}
+.dsh-drawer-model-mark { display: inline-flex; align-items: center; padding: 0; background: none; }
 .dsh-drawer-active-clock { font: 10.5px/1 var(--dsh-drawer-live-mono); color: var(--dsh-drawer-muted); }
 .dsh-drawer-segbar { display: flex; gap: 2px; width: 100%; height: 3px; margin: 6px 0 4px; }
 .dsh-drawer-segbar i { flex: 1; border-radius: 1px; background: var(--dsh-drawer-live-track); min-width: 2px; }
@@ -535,7 +549,10 @@ html[data-theme-override="light"] {
 .dsh-drawer-member .dsh-drawer-mono { font-size: 10px; color: var(--dsh-drawer-live-faint); white-space: nowrap; }
 .dsh-drawer-member.run .dsh-drawer-mono { color: var(--dsh-drawer-live-clay); }
 .dsh-drawer-skeleton { color: var(--dsh-drawer-muted); font: 12px/1.6 var(--dsh-drawer-sans); padding: 6px 8px; }
-.dsh-drawer-archive { border: 0; background: none; color: var(--dsh-drawer-muted); cursor: pointer; }
+.dsh-drawer-archive { border: 0; background: none; color: var(--dsh-drawer-muted); cursor: pointer; opacity: 0; width: 0; overflow: hidden; transition: opacity .12s ease, width .12s ease; }
+/* 归档只在长按 / 悬停那一行时露出来，平时不占行内空间（安卓同款：长按才露图标）。 */
+.dsh-drawer-session.is-armed .dsh-drawer-archive,
+.dsh-drawer-session:hover .dsh-drawer-archive { opacity: 1; width: 16px; }
 .dsh-drawer-ws-plus { border: 0; background: none; color: var(--dsh-drawer-muted); cursor: pointer; }
 
 

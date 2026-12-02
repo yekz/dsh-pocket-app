@@ -170,7 +170,16 @@ function iconMarkup(name) {
     clean: '<path d="M5 7h14M9 7V5.5A1.5 1.5 0 0 1 10.5 4h3A1.5 1.5 0 0 1 15 5.5V7"/><path d="M7 7l1 12a2 2 0 0 0 2 2h4a2 2 0 0 0 2-2l1-12"/><path d="M10 11v6M14 11v6"/>',
     theme: '<circle cx="12" cy="12" r="4"/><path d="M12 2v2M12 20v2M2 12h2M20 12h2M4.9 4.9l1.4 1.4M17.7 17.7l1.4 1.4M19.1 4.9l-1.4 1.4M6.3 17.7l-1.4 1.4"/>',
     palette: '<path d="M12 3a9 9 0 1 0 0 18h1.4a2 2 0 0 0 1.4-3.4 1.6 1.6 0 0 1 1.1-2.7H18a3 3 0 0 0 3-3A9 9 0 0 0 12 3Z"/><circle cx="7.5" cy="11" r="1"/><circle cx="10" cy="7" r="1"/><circle cx="15" cy="7.5" r="1"/>',
-    settings: '<path d="M4 8h7"/><path d="M17 8h3"/><circle cx="14" cy="8" r="2.1"/><path d="M4 16h3"/><path d="M13 16h7"/><circle cx="10" cy="16" r="2.1"/>'
+    settings: '<path d="M4 8h7"/><path d="M17 8h3"/><circle cx="14" cy="8" r="2.1"/><path d="M4 16h3"/><path d="M13 16h7"/><circle cx="10" cy="16" r="2.1"/>',
+    // 与安卓 Glyphs 对齐：细线 SVG，不用字符，避免各平台字形不一致。
+    caretDown: '<path d="M6 9l4 4 4-4"/>',
+    caretRight: '<path d="M9 6l4 4-4 4"/>',
+    plus: '<path d="M12 5v14M5 12h14"/>',
+    // 进行中区的徽标图标：与安卓 Glyphs.Team / Glyphs.TaskList 同形。
+    team: '<circle cx="9" cy="8" r="3"/><path d="M3 19a6 6 0 0 1 12 0"/><circle cx="17" cy="9" r="2"/><path d="M15 19a4 4 0 0 1 6-3.4"/>',
+    tasklist: '<rect x="4" y="4" width="16" height="16" rx="3"/><path d="M8 10l2 2 4-4"/><path d="M8 16h8"/>',
+    target: '<circle cx="12" cy="12" r="8"/><circle cx="12" cy="12" r="3"/>',
+    archive: '<path d="M4 7h16M6 7l1 12a2 2 0 0 0 2 2h6a2 2 0 0 0 2-2l1-12M10 11v6M14 11v6"/>'
   };
   return '<svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true">' + (paths[name] || '') + '</svg>';
 }
@@ -418,6 +427,45 @@ function sessionState(host, session, serverId) {
   return 'IDLE';
 }
 
+// 内置的 40 个品牌图标（构建期从 claude-style 裁好，与 app/src/brand-marks.json 同源）。
+// 由宿主 adapter 注入：本地页 import JSON，远程页由 Rust 内联同一份常量。
+var brandMarksCache = null;
+function getBrandMarks(host) {
+  if (brandMarksCache && Object.keys(brandMarksCache).length) return brandMarksCache;
+  var f = fn(host, 'getBrandMarks');
+  var marks = f ? f.call(host) : null;
+  // 空结果不缓存：初始化早期 adapter 可能还没就绪，缓存空对象会让品牌图标永远出不来。
+  if (marks && Object.keys(marks).length) brandMarksCache = marks;
+  return marks || {};
+}
+function shortModelName(name, brand) {
+  var nm = String(name == null ? '' : name);
+  var mark = getBrandMarks(drawerHost)[brand] || {};
+  var word = String(mark.word == null ? '' : mark.word);
+  if (word && nm.toLowerCase().indexOf(word.toLowerCase()) === 0) {
+    var rest = nm.slice(word.length).replace(/^[-_.\s]+/, '');
+    if (rest) return rest;
+  }
+  return nm;
+}
+// 12px 品牌图标：认得出画内置 SVG，认不出退首字母方块（与安卓 BrandMark 一致）。
+function modelMarkup(model) {
+  var m = model || {};
+  var brand = strValue(m, 'brand');
+  var nm = strValue(m, 'model') || brand;
+  if (!nm) return '';
+  var mark = getBrandMarks(drawerHost)[brand] || getBrandMarks(drawerHost)[nm] || {};
+  var svg = strValue(mark, 'svg');
+  var box = mark.viewBox;
+  if (svg && Array.isArray(box) && box.length === 4) {
+    return '<span class="dsh-drawer-brand" aria-hidden="true">' +
+      '<svg viewBox="' + box.join(' ') + '" width="12" height="12">' + svg + '</svg></span>';
+  }
+  var color = strValue(m, 'color');
+  return '<span class="dsh-drawer-brand letter"' + (color ? ' style="color:' + escapeHtml(color) + '"' : '') +
+    ' aria-hidden="true">' + escapeHtml(nm.charAt(0).toUpperCase()) + '</span>';
+}
+
 function sessionStateIcon(state) {
   var cls = 'dsh-drawer-state state-' + String(state || 'IDLE').toLowerCase();
   var inner = '';
@@ -524,7 +572,7 @@ function renderSessions(host, sessions, serverId, workspaceId) {
       ' aria-current="' + (isCurrent ? 'true' : 'false') + '">' +
       sessionStateIcon(state) +
       '<span class="dsh-drawer-session-title">' + escapeHtml(sessionTitle(s)) + '</span>' +
-      (label ? '<span class="dsh-drawer-model">' + escapeHtml(label) + '</span>' : '') +
+      (label ? '<span class="dsh-drawer-model">' + modelMarkup(model) + '<span class="dsh-drawer-model-name">' + escapeHtml(shortModelName(label, brand)) + '</span></span>' : '') +
       (s.running === false ? '<span class="dsh-drawer-archive" data-dsh-drawer-archive="' + escapeHtml(id) + '" role="button" aria-label="归档会话">⌫</span>' : '') +
       '</button>';
   }
@@ -543,9 +591,9 @@ function renderWorkspaces(host, server, statusMap) {
       '<button type="button" class="dsh-drawer-workspace-head" data-dsh-drawer-fold="' + escapeHtml(foldKey(serverId, ws.id)) + '"' +
       ' data-server-id="' + escapeHtml(serverId) + '" data-workspace-id="' + escapeHtml(ws.id) + '"' +
       ' aria-expanded="' + (folded ? 'false' : 'true') + '">' +
-      '<span class="dsh-drawer-caret" aria-hidden="true">' + (folded ? '▸' : '▾') + '</span>' +
+      '<span class="dsh-drawer-caret" aria-hidden="true">' + iconMarkup(folded ? 'caretRight' : 'caretDown') + '</span>' +
       '<span class="dsh-drawer-ws-title">' + escapeHtml(title) + '</span>' +
-      '<button type="button" class="dsh-drawer-ws-plus" data-dsh-drawer-action="newSession" data-server-id="' + escapeHtml(serverId) + '" data-workspace-id="' + escapeHtml(ws.id) + '" aria-label="新建会话">+</button>' +
+      '<button type="button" class="dsh-drawer-ws-plus" data-dsh-drawer-action="newSession" data-server-id="' + escapeHtml(serverId) + '" data-workspace-id="' + escapeHtml(ws.id) + '" aria-label="新建会话">' + iconMarkup('plus') + '</button>' +
       '</button>';
     if (!folded) html += renderSessions(host, sessions, serverId, ws.id);
     html += '</div>';
@@ -612,11 +660,11 @@ function renderActiveSection(host, snap) {
       '<span class="dsh-drawer-platform">' + platformMarkup(item.platform) + '</span>' +
       sessionStateIcon(state) +
       '<span class="dsh-drawer-active-title">' + escapeHtml(sessionTitle(s)) + '</span>' +
-      (goal && goal.sessionId === sid ? '<span class="dsh-drawer-goal-badge">◎ ' + escapeHtml(goalRoundsText(goal)) + '</span>' : '') +
-      (numValue(agents, 'total', 0) > 0 ? '<span class="dsh-drawer-agent-badge">♟ ' + numValue(agents, 'working', 0) + '/' + numValue(agents, 'total', 0) + '</span>' : '') +
-      (numValue(tasks, 'total', 0) > 0 ? '<span class="dsh-drawer-task-badge">☑ ' + numValue(tasks, 'completed', 0) + '/' + numValue(tasks, 'total', 0) + '</span>' : '') +
+      (goal && goal.sessionId === sid ? '<span class="dsh-drawer-goal-badge">' + iconMarkup('target') + escapeHtml(goalRoundsText(goal)) + '</span>' : '') +
+      (numValue(agents, 'total', 0) > 0 ? '<span class="dsh-drawer-agent-badge">' + iconMarkup('team') + numValue(agents, 'working', 0) + '/' + numValue(agents, 'total', 0) + '</span>' : '') +
+      (numValue(tasks, 'total', 0) > 0 ? '<span class="dsh-drawer-task-badge">' + iconMarkup('tasklist') + numValue(tasks, 'completed', 0) + '/' + numValue(tasks, 'total', 0) + '</span>' : '') +
       '<span class="dsh-drawer-active-clock">' + escapeHtml(elapsed) + '</span>' +
-      (numValue(agents, 'total', 0) === 0 && modelLabel ? '<span class="dsh-drawer-model-mark">' + escapeHtml(modelLabel.charAt(0).toUpperCase()) + '</span>' : '') +
+      (numValue(agents, 'total', 0) === 0 && modelLabel ? '<span class="dsh-drawer-model-mark">' + modelMarkup(model) + '</span>' : '') +
       (numValue(tasks, 'total', 0) > 0 ? segmentBarMarkup(tasks.segments || [], tasks.total, tasks.completed, tasks.inProgress, 'segbar-active') : '') +
       '</button>' +
       agentTreeMarkup(agents, sid);
@@ -881,6 +929,23 @@ function attachGestures(root) {
 
 var gestureTimer = null;
 var lastGestureRow = null;
+
+// 长按会话行露出归档图标（安卓同款）：按下 500ms 给该行加 is-armed。
+var armTimer = null;
+function rootPointerDown(event) {
+  var row = event.target && event.target.closest ? event.target.closest('.dsh-drawer-session') : null;
+  if (!row) return;
+  clearTimeout(armTimer);
+  armTimer = setTimeout(function () {
+    var prev = drawerRoot && drawerRoot.querySelector('.dsh-drawer-session.is-armed');
+    if (prev && prev !== row) prev.classList.remove('is-armed');
+    row.classList.add('is-armed');
+  }, 500);
+}
+function rootPointerUp() {
+  clearTimeout(armTimer);
+  armTimer = null;
+}
 
 function rootClick(event) {
   var target = event.target;
@@ -1265,6 +1330,12 @@ function mount(adapter, root) {
   for (var i = 0; i < roots.length; i++) {
     roots[i].removeEventListener('click', rootClick);
     roots[i].addEventListener('click', rootClick);
+    roots[i].removeEventListener('pointerdown', rootPointerDown);
+    roots[i].addEventListener('pointerdown', rootPointerDown);
+    roots[i].removeEventListener('pointerup', rootPointerUp);
+    roots[i].addEventListener('pointerup', rootPointerUp);
+    roots[i].removeEventListener('pointercancel', rootPointerUp);
+    roots[i].addEventListener('pointercancel', rootPointerUp);
   }
   drawerRoot.classList.add('dsh-drawer-root');
   attachGestures(drawerRoot);

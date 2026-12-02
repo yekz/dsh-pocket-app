@@ -11,6 +11,7 @@ import { createLandingCoordinator } from './landing-epoch.js';
 import { createViewModeStore } from './view-mode-store.js';
 // 共享抽屉资产：本地页与远程页唯一的桌面抽屉渲染真源。
 import Drawer from './drawer/drawer.js';
+import brandMarks from './brand-marks.json';
 // 模型品牌图标：构建期从 dsh-claude-style 的 Lobe mark 裁好、随 App 一起打包。
 // 放 .json 而不是 .js 是为了让守卫测试直接 JSON.parse 校验（见 test/guards/brand-marks.test.js）。
 import marks from './brand-marks.json';
@@ -584,6 +585,7 @@ const drawerHost = {
   },
   getMachines: () => servers.map((s) => ({ id: s.id, name: s.name })),
   getVersion: () => appVersion,
+  getBrandMarks: () => brandMarks,
   getInitialOpen: () => true,  // 冷启动展开
   refreshSessions: () => {
     const gen = ++sessionsGen;

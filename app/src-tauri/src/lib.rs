@@ -8531,7 +8531,7 @@ html[data-pocket-desktop="1"] #__pocket_mask{display:none!important}
 /* 共享抽屉（drawer.css）的 .dsh-drawer-root 是实际挂载根：远程页里它就是 #__pocket_drawer。
    这里显式放开高度与布局，覆盖共享资产里给本地页准备的 display:none 收起态；
    开合由 .is-open 类驱动（同本地页），不再靠旧 facade 的 .open 类。 */
-#__pocket_drawer.dsh-drawer-root{display:flex!important;height:100%!important;width:100%!important;max-width:none!important;transform:translateX(-100%)}
+#__pocket_drawer.dsh-drawer-root{display:flex!important;height:100%!important;width:var(--pd-w)!important;max-width:none!important;transform:translateX(-100%)}
 #__pocket_drawer.dsh-drawer-root.is-open{transform:none}
 /* 共享底栏浮在旧底栏之上：桌面保持底栏设计，胶囊是浮窗唯一入口。旧 .pbc 计数胶囊由共享底栏接管。 */
 #__pocket_footbar{position:fixed;left:0;right:0;bottom:0;z-index:2147483646;pointer-events:none}
@@ -10040,11 +10040,14 @@ pub fn run() {
                 // 前端脚本一旦崩了没人调，窗口就永远不出现 —— 兜底 4 秒后强制显示。
                 let handle = app.handle().clone();
                 std::thread::spawn(move || {
-                    std::thread::sleep(Duration::from_secs(4));
+                    // 无条件 show：旧实现先问 is_visible()，某些 macOS 版本对
+                    // visible:false 起的窗口也回 true，于是跳过 show，窗口永远不出现
+                    // （用户看到的就是「打不开」）。宁可多一次幂等 show，也不赌判定。
+                    std::thread::sleep(Duration::from_millis(1500));
                     if let Some(w) = handle.get_window("main") {
-                        if !w.is_visible().unwrap_or(true) {
-                            let _ = w.show();
-                        }
+                        let _ = w.show();
+                        let _ = w.unminimize();
+                        let _ = w.set_focus();
                     }
                 });
                 // 上游 56d8e96 在 setup 里挂的 window.on_window_event（单屏对齐）已合并到
