@@ -103,6 +103,8 @@ class NativeChatView(private val activity: Activity, private val shell: ShellAct
     private const val MSG_PAD_TOP_DP = 10f
     /** 失败摘要在终态行里的显示上限，挡住宿主一次塞长响应体把输入栏顶走。 */
     private const val END_ERROR_MAX = 160
+    /** 轮内失败行的标记：回放与实时都挂它，避免同一轮重复画两块。 */
+    private const val TURN_ERROR_TAG = "native-turn-error"
     /** 用户气泡上下留白：与上下一条 agent 消息拉开一档，避免两团文字贴在一起。 */
     private const val USER_BUBBLE_GAP_DP = 14f
     /** 消息区上下渐变的高度：内容在这段距离内从纸色淡入/淡出。 */
@@ -278,6 +280,8 @@ class NativeChatView(private val activity: Activity, private val shell: ShellAct
   private lateinit var endStatusLine: TextView
   private enum class EndKind { DONE, STOPPED, FAILED }
   private var endKind: EndKind? = null
+  /** 会话级 error 的签名。同签名不重贴，防止上一轮失败在发「继续」后再次冒出来。 */
+  private var lastSeenErrorKey: String = ""
   private val composerMeta: TextView
   /** 输入条上方的本轮总结：进度、目标、子代理与会话图片，空数据整条 GONE。 */
   private lateinit var summaryStrip: LinearLayout
@@ -1421,6 +1425,7 @@ class NativeChatView(private val activity: Activity, private val shell: ShellAct
     updateSendButton()
     renderMeta()
     clearEndStatus()
+    lastSeenErrorKey = ""
     // 换会话先摘掉在途节流：不清会把上一轮的正文画进新会话的第一轮。
     removeCallbacks(flushTick)
     removeCallbacks(liveTick)
@@ -1591,6 +1596,18 @@ class NativeChatView(private val activity: Activity, private val shell: ShellAct
     }
     endStatusLine.setTextColor(if (kind == EndKind.FAILED) palette.blocked else palette.ink2)
     endStatusLine.visibility = View.VISIBLE
+  }
+
+  /** 轮内失败行：live 挂 rowsBox，历史挂 contentBox；两处共用同一文案与标记。 */
+  private fun renderTurnError(turn: Turn, detail: String, live: Boolean) {
+    val host = if (live) turn.rowsBox else turn.contentBox
+    if (host.findViewWithTag<View>(TURN_ERROR_TAG) != null) return
+    host.addView(Theme.text(activity, 12f, palette.blocked).apply {
+      text = "失败：" + detail.take(END_ERROR_MAX)
+      tag = TURN_ERROR_TAG
+    }, LinearLayout.LayoutParams(
+      ViewGroup.LayoutParams.MATCH_PARENT, ViewGroup.LayoutParams.WRAP_CONTENT,
+    ).apply { topMargin = Theme.dp(activity, GAP_SM) })
   }
 
   private fun clearEndStatus() {
@@ -2446,6 +2463,13 @@ class NativeChatView(private val activity: Activity, private val shell: ShellAct
     var segStart = 0
     while (segStart < blocks.length()) {
       val first = blocks.optJSONObject(segStart) ?: break
+      // 失败块是轮末结论，不进「N次思考 M次工具」折叠组：老轮次也要一眼看到。
+      if (first.optString("kind") == "error") {
+        flushText()
+        renderTurnError(turn, first.optString("text"), live = false)
+        segStart++
+        continue
+      }
       if (first.optString("kind") == "text") {
         while (segStart < blocks.length() && blocks.optJSONObject(segStart)?.optString("kind") == "text") {
           textBuf.append(blocks.optJSONObject(segStart)?.optString("text") ?: "")
@@ -2534,6 +2558,9 @@ class NativeChatView(private val activity: Activity, private val shell: ShellAct
         "sub" -> addToolRow(turn, b, host, lastToolRows, callIdRows, indent = true, tailPending = pending)
         "notice" -> {
           addNoticeCard(turn, b.optString("name"), b.optString("subtitle"), b.optString("text"), host)
+        }
+        "error" -> {
+          renderTurnError(turn, b.optString("text"), live = false)
         }
         "context" -> {
           val row = addRow(turn, "context", b.optString("name"), "上下文注入", host)
@@ -2858,8 +2885,8 @@ class NativeChatView(private val activity: Activity, private val shell: ShellAct
       is FrameEvent.ToolResult -> handleToolResult(event.data)
       is FrameEvent.SubCall -> handleSubCall(event.data, event.done)
       is FrameEvent.Chunk -> handleChunkData(event.data)
-      FrameEvent.TurnEnd -> {
-        finishTurn()
+      is FrameEvent.TurnEnd -> {
+        finishTurn(turnEndErrorOf(event.data))
         // 一轮结束可能落了新图（截图、生成图），图片条跟着刷新一次。
         refreshSessionImages()
         // 目标、时间线与子代理随轮末更新，总结条同一拍按快照重画。
@@ -2920,6 +2947,8 @@ class NativeChatView(private val activity: Activity, private val shell: ShellAct
     }
     val text = textOfContent(d.optJSONArray("content")) ?: d.optString("text", "")
     if (text.isEmpty()) return
+    // 真人发出下一句：上一轮的终态不再成立，先清掉再画气泡。
+    clearEndStatus()
     // 宿主把 requestId 写成 user/message 的 source.rpcId。排队坞点发送时已画过气泡，
     // 这里只跳过重复帧；主输入框发送的气泡要等这一帧才画，并带原缩略图。
     val rpcId = d.optJSONObject("source")?.optString("rpcId", "") ?: ""
@@ -4180,7 +4209,7 @@ class NativeChatView(private val activity: Activity, private val shell: ShellAct
   }
 
   /** turn/end：本轮结束，隐藏进行中行，活动行保持展开。 */
-  private fun finishTurn() {
+  private fun finishTurn(error: String = "") {
     // 历史在途行不属于实时轮：轮末先收掉，再判有没有实时轮可收。
     stopPendingToolRows()
     val turn = liveTurn ?: return
@@ -4191,7 +4220,13 @@ class NativeChatView(private val activity: Activity, private val shell: ShellAct
     turn.liveRow.visibility = View.GONE
     setBusy(false)
     localTerminal = true
-    showEndStatus(EndKind.DONE)
+    if (error.isNotEmpty()) {
+      // 失败落在这一轮里：实时与历史共用同一行，用户往上翻也能找到。
+      renderTurnError(turn, error, live = true)
+      showEndStatus(EndKind.FAILED, error)
+    } else {
+      showEndStatus(EndKind.DONE)
+    }
     // 轮次结束必须释放 liveTurn，否则下一轮 chunk 会 currentTurn() 复用这个已折叠容器。
     renderState.setLiveId(null)
     scrollDown()
@@ -5692,8 +5727,18 @@ class NativeChatView(private val activity: Activity, private val shell: ShellAct
         // 失败摘要只在宿主会话投影里，SSE 流不带它；搭这条已有节拍读一次，不另起轮询。
         val sessionId = renderedSessionId
         if (sessionId.isNotEmpty()) {
-          val error = shell.sessionRow(sessionId)?.error.orEmpty()
-          if (error.isNotEmpty()) showEndStatus(EndKind.FAILED, error)
+          val row = shell.sessionRow(sessionId)
+          val error = row?.error.orEmpty()
+          if (error.isEmpty()) {
+            // 权威信号清掉后允许下一次失败重新上屏；不清当前终态，让它留到下一句或换会话。
+            lastSeenErrorKey = ""
+          } else {
+            val key = "$sessionId|${row?.updatedAt ?: 0L}|$error"
+            if (key != lastSeenErrorKey) {
+              lastSeenErrorKey = key
+              showEndStatus(EndKind.FAILED, error)
+            }
+          }
         }
         postDelayed(this, 700L)
       }

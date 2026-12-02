@@ -36,11 +36,24 @@ internal sealed class FrameEvent {
   data class ToolResult(val data: JSONObject?) : FrameEvent()
   data class SubCall(val data: JSONObject?, val done: Boolean) : FrameEvent()
   data class Chunk(val data: JSONObject?) : FrameEvent()
-  object TurnEnd : FrameEvent()
+  /** 轮末数据必须随帧带到 View：失败的归轮显示取 data.reason，不能只读会话级快照。 */
+  data class TurnEnd(val data: JSONObject?) : FrameEvent()
   object StepStart : FrameEvent()
   data class Step(val event: JSONObject) : FrameEvent()
   /** 别的会话的帧或无法解析的帧，丢弃不画。 */
   object Dropped : FrameEvent()
+}
+
+/**
+ * 轮末失败摘要。宿主把原因放在 data.reason；message 优先，code 兜底，两者都缺给默认文案。
+ * 这里只做协议取值，不猜轮次：轮号由宿主 data.turn 在回放层决定。
+ */
+internal fun turnEndErrorOf(data: JSONObject?): String {
+  val reason = data?.optJSONObject("reason") ?: return ""
+  if (reason.optString("kind") != "error") return ""
+  val error = reason.optJSONObject("error")
+  val detail = error?.optString("message", "").orEmpty().ifEmpty { error?.optString("code", "").orEmpty() }
+  return detail.ifEmpty { "任务异常终止" }
 }
 
 /**
@@ -385,7 +398,7 @@ internal class ChatSessionController(
           "tool/ptc-dispatch-start" -> FrameEvent.SubCall(ev.optJSONObject("data"), false)
           "tool/ptc-dispatch" -> FrameEvent.SubCall(ev.optJSONObject("data"), true)
           "agent/assistant-stream" -> FrameEvent.Chunk(ev.optJSONObject("data"))
-          "turn/end" -> FrameEvent.TurnEnd
+          "turn/end" -> FrameEvent.TurnEnd(ev.optJSONObject("data"))
           "step/start" -> FrameEvent.StepStart
           else -> FrameEvent.Step(ev)
         }
