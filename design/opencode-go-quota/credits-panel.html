@@ -1,0 +1,83 @@
+<!doctype html>
+<html lang="zh-CN" data-state="default">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<meta name="dsh-design" content="app">
+<meta name="dsh-states" content="default:正常读数, warning:月度告警, loading:读取中, hidden:插件未装">
+<title>额度面板 · DSH Pocket</title>
+<link rel="stylesheet" href="tokens.css">
+<link rel="stylesheet" href="app.css">
+</head>
+<body>
+<div class="screen">
+  <div class="statusbar"><span>9:41</span><span class="sig">5G · 100%</span></div>
+  <header class="topbar">
+    <span class="back" aria-hidden="true"><svg viewBox="0 0 24 24" width="20" height="20" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round"><path d="M15 18l-6-6 6-6"/></svg></span>
+    <span>会话</span>
+    <span class="model">DSH OpenCode Go <svg viewBox="0 0 16 16" width="12" height="12" fill="none" stroke="currentColor" stroke-width="1.6" stroke-linecap="round" stroke-linejoin="round"><path d="M4 6l4 4 4-4"/></svg></span>
+  </header>
+  <main class="chat">
+    <div class="bubble user">帮我把这个 Go 额度做成三圆环，手机上也能一眼看到。</div>
+  </main>
+
+  <section class="dcc-panel" aria-label="积分与额度总览">
+    <div class="dcc-head">
+      <span class="dcc-title">积分总览</span>
+      <button class="iconbtn" type="button" aria-label="关键词高亮设置"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round"><circle cx="12" cy="12" r="3"/><path d="M19.4 15a1.6 1.6 0 0 0 .3 1.8l.1.1-2.8 2.8-.1-.1a1.6 1.6 0 0 0-1.8-.3 1.6 1.6 0 0 0-1 1.5V21h-4v-.2a1.6 1.6 0 0 0-1-1.5 1.6 1.6 0 0 0-1.8.3l-.1.1L4.2 17l.1-.1a1.6 1.6 0 0 0 .3-1.8 1.6 1.6 0 0 0-1.5-1H3v-4h.2a1.6 1.6 0 0 0 1.5-1 1.6 1.6 0 0 0-.3-1.8L4.2 7 7 4.2l.1.1a1.6 1.6 0 0 0 1.8.3H9a1.6 1.6 0 0 0 1-1.5V3h4v.2a1.6 1.6 0 0 0 1 1.5 1.6 1.6 0 0 0 1.8-.3l.1-.1L19.8 7l-.1.1a1.6 1.6 0 0 0-.3 1.8V9a1.6 1.6 0 0 0 1.5 1H21v4h-.2a1.6 1.6 0 0 0-1.4 1z"/></svg></button>
+      <button class="iconbtn" type="button" aria-label="刷新积分"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round"><path d="M20 11a8 8 0 1 0-2.3 5.7"/><path d="M20 4v7h-7"/></svg></button>
+      <button class="iconbtn" type="button" aria-label="收起"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round"><path d="M6 9l6 6 6-6"/></svg></button>
+    </div>
+
+    <div class="dcc-total">
+      <b>5,558</b><span>合计积分</span>
+      <span class="exp">临期 <b>320</b></span>
+    </div>
+
+    <div class="quota-card" aria-label="OpenCode Go 三窗口额度">
+      <div class="quota-head">
+        <span class="quota-mark" aria-hidden="true">G</span>
+        <span class="quota-name">OpenCode Go</span>
+        <span class="quota-tag">#1 当前</span>
+        <span class="stamp">09:41 更新</span>
+      </div>
+
+      <div class="quota-data">
+        <div class="rings">
+          <div class="ring-item">
+            <div class="ring ring--hour" role="img" aria-label="5 小时额度已用 62%"><span class="ring-num"><b class="pct-default">62</b><b class="pct-warning">88</b><small>%</small></span></div>
+            <span class="ring-label">5 小时</span>
+            <span class="ring-reset">01:52 重置</span>
+          </div>
+          <div class="ring-item">
+            <div class="ring ring--week" role="img" aria-label="每周额度已用 47%"><span class="ring-num"><b class="pct-default">47</b><b class="pct-warning">76</b><small>%</small></span></div>
+            <span class="ring-label">每周</span>
+            <span class="ring-reset">3 天 重置</span>
+          </div>
+          <div class="ring-item">
+            <div class="ring ring--month" role="img" aria-label="每月额度已用 73%"><span class="ring-num"><b class="pct-default">73</b><b class="pct-warning">92</b><small>%</small></span></div>
+            <span class="ring-label">每月</span>
+            <span class="ring-reset">12 天 重置</span>
+          </div>
+        </div>
+        <div class="quota-alert" role="status"><b>月度额度已用 92%</b></div>
+      </div>
+
+      <div class="quota-loading" role="status">
+        <span>正在读取三窗口额度</span>
+        <span class="dots"><i></i><i></i><i></i></span>
+      </div>
+    </div>
+
+    <div class="group">
+      <div class="group-head"><span class="name">WorkBuddy</span><span class="sum">2,007</span></div>
+      <div class="row"><span class="dot" data-current="true"></span><span class="name">叶 · 主账号</span><span class="credits">1,204</span></div>
+      <div class="row"><span class="dot"></span><span class="name">林 · 备用</span><span class="credits">803</span></div>
+    </div>
+    <div class="dcc-foot"><span>更新 09:41</span></div>
+  </section>
+
+  <div class="composer"><div class="box">发消息给 DSH OpenCode Go</div></div>
+</div>
+</body>
+</html>

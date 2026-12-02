@@ -4,6 +4,12 @@
 // 连接优先内网；内网不通时按线路状态选可用的一条；连着外网时后台回探内网，
 // 内网恢复后再切回去（用户从外面回到家不用手动点）。
 
+// 同一份源码编译到三个目标：桌面（cfg(desktop)）、Android（cfg(mobile) / target_os=android）
+// 和 cargo test（cfg(test)）。「只在手机桥上用」「只在测试里用」的条目在桌面发布构建里
+// 会被 rustc 判为 dead_code。逐条加 cfg 门控要与三种配置对齐，成本高且无法在此验证
+// Android 真机，因此在本 crate 根部统一关掉这一类结构性误报；真正的死代码仍由代码评审拦截。
+#![allow(dead_code)]
+
 use serde::{Deserialize, Serialize};
 use std::collections::HashMap;
 use std::io::Read;
@@ -22,8 +28,12 @@ mod view_state;
 mod native_bridge;
 mod native_log;
 
-use tauri::webview::{PageLoadEvent, WebviewBuilder};
-use tauri::{AppHandle, Emitter, LogicalPosition, LogicalSize, Manager, Url, WebviewUrl};
+use tauri::webview::PageLoadEvent;
+use tauri::{AppHandle, Emitter, Manager, Url};
+#[cfg(desktop)]
+use tauri::webview::WebviewBuilder;
+#[cfg(desktop)]
+use tauri::{LogicalPosition, LogicalSize, WebviewUrl};
 
 /// 原生模式启动时不让 WebView 去拉 DSH 整页：那一页只是中继目标与 SSE 的宿主，
 /// 原生聊天页自己有 history/stream/stats 端点，加载它纯属白占慢链路带宽。
@@ -4236,6 +4246,10 @@ pub(crate) fn open_session_inner(
         (view_label(&server.id, channel), pending_label(&server.id, channel), channel)
     };
 
+    // 桌面端按 label 找已开的 webview；手机端单 webview 不用它。
+    #[cfg(mobile)]
+    let _ = &label;
+
     #[cfg(desktop)]
     {
         // 页面已在内存里：直接切过去 + 注入。没有这个 label 就说明还没连过这台。
@@ -4325,7 +4339,7 @@ pub(crate) fn new_session_inner(
     shared: &Shared,
     id: &str,
     workspace_id: &str,
-    agent_preset: Option<&str>,
+    _agent_preset: Option<&str>,
 ) -> Result<(String, String), String> {
     if workspace_id.trim().is_empty() {
         return Err("工作区 id 不能为空".into());
@@ -4335,7 +4349,7 @@ pub(crate) fn new_session_inner(
     #[cfg(mobile)]
     {
         if SUPPRESS_WEB_NAV.load(Ordering::Relaxed) {
-            return new_session_on_server(shared, id, workspace_id, agent_preset)
+            return new_session_on_server(shared, id, workspace_id, _agent_preset)
                 .map_err(|e| format!("新建会话失败：{e}"));
         }
     }
@@ -4362,6 +4376,10 @@ pub(crate) fn new_session_inner(
             .unwrap_or("lan");
         (view_label(&server.id, channel), pending_label(&server.id, channel), server.name)
     };
+
+    // 桌面端按 label 找已开的 webview；手机端单 webview 不用它。
+    #[cfg(mobile)]
+    let _ = &label;
 
     #[cfg(desktop)]
     {
@@ -5847,6 +5865,9 @@ fn open_view_labeled(
 /// 到带 PIN 的 fresh 地址，服务端重新种 cookie，页面重新认证。导航会触发 `on_page_load`，
 /// 底栏由 `inject_bar` 自动重注，无需额外处理。
 fn recover_active_view(app: &AppHandle, id: &str, channel: &str, url: &str) {
+    // 只有桌面分支按 id + channel 算 label；手机分支走统一决策纯函数。
+    #[cfg(mobile)]
+    let _ = (id, channel);
     #[cfg(desktop)]
     {
         let label = view_label(id, channel);
@@ -6860,6 +6881,9 @@ pub(crate) fn delete_server_inner(
     st.split.retain(|l| !l.starts_with(&format!("pocket-{id}-")));
     let split_changed = st.split.len() != before;
     let split_now = st.split.clone();
+    // 分屏重排只在桌面端做；手机端没有多 webview 布局。
+    #[cfg(mobile)]
+    let _ = (split_changed, &split_now);
     let servers = st.servers.clone();
     // 地址簿一改，订阅连接池要按新列表重连、聚合线程也立刻跑一轮。
     st.sessions_bus.bump_gen();
@@ -10061,6 +10085,8 @@ pub fn run() {
             #[cfg(desktop)]
             app.handle()
                 .plugin(tauri_plugin_updater::Builder::new().build())?;
+            #[cfg(mobile)]
+            let _ = app;
             Ok(())
         })
         .manage(shared.clone())

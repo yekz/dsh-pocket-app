@@ -16,7 +16,7 @@
 // --temp-only 只做最后这条平台清理，不碰上面的构建中间产物与 dist/。
 
 import { execFileSync } from 'node:child_process'
-import { cpSync, mkdirSync, readdirSync, readFileSync, rmSync, statSync, existsSync } from 'node:fs'
+import { cpSync, mkdirSync, readdirSync, readFileSync, rmSync, statSync, existsSync, writeFileSync } from 'node:fs'
 import { join, resolve } from 'node:path'
 
 import { cleanupForPlatform } from './clean-temp-dirs.mjs'
@@ -80,12 +80,17 @@ if (collect && !tempOnly) {
     cpSync(src, join(distDir, to), { recursive: true })
     console.log(`collected ${to}`)
   }
+  // 非 APK 产物没有内嵌版本，publish-update 靠旁边的 .version 标记确认它是本版。
+  // 版本从 app/package.json 读唯一真源，不在这里复制一份数字。
+  const builtVersion = JSON.parse(readFileSync(join(root, 'app/package.json'), 'utf8')).version
+  const stampVersion = (name) => writeFileSync(join(distDir, `${name}.version`), `${builtVersion}\n`)
   const dmgDir = join(root, 'app/src-tauri/target/release/bundle/dmg')
   if (existsSync(dmgDir)) {
     const dmg = readdirSync(dmgDir).find((f) => f.endsWith('.dmg'))
     if (dmg) {
       rmSync(join(distDir, 'dsh-pocket-macos-arm64.dmg'), { force: true })
       cpSync(join(dmgDir, dmg), join(distDir, 'dsh-pocket-macos-arm64.dmg'))
+      stampVersion('dsh-pocket-macos-arm64.dmg')
       console.log('collected dsh-pocket-macos-arm64.dmg')
     }
   }
@@ -104,6 +109,7 @@ if (collect && !tempOnly) {
     if (exe) {
       rmSync(join(distDir, 'dsh-pocket-windows-x64-setup.exe'), { force: true })
       cpSync(join(nsisDir, exe), join(distDir, 'dsh-pocket-windows-x64-setup.exe'))
+      stampVersion('dsh-pocket-windows-x64-setup.exe')
       console.log(`collected dsh-pocket-windows-x64-setup.exe (${exe})`)
     }
   }
@@ -130,7 +136,7 @@ if (!keepDist && !tempOnly) {
     // 删掉它，App 端更新检查就拿不到清单。这里只清掉清单之外的陈旧包。
     const keep = new Set(['DSH Pocket.app', 'dsh-pocket-android-arm64.apk', 'dsh-pocket-macos-arm64.dmg', 'dsh-pocket-windows-x64-setup.exe', 'update.json'])
     for (const name of readdirSync(dist)) {
-      if (keep.has(name)) continue
+      if (keep.has(name) || name.endsWith('.version')) continue
       const p = join(dist, name)
       const size = statSync(p).isDirectory() ? dirSize(p) : statSync(p).size
       rmSync(p, { recursive: true, force: true })

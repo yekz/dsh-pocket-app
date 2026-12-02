@@ -1,0 +1,23 @@
+/* App 端额度面板 · 沿用 app-v3 的 Claude 风格口径，1 设计 px = 1 Android dp */
+:root{
+  --bg:#ffffff; --surface:#fafafa; --surface-2:#f4f2f3; --hover:#f4f4f4;
+  --text:#161616; --muted:#70696b; --faint:#8a8385;
+  --line:#e9e9e9; --track:#e7e2df;
+  --brand:#d97757; --brand-ink:#a8502b; --brand-wash:rgba(217,119,87,.10);
+  --danger:#b31d28; --danger-wash:rgba(179,29,40,.10);
+  --success:#1a7f37; --warn:#e08a00; --warn-ink:#8a4b00; --on-accent:#ffffff;
+  --font:"PingFang SC","Noto Sans SC","Microsoft YaHei",system-ui,sans-serif;
+  --font-num:"SF Mono",ui-monospace,"Roboto Mono",monospace;
+  --r-sm:8px; --r-md:12px; --r-lg:16px; --r-pill:999px;
+  --sp-1:4px; --sp-2:8px; --sp-3:12px; --sp-4:16px; --sp-5:20px; --sp-6:24px;
+  --fs-1:11px; --fs-2:12px; --fs-3:14px; --fs-4:16px; --fs-5:20px; --fs-6:24px;
+  --shadow:0 8px 32px rgba(22,22,22,.12);
+}
+[data-theme="dark"]{
+  --bg:#191919; --surface:#1f1f1f; --surface-2:#212121; --hover:#282828;
+  --text:#fdfdfd; --muted:#beb6b8; --faint:#9a9395;
+  --line:rgba(255,255,255,.09); --track:rgba(255,255,255,.16);
+  --brand:#eda07f; --brand-ink:#eda07f; --brand-wash:rgba(237,160,127,.16);
+  --danger:#ff9492; --danger-wash:rgba(255,148,146,.14);
+  --success:#7ee787; --warn:#e5a23a; --warn-ink:#e5a23a; --shadow:0 8px 32px rgba(0,0,0,.4);
+}
