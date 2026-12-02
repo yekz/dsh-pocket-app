@@ -20,6 +20,8 @@ permissions:
 
 env:
   VITE_UPDATE_URL: https://github.com/yekz/dsh-pocket-app/releases/latest/download/update.json
+  # tauri.conf.json 的 createUpdaterArtifacts=true 会在打包时生成签名，三个构建 job 都需要。
+  TAURI_SIGNING_PRIVATE_KEY: ${{ secrets.TAURI_SIGNING_PRIVATE_KEY }}
 
 jobs:
   version:
@@ -67,15 +69,25 @@ jobs:
         with:
           distribution: temurin
           java-version: "17"
-      - uses: android-actions/setup-android@v3
+      # 不用 android-actions/setup-android@v3：它内部跑 `sdkmanager tools`，
+      # 该包已从 SDK 仓库移除，v3 必失败。ubuntu-latest 已预装 SDK 与 sdkmanager。
       - name: 安装 Android SDK 包
+        shell: bash
         run: |
-          sdkmanager --install "platform-tools" "platforms;android-35" "build-tools;35.0.0" "ndk;27.0.12077973"
+          set -euo pipefail
+          export ANDROID_HOME="/usr/local/lib/android/sdk"
+          SDKMANAGER="$ANDROID_HOME/cmdline-tools/latest/bin/sdkmanager"
+          if [ ! -x "$SDKMANAGER" ]; then
+            SDKMANAGER=$(find "$ANDROID_HOME/cmdline-tools" -path '*/bin/sdkmanager' -type f | head -1)
+          fi
+          test -x "$SDKMANAGER" || { echo "找不到 sdkmanager" >&2; exit 1; }
+          yes | "$SDKMANAGER" --licenses > /dev/null 2>&1 || true
+          "$SDKMANAGER" --install "platform-tools" "platforms;android-35" "build-tools;35.0.0" "ndk;27.0.12077973"
       - name: 导出 Android 环境变量
         run: |
-          echo "ANDROID_HOME=$ANDROID_HOME" >> "$GITHUB_ENV"
-          echo "NDK_HOME=$ANDROID_HOME/ndk/27.0.12077973" >> "$GITHUB_ENV"
-          echo "ANDROID_NDK_HOME=$ANDROID_HOME/ndk/27.0.12077973" >> "$GITHUB_ENV"
+          echo "ANDROID_HOME=/usr/local/lib/android/sdk" >> "$GITHUB_ENV"
+          echo "NDK_HOME=/usr/local/lib/android/sdk/ndk/27.0.12077973" >> "$GITHUB_ENV"
+          echo "ANDROID_NDK_HOME=/usr/local/lib/android/sdk/ndk/27.0.12077973" >> "$GITHUB_ENV"
       - name: npm ci
         working-directory: app
         run: npm ci
@@ -206,8 +218,6 @@ jobs:
           EOF
           test -s tools/publish-update.json
       - name: 生成 update.json 与签名
-        env:
-          TAURI_SIGNING_PRIVATE_KEY: ${{ secrets.TAURI_SIGNING_PRIVATE_KEY }}
         run: node tools/publish-update.mjs --notes "CI 统一打包发布"
       - name: 上传产物到 Release
         env:
