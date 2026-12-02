@@ -8548,6 +8548,9 @@ html[data-pocket-desktop="1"] #__pocket_bar{display:none!important}
 /* 共享底栏：常驻，胶囊是浮窗唯一入口。 */
 #__pocket_footbar{position:fixed;left:var(--dsh-rail-w,70px);right:0;bottom:0;height:64px;z-index:2147483647;pointer-events:none}
 #__pocket_footbar .dsh-drawer-footbar-row{height:100%}
+/* 抽屉展开时底栏跟着右移：否则最左侧那颗「收起抽屉」的键会被抽屉压在下面，
+   用户只能靠点正文或返回键关，感觉像「收不起来」。 */
+html.pd-open #__pocket_footbar{left:calc(var(--dsh-rail-w,70px) + var(--pd-w))!important}
 /* 分屏 / 全览格：每格只是一个内容视窗，不要各自的竖条、抽屉与底栏——
    否则窗口里会出现好几套左侧工具条。竖条与抽屉只在「整窗一台机器」那一份显示。 */
 html[data-pocket-split="1"] #__pocket_rail,

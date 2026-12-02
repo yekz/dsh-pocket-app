@@ -701,7 +701,14 @@ function renderActiveSection(host, snap) {
         ? hours + ':' + String(mins % 60).padStart(2, '0') + ':' + String(secs % 60).padStart(2, '0')
         : String(mins).padStart(2, '0') + ':' + String(secs % 60).padStart(2, '0');
     }
-    rows += '<button type="button" class="dsh-drawer-active-row" data-dsh-drawer-session="' + escapeHtml(sid) + '" data-server-id="' + escapeHtml(item.serverId) + '">' +
+    // 任务进度条要单独占一行、落在标题下面（安卓同行版式），不能挤在行尾。
+    var barHtml = numValue(tasks, 'total', 0) > 0
+      ? '<div class="dsh-drawer-active-bar">' +
+        segmentBarMarkup(tasks.segments || [], tasks.total, tasks.completed, tasks.inProgress, 'segbar-active') +
+        '</div>'
+      : '';
+    rows += '<div class="dsh-drawer-active-item">' +
+      '<button type="button" class="dsh-drawer-active-row" data-dsh-drawer-session="' + escapeHtml(sid) + '" data-server-id="' + escapeHtml(item.serverId) + '">' +
       '<span class="dsh-drawer-platform">' + platformMarkup(item.platform) + '</span>' +
       sessionStateIcon(state) +
       '<span class="dsh-drawer-active-title">' + escapeHtml(sessionTitle(s)) + '</span>' +
@@ -710,9 +717,10 @@ function renderActiveSection(host, snap) {
       (numValue(tasks, 'total', 0) > 0 ? '<span class="dsh-drawer-task-badge">' + iconMarkup('tasklist') + numValue(tasks, 'completed', 0) + '/' + numValue(tasks, 'total', 0) + '</span>' : '') +
       '<span class="dsh-drawer-active-clock">' + escapeHtml(elapsed) + '</span>' +
       (numValue(agents, 'total', 0) === 0 && modelLabel ? '<span class="dsh-drawer-model-mark">' + modelMarkup(model) + '</span>' : '') +
-      (numValue(tasks, 'total', 0) > 0 ? segmentBarMarkup(tasks.segments || [], tasks.total, tasks.completed, tasks.inProgress, 'segbar-active') : '') +
       '</button>' +
-      agentTreeMarkup(agents, sid);
+      barHtml +
+      agentTreeMarkup(agents, sid) +
+      '</div>';
   }
   return '<div class="dsh-drawer-active-box"><div class="dsh-drawer-active-list">' + rows + '</div></div>';
 }
