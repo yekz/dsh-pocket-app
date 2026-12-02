@@ -12,7 +12,10 @@
 //     "releaseBase": "https://github.com/<owner>/<repo>/releases/latest/download",
 //     "apkName": "dsh-pocket-android-arm64.apk"
 //   }
-// 签名私钥从 TAURI_SIGNING_PRIVATE_KEY 环境变量读，不写进配置或仓库。
+// 签名私钥从环境变量读，不写进配置或仓库。两种给法：
+//   TAURI_SIGNING_PRIVATE_KEY_FILE=<路径>  每台机器各自的 key 文件位置（推荐）
+//   TAURI_SIGNING_PRIVATE_KEY=<密钥内容>   直接给内容（CI / 临时调试）
+// 两者都给时以文件为准。
 //
 // update.json 的字段是 App 端更新逻辑的契约：
 //   { version, files: { android: {...}, macos: {...} }, notes, publishedAt }
@@ -101,6 +104,20 @@ export function artifactVersion(path, name) {
   return text || null;
 }
 
+/**
+ * 读签名私钥：优先 TAURI_SIGNING_PRIVATE_KEY_FILE 指向的文件，退回 TAURI_SIGNING_PRIVATE_KEY 内容。
+ * 路径支持开头的 ~（用户根目录），这样两台机器各设各的路径，不用改仓库文件。
+ * 返回空串表示没配置；文件读不到时抛错，避免静默生成未签名资产。
+ */
+export function loadSigningKey(env = process.env) {
+  const file = String(env.TAURI_SIGNING_PRIVATE_KEY_FILE || '').trim();
+  if (file) {
+    const expanded = file.startsWith('~/') ? join(process.env.HOME || '', file.slice(2)) : file;
+    return readFileSync(expanded, 'utf8').trim();
+  }
+  return String(env.TAURI_SIGNING_PRIVATE_KEY || '').trim();
+}
+
 /** 返回拒绝发布的原因列表；空数组表示所有产物都能证明自己就是 version。 */
 export function verifyArtifactVersions(version, artifacts) {
   const problems = [];
@@ -187,9 +204,15 @@ export function main(argv = process.argv.slice(2)) {
   console.log(manifestPath);
 
   // Tauri updater 要每个产物旁边有一份 .sig 签名。私钥只从环境变量读，绝不入库。
-  const privateKey = process.env.TAURI_SIGNING_PRIVATE_KEY || '';
+  let privateKey;
+  try {
+    privateKey = loadSigningKey();
+  } catch (error) {
+    console.error(`读取签名私钥失败：${error.message}`);
+    return 2;
+  }
   if (!privateKey) {
-    console.error('缺少 TAURI_SIGNING_PRIVATE_KEY，拒绝生成未签名的更新资产');
+    console.error('缺少签名私钥：设 TAURI_SIGNING_PRIVATE_KEY_FILE 指向 key 文件，或设 TAURI_SIGNING_PRIVATE_KEY 给内容');
     return 2;
   }
   for (const [name, path] of [[apkName, apkPath], ['dsh-pocket-macos-arm64.dmg', dmgPath], ['dsh-pocket-windows-x64-setup.exe', exePath]]) {
