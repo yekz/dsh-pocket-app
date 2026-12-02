@@ -249,7 +249,9 @@ jobs:
         run: |
           set -euo pipefail
           tag="app-v${{ needs.version.outputs.version }}"
-          gh release view "$tag" >/dev/null 2>&1 || gh release create "$tag" --title "DSH Pocket App ${{ needs.version.outputs.version }}" --generate-notes
+          # 不依赖 gh release view 的退出码：tag 存在但 Release 被删时它可能误判。
+          # 直接尝试创建；已存在就忽略错误，再上传。
+          gh release create "$tag" --title "DSH Pocket App ${{ needs.version.outputs.version }}" --generate-notes 2>/dev/null || true
           gh release upload "$tag" --clobber \
             dist/dsh-pocket-android-arm64.apk \
             dist/dsh-pocket-android-arm64.apk.sig \
@@ -258,3 +260,7 @@ jobs:
             dist/dsh-pocket-windows-x64-setup.exe \
             dist/dsh-pocket-windows-x64-setup.exe.sig \
             dist/update.json
+          # 上传后核验：Release 必须存在且含 7 个资产，否则让 job 失败，
+          # 不要再出现「显示 success 但线上没有 Release」的情况。
+          count=$(gh release view "$tag" --json assets --jq '.assets | length')
+          test "$count" -eq 7 || { echo "Release $tag 只有 $count 个资产，期望 7" >&2; exit 1; }
