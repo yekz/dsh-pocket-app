@@ -765,13 +765,16 @@ const drawerHost = {
   overview: () => { if (!overviewLabels.length) void toggleOverview(); },
   // DSH 自带侧栏在远程会话页里，本地底栏这两个键通过注入的钩子操作它。
   // 没有会话页（还没点开会话）时钩子不存在，给一句可见提示即可。
+  // DSH 自带侧栏在远程会话页里，本地页通过 Rust eval 远程 webview 的钩子点官方按钮。
   toggleSidebar: () => {
-    if (window.__pocketToggleSidebar?.()) return;
-    setNote('先打开一条会话，再切 DSH 侧栏', false);
+    invoke('toggle_remote_sidebar', { side: 'left' })
+      .then((ok) => { if (!ok) setNote('先打开一条会话，再切 DSH 侧栏', false); })
+      .catch(() => setNote('切侧栏失败', true));
   },
   toggleRightbar: () => {
-    if (window.__pocketToggleRightbar?.()) return;
-    setNote('先打开一条会话，再切 DSH 右侧栏', false);
+    invoke('toggle_remote_sidebar', { side: 'right' })
+      .then((ok) => { if (!ok) setNote('先打开一条会话，再切 DSH 右侧栏', false); })
+      .catch(() => setNote('切右侧栏失败', true));
   },
   showToast: (text) => setNote(text || ''),
   newSession: () => { setNote('新建会话请在 DSH 里操作', false); },

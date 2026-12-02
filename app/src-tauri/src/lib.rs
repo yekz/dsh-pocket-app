@@ -7442,6 +7442,27 @@ fn live_counts(state: tauri::State<'_, Shared>, session_id: String) -> Option<se
     fetch_live_counts(state.inner(), &session_id)
 }
 
+/// 桌面本地底栏的左右键：DSH 侧栏 DOM 在远程 webview 里，本地页够不着。
+/// 通过当前活跃机器（或当前分屏/全览格）的 webview eval 远程钩子来点官方按钮。
+/// side: left=左侧栏，right=右侧栏。
+#[tauri::command]
+fn toggle_remote_sidebar(app: AppHandle, state: tauri::State<'_, Shared>, side: String) -> Result<bool, String> {
+    let label = {
+        let st = state.lock().unwrap_or_else(|e| e.into_inner());
+        match &st.active {
+            Some((id, ch)) => view_label(id, ch),
+            None => return Ok(false),
+        }
+    };
+    let Some(view) = app.get_webview(&label) else { return Ok(false); };
+    let hook = if side == "right" { "window.__pocketToggleRightbar" } else { "window.__pocketToggleSidebar" };
+    let js = format!(
+        "(function(){{try{{var f={hook};return typeof f==='function'?!!f():false;}}catch(e){{return false;}}}})()",
+    );
+    view.eval(&js).map_err(|e| format!("远程侧栏切换失败：{e}"))?;
+    Ok(true)
+}
+
 #[cfg(desktop)]
 fn stage_rect(app: &AppHandle, shared: &Shared) -> (f64, f64, f64, f64) {
     let from_state = shared.lock().unwrap_or_else(|e| e.into_inner()).stage_bounds;
@@ -10153,6 +10174,7 @@ pub fn run() {
             show_main,
             report_stage_bounds,
             live_counts,
+            toggle_remote_sidebar,
             app_version,
             app_platform,
             fetch_text,
