@@ -713,16 +713,16 @@ async function pickSession(server, sess) {
   showView('session');
   const target = servers.find((s) => s.id === server.id) ?? { id: server.id, name: server.name };
   try {
-    // 直接点名要哪条会话：Rust 那边导航到目标页后由 on_page_load 按 webview
-    // label 取 pending_sessions 里的会话并点开。不能先 connect() 再 open_session——
-    // connect() 有一发 500ms 的兜底跳转，会把那次导航盖成首页（屏幕上是「Welcome back」）。
+    // 顺序与「继续上次的会话」保持一致：先把 WebView 切到这台机器，再点名那条会话。
+    // 反过来（直接 open_session 再退 connect）实测进不去——目标页还没加载，
+    // pending_sessions 没有承载它的 webview，命令等于空转。
+    await connect(target);
+    // connect 里有一发 500ms 的兜底跳转（把页面拉回该机器首页）。
+    // 代次 +1 让它作废，否则它会把刚打开的会话盖成首页。
+    connectGen += 1;
     await invoke('open_session', { id: server.id, sessionId: sess.id });
   } catch (err) {
-    try {
-      await connect(target);
-    } catch (err2) {
-      setNote(`打开会话失败：${err2?.message ?? err2}`, true);
-    }
+    setNote(`打开会话失败：${err?.message ?? err}`, true);
   }
 }
 
