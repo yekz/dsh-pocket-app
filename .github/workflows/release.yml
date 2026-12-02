@@ -1,31 +1,227 @@
 name: Release
 
-# App 发版：本地打包并验证通过后，手动触发；workflow 只负责建 GitHub Release。
-# 安装包与 update.json 由本地 tools/publish-update.mjs --dry-run 生成后上传。
+# App 发版：推 app-v<version> tag 触发。
+# 三个平台在同一次 run 内打包，汇总 job 生成 update.json 并上传同一个 Release。
+# 版本号真源是 app/package.json；tag 必须与它一致，防止发错版本。
+# 需要的 Secrets:
+#   TAURI_SIGNING_PRIVATE_KEY       桌面更新包签名（tauri signer）
+#   POCKET_KEYSTORE_BASE64          Android release 签名 keystore 的 base64
+#   POCKET_KEYSTORE_PASS            keystore 密码（默认 pocketdev，可留空用默认）
+#   POCKET_KEY_ALIAS                key 别名（默认 pocket，可留空用默认）
+#   POCKET_KEY_PASS                 key 密码（默认 pocketdev，可留空用默认）
+
 on:
-  workflow_dispatch:
-    inputs:
-      version:
-        description: "App 版本（与 app/package.json 一致）"
-        required: true
-        type: string
+  push:
+    tags:
+      - "app-v*"
 
 permissions:
   contents: write
 
+env:
+  VITE_UPDATE_URL: https://github.com/yekz/dsh-pocket-app/releases/latest/download/update.json
+
 jobs:
-  release:
+  version:
+    name: 校验版本
+    runs-on: ubuntu-latest
+    outputs:
+      version: ${{ steps.check.outputs.version }}
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-node@v4
+        with:
+          node-version: 22
+      - name: tag 与 package.json 版本一致
+        id: check
+        shell: bash
+        run: |
+          set -euo pipefail
+          pkg=$(node -p "require('./app/package.json').version")
+          tag="${GITHUB_REF_NAME#app-v}"
+          if [ "$tag" != "$pkg" ]; then
+            echo "tag 版本 $tag 与 app/package.json $pkg 不一致；先同步三处版本号再推 tag" >&2
+            exit 1
+          fi
+          echo "version=$pkg" >> "$GITHUB_OUTPUT"
+
+  android:
+    name: 构建 Android APK
+    needs: version
     runs-on: ubuntu-latest
     steps:
       - uses: actions/checkout@v4
-      - name: Validate version matches package.json
+      - uses: actions/setup-node@v4
+        with:
+          node-version: 22
+      - uses: dtolnay/rust-toolchain@stable
+        with:
+          targets: aarch64-linux-android
+      - name: 安装 Linux 系统依赖
         run: |
-          pkg=$(node -p "require('./app/package.json').version")
-          test "$pkg" = "${{ inputs.version }}" || { echo "version mismatch: $pkg != ${{ inputs.version }}"; exit 1; }
-      - name: Create GitHub Release
+          sudo apt-get update
+          sudo apt-get install -y libwebkit2gtk-4.1-dev build-essential curl wget file \
+            libxdo-dev libssl-dev libayatana-appindicator3-dev librsvg2-dev \
+            patchelf xdg-utils
+      - uses: actions/setup-java@v4
+        with:
+          distribution: temurin
+          java-version: "17"
+      - uses: android-actions/setup-android@v3
+      - name: 安装 Android SDK 包
+        run: |
+          sdkmanager --install "platform-tools" "platforms;android-35" "build-tools;35.0.0" "ndk;27.0.12077973"
+      - name: 导出 Android 环境变量
+        run: |
+          echo "ANDROID_HOME=$ANDROID_HOME" >> "$GITHUB_ENV"
+          echo "NDK_HOME=$ANDROID_HOME/ndk/27.0.12077973" >> "$GITHUB_ENV"
+          echo "ANDROID_NDK_HOME=$ANDROID_HOME/ndk/27.0.12077973" >> "$GITHUB_ENV"
+      - name: npm ci
+        working-directory: app
+        run: npm ci
+      - name: 初始化 Android 工程
+        working-directory: app
+        run: npx tauri android init
+      - name: 恢复安卓签名 keystore
+        shell: bash
+        run: |
+          set -euo pipefail
+          mkdir -p "$RUNNER_TEMP/pocket-sign"
+          printf "%s" "${{ secrets.POCKET_KEYSTORE_BASE64 }}" | base64 --decode > "$RUNNER_TEMP/pocket-sign/pocket-app.keystore"
+          test -s "$RUNNER_TEMP/pocket-sign/pocket-app.keystore" || { echo "POCKET_KEYSTORE_BASE64 为空或解码失败" >&2; exit 1; }
+      - name: 构建 APK
+        working-directory: app
+        env:
+          POCKET_KEYSTORE: ${{ runner.temp }}/pocket-sign/pocket-app.keystore
+          POCKET_KEYSTORE_PASS: ${{ secrets.POCKET_KEYSTORE_PASS }}
+          POCKET_KEY_ALIAS: ${{ secrets.POCKET_KEY_ALIAS }}
+          POCKET_KEY_PASS: ${{ secrets.POCKET_KEY_PASS }}
+        run: npm run android
+      - uses: actions/upload-artifact@v4
+        with:
+          name: pkg-android
+          path: dist/dsh-pocket-android-arm64.apk
+          if-no-files-found: error
+
+  macos:
+    name: 构建 macOS dmg
+    needs: version
+    runs-on: macos-latest
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-node@v4
+        with:
+          node-version: 22
+      - uses: dtolnay/rust-toolchain@stable
+      - name: npm ci
+        working-directory: app
+        run: npm ci
+      # 只打 .app，绕开 tauri dmg 目标在无 Finder 授权时的 -1743 报错。
+      - name: 构建 .app
+        working-directory: app
+        run: npm run mac
+      # clean-build --collect 会复制 .app 到 dist；此时没有 bundle/dmg，不打 dmg 标记。
+      - name: 收集 .app
+        working-directory: app
+        run: node ../tools/clean-build.mjs --collect
+      - name: 用 hdiutil 造 dmg 并写版本标记
+        shell: bash
+        run: |
+          set -euo pipefail
+          version=$(node -p "require('./app/package.json').version")
+          hdiutil create -volname "DSH Pocket" -srcfolder "dist/DSH Pocket.app" -ov -format UDZO dist/dsh-pocket-macos-arm64.dmg
+          printf "%s\n" "$version" > dist/dsh-pocket-macos-arm64.dmg.version
+          hdiutil verify dist/dsh-pocket-macos-arm64.dmg
+      - uses: actions/upload-artifact@v4
+        with:
+          name: pkg-macos
+          path: |
+            dist/dsh-pocket-macos-arm64.dmg
+            dist/dsh-pocket-macos-arm64.dmg.version
+          if-no-files-found: error
+
+  windows:
+    name: 构建 Windows exe
+    needs: version
+    runs-on: windows-latest
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-node@v4
+        with:
+          node-version: 22
+      - uses: dtolnay/rust-toolchain@stable
+      - name: npm ci
+        working-directory: app
+        run: npm ci
+      - name: 构建 NSIS 安装包
+        working-directory: app
+        shell: bash
+        run: npm run win
+      # clean-build.mjs 的工作区未提交改动会给 exe 打 .version；CI 用仓库已提交版本，这里显式补写。
+      - name: 补写 exe 版本标记
+        shell: bash
+        run: |
+          version=$(node -p "require('./app/package.json').version")
+          printf "%s\n" "$version" > dist/dsh-pocket-windows-x64-setup.exe.version
+      - uses: actions/upload-artifact@v4
+        with:
+          name: pkg-windows
+          path: |
+            dist/dsh-pocket-windows-x64-setup.exe
+            dist/dsh-pocket-windows-x64-setup.exe.version
+          if-no-files-found: error
+
+  publish:
+    name: 汇总并发布
+    needs: [version, android, macos, windows]
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-node@v4
+        with:
+          node-version: 22
+      - name: npm ci
+        run: npm ci --prefix app
+      - uses: actions/download-artifact@v4
+        with:
+          path: dist
+          merge-multiple: true
+      - name: 核对三平台产物齐全
+        shell: bash
+        run: |
+          set -euo pipefail
+          for f in dsh-pocket-android-arm64.apk dsh-pocket-macos-arm64.dmg dsh-pocket-windows-x64-setup.exe; do
+            test -s "dist/$f" || { echo "缺少产物 dist/$f" >&2; exit 1; }
+          done
+      # publish-update.json 被 gitignore，CI checkout 里没有；从入库的 example 生成真实配置。
+      - name: 生成发布配置
+        shell: bash
+        run: |
+          set -euo pipefail
+          cat > tools/publish-update.json <<'EOF'
+          {
+            "releaseBase": "https://github.com/yekz/dsh-pocket-app/releases/latest/download",
+            "apkName": "dsh-pocket-android-arm64.apk"
+          }
+          EOF
+          test -s tools/publish-update.json
+      - name: 生成 update.json 与签名
+        env:
+          TAURI_SIGNING_PRIVATE_KEY: ${{ secrets.TAURI_SIGNING_PRIVATE_KEY }}
+        run: node tools/publish-update.mjs --notes "CI 统一打包发布"
+      - name: 上传产物到 Release
         env:
           GH_TOKEN: ${{ secrets.GITHUB_TOKEN }}
+        shell: bash
         run: |
-          gh release create "app-v${{ inputs.version }}" \
-            --title "DSH Pocket App ${{ inputs.version }}" \
-            --generate-notes
+          set -euo pipefail
+          tag="app-v${{ needs.version.outputs.version }}"
+          gh release view "$tag" >/dev/null 2>&1 || gh release create "$tag" --title "DSH Pocket App ${{ needs.version.outputs.version }}" --generate-notes
+          gh release upload "$tag" --clobber \
+            dist/dsh-pocket-android-arm64.apk \
+            dist/dsh-pocket-android-arm64.apk.sig \
+            dist/dsh-pocket-macos-arm64.dmg \
+            dist/dsh-pocket-macos-arm64.dmg.sig \
+            dist/dsh-pocket-windows-x64-setup.exe \
+            dist/dsh-pocket-windows-x64-setup.exe.sig \
+            dist/update.json
