@@ -435,7 +435,12 @@ function sessionState(host, session, serverId) {
   if (session.running === true) return 'RUNNING';
   var current = currentSessionId(host);
   var isCurrent = sid === current || sid === activeSessionId;
-  if (!(serverId === (host && host.currentServerId) && isCurrent) && !session.blank && updated > 0 && updated > (seenAt[sid] || 0)) return 'REVIEW';
+  // 已读时间优先问宿主（本地页存在 localStorage，重启仍在），拿不到再用内存表。
+  var seen = 0;
+  var seenFn = fn(host, 'getSeenAt');
+  if (seenFn) { try { seen = Number(seenFn.call(host, serverId, sid)) || 0; } catch (e) { seen = 0; } }
+  if (!seen) seen = seenAt[sid] || 0;
+  if (!(serverId === (host && host.currentServerId) && isCurrent) && !session.blank && updated > 0 && updated > seen) return 'REVIEW';
   return 'IDLE';
 }
 
@@ -776,10 +781,16 @@ function renderFooter(host) {
   return '';
 }
 
+var railSig = '';
 function renderRail(host) {
   if (!railRoot) return;
   var cap = caps(host);
   var version = call(host, 'getVersion') || '';
+  // 竖条只有版本号与按钮组会变，没必要跟着会话列表每轮重建——
+  // 重建会打断悬停/点击，也会让「按下去瞬间被替换」看起来像卡死。
+  var sig = version + '|' + openState;
+  if (sig === railSig && railRoot.childElementCount) return;
+  railSig = sig;
   var actions = [
     ['single', '单窗口', 'window'],
     ['split', '一键分屏', 'split'],
@@ -866,7 +877,10 @@ function dispatchAction(host, action, el) {
   }
   if (action === 'session') {
     seenAt[sessionId] = Date.now();
-    if (fn(host, 'markActioned')) call(host, 'markActioned', sessionId);
+    if (fn(host, 'markActioned')) call(host, 'markActioned', serverId, sessionId);
+    // 已读状态不在数据签名里，必须强制重画一次，否则蓝点要等下一轮数据变化才消。
+    lastSignature = '';
+    renderIfChanged(false);
     if (fn(host, 'openSession')) return host.openSession(serverId, sessionId);
     return undefined;
   }
@@ -1377,9 +1391,15 @@ function mount(adapter, root) {
     (document.body || document.documentElement).appendChild(panelRoot);
   }
   var roots = [drawerRoot, railRoot, footRoot, panelRoot].filter(Boolean);
+  // 点击委托挂在 document 上而不是各个根节点：竖条/底栏的 innerHTML 会被每次渲染重建，
+  // 挂在根节点上时，重建窗口内的点击会落空，用户感觉「用着用着工具条完全没反应」。
+  // 挂 document 后即便根节点被替换，事件依然能命中。
+  if (!document.__dshDrawerClickBound) {
+    document.addEventListener('click', rootClick);
+    document.__dshDrawerClickBound = true;
+  }
   for (var i = 0; i < roots.length; i++) {
     roots[i].removeEventListener('click', rootClick);
-    roots[i].addEventListener('click', rootClick);
     roots[i].removeEventListener('pointerdown', rootPointerDown);
     roots[i].addEventListener('pointerdown', rootPointerDown);
     roots[i].removeEventListener('pointerup', rootPointerUp);

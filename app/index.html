@@ -181,6 +181,18 @@
       </label>
       <div class="row"><button id="scanCancel" class="btn text">取消</button><button id="pasteOk" class="btn primary">用这段配置</button></div>
     </dialog>
+
+    <!-- 主题色弹窗：预设色板 + 手填十六进制。不用 window.prompt——
+         Tauri WebView 里它不弹，点了会像没反应。 -->
+    <dialog id="colorDlg">
+      <h2>主题色</h2>
+      <div id="colorSwatches" class="color-swatches"></div>
+      <label>自定义<input id="colorHex" placeholder="#d97757" spellcheck="false" /></label>
+      <div class="row">
+        <button id="colorCancel" class="btn text" type="button">取消</button>
+        <button id="colorSave" class="btn primary" type="button">保存</button>
+      </div>
+    </dialog>
   </div>
   <!-- 共享底栏与底栏浮窗：桌面端的胶囊是浮窗唯一入口。 -->
   <footer id="pocketFootbar" class="pocket-footbar" data-pocket-footbar aria-label="工作区底栏"></footer>

@@ -853,4 +853,8 @@ button.set-row:hover { color: var(--clay-deep); }
 .native-shell .drawer-mask,
 .native-shell #settings,
 .native-shell .session-foot,
-.native-shell .foot { display: none !important; }
+.native-shell .foot { display: none !important; }/* 主题色弹窗：常用色板一行排开，选中项描一圈主题色。 */
+.color-swatches { display: flex; flex-wrap: wrap; gap: 8px; margin: 6px 0 12px; }
+.color-swatch { display: inline-flex; align-items: center; gap: 6px; padding: 6px 10px; border: 1px solid var(--line-strong); border-radius: 999px; background: none; color: var(--ink-2); font: 12px/1 var(--sans); cursor: pointer; }
+.color-swatch i { width: 14px; height: 14px; border-radius: 50%; display: block; }
+.color-swatch.on { border-color: var(--clay); color: var(--ink); box-shadow: 0 0 0 2px var(--clay-wash); }

@@ -560,6 +560,103 @@ function persistFoldedWs() {
   }, 150);
 }
 
+// 已读账本：键 "机器id:会话id" → 最近一次点开的时间戳。
+// 抽屉用它判断「待读」蓝点；存 localStorage，因此重启后已读的会话不会又变回待读。
+const SEEN_KEY = 'pocket.seenAt';
+function readSeenAll() {
+  try { const raw = localStorage.getItem(SEEN_KEY); const v = raw ? JSON.parse(raw) : {}; return v && typeof v === 'object' && !Array.isArray(v) ? v : {}; } catch { return {}; }
+}
+function noteSeen(serverId, sessionId) {
+  if (!serverId || !sessionId) return;
+  try {
+    const all = readSeenAll();
+    all[`${serverId}:${sessionId}`] = Date.now();
+    const kept = Object.entries(all).filter(([k, ts]) => k.includes(':') && typeof ts === 'number').sort((a, b) => b[1] - a[1]).slice(0, 200);
+    localStorage.setItem(SEEN_KEY, JSON.stringify(Object.fromEntries(kept)));
+  } catch { /* 隐私模式写不进去就退化成每次启动重置 */ }
+}
+function seenAtOf(serverId, sessionId) {
+  const v = readSeenAll()[`${serverId}:${sessionId}`];
+  return typeof v === 'number' && isFinite(v) ? v : 0;
+}
+
+// ---------- 主题色 ----------
+// 预设来自安卓 ThemeColorPrefs.COMMON_PRESETS，同一套色值。
+const THEME_COLOR_KEY = 'pocket.themeColor';
+const THEME_PRESETS = [
+  ['陶土', '#d97757'], ['靛蓝', '#3b5bdb'], ['松绿', '#1a7f37'],
+  ['紫罗兰', '#7048e8'], ['玫红', '#c2255c'],
+];
+function hexToRgb(hex) {
+  const m = /^#?([0-9a-f]{6})$/i.exec(String(hex || '').trim());
+  if (!m) return null;
+  const n = parseInt(m[1], 16);
+  return [(n >> 16) & 255, (n >> 8) & 255, n & 255];
+}
+/** 覆盖陶土系三个语义变量 + 共享抽屉的对应 token，页面与竖条一起换色。 */
+function applyThemeColor(hex) {
+  const rgb = hexToRgb(hex);
+  if (!rgb) return;
+  const root = document.documentElement;
+  const value = String(hex).trim();
+  root.style.setProperty('--clay', value);
+  root.style.setProperty('--clay-deep', value);
+  root.style.setProperty('--clay-wash', `rgba(${rgb[0]}, ${rgb[1]}, ${rgb[2]}, 0.14)`);
+  root.style.setProperty('--dsh-drawer-clay', value);
+  root.style.setProperty('--dsh-drawer-clay-deep', value);
+  root.style.setProperty('--dsh-drawer-clay-wash', `rgba(${rgb[0]}, ${rgb[1]}, ${rgb[2]}, 0.18)`);
+}
+function themeColorLabel(hex) {
+  const hit = THEME_PRESETS.find(([, v]) => v.toLowerCase() === String(hex || '').toLowerCase());
+  return hit ? hit[0] : (hex || '陶土');
+}
+function syncThemeColorRow(hex) {
+  const row = $('#themeColorValue');
+  if (row) row.textContent = themeColorLabel(hex);
+}
+function openThemeColorPicker() {
+  const dlg = $('#colorDlg');
+  if (!dlg) return;
+  const current = localStorage.getItem(THEME_COLOR_KEY) || '';
+  const wrap = $('#colorSwatches');
+  if (wrap) {
+    wrap.replaceChildren(...THEME_PRESETS.map(([name, hex]) => {
+      const b = el('button', { type: 'button', class: 'color-swatch', title: hex, 'data-hex': hex }, el('i', { style: `background:${hex}` }), el('span', { text: name }));
+      if (current.toLowerCase() === hex.toLowerCase()) b.classList.add('on');
+      return b;
+    }));
+  }
+  const hexInput = $('#colorHex');
+  if (hexInput) hexInput.value = current || '';
+  dlg.showModal();
+}
+$('#colorSwatches')?.addEventListener('click', (ev) => {
+  const btn = ev.target.closest('[data-hex]');
+  if (!btn) return;
+  const hex = btn.getAttribute('data-hex');
+  $('#colorHex').value = hex;
+  document.querySelectorAll('#colorSwatches .color-swatch').forEach((n) => n.classList.toggle('on', n === btn));
+});
+$('#themeColorBtn')?.addEventListener('click', openThemeColorPicker);
+$('#colorCancel')?.addEventListener('click', () => $('#colorDlg')?.close());
+$('#colorSave')?.addEventListener('click', () => {
+  const value = String($('#colorHex')?.value || '').trim();
+  if (!hexToRgb(value)) { setNote('色值无效，请输入 #RRGGBB', true); return; }
+  try { localStorage.setItem(THEME_COLOR_KEY, value); } catch { /* 隐私模式写不进去，本次仍生效 */ }
+  applyThemeColor(value);
+  syncThemeColorRow(value);
+  $('#colorDlg')?.close();
+  setNote('主题色已更新', false);
+});
+(function initThemeColor() {
+  try {
+    const saved = localStorage.getItem(THEME_COLOR_KEY);
+    if (!saved) return;
+    applyThemeColor(saved);
+    syncThemeColorRow(saved);
+  } catch { /* 读不到就用默认陶土 */ }
+})();
+
 /** 当前应用版本：从 Rust 取一次，共享竖条版本键直接读这个缓存。 */
 let appVersion = '0.1.0';
 
@@ -611,7 +708,7 @@ const drawerHost = {
   openSettings,
   openUpdate: () => { void checkUpdate(true); },
   setTheme: () => { toggleTheme(); },
-  chooseColor: () => { setNote('选色入口在设置页', false); },
+  chooseColor: () => { openThemeColorPicker(); },
   // 开合：共享 JS 通过 setDrawerOpen 回调本地页，保持正文位移与按钮状态同步。
   setDrawerOpen: (open) => {
     const drawer = $('#drawer');
@@ -650,7 +747,12 @@ const drawerHost = {
   showToast: (text) => setNote(text || ''),
   newSession: () => { setNote('新建会话请在 DSH 里操作', false); },
   archiveSession: () => { setNote('归档请在 DSH 里操作', false); },
-  markActioned: () => { /* 本地页没有待查看标记，安全空实现 */ },
+  // 点开会话即记为已读：抽屉的待读蓝点靠这个时间戳消掉，且跨重启保留。
+  markActioned: (serverId, sessionId) => {
+    noteSeen(serverId, sessionId);
+    Drawer.update(sessionsData);
+  },
+  getSeenAt: (serverId, sessionId) => seenAtOf(serverId, sessionId),
   handleGoalAction: (action) => { setNote('目标操作暂不可用：' + action, false); },
   showHeartbeat: (serverId) => {
     const st = statusMap[serverId];

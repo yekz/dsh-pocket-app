@@ -8334,8 +8334,8 @@ const INJECT_JS: &str = r#"
 
 /// 底栏与页面布局的样式：整段序列化成 JS 字符串注入，因此这里可以正常换行、写引号。
 const BAR_CSS: &str = r#"
-#__pocket_bar,#__pocket_top,#__pocket_drawer,#__pocket_credits,.pd-sheet{--bar-bg:#f0eee6;--bar-solid:#f0eee6;--bar-ink:#141413;--bar-dim:#6f6b62;--bar-line:#e2ddd0;--bar-lan:#3f7a5a;--bar-wan:#a06f2c;--bar-relay:#3d6b9e;--bar-tailcat:#6a5acd;--bar-off:#a8493a;--bar-clay:#d97757;--bar-wash:rgba(217,119,87,.24);--bar-current:rgba(20,20,19,.05);--bar-rail:56px;--bar-hit:38px}
-@media (prefers-color-scheme:dark){#__pocket_bar,#__pocket_top,#__pocket_drawer,#__pocket_credits,.pd-sheet{--bar-bg:#262624;--bar-solid:#262624;--bar-ink:#f5f4ef;--bar-dim:#a9a69b;--bar-line:#3a3a36;--bar-lan:#7fb894;--bar-wan:#d9ac6d;--bar-relay:#82aede;--bar-tailcat:#a99cf0;--bar-off:#e0938a;--bar-clay:#e08a67;--bar-wash:rgba(224,138,103,.24);--bar-current:rgba(245,244,239,.07)}}
+#__pocket_bar,#__pocket_top,#__pocket_drawer,#__pocket_credits,#__pocket_jump,#__pocket_rail,#__pocket_footbar,.pd-sheet{--bar-bg:#f0eee6;--bar-solid:#f0eee6;--bar-ink:#141413;--bar-dim:#6f6b62;--bar-line:#e2ddd0;--bar-lan:#3f7a5a;--bar-wan:#a06f2c;--bar-relay:#3d6b9e;--bar-tailcat:#6a5acd;--bar-off:#a8493a;--bar-clay:#d97757;--bar-wash:rgba(217,119,87,.24);--bar-current:rgba(20,20,19,.05);--bar-rail:56px;--bar-hit:38px}
+@media (prefers-color-scheme:dark){#__pocket_bar,#__pocket_top,#__pocket_drawer,#__pocket_credits,#__pocket_jump,#__pocket_rail,#__pocket_footbar,.pd-sheet{--bar-bg:#262624;--bar-solid:#262624;--bar-ink:#f5f4ef;--bar-dim:#a9a69b;--bar-line:#3a3a36;--bar-lan:#7fb894;--bar-wan:#d9ac6d;--bar-relay:#82aede;--bar-tailcat:#a99cf0;--bar-off:#e0938a;--bar-clay:#e08a67;--bar-wash:rgba(224,138,103,.24);--bar-current:rgba(245,244,239,.07)}}
 html,body{height:100% !important;overflow:hidden !important}
 body{padding-bottom:calc(40px + env(safe-area-inset-bottom,0px)) !important;box-sizing:border-box !important}
 #root{height:100% !important;max-height:100% !important;box-sizing:border-box !important}
@@ -8548,6 +8548,17 @@ html[data-pocket-desktop="1"] #__pocket_bar{display:none!important}
 /* 共享底栏：常驻，胶囊是浮窗唯一入口。 */
 #__pocket_footbar{position:fixed;left:var(--dsh-rail-w,70px);right:0;bottom:0;height:64px;z-index:2147483647;pointer-events:none}
 #__pocket_footbar .dsh-drawer-footbar-row{height:100%}
+/* 分屏 / 全览格：每格只是一个内容视窗，不要各自的竖条、抽屉与底栏——
+   否则窗口里会出现好几套左侧工具条。竖条与抽屉只在「整窗一台机器」那一份显示。 */
+html[data-pocket-split="1"] #__pocket_rail,
+html[data-pocket-split="1"] #__pocket_footbar,
+html[data-pocket-split="1"] #__pocket_drawer,
+html[data-pocket-cell="1"] #__pocket_rail,
+html[data-pocket-cell="1"] #__pocket_footbar,
+html[data-pocket-cell="1"] #__pocket_drawer{display:none!important}
+/* 整窗远程页：抽屉与竖条是「顶开」而不是盖住内容。 */
+html[data-pocket-desktop="1"]:not([data-pocket-split="1"]):not([data-pocket-cell="1"]) body{padding-left:var(--dsh-rail-w,70px)!important;box-sizing:border-box}
+html[data-pocket-desktop="1"].pd-open:not([data-pocket-split="1"]):not([data-pocket-cell="1"]) body{padding-left:calc(var(--dsh-rail-w,70px) + var(--pd-w))!important}
 /* 左侧竖条：远程页自己也要有，点会话导航过来后用户才不会觉得「侧边栏不见了」。 */
 #__pocket_rail{position:fixed;top:0;bottom:0;left:0;width:var(--dsh-rail-w,70px);z-index:2147483647;pointer-events:none}
 #__pocket_rail .dsh-drawer-rail{pointer-events:auto}
@@ -8855,9 +8866,19 @@ const REMOTE_FACADE_JS: &str = r#"
           + 'box-sizing:border-box;background:var(--bar-solid,#f0eee6);color:var(--bar-ink,#333);'
           + 'font:14px/1.6 -apple-system,BlinkMacSystemFont,"Segoe UI",system-ui,sans-serif';
         document.documentElement.appendChild(c);
+        // 页面被切走（壳换了 webview）时立刻收掉遮罩，不等超时。
+        document.addEventListener('visibilitychange', function () {
+          if (document.hidden) c.style.display = 'none';
+        });
       }
       c.textContent = '正在切到「' + (name || '另一台电脑') + '」…';
       c.style.display = 'flex';
+      // 跨机切换由壳拦截 dshpocket:// 导航、只换 webview，当前文档不会被替换，
+      // 所以遮罩必须自己撤——否则连点两次就永远停在「正在切到…」。
+      if (window.__pocketJumpTimer) clearTimeout(window.__pocketJumpTimer);
+      window.__pocketJumpTimer = setTimeout(function () {
+        try { c.style.display = 'none'; } catch (e) {}
+      }, 3000);
     } catch (e) {}
   }
   function openSession(serverId, sid) {
