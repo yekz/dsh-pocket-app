@@ -215,11 +215,25 @@ export function main(argv = process.argv.slice(2)) {
     console.error('缺少签名私钥：设 TAURI_SIGNING_PRIVATE_KEY_FILE 指向 key 文件，或设 TAURI_SIGNING_PRIVATE_KEY 给内容');
     return 2;
   }
+  // CLI 只装在 app/node_modules/.bin，根目录的 npx tauri 找不到它（npm error could not determine executable to run）。
+  const tauriCli = join(root, 'app', 'node_modules', '.bin', 'tauri');
+  if (!existsSync(tauriCli)) {
+    console.error(`缺少 Tauri CLI：${tauriCli}\n先在 app/ 下跑 npm install`);
+    return 2;
+  }
   for (const [name, path] of [[apkName, apkPath], ['dsh-pocket-macos-arm64.dmg', dmgPath], ['dsh-pocket-windows-x64-setup.exe', exePath]]) {
     if (!existsSync(path)) continue;
-    const cmd = ['npx', 'tauri', 'signer', 'sign', '--private-key', privateKey, path];
-    console.log(`$ npx tauri signer sign ${name}`);
-    if (!dryRun) execFileSync(cmd[0], cmd.slice(1), { stdio: 'inherit' });
+    if (dryRun) {
+      console.log(`$ tauri signer sign ${name}`);
+      continue;
+    }
+    // 不把私钥拼进异常信息：execFileSync 抛错时 Node 会带上完整 argv，私钥就会泄露到日志。
+    try {
+      execFileSync(tauriCli, ['signer', 'sign', '--private-key', privateKey, path], { stdio: 'inherit' });
+    } catch (error) {
+      console.error(`签名失败：${name}（${error.status ?? error.code ?? '未知错误'}）`);
+      return 2;
+    }
   }
 
   console.log(dryRun ? '\n（dry-run，没有真的签名）' : '\n签名完成。');
