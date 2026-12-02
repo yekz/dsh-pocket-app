@@ -7732,6 +7732,8 @@ stroke-width=\"1.7\" stroke-linecap=\"round\" stroke-linejoin=\"round\">\
         // 产物下载路径由壳注入（与 lib/artifacts.mjs 的 FILE_DOWNLOAD_PATH 同源）：
         // 立面拼下载链接时只读这个值，避免 Rust/JS 两处路径字面量漂移。
         .replace("__FILE_DOWNLOAD_PATH__", FILE_DOWNLOAD_PATH)
+        // 品牌图标：远程页没有模块加载器，把同一份 brand-marks.json 直接注进来。
+        .replace("__BRANDS__", BRAND_MARKS)
         // 品牌 mark 是随 App 打包的静态资源（构建期从 dsh-claude-style 裁好）：
         // 抽屉在远程页里，跨插件拉图要过鉴权，实测 401，所以只能内联进来。
         .replace("__APP_SETTINGS__", &esc_attr(&app_link(origin, "settings")))
@@ -7890,6 +7892,12 @@ const INJECT_JS: &str = r#"
   panelRoot.id = '__pocket_live_panel';
   panelRoot.setAttribute('data-pocket-live-panel', '');
   document.documentElement.appendChild(panelRoot);
+  // 左侧竖条：点会话后主 WebView 会导航到这一页，本地壳的竖条随之消失。
+  // 远程页自己也要有一根，用户才不会觉得「侧边栏不见了」。
+  var railRoot = document.createElement('div');
+  railRoot.id = '__pocket_rail';
+  railRoot.setAttribute('data-pocket-rail', '');
+  document.documentElement.appendChild(railRoot);
   if (IS_DESKTOP) document.documentElement.setAttribute('data-pocket-desktop', '1');
   // 会话全览：标记这一格是全览格，底栏才显示「关闭分区」键（普通页面不带这个属性）。
   var IS_CELL = __CELL__;
@@ -8533,8 +8541,27 @@ html[data-pocket-desktop="1"] #__pocket_mask{display:none!important}
    开合由 .is-open 类驱动（同本地页），不再靠旧 facade 的 .open 类。 */
 #__pocket_drawer.dsh-drawer-root{display:flex!important;height:100%!important;width:var(--pd-w)!important;max-width:none!important;transform:translateX(-100%)}
 #__pocket_drawer.dsh-drawer-root.is-open{transform:none}
-/* 共享底栏浮在旧底栏之上：桌面保持底栏设计，胶囊是浮窗唯一入口。旧 .pbc 计数胶囊由共享底栏接管。 */
-#__pocket_footbar{position:fixed;left:0;right:0;bottom:0;z-index:2147483646;pointer-events:none}
+/* 桌面端：旧注入底栏整条退役，改由共享底栏接管。
+   旧底栏的 z-index 是 2147483647，比共享底栏高一级，不隐藏就会把新底栏整个盖住
+   （表现：底栏在、但缺左侧工作区/侧边栏键与中间胶囊）。 */
+html[data-pocket-desktop="1"] #__pocket_bar{display:none!important}
+/* 共享底栏：常驻，胶囊是浮窗唯一入口。 */
+#__pocket_footbar{position:fixed;left:var(--dsh-rail-w,70px);right:0;bottom:0;height:64px;z-index:2147483647;pointer-events:none}
+#__pocket_footbar .dsh-drawer-footbar-row{height:100%}
+/* 左侧竖条：远程页自己也要有，点会话导航过来后用户才不会觉得「侧边栏不见了」。 */
+#__pocket_rail{position:fixed;top:0;bottom:0;left:0;width:var(--dsh-rail-w,70px);z-index:2147483647;pointer-events:none}
+#__pocket_rail .dsh-drawer-rail{pointer-events:auto}
+/* 抽屉让开竖条：远程页的抽屉从 70px 起，与本地页同口径。 */
+#__pocket_drawer.dsh-drawer-root{left:var(--dsh-rail-w,70px)!important}
+/* 正文让开竖条（+抽屉）：桌面端竖条常驻，正文始终从竖条右侧开始；
+   抽屉展开时再多让出一条抽屉宽。用 padding 而不是 transform，避免 fixed 子层错位。 */
+html{--dsh-rail-w:70px}
+html[data-pocket-desktop="1"] [data-mobile-nav="frame"],
+html[data-pocket-desktop="1"] *:has(> [data-shell-overlay]){box-sizing:border-box!important;padding-left:var(--dsh-rail-w,70px)!important}
+html[data-pocket-desktop="1"].pd-open [data-mobile-nav="frame"],
+html[data-pocket-desktop="1"].pd-open *:has(> [data-shell-overlay]){padding-left:calc(var(--dsh-rail-w,70px) + var(--pd-w))!important}
+html[data-pocket-desktop="1"] #__pocket_drawer.dsh-drawer-root{transform:translateX(-100%)}
+html[data-pocket-desktop="1"] #__pocket_drawer.dsh-drawer-root.is-open{transform:none}
 #__pocket_footbar .dsh-drawer-footbar-row{pointer-events:auto}
 html[data-pocket-desktop="1"] #__pocket_bar .pbc{display:none!important}
 /* 共享 CSS 顶端让位给桌面顶棚：远程页没有本地页那一圈 Web 壳。 */

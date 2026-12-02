@@ -619,4 +619,6 @@ html[data-theme-override="dark"] .dsh-drawer-appmark-accent { fill: #FF5C43; }
 .dsh-drawer-session > * { flex-shrink: 0; }
 .dsh-drawer-session > .dsh-drawer-session-title { flex: 1 1 auto; flex-shrink: 1; }
 .dsh-drawer-session > .dsh-drawer-model { flex-shrink: 1; }/* 覆盖旧方案的卡片式内缩：安卓会话行是整行贴边，不是浮起的小卡片。 */
-.dsh-drawer-session { margin: 0 !important; width: 100% !important; border-radius: 0; }
+.dsh-drawer-session { margin: 0 !important; width: 100% !important; border-radius: 0; }/* 模型标签完整显示，标题让位省略（与安卓 modelChip 贴右一致）。 */
+.dsh-drawer-model { flex: 0 0 auto; max-width: none; }
+.dsh-drawer-session-title { flex: 1 1 auto; min-width: 0; }

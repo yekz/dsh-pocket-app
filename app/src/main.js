@@ -596,10 +596,13 @@ const drawerHost = {
   openSession: (serverId, sessionId) => {
     const server = servers.find((s) => s.id === serverId)
       ?? (sessionsData.servers || []).find((s) => s && s.id === serverId);
-    const sess = server
-      && (server.workspaces || []).flatMap((w) => Array.isArray(w.sessions) ? w.sessions : [])
-      .find((s) => s && s.id === sessionId);
-    if (server && sess) void pickSession(server, sess);
+    // 找不到会话对象也要能点开：抽屉里的行来自快照，地址簿刷新后可能已经不同步。
+    // 旧实现拿不到 sess 就静默 return，用户看到的就是「点了没反应」。
+    const sess = (server && (server.workspaces || [])
+      .flatMap((w) => Array.isArray(w.sessions) ? w.sessions : [])
+      .find((s) => s && s.id === sessionId)) || { id: sessionId, title: '' };
+    if (!server) { setNote('那台电脑已经不在地址簿里了', true); return; }
+    void pickSession(server, sess);
   },
   openSettings,
   openUpdate: () => { void checkUpdate(true); },

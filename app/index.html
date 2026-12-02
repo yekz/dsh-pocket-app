@@ -6,7 +6,22 @@
        同时固定缩放比例，避免 WebView 在键盘/滚动条出现时改缩放导致「大小自己闪」。 -->
   <meta name="viewport" content="width=device-width, initial-scale=1, maximum-scale=1, minimum-scale=1, user-scalable=no, viewport-fit=cover" />
   <meta name="color-scheme" content="light dark" />
-  <title>DSH Pocket</title>
+  <title>BOOT:html</title>
+  <script>
+    // 启动进度探针：把每一步写进窗口标题，打包版白屏时从外部读标题即可定位。
+    (function () {
+      var step = 'html';
+      window.__boot = function (s) { step = s; document.title = 'BOOT:' + s; };
+      window.addEventListener('error', function (e) { document.title = 'FAIL:' + (e.message || 'err').slice(0, 60); });
+      window.addEventListener('unhandledrejection', function (e) { document.title = 'REJ:' + String((e.reason && e.reason.message) || e.reason).slice(0, 60); });
+      setTimeout(function () {
+        if (document.title.indexOf('BOOT:') === 0) {
+          var d = document.getElementById('drawer');
+          document.title = 'STUCK:' + step + ':' + (d ? d.children.length : 'no#drawer');
+        }
+      }, 5000);
+    })();
+  </script>
   <link rel="stylesheet" href="/src/style.css" />
   <!-- 共享抽屉资产：本地页与远程页使用同一份 JS/CSS。 -->
   <link rel="stylesheet" href="/src/drawer/drawer.css" />
@@ -113,7 +128,6 @@
                （Kotlin 的 SettingsView），一页两套壳同一件事只会给出两个开关、两份状态。 -->
         </div>
 
-        <p class="set-hint">设置只有这一个入口：会话抽屉底部。会话页上不再有第二个入口。</p>
       </section>
     </div>
 

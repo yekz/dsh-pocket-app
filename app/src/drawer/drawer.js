@@ -1281,9 +1281,11 @@ function renderLive() {
   // 底栏是常驻 UI，不能因为没有 LIVE 投影就整条不画——桌面本地页本来就没有
   // LIVE 同源数据源（adapter.getLive 返回 null），那样底栏会永远空白、工作区键
   // 与胶囊都点不到。用空快照照常画底栏；浮窗没有数据时保持关闭即可。
-  renderFoot();
-  if (liveSnapshot) renderPanel();
-  if (mounted) renderIfChanged(true);
+  // 三段各自兜异常：远程页数据形状与本地页不完全一致，任何一段抛错都不该
+  // 把另外两段（尤其底栏与竖条）一起带走。
+  try { renderFoot(); } catch (e) { if (typeof console !== 'undefined') console.warn('[drawer] 底栏渲染失败', e); }
+  try { if (liveSnapshot) renderPanel(); } catch (e2) { if (typeof console !== 'undefined') console.warn('[drawer] 浮窗渲染失败', e2); }
+  try { if (mounted) renderIfChanged(true); } catch (e3) { if (typeof console !== 'undefined') console.warn('[drawer] 列表渲染失败', e3); }
 }
 
 function updateLive(snapshot) {
@@ -1385,7 +1387,8 @@ function mount(adapter, root) {
   lastSignature = '';
   lastStatusSig = '';
   readFolded(drawerHost);
-  renderIfChanged(true);
+  // 列表渲染失败不能让整条壳挂掉：底栏与竖条还要画出来，用户至少能开合与切电脑。
+  try { renderIfChanged(true); } catch (e) { if (typeof console !== 'undefined') console.warn('[drawer] 首次列表渲染失败', e); }
   if (openState === true) {
     drawerRoot.classList.add('is-open');
     var openFn = fn(drawerHost, 'setDrawerOpen');
