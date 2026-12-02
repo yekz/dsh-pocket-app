@@ -71,6 +71,9 @@
         </footer>
       </section>
 
+      <!-- 会话区：桌面端远程 WebView 只占这一块，壳（竖条/抽屉/底栏）保持在本地页。 -->
+      <div id="sessionStage" class="session-stage" aria-label="会话区"></div>
+
       <!-- 原生聊天页：Android 原生模式由 Kotlin NativeChatView 接管；网页模式用远程 DSH 页。 -->
       <section id="chat" class="view chat-view" hidden>
         <footer class="foot chat-foot">

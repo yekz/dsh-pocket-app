@@ -1,5 +1,19 @@
 use super::*;
 
+/// 桌面新架构：远程页不再 mount 自己的壳，只留侧栏 hack 钩子。
+#[test]
+fn remote_facade_skips_shell_on_desktop() {
+    assert!(
+        REMOTE_FACADE_JS.contains("DESKTOP_SHELL"),
+        "远程 facade 要识别桌面新架构"
+    );
+    assert!(
+        REMOTE_FACADE_JS.contains("window.__pocketToggleSidebar")
+            && REMOTE_FACADE_JS.contains("window.__pocketToggleRightbar"),
+        "桌面远程页只暴露侧栏 hack 钩子给本地底栏"
+    );
+}
+
 /// 诊断用：把完整注入脚本写到 /tmp，便于在浏览器里复现远程页的 DOM 与事件。
 /// 只在 DUMP_INJECT_JS=1 时生效，正常测试不写盘。
 #[test]

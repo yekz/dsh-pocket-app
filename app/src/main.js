@@ -11,7 +11,6 @@ import { createLandingCoordinator } from './landing-epoch.js';
 import { createViewModeStore } from './view-mode-store.js';
 // 共享抽屉资产：本地页与远程页唯一的桌面抽屉渲染真源。
 import Drawer from './drawer/drawer.js';
-import brandMarks from './brand-marks.json';
 // 模型品牌图标：构建期从 dsh-claude-style 的 Lobe mark 裁好、随 App 一起打包。
 // 放 .json 而不是 .js 是为了让守卫测试直接 JSON.parse 校验（见 test/guards/brand-marks.test.js）。
 import marks from './brand-marks.json';
@@ -684,7 +683,7 @@ const drawerHost = {
   },
   getMachines: () => servers.map((s) => ({ id: s.id, name: s.name })),
   getVersion: () => appVersion,
-  getBrandMarks: () => brandMarks,
+  getBrandMarks: () => marks,
   getInitialOpen: () => true,  // 冷启动展开
   refreshSessions: () => {
     // 显式刷新是最新数据，直接落地并重画：走代次比较会被并发的事件推送挡掉，
@@ -724,6 +723,7 @@ const drawerHost = {
       cancelAutoResume();
       const trigger = $('#footDrawer');
       if (trigger) trigger.setAttribute('aria-expanded', 'true');
+      reportStageBounds(); // 抽屉占位变化后，会话区矩形跟着变
     } else {
       document.body.classList.remove('drawer-open');
       if (mask) mask.hidden = true;
@@ -731,8 +731,9 @@ const drawerHost = {
       if (trigger) trigger.setAttribute('aria-expanded', 'false');
       if (drawer) {
         clearTimeout(drawerHideTimer);
-        drawerHideTimer = setTimeout(() => { drawer.hidden = true; }, 180);
+        drawerHideTimer = setTimeout(() => { drawer.hidden = true; reportStageBounds(); }, 180);
       }
+      reportStageBounds();
     }
   },
 
@@ -743,9 +744,16 @@ const drawerHost = {
   },
   splitScreen: () => { if (!splitLabels.length) void toggleSplit(); },
   overview: () => { if (!overviewLabels.length) void toggleOverview(); },
-  toggleSidebar: () => { setNote('本地页没有 DSH 侧栏', false); },
-  toggleRightbar: () => { setNote('本地页没有 DSH 右侧栏', false); },
-  toggleOrientation: () => { setNote('桌面端不支持横竖屏切换', false); },
+  // DSH 自带侧栏在远程会话页里，本地底栏这两个键通过注入的钩子操作它。
+  // 没有会话页（还没点开会话）时钩子不存在，给一句可见提示即可。
+  toggleSidebar: () => {
+    if (window.__pocketToggleSidebar?.()) return;
+    setNote('先打开一条会话，再切 DSH 侧栏', false);
+  },
+  toggleRightbar: () => {
+    if (window.__pocketToggleRightbar?.()) return;
+    setNote('先打开一条会话，再切 DSH 右侧栏', false);
+  },
   showToast: (text) => setNote(text || ''),
   newSession: () => { setNote('新建会话请在 DSH 里操作', false); },
   archiveSession: () => { setNote('归档请在 DSH 里操作', false); },
@@ -775,6 +783,20 @@ const drawerHost = {
 const drawerRoot = $('#drawer');
 if (drawerRoot) drawerRoot.hidden = false;
 Drawer.mount(drawerHost, drawerRoot);
+
+// 桌面端：把会话区矩形报给 Rust，远程 WebView 只占这一块，壳留在本地页。
+function reportStageBounds() {
+  const stage = $('#sessionStage');
+  if (!stage) return;
+  const r = stage.getBoundingClientRect();
+  if (r.width <= 0 || r.height <= 0) return;
+
+  invoke('report_stage_bounds', { x: r.left, y: r.top, width: r.width, height: r.height }).catch(() => {});
+}
+reportStageBounds();
+addEventListener('resize', reportStageBounds);
+new ResizeObserver(reportStageBounds).observe($('#app'));
+
 // 冷启动主动拉一次会话：真实环境里 Rust 也会推 pocket://sessions，但推送可能晚于首帧，
 // 抽屉会先显示「没有电脑」。这里补一次主动拉取，首屏就有人内容可看。
 drawerHost.refreshSessions();
@@ -952,6 +974,9 @@ function showView(name) {
   // 设置页自带「‹ 返回 / 设置 / +」那一条头，再叠一条 App 的「d DSH Pocket」就是两个标题打架
   document.body.dataset.view = name;
   try { localStorage.setItem(VIEW_KEY, name); } catch (e) {}
+  // 会话区只有切到 session 视图后才有尺寸。视图一变就重报，
+  // 否则远程 WebView 会拿不到矩形而退回整窗，盖住本地壳。
+  reportStageBounds();
 }
 
 /** 在原生聊天页打开一条会话：记下目标并切视图。

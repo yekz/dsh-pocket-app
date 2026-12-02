@@ -665,6 +665,10 @@ struct CachedWorkspaces {
 
 pub(crate) struct AppState {
     servers: Vec<Server>,
+    /// 桌面本地壳报告的会话区矩形（逻辑像素，相对窗口左上）。
+    /// 子 WebView 只占这一块，壳（竖条/抽屉/底栏）留在本地页。
+    /// None 表示还没报告，定位回退到整窗（兼容老前端）。
+    stage_bounds: Option<(f64, f64, f64, f64)>,
     /// 当前连的是哪台、走哪条线（NavTarget 的派生只读缓存）。
     active: Option<(String, String)>, // (server id, channel)
     /// 「当前打开哪台电脑的哪个会话」的唯一权威。见 NavTarget。
@@ -783,6 +787,7 @@ impl Default for AppState {
     fn default() -> Self {
         Self {
             servers: Vec::new(),
+            stage_bounds: None,
             active: None,
             nav_target: None,
             nav_seq_next: 0,
@@ -4792,18 +4797,16 @@ fn can_close_cell(cell: &OverviewCell, payload: &serde_json::Value) -> bool {
 /// 分屏激活时不走这里，改由 relayout_split 把各格排成横列（见 run 里的单一 resize 处理器）。
 #[cfg(desktop)]
 fn sync_views_to_window(app: &AppHandle) {
-    let window = match app.get_window("main").or_else(|| app.windows().values().next().cloned()) {
-        Some(w) => w,
+    let shared = {
+        let st = app.try_state::<Shared>();
+        st.map(|s| s.inner().clone())
+    };
+    let (sx, sy, sw, sh) = match shared {
+        Some(s) => stage_rect(app, &s),
         None => return,
     };
-    let scale = window.scale_factor().unwrap_or(1.0);
-    let size = match window.inner_size() {
-        Ok(s) => s.to_logical::<f64>(scale),
-        Err(_) => return,
-    };
-    if size.width <= 0.0 || size.height <= 0.0 {
-        return;
-    }
+    let scale = app.get_window("main").and_then(|w| w.scale_factor().ok()).unwrap_or(1.0);
+    if sw <= 0.0 || sh <= 0.0 { return; }
     for (label, view) in app.webviews() {
         if !label.starts_with("pocket-") {
             continue;
@@ -4811,13 +4814,13 @@ fn sync_views_to_window(app: &AppHandle) {
         // 先量自己：尺寸没变就别反复 set_size（拖动窗口会连续触发 resize）。
         let current = view.size().ok().map(|s| s.to_logical::<f64>(scale));
         let same = current
-            .map(|s| (s.width - size.width).abs() < 1.0 && (s.height - size.height).abs() < 1.0)
+            .map(|s| (s.width - sw).abs() < 1.0 && (s.height - sh).abs() < 1.0)
             .unwrap_or(false);
         if same {
             continue;
         }
-        let _ = view.set_position(LogicalPosition::new(0.0, 0.0));
-        let _ = view.set_size(LogicalSize::new(size.width, size.height));
+        let _ = view.set_position(LogicalPosition::new(sx, sy));
+        let _ = view.set_size(LogicalSize::new(sw, sh));
     }
 }
 
@@ -5111,21 +5114,14 @@ fn set_grid_bounds(app: &AppHandle, labels: &[String], edges: &[f64]) -> Result<
     if labels.is_empty() {
         return Ok(());
     }
-    let window = app
-        .get_window("main")
-        .or_else(|| app.windows().values().next().cloned());
-    let Some(window) = window else { return Ok(()) };
-    let scale = window.scale_factor().unwrap_or(1.0);
-    let size = window
-        .inner_size()
-        .map(|s| s.to_logical::<f64>(scale))
-        .unwrap_or(LogicalSize::new(1024.0, 768.0));
+    let Some(shared) = app.try_state::<Shared>().map(|s| s.inner().clone()) else { return Ok(()) };
+    let (sx, sy, sw, sh) = stage_rect(app, &shared);
     let (cols, _) = grid_shape(labels.len());
     let edges = effective_split_edges(edges, cols);
-    let cells = grid_bounds_with_edges(size.width, size.height, labels.len(), &edges, SPLIT_GAP);
+    let cells = grid_bounds_with_edges(sw, sh, labels.len(), &edges, SPLIT_GAP);
     for (label, (x, y, w, h)) in labels.iter().zip(cells) {
         if let Some(view) = app.get_webview(label) {
-            let _ = view.set_position(LogicalPosition::new(x, y));
+            let _ = view.set_position(LogicalPosition::new(sx + x, sy + y));
             let _ = view.set_size(LogicalSize::new(w, h));
             let _ = view.show();
         }
@@ -5422,24 +5418,18 @@ fn set_split_bounds(app: &AppHandle, labels: &[String], edges: &[f64]) -> Result
     if labels.is_empty() {
         return Ok(());
     }
-    let window = app
-        .get_window("main")
-        .or_else(|| app.windows().values().next().cloned())
-        .ok_or_else(|| "找不到主窗口".to_string())?;
-    let scale = window.scale_factor().unwrap_or(1.0);
-    let size = window
-        .inner_size()
-        .map(|s| s.to_logical::<f64>(scale))
-        .unwrap_or(LogicalSize::new(1024.0, 768.0));
+    let shared = app.try_state::<Shared>().map(|s| s.inner().clone())
+        .ok_or_else(|| "找不到共享状态".to_string())?;
+    let (sx, sy, sw, sh) = stage_rect(app, &shared);
     let cells = split_bounds(
-        size.width,
-        size.height,
+        sw,
+        sh,
         &effective_split_edges(edges, labels.len()),
         SPLIT_GAP,
     );
     for (label, (x, y, w, h)) in labels.iter().zip(cells) {
         let Some(view) = app.get_webview(label) else { continue };
-        view.set_position(LogicalPosition::new(x, y))
+        view.set_position(LogicalPosition::new(sx + x, sy + y))
             .map_err(|e| format!("分屏定位失败：{e}"))?;
         view.set_size(LogicalSize::new(w, h))
             .map_err(|e| format!("分屏改尺寸失败：{e}"))?;
@@ -5458,20 +5448,13 @@ fn exit_split(app: &AppHandle, shared: &Shared) {
         st.split_edges.clear();
         std::mem::take(&mut st.split)
     };
-    let window = app
-        .get_window("main")
-        .or_else(|| app.windows().values().next().cloned());
-    if let Some(window) = window.as_ref() {
-        let size = window
-            .inner_size()
-            .ok()
-            .map(|s| s.to_logical::<f64>(window.scale_factor().unwrap_or(1.0)));
-        if let Some(size) = size {
-            for label in &labels {
-                if let Some(view) = app.get_webview(label) {
-                    let _ = view.set_position(LogicalPosition::new(0.0, 0.0));
-                    let _ = view.set_size(LogicalSize::new(size.width, size.height));
-                }
+    // 退出分屏后回到单屏：远程页只占本地壳的会话区，不铺满整窗。
+    if let Some(shared) = app.try_state::<Shared>().map(|s| s.inner().clone()) {
+        let (sx, sy, sw, sh) = stage_rect(app, &shared);
+        for label in &labels {
+            if let Some(view) = app.get_webview(label) {
+                let _ = view.set_position(LogicalPosition::new(sx, sy));
+                let _ = view.set_size(LogicalSize::new(sw, sh));
             }
         }
     }
@@ -5621,6 +5604,11 @@ fn activate_view(app: &AppHandle, shared: &Shared, label: &str) -> Result<(), St
     let view = app
         .get_webview(label)
         .ok_or_else(|| "窗口还没准备好".to_string())?;
+    // 已有页面再次激活时也要重铺到会话区：本地壳的抽屉可能开合过，
+    // stage 矩形会变；不重铺就会盖住竖条与抽屉。
+    let (sx, sy, sw, sh) = stage_rect(app, shared);
+    let _ = view.set_position(LogicalPosition::new(sx, sy));
+    let _ = view.set_size(LogicalSize::new(sw, sh));
     view.show().map_err(|e| e.to_string())?;
     let _ = view.set_focus();
     touch_view_lru(app, shared, label);
@@ -5668,7 +5656,7 @@ fn open_view_labeled(
                 Some(w) => w,
                 None => return,
             };
-            let size = window
+            let _size = window
                 .inner_size()
                 .map(|s| s.to_logical::<f64>(window.scale_factor().unwrap_or(1.0)))
                 .unwrap_or(LogicalSize::new(1024.0, 768.0));
@@ -5725,12 +5713,11 @@ fn open_view_labeled(
                                 if let Some(view) = app.get_webview(&clicked) {
                                     let _ = view.show();
                                     let _ = view.set_focus();
-                                    if let Some(window) = app.get_window("main") {
-                                        if let Ok(size) = window.inner_size() {
-                                            let s = size.to_logical::<f64>(window.scale_factor().unwrap_or(1.0));
-                                            let _ = view.set_position(LogicalPosition::new(0.0, 0.0));
-                                            let _ = view.set_size(LogicalSize::new(s.width, s.height));
-                                        }
+                                    // 退出分屏格后重铺到会话区矩形，不盖住本地壳。
+                                    if let Some(sh) = app.try_state::<Shared>().map(|s| s.inner().clone()) {
+                                        let (sx, sy, sw, sh) = stage_rect(&app, &sh);
+                                        let _ = view.set_position(LogicalPosition::new(sx, sy));
+                                        let _ = view.set_size(LogicalSize::new(sw, sh));
                                     }
                                     // 退出后这格不再是全览/分屏格，把注入时挂的两枚标记清掉。
                                     let _ = view.eval(r#"document.documentElement.removeAttribute('data-pocket-cell');var f=window.__pocketSetSplit;if(f)try{f(false)}catch(e){}"#);
@@ -5788,7 +5775,8 @@ fn open_view_labeled(
             // document start 就补内建，比 on_page_load 的 eval 更早，
             // 页面自己的模块在建对象时拿到的一定是补好的版本。
             .initialization_script(POLYFILL_JS);
-            match window.add_child(builder, LogicalPosition::new(0.0, 0.0), LogicalSize::new(size.width, size.height)) {
+            let (sx, sy, sw, sh) = stage_rect(&app, &shared);
+            match window.add_child(builder, LogicalPosition::new(sx, sy), LogicalSize::new(sw, sh)) {
                 Ok(view) => {
                     // 分屏期间新建的页面：`enter_split` 会**预先**把 label 写进 split 表，
                     // 所以这里只要发现自己在表里，就重排一次让新格就位。
@@ -7429,6 +7417,43 @@ fn split_resize(
     Err("手机上没有分屏".to_string())
 }
 
+/// 本地壳报告会话区矩形。桌面端竖条/抽屉/底栏留在本地页，
+/// 远程网页只占这块矩形；子 WebView 的定位统一读这里。
+#[tauri::command]
+fn report_stage_bounds(state: tauri::State<'_, Shared>, x: f64, y: f64, width: f64, height: f64) {
+    if width <= 0.0 || height <= 0.0 { return; }
+    let mut st = state.lock().unwrap_or_else(|e| e.into_inner());
+    st.stage_bounds = Some((x, y, width, height));
+}
+
+/// 桌面本地壳的固定尺寸（与 app/src/style.css 的竖条 70px / 底栏 64px 同口径）。
+#[cfg(desktop)]
+const DESKTOP_RAIL_W: f64 = 70.0;
+#[cfg(desktop)]
+const DESKTOP_FOOT_H: f64 = 64.0;
+
+/// 会话区矩形。桌面本地壳固定：左侧竖条 70px + 工作区抽屉 300px，底部会话栏 64px。
+/// 远程 WebView 只占剩下的内容区，不覆盖本地壳。
+/// 抽屉开合由 JS `report_stage_bounds` 更新；没上报时用「抽屉展开」的初始态。
+#[cfg(desktop)]
+fn stage_rect(app: &AppHandle, shared: &Shared) -> (f64, f64, f64, f64) {
+    let from_state = shared.lock().unwrap_or_else(|e| e.into_inner()).stage_bounds;
+    let window = app.get_window("main").or_else(|| app.windows().values().next().cloned());
+    let scale = window.as_ref().and_then(|w| w.scale_factor().ok()).unwrap_or(1.0);
+    let size = window.and_then(|w| w.inner_size().ok()).map(|s| s.to_logical::<f64>(scale))
+        .unwrap_or(LogicalSize::new(1024.0, 768.0));
+    if let Some((x, y, w, h)) = from_state {
+        // JS 上报的是内容区矩形（已含竖条+抽屉偏移），但去掉它带来的底栏重复计算：
+        // 直接采用 JS 值，它来自真实 getBoundingClientRect。
+        if w > 0.0 && h > 0.0 { return (x, y, w, h); }
+    }
+    // 回退：竖条 70 + 抽屉 300，底栏 64。冷启动抽屉展开，与本地页默认一致。
+    let left = DESKTOP_RAIL_W + 300.0;
+    let w = (size.width - left).max(320.0);
+    let h = (size.height - DESKTOP_FOOT_H).max(240.0);
+    (left, 0.0, w, h)
+}
+
 /// 首屏画好之后再把主窗口亮出来。
 /// tauri.conf.json 里 `visible: false`：改前窗口一出现就是白底，等 JS 跑完、
 /// 列表渲染出来才变成纸色，肉眼能看见一次白闪。现在等前端调这个命令再 show，
@@ -8799,6 +8824,24 @@ const REMOTE_FACADE_JS: &str = r#"
 // 渲染真源是 app/src/drawer/drawer.js（window.DshDrawer）。这里只实现远程 adapter：
 // 取数、跳转、主题、导航等宿主能力留在壳里，共享 JS 只画壳给的数据。
 (function () {
+  // 桌面新架构：竖条、工作区抽屉、底栏都在本地固定壳里，远程页只占会话区。
+  // 这里不创建/不 mount 任何壳 UI；DSH 自带侧栏的开关由 INJECT_JS 里的按钮 hack
+  // 继续负责，用户也能自己点开。桌面只暴露两个全局钩子给本地底栏调用。
+  var DESKTOP_SHELL = document.documentElement.getAttribute('data-pocket-desktop') === '1';
+  if (DESKTOP_SHELL) {
+    window.__pocketToggleSidebar = function () {
+      var b = document.getElementById('__pocket_menu');
+      if (b && b.getClientRects().length) { b.click(); return true; }
+      return false;
+    };
+    window.__pocketToggleRightbar = function () {
+      var b = document.getElementById('__pocket_right');
+      if (b && b.getClientRects().length) { b.click(); return true; }
+      return false;
+    };
+    return;
+  }
+
   var existing = document.getElementById('__pocket_drawer');
   // 幂等：已经 mount 过就别重复建。但「根存在却没 mount」是常见状态
   // （INJECT_JS 先建过根 / 上次 mount 抛错），这时必须继续往下走复用它，
@@ -10097,6 +10140,7 @@ pub fn run() {
             notify_network_changed,
             set_polling_paused,
             show_main,
+            report_stage_bounds,
             app_version,
             app_platform,
             fetch_text,
@@ -10174,6 +10218,26 @@ pub fn run() {
             }
             let app = webview.app_handle().clone();
             let shared = app.state::<Shared>().inner().clone();
+            // 远程页加载完成（可能重建过 webview）后强制重铺到会话区。
+            // 分屏/全览格由各自的布局负责，这里只处理单屏格。
+            // set_position 在 page-load 回调线程会死锁，丢到后台线程。
+            let label = webview.label().to_string();
+            {
+                let st = shared.lock().unwrap_or_else(|e| e.into_inner());
+                let in_layout = st.split.iter().any(|l| *l == label)
+                    || st.overview.iter().any(|c| pending_key(c) == label);
+                if !in_layout {
+                    let app2 = app.clone();
+                    let shared2 = shared.clone();
+                    std::thread::spawn(move || {
+                        if let Some(v) = app2.get_webview(&label) {
+                            let (sx, sy, sw, sh) = stage_rect(&app2, &shared2);
+                            let _ = v.set_position(LogicalPosition::new(sx, sy));
+                            let _ = v.set_size(LogicalSize::new(sw, sh));
+                        }
+                    });
+                }
+            }
             // 先补内建、再画底栏：顺序不能反，底栏脚本本身也可能用到新内建。
             let _ = webview.eval(POLYFILL_JS);
             inject_bar(&app, &shared, webview);

@@ -859,4 +859,19 @@ button.set-row:hover { color: var(--clay-deep); }
 .color-swatches { display: flex; flex-wrap: wrap; gap: 8px; margin: 6px 0 12px; }
 .color-swatch { display: inline-flex; align-items: center; gap: 6px; padding: 6px 10px; border: 1px solid var(--line-strong); border-radius: 999px; background: none; color: var(--ink-2); font: 12px/1 var(--sans); cursor: pointer; }
 .color-swatch i { width: 14px; height: 14px; border-radius: 50%; display: block; }
-.color-swatch.on { border-color: var(--clay); color: var(--ink); box-shadow: 0 0 0 2px var(--clay-wash); }
+.color-swatch.on { border-color: var(--clay); color: var(--ink); box-shadow: 0 0 0 2px var(--clay-wash); }/* 会话区：桌面远程 WebView 的承载矩形。壳固定，只有这里被远程内容覆盖。 */
+#sessionStage { display: none; }
+@media (min-width: 760px) {
+  /* 会话区必须占满内容区：远程 WebView 按它的矩形定位，不能留顶栏/空态占位。 */
+  #app { height: 100vh; overflow: hidden; }
+  .page { max-width: none !important; margin: 0 !important; padding: 0 !important; flex: 1 1 auto; min-height: 0; }
+  body[data-view="session"] .topbar,
+  body[data-view="session"] #note,
+  body[data-view="session"] #footNote,
+  body[data-view="session"] .session-inner,
+  body[data-view="session"] .session-foot { display: none !important; }
+  /* 绝对定位铺满 .page：会话页的其它兄弟节点（空态/顶栏）只是历史占位，
+     不该把远程 WebView 的矩形挤到半屏。 */
+  /* 底栏高 64 常驻内容区底部，远程 WebView 只占底栏以上那块。 */
+  #sessionStage { display: block; position: absolute; left: 0; right: 0; top: 0; bottom: 64px; width: auto; height: auto; }
+}
