@@ -7700,8 +7700,15 @@ stroke-width=\"1.7\" stroke-linecap=\"round\" stroke-linejoin=\"round\">\
     // 安卓上顶栏、底栏、抽屉都由原生 View 画（`docs/方案/2026-11-15-安卓原生化壳.md`）。
     // 注入的这一套仍然要打过去——桌面端靠它，而且删掉它等于重写一遍注入脚本与十几条
     // Rust 断言；所以在安卓上只是「打过去但藏起来」，加一层 CSS 比删代码风险低得多。
-    let css_lit = serde_json::to_string(&format!("{BAR_CSS}\n{REMOTE_FACADE_CSS}{NATIVE_SHELL_CSS}"))
-        .unwrap_or_else(|_| "\"\"".into());
+    // 共享抽屉 CSS 是渲染真源，远程页必须拿到同一份；保留顶栏/底栏与右侧栏的旧样式，
+    // 共享样式后追加，确保抽屉自己的变量与类名不被旧规则压掉。
+    let css_lit = serde_json::to_string(&format!(
+        "{BAR_CSS}\n{REMOTE_FACADE_CSS}\n{SHARED_DRAWER_CSS}{NATIVE_SHELL_CSS}"
+    ))
+    .unwrap_or_else(|_| "\"\"".into());
+    // 远程页没有 ESM 加载器：把共享抽屉 JS 的 export 行去掉后当普通脚本内联。
+    // 求值后 window.DshDrawer 指向同一套 API，REMOTE_FACADE_JS 用它 mount 远程 adapter。
+    let drawer_js = strip_drawer_exports(SHARED_DRAWER_JS);
     let active = servers.iter().find(|s| s.id == active_id);
     let pin = active
         .map(|s| match line::LineId::parse(channel) {
@@ -7727,7 +7734,6 @@ stroke-width=\"1.7\" stroke-linecap=\"round\" stroke-linejoin=\"round\">\
         .replace("__FILE_DOWNLOAD_PATH__", FILE_DOWNLOAD_PATH)
         // 品牌 mark 是随 App 打包的静态资源（构建期从 dsh-claude-style 裁好）：
         // 抽屉在远程页里，跨插件拉图要过鉴权，实测 401，所以只能内联进来。
-        .replace("__BRANDS__", BRAND_MARKS)
         .replace("__APP_SETTINGS__", &esc_attr(&app_link(origin, "settings")))
         .replace("__APP_VERSION__", &esc_html(version))
         // 更新入口按 **JS 字面量** 注入（serde_json 带引号）：远程页要拿它当 href 用，
@@ -7747,6 +7753,7 @@ stroke-width=\"1.7\" stroke-linecap=\"round\" stroke-linejoin=\"round\">\
         .replace("__PLATFORM_LIT__", &platform_lit)
         .replace("__NAME_LIT__", &name_lit)
         .replace("__FACADE__", &facade)
+        .replace("__SHARED_DRAWER_JS__", &drawer_js)
         .replace("__PIN__", &pin_lit)
         .replace("__DESKTOP__", if cfg!(desktop) { "true" } else { "false" })
         .replace("__CELL__", if cell_label.is_empty() { "false" } else { "true" })
@@ -7872,6 +7879,17 @@ const INJECT_JS: &str = r#"
     + 'font:12px/1.3 -apple-system,BlinkMacSystemFont,"Segoe UI",system-ui,sans-serif';
   host.innerHTML = __HTML__;
   document.documentElement.appendChild(host);
+
+  // 共享抽屉的底栏与浮窗根节点：drawer.js 按 data-pocket-footbar / data-pocket-live-panel
+  // 找到它们并渲染桌面底栏与胶囊浮窗。桌面保持底栏设计，胶囊是浮窗唯一入口。
+  var footRoot = document.createElement('div');
+  footRoot.id = '__pocket_footbar';
+  footRoot.setAttribute('data-pocket-footbar', '');
+  document.documentElement.appendChild(footRoot);
+  var panelRoot = document.createElement('div');
+  panelRoot.id = '__pocket_live_panel';
+  panelRoot.setAttribute('data-pocket-live-panel', '');
+  document.documentElement.appendChild(panelRoot);
   if (IS_DESKTOP) document.documentElement.setAttribute('data-pocket-desktop', '1');
   // 会话全览：标记这一格是全览格，底栏才显示「关闭分区」键（普通页面不带这个属性）。
   var IS_CELL = __CELL__;
@@ -8280,6 +8298,13 @@ const INJECT_JS: &str = r#"
     });
   }
 
+  // 共享抽屉真源：本地页 import 的是 app/src/drawer/drawer.js，远程页没有 ESM 加载器，
+  // Rust 在编译期把同一个文件去掉 export 行后注入这里，求值时挂出 window.DshDrawer。
+  // 必须在 facade 之前跑：facade 的 adapter 用它 mount 远程抽屉。
+  try {
+    (function () { __SHARED_DRAWER_JS__ })();
+  } catch (e) {}
+
   __FACADE__
 
   // 万一还是落到 pocket 密码页：直接填好当前线路的 PIN 并提交，用户不该再手输一遍。
@@ -8398,6 +8423,24 @@ html[data-pocket-cell="1"] #__pocket_bar .grid-exit{display:inline-flex}
 :root{--bar-rail:56px;--pocket-bar-h:calc(40px + env(safe-area-inset-bottom,0px))}
 "#;
 
+/// 共享抽屉真源：本地页与远程页必须跑同一份 JS/CSS。远程页没有模块加载器，
+/// 于是 Rust 在编译期把这两个文件内联进注入脚本。改动 app/src/drawer/ 下的资产时，
+/// 这里随之重新编译，两端不会再各画一套。
+const SHARED_DRAWER_JS: &str = include_str!("../../src/drawer/drawer.js");
+const SHARED_DRAWER_CSS: &str = include_str!("../../src/drawer/drawer.css");
+
+/// 远程页把共享 JS 当普通 <script> 求值，先把 ESM 的 `export` 行去掉。
+/// 只删 export 行，保留 window.DshDrawer 的全局挂载（drawer.js 末尾已有）。
+fn strip_drawer_exports(src: &str) -> String {
+    src.lines()
+        .filter(|line| {
+            let trimmed = line.trim_start();
+            !(trimmed.starts_with("export ") || trimmed.starts_with("export{"))
+        })
+        .collect::<Vec<_>>()
+        .join("\n")
+}
+
 /// 远程页 App 立面的样式（顶栏 + 抽屉）。只会追加在底栏样式后面，
 /// 颜色全部复用 --bar-* 变量：远程页没有 App 本地页的 --paper/--ink。
 /// 安卓原生壳接管 UI 之后，注入的顶栏 / 底栏 / 抽屉整体隐藏。
@@ -8485,6 +8528,17 @@ html{--pd-w:min(80vw,320px)}
    只有手机竖屏的推送式抽屉需要它；桌面端整层不显示。 */
 html[data-pocket-desktop="1"] #__pocket_mask{display:none!important}
 #__pocket_drawer{position:fixed;top:0;bottom:0;left:0;z-index:2147483647;width:var(--pd-w);display:flex;flex-direction:column;box-sizing:border-box;padding-top:env(safe-area-inset-top,0px);background:var(--bar-solid);border-right:1px solid var(--bar-line);color:var(--bar-ink);transform:translateX(-100%);transition:transform .2s ease;font:13px/1.5 -apple-system,BlinkMacSystemFont,"Segoe UI",system-ui,sans-serif}
+/* 共享抽屉（drawer.css）的 .dsh-drawer-root 是实际挂载根：远程页里它就是 #__pocket_drawer。
+   这里显式放开高度与布局，覆盖共享资产里给本地页准备的 display:none 收起态；
+   开合由 .is-open 类驱动（同本地页），不再靠旧 facade 的 .open 类。 */
+#__pocket_drawer.dsh-drawer-root{display:flex!important;height:100%!important;width:100%!important;max-width:none!important;transform:translateX(-100%)}
+#__pocket_drawer.dsh-drawer-root.is-open{transform:none}
+/* 共享底栏浮在旧底栏之上：桌面保持底栏设计，胶囊是浮窗唯一入口。旧 .pbc 计数胶囊由共享底栏接管。 */
+#__pocket_footbar{position:fixed;left:0;right:0;bottom:0;z-index:2147483646;pointer-events:none}
+#__pocket_footbar .dsh-drawer-footbar-row{pointer-events:auto}
+html[data-pocket-desktop="1"] #__pocket_bar .pbc{display:none!important}
+/* 共享 CSS 顶端让位给桌面顶棚：远程页没有本地页那一圈 Web 壳。 */
+#__pocket_drawer.dsh-drawer-root{--dsh-drawer-width:var(--pd-w)}
 /* 圆角属于中间那块 DSH 视窗，不属于抽屉。抽屉贴着屏幕左缘，直角才不会把屏幕
    边缘切出一条缝；拉开后要圆的是视窗靠抽屉那一侧的左上 / 左下两个角。
    做法是在抽屉右缘外侧挂两枚角楔（18px 方块抠掉贴视窗那侧的四分之一圆，
@@ -8697,118 +8751,72 @@ html.pd-ncred #__pocket_credits,html.pd-ncred #__pocket_cmask{display:none!impor
 /// 远程页抽屉的脚本：注入到 DSH 页面里，直接操作 DOM。
 /// 会话数据只走同源 `/__dsh-pocket/sessions`，不跨站、不再带 token。
 const REMOTE_FACADE_JS: &str = r#"
-// ---------- 远程页 App 立面：工作区抽屉 ----------
+// ---------- 远程页 App 立面：工作区抽屉（共享资产 mount） ----------
+// 渲染真源是 app/src/drawer/drawer.js（window.DshDrawer）。这里只实现远程 adapter：
+// 取数、跳转、主题、导航等宿主能力留在壳里，共享 JS 只画壳给的数据。
 (function () {
   if (document.getElementById('__pocket_drawer')) return;
 
   var mask = document.createElement('div');
   mask.id = '__pocket_mask';
   document.documentElement.appendChild(mask);
-  // 壳在注入这段脚本之前就给桌面窗口的 <html> 打了 data-pocket-desktop="1"。
-  // 桌面端不挂「点外面关」的透明命中层：窗口天然横屏，用户在 DSH 视窗里
-  // 点一下（选中文字、点输入框）是常事，不该因此把抽屉收掉。
+  // 桌面端不挂「点外面关」的透明命中层：点 DSH 视窗不该收抽屉。
   var DESKTOP_NO_MASK = document.documentElement.getAttribute('data-pocket-desktop') === '1';
 
   var drawer = document.createElement('aside');
   drawer.id = '__pocket_drawer';
   drawer.setAttribute('aria-label', '工作区');
   drawer.setAttribute('aria-hidden', 'true');
-  // 三级结构从上到下：电脑列表（Rust 生成，含别的机器地址）→ 工作区/会话 → 底部入口。
-  // 底部只有一颗齿轮：设置是导航链接，不是命令——壳能拦自定义协议/认出 app 页的查询串，
-  // 远程页拿不到 App 的内部状态，所以「跳转」这件事只能交给壳。
-  // 添加电脑不在这里：那是设置页里的动作，抽屉只负责切换与跳转。
-  // 抽屉不设标题栏：列表本身就是内容，「工作区 / 刷新 / 关闭」那条既占高度又和下面的机器行重复。
-  // 刷新收到底部图标组里，关闭靠点正文、左缘右滑回、Android 返回键。
-  drawer.innerHTML = '<div class="pd-body"></div>'
-    + '<div class="pd-foot">'
-    // 版本号在远程页只做展示：点它去本地页查更新等于「点了就跳走」，
-    // 用户要的是「有没有更新」当场答复，而远程页没有查更新的能力。
-    + '<button type="button" class="pd-foot-ver" data-pd="update" aria-label="检查更新">__APP_VERSION__</button>'
-    + '<button type="button" class="pd-foot-btn" data-pd="refresh" aria-label="刷新" title="刷新">'
-    + '<svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" aria-hidden="true">'
-    + '<path d="M21 12a9 9 0 1 1-2.64-6.36"/><path d="M21 3.2v5.6h-5.6"/>'
-    + '</svg>'
-    + '</button>'
-    + '<a class="pd-foot-btn" data-pd="settings" href="__APP_SETTINGS__" aria-label="设置" title="设置">'
-    // 滑杆图标而不是齿轮：19px 下齿轮的齿太小，栅格化后糊成一团；三条横线加两个滑钮在小尺寸最清楚。
-    + '<svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" aria-hidden="true">'
-    + '<path d="M4 8h7"/><path d="M17 8h3"/><circle cx="14" cy="8" r="2.1"/>'
-    + '<path d="M4 16h3"/><path d="M13 16h7"/><circle cx="10" cy="16" r="2.1"/>'
-    + '</svg>'
-    + '</a>'
-    + '</div>';
   document.documentElement.appendChild(drawer);
 
-  var list = drawer.querySelector('.pd-body');
-  var isOpen = false;
-  // 横屏停靠态：抽屉固定在左边、正文收窄让位；竖屏仍是推送式。
-  var docked = false;
-  // 两份数据都由壳注入：LINKS = 每台电脑的名字/延迟/可点地址，SNAPSHOT = 所有电脑的会话。
-  // 远程页自己只读得到「这台机器」的会话，别台要连过去才知道——分组需要全局视角，
-  // 只有壳有。会话有变化由壳 eval 补推 window.__pocketSessions，setter 接住即刻重画。
+  // 两份数据都由壳注入：LINKS = 机器表（名字/地址/状态），SNAPSHOT = 多机聚合会话。
   var LINKS = __LINKS__;
   var SNAPSHOT = __SESSIONS__;
-  // 壳算出新快照后用 eval 写 window.__pocketSessions：远程页没有 Tauri IPC，
-  // 这是把多机聚合结果送进这一页的唯一通道。setter 接住立刻重画，不用等整页重载。
-  Object.defineProperty(window, '__pocketSessions', {
-    set: function (next) {
-      if (!next) return;
-      SNAPSHOT = next;
-      if (isOpen) render();
-    }
-  });
-  // 更新清单由壳取好注进来（清单服务器没有 CORS，页面自己 fetch 会被挡）。
-  // 点版本号是纯本地判断：不跳页、不发请求，结论当场显示。
-  var UPDATE = __UPDATE_INFO__;
-  // 壳取到清单后会用 eval 补写 window.__pocketUpdate：App 刚起来就打开页面时，
-  // 注入那一刻的 UPDATE 还是 null。
-  function updateInfo() { return window.__pocketUpdate || UPDATE; }
   var VERSION = '__APP_VERSION__';
-  // 更新下载要回 App 自己的页面做：清单校验走 Rust 的 fetch_text，安装包交给
-  // open_external（Android 上是 ACTION_VIEW → 系统下载器），远程页两样都拿不到。
-  // 桌面端这里是 dshpocket://update，手机端是本地页的 ?pocket_view=update。
   var APP_UPDATE = __APP_UPDATE__;
-  // 模型品牌图标：构建期从 dsh-claude-style 的 Lobe mark 裁出来、随 App 打包。
-  // 抽屉跑在远程页里，跨插件去拉图要过鉴权（实测 401），只能内联进来。
-  var BRANDS = __BRANDS__;
 
-  function text(tag, cls, value) {
-    var el = document.createElement(tag);
-    if (cls) el.className = cls;
-    if (value !== undefined) el.textContent = value;
-    return el;
-  }
-
-  // 行内模型标签：品牌图标已经说明厂商，名字里那段前缀省掉，给标题腾宽度。
-  // deepseek-v4.1-flash → v4.1-flash。全名不丢——会话行 title 仍带 model.model。
-  function shortModel(name, brand) {
-    if (!name) return '';
-    var mark = BRANDS[brand] || {};
-    var word = String(mark.word || '').toLowerCase();
-    if (word && name.toLowerCase().indexOf(word) === 0) {
-      var rest = name.slice(word.length).replace(/^[-_.\s]+/, '');
-      if (rest) return rest;
-    }
-    return name;
-  }
-
-  function openSession(id) {
-    if (!id) return;
-    // 横屏停靠时抽屉不收：它就是电脑端那条左栏，切会话不该把布局弹回去。
-    if (!docked) closeDrawer();
+  // 折叠键留在 adapter：远程页存 sessionStorage，与本地页 localStorage 同语义。
+  var folded = (function () {
     try {
-      if (typeof window.__dshPocketOpenSession === 'function') { window.__dshPocketOpenSession(id); return; }
+      var list = JSON.parse(sessionStorage.getItem('pd-ws-fold') || '[]') || [];
+      var map = {};
+      for (var i = 0; i < list.length; i++) map[list[i]] = true;
+      return map;
+    } catch (e) { return {}; }
+  })();
+  function saveFold() {
+    try {
+      var list = [];
+      for (var k in folded) if (folded[k]) list.push(k);
+      sessionStorage.setItem('pd-ws-fold', JSON.stringify(list));
     } catch (e) {}
-    // 没有桥接函数（旧插件）时，退到点页面上同 id 的会话行。
-    var rows = document.querySelectorAll('[data-session-id]');
-    for (var i = 0; i < rows.length; i++) {
-      if (rows[i].getAttribute('data-session-id') === id) { rows[i].click(); return; }
-    }
   }
 
-  // 切到别台电脑是整页导航：旧远程页 → 本地页 → 目标 DSH 页，中间会露出
-  // 「上一台电脑的最后画面」和本地页的会话列表。导航前先盖一层不透明的过渡层，
-  // 把旧画面的残影挡住；三段文档各自盖一层同款，看起来就是连续的一块。
+  var statusMap = {};
+  for (var li = 0; li < LINKS.length; li++) {
+    var l = LINKS[li] || {};
+    var lan = Number(l.lanMs) || 0;
+    var wan = Number(l.wanMs) || 0;
+    statusMap[l.id] = {
+      channel: lan > 0 ? 'lan' : (wan > 0 ? 'wan' : ''),
+      ms: lan > 0 ? lan : wan,
+      lineLabel: lan > 0 ? '内网' : (wan > 0 ? '公网' : ''),
+      switching: false,
+      online: l.online !== false
+    };
+  }
+
+  function currentId() { return pocketCurrentSession(); }
+  function findLink(id) {
+    for (var i = 0; i < LINKS.length; i++) if (LINKS[i].id === id) return LINKS[i];
+    return null;
+  }
+  function otherHref(m, sid) {
+    if (!m || !m.href) return '';
+    if (m.href.indexOf('dshpocket://') === 0) return m.href + '&session=' + encodeURIComponent(sid);
+    if (m.href.indexOf('pocket_server=') >= 0) return m.href + '&pocket_session=' + encodeURIComponent(sid);
+    return m.href;
+  }
   function coverForSwitch(name) {
     try {
       var c = document.getElementById('__pocket_jump');
@@ -8825,274 +8833,182 @@ const REMOTE_FACADE_JS: &str = r#"
       c.style.display = 'flex';
     } catch (e) {}
   }
-
-  /** 别台电脑的会话：桌面端把会话 id 捎在切换链接上，壳切过去后再点开它。 */
-  function otherHref(m, sid) {
-    if (!m.href) return '';
-    if (m.href.indexOf('dshpocket://') === 0) return m.href + '&session=' + encodeURIComponent(sid);
-    // 手机端：壳的入口是本地页，会话 id 用壳认的参数名捎过去。
-    if (m.href.indexOf('pocket_server=') >= 0) return m.href + '&pocket_session=' + encodeURIComponent(sid);
-    return m.href;
-  }
-
-  function platformClass(platform) {
-    if (platform === 'darwin') return 'mac';
-    if (platform === 'win32') return 'win';
-    if (platform === 'linux') return 'linux';
-    return 'unknown';
-  }
-
-  // 机器行只显示**当前正在走**那条线的延迟：以前内网、公网各画一行带绿点，
-  // 用户得自己在两条读数里猜「现在走哪条」，而切网时两行都是旧读数。
-  // 切网中写「切换中」——那才是此刻真实发生的事，旧数字留着会骗人。
-  function lineEl(m) {
-    var label = m.lineLabel || '';
-    var switching = m.switching === true;
-    var ms = Number(m.ms) > 0 ? Number(m.ms) : 0;
-    var on = !!label && ms > 0 && !switching;
-    var row = text('span', 'ln ' + (switching ? 'switching' : on ? tone(m) : 'off'));
-    row.appendChild(text('span', 'lbl', label || '线路'));
-    row.appendChild(text('span', 'v', switching ? '切换中' : on ? ms + 'ms' : '—'));
-    return row;
-  }
-
-  // 线路配色按名字选：lan 绿、relay 蓝、tailcat 紫，与底栏、诊断面板同一套。
-  function tone(m) {
-    var name = m.lineLabel || '';
-    if (name === '内网') return 'lan';
-    if (name === '中转') return 'relay';
-    if (name === 'Tailcat') return 'tailcat';
-    return 'off';
-  }
-
-  // 当前正在看的那条会话：实现在底栏那段（pocketCurrentSession），这里只转发。
-  // 抽屉高亮与底栏计数认的必须是同一条，两份实现就会各错各的。
-  function currentSessionId() {
-    return pocketCurrentSession();
-  }
-
-  // 会话用的模型：品牌图标 + 模型名。图标认不出就退回首字母色块——
-  // 这一行必须画得出东西，否则行高会在「有模型 / 没模型」之间跳。
-  function modelLine(model) {
-    if (!model || !model.model) return null;
-    var row = text('span', 'model');
-    var mark = BRANDS[model.brand];
-    var badge = text('span', 'mk');
-    if (mark) {
-      // 这些 SVG 是随包打进来的静态资源，不含用户输入，没有注入面。
-      badge.innerHTML = '<svg viewBox="' + mark.viewBox.join(' ') + '" width="12" height="12">' + mark.svg + '</svg>';
-    } else {
-      badge.textContent = model.mark || '?';
-      if (model.color) badge.style.color = model.color;
+  function openSession(serverId, sid) {
+    if (!sid) return;
+    var m = findLink(serverId);
+    if (!m || m.cur) {
+      try {
+        if (typeof window.__dshPocketOpenSession === 'function') { window.__dshPocketOpenSession(sid); return; }
+      } catch (e) {}
+      var rows = document.querySelectorAll('[data-session-id]');
+      for (var i = 0; i < rows.length; i++) {
+        if (rows[i].getAttribute('data-session-id') === sid) { rows[i].click(); return; }
+      }
+      return;
     }
-    row.appendChild(badge);
-    row.appendChild(text('span', 'mname', shortModel(model.model, model.brand)));
-    return row;
+    var href = otherHref(m, sid);
+    if (href) { coverForSwitch(m.name); location.href = href; }
   }
 
-  function sessionRow(m, s) {
-    var row = text('button', 'pd-s' + (s.running ? ' running' : '') + (m.cur && s.id === currentSessionId() ? ' cur' : ''));
-    row.type = 'button';
-    // 没有标题的会话叫「新会话」：拿工作区名顶会让同一个目录下几条会话看起来一模一样。
-    var label = s.untitled ? '新会话' : (s.displayTitle || s.title || '未命名会话');
-    row.title = s.model ? label + ' · ' + s.model.model : label;
-    var dot = text('span', 'sdot');
-    // 内联圆角是第二道保险：宿主若有更强的规则压下来，这一句仍然把它按回正圆。
-    dot.style.borderRadius = '50%';
-    row.appendChild(dot);
-    var body = text('span', 'body');
-    body.appendChild(text('span', 't', label));
-    var model = modelLine(s.model);
-    if (model) body.appendChild(model);
-    row.appendChild(body);
-    row.addEventListener('click', function () {
-      if (m.cur) { openSession(s.id); return; }
-      // 这台电脑现在不通：没有可点的地址，点了也只会跳到打不通的地方
-      //（或落到别人家的密码页）。保持不动，让抽屉里的原因说话。
-      var href = otherHref(m, s.id);
-      if (href) {
-        if (!docked) closeDrawer();
-        coverForSwitch(m.name);
-        location.href = href;
+  // 更新清单的读取/弹窗在下方（cmpVersion / showUpdate / checkUpdate），adapter 转发过去。
+  function updateInfo() { return window.__pocketUpdate || UPDATE; }
+
+  // 远程 adapter：25 个方法与 drawer-core README 对齐。共享 JS 只认这一个接口。
+  var drawerHost = {
+    getData: function () { return SNAPSHOT; },
+    getMachines: function () {
+      return LINKS.map(function (m) { return { id: m.id, name: m.name }; });
+    },
+    getStatus: function () { return statusMap; },
+    getCurrentSessionId: currentId,
+    getCollapsed: function (key) { return !!folded[key]; },
+    setCollapsed: function (key, value) { if (value) folded[key] = true; else delete folded[key]; saveFold(); },
+    setData: function (next) { SNAPSHOT = next; },
+    refreshSessions: function () { loadSessions(); },
+    openSession: openSession,
+    openSettings: function () { location.href = '__APP_SETTINGS__'; },
+    openUpdate: function () { checkUpdate(); },
+    setTheme: function () {},
+    chooseColor: function () {},
+    setDrawerOpen: function (open) { tellNative(open); },
+    setSingleWindow: function () { location.href = 'dshpocket://layout?mode=single'; },
+    splitScreen: function () { location.href = 'dshpocket://layout?mode=split'; },
+    overview: function () { location.href = 'dshpocket://layout?mode=overview'; },
+    getVersion: function () { return VERSION; },
+    getInitialOpen: function () { return true; },
+    toggleSidebar: function () {
+      var t = document.querySelector('[data-mobile-nav="toggle"]');
+      if (t) t.click();
+    },
+    toggleRightbar: function () { toggleRight(); },
+    toggleOrientation: function () {
+      if (window.PocketOrientation && typeof window.PocketOrientation.toggle === 'function') {
+        window.PocketOrientation.toggle();
       }
-    });
-    return row;
-  }
-
-  // 折叠起来的工作区（项目）：键是「电脑 id|工作区」，存在 sessionStorage——
-  // 同一个页面里关掉抽屉再开还认得，换机器时才从空的一屏重新开始。
-  var FOLD = (function () {
-    try {
-      var list = JSON.parse(sessionStorage.getItem('pd-ws-fold') || '[]') || [];
-      var map = {};
-      for (var i = 0; i < list.length; i++) map[list[i]] = true;
-      return map;
-    } catch (e) { return {}; }
-  })();
-  var saveFoldTimer = 0;
-  function scheduleSaveFold() {
-    clearTimeout(saveFoldTimer);
-    saveFoldTimer = setTimeout(function () { saveFold(); }, 150);
-  }
-  function saveFold() {
-    try {
-      var list = [];
-      for (var k in FOLD) if (FOLD[k]) list.push(k);
-      sessionStorage.setItem('pd-ws-fold', JSON.stringify(list));
-    } catch (e) { /* 隐私模式写不进去，折叠只在这次开抽屉里有效 */ }
-  }
-  // 只取会改变画面的几样：整包 SNAPSHOT 里的 at 每轮都变，算进去「变了才画」就恒真。
-  function pdSig() {
-    return JSON.stringify([
-      LINKS,
-      (SNAPSHOT && SNAPSHOT.servers) || [],
-      currentSessionId(),
-      Object.keys(FOLD).filter(function (k) { return FOLD[k]; }).sort()
-    ]);
-  }
-  var pdSigCache = '';
-  function toggleFold(key, row, box) {
-    if (!key) return;
-    var folded = !FOLD[key];
-    if (folded) FOLD[key] = true; else delete FOLD[key];
-    if (row) {
-      row.className = 'pd-ws' + (folded ? ' fold' : '');
-      row.setAttribute('aria-expanded', folded ? 'false' : 'true');
-    }
-    if (box) box.className = 'pd-sess' + (folded ? ' fold' : '');
-    pdSigCache = pdSig();
-    scheduleSaveFold();
-  }
-
-  function render() {
-    var sig = pdSig();
-    if (sig === pdSigCache && list.firstChild) return;
-    pdSigCache = sig;
-    var frag = document.createDocumentFragment();
-    // 重画后把滚动条拉回顶部：抽屉是复用的元素，滚到中途关掉再打开，
-    // 上次的位置会留着，第一台电脑的机器行就被推到看不见的地方。
-    list.scrollTop = 0;
-    var byId = {};
-    var snaps = (SNAPSHOT && SNAPSHOT.servers) || [];
-    for (var i = 0; i < snaps.length; i++) byId[snaps[i].id] = snaps[i];
-    var any = false;
-    // 当前打开的那条会话：空白会话只留这一条（见下面的过滤）。
-    var curSession = currentSessionId();
-
-    for (var k = 0; k < LINKS.length; k++) {
-      var m = LINKS[k] || {};
-      var snap = byId[m.id] || {};
-      // 离线回填：列表继续画，但压暗并保留横幅，明确「这是上次读到的」。
-      var stale = !!(snap && snap.stale);
-      var group = text('div', 'pd-g' + (m.online ? ' on' : '') + (stale ? ' stale' : ''));
-      // 机器行：当前这台点了只收抽屉；别的电脑整行可点（切换线路/换机器）。
-      var head;
-      var offline = !m.href;
-      if (!m.cur && m.href) {
-        head = document.createElement('a');
-        head.className = 'pd-m';
-        head.href = m.href;
-        // 机器名按当前这一台捕获：循环是 for(var k)，直接在闭包里读 m.name 会拿到最后一台。
-        (function (label) {
-          head.addEventListener('click', function () {
-            if (!docked) closeDrawer();
-            coverForSwitch(label);
-          });
-        })(m.name || m.id || '');
-      } else {
-        head = text('div', 'pd-m' + (m.cur ? ' cur' : '') + (offline ? ' off' : ''));
-      }
-      head.appendChild(text('span', 'pf ' + platformClass(m.platform)));
-      head.appendChild(text('span', 'mt', m.name || m.id || ''));
-      var meta = text('span', 'mm');
-      meta.appendChild(lineEl(m));
-      head.appendChild(meta);
-      group.appendChild(head);
-
-      // 离线不等于没有会话：上轮的项目与会话继续画，故障只写在机器下方这条横幅里。
-      // 缓存生效后 shown 会大于 0，只靠 pd-empty 的话旧内容会被静默当成当前状态。
-      if (snap && snap.online === false) {
-        group.appendChild(text('div', 'pd-err', snap.error || '这台电脑现在连不上'));
-      }
-
-      var workspaces = (snap && snap.workspaces) || [];
-      var shown = 0;
-      for (var j = 0; j < workspaces.length; j++) {
-        var ws = workspaces[j] || {};
-        var all = ws.sessions || [];
-        // 空白会话（还没发过一句）只在它就是当前打开的那条时出现：
-        // 和宿主的 sessionVisible 一致。否则同一个目录下会堆出一片一模一样的新会话。
-        var sessions = [];
-        for (var v = 0; v < all.length; v++) {
-          var one = all[v] || {};
-          if (one.blank && one.id !== curSession) continue;
-          sessions.push(one);
+    },
+    newSession: function (serverId, workspaceId) {
+      location.href = 'dshpocket://new-session?server=' + encodeURIComponent(serverId || '')
+        + '&workspace=' + encodeURIComponent(workspaceId || '');
+    },
+    archiveSession: function (serverId, sid) {
+      try {
+        if (window.PocketUI && typeof window.PocketUI.archiveSession === 'function') {
+          window.PocketUI.archiveSession(serverId, sid);
         }
-        if (!sessions.length) continue;
-        shown += sessions.length;
-        var wsKey = (m.id || '') + '|' + (ws.id || ws.path || ws.title || String(j));
-        var folded = FOLD[wsKey] === true;
-        var wsRow = text('div', 'pd-ws' + (folded ? ' fold' : ''));
-        wsRow.setAttribute('role', 'button');
-        wsRow.setAttribute('aria-expanded', folded ? 'false' : 'true');
-        wsRow.appendChild(text('span', 'car'));
-        wsRow.appendChild(text('span', 'name', ws.title || ws.path || '未命名工作区'));
-        wsRow.appendChild(text('span', 'n', String(sessions.length)));
-        var box = text('div', 'pd-sess' + (folded ? ' fold' : ''));
-        wsRow.addEventListener('click', function (key, row, box) {
-          return function () { toggleFold(key, row, box); };
-        }(wsKey, wsRow, box));
-        group.appendChild(wsRow);
-        // 折叠只切容器：会话行始终建好，收起时由 .pd-sess.fold 整块隐藏，
-        // 计数仍留在工作区那一行上，免得「折叠」看起来像「会话没了」。
-        for (var q = 0; q < sessions.length; q++) box.appendChild(sessionRow(m, sessions[q]));
-        group.appendChild(box);
-      }
-      if (!shown) {
-        // 离线且缓存也是空的：横幅已经说过故障，这里只补一句「上次也没读到」。
-        var why = snap && snap.online === false
-          ? '上次也没有读到会话'
-          : (snap && snap.online ? '这台电脑还没有会话' : '这台电脑现在连不上');
-        group.appendChild(text('div', 'pd-empty', why));
-      }
-      any = true;
-      frag.appendChild(group);
+      } catch (e) {}
+    },
+    markActioned: function (sid) {
+      try {
+        if (window.PocketUI && typeof window.PocketUI.noteSession === 'function') window.PocketUI.noteSession(sid);
+      } catch (e) {}
+    },
+    showToast: function (text) {
+      try {
+        var t = document.createElement('div');
+        t.textContent = text;
+        t.style.cssText = 'position:fixed;left:50%;bottom:60px;transform:translateX(-50%);z-index:2147483647;'
+          + 'padding:8px 14px;border-radius:8px;background:var(--bar-solid,#f0eee6);color:var(--bar-ink,#333);font:13px/1.4 sans-serif';
+        document.documentElement.appendChild(t);
+        setTimeout(function () { t.remove(); }, 3000);
+      } catch (e) {}
+    },
+    handleGoalAction: function (action) {
+      try {
+        if (window.PocketUI && typeof window.PocketUI.goalAction === 'function') window.PocketUI.goalAction(action);
+      } catch (e) {}
+    },
+    setPanelOpen: function (open) { setPanel(open); },
+    showHeartbeat: function (serverId) {
+      // 诊断面板在远程页里没有原生桥：先用 toast 报出机器与线路，不抛错。
+      var m = findLink(serverId);
+      drawerHost.showToast((m ? m.name : (serverId || '这台电脑')) + ' 线路诊断\n'
+        + (m ? ('内网 ' + (Number(m.lanMs) || 0) + 'ms · 公网 ' + (Number(m.wanMs) || 0) + 'ms') : ''));
+    },
+    openAgentSession: function (parentSessionId, agentId) {
+      // 子代理在本仓也是一条会话，按 openSession 那条 dshpocket:// 机制下钻。
+      if (agentId) openSession('', agentId);
+      else if (parentSessionId) openSession('', parentSessionId);
     }
-    if (!any) frag.appendChild(text('div', 'pd-empty', '还没有添加电脑'));
-    list.replaceChildren(frag);
+  };
+
+  // 共享抽屉 mount：根节点用旧 id（保持外部契约），渲染与开合全交给 window.DshDrawer。
+  var drawerApi = window.DshDrawer;
+  if (drawerApi && drawerApi.mount) {
+    drawerApi.mount(drawerHost, drawer);
+    // 线路读数只在注入那一刻烘入，后续没有实时事件；只在初次 mount 后推一次，
+    // 签名变化由 drawer.js 的 updateStatus 自己拦，不在每次 update 时重复推。
+    if (drawerApi.updateStatus) drawerApi.updateStatus(statusMap);
   }
 
-  /** 刷新只重取当前这台（同源）；别的电脑由壳 eval 补推，不用等下一轮注入。
-   *  插件原始快照只有 workspaces/host，没有壳 entry 的 id/online。整块替换会让
-   *  byId[m.id] 落空、render 判 !online，把整台机器塌成「这台电脑现在连不上」。
-   *  这里只把会话数据合回当前那台，保留 id/online 等壳字段。 */
+  // 壳在快照变化时写 window.__pocketSessions：setter 收住并交给共享抽屉更新。
+  Object.defineProperty(window, '__pocketSessions', {
+    set: function (next) {
+      if (!next) return;
+      SNAPSHOT = next;
+      if (drawerApi) drawerApi.update(SNAPSHOT);
+    },
+    configurable: true
+  });
+
+  // 刷新只重取当前这台（同源），只合并会话字段，保留壳的 id/online。
   function loadSessions() {
     var curId = '';
     for (var i = 0; i < LINKS.length; i++) if (LINKS[i].cur) curId = LINKS[i].id;
-    if (!curId) { render(); return; }
-    fetch('/__dsh-pocket/sessions', { cache: 'no-store', headers: { accept: 'application/json' } })
-      .then(function (res) {
-        if (!res.ok) throw new Error('HTTP ' + res.status);
-        return res.json();
-      })
-      .then(function (data) {
-        var servers = (SNAPSHOT && SNAPSHOT.servers) || [];
-        for (var i = 0; i < servers.length; i++) {
-          if (servers[i].id === curId) {
-            servers[i].workspaces = data.workspaces;
-            if (data.host) servers[i].host = data.host;
-            break;
+    if (!curId) return;
+    try {
+      fetch('/__dsh-pocket/sessions', { cache: 'no-store', headers: { accept: 'application/json' } })
+        .then(function (res) { return res.ok ? res.json() : null; })
+        .then(function (data) {
+          if (!data) return;
+          var servers = (SNAPSHOT && SNAPSHOT.servers) || [];
+          for (var i = 0; i < servers.length; i++) {
+            if (servers[i].id === curId) {
+              servers[i].workspaces = data.workspaces;
+              if (data.host) servers[i].host = data.host;
+              break;
+            }
           }
-        }
-        render();
-      })
-      .catch(function () { render(); });
+          if (drawerApi) drawerApi.update(SNAPSHOT);
+        })
+        .catch(function () {});
+    } catch (e) {}
   }
 
-  // 竖屏是推送式：打开时给根元素加 pd-open，CSS 把正文与顶底栏一起右移。
-  // 横屏是停靠式：加 pd-dock，抽屉直接停在左边，正文收窄让位（不推开、不盖遮罩）。
-  // Android 的系统返回手势由原生 Activity 接管：抽屉开着时返回先收抽屉，而不是退页面。
-  // 桥只在 Android 宿主里存在，iOS/桌面照旧走 try/catch 兜住。
+  // 浮窗开合（底栏胶囊入口）：共享 JS 调 adapter.setPanelOpen 时转给原生桥。
+  function setPanel(open) {
+    try {
+      if (window.PocketUI && typeof window.PocketUI.setPanelOpen === 'function') {
+        window.PocketUI.setPanelOpen(!!open);
+      }
+    } catch (e) {}
+  }
+  // 右侧栏快捷开关（底栏齿轮）：原生桥优先，无桥时点页面自己的按钮。
+  function toggleRight() {
+    try {
+      if (window.PocketUI && typeof window.PocketUI.rightOpen === 'function') {
+        if (document.documentElement.getAttribute('data-right-open') === '1') window.PocketUI.rightClose();
+        else window.PocketUI.rightOpen();
+        return;
+      }
+    } catch (e) {}
+    var labels = rightbarOpen()
+      ? ['收起右侧边栏', '收起右侧栏'] : ['打开右侧边栏', '展开右侧栏'];
+    for (var i = 0; i < labels.length; i++) {
+      var list = document.querySelectorAll('button[aria-label="' + labels[i] + '"]');
+      for (var j = 0; j < list.length; j++) {
+        if (list[j].getClientRects().length > 0) { list[j].click(); return; }
+      }
+    }
+  }
+  function rightbarOpen() {
+    var panel = document.querySelector('[data-sidebar-right-panel]');
+    if (panel && panel.hasAttribute('data-sidebar-right-open')) return true;
+    var frame = document.querySelector('[data-mobile-nav="frame"]');
+    if (frame && frame.hasAttribute('data-rightbar-fullscreen')) return true;
+    var col = document.querySelector('[data-rightbar-col]');
+    return !!(col && col.getBoundingClientRect().width > 4);
+  }
+
   function tellNative(open) {
     try { if (window.PocketUI && window.PocketUI.setDrawerOpen) window.PocketUI.setDrawerOpen(open); } catch (e) {}
   }
@@ -9108,40 +9024,24 @@ const REMOTE_FACADE_JS: &str = r#"
   }
 
   function openDrawer() {
-    // 两个抽屉互斥：右侧栏开着时拉开左侧，右侧必须先收，否则两层面板叠在一起。
     if (rOpen) closeRight();
-    isOpen = true;
-    // 停靠（正文收窄让位）只属于网页版：原生壳自己画覆盖式抽屉，页面再垫一条
-    // 内边距就是白条，且壳关抽屉时不摘类，空白会一直留着。
-    docked = isLand() && !nativeShell();
-    drawer.classList.add('open');
+    if (drawerApi) drawerApi.setOpen(true);
     drawer.setAttribute('aria-hidden', 'false');
-    if (docked) {
-      // 停靠：没有遮罩、没有推送位移，正文只是让出左边一条宽度。
-      mask.classList.remove('open');
-      document.documentElement.classList.remove('pd-open');
+    // 桌面恒竖屏，横屏停靠只给手机：共享抽屉的 .is-open 驱动显隐，
+    // 桌面端不做推送位移（点 DSH 视窗不该收抽屉，也不该把正文推走）。
+    if (isLand() && !nativeShell()) {
       document.documentElement.classList.add('pd-dock');
     } else {
       document.documentElement.classList.remove('pd-dock');
       if (!DESKTOP_NO_MASK) mask.classList.add('open');
-      document.documentElement.classList.add('pd-open');
     }
-    tellNative(true);
-    // 每次拉开都走一遍 render：当前会话说不好是抽屉关着时切过去的（点宿主侧栏、壳 eval
-    // 跳转、底栏胶囊），只画首次那一帧会把 .cur 冻在旧那条上，看着就是「高亮不跟手」。
-    // render 本身按签名幂等（pdSig 里已含 currentSessionId），没变化时只是一次字符串比较。
-    render();
   }
 
   function closeDrawer() {
-    isOpen = false;
-    docked = false;
-    drawer.classList.remove('open');
+    if (drawerApi) drawerApi.setOpen(false);
     mask.classList.remove('open');
-    document.documentElement.classList.remove('pd-open');
     document.documentElement.classList.remove('pd-dock');
     drawer.setAttribute('aria-hidden', 'true');
-    tellNative(false);
   }
 
   // 横屏进去就展开抽屉，转回竖屏就收起：用户不用先找那颗 ☰。
@@ -9176,15 +9076,6 @@ const REMOTE_FACADE_JS: &str = r#"
   });
   // 桌面端不挂遮罩的点击命中层（CSS 里也强制 display:none）：点 DSH 视窗不该收抽屉。
   if (!DESKTOP_NO_MASK) mask.addEventListener('click', closeDrawer);
-  drawer.addEventListener('click', function (ev) {
-    var hit = ev.target && ev.target.closest ? ev.target.closest('[data-pd]') : null;
-    if (!hit) return;
-    var kind = hit.getAttribute('data-pd');
-    if (kind === 'refresh') { loadSessions(); return; }
-    if (kind === 'update') { checkUpdate(); return; }
-    closeDrawer();
-  });
-
   // ---------- 检查更新：就地出结论，不离开这一页 ----------
   // 版本号比较按点分段，避免 "0.3.9" > "0.3.10" 这种字符串比较的错。
   function cmpVersion(a, b) {
@@ -9538,6 +9429,7 @@ const REMOTE_FACADE_JS: &str = r#"
   // 面板自己的状态只留两样：开着没有、以及积分快照的签名。拖动与阈值都在上面
   // 那套共用控制器里，这里不再存第二份拖动状态。
   var RD_CREDITS_MS = 2000;
+  var isOpen = false;
   var rOpen = false;
   var rTimer = 0;
   var rSig = '';

@@ -1,0 +1,16 @@
+:root {
+  --paper: #f0eee6;
+  --rail: #e9e6dc;
+  --ink: #141413;
+  --muted: #6f6b62;
+  --line: #ded9cd;
+  --clay: #c96f4a;
+  --clay-deep: #8f4527;
+  --clay-ink: #7a3b21;
+  --clay-wash: #f6dfd3;
+  --lan: #3f7a5a;
+  --lan-deep: #2f6247;
+  --radius: 12px;
+  --sans: -apple-system, BlinkMacSystemFont, "Segoe UI", system-ui, sans-serif;
+  --serif: ui-serif, Georgia, "Songti SC", serif;
+}

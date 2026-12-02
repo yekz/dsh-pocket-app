@@ -486,3 +486,10 @@
 - **根因**：2026-11-28 的 e8f6bcd 已把 `SessionLedger.awaitingReview` 改成按 `(serverId, sessionId)` 查 `seenAt`，但只改了账本内部。抽屉 `DrawerView.stateIcon` 两处调用仍用 `shell.stateOf(session)`，接口 `ShellActions.stateOf` 与 `NativeShell.stateOf` 都只收 session，`SessionLedger.stateOf` 于是用默认值 `host.currentServerId` 查账本。非当前机器的会话查不到时间戳，被判 REVIEW 画成蓝点。点开会话会切当前机器并 `markSeen`，所以点完就对。
 - **判据**：`test/guards/review-key-machine.test.js` 只钉账本内部，挡不住本条。新守卫 `test/guards/review-dot-machine.test.js` 钉住接口签名、壳转发、抽屉两处调用都带 `serverId`。模拟器切机器后，非当前机器的历史会话必须保持空心，不应整片变蓝。
 - **姿势**：复合键的语义要沿整条调用链传到底。账本改签名时，往外逐个查调用方，补守卫钉「调用方传参」而不只钉「函数内部用参」。改完 Kotlin 源目录要同步 `app/src-tauri/gen/android/.../native/` 镜像，否则 `test/guards/native-cache-settings.test.js` 的镜像守卫红灯。
+
+### 5.38 两套抽屉各自演进，点会话后底栏按钮从三颗倒退
+
+- **现象**：桌面端点「工作区」是新版抽屉（底栏版本/清理/主题/设置），点一条会话跳到远程页后，抽屉变成旧版（只有版本/刷新/设置），像跑了更老的版本。用户原话「那个更老的版本就很诡异」。
+- **根因**：桌面有两套抽屉实现——本地页 `#drawer`（index.html + main.js）与远程注入 `#__pocket_drawer`（lib.rs REMOTE_FACADE_JS），物理上分别是主 WebView 与子 WebView 的 DOM，无法直接共享代码。2026-11-14 的 d4280988 选择「两份实现、视觉逐字对齐」而非合并。之后 89d5479f 给本地抽屉加了日夜切换，远程那份没跟上，就漂移出按钮数差异。设计稿也参与误导：V3 与 desktop-left-rail 都落后于 Kotlin 实现，按稿对齐会漏掉大量功能。
+- **判据**：本地 `#drawer` 与远程 `#__pocket_drawer` 各有一套渲染代码；点会话前后底栏按钮数不同；守卫只钉单一实现时漂移不会被发现。
+- **姿势**：桌面统一到一个共享资产 `app/src/drawer/`，本地页 import、远程页用 `include_str!` 内联同一份，渲染逻辑只有一处。功能真源是运行中的 Kotlin（DrawerView/FootBarView/LivePanelView），设计稿只作视觉参考并明确标注落后。新增抽屉功能必须同时更新共享资产与守卫 `control_bar_inlines_shared_drawer_*`；禁止再在 main.js 或 REMOTE_FACADE_JS 里各写一套抽屉渲染。

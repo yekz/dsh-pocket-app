@@ -1,0 +1,1353 @@
+// 共享抽屉：本地页以 ES module import，远程页由 Rust 内联后以 IIFE 求值。
+// 数据、线路、跳转、主题、选色全部由宿主 adapter 提供，本模块只画壳给的数据。
+
+/** 根节点选择器候选：本地页与远程页各有自己的挂载点。 */
+var DRAWER_ROOTS = ['#__pocket_drawer', '#drawer', '[data-pocket-drawer]'];
+/** 左栏根节点候选：版本号与工具键从抽屉底栏移到左侧竖条。 */
+var RAIL_ROOTS = ['#__pocket_rail', '#pocket-rail', '[data-pocket-rail]'];
+var foldedKeys = [];
+var activeSessionId = null;
+var goalInfo = null;
+var drawerHost = null;
+var drawerRoot = null;
+var railRoot = null;
+var openState = null;
+var lastSignature = '';
+var mounted = false;
+var syncingCollapse = false;
+
+var liveSnapshot = null;
+var footRoot = null;
+var panelRoot = null;
+var panelOpen = false;
+var timelineSection = 0;
+var selectedTree = '';
+var collapsedTimelineNodes = [];
+var goalExpanded = false;
+var teamShowAll = false;
+var seenAt = {};
+var actionedAt = {};
+var archiving = {};
+var drawerFoldedKeys = [];
+var versionHintUntil = 0;
+var lastStatusSig = '';
+var lastLiveSig = '';
+var gesture = null;
+
+var FOOT_ROOTS = ['#__pocket_footbar', '#pocket-footbar', '[data-pocket-footbar]'];
+var PANEL_ROOTS = ['#__pocket_live_panel', '#pocket-live-panel', '.dsh-drawer-live-layer', '[data-pocket-live-panel]'];
+
+function fn(host, name) {
+  return host && typeof host[name] === 'function' ? host[name] : null;
+}
+
+function call(host, name) {
+  var f = fn(host, name);
+  if (!f) return undefined;
+  return f.apply(host, Array.prototype.slice.call(arguments, 2));
+}
+
+function caps(host) {
+  return (host && host.capabilities) || {};
+}
+
+function safeStoreGet(host, key) {
+  var f = fn(host, 'getCollapsed');
+  if (f) {
+    try { return f.call(host, key); } catch (_) { return false; }
+  }
+  try {
+    if (typeof localStorage !== 'undefined') return localStorage.getItem(key) === '1';
+  } catch (_) {}
+  return false;
+}
+
+function safeStoreSet(host, key, value) {
+  var f = fn(host, 'setCollapsed');
+  if (f) {
+    try { f.call(host, key, value); } catch (_) {}
+    return;
+  }
+  try {
+    if (typeof localStorage !== 'undefined') {
+      if (value) localStorage.setItem(key, '1');
+      else localStorage.removeItem(key);
+    }
+  } catch (_) {}
+}
+
+function foldKey(serverId, wsId) {
+  return String(serverId || '') + ':' + String(wsId || '');
+}
+
+function isFolded(host, serverId, wsId) {
+  return foldedKeys.indexOf(foldKey(serverId, wsId)) >= 0;
+}
+
+function setFolded(host, serverId, wsId, value) {
+  var key = foldKey(serverId, wsId);
+  var index = foldedKeys.indexOf(key);
+  if (value && index < 0) foldedKeys.push(key);
+  if (!value && index >= 0) foldedKeys.splice(index, 1);
+  safeStoreSet(host, key, value);
+}
+
+function readFolded(host) {
+  var out = [];
+  var servers = dataOf(host).servers || [];
+  for (var i = 0; i < servers.length; i++) {
+    var s = servers[i];
+    var workspaces = s.workspaces || [];
+    for (var j = 0; j < workspaces.length; j++) {
+      var key = foldKey(s.id, workspaces[j].id);
+      if (safeStoreGet(host, key)) out.push(key);
+    }
+  }
+  foldedKeys = out;
+}
+
+function dataOf(host) {
+  var snap = call(host, 'getData');
+  return snap && typeof snap === 'object' ? snap : { at: 0, pending: false, servers: [] };
+}
+
+function statusOf(host) {
+  var map = call(host, 'getStatus');
+  return map && typeof map === 'object' ? map : {};
+}
+
+function lineFor(host, server, statusMap) {
+  var id = server && server.id;
+  var status = (statusMap && id != null ? statusMap[id] : null) || {};
+  var ms = status.ms != null ? status.ms : server.ms;
+  var channel = status.channel || server.channel || '';
+  var label = server.lineLabel || channel;
+  var text = label || '';
+  if (server.switching || status.switching) return '切换中';
+  if (ms != null && ms !== '' && ms !== 0) text += ' ' + ms + 'ms';
+  return text;
+}
+
+function currentSessionId(host) {
+  var f = fn(host, 'getCurrentSessionId');
+  if (f) return f.call(host);
+  return activeSessionId;
+}
+
+function sessionTitle(session) {
+  var t = session.displayTitle || session.title || '';
+  if (!t || session.untitled || t === session.id || t === String(session.id)) return '新会话';
+  return t;
+}
+
+function escapeHtml(value) {
+  return String(value == null ? '' : value)
+    .replace(/&/g, '&amp;')
+    .replace(/</g, '&lt;')
+    .replace(/>/g, '&gt;')
+    .replace(/"/g, '&quot;')
+    .replace(/'/g, '&#39;');
+}
+
+function safeHref(url) {
+  var s = String(url == null ? '' : url);
+  return /^(https?:\/\/|dshpocket:\/\/|tauri:\/\/|\/|#)/i.test(s) ? s : '#';
+}
+
+function iconMarkup(name) {
+  var paths = {
+    window: '<rect x="3.5" y="4.5" width="17" height="15" rx="2.5"/><path d="M3.5 9h17"/>',
+    split: '<rect x="3.5" y="4.5" width="17" height="15" rx="2.5"/><path d="M12 4.5v15"/>',
+    overview: '<rect x="3.5" y="4.5" width="7" height="6" rx="1.4"/><rect x="13.5" y="4.5" width="7" height="6" rx="1.4"/><rect x="3.5" y="13" width="7" height="6" rx="1.4"/><rect x="13.5" y="13" width="7" height="6" rx="1.4"/>',
+    clean: '<path d="M5 7h14M9 7V5.5A1.5 1.5 0 0 1 10.5 4h3A1.5 1.5 0 0 1 15 5.5V7"/><path d="M7 7l1 12a2 2 0 0 0 2 2h4a2 2 0 0 0 2-2l1-12"/><path d="M10 11v6M14 11v6"/>',
+    theme: '<circle cx="12" cy="12" r="4"/><path d="M12 2v2M12 20v2M2 12h2M20 12h2M4.9 4.9l1.4 1.4M17.7 17.7l1.4 1.4M19.1 4.9l-1.4 1.4M6.3 17.7l-1.4 1.4"/>',
+    palette: '<path d="M12 3a9 9 0 1 0 0 18h1.4a2 2 0 0 0 1.4-3.4 1.6 1.6 0 0 1 1.1-2.7H18a3 3 0 0 0 3-3A9 9 0 0 0 12 3Z"/><circle cx="7.5" cy="11" r="1"/><circle cx="10" cy="7" r="1"/><circle cx="15" cy="7.5" r="1"/>',
+    settings: '<path d="M4 8h7"/><path d="M17 8h3"/><circle cx="14" cy="8" r="2.1"/><path d="M4 16h3"/><path d="M13 16h7"/><circle cx="10" cy="16" r="2.1"/>'
+  };
+  return '<svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true">' + (paths[name] || '') + '</svg>';
+}
+
+function appMark() {
+  return '<div class="dsh-drawer-appmark" title="DSH Pocket" aria-hidden="true">' +
+    '<svg viewBox="0 0 24 24" fill="none"><path d="M7 4h7a4 4 0 0 1 0 8h-7V4Z" fill="currentColor"/>' +
+    '<path d="M7 12h8v4H7v-4Z" fill="var(--dsh-drawer-clay, #c96f4a)"/>' +
+    '<circle cx="17.5" cy="17.5" r="2.5" fill="var(--dsh-drawer-clay, #c96f4a)"/></svg></div>';
+}
+
+
+function strValue(o, key) {
+  if (!o) return '';
+  var v = o[key];
+  if (v == null) return '';
+  var s = String(v);
+  return s === 'null' || s === 'NULL' ? '' : s;
+}
+
+function numValue(o, key, fallback) {
+  if (!o) return fallback || 0;
+  var v = o[key];
+  if (v == null || v === '') return fallback || 0;
+  var n = Number(v);
+  return isFinite(n) ? n : (fallback || 0);
+}
+
+function boolValue(o, key) {
+  return !!(o && o[key] === true);
+}
+
+function arrValue(o, key) {
+  if (!o) return [];
+  return Array.isArray(o[key]) ? o[key] : [];
+}
+
+function objValue(o, key) {
+  if (!o) return null;
+  var v = o[key];
+  return v && typeof v === 'object' && !Array.isArray(v) ? v : null;
+}
+
+function normalizeSegment(o) {
+  return { state: strValue(o, 'state') || 'pending', progress: Math.max(0, Math.min(1, numValue(o, 'progress', 0))) };
+}
+
+function normalizeTimelineTask(o) {
+  var done = arrValue(o, 'done');
+  return {
+    title: strValue(o, 'title'),
+    status: strValue(o, 'status') || 'pending',
+    priority: strValue(o, 'priority'),
+    details: strValue(o, 'details'),
+    note: strValue(o, 'note'),
+    doneX: done.length >= 2 ? numValue({ v: done[0] }, 'v', 0) : 0,
+    doneTotal: done.length >= 2 ? numValue({ v: done[1] }, 'v', 0) : 0,
+    id: strValue(o, 'id'),
+    parent: strValue(o, 'parent'),
+    group: boolValue(o, 'group'),
+    progress: Math.max(0, Math.min(1, numValue(o, 'progress', 0)))
+  };
+}
+
+function normalizeReport(o) {
+  return {
+    level: numValue(o, 'level', 0),
+    start: numValue(o, 'start', 0),
+    end: numValue(o, 'end', 0),
+    source: strValue(o, 'source'),
+    toolCount: numValue(o, 'toolCount', 0),
+    progress: arrValue(o, 'progress').map(function (p) { return strValue({ v: p }, 'v'); }).filter(Boolean)
+  };
+}
+
+function normalizeTree(o) {
+  return {
+    enabled: boolValue(o, 'enabled'),
+    activeTreeId: strValue(o, 'activeTreeId'),
+    activeTreeTitle: strValue(o, 'activeTreeTitle'),
+    total: numValue(o, 'total', 0),
+    completed: numValue(o, 'completed', 0),
+    inProgress: numValue(o, 'inProgress', 0),
+    active: boolValue(o, 'active'),
+    items: arrValue(o, 'items').map(normalizeTimelineTask),
+    nodes: arrValue(o, 'nodes').map(normalizeTimelineTask),
+    segments: arrValue(o, 'segments').map(normalizeSegment)
+  };
+}
+
+function normalizeGoal(o) {
+  if (!o || !Object.prototype.hasOwnProperty.call(o, 'objective')) return null;
+  return {
+    objective: strValue(o, 'objective'),
+    phase: strValue(o, 'phase') || 'active',
+    roundsStarted: numValue(o, 'roundsStarted', 0),
+    maxRounds: numValue(o, 'maxRounds', 0),
+    updatedAt: numValue(o, 'updatedAt', 0),
+    blockedReason: strValue(o, 'blockedReason')
+  };
+}
+
+function normalizeAgent(o) {
+  var tokens = o && o.tokens != null && o.tokens !== -1 && o.tokens !== 'null' ? numValue(o, 'tokens', 0) : null;
+  var active = o && o.activeMs != null && o.activeMs !== -1 && o.activeMs !== 'null' ? numValue(o, 'activeMs', 0) : null;
+  return {
+    label: strValue(o, 'label') || strValue(o, 'id'),
+    startAt: numValue(o, 'startAt', 0),
+    running: boolValue(o, 'running'),
+    tokens: tokens,
+    activeMs: active
+  };
+}
+
+function normalizeTask(o) {
+  return {
+    id: strValue(o, 'id'),
+    subject: strValue(o, 'subject'),
+    status: strValue(o, 'status') || 'pending',
+    ownerName: strValue(o, 'ownerName'),
+    ready: boolValue(o, 'ready'),
+    blockedBy: numValue(o, 'blockedBy', 0)
+  };
+}
+
+function parseLiveSnapshot(raw) {
+  var root = raw;
+  if (typeof raw === 'string') {
+    var text = raw.trim();
+    if (!text || text.charAt(0) !== '{') return null;
+    try { root = JSON.parse(text); } catch (e) { return null; }
+  }
+  if (!root || typeof root !== 'object' || Array.isArray(root)) return null;
+  if (strValue(root, 'error')) return null;
+  if (root.__normalized === true) return root;
+  var todos = objValue(root, 'todos');
+  var agents = objValue(root, 'agents');
+  var team = objValue(root, 'team');
+  var timeline = objValue(root, 'timeline') || {};
+  return {
+    __normalized: true,
+    todoItems: arrValue(todos, 'items').map(function (o) {
+      return { content: strValue(o, 'content'), status: strValue(o, 'status') || 'pending' };
+    }),
+    todoSegments: arrValue(todos, 'segments').map(normalizeSegment),
+    todoTotal: numValue(todos, 'total', 0),
+    todoCompleted: numValue(todos, 'completed', 0),
+    todoInProgress: numValue(todos, 'inProgress', 0),
+    agents: arrValue(agents, 'members').map(normalizeAgent),
+    agentTotal: numValue(agents, 'total', 0),
+    agentRunning: numValue(agents, 'running', 0),
+    goal: normalizeGoal(objValue(root, 'goal')),
+    team: {
+      enabled: boolValue(team, 'enabled'),
+      total: numValue(team, 'total', 0),
+      open: numValue(team, 'open', 0),
+      tasks: arrValue(team, 'tasks').map(normalizeTask)
+    },
+    timeline: {
+      enabled: boolValue(timeline, 'enabled'),
+      activeTreeId: strValue(timeline, 'activeTreeId'),
+      activeTreeTitle: strValue(timeline, 'activeTreeTitle'),
+      total: numValue(timeline, 'total', 0),
+      completed: numValue(timeline, 'completed', 0),
+      inProgress: numValue(timeline, 'inProgress', 0),
+      reportCount: numValue(timeline, 'reportCount', 0),
+      items: arrValue(timeline, 'items').map(normalizeTimelineTask),
+      nodes: arrValue(timeline, 'nodes').map(normalizeTimelineTask),
+      segments: arrValue(timeline, 'segments').map(normalizeSegment),
+      reports: arrValue(timeline, 'reports').map(normalizeReport),
+      trees: arrValue(timeline, 'trees').map(normalizeTree)
+    }
+  };
+}
+
+function hhmm(at) {
+  if (!at || at <= 0) return '—';
+  var d = new Date(at);
+  if (isNaN(d.getTime())) return '—';
+  return String(d.getHours()).padStart(2, '0') + ':' + String(d.getMinutes()).padStart(2, '0');
+}
+
+function formatWan(tokens) {
+  if (tokens == null) return '';
+  var wan = Math.round(tokens / 10000 * 10) / 10;
+  return (wan % 1 === 0 ? String(wan.toFixed(0)) : String(wan)) + '万';
+}
+
+function elapsedText(activeMs) {
+  if (activeMs == null || activeMs < 0) return '时长未知';
+  var mins = Math.floor(activeMs / 60000);
+  var hours = Math.floor(mins / 60);
+  var rest = mins % 60;
+  if (hours > 0) return rest > 0 ? hours + ' 小时 ' + rest + ' 分钟' : hours + ' 小时';
+  return mins + ' 分钟';
+}
+
+function percentText(x, total) {
+  if (!total || total <= 0) return '—';
+  var pct = Math.round(x / total * 1000) / 10;
+  return (pct % 1 === 0 ? String(pct.toFixed(0)) : String(pct)) + '%';
+}
+
+function rowPercent(item) {
+  return percentText(numValue(item, 'doneX', 0), numValue(item, 'doneTotal', 0));
+}
+
+function segmentBarMarkup(segments, total, completed, inProgress, extraClass) {
+  var list = segments && segments.length ? segments : null;
+  var n = list ? list.length : Math.max(0, Number(total) || 0);
+  if (n <= 0) return '';
+  var cls = 'dsh-drawer-segbar' + (extraClass ? ' ' + extraClass : '');
+  var cells = '';
+  for (var i = 0; i < n && i < 40; i++) {
+    var state = 'pending';
+    var fill = 0;
+    if (list) {
+      var seg = list[i] || {};
+      var rawState = strValue(seg, 'state');
+      if (rawState === 'completed' || rawState === 'done') state = 'done';
+      else if (rawState === 'inProgress' || rawState === 'active' || rawState === 'in_progress') state = 'now';
+      else if (rawState === 'blocked') state = 'blocked';
+      var p = numValue(seg, 'progress', 0);
+      fill = p > 0 ? Math.max(0, Math.min(100, p * 100)) : 100;
+    } else {
+      if (i < completed) { state = 'done'; fill = 100; }
+      else if (i < Number(completed) + Number(inProgress)) { state = 'now'; fill = 100; }
+    }
+    var style = state === 'pending' || fill <= 0 ? '' : ' style="background:linear-gradient(to right,var(--dsh-drawer-' + (state === 'done' ? 'live-done' : state === 'now' ? 'live-clay' : 'live-off') + ') 0 ' + fill + '%,var(--dsh-drawer-live-track) ' + fill + '% 100%)"';
+    cells += '<i class="seg-' + state + '"' + style + '></i>';
+  }
+  return '<div class="' + cls + '" aria-hidden="true">' + cells + '</div>';
+}
+
+function sessionState(host, session, serverId) {
+  if (!session) return 'IDLE';
+  var sid = strValue(session, 'id');
+  var updated = numValue(session, 'updatedAt', 0);
+  if (strValue(session, 'waiting')) return 'ASK';
+  if (strValue(session, 'error') && !(actionedAt[sid] >= updated && updated > 0)) return 'ERROR';
+  if (session.running === true) return 'RUNNING';
+  var current = currentSessionId(host);
+  var isCurrent = sid === current || sid === activeSessionId;
+  if (!(serverId === (host && host.currentServerId) && isCurrent) && !session.blank && updated > 0 && updated > (seenAt[sid] || 0)) return 'REVIEW';
+  return 'IDLE';
+}
+
+function sessionStateIcon(state) {
+  var cls = 'dsh-drawer-state state-' + String(state || 'IDLE').toLowerCase();
+  var inner = '';
+  if (state === 'ASK') inner = '?';
+  if (state === 'ERROR') inner = '×';
+  return '<span class="' + cls + '" aria-label="' + escapeHtml(state) + '">' + inner + '</span>';
+}
+
+function taskState(status) {
+  if (status === 'completed' || status === 'done') return 'done';
+  if (status === 'in_progress' || status === 'active' || status === 'inProgress') return 'in_progress';
+  if (status === 'ready') return 'ready';
+  if (status === 'blocked') return 'blocked';
+  if (status === 'paused') return 'paused';
+  return 'pending';
+}
+
+function taskStateIcon(status) {
+  return '<span class="dsh-drawer-live-dot dot-' + taskState(status) + '" aria-hidden="true"></span>';
+}
+
+
+function platformMarkup(platform) {
+  var p = String(platform || '').toLowerCase();
+  var glyph;
+  if (p.indexOf('darwin') >= 0 || p.indexOf('mac') >= 0) glyph = '<path d="M8 2.5c1.7 0 2.4 1.3 2.4 2.6 0 1.2-.9 2.3-2.1 2.3-.5 0-.9-.3-1.4-.3s-.8.3-1.3.3C4.3 7.4 3.5 6.2 3.5 5c0-1.7 1-2.9 2.4-2.9.5 0 .9.3 1.4.3.4 0 .8-.3 1.4-.3Z"/><path d="M9.7 6.2c-.2 1 .1 2.7 1.2 3.8.8.8 1.8.5 2.2.2.3-.2.6-.6.6-1.1-1.5-.4-2.1-1.7-2-3.1"/>';
+  else if (p.indexOf('win') >= 0) glyph = '<path d="M3 4.2l4-.6v4.1H3V4.2Z"/><path d="M8 3.5l5-.8v5.1H8V3.5Z"/><path d="M3 8.6h4v4.1l-4-.6V8.6Z"/><path d="M8 8.6h5v5.1l-5-.8V8.6Z"/>';
+  else glyph = '<rect x="3" y="3" width="10" height="10" rx="2"/><path d="M3 6h10M6 6v7"/>';
+  return '<svg class="dsh-drawer-platform-icon" viewBox="0 0 16 16" fill="none" stroke="currentColor" stroke-width="1.2" stroke-linejoin="round" aria-hidden="true">' + glyph + '</svg>';
+}
+
+function heartbeatMarkup(status, online) {
+  var beats = status && Array.isArray(status.beat) ? status.beat.slice(-16) : [];
+  while (beats.length < 16) beats.unshift(null);
+  var cells = '';
+  for (var i = 0; i < 16; i++) {
+    var b = beats[i];
+    var level = online === false ? 'down' : (b && b.level ? String(b.level).toLowerCase() : 'down');
+    var cls = 'beat-' + (level === 'fast' || level === 'slow' ? level : 'down');
+    cells += '<i class="' + cls + '"></i>';
+  }
+  return '<button type="button" class="dsh-drawer-beat" data-dsh-drawer-action="heartbeat" aria-label="查看心跳诊断">' + cells + '</button>';
+}
+
+function isGoalActive() {
+  return !!(liveSnapshot && liveSnapshot.goal && liveSnapshot.goal.phase !== 'complete');
+}
+
+function goalRoundsText(goal) {
+  if (!goal) return '';
+  if (numValue(goal, 'maxRounds', 0) > 0) return String(goal.roundsStarted || 0) + '/' + goal.maxRounds;
+  return String(goal.roundsStarted || 0);
+}
+
+function activeSessionsList(host, snap) {
+  var out = [];
+  var servers = (snap && snap.servers) || [];
+  for (var i = 0; i < servers.length; i++) {
+    var server = servers[i] || {};
+    if (server.online === false) continue;
+    var wsList = server.workspaces || [];
+    for (var j = 0; j < wsList.length; j++) {
+      var sessions = (wsList[j] || {}).sessions || [];
+      for (var k = 0; k < sessions.length; k++) {
+        var s = sessions[k] || {};
+        if (s.blank) continue;
+        var state = sessionState(host, s, server.id);
+        var engaged = seenAt[strValue(s, 'id')] > 0;
+        var actioned = actionedAt[strValue(s, 'id')] >= numValue(s, 'updatedAt', 0) && numValue(s, 'updatedAt', 0) > 0;
+        if (state !== 'IDLE' || (engaged && !actioned)) out.push({ serverId: server.id, platform: server.platform, session: s });
+      }
+    }
+  }
+  return out;
+}
+
+function signature(host) {
+  var snap = dataOf(host);
+  // 签名只含会改变列表结构的字段。status/心跳走 updateStatus 局部回填，
+  // 折叠键是视图态、由折叠动作显式强制重画，都不进数据签名。at 每轮都变，也不进签名。
+  var goal = liveSnapshot && liveSnapshot.goal
+    ? [liveSnapshot.goal.phase || '', numValue(liveSnapshot.goal, 'roundsStarted', 0), numValue(liveSnapshot.goal, 'maxRounds', 0)]
+    : null;
+  return JSON.stringify([
+    snap.servers || [], currentSessionId(host), goal
+  ]);
+}
+
+function renderSessions(host, sessions, serverId, workspaceId) {
+  var rows = '';
+  for (var i = 0; i < sessions.length; i++) {
+    var s = sessions[i] || {};
+    var id = strValue(s, 'id');
+    var current = currentSessionId(host);
+    if (s.blank && id !== current && id !== activeSessionId) continue;
+    var isCurrent = id === current || id === activeSessionId;
+    var state = sessionState(host, s, serverId);
+    var model = s.model || {};
+    var brand = strValue(model, 'brand');
+    var label = strValue(model, 'model') || brand;
+    var classes = 'dsh-drawer-session state-' + state.toLowerCase() + (isCurrent ? ' is-current' : '') + (archiving[id] ? ' is-archiving' : '');
+    rows += '<button type="button" class="' + classes + '" data-dsh-drawer-session="' + escapeHtml(id) + '"' +
+      ' data-server-id="' + escapeHtml(serverId) + '" data-workspace-id="' + escapeHtml(workspaceId) + '"' +
+      ' aria-current="' + (isCurrent ? 'true' : 'false') + '">' +
+      sessionStateIcon(state) +
+      '<span class="dsh-drawer-session-title">' + escapeHtml(sessionTitle(s)) + '</span>' +
+      (label ? '<span class="dsh-drawer-model">' + escapeHtml(label) + '</span>' : '') +
+      (s.running === false ? '<span class="dsh-drawer-archive" data-dsh-drawer-archive="' + escapeHtml(id) + '" role="button" aria-label="归档会话">⌫</span>' : '') +
+      '</button>';
+  }
+  return rows;
+}
+function renderWorkspaces(host, server, statusMap) {
+  var serverId = server.id;
+  var workspaces = server.workspaces || [];
+  var html = '';
+  for (var i = 0; i < workspaces.length; i++) {
+    var ws = workspaces[i] || {};
+    var sessions = ws.sessions || [];
+    var folded = isFolded(host, serverId, ws.id);
+    var title = ws.title || ws.path || ws.id || '';
+    html += '<div class="dsh-drawer-workspace">' +
+      '<button type="button" class="dsh-drawer-workspace-head" data-dsh-drawer-fold="' + escapeHtml(foldKey(serverId, ws.id)) + '"' +
+      ' data-server-id="' + escapeHtml(serverId) + '" data-workspace-id="' + escapeHtml(ws.id) + '"' +
+      ' aria-expanded="' + (folded ? 'false' : 'true') + '">' +
+      '<span class="dsh-drawer-caret" aria-hidden="true">' + (folded ? '▸' : '▾') + '</span>' +
+      '<span class="dsh-drawer-ws-title">' + escapeHtml(title) + '</span>' +
+      '<button type="button" class="dsh-drawer-ws-plus" data-dsh-drawer-action="newSession" data-server-id="' + escapeHtml(serverId) + '" data-workspace-id="' + escapeHtml(ws.id) + '" aria-label="新建会话">+</button>' +
+      '</button>';
+    if (!folded) html += renderSessions(host, sessions, serverId, ws.id);
+    html += '</div>';
+  }
+  return html;
+}
+function renderServer(host, server, statusMap) {
+  var id = strValue(server, 'id');
+  var serverKey = 'server:' + id;
+  var serverFolded = drawerFoldedKeys.indexOf(serverKey) >= 0;
+  var online = server.online !== false;
+  var stale = server.stale === true;
+  var classes = 'dsh-drawer-server' + (!online ? ' is-offline' : '') + (stale ? ' is-stale' : '');
+  var platform = strValue(server, 'platform');
+  var line = lineFor(host, server, statusMap);
+  var status = (statusMap && statusMap[id]) || {};
+  var errorText = strValue(server, 'error');
+  var body = '<div class="dsh-drawer-server-body"' + (serverFolded ? ' hidden' : '') + '>' +
+    ((!online && !dataOf(host).pending) ? '<p class="dsh-drawer-error">' + escapeHtml(errorText || '连不上') + '</p>' : '') +
+    renderWorkspaces(host, server, statusMap) + '</div>';
+  return '<section class="' + classes + '" data-server-id="' + escapeHtml(id) + '">' +
+    '<div class="dsh-drawer-server-head">' +
+    '<button type="button" class="dsh-drawer-server-fold" data-dsh-drawer-server-fold="' + escapeHtml(id) + '" aria-expanded="' + (!serverFolded ? 'true' : 'false') + '">' +
+    (serverFolded ? '▸' : '▾') + '</button>' +
+    '<span class="dsh-drawer-platform">' + platformMarkup(platform) + '</span>' +
+    '<span class="dsh-drawer-server-name">' + escapeHtml(server.name || id) + '</span>' +
+    '<span class="dsh-drawer-line-note" data-line-for="' + escapeHtml(id) + '">' +
+    '<span class="dsh-drawer-line-dot"></span><span class="dsh-drawer-line-text">' + escapeHtml(line) + '</span>' +
+    heartbeatMarkup(status, online) + '</span>' +
+    '</div>' + body + '</section>';
+}
+
+function renderActiveSection(host, snap) {
+  var listed = activeSessionsList(host, snap);
+  if (!listed.length) return '';
+  // §7.2 waiting 优先排序：有 agent.waiting 的排前面，其余保持快照顺序。
+  listed.sort(function (a, b) {
+    var aw = agentWaitingFirst(a.session);
+    var bw = agentWaitingFirst(b.session);
+    return bw - aw;
+  });
+  var rows = '';
+  var goal = isGoalActive() ? liveSnapshot.goal : null;
+  for (var i = 0; i < listed.length; i++) {
+    var item = listed[i];
+    var s = item.session;
+    var sid = strValue(s, 'id');
+    var state = sessionState(host, s, item.serverId);
+    var model = s.model || {};
+    var modelLabel = strValue(model, 'model') || strValue(model, 'brand');
+    var tasks = s.tasks || {};
+    var agents = s.agents || {};
+    var elapsed = '';
+    var start = numValue(s, 'promptAt', 0) || numValue(s, 'updatedAt', 0);
+    if (start > 0) {
+      var secs = Math.max(0, Math.floor((Date.now() - start) / 1000));
+      var mins = Math.floor(secs / 60);
+      var hours = Math.floor(mins / 60);
+      elapsed = hours > 0
+        ? hours + ':' + String(mins % 60).padStart(2, '0') + ':' + String(secs % 60).padStart(2, '0')
+        : String(mins).padStart(2, '0') + ':' + String(secs % 60).padStart(2, '0');
+    }
+    rows += '<button type="button" class="dsh-drawer-active-row" data-dsh-drawer-session="' + escapeHtml(sid) + '" data-server-id="' + escapeHtml(item.serverId) + '">' +
+      '<span class="dsh-drawer-platform">' + platformMarkup(item.platform) + '</span>' +
+      sessionStateIcon(state) +
+      '<span class="dsh-drawer-active-title">' + escapeHtml(sessionTitle(s)) + '</span>' +
+      (goal && goal.sessionId === sid ? '<span class="dsh-drawer-goal-badge">◎ ' + escapeHtml(goalRoundsText(goal)) + '</span>' : '') +
+      (numValue(agents, 'total', 0) > 0 ? '<span class="dsh-drawer-agent-badge">♟ ' + numValue(agents, 'working', 0) + '/' + numValue(agents, 'total', 0) + '</span>' : '') +
+      (numValue(tasks, 'total', 0) > 0 ? '<span class="dsh-drawer-task-badge">☑ ' + numValue(tasks, 'completed', 0) + '/' + numValue(tasks, 'total', 0) + '</span>' : '') +
+      '<span class="dsh-drawer-active-clock">' + escapeHtml(elapsed) + '</span>' +
+      (numValue(agents, 'total', 0) === 0 && modelLabel ? '<span class="dsh-drawer-model-mark">' + escapeHtml(modelLabel.charAt(0).toUpperCase()) + '</span>' : '') +
+      (numValue(tasks, 'total', 0) > 0 ? segmentBarMarkup(tasks.segments || [], tasks.total, tasks.completed, tasks.inProgress, 'segbar-active') : '') +
+      '</button>' +
+      agentTreeMarkup(agents, sid);
+  }
+  return '<div class="dsh-drawer-active-box"><div class="dsh-drawer-active-list">' + rows + '</div></div>';
+}
+
+function agentWaitingFirst(session) {
+  var rows = ((session && session.agents) || {}).rows || [];
+  var n = 0;
+  for (var i = 0; i < rows.length; i++) if (strValue(rows[i], 'waiting')) n++;
+  return n;
+}
+
+function agentTreeMarkup(agents, sessionId) {
+  var rows = (agents && agents.rows) || [];
+  if (!rows.length) return '';
+  rows = rows.slice().sort(function (a, b) {
+    var aw = strValue(a, 'waiting') ? 1 : 0;
+    var bw = strValue(b, 'waiting') ? 1 : 0;
+    return bw - aw;
+  });
+  var out = '<div class="dsh-drawer-agent-tree">';
+  for (var i = 0; i < rows.length; i++) {
+    var row = rows[i] || {};
+    var waiting = strValue(row, 'waiting');
+    out += '<button type="button" class="dsh-drawer-agent-tree-row" data-dsh-drawer-agent="' + escapeHtml(strValue(row, 'id')) + '" data-session-id="' + escapeHtml(sessionId) + '">' +
+      '<span class="dsh-drawer-agent-elbow"></span>' +
+      (waiting ? '<span class="dsh-drawer-state state-ask">?</span>' : '<span class="dsh-drawer-state state-running"></span>') +
+      '<span class="dsh-drawer-agent-tree-label">' + escapeHtml(strValue(row, 'label')) + '</span>' +
+      (waiting ? '<span class="dsh-drawer-agent-waiting">等你回答</span>' : '') +
+      '</button>';
+  }
+  return out + '</div>';
+}
+function renderEmptyState(host, snap) {
+  var servers = snap.servers || [];
+  var pending = snap.pending === true;
+  if (servers.length === 0 && pending) {
+    var machines = fn(host, 'getMachines') ? call(host, 'getMachines') : [];
+    if (!machines || !machines.length) {
+      return '<div class="dsh-drawer-empty"><p class="dsh-drawer-empty-title">还没有添加电脑</p>' +
+        '<button type="button" class="dsh-drawer-empty-btn" data-dsh-drawer-action="settings">去设置添加电脑</button></div>';
+    }
+    var skeletons = '';
+    for (var m = 0; m < machines.length; m++) {
+      skeletons += '<p class="dsh-drawer-skeleton">' + escapeHtml(machines[m].name || machines[m].id || '电脑') + ' · 正在读取会话…</p>';
+    }
+    return '<div class="dsh-drawer-empty">' + skeletons + '</div>';
+  }
+  if (servers.length === 0 && !pending) {
+    return '<div class="dsh-drawer-empty">' +
+      '<svg class="dsh-drawer-empty-art" viewBox="0 0 168 132" fill="none" aria-hidden="true">' +
+      '<rect x="24" y="16" width="120" height="82" rx="10" fill="var(--dsh-drawer-paper)" stroke="var(--dsh-drawer-line)" stroke-width="2"/>' +
+      '<path d="M24 38h120" stroke="var(--dsh-drawer-line)" stroke-width="2"/>' +
+      '<circle cx="38" cy="27" r="3" fill="var(--dsh-drawer-clay)"/><circle cx="50" cy="27" r="3" fill="var(--dsh-drawer-line)"/><circle cx="62" cy="27" r="3" fill="var(--dsh-drawer-line)"/>' +
+      '<rect x="42" y="52" width="52" height="8" rx="4" fill="var(--dsh-drawer-line)"/>' +
+      '<rect x="42" y="68" width="80" height="8" rx="4" fill="var(--dsh-drawer-line)"/>' +
+      '<circle cx="118" cy="86" r="24" fill="var(--dsh-drawer-clay)"/>' +
+      '<path d="M118 76v20M108 86h20" stroke="var(--dsh-drawer-paper)" stroke-width="3" stroke-linecap="round"/></svg>' +
+      '<p class="dsh-drawer-empty-title">还没有打开的会话</p>' +
+      '<p class="dsh-drawer-empty-sub">先去设置页添加一台电脑，再用工作区选一条会话。</p>' +
+      '<button type="button" class="dsh-drawer-empty-btn" data-dsh-drawer-action="settings">去设置添加电脑</button></div>';
+  }
+  return '';
+}
+function renderFooter(host) {
+  var cap = caps(host);
+  var parts = ['<div class="dsh-drawer-footer">'];
+  parts.push('<button type="button" class="dsh-drawer-foot" data-dsh-drawer-action="refresh">刷新</button>');
+  parts.push('<button type="button" class="dsh-drawer-foot" data-dsh-drawer-action="settings">设置</button>');
+  parts.push('</div>');
+  return parts.join('');
+}
+
+function renderRail(host) {
+  if (!railRoot) return;
+  var cap = caps(host);
+  var version = call(host, 'getVersion') || '';
+  var actions = [
+    ['single', '单窗口', 'window'],
+    ['split', '一键分屏', 'split'],
+    ['overview', '一键全览', 'overview']
+  ];
+  var tools = ['<div class="dsh-drawer-rail-tools">'];
+  for (var i = 0; i < actions.length; i++) {
+    tools.push('<button type="button" class="dsh-drawer-rail-tool" data-dsh-drawer-layout="' + actions[i][0] + '" aria-label="' + actions[i][1] + '"><span class="dsh-drawer-tip">' + actions[i][1] + '</span>' + iconMarkup(actions[i][2]) + '</button>');
+  }
+  tools.push('</div><div class="dsh-drawer-rail-sep"></div><div class="dsh-drawer-rail-tools">');
+  // 桌面无 mode 键；这里放主题、选色、设置。
+  tools.push('<button type="button" class="dsh-drawer-rail-tool" data-dsh-drawer-action="theme" aria-label="切换日夜主题"><span class="dsh-drawer-tip">切换日夜主题</span>' + iconMarkup('theme') + '</button>');
+  tools.push('<button type="button" class="dsh-drawer-rail-tool" data-dsh-drawer-action="chooseColor" aria-label="选择主题色"><span class="dsh-drawer-tip">选择主题色</span>' + iconMarkup('palette') + '</button>');
+  tools.push('<button type="button" class="dsh-drawer-rail-tool" data-dsh-drawer-action="settings" aria-label="设置"><span class="dsh-drawer-tip">设置</span>' + iconMarkup('settings') + '</button>');
+  tools.push('</div>');
+  railRoot.innerHTML = appMark() + tools.join('') +
+    (version ? '<button type="button" class="dsh-drawer-rail-version" data-dsh-drawer-action="update" aria-label="检查更新">' + escapeHtml(version) + '</button>' : '');
+}
+
+function renderIfChanged(force) {
+  if (!mounted || !drawerRoot) return;
+  var sig = signature(drawerHost);
+  if (!force && sig === lastSignature) return;
+  lastSignature = sig;
+  var snap = dataOf(drawerHost);
+  var statusMap = statusOf(drawerHost);
+  var servers = snap.servers || [];
+  var current = currentSessionId(drawerHost);
+  var body = '<div class="dsh-drawer-head">工作区</div><div class="dsh-drawer-list">';
+  if (servers.length === 0) {
+    body += renderEmptyState(drawerHost, snap);
+  }
+  for (var i = 0; i < servers.length; i++) body += renderServer(drawerHost, servers[i] || {}, statusMap);
+  body += '</div>' + renderActiveSection(drawerHost, snap) + renderFooter(drawerHost);
+  drawerRoot.innerHTML = body;
+  if (railRoot) renderRail(drawerHost);
+}
+
+function dispatchAction(host, action, el) {
+  var serverId = el.getAttribute('data-server-id');
+  var workspaceId = el.getAttribute('data-workspace-id');
+  var sessionId = el.getAttribute('data-dsh-drawer-session') || el.getAttribute('data-dsh-drawer-archive');
+  if (action === 'refresh') return call(host, 'refreshSessions');
+  if (action === 'settings') return call(host, 'openSettings');
+  if (action === 'theme') return call(host, 'setTheme');
+  if (action === 'chooseColor') return call(host, 'chooseColor');
+  if (action === 'update') return call(host, 'openUpdate');
+  if (action === 'toggleSidebar') return call(host, 'toggleSidebar');
+  if (action === 'toggleRightbar') return call(host, 'toggleRightbar');
+  if (action === 'newSession') return call(host, 'newSession', serverId, workspaceId);
+  if (action === 'archive') {
+    if (fn(host, 'archiveSession')) {
+      archiving[sessionId] = true;
+      lastSignature = '';
+      renderIfChanged(false);
+      call(host, 'archiveSession', serverId, sessionId);
+      if (typeof setTimeout === 'function') {
+        setTimeout(function () {
+          delete archiving[sessionId];
+          lastSignature = '';
+          renderIfChanged(false);
+          if (fn(host, 'showToast')) call(host, 'showToast', '归档未生效，会话已恢复');
+        }, 8000);
+      }
+    }
+    return undefined;
+  }
+  if (action === 'fold') {
+    setFolded(host, serverId, workspaceId, !isFolded(host, serverId, workspaceId));
+    lastSignature = '';
+    return renderIfChanged(false);
+  }
+  if (action === 'foldServer') {
+    var key = 'server:' + serverId;
+    var at = drawerFoldedKeys.indexOf(key);
+    if (at >= 0) drawerFoldedKeys.splice(at, 1); else drawerFoldedKeys.push(key);
+    lastSignature = '';
+    return renderIfChanged(false);
+  }
+  if (action === 'agent') {
+    var agentId = el.getAttribute('data-dsh-drawer-agent');
+    var parentSession = el.getAttribute('data-session-id');
+    return call(host, 'openAgentSession', parentSession, agentId);
+  }
+  if (action === 'session') {
+    seenAt[sessionId] = Date.now();
+    if (fn(host, 'markActioned')) call(host, 'markActioned', sessionId);
+    if (fn(host, 'openSession')) return host.openSession(serverId, sessionId);
+    return undefined;
+  }
+  if (action === 'layout') {
+    var layout = el.getAttribute('data-dsh-drawer-layout');
+    if (layout === 'single') return call(host, 'setSingleWindow');
+    if (layout === 'split') return call(host, 'splitScreen');
+    if (layout === 'overview') return call(host, 'overview');
+    return undefined;
+  }
+  if (action === 'heartbeat') {
+    var beatServerId = el.getAttribute('data-server-id') || (el.closest ? (el.closest('[data-server-id]') || {}).getAttribute ? el.closest('[data-server-id]').getAttribute('data-server-id') : '' : '');
+    return call(host, 'showHeartbeat', beatServerId);
+  }
+  if (action === 'togglePanel') return setPanelOpen(!panelOpen);
+  if (action === 'toggleDrawer') return setOpen(!openState);
+  if (action === 'toggleOrientation') return call(host, 'toggleOrientation');
+  if (action === 'goalPause' || action === 'goalEdit' || action === 'goalEnd') return call(host, 'handleGoalAction', action);
+  if (action === 'closePanel') return setPanelOpen(false);
+  if (action === 'timelineTab') {
+    timelineSection = numValue({ v: el.getAttribute('data-tab') }, 'v', 0);
+    renderPanel();
+    return undefined;
+  }
+  if (action === 'toggleTree') {
+    var tid = el.getAttribute('data-tree-id') || '';
+    selectedTree = selectedTree === tid ? '' : tid;
+    timelineSection = 0;
+    renderPanel();
+    return undefined;
+  }
+  if (action === 'toggleNode') {
+    var nid = el.getAttribute('data-node-id') || '';
+    var idx = collapsedTimelineNodes.indexOf(nid);
+    if (idx >= 0) collapsedTimelineNodes.splice(idx, 1); else collapsedTimelineNodes.push(nid);
+    renderPanel();
+    return undefined;
+  }
+  if (action === 'toggleGoal') { goalExpanded = !goalExpanded; renderPanel(); return undefined; }
+  if (action === 'toggleTeam') { teamShowAll = !teamShowAll; renderPanel(); return undefined; }
+  return undefined;
+}
+
+function scheduleGestureTick() {
+  if (!mounted || !drawerRoot) return;
+  // 进行中区秒级计时：§7.2 收起停表。
+  if (gestureTimer) return;
+  gestureTimer = setInterval(function () {
+    if (!mounted || !drawerRoot || !openState) {
+      clearInterval(gestureTimer);
+      gestureTimer = null;
+      return;
+    }
+    var clocks = drawerRoot.querySelectorAll('.dsh-drawer-active-clock');
+    if (!clocks.length) { clearInterval(gestureTimer); gestureTimer = null; return; }
+  }, 1000);
+}
+
+function attachGestures(root) {
+  if (!root) return;
+  if (root.__dshGestures) return;
+  root.__dshGestures = true;
+  root.addEventListener('touchstart', function (e) {
+    if (!e.touches || e.touches.length !== 1) { gesture = null; return; }
+    var t = e.touches[0];
+    gesture = { x: t.clientX, y: t.clientY, dx: 0, dy: 0, t: Date.now() };
+  }, { passive: true });
+  root.addEventListener('touchmove', function (e) {
+    if (!gesture || !e.touches || e.touches.length !== 1) return;
+    var t = e.touches[0];
+    gesture.dx = t.clientX - gesture.x;
+    gesture.dy = t.clientY - gesture.y;
+    var row = e.target && e.target.closest ? e.target.closest('.dsh-drawer-session') : null;
+    if (row && !row.classList.contains('is-running')) {
+      lastGestureRow = row;
+      var shift = Math.min(96, Math.max(-96, Math.min(0, gesture.dx)));
+      row.style.transform = 'translateX(' + shift + 'px)';
+    }
+  }, { passive: true });
+  root.addEventListener('touchend', function () {
+    if (!gesture) return;
+    var g = gesture;
+    gesture = null;
+    var dt = Math.max(1, Date.now() - g.t);
+    var v = Math.abs(g.dx) / dt * 1000;
+    var w = root.getBoundingClientRect ? root.getBoundingClientRect().width : 300;
+    // 横向开合：slop 24，速度 800px/s 或位移超过 35% 宽，160ms 动画由 CSS 负责。
+    if (Math.abs(g.dx) > 24 && (v > 800 || Math.abs(g.dx) > w * 0.35)) {
+      setOpen(g.dx > 0);
+      return;
+    }
+    var row = document.elementFromPoint ? null : null;
+    // 下拉刷新：dy>24 且纵向为主；过 56 触发，上限 96 已在 touchmove 限制。
+    if (g.dy > 56 && g.dy > Math.abs(g.dx)) {
+      call(drawerHost, 'refreshSessions');
+      return;
+    }
+    // 右滑归档：slop 10 / 触发 24 / 上限 96，running 不给归档。
+    if (g.dx < -24 && Math.abs(g.dx) > Math.abs(g.dy)) {
+      var el = lastGestureRow || null;
+      if (el && !el.classList.contains('is-running')) {
+        dispatchAction(drawerHost, 'archive', el);
+      }
+    }
+    lastGestureRow = null;
+  });
+}
+
+var gestureTimer = null;
+var lastGestureRow = null;
+
+function rootClick(event) {
+  var target = event.target;
+  var archive = target && target.closest ? target.closest('[data-dsh-drawer-archive]') : null;
+  if (archive && event) { event.stopPropagation && event.stopPropagation(); return dispatchAction(drawerHost, 'archive', archive); }
+  var el = target && target.closest ? target.closest('[data-dsh-drawer-fold],[data-dsh-drawer-server-fold],[data-dsh-drawer-session],[data-dsh-drawer-action],[data-dsh-drawer-layout],[data-tab],[data-tree-id],[data-node-id]') : null;
+  if (!el) return;
+  var action = el.hasAttribute('data-dsh-drawer-fold') ? 'fold'
+    : el.hasAttribute('data-dsh-drawer-server-fold') ? 'foldServer'
+    : el.hasAttribute('data-dsh-drawer-session') ? 'session'
+    : el.hasAttribute('data-dsh-drawer-layout') ? 'layout'
+    : el.hasAttribute('data-tab') ? 'timelineTab'
+    : el.hasAttribute('data-tree-id') ? 'toggleTree'
+    : el.hasAttribute('data-node-id') ? 'toggleNode'
+    : el.getAttribute('data-dsh-drawer-action');
+  dispatchAction(drawerHost, action, el);
+}
+
+
+function viewedTimeline() {
+  var tl = liveSnapshot && liveSnapshot.timeline;
+  if (!tl) return null;
+  var activeTree = null;
+  for (var a = 0; a < (tl.trees || []).length; a++) {
+    if ((tl.trees[a] || {}).active === true) { activeTree = tl.trees[a]; break; }
+  }
+  if (!selectedTree) return activeTree ? {
+    enabled: activeTree.enabled, activeTreeId: activeTree.activeTreeId, activeTreeTitle: activeTree.activeTreeTitle,
+    total: activeTree.total, completed: activeTree.completed, inProgress: activeTree.inProgress,
+    reportCount: tl.reportCount, items: activeTree.items || [], nodes: activeTree.nodes || [],
+    segments: activeTree.segments || [], reports: tl.reports || [], trees: tl.trees || []
+  } : tl;
+  var tree = null;
+  for (var i = 0; i < (tl.trees || []).length; i++) {
+    if ((tl.trees[i] || {}).activeTreeId === selectedTree) { tree = tl.trees[i]; break; }
+  }
+  if (!tree) return tl;
+  return {
+    enabled: tree.enabled, activeTreeId: tree.activeTreeId, activeTreeTitle: tree.activeTreeTitle,
+    total: tree.total, completed: tree.completed, inProgress: tree.inProgress,
+    reportCount: tl.reportCount, items: tree.items || [], nodes: tree.nodes || [],
+    segments: tree.segments || [], reports: tl.reports || [], trees: tl.trees || []
+  };
+}
+
+function timelineCardMarkup() {
+  var tl = viewedTimeline() || { total: 0, completed: 0, items: [], nodes: [], reports: [], trees: [], segments: [], activeTreeTitle: '' };
+  var reports = tl.reports || [];
+  var trees = tl.trees || [];
+  var tabs = '<div class="dsh-drawer-tabs">' +
+    '<button type="button" class="dsh-drawer-tab' + (timelineSection === 0 ? ' on' : '') + '" data-tab="0">任务 ' + (tl.completed || 0) + '/' + (tl.total || 0) + '</button>' +
+    '<button type="button" class="dsh-drawer-tab' + (timelineSection === 1 ? ' on' : '') + '" data-tab="1">报告 ' + reports.length + '</button>' +
+    (trees.length > 1 ? '<button type="button" class="dsh-drawer-tab' + (timelineSection === 2 ? ' on' : '') + '" data-tab="2">树 ' + trees.length + '</button>' : '') +
+    '</div>';
+  var body = '';
+  var section = timelineSection === 2 && trees.length <= 1 ? 0 : timelineSection;
+  if (section === 1) {
+    if (!reports.length) body = '<p class="dsh-drawer-live-empty">这段时间还没有报告</p>';
+    for (var r = 0; r < reports.length; r++) {
+      var rep = reports[r] || {};
+      var span = rep.start > 0 && rep.end > rep.start ? hhmm(rep.start) + '–' + hhmm(rep.end) : hhmm(rep.end);
+      var source = rep.source === 'no-activity' ? '空闲' : '工具 ' + (rep.toolCount || 0);
+      var first = (rep.progress || [])[0] || '';
+      body += '<div class="dsh-drawer-live-row"><span class="dsh-drawer-report-level">L' + (rep.level || 0) + '</span>' +
+        '<span class="dsh-drawer-live-text"><span class="dsh-drawer-mono">' + escapeHtml(span + ' · ' + source) + '</span>' +
+        (first ? '<span>' + escapeHtml(first) + '</span>' : '') + '</span></div>';
+    }
+  } else if (section === 2) {
+    for (var t = 0; t < trees.length; t++) {
+      var tree = trees[t] || {};
+      var active = tree.active === true;
+      var selected = selectedTree === tree.activeTreeId;
+      body += '<button type="button" class="dsh-drawer-tree-row' + (selected ? ' selected' : '') + '" data-tree-id="' + escapeHtml(tree.activeTreeId) + '">' +
+        '<span class="dsh-drawer-tree-mark">' + (active ? '◉' : '○') + '</span>' +
+        '<span class="dsh-drawer-live-text"><span>' + escapeHtml(tree.activeTreeTitle || tree.activeTreeId) + '</span>' +
+        '<span class="dsh-drawer-mono">' + (tree.completed || 0) + '/' + (tree.total || 0) + (active ? ' · 活动' : '') + '</span></span></button>';
+    }
+  } else {
+    body = segmentBarMarkup(tl.segments, tl.total, tl.completed, tl.inProgress);
+    var nodes = tl.nodes || [];
+    if (nodes.length) {
+      body += renderTimelineNodes(nodes, '', 0);
+    } else {
+      var items = tl.items || [];
+      if (!items.length) body += '<p class="dsh-drawer-live-empty">活动树还没有叶子任务</p>';
+      for (var k = 0; k < items.length; k++) body += timelineRowMarkup(items[k] || {});
+    }
+  }
+  return liveCard('时间线', tl.activeTreeTitle || '', tabs) + body + '</div>';
+}
+
+function renderTimelineNodes(nodes, parent, depth) {
+  var out = '';
+  var levels = Math.min(depth, 4);
+  for (var i = 0; i < nodes.length; i++) {
+    var node = nodes[i] || {};
+    if ((node.parent || '') !== parent) continue;
+    var indent = levels * 14;
+    if (node.group) {
+      var collapsed = collapsedTimelineNodes.indexOf(node.id) >= 0;
+      out += '<div class="dsh-drawer-tree-group" style="padding-left:' + indent + 'px" data-node-id="' + escapeHtml(node.id) + '">' +
+        '<span class="dsh-drawer-caret">' + (collapsed ? '▸' : '▾') + '</span>' +
+        taskStateIcon(node.status) +
+        '<span class="dsh-drawer-live-text"><span>' + escapeHtml(node.title) + '</span></span>' +
+        '<span class="dsh-drawer-mono">' + escapeHtml(rowPercent(node)) + '</span></div>';
+      if (!collapsed) out += renderTimelineNodes(nodes, node.id, depth + 1);
+    } else {
+      var cls = 'dsh-drawer-tree-leaf' + (levels ? ' has-lines' : '');
+      out += '<div class="' + cls + '" style="margin-left:' + indent + 'px">' + timelineRowMarkup(node) + '</div>';
+    }
+  }
+  return out;
+}
+
+function timelineRowMarkup(item) {
+  var state = taskState(item.status);
+  var done = state === 'done';
+  var detail = strValue(item, 'details') || strValue(item, 'note');
+  var side = '';
+  if (state !== 'done') {
+    var label = state === 'in_progress' ? '进行中' : state === 'blocked' ? '受阻' : state === 'ready' ? '就绪' : '';
+    if (label) side += '<span class="dsh-drawer-live-side">' + label + '</span>';
+  }
+  side += '<span class="dsh-drawer-live-side">' + escapeHtml(rowPercent(item)) + '</span>';
+  if (item.priority === 'P0' || item.priority === 'P1') side += '<span class="dsh-drawer-prio' + (item.priority === 'P0' ? ' p0' : '') + '">' + item.priority + '</span>';
+  return '<div class="dsh-drawer-live-row state-' + state + '">' + taskStateIcon(item.status) +
+    '<span class="dsh-drawer-live-text"><span class="' + (done ? 'done-text' : '') + '">' + escapeHtml(item.title) + '</span>' +
+    (detail ? '<span class="dsh-drawer-live-detail">' + escapeHtml(detail) + '</span>' : '') + '</span>' + side + '</div>';
+}
+
+function liveCard(title, note, extra) {
+  return '<article class="dsh-drawer-live-card"><div class="dsh-drawer-live-card-head">' +
+    '<span class="dsh-drawer-live-card-title">' + escapeHtml(title) + '</span>' +
+    (extra || '') +
+    (note ? '<span class="dsh-drawer-live-card-note">' + escapeHtml(note) + '</span>' : '') +
+    '</div><div class="dsh-drawer-live-card-body">';
+}
+
+function goalCardMarkup(goal) {
+  var titles = { paused: '已暂停的目标', blocked: '受阻的目标', complete: '已完成的目标' };
+  var title = titles[goal.phase] || '进行中的目标';
+  var phases = { paused: '已暂停', blocked: '受阻', complete: '已完成' };
+  var phase = phases[goal.phase] || '进行中';
+  var note = phase + ' · 更新于 ' + hhmm(goal.updatedAt) + ' · ' +
+    (numValue(goal, 'maxRounds', 0) > 0 ? '第 ' + goal.roundsStarted + '/' + goal.maxRounds + ' 轮' : goal.roundsStarted + ' 轮');
+  var icons = '<span class="dsh-drawer-goal-icons">' +
+    '<button type="button" aria-label="暂停" data-dsh-drawer-action="goalPause">Ⅱ</button>' +
+    '<button type="button" aria-label="编辑" data-dsh-drawer-action="goalEdit">✎</button>' +
+    '<button type="button" aria-label="结束" data-dsh-drawer-action="goalEnd">⌫</button></span>';
+  var body = '<p class="dsh-drawer-goal-obj' + (goalExpanded ? ' expanded' : '') + '" data-dsh-drawer-action="toggleGoal">' + escapeHtml(goal.objective) + '</p>';
+  if (goal.blockedReason) body += '<p class="dsh-drawer-goal-blocked">等：' + escapeHtml(goal.blockedReason.slice(0, 60)) + '</p>';
+  return liveCard(title, note, icons) + body + '</div>';
+}
+
+function tasksCardMarkup(live) {
+  var total = numValue(live, 'todoTotal', 0);
+  var completed = numValue(live, 'todoCompleted', 0);
+  var inProgress = numValue(live, 'todoInProgress', 0);
+  var pending = Math.max(0, total - completed - inProgress);
+  var note = (completed ? completed + ' 完成' : '') + (completed && inProgress ? ' · ' : '') + (inProgress ? inProgress + ' 进行' : '') + ((completed || inProgress) && pending ? ' · ' : '') + (pending ? pending + ' 待' : '');
+  var body = segmentBarMarkup(live.todoSegments, total, completed, inProgress);
+  var items = live.todoItems || [];
+  for (var i = 0; i < items.length; i++) body += timelineRowMarkup({ title: items[i].content, status: items[i].status });
+  return liveCard('任务', note) + body + '</div>';
+}
+
+function teamCardMarkup(live) {
+  var members = live.agents || [];
+  var note = (live.agentTotal || 0) + ' 位 · ' + (live.agentRunning || 0) + ' 在跑';
+  var running = members.filter(function (m) { return m.running; });
+  var shown = teamShowAll ? members : (running.length ? running : members.slice(0, 4));
+  var body = '';
+  for (var i = 0; i < shown.length; i++) {
+    var m = shown[i] || {};
+    body += '<div class="dsh-drawer-member' + (m.running ? ' run' : '') + '">' +
+      '<i class="dsh-drawer-member-dot"></i><span class="dsh-drawer-member-who">' + escapeHtml(m.label) + '</span>' +
+      '<span class="dsh-drawer-mono">' + escapeHtml(elapsedText(m.activeMs)) + '</span>' +
+      (m.tokens != null ? '<span class="dsh-drawer-mono">' + escapeHtml(formatWan(m.tokens)) + '</span>' : '') + '</div>';
+  }
+  if (!shown.length) body = '<p class="dsh-drawer-live-empty">当前没有在跑的子代理</p>';
+  if (members.length > shown.length) body += '<p class="dsh-drawer-live-empty">' + (teamShowAll ? '点卡片收起' : '还有 ' + (members.length - shown.length) + ' 位 · 点卡片看全部') + '</p>';
+  return liveCard('智能体团队', note) + body + '</div>';
+}
+
+function teamTasksCardMarkup(team) {
+  var total = numValue(team, 'total', 0);
+  var open = numValue(team, 'open', 0);
+  var body = '';
+  var tasks = team.tasks || [];
+  if (!tasks.length) body = '<p class="dsh-drawer-live-empty">没有共享任务</p>';
+  for (var i = 0; i < tasks.length; i++) {
+    var task = tasks[i] || {};
+    var done = task.status === 'completed';
+    var now = task.status === 'in_progress';
+    var blocked = task.status === 'pending' && task.blockedBy > 0;
+    var side = done ? '' : now ? (task.ownerName || '进行中') : blocked ? '等 ' + task.blockedBy + ' 个前置' : task.ready ? '就绪' : '待处理';
+    body += '<div class="dsh-drawer-live-row state-' + (done ? 'done' : now ? 'in_progress' : blocked ? 'blocked' : 'ready') + '">' +
+      taskStateIcon(task.status) +
+      '<span class="dsh-drawer-live-text"><span class="' + (done ? 'done-text' : '') + '">' + escapeHtml(task.subject || task.id) + '</span></span>' +
+      (side ? '<span class="dsh-drawer-live-side">' + escapeHtml(side) + '</span>' : '') + '</div>';
+  }
+  return liveCard('共享任务', total + ' 条 · ' + open + ' 未完成') + body + '</div>';
+}
+
+function liveCardsMarkup() {
+  var live = liveSnapshot;
+  if (!live) return '<article class="dsh-drawer-live-card"><p class="dsh-drawer-live-empty">这一刻没有清单</p></article>';
+  var html = '';
+  if (live.goal) html += goalCardMarkup(live.goal);
+  var tl = live.timeline || {};
+  if ((tl.total > 0 || (tl.reports || []).length > 0) && timelineSection >= 0) html += timelineCardMarkup();
+  if (numValue(live, 'todoTotal', 0) > 0) html += tasksCardMarkup(live);
+  if (numValue(live, 'agentTotal', 0) > 0) html += teamCardMarkup(live);
+  var team = live.team || {};
+  if (team.enabled && numValue(team, 'total', 0) > 0) html += teamTasksCardMarkup(team);
+  if (!html) html = '<article class="dsh-drawer-live-card"><p class="dsh-drawer-live-empty">这一刻没有清单</p></article>';
+  return html;
+}
+
+function renderPanel() {
+  if (!panelRoot) {
+    panelRoot = findRoot(PANEL_ROOTS, '[data-pocket-live-panel]');
+    if (!panelRoot) return;
+  }
+  panelRoot.innerHTML = '<div class="dsh-drawer-panel-scrim" data-dsh-drawer-action="closePanel"></div>' +
+    '<section class="dsh-drawer-panel" aria-label="任务与目标浮窗"><div class="dsh-drawer-panel-grab"><i></i></div>' +
+    '<div class="dsh-drawer-panel-cards">' + liveCardsMarkup() + '</div></section>';
+  panelRoot.classList.toggle('is-open', panelOpen);
+}
+
+var panelAnimationSeq = 0;
+function setPanelOpen(open) {
+  panelAnimationSeq++;
+  var seq = panelAnimationSeq;
+  if (typeof setTimeout === 'function') {
+    // 旧回调作废：只执行新序号对应的状态（§8.3）。
+    setTimeout(function () { if (seq !== panelAnimationSeq) return; }, 0);
+  }
+  panelOpen = !!open;
+  if (panelRoot) panelRoot.classList.toggle('is-open', panelOpen);
+  if (footRoot) footRoot.classList.toggle('is-open', panelOpen);
+  if (fn(drawerHost, 'setPanelOpen')) call(drawerHost, 'setPanelOpen', panelOpen);
+}
+
+function renderFoot() {
+  if (!footRoot) {
+    footRoot = findRoot(FOOT_ROOTS, '[data-pocket-footbar]');
+    if (!footRoot) return;
+  }
+  var live = liveSnapshot;
+  var activeCount = 0;
+  if (mounted) {
+    var listed = activeSessionsList(drawerHost, dataOf(drawerHost));
+    activeCount = listed.length;
+  }
+  var useTimeline = !!(live && live.timeline && (live.timeline.total > 0 || live.timeline.reports.length > 0 || live.timeline.trees.length > 0));
+  var task = live && (useTimeline ? live.timeline : live);
+  var segs = null;
+  if (useTimeline) {
+    segs = live.timeline.segments;
+    if (!segs || !segs.length) {
+      for (var ti = 0; ti < (live.timeline.trees || []).length; ti++) {
+        var tr = live.timeline.trees[ti] || {};
+        if (tr.active === true && tr.segments && tr.segments.length) { segs = tr.segments; break; }
+      }
+    }
+    if (!segs || !segs.length) segs = live.todoSegments;
+  } else {
+    segs = live && live.todoSegments;
+  }
+  var total = task ? numValue(task, 'total', 0) || (useTimeline ? (segs && segs.length ? segs.length : numValue(live && live.todoSegments, 'length', 0)) : numValue(task, 'todoTotal', 0)) : 0;
+  footRoot.innerHTML = segmentBarMarkup(segs, total,
+      task ? numValue(task, 'completed', 0) : 0, task ? numValue(task, 'inProgress', 0) : 0, 'segbar-foot') +
+    '<div class="dsh-drawer-footbar-row">' +
+    '<button type="button" class="dsh-drawer-gear" data-dsh-drawer-action="toggleDrawer" aria-label="工作区">☰</button>' +
+    (activeCount > 0 ? '<span class="dsh-drawer-active-num">' + activeCount + '</span>' : '') +
+    '<button type="button" class="dsh-drawer-gear" data-dsh-drawer-action="toggleSidebar" aria-label="侧边栏">▤</button>' +
+    '<span class="dsh-drawer-grow"></span>' +
+    '<button type="button" class="dsh-drawer-capsule" data-dsh-drawer-action="togglePanel" aria-expanded="' + (panelOpen ? 'true' : 'false') + '">' +
+    (live && (live.timeline || {}).activeTreeTitle ? '<span class="dsh-drawer-capsule-title">' + escapeHtml(live.timeline.activeTreeTitle) + '</span>' : '') +
+    '<span class="dsh-drawer-capsule-counts">' +
+    (isGoalActive() ? '<span class="dsh-drawer-goal-glyph">◎ ' + escapeHtml(goalRoundsText(live.goal)) + '</span>' : '') +
+    (total > 0 ? '<span class="dsh-drawer-capsule-todo">' + ((live && live.timeline && live.timeline.total > 0) ? '时间线 ' : '任务 ') + (numValue(task, 'completed', 0) || 0) + '/' + total + '</span>' : '') +
+    (live && numValue(live, 'agentTotal', 0) > 0 ? '<span class="dsh-drawer-capsule-agent">子代理 ' + numValue(live, 'agentRunning', 0) + '/' + numValue(live, 'agentTotal', 0) + '</span>' : '') +
+    '</span></button>' +
+    '<span class="dsh-drawer-grow"></span>' +
+    '<button type="button" class="dsh-drawer-gear" data-dsh-drawer-action="toggleRightbar" aria-label="右侧栏">▥</button>' +
+    '<button type="button" class="dsh-drawer-gear" data-dsh-drawer-action="toggleOrientation" aria-label="切换横竖屏">⟳</button>' +
+    '</div>';
+  footRoot.classList.toggle('is-open', panelOpen);
+}
+
+function renderLive() {
+  if (!liveSnapshot) return;
+  renderFoot();
+  renderPanel();
+  if (mounted) renderIfChanged(true);
+}
+
+function updateLive(snapshot) {
+  var parsed = parseLiveSnapshot(snapshot);
+  if (!parsed) return;
+  liveSnapshot = parsed;
+  lastLiveSig = JSON.stringify(parsed);
+  renderLive();
+}
+
+function setGoal(goal) {
+  if (!liveSnapshot) liveSnapshot = parseLiveSnapshot({});
+  liveSnapshot.goal = normalizeGoal(goal);
+  renderLive();
+}
+
+function updateStatus(statusMap) {
+  if (!drawerHost || !drawerRoot || !statusMap || typeof statusMap !== 'object') return;
+  var sig = JSON.stringify(statusMap);
+  if (sig === lastStatusSig) return;
+  lastStatusSig = sig;
+  var statusNodes = drawerRoot.querySelectorAll('[data-line-for]');
+  for (var i = 0; i < statusNodes.length; i++) {
+    var node = statusNodes[i];
+    var id = node.getAttribute('data-line-for');
+    var status = statusMap[id] || {};
+    var text = status.lineLabel || status.channel || '';
+    if (status.switching) text = '切换中';
+    else if (status.ms) text += ' ' + status.ms + 'ms';
+    var textNode = node.querySelector('.dsh-drawer-line-text');
+    if (textNode) textNode.textContent = text;
+    var beatNode = node.querySelector('.dsh-drawer-beat');
+    if (beatNode) {
+      var parent = beatNode.parentNode;
+      var fresh = document.createElement('button');
+      fresh.type = 'button';
+      fresh.className = 'dsh-drawer-beat';
+      fresh.setAttribute('data-dsh-drawer-action', 'heartbeat');
+      fresh.setAttribute('aria-label', '查看心跳诊断');
+      fresh.innerHTML = heartbeatMarkup(status, status.online !== false).replace(/^<button[^>]*>|<\/button>$/g, '');
+      if (parent && parent.replaceChild) parent.replaceChild(fresh, beatNode);
+    }
+  }
+}
+
+function findRoot(selectors, hint) {
+  for (var i = 0; i < selectors.length; i++) {
+    var el = document.querySelector(selectors[i]);
+    if (el) return el;
+  }
+  if (hint) {
+    var byHint = document.querySelector(hint);
+    if (byHint) return byHint;
+  }
+  return null;
+}
+
+function mount(adapter, root) {
+  if (!adapter || typeof adapter !== 'object') throw new TypeError('drawer.mount 需要 adapter');
+  if (drawerRoot) rootClickRemove();
+  drawerHost = adapter;
+  drawerRoot = root || findRoot(DRAWER_ROOTS, '[data-pocket-drawer]');
+  railRoot = findRoot(RAIL_ROOTS, '[data-pocket-rail]');
+  footRoot = findRoot(FOOT_ROOTS, '[data-pocket-footbar]');
+  panelRoot = findRoot(PANEL_ROOTS, '[data-pocket-live-panel]');
+  if (!footRoot) footRoot = findRoot(FOOT_ROOTS, '[data-pocket-footbar]');
+  if (!panelRoot) panelRoot = findRoot(PANEL_ROOTS, '[data-pocket-live-panel]');
+  if (!drawerRoot) {
+    drawerRoot = document.createElement('aside');
+    drawerRoot.className = 'dsh-drawer-root';
+    drawerRoot.setAttribute('data-pocket-drawer', '');
+    (document.body || document.documentElement).appendChild(drawerRoot);
+  }
+  if (!panelRoot) {
+    panelRoot = document.createElement('div');
+    panelRoot.className = 'dsh-drawer-live-layer';
+    panelRoot.setAttribute('data-pocket-live-panel', '');
+    (document.body || document.documentElement).appendChild(panelRoot);
+  }
+  var roots = [drawerRoot, railRoot, footRoot, panelRoot].filter(Boolean);
+  for (var i = 0; i < roots.length; i++) {
+    roots[i].removeEventListener('click', rootClick);
+    roots[i].addEventListener('click', rootClick);
+  }
+  drawerRoot.classList.add('dsh-drawer-root');
+  attachGestures(drawerRoot);
+  scheduleGestureTick();
+  if (railRoot) railRoot.classList.add('dsh-drawer-rail');
+  panelRoot.classList.add('dsh-drawer-live-layer');
+  mounted = true;
+  var initialGetter = fn(drawerHost, 'getInitialOpen');
+  openState = initialGetter ? (initialGetter.call(drawerHost) !== false) : true;
+  lastSignature = '';
+  lastStatusSig = '';
+  readFolded(drawerHost);
+  renderIfChanged(true);
+  if (openState === true) {
+    drawerRoot.classList.add('is-open');
+    var openFn = fn(drawerHost, 'setDrawerOpen');
+    if (openFn) { syncingCollapse = true; try { openFn.call(drawerHost, true); } finally { syncingCollapse = false; } }
+  }
+  renderLive();
+  return api;
+}
+
+function rootClickRemove() {
+  if (drawerRoot) {
+    drawerRoot.removeEventListener('click', rootClick);
+    drawerRoot.innerHTML = '';
+  }
+  var roots = [railRoot, footRoot, panelRoot].filter(Boolean);
+  for (var i = 0; i < roots.length; i++) {
+    roots[i].removeEventListener('click', rootClick);
+    roots[i].innerHTML = '';
+    roots[i].classList.remove('is-open');
+  }
+}
+
+function setOpen(open) {
+  if (typeof open !== 'boolean') return;
+  var next = !!open;
+  if (openState === next) return;
+  openState = next;
+  if (!drawerRoot) return;
+  drawerRoot.classList.toggle('is-open', next);
+  var f = fn(drawerHost, 'setDrawerOpen');
+  if (f) {
+    syncingCollapse = true;
+    try { f.call(drawerHost, next); } finally { syncingCollapse = false; }
+  }
+}
+
+function update(snapshot) {
+  if (!mounted || !drawerHost) return;
+  if (snapshot && typeof snapshot === 'object') {
+    var setter = fn(drawerHost, 'setData');
+    if (setter) setter.call(drawerHost, snapshot);
+  }
+  // 外部直接传快照时按代次处理由 host 负责；这里只做幂等重画。
+  renderIfChanged(false);
+}
+
+function destroy() {
+  if (!mounted && !drawerRoot) return;
+  rootClickRemove();
+  if (drawerRoot) drawerRoot.classList.remove('is-open', 'dsh-drawer-root');
+  mounted = false;
+  if (gestureTimer) { clearInterval(gestureTimer); gestureTimer = null; }
+  drawerHost = null;
+  drawerRoot = null;
+  railRoot = null;
+  footRoot = null;
+  panelRoot = null;
+  panelOpen = false;
+  openState = null;
+  lastSignature = '';
+  foldedKeys = [];
+}
+
+var api = { mount: mount, update: update, updateLive: updateLive, setGoal: setGoal, updateStatus: updateStatus, setPanelOpen: setPanelOpen, destroy: destroy, setOpen: setOpen, parseLiveSnapshot: parseLiveSnapshot };
+
+export { mount, update, updateLive, setGoal, updateStatus, setPanelOpen, destroy, setOpen, parseLiveSnapshot };
+export default api;
+
+if (typeof window !== 'undefined') {
+  window.DshDrawer = api;
+  if (!window.dshDrawer) window.dshDrawer = api;
+}
+

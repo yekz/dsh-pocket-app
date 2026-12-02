@@ -1,0 +1,4 @@
+/* 三屏共用部件的单一写法。各屏 <style> 里的同名规则应删掉，统一引用这里。 */
+.tool[aria-current="true"] { background:var(--clay-wash); color:var(--clay-deep); }
+.drawer { padding:20px 14px; }
+.drawer h2 { margin:0 0 18px 8px; font:600 14px/1.3 var(--serif); }

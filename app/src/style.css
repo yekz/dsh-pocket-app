@@ -520,6 +520,38 @@ html[data-boot-cover="1"] #bootCover { display: flex; }
 .topbar, .page { transition: transform .2s cubic-bezier(.2, .7, .3, 1); }
 body.drawer-open .topbar,
 body.drawer-open .page { transform: translateX(var(--drawer-w)); }
+/* 共享抽屉资产接管渲染：竖条固定在左侧，宽 70px。竖条本身不推动正文，
+   只给抽屉留出位置；正文的位移量仍按 --drawer-w，与远程页同一口径。 */
+.pocket-rail {
+  position: fixed; top: 0; bottom: 0; left: 0; z-index: 42;
+  display: none;
+}
+@media (min-width: 760px) {
+  .pocket-rail { display: flex; }
+}
+/* 抽屉挂在 #drawer 上：共享 JS 直接写它的 innerHTML，旧的 #drawerBody /
+   .drawer-foot 不再渲染，保留节点只为历史脚本兼容。 */
+#drawer .drawer-body,
+#drawer .drawer-foot { display: none; }
+/* 共享抽屉样式与旧 .drawer 的 transform 不叠加：is-open 控制显示，
+   开关动画由公共资产负责，正文位移仍走 body.drawer-open。 */
+#drawer.dsh-drawer-root {
+  transform: none; transition: none;
+  padding-top: 0;
+  width: var(--dsh-drawer-width, 300px);
+}
+/* 底栏与浮窗：桌面端底栏常驻，胶囊是浮窗唯一入口。 */
+.pocket-footbar {
+  position: fixed; left: 0; right: 0; bottom: 0; z-index: 43;
+  height: 64px;
+}
+.pocket-live-panel { position: fixed; inset: 0; z-index: 50; pointer-events: none; }
+/* 竖条 + 抽屉一起推开正文：桌面端竖条可见时把位移加上竖条宽度，
+   避免抽屉盖住竖条。 */
+@media (min-width: 760px) {
+  body.drawer-open .topbar,
+  body.drawer-open .page { transform: translateX(calc(var(--drawer-w) + var(--dsh-drawer-rail-width, 70px))); }
+}
 /* 透明命中层：只剩「点抽屉外面关掉」的作用，不产生灰层。
    z-index 低于抽屉、高于正文，所以点被推出去的正文也是关抽屉。 */
 .drawer-mask { position: fixed; inset: 0; background: transparent; z-index: 40; }
@@ -799,4 +831,3 @@ button.set-row:hover { color: var(--clay-deep); }
 .native-shell #settings,
 .native-shell .session-foot,
 .native-shell .foot { display: none !important; }
-

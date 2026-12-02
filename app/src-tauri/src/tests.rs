@@ -1363,11 +1363,11 @@ fn facade_gesture_listens_in_capture_phase() {
 #[test]
 fn facade_drawer_has_one_settings_icon() {
     assert!(
-        REMOTE_FACADE_JS.contains("data-pd=\"settings\""),
-        "抽屉底部要有「设置」入口"
+        SHARED_DRAWER_JS.contains("data-dsh-drawer-action=\"settings\""),
+        "共享抽屉真源要有「设置」入口（远程页 mount 同一份）"
     );
     assert!(
-        !REMOTE_FACADE_JS.contains("data-pd=\"add\""),
+        !SHARED_DRAWER_JS.contains("data-dsh-drawer-action=\"add\""),
         "添加电脑不该再出现在抽屉里（它在设置页）"
     );
     assert!(
@@ -1375,8 +1375,98 @@ fn facade_drawer_has_one_settings_icon() {
         "设置的地址由壳填（远程页不知道 App 页在哪）"
     );
     assert!(
-        REMOTE_FACADE_JS.contains("<svg viewBox=\"0 0 24 24\""),
+        SHARED_DRAWER_JS.contains("iconMarkup('settings')"),
         "设置按钮画成图标，不写文字"
+    );
+}
+
+/// 远程页注入必须内联共享抽屉的 CSS：远程页没有模块加载器，
+/// 两端漂移的根因就是各自带一份样式。这条钉住 include_str! 真源被拼进 css_lit。
+#[test]
+fn control_bar_inlines_shared_drawer_css() {
+    let src = source();
+    assert!(
+        src.contains(r#"include_str!("../../src/drawer/drawer.css")"#),
+        "control_bar 必须用 include_str! 引入共享 CSS"
+    );
+    let css = serde_json::to_string(&format!(
+        "{BAR_CSS}\n{REMOTE_FACADE_CSS}\n{SHARED_DRAWER_CSS}{NATIVE_SHELL_CSS}"
+    )).unwrap();
+    assert!(
+        css.contains("--dsh-drawer-paper"),
+        "注入的 CSS 要带共享抽屉变量（本地页同一份）"
+    );
+    assert!(
+        css.contains("dsh-drawer-live-card"),
+        "注入的 CSS 要带共享浮窗卡片样式"
+    );
+}
+
+/// 远程页把共享 JS 去掉 ESM export 行后内联求值，window.DshDrawer 必须挂出来，
+/// 且 adapter 用 mount() 挂远程抽屉，不再自己画一套。
+#[test]
+fn control_bar_inlines_shared_drawer_js_and_mounts_adapter() {
+    let js = strip_drawer_exports(SHARED_DRAWER_JS);
+    assert!(!js.contains("export default api"), "ESM export 行要去掉");
+    assert!(
+        js.contains("window.DshDrawer = api"),
+        "求值后要挂出 window.DshDrawer 全局"
+    );
+    assert!(
+        INJECT_JS.contains("__SHARED_DRAWER_JS__"),
+        "INJECT_JS 要留共享 JS 的注入占位"
+    );
+    assert!(
+        REMOTE_FACADE_JS.contains("drawerApi.mount(drawerHost, drawer)"),
+        "远程 adapter 要调共享 mount"
+    );
+    assert!(
+        REMOTE_FACADE_JS.contains("if (document.getElementById('__pocket_drawer')) return;"),
+        "重复注入不能再 mount 第二份"
+    );
+}
+
+/// 心跳诊断与子代理下钻：共享 JS 会调这两个 adapter 方法，远程页必须实现，
+/// 否则点击心跳条 / 子代理树时 call() 拿到 null，界面没有反应。
+#[test]
+fn remote_adapter_implements_heartbeat_and_agent_drilldown() {
+    assert!(
+        SHARED_DRAWER_JS.contains("call(host, 'showHeartbeat', beatServerId)"),
+        "共享抽屉要调 showHeartbeat"
+    );
+    assert!(
+        SHARED_DRAWER_JS.contains("call(host, 'openAgentSession', parentSession, agentId)"),
+        "共享抽屉要调 openAgentSession"
+    );
+    assert!(
+        REMOTE_FACADE_JS.contains("showHeartbeat: function (serverId)"),
+        "远程 adapter 要实现 showHeartbeat（安全 toast，不抛错）"
+    );
+    assert!(
+        REMOTE_FACADE_JS.contains("openAgentSession: function (parentSessionId, agentId)"),
+        "远程 adapter 要实现 openAgentSession（走 dshpocket:// 下钻）"
+    );
+    assert!(
+        REMOTE_FACADE_JS.contains("drawerApi.updateStatus(statusMap)"),
+        "线路状态只在 mount 后推一次，由共享抽屉的签名拦重复"
+    );
+}
+
+/// 桌面端保持底栏设计：浮窗入口是底栏胶囊（共享 drawer.js 的 togglePanel），
+/// adapter 的 setPanelOpen 把开合转给原生桥。不要把总结条左列入口搬进桌面。
+#[test]
+fn remote_adapter_uses_capsule_panel_entry() {
+    assert!(
+        SHARED_DRAWER_JS.contains("data-dsh-drawer-action=\"togglePanel\""),
+        "底栏胶囊是浮窗入口"
+    );
+    assert!(
+        !SHARED_DRAWER_JS.contains("data-dsh-drawer-action=\"summaryToggle\""),
+        "桌面不做总结条左列入口"
+    );
+    assert!(
+        REMOTE_FACADE_JS.contains("setPanelOpen: function (open) { setPanel(open); }"),
+        "adapter 的 setPanelOpen 要把浮窗开合转给原生桥"
     );
 }
 
@@ -1436,8 +1526,8 @@ fn facade_drawer_pushes_body_without_dim_mask() {
         "正文的顶层子节点要整体右移，而不是只挪抽屉"
     );
     assert!(
-        REMOTE_FACADE_JS.contains("classList.add('pd-open')"),
-        "打开抽屉时要把打开态类加到根元素上"
+        SHARED_DRAWER_JS.contains("drawerRoot.classList.add('is-open')"),
+        "共享抽屉打开时把 is-open 加到根元素（远程页 mount 同一份）"
     );
     assert!(
         !REMOTE_FACADE_CSS.contains("rgba(20,20,19,.34)"),
@@ -1531,7 +1621,7 @@ fn facade_desktop_drawer_has_no_click_to_close_mask() {
 fn facade_reports_drawer_state_to_native_back_handler() {
     assert!(
         REMOTE_FACADE_JS.contains("window.PocketUI.setDrawerOpen(open)"),
-        "开合抽屉要告诉原生，否则返回手势不知道抽屉是否盖在上面"
+        "adapter 的 setDrawerOpen 要告诉原生，否则返回手势不知道抽屉是否盖在上面"
     );
     assert!(
         REMOTE_FACADE_JS.contains("catch (e) {}"),
@@ -1541,9 +1631,12 @@ fn facade_reports_drawer_state_to_native_back_handler() {
         REMOTE_FACADE_JS.contains("window.__pocketCloseDrawer = closeDrawer;"),
         "原生返回手势调的是 window.__pocketCloseDrawer"
     );
+    // 共享抽屉的 setOpen 调 adapter.setDrawerOpen（内含 tellNative），远程 openDrawer 转调 setOpen。
+    let adapter_at = REMOTE_FACADE_JS
+        .find("setDrawerOpen: function (open) { tellNative(open); }")
+        .expect("adapter 要把开合转给原生");
     let open_at = REMOTE_FACADE_JS.find("function openDrawer()").expect("要有 openDrawer");
-    let tell_open = REMOTE_FACADE_JS.find("tellNative(true)").expect("open 要上报");
-    assert!(open_at < tell_open, "上报要发生在抽屉状态改成打开之后");
+    assert!(adapter_at < open_at, "adapter 要定义在 openDrawer 之前");
 }
 
 /// 底栏不再有机器胶囊与设置齿轮：换机器走抽屉，设置走抽屉底部。
@@ -1814,15 +1907,15 @@ fn sessions_fetch_runs_machines_in_parallel() {
 fn facade_drawer_groups_sessions_under_each_machine() {
     assert!(
         REMOTE_FACADE_JS.contains("var LINKS = __LINKS__") && REMOTE_FACADE_JS.contains("var SNAPSHOT = __SESSIONS__"),
-        "抽屉需要壳注入的机器表与会话快照，否则只能显示当前这台"
+        "adapter 需要壳注入的机器表与会话快照，否则只能显示当前这台"
     );
     assert!(
-        REMOTE_FACADE_JS.contains("byId[snaps[i].id] = snaps[i]"),
-        "会话要按机器 id 归到各自那一组"
+        SHARED_DRAWER_JS.contains("data-server-id="),
+        "共享抽屉把会话按机器 id 归组（远程页 mount 同一份）"
     );
     assert!(
-        REMOTE_FACADE_JS.contains("text('div', 'pd-g'"),
-        "每台电脑是一个 .pd-g 分组"
+        SHARED_DRAWER_JS.contains("dsh-drawer-server"),
+        "每台电脑是共享抽屉里的一个 server 分组"
     );
 }
 
@@ -1831,12 +1924,12 @@ fn facade_drawer_groups_sessions_under_each_machine() {
 #[test]
 fn facade_drawer_hides_blank_sessions_except_the_current_one() {
     assert!(
-        REMOTE_FACADE_JS.contains("one.blank && one.id !== curSession"),
-        "空白会话要按「是不是当前这条」过滤，不能全放出来"
+        SHARED_DRAWER_JS.contains("s.blank && id !== current"),
+        "共享抽屉把空白会话按「是不是当前这条」过滤"
     );
     assert!(
-        REMOTE_FACADE_JS.contains("var curSession = currentSessionId();"),
-        "过滤要用当前会话 id，且只在重画时取一次"
+        SHARED_DRAWER_JS.contains("var current = currentSessionId(host);"),
+        "过滤要用 adapter 的当前会话 id"
     );
 }
 
@@ -1844,15 +1937,15 @@ fn facade_drawer_hides_blank_sessions_except_the_current_one() {
 #[test]
 fn facade_drawer_shows_the_model_each_session_uses() {
     assert!(
-        REMOTE_FACADE_JS.contains("var BRANDS = __BRANDS__"),
-        "品牌图标表要由壳注入，远程页自己拉不到插件的资源"
+        SHARED_DRAWER_JS.contains("platformMarkup(platform)"),
+        "共享抽屉渲染平台图标（远程页 mount 同一份）"
     );
     assert!(
-        REMOTE_FACADE_JS.contains("function modelLine(model)"),
-        "抽屉要能把 model 画成一行（图标 + 模型名）"
+        SHARED_DRAWER_JS.contains("dsh-drawer-model"),
+        "共享抽屉要能把 model 画成标签"
     );
     assert!(
-        REMOTE_FACADE_JS.contains("modelLine(s.model)"),
+        SHARED_DRAWER_JS.contains("var model = s.model || {};"),
         "会话行要真的用上 model 字段"
     );
     let marks: serde_json::Value = serde_json::from_str(BRAND_MARKS).expect("品牌图标表必须是合法 JSON");
@@ -1867,8 +1960,8 @@ fn facade_drawer_shows_the_model_each_session_uses() {
 #[test]
 fn facade_drawer_workspaces_collapse() {
     assert!(
-        REMOTE_FACADE_JS.contains("var FOLD = (function ()"),
-        "折叠状态要有处存（sessionStorage 的 pd-ws-fold）"
+        REMOTE_FACADE_JS.contains("sessionStorage.getItem('pd-ws-fold')"),
+        "远程 adapter 把折叠态存进 sessionStorage 的 pd-ws-fold"
     );
     assert!(
         REMOTE_FACADE_JS.contains("sessionStorage.getItem('pd-ws-fold')")
@@ -1876,22 +1969,20 @@ fn facade_drawer_workspaces_collapse() {
         "折叠状态要读也要写，否则关掉抽屉再开就复位"
     );
     assert!(
-        REMOTE_FACADE_JS.contains("function toggleFold(key, row, box)")
-            && REMOTE_FACADE_JS.contains("toggleFold(key, row, box);"),
-        "工作区行点了要真的切换折叠态，并把行与容器一起交给局部切换"
+        SHARED_DRAWER_JS.contains("function setFolded(host, serverId, wsId, value)"),
+        "共享抽屉通过 adapter 的 getCollapsed/setCollapsed 切换折叠态"
     );
     assert!(
-        REMOTE_FACADE_JS.contains("function scheduleSaveFold()"),
-        "折叠持久化要挪出点击路径（延迟合并写）"
+        REMOTE_FACADE_JS.contains("function saveFold()"),
+        "折叠写盘留在 adapter 的 setCollapsed 里"
     );
     assert!(
-        !REMOTE_FACADE_JS.contains("if (folded) continue;")
-            && REMOTE_FACADE_CSS.contains(".pd-sess.fold{display:none}"),
-        "收起的项目靠隐藏容器实现，不能再跳过建行（否则切不回来）"
+        SHARED_DRAWER_JS.contains("if (!folded) html += renderSessions("),
+        "共享抽屉收起的项目不建会话行，展开时由 renderIfChanged 重建"
     );
     assert!(
-        REMOTE_FACADE_CSS.contains(".pd-ws .car{") && REMOTE_FACADE_CSS.contains(".pd-ws.fold .car{"),
-        "折叠箭头要有样式（展开朝下、收起朝右）"
+        SHARED_DRAWER_CSS.contains("dsh-drawer-caret"),
+        "折叠箭头样式由共享 CSS 提供"
     );
 }
 

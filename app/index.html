@@ -8,6 +8,8 @@
   <meta name="color-scheme" content="light dark" />
   <title>DSH Pocket</title>
   <link rel="stylesheet" href="/src/style.css" />
+  <!-- 共享抽屉资产：本地页与远程页使用同一份 JS/CSS。 -->
+  <link rel="stylesheet" href="/src/drawer/drawer.css" />
   <script>
     // 跨机器切会话会先把本页导航成 ?pocket_server=…；模块脚本要等解析完才跑，
     // 这一帧先由 <html> 上的标记把会话列表藏住，别让用户先看到旧画面。
@@ -20,6 +22,8 @@
   <!-- 跨机器切会话的本地过渡层：上面的脚本按 pocket_server 参数挂标记，
        整页导航走之前一直盖着，失败或兜底超时由 main.js 揭开。 -->
   <div id="bootCover" role="status" aria-live="polite"><span id="bootCoverText">正在切换…</span></div>
+  <!-- 桌面四件套的挂载根：drawer.js 按这些标记找到竖条、抽屉、底栏与浮窗。 -->
+  <aside id="pocketRail" class="pocket-rail" data-pocket-rail aria-label="桌面工具栏"></aside>
   <div id="app">
     <!-- 标题行：App 级的一条导航横条，吸顶。分屏按钮只在桌面端出现，由 main.js
          拿到 app_platform 后再显示；手机端这一行只留 App 标识。 -->
@@ -118,7 +122,7 @@
          让它的页面切到那个会话（脚本注入，不重载）。抽屉是推送式：打开时正文整体
          右移让位（body.drawer-open），不会盖一层暗色遮罩。 -->
     <div id="drawerMask" class="drawer-mask" hidden></div>
-    <aside id="drawer" class="drawer" hidden aria-label="工作区">
+    <aside id="drawer" class="drawer" data-pocket-drawer hidden aria-label="工作区">
       <!-- 抽屉不设标题栏：列表本身就是内容，顶部那条「工作区 / 刷新 / 关闭」
            既占高度又和下面的机器行重复。刷新挪到底部设置图标旁边，关闭靠点正文/返回键。 -->
       <div id="drawerBody" class="drawer-body"></div>
@@ -176,6 +180,9 @@
       <div class="row"><button id="scanCancel" class="btn text">取消</button><button id="pasteOk" class="btn primary">用这段配置</button></div>
     </dialog>
   </div>
+  <!-- 共享底栏与底栏浮窗：桌面端的胶囊是浮窗唯一入口。 -->
+  <footer id="pocketFootbar" class="pocket-footbar" data-pocket-footbar aria-label="工作区底栏"></footer>
+  <div id="pocketLivePanel" class="pocket-live-panel" data-pocket-live-panel aria-label="任务浮窗"></div>
   <!-- 分屏时每两个原生子 webview 之间留一条缝，把手画在主窗口本地页面上：
        子页面之间的 DOM 事件互不连通，只有主窗口能收到连贯的拖动事件。 -->
   <div id="splitHandles" aria-hidden="true"></div>

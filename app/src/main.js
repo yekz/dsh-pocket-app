@@ -9,6 +9,8 @@ import { pixelToFraction, edgesToHandles, clampFraction } from './split-layout.j
 import { writeViewMode } from './chat-config.js';
 import { createLandingCoordinator } from './landing-epoch.js';
 import { createViewModeStore } from './view-mode-store.js';
+// 共享抽屉资产：本地页与远程页唯一的桌面抽屉渲染真源。
+import Drawer from './drawer/drawer.js';
 // 模型品牌图标：构建期从 dsh-claude-style 的 Lobe mark 裁好、随 App 一起打包。
 // 放 .json 而不是 .js 是为了让守卫测试直接 JSON.parse 校验（见 test/guards/brand-marks.test.js）。
 import marks from './brand-marks.json';
@@ -295,8 +297,8 @@ function hintFor(s) {
 
 /**
  * 电脑是哪一家的：插件的快照里带 process.platform，只看图标形状不做品牌冒用。
- * 必须放在模块顶层：buildCard（设置页卡片）和 renderDrawer 都要用它，
- * 写进 renderDrawer 里会让启动时的 render() 抛 ReferenceError，
+ * 必须放在模块顶层：buildCard（设置页卡片）和抽屉 adapter 都要用它，
+ * 写进函数里会让启动时的 render() 抛 ReferenceError，
  * 后面的监听器一个都挂不上——整页看起来「点哪都没反应」。
  */
 function platformClass(platform) {
@@ -535,14 +537,11 @@ function shortModel(name, brand) {
   return name;
 }
 
-/** 画抽屉：机器 → 工作区 → 会话。空 / 离线都要说清楚原因，别只留一片空白。 */
-/**
- * 抽屉里折叠起来的工作区（项目）：键是 `电脑id:工作区`。
- * 存 localStorage——「这台手机上我不想看的那几个项目」是跨启动的习惯，
- * 不是一个页面里的临时状态。
- */
+// 抽屉渲染交给共享资产 drawer.js。这里只保留数据拉取与代次判断；
+// 老的 renderDrawer / 折叠签名 / 心跳面板都由共享 JS 承担。
+// 折叠键沿用旧 localStorage 名，共享 JS 用 getCollapsed/setCollapsed 读写。
 const FOLDED_WS_KEY = 'pocket.drawer.foldedWs';
-const foldedWs = (() => {
+function readFoldedSet() {
   try {
     const raw = localStorage.getItem(FOLDED_WS_KEY);
     const list = raw ? JSON.parse(raw) : [];
@@ -550,344 +549,129 @@ const foldedWs = (() => {
   } catch {
     return new Set();
   }
-})();
-function saveFoldedWs() {
-  try {
-    localStorage.setItem(FOLDED_WS_KEY, JSON.stringify([...foldedWs]));
-  } catch {
-    /* 隐私模式写不进去：这次折叠仍然有效，只是重启后忘掉 */
-  }
 }
-// 折叠只切 DOM，持久化用定时器合并：Android WebView 的 localStorage 是主线程同步
-// IPC，写在点击回调里会让「点一下」卡一下；连点几次只在最后一次落盘。
-let saveFoldedWsTimer = 0;
-function scheduleSaveFoldedWs() {
-  clearTimeout(saveFoldedWsTimer);
-  saveFoldedWsTimer = setTimeout(() => { saveFoldedWs(); }, 150);
-}
-// 抽屉画面的签名：只取会改变像素的三样，别把每轮都变的 sessionsData.at 算进来
-// （PITFALLS §3 记过这个坑：整包 stringify 让「变了才画」恒真，每轮全量重画）。
-function drawerSig() {
-  return JSON.stringify([
-    sessionsData.servers,
-    activeSession,
-    [...foldedWs].sort(),
-  ]);
-}
-let drawerSigCache = '';
-// 折叠是局部切换：改 Set、切按钮与会话容器的 class、对齐签名缓存，不整表重建。
-function toggleWsFold(wsKey, head, list) {
-  const folded = !foldedWs.has(wsKey);
-  if (folded) foldedWs.add(wsKey);
-  else foldedWs.delete(wsKey);
-  head.classList.toggle('fold', folded);
-  head.setAttribute('aria-expanded', folded ? 'false' : 'true');
-  head.title = folded ? '展开这个项目' : '收起这个项目';
-  list.classList.toggle('fold', folded);
-  // DOM 已经切到新折叠态，把缓存对齐：下一次真有会话数据变化才重建。
-  drawerSigCache = drawerSig();
-  scheduleSaveFoldedWs();
+const foldedWs = readFoldedSet();
+let foldedSaveTimer = 0;
+function persistFoldedWs() {
+  clearTimeout(foldedSaveTimer);
+  foldedSaveTimer = setTimeout(() => {
+    try { localStorage.setItem(FOLDED_WS_KEY, JSON.stringify([...foldedWs])); } catch { /* 隐私模式忽略 */ }
+  }, 150);
 }
 
-function renderDrawer() {
-  const body = $('#drawerBody');
-  if (!body) return;
-  const sig = drawerSig();
-  if (sig === drawerSigCache && body.firstChild) return;
-  drawerSigCache = sig;
-  const frag = document.createDocumentFragment();
+/** 当前应用版本：从 Rust 取一次，共享竖条版本键直接读这个缓存。 */
+let appVersion = '0.1.0';
 
-  const servers = Array.isArray(sessionsData.servers) ? sessionsData.servers : [];
-  if (servers.length === 0) {
-    frag.append(el('p', { class: 'drawer-empty', text: '还没有添加电脑' }));
-    body.replaceChildren(frag);
-    return;
-  }
-
-  /**
-   * 会话用的模型：品牌图标 + 模型名。
-   * 图标是随包的 SVG（brand-marks.json），认不出的品牌退回首字母色块——
-   * 这一行必须画得出东西，否则行高会在有模型/没模型之间跳。
-   */
-  function modelLine(model) {
-    if (!model || !model.model) return null;
-    const mark = marks[model.brand];
-    const badge = el('span', { class: 'mbadge', 'aria-hidden': 'true' });
-    if (mark) {
-      // SVG 走 innerHTML：这些字符串是构建期从 claude-style 裁出来的静态资源，
-      // 不含用户输入，没有注入面。
-      badge.innerHTML = `<svg viewBox="${mark.viewBox.join(' ')}" width="12" height="12">${mark.svg}</svg>`;
+// 共享抽屉与本地页之间的 adapter。所有动作走已有实现，没有后端能力的方法
+// 留安全空实现（toast 提示），不在共享 JS 里拼地址或重算业务状态。
+const drawerHost = {
+  capabilities: {},
+  getData: () => sessionsData,
+  setData: (snap) => { sessionsData = snap || sessionsData; },
+  getStatus: () => statusMap,
+  getCurrentSessionId: () => activeSession,
+  getCollapsed: (key) => foldedWs.has(key),
+  setCollapsed: (key, value) => {
+    if (value) foldedWs.add(key); else foldedWs.delete(key);
+    persistFoldedWs();
+  },
+  getMachines: () => servers.map((s) => ({ id: s.id, name: s.name })),
+  getVersion: () => appVersion,
+  getInitialOpen: () => true,  // 冷启动展开
+  refreshSessions: () => {
+    const gen = ++sessionsGen;
+    invoke('sessions_refresh').then((payload) => {
+      if (applySessions(payload, gen)) Drawer.update(sessionsData);
+    }).catch(() => { /* 拉不到就显示上一份缓存 */ });
+  },
+  openSession: (serverId, sessionId) => {
+    const server = servers.find((s) => s.id === serverId)
+      ?? (sessionsData.servers || []).find((s) => s && s.id === serverId);
+    const sess = server
+      && (server.workspaces || []).flatMap((w) => Array.isArray(w.sessions) ? w.sessions : [])
+      .find((s) => s && s.id === sessionId);
+    if (server && sess) void pickSession(server, sess);
+  },
+  openSettings,
+  openUpdate: () => { void checkUpdate(true); },
+  setTheme: () => { $('#drawerTheme')?.click(); },
+  chooseColor: () => { setNote('选色入口在设置页', false); },
+  // 开合：共享 JS 通过 setDrawerOpen 回调本地页，保持正文位移与按钮状态同步。
+  setDrawerOpen: (open) => {
+    const drawer = $('#drawer');
+    const mask = $('#drawerMask');
+    if (open) {
+      if (!drawer) return;
+      clearTimeout(drawerHideTimer);
+      drawer.hidden = false;
+      if (mask) mask.hidden = false;
+      document.body.classList.add('drawer-open');
+      cancelAutoResume();
+      const trigger = $('#footDrawer');
+      if (trigger) trigger.setAttribute('aria-expanded', 'true');
     } else {
-      badge.textContent = model.mark || '?';
-      if (model.color) badge.style.color = model.color;
-    }
-    return el('span', { class: 'model' }, badge, el('span', { class: 'mname', text: shortModel(model.model, model.brand) }));
-  }
-
-  /**
-   * 16 格心跳条：旧左新右，只取最近 16 个采样。
-   * 档位阈值只在 Rust 的 beat_sample 定；这里原样透传 sample.level，网页壳不重算。
-   * 窗口不足 16 格时左边补空格（data-level="x"），条宽不随数据量跳动。
-   */
-  function beatStrip(server) {
-    const st = statusMap[server.id];
-    const beat = Array.isArray(st?.beat) ? st.beat : [];
-    const samples = beat.slice(-BEAT_STRIP_CELLS);
-    const strip = el('div', {
-      class: 'dm-beat',
-      'data-dsh-pocket-beat': '',
-      role: 'button',
-      tabIndex: 0,
-      'aria-label': (server.name || '电脑') + ' 的心跳，点击查看诊断',
-      onclick: () => openHeartbeat(server),
-      onkeydown: (e) => {
-        if (e.key === 'Enter' || e.key === ' ') {
-          e.preventDefault();
-          openHeartbeat(server);
-        }
-      },
-    });
-    for (let i = 0; i < BEAT_STRIP_CELLS; i++) {
-      const s = samples[i];
-      strip.append(el('span', {
-        class: 'dm-beat-cell',
-        'data-level': s ? String(s.level) : 'x',
-        title: s ? (s.ms == null ? '不通' : s.ms + ' ms') : '无数据',
-      }));
-    }
-    return strip;
-  }
-
-  /** 点击心跳条开的诊断面板：展示该机每个采样的时间/通道/耗时/档位。 */
-  function openHeartbeat(server) {
-    const st = statusMap[server.id];
-    const beat = Array.isArray(st?.beat) ? st.beat : [];
-    if (!beatDlg) {
-      beatDlg = el('dialog', { class: 'beat-dlg', 'data-dsh-pocket-beat-panel': '' });
-      // 点遮罩关掉面板，与 #editor / #scanner 的原生 dialog 行为一致。
-      beatDlg.addEventListener('click', (e) => {
-        if (e.target === beatDlg) beatDlg.close();
-      });
-      document.body.append(beatDlg);
-    }
-    const list = el('div', { class: 'beat-list' });
-    if (!beat.length) list.append(el('div', { class: 'beat-empty', text: '暂无心跳采样' }));
-    for (const s of beat) {
-      const ms = s.ms == null ? '不通' : s.ms + ' ms';
-      const ch = s.ch === 'lan' ? '内网' : s.ch === 'wan' ? '公网' : '离线';
-      const lv = s.level === 2 ? '快' : s.level === 1 ? '慢' : '断';
-      list.append(el('div', { class: 'beat-row' },
-        el('span', { class: 'beat-at', text: new Date(s.at).toLocaleTimeString() }),
-        el('span', { class: 'beat-ch', text: ch }),
-        el('span', { class: 'beat-ms', text: ms }),
-        el('span', { class: 'beat-level', text: lv }),
-      ));
-    }
-    const close = el('button', {
-      class: 'beat-close', type: 'button', text: '关闭',
-      onclick: () => beatDlg.close(),
-    });
-    beatDlg.replaceChildren(
-      el('div', { class: 'beat-head', text: (server.name || '电脑') + ' · 心跳明细' }),
-      list,
-      close,
-    );
-    if (!beatDlg.open) beatDlg.showModal();
-  }
-
-  /** 机器行右侧：只画**当前正在走**那条线的名字与延迟。 */
-  // 以前内网、公网各画一行带绿点，用户得自己在两条读数里猜「现在走哪条」；
-  // 切网期间两行都还是上一张网的旧读数，看着像「明明通着却很慢」。
-  // 现在一条线一行：名字用全称（内网/中转/Tailcat），切网中写「切换中」。
-  function metaLines(server) {
-    // 线路读数优先取线路状态（每次探测就推一次），会话快照只是兜底：
-    // 会话快照 10 秒一轮，切网那几秒里它还是上一张网的旧数字。
-    const st = statusMap[server.id];
-    const line = st ? lineOf(st) : null;
-    const switching = st ? st.switching === true : server.switching === true;
-    const ms = line ? Number(line.ms) || 0 : Number(server.ms) || 0;
-    const label = line ? line.label : (server.lineLabel || '');
-    const known = !!label && ms > 0 && !switching;
-    const cls = switching ? 'switching' : known ? (line ? line.tone : toneOfLabel(label)) : 'off';
-    const text = switching ? '切换中' : known ? `${ms}ms` : '—';
-    return el('span', { class: 'dm-meta' },
-      el('span', { class: `dm-line ${cls}` },
-        el('span', { class: 'k', text: label || '线路' }),
-        el('span', { class: 'v', text }),
-      ),
-      beatStrip(server),
-    );
-  }
-
-  /**
-   * 线路名 → 三称呼与配色。只认这三个名字，别的（含旧的 wan）一律当没线路。
-   *
-   * 延时一律取 st.ms（当前线路的纯链路耗时）。按线路各读一套完整请求字段时，
-   * 同一时刻顶栏、抽屉、诊断面板会显示三个不同的数（真机出现过 890 与 23）。
-   */
-  function lineOf(st) {
-    const ch = st.channel;
-    if (ch === 'lan') return { label: '内网', tone: 'lan', ms: st.ms };
-    if (ch === 'relay' || ch === 'wan') return { label: '中转', tone: 'relay', ms: st.ms };
-    if (ch === 'tailcat') return { label: 'Tailcat', tone: 'tailcat', ms: st.ms };
-    return null;
-  }
-  function toneOfLabel(label) {
-    if (label === '内网') return 'lan';
-    if (label === '中转') return 'relay';
-    if (label === 'Tailcat') return 'tailcat';
-    return 'off';
-  }
-
-  let rendered = 0;
-  for (const server of servers) {
-    // 一台电脑一组：机器行之后紧跟它自己的工作区与会话，缩进在机器名下，
-    // 这样两台的会话不会混成一张平铺的列表。
-    // 离线时列表还在，但内容是上次读到的：标 stale 让 CSS 灰显，不与当前状态混淆。
-    const stale = server.stale === true;
-    const group = el('div', { class: `drawer-group${server.online ? ' online' : ''}${stale ? ' stale' : ''}` });
-    frag.append(group);
-    const machineHead = el('div', { class: 'drawer-machine', title: server.error || '' },
-      ...(platformClass(server.platform) === 'unknown'
-        ? []
-        : [el('span', { class: `dm-ico ${platformClass(server.platform)}`, 'aria-hidden': 'true' })]),
-      el('span', { class: 'dm-name', text: server.name || server.id }),
-      metaLines(server),
-    );
-    group.append(machineHead);
-
-    const workspaces = Array.isArray(server.workspaces) ? server.workspaces : [];
-    const offline = !server.online;
-    if (offline) {
-      // 离线只写一条横幅，下面的项目与会话照旧画（缓存），不再整块 continue。
-      group.append(el('p', {
-        class: 'drawer-err',
-        role: 'status',
-        text: server.error || '连不上这台电脑',
-      }));
-    }
-    if (workspaces.length === 0) {
-      group.append(el('p', {
-        class: 'drawer-empty',
-        text: offline ? '上次也没有读到会话' : '这台电脑还没有会话',
-      }));
-      continue;
-    }
-
-    for (const ws of workspaces) {
-      const sessions = Array.isArray(ws.sessions) ? ws.sessions : [];
-      if (sessions.length === 0) continue;
-      // 空会话（开过、没发过消息）只在它就是当前打开的那条时才画——宿主也是这么过滤的：
-      // 点到别处之后它就该消失，否则同一个目录下会堆出一排同名的「新会话」。
-      const visible = sessions.filter((sess) => !sess.blank || `${server.id}:${sess.id}` === activeSession);
-      if (visible.length === 0) continue;
-      // 三级：电脑 → 工作区 → 会话。工作区把会话包进 .drawer-sess，右侧竖线把层级钉住。
-      // 工作区那一行可点：收起/展开自己下面那批会话（计数留在行上，别像是"会话没了"）。
-      const wsKey = `${server.id}:${ws.id || ws.path || ws.title || ''}`;
-      const folded = foldedWs.has(wsKey);
-      // 折叠态只切 class，不整表重建：会话容器始终建好，收起时由 CSS 整块隐藏。
-      const head = el('button', {
-        class: `drawer-ws${folded ? ' fold' : ''}`,
-        type: 'button',
-        'aria-expanded': folded ? 'false' : 'true',
-        title: folded ? '展开这个项目' : '收起这个项目',
-        onclick: () => toggleWsFold(wsKey, head, list),
-      },
-        el('span', { class: 'ws-car', 'aria-hidden': 'true' }),
-        el('span', { class: 'dz-folder' }),
-        el('span', { class: 'ws-name', text: ws.title || ws.path || '工作区' }),
-        el('span', { class: 'cnt', text: String(visible.length) }),
-      );
-      group.append(head);
-      const list = el('div', { class: `drawer-sess${folded ? ' fold' : ''}` });
-      group.append(list);
-      for (const sess of visible) {
-        // 空标题时不要画 session-<uuid>：那是内部标识，不是给用户看的名字。
-        const rawTitle = sess.displayTitle || sess.title || '';
-        const title = sess.untitled || !rawTitle || rawTitle === sess.id ? '新会话' : rawTitle;
-        const key = `${server.id}:${sess.id}`;
-        const model = modelLine(sess.model);
-        list.append(el('button', {
-          class: `drawer-session${sess.running ? ' running' : ''}${key === activeSession ? ' cur' : ''}`,
-          type: 'button',
-          title: sess.model ? `${title} · ${sess.model.model}` : title,
-          onclick: () => pickSession(server, sess),
-        },
-          el('span', { class: 'sdot' }),
-          el('span', { class: 'body' },
-            el('span', { class: 'title', text: title }),
-            model,
-          ),
-        ));
-        rendered += 1;
+      document.body.classList.remove('drawer-open');
+      if (mask) mask.hidden = true;
+      const trigger = $('#footDrawer');
+      if (trigger) trigger.setAttribute('aria-expanded', 'false');
+      if (drawer) {
+        clearTimeout(drawerHideTimer);
+        drawerHideTimer = setTimeout(() => { drawer.hidden = true; }, 180);
       }
     }
-    if (workspaces.length > 0 && !offline) {
-      // 有工作区但一条会话都没画出来（全是空会话/已归档）时给一句解释。
-      // 离线时横幅已经说明状态，不再叠一句空态。
-      if (group.children.length === 1) group.append(el('p', { class: 'drawer-empty', text: '还没有可显示的会话' }));
-    }
-  }
+  },
 
-  if (rendered === 0 && !frag.querySelector('.drawer-empty') && !frag.querySelector('.drawer-err')) {
-    frag.append(el('p', { class: 'drawer-empty', text: '还没有可显示的会话（已归档的不在这里）' }));
-  }
-  // 离屏构建完一次性挂载：不再每建一个节点就触发一次 live DOM 重排。
-  body.replaceChildren(frag);
-}
+  setPanelOpen: () => { /* 浮窗开合是共享 JS 的内部状态，本地页无需额外桥 */ },
+  setSingleWindow: () => {
+    if (overviewLabels.length) void toggleOverview();
+    if (splitLabels.length) void toggleSplit();
+  },
+  splitScreen: () => { if (!splitLabels.length) void toggleSplit(); },
+  overview: () => { if (!overviewLabels.length) void toggleOverview(); },
+  toggleSidebar: () => { setNote('本地页没有 DSH 侧栏', false); },
+  toggleRightbar: () => { setNote('本地页没有 DSH 右侧栏', false); },
+  toggleOrientation: () => { setNote('桌面端不支持横竖屏切换', false); },
+  showToast: (text) => setNote(text || ''),
+  newSession: () => { setNote('新建会话请在 DSH 里操作', false); },
+  archiveSession: () => { setNote('归档请在 DSH 里操作', false); },
+  markActioned: () => { /* 本地页没有待查看标记，安全空实现 */ },
+  handleGoalAction: (action) => { setNote('目标操作暂不可用：' + action, false); },
+  showHeartbeat: (serverId) => {
+    const st = statusMap[serverId];
+    const samples = Array.isArray(st && st.beat) ? st.beat : [];
+    if (!samples.length) { setNote('这台电脑暂时没有心跳采样', false); return; }
+    const last = samples[samples.length - 1];
+    setNote(`心跳：${last.ms == null ? '不通' : last.ms + ' ms'} · ${samples.length} 个采样`, false);
+  },
+  openAgentSession: (parentSessionId, agentId) => {
+    const s = servers.find((x) => `${x.id}:${parentSessionId}` === activeSession) || servers[0];
+    if (s) void pickSession(s, { id: agentId });
+    else setNote('子代理会话暂不可用', false);
+  },
+  getLive: () => null,  // 桌面本地页暂无 LIVE 同源数据源，预留安全默认
+};
 
+// 挂载共享抽屉：#drawer 同时是兼容容器与共享根。
+const drawerRoot = $('#drawer');
+if (drawerRoot) drawerRoot.hidden = false;
+Drawer.mount(drawerHost, drawerRoot);
 function openDrawer() {
-  // 先撤掉待执行的隐藏：180ms 内关→开时不撤销，rAF 加 .open 后会被旧定时器设 hidden。
-  clearTimeout(drawerHideTimer);
-  // 安卓上如果原生壳接管了抽屉，按钮要转给它；没接管（0.3.92 起默认交回页面）
-  // 桥会返回 false，这时继续往下开页面自己那一份，否则就是「点了没反应」。
+  // 原生壳接管时仍转给原生；未接管则统一走共享抽屉的开合。
   if (window.PocketUI && window.PocketUI.openDrawer) {
     try {
       if (window.PocketUI.openDrawer() === true) return;
-    } catch (e) { /* 桥坏了，退回本地抽屉 */ }
+    } catch (e) { /* 桥坏了，退回共享抽屉 */ }
   }
-  const drawer = $('#drawer');
-  const mask = $('#drawerMask');
-  if (!drawer) return;
-  drawer.hidden = false;
-  mask.hidden = false;
-  // 原生左边缘接管条调它（与远程页同名，壳只认这个名字）。
   window.__pocketOpenDrawer = openDrawer;
   window.__pocketCloseDrawer = closeDrawer;
-  // 推送式：正文（顶栏 / 视图 / 底栏）整体右移让出抽屉的位置，由 CSS 的
-  // body.drawer-open 驱动；遮罩只是透明的「点外面关掉」命中区，不压暗。
-  document.body.classList.add('drawer-open');
-  // 抽屉一开就说明用户要自己选，别让启动时的自动续会话把他拽走
-  cancelAutoResume();
-  // Android 的系统返回由 MainActivity.kt 的 OnBackPressedCallback 接管：它得知道抽屉开着，
-  // 才会把「返回」消费成「关抽屉」。iOS / 桌面没有这颗桥，缺桥时静默跳过。
   try { window.PocketUI && window.PocketUI.setDrawerOpen(true); } catch (e) { /* 没有原生桥 */ }
-  const trigger = $('#footDrawer');
-  if (trigger) trigger.setAttribute('aria-expanded', 'true');
-  // 下一帧再加 .open：hidden 上的 transition 不会触发，直接开会「跳」出来
-  requestAnimationFrame(() => drawer.classList.add('open'));
-  renderDrawer();
+  Drawer.setOpen(true);
   // 打开才拉一次：抽屉没人看时不打扰任何机器
-  const gen = ++sessionsGen;
-  invoke('sessions_refresh').then((payload) => {
-    if (applySessions(payload, gen)) renderDrawer();
-  }).catch(() => { /* 拉不到就显示上一份缓存 */ });
+  drawerHost.refreshSessions();
 }
-
 function closeDrawer() {
-  const drawer = $('#drawer');
-  const mask = $('#drawerMask');
-  if (!drawer) return;
-  drawer.classList.remove('open');
-  document.body.classList.remove('drawer-open');
   try { window.PocketUI && window.PocketUI.setDrawerOpen(false); } catch (e) { /* 没有原生桥 */ }
-  mask.hidden = true;
-  const trigger = $('#footDrawer');
-  if (trigger) trigger.setAttribute('aria-expanded', 'false');
-  // 等过渡结束再 hidden，否则会「唰」地消失。
-  // 存句柄：180ms 内又开抽屉时要取消，否则正文被推开却看不见抽屉（审计 F2）。
-  clearTimeout(drawerHideTimer);
-  drawerHideTimer = setTimeout(() => { drawer.hidden = true; }, 180);
+  Drawer.setOpen(false);
 }
 
 // 原生返回键（MainActivity.kt）关抽屉时调这里：本地页是抽屉的拥有者，
@@ -1582,6 +1366,10 @@ async function startScan() {
 async function showVersion() {
   let v = '0.1.0';
   try { v = await invoke('app_version'); } catch { /* 浏览器里预览时没有 IPC */ }
+  appVersion = v;
+  // 竖条在 mount 时已画过版本：拿到真实版本后同步按钮文字，不必重挂整条抽屉。
+  const railVer = document.querySelector('[data-pocket-rail] .dsh-drawer-rail-version');
+  if (railVer) railVer.textContent = v;
   // 这一行左边是「检查更新」，右边只放版本号本身，别重复写「版本」二字
   $('#verLine').textContent = v;
   $('#updBtn').onclick = (ev) => { ev.preventDefault(); void checkUpdate(true); };
@@ -1817,12 +1605,8 @@ if (window.__TAURI__?.event) {
   window.__TAURI__.event.listen('pocket://status', (e) => {
     statusMap = e.payload ?? {};
     render();
-    // 抽屉里那行线路读数也来自线路状态：只重画主列表的话，切网后抽屉
-    // 会一直停在旧读数（抽屉重画以前只挂 pocket://sessions，最多等 30 秒）。
-    if ($('#drawer') && !$('#drawer').hidden) {
-      drawerSigCache = '';   // 线路状态不进 drawerSig，强制重建一次
-      renderDrawer();
-    }
+    // 共享抽屉只更新机器行的线路与心跳，不整列重建。
+    Drawer.updateStatus(statusMap);
     kickFallback();
   });
   // 连接过程的每一步（探测内网 / 内网不通 / 探测公网 / 正在打开）
@@ -1851,8 +1635,7 @@ if (window.__TAURI__?.event) {
   // 抽屉数据：Rust 每 10 秒聚合一次各机器的插件快照，内容变了才推；抽屉开着就重画
   window.__TAURI__.event.listen('pocket://sessions', (e) => {
     // SSE 是服务端实时推送，比任何在途的 refresh 回包都新：用最大代次覆盖。
-    applySessions(e.payload, ++sessionsGen);
-    if ($('#drawer') && !$('#drawer').hidden) renderDrawer();
+    if (applySessions(e.payload, ++sessionsGen)) Drawer.update(sessionsData);
   });
 }
 
@@ -1880,12 +1663,7 @@ $('#settingsBack')?.addEventListener('click', closeSettings);
 $('#drawerSettings')?.addEventListener('click', openSettings);
 $('#footDrawer')?.addEventListener('click', toggleDrawer);
 $('#drawerMask')?.addEventListener('click', closeDrawer);
-$('#drawerClean')?.addEventListener('click', () => {
-  const gen = ++sessionsGen;
-  invoke('sessions_refresh').then((payload) => {
-    if (applySessions(payload, gen)) renderDrawer();
-  }).catch(() => {});
-});
+$('#drawerClean')?.addEventListener('click', () => drawerHost.refreshSessions());
 // 手动翻面日夜：写 html 属性覆盖，系统主题一变立刻撤掉，重新跟随系统。
 // 本地页的页面本身不重载，只换 CSS 变量；远程 DSH 页不在这里碰。
 const themeMQ = window.matchMedia?.('(prefers-color-scheme: dark)');
@@ -1909,7 +1687,7 @@ themeMQ?.addEventListener?.('change', () => {
 // Esc：先收抽屉，再收设置页（手机外接键盘 / 桌面端调试都能用）。
 document.addEventListener('keydown', (e) => {
   if (e.key !== 'Escape') return;
-  if ($('#drawer') && !$('#drawer').hidden) { closeDrawer(); return; }
+  if ($('#drawer') && $('#drawer').classList.contains('is-open')) { closeDrawer(); return; }
   if ($('#settings') && !$('#settings').hidden) closeSettings();
 });
 

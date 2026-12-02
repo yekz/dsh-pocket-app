@@ -31,7 +31,9 @@ Rust lib.rs ──JNI──▶ Kotlin 原生壳
 
 | 位置 | 职责 | 不要做的事 |
 | --- | --- | --- |
-| `app/index.html`、`app/src/` | 桌面本地页：会话页、设置页、工作区抽屉 | 不实现业务状态 |
+| `app/index.html`、`app/src/` | 桌面本地页：会话页、设置页；挂载共享抽屉资产 | 不另写一套抽屉渲染，不实现业务状态 |
+| `app/src/drawer/` | 桌面共享抽屉资产：左侧竖条、工作区抽屉、底栏、底栏浮窗的唯一真源。本地页 import；远程页经 `include_str!` 内联同一份 | 不重算业务状态；adapter 只提供取数与动作 |
+| `design/desktop-left-rail/` | 桌面左侧竖条设计稿（落后于 Kotlin 实现，仅布局参考） | 不当功能真源 |
 | `app/src-tauri/src/lib.rs` | Rust 业务真源：持久化、探活、选线、会话聚合、布局裁决 | 不在 Kotlin 里复制第二份 |
 | `app/src-tauri/src/line.rs` | 三条线路的统一抽象：内网 / 中转 / Tailcat | 不在页面里猜线路结构 |
 | `app/src-tauri/src/native_bridge.rs` | JNI 桥：`shell.*` 命令与 `onEvent` 事件 | 不新增免认证入口 |
