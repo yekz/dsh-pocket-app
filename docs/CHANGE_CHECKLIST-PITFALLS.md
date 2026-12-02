@@ -240,6 +240,8 @@
 
 **第二次（2026-12-01，mac 4.0.1 桌面首启）**：现象同上，报错换成 `list_servers not allowed. Permissions associated with this command: remote-embed-panel`。`capabilities/default.json` 只留 `core:default` / `opener:default`，自定义命令一条都没授予；`permissions/remote-embed.toml` 的注释误判「本地页命令按 Tauri 默认行为可达」。Rust 侧 4 秒兜底 show 让静态页照常显示，更容易误判成样式问题。判据：dev 页挂全局 error 监听即可读到这条授权错误；守卫 `desktop_capability_grants_app_commands` 钉住 capability。姿势：Tauri 2 自定义命令必须显式授予；启动期 `await refresh()` 包 try/catch，按钮绑定不要排在 await 之后。
 
+**第三次（2026-12-02，mac 4.0.3 点更新）**：报错 `下载或校验失败：Command plugin:updater|check not allowed by ACL`。commit `17a5a214` 注册了 `tauri_plugin_updater` 并让前端调用 `check`，但没有给 capability 授权；`capabilities/default.json` 仍只有 `core:default` / `opener:default` / `remote-embed-panel`。判据：错误串直接点名 `plugin:updater|check`；`acl-manifests.json` 的 `updater` 默认权限含 `allow-check` / `allow-download` / `allow-install` / `allow-download-and-install`。姿势：启用任何 Tauri 插件时同步配置 capability；桌面端更新用 `updater:default`，守卫 `desktop_capability_grants_updater_commands` 钉住这条配置。
+
 ### 5.6 用 headless Chrome 截图验收手机版式，看到「右侧被切」
 
 - **现象**：`--headless --window-size=390,844 --screenshot=...` 截出来的图，卡片右边、胶囊、动作按钮全被切掉，看起来像布局溢出；量 DOM 却报 `vw=500 sw=500`。
