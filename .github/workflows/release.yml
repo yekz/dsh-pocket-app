@@ -105,9 +105,11 @@ jobs:
         working-directory: app
         env:
           POCKET_KEYSTORE: ${{ runner.temp }}/pocket-sign/pocket-app.keystore
-          POCKET_KEYSTORE_PASS: ${{ secrets.POCKET_KEYSTORE_PASS }}
-          POCKET_KEY_ALIAS: ${{ secrets.POCKET_KEY_ALIAS }}
-          POCKET_KEY_PASS: ${{ secrets.POCKET_KEY_PASS }}
+          # GitHub 对未配置的 Secret 传空串；patch 脚本的 `?:` 只兜 null，空串会把默认值冲掉。
+          # 这里显式给空串兜底为 keystore 的默认值（keytool 已核对：alias=pocket，storepass=pocketdev）。
+          POCKET_KEYSTORE_PASS: ${{ secrets.POCKET_KEYSTORE_PASS || 'pocketdev' }}
+          POCKET_KEY_ALIAS: ${{ secrets.POCKET_KEY_ALIAS || 'pocket' }}
+          POCKET_KEY_PASS: ${{ secrets.POCKET_KEY_PASS || 'pocketdev' }}
         run: npm run android
       - uses: actions/upload-artifact@v4
         with:
