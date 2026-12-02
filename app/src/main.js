@@ -562,6 +562,13 @@ function persistFoldedWs() {
 /** 当前应用版本：从 Rust 取一次，共享竖条版本键直接读这个缓存。 */
 let appVersion = '0.1.0';
 
+// 自动续会话的取消开关。必须在使用它的 adapter.setDrawerOpen 之前声明：
+// Drawer.mount() 会尽职地回调 setDrawerOpen(true) 打开抽屉，那时若这两个 let
+// 还在 TDZ 里，cancelAutoResume() 会抛「Cannot access before initialization」，
+// 导致 mount 中断、后续 click 事件委托没绑上——表现就是整条抽屉点了没反应。
+let autoResumeTimer = 0;
+let autoResumeCancelled = false;
+
 // 共享抽屉与本地页之间的 adapter。所有动作走已有实现，没有后端能力的方法
 // 留安全空实现（toast 提示），不在共享 JS 里拼地址或重算业务状态。
 const drawerHost = {
@@ -594,7 +601,7 @@ const drawerHost = {
   },
   openSettings,
   openUpdate: () => { void checkUpdate(true); },
-  setTheme: () => { $('#drawerTheme')?.click(); },
+  setTheme: () => { toggleTheme(); },
   chooseColor: () => { setNote('选色入口在设置页', false); },
   // 开合：共享 JS 通过 setDrawerOpen 回调本地页，保持正文位移与按钮状态同步。
   setDrawerOpen: (open) => {
@@ -912,8 +919,6 @@ function closeSettings() {
 
 /** 启动时的「自动续上次会话」可以被用户打断：他一点抽屉或设置，就不再把他拽回去。
  *  没有这个开关时会出现「点了设置，过几百毫秒又被自动续会话顶回会话页」。 */
-let autoResumeTimer = 0;
-let autoResumeCancelled = false;
 function cancelAutoResume() {
   autoResumeCancelled = true;
   if (autoResumeTimer) {
@@ -1667,7 +1672,10 @@ $('#drawerClean')?.addEventListener('click', () => drawerHost.refreshSessions())
 // 手动翻面日夜：写 html 属性覆盖，系统主题一变立刻撤掉，重新跟随系统。
 // 本地页的页面本身不重载，只换 CSS 变量；远程 DSH 页不在这里碰。
 const themeMQ = window.matchMedia?.('(prefers-color-scheme: dark)');
-$('#drawerTheme')?.addEventListener('click', () => {
+// 手动翻面日夜：写 html 属性覆盖，系统主题一变立刻撤掉，重新跟随系统。
+// 提成了函数：共享竖条的主题键走 adapter.setTheme 直接调它，不再依赖
+// #drawerTheme 这个已被共享抽屉渲染替换掉的元素。
+function toggleTheme() {
   const root = document.documentElement;
   // 没有覆盖时取系统当前值当起点，再翻面。否则在深色系统里第一次点会写成 dark，
   // 画面纹丝不动，用户以为按钮坏了。
@@ -1676,11 +1684,14 @@ $('#drawerTheme')?.addEventListener('click', () => {
     : Boolean(themeMQ?.matches);
   root.dataset.themeOverride = current ? 'light' : 'dark';
   const svg = $('#drawerTheme svg');
-  const dark = root.dataset.themeOverride === 'dark';
-  svg?.querySelector('.theme-sun-core')?.setAttribute('style', dark ? 'display:none' : '');
-  svg?.querySelector('.theme-sun-rays')?.setAttribute('style', dark ? 'display:none' : '');
-  svg?.querySelector('.theme-moon')?.setAttribute('style', dark ? '' : 'display:none');
-});
+  if (svg) {
+    const dark = root.dataset.themeOverride === 'dark';
+    svg?.querySelector('.theme-sun-core')?.setAttribute('style', dark ? 'display:none' : '');
+    svg?.querySelector('.theme-sun-rays')?.setAttribute('style', dark ? 'display:none' : '');
+    svg?.querySelector('.theme-moon')?.setAttribute('style', dark ? '' : 'display:none');
+  }
+}
+$('#drawerTheme')?.addEventListener('click', toggleTheme);
 themeMQ?.addEventListener?.('change', () => {
   delete document.documentElement.dataset.themeOverride;
 });

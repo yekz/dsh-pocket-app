@@ -18,6 +18,46 @@
   --dsh-drawer-rail-width: 70px;
 }
 
+/* 深色主题：与主页面 style.css 同一套触发条件（系统偏好 + 手动覆盖）。 */
+@media (prefers-color-scheme: dark) {
+  html:not([data-theme-override]) {
+    --dsh-drawer-paper: #1f1f1f;
+    --dsh-drawer-rail: #191919;
+    --dsh-drawer-ink: #fdfdfd;
+    --dsh-drawer-muted: #9a9395;
+    --dsh-drawer-line: rgba(255,255,255,.12);
+    --dsh-drawer-clay: #d97757;
+    --dsh-drawer-clay-deep: #e08a67;
+    --dsh-drawer-clay-wash: rgba(217,119,87,.18);
+    --dsh-drawer-lan: #7ee787;
+    --dsh-drawer-lan-deep: #7ee787;
+  }
+}
+html[data-theme-override="dark"] {
+  --dsh-drawer-paper: #1f1f1f;
+  --dsh-drawer-rail: #191919;
+  --dsh-drawer-ink: #fdfdfd;
+  --dsh-drawer-muted: #9a9395;
+  --dsh-drawer-line: rgba(255,255,255,.12);
+  --dsh-drawer-clay: #d97757;
+  --dsh-drawer-clay-deep: #e08a67;
+  --dsh-drawer-clay-wash: rgba(217,119,87,.18);
+  --dsh-drawer-lan: #7ee787;
+  --dsh-drawer-lan-deep: #7ee787;
+}
+html[data-theme-override="light"] {
+  --dsh-drawer-paper: #f0eee6;
+  --dsh-drawer-rail: #e9e6dc;
+  --dsh-drawer-ink: #141413;
+  --dsh-drawer-muted: #6f6b62;
+  --dsh-drawer-line: #ded9cd;
+  --dsh-drawer-clay: #c96f4a;
+  --dsh-drawer-clay-deep: #8f4527;
+  --dsh-drawer-clay-wash: #f6dfd3;
+  --dsh-drawer-lan: #3f7a5a;
+  --dsh-drawer-lan-deep: #2f6247;
+}
+
 .dsh-drawer-root {
   width: var(--dsh-drawer-width);
   max-width: 100vw;

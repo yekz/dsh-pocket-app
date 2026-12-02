@@ -660,18 +660,9 @@ function renderEmptyState(host, snap) {
     return '<div class="dsh-drawer-empty">' + skeletons + '</div>';
   }
   if (servers.length === 0 && !pending) {
-    return '<div class="dsh-drawer-empty">' +
-      '<svg class="dsh-drawer-empty-art" viewBox="0 0 168 132" fill="none" aria-hidden="true">' +
-      '<rect x="24" y="16" width="120" height="82" rx="10" fill="var(--dsh-drawer-paper)" stroke="var(--dsh-drawer-line)" stroke-width="2"/>' +
-      '<path d="M24 38h120" stroke="var(--dsh-drawer-line)" stroke-width="2"/>' +
-      '<circle cx="38" cy="27" r="3" fill="var(--dsh-drawer-clay)"/><circle cx="50" cy="27" r="3" fill="var(--dsh-drawer-line)"/><circle cx="62" cy="27" r="3" fill="var(--dsh-drawer-line)"/>' +
-      '<rect x="42" y="52" width="52" height="8" rx="4" fill="var(--dsh-drawer-line)"/>' +
-      '<rect x="42" y="68" width="80" height="8" rx="4" fill="var(--dsh-drawer-line)"/>' +
-      '<circle cx="118" cy="86" r="24" fill="var(--dsh-drawer-clay)"/>' +
-      '<path d="M118 76v20M108 86h20" stroke="var(--dsh-drawer-paper)" stroke-width="3" stroke-linecap="round"/></svg>' +
-      '<p class="dsh-drawer-empty-title">还没有打开的会话</p>' +
-      '<p class="dsh-drawer-empty-sub">先去设置页添加一台电脑，再用工作区选一条会话。</p>' +
-      '<button type="button" class="dsh-drawer-empty-btn" data-dsh-drawer-action="settings">去设置添加电脑</button></div>';
+    // 桌面本地页中央已有完整空态（插画 + 去设置添加电脑）。抽屉里只留一句轻提示，
+    // 不再重复整块空态与按钮——否则用户会看到两个「还没有打开的会话」。
+    return '<p class="dsh-drawer-empty-hint">还没有电脑，去设置添加</p>';
   }
   return '';
 }
@@ -888,6 +879,9 @@ var lastGestureRow = null;
 
 function rootClick(event) {
   var target = event.target;
+  // 某些 WebView/自动化点击会把 target 落在文本节点（nodeType 3）上，它没有 closest()。
+  // 回退到父元素，否则整个事件委托静默失效——按钮看着能点但什么都不做。
+  if (target && target.nodeType === 3) target = target.parentElement;
   var archive = target && target.closest ? target.closest('[data-dsh-drawer-archive]') : null;
   if (archive && event) { event.stopPropagation && event.stopPropagation(); return dispatchAction(drawerHost, 'archive', archive); }
   var el = target && target.closest ? target.closest('[data-dsh-drawer-fold],[data-dsh-drawer-server-fold],[data-dsh-drawer-session],[data-dsh-drawer-action],[data-dsh-drawer-layout],[data-tab],[data-tree-id],[data-node-id]') : null;
@@ -1178,9 +1172,11 @@ function renderFoot() {
 }
 
 function renderLive() {
-  if (!liveSnapshot) return;
+  // 底栏是常驻 UI，不能因为没有 LIVE 投影就整条不画——桌面本地页本来就没有
+  // LIVE 同源数据源（adapter.getLive 返回 null），那样底栏会永远空白、工作区键
+  // 与胶囊都点不到。用空快照照常画底栏；浮窗没有数据时保持关闭即可。
   renderFoot();
-  renderPanel();
+  if (liveSnapshot) renderPanel();
   if (mounted) renderIfChanged(true);
 }
 
