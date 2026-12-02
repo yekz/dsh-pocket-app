@@ -457,7 +457,7 @@ html[data-theme-override="light"] {
 .segbar-active { margin: 2px 0 0; }
 
 /* 底栏：工具键 + 数字 + 胶囊 */
-.dsh-drawer-footbar-row { height: 40px; display: flex; align-items: center; gap: 6px; padding: 0 8px; background: var(--dsh-drawer-live-surface); color: var(--dsh-drawer-live-ink); font-family: var(--dsh-drawer-live-sans); }
+.dsh-drawer-footbar-row { height: 100%; display: flex; align-items: center; gap: 6px; padding: 0 8px; background: var(--dsh-drawer-live-surface); color: var(--dsh-drawer-live-ink); font-family: var(--dsh-drawer-live-sans); }
 .dsh-drawer-gear { width: 38px; height: 38px; display: grid; place-items: center; border: 0; border-radius: 10px; background: none; color: var(--dsh-drawer-live-faint); cursor: pointer; font-size: 15px; }
 .dsh-drawer-gear:hover { background: var(--dsh-drawer-live-clay-wash); color: var(--dsh-drawer-live-clay); }
 .dsh-drawer-active-num { font: 11px/1 var(--dsh-drawer-live-mono); color: var(--dsh-drawer-live-faint); }

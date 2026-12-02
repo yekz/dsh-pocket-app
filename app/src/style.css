@@ -552,6 +552,29 @@ body.drawer-open .page { transform: translateX(var(--drawer-w)); }
   body.drawer-open .topbar,
   body.drawer-open .page { transform: translateX(calc(var(--drawer-w) + var(--dsh-drawer-rail-width, 70px))); }
 }
+
+/* 桌面四件套定位：竖条在最左 70px，抽屉紧随其后，正文与底栏让开两者。
+   竖条与抽屉原先都 left:0 互相盖住；底栏横跨整窗；这就是层级全乱的根因。 */
+@media (min-width: 760px) {
+  :root { --dsh-rail: var(--dsh-drawer-rail-width, 70px); --dsh-drawer: var(--dsh-drawer-width, 300px); }
+  .pocket-rail { left: 0 !important; }
+  #drawer.dsh-drawer-root { left: var(--dsh-rail) !important; width: var(--dsh-drawer) !important; }
+  /* 正文只平移 .topbar 与 .page：#drawer 是 #app 的子元素，transform #app 会把
+     抽屉一起带走（实测抽屉被推到 x=440 压住正文），所以绝不能动 #app 本身。 */
+  .topbar, .page { transition: transform .2s ease, width .2s ease; }
+  body.drawer-open .topbar, body.drawer-open .page { transform: translateX(calc(var(--dsh-rail) + var(--dsh-drawer))) !important; }
+  body:not(.drawer-open) .topbar, body:not(.drawer-open) .page { transform: translateX(var(--dsh-rail)) !important; }
+  .topbar, .page { width: calc(100% - var(--dsh-rail)) !important; margin-left: 0 !important; margin-right: 0 !important; }
+  body.drawer-open .topbar, body.drawer-open .page { width: calc(100% - var(--dsh-rail) - var(--dsh-drawer)) !important; }
+  /* .page 不再用 max-width + margin auto 居中：三栏下面内容区自己定位，
+     否则在 1280 宽的父容器里会算出 185px 的居中偏移，把内容推到抽屉后面。 */
+  .page { max-width: none !important; }
+  .pocket-footbar { left: var(--dsh-rail) !important; width: calc(100% - var(--dsh-rail)) !important; }
+  body.drawer-open .pocket-footbar { left: calc(var(--dsh-rail) + var(--dsh-drawer)) !important; width: calc(100% - var(--dsh-rail) - var(--dsh-drawer)) !important; }
+  .pocket-live-panel { left: var(--dsh-rail) !important; }
+  body.drawer-open .pocket-live-panel { left: calc(var(--dsh-rail) + var(--dsh-drawer)) !important; }
+  /* 正文平移由上面的 .topbar/.page 规则统一承担。 */
+}
 /* 透明命中层：只剩「点抽屉外面关掉」的作用，不产生灰层。
    z-index 低于抽屉、高于正文，所以点被推出去的正文也是关抽屉。 */
 .drawer-mask { position: fixed; inset: 0; background: transparent; z-index: 40; }

@@ -51,6 +51,14 @@ function caps(host) {
   return (host && host.capabilities) || {};
 }
 
+// 底栏图标：与远端注入底栏同一套 15px 线性 SVG，不用字符（☰/▤/▥/⟳），
+// 字符在不同平台字形不一致，看起来像随手画的。
+var BAR_ICONS = {
+  drawer: '<svg width="15" height="15" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.7" stroke-linecap="round" stroke-linejoin="round"><path d="M4 6h16M4 12h16M4 18h16"/></svg>',
+  menu: '<svg width="15" height="15" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.7" stroke-linecap="round" stroke-linejoin="round"><rect x="3" y="4" width="18" height="16" rx="2"/><path d="M9 4v16"/></svg>',
+  panel: '<svg width="15" height="15" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.7" stroke-linecap="round" stroke-linejoin="round"><rect x="3" y="4" width="18" height="16" rx="2"/><path d="M15 4v16"/></svg>'
+};
+
 function safeStoreGet(host, key) {
   var f = fn(host, 'getCollapsed');
   if (f) {
@@ -667,12 +675,9 @@ function renderEmptyState(host, snap) {
   return '';
 }
 function renderFooter(host) {
-  var cap = caps(host);
-  var parts = ['<div class="dsh-drawer-footer">'];
-  parts.push('<button type="button" class="dsh-drawer-foot" data-dsh-drawer-action="refresh">刷新</button>');
-  parts.push('<button type="button" class="dsh-drawer-foot" data-dsh-drawer-action="settings">设置</button>');
-  parts.push('</div>');
-  return parts.join('');
+  // 抽屉底部不再放「刷新 / 设置」：刷新在竖条、设置在竖条与底栏都有，
+  // 这里再放一份就是三处重复入口。
+  return '';
 }
 
 function renderRail(host) {
@@ -1153,9 +1158,9 @@ function renderFoot() {
   footRoot.innerHTML = segmentBarMarkup(segs, total,
       task ? numValue(task, 'completed', 0) : 0, task ? numValue(task, 'inProgress', 0) : 0, 'segbar-foot') +
     '<div class="dsh-drawer-footbar-row">' +
-    '<button type="button" class="dsh-drawer-gear" data-dsh-drawer-action="toggleDrawer" aria-label="工作区">☰</button>' +
+    '<button type="button" class="dsh-drawer-gear" data-dsh-drawer-action="toggleDrawer" aria-label="工作区" title="工作区">' + BAR_ICONS.drawer + '</button>' +
     (activeCount > 0 ? '<span class="dsh-drawer-active-num">' + activeCount + '</span>' : '') +
-    '<button type="button" class="dsh-drawer-gear" data-dsh-drawer-action="toggleSidebar" aria-label="侧边栏">▤</button>' +
+    '<button type="button" class="dsh-drawer-gear" data-dsh-drawer-action="toggleSidebar" aria-label="侧边栏" title="侧边栏">' + BAR_ICONS.menu + '</button>' +
     '<span class="dsh-drawer-grow"></span>' +
     '<button type="button" class="dsh-drawer-capsule" data-dsh-drawer-action="togglePanel" aria-expanded="' + (panelOpen ? 'true' : 'false') + '">' +
     (live && (live.timeline || {}).activeTreeTitle ? '<span class="dsh-drawer-capsule-title">' + escapeHtml(live.timeline.activeTreeTitle) + '</span>' : '') +
@@ -1165,8 +1170,7 @@ function renderFoot() {
     (live && numValue(live, 'agentTotal', 0) > 0 ? '<span class="dsh-drawer-capsule-agent">子代理 ' + numValue(live, 'agentRunning', 0) + '/' + numValue(live, 'agentTotal', 0) + '</span>' : '') +
     '</span></button>' +
     '<span class="dsh-drawer-grow"></span>' +
-    '<button type="button" class="dsh-drawer-gear" data-dsh-drawer-action="toggleRightbar" aria-label="右侧栏">▥</button>' +
-    '<button type="button" class="dsh-drawer-gear" data-dsh-drawer-action="toggleOrientation" aria-label="切换横竖屏">⟳</button>' +
+    '<button type="button" class="dsh-drawer-gear" data-dsh-drawer-action="toggleRightbar" aria-label="右侧栏" title="右侧栏">' + BAR_ICONS.panel + '</button>' +
     '</div>';
   footRoot.classList.toggle('is-open', panelOpen);
 }
