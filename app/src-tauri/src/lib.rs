@@ -7427,21 +7427,27 @@ fn report_stage_bounds(app: AppHandle, state: tauri::State<'_, Shared>, x: f64, 
     drop(st);
     // 抽屉开合会改变内容区宽度：上报新矩形后立刻重定位当前单屏的远程 webview。
     // 只存值不重排的话，内容区 webview 仍是旧宽度，右侧留白或盖住抽屉。
-    let layout = {
-        let st = state.lock().unwrap_or_else(|e| e.into_inner());
-        (!st.split.is_empty(), !st.overview.is_empty())
-    };
-    if layout.0 || layout.1 { return; } // 分屏/全览格由各自的布局负责
-    let app2 = app.clone();
-    let shared2 = state.inner().clone();
-    std::thread::spawn(move || {
-        for (label, view) in app2.webviews() {
-            if !label.starts_with("pocket-") || is_overview_label(&label) { continue; }
-            let (sx, sy, sw, sh) = stage_rect(&app2, &shared2);
-            let _ = view.set_position(LogicalPosition::new(sx, sy));
-            let _ = view.set_size(LogicalSize::new(sw, sh));
-        }
-    });
+    // stage_rect / LogicalPosition / Webview::set_position 只存在于桌面端；手机只存矩形。
+    #[cfg(desktop)]
+    {
+        let layout = {
+            let st = state.lock().unwrap_or_else(|e| e.into_inner());
+            (!st.split.is_empty(), !st.overview.is_empty())
+        };
+        if layout.0 || layout.1 { return; } // 分屏/全览格由各自的布局负责
+        let app2 = app.clone();
+        let shared2 = state.inner().clone();
+        std::thread::spawn(move || {
+            for (label, view) in app2.webviews() {
+                if !label.starts_with("pocket-") || is_overview_label(&label) { continue; }
+                let (sx, sy, sw, sh) = stage_rect(&app2, &shared2);
+                let _ = view.set_position(LogicalPosition::new(sx, sy));
+                let _ = view.set_size(LogicalSize::new(sw, sh));
+            }
+        });
+    }
+    #[cfg(mobile)]
+    let _ = &app;
 }
 
 /// 桌面本地壳的固定尺寸（与 app/src/style.css 的竖条 70px / 底栏 64px 同口径）。
@@ -10232,6 +10238,7 @@ pub fn run() {
                     std::thread::sleep(Duration::from_millis(1500));
                     if let Some(w) = handle.get_window("main") {
                         let _ = w.show();
+                        #[cfg(desktop)]
                         let _ = w.unminimize();
                         let _ = w.set_focus();
                     }
@@ -10273,21 +10280,25 @@ pub fn run() {
             // 远程页加载完成（可能重建过 webview）后强制重铺到会话区。
             // 分屏/全览格由各自的布局负责，这里只处理单屏格。
             // set_position 在 page-load 回调线程会死锁，丢到后台线程。
-            let label = webview.label().to_string();
+            // 重铺只涉及桌面的子 WebView；手机原生壳没有这套布局。
+            #[cfg(desktop)]
             {
-                let st = shared.lock().unwrap_or_else(|e| e.into_inner());
-                let in_layout = st.split.iter().any(|l| *l == label)
-                    || st.overview.iter().any(|c| pending_key(c) == label);
-                if !in_layout {
-                    let app2 = app.clone();
-                    let shared2 = shared.clone();
-                    std::thread::spawn(move || {
-                        if let Some(v) = app2.get_webview(&label) {
-                            let (sx, sy, sw, sh) = stage_rect(&app2, &shared2);
-                            let _ = v.set_position(LogicalPosition::new(sx, sy));
-                            let _ = v.set_size(LogicalSize::new(sw, sh));
-                        }
-                    });
+                let label = webview.label().to_string();
+                {
+                    let st = shared.lock().unwrap_or_else(|e| e.into_inner());
+                    let in_layout = st.split.iter().any(|l| *l == label)
+                        || st.overview.iter().any(|c| pending_key(c) == label);
+                    if !in_layout {
+                        let app2 = app.clone();
+                        let shared2 = shared.clone();
+                        std::thread::spawn(move || {
+                            if let Some(v) = app2.get_webview(&label) {
+                                let (sx, sy, sw, sh) = stage_rect(&app2, &shared2);
+                                let _ = v.set_position(LogicalPosition::new(sx, sy));
+                                let _ = v.set_size(LogicalSize::new(sw, sh));
+                            }
+                        });
+                    }
                 }
             }
             // 先补内建、再画底栏：顺序不能反，底栏脚本本身也可能用到新内建。

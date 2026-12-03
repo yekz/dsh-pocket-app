@@ -3710,3 +3710,39 @@ fn baked_update_url_is_non_empty_https() {
         "UPDATE_URL 必须是 https 地址"
     );
 }
+
+/// 桌面专有 API 漏加 cfg(desktop) 会让 Android 交叉编译报 11 个错（2026-12-04）。
+/// cargo check --target aarch64-linux-android 是真门禁，这里再钉住三处门控不丢。
+#[test]
+fn desktop_only_layout_apis_are_cfg_gated() {
+    let src = include_str!("lib.rs");
+    let cases = [
+        (
+            "fn report_stage_bounds",
+            "/// 桌面本地壳的固定尺寸",
+            "report_stage_bounds 的重排块",
+        ),
+        (
+            "let handle = app.handle().clone();",
+            "Ok(())",
+            "setup 的窗口兜底线程",
+        ),
+        (
+            ".on_page_load(|webview, payload|",
+            "// 先补内建",
+            "on_page_load 的重铺块",
+        ),
+    ];
+    for (start, end, label) in cases {
+        let from = src.find(start).unwrap_or_else(|| panic!("缺少 {label}"));
+        let to = src[from..]
+            .find(end)
+            .map(|i| from + i)
+            .unwrap_or(src.len());
+        let block = &src[from..to];
+        assert!(
+            block.contains("#[cfg(desktop)]"),
+            "{label} 必须有 #[cfg(desktop)]，否则 Android 交叉编译失败"
+        );
+    }
+}

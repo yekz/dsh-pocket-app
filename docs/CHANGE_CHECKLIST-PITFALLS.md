@@ -495,3 +495,10 @@
 - **根因**：桌面有两套抽屉实现——本地页 `#drawer`（index.html + main.js）与远程注入 `#__pocket_drawer`（lib.rs REMOTE_FACADE_JS），物理上分别是主 WebView 与子 WebView 的 DOM，无法直接共享代码。2026-11-14 的 d4280988 选择「两份实现、视觉逐字对齐」而非合并。之后 89d5479f 给本地抽屉加了日夜切换，远程那份没跟上，就漂移出按钮数差异。设计稿也参与误导：V3 与 desktop-left-rail 都落后于 Kotlin 实现，按稿对齐会漏掉大量功能。
 - **判据**：本地 `#drawer` 与远程 `#__pocket_drawer` 各有一套渲染代码；点会话前后底栏按钮数不同；守卫只钉单一实现时漂移不会被发现。
 - **姿势**：桌面统一到一个共享资产 `app/src/drawer/`，本地页 import、远程页用 `include_str!` 内联同一份，渲染逻辑只有一处。功能真源是运行中的 Kotlin（DrawerView/FootBarView/LivePanelView），设计稿只作视觉参考并明确标注落后。新增抽屉功能必须同时更新共享资产与守卫 `control_bar_inlines_shared_drawer_*`；禁止再在 main.js 或 REMOTE_FACADE_JS 里各写一套抽屉渲染。
+
+### 5.39 桌面布局代码漏 cfg 门控，Android CI 报 11 个错
+
+- **现象**：4.0.4 推 tag 后 CI 的 Android job 在 `cargo build --target aarch64-linux-android` 挂掉，报 `stage_rect` 未找到、`LogicalPosition` / `LogicalSize` 未声明、`Webview::set_position` / `set_size`、`Window::unminimize` 方法不存在共 11 个错。本机 `cargo test --lib` 与 `npm run build` 全绿，完全看不出来。
+- **根因**：桌面端新增的 `report_stage_bounds` 重排块、`setup` 的窗口兜底线程、`on_page_load` 的远程页重铺块用了桌面专有 API，但没加 `#[cfg(desktop)]`。这些函数在 `generate_handler` 里两端都注册，手机目标照样编译；`stage_rect` 与 `LogicalPosition` 本身被 `#[cfg(desktop)]` 挡住，调用方没挡就炸。
+- **判据**：推 tag 前跑 Android 交叉编译门禁（环境变量按发版流程逐行导出）：`cd app/src-tauri && cargo check --target aarch64-linux-android`。Rust 守卫 `desktop_only_layout_apis_are_cfg_gated` 钉住三处门控不丢。CI 的 Android job 红灯时，先跑这条本地复现，不要猜是缓存或 Secret。
+- **姿势**：凡在两端共用的 `.setup()` / `.on_page_load()` / `#[tauri::command]` 里调用 `stage_rect`、`LogicalPosition`、`LogicalSize`、`set_position`、`set_size`、`unminimize`，调用处必须紧邻 `#[cfg(desktop)]`；手机分支只留该做的事（`report_stage_bounds` 仍存矩形）。新增桌面 API 时同步跑交叉编译，别只跑 `cargo test --lib`。
