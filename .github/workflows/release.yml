@@ -159,7 +159,18 @@ jobs:
           version=$(node -p "require('./app/package.json').version")
           hdiutil create -volname "DSH Pocket" -srcfolder "dist/DSH Pocket.app" -ov -format UDZO dist/dsh-pocket-macos-arm64.dmg
           printf "%s\n" "$version" > dist/dsh-pocket-macos-arm64.dmg.version
-          hdiutil verify dist/dsh-pocket-macos-arm64.dmg
+          # create 成功后紧接 verify 在 runner 上偶发 Resource temporarily unavailable。
+          # 保留校验，只做三次退避重试；三次都失败才让 job 红灯。
+          for attempt in 1 2 3; do
+            if hdiutil verify dist/dsh-pocket-macos-arm64.dmg; then
+              break
+            fi
+            if [ "$attempt" -eq 3 ]; then
+              echo "hdiutil verify 连续 3 次失败" >&2
+              exit 1
+            fi
+            sleep $((attempt * 3))
+          done
       - uses: actions/upload-artifact@v4
         with:
           name: pkg-macos

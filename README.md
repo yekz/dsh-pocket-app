@@ -74,9 +74,9 @@
 
 | 平台 | 版本 | 安装包 |
 | --- | --- | --- |
-| Android（arm64） | 4.0.5 | [dsh-pocket-android-arm64.apk](https://github.com/yekz/dsh-pocket-app/releases/download/app-v4.0.5/dsh-pocket-android-arm64.apk) |
-| macOS（Apple Silicon） | 4.0.5 | [dsh-pocket-macos-arm64.dmg](https://github.com/yekz/dsh-pocket-app/releases/download/app-v4.0.5/dsh-pocket-macos-arm64.dmg) |
-| Windows（x64） | 4.0.5 | [dsh-pocket-windows-x64-setup.exe](https://github.com/yekz/dsh-pocket-app/releases/download/app-v4.0.5/dsh-pocket-windows-x64-setup.exe) |
+| Android（arm64） | 4.0.6 | [dsh-pocket-android-arm64.apk](https://github.com/yekz/dsh-pocket-app/releases/download/app-v4.0.6/dsh-pocket-android-arm64.apk) |
+| macOS（Apple Silicon） | 4.0.6 | [dsh-pocket-macos-arm64.dmg](https://github.com/yekz/dsh-pocket-app/releases/download/app-v4.0.6/dsh-pocket-macos-arm64.dmg) |
+| Windows（x64） | 4.0.6 | [dsh-pocket-windows-x64-setup.exe](https://github.com/yekz/dsh-pocket-app/releases/download/app-v4.0.6/dsh-pocket-windows-x64-setup.exe) |
 
 全部 release 见 [GitHub Releases](https://github.com/yekz/dsh-pocket-app/releases)。更新经 Tauri updater 验签。
 

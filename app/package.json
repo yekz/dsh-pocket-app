@@ -1,7 +1,7 @@
 {
   "name": "dsh-pocket-app",
   "private": true,
-  "version": "4.0.5",
+  "version": "4.0.6",
   "dshPocket": {
     "minPlugin": "2.12.11"
   },

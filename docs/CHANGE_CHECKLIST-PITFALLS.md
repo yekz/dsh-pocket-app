@@ -502,3 +502,10 @@
 - **根因**：桌面端新增的 `report_stage_bounds` 重排块、`setup` 的窗口兜底线程、`on_page_load` 的远程页重铺块用了桌面专有 API，但没加 `#[cfg(desktop)]`。这些函数在 `generate_handler` 里两端都注册，手机目标照样编译；`stage_rect` 与 `LogicalPosition` 本身被 `#[cfg(desktop)]` 挡住，调用方没挡就炸。
 - **判据**：推 tag 前跑 Android 交叉编译门禁（环境变量按发版流程逐行导出）：`cd app/src-tauri && cargo check --target aarch64-linux-android`。Rust 守卫 `desktop_only_layout_apis_are_cfg_gated` 钉住三处门控不丢。CI 的 Android job 红灯时，先跑这条本地复现，不要猜是缓存或 Secret。
 - **姿势**：凡在两端共用的 `.setup()` / `.on_page_load()` / `#[tauri::command]` 里调用 `stage_rect`、`LogicalPosition`、`LogicalSize`、`set_position`、`set_size`、`unminimize`，调用处必须紧邻 `#[cfg(desktop)]`；手机分支只留该做的事（`report_stage_bounds` 仍存矩形）。新增桌面 API 时同步跑交叉编译，别只跑 `cargo test --lib`。
+
+### 5.40 CI 的 hdiutil verify 偶发 Resource temporarily unavailable
+
+- **现象**：4.0.5 的 macOS job 里 `hdiutil create` 已打印 `created: .../dist/dsh-pocket-macos-arm64.dmg`，紧接着 `hdiutil verify` 报 `unable to recognize ... as a disk image. (Resource temporarily unavailable)`，job 红灯；本机从同一目录跑 create + verify 成功。
+- **根因**：GitHub macOS runner 上 create 返回后镜像尚未完全落盘，紧接 verify 会撞上资源竞争。不是 dmg 生成失败，也不是产物缺失。
+- **判据**：日志里 `created:` 已出现、`verify` 报 EAGAIN 类错误即可确认；本机 `cd <repo> && hdiutil create ... && hdiutil verify ...` 能过，说明不是确定性的产物问题。
+- **姿势**：保留 verify（不放宽校验），包一层三次退避重试：`for attempt in 1 2 3; do hdiutil verify <dmg> && break; sleep $((attempt * 3)); done`，三次仍失败才 exit 1。别把 verify 删掉换成 `test -s`，那会把坏包当成功发布。
