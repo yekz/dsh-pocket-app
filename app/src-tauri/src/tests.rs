@@ -1,5 +1,10 @@
 use super::*;
 
+// build.rs 与测试共用同一份地址解析，避免 CI 与本机两套口径。
+#[cfg(test)]
+#[path = "../build_env.rs"]
+mod build_env;
+
 /// 桌面本地壳的底栏胶囊 / 浮窗要和安卓走同一份数据：Rust 暴露 live_counts 命令。
 #[test]
 fn desktop_live_counts_command_is_registered() {
@@ -3617,4 +3622,62 @@ fn view_gen_bumps_on_identity_change_only() {
         "http://x".into(),
     );
     assert_eq!(view_gen_of(&shared), 2, "换会话要 bump 代次");
+}
+
+// ---------- 更新清单地址：CI 构建不能把空串烘进 Rust ----------
+
+/// CI checkout 里没有 app/.env（被 gitignore），workflow 只提供进程环境变量。
+/// build.rs 不读它就会把空串烘进包，点检查更新只会说「没配更新服务器」。
+#[test]
+fn build_script_reads_update_url_from_process_env() {
+    let src = include_str!("../build.rs");
+    assert!(
+        src.contains("std::env::var(\"VITE_UPDATE_URL\")"),
+        "build.rs 必须读 VITE_UPDATE_URL 进程环境变量（CI 没有 app/.env）"
+    );
+    assert!(
+        src.contains("resolve_update_url("),
+        "地址解析必须走共享纯函数，让 cargo test --lib 钉住来源优先级"
+    );
+}
+
+/// CI 的进程环境变量必须赢过本机 .env，否则 CI 仍可能拿不到地址。
+#[test]
+fn update_url_prefers_process_env_over_dotenv() {
+    let got = build_env::resolve_update_url(
+        Some("https://env.example/update.json"),
+        Some("VITE_UPDATE_URL=https://file.example/update.json\n"),
+    );
+    assert_eq!(got, "https://env.example/update.json");
+}
+
+/// 本机没有设环境变量时回退 .env；带引号与空行都要吃掉。
+#[test]
+fn update_url_falls_back_to_dotenv_when_env_missing() {
+    let dotenv = "# comment\n\nVITE_UPDATE_URL=\"https://file.example/update.json\"\n";
+    assert_eq!(
+        build_env::resolve_update_url(None, Some(dotenv)),
+        "https://file.example/update.json"
+    );
+    assert_eq!(
+        build_env::resolve_update_url(Some(""), Some(dotenv)),
+        "https://file.example/update.json"
+    );
+}
+
+/// 两个来源都没有时返回空串，让 build.rs 当场失败，而不是烘进坏包。
+#[test]
+fn update_url_is_empty_when_both_sources_missing() {
+    assert_eq!(build_env::resolve_update_url(None, None), "");
+    assert_eq!(build_env::resolve_update_url(Some("  "), Some("OTHER=1\n")), "");
+}
+
+/// 烘进 Rust 常量的地址必须是非空 https 链接，不能让坏包出门。
+#[test]
+fn baked_update_url_is_non_empty_https() {
+    assert!(!crate::UPDATE_URL.is_empty(), "UPDATE_URL 不能是空串");
+    assert!(
+        crate::UPDATE_URL.starts_with("https://"),
+        "UPDATE_URL 必须是 https 地址"
+    );
 }

@@ -1,23 +1,26 @@
 use std::fs;
 
-/// 把 app/.env 里的 VITE_UPDATE_URL 烘进 Rust 常量。
+#[path = "build_env.rs"]
+mod build_env;
+
+/// 把 VITE_UPDATE_URL 烘进 Rust 常量。
 ///
 /// 为什么要这么做：远程页（注入立面）没有 Tauri IPC，也不允许直接 fetch 更新清单
 /// （清单服务器没有 CORS 头），所以「检查更新」只能由壳去取。壳需要知道清单地址，
-/// 而地址的唯一来源是 app/.env（客户端构建时也读它）。在这里读一次、用 rustc-env
-/// 传给代码，就不会出现第二份写死的 URL。
+/// 来源按优先级取进程环境变量、再回退 app/.env（客户端构建也读同一份）。
+/// CI checkout 没有 app/.env，只给进程环境变量；只读文件会把空串烘进包。
 fn bake_update_url() {
     println!("cargo:rerun-if-changed=../.env");
-    let raw = fs::read_to_string("../.env").unwrap_or_default();
-    let mut url = String::new();
-    for line in raw.lines() {
-        let line = line.trim();
-        if line.starts_with('#') {
-            continue;
-        }
-        if let Some(rest) = line.strip_prefix("VITE_UPDATE_URL=") {
-            url = rest.trim().trim_matches('"').trim_matches('\'').to_string();
-        }
+    println!("cargo:rerun-if-env-changed=VITE_UPDATE_URL");
+    let url = build_env::resolve_update_url(
+        std::env::var("VITE_UPDATE_URL").ok().as_deref(),
+        fs::read_to_string("../.env").ok().as_deref(),
+    );
+    if url.is_empty() {
+        panic!(
+            "构建缺少 VITE_UPDATE_URL：CI 在 workflow env 里给；本机把 app/.env.example 复制成 app/.env，\
+             或临时 VITE_UPDATE_URL=… npm --prefix app run build。空串烘进包后点检查更新只会说「没配更新服务器」。"
+        );
     }
     println!("cargo:rustc-env=DSH_POCKET_UPDATE_URL={url}");
 }
