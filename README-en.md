@@ -74,9 +74,9 @@ Desktop packages are built on the machine that produces them. Get the package fo
 
 | Platform | Version | Package |
 | --- | --- | --- |
-| Android (arm64) | 4.0.6 | [dsh-pocket-android-arm64.apk](https://github.com/yekz/dsh-pocket-app/releases/download/app-v4.0.6/dsh-pocket-android-arm64.apk) |
-| macOS (Apple Silicon) | 4.0.6 | [dsh-pocket-macos-arm64.dmg](https://github.com/yekz/dsh-pocket-app/releases/download/app-v4.0.6/dsh-pocket-macos-arm64.dmg) |
-| Windows (x64) | 4.0.6 | [dsh-pocket-windows-x64-setup.exe](https://github.com/yekz/dsh-pocket-app/releases/download/app-v4.0.6/dsh-pocket-windows-x64-setup.exe) |
+| Android (arm64) | 4.0.7 | [dsh-pocket-android-arm64.apk](https://github.com/yekz/dsh-pocket-app/releases/download/app-v4.0.7/dsh-pocket-android-arm64.apk) |
+| macOS (Apple Silicon) | 4.0.7 | [dsh-pocket-macos-arm64.dmg](https://github.com/yekz/dsh-pocket-app/releases/download/app-v4.0.7/dsh-pocket-macos-arm64.dmg) |
+| Windows (x64) | 4.0.7 | [dsh-pocket-windows-x64-setup.exe](https://github.com/yekz/dsh-pocket-app/releases/download/app-v4.0.7/dsh-pocket-windows-x64-setup.exe) |
 
 All releases are on [GitHub Releases](https://github.com/yekz/dsh-pocket-app/releases). Updates are verified by the Tauri updater.
 

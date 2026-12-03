@@ -509,3 +509,10 @@
 - **根因**：GitHub macOS runner 上 create 返回后镜像尚未完全落盘，紧接 verify 会撞上资源竞争。不是 dmg 生成失败，也不是产物缺失。
 - **判据**：日志里 `created:` 已出现、`verify` 报 EAGAIN 类错误即可确认；本机 `cd <repo> && hdiutil create ... && hdiutil verify ...` 能过，说明不是确定性的产物问题。
 - **姿势**：保留 verify（不放宽校验），包一层三次退避重试：`for attempt in 1 2 3; do hdiutil verify <dmg> && break; sleep $((attempt * 3)); done`，三次仍失败才 exit 1。别把 verify 删掉换成 `test -s`，那会把坏包当成功发布。
+
+### 5.41 CI 的 sdkmanager 安装 SDK 包偶发失败
+
+- **现象**：4.0.6 的 Android job 在「安装 Android SDK 包」失败，其余 Windows job 通过；同一脚本在 4.0.5 通过。
+- **根因**：runner 从 Google 下载 `platforms;android-35` / `ndk;27.0.12077973` 时偶发网络失败，不是仓库代码或配置变化。
+- **判据**：失败步骤是「安装 Android SDK 包」而非「构建 APK」，且上一版同一步通过，即可按抖动处理。
+- **姿势**：给 `sdkmanager --install` 包三次退避重试（间隔 5 / 10 秒），三次仍失败才 exit 1；不要因此删包或换 NDK 版本，跨仓协议会漂。

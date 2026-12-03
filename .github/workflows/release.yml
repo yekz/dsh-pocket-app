@@ -82,7 +82,17 @@ jobs:
           fi
           test -x "$SDKMANAGER" || { echo "找不到 sdkmanager" >&2; exit 1; }
           yes | "$SDKMANAGER" --licenses > /dev/null 2>&1 || true
-          "$SDKMANAGER" --install "platform-tools" "platforms;android-35" "build-tools;35.0.0" "ndk;27.0.12077973"
+          # runner 下载 SDK 包偶发网络失败（4.0.6）；三次退避重试，仍失败才让 job 红灯。
+          for attempt in 1 2 3; do
+            if "$SDKMANAGER" --install "platform-tools" "platforms;android-35" "build-tools;35.0.0" "ndk;27.0.12077973"; then
+              break
+            fi
+            if [ "$attempt" -eq 3 ]; then
+              echo "sdkmanager 安装 SDK 包连续 3 次失败" >&2
+              exit 1
+            fi
+            sleep $((attempt * 5))
+          done
       - name: 导出 Android 环境变量
         run: |
           echo "ANDROID_HOME=/usr/local/lib/android/sdk" >> "$GITHUB_ENV"
