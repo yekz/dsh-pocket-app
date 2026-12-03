@@ -1437,6 +1437,9 @@ function mount(adapter, root) {
   try { renderIfChanged(true); } catch (e) { if (typeof console !== 'undefined') console.warn('[drawer] 首次列表渲染失败', e); }
   if (openState === true) {
     drawerRoot.classList.add('is-open');
+    // index.html 的 <aside id="drawer" hidden> 初始带 hidden；只加 is-open 类时
+    // 浏览器原生 [hidden]{display:none} 仍生效，抽屉实际不可见（表现为默认收起）。
+    if (drawerRoot.hasAttribute('hidden')) drawerRoot.removeAttribute('hidden');
     var openFn = fn(drawerHost, 'setDrawerOpen');
     if (openFn) { syncingCollapse = true; try { openFn.call(drawerHost, true); } finally { syncingCollapse = false; } }
   }
@@ -1507,4 +1510,3 @@ if (typeof window !== 'undefined') {
   window.DshDrawer = api;
   if (!window.dshDrawer) window.dshDrawer = api;
 }
-

@@ -6,6 +6,35 @@ use super::*;
 mod build_env;
 
 /// 桌面本地壳的底栏胶囊 / 浮窗要和安卓走同一份数据：Rust 暴露 live_counts 命令。
+/// 桌面抽屉默认展开：本地 adapter 的 getInitialOpen 必须为 true，且 mount 时移除 hidden。
+#[test]
+fn desktop_drawer_defaults_open() {
+    let main = include_str!("../../src/main.js");
+    assert!(
+        main.contains("getInitialOpen: () => true"),
+        "冷启动抽屉要展开"
+    );
+    let drawer = include_str!("../../src/drawer/drawer.js");
+    assert!(
+        drawer.contains("drawerRoot.removeAttribute('hidden')"),
+        "初始展开时必须移除 hidden 属性，否则浏览器原生 [hidden] 让它不可见"
+    );
+}
+
+/// 抽屉开合改内容区宽度：report_stage_bounds 必须重排 webview，不能只存值。
+#[test]
+fn stage_bounds_report_repositions_webviews() {
+    let src = include_str!("lib.rs");
+    assert!(
+        src.contains("fn report_stage_bounds(app: AppHandle"),
+        "上报矩形要带 AppHandle 才能重定位 webview"
+    );
+    assert!(
+        src.contains("view.set_size(LogicalSize::new(sw, sh))"),
+        "上报后必须重设 webview 尺寸，否则内容区不随抽屉变宽"
+    );
+}
+
 #[test]
 fn desktop_live_counts_command_is_registered() {
     let src = include_str!("lib.rs");

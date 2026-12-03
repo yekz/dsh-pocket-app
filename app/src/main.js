@@ -742,7 +742,9 @@ const drawerHost = {
       cancelAutoResume();
       const trigger = $('#footDrawer');
       if (trigger) trigger.setAttribute('aria-expanded', 'true');
-      reportStageBounds(); // 抽屉占位变化后，会话区矩形跟着变
+      // .page 有 .2s transform/width 过渡：动画中读 getBoundingClientRect 会得到中间值，
+      // 让 webview 跟着抖。等过渡结束再上报稳定的最终矩形。
+      setTimeout(reportStageBounds, 220);
     } else {
       document.body.classList.remove('drawer-open');
       if (mask) mask.hidden = true;
@@ -750,9 +752,9 @@ const drawerHost = {
       if (trigger) trigger.setAttribute('aria-expanded', 'false');
       if (drawer) {
         clearTimeout(drawerHideTimer);
-        drawerHideTimer = setTimeout(() => { drawer.hidden = true; reportStageBounds(); }, 180);
+        drawerHideTimer = setTimeout(() => { drawer.hidden = true; reportStageBounds(); }, 220);
       }
-      reportStageBounds();
+      setTimeout(reportStageBounds, 220);
     }
   },
 

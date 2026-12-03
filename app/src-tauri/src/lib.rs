@@ -7420,10 +7420,28 @@ fn split_resize(
 /// 本地壳报告会话区矩形。桌面端竖条/抽屉/底栏留在本地页，
 /// 远程网页只占这块矩形；子 WebView 的定位统一读这里。
 #[tauri::command]
-fn report_stage_bounds(state: tauri::State<'_, Shared>, x: f64, y: f64, width: f64, height: f64) {
+fn report_stage_bounds(app: AppHandle, state: tauri::State<'_, Shared>, x: f64, y: f64, width: f64, height: f64) {
     if width <= 0.0 || height <= 0.0 { return; }
     let mut st = state.lock().unwrap_or_else(|e| e.into_inner());
     st.stage_bounds = Some((x, y, width, height));
+    drop(st);
+    // 抽屉开合会改变内容区宽度：上报新矩形后立刻重定位当前单屏的远程 webview。
+    // 只存值不重排的话，内容区 webview 仍是旧宽度，右侧留白或盖住抽屉。
+    let layout = {
+        let st = state.lock().unwrap_or_else(|e| e.into_inner());
+        (!st.split.is_empty(), !st.overview.is_empty())
+    };
+    if layout.0 || layout.1 { return; } // 分屏/全览格由各自的布局负责
+    let app2 = app.clone();
+    let shared2 = state.inner().clone();
+    std::thread::spawn(move || {
+        for (label, view) in app2.webviews() {
+            if !label.starts_with("pocket-") || is_overview_label(&label) { continue; }
+            let (sx, sy, sw, sh) = stage_rect(&app2, &shared2);
+            let _ = view.set_position(LogicalPosition::new(sx, sy));
+            let _ = view.set_size(LogicalSize::new(sw, sh));
+        }
+    });
 }
 
 /// 桌面本地壳的固定尺寸（与 app/src/style.css 的竖条 70px / 底栏 64px 同口径）。
