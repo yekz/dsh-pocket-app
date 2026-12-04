@@ -17,6 +17,13 @@ import marks from './brand-marks.json';
 
 const invoke = window.__TAURI__?.core?.invoke ?? (() => Promise.reject(new Error('不在 Tauri 里运行')));
 
+// 桌面端与移动端的抽屉行为不同：桌面点会话保留抽屉，移动端点会话收起。
+// 平台从 Rust 编译目标取一次，避免用 UA 误判。
+let isDesktop = false;
+void invoke('app_platform').then((p) => {
+  isDesktop = p === 'macos' || p === 'windows' || p === 'linux';
+}).catch(() => {});
+
 // 桌面本地壳的 LIVE 数据：底栏胶囊与浮窗共用，来源与安卓一致（Rust fetch_live_counts）。
 let liveData = null;
 async function refreshLive() {
@@ -625,6 +632,10 @@ function applyThemeColor(hex) {
   root.style.setProperty('--dsh-drawer-clay', value);
   root.style.setProperty('--dsh-drawer-clay-deep', value);
   root.style.setProperty('--dsh-drawer-clay-wash', `rgba(${rgb[0]}, ${rgb[1]}, ${rgb[2]}, 0.18)`);
+  // 底栏胶囊 / 浮窗的运行态强调色也跟着主题色走，否则选了色只有抽屉变、底栏还是旧陶土。
+  root.style.setProperty('--dsh-drawer-live-clay', value);
+  root.style.setProperty('--dsh-drawer-live-clay-deep', value);
+  root.style.setProperty('--dsh-drawer-live-clay-wash', `rgba(${rgb[0]}, ${rgb[1]}, ${rgb[2]}, 0.18)`);
 }
 function themeColorLabel(hex) {
   const hit = THEME_PRESETS.find(([, v]) => v.toLowerCase() === String(hex || '').toLowerCase());
@@ -742,9 +753,8 @@ const drawerHost = {
       cancelAutoResume();
       const trigger = $('#footDrawer');
       if (trigger) trigger.setAttribute('aria-expanded', 'true');
-      // .page 有 .2s transform/width 过渡：动画中读 getBoundingClientRect 会得到中间值，
-      // 让 webview 跟着抖。等过渡结束再上报稳定的最终矩形。
-      setTimeout(reportStageBounds, 220);
+      // 告诉 Rust 抽屉已展开：它按固定壳尺寸算会话区宽度并立刻重排 webview。
+      invoke('set_drawer_open', { open: true }).catch(() => {});
     } else {
       document.body.classList.remove('drawer-open');
       if (mask) mask.hidden = true;
@@ -752,9 +762,9 @@ const drawerHost = {
       if (trigger) trigger.setAttribute('aria-expanded', 'false');
       if (drawer) {
         clearTimeout(drawerHideTimer);
-        drawerHideTimer = setTimeout(() => { drawer.hidden = true; reportStageBounds(); }, 220);
+        drawerHideTimer = setTimeout(() => { drawer.hidden = true; }, 180);
       }
-      setTimeout(reportStageBounds, 220);
+      invoke('set_drawer_open', { open: false }).catch(() => {});
     }
   },
 
@@ -852,7 +862,8 @@ window.__pocketCloseDrawer = closeDrawer;
 /** 点一条会话：先切到那台电脑，再让它的页面切到那个会话。
  *  原生模式下不导航远程整页，直接开本地聊天页。 */
 async function pickSession(server, sess) {
-  closeDrawer();
+  // 桌面端抽屉是常驻壳，点会话不该收起；移动端仍按原行为收起（屏幕小，会话要全屏）。
+  if (!isDesktop) closeDrawer();
   rememberLast({ serverId: server.id, sessionId: sess.id });
   noteViewed(server.id, sess.id);
   activeSession = `${server.id}:${sess.id}`;

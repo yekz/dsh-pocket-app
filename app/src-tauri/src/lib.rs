@@ -669,6 +669,9 @@ pub(crate) struct AppState {
     /// 子 WebView 只占这一块，壳（竖条/抽屉/底栏）留在本地页。
     /// None 表示还没报告，定位回退到整窗（兼容老前端）。
     stage_bounds: Option<(f64, f64, f64, f64)>,
+    /// 桌面本地壳的抽屉是否展开。冷启动默认展开；远程 webview 的内容区宽度按它算。
+    /// 前端上报坐标在真机上有时不可靠，改由 Rust 自己记住开合状态。
+    drawer_open: bool,
     /// 当前连的是哪台、走哪条线（NavTarget 的派生只读缓存）。
     active: Option<(String, String)>, // (server id, channel)
     /// 「当前打开哪台电脑的哪个会话」的唯一权威。见 NavTarget。
@@ -788,6 +791,7 @@ impl Default for AppState {
         Self {
             servers: Vec::new(),
             stage_bounds: None,
+            drawer_open: true,
             active: None,
             nav_target: None,
             nav_seq_next: 0,
@@ -7450,6 +7454,31 @@ fn report_stage_bounds(app: AppHandle, state: tauri::State<'_, Shared>, x: f64, 
     let _ = &app;
 }
 
+/// 本地壳报告抽屉开合。Rust 自己按「竖条 + 抽屉 + 底栏」算会话区矩形，
+/// 不依赖前端上报的坐标（真机上坐标上报有时不触发），开合后立刻重排 webview。
+#[tauri::command]
+fn set_drawer_open(app: AppHandle, state: tauri::State<'_, Shared>, open: bool) {
+    {
+        let mut st = state.lock().unwrap_or_else(|e| e.into_inner());
+        st.drawer_open = open;
+    }
+    let layout = {
+        let st = state.lock().unwrap_or_else(|e| e.into_inner());
+        (!st.split.is_empty(), !st.overview.is_empty())
+    };
+    if layout.0 || layout.1 { return; }
+    let app2 = app.clone();
+    let shared2 = state.inner().clone();
+    std::thread::spawn(move || {
+        for (label, view) in app2.webviews() {
+            if !label.starts_with("pocket-") || is_overview_label(&label) { continue; }
+            let (sx, sy, sw, sh) = stage_rect(&app2, &shared2);
+            let _ = view.set_position(LogicalPosition::new(sx, sy));
+            let _ = view.set_size(LogicalSize::new(sw, sh));
+        }
+    });
+}
+
 /// 桌面本地壳的固定尺寸（与 app/src/style.css 的竖条 70px / 底栏 64px 同口径）。
 #[cfg(desktop)]
 const DESKTOP_RAIL_W: f64 = 70.0;
@@ -7489,18 +7518,19 @@ fn toggle_remote_sidebar(app: AppHandle, state: tauri::State<'_, Shared>, side: 
 
 #[cfg(desktop)]
 fn stage_rect(app: &AppHandle, shared: &Shared) -> (f64, f64, f64, f64) {
-    let from_state = shared.lock().unwrap_or_else(|e| e.into_inner()).stage_bounds;
+    let (drawer_open, from_state) = {
+        let st = shared.lock().unwrap_or_else(|e| e.into_inner());
+        (st.drawer_open, st.stage_bounds)
+    };
     let window = app.get_window("main").or_else(|| app.windows().values().next().cloned());
     let scale = window.as_ref().and_then(|w| w.scale_factor().ok()).unwrap_or(1.0);
     let size = window.and_then(|w| w.inner_size().ok()).map(|s| s.to_logical::<f64>(scale))
         .unwrap_or(LogicalSize::new(1024.0, 768.0));
-    if let Some((x, y, w, h)) = from_state {
-        // JS 上报的是内容区矩形（已含竖条+抽屉偏移），但去掉它带来的底栏重复计算：
-        // 直接采用 JS 值，它来自真实 getBoundingClientRect。
-        if w > 0.0 && h > 0.0 { return (x, y, w, h); }
-    }
-    // 回退：竖条 70 + 抽屉 300，底栏 64。冷启动抽屉展开，与本地页默认一致。
-    let left = DESKTOP_RAIL_W + 300.0;
+    // 内容区宽度由抽屉开合决定：展开让出抽屉 300px，收起只留竖条 70px。
+    // 不用 JS 上报的 getBoundingClientRect —— 它在 transform 动画中取到中间值，
+    // 且真机上 IPC 上报时机不可靠。Rust 自己按本地壳的固定尺寸算，稳定。
+    let left = if drawer_open { DESKTOP_RAIL_W + 300.0 } else { DESKTOP_RAIL_W };
+    let _ = from_state; // 保留字段兼容旧前端，定位不再依赖它
     let w = (size.width - left).max(320.0);
     let h = (size.height - DESKTOP_FOOT_H).max(240.0);
     (left, 0.0, w, h)
@@ -10197,6 +10227,7 @@ pub fn run() {
             set_polling_paused,
             show_main,
             report_stage_bounds,
+            set_drawer_open,
             live_counts,
             toggle_remote_sidebar,
             app_version,

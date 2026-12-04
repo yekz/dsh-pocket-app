@@ -439,6 +439,41 @@ html[data-theme-override="dark"] .dsh-drawer-appmark-accent { fill: #FF5C43; }
   --dsh-drawer-live-mono: ui-monospace, "SF Mono", Menlo, monospace;
 }
 
+/* 底栏 / 胶囊 / 浮窗的运行态颜色必须跟主题：默认深色，浅色主题下换成纸色系。
+   不覆盖的话底栏永远是 #212121，浅色主题里就成了刺眼的一块黑。 */
+@media (prefers-color-scheme: light) {
+  html:not([data-theme-override]) {
+    --dsh-drawer-live-bg: #f4f2f3;
+    --dsh-drawer-live-surface: #f0eee6;
+    --dsh-drawer-live-ink: #161616;
+    --dsh-drawer-live-ink2: #70696b;
+    --dsh-drawer-live-faint: #6e686a;
+    --dsh-drawer-live-line: rgba(20,20,19,.14);
+    --dsh-drawer-live-clay: #c96f4a;
+    --dsh-drawer-live-clay-deep: #8f4527;
+    --dsh-drawer-live-clay-wash: rgba(201,111,74,.14);
+    --dsh-drawer-live-done: #17702f;
+    --dsh-drawer-live-blue: #184f95;
+    --dsh-drawer-live-off: #b31d28;
+    --dsh-drawer-live-track: rgba(20,20,19,.12);
+  }
+}
+html[data-theme-override="light"] {
+  --dsh-drawer-live-bg: #f4f2f3;
+  --dsh-drawer-live-surface: #f0eee6;
+  --dsh-drawer-live-ink: #161616;
+  --dsh-drawer-live-ink2: #70696b;
+  --dsh-drawer-live-faint: #6e686a;
+  --dsh-drawer-live-line: rgba(20,20,19,.14);
+  --dsh-drawer-live-clay: #c96f4a;
+  --dsh-drawer-live-clay-deep: #8f4527;
+  --dsh-drawer-live-clay-wash: rgba(201,111,74,.14);
+  --dsh-drawer-live-done: #17702f;
+  --dsh-drawer-live-blue: #184f95;
+  --dsh-drawer-live-off: #b31d28;
+  --dsh-drawer-live-track: rgba(20,20,19,.12);
+}
+
 /* 五态状态点 */
 .dsh-drawer-state { width: 12px; height: 12px; flex: 0 0 12px; display: inline-grid; place-items: center; font: 700 11px/1 var(--dsh-drawer-live-sans); }
 .dsh-drawer-state.state-running { border-radius: 50%; background: var(--dsh-drawer-clay); animation: dsh-drawer-breathe 1.2s ease-in-out infinite; }
