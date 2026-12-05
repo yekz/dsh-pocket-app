@@ -96,6 +96,34 @@ pub fn has_method(method: &str) -> bool {
     SHELL_METHODS.contains(&method)
 }
 
+/// 壳形态：决定 WebView 里由谁画壳。
+/// Desktop 是桌面壳 + WebView，AndroidNative 是安卓原生壳 + WebView。
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub enum ShellForm {
+    Desktop,
+    AndroidNative,
+}
+
+/// 当前编译目标的壳形态。桌面 Tauri 构建为 Desktop，其余构建为 AndroidNative。
+/// cargo test 在主机上不带 cfg(desktop)，这里与 Android 同归原生壳形态。
+pub fn shell_form() -> ShellForm {
+    #[cfg(desktop)]
+    {
+        ShellForm::Desktop
+    }
+    #[cfg(not(desktop))]
+    {
+        ShellForm::AndroidNative
+    }
+}
+
+/// 是否向远程 WebView 注入桌面 facade 的 DOM 根节点（rail / footbar / 浮窗 / 抽屉）。
+/// 桌面壳形态注入完整 facade；安卓原生壳形态只显示干净 DSH 网页，
+/// 顶栏与抽屉由 Kotlin View 自绘，NATIVE_SHELL_CSS 仅作兜底。
+pub fn shell_form_injects_desktop_facade(form: ShellForm) -> bool {
+    form == ShellForm::Desktop
+}
+
 /// 按配置 profile 校验方法能力。未知 profile 或不在白名单内的方法一律拒绝。
 /// dispatch 的调用方在需要能力门控时先过这里；不改变既有 shell_dispatch 的兼容行为。
 pub fn method_allowed(profile: &str, method: &str) -> bool {

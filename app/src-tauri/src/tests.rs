@@ -1,9 +1,74 @@
 use super::*;
+use crate::shell_api::{shell_form_injects_desktop_facade, ShellForm};
 
 // build.rs 与测试共用同一份地址解析，避免 CI 与本机两套口径。
 #[cfg(test)]
 #[path = "../build_env.rs"]
 mod build_env;
+
+/// 决策在 inject_bar 里；所有调用点（含 on_page_load）共用这一个早退。
+const SHELL_FORM_GATE: &str = "if !shell_api::shell_form_injects_desktop_facade(shell_api::shell_form())";
+
+/// 桌面 WebView 由桌面壳承载，壳形态必须选桌面，才能注入完整 facade。
+/// cargo test 在主机上不带 cfg(desktop)，这里用显式的 Desktop 入参钉住桌面分支。
+#[test]
+fn desktop_shell_form_injects_desktop_facade() {
+    assert_eq!(
+        shell_form_injects_desktop_facade(ShellForm::Desktop),
+        true,
+        "桌面壳形态必须让远程 WebView 注入桌面 facade"
+    );
+    let lib = include_str!("lib.rs");
+    assert!(
+        lib.contains(SHELL_FORM_GATE),
+        "inject_bar 必须按壳形态决定是否注入桌面 facade"
+    );
+    assert!(
+        lib.contains("const INJECT_JS: &str"),
+        "桌面 facade 的注入脚本必须保留"
+    );
+}
+
+/// Android 网页模式的 WebView 只承载 DSH 网页，原生壳自己画顶栏/抽屉/底栏。
+/// 注入层必须从源头不注入桌面 facade 的 DOM 根节点。
+#[test]
+fn android_shell_form_skips_desktop_facade_roots() {
+    assert_eq!(
+        shell_form_injects_desktop_facade(ShellForm::AndroidNative),
+        false,
+        "安卓原生壳形态必须跳过桌面 facade 注入"
+    );
+    let lib = include_str!("lib.rs");
+    for root in [
+        "__pocket_bar",
+        "__pocket_footbar",
+        "__pocket_live_panel",
+        "__pocket_rail",
+        "__pocket_top",
+        "__pocket_drawer",
+    ] {
+        assert!(
+            lib.contains(root),
+            "桌面 facade 根节点 {root} 必须在注入脚本里有定义，才能真正被跳过"
+        );
+    }
+    let on_page_load = lib
+        .find("on_page_load(")
+        .expect("lib.rs 必须注册 on_page_load 回调");
+    let gate = lib
+        .find(SHELL_FORM_GATE)
+        .expect("注入层必须有壳形态决策点");
+    let inject_fn = lib
+        .find("fn inject_bar(")
+        .expect("lib.rs 必须定义 inject_bar");
+    let inject_call = lib
+        .find("inject_bar(&app, &shared, webview)")
+        .expect("on_page_load 必须保留 inject_bar 调用点");
+    assert!(
+        gate > inject_fn && inject_call > on_page_load,
+        "壳形态决策必须做在 inject_bar 内，所有调用点（含 on_page_load）共用"
+    );
+}
 
 /// 桌面本地壳的底栏胶囊 / 浮窗要和安卓走同一份数据：Rust 暴露 live_counts 命令。
 /// 桌面抽屉默认展开：本地 adapter 的 getInitialOpen 必须为 true，且 mount 时移除 hidden。

@@ -5724,6 +5724,11 @@ fn refresh_bars(app: &AppHandle, shared: &Shared) {
 
 /// 往某个页面上重画胶囊条（切过去之后「当前」高亮要跟上）。
 fn inject_bar(app: &AppHandle, shared: &Shared, webview: &tauri::Webview) {
+    // 壳体组成的单一决策点：桌面壳形态注入完整 facade；安卓原生壳形态只显示
+    // 干净 DSH 网页，顶栏/抽屉/底栏由 Kotlin View 画。NATIVE_SHELL_CSS 仅作兜底。
+    if !shell_api::shell_form_injects_desktop_facade(shell_api::shell_form()) {
+        return;
+    }
     // 每格身份只能从自己的 label 推：分屏格 pocket-{id}-{channel} 走 parse_view_label，
     // 全览格 pocket-ov-{id}-{channel}-{hash} 从 st.overview 里按 label 找回 OverviewCell。
     // 退回 st.active 会让全览里每一格都画成「当前那台」的工具条。
