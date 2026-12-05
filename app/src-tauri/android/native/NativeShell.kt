@@ -2840,8 +2840,16 @@ class NativeShell(
     // inset 就是重复计算，真机上表现为面板顶上平白空掉一大块。
   }
 
-  /** 顶栏该不该显示只看一件事：竖屏才出现（横屏整屏让给页面）。 */
-  private fun topBarVisibility(): Int = if (isLandscape()) View.GONE else View.VISIBLE
+  /**
+   * 原生顶栏只在「原生模式 + 竖屏」出现。
+   *
+   * 网页模式的正文是完整的 DSH 网页，它有自己的顶栏；原生顶栏是盖在 WebView 之上的
+   * 一层 View，留着就会占掉顶部高度、把网页顶栏压住。切回原生的入口在左侧抽屉底部
+   * （DrawerView 的模式键），不依赖这颗顶栏，所以网页模式可以直接收起来。
+   * 横屏两种模式都不显示：整屏让给页面。
+   */
+  private fun topBarVisibility(): Int =
+    if (isLandscape() || bootstrap.viewMode != "native") View.GONE else View.VISIBLE
 
   // ---- 二级面板：开关与层级交给 PanelController，这里只留对外入口 ----
 

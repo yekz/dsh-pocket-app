@@ -16,6 +16,16 @@
     if (new URLSearchParams(location.search).has('pocket_server')) {
       document.documentElement.setAttribute('data-boot-cover', '1');
     }
+    // 安卓原生壳：这一帧就得挂上 native-shell，把桌面壳那一圈（工具条/抽屉/底栏）
+    // 收起来。Rust 也会在页面加载完成后 eval 同一个类，但那是 load 之后的事——
+    // 切网页模式时 WebView 先重载本页，等它到达就晚了，会闪一帧电脑端左侧工具条。
+    // 判定只用 navigator.userAgent：它在解析期就可读，不依赖任何异步 IPC。
+    // 判据只认 UA：安卓 WebView 带 `Android` 与 `wv`（Android System WebView 标记），
+    // 桌面 Tauri（WebKit / WebView2）两者都没有。不能拿 __TAURI_INTERNALS__ 判——
+    // Tauri 移动端同样注入它，实测为 true，会把安卓误判成桌面。
+    if (/Android/i.test(navigator.userAgent) && /\bwv\b/i.test(navigator.userAgent)) {
+      document.documentElement.classList.add('native-shell');
+    }
   </script>
 </head>
 <body>

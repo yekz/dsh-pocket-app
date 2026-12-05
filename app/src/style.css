@@ -851,10 +851,14 @@ button.set-row:hover { color: var(--clay-deep); }
    其余重复的 chrome 一律不显示。桌面端没有这个类，照旧。 */
 /* 底栏也要藏：原生底栏接管「工作区 / 侧边栏 / 任务计数 / 右侧栏」，
    留着页面这份就是两条底栏叠在一起。首页空态的「选择电脑」按钮仍在正文里。 */
+/* 左侧工具条同理：它是桌面壳的部件，安卓由原生 View 画。留着这一份时，
+   切网页模式的瞬间 WebView 先重载本地页、原生层还没盖上来，就会闪一下
+   「电脑端的左侧工具条」——那是页面这份被看见了一帧。 */
 .native-shell .drawer,
 .native-shell .drawer-mask,
 .native-shell #settings,
 .native-shell .session-foot,
+.native-shell .pocket-rail,
 .native-shell .foot { display: none !important; }/* 主题色弹窗：常用色板一行排开，选中项描一圈主题色。 */
 .color-swatches { display: flex; flex-wrap: wrap; gap: 8px; margin: 6px 0 12px; }
 .color-swatch { display: inline-flex; align-items: center; gap: 6px; padding: 6px 10px; border: 1px solid var(--line-strong); border-radius: 999px; background: none; color: var(--ink-2); font: 12px/1 var(--sans); cursor: pointer; }
