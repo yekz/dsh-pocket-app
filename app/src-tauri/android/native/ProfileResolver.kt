@@ -1,7 +1,6 @@
 package com.yekz.dshpocket.native
 
 import android.content.res.Resources
-import android.os.Build
 
 /**
  * Android profile 解析器。
@@ -60,21 +59,18 @@ internal object ProfileResolver {
     else -> platform == "android" || platform == "ios" || platform == "harmony"
   }
 
-  companion object {
-    /** 从 Android 资源与系统属性取实时信号。 */
-    fun fromEnvironment(res: Resources): Signals {
-      val dp = res.configuration.smallestScreenWidthDp
-      val widthDp = (res.displayMetrics.widthPixels / res.displayMetrics.density).toInt()
-      val folded = when {
-        Build.VERSION.SDK_INT >= 30 && res.configuration.windowPostLayout -> res.configuration.screenLayout2 and 0x01 != 0
-        else -> false
-      }
-      return Signals(
-        platform = "android",
-        smallestWidthDp = dp,
-        windowWidthDp = widthDp,
-        foldState = if (folded) "folded" else null,
-      )
-    }
+  /** 从 Android 资源与系统属性取实时信号。 */
+  fun fromEnvironment(res: Resources): Signals {
+    val dp = res.configuration.smallestScreenWidthDp
+    val widthDp = (res.displayMetrics.widthPixels / res.displayMetrics.density).toInt()
+    // 折叠态优先用 Jetpack WindowManager 的 FoldingFeature；没有依赖时退化为
+    // 「最小宽度明显小于窗口宽度」这一可观测近似，不用系统隐藏字段。
+    val folded = dp > 0 && widthDp > dp + 120
+    return Signals(
+      platform = "android",
+      smallestWidthDp = dp,
+      windowWidthDp = widthDp,
+      foldState = if (folded) "unfolded" else null,
+    )
   }
 }

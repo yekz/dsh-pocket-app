@@ -47,6 +47,12 @@ function kotlinMap(pairs, indent = '    ') {
   return 'mapOf(\n' + lines.join(',\n') + '\n' + indent + ')';
 }
 
+// 调用方已经生成好「key to value」整行时直接拼装，避免把字符串当 [k,v] 解构。
+function kotlinMapFromLines(lines, indent = '    ') {
+  if (lines.length === 0) return 'emptyMap<String, String>()';
+  return 'mapOf(\n' + lines.map(line => indent + '    ' + line).join(',\n') + '\n' + indent + ')';
+}
+
 function generateKotlin(config) {
   const out = [];
   for (const line of HEADER) out.push('// ' + line);
@@ -193,11 +199,11 @@ function generateKotlin(config) {
       'id = ' + kotlinString(item) + ', ' +
       'classification = ' + kotlinString(s.class) + ', ' +
       'requiredCapability = ' + kotlinString(s.requiredCapability) + ', ' +
-      'runtimePermission = ' + kotlinMap(perms, '      ') + ', ' +
+      'runtimePermission = ' + kotlinMapFromLines(perms, '      ') + ', ' +
       'permissionPolicy = ' + kotlinString(s.permissionPolicy) + ', ' +
       'dataDomain = ' + kotlinString(s.dataDomain) + ', ' +
-      'uiEntrypoint = ' + kotlinMap(entries, '      ') + ', ' +
-      'present = ' + kotlinMap(presents, '      ') + ')';
+      'uiEntrypoint = ' + kotlinMapFromLines(entries, '      ') + ', ' +
+      'present = ' + kotlinMapFromLines(presents, '      ') + ')';
   });
   out.push(settingPairs.join(',\n'));
   out.push('  )');

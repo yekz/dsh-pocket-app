@@ -1186,244 +1186,244 @@ object ChromeConfig {
 
   private val SETTING_ITEMS_MAP: Map<String, SettingItem> = mapOf(
     "server.manager" to SettingItem(id = "server.manager", classification = "A", requiredCapability = "server.manage", runtimePermission = mapOf(
-          "\"" to p,
-          "\"" to w,
-          "\"" to t,
-          "\"" to d
+          "phone" to emptyList<String>(),
+          "wide-phone" to emptyList<String>(),
+          "tablet" to emptyList<String>(),
+          "desktop" to emptyList<String>()
       ), permissionPolicy = "notRequired", dataDomain = "rust:servers", uiEntrypoint = mapOf(
-          "\"" to p,
-          "\"" to w,
-          "\"" to t,
-          "\"" to d
+          "phone" to "android:PanelController",
+          "wide-phone" to "android:PanelController",
+          "tablet" to "android:PanelController",
+          "desktop" to "desktop:#settings"
       ), present = mapOf(
-          "\"" to p,
-          "\"" to w,
-          "\"" to t,
-          "\"" to d
+          "phone" to true,
+          "wide-phone" to true,
+          "tablet" to true,
+          "desktop" to true
       )),
     "view.mode" to SettingItem(id = "view.mode", classification = "A", requiredCapability = "view.mode", runtimePermission = mapOf(
-          "\"" to p,
-          "\"" to w,
-          "\"" to t,
-          "\"" to d
+          "phone" to emptyList<String>(),
+          "wide-phone" to emptyList<String>(),
+          "tablet" to emptyList<String>(),
+          "desktop" to emptyList<String>()
       ), permissionPolicy = "notRequired", dataDomain = "rust:settings.viewMode", uiEntrypoint = mapOf(
-          "\"" to p,
-          "\"" to w,
-          "\"" to t,
-          "\"" to d
+          "phone" to "android:PanelController",
+          "wide-phone" to "android:PanelController",
+          "tablet" to "android:PanelController",
+          "desktop" to "desktop:#settings"
       ), present = mapOf(
-          "\"" to p,
-          "\"" to w,
-          "\"" to t,
-          "\"" to d
+          "phone" to true,
+          "wide-phone" to true,
+          "tablet" to true,
+          "desktop" to true
       )),
     "notification.preference" to SettingItem(id = "notification.preference", classification = "A", requiredCapability = "notify.preference", runtimePermission = mapOf(
-          "\"" to p,
-          "\"" to w,
-          "\"" to t,
-          "\"" to d
+          "phone" to emptyList<String>(),
+          "wide-phone" to emptyList<String>(),
+          "tablet" to emptyList<String>(),
+          "desktop" to emptyList<String>()
       ), permissionPolicy = "optional", dataDomain = "rust:settings.notifyPrefs", uiEntrypoint = mapOf(
-          "\"" to p,
-          "\"" to w,
-          "\"" to t,
-          "\"" to d
+          "phone" to "android:PanelController",
+          "wide-phone" to "android:PanelController",
+          "tablet" to "android:PanelController",
+          "desktop" to "desktop:#settings"
       ), present = mapOf(
-          "\"" to p,
-          "\"" to w,
-          "\"" to t,
-          "\"" to d
+          "phone" to true,
+          "wide-phone" to true,
+          "tablet" to true,
+          "desktop" to true
       )),
     "notification.systemPermission" to SettingItem(id = "notification.systemPermission", classification = "B", requiredCapability = "permission.query", runtimePermission = mapOf(
-          "\"" to p,
-          "\"" to w,
-          "\"" to t,
-          "\"" to d
+          "phone" to listOf("POST_NOTIFICATIONS"),
+          "wide-phone" to listOf("POST_NOTIFICATIONS"),
+          "tablet" to listOf("POST_NOTIFICATIONS"),
+          "desktop" to emptyList<String>()
       ), permissionPolicy = "required", dataDomain = "nativeLocal:systemPermission", uiEntrypoint = mapOf(
-          "\"" to p,
-          "\"" to w,
-          "\"" to t,
-          "\"" to d
+          "phone" to "android:PanelController",
+          "wide-phone" to "android:PanelController",
+          "tablet" to "android:PanelController",
+          "desktop" to null
       ), present = mapOf(
-          "\"" to p,
-          "\"" to w,
-          "\"" to t,
-          "\"" to d
+          "phone" to true,
+          "wide-phone" to true,
+          "tablet" to true,
+          "desktop" to false
       )),
     "cache.clear" to SettingItem(id = "cache.clear", classification = "B", requiredCapability = "cache.clear", runtimePermission = mapOf(
-          "\"" to p,
-          "\"" to w,
-          "\"" to t,
-          "\"" to d
+          "phone" to emptyList<String>(),
+          "wide-phone" to emptyList<String>(),
+          "tablet" to emptyList<String>(),
+          "desktop" to emptyList<String>()
       ), permissionPolicy = "notRequired", dataDomain = "nativeLocal:cacheFiles", uiEntrypoint = mapOf(
-          "\"" to p,
-          "\"" to w,
-          "\"" to t,
-          "\"" to d
+          "phone" to "android:PanelController",
+          "wide-phone" to "android:PanelController",
+          "tablet" to "android:PanelController",
+          "desktop" to null
       ), present = mapOf(
-          "\"" to p,
-          "\"" to w,
-          "\"" to t,
-          "\"" to d
+          "phone" to true,
+          "wide-phone" to true,
+          "tablet" to true,
+          "desktop" to false
       )),
     "theme.color" to SettingItem(id = "theme.color", classification = "C", requiredCapability = "theme.color", runtimePermission = mapOf(
-          "\"" to p,
-          "\"" to w,
-          "\"" to t,
-          "\"" to d
+          "phone" to emptyList<String>(),
+          "wide-phone" to emptyList<String>(),
+          "tablet" to emptyList<String>(),
+          "desktop" to emptyList<String>()
       ), permissionPolicy = "notRequired", dataDomain = "rust:settings.themeColor", uiEntrypoint = mapOf(
-          "\"" to p,
-          "\"" to w,
-          "\"" to t,
-          "\"" to d
+          "phone" to "android:PanelController",
+          "wide-phone" to "android:PanelController",
+          "tablet" to "android:PanelController",
+          "desktop" to "desktop:#settings"
       ), present = mapOf(
-          "\"" to p,
-          "\"" to w,
-          "\"" to t,
-          "\"" to d
+          "phone" to true,
+          "wide-phone" to true,
+          "tablet" to true,
+          "desktop" to true
       )),
     "update.check" to SettingItem(id = "update.check", classification = "C", requiredCapability = "update.check", runtimePermission = mapOf(
-          "\"" to p,
-          "\"" to w,
-          "\"" to t,
-          "\"" to d
+          "phone" to emptyList<String>(),
+          "wide-phone" to emptyList<String>(),
+          "tablet" to emptyList<String>(),
+          "desktop" to emptyList<String>()
       ), permissionPolicy = "optional", dataDomain = "rust:update_info", uiEntrypoint = mapOf(
-          "\"" to p,
-          "\"" to w,
-          "\"" to t,
-          "\"" to d
+          "phone" to "android:PanelController",
+          "wide-phone" to "android:PanelController",
+          "tablet" to "android:PanelController",
+          "desktop" to "desktop:#settings"
       ), present = mapOf(
-          "\"" to p,
-          "\"" to w,
-          "\"" to t,
-          "\"" to d
+          "phone" to true,
+          "wide-phone" to true,
+          "tablet" to true,
+          "desktop" to true
       )),
     "scan.addServer" to SettingItem(id = "scan.addServer", classification = "C", requiredCapability = "scan.addServer", runtimePermission = mapOf(
-          "\"" to p,
-          "\"" to w,
-          "\"" to t,
-          "\"" to d
+          "phone" to listOf("CAMERA"),
+          "wide-phone" to listOf("CAMERA"),
+          "tablet" to listOf("CAMERA"),
+          "desktop" to emptyList<String>()
       ), permissionPolicy = "required", dataDomain = "rust:servers", uiEntrypoint = mapOf(
-          "\"" to p,
-          "\"" to w,
-          "\"" to t,
-          "\"" to d
+          "phone" to "android:PanelController",
+          "wide-phone" to "android:PanelController",
+          "tablet" to "android:PanelController",
+          "desktop" to "desktop:#settings"
       ), present = mapOf(
-          "\"" to p,
-          "\"" to w,
-          "\"" to t,
-          "\"" to d
+          "phone" to true,
+          "wide-phone" to true,
+          "tablet" to true,
+          "desktop" to true
       )),
     "media.pick" to SettingItem(id = "media.pick", classification = "A", requiredCapability = "media.pick", runtimePermission = mapOf(
-          "\"" to p,
-          "\"" to w,
-          "\"" to t,
-          "\"" to d
+          "phone" to emptyList<String>(),
+          "wide-phone" to emptyList<String>(),
+          "tablet" to emptyList<String>(),
+          "desktop" to listOf("tauri:dialog", "tauri:fs")
       ), permissionPolicy = "notRequired", dataDomain = "nativeLocal:mediaPicker", uiEntrypoint = mapOf(
-          "\"" to p,
-          "\"" to w,
-          "\"" to t,
-          "\"" to d
+          "phone" to "android:NativeChatView",
+          "wide-phone" to "android:NativeChatView",
+          "tablet" to "android:NativeChatView",
+          "desktop" to "desktop:#settings"
       ), present = mapOf(
-          "\"" to p,
-          "\"" to w,
-          "\"" to t,
-          "\"" to d
+          "phone" to true,
+          "wide-phone" to true,
+          "tablet" to true,
+          "desktop" to true
       )),
     "file.download" to SettingItem(id = "file.download", classification = "C", requiredCapability = "file.download", runtimePermission = mapOf(
-          "\"" to p,
-          "\"" to w,
-          "\"" to t,
-          "\"" to d
+          "phone" to emptyList<String>(),
+          "wide-phone" to emptyList<String>(),
+          "tablet" to emptyList<String>(),
+          "desktop" to emptyList<String>()
       ), permissionPolicy = "notRequired", dataDomain = "rust:artifacts", uiEntrypoint = mapOf(
-          "\"" to p,
-          "\"" to w,
-          "\"" to t,
-          "\"" to d
+          "phone" to "android:PanelController",
+          "wide-phone" to "android:PanelController",
+          "tablet" to "android:PanelController",
+          "desktop" to "desktop:#settings"
       ), present = mapOf(
-          "\"" to p,
-          "\"" to w,
-          "\"" to t,
-          "\"" to d
+          "phone" to true,
+          "wide-phone" to true,
+          "tablet" to true,
+          "desktop" to true
       )),
     "log.diagnostic" to SettingItem(id = "log.diagnostic", classification = "C", requiredCapability = "log.diagnostic", runtimePermission = mapOf(
-          "\"" to p,
-          "\"" to w,
-          "\"" to t,
-          "\"" to d
+          "phone" to emptyList<String>(),
+          "wide-phone" to emptyList<String>(),
+          "tablet" to emptyList<String>(),
+          "desktop" to emptyList<String>()
       ), permissionPolicy = "notRequired", dataDomain = "rust:nativeLog", uiEntrypoint = mapOf(
-          "\"" to p,
-          "\"" to w,
-          "\"" to t,
-          "\"" to d
+          "phone" to "android:PanelController",
+          "wide-phone" to "android:PanelController",
+          "tablet" to "android:PanelController",
+          "desktop" to "desktop:#settings"
       ), present = mapOf(
-          "\"" to p,
-          "\"" to w,
-          "\"" to t,
-          "\"" to d
+          "phone" to true,
+          "wide-phone" to true,
+          "tablet" to true,
+          "desktop" to true
       )),
     "crash.record" to SettingItem(id = "crash.record", classification = "C", requiredCapability = "log.crash", runtimePermission = mapOf(
-          "\"" to p,
-          "\"" to w,
-          "\"" to t,
-          "\"" to d
+          "phone" to emptyList<String>(),
+          "wide-phone" to emptyList<String>(),
+          "tablet" to emptyList<String>(),
+          "desktop" to emptyList<String>()
       ), permissionPolicy = "notRequired", dataDomain = "nativeLocal:crashLog", uiEntrypoint = mapOf(
-          "\"" to p,
-          "\"" to w,
-          "\"" to t,
-          "\"" to d
+          "phone" to "android:PanelController",
+          "wide-phone" to "android:PanelController",
+          "tablet" to "android:PanelController",
+          "desktop" to "desktop:#settings"
       ), present = mapOf(
-          "\"" to p,
-          "\"" to w,
-          "\"" to t,
-          "\"" to d
+          "phone" to true,
+          "wide-phone" to true,
+          "tablet" to true,
+          "desktop" to true
       )),
     "screen.orientation" to SettingItem(id = "screen.orientation", classification = "B", requiredCapability = "screen.orientation", runtimePermission = mapOf(
-          "\"" to p,
-          "\"" to w,
-          "\"" to t,
-          "\"" to d
+          "phone" to emptyList<String>(),
+          "wide-phone" to emptyList<String>(),
+          "tablet" to emptyList<String>(),
+          "desktop" to emptyList<String>()
       ), permissionPolicy = "notRequired", dataDomain = "appLocal:orientation", uiEntrypoint = mapOf(
-          "\"" to p,
-          "\"" to w,
-          "\"" to t,
-          "\"" to d
+          "phone" to "android:PanelController",
+          "wide-phone" to "android:PanelController",
+          "tablet" to "android:PanelController",
+          "desktop" to null
       ), present = mapOf(
-          "\"" to p,
-          "\"" to w,
-          "\"" to t,
-          "\"" to d
+          "phone" to true,
+          "wide-phone" to true,
+          "tablet" to true,
+          "desktop" to false
       )),
     "keepAlive.service" to SettingItem(id = "keepAlive.service", classification = "B", requiredCapability = "keepAlive.service", runtimePermission = mapOf(
-          "\"" to p,
-          "\"" to w,
-          "\"" to t,
-          "\"" to d
+          "phone" to listOf("FOREGROUND_SERVICE", "FOREGROUND_SERVICE_DATA_SYNC", "POST_NOTIFICATIONS"),
+          "wide-phone" to listOf("FOREGROUND_SERVICE", "FOREGROUND_SERVICE_DATA_SYNC", "POST_NOTIFICATIONS"),
+          "tablet" to listOf("FOREGROUND_SERVICE", "FOREGROUND_SERVICE_DATA_SYNC", "POST_NOTIFICATIONS"),
+          "desktop" to emptyList<String>()
       ), permissionPolicy = "required", dataDomain = "nativeLocal:keepAlive", uiEntrypoint = mapOf(
-          "\"" to p,
-          "\"" to w,
-          "\"" to t,
-          "\"" to d
+          "phone" to "android:PanelController",
+          "wide-phone" to "android:PanelController",
+          "tablet" to "android:PanelController",
+          "desktop" to null
       ), present = mapOf(
-          "\"" to p,
-          "\"" to w,
-          "\"" to t,
-          "\"" to d
+          "phone" to true,
+          "wide-phone" to true,
+          "tablet" to true,
+          "desktop" to false
       )),
     "clipboard.write" to SettingItem(id = "clipboard.write", classification = "A", requiredCapability = "clipboard.write", runtimePermission = mapOf(
-          "\"" to p,
-          "\"" to w,
-          "\"" to t,
-          "\"" to d
+          "phone" to emptyList<String>(),
+          "wide-phone" to emptyList<String>(),
+          "tablet" to emptyList<String>(),
+          "desktop" to emptyList<String>()
       ), permissionPolicy = "notRequired", dataDomain = "nativeLocal:clipboard", uiEntrypoint = mapOf(
-          "\"" to p,
-          "\"" to w,
-          "\"" to t,
-          "\"" to d
+          "phone" to "android:NativeChatView",
+          "wide-phone" to "android:NativeChatView",
+          "tablet" to "android:NativeChatView",
+          "desktop" to "desktop:#settings"
       ), present = mapOf(
-          "\"" to p,
-          "\"" to w,
-          "\"" to t,
-          "\"" to d
+          "phone" to true,
+          "wide-phone" to true,
+          "tablet" to true,
+          "desktop" to true
       ))
   )
 
