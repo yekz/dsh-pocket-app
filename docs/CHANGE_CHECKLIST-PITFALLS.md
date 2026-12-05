@@ -517,3 +517,10 @@
 - **根因**：runner 从 Google 下载 `platforms;android-35` / `ndk;27.0.12077973` 时偶发网络失败，不是仓库代码或配置变化。
 - **判据**：失败步骤是「安装 Android SDK 包」而非「构建 APK」，且上一版同一步通过，即可按抖动处理。
 - **姿势**：给 `sdkmanager --install` 包三次退避重试（间隔 5 / 10 秒），三次仍失败才 exit 1；不要因此删包或换 NDK 版本，跨仓协议会漂。
+
+### 5.42 统一入口与 Tauri 命令体互调成环，点链接闪退
+
+- **现象**：安卓真机上点会话里任何 http 链接，App 当场闪退，没有提示、没有日志页、连「打不开这个链接」都来不及画。桌面端同样点链接也崩。
+- **根因**：`native_bridge.rs` 的 `Method::OpenExternal` 调 `crate::open_external`，而 `lib.rs` 里那条 `#[tauri::command] fn open_external` 的命令体又转回 `shell_api::shell_dispatch("shell.openExternal")`，两者互相调用、环上没有出口。发布档 `panic = "abort"`，栈溢出 Rust 拦不住，进程被系统直接杀掉。`df28a88d`（统一壳接口）把命令体从 `opener().open_url()` 改成转调统一入口时引入。
+- **判据**：`cargo test --lib open_external` 里 `open_external_dispatch_does_not_recurse_into_the_command` 钉住两件事：分发分支只调 `open_external_inner`、不出现 `crate::open_external(`；`open_external_inner` 体内必须真的调 `open_url`（防「不递归」靠什么都不做换来的）。症状侧判断：`crash.txt` 有栈溢出记录、且闪退发生在点链接瞬间，而不是导航或渲染。
+- **姿势**：命令体与 JNI 分发分支是同一能力的两个入口，真实现必须下沉成 `*_inner`，两边都调它，任何一边都不许调另一边。`shell_dispatch` 只能从命令体一侧进入。新增共用能力时先画出「谁调谁」再动手；`s2_shared_commands_route_through_shell_dispatch` 只保证命令体走统一入口，不保证统一入口不回头调命令体，所以另加了这条守卫。

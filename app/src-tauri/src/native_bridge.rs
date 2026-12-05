@@ -744,7 +744,9 @@ pub(crate) fn dispatch_inner(method: &str, params: &str) -> String {
             if url.is_empty() {
                 return json!({ "error": "url 不能为空" }).to_string();
             }
-            match crate::open_external(ctx.app.clone(), url) {
+            // 调内部实现，不调 crate::open_external：那条命令体会转回 shell_dispatch，
+            // 与这里构成无限递归（真机表现为点链接闪退）。
+            match crate::open_external_inner(&ctx.app, &url) {
                 Ok(()) => json!({ "ok": true }).to_string(),
                 Err(e) => json!({ "error": e }).to_string(),
             }

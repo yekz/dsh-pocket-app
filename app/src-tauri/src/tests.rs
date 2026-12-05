@@ -4431,3 +4431,42 @@ fn shell_emit_enriches_payload_identically_for_both_transports() {
         "同一份 enriched payload 必须带 eventSeq，桌面与 Android 才拿到相同序号"
     );
 }
+
+/// 点链接闪退的回归守卫：`shell.openExternal` 的分发分支不得再回调 `crate::open_external`。
+///
+/// 两者曾互相调用：native_bridge 的 OpenExternal 分支调 `crate::open_external`，
+/// 而那条 Tauri 命令体又调 `shell_dispatch("shell.openExternal")`，环上没有出口。
+/// 发布档 `panic = "abort"`，栈溢出直接杀进程，表现为点任何链接都闪退、连提示都没有。
+/// 判据：分发分支只调内部实现 `open_external_inner`，不碰命令名。
+#[test]
+fn open_external_dispatch_does_not_recurse_into_the_command() {
+    let bridge = include_str!("native_bridge.rs");
+    let start = bridge
+        .find("Method::OpenExternal =>")
+        .expect("native_bridge.rs 必须有 Method::OpenExternal 分支");
+    let tail = &bridge[start..];
+    let end = tail
+        .find("Method::FetchFile =>")
+        .expect("OpenExternal 分支后面必须接 FetchFile 分支");
+    let arm = &tail[..end];
+    assert!(
+        !arm.contains("crate::open_external("),
+        "OpenExternal 分支不许调 crate::open_external：那条命令体又转回 shell_dispatch，会无限递归"
+    );
+    assert!(
+        arm.contains("open_external_inner"),
+        "OpenExternal 分支必须调内部实现 open_external_inner"
+    );
+
+    // 内部实现必须真的落到 opener 上，否则「不递归」是靠什么都不做换来的。
+    let lib = include_str!("lib.rs");
+    let start = lib
+        .find("fn open_external_inner(")
+        .expect("lib.rs 必须定义 open_external_inner 作为系统打开链接的唯一实现");
+    let tail = &lib[start..];
+    let end = tail.find("\n}\n").expect("open_external_inner 必须闭合");
+    assert!(
+        tail[..end].contains("open_url"),
+        "open_external_inner 必须调 opener 的 open_url"
+    );
+}

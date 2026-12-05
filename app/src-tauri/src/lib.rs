@@ -7279,10 +7279,24 @@ fn fetch_text(url: String, timeout_ms: Option<u64>) -> Result<String, String> {
     res.into_string().map_err(|e| format!("读取失败：{e}"))
 }
 
-/// 交给系统打开链接：Android 上是 ACTION_VIEW（.apk 会先下载再拉起安装器）。
+/// 系统打开链接的唯一实现：Android 上是 ACTION_VIEW（.apk 会先下载再拉起安装器）。
+///
+/// 命令体与 JNI 分发分支都必须调这里，不许互相调。这两条路曾经对接过：
+/// `native_bridge` 的 OpenExternal 调 `open_external`，而命令体又转回
+/// `shell_dispatch("shell.openExternal")`，环上没有出口。发布档 `panic = "abort"`，
+/// 栈溢出直接杀进程，真机表现是点任何链接都闪退。
+fn open_external_inner(app: &AppHandle, url: &str) -> Result<(), String> {
+    use tauri_plugin_opener::OpenerExt;
+    app.opener()
+        .open_url(url.to_string(), None::<&str>)
+        .map_err(|e| format!("打不开链接：{e}"))
+}
+
+/// 交给系统打开链接（前端 `invoke('open_external')` 入口）。
 #[tauri::command]
 fn open_external(app: AppHandle, url: String) -> Result<(), String> {
-    // S2：系统打开链接的真源在 shell.openExternal，两端共用 opener 分支。
+    // S2：系统打开链接的方法名在 shell.openExternal，两端共用同一个入口；
+    // 真实现是 open_external_inner，分发分支调它，不回调本命令。
     let _ = &app;
     let params = serde_json::json!({ "url": url }).to_string();
     let reply = ShellReply::parse(&shell_api::shell_dispatch("shell.openExternal", &params));

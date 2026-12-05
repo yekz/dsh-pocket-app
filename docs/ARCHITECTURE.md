@@ -56,6 +56,8 @@ Rust lib.rs ──JNI──▶ Kotlin 原生壳
 
 **业务真源在 Rust。** Kotlin 只画 View。`native_bridge.rs` 用 JNI 暴露 `shell.*` 命令，状态与快照变更用 `NativeShellSink.onEvent` 推回主线程。`lib.rs` 里的 `*_inner` 函数是实体，IPC 与 JNI 转发到同一实现，不复制第二份。
 
+**命令体与分发分支不互调。** 同一能力有两条入口：Tauri 命令体（桌面 `invoke`）与 `native_bridge` 的 `Method` 分支（JNI）。两者都只能调 `*_inner` 实现，任何一边都不许调另一边，否则形成无出口的环——发布档 `panic = "abort"`，栈溢出直接杀进程（见 PITFALLS §5.42）。`shell_dispatch` 只由命令体一侧进入。
+
 **线路选择。** 先探内网，不通再按优先级退到 Tailcat 或中转。连着外网时后台持续回探内网，恢复后自动切回。地址簿里每台电脑最多三条线路，各自带密码与延迟读数。
 
 **桌面布局。** 分屏按每台电脑一格，会话全览按每条进行中的会话一格。两者互斥，Rust `AppState` 是布局的唯一真源，窗口缩放时自动保持归一化边界比例。
