@@ -531,3 +531,10 @@
 - **根因**：`handleChatLink` 先判 `http(s)/mailto/tel` scheme，再判「绝对路径 + isPreviewable」，两者都不中就落到 `shell.openExternal(raw)`。`.apk` 不在 `PREVIEW_EXTENSIONS` 里，裸路径又没有 scheme，系统 `ACTION_VIEW` 解析不了。也就是说非预览的本地文件当时没有任何一条可走的路。
 - **判据**：`test/guards/artifact-link-routing.test.js` 钉住四条出口（外链 / 图片 / 文本 / 下载）都在、图片判定排在文本之前、裸绝对路径分支不再出现 `openExternal(raw)`、取字节只有 `NativeShell.fetchImageBytes` 一份。真机判据：点 apk 产物行弹「下载文件」确认框，点「下载」后 logcat 出现 `[artifact] 下载入队` 且 DownloadManager 回 SUCCESS。
 - **姿势**：聊天链接、右侧抽屉产物行、底栏产物行三个入口必须同一套分流——图片先看图，代码看文本，其余先确认再下载。两条硬约束：① 判顺序先图片后文本，png 塞进文本查看器是乱码；② 图片是二进制，不能走 `fetchFile`（按文本回包，UTF-8 过一遍就废），要按下载端点取原始字节。取字节与下载确认都收敛在 `NativeShell` 一处，View 只按类型分流，别在各处复制 URL 拼法。
+
+### 5.44 LinkMovementMethod 抢走长按选择，助手正文整段不能复制
+
+- **现象**：原生会话页用户气泡与工具 IO 能长按复制，助手回答与思考正文长按没反应，弹不出系统的选择 / 复制菜单。
+- **根因**：`Markdown.renderInto` 的 `flushOut()` 用 `Theme.text` 建 TextView，从不设 `setTextIsSelectable(true)`；含链接的段落还挂 `LinkMovementMethod`，它会在 `onTouchEvent` 里消费长按手势。表格单元格同样只是 `Theme.text`。用户气泡走 `Theme.selectableText`，所以只有那一条路径能复制。
+- **判据**：`test/guards/chat-text-selectable.test.js` 钉住正文段落用 `Theme.selectableText`、`enableLinks` 不出现 `LinkMovementMethod` 且保留点击与选择区判断。真机判据：长按助手正文弹选择菜单，点正文链接仍能打开，选择文字后抬手不会误开链接。
+- **姿势**：正文一律用 `Theme.selectableText`。链接点击用 `OnTouchListener` 手动命中 `ClickableSpan` 后触发，DOWN / UP 都不消费，交给 TextView 自己的选择逻辑；`ACTION_DOWN` 时看 `selectionStart != selectionEnd`，已有选择区就放弃本次点击，避免复制时抬手误开链接。

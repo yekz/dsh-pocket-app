@@ -11,7 +11,6 @@ import android.text.Layout
 import android.text.SpannableStringBuilder
 import android.text.Spanned
 import android.text.TextPaint
-import android.text.method.LinkMovementMethod
 import android.text.style.BackgroundColorSpan
 import android.text.style.ClickableSpan
 import android.text.style.ForegroundColorSpan
@@ -24,6 +23,7 @@ import android.text.style.StrikethroughSpan
 import android.text.style.StyleSpan
 import android.text.style.TypefaceSpan
 import android.util.TypedValue
+import android.view.MotionEvent
 import android.view.View
 import android.widget.LinearLayout
 import android.widget.TableLayout
@@ -342,13 +342,76 @@ object Markdown {
     }
   }
 
-  /** 含链接的 TextView 必须挂 LinkMovementMethod，否则 ClickableSpan 收不到触摸。 */
+  /**
+   * 给正文里的 ClickableSpan 补点击：只用 OnTouchListener 认准一次点击，
+   * 不挂 LinkMovementMethod——那会抢走 TextView 的长按选择，助手正文就复制不了。
+   * 长按时我们直接放行，让系统选择菜单接管。
+   */
   fun enableLinks(tv: TextView) {
     val cs = tv.text
-    if (cs is Spanned && cs.getSpans(0, cs.length, ClickableSpan::class.java).isNotEmpty()) {
-      tv.movementMethod = LinkMovementMethod.getInstance()
+    if (cs !is Spanned || cs.getSpans(0, cs.length, ClickableSpan::class.java).isEmpty()) return
+    var downX = 0f
+    var downY = 0f
+    var downSpan: ClickableSpan? = null
+    var selectionActive = false
+    val touchSlop = dp(tv.context, 8f)
+    tv.setOnTouchListener { v, event ->
+      when (event.actionMasked) {
+        MotionEvent.ACTION_DOWN -> {
+          downX = event.x
+          downY = event.y
+          selectionActive = v.selectionStart != v.selectionEnd
+          downSpan = if (selectionActive) null else spanAt(v as TextView, event.x, event.y)
+          // 不消费 DOWN：长按要交给 TextView 自己弹选择菜单。
+          false
+        }
+        MotionEvent.ACTION_MOVE -> {
+          // 手指出手误触到链接又移动时，放弃点击，让滚动照常进行。
+          if (
+            downSpan != null &&
+            (kotlin.math.abs(event.x - downX) > touchSlop ||
+              kotlin.math.abs(event.y - downY) > touchSlop)
+          ) downSpan = null
+          false
+        }
+        MotionEvent.ACTION_UP -> {
+          val span = downSpan
+          downSpan = null
+          if (span == null || selectionActive) false
+          else if (
+            kotlin.math.abs(event.x - downX) > touchSlop ||
+            kotlin.math.abs(event.y - downY) > touchSlop
+          ) false
+          else if (spanAt(v as TextView, event.x, event.y) !== span) false
+          else {
+            span.onClick(v)
+            true
+          }
+        }
+        MotionEvent.ACTION_CANCEL -> {
+          downSpan = null
+          false
+        }
+        else -> false
+      }
     }
   }
+
+  /** 落点换算到文本坐标后找 ClickableSpan；落在行间或空白返回 null。 */
+  private fun spanAt(tv: TextView, x: Float, y: Float): ClickableSpan? {
+    val layout = tv.layout ?: return null
+    val scrollX = tv.scrollX
+    val scrollY = tv.scrollY
+    val lx = x + scrollX - tv.totalPaddingLeft
+    val ly = y + scrollY - tv.totalPaddingTop
+    if (lx < 0 || ly < 0 || lx > layout.width || ly > layout.height) return null
+    val line = layout.getLineForVertical(ly.toInt())
+    val off = layout.getOffsetForHorizontal(line, lx)
+    val spanned = layout.text as? Spanned ?: return null
+    val spans = spanned.getSpans(off, off, ClickableSpan::class.java)
+    return spans.lastOrNull()
+  }
+
 
   /**
    * 增量追加的文字也要套同一套固定行高，否则尾部行距与前面不一致。
@@ -471,7 +534,7 @@ object Markdown {
 
     fun flushOut() {
       if (out.isEmpty()) return
-      val tv = Theme.text(context, sp, palette.ink, face)
+      val tv = Theme.selectableText(context, sp, palette.ink, face)
       tv.setTextColor(if (compact || thinking) palette.ink2 else palette.ink)
       // 固定行高是唯一权威：中和 Theme.text 设的 1.15 倍，否则两者叠加行距变大。
       tv.setLineSpacing(0f, 1f)
@@ -693,12 +756,12 @@ object Markdown {
         val cellText = row.getOrNull(c) ?: ""
         val cellBody = SpannableStringBuilder()
         inline(context, palette, cellBody, cellText, onLink)
-        val cell = Theme.text(
+        val cell = Theme.selectableText(
           context, 11.5f, if (r == 0) palette.ink else palette.ink2,
           if (r == 0) Theme.Face.SANS_BOLD else Theme.Face.SANS,
         ).apply {
           text = cellBody
-          movementMethod = LinkMovementMethod.getInstance()
+          enableLinks(this)
           setPadding(dp(context, 6f), dp(context, 5f), dp(context, 6f), dp(context, 5f))
           gravity = android.view.Gravity.START or android.view.Gravity.CENTER_VERTICAL
         }
