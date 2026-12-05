@@ -2226,7 +2226,13 @@ class NativeShell(
         val info = try {
           JSONObject(value?.trim('"')?.replace("\\\"", "\"") ?: "{}")
         } catch (e: Throwable) { JSONObject() }
-        writeViewMode(next, info.optString("sid", ""))
+        val sid = info.optString("sid", "")
+        // 网页模式里新建的会话不经壳的 open_session_js，壳的 currentSessionId 可能还停在
+        // 切进网页之前那条。切回原生若不先同步，原生聊天页拿旧 id 发消息，宿主回
+        // `session "..." not found`（HTTP 502）。这里把网页读到的会话 id 认下来，
+        // notePageSession 只在 id 真变化时写入并刷顶栏，重复值无副作用。
+        if (sid.isNotEmpty() && sid != "null") notePageSession(sid)
+        writeViewMode(next, sid)
       }
       return
     }
