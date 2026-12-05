@@ -48,6 +48,23 @@ class RightDrawerView(context: Context, private val shell: ShellActions) : Frame
     /** 可预览扩展名来自契约生成物，与网页端共用同一集合。 */
     private val PREVIEW_EXT = GeneratedContracts.PREVIEW_EXTENSIONS.toSet()
 
+    /**
+     * 图片扩展名：单独一档，走图片查看器而不是文本查看器。
+     *
+     * 不在 [PREVIEW_EXT] 里另立一套判据，因为两者的出口不同：
+     * 文本进 CodeViewerView 画字，图片进 ImageViewerDialog 贴图。
+     * 图片塞进文本表只会显示一堆乱码，所以判顺序必须是「先图片、后文本」。
+     */
+    private val IMAGE_EXT = setOf("png", "jpg", "jpeg", "webp", "gif", "bmp")
+
+    /** 按文件名判是否图片。与 [isPreviewable] 一样只认末段扩展名。 */
+    fun isImage(name: String): Boolean {
+      val base = name.substringAfterLast('/').substringAfterLast('\\')
+      val dot = base.lastIndexOf('.')
+      if (dot <= 0) return false
+      return IMAGE_EXT.contains(base.substring(dot + 1).lowercase())
+    }
+
     /** 按文件名判是否 App 内预览。Dockerfile / Makefile / .gitignore 也算文本。 */
     fun isPreviewable(name: String): Boolean {
       val base = name.substringAfterLast('/').substringAfterLast('\\')
@@ -487,11 +504,17 @@ class RightDrawerView(context: Context, private val shell: ShellActions) : Frame
     val abs = f.abs.ifBlank { if (base.isEmpty()) f.path else base + "/" + f.path }
     if (abs.isEmpty()) return row
     val preview = isPreviewable(display)
+    val image = isImage(display)
     val scope = if (staged) "staged" else "unstaged"
     val url = baseUrl.trimEnd('/') + FILE_DOWNLOAD_PATH +
       "?path=" + Uri.encode(abs) + "&name=" + Uri.encode(display)
     row.setOnClickListener {
-      if (preview) shell.openArtifact(display, abs, scope, "", "", "") else shell.downloadArtifact(url, display)
+      // 图片必须先判：它是二进制，进文本查看器只会显示乱码。
+      when {
+        image -> shell.openImageArtifact(abs, display)
+        preview -> shell.openArtifact(display, abs, scope, "", "", "")
+        else -> shell.confirmDownloadArtifact(url, display, abs)
+      }
     }
     return row
   }
@@ -613,13 +636,16 @@ class RightDrawerView(context: Context, private val shell: ShellActions) : Frame
         leftMargin = Theme.dp(context, 6f)
       })
     }
-    // 点击分流：代码 / Markdown 走 App 内预览 WebView，其它文件走系统 DownloadManager。
+    // 点击分流：图片进图片查看器，代码 / Markdown 走 App 内文本查看器，其余先确认再下载。
     // 两条 URL 的 token 都由 LineRelay 按当前线路自动补，这里不手拼（它也没有 token 明文）。
     val baseUrl = artifactBaseUrls[shell.currentServerId].orEmpty()
     if (a.path.isNotEmpty() && baseUrl.isNotEmpty()) {
       val base = baseUrl.trimEnd('/')
       val display = a.name.ifBlank { a.path }
-      if (isPreviewable(display)) {
+      if (isImage(display)) {
+        // 图片是二进制，进文本查看器只会是乱码；判在可预览之前。
+        row.setOnClickListener { shell.openImageArtifact(a.path, display) }
+      } else if (isPreviewable(display)) {
         // 改动项带全 diff 坐标，原生查看器才显示「预览 / diff」切换。
         // seq 用产物快照带的 seq；sessionId/index 只有新插件快照才有，旧插件缺就只有预览。
         val sid: String
@@ -638,7 +664,7 @@ class RightDrawerView(context: Context, private val shell: ShellActions) : Frame
       } else {
         val url = base + FILE_DOWNLOAD_PATH +
           "?path=" + Uri.encode(a.path) + "&name=" + Uri.encode(display)
-        row.setOnClickListener { shell.downloadArtifact(url, display) }
+        row.setOnClickListener { shell.confirmDownloadArtifact(url, display, a.path) }
       }
     }
     return row

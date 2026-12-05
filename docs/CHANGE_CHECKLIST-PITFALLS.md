@@ -524,3 +524,10 @@
 - **根因**：`native_bridge.rs` 的 `Method::OpenExternal` 调 `crate::open_external`，而 `lib.rs` 里那条 `#[tauri::command] fn open_external` 的命令体又转回 `shell_api::shell_dispatch("shell.openExternal")`，两者互相调用、环上没有出口。发布档 `panic = "abort"`，栈溢出 Rust 拦不住，进程被系统直接杀掉。`df28a88d`（统一壳接口）把命令体从 `opener().open_url()` 改成转调统一入口时引入。
 - **判据**：`cargo test --lib open_external` 里 `open_external_dispatch_does_not_recurse_into_the_command` 钉住两件事：分发分支只调 `open_external_inner`、不出现 `crate::open_external(`；`open_external_inner` 体内必须真的调 `open_url`（防「不递归」靠什么都不做换来的）。症状侧判断：`crash.txt` 有栈溢出记录、且闪退发生在点链接瞬间，而不是导航或渲染。
 - **姿势**：命令体与 JNI 分发分支是同一能力的两个入口，真实现必须下沉成 `*_inner`，两边都调它，任何一边都不许调另一边。`shell_dispatch` 只能从命令体一侧进入。新增共用能力时先画出「谁调谁」再动手；`s2_shared_commands_route_through_shell_dispatch` 只保证命令体走统一入口，不保证统一入口不回头调命令体，所以另加了这条守卫。
+
+### 5.43 会话里的交付文件路径点不动：裸绝对路径交给了只认 scheme 的 openExternal
+
+- **现象**：会话里点交付文件链接（如 `[dsh-pocket-android-arm64.apk](/Users/.../dist/dsh-pocket-android-arm64.apk)`），弹「打不开这个链接」。修好闪退（§5.42）后这个现象才暴露：不崩了，但也没预览、没下载。
+- **根因**：`handleChatLink` 先判 `http(s)/mailto/tel` scheme，再判「绝对路径 + isPreviewable」，两者都不中就落到 `shell.openExternal(raw)`。`.apk` 不在 `PREVIEW_EXTENSIONS` 里，裸路径又没有 scheme，系统 `ACTION_VIEW` 解析不了。也就是说非预览的本地文件当时没有任何一条可走的路。
+- **判据**：`test/guards/artifact-link-routing.test.js` 钉住四条出口（外链 / 图片 / 文本 / 下载）都在、图片判定排在文本之前、裸绝对路径分支不再出现 `openExternal(raw)`、取字节只有 `NativeShell.fetchImageBytes` 一份。真机判据：点 apk 产物行弹「下载文件」确认框，点「下载」后 logcat 出现 `[artifact] 下载入队` 且 DownloadManager 回 SUCCESS。
+- **姿势**：聊天链接、右侧抽屉产物行、底栏产物行三个入口必须同一套分流——图片先看图，代码看文本，其余先确认再下载。两条硬约束：① 判顺序先图片后文本，png 塞进文本查看器是乱码；② 图片是二进制，不能走 `fetchFile`（按文本回包，UTF-8 过一遍就废），要按下载端点取原始字节。取字节与下载确认都收敛在 `NativeShell` 一处，View 只按类型分流，别在各处复制 URL 拼法。

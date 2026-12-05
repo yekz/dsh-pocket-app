@@ -58,6 +58,8 @@ Rust lib.rs ──JNI──▶ Kotlin 原生壳
 
 **命令体与分发分支不互调。** 同一能力有两条入口：Tauri 命令体（桌面 `invoke`）与 `native_bridge` 的 `Method` 分支（JNI）。两者都只能调 `*_inner` 实现，任何一边都不许调另一边，否则形成无出口的环——发布档 `panic = "abort"`，栈溢出直接杀进程（见 PITFALLS §5.42）。`shell_dispatch` 只由命令体一侧进入。
 
+**会话产物点击分四档。** 聊天链接、右侧抽屉产物行、底栏产物行三个入口共用同一套规则：带 scheme 的外链交系统 `openExternal`；图片进 `ImageViewerDialog`（按下载端点取原始字节、降采样解码）；代码 / 文本进 `CodeViewerView`（走 `fetchFile` 文本回包）；其余文件先经 `DownloadConfirmDialog` 确认，再交系统 DownloadManager。判顺序先图片后文本，取字节与下载确认都收敛在 `NativeShell` 一处，View 只按类型分流（见 PITFALLS §5.43）。
+
 **线路选择。** 先探内网，不通再按优先级退到 Tailcat 或中转。连着外网时后台持续回探内网，恢复后自动切回。地址簿里每台电脑最多三条线路，各自带密码与延迟读数。
 
 **桌面布局。** 分屏按每台电脑一格，会话全览按每条进行中的会话一格。两者互斥，Rust `AppState` 是布局的唯一真源，窗口缩放时自动保持归一化边界比例。

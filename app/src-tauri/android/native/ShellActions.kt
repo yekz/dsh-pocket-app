@@ -103,6 +103,15 @@ interface ShellActions {
   // ---- 会话产物 ----
   /** 其他文件走系统下载器，避免 ACTION_VIEW 在浏览器里打开下载链接。 */
   fun downloadArtifact(url: String, name: String)
+  /**
+   * 下载前先确认：弹窗问一次，用户点「下载」才真的入队。
+   *
+   * 与 [downloadArtifact] 分开是因为两个入口的意图不同：抽屉里的下载按钮是
+   * 「我已经决定了」，产物行点击是「我想看看这个文件」，后者要先给一次确认。
+   */
+  fun confirmDownloadArtifact(url: String, name: String, path: String)
+  /** 图片产物：App 内看图，不跳系统相册，也不走文本查看器。 */
+  fun openImageArtifact(path: String, name: String)
   /** 原生代码查看器：按机器 id 从文件端点拉内容，回 {"ok","content"} 或 {"ok":false,"error"}。 */
   fun fetchFile(serverId: String, path: String, name: String, done: (String) -> Unit)
   /** 原生查看器的 diff：git 用 path+scope，会话改动用 sessionId+seq+index，回 {"ok","diff"}。 */

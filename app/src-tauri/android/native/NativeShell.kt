@@ -1975,6 +1975,59 @@ class NativeShell(
   }
 
   /**
+   * 下载前确认：产物行点击走这里，用户点「下载」才真的入队。
+   *
+   * 与 [downloadArtifact] 的差别只在确认这一步：抽屉里的下载按钮是明确意图，
+   * 产物行点击是「想看看这个文件」，直接写进手机存储太唐突。
+   */
+  override fun confirmDownloadArtifact(url: String, name: String, path: String) {
+    if (url.isEmpty()) return
+    activity.runOnUiThread {
+      DownloadConfirmDialog(activity, name, path) { downloadArtifact(url, name) }.show()
+    }
+  }
+
+  /**
+   * 图片产物：取原始字节交图片查看器。
+   *
+   * 不走 fetchFile——那条路按文本读回包，二进制过一遍 UTF-8 就废了。
+   * token 由 LineRelay 按当前线路补，这里不手拼凭据。
+   */
+  override fun openImageArtifact(path: String, name: String) {
+    if (path.isEmpty()) return
+    val port = relayPort
+    if (port <= 0) {
+      flash("线路还没就绪，稍后再点")
+      return
+    }
+    val display = name.ifBlank { path.substringAfterLast('/').substringAfterLast('\\') }
+    val url = "http://" + NativeStreamClient.hostFor(port) + ":" + port +
+      RightDrawerView.FILE_DOWNLOAD_PATH +
+      "?path=" + Uri.encode(path) + "&name=" + Uri.encode(display)
+    val viewer = ImageViewerDialog(activity, display)
+    viewer.show()
+    Thread({
+      val bytes = runCatching { fetchImageBytes(url) }.getOrNull()
+      activity.runOnUiThread { viewer.setImage(bytes) }
+    }, "image-open").start()
+  }
+
+  /** 取一个文件的原始字节；失败回 null，由查看器给占位说明。 */
+  private fun fetchImageBytes(url: String): ByteArray? {
+    val conn = java.net.URL(url).openConnection() as? java.net.HttpURLConnection ?: return null
+    return try {
+      conn.connectTimeout = 8_000
+      conn.readTimeout = 20_000
+      if (conn.responseCode !in 200..299) return null
+      conn.inputStream.use { it.readBytes() }
+    } catch (_: Throwable) {
+      null
+    } finally {
+      conn.disconnect()
+    }
+  }
+
+  /**
    * 原生代码查看器的数据源：按机器 id 走 Rust bridge 的文件端点拉内容，
    * 鉴权与工作区白名单由插件侧判定，这里不碰 token。回包交给调用方决定是否落盘。
    */

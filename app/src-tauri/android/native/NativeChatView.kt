@@ -1963,16 +1963,31 @@ class NativeChatView(private val activity: Activity, private val shell: ShellAct
             paintFlags = paintFlags or Paint.STRIKE_THRU_TEXT_FLAG
             contentDescription = "已删除 $display"
           }
-          if (!missing) {
-            isClickable = true
-            isFocusable = true
-            contentDescription = "查看 $display"
-            setOnClickListener {
-              if (a.path.isNotEmpty()) {
+        if (!missing) {
+          isClickable = true
+          isFocusable = true
+          contentDescription = if (RightDrawerView.isImage(display)) "查看图片 $display" else "查看 $display"
+          setOnClickListener {
+            if (a.path.isEmpty()) return@setOnClickListener
+            // 与聊天链接、右侧抽屉同一套分流：图片看图，文本看代码，其余先确认再下载。
+            when {
+              RightDrawerView.isImage(display) -> shell.openImageArtifact(a.path, display)
+              RightDrawerView.isPreviewable(a.path) ->
                 shell.openArtifact(display, a.path, "", "", "", "")
+              else -> {
+                val port = shell.relayPort
+                if (port <= 0) {
+                  shell.flash("线路还没就绪，稍后再点")
+                  return@setOnClickListener
+                }
+                val url = "http://" + NativeStreamClient.hostFor(port) + ":" + port +
+                  RightDrawerView.FILE_DOWNLOAD_PATH +
+                  "?path=" + Uri.encode(a.path) + "&name=" + Uri.encode(display)
+                shell.confirmDownloadArtifact(url, display, a.path)
               }
             }
           }
+        }
         }
         row.addView(fileName, LinearLayout.LayoutParams(0, ViewGroup.LayoutParams.WRAP_CONTENT, 1f))
         if (a.size != null) {
@@ -2325,11 +2340,14 @@ class NativeChatView(private val activity: Activity, private val shell: ShellAct
   // ---- 聊天页文件路径点击 → App 内原生查看器 ----
 
   /**
-   * Markdown 链接分流。带 scheme 的外链交系统；本地绝对路径走 App 内原生查看器。
+   * Markdown 链接分流：外链交系统，文本进查看器，图片进图片查看器，其余走下载。
    *
-   * openExternal 底层是 opener().open_url()，只认带 scheme 的 URL；
-   * 相对路径没有解析基准，落到系统只会弹「打不开这个链接」。这里显式只放
-   * 绝对路径进查看器，相对路径保持原行为，等会话带出工作目录再补。
+   * 为什么必须分四档：openExternal 底层是系统 ACTION_VIEW，只认带 scheme 的 URL。
+   * 消息里的交付文件是裸绝对路径（`/Users/.../x.apk`），没有 scheme，交出去只会
+   * 弹「打不开这个链接」。所以非 http 的本地文件一条都不能落到 openExternal。
+   *
+   * 判顺序是硬要求：先图片、后文本。png 塞进文本查看器只会显示乱码；
+   * 反过来文本也不会被当成图片。两者都不中才走下载。
    */
   private fun handleChatLink(url: String) {
     val raw = url.trim()
@@ -2341,14 +2359,31 @@ class NativeChatView(private val activity: Activity, private val shell: ShellAct
       shell.openExternal(raw)
       return
     }
-    // 绝对路径（POSIX / Windows 盘符 / 用户目录）才拉到手机看；其余保持原行为。
+    // 绝对路径（POSIX / Windows 盘符 / 用户目录）才有拉到手机看的意义。
     val isAbs = raw.startsWith("/") || raw.startsWith("~") ||
       Regex("^[A-Za-z]:[\\\\/]").containsMatchIn(raw)
-    if (isAbs && RightDrawerView.isPreviewable(raw)) {
-      openFilePath(raw)
+    if (!isAbs) {
+      // 相对路径没有解析基准：显式说明，别让系统弹一句「打不开」就算完。
+      shell.flash("这个路径没有起点，打不开")
       return
     }
-    shell.openExternal(raw)
+    val display = raw.substringAfterLast('/').substringAfterLast('\\')
+    when {
+      RightDrawerView.isImage(raw) -> shell.openImageArtifact(raw, display)
+      RightDrawerView.isPreviewable(raw) -> openFilePath(raw)
+      else -> {
+        // 取字节与下载都收敛在 shell 一处，这里只负责按类型分流。
+        val port = shell.relayPort
+        if (port <= 0) {
+          shell.flash("线路还没就绪，稍后再点")
+          return
+        }
+        val url = "http://" + NativeStreamClient.hostFor(port) + ":" + port +
+          RightDrawerView.FILE_DOWNLOAD_PATH +
+          "?path=" + Uri.encode(raw) + "&name=" + Uri.encode(display)
+        shell.confirmDownloadArtifact(url, display, raw)
+      }
+    }
   }
 
   /**
