@@ -34,6 +34,7 @@ function constName(...parts) {
 }
 
 function kotlinList(items) {
+  if (items.length === 0) return 'emptyList<String>()';
   return 'listOf(' + items.map(kotlinString).join(', ') + ')';
 }
 
@@ -78,9 +79,9 @@ function generateKotlin(config) {
       out.push('  const val ' + prefix + '_PRESENT: Boolean = ' + kotlinBool(b.present));
       out.push('  const val ' + prefix + '_INITIAL_OPEN: Boolean = ' + kotlinBool(b.initialOpen));
       out.push('  const val ' + prefix + '_CLOSE_ON_SESSION_PICK: Boolean = ' + kotlinBool(b.closeOnSessionPick));
-      out.push('  const val ' + prefix + '_LAYOUT: String? = ' + (b.layout === null ? 'null' : kotlinString(b.layout)));
+      out.push('  val ' + prefix + '_LAYOUT: String? = ' + (b.layout === null ? 'null' : kotlinString(b.layout)));
       out.push('  const val ' + prefix + '_ENTRY_POINT: String = ' + kotlinString(b.entryPoint));
-      out.push('  const val ' + prefix + '_VISIBLE_WHEN: String? = ' + (b.visibleWhen === null ? 'null' : kotlinString(JSON.stringify(b.visibleWhen))));
+      out.push('  val ' + prefix + '_VISIBLE_WHEN: String? = ' + (b.visibleWhen === null ? 'null' : kotlinString(JSON.stringify(b.visibleWhen))));
       out.push('  val ' + prefix + '_WIDTH: String = ' + kotlinString(JSON.stringify(b.width)));
       out.push('  val ' + prefix + '_MUTUALLY_EXCLUSIVE_WITH = ' + kotlinList(b.mutuallyExclusiveWith));
     }
@@ -101,14 +102,14 @@ function generateKotlin(config) {
   for (const item of settingsItems) {
     const s = config.settingsItems[item];
     const prefix = constName('SETTING', item);
-    out.push('  const val ' + prefix + '_CLASS: Char = ' + kotlinString(s.class));
+    out.push('  const val ' + prefix + '_CLASS: String = ' + kotlinString(s.class));
     out.push('  const val ' + prefix + '_CAPABILITY: String = ' + kotlinString(s.requiredCapability));
     out.push('  const val ' + prefix + '_PERMISSION_POLICY: String = ' + kotlinString(s.permissionPolicy));
     out.push('  const val ' + prefix + '_DATA_DOMAIN: String = ' + kotlinString(s.dataDomain));
     for (const profile of profiles) {
       const perm = s.runtimePermission[profile];
       out.push('  val ' + prefix + '_' + constName('PERMISSION', profile) + ' = ' + (perm === null ? 'emptyList<String>()' : kotlinList(perm)));
-      out.push('  const val ' + prefix + '_' + constName('ENTRYPOINT', profile) + ': String? = ' + (s.uiEntrypoint[profile] === null ? 'null' : kotlinString(s.uiEntrypoint[profile])));
+      out.push('  val ' + prefix + '_' + constName('ENTRYPOINT', profile) + ': String? = ' + (s.uiEntrypoint[profile] === null ? 'null' : kotlinString(s.uiEntrypoint[profile])));
       out.push('  const val ' + prefix + '_' + constName('PRESENT', profile) + ': Boolean = ' + kotlinBool(s.present[profile]));
     }
   }

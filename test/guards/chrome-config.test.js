@@ -40,7 +40,7 @@ const upper = id => id.toUpperCase().replace(/[^A-Z0-9_]/g, '_');
 const ktString = value => '"' + String(value).replace(/\\/g, '\\\\').replace(/"/g, '\\"') + '"';
 const rsString = value => '"' + String(value).replace(/\\/g, '\\\\').replace(/"/g, '\\"') + '"';
 const ktBool = value => value ? 'true' : 'false';
-const ktList = list => 'listOf(' + list.map(ktString).join(', ') + ')';
+const ktList = list => list.length === 0 ? 'emptyList<String>()' : 'listOf(' + list.map(ktString).join(', ') + ')';
 const includesAll = (haystack, needles, label) => {
   for (const needle of needles) {
     assert.ok(haystack.indexOf(needle) !== -1, label + ' 缺 ' + needle);
@@ -250,6 +250,15 @@ test('Rust 生成物逐字段等于 JSON：事件名 / 命令名 / 数据域名 
 test('生成物头部含禁手改纪律', () => {
   includesAll(kt, ['生成物，禁手改', 'app/shell/chrome-config.json', 'node tools/generate-chrome-config.mjs', 'GeneratedContracts.kt'], 'ChromeConfig.kt 头部');
   includesAll(rs, ['生成物，禁手改', 'app/shell/chrome-config.json', 'node tools/generate-chrome-config.mjs', 'GeneratedContracts.kt'], 'shell_config.rs 头部');
+});
+
+test('Kotlin 生成物的 map key 是合法字面量，不含解构残留', () => {
+  // 曾经 kotlinMap 把已格式化字符串当 [k,v] 解构，生成 ".\"\" to p"，
+  // 桌面测试与守卫全绿但 Android Kotlin 编译失败。这里静态钉住。
+  assert.ok(!/"\\""\s+to\s+/.test(kt), 'ChromeConfig.kt 出现 "\\"" to 解构残留');
+  for (const profile of PROFILES) {
+    assert.ok(kt.indexOf(ktString(profile) + ' to ') !== -1, 'Kotlin map 缺合法 profile key ' + profile);
+  }
 });
 
 
