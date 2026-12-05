@@ -181,7 +181,7 @@ function generateKotlin(config) {
   out.push('');
   out.push('  data class SettingItem(');
   out.push('    val id: String,');
-  out.push('    val classification: Char,');
+  out.push('    val classification: String,');
   out.push('    val requiredCapability: String,');
   out.push('    val runtimePermission: Map<String, List<String>>,');
   out.push('    val permissionPolicy: String,');

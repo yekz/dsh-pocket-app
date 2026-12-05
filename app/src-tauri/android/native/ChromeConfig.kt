@@ -1175,7 +1175,7 @@ object ChromeConfig {
 
   data class SettingItem(
     val id: String,
-    val classification: Char,
+    val classification: String,
     val requiredCapability: String,
     val runtimePermission: Map<String, List<String>>,
     val permissionPolicy: String,
