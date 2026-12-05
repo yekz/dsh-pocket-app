@@ -8907,6 +8907,10 @@ html.pd-open body > *{transform:none!important}
    那一条内边距就是纯空白（抽屉本体已 display:none）。真机横屏左侧 320px 白条即此。
    原生壳开关抽屉只调 __pocketDrawer.sync()，不摘 pd-dock 类，所以这里必须归零。 */
 html.pd-dock [data-mobile-nav="frame"],html.pd-dock *:has(> [data-shell-overlay]){padding-left:0!important}
+/* DSH 网页给自带顶栏写了 margin-top:-7px，原本是给 App 顶栏留 7px 重叠。
+   安卓原生壳不注入桌面顶栏，负边距把网页顶栏拉出屏幕顶部。这里只抵消负边距，
+   顶栏照常显示并按屏幕宽度自适应；同权重 !important，NATIVE_SHELL_CSS 最后拼接故生效。 */
+body [data-mobile-nav="frame"] [data-phase] header{margin-top:0!important}
 "#;
 
 #[cfg(not(mobile))]

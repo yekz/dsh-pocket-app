@@ -3795,6 +3795,61 @@ fn native_shell_css_removes_injected_bar_reservation() {
     );
 }
 
+/// 取指定 cfg 分支下 NATIVE_SHELL_CSS 常量的源码段落。
+fn native_shell_css_block(lib: &str, mobile: bool) -> &str {
+    let needle = "const NATIVE_SHELL_CSS";
+    let mut search = 0;
+    while let Some(rel) = lib[search..].find(needle) {
+        let pos = search + rel;
+        let last_line = lib[..pos]
+            .rsplit('\n')
+            .find(|line| !line.trim().is_empty())
+            .unwrap_or("");
+        if (last_line.trim() == "#[cfg(mobile)]") == mobile {
+            let rest = &lib[pos..];
+            let end = rest.find("#[cfg(").unwrap_or(rest.len());
+            return &rest[..end];
+        }
+        search = pos + needle.len();
+    }
+    panic!("找不到 cfg(mobile) 为 {mobile} 的 NATIVE_SHELL_CSS 定义");
+}
+
+/// DSH 网页给自带顶栏写了 margin-top:-7px：那条规则假设 App 顶栏在上方重叠 7px。
+/// 安卓原生壳不注入桌面顶栏，负边距把网页顶栏拉出屏幕顶部（rectY=-7）。
+/// NATIVE_SHELL_CSS 在移动端拼接，用同权重 !important 把负边距归零；顶栏照常显示，
+/// 只抵消负边距，不隐藏顶栏。
+#[test]
+fn android_native_shell_css_neutralizes_dsh_header_negative_margin() {
+    let rule: String = "body [data-mobile-nav=\"frame\"] [data-phase] header{margin-top:0!important}"
+        .chars()
+        .filter(|c| !c.is_whitespace())
+        .collect();
+    let block: String = native_shell_css_block(include_str!("lib.rs"), true)
+        .chars()
+        .filter(|c| !c.is_whitespace())
+        .collect();
+    assert!(
+        block.contains(&rule),
+        "安卓原生壳 CSS 必须抵消 DSH 网页顶栏的 -7px 负边距，当前 mobile 块为: {block}"
+    );
+}
+
+/// 桌面壳仍注入桌面顶栏标题行，DSH 网页顶栏要继续按原规则让位。
+/// cfg(not(mobile)) 下 NATIVE_SHELL_CSS 是空串，桌面端不能带这条抵消规则。
+#[test]
+fn desktop_native_shell_css_keeps_dsh_header_margin() {
+    let block = native_shell_css_block(include_str!("lib.rs"), false);
+    assert!(
+        block.contains("const NATIVE_SHELL_CSS: &str = \"\";"),
+        "桌面端 NATIVE_SHELL_CSS 必须为空串，当前为: {block}"
+    );
+    assert!(
+        !block.contains("margin-top:0"),
+        "桌面端不能抵消 DSH 网页顶栏负边距，当前为: {block}"
+    );
+}
+
 /// 网页模式顶栏要跟着当前会话显示会话名，不能只停在电脑名。
 /// 原生聊天页没开时仍按旧判据显示电脑名，首页不该挂着刚退回来的会话标题。
 #[test]
