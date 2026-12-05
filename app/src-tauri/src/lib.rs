@@ -8110,13 +8110,19 @@ stroke-width=\"1.7\" stroke-linecap=\"round\" stroke-linejoin=\"round\">\
     let platform_lit = serde_json::to_string(cur_platform).unwrap_or_else(|_| "\"unknown\"".into());
     let name_lit = serde_json::to_string(cur.map(|s| s.name.as_str()).unwrap_or(""))
         .unwrap_or_else(|_| "\"\"".into());
-    // 安卓上顶栏、底栏、抽屉都由原生 View 画（`docs/方案/2026-11-15-安卓原生化壳.md`）。
-    // 注入的这一套仍然要打过去——桌面端靠它，而且删掉它等于重写一遍注入脚本与十几条
-    // Rust 断言；所以在安卓上只是「打过去但藏起来」，加一层 CSS 比删代码风险低得多。
+    // 顶栏让位规则只对桌面壳形态生效：桌面注入 #__pocket_top 标题行，需要 DSH 网页
+    // 把自带顶栏压零；安卓原生壳不注入那条标题行，网页顶栏必须完整显示并自适应宽度，
+    // 所以壳形态为安卓时跳过 REMOTE_HEADER_YIELD_CSS。
     // 共享抽屉 CSS 是渲染真源，远程页必须拿到同一份；保留顶栏/底栏与右侧栏的旧样式，
     // 共享样式后追加，确保抽屉自己的变量与类名不被旧规则压掉。
+    // NATIVE_SHELL_CSS 在移动端隐藏注入的 DOM 根节点，与让位规则无关，始终拼接。
+    let header_yield_css = if shell_api::shell_form_injects_desktop_facade(shell_api::shell_form()) {
+        REMOTE_HEADER_YIELD_CSS
+    } else {
+        ""
+    };
     let css_lit = serde_json::to_string(&format!(
-        "{BAR_CSS}\n{REMOTE_FACADE_CSS}\n{SHARED_DRAWER_CSS}{NATIVE_SHELL_CSS}"
+        "{BAR_CSS}\n{REMOTE_FACADE_CSS}\n{header_yield_css}{SHARED_DRAWER_CSS}{NATIVE_SHELL_CSS}"
     ))
     .unwrap_or_else(|_| "\"\"".into());
     // 远程页没有 ESM 加载器：把共享抽屉 JS 的 export 行去掉后当普通脚本内联。
@@ -8896,6 +8902,28 @@ const NATIVE_SHELL_CSS: &str = "";
 #[cfg(not(mobile))]
 const NATIVE_SHELL_LOCAL_JS: &str = "";
 
+/// 桌面壳注入的顶栏标题行（#__pocket_top）需要 DSH 网页自己让位：网页顶栏压零、
+/// 标题隐藏，避免两条标题叠在一起。安卓原生壳不注入那条标题行，网页顶栏必须完整
+/// 显示并按屏幕宽度自适应，所以这段 CSS 只在桌面壳形态拼接进注入脚本。
+const REMOTE_HEADER_YIELD_CSS: &str = r#"
+body{padding-top:var(--pocket-top-h) !important}
+/* DSH 自己的手机头部已经让位给这条标题行，它若再留一份安全区就是双份留白 */
+[data-mobile-nav="frame"]{padding-top:0 !important}
+/* 标题被藏掉之后那块高度必须一起收掉，否则顶部留一条空白带。
+   注意不能用 `>`：宿主的 header 在 frame > centerCol > mainPanel > header，
+   隔着两层，子选择器一个都匹配不到——这正是之前「标题删了、位置还在」的原因。 */
+[data-mobile-nav="frame"] [class*="_header"],
+[data-mobile-nav="frame"] [class*="_top"]{padding-top:0 !important;padding-bottom:0 !important;min-height:0 !important}
+[data-mobile-nav="frame"] [class*="_header"]:empty,
+[data-mobile-nav="frame"] [class*="_headerBlank"]{display:none !important}
+[data-mobile-nav="frame"] [class*="_headerLeading"],
+[data-mobile-nav="frame"] [class*="_titleRow"]{margin:0 !important}
+/* 宿主自己的会话标题与我们注入的顶栏重复：手机上一行只留它的按钮，标题让位。
+   只认手机壳（data-mobile-nav="frame"），桌面版标题栏是它自己的信息架构，不动。 */
+[data-mobile-nav="frame"] [class*="_titleCluster"]{display:none!important}
+[data-mobile-nav="frame"] [class*="_titleRow"]{padding-inline-start:0!important;justify-content:flex-end;gap:0}
+"#;
+
 const REMOTE_FACADE_CSS: &str = r#"
 /* ---------- 远程页 App 立面：顶部标题行 + 工作区抽屉 ---------- */
 /* 标题行只留必要的一点点顶部留白：安全区再减 10px，剩下的刚好压住状态栏文字。 */
@@ -8926,19 +8954,6 @@ html{--pd-serif:"Tiempos Text","Copernicus","New York","Iowan Old Style","Source
 #__pocket_top .meta .line.off{color:var(--bar-off)}
 #__pocket_top .meta .line.switching{color:var(--bar-dim)}
 #__pocket_top .meta .line.switching .v{opacity:.9}
-body{padding-top:var(--pocket-top-h) !important}
-/* DSH 自己的手机头部已经让位给这条标题行，它若再留一份安全区就是双份留白 */
-[data-mobile-nav="frame"]{padding-top:0 !important}
-/* 标题被藏掉之后那块高度必须一起收掉，否则顶部留一条空白带。
-   注意不能用 `>`：宿主的 header 在 frame > centerCol > mainPanel > header，
-   隔着两层，子选择器一个都匹配不到——这正是之前「标题删了、位置还在」的原因。 */
-[data-mobile-nav="frame"] [class*="_header"],
-[data-mobile-nav="frame"] [class*="_top"]{padding-top:0 !important;padding-bottom:0 !important;min-height:0 !important}
-[data-mobile-nav="frame"] [class*="_header"]:empty,
-[data-mobile-nav="frame"] [class*="_headerBlank"]{display:none !important}
-[data-mobile-nav="frame"] [class*="_headerLeading"],
-[data-mobile-nav="frame"] [class*="_titleRow"]{margin:0 !important}
-
 /* 抽屉宽度同时决定「正文被推开多少」，所以只在这里定义一次 */
 html{--pd-w:min(80vw,320px)}
 /* 推送式抽屉：推开的是正文本身，遮罩只负责接「点一下就关」，不再压暗——
@@ -9119,10 +9134,6 @@ a.pd-m{color:inherit;text-decoration:none}
 .pd-sheet-go{flex:0 0 auto;padding:9px 16px;border:0;border-radius:9px;background:var(--bar-clay);color:#fff;font:600 14px/1.2 inherit;cursor:pointer}
 .pd-sheet-later{flex:0 0 auto;padding:9px 12px;border:0;background:none;color:var(--bar-ink2,var(--bar-dim));font:14px/1.2 inherit;cursor:pointer}
 .pd-sheet-hint{flex:1 1 auto;color:var(--bar-off);font-size:12.5px;text-align:left}
-/* 宿主自己的会话标题与我们注入的顶栏重复：手机上一行只留它的按钮，标题让位。
-   只认手机壳（data-mobile-nav="frame"），桌面版标题栏是它自己的信息架构，不动。 */
-[data-mobile-nav="frame"] [class*="_titleCluster"]{display:none!important}
-[data-mobile-nav="frame"] [class*="_titleRow"]{padding-inline-start:0!important;justify-content:flex-end;gap:0}
 /* 顶栏只在「一整屏看一台机器」时出现：分屏格子、手机横屏、桌面窗口都让位给内容。 */
 html[data-pocket-split="1"] #__pocket_top,html[data-pocket-land="1"] #__pocket_top,html[data-pocket-desktop="1"] #__pocket_top{display:none!important}
 html[data-pocket-split="1"] body,html[data-pocket-land="1"] body,html[data-pocket-desktop="1"] body{padding-top:0!important}

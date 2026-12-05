@@ -9,6 +9,65 @@ mod build_env;
 /// 决策在 inject_bar 里；所有调用点（含 on_page_load）共用这一个早退。
 const SHELL_FORM_GATE: &str = "if !shell_api::shell_form_injects_desktop_facade(shell_api::shell_form())";
 
+/// 顶栏让位规则抽成独立常量后，CSS 组装点才能按壳形态决定是否拼接。
+const HEADER_YIELD_CONST: &str = "const REMOTE_HEADER_YIELD_CSS: &str";
+/// 让位规则的特征片段，一条就足以判定这段 CSS 是否进入注入结果。
+const HEADER_YIELD_MARKER: &str = "body{padding-top:var(--pocket-top-h) !important}";
+/// CSS 组装表达式：壳形态在这里决定拼不拼 REMOTE_HEADER_YIELD_CSS。
+const CSS_ASSEMBLY_MARKER: &str = r"{BAR_CSS}\n{REMOTE_FACADE_CSS}";
+
+/// 从 lib.rs 读出壳形态判定与 CSS 组装表达式，供桌面/安卓两个用例各自断言。
+fn css_assembly_expr(lib: &str) -> &str {
+    let gate = lib
+        .find("let header_yield_css =")
+        .expect("CSS 组装点必须按壳形态决定是否拼接让位规则");
+    let fmt = lib
+        .find(CSS_ASSEMBLY_MARKER)
+        .expect("CSS 组装点必须引用 REMOTE_FACADE_CSS");
+    let line_end = lib[fmt..]
+        .find('"')
+        .map(|i| fmt + i)
+        .unwrap_or(lib.len());
+    &lib[gate..line_end]
+}
+
+/// 桌面壳保留注入的顶栏标题行，所以 DSH 网页顶栏必须继续让位。
+#[test]
+fn desktop_css_includes_header_yield_rules() {
+    let lib = include_str!("lib.rs");
+    assert!(
+        lib.contains(HEADER_YIELD_CONST),
+        "顶栏让位规则必须抽成独立常量，才能按壳形态门控"
+    );
+    let expr = css_assembly_expr(lib);
+    assert!(
+        expr.contains("shell_form_injects_desktop_facade")
+            && expr.contains("REMOTE_HEADER_YIELD_CSS")
+            && expr.contains("{header_yield_css}"),
+        "桌面壳形态的 CSS 组装必须经壳形态判定拼接 REMOTE_HEADER_YIELD_CSS，当前为: {expr}"
+    );
+    assert!(
+        lib.contains(HEADER_YIELD_MARKER),
+        "让位规则必须仍在源码中，桌面端 DSH 网页顶栏需要它"
+    );
+}
+
+/// 安卓壳形态不注入顶栏标题行，网页顶栏必须完整显示，不能收到让位规则。
+#[test]
+fn android_css_excludes_header_yield_rules() {
+    let lib = include_str!("lib.rs");
+    let expr = css_assembly_expr(lib);
+    assert!(
+        expr.contains("if shell_api::shell_form_injects_desktop_facade")
+            && expr.contains("REMOTE_HEADER_YIELD_CSS")
+            && expr.contains("} else {")
+            && expr.contains("\"\"")
+            && expr.contains("{header_yield_css}")
+            && !expr.contains(HEADER_YIELD_MARKER),
+        "安卓壳形态必须让 header_yield_css 取空串，CSS 组装不能带让位规则，当前为: {expr}"
+    );
+}
+
 /// 桌面 WebView 由桌面壳承载，壳形态必须选桌面，才能注入完整 facade。
 /// cargo test 在主机上不带 cfg(desktop)，这里用显式的 Desktop 入参钉住桌面分支。
 #[test]
