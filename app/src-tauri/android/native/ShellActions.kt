@@ -94,6 +94,8 @@ interface ShellActions {
   fun isLandscape(): Boolean
   fun setLandscape(on: Boolean)
   fun openExternal(url: String)
+  /** 更新入口专用：弹系统浏览器选择器，让用户选浏览器打开链接。 */
+  fun openExternalChooser(url: String)
   fun checkUpdate(done: (UpdateDialog.UpdateResult) -> Unit)
   fun attachWebView(view: WebView)
   fun currentWebView(): WebView?

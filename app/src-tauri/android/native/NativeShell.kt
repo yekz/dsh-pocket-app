@@ -2,6 +2,7 @@ package com.yekz.dshpocket.native
 
 import android.app.Activity
 import android.content.Context
+import android.content.Intent
 import android.graphics.Color
 import android.net.ConnectivityManager
 import android.net.Uri
@@ -1941,6 +1942,25 @@ class NativeShell(
       if (err != null || errorOf(text) != null) {
         activity.runOnUiThread { flash("打不开这个链接") }
       }
+    }
+  }
+
+  /**
+   * 更新入口专用：弹系统浏览器选择器。
+   *
+   * GitHub Release 的 APK 直链带两次跨域 302 与 Content-Disposition: attachment，
+   * 部分 ROM 上系统默认浏览器角色被绕过，更新误开 Chrome。让用户每次自己选浏览器。
+   * 这里不写死包名、不 setPackage，链接也不改；只把选择权交给用户。
+   */
+  override fun openExternalChooser(url: String) {
+    if (url.isEmpty()) return
+    try {
+      val intent = Intent(Intent.ACTION_VIEW, Uri.parse(url)).apply {
+        addFlags(Intent.FLAG_ACTIVITY_NEW_TASK)
+      }
+      activity.startActivity(Intent.createChooser(intent, "选择浏览器打开更新链接"))
+    } catch (_: Throwable) {
+      flash("打不开这个链接")
     }
   }
 

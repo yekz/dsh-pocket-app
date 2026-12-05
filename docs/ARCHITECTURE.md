@@ -67,6 +67,7 @@ Rust lib.rs ──JNI──▶ Kotlin 原生壳
 **会话区让位。** 桌面设置页与主题色等弹窗画在本地页，Tauri 子 WebView 永远在 DOM 之上，所以进非会话视图或开弹窗时必须隐藏 `pocket-*` 子 WebView。本地 `main.js` 的 `syncShellContext()` 把视图与弹窗状态交给 Rust 的 `set_shell_context`，Rust 负责隐藏与恢复（单屏回 active，分屏 / 全览回各自布局）。异步新建 WebView 也查同一判据，不让自动续会话晚一拍盖住本地页。
 
 **更新。** 桌面端走 Tauri updater 验签。安卓端由系统下载器安装。安装包经 GitHub Release 分发，不入库。
+ 安卓「立即更新」弹系统浏览器选择器（`Intent.createChooser`），让用户选浏览器打开 GitHub Release 的 APK 直链；会话里的普通外链仍走系统默认（`openExternal`），两条链分离。
 
 ## SSOT：一个事实一个家
 

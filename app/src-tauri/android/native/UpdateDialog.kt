@@ -87,7 +87,8 @@ class UpdateDialog(
           shell.flash("清单里没有下载地址")
         } else {
           // 交给系统下载器：壳不自己下 APK，安装时还要走系统的未知来源确认。
-          shell.openExternal(info.url)
+          // 弹浏览器选择器：让用户选夸克等浏览器打开更新链接，不写死包名。
+          shell.openExternalChooser(info.url)
         }
         dismiss()
       },
