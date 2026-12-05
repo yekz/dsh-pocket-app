@@ -672,6 +672,10 @@ pub(crate) struct AppState {
     /// 桌面本地壳的抽屉是否展开。冷启动默认展开；远程 webview 的内容区宽度按它算。
     /// 前端上报坐标在真机上有时不可靠，改由 Rust 自己记住开合状态。
     drawer_open: bool,
+    /// 本地壳当前视图。settings / chat 由本地页自己画，会话区子 WebView 必须让位。
+    shell_view: String,
+    /// 本地页弹窗（主题色等）是否打开。弹窗只临时让位，关闭后恢复原会话。
+    shell_modal: bool,
     /// 当前连的是哪台、走哪条线（NavTarget 的派生只读缓存）。
     active: Option<(String, String)>, // (server id, channel)
     /// 「当前打开哪台电脑的哪个会话」的唯一权威。见 NavTarget。
@@ -792,6 +796,8 @@ impl Default for AppState {
             servers: Vec::new(),
             stage_bounds: None,
             drawer_open: true,
+            shell_view: "session".to_string(),
+            shell_modal: false,
             active: None,
             nav_target: None,
             nav_seq_next: 0,
@@ -4851,6 +4857,45 @@ fn hide_views_except(app: &AppHandle, keep: &[String]) {
     }
 }
 
+/// 本地壳是否占着屏幕：非会话视图或弹窗打开时，会话区子 WebView 必须隐藏。
+/// 手机上只有一个 WebView，没有让位这一说。
+#[cfg(desktop)]
+fn shell_context_blocks(shared: &Shared) -> bool {
+    let st = shared.lock().unwrap_or_else(|e| e.into_inner());
+    st.shell_view != "session" || st.shell_modal
+}
+
+#[cfg(mobile)]
+fn shell_context_blocks(_shared: &Shared) -> bool {
+    false
+}
+
+/// 本地壳让出屏幕后恢复会话区：分屏 / 全览回各自布局，单屏回当前 active。
+#[cfg(desktop)]
+fn restore_shell_views(app: &AppHandle, shared: &Shared) {
+    let (in_split, in_overview) = {
+        let st = shared.lock().unwrap_or_else(|e| e.into_inner());
+        (!st.split.is_empty(), !st.overview.is_empty())
+    };
+    if in_split {
+        if let Err(e) = relayout_split(app, shared) { eprintln!("恢复分屏失败：{e}"); }
+        return;
+    }
+    if in_overview {
+        if let Err(e) = relayout_overview(app, shared) { eprintln!("恢复全览失败：{e}"); }
+        return;
+    }
+    let label = {
+        let st = shared.lock().unwrap_or_else(|e| e.into_inner());
+        st.active.as_ref().map(|(id, ch)| view_label(id, ch))
+    };
+    if let Some(label) = label {
+        if app.get_webview(&label).is_some() {
+            let _ = activate_view(app, shared, &label);
+        }
+    }
+}
+
 /// 标记某个页面「刚用过」，并淘汰超出上限的最久未用页面。
 ///
 /// 改前：`hide_views` 只 hide，全文件没有任何 `close()`——切过 3 台电脑的 6 条线之后，
@@ -5127,7 +5172,11 @@ fn set_grid_bounds(app: &AppHandle, labels: &[String], edges: &[f64]) -> Result<
         if let Some(view) = app.get_webview(label) {
             let _ = view.set_position(LogicalPosition::new(sx + x, sy + y));
             let _ = view.set_size(LogicalSize::new(w, h));
-            let _ = view.show();
+            if shell_context_blocks(&shared) {
+                let _ = view.hide();
+            } else {
+                let _ = view.show();
+            }
         }
     }
     Ok(())
@@ -5437,7 +5486,11 @@ fn set_split_bounds(app: &AppHandle, labels: &[String], edges: &[f64]) -> Result
             .map_err(|e| format!("分屏定位失败：{e}"))?;
         view.set_size(LogicalSize::new(w, h))
             .map_err(|e| format!("分屏改尺寸失败：{e}"))?;
-        let _ = view.show();
+        if shell_context_blocks(&shared) {
+            let _ = view.hide();
+        } else {
+            let _ = view.show();
+        }
     }
     Ok(())
 }
@@ -5578,6 +5631,16 @@ fn inject_bar(app: &AppHandle, shared: &Shared, webview: &tauri::Webview) {
 /// 把某台电脑的某个页面提到最前（其余藏起来）。页面已在内存里，切换是即时的。
 #[cfg(desktop)]
 fn activate_view(app: &AppHandle, shared: &Shared, label: &str) -> Result<(), String> {
+    // 本地设置页或弹窗占屏时，连自动续会话这类异步路径也不许把 WebView 抬到前面。
+    if shell_context_blocks(shared) {
+        if let Some(view) = app.get_webview(label) {
+            let (sx, sy, sw, sh) = stage_rect(app, shared);
+            let _ = view.set_position(LogicalPosition::new(sx, sy));
+            let _ = view.set_size(LogicalSize::new(sw, sh));
+            let _ = view.hide();
+        }
+        return Ok(());
+    }
     // 分屏期间点某一格：**不退出分屏、也不把别的格藏起来**——那等于把分屏拆了。
     // 只把这格聚焦，并重画它的胶囊条（当前高亮要跟上）。
     let (in_split, in_overview) = {
@@ -5817,8 +5880,13 @@ fn open_view_labeled(
                         return;
                     }
                     hide_views(&app);
-                    let _ = view.show();
-                    let _ = view.set_focus();
+                    if shell_context_blocks(&shared) {
+                        // 自动续会话可能晚于设置页落地：建好了也先藏着。
+                        let _ = view.hide();
+                    } else {
+                        let _ = view.show();
+                        let _ = view.set_focus();
+                    }
                     // 建完立刻登记并做 LRU 淘汰：改前这里只 show，从不管池子上限。
                     touch_view_lru(&app, &shared, &label);
                 }
@@ -7452,6 +7520,40 @@ fn report_stage_bounds(app: AppHandle, state: tauri::State<'_, Shared>, x: f64, 
     }
     #[cfg(mobile)]
     let _ = &app;
+}
+
+/// 本地壳报告当前视图与弹窗状态。设置页 / 主题色弹窗都画在本地页，
+/// 原生子 WebView 盖在 DOM 之上，所以必须在这里统一隐藏；返回会话再恢复。
+#[tauri::command]
+fn set_shell_context(app: AppHandle, state: tauri::State<'_, Shared>, view: String, modal: bool) {
+    #[cfg(desktop)]
+    {
+        let shared = state.inner().clone();
+        let next_view = if view == "settings" || view == "chat" {
+            view.clone()
+        } else {
+            "session".to_string()
+        };
+        let view_changed = {
+            let mut st = shared.lock().unwrap_or_else(|e| e.into_inner());
+            let changed = st.shell_view != next_view;
+            st.shell_view = next_view;
+            st.shell_modal = modal;
+            changed
+        };
+        if shell_context_blocks(&shared) {
+            // 视图切换先退回单屏，和远程 dshpocket://settings 的既有行为一致；
+            // 临时弹窗只隐藏，不动分屏 / 全览布局。
+            if view_changed {
+                exit_split(&app, &shared);
+            }
+            hide_views(&app);
+        } else {
+            restore_shell_views(&app, &shared);
+        }
+    }
+    #[cfg(mobile)]
+    let _ = (&app, &state, view, modal);
 }
 
 /// 本地壳报告抽屉开合。Rust 自己按「竖条 + 抽屉 + 底栏」算会话区矩形，
@@ -10228,6 +10330,7 @@ pub fn run() {
             show_main,
             report_stage_bounds,
             set_drawer_open,
+            set_shell_context,
             live_counts,
             toggle_remote_sidebar,
             app_version,

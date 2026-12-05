@@ -45,6 +45,22 @@ void refreshLive();
 
 const $ = (sel) => document.querySelector(sel);
 
+// 设置页与主题色弹窗都画在本地页，原生会话 WebView 永远盖在 DOM 之上。
+// 这里把视图与弹窗状态交给 Rust 统一隐藏 / 恢复会话区，不让会话页盖住本地页。
+function syncShellContext() {
+  const view = document.body.dataset.view;
+  const modal = ['#colorDlg', '#editor', '#scanner', '#updDlg']
+    .some((sel) => $(sel)?.open);
+  void invoke('set_shell_context', {
+    view: view === 'settings' || view === 'chat' ? view : 'session',
+    modal,
+  }).catch(() => {});
+}
+// 所有 dialog 关闭都走这里：取消、保存、ESC、更新弹窗退出都不漏。
+document.addEventListener('close', (ev) => {
+  if (ev.target instanceof HTMLDialogElement) syncShellContext();
+}, true);
+
 // 跨机器切会话的本地过渡层：整页导航前一直盖住旧画面。
 // 目标不存在 / 连不上时揭开，别把用户卡在空白页；兜底超时同样揭开。
 function showBootCover(text) {
@@ -660,6 +676,7 @@ function openThemeColorPicker() {
   const hexInput = $('#colorHex');
   if (hexInput) hexInput.value = current || '';
   dlg.showModal();
+  syncShellContext();
 }
 $('#colorSwatches')?.addEventListener('click', (ev) => {
   const btn = ev.target.closest('[data-hex]');
@@ -1011,6 +1028,7 @@ function showView(name) {
   if (chat) chat.hidden = name !== 'chat';
   // 设置页自带「‹ 返回 / 设置 / +」那一条头，再叠一条 App 的「d DSH Pocket」就是两个标题打架
   document.body.dataset.view = name;
+  syncShellContext();
   try { localStorage.setItem(VIEW_KEY, name); } catch (e) {}
   // 会话区只有切到 session 视图后才有尺寸。视图一变就重报，
   // 否则远程 WebView 会拿不到矩形而退回整窗，盖住本地壳。
@@ -1396,6 +1414,7 @@ function openEditor(seed) {
   for (const k of ['name', 'lanUrl', 'lanPin', 'wanUrl', 'wanPin', 'tailcatUrl']) f.elements[k].value = editing[k] ?? '';
   $('#editorTitle').textContent = editing.id ? '编辑电脑' : '添加电脑';
   $('#editor').showModal();
+  syncShellContext();
 }
 
 $('#form').addEventListener('submit', async (e) => {
@@ -1463,6 +1482,7 @@ document.addEventListener('keydown', (ev) => {
 
 async function startScan() {
   $('#scanner').showModal();
+  syncShellContext();
   const video = $('#video');
   const hint = $('#scanHint');
   let stream;
@@ -1626,6 +1646,7 @@ function openUpdDlg(info) {
     ? `${info.notes}（当前 ${info.current}）`
     : `当前版本 ${info.current}，下载安装后即可用新版本。`;
   if (!dlg.open) dlg.showModal();
+  syncShellContext();
   return true;
 }
 setUpdHandler((info) => {

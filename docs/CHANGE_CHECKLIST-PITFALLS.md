@@ -346,6 +346,7 @@
 
 - **复发（2026-11-21，同一天两轮冷启动）**：第一轮装完机冷启动仍停在空态，日志里 `chatOpen:true` 但零 `native/history` 请求；补了端口轮询后端口有了、请求也发了，画面还是网页——补了 `attachWebView` 那一刀才真正露出原生页。判据与姿势同上。
 - **复发（2026-11-26，反向空屏）**：现象是原生聊天页点标题切网页模式，顶栏与底栏都在、正文全空。根因还是 WebView 可见性与当前页不同步，只是方向相反：`writeViewMode` 先 `chatView.close()` 把 WebView 设为 VISIBLE，紧接着 `syncHome()` 读到旧的 `bootstrap.viewMode == "native"`，又把它设成 INVISIBLE；权威刷成 `web` 后 `syncHome()` 只收起首页，没放回 WebView。判据：`adb shell dumpsys activity top` 里 `RustWebView` 标志第二位是 `I`，同时 `nav` 事件已到、壳浮层是 `GONE`；`syncHome()` 的 `if (!show)` 分支里没有 `View.VISIBLE`。姿势：首页退场时，只要原生聊天页没开就把 WebView 设回 VISIBLE，让「首页让位 = WebView 回来」成为同一处不变量；守卫 `test/guards/native-home-wiring.test.js` 钉住该分支。
+- **复发（2026-12-05，桌面端同机制）**：现象是桌面点设置页里的「主题色」，左侧本地页被 `dialog::backdrop` 模糊、右侧会话区显示远程握手过渡页，弹窗本身看不见。根因还是「本地 UI 占屏时 WebView 没让位」，只是换成 Tauri 子 WebView：它永远画在本地 DOM 之上，而 `main.js` 的 `openSettings()` / `openThemeColorPicker()` 只切 DOM，只有远程 `dshpocket://settings` 分支才调 `hide_views`。判据：截图分界线在 logical 368，等于竖条 70 + 抽屉 300；`tests.rs` 当时没有任何 `hide_views` / `sessionStage` 守卫。姿势：本地视图与弹窗统一经 `set_shell_context` 写 Rust 权威，非会话视图或弹窗打开就 `hide_views`，返回会话再按 active / 分屏 / 全览恢复；异步新建 WebView 也必须查同一判据，否则自动续会话会晚一拍盖住本地页。
 
 ### 5.20 Kotlin 侧 `JSONObject.optString` 把 JSON `null` 读成字符串 "null"
 

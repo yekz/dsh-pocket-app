@@ -35,6 +35,43 @@ fn stage_bounds_report_repositions_webviews() {
     );
 }
 
+/// 本地设置页与主题色弹窗都在本地页：进入时会话区子 WebView 必须让位。
+#[test]
+fn local_shell_context_hides_remote_webviews() {
+    let src = include_str!("lib.rs");
+    assert!(
+        src.contains("fn set_shell_context("),
+        "要有统一命令接收本地视图与弹窗状态"
+    );
+    assert!(
+        src.contains("set_shell_context,"),
+        "set_shell_context 必须注册进 generate_handler"
+    );
+    assert!(
+        src.contains("fn shell_context_blocks("),
+        "要有一个判据决定会话区是否让位"
+    );
+    let main = include_str!("../../src/main.js");
+    assert!(
+        main.contains("function syncShellContext()"),
+        "本地页要集中sync一次视图与弹窗状态"
+    );
+    assert!(
+        main.contains("invoke('set_shell_context'"),
+        "showView 与弹窗必须通知 Rust 隐藏或恢复会话区"
+    );
+}
+
+/// 自动续会话等异步路径新建的 WebView 也不能盖住正在显示的本地设置页。
+#[test]
+fn new_webview_respects_shell_context() {
+    let src = include_str!("lib.rs");
+    assert!(
+        src.contains("if shell_context_blocks(&shared)"),
+        "新建与激活 WebView 前必须检查本地壳状态"
+    );
+}
+
 #[test]
 fn desktop_live_counts_command_is_registered() {
     let src = include_str!("lib.rs");
