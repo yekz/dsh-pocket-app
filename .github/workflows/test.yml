@@ -13,6 +13,11 @@ permissions:
 jobs:
   test:
     runs-on: ubuntu-latest
+    # build.rs 会 bake VITE_UPDATE_URL，cargo test --lib 编译 tauri 依赖树时也走它。
+    # 必须是 job 级：step 级 env 只给当前一步，之前只挂在「Build frontend」上，
+    # 下一步「Run Rust unit tests」读不到，CI checkout 又没有 app/.env，build.rs 就 panic。
+    env:
+      VITE_UPDATE_URL: https://example.com/update.json
     steps:
       - uses: actions/checkout@v4
       - uses: actions/setup-node@v4
@@ -29,10 +34,7 @@ jobs:
         run: npm ci
       - name: Build frontend
         working-directory: app
-        # 构建校验要求 VITE_UPDATE_URL；CI 不发包，用占位地址满足校验即可。
-        # 真实地址在 app/.env（不入库），只在本地发版时提供。
-        env:
-          VITE_UPDATE_URL: https://example.com/update.json
+        # VITE_UPDATE_URL 由 job 级 env 提供，占位地址满足校验即可（CI 不发包）。
         run: npm run build
       - uses: dtolnay/rust-toolchain@stable
       - name: Run Rust unit tests
