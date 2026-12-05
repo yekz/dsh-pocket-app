@@ -5,6 +5,7 @@
 //! 方法表只登记名字；枚举、参数校验与业务真源仍留在 native_bridge。
 
 use serde_json::{json, Value};
+#[cfg(desktop)]
 use tauri::Emitter;
 use std::collections::HashMap;
 use std::sync::atomic::{AtomicU64, Ordering};
@@ -146,7 +147,7 @@ pub fn shell_emit(kind: &str, payload: &Value) {
     }
     #[cfg(not(desktop))]
     {
-        let _ = (kind, enriched);
+        let _ = (kind, &enriched);
     }
     crate::native_bridge::push_android_sink(kind, &enriched);
 }

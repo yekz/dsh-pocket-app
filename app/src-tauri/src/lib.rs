@@ -7754,6 +7754,8 @@ fn set_drawer_open(app: AppHandle, state: tauri::State<'_, Shared>, open: bool) 
         let mut st = state.lock().unwrap_or_else(|e| e.into_inner());
         st.drawer_open = open;
     }
+    #[cfg(desktop)]
+    {
     let layout = {
         let st = state.lock().unwrap_or_else(|e| e.into_inner());
         (!st.split.is_empty(), !st.overview.is_empty())
@@ -7769,6 +7771,9 @@ fn set_drawer_open(app: AppHandle, state: tauri::State<'_, Shared>, open: bool) 
             let _ = view.set_size(LogicalSize::new(sw, sh));
         }
     });
+    }
+    #[cfg(mobile)]
+    let _ = app;
 }
 
 /// 桌面本地壳的固定尺寸（与 app/src/style.css 的竖条 70px / 底栏 64px 同口径）。
