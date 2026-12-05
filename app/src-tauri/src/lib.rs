@@ -3412,7 +3412,7 @@ fn publish_snapshot(app: &AppHandle, shared: &Shared, payload: &serde_json::Valu
 
 /// 聚合的唯一出口：冷启动时缓存底稿 → 逐台更新 → 最终快照；后台重算只推最终快照。
 /// SSE 来帧、兜底轮询、用户点刷新、配置变更都只调它，不再各写一份 emit。
-fn recompute_sessions(app: &AppHandle, shared: &Shared) {
+pub(crate) fn recompute_sessions(app: &AppHandle, shared: &Shared) {
     let cold = {
         let st = shared.lock().unwrap_or_else(|e| e.into_inner());
         sessions_snapshot_is_empty(&st.sessions_snapshot)

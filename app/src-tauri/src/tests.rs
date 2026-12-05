@@ -4525,3 +4525,40 @@ fn open_external_dispatch_does_not_recurse_into_the_command() {
         "open_external_inner 必须调 opener 的 open_url"
     );
 }
+
+/// 归档与新建会话是用户动作：写宿主成功后必须主动重算并推 sessions 事件，
+/// 不能只靠 SSE 信号或 30 秒兜底。否则写成功到抽屉刷新之间会有一段说不清的延迟。
+#[test]
+fn native_write_actions_recompute_sessions_without_throttle() {
+    let bridge = include_str!("native_bridge.rs");
+
+    let archive_start = bridge
+        .find("Method::Archive =>")
+        .expect("native_bridge.rs 必须有 Method::Archive 分支");
+    let archive_end = bridge
+        .find("Method::SaveServer =>")
+        .expect("Archive 分支后面必须接 SaveServer 分支");
+    let archive_arm = &bridge[archive_start..archive_end];
+    assert!(
+        archive_arm.contains("recompute_sessions_now"),
+        "Method::Archive 成功后必须主动重算 sessions，不能等 SSE 或兜底轮询"
+    );
+
+    let new_start = bridge
+        .find("Method::NewSession =>")
+        .expect("native_bridge.rs 必须有 Method::NewSession 分支");
+    let new_end = bridge
+        .find("Method::OpenExternal =>")
+        .expect("NewSession 分支后面必须接 OpenExternal 分支");
+    let new_arm = &bridge[new_start..new_end];
+    assert!(
+        new_arm.contains("recompute_sessions_now"),
+        "Method::NewSession 成功后必须主动重算 sessions"
+    );
+
+    let lib = include_str!("lib.rs");
+    assert!(
+        lib.contains("pub(crate) fn recompute_sessions("),
+        "recompute_sessions 必须 pub(crate)，供 native_bridge 写操作后主动重算"
+    );
+}

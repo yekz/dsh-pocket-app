@@ -665,7 +665,11 @@ pub(crate) fn dispatch_inner(method: &str, params: &str) -> String {
             let server_id = field(params, "serverId");
             let session_id = field(params, "sessionId");
             match crate::archive_session_on_server(&ctx.shared, &server_id, &session_id) {
-                Ok(()) => json!({ "ok": true }).to_string(),
+                // 写成功后立刻重算并推 sessions：抽屉里的行下一帧就消失，不等 SSE 与 30s 兜底。
+                Ok(()) => {
+                    recompute_sessions_now(ctx);
+                    json!({ "ok": true }).to_string()
+                }
                 Err(error) => json!({ "ok": false, "error": error }).to_string(),
             }
         }
@@ -735,7 +739,12 @@ pub(crate) fn dispatch_inner(method: &str, params: &str) -> String {
             match crate::new_session_inner(&ctx.app, &ctx.shared, &server_id, &workspace_id, Some(&agent_preset)) {
                 // 原生模式回的是宿主建出的新会话 id；壳据此收抽屉并进入那条会话。
                 // 网页模式回空串，行为不变。
-                Ok((sid, title)) => json!({ "ok": true, "sessionId": sid, "workspaceTitle": title }).to_string(),
+                Ok((sid, title)) => {
+                    // 原生模式新建成功后宿主注册表已有新行，立刻重算推给抽屉；
+                    // 网页模式回空 sid，这里也重算一次，代价很小且覆盖页面侧的新建。
+                    recompute_sessions_now(ctx);
+                    json!({ "ok": true, "sessionId": sid, "workspaceTitle": title }).to_string()
+                }
                 Err(e) => json!({ "error": e }).to_string(),
             }
         }
@@ -1006,6 +1015,17 @@ pub(crate) fn spawn_throttled(slot: &AtomicU64, every_ms: u64, job: impl FnOnce(
         return;
     }
     std::thread::spawn(job);
+}
+
+/// 归档 / 新建会话这类用户动作写成功后的即时重算。
+///
+/// 与 `shell.sessions` 的 800ms 节流不同：用户刚归档一行、刚建一行，下一帧就该看到结果。
+/// 走 SSE 信号或 30 秒兜底都太慢，节流窗口还会把紧随其后的 `requestSync("sessions")` 吞掉。
+/// 这里直接抢一个强制名额：无节流、后台线程跑，不阻塞 JNI 回包。
+fn recompute_sessions_now(ctx: &Ctx) {
+    let app = ctx.app.clone();
+    let shared = ctx.shared.clone();
+    std::thread::spawn(move || crate::recompute_sessions(&app, &shared));
 }
 
 /// 从参数 JSON 里取一个字符串字段，取不到回空串（不 panic、不 unwrap）。

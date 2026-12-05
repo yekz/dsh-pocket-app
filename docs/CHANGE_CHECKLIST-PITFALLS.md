@@ -537,4 +537,4 @@
 - **现象**：原生会话页用户气泡与工具 IO 能长按复制，助手回答与思考正文长按没反应，弹不出系统的选择 / 复制菜单。
 - **根因**：`Markdown.renderInto` 的 `flushOut()` 用 `Theme.text` 建 TextView，从不设 `setTextIsSelectable(true)`；含链接的段落还挂 `LinkMovementMethod`，它会在 `onTouchEvent` 里消费长按手势。表格单元格同样只是 `Theme.text`。用户气泡走 `Theme.selectableText`，所以只有那一条路径能复制。
 - **判据**：`test/guards/chat-text-selectable.test.js` 钉住正文段落用 `Theme.selectableText`、`enableLinks` 不出现 `LinkMovementMethod` 且保留点击与选择区判断。真机判据：长按助手正文弹选择菜单，点正文链接仍能打开，选择文字后抬手不会误开链接。
-- **姿势**：正文一律用 `Theme.selectableText`。链接点击用 `OnTouchListener` 手动命中 `ClickableSpan` 后触发，DOWN / UP 都不消费，交给 TextView 自己的选择逻辑；`ACTION_DOWN` 时看 `selectionStart != selectionEnd`，已有选择区就放弃本次点击，避免复制时抬手误开链接。
+- **姿势**：正文一律用 `Theme.selectableText`。链接点击用 `OnTouchListener` 手动命中 `ClickableSpan` 后触发，DOWN / UP 都不消费，交给 TextView 自己的选择逻辑；`ACTION_DOWN` 时看 `selectionStart != selectionEnd`，已有选择区就放弃本次点击，避免复制时抬手误开链接。listener 的 `v` 参数是 `View`，没有 `selectionStart`；要读选择区就用闭包里捕获的 `tv: TextView`（2026-12-05 复发：`Markdown.kt` 误写 `v.selectionStart` 导致 Kotlin 编译失败、APK 打包卡在发版门禁，改用 `tv.selectionStart` 修复）。

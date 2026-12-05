@@ -360,8 +360,9 @@ object Markdown {
         MotionEvent.ACTION_DOWN -> {
           downX = event.x
           downY = event.y
-          selectionActive = v.selectionStart != v.selectionEnd
-          downSpan = if (selectionActive) null else spanAt(v as TextView, event.x, event.y)
+          // v 是 View，没有 selectionStart；listener 挂在 tv 上，tv 就是被按下的那块正文。
+          selectionActive = tv.selectionStart != tv.selectionEnd
+          downSpan = if (selectionActive) null else spanAt(tv, event.x, event.y)
           // 不消费 DOWN：长按要交给 TextView 自己弹选择菜单。
           false
         }
