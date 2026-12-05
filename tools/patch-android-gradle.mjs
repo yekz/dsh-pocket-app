@@ -313,6 +313,9 @@ class MainActivity : TauriActivity() {
   /** 页面报上来的「这一指落在横向可滚元素里」：那种横向不该被画布手势吃掉。 */
   @Volatile private var swipeLocked = false
 
+  /** 全屏覆盖页（表格查看器 / 代码查看器）打开时，左右抽屉手势一律让位。 */
+  private fun overlayPageOpen(): Boolean = shell?.overlayPageOpen() == true
+
   /**
    * 可编程验证钩子：adb 发一条广播，同步读 Rust 的 NavTarget 权威快照并落盘。
    *
@@ -443,6 +446,8 @@ class MainActivity : TauriActivity() {
         s.syncPanelVisibility()
         // 面板开着时，落在面板自己身上的触摸归面板（它能滚），不算画布手势。
         swipeInPanel = s.touchesPanel(ev.rawX, ev.rawY)
+        // 全屏覆盖页打开时左缘条让位：它既挡抽屉手势，也不该抢查看器的触摸。
+        edgeStrip?.visibility = if (drawerOpen || rightDrawerOpen || overlayPageOpen()) View.GONE else View.VISIBLE
       }
       MotionEvent.ACTION_MOVE -> {
         val dx = ev.rawX - swipeStartX
@@ -459,6 +464,9 @@ class MainActivity : TauriActivity() {
         }
         if (swipeBack) return true
         if (!swipeTook) {
+          // 全屏覆盖页（表格/代码查看器）打开时，右滑返回之上不再接管抽屉手势。
+          // 位置必须在右滑返回判定之后：先让这一手有机会收页，再禁抽屉。
+          if (overlayPageOpen()) return super.dispatchTouchEvent(ev)
           if (swipeLocked || ev.pointerCount > 1) return super.dispatchTouchEvent(ev)
           val slop = SWIPE_SLOP_DP * resources.displayMetrics.density
           if (Math.abs(dx) <= slop || Math.abs(dx) <= Math.abs(dy) * 1.5f) {
@@ -810,7 +818,7 @@ class MainActivity : TauriActivity() {
     val strip = View(this)
     strip.setBackgroundColor(Color.TRANSPARENT)
     strip.setOnTouchListener { _, ev -> handleEdgeTouch(ev) }
-    strip.visibility = if (drawerOpen) View.GONE else View.VISIBLE
+    strip.visibility = if (drawerOpen || overlayPageOpen()) View.GONE else View.VISIBLE
     decor.addView(
       strip,
       FrameLayout.LayoutParams(width, ViewGroup.LayoutParams.MATCH_PARENT, Gravity.START),
@@ -843,6 +851,8 @@ class MainActivity : TauriActivity() {
   }
 
   private fun handleEdgeTouch(ev: MotionEvent): Boolean {
+    // 全屏覆盖页打开时左缘条完全让位：这一带交给查看器自己滚或右滑返回。
+    if (overlayPageOpen()) return false
     when (ev.actionMasked) {
       MotionEvent.ACTION_DOWN -> {
         edgeStartX = ev.rawX

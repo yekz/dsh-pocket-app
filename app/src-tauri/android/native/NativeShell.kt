@@ -2129,6 +2129,21 @@ class NativeShell(
     codeViewer = null
   }
 
+  /** 打开全屏表格查看器。rows 已由 Markdown 解析好，这里只负责挂全屏覆盖层。 */
+  override fun showTableViewer(rows: List<List<String>>) {
+    closeTableViewer()
+    val viewer = TableViewerView(activity, rows) { closeTableViewer() }
+    host.addView(viewer, FrameLayout.LayoutParams(ViewGroup.LayoutParams.MATCH_PARENT, ViewGroup.LayoutParams.MATCH_PARENT))
+    tableViewer = viewer
+  }
+
+  private var tableViewer: TableViewerView? = null
+
+  private fun closeTableViewer() {
+    tableViewer?.let { (it.parent as? ViewGroup)?.removeView(it) }
+    tableViewer = null
+  }
+
   /**
    * 查一次更新。bridge 现在回 `{ok, info}` 或 `{ok:false, error}`：
    * 取数失败与「真的没新版」分开回，UI 不再把失败说成「已是最新版本」。
@@ -2692,10 +2707,13 @@ class NativeShell(
   }
 
   /**
-   * 右滑返回接管的页面：二级页与文件查看器（含 diff 模式）。
+   * 右滑返回接管的页面：二级页、文件查看器（含 diff 模式）与全屏表格查看器。
    * 抽屉与浮窗各有自己的拖拽关闭路径，不在这里抢手势。
    */
-  fun swipeBackPageOpen(): Boolean = codeViewer != null || panels.hasOpenPage()
+  fun swipeBackPageOpen(): Boolean = codeViewer != null || tableViewer != null || panels.hasOpenPage()
+
+  /** 全屏覆盖页：表格查看器与代码查看器。打开时左右抽屉手势禁用，只留右滑返回。 */
+  override fun overlayPageOpen(): Boolean = tableViewer != null || codeViewer != null
 
   /**
    * 这一手该由哪块板跟：左 = -1、右 = 1、不该接 = 0。

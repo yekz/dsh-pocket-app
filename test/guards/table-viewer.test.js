@@ -1,0 +1,76 @@
+// 表格全屏查看器守卫：折行渲染 + 全屏页三操作 + 手势禁用。
+//
+// 修复后默认折行（weight 列），表格上方两个操作，全屏页可复制/导出 CSV/关闭，
+// 且全屏页打开时左右抽屉手势必须让位。
+import test from 'node:test';
+import assert from 'node:assert/strict';
+import { readFileSync, existsSync } from 'node:fs';
+import { fileURLToPath } from 'node:url';
+import { dirname, resolve } from 'node:path';
+
+const ROOT = resolve(dirname(fileURLToPath(import.meta.url)), '../..');
+const NATIVE = resolve(ROOT, 'app/src-tauri/android/native');
+const read = (name) => readFileSync(resolve(NATIVE, name), 'utf8');
+const MD = read('Markdown.kt');
+const SHELL = read('NativeShell.kt');
+const ACTIONS = read('ShellActions.kt');
+const CHAT = read('NativeChatView.kt');
+const PATCH = readFileSync(resolve(ROOT, 'tools/patch-android-gradle.mjs'), 'utf8');
+const VIEWER_PATH = resolve(NATIVE, 'TableViewerView.kt');
+
+test('表格默认折行：不再用 120dp 封顶，改按 weight 平分列宽', () => {
+  const at = MD.indexOf('private fun buildTable(');
+  assert.ok(at !== -1, 'Markdown.kt 必须有 buildTable()');
+  const body = MD.slice(at, at + 2200);
+  assert.ok(!body.includes('dp(context, 120f)'), '不应再用 120dp maxWidth 封顶，那会把长词折成竖条');
+  assert.ok(/weight\s*=\s*1f|,\s*1f\)/.test(body), '折行态列宽必须按 weight 分配，保证每列可见');
+});
+
+test('表格上方有全屏查看与自动折行两个操作', () => {
+  assert.ok(MD.includes('全屏查看'), '表格必须有「全屏查看」入口');
+  assert.ok(MD.includes('自动折行'), '表格必须有「自动折行」开关');
+  assert.ok(/onFullscreen/.test(MD), 'buildTable 必须接全屏回调，把 rows 交给壳');
+});
+
+test('全屏表格查看器存在，顶栏三操作齐全', () => {
+  assert.ok(existsSync(VIEWER_PATH), '必须有 TableViewerView.kt 全屏页');
+  const v = readFileSync(VIEWER_PATH, 'utf8');
+  for (const label of ['复制', '导出 CSV', '关闭']) {
+    assert.ok(v.includes(label), '全屏页顶栏必须有「' + label + '」');
+  }
+  assert.ok(v.includes('ClipboardManager') && v.includes('setPrimaryClip'), '复制须写剪贴板');
+  assert.ok(/MediaStore\.Downloads|Downloads\.Content\.COLUMN/.test(v), 'CSV 须经 MediaStore 写系统下载目录');
+  assert.ok(/\\t/.test(v), '复制内容须用 TSV 分隔，便于粘进 Excel');
+});
+
+test('壳接线：打开、关闭、右滑返回都认识表格查看器', () => {
+  assert.ok(/fun showTableViewer/.test(SHELL), 'NativeShell 必须有 showTableViewer');
+  assert.ok(/fun closeTableViewer/.test(SHELL), 'NativeShell 必须有 closeTableViewer');
+  const at = SHELL.indexOf('fun swipeBackPageOpen()');
+  assert.ok(at !== -1, '必须有 swipeBackPageOpen');
+  assert.ok(SHELL.slice(at, at + 160).includes('tableViewer'), '表格查看器打开时右滑须先收页，不是开抽屉');
+  assert.ok(/fun showTableViewer/.test(ACTIONS), 'ShellActions 接口必须声明 showTableViewer');
+  assert.ok(/onFullscreen/.test(CHAT), 'NativeChatView 渲染表格时必须把全屏回调接到壳');
+});
+
+test('全屏页打开时左右抽屉手势禁用', () => {
+  // MainActivity 由 patch-android-gradle.mjs 整文件生成，改这里才生效。
+  assert.ok(/overlayPageOpen\(\)/.test(PATCH), 'MainActivity 须有 overlayPageOpen 判据');
+  const dispatchAt = PATCH.indexOf('override fun dispatchTouchEvent(ev: MotionEvent)');
+  const touch = PATCH.slice(dispatchAt, dispatchAt + 3200);
+  const noTakeAt = touch.indexOf('if (!swipeTook)');
+  assert.ok(noTakeAt !== -1, 'dispatchTouchEvent 须有抽屉接管分支');
+  assert.ok(touch.slice(noTakeAt).includes('overlayPageOpen()'),
+    '全屏页打开时须在抽屉接管分支里跳过抽屉手势');
+  assert.ok(/edgeStrip\?\.visibility[\s\S]{0,80}overlayPageOpen/.test(PATCH), '全屏页打开时左缘接管条须让位');
+  // 全屏页禁抽屉必须在右滑返回判定之后，否则右滑收页会被这道拦截吃掉。
+  const backAt = touch.indexOf('swipeBackPageOpen()');
+  const overlayAt = touch.indexOf('overlayPageOpen()', noTakeAt);
+  assert.ok(backAt !== -1 && overlayAt !== -1 && backAt < overlayAt,
+    '右滑收页判定必须排在全屏页禁抽屉之前，否则全屏页右滑关不掉');
+});
+
+test('文档同步：设计枚举写明折行与全屏入口', () => {
+  const spec = readFileSync(resolve(ROOT, 'design/app-design/enum-marks.md'), 'utf8');
+  assert.ok(/自动折行|全屏查看/.test(spec), 'enum-marks.md 须写新表格行为');
+});

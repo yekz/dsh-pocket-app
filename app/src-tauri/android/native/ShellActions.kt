@@ -120,6 +120,10 @@ interface ShellActions {
   fun fetchDiff(serverId: String, path: String, scope: String, sessionId: String, seq: String, index: String, done: (String) -> Unit)
   /** 打开 App 内原生查看器：内容已落盘到 filesDir，diff 可选。 */
   fun showCodeViewer(name: String, path: String, diff: String)
+  /** 打开 App 内全屏表格查看器：rows 为已解析的表格单元格，默认折行。 */
+  fun showTableViewer(rows: List<List<String>>)
+  /** 全屏覆盖页是否打开：MainActivity 据此禁用左右抽屉手势。 */
+  fun overlayPageOpen(): Boolean
   /**
    * 产物预览统一入口：先拉内容，再按坐标取 diff，最后开原生查看器。
    * git 文件传 path+scope；会话改动传 sessionId+seq+index；两者都空则只显示文件。

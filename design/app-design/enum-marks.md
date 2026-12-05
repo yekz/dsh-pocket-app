@@ -18,7 +18,8 @@
 | 情况名 | 触发条件 | 显示内容 | 源码 file:line |
 | --- | --- | --- | --- |
 | CRLF 归一化 | 文本含 `\r\n` | 先替换为 `\n` 再切行 | `Markdown.kt:58` |
-| 表格（结构化） | 行 `trimStart()` 以 `|` 开头，且下一行也以 `|` 开头 | 连续 `|` 行收成 rows；`^[\s:|-]+$` 分隔行跳过；TableLayout 等宽拉伸、背景 `surface2`、上下 8dp 外边距 | `Markdown.kt:92-106` |
+| 表格（结构化） | 行 `trimStart()` 以 `|` 开头，且下一行也以 `|` 开头 | 连续 `|` 行收成 rows；`^[\s:|-]+$` 分隔行跳过；默认按 weight 折行平分列宽（不裁切）、背景 `surface2`、上下 8dp 外边距；上方挂「全屏查看 / 自动折行」操作 | `Markdown.kt:buildTable` |
+| 表格全屏查看 | 点表格上方「全屏查看」 | 进 `TableViewerView` 全屏页，顶栏「表格 / 复制 / 导出 CSV / 关闭」；复制为 TSV，CSV 经 MediaStore 写系统下载目录；打开时左右抽屉手势禁用，右滑只收页 | `TableViewerView.kt`、`NativeShell.kt:showTableViewer` |
 | 表格表头行 | 表格首行（r==0） | 11.5sp、加粗、`clayText`、左右 6dp / 上下 5dp 内边距、右 1dp 间距；下方插 1dp `lineStrong` 分隔线 | `Markdown.kt:167-193` |
 | 表格数据行 | r>0 | 11.5sp、`ink2`、`Gravity.START or CENTER_VERTICAL`；单元格文本**原样**，不解析 inline 语法 | `Markdown.kt:171-182` |
 | 单行管道（表格降级） | 只有一行 `|` 开头，无第二行 | 不进表格分支，按普通段落渲染，`|` 原样显示 | `Markdown.kt:92` |

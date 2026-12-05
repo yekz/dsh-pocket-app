@@ -2487,7 +2487,8 @@ class NativeChatView(private val activity: Activity, private val shell: ShellAct
         // 用 renderInto：表格会渲染成原生 TableLayout，其它块仍是 TextView span。
         val host = LinearLayout(activity).apply { orientation = LinearLayout.VERTICAL }
         Markdown.renderInto(activity, palette, host, answer, thinking = false,
-          onLink = { url -> handleChatLink(url) })
+          onLink = { url -> handleChatLink(url) },
+          onFullscreen = { rows -> shell.showTableViewer(rows) })
         // 跨 TextView 的段间距靠容器 margin：正文与正文、正文与工具统一 12dp。
         turn.contentBox.addView(host, LinearLayout.LayoutParams(
           ViewGroup.LayoutParams.MATCH_PARENT, ViewGroup.LayoutParams.WRAP_CONTENT,

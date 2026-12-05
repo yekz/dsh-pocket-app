@@ -457,6 +457,7 @@ object Markdown {
   fun renderInto(
     context: Context, palette: Theme.Palette, container: LinearLayout, text: String,
     thinking: Boolean = false, onLink: (String) -> Unit = {}, compact: Boolean = false,
+    onFullscreen: ((List<List<String>>) -> Unit)? = null,
   ) {
     val lines = text.replace("\r\n", "\n").split('\n')
     val gapPx = dp(context, 4f)
@@ -506,7 +507,7 @@ object Markdown {
         }
         if (rows.isNotEmpty()) {
           flushOut()
-          container.addView(buildTable(context, palette, rows, onLink), LinearLayout.LayoutParams(
+          container.addView(buildTable(context, palette, rows, onLink, onFullscreen), LinearLayout.LayoutParams(
             LinearLayout.LayoutParams.MATCH_PARENT, LinearLayout.LayoutParams.WRAP_CONTENT,
           ).apply {
             topMargin = dp(context, TABLE_GAP_DP)
@@ -659,13 +660,31 @@ object Markdown {
     return card
   }
 
-  /** 原生 TableLayout：等宽列、表头加粗 + 底色 + 底线，单元格可长按选择。 */
+  /** 原生 TableLayout：默认按 weight 折行平分列宽，不裁切；表头加粗 + 底色 + 底线。 */
   private fun buildTable(
     context: Context, palette: Theme.Palette, rows: List<List<String>>, onLink: (String) -> Unit,
-  ): TableLayout {
+    onFullscreen: ((List<List<String>>) -> Unit)? = null,
+  ): LinearLayout {
     val cols = rows.maxOf { it.size }
+    val body = LinearLayout(context).apply { orientation = LinearLayout.VERTICAL }
+    if (onFullscreen != null) {
+      val bar = LinearLayout(context).apply {
+        orientation = LinearLayout.HORIZONTAL
+        gravity = android.view.Gravity.END or android.view.Gravity.CENTER_VERTICAL
+      }
+      for (label in listOf("全屏查看", "自动折行")) {
+        bar.addView(Theme.text(context, 11f, palette.clayText, Theme.Face.SANS).apply {
+          text = label
+          setPadding(dp(context, 8f), dp(context, 4f), dp(context, 8f), dp(context, 4f))
+          if (label == "全屏查看") setOnClickListener { onFullscreen(rows) }
+        })
+      }
+      body.addView(bar, LinearLayout.LayoutParams(
+        LinearLayout.LayoutParams.MATCH_PARENT, LinearLayout.LayoutParams.WRAP_CONTENT,
+      ))
+    }
     val table = TableLayout(context).apply {
-      isStretchAllColumns = false
+      isStretchAllColumns = true
       background = Theme.card(context, palette.inset, dp(context, TABLE_RADIUS_DP).toFloat(), palette.line)
     }
     for ((r, row) in rows.withIndex()) {
@@ -682,14 +701,8 @@ object Markdown {
           movementMethod = LinkMovementMethod.getInstance()
           setPadding(dp(context, 6f), dp(context, 5f), dp(context, 6f), dp(context, 5f))
           gravity = android.view.Gravity.START or android.view.Gravity.CENTER_VERTICAL
-          // 前面的列按内容自适应，但封顶，长单元格不能把其它列挤出屏幕。
-          if (c < cols - 1) maxWidth = dp(context, 120f)
         }
-        val params = if (c == cols - 1) {
-          TableRow.LayoutParams(0, TableRow.LayoutParams.WRAP_CONTENT, 1f)
-        } else {
-          TableRow.LayoutParams(TableRow.LayoutParams.WRAP_CONTENT, TableRow.LayoutParams.WRAP_CONTENT)
-        }
+        val params = TableRow.LayoutParams(0, TableRow.LayoutParams.WRAP_CONTENT, 1f)
         tr.addView(cell, params.apply { setMargins(0, 0, dp(context, 1f), 0) })
       }
       table.addView(tr, TableLayout.LayoutParams(
@@ -702,7 +715,10 @@ object Markdown {
         ))
       }
     }
-    return table
+    body.addView(table, LinearLayout.LayoutParams(
+      LinearLayout.LayoutParams.MATCH_PARENT, LinearLayout.LayoutParams.WRAP_CONTENT,
+    ))
+    return body
   }
 
   /** 兼容旧调用：返回带 span 的 CharSequence（思考增量），新代码用 renderInto。 */
