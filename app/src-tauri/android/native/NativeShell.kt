@@ -1224,7 +1224,7 @@ class NativeShell(
     // 老插件不发 gen，退用 nav seq 当代次，保证每帧仍能投进 Store。
     val gen = if (vs.gen > 0L) vs.gen else vs.seq
     store.dispatch(
-      StateIntent.IdentityChanged(gen, SessionKey(vs.serverId, vs.sessionId), effectiveMode, vs.pageKind)
+      StateIntent.IdentityChanged(gen, SessionKey(vs.serverId, vs.sessionId), effectiveMode, vs.pageKind, vs.eventSeq)
     )
     // 不能在这里写 currentServerId / currentSessionId：nav 早帧的身份可能为空，
     // 而 loadHistory() 用 currentSessionId，空值就静默 return，会话页只剩空白。
@@ -1366,6 +1366,7 @@ class NativeShell(
       // 回包复核会话：慢链路上旧会话的回包不能落进新会话的计数/浮窗（审计 K3）。
       if (sessionId != currentSessionId) return@whenComplete
       val gen = reply?.gen ?: 0L
+      val eventSeq = reply?.eventSeq ?: 0L
       val key = SessionKey(currentServerId, sessionId)
       val reason = when {
         err != null -> err.message ?: err.javaClass.simpleName
@@ -1376,7 +1377,7 @@ class NativeShell(
       if (reason.isNotEmpty()) {
         liveSnapshot = null
         liveSnapshotSessionId = ""
-        store.dispatch(StateIntent.DomainFailed(gen, key, "live", reason))
+        store.dispatch(StateIntent.DomainFailed(gen, key, "live", reason, eventSeq))
         return@whenComplete
       }
       // 一份 JSON 两处用：抽屉只要目标态，浮窗要明细，别为同一份数据发两次请求。
@@ -1384,10 +1385,10 @@ class NativeShell(
       if (snapshot == null) {
         liveSnapshot = null
         liveSnapshotSessionId = ""
-        store.dispatch(StateIntent.DomainFailed(gen, key, "live", "读数解析失败"))
+        store.dispatch(StateIntent.DomainFailed(gen, key, "live", "读数解析失败", eventSeq))
         return@whenComplete
       }
-      store.dispatch(StateIntent.DomainReady(gen, key, "live", snapshot))
+      store.dispatch(StateIntent.DomainReady(gen, key, "live", snapshot, eventSeq))
       val todo = LiveCount(
         total = snapshot.todoTotal,
         completed = snapshot.todoCompleted,

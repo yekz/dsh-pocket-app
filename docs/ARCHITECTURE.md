@@ -37,12 +37,20 @@ Rust lib.rs ──JNI──▶ Kotlin 原生壳
 | `app/src-tauri/src/lib.rs` | Rust 业务真源：持久化、探活、选线、会话聚合、布局裁决 | 不在 Kotlin 里复制第二份 |
 | `app/src-tauri/src/line.rs` | 三条线路的统一抽象：内网 / 中转 / Tailcat | 不在页面里猜线路结构 |
 | `app/src-tauri/src/native_bridge.rs` | JNI 桥：`shell.*` 命令与 `onEvent` 事件 | 不新增免认证入口 |
+| `app/src-tauri/src/shell_api.rs` | 统一接口真源：`shell_dispatch` 单一入口、`shell_emit` 单一出口、capability 校验、事件帧序 | 不在壳侧复制业务语义，不直连 `*_inner` |
+| `app/src-tauri/src/shell_config.rs` | 生成物：事件名 / 命令名 / 数据域 / profile / 组件 / 设置项 / 交互常量 | 禁手改，只由 JSON 生成 |
 | `app/src-tauri/src/tests.rs` | Rust 验收用例，用 `cargo test --lib` 跑 | 不 `include_str!` 读仓外文件 |
+| `app/shell/chrome-config.json` | 壳 UI 与交互 SSOT：profile、组件行为、数据投影索引、设置项、capabilities、手势 / 动画 / 冲突策略 | 唯一可手改的配置；不复制代码里的数字与字段 |
+| `app/src-tauri/android/native/ChromeConfig.kt` | 生成物：Kotlin 壳读取 profile、行为、能力、resolver、transition、交互配置 | 禁手改，与 `GeneratedContracts.kt` 同纪律 |
 | `app/src-tauri/android/native/` | Kotlin 原生壳真源 | 不在 `gen/` 里改代码 |
 | `app/src-tauri/android/tailcat/` | Tailcat 网络栈 Kotlin 真源 | 不在本仓实现 relay |
+| `tools/generate-chrome-config.mjs` | 从 JSON 生成 `ChromeConfig.kt` 与 `shell_config.rs` | 不手改两个生成物 |
 | `tools/` | 构建与补丁脚本，例如 `patch-android-gradle.mjs` | 不手改生成物 |
+| `test/guards/chrome-config.test.js` | 配置结构、覆盖率、生成物新鲜度、hook 存在性守卫 | 不放宽断言来掩盖漂移 |
 
 `app/src-tauri/gen/android/` 是生成目录，被 `.gitignore` 排除。`npm run android` 的 `preandroid` 先跑补丁脚本，把 `android/native/` 与 `android/tailcat/` 的 Kotlin 逐字铺进 `gen/android/`。改动必须落在 `android/` 真源。
+
+**配置生成纪律。** `app/shell/chrome-config.json` 是壳 UI 与交互的唯一手改源。加 profile、组件、设置项、能力、手势或动画时只改这份 JSON，再跑 `node tools/generate-chrome-config.mjs` 重新生成 `ChromeConfig.kt` 与 `shell_config.rs`。两个生成物与 `GeneratedContracts.kt` 同纪律：禁手改。`node --test test/guards/*.test.js` 断言 JSON 与两个生成物逐字段一致、hook 符号在源码中真实存在。守卫红灯先回补配置或源码，不放宽断言。
 
 ## 关键链路
 
@@ -64,6 +72,8 @@ Rust lib.rs ──JNI──▶ Kotlin 原生壳
 | 应用版本 | `app/package.json` 与 `app/src-tauri/Cargo.toml` | 文档不复制版本号 |
 | 公网入口地址 | 地址簿与插件代理 | App 不硬编码内外网地址 |
 | 会话区显隐 | Rust `AppState.shell_view` / `shell_modal` 与 `set_shell_context` | 本地页只上报状态，不直接操作子 WebView |
+| 壳 UI 行为与交互 | `app/shell/chrome-config.json` | 桌面 JS 直接 import，Android 读生成的 `ChromeConfig.kt`，Rust 读生成的 `shell_config.rs` |
+| 统一接口方法 / 事件名 | `app/src-tauri/src/shell_api.rs` 与生成的 `shell_config.rs` | 新壳只实现 transport 与 adapter，不在壳里另写方法名 |
 
 文档只解释「为什么」和「怎么判断」。函数签名、字段清单以源码为准。改了源码就顺手改引用它的文档。不在旧结论下面追加「更新：」，也不保留「以前是这样」。历史在 git 与 `CHANGE_CHECKLIST-PITFALLS.md` 里。
 

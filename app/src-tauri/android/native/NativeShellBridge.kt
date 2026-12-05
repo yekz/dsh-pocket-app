@@ -9,7 +9,7 @@ import java.util.concurrent.Executors
  * 桥回包的代次与身份信封。Rust 在 native_bridge::dispatch 里统一加，
  * 老插件 / 冷启动早帧没有信封时 gen=0、identity 空，走兼容路径。
  */
-internal data class BridgeReply(val gen: Long, val identity: SessionKey, val body: String) {
+internal data class BridgeReply(val gen: Long, val identity: SessionKey, val body: String, val eventSeq: Long = 0L) {
   val hasEnvelope: Boolean get() = gen > 0L || !identity.isEmpty
 
   companion object {
@@ -20,16 +20,18 @@ internal data class BridgeReply(val gen: Long, val identity: SessionKey, val bod
         null
       } ?: return BridgeReply(0L, SessionKey(), raw)
       val gen = obj.optLong("gen", 0L)
+      val eventSeq = obj.optLong("eventSeq", 0L)
       val id = obj.optJSONObject("identity")
       val identity = if (id == null) {
         SessionKey()
       } else {
         SessionKey(id.optString("serverId", ""), id.optString("sessionId", ""))
       }
-      if (gen == 0L && id == null) return BridgeReply(0L, SessionKey(), raw)
+      if (gen == 0L && id == null && eventSeq == 0L) return BridgeReply(0L, SessionKey(), raw)
       obj.remove("gen")
       obj.remove("identity")
-      return BridgeReply(gen, identity, obj.toString())
+      obj.remove("eventSeq")
+      return BridgeReply(gen, identity, obj.toString(), eventSeq)
     }
   }
 }

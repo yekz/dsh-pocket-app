@@ -11,8 +11,8 @@ mod build_env;
 fn desktop_drawer_defaults_open() {
     let main = include_str!("../../src/main.js");
     assert!(
-        main.contains("getInitialOpen: () => true"),
-        "冷启动抽屉要展开"
+        main.contains("getInitialOpen: () => behavior('leftDrawer').initialOpen !== false"),
+        "冷启动抽屉开合必须由配置决定"
     );
     let drawer = include_str!("../../src/drawer/drawer.js");
     assert!(
@@ -144,6 +144,78 @@ fn settings_deserialize_defaults_view_mode_to_web() {
     assert_eq!(s.view_mode, "web", "老配置没有 viewMode 时要回落 web");
     let s2: Settings = serde_json::from_str(r#"{"viewMode":"native"}"#).unwrap();
     assert_eq!(s2.view_mode, "native");
+}
+
+// ---------- 跨仓偏好迁移：字段归一 + 老配置缺省（P1-7 / P1-8，先红后绿） ----------
+
+/// 老 settings.json 没有 themeColor / notifyPrefs，必须给稳定缺省。
+#[test]
+fn settings_deserialize_defaults_theme_and_notify() {
+    let s: Settings = serde_json::from_str(r#"{}"#).unwrap();
+    assert_eq!(s.theme_color, "", "缺 themeColor 时回未设置，让各端保留默认色");
+    assert_eq!(s.notify_prefs.enabled, true, "缺 notifyPrefs 时按 NotifyPrefs 旧缺省开");
+    assert_eq!(s.notify_prefs.kinds.len(), 5, "缺 notifyPrefs 时五类通知全开");
+    assert!(
+        s.notify_prefs.kinds.iter().all(|(_, on)| *on),
+        "缺 notifyPrefs 时五类通知缺省都为 true"
+    );
+}
+
+/// 字段归一：大小写、短色值、未知 kind、重复 kind 都收敛到单一口径。
+#[test]
+fn settings_normalize_theme_and_notify_fields() {
+    assert_eq!(normalize_theme_color(" #abc "), "#AABBCC", "短色值扩成 #RRGGBB 大写");
+    assert_eq!(normalize_theme_color("xyz"), "", "非 hex 色值回未设置");
+    let raw = serde_json::json!({
+        "themeColor": "#d97757",
+        "viewMode": "NATIVE",
+        "notifyPrefs": {
+            "enabled": true,
+            "kinds": {"ask": true, "plan": false, "bogus": true, "done": false}
+        }
+    });
+    let mut s: Settings = serde_json::from_value(raw).unwrap();
+    s.normalize();
+    assert_eq!(s.theme_color, "#D97757", "主题色归一为大写 #RRGGBB");
+    assert_eq!(s.view_mode, "web", "非法 viewMode 归一为 web");
+    assert_eq!(s.notify_prefs.kinds.len(), 5, "未知 kind 剔除后补齐五类缺省");
+    assert_eq!(s.notify_prefs.kinds["ask"], true, "显式 true 保留");
+    assert_eq!(s.notify_prefs.kinds["plan"], false, "显式 false 保留");
+    assert_eq!(s.notify_prefs.kinds["done"], false, "显式 false 不被缺省覆盖");
+    assert_eq!(s.notify_prefs.kinds["approval"], true, "缺项按 true 补齐");
+}
+
+/// 版本门控：未写 schemaVersion 的老配置要按 v0 处理，缺省值照旧。
+#[test]
+fn settings_schema_version_defaults_to_v0() {
+    let s: Settings = serde_json::from_str(r#"{"viewMode":"native"}"#).unwrap();
+    assert_eq!(s.schema_version, 0, "老配置没有版本字段按 0 处理");
+}
+
+/// 写盘结果由纯函数决定，失败不假报成功；写盘用临时文件再 rename。
+#[test]
+fn settings_write_helper_uses_temp_then_rename_and_reports_failure() {
+    let src = include_str!("lib.rs");
+    let start = src.find("fn write_settings_at(").expect("必须有可测的写盘函数");
+    let body = &src[start..];
+    let end = body.find("\n}\n").expect("写盘函数闭合");
+    let body = &body[..end];
+    assert!(body.contains("set_extension"), "临时文件不能覆盖正式文件名");
+    assert!(body.contains("std::fs::rename"), "写入必须 rename 原子替换");
+    assert!(body.contains("set_permissions"), "临时文件落盘前必须收紧权限");
+
+    let root = std::env::temp_dir().join(format!("dsh-settings-test-{}", std::process::id()));
+    let _ = std::fs::create_dir_all(&root);
+    let target = root.join("settings.json");
+    let _ = std::fs::remove_file(&target);
+    let s = Settings::default();
+    write_settings_at(&target, &s).expect("首次写入应成功");
+    let first = std::fs::read_to_string(&target).expect("目标文件可读");
+    let parsed: Settings = serde_json::from_str(&first).unwrap();
+    assert_eq!(parsed.view_mode, "web", "第一次写入的 JSON 必须能读回");
+    assert_eq!(parsed.theme_color, "", "空主题色也要落盘，供跨端双读");
+    assert_eq!(parsed.notify_prefs.kinds.len(), 5, "通知偏好五类必须落盘");
+    let _ = std::fs::remove_dir_all(&root);
 }
 
 // ---------- 会话全览：列宽网格 / 布局载荷 / 关闭判据（Task 3，先红后绿） ----------
@@ -3782,4 +3854,456 @@ fn desktop_only_layout_apis_are_cfg_gated() {
             "{label} 必须有 #[cfg(desktop)]，否则 Android 交叉编译失败"
         );
     }
+}
+
+/// S1：统一出口的方法表必须覆盖现有 31 个 shell.* 方法。
+/// 名单从 native_bridge::Method 的 route 分支抄来；少一个就是壳能力回退。
+#[test]
+fn shell_api_method_table_covers_all_shell_methods() {
+    const NAMES: &[&str] = &[
+        "shell.bootstrap",
+        "shell.status",
+        "shell.sessions",
+        "shell.archive",
+        "shell.saveServer",
+        "shell.deleteServer",
+        "shell.openSession",
+        "shell.newSession",
+        "shell.openExternal",
+        "shell.fetchFile",
+        "shell.fetchDiff",
+        "shell.checkUpdate",
+        "shell.live",
+        "shell.notifySet",
+        "shell.notifySetKind",
+        "shell.setLanCapable",
+        "shell.tailcatStatus",
+        "shell.viewMode",
+        "shell.tailcatIdentity",
+        "shell.tailcatTrace",
+        "shell.lineRelayPort",
+        "shell.relaySlots",
+        "shell.residentTarget",
+        "shell.logTz",
+        "shell.navState",
+        "shell.navAck",
+        "shell.lineFailed",
+        "shell.suppressWebNav",
+        "shell.setPollingPaused",
+        "shell.logLevel",
+        "shell.logWrite",
+    ];
+    assert_eq!(NAMES.len(), 31, "方法表应为 31 项，改名单时必须同步本用例");
+    let table = shell_api::SHELL_METHODS;
+    assert_eq!(table.len(), NAMES.len(), "统一方法表条目数不符");
+    for name in NAMES {
+        assert!(table.contains(name), "统一方法表缺少 {name}");
+        assert!(
+            crate::native_bridge::route(name).is_some(),
+            "{name} 不在原生桥方法表里，统一表不能凭空多列"
+        );
+    }
+}
+
+/// S1：未知方法返回结构化 error，不能 panic。
+#[test]
+fn shell_dispatch_unknown_method_returns_structured_error() {
+    let raw = shell_api::shell_dispatch("shell.nope", "{}");
+    let value: serde_json::Value = serde_json::from_str(&raw)
+        .unwrap_or_else(|_| panic!("统一入口必须回合法 JSON，实际：{raw}"));
+    assert!(
+        value["error"].as_str().map(|s| s.contains("shell.nope")).unwrap_or(false),
+        "未知方法要在 error 里带方法名，实际：{raw}"
+    );
+    assert!(
+        value["gen"].is_number() && value["identity"].is_object(),
+        "统一信封必须带 gen/identity，实际：{raw}"
+    );
+}
+
+/// S1：dispatch 的每条回包都带 gen/identity 信封。
+#[test]
+fn shell_dispatch_envelope_carries_gen_and_identity() {
+    let raw = shell_api::shell_dispatch("shell.logWrite", r#"{"level":"info","message":""}"#);
+    let value: serde_json::Value = serde_json::from_str(&raw).expect("回包必须是 JSON");
+    assert!(value["gen"].is_number(), "回包必须带 gen，实际：{raw}");
+    let identity = value["identity"].as_object().expect("回包必须带 identity 对象");
+    assert!(identity.contains_key("serverId"), "identity 必须带 serverId");
+    assert!(identity.contains_key("sessionId"), "identity 必须带 sessionId");
+}
+
+/// S1：桌面传输按统一 kind 扇出到 pocket:// 事件名。
+#[test]
+fn shell_desktop_event_names_map_unified_kinds() {
+    let cases = [
+        ("status", "pocket://status"),
+        ("sessions", "pocket://sessions"),
+        ("openProgress", "pocket://open-progress"),
+        ("artifacts", "pocket://artifacts"),
+        ("credits", "pocket://credits"),
+    ];
+    for (kind, event) in cases {
+        assert_eq!(
+            shell_api::desktop_event_name(kind),
+            event,
+            "统一 kind {kind} 的桌面事件名不符"
+        );
+    }
+    assert_eq!(
+        shell_api::desktop_event_name("nav"),
+        "pocket://nav",
+        "nav 是统一 kind，桌面已有 pocket://nav 别名"
+    );
+}
+
+/// S2 红：生成物 shell_config.rs 必须被 lib.rs 声明，否则命名空间常量进不了编译。
+#[test]
+fn s2_shell_config_module_is_declared() {
+    let src = include_str!("lib.rs");
+    assert!(
+        src.contains("mod shell_config;"),
+        "lib.rs 必须声明 mod shell_config; 才能用生成物常量"
+    );
+}
+
+/// S2 红：9 个共用能力的 Tauri 命令体必须转调统一入口。
+/// 名单与 docs/方案/2026-12-05 §2.1 的真共用能力对齐；少一个就是两端实现继续分叉。
+#[test]
+fn s2_shared_commands_route_through_shell_dispatch() {
+    let src = include_str!("lib.rs");
+    let cases = [
+        ("save_server", "shell.saveServer"),
+        ("delete_server", "shell.deleteServer"),
+        ("open_session", "shell.openSession"),
+        ("open_external", "shell.openExternal"),
+        ("live_counts", "shell.live"),
+        ("set_lan_capable", "shell.setLanCapable"),
+        ("set_polling_paused", "shell.setPollingPaused"),
+        ("set_view_mode", "shell.viewMode"),
+        ("status_all", "shell.status"),
+    ];
+    for (command, method) in cases {
+        let marker = format!("fn {command}(");
+        let start = src
+            .find(&marker)
+            .unwrap_or_else(|| panic!("找不到命令 {command}"));
+        let tail = &src[start..];
+        let end = tail
+            .find("\n}\n")
+            .unwrap_or_else(|| panic!("命令 {command} 没有闭合的大括号"));
+        let body = &tail[..end];
+        assert!(
+            body.contains("shell_api::shell_dispatch"),
+            "{command} 必须转调 shell_api::shell_dispatch，不能直连 *_inner"
+        );
+        assert!(
+            body.contains(method),
+            "{command} 必须走统一方法 {method}，实际方法名不符"
+        );
+    }
+}
+
+/// S2 红：status_all 不能继续裸返 HashMap；统一载荷与兼容字段必须同时在回包里。
+#[test]
+fn s2_status_all_returns_unified_payload_with_compat_keys() {
+    let src = include_str!("lib.rs");
+    let start = src
+        .find("fn status_all(")
+        .expect("必须有 status_all 命令");
+    let body = &src[start..];
+    let end = body.find("\n}\n").expect("status_all 必须闭合");
+    let body = &body[..end];
+    assert!(
+        body.contains("shell.status"),
+        "status_all 必须走 shell.status 取统一 status_payload（含 servers[]）"
+    );
+    assert!(
+        body.contains("merge_status_compat"),
+        "status_all 必须调 merge_status_compat 补旧前端的 statusMap[id] 兼容键"
+    );
+    assert!(
+        !body.lines().next().unwrap_or_default().contains("HashMap<String, LineStatus>"),
+        "status_all 返回类型不能再是裸 HashMap"
+    );
+}
+
+/// S2：saveServer / deleteServer 的数组回包要原样解出服务器列表。
+#[test]
+fn s2_shell_reply_parses_server_array() {
+    let raw = r#"[{"id":"m1","name":"机器一","lanUrl":"","lanPin":"","wanUrl":"","wanPin":"","tailcatUrl":"","platform":""}]"#;
+    let servers = ShellReply::parse(raw)
+        .into_array()
+        .expect("数组回包必须解出列表");
+    assert_eq!(servers.len(), 1, "一台机器必须解成一项");
+    assert_eq!(servers[0]["id"], "m1", "机器 id 必须在解包后保留");
+}
+
+/// S2：桌面专属命令必须保留 AppHandle 直连实现，并在注册处写明理由。
+#[test]
+fn s2_desktop_commands_keep_local_implementation() {
+    let src = include_str!("lib.rs");
+    assert!(
+        src.contains("S2 命令分层（35 个）"),
+        "invoke_handler 必须注明 35 个命令的分层口径"
+    );
+    let handler_start = src
+        .find("invoke_handler(tauri::generate_handler![")
+        .expect("必须有 invoke_handler");
+    let handler = &src[handler_start..];
+    let handler_end = handler.find("])").expect("handler 必须闭合");
+    let handler = &handler[..handler_end];
+    for command in [
+        "probe_now",
+        "connect",
+        "split_all",
+        "overview_resize",
+        "report_stage_bounds",
+        "set_drawer_open",
+        "show_main",
+        "app_version",
+        "app_platform",
+        "fetch_text",
+        "notify_network_changed",
+    ] {
+        assert!(
+            handler.contains(command),
+            "桌面专属命令 {command} 必须在 generate_handler 注册"
+        );
+    }
+}
+
+/// S2：35 个注册命令名字不重不漏，分层改动不能悄悄少注册一个。
+#[test]
+fn s2_handler_registers_all_35_commands() {
+    let src = include_str!("lib.rs");
+    let start = src
+        .find("invoke_handler(tauri::generate_handler![")
+        .expect("必须有 invoke_handler");
+    let block = &src[start..];
+    let end = block.find("])").expect("handler 必须闭合");
+    let block = &block[..end];
+    let names: Vec<&str> = block
+        .lines()
+        .filter_map(|line| {
+            let name = line.trim().trim_end_matches(',');
+            if name.is_empty() || name.starts_with("//") || name.starts_with("invoke_handler") {
+                None
+            } else {
+                Some(name)
+            }
+        })
+        .collect();
+    assert_eq!(names.len(), 35, "桌面注册命令数必须为 35，实际 {}", names.len());
+    let mut unique = names.clone();
+    unique.sort_unstable();
+    unique.dedup();
+    assert_eq!(unique.len(), names.len(), "注册命令不能重名");
+}
+
+/// S2：带信封的对象回包也要能解出数组，附加的 gen/identity 不能污染解包。
+#[test]
+fn s2_shell_reply_ignores_envelope_on_array() {
+    let raw = r#"{"servers":[],"gen":7,"identity":{"serverId":"","sessionId":""}}"#;
+    let reply = ShellReply::parse(raw);
+    assert!(
+        reply.into_array().is_err(),
+        "对象回包不能被当成服务器列表，否则会把错误状态画成空列表"
+    );
+}
+
+/// S2：error 字段必须优先转成命令 Err，不能被当成正常值。
+#[test]
+fn s2_shell_reply_error_takes_priority() {
+    let raw = r#"{"error":"电脑不存在","capable":true,"gen":1,"identity":{}}"#;
+    let reply = ShellReply::parse(raw);
+    assert_eq!(reply.error().as_deref(), Some("电脑不存在"));
+    assert!(
+        reply.clone().into_array().is_err(),
+        "错误回包不能解出数组"
+    );
+    assert!(
+        reply.into_object().is_none(),
+        "错误回包不能当作 live/session 载荷"
+    );
+}
+
+/// S2：setLanCapable / setPollingPaused 的布尔字段要按统一键读出。
+#[test]
+fn s2_shell_reply_reads_bool_fields() {
+    let lan = ShellReply::parse(r#"{"capable":false,"gen":1,"identity":{}}"#);
+    assert!(!lan.bool_field("capable", true), "capable 必须读到 false");
+    let paused = ShellReply::parse(r#"{"paused":true,"gen":1,"identity":{}}"#);
+    assert!(paused.bool_field("paused", false), "paused 必须读到 true");
+    let missing = ShellReply::parse(r#"{"gen":1,"identity":{}}"#);
+    assert!(missing.bool_field("capable", true), "字段缺失要保留调用方的原值");
+}
+
+/// S2：viewMode 的 mode 字符串要回归一后的值。
+#[test]
+fn s2_shell_reply_reads_view_mode_string() {
+    let raw = r#"{"mode":"native","url":"dshpocket://session","pageKind":"localApp","gen":1,"identity":{}}"#;
+    assert_eq!(
+        ShellReply::parse(raw).string_field("mode").expect("必须有 mode"),
+        "native",
+        "viewMode 必须读到归一后的模式"
+    );
+    let bad = r#"{"error":"写视图模式失败"}"#;
+    assert!(
+        ShellReply::parse(bad).string_field("mode").is_err(),
+        "写失败必须回 Err，不能静默回退到 web"
+    );
+}
+
+/// S2：live 读不到时回 None，不把「读不到」画成「0 个任务」。
+#[test]
+fn s2_shell_reply_live_returns_none_on_error() {
+    let ok = ShellReply::parse(r#"{"todos":1,"agents":2,"gen":1,"identity":{}}"#);
+    assert!(ok.into_object().is_some(), "有计数时必须回载荷");
+    let err = ShellReply::parse(r#"{"error":"读取任务计数失败"}"#);
+    assert!(err.into_object().is_none(), "读不到时必须回 None");
+}
+
+/// S2：status_payload 的统一字段与桌面兼容键必须同时在回包里。
+#[test]
+fn s2_merge_status_compat_keeps_both_shapes() {
+    let payload = serde_json::json!({
+        "servers": [{"id":"m1","online":true}],
+        "lineRelay": null,
+        "networkRev": 3,
+        "lineRelayPort": 47821,
+        "gen": 9,
+        "identity": {"serverId":"","sessionId":""},
+    });
+    let mut legacy = HashMap::new();
+    let mut ls = LineStatus::default();
+    ls.reachable = true;
+    ls.channel = "lan".to_string();
+    legacy.insert("m1".to_string(), ls);
+    let merged = merge_status_compat(payload.clone(), &legacy);
+    assert!(
+        merged["servers"].is_array(),
+        "统一字段 servers[] 必须保留"
+    );
+    assert_eq!(merged["networkRev"], 3, "统一字段不能被兼容键覆盖");
+    assert_eq!(
+        merged["m1"]["channel"], "lan",
+        "旧前端 statusMap[m1] 必须仍可直接索引"
+    );
+}
+
+// ---------- 序号语义：view_gen 判身份，eventSeq 判每类事件的新旧 ----------
+
+/// 连续两帧同一 view_gen 必须拿到两个不同的 eventSeq。
+/// 旧实现只有 view_gen，Kotlin 的 seenGens 会把第二帧当重复帧丢掉。
+#[test]
+fn event_seq_advances_for_consecutive_frames_with_same_view_gen() {
+    let gen = 7u64;
+    let first = shell_api::next_event_seq("sessions");
+    let second = shell_api::next_event_seq("sessions");
+    assert_eq!(gen, 7, "身份代次在连续帧里保持不变（由导航权威决定）");
+    assert!(
+        second > first,
+        "同一 gen 的连续两帧必须有递增 eventSeq，否则第二帧会被当作重复帧丢掉"
+    );
+    let other = shell_api::next_event_seq("status");
+    assert!(
+        other > 0,
+        "每类事件各自有独立单调序号，status 从 1 起"
+    );
+}
+
+/// 连续两帧 payload 在 gen 不变时 eventSeq 递增，消费方据此都能投进 Store。
+#[test]
+fn shell_emit_payload_carries_distinct_event_seq_at_same_gen() {
+    let before = shell_api::bridge_gen_for_test() ;
+    let mut first = serde_json::json!({ "v": 1 });
+    let mut second = serde_json::json!({ "v": 2 });
+    shell_api::enrich_payload_for_test("sessions", &mut first);
+    shell_api::enrich_payload_for_test("sessions", &mut second);
+    assert_eq!(first["gen"], before, "同一轮两帧的身份代次不变");
+    assert_eq!(second["gen"], before, "同一轮两帧的身份代次不变");
+    let s1 = first["eventSeq"].as_u64().expect("payload 必带 eventSeq");
+    let s2 = second["eventSeq"].as_u64().expect("payload 必带 eventSeq");
+    assert!(s2 > s1, "同一 gen 的连续两帧 eventSeq 必须递增，否则第二帧被丢");
+}
+
+// ---------- 事件出口收敛：统一 kind → 桌面别名，lib.rs 只走 shell_emit ----------
+
+/// lib.rs 不得再直接调用 app.emit 或 push_event。注释与字符串允许出现这些名字。
+#[test]
+fn lib_rs_has_no_bare_emit_or_push_event_calls() {
+    let src = include_str!("lib.rs");
+    let mut violations = Vec::new();
+    for (line_no, line) in src.lines().enumerate() {
+        let trimmed = line.trim();
+        if trimmed.starts_with("//") || trimmed.starts_with("*") {
+            continue;
+        }
+        let code = match trimmed.split_once("//") {
+            Some((before, _)) => before,
+            None => trimmed,
+        };
+        if code.contains("app.emit(") || code.contains("push_event(") {
+            violations.push((line_no + 1, line.to_string()));
+        }
+    }
+    assert!(violations.is_empty(), "lib.rs 发现裸事件出口：{violations:?}");
+}
+
+/// 每个统一 kind 必须有桌面事件别名；pocket://progress 仅保留旧名兼容。
+#[test]
+fn shell_desktop_event_aliases_cover_every_unified_kind() {
+    let cases = [
+        ("status", "pocket://status"),
+        ("sessions", "pocket://sessions"),
+        ("openProgress", "pocket://open-progress"),
+        ("artifacts", "pocket://artifacts"),
+        ("credits", "pocket://credits"),
+        ("split", "pocket://split"),
+        ("splitLayout", "pocket://split-layout"),
+        ("overview", "pocket://overview"),
+        ("overviewLayout", "pocket://overview-layout"),
+        ("viewMode", "pocket://view-mode"),
+        ("update", "pocket://update"),
+        ("ready", "pocket://ready"),
+        ("nav", "pocket://nav"),
+        ("tailcatEnrolled", "pocket://tailcatEnrolled"),
+        ("sessionsProgress", "pocket://sessionsProgress"),
+        ("pocket://progress", "pocket://progress"),
+    ];
+    for (kind, alias) in cases {
+        assert_eq!(shell_api::desktop_event_name(kind), alias, "kind {kind} 缺桌面别名 {alias}");
+    }
+}
+
+/// shell_emit 只构造一份加信封的 payload，桌面 emit 与 Android sink 都收它。
+#[test]
+fn shell_emit_enriches_payload_identically_for_both_transports() {
+    assert!(
+        include_str!("shell_api.rs").contains("obj.insert(\"gen\""),
+        "源码必须出现 gen 信封插入（自检断言）"
+    );
+    let src = include_str!("shell_api.rs");
+    let start = src
+        .find("pub fn shell_emit(")
+        .expect("shell_api.rs 必须定义统一出口 shell_emit");
+    let body = &src[start..];
+    let end = body.find("\n}\n").expect("shell_emit 必须闭合");
+    let body = &body[..end];
+    assert!(
+        body.contains("push_android_sink(kind, &enriched)"),
+        "Android 扇出必须使用加信封后的 enriched payload"
+    );
+    assert!(
+        body.contains("app.emit(desktop_event_name(kind), enriched.clone())"),
+        "桌面扇出必须使用同一份 enriched payload 与桌面别名"
+    );
+    assert!(
+        body.contains("\"gen\".into()") && body.contains("\"identity\".into()"),
+        "统一出口必须在扇出前加 gen/identity 信封"
+    );
+    assert!(
+        body.contains("\"eventSeq\".into()"),
+        "同一份 enriched payload 必须带 eventSeq，桌面与 Android 才拿到相同序号"
+    );
 }

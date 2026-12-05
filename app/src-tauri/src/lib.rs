@@ -19,6 +19,82 @@ use std::sync::atomic::{AtomicBool, AtomicU64, Ordering};
 use std::sync::{Arc, Condvar, Mutex};
 use std::time::{Duration, Instant};
 
+/// S2：统一入口回包的解析层。只做 JSON → 命令返回类型的形状转换，不重跑业务逻辑；
+/// 业务真源留在 native_bridge::dispatch_inner 的 shell.* 分支里。
+/// 数组回包（saveServer / deleteServer）不带信封，对象回包带 gen/identity，
+/// 两种形状都必须吃下，否则桌面旧命令会因为这些附加字段解包失败。
+#[derive(Clone)]
+struct ShellReply(serde_json::Value);
+
+/// S2：把统一 status_payload 与桌面旧前端的裸 HashMap 兼容键合成一份。
+/// 纯函数，不碰共享状态，便于逐字段钉死形状。
+fn merge_status_compat(
+    mut payload: serde_json::Value,
+    legacy: &HashMap<String, LineStatus>,
+) -> serde_json::Value {
+    if let Some(obj) = payload.as_object_mut() {
+        for (id, ls) in legacy {
+            obj.insert(id.clone(), serde_json::to_value(ls).unwrap_or(serde_json::Value::Null));
+        }
+    }
+    payload
+}
+
+impl ShellReply {
+    fn parse(raw: &str) -> Self {
+        let value = serde_json::from_str(raw)
+            .unwrap_or_else(|_| serde_json::json!({ "error": "统一入口回包不是合法 JSON" }));
+        Self(value)
+    }
+
+    /// error 字段优先：任何失败都转成命令的 Err，不让前端把错误当正常值画出来。
+    fn error(&self) -> Option<String> {
+        self.0
+            .get("error")
+            .and_then(|v| v.as_str())
+            .map(str::to_string)
+    }
+
+    /// 数组载荷：saveServer / deleteServer 回的是服务器列表。
+    fn into_array(self) -> Result<Vec<serde_json::Value>, String> {
+        if let Some(error) = self.error() {
+            return Err(error);
+        }
+        self.0
+            .as_array()
+            .cloned()
+            .ok_or_else(|| "统一入口回包不是数组".to_string())
+    }
+
+    /// 布尔字段：setLanCapable / setPollingPaused 回 capable / paused。
+    fn bool_field(&self, key: &str, default: bool) -> bool {
+        self.0
+            .get(key)
+            .and_then(|v| v.as_bool())
+            .unwrap_or(default)
+    }
+
+    /// 字符串字段：viewMode 回归一后的 mode。读模式下没有 mode 就是错。
+    fn string_field(&self, key: &str) -> Result<String, String> {
+        if let Some(error) = self.error() {
+            return Err(error);
+        }
+        self.0
+            .get(key)
+            .and_then(|v| v.as_str())
+            .map(str::to_string)
+            .ok_or_else(|| format!("统一入口回包缺少 {key}"))
+    }
+
+    /// 任意载荷：live / sessions / status 回的是对象，读不到时按 None 处理。
+    fn into_object(self) -> Option<serde_json::Value> {
+        if self.error().is_some() || !self.0.is_object() {
+            return None;
+        }
+        Some(self.0)
+    }
+}
+
 /// 三条连接线路（内网 / 中转 / Tailcat）的统一抽象。见 docs/方案/2026-11-18-连接线路统一抽象.md。
 mod line;
 
@@ -26,10 +102,12 @@ mod switch;
 mod view_state;
 /// 安卓原生壳的数据桥（Kotlin ↔ Rust）。见 docs/方案/2026-11-15-安卓原生化壳.md。
 mod native_bridge;
+mod shell_api;
+mod shell_config;
 mod native_log;
 
 use tauri::webview::PageLoadEvent;
-use tauri::{AppHandle, Emitter, Manager, Url};
+use tauri::{AppHandle, Manager, Url};
 #[cfg(desktop)]
 use tauri::webview::WebviewBuilder;
 #[cfg(desktop)]
@@ -1087,6 +1165,7 @@ pub(crate) fn visible_ms(full_ms: u64, conn_ms: Option<u64>) -> u64 {
 }
 
 pub(crate) fn emit_status_if_changed(app: &AppHandle, shared: &Shared) {
+    let _ = &app;
     let (payload, changed) = {
         let mut st = shared.lock().unwrap_or_else(|e| e.into_inner());
         let active_changed = st.active != st.last_emitted_active;
@@ -1101,11 +1180,10 @@ pub(crate) fn emit_status_if_changed(app: &AppHandle, shared: &Shared) {
     };
     if changed {
         if let Some(payload) = payload {
-            // 原生壳没有页面，`emit` 走不到它，单独推一条给 JNI。
-            // 形状与 `shell.status` 一致（每台机器一条），别把裸 HashMap 推过去：
-            // 原生侧的解析器按 `servers` 数组读，推错形状它会静默丢包。
+            // 原生顶栏与桌面页面分别收一份同快照：原生用 servers[] 形状，
+            // 桌面旧前端仍按 statusMap[id] 读，两份由同一份状态生成。
             native_bridge::push_status(shared);
-            let _ = app.emit("pocket://status", payload);
+            shell_api::shell_emit(crate::shell_config::event::KIND_STATUS, &serde_json::to_value(&payload).unwrap_or(serde_json::Value::Null));
         }
     }
 }
@@ -1116,10 +1194,11 @@ pub(crate) fn emit_status_if_changed(app: &AppHandle, shared: &Shared) {
 /// 原生那条（`openProgress`）给进度层用——跨机器切会话要导航，导航一走本地页的 JS
 /// 就没了，只有 JNI 这条路能一直把后半程报到 Kotlin。
 pub(crate) fn report_open_progress(app: &AppHandle, stage: &str, text: impl Into<String>) {
+    let _ = &app;
     let text = text.into();
     let payload = serde_json::json!({ "stage": stage, "text": text });
-    native_bridge::push_event("openProgress", &payload);
-    let _ = app.emit("pocket://open-progress", payload);
+    shell_api::shell_emit(crate::shell_config::event::KIND_OPENPROGRESS, &payload);
+    shell_api::shell_emit(crate::shell_config::event::KIND_POCKET___PROGRESS, &payload);
 }
 
 fn store_path(app: &AppHandle) -> Result<PathBuf, String> {
@@ -1159,16 +1238,82 @@ pub(crate) fn normalize_view_mode(s: &str) -> String {
 }
 
 /// App 自身的小开关，单独一个文件：和地址簿分开，避免改开关时把密码写坏。
+///
+/// themeColor / notifyPrefs 是 A 类跨端偏好：从各端本地存储迁到这份 settings.json。
+/// schemaVersion 门控迁移：老配置无此字段按 0 处理，缺字段由 serde default 兜底。
 #[derive(Clone, Debug, serde::Serialize, serde::Deserialize)]
 #[serde(rename_all = "camelCase", default)]
 struct Settings {
+    /// 迁移版本门控。0 = 各端本地存储；1 = Rust settings 权威。
+    schema_version: u32,
     /// 视图模式：'native' 本地聊天 / 'web' 远程整页。缺省 web。
     view_mode: String,
+    /// 主题色：归一后的 #RRGGBB；空串表示未设置，各端回退到默认陶土色。
+    theme_color: String,
+    /// 通知偏好。总开关与五类事件的缺省跟 Android NotifyPrefs 旧值一致：全开。
+    notify_prefs: NotifyPrefs,
+}
+
+/// 五类通知事件与 Android NotifyPrefs.KINDS / 插件 NOTIFY_KINDS 顺序一致。
+pub(crate) const NOTIFY_KINDS: [&str; 5] = ["ask", "plan", "approval", "done", "error"];
+
+#[derive(Clone, Debug, serde::Serialize, serde::Deserialize)]
+#[serde(rename_all = "camelCase", default)]
+struct NotifyPrefs {
+    enabled: bool,
+    kinds: HashMap<String, bool>,
+}
+
+impl Default for NotifyPrefs {
+    fn default() -> Self {
+        Self {
+            enabled: true,
+            kinds: NOTIFY_KINDS.iter().map(|k| (k.to_string(), true)).collect(),
+        }
+    }
 }
 
 impl Default for Settings {
     fn default() -> Self {
-        Self { view_mode: "web".to_string() }
+        Self {
+            schema_version: 0,
+            view_mode: "web".to_string(),
+            theme_color: String::new(),
+            notify_prefs: NotifyPrefs::default(),
+        }
+    }
+}
+
+/// 主题色只收 hex。短色值扩成 #RRGGBB 大写；非法值回空串（未设置）。
+pub(crate) fn normalize_theme_color(s: &str) -> String {
+    let raw = s.trim().trim_start_matches('#');
+    let expanded = match raw.len() {
+        3 => raw.bytes().flat_map(|b| [b, b]).map(char::from).collect::<String>(),
+        6 => raw.to_string(),
+        _ => return String::new(),
+    };
+    if !expanded.bytes().all(|b| b.is_ascii_hexdigit()) {
+        return String::new();
+    }
+    format!("#{}", expanded.to_ascii_uppercase())
+}
+
+impl Settings {
+    /// 单一归一入口。读写两端都走这里，磁盘上的脏值不会流到下游。
+    fn normalize(&mut self) {
+        self.view_mode = normalize_view_mode(&self.view_mode);
+        self.theme_color = normalize_theme_color(&self.theme_color);
+        let mut kinds: HashMap<String, bool> = NOTIFY_KINDS
+            .iter()
+            .map(|k| (k.to_string(), self.notify_prefs.kinds.get(*k).copied().unwrap_or(true)))
+            .collect();
+        // 未知 kind 一律剔除：清单是五类固定集合，不把脏键写回磁盘。
+        for (k, v) in &self.notify_prefs.kinds {
+            if let Some(slot) = kinds.get_mut(k) {
+                *slot = *v;
+            }
+        }
+        self.notify_prefs.kinds = kinds;
     }
 }
 
@@ -1183,14 +1328,30 @@ fn load_settings(app: &AppHandle) -> Settings {
     let Ok(raw) = std::fs::read_to_string(&p) else { return Settings::default() };
     let mut s = serde_json::from_str::<Settings>(&raw).unwrap_or_default();
     // 磁盘上的坏值（手改、旧版本残留）在这里归一，别让下游拿到第三种状态。
-    s.view_mode = normalize_view_mode(&s.view_mode);
+    s.normalize();
     s
+}
+
+/// 写盘真身：临时文件写满后收紧权限再 rename，任何中断都不会留下半截 settings.json。
+/// 路径参数独立，便于 tests.rs 直接钉住原子替换行为。
+fn write_settings_at(target: &PathBuf, settings: &Settings) -> Result<(), String> {
+    let body = serde_json::to_string_pretty(settings).map_err(|e| e.to_string())?;
+    let mut tmp = target.clone();
+    let suffix = format!("tmp{}", std::process::id());
+    tmp.set_extension(suffix);
+    std::fs::write(&tmp, body).map_err(|e| format!("写设置临时文件失败：{e}"))?;
+    #[cfg(unix)]
+    {
+        use std::os::unix::fs::PermissionsExt;
+        let _ = std::fs::set_permissions(&tmp, std::fs::Permissions::from_mode(0o600));
+    }
+    std::fs::rename(&tmp, target).map_err(|e| format!("替换设置文件失败：{e}"))?;
+    Ok(())
 }
 
 fn write_settings(app: &AppHandle, settings: &Settings) -> Result<(), String> {
     let p = settings_path(app)?;
-    let body = serde_json::to_string_pretty(settings).map_err(|e| e.to_string())?;
-    std::fs::write(&p, body).map_err(|e| format!("写设置失败：{e}"))
+    write_settings_at(&p, settings)
 }
 
 fn new_id() -> String {
@@ -3244,8 +3405,7 @@ fn publish_snapshot(app: &AppHandle, shared: &Shared, payload: &serde_json::Valu
     if !changed {
         return false;
     }
-    native_bridge::push_event("sessions", payload);
-    let _ = app.emit("pocket://sessions", payload.clone());
+    shell_api::shell_emit(crate::shell_config::event::KIND_SESSIONS, payload);
     push_sessions_snapshot(app, payload);
     true
 }
@@ -3266,7 +3426,7 @@ fn recompute_sessions(app: &AppHandle, shared: &Shared) {
 
     let payload = collect_sessions_streaming(
         shared,
-        |ev| native_bridge::push_event("sessionsProgress", ev),
+        |ev| shell_api::shell_emit(crate::shell_config::event::KIND_SESSIONSPROGRESS, ev),
         |entry| {
             if !cold {
                 return;
@@ -3698,8 +3858,7 @@ fn recompute_artifacts(app: &AppHandle, shared: &Shared) {
     }
     crate::native_log::log(format!("产物快照已更新：{count} 台"));
     // 三路：原生抽屉（Kotlin）、Tauri 事件（页面）、立面 eval（远程页）。
-    native_bridge::push_event(KIND_ARTIFACTS, &payload);
-    let _ = app.emit("pocket://artifacts", payload.clone());
+    shell_api::shell_emit(KIND_ARTIFACTS, &payload);
     push_artifacts_snapshot(app, &payload);
 }
 
@@ -3968,6 +4127,7 @@ fn credits_signature(payload: &serde_json::Value) -> String {
 /// 第三路远程页 eval（window.__pocketCredits）留给立面 JS 就位后再接，
 /// 本轮不动立面（那份文件属于别的 agent）。
 fn recompute_credits(app: &AppHandle, shared: &Shared) {
+    let _ = &app;
     let payload = collect_credits(shared);
     let count = payload
         .get("servers")
@@ -3982,8 +4142,7 @@ fn recompute_credits(app: &AppHandle, shared: &Shared) {
         st.credits_snapshot = payload.clone();
     }
     crate::native_log::log(format!("积分快照已更新：{count} 台"));
-    native_bridge::push_event(KIND_CREDITS, &payload);
-    let _ = app.emit("pocket://credits", payload);
+    shell_api::shell_emit(KIND_CREDITS, &payload);
 }
 
 /// 积分兜底聚合线程：等配置变更信号或 60 秒兜底，醒来委托 [`recompute_credits`]。
@@ -4219,9 +4378,19 @@ fn open_session(
     session_id: String,
     workspace_id: Option<String>,
 ) -> Result<(), String> {
-    let shared = state.inner().clone();
-    let workspace = workspace_id.unwrap_or_default();
-    open_session_inner(&app, &shared, &id, &session_id, &workspace)
+    // S2：业务真源在 shell.openSession 分支，桌面不再直连 open_session_inner。
+    let _ = (&app, &state);
+    let params = serde_json::json!({
+        "serverId": id,
+        "sessionId": session_id,
+        "workspaceId": workspace_id.unwrap_or_default(),
+    })
+    .to_string();
+    let reply = ShellReply::parse(&shell_api::shell_dispatch("shell.openSession", &params));
+    match reply.error() {
+        Some(error) => Err(error),
+        None => Ok(()),
+    }
 }
 
 /// `open_session` 的实体。抽出来是因为原生壳（JNI 桥）也要走这一条：
@@ -4301,7 +4470,7 @@ pub(crate) fn open_session_inner(
                 // 同一台电脑、页面就在眼前：不导航，直接注入点开。进度层只留一句就走。
                 // 会话换了，导航权威与产物订阅 gen 仍要跟着换。
                 sync_nav_target_for_injected_session(shared, id, session_id, workspace, channel);
-                report_open_progress(app, "open", "页面已在当前电脑上，直接点开会话…");
+                report_open_progress(&app, "open", "页面已在当前电脑上，直接点开会话…");
                 let _ = view.eval(&open_session_js(session_id, workspace));
                 return Ok(());
             }
@@ -4333,7 +4502,7 @@ pub(crate) fn open_session_inner(
                     .get_webview_window("main")
                     .or_else(|| app.webview_windows().values().next().cloned())
                 {
-                    report_open_progress(app, "open", "正在点开会话…");
+                    report_open_progress(&app, "open", "正在点开会话…");
                     let _ = view.eval(&open_session_js(session_id, workspace));
                 }
             }
@@ -4445,7 +4614,7 @@ pub(crate) fn new_session_inner(
                     .get_webview_window("main")
                     .or_else(|| app.webview_windows().values().next().cloned())
                 {
-                    report_open_progress(app, "open", "正在新建会话…");
+                    report_open_progress(&app, "open", "正在新建会话…");
                     let _ = view.eval(&new_session_js(workspace_id));
                 }
             }
@@ -4463,6 +4632,7 @@ pub(crate) fn notify_set_inner(
     id: &str,
     on: bool,
 ) -> Result<bool, String> {
+    let _ = &app;
     let (server, status) = {
         let st = shared.lock().unwrap_or_else(|e| e.into_inner());
         let server = st
@@ -4522,7 +4692,7 @@ pub(crate) fn notify_set_inner(
         }
         st.sessions_snapshot.clone()
     };
-    let _ = app.emit("pocket://sessions", payload);
+    shell_api::shell_emit(crate::shell_config::event::KIND_SESSIONS, &payload);
     Ok(enabled)
 }
 
@@ -4534,6 +4704,7 @@ pub(crate) fn notify_set_kind_inner(
     kind: &str,
     on: bool,
 ) -> Result<bool, String> {
+    let _ = &app;
     let (server, status) = {
         let st = shared.lock().unwrap_or_else(|e| e.into_inner());
         let server = st
@@ -4599,7 +4770,7 @@ pub(crate) fn notify_set_kind_inner(
         }
         st.sessions_snapshot.clone()
     };
-    let _ = app.emit("pocket://sessions", payload);
+    shell_api::shell_emit(crate::shell_config::event::KIND_SESSIONS, &payload);
     Ok(enabled)
 }
 
@@ -4607,10 +4778,11 @@ pub(crate) fn notify_set_kind_inner(
 /// 走聚合出口，保证本地页 emit 与远程页 eval 补推拿到的是同一份、且会更新缓存。
 #[tauri::command]
 fn sessions_refresh(app: AppHandle, state: tauri::State<Shared>) -> serde_json::Value {
-    let shared = state.inner().clone();
-    recompute_sessions(&app, &shared);
-    let payload = shared.lock().unwrap_or_else(|e| e.into_inner()).sessions_snapshot.clone();
-    payload
+    // S2：与安卓 shell.sessions 走同一条缓存回包 + 后台重算路径。
+    // 冷启动首帧可能拿到旧缓存，S4 前端迁到统一事件后由推送补齐。
+    let _ = (&app, &state);
+    let reply = ShellReply::parse(&shell_api::shell_dispatch("shell.sessions", "{}"));
+    reply.into_object().unwrap_or(serde_json::Value::Null)
 }
 
 /// 应用自己页面的 origin —— 必须和运行时实际用的那一套完全一致，否则「电脑列表」链接
@@ -5109,7 +5281,7 @@ fn relayout_split(app: &AppHandle, shared: &Shared) -> Result<(), String> {
     }
     let edges = effective_split_edges(&edges, labels.len());
     set_split_bounds(app, &labels, &edges)?;
-    let _ = app.emit("pocket://split-layout", split_layout_payload(&labels, &edges));
+    shell_api::shell_emit(crate::shell_config::event::KIND_SPLITLAYOUT, &split_layout_payload(&labels, &edges));
     Ok(())
 }
 
@@ -5195,21 +5367,22 @@ fn relayout_overview(app: &AppHandle, shared: &Shared) -> Result<(), String> {
     let (cols, _) = grid_shape(labels.len());
     let edges = effective_split_edges(&edges, cols);
     set_grid_bounds(app, &labels, &edges)?;
-    let _ = app.emit("pocket://overview-layout", overview_layout_payload(&labels, &edges));
+    shell_api::shell_emit(crate::shell_config::event::KIND_OVERVIEWLAYOUT, &overview_layout_payload(&labels, &edges));
     Ok(())
 }
 
 /// 广播全览的格子表与布局（进入 / 加格 / 关格 / 退出都走它）。
 #[cfg(desktop)]
 fn emit_overview(app: &AppHandle, shared: &Shared) {
+    let _ = &app;
     let (labels, edges) = {
         let st = shared.lock().unwrap_or_else(|e| e.into_inner());
         (overview_labels(&st.overview), st.overview_edges.clone())
     };
     let (cols, _) = grid_shape(labels.len());
     let edges = effective_split_edges(&edges, cols);
-    let _ = app.emit("pocket://overview", serde_json::json!({ "labels": labels }));
-    let _ = app.emit("pocket://overview-layout", overview_layout_payload(&labels, &edges));
+    shell_api::shell_emit(crate::shell_config::event::KIND_OVERVIEW, &serde_json::json!({ "labels": labels }));
+    shell_api::shell_emit(crate::shell_config::event::KIND_OVERVIEWLAYOUT, &overview_layout_payload(&labels, &edges));
 }
 
 /// 新建（或复用）一个会话格：起一个带自定义 label 的 webview。
@@ -5421,7 +5594,7 @@ fn overview_resize(
     }
     set_grid_bounds(&app, &labels, &edges)?;
     let payload = overview_layout_payload(&labels, &edges);
-    let _ = app.emit("pocket://overview-layout", payload.clone());
+    shell_api::shell_emit(crate::shell_config::event::KIND_OVERVIEWLAYOUT, &payload);
     Ok(payload)
 }
 
@@ -5528,8 +5701,8 @@ fn exit_split(app: &AppHandle, shared: &Shared) {
     // 通知前端（列表页可能还开着）：分屏表已经空了，按钮该变回「一键分屏」。
     // 只有真的退出了分屏才广播——否则每次点胶囊都会白推一条空事件。
     if !labels.is_empty() {
-        let _ = app.emit("pocket://split", serde_json::json!({ "labels": Vec::<String>::new() }));
-        let _ = app.emit("pocket://split-layout", split_layout_payload(&[], &[]));
+        shell_api::shell_emit(crate::shell_config::event::KIND_SPLIT, &serde_json::json!({ "labels": Vec::<String>::new() }));
+        shell_api::shell_emit(crate::shell_config::event::KIND_SPLITLAYOUT, &split_layout_payload(&[], &[]));
         // 退出分屏后，那些还活着的页面底栏要从「分屏瘦身形态」切回完整形态。
         refresh_bars(app, shared);
     }
@@ -6041,8 +6214,8 @@ fn enter_split(app: &AppHandle, shared: &Shared) -> Result<Vec<String>, String> 
     // 已在内存里的页面也不会再触发 on_page_load，得主动把底栏切成分屏形态。
     // 新建的页面由 on_page_load → inject_bar 末尾的 __pocketSetSplit(true) 自己覆盖。
     refresh_bars(app, shared);
-    let _ = app.emit("pocket://split", serde_json::json!({ "labels": labels }));
-    let _ = app.emit("pocket://split-layout", split_layout_payload(&labels, &edges));
+    shell_api::shell_emit(crate::shell_config::event::KIND_SPLIT, &serde_json::json!({ "labels": labels }));
+    shell_api::shell_emit(crate::shell_config::event::KIND_SPLITLAYOUT, &split_layout_payload(&labels, &edges));
     Ok(labels)
 }
 
@@ -6230,23 +6403,23 @@ pub(crate) fn connect_to(
                     st.active = Some((id.to_string(), ch.to_string()));
                 }
                 // 状态没变就别推（改前这里无条件 emit，切一次机器就一次全量广播）
-                emit_status_if_changed(app, &shared);
+                emit_status_if_changed(&app, &shared);
                 return Ok(String::new());
             }
         }
     }
 
     let notify = |stage: &str, text: String| {
-        let _ = app.emit(
-            "pocket://progress",
-            serde_json::json!({ "id": id, "stage": stage, "text": text }),
+        shell_api::shell_emit(
+            crate::shell_config::event::KIND_POCKET___PROGRESS,
+            &serde_json::json!({ "id": id, "stage": stage, "text": text }),
         );
     };
 
     // 每一步都往界面推一句：探测最长 3 秒，用户必须知道「现在在等什么」。
     notify("start", format!("正在连接「{}」…", server.name));
     if probe_lines {
-        report_open_progress(app, "probe", "探测线路：内网 / 中转 / Tailcat");
+        report_open_progress(&app, "probe", "探测线路：内网 / 中转 / Tailcat");
     } else {
         // 打开会话这条路不探测：线路刚测过、密码刚验过，再问一遍就是白等一次往返。
         let label = channel
@@ -6254,7 +6427,7 @@ pub(crate) fn connect_to(
             .and_then(line::LineId::parse)
             .map(|l| l.label().to_string())
             .unwrap_or_else(|| "已知线路".to_string());
-        report_open_progress(app, "connect", format!("当前网络：{label}"));
+        report_open_progress(&app, "connect", format!("当前网络：{label}"));
     }
 
     // 「打开」改前最坏要串三刀、每刀 3 秒：探内网 3s → 验本线路密码 3s →
@@ -6389,12 +6562,12 @@ pub(crate) fn connect_to(
                     notify("lan-fail", "没连 Wi-Fi，直接走公网…".into());
                 } else {
                     notify("lan", "正在探测内网…".into());
-                    report_open_progress(app, "probe", "正在探测内网…");
+                    report_open_progress(&app, "probe", "正在探测内网…");
                     if lan_probe.0 {
                         picked = Some(("lan".to_string(), lan_probe.1));
                     } else {
                         notify("lan-fail", "内网不通，改试公网…".into());
-                        report_open_progress(app, "probe", "内网不通，改试公网…");
+                        report_open_progress(&app, "probe", "内网不通，改试公网…");
                     }
                 }
             }
@@ -6429,7 +6602,7 @@ pub(crate) fn connect_to(
                         Some("wan") => {
                             let url = view_entry(&server, "wan", &tailcat_base).unwrap();
                             notify("wan", "正在探测公网…".into());
-                            report_open_progress(app, "probe", "正在探测公网…");
+                            report_open_progress(&app, "probe", "正在探测公网…");
                             ("wan".to_string(), url)
                         }
                         _ => return Err("这台电脑没有可用的地址".to_string()),
@@ -6449,7 +6622,7 @@ pub(crate) fn connect_to(
         match (view_entry(&server, other, &tailcat_base), pin_of(other)) {
             (Some(other_url), Some(true)) if !deadline_hit => {
                 notify("open", format!("这条线的密码变了，改走{other_label}…"));
-                report_open_progress(app, "pin", format!("这条线的密码变了，改走{other_label}…"));
+                report_open_progress(&app, "pin", format!("这条线的密码变了，改走{other_label}…"));
                 chosen = other.to_string();
                 url = other_url;
             }
@@ -6462,9 +6635,7 @@ pub(crate) fn connect_to(
         }
     }
     notify("open", format!("正在打开（{}）…", line::LineId::parse(&chosen).map_or("线路", |l| l.label())));
-    report_open_progress(
-        app,
-        "pin",
+    report_open_progress(&app, "pin",
         format!("访问密码已通过（{}）", line::LineId::parse(&chosen).map_or("线路", |l| l.label())),
     );
     // 横屏要把布局写死在 URL 里，否则首帧会按窄视口回落成手机版
@@ -6564,11 +6735,11 @@ pub(crate) fn connect_to(
             nav.insert("channel".into(), serde_json::json!(t.channel));
             nav.insert("relayPort".into(), serde_json::json!(t.relay_port));
             nav.insert("lineRelay".into(), relay);
-            crate::native_bridge::push_event("nav", &serde_json::Value::Object(nav));
+            shell_api::shell_emit(crate::shell_config::event::KIND_NAV, &serde_json::Value::Object(nav));
         }
     }
-    report_open_progress(app, "switch", format!("切到「{}」，正在换转发目标", server.name));
-    emit_status_if_changed(app, &shared);
+    report_open_progress(&app, "switch", format!("切到「{}」，正在换转发目标", server.name));
+    emit_status_if_changed(&app, &shared);
     // 页面停在回环口时，「换线不重载」只对同一台电脑成立：换线只是把中继的转发目标
     // 换成这台电脑的另一条线路，后端还是同一个，SSE / WebSocket 自己重连，会话视图
     // 和草稿都留着。换电脑则是换了一整套后端——会话目录、工作区、鉴权 cookie 全不一样，
@@ -6580,13 +6751,13 @@ pub(crate) fn connect_to(
         // 只是整页绕过中继（插件缓存不命中、换网要重载）。有这行一眼能看出开的是哪条地址。
         let where_to = host_port_of(&url).map(|(h, p)| format!("{h}:{p}")).unwrap_or_else(|| url.clone());
         let verb = if same_machine { "打开" } else { "换电脑，重新载入" };
-        report_open_progress(app, "navigate", format!("{verb}「{}」的页面…（{where_to}）", server.name));
+        report_open_progress(&app, "navigate", format!("{verb}「{}」的页面…（{where_to}）", server.name));
         open_view(app, &shared, id, &chosen, &url)?;
         if let Some(flag) = did_navigate { *flag = true; }
     } else {
         // 已经停在回环口：不导航，页面自己换数据源。这一步没有「加载页面」，
         // 直接收尾，进度层不留在屏幕上等一件不会发生的事。
-        report_open_progress(app, "done", "页面已在中继上，只换线路");
+        report_open_progress(&app, "done", "页面已在中继上，只换线路");
     }
 
     // 页面由 Rust 侧直接挂上（桌面端是独立 webview），前端不需要再跳转
@@ -6875,8 +7046,13 @@ fn list_servers(state: tauri::State<Shared>) -> Vec<Server> {
 
 #[tauri::command]
 fn save_server(app: AppHandle, state: tauri::State<Shared>, server: Server) -> Result<Vec<Server>, String> {
-    let shared = state.inner().clone();
-    save_server_inner(&app, &shared, server)
+    // S2：业务真源在 shell.saveServer 分支，桌面不再直连 save_server_inner。
+    // app/state 仍要收：Tauri 命令签名固定，且桥未安装时统一入口会回结构化 error。
+    let _ = (&app, &state);
+    let params = serde_json::to_string(&server).map_err(|e| format!("参数序列化失败：{e}"))?;
+    let reply = ShellReply::parse(&shell_api::shell_dispatch("shell.saveServer", &params));
+    let values = reply.into_array()?;
+    serde_json::from_value(serde_json::Value::Array(values)).map_err(|e| format!("服务器列表解析失败：{e}"))
 }
 
 /// `save_server` 的实体，理由同 [`open_session_inner`]：原生设置页与 IPC 共用一条。
@@ -6911,8 +7087,12 @@ pub(crate) fn save_server_inner(
 
 #[tauri::command]
 fn delete_server(app: AppHandle, state: tauri::State<Shared>, id: String) -> Result<Vec<Server>, String> {
-    let shared = state.inner().clone();
-    delete_server_inner(&app, &shared, &id)
+    // S2：业务真源在 shell.deleteServer 分支，桌面不再直连 delete_server_inner。
+    let _ = (&app, &state);
+    let params = serde_json::json!({ "id": id }).to_string();
+    let reply = ShellReply::parse(&shell_api::shell_dispatch("shell.deleteServer", &params));
+    let values = reply.into_array()?;
+    serde_json::from_value(serde_json::Value::Array(values)).map_err(|e| format!("服务器列表解析失败：{e}"))
 }
 
 /// `delete_server` 的实体，理由同 [`open_session_inner`]。
@@ -6959,15 +7139,30 @@ pub(crate) fn delete_server_inner(
         } else if let Err(e) = set_split_bounds(app, &split_now, &edges) {
             eprintln!("分屏重排失败：{e}");
         }
-        let _ = app.emit("pocket://split", serde_json::json!({ "labels": split_now }));
-        let _ = app.emit("pocket://split-layout", split_layout_payload(&split_now, &edges));
+        shell_api::shell_emit(crate::shell_config::event::KIND_SPLIT, &serde_json::json!({ "labels": split_now }));
+        shell_api::shell_emit(crate::shell_config::event::KIND_SPLITLAYOUT, &split_layout_payload(&split_now, &edges));
     }
     Ok(servers)
 }
 
 #[tauri::command]
-fn status_all(state: tauri::State<Shared>) -> HashMap<String, LineStatus> {
-    state.lock().unwrap_or_else(|e| e.into_inner()).status.clone()
+fn status_all(state: tauri::State<Shared>) -> serde_json::Value {
+    // S2：改回统一 status_payload 形状，逐台补旧前端的 statusMap[id] 兼容键。
+    // 读裸状态只为兼容字段；统一字段全部来自 shell.status 的回包。
+    let legacy: HashMap<String, LineStatus> = state
+        .lock()
+        .unwrap_or_else(|e| e.into_inner())
+        .status
+        .clone();
+    let reply = ShellReply::parse(&shell_api::shell_dispatch("shell.status", "{}"));
+    let Some(payload) = reply.into_object() else {
+        // 桥未装好时仍把裸状态按兼容键给出去，抽屉不会因首帧空载荷白闪。
+        return merge_status_compat(
+            serde_json::Value::Object(serde_json::Map::new()),
+            &legacy,
+        );
+    };
+    merge_status_compat(payload, &legacy)
 }
 
 
@@ -6975,7 +7170,12 @@ fn status_all(state: tauri::State<Shared>) -> HashMap<String, LineStatus> {
 /// 读不到本地页的存储，所以 Rust 这一份才是权威。
 #[tauri::command]
 fn get_view_mode(app: AppHandle) -> String {
-    load_settings(&app).view_mode
+    // S2：读写都走 shell.viewMode，归一逻辑只有一份。
+    let reply = ShellReply::parse(&shell_api::shell_dispatch("shell.viewMode", "{}"));
+    // 桥还没装好时回落到磁盘权威，不擅自报 web 把原生界面切错。
+    reply
+        .string_field("mode")
+        .unwrap_or_else(|_| load_settings(&app).view_mode)
 }
 
 /// 写盘结果决定对外报什么。所有权威读取都走磁盘，所以写失败时只能报磁盘上的旧值，
@@ -7004,14 +7204,18 @@ pub(crate) fn set_view_mode_inner(app: &AppHandle, mode: &str) -> Result<String,
     }
     // 模式是跨三栏（Kotlin 顶/底/右 + 本地页前端）的共享状态。写完权威立刻广播,
     // 订阅者据此刷新自己的视图，不再各自读过期快照/镜像。
-    let _ = app.emit("pocket://view-mode", serde_json::json!({ "mode": effective }));
+    shell_api::shell_emit(crate::shell_config::event::KIND_VIEWMODE, &serde_json::json!({ "mode": effective }));
     Ok(effective)
 }
 
 /// 写视图模式。只接受 native / web，其余归一为 web。返回值是实际写入值。
 #[tauri::command]
 fn set_view_mode(app: AppHandle, mode: String) -> Result<String, String> {
-    set_view_mode_inner(&app, &mode)
+    // S2：写盘与 pocket://view-mode 广播都由 shell.viewMode 分支完成。
+    let _ = &app;
+    let params = serde_json::json!({ "mode": mode }).to_string();
+    let reply = ShellReply::parse(&shell_api::shell_dispatch("shell.viewMode", &params));
+    reply.string_field("mode")
 }
 
 /// 当前 App 版本（来自 package_info，构建时由 Cargo.toml 注入）。
@@ -7073,10 +7277,14 @@ fn fetch_text(url: String, timeout_ms: Option<u64>) -> Result<String, String> {
 /// 交给系统打开链接：Android 上是 ACTION_VIEW（.apk 会先下载再拉起安装器）。
 #[tauri::command]
 fn open_external(app: AppHandle, url: String) -> Result<(), String> {
-    use tauri_plugin_opener::OpenerExt;
-    app.opener()
-        .open_url(url, None::<&str>)
-        .map_err(|e| format!("打不开链接：{e}"))
+    // S2：系统打开链接的真源在 shell.openExternal，两端共用 opener 分支。
+    let _ = &app;
+    let params = serde_json::json!({ "url": url }).to_string();
+    let reply = ShellReply::parse(&shell_api::shell_dispatch("shell.openExternal", &params));
+    match reply.error() {
+        Some(error) => Err(error),
+        None => Ok(()),
+    }
 }
 
 /// 界面报告「网络环境变了」（`online` / `offline` / `navigator.connection change`）。
@@ -7109,31 +7317,11 @@ fn notify_network_changed(app: AppHandle, state: tauri::State<Shared>, reason: O
 /// 之后所有探测与连接都直接判内网不通，并给出「没连 Wi-Fi」的原因。
 #[tauri::command]
 fn set_lan_capable(app: AppHandle, state: tauri::State<Shared>, capable: bool) -> bool {
-    let changed = {
-        let mut st = state.lock().unwrap_or_else(|e| e.into_inner());
-        let changed = st.lan_capable != capable;
-        if changed {
-            st.lan_capable = capable;
-            st.lan_capable_at = Some(Instant::now());
-            // 网络类型变了：内网失败计数归零，立刻回到 25s 的短 TTL 重新试探。
-            // 不归零的话，刚从蜂窝切回 Wi-Fi 时会顶着 300s 的长退避，回家半天连不上。
-            st.lan_fail_streak = 0;
-            // 同一台机器可能立刻就能内网直连了，把没到点的退避提前到期
-            for mem in st.probe_mem.values_mut() {
-                mem.fail_streak = 0;
-            }
-        }
-        changed
-    };
-    if changed {
-        // 内网可达性一变，订阅连接池要换线重连（lan/wan 切换）。
-        state.lock().unwrap_or_else(|e| e.into_inner()).sessions_bus.bump_gen();
-        state.lock().unwrap_or_else(|e| e.into_inner()).artifacts_bus.bump_gen();
-        state.lock().unwrap_or_else(|e| e.into_inner()).credits_bus.bump_gen();
-        let shared = state.inner().clone();
-        emit_status_if_changed(&app, &shared);
-    }
-    capable
+    // S2：真源在 shell.setLanCapable 分支，清退避 / 换线重连 / 立刻补探只写一份。
+    let _ = (&app, &state);
+    let params = serde_json::json!({ "capable": capable }).to_string();
+    let reply = ShellReply::parse(&shell_api::shell_dispatch("shell.setLanCapable", &params));
+    reply.bool_field("capable", capable)
 }
 
 /// 界面把「App 现在在不在前台」告诉后端。改前后台轮询完全没有可见性判断：
@@ -7141,8 +7329,10 @@ fn set_lan_capable(app: AppHandle, state: tauri::State<Shared>, capable: bool) -
 /// 现在窗口不可见就整轮跳过，回到前台立刻恢复。
 #[tauri::command]
 fn set_polling_paused(state: tauri::State<Shared>, paused: bool) {
-    let mut st = state.lock().unwrap_or_else(|e| e.into_inner());
-    apply_polling_paused(&mut st, paused);
+    // S2：真源在 shell.setPollingPaused 分支，两端共用 apply_polling_paused。
+    let _ = &state;
+    let params = serde_json::json!({ "paused": paused }).to_string();
+    let _ = ShellReply::parse(&shell_api::shell_dispatch("shell.setPollingPaused", &params));
 }
 
 /// 前后台切换的实体：Tauri 命令与原生桥共用这一份，别写两遍漂移。
@@ -7322,8 +7512,8 @@ fn enroll_tailcat(app: &AppHandle, shared: &Shared) {
             let mut updated = server.clone();
             updated.tailcat_url = addr.clone();
             if save_server_inner(&app, &shared, updated).is_ok() {
-                native_bridge::push_event(
-                    "tailcatEnrolled",
+                shell_api::shell_emit(
+                    crate::shell_config::event::KIND_TAILCATENROLLED,
                     &serde_json::json!({ "id": server.id, "address": addr }),
                 );
                 notes.push(format!("{}[{channel}]: 成功写入 {addr}", server.name));
@@ -7451,7 +7641,7 @@ fn split_resize(
     }
     set_split_bounds(&app, &labels, &edges)?;
     let payload = split_layout_payload(&labels, &edges);
-    let _ = app.emit("pocket://split-layout", payload.clone());
+    shell_api::shell_emit(crate::shell_config::event::KIND_SPLITLAYOUT, &payload);
     Ok(payload)
 }
 
@@ -7594,7 +7784,11 @@ const DESKTOP_FOOT_H: f64 = 44.0;
 /// 读当前会话所在电脑的 /__dsh-pocket/live。读不到回 null，不画零。
 #[tauri::command]
 fn live_counts(state: tauri::State<'_, Shared>, session_id: String) -> Option<serde_json::Value> {
-    fetch_live_counts(state.inner(), &session_id)
+    // S2：底栏胶囊与安卓 shell.live 共用 fetch_live_counts，读不到回 None 不画零。
+    let _ = &state;
+    let params = serde_json::json!({ "sessionId": session_id }).to_string();
+    let reply = ShellReply::parse(&shell_api::shell_dispatch("shell.live", &params));
+    reply.into_object()
 }
 
 /// 桌面本地底栏的左右键：DSH 侧栏 DOM 在远程 webview 里，本地页够不着。
@@ -10303,6 +10497,12 @@ pub fn run() {
             Ok(())
         })
         .manage(shared.clone())
+        // S2 命令分层（35 个）：9 个共用能力已转调 shell_dispatch，见各命令体的注释。
+        // 其余 26 个是桌面专属：分屏 / 全览 / probe / connect / stage_bounds /
+        // drawer / remote_sidebar / show_main / version / platform / fetch_text /
+        // notify_network_changed / webview_probe。它们直接操作 Tauri webview 或读
+        // 桌面专有 state，统一入口没有对应能力，保持原实现并在命令体注明理由。
+        // S4 前端迁到 shell_call 后，按需在 shell_api 登记桌面方法再收口。
         .invoke_handler(tauri::generate_handler![
             list_servers,
             save_server,

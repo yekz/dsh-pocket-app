@@ -15,6 +15,8 @@ internal data class ViewState(
   val seq: Long = 0,
   /** Rust 推事件统一带的全局代次，与 seq 的导航回合语义不同。 */
   val gen: Long = 0,
+  /** 该 kind 的单调帧序。同一 gen 的连续两帧靠它区分，避免被当作重复帧丢掉。 */
+  val eventSeq: Long = 0,
   val serverId: String = "",
   val sessionId: String = "",
   val viewMode: String = "web",
@@ -29,6 +31,7 @@ internal data class ViewState(
       return ViewState(
         seq = Json.long(o, "seq"),
         gen = Json.long(o, "gen"),
+        eventSeq = Json.long(o, "eventSeq"),
         serverId = Json.str(o, "serverId"),
         sessionId = Json.str(o, "sessionId"),
         viewMode = if (mode == "native") "native" else "web",

@@ -1,5 +1,21 @@
 package com.yekz.dshpocket.native
 
+import android.content.res.Resources
+
+/** 当前 Android profile：按栈宽 dp 从 chrome-config 的 signals 解析。
+ * 与桌面 resolveProfile 同语义；这里只看 Android 三档，桌面档不会出现在原生壳。
+ */
+object ChromeProfile {
+  @JvmStatic fun current(): String {
+    val dp = try { Resources.getSystem().configuration.smallestScreenWidthDp } catch (e: Throwable) { 0 }
+    return when {
+      dp >= 600 -> "tablet"
+      dp >= 480 -> "wide-phone"
+      else -> "phone"
+    }
+  }
+}
+
 /**
  * 原生壳的唯一状态家（B0）。
  *
@@ -25,7 +41,7 @@ sealed class Domain<out T> {
 
 /** 跨壳要保住的 UI 开合态。每帧变化的拖拽位移、滚动位置不在这里。 */
 data class ChromeState(
-  val drawerOpen: Boolean = false,
+  val drawerOpen: Boolean = ChromeConfig.initialOpen(ChromeProfile.current(), "leftDrawer"),
   val rightOpen: Boolean = false,
   val chatOpen: Boolean = false,
   val livePanelOpen: Boolean = false,
@@ -50,12 +66,15 @@ data class NativeState(
 sealed class StateIntent {
   abstract val gen: Long
   abstract val identity: SessionKey
+  /** 该 kind 的帧序。默认 0 表示老回包没有该字段，退到 gen 判新旧。 */
+  abstract val eventSeq: Long
 
   data class IdentityChanged(
     override val gen: Long,
     override val identity: SessionKey,
     val viewMode: String,
     val pageKind: String,
+    override val eventSeq: Long = 0,
   ) : StateIntent()
 
   data class DomainReady(
@@ -63,6 +82,7 @@ sealed class StateIntent {
     override val identity: SessionKey,
     val domain: String,
     val value: Any,
+    override val eventSeq: Long = 0,
   ) : StateIntent()
 
   data class DomainFailed(
@@ -70,12 +90,14 @@ sealed class StateIntent {
     override val identity: SessionKey,
     val domain: String,
     val reason: String,
+    override val eventSeq: Long = 0,
   ) : StateIntent()
 
   data class ChromeChanged(
     override val gen: Long,
     override val identity: SessionKey,
     val chrome: ChromeState,
+    override val eventSeq: Long = 0,
   ) : StateIntent()
 }
 
@@ -87,7 +109,8 @@ class NativeStateStore {
   var appliedGen: Long = 0L
     private set
 
-  private val seenGens = HashSet<Long>()
+  /** 每类事件已应用的最大帧序。同一 view_gen 的连续两帧靠它区分。 */
+  private val appliedSeq = HashMap<String, Long>()
   private val listeners = ArrayList<(NativeState, StateIntent) -> Unit>()
 
   fun observe(listener: (NativeState, StateIntent) -> Unit) {
@@ -108,7 +131,7 @@ class NativeStateStore {
   fun clear() {
     current = NativeState()
     appliedGen = 0L
-    seenGens.clear()
+    appliedSeq.clear()
     listeners.clear()
   }
 
@@ -119,9 +142,23 @@ class NativeStateStore {
    * 允许先落地，等 nav 的权威身份到了再覆盖。
    */
   fun dispatch(intent: StateIntent): Boolean {
-    if (!seenGens.add(intent.gen)) return false
     if (!matchesIdentity(intent.identity)) return false
-    if (intent.gen > 0L && intent.gen <= appliedGen) return false
+    // 身份（gen）与帧序（eventSeq）两维判新旧。同一 gen 下 eventSeq 必须递增；
+    // 新 gen 到来时重置帧序门，允许第一帧落地。
+    val key = when (intent) {
+      is StateIntent.IdentityChanged -> "nav"
+      is StateIntent.DomainReady -> intent.domain
+      is StateIntent.DomainFailed -> intent.domain
+      is StateIntent.ChromeChanged -> "chrome"
+    }
+    if (intent.gen > appliedGen) {
+      appliedGen = intent.gen
+      appliedSeq.clear()
+    }
+    if (intent.gen < appliedGen) return false
+    val prev = appliedSeq[key] ?: 0L
+    if (intent.eventSeq > 0L && intent.eventSeq <= prev) return false
+    if (intent.eventSeq > 0L) appliedSeq[key] = intent.eventSeq
     appliedGen = maxOf(appliedGen, intent.gen)
     current = reduce(current, intent)
     listeners.toList().forEach { it(current, intent) }

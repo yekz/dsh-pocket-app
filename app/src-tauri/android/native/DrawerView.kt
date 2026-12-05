@@ -733,7 +733,7 @@ class DrawerView(private val activity: Activity, private val shell: ShellActions
       // 直到用户点开它一下才移出。记的是 updatedAt，新一轮任务更新时间一变、
       // 旧的那次点击就作废，重新算没点过。
       shell.markActioned(session.id, session.updatedAt)
-      shell.closeDrawer()
+      closeDrawerIfConfigured()
       shell.openSessionInMode(serverId, session.id)
     }
     return withExtras(row, session, serverId, p)
@@ -1097,7 +1097,7 @@ class DrawerView(private val activity: Activity, private val shell: ShellActions
     row.setOnClickListener {
       // 点会话就是真导航：原生壳收起来，Rust 那条 `open_session_inner` 与页面点
       // 走的是同一份逻辑，不会出现「原生点没反应、页面点正常」这种分叉。
-      shell.closeDrawer()
+      closeDrawerIfConfigured()
       shell.openSessionInMode(serverId, session.id)
     }
     return row
@@ -1607,6 +1607,11 @@ class DrawerView(private val activity: Activity, private val shell: ShellActions
   }
 
   private fun drawerWidth(): Float = Theme.drawerWidth(context).toFloat()
+
+  /** 点会话后是否收起抽屉由配置决定：phone=true，宽屏/桌面=false。 */
+  private fun closeDrawerIfConfigured() {
+    if (ChromeConfig.closeOnSessionPick(ChromeProfile.current(), "leftDrawer")) shell.closeDrawer()
+  }
 
   private fun separator(color: Int): View =
     View(context).apply { setBackgroundDrawable(Theme.rounded(color)) }

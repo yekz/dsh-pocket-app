@@ -1,0 +1,2857 @@
+{
+  "schemaVersion": 1,
+  "profiles": {
+    "phone": {
+      "signals": {
+        "platform": [
+          "android",
+          "ios",
+          "harmony"
+        ],
+        "smallestWidthDp": {
+          "min": 0,
+          "max": 479
+        },
+        "windowWidth": {
+          "min": null,
+          "max": null
+        },
+        "foldState": null
+      },
+      "resolver": {
+        "signalPriority": [
+          "platform",
+          "foldState",
+          "windowWidth",
+          "smallestWidthDp"
+        ],
+        "combinator": "AND",
+        "fallback": null,
+        "hysteresisMs": 300
+      },
+      "transition": {
+        "keep": {
+          "owner": "shell",
+          "action": "retain"
+        },
+        "close": {
+          "owner": "shell",
+          "action": "dispose"
+        },
+        "reset": {
+          "owner": "rust",
+          "action": "republish"
+        }
+      }
+    },
+    "wide-phone": {
+      "signals": {
+        "platform": [
+          "android",
+          "ios",
+          "harmony"
+        ],
+        "smallestWidthDp": {
+          "min": 480,
+          "max": 599
+        },
+        "windowWidth": {
+          "min": null,
+          "max": null
+        },
+        "foldState": "folded"
+      },
+      "resolver": {
+        "signalPriority": [
+          "platform",
+          "foldState",
+          "windowWidth",
+          "smallestWidthDp"
+        ],
+        "combinator": "AND",
+        "fallback": "phone",
+        "hysteresisMs": 300
+      },
+      "transition": {
+        "keep": {
+          "owner": "shell",
+          "action": "retain"
+        },
+        "close": {
+          "owner": "shell",
+          "action": "dispose"
+        },
+        "reset": {
+          "owner": "rust",
+          "action": "republish"
+        }
+      }
+    },
+    "tablet": {
+      "signals": {
+        "platform": [
+          "android",
+          "ios",
+          "harmony"
+        ],
+        "smallestWidthDp": {
+          "min": 600,
+          "max": null
+        },
+        "windowWidth": {
+          "min": null,
+          "max": null
+        },
+        "foldState": "unfolded"
+      },
+      "resolver": {
+        "signalPriority": [
+          "platform",
+          "foldState",
+          "windowWidth",
+          "smallestWidthDp"
+        ],
+        "combinator": "AND",
+        "fallback": "phone",
+        "hysteresisMs": 300
+      },
+      "transition": {
+        "keep": {
+          "owner": "shell",
+          "action": "retain"
+        },
+        "close": {
+          "owner": "shell",
+          "action": "dispose"
+        },
+        "reset": {
+          "owner": "rust",
+          "action": "republish"
+        }
+      }
+    },
+    "desktop": {
+      "signals": {
+        "platform": [
+          "macos",
+          "windows",
+          "linux"
+        ],
+        "smallestWidthDp": {
+          "min": null,
+          "max": null
+        },
+        "windowWidth": {
+          "min": 760,
+          "max": null
+        },
+        "foldState": null
+      },
+      "resolver": {
+        "signalPriority": [
+          "platform",
+          "foldState",
+          "windowWidth",
+          "smallestWidthDp"
+        ],
+        "combinator": "AND",
+        "fallback": "phone",
+        "hysteresisMs": 300
+      },
+      "transition": {
+        "keep": {
+          "owner": "shell",
+          "action": "retain"
+        },
+        "close": {
+          "owner": "shell",
+          "action": "dispose"
+        },
+        "reset": {
+          "owner": "rust",
+          "action": "republish"
+        }
+      }
+    }
+  },
+  "components": {
+    "rail": {
+      "description": "左侧工具条",
+      "profiles": {
+        "phone": {
+          "present": false,
+          "initialOpen": false,
+          "closeOnSessionPick": false,
+          "layout": null,
+          "entryPoint": "none",
+          "width": {
+            "fixed": 70
+          },
+          "visibleWhen": null,
+          "mutuallyExclusiveWith": []
+        },
+        "wide-phone": {
+          "present": false,
+          "initialOpen": false,
+          "closeOnSessionPick": false,
+          "layout": null,
+          "entryPoint": "none",
+          "width": {
+            "fixed": 70
+          },
+          "visibleWhen": null,
+          "mutuallyExclusiveWith": []
+        },
+        "tablet": {
+          "present": false,
+          "initialOpen": false,
+          "closeOnSessionPick": false,
+          "layout": null,
+          "entryPoint": "none",
+          "width": {
+            "fixed": 70
+          },
+          "visibleWhen": null,
+          "mutuallyExclusiveWith": []
+        },
+        "desktop": {
+          "present": true,
+          "initialOpen": true,
+          "closeOnSessionPick": false,
+          "layout": null,
+          "entryPoint": "none",
+          "width": {
+            "fixed": 70
+          },
+          "visibleWhen": {
+            "minWindowWidth": 760
+          },
+          "mutuallyExclusiveWith": []
+        }
+      },
+      "data": {
+        "dependsOn": [
+          "update"
+        ],
+        "fields": [
+          "rail.version",
+          "update.version"
+        ],
+        "source": {
+          "type": "command",
+          "names": [
+            "app_version"
+          ],
+          "events": []
+        }
+      }
+    },
+    "leftDrawer": {
+      "description": "工作区抽屉",
+      "profiles": {
+        "phone": {
+          "present": true,
+          "initialOpen": false,
+          "closeOnSessionPick": true,
+          "layout": "push",
+          "entryPoint": "none",
+          "width": {
+            "fraction": 0.8,
+            "max": 320
+          },
+          "visibleWhen": null,
+          "mutuallyExclusiveWith": [
+            "rightDrawer"
+          ]
+        },
+        "wide-phone": {
+          "present": true,
+          "initialOpen": true,
+          "closeOnSessionPick": false,
+          "layout": "push",
+          "entryPoint": "none",
+          "width": {
+            "fraction": 0.8,
+            "max": 320
+          },
+          "visibleWhen": null,
+          "mutuallyExclusiveWith": [
+            "rightDrawer"
+          ]
+        },
+        "tablet": {
+          "present": true,
+          "initialOpen": true,
+          "closeOnSessionPick": false,
+          "layout": "push",
+          "entryPoint": "none",
+          "width": {
+            "fraction": 0.8,
+            "max": 320
+          },
+          "visibleWhen": null,
+          "mutuallyExclusiveWith": [
+            "rightDrawer"
+          ]
+        },
+        "desktop": {
+          "present": true,
+          "initialOpen": true,
+          "closeOnSessionPick": false,
+          "layout": "push",
+          "entryPoint": "none",
+          "width": {
+            "fraction": 0.8,
+            "max": 320
+          },
+          "visibleWhen": null,
+          "mutuallyExclusiveWith": []
+        }
+      },
+      "data": {
+        "dependsOn": [
+          "sessions",
+          "status",
+          "servers",
+          "live"
+        ],
+        "fields": [
+          "servers[].id",
+          "servers[].name",
+          "workspaces[].id",
+          "sessions[].id",
+          "sessions[].state",
+          "status.channel",
+          "status.lineRelay",
+          "seen",
+          "collapsed",
+          "live.goal"
+        ],
+        "source": {
+          "type": "event",
+          "names": [
+            "sessions",
+            "status",
+            "sessionsProgress"
+          ],
+          "events": [
+            "pocket://sessions",
+            "pocket://status"
+          ],
+          "commands": [
+            "sessions_refresh",
+            "shell.sessions"
+          ]
+        }
+      }
+    },
+    "rightDrawer": {
+      "description": "壳自绘右抽屉（积分面板）",
+      "profiles": {
+        "phone": {
+          "present": true,
+          "initialOpen": false,
+          "closeOnSessionPick": true,
+          "layout": "overlay",
+          "entryPoint": "none",
+          "width": {
+            "fraction": 0.8,
+            "max": 320
+          },
+          "visibleWhen": null,
+          "mutuallyExclusiveWith": [
+            "leftDrawer"
+          ]
+        },
+        "wide-phone": {
+          "present": true,
+          "initialOpen": false,
+          "closeOnSessionPick": false,
+          "layout": "overlay",
+          "entryPoint": "none",
+          "width": {
+            "fraction": 0.8,
+            "max": 320
+          },
+          "visibleWhen": null,
+          "mutuallyExclusiveWith": [
+            "leftDrawer"
+          ]
+        },
+        "tablet": {
+          "present": true,
+          "initialOpen": false,
+          "closeOnSessionPick": false,
+          "layout": "push",
+          "entryPoint": "none",
+          "width": {
+            "fraction": 0.8,
+            "max": 320
+          },
+          "visibleWhen": null,
+          "mutuallyExclusiveWith": [
+            "leftDrawer"
+          ]
+        },
+        "desktop": {
+          "present": false,
+          "initialOpen": false,
+          "closeOnSessionPick": false,
+          "layout": null,
+          "entryPoint": "none",
+          "width": {
+            "fraction": 0.8,
+            "max": 320
+          },
+          "visibleWhen": null,
+          "mutuallyExclusiveWith": []
+        }
+      },
+      "data": {
+        "dependsOn": [
+          "artifacts",
+          "credits"
+        ],
+        "fields": [
+          "credits[]",
+          "artifacts[]"
+        ],
+        "source": {
+          "type": "event",
+          "names": [
+            "credits",
+            "artifacts"
+          ],
+          "events": [
+            "pocket://credits",
+            "pocket://artifacts"
+          ]
+        }
+      }
+    },
+    "remoteRightSidebar": {
+      "description": "远程页右栏开关（不自绘）",
+      "profiles": {
+        "phone": {
+          "present": false,
+          "initialOpen": false,
+          "closeOnSessionPick": false,
+          "layout": null,
+          "entryPoint": "none",
+          "width": {
+            "fixed": 0
+          },
+          "visibleWhen": null,
+          "mutuallyExclusiveWith": []
+        },
+        "wide-phone": {
+          "present": false,
+          "initialOpen": false,
+          "closeOnSessionPick": false,
+          "layout": null,
+          "entryPoint": "none",
+          "width": {
+            "fixed": 0
+          },
+          "visibleWhen": null,
+          "mutuallyExclusiveWith": []
+        },
+        "tablet": {
+          "present": false,
+          "initialOpen": false,
+          "closeOnSessionPick": false,
+          "layout": null,
+          "entryPoint": "none",
+          "width": {
+            "fixed": 0
+          },
+          "visibleWhen": null,
+          "mutuallyExclusiveWith": []
+        },
+        "desktop": {
+          "present": true,
+          "initialOpen": false,
+          "closeOnSessionPick": false,
+          "layout": null,
+          "entryPoint": "footBar",
+          "width": {
+            "fixed": 0
+          },
+          "visibleWhen": null,
+          "mutuallyExclusiveWith": []
+        }
+      },
+      "data": {
+        "dependsOn": [
+          "layout"
+        ],
+        "fields": [
+          "remoteSidebar.open"
+        ],
+        "source": {
+          "type": "command",
+          "names": [
+            "remoteSidebar.toggle"
+          ],
+          "events": []
+        }
+      }
+    },
+    "topBar": {
+      "description": "顶栏",
+      "profiles": {
+        "phone": {
+          "present": true,
+          "initialOpen": true,
+          "closeOnSessionPick": false,
+          "layout": null,
+          "entryPoint": "none",
+          "width": {
+            "fixed": 0
+          },
+          "visibleWhen": null,
+          "mutuallyExclusiveWith": []
+        },
+        "wide-phone": {
+          "present": true,
+          "initialOpen": true,
+          "closeOnSessionPick": false,
+          "layout": null,
+          "entryPoint": "none",
+          "width": {
+            "fixed": 0
+          },
+          "visibleWhen": null,
+          "mutuallyExclusiveWith": []
+        },
+        "tablet": {
+          "present": true,
+          "initialOpen": true,
+          "closeOnSessionPick": false,
+          "layout": null,
+          "entryPoint": "none",
+          "width": {
+            "fixed": 0
+          },
+          "visibleWhen": null,
+          "mutuallyExclusiveWith": []
+        },
+        "desktop": {
+          "present": true,
+          "initialOpen": true,
+          "closeOnSessionPick": false,
+          "layout": null,
+          "entryPoint": "none",
+          "width": {
+            "fixed": 0
+          },
+          "visibleWhen": null,
+          "mutuallyExclusiveWith": []
+        }
+      },
+      "data": {
+        "dependsOn": [
+          "status",
+          "sessions",
+          "layout",
+          "update"
+        ],
+        "fields": [
+          "bootstrap",
+          "statuses",
+          "chatBusy",
+          "promptHint",
+          "planActive",
+          "platform",
+          "labels",
+          "mode",
+          "version"
+        ],
+        "source": {
+          "type": "event",
+          "names": [
+            "status",
+            "sessions",
+            "split",
+            "splitLayout",
+            "overview",
+            "overviewLayout",
+            "viewMode"
+          ],
+          "events": [
+            "pocket://status"
+          ],
+          "commands": [
+            "shell.bootstrap",
+            "get_view_mode",
+            "app_platform"
+          ]
+        }
+      }
+    },
+    "footBar": {
+      "description": "底栏",
+      "profiles": {
+        "phone": {
+          "present": false,
+          "initialOpen": false,
+          "closeOnSessionPick": false,
+          "layout": null,
+          "entryPoint": "none",
+          "width": {
+            "fixed": 44
+          },
+          "visibleWhen": null,
+          "mutuallyExclusiveWith": []
+        },
+        "wide-phone": {
+          "present": false,
+          "initialOpen": false,
+          "closeOnSessionPick": false,
+          "layout": null,
+          "entryPoint": "none",
+          "width": {
+            "fixed": 44
+          },
+          "visibleWhen": null,
+          "mutuallyExclusiveWith": []
+        },
+        "tablet": {
+          "present": false,
+          "initialOpen": false,
+          "closeOnSessionPick": false,
+          "layout": null,
+          "entryPoint": "none",
+          "width": {
+            "fixed": 44
+          },
+          "visibleWhen": null,
+          "mutuallyExclusiveWith": []
+        },
+        "desktop": {
+          "present": true,
+          "initialOpen": true,
+          "closeOnSessionPick": false,
+          "layout": null,
+          "entryPoint": "none",
+          "width": {
+            "fixed": 44
+          },
+          "visibleWhen": null,
+          "mutuallyExclusiveWith": []
+        }
+      },
+      "data": {
+        "dependsOn": [
+          "live",
+          "layout"
+        ],
+        "fields": [
+          "todos",
+          "agents",
+          "team",
+          "goal",
+          "timeline"
+        ],
+        "source": {
+          "type": "command",
+          "names": [
+            "live_counts"
+          ],
+          "events": [
+            "pocket://split-layout",
+            "pocket://overview-layout"
+          ]
+        }
+      }
+    },
+    "liveCapsule": {
+      "description": "进度胶囊",
+      "profiles": {
+        "phone": {
+          "present": true,
+          "initialOpen": false,
+          "closeOnSessionPick": false,
+          "layout": null,
+          "entryPoint": "summaryStrip",
+          "width": {
+            "fixed": 0
+          },
+          "visibleWhen": null,
+          "mutuallyExclusiveWith": []
+        },
+        "wide-phone": {
+          "present": true,
+          "initialOpen": false,
+          "closeOnSessionPick": false,
+          "layout": null,
+          "entryPoint": "summaryStrip",
+          "width": {
+            "fixed": 0
+          },
+          "visibleWhen": null,
+          "mutuallyExclusiveWith": []
+        },
+        "tablet": {
+          "present": true,
+          "initialOpen": false,
+          "closeOnSessionPick": false,
+          "layout": null,
+          "entryPoint": "summaryStrip",
+          "width": {
+            "fixed": 0
+          },
+          "visibleWhen": null,
+          "mutuallyExclusiveWith": []
+        },
+        "desktop": {
+          "present": true,
+          "initialOpen": false,
+          "closeOnSessionPick": false,
+          "layout": null,
+          "entryPoint": "footBar",
+          "width": {
+            "fixed": 0
+          },
+          "visibleWhen": null,
+          "mutuallyExclusiveWith": []
+        }
+      },
+      "data": {
+        "dependsOn": [
+          "live"
+        ],
+        "fields": [
+          "live.todos",
+          "live.agents",
+          "live.team",
+          "live.goal",
+          "live.timeline"
+        ],
+        "source": {
+          "type": "command",
+          "names": [
+            "shell.live",
+            "live_counts"
+          ],
+          "events": []
+        }
+      }
+    },
+    "livePanel": {
+      "description": "任务浮窗",
+      "profiles": {
+        "phone": {
+          "present": true,
+          "initialOpen": false,
+          "closeOnSessionPick": false,
+          "layout": "overlay",
+          "entryPoint": "summaryStrip",
+          "width": {
+            "fraction": 0.9,
+            "max": 480
+          },
+          "visibleWhen": null,
+          "mutuallyExclusiveWith": []
+        },
+        "wide-phone": {
+          "present": true,
+          "initialOpen": false,
+          "closeOnSessionPick": false,
+          "layout": "overlay",
+          "entryPoint": "summaryStrip",
+          "width": {
+            "fraction": 0.9,
+            "max": 480
+          },
+          "visibleWhen": null,
+          "mutuallyExclusiveWith": []
+        },
+        "tablet": {
+          "present": true,
+          "initialOpen": false,
+          "closeOnSessionPick": false,
+          "layout": "overlay",
+          "entryPoint": "summaryStrip",
+          "width": {
+            "fraction": 0.9,
+            "max": 480
+          },
+          "visibleWhen": null,
+          "mutuallyExclusiveWith": []
+        },
+        "desktop": {
+          "present": true,
+          "initialOpen": false,
+          "closeOnSessionPick": false,
+          "layout": "overlay",
+          "entryPoint": "footBar",
+          "width": {
+            "fraction": 0.9,
+            "max": 480
+          },
+          "visibleWhen": null,
+          "mutuallyExclusiveWith": []
+        }
+      },
+      "data": {
+        "dependsOn": [
+          "live",
+          "sessions",
+          "artifacts"
+        ],
+        "fields": [
+          "live.*",
+          "sessions[].id",
+          "artifacts[]"
+        ],
+        "source": {
+          "type": "command",
+          "names": [
+            "shell.live"
+          ],
+          "events": [
+            "sessions",
+            "artifacts"
+          ]
+        }
+      }
+    },
+    "openProgressOverlay": {
+      "description": "打开会话进度层",
+      "profiles": {
+        "phone": {
+          "present": true,
+          "initialOpen": false,
+          "closeOnSessionPick": false,
+          "layout": "overlay",
+          "entryPoint": "none",
+          "width": {
+            "fraction": 1,
+            "max": null
+          },
+          "visibleWhen": null,
+          "mutuallyExclusiveWith": []
+        },
+        "wide-phone": {
+          "present": true,
+          "initialOpen": false,
+          "closeOnSessionPick": false,
+          "layout": "overlay",
+          "entryPoint": "none",
+          "width": {
+            "fraction": 1,
+            "max": null
+          },
+          "visibleWhen": null,
+          "mutuallyExclusiveWith": []
+        },
+        "tablet": {
+          "present": true,
+          "initialOpen": false,
+          "closeOnSessionPick": false,
+          "layout": "overlay",
+          "entryPoint": "none",
+          "width": {
+            "fraction": 1,
+            "max": null
+          },
+          "visibleWhen": null,
+          "mutuallyExclusiveWith": []
+        },
+        "desktop": {
+          "present": true,
+          "initialOpen": false,
+          "closeOnSessionPick": false,
+          "layout": "overlay",
+          "entryPoint": "none",
+          "width": {
+            "fraction": 1,
+            "max": null
+          },
+          "visibleWhen": null,
+          "mutuallyExclusiveWith": []
+        }
+      },
+      "data": {
+        "dependsOn": [
+          "nav"
+        ],
+        "fields": [
+          "openProgress.stage",
+          "openProgress.text"
+        ],
+        "source": {
+          "type": "event",
+          "names": [
+            "openProgress"
+          ],
+          "events": [
+            "pocket://open-progress",
+            "pocket://progress"
+          ],
+          "commands": []
+        }
+      }
+    },
+    "settings": {
+      "description": "设置页",
+      "profiles": {
+        "phone": {
+          "present": true,
+          "initialOpen": false,
+          "closeOnSessionPick": false,
+          "layout": "overlay",
+          "entryPoint": "none",
+          "width": {
+            "fraction": 1,
+            "max": null
+          },
+          "visibleWhen": null,
+          "mutuallyExclusiveWith": [
+            "leftDrawer",
+            "rightDrawer"
+          ]
+        },
+        "wide-phone": {
+          "present": true,
+          "initialOpen": false,
+          "closeOnSessionPick": false,
+          "layout": "overlay",
+          "entryPoint": "none",
+          "width": {
+            "fraction": 1,
+            "max": null
+          },
+          "visibleWhen": null,
+          "mutuallyExclusiveWith": [
+            "leftDrawer",
+            "rightDrawer"
+          ]
+        },
+        "tablet": {
+          "present": true,
+          "initialOpen": false,
+          "closeOnSessionPick": false,
+          "layout": "push",
+          "entryPoint": "none",
+          "width": {
+            "fraction": 1,
+            "max": null
+          },
+          "visibleWhen": null,
+          "mutuallyExclusiveWith": [
+            "leftDrawer",
+            "rightDrawer"
+          ]
+        },
+        "desktop": {
+          "present": true,
+          "initialOpen": false,
+          "closeOnSessionPick": false,
+          "layout": "push",
+          "entryPoint": "none",
+          "width": {
+            "fraction": 1,
+            "max": null
+          },
+          "visibleWhen": null,
+          "mutuallyExclusiveWith": []
+        }
+      },
+      "data": {
+        "dependsOn": [
+          "servers",
+          "status",
+          "update",
+          "layout"
+        ],
+        "fields": [
+          "servers[].id",
+          "servers[].name",
+          "status.channel",
+          "version",
+          "update.version",
+          "viewMode"
+        ],
+        "source": {
+          "type": "event",
+          "names": [
+            "status",
+            "update"
+          ],
+          "events": [
+            "pocket://status"
+          ],
+          "commands": [
+            "list_servers",
+            "app_version",
+            "get_view_mode",
+            "shell.checkUpdate"
+          ]
+        }
+      }
+    },
+    "splitOverview": {
+      "description": "分屏 / 全览",
+      "profiles": {
+        "phone": {
+          "present": false,
+          "initialOpen": false,
+          "closeOnSessionPick": false,
+          "layout": null,
+          "entryPoint": "none",
+          "width": {
+            "fixed": 0
+          },
+          "visibleWhen": null,
+          "mutuallyExclusiveWith": []
+        },
+        "wide-phone": {
+          "present": false,
+          "initialOpen": false,
+          "closeOnSessionPick": false,
+          "layout": null,
+          "entryPoint": "none",
+          "width": {
+            "fixed": 0
+          },
+          "visibleWhen": null,
+          "mutuallyExclusiveWith": []
+        },
+        "tablet": {
+          "present": false,
+          "initialOpen": false,
+          "closeOnSessionPick": false,
+          "layout": null,
+          "entryPoint": "none",
+          "width": {
+            "fixed": 0
+          },
+          "visibleWhen": null,
+          "mutuallyExclusiveWith": []
+        },
+        "desktop": {
+          "present": true,
+          "initialOpen": false,
+          "closeOnSessionPick": false,
+          "layout": "push",
+          "entryPoint": "topBar",
+          "width": {
+            "fraction": 1,
+            "max": null
+          },
+          "visibleWhen": null,
+          "mutuallyExclusiveWith": []
+        }
+      },
+      "data": {
+        "dependsOn": [
+          "layout"
+        ],
+        "fields": [
+          "split.labels",
+          "split.edges",
+          "overview.labels",
+          "overview.edges"
+        ],
+        "source": {
+          "type": "event",
+          "names": [
+            "split",
+            "splitLayout",
+            "overview",
+            "overviewLayout"
+          ],
+          "events": [
+            "pocket://split",
+            "pocket://split-layout",
+            "pocket://overview",
+            "pocket://overview-layout"
+          ],
+          "commands": []
+        }
+      }
+    },
+    "drawerFooter": {
+      "description": "抽屉底部按钮区（桌面已迁至 rail）",
+      "profiles": {
+        "phone": {
+          "present": true,
+          "initialOpen": true,
+          "closeOnSessionPick": false,
+          "layout": null,
+          "entryPoint": "none",
+          "width": {
+            "fixed": 0
+          },
+          "visibleWhen": null,
+          "mutuallyExclusiveWith": []
+        },
+        "wide-phone": {
+          "present": true,
+          "initialOpen": true,
+          "closeOnSessionPick": false,
+          "layout": null,
+          "entryPoint": "none",
+          "width": {
+            "fixed": 0
+          },
+          "visibleWhen": null,
+          "mutuallyExclusiveWith": []
+        },
+        "tablet": {
+          "present": true,
+          "initialOpen": true,
+          "closeOnSessionPick": false,
+          "layout": null,
+          "entryPoint": "none",
+          "width": {
+            "fixed": 0
+          },
+          "visibleWhen": null,
+          "mutuallyExclusiveWith": []
+        },
+        "desktop": {
+          "present": false,
+          "initialOpen": false,
+          "closeOnSessionPick": false,
+          "layout": null,
+          "entryPoint": "none",
+          "width": {
+            "fixed": 0
+          },
+          "visibleWhen": {
+            "minWindowWidth": 760
+          },
+          "mutuallyExclusiveWith": []
+        }
+      },
+      "data": {
+        "dependsOn": [
+          "update",
+          "layout",
+          "servers"
+        ],
+        "fields": [
+          "version",
+          "theme",
+          "viewMode",
+          "color",
+          "settings"
+        ],
+        "source": {
+          "type": "command",
+          "names": [
+            "app_version",
+            "get_view_mode",
+            "list_servers"
+          ],
+          "events": [
+            "pocket://split",
+            "pocket://overview",
+            "pocket://view-mode"
+          ]
+        }
+      }
+    },
+    "webviewStage": {
+      "description": "WebView 舞台：承载本地页与远程页的实体容器",
+      "profiles": {
+        "phone": {
+          "present": true,
+          "initialOpen": false,
+          "closeOnSessionPick": false,
+          "layout": null,
+          "entryPoint": "none",
+          "width": {
+            "flexible": true
+          },
+          "visibleWhen": null,
+          "mutuallyExclusiveWith": []
+        },
+        "wide-phone": {
+          "present": true,
+          "initialOpen": false,
+          "closeOnSessionPick": false,
+          "layout": null,
+          "entryPoint": "none",
+          "width": {
+            "flexible": true
+          },
+          "visibleWhen": null,
+          "mutuallyExclusiveWith": []
+        },
+        "tablet": {
+          "present": true,
+          "initialOpen": false,
+          "closeOnSessionPick": false,
+          "layout": null,
+          "entryPoint": "none",
+          "width": {
+            "flexible": true
+          },
+          "visibleWhen": null,
+          "mutuallyExclusiveWith": []
+        },
+        "desktop": {
+          "present": true,
+          "initialOpen": false,
+          "closeOnSessionPick": false,
+          "layout": null,
+          "entryPoint": "none",
+          "width": {
+            "flexible": true
+          },
+          "visibleWhen": null,
+          "mutuallyExclusiveWith": []
+        }
+      },
+      "data": {
+        "dependsOn": [
+          "layout",
+          "nav"
+        ],
+        "fields": [
+          "stage.bounds",
+          "stage.viewMode"
+        ],
+        "source": {
+          "type": "command",
+          "names": [
+            "shell.navState"
+          ],
+          "events": [
+            "pocket://split-layout",
+            "pocket://overview-layout"
+          ]
+        }
+      }
+    },
+    "splitCellPool": {
+      "description": "分屏格子池：复用 WebView 单元",
+      "profiles": {
+        "phone": {
+          "present": false,
+          "initialOpen": false,
+          "closeOnSessionPick": false,
+          "layout": null,
+          "entryPoint": "none",
+          "width": {
+            "flexible": true
+          },
+          "visibleWhen": null,
+          "mutuallyExclusiveWith": []
+        },
+        "wide-phone": {
+          "present": false,
+          "initialOpen": false,
+          "closeOnSessionPick": false,
+          "layout": null,
+          "entryPoint": "none",
+          "width": {
+            "flexible": true
+          },
+          "visibleWhen": null,
+          "mutuallyExclusiveWith": []
+        },
+        "tablet": {
+          "present": true,
+          "initialOpen": false,
+          "closeOnSessionPick": false,
+          "layout": null,
+          "entryPoint": "none",
+          "width": {
+            "flexible": true
+          },
+          "visibleWhen": null,
+          "mutuallyExclusiveWith": []
+        },
+        "desktop": {
+          "present": true,
+          "initialOpen": false,
+          "closeOnSessionPick": false,
+          "layout": null,
+          "entryPoint": "none",
+          "width": {
+            "flexible": true
+          },
+          "visibleWhen": null,
+          "mutuallyExclusiveWith": []
+        }
+      },
+      "data": {
+        "dependsOn": [
+          "layout",
+          "nav"
+        ],
+        "fields": [
+          "split.labels",
+          "split.edges"
+        ],
+        "source": {
+          "type": "event",
+          "names": [],
+          "events": [
+            "pocket://split",
+            "pocket://split-layout"
+          ]
+        }
+      }
+    },
+    "navAuthority": {
+      "description": "导航权威：单一 NavTarget，产出 navSeq/view_gen",
+      "profiles": {
+        "phone": {
+          "present": true,
+          "initialOpen": false,
+          "closeOnSessionPick": false,
+          "layout": null,
+          "entryPoint": "none",
+          "width": {
+            "flexible": true
+          },
+          "visibleWhen": null,
+          "mutuallyExclusiveWith": []
+        },
+        "wide-phone": {
+          "present": true,
+          "initialOpen": false,
+          "closeOnSessionPick": false,
+          "layout": null,
+          "entryPoint": "none",
+          "width": {
+            "flexible": true
+          },
+          "visibleWhen": null,
+          "mutuallyExclusiveWith": []
+        },
+        "tablet": {
+          "present": true,
+          "initialOpen": false,
+          "closeOnSessionPick": false,
+          "layout": null,
+          "entryPoint": "none",
+          "width": {
+            "flexible": true
+          },
+          "visibleWhen": null,
+          "mutuallyExclusiveWith": []
+        },
+        "desktop": {
+          "present": true,
+          "initialOpen": false,
+          "closeOnSessionPick": false,
+          "layout": null,
+          "entryPoint": "none",
+          "width": {
+            "flexible": true
+          },
+          "visibleWhen": null,
+          "mutuallyExclusiveWith": []
+        }
+      },
+      "data": {
+        "dependsOn": [
+          "nav"
+        ],
+        "fields": [
+          "nav.seq",
+          "nav.serverId",
+          "nav.sessionId"
+        ],
+        "source": {
+          "type": "command",
+          "names": [
+            "shell.navState",
+            "shell.navAck"
+          ],
+          "events": [
+            "pocket://nav"
+          ]
+        }
+      }
+    },
+    "sseSubscriber": {
+      "description": "SSE 订阅：按 gen 收线与重连",
+      "profiles": {
+        "phone": {
+          "present": true,
+          "initialOpen": false,
+          "closeOnSessionPick": false,
+          "layout": null,
+          "entryPoint": "none",
+          "width": {
+            "flexible": true
+          },
+          "visibleWhen": null,
+          "mutuallyExclusiveWith": []
+        },
+        "wide-phone": {
+          "present": true,
+          "initialOpen": false,
+          "closeOnSessionPick": false,
+          "layout": null,
+          "entryPoint": "none",
+          "width": {
+            "flexible": true
+          },
+          "visibleWhen": null,
+          "mutuallyExclusiveWith": []
+        },
+        "tablet": {
+          "present": true,
+          "initialOpen": false,
+          "closeOnSessionPick": false,
+          "layout": null,
+          "entryPoint": "none",
+          "width": {
+            "flexible": true
+          },
+          "visibleWhen": null,
+          "mutuallyExclusiveWith": []
+        },
+        "desktop": {
+          "present": true,
+          "initialOpen": false,
+          "closeOnSessionPick": false,
+          "layout": null,
+          "entryPoint": "none",
+          "width": {
+            "flexible": true
+          },
+          "visibleWhen": null,
+          "mutuallyExclusiveWith": []
+        }
+      },
+      "data": {
+        "dependsOn": [
+          "sessions",
+          "artifacts"
+        ],
+        "fields": [
+          "sessions.snapshot",
+          "artifacts.snapshot"
+        ],
+        "source": {
+          "type": "event",
+          "names": [],
+          "events": [
+            "pocket://sessions",
+            "pocket://artifacts"
+          ]
+        }
+      }
+    },
+    "foregroundService": {
+      "description": "前台服务：维持轮询与通知",
+      "profiles": {
+        "phone": {
+          "present": true,
+          "initialOpen": false,
+          "closeOnSessionPick": false,
+          "layout": null,
+          "entryPoint": "none",
+          "width": {
+            "flexible": true
+          },
+          "visibleWhen": null,
+          "mutuallyExclusiveWith": []
+        },
+        "wide-phone": {
+          "present": true,
+          "initialOpen": false,
+          "closeOnSessionPick": false,
+          "layout": null,
+          "entryPoint": "none",
+          "width": {
+            "flexible": true
+          },
+          "visibleWhen": null,
+          "mutuallyExclusiveWith": []
+        },
+        "tablet": {
+          "present": true,
+          "initialOpen": false,
+          "closeOnSessionPick": false,
+          "layout": null,
+          "entryPoint": "none",
+          "width": {
+            "flexible": true
+          },
+          "visibleWhen": null,
+          "mutuallyExclusiveWith": []
+        },
+        "desktop": {
+          "present": false,
+          "initialOpen": false,
+          "closeOnSessionPick": false,
+          "layout": null,
+          "entryPoint": "none",
+          "width": {
+            "flexible": true
+          },
+          "visibleWhen": null,
+          "mutuallyExclusiveWith": []
+        }
+      },
+      "data": {
+        "dependsOn": [
+          "status",
+          "live"
+        ],
+        "fields": [
+          "service.running",
+          "live.todos"
+        ],
+        "source": {
+          "type": "command",
+          "names": [
+            "shell.status",
+            "shell.live"
+          ],
+          "events": []
+        }
+      }
+    },
+    "scanSurface": {
+      "description": "扫码面：添加电脑的扫码入口",
+      "profiles": {
+        "phone": {
+          "present": true,
+          "initialOpen": false,
+          "closeOnSessionPick": false,
+          "layout": null,
+          "entryPoint": "none",
+          "width": {
+            "flexible": true
+          },
+          "visibleWhen": null,
+          "mutuallyExclusiveWith": []
+        },
+        "wide-phone": {
+          "present": true,
+          "initialOpen": false,
+          "closeOnSessionPick": false,
+          "layout": null,
+          "entryPoint": "none",
+          "width": {
+            "flexible": true
+          },
+          "visibleWhen": null,
+          "mutuallyExclusiveWith": []
+        },
+        "tablet": {
+          "present": true,
+          "initialOpen": false,
+          "closeOnSessionPick": false,
+          "layout": null,
+          "entryPoint": "none",
+          "width": {
+            "flexible": true
+          },
+          "visibleWhen": null,
+          "mutuallyExclusiveWith": []
+        },
+        "desktop": {
+          "present": false,
+          "initialOpen": false,
+          "closeOnSessionPick": false,
+          "layout": null,
+          "entryPoint": "none",
+          "width": {
+            "flexible": true
+          },
+          "visibleWhen": null,
+          "mutuallyExclusiveWith": []
+        }
+      },
+      "data": {
+        "dependsOn": [
+          "servers"
+        ],
+        "fields": [
+          "scan.qr",
+          "scan.permission"
+        ],
+        "source": {
+          "type": "command",
+          "names": [
+            "shell.saveServer"
+          ],
+          "events": []
+        }
+      }
+    },
+    "attachmentSurface": {
+      "description": "附件面：图片与文件选择",
+      "profiles": {
+        "phone": {
+          "present": true,
+          "initialOpen": false,
+          "closeOnSessionPick": false,
+          "layout": null,
+          "entryPoint": "none",
+          "width": {
+            "flexible": true
+          },
+          "visibleWhen": null,
+          "mutuallyExclusiveWith": []
+        },
+        "wide-phone": {
+          "present": true,
+          "initialOpen": false,
+          "closeOnSessionPick": false,
+          "layout": null,
+          "entryPoint": "none",
+          "width": {
+            "flexible": true
+          },
+          "visibleWhen": null,
+          "mutuallyExclusiveWith": []
+        },
+        "tablet": {
+          "present": true,
+          "initialOpen": false,
+          "closeOnSessionPick": false,
+          "layout": null,
+          "entryPoint": "none",
+          "width": {
+            "flexible": true
+          },
+          "visibleWhen": null,
+          "mutuallyExclusiveWith": []
+        },
+        "desktop": {
+          "present": true,
+          "initialOpen": false,
+          "closeOnSessionPick": false,
+          "layout": null,
+          "entryPoint": "none",
+          "width": {
+            "flexible": true
+          },
+          "visibleWhen": null,
+          "mutuallyExclusiveWith": []
+        }
+      },
+      "data": {
+        "dependsOn": [
+          "artifacts"
+        ],
+        "fields": [
+          "attachment.path",
+          "attachment.mime"
+        ],
+        "source": {
+          "type": "command",
+          "names": [
+            "shell.fetchFile"
+          ],
+          "events": []
+        }
+      }
+    },
+    "downloadSurface": {
+      "description": "下载面：系统下载器安装 APK",
+      "profiles": {
+        "phone": {
+          "present": true,
+          "initialOpen": false,
+          "closeOnSessionPick": false,
+          "layout": null,
+          "entryPoint": "none",
+          "width": {
+            "flexible": true
+          },
+          "visibleWhen": null,
+          "mutuallyExclusiveWith": []
+        },
+        "wide-phone": {
+          "present": true,
+          "initialOpen": false,
+          "closeOnSessionPick": false,
+          "layout": null,
+          "entryPoint": "none",
+          "width": {
+            "flexible": true
+          },
+          "visibleWhen": null,
+          "mutuallyExclusiveWith": []
+        },
+        "tablet": {
+          "present": true,
+          "initialOpen": false,
+          "closeOnSessionPick": false,
+          "layout": null,
+          "entryPoint": "none",
+          "width": {
+            "flexible": true
+          },
+          "visibleWhen": null,
+          "mutuallyExclusiveWith": []
+        },
+        "desktop": {
+          "present": true,
+          "initialOpen": false,
+          "closeOnSessionPick": false,
+          "layout": null,
+          "entryPoint": "none",
+          "width": {
+            "flexible": true
+          },
+          "visibleWhen": null,
+          "mutuallyExclusiveWith": []
+        }
+      },
+      "data": {
+        "dependsOn": [
+          "update"
+        ],
+        "fields": [
+          "download.url",
+          "download.progress"
+        ],
+        "source": {
+          "type": "command",
+          "names": [
+            "shell.checkUpdate"
+          ],
+          "events": []
+        }
+      }
+    },
+    "crashLogSurface": {
+      "description": "崩溃日志面：本地日志查看与导出",
+      "profiles": {
+        "phone": {
+          "present": true,
+          "initialOpen": false,
+          "closeOnSessionPick": false,
+          "layout": null,
+          "entryPoint": "none",
+          "width": {
+            "flexible": true
+          },
+          "visibleWhen": null,
+          "mutuallyExclusiveWith": []
+        },
+        "wide-phone": {
+          "present": true,
+          "initialOpen": false,
+          "closeOnSessionPick": false,
+          "layout": null,
+          "entryPoint": "none",
+          "width": {
+            "flexible": true
+          },
+          "visibleWhen": null,
+          "mutuallyExclusiveWith": []
+        },
+        "tablet": {
+          "present": true,
+          "initialOpen": false,
+          "closeOnSessionPick": false,
+          "layout": null,
+          "entryPoint": "none",
+          "width": {
+            "flexible": true
+          },
+          "visibleWhen": null,
+          "mutuallyExclusiveWith": []
+        },
+        "desktop": {
+          "present": true,
+          "initialOpen": false,
+          "closeOnSessionPick": false,
+          "layout": null,
+          "entryPoint": "none",
+          "width": {
+            "flexible": true
+          },
+          "visibleWhen": null,
+          "mutuallyExclusiveWith": []
+        }
+      },
+      "data": {
+        "dependsOn": [
+          "status"
+        ],
+        "fields": [
+          "crash.log",
+          "crash.count"
+        ],
+        "source": {
+          "type": "command",
+          "names": [
+            "shell.logWrite"
+          ],
+          "events": []
+        }
+      }
+    },
+    "permissionSurface": {
+      "description": "权限面：查询、申请与系统设置跳转",
+      "profiles": {
+        "phone": {
+          "present": true,
+          "initialOpen": false,
+          "closeOnSessionPick": false,
+          "layout": null,
+          "entryPoint": "none",
+          "width": {
+            "flexible": true
+          },
+          "visibleWhen": null,
+          "mutuallyExclusiveWith": []
+        },
+        "wide-phone": {
+          "present": true,
+          "initialOpen": false,
+          "closeOnSessionPick": false,
+          "layout": null,
+          "entryPoint": "none",
+          "width": {
+            "flexible": true
+          },
+          "visibleWhen": null,
+          "mutuallyExclusiveWith": []
+        },
+        "tablet": {
+          "present": true,
+          "initialOpen": false,
+          "closeOnSessionPick": false,
+          "layout": null,
+          "entryPoint": "none",
+          "width": {
+            "flexible": true
+          },
+          "visibleWhen": null,
+          "mutuallyExclusiveWith": []
+        },
+        "desktop": {
+          "present": false,
+          "initialOpen": false,
+          "closeOnSessionPick": false,
+          "layout": null,
+          "entryPoint": "none",
+          "width": {
+            "flexible": true
+          },
+          "visibleWhen": null,
+          "mutuallyExclusiveWith": []
+        }
+      },
+      "data": {
+        "dependsOn": [
+          "servers",
+          "status"
+        ],
+        "fields": [
+          "permission.granted",
+          "permission.name"
+        ],
+        "source": {
+          "type": "command",
+          "names": [
+            "permission.query",
+            "permission.request",
+            "permission.openSystemSettings"
+          ],
+          "events": []
+        }
+      }
+    }
+  },
+  "dataDomains": {
+    "sessions": {
+      "dependsOn": [],
+      "fields": [
+        "sessions[].id",
+        "sessions[].state",
+        "workspaces[].id",
+        "seen"
+      ],
+      "source": {
+        "type": "event",
+        "events": [
+          "sessions",
+          "pocket://sessions",
+          "sessionsProgress"
+        ],
+        "commands": [
+          "sessions_refresh",
+          "shell.sessions"
+        ]
+      }
+    },
+    "status": {
+      "dependsOn": [],
+      "fields": [
+        "status.channel",
+        "status.lineRelay"
+      ],
+      "source": {
+        "type": "event",
+        "events": [
+          "status",
+          "pocket://status"
+        ],
+        "commands": [
+          "status_all",
+          "shell.status"
+        ]
+      }
+    },
+    "live": {
+      "dependsOn": [],
+      "fields": [
+        "live.goal",
+        "live.tasks"
+      ],
+      "source": {
+        "type": "command",
+        "commands": [
+          "live_counts",
+          "shell.live"
+        ]
+      }
+    },
+    "artifacts": {
+      "dependsOn": [],
+      "fields": [
+        "artifacts[].id",
+        "artifacts[].name"
+      ],
+      "source": {
+        "type": "event",
+        "events": [
+          "artifacts",
+          "pocket://artifacts"
+        ]
+      }
+    },
+    "credits": {
+      "dependsOn": [],
+      "fields": [
+        "credits.balance",
+        "credits.plan"
+      ],
+      "source": {
+        "type": "event",
+        "events": [
+          "credits",
+          "pocket://credits"
+        ]
+      }
+    },
+    "nav": {
+      "dependsOn": [],
+      "fields": [
+        "nav.target",
+        "nav.view_gen"
+      ],
+      "source": {
+        "type": "event",
+        "events": [
+          "nav",
+          "openProgress",
+          "ready",
+          "tailcatEnrolled"
+        ],
+        "commands": [
+          "shell.navState",
+          "shell.navAck"
+        ]
+      }
+    },
+    "layout": {
+      "dependsOn": [],
+      "fields": [
+        "layout.split",
+        "layout.overview"
+      ],
+      "source": {
+        "type": "event",
+        "events": [
+          "split",
+          "splitLayout",
+          "overview",
+          "overviewLayout",
+          "viewMode"
+        ],
+        "commands": [
+          "split_state",
+          "overview_state",
+          "get_view_mode"
+        ]
+      }
+    },
+    "servers": {
+      "dependsOn": [],
+      "fields": [
+        "servers[].id",
+        "servers[].name"
+      ],
+      "source": {
+        "type": "command",
+        "commands": [
+          "list_servers",
+          "shell.bootstrap"
+        ]
+      }
+    },
+    "update": {
+      "dependsOn": [],
+      "fields": [
+        "update.version"
+      ],
+      "source": {
+        "type": "event",
+        "events": [
+          "update"
+        ],
+        "commands": [
+          "app_version",
+          "fetch_text",
+          "shell.checkUpdate"
+        ]
+      }
+    }
+  },
+  "settingsItems": {
+    "server.manager": {
+      "class": "A",
+      "requiredCapability": "server.manage",
+      "runtimePermission": {
+        "phone": null,
+        "wide-phone": null,
+        "tablet": null,
+        "desktop": null
+      },
+      "permissionPolicy": "notRequired",
+      "dataDomain": "rust:servers",
+      "uiEntrypoint": {
+        "phone": "android:PanelController",
+        "wide-phone": "android:PanelController",
+        "tablet": "android:PanelController",
+        "desktop": "desktop:#settings"
+      },
+      "present": {
+        "phone": true,
+        "wide-phone": true,
+        "tablet": true,
+        "desktop": true
+      }
+    },
+    "view.mode": {
+      "class": "A",
+      "requiredCapability": "view.mode",
+      "runtimePermission": {
+        "phone": null,
+        "wide-phone": null,
+        "tablet": null,
+        "desktop": null
+      },
+      "permissionPolicy": "notRequired",
+      "dataDomain": "rust:settings.viewMode",
+      "uiEntrypoint": {
+        "phone": "android:PanelController",
+        "wide-phone": "android:PanelController",
+        "tablet": "android:PanelController",
+        "desktop": "desktop:#settings"
+      },
+      "present": {
+        "phone": true,
+        "wide-phone": true,
+        "tablet": true,
+        "desktop": true
+      }
+    },
+    "notification.preference": {
+      "class": "A",
+      "requiredCapability": "notify.preference",
+      "runtimePermission": {
+        "phone": null,
+        "wide-phone": null,
+        "tablet": null,
+        "desktop": null
+      },
+      "permissionPolicy": "optional",
+      "dataDomain": "rust:settings.notifyPrefs",
+      "uiEntrypoint": {
+        "phone": "android:PanelController",
+        "wide-phone": "android:PanelController",
+        "tablet": "android:PanelController",
+        "desktop": "desktop:#settings"
+      },
+      "present": {
+        "phone": true,
+        "wide-phone": true,
+        "tablet": true,
+        "desktop": true
+      }
+    },
+    "notification.systemPermission": {
+      "class": "B",
+      "requiredCapability": "permission.query",
+      "runtimePermission": {
+        "phone": [
+          "POST_NOTIFICATIONS"
+        ],
+        "wide-phone": [
+          "POST_NOTIFICATIONS"
+        ],
+        "tablet": [
+          "POST_NOTIFICATIONS"
+        ],
+        "desktop": null
+      },
+      "permissionPolicy": "required",
+      "dataDomain": "nativeLocal:systemPermission",
+      "uiEntrypoint": {
+        "phone": "android:PanelController",
+        "wide-phone": "android:PanelController",
+        "tablet": "android:PanelController",
+        "desktop": null
+      },
+      "present": {
+        "phone": true,
+        "wide-phone": true,
+        "tablet": true,
+        "desktop": false
+      }
+    },
+    "cache.clear": {
+      "class": "B",
+      "requiredCapability": "cache.clear",
+      "runtimePermission": {
+        "phone": null,
+        "wide-phone": null,
+        "tablet": null,
+        "desktop": null
+      },
+      "permissionPolicy": "notRequired",
+      "dataDomain": "nativeLocal:cacheFiles",
+      "uiEntrypoint": {
+        "phone": "android:PanelController",
+        "wide-phone": "android:PanelController",
+        "tablet": "android:PanelController",
+        "desktop": null
+      },
+      "present": {
+        "phone": true,
+        "wide-phone": true,
+        "tablet": true,
+        "desktop": false
+      }
+    },
+    "theme.color": {
+      "class": "C",
+      "requiredCapability": "theme.color",
+      "runtimePermission": {
+        "phone": null,
+        "wide-phone": null,
+        "tablet": null,
+        "desktop": null
+      },
+      "permissionPolicy": "notRequired",
+      "dataDomain": "rust:settings.themeColor",
+      "uiEntrypoint": {
+        "phone": "android:PanelController",
+        "wide-phone": "android:PanelController",
+        "tablet": "android:PanelController",
+        "desktop": "desktop:#settings"
+      },
+      "present": {
+        "phone": true,
+        "wide-phone": true,
+        "tablet": true,
+        "desktop": true
+      }
+    },
+    "update.check": {
+      "class": "C",
+      "requiredCapability": "update.check",
+      "runtimePermission": {
+        "phone": null,
+        "wide-phone": null,
+        "tablet": null,
+        "desktop": null
+      },
+      "permissionPolicy": "optional",
+      "dataDomain": "rust:update_info",
+      "uiEntrypoint": {
+        "phone": "android:PanelController",
+        "wide-phone": "android:PanelController",
+        "tablet": "android:PanelController",
+        "desktop": "desktop:#settings"
+      },
+      "present": {
+        "phone": true,
+        "wide-phone": true,
+        "tablet": true,
+        "desktop": true
+      }
+    },
+    "scan.addServer": {
+      "class": "C",
+      "requiredCapability": "scan.addServer",
+      "runtimePermission": {
+        "phone": [
+          "CAMERA"
+        ],
+        "wide-phone": [
+          "CAMERA"
+        ],
+        "tablet": [
+          "CAMERA"
+        ],
+        "desktop": null
+      },
+      "permissionPolicy": "required",
+      "dataDomain": "rust:servers",
+      "uiEntrypoint": {
+        "phone": "android:PanelController",
+        "wide-phone": "android:PanelController",
+        "tablet": "android:PanelController",
+        "desktop": "desktop:#settings"
+      },
+      "present": {
+        "phone": true,
+        "wide-phone": true,
+        "tablet": true,
+        "desktop": true
+      }
+    },
+    "media.pick": {
+      "class": "A",
+      "requiredCapability": "media.pick",
+      "runtimePermission": {
+        "phone": null,
+        "wide-phone": null,
+        "tablet": null,
+        "desktop": [
+          "tauri:dialog",
+          "tauri:fs"
+        ]
+      },
+      "permissionPolicy": "notRequired",
+      "dataDomain": "nativeLocal:mediaPicker",
+      "uiEntrypoint": {
+        "phone": "android:NativeChatView",
+        "wide-phone": "android:NativeChatView",
+        "tablet": "android:NativeChatView",
+        "desktop": "desktop:#settings"
+      },
+      "present": {
+        "phone": true,
+        "wide-phone": true,
+        "tablet": true,
+        "desktop": true
+      }
+    },
+    "file.download": {
+      "class": "C",
+      "requiredCapability": "file.download",
+      "runtimePermission": {
+        "phone": null,
+        "wide-phone": null,
+        "tablet": null,
+        "desktop": null
+      },
+      "permissionPolicy": "notRequired",
+      "dataDomain": "rust:artifacts",
+      "uiEntrypoint": {
+        "phone": "android:PanelController",
+        "wide-phone": "android:PanelController",
+        "tablet": "android:PanelController",
+        "desktop": "desktop:#settings"
+      },
+      "present": {
+        "phone": true,
+        "wide-phone": true,
+        "tablet": true,
+        "desktop": true
+      }
+    },
+    "log.diagnostic": {
+      "class": "C",
+      "requiredCapability": "log.diagnostic",
+      "runtimePermission": {
+        "phone": null,
+        "wide-phone": null,
+        "tablet": null,
+        "desktop": null
+      },
+      "permissionPolicy": "notRequired",
+      "dataDomain": "rust:nativeLog",
+      "uiEntrypoint": {
+        "phone": "android:PanelController",
+        "wide-phone": "android:PanelController",
+        "tablet": "android:PanelController",
+        "desktop": "desktop:#settings"
+      },
+      "present": {
+        "phone": true,
+        "wide-phone": true,
+        "tablet": true,
+        "desktop": true
+      }
+    },
+    "crash.record": {
+      "class": "C",
+      "requiredCapability": "log.crash",
+      "runtimePermission": {
+        "phone": null,
+        "wide-phone": null,
+        "tablet": null,
+        "desktop": null
+      },
+      "permissionPolicy": "notRequired",
+      "dataDomain": "nativeLocal:crashLog",
+      "uiEntrypoint": {
+        "phone": "android:PanelController",
+        "wide-phone": "android:PanelController",
+        "tablet": "android:PanelController",
+        "desktop": "desktop:#settings"
+      },
+      "present": {
+        "phone": true,
+        "wide-phone": true,
+        "tablet": true,
+        "desktop": true
+      }
+    },
+    "screen.orientation": {
+      "class": "B",
+      "requiredCapability": "screen.orientation",
+      "runtimePermission": {
+        "phone": null,
+        "wide-phone": null,
+        "tablet": null,
+        "desktop": null
+      },
+      "permissionPolicy": "notRequired",
+      "dataDomain": "appLocal:orientation",
+      "uiEntrypoint": {
+        "phone": "android:PanelController",
+        "wide-phone": "android:PanelController",
+        "tablet": "android:PanelController",
+        "desktop": null
+      },
+      "present": {
+        "phone": true,
+        "wide-phone": true,
+        "tablet": true,
+        "desktop": false
+      }
+    },
+    "keepAlive.service": {
+      "class": "B",
+      "requiredCapability": "keepAlive.service",
+      "runtimePermission": {
+        "phone": [
+          "FOREGROUND_SERVICE",
+          "FOREGROUND_SERVICE_DATA_SYNC",
+          "POST_NOTIFICATIONS"
+        ],
+        "wide-phone": [
+          "FOREGROUND_SERVICE",
+          "FOREGROUND_SERVICE_DATA_SYNC",
+          "POST_NOTIFICATIONS"
+        ],
+        "tablet": [
+          "FOREGROUND_SERVICE",
+          "FOREGROUND_SERVICE_DATA_SYNC",
+          "POST_NOTIFICATIONS"
+        ],
+        "desktop": null
+      },
+      "permissionPolicy": "required",
+      "dataDomain": "nativeLocal:keepAlive",
+      "uiEntrypoint": {
+        "phone": "android:PanelController",
+        "wide-phone": "android:PanelController",
+        "tablet": "android:PanelController",
+        "desktop": null
+      },
+      "present": {
+        "phone": true,
+        "wide-phone": true,
+        "tablet": true,
+        "desktop": false
+      }
+    },
+    "clipboard.write": {
+      "class": "A",
+      "requiredCapability": "clipboard.write",
+      "runtimePermission": {
+        "phone": null,
+        "wide-phone": null,
+        "tablet": null,
+        "desktop": null
+      },
+      "permissionPolicy": "notRequired",
+      "dataDomain": "nativeLocal:clipboard",
+      "uiEntrypoint": {
+        "phone": "android:NativeChatView",
+        "wide-phone": "android:NativeChatView",
+        "tablet": "android:NativeChatView",
+        "desktop": "desktop:#settings"
+      },
+      "present": {
+        "phone": true,
+        "wide-phone": true,
+        "tablet": true,
+        "desktop": true
+      }
+    }
+  },
+  "settingsDomains": {
+    "appLocal:orientation": {
+      "status": "planned",
+      "dependsOn": [],
+      "fields": [
+        "settingsItems.screen.orientation"
+      ],
+      "source": {
+        "type": "nativeLocal",
+        "names": []
+      },
+      "notes": "仅壳/插件本地持有；跨仓迁移待定，标 planned。"
+    },
+    "nativeLocal:cacheFiles": {
+      "status": "planned",
+      "dependsOn": [],
+      "fields": [
+        "settingsItems.cache.clear"
+      ],
+      "source": {
+        "type": "nativeLocal",
+        "names": []
+      },
+      "notes": "仅壳/插件本地持有；跨仓迁移待定，标 planned。"
+    },
+    "nativeLocal:clipboard": {
+      "status": "planned",
+      "dependsOn": [],
+      "fields": [
+        "settingsItems.clipboard.write"
+      ],
+      "source": {
+        "type": "nativeLocal",
+        "names": []
+      },
+      "notes": "仅壳/插件本地持有；跨仓迁移待定，标 planned。"
+    },
+    "nativeLocal:crashLog": {
+      "status": "planned",
+      "dependsOn": [],
+      "fields": [
+        "settingsItems.crash.record"
+      ],
+      "source": {
+        "type": "nativeLocal",
+        "names": []
+      },
+      "notes": "仅壳/插件本地持有；跨仓迁移待定，标 planned。"
+    },
+    "nativeLocal:keepAlive": {
+      "status": "planned",
+      "dependsOn": [],
+      "fields": [
+        "settingsItems.keepAlive.service"
+      ],
+      "source": {
+        "type": "nativeLocal",
+        "names": []
+      },
+      "notes": "仅壳/插件本地持有；跨仓迁移待定，标 planned。"
+    },
+    "nativeLocal:mediaPicker": {
+      "status": "planned",
+      "dependsOn": [],
+      "fields": [
+        "settingsItems.media.pick"
+      ],
+      "source": {
+        "type": "nativeLocal",
+        "names": []
+      },
+      "notes": "仅壳/插件本地持有；跨仓迁移待定，标 planned。"
+    },
+    "nativeLocal:systemPermission": {
+      "status": "planned",
+      "dependsOn": [],
+      "fields": [
+        "settingsItems.notification.systemPermission"
+      ],
+      "source": {
+        "type": "nativeLocal",
+        "names": []
+      },
+      "notes": "仅壳/插件本地持有；跨仓迁移待定，标 planned。"
+    },
+    "rust:artifacts": {
+      "status": "current",
+      "dependsOn": [],
+      "fields": [
+        "settingsItems.file.download"
+      ],
+      "source": {
+        "type": "command",
+        "names": [
+          "shell.status"
+        ]
+      },
+      "notes": "Rust 已有真源；各端只读投影。"
+    },
+    "rust:nativeLog": {
+      "status": "current",
+      "dependsOn": [],
+      "fields": [
+        "settingsItems.log.diagnostic"
+      ],
+      "source": {
+        "type": "command",
+        "names": [
+          "shell.status"
+        ]
+      },
+      "notes": "Rust 已有真源；各端只读投影。"
+    },
+    "rust:servers": {
+      "status": "current",
+      "dependsOn": [],
+      "fields": [
+        "settingsItems.server.manager",
+        "settingsItems.scan.addServer"
+      ],
+      "source": {
+        "type": "command",
+        "names": [
+          "shell.status"
+        ]
+      },
+      "notes": "Rust 已有真源；各端只读投影。"
+    },
+    "rust:settings.notifyPrefs": {
+      "status": "current",
+      "dependsOn": [],
+      "fields": [
+        "settingsItems.notification.preference"
+      ],
+      "source": {
+        "type": "command",
+        "names": [
+          "shell.status"
+        ]
+      },
+      "notes": "Rust 已有真源；各端只读投影。"
+    },
+    "rust:settings.themeColor": {
+      "status": "current",
+      "dependsOn": [],
+      "fields": [
+        "settingsItems.theme.color"
+      ],
+      "source": {
+        "type": "command",
+        "names": [
+          "shell.status"
+        ]
+      },
+      "notes": "Rust 已有真源；各端只读投影。"
+    },
+    "rust:settings.viewMode": {
+      "status": "current",
+      "dependsOn": [],
+      "fields": [
+        "settingsItems.view.mode"
+      ],
+      "source": {
+        "type": "command",
+        "names": [
+          "shell.status"
+        ]
+      },
+      "notes": "Rust 已有真源；各端只读投影。"
+    },
+    "rust:update_info": {
+      "status": "current",
+      "dependsOn": [],
+      "fields": [
+        "settingsItems.update.check"
+      ],
+      "source": {
+        "type": "command",
+        "names": [
+          "shell.status"
+        ]
+      },
+      "notes": "Rust 已有真源；各端只读投影。"
+    }
+  },
+  "capabilities": {
+    "phone": [
+      "cache.clear",
+      "clipboard.write",
+      "keepAlive.service",
+      "media.pick",
+      "notification.systemPermission",
+      "permission.openSystemSettings",
+      "permission.query",
+      "permission.request",
+      "screen.orientation",
+      "shell.archive",
+      "shell.bootstrap",
+      "shell.checkUpdate",
+      "shell.deleteServer",
+      "shell.fetchDiff",
+      "shell.fetchFile",
+      "shell.lineFailed",
+      "shell.lineRelayPort",
+      "shell.live",
+      "shell.logLevel",
+      "shell.logTz",
+      "shell.logWrite",
+      "shell.navAck",
+      "shell.navState",
+      "shell.newSession",
+      "shell.notifySet",
+      "shell.notifySetKind",
+      "shell.openExternal",
+      "shell.openSession",
+      "shell.relaySlots",
+      "shell.residentTarget",
+      "shell.saveServer",
+      "shell.sessions",
+      "shell.setLanCapable",
+      "shell.setPollingPaused",
+      "shell.status",
+      "shell.suppressWebNav",
+      "shell.tailcatIdentity",
+      "shell.tailcatStatus",
+      "shell.tailcatTrace",
+      "shell.viewMode"
+    ],
+    "wide-phone": [
+      "cache.clear",
+      "clipboard.write",
+      "keepAlive.service",
+      "media.pick",
+      "notification.systemPermission",
+      "permission.openSystemSettings",
+      "permission.query",
+      "permission.request",
+      "screen.orientation",
+      "shell.archive",
+      "shell.bootstrap",
+      "shell.checkUpdate",
+      "shell.deleteServer",
+      "shell.fetchDiff",
+      "shell.fetchFile",
+      "shell.lineFailed",
+      "shell.lineRelayPort",
+      "shell.live",
+      "shell.logLevel",
+      "shell.logTz",
+      "shell.logWrite",
+      "shell.navAck",
+      "shell.navState",
+      "shell.newSession",
+      "shell.notifySet",
+      "shell.notifySetKind",
+      "shell.openExternal",
+      "shell.openSession",
+      "shell.relaySlots",
+      "shell.residentTarget",
+      "shell.saveServer",
+      "shell.sessions",
+      "shell.setLanCapable",
+      "shell.setPollingPaused",
+      "shell.status",
+      "shell.suppressWebNav",
+      "shell.tailcatIdentity",
+      "shell.tailcatStatus",
+      "shell.tailcatTrace",
+      "shell.viewMode"
+    ],
+    "tablet": [
+      "cache.clear",
+      "clipboard.write",
+      "keepAlive.service",
+      "media.pick",
+      "notification.systemPermission",
+      "permission.openSystemSettings",
+      "permission.query",
+      "permission.request",
+      "screen.orientation",
+      "shell.archive",
+      "shell.bootstrap",
+      "shell.checkUpdate",
+      "shell.deleteServer",
+      "shell.fetchDiff",
+      "shell.fetchFile",
+      "shell.lineFailed",
+      "shell.lineRelayPort",
+      "shell.live",
+      "shell.logLevel",
+      "shell.logTz",
+      "shell.logWrite",
+      "shell.navAck",
+      "shell.navState",
+      "shell.newSession",
+      "shell.notifySet",
+      "shell.notifySetKind",
+      "shell.openExternal",
+      "shell.openSession",
+      "shell.relaySlots",
+      "shell.residentTarget",
+      "shell.saveServer",
+      "shell.sessions",
+      "shell.setLanCapable",
+      "shell.setPollingPaused",
+      "shell.status",
+      "shell.suppressWebNav",
+      "shell.tailcatIdentity",
+      "shell.tailcatStatus",
+      "shell.tailcatTrace",
+      "shell.viewMode"
+    ],
+    "desktop": [
+      "clipboard.write",
+      "media.pick",
+      "permission.openSystemSettings",
+      "permission.query",
+      "permission.request",
+      "shell.archive",
+      "shell.bootstrap",
+      "shell.checkUpdate",
+      "shell.deleteServer",
+      "shell.fetchDiff",
+      "shell.fetchFile",
+      "shell.lineFailed",
+      "shell.lineRelayPort",
+      "shell.live",
+      "shell.logLevel",
+      "shell.logTz",
+      "shell.logWrite",
+      "shell.navAck",
+      "shell.navState",
+      "shell.newSession",
+      "shell.notifySet",
+      "shell.notifySetKind",
+      "shell.openExternal",
+      "shell.openSession",
+      "shell.relaySlots",
+      "shell.residentTarget",
+      "shell.saveServer",
+      "shell.sessions",
+      "shell.setLanCapable",
+      "shell.setPollingPaused",
+      "shell.status",
+      "shell.suppressWebNav",
+      "shell.tailcatIdentity",
+      "shell.tailcatStatus",
+      "shell.tailcatTrace",
+      "shell.viewMode",
+      "tauri:dialog",
+      "tauri:fs"
+    ]
+  },
+  "interactions": {
+    "edgeTrigger": {
+      "component": "leftDrawer",
+      "side": "left",
+      "edgePx": 32,
+      "lockAxis": "horizontal",
+      "passive": false,
+      "capture": true,
+      "preventDefaultOnlyAfterAxisLock": true,
+      "verticalScrollPassThrough": true,
+      "fallbackEntryPoint": "footBar"
+    },
+    "platformHooks": [
+      {
+        "id": "systemGestureExclusion",
+        "platform": "android",
+        "source": "app/src-tauri/gen/android/app/src/main/java/com/yekz/dshpocket/MainActivity.kt",
+        "symbols": [
+          "systemGestureExclusionRects",
+          "applyEdgeExclusion",
+          "addOnLayoutChangeListener"
+        ],
+        "edgeDp": 32,
+        "required": true
+      },
+      {
+        "id": "backPressed",
+        "platform": "android",
+        "source": "app/src-tauri/gen/android/app/src/main/java/com/yekz/dshpocket/MainActivity.kt",
+        "symbols": [
+          "OnBackPressedCallback",
+          "__pocketCloseDrawer"
+        ],
+        "required": true
+      },
+      {
+        "id": "nativeDrag",
+        "platform": "android",
+        "source": "app/src-tauri/gen/android/app/src/main/java/com/yekz/dshpocket/MainActivity.kt",
+        "symbols": [
+          "drawerDrag",
+          "PocketUI"
+        ],
+        "required": true
+      },
+      {
+        "id": "facadeTouch",
+        "platform": "any",
+        "source": "app/src-tauri/src/lib.rs",
+        "symbols": [
+          "EDGE_PX = 32",
+          "passive: false, capture: true",
+          "touchstart"
+        ],
+        "required": true
+      },
+      {
+        "id": "gestureState",
+        "platform": "any",
+        "source": "app/src-tauri/src/lib.rs",
+        "symbols": [
+          "window.__pocketDrawer =",
+          "state: function",
+          "touched"
+        ],
+        "required": true
+      },
+      {
+        "id": "desktopNoExclusion",
+        "platform": "desktop",
+        "source": "app/src/main.js",
+        "symbols": [
+          "chrome-config.json"
+        ],
+        "required": false
+      }
+    ],
+    "animation": {
+      "drawerSettleMs": 240,
+      "drawerDismissMs": 200,
+      "capsuleToggleMs": 180,
+      "panelFadeMs": 160,
+      "hysteresisMsFromProfile": true
+    },
+    "conflicts": {
+      "systemBackVsDrawer": "systemGestureExclusionRects wins for edgePx on Android; back press closes drawer via OnBackPressedCallback; outside edge stays with system",
+      "horizontalVsVertical": "lockAxis horizontal first; vertical scroll passes through; preventDefault only after axis lock",
+      "drawerVsRightDrawer": "mutuallyExclusiveWith from component profile; left and right never open together",
+      "drawerVsFixedBars": "push layout moves body > * and #__pocket_bar / #__pocket_top together; narrow width when pushed",
+      "embeddedMode": "single injected facade only; no second local-page chrome; no embedded-mode restore"
+    },
+    "pitfallRef": "docs/CHANGE_CHECKLIST-PITFALLS.md §3.4"
+  }
+}

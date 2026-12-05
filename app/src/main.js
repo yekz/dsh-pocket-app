@@ -14,15 +14,68 @@ import Drawer from './drawer/drawer.js';
 // 模型品牌图标：构建期从 dsh-claude-style 的 Lobe mark 裁好、随 App 一起打包。
 // 放 .json 而不是 .js 是为了让守卫测试直接 JSON.parse 校验（见 test/guards/brand-marks.test.js）。
 import marks from './brand-marks.json';
+// 壳行为配置：抽屉初始开合 / 点会话是否收起 / profile 判定都以它为真源。
+import chromeConfig from '../shell/chrome-config.json';
 
 const invoke = window.__TAURI__?.core?.invoke ?? (() => Promise.reject(new Error('不在 Tauri 里运行')));
 
-// 桌面端与移动端的抽屉行为不同：桌面点会话保留抽屉，移动端点会话收起。
-// 平台从 Rust 编译目标取一次，避免用 UA 误判。
-let isDesktop = false;
+// 由 app_platform + 窗口宽度解析配置 profile。信号优先级、组合器、fallback、
+// 迟滞全部读 chrome-config.json；Kotlin 侧用同一份配置走同一套规则。
+function resolveProfile(platform, windowWidth, foldState = null, previous = currentProfile, now = Date.now()) {
+  const profiles = chromeConfig.profiles || {};
+  const width = Number(windowWidth) || 0;
+  const signals = {
+    platform: { matches: Boolean(platform) },
+    foldState: { matches: foldState === 'folded' || foldState === 'unfolded' },
+    folded: { matches: foldState === 'folded' },
+    unfolded: { matches: foldState === 'unfolded' },
+    windowWidth: { matches: width > 0 },
+    smallestWidthDp: { matches: width > 0 },
+  };
+  for (const name of Object.keys(profiles)) {
+    signals['platform_' + name] = { matches: platformMatches(platform, name) };
+  }
+  const matches = (name) => {
+    const def = profiles[name];
+    if (!def) return false;
+    const resolver = def.resolver || {};
+    const keys = Array.isArray(resolver.signalPriority) ? resolver.signalPriority : [];
+    const results = keys.map((key) => Boolean(signals[key]?.matches));
+    if (!results.length) return false;
+    const combinator = resolver.combinator === 'OR' ? 'OR' : 'AND';
+    return combinator === 'OR' ? results.some(Boolean) : results.every(Boolean);
+  };
+  let resolved = Object.keys(profiles).find(matches);
+  if (!resolved) {
+    const fallback = profiles[platform]?.resolver?.fallback || 'phone';
+    resolved = profiles[fallback] ? fallback : 'phone';
+  }
+  if (resolved !== previous) {
+    const hold = Number(profiles[previous]?.resolver?.hysteresisMs || 0);
+    if (hold > 0 && now - profileChangedAt < hold) return previous;
+  }
+  profileChangedAt = now;
+  return resolved;
+}
+
+function platformMatches(platform, profile) {
+  if (profile === 'desktop') return ['macos', 'windows', 'linux'].includes(platform);
+  return ['android', 'ios', 'harmony'].includes(platform);
+}
+let profileChangedAt = 0;
+let currentProfile = 'desktop';
+let currentPlatform = '';
+function behavior(component) {
+  return chromeConfig.components?.[component]?.profiles?.[currentProfile] || {};
+}
 void invoke('app_platform').then((p) => {
-  isDesktop = p === 'macos' || p === 'windows' || p === 'linux';
+  currentPlatform = p || '';
+  currentProfile = resolveProfile(currentPlatform, window.innerWidth);
 }).catch(() => {});
+addEventListener('resize', () => {
+  const next = resolveProfile(currentPlatform, window.innerWidth);
+  if (next !== currentProfile) currentProfile = next;
+});
 
 // 桌面本地壳的 LIVE 数据：底栏胶囊与浮窗共用，来源与安卓一致（Rust fetch_live_counts）。
 let liveData = null;
@@ -558,6 +611,14 @@ let sessionsData = { at: 0, servers: [] };
 let drawerHideTimer = 0;
 /** 会话快照代次（F9）：刷新 RPC 的慢回包不能盖掉 SSE 推来的新快照。 */
 let sessionsGen = 0;
+/** 每类事件的帧序。同一 gen 的连续两帧靠 eventSeq 区分，避免桌面也被误丢。 */
+const eventSeqByKind = new Map();
+function nextSeenEventSeq(kind, incoming) {
+  const prev = eventSeqByKind.get(kind) || 0;
+  if (incoming > 0 && incoming <= prev) return false;
+  if (incoming > 0) eventSeqByKind.set(kind, incoming);
+  return true;
+}
 /** 统一落快照：只有代次不小于当前值才生效，旧回包自己早退。 */
 function applySessions(payload, gen) {
   if (gen < sessionsGen) return false;
@@ -731,7 +792,7 @@ const drawerHost = {
   getMachines: () => servers.map((s) => ({ id: s.id, name: s.name })),
   getVersion: () => appVersion,
   getBrandMarks: () => marks,
-  getInitialOpen: () => true,  // 冷启动展开
+  getInitialOpen: () => behavior('leftDrawer').initialOpen !== false,  // 冷启动开合由配置决定
   refreshSessions: () => {
     // 显式刷新是最新数据，直接落地并重画：走代次比较会被并发的事件推送挡掉，
     // 表现为「点了刷新/刚打开抽屉，列表还是空的」。
@@ -879,8 +940,8 @@ window.__pocketCloseDrawer = closeDrawer;
 /** 点一条会话：先切到那台电脑，再让它的页面切到那个会话。
  *  原生模式下不导航远程整页，直接开本地聊天页。 */
 async function pickSession(server, sess) {
-  // 桌面端抽屉是常驻壳，点会话不该收起；移动端仍按原行为收起（屏幕小，会话要全屏）。
-  if (!isDesktop) closeDrawer();
+  // 点会话是否收起抽屉由配置决定（phone=true，宽屏/桌面=false）。
+  if (behavior('leftDrawer').closeOnSessionPick === true) closeDrawer();
   rememberLast({ serverId: server.id, sessionId: sess.id });
   noteViewed(server.id, sess.id);
   activeSession = `${server.id}:${sess.id}`;
@@ -1843,6 +1904,8 @@ if (window.__TAURI__?.event) {
   // 抽屉数据：Rust 每 10 秒聚合一次各机器的插件快照，内容变了才推；抽屉开着就重画
   window.__TAURI__.event.listen('pocket://sessions', (e) => {
     // SSE 是服务端实时推送，比任何在途的 refresh 回包都新：用最大代次覆盖。
+    const seq = Number(e.payload?.eventSeq || 0);
+    if (!nextSeenEventSeq('sessions', seq)) return;
     if (applySessions(e.payload, ++sessionsGen)) Drawer.update(sessionsData);
   });
 }

@@ -408,6 +408,30 @@ fn live_servers(ctx: &Ctx) -> Vec<crate::Server> {
 
 /// 给桥回包套一层代次与身份信封。Kotlin 用它丢弃旧回包、拒绝跨会话写入。
 /// CTX 还没装好（冷启动早帧）时原样返回，Kotlin 按 gen=0 走兼容路径。
+pub(crate) fn wrap_bridge_envelope(out: String) -> String {
+    wrap_envelope(out)
+}
+
+/// 桥信封快照的 gen。统一事件出口每条 payload 都要带它。
+pub(crate) fn bridge_gen() -> u64 {
+    BRIDGE_GEN.load(Ordering::Relaxed)
+}
+
+/// 桥信封快照的 identity。与 gen 一样取自独立原子快照，不拿 shared 锁。
+pub(crate) fn bridge_identity() -> Value {
+    let (server_id, session_id) = BRIDGE_IDENTITY
+        .read()
+        .map(|g| (g.0.clone(), g.1.clone()))
+        .unwrap_or_default();
+    json!({ "serverId": server_id, "sessionId": session_id })
+}
+
+/// 桌面 emit 要用已安装的 AppHandle。冷启动早帧还没装桥时返回 None，调用方跳过。
+#[cfg(desktop)]
+pub(crate) fn installed_app() -> Option<&'static AppHandle> {
+    CTX.get().map(|ctx| &ctx.app)
+}
+
 fn wrap_envelope(out: String) -> String {
     // 只读独立原子快照，绝不拿 shared 锁——理由见 BRIDGE_GEN 的注释。
     let gen = BRIDGE_GEN.load(Ordering::Relaxed);
@@ -433,19 +457,11 @@ fn wrap_envelope(out: String) -> String {
 /// 同步分发。返回 JSON 字符串；任何失败都退化成 `{"error": "..."}`，
 /// 让 Kotlin 侧能显示原因，而不是拿一个空串猜。
 pub fn dispatch(method: &str, params: &str) -> String {
-    let started = std::time::Instant::now();
-    crate::native_log::log(format!("→ {method} {}", clip(params, 120)));
-    let out = wrap_envelope(dispatch_inner(method, params));
-    crate::native_log::log(format!(
-        "← {method} {}ms {}",
-        started.elapsed().as_millis(),
-        clip(&out, 160)
-    ));
-    out
+    crate::shell_api::shell_dispatch(method, params)
 }
 
 /// 取前 `max` 个字符，日志里不需要整份 JSON（会话快照能有几十 KB）。
-fn clip(text: &str, max: usize) -> String {
+pub(crate) fn clip_params(text: &str, max: usize) -> String {
     let mut out = String::new();
     for (i, ch) in text.chars().enumerate() {
         if i >= max {
@@ -468,7 +484,7 @@ fn log_write(params: &str) -> String {
     json!({ "ok": true }).to_string()
 }
 
-fn dispatch_inner(method: &str, params: &str) -> String {
+pub(crate) fn dispatch_inner(method: &str, params: &str) -> String {
     let Some(kind) = route(method) else {
         return json!({ "error": format!("unknown method: {method}") }).to_string();
     };
@@ -1034,16 +1050,15 @@ pub fn push_status(shared: &Shared) {
 ///
 /// 桌面端没有这个 sink，调用即空转——所以 `lib.rs` 里推送点可以无条件调。
 pub fn push_event(kind: &str, payload: &Value) {
+    crate::shell_api::shell_emit(kind, payload);
+}
+
+/// Android 传输适配器：把统一出口加过信封的事件交给 JNI sink。
+/// 桌面与非 Android 构建空转。
+pub(crate) fn push_android_sink(kind: &str, payload: &Value) {
     #[cfg(target_os = "android")]
     {
-        // 推事件与桥回包共用同一个 gen 源。payload 是借用，这里 clone 后加信封，
-        // 调用方拿到的原值不变——桌面端与非 Android 构建完全不受影响。
-        let gen = BRIDGE_GEN.load(Ordering::Relaxed);
-        let mut enriched = payload.clone();
-        if let Some(obj) = enriched.as_object_mut() {
-            obj.insert("gen".into(), json!(gen));
-        }
-        android_sink::push(kind, &enriched);
+        android_sink::push(kind, payload);
     }
     #[cfg(not(target_os = "android"))]
     {
