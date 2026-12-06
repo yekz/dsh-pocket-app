@@ -734,6 +734,12 @@ object Markdown {
     val body = LinearLayout(context).apply { orientation = LinearLayout.VERTICAL }
     var wrapped = true
     var tableHost: View? = null
+    // 折行态按每列最长单元格的字符数分配宽度：短列窄、长列宽，仍铺满卡片。
+    // 表头也计入，避免「方案」这种短表头配长内容时估窄。中文按 2 个英文宽估。
+    val columnWeight = (0 until cols).map { c ->
+      rows.maxOf { row -> (row.getOrNull(c).orEmpty()).sumOf { ch -> if (ch.code > 0x7f) 2 else 1 } }
+        .coerceIn(4, 48).toFloat()
+    }
     fun buildTableBody(): View {
       val table = TableLayout(context).apply {
         isStretchAllColumns = wrapped
@@ -755,7 +761,8 @@ object Markdown {
             gravity = android.view.Gravity.START or android.view.Gravity.CENTER_VERTICAL
           }
           val params = if (wrapped) {
-            TableRow.LayoutParams(0, TableRow.LayoutParams.WRAP_CONTENT, 1f)
+            TableRow.LayoutParams(0, TableRow.LayoutParams.WRAP_CONTENT,
+              columnWeight[c].coerceIn(0.75f, 3.5f))
           } else {
             TableRow.LayoutParams(
               TableRow.LayoutParams.WRAP_CONTENT, TableRow.LayoutParams.WRAP_CONTENT,

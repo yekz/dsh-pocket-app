@@ -18,12 +18,14 @@ const CHAT = read('NativeChatView.kt');
 const PATCH = readFileSync(resolve(ROOT, 'tools/patch-android-gradle.mjs'), 'utf8');
 const VIEWER_PATH = resolve(NATIVE, 'TableViewerView.kt');
 
-test('表格默认折行：不再用 120dp 封顶，改按 weight 平分列宽', () => {
+test('表格折行态按内容长度分配列宽，不用 120dp 封顶也不等宽平分', () => {
   const at = MD.indexOf('private fun buildTable(');
   assert.ok(at !== -1, 'Markdown.kt 必须有 buildTable()');
-  const body = MD.slice(at, at + 2200);
+  const body = MD.slice(at, at + 3200);
   assert.ok(!body.includes('dp(context, 120f)'), '不应再用 120dp maxWidth 封顶，那会把长词折成竖条');
-  assert.ok(/weight\s*=\s*1f|,\s*1f\)/.test(body), '折行态列宽必须按 weight 分配，保证每列可见');
+  assert.ok(/columnWeight|weightOf|contentWeight|colWeight/.test(body),
+    '折行态列宽必须按内容长度算权重，短列不能和长列一样宽');
+  assert.ok(/coerceIn/.test(body), '列宽权重必须有上下限，防止一列独占或窄到读不出');
 });
 
 test('表格上方有全屏查看与自动折行两个操作', () => {
