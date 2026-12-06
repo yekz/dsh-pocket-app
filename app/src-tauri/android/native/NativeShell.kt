@@ -21,6 +21,7 @@ import androidx.core.view.WindowInsetsCompat
 import com.yekz.dshpocket.MainActivity
 import org.json.JSONObject
 import java.io.File
+import java.util.Locale
 
 /**
  * 原生壳的宿主：所有原生层挂在这个 FrameLayout 上，位于 WebView 之上。
@@ -2116,7 +2117,15 @@ class NativeShell(
       flash("读取本地文件失败：本地副本不存在")
       return
     }
-    val viewer = CodeViewerView(activity) { closeCodeViewer() }
+    val viewer = CodeViewerView(activity, { closeCodeViewer() }) { url ->
+      val lower = url.trim().lowercase(Locale.ROOT)
+      if (lower.startsWith("http://") || lower.startsWith("https://")
+        || lower.startsWith("mailto:") || lower.startsWith("tel:")) {
+        openExternal(url)
+      } else {
+        flash("这个链接打不开：" + url)
+      }
+    }
     viewer.load(name, text, diff)
     host.addView(viewer, FrameLayout.LayoutParams(ViewGroup.LayoutParams.MATCH_PARENT, ViewGroup.LayoutParams.MATCH_PARENT))
     codeViewer = viewer
