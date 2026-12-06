@@ -74,6 +74,16 @@ if (!gradle.includes('signingConfig = signingConfigs.getByName("release")')) {
   );
 }
 
+// so 默认未压缩存储（AGP 8+ 的 jniLibs.useLegacyPackaging=false），5.9 MB 的 .so 原样进包。
+// 打开压缩后 zlib 能压到约 2.8 MB，省约 3 MB 下载量；代价是首次安装要解压，nativeLibraryDir 多占一份。
+// 幂等：只在 release 块插一次，debug 块已有 packaging 配置不动。
+if (!gradle.includes('useLegacyPackaging')) {
+  gradle = gradle.replace(
+    'signingConfig = signingConfigs.getByName("release")',
+    'signingConfig = signingConfigs.getByName("release")\n            packaging {\n                // so 压缩存储：省约 3 MB 下载量，代价是首次安装解压\n                jniLibs.useLegacyPackaging = true\n            }',
+  );
+}
+
 // 只打包 arm64-v8a：真机全是 arm64，x86_64 的 .so 是 cargo 交叉编译带进来的，
 // 用户用不到还白占一半体积。用 abiFilters 从源头挡掉，别靠手工删 gen 目录
 // （preandroid 重铺会把它带回来）。

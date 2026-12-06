@@ -547,3 +547,10 @@
 - **根因**：chooser 只列出已注册 `ACTION_VIEW` + `http(s)` 且处理过该链接的浏览器。GitHub Release 的 APK 直链带两次跨域 302 与 `Content-Disposition: attachment`，部分 ROM 会过滤这类意图，导致系统默认浏览器（Chrome）被静默选中，目标浏览器根本不出现在候选里。这不是改错链路：安卓主路径就是 Kotlin `UpdateDialog.kt`（`DrawerView.kt` / `SettingsView.kt` → `shell.checkUpdate` → `UpdateDialog.show`），`app/src/update.js` 属桌面/本地页。
 - **判据**：`test/guards/update-chooser.test.js` 钉住「立即更新」调 `openExternalChooser`、普通外链仍走 `openExternal`；`test/guards/update-link.test.js` 钉住弹窗显示 `info.url` 且有「复制链接」按钮写剪贴板。真机判据：弹窗能直接看到下载地址，点「复制链接」后到夸克粘贴能打开；chooser 候选里没有目标浏览器时仍有可用退路。
 - **姿势**：不要写死任何浏览器包名，也不要把 chooser 当成唯一出路。更新弹窗必须同时摆出完整网址并给一键复制，用户可自己选浏览器打开。Kotlin 复制沿用 `CrashView.kt` 的 `ClipData.newPlainText` + `shell.flash` 写法，不新增 JNI 命令。
+
+### 5.46 想把 resources.arsc 也压缩省 444 KB：Android 11+ 直接拒装
+
+- **现象**：尝试把 `resources.arsc` 从 ZIP 存储改为 deflate（zlib 压缩后 544,560 → 100,452 B），`zipalign -p 4` 对齐并用同一把 keystore 签名后，`adb install -r` 报 `Failure [-124: Failed parse during installPackageLI: Targeting R+ (version 30 and above) requires the resources.arsc of installed APKs to be stored uncompressed and aligned on a 4-byte boundary]`。
+- **根因**：Android 11（API 30）起，targetSdk ≥ 30 的 APK 强制要求 `resources.arsc` 未压缩且 4 字节对齐。本仓 targetSdk=37，这条是安装期硬校验，AGP 与编译器都不会替你绕过。
+- **判据**：`unzip -lv` 看 `resources.arsc` 的 method 必须是 `Store`（0），且 offset 4 对齐；任何把它改成 deflate 的构建配置都会在真机安装时报 -124。
+- **姿势**：别对 `resources.arsc` 开压缩。它那 544 KB 是合规底线，不是优化空间。要减包只能从 so（`jniLibs.useLegacyPackaging=true` 可压）、DEX（R8）与字体入手。参考：Stack Overflow 该错误码讨论与 Apktool issue #2922 均有真机复现。

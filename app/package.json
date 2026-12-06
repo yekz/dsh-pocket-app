@@ -1,7 +1,7 @@
 {
   "name": "dsh-pocket-app",
   "private": true,
-  "version": "4.0.13",
+  "version": "4.0.14",
   "dshPocket": {
     "minPlugin": "2.12.14"
   },
@@ -12,7 +12,7 @@
     "tauri": "tauri",
     "desktop": "tauri dev",
     "preandroid": "node ../tools/patch-android-gradle.mjs",
-    "android": "tauri android build --apk --target aarch64 && node ../tools/clean-build.mjs --collect",
+    "android": "RUSTFLAGS=\"--remap-path-prefix=$HOME/.cargo/registry=~ --remap-path-prefix=$PWD=~\" tauri android build --apk --target aarch64 && node ../tools/clean-build.mjs --collect",
     "ios": "tauri ios build",
     "icon": "node ../tools/make-icon.mjs",
     "mac": "tauri build --bundles app && node ../tools/clean-build.mjs --collect",
