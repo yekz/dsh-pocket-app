@@ -560,27 +560,33 @@ object Markdown {
       pendingPara = false
     }
 
+    // 表格行先累积成一块。空行只是块内分隔，不算收束；遇到其它块才建表。
+    val tableRows = ArrayList<List<String>>()
+    fun flushTable() {
+      if (tableRows.isEmpty()) return
+      flushOut()
+      container.addView(buildTable(context, palette, tableRows, onLink, onFullscreen), LinearLayout.LayoutParams(
+        LinearLayout.LayoutParams.MATCH_PARENT, LinearLayout.LayoutParams.WRAP_CONTENT,
+      ).apply {
+        topMargin = dp(context, TABLE_GAP_DP)
+        bottomMargin = dp(context, TABLE_GAP_DP)
+      })
+      tableRows.clear()
+      pendingPara = false
+    }
+
     while (i < lines.size) {
       val line = lines[i]
-      // 表格：连续 | 行 → TableLayout
-      if (line.trimStart().startsWith("|") && i + 1 < lines.size && lines[i + 1].trimStart().startsWith("|")) {
-        val rows = ArrayList<List<String>>()
-        while (i < lines.size && lines[i].trimStart().startsWith("|")) {
-          val raw = lines[i].trim().trim('|')
-          if (!raw.matches(Regex("^[\\s:|-]+$"))) rows.add(raw.split('|').map { it.trim() })
-          i++
-        }
-        if (rows.isNotEmpty()) {
-          flushOut()
-          container.addView(buildTable(context, palette, rows, onLink, onFullscreen), LinearLayout.LayoutParams(
-            LinearLayout.LayoutParams.MATCH_PARENT, LinearLayout.LayoutParams.WRAP_CONTENT,
-          ).apply {
-            topMargin = dp(context, TABLE_GAP_DP)
-            bottomMargin = dp(context, TABLE_GAP_DP)
-          })
-          pendingPara = false
-        }
+      // 表格：以竖线开头的行累积成一块，中间空行不收束。
+      if (line.trimStart().startsWith("|")) {
+        val raw = line.trim().trim('|')
+        if (!raw.matches(Regex("^[\\s:|-]+$"))) tableRows.add(raw.split('|').map { it.trim() })
+        i++
         continue
+      }
+      if (tableRows.isNotEmpty()) {
+        if (line.isBlank()) { i++; continue }
+        flushTable()
       }
       // 代码围栏 → 圆角卡片 View
       if (line.trimStart().startsWith("```")) {
@@ -695,6 +701,7 @@ object Markdown {
       out.append("\n")
       i++
     }
+    flushTable()
     flushOut()
   }
 
