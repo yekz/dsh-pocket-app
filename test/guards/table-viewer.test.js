@@ -47,7 +47,7 @@ test('自动折行按钮必须可点并切换列宽模式', () => {
 
 test('自动折行切换不销毁 TableLayout，只改列宽参数并重新布局', () => {
   const at = MD.indexOf('private fun buildTable(');
-  const body = MD.slice(at, at + 4600);
+  const body = MD.slice(at, at + 7000);
   assert.ok(!/removeViewAt\s*\(/.test(body),
     '切换时不能从父容器移除表格：移除后若视图已被重绘，indexOfChild 返回 -1 会使重建中断、表格消失');
   assert.ok(!/var\s+tableHost/.test(body),
@@ -60,7 +60,7 @@ test('自动折行切换不销毁 TableLayout，只改列宽参数并重新布�
 
 test('横向滚动态每列必须有正宽度，不能 width=0 且 weight=0', () => {
   const at = MD.indexOf('private fun buildTable(');
-  const body = MD.slice(at, at + 5000);
+  const body = MD.slice(at, at + 7000);
   const clickAt = body.indexOf('wrapBtn.setOnClickListener');
   assert.ok(clickAt !== -1, '必须找到切换点击处理器');
   const click = body.slice(clickAt);
@@ -72,6 +72,23 @@ test('横向滚动态每列必须有正宽度，不能 width=0 且 weight=0', ()
     '横滑态必须把宽度设为 WRAP_CONTENT，让每列按内容自然铺开');
   assert.ok(/params\.weight\s*=\s*0f/.test(scrollBranch[0]),
     '横滑态 weight 必须归零，才按内容宽度而非权重分配');
+});
+
+test('横滑表格必须在 ACTION_DOWN 报 lockSwipe，避免触发左右抽屉', () => {
+  const at = MD.indexOf('private fun buildTable(');
+  const body = MD.slice(at, at + 7000);
+  assert.ok(/onLockSwipe/.test(body),
+    'buildTable 必须接 onLockSwipe 回调，由调用方传入 shell.lockSwipe');
+  assert.ok(/setOnTouchListener/.test(body) && /ACTION_DOWN/.test(body),
+    'tableHost 必须在 ACTION_DOWN 时挂 OnTouchListener 报锁');
+  assert.ok(/onLockSwipe\?\.invoke\(true\)/.test(body),
+    'ACTION_DOWN 时必须调用 onLockSwipe(true)，否则横滑表格会同时拉出抽屉');
+  const renderer = read('ChatTurnRenderer.kt');
+  assert.ok(/onLockSwipe/.test(renderer),
+    '会话正文渲染必须把 lockSwipe 接到 buildTable：表格在会话里，用户横滑的就是它');
+  const chat = read('NativeChatView.kt');
+  assert.ok(/onLockSwipe/.test(chat),
+    'NativeChatView 的历史正文渲染也必须接 lockSwipe');
 });
 
 test('实时正文与历史正文两条路径都要给表格挂全屏入口', () => {

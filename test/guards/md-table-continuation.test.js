@@ -32,6 +32,6 @@ test('空行暂存不收束，遇到其它块才建表', () => {
 test('表头分隔行过滤与表格 View 保持不变', () => {
   assert.ok(/raw\.matches\(Regex\(/.test(RENDER_INTO) && RENDER_INTO.includes('s:|-]'),
     '分隔行过滤必须保留');
-  assert.ok(/buildTable\(context, palette, tableRows, onLink, onFullscreen\)/.test(RENDER_INTO),
-    '仍用同一个 buildTable 渲染');
+  assert.ok(/buildTable\(context, palette, tableRows, onLink, onFullscreen/.test(RENDER_INTO),
+    '仍用同一个 buildTable 渲染（可带 onLockSwipe 等可选参数）');
 });

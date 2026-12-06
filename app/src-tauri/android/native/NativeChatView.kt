@@ -236,6 +236,7 @@ class NativeChatView(private val activity: Activity, private val shell: ShellAct
       toolPreview = { name, args -> toolPreview(name, args) },
       onLink = { url -> handleChatLink(url) },
       onFullscreen = { rows -> shell.showTableViewer(rows) },
+      onLockSwipe = { locked -> shell.lockSwipe(locked) },
     )
   }
   private val streamClient: NativeStreamClient
@@ -2489,7 +2490,8 @@ class NativeChatView(private val activity: Activity, private val shell: ShellAct
         val host = LinearLayout(activity).apply { orientation = LinearLayout.VERTICAL }
         Markdown.renderInto(activity, palette, host, answer, thinking = false,
           onLink = { url -> handleChatLink(url) },
-          onFullscreen = { rows -> shell.showTableViewer(rows) })
+          onFullscreen = { rows -> shell.showTableViewer(rows) },
+          onLockSwipe = { locked -> shell.lockSwipe(locked) })
         // 跨 TextView 的段间距靠容器 margin：正文与正文、正文与工具统一 12dp。
         turn.contentBox.addView(host, LinearLayout.LayoutParams(
           ViewGroup.LayoutParams.MATCH_PARENT, ViewGroup.LayoutParams.WRAP_CONTENT,

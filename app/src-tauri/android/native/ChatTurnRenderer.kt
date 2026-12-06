@@ -22,12 +22,13 @@ internal class ChatTurnRenderer(
   private val toolPreview: (String, String) -> String,
   private val onLink: (String) -> Unit,
   private val onFullscreen: ((List<List<String>>) -> Unit)? = null,
+  private val onLockSwipe: ((Boolean) -> Unit)? = null,
 ) {
   /** 实时正文：renderInto 出真表格；渲染前清空容器，避免流式追加重复。 */
   fun renderAnswer(box: LinearLayout, answerText: String) {
     box.removeAllViews()
     Markdown.renderInto(activity, palette, box, answerText.trimStart(), thinking = false,
-      onLink = onLink, onFullscreen = onFullscreen)
+      onLink = onLink, onFullscreen = onFullscreen, onLockSwipe = onLockSwipe)
     box.visibility = View.VISIBLE
   }
 

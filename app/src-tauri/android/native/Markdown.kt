@@ -524,6 +524,7 @@ object Markdown {
     context: Context, palette: Theme.Palette, container: LinearLayout, text: String,
     thinking: Boolean = false, onLink: (String) -> Unit = {}, compact: Boolean = false,
     onFullscreen: ((List<List<String>>) -> Unit)? = null,
+    onLockSwipe: ((Boolean) -> Unit)? = null,
   ) {
     val lines = text.replace("\r\n", "\n").split('\n')
     val gapPx = dp(context, 4f)
@@ -566,7 +567,7 @@ object Markdown {
     fun flushTable() {
       if (tableRows.isEmpty()) return
       flushOut()
-      container.addView(buildTable(context, palette, tableRows, onLink, onFullscreen), LinearLayout.LayoutParams(
+      container.addView(buildTable(context, palette, tableRows, onLink, onFullscreen, onLockSwipe), LinearLayout.LayoutParams(
         LinearLayout.LayoutParams.MATCH_PARENT, LinearLayout.LayoutParams.WRAP_CONTENT,
       ).apply {
         topMargin = dp(context, TABLE_GAP_DP)
@@ -737,6 +738,7 @@ object Markdown {
   private fun buildTable(
     context: Context, palette: Theme.Palette, rows: List<List<String>>, onLink: (String) -> Unit,
     onFullscreen: ((List<List<String>>) -> Unit)? = null,
+    onLockSwipe: ((Boolean) -> Unit)? = null,
   ): LinearLayout {
     val cols = rows.maxOf { it.size }
     val body = LinearLayout(context).apply { orientation = LinearLayout.VERTICAL }
@@ -793,6 +795,16 @@ object Markdown {
       addView(table, FrameLayout.LayoutParams(
         FrameLayout.LayoutParams.MATCH_PARENT, FrameLayout.LayoutParams.WRAP_CONTENT,
       ))
+      // 横滑态要把这一手留给 HorizontalScrollView：Activity 的画布手势在 ACTION_MOVE
+      // 判成横向后直接接管并 cancelWebViewTouch，表格收不到 MOVE 就滚不动。
+      // 与图片条同一姿势：ACTION_DOWN 同步报锁（MOVE 再报就晚了）。
+      // 只在横滑态锁；折行态放行，让纵向滚动照常工作。
+      setOnTouchListener { _, event ->
+        if (!wrapped && event.actionMasked == MotionEvent.ACTION_DOWN) {
+          onLockSwipe?.invoke(true)
+        }
+        false
+      }
     }
     if (onFullscreen != null) {
       val bar = LinearLayout(context).apply {
