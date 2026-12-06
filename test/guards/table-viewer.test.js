@@ -45,6 +45,19 @@ test('自动折行按钮必须可点并切换列宽模式', () => {
     '点击后必须切换列宽/滚动模式，不是空操作');
 });
 
+test('自动折行切换不销毁 TableLayout，只改列宽参数并重新布局', () => {
+  const at = MD.indexOf('private fun buildTable(');
+  const body = MD.slice(at, at + 4600);
+  assert.ok(!/removeViewAt\s*\(/.test(body),
+    '切换时不能从父容器移除表格：移除后若视图已被重绘，indexOfChild 返回 -1 会使重建中断、表格消失');
+  assert.ok(!/var\s+tableHost/.test(body),
+    '不应保留可变 tableHost 引用；必须只建一次表格视图，避免引用失效');
+  assert.ok(/requestLayout\s*\(/.test(body),
+    '切换列宽后必须 requestLayout，否则 TableLayout 不会重新测量');
+  assert.ok(/LayoutParams\.WRAP_CONTENT/.test(body),
+    '横滑态表格必须显式 WRAP_CONTENT 高度；WRAP_CONTENT 父容器下 MATCH_PARENT 会量成 0');
+});
+
 test('实时正文与历史正文两条路径都要给表格挂全屏入口', () => {
   const renderer = read('ChatTurnRenderer.kt');
   const renderAt = renderer.indexOf('fun renderAnswer(');

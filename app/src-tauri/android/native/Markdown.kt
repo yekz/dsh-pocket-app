@@ -25,6 +25,7 @@ import android.text.style.TypefaceSpan
 import android.util.TypedValue
 import android.view.MotionEvent
 import android.view.View
+import android.widget.FrameLayout
 import android.widget.LinearLayout
 import android.widget.HorizontalScrollView
 import android.widget.TableLayout
@@ -740,55 +741,55 @@ object Markdown {
     val cols = rows.maxOf { it.size }
     val body = LinearLayout(context).apply { orientation = LinearLayout.VERTICAL }
     var wrapped = true
-    var tableHost: View? = null
     // 折行态按每列最长单元格的字符数分配宽度：短列窄、长列宽，仍铺满卡片。
     // 表头也计入，避免「方案」这种短表头配长内容时估窄。中文按 2 个英文宽估。
     val columnWeight = (0 until cols).map { c ->
       rows.maxOf { row -> (row.getOrNull(c).orEmpty()).sumOf { ch -> if (ch.code > 0x7f) 2 else 1 } }
         .coerceIn(4, 48).toFloat()
     }
-    fun buildTableBody(): View {
-      val table = TableLayout(context).apply {
-        isStretchAllColumns = wrapped
-        background = Theme.card(context, palette.inset, dp(context, TABLE_RADIUS_DP).toFloat(), palette.line)
-      }
-      for ((r, row) in rows.withIndex()) {
-        val tr = TableRow(context)
-        for (c in 0 until cols) {
-          val cellText = row.getOrNull(c) ?: ""
-          val cellBody = SpannableStringBuilder()
-          inline(context, palette, cellBody, cellText, onLink)
-          val cell = Theme.selectableText(
-            context, 11.5f, if (r == 0) palette.ink else palette.ink2,
-            if (r == 0) Theme.Face.SANS_BOLD else Theme.Face.SANS,
-          ).apply {
-            text = cellBody
-            enableLinks(this)
-            setPadding(dp(context, 6f), dp(context, 5f), dp(context, 6f), dp(context, 5f))
-            gravity = android.view.Gravity.START or android.view.Gravity.CENTER_VERTICAL
-          }
-          val params = if (wrapped) {
-            TableRow.LayoutParams(0, TableRow.LayoutParams.WRAP_CONTENT,
-              columnWeight[c].coerceIn(0.75f, 3.5f))
-          } else {
-            TableRow.LayoutParams(
-              TableRow.LayoutParams.WRAP_CONTENT, TableRow.LayoutParams.WRAP_CONTENT,
-            )
-          }
-          tr.addView(cell, params.apply { setMargins(0, 0, dp(context, 1f), 0) })
+    // 表格只建一次。切换只改列宽参数并 requestLayout：
+    // 重建视图在实时正文流式中会因容器被清空而 indexOfChild=-1，表格直接消失。
+    val table = TableLayout(context).apply {
+      isStretchAllColumns = true
+      background = Theme.card(context, palette.inset, dp(context, TABLE_RADIUS_DP).toFloat(), palette.line)
+    }
+    for ((r, row) in rows.withIndex()) {
+      val tr = TableRow(context)
+      for (c in 0 until cols) {
+        val cellText = row.getOrNull(c) ?: ""
+        val cellBody = SpannableStringBuilder()
+        inline(context, palette, cellBody, cellText, onLink)
+        val cell = Theme.selectableText(
+          context, 11.5f, if (r == 0) palette.ink else palette.ink2,
+          if (r == 0) Theme.Face.SANS_BOLD else Theme.Face.SANS,
+        ).apply {
+          text = cellBody
+          enableLinks(this)
+          setPadding(dp(context, 6f), dp(context, 5f), dp(context, 6f), dp(context, 5f))
+          gravity = android.view.Gravity.START or android.view.Gravity.CENTER_VERTICAL
+          tag = c
         }
-        table.addView(tr, TableLayout.LayoutParams(
-          TableLayout.LayoutParams.MATCH_PARENT, TableLayout.LayoutParams.WRAP_CONTENT,
+        val params = TableRow.LayoutParams(
+          0, TableRow.LayoutParams.WRAP_CONTENT, columnWeight[c].coerceIn(0.75f, 3.5f),
+        )
+        tr.addView(cell, params.apply { setMargins(0, 0, dp(context, 1f), 0) })
+      }
+      table.addView(tr, TableLayout.LayoutParams(
+        TableLayout.LayoutParams.MATCH_PARENT, TableLayout.LayoutParams.WRAP_CONTENT,
+      ))
+      if (r == 0) {
+        val rule = View(context).apply { setBackgroundColor(palette.lineStrong) }
+        table.addView(rule, TableLayout.LayoutParams(
+          TableLayout.LayoutParams.MATCH_PARENT, dp(context, 1f),
         ))
-        if (r == 0) {
-          val rule = View(context).apply { setBackgroundColor(palette.lineStrong) }
-          table.addView(rule, TableLayout.LayoutParams(
-            TableLayout.LayoutParams.MATCH_PARENT, dp(context, 1f),
-          ))
-        }
       }
-      // 横滑态让每列按内容宽铺开，套一层 HorizontalScrollView；折行态直接铺满。
-      return if (wrapped) table else HorizontalScrollView(context).apply { addView(table) }
+    }
+    // 横滑容器常驻。折叠态把表格宽度撑满容器，折行态列宽由权重分配。
+    // 子表格显式 WRAP_CONTENT 高：WRAP_CONTENT 父容器下 MATCH_PARENT 会量成 0。
+    val tableHost = HorizontalScrollView(context).apply {
+      addView(table, FrameLayout.LayoutParams(
+        FrameLayout.LayoutParams.MATCH_PARENT, FrameLayout.LayoutParams.WRAP_CONTENT,
+      ))
     }
     if (onFullscreen != null) {
       val bar = LinearLayout(context).apply {
@@ -807,27 +808,25 @@ object Markdown {
       wrapBtn.setOnClickListener {
         wrapped = !wrapped
         wrapBtn.text = if (wrapped) "自动折行" else "横向滚动"
-        tableHost?.let { old ->
-          val index = body.indexOfChild(old)
-          body.removeViewAt(index)
-          val fresh = buildTableBody().apply {
-            layoutParams = LinearLayout.LayoutParams(
-              LinearLayout.LayoutParams.MATCH_PARENT, LinearLayout.LayoutParams.WRAP_CONTENT,
-            )
+        table.isStretchAllColumns = wrapped
+        for (i in 0 until table.childCount) {
+          val row = table.getChildAt(i) as? TableRow ?: continue
+          for (j in 0 until row.childCount) {
+            val cell = row.getChildAt(j)
+            val col = cell.tag as? Int ?: continue
+            val params = cell.layoutParams as? TableRow.LayoutParams ?: continue
+            params.width = 0
+            params.weight = if (wrapped) columnWeight[col].coerceIn(0.75f, 3.5f) else 0f
+            cell.layoutParams = params
           }
-          body.addView(fresh, index)
-          tableHost = fresh
         }
+        table.requestLayout()
+        tableHost.requestLayout()
       }
       bar.addView(wrapBtn)
       body.addView(bar, LinearLayout.LayoutParams(
         LinearLayout.LayoutParams.MATCH_PARENT, LinearLayout.LayoutParams.WRAP_CONTENT,
       ))
-    }
-    tableHost = buildTableBody().apply {
-      layoutParams = LinearLayout.LayoutParams(
-        LinearLayout.LayoutParams.MATCH_PARENT, LinearLayout.LayoutParams.WRAP_CONTENT,
-      )
     }
     body.addView(tableHost, LinearLayout.LayoutParams(
       LinearLayout.LayoutParams.MATCH_PARENT, LinearLayout.LayoutParams.WRAP_CONTENT,

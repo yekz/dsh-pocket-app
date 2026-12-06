@@ -556,3 +556,10 @@
 - **根因**：Android 11（API 30）起，targetSdk ≥ 30 的 APK 强制要求 `resources.arsc` 未压缩且 4 字节对齐。本仓 targetSdk=37，这条是安装期硬校验，AGP 与编译器都不会替你绕过。
 - **判据**：`unzip -lv` 看 `resources.arsc` 的 method 必须是 `Store`（0），且 offset 4 对齐；任何把它改成 deflate 的构建配置都会在真机安装时报 -124。
 - **姿势**：别对 `resources.arsc` 开压缩。它那 544 KB 是合规底线，不是优化空间。要减包只能从 so（`jniLibs.useLegacyPackaging=true` 可压）、DEX（R8）与字体入手。参考：Stack Overflow 该错误码讨论与 Apktool issue #2922 均有真机复现。
+
+### 5.47 表格折行按钮一点表格消失：重建视图 + wrap_content 父容器下的 MATCH_PARENT
+
+- **现象**：4.0.11 给会话表格加「自动折行 / 横向滚动」切换后，点按钮文案变了，表格从屏幕上消失；再点切回，表格也不回来。模拟器 `uiautomator dump` 里只剩操作栏，TableLayout 节点没了或高度为 0。
+- **根因**：两个问题叠在一起。① 切换用 `removeViewAt(index)` + `buildTableBody()` 重建表格；实时正文流式重绘会 `removeAllViews` 清空容器，旧 `tableHost` 引用失效，`indexOfChild` 返回 -1，`removeViewAt(-1)` 抛异常，只剩按钮文案更新。② 横滑态用 `HorizontalScrollView` 包 TableLayout，子表格没显式高度，HSV 默认给 `MATCH_PARENT`；父链是 `WRAP_CONTENT` 时测量规格为 `UNSPECIFIED`，`MATCH_PARENT` 高度算成 0。
+- **判据**：`test/guards/table-viewer.test.js` 钉住切换时不出现 `removeViewAt` / 可变 `tableHost`，必须 `requestLayout` 且表格显式 `WRAP_CONTENT` 高度。模拟器判据：点「自动折行」→ 文案变「横向滚动」，TableLayout 仍在 UI 层级且高度非零；再点切回同样可见。
+- **姿势**：视图建一次，切换只改 `TableRow.LayoutParams.weight` 并 `requestLayout`，不要销毁重建。横滑容器常驻，子表格显式 `WRAP_CONTENT` 高。`WRAP_CONTENT` 父容器下别指望 `MATCH_PARENT` 量出高度——这条在竖脊等多处已踩过，表格这里又踩一次。
