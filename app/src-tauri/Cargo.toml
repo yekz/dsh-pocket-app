@@ -1,6 +1,6 @@
 [package]
 name = "dsh-pocket-app"
-version = "4.0.14"
+version = "4.0.15"
 description = "DSH Pocket：把 DSH 装进口袋（内网优先，公网兜底）"
 edition = "2021"
 rust-version = "1.77"
@@ -13,7 +13,11 @@ crate-type = ["staticlib", "cdylib", "rlib"]
 tauri-build = { version = "2", features = [] }
 
 [dependencies]
-tauri = { version = "2", features = ["unstable"] }
+
+# tauri 默认 features 里的 compression / common-controls-v6 / dynamic-acl / x11 / dbus 都是桌面专属：
+# 安卓壳用 Kotlin 自绘 UI 与 WebView，这些 feature 编译进 so 却永远用不到（实测 271 KB）。
+# 全局只留 unstable + wry（wry 不能去：安卓 tauri 入口需要 android_binding），桌面端在下方 target 段补回。
+tauri = { version = "2", default-features = false, features = ["unstable", "wry"] }
 serde = { version = "1", features = ["derive"] }
 serde_json = "1"
 ureq = { version = "2", features = ["tls"] }
@@ -29,6 +33,7 @@ jni = "0.21"
 # 放在默认依赖里会让它把 rustls、reqwest、minisign 整套带进安卓 so，白占安装包。
 [target.'cfg(not(target_os = "android"))'.dependencies]
 tauri-plugin-updater = "2.14.1"
+tauri = { version = "2", default-features = false, features = ["unstable", "wry", "compression", "common-controls-v6", "dynamic-acl", "x11", "dbus"] }
 
 [profile.release]
 codegen-units = 1
