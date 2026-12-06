@@ -719,48 +719,55 @@ class RightDrawerView(context: Context, private val shell: ShellActions) : Frame
     return head
   }
 
+  /** 一行账号：第一行放点 / 名字 / 临期 / 积分，限流全文另起一行。
+   * limit 是多行文案，和积分挤在同一水平行会吃满宽度，把临期与积分顶出屏幕。 */
   private fun accountRow(a: JSONObject): View {
-    val row = LinearLayout(context).apply {
+    val box = LinearLayout(context).apply {
+      orientation = LinearLayout.VERTICAL
+      setPadding(0, Theme.dp(context, 5f), Theme.dp(context, 12f), Theme.dp(context, 5f))
+    }
+    val line = LinearLayout(context).apply {
       orientation = LinearLayout.HORIZONTAL
       gravity = Gravity.CENTER_VERTICAL
-      setPadding(0, Theme.dp(context, 5f), Theme.dp(context, 12f), Theme.dp(context, 5f))
     }
     val current = a.optBoolean("current", false)
     val dot = View(context).apply {
       setBackgroundDrawable(Theme.ring(context, if (current) p.clay else p.faint))
     }
-    row.addView(dot, LinearLayout.LayoutParams(Theme.dp(context, 7f), Theme.dp(context, 7f)).apply {
+    line.addView(dot, LinearLayout.LayoutParams(Theme.dp(context, 7f), Theme.dp(context, 7f)).apply {
       rightMargin = Theme.dp(context, 6f)
     })
     val n = Theme.text(context, 12f, if (current) p.clayText else p.ink, Theme.Face.SANS)
     n.text = str(a, "name").ifBlank { "账号" }
     n.isSingleLine = true
     n.ellipsize = android.text.TextUtils.TruncateAt.END
-    row.addView(n, LinearLayout.LayoutParams(0, LayoutParams.WRAP_CONTENT, 1f).apply {
+    line.addView(n, LinearLayout.LayoutParams(0, LayoutParams.WRAP_CONTENT, 1f).apply {
       rightMargin = Theme.dp(context, 6f)
     })
-
-    val limit = str(a, "limit")
-    if (limit.isNotBlank()) {
-      val lim = Theme.text(context, 10f, p.faint, Theme.Face.MONO)
-      lim.text = limit
-      row.addView(lim, LinearLayout.LayoutParams(LayoutParams.WRAP_CONTENT, LayoutParams.WRAP_CONTENT).apply {
-        rightMargin = Theme.dp(context, 6f)
-      })
-    }
     val soon = optNum(a, "expiringSoon")
     if (!soon.isNaN() && soon > 0) {
       val ex = Theme.text(context, 10f, p.clayText, Theme.Face.MONO)
       ex.text = "临期 " + num(soon)
-      row.addView(ex, LinearLayout.LayoutParams(LayoutParams.WRAP_CONTENT, LayoutParams.WRAP_CONTENT).apply {
+      line.addView(ex, LinearLayout.LayoutParams(LayoutParams.WRAP_CONTENT, LayoutParams.WRAP_CONTENT).apply {
         rightMargin = Theme.dp(context, 6f)
       })
     }
     val v = Theme.text(context, 12f, p.ink, Theme.Face.MONO)
     v.text = num(optNum(a, "credits"))
     v.gravity = Gravity.END
-    row.addView(v, LinearLayout.LayoutParams(Theme.dp(context, 46f), LayoutParams.WRAP_CONTENT))
-    return row
+    line.addView(v, LinearLayout.LayoutParams(Theme.dp(context, 46f), LayoutParams.WRAP_CONTENT))
+    box.addView(line, LinearLayout.LayoutParams(LayoutParams.MATCH_PARENT, LayoutParams.WRAP_CONTENT))
+
+    val limit = str(a, "limit")
+    if (limit.isNotBlank()) {
+      val lim = Theme.text(context, 10f, p.faint, Theme.Face.MONO)
+      lim.text = limit
+      box.addView(lim, LinearLayout.LayoutParams(LayoutParams.MATCH_PARENT, LayoutParams.WRAP_CONTENT).apply {
+        // 与名字左对齐：点 7dp + 间距 6dp。
+        leftMargin = Theme.dp(context, 13f)
+      })
+    }
+    return box
   }
 
 
