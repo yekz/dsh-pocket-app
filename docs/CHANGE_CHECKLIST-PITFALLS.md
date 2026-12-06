@@ -36,6 +36,8 @@
 
 - **复发（2026-11-21，桌面宿主没有 `dsh web` 可重启）**：本机插件宿主是 DeepSeek Harness Desktop 拉起的子进程（`dsh-desktop-host/lib/index.js` + profile `desktop`，监听 `*:3081`），改完 `lib/**` 后只能整机重启桌面 app，而重启会中断正在进行的 GUI 会话。**判据**：不要看文件时间，直接 curl 端点的**报错文案**——仓库里已是新文案而响应还是旧文案，就是旧模块。例：`curl -X POST http://127.0.0.1:3081/__dsh-pocket/native/send?token=$(cat ~/.dsh/dsh-pocket/token-lan) -d '{"sessionId":"probe"}' -H 'content-type: application/json'`，回 `sessionId 与 text 必须是非空字符串` 说明加载的是 5de8c3b 那版，回 `sessionId 必须非空，text 与图片至少要有一个` 才是当前版。**姿势**：改完 `lib/**` 要在回复里显式写明「需重启桌面 app 才生效」，并把这句写进验收判据；不要指望只重启插件子进程，宿主进程退出即本会话结束。
 
+- **复发（2026-12-06，升级 App 到 4.0.14 后发消息失败）**：用户装了新 APK 后在 App 里发消息发不出去，重启 DSH 后恢复。根因与上面同一条：手机发消息走本机插件代理的 `native/send` 端点（插件侧 `lib/native/send.mjs`，在另一仓），App 升级并不重启 DSH 宿主；宿主进程在升级前加载的旧模块若状态已陈旧，发消息链路就断。**判据**：App 侧 4.0.14 只改打包配置（so 压缩与 remap），`git show --stat` 里没有任何发消息代码；现象在安装后、重启 DSH 前出现，重启后消失，即可归到宿主旧状态，不是 App 回归。要区分时用 §1.4 的 curl 报错文案法直接读端点返回。**姿势**：App 发版说明里提醒「升级后若发消息失败，重启 DSH 宿主」；排查顺序先重启 DSH 复验，再查 App 代码，别一上来就怀疑新包。
+
 ### §1.5 `dsh plugin add` 报 `ERR_PNPM_ADDING_TO_ROOT`
 
 - **现象**：装插件时 pnpm 拒绝，说不能往根目录加依赖。
