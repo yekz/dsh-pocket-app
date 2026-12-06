@@ -747,6 +747,9 @@ object Markdown {
       rows.maxOf { row -> (row.getOrNull(c).orEmpty()).sumOf { ch -> if (ch.code > 0x7f) 2 else 1 } }
         .coerceIn(4, 48).toFloat()
     }
+    // 权重按字符宽等比缩放。上限 6 让长列拉开差距，下限 0.5 保住短列可读。
+    // 不能再压到 3.5：两列都被截顶时会退化成均分。
+    fun weightOf(c: Int): Float = (columnWeight[c] / 8f).coerceIn(0.5f, 6f)
     // 表格只建一次。切换只改列宽参数并 requestLayout：
     // 重建视图在实时正文流式中会因容器被清空而 indexOfChild=-1，表格直接消失。
     val table = TableLayout(context).apply {
@@ -770,7 +773,7 @@ object Markdown {
           tag = c
         }
         val params = TableRow.LayoutParams(
-          0, TableRow.LayoutParams.WRAP_CONTENT, columnWeight[c].coerceIn(0.75f, 3.5f),
+          0, TableRow.LayoutParams.WRAP_CONTENT, weightOf(c),
         )
         tr.addView(cell, params.apply { setMargins(0, 0, dp(context, 1f), 0) })
       }
@@ -808,6 +811,7 @@ object Markdown {
       wrapBtn.setOnClickListener {
         wrapped = !wrapped
         wrapBtn.text = if (wrapped) "自动折行" else "横向滚动"
+        // 折行态拉伸列铺满卡片；横滑态不拉伸，让每列按内容宽度铺开。
         table.isStretchAllColumns = wrapped
         for (i in 0 until table.childCount) {
           val row = table.getChildAt(i) as? TableRow ?: continue
@@ -815,8 +819,14 @@ object Markdown {
             val cell = row.getChildAt(j)
             val col = cell.tag as? Int ?: continue
             val params = cell.layoutParams as? TableRow.LayoutParams ?: continue
-            params.width = 0
-            params.weight = if (wrapped) columnWeight[col].coerceIn(0.75f, 3.5f) else 0f
+            if (wrapped) {
+              params.width = 0
+              params.weight = weightOf(col)
+            } else {
+              // 横向滚动态按内容宽度铺开，不能 width=0 + weight=0（会塌成竖线）。
+              params.width = TableRow.LayoutParams.WRAP_CONTENT
+              params.weight = 0f
+            }
             cell.layoutParams = params
           }
         }

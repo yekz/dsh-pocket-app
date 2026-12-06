@@ -58,6 +58,22 @@ test('自动折行切换不销毁 TableLayout，只改列宽参数并重新布�
     '横滑态表格必须显式 WRAP_CONTENT 高度；WRAP_CONTENT 父容器下 MATCH_PARENT 会量成 0');
 });
 
+test('横向滚动态每列必须有正宽度，不能 width=0 且 weight=0', () => {
+  const at = MD.indexOf('private fun buildTable(');
+  const body = MD.slice(at, at + 5000);
+  const clickAt = body.indexOf('wrapBtn.setOnClickListener');
+  assert.ok(clickAt !== -1, '必须找到切换点击处理器');
+  const click = body.slice(clickAt);
+  // 横滑态分支：width 必须是 WRAP_CONTENT、weight 归零。两者要成对出现，
+  // 否则 width=0 + weight=0 会把表格塌成一条竖线（真机已复现）。
+  const scrollBranch = click.match(/else\s*\{[^}]*width[^}]*weight[^}]*\}/s);
+  assert.ok(scrollBranch, '必须有独立的横滑态分支');
+  assert.ok(/params\.width\s*=\s*TableRow\.LayoutParams\.WRAP_CONTENT/.test(scrollBranch[0]),
+    '横滑态必须把宽度设为 WRAP_CONTENT，让每列按内容自然铺开');
+  assert.ok(/params\.weight\s*=\s*0f/.test(scrollBranch[0]),
+    '横滑态 weight 必须归零，才按内容宽度而非权重分配');
+});
+
 test('实时正文与历史正文两条路径都要给表格挂全屏入口', () => {
   const renderer = read('ChatTurnRenderer.kt');
   const renderAt = renderer.indexOf('fun renderAnswer(');
