@@ -1,7 +1,10 @@
 # 原生字面资源
 
-三套字体的静态 TTF 实例。源是可变字体 `design/app-v3/fonts/*.woff2`，只给网页 CSS 用；
-Android 的 `Typeface.createFromAsset` 不认 woff2，所以这里烤成静态实例。
+-三套字体的静态 TTF 实例。源是可变字体 `design/app-v3/fonts/*.woff2`，只给网页 CSS 用；
+-Android 的 `Typeface.createFromAsset` 不认 woff2，所以这里烤成静态实例。
+-
+-只留 `Theme.kt` 的 `ensureFonts` 实际加载的五个文件：Inter 400/600、Noto Serif 400/600、
+-JetBrains Mono 400。等宽没有半粗消费方（`Face` 里只有 `MONO`），多烤一份只会白占安装包。
 
 字重锁 400 / 600，对应 `DESIGN_SPEC.md §3` 的 400 / 500 / 600 三档里的常规与半粗。
 Inter 的 `opsz` 锁 14（正文档）；Noto Serif 与 JetBrains Mono 只有 `wght` 一根轴。

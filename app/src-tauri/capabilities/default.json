@@ -1,14 +1,13 @@
 {
   "$schema": "../gen/schemas/desktop-schema.json",
   "identifier": "default",
-  "description": "DSH Pocket 默认能力：只需要打开窗口与调用自定义命令",
+  "description": "DSH Pocket 默认能力：打开窗口与调用自定义命令，桌面与安卓共用",
   "windows": [
     "main"
   ],
   "permissions": [
     "core:default",
     "opener:default",
-    "updater:default",
     "remote-embed-panel"
   ]
 }

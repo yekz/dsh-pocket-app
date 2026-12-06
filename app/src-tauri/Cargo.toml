@@ -1,6 +1,6 @@
 [package]
 name = "dsh-pocket-app"
-version = "4.0.12"
+version = "4.0.13"
 description = "DSH Pocket：把 DSH 装进口袋（内网优先，公网兜底）"
 edition = "2021"
 rust-version = "1.77"
@@ -18,7 +18,6 @@ serde = { version = "1", features = ["derive"] }
 serde_json = "1"
 ureq = { version = "2", features = ["tls"] }
 tauri-plugin-opener = "2"
-tauri-plugin-updater = "2.14.1"
 
 # 安卓原生壳的数据桥需要直接调 JNI。
 # 0.21.1 已经躺在 Cargo.lock 里（tao/wry 带进来的），这里只是把同一个版本
@@ -26,10 +25,15 @@ tauri-plugin-updater = "2.14.1"
 [target.'cfg(target_os = "android")'.dependencies]
 jni = "0.21"
 
+# updater 只在桌面端注册（见 lib.rs 的 #[cfg(desktop)]），安卓壳走应用市场，不检查更新。
+# 放在默认依赖里会让它把 rustls、reqwest、minisign 整套带进安卓 so，白占安装包。
+[target.'cfg(not(target_os = "android"))'.dependencies]
+tauri-plugin-updater = "2.14.1"
+
 [profile.release]
 codegen-units = 1
 lto = true
-opt-level = "s"
+opt-level = "z"
 panic = "abort"
 # 改前没开 strip：二进制里留着符号表与调试段，发布包里用不上。
 # 实测（本机 cargo build --release）：4442112 B → 4422656 B，省 19.5 KB；

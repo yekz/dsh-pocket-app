@@ -3684,12 +3684,18 @@ fn desktop_capability_grants_app_commands() {
 /// 桌面端更新按钮调用 @tauri-apps/plugin-updater 的 check/download/install。
 /// 少这一条时 Tauri ACL 拒绝命令，界面报
 /// "Command plugin:updater|check not allowed by ACL"（2026-12-02 实测）。
+/// updater 只在桌面壳注册（lib.rs 的 #[cfg(desktop)]），所以权限必须留在桌面专属能力里：
+/// 放进全平台的 default.json 会让安卓构建直接失败（Permission updater:default not found）。
 #[test]
 fn desktop_capability_grants_updater_commands() {
-    let caps = include_str!("../capabilities/default.json");
+    let desktop = include_str!("../capabilities/desktop.json");
     assert!(
-        caps.contains("updater:default"),
-        "capabilities/default.json 必须授予 updater:default，否则桌面端更新会被 ACL 拒绝"
+        desktop.contains("updater:default"),
+        "capabilities/desktop.json 必须授予 updater:default，否则桌面端更新会被 ACL 拒绝"
+    );
+    assert!(
+        !include_str!("../capabilities/default.json").contains("updater:default"),
+        "updater:default 不能放回 default.json：安卓没编译 updater 插件，构建会报 Permission updater:default not found"
     );
 }
 

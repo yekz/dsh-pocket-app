@@ -242,6 +242,8 @@
 
 **第三次（2026-12-02，mac 4.0.3 点更新）**：报错 `下载或校验失败：Command plugin:updater|check not allowed by ACL`。commit `17a5a214` 注册了 `tauri_plugin_updater` 并让前端调用 `check`，但没有给 capability 授权；`capabilities/default.json` 仍只有 `core:default` / `opener:default` / `remote-embed-panel`。判据：错误串直接点名 `plugin:updater|check`；`acl-manifests.json` 的 `updater` 默认权限含 `allow-check` / `allow-download` / `allow-install` / `allow-download-and-install`。姿势：启用任何 Tauri 插件时同步配置 capability；桌面端更新用 `updater:default`，守卫 `desktop_capability_grants_updater_commands` 钉住这条配置。
 
+**第四次（2026-12-06，安卓打包）**：`cargo build --target aarch64-linux-android` 在 build script 阶段失败，报 `Permission updater:default not found, expected one of remote-embed-panel, core:default, ...`。根因是 `tauri-plugin-updater` 已按平台门控为桌面专属依赖（安卓壳不注册它），但 `capabilities/default.json` 仍对全部平台授予 `updater:default`。判据：错误串点名某插件权限，而该插件在当前目标没有被编译。姿势：插件依赖按平台门控时，capability 同步拆文件并写 `platforms`（本仓 `capabilities/desktop.json` 只留 macOS / windows / linux）；守卫 `desktop_capability_grants_updater_commands` 同时钉住「桌面文件有、default 没有」。
+
 ### 5.6 用 headless Chrome 截图验收手机版式，看到「右侧被切」
 
 - **现象**：`--headless --window-size=390,844 --screenshot=...` 截出来的图，卡片右边、胶囊、动作按钮全被切掉，看起来像布局溢出；量 DOM 却报 `vw=500 sw=500`。
