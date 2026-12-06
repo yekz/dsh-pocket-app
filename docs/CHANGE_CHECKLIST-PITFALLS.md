@@ -538,3 +538,10 @@
 - **根因**：`Markdown.renderInto` 的 `flushOut()` 用 `Theme.text` 建 TextView，从不设 `setTextIsSelectable(true)`；含链接的段落还挂 `LinkMovementMethod`，它会在 `onTouchEvent` 里消费长按手势。表格单元格同样只是 `Theme.text`。用户气泡走 `Theme.selectableText`，所以只有那一条路径能复制。
 - **判据**：`test/guards/chat-text-selectable.test.js` 钉住正文段落用 `Theme.selectableText`、`enableLinks` 不出现 `LinkMovementMethod` 且保留点击与选择区判断。真机判据：长按助手正文弹选择菜单，点正文链接仍能打开，选择文字后抬手不会误开链接。
 - **姿势**：正文一律用 `Theme.selectableText`。链接点击用 `OnTouchListener` 手动命中 `ClickableSpan` 后触发，DOWN / UP 都不消费，交给 TextView 自己的选择逻辑；`ACTION_DOWN` 时看 `selectionStart != selectionEnd`，已有选择区就放弃本次点击，避免复制时抬手误开链接。listener 的 `v` 参数是 `View`，没有 `selectionStart`；要读选择区就用闭包里捕获的 `tv: TextView`（2026-12-05 复发：`Markdown.kt` 误写 `v.selectionStart` 导致 Kotlin 编译失败、APK 打包卡在发版门禁，改用 `tv.selectionStart` 修复）。
+
+### 5.45 更新弹 chooser 真机仍直接开 Chrome，因为候选里没有目标浏览器
+
+- **现象**：`fae6cffb` 把安卓更新入口改成 `Intent.createChooser` 后，真机点「立即更新」仍直接开 Chrome，用户装了夸克却不在候选列表里。
+- **根因**：chooser 只列出已注册 `ACTION_VIEW` + `http(s)` 且处理过该链接的浏览器。GitHub Release 的 APK 直链带两次跨域 302 与 `Content-Disposition: attachment`，部分 ROM 会过滤这类意图，导致系统默认浏览器（Chrome）被静默选中，目标浏览器根本不出现在候选里。这不是改错链路：安卓主路径就是 Kotlin `UpdateDialog.kt`（`DrawerView.kt` / `SettingsView.kt` → `shell.checkUpdate` → `UpdateDialog.show`），`app/src/update.js` 属桌面/本地页。
+- **判据**：`test/guards/update-chooser.test.js` 钉住「立即更新」调 `openExternalChooser`、普通外链仍走 `openExternal`；`test/guards/update-link.test.js` 钉住弹窗显示 `info.url` 且有「复制链接」按钮写剪贴板。真机判据：弹窗能直接看到下载地址，点「复制链接」后到夸克粘贴能打开；chooser 候选里没有目标浏览器时仍有可用退路。
+- **姿势**：不要写死任何浏览器包名，也不要把 chooser 当成唯一出路。更新弹窗必须同时摆出完整网址并给一键复制，用户可自己选浏览器打开。Kotlin 复制沿用 `CrashView.kt` 的 `ClipData.newPlainText` + `shell.flash` 写法，不新增 JNI 命令。

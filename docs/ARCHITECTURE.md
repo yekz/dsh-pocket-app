@@ -70,6 +70,7 @@ Rust lib.rs ──JNI──▶ Kotlin 原生壳
 
 **更新。** 桌面端走 Tauri updater 验签。安卓端由系统下载器安装。安装包经 GitHub Release 分发，不入库。
  安卓「立即更新」弹系统浏览器选择器（`Intent.createChooser`），让用户选浏览器打开 GitHub Release 的 APK 直链；会话里的普通外链仍走系统默认（`openExternal`），两条链分离。
+ 安卓更新弹窗同时摆出完整下载地址并提供「复制链接」，地址过长时单行省略显示；chooser 候选里没有目标浏览器时，用户可复制网址自己去浏览器打开。
 
 ## SSOT：一个事实一个家
 

@@ -2,6 +2,9 @@ package com.yekz.dshpocket.native
 
 import android.app.Activity
 import android.app.Dialog
+import android.content.ClipData
+import android.content.ClipboardManager
+import android.content.Context
 import android.view.Gravity
 import android.view.ViewGroup
 import android.widget.LinearLayout
@@ -75,12 +78,31 @@ class UpdateDialog(
       setLineSpacing(dp(4f).toFloat(), 1.2f)
     })
 
+    // 下载地址明摆出来：chooser 候选里没有夸克时，用户也能复制网址自己打开。
+    // 窄屏上一行放不下，省略显示即可；完整地址由「复制链接」按钮写进剪贴板。
+    if (info.url.isNotBlank()) {
+      box.addView(Theme.text(activity, 12f, p.muted).apply {
+        text = info.url
+        maxLines = 1
+        ellipsize = android.text.TextUtils.TruncateAt.END
+        setPadding(0, dp(10f), 0, 0)
+      })
+    }
+
     val bar = LinearLayout(activity).apply {
       orientation = LinearLayout.HORIZONTAL
       gravity = Gravity.END
       setPadding(0, dp(14f), 0, 0)
     }
     bar.addView(button("稍后", p.ink2, bold = false) { dismiss() })
+    if (info.url.isNotBlank()) {
+      bar.addView(
+        button("复制链接", p.ink2, bold = false) { copyLink(info.url) },
+        LinearLayout.LayoutParams(ViewGroup.LayoutParams.WRAP_CONTENT, ViewGroup.LayoutParams.WRAP_CONTENT).apply {
+          leftMargin = dp(8f)
+        },
+      )
+    }
     bar.addView(
       button("立即更新", p.clay, bold = true) {
         if (info.url.isBlank()) {
@@ -108,6 +130,13 @@ class UpdateDialog(
       setPadding(dp(12f), dp(8f), dp(12f), dp(8f))
       setOnClickListener { onClick() }
     }
+
+  /** 复制完整下载地址。剪贴板写法与 CrashView 一致，不新增跨层命令。 */
+  private fun copyLink(url: String) {
+    val cm = activity.getSystemService(Context.CLIPBOARD_SERVICE) as? ClipboardManager ?: return
+    cm.setPrimaryClip(ClipData.newPlainText("更新下载地址", url))
+    shell.flash("已复制下载地址")
+  }
 
   private fun dp(value: Float): Int = Theme.dp(activity, value)
 
