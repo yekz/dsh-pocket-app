@@ -32,6 +32,28 @@ test('表格上方有全屏查看与自动折行两个操作', () => {
   assert.ok(/onFullscreen/.test(MD), 'buildTable 必须接全屏回调，把 rows 交给壳');
 });
 
+test('自动折行按钮必须可点并切换列宽模式', () => {
+  const at = MD.indexOf('private fun buildTable(');
+  const body = MD.slice(at, at + 4200);
+  const wrapAt = body.indexOf('自动折行');
+  assert.ok(wrapAt !== -1, 'buildTable 必须有「自动折行」按钮');
+  const tail = body.slice(wrapAt);
+  assert.ok(/setOnClickListener/.test(tail), '自动折行按钮必须挂 setOnClickListener，不能只是静态标签');
+  assert.ok(/横向滚动|wrapContent|horizontal|scroll/i.test(tail),
+    '点击后必须切换列宽/滚动模式，不是空操作');
+});
+
+test('实时正文与历史正文两条路径都要给表格挂全屏入口', () => {
+  const renderer = read('ChatTurnRenderer.kt');
+  const renderAt = renderer.indexOf('fun renderAnswer(');
+  assert.ok(renderAt !== -1, '必须有 renderAnswer');
+  const body = renderer.slice(renderAt, renderAt + 400);
+  assert.ok(/onFullscreen/.test(body),
+    '实时正文渲染必须传 onFullscreen，否则进行中的表格没有按钮，用户点了没反应');
+  const chatAt = CHAT.indexOf('onFullscreen = { rows -> shell.showTableViewer(rows) }');
+  assert.ok(chatAt !== -1, '历史正文渲染也必须传 onFullscreen');
+});
+
 test('全屏表格查看器存在，顶栏三操作齐全', () => {
   assert.ok(existsSync(VIEWER_PATH), '必须有 TableViewerView.kt 全屏页');
   const v = readFileSync(VIEWER_PATH, 'utf8');

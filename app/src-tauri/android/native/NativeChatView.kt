@@ -235,6 +235,7 @@ class NativeChatView(private val activity: Activity, private val shell: ShellAct
       renderToolInput = { name, args -> renderToolInput(name, args) },
       toolPreview = { name, args -> toolPreview(name, args) },
       onLink = { url -> handleChatLink(url) },
+      onFullscreen = { rows -> shell.showTableViewer(rows) },
     )
   }
   private val streamClient: NativeStreamClient
