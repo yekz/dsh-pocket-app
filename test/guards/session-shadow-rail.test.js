@@ -74,6 +74,13 @@ test('影子条挂在正文同层、吃同一份 translationX，随抽屉推开�
   assert.ok(targetsLine && targetsLine.includes('shadowView'), 'applyShift 的 targets 必须含 shadowView');
 });
 
+test('进行中区清空时影子条 geometry 也清空，不残留旧段', () => {
+  assert.ok(
+    shadow.includes('rows.isEmpty()') && shadow.includes('geometry = emptyList()'),
+    'publishRows 收到空列表必须清空 geometry，否则点完会话后旧段残留',
+  );
+});
+
 test('影子条是会话页常驻状态视图，不依赖抽屉开合', () => {
   const visAt = shadow.indexOf('private fun applyVisibility');
   const visBody = shadow.slice(visAt, shadow.indexOf('override fun onDraw', visAt));

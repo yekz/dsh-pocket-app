@@ -88,6 +88,10 @@ internal class SessionShadowView(
     }
     tones = map
     currentId = shell.currentSessionId
+    // 账本变了（点完会话移出）时，旧 geometry 里的 sessionId 已不属于当前集合，
+    // 必须清掉，否则 onDraw 继续画旧段。Drawer 下次发布会填回正确几何。
+    val liveIds = listed.map { it.third.id }.toSet()
+    if (geometry.isNotEmpty() && geometry.any { it.sessionId !in liveIds }) geometry = emptyList()
     // 自身排段：和抽屉共用 activeRowDp。抽屉发布的真实行框到达后会覆盖这份，
     // 但抽屉没开过时这份保证会话页仍有状态可读。
     val gapPx = Theme.dp(context, 3f)
@@ -110,8 +114,15 @@ internal class SessionShadowView(
 
   /** 几何由抽屉在布局后推来；row 为空时收起。 */
   fun publishRows(rows: List<ActiveRowGeometry>) {
-    // 抽屉发布的每行屏幕 y 在收起后依然有效；过滤 GONE 时的垃圾坐标。
-    if (rows.isNotEmpty() && rows.all { it.height > 1 && it.top > 0 }) geometry = rows
+    if (rows.isEmpty()) {
+      // 进行中区清空（点完会话移出）：geometry 必须跟着清，
+      // 否则 onDraw 继续用旧段，影子条不会消失。
+      geometry = emptyList()
+    } else if (rows.all { it.height > 1 && it.top > 0 }) {
+      // 有效几何：抽屉收起后 y 不变，照常用。
+      geometry = rows
+    }
+    // else: GONE 时量到 (0,1) 垃圾帧，忽略，保留上一份真实几何。
     applyVisibility()
     invalidate()
   }
