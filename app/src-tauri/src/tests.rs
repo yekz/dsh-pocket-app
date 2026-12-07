@@ -4568,3 +4568,66 @@ fn native_write_actions_recompute_sessions_without_throttle() {
         "recompute_sessions 必须 pub(crate)，供 native_bridge 写操作后主动重算"
     );
 }
+
+// ---------- 启动时网络配置自愈：中转通才回写内网地址 ----------
+
+/// 只在中转线路可达且新内网地址非空、与旧地址不同时返回新地址。
+/// 中转不通时不回写：此时拿不到电脑当前的真实配置，不能猜。
+#[test]
+fn startup_lan_sync_only_uses_relay_when_reachable() {
+    let mut st = LineStatus::default();
+    st.wan_ok = false;
+    assert_eq!(
+        startup_lan_sync_new_url("http://192.168.1.5:3081", "http://192.168.1.88:3081", &st),
+        None,
+        "中转不通时不按新地址回写，避免猜错内网 IP"
+    );
+    st.wan_ok = true;
+    assert_eq!(
+        startup_lan_sync_new_url("http://192.168.1.5:3081", "http://192.168.1.88:3081", &st),
+        Some("http://192.168.1.88:3081".to_string()),
+        "中转通且新 IP 不同，应回写新地址"
+    );
+    assert_eq!(
+        startup_lan_sync_new_url("http://192.168.1.5:3081", "http://192.168.1.5:3081", &st),
+        None,
+        "地址未变时不写回，避免无意义通知"
+    );
+    assert_eq!(
+        startup_lan_sync_new_url("http://192.168.1.5:3081", "", &st),
+        None,
+        "插件没算出内网地址时不写回空串"
+    );
+}
+
+/// 启动同步必须在 setup 里挂一次，且只认中转（wan_ok）可达。
+/// 适配器按 PIN 调插件的只读端点，鉴权沿用统一 authCheck，不新增免认证入口。
+#[test]
+fn startup_lan_sync_wired_in_setup_with_relay_gate() {
+    let lib = include_str!("lib.rs");
+    let setup = lib
+        .find(".setup({")
+        .expect("App 必须有第二个 setup 块承载启动任务");
+    let tail = &lib[setup..setup + 6000];
+    assert!(
+        tail.contains("spawn_startup_lan_config_sync"),
+        "setup 必须挂一次启动时的内网配置同步"
+    );
+    let sync = lib
+        .find("fn spawn_startup_lan_config_sync(")
+        .expect("必须有独立的启动同步函数");
+    let sync_tail = &lib[sync..sync + 5000];
+    assert!(
+        sync_tail.contains("wan_ok"),
+        "同步函数必须按中转可达判定，不通不回写"
+    );
+    assert!(
+        sync_tail.contains("NETWORK_CONFIG_PATH")
+            || sync_tail.contains("fetch_lan_url_via_relay"),
+        "同步函数必须经只读配置端点请求插件"
+    );
+    assert!(
+        lib.contains("token={}"),
+        "同步请求必须带 PIN，走既有认证边界"
+    );
+}

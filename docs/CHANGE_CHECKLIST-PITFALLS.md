@@ -63,6 +63,8 @@
 
 ## §3 性能与连接
 
+**跨仓“只读状态”优先复用代理本地短路端点，而不是新开 RPC 或端口。** 现象：想让 App 启动时读插件算出的 `lanUrl`，`/dsh-pocket/*` RPC 只认浏览器 cookie、App 只有 PIN。判据：积分、live、notify、tailcat-enroll 都在 `lib/proxy.mjs` 的统一 `authCheck` 之后短路，认 `?token=<PIN>`。姿势：照 `credits` 的 `createXxxEndpoint` + proxy 选项那条路加端点，挂在既有 3081 端口，不改认证边界。
+
 ### §3.1 页面越用越卡，新请求一直排队
 
 - **现象**：打开多个会话后，点按钮很久才响应，Network 里请求 pending。

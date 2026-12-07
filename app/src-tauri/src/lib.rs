@@ -7545,6 +7545,68 @@ fn enroll_tailcat(app: &AppHandle, shared: &Shared) {
     });
 }
 
+// ---------- 启动时网络配置自愈 ----------
+//
+// 内网 IP 会随 DHCP / 换 Wi-Fi 变化，地址簿里的 lanUrl 就过时了。
+// 中转通着的时候，App 能连到电脑插件，于是启动时问一次插件当前内网地址，
+// 与地址簿比对后写回。中转不通时拿不到可信配置，什么都不做。
+
+/// 插件只读端点路径。与插件 lib/network-config-endpoint.mjs 的 NETWORK_CONFIG_PATH 同值。
+const NETWORK_CONFIG_PATH: &str = "/__dsh-pocket/network-config";
+/// 启动同步的 HTTP 超时。走中转可能慢，但不能挡住启动，跑在后台线程。
+const STARTUP_LAN_SYNC_TIMEOUT_MS: u64 = 8_000;
+
+/// 只在中转可达、新地址非空且与旧地址不同时返回新地址。
+/// 中转不通时返回 None：此时插件不可达，不能拿猜测改写地址簿。
+fn startup_lan_sync_new_url(old: &str, fresh: &str, status: &LineStatus) -> Option<String> {
+    if !status.wan_ok { return None; }
+    let fresh = fresh.trim();
+    if fresh.is_empty() || fresh == old.trim() { return None; }
+    Some(fresh.to_string())
+}
+
+/// 从中转线问一次插件当前内网地址。返回空串表示问不到或线路不通。
+fn fetch_lan_url_via_relay(server: &Server, pin: &str) -> String {
+    let base = server.wan_url.trim();
+    if base.is_empty() || pin.trim().is_empty() { return String::new(); }
+    let url = format!(
+        "{}{}?token={}",
+        base.trim_end_matches('/'), NETWORK_CONFIG_PATH, urlencode(pin.trim()));
+    let res = match app_tagged(build_probe_agent(STARTUP_LAN_SYNC_TIMEOUT_MS).get(&url)).call() {
+        Ok(r) => r,
+        Err(ureq::Error::Status(_, r)) => r,
+        Err(_) => return String::new(),
+    };
+    if res.status() >= 400 { return String::new(); }
+    let text = match res.into_string() { Ok(t) => t, Err(_) => return String::new() };
+    let value: serde_json::Value = match serde_json::from_str(&text) { Ok(v) => v, Err(_) => return String::new() };
+    if value.get("ok").and_then(|v| v.as_bool()) != Some(true) { return String::new(); }
+    value.get("value").and_then(|v| v.get("lanUrl")).and_then(|v| v.as_str()).unwrap_or("").to_string()
+}
+
+/// 启动后台同步：只看中转可达的电脑，回写变化的内网地址到地址簿。
+/// 一次进程只跑一轮；对每台电脑只发一次请求，不跟后台探活抢锁。
+fn spawn_startup_lan_config_sync(app: AppHandle, shared: Shared) {
+    std::thread::spawn(move || {
+        // 等第一轮探活落地再判定中转可达，否则 status 还是空快照。
+        std::thread::sleep(Duration::from_millis(1200));
+        let (servers, statuses): (Vec<Server>, HashMap<String, LineStatus>) = {
+            let st = shared.lock().unwrap_or_else(|e| e.into_inner());
+            (st.servers.clone(), st.status.clone())
+        };
+        for server in servers {
+            let Some(status) = statuses.get(&server.id) else { continue };
+            if !status.wan_ok || server.wan_url.trim().is_empty() || server.wan_pin.trim().is_empty() { continue; }
+            let fresh = fetch_lan_url_via_relay(&server, &server.wan_pin);
+            let Some(new_url) = startup_lan_sync_new_url(&server.lan_url, &fresh, status) else { continue };
+            let mut updated = server.clone();
+            updated.lan_url = new_url.clone();
+            if save_server_inner(&app, &shared, updated).is_ok() {
+                crate::native_log::log(format!("[startup-lan-sync] {} 内网地址已更新为 {new_url}", server.name));
+            }
+        }
+    });
+}
 pub(crate) fn probe_every_server(app: &AppHandle, shared: &Shared) {
     let servers = {
         let st = shared.lock().unwrap_or_else(|e| e.into_inner());
@@ -10594,6 +10656,8 @@ pub fn run() {
                     st.servers = servers;
                     st.session_cache = session_cache;
                 }
+                // 启动时自愈一次内网地址：中转通就问电脑插件当前内网 IP，变了才写回。
+                spawn_startup_lan_config_sync(app.handle().clone(), shared.clone());
                 spawn_watcher(app.handle().clone(), shared.clone());
                 spawn_sessions_sync(app.handle().clone(), shared.clone());
                 spawn_sessions_subscribers(shared.clone());
