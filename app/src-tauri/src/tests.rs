@@ -1432,6 +1432,73 @@ fn credits_signature_ignores_timestamps() {
     assert_ne!(credits_signature(&a), credits_signature(&c), "积分数字变了必须算变化");
 }
 
+/// 首轮 loading 帧只唤醒骨架：servers 为空，Kotlin 不能把它当成机器数据。
+#[test]
+fn loading_frame_carries_only_loading_state() {
+    let frame = loading_frame(1234);
+    assert_eq!(frame["loading"], true);
+    assert_eq!(frame["at"], serde_json::json!(1234));
+    assert_eq!(frame["servers"].as_array().unwrap().len(), 0);
+}
+
+/// 一次性闸门：每轮兜底都发 loading，右栏就会每 60 秒闪一次骨架。
+#[test]
+fn initial_loading_frame_is_emitted_once() {
+    let mut sent = false;
+    assert!(take_initial_loading(&mut sent));
+    assert!(!take_initial_loading(&mut sent));
+    assert!(!take_initial_loading(&mut sent));
+}
+
+/// loading 是帧状态，不是内容：签名忽略它，真实快照才不会被当成变化再推一次。
+#[test]
+fn credits_signature_ignores_loading_flag() {
+    let a = serde_json::json!({ "loading": true, "servers": [] });
+    let b = serde_json::json!({ "loading": false, "servers": [] });
+    assert_eq!(credits_signature(&a), credits_signature(&b));
+}
+
+#[test]
+fn artifacts_signature_ignores_loading_flag() {
+    let a = serde_json::json!({ "loading": true, "servers": [] });
+    let b = serde_json::json!({ "loading": false, "servers": [] });
+    assert_eq!(artifacts_signature(&a), artifacts_signature(&b));
+}
+
+/// 坏缓存当没有：截断 JSON、空数组、只有错误行的文件都不能拿去画冷启动首帧。
+#[test]
+fn credits_cache_rejects_broken_or_empty_payload() {
+    assert!(parse_credits_cache("{").is_none());
+    assert!(parse_credits_cache("{}").is_none());
+    assert!(parse_credits_cache(r#"{"at":1,"servers":[]}"#).is_none());
+    let bad = r#"{"at":1,"servers":[{"id":"s1","error":"旧插件","snapshot":null}]}"#;
+    assert!(parse_credits_cache(bad).is_none());
+    let good = r#"{"at":1,"servers":[{"id":"s1","snapshot":{"totals":{}}}]}"#;
+    let parsed = parse_credits_cache(good).expect("有真实快照的缓存必须认");
+    assert_eq!(parsed["loading"], false);
+}
+
+/// 只落成功取到的快照。错误行写进缓存会把一次失败钉在下一次冷启动。
+#[test]
+fn credits_cache_write_needs_a_real_snapshot() {
+    let err = serde_json::json!({"at":1,"servers":[{"id":"s1","error":"旧插件","snapshot":null}]});
+    assert!(!credits_cache_worth_saving(&err));
+    let ok = serde_json::json!({"at":1,"servers":[{"id":"s1","snapshot":{"totals":{"credits":10}}}]});
+    assert!(credits_cache_worth_saving(&ok));
+}
+
+/// 切网只唤醒会话聚合，会让积分和产物继续等 60/30 秒兜底。
+#[test]
+fn lan_capable_change_wakes_all_three_syncs() {
+    let src = include_str!("native_bridge.rs");
+    let start = src.find("Method::SetLanCapable =>").expect("必须找到 setLanCapable 分支");
+    let end = src.find("Method::SetPollingPaused =>").unwrap_or(src.len());
+    let branch = &src[start..end];
+    assert!(branch.contains("st.sessions_bus.bump_gen()"), "会话仍要立刻重算");
+    assert!(branch.contains("st.artifacts_bus.bump_gen()"), "产物不能等 30 秒兜底");
+    assert!(branch.contains("st.credits_bus.bump_gen()"), "积分不能等 60 秒兜底");
+}
+
 /// 一台有快照、一台取数失败：错误行只带 error、snapshot 为 null，
 /// 不能把错误写成 0 或空快照，否则 Kotlin 会把「插件没升级」画成「没有积分」。
 #[test]

@@ -849,6 +849,9 @@ pub(crate) fn dispatch_inner(method: &str, params: &str) -> String {
                     }
                     // lan/wan 换了：订阅连接池按新线路重连、聚合线程立刻跑一轮。
                     st.sessions_bus.bump_gen();
+                    // 切网也立刻重算产物与积分：否则它们只能等 30/60 秒兜底。
+                    st.artifacts_bus.bump_gen();
+                    st.credits_bus.bump_gen();
                 }
                 changed
             };

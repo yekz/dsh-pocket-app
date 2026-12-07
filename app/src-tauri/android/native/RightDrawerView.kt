@@ -81,6 +81,9 @@ class RightDrawerView(context: Context, private val shell: ShellActions) : Frame
   /** 两块标题行各自的时间：产物来自产物快照，积分来自积分快照。两条数据路各带各的。 */
   private var artifactAt = 0L
   private var creditsAt = 0L
+  /** Rust 首轮 loading 帧到达时置位，真实快照到达后清零。只影响骨架与提示文案。 */
+  private var creditsLoading = true
+  private var artifactsLoading = true
   private val body = LinearLayout(context).apply { orientation = LinearLayout.VERTICAL }
   private val scroll = ScrollView(context).apply {
     isVerticalScrollBarEnabled = false
@@ -121,8 +124,35 @@ class RightDrawerView(context: Context, private val shell: ShellActions) : Frame
     // 关闭交给右缘拖拽手势 / Android 返回键（见 NativeShell.settleRight / onBackPressed）。
     column.addView(scroll, LinearLayout.LayoutParams(LayoutParams.MATCH_PARENT, LayoutParams.MATCH_PARENT))
 
-    // 先铺一帧空态。空面板看起来像「坏了」，有一句可见说明才知道是「还没收到数据」。
+    // 先铺一帧骨架。三块标题常驻，用户看得出模块在等数据，而不是被撤掉。
     render(null)
+  }
+
+  /** 只读 Rust 快照顶层的 loading 字段，不碰服务器行结构。 */
+  private val sinkListener = object : NativeShellSink.Listener {
+    override fun onEvent(kind: String, payloadJson: String) {
+      if (kind != NativeShellSink.KIND_CREDITS && kind != NativeShellSink.KIND_ARTIFACTS) return
+      val loading = runCatching { JSONObject(payloadJson).optBoolean("loading", false) }.getOrDefault(false)
+      if (kind == NativeShellSink.KIND_CREDITS) {
+        if (creditsLoading != loading) {
+          creditsLoading = loading
+          post { paint() }
+        }
+      } else if (artifactsLoading != loading) {
+        artifactsLoading = loading
+        post { paint() }
+      }
+    }
+  }
+
+  override fun onAttachedToWindow() {
+    super.onAttachedToWindow()
+    NativeShellSink.add(sinkListener)
+  }
+
+  override fun onDetachedFromWindow() {
+    NativeShellSink.remove(sinkListener)
+    super.onDetachedFromWindow()
   }
 
   /** 千分位；没有数值写破折号，不写 0——0 是「真的没积分」。 */
@@ -209,12 +239,7 @@ class RightDrawerView(context: Context, private val shell: ShellActions) : Frame
         "|P:" + s.name + ":" + proj.cwd + ":" + proj.branch + ":" + proj.detached +
         ":" + proj.worktreePath + ":" + proj.linked + ":" + proj.error + ":" + modeLabel
     } ?: ""
-    if (data == null && cur == null && hostError.isEmpty() && !nodata) {
-      signature = ""
-      body.removeAllViews()
-      body.addView(emptyNote())
-      return
-    }
+    // 两路都还没到也照画三块骨架，不再整屏撤成一行提示。
     artifactAt = cur?.at ?: 0L
     creditsAt = if (useHost) hostAt else (data?.optLong("at", 0L) ?: 0L)
     // 签名只看内容，不看 at：两个 at 每轮都变，按 at 比对就是 2 秒整屏重建一次，
@@ -235,31 +260,31 @@ class RightDrawerView(context: Context, private val shell: ShellActions) : Frame
 
     val keepY = scroll.scrollY
     body.removeAllViews()
-    // 环境卡片在最前，其后依次是会话产物、积分。相邻块之间一条淡线。
-    // nodata / 取数失败只降级为积分区一行说明；环境卡片照常 addView。
-    val environmentSection = environmentSection(cur)
-    if (environmentSection != null) body.addView(environmentSection)
-    val artifactsSection = artifactsSection(cur)
-    if (artifactsSection != null) {
-      if (environmentSection != null) body.addView(divider())
-      body.addView(artifactsSection)
-    }
+    artifactTimeView = null
+    creditsTimeView = null
+    // 环境卡片在最前，其后依次是会话产物、积分。三块常驻，缺数据的那块画骨架。
+    body.addView(environmentSection(cur) ?: environmentSkeleton())
+    body.addView(divider())
+    body.addView(artifactsSection(cur) ?: artifactsSkeleton())
     // 积分插件没装时整节不画，也不留空态说明；宿主路由仍在，只是没有数据可显示。
     val pluginInstalled = data?.optBoolean("pluginInstalled", true) ?: true
-    if (!pluginInstalled) {
-      // 不 addView 任何积分区，环境卡片与产物区照常画。
-    } else if (nodata || hostError.isNotEmpty() || totals == null) {
-      if (environmentSection != null || artifactsSection != null) body.addView(divider())
-      if (nodata) body.addView(nodataNote())
-      else body.addView(note(if (hostError.isNotEmpty()) hostError else "还没有读到积分数据。"))
-    } else {
+    if (pluginInstalled) {
       body.addView(divider())
-      body.addView(creditsSection(data!!, totals))
-      val quota = data!!.optJSONObject("goQuota")
-      val quotaSection = if (quota != null) goQuotaSection(quota) else null
-      if (quotaSection != null) {
-        body.addView(divider())
-        body.addView(quotaSection)
+      when {
+        nodata -> body.addView(creditsPlaceholder("还没有积分数据。页面没有发布 __DCC_CREDITS__。"))
+        hostError.isNotEmpty() -> body.addView(creditsPlaceholder(hostError))
+        totals == null -> body.addView(creditsPlaceholder(
+          if (creditsLoading) "正在读取积分…" else "还没有读到积分数据。"
+        ))
+        else -> {
+          body.addView(creditsSection(data!!, totals))
+          val quota = data!!.optJSONObject("goQuota")
+          val quotaSection = if (quota != null) goQuotaSection(quota) else null
+          if (quotaSection != null) {
+            body.addView(divider())
+            body.addView(quotaSection)
+          }
+        }
       }
     }
     scroll.post { scroll.scrollTo(0, keepY) }
@@ -864,18 +889,81 @@ class RightDrawerView(context: Context, private val shell: ShellActions) : Frame
       canvas.drawText(text, cx, cy - (textPaint.descent() + textPaint.ascent()) / 2f, textPaint)
     }
   }
+  /** 骨架占位条。用淡线色，数据未到时也能看出这一块大概几行。 */
+  private fun skeletonBar(widthDp: Int): View = View(context).apply {
+    setBackgroundColor(p.line)
+  }.also {
+    it.layoutParams = LinearLayout.LayoutParams(
+      Theme.dp(context, widthDp.toFloat()), Theme.dp(context, 9f),
+    ).apply { topMargin = Theme.dp(context, 7f) }
+  }
+
+  /** 环境骨架行：标签用真实字段名，值的位置放占位条。 */
+  private fun envSkeletonRow(labelText: String): View {
+    val row = LinearLayout(context).apply {
+      orientation = LinearLayout.HORIZONTAL
+      gravity = Gravity.TOP
+      setPadding(0, Theme.dp(context, 4f), 0, Theme.dp(context, 4f))
+    }
+    val label = Theme.text(context, 11f, p.muted, Theme.Face.SANS)
+    label.text = labelText
+    row.addView(label, LinearLayout.LayoutParams(Theme.dp(context, 76f), LayoutParams.WRAP_CONTENT))
+    row.addView(View(context).apply { setBackgroundColor(p.line) },
+      LinearLayout.LayoutParams(Theme.dp(context, 120f), Theme.dp(context, 10f)))
+    return row
+  }
+
+  /** 环境骨架：五个真实字段名常驻，Rust 首轮 loading 期间写「正在读取环境…」。 */
+  private fun environmentSkeleton(): View {
+    val box = LinearLayout(context).apply {
+      orientation = LinearLayout.VERTICAL
+      setPadding(Theme.dp(context, 12f), Theme.dp(context, 18f), Theme.dp(context, 12f), Theme.dp(context, 10f))
+    }
+    box.addView(dash())
+    box.addView(sectionHead("环境", Theme.text(context, 12f, p.muted, Theme.Face.MONO), ""))
+    for (label in listOf("机器", "模式", "项目", "分支", "本地变更")) box.addView(envSkeletonRow(label))
+    box.addView(note(if (artifactsLoading) "正在读取环境…" else "还没有读到环境数据"))
+    return box
+  }
+
+  /** 产物骨架：标题与时间行常驻，loading 期间写「正在读取会话产物…」。 */
+  private fun artifactsSkeleton(): View {
+    val box = LinearLayout(context).apply {
+      orientation = LinearLayout.VERTICAL
+      setPadding(Theme.dp(context, 12f), Theme.dp(context, 18f), Theme.dp(context, 12f), Theme.dp(context, 10f))
+    }
+    box.addView(dash())
+    val time = Theme.text(context, 12f, p.muted, Theme.Face.MONO)
+    artifactTimeView = time
+    time.text = if (artifactAt > 0L) clock(artifactAt) else ""
+    box.addView(sectionHead("会话产物", time, ""))
+    box.addView(note(if (artifactsLoading) "正在读取会话产物…" else "还没有读到产物数据"))
+    for (w in intArrayOf(150, 108, 132)) box.addView(skeletonBar(w))
+    return box
+  }
+
+  /** 积分空态与骨架共用一节：错误优先，其余按 loading 决定提示。 */
+  private fun creditsPlaceholder(message: String): View {
+    val box = LinearLayout(context).apply {
+      orientation = LinearLayout.VERTICAL
+      setPadding(Theme.dp(context, 12f), 0, 0, 0)
+    }
+    box.addView(dash())
+    val time = Theme.text(context, 12f, p.muted, Theme.Face.MONO)
+    creditsTimeView = time
+    time.text = if (creditsAt > 0L) clock(creditsAt) else ""
+    box.addView(sectionHead("积分", time, "", 12f))
+    box.addView(note(message))
+    if (creditsLoading && hostError.isEmpty() && !message.startsWith("还没有积分数据")) {
+      for (w in intArrayOf(140, 100, 120)) box.addView(skeletonBar(w))
+    }
+    return box
+  }
+
   private fun note(text: String): View = Theme.text(context, 11f, p.faint, Theme.Face.SANS).apply {
     this.text = text
     // 左 padding 为 0：与所属章节的标题贴齐，右 12dp 留边。
     setPadding(0, Theme.dp(context, 2f), Theme.dp(context, 12f), Theme.dp(context, 6f))
-  }
-
-  /** 页面没发布 `__DCC_CREDITS__`：积分区一行说明，不清空产物区。 */
-  private fun nodataNote(): View = note("还没有积分数据。页面没有发布 __DCC_CREDITS__。")
-
-  private fun emptyNote(): View = Theme.text(context, 12f, p.muted, Theme.Face.SANS).apply {
-    text = "还没有读到积分数据。\n本包积分模块还没加载完，或插件版本过旧。"
-    setPadding(Theme.dp(context, 12f), Theme.dp(context, 8f), Theme.dp(context, 12f), Theme.dp(context, 8f))
   }
 
 }

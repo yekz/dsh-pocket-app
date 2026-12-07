@@ -817,6 +817,10 @@ pub(crate) struct AppState {
     artifacts_snapshot: serde_json::Value,
     /// 最近一次拉到的「所有电脑的积分」快照。只做聚合与差分，Kotlin 按机器 id 取自己的行。
     credits_snapshot: serde_json::Value,
+    /// 产物首轮 loading 帧是否已发。只发一次，兜底轮询不得每 30 秒闪一次骨架。
+    artifacts_loading_sent: bool,
+    /// 积分首帧是否已发：有缓存先发缓存，没缓存才发 loading。只发一次。
+    credits_loading_sent: bool,
     /// 最近一次取到的更新清单（原样保存在内存里）。
     ///
     /// 为什么要壳去取：远程页的注入立面没有 Tauri IPC，而更新清单服务器没有 CORS 头，
@@ -897,6 +901,8 @@ impl Default for AppState {
             session_cache: HashMap::new(),
             artifacts_snapshot: serde_json::json!({ "at": 0, "servers": [] }),
             credits_snapshot: serde_json::json!({ "at": 0, "servers": [] }),
+            artifacts_loading_sent: false,
+            credits_loading_sent: false,
             update_info: serde_json::Value::Null,
             view_lru: Vec::new(),
             split: Vec::new(),
@@ -2291,6 +2297,22 @@ const UPDATE_CHECK_SECS: u64 = 120;
 /// 取清单的超时（毫秒）：慢网也不该把启动拖住，它跑在后台线程里。
 const UPDATE_TIMEOUT_MS: u64 = 8000;
 
+/// 首轮取数前的 loading 帧。只唤醒右抽屉骨架，不写回快照、不参与内容差分。
+fn loading_frame(at: u64) -> serde_json::Value {
+    serde_json::json!({ "loading": true, "at": at, "servers": [] })
+}
+
+/// 一次性闸门：第一次返回 true，之后恒 false。
+/// 每轮兜底都发 loading，右栏就会随 30 s / 60 s 周期反复闪回骨架。
+fn take_initial_loading(sent: &mut bool) -> bool {
+    if *sent {
+        false
+    } else {
+        *sent = true;
+        true
+    }
+}
+
 /// 取一次更新清单；没配地址或网络失败都返回 None（保持上一次的缓存）。
 ///
 /// 只做「取回来放着」，比版本号、挑哪个包这些判断留给用它的地方——
@@ -2867,6 +2889,62 @@ fn write_sessions_cache(
         let _ = std::fs::set_permissions(&p, std::fs::Permissions::from_mode(0o600));
     }
     Ok(())
+}
+
+/// 积分缓存文件。与 sessions-cache.json 同目录，权限同样只给本用户。
+fn credits_cache_path(app: &AppHandle) -> Result<PathBuf, String> {
+    let mut p = store_path(app)?;
+    p.set_file_name("credits-cache.json");
+    Ok(p)
+}
+
+/// 坏文件当没有缓存：截断 JSON、空数组、只有错误行都不认。
+fn parse_credits_cache(raw: &str) -> Option<serde_json::Value> {
+    let mut v: serde_json::Value = serde_json::from_str(raw).ok()?;
+    let has_snapshot = v
+        .get("servers")?
+        .as_array()?
+        .iter()
+        .any(|row| {
+            row.get("snapshot").map(|s| s.is_object()).unwrap_or(false)
+                && row.get("error").and_then(|e| e.as_str()).map(|e| e.is_empty()).unwrap_or(true)
+        });
+    if !has_snapshot { return None; }
+    if let Some(obj) = v.as_object_mut() {
+        obj.insert("loading".to_string(), serde_json::Value::Bool(false));
+    }
+    Some(v)
+}
+
+fn load_credits_cache(app: &AppHandle) -> serde_json::Value {
+    let empty = || serde_json::json!({ "at": 0, "loading": false, "servers": [] });
+    let Ok(p) = credits_cache_path(app) else { return empty() };
+    let Ok(raw) = std::fs::read_to_string(&p) else { return empty() };
+    parse_credits_cache(&raw).unwrap_or_else(empty)
+}
+
+fn write_credits_cache(app: &AppHandle, payload: &serde_json::Value) -> Result<(), String> {
+    let p = credits_cache_path(app)?;
+    let body = serde_json::to_string_pretty(payload).map_err(|e| e.to_string())?;
+    std::fs::write(&p, body).map_err(|e| format!("写积分缓存失败：{e}"))?;
+    #[cfg(unix)]
+    {
+        use std::os::unix::fs::PermissionsExt;
+        let _ = std::fs::set_permissions(&p, std::fs::Permissions::from_mode(0o600));
+    }
+    Ok(())
+}
+
+/// 只落含真实快照且那行没错误的载荷，避免把一次失败钉在下次冷启动。
+fn credits_cache_worth_saving(payload: &serde_json::Value) -> bool {
+    payload
+        .get("servers")
+        .and_then(|v| v.as_array())
+        .map(|rows| rows.iter().any(|row| {
+            row.get("snapshot").map(|s| s.is_object()).unwrap_or(false)
+                && row.get("error").and_then(|e| e.as_str()).map(|e| e.is_empty()).unwrap_or(true)
+        }))
+        .unwrap_or(false)
 }
 
 /// 单台机器的一格：离线时带上原因与上一次的工作区，抽屉据此画横幅而不是清空列表。
@@ -3773,7 +3851,7 @@ fn collect_artifacts(shared: &Shared) -> serde_json::Value {
             st.session_auth_hold.insert(id, until);
         }
     }
-    serde_json::json!({ "at": now_ms(), "servers": entries })
+    serde_json::json!({ "at": now_ms(), "loading": false, "servers": entries })
 }
 
 /// 真 diff 签名：去掉每轮都变的 at 与各产物项的 generatedAt，只比内容。
@@ -3782,6 +3860,7 @@ fn artifacts_signature(payload: &serde_json::Value) -> String {
     if let Some(obj) = v.as_object_mut() {
         obj.remove("at");
         obj.remove("generatedAt");
+        obj.remove("loading");
         if let Some(servers) = obj.get_mut("servers").and_then(|s| s.as_array_mut()) {
             for entry in servers {
                 if let Some(e) = entry.as_object_mut() {
@@ -3843,6 +3922,15 @@ fn push_artifacts_snapshot(app: &AppHandle, payload: &serde_json::Value) {
 /// 产物聚合的唯一出口：collect → 真 diff → 写回 → 三路广播。
 /// SSE 来帧、兜底轮询、配置变更都只调它，不再各写一份 emit。
 fn recompute_artifacts(app: &AppHandle, shared: &Shared) {
+    // 首轮无快照时先发一帧 loading，右抽屉立刻画骨架并写「正在读取…」。
+    // 这一帧不写回 artifacts_snapshot，取数完成后再发真正的快照。
+    let send_loading = {
+        let mut st = shared.lock().unwrap_or_else(|e| e.into_inner());
+        take_initial_loading(&mut st.artifacts_loading_sent)
+    };
+    if send_loading {
+        shell_api::shell_emit(KIND_ARTIFACTS, &loading_frame(now_ms()));
+    }
     let payload = collect_artifacts(shared);
     let count = payload
         .get("servers")
@@ -4098,7 +4186,7 @@ fn collect_credits(shared: &Shared) -> serde_json::Value {
             st.session_auth_hold.insert(id, until);
         }
     }
-    serde_json::json!({ "at": now_ms(), "servers": entries })
+    serde_json::json!({ "at": now_ms(), "loading": false, "servers": entries })
 }
 
 /// 真 diff 签名：去掉顶层 at 与每台机器快照内的 at，只比内容。
@@ -4106,6 +4194,7 @@ fn credits_signature(payload: &serde_json::Value) -> String {
     let mut v = payload.clone();
     if let Some(obj) = v.as_object_mut() {
         obj.remove("at");
+        obj.remove("loading");
         if let Some(servers) = obj.get_mut("servers").and_then(|s| s.as_array_mut()) {
             for entry in servers {
                 if let Some(e) = entry.as_object_mut() {
@@ -4127,7 +4216,16 @@ fn credits_signature(payload: &serde_json::Value) -> String {
 /// 第三路远程页 eval（window.__pocketCredits）留给立面 JS 就位后再接，
 /// 本轮不动立面（那份文件属于别的 agent）。
 fn recompute_credits(app: &AppHandle, shared: &Shared) {
-    let _ = &app;
+    // 首帧：有缓存先画缓存，没有才画骨架。只发一次，不等兜底周期。
+    let first = {
+        let mut st = shared.lock().unwrap_or_else(|e| e.into_inner());
+        take_initial_loading(&mut st.credits_loading_sent)
+    };
+    if first {
+        let cached = shared.lock().unwrap_or_else(|e| e.into_inner()).credits_snapshot.clone();
+        let frame = if credits_cache_worth_saving(&cached) { cached } else { loading_frame(now_ms()) };
+        shell_api::shell_emit(KIND_CREDITS, &frame);
+    }
     let payload = collect_credits(shared);
     let count = payload
         .get("servers")
@@ -4140,6 +4238,11 @@ fn recompute_credits(app: &AppHandle, shared: &Shared) {
             return;
         }
         st.credits_snapshot = payload.clone();
+    }
+    if credits_cache_worth_saving(&payload) {
+        if let Err(e) = write_credits_cache(app, &payload) {
+            crate::native_log::log(format!("积分缓存写盘失败：{e}"));
+        }
     }
     crate::native_log::log(format!("积分快照已更新：{count} 台"));
     shell_api::shell_emit(KIND_CREDITS, &payload);
@@ -10651,10 +10754,12 @@ pub fn run() {
                 let servers = load_servers(app.handle());
                 // 会话缓存与地址簿同目录：重启后第一轮探测即使全失败，抽屉也能画出上次的项目。
                 let session_cache = load_sessions_cache(app.handle());
+                let credits_cache = load_credits_cache(app.handle());
                 {
                     let mut st = shared.lock().unwrap_or_else(|e| e.into_inner());
                     st.servers = servers;
                     st.session_cache = session_cache;
+                    st.credits_snapshot = credits_cache;
                 }
                 // 启动时自愈一次内网地址：中转通就问电脑插件当前内网 IP，变了才写回。
                 spawn_startup_lan_config_sync(app.handle().clone(), shared.clone());
