@@ -642,8 +642,13 @@ class DrawerView(private val activity: Activity, private val shell: ShellActions
     for (i in listed.indices) {
       val child = activeList.getChildAt(i) ?: continue
       child.getLocationOnScreen(loc)
-      measured.add(ActiveRowGeometry(listed[i].third.id, loc[1], child.height))
+      // 影子条段高减 3dp 留缝，但 top 仍是行顶：段起点与抽屉行对齐，不把段推开。
+      val gapPx = dp(3f)
+      measured.add(ActiveRowGeometry(listed[i].third.id, loc[1], (child.height - gapPx).coerceAtLeast(1)))
     }
+    // 抽屉 GONE 时量到的是 (0,0)/0 高度的垃圾坐标，不发布，
+    // 让影子条冻结上一份真实几何或退回自身排段。
+    if (visibility != View.VISIBLE || measured.isEmpty() || measured.any { it.height <= 1 }) return
     activeGeometry.clear()
     activeGeometry.addAll(measured)
     shell.publishActiveRowGeometry(measured)

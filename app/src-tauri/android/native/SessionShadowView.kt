@@ -90,10 +90,17 @@ internal class SessionShadowView(
     currentId = shell.currentSessionId
     // 自身排段：和抽屉共用 activeRowDp。抽屉发布的真实行框到达后会覆盖这份，
     // 但抽屉没开过时这份保证会话页仍有状态可读。
-    selfGeometry = listed.mapIndexed { i, (_, _, session) ->
-      val h = Theme.dp(context, activeRowDp(session))
-      val top = (0 until i).sumOf { Theme.dp(context, activeRowDp(listed[it].third)) }
-      ActiveRowGeometry(session.id, top, h)
+    val gapPx = Theme.dp(context, 3f)
+    // 兜底几何（抽屉从未发布时用）：top 按原始行高累加，段高减 gap，
+    // 这样首尾与抽屉行对齐，段间靠"缩短自身"留缝，而不是把段推开。
+    // 冷启动抽屉没渲染，几何从会话页正文顶部起：状态栏 + 标题区 ≈ 108dp。
+    val baseTop = geometry.firstOrNull()?.top ?: Theme.dp(context, 108f)
+    var acc = baseTop
+    selfGeometry = listed.map { (_, _, session) ->
+      val full = Theme.dp(context, activeRowDp(session))
+      val row = ActiveRowGeometry(session.id, acc, (full - gapPx).coerceAtLeast(1))
+      acc += full
+      row
     }
     applyVisibility()
     invalidate()
@@ -103,8 +110,8 @@ internal class SessionShadowView(
 
   /** 几何由抽屉在布局后推来；row 为空时收起。 */
   fun publishRows(rows: List<ActiveRowGeometry>) {
-    // 抽屉清空进行中区时退回自身排段，别让影子条跟着一起消失。
-    geometry = rows.ifEmpty { selfGeometry }
+    // 抽屉发布的每行屏幕 y 在收起后依然有效；过滤 GONE 时的垃圾坐标。
+    if (rows.isNotEmpty() && rows.all { it.height > 1 && it.top > 0 }) geometry = rows
     applyVisibility()
     invalidate()
   }
@@ -126,12 +133,12 @@ internal class SessionShadowView(
     getLocationOnScreen(myLoc)
     val topOfSelf = myLoc[1].toFloat()
 
-    val useScreen = shell.isDrawerOpen() && geometry.isNotEmpty()
-    val rows = if (useScreen) geometry else selfGeometry
+    // 始终用同一份几何：抽屉发布的行框（屏幕 y），收起后 y 不变。
+    // 自身排段也是屏幕坐标基准，统一减自身屏幕 y 得到 view 内位置。
+    val rows = geometry.ifEmpty { selfGeometry }
     for (row in rows) {
       val color = tones[row.sessionId] ?: continue
-      // 抽屉发布的是屏幕 y，要减自身屏幕 y；自身排段时 top 已是 view 内相对坐标。
-      val top = if (useScreen) row.top.toFloat() - topOfSelf else row.top.toFloat()
+      val top = row.top.toFloat() - topOfSelf
       val bottom = top + row.height.toFloat()
       rect.set(0f, top, w, bottom)
       // 呼吸：只让进行中的段轻微起伏，其余段保持实色。

@@ -469,7 +469,7 @@ class NativeShell(
         Theme.dp(activity, 4f),
         ViewGroup.LayoutParams.MATCH_PARENT,
         Gravity.START,
-      ).apply { topMargin = Theme.dp(activity, 54f) },
+      ),
     )
     shadowView = shadow
 
@@ -1310,7 +1310,9 @@ class NativeShell(
    */
   private fun renderAllBars() {
     renderTopBar()
-    if (drawerOpen) drawer?.render(snapshot)
+    // 抽屉即使收起也要 render：进行中行的几何要发布给影子条，
+    // 否则冷启动没开过抽屉时影子条拿不到对齐坐标。
+    drawer?.render(snapshot)
     shadowView?.render()
     panels.renderSettings()
     // 翻转改了顶栏尺寸：浮窗开着就按新尺寸重铺一次，不等下一拍读数。
