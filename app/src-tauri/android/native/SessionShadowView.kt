@@ -24,9 +24,10 @@ data class ActiveRowGeometry(
 /**
  * 进行中会话影子条。
  *
- * 贴在原生会话页左缘、抽屉右缘与正文之间的那条竖缝里。竖屏抽屉推开时，
- * 正文右移，这条缝露出来；影子条跟着正文一起平移（吃同一份 translationX），
- * 每段与抽屉进行中区对应会话的行齐平。
+ * 贴在原生会话页左缘，是会话页自己的进行中状态视图，不依赖抽屉开合。
+ * 竖屏抽屉推开时正文右移，影子条跟着正文一起平移（吃同一份 translationX），
+ * 每段与抽屉进行中区对应会话的行齐平。抽屉没打开过时，用共享的 activeRowDp
+ * 自己排段，保证一进会话页就能看到状态。
  *
  * 只读：不点击、不跳转、不吃左缘手势。一格一会话，任务分格与子代理树不再切段。
  * 颜色沿用 Theme.palette 五档；进行中段轻微呼吸（B 呼吸档，4dp）。
@@ -36,7 +37,9 @@ internal class SessionShadowView(
   private val shell: ShellActions,
 ) : View(activity) {
 
-  /** 抽屉发布的真实行几何；空表示没有进行中会话。 */
+  /** 自己按共享算法排的段（抽屉未开时用）。 */
+  private var selfGeometry: List<ActiveRowGeometry> = emptyList()
+  /** 抽屉发布的真实行框覆盖自身排段；空表示没有进行中会话。 */
   private var geometry: List<ActiveRowGeometry> = emptyList()
   /** 会话 id → 状态色，按抽屉同一份 activeSessions()/stateOf 算。 */
   private var tones: Map<String, Int> = emptyMap()
@@ -69,7 +72,7 @@ internal class SessionShadowView(
    * 但不重算几何——几何只认 drawerView 发布的真实行框。
    */
   fun render() {
-    val listed = shell.activeSessions()
+    val listed = shell.shadowSessions()
     val p = Theme.palette(context)
     val map = HashMap<String, Int>()
     for ((serverId, _, session) in listed) {
@@ -85,6 +88,13 @@ internal class SessionShadowView(
     }
     tones = map
     currentId = shell.currentSessionId
+    // 自身排段：和抽屉共用 activeRowDp。抽屉发布的真实行框到达后会覆盖这份，
+    // 但抽屉没开过时这份保证会话页仍有状态可读。
+    selfGeometry = listed.mapIndexed { i, (_, _, session) ->
+      val h = Theme.dp(context, activeRowDp(session))
+      val top = (0 until i).sumOf { Theme.dp(context, activeRowDp(listed[it].third)) }
+      ActiveRowGeometry(session.id, top, h)
+    }
     applyVisibility()
     invalidate()
     removeCallbacks(breathing)
@@ -93,17 +103,16 @@ internal class SessionShadowView(
 
   /** 几何由抽屉在布局后推来；row 为空时收起。 */
   fun publishRows(rows: List<ActiveRowGeometry>) {
-    geometry = rows
+    // 抽屉清空进行中区时退回自身排段，别让影子条跟着一起消失。
+    geometry = rows.ifEmpty { selfGeometry }
     applyVisibility()
     invalidate()
   }
 
-  /** 显隐收口：竖屏、原生模式、抽屉开着、有行时才画。 */
+  /** 显隐收口：竖屏、原生会话页、有进行中会话就画；与抽屉开合无关。 */
   private fun applyVisibility() {
-    val show = !shell.isLandscape()
-      && shell.bootstrap.viewMode == "native"
-      && shell.isDrawerOpen()
-      && geometry.isNotEmpty()
+    val rows = geometry.ifEmpty { selfGeometry }
+    val show = !shell.isLandscape() && rows.isNotEmpty()
     visibility = if (show) View.VISIBLE else View.GONE
   }
 
@@ -117,9 +126,12 @@ internal class SessionShadowView(
     getLocationOnScreen(myLoc)
     val topOfSelf = myLoc[1].toFloat()
 
-    for (row in geometry) {
+    val useScreen = shell.isDrawerOpen() && geometry.isNotEmpty()
+    val rows = if (useScreen) geometry else selfGeometry
+    for (row in rows) {
       val color = tones[row.sessionId] ?: continue
-      val top = row.top.toFloat() - topOfSelf
+      // 抽屉发布的是屏幕 y，要减自身屏幕 y；自身排段时 top 已是 view 内相对坐标。
+      val top = if (useScreen) row.top.toFloat() - topOfSelf else row.top.toFloat()
       val bottom = top + row.height.toFloat()
       rect.set(0f, top, w, bottom)
       // 呼吸：只让进行中的段轻微起伏，其余段保持实色。

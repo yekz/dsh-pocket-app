@@ -458,17 +458,18 @@ class NativeShell(
     panel.visibility = View.GONE
     drawer = panel
 
-    // 影子条挂在正文同层，吃与正文同一份 translationX：抽屉推开后始终贴住会话页左缘。
+    // 影子条挂在 decor 层（WebView 之上）：WebView 是 Tauri 单独挂的，
+    // 放在 host 里会被它盖住，抽屉收起后就看不见了。
+    // 竖屏抽屉推开时正文右移 4dp 竖缝，影子条贴 decor 左缘正好落在缝里。
     val shadow = SessionShadowView(activity, this)
     shadow.visibility = View.GONE
-    host.addView(
+    decor.addView(
       shadow,
-      0,
       FrameLayout.LayoutParams(
         Theme.dp(activity, 4f),
         ViewGroup.LayoutParams.MATCH_PARENT,
         Gravity.START,
-      ),
+      ).apply { topMargin = Theme.dp(activity, 54f) },
     )
     shadowView = shadow
 
@@ -1148,10 +1149,14 @@ class NativeShell(
   /** 电脑名。快照优先（用户改过名就是最新的），地址簿兜底（会话快照还没回来时）。 */
   // ---- 会话账本与提醒：判定委托给 SessionLedger，这里只保留对外签名 ----
   override fun activeSessions(): List<Triple<String, String, SessionRow>> = ledger.activeSessions()
+  /** 影子条集合：不滤 online；离线机器的 RUNNING 也可能是用户正在看的状态。 */
+  override fun shadowSessions(): List<Triple<String, String, SessionRow>> = ledger.activeSessions(includeOffline = true)
   /** 抽屉量出的真实行框转给影子条；两份 View 不在同一父容器，屏幕坐标是唯一公共语言。 */
   override fun publishActiveRowGeometry(rows: List<ActiveRowGeometry>) {
     shadowView?.publishRows(rows)
   }
+  /** 原生聊天页是否打开：影子条据此判会话页。 */
+  override val chatOpen: Boolean get() = chatView?.open == true
 
   /** 全量会话投影里的那一行：聊天页要在切会话时读它自己的模型。 */
   override fun sessionRow(sessionId: String): SessionRow? {
@@ -2842,8 +2847,6 @@ class NativeShell(
     val panel = drawer ?: return
     drawerOpen = false
     panel.stopTicker()
-    // 抽屉一收就没有那条竖缝，影子条立即收起，不等下一份快照。
-    shadowView?.render()
     scrim.visibility = View.GONE
     val width = Theme.drawerWidth(activity).toFloat()
     panel.animate().translationX(-width).setDuration(ANIM_MS).withEndAction {

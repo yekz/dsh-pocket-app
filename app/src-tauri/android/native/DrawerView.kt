@@ -811,12 +811,7 @@ class DrawerView(private val activity: Activity, private val shell: ShellActions
    * 高度必须在这里算一次、由 [renderActive] 原样设给行，别让容器自己 wrap——
    * 抽屉的滚动区域按累加的行高定高，两处各算一遍迟早差出几像素。
    */
-  private fun activeHeight(session: SessionRow): Float {
-    var height = ACTIVE_DP
-    if ((session.tasks?.total ?: 0) > 0) height += ACTIVE_TASK_DP - ACTIVE_DP
-    height += treeHeightOf(session)
-    return height
-  }
+  private fun activeHeight(session: SessionRow): Float = activeRowDp(session)
 
 
   /** 树只列「现在在跑」的人：有几个就列几个，不按条数截断（用户 2026-11-20 要求）。
@@ -1851,17 +1846,13 @@ class DrawerView(private val activity: Activity, private val shell: ShellActions
     const val HEAD_DP = 30f
     const val WS_ROW_DP = 24f
     const val ROW_DP = 30f
-    const val ACTIVE_DP = 28f
     /** 离线回填的列表压暗到这个透明度：还在、可点，但不是当前状态（与网页端 CSS 一致）。 */
     const val STALE_ALPHA = 0.55f
     /** 带任务进度的行高：28dp 标题行 + 10dp 进度条那一层。 */
-    const val ACTIVE_TASK_DP = 38f
     /** 分格进度条的条高。 */
     const val ACTIVE_BAR_DP = 3f
     /** 树上每一行的高度（名字 11.5sp 放得下）。 */
-    const val ACTIVE_TREE_DP = 20f
     /** 标题行与树之间的空隙：紧一点才读得出「这几行属于上面那条会话」。 */
-    const val ACTIVE_TREE_GAP_DP = 2f
     /** 树的左沿：与标题左边界同一条线（12 内边距 + 12 图标 + 10 间距）。 */
     const val TREE_INDENT_DP = 34f
     /** 计数徽标前那枚图标的边长：和行尾 12dp 的平台/模型图标同一档，略小一圈不抢戏。 */
@@ -1921,6 +1912,24 @@ private class LineSlot(
  * 树只回答「现在谁在干」。已经跑完的人一条都不上树，也不报数：徽标的分母
  * 已经写清了总数，再补一行跑完多少是把账单塞进答案里，读起来像还有活没干完。
  */
+/** 进行中行的几何常量：抽屉与影子条共用。 */
+internal const val ACTIVE_DP = 28f
+internal const val ACTIVE_TASK_DP = 38f
+internal const val ACTIVE_TREE_DP = 20f
+internal const val ACTIVE_TREE_GAP_DP = 2f
+
+/** 一条进行中会话在影子条里该占多高，抽屉与影子条共用这一份算法。 */
+internal fun activeRowDp(session: SessionRow): Float {
+  var height = ACTIVE_DP
+  if ((session.tasks?.total ?: 0) > 0) height += ACTIVE_TASK_DP - ACTIVE_DP
+  val agents = session.agents
+  if (agents != null && agents.total > 0) {
+    val listed = agents.rows.sortedByDescending { it.waiting.isNotEmpty() }
+    if (listed.isNotEmpty()) height += ACTIVE_TREE_GAP_DP + listed.size * ACTIVE_TREE_DP
+  }
+  return height
+}
+
 private class TreePlan(val listed: List<AgentRow>)
 
 /**

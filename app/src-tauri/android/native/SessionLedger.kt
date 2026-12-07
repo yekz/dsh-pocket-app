@@ -154,12 +154,18 @@ internal class SessionLedger(
   }
 
   /** 「进行中」清单：抽屉那一列与底栏的数字共用这一份判定。 */
-  fun activeSessions(): List<Triple<String, String, SessionRow>> {
+  fun activeSessions(): List<Triple<String, String, SessionRow>> = activeSessions(includeOffline = false)
+
+  /**
+   * 影子条用：同一套「进行中」判定，但可包含离线机器。
+   * 会话页要看自己会话的状态，探活偶发离线不该让它消失。
+   */
+  fun activeSessions(includeOffline: Boolean): List<Triple<String, String, SessionRow>> {
     val out = ArrayList<Triple<String, String, SessionRow>>()
     for (server in host.snapshot.servers) {
-      // 离线机器的列表是上次回填的缓存（stale），状态停在断开那一刻。
-      // 「进行中」回答的是「现在还有什么在跑」，缓存里的 RUNNING 不是现在的状态。
-      if (!server.online) continue
+      // 抽屉滤离线机器：缓存里的 RUNNING 不是「现在在跑」。
+      // 影子条不滤：当前会话页的状态比探活结果更直接。
+      if (!server.online && !includeOffline) continue
       for (ws in server.workspaces) {
         for (s in ws.sessions) {
           if (!s.blank && (

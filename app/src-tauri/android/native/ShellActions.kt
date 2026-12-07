@@ -28,6 +28,8 @@ interface ShellActions {
   var statuses: List<LineStatus>
   /** 最近一句用户消息：原生聊天页写入，顶栏第二行副标题读。 */
   var promptHint: String
+  /** 原生聊天页是否打开：影子条据此只在会话页出现，不在首页画。 */
+  val chatOpen: Boolean
   /** 会话是否进行中：顶栏标题左侧呼吸点读。壳是唯一写入点。 */
   var chatBusy: Boolean
   /** 聊天页的 busy 变了：壳立刻刷顶栏呼吸点，不等下一次导航/快照事件。 */
@@ -38,6 +40,8 @@ interface ShellActions {
   // ---- 地址簿与会话 ----
   fun servers(): List<ServerInfo>
   fun activeSessions(): List<Triple<String, String, SessionRow>>
+  /** 影子条用的进行中集合：与 activeSessions 同判定，但不滤离线机器——会话页要能看自己会话状态。 */
+  fun shadowSessions(): List<Triple<String, String, SessionRow>>
   /**
    * 抽屉「进行中」列布局完成后发布的每行屏幕几何。影子条照抄这份几何，
    * 不自己算行高：子树撑高、自滚偏移都只在这里量一次。

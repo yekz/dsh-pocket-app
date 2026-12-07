@@ -74,9 +74,27 @@ test('影子条挂在正文同层、吃同一份 translationX，随抽屉推开�
   assert.ok(targetsLine && targetsLine.includes('shadowView'), 'applyShift 的 targets 必须含 shadowView');
 });
 
-test('影子条只在抽屉打开的原生会话页画；否则 GONE', () => {
-  assert.ok(shadow.includes('isDrawerOpen'), '影子条要用 isDrawerOpen 判显隐');
-  assert.ok(shadow.includes('viewMode'), '影子条只在原生模式出现');
-  assert.ok(shadow.includes('isLandscape'), '横屏抽屉是覆盖式，没有这条缝');
+test('影子条是会话页常驻状态视图，不依赖抽屉开合', () => {
+  const visAt = shadow.indexOf('private fun applyVisibility');
+  const visBody = shadow.slice(visAt, shadow.indexOf('override fun onDraw', visAt));
+  assert.ok(!visBody.includes('isDrawerOpen'), 'applyVisibility 不得依赖 isDrawerOpen；抽屉收起后必须仍在');
+  assert.ok(!shadow.includes('viewMode'), '显隐不依赖 viewMode：网页模式会话页也要显示状态');
+  assert.ok(shadow.includes('isLandscape'), '横屏不画');
+  assert.ok(!shadow.includes('chatOpen'), '显隐不依赖 chatOpen：网页模式会话页也要显示状态');
   assert.ok(shadow.includes('View.GONE'), '影子条必须有 GONE 收口');
+});
+
+test('段高算法是共享纯函数：抽屉与影子条都调它，不各算一遍', () => {
+  assert.ok(
+    /activeRowDp\(/.test(DRAWER) && DRAWER.includes('activeRowDp(session)'),
+    'DrawerView 必须用 activeRowDp 算行高',
+  );
+  assert.ok(
+    shadow.includes('activeRowDp'),
+    '影子条也必须用 activeRowDp 自查，抽屉没开过时才能自己排段',
+  );
+  assert.ok(
+    /internal fun activeRowDp/.test(DRAWER) || /fun activeRowDp/.test(DRAWER),
+    'activeRowDp 必须是文件级共享函数',
+  );
 });
