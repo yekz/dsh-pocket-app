@@ -38,6 +38,12 @@ interface ShellActions {
   // ---- 地址簿与会话 ----
   fun servers(): List<ServerInfo>
   fun activeSessions(): List<Triple<String, String, SessionRow>>
+  /**
+   * 抽屉「进行中」列布局完成后发布的每行屏幕几何。影子条照抄这份几何，
+   * 不自己算行高：子树撑高、自滚偏移都只在这里量一次。
+   * 空列表表示没有进行中会话，影子条应收起。
+   */
+  fun publishActiveRowGeometry(rows: List<ActiveRowGeometry>)
   /** 会话投影行：聊天页按它显示这条会话自己的模型，不用宿主全局默认。 */
   fun sessionRow(sessionId: String): SessionRow?
   /** 会话状态点：serverId 必须是这条会话所属机器，账本按机器隔离已读。 */

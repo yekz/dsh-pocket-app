@@ -157,6 +157,8 @@ class NativeShell(
 
   private var topBar: TopBarView? = null
   private var drawer: DrawerView? = null
+  /** 进行中会话影子条：贴会话页左缘，几何照抄抽屉的真实行框。 */
+  private var shadowView: SessionShadowView? = null
   private var rightDrawer: RightDrawerView? = null
 
   /** 底栏浮窗：任务 / 目标 / 智能体团队 / 共享任务四张卡的明细层。 */
@@ -455,6 +457,20 @@ class NativeShell(
     panel.translationX = -Theme.drawerWidth(activity).toFloat()
     panel.visibility = View.GONE
     drawer = panel
+
+    // 影子条挂在正文同层，吃与正文同一份 translationX：抽屉推开后始终贴住会话页左缘。
+    val shadow = SessionShadowView(activity, this)
+    shadow.visibility = View.GONE
+    host.addView(
+      shadow,
+      0,
+      FrameLayout.LayoutParams(
+        Theme.dp(activity, 4f),
+        ViewGroup.LayoutParams.MATCH_PARENT,
+        Gravity.START,
+      ),
+    )
+    shadowView = shadow
 
     // 右侧抽屉：和左边对称的一层，贴在右缘。加在顶底栏之后、设置页之前——要盖住顶底栏，
     // 又必须被全屏的设置页盖住。整屏高度是它存在的理由：面板要贴满全高、顶底栏跟着位移，
@@ -1132,6 +1148,10 @@ class NativeShell(
   /** 电脑名。快照优先（用户改过名就是最新的），地址簿兜底（会话快照还没回来时）。 */
   // ---- 会话账本与提醒：判定委托给 SessionLedger，这里只保留对外签名 ----
   override fun activeSessions(): List<Triple<String, String, SessionRow>> = ledger.activeSessions()
+  /** 抽屉量出的真实行框转给影子条；两份 View 不在同一父容器，屏幕坐标是唯一公共语言。 */
+  override fun publishActiveRowGeometry(rows: List<ActiveRowGeometry>) {
+    shadowView?.publishRows(rows)
+  }
 
   /** 全量会话投影里的那一行：聊天页要在切会话时读它自己的模型。 */
   override fun sessionRow(sessionId: String): SessionRow? {
@@ -1286,6 +1306,7 @@ class NativeShell(
   private fun renderAllBars() {
     renderTopBar()
     if (drawerOpen) drawer?.render(snapshot)
+    shadowView?.render()
     panels.renderSettings()
     // 翻转改了顶栏尺寸：浮窗开着就按新尺寸重铺一次，不等下一拍读数。
     if (isLivePanelOpen()) syncLivePanel()
@@ -2608,6 +2629,8 @@ class NativeShell(
     pushDrawer(Theme.drawerWidth(activity).toFloat(), ANIM_MS)
     panel.resumeTicker()
     panel.render(snapshot)
+    // 抽屉刚开：状态色表要跟着刷一次，否则影子条第一帧颜色是空的。
+    shadowView?.render()
     requestSync("sessions", currentServerId, immediate = true)
     // 同右侧：底栏 ☰、左缘接管条、返回键都从这里开，页面布尔得跟着走。
     evalScript("try{window.__pocketDrawer&&window.__pocketDrawer.sync(true)}catch(e){}")
@@ -2667,7 +2690,7 @@ class NativeShell(
     }
     val shift = leftPx - rightPx
     // 原生聊天页打开时也要跟着抽屉平移，否则抽屉推开后正文让位、聊天页却留在原地。
-    val targets = listOfNotNull(webView, topBar, chatView, homeView)
+    val targets = listOfNotNull(webView, topBar, chatView, homeView, shadowView)
     if (durationMs <= 0L) {
       targets.forEach { it.translationX = shift }
       return
@@ -2819,6 +2842,8 @@ class NativeShell(
     val panel = drawer ?: return
     drawerOpen = false
     panel.stopTicker()
+    // 抽屉一收就没有那条竖缝，影子条立即收起，不等下一份快照。
+    shadowView?.render()
     scrim.visibility = View.GONE
     val width = Theme.drawerWidth(activity).toFloat()
     panel.animate().translationX(-width).setDuration(ANIM_MS).withEndAction {

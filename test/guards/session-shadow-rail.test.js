@@ -1,0 +1,72 @@
+// session-shadow-rail 守卫：影子条必须与抽屉「进行中」逐行同源几何。
+//
+// 用户 2026-12-07 定稿：位置＝会话页左缘竖缝（抽屉打开、竖屏 push 模式）；
+// B 呼吸 4dp；只读不跳转；跑过待处理入条；每格 top/height 取抽屉真实绘制行，
+// 不从公式重算，任务分格与子代理树不再往下切段。
+// 复杂行案例：带 4 行子树的会话段高 120dp，只带任务条的会话段高 38dp。
+import test from 'node:test';
+import assert from 'node:assert/strict';
+import { readFileSync } from 'node:fs';
+import { fileURLToPath } from 'node:url';
+import { dirname, resolve } from 'node:path';
+
+const ROOT = resolve(dirname(fileURLToPath(import.meta.url)), '../..');
+const NATIVE = resolve(ROOT, 'app/src-tauri/android/native');
+const read = (name) => readFileSync(resolve(NATIVE, name), 'utf8');
+
+const SHADOW_FILE = 'SessionShadowView.kt';
+let shadow;
+try { shadow = read(SHADOW_FILE); } catch { shadow = ''; }
+const DRAWER = read('DrawerView.kt');
+const SHELL = read('NativeShell.kt');
+const LEDGER = read('SessionLedger.kt');
+
+test('影子条是独立 View，不把点击转发到 openSession（只读）', () => {
+  assert.ok(/class SessionShadowView/.test(shadow), '缺少 SessionShadowView.kt 类');
+  assert.ok(!shadow.includes('openSession'), '影子条只读，不允许出现 openSession 跳转');
+  assert.ok(!shadow.includes('setOnClickListener'), '影子条不可点，不允许挂点击监听');
+  assert.ok(!shadow.includes('performClick'), '影子条不可点，不允许转发点击');
+});
+
+test('影子条几何来自抽屉发布的真实行框，不是自己算公式', () => {
+  assert.ok(shadow.includes('ActiveRowGeometry'), '影子条必须消费抽屉发布的 ActiveRowGeometry');
+  assert.ok(
+    DRAWER.includes('getLocationOnScreen') && DRAWER.includes('ActiveRowGeometry'),
+    'DrawerView 必须布局后测量每行屏幕 y 并发布 ActiveRowGeometry',
+  );
+  for (const n of ['28f', '38f', 'ACTIVE_DP', 'ACTIVE_TASK_DP', 'ACTIVE_TREE_DP']) {
+    assert.ok(!shadow.includes(n), '影子条不得自己重算行高常数：' + n);
+  }
+});
+
+test('段集合与抽屉同源 activeSessions()，含跑过待处理灰轨', () => {
+  assert.ok(DRAWER.includes('shell.activeSessions()'), '抽屉的段集合来自 activeSessions()');
+  assert.ok(shadow.includes('SessionState'), '影子条按会话状态上色');
+  assert.ok(
+    LEDGER.includes('wasEngaged') && LEDGER.includes('wasActioned'),
+    '账本必须保留跑过待处理判定',
+  );
+  assert.ok(
+    shadow.includes('lineStrong') || shadow.includes('SessionState.IDLE'),
+    '跑过待处理（IDLE 但在进行中区）必须画成灰轨',
+  );
+});
+
+test('影子条挂在正文同层、吃同一份 translationX，随抽屉推开一起平移', () => {
+  assert.ok(
+    SHELL.includes('shadowView') && SHELL.includes('SessionShadowView'),
+    'NativeShell 必须挂载 SessionShadowView',
+  );
+  const shiftAt = SHELL.indexOf('private fun applyShift');
+  assert.ok(shiftAt >= 0, '缺少 applyShift');
+  const shiftBody = SHELL.slice(shiftAt, shiftAt + 900);
+  const targetsLine = shiftBody.split('\n').find((l) => l.includes('val targets'));
+  assert.ok(targetsLine && targetsLine.includes('shadowView'), 'applyShift 的 targets 必须含 shadowView');
+});
+
+test('影子条只在抽屉打开的原生会话页画；否则 GONE', () => {
+  assert.ok(shadow.includes('isDrawerOpen'), '影子条要用 isDrawerOpen 判显隐');
+  assert.ok(shadow.includes('viewMode'), '影子条只在原生模式出现');
+  assert.ok(shadow.includes('isLandscape'), '横屏抽屉是覆盖式，没有这条缝');
+  assert.ok(shadow.includes('View.GONE'), '影子条必须有 GONE 收口');
+});

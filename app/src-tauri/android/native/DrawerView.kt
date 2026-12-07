@@ -71,6 +71,13 @@ class DrawerView(private val activity: Activity, private val shell: ShellActions
   private val activeScroll = ScrollView(activity)
   /** 进行中区内容层：上下留白给在这里，两条描边贴在它外侧。 */
   private val activePad = LinearLayout(activity)
+  /**
+   * 影子条发布用的真实行框。这里在布局完成后量屏幕坐标，
+   * 而不是把 activeHeight 的公式再算一遍——子树撑高与自滚偏移只有量了才知道。
+   */
+  private val activeGeometry = ArrayList<ActiveRowGeometry>()
+  /** 当前进行中列表：滚动回调重发几何时要用同一份集合，不能从快照再算一遍。 */
+  private var activeListed: List<Triple<String, String, SessionRow>> = emptyList()
   /** 目标属于哪条会话：靶心画在那条会话的进行中行统计区，和底栏那颗同一信号。 */
   private var goalActive = false
   private var goalSessionId = ""
@@ -287,6 +294,8 @@ class DrawerView(private val activity: Activity, private val shell: ShellActions
     // 画在那条会话行里，不在这里单挂一枚。
     activeList.orientation = LinearLayout.VERTICAL
     activeScroll.isVerticalScrollBarEnabled = false
+    // 进行中区超过屏高上限会自己滚；行 y 随滚动变，影子条必须重发几何才继续对齐。
+    activeScroll.setOnScrollChangeListener { _, _, _, _, _ -> publishActiveGeometry(activeListed) }
     activeScroll.addView(
       activeList,
       FrameLayout.LayoutParams(ViewGroup.LayoutParams.MATCH_PARENT, ViewGroup.LayoutParams.WRAP_CONTENT),
@@ -575,9 +584,12 @@ class DrawerView(private val activity: Activity, private val shell: ShellActions
     // 判定写两遍，两处迟早对不上——一处改了另一处忘改，就是「抽屉里有 3 条、
     // 底栏写 2」这种没法解释的错。
     val listed = shell.activeSessions()
+    activeListed = listed
     if (listed.isEmpty()) {
       activeBox.visibility = View.GONE
       footLine?.visibility = View.VISIBLE
+      activeGeometry.clear()
+      shell.publishActiveRowGeometry(emptyList())
       return
     }
     activeBox.visibility = View.VISIBLE
@@ -590,6 +602,9 @@ class DrawerView(private val activity: Activity, private val shell: ShellActions
         match().apply { height = dp(activeHeight(session)) },
       )
     }
+    // 布局完成后量每行的屏幕 y 与真实高度。view.post 保证子树与滚动都已落位；
+    // 影子条照抄这份几何，两处逐行水平对齐，不各算一遍公式。
+    activeList.post { publishActiveGeometry(listed) }
     // 条目多到吃掉列表时，这一列自己滚；否则按内容撑高。
     val rowsPx = listed.sumOf { dp(activeHeight(it.third)) }
     val capPx = (resources.displayMetrics.heightPixels * ACTIVE_CAP_RATIO).toInt()
@@ -608,6 +623,23 @@ class DrawerView(private val activity: Activity, private val shell: ShellActions
    * 再取不到写空串（宁可少一行信息，也别写出「已进行 56 年」）。
    */
   private fun elapsedOf(session: SessionRow, now: Long): String = sessionElapsedText(session, now)
+
+  /**
+   * 量进行中每行的屏幕 y 与真实高度并发布给影子条。
+   * 布局完成后与进行中区滚动时都调这一处，滚动后行 y 变了才不会对错位。
+   */
+  private fun publishActiveGeometry(listed: List<Triple<String, String, SessionRow>>) {
+    val measured = ArrayList<ActiveRowGeometry>()
+    val loc = IntArray(2)
+    for (i in listed.indices) {
+      val child = activeList.getChildAt(i) ?: continue
+      child.getLocationOnScreen(loc)
+      measured.add(ActiveRowGeometry(listed[i].third.id, loc[1], child.height))
+    }
+    activeGeometry.clear()
+    activeGeometry.addAll(measured)
+    shell.publishActiveRowGeometry(measured)
+  }
 
   /**
    * 「进行中」里的一行：和会话行同一套左轨与字号。

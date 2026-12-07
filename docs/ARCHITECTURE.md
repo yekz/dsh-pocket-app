@@ -43,6 +43,7 @@ Rust lib.rs ──JNI──▶ Kotlin 原生壳
 | `app/shell/chrome-config.json` | 壳 UI 与交互 SSOT：profile、组件行为、数据投影索引、设置项、capabilities、手势 / 动画 / 冲突策略 | 唯一可手改的配置；不复制代码里的数字与字段 |
 | `app/src-tauri/android/native/ChromeConfig.kt` | 生成物：Kotlin 壳读取 profile、行为、能力、resolver、transition、交互配置 | 禁手改，与 `GeneratedContracts.kt` 同纪律 |
 | `app/src-tauri/android/native/` | Kotlin 原生壳真源 | 不在 `gen/` 里改代码 |
+| `app/src-tauri/android/native/SessionShadowView.kt` | 进行中会话影子条：贴会话页左缘竖缝，逐格照抄抽屉「进行中」行的真实屏幕几何 | 不自己算行高；不点击跳转；不碰抽屉的 activeSessions 判定 |
 | `app/src-tauri/android/tailcat/` | Tailcat 网络栈 Kotlin 真源 | 不在本仓实现 relay |
 | `tools/generate-chrome-config.mjs` | 从 JSON 生成 `ChromeConfig.kt` 与 `shell_config.rs` | 不手改两个生成物 |
 | `tools/` | 构建与补丁脚本，例如 `patch-android-gradle.mjs` | 不手改生成物 |
@@ -61,6 +62,8 @@ Rust lib.rs ──JNI──▶ Kotlin 原生壳
 **会话产物点击分四档。** 聊天链接、右侧抽屉产物行、底栏产物行三个入口共用同一套规则：带 scheme 的外链交系统 `openExternal`；图片进 `ImageViewerDialog`（按下载端点取原始字节、降采样解码）；代码 / 文本进 `CodeViewerView`（走 `fetchFile` 文本回包）；其余文件先经 `DownloadConfirmDialog` 确认，再交系统 DownloadManager。判顺序先图片后文本，取字节与下载确认都收敛在 `NativeShell` 一处，View 只按类型分流（见 PITFALLS §5.43）。
 
 **会话正文选择。** Markdown 正文段落与表格单元格用 `Theme.selectableText` 创建，长按可交给系统弹选择 / 复制菜单。正文链接不挂 `LinkMovementMethod`：它抢长按手势；`Markdown.enableLinks` 用 `OnTouchListener` 命中 `ClickableSpan` 后触发点击，并在已有选择区时放行抬手，避免复制后误开链接。
+
+**进行中会话影子条。** 竖屏抽屉推开后，抽屉右缘与正文之间露出的竖缝里画一条 4dp 细轨，一格对应抽屉「进行中」一条会话。几何是单一真源：`DrawerView` 在进行中列布局完成后用 `getLocationOnScreen` 量每行屏幕 y 与真实高度（含任务条与子代理树撑高），经 `ShellActions.publishActiveRowGeometry` 发布；`SessionShadowView` 照抄这份 `ActiveRowGeometry`，绝不重算 28/10/20 这些常数。两处不在同一父容器，屏幕坐标是唯一公共语言。视图挂在正文同层、吃 `applyShift` 同一份 `translationX`，抽屉推开时始终贴住会话页左缘。状态色沿用 `Theme.palette` 五档，跑过待处理（IDLE 但在进行中区）画灰轨；只读、不点击、不跳转。守卫 `test/guards/session-shadow-rail.test.js` 钉住这条链路。
 
 **线路选择。** 先探内网，不通再按优先级退到 Tailcat 或中转。连着外网时后台持续回探内网，恢复后自动切回。地址簿里每台电脑最多三条线路，各自带密码与延迟读数。
 

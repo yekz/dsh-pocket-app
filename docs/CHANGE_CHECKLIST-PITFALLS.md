@@ -572,3 +572,10 @@
 - **根因**：加号面板与 `/` 命令面板共用同一个 `NativeInlinePanel`，但 `openAttachSheet(query)` 从不区分触发方式：顶部三按钮总是传进去，高度下限固定 96dp，没有按屏幕可用空间放大。回到底部按钮的显隐只看 `stickToBottom`，与面板开合无关，所以面板展开时它仍可见。
 - **判据**：`test/guards/native-command-panel.test.js` 钉住三条——layoutSheet 的 floor 参考 `available`、命令态传空 `topActions`、面板开合经 `syncInlineChrome` 把 `toBottomBtn` 设为 GONE。模拟器里点 `+` 三按钮照旧，输入 `/` 只列命令、面板高度约可用空间六成、回到底部按钮消失。
 - **姿势**：同一块面板服务多个入口时，入口语义要显式传进面板配置，由配置决定哪些 chrome 出现；高度下限按可用空间取比例，不要写死 dp 值。浮层按钮的显隐要接面板开合回调，关闭后按业务状态恢复，别只在滚动回调里管。
+
+### 5.49 影子条逐行对齐：两处 View 不在同一父容器，公式重算必漂移
+
+- **现象**：2026-12-07 做「进行中会话影子条」时，抽屉进行中区的行高会被任务条与在跑子代理树撑大（带 4 行子树的会话行高 120dp，只带任务条的 38dp）。若影子条自己按 28+10+20×N 的公式重算一遍，子树数量一变就跟抽屉对不上；自滚偏移更是量不出来。
+- **根因**：影子条挂在 `NativeShell.host` 的正文层，抽屉行在 `DrawerView` 自己的容器里，两者不在同一父坐标系。任何「各算一遍」的几何都会因子树撑高、自滚、主题重绘而漂移。这是铁律 3「一个事实只有一个家」在几何上的体现。
+- **判据**：`test/guards/session-shadow-rail.test.js` 钉住四条——DrawerView 必须 `getLocationOnScreen` 量真实行框并发布 `ActiveRowGeometry`；SessionShadowView 不得出现 28f/38f/ACTIVE_DP 等行高常数；段集合读 `shell.activeSessions()`；applyShift 的 targets 含 shadowView。模拟器判据：抽屉打开后逐格与进行中行水平对齐，子树撑高与自滚都跟随。
+- **姿势**：几何只在一处量。DrawerView 在 `activeList.post{}` 里布局完成后量每行屏幕 y 与高度，经 `ShellActions.publishActiveRowGeometry` 发布；影子条照抄这份屏幕坐标，用自身 `getLocationOnScreen` 相减求相对偏移（吃 translationX 后正好抵消）。进行中区 `activeScroll` 的滚动回调也必须重发几何：行 y 随滚动变，只在布局后量一次会滚动后错位。显隐收口在 `applyVisibility()`：竖屏 + 原生模式 + 抽屉开 + 有行才画。Kotlin 编译时 `ActiveRowGeometry` 必须是 public（否则 public 接口暴露 internal 类型报错），递归 lambda 要显式标注 `Runnable` 类型。
