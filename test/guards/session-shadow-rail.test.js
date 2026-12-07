@@ -37,6 +37,16 @@ test('影子条几何来自抽屉发布的真实行框，不是自己算公式',
   for (const n of ['28f', '38f', 'ACTIVE_DP', 'ACTIVE_TASK_DP', 'ACTIVE_TREE_DP']) {
     assert.ok(!shadow.includes(n), '影子条不得自己重算行高常数：' + n);
   }
+  // 真机 2026-12-07 踩过：activeList.post{} 在布局前量到 height=0，
+  // 影子条画成两段合并色块。必须等 OnLayoutChangeListener 再 post 到下一帧量。
+  assert.ok(
+    DRAWER.includes('addOnLayoutChangeListener') && DRAWER.includes('activeList.post'),
+    '行几何必须在布局回调后延迟一帧测量，不能用 render 里的 post 直接量（height=0）',
+  );
+  assert.ok(
+    DRAWER.includes('listed !== activeListed'),
+    '布局回调滞后于下一次 render 时，旧列表不得覆盖新几何',
+  );
 });
 
 test('段集合与抽屉同源 activeSessions()，含跑过待处理灰轨', () => {

@@ -296,6 +296,12 @@ class DrawerView(private val activity: Activity, private val shell: ShellActions
     activeScroll.isVerticalScrollBarEnabled = false
     // 进行中区超过屏高上限会自己滚；行 y 随滚动变，影子条必须重发几何才继续对齐。
     activeScroll.setOnScrollChangeListener { _, _, _, _, _ -> publishActiveGeometry(activeListed) }
+    // 行高由任务条与子代理树撑出，只有布局完成后才量得到真实高度。
+    // post{} 会在布局前就跑，量到的是 0（真机 2026-12-07 实测），必须等 layout 回调。
+    activeList.addOnLayoutChangeListener { _, _, _, _, _, _, _, _, _ ->
+      // 布局回调里 View 树还没整体定位，post 到下一帧再量才拿得到屏幕坐标。
+      activeList.post { publishActiveGeometry(activeListed) }
+    }
     activeScroll.addView(
       activeList,
       FrameLayout.LayoutParams(ViewGroup.LayoutParams.MATCH_PARENT, ViewGroup.LayoutParams.WRAP_CONTENT),
@@ -602,9 +608,9 @@ class DrawerView(private val activity: Activity, private val shell: ShellActions
         match().apply { height = dp(activeHeight(session)) },
       )
     }
-    // 布局完成后量每行的屏幕 y 与真实高度。view.post 保证子树与滚动都已落位；
+    // 先同步发一次让空区及时收起；真实高度由 OnLayoutChangeListener 量完再重发。
     // 影子条照抄这份几何，两处逐行水平对齐，不各算一遍公式。
-    activeList.post { publishActiveGeometry(listed) }
+    publishActiveGeometry(listed)
     // 条目多到吃掉列表时，这一列自己滚；否则按内容撑高。
     val rowsPx = listed.sumOf { dp(activeHeight(it.third)) }
     val capPx = (resources.displayMetrics.heightPixels * ACTIVE_CAP_RATIO).toInt()
@@ -629,6 +635,8 @@ class DrawerView(private val activity: Activity, private val shell: ShellActions
    * 布局完成后与进行中区滚动时都调这一处，滚动后行 y 变了才不会对错位。
    */
   private fun publishActiveGeometry(listed: List<Triple<String, String, SessionRow>>) {
+    // 布局回调可能滞后于下一次 render，抓到的旧列表不能覆盖新集合。
+    if (listed !== activeListed) return
     val measured = ArrayList<ActiveRowGeometry>()
     val loc = IntArray(2)
     for (i in listed.indices) {
