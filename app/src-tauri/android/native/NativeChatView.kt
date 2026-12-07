@@ -4869,7 +4869,7 @@ class NativeChatView(private val activity: Activity, private val shell: ShellAct
   }
 
   /**
-   * 用户气泡：文字在上，图片缩略图在下，整体右对齐。
+   * 用户气泡：文字在上，「时间 · 复制」紧跟文字，图片缩略图在最下，整体右对齐。
    *
    * 图片只传刚发出去的那批 [ChatAttachment]（缩略图已解好）。历史接口只回文本，历史里的图片
    * 不会重放，所以 [renderHistory] 调用时不传图片。
@@ -4905,15 +4905,7 @@ class NativeChatView(private val activity: Activity, private val shell: ShellAct
       wrap.addView(bubble, LinearLayout.LayoutParams(
         ViewGroup.LayoutParams.WRAP_CONTENT, ViewGroup.LayoutParams.WRAP_CONTENT,
       ))
-    }
-    if (images.isNotEmpty()) {
-      // 缩略图单独一行：塞进文字气泡里会把正文挤成窄条。
-      wrap.addView(buildUserThumbs(images), LinearLayout.LayoutParams(
-        ViewGroup.LayoutParams.WRAP_CONTENT, ViewGroup.LayoutParams.WRAP_CONTENT,
-      ).apply { topMargin = Theme.dp(activity, 4f) })
-    }
-    if (text.isNotBlank()) {
-      // 气泡下的时间 + 复制：与设计稿一致，右对齐贴着气泡。
+      // 时间 + 复制紧跟文字气泡：与设计稿一致，右对齐贴着气泡。
       val messageText = text // lambda 里的 text 会被 TextView.text 遮蔽，先存一份。
       // 时间取事件里的时间戳；本地刚发的用当前时间。
       val ts = timeMs ?: System.currentTimeMillis()
@@ -4936,6 +4928,12 @@ class NativeChatView(private val activity: Activity, private val shell: ShellAct
       wrap.addView(meta, LinearLayout.LayoutParams(
         ViewGroup.LayoutParams.WRAP_CONTENT, ViewGroup.LayoutParams.WRAP_CONTENT,
       ).apply { topMargin = Theme.dp(activity, 2f) })
+    }
+    if (images.isNotEmpty()) {
+      // 缩略图单独一行，放在时间/复制行下面：塞进文字气泡里会把正文挤成窄条。
+      wrap.addView(buildUserThumbs(images), LinearLayout.LayoutParams(
+        ViewGroup.LayoutParams.WRAP_CONTENT, ViewGroup.LayoutParams.WRAP_CONTENT,
+      ).apply { topMargin = Theme.dp(activity, 4f) })
     }
     // 当前一轮永远在最后：用户消息插到它前面，新轮再追加到末尾。
     // 上滑分页传 insertIndex=0 把更早的用户气泡插到消息区顶部，不走贴底逻辑。
