@@ -409,7 +409,7 @@ class NativeChatView(private val activity: Activity, private val shell: ShellAct
   /** 本进程里点选过的会话模型，切回来时优先于快照（快照可能还没更新）。 */
   private val sessionPicks = HashMap<String, NativeModelMemory.Pick>()
   /** 输入栏上方的内联面板：模型 / 权限 / 加号共用，不铺全屏遮罩。 */
-  private val inlinePanel = NativeInlinePanel(activity, palette)
+  private val inlinePanel = NativeInlinePanel(activity, palette) { open -> syncInlineChrome(open) }
   // 本地已发快照归会话控制器：它跟会话身份一起清，View 不再自持一份跨会话的状态。
   private lateinit var attachBtn: FrameLayout
   private lateinit var permBtn: FrameLayout
@@ -5195,6 +5195,9 @@ class NativeChatView(private val activity: Activity, private val shell: ShellAct
         if (launcher == null) toastNoPicker() else launcher.launch(arrayOf("*/*"))
       },
     )
+    // 命令态（输入 `/` 触发）只要指令列表：图片/拍照/文件三颗按钮来自加号菜单，
+    // 在命令窗口里既占高度又与「选一条指令」的意图无关，一并隐藏。
+    val actions = if (query.isEmpty()) topActions else emptyList()
     rows.add(NativeInlinePanel.Row("目标 /goal", sub = "设置或查看长期任务目标") { runHostCommand("/goal") })
     rows.add(NativeInlinePanel.Row("计划 /plan", sub = "进入或退出计划模式") { runHostCommand("/plan") })
     rows.add(NativeInlinePanel.Row("压缩 /compact", sub = "压缩以上对话内容") { runHostCommand("/compact") })
@@ -5206,7 +5209,7 @@ class NativeChatView(private val activity: Activity, private val shell: ShellAct
     inlinePanel.show(attachBtn, NativeInlinePanel.PanelConfig(
       "",
       searchHint = "搜索技能与指令",
-      topActions = topActions,
+      topActions = actions,
       groups = localGroups,
       onQueryChanged = { q -> filterAttachGroups(q) },
       tag = "attach",
@@ -6341,6 +6344,19 @@ class NativeChatView(private val activity: Activity, private val shell: ShellAct
     if (stickToBottom == value) return
     stickToBottom = value
     toBottomBtn.visibility = if (value) View.GONE else View.VISIBLE
+  }
+
+  /**
+   * 面板开合时同步回到底部按钮。面板浮在输入栏上方，遮罩盖住消息区，
+   * 此时圆形回到底部按钮留在屏幕上会落在面板之外，看着像没关掉的浮标。
+   * 面板关闭后恢复跟随状态对应的显隐：用户此前上滑看历史，关面板仍应看到该按钮。
+   */
+  private fun syncInlineChrome(panelOpen: Boolean) {
+    if (panelOpen) {
+      toBottomBtn.visibility = View.GONE
+    } else {
+      toBottomBtn.visibility = if (stickToBottom) View.GONE else View.VISIBLE
+    }
   }
 
   /** 点回到底部按钮：先恢复跟随，再整屏跳底。 */

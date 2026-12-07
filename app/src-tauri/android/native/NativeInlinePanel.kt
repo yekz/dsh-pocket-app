@@ -22,6 +22,8 @@ import android.widget.ScrollView
 internal class NativeInlinePanel(
   private val activity: Activity,
   private val palette: Theme.Palette,
+  /** 面板开合回调：调用方据此同步回到底部按钮等浮层，关闭路径统一从这里收口。 */
+  private val onVisibilityChanged: ((Boolean) -> Unit)? = null,
 ) {
   /** 视口最多显示几项：再多就滚动，面板不占满整屏。 */
   private companion object {
@@ -127,6 +129,8 @@ internal class NativeInlinePanel(
     if (closing || !opened) return
     closing = true
     opened = false
+    // 状态先翻：关闭动画期间用户点别的按钮能直接开新面板。
+    onVisibilityChanged?.invoke(false)
     // 遮罩在动画期间还在视图树里；立刻不吞点击，用户再点权限键能直接重开。
     scrim?.isClickable = false
     container.playClose { finishDismiss() }
@@ -181,6 +185,7 @@ internal class NativeInlinePanel(
    */
   fun show(anchor: View, config: PanelConfig) {
     dismissNow()
+    // dismissNow 可能先关掉另一块面板：回调把回到底部按钮收起，show 末尾再通知展开。
     // 输入栏按钮往上好几层才是 NativeChatView（FrameLayout）：bar→box→composer→root→chat。
     // 不写死 parent.parent，向上找最近的「能挂两个子 View」的 FrameLayout。
     // ScrollView 继承 FrameLayout，但只能有一个直接子 View；抽屉加号在 PullScrollView 里，
@@ -240,6 +245,7 @@ internal class NativeInlinePanel(
     card = container.sheet
     opened = true
     layoutSheet()
+    onVisibilityChanged?.invoke(true)
     // 与底栏浮窗同一套浮入动画，只换起点：从输入框上方 16dp 浮上来。
     container.playOpen(SheetContainer.Origin.ABOVE_INPUT)
   }
@@ -314,7 +320,10 @@ internal class NativeInlinePanel(
     val cardHeight = panel.measuredHeight
     hidden.forEach { it.visibility = View.VISIBLE }
 
-    val floor = Theme.dp(activity, 96f)
+    // 命令面板只列文字行，96dp 时一屏只露两三行，几乎看不清选项。
+    // 按可用高度取 60% 作底，小屏也有足够行，大屏更宽松；再与固定下限取大值，
+    // 极端矮屏仍保住一个完整搜索框加若干行。超过视口的卡片在 scroller 里滚动。
+    val floor = maxOf(Theme.dp(activity, 96f), (available * 0.60f).toInt())
     // 量最终卡片时把多出的行临时收成 GONE，实测高度里不含它们的下边距。
     // 量完恢复可见后，最后一条完整行下面会多出卡片 paddingBottom 这段空白。
     // 溢出视口时扣掉这段空白，底边才压在完整行边界上，不露出下一行的一条边。

@@ -565,3 +565,10 @@
 - **姿势**：视图建一次，切换只改 `TableRow.LayoutParams.weight` 并 `requestLayout`，不要销毁重建。横滑容器常驻，子表格显式 `WRAP_CONTENT` 高。`WRAP_CONTENT` 父容器下别指望 `MATCH_PARENT` 量出高度——这条在竖脊等多处已踩过，表格这里又踩一次。
 - **复发（2026-12-06，方案 B 首次实现）**：横滑态把 `width=0` 且 `weight=0`，真机表格塌成一条竖线。两个坑：① 折行与横滑必须分别处理——折行态 `width=0 + weight>0`，横滑态 `width=WRAP_CONTENT + weight=0` 并把 `isStretchAllColumns=false`；不能统一写 `width=0`。② 列宽权重上限 3.5 太低，两列都被截顶时退化成均分，自适应失效；改成按字符宽除以 8 等比缩放，clamp 到 `0.5–6`。守卫 `table-viewer.test.js` 增加横滑态正宽度与权重缩放断言。判据：模拟器点「自动折行」→「横向滚动」，每列按内容宽度铺开且表格不塌；再点切回，短列窄、长列宽。
 - **复发（2026-12-06，4.0.16 发版后用户实测）**：横滑态表格滚不动，抽屉先滑出来。根因：Activity 的 `dispatchTouchEvent` 在 ACTION_MOVE 判成横向就 `swipeTook=true` 并 `cancelWebViewTouch`，HorizontalScrollView 收不到 MOVE。姿势与图片条一致：横滚容器在 ACTION_DOWN 同步调 `shell.lockSwipe(true)`（MOVE 再报就晚），且只在横滑态锁、折行态放行。参数链 `renderInto → buildTable → onLockSwipe`，会话正文与历史正文两条路径都要传。守卫 `table-viewer.test.js` 钉住这条链。判据：横滑表格能左右滚，抽屉不动；折行态上下滚正文照常。
+
+### 5.48 命令面板复用了加号面板的高度与三按钮，回到底部按钮还压在上面
+
+- **现象**：2026-12-07 用户截图里，输入 `/` 拉起的命令窗口只露出搜索框与两三行，下面的图片/拍照/文件三颗按钮把列表挤没了；圆形的回到底部按钮还悬在消息区上方。命令窗口几乎看不见，三按钮与当前意图无关。
+- **根因**：加号面板与 `/` 命令面板共用同一个 `NativeInlinePanel`，但 `openAttachSheet(query)` 从不区分触发方式：顶部三按钮总是传进去，高度下限固定 96dp，没有按屏幕可用空间放大。回到底部按钮的显隐只看 `stickToBottom`，与面板开合无关，所以面板展开时它仍可见。
+- **判据**：`test/guards/native-command-panel.test.js` 钉住三条——layoutSheet 的 floor 参考 `available`、命令态传空 `topActions`、面板开合经 `syncInlineChrome` 把 `toBottomBtn` 设为 GONE。模拟器里点 `+` 三按钮照旧，输入 `/` 只列命令、面板高度约可用空间六成、回到底部按钮消失。
+- **姿势**：同一块面板服务多个入口时，入口语义要显式传进面板配置，由配置决定哪些 chrome 出现；高度下限按可用空间取比例，不要写死 dp 值。浮层按钮的显隐要接面板开合回调，关闭后按业务状态恢复，别只在滚动回调里管。
