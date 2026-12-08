@@ -277,13 +277,14 @@ class RightDrawerView(context: Context, private val shell: ShellActions) : Frame
           if (creditsLoading) "正在读取积分…" else "还没有读到积分数据。"
         ))
         else -> {
-          body.addView(creditsSection(data!!, totals))
+          // OpenCode Go 三窗口额度放在积分区最上面：用户先看循环额度，再看余额榜。
           val quota = data!!.optJSONObject("goQuota")
           val quotaSection = if (quota != null) goQuotaSection(quota) else null
           if (quotaSection != null) {
-            body.addView(divider())
             body.addView(quotaSection)
+            body.addView(divider())
           }
+          body.addView(creditsSection(data, totals))
         }
       }
     }
