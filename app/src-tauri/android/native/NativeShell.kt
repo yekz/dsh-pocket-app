@@ -455,7 +455,8 @@ class NativeShell(
       FrameLayout.LayoutParams(Theme.drawerWidth(activity), ViewGroup.LayoutParams.MATCH_PARENT, Gravity.START),
     )
     panel.translationX = -Theme.drawerWidth(activity).toFloat()
-    panel.visibility = View.GONE
+    // INVISIBLE 而不是 GONE：抽屉收起时仍参与布局，才能量出进行中行的真实屏幕 y 给影子条。
+    panel.visibility = View.INVISIBLE
     drawer = panel
 
     // 影子条挂在 decor 层（WebView 之上）：WebView 是 Tauri 单独挂的，
@@ -2740,7 +2741,7 @@ class NativeShell(
     drawer?.let { d ->
       val px = (d.translationX + width).coerceIn(0f, width)
       leftPx = px
-      if (px <= VISIBLE_PX && !drawerOpen) d.visibility = View.GONE
+      if (px <= VISIBLE_PX && !drawerOpen) d.visibility = View.INVISIBLE
     }
     rightDrawer?.let { r ->
       val px = (width - r.translationX).coerceIn(0f, width)
@@ -2843,7 +2844,7 @@ class NativeShell(
     // 没开成：滑回原处，别停在半开。
     scrim.visibility = View.GONE
     panel.animate().translationX(-width).setDuration(ANIM_MS)
-      .withEndAction { if (!drawerOpen) panel.visibility = View.GONE }
+      .withEndAction { if (!drawerOpen) panel.visibility = View.INVISIBLE }
       .start()
     pushDrawer(0f, ANIM_MS)
   }
@@ -2856,7 +2857,7 @@ class NativeShell(
     scrim.visibility = View.GONE
     val width = Theme.drawerWidth(activity).toFloat()
     panel.animate().translationX(-width).setDuration(ANIM_MS).withEndAction {
-      if (!drawerOpen) panel.visibility = View.GONE
+      if (!drawerOpen) panel.visibility = View.INVISIBLE
     }.start()
     pushDrawer(0f, ANIM_MS)
     evalScript("try{window.__pocketDrawer&&window.__pocketDrawer.sync(false)}catch(e){}")

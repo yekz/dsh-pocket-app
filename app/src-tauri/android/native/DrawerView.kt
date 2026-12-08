@@ -648,7 +648,8 @@ class DrawerView(private val activity: Activity, private val shell: ShellActions
     }
     // 抽屉 GONE 时量到的是 (0,0)/0 高度的垃圾坐标，不发布，
     // 让影子条冻结上一份真实几何或退回自身排段。
-    if (visibility != View.VISIBLE || measured.isEmpty() || measured.any { it.height <= 1 }) return
+    // INVISIBLE（收起）也发布：View 仍参与布局，行 y 是真实值。只有 GONE 才是垃圾坐标。
+    if (visibility == View.GONE || measured.isEmpty() || measured.any { it.height <= 1 }) return
     activeGeometry.clear()
     activeGeometry.addAll(measured)
     shell.publishActiveRowGeometry(measured)
