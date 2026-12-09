@@ -192,6 +192,20 @@
 - **判据**：竖屏下用 `am broadcast -a com.yekz.dshpocket.CRASHPAGE` 打开崩溃页，顶栏四个控件全部落在状态栏下沿之下，正文第一行不被压；`test/guards/crash-log.test.js` 钉住 `getInsets(statusBars()).top` 与两个子 View 的 `topMargin` 同步下移。横屏 inset 归零时同一式子仍成立。
 - **姿势**：新建全屏原生页时照 `LogView.applyInsets` / `CrashView.applyInsets` 接 `ViewCompat.setOnApplyWindowInsetsListener`，`init` 里再 `ViewCompat.requestApplyInsets(this)`；顶栏 `topMargin = top`、正文 `topMargin = top + 顶栏高`，改完写回 `layoutParams`。构造期请求发生在挂进窗口之前，重挂（切日夜拆层重建）后要再问一次，见 `NativeShell.kt` 的 `ViewCompat.requestApplyInsets(bar)`。
 
+### §4.11 电脑发的「图片 + 文字」到 APP 只剩文字
+
+- **现象**：在电脑上给模型发一张图片和一个问号，手机 APP 的用户气泡只显示问号，没有图片。
+- **根因**：用户消息两条路径都只取 text。实时帧 `NativeChatView.handleUserMessage` 用 `textOfContent` 取文字后就调 `addUser(text)`，content 里的 image part 全丢；历史重画 `buildHistoryTurn` 传 `emptyList()`，也不读历史 user turn 的 `images`。图片字节本身没丢，`NativeAttachment.fetch` 一直能按 attachmentId 现取。这个坑早有修复提交 `cfe0e651`（`fix-history-image-bubble` 分支），但拆仓时插件 `lib/` 移出、Kotlin 侧引用还原代码从未合进 main，属于同一现象第二次。
+- **判据**：`test/guards/user-bubble-images.test.js` 钉住实时帧提取图片引用、历史读 `turn.images`、`addUser` 接 refs、按引用现取缩略图并带代次丢弃旧回调；插件 `test/native-history-images.test.js` 钉住 user turn 带 `images` 引用。真机上电脑发「图片+文字」，用户气泡文字下方出现缩略图，重开会话后历史里仍在。
+- **姿势**：用户消息图片走统一口径——实时帧从 `user/message.content`、历史从 turn 的 `images` 都收敛成 `[{attachmentId, mediaType, name}]` 引用，交给 `addUser` 的 `refs` 参数，由 `buildUserRefThumbs` 按 id 现取字节、解缩略图、写会话缓存；纯文字不带 images 字段，避免 wire 膨胀。跨仓改动必须两仓都修：插件 history 带引用，APP 消费引用；拆仓后核对旧分支修复是否真的合进 main，别让代码随 `lib/` 一起搬走后失联。
+
+### §4.12 ANR 窗口回收后历史轮变成等高空白，点一下才显示
+
+- **现象**：4.0.22 上打开会话，部分历史轮显示成与原文等高的空白，点空白后该轮内容出现。用户确认点一下即恢复。
+- **根因**：`a94a3515` 加的 `recycleOutOfWindow` 把视口外的轮 block 从 View 树移除，换成等高占位，只在点击时调用 `restoreTurn` 挂回。滚动回视口不会触发恢复，于是占位一直空白。`recycledTurns` 在 `renderHistory` / `resetForSession` / `close` 都没清空，换会话后残留上一会话的 id 与 View。`HISTORY_WINDOW_TURNS` 声明后没有消费，真正的回收边界只是视口高度。守卫 `history-window.test.js` 只查常量存在与 `removeView`，没覆盖「回视口自动恢复」与「换会话清状态」，所以 4/4 绿仍漏掉这个现象。
+- **判据**：`test/guards/history-window.test.js` 钉住 `recycleTick` 同时回收远处轮并恢复视口占位，`resetForSession` 与 `close` 清 `recycledTurns` 并撤 `recycleTick`；改动后 6/6 绿，全量守卫 89/89 绿。模拟器或真机打开超大会话，回滑时原内容自动出现，无需点空白；换会话再切回不残留空白。
+- **姿势**：窗口化回收必须双向同步——滚动停下时既回收视口外轮，也恢复回到视口的占位；恢复按 `recycledTurns.keys.toList()` 遍历快照，避免 `restoreTurn` 改同一 map 触发 ConcurrentModificationException。页面重置（换会话、关页）必须清 `recycledTurns` 并撤掉待执行回调。新增优化要配行为守卫，不只查常量和单个调用，否则优化本身制造的新 UX 回归漏网。
+
 ## §5 测试与文档
 
 ### §5.1 测试里用 `fetch` 发不出自定义 `Host`

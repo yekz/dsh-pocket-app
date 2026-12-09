@@ -173,13 +173,7 @@ class NativeChatView(private val activity: Activity, private val shell: ShellAct
     private const val HISTORY_PAGE_SIZE = 3
     /** 首屏分帧渲染：一帧只建这么多轮，留时间给系统绘制，切会话不顿。 */
     private const val HISTORY_CHUNK_TURNS = 2
-    /**
-     * View 窗口上限：msgRoot 里同时挂载的历史轮 block 数量。
-     * 超大会话（287 轮）不回收会让 View 树无界增长，点页眉展开时整树 measure 超单帧预算。
-     * 窗口外的轮折叠为固定高度占位，回滑时按 tag 重新挂载，liveTurn 常驻不回收。
-     */
-    private const val HISTORY_WINDOW_TURNS = 48
-    /** 回收占位 View 的 tag 前缀，点击后恢复该轮 block。 */
+    /** 回收占位 View 的 tag，点击后恢复该轮 block。 */
     private const val TURN_RECYCLED_TAG = "native-turn-recycled"
     /** 回到底部按钮与输入框上沿的间距。 */
     private const val TO_BOTTOM_GAP_DP = 4f
@@ -450,8 +444,17 @@ class NativeChatView(private val activity: Activity, private val shell: ShellAct
   private val liveTurn: Turn? get() = renderState.liveId?.let { turnViews[it] }
   /** 被窗口回收的轮 id → 占位 View。占位保住原高度，点击后把 turn.block 重新挂回。 */
   private val recycledTurns = LinkedHashMap<String, View>()
-  /** 滚动停止 300ms 后执行一次窗口回收，连续滑动只排一次。 */
-  private val recycleTick = Runnable { recycleOutOfWindow() }
+  /** 滚动停止 300ms 后同步一次回收窗口，连续滑动只排一次。 */
+  private val recycleTick = Runnable {
+    recycleOutOfWindow()
+    restoreVisibleTurns()
+  }
+
+  /** 连续滚动只排一次；滚动停下后回收远处轮，并把回到视口的占位恢复。 */
+  private fun syncRecycledWindow() {
+    scroll.removeCallbacks(recycleTick)
+    scroll.postDelayed(recycleTick, 300L)
+  }
   /**
    * 只有新会话能改模式：DSH 的 preset 是建会话时定的，会话一旦开始就不能切。
    * 判据取「历史已装载 + 画面没有任何轮次」，有轮次就说明会话已经开始。
@@ -707,9 +710,8 @@ class NativeChatView(private val activity: Activity, private val shell: ShellAct
       if (atBottom) setStick(true) else if (scrollY < oldScrollY) setStick(false)
       // 到顶且是用户往上滑（scrollY 变小）才拉更早。补偿滚动被上面的 250ms 窗口挡掉。
       if (scrollY <= topSlopPx && scrollY < oldScrollY) loadOlderHistory()
-      // 滚动停下后回收窗口外的轮：滑动中不做，避免逐帧 measure 反而更卡。
-      scroll.removeCallbacks(recycleTick)
-      scroll.postDelayed(recycleTick, 300L)
+      // 滚动停下后同步回收窗口：滑动中不做，避免逐帧 measure 反而更卡。
+      syncRecycledWindow()
     }
 
     val bar = LinearLayout(activity).apply {
@@ -1359,6 +1361,8 @@ class NativeChatView(private val activity: Activity, private val shell: ShellAct
     removeCallbacks(flushTick)
     removeCallbacks(liveTick)
     removeCallbacks(metaTick)
+    recycledTurns.clear()
+    scroll.removeCallbacks(recycleTick)
     liveTicking = false
     stopPendingToolRows()
     flushPending = false
@@ -1483,6 +1487,8 @@ class NativeChatView(private val activity: Activity, private val shell: ShellAct
     msgRoot.removeAllViews()
     renderState.clearTurns()
     turnViews.clear()
+    recycledTurns.clear()
+    scroll.removeCallbacks(recycleTick)
     queueSnapshot = NativeQueue.Snapshot(false, emptyList())
     historyLoaded = false
     // 换会话清空标签：新会话还没读到模式前不留上一条的名字；读到后按新会话状态重算。
@@ -2242,9 +2248,16 @@ class NativeChatView(private val activity: Activity, private val shell: ShellAct
   ): Turn? {
     if (turn.optString("role") == "user") {
       val t = turn.optLong("time", 0L)
+      val refs = ArrayList<JSONObject>()
+      val images = turn.optJSONArray("images") ?: JSONArray()
+      for (i in 0 until minOf(images.length(), MAX_ATTACHMENTS)) {
+        val ref = images.optJSONObject(i) ?: continue
+        if (ref.optString("attachmentId", "").isEmpty()) continue
+        refs.add(ref)
+      }
       addUser(
         turn.optString("text"), emptyList(), if (t > 0) t else null,
-        insertIndex = insertIndex, updatePrompt = insertIndex < 0,
+        insertIndex = insertIndex, updatePrompt = insertIndex < 0, refs = refs,
       )
       return null
     }
@@ -2363,6 +2376,26 @@ class NativeChatView(private val activity: Activity, private val shell: ShellAct
       msgRoot.removeView(block)
       msgRoot.addView(placeholder, index)
       recycledTurns[id] = placeholder
+      changed = true
+    }
+    if (changed) layoutMutationAtMs = System.currentTimeMillis()
+  }
+
+  /** 回到视口的占位自动恢复：不等用户点，避免内容看起来空白。 */
+  private fun restoreVisibleTurns() {
+    if (recycledTurns.isEmpty()) return
+    val viewportPx = scroll.height
+    if (viewportPx <= 0) return
+    val bufferPx = viewportPx
+    val top = scroll.scrollY - bufferPx
+    val bottom = scroll.scrollY + viewportPx + bufferPx
+    var changed = false
+    for (id in recycledTurns.keys.toList()) {
+      val placeholder = recycledTurns[id] ?: continue
+      val placeholderTop = placeholder.top
+      val placeholderBottom = placeholderTop + placeholder.height
+      if (placeholderBottom < top || placeholderTop > bottom) continue
+      restoreTurn(id)
       changed = true
     }
     if (changed) layoutMutationAtMs = System.currentTimeMillis()
@@ -3058,7 +3091,10 @@ class NativeChatView(private val activity: Activity, private val shell: ShellAct
       return
     }
     val text = textOfContent(d.optJSONArray("content")) ?: d.optString("text", "")
-    if (text.isEmpty()) return
+    // 电脑发的图片+问号：content 里既有 text part 也有 image part。图片引用按同一帧取，
+    // 纯图片（无文字）消息也要上屏，不能因为 text 空就丢掉整帧。
+    val refs = userImageRefsFromContent(d.optJSONArray("content"))
+    if (text.isEmpty() && refs.isEmpty()) return
     // 真人发出下一句：上一轮的终态不再成立，先清掉再画气泡。
     clearEndStatus()
     // 宿主把 requestId 写成 user/message 的 source.rpcId。排队坞点发送时已画过气泡，
@@ -3071,7 +3107,24 @@ class NativeChatView(private val activity: Activity, private val shell: ShellAct
       addUser(text, pending.images)
       return
     }
-    addUser(text)
+    addUser(text, refs = refs)
+  }
+
+  /** 电脑发的图片+文字：从 user/message.content 取图片引用，只收真人消息里的图片块。 */
+  private fun userImageRefsFromContent(content: JSONArray?): List<JSONObject> {
+    if (content == null) return emptyList()
+    val out = LinkedHashMap<String, JSONObject>()
+    for (i in 0 until content.length()) {
+      val block = content.optJSONObject(i) ?: continue
+      val attachment = block.optJSONObject("attachment") ?: continue
+      val id = attachment.optString("attachmentId", "")
+      if (id.isEmpty() || out.containsKey(id)) continue
+      val image = block.optString("type", "") == "image" ||
+        attachment.optString("mediaType", "").startsWith("image/")
+      if (image) out[id] = attachment
+      if (out.size >= MAX_ATTACHMENTS) break
+    }
+    return out.values.toList()
   }
 
   /** 任务通知白名单：与 lib/native/history.mjs 的 NOTICE_META 同源，只认固定的 kind + form。 */
@@ -4944,8 +4997,8 @@ class NativeChatView(private val activity: Activity, private val shell: ShellAct
   /**
    * 用户气泡：文字在上，「时间 · 复制」紧跟文字，图片缩略图在最下，整体右对齐。
    *
-   * 图片只传刚发出去的那批 [ChatAttachment]（缩略图已解好）。历史接口只回文本，历史里的图片
-   * 不会重放，所以 [renderHistory] 调用时不传图片。
+   * [images] 传本机刚发出去、缩略图已解好的那批 [ChatAttachment]。
+   * [refs] 传电脑侧消息的 attachment 引用，按 id 现取字节；历史与实时帧都走这条。
    */
   private fun addUser(
     text: String,
@@ -4953,12 +5006,13 @@ class NativeChatView(private val activity: Activity, private val shell: ShellAct
     timeMs: Long? = null,
     insertIndex: Int = -1,
     updatePrompt: Boolean = true,
+    refs: List<JSONObject> = emptyList(),
   ): View {
     val wrap = LinearLayout(activity).apply {
       orientation = LinearLayout.VERTICAL
       gravity = Gravity.END
     }
-    if (text.isBlank() && images.isEmpty()) return wrap
+    if (text.isBlank() && images.isEmpty() && refs.isEmpty()) return wrap
     // 三条用户消息路径（历史 / 实时 / 本地确认）都经这里，提示卡在这一点更新。
     // 上滑分页插的是更早消息，不能让它把「最后一轮」覆盖成旧句。
     if (updatePrompt) setLastPrompt(text)
@@ -5005,6 +5059,11 @@ class NativeChatView(private val activity: Activity, private val shell: ShellAct
     if (images.isNotEmpty()) {
       // 缩略图单独一行，放在时间/复制行下面：塞进文字气泡里会把正文挤成窄条。
       wrap.addView(buildUserThumbs(images), LinearLayout.LayoutParams(
+        ViewGroup.LayoutParams.WRAP_CONTENT, ViewGroup.LayoutParams.WRAP_CONTENT,
+      ).apply { topMargin = Theme.dp(activity, 4f) })
+    } else if (refs.isNotEmpty()) {
+      // 来自电脑的实时帧/历史重画：只有引用没有字节，按 id 现取后画缩略图。
+      wrap.addView(buildUserRefThumbs(refs), LinearLayout.LayoutParams(
         ViewGroup.LayoutParams.WRAP_CONTENT, ViewGroup.LayoutParams.WRAP_CONTENT,
       ).apply { topMargin = Theme.dp(activity, 4f) })
     }
@@ -5057,6 +5116,67 @@ class NativeChatView(private val activity: Activity, private val shell: ShellAct
     return android.widget.HorizontalScrollView(activity).apply {
       isHorizontalScrollBarEnabled = false
       addView(row)
+    }
+  }
+
+  /**
+   * 电脑发的图片只有 attachment 引用，没有本地字节。按引用现取缩略图，复用会话图片缓存。
+   * 先画方框占位，解码后换成真实宽高比；跨会话或历史重画的旧回调按代次丢弃。
+   */
+  private fun buildUserRefThumbs(refs: List<JSONObject>): View {
+    val row = LinearLayout(activity).apply { orientation = LinearLayout.HORIZONTAL }
+    val sessionId = renderedSessionId
+    val gen = historyRenderGen
+    fun params(bitmap: Bitmap?, withGap: Boolean): LinearLayout.LayoutParams {
+      val size = bitmap?.let { thumbSize(it) }
+        ?: Pair(Theme.dp(activity, THUMB_MAX_DP), Theme.dp(activity, THUMB_MAX_DP))
+      return LinearLayout.LayoutParams(size.first, size.second).apply {
+        if (withGap) marginStart = Theme.dp(activity, 6f)
+      }
+    }
+    for ((index, ref) in refs.withIndex()) {
+      val id = ref.optString("attachmentId", "")
+      if (id.isEmpty()) continue
+      val cached = sessionThumbs[id]
+      val view = sessionThumbView(cached, "图片 " + ref.optString("name", "").ifEmpty { id.take(8) }) {
+        showUserRefImage(ref, id, gen, sessionId)
+      }
+      row.addView(view, params(cached, index > 0))
+      if (cached != null) continue
+      NativeAttachment.fetch(shell.relayPort, sessionId, ref) { dataUrl ->
+        if (dataUrl.isNullOrEmpty() || gen != historyRenderGen || !session.belongsTo(sessionId)) return@fetch
+        Thread({
+          val thumb = runCatching {
+            val bytes = Base64.decode(dataUrl.substring(dataUrl.indexOf(',') + 1), Base64.NO_WRAP)
+            decodeThumb(bytes)
+          }.getOrNull()
+          post {
+            if (gen != historyRenderGen || !session.belongsTo(sessionId) || thumb == null) return@post
+            sessionThumbs[id] = thumb
+            view.setImageBitmap(thumb)
+            view.layoutParams = params(thumb, index > 0)
+          }
+        }, "native-user-thumb").apply { isDaemon = true; start() }
+      }
+    }
+    if (row.childCount <= 1) return row
+    return android.widget.HorizontalScrollView(activity).apply {
+      isHorizontalScrollBarEnabled = false
+      addView(row)
+    }
+  }
+
+  /** 用户气泡里的图片点开看大图：按引用取清晰版，与会话查看器同一口径。 */
+  private fun showUserRefImage(ref: JSONObject, id: String, gen: Int, sessionId: String) {
+    if (!session.belongsTo(sessionId) || gen != historyRenderGen) return
+    val thumb = sessionThumbs[id] ?: return
+    NativeAttachment.fetch(shell.relayPort, sessionId, ref) { dataUrl ->
+      if (dataUrl.isNullOrEmpty() || !session.belongsTo(sessionId) || gen != historyRenderGen) return@fetch
+      val base64 = dataUrl.substring(dataUrl.indexOf(',') + 1)
+      showImageFull(ChatAttachment(
+        ref.optString("name", "").ifEmpty { id.take(8) },
+        ref.optString("mediaType", "image/png"), base64, thumb,
+      ))
     }
   }
 

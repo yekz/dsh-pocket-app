@@ -4,6 +4,7 @@
 // revealRow 的 smoothScrollTo 触发整棵测量。守卫生效点：
 // ① 分页与分帧常量常驻；② revealRow 用定点 scrollTo，不做整树平滑测量；
 // ③ 窗口回收存在且排除 liveTurn；④ 换代/滚动补偿守卫不被删。
+// 回归守卫：回收占位必须随滚动回到视口自动恢复，切会话必须清空 recycledTurns。
 import test from 'node:test';
 import assert from 'node:assert/strict';
 import { readFileSync } from 'node:fs';
@@ -43,10 +44,29 @@ test('revealRow 用定点定位，不用整树平滑滚动', () => {
 });
 
 test('窗口回收存在且排除 liveTurn', () => {
-  assert.match(KT, /HISTORY_WINDOW_TURNS\s*=\s*\d+/, '必须声明窗口大小常量');
   const recycle = functionBody('recycleOutOfWindow');
   assert.match(recycle, /liveId/, '回收必须按 liveId 排除进行中轮，liveTurn 常驻');
   assert.match(recycle, /removeView/, '窗口外轮次必须从 View 树移除');
+});
+
+test('滚动停下时同时回收远处轮并恢复回到视口的占位', () => {
+  const schedule = functionBody('syncRecycledWindow');
+  assert.match(schedule, /removeCallbacks\(recycleTick\)/, '连续滚动只排一次');
+  assert.match(schedule, /postDelayed\(recycleTick, 300L\)/, '回收与恢复在滚动停 300ms 后执行');
+  assert.match(KT, /recycleTick\s*=\s*Runnable\s*\{[\s\S]*?recycleOutOfWindow\(\)[\s\S]*?restoreVisibleTurns\(\)/, '回收回调必须同时回收远处轮并恢复视口占位');
+  const restore = functionBody('restoreVisibleTurns');
+  assert.match(restore, /recycledTurns/, '恢复必须遍历已回收占位');
+  assert.match(restore, /top|bottom/, '恢复必须按视口范围判断');
+  assert.match(restore, /restoreTurn\(id\)/, '进入视口的占位必须自动恢复，不等点击');
+});
+
+test('换会话与关页必须清空回收状态', () => {
+  const reset = functionBody('resetForSession');
+  assert.match(reset, /recycledTurns\.clear\(\)/, '换会话必须清空 recycledTurns');
+  assert.match(reset, /removeCallbacks\(recycleTick\)/, '换会话必须撤掉待执行的回收');
+  const close = functionBody('close');
+  assert.match(close, /recycledTurns\.clear\(\)/, '关页必须清空 recycledTurns');
+  assert.match(close, /removeCallbacks\(recycleTick\)/, '关页必须撤掉待执行的回收');
 });
 
 test('换代与滚动补偿守卫不被删', () => {
