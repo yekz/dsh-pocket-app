@@ -326,7 +326,7 @@ body[data-view="settings"] .topbar { display: none; }
 .lines dt { width: 28px; flex: 0 0 auto; color: var(--faint); font: 11.5px/1.9 var(--sans); }
 .lines dd { margin: 0; min-width: 0; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
 .lines dd.bad { color: var(--off); }
-/* 公网地址很长（https://d0438e6bf4e.dsh-pocket.chonghuo.vip:8443）：
+/* 公网地址很长（https://wan.example.com:8443）：
    让地址自己省略，不换行、不撑宽卡片，也不把别的东西挤走。 */
 .lines .line-url { min-width: 5ch; }
 /* 结果列：通写延迟、不通写「不通」。宽度随内容、绝不折行——它一旦换行就会

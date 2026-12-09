@@ -20,6 +20,8 @@
     "win": "tauri build --bundles nsis && node ../tools/clean-build.mjs --collect"
   },
   "dependencies": {
+    "@tauri-apps/plugin-dialog": "^2.9.0",
+    "@tauri-apps/plugin-fs": "^2.8.0",
     "@tauri-apps/plugin-updater": "^2.14.1",
     "jsqr": "^1.4.0"
   },

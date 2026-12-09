@@ -651,7 +651,7 @@ fn lan_base_classification() {
         assert!(is_lan_base(lan), "应判为内网：{lan}");
     }
     for wan in [
-        "https://d0438e6bf4e.dsh-pocket.chonghuo.vip:8443",
+        "https://wan.example.com:8443",
         "https://example.com",
         "https://8.8.8.8:443",
     ] {
@@ -3763,6 +3763,39 @@ fn desktop_capability_grants_updater_commands() {
     assert!(
         !include_str!("../capabilities/default.json").contains("updater:default"),
         "updater:default 不能放回 default.json：安卓没编译 updater 插件，构建会报 Permission updater:default not found"
+    );
+}
+
+/// 桌面平台适配层：media.pick 走 dialog 选文件、fs 只读文件。
+/// 权限只放 desktop profile，安卓壳没编译 dialog/fs 插件，放 default.json 会让构建失败。
+#[test]
+fn desktop_capability_scopes_dialog_and_fs() {
+    let desktop = include_str!("../capabilities/desktop.json");
+    let default = include_str!("../capabilities/default.json");
+    assert!(
+        desktop.contains("dialog:default") && desktop.contains("fs:allow-read-file"),
+        "capabilities/desktop.json 必须授予 dialog:default 与 fs:allow-read-file，否则桌面文件选择被 ACL 拒绝"
+    );
+    assert!(
+        !default.contains("dialog:") && !default.contains("fs:"),
+        "dialog/fs 权限不能进 default.json：安卓没编译这两个插件"
+    );
+}
+
+/// Cargo 依赖与 ACL 之外还必须在 lib.rs 注册插件，否则前端调 dialog/fs 直接失败。
+/// 注册必须带 #[cfg(desktop)]，安卓壳不注册这两个插件。
+#[test]
+fn desktop_registers_dialog_and_fs_plugins() {
+    let lib = include_str!("../src/lib.rs");
+    let at = lib.find("fn run()").expect("lib.rs 缺 run()");
+    let setup = &lib[at..];
+    assert!(
+        setup.contains("tauri_plugin_dialog::init()") && setup.contains("tauri_plugin_fs::init()"),
+        "lib.rs 必须在桌面 setup 注册 dialog 与 fs 插件"
+    );
+    assert!(
+        setup.contains("#[cfg(desktop)]"),
+        "dialog/fs 注册必须带 #[cfg(desktop)]，安卓壳不编译这两个插件"
     );
 }
 

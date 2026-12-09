@@ -12,7 +12,7 @@ export function updateUrlProblem(env = {}) {
   if (!url) {
     return (
       '构建缺少 VITE_UPDATE_URL：把 app/.env.example 复制成 app/.env 填上更新清单地址' +
-      '（例如 https://dsh-pocket.chonghuo.vip/update.json），' +
+      '（例如 https://example.com/update.json），' +
       '或用 VITE_UPDATE_URL=… npm --prefix app run build 临时给。'
     );
   }

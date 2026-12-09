@@ -17,7 +17,37 @@ import marks from './brand-marks.json';
 // 壳行为配置：抽屉初始开合 / 点会话是否收起 / profile 判定都以它为真源。
 import chromeConfig from '../shell/chrome-config.json';
 
+// 桌面平台适配层：clipboard.write 与 media.pick 不进 Rust 命令表。
+// 浏览器预览时没有 Tauri IPC，两个函数只在被调用时才用插件，不在加载期抛错。
+import { open as desktopDialogOpen } from '@tauri-apps/plugin-dialog';
+import { readFile as desktopFsReadFile } from '@tauri-apps/plugin-fs';
+
 const invoke = window.__TAURI__?.core?.invoke ?? (() => Promise.reject(new Error('不在 Tauri 里运行')));
+
+// 桌面写剪贴板只写纯文本。富内容写入不在本壳职责内，
+// 写不进去时抛给调用方提示，不静默吞掉。
+async function desktopWriteClipboard(text) {
+  const value = String(text ?? '');
+  await navigator.clipboard.writeText(value);
+}
+
+// media.pick 只读单文件。上限按原始字节判定，与安卓的 base64 字符长度口径不同：
+// 这里拿到的是磁盘文件，size 是字节；base64 只在返回时编码，不参与上限判断。
+const DESKTOP_MEDIA_MAX_BYTES = 4 * 1024 * 1024;
+async function desktopPickMedia() {
+  const filePath = await desktopDialogOpen({ multiple: false, directory: false });
+  if (!filePath) return null;
+  // 读完整文件后按字节封顶，再转 base64；大文件不进编码流程。
+  const bytes = await desktopFsReadFile(filePath, undefined);
+  if (bytes.length > DESKTOP_MEDIA_MAX_BYTES) throw new Error('文件超过 4 MB');
+  let binary = '';
+  for (const b of bytes) binary += String.fromCharCode(b);
+  return { name: filePath.split(/[\\/]/).pop() || '', data: btoa(binary), mime: '' };
+}
+
+// Kotlin 侧从原生聊天页调这些桥；桌面侧从设置页调用，签名对齐。
+window.__pocketDesktopClipboardWrite = desktopWriteClipboard;
+window.__pocketDesktopMediaPick = desktopPickMedia;
 
 // 由 app_platform + 窗口宽度解析配置 profile。信号优先级、组合器、fallback、
 // 迟滞全部读 chrome-config.json；Kotlin 侧用同一份配置走同一套规则。

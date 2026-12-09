@@ -21,6 +21,7 @@
  *     同一份内容也在 gen/ 里的实体文件中。
  *  6. proguard-dshpocket.pro：保住横屏 / 通知 JS 桥的 @JavascriptInterface 方法不被 R8 删改。
  *  7. res/drawable/ic_pocket_notify.xml：通知栏小图标（纯白铃铛剪影）。
+ *  8. build.gradle.kts 依赖块注入 CameraX + ZXing：扫码添加走原生相机预览与解码。
  */
 import { existsSync, readFileSync, writeFileSync, mkdirSync, readdirSync, rmSync } from 'node:fs';
 import { dirname, join } from 'node:path';
@@ -92,6 +93,19 @@ if (!gradle.includes('abiFilters')) {
     '    defaultConfig {',
     '    defaultConfig {\n        ndk {\n            // 真机全是 arm64；x86_64 用不到，白占体积\n            abiFilters += listOf("arm64-v8a")\n        }',
   );
+}
+
+// 扫码添加走原生 CameraX + ZXing 内嵌解码：页面那份 jsQR 在原生首屏被 WebView
+// 盖住，弹不出相机。gen 被 .gitignore 排除且 tauri android init 会重建，
+// 依赖必须在这里注入，否则每次 init 后扫码就编译不过。marker 保证幂等。
+const QR_SCAN_DEPS_MARKER = '// dsh-pocket:qr-scan-deps';
+const QR_SCAN_DEPS = `${QR_SCAN_DEPS_MARKER}
+    implementation("androidx.camera:camera-camera2:1.3.4")
+    implementation("androidx.camera:camera-lifecycle:1.3.4")
+    implementation("androidx.camera:camera-view:1.3.4")
+    implementation("com.google.zxing:core:3.5.3")`;
+if (!gradle.includes(QR_SCAN_DEPS_MARKER) && gradle.includes('dependencies {')) {
+  gradle = gradle.replace('dependencies {', `dependencies {\n${QR_SCAN_DEPS}`);
 }
 
 if (gradle !== original) {

@@ -10696,6 +10696,13 @@ pub fn run() {
             #[cfg(desktop)]
             app.handle()
                 .plugin(tauri_plugin_updater::Builder::new().build())?;
+            // 桌面平台适配层：dialog 选文件、fs 只读文件。能力与权限只在 desktop profile
+            // 声明，安卓壳走 Kotlin 自己的选择器，不注册这两个插件。
+            #[cfg(desktop)]
+            {
+                app.handle().plugin(tauri_plugin_dialog::init())?;
+                app.handle().plugin(tauri_plugin_fs::init())?;
+            }
             #[cfg(mobile)]
             let _ = app;
             Ok(())

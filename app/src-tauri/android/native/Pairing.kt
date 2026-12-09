@@ -44,7 +44,7 @@ object Pairing {
     return legacy(text)
   }
 
-  /** 旧码：`https://xxxx.dsh-pocket.chonghuo.vip/?token=…` 这类单地址链接。 */
+  /** 旧码：`https://xxxx.example.com/?token=…` 这类单地址链接。 */
   private fun legacy(text: String): Pair? {
     val uri = try {
       android.net.Uri.parse(text)

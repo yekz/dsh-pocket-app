@@ -11,6 +11,8 @@
     "main"
   ],
   "permissions": [
-    "updater:default"
+    "updater:default",
+    "dialog:default",
+    "fs:allow-read-file"
   ]
 }

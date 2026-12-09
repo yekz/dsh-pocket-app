@@ -33,6 +33,10 @@ jni = "0.21"
 # 放在默认依赖里会让它把 rustls、reqwest、minisign 整套带进安卓 so，白占安装包。
 [target.'cfg(not(target_os = "android"))'.dependencies]
 tauri-plugin-updater = "2.14.1"
+# 桌面平台适配层：clipboard.write 走浏览器 API，media.pick 用 dialog 选文件、fs 只读。
+# dialog 与 fs 只在桌面壳注册；安卓壳走 Kotlin 自己的文件选择器，不编译这两个插件。
+tauri-plugin-dialog = "2"
+tauri-plugin-fs = "2"
 tauri = { version = "2", default-features = false, features = ["unstable", "wry", "compression", "common-controls-v6", "dynamic-acl", "x11", "dbus"] }
 
 [profile.release]

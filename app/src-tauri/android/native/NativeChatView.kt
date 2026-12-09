@@ -173,6 +173,14 @@ class NativeChatView(private val activity: Activity, private val shell: ShellAct
     private const val HISTORY_PAGE_SIZE = 3
     /** 首屏分帧渲染：一帧只建这么多轮，留时间给系统绘制，切会话不顿。 */
     private const val HISTORY_CHUNK_TURNS = 2
+    /**
+     * View 窗口上限：msgRoot 里同时挂载的历史轮 block 数量。
+     * 超大会话（287 轮）不回收会让 View 树无界增长，点页眉展开时整树 measure 超单帧预算。
+     * 窗口外的轮折叠为固定高度占位，回滑时按 tag 重新挂载，liveTurn 常驻不回收。
+     */
+    private const val HISTORY_WINDOW_TURNS = 48
+    /** 回收占位 View 的 tag 前缀，点击后恢复该轮 block。 */
+    private const val TURN_RECYCLED_TAG = "native-turn-recycled"
     /** 回到底部按钮与输入框上沿的间距。 */
     private const val TO_BOTTOM_GAP_DP = 4f
     /**
@@ -440,6 +448,10 @@ class NativeChatView(private val activity: Activity, private val shell: ShellAct
   private val turnViews = LinkedHashMap<String, Turn>()
   /** 当前活动轮次的 View；读自 renderState.liveId。 */
   private val liveTurn: Turn? get() = renderState.liveId?.let { turnViews[it] }
+  /** 被窗口回收的轮 id → 占位 View。占位保住原高度，点击后把 turn.block 重新挂回。 */
+  private val recycledTurns = LinkedHashMap<String, View>()
+  /** 滚动停止 300ms 后执行一次窗口回收，连续滑动只排一次。 */
+  private val recycleTick = Runnable { recycleOutOfWindow() }
   /**
    * 只有新会话能改模式：DSH 的 preset 是建会话时定的，会话一旦开始就不能切。
    * 判据取「历史已装载 + 画面没有任何轮次」，有轮次就说明会话已经开始。
@@ -695,6 +707,9 @@ class NativeChatView(private val activity: Activity, private val shell: ShellAct
       if (atBottom) setStick(true) else if (scrollY < oldScrollY) setStick(false)
       // 到顶且是用户往上滑（scrollY 变小）才拉更早。补偿滚动被上面的 250ms 窗口挡掉。
       if (scrollY <= topSlopPx && scrollY < oldScrollY) loadOlderHistory()
+      // 滚动停下后回收窗口外的轮：滑动中不做，避免逐帧 measure 反而更卡。
+      scroll.removeCallbacks(recycleTick)
+      scroll.postDelayed(recycleTick, 300L)
     }
 
     val bar = LinearLayout(activity).apply {
@@ -2308,6 +2323,64 @@ class NativeChatView(private val activity: Activity, private val shell: ShellAct
       }
     }
     // 不加状态文案：1.2s 后清空的定时器会抹掉正在生成的「正在思考」，且翻页本就静默。
+  }
+
+  /**
+   * 窗口化回收：msgRoot 只保留窗口内的轮 block，远离视口的历史轮折叠为占位。
+   * 超大会话（287 轮）不回收会让 View 树无界增长，点页眉展开时整树 measure 超单帧预算。
+   * 占位保留原高度，滚动位置不跳；点占位把该轮 block 重新挂回。
+   * liveTurn 与已展开的轮不回收，避免打断进行中的渲染与用户正在看的内容。
+   */
+  private fun recycleOutOfWindow() {
+    if (turnViews.isEmpty()) return
+    val viewportPx = scroll.height
+    if (viewportPx <= 0) return
+    // 可见窗口上下各留一屏 buffer；buffer 内的轮不回收，回滑时不会看到空白。
+    val bufferPx = viewportPx
+    val top = scroll.scrollY - bufferPx
+    val bottom = scroll.scrollY + viewportPx + bufferPx
+    val liveId = renderState.liveId
+    var changed = false
+    for ((id, turn) in turnViews) {
+      if (id == liveId || recycledTurns.containsKey(id)) continue
+      val block = turn.block
+      if (block.parent !== msgRoot) continue
+      val index = msgRoot.indexOfChild(block)
+      if (index < 0) continue
+      val blockTop = block.top
+      val blockBottom = blockTop + block.height
+      // 与视口有交集（含 buffer）就保留。
+      if (blockBottom >= top && blockTop <= bottom) continue
+      val height = block.height
+      if (height <= 0) continue
+      val placeholder = View(activity).apply {
+        tag = TURN_RECYCLED_TAG
+        layoutParams = LinearLayout.LayoutParams(
+          ViewGroup.LayoutParams.MATCH_PARENT, height,
+        )
+        setOnClickListener { restoreTurn(id) }
+      }
+      msgRoot.removeView(block)
+      msgRoot.addView(placeholder, index)
+      recycledTurns[id] = placeholder
+      changed = true
+    }
+    if (changed) layoutMutationAtMs = System.currentTimeMillis()
+  }
+
+  /** 点占位恢复该轮：把 block 换回占位位置，清掉回收记录。 */
+  private fun restoreTurn(id: String) {
+    val turn = turnViews[id] ?: return
+    val placeholder = recycledTurns[id] ?: return
+    val index = msgRoot.indexOfChild(placeholder)
+    if (index < 0) return
+    val block = turn.block
+    msgRoot.removeView(placeholder)
+    msgRoot.addView(block, index, LinearLayout.LayoutParams(
+      ViewGroup.LayoutParams.MATCH_PARENT, ViewGroup.LayoutParams.WRAP_CONTENT,
+    ))
+    recycledTurns.remove(id)
+    layoutMutationAtMs = System.currentTimeMillis()
   }
 
   // ---- 轮次 ----
@@ -6380,7 +6453,8 @@ class NativeChatView(private val activity: Activity, private val shell: ShellAct
       scroll.getLocationOnScreen(scrollLoc)
       val topInScroll = rowLoc[1] - scrollLoc[1]
       val target = scroll.scrollY + topInScroll - Theme.dp(activity, 24f)
-      scroll.smoothScrollTo(0, if (target < 0) 0 else target)
+      // 定点定位：smoothScrollTo 会对整棵 msgRoot 做逐帧 measure，287 轮时单帧超预算弹 ANR。
+      scroll.scrollTo(0, if (target < 0) 0 else target)
     }
   }
 
