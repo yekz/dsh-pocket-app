@@ -6901,6 +6901,8 @@ fn spawn_watcher(app: AppHandle, shared: Shared) {
         // 只在本轮确实探过 active 机器时更新；换机/换线时作废重建，避免误重载。
         let mut last_active_key: Option<(String, String)> = None;
         let mut last_online: Option<bool> = None;
+        // wan_ok 首次变真的同步基线：每台机器一次，补冷启动单次同步错过的窗口。
+        let mut synced_wan: std::collections::HashSet<String> = std::collections::HashSet::new();
         loop {
             // 1 秒一跳：既能让「暂停/恢复」快速生效，也便于按台错峰。
             std::thread::sleep(Duration::from_secs(1));
@@ -7038,6 +7040,22 @@ fn spawn_watcher(app: AppHandle, shared: Shared) {
                     store_probe(&mut st, id, ls.clone(), seq);
                 }
                 next_status = st.status.clone();
+            }
+            // 事件驱动：wan_ok 首次由假变真时补一次内网地址自愈。
+            // 放在锁外执行——同步函数要发网络请求并回写地址簿，不能持 shared 锁。
+            let wan_up = wan_first_up_after_probes(&probed, &mut synced_wan);
+            if !wan_up.is_empty() {
+                let snap: Vec<Server> = {
+                    let st = shared.lock().unwrap_or_else(|e| e.into_inner());
+                    st.servers.clone()
+                };
+                for id in wan_up {
+                    if let Some(server) = snap.iter().find(|s| s.id == id) {
+                        if let Some(status) = next_status.get(&id) {
+                            startup_lan_sync_on_wan_up(&app, &shared, server, status);
+                        }
+                    }
+                }
             }
             for (id, _) in &probed {
                 let wait = shared
@@ -7668,6 +7686,35 @@ fn startup_lan_sync_new_url(old: &str, fresh: &str, status: &LineStatus) -> Opti
     Some(fresh.to_string())
 }
 
+/// 事件驱动同步的跃变判定：本轮 wan_ok 首次为真、且基线未记过的机器才触发。
+/// 冷启动单次同步会错过探活未就绪的窗口；这里在探活写回后补齐。
+/// 基线只增不减：一次会话内每台机器只触发一次，避免反复同步。
+fn wan_first_up_after_probes(
+    probed: &[(String, LineStatus)],
+    baseline: &mut std::collections::HashSet<String>,
+) -> Vec<String> {
+    let mut hit = Vec::new();
+    for (id, ls) in probed {
+        if !ls.wan_ok || baseline.contains(id) { continue; }
+        baseline.insert(id.clone());
+        hit.push(id.clone());
+    }
+    hit
+}
+
+/// 对一台机器做一次内网地址自愈：中转可达才问插件，回写成功记日志。
+/// 供冷启动单次与 wan_ok 首次变真两处共用，判据与鉴权完全同源。
+fn startup_lan_sync_on_wan_up(app: &AppHandle, shared: &Shared, server: &Server, status: &LineStatus) {
+    if !status.wan_ok || server.wan_url.trim().is_empty() || server.wan_pin.trim().is_empty() { return; }
+    let fresh = fetch_lan_url_via_relay(server, &server.wan_pin);
+    let Some(new_url) = startup_lan_sync_new_url(&server.lan_url, &fresh, status) else { return; };
+    let mut updated = server.clone();
+    updated.lan_url = new_url.clone();
+    if save_server_inner(app, shared, updated).is_ok() {
+        crate::native_log::log(format!("[startup-lan-sync] {} 内网地址已更新为 {new_url}", server.name));
+    }
+}
+
 /// 从中转线问一次插件当前内网地址。返回空串表示问不到或线路不通。
 fn fetch_lan_url_via_relay(server: &Server, pin: &str) -> String {
     let base = server.wan_url.trim();
@@ -7699,14 +7746,8 @@ fn spawn_startup_lan_config_sync(app: AppHandle, shared: Shared) {
         };
         for server in servers {
             let Some(status) = statuses.get(&server.id) else { continue };
-            if !status.wan_ok || server.wan_url.trim().is_empty() || server.wan_pin.trim().is_empty() { continue; }
-            let fresh = fetch_lan_url_via_relay(&server, &server.wan_pin);
-            let Some(new_url) = startup_lan_sync_new_url(&server.lan_url, &fresh, status) else { continue };
-            let mut updated = server.clone();
-            updated.lan_url = new_url.clone();
-            if save_server_inner(&app, &shared, updated).is_ok() {
-                crate::native_log::log(format!("[startup-lan-sync] {} 内网地址已更新为 {new_url}", server.name));
-            }
+            // 与 wan_ok 首次变真共用同一判据与写回，避免两处口径漂移。
+            startup_lan_sync_on_wan_up(&app, &shared, &server, status);
         }
     });
 }

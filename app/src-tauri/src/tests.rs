@@ -4718,16 +4718,45 @@ fn startup_lan_sync_wired_in_setup_with_relay_gate() {
         .expect("必须有独立的启动同步函数");
     let sync_tail = &lib[sync..sync + 5000];
     assert!(
-        sync_tail.contains("wan_ok"),
-        "同步函数必须按中转可达判定，不通不回写"
+        sync_tail.contains("startup_lan_sync_on_wan_up"),
+        "启动同步必须复用共用入口，避免与跃变触发两处口径漂移"
     );
+    // gate 与端点请求都抽到了共用入口，验调用链而不是函数体内联。
+    let shared_fn = lib
+        .find("fn startup_lan_sync_on_wan_up(")
+        .expect("必须有共用同步入口");
+    let shared_tail = &lib[shared_fn..shared_fn + 2000];
     assert!(
-        sync_tail.contains("NETWORK_CONFIG_PATH")
-            || sync_tail.contains("fetch_lan_url_via_relay"),
-        "同步函数必须经只读配置端点请求插件"
+        shared_tail.contains("wan_ok") && shared_tail.contains("fetch_lan_url_via_relay"),
+        "共用入口必须按中转可达判定并经只读配置端点请求插件"
     );
     assert!(
         lib.contains("token={}"),
         "同步请求必须带 PIN，走既有认证边界"
+    );
+}
+
+/// 真机 2026-12-09 复现：冷启动 1.2s 时 wan_ok 未就绪，单次同步永久错过，
+/// 地址簿 lanUrl 过时导致「拉会话失败 超时」持续刷屏。
+/// 修法选 B：探活回写里 wan_ok 首次由假变真时触发一次同步，不重试轮询。
+#[test]
+fn startup_lan_sync_triggers_on_wan_ok_first_up() {
+    let lib = include_str!("lib.rs");
+    assert!(
+        lib.contains("wan_first_up_after_probes"),
+        "必须有 wan_ok 首次变真的跃变判定函数，供事件驱动触发同步"
+    );
+    assert!(
+        lib.contains("startup_lan_sync_on_wan_up"),
+        "轮询写回后必须调用跃变触发函数，wan_ok 首次可达即同步内网地址"
+    );
+    // 单次延迟同步还在，但不再只靠它：跃变触发是主路径。
+    let sync = lib
+        .find("fn spawn_startup_lan_config_sync(")
+        .expect("启动同步函数仍在");
+    let tail = &lib[sync..sync + 6000];
+    assert!(
+        tail.contains("startup_lan_sync_on_wan_up"),
+        "同步函数必须提供可被跃变复用的入口"
     );
 }

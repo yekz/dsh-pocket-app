@@ -38,8 +38,11 @@ test('Rust Settings 含 themeColor / notifyPrefs / schemaVersion 与原子写', 
   ]) assert.ok(LIB.includes(needle), 'lib.rs 缺字段或原子写 ' + needle);
 });
 
-test('待办已登记 clipboard/dialog/fs 安全边界待验证项', () => {
-  assert.ok(TODO.includes('clipboard.write / dialog / fs 安全边界待验证'), '待办缺安全审计待验证项');
-  assert.ok(TODO.includes('路径白名单'), '待办缺路径白名单判据');
-  assert.ok(TODO.includes('4 MB'), '待办缺大小上限判据');
+test('clipboard/dialog/fs 安全边界已落地（待办完成后改验实现）', () => {
+  // 2026-12-09 已实施桌面适配层并从待办删除该条（铁律 5：做完即删）。
+  // 守卫从「待办登记」演进为「实现存在」，避免已完成项因待办删除而永久红灯。
+  const guard = readFileSync(resolve(ROOT, 'test/guards/desktop-media-adapter.test.js'), 'utf8');
+  assert.ok(guard.includes('writeText'), '桌面剪贴板纯文本写入守卫必须存在');
+  assert.ok(guard.includes('4 MB') || guard.includes('4 \\* 1024'), '文件大小上限守卫必须存在');
+  assert.ok(guard.includes('tauri:dialog') || guard.includes('dialog:default'), 'dialog/fs 权限作用域守卫必须存在');
 });
