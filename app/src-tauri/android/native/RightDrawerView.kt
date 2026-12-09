@@ -282,7 +282,7 @@ class RightDrawerView(context: Context, private val shell: ShellActions) : Frame
           val quotaSection = if (quota != null) goQuotaSection(quota) else null
           if (quotaSection != null) {
             body.addView(quotaSection)
-            body.addView(divider())
+            body.addView(divider(12f))
           }
           body.addView(creditsSection(data, totals))
         }
@@ -617,7 +617,7 @@ class RightDrawerView(context: Context, private val shell: ShellActions) : Frame
   }
 
   /** 模块之间的一条淡线。 */
-  private fun divider(): View = View(context).apply {
+  private fun divider(verticalDp: Float = 0f): View = View(context).apply {
     setBackgroundColor(p.line)
   }.also {
     it.layoutParams = LinearLayout.LayoutParams(
@@ -625,6 +625,8 @@ class RightDrawerView(context: Context, private val shell: ShellActions) : Frame
     ).apply {
       leftMargin = Theme.dp(context, 12f)
       rightMargin = Theme.dp(context, 12f)
+      topMargin = Theme.dp(context, verticalDp)
+      bottomMargin = Theme.dp(context, verticalDp)
     }
   }
 
