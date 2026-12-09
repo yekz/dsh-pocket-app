@@ -3991,6 +3991,15 @@ fn android_drawer_has_view_mode_toggle_next_to_theme() {
         glyphs.contains("class ViewMode("),
         "Glyphs 要有可翻面的网页/原生图标"
     );
+    assert!(
+        glyphs.contains("canvas.drawLine(10f * s, 19.5f * s, 14f * s, 19.5f * s, paint)"),
+        "原生态要有 HOME 指示条，不能退回看不出含义的小圆点"
+    );
+    assert!(
+        glyphs.contains("canvas.drawCircle(8.4f * s, 6.5f * s, 0.55f * s, dot)")
+            && glyphs.contains("canvas.drawCircle(10.8f * s, 6.5f * s, 0.55f * s, dot)"),
+        "网页态要有三枚标签点，和手机轮廓明显区分"
+    );
 }
 
 /// 安卓顶栏不再显示网络延时与网速：网页模式没有 App 底栏，左侧这块纯属占位。

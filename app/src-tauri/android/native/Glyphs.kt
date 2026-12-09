@@ -323,6 +323,10 @@ object Glyphs {
    * 与 [ThemeToggle] 同一套画法：两套形状各自完整，切换时整套换掉，
    * 19dp 下也能一眼认出现在在哪一侧。[isNative] 由构造方给当前模式，
    * [setMode] 只换形状；点击走壳的 toggleViewMode，本类不碰模式权威。
+   *
+   * 早先两态都是「方框 + 小圆点」，只差长宽比：19dp 下听筒横线和圆点糊成墨点，
+   * 切来切去看不出含义。现在手机带 HOME 指示条、浏览器带三枚标签点，
+   * 两态靠轮廓和内部特征双重区分，缩小到 19dp 仍可辨。
    */
   class ViewMode(
     context: Context,
@@ -339,7 +343,7 @@ object Glyphs {
       val k = size.toFloat() / 24f
       setScale(k, k)
     }
-    /** 窗口分隔线与手机听筒都先缩到像素，再和机身共用一个描边宽度。 */
+    /** 窗口顶栏分隔线与手机听筒都先缩到像素，再和机身共用一个描边宽度。 */
     private val browserBar = scaledPath("M3 9h18")
     private val earpiece = scaledPath("M10.5 5h3")
 
@@ -365,15 +369,19 @@ object Glyphs {
     override fun onDraw(canvas: Canvas) {
       val s = scaleFor(size.toFloat())
       if (isNative) {
-        // 手机：竖机身 + 听筒 + 底部圆点，和横竖屏那颗同一套机身比例。
+        // 手机：竖机身 + 听筒 + 底部 HOME 指示条，机身比例与横竖屏那颗一致。
         canvas.drawRoundRect(RectF(7f * s, 2f * s, 17f * s, 22f * s), 2f * s, 2f * s, paint)
         canvas.drawPath(earpiece, paint)
-        canvas.drawCircle(12f * s, 19f * s, 0.9f * s, dot)
+        // HOME 指示条取代原来的小圆点：一条横线比一个墨点更像手机，也不会在深色主题下糊成脏点。
+        canvas.drawLine(10f * s, 19.5f * s, 14f * s, 19.5f * s, paint)
       } else {
-        // 窗口：外框 + 顶栏分隔线 + 左上角一个点，和手机轮廓明显不同。
+        // 浏览器：外框 + 顶栏分隔线 + 左上三枚标签点，和手机轮廓明显不同。
         canvas.drawRoundRect(RectF(3f * s, 4f * s, 21f * s, 20f * s), 2f * s, 2f * s, paint)
         canvas.drawPath(browserBar, paint)
-        canvas.drawCircle(6f * s, 6.5f * s, 0.9f * s, dot)
+        // 三点横向排开是浏览器的通用记号；19dp 下每点约 1.7dp，看得见又不挤成一坨。
+        canvas.drawCircle(6f * s, 6.5f * s, 0.55f * s, dot)
+        canvas.drawCircle(8.4f * s, 6.5f * s, 0.55f * s, dot)
+        canvas.drawCircle(10.8f * s, 6.5f * s, 0.55f * s, dot)
       }
     }
   }
