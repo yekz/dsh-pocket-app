@@ -19,8 +19,8 @@ jobs:
     env:
       VITE_UPDATE_URL: https://example.com/update.json
     steps:
-      - uses: actions/checkout@v4
-      - uses: actions/setup-node@v4
+      - uses: actions/checkout@11d5960a326750d5838078e36cf38b85af677262 # v4
+      - uses: actions/setup-node@49933ea5288caeca8642d1e84afbd3f7d6820020 # v4
         with:
           node-version: 22
       # Tauri 桌面壳在 Linux 上编译需要的系统库；仅构建前端时不需要，
@@ -36,7 +36,7 @@ jobs:
         working-directory: app
         # VITE_UPDATE_URL 由 job 级 env 提供，占位地址满足校验即可（CI 不发包）。
         run: npm run build
-      - uses: dtolnay/rust-toolchain@stable
+      - uses: dtolnay/rust-toolchain@39008827e6b4319a349e9a42dfc90579dd25f1ca # stable
       - name: Run Rust unit tests
         working-directory: app/src-tauri
         run: cargo test --lib
