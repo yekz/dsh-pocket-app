@@ -41,7 +41,7 @@ async function desktopPickMedia() {
   if (!filePath) return null;
   // 读完整文件后按字节封顶，再转 base64；大文件不进编码流程。
   const bytes = await desktopFsReadFile(filePath, undefined);
-  if (bytes.length > DESKTOP_MEDIA_MAX_BYTES) throw new Error('文件超过 4 MB');
+  if (bytes.length > DESKTOP_MEDIA_MAX_BYTES) throw new Error(t('文件超过 4 MB'));
   let binary = '';
   for (const b of bytes) binary += String.fromCharCode(b);
   return { name: filePath.split(/[\\/]/).pop() || '', data: btoa(binary), mime: '' };
@@ -296,8 +296,8 @@ function headPill(s, st) {
   if (probing[s.id]) return el('span', { class: 'pill busy', text: t('探测中') });
   if (!st) return el('span', { class: 'pill', text: t('未探测') });
   // 纯链路耗时（conn）与顶栏、抽屉、设置页同一个口径；旧插件不带 conn 时退回完整请求。
-  if (st.lanOk) return linePill('内', st.lanConnMs ?? st.lanMs, 'lan');
-  if (st.wanOk) return linePill('公', st.wanConnMs ?? st.wanMs, 'wan');
+  if (st.lanOk) return linePill(t('内'), st.lanConnMs ?? st.lanMs, 'lan');
+  if (st.wanOk) return linePill(t('公'), st.wanConnMs ?? st.wanMs, 'wan');
   return el('span', { class: 'pill off', text: t('离线') });
 }
 
@@ -722,8 +722,8 @@ function seenAtOf(serverId, sessionId) {
 // 预设来自安卓 ThemeColorPrefs.COMMON_PRESETS，同一套色值。
 const THEME_COLOR_KEY = 'pocket.themeColor';
 const THEME_PRESETS = [
-  ['陶土', '#d97757'], ['靛蓝', '#3b5bdb'], ['松绿', '#1a7f37'],
-  ['紫罗兰', '#7048e8'], ['玫红', '#c2255c'],
+  [t('陶土'), '#d97757'], [t('靛蓝'), '#3b5bdb'], [t('松绿'), '#1a7f37'],
+  [t('紫罗兰'), '#7048e8'], [t('玫红'), '#c2255c'],
 ];
 function hexToRgb(hex) {
   const m = /^#?([0-9a-f]{6})$/i.exec(String(hex || '').trim());

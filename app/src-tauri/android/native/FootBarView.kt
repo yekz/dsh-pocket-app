@@ -389,13 +389,13 @@ class FootBarView(activity: Activity, private val shell: ShellActions) : FrameLa
     val task = timeline ?: todo
     val todoText = task?.let { count ->
       if (count.total <= 0) "" else if (timeline != null) {
-        if (count.completed > 0) GeneratedStrings.t("时间线 ${count.completed}/${count.total}") else GeneratedStrings.t("时间线 ${count.total}")
+        if (count.completed > 0) GeneratedStrings.t("时间线 {completed}/{total}", mapOf("completed" to count.completed.toString(), "total" to count.total.toString())) else GeneratedStrings.t("时间线 {total}", mapOf("total" to count.total.toString()))
       } else {
-        if (count.completed > 0) GeneratedStrings.t("任务 ${count.completed}/${count.total}") else GeneratedStrings.t("任务 ${count.total}")
+        if (count.completed > 0) GeneratedStrings.t("任务 {completed}/{total}", mapOf("completed" to count.completed.toString(), "total" to count.total.toString())) else GeneratedStrings.t("任务 {total}", mapOf("total" to count.total.toString()))
       }
     } ?: ""
     val agentText = agent?.let { count ->
-      if (count.total <= 0) "" else if (count.running > 0) GeneratedStrings.t("子代理 ${count.running}/${count.total}") else GeneratedStrings.t("子代理 ${count.total}")
+      if (count.total <= 0) "" else if (count.running > 0) GeneratedStrings.t("子代理 {running}/{total}", mapOf("running" to count.running.toString(), "total" to count.total.toString())) else GeneratedStrings.t("子代理 {total}", mapOf("total" to count.total.toString()))
     } ?: ""
 
     val total = task?.total ?: 0

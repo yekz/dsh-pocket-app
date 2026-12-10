@@ -704,7 +704,7 @@ class DrawerView(private val activity: Activity, private val shell: ShellActions
       }
       goalBadge.addView(
         Glyphs.Target(context, p.lan, COUNT_ICON_DP).apply {
-          contentDescription = if (goalRounds.isEmpty()) GeneratedStrings.t("目标进行中") else GeneratedStrings.t("目标进行中 第 $goalRounds 轮")
+          contentDescription = if (goalRounds.isEmpty()) GeneratedStrings.t("目标进行中") else GeneratedStrings.t("目标进行中 第 {rounds} 轮", mapOf("rounds" to goalRounds.toString()))
           importantForAccessibility = IMPORTANT_FOR_ACCESSIBILITY_YES
         },
         LinearLayout.LayoutParams(dp(COUNT_ICON_DP), dp(COUNT_ICON_DP)).apply {
@@ -795,7 +795,7 @@ class DrawerView(private val activity: Activity, private val shell: ShellActions
     return LinearLayout(context).apply {
       orientation = LinearLayout.HORIZONTAL
       gravity = Gravity.CENTER_VERTICAL
-      contentDescription = GeneratedStrings.t("子代理 ${agents.working}/${agents.total}")
+      contentDescription = GeneratedStrings.t("子代理 {working}/{total}", mapOf("working" to agents.working.toString(), "total" to agents.total.toString()))
       // 这一颗不是按钮，只是把行尾那串数字念清楚。
       importantForAccessibility = IMPORTANT_FOR_ACCESSIBILITY_YES
       addView(
@@ -934,7 +934,7 @@ class DrawerView(private val activity: Activity, private val shell: ShellActions
       row.addView(clock, wrap().apply { rightMargin = dp(14f) })
       activeTicks.add(clock to agent.startAt)
     }
-    row.contentDescription = if (waiting.isNotEmpty()) GeneratedStrings.t("${agent.label} 等你回答：$waiting") else agent.label
+    row.contentDescription = if (waiting.isNotEmpty()) GeneratedStrings.t("{agent} 等你回答：{waiting}", mapOf("agent" to agent.label.toString(), "waiting" to waiting)) else agent.label
     return row
   }
 
@@ -1427,7 +1427,7 @@ class DrawerView(private val activity: Activity, private val shell: ShellActions
   }
 
   private fun foldLabel(name: String, foldedNow: Boolean): String =
-    if (foldedNow) GeneratedStrings.t("展开 $name") else GeneratedStrings.t("收起 $name")
+    if (foldedNow) GeneratedStrings.t("展开 {name}", mapOf("name" to name)) else GeneratedStrings.t("收起 {name}", mapOf("name" to name))
 
   /**
    * 列表签名：只取会改变像素的字段。
@@ -1701,7 +1701,7 @@ class DrawerView(private val activity: Activity, private val shell: ShellActions
     hint(GeneratedStrings.t("检查中…"))
     shell.checkUpdate { result ->
       when {
-        !result.ok -> hint(GeneratedStrings.t("检查失败：${result.error.ifEmpty { "请稍后再试" }}"))
+        !result.ok -> hint(GeneratedStrings.t("检查失败：{error}", mapOf("error" to result.error.ifEmpty { "请稍后再试" })))
         result.info == null -> hint(GeneratedStrings.t("已是最新"))
         else -> {
           paintVersion()
@@ -1726,7 +1726,7 @@ class DrawerView(private val activity: Activity, private val shell: ShellActions
   private fun offlineBanner(message: String, p: Theme.Palette): TextView {
     return Theme.text(context, 12f, p.muted).apply {
       text = message
-      contentDescription = GeneratedStrings.t("连接故障：$message")
+      contentDescription = GeneratedStrings.t("连接故障：{message}", mapOf("message" to message))
       setPadding(dp(9f), dp(5f), dp(9f), dp(5f))
       maxLines = 3
       ellipsize = TextUtils.TruncateAt.END

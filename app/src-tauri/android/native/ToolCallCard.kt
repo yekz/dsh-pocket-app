@@ -374,7 +374,7 @@ internal object ToolCallCard {
         note = when {
           !answered -> GeneratedStrings.t("等待你的答复")
           selected.isEmpty() -> statusText
-          else -> GeneratedStrings.t("已选：$selected")
+          else -> GeneratedStrings.t("已选：{selected}", mapOf("selected" to selected))
         },
         statusText = statusText,
         badgeText = statusText,
@@ -402,7 +402,7 @@ internal object ToolCallCard {
     val list = rows.values.toList()
     return ToolCallCardData(
       fallbackTitle,
-      if (list.isEmpty()) GeneratedStrings.t("工具调用") else GeneratedStrings.t("${list.size} 份"),
+      if (list.isEmpty()) GeneratedStrings.t("工具调用") else GeneratedStrings.t("{count} 份", mapOf("count" to list.size.toString())),
       list,
       true,
       ToolCardKind.DELIVER,
@@ -513,7 +513,7 @@ internal object ToolCallCard {
   private fun lineWindow(value: String): String {
     val match = Regex("""^(\d+)-(\d+) of (\d+)$""").find(value.trim()) ?: return "lines: $value"
     val (from, to, total) = match.destructured
-    return GeneratedStrings.t("第 $from-$to 行，共 $total 行")
+    return GeneratedStrings.t("第 {from}-{to} 行，共 {total} 行", mapOf("from" to from.toString(), "to" to to.toString(), "total" to total.toString()))
   }
 
   /** 参数里没有 id 时从结果首句取：`started background job pty-…`、`closed terminal session pty-1`。 */
@@ -575,7 +575,7 @@ internal object ToolCallCard {
     val list = rows.values.toList()
     return ToolCallCardData(
       fallbackTitle,
-      if (list.isEmpty()) GeneratedStrings.t("工具调用") else GeneratedStrings.t("${list.count { it.status == "active" }} 在跑 · ${list.size} 个"),
+      if (list.isEmpty()) GeneratedStrings.t("工具调用") else GeneratedStrings.t("{running} 在跑 · {count} 个", mapOf("running" to list.count { it.status == "active" }.toString(), "count" to list.size.toString())),
       list,
       true,
       ToolCardKind.JOB,
@@ -589,7 +589,7 @@ internal object ToolCallCard {
     if (rows.isEmpty()) addTasks(rows, subagentRows(args))
     val list = rows.values.toList()
     val summary = if (list.isEmpty()) GeneratedStrings.t("工具调用")
-      else GeneratedStrings.t("${list.count { it.status == "active" }} 在跑 · ${list.size} 位")
+      else GeneratedStrings.t("{running} 在跑 · {count} 位", mapOf("running" to list.count { it.status == "active" }.toString(), "count" to list.size.toString()))
     return ToolCallCardData(fallbackTitle, summary, list, true, ToolCardKind.SUBAGENT)
   }
 

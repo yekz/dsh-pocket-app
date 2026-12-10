@@ -1502,6 +1502,25 @@ if (existsSync(nativeSrcDir)) {
     if (!wanted.includes(name)) rmSync(join(nativeDstDir, name), { force: true });
   }
   console.log(`[patch-android] 原生壳 Kotlin 同步完成（${wanted.length} 个文件，其中 ${copied} 个更新）`);
+  // i18n 目录按语言拆成独立 object（规避 JVM 64KB 方法上限），同样逐字同步。
+  const catSrc = join(nativeSrcDir, 'i18ncatalog');
+  const catDst = join(nativeDstDir, 'i18ncatalog');
+  if (existsSync(catSrc)) {
+    mkdirSync(catDst, { recursive: true });
+    const catWanted = readdirSync(catSrc).filter((f) => f.endsWith('.kt'));
+    let catCopied = 0;
+    for (const name of catWanted) {
+      const from = join(catSrc, name);
+      const to = join(catDst, name);
+      const body = readFileSync(from, 'utf8');
+      if (!existsSync(to) || readFileSync(to, 'utf8') !== body) { writeFileSync(to, body); catCopied += 1; }
+    }
+    for (const name of readdirSync(catDst)) {
+      if (!name.endsWith('.kt')) continue;
+      if (!catWanted.includes(name)) rmSync(join(catDst, name), { force: true });
+    }
+    console.log(`[patch-android] i18n 目录同步完成（${catWanted.length} 个文件，其中 ${catCopied} 个更新）`);
+  }
 }
 
 // ---------- 原生字面资源 ----------

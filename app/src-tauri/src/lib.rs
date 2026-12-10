@@ -43,7 +43,7 @@ fn merge_status_compat(
 impl ShellReply {
     fn parse(raw: &str) -> Self {
         let value = serde_json::from_str(raw)
-            .unwrap_or_else(|_| serde_json::json!({ "error": "统一入口回包不是合法 JSON" }));
+            .unwrap_or_else(|_| serde_json::json!({ "error": generated::i18n::t("统一入口回包不是合法 JSON", &[]) }));
         Self(value)
     }
 
@@ -63,7 +63,7 @@ impl ShellReply {
         self.0
             .as_array()
             .cloned()
-            .ok_or_else(|| "统一入口回包不是数组".to_string())
+            .ok_or_else(|| generated::i18n::t("统一入口回包不是数组", &[]))
     }
 
     /// 布尔字段：setLanCapable / setPollingPaused 回 capable / paused。
@@ -83,7 +83,7 @@ impl ShellReply {
             .get(key)
             .and_then(|v| v.as_str())
             .map(str::to_string)
-            .ok_or_else(|| format!("统一入口回包缺少 {key}"))
+            .ok_or_else(|| generated::i18n::t("统一入口回包缺少 {key}", &[("key", key)]))
     }
 
     /// 任意载荷：live / sessions / status 回的是对象，读不到时按 None 处理。
@@ -380,7 +380,7 @@ pub struct ProbeStatusPatch {
 /// 再走序号仲裁并记一格心跳，让面板（读心跳）与卡片（读 effectiveStatus）看到一致的可达性。
 fn apply_webview_fallback(st: &mut AppState, id: &str, patch: ProbeStatusPatch) -> Result<LineStatus, String> {
     if !st.servers.iter().any(|s| s.id == id) {
-        return Err("电脑不存在".to_string());
+        return Err(generated::i18n::t("电脑不存在", &[]));
     }
     let mut next = st.status.get(id).cloned().unwrap_or_default();
     next.channel = patch.channel;
@@ -506,7 +506,9 @@ impl LineStatus {
 }
 
 /// 手机没连 Wi-Fi（或没联网）时给内网写的失败原因。
-pub const LAN_NO_WIFI_NOTE: &str = "手机没连 Wi-Fi，内网连不上";
+pub fn lan_no_wifi_note() -> String {
+    generated::i18n::t("手机没连 Wi-Fi，内网连不上", &[])
+}
 
 /// 「没 Wi-Fi」这个判断的**基础**有效期。过期后照常探一次内网：
 /// 手机重新连上 Wi-Fi 时界面可能不在我们手里，只有真实探测能把线路切回来。
@@ -1213,8 +1215,8 @@ pub(crate) fn report_open_progress(app: &AppHandle, stage: &str, text: impl Into
 }
 
 fn store_path(app: &AppHandle) -> Result<PathBuf, String> {
-    let dir = app.path().app_config_dir().map_err(|e| format!("没有配置目录：{e}"))?;
-    std::fs::create_dir_all(&dir).map_err(|e| format!("建目录失败：{e}"))?;
+    let dir = app.path().app_config_dir().map_err(|e| generated::i18n::t("没有配置目录：{e}", &[("e", &e.to_string())]))?;
+    std::fs::create_dir_all(&dir).map_err(|e| generated::i18n::t("建目录失败：{e}", &[("e", &e.to_string())]))?;
     Ok(dir.join("servers.json"))
 }
 
@@ -1227,7 +1229,7 @@ fn load_servers(app: &AppHandle) -> Vec<Server> {
 fn write_servers(app: &AppHandle, servers: &[Server]) -> Result<(), String> {
     let p = store_path(app)?;
     let body = serde_json::to_string_pretty(servers).map_err(|e| e.to_string())?;
-    std::fs::write(&p, body).map_err(|e| format!("写地址簿失败：{e}"))?;
+    std::fs::write(&p, body).map_err(|e| generated::i18n::t("写地址簿失败：{e}", &[("e", &e.to_string())]))?;
     // 里面是访问密码：仅本用户可读
     #[cfg(unix)]
     {
@@ -1625,13 +1627,13 @@ fn write_settings_at(target: &PathBuf, settings: &Settings) -> Result<(), String
     let mut tmp = target.clone();
     let suffix = format!("tmp{}", std::process::id());
     tmp.set_extension(suffix);
-    std::fs::write(&tmp, body).map_err(|e| format!("写设置临时文件失败：{e}"))?;
+    std::fs::write(&tmp, body).map_err(|e| generated::i18n::t("写设置临时文件失败：{e}", &[("e", &e.to_string())]))?;
     #[cfg(unix)]
     {
         use std::os::unix::fs::PermissionsExt;
         let _ = std::fs::set_permissions(&tmp, std::fs::Permissions::from_mode(0o600));
     }
-    std::fs::rename(&tmp, target).map_err(|e| format!("替换设置文件失败：{e}"))?;
+    std::fs::rename(&tmp, target).map_err(|e| generated::i18n::t("替换设置文件失败：{e}", &[("e", &e.to_string())]))?;
     Ok(())
 }
 
@@ -1656,17 +1658,17 @@ fn why_failed(err: &ureq::Error, timeout_ms: u64) -> String {
             let raw = t.to_string();
             let low = raw.to_ascii_lowercase();
             if low.contains("timed out") || low.contains("timeout") {
-                format!("超时（{}ms 没响应）", timeout_ms)
+                generated::i18n::t("超时（{ms}ms 没响应）", &[("ms", &timeout_ms.to_string())])
             } else if low.contains("refused") {
-                "拒绝连接（服务没在这台机器上跑）".to_string()
+                generated::i18n::t("拒绝连接（服务没在这台机器上跑）", &[])
             } else if low.contains("dns") || low.contains("resolve") || low.contains("name or service") {
-                "域名解析失败".to_string()
+                generated::i18n::t("域名解析失败", &[])
             } else if low.contains("unreachable") || low.contains("no route") {
-                "网络不可达（多半不在同一个 Wi-Fi）".to_string()
+                generated::i18n::t("网络不可达（多半不在同一个 Wi-Fi）", &[])
             } else if low.contains("certificate") || low.contains("tls") || low.contains("ssl") {
-                "证书错误".to_string()
+                generated::i18n::t("证书错误", &[])
             } else if low.contains("connection reset") || low.contains("closed") {
-                "连接被中断".to_string()
+                generated::i18n::t("连接被中断", &[])
             } else {
                 raw.chars().take(80).collect()
             }
@@ -1683,7 +1685,7 @@ fn bad_status_note(code: u16, resp: ureq::Response) -> String {
     let lower = text.to_ascii_lowercase();
     if text.contains("dsh-pocket") && (text.contains("未连接") || lower.contains("no device is connected"))
     {
-        return "中转通了，但电脑端「公网访问」没开".to_string();
+        return generated::i18n::t("中转通了，但电脑端「公网访问」没开", &[]);
     }
     format!("HTTP {code}")
 }
@@ -1912,7 +1914,7 @@ pub fn probe_detail_with(base: &str, pin: &str, timeout_ms: u64) -> (bool, u64, 
         let literal = host.parse::<std::net::IpAddr>().is_ok();
         if !literal && !host.eq_ignore_ascii_case("localhost") && resolve_bounded(&host, port, PROBE_TIMEOUT_DNS_MS).is_none() {
             let ms = started.elapsed().as_millis() as u64;
-            return (false, ms, 0, "域名解析超时".to_string(), String::new());
+            return (false, ms, 0, generated::i18n::t("域名解析超时", &[]), String::new());
         }
     }
     // `?pocket-check=1` 是代理专门留的廉价探针：不转发上游、不返回首页大 HTML。
@@ -2599,7 +2601,7 @@ fn take_initial_loading(sent: &mut bool) -> bool {
 /// 壳只需要知道「最新版本号是多少、这一端该下哪个文件」。
 pub(crate) fn fetch_update_info_result() -> Result<serde_json::Value, String> {
     if UPDATE_URL.is_empty() {
-        return Err("还没配更新服务器".to_string());
+        return Err(generated::i18n::t("还没配更新服务器", &[]));
     }
     // 这里**不能**用探测那套 agent：探活要的是「到底通不通」，所以 redirects(0)，
     // 而清单地址在服务器上是一次 301（`/dsh-pocket/update.json` → `/update.json`），
@@ -2612,11 +2614,11 @@ pub(crate) fn fetch_update_info_result() -> Result<serde_json::Value, String> {
         .get(UPDATE_URL)
         .set("user-agent", concat!("dsh-pocket-app/", env!("CARGO_PKG_VERSION")))
         .call()
-        .map_err(|e| format!("取更新清单失败：{e}"))?;
-    let body = res.into_string().map_err(|e| format!("更新清单读取失败：{e}"))?;
-    let data: serde_json::Value = serde_json::from_str(&body).map_err(|e| format!("更新清单格式错误：{e}"))?;
+        .map_err(|e| generated::i18n::t("取更新清单失败：{e}", &[("e", &e.to_string())]))?;
+    let body = res.into_string().map_err(|e| generated::i18n::t("更新清单读取失败：{e}", &[("e", &e.to_string())]))?;
+    let data: serde_json::Value = serde_json::from_str(&body).map_err(|e| generated::i18n::t("更新清单格式错误：{e}", &[("e", &e.to_string())]))?;
     if !data.get("version").is_some_and(|v| v.is_string()) {
-        return Err("更新清单缺少版本号".to_string());
+        return Err(generated::i18n::t("更新清单缺少版本号", &[]));
     }
     Ok(data)
 }
@@ -2720,14 +2722,14 @@ pub(crate) fn archive_session_on_server(
     let server_id = server_id.trim();
     let session_id = session_id.trim();
     if server_id.is_empty() || session_id.is_empty() {
-        return Err("machine / session 不能为空".to_string());
+        return Err(generated::i18n::t("machine / session 不能为空", &[]));
     }
     let (servers, statuses) = {
         let st = shared.lock().unwrap_or_else(|e| e.into_inner());
         (st.servers.clone(), st.status.clone())
     };
     let Some(server) = servers.iter().find(|s| s.id == server_id) else {
-        return Err("这台电脑不在地址簿里".to_string());
+        return Err(generated::i18n::t("这台电脑不在地址簿里", &[]));
     };
     let body = serde_json::json!({ "sessionId": session_id }).to_string();
     let mut last = String::new();
@@ -2748,12 +2750,12 @@ pub(crate) fn archive_session_on_server(
             return Ok(());
         }
         if code == 401 || code == 403 || code == 429 {
-            last = format!("{channel} 需要密码或被限速（{code}）");
+            last = generated::i18n::t("{channel} 需要密码或被限速（{code}）", &[("channel", channel), ("code", &code.to_string())]);
             continue;
         }
         last = format!("{channel} HTTP {code}");
     }
-    Err(if last.is_empty() { "没有可用线路".to_string() } else { last })
+    Err(if last.is_empty() { generated::i18n::t("没有可用线路", &[]) } else { last })
 }
 
 /// 原生代码查看器：按机器 id 选线路，从插件的文件端点拉工作区内文件文本。
@@ -2768,14 +2770,14 @@ pub(crate) fn fetch_file_on_server(
     let server_id = server_id.trim();
     let path_value = path_value.trim();
     if server_id.is_empty() || path_value.is_empty() {
-        return Err("机器 / 路径 不能为空".to_string());
+        return Err(generated::i18n::t("机器 / 路径 不能为空", &[]));
     }
     let (servers, statuses) = {
         let st = shared.lock().unwrap_or_else(|e| e.into_inner());
         (st.servers.clone(), st.status.clone())
     };
     let Some(server) = servers.iter().find(|s| s.id == server_id) else {
-        return Err("这台电脑不在地址簿里".to_string());
+        return Err(generated::i18n::t("这台电脑不在地址簿里", &[]));
     };
     let mut last = String::new();
     for (channel, base, pin) in sessions_candidates(server, statuses.get(&server.id)) {
@@ -2797,17 +2799,17 @@ pub(crate) fn fetch_file_on_server(
         let code = res.status();
         if code == 200 {
             // 只回文本：二进制文件由下载端点另走 DownloadManager，不塞进 bridge。
-            return res.into_string().map_err(|e| format!("读文件回包失败：{e}"));
+            return res.into_string().map_err(|e| generated::i18n::t("读文件回包失败：{e}", &[("e", &e.to_string())]));
         }
         if code == 401 || code == 403 || code == 429 {
             // 403 通常是 path-outside-workspace：把插件的 JSON error 带回去给用户看。
             let detail = res.into_string().unwrap_or_default();
-            last = format!("{channel} 拒绝（{code}）：{}", detail.trim());
+            last = generated::i18n::t("{channel} 拒绝（{code}）：{detail}", &[("channel", channel), ("code", &code.to_string()), ("detail", detail.trim())]);
             continue;
         }
         last = format!("{channel} HTTP {code}");
     }
-    Err(if last.is_empty() { "没有可用线路".to_string() } else { last })
+    Err(if last.is_empty() { generated::i18n::t("没有可用线路", &[]) } else { last })
 }
 
 /// 原生代码查看器的 diff 取数：按机器选线路，从插件的 diff 端点取 unified 文本。
@@ -2824,7 +2826,7 @@ pub(crate) fn fetch_diff_on_server(
 ) -> Result<String, String> {
     let server_id = server_id.trim();
     if server_id.is_empty() {
-        return Err("机器不能为空".to_string());
+        return Err(generated::i18n::t("机器不能为空", &[]));
     }
     let (path_value, scope, session_id, seq, index) = (
         git_path.trim(), scope.trim(), session_id.trim(), seq.trim(), index.trim(),
@@ -2833,14 +2835,14 @@ pub(crate) fn fetch_diff_on_server(
     let is_change = session_id.len() > 0 && seq.chars().all(|c| c.is_ascii_digit())
         && index.chars().all(|c| c.is_ascii_digit()) && !seq.is_empty() && !index.is_empty();
     if !is_git && !is_change {
-        return Err("diff 坐标不完整".to_string());
+        return Err(generated::i18n::t("diff 坐标不完整", &[]));
     }
     let (servers, statuses) = {
         let st = shared.lock().unwrap_or_else(|e| e.into_inner());
         (st.servers.clone(), st.status.clone())
     };
     let Some(server) = servers.iter().find(|s| s.id == server_id) else {
-        return Err("这台电脑不在地址簿里".to_string());
+        return Err(generated::i18n::t("这台电脑不在地址簿里", &[]));
     };
     let mut last = String::new();
     for (channel, base, pin) in sessions_candidates(server, statuses.get(&server.id)) {
@@ -2861,20 +2863,20 @@ pub(crate) fn fetch_diff_on_server(
         };
         let code = res.status();
         if code == 200 {
-            let body = res.into_string().map_err(|e| format!("读 diff 回包失败：{e}"))?;
+            let body = res.into_string().map_err(|e| generated::i18n::t("读 diff 回包失败：{e}", &[("e", &e.to_string())]))?;
             let doc: serde_json::Value = serde_json::from_str(&body)
-                .map_err(|e| format!("diff 回包不是 JSON：{e}"))?;
+                .map_err(|e| generated::i18n::t("diff 回包不是 JSON：{e}", &[("e", &e.to_string())]))?;
             // 端点 404 时回 JSON {error:...}，没有 text：按「无 diff」处理，不报错打断预览。
             return Ok(doc.get("text").and_then(|v| v.as_str()).unwrap_or("").to_string());
         }
         if code == 401 || code == 403 || code == 429 {
             let detail = res.into_string().unwrap_or_default();
-            last = format!("{channel} 拒绝（{code}）：{}", detail.trim());
+            last = generated::i18n::t("{channel} 拒绝（{code}）：{detail}", &[("channel", channel), ("code", &code.to_string()), ("detail", detail.trim())]);
             continue;
         }
         last = format!("{channel} HTTP {code}");
     }
-    Err(if last.is_empty() { "没有可用线路".to_string() } else { last })
+    Err(if last.is_empty() { generated::i18n::t("没有可用线路", &[]) } else { last })
 }
 
 /// 建会话地址：同样带 `?token=<PIN>`，走代理统一鉴权，不新增免认证入口。
@@ -2894,14 +2896,14 @@ pub(crate) fn new_session_on_server(
     let server_id = server_id.trim();
     let workspace_id = workspace_id.trim();
     if server_id.is_empty() || workspace_id.is_empty() {
-        return Err("机器 / 工作区 不能为空".to_string());
+        return Err(generated::i18n::t("机器 / 工作区 不能为空", &[]));
     }
     let (servers, statuses) = {
         let st = shared.lock().unwrap_or_else(|e| e.into_inner());
         (st.servers.clone(), st.status.clone())
     };
     let Some(server) = servers.iter().find(|s| s.id == server_id) else {
-        return Err("这台电脑不在地址簿里".to_string());
+        return Err(generated::i18n::t("这台电脑不在地址簿里", &[]));
     };
     // 模式由用户在新建浮窗里选；没带就交给宿主默认 preset，保持旧行为。
     let mut payload = serde_json::json!({ "workspaceId": workspace_id });
@@ -2927,15 +2929,15 @@ pub(crate) fn new_session_on_server(
         let code = res.status();
         if code != 200 {
             if code == 401 || code == 403 || code == 429 {
-                last = format!("{channel} 需要密码或被限速（{code}）");
+                last = generated::i18n::t("{channel} 需要密码或被限速（{code}）", &[("channel", channel), ("code", &code.to_string())]);
             } else {
                 last = format!("{channel} HTTP {code}");
             }
             continue;
         }
-        let text = res.into_string().map_err(|e| format!("读建会话回包失败：{e}"))?;
+        let text = res.into_string().map_err(|e| generated::i18n::t("读建会话回包失败：{e}", &[("e", &e.to_string())]))?;
         let value: serde_json::Value = serde_json::from_str(&text)
-            .map_err(|_| "建会话回包不是合法 JSON".to_string())?;
+            .map_err(|_| generated::i18n::t("建会话回包不是合法 JSON", &[]))?;
         if value.get("ok") == Some(&serde_json::Value::Bool(true)) {
             if let Some(id) = value.get("sessionId").and_then(|v| v.as_str()) {
                 if !id.trim().is_empty() {
@@ -2945,12 +2947,12 @@ pub(crate) fn new_session_on_server(
                     return Ok((id.to_string(), title.trim().to_string()));
                 }
             }
-            last = format!("{channel} 宿主没有回会话 id");
+            last = generated::i18n::t("{channel} 宿主没有回会话 id", &[("channel", channel)]);
             continue;
         }
-        last = format!("{channel} 建会话失败：{}", value.get("error").and_then(|v| v.as_str()).unwrap_or("未知错误"));
+        last = generated::i18n::t("{channel} 建会话失败：{error}", &[("channel", channel), ("error", value.get("error").and_then(|v| v.as_str()).unwrap_or("未知错误"))]);
     }
-    Err(if last.is_empty() { "没有可用线路".to_string() } else { last })
+    Err(if last.is_empty() { generated::i18n::t("没有可用线路", &[]) } else { last })
 }
 
 /// 订阅推流的地址：同样带 `?token=<PIN>`。SSE 是长连接，PIN 只在建连时校验一次。
@@ -3161,7 +3163,7 @@ fn write_sessions_cache(
 ) -> Result<(), String> {
     let p = sessions_cache_path(app)?;
     let body = serde_json::to_string_pretty(cache).map_err(|e| e.to_string())?;
-    std::fs::write(&p, body).map_err(|e| format!("写会话缓存失败：{e}"))?;
+    std::fs::write(&p, body).map_err(|e| generated::i18n::t("写会话缓存失败：{e}", &[("e", &e.to_string())]))?;
     // 里面有项目路径与会话标题：仅本用户可读（与地址簿同一惯例）。
     #[cfg(unix)]
     {
@@ -3206,7 +3208,7 @@ fn load_credits_cache(app: &AppHandle) -> serde_json::Value {
 fn write_credits_cache(app: &AppHandle, payload: &serde_json::Value) -> Result<(), String> {
     let p = credits_cache_path(app)?;
     let body = serde_json::to_string_pretty(payload).map_err(|e| e.to_string())?;
-    std::fs::write(&p, body).map_err(|e| format!("写积分缓存失败：{e}"))?;
+    std::fs::write(&p, body).map_err(|e| generated::i18n::t("写积分缓存失败：{e}", &[("e", &e.to_string())]))?;
     #[cfg(unix)]
     {
         use std::os::unix::fs::PermissionsExt;
@@ -3446,7 +3448,7 @@ fn fetch_sessions(channel: &str, base: &str, pin: &str, timeout_ms: u64) -> Resu
             && !host.eq_ignore_ascii_case("localhost")
             && resolve_bounded(&host, port, timeout_ms.min(PROBE_TIMEOUT_DNS_MS)).is_none()
         {
-            return Err((0, format!("{line} 线路域名解析超时")));
+            return Err((0, generated::i18n::t("{line} 线路域名解析超时", &[("line", &line)])));
         }
     }
     let agent = build_probe_agent(timeout_ms);
@@ -3459,20 +3461,21 @@ fn fetch_sessions(channel: &str, base: &str, pin: &str, timeout_ms: u64) -> Resu
     // 404 是个特殊信号：线路是通的，但这台电脑的插件还没有会话推送接口（版本旧）。
     // 说清楚比让用户以为「没会话」有用——升级插件后抽屉里才会出现它。
     if code == 404 {
-        return Err((404, format!(
-            "{line} 线路通了，但这台电脑的插件还没有会话推送接口；把它的 dsh-pocket 插件升级到 0.3.63 以上"
+        return Err((404, generated::i18n::t(
+            "{line} 线路通了，但这台电脑的插件还没有会话推送接口；把它的 dsh-pocket 插件升级到 0.3.63 以上",
+            &[("line", &line)],
         )));
     }
     // 401/429：密码不对，或者刚被代理的限速锁住。调用方要据此进入冷却，
     // 否则后台轮询会一直拿错密码去试，把 IP 锁死在「尝试次数过多」上。
     if code == 401 || code == 403 || code == 429 {
-        return Err((code, format!("{line} 线路要求密码：密码可能已更新，或被多次尝试临时锁定")));
+        return Err((code, generated::i18n::t("{line} 线路要求密码：密码可能已更新，或被多次尝试临时锁定", &[("line", &line)])));
     }
     if code >= 400 {
-        return Err((code, format!("{line} 线路回了 {code}")));
+        return Err((code, generated::i18n::t("{line} 线路回了 {code}", &[("line", &line), ("code", &code.to_string())])));
     }
-    let body = res.into_string().map_err(|e| (0, format!("读快照失败：{e}")))?;
-    serde_json::from_str(&body).map_err(|e| (0, format!("快照不是合法 JSON：{e}")))
+    let body = res.into_string().map_err(|e| (0, generated::i18n::t("读快照失败：{e}", &[("e", &e.to_string())])))?;
+    serde_json::from_str(&body).map_err(|e| (0, generated::i18n::t("快照不是合法 JSON：{e}", &[("e", &e.to_string())])))
 }
 
 /// 一条线路的读取进度：只报「正试哪台机器的哪条线」，不猜这条线通不通。
@@ -3511,7 +3514,7 @@ fn collect_server_entry(
                 line,
                 None,
                 cached,
-                Some(format!("密码不对或刚被临时锁定，{left} 秒后自动重试；也可以现在在设置里改掉密码")),
+                Some(generated::i18n::t("密码不对或刚被临时锁定，{left} 秒后自动重试；也可以现在在设置里改掉密码", &[("left", &left.to_string())])),
             ),
             hold_until,
         );
@@ -4012,18 +4015,19 @@ fn fetch_artifacts(channel: &str, base: &str, pin: &str, session: &str) -> Resul
     let line = line_label(line::LineId::parse(channel));
     // 旧插件没有产物端点：线路是通的，只是版本旧。说清楚比「没产物」有用。
     if code == 404 {
-        return Err((404, format!(
-            "{line} 线路通了，但这台电脑的插件没有产物端点；把 dsh-pocket 插件升级到最新版"
+        return Err((404, generated::i18n::t(
+            "{line} 线路通了，但这台电脑的插件没有产物端点；把 dsh-pocket 插件升级到最新版",
+            &[("line", &line)],
         )));
     }
     if code == 401 || code == 403 || code == 429 {
-        return Err((code, format!("{line} 线路要求密码：密码可能已更新，或被多次尝试临时锁定")));
+        return Err((code, generated::i18n::t("{line} 线路要求密码：密码可能已更新，或被多次尝试临时锁定", &[("line", &line)])));
     }
     if code >= 400 {
-        return Err((code, format!("{line} 线路回了 {code}")));
+        return Err((code, generated::i18n::t("{line} 线路回了 {code}", &[("line", &line), ("code", &code.to_string())])));
     }
-    let body = res.into_string().map_err(|e| (0, format!("读产物快照失败：{e}")))?;
-    serde_json::from_str(&body).map_err(|e| (0, format!("产物快照不是合法 JSON：{e}")))
+    let body = res.into_string().map_err(|e| (0, generated::i18n::t("读产物快照失败：{e}", &[("e", &e.to_string())])))?;
+    serde_json::from_str(&body).map_err(|e| (0, generated::i18n::t("产物快照不是合法 JSON：{e}", &[("e", &e.to_string())])))
 }
 
 /// 一台机器的产物行。快照里只取 artifacts 数组（generatedAt 每帧都变，不进 diff）。
@@ -4085,7 +4089,7 @@ fn collect_artifacts(shared: &Shared) -> serde_json::Value {
         if let Some(until) = holds.get(&server.id) {
             if *until > now {
                 let left = (*until - now).as_secs().max(1);
-                entries.push(artifact_entry_json(server, Some(format!("密码不对或刚被临时锁定，{left} 秒后自动重试")), None));
+                entries.push(artifact_entry_json(server, Some(generated::i18n::t("密码不对或刚被临时锁定，{left} 秒后自动重试", &[("left", &left.to_string())])), None));
                 continue;
             }
         }
@@ -4354,18 +4358,19 @@ fn fetch_credits(channel: &str, base: &str, pin: &str) -> Result<serde_json::Val
     let line = line_label(line::LineId::parse(channel));
     // 旧插件没有积分端点：线路是通的，只是版本旧。说清楚比「没积分」有用。
     if code == 404 {
-        return Err((404, format!(
-            "{line} 线路通了，但这台电脑的插件没有积分端点；把 dsh-pocket 插件升级到最新版"
+        return Err((404, generated::i18n::t(
+            "{line} 线路通了，但这台电脑的插件没有积分端点；把 dsh-pocket 插件升级到最新版",
+            &[("line", &line)],
         )));
     }
     if code == 401 || code == 403 || code == 429 {
-        return Err((code, format!("{line} 线路要求密码：密码可能已更新，或被多次尝试临时锁定")));
+        return Err((code, generated::i18n::t("{line} 线路要求密码：密码可能已更新，或被多次尝试临时锁定", &[("line", &line)])));
     }
     if code >= 400 {
-        return Err((code, format!("{line} 线路回了 {code}")));
+        return Err((code, generated::i18n::t("{line} 线路回了 {code}", &[("line", &line), ("code", &code.to_string())])));
     }
-    let body = res.into_string().map_err(|e| (0, format!("读积分快照失败：{e}")))?;
-    serde_json::from_str(&body).map_err(|e| (0, format!("积分快照不是合法 JSON：{e}")))
+    let body = res.into_string().map_err(|e| (0, generated::i18n::t("读积分快照失败：{e}", &[("e", &e.to_string())])))?;
+    serde_json::from_str(&body).map_err(|e| (0, generated::i18n::t("积分快照不是合法 JSON：{e}", &[("e", &e.to_string())])))
 }
 
 /// 一台机器的积分行。快照里的 `at` 每轮都变，签名时单独去掉（见 [`credits_signature`]）。
@@ -4421,7 +4426,7 @@ fn collect_credits(shared: &Shared) -> serde_json::Value {
         if let Some(until) = holds.get(&server.id) {
             if *until > now {
                 let left = (*until - now).as_secs().max(1);
-                entries.push(credits_entry_json(server, Some(format!("密码不对或刚被临时锁定，{left} 秒后自动重试")), None));
+                entries.push(credits_entry_json(server, Some(generated::i18n::t("密码不对或刚被临时锁定，{left} 秒后自动重试", &[("left", &left.to_string())])), None));
                 continue;
             }
         }
@@ -4787,7 +4792,7 @@ pub(crate) fn open_session_inner(
     workspace: &str,
 ) -> Result<(), String> {
     if session_id.trim().is_empty() {
-        return Err("会话 id 不能为空".into());
+        return Err(generated::i18n::t("会话 id 不能为空", &[]));
     }
     let (label, pending_key, channel) = {
         let st = shared.lock().unwrap_or_else(|e| e.into_inner());
@@ -4796,7 +4801,7 @@ pub(crate) fn open_session_inner(
             .iter()
             .find(|s| s.id == id)
             .cloned()
-            .ok_or_else(|| "电脑不存在".to_string())?;
+                    .ok_or_else(|| generated::i18n::t("电脑不存在", &[]))?;
         let channel = st
             .status
             .get(&server.id)
@@ -4853,7 +4858,7 @@ pub(crate) fn open_session_inner(
                 // 同一台电脑、页面就在眼前：不导航，直接注入点开。进度层只留一句就走。
                 // 会话换了，导航权威与产物订阅 gen 仍要跟着换。
                 sync_nav_target_for_injected_session(shared, id, session_id, workspace, channel);
-                report_open_progress(&app, "open", "页面已在当前电脑上，直接点开会话…");
+                report_open_progress(&app, "open", generated::i18n::t("页面已在当前电脑上，直接点开会话…", &[]));
                 let _ = view.eval(&open_session_js(session_id, workspace));
                 return Ok(());
             }
@@ -4873,7 +4878,7 @@ pub(crate) fn open_session_inner(
     {
         let mut navigated = false;
         connect_to(app, shared.clone(), id, None, false, false, Some(&mut navigated), Some((session_id, workspace)))
-            .map_err(|e| format!("打开这条会话失败：{e}"))?;
+            .map_err(|e| generated::i18n::t("打开这条会话失败：{e}", &[("e", &e.to_string())]))?;
         // 只有「没导航」时页面加载才会缺这一跳，需要自己消费待办。
         // 导航了就交给新页的 on_page_load——那里已经 eval 了 open_session_js。
         // 不能用 page_on_relay(app) 重查：导航异步，返回时页面可能已经变成回环口，
@@ -4885,7 +4890,7 @@ pub(crate) fn open_session_inner(
                     .get_webview_window("main")
                     .or_else(|| app.webview_windows().values().next().cloned())
                 {
-                    report_open_progress(&app, "open", "正在点开会话…");
+                    report_open_progress(&app, "open", generated::i18n::t("正在点开会话…", &[]));
                     let _ = view.eval(&open_session_js(session_id, workspace));
                 }
             }
@@ -4909,7 +4914,7 @@ pub(crate) fn new_session_inner(
     _agent_preset: Option<&str>,
 ) -> Result<(String, String), String> {
     if workspace_id.trim().is_empty() {
-        return Err("工作区 id 不能为空".into());
+        return Err(generated::i18n::t("工作区 id 不能为空", &[]));
     }
     // 原生模式导航被抑制，页面不会加载，待办永远没人消费（桥却回 ok）。
     // 这里直接按机器选线 POST 到插件端点，让宿主建会话并返回 id。
@@ -4917,7 +4922,7 @@ pub(crate) fn new_session_inner(
     {
         if SUPPRESS_WEB_NAV.load(Ordering::Relaxed) {
             return new_session_on_server(shared, id, workspace_id, _agent_preset)
-                .map_err(|e| format!("新建会话失败：{e}"));
+                .map_err(|e| generated::i18n::t("新建会话失败：{e}", &[("e", &e.to_string())]));
         }
     }
     let (label, pending_key, _machine) = {
@@ -4927,7 +4932,7 @@ pub(crate) fn new_session_inner(
             .iter()
             .find(|s| s.id == id)
             .cloned()
-            .ok_or_else(|| "电脑不存在".to_string())?;
+            .ok_or_else(|| generated::i18n::t("电脑不存在", &[]))?;
         let channel = st
             .status
             .get(&server.id)
@@ -4988,7 +4993,7 @@ pub(crate) fn new_session_inner(
     {
         let mut navigated = false;
         connect_to(app, shared.clone(), id, None, false, false, Some(&mut navigated), None)
-            .map_err(|e| format!("新建会话失败：{e}"))?;
+            .map_err(|e| generated::i18n::t("新建会话失败：{e}", &[("e", &e.to_string())]))?;
         // 同 open_session_inner：只有没导航才自己消费待办；导航了交给 on_page_load。
         if !navigated {
             let dropped = shared.lock().unwrap_or_else(|e| e.into_inner()).pending_sessions.remove(&pending_key);
@@ -4997,7 +5002,7 @@ pub(crate) fn new_session_inner(
                     .get_webview_window("main")
                     .or_else(|| app.webview_windows().values().next().cloned())
                 {
-                    report_open_progress(&app, "open", "正在新建会话…");
+                    report_open_progress(&app, "open", generated::i18n::t("正在新建会话…", &[]));
                     let _ = view.eval(&new_session_js(workspace_id));
                 }
             }
@@ -5022,14 +5027,14 @@ pub(crate) fn notify_set_inner(
             .servers
             .iter()
             .find(|s| s.id == id)
-            .cloned()
-            .ok_or_else(|| "电脑不存在".to_string())?;
+        .cloned()
+        .ok_or_else(|| generated::i18n::t("电脑不存在", &[]))?;
         (server, st.status.get(id).cloned())
     };
     let (channel, base, pin) = sessions_candidates(&server, status.as_ref())
         .into_iter()
         .next()
-        .ok_or_else(|| "这台电脑还没填地址或密码".to_string())?;
+        .ok_or_else(|| generated::i18n::t("这台电脑还没填地址或密码", &[]))?;
     // 线路名只从 LineId 取：以前按 lan/else 二分，relay 与 tailcat 都被叫成「公网」。
     let line = line_label(line::LineId::parse(channel));
     let url = format!(
@@ -5046,14 +5051,14 @@ pub(crate) fn notify_set_inner(
         .post(&url))
         .set("content-type", "application/json")
         .send_string(&body.to_string())
-        .map_err(|e| format!("{line}线路不通：{}", why_failed(&e, SESSIONS_TIMEOUT_MS)))?;
+        .map_err(|e| generated::i18n::t("{line}线路不通：{reason}", &[("line", &line), ("reason", &why_failed(&e, SESSIONS_TIMEOUT_MS))]))?;
     let code = res.status();
     if code >= 400 {
-        return Err(format!("{line}线路回了 {code}"));
+        return Err(generated::i18n::t("{line}线路回了 {code}", &[("line", &line), ("code", &code.to_string())]));
     }
-    let text = res.into_string().map_err(|e| format!("读回包失败：{e}"))?;
+    let text = res.into_string().map_err(|e| generated::i18n::t("读回包失败：{e}", &[("e", &e.to_string())]))?;
     let value: serde_json::Value =
-        serde_json::from_str(&text).map_err(|_| "回包不是合法 JSON".to_string())?;
+        serde_json::from_str(&text).map_err(|_| generated::i18n::t("回包不是合法 JSON", &[]))?;
     let enabled = value
         .get("value")
         .and_then(|v| v.get("notifyEnabled"))
@@ -5094,14 +5099,14 @@ pub(crate) fn notify_set_kind_inner(
             .servers
             .iter()
             .find(|s| s.id == id)
-            .cloned()
-            .ok_or_else(|| "电脑不存在".to_string())?;
+        .cloned()
+        .ok_or_else(|| generated::i18n::t("电脑不存在", &[]))?;
         (server, st.status.get(id).cloned())
     };
     let (channel, base, pin) = sessions_candidates(&server, status.as_ref())
         .into_iter()
         .next()
-        .ok_or_else(|| "这台电脑还没填地址或密码".to_string())?;
+        .ok_or_else(|| generated::i18n::t("这台电脑还没填地址或密码", &[]))?;
     // 线路名只从 LineId 取：以前按 lan/else 二分，relay 与 tailcat 都被叫成「公网」。
     let line = line_label(line::LineId::parse(channel));
     let url = format!(
@@ -5118,14 +5123,14 @@ pub(crate) fn notify_set_kind_inner(
         .post(&url))
         .set("content-type", "application/json")
         .send_string(&body.to_string())
-        .map_err(|e| format!("{line}线路不通：{}", why_failed(&e, SESSIONS_TIMEOUT_MS)))?;
+        .map_err(|e| generated::i18n::t("{line}线路不通：{reason}", &[("line", &line), ("reason", &why_failed(&e, SESSIONS_TIMEOUT_MS))]))?;
     let code = res.status();
     if code >= 400 {
-        return Err(format!("{line}线路回了 {code}"));
+        return Err(generated::i18n::t("{line}线路回了 {code}", &[("line", &line), ("code", &code.to_string())]));
     }
-    let text = res.into_string().map_err(|e| format!("读回包失败：{e}"))?;
+    let text = res.into_string().map_err(|e| generated::i18n::t("读回包失败：{e}", &[("e", &e.to_string())]))?;
     let value: serde_json::Value =
-        serde_json::from_str(&text).map_err(|_| "回包不是合法 JSON".to_string())?;
+        serde_json::from_str(&text).map_err(|_| generated::i18n::t("回包不是合法 JSON", &[]))?;
     let enabled = value
         .get("value")
         .and_then(|v| v.get("on"))
@@ -5806,7 +5811,7 @@ fn enter_overview(app: &AppHandle, shared: &Shared) -> Result<Vec<String>, Strin
         plan_overview_cells(&[], &payload, &[], OVERVIEW_MAX)
     };
     if cells.is_empty() {
-        return Err("现在没有进行中的会话".to_string());
+        return Err(generated::i18n::t("现在没有进行中的会话", &[]));
     }
     let (cols, _) = grid_shape(cells.len());
     {
@@ -5873,10 +5878,10 @@ fn close_overview_cell(app: &AppHandle, shared: &Shared, label: &str) -> Result<
         )
     };
     let Some(cell) = cell else {
-        return Err("这个分区不在全览里".to_string());
+        return Err(generated::i18n::t("这个分区不在全览里", &[]));
     };
     if !can_close_cell(&cell, &snapshot) {
-        return Err("会话还在进行中，等它结束再关".to_string());
+        return Err(generated::i18n::t("会话还在进行中，等它结束再关", &[]));
     }
     {
         let mut st = shared.lock().unwrap_or_else(|e| e.into_inner());
@@ -5963,7 +5968,7 @@ fn overview_resize(
         (overview_labels(&st.overview), st.overview_edges.clone())
     };
     if labels.is_empty() {
-        return Err("当前不在会话全览".to_string());
+        return Err(generated::i18n::t("当前不在会话全览", &[]));
     }
     let (cols, _) = grid_shape(labels.len());
     edges = effective_split_edges(&edges, cols);
@@ -5984,7 +5989,7 @@ fn overview_resize(
 #[cfg(mobile)]
 #[tauri::command]
 fn overview_all(_app: AppHandle, _state: tauri::State<Shared>) -> Result<Vec<String>, String> {
-    Err("手机上没有会话全览".to_string())
+    Err(generated::i18n::t("手机上没有会话全览", &[]))
 }
 
 #[cfg(mobile)]
@@ -6011,7 +6016,7 @@ fn overview_resize(
     _index: usize,
     _fraction: f64,
 ) -> Result<serde_json::Value, String> {
-    Err("手机上没有会话全览".to_string())
+    Err(generated::i18n::t("手机上没有会话全览", &[]))
 }
 
 
@@ -6028,7 +6033,7 @@ fn set_split_bounds(app: &AppHandle, labels: &[String], edges: &[f64]) -> Result
         return Ok(());
     }
     let shared = app.try_state::<Shared>().map(|s| s.inner().clone())
-        .ok_or_else(|| "找不到共享状态".to_string())?;
+        .ok_or_else(|| generated::i18n::t("找不到共享状态", &[]))?;
     let (sx, sy, sw, sh) = stage_rect(app, &shared);
     let cells = split_bounds(
         sw,
@@ -6039,9 +6044,9 @@ fn set_split_bounds(app: &AppHandle, labels: &[String], edges: &[f64]) -> Result
     for (label, (x, y, w, h)) in labels.iter().zip(cells) {
         let Some(view) = app.get_webview(label) else { continue };
         view.set_position(LogicalPosition::new(sx + x, sy + y))
-            .map_err(|e| format!("分屏定位失败：{e}"))?;
+            .map_err(|e| generated::i18n::t("分屏定位失败：{e}", &[("e", &e.to_string())]))?;
         view.set_size(LogicalSize::new(w, h))
-            .map_err(|e| format!("分屏改尺寸失败：{e}"))?;
+            .map_err(|e| generated::i18n::t("分屏改尺寸失败：{e}", &[("e", &e.to_string())]))?;
         if shell_context_blocks(&shared) {
             let _ = view.hide();
         } else {
@@ -6231,7 +6236,7 @@ fn activate_view(app: &AppHandle, shared: &Shared, label: &str) -> Result<(), St
     hide_views(app);
     let view = app
         .get_webview(label)
-        .ok_or_else(|| "窗口还没准备好".to_string())?;
+        .ok_or_else(|| generated::i18n::t("窗口还没准备好", &[]))?;
     // 已有页面再次激活时也要重铺到会话区：本地壳的抽屉可能开合过，
     // stage 矩形会变；不重铺就会盖住竖条与抽屉。
     let (sx, sy, sw, sh) = stage_rect(app, shared);
@@ -6462,12 +6467,12 @@ fn open_view_labeled(
         let webview = app
             .get_webview_window("main")
             .or_else(|| app.webview_windows().values().next().cloned())
-            .ok_or_else(|| "找不到主窗口".to_string())?;
+            .ok_or_else(|| generated::i18n::t("找不到主窗口", &[]))?;
         if SUPPRESS_WEB_NAV.load(Ordering::Relaxed) {
             crate::native_log::log("原生模式：已登记导航权威，跳过网页加载");
             return Ok(());
         }
-        let target = Url::parse(url).map_err(|e| format!("地址不合法：{e}"))?;
+        let target = Url::parse(url).map_err(|e| generated::i18n::t("地址不合法：{e}", &[("e", &e.to_string())]))?;
         if let Err(e) = webview.navigate(target) {
             eprintln!("navigate failed: {e}");
         }
@@ -6552,7 +6557,7 @@ fn enter_split(app: &AppHandle, shared: &Shared) -> Result<Vec<String>, String> 
         (st.servers.clone(), st.status.clone())
     };
     if servers.is_empty() {
-        return Err("还没有添加电脑".to_string());
+        return Err(generated::i18n::t("还没有添加电脑", &[]));
     }
     let picked: Vec<(String, String, String)> = servers
         .iter()
@@ -6574,7 +6579,7 @@ fn enter_split(app: &AppHandle, shared: &Shared) -> Result<Vec<String>, String> 
         })
         .collect();
     if picked.is_empty() {
-        return Err("这些电脑都还没有填地址".to_string());
+        return Err(generated::i18n::t("这些电脑都还没有填地址", &[]));
     }
 
     // 先把分屏表写好：`open_view` 新建页面时靠它判断「这一格属于分屏」，
@@ -6703,15 +6708,15 @@ pub(crate) fn note_nav_failure(
         match failed {
             line::LineId::Lan => {
                 ls.lan_ok = false;
-                ls.lan_note = "导航 503".into();
+                ls.lan_note = generated::i18n::t("导航 503", &[]);
             }
             line::LineId::Relay => {
                 ls.wan_ok = false;
-                ls.wan_note = "导航 503".into();
+                ls.wan_note = generated::i18n::t("导航 503", &[]);
             }
             line::LineId::Tailcat => {
                 ls.tailcat_ok = false;
-                ls.tailcat_note = "导航 503".into();
+                ls.tailcat_note = generated::i18n::t("导航 503", &[]);
             }
         }
         decision
@@ -6766,7 +6771,7 @@ pub(crate) fn connect_to(
 ) -> Result<String, String> {
     let server = {
         let st = shared.lock().unwrap_or_else(|e| e.into_inner());
-        st.servers.iter().find(|s| s.id == id).cloned().ok_or_else(|| "电脑不存在".to_string())?
+        st.servers.iter().find(|s| s.id == id).cloned().ok_or_else(|| generated::i18n::t("电脑不存在", &[]))?
     };
 
     // 打开会话（probe_lines = false）不重新选线：状态里已经有结论，直接沿用现在这条。
@@ -6805,9 +6810,9 @@ pub(crate) fn connect_to(
     };
 
     // 每一步都往界面推一句：探测最长 3 秒，用户必须知道「现在在等什么」。
-    notify("start", format!("正在连接「{}」…", server.name));
+    notify("start", generated::i18n::t("正在连接「{name}」…", &[("name", &server.name)]));
     if probe_lines {
-        report_open_progress(&app, "probe", "探测线路：内网 / 中转 / Tailcat");
+        report_open_progress(&app, "probe", generated::i18n::t("探测线路：内网 / 中转 / Tailcat", &[]));
     } else {
         // 打开会话这条路不探测：线路刚测过、密码刚验过，再问一遍就是白等一次往返。
         let label = channel
@@ -6815,7 +6820,7 @@ pub(crate) fn connect_to(
             .and_then(line::LineId::parse)
             .map(|l| l.label())
             .unwrap_or_else(|| generated::i18n::t("已知线路", &[]));
-        report_open_progress(&app, "connect", format!("当前网络：{label}"));
+        report_open_progress(&app, "connect", generated::i18n::t("当前网络：{label}", &[("label", &label)]));
     }
 
     // 「打开」改前最坏要串三刀、每刀 3 秒：探内网 3s → 验本线路密码 3s →
@@ -6941,21 +6946,21 @@ pub(crate) fn connect_to(
         st.status.get(id).map(|s| s.tailcat_base.clone()).unwrap_or_default()
     };
     let (mut chosen, mut url) = match channel.as_deref() {
-        Some(c) => (c.to_string(), view_entry(&server, c, &tailcat_base).ok_or_else(|| format!("没有配置{}地址", line_label(line::LineId::parse(c))))?),
+        Some(c) => (c.to_string(), view_entry(&server, c, &tailcat_base).ok_or_else(|| generated::i18n::t("没有配置{line}地址", &[("line", &line_label(line::LineId::parse(c)))]))?),
         None => {
             let mut picked = None;
             if want_probe_lan {
                 if !lan_capable {
                     // 手机走蜂窝/离线：内网一定不可达，别让用户白等 3 秒超时
-                    notify("lan-fail", "没连 Wi-Fi，直接走公网…".into());
+                    notify("lan-fail", generated::i18n::t("没连 Wi-Fi，直接走公网…", &[]));
                 } else {
-                    notify("lan", "正在探测内网…".into());
-                    report_open_progress(&app, "probe", "正在探测内网…");
+                    notify("lan", generated::i18n::t("正在探测内网…", &[]));
+                    report_open_progress(&app, "probe", generated::i18n::t("正在探测内网…", &[]));
                     if lan_probe.0 {
                         picked = Some(("lan".to_string(), lan_probe.1));
                     } else {
-                        notify("lan-fail", "内网不通，改试公网…".into());
-                        report_open_progress(&app, "probe", "内网不通，改试公网…");
+                        notify("lan-fail", generated::i18n::t("内网不通，改试公网…", &[]));
+                        report_open_progress(&app, "probe", generated::i18n::t("内网不通，改试公网…", &[]));
                     }
                 }
             }
@@ -6984,16 +6989,16 @@ pub(crate) fn connect_to(
                     match default_line_without_probe(lan_capable_now, has_lan, has_wan) {
                         Some("lan") => {
                             let url = view_entry(&server, "lan", &tailcat_base).unwrap();
-                            notify("lan", "线路还没探到，先按内网打开…".into());
+                            notify("lan", generated::i18n::t("线路还没探到，先按内网打开…", &[]));
                             ("lan".to_string(), url)
                         }
                         Some("wan") => {
                             let url = view_entry(&server, "wan", &tailcat_base).unwrap();
-                            notify("wan", "正在探测公网…".into());
-                            report_open_progress(&app, "probe", "正在探测公网…");
+                            notify("wan", generated::i18n::t("正在探测公网…", &[]));
+                            report_open_progress(&app, "probe", generated::i18n::t("正在探测公网…", &[]));
                             ("wan".to_string(), url)
                         }
-                        _ => return Err("这台电脑没有可用的地址".to_string()),
+                        _ => return Err(generated::i18n::t("这台电脑没有可用的地址", &[])),
                     }
                 }
             }
@@ -7009,22 +7014,22 @@ pub(crate) fn connect_to(
         let other_label = line::LineId::parse(other).map_or_else(|| generated::i18n::t("另一条线", &[]), |l| l.label());
         match (view_entry(&server, other, &tailcat_base), pin_of(other)) {
             (Some(other_url), Some(true)) if !deadline_hit => {
-                notify("open", format!("这条线的密码变了，改走{other_label}…"));
-                report_open_progress(&app, "pin", format!("这条线的密码变了，改走{other_label}…"));
+                notify("open", generated::i18n::t("这条线的密码变了，改走{other_label}…", &[("other_label", &other_label)]));
+                report_open_progress(&app, "pin", generated::i18n::t("这条线的密码变了，改走{other_label}…", &[("other_label", &other_label)]));
                 chosen = other.to_string();
                 url = other_url;
             }
             _ => {
-                return Err(format!(
-                    "「{}」的访问密码变了。在电脑上打开 DSH Pocket 设置页，重新扫码更新这台电脑。",
-                    server.name
+                return Err(generated::i18n::t(
+                    "「{name}」的访问密码变了。在电脑上打开 DSH Pocket 设置页，重新扫码更新这台电脑。",
+                    &[("name", &server.name)],
                 ));
             }
         }
     }
-    notify("open", format!("正在打开（{}）…", line_label(line::LineId::parse(&chosen))));
+    notify("open", generated::i18n::t("正在打开（{line}）…", &[("line", &line_label(line::LineId::parse(&chosen)))]));
     report_open_progress(&app, "pin",
-        format!("访问密码已通过（{}）", line_label(line::LineId::parse(&chosen))),
+        generated::i18n::t("访问密码已通过（{line}）", &[("line", &line_label(line::LineId::parse(&chosen)))]),
     );
     // 横屏要把布局写死在 URL 里，否则首帧会按窄视口回落成手机版
     //（用户看到「电脑版变手机版」）。
@@ -7126,7 +7131,7 @@ pub(crate) fn connect_to(
             shell_api::shell_emit(crate::shell_config::event::KIND_NAV, &serde_json::Value::Object(nav));
         }
     }
-    report_open_progress(&app, "switch", format!("切到「{}」，正在换转发目标", server.name));
+    report_open_progress(&app, "switch", generated::i18n::t("切到「{name}」，正在换转发目标", &[("name", &server.name)]));
     emit_status_if_changed(&app, &shared);
     // 页面停在回环口时，「换线不重载」只对同一台电脑成立：换线只是把中继的转发目标
     // 换成这台电脑的另一条线路，后端还是同一个，SSE / WebSocket 自己重连，会话视图
@@ -7138,14 +7143,18 @@ pub(crate) fn connect_to(
         // 把目标地址一起写出来：中继端口没送到时会静默退回真实线路，页面照样打开，
         // 只是整页绕过中继（插件缓存不命中、换网要重载）。有这行一眼能看出开的是哪条地址。
         let where_to = host_port_of(&url).map(|(h, p)| format!("{h}:{p}")).unwrap_or_else(|| url.clone());
-        let verb = if same_machine { "打开" } else { "换电脑，重新载入" };
-        report_open_progress(&app, "navigate", format!("{verb}「{}」的页面…（{where_to}）", server.name));
+        let verb = if same_machine {
+            generated::i18n::t("打开", &[])
+        } else {
+            generated::i18n::t("换电脑，重新载入", &[])
+        };
+        report_open_progress(&app, "navigate", generated::i18n::t("{verb}「{name}」的页面…（{where_to}）", &[("verb", &verb), ("name", &server.name), ("where_to", &where_to)]));
         open_view(app, &shared, id, &chosen, &url)?;
         if let Some(flag) = did_navigate { *flag = true; }
     } else {
         // 已经停在回环口：不导航，页面自己换数据源。这一步没有「加载页面」，
         // 直接收尾，进度层不留在屏幕上等一件不会发生的事。
-        report_open_progress(&app, "done", "页面已在中继上，只换线路");
+        report_open_progress(&app, "done", generated::i18n::t("页面已在中继上，只换线路", &[]));
     }
 
     // 页面由 Rust 侧直接挂上（桌面端是独立 webview），前端不需要再跳转
@@ -7455,10 +7464,10 @@ fn save_server(app: AppHandle, state: tauri::State<Shared>, server: Server) -> R
     // S2：业务真源在 shell.saveServer 分支，桌面不再直连 save_server_inner。
     // app/state 仍要收：Tauri 命令签名固定，且桥未安装时统一入口会回结构化 error。
     let _ = (&app, &state);
-    let params = serde_json::to_string(&server).map_err(|e| format!("参数序列化失败：{e}"))?;
+    let params = serde_json::to_string(&server).map_err(|e| generated::i18n::t("参数序列化失败：{e}", &[("e", &e.to_string())]))?;
     let reply = ShellReply::parse(&shell_api::shell_dispatch("shell.saveServer", &params));
     let values = reply.into_array()?;
-    serde_json::from_value(serde_json::Value::Array(values)).map_err(|e| format!("服务器列表解析失败：{e}"))
+    serde_json::from_value(serde_json::Value::Array(values)).map_err(|e| generated::i18n::t("服务器列表解析失败：{e}", &[("e", &e.to_string())]))
 }
 
 /// `save_server` 的实体，理由同 [`open_session_inner`]：原生设置页与 IPC 共用一条。
@@ -7498,7 +7507,7 @@ fn delete_server(app: AppHandle, state: tauri::State<Shared>, id: String) -> Res
     let params = serde_json::json!({ "id": id }).to_string();
     let reply = ShellReply::parse(&shell_api::shell_dispatch("shell.deleteServer", &params));
     let values = reply.into_array()?;
-    serde_json::from_value(serde_json::Value::Array(values)).map_err(|e| format!("服务器列表解析失败：{e}"))
+    serde_json::from_value(serde_json::Value::Array(values)).map_err(|e| generated::i18n::t("服务器列表解析失败：{e}", &[("e", &e.to_string())]))
 }
 
 /// `delete_server` 的实体，理由同 [`open_session_inner`]。
@@ -7606,7 +7615,7 @@ pub(crate) fn set_view_mode_inner(app: &AppHandle, mode: &str) -> Result<String,
     let written = write_settings(app, &settings);
     let (effective, emit) = view_mode_write_outcome(&written, &settings.view_mode, &disk_current);
     if !emit {
-        return Err(written.err().unwrap_or_else(|| "写视图模式失败".to_string()));
+        return Err(written.err().unwrap_or_else(|| generated::i18n::t("写视图模式失败", &[])));
     }
     // 模式是跨三栏（Kotlin 顶/底/右 + 本地页前端）的共享状态。写完权威立刻广播,
     // 订阅者据此刷新自己的视图，不再各自读过期快照/镜像。
@@ -7700,8 +7709,8 @@ fn fetch_text(url: String, timeout_ms: Option<u64>) -> Result<String, String> {
         .get(&url)
         .set("user-agent", "DSH-Pocket-App")
         .call()
-        .map_err(|e| format!("拉取失败：{e}"))?;
-    res.into_string().map_err(|e| format!("读取失败：{e}"))
+        .map_err(|e| generated::i18n::t("拉取失败：{e}", &[("e", &e.to_string())]))?;
+    res.into_string().map_err(|e| generated::i18n::t("读取失败：{e}", &[("e", &e.to_string())]))
 }
 
 /// 系统打开链接的唯一实现：Android 上是 ACTION_VIEW（.apk 会先下载再拉起安装器）。
@@ -7714,7 +7723,7 @@ fn open_external_inner(app: &AppHandle, url: &str) -> Result<(), String> {
     use tauri_plugin_opener::OpenerExt;
     app.opener()
         .open_url(url.to_string(), None::<&str>)
-        .map_err(|e| format!("打不开链接：{e}"))
+        .map_err(|e| generated::i18n::t("打不开链接：{e}", &[("e", &e.to_string())]))
 }
 
 /// 交给系统打开链接（前端 `invoke('open_external')` 入口）。
@@ -7804,7 +7813,7 @@ fn probe_now(app: AppHandle, state: tauri::State<Shared>, id: String) -> Result<
             .iter()
             .find(|s| s.id == id)
             .cloned()
-            .ok_or_else(|| "电脑不存在".to_string())?
+            .ok_or_else(|| generated::i18n::t("电脑不存在", &[]))?
     };
     // 与看门狗 / connect 保持一致：界面说没 Wi-Fi 也只信 capability_ttl 这么久，
     // 过期后仍要真探一次。改前这里读原始布尔，手动「重新探测」在省电期内会一直跳过内网。
@@ -8156,7 +8165,7 @@ fn split_resize(
         (st.split.clone(), st.split_edges.clone())
     };
     if labels.is_empty() {
-        return Err("当前不在分屏".to_string());
+        return Err(generated::i18n::t("当前不在分屏", &[]));
     }
     edges = effective_split_edges(&edges, labels.len());
     if index >= edges.len() {
@@ -8178,7 +8187,7 @@ fn split_resize(
 #[cfg(mobile)]
 #[tauri::command]
 fn split_all(_app: AppHandle, _state: tauri::State<Shared>) -> Result<Vec<String>, String> {
-    Err("手机上没有分屏".to_string())
+    Err(generated::i18n::t("手机上没有分屏", &[]))
 }
 
 #[cfg(mobile)]
@@ -8205,7 +8214,7 @@ fn split_resize(
     _index: usize,
     _fraction: f64,
 ) -> Result<serde_json::Value, String> {
-    Err("手机上没有分屏".to_string())
+    Err(generated::i18n::t("手机上没有分屏", &[]))
 }
 
 /// 本地壳报告会话区矩形。桌面端竖条/抽屉/底栏留在本地页，
@@ -8342,7 +8351,7 @@ fn toggle_remote_sidebar(app: AppHandle, state: tauri::State<'_, Shared>, side: 
     let js = format!(
         "(function(){{try{{var f={hook};return typeof f==='function'?!!f():false;}}catch(e){{return false;}}}})()",
     );
-    view.eval(&js).map_err(|e| format!("远程侧栏切换失败：{e}"))?;
+    view.eval(&js).map_err(|e| generated::i18n::t("远程侧栏切换失败：{e}", &[("e", &e.to_string())]))?;
     Ok(true)
 }
 
@@ -8407,7 +8416,7 @@ fn meta_line(channel: &str, st: Option<&LineStatus>) -> String {
     let known = ms > 0 && !switching;
     // 数值与单位之间不留空格：顶栏一行窄，`16ms` 才不挤。
     let text = if switching {
-        "切换中".to_string()
+        generated::i18n::t("切换中", &[])
     } else if known {
         format!("{ms}ms")
     } else {
@@ -8557,8 +8566,9 @@ stroke=\"currentColor\" stroke-width=\"1.7\" stroke-linecap=\"round\" stroke-lin
 
     // 全览格底栏的「关闭分区」：图片按钮（内联 SVG），点它走 dshpocket://close-cell，
     // 由子 webview 的 on_navigation 拦下交给 close_overview_cell；进行中时钩子把它禁用。
+    let close_label = generated::i18n::t("关闭分区", &[]);
     let close_btn = format!(
-        "<a class=\"gear cell-close\" id=\"__pocket_cell_close\" href=\"{}\" title=\"关闭分区\" aria-label=\"关闭分区\" aria-disabled=\"true\">\
+        "<a class=\"gear cell-close\" id=\"__pocket_cell_close\" href=\"{}\" title=\"{close_label}\" aria-label=\"{close_label}\" aria-disabled=\"true\">\
 <svg width=\"15\" height=\"15\" viewBox=\"0 0 24 24\" fill=\"none\" stroke=\"currentColor\" \
 stroke-width=\"1.7\" stroke-linecap=\"round\" stroke-linejoin=\"round\"><path d=\"M6 6l12 12M18 6L6 18\"/></svg></a>",
         format!("dshpocket://close-cell?label={}", esc_attr(cell_label)),
@@ -8566,9 +8576,10 @@ stroke-width=\"1.7\" stroke-linecap=\"round\" stroke-linejoin=\"round\"><path d=
 
     // 布局退出键：只在分屏 / 全览格的底栏出现（CSS 按 data-pocket-* 切）。
     // href 带格子 label；会话 id 由注入脚本在点击那一刻补上，不能在这里烘死。
+    let grid_label_text = generated::i18n::t("退出分屏", &[]);
     let grid_btn = format!(
         "<a class=\"gear grid-exit\" id=\"__pocket_grid_exit\" data-grid-label=\"{}\" \
-href=\"dshpocket://exit-grid?label={}\" title=\"退出分屏\" aria-label=\"退出分屏\">\
+href=\"dshpocket://exit-grid?label={}\" title=\"{grid_label_text}\" aria-label=\"{grid_label_text}\">\
 <svg width=\"15\" height=\"15\" viewBox=\"0 0 24 24\" fill=\"none\" stroke=\"currentColor\" \
 stroke-width=\"1.7\" stroke-linecap=\"round\" stroke-linejoin=\"round\">\
 <path d=\"M9 4H4v5M15 4h5v5M9 20H4v-5M15 20h5v-5\"/></svg></a>",
@@ -8576,14 +8587,17 @@ stroke-width=\"1.7\" stroke-linecap=\"round\" stroke-linejoin=\"round\">\
         esc_attr(grid_label),
     );
 
+    let workspace_label = generated::i18n::t("工作区", &[]);
+    let sidebar_label = generated::i18n::t("侧边栏", &[]);
+    let rightbar_label = generated::i18n::t("右侧栏", &[]);
     let html = format!(
         "<div class=\"pbl\">\
-<button class=\"gear\" id=\"__pocket_drawer_btn\" type=\"button\" title=\"工作区\" aria-label=\"工作区\">{drawer}</button>\
-<button class=\"gear\" id=\"__pocket_menu\" type=\"button\" title=\"侧边栏\" aria-label=\"侧边栏\">{menu}</button></div>\
+<button class=\"gear\" id=\"__pocket_drawer_btn\" type=\"button\" title=\"{workspace_label}\" aria-label=\"{workspace_label}\">{drawer}</button>\
+<button class=\"gear\" id=\"__pocket_menu\" type=\"button\" title=\"{sidebar_label}\" aria-label=\"{sidebar_label}\">{menu}</button></div>\
 {live}\
 <div class=\"pbr\">\
 {grid}{close}\
-<button class=\"gear\" id=\"__pocket_right\" type=\"button\" title=\"右侧栏\" aria-label=\"右侧栏\">{panel}</button></div>",
+<button class=\"gear\" id=\"__pocket_right\" type=\"button\" title=\"{rightbar_label}\" aria-label=\"{rightbar_label}\">{panel}</button></div>",
         drawer = drawer_icon,
         menu = menu,
         panel = panel,
@@ -8668,6 +8682,11 @@ stroke-width=\"1.7\" stroke-linecap=\"round\" stroke-linejoin=\"round\">\
     let sessions_lit = serde_json::to_string(snapshot)
         .unwrap_or_else(|_| "{\"at\":0,\"servers\":[]}".into());
     let update_lit = serde_json::to_string(update).unwrap_or_else(|_| "null".into());
+    let translation_table: std::collections::BTreeMap<&str, String> = REMOTE_I18N_KEYS
+        .iter()
+        .map(|key| (*key, generated::i18n::t(key, &[])))
+        .collect();
+    let i18n_lit = serde_json::to_string(&translation_table).unwrap_or_else(|_| "{}".into());
     let facade = REMOTE_FACADE_JS
         .replace("__UPDATE_INFO__", &update_lit)
         .replace("__LINKS__", &links_lit)
@@ -8698,6 +8717,7 @@ stroke-width=\"1.7\" stroke-linecap=\"round\" stroke-linejoin=\"round\">\
         .replace("__PLATFORM_LIT__", &platform_lit)
         .replace("__NAME_LIT__", &name_lit)
         .replace("__FACADE__", &facade)
+        .replace("__I18N__", &i18n_lit)
         .replace("__SHARED_DRAWER_JS__", &drawer_js)
         .replace("__PIN__", &pin_lit)
         .replace("__DESKTOP__", if cfg!(desktop) { "true" } else { "false" })
@@ -8790,6 +8810,171 @@ const POLYFILL_JS: &str = include_str!("webview-polyfill.js");
 /// 文件与 app/src/main.js 共用一份，格式校验在 test/guards/brand-marks.test.js。
 const BRAND_MARKS: &str = include_str!("../../src/brand-marks.json");
 
+const REMOTE_I18N_KEYS: &[&str] = &[
+    "OpenCode Go 额度",
+    "diff 回包不是 JSON：{e}",
+    "diff 坐标不完整",
+    "machine / session 不能为空",
+    "{channel} 宿主没有回会话 id",
+    "{channel} 建会话失败：{error}",
+    "{channel} 拒绝（{code}）：{detail}",
+    "{channel} 需要密码或被限速（{code}）",
+    "{count} 个",
+    "{count} 渠道",
+    "{count} 项",
+    "{line} 线路回了 {code}",
+    "{line} 线路域名解析超时",
+    "{line} 线路要求密码：密码可能已更新，或被多次尝试临时锁定",
+    "{line}线路不通：{reason}",
+    "{line}线路回了 {code}",
+    "{name} 线路诊断\\n{detail}",
+    "{verb}「{name}」的页面…（{where_to}）",
+    "中转通了，但电脑端「公网访问」没开",
+    "临期",
+    "临期 {count}",
+    "交付",
+    "产物",
+    "产物快照不是合法 JSON：{e}",
+    "任务 0·{id}",
+    "任务 {count}",
+    "会话 id 不能为空",
+    "会话产物",
+    "会话还在进行中，等它结束再关",
+    "侧边栏",
+    "公网",
+    "关闭分区",
+    "内网",
+    "内网 {lanMs}ms · 公网 {wanMs}ms",
+    "内网不通，改试公网…",
+    "写会话缓存失败：{e}",
+    "写地址簿失败：{e}",
+    "写积分缓存失败：{e}",
+    "写视图模式失败",
+    "写设置临时文件失败：{e}",
+    "分屏定位失败：{e}",
+    "分屏改尺寸失败：{e}",
+    "切到「{name}」，正在换转发目标",
+    "切换中",
+    "切换到横屏",
+    "切换到竖屏",
+    "参数序列化失败：{e}",
+    "发现新版本",
+    "取更新清单失败：{e}",
+    "另一台电脑",
+    "另一条线",
+    "右侧栏",
+    "回包不是合法 JSON",
+    "地址不合法：{e}",
+    "域名解析失败",
+    "域名解析超时",
+    "子代理 {count}",
+    "密码不对或刚被临时锁定，{left} 秒后自动重试",
+    "密码不对或刚被临时锁定，{left} 秒后自动重试；也可以现在在设置里改掉密码",
+    "导航 503",
+    "展开右侧栏",
+    "工作区",
+    "工作区 id 不能为空",
+    "已是最新版本",
+    "已知线路",
+    "建会话回包不是合法 JSON",
+    "建目录失败：{e}",
+    "当前 {current} → 最新 {latest}",
+    "当前不在会话全览",
+    "当前不在分屏",
+    "当前网络：{label}",
+    "快照不是合法 JSON：{e}",
+    "总积分",
+    "手机上没有会话全览",
+    "手机上没有分屏",
+    "手机没连 Wi-Fi，内网连不上",
+    "打不开链接：{e}",
+    "打开",
+    "打开右侧边栏",
+    "打开这条会话失败：{e}",
+    "找不到主窗口",
+    "找不到共享状态",
+    "拉取失败：{e}",
+    "拒绝连接（服务没在这台机器上跑）",
+    "换电脑，重新载入",
+    "探测线路：内网 / 中转 / Tailcat",
+    "插件正在读取积分，稍等会自动刷新。",
+    "收起右侧栏",
+    "收起右侧边栏",
+    "改动 {counts}",
+    "新建会话失败：{e}",
+    "暂无产物",
+    "更新清单格式错误：{e}",
+    "更新清单缺少版本号",
+    "更新清单读取失败：{e}",
+    "替换设置文件失败：{e}",
+    "月度额度已用 {percent}%",
+    "服务器列表解析失败：{e}",
+    "未命名渠道",
+    "本包积分模块还没加载完，或插件版本过旧。",
+    "机器 / 工作区 不能为空",
+    "机器 / 路径 不能为空",
+    "机器不能为空",
+    "横屏模式（电脑版页面）：点此切回竖屏",
+    "正在切到「{name}」…",
+    "正在打开（{line}）…",
+    "正在探测公网…",
+    "正在探测内网…",
+    "正在新建会话…",
+    "正在检查更新…",
+    "正在点开会话…",
+    "正在连接「{name}」…",
+    "没有可显示的账号",
+    "没有可用线路",
+    "没有配置{line}地址",
+    "没有配置目录：{e}",
+    "没连 Wi-Fi，直接走公网…",
+    "清单里没有这一端的安装包",
+    "现在没有进行中的会话",
+    "电脑不存在",
+    "积分",
+    "积分快照不是合法 JSON：{e}",
+    "稍后",
+    "窗口还没准备好",
+    "立即更新",
+    "竖屏模式：点此切横屏并使用电脑版页面",
+    "线路",
+    "线路还没探到，先按内网打开…",
+    "统一入口回包不是合法 JSON",
+    "统一入口回包不是数组",
+    "统一入口回包缺少 {key}",
+    "网络不可达（多半不在同一个 Wi-Fi）",
+    "访问密码已通过（{line}）",
+    "证书错误",
+    "读 diff 回包失败：{e}",
+    "读产物快照失败：{e}",
+    "读取失败：{e}",
+    "读回包失败：{e}",
+    "读建会话回包失败：{e}",
+    "读快照失败：{e}",
+    "读文件回包失败：{e}",
+    "读积分快照失败：{e}",
+    "账号",
+    "超时（{ms}ms 没响应）",
+    "还没有添加电脑",
+    "还没有读到积分数据。",
+    "还没配更新服务器",
+    "这个分区不在全览里",
+    "这些电脑都还没有填地址",
+    "这台电脑",
+    "这台电脑不在地址簿里",
+    "这台电脑没有可用的地址",
+    "这台电脑还没填地址或密码",
+    "这条线的密码变了，改走{other_label}…",
+    "这次的更新清单里没有写变更说明。",
+    "远程侧栏切换失败：{e}",
+    "连接被中断",
+    "退出分屏",
+    "限流",
+    "页面已加载，正在等插件就绪…",
+    "页面已在中继上，只换线路",
+    "页面已在当前电脑上，直接点开会话…",
+    "页面已打开",
+];
 /// 注入到远程页面的脚本（webview.eval 直接执行，所以这里就是普通 JS，不是字符串字面量）。
 const INJECT_JS: &str = r#"
 (function () {
@@ -9011,13 +9196,13 @@ const INJECT_JS: &str = r#"
     if (rightbarOpen()) {
       // 收起必须点官方那颗「收起右侧边栏」：它同时撤销浮层标记和列折叠。
       // 拿「打开」当开关用不行——浮层标记会留下，面板继续全屏盖着会话页。
-      if (!clickLabel(['收起右侧边栏', '收起右侧栏'])) {
+      if (!clickLabel([__pocketT('收起右侧边栏'), __pocketT('收起右侧栏')])) {
         // 兜底：它结构上就是个遮罩，Esc 是这类浮层的通用关闭手势。
         document.dispatchEvent(new KeyboardEvent('keydown', { key: 'Escape', code: 'Escape', bubbles: true }));
       }
-    } else if (!clickLabel(['打开右侧边栏', '展开右侧栏'])) {
+    } else if (!clickLabel([__pocketT('打开右侧边栏'), __pocketT('展开右侧栏')])) {
       // 打开那颗没找到时，仍试一次收起那颗：有的布局只有一颗开关按钮。
-      clickLabel(['收起右侧边栏', '收起右侧栏']);
+      clickLabel([__pocketT('收起右侧边栏'), __pocketT('收起右侧栏')]);
     }
   });
 
@@ -9115,7 +9300,7 @@ const INJECT_JS: &str = r#"
     var aRun = agents ? agents.running | 0 : 0;
     var note = '';
     if (!data) note = '!' + (status || 'net');
-    else if (!tTotal && !aTotal) note = '任务 0·' + String(data.sessionId || sid || '').slice(-6);
+    else if (!tTotal && !aTotal) note = __pocketT('任务 0·{id}', { id: String(data.sessionId || sid || '').slice(-6) });
     var sig = note + '|' + tTotal + '|' + tDone + '|' + aTotal + '|' + aRun;
     if (sig === liveSig) return; // 没变就不动 DOM：每 4s 改文本会让安卓的排版一直重算
     liveSig = sig;
@@ -9126,13 +9311,13 @@ const INJECT_JS: &str = r#"
     liveBox.removeAttribute('hidden');
     if (tTotal) {
       liveTodo.removeAttribute('hidden');
-      liveTodo.textContent = '任务 ' + (tDone ? tDone + '/' + tTotal : String(tTotal));
+      liveTodo.textContent = __pocketT('任务 {count}', { count: tDone ? tDone + '/' + tTotal : String(tTotal) });
     } else {
       liveTodo.setAttribute('hidden', '');
     }
     if (aTotal) {
       liveAgent.removeAttribute('hidden');
-      liveAgent.textContent = '子代理 ' + (aRun ? aRun + '/' + aTotal : String(aTotal));
+      liveAgent.textContent = __pocketT('子代理 {count}', { count: aRun ? aRun + '/' + aTotal : String(aTotal) });
       if (aRun) liveAgent.className = 'pbc-i run';
       else liveAgent.className = 'pbc-i';
     } else {
@@ -9250,6 +9435,11 @@ const INJECT_JS: &str = r#"
     });
   }
 
+  // 远程页拿不到 ESM 的 t()；把翻译结果按 key 烘成局部表，供共享抽屉的 dk() 读取。
+  window.__pocketT = function (key) {
+    var table = __I18N__;
+    return Object.prototype.hasOwnProperty.call(table, key) ? table[key] : key;
+  };
   // 共享抽屉真源：本地页 import 的是 app/src/drawer/drawer.js，远程页没有 ESM 加载器，
   // Rust 在编译期把同一个文件去掉 export 行后注入这里，求值时挂出 window.DshDrawer。
   // 必须在 facade 之前跑：facade 的 adapter 用它 mount 远程抽屉。
@@ -9788,7 +9978,7 @@ const REMOTE_FACADE_JS: &str = r#"
   var drawer = existing || document.createElement('aside');
   if (!existing) {
     drawer.id = '__pocket_drawer';
-    drawer.setAttribute('aria-label', '工作区');
+    drawer.setAttribute('aria-label', __pocketT('工作区'));
     drawer.setAttribute('aria-hidden', 'true');
     document.documentElement.appendChild(drawer);
   }
@@ -9824,7 +10014,7 @@ const REMOTE_FACADE_JS: &str = r#"
     statusMap[l.id] = {
       channel: lan > 0 ? 'lan' : (wan > 0 ? 'wan' : ''),
       ms: lan > 0 ? lan : wan,
-      lineLabel: lan > 0 ? '内网' : (wan > 0 ? '公网' : ''),
+      lineLabel: lan > 0 ? __pocketT('内网') : (wan > 0 ? __pocketT('公网') : ''),
       switching: false,
       online: l.online !== false
     };
@@ -9857,7 +10047,7 @@ const REMOTE_FACADE_JS: &str = r#"
           if (document.hidden) c.style.display = 'none';
         });
       }
-      c.textContent = '正在切到「' + (name || '另一台电脑') + '」…';
+      c.textContent = __pocketT('正在切到「{name}」…', { name: name || __pocketT('另一台电脑') });
       c.style.display = 'flex';
       // 跨机切换由壳拦截 dshpocket:// 导航、只换 webview，当前文档不会被替换，
       // 所以遮罩必须自己撤——否则连点两次就永远停在「正在切到…」。
@@ -9967,8 +10157,9 @@ const REMOTE_FACADE_JS: &str = r#"
     showHeartbeat: function (serverId) {
       // 诊断面板在远程页里没有原生桥：先用 toast 报出机器与线路，不抛错。
       var m = findLink(serverId);
-      drawerHost.showToast((m ? m.name : (serverId || '这台电脑')) + ' 线路诊断\n'
-        + (m ? ('内网 ' + (Number(m.lanMs) || 0) + 'ms · 公网 ' + (Number(m.wanMs) || 0) + 'ms') : ''));
+      var target = m ? m.name : (serverId || __pocketT('这台电脑'));
+      var detail = m ? __pocketT('内网 {lanMs}ms · 公网 {wanMs}ms', { lanMs: Number(m.lanMs) || 0, wanMs: Number(m.wanMs) || 0 }) : '';
+      drawerHost.showToast(__pocketT('{name} 线路诊断\n{detail}', { name: target, detail: detail }));
     },
     openAgentSession: function (parentSessionId, agentId) {
       // 子代理在本仓也是一条会话，按 openSession 那条 dshpocket:// 机制下钻。
@@ -10056,7 +10247,7 @@ const REMOTE_FACADE_JS: &str = r#"
       }
     } catch (e) {}
     var labels = rightbarOpen()
-      ? ['收起右侧边栏', '收起右侧栏'] : ['打开右侧边栏', '展开右侧栏'];
+      ? [__pocketT('收起右侧边栏'), __pocketT('收起右侧栏')] : [__pocketT('打开右侧边栏'), __pocketT('展开右侧栏')];
     for (var i = 0; i < labels.length; i++) {
       var list = document.querySelectorAll('button[aria-label="' + labels[i] + '"]');
       for (var j = 0; j < list.length; j++) {
@@ -10186,16 +10377,16 @@ const REMOTE_FACADE_JS: &str = r#"
     var card = text('div', 'pd-sheet-card');
     // 标题、版本行、按钮顺序都跟原生对话框（android/native/UpdateDialog.kt）同一套：
     // 两处各写一套，同一件事就会用两种样子问两遍。
-    card.appendChild(text('div', 'pd-sheet-title', '发现新版本'));
-    card.appendChild(text('div', 'pd-sheet-ver', '当前 ' + VERSION + ' → 最新 ' + String(info.version)));
-    card.appendChild(text('div', 'pd-sheet-notes', info.notes ? String(info.notes) : '这次的更新清单里没有写变更说明。'));
+    card.appendChild(text('div', 'pd-sheet-title', __pocketT('发现新版本')));
+    card.appendChild(text('div', 'pd-sheet-ver', __pocketT('当前 {current} → 最新 {latest}', { current: VERSION, latest: String(info.version) })));
+    card.appendChild(text('div', 'pd-sheet-notes', info.notes ? String(info.notes) : __pocketT('这次的更新清单里没有写变更说明。')));
     var row = text('div', 'pd-sheet-actions');
-    var later = text('button', 'pd-sheet-later', '稍后');
+    var later = text('button', 'pd-sheet-later', __pocketT('稍后'));
     later.type = 'button';
     later.addEventListener('click', function () { sheet.remove(); });
     row.appendChild(later);
     if (file && file.url) {
-      var go = text('button', 'pd-sheet-go', '立即更新');
+      var go = text('button', 'pd-sheet-go', __pocketT('立即更新'));
       go.type = 'button';
       // 点了就地开始下载：手机端让壳直接起系统下载器（ACTION_VIEW）。
       // 早先是导航回本地页 ?pocket_view=update，结果跳一下又弹一个原生对话框——
@@ -10215,7 +10406,7 @@ const REMOTE_FACADE_JS: &str = r#"
       });
       row.appendChild(go);
     } else {
-      row.appendChild(text('div', 'pd-sheet-hint', '清单里没有这一端的安装包'));
+      row.appendChild(text('div', 'pd-sheet-hint', __pocketT('清单里没有这一端的安装包')));
     }
     card.appendChild(row);
     sheet.appendChild(card);
@@ -10256,14 +10447,14 @@ const REMOTE_FACADE_JS: &str = r#"
   function checkUpdate() {
     var now = newerInfo();
     if (now) { markShown(now.version); showUpdate(now); return; }
-    flashVer('正在检查更新…');
+    flashVer(__pocketT('正在检查更新…'));
     if (waitTimer) clearTimeout(waitTimer);
     var waited = 0;
     var step = function () {
       var hit = newerInfo();
       if (hit) { waitTimer = 0; markShown(hit.version); showUpdate(hit); return; }
       waited += 700;
-      if (waited >= 9000) { waitTimer = 0; flashVer('已是最新版本'); return; }
+      if (waited >= 9000) { waitTimer = 0; flashVer(__pocketT('已是最新版本')); return; }
       waitTimer = setTimeout(step, 700);
     };
     waitTimer = setTimeout(step, 700);
@@ -10521,7 +10712,7 @@ const REMOTE_FACADE_JS: &str = r#"
   var aDash = text('div', 'pr-dash');
   aBox.appendChild(aDash);
   var aHead = text('div', 'pr-srow');
-  aHead.appendChild(text('span', 'pr-stitle', '会话产物'));
+  aHead.appendChild(text('span', 'pr-stitle', __pocketT('会话产物')));
   var aTime = text('span', 'pr-time');
   aHead.appendChild(aTime);
   var aCount = text('span', 'pr-cnt');
@@ -10534,7 +10725,7 @@ const REMOTE_FACADE_JS: &str = r#"
   var rCredits = text('div', 'pr-sec');
   rCredits.appendChild(text('div', 'pr-dash'));
   var rCreditsHead = text('div', 'pr-srow');
-  rCreditsHead.appendChild(text('span', 'pr-stitle', '积分'));
+  rCreditsHead.appendChild(text('span', 'pr-stitle', __pocketT('积分')));
   var rCreditsTime = text('span', 'pr-time');
   rCreditsHead.appendChild(rCreditsTime);
   var rCreditsCount = text('span', 'pr-cnt');
@@ -10550,7 +10741,7 @@ const REMOTE_FACADE_JS: &str = r#"
   rGoQuota.style.display = 'none';
   rGoQuota.appendChild(text('div', 'pr-dash'));
   var rGoHead = text('div', 'pr-srow');
-  rGoHead.appendChild(text('span', 'pr-stitle', 'OpenCode Go 额度'));
+  rGoHead.appendChild(text('span', 'pr-stitle', __pocketT('OpenCode Go 额度')));
   rGoQuota.appendChild(rGoHead);
   var rGoBody = text('div', 'pr-go-body');
   rGoQuota.appendChild(rGoBody);
@@ -10593,14 +10784,14 @@ const REMOTE_FACADE_JS: &str = r#"
     aBox.textContent = '';
     aBox.appendChild(aDash);
     aBox.appendChild(aHead);
-    aCount.textContent = (cur && cur.error) ? '' : artifacts.length + ' 项';
+    aCount.textContent = (cur && cur.error) ? '' : __pocketT('{count} 项', { count: artifacts.length });
     if (cur && cur.error) {
       var err = text('div', 'pa-empty', cur.error);
       aBox.appendChild(err);
       return;
     }
     if (!artifacts.length) {
-      aBox.appendChild(text('div', 'pa-empty', '暂无产物'));
+      aBox.appendChild(text('div', 'pa-empty', __pocketT('暂无产物')));
       return;
     }
     for (var k = 0; k < artifacts.length; k++) {
@@ -10615,11 +10806,11 @@ const REMOTE_FACADE_JS: &str = r#"
       link.className = 'pa-name';
       link.setAttribute('href', href);
       link.setAttribute('download', a.name || '');
-      link.textContent = a.name || a.path || '产物';
+      link.textContent = a.name || a.path || __pocketT('产物');
       row.appendChild(link);
       var meta = '';
-      if (a.source === 'delivered') meta = '交付';
-      else if (a.source === 'changed') meta = '改动' + (a.added || a.deleted ? ' +' + (a.added || 0) + ' −' + (a.deleted || 0) : '');
+      if (a.source === 'delivered') meta = __pocketT('交付');
+      else if (a.source === 'changed') meta = __pocketT('改动 {counts}', { counts: a.added || a.deleted ? '+' + (a.added || 0) + ' −' + (a.deleted || 0) : '' });
       if (meta) row.appendChild(text('span', 'pa-meta', meta));
       aBox.appendChild(row);
     }
@@ -10673,18 +10864,18 @@ const REMOTE_FACADE_JS: &str = r#"
     rGoBody.appendChild(rings);
     if (quota.monthlyHigh === true) {
       var monthly = quota.windows[2] || {};
-      rGoBody.appendChild(text('div', 'pr-go-alert', '月度额度已用 ' + Math.round(Number(monthly.percent) || 0) + '%'));
+      rGoBody.appendChild(text('div', 'pr-go-alert', __pocketT('月度额度已用 {percent}%', { percent: Math.round(Number(monthly.percent) || 0) })));
     }
   }
   function buildCredits(data) {
     var totals = data.totals || {};
     var groups = data.groups || [];
     rRows = { sum: [], groups: [] };
-    rCreditsCount.textContent = groups.length + ' 渠道';
+    rCreditsCount.textContent = __pocketT('{count} 渠道', { count: groups.length });
     rCreditsTime.textContent = data.at ? clockTime(data.at) : '';
 
     var sum = text('div', 'pr-sum');
-    [['总积分', '总积分'], ['临期', '临期'], ['限流', '限流']].forEach(function (pair) {
+    [[__pocketT('总积分'), 'sum'], [__pocketT('临期'), 'expiring'], [__pocketT('限流'), 'limited']].forEach(function (pair) {
       var cell = text('div', 'pr-cell');
       var k = text('span', 'k', pair[0]);
       var v = text('span', 'v');
@@ -10705,7 +10896,7 @@ const REMOTE_FACADE_JS: &str = r#"
       head.appendChild(ghName);
       head.appendChild(ghSum);
       box.appendChild(head);
-      var note = accounts.length ? null : text('div', 'pr-note', '没有可显示的账号');
+      var note = accounts.length ? null : text('div', 'pr-note', __pocketT('没有可显示的账号'));
       if (note) box.appendChild(note);
       var rows = [];
       for (var bi = 0; bi < accounts.length; bi++) {
@@ -10726,7 +10917,7 @@ const REMOTE_FACADE_JS: &str = r#"
       rCreditsBody.appendChild(box);
       rRows.groups.push({ name: ghName, sum: ghSum, rows: rows });
     }
-    if (!groups.length) rCreditsBody.appendChild(text('div', 'pr-note', '插件正在读取积分，稍等会自动刷新。'));
+    if (!groups.length) rCreditsBody.appendChild(text('div', 'pr-note', __pocketT('插件正在读取积分，稍等会自动刷新。')));
   }
 
   /** 骨架在、渠道数没变时只改文字。返回 false 表示得重建骨架。 */
@@ -10737,7 +10928,7 @@ const REMOTE_FACADE_JS: &str = r#"
     var sumText = [
       totals.hasCredits === false ? '—' : num(totals.credits),
       totals.expiringSoon ? num(totals.expiringSoon) : '—',
-      totals.limited ? totals.limited + ' 个' : '—',
+      totals.limited ? __pocketT('{count} 个', { count: totals.limited }) : '—',
     ];
     for (var si = 0; si < sumText.length; si++) setText(rRows.sum[si], sumText[si]);
 
@@ -10752,15 +10943,15 @@ const REMOTE_FACADE_JS: &str = r#"
         var c = accounts[ai] ? accounts[ai].credits : null;
         if (c !== null && c !== undefined && !isNaN(c)) { groupSum += Number(c); known = true; }
       }
-      setText(slot.name, g.name || '未命名渠道');
+      setText(slot.name, g.name || __pocketT('未命名渠道'));
       setText(slot.sum, known ? num(groupSum) : '—');
       for (var bi = 0; bi < accounts.length; bi++) {
         var a = accounts[bi] || {};
         var r = slot.rows[bi];
         if (a.current) r.el.classList.add('cur'); else r.el.classList.remove('cur');
-        setText(r.n, a.name || '账号');
+        setText(r.n, a.name || __pocketT('账号'));
         setText(r.lim, a.limit ? String(a.limit) : '');
-        setText(r.ex, a.expiringSoon > 0 ? '临期 ' + num(a.expiringSoon) : '');
+        setText(r.ex, a.expiringSoon > 0 ? __pocketT('临期 {count}', { count: num(a.expiringSoon) }) : '');
         setText(r.v, num(a.credits));
       }
     }
@@ -10804,9 +10995,9 @@ const REMOTE_FACADE_JS: &str = r#"
       resetBody();
       rGoQuota.style.display = 'none';
       var empty = text('div', 'pr-empty');
-      empty.appendChild(document.createTextNode('还没有读到积分数据。'));
+      empty.appendChild(document.createTextNode(__pocketT('还没有读到积分数据。')));
       empty.appendChild(document.createElement('br'));
-      empty.appendChild(document.createTextNode('本包积分模块还没加载完，或插件版本过旧。'));
+      empty.appendChild(document.createTextNode(__pocketT('本包积分模块还没加载完，或插件版本过旧。')));
       rCreditsBody.appendChild(empty);
       return;
     }
@@ -11008,10 +11199,10 @@ const ORIENT_JS: &str = r##"
       var on = false;
       try { on = !!bridge.isLandscape(); } catch (e) {}
       btn.innerHTML = svg(on);
-      btn.setAttribute('aria-label', on ? '切换到竖屏' : '切换到横屏');
+      btn.setAttribute('aria-label', on ? __pocketT('切换到竖屏') : __pocketT('切换到横屏'));
       btn.title = on
-        ? '横屏模式（电脑版页面）：点此切回竖屏'
-        : '竖屏模式：点此切横屏并使用电脑版页面';
+        ? __pocketT('横屏模式（电脑版页面）：点此切回竖屏')
+        : __pocketT('竖屏模式：点此切横屏并使用电脑版页面');
     }
     btn.addEventListener('click', function () {
       try { bridge.toggle(); } catch (e) {}      // 原生侧会重载页面，图标由下次注入同步
@@ -11219,7 +11410,7 @@ pub fn run() {
             // 过渡页的第二跳继续补跳（见 session_for_page_load），不能一次消费掉。
             // 页面的 load 事件到了：JS 与插件 bundle 已经下载并执行完，「Loading plugins…」
             // 之后的等待全在宿主自己那边。进度层到这一步就能说清楚还差什么。
-            report_open_progress(&app, "boot", "页面已加载，正在等插件就绪…");
+            report_open_progress(&app, "boot", generated::i18n::t("页面已加载，正在等插件就绪…", &[]));
             let (sid, ws) = {
                 let mut st = shared.lock().unwrap_or_else(|e| e.into_inner());
                 let label = webview.label().to_string();
@@ -11230,15 +11421,15 @@ pub fn run() {
             if let Some(sid) = sid {
                 // 抽屉加号排的待办带前缀：补建新会话，而不是切到既有会话。
                 if let Some(wid) = sid.strip_prefix(PENDING_NEW_SESSION_PREFIX) {
-                    report_open_progress(&app, "open", "正在新建会话…");
+                    report_open_progress(&app, "open", generated::i18n::t("正在新建会话…", &[]));
                     let _ = webview.eval(&new_session_js(wid));
                 } else {
-                    report_open_progress(&app, "open", "正在点开会话…");
+                    report_open_progress(&app, "open", generated::i18n::t("正在点开会话…", &[]));
                     let _ = webview.eval(&open_session_js(&sid, &ws));
                 }
             } else {
                 // 没有待办会话（直接打开某台电脑的首页）：页面已经到了，进度层该撤。
-                report_open_progress(&app, "done", "页面已打开");
+                report_open_progress(&app, "done", generated::i18n::t("页面已打开", &[]));
             }
         })
         .on_window_event(|window, event| {

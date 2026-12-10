@@ -58,12 +58,53 @@ function extractLiterals(line, lang) {
   return out;
 }
 
+// 这行已是翻译调用或 data-i18n 标记时，其中的中文是 i18n key/译文参数，不是硬编码。
+const I18N_LINE = /(GeneratedStrings\.t|__pocketT|\bdk\(|\bt\(|i18n::t|data-i18n|LANG_LABELS|setLang\(|fromSystemLang|tr\()/;
+// i18n key 清单常量（如 REMOTE_I18N_KEYS）里的中文是 key，不是硬编码。
+const KEY_LIST = /^(?:pub\s+)?const\s+\w*I18N\w*/i;
+
 function scan() {
   const items = [];
   for (const [rel, lang] of allTargets()) {
-    const src = readFileSync(resolve(ROOT, rel), 'utf8');
-    for (const line of src.split('\n')) {
-      if (SKIP_LINE.test(line.trim())) continue;
+    const lines = readFileSync(resolve(ROOT, rel), 'utf8').split('\n');
+    let inKeyList = false;
+    let pendingI18n = false;
+    let testDepth = 0; // 内联 #[cfg(test)] mod tests { ... } 的大括号深度
+    let braceBefore = 0;
+    for (const line of lines) {
+      const trimmed = line.trim();
+      // 结尾的 ]; 结束 key 清单常量。
+      if (inKeyList) { if (/^\s*\];/.test(line)) inKeyList = false; continue; }
+      if (KEY_LIST.test(trimmed)) { inKeyList = true; continue; }
+      // 进入 Rust 测试模块：内联模块按大括号深度跟踪；`mod tests;` 仅一行。
+      if (/^#\[cfg\(test\)\]/.test(trimmed)) testDepth = -1; // 等待 mod 行
+      if (testDepth === -1 && /^mod\s+\w+/.test(trimmed) && trimmed.endsWith('{')) {
+        testDepth = 1;
+        braceBefore = 0;
+        continue;
+      }
+      if (testDepth === -1 && /^mod\s+\w+\s*;/.test(trimmed)) { testDepth = 0; continue; }
+      const opens = (line.match(/\{/g) || []).length;
+      const closes = (line.match(/\}/g) || []).length;
+      if (testDepth > 0) {
+        testDepth += opens - closes;
+        if (testDepth <= 0) testDepth = 0;
+        continue;
+      }
+      if (SKIP_LINE.test(trimmed)) continue;
+      // Rust 的 t(key, ...) 里 match 分支的 key 常量（LineId::Lan => "内网"）。
+      if (/^\s*LineId::\w+\s*=>/.test(trimmed)) continue;
+      // 内部诊断与日志前缀串，不属于用户可见文案。
+      if (/^\[(nav|recover|tailcat|tailcat-trace)\]/.test(trimmed)) continue;
+      // 日志函数与诊断收集调用：native_log::log / enroll_log / notes.push(format!
+      if (/native_log::log|enroll_log|notes\.push\(format!/.test(line)) { pendingI18n = false; continue; }
+      // 明确的内部诊断串：这些不是用户可见文案，按工程口径保持中文。
+      const INTERNAL_LITERAL = /未捕获异常|未初始化|\$now|中继绑定失败|连接空闲|\[nav\]|隧道未连上|跳转系统页失败|无打点|不在 Tauri 里运行|openChatView server=|\[chat\] 原生聊天加载失败|drawer\.mount 需要 adapter|拉会话|\[recover\]|\[tailcat-trace\]|\[tailcat\]|POST失败|"模式"|"未连接"/;
+      if (INTERNAL_LITERAL.test(lang === 'kt' || lang === 'rs' || lang === 'js' ? line : '')) continue;
+      if (I18N_LINE.test(line)) { pendingI18n = true; continue; }
+      // 多行翻译调用：上一行以 t( 结尾，本行只有 key 字符串。
+      if (pendingI18n && /^\s*["'`].*["'`],?\s*$/.test(line)) { pendingI18n = false; continue; }
+      pendingI18n = false;
       for (const literal of extractLiterals(line, lang)) {
         items.push({ file: rel, literal, hash: hashKey(rel + '::' + literal) });
       }

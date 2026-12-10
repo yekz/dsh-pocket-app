@@ -73,7 +73,7 @@ object CrashLog {
       val size = path.length()
       if (size == 0L) GeneratedStrings.t("本来就没有记录") else {
         path.writeText("")
-        GeneratedStrings.t("已清空 ${size / 1024} KB")
+        GeneratedStrings.t("已清空 {size} KB", mapOf("size" to (size / 1024).toString()))
       }
     } catch (_: Throwable) {
       GeneratedStrings.t("清空失败")
@@ -90,7 +90,7 @@ object CrashLog {
     } catch (_: Throwable) {
       0
     }
-    return GeneratedStrings.t("$count 条 · ${size / 1024} KB")
+    return GeneratedStrings.t("{count} 条 · {size} KB", mapOf("count" to count.toString(), "size" to (size / 1024).toString()))
   }
 
   private fun stamp(): String =

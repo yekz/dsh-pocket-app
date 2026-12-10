@@ -118,11 +118,11 @@
         <div class="set-rows">
           <button id="themeColorBtn" class="set-row" type="button">
             <span class="set-row-label" data-i18n="主题色" data-i18n-text>主题色</span>
-            <span class="set-row-value" id="themeColorValue">陶土</span>
+            <span class="set-row-value" id="themeColorValue" data-i18n="陶土" data-i18n-text>陶土</span>
           </button>
           <button id="languageBtn" class="set-row" type="button" data-i18n="语言" data-i18n-aria aria-label="语言">
             <span class="set-row-label" data-i18n="语言" data-i18n-text>语言</span>
-            <span class="set-row-value" id="languageValue">简体中文</span>
+            <span class="set-row-value" id="languageValue"><!-- LANG_LABELS：由 applyLanguageLabels 写入 -->简体中文</span>
           </button>
           <button id="updBtn" class="set-row" type="button">
             <span class="set-row-label" data-i18n="检查更新" data-i18n-text>检查更新</span>
@@ -173,7 +173,7 @@
         <label><span data-i18n="中转地址（可选）" data-i18n-text>中转地址（可选）</span><input name="wanUrl" placeholder="https://xxx.dsh-pocket.vip:8443" /></label>
         <label><span data-i18n="中转密码（可选）" data-i18n-text>中转密码（可选）</span><input name="wanPin" data-i18n="访问密码" data-i18n-placeholder placeholder="访问密码" /></label>
         <label><span data-i18n="Tailcat 直连（可选）" data-i18n-text>Tailcat 直连（可选）</span><input name="tailcatUrl" data-i18n="tc...（扫码获取，可留空）" data-i18n-placeholder placeholder="tc...（扫码获取，可留空）" /></label>
-        <p class="muted small">连上后内网优先；内网不通自动走公网，并在后台探测内网，通了自动切回（连续两次确认才切，避免抖动）。</p>
+        <p class="muted small" data-i18n="连上后内网优先；内网不通自动走公网，并在后台探测内网，通了自动切回（连续两次确认才切，避免抖动）。" data-i18n-text>连上后内网优先；内网不通自动走公网，并在后台探测内网，通了自动切回（连续两次确认才切，避免抖动）。</p>
         <div class="row">
           <button value="cancel" class="btn text" data-i18n="取消" data-i18n-text>取消</button>
           <button value="save" class="btn primary" data-i18n="保存" data-i18n-text>保存</button>
@@ -194,7 +194,7 @@
       <video id="video" playsinline muted></video>
       <p class="muted small" id="scanHint" data-i18n="把电脑设置页里的二维码放进框内" data-i18n-text>把电脑设置页里的二维码放进框内</p>
       <label data-i18n="相机不可用？把二维码内容粘到这里" data-i18n-text>相机不可用？把二维码内容粘到这里
-        <input id="pasteQr" placeholder="dshpocket://add?v=1&… 或 http://192.168.1.5:3081/?token=…" />
+        <input id="pasteQr" data-i18n="dshpocket://add?v=1&… 或 http://192.168.1.5:3081/?token=…" data-i18n-placeholder placeholder="dshpocket://add?v=1&… 或 http://192.168.1.5:3081/?token=…" />
       </label>
       <div class="row"><button id="scanCancel" class="btn text" data-i18n="取消" data-i18n-text>取消</button><button id="pasteOk" class="btn primary" data-i18n="用这段配置" data-i18n-text>用这段配置</button></div>
     </dialog>

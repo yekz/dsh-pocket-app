@@ -182,7 +182,7 @@ class HeartbeatPanel(
       "relay", "wan" -> GeneratedStrings.t("中转")
       else -> GeneratedStrings.t("不通")
     }
-    lastLine.text = GeneratedStrings.t("最近连接 ${hhmm(last.at)} · $channel")
+    lastLine.text = GeneratedStrings.t("最近连接 {time} · {channel}", mapOf("time" to hhmm(last.at), "channel" to channel))
   }
 
   /**
@@ -195,7 +195,7 @@ class HeartbeatPanel(
     val first = status.beat.firstOrNull()
     if (first != null) row(GeneratedStrings.t("检测开始于"), hhmm(first.at))
     val ok = window.count { it.ms != null }
-    if (window.isNotEmpty()) row(GeneratedStrings.t("近五分钟采样"), GeneratedStrings.t("成功 $ok/${window.size} 次"))
+    if (window.isNotEmpty()) row(GeneratedStrings.t("近五分钟采样"), GeneratedStrings.t("成功 {ok}/{total} 次", mapOf("ok" to ok.toString(), "total" to window.size.toString())))
     row(GeneratedStrings.t("设备连接"), if (status.reachable) GeneratedStrings.t("可用") else GeneratedStrings.t("不可用"))
 
     // 纯链路延时是默认读数（标题、折线、统计都用它）；完整请求耗时往后排，
@@ -237,7 +237,7 @@ class HeartbeatPanel(
     val version = shell.bootstrap.version
     if (version.isNotEmpty()) row(GeneratedStrings.t("App 版本"), version)
     if (platform.isNotEmpty()) row(GeneratedStrings.t("电脑系统"), platform)
-    rowAction(GeneratedStrings.t("插件缓存"), { GeneratedStrings.t("${PluginCache.describe()} · 清空重下") }) {
+    rowAction(GeneratedStrings.t("插件缓存"), { GeneratedStrings.t("{detail} · 清空重下", mapOf("detail" to PluginCache.describe())) }) {
       shell.flash(PluginCache.clear() + GeneratedStrings.t("，下次打开重新下载"))
     }
   }

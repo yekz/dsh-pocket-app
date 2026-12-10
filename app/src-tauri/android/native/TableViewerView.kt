@@ -156,10 +156,10 @@ internal class TableViewerView(
         val csv = rows.joinToString("\r\n") { row -> row.joinToString(",") { csvCell(it) } }
         out.write(csv.toByteArray(Charsets.UTF_8))
       }
-      Toast.makeText(activity, GeneratedStrings.t("已导出到下载目录：$name"), Toast.LENGTH_LONG).show()
+      Toast.makeText(activity, GeneratedStrings.t("已导出到下载目录：{name}", mapOf("name" to name)), Toast.LENGTH_LONG).show()
     } catch (e: Exception) {
       resolver.delete(uri, null, null)
-      Toast.makeText(activity, GeneratedStrings.t("导出失败：${e.message ?: "未知错误"}"), Toast.LENGTH_SHORT).show()
+      Toast.makeText(activity, GeneratedStrings.t("导出失败：{error}", mapOf("error" to (e.message ?: "未知错误"))), Toast.LENGTH_SHORT).show()
     }
   }
 }

@@ -1,11 +1,12 @@
 <h1 align="center">DSH Pocket</h1>
 
 <p align="center">
-  <a href="README-en.md">English</a> · 中文 · <a href="README-ja.md">日本語</a> · <a href="README-ko.md">한국어</a> · <a href="README-ru.md">Русский</a>
+  中文 · <a href="README-en.md">English</a> · <a href="README-ja.md">日本語</a> · <a href="README-ko.md">한국어</a> · <a href="README-ru.md">Русский</a> · <a href="README-hi.md">हिन्दी</a> · <a href="README-es.md">Español</a> · <a href="README-fr.md">Français</a> · <a href="README-ar.md">العربية</a> · <a href="README-bn.md">বাংলা</a> · <a href="README-pt.md">Português</a> · <a href="README-ur.md">اردو</a> · <a href="README-id.md">Bahasa Indonesia</a> · <a href="README-de.md">Deutsch</a> · <a href="README-tr.md">Türkçe</a>
+
 </p>
 
 <p align="center">
-  <img src="docs/assets/hero.png" alt="DSH Pocket：桌面多机分屏与手机端会话" width="100%">
+  <img src="docs/assets/hero.png" alt="DSH Pocket：手机端会话流与 Agent 进度" width="100%">
 </p>
 
 > 原生复刻 DSH 完整会话流，重绘每一种工具卡。进行中的会话与当前会话的进度，一眼看清。
@@ -44,15 +45,17 @@
 <table>
 <tr>
 <td><img src="docs/assets/screenshots/mobile-task-tree.webp" alt="任务树" width="180"><br>任务树与目标进度</td>
+<td><img src="docs/assets/screenshots/mobile-i18n-migration.jpg" alt="国际化与代码差异" width="180"><br>国际化迁移与代码 diff</td>
+<td><img src="docs/assets/screenshots/mobile-credits-status.jpg" alt="积分与额度" width="180"><br>OpenCode 额度与积分汇总</td>
 <td><img src="docs/assets/screenshots/mobile-diff.webp" alt="差异统计" width="180"><br>文件差异与交付文件</td>
 <td><img src="docs/assets/screenshots/mobile-unread.webp" alt="未读状态" width="180"><br>会话未读状态</td>
-<td><img src="docs/assets/screenshots/mobile-theme-colors.webp" alt="主题色" width="180"><br>主题色选择</td>
 </tr>
 <tr>
 <td><img src="docs/assets/screenshots/mobile-repo-audit.webp" alt="仓库核查" width="180"><br>四仓文档核查</td>
 <td><img src="docs/assets/screenshots/mobile-context-stats.webp" alt="上下文统计" width="180"><br>上下文与会话统计</td>
 <td><img src="docs/assets/screenshots/mobile-model-picker.webp" alt="模型选择" width="180"><br>模型选择</td>
 <td><img src="docs/assets/screenshots/mobile-workspaces.webp" alt="工作区抽屉" width="180"><br>工作区抽屉与多机切换</td>
+<td><img src="docs/assets/screenshots/mobile-theme-colors.webp" alt="主题色" width="180"><br>主题色选择</td>
 </tr>
 </table>
 

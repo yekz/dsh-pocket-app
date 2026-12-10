@@ -1,11 +1,12 @@
 <h1 align="center">DSH Pocket</h1>
 
 <p align="center">
-  <a href="README.md">中文</a> · <a href="README-en.md">English</a> · <a href="README-ja.md">日本語</a> · <a href="README-ko.md">한국어</a> · Русский
+  <a href="README.md">中文</a> · <a href="README-en.md">English</a> · <a href="README-ja.md">日本語</a> · <a href="README-ko.md">한국어</a> · Русский · <a href="README-hi.md">हिन्दी</a> · <a href="README-es.md">Español</a> · <a href="README-fr.md">Français</a> · <a href="README-ar.md">العربية</a> · <a href="README-bn.md">বাংলা</a> · <a href="README-pt.md">Português</a> · <a href="README-ur.md">اردو</a> · <a href="README-id.md">Bahasa Indonesia</a> · <a href="README-de.md">Deutsch</a> · <a href="README-tr.md">Türkçe</a>
+
 </p>
 
 <p align="center">
-  <img src="docs/assets/hero.png" alt="DSH Pocket" width="100%">
+  <img src="docs/assets/hero.png" alt="DSH Pocket: сеансы на телефоне и прогресс Agent" width="100%">
 </p>
 
 > Нативная перестройка полного потока сеансов DSH. Каждая карточка инструмента перерисована. Прогресс всех активных сеансов и текущего сеанса виден с первого взгляда.
@@ -44,15 +45,17 @@
 <table>
 <tr>
 <td><img src="docs/assets/screenshots/mobile-task-tree.webp" alt="Дерево задач" width="180"><br>Дерево задач и прогресс цели</td>
+<td><img src="docs/assets/screenshots/mobile-i18n-migration.jpg" alt="Локализация" width="180"><br>Локализация и diff кода</td>
+<td><img src="docs/assets/screenshots/mobile-credits-status.jpg" alt="Кредиты и квота" width="180"><br>Квота OpenCode и кредиты</td>
 <td><img src="docs/assets/screenshots/mobile-diff.webp" alt="diff" width="180"><br>diff файла и результаты</td>
 <td><img src="docs/assets/screenshots/mobile-unread.webp" alt="Непрочитано" width="180"><br>Состояние непрочитанного сеанса</td>
-<td><img src="docs/assets/screenshots/mobile-theme-colors.webp" alt="Цвета темы" width="180"><br>Выбор цвета темы</td>
 </tr>
 <tr>
 <td><img src="docs/assets/screenshots/mobile-repo-audit.webp" alt="Аудит" width="180"><br>Аудит документации нескольких репозиториев</td>
 <td><img src="docs/assets/screenshots/mobile-context-stats.webp" alt="Статистика" width="180"><br>Статистика контекста и сеанса</td>
 <td><img src="docs/assets/screenshots/mobile-model-picker.webp" alt="Модель" width="180"><br>Выбор модели</td>
 <td><img src="docs/assets/screenshots/mobile-workspaces.webp" alt="Рабочие пространства" width="180"><br>Ящик рабочих пространств и смена компьютера</td>
+<td><img src="docs/assets/screenshots/mobile-theme-colors.webp" alt="Цвета темы" width="180"><br>Выбор цвета темы</td>
 </tr>
 </table>
 

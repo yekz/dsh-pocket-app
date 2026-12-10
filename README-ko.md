@@ -1,11 +1,12 @@
 <h1 align="center">DSH Pocket</h1>
 
 <p align="center">
-  <a href="README.md">中文</a> · <a href="README-en.md">English</a> · <a href="README-ja.md">日本語</a> · 한국어 · <a href="README-ru.md">Русский</a>
+  <a href="README.md">中文</a> · <a href="README-en.md">English</a> · <a href="README-ja.md">日本語</a> · 한국어 · <a href="README-ru.md">Русский</a> · <a href="README-hi.md">हिन्दी</a> · <a href="README-es.md">Español</a> · <a href="README-fr.md">Français</a> · <a href="README-ar.md">العربية</a> · <a href="README-bn.md">বাংলা</a> · <a href="README-pt.md">Português</a> · <a href="README-ur.md">اردو</a> · <a href="README-id.md">Bahasa Indonesia</a> · <a href="README-de.md">Deutsch</a> · <a href="README-tr.md">Türkçe</a>
+
 </p>
 
 <p align="center">
-  <img src="docs/assets/hero.png" alt="DSH Pocket" width="100%">
+  <img src="docs/assets/hero.png" alt="DSH Pocket：휴대폰 세션과 Agent 진행 상황" width="100%">
 </p>
 
 > DSH의 전체 세션 흐름을 네이티브로 재구성하고 모든 도구 카드를 다시 그렸습니다. 실행 중인 세션과 현재 세션의 진행 상황을 한눈에 확인할 수 있습니다.
@@ -44,15 +45,17 @@ DSH의 완전한 세션 흐름을 다시 만들었습니다. 파일 읽기와 �
 <table>
 <tr>
 <td><img src="docs/assets/screenshots/mobile-task-tree.webp" alt="작업 트리" width="180"><br>작업 트리와 목표 진행</td>
+<td><img src="docs/assets/screenshots/mobile-i18n-migration.jpg" alt="국제화" width="180"><br>국제화와 코드 diff</td>
+<td><img src="docs/assets/screenshots/mobile-credits-status.jpg" alt="크레딧과 할당량" width="180"><br>OpenCode 할당량과 크레딧</td>
 <td><img src="docs/assets/screenshots/mobile-diff.webp" alt="diff" width="180"><br>파일 diff와 산출물</td>
 <td><img src="docs/assets/screenshots/mobile-unread.webp" alt="읽지 않음" width="180"><br>읽지 않은 세션 상태</td>
-<td><img src="docs/assets/screenshots/mobile-theme-colors.webp" alt="테마 색상" width="180"><br>테마 색상 선택기</td>
 </tr>
 <tr>
 <td><img src="docs/assets/screenshots/mobile-repo-audit.webp" alt="감사" width="180"><br>여러 저장소 문서 감사</td>
 <td><img src="docs/assets/screenshots/mobile-context-stats.webp" alt="통계" width="180"><br>컨텍스트와 세션 통계</td>
 <td><img src="docs/assets/screenshots/mobile-model-picker.webp" alt="모델" width="180"><br>모델 선택기</td>
 <td><img src="docs/assets/screenshots/mobile-workspaces.webp" alt="작업 공간" width="180"><br>작업 공간 서랍과 컴퓨터 전환</td>
+<td><img src="docs/assets/screenshots/mobile-theme-colors.webp" alt="테마 색상" width="180"><br>테마 색상 선택기</td>
 </tr>
 </table>
 

@@ -92,7 +92,7 @@ object CacheReport {
         val dirs = SessionStore.bytesByMachine().keys.filter { it !in knownDirs }
         if (dirs.isEmpty()) GeneratedStrings.t("没有未归属的会话数据") else {
           dirs.forEach { SessionStore.clearDir(it) }
-          GeneratedStrings.t("已清空 ${dirs.size} 台未归属电脑的会话数据")
+          GeneratedStrings.t("已清空 {count} 台未归属电脑的会话数据", mapOf("count" to dirs.size.toString()))
         }
       } else {
         SessionStore.clearServer(group.id)

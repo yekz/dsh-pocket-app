@@ -218,7 +218,7 @@ class OpenProgressOverlay(private val activity: Activity) : FrameLayout(activity
     if (startedAt <= 0L) return
     val now = System.currentTimeMillis()
     rows.lastOrNull()?.elapsed?.text = millis(now - rows.last().at)
-    foot.text = GeneratedStrings.t("已用 ${millis(now - startedAt)}")
+    foot.text = GeneratedStrings.t("已用 {elapsed}", mapOf("elapsed" to millis(now - startedAt)))
   }
 
   /**

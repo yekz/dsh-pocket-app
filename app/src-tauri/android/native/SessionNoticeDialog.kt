@@ -172,10 +172,10 @@ internal class SessionNoticeDialog(
     if (ts <= 0L) return ""
     val minutes = (System.currentTimeMillis() - ts) / 60_000L
     if (minutes <= 0L) return GeneratedStrings.t("刚刚")
-    if (minutes < 60L) return GeneratedStrings.t("$minutes 分钟前")
+    if (minutes < 60L) return GeneratedStrings.t("{minutes} 分钟前", mapOf("minutes" to minutes.toString()))
     val hours = minutes / 60L
-    if (hours < 24L) return GeneratedStrings.t("$hours 小时前")
-    return GeneratedStrings.t("${hours / 24L} 天前")
+    if (hours < 24L) return GeneratedStrings.t("{hours} 小时前", mapOf("hours" to hours.toString()))
+    return GeneratedStrings.t("{days} 天前", mapOf("days" to (hours / 24L).toString()))
   }
 
   private fun dp(value: Float): Int = Theme.dp(activity, value)

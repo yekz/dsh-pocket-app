@@ -87,7 +87,7 @@ object SessionStore {
         .forEach { watermarks.remove(it) }
     }
     LineRelay.note("cache cleared $dirName")
-    return GeneratedStrings.t("已清空「$dirName」的会话数据")
+    return GeneratedStrings.t("已清空「{name}」的会话数据", mapOf("name" to dirName.toString()))
   }
 
   /** 命中就返回与网络同形状的回包；读坏即删，交给调用方走网络。 */
@@ -172,7 +172,7 @@ object SessionStore {
       watermarks.keys.toList().filter { it.startsWith(id + "/") }.forEach { watermarks.remove(it) }
     }
     LineRelay.note("cache cleared ${short(id)}")
-    return GeneratedStrings.t("已清空「$id」的会话数据")
+    return GeneratedStrings.t("已清空「{id}」的会话数据", mapOf("id" to id.toString()))
   }
 
   private fun clearSession(machine: String, sessionId: String) {

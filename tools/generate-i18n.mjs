@@ -15,10 +15,11 @@ import { fileURLToPath } from 'node:url';
 import { dirname, resolve } from 'node:path';
 
 const ROOT = resolve(dirname(fileURLToPath(import.meta.url)), '..');
-const LANGS = ['zh', 'en', 'ja', 'ko', 'ru'];
+const LANGS = ['zh','en','ja','ko','ru','hi','es','fr','ar','bn','pt','ur','id','de','tr'];
 const I18N_DIR = resolve(ROOT, 'app/shell/i18n');
 const OUT_JS = resolve(ROOT, 'app/src/i18n/generated.js');
 const OUT_KT = resolve(ROOT, 'app/src-tauri/android/native/GeneratedStrings.kt');
+const OUT_KT_CAT_DIR = resolve(ROOT, 'app/src-tauri/android/native/i18ncatalog');
 const OUT_RS = resolve(ROOT, 'app/src-tauri/src/generated/i18n.rs');
 const OUT_RS_MOD = resolve(ROOT, 'app/src-tauri/src/generated/mod.rs');
 
@@ -40,12 +41,13 @@ for (const lang of LANGS) {
 }
 
 function ktStr(v) {
-  return '"' + String(v).replace(/\\/g, '\\\\').replace(/"/g, '\\"').replace(/\n/g, '\\n') + '"';
+  // Kotlin 字符串把 $ 当模板起始，必须转义，否则 key 里的 $safe 被当变量。
+  return '"' + String(v).replace(/\\/g, '\\\\').replace(/"/g, '\\"').replace(/\$/g, '\\$').replace(/\n/g, '\\n') + '"';
 }
 function rsStr(v) {
   return '"' + String(v).replace(/\\/g, '\\\\').replace(/"/g, '\\"').replace(/\n/g, '\\n') + '"';
 }
-function labels() { return { zh: '简体中文', en: 'English', ja: '日本語', ko: '한국어', ru: 'Русский' }; }
+function labels() { return { zh:'简体中文', en:'English', ja:'日本語', ko:'한국어', ru:'Русский', hi:'हिन्दी', es:'Español', fr:'Français', ar:'العربية', bn:'বাংলা', pt:'Português', ur:'اردو', id:'Bahasa Indonesia', de:'Deutsch', tr:'Türkçe' }; }
 
 function genJS() {
   const out = HEADER.map(l => '// ' + l);
@@ -74,14 +76,11 @@ function genJS() {
 function genKT() {
   const out = HEADER.map(l => '// ' + l);
   out.push('package com.yekz.dshpocket.native', '');
+  out.push('import com.yekz.dshpocket.native.i18ncatalog.*', '');
   out.push('object GeneratedStrings {');
   out.push('  @JvmField val LANGS = arrayOf(' + LANGS.map(ktStr).join(', ') + ')');
   out.push('  @JvmField val LANG_LABELS = mapOf(' + LANGS.map(l => ktStr(l) + ' to ' + ktStr(labels()[l])).join(', ') + ')');
-  for (const lang of LANGS) {
-    out.push('  private val CATALOG_' + lang.toUpperCase() + ' = mapOf(');
-    for (const k of keys) out.push('    ' + ktStr(k) + ' to ' + ktStr(catalogs[lang][k]) + ',');
-    out.push('  )');
-  }
+  // 目录拆到独立 object，避免单类 <clinit> 超过 64KB（15 语 × 900 key）。
   out.push('  @Volatile private var lang = ' + JSON.stringify('zh'));
   out.push('  fun currentLang(): String = lang');
   out.push('  fun setLang(value: String) { lang = if (LANGS.contains(value)) value else ' + JSON.stringify('zh') + ' }');
@@ -92,13 +91,10 @@ function genKT() {
   out.push('  }');
   out.push('  @JvmStatic fun t(key: String, params: Map<String, String> = emptyMap()): String {');
   out.push('    val catalog = when (lang) {');
-  out.push('      ' + JSON.stringify('en') + ' -> CATALOG_EN');
-  out.push('      ' + JSON.stringify('ja') + ' -> CATALOG_JA');
-  out.push('      ' + JSON.stringify('ko') + ' -> CATALOG_KO');
-  out.push('      ' + JSON.stringify('ru') + ' -> CATALOG_RU');
-  out.push('      else -> CATALOG_ZH');
+  for (const lang of LANGS) if (lang !== 'zh') out.push('      ' + JSON.stringify(lang) + ' -> Catalog' + lang.charAt(0).toUpperCase() + lang.slice(1) + '.DATA');
+  out.push('      else -> CatalogZh.DATA');
   out.push('    }');
-  out.push('    var s = catalog[key] ?: key');
+  out.push('    var s: String = catalog[key] ?: key');
   out.push('    for ((k, v) in params) s = s.replace("{" + k + "}", v)');
   out.push('    return s');
   out.push('  }');
@@ -129,10 +125,7 @@ function genRS() {
   out.push('}');
   out.push('pub fn t(key: &str, params: &[(&str, &str)]) -> String {');
   out.push('  let m = match current_lang().as_str() {');
-  out.push('    ' + JSON.stringify('en') + ' => catalog_en(),');
-  out.push('    ' + JSON.stringify('ja') + ' => catalog_ja(),');
-  out.push('    ' + JSON.stringify('ko') + ' => catalog_ko(),');
-  out.push('    ' + JSON.stringify('ru') + ' => catalog_ru(),');
+  for (const lang of LANGS) if (lang !== 'zh') out.push('    ' + JSON.stringify(lang) + ' => catalog_' + lang + '(),');
   out.push('    _ => catalog_zh()');
   out.push('  };');
   out.push('  let mut s = m.get(key).copied().unwrap_or(key).to_string();');
@@ -140,6 +133,21 @@ function genRS() {
   out.push('  s');
   out.push('}');
   return out.join('\n') + '\n';
+}
+
+// 每语一个顶层 object，各自的 map 在自己的 <clinit> 里，规避 JVM 64KB 方法上限。
+import { mkdirSync } from 'node:fs';
+mkdirSync(OUT_KT_CAT_DIR, { recursive: true });
+for (const lang of LANGS) {
+  const name = 'Catalog' + lang.charAt(0).toUpperCase() + lang.slice(1);
+  const L = ['// 生成物，禁手改。事实源：app/shell/i18n/' + lang + '.json', ...HEADER.map(x => '// ' + x)];
+  L.push('package com.yekz.dshpocket.native.i18ncatalog', '');
+  L.push('object ' + name + ' {');
+  L.push('  val DATA: Map<String, String> = mapOf(');
+  for (const k of keys) L.push('    ' + ktStr(k) + ' to ' + ktStr(catalogs[lang][k]) + ',');
+  L.push('  )');
+  L.push('}');
+  writeFileSync(resolve(OUT_KT_CAT_DIR, name + '.kt'), L.join('\n') + '\n');
 }
 
 writeFileSync(OUT_JS, genJS());

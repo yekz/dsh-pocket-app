@@ -246,13 +246,13 @@ class LogView(private val activity: android.app.Activity, private val shell: She
 
   /** 按当前等级拉对应文件；桥是同步的，挂到数据桥自己的线程上，别堵 UI。 */
   fun reload() {
-    title.text = GeneratedStrings.t("日志 · $levelFilter 读取中")
+    title.text = GeneratedStrings.t("日志 · {level} 读取中", mapOf("level" to levelFilter.toString()))
     val params = "{\"level\":\"${levelFilter.lowercase()}\"}"
     NativeShellBridge.submit("shell.logLevel", params).whenComplete { raw, err ->
       val next = when {
-        err != null -> GeneratedStrings.t("读日志失败：${err.message ?: err.toString()}")
+        err != null -> GeneratedStrings.t("读日志失败：{error}", mapOf("error" to (err.message ?: err.toString())))
         raw == null -> GeneratedStrings.t("读日志失败：空响应")
-        else -> SessionParser.parseLog(raw).ifEmpty { GeneratedStrings.t("（还没有 $levelFilter 日志）") }
+        else -> SessionParser.parseLog(raw).ifEmpty { GeneratedStrings.t("（还没有 {level} 日志）", mapOf("level" to levelFilter.toString())) }
       }
       activity.runOnUiThread {
         rawText = next
@@ -276,10 +276,10 @@ class LogView(private val activity: android.app.Activity, private val shell: She
     val filtered = webOnly || q.isNotEmpty()
     shownText = if (lines.isEmpty() && filtered) GeneratedStrings.t("（没有匹配的行）") else lines.joinToString("\n")
     val label = when {
-      webOnly && q.isNotEmpty() -> GeneratedStrings.t("日志 · $levelFilter 网页错误 命中 ${lines.size} / $total 行")
-      webOnly -> GeneratedStrings.t("日志 · $levelFilter 网页错误 ${lines.size} / $total 行")
-      q.isNotEmpty() -> GeneratedStrings.t("日志 · $levelFilter 命中 ${lines.size} / $total 行")
-      else -> GeneratedStrings.t("日志 · $levelFilter $total 行")
+      webOnly && q.isNotEmpty() -> GeneratedStrings.t("日志 · {level} 网页错误 命中 {count} / {total} 行", mapOf("level" to levelFilter.toString(), "count" to lines.size.toString(), "total" to total.toString()))
+      webOnly -> GeneratedStrings.t("日志 · {level} 网页错误 {count} / {total} 行", mapOf("level" to levelFilter.toString(), "count" to lines.size.toString(), "total" to total.toString()))
+      q.isNotEmpty() -> GeneratedStrings.t("日志 · {level} 命中 {count} / {total} 行", mapOf("level" to levelFilter.toString(), "count" to lines.size.toString(), "total" to total.toString()))
+      else -> GeneratedStrings.t("日志 · {level} {total} 行", mapOf("level" to levelFilter.toString(), "total" to total.toString()))
     }
     title.text = label
     body.text = colorizeLevels(shownText)

@@ -171,7 +171,7 @@ class SettingsView(
       shell.flash(GeneratedStrings.t("正在检查更新…"))
       shell.checkUpdate { result ->
         when {
-          !result.ok -> shell.flash(GeneratedStrings.t("检查失败：${result.error.ifEmpty { "请稍后再试" }}"))
+          !result.ok -> shell.flash(GeneratedStrings.t("检查失败：{error}", mapOf("error" to result.error.ifEmpty { "请稍后再试" })))
           result.info == null -> shell.flash(GeneratedStrings.t("已是最新版本"))
           else -> UpdateDialog(activity, shell, result.info).show()
         }
@@ -236,7 +236,7 @@ class SettingsView(
 
   private fun renderCards(force: Boolean = false) {
     val servers = shell.servers()
-    pageCount.text = GeneratedStrings.t("${servers.size} 台")
+    pageCount.text = GeneratedStrings.t("{count} 台", mapOf("count" to servers.size.toString()))
     // 指纹只收这一页真正画出来的读数：线路状态每拍都推，多数拍与上次完全相同。
     val signature = servers.joinToString("\u001f") { server ->
       val st = shell.statuses.firstOrNull { it.id == server.id }
@@ -522,7 +522,7 @@ class SettingsView(
     }
     box.addView(Theme.text(activity, 16f, p.ink, bold = true).apply { text = GeneratedStrings.t("删除这台电脑？") })
     box.addView(Theme.text(activity, 13f, p.muted).apply {
-      text = GeneratedStrings.t("只从这台手机的地址簿里移除「${server.name.ifEmpty { "未命名电脑" }}」，电脑上的设置不动。")
+      text = GeneratedStrings.t("只从这台手机的地址簿里移除「{name}」，电脑上的设置不动。", mapOf("name" to server.name.ifEmpty { "未命名电脑" }))
       setPadding(0, dp(8f), 0, 0)
     })
 

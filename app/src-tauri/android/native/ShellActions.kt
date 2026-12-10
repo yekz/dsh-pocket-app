@@ -86,6 +86,8 @@ interface ShellActions {
   fun toggleRightbar()
   /** 手动切换日夜后重挂原生壳，让所有 View 用新调色板重画。 */
   fun applyTheme()
+  /** 切换语言时同步 Rust 侧语言，让经桥回传的文案（超时、线路状态等）也跟着变。 */
+  fun setLanguage(lang: String)
 
   // ---- 底栏浮窗：任务 / 目标 / 智能体团队 / 共享任务 ----
 

@@ -375,7 +375,7 @@ class RightDrawerView(context: Context, private val shell: ShellActions) : Frame
     changeLabel.text = GeneratedStrings.t("本地变更")
     changeRow.addView(changeLabel, LinearLayout.LayoutParams(Theme.dp(context, 76f), LayoutParams.WRAP_CONTENT))
     val changeValue = Theme.text(context, 12.5f, p.ink, Theme.Face.MONO)
-    changeValue.text = if (git.error.isNotEmpty()) git.error else GeneratedStrings.t("$total 个文件")
+    changeValue.text = if (git.error.isNotEmpty()) git.error else GeneratedStrings.t("{total} 个文件", mapOf("total" to total.toString()))
     changeRow.addView(changeValue, LinearLayout.LayoutParams(0, LayoutParams.WRAP_CONTENT, 1f))
     if (git.additions > 0 || git.deletions > 0) {
       val count = Theme.text(context, 11f, p.faint, Theme.Face.MONO)
@@ -454,7 +454,7 @@ class RightDrawerView(context: Context, private val shell: ShellActions) : Frame
       setPadding(Theme.dp(context, 12f), Theme.dp(context, 18f), Theme.dp(context, 12f), Theme.dp(context, 10f))
     }
     box.addView(dash())
-    val count = if (cur.error.isNotEmpty()) "" else GeneratedStrings.t("${cur.artifacts.size} 项")
+    val count = if (cur.error.isNotEmpty()) "" else GeneratedStrings.t("{count} 项", mapOf("count" to cur.artifacts.size.toString()))
     artifactTimeView = Theme.text(context, 12f, p.muted, Theme.Face.MONO)
     box.addView(sectionHead(GeneratedStrings.t("会话产物"), artifactTimeView!!, count))
     artifactTimeView?.text = if (artifactAt > 0L) clock(artifactAt) else ""
@@ -556,7 +556,7 @@ class RightDrawerView(context: Context, private val shell: ShellActions) : Frame
     box.addView(dash())
     val groupCount = data.optJSONArray("groups")?.length() ?: 0
     creditsTimeView = Theme.text(context, 12f, p.muted, Theme.Face.MONO)
-    box.addView(sectionHead(GeneratedStrings.t("积分"), creditsTimeView!!, GeneratedStrings.t("$groupCount 渠道"), 12f))
+    box.addView(sectionHead(GeneratedStrings.t("积分"), creditsTimeView!!, GeneratedStrings.t("{count} 渠道", mapOf("count" to groupCount.toString())), 12f))
     creditsTimeView?.text = if (creditsAt > 0L) clock(creditsAt) else ""
     box.addView(summary(totals))
     val groups = data.optJSONArray("groups") ?: JSONArray()
@@ -644,7 +644,7 @@ class RightDrawerView(context: Context, private val shell: ShellActions) : Frame
     row.addView(name, LinearLayout.LayoutParams(0, LayoutParams.WRAP_CONTENT, 1f))
     val meta = when (a.source) {
       "delivered" -> GeneratedStrings.t("交付")
-      "changed" -> if (a.added != 0 || a.deleted != 0) GeneratedStrings.t("改动 +${a.added} −${a.deleted}") else GeneratedStrings.t("改动")
+      "changed" -> if (a.added != 0 || a.deleted != 0) GeneratedStrings.t("改动 +{added} −{deleted}", mapOf("added" to a.added.toString(), "deleted" to a.deleted.toString())) else GeneratedStrings.t("改动")
       else -> ""
     }
     // 改动数双色：新增用绿、删除用红。颜色取调色板语义色，不写死字面量；
@@ -707,7 +707,7 @@ class RightDrawerView(context: Context, private val shell: ShellActions) : Frame
     val cells = listOf(
       GeneratedStrings.t("总积分") to if (totals.optBoolean("hasCredits", true)) num(optNum(totals, "credits")) else "—",
       GeneratedStrings.t("临期") to num(optNum(totals, "expiringSoon")),
-      GeneratedStrings.t("限流") to if (limited > 0) GeneratedStrings.t("$limited 个") else "—",
+      GeneratedStrings.t("限流") to if (limited > 0) GeneratedStrings.t("{count} 个", mapOf("count" to limited.toString())) else "—",
     )
     cells.forEach { (label, value) ->
       val cell = LinearLayout(context).apply { orientation = LinearLayout.VERTICAL }
@@ -840,7 +840,7 @@ class RightDrawerView(context: Context, private val shell: ShellActions) : Frame
       val raw = optNum(windows.optJSONObject(2), "percent")
       val pct = if (raw.isNaN()) 0 else raw.toInt()
       val alert = Theme.text(context, 11f, p.blocked, Theme.Face.SANS)
-      alert.text = GeneratedStrings.t("月度额度已用 $pct%")
+      alert.text = GeneratedStrings.t("月度额度已用 {percent}%", mapOf("percent" to pct.toString()))
       alert.setPadding(Theme.dp(context, 6f), Theme.dp(context, 4f), Theme.dp(context, 6f), Theme.dp(context, 4f))
       box.addView(alert, LinearLayout.LayoutParams(
         LinearLayout.LayoutParams.WRAP_CONTENT, LinearLayout.LayoutParams.WRAP_CONTENT,

@@ -1,11 +1,12 @@
 <h1 align="center">DSH Pocket</h1>
 
 <p align="center">
-  <a href="README.md">中文</a> · English · <a href="README-ja.md">日本語</a> · <a href="README-ko.md">한국어</a> · <a href="README-ru.md">Русский</a>
+  <a href="README.md">中文</a> · English · <a href="README-ja.md">日本語</a> · <a href="README-ko.md">한국어</a> · <a href="README-ru.md">Русский</a> · <a href="README-hi.md">हिन्दी</a> · <a href="README-es.md">Español</a> · <a href="README-fr.md">Français</a> · <a href="README-ar.md">العربية</a> · <a href="README-bn.md">বাংলা</a> · <a href="README-pt.md">Português</a> · <a href="README-ur.md">اردو</a> · <a href="README-id.md">Bahasa Indonesia</a> · <a href="README-de.md">Deutsch</a> · <a href="README-tr.md">Türkçe</a>
+
 </p>
 
 <p align="center">
-  <img src="docs/assets/hero.png" alt="DSH Pocket: desktop split screen and mobile sessions" width="100%">
+  <img src="docs/assets/hero.png" alt="DSH Pocket: mobile session flow and Agent progress" width="100%">
 </p>
 
 > A native rebuild of the full DSH session flow, with every tool card redrawn. Progress for every running session and the current one, all at a glance.
@@ -44,15 +45,17 @@ Every running session shows its overall progress in the overview and drawer. Ins
 <table>
 <tr>
 <td><img src="docs/assets/screenshots/mobile-task-tree.webp" alt="Task tree" width="180"><br>Task tree and goal progress</td>
+<td><img src="docs/assets/screenshots/mobile-i18n-migration.jpg" alt="i18n migration" width="180"><br>i18n migration and code diff</td>
+<td><img src="docs/assets/screenshots/mobile-credits-status.jpg" alt="Credits and quota" width="180"><br>OpenCode quota and credits</td>
 <td><img src="docs/assets/screenshots/mobile-diff.webp" alt="Diff" width="180"><br>File diff and deliverables</td>
 <td><img src="docs/assets/screenshots/mobile-unread.webp" alt="Unread" width="180"><br>Unread session state</td>
-<td><img src="docs/assets/screenshots/mobile-theme-colors.webp" alt="Theme colors" width="180"><br>Theme color picker</td>
 </tr>
 <tr>
 <td><img src="docs/assets/screenshots/mobile-repo-audit.webp" alt="Repository audit" width="180"><br>Cross-repository document audit</td>
 <td><img src="docs/assets/screenshots/mobile-context-stats.webp" alt="Context stats" width="180"><br>Context and session stats</td>
 <td><img src="docs/assets/screenshots/mobile-model-picker.webp" alt="Model picker" width="180"><br>Model picker</td>
 <td><img src="docs/assets/screenshots/mobile-workspaces.webp" alt="Workspace drawer" width="180"><br>Workspace drawer and machine switch</td>
+<td><img src="docs/assets/screenshots/mobile-theme-colors.webp" alt="Theme colors" width="180"><br>Theme color picker</td>
 </tr>
 </table>
 

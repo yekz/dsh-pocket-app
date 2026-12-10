@@ -284,11 +284,11 @@ internal class SessionLedger(
     val host = server.name.ifEmpty { "DSH Pocket" }
     val title = session.title.ifEmpty { GeneratedStrings.t("未命名会话") }
     return when (kind) {
-      "ask" -> GeneratedStrings.t("$host · 等你回答") to "$title：${session.waiting}"
-      "plan" -> GeneratedStrings.t("$host · 计划评审") to "$title：${session.waiting}"
-      "approval" -> GeneratedStrings.t("$host · 待审批") to "$title：${session.waiting}"
-      "error" -> GeneratedStrings.t("$host · 任务失败") to "$title：${session.error}"
-      else -> GeneratedStrings.t("$host · 任务完成") to GeneratedStrings.t("$title：跑完了，点开看结果")
+      "ask" -> GeneratedStrings.t("{host} · 等你回答", mapOf("host" to host)) to "$title：${session.waiting}"
+      "plan" -> GeneratedStrings.t("{host} · 计划评审", mapOf("host" to host)) to "$title：${session.waiting}"
+      "approval" -> GeneratedStrings.t("{host} · 待审批", mapOf("host" to host)) to "$title：${session.waiting}"
+      "error" -> GeneratedStrings.t("{host} · 任务失败", mapOf("host" to host)) to "$title：${session.error}"
+      else -> GeneratedStrings.t("{host} · 任务完成", mapOf("host" to host)) to GeneratedStrings.t("{title}：跑完了，点开看结果", mapOf("title" to title))
     }
   }
 

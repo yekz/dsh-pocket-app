@@ -230,7 +230,7 @@ class RelayInstance(val ip: String, val port: Int) {
   fun trafficText(): String {
     val bytes = responseBytes
     val mb = String.format(java.util.Locale.US, "%.1f MB", bytes / (1024.0 * 1024.0))
-    return GeneratedStrings.t("$requestCount 次请求 · $mb")
+    return GeneratedStrings.t("{count} 次请求 · {size}", mapOf("count" to requestCount.toString(), "size" to mb.toString()))
   }
 
   fun trafficRequests(): Int = requestCount

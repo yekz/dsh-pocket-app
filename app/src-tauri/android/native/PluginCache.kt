@@ -170,15 +170,15 @@ object PluginCache {
     return when {
       days <= 0 -> GeneratedStrings.t("今天更新")
       days == 1L -> GeneratedStrings.t("昨天更新")
-      else -> GeneratedStrings.t("${days} 天前更新")
+      else -> GeneratedStrings.t("{days} 天前更新", mapOf("days" to days.toString()))
     }
   }
 
   fun summary(): String {
     val total = hits + misses
     if (total == 0) return GeneratedStrings.t("插件包全来自本地缓存")
-    if (misses == 0) return GeneratedStrings.t("插件包 ${hits} 次全命中缓存")
-    return GeneratedStrings.t("插件包 下载 ${mb(fetchedBytes)}，命中 ${hits} 次")
+    if (misses == 0) return GeneratedStrings.t("插件包 {hits} 次全命中缓存", mapOf("hits" to hits.toString()))
+    return GeneratedStrings.t("插件包 下载 {size}，命中 {hits} 次", mapOf("size" to mb(fetchedBytes), "hits" to hits.toString()))
   }
 
   fun resetStats() {
@@ -206,7 +206,7 @@ object PluginCache {
     val all = entries()
     var bytes = 0L
     for (e in all) bytes += e.length()
-    return GeneratedStrings.t("${all.size / 2} 个 · ${mb(bytes)}")
+    return GeneratedStrings.t("{count} 个 · {bytes}", mapOf("count" to (all.size / 2).toString(), "bytes" to mb(bytes)))
   }
 
   /**
@@ -231,9 +231,9 @@ object PluginCache {
       }
       if (count > 0) {
         resetStats()
-        return GeneratedStrings.t("已清掉「$machine」的插件包 $count 个（${mb(bytes)}）")
+        return GeneratedStrings.t("已清掉「{machine}」的插件包 {count} 个（{bytes}）", mapOf("machine" to machine.toString(), "count" to count.toString(), "bytes" to mb(bytes)))
       }
-      return GeneratedStrings.t("「$machine」没有插件缓存")
+      return GeneratedStrings.t("「{machine}」没有插件缓存", mapOf("machine" to machine.toString()))
     }
   }
 
@@ -262,7 +262,7 @@ object PluginCache {
       }
       dir.mkdirs()
       resetStats()
-      return if (count == 0) GeneratedStrings.t("没有未归属的插件缓存") else GeneratedStrings.t("已清空 $count 个未归属条目（${mb(bytes)}）")
+      return if (count == 0) GeneratedStrings.t("没有未归属的插件缓存") else GeneratedStrings.t("已清空 {count} 个未归属条目（{bytes}）", mapOf("count" to count.toString(), "bytes" to mb(bytes)))
     }
   }
 
@@ -291,7 +291,7 @@ object PluginCache {
       }
       dir.mkdirs()
       resetStats()
-      return GeneratedStrings.t("已清空 $count 个条目（${mb(bytes)}）")
+      return GeneratedStrings.t("已清空 {count} 个条目（{bytes}）", mapOf("count" to count.toString(), "bytes" to mb(bytes)))
     }
   }
 

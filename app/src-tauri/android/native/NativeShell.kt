@@ -123,7 +123,7 @@ class NativeShell(
     if (port <= 0) {
       // 起不来就别装作起来了：面板要能写出原因，否则「页面为什么开在真实线路上」无从查。
       relayPort = 0
-      relayNote = GeneratedStrings.t("中继起不来：${LineRelay.errorText().ifEmpty { "端口不可用" }}")
+      relayNote = GeneratedStrings.t("中继起不来：{error}", mapOf("error" to (LineRelay.errorText().ifEmpty { "端口不可用" })))
       return
     }
     // 端口不固定就等于换了 origin，WebView 的 HTTP 缓存整片作废：首屏要重拉十几 MB
@@ -136,7 +136,7 @@ class NativeShell(
         // 只有 Rust 回 {"port":N} 才算送到；回错误说明这一趟丢了，必须再排一次。
         if (err != null || text.contains("\"error\"")) {
           relayPort = 0
-          relayNote = GeneratedStrings.t("端口没送到：${text.take(80).ifEmpty { err?.message ?: "未知错误" }}")
+          relayNote = GeneratedStrings.t("端口没送到：{error}", mapOf("error" to (text.take(80).ifEmpty { err?.message ?: "未知错误" })))
           scheduleBridgeRetry()
           return@whenComplete
         }
@@ -732,7 +732,7 @@ class NativeShell(
       if (err != null) {
         activity.runOnUiThread {
           if (seq != openSeq) return@runOnUiThread
-          flash(GeneratedStrings.t("打不开这条会话：${err.message ?: "未知错误"}"))
+          flash(GeneratedStrings.t("打不开这条会话：{error}", mapOf("error" to (err.message ?: "未知错误"))))
         }
         return@whenComplete
       }
@@ -1126,7 +1126,7 @@ class NativeShell(
       activity.runOnUiThread {
         if (seq != sessionsSeq) return@runOnUiThread
         // 空快照只是「这一刻还没读到」，不是失败。等待文案由 sessionsNote 现算。
-        sessionLoadError = if (failure.isNotEmpty()) GeneratedStrings.t("读取失败：$failure") else ""
+        sessionLoadError = if (failure.isNotEmpty()) GeneratedStrings.t("读取失败：{detail}", mapOf("detail" to failure.toString())) else ""
         snapshot = parsed
         // 主动拉取这条路也要回灌：推送与拉取只到一份时，按钮不能停在旧态。
         chatView?.syncRunning(sessionRow(currentSessionId))
@@ -1545,8 +1545,8 @@ class NativeShell(
     val start = readingStart[r?.id ?: id] ?: sessionReadStartedAt
     val at = if (start > 0L) start else System.currentTimeMillis()
     val sec = ((System.currentTimeMillis() - at).coerceAtLeast(0L) / 1000L).coerceAtMost(599L)
-    if (r == null || r.label.isEmpty()) return GeneratedStrings.t("正在读取会话…（已 ${sec} 秒）")
-    return GeneratedStrings.t("正在读取 ${r.name.ifBlank { r.id }}（${r.label} ${r.index}/${r.total}，已 ${sec} 秒）")
+    if (r == null || r.label.isEmpty()) return GeneratedStrings.t("正在读取会话…（已 {seconds} 秒）", mapOf("seconds" to sec.toString()))
+    return GeneratedStrings.t("正在读取 {name}（{label} {index}/{total}，已 {seconds} 秒）", mapOf("name" to r.name.ifBlank { r.id }, "label" to r.label.toString(), "index" to r.index.toString(), "total" to r.total.toString(), "seconds" to sec.toString()))
   }
 
   /** 收到一条逐线进度：新的一轮（index=1）给那台机器重置起点，done 帧撤掉它。 */
@@ -2021,10 +2021,10 @@ class NativeShell(
       .setDestinationInExternalPublicDir(android.os.Environment.DIRECTORY_DOWNLOADS, safe)
     try {
       dm.enqueue(req)
-      flash(GeneratedStrings.t("已开始下载：$safe"))
+      flash(GeneratedStrings.t("已开始下载：{name}", mapOf("name" to safe)))
       android.util.Log.d("DshPocket", "[artifact] 下载入队：$safe")
     } catch (e: Throwable) {
-      flash(GeneratedStrings.t("下载失败：${e.message ?: "未知错误"}"))
+      flash(GeneratedStrings.t("下载失败：{error}", mapOf("error" to (e.message ?: "未知错误"))))
     }
   }
 
@@ -2125,7 +2125,7 @@ class NativeShell(
     fetchFile(machine, path, name) { raw ->
       val obj = runCatching { JSONObject(raw) }.getOrNull()
       if (obj?.optBoolean("ok") != true) {
-        activity.runOnUiThread { flash(GeneratedStrings.t("打不开文件：${obj?.optString("error", "拉取失败") ?: "拉取失败"}")) }
+        activity.runOnUiThread { flash(GeneratedStrings.t("打不开文件：{error}", mapOf("error" to (obj?.optString("error", "拉取失败") ?: "拉取失败")))) }
         return@fetchFile
       }
       val hasDiff = gitScope.isNotEmpty() || (sessionId.isNotEmpty() && seq.isNotEmpty() && index.isNotEmpty())
@@ -2621,6 +2621,16 @@ class NativeShell(
   override fun applyTheme() {
     val host = activity as? MainActivity ?: return
     host.applyTheme()
+  }
+
+  /**
+   * 切换语言先同步 Rust 侧的进程语言：诊断面板里的超时与线路状态文案由 Rust 生成，
+   * 只改 Kotlin 侧 GeneratedStrings 不会碰到它们。写桥是异步的，重挂壳会重新 bootstrap，
+   * 那一帧已包含新语言。
+   */
+  override fun setLanguage(lang: String) {
+    GeneratedStrings.setLang(lang)
+    NativeShellBridge.submit("shell.language", JSONObject().put("language", lang).toString())
   }
 
   // ---- 抽屉 ----
@@ -3264,9 +3274,9 @@ class NativeShell(
      * 候选串按「开/收」两种态都写一遍——按钮的 aria-label 会随状态变，
      * 只写一个的话收起状态下就点不动。全都找不到时什么也不做（见 evalScript）。
      */
-    private const val SIDEBAR_JS = """
+    private val SIDEBAR_JS = """
       (function(){
-        var names=['打开侧边栏','展开侧边栏','收起侧边栏','打开左侧边栏','收起左侧边栏'];
+        var names=['${GeneratedStrings.t("打开侧边栏")}','${GeneratedStrings.t("展开侧边栏")}','${GeneratedStrings.t("收起侧边栏")}','${GeneratedStrings.t("打开左侧边栏")}','${GeneratedStrings.t("收起左侧边栏")}'];
         for (var i=0;i<names.length;i++){
           var b=document.querySelector('button[aria-label="'+names[i]+'"]');
           if(b){ b.click(); return; }
@@ -3279,7 +3289,7 @@ class NativeShell(
      * 先按标记判当前是开还是关，再点对应那颗按钮；判不出来就点「打开」，
      * 一个都没找到时发 Esc 让宿自己收起。
      */
-    private const val RIGHTBAR_JS = """
+    private val RIGHTBAR_JS = """
       (function(){
         var open=false;
         var p=document.querySelector('[data-sidebar-right-panel]');
@@ -3288,7 +3298,7 @@ class NativeShell(
         if(f&&f.hasAttribute('data-rightbar-fullscreen'))open=true;
         var col=document.querySelector('[data-rightbar-col]');
         if(col&&col.getBoundingClientRect().width>4)open=true;
-        var names=open?['收起右侧边栏','收起右侧栏']:['打开右侧边栏','展开右侧栏','打开右侧栏','展开右侧栏'];
+        var names=open?['${GeneratedStrings.t("收起右侧边栏")}','${GeneratedStrings.t("收起右侧栏")}']:['${GeneratedStrings.t("打开右侧边栏")}','${GeneratedStrings.t("展开右侧栏")}','${GeneratedStrings.t("打开右侧栏")}','${GeneratedStrings.t("展开右侧栏")}'];
         for(var i=0;i<names.length;i++){
           var b=document.querySelector('button[aria-label="'+names[i]+'"]');
           if(b){ b.click(); return; }

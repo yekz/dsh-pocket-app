@@ -131,7 +131,7 @@ object NativeImageCache {
   /** 只清指定电脑的图片字节，旁车一起删。 */
   fun clear(machine: String, current: String): String {
     if (machine.isBlank()) return GeneratedStrings.t("没有机器标识，未清空")
-    return clearWhere(current, GeneratedStrings.t("已清空「$machine」的图片缓存")) { it == machine }
+    return clearWhere(current, GeneratedStrings.t("已清空「{machine}」的图片缓存", mapOf("machine" to machine.toString()))) { it == machine }
   }
 
   /** 清掉不属于地址簿里任何一台电脑的残留条目。 */
@@ -147,7 +147,7 @@ object NativeImageCache {
       File(entry.absolutePath + OWNER_SUFFIX).delete()
       if (entry.delete()) count += 1
     }
-    return if (count == 0) GeneratedStrings.t("没有可清理的图片缓存") else GeneratedStrings.t("$done $count 张（${PluginCache.mb(bytes)}）")
+    return if (count == 0) GeneratedStrings.t("没有可清理的图片缓存") else GeneratedStrings.t("{done} {count} 张（{bytes}）", mapOf("done" to done.toString(), "count" to count.toString(), "bytes" to PluginCache.mb(bytes)))
   }
 
   private fun entryFiles(): List<File> {

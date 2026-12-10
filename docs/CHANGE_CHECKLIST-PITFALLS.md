@@ -74,10 +74,10 @@
 
 ### §3.2 通知有时弹两次 / 有时完全不弹
 
-- **现象**：同一条任务完成，有时两条通知，有时没有。
-- **根因**：页面通知与本机系统通知是两条通道，靠「15 秒 focus 心跳」「20 秒页面权限心跳」互斥；局域网 http 非安全上下文拿不到 Notification 权限。
-- **判据**：看 `notify` 日志里选的通道；http 页面显示权限 denied。
-- **姿势**：不要用「有页面在轮询」当「能弹通知」的判据；按 `lib/notify.mjs` 的 `PAGE_ALIVE_TTL_MS` 规则改。
+- **现象**：同一条任务完成，有时两条通知，有时没有。macOS 上通知归属脚本编辑器，点击后打开脚本编辑器而不是 App。
+- **根因**：曾经的 osascript display notification 由 Node 进程发出，macOS 把通知算作脚本编辑器。页面通知与本机系统通知靠 focus / 权限心跳互斥，局域网 http 非安全上下文拿不到 Notification 权限，于是有时两跳、有时全吞。
+- **判据**：通知中心显示来源为「脚本编辑器」即命中。App 自己发的通知来源必须是 DSH Pocket。
+- **姿势**：系统通知一律由 App 发。插件只把带 sessionId 的通知写进 /__dsh-pocket/notify 流，App 经 SSE 订阅，按本地 settings.json 的 notifyPrefs 过滤后用 Tauri notification 投递。点击回调用 notification id 查回 sessionId，反查机器再调 open_session_inner。插件端不放通知开关，也不调 osascript。
 
 ### §3.3 手机发烫、偶发整页与底栏点了没反应
 

@@ -396,8 +396,12 @@ fn live_servers(ctx: &Ctx) -> Vec<crate::Server> {
     if disk.is_empty() {
         // 兜底也没读到：把找过的路径和文件在不在写进日志，省得下次又从头猜「抽屉为什么是空的」。
         let said = match crate::store_path(&ctx.app) {
-            Ok(p) => format!("{}（{}）", p.display(), if p.exists() { "存在但没解析出机器" } else { "不存在" }),
-            Err(e) => format!("路径不可用：{e}"),
+            Ok(p) => format!("{}（{}）", p.display(), if p.exists() {
+                crate::generated::i18n::t("存在但没解析出机器", &[])
+            } else {
+                crate::generated::i18n::t("不存在", &[])
+            }),
+            Err(e) => crate::generated::i18n::t("路径不可用：{e}", &[("e", &e.to_string())]),
         };
         crate::native_log::log(format!("地址簿兜底：0 台，{said}"));
     }
@@ -712,13 +716,13 @@ pub(crate) fn dispatch_inner(method: &str, params: &str) -> String {
                         Err(e) => json!({ "error": e }).to_string(),
                     }
                 }
-                Err(e) => json!({ "error": format!("参数不是合法的一台电脑：{e}") }).to_string(),
+                Err(e) => json!({ "error": crate::generated::i18n::t("参数不是合法的一台电脑：{e}", &[("e", &e.to_string())]) }).to_string(),
             }
         }
         Method::DeleteServer => {
             let id = field(params, "id");
             if id.is_empty() {
-                return json!({ "error": "id 不能为空" }).to_string();
+                return json!({ "error": crate::generated::i18n::t("id 不能为空", &[]) }).to_string();
             }
             match crate::delete_server_inner(&ctx.app, &ctx.shared, &id) {
                 Ok(servers) => to_value(&servers).to_string(),
@@ -755,7 +759,7 @@ pub(crate) fn dispatch_inner(method: &str, params: &str) -> String {
         Method::OpenExternal => {
             let url = field(params, "url");
             if url.is_empty() {
-                return json!({ "error": "url 不能为空" }).to_string();
+                return json!({ "error": crate::generated::i18n::t("url 不能为空", &[]) }).to_string();
             }
             // 调内部实现，不调 crate::open_external：那条命令体会转回 shell_dispatch，
             // 与这里构成无限递归（真机表现为点链接闪退）。
@@ -791,7 +795,7 @@ pub(crate) fn dispatch_inner(method: &str, params: &str) -> String {
             let session_id = field(params, "sessionId");
             match crate::fetch_live_counts(&ctx.shared, &session_id) {
                 Some(doc) => doc.to_string(),
-                None => json!({ "error": "读取任务计数失败" }).to_string(),
+                None => json!({ "error": crate::generated::i18n::t("读取任务计数失败", &[]) }).to_string(),
             }
         }        Method::CheckUpdate => match crate::fetch_update_info_result() {
             Ok(info) => json!({ "ok": true, "info": info }).to_string(),

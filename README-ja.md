@@ -1,11 +1,12 @@
 <h1 align="center">DSH Pocket</h1>
 
 <p align="center">
-  <a href="README.md">中文</a> · <a href="README-en.md">English</a> · 日本語 · <a href="README-ko.md">한국어</a> · <a href="README-ru.md">Русский</a>
+  <a href="README.md">中文</a> · <a href="README-en.md">English</a> · 日本語 · <a href="README-ko.md">한국어</a> · <a href="README-ru.md">Русский</a> · <a href="README-hi.md">हिन्दी</a> · <a href="README-es.md">Español</a> · <a href="README-fr.md">Français</a> · <a href="README-ar.md">العربية</a> · <a href="README-bn.md">বাংলা</a> · <a href="README-pt.md">Português</a> · <a href="README-ur.md">اردو</a> · <a href="README-id.md">Bahasa Indonesia</a> · <a href="README-de.md">Deutsch</a> · <a href="README-tr.md">Türkçe</a>
+
 </p>
 
 <p align="center">
-  <img src="docs/assets/hero.png" alt="DSH Pocket" width="100%">
+  <img src="docs/assets/hero.png" alt="DSH Pocket：スマートフォンのセッションと Agent 進捗" width="100%">
 </p>
 
 > DSH の完全なセッションフローをネイティブで再構築し、すべてのツールカードを描き直しました。実行中のセッションと現在のセッションの進捗をひと目で確認できます。
@@ -44,15 +45,17 @@ DSH の完全なセッションフローを作り直しました。ファイル�
 <table>
 <tr>
 <td><img src="docs/assets/screenshots/mobile-task-tree.webp" alt="タスクツリー" width="180"><br>タスクツリーと目標の進捗</td>
+<td><img src="docs/assets/screenshots/mobile-i18n-migration.jpg" alt="国際化" width="180"><br>国際化とコード diff</td>
+<td><img src="docs/assets/screenshots/mobile-credits-status.jpg" alt="クレジットと割り当て" width="180"><br>OpenCode 割り当てとクレジット</td>
 <td><img src="docs/assets/screenshots/mobile-diff.webp" alt="diff" width="180"><br>ファイル diff と成果物</td>
 <td><img src="docs/assets/screenshots/mobile-unread.webp" alt="未読" width="180"><br>未読セッションの状態</td>
-<td><img src="docs/assets/screenshots/mobile-theme-colors.webp" alt="テーマ色" width="180"><br>テーマカラーピッカー</td>
 </tr>
 <tr>
 <td><img src="docs/assets/screenshots/mobile-repo-audit.webp" alt="監査" width="180"><br>複数リポジトリのドキュメント監査</td>
 <td><img src="docs/assets/screenshots/mobile-context-stats.webp" alt="統計" width="180"><br>コンテキストとセッションの統計</td>
 <td><img src="docs/assets/screenshots/mobile-model-picker.webp" alt="モデル" width="180"><br>モデル選択</td>
 <td><img src="docs/assets/screenshots/mobile-workspaces.webp" alt="ワークスペース" width="180"><br>ワークスペースドロワーとマシン切替</td>
+<td><img src="docs/assets/screenshots/mobile-theme-colors.webp" alt="テーマ色" width="180"><br>テーマカラーピッカー</td>
 </tr>
 </table>
 

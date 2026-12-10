@@ -67,7 +67,7 @@ class UpdateDialog(
     // 版本号取自启动快照。它可能还没到（空串），那种情况别写「新版本 」后面空着。
     val version = shell.bootstrap.version.ifBlank { GeneratedStrings.t("未知") }
     box.addView(Theme.text(activity, 13f, p.muted).apply {
-      text = if (info.latest.isBlank()) GeneratedStrings.t("当前版本 $version") else GeneratedStrings.t("当前 $version → 最新 ${info.latest}")
+      text = if (info.latest.isBlank()) GeneratedStrings.t("当前版本 {version}", mapOf("version" to version)) else GeneratedStrings.t("当前 {version} → 最新 {latest}", mapOf("version" to version, "latest" to info.latest.toString()))
       setPadding(0, dp(6f), 0, 0)
     })
 

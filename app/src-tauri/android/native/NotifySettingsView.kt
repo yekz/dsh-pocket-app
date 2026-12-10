@@ -75,7 +75,7 @@ class NotifySettingsView(
         toggleRow(label, desc, on) {
           val next = !NotifyPrefs.kindEnabled(activity, kind)
           NotifyPrefs.setKindEnabled(activity, kind, next)
-          shell.flash(GeneratedStrings.t("$label 已${if (next) "打开" else "关闭"}"))
+          shell.flash(GeneratedStrings.t("{label} 已{state}", mapOf("label" to label, "state" to (if (next) "打开" else "关闭"))))
           render()
         },
       )

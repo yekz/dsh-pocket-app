@@ -951,7 +951,7 @@ fn live_capsule_never_hides_silently() {
         "请求失败要把状态码摆出来（401 / 404 / net）"
     );
     assert!(
-        INJECT_JS.contains("'任务 0·' + String(data.sessionId || sid || '').slice(-6)"),
+        INJECT_JS.contains("__pocketT('任务 0·{id}', { id: String(data.sessionId || sid || '').slice(-6) })"),
         "请求成了但全是 0，要带上认成的那条会话，才看得出是不是认错了会话"
     );
     assert!(
@@ -4849,12 +4849,13 @@ fn normalize_language_accepts_only_supported_codes() {
     assert_eq!(normalize_language("ru"), "ru");
     assert_eq!(normalize_language(""), "zh", "空值回落中文");
     assert_eq!(normalize_language("EN"), "zh", "大小写不合法，回落中文");
-    assert_eq!(normalize_language("fr"), "zh", "不支持的语言回落中文");
+    assert_eq!(normalize_language("fr"), "fr", "法语现已支持");
+    assert_eq!(normalize_language("xx"), "zh", "不支持的语言回落中文");
 }
 
 #[test]
 fn settings_normalize_language_field() {
-    let mut s: Settings = serde_json::from_str(r#"{"language":"fr"}"#).unwrap();
+    let mut s: Settings = serde_json::from_str(r#"{"language":"xx"}"#).unwrap();
     s.normalize();
     assert_eq!(s.language, "zh", "磁盘上的脏 language 归一为中文");
     let mut s: Settings = serde_json::from_str(r#"{"language":"ko"}"#).unwrap();
@@ -4869,7 +4870,8 @@ fn generated_i18n_from_system_lang_maps_locales() {
     assert_eq!(generated::i18n::from_system_lang("ko-KR"), Some("ko".to_string()));
     assert_eq!(generated::i18n::from_system_lang("ru-RU"), Some("ru".to_string()));
     assert_eq!(generated::i18n::from_system_lang("zh-Hans"), Some("zh".to_string()));
-    assert_eq!(generated::i18n::from_system_lang("fr-FR"), None, "不支持的系统语言返回 None");
+    assert_eq!(generated::i18n::from_system_lang("fr-FR"), Some("fr".to_string()));
+    assert_eq!(generated::i18n::from_system_lang("xx-XX"), None, "不支持的系统语言返回 None");
 }
 
 #[test]
@@ -4886,13 +4888,46 @@ fn language_commands_are_registered_in_tauri_handler() {
 /// 语言是进程级全局状态，不能在并行测试里切换。这里静态核对五语目录都由
 /// 生成器产出且含关键文案，运行时行为由 generated 的新鲜度守卫与真机覆盖。
 #[test]
-fn generated_i18n_catalog_covers_five_languages() {
+fn generated_i18n_catalog_covers_all_languages() {
     let src = include_str!("generated/i18n.rs");
-    assert!(src.contains(r#"pub const LANGS: &[&str] = &["zh", "en", "ja", "ko", "ru"]"#));
-    for key in ["fn catalog_zh()", "fn catalog_en()", "fn catalog_ja()", "fn catalog_ko()", "fn catalog_ru()"] {
+    assert!(src.contains(r#"pub const LANGS: &[&str] = &["zh", "en", "ja", "ko", "ru", "hi", "es", "fr", "ar", "bn", "pt", "ur", "id", "de", "tr"]"#));
+    for key in ["fn catalog_zh()", "fn catalog_en()", "fn catalog_ja()", "fn catalog_ko()", "fn catalog_ru()", "fn catalog_hi()", "fn catalog_es()", "fn catalog_fr()", "fn catalog_ar()", "fn catalog_bn()", "fn catalog_pt()", "fn catalog_ur()", "fn catalog_id()", "fn catalog_de()", "fn catalog_tr()"] {
         assert!(src.contains(key), "缺少 {key}");
     }
     assert!(src.contains(r#"m.insert("内网", "LAN")"#), "英文目录要有线路文案");
     assert!(src.contains(r#"m.insert("内网", "내부망")"#), "韩文目录要有线路文案");
     assert!(src.contains("unwrap_or(key).to_string()"), "缺 key 必须回退源串");
+}
+
+/// i18n 守卫：用户可见中文必须经 generated::i18n::t，远程页文案也要能注入译文表。
+#[test]
+fn rust_user_visible_strings_go_through_i18n() {
+    let lib = include_str!("lib.rs");
+    let line = include_str!("line.rs");
+    let bridge = include_str!("native_bridge.rs");
+    let cases = [
+        (lib, "Err(\"电脑不存在\""),
+        (lib, "format!(\"没有配置目录"),
+        (lib, "format!(\"超时（{}"),
+        (lib, "report_open_progress(&app, \"probe\", \"探测线路"),
+        (lib, "title=\"工作区\" aria-label=\"工作区\""),
+        (line, "LineId::Lan => \"内\".to_string()"),
+        (bridge, "format!(\"路径不可用"),
+        (bridge, "json!({ \"error\": format!(\"参数不是合法的一台电脑"),
+        (bridge, "json!({ \"error\": \"读取任务计数失败\""),
+    ];
+    for (src, banned) in cases {
+        assert!(!src.contains(banned), "用户可见中文未走 i18n: {banned}");
+    }
+    for needle in [
+        "generated::i18n::t(\"电脑不存在\"",
+        "generated::i18n::t(\"超时（{ms}ms 没响应）\"",
+        "pub fn lan_no_wifi_note() -> String",
+        "const REMOTE_I18N_KEYS: &[&str]",
+        "window.__pocketT = function (key)",
+    ] {
+        assert!(lib.contains(needle), "i18n 接入缺失: {needle}");
+    }
+    assert!(line.contains("generated::i18n::t(key, &[])"), "线路名必须走 i18n");
+    assert!(bridge.contains("crate::generated::i18n::t(\"读取任务计数失败\""), "桥错误必须走 i18n");
 }

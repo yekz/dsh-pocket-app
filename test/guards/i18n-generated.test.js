@@ -7,17 +7,20 @@ import { dirname, resolve } from 'node:path';
 import { execFileSync } from 'node:child_process';
 
 const ROOT = resolve(dirname(fileURLToPath(import.meta.url)), '../..');
-const LANGS = ['zh', 'en', 'ja', 'ko', 'ru'];
+const LANGS = ['zh','en','ja','ko','ru','hi','es','fr','ar','bn','pt','ur','id','de','tr'];
 const I18N_DIR = resolve(ROOT, 'app/shell/i18n');
 const OUT_JS = resolve(ROOT, 'app/src/i18n/generated.js');
 const OUT_KT = resolve(ROOT, 'app/src-tauri/android/native/GeneratedStrings.kt');
 const OUT_RS = resolve(ROOT, 'app/src-tauri/src/generated/i18n.rs');
+const OUT_KT_CAT_DIR = resolve(ROOT, 'app/src-tauri/android/native/i18ncatalog');
+const KT_CAT_NAME = l => 'Catalog' + l.charAt(0).toUpperCase() + l.slice(1) + '.kt';
 const GEN_TOOL = resolve(ROOT, 'tools/generate-i18n.mjs');
 
 const read = p => readFileSync(p, 'utf8');
 const catalogs = {};
 for (const lang of LANGS) catalogs[lang] = JSON.parse(read(resolve(I18N_DIR, lang + '.json')));
 const artifacts = { js: read(OUT_JS), kt: read(OUT_KT), rs: read(OUT_RS) };
+for (const lang of LANGS) artifacts['kt_' + lang] = read(resolve(OUT_KT_CAT_DIR, KT_CAT_NAME(lang)));
 
 // 判定一个值是否仍等于中文源串（key 即源串）。
 // 日文允许汉字：不通/保存/平均/正常/通知 在日语中与中文同形，故 ja 跳过全等判定。
@@ -28,6 +31,9 @@ test('三个 i18n 生成物与事实源逐字节一致：重跑生成器后内�
   assert.equal(read(OUT_JS), artifacts.js, 'generated.js 与 JSON 不一致，请重新生成');
   assert.equal(read(OUT_KT), artifacts.kt, 'GeneratedStrings.kt 与 JSON 不一致，请重新生成');
   assert.equal(read(OUT_RS), artifacts.rs, 'i18n.rs 与 JSON 不一致，请重新生成');
+  for (const lang of LANGS) {
+    assert.equal(read(resolve(OUT_KT_CAT_DIR, KT_CAT_NAME(lang))), artifacts['kt_' + lang], lang + ' 的 Kotlin 目录与 JSON 不一致，请重新生成');
+  }
 });
 
 test('五个 JSON 的 key 集合完全一致', () => {

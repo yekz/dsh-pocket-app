@@ -1583,7 +1583,7 @@ class NativeChatView(private val activity: Activity, private val shell: ShellAct
    */
   private fun showSendError(detail: String) {
     val reason = detail.trim()
-    sendErrorLine.text = if (reason.isEmpty()) GeneratedStrings.t("发送失败：原因未知，点一下收起重试") else GeneratedStrings.t("发送失败：$reason")
+    sendErrorLine.text = if (reason.isEmpty()) GeneratedStrings.t("发送失败：原因未知，点一下收起重试") else GeneratedStrings.t("发送失败：{reason}", mapOf("reason" to reason))
     sendErrorLine.visibility = View.VISIBLE
   }
 
@@ -1984,12 +1984,12 @@ class NativeChatView(private val activity: Activity, private val shell: ShellAct
           includeFontPadding = false
           if (missing) {
             paintFlags = paintFlags or Paint.STRIKE_THRU_TEXT_FLAG
-            contentDescription = GeneratedStrings.t("已删除 $display")
+            contentDescription = GeneratedStrings.t("已删除 {name}", mapOf("name" to display))
           }
         if (!missing) {
           isClickable = true
           isFocusable = true
-          contentDescription = if (RightDrawerView.isImage(display)) GeneratedStrings.t("查看图片 $display") else GeneratedStrings.t("查看 $display")
+          contentDescription = if (RightDrawerView.isImage(display)) GeneratedStrings.t("查看图片 {name}", mapOf("name" to display)) else GeneratedStrings.t("查看 {name}", mapOf("name" to display))
           setOnClickListener {
             if (a.path.isEmpty()) return@setOnClickListener
             // 与聊天链接、右侧抽屉同一套分流：图片看图，文本看代码，其余先确认再下载。
@@ -2032,7 +2032,7 @@ class NativeChatView(private val activity: Activity, private val shell: ShellAct
               ))
             isClickable = true
             isFocusable = true
-            contentDescription = GeneratedStrings.t("下载 $display")
+            contentDescription = GeneratedStrings.t("下载 {name}", mapOf("name" to display))
             setOnClickListener {
               if (a.path.isNotEmpty() && base.isNotEmpty()) {
                 shell.downloadArtifact(base + RightDrawerView.FILE_DOWNLOAD_PATH +
@@ -2054,16 +2054,16 @@ class NativeChatView(private val activity: Activity, private val shell: ShellAct
       }
       if (extraArtifactRows.isNotEmpty()) {
         val moreRow = Theme.text(activity, ROUND_SUMMARY_LABEL_SP, palette.muted, Theme.Face.SANS).apply {
-          text = GeneratedStrings.t("全部 ${data.artifacts.size} 个文件 ▾")
+          text = GeneratedStrings.t("全部 {count} 个文件 ▾", mapOf("count" to data.artifacts.size.toString()))
           gravity = Gravity.CENTER_VERTICAL
           isClickable = true
           isFocusable = true
-          contentDescription = GeneratedStrings.t("展开全部 ${data.artifacts.size} 个产物")
+          contentDescription = GeneratedStrings.t("展开全部 {count} 个产物", mapOf("count" to data.artifacts.size.toString()))
           setOnClickListener {
             val opening = extraArtifactRows.first().visibility != View.VISIBLE
             for (r in extraArtifactRows) r.visibility = if (opening) View.VISIBLE else View.GONE
-            text = GeneratedStrings.t("全部 ${data.artifacts.size} 个文件 ") + if (opening) "▴" else "▾"
-            contentDescription = if (opening) GeneratedStrings.t("收起产物") else GeneratedStrings.t("展开全部 ${data.artifacts.size} 个产物")
+            text = GeneratedStrings.t("全部 {count} 个文件 ", mapOf("count" to data.artifacts.size.toString())) + if (opening) "▴" else "▾"
+            contentDescription = if (opening) GeneratedStrings.t("收起产物") else GeneratedStrings.t("展开全部 {count} 个产物", mapOf("count" to data.artifacts.size.toString()))
             // 展开会把页脚推下去，等布局完成带回视口，免得展开的行被输入区挡住。
             if (opening) revealRow(this)
           }
@@ -2511,7 +2511,7 @@ class NativeChatView(private val activity: Activity, private val shell: ShellAct
       val obj = runCatching { JSONObject(result) }.getOrNull()
       if (obj == null || !obj.optBoolean("ok", false)) {
         val error = obj?.optString("error", "")?.ifEmpty { GeneratedStrings.t("拉取失败") } ?: GeneratedStrings.t("拉取失败")
-        activity.runOnUiThread { shell.flash(GeneratedStrings.t("打不开文件：$error")) }
+        activity.runOnUiThread { shell.flash(GeneratedStrings.t("打不开文件：{error}", mapOf("error" to error))) }
         return@fetchFile
       }
       // 内容先落盘到 App 私有目录，查看器只读本地文件，离线也能反复看。
@@ -2647,7 +2647,7 @@ class NativeChatView(private val activity: Activity, private val shell: ShellAct
       isClickable = true
     }
     header.addView(Theme.text(activity, 11f, palette.muted).apply {
-      text = GeneratedStrings.t("进行了 $thoughts 次思考，$tools 次工具调用")
+      text = GeneratedStrings.t("进行了 {thoughts} 次思考，{tools} 次工具调用", mapOf("thoughts" to thoughts.toString(), "tools" to tools.toString()))
     }, LinearLayout.LayoutParams(0, ViewGroup.LayoutParams.WRAP_CONTENT, 1f))
     header.addView(Glyphs.ChevronDown(activity, palette.muted, 12f), LinearLayout.LayoutParams(
       Theme.dp(activity, 12f), Theme.dp(activity, 12f),
@@ -3819,7 +3819,7 @@ class NativeChatView(private val activity: Activity, private val shell: ShellAct
       text = if (delta != null) {
         val mins = (System.currentTimeMillis() - delta.lastAt) / 60_000L
         val gap = if (mins < 1L) "< 1" else mins.toString()
-        GeneratedStrings.t("${formatTime(row.startedAt)} · 距离上次更新任务树 $gap 分钟")
+        GeneratedStrings.t("{time} · 距离上次更新任务树 {minutes} 分钟", mapOf("time" to formatTime(row.startedAt), "minutes" to gap.toString()))
       } else formatTime(row.startedAt)
       gravity = Gravity.END
     }, LinearLayout.LayoutParams(ViewGroup.LayoutParams.MATCH_PARENT, ViewGroup.LayoutParams.WRAP_CONTENT).apply {
@@ -6327,7 +6327,7 @@ class NativeChatView(private val activity: Activity, private val shell: ShellAct
       }
       if (rows.isNotEmpty()) {
         val credits = group.optString("credits", "")
-        val trailing = if (credits.isEmpty()) null else GeneratedStrings.t("积分 $credits")
+        val trailing = if (credits.isEmpty()) null else GeneratedStrings.t("积分 {credits}", mapOf("credits" to credits.toString()))
         out.add(NativeInlinePanel.Group(channelName, rows, tint = true, trailing = trailing))
       }
     }

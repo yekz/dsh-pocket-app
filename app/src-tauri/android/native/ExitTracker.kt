@@ -46,7 +46,7 @@ object ExitTracker {
       abnormalInfo = if (lastAt.isNullOrBlank()) {
         GeneratedStrings.t("上次异常退出（时间未知）")
       } else {
-        GeneratedStrings.t("上次异常退出，最后活跃于 $lastAt")
+        GeneratedStrings.t("上次异常退出，最后活跃于 {time}", mapOf("time" to lastAt.toString()))
       }
       appendTimeline("$now  启动 · 检测到上次异常退出")
     } else {

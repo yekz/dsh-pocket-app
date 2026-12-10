@@ -51,6 +51,7 @@ class LanguageDialog(
         setPadding(dp(6f), dp(12f), dp(6f), dp(12f))
         setOnClickListener {
           LocalePrefs.remember(activity, lang)
+          shell.setLanguage(lang)
           dismiss()
           shell.applyTheme()
         }

@@ -12,7 +12,7 @@ use std::collections::BTreeMap;
 use serde::{Deserialize, Serialize};
 
 use crate::{
-    is_loopback_base, probe_detail, probe_detail_with, tcp_connect_ms, Server, LAN_NO_WIFI_NOTE,
+    is_loopback_base, probe_detail, probe_detail_with, tcp_connect_ms, Server,
     PROBE_TIMEOUT_WAN_MS,
 };
 
@@ -54,12 +54,17 @@ impl LineId {
         crate::generated::i18n::t(key, &[])
     }
 
-    /// 抽屉胶囊里的一字缩写。
-    pub fn short(self) -> &'static str {
-        match self {
-            LineId::Lan => "内",
-            LineId::Relay => "转",
-            LineId::Tailcat => "T",
+    /// 抽屉胶囊里的缩写。中文短名走 i18n，其他语言沿用线路名首字。
+    pub fn short(self) -> String {
+        let label = self.label();
+        if crate::generated::i18n::current_lang() == "zh" {
+            crate::generated::i18n::t(match self {
+                LineId::Lan => "内",
+                LineId::Relay => "转",
+                LineId::Tailcat => "T",
+            }, &[])
+        } else {
+            label.chars().next().unwrap_or('?').to_uppercase().to_string()
         }
     }
 
@@ -183,7 +188,7 @@ impl LineAdapter for LanLine {
 
     fn skip(&self, ctx: &ProbeCtx) -> Option<String> {
         // 手机在蜂窝上时内网注定不可达，直接判失败，省掉一次超时。
-        (!ctx.lan_capable).then(|| LAN_NO_WIFI_NOTE.to_string())
+        (!ctx.lan_capable).then(|| crate::lan_no_wifi_note())
     }
 
     fn probe(&self, ctx: &ProbeCtx) -> LineProbe {
@@ -436,7 +441,7 @@ mod tests {
         assert_eq!(line.id(), LineId::Lan);
         let probe = line.measure(&ctx(&st, false));
         assert!(!probe.ok, "没 Wi-Fi 时内网必须判不通");
-        assert_eq!(probe.note, LAN_NO_WIFI_NOTE);
+        assert_eq!(probe.note, crate::generated::i18n::t("手机没连 Wi-Fi，内网连不上", &[]));
     }
 
     #[test]
