@@ -6268,6 +6268,8 @@ class NativeChatView(private val activity: Activity, private val shell: ShellAct
   private fun buildModelGroups(query: String): List<NativeInlinePanel.Group> {
     val sessionId = shell.currentSessionId
     val keyword = query.trim().lowercase(java.util.Locale.ROOT)
+    val searchActive = keyword.isNotEmpty()
+    val serverId = shell.currentServerId
     val out = ArrayList<NativeInlinePanel.Group>()
     for (i in 0 until modelGroupsJson.length()) {
       val group = modelGroupsJson.optJSONObject(i) ?: continue
@@ -6328,7 +6330,14 @@ class NativeChatView(private val activity: Activity, private val shell: ShellAct
       if (rows.isNotEmpty()) {
         val credits = group.optString("credits", "")
         val trailing = if (credits.isEmpty()) null else GeneratedStrings.t("积分 {credits}", mapOf("credits" to credits.toString()))
-        out.add(NativeInlinePanel.Group(channelName, rows, tint = true, trailing = trailing))
+        // 折叠状态按机器 + 渠道记在本机；搜索时临时展开命中组，且不写记忆。
+        val foldKey = provider.ifEmpty { channelName }
+        val collapsed = if (searchActive || foldKey.isEmpty()) false
+          else NativeModelMemory.collapsed(activity, serverId, foldKey)
+        val onFold: ((Boolean) -> Unit)? = if (searchActive || foldKey.isEmpty()) null
+          else { next -> NativeModelMemory.rememberCollapsed(activity, serverId, foldKey, next) }
+        out.add(NativeInlinePanel.Group(channelName, rows, tint = true, trailing = trailing,
+          collapsed = collapsed, onToggle = onFold))
       }
     }
     return out

@@ -64,6 +64,10 @@ internal class NativeInlinePanel(
     val tint: Boolean = false,
     /** 分组标题右侧的附注（如供应商积分余额）。 */
     val trailing: String? = null,
+    /** 这一组是否收起：true 时只画表头，模型行不画。默认展开，保持旧面板观感。 */
+    val collapsed: Boolean = false,
+    /** 点表头切换后的回调，参数是新的收起状态；null 的表头不可折。 */
+    val onToggle: ((Boolean) -> Unit)? = null,
   )
 
   /** 顶部动作：等宽大按钮，icon 取 Glyphs 的三枚 24 网格图标键。 */
@@ -292,6 +296,8 @@ internal class NativeInlinePanel(
       for (i in 0 until list.childCount) {
         if (shown >= MAX_VISIBLE_ITEMS) break
         val item = list.getChildAt(i)
+        // 折叠组的行容器是 GONE：量高要当 0，否则收起后面板高度不变，底边留一大截空白。
+        if (item.visibility == View.GONE) continue
         item.measure(exact, wrap)
         val lp = item.layoutParams as? ViewGroup.MarginLayoutParams
         val h = item.measuredHeight + (lp?.topMargin ?: 0) + (lp?.bottomMargin ?: 0)
@@ -303,12 +309,13 @@ internal class NativeInlinePanel(
     }
 
     // 只留视口内的行，按卡片真实宽度量一次；多出的行恢复可见后仍可在 scroller 里滚到。
-    val hidden = mutableListOf<View>()
+    // 记下原可见性：折叠组的行容器本来就是 GONE，量完不能被这里恢复成 VISIBLE。
+    val hidden = mutableListOf<Pair<View, Int>>()
     if (list != null) {
       for (i in shown until list.childCount) {
         val item = list.getChildAt(i)
         if (item.visibility != View.GONE) {
-          hidden.add(item)
+          hidden.add(item to item.visibility)
           item.visibility = View.GONE
         }
       }
@@ -318,7 +325,7 @@ internal class NativeInlinePanel(
       wrap,
     )
     val cardHeight = panel.measuredHeight
-    hidden.forEach { it.visibility = View.VISIBLE }
+    hidden.forEach { (view, visibility) -> view.visibility = visibility }
 
     // 命令面板只列文字行，96dp 时一屏只露两三行，几乎看不清选项。
     // 按可用高度取 60% 作底，小屏也有足够行，大屏更宽松；再与固定下限取大值，
@@ -522,6 +529,13 @@ internal class NativeInlinePanel(
       return
     }
     val h = Theme.dp(activity, 26f)
+    var collapsed = group.collapsed
+    // 只有模型供应商这类传了回调的组才画箭头、才吃表头点击；权限 / 命令面板保持原样。
+    val caret = if (group.onToggle != null) {
+      Glyphs.Caret(activity, if (group.tint) palette.clayText else palette.faint).apply {
+        setExpanded(!collapsed)
+      }
+    } else null
     val header = LinearLayout(activity).apply {
       orientation = LinearLayout.HORIZONTAL
       gravity = Gravity.CENTER_VERTICAL
@@ -541,6 +555,11 @@ internal class NativeInlinePanel(
         marginStart = Theme.dp(activity, 6f)
         marginEnd = Theme.dp(activity, 6f)
       }
+    }
+    if (caret != null) {
+      header.addView(caret, LinearLayout.LayoutParams(
+        Theme.dp(activity, 9f), Theme.dp(activity, 9f),
+      ).apply { marginEnd = Theme.dp(activity, 6f) })
     }
     header.addView(Theme.text(activity, 11f, if (group.tint) palette.clayText else palette.faint, bold = group.tint).apply {
       text = group.name
@@ -562,7 +581,24 @@ internal class NativeInlinePanel(
       })
     }
     host.addView(header)
-    group.rows.forEach { row -> host.addView(buildRow(row)) }
+    if (caret == null) {
+      group.rows.forEach { row -> host.addView(buildRow(row)) }
+      return
+    }
+    // 行收进一个容器：折叠时整组 GONE，量高与滚动都按收起后的真实内容走。
+    val rowsHost = LinearLayout(activity).apply {
+      orientation = LinearLayout.VERTICAL
+      visibility = if (collapsed) View.GONE else View.VISIBLE
+      group.rows.forEach { row -> addView(buildRow(row)) }
+    }
+    host.addView(rowsHost)
+    header.setOnClickListener {
+      collapsed = !collapsed
+      rowsHost.visibility = if (collapsed) View.GONE else View.VISIBLE
+      caret.setExpanded(!collapsed)
+      group.onToggle?.invoke(collapsed)
+      layoutSheet()
+    }
   }
 
   /** 单行：picked 用 palette.hover 背景 + palette.clayText 文字 + 右侧勾；badge 右对齐；sub 一行省略。 */

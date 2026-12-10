@@ -69,6 +69,8 @@ Rust lib.rs ──JNI──▶ Kotlin 原生壳
 
 **会话正文选择。** Markdown 正文段落与表格单元格用 `Theme.selectableText` 创建，长按可交给系统弹选择 / 复制菜单。正文链接不挂 `LinkMovementMethod`：它抢长按手势；`Markdown.enableLinks` 用 `OnTouchListener` 命中 `ClickableSpan` 后触发点击，并在已有选择区时放行抬手，避免复制后误开链接。
 
+**模型弹窗渠道折叠。** 模型选择面板按渠道分组，点渠道标题收起或展开该组模型行。状态按电脑 id 与渠道 id 存进 `NativeModelMemory`，缺省为展开；关弹窗重开与冷启都沿用同一份记忆。搜索时临时展开命中组，不改写记忆。面板组件只消费 `Group.collapsed` 与 `onToggle`，折叠后重算面板高度，不让底边停在空白上。
+
 **进行中会话影子条。** 竖屏抽屉推开后，抽屉右缘与正文之间露出的竖缝里画一条 4dp 细轨，一格对应抽屉「进行中」一条会话。几何是单一真源：`DrawerView` 在进行中列布局完成后用 `getLocationOnScreen` 量每行屏幕 y 与真实高度（含任务条与子代理树撑高），经 `ShellActions.publishActiveRowGeometry` 发布；`SessionShadowView` 照抄这份 `ActiveRowGeometry`，绝不重算 28/10/20 这些常数。两处不在同一父容器，屏幕坐标是唯一公共语言。视图挂在正文同层、吃 `applyShift` 同一份 `translationX`，抽屉推开时始终贴住会话页左缘。状态色沿用 `Theme.palette` 五档，跑过待处理（IDLE 但在进行中区）画灰轨；只读、不点击、不跳转。守卫 `test/guards/session-shadow-rail.test.js` 钉住这条链路。
 
 **线路选择。** 先探内网，不通再按优先级退到 Tailcat 或中转。连着外网时后台持续回探内网，恢复后自动切回。地址簿里每台电脑最多三条线路，各自带密码与延迟读数。
