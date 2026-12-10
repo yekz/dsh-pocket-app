@@ -67,6 +67,7 @@ pub const SHELL_METHODS: &[&str] = &[
 const DESKTOP_EVENT_ALIASES: &[(&str, &str)] = &[
     ("status", "pocket://status"),
     ("sessions", "pocket://sessions"),
+    ("sessionsPatch", "pocket://sessionsPatch"),
     ("openProgress", "pocket://open-progress"),
     ("artifacts", "pocket://artifacts"),
     ("credits", "pocket://credits"),

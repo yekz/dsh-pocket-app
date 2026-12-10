@@ -26,6 +26,7 @@ pub mod event {
   pub const KIND_POCKET___VIEW_MODE: &str = "pocket://view-mode";
   pub const KIND_READY: &str = "ready";
   pub const KIND_SESSIONS: &str = "sessions";
+  pub const KIND_SESSIONSPATCH: &str = "sessionsPatch";
   pub const KIND_SESSIONSPROGRESS: &str = "sessionsProgress";
   pub const KIND_SPLIT: &str = "split";
   pub const KIND_SPLITLAYOUT: &str = "splitLayout";

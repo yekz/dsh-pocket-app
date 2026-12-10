@@ -814,6 +814,8 @@ pub(crate) struct AppState {
     /// 远程页里的抽屉只能由壳注入（页面拿不到别的机器地址，也收不到 Tauri 事件），
     /// 所以它们渲染时用的就是这份快照——注入那一刻的内容，不是实时流。
     sessions_snapshot: serde_json::Value,
+    /// 每台机器最后一次接受的会话 patch 版本。旧帧重放不得回退快照。
+    sessions_patch_rev: HashMap<String, u64>,
     /// 每台机器上一次成功读到的项目与会话。在线那轮写入，离线那轮回填并落盘，
     /// 重启后从 sessions-cache.json 读回——抽屉不再因为「这台连不上」而整块消失。
     session_cache: HashMap<String, CachedWorkspaces>,
@@ -904,6 +906,7 @@ impl Default for AppState {
             net_rev: 0,
             session_auth_hold: HashMap::new(),
             sessions_snapshot: serde_json::json!({ "at": 0, "servers": [] }),
+            sessions_patch_rev: HashMap::new(),
             session_cache: HashMap::new(),
             artifacts_snapshot: serde_json::json!({ "at": 0, "servers": [] }),
             credits_snapshot: serde_json::json!({ "at": 0, "servers": [] }),
@@ -2518,6 +2521,10 @@ const ARCHIVE_PATH: &str = "/__dsh-pocket/archive";
 const NEW_SESSION_PATH: &str = "/__dsh-pocket/native/new-session";
 /// 会话推流端点（与 lib/sessions.mjs 的 SESSIONS_STREAM_PATH 同值，守卫测试盯着）。
 const SESSIONS_STREAM_PATH: &str = "/__dsh-pocket/sessions/stream";
+/// SSE 帧名。patch 带单会话权威状态；snapshot 与 signal 只唤醒全量重拉。
+const SESSIONS_FRAME_SNAPSHOT: &str = "snapshot";
+const SESSIONS_FRAME_SIGNAL: &str = "signal";
+const SESSIONS_FRAME_PATCH: &str = "patch";
 /// 会话产物快照端点（与 lib/artifacts.mjs 的 ARTIFACTS_PATH 同值，守卫测试盯着）。
 const ARTIFACTS_PATH: &str = "/__dsh-pocket/artifacts";
 /// 会话产物推流端点（与 lib/artifacts.mjs 的 ARTIFACTS_STREAM_PATH 同值，守卫测试盯着）。
@@ -3768,7 +3775,183 @@ fn publish_snapshot(app: &AppHandle, shared: &Shared, payload: &serde_json::Valu
     }
     shell_api::shell_emit(crate::shell_config::event::KIND_SESSIONS, payload);
     push_sessions_snapshot(app, payload);
-    true
+  true
+}
+
+/// SSE 帧的强类型表示。只有 patch 携带状态；snapshot / signal 只唤醒全量重拉。
+#[derive(Debug, Clone, PartialEq)]
+pub(crate) enum SessionsFrame {
+  Snapshot,
+  Signal,
+  Patch { rev: u64, op: String, id: String, workspace_id: String, row: serde_json::Value },
+}
+
+/// 一条单会话权威补丁。server_id 由 SSE 连接上下文绑定，插件不必知道自己属于哪台电脑。
+#[derive(Debug, Clone, PartialEq)]
+pub(crate) struct SessionsPatch {
+  pub server_id: String,
+  pub workspace_id: String,
+  pub session_id: String,
+  pub rev: u64,
+  pub op: String,
+  pub row: serde_json::Value,
+}
+
+/// 增量解析 SSE 缓冲。心跳与 retry 不返回帧，绝不唤醒重算；半帧留在 buf 等下一包。
+pub(crate) fn parse_sessions_frames(buf: &mut String, chunk: &str) -> Vec<SessionsFrame> {
+  buf.push_str(&chunk.replace("\r\n", "\n"));
+  let mut out = Vec::new();
+  while let Some(pos) = buf.find("\n\n") {
+    let raw: String = buf.drain(..pos + 2).collect();
+    let mut event = "";
+    let mut data = "";
+    for line in raw.lines() {
+      if let Some(v) = line.strip_prefix("event:") { event = v.trim(); }
+      else if let Some(v) = line.strip_prefix("data:") { data = v.trim(); }
+    }
+    match event {
+      SESSIONS_FRAME_SNAPSHOT => out.push(SessionsFrame::Snapshot),
+      SESSIONS_FRAME_SIGNAL => out.push(SessionsFrame::Signal),
+      SESSIONS_FRAME_PATCH => {
+        let Ok(value) = serde_json::from_str::<serde_json::Value>(data) else { continue };
+        let rev = value.get("rev").and_then(serde_json::Value::as_u64).unwrap_or(0);
+        let op = value.get("op").and_then(serde_json::Value::as_str).unwrap_or("").to_string();
+        let id = value.get("id").and_then(serde_json::Value::as_str).unwrap_or("").to_string();
+        let ws = value.get("workspaceId").and_then(serde_json::Value::as_str).unwrap_or("").to_string();
+        let row = value.get("row").cloned().unwrap_or(serde_json::Value::Null);
+        if !id.is_empty() && op == "upsert" && row.is_object() {
+          out.push(SessionsFrame::Patch { rev, op, id, workspace_id: ws, row });
+        }
+      }
+      _ => {}
+    }
+  }
+  out
+}
+
+/// rev 只向前走。插件重启后首帧 snapshot 会把这台机器的版本表清零。
+pub(crate) fn should_accept_sessions_rev(last: u64, incoming: u64) -> bool {
+  incoming > last
+}
+
+/// 快照还没拉到这台机器时先补一个空条目，用户动作不该因为聚合还没回来就白丢。
+pub(crate) fn ensure_sessions_patch_server(
+  snapshot: &mut serde_json::Value, server_id: &str, name: &str,
+) -> bool {
+  if !snapshot.get("servers").is_some_and(serde_json::Value::is_array) {
+    snapshot["servers"] = serde_json::json!([]);
+  }
+  let servers = snapshot["servers"].as_array_mut().expect("刚写入数组");
+  if servers.iter().any(|s| s.get("id").and_then(serde_json::Value::as_str) == Some(server_id)) {
+    return false;
+  }
+  servers.push(serde_json::json!({
+    "id": server_id, "name": name, "online": true, "workspaces": []
+  }));
+  true
+}
+/// 把补丁应用到聚合快照。纯函数，不碰全局状态，便于钉住「只动一行」。
+pub(crate) fn apply_sessions_patch_to_snapshot(
+  snapshot: &mut serde_json::Value,
+  patch: &SessionsPatch,
+) -> bool {
+  let Some(servers) = snapshot.get_mut("servers").and_then(serde_json::Value::as_array_mut) else {
+    return false;
+  };
+  let Some(server) = servers.iter_mut().find(|s| {
+    s.get("id").and_then(serde_json::Value::as_str) == Some(patch.server_id.as_str())
+  }) else { return false };
+  let Some(workspaces) = server.get_mut("workspaces").and_then(serde_json::Value::as_array_mut) else {
+    return false;
+  };
+  let found = workspaces.iter().position(|ws| {
+    ws.get("id").and_then(serde_json::Value::as_str) == Some(patch.workspace_id.as_str())
+      || ws.get("path").and_then(serde_json::Value::as_str) == Some(patch.workspace_id.as_str())
+  });
+  if patch.op == "remove" {
+    let Some(index) = found else { return false };
+    let Some(rows) = workspaces[index].get_mut("sessions").and_then(serde_json::Value::as_array_mut) else {
+      return false;
+    };
+    let Some(pos) = rows.iter().position(|r| {
+      r.get("id").and_then(serde_json::Value::as_str) == Some(patch.session_id.as_str())
+    }) else { return false };
+    rows.remove(pos);
+    return true;
+  }
+  let mut row = patch.row.clone();
+  if row.get("id").and_then(serde_json::Value::as_str) != Some(patch.session_id.as_str()) {
+    row["id"] = serde_json::json!(patch.session_id);
+  }
+  let index = found.unwrap_or_else(|| {
+    workspaces.push(serde_json::json!({
+      "id": patch.workspace_id, "path": "", "title": "", "sessions": []
+    }));
+    workspaces.len() - 1
+  });
+  let Some(rows) = workspaces[index].get_mut("sessions").and_then(serde_json::Value::as_array_mut) else {
+    return false;
+  };
+  if let Some(pos) = rows.iter().position(|r| {
+    r.get("id").and_then(serde_json::Value::as_str) == Some(patch.session_id.as_str())
+  }) {
+    if rows[pos] == row { return false; }
+    rows[pos] = row;
+  } else {
+    rows.push(row);
+  }
+  true
+}
+
+/// 新建会话回包补推的行。字段与插件 rowOf 同形状，Kotlin 直接按 id 合并。
+pub(crate) fn new_session_patch_row(
+  id: &str, workspace_id: &str, title: &str, at: u64,
+) -> SessionsPatch {
+  let stamp = if at == 0 { now_ms() } else { at };
+  let row = serde_json::json!({
+    "id": id, "title": title, "untitled": title.is_empty(),
+    "displayTitle": title, "blank": false, "updatedAt": stamp,
+    "promptAt": stamp, "turnAt": stamp, "running": true,
+    "waiting": "", "waitKind": "", "error": "", "planActive": false,
+    "agentAvailable": false, "model": serde_json::Value::Null,
+    "tasks": serde_json::Value::Null, "agents": serde_json::Value::Null,
+  });
+  SessionsPatch {
+    server_id: String::new(), workspace_id: workspace_id.to_string(),
+    session_id: id.to_string(), rev: 0, op: "upsert".to_string(), row,
+  }
+}
+
+/// 补丁唯一应用出口：去重、改快照、写缓存、推 Kotlin 与桌面立面。
+fn emit_sessions_patch(app: &AppHandle, shared: &Shared, patch: SessionsPatch) {
+  let now = now_ms();
+  let (next, cache) = {
+    let mut st = shared.lock().unwrap_or_else(|e| e.into_inner());
+    let last = st.sessions_patch_rev.get(&patch.server_id).copied().unwrap_or(0);
+    if !should_accept_sessions_rev(last, patch.rev) { return; }
+    let mut next = st.sessions_snapshot.clone();
+    let name = st.servers.iter()
+      .find(|s| s.id == patch.server_id)
+      .map(|s| s.name.clone())
+      .unwrap_or_default();
+    ensure_sessions_patch_server(&mut next, &patch.server_id, &name);
+    if !apply_sessions_patch_to_snapshot(&mut next, &patch) { return; }
+    next["at"] = serde_json::json!(now);
+    st.sessions_snapshot = next.clone();
+    st.sessions_patch_rev.insert(patch.server_id.clone(), patch.rev);
+    let dirty = remember_workspaces(&mut st.session_cache, &next, now);
+    (next, dirty.then(|| st.session_cache.clone()))
+  };
+  if let Some(cache) = cache {
+    if let Err(e) = write_sessions_cache(app, &cache) { eprintln!("写会话缓存失败：{e}"); }
+  }
+  push_sessions_snapshot(app, &next);
+  let payload = serde_json::json!({
+    "serverId": patch.server_id, "workspaceId": patch.workspace_id,
+    "id": patch.session_id, "rev": patch.rev, "op": patch.op,
+    "row": patch.row, "at": now,
+  });
+  shell_api::shell_emit(crate::shell_config::event::KIND_SESSIONSPATCH, &payload);
 }
 
 /// 聚合的唯一出口：冷启动时缓存底稿 → 逐台更新 → 最终快照；后台重算只推最终快照。
@@ -3898,7 +4081,7 @@ fn sessions_targets(shared: &Shared) -> Vec<(String, String, String)> {
 /// 一条 SSE 长连接。只读「有没有来数据」，不解析帧里的内容：
 /// 主机标识、lan/wan、auth_hold 全在 [`collect_sessions`] 里算（SSOT），这里再算一份必然漂移。
 /// 来一帧就 signal 一次，由 [`spawn_sessions_sync`] 合并成一次全局聚合。
-fn stream_sessions(shared: &Shared, base: &str, pin: &str, gen: u64) -> StreamOutcome {
+fn stream_sessions(app: &AppHandle, shared: &Shared, server_id: &str, base: &str, pin: &str, gen: u64) -> StreamOutcome {
     // SSE 绝不能设整体 .timeout()：那是整个请求的截止时间，长连接几分钟后会被掐断。
     // 只设连上超时与单次读超时，靠插件每 20 秒的 `: ping` 心跳续命。
     let agent = ureq::AgentBuilder::new()
@@ -3921,6 +4104,8 @@ fn stream_sessions(shared: &Shared, base: &str, pin: &str, gen: u64) -> StreamOu
     let bus = shared.lock().unwrap_or_else(|e| e.into_inner()).sessions_bus.clone();
     let mut reader = res.into_reader();
     let mut buf = [0u8; 2048];
+    let mut frames_buf = String::new();
+    let mut last_rev = shared.lock().unwrap_or_else(|e| e.into_inner()).sessions_patch_rev.get(server_id).copied().unwrap_or(0);
     let mut quiet = 0u32;
     loop {
         // 每拍读之前重新判定：gen 一变（或前台挂起）就立刻收线，管理线程按新 gen 重开。
@@ -3934,9 +4119,32 @@ fn stream_sessions(shared: &Shared, base: &str, pin: &str, gen: u64) -> StreamOu
         }
         match reader.read(&mut buf) {
             Ok(0) => return StreamOutcome::Broken,
-            Ok(_) => {
+            Ok(n) => {
                 quiet = 0;
-                bus.signal();
+                let text = String::from_utf8_lossy(&buf[..n]);
+                for frame in parse_sessions_frames(&mut frames_buf, &text) {
+                    match frame {
+                        SessionsFrame::Snapshot => {
+                            last_rev = 0;
+                            shared.lock().unwrap_or_else(|e| e.into_inner()).sessions_patch_rev.remove(server_id);
+                            bus.signal();
+                        }
+                        SessionsFrame::Signal => bus.signal(),
+                        SessionsFrame::Patch { rev, op, id, workspace_id, row } => {
+                            if should_accept_sessions_rev(last_rev, rev) {
+                                emit_sessions_patch(app, shared, SessionsPatch {
+                                    server_id: server_id.to_string(),
+                                    workspace_id,
+                                    session_id: id,
+                                    rev,
+                                    op,
+                                    row,
+                                });
+                                last_rev = rev;
+                            }
+                        }
+                    }
+                }
             }
             Err(e) if matches!(e.kind(), std::io::ErrorKind::TimedOut | std::io::ErrorKind::WouldBlock) => {
                 quiet += 1;
@@ -3947,14 +4155,14 @@ fn stream_sessions(shared: &Shared, base: &str, pin: &str, gen: u64) -> StreamOu
 }
 
 /// 一台机器一条长连接的订阅线程。断线退避重连，配置一变就收线退出。
-fn subscribe_sessions(shared: Shared, bus: Arc<SessionsBus>, base: String, pin: String, gen: u64) {
+fn subscribe_sessions(app: AppHandle, shared: Shared, bus: Arc<SessionsBus>, server_id: String, base: String, pin: String, gen: u64) {
     loop {
         // 后台挂起时收线：用户看不见时不占着一条长连接。回到前台由 bump_gen 唤醒重连。
         let paused = shared.lock().unwrap_or_else(|e| e.into_inner()).polling_paused;
         if paused || bus.gen() != gen {
             return;
         }
-        match stream_sessions(&shared, &base, &pin, gen) {
+        match stream_sessions(&app, &shared, &server_id, &base, &pin, gen) {
             StreamOutcome::Stop => return,
             StreamOutcome::Unsupported => {
                 std::thread::sleep(Duration::from_secs(SESSIONS_STREAM_OLD_PLUGIN_RETRY_SECS));
@@ -3969,7 +4177,7 @@ fn subscribe_sessions(shared: Shared, bus: Arc<SessionsBus>, base: String, pin: 
 /// 订阅连接池管理线程：按地址簿给每台机器起一条 SSE 长连接。
 /// 地址簿 / 网络 / 前台状态一变（[`SessionsBus::bump_gen`]），旧线程发现自己那条 gen
 /// 过期就收线退出，这里按新状态重新起一套。增删机器、lan/wan 切换、后台挂起都走这一条路。
-fn spawn_sessions_subscribers(shared: Shared) {
+fn spawn_sessions_subscribers(shared: Shared, app: AppHandle) {
     let bus = shared.lock().unwrap_or_else(|e| e.into_inner()).sessions_bus.clone();
     std::thread::spawn(move || {
         let mut spawned: HashMap<String, u64> = HashMap::new();
@@ -3988,7 +4196,9 @@ fn spawn_sessions_subscribers(shared: Shared) {
                 }
                 let s = shared.clone();
                 let b = bus.clone();
-                std::thread::spawn(move || subscribe_sessions(s, b, base, pin, gen));
+                let a = app.clone();
+                let sid = id.clone();
+                std::thread::spawn(move || subscribe_sessions(a, s, b, sid, base, pin, gen));
                 spawned.insert(id, gen);
             }
             // 地址簿删掉的机器：从表里摘掉，它的线程会在 gen 变化时自己退出。
@@ -4031,8 +4241,10 @@ fn fetch_artifacts(channel: &str, base: &str, pin: &str, session: &str) -> Resul
 }
 
 /// 一台机器的产物行。快照里只取 artifacts 数组（generatedAt 每帧都变，不进 diff）。
-fn artifact_entry_json(server: &Server, error: Option<String>, snapshot: Option<&serde_json::Value>) -> serde_json::Value {
+/// sessionId 必须随行下发：签名靠它区分会话，切会话时右栏才不会拿旧快照冒充新会话。
+fn artifact_entry_json(server: &Server, error: Option<String>, snapshot: Option<&serde_json::Value>, session_id: &str) -> serde_json::Value {
     let mut entry = serde_json::json!({ "id": server.id, "name": server.name });
+    entry["sessionId"] = serde_json::Value::String(session_id.to_string());
     if !server.platform.trim().is_empty() {
         entry["platform"] = serde_json::Value::String(server.platform.trim().to_string());
     }
@@ -4056,13 +4268,18 @@ fn artifact_entry_json(server: &Server, error: Option<String>, snapshot: Option<
 }
 
 /// 从上一轮快照里取某台机器的产物行，作为取数失败时的兜底。
-/// 只认「有产物且无 error」的行：上一轮若也是错误，拿来兜底只会把错误钉死在界面上。
-fn cached_artifacts<'a>(snapshot: &'a serde_json::Value, server_id: &str) -> Option<&'a serde_json::Value> {
+/// 只认同会话的行：插件冷构建可能超过 GET 超时，拿上一会话的产物兜底
+/// 会让右栏继续显示旧项目 / 旧文件列表。只认「有产物且无 error」的行：
+/// 上一轮若也是错误，拿来兜底只会把错误钉死在界面上。
+fn cached_artifacts<'a>(snapshot: &'a serde_json::Value, server_id: &str, session_id: &str) -> Option<&'a serde_json::Value> {
     let row = snapshot
         .get("servers")?
         .as_array()?
         .iter()
         .find(|e| e.get("id").and_then(|v| v.as_str()) == Some(server_id))?;
+    if row.get("sessionId").and_then(|v| v.as_str()) != Some(session_id) {
+        return None;
+    }
     let has_artifacts = row.get("artifacts").and_then(|v| v.as_array()).map(|a| !a.is_empty()).unwrap_or(false);
     let has_error = row.get("error").and_then(|v| v.as_str()).map(|s| !s.is_empty()).unwrap_or(false);
     if has_artifacts && !has_error { Some(row) } else { None }
@@ -4089,7 +4306,7 @@ fn collect_artifacts(shared: &Shared) -> serde_json::Value {
         if let Some(until) = holds.get(&server.id) {
             if *until > now {
                 let left = (*until - now).as_secs().max(1);
-                entries.push(artifact_entry_json(server, Some(generated::i18n::t("密码不对或刚被临时锁定，{left} 秒后自动重试", &[("left", &left.to_string())])), None));
+                entries.push(artifact_entry_json(server, Some(generated::i18n::t("密码不对或刚被临时锁定，{left} 秒后自动重试", &[("left", &left.to_string())])), None, &nav_session));
                 continue;
             }
         }
@@ -4098,7 +4315,7 @@ fn collect_artifacts(shared: &Shared) -> serde_json::Value {
             candidates.retain(|c| c.0 != "lan");
         }
         if candidates.is_empty() {
-            entries.push(artifact_entry_json(server, None, cached_artifacts(&prev, &server.id)));
+            entries.push(artifact_entry_json(server, None, cached_artifacts(&prev, &server.id, &nav_session), &nav_session));
             continue;
         }
         let mut last_err: Option<String> = None;
@@ -4106,7 +4323,7 @@ fn collect_artifacts(shared: &Shared) -> serde_json::Value {
         for (channel, base, pin) in candidates {
             match fetch_artifacts(channel, &base, &pin, &nav_session) {
                 Ok(snapshot) => {
-                    entries.push(artifact_entry_json(server, None, Some(&snapshot)));
+                    entries.push(artifact_entry_json(server, None, Some(&snapshot), &nav_session));
                     done = true;
                     break;
                 }
@@ -4121,10 +4338,10 @@ fn collect_artifacts(shared: &Shared) -> serde_json::Value {
         if !done {
             // 取数失败但上一轮有干净快照：继续显示产物，不写 error。
             // 写了 error 界面会整块翻成错误行，就是用户看到的「一会儿 503，一会儿又出来」。
-            if let Some(cached) = cached_artifacts(&prev, &server.id) {
-                entries.push(artifact_entry_json(server, None, Some(cached)));
+            if let Some(cached) = cached_artifacts(&prev, &server.id, &nav_session) {
+                entries.push(artifact_entry_json(server, None, Some(cached), &nav_session));
             } else {
-                entries.push(artifact_entry_json(server, last_err, None));
+                entries.push(artifact_entry_json(server, last_err, None, &nav_session));
             }
         }
     }
@@ -4921,8 +5138,21 @@ pub(crate) fn new_session_inner(
     #[cfg(mobile)]
     {
         if SUPPRESS_WEB_NAV.load(Ordering::Relaxed) {
-            return new_session_on_server(shared, id, workspace_id, _agent_preset)
-                .map_err(|e| generated::i18n::t("新建会话失败：{e}", &[("e", &e.to_string())]));
+            let (sid, title) = new_session_on_server(shared, id, workspace_id, _agent_preset)
+                .map_err(|e| generated::i18n::t("新建会话失败：{e}", &[("e", &e.to_string())]))?;
+            // 宿主已经确认建出会话。先推一条权威 patch，抽屉不等全量重算就出现进行中行。
+            // 全量重算仍由 JNI 分支兜底，晚到的快照按同一 id 收敛，不会留下两行。
+            let rev = {
+                let mut st = shared.lock().unwrap_or_else(|e| e.into_inner());
+                let entry = st.sessions_patch_rev.entry(id.to_string()).or_insert(0);
+                *entry = entry.saturating_add(1);
+                *entry
+            };
+            let mut patch = new_session_patch_row(&sid, workspace_id, &title, now_ms());
+            patch.server_id = id.to_string();
+            patch.rev = rev;
+            emit_sessions_patch(app, shared, patch);
+            return Ok((sid, title));
         }
     }
     let (label, pending_key, _machine) = {
@@ -11324,7 +11554,7 @@ pub fn run() {
                 spawn_startup_lan_config_sync(app.handle().clone(), shared.clone());
                 spawn_watcher(app.handle().clone(), shared.clone());
                 spawn_sessions_sync(app.handle().clone(), shared.clone());
-                spawn_sessions_subscribers(shared.clone());
+                spawn_sessions_subscribers(shared.clone(), app.handle().clone());
                 spawn_artifacts_sync(app.handle().clone(), shared.clone());
                 spawn_artifacts_subscribers(shared.clone());
                 spawn_credits_sync(app.handle().clone(), shared.clone());

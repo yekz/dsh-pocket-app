@@ -10,6 +10,8 @@ package com.yekz.dshpocket.native
 internal sealed class ShellEvent {
   data class Status(val statuses: List<LineStatus>) : ShellEvent()
   data class Sessions(val snapshot: SessionSnapshot) : ShellEvent()
+  /** 单会话权威补丁：与全量快照同形状，只替换目标行。 */
+  data class SessionsPatch(val patch: SessionPatch) : ShellEvent()
   /** 逐线读取进度。壳按机器 id 记一份，抽屉等快照期间按秒刷新。 */
   data class SessionsProgress(val row: SessionReadProgress) : ShellEvent()
   data class Artifacts(val servers: List<ArtifactServer>) : ShellEvent()
@@ -32,6 +34,10 @@ internal object ShellEventRouter {
       if (parsed.isNotEmpty()) ShellEvent.Status(parsed) else ShellEvent.Unknown
     }
     NativeShellSink.KIND_SESSIONS -> ShellEvent.Sessions(SessionParser.parseSessions(payloadJson))
+    NativeShellSink.KIND_SESSIONS_PATCH -> {
+      val patch = SessionParser.parseSessionPatch(payloadJson)
+      if (patch != null) ShellEvent.SessionsPatch(patch) else ShellEvent.Unknown
+    }
     NativeShellSink.KIND_SESSIONS_PROGRESS -> {
       val row = SessionParser.parseReadProgress(payloadJson)
       if (row != null) ShellEvent.SessionsProgress(row) else ShellEvent.Unknown

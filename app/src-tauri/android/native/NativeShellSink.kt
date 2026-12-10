@@ -14,6 +14,8 @@ object NativeShellSink {
   /** 与 Rust 侧 `native_bridge::push_event` 的 kind 一致。 */
   const val KIND_STATUS = "status"
   const val KIND_SESSIONS = "sessions"
+  /** 单会话权威补丁：Rust 从插件 SSE 解析后推来，Kotlin 按 id 合并到快照。 */
+  const val KIND_SESSIONS_PATCH = "sessionsPatch"
   /** 逐台机器逐线拉取时的进度：抽屉等快照期间显示真实等待，不再写死失败文案。 */
   const val KIND_SESSIONS_PROGRESS = "sessionsProgress"
   /** 会话产物快照：Rust 聚合完推过来，右抽屉画在积分面板上方。 */

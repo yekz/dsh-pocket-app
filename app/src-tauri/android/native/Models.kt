@@ -198,6 +198,16 @@ data class SessionSnapshot(
   val servers: List<ServerSessions> = emptyList(),
 )
 
+/** Rust 下发的单会话权威补丁。Kotlin 只按 id 合并，不另算状态。 */
+data class SessionPatch(
+  val serverId: String = "",
+  val workspaceId: String = "",
+  val sessionId: String = "",
+  val rev: Long = 0,
+  val op: String = "",
+  val row: SessionRow = SessionRow(),
+)
+
 /** 一台机器正在读哪条线。Rust 逐线拉取时推来，抽屉据此写真实等待进度。 */
 data class SessionReadProgress(
   val id: String = "",
@@ -456,49 +466,70 @@ object SessionParser {
     if (arr == null) return emptyList()
     val out = ArrayList<SessionRow>(arr.length())
     for (i in 0 until arr.length()) {
-      val o = arr.optJSONObject(i) ?: continue
-      val m = Json.obj(o, "model")
-      val t = Json.obj(o, "tasks")
-      val ag = Json.obj(o, "agents")
-      out.add(
-        SessionRow(
-          id = Json.str(o, "id"),
-          title = Json.str(o, "title"),
-          running = Json.bool(o, "running"),
-          blank = Json.bool(o, "blank"),
-          updatedAt = Json.long(o, "updatedAt"),
-          promptAt = Json.long(o, "promptAt"),
-          turnAt = Json.long(o, "turnAt"),
-          waiting = Json.str(o, "waiting"),
-          waitKind = Json.str(o, "waitKind"),
-          planActive = Json.bool(o, "planActive"),
-          error = Json.str(o, "error"),
-          model = ModelTag(
-            model = Json.str(m, "model"),
-            brand = Json.str(m, "brand"),
-            provider = Json.str(m, "provider"),
-          ),
-          agents = ag?.let {
-            AgentProgress(
-              total = it.optInt("total", 0),
-              working = it.optInt("working", 0),
-              rows = parseAgentRows(Json.arr(it, "rows")),
-            )
-          },
-          tasks = t?.let {
-            TaskProgress(
-              total = it.optInt("total", 0),
-              completed = it.optInt("completed", 0),
-              inProgress = it.optInt("inProgress", 0),
-              pending = it.optInt("pending", 0),
-              source = it.optString("source", "") ?: "",
-              segments = parseBarSegments(Json.arr(it, "segments")),
-            )
-          },
-        ),
-      )
+      parseSessionRow(arr.optJSONObject(i))?.let(out::add)
     }
     return out
+  }
+
+  /** 全量快照与单会话补丁共用同一个行解析器，字段口径不能分叉。 */
+  fun parseSessionRow(o: JSONObject?): SessionRow? {
+    if (o == null) return null
+    val m = Json.obj(o, "model")
+    val t = Json.obj(o, "tasks")
+    val ag = Json.obj(o, "agents")
+    return SessionRow(
+      id = Json.str(o, "id"),
+      title = Json.str(o, "title"),
+      running = Json.bool(o, "running"),
+      blank = Json.bool(o, "blank"),
+      updatedAt = Json.long(o, "updatedAt"),
+      promptAt = Json.long(o, "promptAt"),
+      turnAt = Json.long(o, "turnAt"),
+      waiting = Json.str(o, "waiting"),
+      waitKind = Json.str(o, "waitKind"),
+      planActive = Json.bool(o, "planActive"),
+      error = Json.str(o, "error"),
+      model = ModelTag(
+        model = Json.str(m, "model"),
+        brand = Json.str(m, "brand"),
+        provider = Json.str(m, "provider"),
+      ),
+      agents = ag?.let {
+        AgentProgress(
+          total = it.optInt("total", 0),
+          working = it.optInt("working", 0),
+          rows = parseAgentRows(Json.arr(it, "rows")),
+        )
+      },
+      tasks = t?.let {
+        TaskProgress(
+          total = it.optInt("total", 0),
+          completed = it.optInt("completed", 0),
+          inProgress = it.optInt("inProgress", 0),
+          pending = it.optInt("pending", 0),
+          source = it.optString("source", "") ?: "",
+          segments = parseBarSegments(Json.arr(it, "segments")),
+        )
+      },
+    )
+  }
+
+  /** Rust 的 sessionsPatch 帧。remove 帧没有 row，仍要把 id 带出来。 */
+  fun parseSessionPatch(raw: String): SessionPatch? {
+    val root = Json.parseObject(raw) ?: return null
+    val id = Json.str(root, "id")
+    if (id.isEmpty()) return null
+    val op = Json.str(root, "op")
+    val rowObj = Json.obj(root, "row")
+    val row = parseSessionRow(rowObj) ?: SessionRow(id = id)
+    return SessionPatch(
+      serverId = Json.str(root, "serverId"),
+      workspaceId = Json.str(root, "workspaceId"),
+      sessionId = id,
+      rev = Json.long(root, "rev"),
+      op = op,
+      row = row.copy(id = id),
+    )
   }
 }
 

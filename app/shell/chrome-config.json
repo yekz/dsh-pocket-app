@@ -1876,6 +1876,7 @@
         "type": "event",
         "events": [
           "sessions",
+          "sessionsPatch",
           "pocket://sessions",
           "sessionsProgress"
         ],

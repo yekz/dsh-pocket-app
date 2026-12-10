@@ -1463,12 +1463,35 @@ fn artifact_entry_keeps_error_and_artifacts_separate() {
     let s1 = Server { id: "s1".into(), name: "电脑一".into(), ..server() };
     let s2 = Server { id: "s2".into(), name: "电脑二".into(), ..server() };
     let snap = serde_json::json!({ "generatedAt": 1, "artifacts": [{ "name": "a.txt" }] });
-    let ok = artifact_entry_json(&s1, None, Some(&snap));
-    let err = artifact_entry_json(&s2, Some("旧插件".into()), None);
+    let ok = artifact_entry_json(&s1, None, Some(&snap), "sess-1");
+    let err = artifact_entry_json(&s2, Some("旧插件".into()), None, "sess-1");
     assert_eq!(ok["artifacts"][0]["name"], "a.txt");
     assert_eq!(ok.get("error"), None);
     assert_eq!(err["artifacts"].as_array().unwrap().len(), 0);
     assert_eq!(err["error"], "旧插件");
+}
+
+/// 切会话后插件冷构建可能超过壳侧超时；取数失败时不能拿上一会话的产物
+/// 冒充当前会话，否则右栏停在旧项目 / 旧文件列表（铁律 16）。
+#[test]
+fn cached_artifacts_rejects_a_different_session() {
+    let prev = serde_json::json!({
+        "servers": [{
+            "id": "s1",
+            "sessionId": "sess-old",
+            "artifacts": [{ "name": "old.md" }],
+        }],
+    });
+    assert!(cached_artifacts(&prev, "s1", "sess-old").is_some());
+    assert!(cached_artifacts(&prev, "s1", "sess-new").is_none());
+}
+
+/// 产物行必须带会话 id：签名比对与右栏重画都靠它区分会话。
+#[test]
+fn artifact_entry_carries_session_id() {
+    let s1 = Server { id: "s1".into(), ..server() };
+    let entry = artifact_entry_json(&s1, None, None, "sess-7");
+    assert_eq!(entry["sessionId"], "sess-7");
 }
 
 // ---------- 积分：按机器聚合、签名忽略时间戳、URL 拼法 ----------
@@ -4612,6 +4635,7 @@ fn shell_desktop_event_aliases_cover_every_unified_kind() {
     let cases = [
         ("status", "pocket://status"),
         ("sessions", "pocket://sessions"),
+        ("sessionsPatch", "pocket://sessionsPatch"),
         ("openProgress", "pocket://open-progress"),
         ("artifacts", "pocket://artifacts"),
         ("credits", "pocket://credits"),
@@ -4930,4 +4954,103 @@ fn rust_user_visible_strings_go_through_i18n() {
     }
     assert!(line.contains("generated::i18n::t(key, &[])"), "线路名必须走 i18n");
     assert!(bridge.contains("crate::generated::i18n::t(\"读取任务计数失败\""), "桥错误必须走 i18n");
+}
+
+/// SSE 只把 patch 帧当状态。心跳与 retry 不得唤醒全量重算，signal 保留给旧插件。
+#[test]
+fn sessions_patch_frames_ignore_ping_retry_and_keep_signal() {
+    let mut buf = String::new();
+    let frames = parse_sessions_frames(
+        &mut buf,
+        "retry: 3000\n\n: ping\n\nevent: signal\ndata: {}\n\nevent: patch\ndata: {\"rev\":3,\"op\":\"upsert\",\"workspaceId\":\"ws1\",\"id\":\"sess-a\",\"row\":{\"running\":true}}\n\n",
+    );
+    assert_eq!(frames.len(), 2, "只应解析 signal 与 patch 两帧：{frames:?}");
+    assert!(matches!(frames[0], SessionsFrame::Signal));
+    assert!(matches!(frames[1], SessionsFrame::Patch { rev: 3, .. }));
+}
+
+/// 半帧跨两次 read 也要拼成一条，不能丢 patch。
+#[test]
+fn sessions_patch_frames_survive_split_read() {
+    let mut buf = String::new();
+    let head = "event: patch\ndata: {\"rev\":7,\"op\":\"upsert\",\"workspaceId\":\"ws1\",";
+    let tail = "\"id\":\"sess-a\",\"row\":{\"running\":false}}\n\n";
+    assert!(parse_sessions_frames(&mut buf, head).is_empty(), "半帧不能当帧发出");
+    let frames = parse_sessions_frames(&mut buf, tail);
+    assert!(matches!(frames.as_slice(), [SessionsFrame::Patch { rev: 7, .. }]), "跨包帧应拼齐：{frames:?}");
+}
+
+/// patch 只改目标会话行，其它机器 / 工作区 / 会话逐字段不动。
+#[test]
+fn apply_session_patch_upserts_one_session_only() {
+    let mut snap = sessions_fixture();
+    let patch = SessionsPatch {
+        server_id: "s1".into(),
+        workspace_id: "ws1".into(),
+        session_id: "sess-a".into(),
+        rev: 2,
+        op: "upsert".into(),
+        row: serde_json::json!({ "id": "sess-a", "running": false, "displayTitle": "跑完了" }),
+    };
+    assert!(apply_sessions_patch_to_snapshot(&mut snap, &patch));
+    let servers = snap["servers"].as_array().expect("servers 必须是数组");
+    let rows = servers[0]["workspaces"][0]["sessions"].as_array().expect("sessions 必须是数组");
+    assert_eq!(rows[0]["running"], serde_json::json!(false), "patch 行必须替换旧行");
+    assert_eq!(rows[0]["displayTitle"], serde_json::json!("跑完了"));
+    assert_eq!(rows[1], sessions_fixture()["servers"][0]["workspaces"][0]["sessions"][1], "同工作区其它会话不能动");
+    assert_eq!(servers[0]["workspaces"][1], sessions_fixture()["servers"][0]["workspaces"][1], "其它工作区不能动");
+    assert_eq!(servers[1], sessions_fixture()["servers"][1], "其它机器不能动");
+}
+
+/// 同 rev 重放与更旧 rev 都不得回退快照。
+#[test]
+fn sessions_patch_rejects_stale_rev() {
+    assert!(!should_accept_sessions_rev(5, 5), "同 rev 重放要丢");
+    assert!(!should_accept_sessions_rev(5, 4), "更旧 rev 要丢");
+    assert!(should_accept_sessions_rev(5, 6), "更新的 rev 要收");
+}
+
+/// 新建回包补推的行必须直接可进进行中，不靠 Kotlin 臆造。
+#[test]
+fn new_session_patch_row_is_immediately_running() {
+    let patch = new_session_patch_row("sess-new", "ws1", "workspace-title", 1234);
+    assert_eq!(patch.session_id, "sess-new");
+    assert_eq!(patch.workspace_id, "ws1");
+    assert_eq!(patch.op, "upsert");
+    assert_eq!(patch.row["running"], serde_json::json!(true), "新会话要直接标记进行中");
+    assert_eq!(patch.row["blank"], serde_json::json!(false), "不能是 blank，否则进行中判定会过滤掉");
+    assert_eq!(patch.row["title"], serde_json::json!("workspace-title"));
+    assert_eq!(patch.row["turnAt"], serde_json::json!(1234));
+}
+
+/// 新建会话的即时 patch 从 new_session_inner 发，JNI 分支只负责回包。
+#[test]
+fn new_session_patch_emitted_from_inner_not_bridge() {
+    let lib = include_str!("lib.rs");
+    let start = lib.find("pub(crate) fn new_session_inner(").expect("必须有 new_session_inner");
+    let body = &lib[start..];
+    let end = body.find("\n}\n").expect("new_session_inner 必须闭合");
+    assert!(
+        body[..end].contains("emit_sessions_patch"),
+        "原生新建成功后必须由 Rust 权威补推 patch"
+    );
+    let bridge = include_str!("native_bridge.rs");
+    let arm_start = bridge.find("Method::NewSession =>").expect("必须有 NewSession 分支");
+    let arm_end = bridge.find("Method::OpenExternal =>").expect("NewSession 后面必须是 OpenExternal");
+    assert!(
+        !bridge[arm_start..arm_end].contains("emit_sessions_patch"),
+        "JNI 分支只回包，不在此处另发 patch"
+    );
+}
+
+/// 快照还没拉到这台机器时，补丁也要能落地，不能白丢一次用户动作。
+#[test]
+fn sessions_patch_creates_server_entry_when_missing() {
+    let mut snap = serde_json::json!({ "at": 1, "servers": [] });
+    assert!(ensure_sessions_patch_server(&mut snap, "s9", "新电脑"));
+    let server = &snap["servers"][0];
+    assert_eq!(server["id"], serde_json::json!("s9"));
+    assert_eq!(server["name"], serde_json::json!("新电脑"));
+    assert!(server["workspaces"].is_array());
+    assert!(!ensure_sessions_patch_server(&mut snap, "s9", "新电脑"), "已有机器不要重复建");
 }

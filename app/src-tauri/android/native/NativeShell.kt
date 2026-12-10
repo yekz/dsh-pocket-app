@@ -408,6 +408,10 @@ class NativeShell(
 
   fun mount() {
     if (host.parent != null) return
+    // Android 上没有 LANG/LC_ALL 环境变量，Rust 首次启动探测不到系统语言，会停在中文。
+    // Kotlin 侧在 ExitTracker.init 已定好语言，这里把同一语言推给 Rust，
+    // 让经桥回传的文案（超时、线路状态等）与原生界面一致。
+    setLanguage(GeneratedStrings.currentLang())
     host.setBackgroundColor(Color.TRANSPARENT)
     decor.addView(
       host,
@@ -1170,6 +1174,45 @@ class NativeShell(
     return null
   }
   override fun servers(): List<ServerInfo> = bootstrap.servers
+  /** Rust 下发的单会话补丁：只按机器 + 工作区 + id 合并目标行，其它机器与会话保持原样。 */
+  private fun applySessionPatch(patch: SessionPatch) {
+    if (patch.sessionId.isEmpty() || patch.serverId.isEmpty()) return
+    snapshot = mergeSessionPatch(snapshot, patch)
+    // 与全量快照同一套后处理：已读基准、进行中登记、提醒与三栏刷新都不能漏。
+    chatView?.syncRunning(sessionRow(currentSessionId))
+    seedSeen(snapshot)
+    trackEngaged(snapshot)
+    maybeAlert(snapshot)
+    renderAllBars()
+  }
+
+  private fun mergeSessionPatch(snap: SessionSnapshot, patch: SessionPatch): SessionSnapshot {
+    val servers = snap.servers.map { server ->
+      if (server.id != patch.serverId) return@map server
+      val matching = server.workspaces.filter { ws ->
+        ws.id == patch.workspaceId || ws.path == patch.workspaceId || ws.sessions.any { it.id == patch.sessionId }
+      }
+      if (matching.isEmpty() && patch.op == "remove") return@map server
+      val workspaces = if (matching.isEmpty()) {
+        server.workspaces + WorkspaceRow(id = patch.workspaceId, sessions = listOf(patch.row))
+      } else {
+        server.workspaces.map { ws ->
+          if (ws !in matching) ws else {
+            val sessions = if (patch.op == "remove") {
+              ws.sessions.filterNot { it.id == patch.sessionId }
+            } else if (ws.sessions.any { it.id == patch.sessionId }) {
+              ws.sessions.map { if (it.id == patch.sessionId) patch.row else it }
+            } else {
+              ws.sessions + patch.row
+            }
+            ws.copy(sessions = sessions)
+          }
+        }
+      }
+      server.copy(workspaces = workspaces)
+    }
+    return snap.copy(servers = servers)
+  }
   override fun stateOf(session: SessionRow, serverId: String): SessionState = ledger.stateOf(session, serverId)
   override fun markActioned(sessionId: String, stamp: Long) {
     ledger.markActioned(sessionId, stamp)
@@ -3129,6 +3172,7 @@ class NativeShell(
         maybeAlert(snapshot)
         renderAllBars()
       }
+      is ShellEvent.SessionsPatch -> applySessionPatch(event.patch)
       is ShellEvent.SessionsProgress -> applyReadProgress(event.row)
       is ShellEvent.Artifacts -> {
         // 常驻多机时 A/B 各绑一个回环口。事件到达时只算当前机器，切机器后
