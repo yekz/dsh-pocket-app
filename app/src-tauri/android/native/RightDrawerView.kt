@@ -271,10 +271,10 @@ class RightDrawerView(context: Context, private val shell: ShellActions) : Frame
     if (pluginInstalled) {
       body.addView(divider())
       when {
-        nodata -> body.addView(creditsPlaceholder("还没有积分数据。页面没有发布 __DCC_CREDITS__。"))
+        nodata -> body.addView(creditsPlaceholder(GeneratedStrings.t("还没有积分数据。页面没有发布 __DCC_CREDITS__。")))
         hostError.isNotEmpty() -> body.addView(creditsPlaceholder(hostError))
         totals == null -> body.addView(creditsPlaceholder(
-          if (creditsLoading) "正在读取积分…" else "还没有读到积分数据。"
+          if (creditsLoading) GeneratedStrings.t("正在读取积分…") else GeneratedStrings.t("还没有读到积分数据。")
         ))
         else -> {
           // OpenCode Go 三窗口额度放在积分区最上面：用户先看循环额度，再看余额榜。
@@ -345,10 +345,10 @@ class RightDrawerView(context: Context, private val shell: ShellActions) : Frame
     }
     box.addView(dash())
     // 与产物同一帧到来，没有独立时间戳：标题右侧留空。
-    box.addView(sectionHead("环境", Theme.text(context, 12f, p.muted, Theme.Face.MONO), ""))
-    box.addView(envRow("机器", cur.name.ifBlank { "本机" }))
-    if (modeLabel.isNotEmpty()) box.addView(envRow("模式", modeLabel))
-    box.addView(envRow("项目", projectLabel(proj.cwd)))
+    box.addView(sectionHead(GeneratedStrings.t("环境"), Theme.text(context, 12f, p.muted, Theme.Face.MONO), ""))
+    box.addView(envRow(GeneratedStrings.t("机器"), cur.name.ifBlank { GeneratedStrings.t("本机") }))
+    if (modeLabel.isNotEmpty()) box.addView(envRow(GeneratedStrings.t("模式"), modeLabel))
+    box.addView(envRow(GeneratedStrings.t("项目"), projectLabel(proj.cwd)))
     val branchValue = buildString {
       when {
         proj.error.isNotEmpty() -> append(proj.error)
@@ -359,11 +359,11 @@ class RightDrawerView(context: Context, private val shell: ShellActions) : Frame
             // 关联工作树并进同一行，不再单占一条：目录名通常与分支同名。
             val wt = proj.worktreePath.substringAfterLast('/')
             if (wt.isNotEmpty()) append(" · ").append(wt)
-          } else if (proj.detached) append("（游离 HEAD）")
+          } else if (proj.detached) append(GeneratedStrings.t("（游离 HEAD）"))
         }
       }
     }
-    box.addView(envRow("分支", branchValue))
+    box.addView(envRow(GeneratedStrings.t("分支"), branchValue))
 
     val total = git.staged.size + git.changed.size
     val changeRow = LinearLayout(context).apply {
@@ -372,10 +372,10 @@ class RightDrawerView(context: Context, private val shell: ShellActions) : Frame
       setPadding(0, Theme.dp(context, 4f), 0, Theme.dp(context, 4f))
     }
     val changeLabel = Theme.text(context, 11f, p.muted, Theme.Face.SANS)
-    changeLabel.text = "本地变更"
+    changeLabel.text = GeneratedStrings.t("本地变更")
     changeRow.addView(changeLabel, LinearLayout.LayoutParams(Theme.dp(context, 76f), LayoutParams.WRAP_CONTENT))
     val changeValue = Theme.text(context, 12.5f, p.ink, Theme.Face.MONO)
-    changeValue.text = if (git.error.isNotEmpty()) git.error else "$total 个文件"
+    changeValue.text = if (git.error.isNotEmpty()) git.error else GeneratedStrings.t("$total 个文件")
     changeRow.addView(changeValue, LinearLayout.LayoutParams(0, LayoutParams.WRAP_CONTENT, 1f))
     if (git.additions > 0 || git.deletions > 0) {
       val count = Theme.text(context, 11f, p.faint, Theme.Face.MONO)
@@ -398,11 +398,11 @@ class RightDrawerView(context: Context, private val shell: ShellActions) : Frame
     if (git.error.isNotEmpty()) {
       details.addView(note(git.error))
     } else {
-      details.addView(gitGroupHead("已暂存", git.staged.size))
-      if (git.staged.isEmpty()) details.addView(note("无")) else for (f in git.staged) details.addView(gitRow(f, proj, true))
-      details.addView(gitGroupHead("变更", git.changed.size))
-      if (git.changed.isEmpty()) details.addView(note("无")) else for (f in git.changed) details.addView(gitRow(f, proj, false))
-      if (git.truncated) details.addView(note("每组只显示前 50 项，还有更多改动"))
+      details.addView(gitGroupHead(GeneratedStrings.t("已暂存"), git.staged.size))
+      if (git.staged.isEmpty()) details.addView(note(GeneratedStrings.t("无"))) else for (f in git.staged) details.addView(gitRow(f, proj, true))
+      details.addView(gitGroupHead(GeneratedStrings.t("变更"), git.changed.size))
+      if (git.changed.isEmpty()) details.addView(note(GeneratedStrings.t("无"))) else for (f in git.changed) details.addView(gitRow(f, proj, false))
+      if (git.truncated) details.addView(note(GeneratedStrings.t("每组只显示前 50 项，还有更多改动")))
     }
     changeRow.setOnClickListener {
       changesExpanded = !changesExpanded
@@ -454,16 +454,16 @@ class RightDrawerView(context: Context, private val shell: ShellActions) : Frame
       setPadding(Theme.dp(context, 12f), Theme.dp(context, 18f), Theme.dp(context, 12f), Theme.dp(context, 10f))
     }
     box.addView(dash())
-    val count = if (cur.error.isNotEmpty()) "" else "${cur.artifacts.size} 项"
+    val count = if (cur.error.isNotEmpty()) "" else GeneratedStrings.t("${cur.artifacts.size} 项")
     artifactTimeView = Theme.text(context, 12f, p.muted, Theme.Face.MONO)
-    box.addView(sectionHead("会话产物", artifactTimeView!!, count))
+    box.addView(sectionHead(GeneratedStrings.t("会话产物"), artifactTimeView!!, count))
     artifactTimeView?.text = if (artifactAt > 0L) clock(artifactAt) else ""
     if (cur.error.isNotEmpty()) {
       box.addView(note(cur.error))
       return box
     }
     if (cur.artifacts.isEmpty()) {
-      box.addView(note("暂无产物"))
+      box.addView(note(GeneratedStrings.t("暂无产物")))
       return box
     }
     for (a in cur.artifacts) {
@@ -556,7 +556,7 @@ class RightDrawerView(context: Context, private val shell: ShellActions) : Frame
     box.addView(dash())
     val groupCount = data.optJSONArray("groups")?.length() ?: 0
     creditsTimeView = Theme.text(context, 12f, p.muted, Theme.Face.MONO)
-    box.addView(sectionHead("积分", creditsTimeView!!, "$groupCount 渠道", 12f))
+    box.addView(sectionHead(GeneratedStrings.t("积分"), creditsTimeView!!, GeneratedStrings.t("$groupCount 渠道"), 12f))
     creditsTimeView?.text = if (creditsAt > 0L) clock(creditsAt) else ""
     box.addView(summary(totals))
     val groups = data.optJSONArray("groups") ?: JSONArray()
@@ -564,7 +564,7 @@ class RightDrawerView(context: Context, private val shell: ShellActions) : Frame
       val g = groups.optJSONObject(gi) ?: continue
       val accounts = g.optJSONArray("accounts") ?: JSONArray()
       box.addView(groupHead(str(g, "name"), accounts))
-      if (accounts.length() == 0) box.addView(note("没有可显示的账号"))
+      if (accounts.length() == 0) box.addView(note(GeneratedStrings.t("没有可显示的账号")))
       for (ai in 0 until accounts.length()) {
         val a = accounts.optJSONObject(ai) ?: continue
         box.addView(accountRow(a))
@@ -638,13 +638,13 @@ class RightDrawerView(context: Context, private val shell: ShellActions) : Frame
       setPadding(0, Theme.dp(context, 5f), 0, Theme.dp(context, 5f))
     }
     val name = Theme.text(context, 12.5f, p.clayText, Theme.Face.SANS)
-    name.text = a.name.ifBlank { a.path.ifBlank { "产物" } }
+    name.text = a.name.ifBlank { a.path.ifBlank { GeneratedStrings.t("产物") } }
     name.isSingleLine = true
     name.ellipsize = android.text.TextUtils.TruncateAt.END
     row.addView(name, LinearLayout.LayoutParams(0, LayoutParams.WRAP_CONTENT, 1f))
     val meta = when (a.source) {
-      "delivered" -> "交付"
-      "changed" -> if (a.added != 0 || a.deleted != 0) "改动 +${a.added} −${a.deleted}" else "改动"
+      "delivered" -> GeneratedStrings.t("交付")
+      "changed" -> if (a.added != 0 || a.deleted != 0) GeneratedStrings.t("改动 +${a.added} −${a.deleted}") else GeneratedStrings.t("改动")
       else -> ""
     }
     // 改动数双色：新增用绿、删除用红。颜色取调色板语义色，不写死字面量；
@@ -705,9 +705,9 @@ class RightDrawerView(context: Context, private val shell: ShellActions) : Frame
     }
     val limited = totals.optInt("limited", 0)
     val cells = listOf(
-      "总积分" to if (totals.optBoolean("hasCredits", true)) num(optNum(totals, "credits")) else "—",
-      "临期" to num(optNum(totals, "expiringSoon")),
-      "限流" to if (limited > 0) "$limited 个" else "—",
+      GeneratedStrings.t("总积分") to if (totals.optBoolean("hasCredits", true)) num(optNum(totals, "credits")) else "—",
+      GeneratedStrings.t("临期") to num(optNum(totals, "expiringSoon")),
+      GeneratedStrings.t("限流") to if (limited > 0) GeneratedStrings.t("$limited 个") else "—",
     )
     cells.forEach { (label, value) ->
       val cell = LinearLayout(context).apply { orientation = LinearLayout.VERTICAL }
@@ -739,7 +739,7 @@ class RightDrawerView(context: Context, private val shell: ShellActions) : Frame
       setPadding(0, Theme.dp(context, 10f), Theme.dp(context, 12f), Theme.dp(context, 2f))
     }
     val n = Theme.text(context, 11f, p.muted, Theme.Face.SANS_BOLD)
-    n.text = name.ifBlank { "未命名渠道" }
+    n.text = name.ifBlank { GeneratedStrings.t("未命名渠道") }
     head.addView(n, LinearLayout.LayoutParams(0, LayoutParams.WRAP_CONTENT, 1f))
     val v = Theme.text(context, 11f, p.faint, Theme.Face.MONO)
     v.text = if (known) num(sum) else "—"
@@ -766,7 +766,7 @@ class RightDrawerView(context: Context, private val shell: ShellActions) : Frame
       rightMargin = Theme.dp(context, 6f)
     })
     val n = Theme.text(context, 12f, if (current) p.clayText else p.ink, Theme.Face.SANS)
-    n.text = str(a, "name").ifBlank { "账号" }
+    n.text = str(a, "name").ifBlank { GeneratedStrings.t("账号") }
     n.isSingleLine = true
     n.ellipsize = android.text.TextUtils.TruncateAt.END
     line.addView(n, LinearLayout.LayoutParams(0, LayoutParams.WRAP_CONTENT, 1f).apply {
@@ -775,7 +775,7 @@ class RightDrawerView(context: Context, private val shell: ShellActions) : Frame
     val soon = optNum(a, "expiringSoon")
     if (!soon.isNaN() && soon > 0) {
       val ex = Theme.text(context, 10f, p.clayText, Theme.Face.MONO)
-      ex.text = "临期 " + num(soon)
+      ex.text = GeneratedStrings.t("临期 ") + num(soon)
       line.addView(ex, LinearLayout.LayoutParams(LayoutParams.WRAP_CONTENT, LayoutParams.WRAP_CONTENT).apply {
         rightMargin = Theme.dp(context, 6f)
       })
@@ -808,7 +808,7 @@ class RightDrawerView(context: Context, private val shell: ShellActions) : Frame
       setPadding(Theme.dp(context, 12f), 0, 0, 0)
     }
     box.addView(dash())
-    box.addView(sectionHead("OpenCode Go 额度", Theme.text(context, 12f, p.muted, Theme.Face.MONO), "", 12f))
+    box.addView(sectionHead(GeneratedStrings.t("OpenCode Go 额度"), Theme.text(context, 12f, p.muted, Theme.Face.MONO), "", 12f))
     val ringRow = LinearLayout(context).apply { orientation = LinearLayout.HORIZONTAL }
     for (i in 0 until windows.length()) {
       val w = windows.optJSONObject(i) ?: continue
@@ -840,7 +840,7 @@ class RightDrawerView(context: Context, private val shell: ShellActions) : Frame
       val raw = optNum(windows.optJSONObject(2), "percent")
       val pct = if (raw.isNaN()) 0 else raw.toInt()
       val alert = Theme.text(context, 11f, p.blocked, Theme.Face.SANS)
-      alert.text = "月度额度已用 $pct%"
+      alert.text = GeneratedStrings.t("月度额度已用 $pct%")
       alert.setPadding(Theme.dp(context, 6f), Theme.dp(context, 4f), Theme.dp(context, 6f), Theme.dp(context, 4f))
       box.addView(alert, LinearLayout.LayoutParams(
         LinearLayout.LayoutParams.WRAP_CONTENT, LinearLayout.LayoutParams.WRAP_CONTENT,
@@ -923,9 +923,9 @@ class RightDrawerView(context: Context, private val shell: ShellActions) : Frame
       setPadding(Theme.dp(context, 12f), Theme.dp(context, 18f), Theme.dp(context, 12f), Theme.dp(context, 10f))
     }
     box.addView(dash())
-    box.addView(sectionHead("环境", Theme.text(context, 12f, p.muted, Theme.Face.MONO), ""))
-    for (label in listOf("机器", "模式", "项目", "分支", "本地变更")) box.addView(envSkeletonRow(label))
-    box.addView(note(if (artifactsLoading) "正在读取环境…" else "还没有读到环境数据"))
+    box.addView(sectionHead(GeneratedStrings.t("环境"), Theme.text(context, 12f, p.muted, Theme.Face.MONO), ""))
+    for (label in listOf(GeneratedStrings.t("机器"), GeneratedStrings.t("模式"), GeneratedStrings.t("项目"), GeneratedStrings.t("分支"), GeneratedStrings.t("本地变更"))) box.addView(envSkeletonRow(label))
+    box.addView(note(if (artifactsLoading) GeneratedStrings.t("正在读取环境…") else GeneratedStrings.t("还没有读到环境数据")))
     return box
   }
 
@@ -939,8 +939,8 @@ class RightDrawerView(context: Context, private val shell: ShellActions) : Frame
     val time = Theme.text(context, 12f, p.muted, Theme.Face.MONO)
     artifactTimeView = time
     time.text = if (artifactAt > 0L) clock(artifactAt) else ""
-    box.addView(sectionHead("会话产物", time, ""))
-    box.addView(note(if (artifactsLoading) "正在读取会话产物…" else "还没有读到产物数据"))
+    box.addView(sectionHead(GeneratedStrings.t("会话产物"), time, ""))
+    box.addView(note(if (artifactsLoading) GeneratedStrings.t("正在读取会话产物…") else GeneratedStrings.t("还没有读到产物数据")))
     for (w in intArrayOf(150, 108, 132)) box.addView(skeletonBar(w))
     return box
   }
@@ -955,9 +955,9 @@ class RightDrawerView(context: Context, private val shell: ShellActions) : Frame
     val time = Theme.text(context, 12f, p.muted, Theme.Face.MONO)
     creditsTimeView = time
     time.text = if (creditsAt > 0L) clock(creditsAt) else ""
-    box.addView(sectionHead("积分", time, "", 12f))
+    box.addView(sectionHead(GeneratedStrings.t("积分"), time, "", 12f))
     box.addView(note(message))
-    if (creditsLoading && hostError.isEmpty() && !message.startsWith("还没有积分数据")) {
+    if (creditsLoading && hostError.isEmpty() && !message.startsWith(GeneratedStrings.t("还没有积分数据"))) {
       for (w in intArrayOf(140, 100, 120)) box.addView(skeletonBar(w))
     }
     return box

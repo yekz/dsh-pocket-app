@@ -289,7 +289,7 @@ class ResidentWebViewPool(
       override fun onRenderProcessGone(view: WebView, detail: RenderProcessGoneDetail?): Boolean {
         val crashed = detail?.didCrash() == true
         LineRelay.note(
-          "renderer 进程被回收（crash=$crashed），这一槽已作废，下次切到会重载",
+          GeneratedStrings.t("renderer 进程被回收（crash=$crashed），这一槽已作废，下次切到会重载"),
         )
         synchronized(this@ResidentWebViewPool) {
           for (i in slotViews.indices) {

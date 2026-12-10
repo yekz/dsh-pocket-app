@@ -51,17 +51,17 @@ internal class TableViewerView(
       setPadding(Theme.dp(activity, 12f), Theme.dp(activity, 10f), Theme.dp(activity, 12f), Theme.dp(activity, 10f))
       background = Theme.rounded(palette.inset, 0f)
     }
-    bar.addView(Theme.text(activity, 15f, palette.ink, Theme.Face.SANS_BOLD).apply { text = "表格" },
+    bar.addView(Theme.text(activity, 15f, palette.ink, Theme.Face.SANS_BOLD).apply { text = GeneratedStrings.t("表格") },
       LinearLayout.LayoutParams(0, ViewGroup.LayoutParams.MATCH_PARENT, 1f))
-    for (label in listOf("复制", "导出 CSV", "关闭")) {
+    for (label in listOf(GeneratedStrings.t("复制"), GeneratedStrings.t("导出 CSV"), GeneratedStrings.t("关闭"))) {
       bar.addView(Theme.text(activity, 13f, palette.clayText, Theme.Face.SANS).apply {
         text = label
         setPadding(Theme.dp(activity, 10f), Theme.dp(activity, 4f), Theme.dp(activity, 4f), Theme.dp(activity, 4f))
         setOnClickListener {
           when (label) {
-            "复制" -> copyTsv()
-            "导出 CSV" -> exportCsv()
-            "关闭" -> onClose()
+            GeneratedStrings.t("复制") -> copyTsv()
+            GeneratedStrings.t("导出 CSV") -> exportCsv()
+            GeneratedStrings.t("关闭") -> onClose()
           }
         }
       })
@@ -124,8 +124,8 @@ internal class TableViewerView(
 
   private fun copyTsv() {
     val cm = activity.getSystemService(Context.CLIPBOARD_SERVICE) as? ClipboardManager ?: return
-    cm.setPrimaryClip(ClipData.newPlainText("表格", tsv()))
-    Toast.makeText(activity, "已复制表格", Toast.LENGTH_SHORT).show()
+    cm.setPrimaryClip(ClipData.newPlainText(GeneratedStrings.t("表格"), tsv()))
+    Toast.makeText(activity, GeneratedStrings.t("已复制表格"), Toast.LENGTH_SHORT).show()
   }
 
   private fun csvCell(cell: String): String {
@@ -137,7 +137,7 @@ internal class TableViewerView(
     val name = "dsh-pocket-table-" + System.currentTimeMillis() + ".csv"
     if (Build.VERSION.SDK_INT < Build.VERSION_CODES.Q) {
       // MediaStore.Downloads 是 API 29+，老设备明确提示而不是崩溃。
-      Toast.makeText(activity, "导出 CSV 需要 Android 10 或更高版本", Toast.LENGTH_LONG).show()
+      Toast.makeText(activity, GeneratedStrings.t("导出 CSV 需要 Android 10 或更高版本"), Toast.LENGTH_LONG).show()
       return
     }
     val values = ContentValues().apply {
@@ -148,7 +148,7 @@ internal class TableViewerView(
     val resolver = activity.contentResolver
     val uri = resolver.insert(MediaStore.Downloads.EXTERNAL_CONTENT_URI, values)
     if (uri == null) {
-      Toast.makeText(activity, "导出失败：无法创建文件", Toast.LENGTH_SHORT).show()
+      Toast.makeText(activity, GeneratedStrings.t("导出失败：无法创建文件"), Toast.LENGTH_SHORT).show()
       return
     }
     try {
@@ -156,10 +156,10 @@ internal class TableViewerView(
         val csv = rows.joinToString("\r\n") { row -> row.joinToString(",") { csvCell(it) } }
         out.write(csv.toByteArray(Charsets.UTF_8))
       }
-      Toast.makeText(activity, "已导出到下载目录：$name", Toast.LENGTH_LONG).show()
+      Toast.makeText(activity, GeneratedStrings.t("已导出到下载目录：$name"), Toast.LENGTH_LONG).show()
     } catch (e: Exception) {
       resolver.delete(uri, null, null)
-      Toast.makeText(activity, "导出失败：${e.message ?: "未知错误"}", Toast.LENGTH_SHORT).show()
+      Toast.makeText(activity, GeneratedStrings.t("导出失败：${e.message ?: "未知错误"}"), Toast.LENGTH_SHORT).show()
     }
   }
 }

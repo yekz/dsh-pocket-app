@@ -7,6 +7,8 @@
 // 历史教训：结果列曾经允许折行（PITFALLS §5.4 第二、三次），窄屏下「73 ms」掉到地址下面很难看，
 // 所以结果列固定 `white-space: nowrap`、宽度由内容决定，地址自己省略。
 
+import { t } from './i18n/generated.js';
+
 export function lineCells(r, busy) {
   const url = r.url ?? '';
   const note = r.note ?? '';
@@ -14,10 +16,10 @@ export function lineCells(r, busy) {
   // 探测中不写结论：上一次的「不通」留着会误导，胶囊那边已经在转圈（pill.busy）
   const known = !busy && r.ok !== false;
   const broken = !busy && r.ok === false;
-  const msText = busy ? '' : known ? (ms > 0 ? `${ms} ms` : '通') : '不通';
+  const msText = busy ? '' : known ? (ms > 0 ? `${ms} ms` : t('通')) : t('不通');
   return {
     urlText: url,
-    urlTitle: [url, broken ? `不通${note ? ` · ${note}` : ''}` : ''].filter(Boolean).join(' · '),
+    urlTitle: [url, broken ? `${t('不通')}${note ? ` · ${note}` : ''}` : ''].filter(Boolean).join(' · '),
     msText,
     msClass: `line-ms${broken ? ' bad' : ''}`,
     // 原因只留原因本身：「不通」已经在结果列说了，这里再重复一遍是废话

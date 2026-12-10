@@ -66,9 +66,9 @@ class ThemeColorDialog(
       setPadding(dp(20f), dp(18f), dp(20f), dp(12f))
       background = Theme.rounded(p.paper, dp(16f).toFloat())
     }
-    box.addView(Theme.text(activity, 16f, p.ink, bold = true).apply { text = "主题色" })
+    box.addView(Theme.text(activity, 16f, p.ink, bold = true).apply { text = GeneratedStrings.t("主题色") })
     box.addView(buildCommonRow(p))
-    box.addView(sectionLabel("潘通年度色"))
+    box.addView(sectionLabel(GeneratedStrings.t("潘通年度色")))
     box.addView(buildPantoneGrid(p))
     paintSwatches()
 
@@ -98,7 +98,7 @@ class ThemeColorDialog(
       topMargin = dp(14f)
     })
     error = Theme.text(activity, 11f, p.off).apply {
-      text = "色值无效，请填 #RGB 或 #RRGGBB（如 #3B5BDB）"
+      text = GeneratedStrings.t("色值无效，请填 #RGB 或 #RRGGBB（如 #3B5BDB）")
       visibility = View.GONE
       setPadding(0, dp(6f), 0, 0)
     }
@@ -109,10 +109,10 @@ class ThemeColorDialog(
       gravity = Gravity.END
       setPadding(0, dp(16f), 0, 0)
     }
-    bar.addView(button("恢复默认", p.ink2, false) { reset() })
-    bar.addView(button("取消", p.ink2, false) { dismiss() },
+    bar.addView(button(GeneratedStrings.t("恢复默认"), p.ink2, false) { reset() })
+    bar.addView(button(GeneratedStrings.t("取消"), p.ink2, false) { dismiss() },
       LinearLayout.LayoutParams(ViewGroup.LayoutParams.WRAP_CONTENT, ViewGroup.LayoutParams.WRAP_CONTENT).apply { leftMargin = dp(12f) })
-    bar.addView(button("保存", p.clay, true) { save() },
+    bar.addView(button(GeneratedStrings.t("保存"), p.clay, true) { save() },
       LinearLayout.LayoutParams(ViewGroup.LayoutParams.WRAP_CONTENT, ViewGroup.LayoutParams.WRAP_CONTENT).apply { leftMargin = dp(12f) })
     box.addView(bar)
 

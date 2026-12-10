@@ -37,7 +37,7 @@ object JsonHighlight {
   const val INDENT_SPACES = 2
 
   /** 超长截断的尾部标记，中文写明原因，不让用户以为是原文结尾。 */
-  private const val TRUNCATED_MARK = "…（已截断）"
+  private val TRUNCATED_MARK get() = GeneratedStrings.t("…（已截断）")
 
   /**
    * 把文本渲染成带语法高亮的 JSON。

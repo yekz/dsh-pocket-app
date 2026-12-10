@@ -33,7 +33,7 @@ object Pairing {
       val wanUrl = q["wan"].orEmpty()
       if (lanUrl.isEmpty() && wanUrl.isEmpty()) return null
       return Pair(
-        name = q["name"]?.takeIf { it.isNotEmpty() } ?: "我的电脑",
+        name = q["name"]?.takeIf { it.isNotEmpty() } ?: GeneratedStrings.t("我的电脑"),
         lanUrl = lanUrl,
         lanPin = q["lpin"].orEmpty(),
         wanUrl = wanUrl,

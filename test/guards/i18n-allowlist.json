@@ -1,0 +1,5881 @@
+{
+  "version": 1,
+  "entries": {
+    "1469dcacdfc7322b": {
+      "file": "app/index.html",
+      "literal": "正在切换…"
+    },
+    "6dd694ff6ed16778": {
+      "file": "app/index.html",
+      "literal": "桌面工具栏"
+    },
+    "94005354c98d428b": {
+      "file": "app/index.html",
+      "literal": "原生"
+    },
+    "11f430905548e7ba": {
+      "file": "app/index.html",
+      "literal": "分屏"
+    },
+    "0a921a7f75aa3f58": {
+      "file": "app/index.html",
+      "literal": "会话全览"
+    },
+    "6536cbc45971dbf5": {
+      "file": "app/index.html",
+      "literal": "还没有打开的会话"
+    },
+    "8674493ebd699359": {
+      "file": "app/index.html",
+      "literal": "从工作区挑一台电脑，或继续上次的会话。"
+    },
+    "1d739916cb0468b4": {
+      "file": "app/index.html",
+      "literal": "继续上次的会话"
+    },
+    "21a6a16ca912fefe": {
+      "file": "app/index.html",
+      "literal": "选择电脑"
+    },
+    "f1736f6775df41ea": {
+      "file": "app/index.html",
+      "literal": "工作区"
+    },
+    "24a9b97356ce4922": {
+      "file": "app/index.html",
+      "literal": "会话区"
+    },
+    "aab7a9381d85dbe9": {
+      "file": "app/index.html",
+      "literal": "返回会话"
+    },
+    "450f6b8a741e2fca": {
+      "file": "app/index.html",
+      "literal": "‹ 返回"
+    },
+    "63a86e714e475b05": {
+      "file": "app/index.html",
+      "literal": "设置"
+    },
+    "4487f102edc5d77b": {
+      "file": "app/index.html",
+      "literal": "扫码添加"
+    },
+    "92e17f363f4374ee": {
+      "file": "app/index.html",
+      "literal": "电脑"
+    },
+    "37301b11f6419964": {
+      "file": "app/index.html",
+      "literal": "还没有添加电脑"
+    },
+    "479e53872c4b5b91": {
+      "file": "app/index.html",
+      "literal": "主题色"
+    },
+    "c749dc668e457549": {
+      "file": "app/index.html",
+      "literal": "陶土"
+    },
+    "3cf1e379baaa7fe3": {
+      "file": "app/index.html",
+      "literal": "检查更新"
+    },
+    "c7eee8ec5c038dec": {
+      "file": "app/index.html",
+      "literal": "刷新会话"
+    },
+    "1b65dca0f1e6c77b": {
+      "file": "app/index.html",
+      "literal": "切换日夜主题"
+    },
+    "60c39ecc9383901e": {
+      "file": "app/index.html",
+      "literal": "添加电脑"
+    },
+    "5ec6b4ea8601d02c": {
+      "file": "app/index.html",
+      "literal": "名称"
+    },
+    "9a8d5d8215c21ae8": {
+      "file": "app/index.html",
+      "literal": "我的 Mac"
+    },
+    "8489afca632ded18": {
+      "file": "app/index.html",
+      "literal": "内网地址"
+    },
+    "b5e1acc159be76f3": {
+      "file": "app/index.html",
+      "literal": "内网密码"
+    },
+    "ed3b909419d99a0d": {
+      "file": "app/index.html",
+      "literal": "访问密码"
+    },
+    "acc0577ee7cf8e6e": {
+      "file": "app/index.html",
+      "literal": "中转地址（可选）"
+    },
+    "ee9bd45202334041": {
+      "file": "app/index.html",
+      "literal": "中转密码（可选）"
+    },
+    "7f2b055a72ca74da": {
+      "file": "app/index.html",
+      "literal": "Tailcat 直连（可选）"
+    },
+    "20651e37221ca70d": {
+      "file": "app/index.html",
+      "literal": "tc...（扫码获取，可留空）"
+    },
+    "a0638113d72ff307": {
+      "file": "app/index.html",
+      "literal": "连上后内网优先；内网不通自动走公网，并在后台探测内网，通了自动切回（连续两次确认才切，避免抖动）。"
+    },
+    "40f697092b911db8": {
+      "file": "app/index.html",
+      "literal": "取消"
+    },
+    "59c0248a40e73873": {
+      "file": "app/index.html",
+      "literal": "保存"
+    },
+    "1b4103deaad10c0d": {
+      "file": "app/index.html",
+      "literal": "有可用更新"
+    },
+    "5711ef7a9fce7da8": {
+      "file": "app/index.html",
+      "literal": "稍后"
+    },
+    "0a37e77033f9666f": {
+      "file": "app/index.html",
+      "literal": "立即更新"
+    },
+    "005b03baa13f37a8": {
+      "file": "app/index.html",
+      "literal": "扫二维码"
+    },
+    "d27d8ed64bd8be2c": {
+      "file": "app/index.html",
+      "literal": "把电脑设置页里的二维码放进框内"
+    },
+    "ab6bbcdfc484a42f": {
+      "file": "app/index.html",
+      "literal": "dshpocket://add?v=1&… 或 http://192.168.1.5:3081/?token=…"
+    },
+    "97b3392b4223a590": {
+      "file": "app/index.html",
+      "literal": "用这段配置"
+    },
+    "17c484cd1277edcb": {
+      "file": "app/index.html",
+      "literal": "自定义"
+    },
+    "c078accf625954b2": {
+      "file": "app/index.html",
+      "literal": "工作区底栏"
+    },
+    "6991aad12bb91818": {
+      "file": "app/index.html",
+      "literal": "任务浮窗"
+    },
+    "bee9ac26799093fb": {
+      "file": "app/src/main.js",
+      "literal": "不在 Tauri 里运行"
+    },
+    "490c2e92b26ce0d3": {
+      "file": "app/src/main.js",
+      "literal": "文件超过 4 MB"
+    },
+    "7c11a2ff23ed7e4d": {
+      "file": "app/src/main.js",
+      "literal": "我的电脑"
+    },
+    "a548ad92e3de6eaa": {
+      "file": "app/src/main.js",
+      "literal": "已连接"
+    },
+    "f5e3a9a859df1538": {
+      "file": "app/src/main.js",
+      "literal": "连接中"
+    },
+    "4abe9dcb9438e344": {
+      "file": "app/src/main.js",
+      "literal": "探测中"
+    },
+    "4691ad2107624368": {
+      "file": "app/src/main.js",
+      "literal": "未探测"
+    },
+    "b0151743f7934b36": {
+      "file": "app/src/main.js",
+      "literal": "内"
+    },
+    "10216ac4f5f99a6c": {
+      "file": "app/src/main.js",
+      "literal": "公"
+    },
+    "15fecdd88569e222": {
+      "file": "app/src/main.js",
+      "literal": "离线"
+    },
+    "e3345c4c2b5be3a0": {
+      "file": "app/src/main.js",
+      "literal": "连不上：${c.error}"
+    },
+    "dfa183673aaeadb7": {
+      "file": "app/src/main.js",
+      "literal": "正在连接…"
+    },
+    "5fbf92a1f79642a8": {
+      "file": "app/src/main.js",
+      "literal": "手机没连 Wi-Fi，所以内网连不上；连上电脑所在的 Wi-Fi，或用公网地址。"
+    },
+    "aaf6f3fc2d3d5434": {
+      "file": "app/src/main.js",
+      "literal": "手机和电脑要在同一个 Wi-Fi；出门用要先在插件里开公网隧道。"
+    },
+    "63509710d095bceb": {
+      "file": "app/src/main.js",
+      "literal": "内网要在同一个 Wi-Fi；公网隧道可能没开，或地址已变。"
+    },
+    "41f74b62cf4ede27": {
+      "file": "app/src/main.js",
+      "literal": "打开"
+    },
+    "e3ec93fdbfb56b96": {
+      "file": "app/src/main.js",
+      "literal": "重新探测"
+    },
+    "7715dac898200806": {
+      "file": "app/src/main.js",
+      "literal": "删除"
+    },
+    "20f1291ef2609fb4": {
+      "file": "app/src/main.js",
+      "literal": "编辑"
+    },
+    "651a38c7bd2a59a7": {
+      "file": "app/src/main.js",
+      "literal": "内网"
+    },
+    "19b650ba6e10035b": {
+      "file": "app/src/main.js",
+      "literal": "中转"
+    },
+    "cb12f3b7ca817ce4": {
+      "file": "app/src/main.js",
+      "literal": "连接中…"
+    },
+    "28344604ce808b57": {
+      "file": "app/src/main.js",
+      "literal": "已打开，正在跳转…"
+    },
+    "617456c0fb23ab1f": {
+      "file": "app/src/main.js",
+      "literal": "陶土"
+    },
+    "f19144141b912c58": {
+      "file": "app/src/main.js",
+      "literal": "靛蓝"
+    },
+    "0de610a36ee85219": {
+      "file": "app/src/main.js",
+      "literal": "松绿"
+    },
+    "74d00829b0c16e21": {
+      "file": "app/src/main.js",
+      "literal": "紫罗兰"
+    },
+    "fbb0f791739461ad": {
+      "file": "app/src/main.js",
+      "literal": "玫红"
+    },
+    "b492567a9cce29be": {
+      "file": "app/src/main.js",
+      "literal": "色值无效，请输入 #RRGGBB"
+    },
+    "4a4cb0a725d17c2e": {
+      "file": "app/src/main.js",
+      "literal": "主题色已更新"
+    },
+    "9c055b0a72499770": {
+      "file": "app/src/main.js",
+      "literal": "那台电脑已经不在地址簿里了"
+    },
+    "396921bd9a36390e": {
+      "file": "app/src/main.js",
+      "literal": "先打开一条会话，再切 DSH 侧栏"
+    },
+    "89eaaf5fc023b378": {
+      "file": "app/src/main.js",
+      "literal": "切侧栏失败"
+    },
+    "0529504e92918cf0": {
+      "file": "app/src/main.js",
+      "literal": "先打开一条会话，再切 DSH 右侧栏"
+    },
+    "fa4125320950349d": {
+      "file": "app/src/main.js",
+      "literal": "切右侧栏失败"
+    },
+    "37711a7a29d82428": {
+      "file": "app/src/main.js",
+      "literal": "新建会话请在 DSH 里操作"
+    },
+    "3af2d0ac09533bb8": {
+      "file": "app/src/main.js",
+      "literal": "归档请在 DSH 里操作"
+    },
+    "12a9142bcfcbc53b": {
+      "file": "app/src/main.js",
+      "literal": "目标操作暂不可用："
+    },
+    "9253f33e7ca0a757": {
+      "file": "app/src/main.js",
+      "literal": "这台电脑暂时没有心跳采样"
+    },
+    "bbdb5488ccc676d2": {
+      "file": "app/src/main.js",
+      "literal": "心跳：${last.ms == null ? '不通' : last.ms + ' ms'} · ${samples.length} 个采样"
+    },
+    "b30081800ba9416d": {
+      "file": "app/src/main.js",
+      "literal": "子代理会话暂不可用"
+    },
+    "f43b8323b4c9227d": {
+      "file": "app/src/main.js",
+      "literal": "打开会话失败：${err?.message ?? err}"
+    },
+    "a714c2ade84656a9": {
+      "file": "app/src/main.js",
+      "literal": "openChatView server=${serverId || '(空)'} session=${sessionId || '(空)'}"
+    },
+    "5f02864a7ea9f6dd": {
+      "file": "app/src/main.js",
+      "literal": "[chat] 原生聊天加载失败：${err?.message ?? err}（stack=${String(err?.stack ?? '').slice(0, 300)}）"
+    },
+    "6517d56bc09a79f3": {
+      "file": "app/src/main.js",
+      "literal": "网页"
+    },
+    "3e2690b2abd103f9": {
+      "file": "app/src/main.js",
+      "literal": "原生"
+    },
+    "4c92faaa1a8245ce": {
+      "file": "app/src/main.js",
+      "literal": "切回网页版会话"
+    },
+    "0f5f9ba140385990": {
+      "file": "app/src/main.js",
+      "literal": "用本地原生页看会话（免下载远程整页）"
+    },
+    "3769f8b5d3c08abf": {
+      "file": "app/src/main.js",
+      "literal": "先从工作区挑一台电脑，再点一条会话"
+    },
+    "5d30cb7eca61d712": {
+      "file": "app/src/main.js",
+      "literal": "继续上次的会话失败：${err?.message ?? err}"
+    },
+    "d86405060adfd0d5": {
+      "file": "app/src/main.js",
+      "literal": "先添加一台电脑再分屏"
+    },
+    "6f39d64b4481e854": {
+      "file": "app/src/main.js",
+      "literal": "已横排 ${splitLabels.length} 台（上限 6 台，且要有地址）"
+    },
+    "b480a4019f453de8": {
+      "file": "app/src/main.js",
+      "literal": "退出分屏（${splitLabels.length}）"
+    },
+    "cc2b0b015197b9a5": {
+      "file": "app/src/main.js",
+      "literal": "一键分屏"
+    },
+    "15b24a2f671a860c": {
+      "file": "app/src/main.js",
+      "literal": "回到单屏，只留当前这一台"
+    },
+    "89b14f3250286cd1": {
+      "file": "app/src/main.js",
+      "literal": "把地址簿里的电脑横排铺开（最多 6 台）"
+    },
+    "9372316e4f4b837c": {
+      "file": "app/src/main.js",
+      "literal": "退出全览（${overviewLabels.length}）"
+    },
+    "661d6988d6d0c01a": {
+      "file": "app/src/main.js",
+      "literal": "会话全览"
+    },
+    "b7425681ed949cef": {
+      "file": "app/src/main.js",
+      "literal": "回到单屏，收起所有会话格子"
+    },
+    "63b8f77620781095": {
+      "file": "app/src/main.js",
+      "literal": "把进行中的会话各铺一格"
+    },
+    "23e332c44c69c14c": {
+      "file": "app/src/main.js",
+      "literal": "再点一次删除"
+    },
+    "071afc9b3de8e1ce": {
+      "file": "app/src/main.js",
+      "literal": "编辑电脑"
+    },
+    "f715cbc95b7fef61": {
+      "file": "app/src/main.js",
+      "literal": "添加电脑"
+    },
+    "7e545eb87573be98": {
+      "file": "app/src/main.js",
+      "literal": "内网、中转、Tailcat 至少填一个"
+    },
+    "0298558a00b4730b": {
+      "file": "app/src/main.js",
+      "literal": "这段内容不是 DSH Pocket 的配置，检查一下"
+    },
+    "c2f3023f91c9cea7": {
+      "file": "app/src/main.js",
+      "literal": "打不开相机（${err.message || err}），把二维码内容粘到下面就行。"
+    },
+    "13977d56930f2d36": {
+      "file": "app/src/main.js",
+      "literal": "扫码组件没加载出来（${err.message || err}），把二维码内容粘到下面就行。"
+    },
+    "e70903216a2642ed": {
+      "file": "app/src/main.js",
+      "literal": "这不是 DSH Pocket 的二维码，换一个试试"
+    },
+    "cf495ad1cc87244e": {
+      "file": "app/src/main.js",
+      "literal": "检查中…"
+    },
+    "da7a8db313d333f5": {
+      "file": "app/src/main.js",
+      "literal": "最新"
+    },
+    "c6c07df79da897c2": {
+      "file": "app/src/main.js",
+      "literal": "已是最新"
+    },
+    "5a32b945d7ead227": {
+      "file": "app/src/main.js",
+      "literal": "没配更新服务器"
+    },
+    "97d1e67e7656ca18": {
+      "file": "app/src/main.js",
+      "literal": "检查失败"
+    },
+    "a39802a6e4262faa": {
+      "file": "app/src/main.js",
+      "literal": "已是最新版本"
+    },
+    "6d4a9c192e67242d": {
+      "file": "app/src/main.js",
+      "literal": "${info.notes}（当前 ${info.current}）"
+    },
+    "ed782883ce86f55a": {
+      "file": "app/src/main.js",
+      "literal": "当前版本 ${info.current}，下载安装后即可用新版本。"
+    },
+    "0a78e8e427688abf": {
+      "file": "app/src/main.js",
+      "literal": "正在切换…"
+    },
+    "6293a9a6ced4b26c": {
+      "file": "app/src/main.js",
+      "literal": "打不开那条会话：${err}"
+    },
+    "8576d56777dcaf49": {
+      "file": "app/src/update.js",
+      "literal": "不在 Tauri 里运行"
+    },
+    "f50d74fea53ca3ec": {
+      "file": "app/src/update.js",
+      "literal": "更新清单缺字段"
+    },
+    "ef4d11a42da18149": {
+      "file": "app/src/update.js",
+      "literal": "有新版本 {latest}，但清单里没有适用于这台设备的安装包。"
+    },
+    "5e1f1e09780c1c47": {
+      "file": "app/src/update.js",
+      "literal": "正在下载新版本 {latest}…"
+    },
+    "28422787e32bc13a": {
+      "file": "app/src/update.js",
+      "literal": "已是最新版本"
+    },
+    "37051f8dc5b16b0c": {
+      "file": "app/src/update.js",
+      "literal": "{latest} 已下载并安装，重启后生效。"
+    },
+    "a57105c566cb73be": {
+      "file": "app/src/update.js",
+      "literal": "已交给系统下载 {latest}，下载完成后点「安装」即可。"
+    },
+    "e0bec787ff2f730d": {
+      "file": "app/src/update.js",
+      "literal": "下载或校验失败：{err}"
+    },
+    "a92e37799d7fb361": {
+      "file": "app/src/update.js",
+      "literal": "还没配置更新服务器"
+    },
+    "938d5fe62645a73f": {
+      "file": "app/src/update.js",
+      "literal": "有新版本 {latest}（当前 {current}）{notes}"
+    },
+    "8e80cdfb8b3d76f7": {
+      "file": "app/src/update.js",
+      "literal": "立即更新"
+    },
+    "a1f943dd48a1d6ff": {
+      "file": "app/src/update.js",
+      "literal": "打开下载页"
+    },
+    "a05f2dec035d76ed": {
+      "file": "app/src/update.js",
+      "literal": "检查更新失败：{err}"
+    },
+    "589170493a98bbd4": {
+      "file": "app/src/line-cells.js",
+      "literal": "通"
+    },
+    "9217da974fe00b48": {
+      "file": "app/src/line-cells.js",
+      "literal": "不通"
+    },
+    "941347961d6f15aa": {
+      "file": "app/src/line-cells.js",
+      "literal": "${t('不通')}${note ?"
+    },
+    "0fef03f97b5ead93": {
+      "file": "app/src/probe-fallback.js",
+      "literal": "WebView 可达"
+    },
+    "7124164784a83f89": {
+      "file": "app/src/drawer/drawer.js",
+      "literal": "内网"
+    },
+    "91ae02ba0b4bf0ae": {
+      "file": "app/src/drawer/drawer.js",
+      "literal": "中转"
+    },
+    "605ee6c31129ff07": {
+      "file": "app/src/drawer/drawer.js",
+      "literal": "切换中"
+    },
+    "3349f94aeb1805a6": {
+      "file": "app/src/drawer/drawer.js",
+      "literal": "新会话"
+    },
+    "358670e898c4e2c1": {
+      "file": "app/src/drawer/drawer.js",
+      "literal": "万"
+    },
+    "b6f1b109e6a9ec60": {
+      "file": "app/src/drawer/drawer.js",
+      "literal": "时长未知"
+    },
+    "c7bc651811d1a0e6": {
+      "file": "app/src/drawer/drawer.js",
+      "literal": "小时"
+    },
+    "ea077e8450943c2d": {
+      "file": "app/src/drawer/drawer.js",
+      "literal": "分钟"
+    },
+    "650762e2b3524157": {
+      "file": "app/src/drawer/drawer.js",
+      "literal": "<button type=\"button\" class=\"dsh-drawer-beat\" data-dsh-drawer-action=\"heartbeat\" aria-label=\"查看心跳诊断\">"
+    },
+    "c1b68c55bfdecb79": {
+      "file": "app/src/drawer/drawer.js",
+      "literal": "\" role=\"button\" aria-label=\"归档会话\">⌫</span>"
+    },
+    "9cbce62a8f3ed03c": {
+      "file": "app/src/drawer/drawer.js",
+      "literal": "\" aria-label=\"新建会话\">"
+    },
+    "5f8d625ba1ec2aff": {
+      "file": "app/src/drawer/drawer.js",
+      "literal": "连不上"
+    },
+    "f0db8de5a4432337": {
+      "file": "app/src/drawer/drawer.js",
+      "literal": "<span class=\"dsh-drawer-agent-waiting\">等你回答</span>"
+    },
+    "65fd3110de210ab1": {
+      "file": "app/src/drawer/drawer.js",
+      "literal": "<div class=\"dsh-drawer-empty\"><p class=\"dsh-drawer-empty-title\">还没有添加电脑</p>"
+    },
+    "346396fad8ba680d": {
+      "file": "app/src/drawer/drawer.js",
+      "literal": "<button type=\"button\" class=\"dsh-drawer-empty-btn\" data-dsh-drawer-action=\"settings\">去设置添加电脑</button></div>"
+    },
+    "effc1216d51fda24": {
+      "file": "app/src/drawer/drawer.js",
+      "literal": "电脑"
+    },
+    "be3687cf4d950d32": {
+      "file": "app/src/drawer/drawer.js",
+      "literal": "· 正在读取会话…</p>"
+    },
+    "65d8bbfd6983db1e": {
+      "file": "app/src/drawer/drawer.js",
+      "literal": "<p class=\"dsh-drawer-empty-hint\">还没有电脑，去设置添加</p>"
+    },
+    "2bd0f3fabebeb108": {
+      "file": "app/src/drawer/drawer.js",
+      "literal": "单窗口"
+    },
+    "13a36ef582ea9b78": {
+      "file": "app/src/drawer/drawer.js",
+      "literal": "一键分屏"
+    },
+    "927e633ba36c53a0": {
+      "file": "app/src/drawer/drawer.js",
+      "literal": "一键全览"
+    },
+    "78cfc9a7caa6da01": {
+      "file": "app/src/drawer/drawer.js",
+      "literal": "<button type=\"button\" class=\"dsh-drawer-rail-tool\" data-dsh-drawer-action=\"theme\" aria-label=\"切换日夜主题\"><span class=\"dsh-drawer-tip\">切换日夜主题</span>"
+    },
+    "e491d611d4842575": {
+      "file": "app/src/drawer/drawer.js",
+      "literal": "<button type=\"button\" class=\"dsh-drawer-rail-tool\" data-dsh-drawer-action=\"chooseColor\" aria-label=\"选择主题色\"><span class=\"dsh-drawer-tip\">选择主题色</span>"
+    },
+    "c7834eca4ae17f03": {
+      "file": "app/src/drawer/drawer.js",
+      "literal": "<button type=\"button\" class=\"dsh-drawer-rail-tool\" data-dsh-drawer-action=\"settings\" aria-label=\"设置\"><span class=\"dsh-drawer-tip\">设置</span>"
+    },
+    "626cdf59ba514181": {
+      "file": "app/src/drawer/drawer.js",
+      "literal": "<button type=\"button\" class=\"dsh-drawer-rail-version\" data-dsh-drawer-action=\"update\" aria-label=\"检查更新\">"
+    },
+    "dab72f4472abc2a6": {
+      "file": "app/src/drawer/drawer.js",
+      "literal": "<div class=\"dsh-drawer-head\">工作区</div><div class=\"dsh-drawer-list\">"
+    },
+    "1c8cb59674eb9b35": {
+      "file": "app/src/drawer/drawer.js",
+      "literal": "归档未生效，会话已恢复"
+    },
+    "791ad5216992fa19": {
+      "file": "app/src/drawer/drawer.js",
+      "literal": "\" data-tab=\"0\">任务"
+    },
+    "2a2647aab18da649": {
+      "file": "app/src/drawer/drawer.js",
+      "literal": "\" data-tab=\"1\">报告"
+    },
+    "6056d01131bb330c": {
+      "file": "app/src/drawer/drawer.js",
+      "literal": "\" data-tab=\"2\">树"
+    },
+    "05086fd3314775f9": {
+      "file": "app/src/drawer/drawer.js",
+      "literal": "<p class=\"dsh-drawer-live-empty\">这段时间还没有报告</p>"
+    },
+    "6aba0643f9b7f7a4": {
+      "file": "app/src/drawer/drawer.js",
+      "literal": "空闲"
+    },
+    "8d96b8fbf69434b1": {
+      "file": "app/src/drawer/drawer.js",
+      "literal": "工具"
+    },
+    "920319ed18d088ff": {
+      "file": "app/src/drawer/drawer.js",
+      "literal": "· 活动"
+    },
+    "6d02d03989a0ef85": {
+      "file": "app/src/drawer/drawer.js",
+      "literal": "<p class=\"dsh-drawer-live-empty\">活动树还没有叶子任务</p>"
+    },
+    "ef6f5cccea5efc18": {
+      "file": "app/src/drawer/drawer.js",
+      "literal": "时间线"
+    },
+    "f7d09e84217d3f1c": {
+      "file": "app/src/drawer/drawer.js",
+      "literal": "进行中"
+    },
+    "d92faf04ff55ea7c": {
+      "file": "app/src/drawer/drawer.js",
+      "literal": "受阻"
+    },
+    "4aeb0b256e753212": {
+      "file": "app/src/drawer/drawer.js",
+      "literal": "就绪"
+    },
+    "2babb7db15e33ae2": {
+      "file": "app/src/drawer/drawer.js",
+      "literal": "已暂停的目标"
+    },
+    "491aeaddc19e3178": {
+      "file": "app/src/drawer/drawer.js",
+      "literal": "受阻的目标"
+    },
+    "e890138d067e6630": {
+      "file": "app/src/drawer/drawer.js",
+      "literal": "已完成的目标"
+    },
+    "a6db8d186c3784bb": {
+      "file": "app/src/drawer/drawer.js",
+      "literal": "进行中的目标"
+    },
+    "f06e0ee4606fbf7f": {
+      "file": "app/src/drawer/drawer.js",
+      "literal": "已暂停"
+    },
+    "8c8878f98b70ad3a": {
+      "file": "app/src/drawer/drawer.js",
+      "literal": "已完成"
+    },
+    "8a16da4b4b82f049": {
+      "file": "app/src/drawer/drawer.js",
+      "literal": "· 更新于"
+    },
+    "d035a39105ae16cb": {
+      "file": "app/src/drawer/drawer.js",
+      "literal": "第"
+    },
+    "5285719c0d974bb4": {
+      "file": "app/src/drawer/drawer.js",
+      "literal": "轮"
+    },
+    "f3449e12e07d2e0b": {
+      "file": "app/src/drawer/drawer.js",
+      "literal": "<button type=\"button\" aria-label=\"暂停\" data-dsh-drawer-action=\"goalPause\">Ⅱ</button>"
+    },
+    "bf908069c1176c4a": {
+      "file": "app/src/drawer/drawer.js",
+      "literal": "<button type=\"button\" aria-label=\"编辑\" data-dsh-drawer-action=\"goalEdit\">✎</button>"
+    },
+    "7e76ac077f2e0203": {
+      "file": "app/src/drawer/drawer.js",
+      "literal": "<button type=\"button\" aria-label=\"结束\" data-dsh-drawer-action=\"goalEnd\">⌫</button></span>"
+    },
+    "cf9ecdf64a1bb9b4": {
+      "file": "app/src/drawer/drawer.js",
+      "literal": "<p class=\"dsh-drawer-goal-blocked\">等："
+    },
+    "652ca51708cd4f7d": {
+      "file": "app/src/drawer/drawer.js",
+      "literal": "完成"
+    },
+    "37943103ca92c9ad": {
+      "file": "app/src/drawer/drawer.js",
+      "literal": "进行"
+    },
+    "98bb059fc5c593bd": {
+      "file": "app/src/drawer/drawer.js",
+      "literal": "待"
+    },
+    "a464241eb9704607": {
+      "file": "app/src/drawer/drawer.js",
+      "literal": "任务"
+    },
+    "664086b78ecf07e5": {
+      "file": "app/src/drawer/drawer.js",
+      "literal": "位 ·"
+    },
+    "ba2463284a1a79e7": {
+      "file": "app/src/drawer/drawer.js",
+      "literal": "在跑"
+    },
+    "beb375c9cb8fec05": {
+      "file": "app/src/drawer/drawer.js",
+      "literal": "<p class=\"dsh-drawer-live-empty\">当前没有在跑的子代理</p>"
+    },
+    "32bb35560f0364db": {
+      "file": "app/src/drawer/drawer.js",
+      "literal": "点卡片收起"
+    },
+    "1ad1284191832c52": {
+      "file": "app/src/drawer/drawer.js",
+      "literal": "还有"
+    },
+    "ab4b91e0e4605493": {
+      "file": "app/src/drawer/drawer.js",
+      "literal": "位 · 点卡片看全部"
+    },
+    "b8fd94dd702ced26": {
+      "file": "app/src/drawer/drawer.js",
+      "literal": "智能体团队"
+    },
+    "0103ce2fca1c23b4": {
+      "file": "app/src/drawer/drawer.js",
+      "literal": "<p class=\"dsh-drawer-live-empty\">没有共享任务</p>"
+    },
+    "88035a3e34863ff9": {
+      "file": "app/src/drawer/drawer.js",
+      "literal": "等"
+    },
+    "4694fb2fb697abe6": {
+      "file": "app/src/drawer/drawer.js",
+      "literal": "个前置"
+    },
+    "0d62b2935ee199a8": {
+      "file": "app/src/drawer/drawer.js",
+      "literal": "待处理"
+    },
+    "f2dc4384fc5f0154": {
+      "file": "app/src/drawer/drawer.js",
+      "literal": "共享任务"
+    },
+    "37b7cdd0c9635f4d": {
+      "file": "app/src/drawer/drawer.js",
+      "literal": "条 ·"
+    },
+    "874a29184f729c7e": {
+      "file": "app/src/drawer/drawer.js",
+      "literal": "未完成"
+    },
+    "75124b3fdf277305": {
+      "file": "app/src/drawer/drawer.js",
+      "literal": "<article class=\"dsh-drawer-live-card\"><p class=\"dsh-drawer-live-empty\">这一刻没有清单</p></article>"
+    },
+    "7d11ad3d6241b0aa": {
+      "file": "app/src/drawer/drawer.js",
+      "literal": "<section class=\"dsh-drawer-panel\" aria-label=\"任务与目标浮窗\"><div class=\"dsh-drawer-panel-grab\"><i></i></div>"
+    },
+    "40d040e0ab10f45e": {
+      "file": "app/src/drawer/drawer.js",
+      "literal": "<button type=\"button\" class=\"dsh-drawer-gear\" data-dsh-drawer-action=\"toggleDrawer\" aria-label=\"工作区\" title=\"工作区\">"
+    },
+    "66949b14166ce09f": {
+      "file": "app/src/drawer/drawer.js",
+      "literal": "<button type=\"button\" class=\"dsh-drawer-gear\" data-dsh-drawer-action=\"toggleSidebar\" aria-label=\"侧边栏\" title=\"侧边栏\">"
+    },
+    "8964b66160188c64": {
+      "file": "app/src/drawer/drawer.js",
+      "literal": "<span class=\"dsh-drawer-capsule-agent\">子代理"
+    },
+    "cec5233e6a736a39": {
+      "file": "app/src/drawer/drawer.js",
+      "literal": "<button type=\"button\" class=\"dsh-drawer-gear\" data-dsh-drawer-action=\"toggleRightbar\" aria-label=\"右侧栏\" title=\"右侧栏\">"
+    },
+    "8e775cda0645d4a5": {
+      "file": "app/src/drawer/drawer.js",
+      "literal": "查看心跳诊断"
+    },
+    "6ab2231070501e11": {
+      "file": "app/src/drawer/drawer.js",
+      "literal": "drawer.mount 需要 adapter"
+    },
+    "c6b6604e7a178d4a": {
+      "file": "app/src-tauri/src/lib.rs",
+      "literal": "统一入口回包不是合法 JSON"
+    },
+    "db285c7133cd439c": {
+      "file": "app/src-tauri/src/lib.rs",
+      "literal": "统一入口回包不是数组"
+    },
+    "ce329a5fd5d9db62": {
+      "file": "app/src-tauri/src/lib.rs",
+      "literal": "统一入口回包缺少 {key}"
+    },
+    "f53a09b15e19f9f6": {
+      "file": "app/src-tauri/src/lib.rs",
+      "literal": "电脑不存在"
+    },
+    "67e1871f70c97956": {
+      "file": "app/src-tauri/src/lib.rs",
+      "literal": "手机没连 Wi-Fi，内网连不上"
+    },
+    "be32943002fc790c": {
+      "file": "app/src-tauri/src/lib.rs",
+      "literal": "没有配置目录：{e}"
+    },
+    "0d37b67a4b5b3971": {
+      "file": "app/src-tauri/src/lib.rs",
+      "literal": "建目录失败：{e}"
+    },
+    "3c9efc69d0607384": {
+      "file": "app/src-tauri/src/lib.rs",
+      "literal": "写地址簿失败：{e}"
+    },
+    "345ac6cddbe97cc7": {
+      "file": "app/src-tauri/src/lib.rs",
+      "literal": "写设置临时文件失败：{e}"
+    },
+    "a79b48347d7c5b06": {
+      "file": "app/src-tauri/src/lib.rs",
+      "literal": "替换设置文件失败：{e}"
+    },
+    "4399d577881477fb": {
+      "file": "app/src-tauri/src/lib.rs",
+      "literal": "超时（{}ms 没响应）"
+    },
+    "cad67a0f5c00911d": {
+      "file": "app/src-tauri/src/lib.rs",
+      "literal": "拒绝连接（服务没在这台机器上跑）"
+    },
+    "5eafb2e1e60daa69": {
+      "file": "app/src-tauri/src/lib.rs",
+      "literal": "域名解析失败"
+    },
+    "3506bad0e831bb74": {
+      "file": "app/src-tauri/src/lib.rs",
+      "literal": "网络不可达（多半不在同一个 Wi-Fi）"
+    },
+    "d5e3e92cbf8b9ae0": {
+      "file": "app/src-tauri/src/lib.rs",
+      "literal": "证书错误"
+    },
+    "8231dd0ac53133cb": {
+      "file": "app/src-tauri/src/lib.rs",
+      "literal": "连接被中断"
+    },
+    "4a197563b6b61f4b": {
+      "file": "app/src-tauri/src/lib.rs",
+      "literal": "未连接"
+    },
+    "b7b1258252d21b8e": {
+      "file": "app/src-tauri/src/lib.rs",
+      "literal": "中转通了，但电脑端「公网访问」没开"
+    },
+    "4120c81cc17d87f1": {
+      "file": "app/src-tauri/src/lib.rs",
+      "literal": "域名解析超时"
+    },
+    "5cc6bd60a1fb12b9": {
+      "file": "app/src-tauri/src/lib.rs",
+      "literal": "[recover] active 在探测期间变化：{snapshot:?}→{active:?}，按新值判定"
+    },
+    "7626907c80e6ce46": {
+      "file": "app/src-tauri/src/lib.rs",
+      "literal": "还没配更新服务器"
+    },
+    "2f876f20dfd1de6e": {
+      "file": "app/src-tauri/src/lib.rs",
+      "literal": "取更新清单失败：{e}"
+    },
+    "12cec0dcb509aa50": {
+      "file": "app/src-tauri/src/lib.rs",
+      "literal": "更新清单读取失败：{e}"
+    },
+    "8eed5e2fe9b1ba8f": {
+      "file": "app/src-tauri/src/lib.rs",
+      "literal": "更新清单格式错误：{e}"
+    },
+    "e6c02ad3588abd3e": {
+      "file": "app/src-tauri/src/lib.rs",
+      "literal": "更新清单缺少版本号"
+    },
+    "29b61dfa438813cf": {
+      "file": "app/src-tauri/src/lib.rs",
+      "literal": "machine / session 不能为空"
+    },
+    "30a05af8a35c1625": {
+      "file": "app/src-tauri/src/lib.rs",
+      "literal": "这台电脑不在地址簿里"
+    },
+    "a4c5688b1a503f77": {
+      "file": "app/src-tauri/src/lib.rs",
+      "literal": "{channel} 需要密码或被限速（{code}）"
+    },
+    "e925e1e848b318ed": {
+      "file": "app/src-tauri/src/lib.rs",
+      "literal": "没有可用线路"
+    },
+    "ae347b9d3d9e3953": {
+      "file": "app/src-tauri/src/lib.rs",
+      "literal": "机器 / 路径 不能为空"
+    },
+    "9e81a0e7da26d273": {
+      "file": "app/src-tauri/src/lib.rs",
+      "literal": "读文件回包失败：{e}"
+    },
+    "d8af7b5d756ec275": {
+      "file": "app/src-tauri/src/lib.rs",
+      "literal": "{channel} 拒绝（{code}）：{}"
+    },
+    "9cca9c4edc1ef2aa": {
+      "file": "app/src-tauri/src/lib.rs",
+      "literal": "机器不能为空"
+    },
+    "b2d88e2711148c15": {
+      "file": "app/src-tauri/src/lib.rs",
+      "literal": "diff 坐标不完整"
+    },
+    "72275abaa504e81e": {
+      "file": "app/src-tauri/src/lib.rs",
+      "literal": "读 diff 回包失败：{e}"
+    },
+    "952c6aa70b29f728": {
+      "file": "app/src-tauri/src/lib.rs",
+      "literal": "diff 回包不是 JSON：{e}"
+    },
+    "5d4a250b6a1c170b": {
+      "file": "app/src-tauri/src/lib.rs",
+      "literal": "机器 / 工作区 不能为空"
+    },
+    "3e88aa045f685316": {
+      "file": "app/src-tauri/src/lib.rs",
+      "literal": "读建会话回包失败：{e}"
+    },
+    "82cb87da1b5c4d19": {
+      "file": "app/src-tauri/src/lib.rs",
+      "literal": "建会话回包不是合法 JSON"
+    },
+    "aebe0d4b545866a8": {
+      "file": "app/src-tauri/src/lib.rs",
+      "literal": "{channel} 宿主没有回会话 id"
+    },
+    "1bae54554abf7f02": {
+      "file": "app/src-tauri/src/lib.rs",
+      "literal": "{channel} 建会话失败：{}"
+    },
+    "d0e0b28e781e0617": {
+      "file": "app/src-tauri/src/lib.rs",
+      "literal": "未知错误"
+    },
+    "c9ceae16ef7b62a7": {
+      "file": "app/src-tauri/src/lib.rs",
+      "literal": "写会话缓存失败：{e}"
+    },
+    "d9a3a4f33efb4dd7": {
+      "file": "app/src-tauri/src/lib.rs",
+      "literal": "写积分缓存失败：{e}"
+    },
+    "8a36f88c5444c76e": {
+      "file": "app/src-tauri/src/lib.rs",
+      "literal": "线路"
+    },
+    "e215829806ed09bc": {
+      "file": "app/src-tauri/src/lib.rs",
+      "literal": "{line} 线路域名解析超时"
+    },
+    "24b50437ab5c8aea": {
+      "file": "app/src-tauri/src/lib.rs",
+      "literal": "{line} 线路通了，但这台电脑的插件还没有会话推送接口；把它的 dsh-pocket 插件升级到 0.3.63 以上"
+    },
+    "c2cdd0a8d81a4351": {
+      "file": "app/src-tauri/src/lib.rs",
+      "literal": "{line} 线路要求密码：密码可能已更新，或被多次尝试临时锁定"
+    },
+    "a979c22f13004b23": {
+      "file": "app/src-tauri/src/lib.rs",
+      "literal": "{line} 线路回了 {code}"
+    },
+    "ebf80211dd4aab57": {
+      "file": "app/src-tauri/src/lib.rs",
+      "literal": "读快照失败：{e}"
+    },
+    "9b6ea7615f2377fe": {
+      "file": "app/src-tauri/src/lib.rs",
+      "literal": "快照不是合法 JSON：{e}"
+    },
+    "7765bb6f400bfe77": {
+      "file": "app/src-tauri/src/lib.rs",
+      "literal": "密码不对或刚被临时锁定，{left} 秒后自动重试；也可以现在在设置里改掉密码"
+    },
+    "5edfc700af7f3acd": {
+      "file": "app/src-tauri/src/lib.rs",
+      "literal": "拉会话 {} 线={} 内网开关={}"
+    },
+    "e0a6eeee280efdcc": {
+      "file": "app/src-tauri/src/lib.rs",
+      "literal": "拉会话失败 {name} {channel} {base} -> {code} {err}"
+    },
+    "950a0e17a18911d7": {
+      "file": "app/src-tauri/src/lib.rs",
+      "literal": "{line} 线路通了，但这台电脑的插件没有产物端点；把 dsh-pocket 插件升级到最新版"
+    },
+    "21ae5cec0e8d752b": {
+      "file": "app/src-tauri/src/lib.rs",
+      "literal": "读产物快照失败：{e}"
+    },
+    "d5186e3c9d346fdc": {
+      "file": "app/src-tauri/src/lib.rs",
+      "literal": "产物快照不是合法 JSON：{e}"
+    },
+    "ddfe66086fef1e89": {
+      "file": "app/src-tauri/src/lib.rs",
+      "literal": "密码不对或刚被临时锁定，{left} 秒后自动重试"
+    },
+    "b4f917d904210f33": {
+      "file": "app/src-tauri/src/lib.rs",
+      "literal": "{line} 线路通了，但这台电脑的插件没有积分端点；把 dsh-pocket 插件升级到最新版"
+    },
+    "56b3b13d8084114b": {
+      "file": "app/src-tauri/src/lib.rs",
+      "literal": "读积分快照失败：{e}"
+    },
+    "b4d22e79894acd98": {
+      "file": "app/src-tauri/src/lib.rs",
+      "literal": "积分快照不是合法 JSON：{e}"
+    },
+    "d6051a7f223e9682": {
+      "file": "app/src-tauri/src/lib.rs",
+      "literal": "会话 id 不能为空"
+    },
+    "d121308ba61396a5": {
+      "file": "app/src-tauri/src/lib.rs",
+      "literal": "页面已在当前电脑上，直接点开会话…"
+    },
+    "bd04a3d6f33b4408": {
+      "file": "app/src-tauri/src/lib.rs",
+      "literal": "打开这条会话失败：{e}"
+    },
+    "9f7c78581148c109": {
+      "file": "app/src-tauri/src/lib.rs",
+      "literal": "正在点开会话…"
+    },
+    "48442c49c2fe5a5e": {
+      "file": "app/src-tauri/src/lib.rs",
+      "literal": "工作区 id 不能为空"
+    },
+    "aa054cc91ff665fa": {
+      "file": "app/src-tauri/src/lib.rs",
+      "literal": "新建会话失败：{e}"
+    },
+    "52f4964b019b62ca": {
+      "file": "app/src-tauri/src/lib.rs",
+      "literal": "正在新建会话…"
+    },
+    "9b08976b55e04a18": {
+      "file": "app/src-tauri/src/lib.rs",
+      "literal": "这台电脑还没填地址或密码"
+    },
+    "4fd6e4b1f75dc299": {
+      "file": "app/src-tauri/src/lib.rs",
+      "literal": "{line}线路不通：{}"
+    },
+    "8bb31780c39786ef": {
+      "file": "app/src-tauri/src/lib.rs",
+      "literal": "{line}线路回了 {code}"
+    },
+    "76cf572e6bb61b01": {
+      "file": "app/src-tauri/src/lib.rs",
+      "literal": "读回包失败：{e}"
+    },
+    "425dad0f8610dece": {
+      "file": "app/src-tauri/src/lib.rs",
+      "literal": "回包不是合法 JSON"
+    },
+    "7c3799384d0de9e2": {
+      "file": "app/src-tauri/src/lib.rs",
+      "literal": "现在没有进行中的会话"
+    },
+    "6fad0a91786038e8": {
+      "file": "app/src-tauri/src/lib.rs",
+      "literal": "这个分区不在全览里"
+    },
+    "b2630f06dbd5ad96": {
+      "file": "app/src-tauri/src/lib.rs",
+      "literal": "会话还在进行中，等它结束再关"
+    },
+    "51d633b498ee9980": {
+      "file": "app/src-tauri/src/lib.rs",
+      "literal": "当前不在会话全览"
+    },
+    "70200e165a814adf": {
+      "file": "app/src-tauri/src/lib.rs",
+      "literal": "手机上没有会话全览"
+    },
+    "450c6c3b2f3ca07d": {
+      "file": "app/src-tauri/src/lib.rs",
+      "literal": "找不到共享状态"
+    },
+    "220f27ae449e3d6e": {
+      "file": "app/src-tauri/src/lib.rs",
+      "literal": "分屏定位失败：{e}"
+    },
+    "e06c79baa7c4a9f5": {
+      "file": "app/src-tauri/src/lib.rs",
+      "literal": "分屏改尺寸失败：{e}"
+    },
+    "e4d3a91e277a963d": {
+      "file": "app/src-tauri/src/lib.rs",
+      "literal": "窗口还没准备好"
+    },
+    "7ef1d6cc6265d29a": {
+      "file": "app/src-tauri/src/lib.rs",
+      "literal": "找不到主窗口"
+    },
+    "46c1d04bb26a316c": {
+      "file": "app/src-tauri/src/lib.rs",
+      "literal": "地址不合法：{e}"
+    },
+    "e20cae9fd3e9db6d": {
+      "file": "app/src-tauri/src/lib.rs",
+      "literal": "还没有添加电脑"
+    },
+    "cf91d942d2a36be1": {
+      "file": "app/src-tauri/src/lib.rs",
+      "literal": "这些电脑都还没有填地址"
+    },
+    "0a1afbeef8da1c26": {
+      "file": "app/src-tauri/src/lib.rs",
+      "literal": "导航 503"
+    },
+    "c630581b9a29c61b": {
+      "file": "app/src-tauri/src/lib.rs",
+      "literal": "正在连接「{}」…"
+    },
+    "a84ede2c944ebb1f": {
+      "file": "app/src-tauri/src/lib.rs",
+      "literal": "探测线路：内网 / 中转 / Tailcat"
+    },
+    "5b8874c05dff721f": {
+      "file": "app/src-tauri/src/lib.rs",
+      "literal": "已知线路"
+    },
+    "77d1a8603b5afa9c": {
+      "file": "app/src-tauri/src/lib.rs",
+      "literal": "当前网络：{label}"
+    },
+    "0248989b603fc7a7": {
+      "file": "app/src-tauri/src/lib.rs",
+      "literal": "没有配置{}地址"
+    },
+    "93e2edb69b262102": {
+      "file": "app/src-tauri/src/lib.rs",
+      "literal": "没连 Wi-Fi，直接走公网…"
+    },
+    "7a5650d4722e4487": {
+      "file": "app/src-tauri/src/lib.rs",
+      "literal": "正在探测内网…"
+    },
+    "163f4fd27f3fce89": {
+      "file": "app/src-tauri/src/lib.rs",
+      "literal": "内网不通，改试公网…"
+    },
+    "a7820cac4e1084fb": {
+      "file": "app/src-tauri/src/lib.rs",
+      "literal": "线路还没探到，先按内网打开…"
+    },
+    "e93619fc4365893c": {
+      "file": "app/src-tauri/src/lib.rs",
+      "literal": "正在探测公网…"
+    },
+    "5952ef17a13717c9": {
+      "file": "app/src-tauri/src/lib.rs",
+      "literal": "这台电脑没有可用的地址"
+    },
+    "5f438ac750188e13": {
+      "file": "app/src-tauri/src/lib.rs",
+      "literal": "另一条线"
+    },
+    "e19104df448005ea": {
+      "file": "app/src-tauri/src/lib.rs",
+      "literal": "这条线的密码变了，改走{other_label}…"
+    },
+    "5f21ffad3ef3c064": {
+      "file": "app/src-tauri/src/lib.rs",
+      "literal": "「{}」的访问密码变了。在电脑上打开 DSH Pocket 设置页，重新扫码更新这台电脑。"
+    },
+    "eefa5ff8a72e0bb8": {
+      "file": "app/src-tauri/src/lib.rs",
+      "literal": "正在打开（{}）…"
+    },
+    "6c38ec1d2f9694b9": {
+      "file": "app/src-tauri/src/lib.rs",
+      "literal": "访问密码已通过（{}）"
+    },
+    "a6ed5153576c6c9a": {
+      "file": "app/src-tauri/src/lib.rs",
+      "literal": "切到「{}」，正在换转发目标"
+    },
+    "e9d084d5cbaa28b7": {
+      "file": "app/src-tauri/src/lib.rs",
+      "literal": "打开"
+    },
+    "255434bb265702c8": {
+      "file": "app/src-tauri/src/lib.rs",
+      "literal": "换电脑，重新载入"
+    },
+    "aca82e1902e763eb": {
+      "file": "app/src-tauri/src/lib.rs",
+      "literal": "{verb}「{}」的页面…（{where_to}）"
+    },
+    "bc4ae36af427f382": {
+      "file": "app/src-tauri/src/lib.rs",
+      "literal": "页面已在中继上，只换线路"
+    },
+    "aa09b2cafddc99ac": {
+      "file": "app/src-tauri/src/lib.rs",
+      "literal": "参数序列化失败：{e}"
+    },
+    "5b907f52eccbb82f": {
+      "file": "app/src-tauri/src/lib.rs",
+      "literal": "服务器列表解析失败：{e}"
+    },
+    "1dddc3487543ad16": {
+      "file": "app/src-tauri/src/lib.rs",
+      "literal": "写视图模式失败"
+    },
+    "5ae49af3a776fcf5": {
+      "file": "app/src-tauri/src/lib.rs",
+      "literal": "拉取失败：{e}"
+    },
+    "d3a8f2c16aa7905c": {
+      "file": "app/src-tauri/src/lib.rs",
+      "literal": "读取失败：{e}"
+    },
+    "66b8b66877c52ab9": {
+      "file": "app/src-tauri/src/lib.rs",
+      "literal": "打不开链接：{e}"
+    },
+    "34c2734da17db3b0": {
+      "file": "app/src-tauri/src/lib.rs",
+      "literal": "跳过：手机还没上报 nodekey（App 是否刷新过 bootstrap？）"
+    },
+    "89387320b1f0a6fd": {
+      "file": "app/src-tauri/src/lib.rs",
+      "literal": "nodekey={key_preview}… 待配={} 台"
+    },
+    "bcee050876b39081": {
+      "file": "app/src-tauri/src/lib.rs",
+      "literal": "{}: 无可用线路(地址/密码未填)"
+    },
+    "819f3ef96260a168": {
+      "file": "app/src-tauri/src/lib.rs",
+      "literal": "{}[{channel}]: POST失败 {}"
+    },
+    "f9477588a8ed97b1": {
+      "file": "app/src-tauri/src/lib.rs",
+      "literal": "{}[{channel}]: 读回包失败 {e}"
+    },
+    "26ea762d41b56ca1": {
+      "file": "app/src-tauri/src/lib.rs",
+      "literal": "{}[{channel}]: 回包非JSON {preview}"
+    },
+    "0dc7756130300605": {
+      "file": "app/src-tauri/src/lib.rs",
+      "literal": "{}[{channel}]: 回包无address(助手可能未就绪) {preview}"
+    },
+    "e27564ad8cef000d": {
+      "file": "app/src-tauri/src/lib.rs",
+      "literal": "{}[{channel}]: 成功写入 {addr}"
+    },
+    "a582c2305aff9225": {
+      "file": "app/src-tauri/src/lib.rs",
+      "literal": "{}[{channel}]: 拿到地址但写回失败"
+    },
+    "a3e491362c12d73f": {
+      "file": "app/src-tauri/src/lib.rs",
+      "literal": "当前不在分屏"
+    },
+    "cf1e11fb7c830594": {
+      "file": "app/src-tauri/src/lib.rs",
+      "literal": "手机上没有分屏"
+    },
+    "2b63faf897d6dd19": {
+      "file": "app/src-tauri/src/lib.rs",
+      "literal": "远程侧栏切换失败：{e}"
+    },
+    "abc9cb236231b016": {
+      "file": "app/src-tauri/src/lib.rs",
+      "literal": "切换中"
+    },
+    "486604fcf215a736": {
+      "file": "app/src-tauri/src/lib.rs",
+      "literal": "gear\\\" id=\\\"__pocket_right\\\" type=\\\"button\\\" title=\\\"右侧栏\\\" aria-label=\\\"右侧栏\\\">{panel}</button></div>"
+    },
+    "1f06e82aca4de9d6": {
+      "file": "app/src-tauri/src/lib.rs",
+      "literal": "收起右侧边栏"
+    },
+    "5eb1f5fbe979daf7": {
+      "file": "app/src-tauri/src/lib.rs",
+      "literal": "收起右侧栏"
+    },
+    "332eca99be420be4": {
+      "file": "app/src-tauri/src/lib.rs",
+      "literal": "打开右侧边栏"
+    },
+    "72475a4e2e15a21f": {
+      "file": "app/src-tauri/src/lib.rs",
+      "literal": "展开右侧栏"
+    },
+    "75662b3bb5a35df4": {
+      "file": "app/src-tauri/src/lib.rs",
+      "literal": "任务 0·"
+    },
+    "def3a7998cc957f4": {
+      "file": "app/src-tauri/src/lib.rs",
+      "literal": "任务"
+    },
+    "369c46f1704571a0": {
+      "file": "app/src-tauri/src/lib.rs",
+      "literal": "子代理"
+    },
+    "1d39ff8d1f457a24": {
+      "file": "app/src-tauri/src/lib.rs",
+      "literal": "工作区"
+    },
+    "bfc3ec635056bc29": {
+      "file": "app/src-tauri/src/lib.rs",
+      "literal": "内网"
+    },
+    "ca46ecdbe69ee9e1": {
+      "file": "app/src-tauri/src/lib.rs",
+      "literal": "公网"
+    },
+    "e1df9390f85bacec": {
+      "file": "app/src-tauri/src/lib.rs",
+      "literal": "正在切到「"
+    },
+    "8d7c40a1cd5bdf2d": {
+      "file": "app/src-tauri/src/lib.rs",
+      "literal": "另一台电脑"
+    },
+    "cde4d42c21bee286": {
+      "file": "app/src-tauri/src/lib.rs",
+      "literal": "这台电脑"
+    },
+    "a2b1b1b635bf406f": {
+      "file": "app/src-tauri/src/lib.rs",
+      "literal": "线路诊断\\n"
+    },
+    "76ca4c616b7c0308": {
+      "file": "app/src-tauri/src/lib.rs",
+      "literal": "ms · 公网"
+    },
+    "0da1ccb40f2eb26b": {
+      "file": "app/src-tauri/src/lib.rs",
+      "literal": "发现新版本"
+    },
+    "f489f4028416326e": {
+      "file": "app/src-tauri/src/lib.rs",
+      "literal": "当前"
+    },
+    "8ba6081fc93ea83a": {
+      "file": "app/src-tauri/src/lib.rs",
+      "literal": "→ 最新"
+    },
+    "fdea234b11cf970f": {
+      "file": "app/src-tauri/src/lib.rs",
+      "literal": "这次的更新清单里没有写变更说明。"
+    },
+    "b204d2bfea470c84": {
+      "file": "app/src-tauri/src/lib.rs",
+      "literal": "稍后"
+    },
+    "d749851057fefabc": {
+      "file": "app/src-tauri/src/lib.rs",
+      "literal": "立即更新"
+    },
+    "7b25b7dab542569b": {
+      "file": "app/src-tauri/src/lib.rs",
+      "literal": "清单里没有这一端的安装包"
+    },
+    "6f11f8d11e4284f4": {
+      "file": "app/src-tauri/src/lib.rs",
+      "literal": "正在检查更新…"
+    },
+    "6cd1742e0266f09f": {
+      "file": "app/src-tauri/src/lib.rs",
+      "literal": "已是最新版本"
+    },
+    "d6578efc8faaeb02": {
+      "file": "app/src-tauri/src/lib.rs",
+      "literal": "会话产物"
+    },
+    "439781c4da175832": {
+      "file": "app/src-tauri/src/lib.rs",
+      "literal": "积分"
+    },
+    "31bbc67abe780dbc": {
+      "file": "app/src-tauri/src/lib.rs",
+      "literal": "OpenCode Go 额度"
+    },
+    "4027f03dfd65a313": {
+      "file": "app/src-tauri/src/lib.rs",
+      "literal": "项"
+    },
+    "e5f719352075eb3b": {
+      "file": "app/src-tauri/src/lib.rs",
+      "literal": "暂无产物"
+    },
+    "eb86b5eeb3873ca0": {
+      "file": "app/src-tauri/src/lib.rs",
+      "literal": "产物"
+    },
+    "6e6ebc5b38001b1d": {
+      "file": "app/src-tauri/src/lib.rs",
+      "literal": "交付"
+    },
+    "b2b33bca4566b2fb": {
+      "file": "app/src-tauri/src/lib.rs",
+      "literal": "改动"
+    },
+    "c5eecd2974d6a539": {
+      "file": "app/src-tauri/src/lib.rs",
+      "literal": "月度额度已用"
+    },
+    "3b70190e181ebaed": {
+      "file": "app/src-tauri/src/lib.rs",
+      "literal": "渠道"
+    },
+    "8b23017ebc67ff9f": {
+      "file": "app/src-tauri/src/lib.rs",
+      "literal": "总积分"
+    },
+    "089c8aba73ff3812": {
+      "file": "app/src-tauri/src/lib.rs",
+      "literal": "临期"
+    },
+    "fa0f41fc76944ecd": {
+      "file": "app/src-tauri/src/lib.rs",
+      "literal": "限流"
+    },
+    "053343feb81bbed2": {
+      "file": "app/src-tauri/src/lib.rs",
+      "literal": "没有可显示的账号"
+    },
+    "630c280a7b9a93f5": {
+      "file": "app/src-tauri/src/lib.rs",
+      "literal": "插件正在读取积分，稍等会自动刷新。"
+    },
+    "8be7ca9d4ad5eea2": {
+      "file": "app/src-tauri/src/lib.rs",
+      "literal": "个"
+    },
+    "bb6f43822424a675": {
+      "file": "app/src-tauri/src/lib.rs",
+      "literal": "未命名渠道"
+    },
+    "e491f6e71535dcf6": {
+      "file": "app/src-tauri/src/lib.rs",
+      "literal": "账号"
+    },
+    "0d86474042fee0ae": {
+      "file": "app/src-tauri/src/lib.rs",
+      "literal": "还没有读到积分数据。"
+    },
+    "95799478ffa6c779": {
+      "file": "app/src-tauri/src/lib.rs",
+      "literal": "本包积分模块还没加载完，或插件版本过旧。"
+    },
+    "6f9f74fd166bcc20": {
+      "file": "app/src-tauri/src/lib.rs",
+      "literal": "切换到竖屏"
+    },
+    "59d399bd1e139b21": {
+      "file": "app/src-tauri/src/lib.rs",
+      "literal": "切换到横屏"
+    },
+    "6efa171da221b24e": {
+      "file": "app/src-tauri/src/lib.rs",
+      "literal": "横屏模式（电脑版页面）：点此切回竖屏"
+    },
+    "038e67ae28ca49de": {
+      "file": "app/src-tauri/src/lib.rs",
+      "literal": "竖屏模式：点此切横屏并使用电脑版页面"
+    },
+    "0ec01cf035503b02": {
+      "file": "app/src-tauri/src/lib.rs",
+      "literal": "页面已加载，正在等插件就绪…"
+    },
+    "37da727912a030d3": {
+      "file": "app/src-tauri/src/lib.rs",
+      "literal": "页面已打开"
+    },
+    "b966578db51cb300": {
+      "file": "app/src-tauri/src/lib.rs",
+      "literal": "连切后 NavTarget 必须等于最后点击的会话，不能取 pending map 任一条"
+    },
+    "18015d3c22e8e0fb": {
+      "file": "app/src-tauri/src/line.rs",
+      "literal": "内网"
+    },
+    "8125bce1bd1ec12f": {
+      "file": "app/src-tauri/src/line.rs",
+      "literal": "中转"
+    },
+    "3afe1dfad8ebf022": {
+      "file": "app/src-tauri/src/line.rs",
+      "literal": "内"
+    },
+    "817304b66d8d9e72": {
+      "file": "app/src-tauri/src/line.rs",
+      "literal": "转"
+    },
+    "9c614d813b88d08c": {
+      "file": "app/src-tauri/src/line.rs",
+      "literal": "没配置 Tailcat 地址"
+    },
+    "d38afa60e75a71de": {
+      "file": "app/src-tauri/src/line.rs",
+      "literal": "Tailcat 未连接"
+    },
+    "bec94c2cacdeea7d": {
+      "file": "app/src-tauri/src/line.rs",
+      "literal": "Tailcat 转发端口没起来"
+    },
+    "57bf61bc909a6a8d": {
+      "file": "app/src-tauri/src/line.rs",
+      "literal": "台式机"
+    },
+    "cc4a02bedf1d6743": {
+      "file": "app/src-tauri/src/line.rs",
+      "literal": "线上名字必须能还原：{}"
+    },
+    "c0f3ea53ab057404": {
+      "file": "app/src-tauri/src/line.rs",
+      "literal": "旧的 wan wire 名读成今天的中转（兼容老地址簿）"
+    },
+    "84f1a197b2d771be": {
+      "file": "app/src-tauri/src/line.rs",
+      "literal": "内网最快，其次直连，最后才中转"
+    },
+    "c3aed2c175b9dd9e": {
+      "file": "app/src-tauri/src/line.rs",
+      "literal": "打洞失败"
+    },
+    "a6f2a4e5dbccaa46": {
+      "file": "app/src-tauri/src/native_bridge.rs",
+      "literal": "存在但没解析出机器"
+    },
+    "9752d0d545830ba3": {
+      "file": "app/src-tauri/src/native_bridge.rs",
+      "literal": "不存在"
+    },
+    "41dded56b72450fa": {
+      "file": "app/src-tauri/src/native_bridge.rs",
+      "literal": "路径不可用：{e}"
+    },
+    "00b50ba3bebe5692": {
+      "file": "app/src-tauri/src/native_bridge.rs",
+      "literal": "id 不能为空"
+    },
+    "24b10641e9be3bac": {
+      "file": "app/src-tauri/src/native_bridge.rs",
+      "literal": "url 不能为空"
+    },
+    "cda6f96003e1ed9c": {
+      "file": "app/src-tauri/src/native_bridge.rs",
+      "literal": "serverId 与 path 都不能为空"
+    },
+    "43a67433a10c8012": {
+      "file": "app/src-tauri/src/native_bridge.rs",
+      "literal": "serverId 不能为空"
+    },
+    "b029e74c849f648b": {
+      "file": "app/src-tauri/src/native_bridge.rs",
+      "literal": "serverId 与 sessionId 都不能为空"
+    },
+    "6175589a14456e09": {
+      "file": "app/src-tauri/src/native_bridge.rs",
+      "literal": "serverId 与 workspaceId 都不能为空"
+    },
+    "a8684c3d4a7e8312": {
+      "file": "app/src-tauri/src/native_bridge.rs",
+      "literal": "参数不是合法的一台电脑：{e}"
+    },
+    "056e93dcdacf3022": {
+      "file": "app/src-tauri/src/native_bridge.rs",
+      "literal": "读取任务计数失败"
+    },
+    "090def46644abfd5": {
+      "file": "app/src-tauri/src/native_bridge.rs",
+      "literal": "[tailcat] 上报的 nodekey 非法: {}"
+    },
+    "70fc3ccebce44763": {
+      "file": "app/src-tauri/src/native_bridge.rs",
+      "literal": "[tailcat-trace] 预算 {budget}ms | {}"
+    },
+    "87009cb611e5d0f1": {
+      "file": "app/src-tauri/src/native_bridge.rs",
+      "literal": "无打点"
+    },
+    "785dbdc81309b274": {
+      "file": "app/src-tauri/src/native_bridge.rs",
+      "literal": "16 线程同时认领同一 slot 必须恰好 1 个成功"
+    },
+    "98ee2aedcb9a14e3": {
+      "file": "app/src-tauri/src/native_bridge.rs",
+      "literal": "未安装时应报 shell not installed，实际：{raw}"
+    },
+    "9489513e8ee6217f": {
+      "file": "app/src-tauri/src/native_bridge.rs",
+      "literal": "未知方法要直接报错，实际：{raw}"
+    },
+    "176c35a737ad6d1a": {
+      "file": "app/src-tauri/src/native_bridge.rs",
+      "literal": "书房"
+    },
+    "2e709e2f410f1fbe": {
+      "file": "app/src-tauri/src/native_bridge.rs",
+      "literal": "客厅"
+    },
+    "d6a99916efdfe6d8": {
+      "file": "app/src-tauri/src/native_bridge.rs",
+      "literal": "超时"
+    },
+    "4522afe72d5f72da": {
+      "file": "app/src-tauri/android/native/AddServerDialog.kt",
+      "literal": "需要相机权限才能扫码，请把配置串粘到下面"
+    },
+    "a9f52483df87bc8d": {
+      "file": "app/src-tauri/android/native/AddServerDialog.kt",
+      "literal": "添加电脑"
+    },
+    "87d05ca2bc9d0431": {
+      "file": "app/src-tauri/android/native/AddServerDialog.kt",
+      "literal": "编辑电脑"
+    },
+    "83e2a4882e08bfb4": {
+      "file": "app/src-tauri/android/native/AddServerDialog.kt",
+      "literal": "地址和密码在电脑上的 dsh-pocket 设置页里都有。"
+    },
+    "9fb8a43bec40bef7": {
+      "file": "app/src-tauri/android/native/AddServerDialog.kt",
+      "literal": "名称"
+    },
+    "1df691867257e089": {
+      "file": "app/src-tauri/android/native/AddServerDialog.kt",
+      "literal": "例如 家里的 Mac"
+    },
+    "a3082217facb1693": {
+      "file": "app/src-tauri/android/native/AddServerDialog.kt",
+      "literal": "内网地址"
+    },
+    "d9264c423565d323": {
+      "file": "app/src-tauri/android/native/AddServerDialog.kt",
+      "literal": "内网密码"
+    },
+    "0b3f059ba925e7f7": {
+      "file": "app/src-tauri/android/native/AddServerDialog.kt",
+      "literal": "没有就留空"
+    },
+    "22ea5428856a8626": {
+      "file": "app/src-tauri/android/native/AddServerDialog.kt",
+      "literal": "中转地址"
+    },
+    "d54fad0318d5286d": {
+      "file": "app/src-tauri/android/native/AddServerDialog.kt",
+      "literal": "中转密码"
+    },
+    "bd117da90ea2e44a": {
+      "file": "app/src-tauri/android/native/AddServerDialog.kt",
+      "literal": "Tailcat 直连"
+    },
+    "1e3608566a7f31d2": {
+      "file": "app/src-tauri/android/native/AddServerDialog.kt",
+      "literal": "tc...（扫码获取，可留空）"
+    },
+    "158986815b8468fb": {
+      "file": "app/src-tauri/android/native/AddServerDialog.kt",
+      "literal": "取消"
+    },
+    "59a7429a5b457347": {
+      "file": "app/src-tauri/android/native/AddServerDialog.kt",
+      "literal": "保存"
+    },
+    "a5fef1af36cbeb3e": {
+      "file": "app/src-tauri/android/native/AddServerDialog.kt",
+      "literal": "扫码添加"
+    },
+    "c465e11ab8397872": {
+      "file": "app/src-tauri/android/native/AddServerDialog.kt",
+      "literal": "扫码打不开就把配置串粘到下面"
+    },
+    "f6bdef094469d7ae": {
+      "file": "app/src-tauri/android/native/AddServerDialog.kt",
+      "literal": "填入表单"
+    },
+    "4336cfb3f965461e": {
+      "file": "app/src-tauri/android/native/AddServerDialog.kt",
+      "literal": "当前系统无法请求相机权限，请把配置串粘到下面"
+    },
+    "07a775e5f42c8450": {
+      "file": "app/src-tauri/android/native/AddServerDialog.kt",
+      "literal": "把二维码对准屏幕，扫到后自动填入"
+    },
+    "5152ac9e95306872": {
+      "file": "app/src-tauri/android/native/AddServerDialog.kt",
+      "literal": "相机启动失败，请把配置串粘到下面"
+    },
+    "d56e6d4b3886cf4c": {
+      "file": "app/src-tauri/android/native/AddServerDialog.kt",
+      "literal": "相机被占用，请把配置串粘到下面"
+    },
+    "d0e684ba4991a552": {
+      "file": "app/src-tauri/android/native/AddServerDialog.kt",
+      "literal": "这不是配置串：要 dshpocket://add?… 或 https://…/?token=…"
+    },
+    "789a2209d226b85f": {
+      "file": "app/src-tauri/android/native/AddServerDialog.kt",
+      "literal": "已填入，确认后保存"
+    },
+    "8a943099ccc43f9b": {
+      "file": "app/src-tauri/android/native/AddServerDialog.kt",
+      "literal": "请填写名称"
+    },
+    "6e586e397f581555": {
+      "file": "app/src-tauri/android/native/AddServerDialog.kt",
+      "literal": "内网、中转、Tailcat 至少要填一条地址"
+    },
+    "269ad9678b24c724": {
+      "file": "app/src-tauri/android/native/AddServerDialog.kt",
+      "literal": "保存失败"
+    },
+    "38083aa0fa5a90f1": {
+      "file": "app/src-tauri/android/native/CacheReport.kt",
+      "literal": "未命名电脑"
+    },
+    "1a686f593c595685": {
+      "file": "app/src-tauri/android/native/CacheReport.kt",
+      "literal": "未归属"
+    },
+    "ccf02aa0585fd491": {
+      "file": "app/src-tauri/android/native/CacheReport.kt",
+      "literal": "没有未归属的会话数据"
+    },
+    "6c92ff636ebc5bb7": {
+      "file": "app/src-tauri/android/native/CacheReport.kt",
+      "literal": "已清空 ${dirs.size} 台未归属电脑的会话数据"
+    },
+    "bd693aaa335858a9": {
+      "file": "app/src-tauri/android/native/ChatSessionController.kt",
+      "literal": "任务异常终止"
+    },
+    "c6b98a8a6227ca2b": {
+      "file": "app/src-tauri/android/native/ChatToolText.kt",
+      "literal": "高级网页搜索"
+    },
+    "422950bb3da9466b": {
+      "file": "app/src-tauri/android/native/ChatToolText.kt",
+      "literal": "编辑补丁"
+    },
+    "ff54be1958dac668": {
+      "file": "app/src-tauri/android/native/ChatToolText.kt",
+      "literal": "提问"
+    },
+    "0c11d3841b2e3543": {
+      "file": "app/src-tauri/android/native/ChatToolText.kt",
+      "literal": "脚本"
+    },
+    "9cd54eff9e0257a5": {
+      "file": "app/src-tauri/android/native/ChatToolText.kt",
+      "literal": "搜索缓存页面"
+    },
+    "664de14aea3f427f": {
+      "file": "app/src-tauri/android/native/ChatToolText.kt",
+      "literal": "检查设计稿"
+    },
+    "7ef16e41ca4297a9": {
+      "file": "app/src-tauri/android/native/ChatToolText.kt",
+      "literal": "比对设计稿"
+    },
+    "bc1ce9e03a1fdece": {
+      "file": "app/src-tauri/android/native/ChatToolText.kt",
+      "literal": "定义插件"
+    },
+    "17b729f1f484d148": {
+      "file": "app/src-tauri/android/native/ChatToolText.kt",
+      "literal": "检查运行时"
+    },
+    "28e92dbcf43d89b5": {
+      "file": "app/src-tauri/android/native/ChatToolText.kt",
+      "literal": "检查提供方"
+    },
+    "919d3822ecb0cb9e": {
+      "file": "app/src-tauri/android/native/ChatToolText.kt",
+      "literal": "查询运行时"
+    },
+    "b941a1f8ed6d4946": {
+      "file": "app/src-tauri/android/native/ChatToolText.kt",
+      "literal": "检查插件"
+    },
+    "2e620f3d64bd1426": {
+      "file": "app/src-tauri/android/native/ChatToolText.kt",
+      "literal": "运行插件"
+    },
+    "09ebcdb26e998d2f": {
+      "file": "app/src-tauri/android/native/ChatToolText.kt",
+      "literal": "停止插件"
+    },
+    "2a47f2495dabd1de": {
+      "file": "app/src-tauri/android/native/ChatToolText.kt",
+      "literal": "取消定义插件"
+    },
+    "0425df8ce468ad6e": {
+      "file": "app/src-tauri/android/native/ChatToolText.kt",
+      "literal": "创建目标"
+    },
+    "55ed1eb231bd5300": {
+      "file": "app/src-tauri/android/native/ChatToolText.kt",
+      "literal": "操作桌面应用"
+    },
+    "a84758e34830107f": {
+      "file": "app/src-tauri/android/native/ChatToolText.kt",
+      "literal": "垂类站点查询"
+    },
+    "05cebbe73472c2f1": {
+      "file": "app/src-tauri/android/native/ChatToolText.kt",
+      "literal": "重启 DSH 桌面端"
+    },
+    "ec509d42e4b0b3b0": {
+      "file": "app/src-tauri/android/native/ChatToolText.kt",
+      "literal": "安装插件"
+    },
+    "083420bb5c404a67": {
+      "file": "app/src-tauri/android/native/ChatToolText.kt",
+      "literal": "列出已装插件"
+    },
+    "4cb17b1e472751fa": {
+      "file": "app/src-tauri/android/native/ChatToolText.kt",
+      "literal": "重启 DSH Web"
+    },
+    "ccccc499407d90e4": {
+      "file": "app/src-tauri/android/native/ChatToolText.kt",
+      "literal": "搜索插件市场"
+    },
+    "580c8f14fac62f1e": {
+      "file": "app/src-tauri/android/native/ChatToolText.kt",
+      "literal": "切换插件启用"
+    },
+    "25101a9cb899be42": {
+      "file": "app/src-tauri/android/native/ChatToolText.kt",
+      "literal": "卸载插件"
+    },
+    "0a9ca8f8b31a1b93": {
+      "file": "app/src-tauri/android/native/ChatToolText.kt",
+      "literal": "升级插件"
+    },
+    "14804fb4eb96f08f": {
+      "file": "app/src-tauri/android/native/ChatToolText.kt",
+      "literal": "编辑"
+    },
+    "ec24f2de1340b85d": {
+      "file": "app/src-tauri/android/native/ChatToolText.kt",
+      "literal": "持久化登录 Cookie"
+    },
+    "7eb411ba66567bed": {
+      "file": "app/src-tauri/android/native/ChatToolText.kt",
+      "literal": "检查验证码"
+    },
+    "b6d807220c9d2ba5": {
+      "file": "app/src-tauri/android/native/ChatToolText.kt",
+      "literal": "发送 CDP 命令"
+    },
+    "317aa32e7b7a94c3": {
+      "file": "app/src-tauri/android/native/ChatToolText.kt",
+      "literal": "勾选表单选项"
+    },
+    "9e87bb992e5316c6": {
+      "file": "app/src-tauri/android/native/ChatToolText.kt",
+      "literal": "运行浏览器脚本"
+    },
+    "2121b1a2582035dc": {
+      "file": "app/src-tauri/android/native/ChatToolText.kt",
+      "literal": "点击页面元素"
+    },
+    "9b44cc53bae9406f": {
+      "file": "app/src-tauri/android/native/ChatToolText.kt",
+      "literal": "处理浏览器弹窗"
+    },
+    "0d28481b1b63f528": {
+      "file": "app/src-tauri/android/native/ChatToolText.kt",
+      "literal": "检查浏览器环境"
+    },
+    "e298c471d672e33c": {
+      "file": "app/src-tauri/android/native/ChatToolText.kt",
+      "literal": "等待文件下载"
+    },
+    "264b4d16a015746f": {
+      "file": "app/src-tauri/android/native/ChatToolText.kt",
+      "literal": "拖拽页面元素"
+    },
+    "47cb4afe251c5a1e": {
+      "file": "app/src-tauri/android/native/ChatToolText.kt",
+      "literal": "填写输入框"
+    },
+    "214c801737760e92": {
+      "file": "app/src-tauri/android/native/ChatToolText.kt",
+      "literal": "查询浏览器指南"
+    },
+    "4526888ecde8ce05": {
+      "file": "app/src-tauri/android/native/ChatToolText.kt",
+      "literal": "悬停页面元素"
+    },
+    "3544e53a15a2efa8": {
+      "file": "app/src-tauri/android/native/ChatToolText.kt",
+      "literal": "发起 HTTP 请求"
+    },
+    "28ce8bdf5bc63e34": {
+      "file": "app/src-tauri/android/native/ChatToolText.kt",
+      "literal": "执行页面脚本"
+    },
+    "17c126cd53d178a2": {
+      "file": "app/src-tauri/android/native/ChatToolText.kt",
+      "literal": "模拟按键输入"
+    },
+    "d30ce942f520d16d": {
+      "file": "app/src-tauri/android/native/ChatToolText.kt",
+      "literal": "导入登录 Cookie"
+    },
+    "3ad6d982cb564f43": {
+      "file": "app/src-tauri/android/native/ChatToolText.kt",
+      "literal": "打开网页"
+    },
+    "367766461788a0f6": {
+      "file": "app/src-tauri/android/native/ChatToolText.kt",
+      "literal": "读取页面信息"
+    },
+    "5d0856470538429a": {
+      "file": "app/src-tauri/android/native/ChatToolText.kt",
+      "literal": "读取页面元素"
+    },
+    "0bece9426452787b": {
+      "file": "app/src-tauri/android/native/ChatToolText.kt",
+      "literal": "重放操作轨迹"
+    },
+    "2c333d7bb96728dd": {
+      "file": "app/src-tauri/android/native/ChatToolText.kt",
+      "literal": "截取页面截图"
+    },
+    "5c9c2b7761be390a": {
+      "file": "app/src-tauri/android/native/ChatToolText.kt",
+      "literal": "运行浏览器任务"
+    },
+    "9a8a0c82896dc3dd": {
+      "file": "app/src-tauri/android/native/ChatToolText.kt",
+      "literal": "滚动页面"
+    },
+    "6706907d96d2062a": {
+      "file": "app/src-tauri/android/native/ChatToolText.kt",
+      "literal": "选择下拉选项"
+    },
+    "a4dfe28eac34ad81": {
+      "file": "app/src-tauri/android/native/ChatToolText.kt",
+      "literal": "读取页面结构"
+    },
+    "3cf351e7b9f168ff": {
+      "file": "app/src-tauri/android/native/ChatToolText.kt",
+      "literal": "关闭任务空间"
+    },
+    "adec5dd425d8291d": {
+      "file": "app/src-tauri/android/native/ChatToolText.kt",
+      "literal": "打开任务空间"
+    },
+    "77ca1f3ef5e54b55": {
+      "file": "app/src-tauri/android/native/ChatToolText.kt",
+      "literal": "检查浏览器状态"
+    },
+    "b97884b97f4b621c": {
+      "file": "app/src-tauri/android/native/ChatToolText.kt",
+      "literal": "管理浏览器标签"
+    },
+    "842f91d8dbc8738a": {
+      "file": "app/src-tauri/android/native/ChatToolText.kt",
+      "literal": "上传文件"
+    },
+    "29e9aa36ec0b25e3": {
+      "file": "app/src-tauri/android/native/ChatToolText.kt",
+      "literal": "校验页面状态"
+    },
+    "16a649fff96b7947": {
+      "file": "app/src-tauri/android/native/ChatToolText.kt",
+      "literal": "等待指定时间"
+    },
+    "0e1435bd4368aef7": {
+      "file": "app/src-tauri/android/native/ChatToolText.kt",
+      "literal": "等待人工操作"
+    },
+    "3e288e6badaaa5cb": {
+      "file": "app/src-tauri/android/native/ChatToolText.kt",
+      "literal": "等待网络响应"
+    },
+    "b46fce9161d52ace": {
+      "file": "app/src-tauri/android/native/ChatToolText.kt",
+      "literal": "等待页面元素"
+    },
+    "6e9cd6c12a510944": {
+      "file": "app/src-tauri/android/native/ChatToolText.kt",
+      "literal": "等待页面跳转"
+    },
+    "99594466e40c9233": {
+      "file": "app/src-tauri/android/native/ChatToolText.kt",
+      "literal": "进入工作树"
+    },
+    "4247fad99a56757d": {
+      "file": "app/src-tauri/android/native/ChatToolText.kt",
+      "literal": "退出计划"
+    },
+    "2b8c47a0aa3742ac": {
+      "file": "app/src-tauri/android/native/ChatToolText.kt",
+      "literal": "退出工作树"
+    },
+    "1b8e3e280662bc46": {
+      "file": "app/src-tauri/android/native/ChatToolText.kt",
+      "literal": "提取设计系统"
+    },
+    "ef404d90ccf60af2": {
+      "file": "app/src-tauri/android/native/ChatToolText.kt",
+      "literal": "查找素材图片"
+    },
+    "e5e8899c8b271a9b": {
+      "file": "app/src-tauri/android/native/ChatToolText.kt",
+      "literal": "检测搜索引擎"
+    },
+    "18e9fe1eceed35af": {
+      "file": "app/src-tauri/android/native/ChatToolText.kt",
+      "literal": "查看目标"
+    },
+    "8aa7621b774be0c2": {
+      "file": "app/src-tauri/android/native/ChatToolText.kt",
+      "literal": "查找文件"
+    },
+    "db2c44af7d019069": {
+      "file": "app/src-tauri/android/native/ChatToolText.kt",
+      "literal": "搜索文件内容"
+    },
+    "45bc88a136dade58": {
+      "file": "app/src-tauri/android/native/ChatToolText.kt",
+      "literal": "生成设计交接"
+    },
+    "50e2495211a4bc68": {
+      "file": "app/src-tauri/android/native/ChatToolText.kt",
+      "literal": "中断智能体"
+    },
+    "8c24232776024350": {
+      "file": "app/src-tauri/android/native/ChatToolText.kt",
+      "literal": "取消后台任务"
+    },
+    "a85539826b41ff07": {
+      "file": "app/src-tauri/android/native/ChatToolText.kt",
+      "literal": "查看后台任务"
+    },
+    "5799412108e37066": {
+      "file": "app/src-tauri/android/native/ChatToolText.kt",
+      "literal": "读取任务输出"
+    },
+    "4ce67bb4d25b44dc": {
+      "file": "app/src-tauri/android/native/ChatToolText.kt",
+      "literal": "列出子代理"
+    },
+    "c8d7c743253c31ac": {
+      "file": "app/src-tauri/android/native/ChatToolText.kt",
+      "literal": "列出 MCP 模板"
+    },
+    "15762409ff7b6607": {
+      "file": "app/src-tauri/android/native/ChatToolText.kt",
+      "literal": "列出 MCP 资源"
+    },
+    "0a3ee56109b4b812": {
+      "file": "app/src-tauri/android/native/ChatToolText.kt",
+      "literal": "列出会话"
+    },
+    "a6f55e1538c109b1": {
+      "file": "app/src-tauri/android/native/ChatToolText.kt",
+      "literal": "查看可用模型"
+    },
+    "3f75b72c1241191f": {
+      "file": "app/src-tauri/android/native/ChatToolText.kt",
+      "literal": "列出工作区"
+    },
+    "d44c615b01364872": {
+      "file": "app/src-tauri/android/native/ChatToolText.kt",
+      "literal": "加载工作区依赖"
+    },
+    "255c40fdd35146d4": {
+      "file": "app/src-tauri/android/native/ChatToolText.kt",
+      "literal": "查看设计稿"
+    },
+    "1db72cdcd94a6011": {
+      "file": "app/src-tauri/android/native/ChatToolText.kt",
+      "literal": "查询代码符号"
+    },
+    "018b3b7409030dd4": {
+      "file": "app/src-tauri/android/native/ChatToolText.kt",
+      "literal": "结构化替换代码"
+    },
+    "bb004d91efbc944b": {
+      "file": "app/src-tauri/android/native/ChatToolText.kt",
+      "literal": "结构化检索代码"
+    },
+    "29783e9d7d7b927f": {
+      "file": "app/src-tauri/android/native/ChatToolText.kt",
+      "literal": "读取派发事件"
+    },
+    "1304071001329f91": {
+      "file": "app/src-tauri/android/native/ChatToolText.kt",
+      "literal": "裁决人工审批"
+    },
+    "233ca996ab349583": {
+      "file": "app/src-tauri/android/native/ChatToolText.kt",
+      "literal": "提交节点结果"
+    },
+    "d18c7b355e991f7b": {
+      "file": "app/src-tauri/android/native/ChatToolText.kt",
+      "literal": "恢复图运行"
+    },
+    "82ad4fb0b1f7eeeb": {
+      "file": "app/src-tauri/android/native/ChatToolText.kt",
+      "literal": "运行任务图"
+    },
+    "aa982a22591ca5f2": {
+      "file": "app/src-tauri/android/native/ChatToolText.kt",
+      "literal": "查看图状态"
+    },
+    "5ee8cfed3a03cd74": {
+      "file": "app/src-tauri/android/native/ChatToolText.kt",
+      "literal": "校验任务图"
+    },
+    "6500dffd0eba82ac": {
+      "file": "app/src-tauri/android/native/ChatToolText.kt",
+      "literal": "列出阶段交接"
+    },
+    "3eef1cafdae3790d": {
+      "file": "app/src-tauri/android/native/ChatToolText.kt",
+      "literal": "读取阶段交接"
+    },
+    "5fba56ff275ac8ac": {
+      "file": "app/src-tauri/android/native/ChatToolText.kt",
+      "literal": "写入阶段交接"
+    },
+    "ce45763e5cb9d7c1": {
+      "file": "app/src-tauri/android/native/ChatToolText.kt",
+      "literal": "渲染状态卡"
+    },
+    "1e66fdffc33bc377": {
+      "file": "app/src-tauri/android/native/ChatToolText.kt",
+      "literal": "读取状态摘要"
+    },
+    "9465967321e95f0a": {
+      "file": "app/src-tauri/android/native/ChatToolText.kt",
+      "literal": "跳转符号定义"
+    },
+    "4c7abb83851282f7": {
+      "file": "app/src-tauri/android/native/ChatToolText.kt",
+      "literal": "读取代码诊断"
+    },
+    "8b5e6599cdcdefa8": {
+      "file": "app/src-tauri/android/native/ChatToolText.kt",
+      "literal": "列出文档符号"
+    },
+    "4fdd3fe1ca4d6fe4": {
+      "file": "app/src-tauri/android/native/ChatToolText.kt",
+      "literal": "查找符号引用"
+    },
+    "c7879e54ca064af4": {
+      "file": "app/src-tauri/android/native/ChatToolText.kt",
+      "literal": "启动语言服务"
+    },
+    "bde68b64d521094f": {
+      "file": "app/src-tauri/android/native/ChatToolText.kt",
+      "literal": "查看语言服务"
+    },
+    "8a5506c9bc545c3e": {
+      "file": "app/src-tauri/android/native/ChatToolText.kt",
+      "literal": "停止语言服务"
+    },
+    "ab6cdaf6996f7ec0": {
+      "file": "app/src-tauri/android/native/ChatToolText.kt",
+      "literal": "清理工作记忆"
+    },
+    "1e306dc32870633e": {
+      "file": "app/src-tauri/android/native/ChatToolText.kt",
+      "literal": "读取记忆本"
+    },
+    "6cbe7715d737c349": {
+      "file": "app/src-tauri/android/native/ChatToolText.kt",
+      "literal": "统计记忆条目"
+    },
+    "769655413c27d9d8": {
+      "file": "app/src-tauri/android/native/ChatToolText.kt",
+      "literal": "写入永久备注"
+    },
+    "138eb73068246ae1": {
+      "file": "app/src-tauri/android/native/ChatToolText.kt",
+      "literal": "写入优先记忆"
+    },
+    "18ceb07eba722c94": {
+      "file": "app/src-tauri/android/native/ChatToolText.kt",
+      "literal": "写入工作记忆"
+    },
+    "1772c3e3e61b9bd1": {
+      "file": "app/src-tauri/android/native/ChatToolText.kt",
+      "literal": "修订验收标准"
+    },
+    "154ce910f4d72391": {
+      "file": "app/src-tauri/android/native/ChatToolText.kt",
+      "literal": "勾选需求完成"
+    },
+    "f729f5f80e259317": {
+      "file": "app/src-tauri/android/native/ChatToolText.kt",
+      "literal": "查看需求状态"
+    },
+    "8bbe330f1b0bbb40": {
+      "file": "app/src-tauri/android/native/ChatToolText.kt",
+      "literal": "回退需求完成"
+    },
+    "ee87293e6e6c118d": {
+      "file": "app/src-tauri/android/native/ChatToolText.kt",
+      "literal": "清除模式状态"
+    },
+    "02247beb915798ca": {
+      "file": "app/src-tauri/android/native/ChatToolText.kt",
+      "literal": "查看模式状态"
+    },
+    "8b142a16634f764c": {
+      "file": "app/src-tauri/android/native/ChatToolText.kt",
+      "literal": "列出活跃模式"
+    },
+    "2fa52a003e98caca": {
+      "file": "app/src-tauri/android/native/ChatToolText.kt",
+      "literal": "读取模式状态"
+    },
+    "29a7b7e72047dde2": {
+      "file": "app/src-tauri/android/native/ChatToolText.kt",
+      "literal": "写入模式状态"
+    },
+    "cf8eb7eb9be4b8a5": {
+      "file": "app/src-tauri/android/native/ChatToolText.kt",
+      "literal": "创建团队工作树"
+    },
+    "501b7f304157e111": {
+      "file": "app/src-tauri/android/native/ChatToolText.kt",
+      "literal": "取消团队运行"
+    },
+    "5b0692ada1613b26": {
+      "file": "app/src-tauri/android/native/ChatToolText.kt",
+      "literal": "拆除团队工作树"
+    },
+    "f2fbac2264ea5f88": {
+      "file": "app/src-tauri/android/native/ChatToolText.kt",
+      "literal": "扫描队员心跳"
+    },
+    "ef8a80fc0ab4dfcc": {
+      "file": "app/src-tauri/android/native/ChatToolText.kt",
+      "literal": "确认团队消息"
+    },
+    "87ee1c01b124a602": {
+      "file": "app/src-tauri/android/native/ChatToolText.kt",
+      "literal": "读取团队消息"
+    },
+    "17e457056aed4e9a": {
+      "file": "app/src-tauri/android/native/ChatToolText.kt",
+      "literal": "发送团队消息"
+    },
+    "ce3ae002b7e8d519": {
+      "file": "app/src-tauri/android/native/ChatToolText.kt",
+      "literal": "生成合并计划"
+    },
+    "7b8662a9219bf990": {
+      "file": "app/src-tauri/android/native/ChatToolText.kt",
+      "literal": "查看团队阶段"
+    },
+    "3ac370a327285bd3": {
+      "file": "app/src-tauri/android/native/ChatToolText.kt",
+      "literal": "切换团队阶段"
+    },
+    "4f885797a88de593": {
+      "file": "app/src-tauri/android/native/ChatToolText.kt",
+      "literal": "读取运行快照"
+    },
+    "a17dfec932b8f414": {
+      "file": "app/src-tauri/android/native/ChatToolText.kt",
+      "literal": "登记团队成员"
+    },
+    "e8412040193f2ace": {
+      "file": "app/src-tauri/android/native/ChatToolText.kt",
+      "literal": "读取成员台账"
+    },
+    "bafe64749cf27cf0": {
+      "file": "app/src-tauri/android/native/ChatToolText.kt",
+      "literal": "扫描遗留工作树"
+    },
+    "bd4fe0a82f1aca93": {
+      "file": "app/src-tauri/android/native/ChatToolText.kt",
+      "literal": "队员心跳上报"
+    },
+    "9b2bc017878995b5": {
+      "file": "app/src-tauri/android/native/ChatToolText.kt",
+      "literal": "更新队员状态"
+    },
+    "2b1bc5ee9131b9d8": {
+      "file": "app/src-tauri/android/native/ChatToolText.kt",
+      "literal": "写入运行快照"
+    },
+    "00ef7dce7fdccdbd": {
+      "file": "app/src-tauri/android/native/ChatToolText.kt",
+      "literal": "写入树内状态"
+    },
+    "6be939b1d145cabe": {
+      "file": "app/src-tauri/android/native/ChatToolText.kt",
+      "literal": "开启证据追踪"
+    },
+    "646e2f4fa681b777": {
+      "file": "app/src-tauri/android/native/ChatToolText.kt",
+      "literal": "记录追踪事件"
+    },
+    "e0507577fbd477a3": {
+      "file": "app/src-tauri/android/native/ChatToolText.kt",
+      "literal": "列出证据追踪"
+    },
+    "0781d706b91f93cc": {
+      "file": "app/src-tauri/android/native/ChatToolText.kt",
+      "literal": "汇总证据追踪"
+    },
+    "35e7c492fac80579": {
+      "file": "app/src-tauri/android/native/ChatToolText.kt",
+      "literal": "识读图片"
+    },
+    "5569d332fb223d98": {
+      "file": "app/src-tauri/android/native/ChatToolText.kt",
+      "literal": "多引擎搜索"
+    },
+    "772c6e5cea1c8364": {
+      "file": "app/src-tauri/android/native/ChatToolText.kt",
+      "literal": "转换文档"
+    },
+    "bb4b2ef152e9428f": {
+      "file": "app/src-tauri/android/native/ChatToolText.kt",
+      "literal": "重算表格"
+    },
+    "e88ad0cad0a30408": {
+      "file": "app/src-tauri/android/native/ChatToolText.kt",
+      "literal": "渲染文档"
+    },
+    "428be7e48d2410c8": {
+      "file": "app/src-tauri/android/native/ChatToolText.kt",
+      "literal": "派发子代理"
+    },
+    "2d72d4b556219553": {
+      "file": "app/src-tauri/android/native/ChatToolText.kt",
+      "literal": "删除项目记忆"
+    },
+    "c5ac1bddd0425b5b": {
+      "file": "app/src-tauri/android/native/ChatToolText.kt",
+      "literal": "读取项目记忆"
+    },
+    "a6a30c66cd74fc17": {
+      "file": "app/src-tauri/android/native/ChatToolText.kt",
+      "literal": "列出项目记忆"
+    },
+    "88e7b852c58ebee1": {
+      "file": "app/src-tauri/android/native/ChatToolText.kt",
+      "literal": "写入项目记忆"
+    },
+    "b913f0b233c37faf": {
+      "file": "app/src-tauri/android/native/ChatToolText.kt",
+      "literal": "选择设计风格"
+    },
+    "90ae1581cfc0b0a5": {
+      "file": "app/src-tauri/android/native/ChatToolText.kt",
+      "literal": "平台站内搜索"
+    },
+    "3f5c879d462b024b": {
+      "file": "app/src-tauri/android/native/ChatToolText.kt",
+      "literal": "管理插件"
+    },
+    "4b829ac2fe51c4eb": {
+      "file": "app/src-tauri/android/native/ChatToolText.kt",
+      "literal": "插件市场"
+    },
+    "5b2aaa3d6726cf8e": {
+      "file": "app/src-tauri/android/native/ChatToolText.kt",
+      "literal": "交付文件"
+    },
+    "455a68fa8445c9c6": {
+      "file": "app/src-tauri/android/native/ChatToolText.kt",
+      "literal": "预览设计页面"
+    },
+    "d641dfb175c8928f": {
+      "file": "app/src-tauri/android/native/ChatToolText.kt",
+      "literal": "循环工作流"
+    },
+    "3c194a3383b3f2da": {
+      "file": "app/src-tauri/android/native/ChatToolText.kt",
+      "literal": "读取"
+    },
+    "03b507e109f2e9b2": {
+      "file": "app/src-tauri/android/native/ChatToolText.kt",
+      "literal": "读取图片"
+    },
+    "5584ff2e077fc275": {
+      "file": "app/src-tauri/android/native/ChatToolText.kt",
+      "literal": "读取 MCP 资源"
+    },
+    "a2803e2fea2a1942": {
+      "file": "app/src-tauri/android/native/ChatToolText.kt",
+      "literal": "资料调研"
+    },
+    "c320215b95667518": {
+      "file": "app/src-tauri/android/native/ChatToolText.kt",
+      "literal": "代码"
+    },
+    "2a842509d148cf53": {
+      "file": "app/src-tauri/android/native/ChatToolText.kt",
+      "literal": "保存设计外框"
+    },
+    "eb4adafbebac57a4": {
+      "file": "app/src-tauri/android/native/ChatToolText.kt",
+      "literal": "创建自动化任务"
+    },
+    "7d2bbdbc6f7d79c3": {
+      "file": "app/src-tauri/android/native/ChatToolText.kt",
+      "literal": "删除自动化任务"
+    },
+    "8d508dca0499c13d": {
+      "file": "app/src-tauri/android/native/ChatToolText.kt",
+      "literal": "编辑自动化任务"
+    },
+    "ca7ccf021a3d15e8": {
+      "file": "app/src-tauri/android/native/ChatToolText.kt",
+      "literal": "查看自动化任务"
+    },
+    "a32ce69c31c3b612": {
+      "file": "app/src-tauri/android/native/ChatToolText.kt",
+      "literal": "修改自动化任务"
+    },
+    "707a7cefedefa4ed": {
+      "file": "app/src-tauri/android/native/ChatToolText.kt",
+      "literal": "查看任务详情"
+    },
+    "7ba3a79f7417b8a5": {
+      "file": "app/src-tauri/android/native/ChatToolText.kt",
+      "literal": "发送消息"
+    },
+    "693d28cb764849de": {
+      "file": "app/src-tauri/android/native/ChatToolText.kt",
+      "literal": "读取事件"
+    },
+    "8f1097731afd83b3": {
+      "file": "app/src-tauri/android/native/ChatToolText.kt",
+      "literal": "搜索事件"
+    },
+    "0042ecc07b4b566e": {
+      "file": "app/src-tauri/android/native/ChatToolText.kt",
+      "literal": "追踪事件"
+    },
+    "f62a0b1a63ee19a4": {
+      "file": "app/src-tauri/android/native/ChatToolText.kt",
+      "literal": "搜索会话"
+    },
+    "120aacb34734a1c4": {
+      "file": "app/src-tauri/android/native/ChatToolText.kt",
+      "literal": "追踪会话"
+    },
+    "eef8a9d0191112bc": {
+      "file": "app/src-tauri/android/native/ChatToolText.kt",
+      "literal": "打开侧栏内容"
+    },
+    "3a3949a86fb25de4": {
+      "file": "app/src-tauri/android/native/ChatToolText.kt",
+      "literal": "加载技能"
+    },
+    "6748e3830af53a9d": {
+      "file": "app/src-tauri/android/native/ChatToolText.kt",
+      "literal": "创建队友"
+    },
+    "8b5b0c44ebc3e198": {
+      "file": "app/src-tauri/android/native/ChatToolText.kt",
+      "literal": "浏览器操作"
+    },
+    "4059337f16b09ec2": {
+      "file": "app/src-tauri/android/native/ChatToolText.kt",
+      "literal": "浏览器提取"
+    },
+    "b004713757862d1e": {
+      "file": "app/src-tauri/android/native/ChatToolText.kt",
+      "literal": "浏览器导航"
+    },
+    "b6e6a5f7d9c045b5": {
+      "file": "app/src-tauri/android/native/ChatToolText.kt",
+      "literal": "浏览器观察"
+    },
+    "9a08763c62ff6663": {
+      "file": "app/src-tauri/android/native/ChatToolText.kt",
+      "literal": "浏览器截图"
+    },
+    "3f1b7f4b5e66e016": {
+      "file": "app/src-tauri/android/native/ChatToolText.kt",
+      "literal": "浏览器标签"
+    },
+    "0727aba65ae77270": {
+      "file": "app/src-tauri/android/native/ChatToolText.kt",
+      "literal": "文本替换编辑"
+    },
+    "f6006f2fff3d4147": {
+      "file": "app/src-tauri/android/native/ChatToolText.kt",
+      "literal": "创建子代理"
+    },
+    "057cf2fcc0cddf2b": {
+      "file": "app/src-tauri/android/native/ChatToolText.kt",
+      "literal": "派生子代理"
+    },
+    "7e558f3f208d580d": {
+      "file": "app/src-tauri/android/native/ChatToolText.kt",
+      "literal": "子代理审查"
+    },
+    "693356e7d3f7b407": {
+      "file": "app/src-tauri/android/native/ChatToolText.kt",
+      "literal": "创建团队任务"
+    },
+    "ada8eff8cd684af3": {
+      "file": "app/src-tauri/android/native/ChatToolText.kt",
+      "literal": "读取团队任务"
+    },
+    "b10e2e04432260fc": {
+      "file": "app/src-tauri/android/native/ChatToolText.kt",
+      "literal": "列出团队任务"
+    },
+    "5e4b8e3761cbfb94": {
+      "file": "app/src-tauri/android/native/ChatToolText.kt",
+      "literal": "更新团队任务"
+    },
+    "34d528615469f29f": {
+      "file": "app/src-tauri/android/native/ChatToolText.kt",
+      "literal": "关闭终端"
+    },
+    "3c9b2adc0af494b9": {
+      "file": "app/src-tauri/android/native/ChatToolText.kt",
+      "literal": "列出终端"
+    },
+    "632dbf736546c8aa": {
+      "file": "app/src-tauri/android/native/ChatToolText.kt",
+      "literal": "打开终端"
+    },
+    "05bd83d12d91630d": {
+      "file": "app/src-tauri/android/native/ChatToolText.kt",
+      "literal": "读取终端"
+    },
+    "4a964228d76c36c9": {
+      "file": "app/src-tauri/android/native/ChatToolText.kt",
+      "literal": "发送终端输入"
+    },
+    "995461fce9acc750": {
+      "file": "app/src-tauri/android/native/ChatToolText.kt",
+      "literal": "发送终端信号"
+    },
+    "95acd1e3801088c7": {
+      "file": "app/src-tauri/android/native/ChatToolText.kt",
+      "literal": "查看任务树"
+    },
+    "ab5ae29bbc39baef": {
+      "file": "app/src-tauri/android/native/ChatToolText.kt",
+      "literal": "读取时间线"
+    },
+    "f3c05f20dcbb90c6": {
+      "file": "app/src-tauri/android/native/ChatToolText.kt",
+      "literal": "回复讨论"
+    },
+    "cfd55f5c8da98fa7": {
+      "file": "app/src-tauri/android/native/ChatToolText.kt",
+      "literal": "更新任务树"
+    },
+    "0ed9813d88bb1127": {
+      "file": "app/src-tauri/android/native/ChatToolText.kt",
+      "literal": "创建任务树"
+    },
+    "a0094dc4c51fe406": {
+      "file": "app/src-tauri/android/native/ChatToolText.kt",
+      "literal": "更新任务清单"
+    },
+    "9530494ca8c77467": {
+      "file": "app/src-tauri/android/native/ChatToolText.kt",
+      "literal": "更新目标"
+    },
+    "62ca2a97c3013605": {
+      "file": "app/src-tauri/android/native/ChatToolText.kt",
+      "literal": "列出用户终端"
+    },
+    "1271753e5b989386": {
+      "file": "app/src-tauri/android/native/ChatToolText.kt",
+      "literal": "读取用户终端"
+    },
+    "171209ddb880f6ab": {
+      "file": "app/src-tauri/android/native/ChatToolText.kt",
+      "literal": "视频搜索"
+    },
+    "9687fbfbba19b6bb": {
+      "file": "app/src-tauri/android/native/ChatToolText.kt",
+      "literal": "等待消息"
+    },
+    "2d439850de87d22f": {
+      "file": "app/src-tauri/android/native/ChatToolText.kt",
+      "literal": "天气查询"
+    },
+    "4fd5312e482288d2": {
+      "file": "app/src-tauri/android/native/ChatToolText.kt",
+      "literal": "网页获取"
+    },
+    "e30c3f729caa2d7a": {
+      "file": "app/src-tauri/android/native/ChatToolText.kt",
+      "literal": "网页搜索"
+    },
+    "3277607f7877a123": {
+      "file": "app/src-tauri/android/native/ChatToolText.kt",
+      "literal": "运行工作流"
+    },
+    "f364b68c3234a905": {
+      "file": "app/src-tauri/android/native/ChatToolText.kt",
+      "literal": "写入"
+    },
+    "7ea41669ac474441": {
+      "file": "app/src-tauri/android/native/ChatToolText.kt",
+      "literal": "工具调用"
+    },
+    "35b0b5870a8243d7": {
+      "file": "app/src-tauri/android/native/ChatToolText.kt",
+      "literal": "最多等"
+    },
+    "c67a6d5e53b3c306": {
+      "file": "app/src-tauri/android/native/ChatToolText.kt",
+      "literal": "分钟"
+    },
+    "6dfa57f8ea95da40": {
+      "file": "app/src-tauri/android/native/ChatToolText.kt",
+      "literal": "等子代理回信"
+    },
+    "19338eb139b8eedc": {
+      "file": "app/src-tauri/android/native/ChatToolText.kt",
+      "literal": "子代理"
+    },
+    "529f9b9a72a1fc7f": {
+      "file": "app/src-tauri/android/native/ClearCacheDialog.kt",
+      "literal": "插件缓存"
+    },
+    "d6a9a4e0295db841": {
+      "file": "app/src-tauri/android/native/ClearCacheDialog.kt",
+      "literal": "图片缓存"
+    },
+    "41899c59d1ec3a72": {
+      "file": "app/src-tauri/android/native/ClearCacheDialog.kt",
+      "literal": "文件缓存"
+    },
+    "6121888ed88a340d": {
+      "file": "app/src-tauri/android/native/ClearCacheDialog.kt",
+      "literal": "会话数据"
+    },
+    "49c2b4f65edf0d71": {
+      "file": "app/src-tauri/android/native/ClearCacheDialog.kt",
+      "literal": "清除缓存"
+    },
+    "8bae8b23844c244c": {
+      "file": "app/src-tauri/android/native/ClearCacheDialog.kt",
+      "literal": "关闭"
+    },
+    "72e7b30648d49ecd": {
+      "file": "app/src-tauri/android/native/ClearCacheDialog.kt",
+      "literal": "还没有添加电脑，暂时没有可统计的缓存"
+    },
+    "9ae66a77c41b03bc": {
+      "file": "app/src-tauri/android/native/ClearCacheDialog.kt",
+      "literal": "清理"
+    },
+    "d7c35a1c31661ed2": {
+      "file": "app/src-tauri/android/native/CodeHighlight.kt",
+      "literal": "…（已截断）"
+    },
+    "aee9bf26cb98108e": {
+      "file": "app/src-tauri/android/native/CodeViewCache.kt",
+      "literal": "CodeViewCache 未初始化"
+    },
+    "461cf375fbb40a58": {
+      "file": "app/src-tauri/android/native/CodeViewCache.kt",
+      "literal": "没有机器标识，未清空"
+    },
+    "807a628401948eeb": {
+      "file": "app/src-tauri/android/native/CodeViewCache.kt",
+      "literal": "已清空「$machine」的文件缓存"
+    },
+    "8f5b6b535ec58bde": {
+      "file": "app/src-tauri/android/native/CodeViewCache.kt",
+      "literal": "已清空未归属的文件缓存"
+    },
+    "0d2d04f874bc0fc0": {
+      "file": "app/src-tauri/android/native/CodeViewCache.kt",
+      "literal": "缓存目录未就绪"
+    },
+    "1004a87c503246f1": {
+      "file": "app/src-tauri/android/native/CodeViewCache.kt",
+      "literal": "没有可清理的文件缓存"
+    },
+    "323fb0f0dac68b49": {
+      "file": "app/src-tauri/android/native/CodeViewCache.kt",
+      "literal": "$done $count 个（${PluginCache.mb(bytes)}）"
+    },
+    "cb8394743e23a2cb": {
+      "file": "app/src-tauri/android/native/CodeViewerView.kt",
+      "literal": "返回"
+    },
+    "82043919cc958667": {
+      "file": "app/src-tauri/android/native/CodeViewerView.kt",
+      "literal": "预览"
+    },
+    "e9b9a2f2722eda88": {
+      "file": "app/src-tauri/android/native/CodeViewerView.kt",
+      "literal": "行 · UTF-8"
+    },
+    "3d8c5cbc8c30c784": {
+      "file": "app/src-tauri/android/native/CodeViewerView.kt",
+      "literal": "纯文本"
+    },
+    "a27f64042b6ac24d": {
+      "file": "app/src-tauri/android/native/CrashLog.kt",
+      "literal": "未捕获异常"
+    },
+    "b261238b1283ab35": {
+      "file": "app/src-tauri/android/native/CrashLog.kt",
+      "literal": "没有可清的文件"
+    },
+    "3b3730e81b027d0b": {
+      "file": "app/src-tauri/android/native/CrashLog.kt",
+      "literal": "本来就没有记录"
+    },
+    "134a243f0e28c012": {
+      "file": "app/src-tauri/android/native/CrashLog.kt",
+      "literal": "已清空 ${size / 1024} KB"
+    },
+    "878c4460f8e1d1af": {
+      "file": "app/src-tauri/android/native/CrashLog.kt",
+      "literal": "清空失败"
+    },
+    "c526efd74f65ebbe": {
+      "file": "app/src-tauri/android/native/CrashLog.kt",
+      "literal": "不可用"
+    },
+    "1cab3423be28d902": {
+      "file": "app/src-tauri/android/native/CrashLog.kt",
+      "literal": "无"
+    },
+    "fb12b79b188c3f82": {
+      "file": "app/src-tauri/android/native/CrashLog.kt",
+      "literal": "$count 条 · ${size / 1024} KB"
+    },
+    "4fee5574d7103649": {
+      "file": "app/src-tauri/android/native/CrashView.kt",
+      "literal": "崩溃记录"
+    },
+    "33c1a42f46d4d14b": {
+      "file": "app/src-tauri/android/native/CrashView.kt",
+      "literal": "刷新"
+    },
+    "211a9aeb0e1cc7f5": {
+      "file": "app/src-tauri/android/native/CrashView.kt",
+      "literal": "复制"
+    },
+    "3ddfb7cadaff8da0": {
+      "file": "app/src-tauri/android/native/CrashView.kt",
+      "literal": "清空"
+    },
+    "e52d6102c617985e": {
+      "file": "app/src-tauri/android/native/CrashView.kt",
+      "literal": "上次异常退出\\n$abnormal\\n原因看下面的崩溃记录与诊断日志。系统杀进程或原生崩溃可能没有堆栈。"
+    },
+    "e36d3006ce47458d": {
+      "file": "app/src-tauri/android/native/CrashView.kt",
+      "literal": "退出时间线\\n$timeline"
+    },
+    "04a76e400b5286a3": {
+      "file": "app/src-tauri/android/native/CrashView.kt",
+      "literal": "没有崩溃记录。\\n\\n这里只收未捕获异常与 Rust panic；进程被系统直接杀掉不会留下记录。"
+    },
+    "5f2ce8c0f0660c97": {
+      "file": "app/src-tauri/android/native/CrashView.kt",
+      "literal": "没有可复制的内容"
+    },
+    "41b411e84e83d45d": {
+      "file": "app/src-tauri/android/native/CrashView.kt",
+      "literal": "已复制"
+    },
+    "5edbad8c3a97bb7e": {
+      "file": "app/src-tauri/android/native/DiffRender.kt",
+      "literal": "…（已截断）"
+    },
+    "e29ec1f3849f80be": {
+      "file": "app/src-tauri/android/native/DownloadConfirmDialog.kt",
+      "literal": "下载文件"
+    },
+    "75905b564fd52a1d": {
+      "file": "app/src-tauri/android/native/DownloadConfirmDialog.kt",
+      "literal": "这个文件"
+    },
+    "fbd3c69133c6f63b": {
+      "file": "app/src-tauri/android/native/DownloadConfirmDialog.kt",
+      "literal": "文件会存到手机的「下载」目录。"
+    },
+    "e29e7776679ec4f5": {
+      "file": "app/src-tauri/android/native/DownloadConfirmDialog.kt",
+      "literal": "取消"
+    },
+    "56b2a37ab461fc53": {
+      "file": "app/src-tauri/android/native/DownloadConfirmDialog.kt",
+      "literal": "下载"
+    },
+    "5849e492a075ede3": {
+      "file": "app/src-tauri/android/native/DrawerView.kt",
+      "literal": "正在读取会话…"
+    },
+    "0bd2a3529349695c": {
+      "file": "app/src-tauri/android/native/DrawerView.kt",
+      "literal": "下拉刷新会话"
+    },
+    "b3165b78996bfc1d": {
+      "file": "app/src-tauri/android/native/DrawerView.kt",
+      "literal": "切换日夜主题"
+    },
+    "fa4035a1c79089e0": {
+      "file": "app/src-tauri/android/native/DrawerView.kt",
+      "literal": "切换网页/原生模式"
+    },
+    "99ac09b144f7cb3b": {
+      "file": "app/src-tauri/android/native/DrawerView.kt",
+      "literal": "选择主题色"
+    },
+    "12d18d7202852c70": {
+      "file": "app/src-tauri/android/native/DrawerView.kt",
+      "literal": "设置"
+    },
+    "845604c2ce92bdb5": {
+      "file": "app/src-tauri/android/native/DrawerView.kt",
+      "literal": "还没有添加电脑"
+    },
+    "a5015452917dde87": {
+      "file": "app/src-tauri/android/native/DrawerView.kt",
+      "literal": "还没有可显示的会话（已归档的不在这里）"
+    },
+    "2a183bab9d106ce5": {
+      "file": "app/src-tauri/android/native/DrawerView.kt",
+      "literal": "连不上这台电脑"
+    },
+    "e8c5c12382309ffb": {
+      "file": "app/src-tauri/android/native/DrawerView.kt",
+      "literal": "工作区"
+    },
+    "36726868ea4bc38e": {
+      "file": "app/src-tauri/android/native/DrawerView.kt",
+      "literal": "在此工作区新建会话"
+    },
+    "a8261113a2e00bf1": {
+      "file": "app/src-tauri/android/native/DrawerView.kt",
+      "literal": "上次也没有读到会话"
+    },
+    "8b9ed4357b09d059": {
+      "file": "app/src-tauri/android/native/DrawerView.kt",
+      "literal": "目标进行中"
+    },
+    "664f551223cf7d6f": {
+      "file": "app/src-tauri/android/native/DrawerView.kt",
+      "literal": "目标进行中 第 $goalRounds 轮"
+    },
+    "24c0866367d19267": {
+      "file": "app/src-tauri/android/native/DrawerView.kt",
+      "literal": "子代理 ${agents.working}/${agents.total}"
+    },
+    "cbb695a1e0c4438e": {
+      "file": "app/src-tauri/android/native/DrawerView.kt",
+      "literal": "${agent.label} 等你回答：$waiting"
+    },
+    "9e49e524768f720b": {
+      "file": "app/src-tauri/android/native/DrawerView.kt",
+      "literal": "新会话"
+    },
+    "6221a461bffd7d5f": {
+      "file": "app/src-tauri/android/native/DrawerView.kt",
+      "literal": "已归档"
+    },
+    "ea2db6b4255470dd": {
+      "file": "app/src-tauri/android/native/DrawerView.kt",
+      "literal": "归档未生效，会话已恢复"
+    },
+    "845f35d387f7933c": {
+      "file": "app/src-tauri/android/native/DrawerView.kt",
+      "literal": "内网"
+    },
+    "c8735b3fd30a86c5": {
+      "file": "app/src-tauri/android/native/DrawerView.kt",
+      "literal": "中转"
+    },
+    "c284af96f31c22da": {
+      "file": "app/src-tauri/android/native/DrawerView.kt",
+      "literal": "线路"
+    },
+    "c0c3c5aef183a29a": {
+      "file": "app/src-tauri/android/native/DrawerView.kt",
+      "literal": "切换中"
+    },
+    "fd09e1067ad48b6a": {
+      "file": "app/src-tauri/android/native/DrawerView.kt",
+      "literal": "展开 $name"
+    },
+    "dfff32f749af87de": {
+      "file": "app/src-tauri/android/native/DrawerView.kt",
+      "literal": "收起 $name"
+    },
+    "b1fbfe0dfddb5819": {
+      "file": "app/src-tauri/android/native/DrawerView.kt",
+      "literal": "检查中…"
+    },
+    "99a705b10328f3d8": {
+      "file": "app/src-tauri/android/native/DrawerView.kt",
+      "literal": "检查失败：${result.error.ifEmpty {"
+    },
+    "0caa8732911e7c71": {
+      "file": "app/src-tauri/android/native/DrawerView.kt",
+      "literal": "已是最新"
+    },
+    "e22572b5d5e8918d": {
+      "file": "app/src-tauri/android/native/DrawerView.kt",
+      "literal": "连接故障：$message"
+    },
+    "ce1eafccff8eff45": {
+      "file": "app/src-tauri/android/native/DrawerView.kt",
+      "literal": "松开刷新会话"
+    },
+    "a0ce389fc9abbbf3": {
+      "file": "app/src-tauri/android/native/DrawerView.kt",
+      "literal": "正在刷新…"
+    },
+    "dbce4da0fa3bf7e6": {
+      "file": "app/src-tauri/android/native/DrawerView.kt",
+      "literal": "已重新加载"
+    },
+    "99d30bbbc941a164": {
+      "file": "app/src-tauri/android/native/ExitTracker.kt",
+      "literal": "上次异常退出（时间未知）"
+    },
+    "c0c61e2854ac8f55": {
+      "file": "app/src-tauri/android/native/ExitTracker.kt",
+      "literal": "上次异常退出，最后活跃于 $lastAt"
+    },
+    "dbed98bb40d5cc91": {
+      "file": "app/src-tauri/android/native/ExitTracker.kt",
+      "literal": "$now  启动 · 检测到上次异常退出"
+    },
+    "a26833a521410c1e": {
+      "file": "app/src-tauri/android/native/ExitTracker.kt",
+      "literal": "$now  启动"
+    },
+    "ec50fcf5af418482": {
+      "file": "app/src-tauri/android/native/ExitTracker.kt",
+      "literal": "$now  正常退出"
+    },
+    "954f157a568d50ec": {
+      "file": "app/src-tauri/android/native/FootBarView.kt",
+      "literal": "工作区"
+    },
+    "6ba15f2eec0a389a": {
+      "file": "app/src-tauri/android/native/FootBarView.kt",
+      "literal": "侧边栏"
+    },
+    "9031e27a0940a12a": {
+      "file": "app/src-tauri/android/native/FootBarView.kt",
+      "literal": "右侧栏"
+    },
+    "fd216cc81985537e": {
+      "file": "app/src-tauri/android/native/FootBarView.kt",
+      "literal": "切换横竖屏"
+    },
+    "ef67999335f33ccc": {
+      "file": "app/src-tauri/android/native/FootBarView.kt",
+      "literal": "时间线 ${count.completed}/${count.total}"
+    },
+    "33ba9e4845625ce6": {
+      "file": "app/src-tauri/android/native/FootBarView.kt",
+      "literal": "时间线 ${count.total}"
+    },
+    "f9a309a4c20f00af": {
+      "file": "app/src-tauri/android/native/FootBarView.kt",
+      "literal": "任务 ${count.completed}/${count.total}"
+    },
+    "60f4a6ce76872962": {
+      "file": "app/src-tauri/android/native/FootBarView.kt",
+      "literal": "任务 ${count.total}"
+    },
+    "f16dd34554ed9fd4": {
+      "file": "app/src-tauri/android/native/FootBarView.kt",
+      "literal": "子代理 ${count.running}/${count.total}"
+    },
+    "3958b30bb42f8b5c": {
+      "file": "app/src-tauri/android/native/FootBarView.kt",
+      "literal": "子代理 ${count.total}"
+    },
+    "dc39a93137d82a56": {
+      "file": "app/src-tauri/android/native/HeartbeatPanel.kt",
+      "literal": "内网"
+    },
+    "462ddf93645c8e2a": {
+      "file": "app/src-tauri/android/native/HeartbeatPanel.kt",
+      "literal": "中转"
+    },
+    "70ece70c920bc64d": {
+      "file": "app/src-tauri/android/native/HeartbeatPanel.kt",
+      "literal": "不通"
+    },
+    "125d2f80f0d64560": {
+      "file": "app/src-tauri/android/native/HeartbeatPanel.kt",
+      "literal": "5 分钟前"
+    },
+    "a669ba1b6509c7ae": {
+      "file": "app/src-tauri/android/native/HeartbeatPanel.kt",
+      "literal": "现在"
+    },
+    "5a605d5f52ea72af": {
+      "file": "app/src-tauri/android/native/HeartbeatPanel.kt",
+      "literal": "最快"
+    },
+    "b222c6385d6daae6": {
+      "file": "app/src-tauri/android/native/HeartbeatPanel.kt",
+      "literal": "平均"
+    },
+    "1da3030fb75d883a": {
+      "file": "app/src-tauri/android/native/HeartbeatPanel.kt",
+      "literal": "最慢"
+    },
+    "1e88d25d2e438dae": {
+      "file": "app/src-tauri/android/native/HeartbeatPanel.kt",
+      "literal": "诊断"
+    },
+    "2c161051e481fd35": {
+      "file": "app/src-tauri/android/native/HeartbeatPanel.kt",
+      "literal": "关闭"
+    },
+    "85f59c6e67683f28": {
+      "file": "app/src-tauri/android/native/HeartbeatPanel.kt",
+      "literal": "最近连接 —"
+    },
+    "d89226a7eede9dbc": {
+      "file": "app/src-tauri/android/native/HeartbeatPanel.kt",
+      "literal": "最近连接 ${hhmm(last.at)} · $channel"
+    },
+    "fe681c7fcb1925cd": {
+      "file": "app/src-tauri/android/native/HeartbeatPanel.kt",
+      "literal": "检测开始于"
+    },
+    "d90ab4421d598468": {
+      "file": "app/src-tauri/android/native/HeartbeatPanel.kt",
+      "literal": "近五分钟采样"
+    },
+    "c17f993f40f3b85d": {
+      "file": "app/src-tauri/android/native/HeartbeatPanel.kt",
+      "literal": "成功 $ok/${window.size} 次"
+    },
+    "33edd703102e9c64": {
+      "file": "app/src-tauri/android/native/HeartbeatPanel.kt",
+      "literal": "设备连接"
+    },
+    "925659dea90acaba": {
+      "file": "app/src-tauri/android/native/HeartbeatPanel.kt",
+      "literal": "可用"
+    },
+    "355e8bc5b2d7ba46": {
+      "file": "app/src-tauri/android/native/HeartbeatPanel.kt",
+      "literal": "不可用"
+    },
+    "b3d399d37186cbd8": {
+      "file": "app/src-tauri/android/native/HeartbeatPanel.kt",
+      "literal": "当前线路"
+    },
+    "c0a11dcf8549d795": {
+      "file": "app/src-tauri/android/native/HeartbeatPanel.kt",
+      "literal": "切换中"
+    },
+    "810de735cef3d12b": {
+      "file": "app/src-tauri/android/native/HeartbeatPanel.kt",
+      "literal": "纯链路"
+    },
+    "c2ef4f087a11eb19": {
+      "file": "app/src-tauri/android/native/HeartbeatPanel.kt",
+      "literal": "页面地址"
+    },
+    "78958074479022e6": {
+      "file": "app/src-tauri/android/native/HeartbeatPanel.kt",
+      "literal": "未走中继（真实线路）"
+    },
+    "fe7396bf02c85a48": {
+      "file": "app/src-tauri/android/native/HeartbeatPanel.kt",
+      "literal": "插件包哈希"
+    },
+    "157cb2b38137d8ae": {
+      "file": "app/src-tauri/android/native/HeartbeatPanel.kt",
+      "literal": "未上报（那台电脑的插件需更新）"
+    },
+    "c4c28b7a05966eef": {
+      "file": "app/src-tauri/android/native/HeartbeatPanel.kt",
+      "literal": "完整请求 · 内网"
+    },
+    "0378f0f09946e753": {
+      "file": "app/src-tauri/android/native/HeartbeatPanel.kt",
+      "literal": "完整请求 · 中转"
+    },
+    "3b6c07abbce4f1fd": {
+      "file": "app/src-tauri/android/native/HeartbeatPanel.kt",
+      "literal": "完整请求 · Tailcat"
+    },
+    "186b0c84550a0ff3": {
+      "file": "app/src-tauri/android/native/HeartbeatPanel.kt",
+      "literal": "App 版本"
+    },
+    "ad604cb944e05773": {
+      "file": "app/src-tauri/android/native/HeartbeatPanel.kt",
+      "literal": "电脑系统"
+    },
+    "bd3c2956c68c1a22": {
+      "file": "app/src-tauri/android/native/HeartbeatPanel.kt",
+      "literal": "插件缓存"
+    },
+    "68f923dc93a3d0ab": {
+      "file": "app/src-tauri/android/native/HeartbeatPanel.kt",
+      "literal": "${PluginCache.describe()} · 清空重下"
+    },
+    "bb99e4ef7d9cfe50": {
+      "file": "app/src-tauri/android/native/HeartbeatPanel.kt",
+      "literal": "，下次打开重新下载"
+    },
+    "db310430e1f89314": {
+      "file": "app/src-tauri/android/native/HeartbeatPanel.kt",
+      "literal": "未配置"
+    },
+    "fee8e3f88fd0816b": {
+      "file": "app/src-tauri/android/native/ImageViewerDialog.kt",
+      "literal": "正在加载…"
+    },
+    "b2f082181983b0db": {
+      "file": "app/src-tauri/android/native/ImageViewerDialog.kt",
+      "literal": "打不开这张图片"
+    },
+    "66a8b492dfe712d6": {
+      "file": "app/src-tauri/android/native/ImageViewerDialog.kt",
+      "literal": "这张图片解不开，可能已损坏"
+    },
+    "e3e274725e4acba1": {
+      "file": "app/src-tauri/android/native/JsonHighlight.kt",
+      "literal": "…（已截断）"
+    },
+    "99ca3d7c6dfb2b86": {
+      "file": "app/src-tauri/android/native/LanguageDialog.kt",
+      "literal": "语言"
+    },
+    "33dc80a38bd5cd65": {
+      "file": "app/src-tauri/android/native/LanguageDialog.kt",
+      "literal": "取消"
+    },
+    "0cfd1fed87dfc9ab": {
+      "file": "app/src-tauri/android/native/LineRelay.kt",
+      "literal": "中继绑定失败 ip=$ip port=$port: $lastError"
+    },
+    "a11f36d246cc3c8f": {
+      "file": "app/src-tauri/android/native/LineRelay.kt",
+      "literal": "$requestCount 次请求 · $mb"
+    },
+    "0748300accc9782a": {
+      "file": "app/src-tauri/android/native/LineRelay.kt",
+      "literal": "连接空闲 ${idle}ms，已断开"
+    },
+    "e60b7866d2419d93": {
+      "file": "app/src-tauri/android/native/LineRelay.kt",
+      "literal": "[nav] 线路尚未就绪 ${logPath(req.path)}"
+    },
+    "2b648abc225a9bdd": {
+      "file": "app/src-tauri/android/native/LineRelay.kt",
+      "literal": "线路尚未就绪"
+    },
+    "3606abb2b8397f06": {
+      "file": "app/src-tauri/android/native/LineRelay.kt",
+      "literal": "[nav] → http://$ip:$port${logPath(req.path)} 经 ${t.line} ${t.host}:${t.port}"
+    },
+    "34aa7123d8c753e0": {
+      "file": "app/src-tauri/android/native/LineRelay.kt",
+      "literal": "[nav] 线路连不上 ${logPath(req.path)}"
+    },
+    "d309368230cffc51": {
+      "file": "app/src-tauri/android/native/LineRelay.kt",
+      "literal": "线路连不上"
+    },
+    "93b6b8eb8bf84d25": {
+      "file": "app/src-tauri/android/native/LineRelay.kt",
+      "literal": "隧道未连上"
+    },
+    "b085ac39063c741b": {
+      "file": "app/src-tauri/android/native/LineRelay.kt",
+      "literal": "[nav] 登记延后断连，等首个导航响应写完"
+    },
+    "2ad87fd532826ef3": {
+      "file": "app/src-tauri/android/native/LineRelay.kt",
+      "literal": "[nav] 无导航到达，兜底断连"
+    },
+    "73e2cd4c1e0ca430": {
+      "file": "app/src-tauri/android/native/LineRelay.kt",
+      "literal": "[nav] 首个导航响应写完，断开旧连接"
+    },
+    "d1aa13aa005d8701": {
+      "file": "app/src-tauri/android/native/LivePanelView.kt",
+      "literal": "这一刻没有清单"
+    },
+    "bda6f6f6463ec826": {
+      "file": "app/src-tauri/android/native/LivePanelView.kt",
+      "literal": "时间线、任务、目标、子代理、共享任务都还没有"
+    },
+    "ec93f5ad95813f9d": {
+      "file": "app/src-tauri/android/native/LivePanelView.kt",
+      "literal": "任务 ${viewed.completed}/${viewed.total}"
+    },
+    "51636e1f7ce5ae8b": {
+      "file": "app/src-tauri/android/native/LivePanelView.kt",
+      "literal": "报告 ${tl.reports.size}"
+    },
+    "0b1a2e85393193e8": {
+      "file": "app/src-tauri/android/native/LivePanelView.kt",
+      "literal": "树 ${tl.trees.size}"
+    },
+    "e42ad63308f9eaca": {
+      "file": "app/src-tauri/android/native/LivePanelView.kt",
+      "literal": "时间线"
+    },
+    "0e1b4878df768c1a": {
+      "file": "app/src-tauri/android/native/LivePanelView.kt",
+      "literal": "活动树还没有叶子任务"
+    },
+    "1e8464fad67dd52b": {
+      "file": "app/src-tauri/android/native/LivePanelView.kt",
+      "literal": "切换查看"
+    },
+    "3a66747ea9a77f72": {
+      "file": "app/src-tauri/android/native/LivePanelView.kt",
+      "literal": "· 活动"
+    },
+    "a50a3773e85dc0a4": {
+      "file": "app/src-tauri/android/native/LivePanelView.kt",
+      "literal": "这段时间还没有报告"
+    },
+    "18c1942ad2484977": {
+      "file": "app/src-tauri/android/native/LivePanelView.kt",
+      "literal": "最近 ${hhmm(reports.first().end)}"
+    },
+    "e4780a61a3e7e65c": {
+      "file": "app/src-tauri/android/native/LivePanelView.kt",
+      "literal": "空闲"
+    },
+    "75dc168024023344": {
+      "file": "app/src-tauri/android/native/LivePanelView.kt",
+      "literal": "工具 ${report.toolCount}"
+    },
+    "c5c93dbd09bd1887": {
+      "file": "app/src-tauri/android/native/LivePanelView.kt",
+      "literal": "${snapshot.todoCompleted} 完成"
+    },
+    "318a4d9c5ea91ac6": {
+      "file": "app/src-tauri/android/native/LivePanelView.kt",
+      "literal": "${snapshot.todoInProgress} 进行"
+    },
+    "ab349a7cae7e22f0": {
+      "file": "app/src-tauri/android/native/LivePanelView.kt",
+      "literal": "$pending 待"
+    },
+    "d1f86af62d45164b": {
+      "file": "app/src-tauri/android/native/LivePanelView.kt",
+      "literal": "任务"
+    },
+    "b73ce4762207a6a3": {
+      "file": "app/src-tauri/android/native/LivePanelView.kt",
+      "literal": "没有任务"
+    },
+    "6f1864b0ee487203": {
+      "file": "app/src-tauri/android/native/LivePanelView.kt",
+      "literal": "进行中"
+    },
+    "0eb0ab7066fee7f0": {
+      "file": "app/src-tauri/android/native/LivePanelView.kt",
+      "literal": "进行中的目标"
+    },
+    "4878a92d54b4f849": {
+      "file": "app/src-tauri/android/native/LivePanelView.kt",
+      "literal": "没有进行中的目标"
+    },
+    "6a52c2cda01bfd73": {
+      "file": "app/src-tauri/android/native/LivePanelView.kt",
+      "literal": "已暂停的目标"
+    },
+    "44bab11960d9e2d8": {
+      "file": "app/src-tauri/android/native/LivePanelView.kt",
+      "literal": "受阻的目标"
+    },
+    "754d460db3a140ed": {
+      "file": "app/src-tauri/android/native/LivePanelView.kt",
+      "literal": "已完成的目标"
+    },
+    "44eb3dac560b9613": {
+      "file": "app/src-tauri/android/native/LivePanelView.kt",
+      "literal": "更新于 ${hhmm(goal.updatedAt)}"
+    },
+    "c48deaa6af9e412c": {
+      "file": "app/src-tauri/android/native/LivePanelView.kt",
+      "literal": "更新时间未上报"
+    },
+    "317412415045ef0a": {
+      "file": "app/src-tauri/android/native/LivePanelView.kt",
+      "literal": "第 ${goal.roundsStarted}/${goal.maxRounds} 轮"
+    },
+    "6eaa79845f7098cd": {
+      "file": "app/src-tauri/android/native/LivePanelView.kt",
+      "literal": "${goal.roundsStarted} 轮"
+    },
+    "992ec896c28ff4ee": {
+      "file": "app/src-tauri/android/native/LivePanelView.kt",
+      "literal": "等：${goal.blockedReason.take(60)}"
+    },
+    "527e50ce0e0c6e2b": {
+      "file": "app/src-tauri/android/native/LivePanelView.kt",
+      "literal": "${snapshot.agentTotal} 位 · ${snapshot.agentRunning} 在跑"
+    },
+    "0a9d7fe5c97edeef": {
+      "file": "app/src-tauri/android/native/LivePanelView.kt",
+      "literal": "智能体团队"
+    },
+    "c9215472bf897427": {
+      "file": "app/src-tauri/android/native/LivePanelView.kt",
+      "literal": "没有子代理"
+    },
+    "8b6341079657e1f7": {
+      "file": "app/src-tauri/android/native/LivePanelView.kt",
+      "literal": "当前没有在跑的子代理"
+    },
+    "3a099867463e4bb5": {
+      "file": "app/src-tauri/android/native/LivePanelView.kt",
+      "literal": "点卡片收起"
+    },
+    "641c26e5b78cf59f": {
+      "file": "app/src-tauri/android/native/LivePanelView.kt",
+      "literal": "还有 ${members.size - shown.size} 位 · 点卡片看全部"
+    },
+    "4267098479292734": {
+      "file": "app/src-tauri/android/native/LivePanelView.kt",
+      "literal": "万"
+    },
+    "437bd818d5628880": {
+      "file": "app/src-tauri/android/native/LivePanelView.kt",
+      "literal": "${team.total} 条 · ${team.open} 未完成"
+    },
+    "ce6409f956412c2f": {
+      "file": "app/src-tauri/android/native/LivePanelView.kt",
+      "literal": "共享任务"
+    },
+    "561b8e9bdb61c985": {
+      "file": "app/src-tauri/android/native/LivePanelView.kt",
+      "literal": "没有共享任务"
+    },
+    "4db30edf8ab13582": {
+      "file": "app/src-tauri/android/native/LivePanelView.kt",
+      "literal": "等 ${task.blockedBy} 个前置"
+    },
+    "b33dc528b3c44336": {
+      "file": "app/src-tauri/android/native/LivePanelView.kt",
+      "literal": "就绪"
+    },
+    "324c973ecf61cfb0": {
+      "file": "app/src-tauri/android/native/LivePanelView.kt",
+      "literal": "待处理"
+    },
+    "b2a52c47b49b9fc3": {
+      "file": "app/src-tauri/android/native/LivePanelView.kt",
+      "literal": "已暂停"
+    },
+    "0938cd6aed83e68d": {
+      "file": "app/src-tauri/android/native/LivePanelView.kt",
+      "literal": "受阻"
+    },
+    "504056ed743bde91": {
+      "file": "app/src-tauri/android/native/LivePanelView.kt",
+      "literal": "已完成"
+    },
+    "9f6ef30fb3aaa694": {
+      "file": "app/src-tauri/android/native/LivePanelView.kt",
+      "literal": "时长未知"
+    },
+    "a8f80868f8de5866": {
+      "file": "app/src-tauri/android/native/LivePanelView.kt",
+      "literal": "${hours} 小时 ${rest} 分钟"
+    },
+    "0a83be29d879c838": {
+      "file": "app/src-tauri/android/native/LivePanelView.kt",
+      "literal": "${hours} 小时"
+    },
+    "9b3347b107c6b470": {
+      "file": "app/src-tauri/android/native/LivePanelView.kt",
+      "literal": "${mins} 分钟"
+    },
+    "131143b64e485631": {
+      "file": "app/src-tauri/android/native/LogView.kt",
+      "literal": "日志"
+    },
+    "7701cd6f2ed64938": {
+      "file": "app/src-tauri/android/native/LogView.kt",
+      "literal": "刷新"
+    },
+    "c4d5bb3949a7b451": {
+      "file": "app/src-tauri/android/native/LogView.kt",
+      "literal": "复制"
+    },
+    "96f7764398c30579": {
+      "file": "app/src-tauri/android/native/LogView.kt",
+      "literal": "筛选日志（如 tailcat / timeout）"
+    },
+    "44babff345561919": {
+      "file": "app/src-tauri/android/native/LogView.kt",
+      "literal": "网页错误"
+    },
+    "927805969ecfaf29": {
+      "file": "app/src-tauri/android/native/LogView.kt",
+      "literal": "日志 · $levelFilter 读取中"
+    },
+    "4154174b53006258": {
+      "file": "app/src-tauri/android/native/LogView.kt",
+      "literal": "读日志失败：${err.message ?: err.toString()}"
+    },
+    "eb8498b39085e628": {
+      "file": "app/src-tauri/android/native/LogView.kt",
+      "literal": "读日志失败：空响应"
+    },
+    "239203e1d58f8456": {
+      "file": "app/src-tauri/android/native/LogView.kt",
+      "literal": "（还没有 $levelFilter 日志）"
+    },
+    "6a902184ada4dd25": {
+      "file": "app/src-tauri/android/native/LogView.kt",
+      "literal": "（没有匹配的行）"
+    },
+    "ad08b08ebf08a7c3": {
+      "file": "app/src-tauri/android/native/LogView.kt",
+      "literal": "日志 · $levelFilter 网页错误 命中 ${lines.size} / $total 行"
+    },
+    "f8d5d1110a75ce68": {
+      "file": "app/src-tauri/android/native/LogView.kt",
+      "literal": "日志 · $levelFilter 网页错误 ${lines.size} / $total 行"
+    },
+    "df3739107cb8f7a1": {
+      "file": "app/src-tauri/android/native/LogView.kt",
+      "literal": "日志 · $levelFilter 命中 ${lines.size} / $total 行"
+    },
+    "e068b26cb5c0dc56": {
+      "file": "app/src-tauri/android/native/LogView.kt",
+      "literal": "日志 · $levelFilter $total 行"
+    },
+    "3503918ef019e890": {
+      "file": "app/src-tauri/android/native/LogView.kt",
+      "literal": "dsh-pocket 日志"
+    },
+    "b29b570f99433cd5": {
+      "file": "app/src-tauri/android/native/LogView.kt",
+      "literal": "日志已复制"
+    },
+    "c7dda38702ef0a0a": {
+      "file": "app/src-tauri/android/native/Markdown.kt",
+      "literal": "全屏查看"
+    },
+    "a81eac9329a26705": {
+      "file": "app/src-tauri/android/native/Markdown.kt",
+      "literal": "自动折行"
+    },
+    "a23353f311b0cf3b": {
+      "file": "app/src-tauri/android/native/Markdown.kt",
+      "literal": "横向滚动"
+    },
+    "20678f8cad014446": {
+      "file": "app/src-tauri/android/native/Markdown.kt",
+      "literal": "图片"
+    },
+    "d5974842032119b5": {
+      "file": "app/src-tauri/android/native/NativeCapabilities.kt",
+      "literal": "本机中继未就绪"
+    },
+    "a78fd70f6a7508aa": {
+      "file": "app/src-tauri/android/native/NativeCapabilities.kt",
+      "literal": "能力调用失败"
+    },
+    "414c02fe9bfd0241": {
+      "file": "app/src-tauri/android/native/NativeCapabilities.kt",
+      "literal": "能力结果解析失败"
+    },
+    "90796548fe8a5b04": {
+      "file": "app/src-tauri/android/native/NativeCapabilities.kt",
+      "literal": "能力端点未返回结果"
+    },
+    "6972025026b6740d": {
+      "file": "app/src-tauri/android/native/NativeChatSheets.kt",
+      "literal": "没有可用项"
+    },
+    "814053f92330a11b": {
+      "file": "app/src-tauri/android/native/NativeChatSheets.kt",
+      "literal": "需要你确认"
+    },
+    "5df5c94454b4408e": {
+      "file": "app/src-tauri/android/native/NativeChatSheets.kt",
+      "literal": "收起"
+    },
+    "41a2a3cdd411a2b3": {
+      "file": "app/src-tauri/android/native/NativeChatSheets.kt",
+      "literal": "跳过"
+    },
+    "efc77fcbbc3b12c4": {
+      "file": "app/src-tauri/android/native/NativeChatSheets.kt",
+      "literal": "上一题"
+    },
+    "3ff849209dbab6ae": {
+      "file": "app/src-tauri/android/native/NativeChatSheets.kt",
+      "literal": "下一题"
+    },
+    "74fadcff264e4ad6": {
+      "file": "app/src-tauri/android/native/NativeChatSheets.kt",
+      "literal": "提交"
+    },
+    "af8406d794c074e3": {
+      "file": "app/src-tauri/android/native/NativeChatSheets.kt",
+      "literal": "展开"
+    },
+    "2b5e8f10f8014621": {
+      "file": "app/src-tauri/android/native/NativeChatSheets.kt",
+      "literal": "需要你的确认"
+    },
+    "0d82048035db3c02": {
+      "file": "app/src-tauri/android/native/NativeChatSheets.kt",
+      "literal": "确认"
+    },
+    "e68209db1caf944c": {
+      "file": "app/src-tauri/android/native/NativeChatSheets.kt",
+      "literal": "最后一题"
+    },
+    "93994c392c795383": {
+      "file": "app/src-tauri/android/native/NativeChatSheets.kt",
+      "literal": "还有"
+    },
+    "91f0def4817c750a": {
+      "file": "app/src-tauri/android/native/NativeChatSheets.kt",
+      "literal": "题"
+    },
+    "f7b4d8d6a4617ad1": {
+      "file": "app/src-tauri/android/native/NativeChatView.kt",
+      "literal": "需要相机权限才能拍照"
+    },
+    "c3947406cc17d323": {
+      "file": "app/src-tauri/android/native/NativeChatView.kt",
+      "literal": "等待统计"
+    },
+    "0dc3e5daf80055c7": {
+      "file": "app/src-tauri/android/native/NativeChatView.kt",
+      "literal": "正在加载更早会话…"
+    },
+    "bd031812ee4568d1": {
+      "file": "app/src-tauri/android/native/NativeChatView.kt",
+      "literal": "排队操作失败："
+    },
+    "a581f17cba51ebae": {
+      "file": "app/src-tauri/android/native/NativeChatView.kt",
+      "literal": "添加附件"
+    },
+    "05d8b528d3cb3c72": {
+      "file": "app/src-tauri/android/native/NativeChatView.kt",
+      "literal": "权限"
+    },
+    "12a9579b5a2679a4": {
+      "file": "app/src-tauri/android/native/NativeChatView.kt",
+      "literal": "供应商"
+    },
+    "e5033f0b83bff290": {
+      "file": "app/src-tauri/android/native/NativeChatView.kt",
+      "literal": "模型"
+    },
+    "da8f8d358d269805": {
+      "file": "app/src-tauri/android/native/NativeChatView.kt",
+      "literal": "本轮任务与子代理，点按查看详情"
+    },
+    "668f2f6cced6f4ad": {
+      "file": "app/src-tauri/android/native/NativeChatView.kt",
+      "literal": "工作区与改动，点按打开右侧抽屉"
+    },
+    "a0590d5b2bf3b44f": {
+      "file": "app/src-tauri/android/native/NativeChatView.kt",
+      "literal": "发送失败提示，点一下收起"
+    },
+    "950f50ef3787fa84": {
+      "file": "app/src-tauri/android/native/NativeChatView.kt",
+      "literal": "等待响应"
+    },
+    "c593580016ece1f9": {
+      "file": "app/src-tauri/android/native/NativeChatView.kt",
+      "literal": "会话终态"
+    },
+    "15cd729fee9f963e": {
+      "file": "app/src-tauri/android/native/NativeChatView.kt",
+      "literal": "回到底部"
+    },
+    "7cb57376e8577244": {
+      "file": "app/src-tauri/android/native/NativeChatView.kt",
+      "literal": "等待本机中继…"
+    },
+    "070946c17a2b61f2": {
+      "file": "app/src-tauri/android/native/NativeChatView.kt",
+      "literal": "正在连接…"
+    },
+    "0d1dabd9a4552d62": {
+      "file": "app/src-tauri/android/native/NativeChatView.kt",
+      "literal": "标准"
+    },
+    "8b3cee49f1717d23": {
+      "file": "app/src-tauri/android/native/NativeChatView.kt",
+      "literal": "选择模式"
+    },
+    "6c91e5bf6663266a": {
+      "file": "app/src-tauri/android/native/NativeChatView.kt",
+      "literal": "模式切换失败"
+    },
+    "ba5fdada6daddea8": {
+      "file": "app/src-tauri/android/native/NativeChatView.kt",
+      "literal": "发送失败：原因未知，点一下收起重试"
+    },
+    "bf32fb627de508b2": {
+      "file": "app/src-tauri/android/native/NativeChatView.kt",
+      "literal": "发送失败：$reason"
+    },
+    "483d3e4bfd504c77": {
+      "file": "app/src-tauri/android/native/NativeChatView.kt",
+      "literal": "已完成"
+    },
+    "5ab4dae39e81c352": {
+      "file": "app/src-tauri/android/native/NativeChatView.kt",
+      "literal": "已停止"
+    },
+    "4dc2d5de62f859ea": {
+      "file": "app/src-tauri/android/native/NativeChatView.kt",
+      "literal": "失败："
+    },
+    "9e698e9695780e19": {
+      "file": "app/src-tauri/android/native/NativeChatView.kt",
+      "literal": "%.1f 秒"
+    },
+    "26acf902011d22f8": {
+      "file": "app/src-tauri/android/native/NativeChatView.kt",
+      "literal": "本轮总结"
+    },
+    "68340e909bae8fb5": {
+      "file": "app/src-tauri/android/native/NativeChatView.kt",
+      "literal": "本轮耗时"
+    },
+    "4715034998892f09": {
+      "file": "app/src-tauri/android/native/NativeChatView.kt",
+      "literal": "回合"
+    },
+    "dfbcb95e50177785": {
+      "file": "app/src-tauri/android/native/NativeChatView.kt",
+      "literal": "步骤"
+    },
+    "4664aac2fd4baf40": {
+      "file": "app/src-tauri/android/native/NativeChatView.kt",
+      "literal": "输出速度"
+    },
+    "c65c82fd6ad0f9aa": {
+      "file": "app/src-tauri/android/native/NativeChatView.kt",
+      "literal": "首 token 平均"
+    },
+    "9e83885b3afd9eac": {
+      "file": "app/src-tauri/android/native/NativeChatView.kt",
+      "literal": "模型用时"
+    },
+    "2193e2615b46cd4d": {
+      "file": "app/src-tauri/android/native/NativeChatView.kt",
+      "literal": "工具调用用时"
+    },
+    "a00a9b9f0de6134a": {
+      "file": "app/src-tauri/android/native/NativeChatView.kt",
+      "literal": "本轮统计"
+    },
+    "9d89ac44b3a59c34": {
+      "file": "app/src-tauri/android/native/NativeChatView.kt",
+      "literal": "思考次数"
+    },
+    "8af8d21456c5a944": {
+      "file": "app/src-tauri/android/native/NativeChatView.kt",
+      "literal": "工具调用"
+    },
+    "891adb8d6109753a": {
+      "file": "app/src-tauri/android/native/NativeChatView.kt",
+      "literal": "Token 明细"
+    },
+    "5c1c89eef58129dc": {
+      "file": "app/src-tauri/android/native/NativeChatView.kt",
+      "literal": "命中"
+    },
+    "2f0c8fabaadc019c": {
+      "file": "app/src-tauri/android/native/NativeChatView.kt",
+      "literal": "输入"
+    },
+    "864fd0899534308d": {
+      "file": "app/src-tauri/android/native/NativeChatView.kt",
+      "literal": "输出"
+    },
+    "bc7ff2c25d04afd8": {
+      "file": "app/src-tauri/android/native/NativeChatView.kt",
+      "literal": "缓存"
+    },
+    "21a9e2ca65cc9aa0": {
+      "file": "app/src-tauri/android/native/NativeChatView.kt",
+      "literal": "耗时 Top 5"
+    },
+    "1e50ee094193e122": {
+      "file": "app/src-tauri/android/native/NativeChatView.kt",
+      "literal": "合计"
+    },
+    "e4df51dea1ff55b1": {
+      "file": "app/src-tauri/android/native/NativeChatView.kt",
+      "literal": "本轮产物"
+    },
+    "20d2519705ba52f9": {
+      "file": "app/src-tauri/android/native/NativeChatView.kt",
+      "literal": "已删除 $display"
+    },
+    "c887b44fadf8d0be": {
+      "file": "app/src-tauri/android/native/NativeChatView.kt",
+      "literal": "查看图片 $display"
+    },
+    "30888eb0a5a22ce9": {
+      "file": "app/src-tauri/android/native/NativeChatView.kt",
+      "literal": "查看 $display"
+    },
+    "c41da984412e53b1": {
+      "file": "app/src-tauri/android/native/NativeChatView.kt",
+      "literal": "线路还没就绪，稍后再点"
+    },
+    "9afe798b0b500b62": {
+      "file": "app/src-tauri/android/native/NativeChatView.kt",
+      "literal": "下载 $display"
+    },
+    "cab969c975a4c239": {
+      "file": "app/src-tauri/android/native/NativeChatView.kt",
+      "literal": "全部 ${data.artifacts.size} 个文件 ▾"
+    },
+    "7331ee82f2ed29e3": {
+      "file": "app/src-tauri/android/native/NativeChatView.kt",
+      "literal": "展开全部 ${data.artifacts.size} 个产物"
+    },
+    "ec4aae58779f692e": {
+      "file": "app/src-tauri/android/native/NativeChatView.kt",
+      "literal": "全部 ${data.artifacts.size} 个文件"
+    },
+    "61de56662b53f275": {
+      "file": "app/src-tauri/android/native/NativeChatView.kt",
+      "literal": "收起产物"
+    },
+    "8511123e5ba06d8e": {
+      "file": "app/src-tauri/android/native/NativeChatView.kt",
+      "literal": "连接已关闭"
+    },
+    "23008cd3d7b745ec": {
+      "file": "app/src-tauri/android/native/NativeChatView.kt",
+      "literal": "连接失败："
+    },
+    "4493df0e095e792e": {
+      "file": "app/src-tauri/android/native/NativeChatView.kt",
+      "literal": "这个路径没有起点，打不开"
+    },
+    "587da9df9e79d272": {
+      "file": "app/src-tauri/android/native/NativeChatView.kt",
+      "literal": "这个文件不支持在手机上预览"
+    },
+    "dc7e13efa2c3ec2b": {
+      "file": "app/src-tauri/android/native/NativeChatView.kt",
+      "literal": "拉取失败"
+    },
+    "f779598c1e0b7baa": {
+      "file": "app/src-tauri/android/native/NativeChatView.kt",
+      "literal": "打不开文件：$error"
+    },
+    "93b2dc0743f59ebd": {
+      "file": "app/src-tauri/android/native/NativeChatView.kt",
+      "literal": "进行了 $thoughts 次思考，$tools 次工具调用"
+    },
+    "7bf45b5034ada638": {
+      "file": "app/src-tauri/android/native/NativeChatView.kt",
+      "literal": "上下文注入"
+    },
+    "eb66fe65af7353b8": {
+      "file": "app/src-tauri/android/native/NativeChatView.kt",
+      "literal": "错误："
+    },
+    "0c570217d399e865": {
+      "file": "app/src-tauri/android/native/NativeChatView.kt",
+      "literal": "工具图片"
+    },
+    "138cb5718efc6c0a": {
+      "file": "app/src-tauri/android/native/NativeChatView.kt",
+      "literal": "子智能体已完成任务"
+    },
+    "ffe9e32c2948945a": {
+      "file": "app/src-tauri/android/native/NativeChatView.kt",
+      "literal": "收到任务消息"
+    },
+    "1fdb16cbc1e5853d": {
+      "file": "app/src-tauri/android/native/NativeChatView.kt",
+      "literal": "子智能体来信"
+    },
+    "d34a813b0dff132b": {
+      "file": "app/src-tauri/android/native/NativeChatView.kt",
+      "literal": "（无可见正文）"
+    },
+    "b9d4123829dee635": {
+      "file": "app/src-tauri/android/native/NativeChatView.kt",
+      "literal": "调用"
+    },
+    "b18a4b5e475140af": {
+      "file": "app/src-tauri/android/native/NativeChatView.kt",
+      "literal": "思考"
+    },
+    "239569d8e68d122c": {
+      "file": "app/src-tauri/android/native/NativeChatView.kt",
+      "literal": "编辑"
+    },
+    "f9c896b182e6003b": {
+      "file": "app/src-tauri/android/native/NativeChatView.kt",
+      "literal": "读取"
+    },
+    "7d35ea8560972f85": {
+      "file": "app/src-tauri/android/native/NativeChatView.kt",
+      "literal": "代码"
+    },
+    "712b555493197893": {
+      "file": "app/src-tauri/android/native/NativeChatView.kt",
+      "literal": "命令"
+    },
+    "51f89c1ffbe90167": {
+      "file": "app/src-tauri/android/native/NativeChatView.kt",
+      "literal": "工具"
+    },
+    "11e5f315a5000332": {
+      "file": "app/src-tauri/android/native/NativeChatView.kt",
+      "literal": "创建任务树"
+    },
+    "e5c23fa0870ac906": {
+      "file": "app/src-tauri/android/native/NativeChatView.kt",
+      "literal": "已创建"
+    },
+    "3e9920ca13d66c1f": {
+      "file": "app/src-tauri/android/native/NativeChatView.kt",
+      "literal": "没有任务"
+    },
+    "c3f095183099978d": {
+      "file": "app/src-tauri/android/native/NativeChatView.kt",
+      "literal": "${formatTime(row.startedAt)} · 距离上次更新任务树 $gap 分钟"
+    },
+    "2182553b3526ec94": {
+      "file": "app/src-tauri/android/native/NativeChatView.kt",
+      "literal": "没有子代理"
+    },
+    "d26768f311b5e5f9": {
+      "file": "app/src-tauri/android/native/NativeChatView.kt",
+      "literal": "发送消息"
+    },
+    "ab81ff1270e253bd": {
+      "file": "app/src-tauri/android/native/NativeChatView.kt",
+      "literal": "调用结果"
+    },
+    "344d8c2397a34d07": {
+      "file": "app/src-tauri/android/native/NativeChatView.kt",
+      "literal": "没有消息"
+    },
+    "f5f055055b39bfcc": {
+      "file": "app/src-tauri/android/native/NativeChatView.kt",
+      "literal": "提问"
+    },
+    "497133272877b44e": {
+      "file": "app/src-tauri/android/native/NativeChatView.kt",
+      "literal": "需要你的确认"
+    },
+    "df1f1d8542c22251": {
+      "file": "app/src-tauri/android/native/NativeChatView.kt",
+      "literal": "还没有目标"
+    },
+    "5a30c0379d0efb8c": {
+      "file": "app/src-tauri/android/native/NativeChatView.kt",
+      "literal": "没有交付文件"
+    },
+    "d4c708a2102e6150": {
+      "file": "app/src-tauri/android/native/NativeChatView.kt",
+      "literal": "没有后台任务"
+    },
+    "234c42cb111e87ab": {
+      "file": "app/src-tauri/android/native/NativeChatView.kt",
+      "literal": "终端"
+    },
+    "406e66e890704783": {
+      "file": "app/src-tauri/android/native/NativeChatView.kt",
+      "literal": "调用失败："
+    },
+    "234899b8263a64f7": {
+      "file": "app/src-tauri/android/native/NativeChatView.kt",
+      "literal": "分"
+    },
+    "94fd07260189829d": {
+      "file": "app/src-tauri/android/native/NativeChatView.kt",
+      "literal": "秒"
+    },
+    "fcf8985d95cc99f4": {
+      "file": "app/src-tauri/android/native/NativeChatView.kt",
+      "literal": "文件"
+    },
+    "645cc65e316c1af4": {
+      "file": "app/src-tauri/android/native/NativeChatView.kt",
+      "literal": "会话图片"
+    },
+    "9a5a4b52144dc456": {
+      "file": "app/src-tauri/android/native/NativeChatView.kt",
+      "literal": "会话大图"
+    },
+    "989d980d724ad5a2": {
+      "file": "app/src-tauri/android/native/NativeChatView.kt",
+      "literal": "查看第"
+    },
+    "81e51e36ee161e0d": {
+      "file": "app/src-tauri/android/native/NativeChatView.kt",
+      "literal": "张"
+    },
+    "432e9f891230bd99": {
+      "file": "app/src-tauri/android/native/NativeChatView.kt",
+      "literal": "复制"
+    },
+    "c550af8919467a15": {
+      "file": "app/src-tauri/android/native/NativeChatView.kt",
+      "literal": "消息"
+    },
+    "b2978419c42cefaf": {
+      "file": "app/src-tauri/android/native/NativeChatView.kt",
+      "literal": "已复制"
+    },
+    "d7408bec31bbbdc6": {
+      "file": "app/src-tauri/android/native/NativeChatView.kt",
+      "literal": "图片"
+    },
+    "d8def69a20002d3d": {
+      "file": "app/src-tauri/android/native/NativeChatView.kt",
+      "literal": "发送失败："
+    },
+    "b98d3b603b2afa7c": {
+      "file": "app/src-tauri/android/native/NativeChatView.kt",
+      "literal": "拍照"
+    },
+    "9adca253e87be6ce": {
+      "file": "app/src-tauri/android/native/NativeChatView.kt",
+      "literal": "目标 /goal"
+    },
+    "228ad42dc0332735": {
+      "file": "app/src-tauri/android/native/NativeChatView.kt",
+      "literal": "设置或查看长期任务目标"
+    },
+    "9a999a30e0116b02": {
+      "file": "app/src-tauri/android/native/NativeChatView.kt",
+      "literal": "计划 /plan"
+    },
+    "84a52dcfda4947f9": {
+      "file": "app/src-tauri/android/native/NativeChatView.kt",
+      "literal": "进入或退出计划模式"
+    },
+    "62aa36d2ef2629b1": {
+      "file": "app/src-tauri/android/native/NativeChatView.kt",
+      "literal": "压缩 /compact"
+    },
+    "8fb86465497e4bde": {
+      "file": "app/src-tauri/android/native/NativeChatView.kt",
+      "literal": "压缩以上对话内容"
+    },
+    "b5a5a01a3ed9f226": {
+      "file": "app/src-tauri/android/native/NativeChatView.kt",
+      "literal": "清空已选图片"
+    },
+    "53df28226d7d1928": {
+      "file": "app/src-tauri/android/native/NativeChatView.kt",
+      "literal": "搜索技能与指令"
+    },
+    "7796abb3044873d7": {
+      "file": "app/src-tauri/android/native/NativeChatView.kt",
+      "literal": "技能"
+    },
+    "22a29ceca99a959c": {
+      "file": "app/src-tauri/android/native/NativeChatView.kt",
+      "literal": "指令"
+    },
+    "68f9d4fe3464d88a": {
+      "file": "app/src-tauri/android/native/NativeChatView.kt",
+      "literal": "请先打开一条会话"
+    },
+    "e2427343920a61aa": {
+      "file": "app/src-tauri/android/native/NativeChatView.kt",
+      "literal": "执行失败："
+    },
+    "effc0e512fe4493d": {
+      "file": "app/src-tauri/android/native/NativeChatView.kt",
+      "literal": "未知原因"
+    },
+    "1a74c04a41796deb": {
+      "file": "app/src-tauri/android/native/NativeChatView.kt",
+      "literal": "仅可查看"
+    },
+    "5744af04179f3079": {
+      "file": "app/src-tauri/android/native/NativeChatView.kt",
+      "literal": "只读，不改文件"
+    },
+    "a5f88fedb4a68e7d": {
+      "file": "app/src-tauri/android/native/NativeChatView.kt",
+      "literal": "工作区内修改"
+    },
+    "9ccdd949c9893f16": {
+      "file": "app/src-tauri/android/native/NativeChatView.kt",
+      "literal": "写操作需审批"
+    },
+    "1e6070409590274c": {
+      "file": "app/src-tauri/android/native/NativeChatView.kt",
+      "literal": "完全权限"
+    },
+    "368f03e36991c9bd": {
+      "file": "app/src-tauri/android/native/NativeChatView.kt",
+      "literal": "全盘读写，无审批"
+    },
+    "e0b121cc399ef096": {
+      "file": "app/src-tauri/android/native/NativeChatView.kt",
+      "literal": "自动审查"
+    },
+    "df409bbf9b0655ee": {
+      "file": "app/src-tauri/android/native/NativeChatView.kt",
+      "literal": "每次调用前模型审查"
+    },
+    "aa587501b6a98f7f": {
+      "file": "app/src-tauri/android/native/NativeChatView.kt",
+      "literal": "权限切换失败"
+    },
+    "66e8dfef054e61d4": {
+      "file": "app/src-tauri/android/native/NativeChatView.kt",
+      "literal": "确认使用「"
+    },
+    "94249bb912e985df": {
+      "file": "app/src-tauri/android/native/NativeChatView.kt",
+      "literal": "风险：放宽文件权限或跳过逐次审查"
+    },
+    "cbae2b95e4dcee63": {
+      "file": "app/src-tauri/android/native/NativeChatView.kt",
+      "literal": "取消"
+    },
+    "a5735871650a65a5": {
+      "file": "app/src-tauri/android/native/NativeChatView.kt",
+      "literal": "风险确认"
+    },
+    "5e641183f6773a82": {
+      "file": "app/src-tauri/android/native/NativeChatView.kt",
+      "literal": "当前系统不支持选择图片"
+    },
+    "0d01ecf473ed9951": {
+      "file": "app/src-tauri/android/native/NativeChatView.kt",
+      "literal": "当前系统不支持拍照，已改用相册"
+    },
+    "658c615dca0fc5ab": {
+      "file": "app/src-tauri/android/native/NativeChatView.kt",
+      "literal": "拍照文件无法共享，已改用相册"
+    },
+    "09f180637f03f0bd": {
+      "file": "app/src-tauri/android/native/NativeChatView.kt",
+      "literal": "系统相机不可用，已改用相册"
+    },
+    "e1c13c160d406792": {
+      "file": "app/src-tauri/android/native/NativeChatView.kt",
+      "literal": "一条消息最多"
+    },
+    "73f069894d212c0e": {
+      "file": "app/src-tauri/android/native/NativeChatView.kt",
+      "literal": "张图片"
+    },
+    "e3a109088bf96999": {
+      "file": "app/src-tauri/android/native/NativeChatView.kt",
+      "literal": "张图片，已取前"
+    },
+    "f77168912f6731ea": {
+      "file": "app/src-tauri/android/native/NativeChatView.kt",
+      "literal": "图片读取失败"
+    },
+    "c92e14d977599f6f": {
+      "file": "app/src-tauri/android/native/NativeChatView.kt",
+      "literal": "移除附件"
+    },
+    "0de2b90dab755413": {
+      "file": "app/src-tauri/android/native/NativeChatView.kt",
+      "literal": "停止失败："
+    },
+    "be6fc07f00e34b99": {
+      "file": "app/src-tauri/android/native/NativeChatView.kt",
+      "literal": "正在发送"
+    },
+    "148f030a538d4288": {
+      "file": "app/src-tauri/android/native/NativeChatView.kt",
+      "literal": "发送"
+    },
+    "66b5c80b0a7b5eb7": {
+      "file": "app/src-tauri/android/native/NativeChatView.kt",
+      "literal": "停止生成"
+    },
+    "f0a835d133dcbd7b": {
+      "file": "app/src-tauri/android/native/NativeChatView.kt",
+      "literal": "轮"
+    },
+    "c26c1b7042b0ef9f": {
+      "file": "app/src-tauri/android/native/NativeChatView.kt",
+      "literal": "步"
+    },
+    "505021560ccd3f2b": {
+      "file": "app/src-tauri/android/native/NativeChatView.kt",
+      "literal": "内网"
+    },
+    "de59ab055e9b3ba6": {
+      "file": "app/src-tauri/android/native/NativeChatView.kt",
+      "literal": "中转"
+    },
+    "8acb6613f585c4f1": {
+      "file": "app/src-tauri/android/native/NativeChatView.kt",
+      "literal": "智能体团队协作"
+    },
+    "e57d72204a4a56c6": {
+      "file": "app/src-tauri/android/native/NativeChatView.kt",
+      "literal": "队友可领任务，共享任务板"
+    },
+    "18d89d1b9ec0074b": {
+      "file": "app/src-tauri/android/native/NativeChatView.kt",
+      "literal": "复杂任务可分给队友并行"
+    },
+    "0e543bb0763a8e46": {
+      "file": "app/src-tauri/android/native/NativeChatView.kt",
+      "literal": "当前会话用了智能体团队"
+    },
+    "4e78c457176856dd": {
+      "file": "app/src-tauri/android/native/NativeChatView.kt",
+      "literal": "当前会话未用智能体团队"
+    },
+    "e8aeed64d1a58cd4": {
+      "file": "app/src-tauri/android/native/NativeChatView.kt",
+      "literal": "团队开关保存失败"
+    },
+    "d1fc360d6fa2896c": {
+      "file": "app/src-tauri/android/native/NativeChatView.kt",
+      "literal": "团队开关保存失败："
+    },
+    "61986934d6399cb5": {
+      "file": "app/src-tauri/android/native/NativeChatView.kt",
+      "literal": "还没有打开的会话"
+    },
+    "25d6f775d29d3cdd": {
+      "file": "app/src-tauri/android/native/NativeChatView.kt",
+      "literal": "模型列表拉取失败"
+    },
+    "707839b657beb6a6": {
+      "file": "app/src-tauri/android/native/NativeChatView.kt",
+      "literal": "搜索模型"
+    },
+    "5995b4c30cf3f6cd": {
+      "file": "app/src-tauri/android/native/NativeChatView.kt",
+      "literal": "积分 $credits"
+    },
+    "962981270afa7a2d": {
+      "file": "app/src-tauri/android/native/NativeChatView.kt",
+      "literal": "切换失败"
+    },
+    "f8f2d27f02dbac7a": {
+      "file": "app/src-tauri/android/native/NativeChatView.kt",
+      "literal": "回答失败"
+    },
+    "f3bdb46a9231e1a7": {
+      "file": "app/src-tauri/android/native/NativeChatView.kt",
+      "literal": "工具调用详情"
+    },
+    "0408f4f075740dc4": {
+      "file": "app/src-tauri/android/native/NativeChatView.kt",
+      "literal": "关闭"
+    },
+    "add7ada88a04796d": {
+      "file": "app/src-tauri/android/native/NativeChatView.kt",
+      "literal": "无输入"
+    },
+    "4601b3d472a2e487": {
+      "file": "app/src-tauri/android/native/NativeChatView.kt",
+      "literal": "无输出"
+    },
+    "1c8a78de81ea4189": {
+      "file": "app/src-tauri/android/native/NativeHomeView.kt",
+      "literal": "添加电脑"
+    },
+    "337a0830edd07af9": {
+      "file": "app/src-tauri/android/native/NativeHomeView.kt",
+      "literal": "还没有打开的会话"
+    },
+    "0a45d17d1161864b": {
+      "file": "app/src-tauri/android/native/NativeHomeView.kt",
+      "literal": "选择电脑"
+    },
+    "2dad28aabe3c7f3c": {
+      "file": "app/src-tauri/android/native/NativeHomeView.kt",
+      "literal": "继续上次"
+    },
+    "e933aca41183ad55": {
+      "file": "app/src-tauri/android/native/NativeHomeView.kt",
+      "literal": "继续会话"
+    },
+    "6d5bda6227f5b56a": {
+      "file": "app/src-tauri/android/native/NativeHomeView.kt",
+      "literal": "选择别的电脑"
+    },
+    "de82f83bda8977cb": {
+      "file": "app/src-tauri/android/native/NativeHomeView.kt",
+      "literal": "未命名会话"
+    },
+    "09c5a5fac5a87084": {
+      "file": "app/src-tauri/android/native/NativeHomeView.kt",
+      "literal": "电脑"
+    },
+    "2427b53ef7095316": {
+      "file": "app/src-tauri/android/native/NativeHomeView.kt",
+      "literal": "正在打开上次的会话…"
+    },
+    "53148d3ec59dfd6c": {
+      "file": "app/src-tauri/android/native/NativeImageCache.kt",
+      "literal": "没有机器标识，未清空"
+    },
+    "4a18ac26447b2767": {
+      "file": "app/src-tauri/android/native/NativeImageCache.kt",
+      "literal": "已清空「$machine」的图片缓存"
+    },
+    "3fe2466aa2284c30": {
+      "file": "app/src-tauri/android/native/NativeImageCache.kt",
+      "literal": "已清空未归属的图片缓存"
+    },
+    "6cb9d9f469a8d20d": {
+      "file": "app/src-tauri/android/native/NativeImageCache.kt",
+      "literal": "没有可清理的图片缓存"
+    },
+    "9ac14550a6e8c9f4": {
+      "file": "app/src-tauri/android/native/NativeImageCache.kt",
+      "literal": "$done $count 张（${PluginCache.mb(bytes)}）"
+    },
+    "ce540ecae241e4a0": {
+      "file": "app/src-tauri/android/native/NativeImageCache.kt",
+      "literal": "图片缓存 命中=$hits 未命中=$misses 已服务=${servedBytes / 1024}KB 目录=${root?.path ?:"
+    },
+    "6794e24c85716785": {
+      "file": "app/src-tauri/android/native/NativeModeMemory.kt",
+      "literal": "标准模式"
+    },
+    "7d9d27985fb8ffcb": {
+      "file": "app/src-tauri/android/native/NativeModeMemory.kt",
+      "literal": "PTC 模式"
+    },
+    "a26217c9989288f0": {
+      "file": "app/src-tauri/android/native/NativeModeMemory.kt",
+      "literal": "极简模式"
+    },
+    "9dcf3a67c681fc41": {
+      "file": "app/src-tauri/android/native/NativeModeMemory.kt",
+      "literal": "创造模式"
+    },
+    "8f530e27773594d5": {
+      "file": "app/src-tauri/android/native/NativeModeMemory.kt",
+      "literal": "设计模式"
+    },
+    "34ba3688ce276066": {
+      "file": "app/src-tauri/android/native/NativeModeMemory.kt",
+      "literal": "处理代码、文件和资料，适合大多数任务。Agent 会按需使用检索、编辑和终端等工具。"
+    },
+    "3e4122c0ed3d102b": {
+      "file": "app/src-tauri/android/native/NativeModeMemory.kt",
+      "literal": "做网页、App 界面、小程序、海报、幻灯片、图表（思维导图、路线图、架构图）：标准模式的全部工具，加上设计技能和右侧「设计工作台」实时预览。"
+    },
+    "cfffc5a549fa4bd5": {
+      "file": "app/src-tauri/android/native/NativeModeMemory.kt",
+      "literal": "包含标准模式的所有能力，更适合批量调用工具，并对结果进行筛选、整理、去重、统计或汇总的任务。"
+    },
+    "c176dfe4f2b95549": {
+      "file": "app/src-tauri/android/native/NativeModeMemory.kt",
+      "literal": "Agent 使用终端和图片读取工具，并支持上下文压缩，适合测试和对比其基础表现。"
+    },
+    "45ed2703fa31d6c7": {
+      "file": "app/src-tauri/android/native/NativeModeMemory.kt",
+      "literal": "用对话定制 DSH：让 Agent 编写插件，添加新功能或界面；也能组合工具和提示词，创建自己的模式。"
+    },
+    "bc2f56d09bebfd92": {
+      "file": "app/src-tauri/android/native/NativeModeMemory.kt",
+      "literal": "模式"
+    },
+    "8088d2e99aa35c0d": {
+      "file": "app/src-tauri/android/native/NativeQueue.kt",
+      "literal": "中继未就绪"
+    },
+    "82b2a454778623ab": {
+      "file": "app/src-tauri/android/native/NativeShell.kt",
+      "literal": "未捕获异常 ${thread.name}: ${error.javaClass.name}: ${error.message}\\n"
+    },
+    "6857f88f86121e5c": {
+      "file": "app/src-tauri/android/native/NativeShell.kt",
+      "literal": "中继起不来：${LineRelay.errorText().ifEmpty {"
+    },
+    "84f93ef143c4e2de": {
+      "file": "app/src-tauri/android/native/NativeShell.kt",
+      "literal": "中继端口被占用，本次缓存不复用"
+    },
+    "d9f13bf4c48b0967": {
+      "file": "app/src-tauri/android/native/NativeShell.kt",
+      "literal": "端口没送到：${text.take(80).ifEmpty { err?.message ?:"
+    },
+    "67118098852202f2": {
+      "file": "app/src-tauri/android/native/NativeShell.kt",
+      "literal": "打不开这条会话：${err.message ?:"
+    },
+    "9a1a5a17b9dfd298": {
+      "file": "app/src-tauri/android/native/NativeShell.kt",
+      "literal": "打不开这条会话：没拿到页面脚本"
+    },
+    "abe186a4acd15080": {
+      "file": "app/src-tauri/android/native/NativeShell.kt",
+      "literal": "桥没有返回内容"
+    },
+    "65879243555afca6": {
+      "file": "app/src-tauri/android/native/NativeShell.kt",
+      "literal": "读取失败：$failure"
+    },
+    "cdac430aa53d686c": {
+      "file": "app/src-tauri/android/native/NativeShell.kt",
+      "literal": "本页没有经过中继的请求"
+    },
+    "76c799bb613b0fa8": {
+      "file": "app/src-tauri/android/native/NativeShell.kt",
+      "literal": "经中继"
+    },
+    "6eef6e4526dafb6e": {
+      "file": "app/src-tauri/android/native/NativeShell.kt",
+      "literal": "读数解析失败"
+    },
+    "c3e64a53aaa7383a": {
+      "file": "app/src-tauri/android/native/NativeShell.kt",
+      "literal": "正在读取会话…（已 ${sec} 秒）"
+    },
+    "fe5f3bdda818c55f": {
+      "file": "app/src-tauri/android/native/NativeShell.kt",
+      "literal": "正在读取 ${r.name.ifBlank { r.id }}（${r.label} ${r.index}/${r.total}，已 ${sec} 秒）"
+    },
+    "ab0052ccdf3af174": {
+      "file": "app/src-tauri/android/native/NativeShell.kt",
+      "literal": "打不开这条会话"
+    },
+    "17f449fdb54ff036": {
+      "file": "app/src-tauri/android/native/NativeShell.kt",
+      "literal": "新建会话"
+    },
+    "8e2a67aea8152aac": {
+      "file": "app/src-tauri/android/native/NativeShell.kt",
+      "literal": "新建会话失败"
+    },
+    "b9c738963a0f25e8": {
+      "file": "app/src-tauri/android/native/NativeShell.kt",
+      "literal": "打不开这个链接"
+    },
+    "1d8b021388e79378": {
+      "file": "app/src-tauri/android/native/NativeShell.kt",
+      "literal": "选择浏览器打开更新链接"
+    },
+    "5273226e47b34b03": {
+      "file": "app/src-tauri/android/native/NativeShell.kt",
+      "literal": "下载服务不可用"
+    },
+    "fd5c809130eb16af": {
+      "file": "app/src-tauri/android/native/NativeShell.kt",
+      "literal": "会话产物"
+    },
+    "b3d696351ceeffba": {
+      "file": "app/src-tauri/android/native/NativeShell.kt",
+      "literal": "已开始下载：$safe"
+    },
+    "fa486acc6466d9ec": {
+      "file": "app/src-tauri/android/native/NativeShell.kt",
+      "literal": "下载失败：${e.message ?:"
+    },
+    "0d019c05d21ff166": {
+      "file": "app/src-tauri/android/native/NativeShell.kt",
+      "literal": "线路还没就绪，稍后再点"
+    },
+    "95bcdc56ea938939": {
+      "file": "app/src-tauri/android/native/NativeShell.kt",
+      "literal": "拉取失败"
+    },
+    "01989f872b490e59": {
+      "file": "app/src-tauri/android/native/NativeShell.kt",
+      "literal": "空回包"
+    },
+    "d457e78349f9cb11": {
+      "file": "app/src-tauri/android/native/NativeShell.kt",
+      "literal": "取 diff 失败"
+    },
+    "2c57d00a2619b2d6": {
+      "file": "app/src-tauri/android/native/NativeShell.kt",
+      "literal": "打不开文件：${obj?.optString("
+    },
+    "fdb00be50147e38e": {
+      "file": "app/src-tauri/android/native/NativeShell.kt",
+      "literal": "读取本地文件失败：本地副本不存在"
+    },
+    "315533cd0bff2fa4": {
+      "file": "app/src-tauri/android/native/NativeShell.kt",
+      "literal": "这个链接打不开："
+    },
+    "7305564f79ceb805": {
+      "file": "app/src-tauri/android/native/NativeShell.kt",
+      "literal": "桥接失败"
+    },
+    "d01db9a8d6662787": {
+      "file": "app/src-tauri/android/native/NativeShell.kt",
+      "literal": "更新清单没有返回"
+    },
+    "116ee734973e8207": {
+      "file": "app/src-tauri/android/native/NativeShell.kt",
+      "literal": "更新清单缺少版本信息"
+    },
+    "af4eeaa4d751a100": {
+      "file": "app/src-tauri/android/native/NativeShell.kt",
+      "literal": "先挑一台在线的电脑"
+    },
+    "6733a1f8541cb8f0": {
+      "file": "app/src-tauri/android/native/NativeShell.kt",
+      "literal": "改不动这台电脑的通知开关"
+    },
+    "1bc99193feb4d6ba": {
+      "file": "app/src-tauri/android/native/NativeShell.kt",
+      "literal": "切换模式失败"
+    },
+    "a6da7e7bf8625765": {
+      "file": "app/src-tauri/android/native/NativeShell.kt",
+      "literal": "这个宿主不支持切换方向"
+    },
+    "0386794c43b4cfd1": {
+      "file": "app/src-tauri/android/native/NativeShell.kt",
+      "literal": "rail: setMargin 请求 left=$left right=$right width=$targetWidth 当前 width=${start.width} 窗口宽=$windowW"
+    },
+    "b8f2b667a3757a83": {
+      "file": "app/src-tauri/android/native/NativeShell.kt",
+      "literal": "rail: 应用后 left=${cur?.leftMargin} width=${cur?.width} wv宽=${wv.width} 视口宽=$windowW"
+    },
+    "e8076c436b99cb59": {
+      "file": "app/src-tauri/android/native/NativeShell.kt",
+      "literal": "端口没到 Rust"
+    },
+    "8247844da8c09733": {
+      "file": "app/src-tauri/android/native/NativeShell.kt",
+      "literal": "· 中继未启用（"
+    },
+    "5432bed6e9e9ce21": {
+      "file": "app/src-tauri/android/native/NativeShell.kt",
+      "literal": "打开侧边栏"
+    },
+    "4ab97f67d12a04a9": {
+      "file": "app/src-tauri/android/native/NativeShell.kt",
+      "literal": "展开侧边栏"
+    },
+    "c16904cce8e8cf08": {
+      "file": "app/src-tauri/android/native/NativeShell.kt",
+      "literal": "收起侧边栏"
+    },
+    "c4debde80684c4e2": {
+      "file": "app/src-tauri/android/native/NativeShell.kt",
+      "literal": "打开左侧边栏"
+    },
+    "97a69780abcc28f4": {
+      "file": "app/src-tauri/android/native/NativeShell.kt",
+      "literal": "收起左侧边栏"
+    },
+    "42b659eb49dbe0ea": {
+      "file": "app/src-tauri/android/native/NativeShell.kt",
+      "literal": "收起右侧边栏"
+    },
+    "05f667262ff84a91": {
+      "file": "app/src-tauri/android/native/NativeShell.kt",
+      "literal": "收起右侧栏"
+    },
+    "619f131f1268e4f7": {
+      "file": "app/src-tauri/android/native/NativeShell.kt",
+      "literal": "打开右侧边栏"
+    },
+    "db543341528c5fff": {
+      "file": "app/src-tauri/android/native/NativeShell.kt",
+      "literal": "展开右侧栏"
+    },
+    "922aca17d302ba1b": {
+      "file": "app/src-tauri/android/native/NativeShell.kt",
+      "literal": "打开右侧栏"
+    },
+    "bd7301198d7973d8": {
+      "file": "app/src-tauri/android/native/NativeStreamClient.kt",
+      "literal": "中继未就绪"
+    },
+    "f03d9b260b3800a1": {
+      "file": "app/src-tauri/android/native/NotifySettingsView.kt",
+      "literal": "通知"
+    },
+    "d56a622682d8954a": {
+      "file": "app/src-tauri/android/native/NotifySettingsView.kt",
+      "literal": "允许通知"
+    },
+    "69ac6e9db265165e": {
+      "file": "app/src-tauri/android/native/NotifySettingsView.kt",
+      "literal": "已允许"
+    },
+    "9fec2881a3e606a2": {
+      "file": "app/src-tauri/android/native/NotifySettingsView.kt",
+      "literal": "未允许 · 去设置"
+    },
+    "81d6f579a3c38a62": {
+      "file": "app/src-tauri/android/native/NotifySettingsView.kt",
+      "literal": "实时活动"
+    },
+    "f9c2a624304f292a": {
+      "file": "app/src-tauri/android/native/NotifySettingsView.kt",
+      "literal": "未设置"
+    },
+    "7454c2cb852eeafc": {
+      "file": "app/src-tauri/android/native/NotifySettingsView.kt",
+      "literal": "通知类别"
+    },
+    "4e5bf1277fbc410d": {
+      "file": "app/src-tauri/android/native/NotifySettingsView.kt",
+      "literal": "$label 已${if (next)"
+    },
+    "8945fb0a306e6edd": {
+      "file": "app/src-tauri/android/native/NotifySettingsView.kt",
+      "literal": "系统通知类别"
+    },
+    "fed1b4f0f5aa2e80": {
+      "file": "app/src-tauri/android/native/NotifySettingsView.kt",
+      "literal": "逐类静音 · 去设置"
+    },
+    "7a03e6ee44a555d1": {
+      "file": "app/src-tauri/android/native/NotifySettingsView.kt",
+      "literal": "后台运行"
+    },
+    "04bf1feba848d395": {
+      "file": "app/src-tauri/android/native/NotifySettingsView.kt",
+      "literal": "省电策略"
+    },
+    "71cab7d1c89b58f6": {
+      "file": "app/src-tauri/android/native/NotifySettingsView.kt",
+      "literal": "无限制"
+    },
+    "9fb310bf3d7e9fab": {
+      "file": "app/src-tauri/android/native/NotifySettingsView.kt",
+      "literal": "未设为无限制 · 去设置"
+    },
+    "977bdc78d6f9dfe1": {
+      "file": "app/src-tauri/android/native/NotifySettingsView.kt",
+      "literal": "系统后台限制"
+    },
+    "4cc8b5e4b8d8ea87": {
+      "file": "app/src-tauri/android/native/NotifySettingsView.kt",
+      "literal": "已限制 · 去设置"
+    },
+    "2525e965157fc79e": {
+      "file": "app/src-tauri/android/native/NotifySettingsView.kt",
+      "literal": "正常"
+    },
+    "3568f49324fbb9c4": {
+      "file": "app/src-tauri/android/native/NotifySettingsView.kt",
+      "literal": "在打开的系统页里选「省电策略 / 电池」改成「无限制」。\\n"
+    },
+    "c4cd769f3c5a6b71": {
+      "file": "app/src-tauri/android/native/NotifySettingsView.kt",
+      "literal": "小米、OPPO 等系统安装后默认关掉「悬浮通知」和「锁屏显示」，这是系统对新应用的默认值，不是 App 的设置。"
+    },
+    "1b862146cbf420e5": {
+      "file": "app/src-tauri/android/native/NotifySettingsView.kt",
+      "literal": "返回"
+    },
+    "7f6ce151c0affa99": {
+      "file": "app/src-tauri/android/native/NotifySettingsView.kt",
+      "literal": "通知与权限"
+    },
+    "6665d777fd9da3f7": {
+      "file": "app/src-tauri/android/native/NotifySettingsView.kt",
+      "literal": "开"
+    },
+    "e1343c956fec12f9": {
+      "file": "app/src-tauri/android/native/NotifySettingsView.kt",
+      "literal": "关"
+    },
+    "fab264de349921f1": {
+      "file": "app/src-tauri/android/native/NotifySettingsView.kt",
+      "literal": "等你回答"
+    },
+    "23f8617ad0a8630d": {
+      "file": "app/src-tauri/android/native/NotifySettingsView.kt",
+      "literal": "计划评审"
+    },
+    "91fcbf72473a22a9": {
+      "file": "app/src-tauri/android/native/NotifySettingsView.kt",
+      "literal": "待审批"
+    },
+    "041dd755588e30b0": {
+      "file": "app/src-tauri/android/native/NotifySettingsView.kt",
+      "literal": "任务完成"
+    },
+    "fb0e905cca6fafc6": {
+      "file": "app/src-tauri/android/native/NotifySettingsView.kt",
+      "literal": "任务失败"
+    },
+    "a2c591169e05857e": {
+      "file": "app/src-tauri/android/native/NotifySettingsView.kt",
+      "literal": "重要，可弹横幅·锁屏跟随系统"
+    },
+    "c587cf5fd38d8227": {
+      "file": "app/src-tauri/android/native/NotifySettingsView.kt",
+      "literal": "低，不打扰"
+    },
+    "f6761d2e1c37fa4a": {
+      "file": "app/src-tauri/android/native/NotifyStatus.kt",
+      "literal": "未设置（首次通知时创建）"
+    },
+    "8027092deccb4052": {
+      "file": "app/src-tauri/android/native/NotifyStatus.kt",
+      "literal": "已关闭"
+    },
+    "7e81d8f7103492f2": {
+      "file": "app/src-tauri/android/native/NotifyStatus.kt",
+      "literal": "低，不打扰"
+    },
+    "99c52a1d44c6fa87": {
+      "file": "app/src-tauri/android/native/NotifyStatus.kt",
+      "literal": "默认，进通知栏"
+    },
+    "8ed76a569c1ef319": {
+      "file": "app/src-tauri/android/native/NotifyStatus.kt",
+      "literal": "重要，可弹横幅"
+    },
+    "5e96749e894bb3e7": {
+      "file": "app/src-tauri/android/native/NotifyStatus.kt",
+      "literal": "·锁屏跟随系统"
+    },
+    "7c2b1b64b2b9172c": {
+      "file": "app/src-tauri/android/native/NotifyStatus.kt",
+      "literal": "跳转系统页失败，兜底也失败: ${t.message} / ${ignored.message}"
+    },
+    "2443193f236d692c": {
+      "file": "app/src-tauri/android/native/OpenProgressOverlay.kt",
+      "literal": "正在打开"
+    },
+    "57be9512d42db102": {
+      "file": "app/src-tauri/android/native/OpenProgressOverlay.kt",
+      "literal": "另一台电脑"
+    },
+    "098e99e089406d39": {
+      "file": "app/src-tauri/android/native/OpenProgressOverlay.kt",
+      "literal": "已用 0 ms"
+    },
+    "d151c8258c522728": {
+      "file": "app/src-tauri/android/native/OpenProgressOverlay.kt",
+      "literal": "已用 ${millis(now - startedAt)}"
+    },
+    "a67b451fe31aaad0": {
+      "file": "app/src-tauri/android/native/Pairing.kt",
+      "literal": "我的电脑"
+    },
+    "1c37fdac9483edb8": {
+      "file": "app/src-tauri/android/native/PluginCache.kt",
+      "literal": "空"
+    },
+    "28390ed4518369ae": {
+      "file": "app/src-tauri/android/native/PluginCache.kt",
+      "literal": "今天更新"
+    },
+    "8c32a4174de5560a": {
+      "file": "app/src-tauri/android/native/PluginCache.kt",
+      "literal": "昨天更新"
+    },
+    "b9c37faad83fec9d": {
+      "file": "app/src-tauri/android/native/PluginCache.kt",
+      "literal": "${days} 天前更新"
+    },
+    "57beac205eea258c": {
+      "file": "app/src-tauri/android/native/PluginCache.kt",
+      "literal": "插件包全来自本地缓存"
+    },
+    "6346b2ce369ab400": {
+      "file": "app/src-tauri/android/native/PluginCache.kt",
+      "literal": "插件包 ${hits} 次全命中缓存"
+    },
+    "af3d1300872c3838": {
+      "file": "app/src-tauri/android/native/PluginCache.kt",
+      "literal": "插件包 下载 ${mb(fetchedBytes)}，命中 ${hits} 次"
+    },
+    "5c1d6e7a6162f5ff": {
+      "file": "app/src-tauri/android/native/PluginCache.kt",
+      "literal": "${all.size / 2} 个 · ${mb(bytes)}"
+    },
+    "9317a109dd03184a": {
+      "file": "app/src-tauri/android/native/PluginCache.kt",
+      "literal": "没有机器标识，未清空"
+    },
+    "1dcdc2c67e8079f4": {
+      "file": "app/src-tauri/android/native/PluginCache.kt",
+      "literal": "缓存目录未就绪"
+    },
+    "f6dfcecd0b50d0a3": {
+      "file": "app/src-tauri/android/native/PluginCache.kt",
+      "literal": "已清掉「$machine」的插件包 $count 个（${mb(bytes)}）"
+    },
+    "efb18201dc741186": {
+      "file": "app/src-tauri/android/native/PluginCache.kt",
+      "literal": "「$machine」没有插件缓存"
+    },
+    "2f1d1525283f805d": {
+      "file": "app/src-tauri/android/native/PluginCache.kt",
+      "literal": "没有未归属的插件缓存"
+    },
+    "547c2cd6a722b247": {
+      "file": "app/src-tauri/android/native/PluginCache.kt",
+      "literal": "已清空 $count 个未归属条目（${mb(bytes)}）"
+    },
+    "f5b129f969befb08": {
+      "file": "app/src-tauri/android/native/PluginCache.kt",
+      "literal": "已清空 $count 个条目（${mb(bytes)}）"
+    },
+    "d6545bcc13f16fd8": {
+      "file": "app/src-tauri/android/native/QueueDockView.kt",
+      "literal": "0 条排队消息"
+    },
+    "43c9e63f5fa6806c": {
+      "file": "app/src-tauri/android/native/QueueDockView.kt",
+      "literal": "条排队消息"
+    },
+    "01f4dda3f275ad33": {
+      "file": "app/src-tauri/android/native/QueueDockView.kt",
+      "literal": "保存排队消息"
+    },
+    "02de3d651341faf2": {
+      "file": "app/src-tauri/android/native/QueueDockView.kt",
+      "literal": "取消编辑"
+    },
+    "f18457db7356a344": {
+      "file": "app/src-tauri/android/native/QueueDockView.kt",
+      "literal": "图片消息"
+    },
+    "8eef2ee9bc174905": {
+      "file": "app/src-tauri/android/native/QueueDockView.kt",
+      "literal": "编辑排队消息"
+    },
+    "8a451ba3b8b37883": {
+      "file": "app/src-tauri/android/native/QueueDockView.kt",
+      "literal": "删除排队消息"
+    },
+    "f1954acfa3a14690": {
+      "file": "app/src-tauri/android/native/QueueDockView.kt",
+      "literal": "插话发送"
+    },
+    "d16e2c5379ce1883": {
+      "file": "app/src-tauri/android/native/QueueDockView.kt",
+      "literal": "排队消息图片"
+    },
+    "be7fa1dcfb73bfdb": {
+      "file": "app/src-tauri/android/native/ReadRender.kt",
+      "literal": "… 其余"
+    },
+    "ab3ea6cb284c3934": {
+      "file": "app/src-tauri/android/native/ReadRender.kt",
+      "literal": "行\\n"
+    },
+    "5b5c1015e9cbc22b": {
+      "file": "app/src-tauri/android/native/ResidentWebViewPool.kt",
+      "literal": "renderer 进程被回收（crash=$crashed），这一槽已作废，下次切到会重载"
+    },
+    "373b0392c24c8a53": {
+      "file": "app/src-tauri/android/native/RightDrawerView.kt",
+      "literal": "还没有积分数据。页面没有发布 __DCC_CREDITS__。"
+    },
+    "fb5b0bdaf8dd0fe2": {
+      "file": "app/src-tauri/android/native/RightDrawerView.kt",
+      "literal": "正在读取积分…"
+    },
+    "79ba4b6f7313bac0": {
+      "file": "app/src-tauri/android/native/RightDrawerView.kt",
+      "literal": "还没有读到积分数据。"
+    },
+    "78b54f0494f4be25": {
+      "file": "app/src-tauri/android/native/RightDrawerView.kt",
+      "literal": "环境"
+    },
+    "3ead049f7b059fbf": {
+      "file": "app/src-tauri/android/native/RightDrawerView.kt",
+      "literal": "机器"
+    },
+    "877fee613a173e8f": {
+      "file": "app/src-tauri/android/native/RightDrawerView.kt",
+      "literal": "本机"
+    },
+    "f295acc6a997b8a3": {
+      "file": "app/src-tauri/android/native/RightDrawerView.kt",
+      "literal": "模式"
+    },
+    "88d1785319847726": {
+      "file": "app/src-tauri/android/native/RightDrawerView.kt",
+      "literal": "项目"
+    },
+    "f580a91022037774": {
+      "file": "app/src-tauri/android/native/RightDrawerView.kt",
+      "literal": "（游离 HEAD）"
+    },
+    "c5712d4f4bd8e80e": {
+      "file": "app/src-tauri/android/native/RightDrawerView.kt",
+      "literal": "分支"
+    },
+    "bd9e58c62694d42f": {
+      "file": "app/src-tauri/android/native/RightDrawerView.kt",
+      "literal": "本地变更"
+    },
+    "1d18bdbe7f3f9b6a": {
+      "file": "app/src-tauri/android/native/RightDrawerView.kt",
+      "literal": "$total 个文件"
+    },
+    "74b0e7d971c1846b": {
+      "file": "app/src-tauri/android/native/RightDrawerView.kt",
+      "literal": "已暂存"
+    },
+    "5ef379143c7f07cb": {
+      "file": "app/src-tauri/android/native/RightDrawerView.kt",
+      "literal": "无"
+    },
+    "ddf29d79fe04d02c": {
+      "file": "app/src-tauri/android/native/RightDrawerView.kt",
+      "literal": "变更"
+    },
+    "2143911d0bf015f3": {
+      "file": "app/src-tauri/android/native/RightDrawerView.kt",
+      "literal": "每组只显示前 50 项，还有更多改动"
+    },
+    "d082d4a3ccb7d159": {
+      "file": "app/src-tauri/android/native/RightDrawerView.kt",
+      "literal": "${cur.artifacts.size} 项"
+    },
+    "99b6007f2191cd9e": {
+      "file": "app/src-tauri/android/native/RightDrawerView.kt",
+      "literal": "会话产物"
+    },
+    "e124c94fd610aef3": {
+      "file": "app/src-tauri/android/native/RightDrawerView.kt",
+      "literal": "暂无产物"
+    },
+    "bb164fb74c12021c": {
+      "file": "app/src-tauri/android/native/RightDrawerView.kt",
+      "literal": "积分"
+    },
+    "cde48704d84bc195": {
+      "file": "app/src-tauri/android/native/RightDrawerView.kt",
+      "literal": "$groupCount 渠道"
+    },
+    "129175fa70802971": {
+      "file": "app/src-tauri/android/native/RightDrawerView.kt",
+      "literal": "没有可显示的账号"
+    },
+    "85a81005dfe5c1e1": {
+      "file": "app/src-tauri/android/native/RightDrawerView.kt",
+      "literal": "产物"
+    },
+    "dd0763cd42904a18": {
+      "file": "app/src-tauri/android/native/RightDrawerView.kt",
+      "literal": "交付"
+    },
+    "46dc36ef72785da8": {
+      "file": "app/src-tauri/android/native/RightDrawerView.kt",
+      "literal": "改动 +${a.added} −${a.deleted}"
+    },
+    "e0a303b99b22bb31": {
+      "file": "app/src-tauri/android/native/RightDrawerView.kt",
+      "literal": "改动"
+    },
+    "0e300e1862100db3": {
+      "file": "app/src-tauri/android/native/RightDrawerView.kt",
+      "literal": "总积分"
+    },
+    "d5f3866faf486b5a": {
+      "file": "app/src-tauri/android/native/RightDrawerView.kt",
+      "literal": "临期"
+    },
+    "d94127d75de7c9ac": {
+      "file": "app/src-tauri/android/native/RightDrawerView.kt",
+      "literal": "限流"
+    },
+    "f855c56444cb7aba": {
+      "file": "app/src-tauri/android/native/RightDrawerView.kt",
+      "literal": "$limited 个"
+    },
+    "d6f9efd55a38a626": {
+      "file": "app/src-tauri/android/native/RightDrawerView.kt",
+      "literal": "未命名渠道"
+    },
+    "6110a389ef4eb820": {
+      "file": "app/src-tauri/android/native/RightDrawerView.kt",
+      "literal": "账号"
+    },
+    "6eb2ffd1e75f9a0c": {
+      "file": "app/src-tauri/android/native/RightDrawerView.kt",
+      "literal": "OpenCode Go 额度"
+    },
+    "b6ebc6f57ce48fd1": {
+      "file": "app/src-tauri/android/native/RightDrawerView.kt",
+      "literal": "月度额度已用 $pct%"
+    },
+    "33ca01fde74d6349": {
+      "file": "app/src-tauri/android/native/RightDrawerView.kt",
+      "literal": "正在读取环境…"
+    },
+    "a2ebc80d16ef3cd9": {
+      "file": "app/src-tauri/android/native/RightDrawerView.kt",
+      "literal": "还没有读到环境数据"
+    },
+    "bab255fd8044180f": {
+      "file": "app/src-tauri/android/native/RightDrawerView.kt",
+      "literal": "正在读取会话产物…"
+    },
+    "cc7478cc5ac608de": {
+      "file": "app/src-tauri/android/native/RightDrawerView.kt",
+      "literal": "还没有读到产物数据"
+    },
+    "707f49a1a37b9ba0": {
+      "file": "app/src-tauri/android/native/RightDrawerView.kt",
+      "literal": "还没有积分数据"
+    },
+    "66b12363eab9f87d": {
+      "file": "app/src-tauri/android/native/SessionLedger.kt",
+      "literal": "未命名会话"
+    },
+    "4481083d7e49dd5f": {
+      "file": "app/src-tauri/android/native/SessionLedger.kt",
+      "literal": "$host · 等你回答"
+    },
+    "c63941f16ed9c2f8": {
+      "file": "app/src-tauri/android/native/SessionLedger.kt",
+      "literal": "$host · 计划评审"
+    },
+    "8d76400c31e15bb1": {
+      "file": "app/src-tauri/android/native/SessionLedger.kt",
+      "literal": "$host · 待审批"
+    },
+    "7a6a1a9614018e12": {
+      "file": "app/src-tauri/android/native/SessionLedger.kt",
+      "literal": "$host · 任务失败"
+    },
+    "383b3fd09083da9f": {
+      "file": "app/src-tauri/android/native/SessionLedger.kt",
+      "literal": "$host · 任务完成"
+    },
+    "e70ecf9004de8026": {
+      "file": "app/src-tauri/android/native/SessionLedger.kt",
+      "literal": "$title：跑完了，点开看结果"
+    },
+    "ea9d72420c5c557e": {
+      "file": "app/src-tauri/android/native/SessionNoticeDialog.kt",
+      "literal": "需要你回答"
+    },
+    "4ecbd5e58ae43023": {
+      "file": "app/src-tauri/android/native/SessionNoticeDialog.kt",
+      "literal": "计划待确认"
+    },
+    "6404388e54973069": {
+      "file": "app/src-tauri/android/native/SessionNoticeDialog.kt",
+      "literal": "等待审批"
+    },
+    "a25e44f49d4abe2f": {
+      "file": "app/src-tauri/android/native/SessionNoticeDialog.kt",
+      "literal": "任务已完成"
+    },
+    "984c0537d7f6965d": {
+      "file": "app/src-tauri/android/native/SessionNoticeDialog.kt",
+      "literal": "任务失败"
+    },
+    "3cf1da363dc51414": {
+      "file": "app/src-tauri/android/native/SessionNoticeDialog.kt",
+      "literal": "它停下来等你的答复。"
+    },
+    "24f12f4590faf0da": {
+      "file": "app/src-tauri/android/native/SessionNoticeDialog.kt",
+      "literal": "跑完了，结果还没看过。"
+    },
+    "d00f1e7fc9f92f7e": {
+      "file": "app/src-tauri/android/native/SessionNoticeDialog.kt",
+      "literal": "上一轮任务没有跑完。"
+    },
+    "4e02c8bb85c7d64c": {
+      "file": "app/src-tauri/android/native/SessionNoticeDialog.kt",
+      "literal": "去回答"
+    },
+    "78df4a10a34da3d5": {
+      "file": "app/src-tauri/android/native/SessionNoticeDialog.kt",
+      "literal": "去确认"
+    },
+    "724e309bb1e144e0": {
+      "file": "app/src-tauri/android/native/SessionNoticeDialog.kt",
+      "literal": "去处理"
+    },
+    "6d9d0131dcbd28f4": {
+      "file": "app/src-tauri/android/native/SessionNoticeDialog.kt",
+      "literal": "看结果"
+    },
+    "5048f8299034d889": {
+      "file": "app/src-tauri/android/native/SessionNoticeDialog.kt",
+      "literal": "查看详情"
+    },
+    "98338f4739e7b1eb": {
+      "file": "app/src-tauri/android/native/SessionNoticeDialog.kt",
+      "literal": "忽略"
+    },
+    "d0a9d69d2e432c13": {
+      "file": "app/src-tauri/android/native/SessionNoticeDialog.kt",
+      "literal": "刚刚"
+    },
+    "faff36305d0e0c26": {
+      "file": "app/src-tauri/android/native/SessionNoticeDialog.kt",
+      "literal": "$minutes 分钟前"
+    },
+    "210195d0d91030b8": {
+      "file": "app/src-tauri/android/native/SessionNoticeDialog.kt",
+      "literal": "$hours 小时前"
+    },
+    "3dab4ebe4654939a": {
+      "file": "app/src-tauri/android/native/SessionNoticeDialog.kt",
+      "literal": "${hours / 24L} 天前"
+    },
+    "eac9383313c352e7": {
+      "file": "app/src-tauri/android/native/SessionStore.kt",
+      "literal": "没有机器标识，未清空"
+    },
+    "8d0e097013a83649": {
+      "file": "app/src-tauri/android/native/SessionStore.kt",
+      "literal": "已清空「$dirName」的会话数据"
+    },
+    "121a4111ca634c65": {
+      "file": "app/src-tauri/android/native/SessionStore.kt",
+      "literal": "已清空「$id」的会话数据"
+    },
+    "2d1b3132b28f4a1e": {
+      "file": "app/src-tauri/android/native/SettingsView.kt",
+      "literal": "返回"
+    },
+    "65022ba01df4b155": {
+      "file": "app/src-tauri/android/native/SettingsView.kt",
+      "literal": "添加电脑"
+    },
+    "f624148835546b67": {
+      "file": "app/src-tauri/android/native/SettingsView.kt",
+      "literal": "设置"
+    },
+    "cd48c19cd7e97211": {
+      "file": "app/src-tauri/android/native/SettingsView.kt",
+      "literal": "我的电脑"
+    },
+    "78383aaa5950bb15": {
+      "file": "app/src-tauri/android/native/SettingsView.kt",
+      "literal": "管理远程连接与本机设置"
+    },
+    "f58ded854da38775": {
+      "file": "app/src-tauri/android/native/SettingsView.kt",
+      "literal": "＋ 添加电脑"
+    },
+    "bddf64bf7ee5d47c": {
+      "file": "app/src-tauri/android/native/SettingsView.kt",
+      "literal": "应用"
+    },
+    "60771f8c8db9c29c": {
+      "file": "app/src-tauri/android/native/SettingsView.kt",
+      "literal": "检查更新"
+    },
+    "3157cd5675caba70": {
+      "file": "app/src-tauri/android/native/SettingsView.kt",
+      "literal": "正在检查更新…"
+    },
+    "3e8924f6eed4e8bb": {
+      "file": "app/src-tauri/android/native/SettingsView.kt",
+      "literal": "检查失败：${result.error.ifEmpty {"
+    },
+    "ec945002f15944e7": {
+      "file": "app/src-tauri/android/native/SettingsView.kt",
+      "literal": "已是最新版本"
+    },
+    "668feb6b86a66d0b": {
+      "file": "app/src-tauri/android/native/SettingsView.kt",
+      "literal": "主题色"
+    },
+    "10c655abe30c4c4a": {
+      "file": "app/src-tauri/android/native/SettingsView.kt",
+      "literal": "清除缓存"
+    },
+    "69f413fc7335c91e": {
+      "file": "app/src-tauri/android/native/SettingsView.kt",
+      "literal": "按电脑查看"
+    },
+    "195fe63d3c1740f8": {
+      "file": "app/src-tauri/android/native/SettingsView.kt",
+      "literal": "安全与诊断"
+    },
+    "f281fe791cfe28f4": {
+      "file": "app/src-tauri/android/native/SettingsView.kt",
+      "literal": "通知与权限"
+    },
+    "acda156f70e3459d": {
+      "file": "app/src-tauri/android/native/SettingsView.kt",
+      "literal": "查看"
+    },
+    "8ce7857a49802207": {
+      "file": "app/src-tauri/android/native/SettingsView.kt",
+      "literal": "诊断日志"
+    },
+    "b75033f5f79dd832": {
+      "file": "app/src-tauri/android/native/SettingsView.kt",
+      "literal": "崩溃记录"
+    },
+    "152c16363452b5ab": {
+      "file": "app/src-tauri/android/native/SettingsView.kt",
+      "literal": "${servers.size} 台"
+    },
+    "4bd8406c7fe8db65": {
+      "file": "app/src-tauri/android/native/SettingsView.kt",
+      "literal": "未命名电脑"
+    },
+    "5f73969f2056ffc6": {
+      "file": "app/src-tauri/android/native/SettingsView.kt",
+      "literal": "在线"
+    },
+    "1cc13ab1ff705aae": {
+      "file": "app/src-tauri/android/native/SettingsView.kt",
+      "literal": "离线"
+    },
+    "3662420e15639397": {
+      "file": "app/src-tauri/android/native/SettingsView.kt",
+      "literal": "内网"
+    },
+    "928ad4a3559978f4": {
+      "file": "app/src-tauri/android/native/SettingsView.kt",
+      "literal": "中转"
+    },
+    "6598cb04a5b85dbe": {
+      "file": "app/src-tauri/android/native/SettingsView.kt",
+      "literal": "编辑"
+    },
+    "18e5418cd15f1f1d": {
+      "file": "app/src-tauri/android/native/SettingsView.kt",
+      "literal": "删除"
+    },
+    "1eb37b97788b069c": {
+      "file": "app/src-tauri/android/native/SettingsView.kt",
+      "literal": "还没有添加电脑"
+    },
+    "322f5a062b9e35ce": {
+      "file": "app/src-tauri/android/native/SettingsView.kt",
+      "literal": "点右上角 ＋ 添加，或从电脑上的 dsh-pocket 设置页扫码"
+    },
+    "b62377db3c33c469": {
+      "file": "app/src-tauri/android/native/SettingsView.kt",
+      "literal": "未填写"
+    },
+    "afdd4eda13168bb6": {
+      "file": "app/src-tauri/android/native/SettingsView.kt",
+      "literal": "不通"
+    },
+    "84fa5aa0a8e8837c": {
+      "file": "app/src-tauri/android/native/SettingsView.kt",
+      "literal": "自动"
+    },
+    "bf7db28e7fe688db": {
+      "file": "app/src-tauri/android/native/SettingsView.kt",
+      "literal": "陶土"
+    },
+    "0476d514eedf9cb3": {
+      "file": "app/src-tauri/android/native/SettingsView.kt",
+      "literal": "已开"
+    },
+    "3a3b89c57ba2ac3e": {
+      "file": "app/src-tauri/android/native/SettingsView.kt",
+      "literal": "已关"
+    },
+    "34d9b74639d81572": {
+      "file": "app/src-tauri/android/native/SettingsView.kt",
+      "literal": "删除这台电脑？"
+    },
+    "6a1d869573a50276": {
+      "file": "app/src-tauri/android/native/SettingsView.kt",
+      "literal": "只从这台手机的地址簿里移除「${server.name.ifEmpty {"
+    },
+    "b05518bd0e89d09b": {
+      "file": "app/src-tauri/android/native/SettingsView.kt",
+      "literal": "}}」，电脑上的设置不动。"
+    },
+    "d54ae5ecaa2da097": {
+      "file": "app/src-tauri/android/native/SettingsView.kt",
+      "literal": "取消"
+    },
+    "75c7da692d2cd314": {
+      "file": "app/src-tauri/android/native/TableViewerView.kt",
+      "literal": "表格"
+    },
+    "a9bb2b538fedfc73": {
+      "file": "app/src-tauri/android/native/TableViewerView.kt",
+      "literal": "复制"
+    },
+    "0e5a7480f114acb2": {
+      "file": "app/src-tauri/android/native/TableViewerView.kt",
+      "literal": "导出 CSV"
+    },
+    "9a178edb3848598f": {
+      "file": "app/src-tauri/android/native/TableViewerView.kt",
+      "literal": "关闭"
+    },
+    "3ad17d789cd7835e": {
+      "file": "app/src-tauri/android/native/TableViewerView.kt",
+      "literal": "已复制表格"
+    },
+    "60b2cd84c1413ddb": {
+      "file": "app/src-tauri/android/native/TableViewerView.kt",
+      "literal": "导出 CSV 需要 Android 10 或更高版本"
+    },
+    "73099c5af4dde7ff": {
+      "file": "app/src-tauri/android/native/TableViewerView.kt",
+      "literal": "导出失败：无法创建文件"
+    },
+    "93fd5f38d3f0a557": {
+      "file": "app/src-tauri/android/native/TableViewerView.kt",
+      "literal": "已导出到下载目录：$name"
+    },
+    "9a80cc2a0d75dd2e": {
+      "file": "app/src-tauri/android/native/TableViewerView.kt",
+      "literal": "导出失败：${e.message ?:"
+    },
+    "6e70ee5dadfc377a": {
+      "file": "app/src-tauri/android/native/TailcatBridge.kt",
+      "literal": "缺少 tc 地址"
+    },
+    "259654bec2af378f": {
+      "file": "app/src-tauri/android/native/ThemeColorDialog.kt",
+      "literal": "主题色"
+    },
+    "3a55cedd20602548": {
+      "file": "app/src-tauri/android/native/ThemeColorDialog.kt",
+      "literal": "潘通年度色"
+    },
+    "f0c589ba38680046": {
+      "file": "app/src-tauri/android/native/ThemeColorDialog.kt",
+      "literal": "色值无效，请填 #RGB 或 #RRGGBB（如 #3B5BDB）"
+    },
+    "a3c16a289fb8ffb1": {
+      "file": "app/src-tauri/android/native/ThemeColorDialog.kt",
+      "literal": "恢复默认"
+    },
+    "e87e48e62440b6b4": {
+      "file": "app/src-tauri/android/native/ThemeColorDialog.kt",
+      "literal": "取消"
+    },
+    "9f72b6c0f596e322": {
+      "file": "app/src-tauri/android/native/ThemeColorDialog.kt",
+      "literal": "保存"
+    },
+    "87d2990577ef69c8": {
+      "file": "app/src-tauri/android/native/ThemeColorPrefs.kt",
+      "literal": "陶土"
+    },
+    "719e442686db6ef0": {
+      "file": "app/src-tauri/android/native/ThemeColorPrefs.kt",
+      "literal": "靛蓝"
+    },
+    "0c73f2044049c42f": {
+      "file": "app/src-tauri/android/native/ThemeColorPrefs.kt",
+      "literal": "松绿"
+    },
+    "592fa61e283b9a5f": {
+      "file": "app/src-tauri/android/native/ThemeColorPrefs.kt",
+      "literal": "紫罗兰"
+    },
+    "0c0351669fe0636c": {
+      "file": "app/src-tauri/android/native/ThemeColorPrefs.kt",
+      "literal": "玫红"
+    },
+    "c00fffad3c7c63e3": {
+      "file": "app/src-tauri/android/native/ThemeColorPrefs.kt",
+      "literal": "2026 Cloud Dancer 云上舞白"
+    },
+    "618c1b60cdf50175": {
+      "file": "app/src-tauri/android/native/ThemeColorPrefs.kt",
+      "literal": "2025 Mocha Mousse 摩卡慕斯"
+    },
+    "a487329b66b4d73c": {
+      "file": "app/src-tauri/android/native/ThemeColorPrefs.kt",
+      "literal": "2024 Peach Fuzz 柔和桃"
+    },
+    "3af3ec189fb6de1a": {
+      "file": "app/src-tauri/android/native/ThemeColorPrefs.kt",
+      "literal": "2023 Viva Magenta 非凡洋红"
+    },
+    "2dafcfa5647f463d": {
+      "file": "app/src-tauri/android/native/ThemeColorPrefs.kt",
+      "literal": "2022 Very Peri 长春花蓝"
+    },
+    "d61351b704623256": {
+      "file": "app/src-tauri/android/native/ThemeColorPrefs.kt",
+      "literal": "2021 Illuminating 明亮黄"
+    },
+    "c0ab2bbc01c6e7ae": {
+      "file": "app/src-tauri/android/native/ThemeColorPrefs.kt",
+      "literal": "2021 Ultimate Gray 极致灰"
+    },
+    "2dfad0b63c8bdcd2": {
+      "file": "app/src-tauri/android/native/ThemeColorPrefs.kt",
+      "literal": "2020 Classic Blue 经典蓝"
+    },
+    "2a2e29683fa348a2": {
+      "file": "app/src-tauri/android/native/ThemeColorPrefs.kt",
+      "literal": "2019 Living Coral 活珊瑚橘"
+    },
+    "ded18e1b958973c6": {
+      "file": "app/src-tauri/android/native/ThemeColorPrefs.kt",
+      "literal": "2018 Ultra Violet 紫外光"
+    },
+    "000f36e32735813f": {
+      "file": "app/src-tauri/android/native/ThemeColorPrefs.kt",
+      "literal": "2017 Greenery 草木绿"
+    },
+    "66ae7d3048b47b9a": {
+      "file": "app/src-tauri/android/native/ThemeColorPrefs.kt",
+      "literal": "2016 Rose Quartz 水晶粉"
+    },
+    "a7f0bc150301f754": {
+      "file": "app/src-tauri/android/native/ThemeColorPrefs.kt",
+      "literal": "2016 Serenity 宁静蓝"
+    },
+    "ab8965efd89f41c5": {
+      "file": "app/src-tauri/android/native/ThemeColorPrefs.kt",
+      "literal": "2015 Marsala 玛萨拉酒红"
+    },
+    "453dbdd7e2ee76d3": {
+      "file": "app/src-tauri/android/native/ThemeColorPrefs.kt",
+      "literal": "2014 Radiant Orchid 璀璨紫兰花"
+    },
+    "c952837767d80b9c": {
+      "file": "app/src-tauri/android/native/ThemeColorPrefs.kt",
+      "literal": "2013 Emerald 翡翠绿"
+    },
+    "d0cf6c917d6511e3": {
+      "file": "app/src-tauri/android/native/ThemeColorPrefs.kt",
+      "literal": "2012 Tangerine Tango 探戈橘"
+    },
+    "5385d9e6df3295ad": {
+      "file": "app/src-tauri/android/native/ThemeColorPrefs.kt",
+      "literal": "2011 Honeysuckle 忍冬红"
+    },
+    "207cb903ed8f43f2": {
+      "file": "app/src-tauri/android/native/ThemeColorPrefs.kt",
+      "literal": "2010 Turquoise 绿松石"
+    },
+    "52639e3229073f71": {
+      "file": "app/src-tauri/android/native/ThemeColorPrefs.kt",
+      "literal": "2009 Mimosa 含羞草黄"
+    },
+    "342ca9f3d1099b6e": {
+      "file": "app/src-tauri/android/native/ThemeColorPrefs.kt",
+      "literal": "2008 Blue Iris 蓝鸢尾"
+    },
+    "a2cc4958d1778a4d": {
+      "file": "app/src-tauri/android/native/ThemeColorPrefs.kt",
+      "literal": "2007 Chili Pepper 辣椒红"
+    },
+    "4bb5657347917e3b": {
+      "file": "app/src-tauri/android/native/ThemeColorPrefs.kt",
+      "literal": "2006 Sand Dollar 沙色"
+    },
+    "68b422fd96fb89b8": {
+      "file": "app/src-tauri/android/native/ThemeColorPrefs.kt",
+      "literal": "2005 Blue Turquoise 蓝绿松石"
+    },
+    "a3908bdd698be4ff": {
+      "file": "app/src-tauri/android/native/ThemeColorPrefs.kt",
+      "literal": "2004 Tigerlily 虎皮百合"
+    },
+    "022b05ba0c1bd6b3": {
+      "file": "app/src-tauri/android/native/ThemeColorPrefs.kt",
+      "literal": "2003 Aqua Sky 水色天空"
+    },
+    "532e51d3002c86bc": {
+      "file": "app/src-tauri/android/native/ThemeColorPrefs.kt",
+      "literal": "2002 True Red 真红"
+    },
+    "9706f8bb3c09240b": {
+      "file": "app/src-tauri/android/native/ThemeColorPrefs.kt",
+      "literal": "2001 Fuchsia Rose 紫红玫瑰"
+    },
+    "c6d222aa4c022935": {
+      "file": "app/src-tauri/android/native/ThemeColorPrefs.kt",
+      "literal": "2000 Cerulean 千禧蓝"
+    },
+    "11812b1290bf3a94": {
+      "file": "app/src-tauri/android/native/ToolCallCard.kt",
+      "literal": "已完成"
+    },
+    "5df544620fa498c2": {
+      "file": "app/src-tauri/android/native/ToolCallCard.kt",
+      "literal": "进行中"
+    },
+    "3fbd2f8ca6816083": {
+      "file": "app/src-tauri/android/native/ToolCallCard.kt",
+      "literal": "受阻"
+    },
+    "b88d4d87d7b207f3": {
+      "file": "app/src-tauri/android/native/ToolCallCard.kt",
+      "literal": "待办"
+    },
+    "80f26a65e039f3c3": {
+      "file": "app/src-tauri/android/native/ToolCallCard.kt",
+      "literal": "讨论 id 无效"
+    },
+    "4e53bc34e1fc2ebb": {
+      "file": "app/src-tauri/android/native/ToolCallCard.kt",
+      "literal": "调用超时"
+    },
+    "f548b3d093165ca4": {
+      "file": "app/src-tauri/android/native/ToolCallCard.kt",
+      "literal": "目标不存在"
+    },
+    "808ca90735139a2f": {
+      "file": "app/src-tauri/android/native/ToolCallCard.kt",
+      "literal": "子代理"
+    },
+    "32b2b0872160df57": {
+      "file": "app/src-tauri/android/native/ToolCallCard.kt",
+      "literal": "主代理"
+    },
+    "1b3c50dd9c3a75e0": {
+      "file": "app/src-tauri/android/native/ToolCallCard.kt",
+      "literal": "子代理一"
+    },
+    "25553c646d0237fb": {
+      "file": "app/src-tauri/android/native/ToolCallCard.kt",
+      "literal": "子代理二"
+    },
+    "9bbbce773719e99d": {
+      "file": "app/src-tauri/android/native/ToolCallCard.kt",
+      "literal": "子代理三"
+    },
+    "53ac388c0f82b3b7": {
+      "file": "app/src-tauri/android/native/ToolCallCard.kt",
+      "literal": "子代理四"
+    },
+    "88feaee084b2dc41": {
+      "file": "app/src-tauri/android/native/ToolCallCard.kt",
+      "literal": "审查代理"
+    },
+    "194896383830e60b": {
+      "file": "app/src-tauri/android/native/ToolCallCard.kt",
+      "literal": "执行代理"
+    },
+    "84763b5444df751f": {
+      "file": "app/src-tauri/android/native/ToolCallCard.kt",
+      "literal": "任务树"
+    },
+    "d76fdbeed70d6d03": {
+      "file": "app/src-tauri/android/native/ToolCallCard.kt",
+      "literal": "失败"
+    },
+    "14ecb1685c312617": {
+      "file": "app/src-tauri/android/native/ToolCallCard.kt",
+      "literal": "消息发送中"
+    },
+    "2adb6d5861a722bf": {
+      "file": "app/src-tauri/android/native/ToolCallCard.kt",
+      "literal": "消息未送达"
+    },
+    "7c67226ce1a09f1f": {
+      "file": "app/src-tauri/android/native/ToolCallCard.kt",
+      "literal": "消息已送达"
+    },
+    "c3231171af039633": {
+      "file": "app/src-tauri/android/native/ToolCallCard.kt",
+      "literal": "已回答"
+    },
+    "52c3c0bf2dce16a6": {
+      "file": "app/src-tauri/android/native/ToolCallCard.kt",
+      "literal": "待回答"
+    },
+    "5a26bf1c9da8e08c": {
+      "file": "app/src-tauri/android/native/ToolCallCard.kt",
+      "literal": "等待你的答复"
+    },
+    "23eb43ae82614f39": {
+      "file": "app/src-tauri/android/native/ToolCallCard.kt",
+      "literal": "已选：$selected"
+    },
+    "2ec33a420a2f165a": {
+      "file": "app/src-tauri/android/native/ToolCallCard.kt",
+      "literal": "文件"
+    },
+    "f7e6cab221be06f7": {
+      "file": "app/src-tauri/android/native/ToolCallCard.kt",
+      "literal": "工具调用"
+    },
+    "5413854d5a94aa5f": {
+      "file": "app/src-tauri/android/native/ToolCallCard.kt",
+      "literal": "${list.size} 份"
+    },
+    "c101e05efbef0c66": {
+      "file": "app/src-tauri/android/native/ToolCallCard.kt",
+      "literal": "目标"
+    },
+    "f3dc7c9e698c9c3e": {
+      "file": "app/src-tauri/android/native/ToolCallCard.kt",
+      "literal": "终端"
+    },
+    "050da957c4cb9bca": {
+      "file": "app/src-tauri/android/native/ToolCallCard.kt",
+      "literal": "第 $from-$to 行，共 $total 行"
+    },
+    "d4581ea0e1047c81": {
+      "file": "app/src-tauri/android/native/ToolCallCard.kt",
+      "literal": "}} 在跑 · ${list.size} 个"
+    },
+    "7ec6a28cc05e59a6": {
+      "file": "app/src-tauri/android/native/ToolCallCard.kt",
+      "literal": "}} 在跑 · ${list.size} 位"
+    },
+    "920453654849cdab": {
+      "file": "app/src-tauri/android/native/TopBarView.kt",
+      "literal": "还没有添加电脑"
+    },
+    "f9d4d888cb5ff2d9": {
+      "file": "app/src-tauri/android/native/TopBarView.kt",
+      "literal": "内网"
+    },
+    "f447f6bf2b183dab": {
+      "file": "app/src-tauri/android/native/TopBarView.kt",
+      "literal": "中转"
+    },
+    "8141e51c4c2ccb5f": {
+      "file": "app/src-tauri/android/native/TopBarView.kt",
+      "literal": "切换中"
+    },
+    "5019d0e2bc2ee1fe": {
+      "file": "app/src-tauri/android/native/UpdateDialog.kt",
+      "literal": "发现新版本"
+    },
+    "2f42faf318cf84c7": {
+      "file": "app/src-tauri/android/native/UpdateDialog.kt",
+      "literal": "未知"
+    },
+    "9f4f347ece32b5b3": {
+      "file": "app/src-tauri/android/native/UpdateDialog.kt",
+      "literal": "当前版本 $version"
+    },
+    "116da62f6e53b615": {
+      "file": "app/src-tauri/android/native/UpdateDialog.kt",
+      "literal": "当前 $version → 最新 ${info.latest}"
+    },
+    "503f2600ae41bae7": {
+      "file": "app/src-tauri/android/native/UpdateDialog.kt",
+      "literal": "这次的更新清单里没有写变更说明。"
+    },
+    "5f5cc00878b403f6": {
+      "file": "app/src-tauri/android/native/UpdateDialog.kt",
+      "literal": "稍后"
+    },
+    "04380555c3cb29fe": {
+      "file": "app/src-tauri/android/native/UpdateDialog.kt",
+      "literal": "复制链接"
+    },
+    "635f4f7b77e3d110": {
+      "file": "app/src-tauri/android/native/UpdateDialog.kt",
+      "literal": "立即更新"
+    },
+    "9e78196f409d1918": {
+      "file": "app/src-tauri/android/native/UpdateDialog.kt",
+      "literal": "清单里没有下载地址"
+    },
+    "f5bfefa83e422a28": {
+      "file": "app/src-tauri/android/native/UpdateDialog.kt",
+      "literal": "更新下载地址"
+    },
+    "f5d7a874d1fd92f2": {
+      "file": "app/src-tauri/android/native/UpdateDialog.kt",
+      "literal": "已复制下载地址"
+    },
+    "f9b53e84753749ad": {
+      "file": "app/index.html",
+      "literal": "语言"
+    },
+    "33cc6127706fca0d": {
+      "file": "app/index.html",
+      "literal": "简体中文"
+    },
+    "96596e8a1181a0fe": {
+      "file": "app/index.html",
+      "literal": "相机不可用？把二维码内容粘到这里"
+    },
+    "425692e983526121": {
+      "file": "app/src-tauri/android/native/SettingsView.kt",
+      "literal": "语言"
+    },
+    "05428dbdbb4f122c": {
+      "file": "app/src/main.js",
+      "literal": "${t('连不上')}：${c.error}"
+    },
+    "a964d0f5185a7625": {
+      "file": "app/src/main.js",
+      "literal": "心跳：{ms} · {count} 个采样"
+    },
+    "5b7cfdf65f2c3fc7": {
+      "file": "app/src/main.js",
+      "literal": "不通"
+    },
+    "e0f39749aeb19aa6": {
+      "file": "app/src/main.js",
+      "literal": "打开会话失败：{err}"
+    },
+    "5a5718e12bd37eea": {
+      "file": "app/src/main.js",
+      "literal": "继续上次的会话失败：{err}"
+    },
+    "b7c0526de4d14169": {
+      "file": "app/src/main.js",
+      "literal": "已横排 {count} 台（上限 6 台，且要有地址）"
+    },
+    "5b4e2a6574d03d08": {
+      "file": "app/src/main.js",
+      "literal": "退出分屏（{count}）"
+    },
+    "fbe4a533bb6a93df": {
+      "file": "app/src/main.js",
+      "literal": "退出全览（{count}）"
+    },
+    "be1177c41007504d": {
+      "file": "app/src/main.js",
+      "literal": "打不开相机（{err}），把二维码内容粘到下面就行。"
+    },
+    "4bf7c3aabf7a0846": {
+      "file": "app/src/main.js",
+      "literal": "扫码组件没加载出来（{err}），把二维码内容粘到下面就行。"
+    },
+    "d140c3abf6618516": {
+      "file": "app/src/main.js",
+      "literal": "{notes}（当前 {current}）"
+    },
+    "e4900821c696977d": {
+      "file": "app/src/main.js",
+      "literal": "当前版本 {current}，下载安装后即可用新版本。"
+    },
+    "e6d30d71f0fe786a": {
+      "file": "app/src/main.js",
+      "literal": "打不开那条会话：{err}"
+    },
+    "fcb0ca8b87093234": {
+      "file": "app/src/drawer/drawer.js",
+      "literal": "归档会话"
+    },
+    "4ababc8d472b4f0c": {
+      "file": "app/src/drawer/drawer.js",
+      "literal": "新建会话"
+    },
+    "21c6956c4a79e503": {
+      "file": "app/src/drawer/drawer.js",
+      "literal": "等你回答"
+    },
+    "91ce0276399caf09": {
+      "file": "app/src/drawer/drawer.js",
+      "literal": "还没有添加电脑"
+    },
+    "4e5f465d32e7a5c9": {
+      "file": "app/src/drawer/drawer.js",
+      "literal": "去设置添加电脑"
+    },
+    "e6edda193852ebe8": {
+      "file": "app/src/drawer/drawer.js",
+      "literal": "正在读取会话…"
+    },
+    "0530a8708712087b": {
+      "file": "app/src/drawer/drawer.js",
+      "literal": "还没有电脑，去设置添加"
+    },
+    "a210b91b89a6a627": {
+      "file": "app/src/drawer/drawer.js",
+      "literal": "切换日夜主题"
+    },
+    "14ea61e455a7b1e1": {
+      "file": "app/src/drawer/drawer.js",
+      "literal": "选择主题色"
+    },
+    "cac38f404e553e6a": {
+      "file": "app/src/drawer/drawer.js",
+      "literal": "设置"
+    },
+    "5f30e8d352bc3df0": {
+      "file": "app/src/drawer/drawer.js",
+      "literal": "检查更新"
+    },
+    "8cc280719d6e9c22": {
+      "file": "app/src/drawer/drawer.js",
+      "literal": "工作区"
+    },
+    "f42c24f6b5b01c90": {
+      "file": "app/src/drawer/drawer.js",
+      "literal": "报告"
+    },
+    "cfbff75259d97883": {
+      "file": "app/src/drawer/drawer.js",
+      "literal": "树"
+    },
+    "34e11eff62695e2e": {
+      "file": "app/src/drawer/drawer.js",
+      "literal": "这段时间还没有报告"
+    },
+    "c60b8d63bbce41d6": {
+      "file": "app/src/drawer/drawer.js",
+      "literal": "活动树还没有叶子任务"
+    },
+    "75039e0f696c3a49": {
+      "file": "app/src/drawer/drawer.js",
+      "literal": "暂停"
+    },
+    "654281ff6b538dad": {
+      "file": "app/src/drawer/drawer.js",
+      "literal": "编辑"
+    },
+    "ddee3781e0d914e1": {
+      "file": "app/src/drawer/drawer.js",
+      "literal": "结束"
+    },
+    "967866e8d11e8efb": {
+      "file": "app/src/drawer/drawer.js",
+      "literal": "等："
+    },
+    "3a85a5655e6ddb95": {
+      "file": "app/src/drawer/drawer.js",
+      "literal": "当前没有在跑的子代理"
+    },
+    "67feb819757f8c78": {
+      "file": "app/src/drawer/drawer.js",
+      "literal": "没有共享任务"
+    },
+    "8e7629161400b899": {
+      "file": "app/src/drawer/drawer.js",
+      "literal": "这一刻没有清单"
+    },
+    "2fce746bcfd332f7": {
+      "file": "app/src/drawer/drawer.js",
+      "literal": "任务与目标浮窗"
+    },
+    "3222aface51b75bc": {
+      "file": "app/src/drawer/drawer.js",
+      "literal": "侧边栏"
+    },
+    "817e2de0322a7403": {
+      "file": "app/src/drawer/drawer.js",
+      "literal": "子代理"
+    },
+    "4ec8ef48edafc714": {
+      "file": "app/src/drawer/drawer.js",
+      "literal": "右侧栏"
+    }
+  }
+}

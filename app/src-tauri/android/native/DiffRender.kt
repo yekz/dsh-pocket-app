@@ -20,7 +20,7 @@ object DiffRender {
 
   /** 单次渲染的字符上限。逐行 setSpan 在主线程跑，超长 diff 会卡住聊天页。 */
   private const val MAX_DIFF_CHARS = 20000
-  private const val TRUNCATED_MARK = "…（已截断）"
+  private val TRUNCATED_MARK get() = GeneratedStrings.t("…（已截断）")
 
   /** 行内需要加深的区间，相对整行（含前缀字符）的偏移。 */
   private data class WordRange(val start: Int, val end: Int)

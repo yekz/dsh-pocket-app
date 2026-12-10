@@ -13,6 +13,7 @@
   "permissions": [
     "updater:default",
     "dialog:default",
-    "fs:allow-read-file"
+    "fs:allow-read-file",
+    "notification:default"
   ]
 }

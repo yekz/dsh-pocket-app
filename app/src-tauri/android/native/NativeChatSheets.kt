@@ -50,7 +50,7 @@ class NativeSheet(private val activity: Activity, private val palette: Theme.Pal
     })
     if (items.isEmpty()) {
       card.addView(Theme.text(activity, 13.5f, palette.muted).apply {
-        text = "没有可用项"
+        text = GeneratedStrings.t("没有可用项")
         setPadding(Theme.dp(activity, 2f), Theme.dp(activity, 8f), 0, Theme.dp(activity, 8f))
       })
     }
@@ -159,7 +159,7 @@ object NativeChatWidgets {
       gravity = Gravity.CENTER_VERTICAL
       minimumHeight = Theme.dp(activity, 28f)
     }
-    head.addView(Theme.text(activity, 11.5f, palette.muted).apply { text = "需要你确认" },
+    head.addView(Theme.text(activity, 11.5f, palette.muted).apply { text = GeneratedStrings.t("需要你确认") },
       LinearLayout.LayoutParams(0, ViewGroup.LayoutParams.WRAP_CONTENT, 1f))
     val dotRow = LinearLayout(activity).apply {
       orientation = LinearLayout.HORIZONTAL
@@ -182,7 +182,7 @@ object NativeChatWidgets {
     head.addView(counter)
     // 折叠开关：点整条页眉收起卡片，把屏幕还给聊天正文。对应 DSH 的「收起 / 展开问题卡片」。
     val fold = Theme.text(activity, 12f, palette.clayText, Theme.Face.SANS).apply {
-      text = "收起"
+      text = GeneratedStrings.t("收起")
       gravity = Gravity.CENTER
       minimumHeight = Theme.dp(activity, 40f)
       setPadding(Theme.dp(activity, 10f), 0, Theme.dp(activity, 2f), 0)
@@ -209,21 +209,21 @@ object NativeChatWidgets {
     val hint = Theme.text(activity, 11.5f, palette.muted)
     foot.addView(hint, LinearLayout.LayoutParams(0, ViewGroup.LayoutParams.WRAP_CONTENT, 1f))
     val skip = Theme.text(activity, 13f, palette.ink2, Theme.Face.SANS).apply {
-      text = "跳过"
+      text = GeneratedStrings.t("跳过")
       gravity = Gravity.CENTER
       minimumHeight = Theme.dp(activity, 44f)
       setPadding(Theme.dp(activity, 12f), 0, Theme.dp(activity, 10f), 0)
     }
     foot.addView(skip)
     val prev = Theme.text(activity, 14f, palette.ink2, Theme.Face.SANS).apply {
-      text = "上一题"
+      text = GeneratedStrings.t("上一题")
       gravity = Gravity.CENTER
       minimumHeight = Theme.dp(activity, 44f)
       setPadding(Theme.dp(activity, 16f), 0, Theme.dp(activity, 16f), 0)
       background = Theme.rounded(0x00000000, Theme.dp(activity, 22f).toFloat(), palette.lineStrong, 1f)
     }
     val next = Theme.text(activity, 14f, palette.paper, Theme.Face.SANS_BOLD).apply {
-      text = if (total > 1) "下一题" else "提交"
+      text = if (total > 1) GeneratedStrings.t("下一题") else GeneratedStrings.t("提交")
       gravity = Gravity.CENTER
       minimumHeight = Theme.dp(activity, 44f)
       setPadding(Theme.dp(activity, 22f), 0, Theme.dp(activity, 22f), 0)
@@ -239,7 +239,7 @@ object NativeChatWidgets {
     fun applyFold() {
       scroller.visibility = if (collapsed) View.GONE else View.VISIBLE
       foot.visibility = if (collapsed) View.GONE else View.VISIBLE
-      fold.text = if (collapsed) "展开" else "收起"
+      fold.text = if (collapsed) GeneratedStrings.t("展开") else GeneratedStrings.t("收起")
     }
 
     fun submitAll() {
@@ -264,7 +264,7 @@ object NativeChatWidgets {
           ViewGroup.LayoutParams.WRAP_CONTENT, ViewGroup.LayoutParams.WRAP_CONTENT,
         ))
       }
-      val text = q?.optString("question", "") ?: card.optString("question", "需要你的确认")
+      val text = q?.optString("question", "") ?: card.optString("question", GeneratedStrings.t("需要你的确认"))
       if (text.isNotEmpty()) {
         val label = Theme.text(activity, 16f, palette.ink, Theme.Face.SANS).apply {
           this.text = text
@@ -321,7 +321,7 @@ object NativeChatWidgets {
         body.addView(opt.row)
       }
       if (options.length() == 0) {
-        val opt = questionOption(activity, palette, "确认", "ok") {
+        val opt = questionOption(activity, palette, GeneratedStrings.t("确认"), "ok") {
           chosen.clear(); chosen.add("ok"); repaint()
         }
         views.add(opt)
@@ -332,12 +332,12 @@ object NativeChatWidgets {
       counter.text = (step + 1).toString() + " / " + maxOf(total, 1)
       hint.text = when {
         total <= 1 -> ""
-        step >= total - 1 -> "最后一题"
-        else -> "还有 " + (total - step - 1) + " 题"
+        step >= total - 1 -> GeneratedStrings.t("最后一题")
+        else -> GeneratedStrings.t("还有 ") + (total - step - 1) + GeneratedStrings.t(" 题")
       }
       prev.isEnabled = step > 0
       prev.alpha = if (step > 0) 1f else 0.45f
-      next.text = if (step >= total - 1) "提交" else "下一题"
+      next.text = if (step >= total - 1) GeneratedStrings.t("提交") else GeneratedStrings.t("下一题")
       for (k in dots.indices) {
         dots[k].background = Theme.rounded(
           if (k == step) palette.clay else palette.hover,
@@ -394,7 +394,7 @@ object NativeChatWidgets {
     label.ellipsize = TextUtils.TruncateAt.END
     if (text.length <= 90 && !text.contains('\n')) return
     val toggle = Theme.text(activity, 11.5f, palette.clayText, Theme.Face.SANS).apply {
-      this.text = "展开"
+      this.text = GeneratedStrings.t("展开")
       setPadding(0, Theme.dp(activity, 2f), 0, Theme.dp(activity, 10f))
       minimumHeight = Theme.dp(activity, 32f)
     }
@@ -404,7 +404,7 @@ object NativeChatWidgets {
       expanded = !expanded
       label.maxLines = if (expanded) Int.MAX_VALUE else collapsedLines
       label.ellipsize = if (expanded) null else TextUtils.TruncateAt.END
-      toggle.text = if (expanded) "收起" else "展开"
+      toggle.text = if (expanded) GeneratedStrings.t("收起") else GeneratedStrings.t("展开")
     }
   }
 

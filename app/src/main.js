@@ -3,6 +3,8 @@
 // jsQR 改成动态 import：它只在点「扫码」时用得上，静态引入会让每个用户
 // 首屏都下载并解析约 120 KB（压缩后 ~40 KB）的解码器。见 startScan()。
 import { checkUpdate, downloadAndInstall, setUpdHandler, startAutoCheck } from './update.js';
+import { t, currentLang, LANG_LABELS } from './i18n/generated.js';
+import { initLanguage, applyLanguage } from './i18n/runtime.js';
 import { effectiveStatus, webviewProbe, FALLBACK_TTL_MS } from './probe-fallback.js';
 import { lineCells } from './line-cells.js';
 import { pixelToFraction, edgesToHandles, clampFraction } from './split-layout.js';
@@ -48,6 +50,8 @@ async function desktopPickMedia() {
 // Kotlin 侧从原生聊天页调这些桥；桌面侧从设置页调用，签名对齐。
 window.__pocketDesktopClipboardWrite = desktopWriteClipboard;
 window.__pocketDesktopMediaPick = desktopPickMedia;
+// 远程页注入的抽屉走 IIFE，拿不到 ES module 的 t()；用全局桥传过去。
+window.__pocketT = t;
 
 // 由 app_platform + 窗口宽度解析配置 profile。信号优先级、组合器、fallback、
 // 迟滞全部读 chrome-config.json；Kotlin 侧用同一份配置走同一套规则。
@@ -132,7 +136,7 @@ const $ = (sel) => document.querySelector(sel);
 // 这里把视图与弹窗状态交给 Rust 统一隐藏 / 恢复会话区，不让会话页盖住本地页。
 function syncShellContext() {
   const view = document.body.dataset.view;
-  const modal = ['#colorDlg', '#editor', '#scanner', '#updDlg']
+  const modal = ['#colorDlg', '#languageDlg', '#editor', '#scanner', '#updDlg']
     .some((sel) => $(sel)?.open);
   void invoke('set_shell_context', {
     view: view === 'settings' || view === 'chat' ? view : 'session',
@@ -191,7 +195,7 @@ export function parseQr(raw) {
   if (!text) return null;
   if (text.startsWith('dshpocket://')) {
     const q = new URLSearchParams(text.slice(text.indexOf('?') + 1));
-    const name = q.get('name') || '我的电脑';
+    const name = q.get('name') || t('我的电脑');
     const lanUrl = q.get('lan') || '';
     const wanUrl = q.get('wan') || '';
     const tailcatUrl = q.get('tc') || '';
@@ -288,13 +292,13 @@ function linePill(label, ms, tone) {
 
 function headPill(s, st) {
   const c = conn[s.id];
-  if (c && !c.error) return el('span', { class: `pill busy`, text: c.done ? '已连接' : '连接中' });
-  if (probing[s.id]) return el('span', { class: 'pill busy', text: '探测中' });
-  if (!st) return el('span', { class: 'pill', text: '未探测' });
+  if (c && !c.error) return el('span', { class: `pill busy`, text: c.done ? t('已连接') : t('连接中') });
+  if (probing[s.id]) return el('span', { class: 'pill busy', text: t('探测中') });
+  if (!st) return el('span', { class: 'pill', text: t('未探测') });
   // 纯链路耗时（conn）与顶栏、抽屉、设置页同一个口径；旧插件不带 conn 时退回完整请求。
   if (st.lanOk) return linePill('内', st.lanConnMs ?? st.lanMs, 'lan');
   if (st.wanOk) return linePill('公', st.wanConnMs ?? st.wanMs, 'wan');
-  return el('span', { class: 'pill off', text: '离线' });
+  return el('span', { class: 'pill off', text: t('离线') });
 }
 
 /**
@@ -378,11 +382,11 @@ function stepLine(s) {
   if (!c) return null;
   if (c.error) {
     return el('div', { class: 'card-err' },
-      `连不上：${c.error}`,
+      `${t('连不上')}：${c.error}`,
       el('div', { class: 'card-hint' }, hintFor(s)),
     );
   }
-  return el('div', { class: 'step' }, el('span', { text: c.text || '正在连接…' }));
+  return el('div', { class: 'step' }, el('span', { text: c.text || t('正在连接…') }));
 }
 
 /**
@@ -417,9 +421,9 @@ function syncLanCapable(kind = 'unknown') {
 
 /** 两条都连不上时给一句可执行的话，而不是只留「不通」。 */
 function hintFor(s) {
-  if (lanCapable() === false) return '手机没连 Wi-Fi，所以内网连不上；连上电脑所在的 Wi-Fi，或用公网地址。';
-  if (!s.wanUrl) return '手机和电脑要在同一个 Wi-Fi；出门用要先在插件里开公网隧道。';
-  return '内网要在同一个 Wi-Fi；公网隧道可能没开，或地址已变。';
+  if (lanCapable() === false) return t('手机没连 Wi-Fi，所以内网连不上；连上电脑所在的 Wi-Fi，或用公网地址。');
+  if (!s.wanUrl) return t('手机和电脑要在同一个 Wi-Fi；出门用要先在插件里开公网隧道。');
+  return t('内网要在同一个 Wi-Fi；公网隧道可能没开，或地址已变。');
 }
 
 /**
@@ -463,15 +467,15 @@ function buildCard(s) {
   const stepSlot = el('div', {});
   // 所有回调都读 cache.server 而不是闭包里的 s：只改了密码（地址没变）时
   // 卡片不会重建，若绑的是旧的 s 就会拿错密码去连。
-  const openBtn = el('button', { class: 'btn primary', text: '打开', onclick: () => connect(cache.server) });
+  const openBtn = el('button', { class: 'btn primary', text: t('打开'), onclick: () => connect(cache.server) });
   const probeBtn = el('button', {
     class: 'btn text',
-    text: '重新探测',
+    text: t('重新探测'),
     onclick: () => void probeOne(cache.server.id),
   });
   const delBtn = el('button', {
     class: 'btn text',
-    text: '删除',
+    text: t('删除'),
     'data-del': s.id,
     onclick: () => removeServer(cache.server),
   });
@@ -483,7 +487,7 @@ function buildCard(s) {
       openBtn,
       el('span', { class: 'spacer' }),
       probeBtn,
-      el('button', { class: 'btn text', text: '编辑', onclick: () => openEditor(cache.server) }),
+      el('button', { class: 'btn text', text: t('编辑'), onclick: () => openEditor(cache.server) }),
       delBtn,
     ),
   );
@@ -522,8 +526,8 @@ function updateCard(cache, s) {
   // 三条线路按统一称呼（m01912）：内网 / 中转 / Tailcat。
   const wanted = [];
   // 每行给的是这条线自己的纯链路耗时；旧插件不带 conn 时退回完整请求。
-  if (s.lanUrl) wanted.push({ label: '内网', url: s.lanUrl, ms: st?.lanConnMs ?? st?.lanMs, ok: st?.lanOk, note: st?.lanNote });
-  if (s.wanUrl) wanted.push({ label: '中转', url: s.wanUrl, ms: st?.wanConnMs ?? st?.wanMs, ok: st?.wanOk, note: st?.wanNote });
+  if (s.lanUrl) wanted.push({ label: t('内网'), url: s.lanUrl, ms: st?.lanConnMs ?? st?.lanMs, ok: st?.lanOk, note: st?.lanNote });
+  if (s.wanUrl) wanted.push({ label: t('中转'), url: s.wanUrl, ms: st?.wanConnMs ?? st?.wanMs, ok: st?.wanOk, note: st?.wanNote });
   if (s.tailcatUrl) wanted.push({ label: 'Tailcat', url: s.tailcatUrl.slice(0, 24) + '…', ms: st?.tailcatConnMs ?? st?.tailcatMs, ok: st?.tailcatOk, note: st?.tailcatNote });
   // 线路区整块按需重建：不通行会多出一条原因行，行数随状态变，
   // 用「按索引改文本」要维护两套结构，得不偿失。一次状态刷新只建几个小节点。
@@ -541,7 +545,7 @@ function updateCard(cache, s) {
   cache.stepSlot.replaceChildren(...(stepEl ? [stepEl] : []));
   cache.stepSlot.hidden = !stepEl;
 
-  const openText = connecting ? '连接中…' : '打开';
+  const openText = connecting ? t('连接中…') : t('打开');
   if (cache.openBtn.textContent !== openText) cache.openBtn.textContent = openText;
   if (cache.openBtn.disabled !== connecting) cache.openBtn.disabled = connecting;
   if (cache.probeBtn.disabled !== busy) cache.probeBtn.disabled = busy;
@@ -606,7 +610,7 @@ let connectGen = 0;
 async function connect(s) {
   const prev = conn[s.id];
   if (prev && !prev.error && !prev.done) return;   // 已经在连，别叠第二次
-  conn[s.id] = { text: '正在连接…' };
+  conn[s.id] = { text: t('正在连接…') };
   setNote('');
   render();
   try {
@@ -615,7 +619,7 @@ async function connect(s) {
     let landscape = false;
     try { landscape = !!window.PocketOrientation?.isLandscape?.(); } catch {}
     const url = await invoke('connect', { id: s.id, channel: null, desktopLayout: landscape });
-    conn[s.id] = { text: '已打开，正在跳转…', done: true };
+    conn[s.id] = { text: t('已打开，正在跳转…'), done: true };
     render();
     // Rust 侧已经 navigate 过一次；Android WebView 上它可能不生效，
     // 所以 500ms 后还停在地址簿（页面没被换掉）就自己跳一次。
@@ -746,7 +750,7 @@ function applyThemeColor(hex) {
 }
 function themeColorLabel(hex) {
   const hit = THEME_PRESETS.find(([, v]) => v.toLowerCase() === String(hex || '').toLowerCase());
-  return hit ? hit[0] : (hex || '陶土');
+  return hit ? t(hit[0]) : (hex || t('陶土'));
 }
 function syncThemeColorRow(hex) {
   const row = $('#themeColorValue');
@@ -759,7 +763,7 @@ function openThemeColorPicker() {
   const wrap = $('#colorSwatches');
   if (wrap) {
     wrap.replaceChildren(...THEME_PRESETS.map(([name, hex]) => {
-      const b = el('button', { type: 'button', class: 'color-swatch', title: hex, 'data-hex': hex }, el('i', { style: `background:${hex}` }), el('span', { text: name }));
+      const b = el('button', { type: 'button', class: 'color-swatch', title: hex, 'data-hex': hex }, el('i', { style: `background:${hex}` }), el('span', { text: t(name) }));
       if (current.toLowerCase() === hex.toLowerCase()) b.classList.add('on');
       return b;
     }));
@@ -780,12 +784,12 @@ $('#themeColorBtn')?.addEventListener('click', openThemeColorPicker);
 $('#colorCancel')?.addEventListener('click', () => $('#colorDlg')?.close());
 $('#colorSave')?.addEventListener('click', () => {
   const value = String($('#colorHex')?.value || '').trim();
-  if (!hexToRgb(value)) { setNote('色值无效，请输入 #RRGGBB', true); return; }
+  if (!hexToRgb(value)) { setNote(t('色值无效，请输入 #RRGGBB'), true); return; }
   try { localStorage.setItem(THEME_COLOR_KEY, value); } catch { /* 隐私模式写不进去，本次仍生效 */ }
   applyThemeColor(value);
   syncThemeColorRow(value);
   $('#colorDlg')?.close();
-  setNote('主题色已更新', false);
+  setNote(t('主题色已更新'), false);
 });
 (function initThemeColor() {
   try {
@@ -795,6 +799,36 @@ $('#colorSave')?.addEventListener('click', () => {
     syncThemeColorRow(saved);
   } catch { /* 读不到就用默认陶土 */ }
 })();
+
+/** 语言选择弹窗：复用主题色弹窗的样式，列出五语，选完即切并重绘。 */
+function openLanguagePicker() {
+  const dlg = $('#languageDlg');
+  if (!dlg) return;
+  const wrap = $('#languageSwatches');
+  if (wrap) {
+    wrap.replaceChildren(...Object.entries(LANG_LABELS).map(([code, label]) => {
+      const b = el('button', { type: 'button', class: 'color-swatch', 'data-lang': code }, el('span', { text: label }));
+      if (code === currentLang()) b.classList.add('on');
+      return b;
+    }));
+  }
+  dlg.showModal();
+  syncShellContext();
+}
+$('#languageBtn')?.addEventListener('click', openLanguagePicker);
+$('#languageCancel')?.addEventListener('click', () => $('#languageDlg')?.close());
+$('#languageSwatches')?.addEventListener('click', (ev) => {
+  const btn = ev.target.closest('[data-lang]');
+  if (!btn) return;
+  applyLanguage(btn.getAttribute('data-lang'), () => {
+    if (typeof render === 'function') render();
+    if (typeof updateModeBtn === 'function') updateModeBtn();
+    if (typeof syncThemeColorRow === 'function') syncThemeColorRow(localStorage.getItem(THEME_COLOR_KEY) || '');
+    if (typeof syncSplitBtn === 'function') syncSplitBtn();
+    if (typeof syncOverviewBtn === 'function') syncOverviewBtn();
+  });
+  $('#languageDlg')?.close();
+});
 
 /** 当前应用版本：从 Rust 取一次，共享竖条版本键直接读这个缓存。 */
 let appVersion = '0.1.0';
@@ -841,7 +875,7 @@ const drawerHost = {
     const sess = (server && (server.workspaces || [])
       .flatMap((w) => Array.isArray(w.sessions) ? w.sessions : [])
       .find((s) => s && s.id === sessionId)) || { id: sessionId, title: '' };
-    if (!server) { setNote('那台电脑已经不在地址簿里了', true); return; }
+    if (!server) { setNote(t('那台电脑已经不在地址簿里了'), true); return; }
     void pickSession(server, sess);
   },
   openSettings,
@@ -888,35 +922,35 @@ const drawerHost = {
   // DSH 自带侧栏在远程会话页里，本地页通过 Rust eval 远程 webview 的钩子点官方按钮。
   toggleSidebar: () => {
     invoke('toggle_remote_sidebar', { side: 'left' })
-      .then((ok) => { if (!ok) setNote('先打开一条会话，再切 DSH 侧栏', false); })
-      .catch(() => setNote('切侧栏失败', true));
+      .then((ok) => { if (!ok) setNote(t('先打开一条会话，再切 DSH 侧栏'), false); })
+      .catch(() => setNote(t('切侧栏失败'), true));
   },
   toggleRightbar: () => {
     invoke('toggle_remote_sidebar', { side: 'right' })
-      .then((ok) => { if (!ok) setNote('先打开一条会话，再切 DSH 右侧栏', false); })
-      .catch(() => setNote('切右侧栏失败', true));
+      .then((ok) => { if (!ok) setNote(t('先打开一条会话，再切 DSH 右侧栏'), false); })
+      .catch(() => setNote(t('切右侧栏失败'), true));
   },
   showToast: (text) => setNote(text || ''),
-  newSession: () => { setNote('新建会话请在 DSH 里操作', false); },
-  archiveSession: () => { setNote('归档请在 DSH 里操作', false); },
+  newSession: () => { setNote(t('新建会话请在 DSH 里操作'), false); },
+  archiveSession: () => { setNote(t('归档请在 DSH 里操作'), false); },
   // 点开会话即记为已读：抽屉的待读蓝点靠这个时间戳消掉，且跨重启保留。
   markActioned: (serverId, sessionId) => {
     noteSeen(serverId, sessionId);
     Drawer.update(sessionsData);
   },
   getSeenAt: (serverId, sessionId) => seenAtOf(serverId, sessionId),
-  handleGoalAction: (action) => { setNote('目标操作暂不可用：' + action, false); },
+  handleGoalAction: (action) => { setNote(t('目标操作暂不可用：') + action, false); },
   showHeartbeat: (serverId) => {
     const st = statusMap[serverId];
     const samples = Array.isArray(st && st.beat) ? st.beat : [];
-    if (!samples.length) { setNote('这台电脑暂时没有心跳采样', false); return; }
+    if (!samples.length) { setNote(t('这台电脑暂时没有心跳采样'), false); return; }
     const last = samples[samples.length - 1];
-    setNote(`心跳：${last.ms == null ? '不通' : last.ms + ' ms'} · ${samples.length} 个采样`, false);
+    setNote(t('心跳：{ms} · {count} 个采样', { ms: last.ms == null ? t('不通') : last.ms + ' ms', count: samples.length }), false);
   },
   openAgentSession: (parentSessionId, agentId) => {
     const s = servers.find((x) => `${x.id}:${parentSessionId}` === activeSession) || servers[0];
     if (s) void pickSession(s, { id: agentId });
-    else setNote('子代理会话暂不可用', false);
+    else setNote(t('子代理会话暂不可用'), false);
   },
   // 底栏胶囊 / 浮窗与安卓共用 Rust 的 live_counts（读插件 /__dsh-pocket/live）。
   // 按当前会话定时刷新；读不到回 null，胶囊保持空壳不画零。
@@ -994,7 +1028,7 @@ async function pickSession(server, sess) {
     connectGen += 1;
     await invoke('open_session', { id: server.id, sessionId: sess.id });
   } catch (err) {
-    setNote(`打开会话失败：${err?.message ?? err}`, true);
+    setNote(t('打开会话失败：{err}', { err: err?.message ?? err }), true);
   }
 }
 
@@ -1169,8 +1203,8 @@ function updateModeBtn() {
   const btn = $('#modeBtn');
   if (!btn) return;
   const native = viewModeStore.get() === 'native';
-  btn.textContent = native ? '网页' : '原生';
-  btn.title = native ? '切回网页版会话' : '用本地原生页看会话（免下载远程整页）';
+  btn.textContent = native ? t('网页') : t('原生');
+  btn.title = native ? t('切回网页版会话') : t('用本地原生页看会话（免下载远程整页）');
 }
 
 /** 切换模式：写 Rust 权威（Rust emit pocket://view-mode 回灌前端），切原生就开聊天页。 */
@@ -1183,7 +1217,7 @@ function toggleMode() {
   if (next === 'native') {
     const viewed = lastViewed();
     if (viewed) void openChatView(viewed.serverId, viewed.sessionId);
-    else { showView('session'); setNote('先从工作区挑一台电脑，再点一条会话'); }
+    else { showView('session'); setNote(t('先从工作区挑一台电脑，再点一条会话')); }
   } else {
     showView('session');
     void resumeLast();
@@ -1238,7 +1272,7 @@ async function resumeLast() {
   } catch (err) {
     // 记的会话可能已经被删或被归档：忘掉它，下次启动试更新的一条，别每次启动都失败一遍
     forgetViewed(viewed.serverId, viewed.sessionId);
-    setNote(`继续上次的会话失败：${err?.message ?? err}`, true);
+    setNote(t('继续上次的会话失败：{err}', { err: err?.message ?? err }), true);
     return false;
   }
 }
@@ -1255,7 +1289,7 @@ async function toggleSplit() {
       applySplitLayout({ labels: [], edges: [] });
       setNote('');
     } else {
-      if (!servers.length) { setNote('先添加一台电脑再分屏', true); return; }
+      if (!servers.length) { setNote(t('先添加一台电脑再分屏'), true); return; }
       // 分屏与全览互斥：先收起全览（Rust 侧 enter_split 也会兜底一次）。
       if (overviewLabels.length) {
         await invoke('overview_exit');
@@ -1263,7 +1297,7 @@ async function toggleSplit() {
       }
       splitLabels = await invoke('split_all');
       if (splitLabels.length < servers.length) {
-        setNote(`已横排 ${splitLabels.length} 台（上限 6 台，且要有地址）`, true);
+        setNote(t('已横排 {count} 台（上限 6 台，且要有地址）', { count: splitLabels.length }), true);
       } else {
         setNote('');
       }
@@ -1282,11 +1316,11 @@ function syncSplitBtn() {
   const btn = $('#splitBtn');
   if (!btn || btn.hidden) return;
   const on = splitLabels.length > 0;
-  btn.textContent = on ? `退出分屏（${splitLabels.length}）` : '一键分屏';
+  btn.textContent = on ? t('退出分屏（{count}）', { count: splitLabels.length }) : t('一键分屏');
   btn.classList.toggle('primary', on);
   btn.title = on
-    ? '回到单屏，只留当前这一台'
-    : `把地址簿里的电脑横排铺开（最多 6 台）`;
+    ? t('回到单屏，只留当前这一台')
+    : t('把地址簿里的电脑横排铺开（最多 6 台）');
 }
 
 /** 会话全览：把每台电脑上所有「进行中」的会话各铺一格，自动网格。
@@ -1326,9 +1360,9 @@ function syncOverviewBtn() {
   const btn = $('#overviewBtn');
   if (!btn || btn.hidden) return;
   const on = overviewLabels.length > 0;
-  btn.textContent = on ? `退出全览（${overviewLabels.length}）` : '会话全览';
+  btn.textContent = on ? t('退出全览（{count}）', { count: overviewLabels.length }) : t('会话全览');
   btn.classList.toggle('primary', on);
-  btn.title = on ? '回到单屏，收起所有会话格子' : '把进行中的会话各铺一格';
+  btn.title = on ? t('回到单屏，收起所有会话格子') : t('把进行中的会话各铺一格');
 }
 
 /** 全览布局由 Rust 广播：edges 是 cols-1 条列边界，行高等分。
@@ -1490,8 +1524,8 @@ async function removeServer(s) {
   if (!btn || btn.dataset.armed !== '1') {
     if (btn) {
       btn.dataset.armed = '1';
-      btn.textContent = '再点一次删除';
-      setTimeout(() => { if (btn.dataset.armed === '1') { btn.dataset.armed = ''; btn.textContent = '删除'; } }, 3000);
+      btn.textContent = t('再点一次删除');
+      setTimeout(() => { if (btn.dataset.armed === '1') { btn.dataset.armed = ''; btn.textContent = t('删除'); } }, 3000);
     }
     return;
   }
@@ -1503,7 +1537,7 @@ function openEditor(seed) {
   editing = seed ?? { id: '', name: '', lanUrl: '', lanPin: '', wanUrl: '', wanPin: '', tailcatUrl: '' };
   const f = $('#form');
   for (const k of ['name', 'lanUrl', 'lanPin', 'wanUrl', 'wanPin', 'tailcatUrl']) f.elements[k].value = editing[k] ?? '';
-  $('#editorTitle').textContent = editing.id ? '编辑电脑' : '添加电脑';
+  $('#editorTitle').textContent = editing.id ? t('编辑电脑') : t('添加电脑');
   $('#editor').showModal();
   syncShellContext();
 }
@@ -1513,14 +1547,14 @@ $('#form').addEventListener('submit', async (e) => {
   const f = $('#form');
   const data = {
     id: editing?.id || '',
-    name: f.elements.name.value.trim() || '我的电脑',
+    name: f.elements.name.value.trim() || t('我的电脑'),
     lanUrl: f.elements.lanUrl.value.trim(),
     lanPin: f.elements.lanPin.value.trim(),
     wanUrl: f.elements.wanUrl.value.trim(),
     wanPin: f.elements.wanPin.value.trim(),
     tailcatUrl: f.elements.tailcatUrl.value.trim(),
   };
-  if (!data.lanUrl && !data.wanUrl && !data.tailcatUrl) { e.preventDefault(); alert('内网、中转、Tailcat 至少填一个'); return; }
+  if (!data.lanUrl && !data.wanUrl && !data.tailcatUrl) { e.preventDefault(); alert(t('内网、中转、Tailcat 至少填一个')); return; }
   await saveAndProbe(data);
 });
 
@@ -1590,7 +1624,7 @@ async function startScan() {
   $('#scanCancel').onclick = stop;
   $('#pasteOk').onclick = async () => {
     const parsed = parseQr($('#pasteQr').value);
-    if (!parsed) { hint.textContent = '这段内容不是 DSH Pocket 的配置，检查一下'; return; }
+    if (!parsed) { hint.textContent = t('这段内容不是 DSH Pocket 的配置，检查一下'); return; }
     stop();
     await saveAndProbe(parsed);
   };
@@ -1606,7 +1640,7 @@ async function startScan() {
   try {
     stream = await navigator.mediaDevices.getUserMedia({ video: { facingMode: 'environment' } });
   } catch (err) {
-    hint.textContent = `打不开相机（${err.message || err}），把二维码内容粘到下面就行。`;
+    hint.textContent = t('打不开相机（{err}），把二维码内容粘到下面就行。', { err: err.message || err });
     return;
   }
   video.srcObject = stream;
@@ -1618,7 +1652,7 @@ async function startScan() {
     const mod = await import('jsqr');
     decode = mod.default ?? mod;
   } catch (err) {
-    hint.textContent = `扫码组件没加载出来（${err.message || err}），把二维码内容粘到下面就行。`;
+    hint.textContent = t('扫码组件没加载出来（{err}），把二维码内容粘到下面就行。', { err: err.message || err });
     return;
   }
 
@@ -1651,7 +1685,7 @@ async function startScan() {
           await saveAndProbe(parsed);
           return;
         }
-        hint.textContent = '这不是 DSH Pocket 的二维码，换一个试试';
+        hint.textContent = t('这不是 DSH Pocket 的二维码，换一个试试');
       }
     }
     if (stopped) return;
@@ -1698,8 +1732,8 @@ async function showVersion() {
       ev.preventDefault();
       if (foot.dataset.busy === '1') return;
       foot.dataset.busy = '1';
-      showVerNote('检查中…');
-      let verdict = '最新';
+      showVerNote(t('检查中…'));
+      let verdict = t('最新');
       let tone = 'ok';
       try {
         // 手动点版本号就是「我现在就要结果」：先清掉「稍后提醒」的记忆，
@@ -1707,16 +1741,16 @@ async function showVersion() {
         // 体感就是「点版本号不会跳更新了」。
         dismissed.clear();
         const r = await checkUpdate(true);
-        if (r === 'latest') verdict = '已是最新';
+        if (r === 'latest') verdict = t('已是最新');
         else if (r === 'no-package') verdict = '';
-        else if (r === 'no-server') { verdict = '没配更新服务器'; tone = 'bad'; }
-        else if (r === 'error') { verdict = '检查失败'; tone = 'bad'; }
+        else if (r === 'no-server') { verdict = t('没配更新服务器'); tone = 'bad'; }
+        else if (r === 'error') { verdict = t('检查失败'); tone = 'bad'; }
         else verdict = '';
       } finally {
         foot.dataset.busy = '';
       }
       // 有更新时 checkUpdate 会自己弹更新窗口，这里不再补一句结论。
-      if (verdict) showVerNote(verdict === '已是最新' ? '已是最新版本' : verdict, tone === 'bad');
+      if (verdict) showVerNote(verdict === t('已是最新') ? t('已是最新版本') : verdict, tone === 'bad');
       else if (verNote) verNote.hidden = true;
     };
   }
@@ -1734,8 +1768,8 @@ function openUpdDlg(info) {
   updInfo = info;
   document.querySelector('#updVer').textContent = `${info.latest}`;
   document.querySelector('#updNotes').textContent = info.notes
-    ? `${info.notes}（当前 ${info.current}）`
-    : `当前版本 ${info.current}，下载安装后即可用新版本。`;
+    ? t('{notes}（当前 {current}）', { notes: info.notes, current: info.current })
+    : t('当前版本 {current}，下载安装后即可用新版本。', { current: info.current });
   if (!dlg.open) dlg.showModal();
   syncShellContext();
   return true;
@@ -1756,6 +1790,8 @@ document.querySelector('#updNow').onclick = async () => {
   if (info) await downloadAndInstall(info);
 };
 
+// 语言偏好先落地，再跑首屏 render，避免静态文案先闪一串中文再切。
+await initLanguage();
 // 首屏只跑一轮：syncLanCapable 里已经会 refresh，改成「等它跑完再决定要不要补一次」。
 // 改前这里是 set_lan_capable → refresh → 末尾又一个 refresh，首屏白跑 3 次
 // 全量 render + 6 次 IPC。
@@ -1826,7 +1862,7 @@ if (startView === 'chat') {
     await sessionsSnapshot;
     const target = fallbackSession();
     if (target) void openChatView(target.serverId, target.sessionId);
-    else { showView('session'); setNote('先从工作区挑一台电脑，再点一条会话'); }
+    else { showView('session'); setNote(t('先从工作区挑一台电脑，再点一条会话')); }
   }
 } else {
   showView(startView);
@@ -1852,13 +1888,13 @@ if (bootServer && !(startView === 'chat' && viewModeStore.get() === 'native')) {
   // 参数用过就从地址栏抹掉：刷新页面不该再跳一次。
   try { history.replaceState(null, '', location.pathname); } catch {}
   // 从远程页切过来时先盖住旧画面，别让用户先看到上一台的最后画面或本地会话列表。
-  showBootCover('正在切换…');
+  showBootCover(t('正在切换…'));
   void (async () => {
     await refresh();
     const target = servers.find((s) => s.id === bootServer);
     if (!target) {
       showView('session');
-      setNote('那台电脑已经不在地址簿里了', true);
+      setNote(t('那台电脑已经不在地址簿里了'), true);
       hideBootCover();
       return;
     }
@@ -1870,7 +1906,7 @@ if (bootServer && !(startView === 'chat' && viewModeStore.get() === 'native')) {
       rememberLast({ serverId: target.id, sessionId: bootSession });
       noteViewed(target.id, bootSession);
       try { await invoke('open_session', { id: target.id, sessionId: bootSession }); } catch (err) {
-        setNote(`打不开那条会话：${err}`, true);
+        setNote(t('打不开那条会话：{err}', { err }), true);
         hideBootCover();
         return;
       }

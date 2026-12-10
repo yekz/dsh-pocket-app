@@ -153,7 +153,7 @@ class DrawerView(private val activity: Activity, private val shell: ShellActions
   private val noteTicker = object : Runnable {
     override fun run() {
       if (pendingNotes.isEmpty()) return
-      fun text(id: String) = shell.sessionsNoteFor(id).ifBlank { "正在读取会话…" }
+      fun text(id: String) = shell.sessionsNoteFor(id).ifBlank { GeneratedStrings.t("正在读取会话…") }
       pendingNotes.forEach { (view, id) -> view.text = text(id) }
       postDelayed(this, NOTE_TICK_MS)
     }
@@ -214,7 +214,7 @@ class DrawerView(private val activity: Activity, private val shell: ShellActions
     list.setPadding(0, dp(TOP_DP), 0, dp(8f))
 
     pullGlyph = Glyphs.Refresh(activity, p.muted, 15f)
-    pullLabel = Theme.text(activity, 12f, p.muted).apply { text = "下拉刷新会话" }
+    pullLabel = Theme.text(activity, 12f, p.muted).apply { text = GeneratedStrings.t("下拉刷新会话") }
     pullHeader = LinearLayout(activity).apply {
       orientation = LinearLayout.HORIZONTAL
       gravity = Gravity.CENTER_VERTICAL
@@ -252,7 +252,7 @@ class DrawerView(private val activity: Activity, private val shell: ShellActions
     themeGlyph = Glyphs.ThemeToggle(activity, p.muted, Theme.isDark(activity), 19f)
     val theme = themeGlyph!!
     foot.addView(
-      FootButton(activity, theme, "切换日夜主题") { toggleTheme() },
+      FootButton(activity, theme, GeneratedStrings.t("切换日夜主题")) { toggleTheme() },
       LinearLayout.LayoutParams(dp(HIT_DP), dp(HIT_DP)).apply { leftMargin = dp(2f) },
     )
     // 模式切换紧跟日夜键：顶栏那颗在网页模式会被 DSH 自己的顶栏盖住，抽屉是稳定入口。
@@ -260,7 +260,7 @@ class DrawerView(private val activity: Activity, private val shell: ShellActions
     modeGlyph = Glyphs.ViewMode(activity, p.muted, shell.bootstrap.viewMode == "native", 19f)
     val mode = modeGlyph!!
     foot.addView(
-      FootButton(activity, mode, "切换网页/原生模式") {
+      FootButton(activity, mode, GeneratedStrings.t("切换网页/原生模式")) {
         // 桥是异步的：先按目标翻面，写失败时下一次 render 会按权威状态校正回来。
         mode.setMode(shell.bootstrap.viewMode != "native")
         shell.toggleViewMode()
@@ -269,13 +269,13 @@ class DrawerView(private val activity: Activity, private val shell: ShellActions
     )
     // 选色入口：和设置页那条主题色行同一个弹窗，点一下直接弹，不用先翻设置页。
     foot.addView(
-      FootButton(activity, Glyphs.Palette(activity, p.muted, 19f), "选择主题色") {
+      FootButton(activity, Glyphs.Palette(activity, p.muted, 19f), GeneratedStrings.t("选择主题色")) {
         ThemeColorDialog(activity!!, shell).show()
       },
       LinearLayout.LayoutParams(dp(HIT_DP), dp(HIT_DP)).apply { leftMargin = dp(2f) },
     )
     foot.addView(
-      FootButton(activity, Glyphs.Sliders(activity, p.muted, 19f), "设置") { shell.openSettings() },
+      FootButton(activity, Glyphs.Sliders(activity, p.muted, 19f), GeneratedStrings.t("设置")) { shell.openSettings() },
       LinearLayout.LayoutParams(dp(HIT_DP), dp(HIT_DP)).apply { leftMargin = dp(2f) },
     )
 
@@ -403,7 +403,7 @@ class DrawerView(private val activity: Activity, private val shell: ShellActions
       // 这时写「还没有添加电脑」是假消息：用户明明刚在设置页看到两台。
       val machines = shell.servers()
       if (machines.isEmpty()) {
-        list.addView(note("还没有添加电脑", p), wrap())
+        list.addView(note(GeneratedStrings.t("还没有添加电脑"), p), wrap())
         return
       }
       machines.forEach { machine ->
@@ -420,7 +420,7 @@ class DrawerView(private val activity: Activity, private val shell: ShellActions
       rendered += addServer(server, p, snapshot.pending)
     }
     if (rendered == 0 && !noteShown) {
-      list.addView(note("还没有可显示的会话（已归档的不在这里）", p), wrap())
+      list.addView(note(GeneratedStrings.t("还没有可显示的会话（已归档的不在这里）"), p), wrap())
     }
   }
 
@@ -475,7 +475,7 @@ class DrawerView(private val activity: Activity, private val shell: ShellActions
       // 离线不等于没会话：上一轮读到的项目与会话继续画，故障只写在机器下方这条横幅里。
       // 隐藏整块会让用户以为会话被删了，也失去离线时翻看上次内容的能力。
       bodyHost.addView(
-        offlineBanner(server.error.takeIf { it.isNotEmpty() } ?: "连不上这台电脑", p),
+        offlineBanner(server.error.takeIf { it.isNotEmpty() } ?: GeneratedStrings.t("连不上这台电脑"), p),
         match().apply {
           leftMargin = dp(14f)
           rightMargin = dp(14f)
@@ -504,7 +504,7 @@ class DrawerView(private val activity: Activity, private val shell: ShellActions
         ellipsize = TextUtils.TruncateAt.END
         text = ws.title.takeIf { it.isNotEmpty() }
           ?: ws.path.takeIf { it.isNotEmpty() }
-          ?: "工作区"
+          ?: GeneratedStrings.t("工作区")
       }
       val body = LinearLayout(context).apply {
         orientation = LinearLayout.VERTICAL
@@ -527,7 +527,7 @@ class DrawerView(private val activity: Activity, private val shell: ShellActions
       // 加号自绘，独立点击处理：只新建会话，不能顺着冒泡把工作区折叠起来。
       // 点非当前机器的加号时由壳先切到那台机器，再新建（见 newSession）。
       val plus = Glyphs.Plus(context, p.muted, 14f).apply {
-        contentDescription = "在此工作区新建会话"
+        contentDescription = GeneratedStrings.t("在此工作区新建会话")
         isClickable = true
         isFocusable = true
       }
@@ -567,7 +567,7 @@ class DrawerView(private val activity: Activity, private val shell: ShellActions
     }
 
     if (!server.online && rendered == 0) {
-      bodyHost.addView(note("上次也没有读到会话", p), wrap())
+      bodyHost.addView(note(GeneratedStrings.t("上次也没有读到会话"), p), wrap())
     }
 
     bodyHost.visibility = if (foldedServers.contains(serverKey)) View.GONE else View.VISIBLE
@@ -704,7 +704,7 @@ class DrawerView(private val activity: Activity, private val shell: ShellActions
       }
       goalBadge.addView(
         Glyphs.Target(context, p.lan, COUNT_ICON_DP).apply {
-          contentDescription = if (goalRounds.isEmpty()) "目标进行中" else "目标进行中 第 $goalRounds 轮"
+          contentDescription = if (goalRounds.isEmpty()) GeneratedStrings.t("目标进行中") else GeneratedStrings.t("目标进行中 第 $goalRounds 轮")
           importantForAccessibility = IMPORTANT_FOR_ACCESSIBILITY_YES
         },
         LinearLayout.LayoutParams(dp(COUNT_ICON_DP), dp(COUNT_ICON_DP)).apply {
@@ -795,7 +795,7 @@ class DrawerView(private val activity: Activity, private val shell: ShellActions
     return LinearLayout(context).apply {
       orientation = LinearLayout.HORIZONTAL
       gravity = Gravity.CENTER_VERTICAL
-      contentDescription = "子代理 ${agents.working}/${agents.total}"
+      contentDescription = GeneratedStrings.t("子代理 ${agents.working}/${agents.total}")
       // 这一颗不是按钮，只是把行尾那串数字念清楚。
       importantForAccessibility = IMPORTANT_FOR_ACCESSIBILITY_YES
       addView(
@@ -934,7 +934,7 @@ class DrawerView(private val activity: Activity, private val shell: ShellActions
       row.addView(clock, wrap().apply { rightMargin = dp(14f) })
       activeTicks.add(clock to agent.startAt)
     }
-    row.contentDescription = if (waiting.isNotEmpty()) "${agent.label} 等你回答：$waiting" else agent.label
+    row.contentDescription = if (waiting.isNotEmpty()) GeneratedStrings.t("${agent.label} 等你回答：$waiting") else agent.label
     return row
   }
 
@@ -947,9 +947,9 @@ class DrawerView(private val activity: Activity, private val shell: ShellActions
    */
   private fun displayTitle(session: SessionRow): String {
     val title = session.title.trim()
-    if (title.isEmpty()) return "新会话"
-    if (title == session.id) return "新会话"
-    if (title.startsWith("session-") && title.length >= 40) return "新会话"
+    if (title.isEmpty()) return GeneratedStrings.t("新会话")
+    if (title == session.id) return GeneratedStrings.t("新会话")
+    if (title.startsWith("session-") && title.length >= 40) return GeneratedStrings.t("新会话")
     return title
   }
 
@@ -1118,12 +1118,12 @@ class DrawerView(private val activity: Activity, private val shell: ShellActions
               archiving.add(session.id)
               (v.parent as? ViewGroup)?.removeView(v)
               shell.archiveSession(serverId, session.id)
-              hint("已归档")
+              hint(GeneratedStrings.t("已归档"))
               postDelayed({
                 if (archiving.remove(session.id)) {
                   lastSig = null
                   lastSnapshot?.let(::render)
-                  hint("归档未生效，会话已恢复")
+                  hint(GeneratedStrings.t("归档未生效，会话已恢复"))
                 }
               }, ARCHIVE_ROLLBACK_MS)
             } else {
@@ -1280,10 +1280,10 @@ class DrawerView(private val activity: Activity, private val shell: ShellActions
     // 各挑一套完整请求字段时，同一时刻同一台机器会显示几个不同的数（真机出现过 890 与 23）。
     fun apply(next: LineStatus?) {
       val label = when (next?.channel) {
-        "lan" -> "内网"
+        "lan" -> GeneratedStrings.t("内网")
         "tailcat" -> "Tailcat"
-        "relay", "wan" -> "中转"
-        else -> "线路"
+        "relay", "wan" -> GeneratedStrings.t("中转")
+        else -> GeneratedStrings.t("线路")
       }
       val ok = when (next?.channel) {
         "lan" -> next.lanOk
@@ -1299,7 +1299,7 @@ class DrawerView(private val activity: Activity, private val shell: ShellActions
       // 前后各留一点：等宽字挤在一起，「内网17ms」读起来像一串编号。
       // 换网中写「切换中」：此刻真实发生的是换网，旧数字留着会骗人。
       valueView.text = when {
-        switching -> " 切换中"
+        switching -> GeneratedStrings.t(" 切换中")
         known -> " ${next?.ms}ms"
         else -> " —"
       }
@@ -1427,7 +1427,7 @@ class DrawerView(private val activity: Activity, private val shell: ShellActions
   }
 
   private fun foldLabel(name: String, foldedNow: Boolean): String =
-    if (foldedNow) "展开 $name" else "收起 $name"
+    if (foldedNow) GeneratedStrings.t("展开 $name") else GeneratedStrings.t("收起 $name")
 
   /**
    * 列表签名：只取会改变像素的字段。
@@ -1665,7 +1665,7 @@ class DrawerView(private val activity: Activity, private val shell: ShellActions
       addView(Theme.text(context, 14f, p.ink, Theme.Face.SERIF_BOLD).apply { text = name })
       addView(Theme.text(context, 12.5f, p.faint).apply {
         // 正在读就写这台机器自己的进度；读失败就把原因写出来。
-        text = shell.sessionsNoteFor(id).ifBlank { "正在读取会话…" }
+        text = shell.sessionsNoteFor(id).ifBlank { GeneratedStrings.t("正在读取会话…") }
         setPadding(0, dp(3f), 0, 0)
         pendingNotes.add(this to id)
       })
@@ -1698,11 +1698,11 @@ class DrawerView(private val activity: Activity, private val shell: ShellActions
 
   /** 点版本号＝检查更新。有新版直接弹更新框，没有就把结论写在这一行。 */
   private fun checkUpdate() {
-    hint("检查中…")
+    hint(GeneratedStrings.t("检查中…"))
     shell.checkUpdate { result ->
       when {
-        !result.ok -> hint("检查失败：${result.error.ifEmpty { "请稍后再试" }}")
-        result.info == null -> hint("已是最新")
+        !result.ok -> hint(GeneratedStrings.t("检查失败：${result.error.ifEmpty { "请稍后再试" }}"))
+        result.info == null -> hint(GeneratedStrings.t("已是最新"))
         else -> {
           paintVersion()
           UpdateDialog(activity!!, shell, result.info).show()
@@ -1726,7 +1726,7 @@ class DrawerView(private val activity: Activity, private val shell: ShellActions
   private fun offlineBanner(message: String, p: Theme.Palette): TextView {
     return Theme.text(context, 12f, p.muted).apply {
       text = message
-      contentDescription = "连接故障：$message"
+      contentDescription = GeneratedStrings.t("连接故障：$message")
       setPadding(dp(9f), dp(5f), dp(9f), dp(5f))
       maxLines = 3
       ellipsize = TextUtils.TruncateAt.END
@@ -1780,7 +1780,7 @@ class DrawerView(private val activity: Activity, private val shell: ShellActions
     root.translationY = distance
     pullHeader.visibility = View.VISIBLE
     pullHeader.alpha = (distance / dp(PULL_FIRE_DP).toFloat()).coerceIn(0.15f, 1f)
-    pullLabel.text = if (distance >= dp(PULL_FIRE_DP).toFloat()) "松开刷新会话" else "下拉刷新会话"
+    pullLabel.text = if (distance >= dp(PULL_FIRE_DP).toFloat()) GeneratedStrings.t("松开刷新会话") else GeneratedStrings.t("下拉刷新会话")
     pullGlyph.rotation = distance * 2f
   }
 
@@ -1810,7 +1810,7 @@ class DrawerView(private val activity: Activity, private val shell: ShellActions
     pullBusy = true
     pullHeader.alpha = 1f
     root.translationY = dp(PULL_FIRE_DP).toFloat()
-    pullLabel.text = "正在刷新…"
+    pullLabel.text = GeneratedStrings.t("正在刷新…")
     pullGlyph.rotation = 0f
     val spin = android.animation.ObjectAnimator.ofFloat(pullGlyph, "rotation", 0f, 360f).apply {
       duration = 900L
@@ -1823,7 +1823,7 @@ class DrawerView(private val activity: Activity, private val shell: ShellActions
       stopRefresh()
       spin.cancel()
       pullGlyph.rotation = 0f
-      pullLabel.text = "已重新加载"
+      pullLabel.text = GeneratedStrings.t("已重新加载")
       postDelayed({
         pullBusy = false
         hidePull()

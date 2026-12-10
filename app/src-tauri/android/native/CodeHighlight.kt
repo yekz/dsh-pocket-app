@@ -28,7 +28,7 @@ object CodeHighlight {
   const val MAX_CODE_CHARS = 20000
 
   /** 截断标记，中文写明原因。 */
-  private const val TRUNCATED_MARK = "…（已截断）"
+  private val TRUNCATED_MARK get() = GeneratedStrings.t("…（已截断）")
 
   /** 模板字符串的定界符。写成编码而不是字面量，源码里不出现反引号本身。 */
   private const val BACKTICK = '\u0060'

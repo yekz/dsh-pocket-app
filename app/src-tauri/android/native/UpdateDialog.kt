@@ -62,18 +62,18 @@ class UpdateDialog(
       background = Theme.rounded(p.paper, dp(16f).toFloat())
     }
 
-    box.addView(Theme.text(activity, 16f, p.ink, bold = true).apply { text = "发现新版本" })
+    box.addView(Theme.text(activity, 16f, p.ink, bold = true).apply { text = GeneratedStrings.t("发现新版本") })
 
     // 版本号取自启动快照。它可能还没到（空串），那种情况别写「新版本 」后面空着。
-    val version = shell.bootstrap.version.ifBlank { "未知" }
+    val version = shell.bootstrap.version.ifBlank { GeneratedStrings.t("未知") }
     box.addView(Theme.text(activity, 13f, p.muted).apply {
-      text = if (info.latest.isBlank()) "当前版本 $version" else "当前 $version → 最新 ${info.latest}"
+      text = if (info.latest.isBlank()) GeneratedStrings.t("当前版本 $version") else GeneratedStrings.t("当前 $version → 最新 ${info.latest}")
       setPadding(0, dp(6f), 0, 0)
     })
 
     // 清单里有说明就照抄，没有就说清「这次没有说明」，不编条目。
     box.addView(Theme.text(activity, 13f, p.ink2).apply {
-      text = info.notes.ifBlank { "这次的更新清单里没有写变更说明。" }
+      text = info.notes.ifBlank { GeneratedStrings.t("这次的更新清单里没有写变更说明。") }
       setPadding(0, dp(12f), 0, 0)
       setLineSpacing(dp(4f).toFloat(), 1.2f)
     })
@@ -94,19 +94,19 @@ class UpdateDialog(
       gravity = Gravity.END
       setPadding(0, dp(14f), 0, 0)
     }
-    bar.addView(button("稍后", p.ink2, bold = false) { dismiss() })
+    bar.addView(button(GeneratedStrings.t("稍后"), p.ink2, bold = false) { dismiss() })
     if (info.url.isNotBlank()) {
       bar.addView(
-        button("复制链接", p.ink2, bold = false) { copyLink(info.url) },
+        button(GeneratedStrings.t("复制链接"), p.ink2, bold = false) { copyLink(info.url) },
         LinearLayout.LayoutParams(ViewGroup.LayoutParams.WRAP_CONTENT, ViewGroup.LayoutParams.WRAP_CONTENT).apply {
           leftMargin = dp(8f)
         },
       )
     }
     bar.addView(
-      button("立即更新", p.clay, bold = true) {
+      button(GeneratedStrings.t("立即更新"), p.clay, bold = true) {
         if (info.url.isBlank()) {
-          shell.flash("清单里没有下载地址")
+          shell.flash(GeneratedStrings.t("清单里没有下载地址"))
         } else {
           // 交给系统下载器：壳不自己下 APK，安装时还要走系统的未知来源确认。
           // 弹浏览器选择器：让用户选夸克等浏览器打开更新链接，不写死包名。
@@ -134,8 +134,8 @@ class UpdateDialog(
   /** 复制完整下载地址。剪贴板写法与 CrashView 一致，不新增跨层命令。 */
   private fun copyLink(url: String) {
     val cm = activity.getSystemService(Context.CLIPBOARD_SERVICE) as? ClipboardManager ?: return
-    cm.setPrimaryClip(ClipData.newPlainText("更新下载地址", url))
-    shell.flash("已复制下载地址")
+    cm.setPrimaryClip(ClipData.newPlainText(GeneratedStrings.t("更新下载地址"), url))
+    shell.flash(GeneratedStrings.t("已复制下载地址"))
   }
 
   private fun dp(value: Float): Int = Theme.dp(activity, value)

@@ -53,7 +53,7 @@ internal fun turnEndErrorOf(data: JSONObject?): String {
   if (reason.optString("kind") != "error") return ""
   val error = reason.optJSONObject("error")
   val detail = error?.optString("message", "").orEmpty().ifEmpty { error?.optString("code", "").orEmpty() }
-  return detail.ifEmpty { "任务异常终止" }
+  return detail.ifEmpty { GeneratedStrings.t("任务异常终止") }
 }
 
 /**

@@ -35,13 +35,13 @@ object NotifyStatus {
     /** 给用户看的一句话：重要度 + 锁屏跟随。 */
     val label: String
       get() = if (!created) {
-        "未设置（首次通知时创建）"
+        GeneratedStrings.t("未设置（首次通知时创建）")
       } else when {
-        importance == NotificationManager.IMPORTANCE_NONE -> "已关闭"
-        importance == NotificationManager.IMPORTANCE_MIN -> "低，不打扰"
-        importance == NotificationManager.IMPORTANCE_LOW -> "低，不打扰"
-        importance == NotificationManager.IMPORTANCE_DEFAULT -> "默认，进通知栏"
-        else -> "重要，可弹横幅" + (if (onLockScreen) "·锁屏跟随系统" else "")
+        importance == NotificationManager.IMPORTANCE_NONE -> GeneratedStrings.t("已关闭")
+        importance == NotificationManager.IMPORTANCE_MIN -> GeneratedStrings.t("低，不打扰")
+        importance == NotificationManager.IMPORTANCE_LOW -> GeneratedStrings.t("低，不打扰")
+        importance == NotificationManager.IMPORTANCE_DEFAULT -> GeneratedStrings.t("默认，进通知栏")
+        else -> GeneratedStrings.t("重要，可弹横幅") + (if (onLockScreen) GeneratedStrings.t("·锁屏跟随系统") else "")
       }
   }
 

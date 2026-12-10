@@ -78,7 +78,7 @@ class OpenProgressOverlay(private val activity: Activity) : FrameLayout(activity
     card.background = Theme.rounded(p.paper, radiusPx = dp(14f).toFloat(), stroke = p.line, strokeDp = 1f)
     card.isClickable = true // 吃掉点击，避免点卡片空白也把遮罩撤掉
 
-    head.text = "正在打开"
+    head.text = GeneratedStrings.t("正在打开")
     card.addView(head, lp())
     card.addView(title, lp(top = 4f))
     card.addView(subtitle, lp(top = 4f))
@@ -116,9 +116,9 @@ class OpenProgressOverlay(private val activity: Activity) : FrameLayout(activity
     for (r in rows) steps.removeView(r.label.parent as View)
     rows.clear()
     startedAt = System.currentTimeMillis()
-    title.text = if (server.isBlank()) "另一台电脑" else server
+    title.text = if (server.isBlank()) GeneratedStrings.t("另一台电脑") else server
     subtitle.text = if (session.isBlank()) "" else session
-    foot.text = "已用 0 ms"
+    foot.text = GeneratedStrings.t("已用 0 ms")
     visibility = View.VISIBLE
     alpha = 1f
     main.post(tick)
@@ -218,7 +218,7 @@ class OpenProgressOverlay(private val activity: Activity) : FrameLayout(activity
     if (startedAt <= 0L) return
     val now = System.currentTimeMillis()
     rows.lastOrNull()?.elapsed?.text = millis(now - rows.last().at)
-    foot.text = "已用 ${millis(now - startedAt)}"
+    foot.text = GeneratedStrings.t("已用 ${millis(now - startedAt)}")
   }
 
   /**

@@ -145,232 +145,232 @@ internal class ChatToolText(
    * 另保留旧版 cordis_* 等别名以兼容旧宿主。新工具未及时收录时走 humanizeToolName 兜底。
    */
   fun toolTitle(name: String): String = when (name) {
-    "advanced_search" -> "高级网页搜索"
-    "apply_patch" -> "编辑补丁"
-    "ask_user_question" -> "提问"
-    "bash" -> "脚本"
-    "cache_search" -> "搜索缓存页面"
-    "check_design" -> "检查设计稿"
-    "compare_design" -> "比对设计稿"
-    "cordis_define" -> "定义插件"
-    "cordis_inspect" -> "检查运行时"
-    "cordis_inspect_list" -> "检查提供方"
-    "cordis_inspect_query" -> "查询运行时"
-    "cordis_inspect_self" -> "检查插件"
-    "cordis_run" -> "运行插件"
-    "cordis_stop" -> "停止插件"
-    "cordis_undefine" -> "取消定义插件"
-    "create_goal" -> "创建目标"
-    "cua_run_code" -> "操作桌面应用"
-    "domain_search" -> "垂类站点查询"
-    "dsh-restart" -> "重启 DSH 桌面端"
-    "dshm_install" -> "安装插件"
-    "dshm_list" -> "列出已装插件"
-    "dshm_restart" -> "重启 DSH Web"
-    "dshm_search" -> "搜索插件市场"
-    "dshm_toggle" -> "切换插件启用"
-    "dshm_uninstall" -> "卸载插件"
-    "dshm_upgrade" -> "升级插件"
-    "edit" -> "编辑"
-    "ego_auth_flush" -> "持久化登录 Cookie"
-    "ego_captcha" -> "检查验证码"
-    "ego_cdp" -> "发送 CDP 命令"
-    "ego_check" -> "勾选表单选项"
-    "ego_cli" -> "运行浏览器脚本"
-    "ego_click" -> "点击页面元素"
-    "ego_dialog" -> "处理浏览器弹窗"
-    "ego_doctor" -> "检查浏览器环境"
-    "ego_download" -> "等待文件下载"
-    "ego_drag" -> "拖拽页面元素"
-    "ego_fill" -> "填写输入框"
-    "ego_help" -> "查询浏览器指南"
-    "ego_hover" -> "悬停页面元素"
-    "ego_http" -> "发起 HTTP 请求"
-    "ego_js" -> "执行页面脚本"
-    "ego_key" -> "模拟按键输入"
-    "ego_login_import" -> "导入登录 Cookie"
-    "ego_navigate" -> "打开网页"
-    "ego_page_info" -> "读取页面信息"
-    "ego_read_element" -> "读取页面元素"
-    "ego_replay" -> "重放操作轨迹"
-    "ego_screenshot" -> "截取页面截图"
-    "ego_script" -> "运行浏览器任务"
-    "ego_scroll" -> "滚动页面"
-    "ego_select" -> "选择下拉选项"
-    "ego_snapshot" -> "读取页面结构"
-    "ego_space_close" -> "关闭任务空间"
-    "ego_space_open" -> "打开任务空间"
-    "ego_status" -> "检查浏览器状态"
-    "ego_tabs" -> "管理浏览器标签"
-    "ego_upload" -> "上传文件"
-    "ego_verify" -> "校验页面状态"
-    "ego_wait" -> "等待指定时间"
-    "ego_wait_for_human" -> "等待人工操作"
-    "ego_wait_for_response" -> "等待网络响应"
-    "ego_wait_for_selector" -> "等待页面元素"
-    "ego_wait_for_url" -> "等待页面跳转"
-    "enter_worktree" -> "进入工作树"
-    "exit_plan_mode" -> "退出计划"
-    "exit_worktree" -> "退出工作树"
-    "extract_design_system" -> "提取设计系统"
-    "find_photos" -> "查找素材图片"
-    "free_search_test" -> "检测搜索引擎"
-    "get_goal" -> "查看目标"
-    "glob" -> "查找文件"
-    "grep" -> "搜索文件内容"
-    "handoff_design" -> "生成设计交接"
-    "interrupt_agent" -> "中断智能体"
-    "job_kill" -> "取消后台任务"
-    "job_list" -> "查看后台任务"
-    "job_output" -> "读取任务输出"
-    "list_agents" -> "列出子代理"
-    "list_mcp_resource_templates" -> "列出 MCP 模板"
-    "list_mcp_resources" -> "列出 MCP 资源"
-    "list_session" -> "列出会话"
-    "list_subagent_models" -> "查看可用模型"
-    "list_workspace" -> "列出工作区"
-    "load_workspace_dependencies" -> "加载工作区依赖"
-    "look_design" -> "查看设计稿"
-    "lsp" -> "查询代码符号"
-    "mcp__omd-state__ast_grep_replace" -> "结构化替换代码"
-    "mcp__omd-state__ast_grep_search" -> "结构化检索代码"
-    "mcp__omd-state__events_read" -> "读取派发事件"
-    "mcp__omd-state__graph_gate_resolve" -> "裁决人工审批"
-    "mcp__omd-state__graph_node_result" -> "提交节点结果"
-    "mcp__omd-state__graph_resume" -> "恢复图运行"
-    "mcp__omd-state__graph_run" -> "运行任务图"
-    "mcp__omd-state__graph_status" -> "查看图状态"
-    "mcp__omd-state__graph_validate" -> "校验任务图"
-    "mcp__omd-state__handoff_list" -> "列出阶段交接"
-    "mcp__omd-state__handoff_read" -> "读取阶段交接"
-    "mcp__omd-state__handoff_write" -> "写入阶段交接"
-    "mcp__omd-state__hud_render" -> "渲染状态卡"
-    "mcp__omd-state__hud_summary" -> "读取状态摘要"
-    "mcp__omd-state__lsp_definition" -> "跳转符号定义"
-    "mcp__omd-state__lsp_diagnostics" -> "读取代码诊断"
-    "mcp__omd-state__lsp_document_symbols" -> "列出文档符号"
-    "mcp__omd-state__lsp_references" -> "查找符号引用"
-    "mcp__omd-state__lsp_start" -> "启动语言服务"
-    "mcp__omd-state__lsp_status" -> "查看语言服务"
-    "mcp__omd-state__lsp_stop" -> "停止语言服务"
-    "mcp__omd-state__notepad_prune" -> "清理工作记忆"
-    "mcp__omd-state__notepad_read" -> "读取记忆本"
-    "mcp__omd-state__notepad_stats" -> "统计记忆条目"
-    "mcp__omd-state__notepad_write_manual" -> "写入永久备注"
-    "mcp__omd-state__notepad_write_priority" -> "写入优先记忆"
-    "mcp__omd-state__notepad_write_working" -> "写入工作记忆"
-    "mcp__omd-state__prd_amend" -> "修订验收标准"
-    "mcp__omd-state__prd_check" -> "勾选需求完成"
-    "mcp__omd-state__prd_status" -> "查看需求状态"
-    "mcp__omd-state__prd_uncheck" -> "回退需求完成"
-    "mcp__omd-state__state_clear" -> "清除模式状态"
-    "mcp__omd-state__state_get_status" -> "查看模式状态"
-    "mcp__omd-state__state_list_active" -> "列出活跃模式"
-    "mcp__omd-state__state_read" -> "读取模式状态"
-    "mcp__omd-state__state_write" -> "写入模式状态"
-    "mcp__omd-state__team_begin" -> "创建团队工作树"
-    "mcp__omd-state__team_cancel" -> "取消团队运行"
-    "mcp__omd-state__team_dispose" -> "拆除团队工作树"
-    "mcp__omd-state__team_heartbeat_scan" -> "扫描队员心跳"
-    "mcp__omd-state__team_mail_ack" -> "确认团队消息"
-    "mcp__omd-state__team_mail_read" -> "读取团队消息"
-    "mcp__omd-state__team_mail_send" -> "发送团队消息"
-    "mcp__omd-state__team_merge_plan" -> "生成合并计划"
-    "mcp__omd-state__team_phase_status" -> "查看团队阶段"
-    "mcp__omd-state__team_phase_transition" -> "切换团队阶段"
-    "mcp__omd-state__team_read_mirror" -> "读取运行快照"
-    "mcp__omd-state__team_register_worker" -> "登记团队成员"
-    "mcp__omd-state__team_registry" -> "读取成员台账"
-    "mcp__omd-state__team_scan_orphans" -> "扫描遗留工作树"
-    "mcp__omd-state__team_worker_heartbeat" -> "队员心跳上报"
-    "mcp__omd-state__team_worker_update" -> "更新队员状态"
-    "mcp__omd-state__team_write_mirror" -> "写入运行快照"
-    "mcp__omd-state__team_write_tree_state" -> "写入树内状态"
-    "mcp__omd-state__trace_begin" -> "开启证据追踪"
-    "mcp__omd-state__trace_event" -> "记录追踪事件"
-    "mcp__omd-state__trace_list" -> "列出证据追踪"
-    "mcp__omd-state__trace_summary" -> "汇总证据追踪"
-    "modlens_read_image" -> "识读图片"
-    "multi_search" -> "多引擎搜索"
-    "office_convert" -> "转换文档"
-    "office_recalculate" -> "重算表格"
-    "office_render" -> "渲染文档"
-    "omd_delegate" -> "派发子代理"
-    "omd_memory_delete" -> "删除项目记忆"
-    "omd_memory_get" -> "读取项目记忆"
-    "omd_memory_list" -> "列出项目记忆"
-    "omd_memory_set" -> "写入项目记忆"
-    "pick_style" -> "选择设计风格"
-    "platform_search" -> "平台站内搜索"
-    "plugin_manager" -> "管理插件"
-    "plugin_market" -> "插件市场"
-    "present" -> "交付文件"
-    "preview_page" -> "预览设计页面"
-    "pwsh" -> "脚本"
-    "ralph" -> "循环工作流"
-    "read" -> "读取"
-    "read_image" -> "读取图片"
-    "read_mcp_resource" -> "读取 MCP 资源"
-    "research" -> "资料调研"
-    "run_code" -> "代码"
-    "save_frame" -> "保存设计外框"
-    "schedule_create" -> "创建自动化任务"
-    "schedule_delete" -> "删除自动化任务"
-    "schedule_edit" -> "编辑自动化任务"
-    "schedule_list" -> "查看自动化任务"
-    "schedule_update" -> "修改自动化任务"
-    "schedule_view" -> "查看任务详情"
-    "send_message" -> "发送消息"
-    "session_event_read" -> "读取事件"
-    "session_event_search" -> "搜索事件"
-    "session_event_trace" -> "追踪事件"
-    "session_search" -> "搜索会话"
-    "session_trace" -> "追踪会话"
-    "sidebar_open" -> "打开侧栏内容"
-    "skill" -> "加载技能"
-    "spawn_teammate" -> "创建队友"
-    "stagehand_act" -> "浏览器操作"
-    "stagehand_extract" -> "浏览器提取"
-    "stagehand_navigate" -> "浏览器导航"
-    "stagehand_observe" -> "浏览器观察"
-    "stagehand_screenshot" -> "浏览器截图"
-    "stagehand_tabs" -> "浏览器标签"
-    "str_replace_editor" -> "文本替换编辑"
-    "subagent" -> "创建子代理"
-    "subagent_fork" -> "派生子代理"
-    "subagent_oar" -> "子代理审查"
-    "team_task_create" -> "创建团队任务"
-    "team_task_get" -> "读取团队任务"
-    "team_task_list" -> "列出团队任务"
-    "team_task_update" -> "更新团队任务"
-    "terminal_close" -> "关闭终端"
-    "terminal_list" -> "列出终端"
-    "terminal_open" -> "打开终端"
-    "terminal_read" -> "读取终端"
-    "terminal_send" -> "发送终端输入"
-    "terminal_signal" -> "发送终端信号"
-    "timeline_pull" -> "查看任务树"
-    "timeline_read" -> "读取时间线"
-    "timeline_reply" -> "回复讨论"
-    "timeline_tasks" -> "更新任务树"
-    "timeline_tree" -> "创建任务树"
-    "todo_write" -> "更新任务清单"
-    "update_goal" -> "更新目标"
-    "user_terminal_list" -> "列出用户终端"
-    "user_terminal_read" -> "读取用户终端"
-    "video_search" -> "视频搜索"
-    "wait_agent" -> "等待消息"
-    "weather" -> "天气查询"
-    "web_fetch" -> "网页获取"
-    "web_search" -> "网页搜索"
-    "workflow" -> "运行工作流"
-    "write" -> "写入"
+    "advanced_search" -> GeneratedStrings.t("高级网页搜索")
+    "apply_patch" -> GeneratedStrings.t("编辑补丁")
+    "ask_user_question" -> GeneratedStrings.t("提问")
+    "bash" -> GeneratedStrings.t("脚本")
+    "cache_search" -> GeneratedStrings.t("搜索缓存页面")
+    "check_design" -> GeneratedStrings.t("检查设计稿")
+    "compare_design" -> GeneratedStrings.t("比对设计稿")
+    "cordis_define" -> GeneratedStrings.t("定义插件")
+    "cordis_inspect" -> GeneratedStrings.t("检查运行时")
+    "cordis_inspect_list" -> GeneratedStrings.t("检查提供方")
+    "cordis_inspect_query" -> GeneratedStrings.t("查询运行时")
+    "cordis_inspect_self" -> GeneratedStrings.t("检查插件")
+    "cordis_run" -> GeneratedStrings.t("运行插件")
+    "cordis_stop" -> GeneratedStrings.t("停止插件")
+    "cordis_undefine" -> GeneratedStrings.t("取消定义插件")
+    "create_goal" -> GeneratedStrings.t("创建目标")
+    "cua_run_code" -> GeneratedStrings.t("操作桌面应用")
+    "domain_search" -> GeneratedStrings.t("垂类站点查询")
+    "dsh-restart" -> GeneratedStrings.t("重启 DSH 桌面端")
+    "dshm_install" -> GeneratedStrings.t("安装插件")
+    "dshm_list" -> GeneratedStrings.t("列出已装插件")
+    "dshm_restart" -> GeneratedStrings.t("重启 DSH Web")
+    "dshm_search" -> GeneratedStrings.t("搜索插件市场")
+    "dshm_toggle" -> GeneratedStrings.t("切换插件启用")
+    "dshm_uninstall" -> GeneratedStrings.t("卸载插件")
+    "dshm_upgrade" -> GeneratedStrings.t("升级插件")
+    "edit" -> GeneratedStrings.t("编辑")
+    "ego_auth_flush" -> GeneratedStrings.t("持久化登录 Cookie")
+    "ego_captcha" -> GeneratedStrings.t("检查验证码")
+    "ego_cdp" -> GeneratedStrings.t("发送 CDP 命令")
+    "ego_check" -> GeneratedStrings.t("勾选表单选项")
+    "ego_cli" -> GeneratedStrings.t("运行浏览器脚本")
+    "ego_click" -> GeneratedStrings.t("点击页面元素")
+    "ego_dialog" -> GeneratedStrings.t("处理浏览器弹窗")
+    "ego_doctor" -> GeneratedStrings.t("检查浏览器环境")
+    "ego_download" -> GeneratedStrings.t("等待文件下载")
+    "ego_drag" -> GeneratedStrings.t("拖拽页面元素")
+    "ego_fill" -> GeneratedStrings.t("填写输入框")
+    "ego_help" -> GeneratedStrings.t("查询浏览器指南")
+    "ego_hover" -> GeneratedStrings.t("悬停页面元素")
+    "ego_http" -> GeneratedStrings.t("发起 HTTP 请求")
+    "ego_js" -> GeneratedStrings.t("执行页面脚本")
+    "ego_key" -> GeneratedStrings.t("模拟按键输入")
+    "ego_login_import" -> GeneratedStrings.t("导入登录 Cookie")
+    "ego_navigate" -> GeneratedStrings.t("打开网页")
+    "ego_page_info" -> GeneratedStrings.t("读取页面信息")
+    "ego_read_element" -> GeneratedStrings.t("读取页面元素")
+    "ego_replay" -> GeneratedStrings.t("重放操作轨迹")
+    "ego_screenshot" -> GeneratedStrings.t("截取页面截图")
+    "ego_script" -> GeneratedStrings.t("运行浏览器任务")
+    "ego_scroll" -> GeneratedStrings.t("滚动页面")
+    "ego_select" -> GeneratedStrings.t("选择下拉选项")
+    "ego_snapshot" -> GeneratedStrings.t("读取页面结构")
+    "ego_space_close" -> GeneratedStrings.t("关闭任务空间")
+    "ego_space_open" -> GeneratedStrings.t("打开任务空间")
+    "ego_status" -> GeneratedStrings.t("检查浏览器状态")
+    "ego_tabs" -> GeneratedStrings.t("管理浏览器标签")
+    "ego_upload" -> GeneratedStrings.t("上传文件")
+    "ego_verify" -> GeneratedStrings.t("校验页面状态")
+    "ego_wait" -> GeneratedStrings.t("等待指定时间")
+    "ego_wait_for_human" -> GeneratedStrings.t("等待人工操作")
+    "ego_wait_for_response" -> GeneratedStrings.t("等待网络响应")
+    "ego_wait_for_selector" -> GeneratedStrings.t("等待页面元素")
+    "ego_wait_for_url" -> GeneratedStrings.t("等待页面跳转")
+    "enter_worktree" -> GeneratedStrings.t("进入工作树")
+    "exit_plan_mode" -> GeneratedStrings.t("退出计划")
+    "exit_worktree" -> GeneratedStrings.t("退出工作树")
+    "extract_design_system" -> GeneratedStrings.t("提取设计系统")
+    "find_photos" -> GeneratedStrings.t("查找素材图片")
+    "free_search_test" -> GeneratedStrings.t("检测搜索引擎")
+    "get_goal" -> GeneratedStrings.t("查看目标")
+    "glob" -> GeneratedStrings.t("查找文件")
+    "grep" -> GeneratedStrings.t("搜索文件内容")
+    "handoff_design" -> GeneratedStrings.t("生成设计交接")
+    "interrupt_agent" -> GeneratedStrings.t("中断智能体")
+    "job_kill" -> GeneratedStrings.t("取消后台任务")
+    "job_list" -> GeneratedStrings.t("查看后台任务")
+    "job_output" -> GeneratedStrings.t("读取任务输出")
+    "list_agents" -> GeneratedStrings.t("列出子代理")
+    "list_mcp_resource_templates" -> GeneratedStrings.t("列出 MCP 模板")
+    "list_mcp_resources" -> GeneratedStrings.t("列出 MCP 资源")
+    "list_session" -> GeneratedStrings.t("列出会话")
+    "list_subagent_models" -> GeneratedStrings.t("查看可用模型")
+    "list_workspace" -> GeneratedStrings.t("列出工作区")
+    "load_workspace_dependencies" -> GeneratedStrings.t("加载工作区依赖")
+    "look_design" -> GeneratedStrings.t("查看设计稿")
+    "lsp" -> GeneratedStrings.t("查询代码符号")
+    "mcp__omd-state__ast_grep_replace" -> GeneratedStrings.t("结构化替换代码")
+    "mcp__omd-state__ast_grep_search" -> GeneratedStrings.t("结构化检索代码")
+    "mcp__omd-state__events_read" -> GeneratedStrings.t("读取派发事件")
+    "mcp__omd-state__graph_gate_resolve" -> GeneratedStrings.t("裁决人工审批")
+    "mcp__omd-state__graph_node_result" -> GeneratedStrings.t("提交节点结果")
+    "mcp__omd-state__graph_resume" -> GeneratedStrings.t("恢复图运行")
+    "mcp__omd-state__graph_run" -> GeneratedStrings.t("运行任务图")
+    "mcp__omd-state__graph_status" -> GeneratedStrings.t("查看图状态")
+    "mcp__omd-state__graph_validate" -> GeneratedStrings.t("校验任务图")
+    "mcp__omd-state__handoff_list" -> GeneratedStrings.t("列出阶段交接")
+    "mcp__omd-state__handoff_read" -> GeneratedStrings.t("读取阶段交接")
+    "mcp__omd-state__handoff_write" -> GeneratedStrings.t("写入阶段交接")
+    "mcp__omd-state__hud_render" -> GeneratedStrings.t("渲染状态卡")
+    "mcp__omd-state__hud_summary" -> GeneratedStrings.t("读取状态摘要")
+    "mcp__omd-state__lsp_definition" -> GeneratedStrings.t("跳转符号定义")
+    "mcp__omd-state__lsp_diagnostics" -> GeneratedStrings.t("读取代码诊断")
+    "mcp__omd-state__lsp_document_symbols" -> GeneratedStrings.t("列出文档符号")
+    "mcp__omd-state__lsp_references" -> GeneratedStrings.t("查找符号引用")
+    "mcp__omd-state__lsp_start" -> GeneratedStrings.t("启动语言服务")
+    "mcp__omd-state__lsp_status" -> GeneratedStrings.t("查看语言服务")
+    "mcp__omd-state__lsp_stop" -> GeneratedStrings.t("停止语言服务")
+    "mcp__omd-state__notepad_prune" -> GeneratedStrings.t("清理工作记忆")
+    "mcp__omd-state__notepad_read" -> GeneratedStrings.t("读取记忆本")
+    "mcp__omd-state__notepad_stats" -> GeneratedStrings.t("统计记忆条目")
+    "mcp__omd-state__notepad_write_manual" -> GeneratedStrings.t("写入永久备注")
+    "mcp__omd-state__notepad_write_priority" -> GeneratedStrings.t("写入优先记忆")
+    "mcp__omd-state__notepad_write_working" -> GeneratedStrings.t("写入工作记忆")
+    "mcp__omd-state__prd_amend" -> GeneratedStrings.t("修订验收标准")
+    "mcp__omd-state__prd_check" -> GeneratedStrings.t("勾选需求完成")
+    "mcp__omd-state__prd_status" -> GeneratedStrings.t("查看需求状态")
+    "mcp__omd-state__prd_uncheck" -> GeneratedStrings.t("回退需求完成")
+    "mcp__omd-state__state_clear" -> GeneratedStrings.t("清除模式状态")
+    "mcp__omd-state__state_get_status" -> GeneratedStrings.t("查看模式状态")
+    "mcp__omd-state__state_list_active" -> GeneratedStrings.t("列出活跃模式")
+    "mcp__omd-state__state_read" -> GeneratedStrings.t("读取模式状态")
+    "mcp__omd-state__state_write" -> GeneratedStrings.t("写入模式状态")
+    "mcp__omd-state__team_begin" -> GeneratedStrings.t("创建团队工作树")
+    "mcp__omd-state__team_cancel" -> GeneratedStrings.t("取消团队运行")
+    "mcp__omd-state__team_dispose" -> GeneratedStrings.t("拆除团队工作树")
+    "mcp__omd-state__team_heartbeat_scan" -> GeneratedStrings.t("扫描队员心跳")
+    "mcp__omd-state__team_mail_ack" -> GeneratedStrings.t("确认团队消息")
+    "mcp__omd-state__team_mail_read" -> GeneratedStrings.t("读取团队消息")
+    "mcp__omd-state__team_mail_send" -> GeneratedStrings.t("发送团队消息")
+    "mcp__omd-state__team_merge_plan" -> GeneratedStrings.t("生成合并计划")
+    "mcp__omd-state__team_phase_status" -> GeneratedStrings.t("查看团队阶段")
+    "mcp__omd-state__team_phase_transition" -> GeneratedStrings.t("切换团队阶段")
+    "mcp__omd-state__team_read_mirror" -> GeneratedStrings.t("读取运行快照")
+    "mcp__omd-state__team_register_worker" -> GeneratedStrings.t("登记团队成员")
+    "mcp__omd-state__team_registry" -> GeneratedStrings.t("读取成员台账")
+    "mcp__omd-state__team_scan_orphans" -> GeneratedStrings.t("扫描遗留工作树")
+    "mcp__omd-state__team_worker_heartbeat" -> GeneratedStrings.t("队员心跳上报")
+    "mcp__omd-state__team_worker_update" -> GeneratedStrings.t("更新队员状态")
+    "mcp__omd-state__team_write_mirror" -> GeneratedStrings.t("写入运行快照")
+    "mcp__omd-state__team_write_tree_state" -> GeneratedStrings.t("写入树内状态")
+    "mcp__omd-state__trace_begin" -> GeneratedStrings.t("开启证据追踪")
+    "mcp__omd-state__trace_event" -> GeneratedStrings.t("记录追踪事件")
+    "mcp__omd-state__trace_list" -> GeneratedStrings.t("列出证据追踪")
+    "mcp__omd-state__trace_summary" -> GeneratedStrings.t("汇总证据追踪")
+    "modlens_read_image" -> GeneratedStrings.t("识读图片")
+    "multi_search" -> GeneratedStrings.t("多引擎搜索")
+    "office_convert" -> GeneratedStrings.t("转换文档")
+    "office_recalculate" -> GeneratedStrings.t("重算表格")
+    "office_render" -> GeneratedStrings.t("渲染文档")
+    "omd_delegate" -> GeneratedStrings.t("派发子代理")
+    "omd_memory_delete" -> GeneratedStrings.t("删除项目记忆")
+    "omd_memory_get" -> GeneratedStrings.t("读取项目记忆")
+    "omd_memory_list" -> GeneratedStrings.t("列出项目记忆")
+    "omd_memory_set" -> GeneratedStrings.t("写入项目记忆")
+    "pick_style" -> GeneratedStrings.t("选择设计风格")
+    "platform_search" -> GeneratedStrings.t("平台站内搜索")
+    "plugin_manager" -> GeneratedStrings.t("管理插件")
+    "plugin_market" -> GeneratedStrings.t("插件市场")
+    "present" -> GeneratedStrings.t("交付文件")
+    "preview_page" -> GeneratedStrings.t("预览设计页面")
+    "pwsh" -> GeneratedStrings.t("脚本")
+    "ralph" -> GeneratedStrings.t("循环工作流")
+    "read" -> GeneratedStrings.t("读取")
+    "read_image" -> GeneratedStrings.t("读取图片")
+    "read_mcp_resource" -> GeneratedStrings.t("读取 MCP 资源")
+    "research" -> GeneratedStrings.t("资料调研")
+    "run_code" -> GeneratedStrings.t("代码")
+    "save_frame" -> GeneratedStrings.t("保存设计外框")
+    "schedule_create" -> GeneratedStrings.t("创建自动化任务")
+    "schedule_delete" -> GeneratedStrings.t("删除自动化任务")
+    "schedule_edit" -> GeneratedStrings.t("编辑自动化任务")
+    "schedule_list" -> GeneratedStrings.t("查看自动化任务")
+    "schedule_update" -> GeneratedStrings.t("修改自动化任务")
+    "schedule_view" -> GeneratedStrings.t("查看任务详情")
+    "send_message" -> GeneratedStrings.t("发送消息")
+    "session_event_read" -> GeneratedStrings.t("读取事件")
+    "session_event_search" -> GeneratedStrings.t("搜索事件")
+    "session_event_trace" -> GeneratedStrings.t("追踪事件")
+    "session_search" -> GeneratedStrings.t("搜索会话")
+    "session_trace" -> GeneratedStrings.t("追踪会话")
+    "sidebar_open" -> GeneratedStrings.t("打开侧栏内容")
+    "skill" -> GeneratedStrings.t("加载技能")
+    "spawn_teammate" -> GeneratedStrings.t("创建队友")
+    "stagehand_act" -> GeneratedStrings.t("浏览器操作")
+    "stagehand_extract" -> GeneratedStrings.t("浏览器提取")
+    "stagehand_navigate" -> GeneratedStrings.t("浏览器导航")
+    "stagehand_observe" -> GeneratedStrings.t("浏览器观察")
+    "stagehand_screenshot" -> GeneratedStrings.t("浏览器截图")
+    "stagehand_tabs" -> GeneratedStrings.t("浏览器标签")
+    "str_replace_editor" -> GeneratedStrings.t("文本替换编辑")
+    "subagent" -> GeneratedStrings.t("创建子代理")
+    "subagent_fork" -> GeneratedStrings.t("派生子代理")
+    "subagent_oar" -> GeneratedStrings.t("子代理审查")
+    "team_task_create" -> GeneratedStrings.t("创建团队任务")
+    "team_task_get" -> GeneratedStrings.t("读取团队任务")
+    "team_task_list" -> GeneratedStrings.t("列出团队任务")
+    "team_task_update" -> GeneratedStrings.t("更新团队任务")
+    "terminal_close" -> GeneratedStrings.t("关闭终端")
+    "terminal_list" -> GeneratedStrings.t("列出终端")
+    "terminal_open" -> GeneratedStrings.t("打开终端")
+    "terminal_read" -> GeneratedStrings.t("读取终端")
+    "terminal_send" -> GeneratedStrings.t("发送终端输入")
+    "terminal_signal" -> GeneratedStrings.t("发送终端信号")
+    "timeline_pull" -> GeneratedStrings.t("查看任务树")
+    "timeline_read" -> GeneratedStrings.t("读取时间线")
+    "timeline_reply" -> GeneratedStrings.t("回复讨论")
+    "timeline_tasks" -> GeneratedStrings.t("更新任务树")
+    "timeline_tree" -> GeneratedStrings.t("创建任务树")
+    "todo_write" -> GeneratedStrings.t("更新任务清单")
+    "update_goal" -> GeneratedStrings.t("更新目标")
+    "user_terminal_list" -> GeneratedStrings.t("列出用户终端")
+    "user_terminal_read" -> GeneratedStrings.t("读取用户终端")
+    "video_search" -> GeneratedStrings.t("视频搜索")
+    "wait_agent" -> GeneratedStrings.t("等待消息")
+    "weather" -> GeneratedStrings.t("天气查询")
+    "web_fetch" -> GeneratedStrings.t("网页获取")
+    "web_search" -> GeneratedStrings.t("网页搜索")
+    "workflow" -> GeneratedStrings.t("运行工作流")
+    "write" -> GeneratedStrings.t("写入")
     else -> humanizeToolName(name)
   }
 
   /** 未收录工具的兜底：按词根生成可读名，不再笼统显示「工具调用」。 */
   fun humanizeToolName(name: String): String {
-    if (name.isEmpty()) return "工具调用"
+    if (name.isEmpty()) return GeneratedStrings.t("工具调用")
     val parts = name.split('_')
     return parts.joinToString(" ") { it.replaceFirstChar { c -> c.uppercase() } }
   }
@@ -394,7 +394,7 @@ internal class ChatToolText(
     // 等待期间读不到结果，预览只能来自参数，见 NativeChatView 的在途行分支。
     if (n == "wait_agent") {
       val ms = obj.optLong("timeout_ms", 0L)
-      return if (ms > 0L) "最多等 " + (ms / 60000L) + " 分钟" else "等子代理回信"
+      return if (ms > 0L) GeneratedStrings.t("最多等 ") + (ms / 60000L) + GeneratedStrings.t(" 分钟") else GeneratedStrings.t("等子代理回信")
     }
     // 提问工具：折叠行给第一题正文，别把整包 questions JSON 摊在一行里挤掉标题。
     if (n == "ask_user_question") {
@@ -409,7 +409,7 @@ internal class ChatToolText(
     if (n.contains("send_message")) {
       val agent = obj.optString("agent", "").ifEmpty { obj.optString("to", "") }
         .let { if (it == "null") "" else it }
-      return if (agent.isEmpty()) "子代理" else "· $agent"
+      return if (agent.isEmpty()) GeneratedStrings.t("子代理") else "· $agent"
     }
     // 终端类工具：折叠行只给会话 / 作业 id，跟网页端「读取终端 · pty-1」同一口径，
     // 不把 {"sessionId":…}、{"job_id":…} 摊在一行里挤掉标题。

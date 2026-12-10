@@ -56,7 +56,7 @@ internal class CodeViewerView(
     }
     val back = Theme.text(activity, 22f, palette.ink, Theme.Face.SANS).apply {
       text = "‹"
-      contentDescription = "返回"
+      contentDescription = GeneratedStrings.t("返回")
       setOnClickListener { onClose() }
     }
     bar.addView(back, LinearLayout.LayoutParams(Theme.dp(activity, 40f), ViewGroup.LayoutParams.MATCH_PARENT))
@@ -72,7 +72,7 @@ internal class CodeViewerView(
       orientation = LinearLayout.HORIZONTAL
       background = Theme.rounded(palette.line, Theme.dp(activity, 8f).toFloat())
     }
-    previewTab = tab("预览") { switchMode(MODE_PREVIEW) }
+    previewTab = tab(GeneratedStrings.t("预览")) { switchMode(MODE_PREVIEW) }
     diffTab = tab("diff") { switchMode(MODE_DIFF) }
     segmented.addView(previewTab)
     segmented.addView(diffTab)
@@ -148,7 +148,7 @@ internal class CodeViewerView(
     this.diffText = diff
     titleView.text = name
     val lines = text.lineSequence().count()
-    subtitleView.text = languageOf(name) + " · " + lines + " 行 · UTF-8"
+    subtitleView.text = languageOf(name) + " · " + lines + GeneratedStrings.t(" 行 · UTF-8")
     diffTab.visibility = if (diff.isEmpty()) View.GONE else View.VISIBLE
     // 有 diff 就进 diff 态：实例初值恒为预览，沿用它会让「有 diff」仍停在源码页。
     switchMode(if (diff.isEmpty()) MODE_PREVIEW else MODE_DIFF)
@@ -181,7 +181,7 @@ internal class CodeViewerView(
     "html", "htm", "css", "scss", "less" -> "Web"
     "sql" -> "SQL"
     "yml", "yaml" -> "YAML"
-    else -> "纯文本"
+    else -> GeneratedStrings.t("纯文本")
   }
 
   private fun switchMode(next: String) {

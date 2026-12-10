@@ -38,7 +38,7 @@ class NativeHomeView(private val activity: Activity, private val shell: ShellAct
   private val cardMeta = Theme.text(activity, 13f, Theme.palette(activity).muted)
   private var last: Triple<String, String, SessionRow>? = null
   /** 地址簿有电脑就收起：添加入口归设置页加号，这里只给还没有电脑的人。 */
-  private val addButton = button("添加电脑", primary = false) { AddServerDialog(activity, shell).show() }
+  private val addButton = button(GeneratedStrings.t("添加电脑"), primary = false) { AddServerDialog(activity, shell).show() }
 
   init {
     val p = Theme.palette(activity)
@@ -54,24 +54,24 @@ class NativeHomeView(private val activity: Activity, private val shell: ShellAct
     emptyBox.addView(loadingSpin, LinearLayout.LayoutParams(
       Theme.dp(activity, 30f), Theme.dp(activity, 30f),
     ).apply { bottomMargin = Theme.dp(activity, 24f) })
-    emptyTitle.text = "还没有打开的会话"
+    emptyTitle.text = GeneratedStrings.t("还没有打开的会话")
     emptyTitle.gravity = Gravity.CENTER
     emptyBox.addView(emptyTitle, wrap().apply { bottomMargin = Theme.dp(activity, 32f) })
-    emptyBox.addView(button("选择电脑", primary = true) { shell.openDrawer() })
+    emptyBox.addView(button(GeneratedStrings.t("选择电脑"), primary = true) { shell.openDrawer() })
     emptyBox.addView(addButton)
 
     recentBox.gravity = Gravity.CENTER_HORIZONTAL
-    recentLabel.text = "继续上次"
+    recentLabel.text = GeneratedStrings.t("继续上次")
     recentLabel.addRuleLessPadding()
     recentBox.addView(recentLabel, wrap().apply { bottomMargin = Theme.dp(activity, 12f) })
     recentBox.addView(sessionCard())
-    val continueButton = button("继续会话", primary = true) {
+    val continueButton = button(GeneratedStrings.t("继续会话"), primary = true) {
       val picked = last ?: return@button
       shell.openSessionInMode(picked.first, picked.second)
     }
     (continueButton.layoutParams as LinearLayout.LayoutParams).topMargin = Theme.dp(activity, 32f)
     recentBox.addView(continueButton)
-    recentBox.addView(button("选择别的电脑", primary = false) { shell.openDrawer() })
+    recentBox.addView(button(GeneratedStrings.t("选择别的电脑"), primary = false) { shell.openDrawer() })
 
     val scroller = ScrollView(activity)
     scroller.isVerticalScrollBarEnabled = false
@@ -103,8 +103,8 @@ class NativeHomeView(private val activity: Activity, private val shell: ShellAct
     emptyBox.visibility = if (last == null) View.VISIBLE else View.GONE
     recentBox.visibility = if (last == null) View.GONE else View.VISIBLE
     if (last == null) return
-    cardName.text = last.third.title.ifBlank { "未命名会话" }
-    cardMeta.text = listOf(server.ifBlank { "电脑" }, "dsh-pocket").joinToString(" · ")
+    cardName.text = last.third.title.ifBlank { GeneratedStrings.t("未命名会话") }
+    cardMeta.text = listOf(server.ifBlank { GeneratedStrings.t("电脑") }, "dsh-pocket").joinToString(" · ")
   }
 
   /**
@@ -114,7 +114,7 @@ class NativeHomeView(private val activity: Activity, private val shell: ShellAct
   fun setLoading(loading: Boolean) {
     art.visibility = if (loading) View.GONE else View.VISIBLE
     loadingSpin.visibility = if (loading) View.VISIBLE else View.GONE
-    emptyTitle.text = if (loading) "正在打开上次的会话…" else "还没有打开的会话"
+    emptyTitle.text = if (loading) GeneratedStrings.t("正在打开上次的会话…") else GeneratedStrings.t("还没有打开的会话")
   }
 
   private fun wrap() = LinearLayout.LayoutParams(

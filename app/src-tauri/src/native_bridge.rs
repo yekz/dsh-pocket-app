@@ -130,6 +130,9 @@ pub enum Method {
     /// 读或写视图模式。参数 `{"mode":"native"|"web"}`：带 mode 就是写，
     /// 不带就是读。返回值 `{"mode":"..."}` 是当前（写入后的）模式。
     ViewMode,
+    /// 读或写界面语言。参数 `{"language":"zh|en|ja|ko|ru"}`：带 language 就是写，
+    /// 不带就是读。返回值 `{"language":"..."}` 是当前（写入后的）语言。
+    Language,
     /// Kotlin 侧上报本机稳定的 tailcat nodekey。参数 `{"nodekey":"nodekey:<64hex>"}`。
     /// 只写内存；后台探测据此向已连通的电脑注册白名单。
     TailcatIdentity,
@@ -188,6 +191,7 @@ pub fn route(method: &str) -> Option<Method> {
         "shell.setLanCapable" => Some(Method::SetLanCapable),
         "shell.tailcatStatus" => Some(Method::TailcatStatus),
         "shell.viewMode" => Some(Method::ViewMode),
+        "shell.language" => Some(Method::Language),
         "shell.tailcatIdentity" => Some(Method::TailcatIdentity),
         "shell.tailcatTrace" => Some(Method::TailcatTrace),
         "shell.lineRelayPort" => Some(Method::LineRelayPort),
@@ -492,31 +496,31 @@ pub(crate) fn dispatch_inner(method: &str, params: &str) -> String {
     // 不能因为「壳还没装好」就把「你没传 url」这种明确的错盖成一句 shell not installed。
     match kind {
         Method::DeleteServer if field(params, "id").is_empty() => {
-            return json!({ "error": "id 不能为空" }).to_string();
+            return json!({ "error": crate::generated::i18n::t("id 不能为空", &[]) }).to_string();
         }
         Method::OpenExternal if field(params, "url").is_empty() => {
-            return json!({ "error": "url 不能为空" }).to_string();
+            return json!({ "error": crate::generated::i18n::t("url 不能为空", &[]) }).to_string();
         }
         Method::FetchFile
             if field(params, "serverId").is_empty() || field(params, "path").is_empty() =>
         {
-            return json!({ "error": "serverId 与 path 都不能为空" }).to_string();
+            return json!({ "error": crate::generated::i18n::t("serverId 与 path 都不能为空", &[]) }).to_string();
         }
         Method::FetchDiff if field(params, "serverId").is_empty() => {
-            return json!({ "error": "serverId 不能为空" }).to_string();
+            return json!({ "error": crate::generated::i18n::t("serverId 不能为空", &[]) }).to_string();
         }
         Method::NotifySet | Method::NotifySetKind if field(params, "id").is_empty() => {
-            return json!({ "error": "id 不能为空" }).to_string();
+            return json!({ "error": crate::generated::i18n::t("id 不能为空", &[]) }).to_string();
         }
         Method::OpenSession
             if field(params, "serverId").is_empty() || field(params, "sessionId").is_empty() =>
         {
-            return json!({ "error": "serverId 与 sessionId 都不能为空" }).to_string();
+            return json!({ "error": crate::generated::i18n::t("serverId 与 sessionId 都不能为空", &[]) }).to_string();
         }
         Method::NewSession
             if field(params, "serverId").is_empty() || field(params, "workspaceId").is_empty() =>
         {
-            return json!({ "error": "serverId 与 workspaceId 都不能为空" }).to_string();
+            return json!({ "error": crate::generated::i18n::t("serverId 与 workspaceId 都不能为空", &[]) }).to_string();
         }
         _ => {}
     }
@@ -924,6 +928,19 @@ pub(crate) fn dispatch_inner(method: &str, params: &str) -> String {
             );
             json!({ "mode": mode, "url": url, "pageKind": page_kind }).to_string()
         }
+        Method::Language => {
+            // 写盘与广播走 set_language_inner 同一份实现，读回的是归一后的当前值。
+            let requested = field(params, "language");
+            let language = if requested.is_empty() {
+                crate::load_settings(&ctx.app).language
+            } else {
+                match crate::set_language_inner(&ctx.app, &requested) {
+                    Ok(lang) => lang,
+                    Err(e) => return json!({ "error": e }).to_string(),
+                }
+            };
+            json!({ "language": language }).to_string()
+        }
         Method::TailcatIdentity => {
             // 本机 nodekey 由 Kotlin 持久化后上报。只写内存，不探网，避免每次
             // bootstrap 刷新都发一遍注册；探测循环会据此自动 enroll。
@@ -1243,6 +1260,8 @@ mod tests {
         assert_eq!(route("shell.setPollingPaused"), Some(Method::SetPollingPaused));
         // 顶栏模式按钮：Kotlin 读写视图模式都走这一条。
         assert_eq!(route("shell.viewMode"), Some(Method::ViewMode));
+        // 设置页语言选择：Kotlin 读写界面语言都走这一条。
+        assert_eq!(route("shell.language"), Some(Method::Language));
         // 前端日志上报通道：release WebView 吞 console，靠它把诊断送到日志页。
         assert_eq!(route("shell.logWrite"), Some(Method::LogWrite));
         // 按等级读日志：日志页点哪个等级就读哪份文件。

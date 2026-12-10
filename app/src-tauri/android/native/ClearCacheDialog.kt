@@ -35,10 +35,10 @@ class ClearCacheDialog(
   }
 
   private val labels = listOf(
-    CacheReport.Kind.PLUGIN to "插件缓存",
-    CacheReport.Kind.IMAGE to "图片缓存",
-    CacheReport.Kind.FILE to "文件缓存",
-    CacheReport.Kind.SESSION to "会话数据",
+    CacheReport.Kind.PLUGIN to GeneratedStrings.t("插件缓存"),
+    CacheReport.Kind.IMAGE to GeneratedStrings.t("图片缓存"),
+    CacheReport.Kind.FILE to GeneratedStrings.t("文件缓存"),
+    CacheReport.Kind.SESSION to GeneratedStrings.t("会话数据"),
   )
 
   init {
@@ -57,7 +57,7 @@ class ClearCacheDialog(
 
   private fun build() {
     val card = DialogStyle.card(activity)
-    card.addView(DialogStyle.title(activity, "清除缓存"))
+    card.addView(DialogStyle.title(activity, GeneratedStrings.t("清除缓存")))
 
     card.addView(
       scroller,
@@ -69,7 +69,7 @@ class ClearCacheDialog(
 
     val p = palette
     val close = Theme.text(activity, 14f, p.clayText, bold = true).apply {
-      text = "关闭"
+      text = GeneratedStrings.t("关闭")
       gravity = Gravity.CENTER
       minimumHeight = dp(44f)
       setPadding(dp(18f), dp(8f), dp(18f), dp(8f))
@@ -87,7 +87,7 @@ class ClearCacheDialog(
     val groups = CacheReport.groups(shell.servers(), shell.currentServerId)
     if (groups.isEmpty()) {
       rows.addView(Theme.text(activity, 13f, palette.muted).apply {
-        text = "还没有添加电脑，暂时没有可统计的缓存"
+        text = GeneratedStrings.t("还没有添加电脑，暂时没有可统计的缓存")
         setPadding(0, dp(14f), 0, dp(14f))
       })
       fitScrollerHeight()
@@ -168,7 +168,7 @@ class ClearCacheDialog(
     ).apply { rightMargin = dp(10f) })
     row.addView(
       Theme.text(activity, 12f, p.clayText, bold = true).apply {
-        text = "清理"
+        text = GeneratedStrings.t("清理")
         gravity = Gravity.CENTER
         minimumHeight = dp(36f)
         setPadding(dp(12f), dp(6f), dp(12f), dp(6f))

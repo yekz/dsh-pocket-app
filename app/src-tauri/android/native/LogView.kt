@@ -140,14 +140,14 @@ class LogView(private val activity: android.app.Activity, private val shell: She
     back.setOnClickListener { shell.closeLog() }
     bar.addView(back)
 
-    title.text = "日志"
+    title.text = GeneratedStrings.t("日志")
     title.textSize = 16f
     title.typeface = android.graphics.Typeface.DEFAULT_BOLD
     title.setTextColor(p.ink)
     bar.addView(title, LinearLayout.LayoutParams(0, ViewGroup.LayoutParams.WRAP_CONTENT, 1f))
 
-    bar.addView(action("刷新") { reload() })
-    bar.addView(action("复制") { copy() })
+    bar.addView(action(GeneratedStrings.t("刷新")) { reload() })
+    bar.addView(action(GeneratedStrings.t("复制")) { copy() })
     return bar
   }
 
@@ -161,7 +161,7 @@ class LogView(private val activity: android.app.Activity, private val shell: She
     bar.setPadding(Theme.dp(activity, 12f), 0, Theme.dp(activity, 12f), 0)
     Theme.tag(bar, "log-search")
 
-    search.hint = "筛选日志（如 tailcat / timeout）"
+    search.hint = GeneratedStrings.t("筛选日志（如 tailcat / timeout）")
     search.textSize = 13f
     search.setTextColor(p.ink)
     search.setHintTextColor(p.muted)
@@ -183,7 +183,7 @@ class LogView(private val activity: android.app.Activity, private val shell: She
 
     // 网页错误快捷按钮：点一下只显示含 [WEB] 的行，再点回全部。
     webButton = TextView(activity)
-    webButton.text = "网页错误"
+    webButton.text = GeneratedStrings.t("网页错误")
     webButton.textSize = 10f
     webButton.setTextColor(p.muted)
     webButton.setPadding(Theme.dp(activity, 5f), Theme.dp(activity, 4f), Theme.dp(activity, 5f), Theme.dp(activity, 4f))
@@ -246,13 +246,13 @@ class LogView(private val activity: android.app.Activity, private val shell: She
 
   /** 按当前等级拉对应文件；桥是同步的，挂到数据桥自己的线程上，别堵 UI。 */
   fun reload() {
-    title.text = "日志 · $levelFilter 读取中"
+    title.text = GeneratedStrings.t("日志 · $levelFilter 读取中")
     val params = "{\"level\":\"${levelFilter.lowercase()}\"}"
     NativeShellBridge.submit("shell.logLevel", params).whenComplete { raw, err ->
       val next = when {
-        err != null -> "读日志失败：${err.message ?: err.toString()}"
-        raw == null -> "读日志失败：空响应"
-        else -> SessionParser.parseLog(raw).ifEmpty { "（还没有 $levelFilter 日志）" }
+        err != null -> GeneratedStrings.t("读日志失败：${err.message ?: err.toString()}")
+        raw == null -> GeneratedStrings.t("读日志失败：空响应")
+        else -> SessionParser.parseLog(raw).ifEmpty { GeneratedStrings.t("（还没有 $levelFilter 日志）") }
       }
       activity.runOnUiThread {
         rawText = next
@@ -274,12 +274,12 @@ class LogView(private val activity: android.app.Activity, private val shell: She
         (!webOnly || "[WEB]" in it)
     }
     val filtered = webOnly || q.isNotEmpty()
-    shownText = if (lines.isEmpty() && filtered) "（没有匹配的行）" else lines.joinToString("\n")
+    shownText = if (lines.isEmpty() && filtered) GeneratedStrings.t("（没有匹配的行）") else lines.joinToString("\n")
     val label = when {
-      webOnly && q.isNotEmpty() -> "日志 · $levelFilter 网页错误 命中 ${lines.size} / $total 行"
-      webOnly -> "日志 · $levelFilter 网页错误 ${lines.size} / $total 行"
-      q.isNotEmpty() -> "日志 · $levelFilter 命中 ${lines.size} / $total 行"
-      else -> "日志 · $levelFilter $total 行"
+      webOnly && q.isNotEmpty() -> GeneratedStrings.t("日志 · $levelFilter 网页错误 命中 ${lines.size} / $total 行")
+      webOnly -> GeneratedStrings.t("日志 · $levelFilter 网页错误 ${lines.size} / $total 行")
+      q.isNotEmpty() -> GeneratedStrings.t("日志 · $levelFilter 命中 ${lines.size} / $total 行")
+      else -> GeneratedStrings.t("日志 · $levelFilter $total 行")
     }
     title.text = label
     body.text = colorizeLevels(shownText)
@@ -312,8 +312,8 @@ class LogView(private val activity: android.app.Activity, private val shell: She
   private fun copy() {
     if (shownText.isEmpty()) return
     val cm = activity.getSystemService(Context.CLIPBOARD_SERVICE) as? ClipboardManager ?: return
-    cm.setPrimaryClip(ClipData.newPlainText("dsh-pocket 日志", shownText))
-    shell.flash("日志已复制")
+    cm.setPrimaryClip(ClipData.newPlainText(GeneratedStrings.t("dsh-pocket 日志"), shownText))
+    shell.flash(GeneratedStrings.t("日志已复制"))
   }
 
 }

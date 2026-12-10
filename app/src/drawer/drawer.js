@@ -1,6 +1,11 @@
 // 共享抽屉：本地页以 ES module import，远程页由 Rust 内联后以 IIFE 求值。
 // 数据、线路、跳转、主题、选色全部由宿主 adapter 提供，本模块只画壳给的数据。
 
+// 远程页以 IIFE 内联本文件，拿不到 ES module 的 t()；走 main.js 挂的全局桥。
+function dk(key) {
+  return window.__pocketT ? window.__pocketT(key) : key;
+}
+
 /** 根节点选择器候选：本地页与远程页各有自己的挂载点。 */
 var DRAWER_ROOTS = ['#__pocket_drawer', '#drawer', '[data-pocket-drawer]'];
 /** 左栏根节点候选：版本号与工具键从抽屉底栏移到左侧竖条。 */
@@ -131,10 +136,10 @@ function lineFor(host, server, statusMap) {
   var channel = status.channel || server.channel || '';
   // 线路称呼统一三档：内网 / 中转 / Tailcat。宿主没给 lineLabel 时按 channel 映射，
   // 不要直接显示 lan/war 这类内部标识。
-  var LABELS = { lan: '内网', wan: '中转', relay: '中转', tailcat: 'Tailcat' };
+  var LABELS = { lan: dk('内网'), wan: dk('中转'), relay: dk('中转'), tailcat: 'Tailcat' };
   var label = server.lineLabel || status.lineLabel || LABELS[channel] || '';
   var text = label || '';
-  if (server.switching || status.switching) return '切换中';
+  if (server.switching || status.switching) return dk('切换中');
   if (ms != null && ms !== '' && ms !== 0) text += ' ' + ms + 'ms';
   return text;
 }
@@ -147,7 +152,7 @@ function currentSessionId(host) {
 
 function sessionTitle(session) {
   var t = session.displayTitle || session.title || '';
-  if (!t || session.untitled || t === session.id || t === String(session.id)) return '新会话';
+  if (!t || session.untitled || t === session.id || t === String(session.id)) return dk('新会话');
   return t;
 }
 
@@ -377,16 +382,16 @@ function hhmm(at) {
 function formatWan(tokens) {
   if (tokens == null) return '';
   var wan = Math.round(tokens / 10000 * 10) / 10;
-  return (wan % 1 === 0 ? String(wan.toFixed(0)) : String(wan)) + '万';
+  return (wan % 1 === 0 ? String(wan.toFixed(0)) : String(wan)) + dk('万');
 }
 
 function elapsedText(activeMs) {
-  if (activeMs == null || activeMs < 0) return '时长未知';
+  if (activeMs == null || activeMs < 0) return dk('时长未知');
   var mins = Math.floor(activeMs / 60000);
   var hours = Math.floor(mins / 60);
   var rest = mins % 60;
-  if (hours > 0) return rest > 0 ? hours + ' 小时 ' + rest + ' 分钟' : hours + ' 小时';
-  return mins + ' 分钟';
+  if (hours > 0) return rest > 0 ? hours + dk(' 小时 ') + rest + dk(' 分钟') : hours + dk(' 小时');
+  return mins + dk(' 分钟');
 }
 
 function percentText(x, total) {
@@ -550,7 +555,7 @@ function heartbeatMarkup(status, online) {
     var cls = 'beat-' + (level === 'fast' || level === 'slow' ? level : 'down');
     cells += '<i class="' + cls + '"></i>';
   }
-  return '<button type="button" class="dsh-drawer-beat" data-dsh-drawer-action="heartbeat" aria-label="查看心跳诊断">' + cells + '</button>';
+  return '<button type="button" class="dsh-drawer-beat" data-dsh-drawer-action="heartbeat" aria-label="' + dk('查看心跳诊断') + '">' + cells + '</button>';
 }
 
 function isGoalActive() {
@@ -616,7 +621,7 @@ function renderSessions(host, sessions, serverId, workspaceId) {
       sessionStateIcon(state) +
       '<span class="dsh-drawer-session-title">' + escapeHtml(sessionTitle(s)) + '</span>' +
       (label ? '<span class="dsh-drawer-model">' + modelMarkup(model) + '<span class="dsh-drawer-model-name">' + escapeHtml(shortModelName(label, brand)) + '</span></span>' : '') +
-      (s.running === false ? '<span class="dsh-drawer-archive" data-dsh-drawer-archive="' + escapeHtml(id) + '" role="button" aria-label="归档会话">⌫</span>' : '') +
+      (s.running === false ? '<span class="dsh-drawer-archive" data-dsh-drawer-archive="' + escapeHtml(id) + '" role="button" aria-label="' + dk('归档会话') + '">⌫</span>' : '') +
       '</button>';
   }
   return rows;
@@ -638,7 +643,7 @@ function renderWorkspaces(host, server, statusMap) {
       ' aria-expanded="' + (folded ? 'false' : 'true') + '">' +
       '<span class="dsh-drawer-caret" aria-hidden="true">' + iconMarkup(folded ? 'caretRight' : 'caretDown') + '</span>' +
       '<span class="dsh-drawer-ws-title">' + escapeHtml(title) + '</span>' +
-      '<button type="button" class="dsh-drawer-ws-plus" data-dsh-drawer-action="newSession" data-server-id="' + escapeHtml(serverId) + '" data-workspace-id="' + escapeHtml(ws.id) + '" aria-label="新建会话">' + iconMarkup('plus') + '</button>' +
+      '<button type="button" class="dsh-drawer-ws-plus" data-dsh-drawer-action="newSession" data-server-id="' + escapeHtml(serverId) + '" data-workspace-id="' + escapeHtml(ws.id) + '" aria-label="' + dk('新建会话') + '">' + iconMarkup('plus') + '</button>' +
       '</div>';
     if (!folded) html += renderSessions(host, sessions, serverId, ws.id);
     html += '</div>';
@@ -657,7 +662,7 @@ function renderServer(host, server, statusMap) {
   var status = (statusMap && statusMap[id]) || {};
   var errorText = strValue(server, 'error');
   var body = '<div class="dsh-drawer-server-body"' + (serverFolded ? ' hidden' : '') + '>' +
-    ((!online && !dataOf(host).pending) ? '<p class="dsh-drawer-error">' + escapeHtml(errorText || '连不上') + '</p>' : '') +
+    ((!online && !dataOf(host).pending) ? '<p class="dsh-drawer-error">' + escapeHtml(errorText || dk('连不上')) + '</p>' : '') +
     renderWorkspaces(host, server, statusMap) + '</div>';
   return '<section class="' + classes + '" data-server-id="' + escapeHtml(id) + '">' +
     '<div class="dsh-drawer-server-head">' +
@@ -748,7 +753,7 @@ function agentTreeMarkup(agents, sessionId) {
       '<span class="dsh-drawer-agent-elbow"></span>' +
       (waiting ? '<span class="dsh-drawer-state state-ask">?</span>' : '<span class="dsh-drawer-state state-running"></span>') +
       '<span class="dsh-drawer-agent-tree-label">' + escapeHtml(strValue(row, 'label')) + '</span>' +
-      (waiting ? '<span class="dsh-drawer-agent-waiting">等你回答</span>' : '') +
+      (waiting ? '<span class="dsh-drawer-agent-waiting">' + dk('等你回答') + '</span>' : '') +
       '</button>';
   }
   return out + '</div>';
@@ -759,12 +764,12 @@ function renderEmptyState(host, snap) {
   if (servers.length === 0 && pending) {
     var machines = fn(host, 'getMachines') ? call(host, 'getMachines') : [];
     if (!machines || !machines.length) {
-      return '<div class="dsh-drawer-empty"><p class="dsh-drawer-empty-title">还没有添加电脑</p>' +
-        '<button type="button" class="dsh-drawer-empty-btn" data-dsh-drawer-action="settings">去设置添加电脑</button></div>';
+      return '<div class="dsh-drawer-empty"><p class="dsh-drawer-empty-title">' + dk('还没有添加电脑') + '</p>' +
+        '<button type="button" class="dsh-drawer-empty-btn" data-dsh-drawer-action="settings">' + dk('去设置添加电脑') + '</button></div>';
     }
     var skeletons = '';
     for (var m = 0; m < machines.length; m++) {
-      skeletons += '<p class="dsh-drawer-skeleton">' + escapeHtml(machines[m].name || machines[m].id || '电脑') + ' · 正在读取会话…</p>';
+      skeletons += '<p class="dsh-drawer-skeleton">' + escapeHtml(machines[m].name || machines[m].id || dk('电脑')) + ' · ' + dk('正在读取会话…') + '</p>';
     }
     return '<div class="dsh-drawer-empty">' + skeletons + '</div>';
   }
@@ -775,11 +780,11 @@ function renderEmptyState(host, snap) {
     if (known.length) {
       var skeleton = '';
       for (var k = 0; k < known.length; k++) {
-        skeleton += '<p class="dsh-drawer-skeleton">' + escapeHtml(known[k].name || known[k].id || '电脑') + ' · 正在读取会话…</p>';
+        skeleton += '<p class="dsh-drawer-skeleton">' + escapeHtml(known[k].name || known[k].id || dk('电脑')) + ' · ' + dk('正在读取会话…') + '</p>';
       }
       return '<div class="dsh-drawer-empty">' + skeleton + '</div>';
     }
-    return '<p class="dsh-drawer-empty-hint">还没有电脑，去设置添加</p>';
+    return '<p class="dsh-drawer-empty-hint">' + dk('还没有电脑，去设置添加') + '</p>';
   }
   return '';
 }
@@ -800,9 +805,9 @@ function renderRail(host) {
   if (sig === railSig && railRoot.childElementCount) return;
   railSig = sig;
   var actions = [
-    ['single', '单窗口', 'window'],
-    ['split', '一键分屏', 'split'],
-    ['overview', '一键全览', 'overview']
+    ['single', dk('单窗口'), 'window'],
+    ['split', dk('一键分屏'), 'split'],
+    ['overview', dk('一键全览'), 'overview']
   ];
   var tools = ['<div class="dsh-drawer-rail-tools">'];
   for (var i = 0; i < actions.length; i++) {
@@ -810,12 +815,12 @@ function renderRail(host) {
   }
   tools.push('</div><div class="dsh-drawer-rail-sep"></div><div class="dsh-drawer-rail-tools">');
   // 桌面无 mode 键；这里放主题、选色、设置。
-  tools.push('<button type="button" class="dsh-drawer-rail-tool" data-dsh-drawer-action="theme" aria-label="切换日夜主题"><span class="dsh-drawer-tip">切换日夜主题</span>' + iconMarkup('theme') + '</button>');
-  tools.push('<button type="button" class="dsh-drawer-rail-tool" data-dsh-drawer-action="chooseColor" aria-label="选择主题色"><span class="dsh-drawer-tip">选择主题色</span>' + iconMarkup('palette') + '</button>');
-  tools.push('<button type="button" class="dsh-drawer-rail-tool" data-dsh-drawer-action="settings" aria-label="设置"><span class="dsh-drawer-tip">设置</span>' + iconMarkup('settings') + '</button>');
+  tools.push('<button type="button" class="dsh-drawer-rail-tool" data-dsh-drawer-action="theme" aria-label="' + dk('切换日夜主题') + '"><span class="dsh-drawer-tip">' + dk('切换日夜主题') + '</span>' + iconMarkup('theme') + '</button>');
+  tools.push('<button type="button" class="dsh-drawer-rail-tool" data-dsh-drawer-action="chooseColor" aria-label="' + dk('选择主题色') + '"><span class="dsh-drawer-tip">' + dk('选择主题色') + '</span>' + iconMarkup('palette') + '</button>');
+  tools.push('<button type="button" class="dsh-drawer-rail-tool" data-dsh-drawer-action="settings" aria-label="' + dk('设置') + '"><span class="dsh-drawer-tip">' + dk('设置') + '</span>' + iconMarkup('settings') + '</button>');
   tools.push('</div>');
   railRoot.innerHTML = appMark() + tools.join('') +
-    (version ? '<button type="button" class="dsh-drawer-rail-version" data-dsh-drawer-action="update" aria-label="检查更新">' + escapeHtml(version) + '</button>' : '');
+    (version ? '<button type="button" class="dsh-drawer-rail-version" data-dsh-drawer-action="update" aria-label="' + dk('检查更新') + '">' + escapeHtml(version) + '</button>' : '');
 }
 
 function renderIfChanged(force) {
@@ -827,7 +832,7 @@ function renderIfChanged(force) {
   var statusMap = statusOf(drawerHost);
   var servers = snap.servers || [];
   var current = currentSessionId(drawerHost);
-  var body = '<div class="dsh-drawer-head">工作区</div><div class="dsh-drawer-list">';
+  var body = '<div class="dsh-drawer-head">' + dk('工作区') + '</div><div class="dsh-drawer-list">';
   if (servers.length === 0) {
     body += renderEmptyState(drawerHost, snap);
   }
@@ -860,7 +865,7 @@ function dispatchAction(host, action, el) {
           delete archiving[sessionId];
           lastSignature = '';
           renderIfChanged(false);
-          if (fn(host, 'showToast')) call(host, 'showToast', '归档未生效，会话已恢复');
+          if (fn(host, 'showToast')) call(host, 'showToast', dk('归档未生效，会话已恢复'));
         }, 8000);
       }
     }
@@ -1069,18 +1074,18 @@ function timelineCardMarkup() {
   var reports = tl.reports || [];
   var trees = tl.trees || [];
   var tabs = '<div class="dsh-drawer-tabs">' +
-    '<button type="button" class="dsh-drawer-tab' + (timelineSection === 0 ? ' on' : '') + '" data-tab="0">任务 ' + (tl.completed || 0) + '/' + (tl.total || 0) + '</button>' +
-    '<button type="button" class="dsh-drawer-tab' + (timelineSection === 1 ? ' on' : '') + '" data-tab="1">报告 ' + reports.length + '</button>' +
-    (trees.length > 1 ? '<button type="button" class="dsh-drawer-tab' + (timelineSection === 2 ? ' on' : '') + '" data-tab="2">树 ' + trees.length + '</button>' : '') +
+    '<button type="button" class="dsh-drawer-tab' + (timelineSection === 0 ? ' on' : '') + '" data-tab="0">' + dk('任务 ') + (tl.completed || 0) + '/' + (tl.total || 0) + '</button>' +
+    '<button type="button" class="dsh-drawer-tab' + (timelineSection === 1 ? ' on' : '') + '" data-tab="1">' + dk('报告 ') + reports.length + '</button>' +
+    (trees.length > 1 ? '<button type="button" class="dsh-drawer-tab' + (timelineSection === 2 ? ' on' : '') + '" data-tab="2">' + dk('树 ') + trees.length + '</button>' : '') +
     '</div>';
   var body = '';
   var section = timelineSection === 2 && trees.length <= 1 ? 0 : timelineSection;
   if (section === 1) {
-    if (!reports.length) body = '<p class="dsh-drawer-live-empty">这段时间还没有报告</p>';
+    if (!reports.length) body = '<p class="dsh-drawer-live-empty">' + dk('这段时间还没有报告') + '</p>';
     for (var r = 0; r < reports.length; r++) {
       var rep = reports[r] || {};
       var span = rep.start > 0 && rep.end > rep.start ? hhmm(rep.start) + '–' + hhmm(rep.end) : hhmm(rep.end);
-      var source = rep.source === 'no-activity' ? '空闲' : '工具 ' + (rep.toolCount || 0);
+      var source = rep.source === 'no-activity' ? dk('空闲') : dk('工具 ') + (rep.toolCount || 0);
       var first = (rep.progress || [])[0] || '';
       body += '<div class="dsh-drawer-live-row"><span class="dsh-drawer-report-level">L' + (rep.level || 0) + '</span>' +
         '<span class="dsh-drawer-live-text"><span class="dsh-drawer-mono">' + escapeHtml(span + ' · ' + source) + '</span>' +
@@ -1094,7 +1099,7 @@ function timelineCardMarkup() {
       body += '<button type="button" class="dsh-drawer-tree-row' + (selected ? ' selected' : '') + '" data-tree-id="' + escapeHtml(tree.activeTreeId) + '">' +
         '<span class="dsh-drawer-tree-mark">' + (active ? '◉' : '○') + '</span>' +
         '<span class="dsh-drawer-live-text"><span>' + escapeHtml(tree.activeTreeTitle || tree.activeTreeId) + '</span>' +
-        '<span class="dsh-drawer-mono">' + (tree.completed || 0) + '/' + (tree.total || 0) + (active ? ' · 活动' : '') + '</span></span></button>';
+        '<span class="dsh-drawer-mono">' + (tree.completed || 0) + '/' + (tree.total || 0) + (active ? dk(' · 活动') : '') + '</span></span></button>';
     }
   } else {
     body = segmentBarMarkup(tl.segments, tl.total, tl.completed, tl.inProgress);
@@ -1103,11 +1108,11 @@ function timelineCardMarkup() {
       body += renderTimelineNodes(nodes, '', 0);
     } else {
       var items = tl.items || [];
-      if (!items.length) body += '<p class="dsh-drawer-live-empty">活动树还没有叶子任务</p>';
+      if (!items.length) body += '<p class="dsh-drawer-live-empty">' + dk('活动树还没有叶子任务') + '</p>';
       for (var k = 0; k < items.length; k++) body += timelineRowMarkup(items[k] || {});
     }
   }
-  return liveCard('时间线', tl.activeTreeTitle || '', tabs) + body + '</div>';
+  return liveCard(dk('时间线'), tl.activeTreeTitle || '', tabs) + body + '</div>';
 }
 
 function renderTimelineNodes(nodes, parent, depth) {
@@ -1139,7 +1144,7 @@ function timelineRowMarkup(item) {
   var detail = strValue(item, 'details') || strValue(item, 'note');
   var side = '';
   if (state !== 'done') {
-    var label = state === 'in_progress' ? '进行中' : state === 'blocked' ? '受阻' : state === 'ready' ? '就绪' : '';
+    var label = state === 'in_progress' ? dk('进行中') : state === 'blocked' ? dk('受阻') : state === 'ready' ? dk('就绪') : '';
     if (label) side += '<span class="dsh-drawer-live-side">' + label + '</span>';
   }
   side += '<span class="dsh-drawer-live-side">' + escapeHtml(rowPercent(item)) + '</span>';
@@ -1158,18 +1163,18 @@ function liveCard(title, note, extra) {
 }
 
 function goalCardMarkup(goal) {
-  var titles = { paused: '已暂停的目标', blocked: '受阻的目标', complete: '已完成的目标' };
-  var title = titles[goal.phase] || '进行中的目标';
-  var phases = { paused: '已暂停', blocked: '受阻', complete: '已完成' };
-  var phase = phases[goal.phase] || '进行中';
-  var note = phase + ' · 更新于 ' + hhmm(goal.updatedAt) + ' · ' +
-    (numValue(goal, 'maxRounds', 0) > 0 ? '第 ' + goal.roundsStarted + '/' + goal.maxRounds + ' 轮' : goal.roundsStarted + ' 轮');
+  var titles = { paused: dk('已暂停的目标'), blocked: dk('受阻的目标'), complete: dk('已完成的目标') };
+  var title = titles[goal.phase] || dk('进行中的目标');
+  var phases = { paused: dk('已暂停'), blocked: dk('受阻'), complete: dk('已完成') };
+  var phase = phases[goal.phase] || dk('进行中');
+  var note = phase + dk(' · 更新于 ') + hhmm(goal.updatedAt) + ' · ' +
+    (numValue(goal, 'maxRounds', 0) > 0 ? dk('第 ') + goal.roundsStarted + '/' + goal.maxRounds + dk(' 轮') : goal.roundsStarted + dk(' 轮'));
   var icons = '<span class="dsh-drawer-goal-icons">' +
-    '<button type="button" aria-label="暂停" data-dsh-drawer-action="goalPause">Ⅱ</button>' +
-    '<button type="button" aria-label="编辑" data-dsh-drawer-action="goalEdit">✎</button>' +
-    '<button type="button" aria-label="结束" data-dsh-drawer-action="goalEnd">⌫</button></span>';
+    '<button type="button" aria-label="' + dk('暂停') + '" data-dsh-drawer-action="goalPause">Ⅱ</button>' +
+    '<button type="button" aria-label="' + dk('编辑') + '" data-dsh-drawer-action="goalEdit">✎</button>' +
+    '<button type="button" aria-label="' + dk('结束') + '" data-dsh-drawer-action="goalEnd">⌫</button></span>';
   var body = '<p class="dsh-drawer-goal-obj' + (goalExpanded ? ' expanded' : '') + '" data-dsh-drawer-action="toggleGoal">' + escapeHtml(goal.objective) + '</p>';
-  if (goal.blockedReason) body += '<p class="dsh-drawer-goal-blocked">等：' + escapeHtml(goal.blockedReason.slice(0, 60)) + '</p>';
+  if (goal.blockedReason) body += '<p class="dsh-drawer-goal-blocked">' + dk('等：') + escapeHtml(goal.blockedReason.slice(0, 60)) + '</p>';
   return liveCard(title, note, icons) + body + '</div>';
 }
 
@@ -1178,16 +1183,16 @@ function tasksCardMarkup(live) {
   var completed = numValue(live, 'todoCompleted', 0);
   var inProgress = numValue(live, 'todoInProgress', 0);
   var pending = Math.max(0, total - completed - inProgress);
-  var note = (completed ? completed + ' 完成' : '') + (completed && inProgress ? ' · ' : '') + (inProgress ? inProgress + ' 进行' : '') + ((completed || inProgress) && pending ? ' · ' : '') + (pending ? pending + ' 待' : '');
+  var note = (completed ? completed + dk(' 完成') : '') + (completed && inProgress ? ' · ' : '') + (inProgress ? inProgress + dk(' 进行') : '') + ((completed || inProgress) && pending ? ' · ' : '') + (pending ? pending + dk(' 待') : '');
   var body = segmentBarMarkup(live.todoSegments, total, completed, inProgress);
   var items = live.todoItems || [];
   for (var i = 0; i < items.length; i++) body += timelineRowMarkup({ title: items[i].content, status: items[i].status });
-  return liveCard('任务', note) + body + '</div>';
+  return liveCard(dk('任务'), note) + body + '</div>';
 }
 
 function teamCardMarkup(live) {
   var members = live.agents || [];
-  var note = (live.agentTotal || 0) + ' 位 · ' + (live.agentRunning || 0) + ' 在跑';
+  var note = (live.agentTotal || 0) + dk(' 位 · ') + (live.agentRunning || 0) + dk(' 在跑');
   var running = members.filter(function (m) { return m.running; });
   var shown = teamShowAll ? members : (running.length ? running : members.slice(0, 4));
   var body = '';
@@ -1198,9 +1203,9 @@ function teamCardMarkup(live) {
       '<span class="dsh-drawer-mono">' + escapeHtml(elapsedText(m.activeMs)) + '</span>' +
       (m.tokens != null ? '<span class="dsh-drawer-mono">' + escapeHtml(formatWan(m.tokens)) + '</span>' : '') + '</div>';
   }
-  if (!shown.length) body = '<p class="dsh-drawer-live-empty">当前没有在跑的子代理</p>';
-  if (members.length > shown.length) body += '<p class="dsh-drawer-live-empty">' + (teamShowAll ? '点卡片收起' : '还有 ' + (members.length - shown.length) + ' 位 · 点卡片看全部') + '</p>';
-  return liveCard('智能体团队', note) + body + '</div>';
+  if (!shown.length) body = '<p class="dsh-drawer-live-empty">' + dk('当前没有在跑的子代理') + '</p>';
+  if (members.length > shown.length) body += '<p class="dsh-drawer-live-empty">' + (teamShowAll ? dk('点卡片收起') : dk('还有 ') + (members.length - shown.length) + dk(' 位 · 点卡片看全部')) + '</p>';
+  return liveCard(dk('智能体团队'), note) + body + '</div>';
 }
 
 function teamTasksCardMarkup(team) {
@@ -1208,24 +1213,24 @@ function teamTasksCardMarkup(team) {
   var open = numValue(team, 'open', 0);
   var body = '';
   var tasks = team.tasks || [];
-  if (!tasks.length) body = '<p class="dsh-drawer-live-empty">没有共享任务</p>';
+  if (!tasks.length) body = '<p class="dsh-drawer-live-empty">' + dk('没有共享任务') + '</p>';
   for (var i = 0; i < tasks.length; i++) {
     var task = tasks[i] || {};
     var done = task.status === 'completed';
     var now = task.status === 'in_progress';
     var blocked = task.status === 'pending' && task.blockedBy > 0;
-    var side = done ? '' : now ? (task.ownerName || '进行中') : blocked ? '等 ' + task.blockedBy + ' 个前置' : task.ready ? '就绪' : '待处理';
+    var side = done ? '' : now ? (task.ownerName || dk('进行中')) : blocked ? dk('等 ') + task.blockedBy + dk(' 个前置') : task.ready ? dk('就绪') : dk('待处理');
     body += '<div class="dsh-drawer-live-row state-' + (done ? 'done' : now ? 'in_progress' : blocked ? 'blocked' : 'ready') + '">' +
       taskStateIcon(task.status) +
       '<span class="dsh-drawer-live-text"><span class="' + (done ? 'done-text' : '') + '">' + escapeHtml(task.subject || task.id) + '</span></span>' +
       (side ? '<span class="dsh-drawer-live-side">' + escapeHtml(side) + '</span>' : '') + '</div>';
   }
-  return liveCard('共享任务', total + ' 条 · ' + open + ' 未完成') + body + '</div>';
+  return liveCard(dk('共享任务'), total + dk(' 条 · ') + open + dk(' 未完成')) + body + '</div>';
 }
 
 function liveCardsMarkup() {
   var live = liveSnapshot;
-  if (!live) return '<article class="dsh-drawer-live-card"><p class="dsh-drawer-live-empty">这一刻没有清单</p></article>';
+  if (!live) return '<article class="dsh-drawer-live-card"><p class="dsh-drawer-live-empty">' + dk('这一刻没有清单') + '</p></article>';
   var html = '';
   if (live.goal) html += goalCardMarkup(live.goal);
   var tl = live.timeline || {};
@@ -1234,7 +1239,7 @@ function liveCardsMarkup() {
   if (numValue(live, 'agentTotal', 0) > 0) html += teamCardMarkup(live);
   var team = live.team || {};
   if (team.enabled && numValue(team, 'total', 0) > 0) html += teamTasksCardMarkup(team);
-  if (!html) html = '<article class="dsh-drawer-live-card"><p class="dsh-drawer-live-empty">这一刻没有清单</p></article>';
+  if (!html) html = '<article class="dsh-drawer-live-card"><p class="dsh-drawer-live-empty">' + dk('这一刻没有清单') + '</p></article>';
   return html;
 }
 
@@ -1244,7 +1249,7 @@ function renderPanel() {
     if (!panelRoot) return;
   }
   panelRoot.innerHTML = '<div class="dsh-drawer-panel-scrim" data-dsh-drawer-action="closePanel"></div>' +
-    '<section class="dsh-drawer-panel" aria-label="任务与目标浮窗"><div class="dsh-drawer-panel-grab"><i></i></div>' +
+    '<section class="dsh-drawer-panel" aria-label="' + dk('任务与目标浮窗') + '"><div class="dsh-drawer-panel-grab"><i></i></div>' +
     '<div class="dsh-drawer-panel-cards">' + liveCardsMarkup() + '</div></section>';
   panelRoot.classList.toggle('is-open', panelOpen);
 }
@@ -1293,19 +1298,19 @@ function renderFoot() {
   footRoot.innerHTML = segmentBarMarkup(segs, total,
       task ? numValue(task, 'completed', 0) : 0, task ? numValue(task, 'inProgress', 0) : 0, 'segbar-foot') +
     '<div class="dsh-drawer-footbar-row">' +
-    '<button type="button" class="dsh-drawer-gear" data-dsh-drawer-action="toggleDrawer" aria-label="工作区" title="工作区">' + BAR_ICONS.drawer + '</button>' +
+    '<button type="button" class="dsh-drawer-gear" data-dsh-drawer-action="toggleDrawer" aria-label="' + dk('工作区') + '" title="' + dk('工作区') + '">' + BAR_ICONS.drawer + '</button>' +
     (activeCount > 0 ? '<span class="dsh-drawer-active-num">' + activeCount + '</span>' : '') +
-    '<button type="button" class="dsh-drawer-gear" data-dsh-drawer-action="toggleSidebar" aria-label="侧边栏" title="侧边栏">' + BAR_ICONS.menu + '</button>' +
+    '<button type="button" class="dsh-drawer-gear" data-dsh-drawer-action="toggleSidebar" aria-label="' + dk('侧边栏') + '" title="' + dk('侧边栏') + '">' + BAR_ICONS.menu + '</button>' +
     '<span class="dsh-drawer-grow"></span>' +
     '<button type="button" class="dsh-drawer-capsule" data-dsh-drawer-action="togglePanel" aria-expanded="' + (panelOpen ? 'true' : 'false') + '">' +
     (live && (live.timeline || {}).activeTreeTitle ? '<span class="dsh-drawer-capsule-title">' + escapeHtml(live.timeline.activeTreeTitle) + '</span>' : '') +
     '<span class="dsh-drawer-capsule-counts">' +
     (isGoalActive() ? '<span class="dsh-drawer-goal-glyph">◎ ' + escapeHtml(goalRoundsText(live.goal)) + '</span>' : '') +
-    (total > 0 ? '<span class="dsh-drawer-capsule-todo">' + ((live && live.timeline && live.timeline.total > 0) ? '时间线 ' : '任务 ') + (numValue(task, 'completed', 0) || 0) + '/' + total + '</span>' : '') +
-    (live && numValue(live, 'agentTotal', 0) > 0 ? '<span class="dsh-drawer-capsule-agent">子代理 ' + numValue(live, 'agentRunning', 0) + '/' + numValue(live, 'agentTotal', 0) + '</span>' : '') +
+    (total > 0 ? '<span class="dsh-drawer-capsule-todo">' + ((live && live.timeline && live.timeline.total > 0) ? dk('时间线 ') : dk('任务 ')) + (numValue(task, 'completed', 0) || 0) + '/' + total + '</span>' : '') +
+    (live && numValue(live, 'agentTotal', 0) > 0 ? '<span class="dsh-drawer-capsule-agent">' + dk('子代理 ') + numValue(live, 'agentRunning', 0) + '/' + numValue(live, 'agentTotal', 0) + '</span>' : '') +
     '</span></button>' +
     '<span class="dsh-drawer-grow"></span>' +
-    '<button type="button" class="dsh-drawer-gear" data-dsh-drawer-action="toggleRightbar" aria-label="右侧栏" title="右侧栏">' + BAR_ICONS.panel + '</button>' +
+    '<button type="button" class="dsh-drawer-gear" data-dsh-drawer-action="toggleRightbar" aria-label="' + dk('右侧栏') + '" title="' + dk('右侧栏') + '">' + BAR_ICONS.panel + '</button>' +
     '</div>';
   footRoot.classList.toggle('is-open', panelOpen);
 }
@@ -1353,7 +1358,7 @@ function updateStatus(statusMap) {
     var id = node.getAttribute('data-line-for');
     var status = statusMap[id] || {};
     var text = status.lineLabel || status.channel || '';
-    if (status.switching) text = '切换中';
+    if (status.switching) text = dk('切换中');
     else if (status.ms) text += ' ' + status.ms + 'ms';
     var textNode = node.querySelector('.dsh-drawer-line-text');
     if (textNode) textNode.textContent = text;
@@ -1364,7 +1369,7 @@ function updateStatus(statusMap) {
       fresh.type = 'button';
       fresh.className = 'dsh-drawer-beat';
       fresh.setAttribute('data-dsh-drawer-action', 'heartbeat');
-      fresh.setAttribute('aria-label', '查看心跳诊断');
+      fresh.setAttribute('aria-label', dk('查看心跳诊断'));
       fresh.innerHTML = heartbeatMarkup(status, status.online !== false).replace(/^<button[^>]*>|<\/button>$/g, '');
       if (parent && parent.replaceChild) parent.replaceChild(fresh, beatNode);
     }

@@ -3,6 +3,8 @@
 // 这里借 WebView 的 no-cors fetch 复核一次，把结果叠加到 Rust 的 LineStatus 上。
 // 抽成纯函数是为了能脱离 Tauri / WebView 用 node:test 单测。
 
+import { t } from './i18n/generated.js';
+
 /** 复核结果的有效期：过期就重新问，免得网络变了还挂着旧的「通」。 */
 export const FALLBACK_TTL_MS = 60_000;
 
@@ -24,12 +26,12 @@ export function effectiveStatus(st, probes, now = Date.now()) {
   if (!st.lanOk && live('lan')) {
     out.lanOk = true;
     out.lanMs = probes.lan.ms;
-    out.lanNote = 'WebView 可达';
+    out.lanNote = t('WebView 可达');
   }
   if (!st.wanOk && live('wan')) {
     out.wanOk = true;
     out.wanMs = probes.wan.ms;
-    out.wanNote = 'WebView 可达';
+    out.wanNote = t('WebView 可达');
   }
   // 线路名统一走三称呼：lan / relay / tailcat（`wan` 只是中转的老线上名，
   // 这里不再产出它——下游按 LineId 解析，写旧名会被当成另一条线）。

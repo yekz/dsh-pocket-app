@@ -230,7 +230,7 @@ class RelayInstance(val ip: String, val port: Int) {
   fun trafficText(): String {
     val bytes = responseBytes
     val mb = String.format(java.util.Locale.US, "%.1f MB", bytes / (1024.0 * 1024.0))
-    return "$requestCount 次请求 · $mb"
+    return GeneratedStrings.t("$requestCount 次请求 · $mb")
   }
 
   fun trafficRequests(): Int = requestCount
@@ -516,7 +516,7 @@ class RelayInstance(val ip: String, val port: Int) {
         val t = if (nav) refreshTarget() else currentTarget()
         if (t == null) {
           if (nav) note("[nav] 线路尚未就绪 ${logPath(req.path)}")
-          fallback(cout, "线路尚未就绪")
+          fallback(cout, GeneratedStrings.t("线路尚未就绪"))
           break
         }
         if (nav) note("[nav] → http://$ip:$port${logPath(req.path)} 经 ${t.line} ${t.host}:${t.port}")
@@ -538,7 +538,7 @@ class RelayInstance(val ip: String, val port: Int) {
           val fresh = connect(t)
           if (fresh == null) {
             if (nav) note("[nav] 线路连不上 ${logPath(req.path)}")
-            fallback(cout, "线路连不上")
+            fallback(cout, GeneratedStrings.t("线路连不上"))
             break
           }
           up = fresh

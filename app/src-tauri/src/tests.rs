@@ -1,6 +1,67 @@
 use super::*;
 use crate::shell_api::{shell_form_injects_desktop_facade, ShellForm};
 
+fn notice(kind: &str) -> IncomingNotice {
+    IncomingNotice {
+        seq: 1,
+        kind: kind.to_string(),
+        title: "t".to_string(),
+        body: "b".to_string(),
+        session_id: "s1".to_string(),
+    }
+}
+
+#[test]
+fn notice_allowed_respects_master_switch_and_kind() {
+    let mut prefs = NotifyPrefs::default();
+    assert!(notice_allowed(&prefs, &notice("done")), "缺省全开时任务完成要弹");
+    prefs.enabled = false;
+    assert!(!notice_allowed(&prefs, &notice("done")), "总开关关掉后一类都不弹");
+    prefs.enabled = true;
+    prefs.kinds.insert("done".to_string(), false);
+    assert!(!notice_allowed(&prefs, &notice("done")), "该类关掉后只关这一类");
+    assert!(notice_allowed(&prefs, &notice("error")), "关掉 done 不影响 error");
+    assert!(!notice_allowed(&prefs, &notice("future-kind")), "未知类型不弹");
+}
+
+#[test]
+fn notice_click_maps_notification_id_to_session() {
+    let mut sessions = std::collections::HashMap::new();
+    sessions.insert(42, "sess-42".to_string());
+    let click = notice_click_of(Some(42), &sessions).expect("已登记的通知要能查回 sessionId");
+    assert_eq!(click.seq, 42);
+    assert_eq!(click.session_id, "sess-42");
+    assert!(notice_click_of(Some(7), &sessions).is_none(), "没登记的通知不打开会话");
+    assert!(notice_click_of(None, &sessions).is_none(), "没有 id 的通知不打开会话");
+}
+
+#[test]
+fn parse_notice_frame_reads_camel_case_session_id() {
+    let frame = r#"{"seq":7,"kind":"done","title":"完成","body":"好了","sessionId":"s-7"}"#;
+    let item = parse_notice_frame(frame).expect("合法通知帧要能解析");
+    assert_eq!(item.seq, 7);
+    assert_eq!(item.session_id, "s-7");
+    assert_eq!(item.kind, "done");
+}
+
+#[test]
+fn parse_notice_frame_rejects_non_notice_frames() {
+    assert!(parse_notice_frame("not json").is_none(), "非 JSON 帧忽略");
+    assert!(parse_notice_frame("[]").is_none(), "非对象帧忽略");
+    assert!(parse_notice_frame(r#"{"seq":1}"#).is_none(), "缺字段的帧忽略");
+}
+
+/// 通知端点与插件 lib/notify.mjs 的 NOTIFY_PATH 同值。
+/// 插件仓不能 include，这里把契约钉在本仓常量上，漂移由两仓集成时发现。
+#[test]
+fn notice_path_matches_plugin_contract() {
+    assert_eq!(
+        NOTIFY_PATH,
+        "/__dsh-pocket/notify",
+        "App 订阅的通知端点必须与插件 NOTIFY_PATH 一致"
+    );
+}
+
 // build.rs 与测试共用同一份地址解析，避免 CI 与本机两套口径。
 #[cfg(test)]
 #[path = "../build_env.rs"]
@@ -3974,11 +4035,11 @@ fn android_top_bar_shows_session_title_in_web_mode() {
 fn android_drawer_has_view_mode_toggle_next_to_theme() {
     let drawer = include_str!("../android/native/DrawerView.kt");
     assert!(
-        drawer.contains("FootButton(activity, theme, \"切换日夜主题\")"),
+        drawer.contains("FootButton(activity, theme, GeneratedStrings.t(\"切换日夜主题\"))"),
         "抽屉底部仍要有日夜键，作为模式键的相邻锚点"
     );
     assert!(
-        drawer.contains("FootButton(activity, mode, \"切换网页/原生模式\")")
+        drawer.contains("FootButton(activity, mode, GeneratedStrings.t(\"切换网页/原生模式\"))")
             && drawer.contains("shell.toggleViewMode()"),
         "抽屉底部要有模式键，点击走壳已有的 toggleViewMode"
     );
@@ -4173,6 +4234,7 @@ fn shell_api_method_table_covers_all_shell_methods() {
         "shell.setLanCapable",
         "shell.tailcatStatus",
         "shell.viewMode",
+        "shell.language",
         "shell.tailcatIdentity",
         "shell.tailcatTrace",
         "shell.lineRelayPort",
@@ -4187,7 +4249,7 @@ fn shell_api_method_table_covers_all_shell_methods() {
         "shell.logLevel",
         "shell.logWrite",
     ];
-    assert_eq!(NAMES.len(), 31, "方法表应为 31 项，改名单时必须同步本用例");
+    assert_eq!(NAMES.len(), 32, "方法表应为 32 项（含 shell.language），改名单时必须同步本用例");
     let table = shell_api::SHELL_METHODS;
     assert_eq!(table.len(), NAMES.len(), "统一方法表条目数不符");
     for name in NAMES {
@@ -4387,7 +4449,7 @@ fn s2_handler_registers_all_35_commands() {
             }
         })
         .collect();
-    assert_eq!(names.len(), 35, "桌面注册命令数必须为 35，实际 {}", names.len());
+    assert_eq!(names.len(), 37, "桌面注册命令数必须为 37（含 get_language / set_language），实际 {}", names.len());
     let mut unique = names.clone();
     unique.sort_unstable();
     unique.dedup();
@@ -4768,4 +4830,69 @@ fn startup_lan_sync_triggers_on_wan_ok_first_up() {
         tail.contains("startup_lan_sync_on_wan_up"),
         "同步函数必须提供可被跃变复用的入口"
     );
+}
+
+// ---------- i18n：语言偏好归一 + 五语文案 + 命令注册（先红后绿） ----------
+
+#[test]
+fn settings_defaults_language_to_zh() {
+    let s: Settings = serde_json::from_str(r#"{}"#).unwrap();
+    assert_eq!(s.language, "zh", "老配置没有 language 字段时回落简体中文");
+}
+
+#[test]
+fn normalize_language_accepts_only_supported_codes() {
+    assert_eq!(normalize_language("zh"), "zh");
+    assert_eq!(normalize_language("en"), "en");
+    assert_eq!(normalize_language("ja"), "ja");
+    assert_eq!(normalize_language("ko"), "ko");
+    assert_eq!(normalize_language("ru"), "ru");
+    assert_eq!(normalize_language(""), "zh", "空值回落中文");
+    assert_eq!(normalize_language("EN"), "zh", "大小写不合法，回落中文");
+    assert_eq!(normalize_language("fr"), "zh", "不支持的语言回落中文");
+}
+
+#[test]
+fn settings_normalize_language_field() {
+    let mut s: Settings = serde_json::from_str(r#"{"language":"fr"}"#).unwrap();
+    s.normalize();
+    assert_eq!(s.language, "zh", "磁盘上的脏 language 归一为中文");
+    let mut s: Settings = serde_json::from_str(r#"{"language":"ko"}"#).unwrap();
+    s.normalize();
+    assert_eq!(s.language, "ko", "合法 language 保留");
+}
+
+#[test]
+fn generated_i18n_from_system_lang_maps_locales() {
+    assert_eq!(generated::i18n::from_system_lang("en-US"), Some("en".to_string()));
+    assert_eq!(generated::i18n::from_system_lang("ja_JP"), Some("ja".to_string()));
+    assert_eq!(generated::i18n::from_system_lang("ko-KR"), Some("ko".to_string()));
+    assert_eq!(generated::i18n::from_system_lang("ru-RU"), Some("ru".to_string()));
+    assert_eq!(generated::i18n::from_system_lang("zh-Hans"), Some("zh".to_string()));
+    assert_eq!(generated::i18n::from_system_lang("fr-FR"), None, "不支持的系统语言返回 None");
+}
+
+#[test]
+fn language_commands_are_registered_in_tauri_handler() {
+    let lib = include_str!("lib.rs");
+    let handler = lib
+        .find("tauri::generate_handler![")
+        .expect("必须有 tauri 命令注册表");
+    let tail = &lib[handler..handler + 2000];
+    assert!(tail.contains("get_language"), "get_language 必须注册");
+    assert!(tail.contains("set_language"), "set_language 必须注册");
+}
+
+/// 语言是进程级全局状态，不能在并行测试里切换。这里静态核对五语目录都由
+/// 生成器产出且含关键文案，运行时行为由 generated 的新鲜度守卫与真机覆盖。
+#[test]
+fn generated_i18n_catalog_covers_five_languages() {
+    let src = include_str!("generated/i18n.rs");
+    assert!(src.contains(r#"pub const LANGS: &[&str] = &["zh", "en", "ja", "ko", "ru"]"#));
+    for key in ["fn catalog_zh()", "fn catalog_en()", "fn catalog_ja()", "fn catalog_ko()", "fn catalog_ru()"] {
+        assert!(src.contains(key), "缺少 {key}");
+    }
+    assert!(src.contains(r#"m.insert("内网", "LAN")"#), "英文目录要有线路文案");
+    assert!(src.contains(r#"m.insert("内网", "내부망")"#), "韩文目录要有线路文案");
+    assert!(src.contains("unwrap_or(key).to_string()"), "缺 key 必须回退源串");
 }

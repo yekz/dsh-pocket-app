@@ -106,7 +106,7 @@ object TailcatBridge {
    */
   fun connect(addressText: String, timeoutMs: Long = 30_000): String = synchronized(lock) {
     val want = addressText.trim()
-    if (want.isEmpty()) return@synchronized emptyStateJson("缺少 tc 地址")
+    if (want.isEmpty()) return@synchronized emptyStateJson(GeneratedStrings.t("缺少 tc 地址"))
     val t = tunnels.getOrPut(want) { Tunnel(want) }
     if (t.client != null) return@synchronized stateJson(t)
     t.lastError = ""

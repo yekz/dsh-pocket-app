@@ -32,6 +32,8 @@ object ExitTracker {
 
   /** 任何崩溃发生前调用：通常在 MainActivity.onCreate。 */
   fun init(context: Context) {
+    // MainActivity 在 createNotifyChannels 之前调到这里：语言先落定，通知渠道名才能用当前语言。
+    LocalePrefs.init(context.applicationContext)
     prefs = context.applicationContext.getSharedPreferences(PREFS, Context.MODE_PRIVATE)
     val p = prefs ?: return
     if (checkedThisProcess) return
@@ -42,9 +44,9 @@ object ExitTracker {
     if (previous == STATE_RUNNING) {
       val lastAt = p.getString(KEY_LAST_EXIT_AT, "")
       abnormalInfo = if (lastAt.isNullOrBlank()) {
-        "上次异常退出（时间未知）"
+        GeneratedStrings.t("上次异常退出（时间未知）")
       } else {
-        "上次异常退出，最后活跃于 $lastAt"
+        GeneratedStrings.t("上次异常退出，最后活跃于 $lastAt")
       }
       appendTimeline("$now  启动 · 检测到上次异常退出")
     } else {

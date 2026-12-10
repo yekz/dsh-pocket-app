@@ -61,10 +61,10 @@ class HeartbeatPanel(
 
     // 用户可见称呼固定三种：内网 / 中转 / Tailcat（m01912）。
     val channel = when (status.channel) {
-      "lan" -> "内网"
+      "lan" -> GeneratedStrings.t("内网")
       "tailcat" -> "Tailcat"
-      "relay", "wan" -> "中转"
-      else -> "不通"
+      "relay", "wan" -> GeneratedStrings.t("中转")
+      else -> GeneratedStrings.t("不通")
     }
     state.text = if (known) "$channel · ${status.ms} ms" else channel
     state.setTextColor(if (known) p.muted else p.off)
@@ -102,15 +102,15 @@ class HeartbeatPanel(
 
     val axis = LinearLayout(activity).apply {
       orientation = LinearLayout.HORIZONTAL
-      addView(Theme.text(activity, 10.5f, p.faint).apply { text = "5 分钟前" },
+      addView(Theme.text(activity, 10.5f, p.faint).apply { text = GeneratedStrings.t("5 分钟前") },
         LinearLayout.LayoutParams(0, ViewGroup.LayoutParams.WRAP_CONTENT, 1f))
-      addView(Theme.text(activity, 10.5f, p.faint).apply { text = "现在" },
+      addView(Theme.text(activity, 10.5f, p.faint).apply { text = GeneratedStrings.t("现在") },
         LinearLayout.LayoutParams(ViewGroup.LayoutParams.WRAP_CONTENT, ViewGroup.LayoutParams.WRAP_CONTENT))
     }
     card.addView(axis, LinearLayout.LayoutParams(ViewGroup.LayoutParams.MATCH_PARENT, ViewGroup.LayoutParams.WRAP_CONTENT).apply { topMargin = dp(4f) })
 
     val statRow = LinearLayout(activity).apply { orientation = LinearLayout.HORIZONTAL }
-    for (label in listOf("最快", "平均", "最慢")) {
+    for (label in listOf(GeneratedStrings.t("最快"), GeneratedStrings.t("平均"), GeneratedStrings.t("最慢"))) {
       val cell = LinearLayout(activity).apply {
         orientation = LinearLayout.VERTICAL
         addView(Theme.text(activity, 10.5f, p.faint).apply { text = label })
@@ -133,7 +133,7 @@ class HeartbeatPanel(
       orientation = LinearLayout.HORIZONTAL
       gravity = Gravity.CENTER_VERTICAL
       setPadding(0, dp(12f), 0, dp(10f))
-      addView(Theme.text(activity, 12.5f, p.ink2).apply { text = "诊断" },
+      addView(Theme.text(activity, 12.5f, p.ink2).apply { text = GeneratedStrings.t("诊断") },
         LinearLayout.LayoutParams(0, ViewGroup.LayoutParams.WRAP_CONTENT, 1f))
       chevron.text = "⌃"
       addView(chevron, LinearLayout.LayoutParams(ViewGroup.LayoutParams.WRAP_CONTENT, ViewGroup.LayoutParams.WRAP_CONTENT))
@@ -151,7 +151,7 @@ class HeartbeatPanel(
     card.addView(detail, LinearLayout.LayoutParams(ViewGroup.LayoutParams.MATCH_PARENT, ViewGroup.LayoutParams.WRAP_CONTENT))
 
     val bar = DialogStyle.actionBar(activity)
-    bar.addView(DialogStyle.button(activity, "关闭", p.ink2, bold = false) { dismiss() })
+    bar.addView(DialogStyle.button(activity, GeneratedStrings.t("关闭"), p.ink2, bold = false) { dismiss() })
     card.addView(bar)
 
     setContentView(card)
@@ -173,16 +173,16 @@ class HeartbeatPanel(
   private fun bindLast(status: LineStatus, now: Long) {
     val last = status.beat.lastOrNull { it.ms != null }
     if (last == null) {
-      lastLine.text = "最近连接 —"
+      lastLine.text = GeneratedStrings.t("最近连接 —")
       return
     }
     val channel = when (last.ch) {
-      "lan" -> "内网"
+      "lan" -> GeneratedStrings.t("内网")
       "tailcat" -> "Tailcat"
-      "relay", "wan" -> "中转"
-      else -> "不通"
+      "relay", "wan" -> GeneratedStrings.t("中转")
+      else -> GeneratedStrings.t("不通")
     }
-    lastLine.text = "最近连接 ${hhmm(last.at)} · $channel"
+    lastLine.text = GeneratedStrings.t("最近连接 ${hhmm(last.at)} · $channel")
   }
 
   /**
@@ -193,10 +193,10 @@ class HeartbeatPanel(
     detail.removeAllViews()
 
     val first = status.beat.firstOrNull()
-    if (first != null) row("检测开始于", hhmm(first.at))
+    if (first != null) row(GeneratedStrings.t("检测开始于"), hhmm(first.at))
     val ok = window.count { it.ms != null }
-    if (window.isNotEmpty()) row("近五分钟采样", "成功 $ok/${window.size} 次")
-    row("设备连接", if (status.reachable) "可用" else "不可用")
+    if (window.isNotEmpty()) row(GeneratedStrings.t("近五分钟采样"), GeneratedStrings.t("成功 $ok/${window.size} 次"))
+    row(GeneratedStrings.t("设备连接"), if (status.reachable) GeneratedStrings.t("可用") else GeneratedStrings.t("不可用"))
 
     // 纯链路延时是默认读数（标题、折线、统计都用它）；完整请求耗时往后排，
     // 它含 TLS 与宿主处理，比链路大一截，两个数并排才看得出慢在哪一段。
@@ -208,44 +208,44 @@ class HeartbeatPanel(
     }
     // 换网中：这一栏的读数是上一张网的，写清楚在换网，别让它冒充当前值。
     if (status.switching) {
-      row("当前线路", "切换中")
+      row(GeneratedStrings.t("当前线路"), GeneratedStrings.t("切换中"))
     } else {
-      row("纯链路", conn?.let { "$it ms" } ?: "—")
+      row(GeneratedStrings.t("纯链路"), conn?.let { "$it ms" } ?: "—")
     }
     // 中继口是页面到底开在哪里的判据：未启动就说明整页开在真实线路上，
     // 插件缓存不命中、换网会重载——这一行让那类问题不用再猜。
     val port = shell.relayPort
     row(
-      "页面地址",
+      GeneratedStrings.t("页面地址"),
       if (port > 0) "127.0.0.1:$port"
-      else "未走中继（真实线路）" + shell.relayNote.takeIf { it.isNotEmpty() }?.let { " · $it" }.orEmpty(),
+      else GeneratedStrings.t("未走中继（真实线路）") + shell.relayNote.takeIf { it.isNotEmpty() }?.let { " · $it" }.orEmpty(),
     )
     // 插件包哈希：手机按它决定清不清这台机器的缓存。显示出来才能判断
     // 「缓存该不该失效」是插件没上报，还是哈希真的变了。
     row(
-      "插件包哈希",
-      status.pluginRev.ifEmpty { "未上报（那台电脑的插件需更新）" },
+      GeneratedStrings.t("插件包哈希"),
+      status.pluginRev.ifEmpty { GeneratedStrings.t("未上报（那台电脑的插件需更新）") },
     )
-    row("完整请求 · 内网", lineValue(status.lanOk, status.lanMs, status.lanNote))
-    row("完整请求 · 中转", lineValue(status.wanOk, status.wanMs, status.wanNote))
+    row(GeneratedStrings.t("完整请求 · 内网"), lineValue(status.lanOk, status.lanMs, status.lanNote))
+    row(GeneratedStrings.t("完整请求 · 中转"), lineValue(status.wanOk, status.wanMs, status.wanNote))
     // 第三条线是 Tailcat（m01912 定的称呼）：现在真的采集了它的 ok/ms/note，
     // 所以画成正常行，不再是「没数据不许画」的旧约束。
     // 完整请求看 tailcatMs。以前这里取 `tailcatConnMs ?: tailcatMs`，把纯链路
     // 当成完整请求写，和上两行的口径不一致，同一栏里出现两个量。
-    row("完整请求 · Tailcat", lineValue(status.tailcatOk, status.tailcatMs, status.tailcatNote))
+    row(GeneratedStrings.t("完整请求 · Tailcat"), lineValue(status.tailcatOk, status.tailcatMs, status.tailcatNote))
 
     val version = shell.bootstrap.version
-    if (version.isNotEmpty()) row("App 版本", version)
-    if (platform.isNotEmpty()) row("电脑系统", platform)
-    rowAction("插件缓存", { "${PluginCache.describe()} · 清空重下" }) {
-      shell.flash(PluginCache.clear() + "，下次打开重新下载")
+    if (version.isNotEmpty()) row(GeneratedStrings.t("App 版本"), version)
+    if (platform.isNotEmpty()) row(GeneratedStrings.t("电脑系统"), platform)
+    rowAction(GeneratedStrings.t("插件缓存"), { GeneratedStrings.t("${PluginCache.describe()} · 清空重下") }) {
+      shell.flash(PluginCache.clear() + GeneratedStrings.t("，下次打开重新下载"))
     }
   }
 
   private fun lineValue(ok: Boolean, ms: Long, note: String): String = when {
     ok && ms > 0 -> "$ms ms"
     note.isNotEmpty() -> note
-    else -> "未配置"
+    else -> GeneratedStrings.t("未配置")
   }
 
   /**

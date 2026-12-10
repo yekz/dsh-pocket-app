@@ -56,7 +56,7 @@ class QueueDockView(
 
     header = LinearLayout(activity).apply { orientation = LinearLayout.HORIZONTAL; gravity = Gravity.CENTER_VERTICAL }
     countText = Theme.text(activity, 12f, palette.ink2, Theme.Face.SANS_BOLD).apply {
-      text = "0 条排队消息"
+      text = GeneratedStrings.t("0 条排队消息")
       layoutParams = LinearLayout.LayoutParams(0, LinearLayout.LayoutParams.WRAP_CONTENT, 1f)
     }
     chevron = Glyphs.ChevronDown(activity, palette.muted, 11f)
@@ -87,7 +87,7 @@ class QueueDockView(
       return
     }
     visibility = View.VISIBLE
-    countText.text = rows.size.toString() + " 条排队消息"
+    countText.text = rows.size.toString() + GeneratedStrings.t(" 条排队消息")
     renderRows()
   }
 
@@ -129,7 +129,7 @@ class QueueDockView(
         })
       }
       host.addView(editor, LinearLayout.LayoutParams(0, LinearLayout.LayoutParams.WRAP_CONTENT, 1f))
-      host.addView(actionButton("保存排队消息", "✓", palette.pulse) {
+      host.addView(actionButton(GeneratedStrings.t("保存排队消息"), "✓", palette.pulse) {
         if (editingText.trim().isNotEmpty()) {
           onAction(row.id, "edit", editingText)
           editingId = null
@@ -137,7 +137,7 @@ class QueueDockView(
           renderRows()
         }
       })
-      host.addView(actionButton("取消编辑", "✕", palette.muted) {
+      host.addView(actionButton(GeneratedStrings.t("取消编辑"), "✕", palette.muted) {
         editingId = null
         editingText = ""
         renderRows()
@@ -146,19 +146,19 @@ class QueueDockView(
     }
 
     val preview = Theme.text(activity, 13f, palette.ink).apply {
-      text = row.text.ifEmpty { if (row.images.isEmpty()) "" else "图片消息" }
+      text = row.text.ifEmpty { if (row.images.isEmpty()) "" else GeneratedStrings.t("图片消息") }
       maxLines = 1
       ellipsize = android.text.TextUtils.TruncateAt.END
       setPadding(Theme.dp(activity, 4f), 0, Theme.dp(activity, 4f), 0)
     }
     host.addView(preview, LinearLayout.LayoutParams(0, LinearLayout.LayoutParams.WRAP_CONTENT, 1f))
-    host.addView(iconButton("编辑排队消息", Glyphs.Pencil(activity, palette.muted, QUEUE_ICON_DP)) {
+    host.addView(iconButton(GeneratedStrings.t("编辑排队消息"), Glyphs.Pencil(activity, palette.muted, QUEUE_ICON_DP)) {
       editingId = row.id
       editingText = row.text
       renderRows()
     })
-    host.addView(iconButton("删除排队消息", Glyphs.Close(activity, palette.muted, QUEUE_ICON_DP)) { onAction(row.id, "remove", null) })
-    host.addView(iconButton("插话发送", Glyphs.Send(activity, palette.muted, QUEUE_ICON_DP)) {
+    host.addView(iconButton(GeneratedStrings.t("删除排队消息"), Glyphs.Close(activity, palette.muted, QUEUE_ICON_DP)) { onAction(row.id, "remove", null) })
+    host.addView(iconButton(GeneratedStrings.t("插话发送"), Glyphs.Send(activity, palette.muted, QUEUE_ICON_DP)) {
       onAction(row.id, "steer", null)
     }.apply { isEnabled = running; alpha = if (running) 1f else 0.35f })
     return host
@@ -192,7 +192,7 @@ class QueueDockView(
     val size = Theme.dp(activity, QUEUE_THUMB_DP)
     val view = ImageView(activity).apply {
       scaleType = ImageView.ScaleType.CENTER_CROP
-      contentDescription = "排队消息图片" + if (image.name.isEmpty()) "" else " " + image.name
+      contentDescription = GeneratedStrings.t("排队消息图片") + if (image.name.isEmpty()) "" else " " + image.name
       layoutParams = LinearLayout.LayoutParams(size, size).apply { marginEnd = Theme.dp(activity, 4f) }
     }
     val url = image.dataUrl

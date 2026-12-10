@@ -17,7 +17,7 @@ const SHELL = readFileSync(resolve(NATIVE, 'NativeShell.kt'), 'utf8');
 const ACTIONS = readFileSync(resolve(NATIVE, 'ShellActions.kt'), 'utf8');
 
 test('更新弹窗调用 chooser，而不是直接 openExternal', () => {
-  const at = DIALOG.indexOf('button("立即更新"');
+  const at = DIALOG.indexOf('button(GeneratedStrings.t("立即更新")');
   assert.ok(at !== -1, '更新弹窗必须有「立即更新」按钮');
   const body = DIALOG.slice(at, at + 500);
   assert.ok(

@@ -57,6 +57,7 @@
 21. **开发完成必须在本机模拟器实测通过才允许发版。** 模拟器口径见 §3，不要混用平台。编译过、单测绿、守卫绿都不算完成：本仓库的坑集中在真机时序（WebView 导航、中继转发、JNI 回调），只有模拟器里点一遍才能暴露。做法：`adb devices` 确认有设备 → `adb install -r dist/dsh-pocket-android-arm64.apk` → 起 App → 走一遍本次改动的主路径 → 看 `adb shell cat /data/data/com.yekz.dshpocket/pocket-log.txt` 里的 `[nav]` / `cache` 行与屏幕实况。只有在 `adb devices` 无设备时才可跳过，并在回复里写明跳过原因。
 22. **真机目视验收不记待办。** 「只过编译 / 单测，没上真机看过」不是待办：它是发版前置动作，归铁律 21 的发版门禁与 `docs/部署/发版流程.md` 的真机清单，结果写进发版记录与审计报告，不进 `docs/待办.md`。待办只记两类：① 有代码定位与可编码判据的缺陷或工程项（现象 + 文件:行 + 判据）；② 真机上已复现、能写明根因与修法的真 bug（记缺陷本身，不记「待真机看一眼」）。
 23. **打包产物进会话产物。** `npm run android` / `npm run mac` 产出 APK / dmg 后，收口时用产物呈现工具（当前 harness 为 `present`）把 `dist/` 里的安装包呈进会话产物，用户可直接下载安装。产物不入库（铁律 8）。
+24. **用户可见文案全走 i18n，禁新增硬编码。** 事实源是 `app/shell/i18n/{zh,en,ja,ko,ru}.json`，key 即中文源串；生成物 `app/src/i18n/generated.js`、`app/src-tauri/android/native/GeneratedStrings.kt`、`app/src-tauri/src/generated/i18n.rs` 禁手改，只改 JSON 后跑 `node tools/generate-i18n.mjs`。用户可见范围＝UI/Toast/Dialog/通知/错误提示/aria-label/title/placeholder；日志、测试断言、内部 key、协议字段不属于用户可见文案，保持中文即可。新增硬编码中文会被 `test/guards/i18n-no-hardcode.test.js` 拦下（存量按 hash 记在 `test/guards/i18n-allowlist.json`，迁移完成后清空）。收尾必须跑 `node --test test/guards/i18n*.test.js` 全绿。
 
 ## 2. 命令速查
 
@@ -64,6 +65,7 @@
 | --- | --- |
 | 前端构建 | `cd app && npm run build` |
 | Rust 测试 | `cd app/src-tauri && cargo test --lib` |
+| i18n 守卫（收尾必跑） | `node --test test/guards/i18n*.test.js` |
 | App 打包 | `cd app && npm run mac` / `npm run android`（环境变量见发版流程）；Windows 为 `cd app && npm run win` |
 | 生成更新清单与签名 | `node tools/publish-update.mjs --dry-run`（需 `TAURI_SIGNING_PRIVATE_KEY`） |
 | 推代码 | `git push origin main`（Gitee）；`git push yekz main`（GitHub `dsh-pocket-app`） |
@@ -106,7 +108,7 @@ Rust 是业务真源。Kotlin 只读快照、画 View，不另算业务状态。
 
 - Rust 用例写在 `app/src-tauri/src/tests.rs`，用 `cargo test --lib` 跑。Kotlin 行为由模拟器与真机验证，不靠文本守卫假装通过。
 - 一个用例只断言一个行为，失败信息写清楚期望。
-- 生成物禁手改：`app/src-tauri/android/native/GeneratedContracts.kt` 来自协议包。
+- 生成物禁手改：`app/src-tauri/android/native/GeneratedContracts.kt` 来自协议包；`app/src/i18n/generated.js`、`app/src-tauri/android/native/GeneratedStrings.kt`、`app/src-tauri/src/generated/i18n.rs` 来自 `app/shell/i18n/*.json`（铁律 24）。
 - 注释与日志面向排障：写「为什么这样做」和「怎么判断」，中英双语仅限用户可见的报错/提示。
 - 不引入新依赖除非标准库确实做不到；新增依赖要说明体积、维护状态与替代方案。
 

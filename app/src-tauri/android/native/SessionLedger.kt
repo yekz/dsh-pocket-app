@@ -282,13 +282,13 @@ internal class SessionLedger(
   /** 通知的标题与正文：机器名进标题，会话标题进正文，锁屏上一眼分得清是哪台在叫。 */
   private fun noticeText(server: ServerSessions, session: SessionRow, kind: String): Pair<String, String> {
     val host = server.name.ifEmpty { "DSH Pocket" }
-    val title = session.title.ifEmpty { "未命名会话" }
+    val title = session.title.ifEmpty { GeneratedStrings.t("未命名会话") }
     return when (kind) {
-      "ask" -> "$host · 等你回答" to "$title：${session.waiting}"
-      "plan" -> "$host · 计划评审" to "$title：${session.waiting}"
-      "approval" -> "$host · 待审批" to "$title：${session.waiting}"
-      "error" -> "$host · 任务失败" to "$title：${session.error}"
-      else -> "$host · 任务完成" to "$title：跑完了，点开看结果"
+      "ask" -> GeneratedStrings.t("$host · 等你回答") to "$title：${session.waiting}"
+      "plan" -> GeneratedStrings.t("$host · 计划评审") to "$title：${session.waiting}"
+      "approval" -> GeneratedStrings.t("$host · 待审批") to "$title：${session.waiting}"
+      "error" -> GeneratedStrings.t("$host · 任务失败") to "$title：${session.error}"
+      else -> GeneratedStrings.t("$host · 任务完成") to GeneratedStrings.t("$title：跑完了，点开看结果")
     }
   }
 

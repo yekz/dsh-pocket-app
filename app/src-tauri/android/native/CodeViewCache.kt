@@ -66,16 +66,16 @@ object CodeViewCache {
 
   /** 只清指定电脑的本地副本，旁车一起删。 */
   fun clear(machine: String, current: String): String {
-    if (machine.isBlank()) return "没有机器标识，未清空"
-    return clearWhere(current, "已清空「$machine」的文件缓存") { it == machine }
+    if (machine.isBlank()) return GeneratedStrings.t("没有机器标识，未清空")
+    return clearWhere(current, GeneratedStrings.t("已清空「$machine」的文件缓存")) { it == machine }
   }
 
   /** 清掉不属于地址簿里任何一台电脑的残留副本。 */
   fun clearUnknown(known: Set<String>, current: String): String =
-    clearWhere(current, "已清空未归属的文件缓存") { it !in known }
+    clearWhere(current, GeneratedStrings.t("已清空未归属的文件缓存")) { it !in known }
 
   private fun clearWhere(current: String, done: String, match: (String) -> Boolean): String {
-    val dir = root ?: return "缓存目录未就绪"
+    val dir = root ?: return GeneratedStrings.t("缓存目录未就绪")
     var bytes = 0L
     var count = 0
     for (file in dir.listFiles() ?: emptyArray()) {
@@ -85,7 +85,7 @@ object CodeViewCache {
       File(file.absolutePath + OWNER_SUFFIX).delete()
       if (file.delete()) count += 1
     }
-    return if (count == 0) "没有可清理的文件缓存" else "$done $count 个（${PluginCache.mb(bytes)}）"
+    return if (count == 0) GeneratedStrings.t("没有可清理的文件缓存") else GeneratedStrings.t("$done $count 个（${PluginCache.mb(bytes)}）")
   }
 
   private fun ownerOf(file: File, current: String): String =

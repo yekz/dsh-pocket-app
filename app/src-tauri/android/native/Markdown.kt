@@ -812,17 +812,17 @@ object Markdown {
         gravity = android.view.Gravity.END or android.view.Gravity.CENTER_VERTICAL
       }
       bar.addView(Theme.text(context, 11f, palette.clayText, Theme.Face.SANS).apply {
-        text = "全屏查看"
+        text = GeneratedStrings.t("全屏查看")
         setPadding(dp(context, 8f), dp(context, 4f), dp(context, 8f), dp(context, 4f))
         setOnClickListener { onFullscreen(rows) }
       })
       val wrapBtn = Theme.text(context, 11f, palette.clayText, Theme.Face.SANS).apply {
-        text = "自动折行"
+        text = GeneratedStrings.t("自动折行")
         setPadding(dp(context, 8f), dp(context, 4f), dp(context, 8f), dp(context, 4f))
       }
       wrapBtn.setOnClickListener {
         wrapped = !wrapped
-        wrapBtn.text = if (wrapped) "自动折行" else "横向滚动"
+        wrapBtn.text = if (wrapped) GeneratedStrings.t("自动折行") else GeneratedStrings.t("横向滚动")
         // 折行态拉伸列铺满卡片；横滑态不拉伸，让每列按内容宽度铺开。
         table.isStretchAllColumns = wrapped
         for (i in 0 until table.childCount) {
@@ -1010,7 +1010,7 @@ object Markdown {
             s, out.length, Spanned.SPAN_EXCLUSIVE_EXCLUSIVE)
         }
         m.groupValues[5].isNotEmpty() || m.groupValues[6].isNotEmpty() -> {
-          val alt = m.groupValues[5].ifEmpty { "图片" }
+          val alt = m.groupValues[5].ifEmpty { GeneratedStrings.t("图片") }
           val s = out.length
           out.append(' ')
           val pad = dp(context, 3f)

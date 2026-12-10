@@ -130,13 +130,13 @@ object NativeImageCache {
 
   /** 只清指定电脑的图片字节，旁车一起删。 */
   fun clear(machine: String, current: String): String {
-    if (machine.isBlank()) return "没有机器标识，未清空"
-    return clearWhere(current, "已清空「$machine」的图片缓存") { it == machine }
+    if (machine.isBlank()) return GeneratedStrings.t("没有机器标识，未清空")
+    return clearWhere(current, GeneratedStrings.t("已清空「$machine」的图片缓存")) { it == machine }
   }
 
   /** 清掉不属于地址簿里任何一台电脑的残留条目。 */
   fun clearUnknown(known: Set<String>, current: String): String =
-    clearWhere(current, "已清空未归属的图片缓存") { it !in known }
+    clearWhere(current, GeneratedStrings.t("已清空未归属的图片缓存")) { it !in known }
 
   private fun clearWhere(current: String, done: String, match: (String) -> Boolean): String {
     var bytes = 0L
@@ -147,7 +147,7 @@ object NativeImageCache {
       File(entry.absolutePath + OWNER_SUFFIX).delete()
       if (entry.delete()) count += 1
     }
-    return if (count == 0) "没有可清理的图片缓存" else "$done $count 张（${PluginCache.mb(bytes)}）"
+    return if (count == 0) GeneratedStrings.t("没有可清理的图片缓存") else GeneratedStrings.t("$done $count 张（${PluginCache.mb(bytes)}）")
   }
 
   private fun entryFiles(): List<File> {
@@ -164,7 +164,7 @@ object NativeImageCache {
 
   /** 只给日志用，避免为一行读数再查一次盘。 */
   fun describe(): String =
-    "图片缓存 命中=$hits 未命中=$misses 已服务=${servedBytes / 1024}KB 目录=${root?.path ?: "未初始化"}"
+    GeneratedStrings.t("图片缓存 命中=$hits 未命中=$misses 已服务=${servedBytes / 1024}KB 目录=${root?.path ?: "未初始化"}")
 
   /** 定长十六进制，既避免路径穿越，也避免非法 id 拼出超长文件名。 */
   private fun key(attachmentId: String): String {

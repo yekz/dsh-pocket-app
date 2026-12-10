@@ -48,10 +48,16 @@ Rust lib.rs ──JNI──▶ Kotlin 原生壳
 | `tools/generate-chrome-config.mjs` | 从 JSON 生成 `ChromeConfig.kt` 与 `shell_config.rs` | 不手改两个生成物 |
 | `tools/` | 构建与补丁脚本，例如 `patch-android-gradle.mjs` | 不手改生成物 |
 | `test/guards/chrome-config.test.js` | 配置结构、覆盖率、生成物新鲜度、hook 存在性守卫 | 不放宽断言来掩盖漂移 |
+| `app/shell/i18n/*.json` | 用户可见文案 SSOT：五语对照，key 即中文源串 | 唯一可手改的文案源；不手改生成物 |
+| `tools/generate-i18n.mjs` | 从 i18n JSON 生成桌面 JS、Android Kotlin、Rust 三个门面 | 不手改三个生成物 |
+| `app/src/i18n/generated.js`、`app/src-tauri/android/native/GeneratedStrings.kt`、`app/src-tauri/src/generated/i18n.rs` | 生成物：各端 `t/setLang/currentLang/fromSystemLang` 门面 | 禁手改；新鲜度与符号由 `test/guards/i18n-generated.test.js` 守卫 |
+| `test/guards/i18n-generated.test.js`、`test/guards/i18n-no-hardcode.test.js` | i18n 生成物新鲜度 / 防新增硬编码中文；存量 hash 记在 `i18n-allowlist.json` | 不放宽断言掩盖漂移；迁移完成后清空 allowlist |
 
 `app/src-tauri/gen/android/` 是生成目录，被 `.gitignore` 排除。`npm run android` 的 `preandroid` 先跑补丁脚本，把 `android/native/` 与 `android/tailcat/` 的 Kotlin 逐字铺进 `gen/android/`。改动必须落在 `android/` 真源。
 
 **配置生成纪律。** `app/shell/chrome-config.json` 是壳 UI 与交互的唯一手改源。加 profile、组件、设置项、能力、手势或动画时只改这份 JSON，再跑 `node tools/generate-chrome-config.mjs` 重新生成 `ChromeConfig.kt` 与 `shell_config.rs`。两个生成物与 `GeneratedContracts.kt` 同纪律：禁手改。`node --test test/guards/*.test.js` 断言 JSON 与两个生成物逐字段一致、hook 符号在源码中真实存在。守卫红灯先回补配置或源码，不放宽断言。
+
+**i18n 文案纪律。** `app/shell/i18n/{zh,en,ja,ko,ru}.json` 是用户可见文案的唯一手改源，key 即中文源串。改文案只改 JSON，再跑 `node tools/generate-i18n.mjs` 重新生成桌面 JS、Android Kotlin、Rust 三个门面。三个生成物禁手改。新增用户可见文案必须走 `t()` / `GeneratedStrings.t()`，禁止硬编码中文。收尾必跑 `node --test test/guards/i18n*.test.js`：生成物新鲜度守卫逐字节比对，防硬编码守卫拦清单外新增中文。存量中文按 hash 记在 `test/guards/i18n-allowlist.json`，各 surface 迁移完后重跑 `node test/guards/i18n-no-hardcode.test.js -- --update-allowlist` 收敛，目标清空。
 
 ## 关键链路
 
@@ -89,6 +95,7 @@ Rust lib.rs ──JNI──▶ Kotlin 原生壳
 | 会话区显隐 | Rust `AppState.shell_view` / `shell_modal` 与 `set_shell_context` | 本地页只上报状态，不直接操作子 WebView |
 | 壳 UI 行为与交互 | `app/shell/chrome-config.json` | 桌面 JS 直接 import，Android 读生成的 `ChromeConfig.kt`，Rust 读生成的 `shell_config.rs` |
 | 统一接口方法 / 事件名 | `app/src-tauri/src/shell_api.rs` 与生成的 `shell_config.rs` | 新壳只实现 transport 与 adapter，不在壳里另写方法名 |
+| 用户可见文案 | `app/shell/i18n/{zh,en,ja,ko,ru}.json` | key 即中文源串；三个生成物禁手改，只改 JSON 再跑 `node tools/generate-i18n.mjs` |
 
 文档只解释「为什么」和「怎么判断」。函数签名、字段清单以源码为准。改了源码就顺手改引用它的文档。不在旧结论下面追加「更新：」，也不保留「以前是这样」。历史在 git 与 `CHANGE_CHECKLIST-PITFALLS.md` 里。
 

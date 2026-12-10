@@ -1,7 +1,7 @@
 <h1 align="center">DSH Pocket</h1>
 
 <p align="center">
-  <a href="README.md">中文</a> · English
+  <a href="README.md">中文</a> · English · <a href="README-ja.md">日本語</a> · <a href="README-ko.md">한국어</a> · <a href="README-ru.md">Русский</a>
 </p>
 
 <p align="center">

@@ -105,6 +105,8 @@ mod native_bridge;
 mod shell_api;
 mod shell_config;
 mod native_log;
+/// i18n 生成物：由 node tools/generate-i18n.mjs 产出，禁手改。
+mod generated;
 
 use tauri::webview::PageLoadEvent;
 use tauri::{AppHandle, Manager, Url};
@@ -870,6 +872,8 @@ pub(crate) struct AppState {
     /// 原生视图状态的全局单调代次。所有推事件与桥回包都带它，Kotlin 按它丢弃旧帧。
     /// 与 nav_seq 分工：nav_seq 管一次导航回合，view_gen 管所有视图数据的新旧。
     view_gen: u64,
+    /// 已投递通知的 id → sessionId。点击通知时用 id 查回目标会话。
+    notice_sessions: HashMap<i32, String>,
 }
 
 impl Default for AppState {
@@ -920,6 +924,7 @@ impl Default for AppState {
             tailcat_states: Vec::new(),
             tailcat_nodekey: String::new(),
             view_gen: 0,
+            notice_sessions: HashMap::new(),
         }
     }
 }
@@ -1243,6 +1248,21 @@ pub(crate) fn normalize_view_mode(s: &str) -> String {
     }
 }
 
+/// 界面语言只收 zh/en/ja/ko/ru。老配置与手改脏值一律回落 zh，
+/// 与 generated::i18n 的回退口径保持一致。
+pub(crate) fn normalize_language(s: &str) -> String {
+    if generated::i18n::LANGS.contains(&s) {
+        s.to_string()
+    } else {
+        "zh".to_string()
+    }
+}
+
+/// 线路显示名。非法线路 id 回退到「线路」，命名也走 i18n。
+fn line_label(id: Option<line::LineId>) -> String {
+    id.map_or_else(|| generated::i18n::t("线路", &[]), |l| l.label())
+}
+
 /// App 自身的小开关，单独一个文件：和地址簿分开，避免改开关时把密码写坏。
 ///
 /// themeColor / notifyPrefs 是 A 类跨端偏好：从各端本地存储迁到这份 settings.json。
@@ -1254,6 +1274,8 @@ struct Settings {
     schema_version: u32,
     /// 视图模式：'native' 本地聊天 / 'web' 远程整页。缺省 web。
     view_mode: String,
+    /// 界面语言：zh/en/ja/ko/ru。缺省 zh，老配置缺字段回落中文。
+    language: String,
     /// 主题色：归一后的 #RRGGBB；空串表示未设置，各端回退到默认陶土色。
     theme_color: String,
     /// 通知偏好。总开关与五类事件的缺省跟 Android NotifyPrefs 旧值一致：全开。
@@ -1262,6 +1284,229 @@ struct Settings {
 
 /// 五类通知事件与 Android NotifyPrefs.KINDS / 插件 NOTIFY_KINDS 顺序一致。
 pub(crate) const NOTIFY_KINDS: [&str; 5] = ["ask", "plan", "approval", "done", "error"];
+
+/// 一条从插件通知队列收到的事件。字段与插件 lib/notify.mjs 的 item 同源。
+/// 通知是否弹由 App 本地偏好决定；插件端不再有任何通知开关。
+#[derive(Clone, Debug, serde::Deserialize, serde::Serialize, PartialEq, Eq)]
+#[serde(rename_all = "camelCase")]
+pub(crate) struct IncomingNotice {
+    pub(crate) seq: i64,
+    pub(crate) kind: String,
+    pub(crate) title: String,
+    pub(crate) body: String,
+    #[serde(default)]
+    pub(crate) session_id: String,
+}
+
+/// App 本地通知偏好过滤：总开关关掉或该类关掉都返回 false。
+/// 未知 kind 按「不通知」处理：插件加新类型时，不能让 App 弹未配置的渠道。
+pub(crate) fn notice_allowed(prefs: &NotifyPrefs, item: &IncomingNotice) -> bool {
+    if !prefs.enabled {
+        return false;
+    }
+    if !NOTIFY_KINDS.contains(&item.kind.as_str()) {
+        return false;
+    }
+    prefs.kinds.get(&item.kind).copied().unwrap_or(true)
+}
+
+/// 通知点击事件携带的定位信息。on_action 回调在后台线程，只解析出必要字段。
+#[derive(Clone, Debug, serde::Deserialize, PartialEq, Eq)]
+pub(crate) struct NoticeClick {
+    pub(crate) seq: i64,
+    pub(crate) session_id: String,
+}
+
+/// 从 Tauri notification 的 ActionPerformed 里取通知 id 与 sessionId。
+/// 我们把 seq 写进 notification id，点击时用 HashMap 查回 sessionId。
+pub(crate) fn notice_click_of(id: Option<i32>, sessions: &std::collections::HashMap<i32, String>) -> Option<NoticeClick> {
+    let id = id?;
+    let session_id = sessions.get(&id)?.clone();
+    if session_id.is_empty() {
+        return None;
+    }
+    Some(NoticeClick { seq: id as i64, session_id })
+}
+
+/// 点击通知后要打开哪台机器。优先 nav_target，其次会话快照，最后本地缓存。
+pub(crate) fn notice_target_server(st: &AppState, session_id: &str) -> Option<String> {
+    live_owner_ids(st, session_id).into_iter().next()
+}
+
+/// 从 SSE data 行解析一条通知。ping / 非法 JSON / 缺字段都返回 None。
+pub(crate) fn parse_notice_frame(data: &str) -> Option<IncomingNotice> {
+    let value: serde_json::Value = serde_json::from_str(data).ok()?;
+    if !value.is_object() {
+        return None;
+    }
+    let seq = value.get("seq")?.as_i64()?;
+    let kind = value.get("kind")?.as_str()?.to_string();
+    let title = value.get("title")?.as_str()?.to_string();
+    let body = value.get("body")?.as_str()?.to_string();
+    let session_id = value.get("sessionId").and_then(|v| v.as_str()).unwrap_or("").to_string();
+    Some(IncomingNotice { seq, kind, title, body, session_id })
+}
+
+/// 通知端点常量。与插件 lib/notify.mjs 的 NOTIFY_PATH 同值，守卫测试盯着。
+pub(crate) const NOTIFY_PATH: &str = "/__dsh-pocket/notify";
+
+/// 通知流客户端：轮询一台机器的通知队列。App 用自己的身份弹通知，
+/// 插件不再发 osascript —— macOS 会把那种通知归属到脚本编辑器。
+#[cfg(desktop)]
+fn notice_stream_url(base: &str, pin: &str, since: i64) -> String {
+    format!(
+        "{}{}?token={}&since={}",
+        base.trim_end_matches('/'),
+        NOTIFY_PATH,
+        urlencode(pin.trim()),
+        since
+    )
+}
+
+/// 过滤 + 投递一条通知。返回是否真的弹了。
+#[cfg(desktop)]
+fn post_notice(app: &AppHandle, shared: &Shared, item: IncomingNotice) -> bool {
+    let allowed = notice_allowed(&load_settings(app).notify_prefs, &item);
+    if !allowed {
+        return false;
+    }
+    let id = item.seq.clamp(i32::MIN as i64, i32::MAX as i64) as i32;
+    {
+        let mut st = shared.lock().unwrap_or_else(|e| e.into_inner());
+        st.notice_sessions.insert(id, item.session_id.clone());
+    }
+    use tauri_plugin_notification::NotificationExt;
+    if let Err(err) = app
+        .notification()
+        .builder()
+        .id(id)
+        .title(&item.title)
+        .body(&item.body)
+        .show()
+    {
+        let mut st = shared.lock().unwrap_or_else(|e| e.into_inner());
+        st.notice_sessions.remove(&id);
+        native_log::log(format!("notice show failed: {err}"));
+        return false;
+    }
+    true
+}
+
+/// 点击通知：激活主窗 → 找到会话所属机器 → 打开该会话。
+#[cfg(desktop)]
+fn handle_notice_click(app: &AppHandle, shared: &Shared, performed: &tauri_plugin_notification::ActionPerformed) {
+    if performed.action_id() != "tap" {
+        return;
+    }
+    let id = performed.notification().map(|n| n.id());
+    let click = {
+        let st = shared.lock().unwrap_or_else(|e| e.into_inner());
+        notice_click_of(id, &st.notice_sessions)
+    };
+    let Some(click) = click else { return };
+    let server = {
+        let st = shared.lock().unwrap_or_else(|e| e.into_inner());
+        notice_target_server(&st, &click.session_id)
+    };
+    let Some(server) = server else { return };
+    // 点击回调在后台线程：先激活主窗，再走与页面点击相同的 open_session_inner。
+    if let Some(w) = app.get_window("main") {
+        let _ = w.show();
+        let _ = w.set_focus();
+    }
+    if let Err(err) = open_session_inner(app, shared, &server, &click.session_id, "") {
+        native_log::log(format!("notice click open session failed: {err}"));
+    }
+}
+
+/// 通知流读超时（秒）。插件每 20 秒发一次 : ping，读超时要大于它。
+const NOTICE_STREAM_READ_SECS: u64 = 30;
+/// 通知流断线退避（秒）。
+const NOTICE_STREAM_RETRY_SECS: u64 = 5;
+
+/// 一台机器一条通知 SSE 长连接。解析每帧 → 过滤 → 由 App 投递。
+#[cfg(desktop)]
+fn stream_notice(app: &AppHandle, shared: &Shared, base: &str, pin: &str) -> StreamOutcome {
+    let agent = ureq::AgentBuilder::new()
+        .timeout_connect(Duration::from_secs(SESSIONS_STREAM_CONNECT_SECS))
+        .timeout_read(Duration::from_secs(NOTICE_STREAM_READ_SECS))
+        .redirects(0)
+        .build();
+    let res = match app_tagged(agent.get(&notice_stream_url(base, pin, 0)))
+        .set("accept", "text/event-stream")
+        .call()
+    {
+        Ok(res) => res,
+        Err(ureq::Error::Status(404, _)) => return StreamOutcome::Unsupported,
+        Err(_) => return StreamOutcome::Broken,
+    };
+    let mut reader = res.into_reader();
+    let mut buf = [0u8; 4096];
+    let mut pending = String::new();
+    loop {
+        if shared.lock().unwrap_or_else(|e| e.into_inner()).polling_paused {
+            return StreamOutcome::Stop;
+        }
+        let n = match reader.read(&mut buf) {
+            Ok(0) => return StreamOutcome::Broken,
+            Ok(n) => n,
+            Err(e) if matches!(e.kind(), std::io::ErrorKind::TimedOut | std::io::ErrorKind::WouldBlock) => continue,
+            Err(_) => return StreamOutcome::Broken,
+        };
+        pending.push_str(&String::from_utf8_lossy(&buf[..n]));
+        // SSE 事件按空行分隔。逐个 data: 行解析。
+        while let Some(pos) = pending.find("\n\n") {
+            let block: String = pending.drain(..pos + 2).collect();
+            for line in block.lines() {
+                if let Some(data) = line.strip_prefix("data:") {
+                    if let Some(item) = parse_notice_frame(data.trim()) {
+                        post_notice(app, shared, item);
+                    }
+                }
+            }
+        }
+    }
+}
+
+/// 订阅线程池：按地址簿给每台机器起一条通知长连接。
+#[cfg(desktop)]
+fn spawn_notice_subscribers(app: AppHandle, shared: Shared) {
+    std::thread::spawn(move || {
+        let mut spawned: HashMap<String, u64> = HashMap::new();
+        loop {
+            if shared.lock().unwrap_or_else(|e| e.into_inner()).polling_paused {
+                spawned.clear();
+                std::thread::sleep(Duration::from_secs(SESSIONS_SUB_IDLE_SECS));
+                continue;
+            }
+            let targets = sessions_targets(&shared);
+            let gen = shared.lock().unwrap_or_else(|e| e.into_inner()).sessions_bus.gen();
+            let mut live = Vec::new();
+            for (id, base, pin) in targets {
+                live.push(id.clone());
+                if spawned.get(&id) == Some(&gen) {
+                    continue;
+                }
+                let a = app.clone();
+                let s = shared.clone();
+                std::thread::spawn(move || loop {
+                    match stream_notice(&a, &s, &base, &pin) {
+                        StreamOutcome::Stop => return,
+                        StreamOutcome::Unsupported => {
+                            std::thread::sleep(Duration::from_secs(SESSIONS_STREAM_OLD_PLUGIN_RETRY_SECS));
+                        }
+                        StreamOutcome::Broken => {
+                            std::thread::sleep(Duration::from_secs(NOTICE_STREAM_RETRY_SECS));
+                        }
+                    }
+                });
+                spawned.insert(id, gen);
+            }
+            spawned.retain(|id, _| live.contains(id));
+            std::thread::sleep(Duration::from_secs(SESSIONS_SUB_IDLE_SECS));
+        }
+    });
+}
 
 #[derive(Clone, Debug, serde::Serialize, serde::Deserialize)]
 #[serde(rename_all = "camelCase", default)]
@@ -1284,6 +1529,7 @@ impl Default for Settings {
         Self {
             schema_version: 0,
             view_mode: "web".to_string(),
+            language: "zh".to_string(),
             theme_color: String::new(),
             notify_prefs: NotifyPrefs::default(),
         }
@@ -1308,6 +1554,7 @@ impl Settings {
     /// 单一归一入口。读写两端都走这里，磁盘上的脏值不会流到下游。
     fn normalize(&mut self) {
         self.view_mode = normalize_view_mode(&self.view_mode);
+        self.language = normalize_language(&self.language);
         self.theme_color = normalize_theme_color(&self.theme_color);
         let mut kinds: HashMap<String, bool> = NOTIFY_KINDS
             .iter()
@@ -1336,6 +1583,39 @@ fn load_settings(app: &AppHandle) -> Settings {
     // 磁盘上的坏值（手改、旧版本残留）在这里归一，别让下游拿到第三种状态。
     s.normalize();
     s
+}
+
+/// 探测系统语言标签。桌面从环境变量读（macOS/Linux 的 LANG/LC_ALL，Windows 的
+/// LANG/USERLANGUAGE），Android 由 Kotlin 侧上报到 settings，不在 Rust 侧猜。
+pub(crate) fn system_lang_tag() -> Option<String> {
+    for key in ["LANGUAGE", "LC_ALL", "LC_MESSAGES", "LANG"] {
+        if let Ok(v) = std::env::var(key) {
+            let tag = v.split('.').next().unwrap_or(&v).replace('_', "-");
+            if !tag.is_empty() && tag != "C" && tag != "POSIX" {
+                return Some(tag);
+            }
+        }
+    }
+    None
+}
+
+/// 首次启动（settings.json 不存在）用系统语言种子；之后一律尊重磁盘权威。
+/// 系统语言不支持时由 generated::i18n 的回退口径落到 zh。
+fn seed_language_from_system(app: &AppHandle) {
+    let Ok(p) = settings_path(app) else { return };
+    if p.exists() {
+        let mut settings = load_settings(app);
+        generated::i18n::set_lang(&settings.language);
+        return;
+    }
+    let mut settings = Settings::default();
+    if let Some(tag) = system_lang_tag() {
+        if let Some(lang) = generated::i18n::from_system_lang(&tag) {
+            settings.language = lang;
+        }
+    }
+    let _ = write_settings(app, &settings);
+    generated::i18n::set_lang(&settings.language);
 }
 
 /// 写盘真身：临时文件写满后收紧权限再 rename，任何中断都不会留下半截 settings.json。
@@ -3156,7 +3436,7 @@ pub(crate) fn fetch_live_counts(shared: &Shared, session_id: &str) -> Option<ser
 /// 拉一台机器的快照（阻塞；调用方在后台线程里跑）。
 fn fetch_sessions(channel: &str, base: &str, pin: &str, timeout_ms: u64) -> Result<serde_json::Value, (u16, String)> {
     // 线路名只从 LineId 取：以前按 lan/else 二分，relay 与 tailcat 都被叫成「公网」。
-    let line = line::LineId::parse(channel).map_or("线路", |l| l.label());
+    let line = line_label(line::LineId::parse(channel));
     // ureq 的 .timeout() 管不到 getaddrinfo。手机在弱网或 mDNS 卡住时，系统解析器
     // 能把一次会话读取拖到半分钟——正是抽屉里「内网 1/2 已 28 秒」的来源。
     // 探测路径已有有界解析，取数也必须走同一条，否则最坏耗时仍无上限。
@@ -3201,7 +3481,7 @@ fn session_read_progress(server: &Server, channel: &str, index: usize, total: us
         "id": server.id,
         "name": server.name,
         "channel": channel,
-        "label": line::LineId::parse(channel).map_or("线路", |l| l.label()),
+        "label": line_label(line::LineId::parse(channel)),
         "index": index,
         "total": total,
         "phase": "reading",
@@ -3300,7 +3580,7 @@ fn apply_session_line_meta(entries: &mut [serde_json::Value], statuses: &HashMap
         entry["lanMs"] = serde_json::json!(st.map(|s| if s.lan_ok && s.lan_ms > 0 { s.lan_ms } else { 0 }).unwrap_or(0));
         entry["wanMs"] = serde_json::json!(st.map(|s| if s.wan_ok && s.wan_ms > 0 { s.wan_ms } else { 0 }).unwrap_or(0));
         entry["tailcatMs"] = serde_json::json!(st.map(|s| if s.tailcat_ok && s.tailcat_ms > 0 { s.tailcat_ms } else { 0 }).unwrap_or(0));
-        entry["lineLabel"] = serde_json::json!(line.map_or("", |l| l.label()));
+        entry["lineLabel"] = serde_json::json!(line.map_or_else(String::new, |l| l.label()));
         entry["switching"] = serde_json::json!(st.map(|s| s.switching).unwrap_or(false));
         if active > 0 {
             entry["ms"] = serde_json::json!(active);
@@ -3729,7 +4009,7 @@ fn fetch_artifacts(channel: &str, base: &str, pin: &str, session: &str) -> Resul
         .call()
         .map_err(|e| fetch_call_error(e, SESSIONS_TIMEOUT_MS))?;
     let code = res.status();
-    let line = line::LineId::parse(channel).map_or("线路", |l| l.label());
+    let line = line_label(line::LineId::parse(channel));
     // 旧插件没有产物端点：线路是通的，只是版本旧。说清楚比「没产物」有用。
     if code == 404 {
         return Err((404, format!(
@@ -4071,7 +4351,7 @@ fn fetch_credits(channel: &str, base: &str, pin: &str) -> Result<serde_json::Val
         .call()
         .map_err(|e| fetch_call_error(e, SESSIONS_TIMEOUT_MS))?;
     let code = res.status();
-    let line = line::LineId::parse(channel).map_or("线路", |l| l.label());
+    let line = line_label(line::LineId::parse(channel));
     // 旧插件没有积分端点：线路是通的，只是版本旧。说清楚比「没积分」有用。
     if code == 404 {
         return Err((404, format!(
@@ -4751,7 +5031,7 @@ pub(crate) fn notify_set_inner(
         .next()
         .ok_or_else(|| "这台电脑还没填地址或密码".to_string())?;
     // 线路名只从 LineId 取：以前按 lan/else 二分，relay 与 tailcat 都被叫成「公网」。
-    let line = line::LineId::parse(channel).map_or("线路", |l| l.label());
+    let line = line_label(line::LineId::parse(channel));
     let url = format!(
         "{}/dsh-pocket/notify.setEnabled?token={}",
         base.trim_end_matches('/'),
@@ -4823,7 +5103,7 @@ pub(crate) fn notify_set_kind_inner(
         .next()
         .ok_or_else(|| "这台电脑还没填地址或密码".to_string())?;
     // 线路名只从 LineId 取：以前按 lan/else 二分，relay 与 tailcat 都被叫成「公网」。
-    let line = line::LineId::parse(channel).map_or("线路", |l| l.label());
+    let line = line_label(line::LineId::parse(channel));
     let url = format!(
         "{}/dsh-pocket/notify.setKind?token={}",
         base.trim_end_matches('/'),
@@ -6533,8 +6813,8 @@ pub(crate) fn connect_to(
         let label = channel
             .as_deref()
             .and_then(line::LineId::parse)
-            .map(|l| l.label().to_string())
-            .unwrap_or_else(|| "已知线路".to_string());
+            .map(|l| l.label())
+            .unwrap_or_else(|| generated::i18n::t("已知线路", &[]));
         report_open_progress(&app, "connect", format!("当前网络：{label}"));
     }
 
@@ -6661,7 +6941,7 @@ pub(crate) fn connect_to(
         st.status.get(id).map(|s| s.tailcat_base.clone()).unwrap_or_default()
     };
     let (mut chosen, mut url) = match channel.as_deref() {
-        Some(c) => (c.to_string(), view_entry(&server, c, &tailcat_base).ok_or_else(|| format!("没有配置{}地址", line::LineId::parse(c).map_or("线路", |l| l.label())))?),
+        Some(c) => (c.to_string(), view_entry(&server, c, &tailcat_base).ok_or_else(|| format!("没有配置{}地址", line_label(line::LineId::parse(c))))?),
         None => {
             let mut picked = None;
             if want_probe_lan {
@@ -6726,7 +7006,7 @@ pub(crate) fn connect_to(
     let deadline_hit = precheck_started.elapsed() >= Duration::from_millis(CONNECT_DEADLINE_MS);
     if let Some(false) = pin_of(&chosen) {
         let other = fallback_line_for(&chosen);
-        let other_label = line::LineId::parse(other).map_or("另一条线", |l| l.label());
+        let other_label = line::LineId::parse(other).map_or_else(|| generated::i18n::t("另一条线", &[]), |l| l.label());
         match (view_entry(&server, other, &tailcat_base), pin_of(other)) {
             (Some(other_url), Some(true)) if !deadline_hit => {
                 notify("open", format!("这条线的密码变了，改走{other_label}…"));
@@ -6742,9 +7022,9 @@ pub(crate) fn connect_to(
             }
         }
     }
-    notify("open", format!("正在打开（{}）…", line::LineId::parse(&chosen).map_or("线路", |l| l.label())));
+    notify("open", format!("正在打开（{}）…", line_label(line::LineId::parse(&chosen))));
     report_open_progress(&app, "pin",
-        format!("访问密码已通过（{}）", line::LineId::parse(&chosen).map_or("线路", |l| l.label())),
+        format!("访问密码已通过（{}）", line_label(line::LineId::parse(&chosen))),
     );
     // 横屏要把布局写死在 URL 里，否则首帧会按窄视口回落成手机版
     //（用户看到「电脑版变手机版」）。
@@ -7342,6 +7622,30 @@ fn set_view_mode(app: AppHandle, mode: String) -> Result<String, String> {
     let params = serde_json::json!({ "mode": mode }).to_string();
     let reply = ShellReply::parse(&shell_api::shell_dispatch("shell.viewMode", &params));
     reply.string_field("mode")
+}
+
+/// 读界面语言。磁盘 settings.json 是唯一权威；generated::i18n 是运行时镜像。
+#[tauri::command]
+fn get_language(app: AppHandle) -> String {
+    load_settings(&app).language
+}
+
+/// 写语言的共用实现。command 与原生桥都走这里，归一逻辑只有一份。
+/// 写盘失败如实返回 Err；只有落盘成功才切运行时语言并广播给壳。
+pub(crate) fn set_language_inner(app: &AppHandle, lang: &str) -> Result<String, String> {
+    let mut settings = load_settings(app);
+    let effective = normalize_language(lang);
+    settings.language = effective.clone();
+    write_settings(app, &settings)?;
+    generated::i18n::set_lang(&effective);
+    shell_api::shell_emit("language", &serde_json::json!({ "language": effective }));
+    Ok(effective)
+}
+
+/// 写界面语言。只接受 zh/en/ja/ko/ru，其余归一为 zh。返回值是实际写入值。
+#[tauri::command]
+fn set_language(app: AppHandle, lang: String) -> Result<String, String> {
+    set_language_inner(&app, &lang)
 }
 
 /// 当前 App 版本（来自 package_info，构建时由 Cargo.toml 注入）。
@@ -8094,7 +8398,7 @@ fn initial_of(name: &str) -> String {
 /// 而切网期间两行都是上一张网的旧读数。切网中写「切换中」，不写数字。
 fn meta_line(channel: &str, st: Option<&LineStatus>) -> String {
     let line = line::LineId::parse(channel);
-    let label = line.map_or("线路", |l| l.label());
+    let label = line_label(line);
     let switching = st.map(|s| s.switching).unwrap_or(false);
     let ms = match (st, line) {
         (Some(s), Some(l)) if s.ok_for(l) && s.ms_for(l) > 0 => s.ms_for(l),
@@ -10729,10 +11033,13 @@ fn esc_attr(s: &str) -> String {
 #[cfg_attr(mobile, tauri::mobile_entry_point)]
 pub fn run() {
     let shared: Shared = Arc::new(Mutex::new(AppState::default()));
+    // setup 闭包要捕获一份 shared 给通知点击回调；.manage() 还要用原句柄。
+    let setup_shared = shared.clone();
 
     tauri::Builder::default()
         .plugin(tauri_plugin_opener::init())
-        .setup(|app| {
+        .setup(move |app| {
+            let shared = setup_shared;
             // updater 插件只支持桌面端；安卓走系统应用市场，不在这里检查更新。
             #[cfg(desktop)]
             app.handle()
@@ -10743,6 +11050,16 @@ pub fn run() {
             {
                 app.handle().plugin(tauri_plugin_dialog::init())?;
                 app.handle().plugin(tauri_plugin_fs::init())?;
+                // 任务通知由 App 自己投递；点击回调把 sessionId 映射回会话。
+                app.handle().plugin(tauri_plugin_notification::init())?;
+                use tauri_plugin_notification::NotificationExt;
+                let notice_shared = shared.clone();
+                let notice_app = app.handle().clone();
+                app.handle().notification().on_action(move |performed| {
+                    handle_notice_click(&notice_app, &notice_shared, performed);
+                })?;
+                // 通知由 App 订阅插件 SSE 流实时接收；插件不再发 osascript。
+                spawn_notice_subscribers(app.handle().clone(), shared.clone());
             }
             #[cfg(mobile)]
             let _ = app;
@@ -10790,7 +11107,9 @@ pub fn run() {
             fetch_text,
             open_external,
             get_view_mode,
-            set_view_mode
+            set_view_mode,
+            get_language,
+            set_language
         ])
         .setup({
             let shared = shared.clone();
@@ -10799,6 +11118,7 @@ pub fn run() {
                 native_log::install_panic_hook();
                 native_log::attach(app.handle());
                 native_bridge::install(app.handle().clone(), shared.clone());
+                seed_language_from_system(app.handle());
                 let servers = load_servers(app.handle());
                 // 会话缓存与地址簿同目录：重启后第一轮探测即使全失败，抽屉也能画出上次的项目。
                 let session_cache = load_sessions_cache(app.handle());

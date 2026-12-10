@@ -44,13 +44,14 @@ impl LineId {
         }
     }
 
-    /// 用户可见名字。三种称呼固定：内网、中转、Tailcat。
-    pub fn label(self) -> &'static str {
-        match self {
+    /// 用户可见名字。三种称呼固定：内网、中转、Tailcat，按当前语言从 i18n 取。
+    pub fn label(self) -> String {
+        let key = match self {
             LineId::Lan => "内网",
             LineId::Relay => "中转",
             LineId::Tailcat => "Tailcat",
-        }
+        };
+        crate::generated::i18n::t(key, &[])
     }
 
     /// 抽屉胶囊里的一字缩写。
@@ -246,19 +247,19 @@ impl LineAdapter for TailcatLine {
 
     fn skip(&self, ctx: &ProbeCtx) -> Option<String> {
         if self.address.trim().is_empty() {
-            return Some("没配置 Tailcat 地址".to_string());
+            return Some(crate::generated::i18n::t("没配置 Tailcat 地址", &[]));
         }
         let st = ctx.tailcat;
         if !st.connected {
             let reason = st.error.trim();
             return Some(if reason.is_empty() {
-                "Tailcat 未连接".to_string()
+                crate::generated::i18n::t("Tailcat 未连接", &[])
             } else {
                 reason.to_string()
             });
         }
         if st.local_port == 0 {
-            return Some("Tailcat 转发端口没起来".to_string());
+            return Some(crate::generated::i18n::t("Tailcat 转发端口没起来", &[]));
         }
         None
     }

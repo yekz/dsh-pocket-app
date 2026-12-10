@@ -3,7 +3,7 @@
 <head>
   <meta charset="utf-8" />
   <!-- 关掉缩放：Android WebView 默认允许双指缩放，App 里一捏整页就跟着变大；
-       同时固定缩放比例，避免 WebView 在键盘/滚动条出现时改缩放导致「大小自己闪」。 -->
+        同时固定缩放比例，避免 WebView 在键盘/滚动条出现时改缩放导致「大小自己闪」。 -->
   <meta name="viewport" content="width=device-width, initial-scale=1, maximum-scale=1, minimum-scale=1, user-scalable=no, viewport-fit=cover" />
   <meta name="color-scheme" content="light dark" />
   <title>DSH Pocket</title>
@@ -19,7 +19,7 @@
     // 安卓原生壳：这一帧就得挂上 native-shell，把桌面壳那一圈（工具条/抽屉/底栏）
     // 收起来。Rust 也会在页面加载完成后 eval 同一个类，但那是 load 之后的事——
     // 切网页模式时 WebView 先重载本页，等它到达就晚了，会闪一帧电脑端左侧工具条。
-    // 判定只用 navigator.userAgent：它在解析期就可读，不依赖任何异步 IPC。
+    // 判定只用 navigator.userAgent：它在解析期就可读，不依赖任何 IPC。
     // 判据只认 UA：安卓 WebView 带 `Android` 与 `wv`（Android System WebView 标记），
     // 桌面 Tauri（WebKit / WebView2）两者都没有。不能拿 __TAURI_INTERNALS__ 判——
     // Tauri 移动端同样注入它，实测为 true，会把安卓误判成桌面。
@@ -29,11 +29,11 @@
   </script>
 </head>
 <body>
-  <!-- 跨机器切会话的本地过渡层：上面的脚本按 pocket_server 参数挂标记，
-       整页导航走之前一直盖着，失败或兜底超时由 main.js 揭开。 -->
-  <div id="bootCover" role="status" aria-live="polite"><span id="bootCoverText">正在切换…</span></div>
+  <!-- 跨机器切会话的本地过渡层：整页导航前一直盖住旧画面。
+        目标不存在 / 连不上时揭开，别把用户卡在空白页；兜底超时同样揭开。 -->
+  <div id="bootCover" role="status" aria-live="polite"><span id="bootCoverText" data-i18n="正在切换…" data-i18n-text>正在切换…</span></div>
   <!-- 桌面四件套的挂载根：drawer.js 按这些标记找到竖条、抽屉、底栏与浮窗。 -->
-  <aside id="pocketRail" class="pocket-rail" data-pocket-rail aria-label="桌面工具栏"></aside>
+  <aside id="pocketRail" class="pocket-rail" data-pocket-rail data-i18n="桌面工具栏" data-i18n-aria aria-label="桌面工具栏"></aside>
   <div id="app">
     <!-- 标题行：App 级的一条导航横条，吸顶。分屏按钮只在桌面端出现，由 main.js
          拿到 app_platform 后再显示；手机端这一行只留 App 标识。 -->
@@ -43,10 +43,10 @@
         <span class="spacer"></span>
         <div class="actions">
           <!-- 原生（本地聊天页）/ 网页（远程整页）模式切换，记住用户选择。 -->
-          <button id="modeBtn" class="btn" type="button" hidden>原生</button>
+          <button id="modeBtn" class="btn" type="button" data-i18n="原生" data-i18n-text hidden>原生</button>
           <!-- 一键分屏 / 会话全览：都只在桌面端出现（手机只有一个 WebView，并排无从谈起）。 -->
-          <button id="splitBtn" class="btn" hidden>分屏</button>
-          <button id="overviewBtn" class="btn" hidden>会话全览</button>
+          <button id="splitBtn" class="btn" data-i18n="分屏" data-i18n-text hidden>分屏</button>
+          <button id="overviewBtn" class="btn" data-i18n="会话全览" data-i18n-text hidden>会话全览</button>
         </div>
       </div>
     </header>
@@ -64,31 +64,31 @@
       <section id="session" class="view session-view">
         <div class="session-inner">
           <img class="session-mark" src="/app-icon.png" alt="" aria-hidden="true" />
-          <h2 class="session-title">还没有打开的会话</h2>
-          <p class="session-sub">从工作区挑一台电脑，或继续上次的会话。</p>
+          <h2 class="session-title" data-i18n="还没有打开的会话" data-i18n-text>还没有打开的会话</h2>
+          <p class="session-sub" data-i18n="从工作区挑一台电脑，或继续上次的会话。" data-i18n-text>从工作区挑一台电脑，或继续上次的会话。</p>
           <div class="session-actions">
             <!-- 只在 localStorage 里有上次的会话时出现：续不上还能再点一次 -->
-            <button id="sessionResume" class="btn" hidden>继续上次的会话</button>
-            <button id="sessionPick" class="btn primary">选择电脑</button>
+            <button id="sessionResume" class="btn" data-i18n="继续上次的会话" data-i18n-text hidden>继续上次的会话</button>
+            <button id="sessionPick" class="btn primary" data-i18n="选择电脑" data-i18n-text>选择电脑</button>
           </div>
         </div>
         <!-- 会话页的底栏只有抽屉键，和远程页底栏的 ☰ 等价 -->
         <footer class="foot session-foot">
-          <button id="footDrawer" class="btn link foot-drawer" aria-label="工作区" aria-expanded="false">
-            <span class="foot-drawer-icon" aria-hidden="true"></span>工作区
+          <button id="footDrawer" class="btn link foot-drawer" data-i18n="工作区" data-i18n-aria aria-label="工作区" aria-expanded="false">
+            <span class="foot-drawer-icon" aria-hidden="true"></span><span data-i18n="工作区" data-i18n-text>工作区</span>
           </button>
           <span class="spacer"></span>
         </footer>
       </section>
 
       <!-- 会话区：桌面端远程 WebView 只占这一块，壳（竖条/抽屉/底栏）保持在本地页。 -->
-      <div id="sessionStage" class="session-stage" aria-label="会话区"></div>
+      <div id="sessionStage" class="session-stage" data-i18n="会话区" data-i18n-aria aria-label="会话区"></div>
 
       <!-- 原生聊天页：Android 原生模式由 Kotlin NativeChatView 接管；网页模式用远程 DSH 页。 -->
       <section id="chat" class="view chat-view" hidden>
         <footer class="foot chat-foot">
-          <button id="chatDrawer" class="btn link foot-drawer" type="button" aria-label="工作区" aria-expanded="false">
-            <span class="foot-drawer-icon" aria-hidden="true"></span>工作区
+          <button id="chatDrawer" class="btn link foot-drawer" type="button" data-i18n="工作区" data-i18n-aria aria-label="工作区" aria-expanded="false">
+            <span class="foot-drawer-icon" aria-hidden="true"></span><span data-i18n="工作区" data-i18n-text>工作区</span>
           </button>
           <span class="spacer"></span>
         </footer>
@@ -98,16 +98,16 @@
            检查更新都在这一页。 -->
       <section id="settings" class="view settings-view" hidden>
         <div class="settings-head">
-          <button id="settingsBack" class="set-back" type="button" aria-label="返回会话">‹ 返回</button>
-          <h1 class="set-title">设置</h1>
-          <button id="scanBtn" class="set-add" type="button" aria-label="扫码添加" title="扫码添加"><span class="plus" aria-hidden="true"></span></button>
+          <button id="settingsBack" class="set-back" type="button" data-i18n="返回会话" data-i18n-aria aria-label="返回会话">‹ 返回</button>
+          <h1 class="set-title" data-i18n="设置" data-i18n-text>设置</h1>
+          <button id="scanBtn" class="set-add" type="button" data-i18n="扫码添加" data-i18n-aria data-i18n-title aria-label="扫码添加" title="扫码添加"><span class="plus" aria-hidden="true"></span></button>
         </div>
 
-        <p class="set-group">电脑</p>
+        <p class="set-group" data-i18n="电脑" data-i18n-text>电脑</p>
         <main id="list" class="list"></main>
 
         <section id="empty" class="empty" hidden>
-          <p class="big">还没有添加电脑</p>
+          <p class="big" data-i18n="还没有添加电脑" data-i18n-text>还没有添加电脑</p>
           <p class="muted">
             在电脑上的 DSH「手机访问」设置里，用这里的「扫码添加」扫一下二维码；<br />
             也可以手动填写内网 / 公网地址和访问密码。
@@ -117,11 +117,15 @@
         <!-- 设置项：一行一件事，右边是当前值。检查更新点整行就查（原来只有右边几个小字可点）。 -->
         <div class="set-rows">
           <button id="themeColorBtn" class="set-row" type="button">
-            <span class="set-row-label">主题色</span>
+            <span class="set-row-label" data-i18n="主题色" data-i18n-text>主题色</span>
             <span class="set-row-value" id="themeColorValue">陶土</span>
           </button>
+          <button id="languageBtn" class="set-row" type="button" data-i18n="语言" data-i18n-aria aria-label="语言">
+            <span class="set-row-label" data-i18n="语言" data-i18n-text>语言</span>
+            <span class="set-row-value" id="languageValue">简体中文</span>
+          </button>
           <button id="updBtn" class="set-row" type="button">
-            <span class="set-row-label">检查更新</span>
+            <span class="set-row-label" data-i18n="检查更新" data-i18n-text>检查更新</span>
             <span class="set-row-value" id="verLine">—</span>
           </button>
           <!-- 检查更新的结果不再挂在设置页里：那行只在设置页可见，
@@ -137,7 +141,7 @@
          让它的页面切到那个会话（脚本注入，不重载）。抽屉是推送式：打开时正文整体
          右移让位（body.drawer-open），不会盖一层暗色遮罩。 -->
     <div id="drawerMask" class="drawer-mask" hidden></div>
-    <aside id="drawer" class="drawer" data-pocket-drawer hidden aria-label="工作区">
+    <aside id="drawer" class="drawer" data-pocket-drawer hidden data-i18n="工作区" data-i18n-aria aria-label="工作区">
       <!-- 抽屉不设标题栏：列表本身就是内容，顶部那条「工作区 / 刷新 / 关闭」
            既占高度又和下面的机器行重复。刷新挪到底部设置图标旁边，关闭靠点正文/返回键。 -->
       <div id="drawerBody" class="drawer-body"></div>
@@ -145,16 +149,16 @@
            列表再长也挤不走它。 -->
       <div class="drawer-foot">
         <span class="drawer-foot-left">
-          <button id="footVer" class="drawer-foot-ver" type="button" aria-label="检查更新" title="检查更新">—</button>
+          <button id="footVer" class="drawer-foot-ver" type="button" data-i18n="检查更新" data-i18n-aria data-i18n-title aria-label="检查更新" title="检查更新">—</button>
           <span id="footVerNote" class="drawer-foot-note" hidden></span>
         </span>
-        <button id="drawerClean" class="drawer-foot-btn" type="button" aria-label="刷新会话" title="刷新会话">
+        <button id="drawerClean" class="drawer-foot-btn" type="button" data-i18n="刷新会话" data-i18n-aria data-i18n-title aria-label="刷新会话" title="刷新会话">
           <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round"><path d="M9 6V4.5A1.5 1.5 0 0 1 10.5 3h3A1.5 1.5 0 0 1 15 4.5V6"/><path d="M5 6h14M6.5 6v12a2 2 0 0 0 2 2h7a2 2 0 0 0 2-2V6"/><path d="M10 10v6M14 10v6"/></svg>
         </button>
-        <button id="drawerTheme" class="drawer-foot-btn" type="button" aria-label="切换日夜主题" title="切换日夜主题">
+        <button id="drawerTheme" class="drawer-foot-btn" type="button" data-i18n="切换日夜主题" data-i18n-aria data-i18n-title aria-label="切换日夜主题" title="切换日夜主题">
           <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round"><circle class="theme-sun-core" cx="12" cy="12" r="4"/><path class="theme-sun-rays" d="M12 2v2M12 20v2M2 12h2M20 12h2M4.9 4.9l1.4 1.4M17.7 17.7l1.4 1.4M19.1 4.9l-1.4 1.4M6.3 17.7l-1.4 1.4"/><path class="theme-moon" d="M21 12.79A9 9 0 1 1 11.21 3 7 7 0 0 0 21 12.79z" style="display:none"/></svg>
         </button>
-        <button id="drawerSettings" class="drawer-foot-btn" type="button" aria-label="设置" title="设置">
+        <button id="drawerSettings" class="drawer-foot-btn" type="button" data-i18n="设置" data-i18n-aria data-i18n-title aria-label="设置" title="设置">
           <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round"><path d="M4 8h7"/><path d="M17 8h3"/><circle cx="14" cy="8" r="2.1"/><path d="M4 16h3"/><path d="M13 16h7"/><circle cx="10" cy="16" r="2.1"/></svg>
         </button>
       </div>
@@ -162,54 +166,63 @@
 
     <dialog id="editor">
       <form method="dialog" id="form">
-        <h2 id="editorTitle">添加电脑</h2>
-        <label>名称<input name="name" placeholder="我的 Mac" required /></label>
-        <label>内网地址<input name="lanUrl" placeholder="http://192.168.1.5:3081" /></label>
-        <label>内网密码<input name="lanPin" placeholder="访问密码" /></label>
-        <label>中转地址（可选）<input name="wanUrl" placeholder="https://xxx.dsh-pocket.vip:8443" /></label>
-        <label>中转密码（可选）<input name="wanPin" placeholder="访问密码" /></label>
-        <label>Tailcat 直连（可选）<input name="tailcatUrl" placeholder="tc...（扫码获取，可留空）" /></label>
+        <h2 id="editorTitle" data-i18n="添加电脑" data-i18n-text>添加电脑</h2>
+        <label><span data-i18n="名称" data-i18n-text>名称</span><input name="name" data-i18n="我的 Mac" data-i18n-placeholder placeholder="我的 Mac" required /></label>
+        <label><span data-i18n="内网地址" data-i18n-text>内网地址</span><input name="lanUrl" placeholder="http://192.168.1.5:3081" /></label>
+        <label><span data-i18n="内网密码" data-i18n-text>内网密码</span><input name="lanPin" data-i18n="访问密码" data-i18n-placeholder placeholder="访问密码" /></label>
+        <label><span data-i18n="中转地址（可选）" data-i18n-text>中转地址（可选）</span><input name="wanUrl" placeholder="https://xxx.dsh-pocket.vip:8443" /></label>
+        <label><span data-i18n="中转密码（可选）" data-i18n-text>中转密码（可选）</span><input name="wanPin" data-i18n="访问密码" data-i18n-placeholder placeholder="访问密码" /></label>
+        <label><span data-i18n="Tailcat 直连（可选）" data-i18n-text>Tailcat 直连（可选）</span><input name="tailcatUrl" data-i18n="tc...（扫码获取，可留空）" data-i18n-placeholder placeholder="tc...（扫码获取，可留空）" /></label>
         <p class="muted small">连上后内网优先；内网不通自动走公网，并在后台探测内网，通了自动切回（连续两次确认才切，避免抖动）。</p>
         <div class="row">
-          <button value="cancel" class="btn text" formnovalidate>取消</button>
-          <button value="save" class="btn primary">保存</button>
+          <button value="cancel" class="btn text" data-i18n="取消" data-i18n-text>取消</button>
+          <button value="save" class="btn primary" data-i18n="保存" data-i18n-text>保存</button>
         </div>
       </form>
     </dialog>
 
   <dialog id="updDlg">
-    <h2>有可用更新 <span id="updVer" class="mono"></span></h2>
+    <h2><span data-i18n="有可用更新" data-i18n-text>有可用更新</span> <span id="updVer" class="mono"></span></h2>
     <p class="muted small" id="updNotes"></p>
     <div class="row">
-      <button id="updLater" class="btn text">稍后</button>
-      <button id="updNow" class="btn primary">立即更新</button>
+      <button id="updLater" class="btn text" data-i18n="稍后" data-i18n-text>稍后</button>
+      <button id="updNow" class="btn primary" data-i18n="立即更新" data-i18n-text>立即更新</button>
     </div>
   </dialog>
     <dialog id="scanner">
-      <h2>扫二维码</h2>
+      <h2 data-i18n="扫二维码" data-i18n-text>扫二维码</h2>
       <video id="video" playsinline muted></video>
-      <p class="muted small" id="scanHint">把电脑设置页里的二维码放进框内</p>
-      <label>相机不可用？把二维码内容粘到这里
+      <p class="muted small" id="scanHint" data-i18n="把电脑设置页里的二维码放进框内" data-i18n-text>把电脑设置页里的二维码放进框内</p>
+      <label data-i18n="相机不可用？把二维码内容粘到这里" data-i18n-text>相机不可用？把二维码内容粘到这里
         <input id="pasteQr" placeholder="dshpocket://add?v=1&… 或 http://192.168.1.5:3081/?token=…" />
       </label>
-      <div class="row"><button id="scanCancel" class="btn text">取消</button><button id="pasteOk" class="btn primary">用这段配置</button></div>
+      <div class="row"><button id="scanCancel" class="btn text" data-i18n="取消" data-i18n-text>取消</button><button id="pasteOk" class="btn primary" data-i18n="用这段配置" data-i18n-text>用这段配置</button></div>
     </dialog>
 
     <!-- 主题色弹窗：预设色板 + 手填十六进制。不用 window.prompt——
          Tauri WebView 里它不弹，点了会像没反应。 -->
     <dialog id="colorDlg">
-      <h2>主题色</h2>
+      <h2 data-i18n="主题色" data-i18n-text>主题色</h2>
       <div id="colorSwatches" class="color-swatches"></div>
-      <label>自定义<input id="colorHex" placeholder="#d97757" spellcheck="false" /></label>
+      <label><span data-i18n="自定义" data-i18n-text>自定义</span><input id="colorHex" placeholder="#d97757" spellcheck="false" /></label>
       <div class="row">
-        <button id="colorCancel" class="btn text" type="button">取消</button>
-        <button id="colorSave" class="btn primary" type="button">保存</button>
+        <button id="colorCancel" class="btn text" type="button" data-i18n="取消" data-i18n-text>取消</button>
+        <button id="colorSave" class="btn primary" type="button" data-i18n="保存" data-i18n-text>保存</button>
+      </div>
+    </dialog>
+
+    <!-- 语言弹窗：列五种语言，选完即切。与主题色弹窗同一套样式。 -->
+    <dialog id="languageDlg">
+      <h2 data-i18n="语言" data-i18n-text>语言</h2>
+      <div id="languageSwatches" class="color-swatches"></div>
+      <div class="row">
+        <button id="languageCancel" class="btn text" type="button" data-i18n="取消" data-i18n-text>取消</button>
       </div>
     </dialog>
   </div>
   <!-- 共享底栏与底栏浮窗：桌面端的胶囊是浮窗唯一入口。 -->
-  <footer id="pocketFootbar" class="pocket-footbar" data-pocket-footbar aria-label="工作区底栏"></footer>
-  <div id="pocketLivePanel" class="pocket-live-panel" data-pocket-live-panel aria-label="任务浮窗"></div>
+  <footer id="pocketFootbar" class="pocket-footbar" data-pocket-footbar data-i18n="工作区底栏" data-i18n-aria aria-label="工作区底栏"></footer>
+  <div id="pocketLivePanel" class="pocket-live-panel" data-pocket-live-panel data-i18n="任务浮窗" data-i18n-aria aria-label="任务浮窗"></div>
   <!-- 分屏时每两个原生子 webview 之间留一条缝，把手画在主窗口本地页面上：
        子页面之间的 DOM 事件互不连通，只有主窗口能收到连贯的拖动事件。 -->
   <div id="splitHandles" aria-hidden="true"></div>

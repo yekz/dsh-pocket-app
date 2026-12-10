@@ -39,12 +39,12 @@ class NotifySettingsView(
     body.removeAllViews()
     val p = palette
 
-    body.addView(groupLabel("通知"))
+    body.addView(groupLabel(GeneratedStrings.t("通知")))
     val enabled = NotifyStatus.notificationsEnabled(activity)
     body.addView(
       statusRow(
-        "允许通知",
-        if (enabled) "已允许" else "未允许 · 去设置",
+        GeneratedStrings.t("允许通知"),
+        if (enabled) GeneratedStrings.t("已允许") else GeneratedStrings.t("未允许 · 去设置"),
         if (enabled) p.lan else p.off,
       ) { NotifyStatus.openAppNotifications(activity) },
     )
@@ -54,8 +54,8 @@ class NotifySettingsView(
     val askChannel = channels.firstOrNull()
     body.addView(
       statusRow(
-        "实时活动",
-        askChannel?.label ?: "未设置",
+        GeneratedStrings.t("实时活动"),
+        askChannel?.label ?: GeneratedStrings.t("未设置"),
         if (askChannel?.importance == android.app.NotificationManager.IMPORTANCE_NONE) p.off else p.muted,
       ) {
         if (askChannel != null) NotifyStatus.openChannel(activity, askChannel.channelId)
@@ -64,7 +64,7 @@ class NotifySettingsView(
     )
     body.addView(divider())
 
-    body.addView(groupLabel("通知类别"))
+    body.addView(groupLabel(GeneratedStrings.t("通知类别")))
     // App 本地偏好：点一下就地切换，和电脑无关。下面再给一行跳系统渠道设置。
     for (kind in NotifyPrefs.KINDS) {
       val label = kindLabel(kind)
@@ -75,25 +75,25 @@ class NotifySettingsView(
         toggleRow(label, desc, on) {
           val next = !NotifyPrefs.kindEnabled(activity, kind)
           NotifyPrefs.setKindEnabled(activity, kind, next)
-          shell.flash("$label 已${if (next) "打开" else "关闭"}")
+          shell.flash(GeneratedStrings.t("$label 已${if (next) "打开" else "关闭"}"))
           render()
         },
       )
       body.addView(divider())
     }
 
-    val systemRow = statusRow("系统通知类别", "逐类静音 · 去设置", p.muted) {
+    val systemRow = statusRow(GeneratedStrings.t("系统通知类别"), GeneratedStrings.t("逐类静音 · 去设置"), p.muted) {
       NotifyStatus.openAppNotifications(activity)
     }
     body.addView(systemRow)
     body.addView(divider())
 
-    body.addView(groupLabel("后台运行"))
+    body.addView(groupLabel(GeneratedStrings.t("后台运行")))
     val unrestricted = NotifyStatus.batteryUnrestricted(activity)
     body.addView(
       statusRow(
-        "省电策略",
-        if (unrestricted) "无限制" else "未设为无限制 · 去设置",
+        GeneratedStrings.t("省电策略"),
+        if (unrestricted) GeneratedStrings.t("无限制") else GeneratedStrings.t("未设为无限制 · 去设置"),
         if (unrestricted) p.lan else p.off,
       ) { NotifyStatus.openBatteryOptimization(activity) },
     )
@@ -102,8 +102,8 @@ class NotifySettingsView(
     val restricted = NotifyStatus.backgroundRestricted(activity)
     body.addView(
       statusRow(
-        "系统后台限制",
-        if (restricted) "已限制 · 去设置" else "正常",
+        GeneratedStrings.t("系统后台限制"),
+        if (restricted) GeneratedStrings.t("已限制 · 去设置") else GeneratedStrings.t("正常"),
         if (restricted) p.off else p.lan,
       ) { NotifyStatus.openAppDetails(activity) },
     )
@@ -111,8 +111,8 @@ class NotifySettingsView(
 
     body.addView(
       Theme.text(activity, 11f, p.faint).apply {
-        text = "在打开的系统页里选「省电策略 / 电池」改成「无限制」。\n" +
-          "小米、OPPO 等系统安装后默认关掉「悬浮通知」和「锁屏显示」，这是系统对新应用的默认值，不是 App 的设置。"
+        text = GeneratedStrings.t("在打开的系统页里选「省电策略 / 电池」改成「无限制」。\n") +
+          GeneratedStrings.t("小米、OPPO 等系统安装后默认关掉「悬浮通知」和「锁屏显示」，这是系统对新应用的默认值，不是 App 的设置。")
         setPadding(dp(2f), dp(10f), dp(2f), dp(4f))
       },
     )
@@ -125,7 +125,7 @@ class NotifySettingsView(
       text = "←"
       gravity = Gravity.CENTER
     }
-    Theme.tag(back, "返回")
+    Theme.tag(back, GeneratedStrings.t("返回"))
     back.setOnClickListener { shell.closeNotifySettings() }
     header.addView(
       back,
@@ -133,7 +133,7 @@ class NotifySettingsView(
     )
     header.addView(
       Theme.text(activity, 16f, palette.ink, bold = true).apply {
-        text = "通知与权限"
+        text = GeneratedStrings.t("通知与权限")
         gravity = Gravity.CENTER
       },
       FrameLayout.LayoutParams(ViewGroup.LayoutParams.WRAP_CONTENT, dp(56f), Gravity.CENTER),
@@ -195,7 +195,7 @@ class NotifySettingsView(
     row.addView(left, LinearLayout.LayoutParams(0, ViewGroup.LayoutParams.WRAP_CONTENT, 1f))
     row.addView(
       Theme.text(activity, 12f, if (on) p.lan else p.off).apply {
-        text = if (on) "开" else "关"
+        text = if (on) GeneratedStrings.t("开") else GeneratedStrings.t("关")
         gravity = Gravity.END
       },
       LinearLayout.LayoutParams(ViewGroup.LayoutParams.WRAP_CONTENT, ViewGroup.LayoutParams.WRAP_CONTENT),
@@ -234,17 +234,17 @@ class NotifySettingsView(
   }
 
   private fun kindLabel(kind: String): String = when (kind) {
-    "ask" -> "等你回答"
-    "plan" -> "计划评审"
-    "approval" -> "待审批"
-    "done" -> "任务完成"
-    "error" -> "任务失败"
+    "ask" -> GeneratedStrings.t("等你回答")
+    "plan" -> GeneratedStrings.t("计划评审")
+    "approval" -> GeneratedStrings.t("待审批")
+    "done" -> GeneratedStrings.t("任务完成")
+    "error" -> GeneratedStrings.t("任务失败")
     else -> kind
   }
 
   private fun kindDesc(kind: String): String = when (kind) {
-    "ask", "plan", "approval", "error" -> "重要，可弹横幅·锁屏跟随系统"
-    else -> "低，不打扰"
+    "ask", "plan", "approval", "error" -> GeneratedStrings.t("重要，可弹横幅·锁屏跟随系统")
+    else -> GeneratedStrings.t("低，不打扰")
   }
 
   private fun dp(value: Float): Int = Theme.dp(activity, value)

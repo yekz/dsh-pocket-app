@@ -68,29 +68,29 @@ object CrashLog {
   }
 
   fun clear(): String {
-    val path = file ?: return "没有可清的文件"
+    val path = file ?: return GeneratedStrings.t("没有可清的文件")
     return try {
       val size = path.length()
-      if (size == 0L) "本来就没有记录" else {
+      if (size == 0L) GeneratedStrings.t("本来就没有记录") else {
         path.writeText("")
-        "已清空 ${size / 1024} KB"
+        GeneratedStrings.t("已清空 ${size / 1024} KB")
       }
     } catch (_: Throwable) {
-      "清空失败"
+      GeneratedStrings.t("清空失败")
     }
   }
 
   /** 设置页那一行显示的文字：有几条、多大。 */
   fun summary(): String {
-    val path = file ?: return "不可用"
+    val path = file ?: return GeneratedStrings.t("不可用")
     val size = path.length()
-    if (size == 0L) return "无"
+    if (size == 0L) return GeneratedStrings.t("无")
     val count = try {
       path.readText().lines().count { it.contains("未捕获异常") || it.startsWith("20") && it.contains("PANIC") }
     } catch (_: Throwable) {
       0
     }
-    return "$count 条 · ${size / 1024} KB"
+    return GeneratedStrings.t("$count 条 · ${size / 1024} KB")
   }
 
   private fun stamp(): String =

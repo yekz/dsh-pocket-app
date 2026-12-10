@@ -117,7 +117,7 @@ class FootBarView(activity: Activity, private val shell: ShellActions) : FrameLa
     }
 
     left.addView(
-      Gear(activity, Glyphs.Menu(activity, p.muted, 15f), "工作区") {
+      Gear(activity, Glyphs.Menu(activity, p.muted, 15f), GeneratedStrings.t("工作区")) {
         // 开关同一颗键：抽屉开着时再点是收起。早先只有 openDrawer，
         // 抽屉打开后想收起来只能点面板外那一条，很容易点空。
         if (shell.isDrawerOpen()) shell.closeDrawer() else shell.openDrawer()
@@ -142,14 +142,14 @@ class FootBarView(activity: Activity, private val shell: ShellActions) : FrameLa
       },
     )
     left.addView(
-      Gear(activity, Glyphs.Panel(activity, p.muted, right = false, sizeDp = 15f), "侧边栏") {
+      Gear(activity, Glyphs.Panel(activity, p.muted, right = false, sizeDp = 15f), GeneratedStrings.t("侧边栏")) {
         shell.toggleSidebar()
       },
       LinearLayout.LayoutParams(dp(HIT_DP), dp(HIT_DP)).apply { leftMargin = dp(GAP_LEFT_DP) },
     )
 
     right.addView(
-      Gear(activity, Glyphs.Panel(activity, p.muted, right = true, sizeDp = 15f), "右侧栏") {
+      Gear(activity, Glyphs.Panel(activity, p.muted, right = true, sizeDp = 15f), GeneratedStrings.t("右侧栏")) {
         shell.toggleRightbar()
       },
       LinearLayout.LayoutParams(dp(HIT_DP), dp(HIT_DP)),
@@ -158,7 +158,7 @@ class FootBarView(activity: Activity, private val shell: ShellActions) : FrameLa
     // 它换的是 Activity 的方向 + 桌面 UA + ?dsh-layout=，三样都由 MainActivity 负责。
     orientGlyph = Glyphs.Orient(activity, p.muted, 15f).apply { setLandscape(shell.isLandscape()) }
     right.addView(
-      Gear(activity, orientGlyph, "切换横竖屏") { shell.setLandscape(!shell.isLandscape()) },
+      Gear(activity, orientGlyph, GeneratedStrings.t("切换横竖屏")) { shell.setLandscape(!shell.isLandscape()) },
       LinearLayout.LayoutParams(dp(HIT_DP), dp(HIT_DP)),
     )
 
@@ -389,13 +389,13 @@ class FootBarView(activity: Activity, private val shell: ShellActions) : FrameLa
     val task = timeline ?: todo
     val todoText = task?.let { count ->
       if (count.total <= 0) "" else if (timeline != null) {
-        if (count.completed > 0) "时间线 ${count.completed}/${count.total}" else "时间线 ${count.total}"
+        if (count.completed > 0) GeneratedStrings.t("时间线 ${count.completed}/${count.total}") else GeneratedStrings.t("时间线 ${count.total}")
       } else {
-        if (count.completed > 0) "任务 ${count.completed}/${count.total}" else "任务 ${count.total}"
+        if (count.completed > 0) GeneratedStrings.t("任务 ${count.completed}/${count.total}") else GeneratedStrings.t("任务 ${count.total}")
       }
     } ?: ""
     val agentText = agent?.let { count ->
-      if (count.total <= 0) "" else if (count.running > 0) "子代理 ${count.running}/${count.total}" else "子代理 ${count.total}"
+      if (count.total <= 0) "" else if (count.running > 0) GeneratedStrings.t("子代理 ${count.running}/${count.total}") else GeneratedStrings.t("子代理 ${count.total}")
     } ?: ""
 
     val total = task?.total ?: 0

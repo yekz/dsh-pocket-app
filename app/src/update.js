@@ -1,6 +1,8 @@
 // 版本更新：从 GitHub Release 取 update.json，比版本号，提示下载安装。
 // 校验放在 Rust 侧做（WebView 的 origin 是 tauri://localhost，直接 fetch 会被 CORS 拦）。
 
+import { t } from './i18n/generated.js';
+
 const invoke = window.__TAURI__?.core?.invoke ?? (() => Promise.reject(new Error('不在 Tauri 里运行')));
 
 /** 桌面端更新走 Tauri 签名插件；安卓端插件不支持，仍用系统下载器。 */
@@ -91,7 +93,7 @@ async function fetchManifest() {
   if (!url) return null;
   const raw = await invoke('fetch_text', { url, timeoutMs: 8000 });
   const data = JSON.parse(raw);
-  if (!data || !data.version) throw new Error('更新清单缺字段');
+  if (!data || !data.version) throw new Error(t('更新清单缺字段'));
   const files = data.files && typeof data.files === 'object' ? data.files : {};
   const pick = await platformKey();
   const file = pick ? files[pick] : null;
@@ -105,24 +107,24 @@ async function fetchManifest() {
 
 export async function downloadAndInstall(info) {
   if (!info.file) {
-    note(`有新版本 ${info.latest}，但清单里没有适用于这台设备的安装包。`, true);
+    note(t('有新版本 {latest}，但清单里没有适用于这台设备的安装包。', { latest: info.latest }), true);
     return;
   }
-  note(`正在下载新版本 ${info.latest}…`);
+  note(t('正在下载新版本 {latest}…', { latest: info.latest }));
   try {
     if (updaterCheck && !(await isAndroid())) {
       // 桌面端：插件下载并验签后再安装，签名不对会抛错，不会落到系统下载器。
       const update = await updaterCheck();
-      if (!update) { note('已是最新版本'); return; }
+      if (!update) { note(t('已是最新版本')); return; }
       await update.downloadAndInstall();
-      note(`${info.latest} 已下载并安装，重启后生效。`);
+      note(t('{latest} 已下载并安装，重启后生效。', { latest: info.latest }));
       return;
     }
     // 安卓端 updater 插件不支持，交给 ACTION_VIEW → 系统下载器拉 .apk。
     await invoke('open_external', { url: info.file.url });
-    note(`已交给系统下载 ${info.latest}，下载完成后点「安装」即可。`);
+    note(t('已交给系统下载 {latest}，下载完成后点「安装」即可。', { latest: info.latest }));
   } catch (err) {
-    note(`下载或校验失败：${err}`, true);
+    note(t('下载或校验失败：{err}', { err }), true);
   }
 }
 
@@ -143,7 +145,7 @@ export async function checkUpdate(manual = false) {
   try {
     const info = await fetchManifest();
     if (!info) {
-      if (manual) quietNote('还没配置更新服务器', 'bad');
+      if (manual) quietNote(t('还没配置更新服务器'), 'bad');
       return 'no-server';
     }
     if (cmp(info.latest, currentVersion) <= 0) {
@@ -151,7 +153,7 @@ export async function checkUpdate(manual = false) {
       // 页脚安静提示即可，不占一条横幅（上游 51ee2d8）。
       lastSeenVersion = '';
       if (updateBtn) { updateBtn.remove(); updateBtn = null; }
-      if (manual) quietNote('已是最新版本', 'ok');
+      if (manual) quietNote(t('已是最新版本'), 'ok');
       return 'latest';
     }
     // 清单里没有本平台的包：别的平台发了版，这台设备用不上。
@@ -163,7 +165,7 @@ export async function checkUpdate(manual = false) {
     }
     // 自动检查命中更新：直接弹窗，比角落里一行字更难被错过。
     if (onUpdate && (await onUpdate({ ...info, current: currentVersion }))) return 'update';
-    note(`有新版本 ${info.latest}（当前 ${currentVersion}）${info.notes ? ` · ${info.notes}` : ''}`);
+    note(t('有新版本 {latest}（当前 {current}）{notes}', { latest: info.latest, current: currentVersion, notes: info.notes ? ` · ${info.notes}` : '' }));
     // 同一版本只挂一颗按钮：改前每 10 分钟 append 一次，一天能堆几十上百颗。
     // 上游已把 !info.file 提前 return，这里不用再判一次。
     if (lastSeenVersion === info.latest && updateBtn?.isConnected) return 'update';
@@ -176,13 +178,13 @@ export async function checkUpdate(manual = false) {
       btn.className = 'btn primary';
       btn.style.marginLeft = '10px';
       // 与远程页、原生对话框同一个词：三处弹窗说的是同一件事，叫法别分叉。
-      btn.textContent = (await isAndroid()) ? '立即更新' : '打开下载页';
+      btn.textContent = (await isAndroid()) ? t('立即更新') : t('打开下载页');
       btn.onclick = () => void downloadAndInstall(info);
       box.append(btn);
       updateBtn = btn;
     }
   } catch (err) {
-    if (manual) quietNote(`检查更新失败：${err}`, 'bad');
+    if (manual) quietNote(t('检查更新失败：{err}', { err }), 'bad');
     return 'error';
   }
   return 'update';

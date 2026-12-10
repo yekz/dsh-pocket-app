@@ -389,7 +389,7 @@ class NativeStreamClient(
   fun cancelRun(sessionId: String, callback: (ok: Boolean, error: String) -> Unit) {
     val targetPort = port
     if (targetPort <= 0 || sessionId.isEmpty()) {
-      postResult(callback, false, "中继未就绪")
+      postResult(callback, false, GeneratedStrings.t("中继未就绪"))
       return
     }
     Thread({

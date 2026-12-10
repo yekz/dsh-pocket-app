@@ -33,14 +33,14 @@ object NativeCapabilities {
   /** 后台 POST 一次能力调用，结果回 [cb]。端口无效时回 ok=false，不抛。 */
   fun call(port: Int, body: JSONObject, cb: (JSONObject) -> Unit) {
     if (port <= 0) {
-      cb(failure("本机中继未就绪"))
+      cb(failure(GeneratedStrings.t("本机中继未就绪")))
       return
     }
     pool.execute {
       val result = try {
         parseResult(post(port, body.toString()))
       } catch (err: Exception) {
-        failure(err.message ?: "能力调用失败")
+        failure(err.message ?: GeneratedStrings.t("能力调用失败"))
       }
       // 高亮规则随 models.list 下发，喂给独立模块；没有就保持空，不影响列表。
       if (body.optString("action", "") == "models.list") ModelDecorations.adopt(result)
@@ -98,10 +98,10 @@ object NativeCapabilities {
       return try {
         JSONObject(data)
       } catch (err: Exception) {
-        failure("能力结果解析失败")
+        failure(GeneratedStrings.t("能力结果解析失败"))
       }
     }
-    return failure("能力端点未返回结果")
+    return failure(GeneratedStrings.t("能力端点未返回结果"))
   }
 
   private fun failure(message: String): JSONObject = JSONObject()

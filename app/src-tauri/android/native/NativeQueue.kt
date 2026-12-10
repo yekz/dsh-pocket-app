@@ -71,7 +71,7 @@ object NativeQueue {
   /** POST 一条操作：kind = edit / remove / steer，edit 另带 text。 */
   fun update(port: Int, sessionId: String, itemId: String, kind: String, text: String?, cb: (Boolean, String) -> Unit) {
     if (port <= 0 || sessionId.isEmpty() || itemId.isEmpty()) {
-      main.post { cb(false, "中继未就绪") }
+      main.post { cb(false, GeneratedStrings.t("中继未就绪")) }
       return
     }
     pool.execute {

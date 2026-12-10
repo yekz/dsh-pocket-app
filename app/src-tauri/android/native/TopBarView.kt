@@ -192,7 +192,7 @@ class TopBarView(activity: Activity, private val shell: ShellActions) : FrameLay
     title.text = when {
       !sessionTitle.isNullOrEmpty() -> sessionTitle
       current != null -> current.name.takeIf { it.isNotEmpty() } ?: saved?.name?.takeIf { it.isNotEmpty() } ?: current.id
-      else -> saved?.name?.takeIf { it.isNotEmpty() } ?: "还没有添加电脑"
+      else -> saved?.name?.takeIf { it.isNotEmpty() } ?: GeneratedStrings.t("还没有添加电脑")
     }
 
     if (current == null) {
@@ -207,8 +207,8 @@ class TopBarView(activity: Activity, private val shell: ShellActions) : FrameLay
     // 换网中写「切换中」：此刻读数还是上一张网的，显示出来会骗人。
     val switching = current.switching
     val label = when (current.channel) {
-      "lan" -> "内网"
-      "relay", "wan" -> "中转"
+      "lan" -> GeneratedStrings.t("内网")
+      "relay", "wan" -> GeneratedStrings.t("中转")
       "tailcat" -> "Tailcat"
       else -> ""
     }
@@ -314,7 +314,7 @@ class TopBarView(activity: Activity, private val shell: ShellActions) : FrameLay
       value.setTextColor(if (known) p.ink2 else p.off)
       // 换网中写「切换中」：旧数字还在，但那不是当前这张网的读数。
       value.text = when {
-        switching -> "切换中"
+        switching -> GeneratedStrings.t("切换中")
         known -> ms.toString() + "ms"
         else -> "—"
       }

@@ -72,7 +72,7 @@ class ImageViewerDialog(
     ).apply { bottomMargin = Theme.dp(activity, 18f) })
 
     val status = Theme.text(activity, 12f, palette.muted).apply {
-      text = "正在加载…"
+      text = GeneratedStrings.t("正在加载…")
       gravity = Gravity.CENTER
     }
     hint = status
@@ -90,14 +90,14 @@ class ImageViewerDialog(
   /** 字节到了：后台解码，主线程贴图。失败时把原因留在中间那行，不留白屏。 */
   fun setImage(bytes: ByteArray?) {
     if (bytes == null || bytes.isEmpty()) {
-      showFailure("打不开这张图片")
+      showFailure(GeneratedStrings.t("打不开这张图片"))
       return
     }
     Thread({
       val bitmap = decodeSampled(bytes)
       activity.runOnUiThread {
         if (bitmap == null) {
-          showFailure("这张图片解不开，可能已损坏")
+          showFailure(GeneratedStrings.t("这张图片解不开，可能已损坏"))
           return@runOnUiThread
         }
         picture?.setImageBitmap(bitmap)

@@ -24,20 +24,20 @@ internal object NativeModeMemory {
 
   /** 宿主内置 preset 常只回 id，中文名与宿主模式选择页一致。自定义 preset 仍用宿主给的名字。 */
   private val builtInNames = mapOf(
-    "standard" to "标准模式",
-    "ptc" to "PTC 模式",
-    "minimal" to "极简模式",
-    "cordis" to "创造模式",
-    "design" to "设计模式",
+    "standard" to GeneratedStrings.t("标准模式"),
+    "ptc" to GeneratedStrings.t("PTC 模式"),
+    "minimal" to GeneratedStrings.t("极简模式"),
+    "cordis" to GeneratedStrings.t("创造模式"),
+    "design" to GeneratedStrings.t("设计模式"),
   )
 
   /** 网页端模式面板的五行说明。宿主的 description 优先，这里只补没给说明的内置 preset。 */
   private val builtInDescriptions = mapOf(
-    "standard" to "处理代码、文件和资料，适合大多数任务。Agent 会按需使用检索、编辑和终端等工具。",
-    "design" to "做网页、App 界面、小程序、海报、幻灯片、图表（思维导图、路线图、架构图）：标准模式的全部工具，加上设计技能和右侧「设计工作台」实时预览。",
-    "ptc" to "包含标准模式的所有能力，更适合批量调用工具，并对结果进行筛选、整理、去重、统计或汇总的任务。",
-    "minimal" to "Agent 使用终端和图片读取工具，并支持上下文压缩，适合测试和对比其基础表现。",
-    "cordis" to "用对话定制 DSH：让 Agent 编写插件，添加新功能或界面；也能组合工具和提示词，创建自己的模式。",
+    "standard" to GeneratedStrings.t("处理代码、文件和资料，适合大多数任务。Agent 会按需使用检索、编辑和终端等工具。"),
+    "design" to GeneratedStrings.t("做网页、App 界面、小程序、海报、幻灯片、图表（思维导图、路线图、架构图）：标准模式的全部工具，加上设计技能和右侧「设计工作台」实时预览。"),
+    "ptc" to GeneratedStrings.t("包含标准模式的所有能力，更适合批量调用工具，并对结果进行筛选、整理、去重、统计或汇总的任务。"),
+    "minimal" to GeneratedStrings.t("Agent 使用终端和图片读取工具，并支持上下文压缩，适合测试和对比其基础表现。"),
+    "cordis" to GeneratedStrings.t("用对话定制 DSH：让 Agent 编写插件，添加新功能或界面；也能组合工具和提示词，创建自己的模式。"),
   )
 
   /** 宿主给的名字为空、或就是把 id 当名字时，用中文名兜底。 */

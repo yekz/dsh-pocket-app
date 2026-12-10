@@ -24,13 +24,13 @@ test('更新弹窗显示 info.url 下载地址', () => {
 
 test('更新弹窗有「复制链接」按钮', () => {
   assert.ok(
-    DIALOG.includes('button("复制链接"'),
+    DIALOG.includes('button(GeneratedStrings.t("复制链接")'),
     '必须提供「复制链接」按钮',
   );
 });
 
 test('复制链接写入系统剪贴板并提示已复制', () => {
-  const at = DIALOG.indexOf('button("复制链接"');
+  const at = DIALOG.indexOf('button(GeneratedStrings.t("复制链接")');
   assert.ok(at !== -1, '先要有复制按钮才能验证复制行为');
   assert.ok(
     DIALOG.slice(at, at + 200).includes('copyLink(info.url)'),

@@ -47,6 +47,7 @@ pub const SHELL_METHODS: &[&str] = &[
     "shell.setLanCapable",
     "shell.tailcatStatus",
     "shell.viewMode",
+    "shell.language",
     "shell.tailcatIdentity",
     "shell.tailcatTrace",
     "shell.lineRelayPort",

@@ -382,7 +382,7 @@ class NativeChatView(private val activity: Activity, private val shell: ShellAct
   private val requestCamera = pickerRegistry?.register(
     "native-chat-camera-perm-" + System.identityHashCode(this),
     androidx.activity.result.contract.ActivityResultContracts.RequestPermission(),
-  ) { granted -> if (granted) launchCamera() else Toast.makeText(context, "需要相机权限才能拍照", Toast.LENGTH_SHORT).show() }
+  ) { granted -> if (granted) launchCamera() else Toast.makeText(context, GeneratedStrings.t("需要相机权限才能拍照"), Toast.LENGTH_SHORT).show() }
   /** 拍照落点：FileProvider 共享给系统相机，只在本会话内有效。 */
   private var cameraUri: Uri? = null
   /** 媒体行当前模式：压缩（默认，1600px 最长边）或原图（仍受 4MB 消息上限约束）。 */
@@ -533,7 +533,7 @@ class NativeChatView(private val activity: Activity, private val shell: ShellAct
   /** 底栏四项的宿主投影快照：来自 /native/stats，换会话清空。 */
   private var stats: JSONObject? = null
   /** 统计行的固定部分（轮/步/tok/s/缓存/上下文），2.5s 统计轮询才变。 */
-  private var metaBase: CharSequence = "等待统计"
+  private var metaBase: CharSequence = GeneratedStrings.t("等待统计")
 
   /** 切会话计时只在第一帧打一次点：SSE 一拍几十帧，每帧都记会刷屏。 */
   private var switchFirstFrameMarked = false
@@ -599,7 +599,7 @@ class NativeChatView(private val activity: Activity, private val shell: ShellAct
           val size = Theme.dp(activity, 14f)
           layoutParams = LinearLayout.LayoutParams(size, size).apply { marginEnd = Theme.dp(activity, 6f) }
         })
-        addView(Theme.text(activity, 11f, palette.paper).apply { text = "正在加载更早会话…" })
+        addView(Theme.text(activity, 11f, palette.paper).apply { text = GeneratedStrings.t("正在加载更早会话…") })
       }
       addView(historyLoadingBox, FrameLayout.LayoutParams(
         ViewGroup.LayoutParams.WRAP_CONTENT, ViewGroup.LayoutParams.WRAP_CONTENT,
@@ -650,7 +650,7 @@ class NativeChatView(private val activity: Activity, private val shell: ShellAct
           session.dropPending(steerRequestId)
           msgRoot.removeView(steerView)
         }
-        if (!ok) Toast.makeText(context, "排队操作失败：" + error, Toast.LENGTH_SHORT).show()
+        if (!ok) Toast.makeText(context, GeneratedStrings.t("排队操作失败：") + error, Toast.LENGTH_SHORT).show()
         loadQueue()
       }
     }
@@ -719,9 +719,9 @@ class NativeChatView(private val activity: Activity, private val shell: ShellAct
       gravity = Gravity.CENTER_VERTICAL
     }
     barRoot = bar
-    attachBtn = roundButton(Glyphs.Plus(activity, palette.ink2, 17f), "添加附件") { openAttachSheet() }
+    attachBtn = roundButton(Glyphs.Plus(activity, palette.ink2, 17f), GeneratedStrings.t("添加附件")) { openAttachSheet() }
     bar.addView(attachBtn)
-    permBtn = roundButton(Glyphs.Shield(activity, palette.ink2, 16f), "权限") {
+    permBtn = roundButton(Glyphs.Shield(activity, palette.ink2, 16f), GeneratedStrings.t("权限")) {
       openPermissionSheet()
     }
     // 权限键不画底与描边：只留图标，点击区仍由 roundButton 的 38dp 方格子撑着。
@@ -754,9 +754,9 @@ class NativeChatView(private val activity: Activity, private val shell: ShellAct
       val lines = LinearLayout(activity).apply {
         orientation = LinearLayout.VERTICAL
         gravity = Gravity.START or Gravity.CENTER_VERTICAL
-        modelProviderLabel = Theme.text(activity, 9f, palette.muted).apply { text = "供应商" }
+        modelProviderLabel = Theme.text(activity, 9f, palette.muted).apply { text = GeneratedStrings.t("供应商") }
         addView(modelProviderLabel)
-        modelLabel = Theme.text(activity, 11f, palette.ink2, Theme.Face.SANS_BOLD).apply { text = "模型" }
+        modelLabel = Theme.text(activity, 11f, palette.ink2, Theme.Face.SANS_BOLD).apply { text = GeneratedStrings.t("模型") }
         addView(modelLabel)
       }
       addView(lines, LinearLayout.LayoutParams(0, ViewGroup.LayoutParams.WRAP_CONTENT, 1f))
@@ -868,7 +868,7 @@ class NativeChatView(private val activity: Activity, private val shell: ShellAct
           orientation = LinearLayout.VERTICAL
           isClickable = true
           isFocusable = true
-          contentDescription = "本轮任务与子代理，点按查看详情"
+          contentDescription = GeneratedStrings.t("本轮任务与子代理，点按查看详情")
           setOnClickListener { toggleSummaryLivePanel() }
         }
         // 第一行拆成两段：时长是数字，用等宽；标题是文字，用常规字重。混在一格里字宽会跳。
@@ -947,7 +947,7 @@ class NativeChatView(private val activity: Activity, private val shell: ShellAct
           orientation = LinearLayout.VERTICAL
           gravity = Gravity.END
           isClickable = true
-          contentDescription = "工作区与改动，点按打开右侧抽屉"
+          contentDescription = GeneratedStrings.t("工作区与改动，点按打开右侧抽屉")
           setOnClickListener { openSummaryRightDrawer() }
         }
         summaryWorkspace = Theme.text(activity, 11f, palette.muted).apply {
@@ -1052,7 +1052,7 @@ class NativeChatView(private val activity: Activity, private val shell: ShellAct
       setPadding(Theme.dp(activity, 10f), Theme.dp(activity, 2f), Theme.dp(activity, 10f), Theme.dp(activity, 2f))
       // 长错误（HTTP 码 + 响应体片段）要能整段复制给排障，选择交给 TextView 自己。
       setTextIsSelectable(true)
-      contentDescription = "发送失败提示，点一下收起"
+      contentDescription = GeneratedStrings.t("发送失败提示，点一下收起")
       setOnClickListener { clearSendError() }
     }
     composer.addView(sendErrorLine, 2, LinearLayout.LayoutParams(
@@ -1067,7 +1067,7 @@ class NativeChatView(private val activity: Activity, private val shell: ShellAct
       // 统计行恢复常驻；耗时同时显示在上方总结条，两处口径都来自壳投影。
       visibility = View.VISIBLE
       gravity = Gravity.CENTER
-      text = "等待响应"
+      text = GeneratedStrings.t("等待响应")
       // 统计行只占一行字高：字上下不再补内边距，离手势区的那点留白交给外层 margin。
       minimumHeight = 0
       setPadding(0, 0, 0, 0)
@@ -1085,7 +1085,7 @@ class NativeChatView(private val activity: Activity, private val shell: ShellAct
       visibility = View.GONE
       setPadding(Theme.dp(activity, MSG_PAD_H_DP), Theme.dp(activity, 6f),
         Theme.dp(activity, MSG_PAD_H_DP), Theme.dp(activity, 6f))
-      contentDescription = "会话终态"
+      contentDescription = GeneratedStrings.t("会话终态")
     }
     root.addView(endStatusLine, LinearLayout.LayoutParams(
       ViewGroup.LayoutParams.MATCH_PARENT, ViewGroup.LayoutParams.WRAP_CONTENT,
@@ -1101,7 +1101,7 @@ class NativeChatView(private val activity: Activity, private val shell: ShellAct
       addView(Glyphs.ChevronDown(activity, palette.ink2, 18f), FrameLayout.LayoutParams(
         ViewGroup.LayoutParams.WRAP_CONTENT, ViewGroup.LayoutParams.WRAP_CONTENT, Gravity.CENTER,
       ))
-      contentDescription = "回到底部"
+      contentDescription = GeneratedStrings.t("回到底部")
       visibility = View.GONE
       elevation = Theme.dp(activity, 2f).toFloat()
     }
@@ -1198,7 +1198,7 @@ class NativeChatView(private val activity: Activity, private val shell: ShellAct
   /** 壳在拿到中继端口后调：先起流，再补历史与提问卡轮询。 */
   fun connect() {
     if (shell.relayPort <= 0) {
-      state("等待本机中继…")
+      state(GeneratedStrings.t("等待本机中继…"))
       relayWaitStartMs = SystemClock.elapsedRealtime()
       removeCallbacks(connectRetry)
       postDelayed(connectRetry, 700L)
@@ -1207,7 +1207,7 @@ class NativeChatView(private val activity: Activity, private val shell: ShellAct
     // 端口到了不等于目标到了。NavTarget 落地前发首波，SSE 与历史都会吃「线路尚未就绪」的 503。
     // 按会话判：上一会话留下的 ready 不能放行这一条。
     if (!shell.lineRelayReadyFor(shell.currentSessionId) && relayWaitStartMs == 0L) {
-      state("正在连接…")
+      state(GeneratedStrings.t("正在连接…"))
       relayWaitStartMs = SystemClock.elapsedRealtime()
       removeCallbacks(connectRetry)
       postDelayed(connectRetry, 700L)
@@ -1263,7 +1263,7 @@ class NativeChatView(private val activity: Activity, private val shell: ShellAct
    * 由轮次增减、历史落地、换会话各点调用，不能只在模式加载那一刻判一次。
    */
   private fun syncModeChip() {
-    modeChip.visibility = if (modeChipLabel.isEmpty() || (modeChipLabel == "标准" && !sessionCanChangeMode)) View.GONE else View.VISIBLE
+    modeChip.visibility = if (modeChipLabel.isEmpty() || (modeChipLabel == GeneratedStrings.t("标准") && !sessionCanChangeMode)) View.GONE else View.VISIBLE
   }
 
   /**
@@ -1316,7 +1316,7 @@ class NativeChatView(private val activity: Activity, private val shell: ShellAct
         })
       }
       inlinePanel.show(modeChip, NativeInlinePanel.PanelConfig(
-        "选择模式", groups = listOf(NativeInlinePanel.Group("", rows)),
+        GeneratedStrings.t("选择模式"), groups = listOf(NativeInlinePanel.Group("", rows)),
       ))
     } }
   }
@@ -1328,7 +1328,7 @@ class NativeChatView(private val activity: Activity, private val shell: ShellAct
     NativeCapabilities.call(shell.relayPort, body) { result -> post {
       if (!result.optBoolean("ok")) {
         val msg = result.optJSONObject("error")?.optString("message", "") ?: ""
-        Toast.makeText(context, if (msg.isEmpty()) "模式切换失败" else msg, Toast.LENGTH_SHORT).show()
+        Toast.makeText(context, if (msg.isEmpty()) GeneratedStrings.t("模式切换失败") else msg, Toast.LENGTH_SHORT).show()
         return@post
       }
       inlinePanel.dismiss()
@@ -1508,9 +1508,9 @@ class NativeChatView(private val activity: Activity, private val shell: ShellAct
     stats = null
     // 团队图标跟着会话走：上一会话的共享任务数不能留到这一条上。
     applyTeamChip()
-    metaBase = "等待统计"
+    metaBase = GeneratedStrings.t("等待统计")
     state("")
-    composerMeta.text = "等待响应"
+    composerMeta.text = GeneratedStrings.t("等待响应")
   }
 
   /** 拉宿主真实投影统计（轮/步、tok/s、缓存命中、上下文占用）。 */
@@ -1583,7 +1583,7 @@ class NativeChatView(private val activity: Activity, private val shell: ShellAct
    */
   private fun showSendError(detail: String) {
     val reason = detail.trim()
-    sendErrorLine.text = if (reason.isEmpty()) "发送失败：原因未知，点一下收起重试" else "发送失败：$reason"
+    sendErrorLine.text = if (reason.isEmpty()) GeneratedStrings.t("发送失败：原因未知，点一下收起重试") else GeneratedStrings.t("发送失败：$reason")
     sendErrorLine.visibility = View.VISIBLE
   }
 
@@ -1613,9 +1613,9 @@ class NativeChatView(private val activity: Activity, private val shell: ShellAct
     if (rank <= endRank) return
     endKind = kind
     endStatusLine.text = when (kind) {
-      EndKind.DONE -> "已完成"
-      EndKind.STOPPED -> "已停止"
-      EndKind.FAILED -> "失败：" + detail.take(END_ERROR_MAX)
+      EndKind.DONE -> GeneratedStrings.t("已完成")
+      EndKind.STOPPED -> GeneratedStrings.t("已停止")
+      EndKind.FAILED -> GeneratedStrings.t("失败：") + detail.take(END_ERROR_MAX)
     }
     endStatusLine.setTextColor(if (kind == EndKind.FAILED) palette.blocked else palette.ink2)
     endStatusLine.visibility = View.VISIBLE
@@ -1626,7 +1626,7 @@ class NativeChatView(private val activity: Activity, private val shell: ShellAct
     val host = if (live) turn.rowsBox else turn.contentBox
     if (host.findViewWithTag<View>(TURN_ERROR_TAG) != null) return
     host.addView(Theme.text(activity, 12f, palette.blocked).apply {
-      text = "失败：" + detail.take(END_ERROR_MAX)
+      text = GeneratedStrings.t("失败：") + detail.take(END_ERROR_MAX)
       tag = TURN_ERROR_TAG
     }, LinearLayout.LayoutParams(
       ViewGroup.LayoutParams.MATCH_PARENT, ViewGroup.LayoutParams.WRAP_CONTENT,
@@ -1672,7 +1672,7 @@ class NativeChatView(private val activity: Activity, private val shell: ShellAct
 
   /** 首 token 平均不到一分钟时显示一位小数秒，避免整数吞掉 7.8 秒这类读数。 */
   private fun formatFirstTokenAvg(ms: Double): String {
-    if (ms < 60_000.0) return String.format(Locale.US, "%.1f 秒", ms.coerceAtLeast(0.0) / 1000.0)
+    if (ms < 60_000.0) return String.format(Locale.US, GeneratedStrings.t("%.1f 秒"), ms.coerceAtLeast(0.0) / 1000.0)
     return formatTurnDuration(ms.toLong())
   }
 
@@ -1764,7 +1764,7 @@ class NativeChatView(private val activity: Activity, private val shell: ShellAct
         Theme.dp(activity, ROUND_SUMMARY_PAD_DP), Theme.dp(activity, GAP_SM),
         Theme.dp(activity, ROUND_SUMMARY_PAD_DP), Theme.dp(activity, GAP_SM),
       )
-      contentDescription = "本轮总结"
+      contentDescription = GeneratedStrings.t("本轮总结")
     }
 
     // ---- 页眉：左标题 + ROUND 小字；右大号耗时 + 「本轮耗时」----
@@ -1774,7 +1774,7 @@ class NativeChatView(private val activity: Activity, private val shell: ShellAct
     }
     val titleBox = LinearLayout(activity).apply { orientation = LinearLayout.VERTICAL }
     titleBox.addView(Theme.text(activity, ROUND_SUMMARY_HEADER_SP, palette.ink, Theme.Face.SANS_BOLD).apply {
-      text = "本轮总结"
+      text = GeneratedStrings.t("本轮总结")
     })
     if (data.round != null) {
       titleBox.addView(Theme.text(activity, ROUND_SUMMARY_LABEL_SP, palette.muted, Theme.Face.MONO).apply {
@@ -1791,7 +1791,7 @@ class NativeChatView(private val activity: Activity, private val shell: ShellAct
         gravity = Gravity.END
       })
       timeBox.addView(Theme.text(activity, ROUND_SUMMARY_LABEL_SP, palette.muted).apply {
-        text = "本轮耗时"
+        text = GeneratedStrings.t("本轮耗时")
         gravity = Gravity.END
       })
       header.addView(timeBox, LinearLayout.LayoutParams(
@@ -1806,25 +1806,25 @@ class NativeChatView(private val activity: Activity, private val shell: ShellAct
 
     // 六项本轮统计：与宿主同口径，但只折当前真人 turn，历史轮卡互不污染。
     val metrics = ArrayList<LinearLayout>()
-    if (data.round != null) metrics.add(metricRow("回合", data.round.toString()))
-    if (data.steps != null) metrics.add(metricRow("步骤", data.steps.toString()))
+    if (data.round != null) metrics.add(metricRow(GeneratedStrings.t("回合"), data.round.toString()))
+    if (data.steps != null) metrics.add(metricRow(GeneratedStrings.t("步骤"), data.steps.toString()))
     if (data.tokPerSecond != null) {
-      metrics.add(metricRow("输出速度", formatTokensPerSecond(data.tokPerSecond) + " tok/s"))
+      metrics.add(metricRow(GeneratedStrings.t("输出速度"), formatTokensPerSecond(data.tokPerSecond) + " tok/s"))
     }
     if (data.firstTokenAvgMs != null) {
-      metrics.add(metricRow("首 token 平均", formatFirstTokenAvg(data.firstTokenAvgMs)))
+      metrics.add(metricRow(GeneratedStrings.t("首 token 平均"), formatFirstTokenAvg(data.firstTokenAvgMs)))
     }
-    if (data.modelMs != null) metrics.add(metricRow("模型用时", formatTurnDuration(data.modelMs)))
-    if (data.toolMs != null) metrics.add(metricRow("工具调用用时", formatTurnDuration(data.toolMs)))
+    if (data.modelMs != null) metrics.add(metricRow(GeneratedStrings.t("模型用时"), formatTurnDuration(data.modelMs)))
+    if (data.toolMs != null) metrics.add(metricRow(GeneratedStrings.t("工具调用用时"), formatTurnDuration(data.toolMs)))
     if (metrics.isNotEmpty()) {
-      details.addView(sectionCap("本轮统计"), lpWrap(GAP_LG))
+      details.addView(sectionCap(GeneratedStrings.t("本轮统计")), lpWrap(GAP_LG))
       for (item in metrics) details.addView(item, lpWrap())
     }
 
     // 三数：思考 / 工具 / Token，三等分，大字。
     val stats = ArrayList<LinearLayout>()
-    if (data.thoughts != null) stats.add(statCell("思考次数", data.thoughts.toString(), palette.ink))
-    if (data.tools != null) stats.add(statCell("工具调用", data.tools.toString(), palette.ink))
+    if (data.thoughts != null) stats.add(statCell(GeneratedStrings.t("思考次数"), data.thoughts.toString(), palette.ink))
+    if (data.tools != null) stats.add(statCell(GeneratedStrings.t("工具调用"), data.tools.toString(), palette.ink))
     if (data.tokens.total != null) stats.add(statCell("Token", compactTokenCount(data.tokens.total), palette.clayText))
     if (stats.isNotEmpty()) {
       val row = LinearLayout(activity).apply { orientation = LinearLayout.HORIZONTAL }
@@ -1838,8 +1838,8 @@ class NativeChatView(private val activity: Activity, private val shell: ShellAct
     val tok = data.tokens
     if (tok.input != null || tok.output != null || tok.cacheRead != null) {
       details.addView(sectionCap(
-        "Token 明细",
-        if (tok.hitPercent != null) "命中 " + tok.hitPercent.toInt() + "%" else null,
+        GeneratedStrings.t("Token 明细"),
+        if (tok.hitPercent != null) GeneratedStrings.t("命中 ") + tok.hitPercent.toInt() + "%" else null,
       ), lpWrap(GAP_LG))
       val total = (tok.input ?: 0L) + (tok.output ?: 0L) + (tok.cacheRead ?: 0L)
       if (total > 0) {
@@ -1877,9 +1877,9 @@ class NativeChatView(private val activity: Activity, private val shell: ShellAct
           })
           legend.addView(item, LinearLayout.LayoutParams(0, ViewGroup.LayoutParams.WRAP_CONTENT, 1f))
         }
-        legendItem("输入", tok.input, palette.clay)
-        legendItem("输出", tok.output, palette.blue)
-        legendItem("缓存", tok.cacheRead, palette.lan)
+        legendItem(GeneratedStrings.t("输入"), tok.input, palette.clay)
+        legendItem(GeneratedStrings.t("输出"), tok.output, palette.blue)
+        legendItem(GeneratedStrings.t("缓存"), tok.cacheRead, palette.lan)
         details.addView(legend, lpWrap())
       }
     }
@@ -1888,7 +1888,7 @@ class NativeChatView(private val activity: Activity, private val shell: ShellAct
     if (data.top.isNotEmpty()) {
       val tops = data.top.take(ROUND_SUMMARY_TOP_LIMIT)
       val sumMs = tops.sumOf { it.durationMs }
-      details.addView(sectionCap("耗时 Top 5", "合计 " + formatTurnDuration(sumMs)), lpWrap(GAP_LG))
+      details.addView(sectionCap(GeneratedStrings.t("耗时 Top 5"), GeneratedStrings.t("合计 ") + formatTurnDuration(sumMs)), lpWrap(GAP_LG))
       val maxMs = tops.maxOf { it.durationMs }.coerceAtLeast(1L)
       var rank = 0
       for (item in tops) {
@@ -1955,7 +1955,7 @@ class NativeChatView(private val activity: Activity, private val shell: ShellAct
     // ---- 产物区：常驻，不进折叠容器 ----
     if (data.artifacts.isNotEmpty()) {
       val artifactsBox = LinearLayout(activity).apply { orientation = LinearLayout.VERTICAL }
-      artifactsBox.addView(sectionCap("本轮产物", data.artifacts.size.toString()))
+      artifactsBox.addView(sectionCap(GeneratedStrings.t("本轮产物"), data.artifacts.size.toString()))
       val port = shell.relayPort
       val base = if (port > 0) "http://" + NativeStreamClient.hostFor(port) + ":" + port else ""
       fun artifactSize(n: Long): String = when {
@@ -1984,12 +1984,12 @@ class NativeChatView(private val activity: Activity, private val shell: ShellAct
           includeFontPadding = false
           if (missing) {
             paintFlags = paintFlags or Paint.STRIKE_THRU_TEXT_FLAG
-            contentDescription = "已删除 $display"
+            contentDescription = GeneratedStrings.t("已删除 $display")
           }
         if (!missing) {
           isClickable = true
           isFocusable = true
-          contentDescription = if (RightDrawerView.isImage(display)) "查看图片 $display" else "查看 $display"
+          contentDescription = if (RightDrawerView.isImage(display)) GeneratedStrings.t("查看图片 $display") else GeneratedStrings.t("查看 $display")
           setOnClickListener {
             if (a.path.isEmpty()) return@setOnClickListener
             // 与聊天链接、右侧抽屉同一套分流：图片看图，文本看代码，其余先确认再下载。
@@ -2000,7 +2000,7 @@ class NativeChatView(private val activity: Activity, private val shell: ShellAct
               else -> {
                 val port = shell.relayPort
                 if (port <= 0) {
-                  shell.flash("线路还没就绪，稍后再点")
+                  shell.flash(GeneratedStrings.t("线路还没就绪，稍后再点"))
                   return@setOnClickListener
                 }
                 val url = "http://" + NativeStreamClient.hostFor(port) + ":" + port +
@@ -2032,7 +2032,7 @@ class NativeChatView(private val activity: Activity, private val shell: ShellAct
               ))
             isClickable = true
             isFocusable = true
-            contentDescription = "下载 $display"
+            contentDescription = GeneratedStrings.t("下载 $display")
             setOnClickListener {
               if (a.path.isNotEmpty() && base.isNotEmpty()) {
                 shell.downloadArtifact(base + RightDrawerView.FILE_DOWNLOAD_PATH +
@@ -2054,16 +2054,16 @@ class NativeChatView(private val activity: Activity, private val shell: ShellAct
       }
       if (extraArtifactRows.isNotEmpty()) {
         val moreRow = Theme.text(activity, ROUND_SUMMARY_LABEL_SP, palette.muted, Theme.Face.SANS).apply {
-          text = "全部 ${data.artifacts.size} 个文件 ▾"
+          text = GeneratedStrings.t("全部 ${data.artifacts.size} 个文件 ▾")
           gravity = Gravity.CENTER_VERTICAL
           isClickable = true
           isFocusable = true
-          contentDescription = "展开全部 ${data.artifacts.size} 个产物"
+          contentDescription = GeneratedStrings.t("展开全部 ${data.artifacts.size} 个产物")
           setOnClickListener {
             val opening = extraArtifactRows.first().visibility != View.VISIBLE
             for (r in extraArtifactRows) r.visibility = if (opening) View.VISIBLE else View.GONE
-            text = "全部 ${data.artifacts.size} 个文件 " + if (opening) "▴" else "▾"
-            contentDescription = if (opening) "收起产物" else "展开全部 ${data.artifacts.size} 个产物"
+            text = GeneratedStrings.t("全部 ${data.artifacts.size} 个文件 ") + if (opening) "▴" else "▾"
+            contentDescription = if (opening) GeneratedStrings.t("收起产物") else GeneratedStrings.t("展开全部 ${data.artifacts.size} 个产物")
             // 展开会把页脚推下去，等布局完成带回视口，免得展开的行被输入区挡住。
             if (opening) revealRow(this)
           }
@@ -2081,7 +2081,7 @@ class NativeChatView(private val activity: Activity, private val shell: ShellAct
 
   private fun onState(s: NativeStreamClient.State, detail: String) {
     state(when (s) {
-      NativeStreamClient.State.CONNECTING -> "正在连接…"
+      NativeStreamClient.State.CONNECTING -> GeneratedStrings.t("正在连接…")
       NativeStreamClient.State.CONNECTED -> {
         // 流连上才发 WAVE2：可选数据与轮询。enterWave2 保证只推进一次，
         // 断线重连期间轮询若已停，这一趟会把它们重新排上。
@@ -2092,8 +2092,8 @@ class NativeChatView(private val activity: Activity, private val shell: ShellAct
         renderSummaryStrip()
         ""
       }
-      NativeStreamClient.State.CLOSED -> "连接已关闭"
-      NativeStreamClient.State.ERROR -> "连接失败：" + detail
+      NativeStreamClient.State.CLOSED -> GeneratedStrings.t("连接已关闭")
+      NativeStreamClient.State.ERROR -> GeneratedStrings.t("连接失败：") + detail
     })
   }
 
@@ -2472,7 +2472,7 @@ class NativeChatView(private val activity: Activity, private val shell: ShellAct
       Regex("^[A-Za-z]:[\\\\/]").containsMatchIn(raw)
     if (!isAbs) {
       // 相对路径没有解析基准：显式说明，别让系统弹一句「打不开」就算完。
-      shell.flash("这个路径没有起点，打不开")
+      shell.flash(GeneratedStrings.t("这个路径没有起点，打不开"))
       return
     }
     val display = raw.substringAfterLast('/').substringAfterLast('\\')
@@ -2483,7 +2483,7 @@ class NativeChatView(private val activity: Activity, private val shell: ShellAct
         // 取字节与下载都收敛在 shell 一处，这里只负责按类型分流。
         val port = shell.relayPort
         if (port <= 0) {
-          shell.flash("线路还没就绪，稍后再点")
+          shell.flash(GeneratedStrings.t("线路还没就绪，稍后再点"))
           return
         }
         val url = "http://" + NativeStreamClient.hostFor(port) + ":" + port +
@@ -2503,15 +2503,15 @@ class NativeChatView(private val activity: Activity, private val shell: ShellAct
     val raw = path.trim()
     if (raw.isEmpty()) return
     if (!RightDrawerView.isPreviewable(raw)) {
-      shell.flash("这个文件不支持在手机上预览")
+      shell.flash(GeneratedStrings.t("这个文件不支持在手机上预览"))
       return
     }
     val display = raw.substringAfterLast('/').substringAfterLast('\\')
     shell.fetchFile(shell.currentServerId, raw, display) { result ->
       val obj = runCatching { JSONObject(result) }.getOrNull()
       if (obj == null || !obj.optBoolean("ok", false)) {
-        val error = obj?.optString("error", "")?.ifEmpty { "拉取失败" } ?: "拉取失败"
-        activity.runOnUiThread { shell.flash("打不开文件：$error") }
+        val error = obj?.optString("error", "")?.ifEmpty { GeneratedStrings.t("拉取失败") } ?: GeneratedStrings.t("拉取失败")
+        activity.runOnUiThread { shell.flash(GeneratedStrings.t("打不开文件：$error")) }
         return@fetchFile
       }
       // 内容先落盘到 App 私有目录，查看器只读本地文件，离线也能反复看。
@@ -2647,7 +2647,7 @@ class NativeChatView(private val activity: Activity, private val shell: ShellAct
       isClickable = true
     }
     header.addView(Theme.text(activity, 11f, palette.muted).apply {
-      text = "进行了 $thoughts 次思考，$tools 次工具调用"
+      text = GeneratedStrings.t("进行了 $thoughts 次思考，$tools 次工具调用")
     }, LinearLayout.LayoutParams(0, ViewGroup.LayoutParams.WRAP_CONTENT, 1f))
     header.addView(Glyphs.ChevronDown(activity, palette.muted, 12f), LinearLayout.LayoutParams(
       Theme.dp(activity, 12f), Theme.dp(activity, 12f),
@@ -2708,7 +2708,7 @@ class NativeChatView(private val activity: Activity, private val shell: ShellAct
           renderTurnError(turn, b.optString("text"), live = false)
         }
         "context" -> {
-          val row = addRow(turn, "context", b.optString("name"), "上下文注入", host)
+          val row = addRow(turn, "context", b.optString("name"), GeneratedStrings.t("上下文注入"), host)
           val body = Theme.selectableText(activity, 11f, palette.ink2, Theme.Face.MONO)
           body.text = b.optString("text")
           row.detail.addView(body, LinearLayout.LayoutParams(
@@ -2794,7 +2794,7 @@ class NativeChatView(private val activity: Activity, private val shell: ShellAct
     }
     if (hasDiff) setDiff(row.diffStat, diff)
     val rawOut = when {
-      error.isNotEmpty() -> "错误：" + error
+      error.isNotEmpty() -> GeneratedStrings.t("错误：") + error
       diff.isNotEmpty() -> diff
       else -> output
     }.ifEmpty { "{ }" }
@@ -2906,7 +2906,7 @@ class NativeChatView(private val activity: Activity, private val shell: ShellAct
         val cached = sessionThumbs[id]
         val view = ToolImageCard.image(
           activity, palette, cached,
-          "工具图片 " + ref.optString("name", "").ifEmpty { id.take(8) },
+          GeneratedStrings.t("工具图片 ") + ref.optString("name", "").ifEmpty { id.take(8) },
         ) {
           // 工具图未必在会话图条里（图条只收 30 张正文图），按本次工具自己的清单开窗。
           showSessionImage(index, images)
@@ -3129,8 +3129,8 @@ class NativeChatView(private val activity: Activity, private val shell: ShellAct
 
   /** 任务通知白名单：与 lib/native/history.mjs 的 NOTICE_META 同源，只认固定的 kind + form。 */
   private fun noticeMeta(kind: String, form: String): Pair<String, String>? = when {
-    kind == "subagent-settled" && form == "notice" -> "子智能体已完成任务" to "已完成"
-    kind == "agent-message" && form == "relay" -> "收到任务消息" to "子智能体来信"
+    kind == "subagent-settled" && form == "notice" -> GeneratedStrings.t("子智能体已完成任务") to GeneratedStrings.t("已完成")
+    kind == "agent-message" && form == "relay" -> GeneratedStrings.t("收到任务消息") to GeneratedStrings.t("子智能体来信")
     else -> null
   }
 
@@ -3195,7 +3195,7 @@ class NativeChatView(private val activity: Activity, private val shell: ShellAct
   private fun addContextInjection(source: JSONObject?, kind: String, content: JSONArray?) {
     val sections = source?.optJSONArray("sections") ?: JSONArray()
     val turn = currentTurn()
-    val row = addRow(turn, "context", kind.ifEmpty { "上下文注入" }, "上下文注入")
+    val row = addRow(turn, "context", kind.ifEmpty { GeneratedStrings.t("上下文注入") }, GeneratedStrings.t("上下文注入"))
     val md = StringBuilder()
     for (i in 0 until sections.length()) {
       val sec = sections.optJSONObject(i) ?: continue
@@ -3209,7 +3209,7 @@ class NativeChatView(private val activity: Activity, private val shell: ShellAct
       val text = content?.let { textOfContent(it) }.orEmpty()
       md.append(text)
     }
-    if (md.isEmpty()) md.append("（无可见正文）")
+    if (md.isEmpty()) md.append(GeneratedStrings.t("（无可见正文）"))
     Markdown.renderInto(activity, palette, row.detail, md.toString(), thinking = false, compact = true,
       onLink = { url -> handleChatLink(url) })
     finishRow(row)
@@ -3312,7 +3312,7 @@ class NativeChatView(private val activity: Activity, private val shell: ShellAct
       }
       turn != null -> {
         // 没见到 delta（例如历史回放）：新建一张结果行。
-        val created = addRow(turn, kind, name.ifEmpty { "调用" }, toolTitle(name))
+        val created = addRow(turn, kind, name.ifEmpty { GeneratedStrings.t("调用") }, toolTitle(name))
         renderState.bumpToolCount(turn.state)
         created
       }
@@ -3353,12 +3353,12 @@ class NativeChatView(private val activity: Activity, private val shell: ShellAct
   ): Row {
     val host = container ?: turn.rowsBox
     val label = labelOverride ?: when (kind) {
-      "thought" -> "思考"
-      "edit" -> "编辑"
-      "read" -> "读取"
-      "code" -> "代码"
-      "cmd" -> "命令"
-      else -> "工具"
+      "thought" -> GeneratedStrings.t("思考")
+      "edit" -> GeneratedStrings.t("编辑")
+      "read" -> GeneratedStrings.t("读取")
+      "code" -> GeneratedStrings.t("代码")
+      "cmd" -> GeneratedStrings.t("命令")
+      else -> GeneratedStrings.t("工具")
     }
     val icon: View = when (kind) {
       "thought" -> Glyphs.Brain(activity, palette.clayText, TOOL_ICON_DP)
@@ -3556,7 +3556,7 @@ class NativeChatView(private val activity: Activity, private val shell: ShellAct
     }
     val name = turn.toolNamesById[key] ?: turn.currentToolName
     // 前面已经有「工具」标签，预览再写「工具调用」就成了「工具 工具调用」。
-    val row = addRow(turn, kindFromToolName(name), name.ifEmpty { "调用" }, toolTitle(name), indent = indent)
+    val row = addRow(turn, kindFromToolName(name), name.ifEmpty { GeneratedStrings.t("调用") }, toolTitle(name), indent = indent)
     addIoCard(row)
     // 工具行默认收起，用户点行才展开明细。
     turn.toolRows[key] = row
@@ -3762,7 +3762,7 @@ class NativeChatView(private val activity: Activity, private val shell: ShellAct
    * 新建时没有任务行，不画完成率、调用时刻和分隔线，避免留下空字段。
    */
   private fun renderTreeCreateCard(data: ToolCallCardData, label: String): LinearLayout {
-    val (card, _) = toolCardShell(label.ifEmpty { "创建任务树" }, "已创建")
+    val (card, _) = toolCardShell(label.ifEmpty { GeneratedStrings.t("创建任务树") }, GeneratedStrings.t("已创建"))
     val box = LinearLayout(activity).apply {
       orientation = LinearLayout.VERTICAL
       setPadding(0, Theme.dp(activity, 6f), 0, Theme.dp(activity, 2f))
@@ -3789,7 +3789,7 @@ class NativeChatView(private val activity: Activity, private val shell: ShellAct
     val (card, head) = toolCardShell(data.heading.ifEmpty { label }, "")
     // 没有任务时别留空分隔线与「距离上次更新」时间行，那会读成漏画了内容。
     if (data.tasks.isEmpty()) {
-      card.addView(toolEmptyRow("没有任务"))
+      card.addView(toolEmptyRow(GeneratedStrings.t("没有任务")))
       return card
     }
     val delta = data.progressDelta
@@ -3819,7 +3819,7 @@ class NativeChatView(private val activity: Activity, private val shell: ShellAct
       text = if (delta != null) {
         val mins = (System.currentTimeMillis() - delta.lastAt) / 60_000L
         val gap = if (mins < 1L) "< 1" else mins.toString()
-        "${formatTime(row.startedAt)} · 距离上次更新任务树 $gap 分钟"
+        GeneratedStrings.t("${formatTime(row.startedAt)} · 距离上次更新任务树 $gap 分钟")
       } else formatTime(row.startedAt)
       gravity = Gravity.END
     }, LinearLayout.LayoutParams(ViewGroup.LayoutParams.MATCH_PARENT, ViewGroup.LayoutParams.WRAP_CONTENT).apply {
@@ -3840,7 +3840,7 @@ class NativeChatView(private val activity: Activity, private val shell: ShellAct
   /** 子代理卡：卡头下面先留一段间距，再逐行画代理；代理没有完成百分比。 */
   private fun renderSubagentCard(data: ToolCallCardData, label: String): LinearLayout {
     val (card, _) = toolCardShell(data.heading.ifEmpty { label }, data.summary)
-    if (data.tasks.isEmpty()) card.addView(toolEmptyRow("没有子代理"))
+    if (data.tasks.isEmpty()) card.addView(toolEmptyRow(GeneratedStrings.t("没有子代理")))
     else {
       card.addView(View(activity), LinearLayout.LayoutParams(
         ViewGroup.LayoutParams.MATCH_PARENT, Theme.dp(activity, TOOL_CARD_HEAD_GAP_DP)))
@@ -3904,14 +3904,14 @@ class NativeChatView(private val activity: Activity, private val shell: ShellAct
    * 结果行是状态点 + 代理名 + 送达状态，最后一行是消息全文，不省略号截断。
    */
   private fun renderMessageCard(data: ToolCallCardData, label: String): LinearLayout {
-    val (card, _) = toolCardShell(label.ifEmpty { "发送消息" }, data.summary)
+    val (card, _) = toolCardShell(label.ifEmpty { GeneratedStrings.t("发送消息") }, data.summary)
     card.addView(Theme.text(activity, 10f, palette.faint).apply {
-      text = "调用结果"
+      text = GeneratedStrings.t("调用结果")
     }, LinearLayout.LayoutParams(ViewGroup.LayoutParams.MATCH_PARENT,
       ViewGroup.LayoutParams.WRAP_CONTENT).apply { topMargin = Theme.dp(activity, 6f) })
     val msg = data.tasks.firstOrNull()
     if (msg == null) {
-      card.addView(toolEmptyRow("没有消息"))
+      card.addView(toolEmptyRow(GeneratedStrings.t("没有消息")))
       return card
     }
     val statusColor = when (msg.status) {
@@ -3954,9 +3954,9 @@ class NativeChatView(private val activity: Activity, private val shell: ShellAct
    * 等待期间也能看到问了什么；结果到达后同一张卡改写为「已回答」，不另起一张。
    */
   private fun renderAskCard(data: ToolCallCardData, label: String): LinearLayout {
-    val (card, _) = toolCardShell(label.ifEmpty { "提问" }, data.summary)
+    val (card, _) = toolCardShell(label.ifEmpty { GeneratedStrings.t("提问") }, data.summary)
     if (data.tasks.isEmpty()) {
-      card.addView(toolEmptyRow("需要你的确认"))
+      card.addView(toolEmptyRow(GeneratedStrings.t("需要你的确认")))
       return card
     }
     for (task in data.tasks) {
@@ -4002,7 +4002,7 @@ class NativeChatView(private val activity: Activity, private val shell: ShellAct
     val (card, _) = toolCardShell(data.heading.ifEmpty { label }, data.summary)
     val goal = data.tasks.firstOrNull()
     if (goal == null) {
-      card.addView(toolEmptyRow("还没有目标"))
+      card.addView(toolEmptyRow(GeneratedStrings.t("还没有目标")))
     } else {
       val box = LinearLayout(activity).apply {
         orientation = LinearLayout.VERTICAL
@@ -4029,7 +4029,7 @@ class NativeChatView(private val activity: Activity, private val shell: ShellAct
   private fun renderDeliverCard(data: ToolCallCardData, label: String): LinearLayout {
     val (card, _) = toolCardShell(data.heading.ifEmpty { label }, data.summary)
     if (data.tasks.isEmpty()) {
-      card.addView(toolEmptyRow("没有交付文件"))
+      card.addView(toolEmptyRow(GeneratedStrings.t("没有交付文件")))
     } else {
       for (task in data.tasks) {
         val line = LinearLayout(activity).apply {
@@ -4068,7 +4068,7 @@ class NativeChatView(private val activity: Activity, private val shell: ShellAct
   private fun renderJobCard(data: ToolCallCardData, label: String): LinearLayout {
     val (card, _) = toolCardShell(data.heading.ifEmpty { label }, data.summary)
     if (data.tasks.isEmpty()) {
-      card.addView(toolEmptyRow("没有后台任务"))
+      card.addView(toolEmptyRow(GeneratedStrings.t("没有后台任务")))
       return card
     }
     for (task in data.tasks) {
@@ -4099,10 +4099,10 @@ class NativeChatView(private val activity: Activity, private val shell: ShellAct
    * 正文用等宽块，限高可滚。失败结果没有正文：整段错误文本独占结果行并转失败色。
    */
   private fun renderPtyCard(data: ToolCallCardData, label: String): LinearLayout {
-    val name = label.ifEmpty { "终端" }
+    val name = label.ifEmpty { GeneratedStrings.t("终端") }
     val card = toolCardBox()
     card.addView(Theme.text(activity, 10f, palette.faint).apply {
-      text = "调用结果"
+      text = GeneratedStrings.t("调用结果")
     }, LinearLayout.LayoutParams(ViewGroup.LayoutParams.MATCH_PARENT,
       ViewGroup.LayoutParams.WRAP_CONTENT))
     val statusColor = when (data.status) {
@@ -4222,7 +4222,7 @@ class NativeChatView(private val activity: Activity, private val shell: ShellAct
 
   /** 工具调用失败：卡片里给一句中文摘要，英文原文留在展开的 IO 里。 */
   private fun toolErrorRow(error: String): View = Theme.text(activity, 11f, palette.blocked).apply {
-    text = "调用失败：" + toolErrorText(error)
+    text = GeneratedStrings.t("调用失败：") + toolErrorText(error)
     setPadding(0, Theme.dp(activity, 4f), 0, Theme.dp(activity, 2f))
   }
 
@@ -4354,7 +4354,7 @@ class NativeChatView(private val activity: Activity, private val shell: ShellAct
   private fun liveElapsed(turn: Turn): String {
     val start = if (runStartedAt > 0) runStartedAt else turn.startedAt
     val secs = (System.currentTimeMillis() - start) / 1000L
-    return if (secs >= 60) (secs / 60).toString() + "分" + (secs % 60).toString() + "秒"
+    return if (secs >= 60) (secs / 60).toString() + GeneratedStrings.t("分") + (secs % 60).toString() + GeneratedStrings.t("秒")
       else secs.toString() + " s"
   }
 
@@ -4581,7 +4581,7 @@ class NativeChatView(private val activity: Activity, private val shell: ShellAct
       summaryGit.visibility = View.GONE
     } else {
       summaryGit.visibility = View.VISIBLE
-      val prefix = gitFiles.toString() + " 文件 "
+      val prefix = gitFiles.toString() + GeneratedStrings.t(" 文件 ")
       val add = "+" + git.additions
       val del = "-" + git.deletions
       val git = SpannableStringBuilder(prefix).append(add).append(' ').append(del)
@@ -4674,7 +4674,7 @@ class NativeChatView(private val activity: Activity, private val shell: ShellAct
     for ((index, ref) in sessionImages.withIndex()) {
       val id = ref.optString("attachmentId", "")
       val cached = sessionThumbs[id]
-      val view = sessionThumbView(cached, "会话图片 " + ref.optString("name", "").ifEmpty { id.take(8) }) {
+      val view = sessionThumbView(cached, GeneratedStrings.t("会话图片 ") + ref.optString("name", "").ifEmpty { id.take(8) }) {
         showSessionImage(index)
       }
       // 每张按自己的宽高比定宽：横幅更宽、竖幅更窄，不统一裁成同一格。
@@ -4818,7 +4818,7 @@ class NativeChatView(private val activity: Activity, private val shell: ShellAct
     sessionImageDialog = dialog
     val picture = ImageView(activity).apply {
       scaleType = ImageView.ScaleType.FIT_CENTER
-      contentDescription = "会话大图"
+      contentDescription = GeneratedStrings.t("会话大图")
       // 左右滑切图：横向位移够一档就翻页，纵向或点击交给原来的 dismiss。
       var downX = 0f
       var downY = 0f
@@ -4954,7 +4954,7 @@ class NativeChatView(private val activity: Activity, private val shell: ShellAct
       val cached = sessionThumbs[id]
       val active = index == sessionImageIndex
       // 查看器已开着：只切当前张并重画图片带，不能再次 showSessionImage 重开一个 Dialog。
-      val view = sessionThumbView(cached, "查看第 " + (index + 1) + " 张") { selectSessionImage(index) }
+      val view = sessionThumbView(cached, GeneratedStrings.t("查看第 ") + (index + 1) + GeneratedStrings.t(" 张")) { selectSessionImage(index) }
       view.background = Theme.rounded(
         palette.inset,
         Theme.dp(activity, SESSION_THUMB_RADIUS_DP).toFloat(),
@@ -5043,12 +5043,12 @@ class NativeChatView(private val activity: Activity, private val shell: ShellAct
       }
       meta.addView(Theme.text(activity, 9.5f, palette.muted).apply { this.text = time })
       val copyLabel = Theme.text(activity, 9.5f, palette.muted).apply {
-        this.text = "复制"
+        this.text = GeneratedStrings.t("复制")
         setPadding(Theme.dp(activity, 8f), 0, 0, 0)
         setOnClickListener {
           val cm = activity.getSystemService(Context.CLIPBOARD_SERVICE) as? ClipboardManager
-          cm?.setPrimaryClip(ClipData.newPlainText("消息", messageText))
-          Toast.makeText(context, "已复制", Toast.LENGTH_SHORT).show()
+          cm?.setPrimaryClip(ClipData.newPlainText(GeneratedStrings.t("消息"), messageText))
+          Toast.makeText(context, GeneratedStrings.t("已复制"), Toast.LENGTH_SHORT).show()
         }
       }
       meta.addView(copyLabel)
@@ -5097,7 +5097,7 @@ class NativeChatView(private val activity: Activity, private val shell: ShellAct
       val view = ImageView(activity).apply {
         scaleType = ImageView.ScaleType.FIT_CENTER
         setImageBitmap(image.thumb)
-        contentDescription = "图片 " + image.name
+        contentDescription = GeneratedStrings.t("图片 ") + image.name
         background = Theme.rounded(palette.inset, Theme.dp(activity, THUMB_RADIUS_DP).toFloat())
         clipToOutline = true
         outlineProvider = object : ViewOutlineProvider() {
@@ -5138,7 +5138,7 @@ class NativeChatView(private val activity: Activity, private val shell: ShellAct
       val id = ref.optString("attachmentId", "")
       if (id.isEmpty()) continue
       val cached = sessionThumbs[id]
-      val view = sessionThumbView(cached, "图片 " + ref.optString("name", "").ifEmpty { id.take(8) }) {
+      val view = sessionThumbView(cached, GeneratedStrings.t("图片 ") + ref.optString("name", "").ifEmpty { id.take(8) }) {
         showUserRefImage(ref, id, gen, sessionId)
       }
       row.addView(view, params(cached, index > 0))
@@ -5331,7 +5331,7 @@ class NativeChatView(private val activity: Activity, private val shell: ShellAct
         session.dropPending(requestId)
         // Toast 只够提示一瞬间，真机上错过就什么都不剩：原因同时写进常驻提示条。
         showSendError(error)
-        Toast.makeText(context, "发送失败：" + error, Toast.LENGTH_SHORT).show()
+        Toast.makeText(context, GeneratedStrings.t("发送失败：") + error, Toast.LENGTH_SHORT).show()
       } else {
         // 只清本次发出去的内容。POST 在途期间用户可能又打了新草稿或加了新附件，
         // 无条件 input.setText("") 会把新内容一起抹掉——先比对当前文本。
@@ -5378,12 +5378,12 @@ class NativeChatView(private val activity: Activity, private val shell: ShellAct
     attachCommandGroup = null
     val rows = ArrayList<NativeInlinePanel.Row>()
     val topActions = listOf(
-      NativeInlinePanel.TopAction("图片", "photo") {
+      NativeInlinePanel.TopAction(GeneratedStrings.t("图片"), "photo") {
         inlinePanel.dismiss()
         pickPhoto?.launch("image/*") ?: toastNoPicker()
       },
-      NativeInlinePanel.TopAction("拍照", "camera") { launchCamera() },
-      NativeInlinePanel.TopAction("文件", "file") {
+      NativeInlinePanel.TopAction(GeneratedStrings.t("拍照"), "camera") { launchCamera() },
+      NativeInlinePanel.TopAction(GeneratedStrings.t("文件"), "file") {
         val launcher = pickFile
         if (launcher == null) toastNoPicker() else launcher.launch(arrayOf("*/*"))
       },
@@ -5391,17 +5391,17 @@ class NativeChatView(private val activity: Activity, private val shell: ShellAct
     // 命令态（输入 `/` 触发）只要指令列表：图片/拍照/文件三颗按钮来自加号菜单，
     // 在命令窗口里既占高度又与「选一条指令」的意图无关，一并隐藏。
     val actions = if (query.isEmpty()) topActions else emptyList()
-    rows.add(NativeInlinePanel.Row("目标 /goal", sub = "设置或查看长期任务目标") { runHostCommand("/goal") })
-    rows.add(NativeInlinePanel.Row("计划 /plan", sub = "进入或退出计划模式") { runHostCommand("/plan") })
-    rows.add(NativeInlinePanel.Row("压缩 /compact", sub = "压缩以上对话内容") { runHostCommand("/compact") })
+    rows.add(NativeInlinePanel.Row(GeneratedStrings.t("目标 /goal"), sub = GeneratedStrings.t("设置或查看长期任务目标")) { runHostCommand("/goal") })
+    rows.add(NativeInlinePanel.Row(GeneratedStrings.t("计划 /plan"), sub = GeneratedStrings.t("进入或退出计划模式")) { runHostCommand("/plan") })
+    rows.add(NativeInlinePanel.Row(GeneratedStrings.t("压缩 /compact"), sub = GeneratedStrings.t("压缩以上对话内容")) { runHostCommand("/compact") })
     if (attachments.isNotEmpty()) {
-      rows.add(NativeInlinePanel.Row("清空已选图片", sub = attachments.size.toString() + " 张") { clearAttachments() })
+      rows.add(NativeInlinePanel.Row(GeneratedStrings.t("清空已选图片"), sub = attachments.size.toString() + GeneratedStrings.t(" 张")) { clearAttachments() })
     }
     val localGroups = listOf(NativeInlinePanel.Group("", rows))
     attachGroups = localGroups
     inlinePanel.show(attachBtn, NativeInlinePanel.PanelConfig(
       "",
-      searchHint = "搜索技能与指令",
+      searchHint = GeneratedStrings.t("搜索技能与指令"),
       topActions = actions,
       groups = localGroups,
       onQueryChanged = { q -> filterAttachGroups(q) },
@@ -5431,7 +5431,7 @@ class NativeChatView(private val activity: Activity, private val shell: ShellAct
         val sub = if (whenToUse.isNotEmpty() && whenToUse != desc) desc + " · " + whenToUse else desc
         skills.add(NativeInlinePanel.Row(line, sub = sub) { insertSlash(line) })
       }
-      if (skills.isNotEmpty()) attachSkillGroup = NativeInlinePanel.Group("技能", skills)
+      if (skills.isNotEmpty()) attachSkillGroup = NativeInlinePanel.Group(GeneratedStrings.t("技能"), skills)
       mergeAttachGroups(localGroups, seq)
     } }
     val commandsBody = JSONObject().put("action", "commands.list").put("sessionId", sessionId)
@@ -5448,7 +5448,7 @@ class NativeChatView(private val activity: Activity, private val shell: ShellAct
         val desc = c.optString("description", "")
         commands.add(NativeInlinePanel.Row(line, sub = desc) { insertSlash(line) })
       }
-      if (commands.isNotEmpty()) attachCommandGroup = NativeInlinePanel.Group("指令", commands)
+      if (commands.isNotEmpty()) attachCommandGroup = NativeInlinePanel.Group(GeneratedStrings.t("指令"), commands)
       mergeAttachGroups(localGroups, seq)
     } }
   }
@@ -5500,13 +5500,13 @@ class NativeChatView(private val activity: Activity, private val shell: ShellAct
     inlinePanel.dismiss()
     val sessionId = shell.currentSessionId
     if (sessionId.isEmpty()) {
-      Toast.makeText(context, "请先打开一条会话", Toast.LENGTH_SHORT).show()
+      Toast.makeText(context, GeneratedStrings.t("请先打开一条会话"), Toast.LENGTH_SHORT).show()
       return
     }
     val body = JSONObject().put("action", "commands.execute").put("sessionId", sessionId).put("line", line)
     NativeCapabilities.call(shell.relayPort, body) { result -> post {
       if (!result.optBoolean("ok")) {
-        Toast.makeText(context, line + " 执行失败：" + result.optString("error", "未知原因"), Toast.LENGTH_SHORT).show()
+        Toast.makeText(context, line + GeneratedStrings.t(" 执行失败：") + result.optString("error", GeneratedStrings.t("未知原因")), Toast.LENGTH_SHORT).show()
       } else {
         shell.refreshSessions()
       }
@@ -5515,10 +5515,10 @@ class NativeChatView(private val activity: Activity, private val shell: ShellAct
 
   /** 权限预设档位的机器值 → 中文文案，供 header 与预设行共用。 */
   private val permissionPresets = arrayOf(
-    arrayOf("read-only", "仅可查看", "只读，不改文件"),
-    arrayOf("workspace-write", "工作区内修改", "写操作需审批"),
-    arrayOf("danger-full-access", "完全权限", "全盘读写，无审批"),
-    arrayOf("auto", "自动审查", "每次调用前模型审查"),
+    arrayOf("read-only", GeneratedStrings.t("仅可查看"), GeneratedStrings.t("只读，不改文件")),
+    arrayOf("workspace-write", GeneratedStrings.t("工作区内修改"), GeneratedStrings.t("写操作需审批")),
+    arrayOf("danger-full-access", GeneratedStrings.t("完全权限"), GeneratedStrings.t("全盘读写，无审批")),
+    arrayOf("auto", GeneratedStrings.t("自动审查"), GeneratedStrings.t("每次调用前模型审查")),
   )
 
   /**
@@ -5558,7 +5558,7 @@ class NativeChatView(private val activity: Activity, private val shell: ShellAct
       .put("line", "/permission " + value)
     NativeCapabilities.call(shell.relayPort, body) { result -> post {
       if (result.optBoolean("ok")) currentPermission = value
-      else Toast.makeText(context, "权限切换失败", Toast.LENGTH_SHORT).show()
+      else Toast.makeText(context, GeneratedStrings.t("权限切换失败"), Toast.LENGTH_SHORT).show()
       renderPermissionSheet()
     } }
   }
@@ -5566,13 +5566,13 @@ class NativeChatView(private val activity: Activity, private val shell: ShellAct
   /** 高风险档在面板内二次确认，不另起对话框。 */
   private fun showPermissionConfirm(value: String, label: String) {
     val confirmRows = listOf(
-      NativeInlinePanel.Row("确认使用「" + label + "」", sub = "风险：放宽文件权限或跳过逐次审查") {
+      NativeInlinePanel.Row(GeneratedStrings.t("确认使用「") + label + "」", sub = GeneratedStrings.t("风险：放宽文件权限或跳过逐次审查")) {
         applyPermission(value)
       },
-      NativeInlinePanel.Row("取消") { renderPermissionSheet() },
+      NativeInlinePanel.Row(GeneratedStrings.t("取消")) { renderPermissionSheet() },
     )
     inlinePanel.show(permBtn, NativeInlinePanel.PanelConfig(
-      "风险确认", groups = listOf(NativeInlinePanel.Group("", confirmRows)),
+      GeneratedStrings.t("风险确认"), groups = listOf(NativeInlinePanel.Group("", confirmRows)),
     ))
   }
 
@@ -5600,7 +5600,7 @@ class NativeChatView(private val activity: Activity, private val shell: ShellAct
   }
 
   private fun toastNoPicker() {
-    Toast.makeText(context, "当前系统不支持选择图片", Toast.LENGTH_SHORT).show()
+    Toast.makeText(context, GeneratedStrings.t("当前系统不支持选择图片"), Toast.LENGTH_SHORT).show()
   }
 
   /**
@@ -5619,7 +5619,7 @@ class NativeChatView(private val activity: Activity, private val shell: ShellAct
     }
     val launcher = takePicture
     if (launcher == null) {
-      Toast.makeText(context, "当前系统不支持拍照，已改用相册", Toast.LENGTH_SHORT).show()
+      Toast.makeText(context, GeneratedStrings.t("当前系统不支持拍照，已改用相册"), Toast.LENGTH_SHORT).show()
       pickPhoto?.launch("image/*") ?: toastNoPicker()
       return
     }
@@ -5629,14 +5629,14 @@ class NativeChatView(private val activity: Activity, private val shell: ShellAct
       FileProvider.getUriForFile(activity, activity.packageName + ".fileprovider", file)
     }.getOrNull()
     if (uri == null) {
-      Toast.makeText(context, "拍照文件无法共享，已改用相册", Toast.LENGTH_SHORT).show()
+      Toast.makeText(context, GeneratedStrings.t("拍照文件无法共享，已改用相册"), Toast.LENGTH_SHORT).show()
       pickPhoto?.launch("image/*") ?: toastNoPicker()
       return
     }
     cameraUri = uri
     runCatching { launcher.launch(uri) }.onFailure {
       cameraUri = null
-      Toast.makeText(context, "系统相机不可用，已改用相册", Toast.LENGTH_SHORT).show()
+      Toast.makeText(context, GeneratedStrings.t("系统相机不可用，已改用相册"), Toast.LENGTH_SHORT).show()
       pickPhoto?.launch("image/*") ?: toastNoPicker()
     }
   }
@@ -5654,12 +5654,12 @@ class NativeChatView(private val activity: Activity, private val shell: ShellAct
     if (uris.isEmpty()) return
     val room = MAX_ATTACHMENTS - attachments.size
     if (room <= 0) {
-      Toast.makeText(context, "一条消息最多 " + MAX_ATTACHMENTS + " 张图片", Toast.LENGTH_SHORT).show()
+      Toast.makeText(context, GeneratedStrings.t("一条消息最多 ") + MAX_ATTACHMENTS + GeneratedStrings.t(" 张图片"), Toast.LENGTH_SHORT).show()
       return
     }
     val chosen = uris.take(room)
     if (chosen.size < uris.size) {
-      Toast.makeText(context, "一条消息最多 " + MAX_ATTACHMENTS + " 张图片，已取前 " + room + " 张", Toast.LENGTH_SHORT).show()
+      Toast.makeText(context, GeneratedStrings.t("一条消息最多 ") + MAX_ATTACHMENTS + GeneratedStrings.t(" 张图片，已取前 ") + room + GeneratedStrings.t(" 张"), Toast.LENGTH_SHORT).show()
     }
     Thread({
       val picked = ArrayList<ChatAttachment>(chosen.size)
@@ -5669,7 +5669,7 @@ class NativeChatView(private val activity: Activity, private val shell: ShellAct
       }
       post {
         if (picked.isEmpty()) {
-          Toast.makeText(context, "图片读取失败", Toast.LENGTH_SHORT).show()
+          Toast.makeText(context, GeneratedStrings.t("图片读取失败"), Toast.LENGTH_SHORT).show()
         } else {
           attachments.addAll(picked)
           renderAttachStrip()
@@ -5692,7 +5692,7 @@ class NativeChatView(private val activity: Activity, private val shell: ShellAct
     val mime = (resolver.getType(uri) ?: "").ifEmpty { "image/png" }
     if (!mime.startsWith("image/")) return null
     val bytes = resolver.openInputStream(uri)?.use { it.readBytes() } ?: return null
-    val name = displayName(uri).ifEmpty { "图片" }.take(60)
+    val name = displayName(uri).ifEmpty { GeneratedStrings.t("图片") }.take(60)
     // 缩略图在这一步解好：本函数整个跑在 onPicked 的后台线程里。
     val thumb = decodeThumb(bytes) ?: return null
     val bounds = BitmapFactory.Options().apply { inJustDecodeBounds = true }
@@ -5794,7 +5794,7 @@ class NativeChatView(private val activity: Activity, private val shell: ShellAct
       val thumbView = ImageView(activity).apply {
         scaleType = ImageView.ScaleType.CENTER_CROP
         setImageBitmap(attachment.thumb)
-        contentDescription = "移除附件 " + attachment.name
+        contentDescription = GeneratedStrings.t("移除附件 ") + attachment.name
         background = Theme.rounded(palette.inset, Theme.dp(activity, STRIP_RADIUS_DP).toFloat())
         clipToOutline = true
         outlineProvider = object : ViewOutlineProvider() {
@@ -5824,7 +5824,7 @@ class NativeChatView(private val activity: Activity, private val shell: ShellAct
       // 与 send() 同一条归属规则：旧会话的确认不能在新会话里画「已停止」。
       if (!session.belongsTo(sessionId)) return@cancelRun
       if (!ok) {
-        if (error.isNotEmpty()) Toast.makeText(context, "停止失败：" + error, Toast.LENGTH_SHORT).show()
+        if (error.isNotEmpty()) Toast.makeText(context, GeneratedStrings.t("停止失败：") + error, Toast.LENGTH_SHORT).show()
         return@cancelRun
       }
       // 宿主确认取消才落「已停止」；它随后补的 turn/end 不能再改成「已完成」。
@@ -5855,7 +5855,7 @@ class NativeChatView(private val activity: Activity, private val shell: ShellAct
     stopIcon.visibility = if (!sending && !showSend) View.VISIBLE else View.GONE
     sendingIcon.visibility = if (sending) View.VISIBLE else View.GONE
     sendBtn.isEnabled = !sending
-    sendBtn.contentDescription = if (sending) "正在发送" else if (showSend) "发送" else "停止生成"
+    sendBtn.contentDescription = if (sending) GeneratedStrings.t("正在发送") else if (showSend) GeneratedStrings.t("发送") else GeneratedStrings.t("停止生成")
   }
 
   // ---- 统计与小工具 ----
@@ -5864,7 +5864,7 @@ class NativeChatView(private val activity: Activity, private val shell: ShellAct
   private fun updateMeta() {
     val s = stats
     if (s == null || !s.optBoolean("ok", false)) {
-      metaBase = "等待统计"
+      metaBase = GeneratedStrings.t("等待统计")
       renderMeta()
       return
     }
@@ -5879,7 +5879,7 @@ class NativeChatView(private val activity: Activity, private val shell: ShellAct
     val used = s.optLong("contextUsedTokens", -1L)
     val win = s.optLong("contextWindow", -1L)
     // 轮步紧凑来省空间；段间与单位前仍留一格，别把读数挤成一团。
-    val count = if (turns >= 0L && steps >= 0L) turns.toString() + "轮" + steps.toString() + "步" else ""
+    val count = if (turns >= 0L && steps >= 0L) turns.toString() + GeneratedStrings.t("轮") + steps.toString() + GeneratedStrings.t("步") else ""
     val speed = if (tps >= 0.0) speedText(tps) + " t/s" else "— t/s"
     // 命中率只留数字与百分号；缺数整段省略，不画占位文字。
     val cache = if (hit >= 0L) hit.toString() + "%" else ""
@@ -5922,8 +5922,8 @@ class NativeChatView(private val activity: Activity, private val shell: ShellAct
       ?: shell.statuses.firstOrNull()
       ?: return ""
     val label = when (current.channel) {
-      "lan" -> "内网"
-      "relay", "wan" -> "中转"
+      "lan" -> GeneratedStrings.t("内网")
+      "relay", "wan" -> GeneratedStrings.t("中转")
       "tailcat" -> "Tailcat"
       else -> ""
     }
@@ -5941,7 +5941,7 @@ class NativeChatView(private val activity: Activity, private val shell: ShellAct
   /** 统计行 = 固定统计 + 实时线路读数。网速由 metaTick 每 0.7s 重画。 */
   private fun renderMeta() {
     val parts = ArrayList<String>()
-    if (sendingRequestId.isNotEmpty()) parts.add("正在发送")
+    if (sendingRequestId.isNotEmpty()) parts.add(GeneratedStrings.t("正在发送"))
     // 时长只在总结条左上角显示，统计行不再重复一遍。
     elapsedText()
     val line = ""
@@ -6085,8 +6085,8 @@ class NativeChatView(private val activity: Activity, private val shell: ShellAct
   private fun teamRow(): NativeInlinePanel.Row? {
     if (!teamAvailable) return null
     return NativeInlinePanel.Row(
-      "智能体团队协作",
-      sub = if (teamEnabled) "队友可领任务，共享任务板" else "复杂任务可分给队友并行",
+      GeneratedStrings.t("智能体团队协作"),
+      sub = if (teamEnabled) GeneratedStrings.t("队友可领任务，共享任务板") else GeneratedStrings.t("复杂任务可分给队友并行"),
       toggle = teamEnabled,
     ) { setTeamEnabled(!teamEnabled) }
   }
@@ -6117,7 +6117,7 @@ class NativeChatView(private val activity: Activity, private val shell: ShellAct
     val sessionId = shell.currentSessionId
     val used = sessionId.isNotEmpty() && shell.teamTaskTotal(sessionId) > 0
     teamIcon.setColor(if (used) palette.clayText else palette.ink2)
-    teamIcon.contentDescription = if (used) "当前会话用了智能体团队" else "当前会话未用智能体团队"
+    teamIcon.contentDescription = if (used) GeneratedStrings.t("当前会话用了智能体团队") else GeneratedStrings.t("当前会话未用智能体团队")
     teamIcon.visibility = View.VISIBLE
   }
 
@@ -6143,7 +6143,7 @@ class NativeChatView(private val activity: Activity, private val shell: ShellAct
         val why = result.optJSONObject("error")?.optString("message", "").orEmpty()
         Toast.makeText(
           context,
-          if (why.isEmpty()) "团队开关保存失败" else "团队开关保存失败：" + why,
+          if (why.isEmpty()) GeneratedStrings.t("团队开关保存失败") else GeneratedStrings.t("团队开关保存失败：") + why,
           Toast.LENGTH_SHORT,
         ).show()
         return@post
@@ -6189,7 +6189,7 @@ class NativeChatView(private val activity: Activity, private val shell: ShellAct
   private fun openModelSheet() {
     val sessionId = shell.currentSessionId
     if (sessionId.isEmpty()) {
-      Toast.makeText(context, "还没有打开的会话", Toast.LENGTH_SHORT).show()
+      Toast.makeText(context, GeneratedStrings.t("还没有打开的会话"), Toast.LENGTH_SHORT).show()
       return
     }
     // 1) 先显示缓存（若有）——开 App 首次点开不用等网络。
@@ -6211,7 +6211,7 @@ class NativeChatView(private val activity: Activity, private val shell: ShellAct
         if (cached == null) {
           val why = result.optJSONObject("error")?.optString("message", "") ?: ""
           android.util.Log.i("DshPocket", "models.list 失败 " + why)
-          Toast.makeText(context, "模型列表拉取失败", Toast.LENGTH_SHORT).show()
+          Toast.makeText(context, GeneratedStrings.t("模型列表拉取失败"), Toast.LENGTH_SHORT).show()
         }
         return@post
       }
@@ -6236,7 +6236,7 @@ class NativeChatView(private val activity: Activity, private val shell: ShellAct
   private fun showModelPanel() {
     inlinePanel.show(modelChip, NativeInlinePanel.PanelConfig(
       "",
-      searchHint = "搜索模型", groups = buildModelGroups(modelQuery),
+      searchHint = GeneratedStrings.t("搜索模型"), groups = buildModelGroups(modelQuery),
       onQueryChanged = { q ->
         modelQuery = q
         inlinePanel.updateGroups(buildModelGroups(q))
@@ -6327,7 +6327,7 @@ class NativeChatView(private val activity: Activity, private val shell: ShellAct
       }
       if (rows.isNotEmpty()) {
         val credits = group.optString("credits", "")
-        val trailing = if (credits.isEmpty()) null else "积分 $credits"
+        val trailing = if (credits.isEmpty()) null else GeneratedStrings.t("积分 $credits")
         out.add(NativeInlinePanel.Group(channelName, rows, tint = true, trailing = trailing))
       }
     }
@@ -6368,7 +6368,7 @@ class NativeChatView(private val activity: Activity, private val shell: ShellAct
         inlinePanel.dismiss()
       } else {
         val msg = result.optJSONObject("error")?.optString("message", "") ?: ""
-        Toast.makeText(context, if (msg.isEmpty()) "切换失败" else msg, Toast.LENGTH_LONG).show()
+        Toast.makeText(context, if (msg.isEmpty()) GeneratedStrings.t("切换失败") else msg, Toast.LENGTH_LONG).show()
       }
     } }
   }
@@ -6376,7 +6376,7 @@ class NativeChatView(private val activity: Activity, private val shell: ShellAct
   private fun applyModelLabel(label: String) {
     modelName = label
     // 胶囊第一行供应商（短名），第二行模型名+倍率。
-    modelProviderLabel.text = if (modelProvider.isEmpty()) "供应商" else modelProvider.replace('-', ' ').take(14)
+    modelProviderLabel.text = if (modelProvider.isEmpty()) GeneratedStrings.t("供应商") else modelProvider.replace('-', ' ').take(14)
     val short = if (label.length > 18) label.take(17) + "…" else label
     modelLabel.text = short
   }
@@ -6502,7 +6502,7 @@ class NativeChatView(private val activity: Activity, private val shell: ShellAct
         cardHost.visibility = if (shownCards.isEmpty()) View.GONE else View.VISIBLE
       } else {
         val msg = result.optJSONObject("error")?.optString("message", "") ?: ""
-        Toast.makeText(context, if (msg.isEmpty()) "回答失败" else msg, Toast.LENGTH_LONG).show()
+        Toast.makeText(context, if (msg.isEmpty()) GeneratedStrings.t("回答失败") else msg, Toast.LENGTH_LONG).show()
       }
     } }
   }
@@ -6600,7 +6600,7 @@ class NativeChatView(private val activity: Activity, private val shell: ShellAct
     }
     val titleBox = LinearLayout(activity).apply { orientation = LinearLayout.VERTICAL }
     titleBox.addView(Theme.text(activity, 16f, palette.ink, Theme.Face.SANS_BOLD).apply {
-      text = "工具调用详情"
+      text = GeneratedStrings.t("工具调用详情")
     })
     titleBox.addView(Theme.text(activity, 12f, palette.muted).apply {
       text = toolTitle(item.name) + " · " + formatTurnDuration(item.durationMs)
@@ -6610,7 +6610,7 @@ class NativeChatView(private val activity: Activity, private val shell: ShellAct
     header.addView(Theme.text(activity, 20f, palette.ink2).apply {
       text = "×"
       gravity = Gravity.CENTER
-      contentDescription = "关闭"
+      contentDescription = GeneratedStrings.t("关闭")
       setOnClickListener { dialog.dismiss() }
     }, LinearLayout.LayoutParams(
       Theme.dp(activity, 44f), Theme.dp(activity, 44f),
@@ -6636,9 +6636,9 @@ class NativeChatView(private val activity: Activity, private val shell: ShellAct
         setTextIsSelectable(true)
       })
     }
-    section("输入", renderToolInput(item.name, item.args).ifEmpty { "无输入" }.toString())
-    val out = if (item.error.isNotEmpty()) "错误：" + item.error else item.output.ifEmpty { "无输出" }
-    section("输出", renderToolOutput(out).toString(), item.error.isNotEmpty())
+    section(GeneratedStrings.t("输入"), renderToolInput(item.name, item.args).ifEmpty { GeneratedStrings.t("无输入") }.toString())
+    val out = if (item.error.isNotEmpty()) GeneratedStrings.t("错误：") + item.error else item.output.ifEmpty { GeneratedStrings.t("无输出") }
+    section(GeneratedStrings.t("输出"), renderToolOutput(out).toString(), item.error.isNotEmpty())
 
     val scroll = ScrollView(activity).apply {
       setFillViewport(true)

@@ -41,7 +41,7 @@ object CacheReport {
     val groups = servers.map { server ->
       Group(
         id = server.id,
-        name = server.name.ifBlank { "未命名电脑" },
+        name = server.name.ifBlank { GeneratedStrings.t("未命名电脑") },
         plugin = plugin[server.id] ?: 0L,
         image = image[server.id] ?: 0L,
         file = file[server.id] ?: 0L,
@@ -57,7 +57,7 @@ object CacheReport {
       groups.add(
         Group(
           id = "",
-          name = "未归属",
+          name = GeneratedStrings.t("未归属"),
           plugin = sumOutside(plugin, knownIds),
           image = sumOutside(image, knownIds),
           file = sumOutside(file, knownIds),
@@ -90,9 +90,9 @@ object CacheReport {
       }
       Kind.SESSION -> if (group.id.isEmpty()) {
         val dirs = SessionStore.bytesByMachine().keys.filter { it !in knownDirs }
-        if (dirs.isEmpty()) "没有未归属的会话数据" else {
+        if (dirs.isEmpty()) GeneratedStrings.t("没有未归属的会话数据") else {
           dirs.forEach { SessionStore.clearDir(it) }
-          "已清空 ${dirs.size} 台未归属电脑的会话数据"
+          GeneratedStrings.t("已清空 ${dirs.size} 台未归属电脑的会话数据")
         }
       } else {
         SessionStore.clearServer(group.id)

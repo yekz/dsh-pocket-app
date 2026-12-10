@@ -38,8 +38,8 @@ class DownloadConfirmDialog(
 
   private fun build() {
     val card = DialogStyle.card(activity)
-    card.addView(DialogStyle.title(activity, "下载文件"))
-    card.addView(DialogStyle.body(activity, name.ifBlank { "这个文件" }).apply {
+    card.addView(DialogStyle.title(activity, GeneratedStrings.t("下载文件")))
+    card.addView(DialogStyle.body(activity, name.ifBlank { GeneratedStrings.t("这个文件") }).apply {
       // 文件名可能很长：两行封顶，超出省略，弹窗不被撑宽。
       maxLines = 2
       ellipsize = TextUtils.TruncateAt.MIDDLE
@@ -58,11 +58,11 @@ class DownloadConfirmDialog(
         ViewGroup.LayoutParams.MATCH_PARENT, ViewGroup.LayoutParams.WRAP_CONTENT,
       ).apply { topMargin = Theme.dp(activity, 6f) })
     }
-    card.addView(DialogStyle.subtitle(activity, "文件会存到手机的「下载」目录。"))
+    card.addView(DialogStyle.subtitle(activity, GeneratedStrings.t("文件会存到手机的「下载」目录。")))
 
     val bar = DialogStyle.actionBar(activity)
-    bar.addView(DialogStyle.button(activity, "取消", palette.muted, false) { dismiss() })
-    bar.addView(DialogStyle.button(activity, "下载", palette.clay, true) {
+    bar.addView(DialogStyle.button(activity, GeneratedStrings.t("取消"), palette.muted, false) { dismiss() })
+    bar.addView(DialogStyle.button(activity, GeneratedStrings.t("下载"), palette.clay, true) {
       dismiss()
       onConfirm()
     })

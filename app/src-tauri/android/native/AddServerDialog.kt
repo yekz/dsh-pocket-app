@@ -72,7 +72,7 @@ class AddServerDialog(
     androidx.activity.result.contract.ActivityResultContracts.RequestPermission(),
   ) { granted ->
     if (granted) launchScan()
-    else Toast.makeText(context, "需要相机权限才能扫码，请把配置串粘到下面", Toast.LENGTH_SHORT).show()
+    else Toast.makeText(context, GeneratedStrings.t("需要相机权限才能扫码，请把配置串粘到下面"), Toast.LENGTH_SHORT).show()
   }
 
   /** 扫码对话框与解码资源：只在本对话框生命周期内存在。 */
@@ -115,10 +115,10 @@ class AddServerDialog(
     }
 
     box.addView(Theme.text(activity, 16f, p.ink, bold = true).apply {
-      text = if (existing == null) "添加电脑" else "编辑电脑"
+      text = if (existing == null) GeneratedStrings.t("添加电脑") else GeneratedStrings.t("编辑电脑")
     })
     box.addView(Theme.text(activity, 12f, p.muted).apply {
-      text = "地址和密码在电脑上的 dsh-pocket 设置页里都有。"
+      text = GeneratedStrings.t("地址和密码在电脑上的 dsh-pocket 设置页里都有。")
       setPadding(0, dp(4f), 0, 0)
     })
 
@@ -129,21 +129,21 @@ class AddServerDialog(
       box.addView(pairInput())
     }
 
-    nameInput = addField(box, "名称", existing?.name ?: "", "例如 家里的 Mac", password = false)
-    lanUrlInput = addField(box, "内网地址", existing?.lanUrl ?: "", "http://192.168.1.10:3081", password = false)
-    lanPinInput = addField(box, "内网密码", "", "没有就留空", password = true)
-    wanUrlInput = addField(box, "中转地址", existing?.wanUrl ?: "", "https://xxx.dsh-pocket.vip:8443", password = false)
-    wanPinInput = addField(box, "中转密码", "", "没有就留空", password = true)
-    tailcatUrlInput = addField(box, "Tailcat 直连", existing?.tailcatUrl ?: "", "tc...（扫码获取，可留空）", password = false)
+    nameInput = addField(box, GeneratedStrings.t("名称"), existing?.name ?: "", GeneratedStrings.t("例如 家里的 Mac"), password = false)
+    lanUrlInput = addField(box, GeneratedStrings.t("内网地址"), existing?.lanUrl ?: "", "http://192.168.1.10:3081", password = false)
+    lanPinInput = addField(box, GeneratedStrings.t("内网密码"), "", GeneratedStrings.t("没有就留空"), password = true)
+    wanUrlInput = addField(box, GeneratedStrings.t("中转地址"), existing?.wanUrl ?: "", "https://xxx.dsh-pocket.vip:8443", password = false)
+    wanPinInput = addField(box, GeneratedStrings.t("中转密码"), "", GeneratedStrings.t("没有就留空"), password = true)
+    tailcatUrlInput = addField(box, GeneratedStrings.t("Tailcat 直连"), existing?.tailcatUrl ?: "", GeneratedStrings.t("tc...（扫码获取，可留空）"), password = false)
 
     val bar = LinearLayout(activity).apply {
       orientation = LinearLayout.HORIZONTAL
       gravity = Gravity.END
       setPadding(0, dp(16f), 0, 0)
     }
-    bar.addView(button("取消", p.ink2, bold = false) { dismiss() })
+    bar.addView(button(GeneratedStrings.t("取消"), p.ink2, bold = false) { dismiss() })
     bar.addView(
-      button("保存", p.clay, bold = true) { save() },
+      button(GeneratedStrings.t("保存"), p.clay, bold = true) { save() },
       LinearLayout.LayoutParams(ViewGroup.LayoutParams.WRAP_CONTENT, ViewGroup.LayoutParams.WRAP_CONTENT).apply {
         leftMargin = dp(8f)
       },
@@ -172,11 +172,11 @@ class AddServerDialog(
       setPadding(0, dp(12f), 0, 0)
     }
     row.addView(
-      button("扫码添加", p.clay, bold = true) { scan() },
+      button(GeneratedStrings.t("扫码添加"), p.clay, bold = true) { scan() },
       LinearLayout.LayoutParams(ViewGroup.LayoutParams.WRAP_CONTENT, ViewGroup.LayoutParams.WRAP_CONTENT),
     )
     row.addView(Theme.text(activity, 12f, p.muted).apply {
-      text = "扫码打不开就把配置串粘到下面"
+      text = GeneratedStrings.t("扫码打不开就把配置串粘到下面")
       setPadding(dp(10f), 0, 0, 0)
     }, LinearLayout.LayoutParams(0, ViewGroup.LayoutParams.WRAP_CONTENT, 1f))
     return row
@@ -197,7 +197,7 @@ class AddServerDialog(
     pairBox = input
     wrap.addView(input, LinearLayout.LayoutParams(ViewGroup.LayoutParams.MATCH_PARENT, ViewGroup.LayoutParams.WRAP_CONTENT))
     wrap.addView(
-      button("填入表单", p.ink2, bold = false) { fillFromPair() },
+      button(GeneratedStrings.t("填入表单"), p.ink2, bold = false) { fillFromPair() },
       LinearLayout.LayoutParams(ViewGroup.LayoutParams.WRAP_CONTENT, ViewGroup.LayoutParams.WRAP_CONTENT).apply {
         topMargin = dp(6f)
       },
@@ -218,7 +218,7 @@ class AddServerDialog(
     } else {
       // 权限回调里 launchScan；拒绝时 Toast 提示，下面的粘贴框一直留着。
       requestCamera?.launch(Manifest.permission.CAMERA) ?: Toast.makeText(
-        context, "当前系统无法请求相机权限，请把配置串粘到下面", Toast.LENGTH_SHORT,
+        context, GeneratedStrings.t("当前系统无法请求相机权限，请把配置串粘到下面"), Toast.LENGTH_SHORT,
       ).show()
     }
   }
@@ -230,7 +230,7 @@ class AddServerDialog(
       scaleType = PreviewView.ScaleType.FILL_CENTER
     }
     val hint = Theme.text(activity, 13f, palette.ink, bold = false).apply {
-      text = "把二维码对准屏幕，扫到后自动填入"
+      text = GeneratedStrings.t("把二维码对准屏幕，扫到后自动填入")
       gravity = Gravity.CENTER
       setPadding(dp(12f), dp(10f), dp(12f), dp(10f))
     }
@@ -262,7 +262,7 @@ class AddServerDialog(
         val provider = try {
           future.get()
         } catch (e: Throwable) {
-          Toast.makeText(context, "相机启动失败，请把配置串粘到下面", Toast.LENGTH_SHORT).show()
+          Toast.makeText(context, GeneratedStrings.t("相机启动失败，请把配置串粘到下面"), Toast.LENGTH_SHORT).show()
           scanDialog?.dismiss()
           return@addListener
         }
@@ -281,7 +281,7 @@ class AddServerDialog(
             analysis,
           )
         } catch (e: Throwable) {
-          Toast.makeText(context, "相机被占用，请把配置串粘到下面", Toast.LENGTH_SHORT).show()
+          Toast.makeText(context, GeneratedStrings.t("相机被占用，请把配置串粘到下面"), Toast.LENGTH_SHORT).show()
           scanDialog?.dismiss()
         }
       },
@@ -344,7 +344,7 @@ class AddServerDialog(
   private fun applyPairResult(raw: String) {
     val pair = Pairing.parse(raw)
     if (pair == null) {
-      shell.flash("这不是配置串：要 dshpocket://add?… 或 https://…/?token=…")
+      shell.flash(GeneratedStrings.t("这不是配置串：要 dshpocket://add?… 或 https://…/?token=…"))
       return
     }
     nameInput.setText(pair.name)
@@ -353,7 +353,7 @@ class AddServerDialog(
     wanUrlInput.setText(pair.wanUrl)
     wanPinInput.setText(pair.wanPin)
     tailcatUrlInput.setText(pair.tailcatUrl)
-    shell.flash("已填入，确认后保存")
+    shell.flash(GeneratedStrings.t("已填入，确认后保存"))
   }
 
   private fun addField(
@@ -406,12 +406,12 @@ class AddServerDialog(
     val wanUrl = wanUrlInput.text.toString().trim()
     val tailcatUrl = tailcatUrlInput.text.toString().trim()
     if (name.isEmpty()) {
-      shell.flash("请填写名称")
+      shell.flash(GeneratedStrings.t("请填写名称"))
       nameInput.requestFocus()
       return
     }
     if (lanUrl.isEmpty() && wanUrl.isEmpty() && tailcatUrl.isEmpty()) {
-      shell.flash("内网、中转、Tailcat 至少要填一条地址")
+      shell.flash(GeneratedStrings.t("内网、中转、Tailcat 至少要填一条地址"))
       lanUrlInput.requestFocus()
       return
     }
@@ -458,7 +458,7 @@ internal fun serverErrorOf(result: String): String {
   if (text.isEmpty() || !text.startsWith("{")) return ""
   return try {
     val obj = JSONObject(text)
-    if (obj.has("error")) obj.optString("error").ifEmpty { "保存失败" } else ""
+    if (obj.has("error")) obj.optString("error").ifEmpty { GeneratedStrings.t("保存失败") } else ""
   } catch (e: Throwable) {
     ""
   }

@@ -165,20 +165,20 @@ object PluginCache {
   fun newestAge(): String {
     val bodies = entries().filter { it.name == "body" }
     val newest = bodies.maxOfOrNull { it.lastModified() } ?: 0L
-    if (newest <= 0L) return "空"
+    if (newest <= 0L) return GeneratedStrings.t("空")
     val days = (System.currentTimeMillis() - newest) / (24L * 60 * 60 * 1000)
     return when {
-      days <= 0 -> "今天更新"
-      days == 1L -> "昨天更新"
-      else -> "${days} 天前更新"
+      days <= 0 -> GeneratedStrings.t("今天更新")
+      days == 1L -> GeneratedStrings.t("昨天更新")
+      else -> GeneratedStrings.t("${days} 天前更新")
     }
   }
 
   fun summary(): String {
     val total = hits + misses
-    if (total == 0) return "插件包全来自本地缓存"
-    if (misses == 0) return "插件包 ${hits} 次全命中缓存"
-    return "插件包 下载 ${mb(fetchedBytes)}，命中 ${hits} 次"
+    if (total == 0) return GeneratedStrings.t("插件包全来自本地缓存")
+    if (misses == 0) return GeneratedStrings.t("插件包 ${hits} 次全命中缓存")
+    return GeneratedStrings.t("插件包 下载 ${mb(fetchedBytes)}，命中 ${hits} 次")
   }
 
   fun resetStats() {
@@ -206,7 +206,7 @@ object PluginCache {
     val all = entries()
     var bytes = 0L
     for (e in all) bytes += e.length()
-    return "${all.size / 2} 个 · ${mb(bytes)}"
+    return GeneratedStrings.t("${all.size / 2} 个 · ${mb(bytes)}")
   }
 
   /**
@@ -216,9 +216,9 @@ object PluginCache {
    * 这台机器旧包必须作废，另一台机器的不该跟着清。条目目录里存了 `machine` 才能反查。
    */
   fun clear(machine: String): String {
-    if (machine.isBlank()) return "没有机器标识，未清空"
+    if (machine.isBlank()) return GeneratedStrings.t("没有机器标识，未清空")
     synchronized(lock) {
-      val dir = root ?: return "缓存目录未就绪"
+      val dir = root ?: return GeneratedStrings.t("缓存目录未就绪")
       var count = 0
       var bytes = 0L
       for (d in dir.listFiles() ?: emptyArray()) {
@@ -231,9 +231,9 @@ object PluginCache {
       }
       if (count > 0) {
         resetStats()
-        return "已清掉「$machine」的插件包 $count 个（${mb(bytes)}）"
+        return GeneratedStrings.t("已清掉「$machine」的插件包 $count 个（${mb(bytes)}）")
       }
-      return "「$machine」没有插件缓存"
+      return GeneratedStrings.t("「$machine」没有插件缓存")
     }
   }
 
@@ -251,7 +251,7 @@ object PluginCache {
   /** 清掉不属于地址簿里任何一台电脑的残留条目（删机器后可能剩下的）。 */
   fun clearUnknown(known: Set<String>): String {
     synchronized(lock) {
-      val dir = root ?: return "缓存目录未就绪"
+      val dir = root ?: return GeneratedStrings.t("缓存目录未就绪")
       var bytes = 0L
       var count = 0
       for ((owner, entry) in entriesWithOwner()) {
@@ -262,7 +262,7 @@ object PluginCache {
       }
       dir.mkdirs()
       resetStats()
-      return if (count == 0) "没有未归属的插件缓存" else "已清空 $count 个未归属条目（${mb(bytes)}）"
+      return if (count == 0) GeneratedStrings.t("没有未归属的插件缓存") else GeneratedStrings.t("已清空 $count 个未归属条目（${mb(bytes)}）")
     }
   }
 
@@ -280,8 +280,8 @@ object PluginCache {
   /** 清空并让下一次打开重新下载。返回清掉了什么，给提示用。 */
   fun clear(): String {
     synchronized(lock) {
-      val dir = root ?: return "缓存目录未就绪"
-      val all = dir.listFiles() ?: return "缓存目录未就绪"
+      val dir = root ?: return GeneratedStrings.t("缓存目录未就绪")
+      val all = dir.listFiles() ?: return GeneratedStrings.t("缓存目录未就绪")
       var bytes = 0L
       var count = 0
       for (d in all) {
@@ -291,7 +291,7 @@ object PluginCache {
       }
       dir.mkdirs()
       resetStats()
-      return "已清空 $count 个条目（${mb(bytes)}）"
+      return GeneratedStrings.t("已清空 $count 个条目（${mb(bytes)}）")
     }
   }
 

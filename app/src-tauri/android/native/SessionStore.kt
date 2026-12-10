@@ -79,7 +79,7 @@ object SessionStore {
 
   /** 按目录名清一台电脑的会话副本；水印也一起撤掉。 */
   fun clearDir(dirName: String): String {
-    if (dirName.isBlank()) return "没有机器标识，未清空"
+    if (dirName.isBlank()) return GeneratedStrings.t("没有机器标识，未清空")
     synchronized(ioLock) {
       root?.let { File(it, dirName).deleteRecursively() }
       watermarks.keys.toList()
@@ -87,7 +87,7 @@ object SessionStore {
         .forEach { watermarks.remove(it) }
     }
     LineRelay.note("cache cleared $dirName")
-    return "已清空「$dirName」的会话数据"
+    return GeneratedStrings.t("已清空「$dirName」的会话数据")
   }
 
   /** 命中就返回与网络同形状的回包；读坏即删，交给调用方走网络。 */
@@ -166,13 +166,13 @@ object SessionStore {
 
   /** 删电脑时连正文一起清。这里只按机器键删，不碰其它电脑的副本。 */
   fun clearServer(id: String): String {
-    if (id.isEmpty()) return "没有机器标识，未清空"
+    if (id.isEmpty()) return GeneratedStrings.t("没有机器标识，未清空")
     synchronized(ioLock) {
       root?.let { File(it, safe(id)).deleteRecursively() }
       watermarks.keys.toList().filter { it.startsWith(id + "/") }.forEach { watermarks.remove(it) }
     }
     LineRelay.note("cache cleared ${short(id)}")
-    return "已清空「$id」的会话数据"
+    return GeneratedStrings.t("已清空「$id」的会话数据")
   }
 
   private fun clearSession(machine: String, sessionId: String) {

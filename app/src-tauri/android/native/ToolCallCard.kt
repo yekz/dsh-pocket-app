@@ -10,10 +10,10 @@ import java.util.Locale
  * 未收录的枚举原样返回，避免翻译层吞掉新状态。
  */
 internal fun statusLabel(status: String): String = when (status.lowercase(Locale.ROOT)) {
-  "done", "completed", "complete" -> "已完成"
-  "active", "in_progress", "working", "running" -> "进行中"
-  "blocked" -> "受阻"
-  "pending" -> "待办"
+  "done", "completed", "complete" -> GeneratedStrings.t("已完成")
+  "active", "in_progress", "working", "running" -> GeneratedStrings.t("进行中")
+  "blocked" -> GeneratedStrings.t("受阻")
+  "pending" -> GeneratedStrings.t("待办")
   else -> status
 }
 
@@ -22,9 +22,9 @@ internal fun toolErrorText(error: String): String {
   val raw = error.trim()
   if (raw.isEmpty()) return ""
   val text = when {
-    raw.contains("invalid id", ignoreCase = true) || raw.contains("Invalid input", ignoreCase = true) -> "讨论 id 无效"
-    raw.contains("timeout", ignoreCase = true) -> "调用超时"
-    raw.contains("not found", ignoreCase = true) -> "目标不存在"
+    raw.contains("invalid id", ignoreCase = true) || raw.contains("Invalid input", ignoreCase = true) -> GeneratedStrings.t("讨论 id 无效")
+    raw.contains("timeout", ignoreCase = true) -> GeneratedStrings.t("调用超时")
+    raw.contains("not found", ignoreCase = true) -> GeneratedStrings.t("目标不存在")
     else -> raw
   }
   return if (text.length > 80) text.take(79) + "…" else text
@@ -36,15 +36,15 @@ internal fun toolErrorText(error: String): String {
  */
 internal fun agentLabel(raw: String): String {
   val name = raw.trim()
-  if (name.isEmpty()) return "子代理"
+  if (name.isEmpty()) return GeneratedStrings.t("子代理")
   return when (name.lowercase(Locale.ROOT)) {
-    "lead", "root", "root agent" -> "主代理"
-    "agent-1", "agent1", "subagent-1" -> "子代理一"
-    "agent-2", "agent2", "subagent-2" -> "子代理二"
-    "agent-3", "agent3", "subagent-3" -> "子代理三"
-    "agent-4", "agent4", "subagent-4" -> "子代理四"
-    "reviewer", "checker", "verifier" -> "审查代理"
-    "worker", "helper" -> "执行代理"
+    "lead", "root", "root agent" -> GeneratedStrings.t("主代理")
+    "agent-1", "agent1", "subagent-1" -> GeneratedStrings.t("子代理一")
+    "agent-2", "agent2", "subagent-2" -> GeneratedStrings.t("子代理二")
+    "agent-3", "agent3", "subagent-3" -> GeneratedStrings.t("子代理三")
+    "agent-4", "agent4", "subagent-4" -> GeneratedStrings.t("子代理四")
+    "reviewer", "checker", "verifier" -> GeneratedStrings.t("审查代理")
+    "worker", "helper" -> GeneratedStrings.t("执行代理")
     else -> name
   }
 }
@@ -291,7 +291,7 @@ internal object ToolCallCard {
     val parsed = parseTimeline(args, if (createTree) "" else output, fallbackTitle)
     if (!createTree) return parsed
     // 新建树只有标题，没有任务行、完成率与调用时刻。单独一类，交给自己的卡壳画。
-    return parsed.copy(tasks = emptyList(), summary = "任务树", kind = ToolCardKind.TREE_CREATE)
+    return parsed.copy(tasks = emptyList(), summary = GeneratedStrings.t("任务树"), kind = ToolCardKind.TREE_CREATE)
   }
 
   /**
@@ -306,21 +306,21 @@ internal object ToolCallCard {
     val message = str(argObj, "message").ifEmpty { str(argObj, "text") }
       .ifEmpty { str(outObj, "message") }
     val result = output.trim().lineSequence().firstOrNull { it.isNotBlank() }.orEmpty()
-    val failed = result.contains("失败") || result.contains("error", ignoreCase = true) ||
+    val failed = result.contains(GeneratedStrings.t("失败")) || result.contains("error", ignoreCase = true) ||
       result.contains("failed", ignoreCase = true)
     val statusText = when {
-      result.isEmpty() -> "消息发送中"
-      failed -> "消息未送达"
+      result.isEmpty() -> GeneratedStrings.t("消息发送中")
+      failed -> GeneratedStrings.t("消息未送达")
       result.length <= 16 -> result
-      else -> "消息已送达"
+      else -> GeneratedStrings.t("消息已送达")
     }
     val status = when (statusText) {
-      "消息发送中" -> "active"
-      "消息未送达" -> "pending"
+      GeneratedStrings.t("消息发送中") -> "active"
+      GeneratedStrings.t("消息未送达") -> "pending"
       else -> "done"
     }
     val row = ToolCallRow(
-      title = agentLabel(agent.ifEmpty { "子代理" }),
+      title = agentLabel(agent.ifEmpty { GeneratedStrings.t("子代理") }),
       status = status,
       priority = "",
       note = message,
@@ -366,15 +366,15 @@ internal object ToolCallCard {
       val q = questions.optJSONObject(i) ?: continue
       val title = str(q, "question").ifEmpty { str(q, "header") }.ifEmpty { fallbackTitle }
       val selected = selectedById[str(q, "id")].orEmpty()
-      val statusText = if (answered) "已回答" else "待回答"
+      val statusText = if (answered) GeneratedStrings.t("已回答") else GeneratedStrings.t("待回答")
       rows.add(ToolCallRow(
         title = title,
         status = if (answered) "done" else "pending",
         priority = "",
         note = when {
-          !answered -> "等待你的答复"
+          !answered -> GeneratedStrings.t("等待你的答复")
           selected.isEmpty() -> statusText
-          else -> "已选：$selected"
+          else -> GeneratedStrings.t("已选：$selected")
         },
         statusText = statusText,
         badgeText = statusText,
@@ -396,13 +396,13 @@ internal object ToolCallCard {
         val file = files.optJSONObject(i) ?: continue
         val path = str(file, "path")
         val note = str(file, "description").ifEmpty { str(file, "url") }
-        rows.putIfAbsent(path, ToolCallRow(path.ifEmpty { "文件" }, "done", "", note))
+        rows.putIfAbsent(path, ToolCallRow(path.ifEmpty { GeneratedStrings.t("文件") }, "done", "", note))
       }
     }
     val list = rows.values.toList()
     return ToolCallCardData(
       fallbackTitle,
-      if (list.isEmpty()) "工具调用" else "${list.size} 份",
+      if (list.isEmpty()) GeneratedStrings.t("工具调用") else GeneratedStrings.t("${list.size} 份"),
       list,
       true,
       ToolCardKind.DELIVER,
@@ -434,7 +434,7 @@ internal object ToolCallCard {
     val title = objective.ifEmpty { fallbackTitle }
     val row = ToolCallRow(title, status, "", note)
     return ToolCallCardData(fallbackTitle,
-      if (phase.isEmpty()) "目标" else statusLabel(phase), listOf(row), true, ToolCardKind.GOAL)
+      if (phase.isEmpty()) GeneratedStrings.t("目标") else statusLabel(phase), listOf(row), true, ToolCardKind.GOAL)
   }
 
   /**
@@ -483,7 +483,7 @@ internal object ToolCallCard {
     val code = marks.isNotEmpty() || text.contains('\n') || text.length > 160
     return ToolCallCardData(
       heading = fallbackTitle,
-      summary = if (failed) singleLine(body) else if (target.isEmpty()) "终端" else "· $target",
+      summary = if (failed) singleLine(body) else if (target.isEmpty()) GeneratedStrings.t("终端") else "· $target",
       tasks = emptyList(),
       hasData = true,
       kind = ToolCardKind.PTY,
@@ -513,7 +513,7 @@ internal object ToolCallCard {
   private fun lineWindow(value: String): String {
     val match = Regex("""^(\d+)-(\d+) of (\d+)$""").find(value.trim()) ?: return "lines: $value"
     val (from, to, total) = match.destructured
-    return "第 $from-$to 行，共 $total 行"
+    return GeneratedStrings.t("第 $from-$to 行，共 $total 行")
   }
 
   /** 参数里没有 id 时从结果首句取：`started background job pty-…`、`closed terminal session pty-1`。 */
@@ -575,7 +575,7 @@ internal object ToolCallCard {
     val list = rows.values.toList()
     return ToolCallCardData(
       fallbackTitle,
-      if (list.isEmpty()) "工具调用" else "${list.count { it.status == "active" }} 在跑 · ${list.size} 个",
+      if (list.isEmpty()) GeneratedStrings.t("工具调用") else GeneratedStrings.t("${list.count { it.status == "active" }} 在跑 · ${list.size} 个"),
       list,
       true,
       ToolCardKind.JOB,
@@ -588,8 +588,8 @@ internal object ToolCallCard {
     addTasks(rows, subagentRows(output))
     if (rows.isEmpty()) addTasks(rows, subagentRows(args))
     val list = rows.values.toList()
-    val summary = if (list.isEmpty()) "工具调用"
-      else "${list.count { it.status == "active" }} 在跑 · ${list.size} 位"
+    val summary = if (list.isEmpty()) GeneratedStrings.t("工具调用")
+      else GeneratedStrings.t("${list.count { it.status == "active" }} 在跑 · ${list.size} 位")
     return ToolCallCardData(fallbackTitle, summary, list, true, ToolCardKind.SUBAGENT)
   }
 
@@ -679,7 +679,7 @@ internal object ToolCallCard {
     val summary = buildString {
       if (tasks.isNotEmpty()) append("${done}/${tasks.size}")
       if (treeId.isNotEmpty()) append(if (isNotEmpty()) " · " else "").append(treeId)
-      if (isEmpty()) append("工具调用")
+      if (isEmpty()) append(GeneratedStrings.t("工具调用"))
     }
     // 命中工具名就画卡：即使形状认不出，也比把原始 JSON 摊在聊天里可读。
     return ToolCallCardData(heading, summary, tasks.values.toList(), true, ToolCardKind.TIMELINE, treeId,

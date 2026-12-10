@@ -109,7 +109,7 @@ object ReadRender {
     val collapsed = total > SHOW_LINES
     for (index in parsed.lines.indices) {
       if (collapsed && index == HEAD_LINES) {
-        muted(out, palette, "… 其余 " + (total - HEAD_LINES - TAIL_LINES) + " 行\n")
+        muted(out, palette, GeneratedStrings.t("… 其余 ") + (total - HEAD_LINES - TAIL_LINES) + GeneratedStrings.t(" 行\n"))
         continue
       }
       if (collapsed && index >= HEAD_LINES && index < total - TAIL_LINES) continue

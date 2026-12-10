@@ -92,15 +92,15 @@ class CrashView(private val activity: android.app.Activity, private val shell: S
     back.setOnClickListener { shell.closeCrashes() }
     bar.addView(back)
 
-    title.text = "崩溃记录"
+    title.text = GeneratedStrings.t("崩溃记录")
     title.textSize = 16f
     title.typeface = android.graphics.Typeface.DEFAULT_BOLD
     title.setTextColor(p.ink)
     bar.addView(title, LinearLayout.LayoutParams(0, ViewGroup.LayoutParams.WRAP_CONTENT, 1f))
 
-    bar.addView(action("刷新") { reload() })
-    bar.addView(action("复制") { copy() })
-    bar.addView(action("清空") {
+    bar.addView(action(GeneratedStrings.t("刷新")) { reload() })
+    bar.addView(action(GeneratedStrings.t("复制")) { copy() })
+    bar.addView(action(GeneratedStrings.t("清空")) {
       shell.flash(CrashLog.clear())
       reload()
     })
@@ -123,15 +123,15 @@ class CrashView(private val activity: android.app.Activity, private val shell: S
     // 异常退出提示放最前面：系统杀进程 / SIGSEGV 没有堆栈，这条线索最容易被漏掉。
     val abnormal = ExitTracker.lastAbnormalInfo()
     if (abnormal.isNotBlank()) {
-      parts += "上次异常退出\n$abnormal\n原因看下面的崩溃记录与诊断日志。系统杀进程或原生崩溃可能没有堆栈。"
+      parts += GeneratedStrings.t("上次异常退出\n$abnormal\n原因看下面的崩溃记录与诊断日志。系统杀进程或原生崩溃可能没有堆栈。")
     }
     val timeline = ExitTracker.timeline()
     if (timeline.isNotBlank()) {
-      parts += "退出时间线\n$timeline"
+      parts += GeneratedStrings.t("退出时间线\n$timeline")
     }
     val crash = CrashLog.read()
     parts += if (crash.isBlank()) {
-      "没有崩溃记录。\n\n这里只收未捕获异常与 Rust panic；进程被系统直接杀掉不会留下记录。"
+      GeneratedStrings.t("没有崩溃记录。\n\n这里只收未捕获异常与 Rust panic；进程被系统直接杀掉不会留下记录。")
     } else {
       crash
     }
@@ -143,10 +143,10 @@ class CrashView(private val activity: android.app.Activity, private val shell: S
     val cm = activity.getSystemService(Context.CLIPBOARD_SERVICE) as ClipboardManager
     val text = shownText.ifBlank { CrashLog.read() }
     if (text.isBlank()) {
-      shell.flash("没有可复制的内容")
+      shell.flash(GeneratedStrings.t("没有可复制的内容"))
       return
     }
-    cm.setPrimaryClip(ClipData.newPlainText("崩溃记录", text))
-    shell.flash("已复制")
+    cm.setPrimaryClip(ClipData.newPlainText(GeneratedStrings.t("崩溃记录"), text))
+    shell.flash(GeneratedStrings.t("已复制"))
   }
 }

@@ -62,11 +62,11 @@ internal class SessionNoticeDialog(
 
     // 状态行：状态词在前，相对时间靠右。12sp，不抢问题的视觉主位。
     val (statusText, statusColor) = when (kind) {
-      NoticeKind.ASK -> "需要你回答" to p.clayText
-      NoticeKind.PLAN -> "计划待确认" to p.clayText
-      NoticeKind.APPROVAL -> "等待审批" to p.clayText
-      NoticeKind.DONE -> "任务已完成" to p.done
-      NoticeKind.ERROR -> "任务失败" to p.blocked
+      NoticeKind.ASK -> GeneratedStrings.t("需要你回答") to p.clayText
+      NoticeKind.PLAN -> GeneratedStrings.t("计划待确认") to p.clayText
+      NoticeKind.APPROVAL -> GeneratedStrings.t("等待审批") to p.clayText
+      NoticeKind.DONE -> GeneratedStrings.t("任务已完成") to p.done
+      NoticeKind.ERROR -> GeneratedStrings.t("任务失败") to p.blocked
     }
     val head = LinearLayout(activity).apply {
       orientation = LinearLayout.HORIZONTAL
@@ -109,9 +109,9 @@ internal class SessionNoticeDialog(
     // 问题区：唯一视觉焦点。16sp 粗体，限高后自己滚，按钮永远留在屏内。
     val bodyText = when (kind) {
       NoticeKind.ASK, NoticeKind.PLAN, NoticeKind.APPROVAL ->
-        session.waiting.ifBlank { "它停下来等你的答复。" }
-      NoticeKind.DONE -> "跑完了，结果还没看过。"
-      NoticeKind.ERROR -> session.error.ifBlank { "上一轮任务没有跑完。" }
+        session.waiting.ifBlank { GeneratedStrings.t("它停下来等你的答复。") }
+      NoticeKind.DONE -> GeneratedStrings.t("跑完了，结果还没看过。")
+      NoticeKind.ERROR -> session.error.ifBlank { GeneratedStrings.t("上一轮任务没有跑完。") }
     }
     // TextView 自带 maxHeight 与 ScrollingMovementMethod，跟 IO 段同一套限高滚动。
     box.addView(
@@ -130,15 +130,15 @@ internal class SessionNoticeDialog(
 
     // 动作区：次操作是忽略，主操作说清动作本身。
     val primaryLabel = when (kind) {
-      NoticeKind.ASK -> "去回答"
-      NoticeKind.PLAN -> "去确认"
-      NoticeKind.APPROVAL -> "去处理"
-      NoticeKind.DONE -> "看结果"
-      NoticeKind.ERROR -> "查看详情"
+      NoticeKind.ASK -> GeneratedStrings.t("去回答")
+      NoticeKind.PLAN -> GeneratedStrings.t("去确认")
+      NoticeKind.APPROVAL -> GeneratedStrings.t("去处理")
+      NoticeKind.DONE -> GeneratedStrings.t("看结果")
+      NoticeKind.ERROR -> GeneratedStrings.t("查看详情")
     }
     val bar = DialogStyle.actionBar(activity)
     bar.addView(
-      DialogStyle.button(activity, "忽略", p.ink2, bold = false) { dismiss() }.apply {
+      DialogStyle.button(activity, GeneratedStrings.t("忽略"), p.ink2, bold = false) { dismiss() }.apply {
         minimumHeight = dp(48f)
       },
     )
@@ -171,11 +171,11 @@ internal class SessionNoticeDialog(
   private fun relativeTime(ts: Long): String {
     if (ts <= 0L) return ""
     val minutes = (System.currentTimeMillis() - ts) / 60_000L
-    if (minutes <= 0L) return "刚刚"
-    if (minutes < 60L) return "$minutes 分钟前"
+    if (minutes <= 0L) return GeneratedStrings.t("刚刚")
+    if (minutes < 60L) return GeneratedStrings.t("$minutes 分钟前")
     val hours = minutes / 60L
-    if (hours < 24L) return "$hours 小时前"
-    return "${hours / 24L} 天前"
+    if (hours < 24L) return GeneratedStrings.t("$hours 小时前")
+    return GeneratedStrings.t("${hours / 24L} 天前")
   }
 
   private fun dp(value: Float): Int = Theme.dp(activity, value)

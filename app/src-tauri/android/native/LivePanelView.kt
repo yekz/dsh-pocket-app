@@ -197,8 +197,8 @@ class LivePanelView(private val activity: Activity, private val shell: ShellActi
 
   /** 五段都空时只剩这一张卡：给一句话，不留一块空底。 */
   private fun blankCard(): View {
-    val card = card("这一刻没有清单", "")
-    card.body.addView(empty("时间线、任务、目标、子代理、共享任务都还没有"))
+    val card = card(GeneratedStrings.t("这一刻没有清单"), "")
+    card.body.addView(empty(GeneratedStrings.t("时间线、任务、目标、子代理、共享任务都还没有")))
     return card.root
   }
 
@@ -278,9 +278,9 @@ class LivePanelView(private val activity: Activity, private val shell: ShellActi
         },
       )
     }
-    tab("任务 ${viewed.completed}/${viewed.total}", 0)
-    tab("报告 ${tl.reports.size}", 1)
-    if (tl.trees.size > 1) tab("树 ${tl.trees.size}", 2)
+    tab(GeneratedStrings.t("任务 ${viewed.completed}/${viewed.total}"), 0)
+    tab(GeneratedStrings.t("报告 ${tl.reports.size}"), 1)
+    if (tl.trees.size > 1) tab(GeneratedStrings.t("树 ${tl.trees.size}"), 2)
     return box
   }
 
@@ -293,7 +293,7 @@ class LivePanelView(private val activity: Activity, private val shell: ShellActi
     val tl = viewedTimeline(snapshot)
     // 数量已经在页签上，卡头只留树名：切到非活动树时也能看出在看哪一组。
     val note = tl.activeTreeTitle
-    val card = card("时间线", note, headExtra = timelineSwitcher())
+    val card = card(GeneratedStrings.t("时间线"), note, headExtra = timelineSwitcher())
     val bar = SegmentBar(activity).colors(p.done, p.clay, p.lineStrong, p.blocked)
     if (tl.segments.isNotEmpty()) bar.setSegments(tl.segments)
     else bar.setCounts(tl.total, tl.completed, tl.inProgress)
@@ -305,7 +305,7 @@ class LivePanelView(private val activity: Activity, private val shell: ShellActi
       },
     )
     if (tl.items.isEmpty() && tl.nodes.isEmpty()) {
-      card.body.addView(empty("活动树还没有叶子任务"))
+      card.body.addView(empty(GeneratedStrings.t("活动树还没有叶子任务")))
       return card.root
     }
     if (tl.nodes.isNotEmpty()) {
@@ -469,7 +469,7 @@ class LivePanelView(private val activity: Activity, private val shell: ShellActi
    */
   private fun treeListCard(snapshot: LiveSnapshot): View {
     val trees = snapshot.timeline.trees
-    val card = card("时间线", "切换查看", headExtra = timelineSwitcher())
+    val card = card(GeneratedStrings.t("时间线"), GeneratedStrings.t("切换查看"), headExtra = timelineSwitcher())
     for (tree in trees) {
       val row = LinearLayout(activity).apply {
         orientation = LinearLayout.HORIZONTAL
@@ -497,7 +497,7 @@ class LivePanelView(private val activity: Activity, private val shell: ShellActi
       )
       label.addView(
         Theme.text(activity, 10f, p.faint, Theme.Face.MONO).apply {
-          text = "${tree.completed}/${tree.total}" + if (tree.active) " · 活动" else ""
+          text = "${tree.completed}/${tree.total}" + if (tree.active) GeneratedStrings.t(" · 活动") else ""
         },
         LinearLayout.LayoutParams(ViewGroup.LayoutParams.MATCH_PARENT, ViewGroup.LayoutParams.WRAP_CONTENT).apply {
           topMargin = dp(2f)
@@ -526,11 +526,11 @@ class LivePanelView(private val activity: Activity, private val shell: ShellActi
   private fun reportCard(snapshot: LiveSnapshot): View {
     val reports = snapshot.timeline.reports
     val card = if (reports.isEmpty()) {
-      card("时间线", "", headExtra = timelineSwitcher()).also {
-        it.body.addView(empty("这段时间还没有报告"))
+      card(GeneratedStrings.t("时间线"), "", headExtra = timelineSwitcher()).also {
+        it.body.addView(empty(GeneratedStrings.t("这段时间还没有报告")))
       }
     } else {
-      card("时间线", "最近 ${hhmm(reports.first().end)}", headExtra = timelineSwitcher())
+      card(GeneratedStrings.t("时间线"), GeneratedStrings.t("最近 ${hhmm(reports.first().end)}"), headExtra = timelineSwitcher())
     }
     for (report in reports) {
       val row = LinearLayout(activity).apply {
@@ -548,7 +548,7 @@ class LivePanelView(private val activity: Activity, private val shell: ShellActi
       val span = if (report.start > 0 && report.end > report.start) {
         "${hhmm(report.start)}–${hhmm(report.end)}"
       } else hhmm(report.end)
-      val source = if (report.source == "no-activity") "空闲" else "工具 ${report.toolCount}"
+      val source = if (report.source == "no-activity") GeneratedStrings.t("空闲") else GeneratedStrings.t("工具 ${report.toolCount}")
       body.addView(
         Theme.text(activity, 10f, p.faint, Theme.Face.MONO).apply { text = "$span · $source" },
         LinearLayout.LayoutParams(ViewGroup.LayoutParams.MATCH_PARENT, ViewGroup.LayoutParams.WRAP_CONTENT),
@@ -575,17 +575,17 @@ class LivePanelView(private val activity: Activity, private val shell: ShellActi
   private fun tasksCard(snapshot: LiveSnapshot): View {
     val pending = (snapshot.todoTotal - snapshot.todoCompleted - snapshot.todoInProgress).coerceAtLeast(0)
     val note = if (snapshot.todoTotal <= 0) "" else buildString {
-      if (snapshot.todoCompleted > 0) append("${snapshot.todoCompleted} 完成")
+      if (snapshot.todoCompleted > 0) append(GeneratedStrings.t("${snapshot.todoCompleted} 完成"))
       if (snapshot.todoInProgress > 0) {
         if (isNotEmpty()) append(" · ")
-        append("${snapshot.todoInProgress} 进行")
+        append(GeneratedStrings.t("${snapshot.todoInProgress} 进行"))
       }
       if (pending > 0) {
         if (isNotEmpty()) append(" · ")
-        append("$pending 待")
+        append(GeneratedStrings.t("$pending 待"))
       }
     }
-    val card = card("任务", note)
+    val card = card(GeneratedStrings.t("任务"), note)
     if (snapshot.todoTotal > 0) {
       // 与底栏上沿同一个画法：完成格绿、进行中陶土、其余留轨。
       val bar = SegmentBar(activity).colors(p.done, p.clay, p.lineStrong, p.blocked)
@@ -600,7 +600,7 @@ class LivePanelView(private val activity: Activity, private val shell: ShellActi
       )
     }
     if (snapshot.todos.isEmpty()) {
-      card.body.addView(empty("没有任务"))
+      card.body.addView(empty(GeneratedStrings.t("没有任务")))
       return card.root
     }
     for (item in snapshot.todos) {
@@ -628,26 +628,26 @@ class LivePanelView(private val activity: Activity, private val shell: ShellActi
       if (done) paintFlags = paintFlags or Paint.STRIKE_THRU_TEXT_FLAG
     }
     row.addView(tx, LinearLayout.LayoutParams(0, ViewGroup.LayoutParams.WRAP_CONTENT, 1f))
-    if (now) row.addView(side("进行中", hot = true), sideLp())
+    if (now) row.addView(side(GeneratedStrings.t("进行中"), hot = true), sideLp())
     return row
   }
 
   private fun goalCard(snapshot: LiveSnapshot): View {
     val goal = snapshot.goal
     if (goal == null) {
-      val card = card("进行中的目标", "")
-      card.body.addView(empty("没有进行中的目标"))
+      val card = card(GeneratedStrings.t("进行中的目标"), "")
+      card.body.addView(empty(GeneratedStrings.t("没有进行中的目标")))
       return card.root
     }
     val title = when (goal.phase) {
-      "paused" -> "已暂停的目标"
-      "blocked" -> "受阻的目标"
-      "complete" -> "已完成的目标"
-      else -> "进行中的目标"
+      "paused" -> GeneratedStrings.t("已暂停的目标")
+      "blocked" -> GeneratedStrings.t("受阻的目标")
+      "complete" -> GeneratedStrings.t("已完成的目标")
+      else -> GeneratedStrings.t("进行中的目标")
     }
     // 卡头一行塞下「状态 · 更新于 · 轮次」。窄屏先让轮次缩，标题与状态绝不截。
-    val updated = if (goal.updatedAt > 0) "更新于 ${hhmm(goal.updatedAt)}" else "更新时间未上报"
-    val rounds = if (goal.maxRounds > 0) "第 ${goal.roundsStarted}/${goal.maxRounds} 轮" else "${goal.roundsStarted} 轮"
+    val updated = if (goal.updatedAt > 0) GeneratedStrings.t("更新于 ${hhmm(goal.updatedAt)}") else GeneratedStrings.t("更新时间未上报")
+    val rounds = if (goal.maxRounds > 0) GeneratedStrings.t("第 ${goal.roundsStarted}/${goal.maxRounds} 轮") else GeneratedStrings.t("${goal.roundsStarted} 轮")
     val note = "${phaseText(goal.phase)} · $updated · $rounds"
     val card = card(title, note, noteTight = true)
     // 正文默认 3 行折叠，点一下展开全文，再点收回。展开态存字段，3 秒重建不丢。
@@ -669,7 +669,7 @@ class LivePanelView(private val activity: Activity, private val shell: ShellActi
     if (goal.blockedReason.isNotEmpty()) {
       card.body.addView(
         Theme.text(activity, 10f, p.clay, Theme.Face.MONO).apply {
-          text = "等：${goal.blockedReason.take(60)}"
+          text = GeneratedStrings.t("等：${goal.blockedReason.take(60)}")
           maxLines = 1
           ellipsize = TextUtils.TruncateAt.END
         },
@@ -682,11 +682,11 @@ class LivePanelView(private val activity: Activity, private val shell: ShellActi
   }
 
   private fun teamCard(snapshot: LiveSnapshot): View {
-    val note = "${snapshot.agentTotal} 位 · ${snapshot.agentRunning} 在跑"
-    val card = card("智能体团队", note)
+    val note = GeneratedStrings.t("${snapshot.agentTotal} 位 · ${snapshot.agentRunning} 在跑")
+    val card = card(GeneratedStrings.t("智能体团队"), note)
     val members = snapshot.agents
     if (members.isEmpty()) {
-      card.body.addView(empty("没有子代理"))
+      card.body.addView(empty(GeneratedStrings.t("没有子代理")))
       return card.root
     }
     // 默认只画在跑的；没有在跑的取列表前 4 位。点卡身切全员/回默认。
@@ -698,10 +698,10 @@ class LivePanelView(private val activity: Activity, private val shell: ShellActi
     // 两列格子把名字挤成两行，token 数再占一行，一列排下来比时间线还长。
     for (member in shown) card.body.addView(agentRow(member))
     if (shown.isEmpty()) {
-      card.body.addView(empty("当前没有在跑的子代理"))
+      card.body.addView(empty(GeneratedStrings.t("当前没有在跑的子代理")))
     }
     if (members.size > shown.size) {
-      card.body.addView(empty(if (teamShowAll) "点卡片收起" else "还有 ${members.size - shown.size} 位 · 点卡片看全部"))
+      card.body.addView(empty(if (teamShowAll) GeneratedStrings.t("点卡片收起") else GeneratedStrings.t("还有 ${members.size - shown.size} 位 · 点卡片看全部")))
     }
     return card.root
   }
@@ -741,15 +741,15 @@ class LivePanelView(private val activity: Activity, private val shell: ShellActi
     if (tokens == null) return ""
     val wan = Math.round(tokens / 10_000.0 * 10) / 10.0
     val shown = if (wan % 1.0 == 0.0) wan.toLong().toString() else wan.toString()
-    return shown + "万"
+    return shown + GeneratedStrings.t("万")
   }
 
   private fun teamTasksCard(snapshot: LiveSnapshot): View {
     val team = snapshot.team
-    val note = "${team.total} 条 · ${team.open} 未完成"
-    val card = card("共享任务", note)
+    val note = GeneratedStrings.t("${team.total} 条 · ${team.open} 未完成")
+    val card = card(GeneratedStrings.t("共享任务"), note)
     if (team.tasks.isEmpty()) {
-      card.body.addView(empty("没有共享任务"))
+      card.body.addView(empty(GeneratedStrings.t("没有共享任务")))
       return card.root
     }
     for (task in team.tasks) {
@@ -788,10 +788,10 @@ class LivePanelView(private val activity: Activity, private val shell: ShellActi
     // 已完成不再写行尾状态：绿点 + 删除线已经一眼可辨，重复文字是噪音。
     val label = when {
       done -> ""
-      now -> task.ownerName.ifEmpty { "进行中" }
-      blocked -> "等 ${task.blockedBy} 个前置"
-      task.ready -> "就绪"
-      else -> "待处理"
+      now -> task.ownerName.ifEmpty { GeneratedStrings.t("进行中") }
+      blocked -> GeneratedStrings.t("等 ${task.blockedBy} 个前置")
+      task.ready -> GeneratedStrings.t("就绪")
+      else -> GeneratedStrings.t("待处理")
     }
     if (label.isNotEmpty()) row.addView(side(label, hot = now), sideLp())
     return row
@@ -950,10 +950,10 @@ class LivePanelView(private val activity: Activity, private val shell: ShellActi
   }
 
   private fun phaseText(phase: String): String = when (phase) {
-    "paused" -> "已暂停"
-    "blocked" -> "受阻"
-    "complete" -> "已完成"
-    else -> "进行中"
+    "paused" -> GeneratedStrings.t("已暂停")
+    "blocked" -> GeneratedStrings.t("受阻")
+    "complete" -> GeneratedStrings.t("已完成")
+    else -> GeneratedStrings.t("进行中")
   }
 
   private fun hhmm(at: Long): String {
@@ -968,13 +968,13 @@ class LivePanelView(private val activity: Activity, private val shell: ShellActi
    * 读不到就写「时长未知」，不拿存在时长假充运行时长。
    */
   private fun elapsed(activeMs: Long?): String {
-    if (activeMs == null || activeMs < 0) return "时长未知"
+    if (activeMs == null || activeMs < 0) return GeneratedStrings.t("时长未知")
     val mins = activeMs / 60_000L
     val hours = mins / 60
     val rest = mins % 60
     return when {
-      hours > 0 -> if (rest > 0) "${hours} 小时 ${rest} 分钟" else "${hours} 小时"
-      else -> "${mins} 分钟"
+      hours > 0 -> if (rest > 0) GeneratedStrings.t("${hours} 小时 ${rest} 分钟") else GeneratedStrings.t("${hours} 小时")
+      else -> GeneratedStrings.t("${mins} 分钟")
     }
   }
 

@@ -96,7 +96,7 @@ class NativeShell(
       CrashLog.record(thread.name, error)
       try {
         LineRelay.note(
-          "未捕获异常 ${thread.name}: ${error.javaClass.name}: ${error.message}\n" +
+          GeneratedStrings.t("未捕获异常 ${thread.name}: ${error.javaClass.name}: ${error.message}\n") +
             error.stackTraceToString().take(2000)
         )
       } catch (_: Throwable) {
@@ -123,12 +123,12 @@ class NativeShell(
     if (port <= 0) {
       // 起不来就别装作起来了：面板要能写出原因，否则「页面为什么开在真实线路上」无从查。
       relayPort = 0
-      relayNote = "中继起不来：${LineRelay.errorText().ifEmpty { "端口不可用" }}"
+      relayNote = GeneratedStrings.t("中继起不来：${LineRelay.errorText().ifEmpty { "端口不可用" }}")
       return
     }
     // 端口不固定就等于换了 origin，WebView 的 HTTP 缓存整片作废：首屏要重拉十几 MB
     // 插件 bundle。这里只有一件事要做——把原因记下来，别让「今天怎么这么慢」无从查。
-    if (!LineRelay.steady()) flash("中继端口被占用，本次缓存不复用")
+    if (!LineRelay.steady()) flash(GeneratedStrings.t("中继端口被占用，本次缓存不复用"))
     val body = JSONObject().put("port", port)
     NativeShellBridge.submit("shell.lineRelayPort", body.toString())
       .whenComplete { raw, err ->
@@ -136,7 +136,7 @@ class NativeShell(
         // 只有 Rust 回 {"port":N} 才算送到；回错误说明这一趟丢了，必须再排一次。
         if (err != null || text.contains("\"error\"")) {
           relayPort = 0
-          relayNote = "端口没送到：${text.take(80).ifEmpty { err?.message ?: "未知错误" }}"
+          relayNote = GeneratedStrings.t("端口没送到：${text.take(80).ifEmpty { err?.message ?: "未知错误" }}")
           scheduleBridgeRetry()
           return@whenComplete
         }
@@ -732,7 +732,7 @@ class NativeShell(
       if (err != null) {
         activity.runOnUiThread {
           if (seq != openSeq) return@runOnUiThread
-          flash("打不开这条会话：${err.message ?: "未知错误"}")
+          flash(GeneratedStrings.t("打不开这条会话：${err.message ?: "未知错误"}"))
         }
         return@whenComplete
       }
@@ -741,7 +741,7 @@ class NativeShell(
       if (script.isEmpty()) {
         activity.runOnUiThread {
           if (seq != openSeq) return@runOnUiThread
-          flash("打不开这条会话：没拿到页面脚本")
+          flash(GeneratedStrings.t("打不开这条会话：没拿到页面脚本"))
         }
         return@whenComplete
       }
@@ -1119,14 +1119,14 @@ class NativeShell(
       val text = raw ?: ""
       val failure = when {
         err != null -> err.message ?: err.javaClass.simpleName
-        text.isEmpty() -> "桥没有返回内容"
+        text.isEmpty() -> GeneratedStrings.t("桥没有返回内容")
         else -> errorOf(text) ?: ""
       }
       val parsed = if (failure.isEmpty()) SessionParser.parseSessions(text) else SessionSnapshot()
       activity.runOnUiThread {
         if (seq != sessionsSeq) return@runOnUiThread
         // 空快照只是「这一刻还没读到」，不是失败。等待文案由 sessionsNote 现算。
-        sessionLoadError = if (failure.isNotEmpty()) "读取失败：$failure" else ""
+        sessionLoadError = if (failure.isNotEmpty()) GeneratedStrings.t("读取失败：$failure") else ""
         snapshot = parsed
         // 主动拉取这条路也要回灌：推送与拉取只到一份时，按钮不能停在旧态。
         chatView?.syncRunning(sessionRow(currentSessionId))
@@ -1214,8 +1214,8 @@ class NativeShell(
 
   /** 本次打开的流量结论：0 次请求说明这一页压根没经过中继，别谎报「命中缓存」。 */
   private fun trafficSummary(): String {
-    if (LineRelay.trafficRequests() == 0) return "本页没有经过中继的请求"
-    return "经中继 " + LineRelay.trafficText() + " · " + PluginCache.summary()
+    if (LineRelay.trafficRequests() == 0) return GeneratedStrings.t("本页没有经过中继的请求")
+    return GeneratedStrings.t("经中继 ") + LineRelay.trafficText() + " · " + PluginCache.summary()
   }
 
   private fun nameOfServer(serverId: String): String {
@@ -1405,7 +1405,7 @@ class NativeShell(
       val key = SessionKey(currentServerId, sessionId)
       val reason = when {
         err != null -> err.message ?: err.javaClass.simpleName
-        reply == null || reply.body.isEmpty() -> "桥没有返回内容"
+        reply == null || reply.body.isEmpty() -> GeneratedStrings.t("桥没有返回内容")
         else -> ""
       }
       // 失败必须写进状态机：静默 return 会让浮窗继续画上一会话的数字。
@@ -1420,7 +1420,7 @@ class NativeShell(
       if (snapshot == null) {
         liveSnapshot = null
         liveSnapshotSessionId = ""
-        store.dispatch(StateIntent.DomainFailed(gen, key, "live", "读数解析失败", eventSeq))
+        store.dispatch(StateIntent.DomainFailed(gen, key, "live", GeneratedStrings.t("读数解析失败"), eventSeq))
         return@whenComplete
       }
       store.dispatch(StateIntent.DomainReady(gen, key, "live", snapshot, eventSeq))
@@ -1545,8 +1545,8 @@ class NativeShell(
     val start = readingStart[r?.id ?: id] ?: sessionReadStartedAt
     val at = if (start > 0L) start else System.currentTimeMillis()
     val sec = ((System.currentTimeMillis() - at).coerceAtLeast(0L) / 1000L).coerceAtMost(599L)
-    if (r == null || r.label.isEmpty()) return "正在读取会话…（已 ${sec} 秒）"
-    return "正在读取 ${r.name.ifBlank { r.id }}（${r.label} ${r.index}/${r.total}，已 ${sec} 秒）"
+    if (r == null || r.label.isEmpty()) return GeneratedStrings.t("正在读取会话…（已 ${sec} 秒）")
+    return GeneratedStrings.t("正在读取 ${r.name.ifBlank { r.id }}（${r.label} ${r.index}/${r.total}，已 ${sec} 秒）")
   }
 
   /** 收到一条逐线进度：新的一轮（index=1）给那台机器重置起点，done 帧撤掉它。 */
@@ -1685,7 +1685,7 @@ class NativeShell(
     NativeShellBridge.submit("shell.openSession", body).whenComplete { raw, err ->
       if (seq != openSeq) return@whenComplete
       val text = raw ?: ""
-      val why = if (err != null) (err.message ?: "打不开这条会话") else errorOf(text)
+      val why = if (err != null) (err.message ?: GeneratedStrings.t("打不开这条会话")) else errorOf(text)
       if (why != null) {
         // 连电脑都没找到这类失败根本走不到导航，进度层收不到任何 stage；
         // 不在这里把结论写出来，用户只会看到遮罩一闪而过。
@@ -1732,7 +1732,7 @@ class NativeShell(
     LineRelay.resetTraffic()
     // 换电脑就等于换一份页面：不清缓存，取回来的还是上一台留下的 HTML，
     // 里面的插件 rev 属于上一台，页面会报「HTML did not preload」。
-    if (crossMachine) openProgress?.begin(nameOfServer(serverId), "新建会话")
+    if (crossMachine) openProgress?.begin(nameOfServer(serverId), GeneratedStrings.t("新建会话"))
     val body = JSONObject()
       .put("serverId", serverId)
       .put("workspaceId", workspaceId)
@@ -1740,7 +1740,7 @@ class NativeShell(
       .toString()
     NativeShellBridge.submit("shell.newSession", body).whenComplete { raw, err ->
       val text = raw ?: ""
-      val why = if (err != null) (err.message ?: "新建会话失败") else errorOf(text)
+      val why = if (err != null) (err.message ?: GeneratedStrings.t("新建会话失败")) else errorOf(text)
       if (why != null) {
         activity.runOnUiThread { openProgress?.fail(why) }
         activity.runOnUiThread { flash(why) }
@@ -1974,7 +1974,7 @@ class NativeShell(
     NativeShellBridge.submit("shell.openExternal", body).whenComplete { raw, err ->
       val text = raw ?: ""
       if (err != null || errorOf(text) != null) {
-        activity.runOnUiThread { flash("打不开这个链接") }
+        activity.runOnUiThread { flash(GeneratedStrings.t("打不开这个链接")) }
       }
     }
   }
@@ -1992,9 +1992,9 @@ class NativeShell(
       val intent = Intent(Intent.ACTION_VIEW, Uri.parse(url)).apply {
         addFlags(Intent.FLAG_ACTIVITY_NEW_TASK)
       }
-      activity.startActivity(Intent.createChooser(intent, "选择浏览器打开更新链接"))
+      activity.startActivity(Intent.createChooser(intent, GeneratedStrings.t("选择浏览器打开更新链接")))
     } catch (_: Throwable) {
-      flash("打不开这个链接")
+      flash(GeneratedStrings.t("打不开这个链接"))
     }
   }
 
@@ -2009,22 +2009,22 @@ class NativeShell(
   override fun downloadArtifact(url: String, name: String) {
     if (url.isEmpty()) return
     val dm = activity.getSystemService(Context.DOWNLOAD_SERVICE) as? android.app.DownloadManager ?: run {
-      flash("下载服务不可用")
+      flash(GeneratedStrings.t("下载服务不可用"))
       return
     }
     val safe = name.substringAfterLast('/').replace(Regex("[\\/:*?\"<>|]"), "_")
       .ifBlank { "artifact" }
     val req = android.app.DownloadManager.Request(Uri.parse(url))
       .setTitle(safe)
-      .setDescription("会话产物")
+      .setDescription(GeneratedStrings.t("会话产物"))
       .setNotificationVisibility(android.app.DownloadManager.Request.VISIBILITY_VISIBLE_NOTIFY_COMPLETED)
       .setDestinationInExternalPublicDir(android.os.Environment.DIRECTORY_DOWNLOADS, safe)
     try {
       dm.enqueue(req)
-      flash("已开始下载：$safe")
+      flash(GeneratedStrings.t("已开始下载：$safe"))
       android.util.Log.d("DshPocket", "[artifact] 下载入队：$safe")
     } catch (e: Throwable) {
-      flash("下载失败：${e.message ?: "未知错误"}")
+      flash(GeneratedStrings.t("下载失败：${e.message ?: "未知错误"}"))
     }
   }
 
@@ -2051,7 +2051,7 @@ class NativeShell(
     if (path.isEmpty()) return
     val port = relayPort
     if (port <= 0) {
-      flash("线路还没就绪，稍后再点")
+      flash(GeneratedStrings.t("线路还没就绪，稍后再点"))
       return
     }
     val display = name.ifBlank { path.substringAfterLast('/').substringAfterLast('\\') }
@@ -2089,9 +2089,9 @@ class NativeShell(
     val params = JSONObject().put("serverId", serverId).put("path", path).put("name", name).toString()
     NativeShellBridge.submit("shell.fetchFile", params).whenComplete { raw, err ->
       val text = if (err != null) {
-        JSONObject().put("ok", false).put("error", err.message ?: "拉取失败").toString()
+        JSONObject().put("ok", false).put("error", err.message ?: GeneratedStrings.t("拉取失败")).toString()
       } else {
-        raw ?: JSONObject().put("ok", false).put("error", "空回包").toString()
+        raw ?: JSONObject().put("ok", false).put("error", GeneratedStrings.t("空回包")).toString()
       }
       val obj = runCatching { JSONObject(text) }.getOrNull()
       if (obj?.optBoolean("ok") == true) {
@@ -2110,9 +2110,9 @@ class NativeShell(
       .put("sessionId", sessionId).put("seq", seq).put("index", index).toString()
     NativeShellBridge.submit("shell.fetchDiff", params).whenComplete { raw, err ->
       val text = if (err != null) {
-        JSONObject().put("ok", false).put("error", err.message ?: "取 diff 失败").toString()
+        JSONObject().put("ok", false).put("error", err.message ?: GeneratedStrings.t("取 diff 失败")).toString()
       } else {
-        raw ?: JSONObject().put("ok", false).put("error", "空回包").toString()
+        raw ?: JSONObject().put("ok", false).put("error", GeneratedStrings.t("空回包")).toString()
       }
       done(text)
     }
@@ -2125,7 +2125,7 @@ class NativeShell(
     fetchFile(machine, path, name) { raw ->
       val obj = runCatching { JSONObject(raw) }.getOrNull()
       if (obj?.optBoolean("ok") != true) {
-        activity.runOnUiThread { flash("打不开文件：${obj?.optString("error", "拉取失败") ?: "拉取失败"}") }
+        activity.runOnUiThread { flash(GeneratedStrings.t("打不开文件：${obj?.optString("error", "拉取失败") ?: "拉取失败"}")) }
         return@fetchFile
       }
       val hasDiff = gitScope.isNotEmpty() || (sessionId.isNotEmpty() && seq.isNotEmpty() && index.isNotEmpty())
@@ -2147,7 +2147,7 @@ class NativeShell(
   override fun showCodeViewer(name: String, path: String, diff: String) {
     closeCodeViewer()
     val text = CodeViewCache.read(path) ?: run {
-      flash("读取本地文件失败：本地副本不存在")
+      flash(GeneratedStrings.t("读取本地文件失败：本地副本不存在"))
       return
     }
     val viewer = CodeViewerView(activity, { closeCodeViewer() }) { url ->
@@ -2156,7 +2156,7 @@ class NativeShell(
         || lower.startsWith("mailto:") || lower.startsWith("tel:")) {
         openExternal(url)
       } else {
-        flash("这个链接打不开：" + url)
+        flash(GeneratedStrings.t("这个链接打不开：") + url)
       }
     }
     viewer.load(name, text, diff)
@@ -2195,17 +2195,17 @@ class NativeShell(
     NativeShellBridge.submit("shell.checkUpdate").whenComplete { raw, err ->
       val text = raw ?: ""
       val result = when {
-        err != null -> UpdateDialog.UpdateResult(false, error = reasonOf(err.message ?: "桥接失败"))
+        err != null -> UpdateDialog.UpdateResult(false, error = reasonOf(err.message ?: GeneratedStrings.t("桥接失败")))
         errorOf(text) != null -> UpdateDialog.UpdateResult(false, error = reasonOf(text))
         else -> {
           val root = runCatching { org.json.JSONObject(text) }.getOrNull()
           if (root == null || !root.optBoolean("ok", false)) {
-            val why = root?.optString("error", "").orEmpty().ifEmpty { "更新清单没有返回" }
+            val why = root?.optString("error", "").orEmpty().ifEmpty { GeneratedStrings.t("更新清单没有返回") }
             UpdateDialog.UpdateResult(false, error = why)
           } else {
             val info = parseUpdate(text)
             if (info == null) {
-              UpdateDialog.UpdateResult(false, error = "更新清单缺少版本信息")
+              UpdateDialog.UpdateResult(false, error = GeneratedStrings.t("更新清单缺少版本信息"))
             } else if (compareVersion(info.latest, bootstrap.version) > 0 && info.url.isNotBlank()) {
               // 有新版本但清单里没有安卓包：静默当作没更新，不弹「发现新版本」框。
               UpdateDialog.UpdateResult(true, info = info)
@@ -2232,7 +2232,7 @@ class NativeShell(
    */
   fun notifySet(serverId: String, on: Boolean, done: (Boolean) -> Unit) {
     if (serverId.isEmpty()) {
-      flash("先挑一台在线的电脑")
+      flash(GeneratedStrings.t("先挑一台在线的电脑"))
       return
     }
     val body = JSONObject()
@@ -2244,7 +2244,7 @@ class NativeShell(
       val ok = err == null && errorOf(text) == null
       activity.runOnUiThread {
         if (!ok) {
-          flash(if (err != null) (err.message ?: "改不动这台电脑的通知开关") else reasonOf(text))
+          flash(if (err != null) (err.message ?: GeneratedStrings.t("改不动这台电脑的通知开关")) else reasonOf(text))
         }
         done(ok && text.contains("\"notify\":true"))
       }
@@ -2258,7 +2258,7 @@ class NativeShell(
    */
   fun notifySetKind(serverId: String, kind: String, on: Boolean, done: (Boolean) -> Unit) {
     if (serverId.isEmpty()) {
-      flash("先挑一台在线的电脑")
+      flash(GeneratedStrings.t("先挑一台在线的电脑"))
       return
     }
     val body = JSONObject()
@@ -2271,7 +2271,7 @@ class NativeShell(
       val ok = err == null && errorOf(text) == null
       activity.runOnUiThread {
         if (!ok) {
-          flash(if (err != null) (err.message ?: "改不动这台电脑的通知开关") else reasonOf(text))
+          flash(if (err != null) (err.message ?: GeneratedStrings.t("改不动这台电脑的通知开关")) else reasonOf(text))
         }
         // Rust 桥回 {"on": true/false}；用 opt 读，回包还没升级时不至于误判成关。
         val applied = Json.bool(Json.parseObject(text), "on", on)
@@ -2330,7 +2330,7 @@ class NativeShell(
     NativeShellBridge.submit("shell.viewMode", body).whenComplete { raw, err ->
       val text = raw ?: ""
       if (err != null || errorOf(text) != null) {
-        activity.runOnUiThread { flash("切换模式失败") }
+        activity.runOnUiThread { flash(GeneratedStrings.t("切换模式失败")) }
         return@whenComplete
       }
       val root = try { JSONObject(text) } catch (e: Throwable) { null } ?: run {
@@ -2402,7 +2402,7 @@ class NativeShell(
    */
   override fun setLandscape(on: Boolean) {
     val target = activity as? MainActivity ?: run {
-      flash("这个宿主不支持切换方向")
+      flash(GeneratedStrings.t("这个宿主不支持切换方向"))
       return
     }
     target.setLandscape(on)
@@ -2536,7 +2536,7 @@ class NativeShell(
     }
     android.util.Log.d(
       "DshPocket",
-      "rail: setMargin 请求 left=$left right=$right width=$targetWidth 当前 width=${start.width} 窗口宽=$windowW",
+      GeneratedStrings.t("rail: setMargin 请求 left=$left right=$right width=$targetWidth 当前 width=${start.width} 窗口宽=$windowW"),
     )
     // 只看 layoutParams 里的宽度会踩到旧值：宿主回填过宽度之后这个值一直「等于目标」，
     // 真正的 wv.width 却还是错的，于是永远进不来。改成对一次实宽。
@@ -2553,7 +2553,7 @@ class NativeShell(
       val cur = wv.layoutParams as? ViewGroup.MarginLayoutParams
       android.util.Log.d(
         "DshPocket",
-        "rail: 应用后 left=${cur?.leftMargin} width=${cur?.width} wv宽=${wv.width} 视口宽=$windowW",
+        GeneratedStrings.t("rail: 应用后 left=${cur?.leftMargin} width=${cur?.width} wv宽=${wv.width} 视口宽=$windowW"),
       )
       return
     }
@@ -3228,7 +3228,7 @@ class NativeShell(
     val text = Json.str(o, "text")
     val overlay = openProgress ?: return
     if (stage == "fail") {
-      overlay.fail(text.ifEmpty { "打不开这条会话" })
+      overlay.fail(text.ifEmpty { GeneratedStrings.t("打不开这条会话") })
       return
     }
     if (stage == STAGE_NAVIGATE) {
@@ -3236,8 +3236,8 @@ class NativeShell(
       // 中继没启用时页面会开在真实线路上：这件事必须当场说出来，否则
       // 「缓存不命中、每次重下十几秒」看起来像缓存坏了。
       if (relayPort <= 0) {
-        val why = relayNote.ifEmpty { "端口没到 Rust" }
-        overlay.stage(stage, text.ifEmpty { stage } + " · 中继未启用（" + why + "）")
+        val why = relayNote.ifEmpty { GeneratedStrings.t("端口没到 Rust") }
+        overlay.stage(stage, text.ifEmpty { stage } + GeneratedStrings.t(" · 中继未启用（") + why + "）")
         return
       }
     }
