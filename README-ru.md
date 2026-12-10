@@ -37,6 +37,9 @@
 - **Разделённый экран и обзор сеансов.** На рабочем столе каждый компьютер получает нативное дочернее окно, которое можно тянуть и изменять. Одним нажатием все активные сеансы раскладываются в автоматическую сетку.
 - **Адресная книга для нескольких компьютеров.** Каждый компьютер хранит до трёх линий: локальная сеть, ретранслятор и Tailcat. У каждой свой пароль и задержка. Локальная сеть идёт первой, и клиент автоматически возвращается к ней дома.
 - **Нативная оболочка Android.** Верхняя панель, ящик, настройки и страница чата — Kotlin View. Пять типов уведомлений имеют отдельные переключатели и каналы, включая экран блокировки.
+- **Переключение между нативным и веб-режимом в один клик.** Один и тот же сеанс переключается между нативными представлениями и веб-страницей. Карточки инструментов и прогресс удобны в нативном режиме. Полная страница и расширения доступны в веб-режиме.
+- **Приложение не собирает данные пользователей.** В нём нет трекинга, аналитики и телеметрии. Сеансы, адресная книга и пароли доступа хранятся только на вашем телефоне и компьютере. Удалённый доступ идёт только через настроенную локальную сеть, ваш собственный ретранслятор или прямое соединение Tailcat.
+- **Несколько компьютеров в одном месте.** В адресную книгу можно добавить любое количество компьютеров. Каждый компьютер хранит свои линии, пароль доступа и список рабочих пространств. При переключении не нужно сканировать код повторно. Сеансы, прогресс и входы к файлам переключаются вместе.
 
 ## Скриншоты
 
@@ -45,17 +48,15 @@
 <table>
 <tr>
 <td><img src="docs/assets/screenshots/mobile-task-tree.webp" alt="Дерево задач" width="180"><br>Дерево задач и прогресс цели</td>
-<td><img src="docs/assets/screenshots/mobile-i18n-migration.jpg" alt="Локализация" width="180"><br>Локализация и diff кода</td>
+<td><img src="docs/assets/screenshots/mobile-code-diff.jpg" alt="diff кода" width="180"><br>Подсветка diff кода</td>
 <td><img src="docs/assets/screenshots/mobile-credits-status.jpg" alt="Кредиты и квота" width="180"><br>Квота OpenCode и кредиты</td>
-<td><img src="docs/assets/screenshots/mobile-diff.webp" alt="diff" width="180"><br>diff файла и результаты</td>
-<td><img src="docs/assets/screenshots/mobile-unread.webp" alt="Непрочитано" width="180"><br>Состояние непрочитанного сеанса</td>
+<td><img src="docs/assets/screenshots/mobile-web-mode.jpg" alt="Сеансы в веб-режиме" width="180"><br>Веб-режим</td>
 </tr>
 <tr>
-<td><img src="docs/assets/screenshots/mobile-repo-audit.webp" alt="Аудит" width="180"><br>Аудит документации нескольких репозиториев</td>
-<td><img src="docs/assets/screenshots/mobile-context-stats.webp" alt="Статистика" width="180"><br>Статистика контекста и сеанса</td>
-<td><img src="docs/assets/screenshots/mobile-model-picker.webp" alt="Модель" width="180"><br>Выбор модели</td>
+<td><img src="docs/assets/screenshots/mobile-diff.webp" alt="diff" width="180"><br>diff файла и результаты</td>
+<td><img src="docs/assets/screenshots/mobile-web-design.jpg" alt="Доска нескольких машин в веб-режиме" width="180"><br>Веб-режим: доска</td>
+<td><img src="docs/assets/screenshots/mobile-web-diff.jpg" alt="git diff в веб-режиме" width="180"><br>Веб-режим: diff</td>
 <td><img src="docs/assets/screenshots/mobile-workspaces.webp" alt="Рабочие пространства" width="180"><br>Ящик рабочих пространств и смена компьютера</td>
-<td><img src="docs/assets/screenshots/mobile-theme-colors.webp" alt="Цвета темы" width="180"><br>Выбор цвета темы</td>
 </tr>
 </table>
 

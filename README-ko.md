@@ -37,6 +37,9 @@ DSH의 완전한 세션 흐름을 다시 만들었습니다. 파일 읽기와 �
 - **분할 화면과 세션 개요.** 데스크톱에서 각 컴퓨터는 끌어서 크기를 조절할 수 있는 네이티브 자식 창입니다. 한 번의 클릭으로 모든 실행 중 세션을 자동 그리드에 배치합니다.
 - **여러 컴퓨터 주소록.** 각 컴퓨터는 최대 3개 회선을 가집니다. 내부망, 릴레이, Tailcat입니다. 각각 암호와 지연 시간이 있습니다. 내부망을 우선하며 집에 돌아오면 자동으로 되돌아갑니다.
 - **Android 네이티브 셸.** 상단 막대, 서랍, 설정, 채팅 페이지는 Kotlin View입니다. 다섯 가지 알림 유형에 각각 스위치와 채널이 있으며 잠금 화면에도 표시할 수 있습니다.
+- **네이티브 모드와 웹 모드 원클릭 전환.** 같은 세션을 네이티브 뷰와 웹 페이지 사이에서 전환합니다. 도구 카드와 진행 상황은 네이티브에서, 전체 페이지와 확장 기능은 웹에서 봅니다.
+- **사용자 데이터를 전혀 수집하지 않습니다.** 이 앱에는 추적, 분석, 텔레메트리가 없습니다. 세션, 주소록, 액세스 비밀번호는 휴대폰과 컴퓨터에만 저장됩니다. 원격 액세스는 설정한 LAN, 직접 구축한 릴레이, Tailcat 직접 연결만 사용합니다.
+- **여러 컴퓨터를 한 곳에서 관리.** 주소록에 원하는 수만큼 컴퓨터를 추가할 수 있습니다. 각 컴퓨터는 회선, 액세스 비밀번호, 작업 공간 목록을 따로 보관합니다. 컴퓨터를 바꿀 때 다시 스캔할 필요가 없습니다. 세션, 진행 상황, 파일 진입점도 함께 전환됩니다.
 
 ## 스크린샷
 
@@ -45,17 +48,15 @@ DSH의 완전한 세션 흐름을 다시 만들었습니다. 파일 읽기와 �
 <table>
 <tr>
 <td><img src="docs/assets/screenshots/mobile-task-tree.webp" alt="작업 트리" width="180"><br>작업 트리와 목표 진행</td>
-<td><img src="docs/assets/screenshots/mobile-i18n-migration.jpg" alt="국제화" width="180"><br>국제화와 코드 diff</td>
+<td><img src="docs/assets/screenshots/mobile-code-diff.jpg" alt="코드 diff" width="180"><br>코드 diff 강조</td>
 <td><img src="docs/assets/screenshots/mobile-credits-status.jpg" alt="크레딧과 할당량" width="180"><br>OpenCode 할당량과 크레딧</td>
-<td><img src="docs/assets/screenshots/mobile-diff.webp" alt="diff" width="180"><br>파일 diff와 산출물</td>
-<td><img src="docs/assets/screenshots/mobile-unread.webp" alt="읽지 않음" width="180"><br>읽지 않은 세션 상태</td>
+<td><img src="docs/assets/screenshots/mobile-web-mode.jpg" alt="웹 모드 세션 흐름" width="180"><br>웹 모드</td>
 </tr>
 <tr>
-<td><img src="docs/assets/screenshots/mobile-repo-audit.webp" alt="감사" width="180"><br>여러 저장소 문서 감사</td>
-<td><img src="docs/assets/screenshots/mobile-context-stats.webp" alt="통계" width="180"><br>컨텍스트와 세션 통계</td>
-<td><img src="docs/assets/screenshots/mobile-model-picker.webp" alt="모델" width="180"><br>모델 선택기</td>
+<td><img src="docs/assets/screenshots/mobile-diff.webp" alt="diff" width="180"><br>파일 diff와 산출물</td>
+<td><img src="docs/assets/screenshots/mobile-web-design.jpg" alt="웹 모드 다중 컴퓨터 디자인 보드" width="180"><br>웹 모드 디자인 보드</td>
+<td><img src="docs/assets/screenshots/mobile-web-diff.jpg" alt="웹 모드 git diff" width="180"><br>웹 모드 diff</td>
 <td><img src="docs/assets/screenshots/mobile-workspaces.webp" alt="작업 공간" width="180"><br>작업 공간 서랍과 컴퓨터 전환</td>
-<td><img src="docs/assets/screenshots/mobile-theme-colors.webp" alt="테마 색상" width="180"><br>테마 색상 선택기</td>
 </tr>
 </table>
 

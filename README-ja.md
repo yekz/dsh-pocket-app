@@ -37,6 +37,9 @@ DSH の完全なセッションフローを作り直しました。ファイル�
 - **分割画面とセッション概要。** デスクトップでは、各マシンがドラッグとリサイズができるネイティブ子ウィンドウになります。ワンクリックですべての実行中セッションを自動グリッドに並べます。
 - **複数マシンのアドレス帳。** 各マシンは最大 3 本の回線を持ちます。内网、リレー、Tailcat です。それぞれにパスワードとレイテンシがあります。内网を優先し、帰宅すると自動で切り戻ります。
 - **Android ネイティブシェル。** トップバー、ドロワー、設定、チャットページは Kotlin View です。5 種類の通知に個別のスイッチとチャンネルがあり、ロック画面にも表示できます。
+- **ネイティブモードとウェブモードをワンクリックで切替。** 同じセッションをネイティブ View とウェブページの間で切替えます。ツールカードと進捗はネイティブで、完全なページと拡張機能はウェブで見ます。
+- **ユーザーデータは一切収集しません。** 本 App にはトラッキング、解析、テレメトリがありません。セッション、アドレス帳、アクセスパスワードはスマートフォンとコンピューター内だけに保存されます。リモートアクセスは設定した LAN、自分で用意したリレー、Tailcat ダイレクト接続だけを通ります。
+- **多台のコンピューターを一か所で管理。** アドレス帳には任意の数のコンピューターを追加できます。各コンピューターは回線、アクセスパスワード、ワークスペース一覧を個別に保持します。切り替え時に再スキャンは不要です。セッション、進捗、ファイルの入口も一緒に切り替わります。
 
 ## スクリーンショット
 
@@ -45,17 +48,15 @@ DSH の完全なセッションフローを作り直しました。ファイル�
 <table>
 <tr>
 <td><img src="docs/assets/screenshots/mobile-task-tree.webp" alt="タスクツリー" width="180"><br>タスクツリーと目標の進捗</td>
-<td><img src="docs/assets/screenshots/mobile-i18n-migration.jpg" alt="国際化" width="180"><br>国際化とコード diff</td>
+<td><img src="docs/assets/screenshots/mobile-code-diff.jpg" alt="コード diff" width="180"><br>コード diff ハイライト</td>
 <td><img src="docs/assets/screenshots/mobile-credits-status.jpg" alt="クレジットと割り当て" width="180"><br>OpenCode 割り当てとクレジット</td>
-<td><img src="docs/assets/screenshots/mobile-diff.webp" alt="diff" width="180"><br>ファイル diff と成果物</td>
-<td><img src="docs/assets/screenshots/mobile-unread.webp" alt="未読" width="180"><br>未読セッションの状態</td>
+<td><img src="docs/assets/screenshots/mobile-web-mode.jpg" alt="ウェブモードのセッション" width="180"><br>ウェブモード</td>
 </tr>
 <tr>
-<td><img src="docs/assets/screenshots/mobile-repo-audit.webp" alt="監査" width="180"><br>複数リポジトリのドキュメント監査</td>
-<td><img src="docs/assets/screenshots/mobile-context-stats.webp" alt="統計" width="180"><br>コンテキストとセッションの統計</td>
-<td><img src="docs/assets/screenshots/mobile-model-picker.webp" alt="モデル" width="180"><br>モデル選択</td>
+<td><img src="docs/assets/screenshots/mobile-diff.webp" alt="diff" width="180"><br>ファイル diff と成果物</td>
+<td><img src="docs/assets/screenshots/mobile-web-design.jpg" alt="ウェブモードの複数マシン設計台" width="180"><br>ウェブモード設計台</td>
+<td><img src="docs/assets/screenshots/mobile-web-diff.jpg" alt="ウェブモードの git diff" width="180"><br>ウェブモード diff</td>
 <td><img src="docs/assets/screenshots/mobile-workspaces.webp" alt="ワークスペース" width="180"><br>ワークスペースドロワーとマシン切替</td>
-<td><img src="docs/assets/screenshots/mobile-theme-colors.webp" alt="テーマ色" width="180"><br>テーマカラーピッカー</td>
 </tr>
 </table>
 

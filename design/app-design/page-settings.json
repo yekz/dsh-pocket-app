@@ -1,0 +1,29 @@
+{
+  "screens": {
+    "add-server.html": {
+      "original": {
+        "kind": "app",
+        "size": "390x844"
+      }
+    },
+    "settings.html": {
+      "original": {
+        "kind": "app",
+        "size": "390x844"
+      }
+    },
+    "notify.html": {
+      "original": {
+        "kind": "app",
+        "size": "390x844"
+      }
+    },
+    "logs.html": {
+      "original": {
+        "kind": "app",
+        "size": "390x844"
+      }
+    }
+  },
+  "format": "dsh-design-studio/page-settings@1"
+}

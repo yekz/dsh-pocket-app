@@ -37,6 +37,9 @@ Chaque session en cours affiche sa progression globale dans l'aperçu et le tiro
 - - **Écran partagé et aperçu de la session.** Sur le bureau, chaque machine dispose d'une fenêtre enfant native que vous pouvez faire glisser et redimensionner. Un clic présente chaque session en cours sous forme de grille automatique.
 - - **Carnet d'adresses multi-machines.** Chaque machine conserve jusqu'à trois lignes : LAN, relais et Tailcat, chacune avec son propre mot de passe et sa propre latence. Le réseau local passe en premier et le client revient automatiquement lorsque vous rentrez chez vous.
 - - **Shell Android natif.** La barre supérieure, le tiroir, les paramètres et la page de discussion sont des vues Kotlin. Cinq types de notifications disposent de commutateurs et de canaux distincts, y compris sur l'écran de verrouillage.
+- **One-click native and web mode switch.** Switch the same session between native views and the web page. Use native mode for tool cards and progress. Use web mode for the full page and extensions.
+- **No user data collection.** This app has no tracking, analytics, or telemetry. Sessions, addresses, and access passwords stay on your phone and computer. Remote access only uses the LAN, your own relay, or a direct Tailcat connection that you configure.
+- **Manage many machines in one place.** Add as many computers as you need to the address book. Each computer keeps its own lines, access password, and workspace list. Switch computers without scanning again. Sessions, progress, and file entries switch with it.
 
 ## ## Captures d'écran
 
@@ -45,17 +48,15 @@ Chaque session en cours affiche sa progression globale dans l'aperçu et le tiro
 <table>
 <tr>
 <td><img src="docs/assets/screenshots/mobile-task-tree.webp" alt="Task tree" width="180"><br>Task tree and goal progress</td>
-<td><img src="docs/assets/screenshots/mobile-i18n-migration.jpg" alt="i18n migration" width="180"><br>i18n migration and code diff</td>
+<td><img src="docs/assets/screenshots/mobile-code-diff.jpg" alt="Code diff" width="180"><br>Code diff highlight</td>
 <td><img src="docs/assets/screenshots/mobile-credits-status.jpg" alt="Credits and quota" width="180"><br>OpenCode quota and credits</td>
-<td><img src="docs/assets/screenshots/mobile-diff.webp" alt="Diff" width="180"><br>File diff and deliverables</td>
-<td><img src="docs/assets/screenshots/mobile-unread.webp" alt="Unread" width="180"><br>Unread session state</td>
+<td><img src="docs/assets/screenshots/mobile-web-mode.jpg" alt="Web mode session flow" width="180"><br>Web mode</td>
 </tr>
 <tr>
-<td><img src="docs/assets/screenshots/mobile-repo-audit.webp" alt="Repository audit" width="180"><br>Cross-repository document audit</td>
-<td><img src="docs/assets/screenshots/mobile-context-stats.webp" alt="Context stats" width="180"><br>Context and session stats</td>
-<td><img src="docs/assets/screenshots/mobile-model-picker.webp" alt="Model picker" width="180"><br>Model picker</td>
+<td><img src="docs/assets/screenshots/mobile-diff.webp" alt="Diff" width="180"><br>File diff and deliverables</td>
+<td><img src="docs/assets/screenshots/mobile-web-design.jpg" alt="Web mode multi-machine design board" width="180"><br>Web mode design board</td>
+<td><img src="docs/assets/screenshots/mobile-web-diff.jpg" alt="Web mode git diff" width="180"><br>Web mode diff</td>
 <td><img src="docs/assets/screenshots/mobile-workspaces.webp" alt="Workspace drawer" width="180"><br>Workspace drawer and machine switch</td>
-<td><img src="docs/assets/screenshots/mobile-theme-colors.webp" alt="Theme colors" width="180"><br>Theme color picker</td>
 </tr>
 </table>
 

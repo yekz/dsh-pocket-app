@@ -37,6 +37,9 @@
 - **多机分屏与会话全览。** 桌面端把每台电脑各放进一格原生子窗口，横向排开，边界可拖。一键把所有进行中的会话铺成自动网格。
 - **多电脑地址簿。** 一台电脑最多三条线路：内网、中转、Tailcat，各自带访问密码与延迟读数。内网优先，回家自动切回。
 - **安卓原生壳。** 顶栏、抽屉、设置、聊天页用 Kotlin View 绘制。五类通知各有开关与独立渠道，锁屏也能收到。
+- **一键切换原生模式与网页模式。** 同一会话在原生 View 与网页之间随时切换。原生看工具卡与进度，网页看完整页面与扩展能力。
+- **不收集任何用户数据。** 本 App 没有埋点、统计或遥测。会话内容、地址簿与访问密码只存在你的手机和电脑上。远程访问只走你配置的局域网、自建中转或 Tailcat 直连。
+- **多台机器，一处管理。** 地址簿可添加任意多台电脑。每台电脑独立保存线路、访问密码与工作区列表。切换电脑不用重新扫码，会话、进度与文件入口跟着一起切。
 
 ## 截图
 
@@ -45,17 +48,15 @@
 <table>
 <tr>
 <td><img src="docs/assets/screenshots/mobile-task-tree.webp" alt="任务树" width="180"><br>任务树与目标进度</td>
-<td><img src="docs/assets/screenshots/mobile-i18n-migration.jpg" alt="国际化与代码差异" width="180"><br>国际化迁移与代码 diff</td>
+<td><img src="docs/assets/screenshots/mobile-code-diff.jpg" alt="代码 diff 高亮" width="180"><br>代码 diff 高亮</td>
 <td><img src="docs/assets/screenshots/mobile-credits-status.jpg" alt="积分与额度" width="180"><br>OpenCode 额度与积分汇总</td>
-<td><img src="docs/assets/screenshots/mobile-diff.webp" alt="差异统计" width="180"><br>文件差异与交付文件</td>
-<td><img src="docs/assets/screenshots/mobile-unread.webp" alt="未读状态" width="180"><br>会话未读状态</td>
+<td><img src="docs/assets/screenshots/mobile-web-mode.jpg" alt="网页模式会话流" width="180"><br>网页模式</td>
 </tr>
 <tr>
-<td><img src="docs/assets/screenshots/mobile-repo-audit.webp" alt="仓库核查" width="180"><br>四仓文档核查</td>
-<td><img src="docs/assets/screenshots/mobile-context-stats.webp" alt="上下文统计" width="180"><br>上下文与会话统计</td>
-<td><img src="docs/assets/screenshots/mobile-model-picker.webp" alt="模型选择" width="180"><br>模型选择</td>
+<td><img src="docs/assets/screenshots/mobile-diff.webp" alt="差异统计" width="180"><br>文件差异与交付文件</td>
+<td><img src="docs/assets/screenshots/mobile-web-design.jpg" alt="网页模式多机设计台" width="180"><br>网页模式设计台</td>
+<td><img src="docs/assets/screenshots/mobile-web-diff.jpg" alt="网页模式 git 差异" width="180"><br>网页模式差异</td>
 <td><img src="docs/assets/screenshots/mobile-workspaces.webp" alt="工作区抽屉" width="180"><br>工作区抽屉与多机切换</td>
-<td><img src="docs/assets/screenshots/mobile-theme-colors.webp" alt="主题色" width="180"><br>主题色选择</td>
 </tr>
 </table>
 
