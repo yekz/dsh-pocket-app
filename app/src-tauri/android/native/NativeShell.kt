@@ -242,12 +242,111 @@ class NativeShell(
     activity.runOnUiThread { topBar?.setBusy(busy) }
   }
 
+  /** 本地写入留一条 DSH_DEBUG 帧，脚本可读到权威数据到达前的即时状态。 */
+  private fun logDebugLocal(kind: String, id: String, extra: String) {
+    val running = snapshot.servers.sumOf { server -> server.workspaces.sumOf { ws -> ws.sessions.count { it.running } } }
+    val total = snapshot.servers.sumOf { server -> server.workspaces.sumOf { ws -> ws.sessions.size } }
+    val payload = org.json.JSONObject()
+      .put("scope", "localUpdate")
+      .put("kind", kind)
+      .put("id", id)
+      .put("extra", extra)
+      .put("runningSessions", running)
+      .put("totalSessions", total)
+      .put("hasLocalNew", localNewSessionId.isNotEmpty())
+    android.util.Log.d("DSH_DEBUG", payload.toString())
+  }
+
+  /** 本地事件直接改当前会话行：running / 更新时间先上屏，不等插件往返。 */
+  override fun setLocalSessionRunning(running: Boolean) {
+    val sid = currentSessionId
+    if (sid.isEmpty()) return
+    val now = System.currentTimeMillis()
+    snapshot = snapshot.copy(
+      servers = snapshot.servers.map { server ->
+        if (server.id != currentServerId) {
+          server
+        } else {
+          server.copy(
+            workspaces = server.workspaces.map { ws ->
+              ws.copy(
+                sessions = ws.sessions.map { row ->
+                  if (row.id != sid) row else row.copy(
+                    running = running,
+                    blank = false,
+                    updatedAt = maxOf(row.updatedAt, now),
+                    promptAt = if (row.promptAt == 0L) now else row.promptAt,
+                    turnAt = if (running && row.turnAt == 0L) now else row.turnAt,
+                  )
+                }
+              )
+            }
+          )
+        }
+      }
+    )
+    trackEngaged(snapshot)
+    logDebugLocal("running", sid, running.toString())
+    chatView?.syncRunning(sessionRow(sid))
+    drawer?.render(snapshot)
+    renderAllBars()
+    shadowView?.render()
+  }
+
+  /** 插入一条本地进行中行。新建会话还没有权威 id 时用临时 id，避免用户看着空白等同步。 */
+  private fun insertLocalNewSession(serverId: String, workspaceId: String, title: String): String {
+    val id = localNewPrefix + System.currentTimeMillis()
+    localNewSessionId = id
+    localNewWorkspaceId = workspaceId
+    val now = System.currentTimeMillis()
+    val row = SessionRow(
+      id = id, title = title, running = true, blank = false,
+      updatedAt = now, promptAt = now, turnAt = now,
+    )
+    snapshot = snapshot.copy(servers = snapshot.servers.map { server ->
+      if (server.id != serverId) server else {
+        val workspaces = server.workspaces.map { ws ->
+          if (ws.id != workspaceId && ws.path != workspaceId) ws else ws.copy(sessions = ws.sessions + row)
+        }
+        val next = if (workspaces.any { it.id == workspaceId || it.path == workspaceId }) workspaces
+        else workspaces + WorkspaceRow(id = workspaceId, sessions = listOf(row))
+        server.copy(workspaces = next)
+      }
+    })
+    trackEngaged(snapshot)
+    logDebugLocal("newSession", id, workspaceId)
+    drawer?.render(snapshot)
+    renderAllBars()
+    shadowView?.render()
+    return id
+  }
+
+  /** 权威数据到达就撤掉临时行；按整份快照或目标工作区的 patch 收敛。 */
+  private fun dropLocalNew(next: SessionSnapshot, workspaceId: String = ""): SessionSnapshot {
+    val id = localNewSessionId
+    if (id.isEmpty()) return next
+    val target = workspaceId.ifEmpty { localNewWorkspaceId }
+    val servers = next.servers.map { server ->
+      server.copy(workspaces = server.workspaces.map { ws ->
+        if (target.isNotEmpty() && ws.id != target && ws.path != target) ws
+        else ws.copy(sessions = ws.sessions.filterNot { it.id == id })
+      })
+    }
+    localNewSessionId = ""
+    localNewWorkspaceId = ""
+    return next.copy(servers = servers)
+  }
   /** 开着的诊断面板，以及它显示的那台机器。状态推送来了只回填这一张。 */
   private var heartbeat: HeartbeatPanel? = null
   private var heartbeatId: String = ""
     private set
   override var snapshot: SessionSnapshot = SessionSnapshot()
     private set
+
+  /** 本地新建的临时行：权威快照 / patch 到达后按工作区收敛，绝不长期留在列表里。 */
+  private var localNewSessionId: String = ""
+  private var localNewWorkspaceId: String = ""
+  private val localNewPrefix = "local-new-"
   // 每次冷启动强制原生；只有本次会话点过切换才跟随 Rust 的 viewMode（重启又回原生）。
   private var viewModeToggledThisSession = false
   override var bootstrap: Bootstrap = Bootstrap().copy(viewMode = "native")
@@ -766,6 +865,8 @@ class NativeShell(
           currentSessionId = sessionId
           markSeen(sessionId, updatedAtOf(sessionId))
         }
+        // 常驻 WebView 的新建没有 Rust 回包 id：先插本地进行中行，插件数据到达后收敛。
+        if (isNew) insertLocalNewSession(serverId, workspaceId, workspaceId)
         renderTopBar()
         drawer?.render(snapshot)
         // 等页面把会话钩子挂上再注入；脚本自带重试。
@@ -1131,7 +1232,7 @@ class NativeShell(
         if (seq != sessionsSeq) return@runOnUiThread
         // 空快照只是「这一刻还没读到」，不是失败。等待文案由 sessionsNote 现算。
         sessionLoadError = if (failure.isNotEmpty()) GeneratedStrings.t("读取失败：{detail}", mapOf("detail" to failure.toString())) else ""
-        snapshot = parsed
+        snapshot = dropLocalNew(parsed)
         // 主动拉取这条路也要回灌：推送与拉取只到一份时，按钮不能停在旧态。
         chatView?.syncRunning(sessionRow(currentSessionId))
         // 冷启动补开原生聊天页要等这份快照：它没内容时挑不出会话，只能等下一份。
@@ -1192,18 +1293,24 @@ class NativeShell(
       val matching = server.workspaces.filter { ws ->
         ws.id == patch.workspaceId || ws.path == patch.workspaceId || ws.sessions.any { it.id == patch.sessionId }
       }
+      // 本地临时行在权威 patch 落同一工作区时撤掉，不能和真实会话并排。
+      if (patch.op == "upsert" && localNewSessionId.isNotEmpty()) {
+        localNewSessionId = ""
+        localNewWorkspaceId = ""
+      }
       if (matching.isEmpty() && patch.op == "remove") return@map server
       val workspaces = if (matching.isEmpty()) {
         server.workspaces + WorkspaceRow(id = patch.workspaceId, sessions = listOf(patch.row))
       } else {
         server.workspaces.map { ws ->
           if (ws !in matching) ws else {
+            val current = ws.sessions.filterNot { it.id.startsWith(localNewPrefix) }
             val sessions = if (patch.op == "remove") {
-              ws.sessions.filterNot { it.id == patch.sessionId }
-            } else if (ws.sessions.any { it.id == patch.sessionId }) {
-              ws.sessions.map { if (it.id == patch.sessionId) patch.row else it }
+              current.filterNot { it.id == patch.sessionId }
+            } else if (current.any { it.id == patch.sessionId }) {
+              current.map { if (it.id == patch.sessionId) patch.row else it }
             } else {
-              ws.sessions + patch.row
+              current + patch.row
             }
             ws.copy(sessions = sessions)
           }
@@ -1763,6 +1870,7 @@ class NativeShell(
    */
   override fun newSession(serverId: String, workspaceId: String, agentPreset: String?) {
     if (serverId.isEmpty() || workspaceId.isEmpty()) return
+    logDebugLocal("newSessionEnter", "", "$serverId|$workspaceId")
     val pool = residentPool
     if (pool != null) {
       openResident(serverId, "", workspaceId, pool, isNew = true)
@@ -1785,6 +1893,7 @@ class NativeShell(
       val text = raw ?: ""
       val why = if (err != null) (err.message ?: GeneratedStrings.t("新建会话失败")) else errorOf(text)
       if (why != null) {
+        logDebugLocal("newSessionFail", "", why)
         activity.runOnUiThread { openProgress?.fail(why) }
         activity.runOnUiThread { flash(why) }
         return@whenComplete
@@ -1799,15 +1908,24 @@ class NativeShell(
           pendingNewSessionTitle = title
           closeDrawer()
           openSessionInMode(serverId, sid)
-          // 新行还没随快照推送到达，先按回包在工作区里补一条空会话，抽屉立刻可见。
-          val row = SessionRow(id = sid, title = "", blank = true, updatedAt = System.currentTimeMillis())
+          // 新行还没随快照推送到达，先按回包在工作区里补一条进行中会话，抽屉立刻可见。
+          // 权威快照 / patch 到达后按 id 覆盖；本地事件不等插件往返。
+          val now = System.currentTimeMillis()
+          val row = SessionRow(
+            id = sid, title = title, running = true, blank = false,
+            updatedAt = now, promptAt = now, turnAt = now,
+          )
           snapshot = snapshot.copy(servers = snapshot.servers.map { server ->
             if (server.id != serverId) server else server.copy(workspaces = server.workspaces.map { ws ->
               if ((ws.id != workspaceId && ws.path != workspaceId) || ws.sessions.any { it.id == sid }) ws
               else ws.copy(sessions = ws.sessions + row)
             })
           })
+          trackEngaged(snapshot)
+          logDebugLocal("newSession", sid, workspaceId)
           drawer?.render(snapshot)
+          renderAllBars()
+          shadowView?.render()
           // 真快照一到就替换乐观行；取数失败也不会让这一行永远留着。
           requestSync("sessions", serverId, immediate = true)
           requestSync("live", sid, immediate = true)
@@ -1868,6 +1986,11 @@ class NativeShell(
   }
 
   override fun isLivePanelOpen(): Boolean = livePanelOpen
+
+  /** debug 通道专用：只打开，不 toggle；现有按钮继续走 toggleLivePanel。 */
+  override fun debugOpenFloating() {
+    if (!isLivePanelOpen()) openLivePanel()
+  }
 
   /**
    * 本会话共享任务条数，给输入栏团队图标上色。
@@ -3161,7 +3284,7 @@ class NativeShell(
           reading.clear()
           readingStart.clear()
         }
-        snapshot = event.snapshot
+        snapshot = dropLocalNew(event.snapshot)
         // 权威 running 先回灌聊天页，再刷栏：按钮与顶栏不会比抽屉慢一拍。
         chatView?.syncRunning(sessionRow(currentSessionId))
         // 冷启动的快照常常是推过来的（不经过 refreshSessions）：补开聊天页也要认这条路。
@@ -3200,11 +3323,89 @@ class NativeShell(
           requestSync("machine", "force", immediate = true)
         }
       }
+      is ShellEvent.Debug -> applyDebugEvent(event.raw)
       is ShellEvent.OpenProgress -> applyOpenProgress(event.raw)
       is ShellEvent.Nav -> applyNav(event.raw)
       // 其余事件由 eventBus 的专用 handler 处理，此处不会到达。
       else -> Unit
     }
+  }
+
+  /**
+   * App 内 debug 通道的 Kotlin 侧落点。
+   *
+   * 端点帧只打 logcat：脚本用 adb logcat -d | grep DSH_DEBUG 取端口和 token。
+   * read 帧回读本机 View 摘要，UI 动作帧调现有 ShellActions 方法。
+   * 三种帧都走同一条 logcat，脚本按 scope 与 requestId 配对。
+   */
+  private fun applyDebugEvent(raw: String) {
+    val obj = runCatching { org.json.JSONObject(raw) }.getOrNull() ?: return
+    android.util.Log.d("DSH_DEBUG", raw)
+    when (obj.optString("scope", "")) {
+      "channel" -> Unit
+      "read" -> logDebugUiState(obj.optString("requestId", ""))
+      "ui" -> when (obj.optString("action", "")) {
+        "ui.openLeftDrawer" -> openDrawer()
+        "ui.openRightDrawer" -> openRightDrawer()
+        "ui.openSettings" -> openSettings()
+        "ui.openFloating" -> debugOpenFloating()
+        "ui.newSession" -> {
+          val serverId = obj.optString("serverId", "")
+          val workspaceId = obj.optString("workspaceId", "")
+          if (serverId.isEmpty() || workspaceId.isEmpty()) return
+          val preset = obj.optString("agentPreset", "").ifEmpty { null }
+          // NativeShellSink 已把事件切到主线程：直接走壳动作，触发本地即时写入。
+          shell.newSession(serverId, workspaceId, preset)
+        }
+      }
+    }
+  }
+
+  /**
+   * 回读 Kotlin 本机 View 状态。Rust 快照看不到本地即时更新的行，脚本按 requestId 配对。
+   * local-new- 是新建会话的临时行，仅出现在 Kotlin 快照里，要单独标记。
+   */
+  private fun logDebugUiState(requestId: String) {
+    val snap = snapshot
+    var total = 0
+    var running = 0
+    var hasLocalNew = false
+    val servers = org.json.JSONArray()
+    for (server in snap.servers) {
+      var serverTotal = 0
+      var serverRunning = 0
+      var serverHasLocalNew = false
+      for (ws in server.workspaces) {
+        for (row in ws.sessions) {
+          serverTotal++
+          total++
+          if (row.running) {
+            serverRunning++
+            running++
+          }
+          if (row.id.startsWith(localNewPrefix)) {
+            serverHasLocalNew = true
+            hasLocalNew = true
+          }
+        }
+      }
+      servers.put(org.json.JSONObject().apply {
+        put("id", server.id)
+        put("name", server.name)
+        put("sessions", serverTotal)
+        put("running", serverRunning)
+        put("localNew", serverHasLocalNew)
+      })
+    }
+    val payload = org.json.JSONObject().apply {
+      put("scope", "uiState")
+      put("requestId", requestId)
+      put("runningSessions", running)
+      put("totalSessions", total)
+      put("servers", servers)
+      put("hasLocalNew", hasLocalNew)
+    }
+    android.util.Log.d("DSH_DEBUG", payload.toString())
   }
 
   /**

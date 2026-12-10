@@ -22,6 +22,8 @@ object NativeShellSink {
   const val KIND_ARTIFACTS = "artifacts"
   /** 机器积分快照：Rust 按机器聚合完推过来，右抽屉按当前机器选一行画。 */
   const val KIND_CREDITS = "credits"
+  /** App 内 debug 通道：启动端点（scope=channel）与 UI 动作（scope=ui）。 */
+  const val KIND_DEBUG = "debug"
   const val KIND_UPDATE = "update"
   const val KIND_VIEW = "view"
   /** Rust 全自动配对成功、tc 地址已写回地址簿，壳据此重拉触发自动建隧道。 */

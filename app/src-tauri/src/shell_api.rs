@@ -71,6 +71,7 @@ const DESKTOP_EVENT_ALIASES: &[(&str, &str)] = &[
     ("openProgress", "pocket://open-progress"),
     ("artifacts", "pocket://artifacts"),
     ("credits", "pocket://credits"),
+    ("debug", "pocket://debug"),
     ("split", "pocket://split"),
     ("splitLayout", "pocket://split-layout"),
     ("overview", "pocket://overview"),

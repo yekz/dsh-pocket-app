@@ -5312,6 +5312,8 @@ class NativeChatView(private val activity: Activity, private val shell: ShellAct
     session.addPending(requestId, text, images)
     newTurn()
     setBusy(true)
+    // 本地事件先改会话列表，不等插件往返；随后 SSE 补丁或全量快照再收敛。
+    shell.setLocalSessionRunning(true)
     markLive(liveTurn!!)
     // 捕获发送那一刻的会话：慢链路上回包可能在新会话里落地，
     // 那时 setBusy(false) / collapseComposer() 会改到别人的界面（审计 K5）。
@@ -5835,6 +5837,7 @@ class NativeChatView(private val activity: Activity, private val shell: ShellAct
       finishToolRows(turn)
     }
     setBusy(false)
+    shell.setLocalSessionRunning(false)
     localTerminal = true
   }
 

@@ -70,6 +70,10 @@
 | 生成更新清单与签名 | `node tools/publish-update.mjs --dry-run`（需 `TAURI_SIGNING_PRIVATE_KEY`） |
 | 推代码 | `git push origin main`（Gitee）；`git push yekz main`（GitHub `dsh-pocket-app`） |
 
+### App 内 debug 通道
+
+本机排障走 loopback-only HTTP 服务，随机端口 / 随机 token，必须带 token 才通。端口与 token 经 `debug` 事件打到 logcat：`adb logcat -d | grep DSH_DEBUG`。完整能力清单、鉴权、curl 示例与扩展规则见 [docs/开发/debug通道.md](docs/开发/debug通道.md)。debug 能力不足时补齐这条通道，不许绕过鉴权或改绑定地址。
+
 ## 3. 环境事实（AI 从代码里推不出来的）
 
 - **Node ≥ 22。** App 前端用 Vite 构建，Rust 侧用 Tauri 2；没有 TypeScript 类型检查。

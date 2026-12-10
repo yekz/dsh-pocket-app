@@ -5054,3 +5054,254 @@ fn sessions_patch_creates_server_entry_when_missing() {
     assert!(server["workspaces"].is_array());
     assert!(!ensure_sessions_patch_server(&mut snap, "s9", "新电脑"), "已有机器不要重复建");
 }
+
+// ---- App 内 loopback HTTP debug 服务（B 方案，token 必填）----
+
+fn debug_request(method: &str, target: &str, headers: &str, body: &str) -> String {
+    let mut req = format!("{method} {target} HTTP/1.1\r\nHost: 127.0.0.1\r\n");
+    if !headers.is_empty() {
+        req.push_str(headers);
+        if !headers.ends_with("\r\n") {
+            req.push_str("\r\n");
+        }
+    }
+    if !body.is_empty() {
+        req.push_str(&format!("Content-Length: {}\r\n", body.len()));
+    }
+    req.push_str("\r\n");
+    req.push_str(body);
+    req
+}
+
+fn debug_log_dir() -> std::path::PathBuf {
+    std::env::temp_dir().join("dsh-debug-http-test")
+}
+
+#[test]
+fn debug_http_rejects_request_without_token() {
+    let req = debug_request("GET", "/snapshot", "", "");
+    let (status, _) = crate::debug_http::handle_request(&req, "s3cr3t", &debug_log_dir());
+    assert_eq!(status, 401, "无 token 的请求一律 401");
+}
+
+#[test]
+fn debug_http_rejects_wrong_token() {
+    let req = debug_request("GET", "/snapshot?token=wrong", "", "");
+    let (status, _) = crate::debug_http::handle_request(&req, "s3cr3t", &debug_log_dir());
+    assert_eq!(status, 401, "token 不匹配等同无 token");
+}
+
+#[test]
+fn debug_http_accepts_token_in_query() {
+    let req = debug_request("GET", "/snapshot?token=s3cr3t", "", "");
+    let (status, _) = crate::debug_http::handle_request(&req, "s3cr3t", &debug_log_dir());
+    assert_eq!(status, 200, "?token= 命中应当放行");
+}
+
+#[test]
+fn debug_http_accepts_bearer_token() {
+    let req = debug_request("GET", "/snapshot", "Authorization: Bearer s3cr3t\r\n", "");
+    let (status, _) = crate::debug_http::handle_request(&req, "s3cr3t", &debug_log_dir());
+    assert_eq!(status, 200, "Authorization: Bearer 命中应当放行");
+}
+
+#[test]
+fn debug_http_rejects_command_outside_whitelist() {
+    let body = r#"{"cmd":"shell.deleteServer","params":{"id":"s1"}}"#;
+    let req = debug_request("POST", "/invoke?token=s3cr3t", "Content-Type: application/json\r\n", body);
+    let (status, resp) = crate::debug_http::handle_request(&req, "s3cr3t", &debug_log_dir());
+    assert_eq!(status, 403, "白名单外的业务命令必须拒绝，不能落到 shell_dispatch");
+    assert!(resp.contains("not allowed"), "拒绝回包要写明原因：{resp}");
+}
+
+#[test]
+fn debug_http_ui_action_mapping_is_explicit() {
+    use crate::debug_http::DebugUiAction;
+    assert_eq!(crate::debug_http::map_ui_action("ui.openLeftDrawer"), Some(DebugUiAction::OpenLeftDrawer));
+    assert_eq!(crate::debug_http::map_ui_action("ui.openRightDrawer"), Some(DebugUiAction::OpenRightDrawer));
+    assert_eq!(crate::debug_http::map_ui_action("ui.openSettings"), Some(DebugUiAction::OpenSettings));
+    assert_eq!(crate::debug_http::map_ui_action("ui.openFloating"), Some(DebugUiAction::OpenFloating));
+    assert_eq!(crate::debug_http::map_ui_action("shell.status"), None, "业务命令不是 UI 动作");
+    assert_eq!(crate::debug_http::map_ui_action("ui.unknown"), None, "未知 UI 动作必须拒绝");
+}
+
+#[test]
+fn debug_http_classifies_business_command_for_shell_dispatch() {
+    use crate::debug_http::DebugCommand;
+    for cmd in crate::debug_http::BUSINESS_COMMANDS {
+        match crate::debug_http::classify_command(cmd) {
+            Some(DebugCommand::Business(got)) => assert_eq!(got, *cmd),
+            other => panic!("{cmd} 应归 Business 交给 shell_dispatch，实得 {other:?}"),
+        }
+    }
+    assert!(crate::debug_http::classify_command("shell.deleteServer").is_none());
+}
+
+#[test]
+fn debug_http_routes_business_commands_through_shell_dispatch() {
+    let src = include_str!("debug_http.rs");
+    assert!(src.contains("shell_api::shell_dispatch"), "业务命令必须复用统一入口");
+    assert!(!src.contains("dispatch_inner"), "debug 服务不许另写业务分发");
+}
+
+#[test]
+fn debug_http_snapshot_summary_shape() {
+    let sessions = r#"{"at":1,"pending":false,"servers":[{"id":"s1","name":"M1","workspaces":[{"id":"w1","sessions":[{"id":"a","running":true},{"id":"b","running":false}]}]}]}"#;
+    let status = r#"{"servers":[{"id":"s1","online":true,"channel":"lan","lanOk":true,"wanOk":false}],"networkRev":3,"lineRelayPort":1234}"#;
+    let out = crate::debug_http::snapshot_summary(sessions, status);
+    assert_eq!(out["snapshot"]["totalSessions"], 2, "摘要要数出全部会话");
+    assert_eq!(out["snapshot"]["runningSessions"], 1, "摘要要数出进行中会话");
+    assert_eq!(out["snapshot"]["servers"][0]["id"], "s1");
+    assert_eq!(out["status"]["online"], 1, "status 摘要要数出在线机器");
+    assert_eq!(out["status"]["servers"][0]["channel"], "lan");
+    assert_eq!(out["status"]["networkRev"], 3);
+}
+
+#[test]
+fn debug_http_binds_loopback_only() {
+    assert_eq!(crate::debug_http::LOOPBACK_HOST, "127.0.0.1", "禁止绑定 0.0.0.0");
+    let server = crate::debug_http::DebugServer::start(debug_log_dir()).expect("loopback 绑定应当成功");
+    let addr = server.bound_addr();
+    assert!(addr.ip().is_loopback(), "实际监听地址必须是 loopback：{addr}");
+    assert!(std::net::TcpStream::connect(addr).is_ok(), "本机应能连上 debug 端口");
+}
+
+#[test]
+fn debug_http_endpoint_event_carries_port_and_token() {
+    let server = crate::debug_http::DebugServer::start(debug_log_dir()).expect("loopback 绑定应当成功");
+    let payload = server.endpoint_payload();
+    assert_eq!(payload["scope"], "channel", "启动事件要标明 scope=channel");
+    assert_eq!(payload["port"].as_u64(), Some(server.port() as u64));
+    assert_eq!(payload["token"].as_str(), Some(server.token()));
+}
+
+#[test]
+fn debug_http_ui_event_payload_carries_scope_and_action() {
+    let payload = crate::debug_http::ui_action_payload("ui.openFloating");
+    assert_eq!(payload["scope"], "ui");
+    assert_eq!(payload["action"], "ui.openFloating");
+}
+
+#[test]
+fn debug_http_logs_requires_token() {
+    let req = debug_request("GET", "/logs", "", "");
+    let (status, _) = crate::debug_http::handle_request(&req, "s3cr3t", &debug_log_dir());
+    assert_eq!(status, 401, "日志端点同样必须 token");
+}
+
+#[test]
+fn debug_http_logs_returns_recent_lines() {
+    let dir = std::env::temp_dir().join(format!("dsh-debug-logs-{}", std::process::id()));
+    std::fs::create_dir_all(&dir).expect("建测试日志目录");
+    let path = dir.join("pocket-log.txt");
+    std::fs::write(&path, "line-1\nline-2\nline-3\nline-4\n").expect("写测试日志");
+    let req = debug_request("GET", "/logs?token=s3cr3t&lines=2", "", "");
+    let (status, body) = crate::debug_http::handle_request(&req, "s3cr3t", &dir);
+    assert_eq!(status, 200, "带 token 的日志读取应当放行");
+    let out: serde_json::Value = serde_json::from_str(&body).expect("日志回包是 JSON");
+    assert_eq!(out["count"], 2);
+    assert_eq!(out["lines"][0], "line-3");
+    assert_eq!(out["lines"][1], "line-4");
+    let _ = std::fs::remove_dir_all(&dir);
+}
+
+#[test]
+fn debug_http_close_stops_server() {
+    let server = crate::debug_http::DebugServer::start(debug_log_dir()).expect("loopback 绑定应当成功");
+    assert!(!server.is_closed());
+    server.close();
+    assert!(server.is_closed(), "用后即关：close 后必须停止接受连接");
+    server.close();
+    assert!(server.is_closed(), "重复 close 必须幂等");
+}
+
+#[test]
+fn debug_http_read_command_maps_to_read_event() {
+    use crate::debug_http::DebugCommand;
+    assert!(crate::debug_http::READ_COMMANDS.contains(&"debug.uiState"));
+    match crate::debug_http::classify_command("debug.uiState") {
+        Some(DebugCommand::Read(cmd)) => assert_eq!(cmd, "debug.uiState"),
+        other => panic!("debug.uiState 应归 Read，由 debug 事件回读，实得 {other:?}"),
+    }
+    assert!(crate::debug_http::classify_command("debug.notACommand").is_none());
+}
+
+#[test]
+fn debug_http_read_event_payload_shape() {
+    let payload = crate::debug_http::read_request_payload("debug.uiState", "r-42");
+    assert_eq!(payload["scope"], "read");
+    assert_eq!(payload["requestId"], "r-42");
+    assert!(payload.get("cmd").is_none(), "read 请求帧只带 scope 与 requestId");
+}
+
+#[test]
+fn debug_http_read_command_ack_carries_request_id() {
+    let body = r#"{"cmd":"debug.uiState","params":{"requestId":"r-9"}}"#;
+    let req = debug_request(
+        "POST",
+        "/invoke?token=s3cr3t",
+        "Content-Type: application/json\r\n",
+        body,
+    );
+    let (status, resp) = crate::debug_http::handle_request(&req, "s3cr3t", &debug_log_dir());
+    assert_eq!(status, 200);
+    let out: serde_json::Value = serde_json::from_str(&resp).expect("回包是 JSON");
+    assert_eq!(out["requestId"], "r-9");
+    assert_eq!(out["cmd"], "debug.uiState");
+}
+
+#[test]
+fn debug_http_read_request_id_falls_back_when_absent() {
+    let id = crate::debug_http::request_id_from(&serde_json::json!({}));
+    assert!(id.starts_with('r'), "没有 requestId 也要生成一个：{id}");
+}
+
+#[test]
+fn debug_http_new_session_ui_action_mapping() {
+    use crate::debug_http::DebugUiAction;
+    assert_eq!(
+        crate::debug_http::map_ui_action("ui.newSession"),
+        Some(DebugUiAction::NewSession)
+    );
+}
+
+#[test]
+fn debug_http_new_session_ui_params_payload_shape() {
+    let payload = crate::debug_http::ui_action_payload_with_params(
+        "ui.newSession",
+        &serde_json::json!({
+            "serverId": "s1",
+            "workspaceId": "w1",
+            "agentPreset": "plan",
+        }),
+    );
+    assert_eq!(payload["scope"], "ui");
+    assert_eq!(payload["action"], "ui.newSession");
+    assert_eq!(payload["serverId"], "s1");
+    assert_eq!(payload["workspaceId"], "w1");
+    assert_eq!(payload["agentPreset"], "plan");
+}
+
+#[test]
+fn debug_http_new_session_ui_params_preset_is_optional() {
+    let payload = crate::debug_http::ui_action_payload_with_params(
+        "ui.newSession",
+        &serde_json::json!({ "serverId": "s1", "workspaceId": "w1" }),
+    );
+    assert!(payload.get("agentPreset").is_none(), "没给 preset 就不要凭空塞字段");
+}
+
+#[test]
+fn debug_http_new_session_ui_action_ack() {
+    let body = r#"{"cmd":"ui.newSession","params":{"serverId":"s1","workspaceId":"w1"}}"#;
+    let req = debug_request(
+        "POST",
+        "/invoke?token=s3cr3t",
+        "Content-Type: application/json\r\n",
+        body,
+    );
+    let (status, resp) = crate::debug_http::handle_request(&req, "s3cr3t", &debug_log_dir());
+    assert_eq!(status, 200);
+    let out: serde_json::Value = serde_json::from_str(&resp).expect("回包是 JSON");
+    assert_eq!(out["action"], "ui.newSession");
+}

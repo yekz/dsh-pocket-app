@@ -8,6 +8,7 @@
 pub mod event {
   pub const KIND_ARTIFACTS: &str = "artifacts";
   pub const KIND_CREDITS: &str = "credits";
+  pub const KIND_DEBUG: &str = "debug";
   pub const KIND_NAV: &str = "nav";
   pub const KIND_OPENPROGRESS: &str = "openProgress";
   pub const KIND_OVERVIEW: &str = "overview";

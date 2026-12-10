@@ -104,6 +104,7 @@ mod view_state;
 mod native_bridge;
 mod shell_api;
 mod shell_config;
+mod debug_http;
 mod native_log;
 /// i18n 生成物：由 node tools/generate-i18n.mjs 产出，禁手改。
 mod generated;
@@ -11539,6 +11540,8 @@ pub fn run() {
                 native_log::install_panic_hook();
                 native_log::attach(app.handle());
                 native_bridge::install(app.handle().clone(), shared.clone());
+                // App 内 loopback debug 通道：随机端口 / token，端点经 debug 事件推 Kotlin 打 logcat。
+                debug_http::install(app.handle().path().app_data_dir().unwrap_or_default());
                 seed_language_from_system(app.handle());
                 let servers = load_servers(app.handle());
                 // 会话缓存与地址簿同目录：重启后第一轮探测即使全失败，抽屉也能画出上次的项目。

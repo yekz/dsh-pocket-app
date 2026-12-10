@@ -20,6 +20,8 @@ internal sealed class ShellEvent {
   data class ViewSettings(val settings: Boolean) : ShellEvent()
   object Ready : ShellEvent()
   object TailcatEnrolled : ShellEvent()
+  /** App 内 debug 通道：启动端点与 UI 动作，原文透传，解析在 NativeShell。 */
+  data class Debug(val raw: String) : ShellEvent()
   /** nav / openProgress 的解析留在各自 handler（时序敏感），这里只透传原文。 */
   data class Nav(val raw: String) : ShellEvent()
   data class OpenProgress(val raw: String) : ShellEvent()
@@ -44,6 +46,7 @@ internal object ShellEventRouter {
     }
     NativeShellSink.KIND_ARTIFACTS -> ShellEvent.Artifacts(ArtifactParser.parseArtifacts(payloadJson))
     NativeShellSink.KIND_CREDITS -> ShellEvent.Credits(CreditParser.parseCredits(payloadJson))
+    NativeShellSink.KIND_DEBUG -> ShellEvent.Debug(payloadJson)
     NativeShellSink.KIND_UPDATE -> ShellEvent.Update
     NativeShellSink.KIND_VIEW -> {
       val view = runCatching { org.json.JSONObject(payloadJson).optString("view") }.getOrDefault("")

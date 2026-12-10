@@ -36,6 +36,8 @@ interface ShellActions {
   fun onChatBusyChanged(busy: Boolean)
   /** 会话已进行时长：统计栏读。 */
   var chatElapsed: String
+  /** 本地事件先改会话列表：开始提问 / 停止生成时立即同步 running，权威数据到达后收敛。 */
+  fun setLocalSessionRunning(running: Boolean)
 
   // ---- 地址簿与会话 ----
   fun servers(): List<ServerInfo>
@@ -95,6 +97,8 @@ interface ShellActions {
   fun toggleLivePanel()
   fun closeLivePanel()
   fun isLivePanelOpen(): Boolean
+  /** debug 通道专用：强制打开底栏浮窗，不改 toggleLivePanel 的切换语义。 */
+  fun debugOpenFloating()
   /** 本会话的共享任务条数：输入栏团队图标据此上色；快照不属于这条会话时给 0。 */
   fun teamTaskTotal(sessionId: String): Int
   /** 输入条上方的总结条取数：只认当前会话的 live 快照，与浮窗同一份。 */
