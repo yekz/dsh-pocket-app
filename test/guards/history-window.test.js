@@ -49,15 +49,19 @@ test('窗口回收存在且排除 liveTurn', () => {
   assert.match(recycle, /removeView/, '窗口外轮次必须从 View 树移除');
 });
 
-test('滚动停下时同时回收远处轮并恢复回到视口的占位', () => {
+test('滚动中先恢复进入视口的占位，停手后再回收远处轮', () => {
+  const listener = functionBody('initScroll');
+  assert.match(listener, /restoreVisibleTurns\(\)[\s\S]*syncRecycledWindow\(\)/, '滚动回调必须先恢复视口占位，再排延后回收');
   const schedule = functionBody('syncRecycledWindow');
   assert.match(schedule, /removeCallbacks\(recycleTick\)/, '连续滚动只排一次');
-  assert.match(schedule, /postDelayed\(recycleTick, 300L\)/, '回收与恢复在滚动停 300ms 后执行');
-  assert.match(KT, /recycleTick\s*=\s*Runnable\s*\{[\s\S]*?recycleOutOfWindow\(\)[\s\S]*?restoreVisibleTurns\(\)/, '回收回调必须同时回收远处轮并恢复视口占位');
+  assert.match(schedule, /postDelayed\(recycleTick, 300L\)/, '回收在滚动停 300ms 后执行');
+  assert.match(KT, /recycleTick\s*=\s*Runnable\s*\{[\s\S]*?recycleOutOfWindow\(\)/, '延后回调负责回收远处轮');
   const restore = functionBody('restoreVisibleTurns');
   assert.match(restore, /recycledTurns/, '恢复必须遍历已回收占位');
   assert.match(restore, /top|bottom/, '恢复必须按视口范围判断');
   assert.match(restore, /restoreTurn\(id\)/, '进入视口的占位必须自动恢复，不等点击');
+  const restoreTurn = functionBody('restoreTurn');
+  assert.doesNotMatch(restoreTurn, /layoutMutationAtMs\s*=\s*System/, '恢复占位不能写布局变更窗口，否则滑动跟随会被误判');
 });
 
 test('换会话与关页必须清空回收状态', () => {

@@ -203,8 +203,8 @@
 
 - **现象**：4.0.22 上打开会话，部分历史轮显示成与原文等高的空白，点空白后该轮内容出现。用户确认点一下即恢复。
 - **根因**：`a94a3515` 加的 `recycleOutOfWindow` 把视口外的轮 block 从 View 树移除，换成等高占位，只在点击时调用 `restoreTurn` 挂回。滚动回视口不会触发恢复，于是占位一直空白。`recycledTurns` 在 `renderHistory` / `resetForSession` / `close` 都没清空，换会话后残留上一会话的 id 与 View。`HISTORY_WINDOW_TURNS` 声明后没有消费，真正的回收边界只是视口高度。守卫 `history-window.test.js` 只查常量存在与 `removeView`，没覆盖「回视口自动恢复」与「换会话清状态」，所以 4/4 绿仍漏掉这个现象。
-- **判据**：`test/guards/history-window.test.js` 钉住 `recycleTick` 同时回收远处轮并恢复视口占位，`resetForSession` 与 `close` 清 `recycledTurns` 并撤 `recycleTick`；改动后 6/6 绿，全量守卫 89/89 绿。模拟器或真机打开超大会话，回滑时原内容自动出现，无需点空白；换会话再切回不残留空白。
-- **姿势**：窗口化回收必须双向同步——滚动停下时既回收视口外轮，也恢复回到视口的占位；恢复按 `recycledTurns.keys.toList()` 遍历快照，避免 `restoreTurn` 改同一 map 触发 ConcurrentModificationException。页面重置（换会话、关页）必须清 `recycledTurns` 并撤掉待执行回调。新增优化要配行为守卫，不只查常量和单个调用，否则优化本身制造的新 UX 回归漏网。
+- **判据**：`test/guards/history-window.test.js` 钉住滚动中先恢复视口占位、停手后再回收远处轮，`resetForSession` 与 `close` 清 `recycledTurns` 并撤 `recycleTick`；改动后 6/6 绿，全量守卫 109/109 绿。模拟器或真机打开超大会话，滑动中内容随到随显，无需停手或点击；换会话再切回不残留空白。
+- **姿势**：窗口化回收必须双向同步——滚动中先恢复进入视口的占位，让内容随到随显；回收远处轮放到滚动停 300 ms 后，避免滑动中 measure 整棵树掉帧。恢复按 `recycledTurns.keys.toList()` 遍历快照，避免 `restoreTurn` 改同一 map 触发 ConcurrentModificationException。恢复路径不能写 `layoutMutationAtMs`，否则滑动中的跟随状态被误判为程序布局变更。页面重置（换会话、关页）必须清 `recycledTurns` 并撤掉待执行回调。新增优化要配行为守卫，不只查常量和单个调用，否则优化本身制造的新 UX 回归漏网。
 
 ## §5 测试与文档
 

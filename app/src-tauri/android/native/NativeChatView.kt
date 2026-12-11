@@ -450,7 +450,25 @@ class NativeChatView(private val activity: Activity, private val shell: ShellAct
     restoreVisibleTurns()
   }
 
-  /** 连续滚动只排一次；滚动停下后回收远处轮，并把回到视口的占位恢复。 */
+  /** 只认 scrollY 真变化：追加内容改滚动范围，不该把跟随状态翻成 false。 */
+  private fun initScroll() {
+    scroll.setOnScrollChangeListener { v, _, scrollY, _, oldScrollY ->
+      if (scrollY == oldScrollY) return@setOnScrollChangeListener
+      // 先恢复进入视口的占位：滑动中要看到内容，不等停手。
+      restoreVisibleTurns()
+      // 布局变更窗口内的被动 scrollY 回落不是用户上滑。恢复占位本身不改这个窗口。
+      if (System.currentTimeMillis() - layoutMutationAtMs < 250L) return@setOnScrollChangeListener
+      val child = (v as? ViewGroup)?.getChildAt(0) ?: return@setOnScrollChangeListener
+      val atBottom = scrollY + v.height >= child.measuredHeight - bottomSlopPx
+      if (atBottom) setStick(true) else if (scrollY < oldScrollY) setStick(false)
+      // 到顶且是用户往上滑（scrollY 变小）才拉更早。
+      if (scrollY <= topSlopPx && scrollY < oldScrollY) loadOlderHistory()
+      // 回收远处轮放到停手后：滑动中 measure 整棵树会掉帧。
+      syncRecycledWindow()
+    }
+  }
+
+  /** 连续滚动只排一次；滚动停下后回收远处轮。 */
   private fun syncRecycledWindow() {
     scroll.removeCallbacks(recycleTick)
     scroll.postDelayed(recycleTick, 300L)
@@ -697,22 +715,7 @@ class NativeChatView(private val activity: Activity, private val shell: ShellAct
       }
       false
     }
-    // 只认 scrollY 真变化：往 msgRoot 追加内容改的是滚动范围，不该把跟随状态翻成 false。
-    // scrollY 变小＝用户把内容往下拖看历史，才暂停跟随；程序跳底只会让 scrollY 变大，
-    // 那一瞬内容可能又长了一截，若据此判离底会把按钮误露出来。滑到底则恢复跟随。
-    scroll.setOnScrollChangeListener { v, _, scrollY, _, oldScrollY ->
-      if (scrollY == oldScrollY) return@setOnScrollChangeListener
-      // 工具结果落地会收起明细、内容变矮，ScrollView 被动把 scrollY clamp 变小。
-      // 这跟用户上滑长得一样，但发生在布局变更窗口内，绝不能解除跟随。
-      if (System.currentTimeMillis() - layoutMutationAtMs < 250L) return@setOnScrollChangeListener
-      val child = (v as? ViewGroup)?.getChildAt(0) ?: return@setOnScrollChangeListener
-      val atBottom = scrollY + v.height >= child.measuredHeight - bottomSlopPx
-      if (atBottom) setStick(true) else if (scrollY < oldScrollY) setStick(false)
-      // 到顶且是用户往上滑（scrollY 变小）才拉更早。补偿滚动被上面的 250ms 窗口挡掉。
-      if (scrollY <= topSlopPx && scrollY < oldScrollY) loadOlderHistory()
-      // 滚动停下后同步回收窗口：滑动中不做，避免逐帧 measure 反而更卡。
-      syncRecycledWindow()
-    }
+    initScroll()
 
     val bar = LinearLayout(activity).apply {
       orientation = LinearLayout.HORIZONTAL
@@ -2389,16 +2392,13 @@ class NativeChatView(private val activity: Activity, private val shell: ShellAct
     val bufferPx = viewportPx
     val top = scroll.scrollY - bufferPx
     val bottom = scroll.scrollY + viewportPx + bufferPx
-    var changed = false
     for (id in recycledTurns.keys.toList()) {
       val placeholder = recycledTurns[id] ?: continue
       val placeholderTop = placeholder.top
       val placeholderBottom = placeholderTop + placeholder.height
       if (placeholderBottom < top || placeholderTop > bottom) continue
       restoreTurn(id)
-      changed = true
     }
-    if (changed) layoutMutationAtMs = System.currentTimeMillis()
   }
 
   /** 点占位恢复该轮：把 block 换回占位位置，清掉回收记录。 */
@@ -2413,7 +2413,6 @@ class NativeChatView(private val activity: Activity, private val shell: ShellAct
       ViewGroup.LayoutParams.MATCH_PARENT, ViewGroup.LayoutParams.WRAP_CONTENT,
     ))
     recycledTurns.remove(id)
-    layoutMutationAtMs = System.currentTimeMillis()
   }
 
   // ---- 轮次 ----
