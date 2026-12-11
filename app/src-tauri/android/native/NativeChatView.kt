@@ -5284,6 +5284,17 @@ class NativeChatView(private val activity: Activity, private val shell: ShellAct
     return scaled
   }
 
+  /** debug 通道专用：只转发到现有停止逻辑，不改 abort 行为。 */
+  fun debugStop() {
+    abort()
+  }
+
+  /** debug 通道专用：先写输入框，再走现有发送逻辑，触发自然结束路径。 */
+  fun debugSend(text: String) {
+    input.setText(text)
+    send()
+  }
+
   private fun send() {
     // 在途门：按钮点击已挡一层，这里再挡一层，防止别的入口绕过按钮连发。
     if (sendingRequestId.isNotEmpty()) return

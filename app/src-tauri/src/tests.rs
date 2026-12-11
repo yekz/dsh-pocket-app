@@ -5135,6 +5135,14 @@ fn debug_http_classifies_business_command_for_shell_dispatch() {
         }
     }
     assert!(crate::debug_http::classify_command("shell.deleteServer").is_none());
+    assert!(
+        crate::debug_http::classify_command("shell.saveServer").is_some(),
+        "debug 通道必须能改地址簿，才能在模拟器验 LAN 路径"
+    );
+    assert!(
+        crate::debug_http::classify_command("shell.setLanCapable").is_some(),
+        "debug 通道必须能报告 LAN 能力，才能让模拟器回到内网路径"
+    );
 }
 
 #[test]
@@ -5304,4 +5312,53 @@ fn debug_http_new_session_ui_action_ack() {
     assert_eq!(status, 200);
     let out: serde_json::Value = serde_json::from_str(&resp).expect("回包是 JSON");
     assert_eq!(out["action"], "ui.newSession");
+}
+
+#[test]
+fn debug_http_stop_and_send_ui_action_mapping() {
+    use crate::debug_http::DebugUiAction;
+    assert_eq!(
+        crate::debug_http::map_ui_action("ui.stopSession"),
+        Some(DebugUiAction::StopSession)
+    );
+    assert_eq!(
+        crate::debug_http::map_ui_action("ui.sendPrompt"),
+        Some(DebugUiAction::SendPrompt)
+    );
+}
+
+#[test]
+fn debug_http_send_prompt_ui_payload_carries_text() {
+    let payload = crate::debug_http::ui_action_payload_with_params(
+        "ui.sendPrompt",
+        &serde_json::json!({ "text": "继续" }),
+    );
+    assert_eq!(payload["scope"], "ui");
+    assert_eq!(payload["action"], "ui.sendPrompt");
+    assert_eq!(payload["text"], "继续");
+}
+
+#[test]
+fn debug_http_stop_session_ui_payload_has_no_extra_params() {
+    let payload =
+        crate::debug_http::ui_action_payload_with_params("ui.stopSession", &serde_json::json!({}));
+    assert_eq!(payload["action"], "ui.stopSession");
+    assert!(payload.get("text").is_none(), "停止动作不应带 text");
+}
+
+#[test]
+fn debug_http_stop_and_send_ui_action_ack() {
+    for cmd in ["ui.stopSession", "ui.sendPrompt"] {
+        let body = format!(r#"{{"cmd":"{cmd}","params":{{}}}}"#);
+        let req = debug_request(
+            "POST",
+            "/invoke?token=s3cr3t",
+            "Content-Type: application/json\r\n",
+            &body,
+        );
+        let (status, resp) = crate::debug_http::handle_request(&req, "s3cr3t", &debug_log_dir());
+        assert_eq!(status, 200, "{cmd} 必须落在 UI 动作白名单里");
+        let out: serde_json::Value = serde_json::from_str(&resp).expect("回包是 JSON");
+        assert_eq!(out["action"], cmd);
+    }
 }

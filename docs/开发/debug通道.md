@@ -92,6 +92,8 @@ curl -s "$BASE/snapshot" -H "Authorization: Bearer $TOKEN"
 | `shell.live` | 任务 / 目标 / 团队 / 共享任务投影 |
 | `shell.status` | 线路在线状态、通道、延迟 |
 | `shell.bootstrap` | 启动引导信息 |
+| `shell.saveServer` | 改地址簿；模拟器验 LAN 时把 `lanUrl` 改成 `http://10.0.2.2:3081` |
+| `shell.setLanCapable` | 报告 LAN 能力；`params` 带 `capable` 布尔值，模拟器复验时设 true |
 
 白名单外的 cmd 返回 403 与 `command not allowed`，不会落到业务分发。
 
@@ -104,6 +106,8 @@ UI 动作由 Rust 发 `debug` 事件（`scope:"ui"`），Kotlin 收到后调现�
 | `ui.openSettings` | `openSettings()` |
 | `ui.openFloating` | `debugOpenFloating()` → `openLivePanel()`，强制打开，不是 toggle |
 | `ui.newSession` | `shell.newSession(serverId, workspaceId, agentPreset)` |
+| `ui.stopSession` | `chatView.debugStop()` → 现有 `abort()` |
+| `ui.sendPrompt` | `chatView.debugSend(text)` → 写输入框后调现有 `send()` |
 
 请求 `params` 会合并到事件 payload 的顶层。`ui.newSession` 带 `serverId`、`workspaceId`，`agentPreset` 可省。它直接走 Kotlin 壳动作，触发本地列表即时写入；`POST /invoke` 的 `shell.newSession` 走 Rust 桥，不会触发这一步。
 
@@ -114,7 +118,19 @@ curl -s "$BASE/invoke?token=$TOKEN" -d '{"cmd":"ui.openFloating","params":{}}'
 
 curl -s "$BASE/invoke?token=$TOKEN" \
   -d '{"cmd":"ui.newSession","params":{"serverId":"s1","workspaceId":"w1","agentPreset":"plan"}}'
+
+curl -s "$BASE/invoke?token=$TOKEN" -d '{"cmd":"ui.stopSession","params":{}}'
+
+curl -s "$BASE/invoke?token=$TOKEN" -d '{"cmd":"ui.sendPrompt","params":{"text":"继续"}}'
 ```
+
+测状态同步速度时同时看两类 logcat 帧。UI 动作帧由 `applyDebugEvent` 原样打出，权威 patch 帧由 `applySessionPatch` 用 `logDebugLocal` 打出：
+
+```sh
+adb logcat -d | grep DSH_DEBUG | grep -E 'ui\.newSession|ui\.stopSession|ui\.sendPrompt|"kind":"patch"'
+```
+
+patch 帧带 `scope=localUpdate`、`kind=patch`、`id=sessionId`、`extra=op|rev`，以及 `runningSessions` / `totalSessions` / `hasLocalNew`。本地即时帧由同一个 `logDebugLocal` 打出，`kind` 为 `running` / `newSession` 等。用同一 `id` 配对即时帧与 patch 帧，按 logcat 时间戳算间隔。
 
 ### 读取 Kotlin 本机 UI 状态
 

@@ -25,6 +25,8 @@ pub(crate) const BUSINESS_COMMANDS: &[&str] = &[
     "shell.live",
     "shell.status",
     "shell.bootstrap",
+    "shell.saveServer",
+    "shell.setLanCapable",
 ];
 
 /// 只读帧：不碰业务，靠 debug 事件让 Kotlin 回读本机 View 状态。
@@ -44,6 +46,8 @@ pub(crate) enum DebugUiAction {
     OpenSettings,
     OpenFloating,
     NewSession,
+    StopSession,
+    SendPrompt,
 }
 
 impl DebugUiAction {
@@ -54,6 +58,8 @@ impl DebugUiAction {
             DebugUiAction::OpenSettings => "ui.openSettings",
             DebugUiAction::OpenFloating => "ui.openFloating",
             DebugUiAction::NewSession => "ui.newSession",
+            DebugUiAction::StopSession => "ui.stopSession",
+            DebugUiAction::SendPrompt => "ui.sendPrompt",
         }
     }
 }
@@ -72,6 +78,8 @@ pub(crate) fn map_ui_action(cmd: &str) -> Option<DebugUiAction> {
         "ui.openSettings" => Some(DebugUiAction::OpenSettings),
         "ui.openFloating" => Some(DebugUiAction::OpenFloating),
         "ui.newSession" => Some(DebugUiAction::NewSession),
+        "ui.stopSession" => Some(DebugUiAction::StopSession),
+        "ui.sendPrompt" => Some(DebugUiAction::SendPrompt),
         _ => None,
     }
 }

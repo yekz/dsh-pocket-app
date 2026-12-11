@@ -1278,6 +1278,7 @@ class NativeShell(
   /** Rust 下发的单会话补丁：只按机器 + 工作区 + id 合并目标行，其它机器与会话保持原样。 */
   private fun applySessionPatch(patch: SessionPatch) {
     if (patch.sessionId.isEmpty() || patch.serverId.isEmpty()) return
+    logDebugLocal("patch", patch.sessionId, patch.op + "|" + patch.rev)
     snapshot = mergeSessionPatch(snapshot, patch)
     // 与全量快照同一套后处理：已读基准、进行中登记、提醒与三栏刷新都不能漏。
     chatView?.syncRunning(sessionRow(currentSessionId))
@@ -3357,6 +3358,8 @@ class NativeShell(
           // NativeShellSink 已把事件切到主线程：直接走壳动作，触发本地即时写入。
           shell.newSession(serverId, workspaceId, preset)
         }
+        "ui.stopSession" -> chatView?.debugStop()
+        "ui.sendPrompt" -> chatView?.debugSend(obj.optString("text", ""))
       }
     }
   }
