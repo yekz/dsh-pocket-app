@@ -168,11 +168,11 @@ internal class SessionLedger(
       if (!server.online && !includeOffline) continue
       for (ws in server.workspaces) {
         for (s in ws.sessions) {
-          if (!s.blank && (
-              stateOf(s, server.id) != SessionState.IDLE ||
-                (wasEngaged(s.id, server.id) && !wasActioned(s.id, s.updatedAt, server.id))
-              )
-          ) {
+          val isCurrent = server.id == host.currentServerId && s.id == host.currentSessionId
+          // 当前会话不靠「看过没点过」留在进行中：人正看着它跑完，不需要再点一下确认。
+          val pendingAck = !isCurrent
+            && wasEngaged(s.id, server.id) && !wasActioned(s.id, s.updatedAt, server.id)
+          if (!s.blank && (stateOf(s, server.id) != SessionState.IDLE || pendingAck)) {
             out.add(Triple(server.id, server.platform, s))
           }
         }

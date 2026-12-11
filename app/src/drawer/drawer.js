@@ -445,7 +445,8 @@ function sessionState(host, session, serverId) {
   var seenFn = fn(host, 'getSeenAt');
   if (seenFn) { try { seen = Number(seenFn.call(host, serverId, sid)) || 0; } catch (e) { seen = 0; } }
   if (!seen) seen = seenAt[sid] || 0;
-  if (!(serverId === (host && host.currentServerId) && isCurrent) && !session.blank && updated > 0 && updated > seen) return 'REVIEW';
+  // 当前正在看的那条不算待查看：屏幕上就是它的内容，再标蓝等于让人反复确认。
+  if (!isCurrent && !session.blank && updated > 0 && updated > seen) return 'REVIEW';
   return 'IDLE';
 }
 
@@ -581,9 +582,13 @@ function activeSessionsList(host, snap) {
         var s = sessions[k] || {};
         if (s.blank) continue;
         var state = sessionState(host, s, server.id);
-        var engaged = seenAt[strValue(s, 'id')] > 0;
-        var actioned = actionedAt[strValue(s, 'id')] >= numValue(s, 'updatedAt', 0) && numValue(s, 'updatedAt', 0) > 0;
-        if (state !== 'IDLE' || (engaged && !actioned)) out.push({ serverId: server.id, platform: server.platform, session: s });
+        var sid = strValue(s, 'id');
+        var isCurrent = sid === currentSessionId(host) || sid === activeSessionId;
+        // 当前会话不靠「看过没点过」留在进行中：人正看着它跑完，不需要再点一下确认。
+        var engaged = seenAt[sid] > 0;
+        var actioned = actionedAt[sid] >= numValue(s, 'updatedAt', 0) && numValue(s, 'updatedAt', 0) > 0;
+        var pendingAck = !isCurrent && engaged && !actioned;
+        if (state !== 'IDLE' || pendingAck) out.push({ serverId: server.id, platform: server.platform, session: s });
       }
     }
   }
@@ -890,6 +895,18 @@ function dispatchAction(host, action, el) {
   }
   if (action === 'session') {
     seenAt[sessionId] = Date.now();
+    // 桌面这份 actionedAt 之前只读不写，非当前会话点多少下都出不去进行中。
+    // 与安卓 SessionLedger.markActioned 同口径：记下这轮会话的 updatedAt。
+    var srvList = dataOf(host).servers || [];
+    for (var si = 0; si < srvList.length; si++) {
+      var wsList = (srvList[si] || {}).workspaces || [];
+      for (var wi = 0; wi < wsList.length; wi++) {
+        var rows = (wsList[wi] || {}).sessions || [];
+        for (var ri = 0; ri < rows.length; ri++) {
+          if (strValue(rows[ri], 'id') === sessionId) actionedAt[sessionId] = numValue(rows[ri], 'updatedAt', 0);
+        }
+      }
+    }
     if (fn(host, 'markActioned')) call(host, 'markActioned', serverId, sessionId);
     // 已读状态不在数据签名里，必须强制重画一次，否则蓝点要等下一轮数据变化才消。
     lastSignature = '';
