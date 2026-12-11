@@ -58,3 +58,19 @@ test('模型面板读记忆、切换写回，搜索态临时展开不污染记�
   assert.match(b, /val collapsed\s*=\s*if\s*\(searchActive\b/, '搜索命中组要临时展开');
   assert.match(b, /onToggle\s*=\s*onFold/, 'Group 必须接上折叠回调');
 });
+test('Caret 墨迹中心与视图中心重合，两态共用同一包围盒', () => {
+  const b = body(read('Glyphs.kt'), 'class Caret(', '两个人：抽屉');
+  assert.match(b, /M9 6l6 6-6 6/, '路径必须在 24 网格里以视图中心为墨迹中心');
+  assert.match(b, /PathParser\.createPathFromPathData/, '路径必须由 24 网格解析，不写死像素坐标');
+  assert.match(b, /postScale\(k, k\)/, '路径必须等比缩放到视图边长');
+  assert.match(b, /canvas\.rotate\(if \(expanded\) 90f else 0f, half, half\)/, '旋转轴必须是视图中心');
+  assert.ok(!b.includes('half * 0.42'), '不得保留旧的偏心路径坐标');
+});
+
+test('表头标题、积分与箭头共用竖向中线', () => {
+  const b = body(PANEL, 'private fun addGroup(', 'private fun buildRow(');
+  assert.match(b, /gravity = Gravity\.CENTER_VERTICAL/, '表头必须垂直居中');
+  assert.match(b, /LinearLayout\.LayoutParams\(0, h, 1f\)/, '标题必须固定表头行高并居中');
+  assert.match(b, /gravity = Gravity\.END or Gravity\.CENTER_VERTICAL/, '积分必须与标题同一条中线');
+  assert.match(b, /WRAP_CONTENT, h,/, '积分也必须固定表头行高');
+});

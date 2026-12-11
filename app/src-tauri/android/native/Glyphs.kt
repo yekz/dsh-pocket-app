@@ -694,11 +694,23 @@ object Glyphs {
    * [expanded] 为 true 时朝下、false 时朝右。用 path 而不是「›」字符：
    * 那个字符在不同字体里居中和字号都偏，行高会被它带歪。
    */
-  class Caret(context: Context, color: Int, sizeDp: Float = 9f, weightDp: Float = 1.6f) : View(context) {
+   class Caret(context: Context, color: Int, sizeDp: Float = 9f, weightDp: Float = 1.8f) : View(context) {
 
     private val size = dp(context, sizeDp)
     private val paint = strokePaint(color, size.toFloat(), weightDp)
     private var expanded = false
+    // 文字字形在行盒里略偏上，箭头按半个 dp 下移作光学补偿，两态中线才与标题重合。
+    init { translationY = context.resources.displayMetrics.density * 0.5f }
+    // 路径在 24 网格里居中：墨迹中心与旋转轴都是 (12,12)，收起 / 展开两态共用同一中线。
+    private val path = Path().also {
+      PathParser.createPathFromPathData(CARET_PATH)?.transform(
+        Matrix().apply {
+          val k = size.toFloat() / 24f
+          postScale(k, k)
+        },
+        it,
+      )
+    }
 
     fun setColor(next: Int) {
       paint.color = next
@@ -716,16 +728,16 @@ object Glyphs {
     }
 
     override fun onDraw(canvas: Canvas) {
-      val s = size.toFloat()
-      val half = s / 2f
+      val half = size / 2f
       canvas.save()
       canvas.rotate(if (expanded) 90f else 0f, half, half)
-      val path = Path()
-      path.moveTo(half * 0.42f, half * 0.25f)
-      path.lineTo(half * 0.72f, half)
-      path.lineTo(half * 0.42f, half * 1.75f)
       canvas.drawPath(path, paint)
       canvas.restore()
+    }
+
+    private companion object {
+      /** 右指尖角：x 9..15、y 6..18，包围盒中心正好落在 24 网格中心。 */
+      const val CARET_PATH = "M9 6l6 6-6 6"
     }
   }
 

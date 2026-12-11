@@ -566,17 +566,19 @@ internal class NativeInlinePanel(
       // 标题与积分各占一行：长积分换行会把 26dp 的表头撑开，压到下面的模型行。
       maxLines = 1
       ellipsize = android.text.TextUtils.TruncateAt.END
-      layoutParams = LinearLayout.LayoutParams(0, LinearLayout.LayoutParams.WRAP_CONTENT, 1f)
+      // 固定表头行高并让文字在这行里居中，箭头才和标题走同一条中线。
+      gravity = Gravity.CENTER_VERTICAL
+      layoutParams = LinearLayout.LayoutParams(0, h, 1f)
     })
     if (!group.trailing.isNullOrEmpty()) {
       header.addView(Theme.text(activity, 10f, palette.clayText).apply {
         text = group.trailing
-        gravity = Gravity.END
+        gravity = Gravity.END or Gravity.CENTER_VERTICAL
         maxLines = 1
         ellipsize = android.text.TextUtils.TruncateAt.END
         // 限宽，否则 WRAP_CONTENT 的长积分会先量走整行，左侧渠道名塌成零宽看不见。
         layoutParams = LinearLayout.LayoutParams(
-          LinearLayout.LayoutParams.WRAP_CONTENT, LinearLayout.LayoutParams.WRAP_CONTENT,
+          LinearLayout.LayoutParams.WRAP_CONTENT, h,
         ).apply { maxWidth = (activity.resources.displayMetrics.widthPixels * 0.45f).toInt() }
       })
     }
