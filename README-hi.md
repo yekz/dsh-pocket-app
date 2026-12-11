@@ -1,4 +1,10 @@
-<h1 align="center">DSH Pocket</h1>
+<h1 align="center"><img src="app/src-tauri/icons/icon.png" alt="DSH Pocket" width="64" align="middle"> DSH Pocket</h1>
+<p align="center">
+  <a href="https://github.com/yekz/dsh-pocket-app/actions/workflows/test.yml"><img src="https://github.com/yekz/dsh-pocket-app/actions/workflows/test.yml/badge.svg" alt="Test"></a>
+  <a href="https://github.com/yekz/dsh-pocket-app/releases/latest"><img src="https://img.shields.io/github/v/release/yekz/dsh-pocket-app" alt="Release"></a>
+  <a href="LICENSE"><img src="https://img.shields.io/badge/License-GPLv2-blue.svg" alt="License"></a>
+  <img src="https://img.shields.io/badge/i18n-15%20languages-blue" alt="i18n">
+</p>
 
 <p align="center">
   <a href="README.md">中文</a> · <a href="README-en.md">English</a> · <a href="README-ja.md">日本語</a> · <a href="README-ko.md">한국어</a> · <a href="README-ru.md">Русский</a> · हिन्दी · <a href="README-es.md">Español</a> · <a href="README-fr.md">Français</a> · <a href="README-ar.md">العربية</a> · <a href="README-bn.md">বাংলা</a> · <a href="README-pt.md">Português</a> · <a href="README-ur.md">اردو</a> · <a href="README-id.md">Bahasa Indonesia</a> · <a href="README-de.md">Deutsch</a> · <a href="README-tr.md">Türkçe</a>
@@ -10,13 +16,6 @@
 </p>
 
 > प्रत्येक टूल कार्ड को फिर से तैयार करने के साथ, पूर्ण डीएसएच सत्र प्रवाह का मूल पुनर्निर्माण। प्रत्येक चल रहे सत्र और वर्तमान सत्र की प्रगति, सब एक नज़र में।
-
-<p align="center">
-  <a href="https://github.com/yekz/dsh-pocket-app/actions/workflows/test.yml"><img src="https://github.com/yekz/dsh-pocket-app/actions/workflows/test.yml/badge.svg" alt="Test"></a>
-  <a href="https://github.com/yekz/dsh-pocket-app/releases/latest"><img src="https://img.shields.io/github/v/release/yekz/dsh-pocket-app" alt="Release"></a>
-  <a href="LICENSE"><img src="https://img.shields.io/badge/License-GPLv2-blue.svg" alt="License"></a>
-  <img src="https://img.shields.io/badge/i18n-15%20languages-blue" alt="i18n">
-</p>
 
 ## ## सामग्री
 
