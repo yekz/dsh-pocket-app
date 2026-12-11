@@ -261,6 +261,9 @@ class NativeShell(
   override fun setLocalSessionRunning(running: Boolean) {
     val sid = currentSessionId
     if (sid.isEmpty()) return
+    // 首次提问 / 停止就是保护窗口的终点。此后按权威状态收敛，不再护着本地行。
+    protectedNewWorkspaces.clear()
+    protectedNewSessionId = ""
     val now = System.currentTimeMillis()
     snapshot = snapshot.copy(
       servers = snapshot.servers.map { server ->
@@ -298,6 +301,8 @@ class NativeShell(
     val id = localNewPrefix + System.currentTimeMillis()
     localNewSessionId = id
     localNewWorkspaceId = workspaceId
+    protectedNewWorkspaces.add(workspaceId)
+    protectedNewSessionId = ""
     val now = System.currentTimeMillis()
     val row = SessionRow(
       id = id, title = title, running = true, blank = false,
@@ -321,15 +326,36 @@ class NativeShell(
     return id
   }
 
+  /** 保护窗口内，权威 blank 行不撤销本地进行中态。只改显示字段，不另算业务。 */
+  private fun protectBlankRow(workspaceId: String, row: SessionRow): SessionRow {
+    if (!protectedNewWorkspaces.contains(workspaceId) || !row.blank) return row
+    if (protectedNewSessionId.isEmpty()) {
+      // 第一条被权威认出的空行就是刚建的会话。只认这一条，工作区其它空会话照旧。
+      protectedNewSessionId = row.id
+    } else if (row.id != protectedNewSessionId) {
+      return row
+    }
+    logDebugLocal("protect", row.id, workspaceId)
+    val now = System.currentTimeMillis()
+    return row.copy(
+      running = true,
+      blank = false,
+      updatedAt = maxOf(row.updatedAt, now),
+      promptAt = if (row.promptAt == 0L) now else row.promptAt,
+      turnAt = if (row.turnAt == 0L) now else row.turnAt,
+    )
+  }
+
   /** 权威数据到达就撤掉临时行；按整份快照或目标工作区的 patch 收敛。 */
   private fun dropLocalNew(next: SessionSnapshot, workspaceId: String = ""): SessionSnapshot {
     val id = localNewSessionId
-    if (id.isEmpty()) return next
-    val target = workspaceId.ifEmpty { localNewWorkspaceId }
+    if (id.isEmpty() && protectedNewWorkspaces.isEmpty()) return next
     val servers = next.servers.map { server ->
       server.copy(workspaces = server.workspaces.map { ws ->
-        if (target.isNotEmpty() && ws.id != target && ws.path != target) ws
-        else ws.copy(sessions = ws.sessions.filterNot { it.id == id })
+        val sessions = ws.sessions
+          .filterNot { it.id == id || it.id.startsWith(localNewPrefix) }
+          .map { protectBlankRow(ws.id, it) }
+        ws.copy(sessions = sessions)
       })
     }
     localNewSessionId = ""
@@ -347,6 +373,10 @@ class NativeShell(
   private var localNewSessionId: String = ""
   private var localNewWorkspaceId: String = ""
   private val localNewPrefix = "local-new-"
+  /** 首次提问前受保护的工作区。权威 blank patch 不撤销这里本地进行中的新会话行。 */
+  private val protectedNewWorkspaces = HashSet<String>()
+  /** 首次空白 patch 认出的真实会话 id。只保护这一条，不护整个工作区。 */
+  private var protectedNewSessionId: String = ""
   // 每次冷启动强制原生；只有本次会话点过切换才跟随 Rust 的 viewMode（重启又回原生）。
   private var viewModeToggledThisSession = false
   override var bootstrap: Bootstrap = Bootstrap().copy(viewMode = "native")
@@ -1300,8 +1330,10 @@ class NativeShell(
         localNewWorkspaceId = ""
       }
       if (matching.isEmpty() && patch.op == "remove") return@map server
+      val effective = protectBlankRow(patch.workspaceId, patch.row)
+      if (effective != patch.row) logDebugLocal("protect", patch.sessionId, patch.workspaceId)
       val workspaces = if (matching.isEmpty()) {
-        server.workspaces + WorkspaceRow(id = patch.workspaceId, sessions = listOf(patch.row))
+        server.workspaces + WorkspaceRow(id = patch.workspaceId, sessions = listOf(effective))
       } else {
         server.workspaces.map { ws ->
           if (ws !in matching) ws else {
@@ -1309,9 +1341,9 @@ class NativeShell(
             val sessions = if (patch.op == "remove") {
               current.filterNot { it.id == patch.sessionId }
             } else if (current.any { it.id == patch.sessionId }) {
-              current.map { if (it.id == patch.sessionId) patch.row else it }
+              current.map { if (it.id == patch.sessionId) effective else it }
             } else {
-              current + patch.row
+              current + effective
             }
             ws.copy(sessions = sessions)
           }
@@ -1916,6 +1948,8 @@ class NativeShell(
             id = sid, title = title, running = true, blank = false,
             updatedAt = now, promptAt = now, turnAt = now,
           )
+          protectedNewWorkspaces.add(workspaceId)
+          protectedNewSessionId = ""
           snapshot = snapshot.copy(servers = snapshot.servers.map { server ->
             if (server.id != serverId) server else server.copy(workspaces = server.workspaces.map { ws ->
               if ((ws.id != workspaceId && ws.path != workspaceId) || ws.sessions.any { it.id == sid }) ws
