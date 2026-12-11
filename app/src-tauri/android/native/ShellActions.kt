@@ -42,8 +42,6 @@ interface ShellActions {
   // ---- 地址簿与会话 ----
   fun servers(): List<ServerInfo>
   fun activeSessions(): List<Triple<String, String, SessionRow>>
-  /** 影子条用的进行中集合：与 activeSessions 同判定，但不滤离线机器——会话页要能看自己会话状态。 */
-  fun shadowSessions(): List<Triple<String, String, SessionRow>>
   /**
    * 抽屉「进行中」列布局完成后发布的每行屏幕几何。影子条照抄这份几何，
    * 不自己算行高：子树撑高、自滚偏移都只在这里量一次。

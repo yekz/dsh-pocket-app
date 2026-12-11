@@ -1285,8 +1285,6 @@ class NativeShell(
   /** 电脑名。快照优先（用户改过名就是最新的），地址簿兜底（会话快照还没回来时）。 */
   // ---- 会话账本与提醒：判定委托给 SessionLedger，这里只保留对外签名 ----
   override fun activeSessions(): List<Triple<String, String, SessionRow>> = ledger.activeSessions()
-  /** 影子条集合：不滤 online；离线机器的 RUNNING 也可能是用户正在看的状态。 */
-  override fun shadowSessions(): List<Triple<String, String, SessionRow>> = ledger.activeSessions(includeOffline = true)
   /** 抽屉量出的真实行框转给影子条；两份 View 不在同一父容器，屏幕坐标是唯一公共语言。 */
   override fun publishActiveRowGeometry(rows: List<ActiveRowGeometry>) {
     shadowView?.publishRows(rows)

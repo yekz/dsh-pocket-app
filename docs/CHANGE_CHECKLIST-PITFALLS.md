@@ -595,4 +595,11 @@
 - **根因**：影子条挂在 `NativeShell.host` 的正文层，抽屉行在 `DrawerView` 自己的容器里，两者不在同一父坐标系。任何「各算一遍」的几何都会因子树撑高、自滚、主题重绘而漂移。这是铁律 3「一个事实只有一个家」在几何上的体现。
 - **判据**：`test/guards/session-shadow-rail.test.js` 钉住四条——DrawerView 必须 `getLocationOnScreen` 量真实行框并发布 `ActiveRowGeometry`；SessionShadowView 不得出现 28f/38f/ACTIVE_DP 等行高常数；段集合读 `shell.activeSessions()`；applyShift 的 targets 含 shadowView。模拟器判据：抽屉打开后逐格与进行中行水平对齐，子树撑高与自滚都跟随。
 - **复发（2026-12-07 模拟器实测）**：第一版在 `renderActive` 里用 `activeList.post { 量几何 }`，真机日志是 `listed=1 measured=1 @0/0`——`post` 跑在子 View 布局之前，`getLocationOnScreen` 与 `child.height` 都是 0，影子条退化成两段合并色块，跟进行中 4 行对不上。判据：几何日志里 height 必须 nonzero；守卫新增 `addOnLayoutChangeListener` + 下一帧 `activeList.post` 断言，并挡住滞后回调用旧列表覆盖新几何（`listed !== activeListed`）。
-- **姿势**：几何只在一处量。DrawerView 在 `activeList.addOnLayoutChangeListener` 里再 `post` 到下一帧量每行屏幕 y 与高度，经 `ShellActions.publishActiveRowGeometry` 发布；影子条照抄这份屏幕坐标，用自身 `getLocationOnScreen` 相减求相对偏移（吃 translationX 后正好抵消）。进行中区 `activeScroll` 的滚动回调也必须重发几何：行 y 随滚动变，只在布局后量一次会滚动后错位。显隐收口在 `applyVisibility()`：竖屏 + 原生模式 + 抽屉开 + 有行才画。Kotlin 编译时 `ActiveRowGeometry` 必须是 public（否则 public 接口暴露 internal 类型报错），递归 lambda 要显式标注 `Runnable` 类型。
+- **姿势**：几何只在一处量。DrawerView 在 `activeList.addOnLayoutChangeListener` 里再 `post` 到下一帧量每行屏幕 y 与高度，经 `ShellActions.publishActiveRowGeometry` 发布；影子条照抄这份屏幕坐标，用自身 `getLocationOnScreen` 相减求相对偏移（吃 translationX 后正好抵消）。进行中区 `activeScroll` 的滚动回调也必须重发几何：行 y 随滚动变，只在布局后量一次会滚动后错位。显隐收口在 `applyVisibility()`：竖屏 + 有段就画；抽屉发布空行时两份段都清，不回退自排段。Kotlin 编译时 `ActiveRowGeometry` 必须是 public（否则 public 接口暴露 internal 类型报错），递归 lambda 要显式标注 `Runnable` 类型。
+
+### 5.50 网不稳时影子条残留并错位：集合开了离线例外，空几何又回退自排段
+
+- **现象**：2026-12-11 用户截图里，抽屉「进行中」区整块消失，竖缝影子条还在，色段浮在没有对应行的位置。
+- **根因**：两处叠加。① `shadowSessions()` 曾按 `includeOffline = true` 取集合，抽屉按滤离线的 `activeSessions()` 取，网断时两处集合分叉。② 抽屉发布 `emptyList()` 后，影子条清了 `geometry`，却由 `geometry.ifEmpty { selfGeometry }` 回退到按固定 108dp 顶部基准排出的段，于是不退场且位置错。
+- **判据**：`test/guards/session-shadow-rail.test.js` 钉住集合同源、空发布同时清 `selfGeometry`、兜底从底边按抽屉常量反推；模拟器断网后条与抽屉同时消失，恢复后逐格对齐。
+- **姿势**：一个集合只留一份判定，删掉 `shadowSessions` 与 `includeOffline` 重载。显隐与绘制共用 `effectiveRows()`，空发布让两份段都空。兜底段从底边反推：屏幕高减去导航栏、抽屉底栏 `FOOT_DP`、1dp 分隔线与 `ACTIVE_GAP_DP`，再按 `activeRowDp` 往上累加。抽屉 companion 常量改为包内可见，避免影子条复制数字。

@@ -81,6 +81,37 @@ test('进行中区清空时影子条 geometry 也清空，不残留旧段', () =
   );
 });
 
+test('影子条与抽屉共用同一份进行中集合，不再有离线例外', () => {
+  assert.ok(
+    shadow.includes('shell.activeSessions()'),
+    '影子条必须读抽屉同一份 activeSessions()，不另设 shadowSessions',
+  );
+  assert.ok(!shadow.includes('shadowSessions'), '影子条不得再调用 shadowSessions');
+  assert.ok(!SHELL.includes('shadowSessions'), 'NativeShell 不得再保留影子条专属集合');
+  assert.ok(!LEDGER.includes('includeOffline'), 'SessionLedger 不得再保留离线例外的重载');
+});
+
+test('抽屉明确发布空行后影子条不回退自排段', () => {
+  const pubAt = shadow.indexOf('fun publishRows');
+  const pubBody = shadow.slice(pubAt, shadow.indexOf('private fun applyVisibility', pubAt));
+  assert.ok(
+    pubBody.includes('selfGeometry = emptyList()'),
+    'publishRows 收到空列表必须同时清掉自排段',
+  );
+  assert.ok(
+    !shadow.includes('geometry.ifEmpty { selfGeometry }'),
+    '显隐与绘制不得各自回退自排段，空发布后必须收起',
+  );
+});
+
+test('兜底排段从底边反推，底栏与下边距来自抽屉常量', () => {
+  assert.ok(shadow.includes('DrawerView.FOOT_DP'), '底栏高度必须用抽屉常量');
+  assert.ok(shadow.includes('DrawerView.ACTIVE_GAP_DP'), '进行中区下边距必须用抽屉常量');
+  assert.ok(shadow.includes('navigationBars()'), '从底部反推要扣掉系统手势区');
+  assert.ok(shadow.includes('heightPixels'), '底边基准是屏幕高度');
+  assert.ok(!shadow.includes('108f'), '兜底不再用顶部 108dp 魔法值');
+});
+
 test('影子条是会话页常驻状态视图，不依赖抽屉开合', () => {
   const visAt = shadow.indexOf('private fun applyVisibility');
   const visBody = shadow.slice(visAt, shadow.indexOf('override fun onDraw', visAt));

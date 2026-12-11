@@ -1841,7 +1841,7 @@ class DrawerView(private val activity: Activity, private val shell: ShellActions
   private fun dp(value: Float): Int = Theme.dp(context, value)
 
 
-  private companion object {
+  internal companion object {
     const val PREFS = "dsh_pocket"
     const val KEY_FOLDED = "pocket.drawer.foldedWs"
     /** 机器折叠态单独一个 key，不和工作区共用。 */
