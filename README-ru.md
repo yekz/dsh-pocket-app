@@ -74,15 +74,15 @@
 
 ## Загрузка
 
-Пакеты для рабочего стола собираются на машине, где они создаются. Пакет для вашей платформы получите в соответствующем релизе.
+Откройте [последний релиз](https://github.com/yekz/dsh-pocket-app/releases/latest) и выберите в разделе Assets установщик для вашей платформы по таблице ниже.
 
-| Платформа | Версия | Пакет |
-| --- | --- | --- |
-| Android (arm64) | 4.0.7 | [dsh-pocket-android-arm64.apk](https://github.com/yekz/dsh-pocket-app/releases/download/app-v4.0.7/dsh-pocket-android-arm64.apk) |
-| macOS (Apple Silicon) | 4.0.7 | [dsh-pocket-macos-arm64.dmg](https://github.com/yekz/dsh-pocket-app/releases/download/app-v4.0.7/dsh-pocket-macos-arm64.dmg) |
-| Windows (x64) | 4.0.7 | [dsh-pocket-windows-x64-setup.exe](https://github.com/yekz/dsh-pocket-app/releases/download/app-v4.0.7/dsh-pocket-windows-x64-setup.exe) |
+| Платформа | Пакет |
+| --- | --- |
+| Android (arm64) | `dsh-pocket-android-arm64.apk` |
+| macOS (Apple Silicon) | `dsh-pocket-macos-arm64.dmg` |
+| Windows (x64) | `dsh-pocket-windows-x64-setup.exe` |
 
-Все релизы находятся на [GitHub Releases](https://github.com/yekz/dsh-pocket-app/releases). Обновления проверяет Tauri updater.
+Если в последнем релизе нет нужного установщика, найдите в [GitHub Releases](https://github.com/yekz/dsh-pocket-app/releases) самый свежий релиз, в котором он есть. Обновления проверяет Tauri updater.
 
 ## Первый запуск
 

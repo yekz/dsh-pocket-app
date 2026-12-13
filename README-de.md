@@ -74,15 +74,15 @@ Jede laufende Sitzung zeigt ihren Gesamtfortschritt in der Übersicht und Schubl
 
 ## ## Herunterladen
 
-Desktop-Pakete werden auf der Maschine erstellt, die sie erstellt. Holen Sie sich das Paket für Ihre Plattform aus der eigenen Version.
+Öffnen Sie die [neueste Version](https://github.com/yekz/dsh-pocket-app/releases/latest) und wählen Sie unter Assets das unten aufgeführte Installationspaket für Ihre Plattform aus.
 
-| Platform | Version | Package |
-| --- | --- | --- |
-| Android (arm64) | 4.0.7 | [dsh-pocket-android-arm64.apk](https://github.com/yekz/dsh-pocket-app/releases/download/app-v4.0.7/dsh-pocket-android-arm64.apk) |
-| macOS (Apple Silicon) | 4.0.7 | [dsh-pocket-macos-arm64.dmg](https://github.com/yekz/dsh-pocket-app/releases/download/app-v4.0.7/dsh-pocket-macos-arm64.dmg) |
-| Windows (x64) | 4.0.7 | [dsh-pocket-windows-x64-setup.exe](https://github.com/yekz/dsh-pocket-app/releases/download/app-v4.0.7/dsh-pocket-windows-x64-setup.exe) |
+| Platform | Package |
+| --- | --- |
+| Android (arm64) | `dsh-pocket-android-arm64.apk` |
+| macOS (Apple Silicon) | `dsh-pocket-macos-arm64.dmg` |
+| Windows (x64) | `dsh-pocket-windows-x64-setup.exe` |
 
-Alle Veröffentlichungen finden Sie auf [GitHub Releases](https://github.com/yekz/dsh-pocket-app/releases). Updates werden vom Tauri-Updater überprüft.
+Fehlt Ihr Installationspaket in der neuesten Version, suchen Sie unter [GitHub Releases](https://github.com/yekz/dsh-pocket-app/releases) nach der jüngsten Version, die es enthält. Updates werden vom Tauri-Updater überprüft.
 
 ## ## Erster Lauf
 

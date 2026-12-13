@@ -74,15 +74,15 @@ Setiap sesi lari menunjukkan kemajuan keseluruhannya di ikhtisar dan panel sampi
 
 ## ## Unduh
 
-Paket desktop dibuat di mesin yang memproduksinya. Dapatkan paket untuk platform Anda dari rilisnya sendiri.
+Buka [rilis terbaru](https://github.com/yekz/dsh-pocket-app/releases/latest), lalu pilih penginstal untuk platform Anda di bagian Assets sesuai tabel di bawah.
 
-| Platform | Version | Package |
-| --- | --- | --- |
-| Android (arm64) | 4.0.7 | [dsh-pocket-android-arm64.apk](https://github.com/yekz/dsh-pocket-app/releases/download/app-v4.0.7/dsh-pocket-android-arm64.apk) |
-| macOS (Apple Silicon) | 4.0.7 | [dsh-pocket-macos-arm64.dmg](https://github.com/yekz/dsh-pocket-app/releases/download/app-v4.0.7/dsh-pocket-macos-arm64.dmg) |
-| Windows (x64) | 4.0.7 | [dsh-pocket-windows-x64-setup.exe](https://github.com/yekz/dsh-pocket-app/releases/download/app-v4.0.7/dsh-pocket-windows-x64-setup.exe) |
+| Platform | Package |
+| --- | --- |
+| Android (arm64) | `dsh-pocket-android-arm64.apk` |
+| macOS (Apple Silicon) | `dsh-pocket-macos-arm64.dmg` |
+| Windows (x64) | `dsh-pocket-windows-x64-setup.exe` |
 
-Semua rilis ada di [Rilis GitHub](https://github.com/yekz/dsh-pocket-app/releases). Pembaruan diverifikasi oleh pembaru Tauri.
+Jika penginstal untuk platform Anda tidak tersedia di rilis terbaru, cari rilis paling baru yang menyertakannya di [Rilis GitHub](https://github.com/yekz/dsh-pocket-app/releases). Pembaruan diverifikasi oleh pembaru Tauri.
 
 ## ## Jalankan pertama
 

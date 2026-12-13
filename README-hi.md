@@ -74,15 +74,15 @@
 
 ## ## डाउनलोड करना
 
-डेस्कटॉप पैकेज उस मशीन पर बनाए जाते हैं जो उन्हें बनाती है। अपने प्लेटफ़ॉर्म के लिए स्वयं रिलीज़ से पैकेज प्राप्त करें।
+[नवीनतम रिलीज़](https://github.com/yekz/dsh-pocket-app/releases/latest) खोलें और Assets सेक्शन में नीचे दी गई तालिका के अनुसार अपने प्लेटफ़ॉर्म का इंस्टॉलर चुनें।
 
-| Platform | Version | Package |
-| --- | --- | --- |
-| Android (arm64) | 4.0.7 | [dsh-pocket-android-arm64.apk](https://github.com/yekz/dsh-pocket-app/releases/download/app-v4.0.7/dsh-pocket-android-arm64.apk) |
-| macOS (Apple Silicon) | 4.0.7 | [dsh-pocket-macos-arm64.dmg](https://github.com/yekz/dsh-pocket-app/releases/download/app-v4.0.7/dsh-pocket-macos-arm64.dmg) |
-| Windows (x64) | 4.0.7 | [dsh-pocket-windows-x64-setup.exe](https://github.com/yekz/dsh-pocket-app/releases/download/app-v4.0.7/dsh-pocket-windows-x64-setup.exe) |
+| Platform | Package |
+| --- | --- |
+| Android (arm64) | `dsh-pocket-android-arm64.apk` |
+| macOS (Apple Silicon) | `dsh-pocket-macos-arm64.dmg` |
+| Windows (x64) | `dsh-pocket-windows-x64-setup.exe` |
 
-सभी रिलीज़ [GitHub रिलीज़](https://github.com/yekz/dsh-pocket-app/releases) पर हैं। अपडेट को टौरी अपडेटर द्वारा सत्यापित किया जाता है।
+अगर नवीनतम रिलीज़ में आपके प्लेटफ़ॉर्म का इंस्टॉलर नहीं है, तो [GitHub रिलीज़](https://github.com/yekz/dsh-pocket-app/releases) में ऐसी सबसे हाल की रिलीज़ ढूँढें जिसमें वह शामिल हो। अपडेट को टौरी अपडेटर द्वारा सत्यापित किया जाता है।
 
 ## ## पहली दौड़
 
