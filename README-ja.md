@@ -74,15 +74,15 @@ DSH の完全なセッションフローを作り直しました。ファイル�
 
 ## ダウンロード
 
-デスクトップ用パッケージは、作られたマシン上でビルドします。お使いのプラットフォームのパッケージは、それぞれのリリースから入手してください。
+[最新リリース](https://github.com/yekz/dsh-pocket-app/releases/latest)を開き、Assets からお使いのプラットフォームに合うインストーラーを下の表に従って選んでください。
 
-| プラットフォーム | バージョン | パッケージ |
-| --- | --- | --- |
-| Android (arm64) | 4.0.7 | [dsh-pocket-android-arm64.apk](https://github.com/yekz/dsh-pocket-app/releases/download/app-v4.0.7/dsh-pocket-android-arm64.apk) |
-| macOS (Apple Silicon) | 4.0.7 | [dsh-pocket-macos-arm64.dmg](https://github.com/yekz/dsh-pocket-app/releases/download/app-v4.0.7/dsh-pocket-macos-arm64.dmg) |
-| Windows (x64) | 4.0.7 | [dsh-pocket-windows-x64-setup.exe](https://github.com/yekz/dsh-pocket-app/releases/download/app-v4.0.7/dsh-pocket-windows-x64-setup.exe) |
+| プラットフォーム | パッケージ |
+| --- | --- |
+| Android (arm64) | `dsh-pocket-android-arm64.apk` |
+| macOS (Apple Silicon) | `dsh-pocket-macos-arm64.dmg` |
+| Windows (x64) | `dsh-pocket-windows-x64-setup.exe` |
 
-すべてのリリースは [GitHub Releases](https://github.com/yekz/dsh-pocket-app/releases) にあります。更新は Tauri updater が検証します。
+最新リリースに該当のインストーラーがない場合は、[GitHub Releases](https://github.com/yekz/dsh-pocket-app/releases)で、そのインストーラーを含む最も新しいリリースを探してください。更新は Tauri updater が検証します。
 
 ## 初回使用
 

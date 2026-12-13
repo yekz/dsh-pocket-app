@@ -74,15 +74,15 @@
 
 ## ## ডাউনলোড করুন
 
-ডেস্কটপ প্যাকেজগুলি মেশিনে তৈরি করা হয় যা তাদের উত্পাদন করে। আপনার প্ল্যাটফর্মের নিজস্ব রিলিজ থেকে প্যাকেজ পান।
+[সর্বশেষ রিলিজ](https://github.com/yekz/dsh-pocket-app/releases/latest) খুলে Assets বিভাগ থেকে নিচের তালিকা অনুযায়ী আপনার প্ল্যাটফর্মের ইনস্টলারটি বেছে নিন।
 
-| Platform | Version | Package |
-| --- | --- | --- |
-| Android (arm64) | 4.0.7 | [dsh-pocket-android-arm64.apk](https://github.com/yekz/dsh-pocket-app/releases/download/app-v4.0.7/dsh-pocket-android-arm64.apk) |
-| macOS (Apple Silicon) | 4.0.7 | [dsh-pocket-macos-arm64.dmg](https://github.com/yekz/dsh-pocket-app/releases/download/app-v4.0.7/dsh-pocket-macos-arm64.dmg) |
-| Windows (x64) | 4.0.7 | [dsh-pocket-windows-x64-setup.exe](https://github.com/yekz/dsh-pocket-app/releases/download/app-v4.0.7/dsh-pocket-windows-x64-setup.exe) |
+| Platform | Package |
+| --- | --- |
+| Android (arm64) | `dsh-pocket-android-arm64.apk` |
+| macOS (Apple Silicon) | `dsh-pocket-macos-arm64.dmg` |
+| Windows (x64) | `dsh-pocket-windows-x64-setup.exe` |
 
-সমস্ত রিলিজ [GitHub Releases](https://github.com/yekz/dsh-pocket-app/releases) এ রয়েছে। আপডেটগুলি Tauri আপডেটার দ্বারা যাচাই করা হয়।
+সর্বশেষ রিলিজে আপনার প্ল্যাটফর্মের ইনস্টলার না থাকলে, [GitHub Releases](https://github.com/yekz/dsh-pocket-app/releases)-এ সেটি আছে এমন সবচেয়ে সাম্প্রতিক রিলিজটি খুঁজুন। আপডেটগুলি Tauri আপডেটার দ্বারা যাচাই করা হয়।
 
 ## ## প্রথম রান
 

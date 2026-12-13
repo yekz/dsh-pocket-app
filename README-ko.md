@@ -74,15 +74,15 @@ DSH의 완전한 세션 흐름을 다시 만들었습니다. 파일 읽기와 �
 
 ## 다운로드
 
-데스크톱 패키지는 이를 만든 컴퓨터에서 빌드합니다. 사용하는 플랫폼의 패키지는 각 릴리스에서 받으세요.
+[최신 릴리스](https://github.com/yekz/dsh-pocket-app/releases/latest)를 열고 Assets에서 아래 표에 따라 사용 중인 플랫폼의 설치 파일을 선택하세요.
 
-| 플랫폼 | 버전 | 패키지 |
-| --- | --- | --- |
-| Android (arm64) | 4.0.7 | [dsh-pocket-android-arm64.apk](https://github.com/yekz/dsh-pocket-app/releases/download/app-v4.0.7/dsh-pocket-android-arm64.apk) |
-| macOS (Apple Silicon) | 4.0.7 | [dsh-pocket-macos-arm64.dmg](https://github.com/yekz/dsh-pocket-app/releases/download/app-v4.0.7/dsh-pocket-macos-arm64.dmg) |
-| Windows (x64) | 4.0.7 | [dsh-pocket-windows-x64-setup.exe](https://github.com/yekz/dsh-pocket-app/releases/download/app-v4.0.7/dsh-pocket-windows-x64-setup.exe) |
+| 플랫폼 | 패키지 |
+| --- | --- |
+| Android (arm64) | `dsh-pocket-android-arm64.apk` |
+| macOS (Apple Silicon) | `dsh-pocket-macos-arm64.dmg` |
+| Windows (x64) | `dsh-pocket-windows-x64-setup.exe` |
 
-모든 릴리스는 [GitHub Releases](https://github.com/yekz/dsh-pocket-app/releases)에 있습니다. 업데이트는 Tauri updater가 검증합니다.
+최신 릴리스에 해당 설치 파일이 없다면 [GitHub Releases](https://github.com/yekz/dsh-pocket-app/releases)에서 그 파일이 포함된 가장 최근 릴리스를 찾으세요. 업데이트는 Tauri updater가 검증합니다.
 
 ## 첫 실행
 
