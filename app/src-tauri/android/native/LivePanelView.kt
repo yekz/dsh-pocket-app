@@ -38,8 +38,11 @@ class LivePanelView(private val activity: Activity, private val shell: ShellActi
 
   private var bound: LiveSnapshot? = null
 
-  /** 时间线卡当前页签：0 任务 / 1 报告 / 2 树列表。默认任务，另外两档要点开。 */
+  /** 时间线卡当前页签：0 任务 / 1 时间脉络 / 2 树列表。默认任务，另外两档要点开。 */
   private var timelineSection = 0
+
+  /** 时间脉络的筛选：0 全部 / 1 周期报告 / 2 任务演进 / 3 讨论。切页签只换这一张卡。 */
+  private var chronicleFilter = 0
 
   /** 当前在树列表里查看哪棵树；空表示跟着宿主活动树。存在视图外扛住 3 秒重建。 */
   private var timelineSelectedTree: String = ""
@@ -183,7 +186,7 @@ class LivePanelView(private val activity: Activity, private val shell: ShellActi
     // 空的那段整块不出现：五张空卡叠在一起，等于让人逐个确认「这里也没有」。
     // 目标在前、时间线贴在目标下面：先说「为什么做」，再看「做到哪一步」。
     if (snapshot.goal != null) addCard(goalCard(snapshot))
-    if (snapshot.timeline.total > 0 || snapshot.timeline.reports.isNotEmpty()) {
+    if (snapshot.timeline.total > 0 || snapshot.timeline.reports.isNotEmpty() || snapshot.timeline.chronicle.all.entries.isNotEmpty()) {
       val host = LinearLayout(activity).apply { orientation = LinearLayout.VERTICAL }
       timelineHost = host
       addCard(host)
@@ -221,7 +224,7 @@ class LivePanelView(private val activity: Activity, private val shell: ShellActi
     host.removeAllViews()
     val section = if (timelineSection == 2 && snapshot.timeline.trees.size <= 1) 0 else timelineSection
     host.addView(when (section) {
-      1 -> reportCard(snapshot)
+      1 -> chronicleCard(snapshot)
       2 -> treeListCard(snapshot)
       else -> timelineCard(snapshot)
     })
@@ -248,6 +251,7 @@ class LivePanelView(private val activity: Activity, private val shell: ShellActi
       segments = tree.segments,
       reports = snapshot.timeline.reports,
       trees = snapshot.timeline.trees,
+      chronicle = snapshot.timeline.chronicle,
     )
   }
 
@@ -279,7 +283,7 @@ class LivePanelView(private val activity: Activity, private val shell: ShellActi
       )
     }
     tab(GeneratedStrings.t("任务 {completed}/{total}", mapOf("completed" to viewed.completed.toString(), "total" to viewed.total.toString())), 0)
-    tab(GeneratedStrings.t("报告 {count}", mapOf("count" to tl.reports.size.toString())), 1)
+    tab(GeneratedStrings.t("全部脉络 {count}", mapOf("count" to tl.chronicle.all.allCount.toString())), 1)
     if (tl.trees.size > 1) tab(GeneratedStrings.t("树 {count}", mapOf("count" to tl.trees.size.toString())), 2)
     return box
   }
@@ -523,53 +527,133 @@ class LivePanelView(private val activity: Activity, private val shell: ShellActi
    * 报告页签：Timeline 的分层定时小结。L0 每 15 分钟、L1 每小时、L2 每 4 小时，
    * 上层汇总下层已存的报告。与任务页签共用一个卡位，标题仍是「时间线」。
    */
-  private fun reportCard(snapshot: LiveSnapshot): View {
-    val reports = snapshot.timeline.reports
-    val card = if (reports.isEmpty()) {
-      card(GeneratedStrings.t("时间线"), "", headExtra = timelineSwitcher()).also {
-        it.body.addView(empty(GeneratedStrings.t("这段时间还没有报告")))
-      }
-    } else {
-      card(GeneratedStrings.t("时间线"), GeneratedStrings.t("最近 {time}", mapOf("time" to hhmm(reports.first().end))), headExtra = timelineSwitcher())
+  /**
+   * 时间脉络页签：插件已把报告/任务演进/讨论合并去重并预计算四种筛选，这里只画。
+   * 四个筛选 chip 自带数量；相邻条目间隔 >=30min 时插件给 gapAfterMs，这里画「休止」。
+   */
+  private fun chronicleCard(snapshot: LiveSnapshot): View {
+    val views = snapshot.timeline.chronicle
+    val (chronicle, note) = when (chronicleFilter) {
+      1 -> views.reports to GeneratedStrings.t("周期报告 {count}", mapOf("count" to views.reports.reportsCount.toString()))
+      2 -> views.milestones to GeneratedStrings.t("任务演进 {count}", mapOf("count" to views.milestones.milestonesCount.toString()))
+      3 -> views.discussions to GeneratedStrings.t("讨论 {count}", mapOf("count" to views.discussions.discussionsCount.toString()))
+      else -> views.all to GeneratedStrings.t("全部脉络 {count}", mapOf("count" to views.all.allCount.toString()))
     }
-    for (report in reports) {
-      val row = LinearLayout(activity).apply {
-        orientation = LinearLayout.HORIZONTAL
-        gravity = Gravity.TOP
-        setPadding(0, dp(6f), 0, dp(6f))
-      }
-      row.addView(
-        Theme.text(activity, 10f, p.clay, Theme.Face.MONO).apply {
-          text = "L${report.level}"
+    val card = card(GeneratedStrings.t("时间脉络"), note, headExtra = timelineSwitcher())
+    // 筛选 chip 单独一行，点一下只重建这一张卡。
+    val chips = LinearLayout(activity).apply {
+      orientation = LinearLayout.HORIZONTAL
+      setPadding(0, 0, 0, dp(6f))
+    }
+    val filters = listOf(
+      GeneratedStrings.t("全部脉络 {count}", mapOf("count" to views.all.allCount.toString())) to 0,
+      GeneratedStrings.t("周期报告 {count}", mapOf("count" to views.reports.reportsCount.toString())) to 1,
+      GeneratedStrings.t("任务演进 {count}", mapOf("count" to views.milestones.milestonesCount.toString())) to 2,
+      GeneratedStrings.t("讨论 {count}", mapOf("count" to views.discussions.discussionsCount.toString())) to 3,
+    )
+    for ((label, idx) in filters) {
+      chips.addView(
+        Theme.text(activity, 10f, if (chronicleFilter == idx) p.clay else p.faint, Theme.Face.MONO).apply {
+          text = label
+          setPadding(0, 0, dp(10f), 0)
+          setOnClickListener {
+            if (chronicleFilter == idx) return@setOnClickListener
+            chronicleFilter = idx
+            bound?.let { refreshCards(it) }
+          }
         },
-        LinearLayout.LayoutParams(dp(22f), ViewGroup.LayoutParams.WRAP_CONTENT),
       )
-      val body = LinearLayout(activity).apply { orientation = LinearLayout.VERTICAL }
-      val span = if (report.start > 0 && report.end > report.start) {
-        "${hhmm(report.start)}–${hhmm(report.end)}"
-      } else hhmm(report.end)
-      val source = if (report.source == "no-activity") GeneratedStrings.t("空闲") else GeneratedStrings.t("工具 {count}", mapOf("count" to report.toolCount.toString()))
-      body.addView(
-        Theme.text(activity, 10f, p.faint, Theme.Face.MONO).apply { text = "$span · $source" },
-        LinearLayout.LayoutParams(ViewGroup.LayoutParams.MATCH_PARENT, ViewGroup.LayoutParams.WRAP_CONTENT),
-      )
-      val first = report.progress.firstOrNull().orEmpty()
-      if (first.isNotEmpty()) {
-        body.addView(
-          Theme.text(activity, 12f, p.ink2).apply {
-            text = first
-            maxLines = 2
-            ellipsize = TextUtils.TruncateAt.END
-          },
-          LinearLayout.LayoutParams(ViewGroup.LayoutParams.MATCH_PARENT, ViewGroup.LayoutParams.WRAP_CONTENT).apply {
-            topMargin = dp(2f)
+    }
+    card.body.addView(chips)
+    if (chronicle.entries.isEmpty()) {
+      card.body.addView(empty(GeneratedStrings.t("这段时间还没有报告")))
+      return card.root
+    }
+    for (entry in chronicle.entries) {
+      if (entry.gapAfterMs > 0) {
+        card.body.addView(
+          Theme.text(activity, 10f, p.faint, Theme.Face.MONO).apply {
+            text = GeneratedStrings.t("休止 {duration}", mapOf("duration" to durationText(entry.gapAfterMs)))
+            setPadding(0, dp(6f), 0, dp(2f))
           },
         )
       }
-      row.addView(body, LinearLayout.LayoutParams(0, ViewGroup.LayoutParams.WRAP_CONTENT, 1f))
-      card.body.addView(row)
+      card.body.addView(chronicleRow(entry))
     }
     return card.root
+  }
+
+  /** 一条脉络：报告画层级/时间/三段摘要，里程碑画推进数，讨论画正文。 */
+  private fun chronicleRow(entry: LiveChronicleEntry): View {
+    val row = LinearLayout(activity).apply {
+      orientation = LinearLayout.HORIZONTAL
+      gravity = Gravity.TOP
+      setPadding(0, dp(6f), 0, dp(6f))
+    }
+    val mark = when (entry.kind) {
+      "report" -> "L${entry.level}"
+      "milestone" -> "↑"
+      "discussion" -> "?"
+      else -> "·"
+    }
+    row.addView(
+      Theme.text(activity, 10f, p.clay, Theme.Face.MONO).apply { text = mark },
+      LinearLayout.LayoutParams(dp(22f), ViewGroup.LayoutParams.WRAP_CONTENT),
+    )
+    val body = LinearLayout(activity).apply { orientation = LinearLayout.VERTICAL }
+    when (entry.kind) {
+      "report" -> {
+        val span = if (entry.windowStart > 0 && entry.windowEnd > entry.windowStart) {
+          "${hhmm(entry.windowStart)}–${hhmm(entry.windowEnd)}"
+        } else hhmm(entry.windowEnd)
+        val source = if (entry.source == "no-activity") GeneratedStrings.t("空闲")
+          else GeneratedStrings.t("工具 {count}", mapOf("count" to entry.toolCount.toString())) + " · " + durationText(if (entry.workMs > 0) entry.workMs else (entry.windowEnd - entry.windowStart).coerceAtLeast(0))
+        body.addView(Theme.text(activity, 10f, p.faint, Theme.Face.MONO).apply { text = "$span · $source" })
+        for (line in entry.progress.take(2)) body.addView(chronicleTextLine(line))
+        if (entry.userActions.isNotEmpty()) body.addView(chronicleTagLine(GeneratedStrings.t("待操作"), entry.userActions[0], p.clay))
+        if (entry.uncertainties.isNotEmpty()) body.addView(chronicleTagLine(GeneratedStrings.t("待定"), entry.uncertainties[0], p.faint))
+      }
+      "milestone" -> {
+        body.addView(Theme.text(activity, 12f, p.ink2).apply {
+          text = GeneratedStrings.t("推进 {count} 项任务", mapOf("count" to entry.eventCount.toString()))
+        })
+        val from = entry.fromProgress?.let { (it * 100).toInt() }
+        val detail = if (from != null) "$from% → ${(entry.toProgress * 100).toInt()}%" else entry.taskStatus
+        body.addView(Theme.text(activity, 10.5f, p.faint).apply { text = "${entry.taskTitle} · $detail" })
+      }
+      "discussion" -> {
+        body.addView(Theme.text(activity, 11.5f, p.ink2).apply {
+          text = entry.discussionText
+          maxLines = 2
+          ellipsize = TextUtils.TruncateAt.END
+        })
+        if (!entry.answered) body.addView(
+          Theme.text(activity, 10f, p.clay, Theme.Face.MONO).apply { text = GeneratedStrings.t("待操作") },
+        )
+      }
+    }
+    row.addView(body, LinearLayout.LayoutParams(0, ViewGroup.LayoutParams.WRAP_CONTENT, 1f))
+    return row
+  }
+
+  private fun chronicleTextLine(text: String): View = Theme.text(activity, 12f, p.ink2).apply {
+    this.text = text
+    maxLines = 2
+    ellipsize = TextUtils.TruncateAt.END
+  }
+
+  private fun chronicleTagLine(tag: String, text: String, color: Int): View =
+    Theme.text(activity, 10.5f, color).apply { this.text = "$tag · $text" }
+
+  /** 休止/耗时的人读文字：不足 1 分钟按分钟取整，与 elapsed() 同口径。 */
+  private fun durationText(ms: Long): String {
+    val mins = Math.max(1L, ms / 60_000L)
+    val hours = mins / 60
+    val rest = mins % 60
+    return if (hours > 0) {
+      if (rest > 0) GeneratedStrings.t("{hours} 小时 {minutes} 分钟", mapOf("hours" to hours.toString(), "minutes" to rest.toString()))
+      else GeneratedStrings.t("{hours} 小时", mapOf("hours" to hours.toString()))
+    } else GeneratedStrings.t("{minutes} 分钟", mapOf("minutes" to mins.toString()))
   }
 
   private fun tasksCard(snapshot: LiveSnapshot): View {
@@ -1063,6 +1147,7 @@ data class LiveTimeline(
   val segments: List<BarSegment> = emptyList(),
   val reports: List<LiveReport> = emptyList(),
   val trees: List<LiveTree> = emptyList(),
+  val chronicle: LiveChronicleViews = LiveChronicleViews(),
 )
 
 /** 会话里的一组任务树：带自己的计数与明细，浮窗切树时直接渲染，不再取数。 */
@@ -1106,6 +1191,45 @@ data class LiveReport(
   val source: String = "",
   val toolCount: Int = 0,
   val progress: List<String> = emptyList(),
+)
+
+/** 时间脉络一条：插件已算好合并/去重/聚簇，这里只按 kind 画，不重算业务。 */
+data class LiveChronicleEntry(
+  val kind: String,
+  val at: Long = 0L,
+  val gapAfterMs: Long = 0L,
+  val level: Int = 0,
+  val windowStart: Long = 0L,
+  val windowEnd: Long = 0L,
+  val isBurstWindow: Boolean = false,
+  val source: String = "",
+  val toolCount: Int = 0,
+  val workMs: Long = 0L,
+  val progress: List<String> = emptyList(),
+  val uncertainties: List<String> = emptyList(),
+  val userActions: List<String> = emptyList(),
+  val taskTitle: String = "",
+  val taskStatus: String = "",
+  val fromProgress: Float? = null,
+  val toProgress: Float = 0f,
+  val eventCount: Int = 0,
+  val discussionText: String = "",
+  val answered: Boolean = false,
+)
+
+data class LiveChronicle(
+  val entries: List<LiveChronicleEntry> = emptyList(),
+  val allCount: Int = 0,
+  val reportsCount: Int = 0,
+  val milestonesCount: Int = 0,
+  val discussionsCount: Int = 0,
+)
+
+data class LiveChronicleViews(
+  val all: LiveChronicle = LiveChronicle(),
+  val reports: LiveChronicle = LiveChronicle(),
+  val milestones: LiveChronicle = LiveChronicle(),
+  val discussions: LiveChronicle = LiveChronicle(),
 )
 
 /**
@@ -1161,6 +1285,74 @@ private fun reportsOf(arr: JSONArray?): List<LiveReport> {
     )
   }
   return out
+}
+
+/** JSON 字符串数组；null 与非字符串忽略，与插件下发保持一致。 */
+private fun linesOf(obj: JSONObject, key: String): List<String> {
+  val arr = obj.optJSONArray(key) ?: return emptyList()
+  val out = ArrayList<String>(arr.length())
+  for (i in 0 until arr.length()) {
+    val line = arr.optString(i, "")
+    if (line.isNotEmpty() && line != "null") out.add(line)
+  }
+  return out
+}
+
+/** 插件预计算的四类脉络视图；解析失败给空，页面画空态而不是半份数据。 */
+private fun chronicleOf(obj: JSONObject?): LiveChronicle {
+  if (obj == null) return LiveChronicle()
+  val entries = ArrayList<LiveChronicleEntry>()
+  val arr = obj.optJSONArray("entries") ?: return LiveChronicle()
+  for (i in 0 until arr.length()) {
+    val e = arr.optJSONObject(i) ?: continue
+    val rep = e.optJSONObject("report")
+    val events = e.optJSONArray("events")
+    val first = events?.optJSONObject(0)
+    val ann = e.optJSONObject("annotation")
+    val reply = ann?.optJSONObject("reply")
+    entries.add(
+      LiveChronicleEntry(
+        kind = str(e, "kind"),
+        at = e.optLong("at", 0L),
+        gapAfterMs = e.optLong("gapAfterMs", 0L),
+        level = rep?.optInt("level", 0) ?: e.optInt("level", 0),
+        windowStart = e.optLong("windowStart", 0L),
+        windowEnd = e.optLong("windowEnd", 0L),
+        isBurstWindow = e.optBoolean("isBurstWindow", false),
+        source = rep?.let { str(it, "source") }.orEmpty(),
+        toolCount = rep?.optInt("toolCount", 0) ?: 0,
+        workMs = rep?.optLong("workMs", 0L) ?: 0L,
+        progress = rep?.let { linesOf(it, "progress") } ?: emptyList(),
+        uncertainties = rep?.let { linesOf(it, "uncertainties") } ?: emptyList(),
+        userActions = rep?.let { linesOf(it, "userActions") } ?: emptyList(),
+        taskTitle = first?.let { str(it, "taskTitle") }.orEmpty(),
+        taskStatus = first?.let { str(it, "status") }.orEmpty(),
+        fromProgress = first?.opt("fromProgress")?.let { if (it is Number) it.toFloat() else null },
+        toProgress = first?.optDouble("toProgress", 0.0)?.toFloat() ?: 0f,
+        eventCount = events?.length() ?: 0,
+        discussionText = ann?.let { str(it, "text") }.orEmpty(),
+        answered = reply != null || ann?.has("outcome") == true,
+      ),
+    )
+  }
+  val counts = obj.optJSONObject("counts")
+  return LiveChronicle(
+    entries = entries,
+    allCount = counts?.optInt("all", 0) ?: 0,
+    reportsCount = counts?.optInt("reports", 0) ?: 0,
+    milestonesCount = counts?.optInt("milestones", 0) ?: 0,
+    discussionsCount = counts?.optInt("discussions", 0) ?: 0,
+  )
+}
+
+private fun chronicleViewsOf(obj: JSONObject?): LiveChronicleViews {
+  if (obj == null) return LiveChronicleViews()
+  return LiveChronicleViews(
+    all = chronicleOf(obj.optJSONObject("all")),
+    reports = chronicleOf(obj.optJSONObject("reports")),
+    milestones = chronicleOf(obj.optJSONObject("milestones")),
+    discussions = chronicleOf(obj.optJSONObject("discussions")),
+  )
 }
 
 /** timeline 的一棵树 / 活动视图 → 明细与段位。两处共用，切树不必另取数。 */
@@ -1326,6 +1518,7 @@ fun parseLiveSnapshot(raw: String?): LiveSnapshot? {
       segments = segmentsOf(timeline.optJSONArray("segments")),
       reports = reportsOf(timeline.optJSONArray("reports")),
       trees = treesOf(timeline.optJSONArray("trees")),
+      chronicle = chronicleViewsOf(timeline.optJSONObject("chronicle")),
     ),
     todos = items,
     todoSegments = segmentsOf(todos?.optJSONArray("segments")),

@@ -14,11 +14,13 @@ fn catalog_zh() -> HashMap<&'static str, &'static str> {
   m.insert(" · 活动", " · 活动");
   m.insert(" 分钟", " 分钟");
   m.insert(" 切换中", " 切换中");
+  m.insert(" 小时 ", " 小时 ");
   m.insert(" 张图片", " 张图片");
   m.insert(" 张图片，已取前 ", " 张图片，已取前 ");
   m.insert(" 执行失败：", " 执行失败：");
   m.insert(" 文件 ", " 文件 ");
   m.insert(" 条排队消息", " 条排队消息");
+  m.insert(" 项任务", " 项任务");
   m.insert("0 条排队消息", "0 条排队消息");
   m.insert("5 分钟前", "5 分钟前");
   m.insert("Agent 使用终端和图片读取工具，并支持上下文压缩，适合测试和对比其基础表现。", "Agent 使用终端和图片读取工具，并支持上下文压缩，适合测试和对比其基础表现。");
@@ -148,6 +150,9 @@ fn catalog_zh() -> HashMap<&'static str, &'static str> {
   m.insert("任务异常终止", "任务异常终止");
   m.insert("任务树", "任务树");
   m.insert("任务浮窗", "任务浮窗");
+  m.insert("任务演进 {count}", "任务演进 {count}");
+  m.insert("休止 ", "休止 ");
+  m.insert("休止 {duration}", "休止 {duration}");
   m.insert("会话 id 不能为空", "会话 id 不能为空");
   m.insert("会话产物", "会话产物");
   m.insert("会话全览", "会话全览");
@@ -179,6 +184,7 @@ fn catalog_zh() -> HashMap<&'static str, &'static str> {
   m.insert("全盘读写，无审批", "全盘读写，无审批");
   m.insert("全部 {count} 个文件 ", "全部 {count} 个文件 ");
   m.insert("全部 {count} 个文件 ▾", "全部 {count} 个文件 ▾");
+  m.insert("全部脉络 {count}", "全部脉络 {count}");
   m.insert("公", "公");
   m.insert("共享任务", "共享任务");
   m.insert("关闭", "关闭");
@@ -303,6 +309,7 @@ fn catalog_zh() -> HashMap<&'static str, &'static str> {
   m.insert("后台运行", "后台运行");
   m.insert("启动 DSH Pocket 失败", "启动 DSH Pocket 失败");
   m.insert("启动语言服务", "启动语言服务");
+  m.insert("周期报告 {count}", "周期报告 {count}");
   m.insert("命中 ", "命中 ");
   m.insert("命令", "命令");
   m.insert("回到底部", "回到底部");
@@ -452,7 +459,9 @@ fn catalog_zh() -> HashMap<&'static str, &'static str> {
   m.insert("待办", "待办");
   m.insert("待回答", "待回答");
   m.insert("待处理", "待处理");
+  m.insert("待定", "待定");
   m.insert("待审批", "待审批");
+  m.insert("待操作", "待操作");
   m.insert("循环工作流", "循环工作流");
   m.insert("快照不是合法 JSON：{e}", "快照不是合法 JSON：{e}");
   m.insert("忽略", "忽略");
@@ -515,6 +524,8 @@ fn catalog_zh() -> HashMap<&'static str, &'static str> {
   m.insert("排队操作失败：", "排队操作失败：");
   m.insert("排队消息图片", "排队消息图片");
   m.insert("探测线路：内网 / 中转 / Tailcat", "探测线路：内网 / 中转 / Tailcat");
+  m.insert("推进 ", "推进 ");
+  m.insert("推进 {count} 项任务", "推进 {count} 项任务");
   m.insert("提交", "提交");
   m.insert("提交节点结果", "提交节点结果");
   m.insert("提取设计系统", "提取设计系统");
@@ -571,6 +582,7 @@ fn catalog_zh() -> HashMap<&'static str, &'static str> {
   m.insert("时间线 {completed}/{total}", "时间线 {completed}/{total}");
   m.insert("时间线 {total}", "时间线 {total}");
   m.insert("时间线、任务、目标、子代理、共享任务都还没有", "时间线、任务、目标、子代理、共享任务都还没有");
+  m.insert("时间脉络", "时间脉络");
   m.insert("昨天更新", "昨天更新");
   m.insert("智能体团队", "智能体团队");
   m.insert("智能体团队协作", "智能体团队协作");
@@ -686,6 +698,7 @@ fn catalog_zh() -> HashMap<&'static str, &'static str> {
   m.insert("模式切换失败", "模式切换失败");
   m.insert("模拟按键输入", "模拟按键输入");
   m.insert("横向滚动", "横向滚动");
+  m.insert("次调用", "次调用");
   m.insert("正在切换…", "正在切换…");
   m.insert("正在刷新…", "正在刷新…");
   m.insert("正在加载…", "正在加载…");
@@ -878,7 +891,9 @@ fn catalog_zh() -> HashMap<&'static str, &'static str> {
   m.insert("计划 /plan", "计划 /plan");
   m.insert("计划待确认", "计划待确认");
   m.insert("计划评审", "计划评审");
+  m.insert("讨论 ", "讨论 ");
   m.insert("讨论 id 无效", "讨论 id 无效");
+  m.insert("讨论 {count}", "讨论 {count}");
   m.insert("记录追踪事件", "记录追踪事件");
   m.insert("设备连接", "设备连接");
   m.insert("设置", "设置");
@@ -1057,11 +1072,13 @@ fn catalog_en() -> HashMap<&'static str, &'static str> {
   m.insert(" · 活动", " · active");
   m.insert(" 分钟", " min");
   m.insert(" 切换中", " Switching");
+  m.insert(" 小时 ", " h ");
   m.insert(" 张图片", "  images");
   m.insert(" 张图片，已取前 ", "pictures, already retrieved");
   m.insert(" 执行失败：", " failed：");
   m.insert(" 文件 ", " File ");
   m.insert(" 条排队消息", "queued messages");
+  m.insert(" 项任务", " tasks");
   m.insert("0 条排队消息", "0 queued messages");
   m.insert("5 分钟前", "5  minutes ago");
   m.insert("Agent 使用终端和图片读取工具，并支持上下文压缩，适合测试和对比其基础表现。", "The agent uses terminal and image tools with context compression. Good for testing and comparing base performance.");
@@ -1191,6 +1208,9 @@ fn catalog_en() -> HashMap<&'static str, &'static str> {
   m.insert("任务异常终止", "Task aborted");
   m.insert("任务树", "TasksTree");
   m.insert("任务浮窗", "Task overlay");
+  m.insert("任务演进 {count}", "Milestones {count}");
+  m.insert("休止 ", "Hiatus ");
+  m.insert("休止 {duration}", "Hiatus {duration}");
   m.insert("会话 id 不能为空", "session id cannot be empty");
   m.insert("会话产物", "sessionartifact");
   m.insert("会话全览", "Session overview");
@@ -1222,6 +1242,7 @@ fn catalog_en() -> HashMap<&'static str, &'static str> {
   m.insert("全盘读写，无审批", "Full disk read/write，no approval");
   m.insert("全部 {count} 个文件 ", "All {count} files ");
   m.insert("全部 {count} 个文件 ▾", "All {count} files ▾");
+  m.insert("全部脉络 {count}", "All {count}");
   m.insert("公", "pub");
   m.insert("共享任务", "Shared task");
   m.insert("关闭", "Close");
@@ -1346,6 +1367,7 @@ fn catalog_en() -> HashMap<&'static str, &'static str> {
   m.insert("后台运行", "Run in background");
   m.insert("启动 DSH Pocket 失败", "Failed to start DSH Pocket");
   m.insert("启动语言服务", "Start language service");
+  m.insert("周期报告 {count}", "Reports {count}");
   m.insert("命中 ", "Hit ");
   m.insert("命令", "Command");
   m.insert("回到底部", "Back to bottom");
@@ -1495,7 +1517,9 @@ fn catalog_en() -> HashMap<&'static str, &'static str> {
   m.insert("待办", "TODO");
   m.insert("待回答", "Awaiting answer");
   m.insert("待处理", "Pending");
+  m.insert("待定", "Uncertain");
   m.insert("待审批", "Awaiting approval");
+  m.insert("待操作", "Action needed");
   m.insert("循环工作流", "Loop workflow");
   m.insert("快照不是合法 JSON：{e}", "snapshot is not valid JSON: {e}");
   m.insert("忽略", "Ignore");
@@ -1558,6 +1582,8 @@ fn catalog_en() -> HashMap<&'static str, &'static str> {
   m.insert("排队操作失败：", "Queued operation failed: ");
   m.insert("排队消息图片", "Queuing message pictures");
   m.insert("探测线路：内网 / 中转 / Tailcat", "Detection line: Intranet/Transit/Tailcat");
+  m.insert("推进 ", "Advanced ");
+  m.insert("推进 {count} 项任务", "Advanced {count} tasks");
   m.insert("提交", "Submit");
   m.insert("提交节点结果", "Submit node result");
   m.insert("提取设计系统", "Extract design system");
@@ -1614,6 +1640,7 @@ fn catalog_en() -> HashMap<&'static str, &'static str> {
   m.insert("时间线 {completed}/{total}", "Timeline {completed}/{total}");
   m.insert("时间线 {total}", "Timeline {total}");
   m.insert("时间线、任务、目标、子代理、共享任务都还没有", "There are no timelines, tasks, goals, subagents, or shared tasks yet.");
+  m.insert("时间脉络", "Chronicle");
   m.insert("昨天更新", "Updated yesterday");
   m.insert("智能体团队", "Agent team");
   m.insert("智能体团队协作", "Agent team collaboration");
@@ -1729,6 +1756,7 @@ fn catalog_en() -> HashMap<&'static str, &'static str> {
   m.insert("模式切换失败", "Mode switching failed");
   m.insert("模拟按键输入", "Simulate key press");
   m.insert("横向滚动", "Horizontal scroll");
+  m.insert("次调用", " tool calls");
   m.insert("正在切换…", "Switching…");
   m.insert("正在刷新…", "Refreshing…");
   m.insert("正在加载…", "Loading…");
@@ -1921,7 +1949,9 @@ fn catalog_en() -> HashMap<&'static str, &'static str> {
   m.insert("计划 /plan", "Plan /plan");
   m.insert("计划待确认", "Plan pending confirmation");
   m.insert("计划评审", "Plan review");
+  m.insert("讨论 ", "Discussions ");
   m.insert("讨论 id 无效", "Invalid discussion id");
+  m.insert("讨论 {count}", "Discussions {count}");
   m.insert("记录追踪事件", "Record trace event");
   m.insert("设备连接", "Device connection");
   m.insert("设置", "Settings");
@@ -2100,11 +2130,13 @@ fn catalog_ja() -> HashMap<&'static str, &'static str> {
   m.insert(" · 活动", " · アクティブ");
   m.insert(" 分钟", "分");
   m.insert(" 切换中", "スイッチング");
+  m.insert(" 小时 ", " 時間 ");
   m.insert(" 张图片", " 枚の画像");
   m.insert(" 张图片，已取前 ", " 枚の画像，已取前 ");
   m.insert(" 执行失败：", " 実行失敗：");
   m.insert(" 文件 ", " ファイル ");
   m.insert(" 条排队消息", " 条待機メッセージ");
+  m.insert(" 项任务", " 件のタスク");
   m.insert("0 条排队消息", "0 条待機メッセージ");
   m.insert("5 分钟前", "5分前");
   m.insert("Agent 使用终端和图片读取工具，并支持上下文压缩，适合测试和对比其基础表现。", "エージェントは端末と画像読み取りツールを使い、コンテキスト圧縮にも対応。基本性能のテストと比較に適しています。");
@@ -2234,6 +2266,9 @@ fn catalog_ja() -> HashMap<&'static str, &'static str> {
   m.insert("任务异常终止", "タスクが異常終了");
   m.insert("任务树", "タスクツリー");
   m.insert("任务浮窗", "タスクのフローティング");
+  m.insert("任务演进 {count}", "マイルストーン {count}");
+  m.insert("休止 ", "中断 ");
+  m.insert("休止 {duration}", "中断 {duration}");
   m.insert("会话 id 不能为空", "セッション id は必須です");
   m.insert("会话产物", "セッション成果物");
   m.insert("会话全览", "セッション概要");
@@ -2265,6 +2300,7 @@ fn catalog_ja() -> HashMap<&'static str, &'static str> {
   m.insert("全盘读写，无审批", "ディスク全体の読み書き，承認なし");
   m.insert("全部 {count} 个文件 ", "すべての {count} 個のファイル ");
   m.insert("全部 {count} 个文件 ▾", "すべての {count} 個のファイル ▾");
+  m.insert("全部脉络 {count}", "すべて {count}");
   m.insert("公", "男");
   m.insert("共享任务", "共有タスク");
   m.insert("关闭", "閉鎖");
@@ -2389,6 +2425,7 @@ fn catalog_ja() -> HashMap<&'static str, &'static str> {
   m.insert("后台运行", "バックグラウンドで実行中");
   m.insert("启动 DSH Pocket 失败", "DSH Pocket の起動に失敗");
   m.insert("启动语言服务", "言語サービスを開始");
+  m.insert("周期报告 {count}", "レポート {count}");
   m.insert("命中 ", "ヒット ");
   m.insert("命令", "コマンド");
   m.insert("回到底部", "一番下に戻る");
@@ -2538,7 +2575,9 @@ fn catalog_ja() -> HashMap<&'static str, &'static str> {
   m.insert("待办", "やること");
   m.insert("待回答", "回答予定");
   m.insert("待处理", "保留中");
+  m.insert("待定", "未確定");
   m.insert("待审批", "承認待ち");
+  m.insert("待操作", "要対応");
   m.insert("循环工作流", "ループワークフロー");
   m.insert("快照不是合法 JSON：{e}", "スナップショットが有効な JSON ではありません: {e}");
   m.insert("忽略", "無視する");
@@ -2601,6 +2640,8 @@ fn catalog_ja() -> HashMap<&'static str, &'static str> {
   m.insert("排队操作失败：", "キュー操作に失敗：");
   m.insert("排队消息图片", "待機メッセージ图片");
   m.insert("探测线路：内网 / 中转 / Tailcat", "探测线路：内网 / リレー / Tailcat");
+  m.insert("推进 ", "推進 ");
+  m.insert("推进 {count} 项任务", "{count} 件のタスクを推進");
   m.insert("提交", "提出する");
   m.insert("提交节点结果", "ノードの結果を送信する");
   m.insert("提取设计系统", "デザインシステムを抽出");
@@ -2657,6 +2698,7 @@ fn catalog_ja() -> HashMap<&'static str, &'static str> {
   m.insert("时间线 {completed}/{total}", "タイムライン {completed}/{total}");
   m.insert("时间线 {total}", "タイムライン {total}");
   m.insert("时间线、任务、目标、子代理、共享任务都还没有", "时间线、任务、目标、子代理、共有タスク都还没有");
+  m.insert("时间脉络", "タイムライン");
   m.insert("昨天更新", "昨日更新");
   m.insert("智能体团队", "エージェントチーム");
   m.insert("智能体团队协作", "エージェントチームのコラボレーション");
@@ -2772,6 +2814,7 @@ fn catalog_ja() -> HashMap<&'static str, &'static str> {
   m.insert("模式切换失败", "模式切り替え失敗");
   m.insert("模拟按键输入", "キー入力をシミュレートする");
   m.insert("横向滚动", "横スクロール");
+  m.insert("次调用", "回の呼び出し");
   m.insert("正在切换…", "切り替え中…");
   m.insert("正在刷新…", "更新中…");
   m.insert("正在加载…", "読み込み中…");
@@ -2964,7 +3007,9 @@ fn catalog_ja() -> HashMap<&'static str, &'static str> {
   m.insert("计划 /plan", "計画/計画");
   m.insert("计划待确认", "計画は確認予定");
   m.insert("计划评审", "計画の見直し");
+  m.insert("讨论 ", "議論 ");
   m.insert("讨论 id 无效", "ディスカッション id が無効");
+  m.insert("讨论 {count}", "議論 {count}");
   m.insert("记录追踪事件", "ログ追跡イベント");
   m.insert("设备连接", "デバイス接続");
   m.insert("设置", "設定");
@@ -3143,11 +3188,13 @@ fn catalog_ko() -> HashMap<&'static str, &'static str> {
   m.insert(" · 活动", " · 활동");
   m.insert(" 分钟", " 분");
   m.insert(" 切换中", " 전환 중");
+  m.insert(" 小时 ", " 시간 ");
   m.insert(" 张图片", " 장의 이미지");
   m.insert(" 张图片，已取前 ", "사진, 이미 검색됨");
   m.insert(" 执行失败：", " 실패：");
   m.insert(" 文件 ", " 파일 ");
   m.insert(" 条排队消息", "대기 중인 메시지");
+  m.insert(" 项任务", "개 작업");
   m.insert("0 条排队消息", "대기 중인 메시지 0개");
   m.insert("5 分钟前", "5 분 전");
   m.insert("Agent 使用终端和图片读取工具，并支持上下文压缩，适合测试和对比其基础表现。", "에이전트가 터미널과 이미지 도구를 사용하며 컨텍스트 압축을 지원합니다. 기본 성능 테스트와 비교에 적합합니다.");
@@ -3277,6 +3324,9 @@ fn catalog_ko() -> HashMap<&'static str, &'static str> {
   m.insert("任务异常终止", "작업 비정상 종료");
   m.insert("任务树", "작업트리");
   m.insert("任务浮窗", "작업 오버레이");
+  m.insert("任务演进 {count}", "마일스톤 {count}");
+  m.insert("休止 ", "휴지 ");
+  m.insert("休止 {duration}", "휴지 {duration}");
   m.insert("会话 id 不能为空", "세션 id 는 필수입니다");
   m.insert("会话产物", "세션산출물");
   m.insert("会话全览", "세션 개요");
@@ -3308,6 +3358,7 @@ fn catalog_ko() -> HashMap<&'static str, &'static str> {
   m.insert("全盘读写，无审批", "전체 디스크 읽기/쓰기，승인 없음");
   m.insert("全部 {count} 个文件 ", "전체 {count}개 파일 ");
   m.insert("全部 {count} 个文件 ▾", "전체 {count}개 파일 ▾");
+  m.insert("全部脉络 {count}", "전체 {count}");
   m.insert("公", "공개");
   m.insert("共享任务", "공유 작업");
   m.insert("关闭", "닫기");
@@ -3432,6 +3483,7 @@ fn catalog_ko() -> HashMap<&'static str, &'static str> {
   m.insert("后台运行", "백그라운드에서 실행");
   m.insert("启动 DSH Pocket 失败", "DSH Pocket 시작 실패");
   m.insert("启动语言服务", "언어 서비스 시작");
+  m.insert("周期报告 {count}", "보고서 {count}");
   m.insert("命中 ", "히트 ");
   m.insert("命令", "명령");
   m.insert("回到底部", "맨 아래로");
@@ -3581,7 +3633,9 @@ fn catalog_ko() -> HashMap<&'static str, &'static str> {
   m.insert("待办", "할 일");
   m.insert("待回答", "답변 대기");
   m.insert("待处理", "처리 대기");
+  m.insert("待定", "불확실");
   m.insert("待审批", "승인 대기");
+  m.insert("待操作", "조치 필요");
   m.insert("循环工作流", "반복 워크플로");
   m.insert("快照不是合法 JSON：{e}", "스냅샷이 유효한 JSON이 아님: {e}");
   m.insert("忽略", "무시");
@@ -3644,6 +3698,8 @@ fn catalog_ko() -> HashMap<&'static str, &'static str> {
   m.insert("排队操作失败：", "대기 작업 실패: ");
   m.insert("排队消息图片", "대기 중인 메시지 사진");
   m.insert("探测线路：内网 / 中转 / Tailcat", "감지 라인: 인트라넷/Transit/Tailcat");
+  m.insert("推进 ", "진행 ");
+  m.insert("推进 {count} 项任务", "{count}개 작업 진행");
   m.insert("提交", "제출");
   m.insert("提交节点结果", "노드 결과 제출");
   m.insert("提取设计系统", "디자인 시스템 추출");
@@ -3700,6 +3756,7 @@ fn catalog_ko() -> HashMap<&'static str, &'static str> {
   m.insert("时间线 {completed}/{total}", "타임라인 {completed}/{total}");
   m.insert("时间线 {total}", "타임라인 {total}");
   m.insert("时间线、任务、目标、子代理、共享任务都还没有", "아직 타임라인, 작업, 목표, 하위 에이전트 또는 공유 작업이 없습니다.");
+  m.insert("时间脉络", "타임라인");
   m.insert("昨天更新", "어제 업데이트");
   m.insert("智能体团队", "에이전트 팀");
   m.insert("智能体团队协作", "에이전트 팀 협업");
@@ -3815,6 +3872,7 @@ fn catalog_ko() -> HashMap<&'static str, &'static str> {
   m.insert("模式切换失败", "모드 전환 실패");
   m.insert("模拟按键输入", "키 입력 시뮬레이션");
   m.insert("横向滚动", "가로 스크롤");
+  m.insert("次调用", "회 호출");
   m.insert("正在切换…", "전환 중…");
   m.insert("正在刷新…", "새로고침 중…");
   m.insert("正在加载…", "불러오는 중…");
@@ -4007,7 +4065,9 @@ fn catalog_ko() -> HashMap<&'static str, &'static str> {
   m.insert("计划 /plan", "계획 /plan");
   m.insert("计划待确认", "계획 확인 대기");
   m.insert("计划评审", "계획 검토");
+  m.insert("讨论 ", "토론 ");
   m.insert("讨论 id 无效", "토론 id가 잘못됨");
+  m.insert("讨论 {count}", "토론 {count}");
   m.insert("记录追踪事件", "추적 이벤트 기록");
   m.insert("设备连接", "기기 연결");
   m.insert("设置", "설정");
@@ -4186,11 +4246,13 @@ fn catalog_ru() -> HashMap<&'static str, &'static str> {
   m.insert(" · 活动", " · активно");
   m.insert(" 分钟", " мин");
   m.insert(" 切换中", " Переключение");
+  m.insert(" 小时 ", " ч ");
   m.insert(" 张图片", "  изображений");
   m.insert(" 张图片，已取前 ", "фотографии, уже получены");
   m.insert(" 执行失败：", " Ошибка：");
   m.insert(" 文件 ", " Файл ");
   m.insert(" 条排队消息", "сообщения в очереди");
+  m.insert(" 项任务", " задач");
   m.insert("0 条排队消息", "0 сообщений в очереди");
   m.insert("5 分钟前", "5  мин назад");
   m.insert("Agent 使用终端和图片读取工具，并支持上下文压缩，适合测试和对比其基础表现。", "Агент использует терминал и чтение изображений со сжатием контекста. Подходит для проверки базовой производительности.");
@@ -4320,6 +4382,9 @@ fn catalog_ru() -> HashMap<&'static str, &'static str> {
   m.insert("任务异常终止", "Задача прервана");
   m.insert("任务树", "ЗадачиДерево");
   m.insert("任务浮窗", "Панель задач");
+  m.insert("任务演进 {count}", "Вехи {count}");
+  m.insert("休止 ", "Пауза ");
+  m.insert("休止 {duration}", "Пауза {duration}");
   m.insert("会话 id 不能为空", "сеанс id не может быть пустым");
   m.insert("会话产物", "сеансартефакт");
   m.insert("会话全览", "Обзор сеансов");
@@ -4351,6 +4416,7 @@ fn catalog_ru() -> HashMap<&'static str, &'static str> {
   m.insert("全盘读写，无审批", "Полный доступ к диску，без подтверждения");
   m.insert("全部 {count} 个文件 ", "Все файлы: {count} ");
   m.insert("全部 {count} 个文件 ▾", "Все файлы: {count} ▾");
+  m.insert("全部脉络 {count}", "Все {count}");
   m.insert("公", "внеш");
   m.insert("共享任务", "Общая задача");
   m.insert("关闭", "Закрыть");
@@ -4475,6 +4541,7 @@ fn catalog_ru() -> HashMap<&'static str, &'static str> {
   m.insert("后台运行", "Выполнять в фоне");
   m.insert("启动 DSH Pocket 失败", "Не удалось запустить DSH Pocket");
   m.insert("启动语言服务", "Запустить языковую службу");
+  m.insert("周期报告 {count}", "Отчёты {count}");
   m.insert("命中 ", "Попадание ");
   m.insert("命令", "Команда");
   m.insert("回到底部", "К низу");
@@ -4624,7 +4691,9 @@ fn catalog_ru() -> HashMap<&'static str, &'static str> {
   m.insert("待办", "Задачи");
   m.insert("待回答", "Ожидает ответа");
   m.insert("待处理", "В ожидании");
+  m.insert("待定", "Неопределённо");
   m.insert("待审批", "Ожидает одобрения");
+  m.insert("待操作", "Требует действий");
   m.insert("循环工作流", "Циклический рабочий процесс");
   m.insert("快照不是合法 JSON：{e}", "снимок не является допустимым JSON: {e}");
   m.insert("忽略", "Игнорировать");
@@ -4687,6 +4756,8 @@ fn catalog_ru() -> HashMap<&'static str, &'static str> {
   m.insert("排队操作失败：", "Ошибка операции в очереди: ");
   m.insert("排队消息图片", "Изображения сообщений в очереди");
   m.insert("探测线路：内网 / 中转 / Tailcat", "Линия обнаружения: Интранет/Транзит/Tailcat");
+  m.insert("推进 ", "Продвинуто ");
+  m.insert("推进 {count} 项任务", "Продвинуто задач: {count}");
   m.insert("提交", "Отправить");
   m.insert("提交节点结果", "Отправить результат узла");
   m.insert("提取设计系统", "Извлечь систему дизайна");
@@ -4743,6 +4814,7 @@ fn catalog_ru() -> HashMap<&'static str, &'static str> {
   m.insert("时间线 {completed}/{total}", "Таймлайн {completed}/{total}");
   m.insert("时间线 {total}", "Таймлайн {total}");
   m.insert("时间线、任务、目标、子代理、共享任务都还没有", "Временных рамок, задач, целей, субагентов или общих задач пока нет.");
+  m.insert("时间脉络", "Хроника");
   m.insert("昨天更新", "Обновлено вчера");
   m.insert("智能体团队", "Команда агентов");
   m.insert("智能体团队协作", "Сотрудничество команды агентов");
@@ -4858,6 +4930,7 @@ fn catalog_ru() -> HashMap<&'static str, &'static str> {
   m.insert("模式切换失败", "Переключение режима не удалось");
   m.insert("模拟按键输入", "Имитация нажатия клавиш");
   m.insert("横向滚动", "Горизонтальная прокрутка");
+  m.insert("次调用", "вызовов");
   m.insert("正在切换…", "Переключение…");
   m.insert("正在刷新…", "Обновление…");
   m.insert("正在加载…", "Загрузка…");
@@ -5050,7 +5123,9 @@ fn catalog_ru() -> HashMap<&'static str, &'static str> {
   m.insert("计划 /plan", "План /plan");
   m.insert("计划待确认", "План ожидает подтверждения");
   m.insert("计划评审", "Проверка плана");
+  m.insert("讨论 ", "Обсуждения ");
   m.insert("讨论 id 无效", "Неверный идентификатор обсуждения");
+  m.insert("讨论 {count}", "Обсуждения {count}");
   m.insert("记录追踪事件", "Записать событие трассировки");
   m.insert("设备连接", "Подключение устройства");
   m.insert("设置", "Настройки");
@@ -5229,11 +5304,13 @@ fn catalog_hi() -> HashMap<&'static str, &'static str> {
   m.insert(" · 活动", " · गतिविधियाँ");
   m.insert(" 分钟", " मिनट");
   m.insert(" 切换中", " स्विचिंग");
+  m.insert(" 小时 ", " घ ");
   m.insert(" 张图片", " चित्र");
   m.insert(" 张图片，已取前 ", " तस्वीरें, पहले ही पुनर्प्राप्त की जा चुकी हैं");
   m.insert(" 执行失败：", " निष्पादन विफल:");
   m.insert(" 文件 ", " फ़ाइल");
   m.insert(" 条排队消息", " पंक्तिबद्ध संदेश");
+  m.insert(" 项任务", " कार्य");
   m.insert("0 条排队消息", "0 पंक्तिबद्ध संदेश");
   m.insert("5 分钟前", "5 मिनट पहले");
   m.insert("Agent 使用终端和图片读取工具，并支持上下文压缩，适合测试和对比其基础表现。", "एजेंट टर्मिनल और इमेज रीडिंग टूल का उपयोग करता है, और संदर्भ संपीड़न का समर्थन करता है, जो इसके मूल प्रदर्शन के परीक्षण और तुलना के लिए उपयुक्त है।");
@@ -5363,6 +5440,9 @@ fn catalog_hi() -> HashMap<&'static str, &'static str> {
   m.insert("任务异常终止", "कार्य असामान्य रूप से समाप्त किया गया");
   m.insert("任务树", "कार्य वृक्ष");
   m.insert("任务浮窗", "कार्य पॉप-अप विंडो");
+  m.insert("任务演进 {count}", "माइलस्टोन {count}");
+  m.insert("休止 ", "विराम ");
+  m.insert("休止 {duration}", "विराम {duration}");
   m.insert("会话 id 不能为空", "सत्र आईडी खाली नहीं हो सकती");
   m.insert("会话产物", "वार्तालाप कलाकृति");
   m.insert("会话全览", "वार्तालाप सिंहावलोकन");
@@ -5394,6 +5474,7 @@ fn catalog_hi() -> HashMap<&'static str, &'static str> {
   m.insert("全盘读写，无审批", "पूरा पढ़ें-लिखें, कोई मंजूरी नहीं");
   m.insert("全部 {count} 个文件 ", "सभी {count} फाइलें ");
   m.insert("全部 {count} 个文件 ▾", "सभी {count} फाइलें ▾");
+  m.insert("全部脉络 {count}", "सभी {count}");
   m.insert("公", "सार्वजनिक");
   m.insert("共享任务", "साझा कार्य");
   m.insert("关闭", "बंद करें");
@@ -5518,6 +5599,7 @@ fn catalog_hi() -> HashMap<&'static str, &'static str> {
   m.insert("后台运行", "पृष्ठभूमि में चल रहा है");
   m.insert("启动 DSH Pocket 失败", "DSH पॉकेट प्रारंभ करने में विफल");
   m.insert("启动语言服务", "भाषा सेवा प्रारंभ करें");
+  m.insert("周期报告 {count}", "रिपोर्ट {count}");
   m.insert("命中 ", "मारो");
   m.insert("命令", "आदेश");
   m.insert("回到底部", "वापस नीचे की ओर");
@@ -5667,7 +5749,9 @@ fn catalog_hi() -> HashMap<&'static str, &'static str> {
   m.insert("待办", "करने योग्य");
   m.insert("待回答", "उत्तर दिया जाना है");
   m.insert("待处理", "लंबित");
+  m.insert("待定", "अनिश्चित");
   m.insert("待审批", "अनुमोदन लंबित है");
+  m.insert("待操作", "कार्रवाई आवश्यक");
   m.insert("循环工作流", "लूप वर्कफ़्लो");
   m.insert("快照不是合法 JSON：{e}", "स्नैपशॉट मान्य JSON नहीं है: {e}");
   m.insert("忽略", "अनदेखा करें");
@@ -5730,6 +5814,8 @@ fn catalog_hi() -> HashMap<&'static str, &'static str> {
   m.insert("排队操作失败：", "कतारबद्ध करने की कार्रवाई विफल:");
   m.insert("排队消息图片", "कतारबद्ध संदेश चित्र");
   m.insert("探测线路：内网 / 中转 / Tailcat", "डिटेक्शन लाइन: इंट्रानेट/ट्रांजिट/टेलकैट");
+  m.insert("推进 ", "आगे ");
+  m.insert("推进 {count} 项任务", "{count} कार्य आगे बढ़ाए");
   m.insert("提交", "सबमिट करें");
   m.insert("提交节点结果", "नोड परिणाम सबमिट करें");
   m.insert("提取设计系统", "डिज़ाइन प्रणाली निकालें");
@@ -5786,6 +5872,7 @@ fn catalog_hi() -> HashMap<&'static str, &'static str> {
   m.insert("时间线 {completed}/{total}", "टाइमलाइन {completed}/{total}");
   m.insert("时间线 {total}", "टाइमलाइन {total}");
   m.insert("时间线、任务、目标、子代理、共享任务都还没有", "अभी तक कोई समयसीमा, कार्य, लक्ष्य, उप-एजेंट या साझा कार्य नहीं हैं।");
+  m.insert("时间脉络", "समयरेखा");
   m.insert("昨天更新", "कल अपडेट किया गया");
   m.insert("智能体团队", "एजेंट टीम");
   m.insert("智能体团队协作", "एजेंट टीम का सहयोग");
@@ -5901,6 +5988,7 @@ fn catalog_hi() -> HashMap<&'static str, &'static str> {
   m.insert("模式切换失败", "मोड स्विचिंग विफल रही");
   m.insert("模拟按键输入", "कुंजी इनपुट का अनुकरण करें");
   m.insert("横向滚动", "क्षैतिज स्क्रॉलिंग");
+  m.insert("次调用", "कॉल");
   m.insert("正在切换…", "स्विचिंग...");
   m.insert("正在刷新…", "ताज़ा...");
   m.insert("正在加载…", "लोड हो रहा है...");
@@ -6093,7 +6181,9 @@ fn catalog_hi() -> HashMap<&'static str, &'static str> {
   m.insert("计划 /plan", "योजना/योजना");
   m.insert("计划待确认", "योजना की पुष्टि की जायेगी");
   m.insert("计划评审", "योजना समीक्षा");
+  m.insert("讨论 ", "चर्चाएँ ");
   m.insert("讨论 id 无效", "चर्चा आईडी अमान्य है");
+  m.insert("讨论 {count}", "चर्चाएँ {count}");
   m.insert("记录追踪事件", "लॉग ट्रैकिंग इवेंट");
   m.insert("设备连接", "डिवाइस कनेक्शन");
   m.insert("设置", "सेटिंग्स");
@@ -6272,11 +6362,13 @@ fn catalog_es() -> HashMap<&'static str, &'static str> {
   m.insert(" · 活动", " · Actividades");
   m.insert(" 分钟", " minutos");
   m.insert(" 切换中", " Conmutación");
+  m.insert(" 小时 ", " h ");
   m.insert(" 张图片", " fotos");
   m.insert(" 张图片，已取前 ", " fotos, ya recuperadas");
   m.insert(" 执行失败：", " La ejecución falló:");
   m.insert(" 文件 ", " Archivo");
   m.insert(" 条排队消息", " mensajes en cola");
+  m.insert(" 项任务", " tareas");
   m.insert("0 条排队消息", "0 mensajes en cola");
   m.insert("5 分钟前", "hace 5 minutos");
   m.insert("Agent 使用终端和图片读取工具，并支持上下文压缩，适合测试和对比其基础表现。", "El agente utiliza herramientas de lectura de imágenes y terminales y admite la compresión de contexto, que es adecuada para probar y comparar su rendimiento básico.");
@@ -6406,6 +6498,9 @@ fn catalog_es() -> HashMap<&'static str, &'static str> {
   m.insert("任务异常终止", "La tarea finalizó anormalmente");
   m.insert("任务树", "árbol de tareas");
   m.insert("任务浮窗", "Ventana emergente de tarea");
+  m.insert("任务演进 {count}", "Hitos {count}");
+  m.insert("休止 ", "Pausa ");
+  m.insert("休止 {duration}", "Pausa {duration}");
   m.insert("会话 id 不能为空", "La identificación de la sesión no puede estar vacía");
   m.insert("会话产物", "artefacto de conversación");
   m.insert("会话全览", "Resumen de la conversación");
@@ -6437,6 +6532,7 @@ fn catalog_es() -> HashMap<&'static str, &'static str> {
   m.insert("全盘读写，无审批", "Lectura y escritura completa, sin aprobación.");
   m.insert("全部 {count} 个文件 ", "Todos los {count} archivos ");
   m.insert("全部 {count} 个文件 ▾", "Todos los {count} archivos ▾");
+  m.insert("全部脉络 {count}", "Todos {count}");
   m.insert("公", "Público");
   m.insert("共享任务", "tareas compartidas");
   m.insert("关闭", "cerrar");
@@ -6561,6 +6657,7 @@ fn catalog_es() -> HashMap<&'static str, &'static str> {
   m.insert("后台运行", "Corriendo en segundo plano");
   m.insert("启动 DSH Pocket 失败", "No se pudo iniciar DSH Pocket");
   m.insert("启动语言服务", "Iniciar servicio de idiomas");
+  m.insert("周期报告 {count}", "Informes {count}");
   m.insert("命中 ", "golpear");
   m.insert("命令", "comando");
   m.insert("回到底部", "volver al fondo");
@@ -6710,7 +6807,9 @@ fn catalog_es() -> HashMap<&'static str, &'static str> {
   m.insert("待办", "Tareas pendientes");
   m.insert("待回答", "Para ser respondido");
   m.insert("待处理", "Pendiente");
+  m.insert("待定", "Incierto");
   m.insert("待审批", "Pendiente de aprobación");
+  m.insert("待操作", "Acción requerida");
   m.insert("循环工作流", "Flujo de trabajo en bucle");
   m.insert("快照不是合法 JSON：{e}", "La instantánea no es JSON válida: {e}");
   m.insert("忽略", "ignorar");
@@ -6773,6 +6872,8 @@ fn catalog_es() -> HashMap<&'static str, &'static str> {
   m.insert("排队操作失败：", "La operación de cola falló:");
   m.insert("排队消息图片", "Imágenes de mensajes en cola");
   m.insert("探测线路：内网 / 中转 / Tailcat", "Línea de detección: Intranet/Transit/Tailcat");
+  m.insert("推进 ", "Avanzadas ");
+  m.insert("推进 {count} 项任务", "Avanzadas {count} tareas");
   m.insert("提交", "Enviar");
   m.insert("提交节点结果", "Enviar resultados de nodo");
   m.insert("提取设计系统", "Extraer sistema de diseño");
@@ -6829,6 +6930,7 @@ fn catalog_es() -> HashMap<&'static str, &'static str> {
   m.insert("时间线 {completed}/{total}", "Línea de tiempo {completed}/{total}");
   m.insert("时间线 {total}", "Línea de tiempo {total}");
   m.insert("时间线、任务、目标、子代理、共享任务都还没有", "Aún no hay cronogramas, tareas, objetivos, subagentes ni tareas compartidas.");
+  m.insert("时间脉络", "Cronología");
   m.insert("昨天更新", "Actualizado ayer");
   m.insert("智能体团队", "equipo de agentes");
   m.insert("智能体团队协作", "Colaboración en equipo de agentes");
@@ -6944,6 +7046,7 @@ fn catalog_es() -> HashMap<&'static str, &'static str> {
   m.insert("模式切换失败", "Error al cambiar de modo");
   m.insert("模拟按键输入", "Simular entrada clave");
   m.insert("横向滚动", "Desplazamiento horizontal");
+  m.insert("次调用", "llamadas");
   m.insert("正在切换…", "Cambiando…");
   m.insert("正在刷新…", "Refrescante…");
   m.insert("正在加载…", "Cargando…");
@@ -7136,7 +7239,9 @@ fn catalog_es() -> HashMap<&'static str, &'static str> {
   m.insert("计划 /plan", "planificar/planificar");
   m.insert("计划待确认", "Plan por confirmar");
   m.insert("计划评审", "revisión del plan");
+  m.insert("讨论 ", "Debates ");
   m.insert("讨论 id 无效", "El ID de la discusión no es válido.");
+  m.insert("讨论 {count}", "Debates {count}");
   m.insert("记录追踪事件", "Registrar eventos de seguimiento");
   m.insert("设备连接", "Conexión del dispositivo");
   m.insert("设置", "ajustes");
@@ -7315,11 +7420,13 @@ fn catalog_fr() -> HashMap<&'static str, &'static str> {
   m.insert(" · 活动", " · Activités");
   m.insert(" 分钟", " minutes");
   m.insert(" 切换中", " Commutation");
+  m.insert(" 小时 ", " h ");
   m.insert(" 张图片", " des photos");
   m.insert(" 张图片，已取前 ", " photos, déjà récupérées");
   m.insert(" 执行失败：", " L'exécution a échoué :");
   m.insert(" 文件 ", " Fichier");
   m.insert(" 条排队消息", " messages en file d'attente");
+  m.insert(" 项任务", " tâches");
   m.insert("0 条排队消息", "0 message en file d'attente");
   m.insert("5 分钟前", "il y a 5 minutes");
   m.insert("Agent 使用终端和图片读取工具，并支持上下文压缩，适合测试和对比其基础表现。", "L'agent utilise des outils de lecture de terminal et d'image et prend en charge la compression de contexte, ce qui convient pour tester et comparer ses performances de base.");
@@ -7449,6 +7556,9 @@ fn catalog_fr() -> HashMap<&'static str, &'static str> {
   m.insert("任务异常终止", "Tâche terminée anormalement");
   m.insert("任务树", "Arbre des tâches");
   m.insert("任务浮窗", "Fenêtre contextuelle de tâche");
+  m.insert("任务演进 {count}", "Jalons {count}");
+  m.insert("休止 ", "Pause ");
+  m.insert("休止 {duration}", "Pause {duration}");
   m.insert("会话 id 不能为空", "L'identifiant de session ne peut pas être vide");
   m.insert("会话产物", "artefact de conversation");
   m.insert("会话全览", "Aperçu des conversations");
@@ -7480,6 +7590,7 @@ fn catalog_fr() -> HashMap<&'static str, &'static str> {
   m.insert("全盘读写，无审批", "Lecture et écriture complètes, aucune approbation");
   m.insert("全部 {count} 个文件 ", "Tous les {count} fichiers ");
   m.insert("全部 {count} 个文件 ▾", "Tous les {count} fichiers ▾");
+  m.insert("全部脉络 {count}", "Tout {count}");
   m.insert("公", "Publique");
   m.insert("共享任务", "tâches partagées");
   m.insert("关闭", "fermer");
@@ -7604,6 +7715,7 @@ fn catalog_fr() -> HashMap<&'static str, &'static str> {
   m.insert("后台运行", "Courir en arrière-plan");
   m.insert("启动 DSH Pocket 失败", "Échec du démarrage de DSH Pocket");
   m.insert("启动语言服务", "Démarrer le service linguistique");
+  m.insert("周期报告 {count}", "Rapports {count}");
   m.insert("命中 ", "frapper");
   m.insert("命令", "commande");
   m.insert("回到底部", "retour en bas");
@@ -7753,7 +7865,9 @@ fn catalog_fr() -> HashMap<&'static str, &'static str> {
   m.insert("待办", "À faire");
   m.insert("待回答", "Pour être répondu");
   m.insert("待处理", "En attente");
+  m.insert("待定", "Incertain");
   m.insert("待审批", "En attente d'approbation");
+  m.insert("待操作", "Action requise");
   m.insert("循环工作流", "Flux de travail en boucle");
   m.insert("快照不是合法 JSON：{e}", "L'instantané n'est pas un JSON valide : {e}");
   m.insert("忽略", "ignorer");
@@ -7816,6 +7930,8 @@ fn catalog_fr() -> HashMap<&'static str, &'static str> {
   m.insert("排队操作失败：", "L'opération de mise en file d'attente a échoué :");
   m.insert("排队消息图片", "Images des messages en file d'attente");
   m.insert("探测线路：内网 / 中转 / Tailcat", "Ligne de détection : Intranet/Transit/Tailcat");
+  m.insert("推进 ", "Avancées ");
+  m.insert("推进 {count} 项任务", "{count} tâches avancées");
   m.insert("提交", "Soumettre");
   m.insert("提交节点结果", "Soumettre les résultats du nœud");
   m.insert("提取设计系统", "Extraire le système de conception");
@@ -7872,6 +7988,7 @@ fn catalog_fr() -> HashMap<&'static str, &'static str> {
   m.insert("时间线 {completed}/{total}", "Chronologie {completed}/{total}");
   m.insert("时间线 {total}", "Chronologie {total}");
   m.insert("时间线、任务、目标、子代理、共享任务都还没有", "Il n'y a pas encore de délais, de tâches, d'objectifs, de sous-agents ou de tâches partagées.");
+  m.insert("时间脉络", "Chronique");
   m.insert("昨天更新", "Mis à jour hier");
   m.insert("智能体团队", "Équipe d'agents");
   m.insert("智能体团队协作", "Collaboration avec l'équipe d'agents");
@@ -7987,6 +8104,7 @@ fn catalog_fr() -> HashMap<&'static str, &'static str> {
   m.insert("模式切换失败", "Le changement de mode a échoué");
   m.insert("模拟按键输入", "Simuler la saisie des touches");
   m.insert("横向滚动", "Défilement horizontal");
+  m.insert("次调用", "appels");
   m.insert("正在切换…", "Commutation…");
   m.insert("正在刷新…", "Rafraîchissant…");
   m.insert("正在加载…", "Chargement…");
@@ -8179,7 +8297,9 @@ fn catalog_fr() -> HashMap<&'static str, &'static str> {
   m.insert("计划 /plan", "planifier/planifier");
   m.insert("计划待确认", "Plan à confirmer");
   m.insert("计划评审", "examen du plan");
+  m.insert("讨论 ", "Discussions ");
   m.insert("讨论 id 无效", "L'identifiant de la discussion n'est pas valide");
+  m.insert("讨论 {count}", "Discussions {count}");
   m.insert("记录追踪事件", "Journaliser les événements de suivi");
   m.insert("设备连接", "Connexion de l'appareil");
   m.insert("设置", "paramètres");
@@ -8358,11 +8478,13 @@ fn catalog_ar() -> HashMap<&'static str, &'static str> {
   m.insert(" · 活动", " · الأنشطة");
   m.insert(" 分钟", " دقائق");
   m.insert(" 切换中", " التبديل");
+  m.insert(" 小时 ", " س ");
   m.insert(" 张图片", " صور");
   m.insert(" 张图片，已取前 ", " الصور، تم استرجاعها بالفعل");
   m.insert(" 执行失败：", " فشل التنفيذ:");
   m.insert(" 文件 ", " ملف");
   m.insert(" 条排队消息", " الرسائل في قائمة الانتظار");
+  m.insert(" 项任务", " مهمة");
   m.insert("0 条排队消息", "0 رسائل في قائمة الانتظار");
   m.insert("5 分钟前", "منذ 5 دقائق");
   m.insert("Agent 使用终端和图片读取工具，并支持上下文压缩，适合测试和对比其基础表现。", "يستخدم الوكيل الأدوات الطرفية وأدوات قراءة الصور، ويدعم ضغط السياق، وهو مناسب لاختبار ومقارنة أدائه الأساسي.");
@@ -8492,6 +8614,9 @@ fn catalog_ar() -> HashMap<&'static str, &'static str> {
   m.insert("任务异常终止", "تم إنهاء المهمة بشكل غير طبيعي");
   m.insert("任务树", "شجرة المهام");
   m.insert("任务浮窗", "نافذة منبثقة للمهمة");
+  m.insert("任务演进 {count}", "المحطات {count}");
+  m.insert("休止 ", "توقف ");
+  m.insert("休止 {duration}", "توقف {duration}");
   m.insert("会话 id 不能为空", "لا يمكن أن يكون معرف الجلسة فارغًا");
   m.insert("会话产物", "قطعة أثرية للمحادثة");
   m.insert("会话全览", "نظرة عامة على المحادثة");
@@ -8523,6 +8648,7 @@ fn catalog_ar() -> HashMap<&'static str, &'static str> {
   m.insert("全盘读写，无审批", "قراءة وكتابة كاملة، بدون موافقة");
   m.insert("全部 {count} 个文件 ", "كل الملفات {count} ");
   m.insert("全部 {count} 个文件 ▾", "كل الملفات {count} ▾");
+  m.insert("全部脉络 {count}", "الكل {count}");
   m.insert("公", "عام");
   m.insert("共享任务", "المهام المشتركة");
   m.insert("关闭", "قريب");
@@ -8647,6 +8773,7 @@ fn catalog_ar() -> HashMap<&'static str, &'static str> {
   m.insert("后台运行", "تشغيل في الخلفية");
   m.insert("启动 DSH Pocket 失败", "فشل في بدء تشغيل DSH Pocket");
   m.insert("启动语言服务", "ابدأ خدمة اللغة");
+  m.insert("周期报告 {count}", "التقارير {count}");
   m.insert("命中 ", "ضرب");
   m.insert("命令", "الأمر");
   m.insert("回到底部", "العودة إلى الأسفل");
@@ -8796,7 +8923,9 @@ fn catalog_ar() -> HashMap<&'static str, &'static str> {
   m.insert("待办", "المهام");
   m.insert("待回答", "ليتم الرد عليها");
   m.insert("待处理", "في انتظار");
+  m.insert("待定", "غير مؤكد");
   m.insert("待审批", "في انتظار الموافقة");
+  m.insert("待操作", "مطلوب إجراء");
   m.insert("循环工作流", "حلقة سير العمل");
   m.insert("快照不是合法 JSON：{e}", "اللقطة غير صالحة JSON: {e}");
   m.insert("忽略", "تجاهل");
@@ -8859,6 +8988,8 @@ fn catalog_ar() -> HashMap<&'static str, &'static str> {
   m.insert("排队操作失败：", "فشلت عملية الانتظار:");
   m.insert("排队消息图片", "وضع صور الرسائل في قائمة الانتظار");
   m.insert("探测线路：内网 / 中转 / Tailcat", "خط الكشف: إنترانت/ترانزيت/تايلكات");
+  m.insert("推进 ", "تقدّم ");
+  m.insert("推进 {count} 项任务", "تقدّم {count} مهمة");
   m.insert("提交", "إرسال");
   m.insert("提交节点结果", "إرسال نتائج العقدة");
   m.insert("提取设计系统", "استخراج نظام التصميم");
@@ -8915,6 +9046,7 @@ fn catalog_ar() -> HashMap<&'static str, &'static str> {
   m.insert("时间线 {completed}/{total}", "الجدول الزمني {completed}/{total}");
   m.insert("时间线 {total}", "الجدول الزمني {total}");
   m.insert("时间线、任务、目标、子代理、共享任务都还没有", "لا توجد جداول زمنية أو مهام أو أهداف أو وكلاء فرعيين أو مهام مشتركة حتى الآن.");
+  m.insert("时间脉络", "السجل الزمني");
   m.insert("昨天更新", "تم التحديث أمس");
   m.insert("智能体团队", "فريق الوكيل");
   m.insert("智能体团队协作", "تعاون فريق الوكيل");
@@ -9030,6 +9162,7 @@ fn catalog_ar() -> HashMap<&'static str, &'static str> {
   m.insert("模式切换失败", "فشل تبديل الوضع");
   m.insert("模拟按键输入", "محاكاة المدخلات الرئيسية");
   m.insert("横向滚动", "التمرير الأفقي");
+  m.insert("次调用", "استدعاءات");
   m.insert("正在切换…", "التبديل…");
   m.insert("正在刷新…", "جارٍ التحديث…");
   m.insert("正在加载…", "جارٍ التحميل…");
@@ -9222,7 +9355,9 @@ fn catalog_ar() -> HashMap<&'static str, &'static str> {
   m.insert("计划 /plan", "خطة / خطة");
   m.insert("计划待确认", "سيتم تأكيد الخطة");
   m.insert("计划评审", "مراجعة الخطة");
+  m.insert("讨论 ", "المناقشات ");
   m.insert("讨论 id 无效", "معرف المناقشة غير صالح");
+  m.insert("讨论 {count}", "المناقشات {count}");
   m.insert("记录追踪事件", "سجل أحداث التتبع");
   m.insert("设备连接", "اتصال الجهاز");
   m.insert("设置", "الإعدادات");
@@ -9401,11 +9536,13 @@ fn catalog_bn() -> HashMap<&'static str, &'static str> {
   m.insert(" · 活动", " · কার্যক্রম");
   m.insert(" 分钟", " মিনিট");
   m.insert(" 切换中", " সুইচিং");
+  m.insert(" 小时 ", " ঘ ");
   m.insert(" 张图片", " ছবি");
   m.insert(" 张图片，已取前 ", " ছবি, ইতিমধ্যে পুনরুদ্ধার করা হয়েছে");
   m.insert(" 执行失败：", " সম্পাদন ব্যর্থ হয়েছে:");
   m.insert(" 文件 ", " ফাইল");
   m.insert(" 条排队消息", " সারিবদ্ধ বার্তা");
+  m.insert(" 项任务", "টি কাজ");
   m.insert("0 条排队消息", "0 সারিবদ্ধ বার্তা");
   m.insert("5 分钟前", "৫ মিনিট আগে");
   m.insert("Agent 使用终端和图片读取工具，并支持上下文压缩，适合测试和对比其基础表现。", "এজেন্ট টার্মিনাল এবং ইমেজ রিডিং টুল ব্যবহার করে এবং কনটেক্সট কম্প্রেশন সমর্থন করে, যা এর মৌলিক কর্মক্ষমতা পরীক্ষা এবং তুলনা করার জন্য উপযুক্ত।");
@@ -9535,6 +9672,9 @@ fn catalog_bn() -> HashMap<&'static str, &'static str> {
   m.insert("任务异常终止", "টাস্ক অস্বাভাবিকভাবে বন্ধ");
   m.insert("任务树", "টাস্ক গাছ");
   m.insert("任务浮窗", "টাস্ক পপ-আপ উইন্ডো");
+  m.insert("任务演进 {count}", "মাইলস্টোন {count}");
+  m.insert("休止 ", "বিরতি ");
+  m.insert("休止 {duration}", "বিরতি {duration}");
   m.insert("会话 id 不能为空", "সেশন আইডি খালি থাকতে পারে না");
   m.insert("会话产物", "কথোপকথন নিদর্শন");
   m.insert("会话全览", "কথোপকথন ওভারভিউ");
@@ -9566,6 +9706,7 @@ fn catalog_bn() -> HashMap<&'static str, &'static str> {
   m.insert("全盘读写，无审批", "সম্পূর্ণ পড়া এবং লিখুন, কোন অনুমোদন");
   m.insert("全部 {count} 个文件 ", "সব {count} ফাইল ");
   m.insert("全部 {count} 个文件 ▾", "সব {count} ফাইল ▾");
+  m.insert("全部脉络 {count}", "সব {count}");
   m.insert("公", "পাবলিক");
   m.insert("共享任务", "ভাগ করা কাজ");
   m.insert("关闭", "বন্ধ");
@@ -9690,6 +9831,7 @@ fn catalog_bn() -> HashMap<&'static str, &'static str> {
   m.insert("后台运行", "ব্যাকগ্রাউন্ডে চলছে");
   m.insert("启动 DSH Pocket 失败", "DSH পকেট চালু করতে ব্যর্থ হয়েছে৷");
   m.insert("启动语言服务", "ভাষা পরিষেবা শুরু করুন");
+  m.insert("周期报告 {count}", "রিপোর্ট {count}");
   m.insert("命中 ", "আঘাত");
   m.insert("命令", "আদেশ");
   m.insert("回到底部", "নীচে ফিরে");
@@ -9839,7 +9981,9 @@ fn catalog_bn() -> HashMap<&'static str, &'static str> {
   m.insert("待办", "করণীয়");
   m.insert("待回答", "উত্তর দিতে হবে");
   m.insert("待处理", "মুলতুবি");
+  m.insert("待定", "অনিশ্চিত");
   m.insert("待审批", "মুলতুবি অনুমোদন");
+  m.insert("待操作", "প্রয়োজনীয় পদক্ষেপ");
   m.insert("循环工作流", "লুপ ওয়ার্কফ্লো");
   m.insert("快照不是合法 JSON：{e}", "স্ন্যাপশট বৈধ নয় JSON: {e}");
   m.insert("忽略", "উপেক্ষা");
@@ -9902,6 +10046,8 @@ fn catalog_bn() -> HashMap<&'static str, &'static str> {
   m.insert("排队操作失败：", "সারিবদ্ধ অপারেশন ব্যর্থ হয়েছে:");
   m.insert("排队消息图片", "বার্তা ছবি সারিবদ্ধ");
   m.insert("探测线路：内网 / 中转 / Tailcat", "সনাক্তকরণ লাইন: ইন্ট্রানেট/ট্রানজিট/টেইলক্যাট");
+  m.insert("推进 ", "এগিয়ে ");
+  m.insert("推进 {count} 项任务", "{count}টি কাজ এগিয়ে");
   m.insert("提交", "জমা দিন");
   m.insert("提交节点结果", "নোড ফলাফল জমা দিন");
   m.insert("提取设计系统", "এক্সট্রাক্ট ডিজাইন সিস্টেম");
@@ -9958,6 +10104,7 @@ fn catalog_bn() -> HashMap<&'static str, &'static str> {
   m.insert("时间线 {completed}/{total}", "টাইমলাইন {completed}/{total}");
   m.insert("时间线 {total}", "টাইমলাইন {total}");
   m.insert("时间线、任务、目标、子代理、共享任务都还没有", "এখনও কোন টাইমলাইন, টাস্ক, লক্ষ্য, সাবএজেন্ট বা শেয়ার করা টাস্ক নেই।");
+  m.insert("时间脉络", "সময়রেখা");
   m.insert("昨天更新", "গতকাল আপডেট করা হয়েছে");
   m.insert("智能体团队", "এজেন্ট দল");
   m.insert("智能体团队协作", "এজেন্ট দলের সহযোগিতা");
@@ -10073,6 +10220,7 @@ fn catalog_bn() -> HashMap<&'static str, &'static str> {
   m.insert("模式切换失败", "মোড স্যুইচিং ব্যর্থ হয়েছে৷");
   m.insert("模拟按键输入", "কী ইনপুট অনুকরণ করুন");
   m.insert("横向滚动", "অনুভূমিক স্ক্রোলিং");
+  m.insert("次调用", "কল");
   m.insert("正在切换…", "পাল্টানো হচ্ছে...");
   m.insert("正在刷新…", "রিফ্রেশ হচ্ছে...");
   m.insert("正在加载…", "লোড হচ্ছে...");
@@ -10265,7 +10413,9 @@ fn catalog_bn() -> HashMap<&'static str, &'static str> {
   m.insert("计划 /plan", "পরিকল্পনা/পরিকল্পনা");
   m.insert("计划待确认", "নিশ্চিত করা পরিকল্পনা");
   m.insert("计划评审", "পরিকল্পনা পর্যালোচনা");
+  m.insert("讨论 ", "আলোচনা ");
   m.insert("讨论 id 无效", "আলোচনা আইডি অবৈধ");
+  m.insert("讨论 {count}", "আলোচনা {count}");
   m.insert("记录追踪事件", "লগ ট্র্যাকিং ঘটনা");
   m.insert("设备连接", "ডিভাইস সংযোগ");
   m.insert("设置", "সেটিংস");
@@ -10444,11 +10594,13 @@ fn catalog_pt() -> HashMap<&'static str, &'static str> {
   m.insert(" · 活动", " · Atividades");
   m.insert(" 分钟", " minutos");
   m.insert(" 切换中", " Troca");
+  m.insert(" 小时 ", " h ");
   m.insert(" 张图片", " fotos");
   m.insert(" 张图片，已取前 ", " fotos, já recuperadas");
   m.insert(" 执行失败：", " A execução falhou:");
   m.insert(" 文件 ", " Arquivo");
   m.insert(" 条排队消息", " mensagens na fila");
+  m.insert(" 项任务", " tarefas");
   m.insert("0 条排队消息", "0 mensagens na fila");
   m.insert("5 分钟前", "5 minutos atrás");
   m.insert("Agent 使用终端和图片读取工具，并支持上下文压缩，适合测试和对比其基础表现。", "O agente usa ferramentas de terminal e leitura de imagens e oferece suporte à compactação de contexto, adequada para testar e comparar seu desempenho básico.");
@@ -10578,6 +10730,9 @@ fn catalog_pt() -> HashMap<&'static str, &'static str> {
   m.insert("任务异常终止", "Tarefa encerrada de forma anormal");
   m.insert("任务树", "Árvore de tarefas");
   m.insert("任务浮窗", "Janela pop-up de tarefa");
+  m.insert("任务演进 {count}", "Marcos {count}");
+  m.insert("休止 ", "Pausa ");
+  m.insert("休止 {duration}", "Pausa {duration}");
   m.insert("会话 id 不能为空", "O ID da sessão não pode ficar vazio");
   m.insert("会话产物", "artefato de conversa");
   m.insert("会话全览", "Visão geral da conversa");
@@ -10609,6 +10764,7 @@ fn catalog_pt() -> HashMap<&'static str, &'static str> {
   m.insert("全盘读写，无审批", "Leitura e gravação completa, sem aprovação");
   m.insert("全部 {count} 个文件 ", "Todos os {count} arquivos ");
   m.insert("全部 {count} 个文件 ▾", "Todos os {count} arquivos ▾");
+  m.insert("全部脉络 {count}", "Todos {count}");
   m.insert("公", "Público");
   m.insert("共享任务", "tarefas compartilhadas");
   m.insert("关闭", "fechar");
@@ -10733,6 +10889,7 @@ fn catalog_pt() -> HashMap<&'static str, &'static str> {
   m.insert("后台运行", "Correndo em segundo plano");
   m.insert("启动 DSH Pocket 失败", "Falha ao iniciar o DSH Pocket");
   m.insert("启动语言服务", "Iniciar serviço de idioma");
+  m.insert("周期报告 {count}", "Relatórios {count}");
   m.insert("命中 ", "acertar");
   m.insert("命令", "comando");
   m.insert("回到底部", "de volta para baixo");
@@ -10882,7 +11039,9 @@ fn catalog_pt() -> HashMap<&'static str, &'static str> {
   m.insert("待办", "Tarefas");
   m.insert("待回答", "Para ser respondido");
   m.insert("待处理", "Pendente");
+  m.insert("待定", "Incerto");
   m.insert("待审批", "Aprovação pendente");
+  m.insert("待操作", "Ação necessária");
   m.insert("循环工作流", "Fluxo de trabalho em loop");
   m.insert("快照不是合法 JSON：{e}", "O instantâneo não é JSON válido: {e}");
   m.insert("忽略", "ignorar");
@@ -10945,6 +11104,8 @@ fn catalog_pt() -> HashMap<&'static str, &'static str> {
   m.insert("排队操作失败：", "A operação de enfileiramento falhou:");
   m.insert("排队消息图片", "Enfileirando imagens de mensagens");
   m.insert("探测线路：内网 / 中转 / Tailcat", "Linha de detecção: Intranet/Transit/Tailcat");
+  m.insert("推进 ", "Avançadas ");
+  m.insert("推进 {count} 项任务", "{count} tarefas avançadas");
   m.insert("提交", "Enviar");
   m.insert("提交节点结果", "Enviar resultados de nós");
   m.insert("提取设计系统", "Extrair sistema de design");
@@ -11001,6 +11162,7 @@ fn catalog_pt() -> HashMap<&'static str, &'static str> {
   m.insert("时间线 {completed}/{total}", "Linha do tempo {completed}/{total}");
   m.insert("时间线 {total}", "Linha do tempo {total}");
   m.insert("时间线、任务、目标、子代理、共享任务都还没有", "Ainda não há cronogramas, tarefas, metas, subagentes ou tarefas compartilhadas.");
+  m.insert("时间脉络", "Cronologia");
   m.insert("昨天更新", "Atualizado ontem");
   m.insert("智能体团队", "Equipe de agentes");
   m.insert("智能体团队协作", "Colaboração da equipe de agentes");
@@ -11116,6 +11278,7 @@ fn catalog_pt() -> HashMap<&'static str, &'static str> {
   m.insert("模式切换失败", "Falha na troca de modo");
   m.insert("模拟按键输入", "Simular entrada de chave");
   m.insert("横向滚动", "Rolagem horizontal");
+  m.insert("次调用", "chamadas");
   m.insert("正在切换…", "Trocando…");
   m.insert("正在刷新…", "Refrescante…");
   m.insert("正在加载…", "Carregando…");
@@ -11308,7 +11471,9 @@ fn catalog_pt() -> HashMap<&'static str, &'static str> {
   m.insert("计划 /plan", "planejar / planejar");
   m.insert("计划待确认", "Plano a ser confirmado");
   m.insert("计划评审", "revisão do plano");
+  m.insert("讨论 ", "Discussões ");
   m.insert("讨论 id 无效", "O ID da discussão é inválido");
+  m.insert("讨论 {count}", "Discussões {count}");
   m.insert("记录追踪事件", "Registrar eventos de rastreamento");
   m.insert("设备连接", "Conexão do dispositivo");
   m.insert("设置", "configurações");
@@ -11487,11 +11652,13 @@ fn catalog_ur() -> HashMap<&'static str, &'static str> {
   m.insert(" · 活动", " · سرگرمیاں");
   m.insert(" 分钟", " منٹ");
   m.insert(" 切换中", " سوئچنگ");
+  m.insert(" 小时 ", " گھ ");
   m.insert(" 张图片", " تصاویر");
   m.insert(" 张图片，已取前 ", " تصاویر، پہلے ہی بازیافت کی گئی ہیں۔");
   m.insert(" 执行失败：", " عملدرآمد ناکام ہو گیا:");
   m.insert(" 文件 ", " فائل");
   m.insert(" 条排队消息", " قطار میں لگے پیغامات");
+  m.insert(" 项任务", " کام");
   m.insert("0 条排队消息", "0 قطار میں لگے پیغامات");
   m.insert("5 分钟前", "5 منٹ پہلے");
   m.insert("Agent 使用终端和图片读取工具，并支持上下文压缩，适合测试和对比其基础表现。", "ایجنٹ ٹرمینل اور امیج ریڈنگ ٹولز استعمال کرتا ہے، اور سیاق و سباق کے کمپریشن کو سپورٹ کرتا ہے، جو اس کی بنیادی کارکردگی کو جانچنے اور موازنہ کرنے کے لیے موزوں ہے۔");
@@ -11621,6 +11788,9 @@ fn catalog_ur() -> HashMap<&'static str, &'static str> {
   m.insert("任务异常终止", "کام کو غیر معمولی طور پر ختم کر دیا گیا۔");
   m.insert("任务树", "ٹاسک ٹری");
   m.insert("任务浮窗", "ٹاسک پاپ اپ ونڈو");
+  m.insert("任务演进 {count}", "سنگ میل {count}");
+  m.insert("休止 ", "وقفہ ");
+  m.insert("休止 {duration}", "وقفہ {duration}");
   m.insert("会话 id 不能为空", "سیشن آئی ڈی خالی نہیں ہو سکتی");
   m.insert("会话产物", "گفتگو کا نمونہ");
   m.insert("会话全览", "گفتگو کا جائزہ");
@@ -11652,6 +11822,7 @@ fn catalog_ur() -> HashMap<&'static str, &'static str> {
   m.insert("全盘读写，无审批", "مکمل پڑھنا لکھنا، کوئی منظوری نہیں۔");
   m.insert("全部 {count} 个文件 ", "تمام {count} فائلیں ");
   m.insert("全部 {count} 个文件 ▾", "تمام {count} فائلیں ▾");
+  m.insert("全部脉络 {count}", "سب {count}");
   m.insert("公", "عوامی");
   m.insert("共享任务", "مشترکہ کام");
   m.insert("关闭", "بند");
@@ -11776,6 +11947,7 @@ fn catalog_ur() -> HashMap<&'static str, &'static str> {
   m.insert("后台运行", "پس منظر میں چل رہا ہے۔");
   m.insert("启动 DSH Pocket 失败", "DSH Pocket شروع کرنے میں ناکام");
   m.insert("启动语言服务", "زبان کی خدمت شروع کریں۔");
+  m.insert("周期报告 {count}", "رپورٹس {count}");
   m.insert("命中 ", "مارو");
   m.insert("命令", "حکم");
   m.insert("回到底部", "واپس نیچے");
@@ -11925,7 +12097,9 @@ fn catalog_ur() -> HashMap<&'static str, &'static str> {
   m.insert("待办", "کرنا");
   m.insert("待回答", "جواب دیا جائے۔");
   m.insert("待处理", "زیر التواء");
+  m.insert("待定", "غیر یقینی");
   m.insert("待审批", "زیر التوا منظوری");
+  m.insert("待操作", "کارروائی مطلوب");
   m.insert("循环工作流", "لوپ ورک فلو");
   m.insert("快照不是合法 JSON：{e}", "سنیپ شاٹ درست نہیں ہے JSON: {e}");
   m.insert("忽略", "نظر انداز کرنا");
@@ -11988,6 +12162,8 @@ fn catalog_ur() -> HashMap<&'static str, &'static str> {
   m.insert("排队操作失败：", "قطار لگانے کا عمل ناکام:");
   m.insert("排队消息图片", "پیغام کی تصاویر کو قطار میں لگانا");
   m.insert("探测线路：内网 / 中转 / Tailcat", "پتہ لگانے کی لائن: انٹرانیٹ/ٹرانزٹ/ٹیل کیٹ");
+  m.insert("推进 ", "آگے ");
+  m.insert("推进 {count} 项任务", "{count} کام آگے بڑھائے");
   m.insert("提交", "جمع کروائیں۔");
   m.insert("提交节点结果", "نوڈ کے نتائج جمع کروائیں۔");
   m.insert("提取设计系统", "ایکسٹریکٹ ڈیزائن سسٹم");
@@ -12044,6 +12220,7 @@ fn catalog_ur() -> HashMap<&'static str, &'static str> {
   m.insert("时间线 {completed}/{total}", "ٹائم لائن {completed}/{total}");
   m.insert("时间线 {total}", "ٹائم لائن {total}");
   m.insert("时间线、任务、目标、子代理、共享任务都还没有", "ابھی تک کوئی ٹائم لائن، کام، اہداف، ذیلی ایجنٹ، یا مشترکہ کام نہیں ہیں۔");
+  m.insert("时间脉络", "وقت کی لکیر");
   m.insert("昨天更新", "کل اپ ڈیٹ کیا گیا۔");
   m.insert("智能体团队", "ایجنٹ ٹیم");
   m.insert("智能体团队协作", "ایجنٹ ٹیم کا تعاون");
@@ -12159,6 +12336,7 @@ fn catalog_ur() -> HashMap<&'static str, &'static str> {
   m.insert("模式切换失败", "موڈ سوئچنگ ناکام ہو گئی۔");
   m.insert("模拟按键输入", "کلیدی ان پٹ کی تقلید کریں۔");
   m.insert("横向滚动", "افقی سکرولنگ");
+  m.insert("次调用", "کالز");
   m.insert("正在切换…", "سوئچ ہو رہا ہے…");
   m.insert("正在刷新…", "ریفریش ہو رہا ہے…");
   m.insert("正在加载…", "لوڈ ہو رہا ہے…");
@@ -12351,7 +12529,9 @@ fn catalog_ur() -> HashMap<&'static str, &'static str> {
   m.insert("计划 /plan", "منصوبہ / منصوبہ");
   m.insert("计划待确认", "تصدیق کرنے کا منصوبہ");
   m.insert("计划评审", "منصوبہ کا جائزہ");
+  m.insert("讨论 ", "بحثیں ");
   m.insert("讨论 id 无效", "ڈسکشن آئی ڈی غلط ہے۔");
+  m.insert("讨论 {count}", "بحثیں {count}");
   m.insert("记录追踪事件", "لاگ ٹریکنگ ایونٹس");
   m.insert("设备连接", "ڈیوائس کنکشن");
   m.insert("设置", "ترتیبات");
@@ -12530,11 +12710,13 @@ fn catalog_id() -> HashMap<&'static str, &'static str> {
   m.insert(" · 活动", " · Kegiatan");
   m.insert(" 分钟", " menit");
   m.insert(" 切换中", " Beralih");
+  m.insert(" 小时 ", " jam ");
   m.insert(" 张图片", " gambar");
   m.insert(" 张图片，已取前 ", " gambar, sudah diambil");
   m.insert(" 执行失败：", " Eksekusi gagal:");
   m.insert(" 文件 ", " Mengajukan");
   m.insert(" 条排队消息", " pesan antrian");
+  m.insert(" 项任务", " tugas");
   m.insert("0 条排队消息", "0 pesan antri");
   m.insert("5 分钟前", "5 menit yang lalu");
   m.insert("Agent 使用终端和图片读取工具，并支持上下文压缩，适合测试和对比其基础表现。", "Agen menggunakan terminal dan alat pembaca gambar, serta mendukung kompresi konteks, yang cocok untuk menguji dan membandingkan kinerja dasarnya.");
@@ -12664,6 +12846,9 @@ fn catalog_id() -> HashMap<&'static str, &'static str> {
   m.insert("任务异常终止", "Tugas dihentikan secara tidak normal");
   m.insert("任务树", "Pohon tugas");
   m.insert("任务浮窗", "Jendela pop-up tugas");
+  m.insert("任务演进 {count}", "Tonggak {count}");
+  m.insert("休止 ", "Jeda ");
+  m.insert("休止 {duration}", "Jeda {duration}");
   m.insert("会话 id 不能为空", "Id sesi tidak boleh kosong");
   m.insert("会话产物", "artefak percakapan");
   m.insert("会话全览", "Ikhtisar percakapan");
@@ -12695,6 +12880,7 @@ fn catalog_id() -> HashMap<&'static str, &'static str> {
   m.insert("全盘读写，无审批", "Baca dan tulis penuh, tidak ada persetujuan");
   m.insert("全部 {count} 个文件 ", "Semua {count} berkas ");
   m.insert("全部 {count} 个文件 ▾", "Semua {count} berkas ▾");
+  m.insert("全部脉络 {count}", "Semua {count}");
   m.insert("公", "Publik");
   m.insert("共享任务", "tugas bersama");
   m.insert("关闭", "dekat");
@@ -12819,6 +13005,7 @@ fn catalog_id() -> HashMap<&'static str, &'static str> {
   m.insert("后台运行", "Berjalan di latar belakang");
   m.insert("启动 DSH Pocket 失败", "Gagal memulai DSH Pocket");
   m.insert("启动语言服务", "Mulai layanan bahasa");
+  m.insert("周期报告 {count}", "Laporan {count}");
   m.insert("命中 ", "memukul");
   m.insert("命令", "perintah");
   m.insert("回到底部", "kembali ke bawah");
@@ -12968,7 +13155,9 @@ fn catalog_id() -> HashMap<&'static str, &'static str> {
   m.insert("待办", "Agenda");
   m.insert("待回答", "Untuk dijawab");
   m.insert("待处理", "Tertunda");
+  m.insert("待定", "Belum pasti");
   m.insert("待审批", "Menunggu persetujuan");
+  m.insert("待操作", "Perlu tindakan");
   m.insert("循环工作流", "Alur kerja lingkaran");
   m.insert("快照不是合法 JSON：{e}", "Cuplikan tidak valid JSON: {e}");
   m.insert("忽略", "abaikan");
@@ -13031,6 +13220,8 @@ fn catalog_id() -> HashMap<&'static str, &'static str> {
   m.insert("排队操作失败：", "Operasi antrian gagal:");
   m.insert("排队消息图片", "Gambar pesan antrian");
   m.insert("探测线路：内网 / 中转 / Tailcat", "Jalur deteksi: Intranet/Transit/Tailcat");
+  m.insert("推进 ", "Maju ");
+  m.insert("推进 {count} 项任务", "{count} tugas maju");
   m.insert("提交", "Kirim");
   m.insert("提交节点结果", "Kirimkan hasil simpul");
   m.insert("提取设计系统", "Ekstrak sistem desain");
@@ -13087,6 +13278,7 @@ fn catalog_id() -> HashMap<&'static str, &'static str> {
   m.insert("时间线 {completed}/{total}", "Linimasa {completed}/{total}");
   m.insert("时间线 {total}", "Linimasa {total}");
   m.insert("时间线、任务、目标、子代理、共享任务都还没有", "Belum ada jadwal, tugas, sasaran, subagen, atau tugas bersama.");
+  m.insert("时间脉络", "Kronik");
   m.insert("昨天更新", "Diperbarui kemarin");
   m.insert("智能体团队", "Tim agen");
   m.insert("智能体团队协作", "Kolaborasi tim agen");
@@ -13202,6 +13394,7 @@ fn catalog_id() -> HashMap<&'static str, &'static str> {
   m.insert("模式切换失败", "Peralihan mode gagal");
   m.insert("模拟按键输入", "Simulasikan masukan kunci");
   m.insert("横向滚动", "Pengguliran horizontal");
+  m.insert("次调用", "pemanggilan");
   m.insert("正在切换…", "Beralih…");
   m.insert("正在刷新…", "Menyegarkan…");
   m.insert("正在加载…", "Memuat…");
@@ -13394,7 +13587,9 @@ fn catalog_id() -> HashMap<&'static str, &'static str> {
   m.insert("计划 /plan", "rencana/rencana");
   m.insert("计划待确认", "Rencananya akan dikonfirmasi");
   m.insert("计划评审", "tinjauan rencana");
+  m.insert("讨论 ", "Diskusi ");
   m.insert("讨论 id 无效", "ID diskusi tidak valid");
+  m.insert("讨论 {count}", "Diskusi {count}");
   m.insert("记录追踪事件", "Catat peristiwa pelacakan");
   m.insert("设备连接", "Koneksi perangkat");
   m.insert("设置", "pengaturan");
@@ -13573,11 +13768,13 @@ fn catalog_de() -> HashMap<&'static str, &'static str> {
   m.insert(" · 活动", " · Aktivitäten");
   m.insert(" 分钟", " Minuten");
   m.insert(" 切换中", " Wechseln");
+  m.insert(" 小时 ", " Std ");
   m.insert(" 张图片", " Bilder");
   m.insert(" 张图片，已取前 ", " Bilder, bereits abgerufen");
   m.insert(" 执行失败：", " Ausführung fehlgeschlagen:");
   m.insert(" 文件 ", " Datei");
   m.insert(" 条排队消息", " Nachrichten in der Warteschlange");
+  m.insert(" 项任务", " Aufgaben");
   m.insert("0 条排队消息", "0 Nachrichten in der Warteschlange");
   m.insert("5 分钟前", "Vor 5 Minuten");
   m.insert("Agent 使用终端和图片读取工具，并支持上下文压缩，适合测试和对比其基础表现。", "Der Agent verwendet Terminal- und Bildlesetools und unterstützt die Kontextkomprimierung, die zum Testen und Vergleichen seiner Grundleistung geeignet ist.");
@@ -13707,6 +13904,9 @@ fn catalog_de() -> HashMap<&'static str, &'static str> {
   m.insert("任务异常终止", "Die Aufgabe wurde abnormal beendet");
   m.insert("任务树", "Aufgabenbaum");
   m.insert("任务浮窗", "Aufgaben-Popup-Fenster");
+  m.insert("任务演进 {count}", "Meilensteine {count}");
+  m.insert("休止 ", "Pause ");
+  m.insert("休止 {duration}", "Pause {duration}");
   m.insert("会话 id 不能为空", "Die Sitzungs-ID darf nicht leer sein");
   m.insert("会话产物", "Gesprächsartefakt");
   m.insert("会话全览", "Gesprächsübersicht");
@@ -13738,6 +13938,7 @@ fn catalog_de() -> HashMap<&'static str, &'static str> {
   m.insert("全盘读写，无审批", "Vollständiger Lese- und Schreibzugriff, keine Genehmigung");
   m.insert("全部 {count} 个文件 ", "Alle {count} Dateien ");
   m.insert("全部 {count} 个文件 ▾", "Alle {count} Dateien ▾");
+  m.insert("全部脉络 {count}", "Alle {count}");
   m.insert("公", "Öffentlich");
   m.insert("共享任务", "gemeinsame Aufgaben");
   m.insert("关闭", "schließen");
@@ -13862,6 +14063,7 @@ fn catalog_de() -> HashMap<&'static str, &'static str> {
   m.insert("后台运行", "Läuft im Hintergrund");
   m.insert("启动 DSH Pocket 失败", "DSH Pocket konnte nicht gestartet werden");
   m.insert("启动语言服务", "Sprachdienst starten");
+  m.insert("周期报告 {count}", "Berichte {count}");
   m.insert("命中 ", "schlagen");
   m.insert("命令", "Befehl");
   m.insert("回到底部", "zurück nach unten");
@@ -14011,7 +14213,9 @@ fn catalog_de() -> HashMap<&'static str, &'static str> {
   m.insert("待办", "Zu erledigen");
   m.insert("待回答", "Zu beantworten");
   m.insert("待处理", "Ausstehend");
+  m.insert("待定", "Unsicher");
   m.insert("待审批", "Genehmigung ausstehend");
+  m.insert("待操作", "Maßnahme nötig");
   m.insert("循环工作流", "Schleifenworkflow");
   m.insert("快照不是合法 JSON：{e}", "Der Snapshot ist kein gültiger JSON-Code: {e}");
   m.insert("忽略", "ignorieren");
@@ -14074,6 +14278,8 @@ fn catalog_de() -> HashMap<&'static str, &'static str> {
   m.insert("排队操作失败：", "Warteschlangenvorgang fehlgeschlagen:");
   m.insert("排队消息图片", "Nachrichtenbilder in der Warteschlange");
   m.insert("探测线路：内网 / 中转 / Tailcat", "Erkennungslinie: Intranet/Transit/Tailcat");
+  m.insert("推进 ", "Voran ");
+  m.insert("推进 {count} 项任务", "{count} Aufgaben voran");
   m.insert("提交", "Senden");
   m.insert("提交节点结果", "Knotenergebnisse übermitteln");
   m.insert("提取设计系统", "Designsystem extrahieren");
@@ -14130,6 +14336,7 @@ fn catalog_de() -> HashMap<&'static str, &'static str> {
   m.insert("时间线 {completed}/{total}", "Zeitstrahl {completed}/{total}");
   m.insert("时间线 {total}", "Zeitstrahl {total}");
   m.insert("时间线、任务、目标、子代理、共享任务都还没有", "Es gibt noch keine Zeitpläne, Aufgaben, Ziele, Unteragenten oder gemeinsamen Aufgaben.");
+  m.insert("时间脉络", "Chronik");
   m.insert("昨天更新", "Gestern aktualisiert");
   m.insert("智能体团队", "Agententeam");
   m.insert("智能体团队协作", "Zusammenarbeit des Agententeams");
@@ -14245,6 +14452,7 @@ fn catalog_de() -> HashMap<&'static str, &'static str> {
   m.insert("模式切换失败", "Die Modusumschaltung ist fehlgeschlagen");
   m.insert("模拟按键输入", "Tasteneingabe simulieren");
   m.insert("横向滚动", "Horizontales Scrollen");
+  m.insert("次调用", "Aufrufe");
   m.insert("正在切换…", "Wechseln…");
   m.insert("正在刷新…", "Erfrischend…");
   m.insert("正在加载…", "Laden…");
@@ -14437,7 +14645,9 @@ fn catalog_de() -> HashMap<&'static str, &'static str> {
   m.insert("计划 /plan", "planen /planen");
   m.insert("计划待确认", "Plan zur Bestätigung");
   m.insert("计划评审", "Planüberprüfung");
+  m.insert("讨论 ", "Diskussionen ");
   m.insert("讨论 id 无效", "Die Diskussions-ID ist ungültig");
+  m.insert("讨论 {count}", "Diskussionen {count}");
   m.insert("记录追踪事件", "Tracking-Ereignisse protokollieren");
   m.insert("设备连接", "Geräteverbindung");
   m.insert("设置", "Einstellungen");
@@ -14616,11 +14826,13 @@ fn catalog_tr() -> HashMap<&'static str, &'static str> {
   m.insert(" · 活动", " · Etkinlikler");
   m.insert(" 分钟", " dakika");
   m.insert(" 切换中", " Anahtarlama");
+  m.insert(" 小时 ", " sa ");
   m.insert(" 张图片", " resimler");
   m.insert(" 张图片，已取前 ", " resimler, zaten alındı");
   m.insert(" 执行失败：", " Yürütme başarısız oldu:");
   m.insert(" 文件 ", " Dosya");
   m.insert(" 条排队消息", " sıraya alınmış mesajlar");
+  m.insert(" 项任务", " görev");
   m.insert("0 条排队消息", "0 sıraya alınmış mesaj");
   m.insert("5 分钟前", "5 dakika önce");
   m.insert("Agent 使用终端和图片读取工具，并支持上下文压缩，适合测试和对比其基础表现。", "Agent, terminal ve görüntü okuma araçlarını kullanır ve temel performansını test etmek ve karşılaştırmak için uygun olan bağlam sıkıştırmayı destekler.");
@@ -14750,6 +14962,9 @@ fn catalog_tr() -> HashMap<&'static str, &'static str> {
   m.insert("任务异常终止", "Görev anormal şekilde sonlandırıldı");
   m.insert("任务树", "Görev ağacı");
   m.insert("任务浮窗", "Görev açılır penceresi");
+  m.insert("任务演进 {count}", "Kilometre taşları {count}");
+  m.insert("休止 ", "Ara ");
+  m.insert("休止 {duration}", "Ara {duration}");
   m.insert("会话 id 不能为空", "Oturum kimliği boş olamaz");
   m.insert("会话产物", "konuşma eseri");
   m.insert("会话全览", "Konuşmaya genel bakış");
@@ -14781,6 +14996,7 @@ fn catalog_tr() -> HashMap<&'static str, &'static str> {
   m.insert("全盘读写，无审批", "Tam okuma ve yazma, onay yok");
   m.insert("全部 {count} 个文件 ", "Tüm {count} dosya ");
   m.insert("全部 {count} 个文件 ▾", "Tüm {count} dosya ▾");
+  m.insert("全部脉络 {count}", "Tümü {count}");
   m.insert("公", "halka açık");
   m.insert("共享任务", "paylaşılan görevler");
   m.insert("关闭", "kapat");
@@ -14905,6 +15121,7 @@ fn catalog_tr() -> HashMap<&'static str, &'static str> {
   m.insert("后台运行", "Arka planda çalışıyor");
   m.insert("启动 DSH Pocket 失败", "DSH Pocket başlatılamadı");
   m.insert("启动语言服务", "Dil hizmetini başlat");
+  m.insert("周期报告 {count}", "Raporlar {count}");
   m.insert("命中 ", "vurmak");
   m.insert("命令", "komut");
   m.insert("回到底部", "aşağıya doğru");
@@ -15054,7 +15271,9 @@ fn catalog_tr() -> HashMap<&'static str, &'static str> {
   m.insert("待办", "Yapılacaklar");
   m.insert("待回答", "Cevaplanacak");
   m.insert("待处理", "Beklemede");
+  m.insert("待定", "Belirsiz");
   m.insert("待审批", "Onay bekleniyor");
+  m.insert("待操作", "İşlem gerekli");
   m.insert("循环工作流", "Döngü iş akışı");
   m.insert("快照不是合法 JSON：{e}", "Anlık görüntü geçerli JSON değil: {e}");
   m.insert("忽略", "görmezden gelmek");
@@ -15117,6 +15336,8 @@ fn catalog_tr() -> HashMap<&'static str, &'static str> {
   m.insert("排队操作失败：", "Kuyruklama işlemi başarısız oldu:");
   m.insert("排队消息图片", "Sıradaki mesaj resimleri");
   m.insert("探测线路：内网 / 中转 / Tailcat", "Algılama hattı: İntranet/Transit/Tailcat");
+  m.insert("推进 ", "İlerletildi ");
+  m.insert("推进 {count} 项任务", "{count} görev ilerletildi");
   m.insert("提交", "Gönder");
   m.insert("提交节点结果", "Düğüm sonuçlarını gönder");
   m.insert("提取设计系统", "Tasarım sistemini çıkar");
@@ -15173,6 +15394,7 @@ fn catalog_tr() -> HashMap<&'static str, &'static str> {
   m.insert("时间线 {completed}/{total}", "Zaman çizelgesi {completed}/{total}");
   m.insert("时间线 {total}", "Zaman çizelgesi {total}");
   m.insert("时间线、任务、目标、子代理、共享任务都还没有", "Henüz zaman çizelgesi, görev, hedef, alt temsilci veya paylaşılan görev yok.");
+  m.insert("时间脉络", "Kronoloji");
   m.insert("昨天更新", "Dün güncellendi");
   m.insert("智能体团队", "Temsilci ekibi");
   m.insert("智能体团队协作", "Temsilci ekibi işbirliği");
@@ -15288,6 +15510,7 @@ fn catalog_tr() -> HashMap<&'static str, &'static str> {
   m.insert("模式切换失败", "Mod değiştirme başarısız oldu");
   m.insert("模拟按键输入", "Tuş girişini simüle edin");
   m.insert("横向滚动", "Yatay kaydırma");
+  m.insert("次调用", "çağrı");
   m.insert("正在切换…", "Değiştiriliyor…");
   m.insert("正在刷新…", "Yenileniyor…");
   m.insert("正在加载…", "Yükleniyor…");
@@ -15480,7 +15703,9 @@ fn catalog_tr() -> HashMap<&'static str, &'static str> {
   m.insert("计划 /plan", "plan / plan");
   m.insert("计划待确认", "Onaylanacak plan");
   m.insert("计划评审", "plan incelemesi");
+  m.insert("讨论 ", "Tartışmalar ");
   m.insert("讨论 id 无效", "Tartışma kimliği geçersiz");
+  m.insert("讨论 {count}", "Tartışmalar {count}");
   m.insert("记录追踪事件", "İzleme olaylarını günlüğe kaydet");
   m.insert("设备连接", "Cihaz bağlantısı");
   m.insert("设置", "ayarlar");

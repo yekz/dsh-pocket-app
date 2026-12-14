@@ -26,6 +26,7 @@ var footRoot = null;
 var panelRoot = null;
 var panelOpen = false;
 var timelineSection = 0;
+var chronicleFilter = 0;
 var selectedTree = '';
 var collapsedTimelineNodes = [];
 var goalExpanded = false;
@@ -272,6 +273,40 @@ function normalizeReport(o) {
   };
 }
 
+function normalizeChronicleView(o) {
+  var v = o || {};
+  var counts = v.counts || {};
+  var entries = arrValue(v, 'entries').map(function (e) {
+    e = e || {};
+    var rep = e.report || {};
+    var events = arrValue(e, 'events');
+    var first = events[0] || {};
+    var ann = e.annotation || {};
+    return {
+      kind: strValue(e, 'kind'), at: numValue(e, 'at', 0), gapAfterMs: numValue(e, 'gapAfterMs', 0),
+      level: numValue(rep, 'level', 0), windowStart: numValue(e, 'windowStart', 0),
+      windowEnd: numValue(e, 'windowEnd', 0), source: strValue(rep, 'source'),
+      toolCount: numValue(rep, 'toolCount', 0), workMs: numValue(rep, 'workMs', 0),
+      progress: arrValue(rep, 'progress').map(function (p) { return strValue({ v: p }, 'v'); }).filter(Boolean),
+      uncertainties: arrValue(rep, 'uncertainties').map(function (p) { return strValue({ v: p }, 'v'); }).filter(Boolean),
+      userActions: arrValue(rep, 'userActions').map(function (p) { return strValue({ v: p }, 'v'); }).filter(Boolean),
+      taskTitle: strValue(first, 'taskTitle'), taskStatus: strValue(first, 'status'),
+      eventCount: events.length, discussionText: strValue(ann, 'text'),
+      answered: !!ann.reply || !!ann.outcome
+    };
+  });
+  return { entries: entries, counts: {
+    all: numValue(counts, 'all', 0), reports: numValue(counts, 'reports', 0),
+    milestones: numValue(counts, 'milestones', 0), discussions: numValue(counts, 'discussions', 0),
+  } };
+}
+
+function normalizeChronicle(o) {
+  var v = o || {};
+  return { all: normalizeChronicleView(v.all), reports: normalizeChronicleView(v.reports),
+    milestones: normalizeChronicleView(v.milestones), discussions: normalizeChronicleView(v.discussions) };
+}
+
 function normalizeTree(o) {
   return {
     enabled: boolValue(o, 'enabled'),
@@ -367,7 +402,8 @@ function parseLiveSnapshot(raw) {
       nodes: arrValue(timeline, 'nodes').map(normalizeTimelineTask),
       segments: arrValue(timeline, 'segments').map(normalizeSegment),
       reports: arrValue(timeline, 'reports').map(normalizeReport),
-      trees: arrValue(timeline, 'trees').map(normalizeTree)
+      trees: arrValue(timeline, 'trees').map(normalizeTree),
+      chronicle: normalizeChronicle(timeline.chronicle)
     }
   };
 }
@@ -377,6 +413,15 @@ function hhmm(at) {
   var d = new Date(at);
   if (isNaN(d.getTime())) return '—';
   return String(d.getHours()).padStart(2, '0') + ':' + String(d.getMinutes()).padStart(2, '0');
+}
+
+/** 休止/耗时的人读文字；不足 1 分钟按 1 分钟算，与 Kotlin durationText 同口径。 */
+function durText(ms) {
+  var mins = Math.max(1, Math.floor((ms || 0) / 60000));
+  var hours = Math.floor(mins / 60);
+  var rest = mins % 60;
+  if (hours > 0) return rest > 0 ? (hours + dk(' 小时 ') + rest + dk(' 分钟')) : (hours + dk(' 小时'));
+  return mins + dk(' 分钟');
 }
 
 function formatWan(tokens) {
@@ -935,6 +980,11 @@ function dispatchAction(host, action, el) {
     renderPanel();
     return undefined;
   }
+  if (action === 'chronicleTab') {
+    chronicleFilter = numValue({ v: el.getAttribute('data-ctab') }, 'v', 0);
+    renderPanel();
+    return undefined;
+  }
   if (action === 'toggleTree') {
     var tid = el.getAttribute('data-tree-id') || '';
     selectedTree = selectedTree === tid ? '' : tid;
@@ -1046,12 +1096,13 @@ function rootClick(event) {
   if (target && target.nodeType === 3) target = target.parentElement;
   var archive = target && target.closest ? target.closest('[data-dsh-drawer-archive]') : null;
   if (archive && event) { event.stopPropagation && event.stopPropagation(); return dispatchAction(drawerHost, 'archive', archive); }
-  var el = target && target.closest ? target.closest('[data-dsh-drawer-fold],[data-dsh-drawer-server-fold],[data-dsh-drawer-session],[data-dsh-drawer-action],[data-dsh-drawer-layout],[data-tab],[data-tree-id],[data-node-id]') : null;
+  var el = target && target.closest ? target.closest('[data-dsh-drawer-fold],[data-dsh-drawer-server-fold],[data-dsh-drawer-session],[data-dsh-drawer-action],[data-dsh-drawer-layout],[data-tab],[data-ctab],[data-tree-id],[data-node-id]') : null;
   if (!el) return;
   var action = el.hasAttribute('data-dsh-drawer-fold') ? 'fold'
     : el.hasAttribute('data-dsh-drawer-server-fold') ? 'foldServer'
     : el.hasAttribute('data-dsh-drawer-session') ? 'session'
     : el.hasAttribute('data-dsh-drawer-layout') ? 'layout'
+    : el.hasAttribute('data-ctab') ? 'chronicleTab'
     : el.hasAttribute('data-tab') ? 'timelineTab'
     : el.hasAttribute('data-tree-id') ? 'toggleTree'
     : el.hasAttribute('data-node-id') ? 'toggleNode'
@@ -1071,7 +1122,7 @@ function viewedTimeline() {
     enabled: activeTree.enabled, activeTreeId: activeTree.activeTreeId, activeTreeTitle: activeTree.activeTreeTitle,
     total: activeTree.total, completed: activeTree.completed, inProgress: activeTree.inProgress,
     reportCount: tl.reportCount, items: activeTree.items || [], nodes: activeTree.nodes || [],
-    segments: activeTree.segments || [], reports: tl.reports || [], trees: tl.trees || []
+    segments: activeTree.segments || [], reports: tl.reports || [], trees: tl.trees || [], chronicle: tl.chronicle
   } : tl;
   var tree = null;
   for (var i = 0; i < (tl.trees || []).length; i++) {
@@ -1082,7 +1133,7 @@ function viewedTimeline() {
     enabled: tree.enabled, activeTreeId: tree.activeTreeId, activeTreeTitle: tree.activeTreeTitle,
     total: tree.total, completed: tree.completed, inProgress: tree.inProgress,
     reportCount: tl.reportCount, items: tree.items || [], nodes: tree.nodes || [],
-    segments: tree.segments || [], reports: tl.reports || [], trees: tl.trees || []
+    segments: tree.segments || [], reports: tl.reports || [], trees: tl.trees || [], chronicle: tl.chronicle
   };
 }
 
@@ -1092,22 +1143,52 @@ function timelineCardMarkup() {
   var trees = tl.trees || [];
   var tabs = '<div class="dsh-drawer-tabs">' +
     '<button type="button" class="dsh-drawer-tab' + (timelineSection === 0 ? ' on' : '') + '" data-tab="0">' + dk('任务 ') + (tl.completed || 0) + '/' + (tl.total || 0) + '</button>' +
-    '<button type="button" class="dsh-drawer-tab' + (timelineSection === 1 ? ' on' : '') + '" data-tab="1">' + dk('报告 ') + reports.length + '</button>' +
+    '<button type="button" class="dsh-drawer-tab' + (timelineSection === 1 ? ' on' : '') + '" data-tab="1">' + dk('全部脉络 ') + ((tl.chronicle && tl.chronicle.all.counts.all) || 0) + '</button>' +
     (trees.length > 1 ? '<button type="button" class="dsh-drawer-tab' + (timelineSection === 2 ? ' on' : '') + '" data-tab="2">' + dk('树 ') + trees.length + '</button>' : '') +
     '</div>';
   var body = '';
   var section = timelineSection === 2 && trees.length <= 1 ? 0 : timelineSection;
   if (section === 1) {
-    if (!reports.length) body = '<p class="dsh-drawer-live-empty">' + dk('这段时间还没有报告') + '</p>';
-    for (var r = 0; r < reports.length; r++) {
-      var rep = reports[r] || {};
-      var span = rep.start > 0 && rep.end > rep.start ? hhmm(rep.start) + '–' + hhmm(rep.end) : hhmm(rep.end);
-      var source = rep.source === 'no-activity' ? dk('空闲') : dk('工具 ') + (rep.toolCount || 0);
-      var first = (rep.progress || [])[0] || '';
-      body += '<div class="dsh-drawer-live-row"><span class="dsh-drawer-report-level">L' + (rep.level || 0) + '</span>' +
-        '<span class="dsh-drawer-live-text"><span class="dsh-drawer-mono">' + escapeHtml(span + ' · ' + source) + '</span>' +
-        (first ? '<span>' + escapeHtml(first) + '</span>' : '') + '</span></div>';
+    var cv = tl.chronicle || {};
+    var cviews = [cv.all || {}, cv.reports || {}, cv.milestones || {}, cv.discussions || {}];
+    var c = cviews[chronicleFilter] || cviews[0];
+    var cc = c.counts || {};
+    var ctabs = '<div class="dsh-drawer-tabs">' +
+      '<button type="button" class="dsh-drawer-tab' + (chronicleFilter === 0 ? ' on' : '') + '" data-ctab="0">' + dk('全部脉络 ') + (cc.all || 0) + '</button>' +
+      '<button type="button" class="dsh-drawer-tab' + (chronicleFilter === 1 ? ' on' : '') + '" data-ctab="1">' + dk('周期报告 ') + (cc.reports || 0) + '</button>' +
+      '<button type="button" class="dsh-drawer-tab' + (chronicleFilter === 2 ? ' on' : '') + '" data-ctab="2">' + dk('任务演进 ') + (cc.milestones || 0) + '</button>' +
+      '<button type="button" class="dsh-drawer-tab' + (chronicleFilter === 3 ? ' on' : '') + '" data-ctab="3">' + dk('讨论 ') + (cc.discussions || 0) + '</button>' +
+      '</div>';
+    var entries = c.entries || [];
+    if (!entries.length) body = ctabs + '<p class="dsh-drawer-live-empty">' + dk('这段时间还没有报告') + '</p>';
+    else {
+      for (var ci = 0; ci < entries.length; ci++) {
+        var e = entries[ci] || {};
+        if (e.gapAfterMs > 0) body += '<div class="dsh-drawer-live-row dsh-drawer-mono">' + dk('休止 ') + durText(e.gapAfterMs) + '</div>';
+        var mark = e.kind === 'report' ? 'L' + (e.level || 0) : e.kind === 'milestone' ? '↑' : '?';
+        var meta = '';
+        var lines = [];
+        if (e.kind === 'report') {
+          var span = e.windowStart > 0 && e.windowEnd > e.windowStart ? hhmm(e.windowStart) + '–' + hhmm(e.windowEnd) : hhmm(e.windowEnd);
+          var src = e.source === 'no-activity' ? dk('空闲') : dk('工具 ') + (e.toolCount || 0);
+          meta = span + ' · ' + src + ' · ' + durText(e.workMs > 0 ? e.workMs : Math.max(0, e.windowEnd - e.windowStart));
+          lines = (e.progress || []).slice(0, 2);
+          if ((e.userActions || []).length) lines.push(dk('待操作') + ' · ' + e.userActions[0]);
+          if ((e.uncertainties || []).length) lines.push(dk('待定') + ' · ' + e.uncertainties[0]);
+        } else if (e.kind === 'milestone') {
+          meta = e.taskTitle + ' · ' + (e.eventCount || 0);
+          lines = [dk('推进 ') + (e.eventCount || 0) + dk(' 项任务')];
+        } else {
+          meta = hhmm(e.at);
+          lines = [e.discussionText || ''];
+          if (!e.answered) lines.push(dk('待操作'));
+        }
+        body += '<div class="dsh-drawer-live-row"><span class="dsh-drawer-report-level">' + escapeHtml(mark) + '</span>' +
+          '<span class="dsh-drawer-live-text"><span class="dsh-drawer-mono">' + escapeHtml(meta) + '</span>' +
+          lines.map(function (ln) { return ln ? '<span>' + escapeHtml(ln) + '</span>' : ''; }).join('') + '</span></div>';
+      }
     }
+    body = ctabs + body;
   } else if (section === 2) {
     for (var t = 0; t < trees.length; t++) {
       var tree = trees[t] || {};

@@ -86,6 +86,10 @@ Rust lib.rs ──JNI──▶ Kotlin 原生壳
 **会话区让位。** 桌面设置页与主题色等弹窗画在本地页，Tauri 子 WebView 永远在 DOM 之上，所以进非会话视图或开弹窗时必须隐藏 `pocket-*` 子 WebView。本地 `main.js` 的 `syncShellContext()` 把视图与弹窗状态交给 Rust 的 `set_shell_context`，Rust 负责隐藏与恢复（单屏回 active，分屏 / 全览回各自布局）。异步新建 WebView 也查同一判据，不让自动续会话晚一拍盖住本地页。
 
 **更新。** 桌面端走 Tauri updater 验签。安卓端由系统下载器安装。安装包经 GitHub Release 分发，不入库。
+
+**时间脉络（Timeline Chronicle）。** 插件 `/__dsh-pocket/live` 的 `timeline.chronicle` 是「周期报告 / 任务演进 / 讨论」三类流的合并结果。合并算法在插件仓 `lib/chronicle.mjs`：按时间倒序合并，任务修订按 5 分钟聚簇、同树同任务去重，落在报告 burst 窗口前后的修订在「全部脉络」里剔除，相邻条目间隔 ≥30 分钟标休止。插件一次下发 all/reports/milestones/discussions 四种筛选，App（Kotlin 浮窗与桌面抽屉）只按 `entries` 画，不重算业务。数据源仍是 DSH timeline wire（`reports` 含 workMs/ranges/children，`trees[].tasks[].history` 与 `annotations`）。用户可见文案走 i18n 15 语（铁律 24）。
+
+**时间脉络（Timeline Chronicle）。** 插件 `/__dsh-pocket/live` 的 `timeline.chronicle` 是「周期报告 / 任务演进 / 讨论」三类流的合并结果。合并算法在插件仓 `lib/chronicle.mjs`：按时间倒序合并，任务修订按 5 分钟聚簇、同树同任务去重，落在报告 burst 窗口前后的修订在「全部脉络」里剔除，相邻条目间隔 ≥30 分钟标休止。插件一次下发 all/reports/milestones/discussions 四种筛选，App（Kotlin 浮窗与桌面抽屉）只按 `entries` 画，不重算业务。数据源仍是 DSH timeline wire（`reports` 含 workMs/ranges/children，`trees[].tasks[].history` 与 `annotations`）。用户可见文案走 i18n 15 语（铁律 24）。
  安卓「立即更新」弹系统浏览器选择器（`Intent.createChooser`），让用户选浏览器打开 GitHub Release 的 APK 直链；会话里的普通外链仍走系统默认（`openExternal`），两条链分离。
  安卓更新弹窗同时摆出完整下载地址并提供「复制链接」，地址过长时单行省略显示；chooser 候选里没有目标浏览器时，用户可复制网址自己去浏览器打开。
 
