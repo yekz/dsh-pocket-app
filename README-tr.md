@@ -74,15 +74,15 @@ Her koşu seansının genel ilerlemesi genel bakışta ve çekmecede gösterilir
 
 ## ## İndirmek
 
-Masaüstü paketleri onları üreten makine üzerine kuruludur. Platformunuza uygun paketi kendi sürümünden edinin.
+[En son sürümü](https://github.com/yekz/dsh-pocket-app/releases/latest) açın ve Assets bölümünden aşağıdaki tabloya göre platformunuza uygun kurulum dosyasını seçin.
 
-| Platform | Version | Package |
-| --- | --- | --- |
-| Android (arm64) | 4.0.7 | [dsh-pocket-android-arm64.apk](https://github.com/yekz/dsh-pocket-app/releases/download/app-v4.0.7/dsh-pocket-android-arm64.apk) |
-| macOS (Apple Silicon) | 4.0.7 | [dsh-pocket-macos-arm64.dmg](https://github.com/yekz/dsh-pocket-app/releases/download/app-v4.0.7/dsh-pocket-macos-arm64.dmg) |
-| Windows (x64) | 4.0.7 | [dsh-pocket-windows-x64-setup.exe](https://github.com/yekz/dsh-pocket-app/releases/download/app-v4.0.7/dsh-pocket-windows-x64-setup.exe) |
+| Platform | Package |
+| --- | --- |
+| Android (arm64) | `dsh-pocket-android-arm64.apk` |
+| macOS (Apple Silicon) | `dsh-pocket-macos-arm64.dmg` |
+| Windows (x64) | `dsh-pocket-windows-x64-setup.exe` |
 
-Tüm sürümler [GitHub Sürümleri](https://github.com/yekz/dsh-pocket-app/releases) adresinde bulunmaktadır. Güncellemeler Tauri güncelleyicisi tarafından doğrulanır.
+En son sürümde platformunuz için kurulum dosyası yoksa [GitHub Sürümleri](https://github.com/yekz/dsh-pocket-app/releases) sayfasında dosyayı içeren en yeni sürümü bulun. Güncellemeler Tauri güncelleyicisi tarafından doğrulanır.
 
 ## ## İlk çalıştırma
 

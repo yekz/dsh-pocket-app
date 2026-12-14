@@ -74,15 +74,15 @@
 
 ## ## تحميل
 
-يتم إنشاء حزم سطح المكتب على الجهاز الذي ينتجها. احصل على الحزمة الخاصة بالنظام الأساسي الخاص بك من الإصدار الخاص به.
+افتح [أحدث إصدار](https://github.com/yekz/dsh-pocket-app/releases/latest)، ثم اختر من قسم Assets ملف التثبيت المناسب لنظامك حسب الجدول أدناه.
 
-| Platform | Version | Package |
-| --- | --- | --- |
-| Android (arm64) | 4.0.7 | [dsh-pocket-android-arm64.apk](https://github.com/yekz/dsh-pocket-app/releases/download/app-v4.0.7/dsh-pocket-android-arm64.apk) |
-| macOS (Apple Silicon) | 4.0.7 | [dsh-pocket-macos-arm64.dmg](https://github.com/yekz/dsh-pocket-app/releases/download/app-v4.0.7/dsh-pocket-macos-arm64.dmg) |
-| Windows (x64) | 4.0.7 | [dsh-pocket-windows-x64-setup.exe](https://github.com/yekz/dsh-pocket-app/releases/download/app-v4.0.7/dsh-pocket-windows-x64-setup.exe) |
+| Platform | Package |
+| --- | --- |
+| Android (arm64) | `dsh-pocket-android-arm64.apk` |
+| macOS (Apple Silicon) | `dsh-pocket-macos-arm64.dmg` |
+| Windows (x64) | `dsh-pocket-windows-x64-setup.exe` |
 
-جميع الإصدارات موجودة على [إصدارات GitHub](https://github.com/yekz/dsh-pocket-app/releases). يتم التحقق من التحديثات بواسطة مُحدِّث Tauri.
+إذا لم يتوفر ملف التثبيت المناسب لنظامك في أحدث إصدار، فابحث عن آخر إصدار يتضمنه في [إصدارات GitHub](https://github.com/yekz/dsh-pocket-app/releases). يتم التحقق من التحديثات بواسطة مُحدِّث Tauri.
 
 ## ##التشغيل الأول
 

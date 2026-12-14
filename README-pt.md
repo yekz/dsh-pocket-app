@@ -74,15 +74,15 @@ Cada sessão em execução mostra seu progresso geral na visão geral e na gavet
 
 ## ## Download
 
-Os pacotes de desktop são criados na máquina que os produz. Obtenha o pacote para sua plataforma em seu próprio lançamento.
+Abra a [versão mais recente](https://github.com/yekz/dsh-pocket-app/releases/latest) e, na seção Assets, escolha o instalador da sua plataforma conforme a tabela abaixo.
 
-| Platform | Version | Package |
-| --- | --- | --- |
-| Android (arm64) | 4.0.7 | [dsh-pocket-android-arm64.apk](https://github.com/yekz/dsh-pocket-app/releases/download/app-v4.0.7/dsh-pocket-android-arm64.apk) |
-| macOS (Apple Silicon) | 4.0.7 | [dsh-pocket-macos-arm64.dmg](https://github.com/yekz/dsh-pocket-app/releases/download/app-v4.0.7/dsh-pocket-macos-arm64.dmg) |
-| Windows (x64) | 4.0.7 | [dsh-pocket-windows-x64-setup.exe](https://github.com/yekz/dsh-pocket-app/releases/download/app-v4.0.7/dsh-pocket-windows-x64-setup.exe) |
+| Platform | Package |
+| --- | --- |
+| Android (arm64) | `dsh-pocket-android-arm64.apk` |
+| macOS (Apple Silicon) | `dsh-pocket-macos-arm64.dmg` |
+| Windows (x64) | `dsh-pocket-windows-x64-setup.exe` |
 
-Todos os lançamentos estão em [GitHub Releases](https://github.com/yekz/dsh-pocket-app/releases). As atualizações são verificadas pelo atualizador Tauri.
+Se a versão mais recente não incluir o seu instalador, procure no [GitHub Releases](https://github.com/yekz/dsh-pocket-app/releases) a versão mais recente que o inclua. As atualizações são verificadas pelo atualizador Tauri.
 
 ## ##Primeira execução
 

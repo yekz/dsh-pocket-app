@@ -74,15 +74,15 @@
 
 ## 下载
 
-桌面包按构建机分开发布。每个平台去对应 release 取当次构建的安装包。
+打开[最新版本](https://github.com/yekz/dsh-pocket-app/releases/latest)，在 Assets（资源）中按下表选择安装包。
 
-| 平台 | 版本 | 安装包 |
-| --- | --- | --- |
-| Android（arm64） | 4.0.7 | [dsh-pocket-android-arm64.apk](https://github.com/yekz/dsh-pocket-app/releases/download/app-v4.0.7/dsh-pocket-android-arm64.apk) |
-| macOS（Apple Silicon） | 4.0.7 | [dsh-pocket-macos-arm64.dmg](https://github.com/yekz/dsh-pocket-app/releases/download/app-v4.0.7/dsh-pocket-macos-arm64.dmg) |
-| Windows（x64） | 4.0.7 | [dsh-pocket-windows-x64-setup.exe](https://github.com/yekz/dsh-pocket-app/releases/download/app-v4.0.7/dsh-pocket-windows-x64-setup.exe) |
+| 平台 | 安装包 |
+| --- | --- |
+| Android（arm64） | `dsh-pocket-android-arm64.apk` |
+| macOS（Apple Silicon） | `dsh-pocket-macos-arm64.dmg` |
+| Windows（x64） | `dsh-pocket-windows-x64-setup.exe` |
 
-全部 release 见 [GitHub Releases](https://github.com/yekz/dsh-pocket-app/releases)。更新经 Tauri updater 验签。
+如果最新版本没有你的平台所需的安装包，可在 [GitHub Releases](https://github.com/yekz/dsh-pocket-app/releases) 中查找最近一个包含该安装包的版本。更新经 Tauri updater 验签。
 
 ## 首次使用
 

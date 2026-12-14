@@ -74,15 +74,15 @@
 
 ## ## ڈاؤن لوڈ کریں۔
 
-ڈیسک ٹاپ پیکیج اس مشین پر بنائے جاتے ہیں جو انہیں تیار کرتی ہے۔ اپنے پلیٹ فارم کے لیے اس کی اپنی ریلیز سے پیکج حاصل کریں۔
+[تازہ ترین ریلیز](https://github.com/yekz/dsh-pocket-app/releases/latest) کھولیں اور Assets سیکشن میں نیچے دی گئی جدول کے مطابق اپنے پلیٹ فارم کی انسٹالر فائل منتخب کریں۔
 
-| Platform | Version | Package |
-| --- | --- | --- |
-| Android (arm64) | 4.0.7 | [dsh-pocket-android-arm64.apk](https://github.com/yekz/dsh-pocket-app/releases/download/app-v4.0.7/dsh-pocket-android-arm64.apk) |
-| macOS (Apple Silicon) | 4.0.7 | [dsh-pocket-macos-arm64.dmg](https://github.com/yekz/dsh-pocket-app/releases/download/app-v4.0.7/dsh-pocket-macos-arm64.dmg) |
-| Windows (x64) | 4.0.7 | [dsh-pocket-windows-x64-setup.exe](https://github.com/yekz/dsh-pocket-app/releases/download/app-v4.0.7/dsh-pocket-windows-x64-setup.exe) |
+| Platform | Package |
+| --- | --- |
+| Android (arm64) | `dsh-pocket-android-arm64.apk` |
+| macOS (Apple Silicon) | `dsh-pocket-macos-arm64.dmg` |
+| Windows (x64) | `dsh-pocket-windows-x64-setup.exe` |
 
-تمام ریلیز [GitHub Releases] (https://github.com/yekz/dsh-pocket-app/releases) پر ہیں۔ Tauri اپڈیٹر کے ذریعہ اپ ڈیٹس کی تصدیق کی جاتی ہے۔
+اگر تازہ ترین ریلیز میں آپ کے پلیٹ فارم کی انسٹالر فائل نہیں ہے تو [GitHub Releases](https://github.com/yekz/dsh-pocket-app/releases) میں وہ سب سے نئی ریلیز تلاش کریں جس میں یہ فائل موجود ہو۔ Tauri اپڈیٹر کے ذریعہ اپ ڈیٹس کی تصدیق کی جاتی ہے۔
 
 ## ## پہلی دوڑ
 
