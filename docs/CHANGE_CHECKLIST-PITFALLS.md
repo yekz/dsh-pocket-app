@@ -6,6 +6,13 @@
 
 ## §1 构建与本地联调
 
+### §1.0 源码守卫在 Windows CRLF 下整片失败
+
+- **现象**：`cargo test --lib` 里 6 项读源码的守卫同时报「函数没有闭合的大括号」，而 `lib.rs` / `tests.rs` 没有任何改动。插件仓的 locale 守卫也有同类 CRLF/LF 断言失败。
+- **根因**：源码在 Windows 检出是 CRLF（`\r\n`），守卫用 `.find("\n}\n")` 找顶层右花括号，恒返回 -1。
+- **判据**：`node -e "const s=require('fs').readFileSync('src/tests.rs','utf8');console.log(s.includes('\n}\n'))"` 输出 false 即命中。
+- **姿势**：切函数体统一用行首 `\n}` 定位，不要带尾部换行；封装成共享 helper（本仓 `tests.rs` 的 `top_level_body`），避免每处各写一套。
+
 ### §1.1 改了 `client/`，页面一点变化都没有
 
 - **现象**：源码改了、`dsh web` 也重启了，手机看到的还是旧界面。

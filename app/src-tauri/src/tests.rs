@@ -1,6 +1,15 @@
 use super::*;
 use crate::shell_api::{shell_form_injects_desktop_facade, ShellForm};
 
+/// 取从 marker 开始的函数体切片（到顶层右花括号前）。
+/// Windows 下源码是 CRLF，裸 `\n}\n` 找不到顶层闭合，必须按行首 `}` 定位。
+fn top_level_body<'a>(src: &'a str, marker: &str, label: &str) -> &'a str {
+    let start = src.find(marker).unwrap_or_else(|| panic!("找不到 {label}"));
+    let tail = &src[start..];
+    let end = tail.find("\n}").unwrap_or_else(|| panic!("{label} 必须闭合"));
+    &tail[..end]
+}
+
 fn notice(kind: &str) -> IncomingNotice {
     IncomingNotice {
         seq: 1,
@@ -381,10 +390,7 @@ fn settings_schema_version_defaults_to_v0() {
 #[test]
 fn settings_write_helper_uses_temp_then_rename_and_reports_failure() {
     let src = include_str!("lib.rs");
-    let start = src.find("fn write_settings_at(").expect("必须有可测的写盘函数");
-    let body = &src[start..];
-    let end = body.find("\n}\n").expect("写盘函数闭合");
-    let body = &body[..end];
+    let body = top_level_body(src, "fn write_settings_at(", "写盘函数");
     assert!(body.contains("set_extension"), "临时文件不能覆盖正式文件名");
     assert!(body.contains("std::fs::rename"), "写入必须 rename 原子替换");
     assert!(body.contains("set_permissions"), "临时文件落盘前必须收紧权限");
@@ -4366,11 +4372,7 @@ fn s2_shared_commands_route_through_shell_dispatch() {
         let start = src
             .find(&marker)
             .unwrap_or_else(|| panic!("找不到命令 {command}"));
-        let tail = &src[start..];
-        let end = tail
-            .find("\n}\n")
-            .unwrap_or_else(|| panic!("命令 {command} 没有闭合的大括号"));
-        let body = &tail[..end];
+        let body = top_level_body(src, &marker, &format!("命令 {command}"));
         assert!(
             body.contains("shell_api::shell_dispatch"),
             "{command} 必须转调 shell_api::shell_dispatch，不能直连 *_inner"
@@ -4386,12 +4388,7 @@ fn s2_shared_commands_route_through_shell_dispatch() {
 #[test]
 fn s2_status_all_returns_unified_payload_with_compat_keys() {
     let src = include_str!("lib.rs");
-    let start = src
-        .find("fn status_all(")
-        .expect("必须有 status_all 命令");
-    let body = &src[start..];
-    let end = body.find("\n}\n").expect("status_all 必须闭合");
-    let body = &body[..end];
+    let body = top_level_body(src, "fn status_all(", "status_all 命令");
     assert!(
         body.contains("shell.status"),
         "status_all 必须走 shell.status 取统一 status_payload（含 servers[]）"
@@ -4664,12 +4661,7 @@ fn shell_emit_enriches_payload_identically_for_both_transports() {
         "源码必须出现 gen 信封插入（自检断言）"
     );
     let src = include_str!("shell_api.rs");
-    let start = src
-        .find("pub fn shell_emit(")
-        .expect("shell_api.rs 必须定义统一出口 shell_emit");
-    let body = &src[start..];
-    let end = body.find("\n}\n").expect("shell_emit 必须闭合");
-    let body = &body[..end];
+    let body = top_level_body(src, "pub fn shell_emit(", "shell_emit 出口");
     assert!(
         body.contains("push_android_sink(kind, &enriched)"),
         "Android 扇出必须使用加信封后的 enriched payload"
@@ -4716,13 +4708,9 @@ fn open_external_dispatch_does_not_recurse_into_the_command() {
 
     // 内部实现必须真的落到 opener 上，否则「不递归」是靠什么都不做换来的。
     let lib = include_str!("lib.rs");
-    let start = lib
-        .find("fn open_external_inner(")
-        .expect("lib.rs 必须定义 open_external_inner 作为系统打开链接的唯一实现");
-    let tail = &lib[start..];
-    let end = tail.find("\n}\n").expect("open_external_inner 必须闭合");
+    let body = top_level_body(lib, "fn open_external_inner(", "open_external_inner 实现");
     assert!(
-        tail[..end].contains("open_url"),
+        body.contains("open_url"),
         "open_external_inner 必须调 opener 的 open_url"
     );
 }
@@ -5027,11 +5015,9 @@ fn new_session_patch_row_is_immediately_running() {
 #[test]
 fn new_session_patch_emitted_from_inner_not_bridge() {
     let lib = include_str!("lib.rs");
-    let start = lib.find("pub(crate) fn new_session_inner(").expect("必须有 new_session_inner");
-    let body = &lib[start..];
-    let end = body.find("\n}\n").expect("new_session_inner 必须闭合");
+    let body = top_level_body(lib, "pub(crate) fn new_session_inner(", "new_session_inner");
     assert!(
-        body[..end].contains("emit_sessions_patch"),
+        body.contains("emit_sessions_patch"),
         "原生新建成功后必须由 Rust 权威补推 patch"
     );
     let bridge = include_str!("native_bridge.rs");
