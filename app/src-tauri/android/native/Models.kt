@@ -117,6 +117,10 @@ data class AgentProgress(
 data class SessionRow(
   val id: String = "",
   val title: String = "",
+  /** Orca 调度会话只读：不能发送、不能改模型/模式/权限，整个输入区禁用。 */
+  val readOnly: Boolean = false,
+  /** 插件标记的 Orca 调度会话（用于分组行与状态展示）。 */
+  val orchestrated: Boolean = false,
   val running: Boolean = false,
   /** 空会话：没有内容也没在跑。抽屉里除了当前那条都不显示。 */
   val blank: Boolean = false,
@@ -480,6 +484,8 @@ object SessionParser {
     return SessionRow(
       id = Json.str(o, "id"),
       title = Json.str(o, "title"),
+      readOnly = Json.bool(o, "readOnly"),
+      orchestrated = Json.bool(o, "orchestrated"),
       running = Json.bool(o, "running"),
       blank = Json.bool(o, "blank"),
       updatedAt = Json.long(o, "updatedAt"),

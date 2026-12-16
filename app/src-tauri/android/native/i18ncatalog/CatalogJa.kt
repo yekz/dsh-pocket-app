@@ -23,6 +23,8 @@ object CatalogJa {
     "Agent 使用终端和图片读取工具，并支持上下文压缩，适合测试和对比其基础表现。" to "エージェントは端末と画像読み取りツールを使い、コンテキスト圧縮にも対応。基本性能のテストと比較に適しています。",
     "App 版本" to "App バージョン",
     "OpenCode Go 额度" to "OpenCode Go  quota",
+    "Orca 调度" to "Orca スケジュール",
+    "Orca 调度会话只读，不能发送消息或修改模型" to "Orca スケジュールのセッションは読み取り専用です。メッセージの送信やモデルの変更はできません。",
     "PTC 模式" to "PTC",
     "Tailcat 未连接" to "Tailcat 未接続",
     "Tailcat 直连" to "Tailcat ダイレクト",

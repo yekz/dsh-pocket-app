@@ -5011,6 +5011,40 @@ fn new_session_patch_row_is_immediately_running() {
     assert_eq!(patch.row["turnAt"], serde_json::json!(1234));
 }
 
+/// Orca 调度补丁必须原样保留 readOnly/orchestrated 字段，并落到独立虚拟分组。
+#[test]
+fn sessions_patch_preserves_orca_readonly_and_virtual_group() {
+    let mut snap = sessions_fixture();
+    let patch = SessionsPatch {
+        server_id: "s1".to_string(),
+        workspace_id: "__orca_orchestrated__".to_string(),
+        session_id: "916ba811-27f5-4892-8713-a4a5217e3f76".to_string(),
+        rev: 9,
+        op: "upsert".to_string(),
+        row: serde_json::json!({
+            "id": "916ba811-27f5-4892-8713-a4a5217e3f76",
+            "title": "只读核查 B06/B11 测试约束",
+            "displayTitle": "只读核查 B06/B11 测试约束",
+            "untitled": false,
+            "running": true,
+            "blank": false,
+            "updatedAt": 1234,
+            "readOnly": true,
+            "orchestrated": true,
+            "model": { "provider": "workbuddy", "model": "deepseek-v4.1-flash", "brand": "deepseek" }
+        }),
+    };
+    assert!(apply_sessions_patch_to_snapshot(&mut snap, &patch));
+    let workspaces = snap["servers"][0]["workspaces"].as_array().expect("workspaces 必须是数组");
+    let orca = workspaces.iter().find(|w| w["id"] == serde_json::json!("__orca_orchestrated__"))
+        .expect("虚拟 Orca 分组必须被补丁创建");
+    assert_eq!(orca["sessions"][0]["readOnly"], serde_json::json!(true), "readOnly 必须透传给 Kotlin");
+    assert_eq!(orca["sessions"][0]["orchestrated"], serde_json::json!(true));
+    assert_eq!(orca["sessions"][0]["running"], serde_json::json!(true));
+    assert_eq!(orca["sessions"][0]["title"], serde_json::json!("只读核查 B06/B11 测试约束"));
+    assert_eq!(workspaces.len(), 3, "不能把 Orca 会话塞进普通工作区");
+}
+
 /// 新建会话的即时 patch 从 new_session_inner 发，JNI 分支只负责回包。
 #[test]
 fn new_session_patch_emitted_from_inner_not_bridge() {

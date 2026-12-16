@@ -15,6 +15,8 @@
  "Agent 使用终端和图片读取工具，并支持上下文压缩，适合测试和对比其基础表现。": "The agent uses terminal and image tools with context compression. Good for testing and comparing base performance.",
  "App 版本": "App Version",
  "OpenCode Go 额度": "OpenCode Go Quota",
+ "Orca 调度": "Orca tasks",
+ "Orca 调度会话只读，不能发送消息或修改模型": "Orca-orchestrated session is read-only. You cannot send messages or change the model.",
  "PTC 模式": "PTC",
  "Tailcat 未连接": "Tailcat not connected",
  "Tailcat 直连": "Tailcat direct",
@@ -370,6 +372,7 @@
  "展开侧边栏": "Expand sidebar",
  "展开全部 {count} 个产物": "Expand all {count} artifacts",
  "展开右侧栏": "Expand right panel",
+ "展开本轮过程": "Expand steps for this turn",
  "崩溃记录": "Crash reports",
  "工作区": "Workspace",
  "工作区 id 不能为空": "Workspace id cannot be empty",
@@ -542,6 +545,7 @@
  "收起右侧栏": "Collapse right panel",
  "收起右侧边栏": "Collapse right sidebar",
  "收起左侧边栏": "Collapse left sidebar",
+ "收起本轮过程": "Collapse steps for this turn",
  "改不动这台电脑的通知开关": "Cannot change this computer's notification switch",
  "改动": "Changes",
  "改动 +{added} −{deleted}": "Changes +{added} −{deleted}",
@@ -1052,7 +1056,5 @@
  "（游离 HEAD）": "(detached HEAD)",
  "（还没有 {level} 日志）": "(No  {level}  logs yet)",
  "＋ 添加电脑": "＋ Add computer",
- "，下次打开重新下载": "; will re-download next time",
- "展开本轮过程": "Expand steps for this turn",
- "收起本轮过程": "Collapse steps for this turn"
+ "，下次打开重新下载": "; will re-download next time"
 }

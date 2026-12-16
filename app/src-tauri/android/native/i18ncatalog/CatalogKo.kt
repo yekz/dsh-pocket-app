@@ -23,6 +23,8 @@ object CatalogKo {
     "Agent 使用终端和图片读取工具，并支持上下文压缩，适合测试和对比其基础表现。" to "에이전트가 터미널과 이미지 도구를 사용하며 컨텍스트 압축을 지원합니다. 기본 성능 테스트와 비교에 적합합니다.",
     "App 版本" to "App 버전",
     "OpenCode Go 额度" to "OpenCode Go 할당량",
+    "Orca 调度" to "Orca 예약",
+    "Orca 调度会话只读，不能发送消息或修改模型" to "Orca 예약 세션은 읽기 전용입니다. 메시지를 보내거나 모델을 변경할 수 없습니다.",
     "PTC 模式" to "PTC",
     "Tailcat 未连接" to "Tailcat 연결 안 됨",
     "Tailcat 直连" to "Tailcat 직접 연결",

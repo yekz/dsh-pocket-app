@@ -524,17 +524,20 @@ class DrawerView(private val activity: Activity, private val shell: ShellActions
       // 名字吃满剩余宽度（0.3.85 的 `.pd-ws .name{flex:1 1 auto}`），
       // 右侧挂新建会话加号：weight=1 的名字把按钮顶到行尾。
       wsRow.addView(wsName, LinearLayout.LayoutParams(0, ViewGroup.LayoutParams.WRAP_CONTENT, 1f))
-      // 加号自绘，独立点击处理：只新建会话，不能顺着冒泡把工作区折叠起来。
-      // 点非当前机器的加号时由壳先切到那台机器，再新建（见 newSession）。
-      val plus = Glyphs.Plus(context, p.muted, 14f).apply {
-        contentDescription = GeneratedStrings.t("在此工作区新建会话")
-        isClickable = true
-        isFocusable = true
+      // Orca 调度是虚拟分组，不是工作区：不提供新建会话加号。
+      if (ws.id != "__orca_orchestrated__") {
+        // 加号自绘，独立点击处理：只新建会话，不能顺着冒泡把工作区折叠起来。
+        // 点非当前机器的加号时由壳先切到那台机器，再新建（见 newSession）。
+        val plus = Glyphs.Plus(context, p.muted, 14f).apply {
+          contentDescription = GeneratedStrings.t("在此工作区新建会话")
+          isClickable = true
+          isFocusable = true
+        }
+        // 点加号直接建会话；模式在聊天页里像权限一样再选。
+        // 它是 wsRow 的子 View，消费掉点击就不会冒泡触发整行折叠。
+        plus.setOnClickListener { shell.newSession(server.id, ws.id) }
+        wsRow.addView(plus, wrap().apply { leftMargin = dp(8f) })
       }
-      // 点加号直接建会话；模式在聊天页里像权限一样再选。
-      // 它是 wsRow 的子 View，消费掉点击就不会冒泡触发整行折叠。
-      plus.setOnClickListener { shell.newSession(server.id, ws.id) }
-      wsRow.addView(plus, wrap().apply { leftMargin = dp(8f) })
       wsRow.contentDescription = foldLabel(wsName.text.toString(), isFolded)
       wsRow.setOnClickListener {
         // 只切子容器的可见性，不重建列表：重建会卡一下，还会把滚动位置弹回顶部。
@@ -1039,7 +1042,7 @@ class DrawerView(private val activity: Activity, private val shell: ShellActions
 
     // 归档按钮：running 会话不给图标（宿主会拒绝归档活动会话）。
     // 初始 GONE，长按会话行才露出；点图标独立消费事件，不冒泡去开会话。
-    val archiveIcon: View = if (!session.running) {
+    val archiveIcon: View = if (!session.running && !session.readOnly) {
       Glyphs.Archive(context, p.muted, 15f).apply {
         visibility = View.GONE
         isClickable = true
@@ -1052,7 +1055,7 @@ class DrawerView(private val activity: Activity, private val shell: ShellActions
 
     row.contentDescription = label
     row.setOnLongClickListener {
-      if (!session.running) {
+      if (!session.running && !session.readOnly) {
         // 长按只负责露出归档图标；右滑不再需要等它。
         armedRow?.let { old ->
           if (old !== row) {
@@ -1080,7 +1083,7 @@ class DrawerView(private val activity: Activity, private val shell: ShellActions
           swipeStartY = ev.rawY
           swipeDx = 0f
           swiping = false
-          swipeRow = if (!session.running) v else null
+          swipeRow = if (!session.running && !session.readOnly) v else null
           // 不消费 DOWN：长按露图标、图标点击与轻点开会话都保留。
           false
         }
@@ -1449,6 +1452,7 @@ class DrawerView(private val activity: Activity, private val shell: ShellActions
         sb.append('>').append(ws.id).append(ws.path).append(ws.title)
         for (session in ws.sessions) {
           sb.append(',').append(session.id).append(session.title)
+            .append(session.readOnly).append(session.orchestrated)
             .append(session.running).append(session.blank).append(session.model.model)
             // 状态图标还依赖这两样：待答正文变了要重画问号、更新时间变了要重算待查看。
             // promptAt 是「进行中」那行计时的起点，它变了要重新挂时钟。

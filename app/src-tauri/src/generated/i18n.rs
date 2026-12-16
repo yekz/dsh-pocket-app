@@ -26,6 +26,8 @@ fn catalog_zh() -> HashMap<&'static str, &'static str> {
   m.insert("Agent 使用终端和图片读取工具，并支持上下文压缩，适合测试和对比其基础表现。", "Agent 使用终端和图片读取工具，并支持上下文压缩，适合测试和对比其基础表现。");
   m.insert("App 版本", "App 版本");
   m.insert("OpenCode Go 额度", "OpenCode Go 额度");
+  m.insert("Orca 调度", "Orca 调度");
+  m.insert("Orca 调度会话只读，不能发送消息或修改模型", "Orca 调度会话只读，不能发送消息或修改模型");
   m.insert("PTC 模式", "PTC");
   m.insert("Tailcat 未连接", "Tailcat 未连接");
   m.insert("Tailcat 直连", "Tailcat 直连");
@@ -1086,6 +1088,8 @@ fn catalog_en() -> HashMap<&'static str, &'static str> {
   m.insert("Agent 使用终端和图片读取工具，并支持上下文压缩，适合测试和对比其基础表现。", "The agent uses terminal and image tools with context compression. Good for testing and comparing base performance.");
   m.insert("App 版本", "App Version");
   m.insert("OpenCode Go 额度", "OpenCode Go Quota");
+  m.insert("Orca 调度", "Orca tasks");
+  m.insert("Orca 调度会话只读，不能发送消息或修改模型", "Orca-orchestrated session is read-only. You cannot send messages or change the model.");
   m.insert("PTC 模式", "PTC");
   m.insert("Tailcat 未连接", "Tailcat not connected");
   m.insert("Tailcat 直连", "Tailcat direct");
@@ -2146,6 +2150,8 @@ fn catalog_ja() -> HashMap<&'static str, &'static str> {
   m.insert("Agent 使用终端和图片读取工具，并支持上下文压缩，适合测试和对比其基础表现。", "エージェントは端末と画像読み取りツールを使い、コンテキスト圧縮にも対応。基本性能のテストと比較に適しています。");
   m.insert("App 版本", "App バージョン");
   m.insert("OpenCode Go 额度", "OpenCode Go  quota");
+  m.insert("Orca 调度", "Orca スケジュール");
+  m.insert("Orca 调度会话只读，不能发送消息或修改模型", "Orca スケジュールのセッションは読み取り専用です。メッセージの送信やモデルの変更はできません。");
   m.insert("PTC 模式", "PTC");
   m.insert("Tailcat 未连接", "Tailcat 未接続");
   m.insert("Tailcat 直连", "Tailcat ダイレクト");
@@ -3206,6 +3212,8 @@ fn catalog_ko() -> HashMap<&'static str, &'static str> {
   m.insert("Agent 使用终端和图片读取工具，并支持上下文压缩，适合测试和对比其基础表现。", "에이전트가 터미널과 이미지 도구를 사용하며 컨텍스트 압축을 지원합니다. 기본 성능 테스트와 비교에 적합합니다.");
   m.insert("App 版本", "App 버전");
   m.insert("OpenCode Go 额度", "OpenCode Go 할당량");
+  m.insert("Orca 调度", "Orca 예약");
+  m.insert("Orca 调度会话只读，不能发送消息或修改模型", "Orca 예약 세션은 읽기 전용입니다. 메시지를 보내거나 모델을 변경할 수 없습니다.");
   m.insert("PTC 模式", "PTC");
   m.insert("Tailcat 未连接", "Tailcat 연결 안 됨");
   m.insert("Tailcat 直连", "Tailcat 직접 연결");
@@ -4266,6 +4274,8 @@ fn catalog_ru() -> HashMap<&'static str, &'static str> {
   m.insert("Agent 使用终端和图片读取工具，并支持上下文压缩，适合测试和对比其基础表现。", "Агент использует терминал и чтение изображений со сжатием контекста. Подходит для проверки базовой производительности.");
   m.insert("App 版本", "App Версия");
   m.insert("OpenCode Go 额度", "OpenCode Go Квота");
+  m.insert("Orca 调度", "Задачи Orca");
+  m.insert("Orca 调度会话只读，不能发送消息或修改模型", "Сеанс, запущенный Orca, доступен только для чтения. Нельзя отправлять сообщения или менять модель.");
   m.insert("PTC 模式", "PTC");
   m.insert("Tailcat 未连接", "Tailcat не подключён");
   m.insert("Tailcat 直连", "Tailcat напрямую");
@@ -5326,6 +5336,8 @@ fn catalog_hi() -> HashMap<&'static str, &'static str> {
   m.insert("Agent 使用终端和图片读取工具，并支持上下文压缩，适合测试和对比其基础表现。", "एजेंट टर्मिनल और इमेज रीडिंग टूल का उपयोग करता है, और संदर्भ संपीड़न का समर्थन करता है, जो इसके मूल प्रदर्शन के परीक्षण और तुलना के लिए उपयुक्त है।");
   m.insert("App 版本", "ऐप संस्करण");
   m.insert("OpenCode Go 额度", "ओपनकोड गो क्रेडिट");
+  m.insert("Orca 调度", "Orca शेड्यूल");
+  m.insert("Orca 调度会话只读，不能发送消息或修改模型", "Orca द्वारा शेड्यूल किया गया सत्र केवल पढ़ने के लिए है। आप संदेश नहीं भेज सकते या मॉडल नहीं बदल सकते।");
   m.insert("PTC 模式", "PTC");
   m.insert("Tailcat 未连接", "टेलकैट कनेक्ट नहीं है");
   m.insert("Tailcat 直连", "टेलकैट सीधा कनेक्शन");
@@ -6386,6 +6398,8 @@ fn catalog_es() -> HashMap<&'static str, &'static str> {
   m.insert("Agent 使用终端和图片读取工具，并支持上下文压缩，适合测试和对比其基础表现。", "El agente utiliza herramientas de lectura de imágenes y terminales y admite la compresión de contexto, que es adecuada para probar y comparar su rendimiento básico.");
   m.insert("App 版本", "Versión de la aplicación");
   m.insert("OpenCode Go 额度", "Crédito OpenCode Go");
+  m.insert("Orca 调度", "Tareas de Orca");
+  m.insert("Orca 调度会话只读，不能发送消息或修改模型", "La sesión programada por Orca es de solo lectura. No puedes enviar mensajes ni cambiar el modelo.");
   m.insert("PTC 模式", "PTC");
   m.insert("Tailcat 未连接", "Tailcat no está conectado");
   m.insert("Tailcat 直连", "Conexión directa Tailcat");
@@ -7446,6 +7460,8 @@ fn catalog_fr() -> HashMap<&'static str, &'static str> {
   m.insert("Agent 使用终端和图片读取工具，并支持上下文压缩，适合测试和对比其基础表现。", "L'agent utilise des outils de lecture de terminal et d'image et prend en charge la compression de contexte, ce qui convient pour tester et comparer ses performances de base.");
   m.insert("App 版本", "Version de l'application");
   m.insert("OpenCode Go 额度", "Crédit OpenCode Go");
+  m.insert("Orca 调度", "Tâches Orca");
+  m.insert("Orca 调度会话只读，不能发送消息或修改模型", "La session planifiée par Orca est en lecture seule. Vous ne pouvez pas envoyer de messages ni changer de modèle.");
   m.insert("PTC 模式", "PTC");
   m.insert("Tailcat 未连接", "Tailcat n'est pas connecté");
   m.insert("Tailcat 直连", "Connexion directe Tailcat");
@@ -8506,6 +8522,8 @@ fn catalog_ar() -> HashMap<&'static str, &'static str> {
   m.insert("Agent 使用终端和图片读取工具，并支持上下文压缩，适合测试和对比其基础表现。", "يستخدم الوكيل الأدوات الطرفية وأدوات قراءة الصور، ويدعم ضغط السياق، وهو مناسب لاختبار ومقارنة أدائه الأساسي.");
   m.insert("App 版本", "نسخة التطبيق");
   m.insert("OpenCode Go 额度", "رصيد OpenCode Go");
+  m.insert("Orca 调度", "مهام Orca");
+  m.insert("Orca 调度会话只读，不能发送消息或修改模型", "جلسة Orca المجدولة للقراءة فقط. لا يمكنك إرسال الرسائل أو تغيير النموذج.");
   m.insert("PTC 模式", "PTC");
   m.insert("Tailcat 未连接", "Tailcat غير متصل");
   m.insert("Tailcat 直连", "اتصال مباشر Tailcat");
@@ -9566,6 +9584,8 @@ fn catalog_bn() -> HashMap<&'static str, &'static str> {
   m.insert("Agent 使用终端和图片读取工具，并支持上下文压缩，适合测试和对比其基础表现。", "এজেন্ট টার্মিনাল এবং ইমেজ রিডিং টুল ব্যবহার করে এবং কনটেক্সট কম্প্রেশন সমর্থন করে, যা এর মৌলিক কর্মক্ষমতা পরীক্ষা এবং তুলনা করার জন্য উপযুক্ত।");
   m.insert("App 版本", "অ্যাপ সংস্করণ");
   m.insert("OpenCode Go 额度", "OpenCode Go ক্রেডিট");
+  m.insert("Orca 调度", "Orca শিডিউল");
+  m.insert("Orca 调度会话只读，不能发送消息或修改模型", "Orca দ্বারা শিডিউল করা সেশনটি শুধু পড়ার জন্য। আপনি বার্তা পাঠাতে বা মডেল পরিবর্তন করতে পারবেন না।");
   m.insert("PTC 模式", "PTC");
   m.insert("Tailcat 未连接", "Tailcat সংযুক্ত করা হয় না");
   m.insert("Tailcat 直连", "Tailcat সরাসরি সংযোগ");
@@ -10626,6 +10646,8 @@ fn catalog_pt() -> HashMap<&'static str, &'static str> {
   m.insert("Agent 使用终端和图片读取工具，并支持上下文压缩，适合测试和对比其基础表现。", "O agente usa ferramentas de terminal e leitura de imagens e oferece suporte à compactação de contexto, adequada para testar e comparar seu desempenho básico.");
   m.insert("App 版本", "Versão do aplicativo");
   m.insert("OpenCode Go 额度", "Crédito OpenCode Go");
+  m.insert("Orca 调度", "Tarefas do Orca");
+  m.insert("Orca 调度会话只读，不能发送消息或修改模型", "A sessão agendada pelo Orca é somente leitura. Você não pode enviar mensagens nem alterar o modelo.");
   m.insert("PTC 模式", "PTC");
   m.insert("Tailcat 未连接", "Tailcat não está conectado");
   m.insert("Tailcat 直连", "Conexão direta Tailcat");
@@ -11686,6 +11708,8 @@ fn catalog_ur() -> HashMap<&'static str, &'static str> {
   m.insert("Agent 使用终端和图片读取工具，并支持上下文压缩，适合测试和对比其基础表现。", "ایجنٹ ٹرمینل اور امیج ریڈنگ ٹولز استعمال کرتا ہے، اور سیاق و سباق کے کمپریشن کو سپورٹ کرتا ہے، جو اس کی بنیادی کارکردگی کو جانچنے اور موازنہ کرنے کے لیے موزوں ہے۔");
   m.insert("App 版本", "ایپ ورژن");
   m.insert("OpenCode Go 额度", "اوپن کوڈ گو کریڈٹ");
+  m.insert("Orca 调度", "Orca شیڈول");
+  m.insert("Orca 调度会话只读，不能发送消息或修改模型", "Orca کی شیڈول کردہ سیشن صرف پڑھنے کے لیے ہے۔ آپ پیغامات نہیں بھیج سکتے اور نہ ماڈل تبدیل کر سکتے ہیں۔");
   m.insert("PTC 模式", "PTC");
   m.insert("Tailcat 未连接", "ٹیل کیٹ منسلک نہیں ہے۔");
   m.insert("Tailcat 直连", "ٹیل کیٹ کا براہ راست کنکشن");
@@ -12746,6 +12770,8 @@ fn catalog_id() -> HashMap<&'static str, &'static str> {
   m.insert("Agent 使用终端和图片读取工具，并支持上下文压缩，适合测试和对比其基础表现。", "Agen menggunakan terminal dan alat pembaca gambar, serta mendukung kompresi konteks, yang cocok untuk menguji dan membandingkan kinerja dasarnya.");
   m.insert("App 版本", "Versi aplikasi");
   m.insert("OpenCode Go 额度", "Kredit OpenCode Go");
+  m.insert("Orca 调度", "Jadwal Orca");
+  m.insert("Orca 调度会话只读，不能发送消息或修改模型", "Sesi yang dijadwalkan Orca bersifat hanya-baca. Anda tidak dapat mengirim pesan atau mengubah model.");
   m.insert("PTC 模式", "PTC");
   m.insert("Tailcat 未连接", "Tailcat tidak terhubung");
   m.insert("Tailcat 直连", "Koneksi langsung Tailcat");
@@ -13806,6 +13832,8 @@ fn catalog_de() -> HashMap<&'static str, &'static str> {
   m.insert("Agent 使用终端和图片读取工具，并支持上下文压缩，适合测试和对比其基础表现。", "Der Agent verwendet Terminal- und Bildlesetools und unterstützt die Kontextkomprimierung, die zum Testen und Vergleichen seiner Grundleistung geeignet ist.");
   m.insert("App 版本", "App-Version");
   m.insert("OpenCode Go 额度", "OpenCode Go-Guthaben");
+  m.insert("Orca 调度", "Orca-Aufgaben");
+  m.insert("Orca 调度会话只读，不能发送消息或修改模型", "Die von Orca geplante Sitzung ist schreibgeschützt. Sie können keine Nachrichten senden und das Modell nicht ändern.");
   m.insert("PTC 模式", "PTC");
   m.insert("Tailcat 未连接", "Tailcat ist nicht verbunden");
   m.insert("Tailcat 直连", "Tailcat-Direktverbindung");
@@ -14866,6 +14894,8 @@ fn catalog_tr() -> HashMap<&'static str, &'static str> {
   m.insert("Agent 使用终端和图片读取工具，并支持上下文压缩，适合测试和对比其基础表现。", "Agent, terminal ve görüntü okuma araçlarını kullanır ve temel performansını test etmek ve karşılaştırmak için uygun olan bağlam sıkıştırmayı destekler.");
   m.insert("App 版本", "Uygulama sürümü");
   m.insert("OpenCode Go 额度", "OpenCode Go kredisi");
+  m.insert("Orca 调度", "Orca görevleri");
+  m.insert("Orca 调度会话只读，不能发送消息或修改模型", "Orca tarafından planlanan oturum salt okunurdur. Mesaj gönderemez ve modeli değiştiremezsiniz.");
   m.insert("PTC 模式", "PTC");
   m.insert("Tailcat 未连接", "Tailcat bağlı değil");
   m.insert("Tailcat 直连", "Tailcat doğrudan bağlantısı");

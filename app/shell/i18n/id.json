@@ -15,6 +15,8 @@
  "Agent 使用终端和图片读取工具，并支持上下文压缩，适合测试和对比其基础表现。": "Agen menggunakan terminal dan alat pembaca gambar, serta mendukung kompresi konteks, yang cocok untuk menguji dan membandingkan kinerja dasarnya.",
  "App 版本": "Versi aplikasi",
  "OpenCode Go 额度": "Kredit OpenCode Go",
+ "Orca 调度": "Jadwal Orca",
+ "Orca 调度会话只读，不能发送消息或修改模型": "Sesi yang dijadwalkan Orca bersifat hanya-baca. Anda tidak dapat mengirim pesan atau mengubah model.",
  "PTC 模式": "PTC",
  "Tailcat 未连接": "Tailcat tidak terhubung",
  "Tailcat 直连": "Koneksi langsung Tailcat",
@@ -370,6 +372,7 @@
  "展开侧边栏": "Luaskan bilah sisi",
  "展开全部 {count} 个产物": "Buka semua {count} artefak",
  "展开右侧栏": "Luaskan kolom kanan",
+ "展开本轮过程": "Tampilkan langkah jawaban ini",
  "崩溃记录": "catatan kecelakaan",
  "工作区": "ruang kerja",
  "工作区 id 不能为空": "Id ruang kerja tidak boleh kosong",
@@ -542,6 +545,7 @@
  "收起右侧栏": "Ciutkan kolom kanan",
  "收起右侧边栏": "Ciutkan sidebar kanan",
  "收起左侧边栏": "Ciutkan bilah sisi kiri",
+ "收起本轮过程": "Ciutkan langkah jawaban ini",
  "改不动这台电脑的通知开关": "Saya tidak dapat mengubah tombol notifikasi di komputer ini.",
  "改动": "Perubahan",
  "改动 +{added} −{deleted}": "Perubahan +{added} −{deleted}",
@@ -1052,7 +1056,5 @@
  "（游离 HEAD）": "(KEPALA gratis)",
  "（还没有 {level} 日志）": "(Belum ada  {level}  log)",
  "＋ 添加电脑": "+ Tambahkan komputer",
- "，下次打开重新下载": ", buka lagi dan unduh lagi lain kali",
- "展开本轮过程": "Tampilkan langkah jawaban ini",
- "收起本轮过程": "Ciutkan langkah jawaban ini"
+ "，下次打开重新下载": ", buka lagi dan unduh lagi lain kali"
 }

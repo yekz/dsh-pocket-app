@@ -23,6 +23,8 @@ object CatalogTr {
     "Agent 使用终端和图片读取工具，并支持上下文压缩，适合测试和对比其基础表现。" to "Agent, terminal ve görüntü okuma araçlarını kullanır ve temel performansını test etmek ve karşılaştırmak için uygun olan bağlam sıkıştırmayı destekler.",
     "App 版本" to "Uygulama sürümü",
     "OpenCode Go 额度" to "OpenCode Go kredisi",
+    "Orca 调度" to "Orca görevleri",
+    "Orca 调度会话只读，不能发送消息或修改模型" to "Orca tarafından planlanan oturum salt okunurdur. Mesaj gönderemez ve modeli değiştiremezsiniz.",
     "PTC 模式" to "PTC",
     "Tailcat 未连接" to "Tailcat bağlı değil",
     "Tailcat 直连" to "Tailcat doğrudan bağlantısı",

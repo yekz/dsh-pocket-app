@@ -23,6 +23,8 @@ object CatalogZh {
     "Agent 使用终端和图片读取工具，并支持上下文压缩，适合测试和对比其基础表现。" to "Agent 使用终端和图片读取工具，并支持上下文压缩，适合测试和对比其基础表现。",
     "App 版本" to "App 版本",
     "OpenCode Go 额度" to "OpenCode Go 额度",
+    "Orca 调度" to "Orca 调度",
+    "Orca 调度会话只读，不能发送消息或修改模型" to "Orca 调度会话只读，不能发送消息或修改模型",
     "PTC 模式" to "PTC",
     "Tailcat 未连接" to "Tailcat 未连接",
     "Tailcat 直连" to "Tailcat 直连",

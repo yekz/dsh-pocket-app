@@ -15,6 +15,8 @@
  "Agent 使用终端和图片读取工具，并支持上下文压缩，适合测试和对比其基础表现。": "Agent, terminal ve görüntü okuma araçlarını kullanır ve temel performansını test etmek ve karşılaştırmak için uygun olan bağlam sıkıştırmayı destekler.",
  "App 版本": "Uygulama sürümü",
  "OpenCode Go 额度": "OpenCode Go kredisi",
+ "Orca 调度": "Orca görevleri",
+ "Orca 调度会话只读，不能发送消息或修改模型": "Orca tarafından planlanan oturum salt okunurdur. Mesaj gönderemez ve modeli değiştiremezsiniz.",
  "PTC 模式": "PTC",
  "Tailcat 未连接": "Tailcat bağlı değil",
  "Tailcat 直连": "Tailcat doğrudan bağlantısı",
@@ -370,6 +372,7 @@
  "展开侧边栏": "Kenar çubuğunu genişlet",
  "展开全部 {count} 个产物": "Tümünü genişlet {count} yapıt",
  "展开右侧栏": "Sağ sütunu genişlet",
+ "展开本轮过程": "Bu yanıtın adımlarını genişlet",
  "崩溃记录": "kaza kaydı",
  "工作区": "çalışma alanı",
  "工作区 id 不能为空": "Çalışma alanı kimliği boş olamaz",
@@ -542,6 +545,7 @@
  "收起右侧栏": "Sağ sütunu daralt",
  "收起右侧边栏": "Sağ kenar çubuğunu daralt",
  "收起左侧边栏": "Sol kenar çubuğunu daralt",
+ "收起本轮过程": "Bu yanıtın adımlarını daralt",
  "改不动这台电脑的通知开关": "Bu bilgisayardaki bildirim anahtarını değiştiremiyorum.",
  "改动": "Değiştir",
  "改动 +{added} −{deleted}": "Değişiklikler +{added} −{deleted}",
@@ -1052,7 +1056,5 @@
  "（游离 HEAD）": "(ücretsiz KAFA)",
  "（还没有 {level} 日志）": "(Henüz  {level}  günlüğü yok)",
  "＋ 添加电脑": "+ Bilgisayar ekle",
- "，下次打开重新下载": ", tekrar açın ve bir dahaki sefere tekrar indirin",
- "展开本轮过程": "Bu yanıtın adımlarını genişlet",
- "收起本轮过程": "Bu yanıtın adımlarını daralt"
+ "，下次打开重新下载": ", tekrar açın ve bir dahaki sefere tekrar indirin"
 }

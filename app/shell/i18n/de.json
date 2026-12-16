@@ -15,6 +15,8 @@
  "Agent 使用终端和图片读取工具，并支持上下文压缩，适合测试和对比其基础表现。": "Der Agent verwendet Terminal- und Bildlesetools und unterstützt die Kontextkomprimierung, die zum Testen und Vergleichen seiner Grundleistung geeignet ist.",
  "App 版本": "App-Version",
  "OpenCode Go 额度": "OpenCode Go-Guthaben",
+ "Orca 调度": "Orca-Aufgaben",
+ "Orca 调度会话只读，不能发送消息或修改模型": "Die von Orca geplante Sitzung ist schreibgeschützt. Sie können keine Nachrichten senden und das Modell nicht ändern.",
  "PTC 模式": "PTC",
  "Tailcat 未连接": "Tailcat ist nicht verbunden",
  "Tailcat 直连": "Tailcat-Direktverbindung",
@@ -370,6 +372,7 @@
  "展开侧边栏": "Seitenleiste erweitern",
  "展开全部 {count} 个产物": "Alle aufklappen {count} Artefakte",
  "展开右侧栏": "Erweitern Sie die rechte Spalte",
+ "展开本轮过程": "Schritte dieser Antwort ausklappen",
  "崩溃记录": "Absturzaufzeichnung",
  "工作区": "Arbeitsbereich",
  "工作区 id 不能为空": "Die Arbeitsbereichs-ID darf nicht leer sein",
@@ -542,6 +545,7 @@
  "收起右侧栏": "Rechte Spalte einklappen",
  "收起右侧边栏": "Rechte Seitenleiste einklappen",
  "收起左侧边栏": "Linke Seitenleiste einklappen",
+ "收起本轮过程": "Schritte dieser Antwort einklappen",
  "改不动这台电脑的通知开关": "Ich kann den Benachrichtigungsschalter auf diesem Computer nicht ändern.",
  "改动": "Veränderung",
  "改动 +{added} −{deleted}": "Änderungen +{added} −{deleted}",
@@ -1052,7 +1056,5 @@
  "（游离 HEAD）": "(freier KOPF)",
  "（还没有 {level} 日志）": "(Noch keine  {level} -Protokolle)",
  "＋ 添加电脑": "+ Computer hinzufügen",
- "，下次打开重新下载": ", öffnen Sie es erneut und laden Sie es beim nächsten Mal erneut herunter",
- "展开本轮过程": "Schritte dieser Antwort ausklappen",
- "收起本轮过程": "Schritte dieser Antwort einklappen"
+ "，下次打开重新下载": ", öffnen Sie es erneut und laden Sie es beim nächsten Mal erneut herunter"
 }

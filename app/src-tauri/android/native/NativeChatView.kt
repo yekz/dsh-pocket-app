@@ -436,6 +436,9 @@ class NativeChatView(private val activity: Activity, private val shell: ShellAct
   private var teamSaving = false
   /** 团队图标常驻：本会话有共享任务上主题色，否则默认色；开关状态只在模型面板里画。 */
   private lateinit var teamIcon: Glyphs.Team
+  /** 当前会话是 Orca 调度的只读会话：整个输入区禁用，不能发送/改模型/模式/权限。 */
+  private var readOnlySession = false
+  private var readOnlyLine: TextView? = null
 
 
 
@@ -728,10 +731,10 @@ class NativeChatView(private val activity: Activity, private val shell: ShellAct
       gravity = Gravity.CENTER_VERTICAL
     }
     barRoot = bar
-    attachBtn = roundButton(Glyphs.Plus(activity, palette.ink2, 17f), GeneratedStrings.t("添加附件")) { openAttachSheet() }
+    attachBtn = roundButton(Glyphs.Plus(activity, palette.ink2, 17f), GeneratedStrings.t("添加附件")) { if (!readOnlySession) openAttachSheet() }
     bar.addView(attachBtn)
     permBtn = roundButton(Glyphs.Shield(activity, palette.ink2, 16f), GeneratedStrings.t("权限")) {
-      openPermissionSheet()
+      if (!readOnlySession) openPermissionSheet()
     }
     // 权限键不画底与描边：只留图标，点击区仍由 roundButton 的 38dp 方格子撑着。
     permBtn.background = null
@@ -746,7 +749,7 @@ class NativeChatView(private val activity: Activity, private val shell: ShellAct
       gravity = Gravity.CENTER_VERTICAL
       isClickable = true
       isFocusable = true
-      setOnClickListener { if (sessionCanChangeMode) openModeSheet() }
+      setOnClickListener { if (!readOnlySession && sessionCanChangeMode) openModeSheet() }
     }
     bar.addView(modeChip, LinearLayout.LayoutParams(
       ViewGroup.LayoutParams.WRAP_CONTENT, Theme.dp(activity, 24f),
@@ -769,7 +772,7 @@ class NativeChatView(private val activity: Activity, private val shell: ShellAct
         addView(modelLabel)
       }
       addView(lines, LinearLayout.LayoutParams(0, ViewGroup.LayoutParams.WRAP_CONTENT, 1f))
-      setOnClickListener { openModelSheet() }
+      setOnClickListener { if (!readOnlySession) openModelSheet() }
     }
     // 团队图标常驻，落在模型胶囊左侧：颜色只说本会话有没有共享任务，不说开关状态。
     teamIcon = Glyphs.Team(activity, palette.ink2, 15f)
@@ -806,6 +809,7 @@ class NativeChatView(private val activity: Activity, private val shell: ShellAct
         ViewGroup.LayoutParams.MATCH_PARENT, ViewGroup.LayoutParams.MATCH_PARENT,
       ))
       setOnClickListener {
+        if (readOnlySession) return@setOnClickListener
         // POST 没回包时第二次点击会再开一轮：弱网下这里必须直接吞掉。
         if (sendingRequestId.isNotEmpty()) return@setOnClickListener
         if (!composerExpanded && !busy) {
@@ -820,7 +824,7 @@ class NativeChatView(private val activity: Activity, private val shell: ShellAct
       Theme.dp(activity, SEND_BTN_DP), Theme.dp(activity, SEND_BTN_DP),
     ).apply { marginStart = Theme.dp(activity, 6f) })
     // 收起态整行可点进输入模式；按钮各自消费点击，不会误触发。
-    bar.setOnClickListener { expandComposer() }
+    bar.setOnClickListener { if (!readOnlySession) expandComposer() }
 
     // 附件条：已选图片以小 chip 横排显示，点 chip 移除；没有附件时整条 GONE，不占高度。
     attachStrip = LinearLayout(activity).apply {
@@ -1067,7 +1071,18 @@ class NativeChatView(private val activity: Activity, private val shell: ShellAct
     composer.addView(sendErrorLine, 2, LinearLayout.LayoutParams(
       ViewGroup.LayoutParams.MATCH_PARENT, ViewGroup.LayoutParams.WRAP_CONTENT,
     ))
-    // 顺序固定：排队坞 → 总结条（含图片条）→ 失败提示 → 输入框 → 状态行 → 统计行。
+    // Orca 调度会话只读提示：整个输入区保持可见但禁用，文字说明不能发送与改模型。
+    readOnlyLine = Theme.text(activity, 11f, palette.muted).apply {
+      visibility = View.GONE
+      text = GeneratedStrings.t("Orca 调度会话只读，不能发送消息或修改模型")
+      contentDescription = text
+      gravity = Gravity.CENTER
+      setPadding(Theme.dp(activity, 10f), Theme.dp(activity, 4f), Theme.dp(activity, 10f), Theme.dp(activity, 4f))
+    }
+    composer.addView(readOnlyLine, LinearLayout.LayoutParams(
+      ViewGroup.LayoutParams.MATCH_PARENT, ViewGroup.LayoutParams.WRAP_CONTENT,
+    ).apply { bottomMargin = Theme.dp(activity, 4f) })
+    // 顺序固定：排队坞 → 总结条（含图片条）→ 失败提示 → 只读提示 → 输入框 → 状态行 → 统计行。
     composer.addView(box, LinearLayout.LayoutParams(
       ViewGroup.LayoutParams.MATCH_PARENT, ViewGroup.LayoutParams.WRAP_CONTENT,
     ))
@@ -1342,7 +1357,7 @@ class NativeChatView(private val activity: Activity, private val shell: ShellAct
    * 当前模式为空时勾宿主默认项，与网页端首屏勾「标准模式」一致。
    */
   private fun openModeSheet() {
-    if (!sessionCanChangeMode) return
+    if (readOnlySession || !sessionCanChangeMode) return
     val sessionId = shell.currentSessionId
     if (sessionId.isEmpty()) return
     NativeModeMemory.syncOnce(context, shell.currentServerId, shell.relayPort, sessionId) { snap -> post {
@@ -1362,6 +1377,7 @@ class NativeChatView(private val activity: Activity, private val shell: ShellAct
 
   /** 改当前会话的模式：只作用于这条会话，成功后芯片立即更新并向宿主回读确认。 */
   private fun applyMode(sessionId: String, preset: String, label: String) {
+    if (readOnlySession) return
     val body = JSONObject().put("action", "modes.select")
       .put("sessionId", sessionId).put("agentPreset", preset)
     NativeCapabilities.call(shell.relayPort, body) { result -> post {
@@ -1460,9 +1476,50 @@ class NativeChatView(private val activity: Activity, private val shell: ShellAct
    * 结束由 turn/end 的 [finishTurn] 收口，避免旧快照把正在跑的会话熄掉。
    */
   fun syncRunning(row: SessionRow?) {
-    if (!open || localTerminal || row == null || !row.running) return
+    if (!open) return
+    if (row != null && row.id == shell.currentSessionId) applyReadOnly(row.readOnly)
+    if (localTerminal || row == null || !row.running) return
     if (row.id != shell.currentSessionId) return
     if (!busy) setBusy(true)
+  }
+
+  /**
+   * Orca 调度会话只读：整个输入区禁用，但保留统计与总结条供查看进度。
+   * 切换会话或快照补丁到达时由 [syncRunning] 调用；普通会话会恢复控件可用性。
+   */
+  private fun applyReadOnly(next: Boolean) {
+    if (readOnlySession == next) return
+    readOnlySession = next
+    if (next) {
+      inlinePanel.dismiss()
+      clearAttachments()
+      if (composerExpanded) collapseComposer()
+      input.clearFocus()
+      val imm = activity.getSystemService(Context.INPUT_METHOD_SERVICE) as? android.view.inputmethod.InputMethodManager
+      imm?.hideSoftInputFromWindow(input.windowToken, 0)
+    }
+    input.isEnabled = !next
+    input.isFocusable = !next
+    input.isFocusableInTouchMode = !next
+    input.isCursorVisible = !next
+    attachBtn.isEnabled = !next
+    permBtn.isEnabled = !next
+    modeChip.isEnabled = !next
+    modelChip.isEnabled = !next
+    sendBtn.isEnabled = !next
+    val alpha = if (next) 0.35f else 1f
+    attachBtn.alpha = alpha
+    permBtn.alpha = alpha
+    modeChip.alpha = alpha
+    modelChip.alpha = alpha
+    sendBtn.alpha = alpha
+    if (::teamIcon.isInitialized) teamIcon.alpha = alpha
+    readOnlyLine?.visibility = if (next) View.VISIBLE else View.GONE
+    if (next) {
+      input.setText("")
+      state("")
+    }
+    updateSendButton()
   }
 
   /**
@@ -1573,13 +1630,13 @@ class NativeChatView(private val activity: Activity, private val shell: ShellAct
 
   /** 新建会话打开后直接进输入态。普通切会话不走这里，免得每次切都弹键盘。 */
   fun focusForNewSession() {
-    if (!open) return
+    if (!open || readOnlySession) return
     expandComposer()
   }
 
   /** 点底栏进入输入模式：输入框出现，光标落在输入框并弹键盘；统计行已移入总结条。 */
   private fun expandComposer() {
-    if (composerExpanded) return
+    if (readOnlySession || composerExpanded) return
     composerExpanded = true
     input.visibility = View.VISIBLE
     composerMeta.visibility = View.VISIBLE // 展开时统计行照常显示
@@ -5368,6 +5425,8 @@ class NativeChatView(private val activity: Activity, private val shell: ShellAct
   }
 
   private fun send() {
+    // 只读会话连程序化入口也不能发消息。
+    if (readOnlySession) return
     // 在途门：按钮点击已挡一层，这里再挡一层，防止别的入口绕过按钮连发。
     if (sendingRequestId.isNotEmpty()) return
     val text = input.text.toString().trim()
@@ -5451,6 +5510,7 @@ class NativeChatView(private val activity: Activity, private val shell: ShellAct
    * 替换斜杠指令并保留前面正文，用户补完参数再发送，没有点选即提交的路径。
    */
   private fun openAttachSheet(query: String = "") {
+    if (readOnlySession) return
     if (inlinePanel.isOpen("attach")) {
       // 面板已展开（边打字边过滤）：只同步搜索词，不重复拉两份目录。
       attachQuery = query
@@ -5671,6 +5731,7 @@ class NativeChatView(private val activity: Activity, private val shell: ShellAct
 
   /** 权限预设：走宿主 /permission 命令；成功后同时更新本地缓存与面板里的状态。 */
   private fun openPermissionSheet() {
+    if (readOnlySession) return
     val sessionId = shell.currentSessionId
     if (sessionId.isEmpty()) return
 
@@ -5902,6 +5963,7 @@ class NativeChatView(private val activity: Activity, private val shell: ShellAct
 
   /** 停止生成：请求宿主取消本轮，本地先把界面收回可发送态。 */
   private fun abort() {
+    if (readOnlySession) return
     val turn = liveTurn
     // 捕获点停止那一刻的会话：取消是异步的，慢链路上回包可能落进另一条会话。
     val sessionId = shell.currentSessionId
@@ -5937,11 +5999,12 @@ class NativeChatView(private val activity: Activity, private val shell: ShellAct
     val composing = input.text.toString().trim().isNotEmpty() || attachments.isNotEmpty()
     val showSend = !busy || composing
     val sending = sendingRequestId.isNotEmpty()
-    sendIcon.visibility = if (!sending && showSend) View.VISIBLE else View.GONE
-    stopIcon.visibility = if (!sending && !showSend) View.VISIBLE else View.GONE
-    sendingIcon.visibility = if (sending) View.VISIBLE else View.GONE
-    sendBtn.isEnabled = !sending
-    sendBtn.contentDescription = if (sending) GeneratedStrings.t("正在发送") else if (showSend) GeneratedStrings.t("发送") else GeneratedStrings.t("停止生成")
+    val readOnly = readOnlySession
+    sendIcon.visibility = if (!sending && (showSend || readOnly)) View.VISIBLE else View.GONE
+    stopIcon.visibility = if (!sending && !showSend && !readOnly) View.VISIBLE else View.GONE
+    sendingIcon.visibility = if (sending && !readOnly) View.VISIBLE else View.GONE
+    sendBtn.isEnabled = !readOnly && !sending
+    sendBtn.contentDescription = if (readOnly) GeneratedStrings.t("Orca 调度会话只读，不能发送消息或修改模型") else if (sending) GeneratedStrings.t("正在发送") else if (showSend) GeneratedStrings.t("发送") else GeneratedStrings.t("停止生成")
   }
 
   // ---- 统计与小工具 ----
@@ -6273,6 +6336,7 @@ class NativeChatView(private val activity: Activity, private val shell: ShellAct
 
   /** 模型弹层：先用缓存立即显示，后台刷新；按 provider 分组 + 搜索，点一行切 models.select。 */
   private fun openModelSheet() {
+    if (readOnlySession) return
     val sessionId = shell.currentSessionId
     if (sessionId.isEmpty()) {
       Toast.makeText(context, GeneratedStrings.t("还没有打开的会话"), Toast.LENGTH_SHORT).show()
@@ -6431,6 +6495,7 @@ class NativeChatView(private val activity: Activity, private val shell: ShellAct
 
   /** 新建会话沿用这台电脑上次的模型：走既有 models.select，芯片同步更新。 */
   fun applyRememberedModel(serverId: String, sessionId: String) {
+    if (readOnlySession) return
     val pick = NativeModelMemory.last(activity, serverId) ?: return
     if (sessionId.isEmpty()) return
     val body = JSONObject().put("action", "models.select").put("sessionId", sessionId)
@@ -6450,6 +6515,7 @@ class NativeChatView(private val activity: Activity, private val shell: ShellAct
   }
 
   private fun selectModel(sessionId: String, provider: String, model: String, label: String) {
+    if (readOnlySession) return
     val body = JSONObject().put("action", "models.select").put("sessionId", sessionId)
       .put("provider", provider).put("model", model)
     NativeCapabilities.call(shell.relayPort, body) { result -> post {

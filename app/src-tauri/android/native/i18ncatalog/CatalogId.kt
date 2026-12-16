@@ -23,6 +23,8 @@ object CatalogId {
     "Agent 使用终端和图片读取工具，并支持上下文压缩，适合测试和对比其基础表现。" to "Agen menggunakan terminal dan alat pembaca gambar, serta mendukung kompresi konteks, yang cocok untuk menguji dan membandingkan kinerja dasarnya.",
     "App 版本" to "Versi aplikasi",
     "OpenCode Go 额度" to "Kredit OpenCode Go",
+    "Orca 调度" to "Jadwal Orca",
+    "Orca 调度会话只读，不能发送消息或修改模型" to "Sesi yang dijadwalkan Orca bersifat hanya-baca. Anda tidak dapat mengirim pesan atau mengubah model.",
     "PTC 模式" to "PTC",
     "Tailcat 未连接" to "Tailcat tidak terhubung",
     "Tailcat 直连" to "Koneksi langsung Tailcat",

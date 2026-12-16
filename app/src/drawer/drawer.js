@@ -671,7 +671,7 @@ function renderSessions(host, sessions, serverId, workspaceId) {
       sessionStateIcon(state) +
       '<span class="dsh-drawer-session-title">' + escapeHtml(sessionTitle(s)) + '</span>' +
       (label ? '<span class="dsh-drawer-model">' + modelMarkup(model) + '<span class="dsh-drawer-model-name">' + escapeHtml(shortModelName(label, brand)) + '</span></span>' : '') +
-      (s.running === false ? '<span class="dsh-drawer-archive" data-dsh-drawer-archive="' + escapeHtml(id) + '" role="button" aria-label="' + dk('归档会话') + '">⌫</span>' : '') +
+      (s.running === false && s.readOnly !== true ? '<span class="dsh-drawer-archive" data-dsh-drawer-archive="' + escapeHtml(id) + '" role="button" aria-label="' + dk('归档会话') + '">⌫</span>' : '') +
       '</button>';
   }
   return rows;
@@ -685,17 +685,19 @@ function renderWorkspaces(host, server, statusMap) {
     var sessions = ws.sessions || [];
     var folded = isFolded(host, serverId, ws.id);
     var title = ws.title || ws.path || ws.id || '';
+    // Orca 调度是虚拟分组：不画新建会话加号，打开会话时不把虚拟 id 当宿主工作区传。
+    var isOrca = ws.id === '__orca_orchestrated__';
     // 工作区行用 div 当容器而不是 button：加号是嵌套按钮，HTML 不允许按钮套按钮，
     // 浏览器会提前闭合外层 button，把加号挤到下一行（之前就是这个症状）。
-    html += '<div class="dsh-drawer-workspace">' +
+    html += '<div class="dsh-drawer-workspace' + (isOrca ? ' is-orca' : '') + '">' +
       '<div class="dsh-drawer-workspace-head" role="button" tabindex="0" data-dsh-drawer-fold="' + escapeHtml(foldKey(serverId, ws.id)) + '"' +
       ' data-server-id="' + escapeHtml(serverId) + '" data-workspace-id="' + escapeHtml(ws.id) + '"' +
       ' aria-expanded="' + (folded ? 'false' : 'true') + '">' +
       '<span class="dsh-drawer-caret" aria-hidden="true">' + iconMarkup(folded ? 'caretRight' : 'caretDown') + '</span>' +
       '<span class="dsh-drawer-ws-title">' + escapeHtml(title) + '</span>' +
-      '<button type="button" class="dsh-drawer-ws-plus" data-dsh-drawer-action="newSession" data-server-id="' + escapeHtml(serverId) + '" data-workspace-id="' + escapeHtml(ws.id) + '" aria-label="' + dk('新建会话') + '">' + iconMarkup('plus') + '</button>' +
+      (isOrca ? '' : '<button type="button" class="dsh-drawer-ws-plus" data-dsh-drawer-action="newSession" data-server-id="' + escapeHtml(serverId) + '" data-workspace-id="' + escapeHtml(ws.id) + '" aria-label="' + dk('新建会话') + '">' + iconMarkup('plus') + '</button>') +
       '</div>';
-    if (!folded) html += renderSessions(host, sessions, serverId, ws.id);
+    if (!folded) html += renderSessions(host, sessions, serverId, isOrca ? '' : ws.id);
     html += '</div>';
   }
   return html;

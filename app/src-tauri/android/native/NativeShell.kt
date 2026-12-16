@@ -1331,7 +1331,9 @@ class NativeShell(
       val effective = protectBlankRow(patch.workspaceId, patch.row)
       if (effective != patch.row) logDebugLocal("protect", patch.sessionId, patch.workspaceId)
       val workspaces = if (matching.isEmpty()) {
-        server.workspaces + WorkspaceRow(id = patch.workspaceId, sessions = listOf(effective))
+        // Orca 调度虚拟分组的补丁可能先于全量快照到达：组名用 i18n 值兜底，不能显示成「工作区」。
+        val title = if (patch.workspaceId == "__orca_orchestrated__") GeneratedStrings.t("Orca 调度") else ""
+        server.workspaces + WorkspaceRow(id = patch.workspaceId, title = title, sessions = listOf(effective))
       } else {
         server.workspaces.map { ws ->
           if (ws !in matching) ws else {
@@ -1823,7 +1825,9 @@ class NativeShell(
   private fun workspaceOf(serverId: String, sessionId: String): String {
     val server = snapshot.servers.firstOrNull { it.id == serverId } ?: return ""
     val ws = server.workspaces.firstOrNull { row -> row.sessions.any { it.id == sessionId } }
-    return ws?.id ?: ""
+    // Orca 调度是虚拟分组，不是宿主工作区：传空让 Rust 只开会话，不把虚拟 id 当工作区。
+    if (ws == null || ws.id == "__orca_orchestrated__") return ""
+    return ws.id
   }
 
   /**
