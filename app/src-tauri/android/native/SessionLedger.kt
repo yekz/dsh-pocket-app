@@ -65,6 +65,8 @@ internal class SessionLedger(
 
   /** 一条会话是不是「已完成待查看」。serverId 必须是这条会话所属的机器。 */
   fun awaitingReview(session: SessionRow, serverId: String): Boolean {
+    // Orca 调度只读会话是后台 worker：跑完只回到空闲，不计入用户「待查看」。
+    if (session.readOnly || session.orchestrated) return false
     if (session.running || session.blank) return false
     // 当前正在看的那条不算待查看：屏幕上就是它的内容。
     if (serverId == host.currentServerId && session.id == host.currentSessionId) return false
@@ -109,6 +111,8 @@ internal class SessionLedger(
     for (server in next.servers) {
       for (ws in server.workspaces) {
         for (session in ws.sessions) {
+          // 只读的 Orca 调度会话跑完不需要用户点开确认，不进「进行中」的未确认集合。
+          if (session.readOnly || session.orchestrated) continue
           if (session.id.isNotEmpty() && stateOf(session, server.id) != SessionState.IDLE) {
             engaged.add(SessionKey(server.id, session.id))
           }
@@ -242,12 +246,16 @@ internal class SessionLedger(
   }
 
   /** 这条会话「值得提醒」时的签名；空闲或正在跑返回 null（跑完了才算一件事）。 */
-  private fun alertSignature(session: SessionRow, serverId: String): String? = when (stateOf(session, serverId)) {
+  private fun alertSignature(session: SessionRow, serverId: String): String? {
+    // Orca 调度只读会话由 Orca 协调器管理：完成、等待、失败都不弹窗、不发系统通知。
+    if (session.readOnly || session.orchestrated) return null
+    return when (stateOf(session, serverId)) {
     SessionState.ASK -> "ask:${session.waiting}"
     SessionState.REVIEW -> "review:${session.updatedAt}"
     // 跑挂了也得叫一声：只在抽屉里画个红叉，人得自己想起来去翻。
     SessionState.ERROR -> "error:${session.updatedAt}"
     else -> null
+    }
   }
 
   /** 这次提醒该走哪个通知渠道。 */

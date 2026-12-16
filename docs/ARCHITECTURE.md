@@ -81,7 +81,7 @@ Rust lib.rs ──JNI──▶ Kotlin 原生壳
 
 **会话状态补丁。** 插件 `/__dsh-pocket/sessions/stream` 的变更帧改成单会话 `event: patch`；`snapshot` 与旧 `signal` 只唤醒全量重拉兜底，`: ping` 不唤醒。Rust 按机器绑定 rev，丢弃旧帧，把补丁应用到聚合快照与落盘缓存，经 `sessionsPatch` 单一出口推 Kotlin 与桌面立面。新建会话回包也走同一出口，不靠 Kotlin 臆造空行。Kotlin 按机器、工作区、会话 id 合并补丁，不整份替换快照；已读基准、进行中登记与三栏刷新沿用全量快照那套后处理。
 
-**Orca 调度会话。** Orca 的 ACP/CLI 根会话是未登记到 workspaceRegistry 的裸 UUID。插件按 cwd 之外的单源规则把它们收进虚拟分组「Orca 调度」，只保留最近 1 小时有活动的会话，并从日志 observation 补全可读标题、模型与 running/waiting/tasks/agents 状态；行上带 `readOnly` 与 `orchestrated`。Android 抽屉对该虚拟分组不画新建加号、不提供归档手势；打开只读会话时，整个输入区（输入框、附件、权限、模式、模型、发送/停止）禁用并显示只读提示，普通会话不受影响。Rust 原样透传行字段，Android 只按 `readOnly` 管 View；桌面共享抽屉识别虚拟分组并隐藏加号。
+**Orca 调度会话。** Orca 的 ACP/CLI 根会话是未登记到 workspaceRegistry 的裸 UUID。插件按 cwd 之外的单源规则把它们收进虚拟分组「Orca 调度」，只保留最近 1 小时有活动的会话，并从日志 observation 补全可读标题、模型与 running/waiting/tasks/agents 状态；行上带 `readOnly` 与 `orchestrated`。Android 抽屉对该虚拟分组不画新建加号、不提供归档手势；打开只读会话时，整个输入区（输入框、附件、权限、模式、模型、发送/停止）禁用并显示只读提示，普通会话不受影响。只读会话跑完只回到空闲：不计入待查看、不留在进行中未确认集合，也不触发完成/等待/失败弹窗与系统通知。Rust 原样透传行字段，Android 只按 `readOnly` 管 View；桌面共享抽屉识别虚拟分组并隐藏加号。
 
 **右抽屉首帧。** 积分与产物首轮取数前，Rust 先推一帧 `loading`。积分有落盘缓存时先推缓存快照，右抽屉于是立刻画出三块内容；没有缓存才画骨架与「正在读取…」。环境、会话产物、积分三块在数据未到时常驻，不再整屏撤成一行提示。切网时内网能力变更同时唤醒三条聚合线程，不让产物和积分等各自的兜底周期。产物快照按会话带 `sessionId`：取数超时只兜同一会话的上一轮，切会话时旧快照不再冒充新会话。产物列表本身由插件只从 `deliverables/presented` 派生，不再扫会话历史的全部变更。
 
