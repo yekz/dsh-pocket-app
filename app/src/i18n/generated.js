@@ -1059,7 +1059,9 @@ const CATALOGS = {
   "（游离 HEAD）": "（游离 HEAD）",
   "（还没有 {level} 日志）": "（还没有 {level} 日志）",
   "＋ 添加电脑": "＋ 添加电脑",
-  "，下次打开重新下载": "，下次打开重新下载"
+  "，下次打开重新下载": "，下次打开重新下载",
+  "展开本轮过程": "展开本轮过程",
+  "收起本轮过程": "收起本轮过程"
  },
  "en": {
   " · 中继未启用（": " · Relay disabled (",
@@ -2115,7 +2117,9 @@ const CATALOGS = {
   "（游离 HEAD）": "(detached HEAD)",
   "（还没有 {level} 日志）": "(No  {level}  logs yet)",
   "＋ 添加电脑": "＋ Add computer",
-  "，下次打开重新下载": "; will re-download next time"
+  "，下次打开重新下载": "; will re-download next time",
+  "展开本轮过程": "Expand steps for this turn",
+  "收起本轮过程": "Collapse steps for this turn"
  },
  "ja": {
   " · 中继未启用（": "· リレーが有効になっていません (",
@@ -3171,7 +3175,9 @@ const CATALOGS = {
   "（游离 HEAD）": "(フリーヘッド)",
   "（还没有 {level} 日志）": "（ {level}  ログはまだありません）",
   "＋ 添加电脑": "+ コンピューターを追加",
-  "，下次打开重新下载": "、次回開いたときに再ダウンロード"
+  "，下次打开重新下载": "、次回開いたときに再ダウンロード",
+  "展开本轮过程": "今回の手順を展開",
+  "收起本轮过程": "今回の手順を折りたたむ"
  },
  "ko": {
   " · 中继未启用（": " · 릴레이 비활성 (",
@@ -4227,7 +4233,9 @@ const CATALOGS = {
   "（游离 HEAD）": "(분리된 HEAD)",
   "（还没有 {level} 日志）": "( {level}  로그가 아직 없습니다)",
   "＋ 添加电脑": "＋ 컴퓨터 추가",
-  "，下次打开重新下载": "; 다음 열 때 다시 다운로드"
+  "，下次打开重新下载": "; 다음 열 때 다시 다운로드",
+  "展开本轮过程": "이번 응답 과정 펼치기",
+  "收起本轮过程": "이번 응답 과정 접기"
  },
  "ru": {
   " · 中继未启用（": " · Ретранслятор отключён (",
@@ -5283,7 +5291,9 @@ const CATALOGS = {
   "（游离 HEAD）": "(отсоединённый HEAD)",
   "（还没有 {level} 日志）": "(Пока нет  {level}  журналов)",
   "＋ 添加电脑": "＋ Добавить компьютер",
-  "，下次打开重新下载": "; при следующем открытии загрузить снова"
+  "，下次打开重新下载": "; при следующем открытии загрузить снова",
+  "展开本轮过程": "Развернуть шаги текущего ответа",
+  "收起本轮过程": "Свернуть шаги текущего ответа"
  },
  "hi": {
   " · 中继未启用（": "· रिले सक्षम नहीं है (",
@@ -6339,7 +6349,9 @@ const CATALOGS = {
   "（游离 HEAD）": "(मुक्त सिर)",
   "（还没有 {level} 日志）": "(अभी  {level}  लॉग नहीं हैं)",
   "＋ 添加电脑": "+ कंप्यूटर जोड़ें",
-  "，下次打开重新下载": ", इसे दोबारा खोलें और अगली बार फिर से डाउनलोड करें"
+  "，下次打开重新下载": ", इसे दोबारा खोलें और अगली बार फिर से डाउनलोड करें",
+  "展开本轮过程": "इस उत्तर के चरण दिखाएँ",
+  "收起本轮过程": "इस उत्तर के चरण समेटें"
  },
  "es": {
   " · 中继未启用（": "· El relé no está habilitado (",
@@ -7395,7 +7407,9 @@ const CATALOGS = {
   "（游离 HEAD）": "(CABEZA gratis)",
   "（还没有 {level} 日志）": "(Aún no hay  {level}  registros)",
   "＋ 添加电脑": "+ Agregar computadora",
-  "，下次打开重新下载": ", ábrelo de nuevo y descárgalo nuevamente la próxima vez."
+  "，下次打开重新下载": ", ábrelo de nuevo y descárgalo nuevamente la próxima vez.",
+  "展开本轮过程": "Mostrar pasos de esta respuesta",
+  "收起本轮过程": "Ocultar pasos de esta respuesta"
  },
  "fr": {
   " · 中继未启用（": "· Le relais n'est pas activé (",
@@ -8451,7 +8465,9 @@ const CATALOGS = {
   "（游离 HEAD）": "(TÊTE gratuite)",
   "（还没有 {level} 日志）": "(Aucun  {level}  journaux pour l'instant)",
   "＋ 添加电脑": "+ Ajouter un ordinateur",
-  "，下次打开重新下载": ", ouvrez-le à nouveau et téléchargez-le à nouveau la prochaine fois"
+  "，下次打开重新下载": ", ouvrez-le à nouveau et téléchargez-le à nouveau la prochaine fois",
+  "展开本轮过程": "Développer les étapes de cette réponse",
+  "收起本轮过程": "Réduire les étapes de cette réponse"
  },
  "ar": {
   " · 中继未启用（": "· لم يتم تمكين التتابع (",
@@ -9507,7 +9523,9 @@ const CATALOGS = {
   "（游离 HEAD）": "(رأس حر)",
   "（还没有 {level} 日志）": "(لا توجد  {level}  سجلات بعد)",
   "＋ 添加电脑": "+ إضافة جهاز كمبيوتر",
-  "，下次打开重新下载": "، افتحه مرة أخرى وقم بتنزيله مرة أخرى في المرة القادمة"
+  "，下次打开重新下载": "، افتحه مرة أخرى وقم بتنزيله مرة أخرى في المرة القادمة",
+  "展开本轮过程": "عرض خطوات هذا الرد",
+  "收起本轮过程": "طي خطوات هذا الرد"
  },
  "bn": {
   " · 中继未启用（": "· রিলে সক্ষম নয় (",
@@ -10563,7 +10581,9 @@ const CATALOGS = {
   "（游离 HEAD）": "(ফ্রি হেড)",
   "（还没有 {level} 日志）": "(এখনও  {level}  লগ নেই)",
   "＋ 添加电脑": "+ কম্পিউটার যোগ করুন",
-  "，下次打开重新下载": ", আবার খুলুন এবং পরের বার আবার ডাউনলোড করুন"
+  "，下次打开重新下载": ", আবার খুলুন এবং পরের বার আবার ডাউনলোড করুন",
+  "展开本轮过程": "এই উত্তরের ধাপগুলো দেখান",
+  "收起本轮过程": "এই উত্তরের ধাপগুলো গুটিয়ে নিন"
  },
  "pt": {
   " · 中继未启用（": "· O relé não está habilitado (",
@@ -11619,7 +11639,9 @@ const CATALOGS = {
   "（游离 HEAD）": "(CABEÇA livre)",
   "（还没有 {level} 日志）": "(Ainda não há  {level}  logs)",
   "＋ 添加电脑": "+ Adicionar computador",
-  "，下次打开重新下载": ", abra-o novamente e baixe-o novamente na próxima vez"
+  "，下次打开重新下载": ", abra-o novamente e baixe-o novamente na próxima vez",
+  "展开本轮过程": "Expandir etapas desta resposta",
+  "收起本轮过程": "Recolher etapas desta resposta"
  },
  "ur": {
   " · 中继未启用（": "· ریلے فعال نہیں ہے (",
@@ -12675,7 +12697,9 @@ const CATALOGS = {
   "（游离 HEAD）": "(مفت سر)",
   "（还没有 {level} 日志）": "(ابھی  {level}  لاگ نہیں ہیں)",
   "＋ 添加电脑": "+ کمپیوٹر شامل کریں۔",
-  "，下次打开重新下载": "اسے دوبارہ کھولیں اور اگلی بار دوبارہ ڈاؤن لوڈ کریں۔"
+  "，下次打开重新下载": "اسے دوبارہ کھولیں اور اگلی بار دوبارہ ڈاؤن لوڈ کریں۔",
+  "展开本轮过程": "اس جواب کے مراحل دکھائیں",
+  "收起本轮过程": "اس جواب کے مراحل سمیٹیں"
  },
  "id": {
   " · 中继未启用（": "· Relai tidak diaktifkan (",
@@ -13731,7 +13755,9 @@ const CATALOGS = {
   "（游离 HEAD）": "(KEPALA gratis)",
   "（还没有 {level} 日志）": "(Belum ada  {level}  log)",
   "＋ 添加电脑": "+ Tambahkan komputer",
-  "，下次打开重新下载": ", buka lagi dan unduh lagi lain kali"
+  "，下次打开重新下载": ", buka lagi dan unduh lagi lain kali",
+  "展开本轮过程": "Tampilkan langkah jawaban ini",
+  "收起本轮过程": "Ciutkan langkah jawaban ini"
  },
  "de": {
   " · 中继未启用（": "· Relais ist nicht aktiviert (",
@@ -14787,7 +14813,9 @@ const CATALOGS = {
   "（游离 HEAD）": "(freier KOPF)",
   "（还没有 {level} 日志）": "(Noch keine  {level} -Protokolle)",
   "＋ 添加电脑": "+ Computer hinzufügen",
-  "，下次打开重新下载": ", öffnen Sie es erneut und laden Sie es beim nächsten Mal erneut herunter"
+  "，下次打开重新下载": ", öffnen Sie es erneut und laden Sie es beim nächsten Mal erneut herunter",
+  "展开本轮过程": "Schritte dieser Antwort ausklappen",
+  "收起本轮过程": "Schritte dieser Antwort einklappen"
  },
  "tr": {
   " · 中继未启用（": "· Röle etkin değil (",
@@ -15843,7 +15871,9 @@ const CATALOGS = {
   "（游离 HEAD）": "(ücretsiz KAFA)",
   "（还没有 {level} 日志）": "(Henüz  {level}  günlüğü yok)",
   "＋ 添加电脑": "+ Bilgisayar ekle",
-  "，下次打开重新下载": ", tekrar açın ve bir dahaki sefere tekrar indirin"
+  "，下次打开重新下载": ", tekrar açın ve bir dahaki sefere tekrar indirin",
+  "展开本轮过程": "Bu yanıtın adımlarını genişlet",
+  "收起本轮过程": "Bu yanıtın adımlarını daralt"
  }
 };
 

@@ -80,6 +80,8 @@ import android.widget.TextView
     /** 「暂未响应」提示标签，与网页版一致；超时后才出现。 */
     val liveTag: TextView
     val rows = mutableListOf<Row>()
+    var processDetail: LinearLayout? = null
+    var processLabel: TextView? = null
     var thoughtRow: Row? = null
     var toolRow: Row? = null
     /** 同一轮可有几个工具调用：按 chunk.id（= tool/call.callId）分行，结果按同一 callId 回填。 */

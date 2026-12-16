@@ -52,7 +52,7 @@ import java.util.UUID
  * 根布局高度自适应父容器给多少就画多少，不设状态栏 padding、不复制设计稿标题。
  *
  * 一轮 = 一条用户消息 + 紧随其后的思考 / 工具 / 正文。每轮是一个独立 [Turn]，
- * 新轮不清空旧轮；折叠三态 live（进行中，只留活动行）/ folded（结束，只留统计页眉）/ open（点开）。
+ * 当前轮按本机偏好显示过程。历史轮保留统计页眉，按需查看。
  *
  * 数据面两条：进会话先 GET /__dsh-pocket/native/history 拉已落盘轮次，
  * 再连 LineRelay 回环口的 /__dsh-pocket/native/stream 收实时帧。
@@ -251,6 +251,12 @@ class NativeChatView(private val activity: Activity, private val shell: ShellAct
   private var layoutMutationAtMs = 0L
   /** 回到底部按钮：只在暂停跟随时露出，挂在输入框右上角。 */
   private lateinit var toBottomBtn: FrameLayout
+  private lateinit var processButton: FrameLayout
+  private val processPrefs = activity.getSharedPreferences("chat_display", android.content.Context.MODE_PRIVATE)
+  private val processDisplay = ProcessDisplay(processPrefs.getBoolean("detailed", true)) {
+    processPrefs.edit().putBoolean("detailed", it).apply()
+  }
+  private var continuingHistory = false
   /** 到底容差换算一次，避免每次滚动事件都做 TypedValue 计算。 */
   private val bottomSlopPx by lazy { Theme.dp(activity, BOTTOM_SLOP_DP) }
   /** 到顶容差换算一次，与 bottomSlopPx 同理。 */
@@ -1116,6 +1122,33 @@ class NativeChatView(private val activity: Activity, private val shell: ShellAct
       // 挂在消息区下沿：底边距 = 输入区高度 + 间距，输入区展开/收起时跟着变。
       bottomMargin = Theme.dp(activity, TO_BOTTOM_GAP_DP)
     })
+    processButton = FrameLayout(activity).apply {
+      val size = Theme.dp(activity, SMALL_BTN_DP)
+      val face = FrameLayout(activity).apply {
+        background = Theme.rounded(palette.hover, size / 2f)
+        elevation = Theme.dp(activity, 2f).toFloat()
+      }
+      addView(face, FrameLayout.LayoutParams(size, size, Gravity.CENTER))
+      fun refresh() {
+        val collapse = processDisplay.detailed
+        contentDescription = if (collapse) GeneratedStrings.t("收起本轮过程") else GeneratedStrings.t("展开本轮过程")
+        if (android.os.Build.VERSION.SDK_INT >= 26) tooltipText = contentDescription
+        val path = if (collapse) "M6 3l6 6 6-6 M6 21l6-6 6 6" else "M6 9l6-6 6 6 M6 15l6 6 6-6"
+        face.removeAllViews()
+        face.addView(Glyphs.Path24(activity, palette.ink2, 18f, 2f, path),
+          FrameLayout.LayoutParams(-2, -2, Gravity.CENTER))
+      }
+      refresh()
+      setOnClickListener {
+        layoutMutationAtMs = System.currentTimeMillis()
+        processDisplay.toggle()
+        refresh()
+        scrollDown()
+      }
+    }
+    addView(processButton, FrameLayout.LayoutParams(
+      Theme.dp(activity, 48f), Theme.dp(activity, 48f), Gravity.BOTTOM or Gravity.END,
+    ).apply { marginEnd = Theme.dp(activity, 4f) })
     // 输入区高度变化（展开输入框、附件条、总结条）时重新算按钮位置，
     // 否则按钮会陷进输入栏里或盖住最后一条消息。
     composer.addOnLayoutChangeListener { _, _, _, _, _, _, _, _, _ ->
@@ -1124,6 +1157,9 @@ class NativeChatView(private val activity: Activity, private val shell: ShellAct
       if (lp.bottomMargin != want) {
         lp.bottomMargin = want
         toBottomBtn.layoutParams = lp
+        val buttonLp = processButton.layoutParams as FrameLayout.LayoutParams
+        buttonLp.bottomMargin = composer.height
+        processButton.layoutParams = buttonLp
       }
     }
 
@@ -1490,6 +1526,8 @@ class NativeChatView(private val activity: Activity, private val shell: ShellAct
     msgRoot.removeAllViews()
     renderState.clearTurns()
     turnViews.clear()
+    processDisplay.nextRound()
+    continuingHistory = false
     recycledTurns.clear()
     scroll.removeCallbacks(recycleTick)
     queueSnapshot = NativeQueue.Snapshot(false, emptyList())
@@ -2153,12 +2191,17 @@ class NativeChatView(private val activity: Activity, private val shell: ShellAct
     msgRoot.removeAllViews()
     renderState.clearTurns()
     turnViews.clear()
+    processDisplay.nextRound()
+    continuingHistory = false
     // 旧的在途行随视图一起撤掉：结果到达时按 callId 认领不到就不会画到新页上。
     pendingToolRows.clear()
-    // 最近一轮 assistant 不折叠、不显示统计页眉：过程直接铺开，读起来连贯。
+    // 末尾是新问题时，上一轮已属于历史。
     var lastAssistant = -1
     for (i in 0 until turns.length()) {
-      if (turns.optJSONObject(i)?.optString("role") == "assistant") lastAssistant = i
+      when (turns.optJSONObject(i)?.optString("role")) {
+        "assistant" -> lastAssistant = i
+        "user" -> lastAssistant = -1
+      }
     }
     // 历史轮次 → 真人轮号。优先用宿主事件的权威 data.turn（history 已带在 turn 上），
     // 没有才退回窗口内 user 计数——后者每次分页都从 1 重数，会让人看到「总是第 1 轮」。
@@ -2178,6 +2221,7 @@ class NativeChatView(private val activity: Activity, private val shell: ShellAct
     // 尾部必须是 assistant——后面还跟着 user 时，上一轮已经收口，卡片照旧补。
     val runningTail = busy && turns.length() > 0
       && turns.optJSONObject(turns.length() - 1)?.optString("role") == "assistant"
+    continuingHistory = runningTail
     // 本地未落盘气泡先只读快照（快照归控制器，换会话已清），分帧画完再补回。
     // 不清快照：服务端帧随后到达时还要按 id 认领，不能当成外部消息再画一遍。
     val pending = session.peekPending()
@@ -2205,7 +2249,7 @@ class NativeChatView(private val activity: Activity, private val shell: ShellAct
       val to = minOf(from + HISTORY_CHUNK_TURNS, turns.length())
       for (i in from until to) {
         val turn = turns.optJSONObject(i) ?: continue
-        val built = buildHistoryTurn(turn, expandAll = i == lastAssistant, tailPending = runningTail && i == lastAssistant)
+        val built = buildHistoryTurn(turn, currentRound = i == lastAssistant, tailPending = runningTail && i == lastAssistant)
         val roundNo = historyRoundOf[i]
         if (built != null && roundNo != null && !(runningTail && i == lastAssistant)) {
           historyCardTargets.add(roundNo to built)
@@ -2244,10 +2288,10 @@ class NativeChatView(private val activity: Activity, private val shell: ShellAct
   /**
    * 画一轮历史：user 走气泡，assistant 走活动行容器。
    * insertIndex<0 追加到末尾（首屏/追加页），>=0 插到指定位置（上滑 prepend）。
-   * 首屏最近一轮 assistant 用 expandAll=true 铺开过程；更早页一律折叠。
+   * 首屏当前轮跟随过程按钮，更早页默认折叠。
    */
   private fun buildHistoryTurn(
-    turn: JSONObject, expandAll: Boolean = false, insertIndex: Int = -1, tailPending: Boolean = false,
+    turn: JSONObject, currentRound: Boolean = false, insertIndex: Int = -1, tailPending: Boolean = false,
   ): Turn? {
     if (turn.optString("role") == "user") {
       val t = turn.optLong("time", 0L)
@@ -2264,7 +2308,8 @@ class NativeChatView(private val activity: Activity, private val shell: ShellAct
       )
       return null
     }
-    val block = newTurn(insertIndex = insertIndex)
+    val activeId = renderState.liveId
+    val block = newTurn(insertIndex = insertIndex, history = true)
     block.historyMode = true
     block.answerBox.visibility = View.GONE
     block.rowsBox.visibility = View.GONE
@@ -2272,8 +2317,8 @@ class NativeChatView(private val activity: Activity, private val shell: ShellAct
     val blocks = turn.optJSONArray("blocks") ?: JSONArray()
     // 严格按 blocks 原始顺序交错：正文段 → TextView；思考/工具 → 可点开的活动行。
     // 整轮一次性建好（sub 要嵌进父行，必须整轮处理）；折叠由每个内容组自己的页眉管。
-    buildHistoryContent(block, blocks, expandAll, tailPending)
-    renderState.setLiveId(null)
+    buildHistoryContent(block, blocks, currentRound, tailPending)
+    renderState.setLiveId(activeId)
     return block
   }
 
@@ -2557,7 +2602,11 @@ class NativeChatView(private val activity: Activity, private val shell: ShellAct
 
   private var turnSeq = 0
   /** insertIndex>=0 时插到指定位置（上滑分页用，插到顶部），否则追加到末尾。 */
-  private fun newTurn(step: Boolean = false, insertIndex: Int = -1): Turn {
+  private fun newTurn(step: Boolean = false, insertIndex: Int = -1, history: Boolean = false): Turn {
+    if (!history) {
+      if (liveTurn == null && !continuingHistory) processDisplay.nextRound()
+      continuingHistory = false
+    }
     // 新一轮开始：上一轮的终态不再成立，先清掉再画。
     clearEndStatus()
     val id = "turn-" + (++turnSeq) + "-" + System.currentTimeMillis()
@@ -2585,7 +2634,7 @@ class NativeChatView(private val activity: Activity, private val shell: ShellAct
    * 点页眉展开该组明细（工具行各自还能点开看详情）。正文段始终可见。
    */
   private fun buildHistoryContent(
-    turn: Turn, blocks: JSONArray, expandAll: Boolean = false, tailPending: Boolean = false,
+    turn: Turn, blocks: JSONArray, currentRound: Boolean = false, tailPending: Boolean = false,
   ) {
     var textBuf = StringBuilder()
     fun flushText() {
@@ -2622,22 +2671,34 @@ class NativeChatView(private val activity: Activity, private val shell: ShellAct
         flushText()
       } else {
         val start = segStart
-        while (segStart < blocks.length() && blocks.optJSONObject(segStart)?.optString("kind") != "text") {
+        while (segStart < blocks.length() && blocks.optJSONObject(segStart)?.optString("kind") !in setOf("text", "error")) {
           segStart++
         }
         val group = (start until segStart).mapNotNull { blocks.optJSONObject(it) }
-        addCollapsibleGroup(turn, group, expandAll, tailPending)
+        addCollapsibleGroup(turn, group, currentRound, tailPending)
       }
     }
   }
 
   /** 连续非正文块 → 一个可折叠组：页眉「X次思考 Y次工具调用」，点开才 inflate 明细。 */
   private fun addCollapsibleGroup(
-    turn: Turn, group: List<JSONObject>, expanded: Boolean = false, tailPending: Boolean = false,
+    turn: Turn, group: List<JSONObject>, currentRound: Boolean, tailPending: Boolean,
   ) {
     if (group.isEmpty()) return
     val thoughts = group.count { it.optString("kind") == "thought" }
     val tools = group.count { it.optString("kind") !in setOf("thought", "text") }
+    val (_, label) = processGroup(turn.contentBox, currentRound, GAP_MD, tailPending) {
+      buildActivityRows(turn, group, it, tailPending)
+    }
+    label.text = processCounts(thoughts, tools)
+  }
+
+  private fun processCounts(thoughts: Int, tools: Int) =
+    GeneratedStrings.t("进行了 {thoughts} 次思考，{tools} 次工具调用", mapOf("thoughts" to thoughts.toString(), "tools" to tools.toString()))
+
+  private fun processGroup(
+    host: LinearLayout, currentRound: Boolean, gap: Float, pending: Boolean = false, inflateRows: (LinearLayout) -> Unit,
+  ): Pair<LinearLayout, TextView> {
     val wrap = LinearLayout(activity).apply { orientation = LinearLayout.VERTICAL }
     val header = LinearLayout(activity).apply {
       orientation = LinearLayout.HORIZONTAL
@@ -2645,9 +2706,8 @@ class NativeChatView(private val activity: Activity, private val shell: ShellAct
       minimumHeight = Theme.dp(activity, 28f)
       isClickable = true
     }
-    header.addView(Theme.text(activity, 11f, palette.muted).apply {
-      text = GeneratedStrings.t("进行了 {thoughts} 次思考，{tools} 次工具调用", mapOf("thoughts" to thoughts.toString(), "tools" to tools.toString()))
-    }, LinearLayout.LayoutParams(0, ViewGroup.LayoutParams.WRAP_CONTENT, 1f))
+    val label = Theme.text(activity, 11f, palette.muted)
+    header.addView(label, LinearLayout.LayoutParams(0, ViewGroup.LayoutParams.WRAP_CONTENT, 1f))
     header.addView(Glyphs.ChevronDown(activity, palette.muted, 12f), LinearLayout.LayoutParams(
       Theme.dp(activity, 12f), Theme.dp(activity, 12f),
     ))
@@ -2656,28 +2716,32 @@ class NativeChatView(private val activity: Activity, private val shell: ShellAct
       visibility = View.GONE
     }
     var inflated = false
-    header.setOnClickListener {
-      val opening = detail.visibility != View.VISIBLE
-      detail.visibility = if (opening) View.VISIBLE else View.GONE
+    fun show(opening: Boolean) {
       if (opening && !inflated) {
         inflated = true
-        buildActivityRows(turn, group, detail, tailPending)
+        inflateRows(detail)
       }
+      detail.visibility = if (opening) View.VISIBLE else View.GONE
+      header.getChildAt(1).rotation = if (opening) 180f else 0f
+    }
+    header.setOnClickListener {
+      val opening = detail.visibility != View.VISIBLE
+      show(opening)
       // 展开后内容向下延伸，可能被输入区挡住；等布局完成把页眉带回视口上方。
       if (opening) revealRow(header)
     }
-    if (expanded) {
-      // 最近一轮：不显示统计页眉，直接展开明细。
-      header.visibility = View.GONE
-      detail.visibility = View.VISIBLE
-      buildActivityRows(turn, group, detail, tailPending)
-      inflated = true
+    // 隐藏的在途工具也要登记 callId，才能认领结果。
+    if (pending) { inflateRows(detail); inflated = true }
+    if (currentRound) processDisplay.bind { detailed ->
+      header.visibility = if (detailed) View.GONE else View.VISIBLE
+      show(detailed)
     }
     wrap.addView(header)
     wrap.addView(detail)
-    turn.contentBox.addView(wrap, LinearLayout.LayoutParams(
+    host.addView(wrap, LinearLayout.LayoutParams(
       ViewGroup.LayoutParams.MATCH_PARENT, ViewGroup.LayoutParams.WRAP_CONTENT,
-    ).apply { topMargin = Theme.dp(activity, GAP_MD) })
+    ).apply { topMargin = Theme.dp(activity, gap) })
+    return detail to label
   }
 
   /**
@@ -3036,7 +3100,7 @@ class NativeChatView(private val activity: Activity, private val shell: ShellAct
         // 目标、时间线与子代理随轮末更新，总结条同一拍按快照重画。
         renderSummaryStrip()
       }
-      // 每个 step 是新一轮：旧 turn 已折叠，currentTurn() 若复用它会把新行画进 GONE 的容器。
+      // 同一轮的多个 step 共用过程偏好，各自保留独立的行容器。
       FrameEvent.StepStart -> newTurn(step = true)
       is FrameEvent.Step -> handleStepEvent(event.event)
       FrameEvent.Dropped -> Unit
@@ -3350,7 +3414,11 @@ class NativeChatView(private val activity: Activity, private val shell: ShellAct
     turn: Turn, kind: String, preview: String, labelOverride: String? = null,
     container: LinearLayout? = null, showIcon: Boolean = true, indent: Boolean = false,
   ): Row {
-    val host = container ?: turn.rowsBox
+    val host = container ?: turn.processDetail ?: processGroup(turn.rowsBox, true, 0f) {}.let { (detail, label) ->
+      turn.processDetail = detail
+      turn.processLabel = label
+      detail
+    }
     val label = labelOverride ?: when (kind) {
       "thought" -> GeneratedStrings.t("思考")
       "edit" -> GeneratedStrings.t("编辑")
@@ -3463,6 +3531,10 @@ class NativeChatView(private val activity: Activity, private val shell: ShellAct
       ViewGroup.LayoutParams.MATCH_PARENT, ViewGroup.LayoutParams.WRAP_CONTENT,
     ))
     turn.rows.add(row)
+    turn.processLabel?.let { label ->
+      val thoughts = turn.rows.count { it.kind == "thought" }
+      label.text = processCounts(thoughts, turn.rows.size - thoughts)
+    }
     return row
   }
 
@@ -4374,6 +4446,7 @@ class NativeChatView(private val activity: Activity, private val shell: ShellAct
 
   /** turn/end：本轮结束，隐藏进行中行，活动行保持展开。 */
   private fun finishTurn(error: String = "") {
+    continuingHistory = false
     // 历史在途行不属于实时轮：轮末先收掉，再判有没有实时轮可收。
     stopPendingToolRows()
     val turn = liveTurn ?: return
@@ -4391,7 +4464,7 @@ class NativeChatView(private val activity: Activity, private val shell: ShellAct
     } else {
       showEndStatus(EndKind.DONE)
     }
-    // 轮次结束必须释放 liveTurn，否则下一轮 chunk 会 currentTurn() 复用这个已折叠容器。
+    // 释放活动容器，让下一轮开始时收起本轮所有步骤。
     renderState.setLiveId(null)
     scrollDown()
     // 本轮总结卡走一次性 HTTP，不碰 SSE。回包判空，并确认会话与本轮都还挂着：
@@ -6567,6 +6640,7 @@ class NativeChatView(private val activity: Activity, private val shell: ShellAct
    * 面板关闭后恢复跟随状态对应的显隐：用户此前上滑看历史，关面板仍应看到该按钮。
    */
   private fun syncInlineChrome(panelOpen: Boolean) {
+    processButton.visibility = if (panelOpen) View.GONE else View.VISIBLE
     if (panelOpen) {
       toBottomBtn.visibility = View.GONE
     } else {

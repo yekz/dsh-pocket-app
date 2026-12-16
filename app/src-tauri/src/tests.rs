@@ -5348,3 +5348,16 @@ fn debug_http_stop_and_send_ui_action_ack() {
         assert_eq!(out["action"], cmd);
     }
 }
+
+#[test]
+fn android_process_toggle_has_distinct_actions_in_every_locale() {
+    for lang in generated::i18n::LANGS {
+        let file = std::path::Path::new(env!("CARGO_MANIFEST_DIR"))
+            .join("../shell/i18n").join(format!("{lang}.json"));
+        let catalog: serde_json::Value =
+            serde_json::from_slice(&std::fs::read(file).unwrap()).unwrap();
+        let action = |key: &str| catalog[key].as_str().filter(|v| !v.trim().is_empty())
+            .unwrap_or_else(|| panic!("{lang} 缺少过程切换动作 {key}"));
+        assert_ne!(action("展开本轮过程"), action("收起本轮过程"), "{lang} 必须区分两种操作");
+    }
+}

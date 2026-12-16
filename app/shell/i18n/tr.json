@@ -1052,5 +1052,7 @@
  "（游离 HEAD）": "(ücretsiz KAFA)",
  "（还没有 {level} 日志）": "(Henüz  {level}  günlüğü yok)",
  "＋ 添加电脑": "+ Bilgisayar ekle",
- "，下次打开重新下载": ", tekrar açın ve bir dahaki sefere tekrar indirin"
+ "，下次打开重新下载": ", tekrar açın ve bir dahaki sefere tekrar indirin",
+ "展开本轮过程": "Bu yanıtın adımlarını genişlet",
+ "收起本轮过程": "Bu yanıtın adımlarını daralt"
 }

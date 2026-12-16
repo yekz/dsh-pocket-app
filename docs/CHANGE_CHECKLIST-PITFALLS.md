@@ -8,6 +8,8 @@
 
 ### §1.0 源码守卫在 Windows CRLF 下整片失败
 
+- **2026-12-16 复发**：`chrome-config.test.js` 逐字节比较时，Windows 检出的 CRLF 与生成器的 LF 不同。确认差异仅为换行后，跑 `node tools/generate-chrome-config.mjs` 再跑守卫，不手改生成物。
+
 - **现象**：`cargo test --lib` 里 6 项读源码的守卫同时报「函数没有闭合的大括号」，而 `lib.rs` / `tests.rs` 没有任何改动。插件仓的 locale 守卫也有同类 CRLF/LF 断言失败。
 - **根因**：源码在 Windows 检出是 CRLF（`\r\n`），守卫用 `.find("\n}\n")` 找顶层右花括号，恒返回 -1。
 - **判据**：`node -e "const s=require('fs').readFileSync('src/tests.rs','utf8');console.log(s.includes('\n}\n'))"` 输出 false 即命中。

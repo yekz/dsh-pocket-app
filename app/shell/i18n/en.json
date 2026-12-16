@@ -1052,5 +1052,7 @@
  "（游离 HEAD）": "(detached HEAD)",
  "（还没有 {level} 日志）": "(No  {level}  logs yet)",
  "＋ 添加电脑": "＋ Add computer",
- "，下次打开重新下载": "; will re-download next time"
+ "，下次打开重新下载": "; will re-download next time",
+ "展开本轮过程": "Expand steps for this turn",
+ "收起本轮过程": "Collapse steps for this turn"
 }

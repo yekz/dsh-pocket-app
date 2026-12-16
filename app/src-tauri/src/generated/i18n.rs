@@ -381,6 +381,7 @@ fn catalog_zh() -> HashMap<&'static str, &'static str> {
   m.insert("展开侧边栏", "展开侧边栏");
   m.insert("展开全部 {count} 个产物", "展开全部 {count} 个产物");
   m.insert("展开右侧栏", "展开右侧栏");
+  m.insert("展开本轮过程", "展开本轮过程");
   m.insert("崩溃记录", "崩溃记录");
   m.insert("工作区", "工作区");
   m.insert("工作区 id 不能为空", "工作区 id 不能为空");
@@ -553,6 +554,7 @@ fn catalog_zh() -> HashMap<&'static str, &'static str> {
   m.insert("收起右侧栏", "收起右侧栏");
   m.insert("收起右侧边栏", "收起右侧边栏");
   m.insert("收起左侧边栏", "收起左侧边栏");
+  m.insert("收起本轮过程", "收起本轮过程");
   m.insert("改不动这台电脑的通知开关", "改不动这台电脑的通知开关");
   m.insert("改动", "改动");
   m.insert("改动 +{added} −{deleted}", "改动 +{added} −{deleted}");
@@ -1439,6 +1441,7 @@ fn catalog_en() -> HashMap<&'static str, &'static str> {
   m.insert("展开侧边栏", "Expand sidebar");
   m.insert("展开全部 {count} 个产物", "Expand all {count} artifacts");
   m.insert("展开右侧栏", "Expand right panel");
+  m.insert("展开本轮过程", "Expand steps for this turn");
   m.insert("崩溃记录", "Crash reports");
   m.insert("工作区", "Workspace");
   m.insert("工作区 id 不能为空", "Workspace id cannot be empty");
@@ -1611,6 +1614,7 @@ fn catalog_en() -> HashMap<&'static str, &'static str> {
   m.insert("收起右侧栏", "Collapse right panel");
   m.insert("收起右侧边栏", "Collapse right sidebar");
   m.insert("收起左侧边栏", "Collapse left sidebar");
+  m.insert("收起本轮过程", "Collapse steps for this turn");
   m.insert("改不动这台电脑的通知开关", "Cannot change this computer's notification switch");
   m.insert("改动", "Changes");
   m.insert("改动 +{added} −{deleted}", "Changes +{added} −{deleted}");
@@ -2497,6 +2501,7 @@ fn catalog_ja() -> HashMap<&'static str, &'static str> {
   m.insert("展开侧边栏", "サイドバーを展開");
   m.insert("展开全部 {count} 个产物", "すべて展開 {count} 個の成果物");
   m.insert("展开右侧栏", "右パネルを展開");
+  m.insert("展开本轮过程", "今回の手順を展開");
   m.insert("崩溃记录", "クラッシュレコード");
   m.insert("工作区", "ワークスペース");
   m.insert("工作区 id 不能为空", "工作区 id は必須です");
@@ -2669,6 +2674,7 @@ fn catalog_ja() -> HashMap<&'static str, &'static str> {
   m.insert("收起右侧栏", "右パネルを折りたたむ");
   m.insert("收起右侧边栏", "右サイドバーを折りたたむ");
   m.insert("收起左侧边栏", "左サイドバーを折りたたむ");
+  m.insert("收起本轮过程", "今回の手順を折りたたむ");
   m.insert("改不动这台电脑的通知开关", "このコンピューターの通知スイッチを変更できません");
   m.insert("改动", "変化");
   m.insert("改动 +{added} −{deleted}", "変更 +{added} −{deleted}");
@@ -3555,6 +3561,7 @@ fn catalog_ko() -> HashMap<&'static str, &'static str> {
   m.insert("展开侧边栏", "사이드바 펼치기");
   m.insert("展开全部 {count} 个产物", "전체 펼치기 {count} 개 산출물");
   m.insert("展开右侧栏", "오른쪽 패널 펼치기");
+  m.insert("展开本轮过程", "이번 응답 과정 펼치기");
   m.insert("崩溃记录", "충돌 기록");
   m.insert("工作区", "작업 공간");
   m.insert("工作区 id 不能为空", "작업공간 ID는 비워둘 수 없습니다.");
@@ -3727,6 +3734,7 @@ fn catalog_ko() -> HashMap<&'static str, &'static str> {
   m.insert("收起右侧栏", "오른쪽 패널 접기");
   m.insert("收起右侧边栏", "오른쪽 사이드바 접기");
   m.insert("收起左侧边栏", "왼쪽 사이드바 접기");
+  m.insert("收起本轮过程", "이번 응답 과정 접기");
   m.insert("改不动这台电脑的通知开关", "이 컴퓨터의 알림 스위치를 변경할 수 없음");
   m.insert("改动", "변경");
   m.insert("改动 +{added} −{deleted}", "변경 +{added} −{deleted}");
@@ -4613,6 +4621,7 @@ fn catalog_ru() -> HashMap<&'static str, &'static str> {
   m.insert("展开侧边栏", "Развернуть боковую панель");
   m.insert("展开全部 {count} 个产物", "Развернуть все {count} артефактов");
   m.insert("展开右侧栏", "Развернуть правую панель");
+  m.insert("展开本轮过程", "Развернуть шаги текущего ответа");
   m.insert("崩溃记录", "Отчёты о сбоях");
   m.insert("工作区", "Рабочее пространство");
   m.insert("工作区 id 不能为空", "Идентификатор рабочей области не может быть пустым.");
@@ -4785,6 +4794,7 @@ fn catalog_ru() -> HashMap<&'static str, &'static str> {
   m.insert("收起右侧栏", "Свернуть правую панель");
   m.insert("收起右侧边栏", "Свернуть правую панель");
   m.insert("收起左侧边栏", "Свернуть левую панель");
+  m.insert("收起本轮过程", "Свернуть шаги текущего ответа");
   m.insert("改不动这台电脑的通知开关", "Не удалось изменить переключатель уведомлений этого компьютера");
   m.insert("改动", "Изменения");
   m.insert("改动 +{added} −{deleted}", "Изменения +{added} −{deleted}");
@@ -5671,6 +5681,7 @@ fn catalog_hi() -> HashMap<&'static str, &'static str> {
   m.insert("展开侧边栏", "साइडबार का विस्तार करें");
   m.insert("展开全部 {count} 个产物", "सभी खोलें {count} आर्टिफैक्ट");
   m.insert("展开右侧栏", "दाएँ कॉलम का विस्तार करें");
+  m.insert("展开本轮过程", "इस उत्तर के चरण दिखाएँ");
   m.insert("崩溃记录", "क्रैश रिकॉर्ड");
   m.insert("工作区", "कार्यक्षेत्र");
   m.insert("工作区 id 不能为空", "कार्यस्थान आईडी खाली नहीं हो सकती");
@@ -5843,6 +5854,7 @@ fn catalog_hi() -> HashMap<&'static str, &'static str> {
   m.insert("收起右侧栏", "दाएँ स्तंभ को संक्षिप्त करें");
   m.insert("收起右侧边栏", "दाएँ साइडबार को संक्षिप्त करें");
   m.insert("收起左侧边栏", "बाएँ साइडबार को संक्षिप्त करें");
+  m.insert("收起本轮过程", "इस उत्तर के चरण समेटें");
   m.insert("改不动这台电脑的通知开关", "मैं इस कंप्यूटर पर अधिसूचना स्विच नहीं बदल सकता।");
   m.insert("改动", "परिवर्तन");
   m.insert("改动 +{added} −{deleted}", "बदलाव +{added} −{deleted}");
@@ -6729,6 +6741,7 @@ fn catalog_es() -> HashMap<&'static str, &'static str> {
   m.insert("展开侧边栏", "Expandir barra lateral");
   m.insert("展开全部 {count} 个产物", "Desplegar todo {count} artefactos");
   m.insert("展开右侧栏", "Expandir columna derecha");
+  m.insert("展开本轮过程", "Mostrar pasos de esta respuesta");
   m.insert("崩溃记录", "registro de accidentes");
   m.insert("工作区", "espacio de trabajo");
   m.insert("工作区 id 不能为空", "La identificación del espacio de trabajo no puede estar vacía");
@@ -6901,6 +6914,7 @@ fn catalog_es() -> HashMap<&'static str, &'static str> {
   m.insert("收起右侧栏", "Contraer columna derecha");
   m.insert("收起右侧边栏", "Contraer barra lateral derecha");
   m.insert("收起左侧边栏", "Contraer barra lateral izquierda");
+  m.insert("收起本轮过程", "Ocultar pasos de esta respuesta");
   m.insert("改不动这台电脑的通知开关", "No puedo cambiar el interruptor de notificación en esta computadora.");
   m.insert("改动", "Cambiar");
   m.insert("改动 +{added} −{deleted}", "Cambios +{added} −{deleted}");
@@ -7787,6 +7801,7 @@ fn catalog_fr() -> HashMap<&'static str, &'static str> {
   m.insert("展开侧边栏", "Développer la barre latérale");
   m.insert("展开全部 {count} 个产物", "Tout déplier {count} artefacts");
   m.insert("展开右侧栏", "Développer la colonne de droite");
+  m.insert("展开本轮过程", "Développer les étapes de cette réponse");
   m.insert("崩溃记录", "enregistrement d'accident");
   m.insert("工作区", "espace de travail");
   m.insert("工作区 id 不能为空", "L'identifiant de l'espace de travail ne peut pas être vide");
@@ -7959,6 +7974,7 @@ fn catalog_fr() -> HashMap<&'static str, &'static str> {
   m.insert("收起右侧栏", "Réduire la colonne de droite");
   m.insert("收起右侧边栏", "Réduire la barre latérale droite");
   m.insert("收起左侧边栏", "Réduire la barre latérale gauche");
+  m.insert("收起本轮过程", "Réduire les étapes de cette réponse");
   m.insert("改不动这台电脑的通知开关", "Je ne peux pas modifier le commutateur de notification sur cet ordinateur.");
   m.insert("改动", "Changement");
   m.insert("改动 +{added} −{deleted}", "Modifications +{added} −{deleted}");
@@ -8845,6 +8861,7 @@ fn catalog_ar() -> HashMap<&'static str, &'static str> {
   m.insert("展开侧边栏", "قم بتوسيع الشريط الجانبي");
   m.insert("展开全部 {count} 个产物", "توسيع الكل {count} قطع أثرية");
   m.insert("展开右侧栏", "قم بتوسيع العمود الأيمن");
+  m.insert("展开本轮过程", "عرض خطوات هذا الرد");
   m.insert("崩溃记录", "سجل الحادث");
   m.insert("工作区", "مساحة العمل");
   m.insert("工作区 id 不能为空", "لا يمكن أن يكون معرف مساحة العمل فارغًا");
@@ -9017,6 +9034,7 @@ fn catalog_ar() -> HashMap<&'static str, &'static str> {
   m.insert("收起右侧栏", "طي العمود الأيمن");
   m.insert("收起右侧边栏", "طي الشريط الجانبي الأيمن");
   m.insert("收起左侧边栏", "طي الشريط الجانبي الأيسر");
+  m.insert("收起本轮过程", "طي خطوات هذا الرد");
   m.insert("改不动这台电脑的通知开关", "لا يمكنني تغيير مفتاح الإشعارات على هذا الكمبيوتر.");
   m.insert("改动", "التغيير");
   m.insert("改动 +{added} −{deleted}", "تغييرات +{added} −{deleted}");
@@ -9903,6 +9921,7 @@ fn catalog_bn() -> HashMap<&'static str, &'static str> {
   m.insert("展开侧边栏", "সাইডবার প্রসারিত করুন");
   m.insert("展开全部 {count} 个产物", "সব প্রসারিত {count} টি আর্টিফ্যাক্ট");
   m.insert("展开右侧栏", "ডান কলাম প্রসারিত করুন");
+  m.insert("展开本轮过程", "এই উত্তরের ধাপগুলো দেখান");
   m.insert("崩溃记录", "ক্র্যাশ রেকর্ড");
   m.insert("工作区", "কর্মক্ষেত্র");
   m.insert("工作区 id 不能为空", "ওয়ার্কস্পেস আইডি খালি রাখা যাবে না");
@@ -10075,6 +10094,7 @@ fn catalog_bn() -> HashMap<&'static str, &'static str> {
   m.insert("收起右侧栏", "ডান কলাম সঙ্কুচিত করুন");
   m.insert("收起右侧边栏", "ডান সাইডবার সঙ্কুচিত করুন");
   m.insert("收起左侧边栏", "বাম সাইডবার সঙ্কুচিত করুন");
+  m.insert("收起本轮过程", "এই উত্তরের ধাপগুলো গুটিয়ে নিন");
   m.insert("改不动这台电脑的通知开关", "আমি এই কম্পিউটারে বিজ্ঞপ্তির সুইচ পরিবর্তন করতে পারছি না।");
   m.insert("改动", "পরিবর্তন");
   m.insert("改动 +{added} −{deleted}", "পরিবর্তন +{added} −{deleted}");
@@ -10961,6 +10981,7 @@ fn catalog_pt() -> HashMap<&'static str, &'static str> {
   m.insert("展开侧边栏", "Expandir barra lateral");
   m.insert("展开全部 {count} 个产物", "Expandir todos {count} artefatos");
   m.insert("展开右侧栏", "Expandir coluna direita");
+  m.insert("展开本轮过程", "Expandir etapas desta resposta");
   m.insert("崩溃记录", "registro de acidente");
   m.insert("工作区", "área de trabalho");
   m.insert("工作区 id 不能为空", "O ID do espaço de trabalho não pode ficar vazio");
@@ -11133,6 +11154,7 @@ fn catalog_pt() -> HashMap<&'static str, &'static str> {
   m.insert("收起右侧栏", "Recolher coluna direita");
   m.insert("收起右侧边栏", "Recolher barra lateral direita");
   m.insert("收起左侧边栏", "Recolher barra lateral esquerda");
+  m.insert("收起本轮过程", "Recolher etapas desta resposta");
   m.insert("改不动这台电脑的通知开关", "Não consigo alterar o botão de notificação neste computador.");
   m.insert("改动", "Mudança");
   m.insert("改动 +{added} −{deleted}", "Alterações +{added} −{deleted}");
@@ -12019,6 +12041,7 @@ fn catalog_ur() -> HashMap<&'static str, &'static str> {
   m.insert("展开侧边栏", "سائڈبار کو پھیلائیں۔");
   m.insert("展开全部 {count} 个产物", "سب پھیلائیں {count} آرٹی فیکٹ");
   m.insert("展开右侧栏", "دائیں کالم کو پھیلائیں۔");
+  m.insert("展开本轮过程", "اس جواب کے مراحل دکھائیں");
   m.insert("崩溃记录", "حادثے کا ریکارڈ");
   m.insert("工作区", "کام کی جگہ");
   m.insert("工作区 id 不能为空", "ورک اسپیس کی شناخت خالی نہیں ہوسکتی ہے۔");
@@ -12191,6 +12214,7 @@ fn catalog_ur() -> HashMap<&'static str, &'static str> {
   m.insert("收起右侧栏", "دائیں کالم کو سکیڑیں۔");
   m.insert("收起右侧边栏", "دائیں سائڈبار کو سکیڑیں۔");
   m.insert("收起左侧边栏", "بائیں سائڈبار کو سکیڑیں۔");
+  m.insert("收起本轮过程", "اس جواب کے مراحل سمیٹیں");
   m.insert("改不动这台电脑的通知开关", "میں اس کمپیوٹر پر نوٹیفکیشن سوئچ کو تبدیل نہیں کر سکتا۔");
   m.insert("改动", "تبدیلی");
   m.insert("改动 +{added} −{deleted}", "تبدیلیاں +{added} −{deleted}");
@@ -13077,6 +13101,7 @@ fn catalog_id() -> HashMap<&'static str, &'static str> {
   m.insert("展开侧边栏", "Luaskan bilah sisi");
   m.insert("展开全部 {count} 个产物", "Buka semua {count} artefak");
   m.insert("展开右侧栏", "Luaskan kolom kanan");
+  m.insert("展开本轮过程", "Tampilkan langkah jawaban ini");
   m.insert("崩溃记录", "catatan kecelakaan");
   m.insert("工作区", "ruang kerja");
   m.insert("工作区 id 不能为空", "Id ruang kerja tidak boleh kosong");
@@ -13249,6 +13274,7 @@ fn catalog_id() -> HashMap<&'static str, &'static str> {
   m.insert("收起右侧栏", "Ciutkan kolom kanan");
   m.insert("收起右侧边栏", "Ciutkan sidebar kanan");
   m.insert("收起左侧边栏", "Ciutkan bilah sisi kiri");
+  m.insert("收起本轮过程", "Ciutkan langkah jawaban ini");
   m.insert("改不动这台电脑的通知开关", "Saya tidak dapat mengubah tombol notifikasi di komputer ini.");
   m.insert("改动", "Perubahan");
   m.insert("改动 +{added} −{deleted}", "Perubahan +{added} −{deleted}");
@@ -14135,6 +14161,7 @@ fn catalog_de() -> HashMap<&'static str, &'static str> {
   m.insert("展开侧边栏", "Seitenleiste erweitern");
   m.insert("展开全部 {count} 个产物", "Alle aufklappen {count} Artefakte");
   m.insert("展开右侧栏", "Erweitern Sie die rechte Spalte");
+  m.insert("展开本轮过程", "Schritte dieser Antwort ausklappen");
   m.insert("崩溃记录", "Absturzaufzeichnung");
   m.insert("工作区", "Arbeitsbereich");
   m.insert("工作区 id 不能为空", "Die Arbeitsbereichs-ID darf nicht leer sein");
@@ -14307,6 +14334,7 @@ fn catalog_de() -> HashMap<&'static str, &'static str> {
   m.insert("收起右侧栏", "Rechte Spalte einklappen");
   m.insert("收起右侧边栏", "Rechte Seitenleiste einklappen");
   m.insert("收起左侧边栏", "Linke Seitenleiste einklappen");
+  m.insert("收起本轮过程", "Schritte dieser Antwort einklappen");
   m.insert("改不动这台电脑的通知开关", "Ich kann den Benachrichtigungsschalter auf diesem Computer nicht ändern.");
   m.insert("改动", "Veränderung");
   m.insert("改动 +{added} −{deleted}", "Änderungen +{added} −{deleted}");
@@ -15193,6 +15221,7 @@ fn catalog_tr() -> HashMap<&'static str, &'static str> {
   m.insert("展开侧边栏", "Kenar çubuğunu genişlet");
   m.insert("展开全部 {count} 个产物", "Tümünü genişlet {count} yapıt");
   m.insert("展开右侧栏", "Sağ sütunu genişlet");
+  m.insert("展开本轮过程", "Bu yanıtın adımlarını genişlet");
   m.insert("崩溃记录", "kaza kaydı");
   m.insert("工作区", "çalışma alanı");
   m.insert("工作区 id 不能为空", "Çalışma alanı kimliği boş olamaz");
@@ -15365,6 +15394,7 @@ fn catalog_tr() -> HashMap<&'static str, &'static str> {
   m.insert("收起右侧栏", "Sağ sütunu daralt");
   m.insert("收起右侧边栏", "Sağ kenar çubuğunu daralt");
   m.insert("收起左侧边栏", "Sol kenar çubuğunu daralt");
+  m.insert("收起本轮过程", "Bu yanıtın adımlarını daralt");
   m.insert("改不动这台电脑的通知开关", "Bu bilgisayardaki bildirim anahtarını değiştiremiyorum.");
   m.insert("改动", "Değiştir");
   m.insert("改动 +{added} −{deleted}", "Değişiklikler +{added} −{deleted}");
