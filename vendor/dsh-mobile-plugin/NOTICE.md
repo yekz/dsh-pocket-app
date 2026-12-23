@@ -5,7 +5,7 @@
 - 来源：dsh-mobile-plugin
 - 版本：0.5.82
 - 上游许可：MIT（见同目录 LICENSE，Copyright (c) 2026 WNLUO）
-- 本仓许可：GPL-2.0（见仓库根目录 LICENSE）；MIT 与 GPL-2.0 兼容。
+- 本仓许可：MITNC-1.0（见仓库根目录 LICENSE）；不改动上游 MIT 声明。
 
 ## 参考范围
 

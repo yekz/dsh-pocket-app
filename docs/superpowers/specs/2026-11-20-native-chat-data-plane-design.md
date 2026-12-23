@@ -163,7 +163,7 @@ DSH 官方事实（`persistence-catalog.md`、`llm-streaming.md`）：
 
 **不装新依赖**。SSE 在 Node 侧用原生 `http` 写响应，Kotlin 侧自写 `BufferedReader` 行解析。
 
-许可：上游 MIT（Copyright (c) 2026 WNLUO），本仓 GPL-2.0。MIT 进 GPL-2.0 兼容，但需保留版权与许可全文。落点 `vendor/dsh-mobile-plugin/LICENSE` 与 `NOTICE.md`，写来源、版本 `0.5.82`、改动清单。
+许可：上游 MIT（Copyright (c) 2026 WNLUO），本仓 MITNC-1.0。保留上游版权与许可全文，不改动其 MIT 条款。落点 `vendor/dsh-mobile-plugin/LICENSE` 与 `NOTICE.md`，写来源、版本 `0.5.82`、改动清单。
 
 ## 7. Kotlin 侧改动
 
