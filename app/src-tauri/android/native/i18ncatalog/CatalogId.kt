@@ -896,6 +896,7 @@ object CatalogId {
     "讨论 id 无效" to "ID diskusi tidak valid",
     "讨论 {count}" to "Diskusi {count}",
     "记录追踪事件" to "Catat peristiwa pelacakan",
+    "许可证" to "Lisensi",
     "设备连接" to "Koneksi perangkat",
     "设置" to "pengaturan",
     "设置或查看长期任务目标" to "Tetapkan atau lihat tujuan tugas jangka panjang",

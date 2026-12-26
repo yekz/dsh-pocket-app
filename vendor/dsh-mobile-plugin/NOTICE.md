@@ -11,7 +11,7 @@
 
 按 docs/superpowers/specs/2026-11-20-native-chat-data-plane-design.md §6.2，只参考核心算法与帧协议思路，不逐字拷贝源码：
 
-| 上游模块 | 本仓落点 | 改动 |
+| 上游模块 | 拆仓前路径（现归插件侧） | 改动 |
 | --- | --- | --- |
 | wire-cut.js 的帧切分 | lib/native/frames.mjs | 重写：删裁剪，保留 256 KiB 截断与 seq |
 | live-steps.js 的五类聚合 | lib/native/steps.mjs | 抽纯函数：思考/工具/编辑/读取/代码 START→CONTENT→END |

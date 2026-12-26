@@ -2,7 +2,7 @@
 <p align="center">
   <a href="https://github.com/yekz/dsh-pocket-app/actions/workflows/test.yml"><img src="https://github.com/yekz/dsh-pocket-app/actions/workflows/test.yml/badge.svg" alt="Test"></a>
   <a href="https://github.com/yekz/dsh-pocket-app/releases/latest"><img src="https://img.shields.io/github/v/release/yekz/dsh-pocket-app" alt="Release"></a>
-  <a href="https://github.com/the-shop/mitnc/blob/main/LICENSE"><img src="https://img.shields.io/badge/License-MITNC--1.0-red.svg" alt="License"></a>
+  <a href="./LICENSE"><img src="https://img.shields.io/badge/License-MITNC--1.0-red.svg" alt="License"></a>
   <img src="https://img.shields.io/badge/i18n-15%20languages-blue" alt="i18n">
 </p>
 
@@ -73,6 +73,8 @@ DSH의 완전한 세션 흐름을 다시 만들었습니다. 파일 읽기와 �
 </table>
 
 ## 다운로드
+
+> **다운로드 전에 버전을 확인하세요.** app-v4.0.0 – app-v4.0.30 · [GPLv2](https://github.com/yekz/dsh-pocket-app/blob/app-v4.0.30/LICENSE) · [라이선스](./LICENSING.md)
 
 [최신 릴리스](https://github.com/yekz/dsh-pocket-app/releases/latest)를 열고 Assets에서 아래 표에 따라 사용 중인 플랫폼의 설치 파일을 선택하세요.
 
@@ -154,4 +156,4 @@ adb shell cat /data/data/com.yekz.dshpocket/pocket-log.txt
 
 ## 라이선스
 
-[MITNC-1.0](https://github.com/the-shop/mitnc/blob/main/LICENSE).
+[MITNC-1.0](./LICENSE). 제3자 자료에는 원래 라이선스가 적용됩니다. [↗](./THIRD_PARTY_NOTICES.md)

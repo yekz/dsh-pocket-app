@@ -896,6 +896,7 @@ object CatalogPt {
     "讨论 id 无效" to "O ID da discussão é inválido",
     "讨论 {count}" to "Discussões {count}",
     "记录追踪事件" to "Registrar eventos de rastreamento",
+    "许可证" to "Licenças",
     "设备连接" to "Conexão do dispositivo",
     "设置" to "configurações",
     "设置或查看长期任务目标" to "Defina ou visualize metas de tarefas de longo prazo",

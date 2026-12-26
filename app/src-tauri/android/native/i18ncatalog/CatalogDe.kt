@@ -896,6 +896,7 @@ object CatalogDe {
     "讨论 id 无效" to "Die Diskussions-ID ist ungültig",
     "讨论 {count}" to "Diskussionen {count}",
     "记录追踪事件" to "Tracking-Ereignisse protokollieren",
+    "许可证" to "Lizenzen",
     "设备连接" to "Geräteverbindung",
     "设置" to "Einstellungen",
     "设置或查看长期任务目标" to "Legen Sie langfristige Aufgabenziele fest oder zeigen Sie diese an",

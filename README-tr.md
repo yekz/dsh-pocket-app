@@ -2,7 +2,7 @@
 <p align="center">
   <a href="https://github.com/yekz/dsh-pocket-app/actions/workflows/test.yml"><img src="https://github.com/yekz/dsh-pocket-app/actions/workflows/test.yml/badge.svg" alt="Test"></a>
   <a href="https://github.com/yekz/dsh-pocket-app/releases/latest"><img src="https://img.shields.io/github/v/release/yekz/dsh-pocket-app" alt="Release"></a>
-  <a href="https://github.com/the-shop/mitnc/blob/main/LICENSE"><img src="https://img.shields.io/badge/License-MITNC--1.0-red.svg" alt="License"></a>
+  <a href="./LICENSE"><img src="https://img.shields.io/badge/License-MITNC--1.0-red.svg" alt="License"></a>
   <img src="https://img.shields.io/badge/i18n-15%20languages-blue" alt="i18n">
 </p>
 
@@ -73,6 +73,8 @@ Her koşu seansının genel ilerlemesi genel bakışta ve çekmecede gösterilir
 </table>
 
 ## ## İndirmek
+
+> **İndirmeden önce sürümü kontrol edin.** app-v4.0.0 – app-v4.0.30 · [GPLv2](https://github.com/yekz/dsh-pocket-app/blob/app-v4.0.30/LICENSE) · [Lisanslar](./LICENSING.md)
 
 [En son sürümü](https://github.com/yekz/dsh-pocket-app/releases/latest) açın ve Assets bölümünden aşağıdaki tabloya göre platformunuza uygun kurulum dosyasını seçin.
 
@@ -153,4 +155,4 @@ adb kabuk kedi /data/data/com.yekz.dshpocket/pocket-log.txt
 
 ## ## Lisans
 
-[MITNC-1.0](https://github.com/the-shop/mitnc/blob/main/LICENSE).
+[MITNC-1.0](./LICENSE). Üçüncü taraf materyalleri kendi lisanslarına tabidir. [↗](./THIRD_PARTY_NOTICES.md)

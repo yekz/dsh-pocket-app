@@ -186,8 +186,25 @@ class SettingsView(
     // 缓存目录扫描放到点开的那一刻才不会拖慢每次状态刷新。
     val cacheRow = settingRow(GeneratedStrings.t("清除缓存"), rowValue().apply { text = GeneratedStrings.t("按电脑查看") })
     cacheRow.setOnClickListener { ClearCacheDialog(activity, shell).show() }
+    val licenseRow = settingRow(GeneratedStrings.t("许可证"), rowValue().apply { text = "MITNC-1.0" })
+    licenseRow.setOnClickListener {
+      val notices = activity.assets.open("licenses/NOTICES.txt").bufferedReader(Charsets.UTF_8).use { it.readText() }
+      android.app.AlertDialog.Builder(activity)
+        .setTitle(GeneratedStrings.t("许可证"))
+        .setMessage(notices)
+        .setNeutralButton("Rust") { _, _ ->
+          val rust = activity.assets.open("licenses/RUST-NOTICES.txt").bufferedReader(Charsets.UTF_8).use { it.readText() }
+          android.app.AlertDialog.Builder(activity)
+            .setTitle("Rust")
+            .setMessage(rust)
+            .setPositiveButton(GeneratedStrings.t("关闭"), null)
+            .show()
+        }
+        .setPositiveButton(GeneratedStrings.t("关闭"), null)
+        .show()
+    }
     footer.addView(
-      sectionCard(listOf(updateRow, themeRow, languageRow, cacheRow)),
+      sectionCard(listOf(updateRow, themeRow, languageRow, cacheRow, licenseRow)),
       LinearLayout.LayoutParams(ViewGroup.LayoutParams.MATCH_PARENT, ViewGroup.LayoutParams.WRAP_CONTENT),
     )
 

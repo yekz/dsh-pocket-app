@@ -34,15 +34,20 @@ jobs:
       - uses: actions/setup-node@49933ea5288caeca8642d1e84afbd3f7d6820020 # v4
         with:
           node-version: 22
+      - name: 校验授权声明、版本与 README
+        run: |
+          node tools/licenses.mjs --check
+          node --test test/guards/license.test.js
       - name: tag 与 package.json 版本一致
         id: check
         shell: bash
         run: |
           set -euo pipefail
           pkg=$(node -p "require('./app/package.json').version")
+          [[ "$pkg" =~ ^[0-9]+[.][0-9]+[.][0-9]+$ ]] || exit 1
           tag="${GITHUB_REF_NAME#app-v}"
           if [ "$tag" != "$pkg" ]; then
-            echo "tag 版本 $tag 与 app/package.json $pkg 不一致；先同步三处版本号再推 tag" >&2
+            echo "tag 版本 $tag 与 app/package.json $pkg 不一致；先同步版本与锁文件再推 tag" >&2
             exit 1
           fi
           echo "version=$pkg" >> "$GITHUB_OUTPUT"
@@ -129,6 +134,13 @@ jobs:
           POCKET_KEY_ALIAS: ${{ secrets.POCKET_KEY_ALIAS || 'pocket' }}
           POCKET_KEY_PASS: ${{ secrets.POCKET_KEY_PASS || 'pocketdev' }}
         run: npm run android
+      - name: 核验 APK 中的完整声明
+        shell: bash
+        run: |
+          set -euo pipefail
+          for name in NOTICES.txt RUST-NOTICES.txt; do
+            unzip -p dist/dsh-pocket-android-arm64.apk "assets/licenses/$name" | cmp - "app/src-tauri/licenses/$name"
+          done
       - uses: actions/upload-artifact@ea165f8d65b6e75b540449e92b4886f43607fa02 # v4
         with:
           name: pkg-android
@@ -167,6 +179,9 @@ jobs:
         run: |
           set -euo pipefail
           version=$(node -p "require('./app/package.json').version")
+          for name in NOTICES.txt RUST-NOTICES.txt; do
+            cmp "app/src-tauri/licenses/$name" "dist/DSH Pocket.app/Contents/Resources/licenses/$name"
+          done
           hdiutil create -volname "DSH Pocket" -srcfolder "dist/DSH Pocket.app" -ov -format UDZO dist/dsh-pocket-macos-arm64.dmg
           printf "%s\n" "$version" > dist/dsh-pocket-macos-arm64.dmg.version
           # create 成功后紧接 verify 在 runner 上偶发 Resource temporarily unavailable。
@@ -213,6 +228,17 @@ jobs:
         working-directory: app
         shell: bash
         run: npm run win
+      - name: 核验 NSIS 包内声明
+        shell: pwsh
+        run: |
+          $dest = Join-Path $env:RUNNER_TEMP "pocket-unpacked"
+          7z x "dist/dsh-pocket-windows-x64-setup.exe" "-o$dest" -y | Out-Null
+          if ($LASTEXITCODE -ne 0) { throw "NSIS extraction failed" }
+          foreach ($name in 'NOTICES.txt','RUST-NOTICES.txt') {
+            $expected = (Get-FileHash "app/src-tauri/licenses/$name").Hash
+            $matchesFound = @(Get-ChildItem $dest -Recurse -File -Filter $name | Where-Object { (Get-FileHash $_.FullName).Hash -eq $expected })
+            if ($matchesFound.Count -lt 1) { throw "Missing or modified $name" }
+          }
       # clean-build.mjs 的工作区未提交改动会给 exe 打 .version；CI 用仓库已提交版本，这里显式补写。
       - name: 补写 exe 版本标记
         shell: bash
@@ -256,7 +282,7 @@ jobs:
           set -euo pipefail
           cat > tools/publish-update.json <<'EOF'
           {
-            "releaseBase": "https://github.com/yekz/dsh-pocket-app/releases/latest/download",
+            "releaseBase": "https://github.com/yekz/dsh-pocket-app/releases/download/app-v${{ needs.version.outputs.version }}",
             "apkName": "dsh-pocket-android-arm64.apk"
           }
           EOF
@@ -270,18 +296,19 @@ jobs:
         run: |
           set -euo pipefail
           tag="app-v${{ needs.version.outputs.version }}"
-          # 不依赖 gh release view 的退出码：tag 存在但 Release 被删时它可能误判。
-          # 直接尝试创建；已存在就忽略错误，再上传。
-          gh release create "$tag" --title "DSH Pocket App ${{ needs.version.outputs.version }}" --generate-notes 2>/dev/null || true
-          gh release upload "$tag" --clobber \
-            dist/dsh-pocket-android-arm64.apk \
-            dist/dsh-pocket-android-arm64.apk.sig \
-            dist/dsh-pocket-macos-arm64.dmg \
-            dist/dsh-pocket-macos-arm64.dmg.sig \
-            dist/dsh-pocket-windows-x64-setup.exe \
-            dist/dsh-pocket-windows-x64-setup.exe.sig \
-            dist/update.json
-          # 上传后核验：Release 必须存在且含 7 个资产，否则让 job 失败，
-          # 不要再出现「显示 success 但线上没有 Release」的情况。
-          count=$(gh release view "$tag" --json assets --jq '.assets | length')
-          test "$count" -eq 7 || { echo "Release $tag 只有 $count 个资产，期望 7" >&2; exit 1; }
+          # 仅创建新草稿。创建失败时停止，不修改已有版本。
+          files=(dist/dsh-pocket-android-arm64.apk dist/dsh-pocket-macos-arm64.dmg dist/dsh-pocket-windows-x64-setup.exe)
+          assets=("${files[@]}" "${files[@]/%/.sig}" dist/update.json LICENSE app/src-tauri/licenses/NOTICES.txt app/src-tauri/licenses/RUST-NOTICES.txt app/src-tauri/licenses/cargo-inventory.json)
+          for path in "${assets[@]}"; do test -s "$path"; done
+          root="https://github.com/$GITHUB_REPOSITORY"
+          notes="Project-owned material: [MITNC-1.0]($root/blob/$GITHUB_SHA/LICENSE). [Third-party notices]($root/blob/$GITHUB_SHA/THIRD_PARTY_NOTICES.md). [Source]($root/tree/$GITHUB_SHA). Earlier app-v4.0.0 through app-v4.0.30 tags retain their GPLv2 declarations."
+          gh release create "$tag" --draft --verify-tag --title "DSH Pocket App ${{ needs.version.outputs.version }}" --generate-notes --notes "$notes"
+          gh release upload "$tag" "${assets[@]}"
+          metadata=$(gh release view "$tag" --json isDraft,assets)
+          jq -e --argjson count "${#assets[@]}" '.isDraft and ((.assets | length) == $count)' <<< "$metadata" >/dev/null
+          verified=$(mktemp -d)
+          gh release download "$tag" --pattern '*' --dir "$verified"
+          for path in "${assets[@]}"; do
+            cmp "$path" "$verified/${path##*/}"
+          done
+          gh release edit "$tag" --draft=false

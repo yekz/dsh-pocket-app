@@ -896,6 +896,7 @@ object CatalogEs {
     "讨论 id 无效" to "El ID de la discusión no es válido.",
     "讨论 {count}" to "Debates {count}",
     "记录追踪事件" to "Registrar eventos de seguimiento",
+    "许可证" to "Licencias",
     "设备连接" to "Conexión del dispositivo",
     "设置" to "ajustes",
     "设置或查看长期任务目标" to "Establecer o ver objetivos de tareas a largo plazo",

@@ -5395,3 +5395,12 @@ fn android_process_toggle_has_distinct_actions_in_every_locale() {
         assert_ne!(action("展开本轮过程"), action("收起本轮过程"), "{lang} 必须区分两种操作");
     }
 }
+
+#[test]
+fn app_license_matches_repository_and_includes_restrictions() {
+    let root_license = include_str!("../../../LICENSE");
+    assert!(root_license.contains("LicenseRef-MITNC-1.0"));
+    assert!(root_license.contains("NO CLAUDE EXCLUSION"));
+    assert_eq!(root_license, include_str!("../LICENSE"));
+    assert_eq!(root_license, include_str!("../../LICENSE"));
+}

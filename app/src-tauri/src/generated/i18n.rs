@@ -899,6 +899,7 @@ fn catalog_zh() -> HashMap<&'static str, &'static str> {
   m.insert("讨论 id 无效", "讨论 id 无效");
   m.insert("讨论 {count}", "讨论 {count}");
   m.insert("记录追踪事件", "记录追踪事件");
+  m.insert("许可证", "许可证");
   m.insert("设备连接", "设备连接");
   m.insert("设置", "设置");
   m.insert("设置或查看长期任务目标", "设置或查看长期任务目标");
@@ -1961,6 +1962,7 @@ fn catalog_en() -> HashMap<&'static str, &'static str> {
   m.insert("讨论 id 无效", "Invalid discussion id");
   m.insert("讨论 {count}", "Discussions {count}");
   m.insert("记录追踪事件", "Record trace event");
+  m.insert("许可证", "Licenses");
   m.insert("设备连接", "Device connection");
   m.insert("设置", "Settings");
   m.insert("设置或查看长期任务目标", "Set or view long-term goals");
@@ -3023,6 +3025,7 @@ fn catalog_ja() -> HashMap<&'static str, &'static str> {
   m.insert("讨论 id 无效", "ディスカッション id が無効");
   m.insert("讨论 {count}", "議論 {count}");
   m.insert("记录追踪事件", "ログ追跡イベント");
+  m.insert("许可证", "ライセンス");
   m.insert("设备连接", "デバイス接続");
   m.insert("设置", "設定");
   m.insert("设置或查看长期任务目标", "長期目標を設定または表示");
@@ -4085,6 +4088,7 @@ fn catalog_ko() -> HashMap<&'static str, &'static str> {
   m.insert("讨论 id 无效", "토론 id가 잘못됨");
   m.insert("讨论 {count}", "토론 {count}");
   m.insert("记录追踪事件", "추적 이벤트 기록");
+  m.insert("许可证", "라이선스");
   m.insert("设备连接", "기기 연결");
   m.insert("设置", "설정");
   m.insert("设置或查看长期任务目标", "장기 목표 설정 또는 보기");
@@ -5147,6 +5151,7 @@ fn catalog_ru() -> HashMap<&'static str, &'static str> {
   m.insert("讨论 id 无效", "Неверный идентификатор обсуждения");
   m.insert("讨论 {count}", "Обсуждения {count}");
   m.insert("记录追踪事件", "Записать событие трассировки");
+  m.insert("许可证", "Лицензии");
   m.insert("设备连接", "Подключение устройства");
   m.insert("设置", "Настройки");
   m.insert("设置或查看长期任务目标", "Задать или просмотреть долгосрочные цели");
@@ -6209,6 +6214,7 @@ fn catalog_hi() -> HashMap<&'static str, &'static str> {
   m.insert("讨论 id 无效", "चर्चा आईडी अमान्य है");
   m.insert("讨论 {count}", "चर्चाएँ {count}");
   m.insert("记录追踪事件", "लॉग ट्रैकिंग इवेंट");
+  m.insert("许可证", "लाइसेंस");
   m.insert("设备连接", "डिवाइस कनेक्शन");
   m.insert("设置", "सेटिंग्स");
   m.insert("设置或查看长期任务目标", "दीर्घकालिक कार्य लक्ष्य निर्धारित करें या देखें");
@@ -7271,6 +7277,7 @@ fn catalog_es() -> HashMap<&'static str, &'static str> {
   m.insert("讨论 id 无效", "El ID de la discusión no es válido.");
   m.insert("讨论 {count}", "Debates {count}");
   m.insert("记录追踪事件", "Registrar eventos de seguimiento");
+  m.insert("许可证", "Licencias");
   m.insert("设备连接", "Conexión del dispositivo");
   m.insert("设置", "ajustes");
   m.insert("设置或查看长期任务目标", "Establecer o ver objetivos de tareas a largo plazo");
@@ -8333,6 +8340,7 @@ fn catalog_fr() -> HashMap<&'static str, &'static str> {
   m.insert("讨论 id 无效", "L'identifiant de la discussion n'est pas valide");
   m.insert("讨论 {count}", "Discussions {count}");
   m.insert("记录追踪事件", "Journaliser les événements de suivi");
+  m.insert("许可证", "Licences");
   m.insert("设备连接", "Connexion de l'appareil");
   m.insert("设置", "paramètres");
   m.insert("设置或查看长期任务目标", "Définir ou afficher des objectifs de tâches à long terme");
@@ -9395,6 +9403,7 @@ fn catalog_ar() -> HashMap<&'static str, &'static str> {
   m.insert("讨论 id 无效", "معرف المناقشة غير صالح");
   m.insert("讨论 {count}", "المناقشات {count}");
   m.insert("记录追踪事件", "سجل أحداث التتبع");
+  m.insert("许可证", "التراخيص");
   m.insert("设备连接", "اتصال الجهاز");
   m.insert("设置", "الإعدادات");
   m.insert("设置或查看长期任务目标", "قم بتعيين أو عرض أهداف المهمة طويلة المدى");
@@ -10457,6 +10466,7 @@ fn catalog_bn() -> HashMap<&'static str, &'static str> {
   m.insert("讨论 id 无效", "আলোচনা আইডি অবৈধ");
   m.insert("讨论 {count}", "আলোচনা {count}");
   m.insert("记录追踪事件", "লগ ট্র্যাকিং ঘটনা");
+  m.insert("许可证", "লাইসেন্স");
   m.insert("设备连接", "ডিভাইস সংযোগ");
   m.insert("设置", "সেটিংস");
   m.insert("设置或查看长期任务目标", "দীর্ঘমেয়াদী টাস্ক লক্ষ্য সেট করুন বা দেখুন");
@@ -11519,6 +11529,7 @@ fn catalog_pt() -> HashMap<&'static str, &'static str> {
   m.insert("讨论 id 无效", "O ID da discussão é inválido");
   m.insert("讨论 {count}", "Discussões {count}");
   m.insert("记录追踪事件", "Registrar eventos de rastreamento");
+  m.insert("许可证", "Licenças");
   m.insert("设备连接", "Conexão do dispositivo");
   m.insert("设置", "configurações");
   m.insert("设置或查看长期任务目标", "Defina ou visualize metas de tarefas de longo prazo");
@@ -12581,6 +12592,7 @@ fn catalog_ur() -> HashMap<&'static str, &'static str> {
   m.insert("讨论 id 无效", "ڈسکشن آئی ڈی غلط ہے۔");
   m.insert("讨论 {count}", "بحثیں {count}");
   m.insert("记录追踪事件", "لاگ ٹریکنگ ایونٹس");
+  m.insert("许可证", "لائسنس");
   m.insert("设备连接", "ڈیوائس کنکشن");
   m.insert("设置", "ترتیبات");
   m.insert("设置或查看长期任务目标", "طویل مدتی کام کے اہداف طے کریں یا دیکھیں");
@@ -13643,6 +13655,7 @@ fn catalog_id() -> HashMap<&'static str, &'static str> {
   m.insert("讨论 id 无效", "ID diskusi tidak valid");
   m.insert("讨论 {count}", "Diskusi {count}");
   m.insert("记录追踪事件", "Catat peristiwa pelacakan");
+  m.insert("许可证", "Lisensi");
   m.insert("设备连接", "Koneksi perangkat");
   m.insert("设置", "pengaturan");
   m.insert("设置或查看长期任务目标", "Tetapkan atau lihat tujuan tugas jangka panjang");
@@ -14705,6 +14718,7 @@ fn catalog_de() -> HashMap<&'static str, &'static str> {
   m.insert("讨论 id 无效", "Die Diskussions-ID ist ungültig");
   m.insert("讨论 {count}", "Diskussionen {count}");
   m.insert("记录追踪事件", "Tracking-Ereignisse protokollieren");
+  m.insert("许可证", "Lizenzen");
   m.insert("设备连接", "Geräteverbindung");
   m.insert("设置", "Einstellungen");
   m.insert("设置或查看长期任务目标", "Legen Sie langfristige Aufgabenziele fest oder zeigen Sie diese an");
@@ -15767,6 +15781,7 @@ fn catalog_tr() -> HashMap<&'static str, &'static str> {
   m.insert("讨论 id 无效", "Tartışma kimliği geçersiz");
   m.insert("讨论 {count}", "Tartışmalar {count}");
   m.insert("记录追踪事件", "İzleme olaylarını günlüğe kaydet");
+  m.insert("许可证", "Lisanslar");
   m.insert("设备连接", "Cihaz bağlantısı");
   m.insert("设置", "ayarlar");
   m.insert("设置或查看长期任务目标", "Uzun vadeli görev hedeflerini belirleyin veya görüntüleyin");

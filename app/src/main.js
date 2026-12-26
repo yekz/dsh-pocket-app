@@ -24,6 +24,18 @@ import chromeConfig from '../shell/chrome-config.json';
 import { open as desktopDialogOpen } from '@tauri-apps/plugin-dialog';
 import { readFile as desktopFsReadFile } from '@tauri-apps/plugin-fs';
 
+import notices from '../src-tauri/licenses/NOTICES.txt?raw';
+import rustNotices from '../src-tauri/licenses/RUST-NOTICES.txt?raw';
+
+// Read only bundled text, including when the device has no connection.
+document.getElementById('licenseBtn').addEventListener('click', () => {
+  const body = document.getElementById('licenseBody');
+  body.textContent = notices + '\n' + rustNotices;
+  document.getElementById('licenseDialog').showModal();
+  body.scrollTop = 0;
+  syncShellContext();
+});
+
 const invoke = window.__TAURI__?.core?.invoke ?? (() => Promise.reject(new Error('不在 Tauri 里运行')));
 
 // 桌面写剪贴板只写纯文本。富内容写入不在本壳职责内，
@@ -112,6 +124,8 @@ addEventListener('resize', () => {
 });
 
 // 桌面本地壳的 LIVE 数据：底栏胶囊与浮窗共用，来源与安卓一致（Rust fetch_live_counts）。
+/** 当前打开的那条会话（`机器id:会话id`）：抽屉里给它一层底色，一眼看出自己在哪。 */
+let activeSession = '';
 let liveData = null;
 async function refreshLive() {
   const colon = activeSession.indexOf(':');
@@ -136,7 +150,7 @@ const $ = (sel) => document.querySelector(sel);
 // 这里把视图与弹窗状态交给 Rust 统一隐藏 / 恢复会话区，不让会话页盖住本地页。
 function syncShellContext() {
   const view = document.body.dataset.view;
-  const modal = ['#colorDlg', '#languageDlg', '#editor', '#scanner', '#updDlg']
+  const modal = ['#colorDlg', '#languageDlg', '#editor', '#scanner', '#updDlg', '#licenseDialog']
     .some((sel) => $(sel)?.open);
   void invoke('set_shell_context', {
     view: view === 'settings' || view === 'chat' ? view : 'session',
@@ -247,8 +261,6 @@ let splitLabels = [];
 let overviewLabels = [];
 /** 布局拖拽发给哪个命令：分屏与全览共用同一套把手，Rust 侧命令不同。 */
 let resizeCommand = 'split_resize';
-/** 当前打开的那条会话（`机器id:会话id`）：抽屉里给它一层底色，一眼看出自己在哪。 */
-let activeSession = '';
 
 /** 对 Rust 判不通的线路安排一次 WebView 复核（有去重、不阻塞界面）。 */
 function kickFallback() {
@@ -2029,7 +2041,7 @@ themeMQ?.addEventListener?.('change', () => {
 });
 // Esc：先收抽屉，再收设置页（手机外接键盘 / 桌面端调试都能用）。
 document.addEventListener('keydown', (e) => {
-  if (e.key !== 'Escape') return;
+  if (e.key !== 'Escape' || $('#licenseDialog')?.open) return;
   if ($('#drawer') && $('#drawer').classList.contains('is-open')) { closeDrawer(); return; }
   if ($('#settings') && !$('#settings').hidden) closeSettings();
 });

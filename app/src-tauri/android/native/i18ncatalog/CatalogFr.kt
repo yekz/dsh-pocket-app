@@ -896,6 +896,7 @@ object CatalogFr {
     "讨论 id 无效" to "L'identifiant de la discussion n'est pas valide",
     "讨论 {count}" to "Discussions {count}",
     "记录追踪事件" to "Journaliser les événements de suivi",
+    "许可证" to "Licences",
     "设备连接" to "Connexion de l'appareil",
     "设置" to "paramètres",
     "设置或查看长期任务目标" to "Définir ou afficher des objectifs de tâches à long terme",

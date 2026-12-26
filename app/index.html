@@ -124,6 +124,10 @@
             <span class="set-row-label" data-i18n="语言" data-i18n-text>语言</span>
             <span class="set-row-value" id="languageValue"><!-- LANG_LABELS：由 applyLanguageLabels 写入 -->简体中文</span>
           </button>
+          <button id="licenseBtn" class="set-row" type="button" aria-haspopup="dialog">
+            <span class="set-row-label" data-i18n="许可证" data-i18n-text>许可证</span>
+            <span class="set-row-value">MITNC-1.0 ›</span>
+          </button>
           <button id="updBtn" class="set-row" type="button">
             <span class="set-row-label" data-i18n="检查更新" data-i18n-text>检查更新</span>
             <span class="set-row-value" id="verLine">—</span>
@@ -227,5 +231,10 @@
        子页面之间的 DOM 事件互不连通，只有主窗口能收到连贯的拖动事件。 -->
   <div id="splitHandles" aria-hidden="true"></div>
   <script type="module" src="/src/main.js"></script>
-</body>
+  <dialog id="licenseDialog" aria-labelledby="licenseTitle">
+      <h2 id="licenseTitle" data-i18n="许可证" data-i18n-text>许可证</h2>
+      <pre id="licenseBody" dir="ltr" tabindex="0"></pre>
+      <form method="dialog"><button class="set-row" data-i18n="关闭" data-i18n-text>关闭</button></form>
+    </dialog>
+  </body>
 </html>

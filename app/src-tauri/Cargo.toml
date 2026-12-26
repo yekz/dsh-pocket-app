@@ -1,8 +1,9 @@
 [package]
 name = "dsh-pocket-app"
-version = "4.0.30"
+version = "4.0.31"
 description = "DSH Pocket：把 DSH 装进口袋（内网优先，公网兜底）"
 edition = "2021"
+license-file = "LICENSE"
 rust-version = "1.77"
 
 [lib]

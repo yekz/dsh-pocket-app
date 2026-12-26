@@ -1063,7 +1063,8 @@ const CATALOGS = {
   "（游离 HEAD）": "（游离 HEAD）",
   "（还没有 {level} 日志）": "（还没有 {level} 日志）",
   "＋ 添加电脑": "＋ 添加电脑",
-  "，下次打开重新下载": "，下次打开重新下载"
+  "，下次打开重新下载": "，下次打开重新下载",
+  "许可证": "许可证"
  },
  "en": {
   " · 中继未启用（": " · Relay disabled (",
@@ -2123,7 +2124,8 @@ const CATALOGS = {
   "（游离 HEAD）": "(detached HEAD)",
   "（还没有 {level} 日志）": "(No  {level}  logs yet)",
   "＋ 添加电脑": "＋ Add computer",
-  "，下次打开重新下载": "; will re-download next time"
+  "，下次打开重新下载": "; will re-download next time",
+  "许可证": "Licenses"
  },
  "ja": {
   " · 中继未启用（": "· リレーが有効になっていません (",
@@ -3183,7 +3185,8 @@ const CATALOGS = {
   "（游离 HEAD）": "(フリーヘッド)",
   "（还没有 {level} 日志）": "（ {level}  ログはまだありません）",
   "＋ 添加电脑": "+ コンピューターを追加",
-  "，下次打开重新下载": "、次回開いたときに再ダウンロード"
+  "，下次打开重新下载": "、次回開いたときに再ダウンロード",
+  "许可证": "ライセンス"
  },
  "ko": {
   " · 中继未启用（": " · 릴레이 비활성 (",
@@ -4243,7 +4246,8 @@ const CATALOGS = {
   "（游离 HEAD）": "(분리된 HEAD)",
   "（还没有 {level} 日志）": "( {level}  로그가 아직 없습니다)",
   "＋ 添加电脑": "＋ 컴퓨터 추가",
-  "，下次打开重新下载": "; 다음 열 때 다시 다운로드"
+  "，下次打开重新下载": "; 다음 열 때 다시 다운로드",
+  "许可证": "라이선스"
  },
  "ru": {
   " · 中继未启用（": " · Ретранслятор отключён (",
@@ -5303,7 +5307,8 @@ const CATALOGS = {
   "（游离 HEAD）": "(отсоединённый HEAD)",
   "（还没有 {level} 日志）": "(Пока нет  {level}  журналов)",
   "＋ 添加电脑": "＋ Добавить компьютер",
-  "，下次打开重新下载": "; при следующем открытии загрузить снова"
+  "，下次打开重新下载": "; при следующем открытии загрузить снова",
+  "许可证": "Лицензии"
  },
  "hi": {
   " · 中继未启用（": "· रिले सक्षम नहीं है (",
@@ -6363,7 +6368,8 @@ const CATALOGS = {
   "（游离 HEAD）": "(मुक्त सिर)",
   "（还没有 {level} 日志）": "(अभी  {level}  लॉग नहीं हैं)",
   "＋ 添加电脑": "+ कंप्यूटर जोड़ें",
-  "，下次打开重新下载": ", इसे दोबारा खोलें और अगली बार फिर से डाउनलोड करें"
+  "，下次打开重新下载": ", इसे दोबारा खोलें और अगली बार फिर से डाउनलोड करें",
+  "许可证": "लाइसेंस"
  },
  "es": {
   " · 中继未启用（": "· El relé no está habilitado (",
@@ -7423,7 +7429,8 @@ const CATALOGS = {
   "（游离 HEAD）": "(CABEZA gratis)",
   "（还没有 {level} 日志）": "(Aún no hay  {level}  registros)",
   "＋ 添加电脑": "+ Agregar computadora",
-  "，下次打开重新下载": ", ábrelo de nuevo y descárgalo nuevamente la próxima vez."
+  "，下次打开重新下载": ", ábrelo de nuevo y descárgalo nuevamente la próxima vez.",
+  "许可证": "Licencias"
  },
  "fr": {
   " · 中继未启用（": "· Le relais n'est pas activé (",
@@ -8483,7 +8490,8 @@ const CATALOGS = {
   "（游离 HEAD）": "(TÊTE gratuite)",
   "（还没有 {level} 日志）": "(Aucun  {level}  journaux pour l'instant)",
   "＋ 添加电脑": "+ Ajouter un ordinateur",
-  "，下次打开重新下载": ", ouvrez-le à nouveau et téléchargez-le à nouveau la prochaine fois"
+  "，下次打开重新下载": ", ouvrez-le à nouveau et téléchargez-le à nouveau la prochaine fois",
+  "许可证": "Licences"
  },
  "ar": {
   " · 中继未启用（": "· لم يتم تمكين التتابع (",
@@ -9543,7 +9551,8 @@ const CATALOGS = {
   "（游离 HEAD）": "(رأس حر)",
   "（还没有 {level} 日志）": "(لا توجد  {level}  سجلات بعد)",
   "＋ 添加电脑": "+ إضافة جهاز كمبيوتر",
-  "，下次打开重新下载": "، افتحه مرة أخرى وقم بتنزيله مرة أخرى في المرة القادمة"
+  "，下次打开重新下载": "، افتحه مرة أخرى وقم بتنزيله مرة أخرى في المرة القادمة",
+  "许可证": "التراخيص"
  },
  "bn": {
   " · 中继未启用（": "· রিলে সক্ষম নয় (",
@@ -10603,7 +10612,8 @@ const CATALOGS = {
   "（游离 HEAD）": "(ফ্রি হেড)",
   "（还没有 {level} 日志）": "(এখনও  {level}  লগ নেই)",
   "＋ 添加电脑": "+ কম্পিউটার যোগ করুন",
-  "，下次打开重新下载": ", আবার খুলুন এবং পরের বার আবার ডাউনলোড করুন"
+  "，下次打开重新下载": ", আবার খুলুন এবং পরের বার আবার ডাউনলোড করুন",
+  "许可证": "লাইসেন্স"
  },
  "pt": {
   " · 中继未启用（": "· O relé não está habilitado (",
@@ -11663,7 +11673,8 @@ const CATALOGS = {
   "（游离 HEAD）": "(CABEÇA livre)",
   "（还没有 {level} 日志）": "(Ainda não há  {level}  logs)",
   "＋ 添加电脑": "+ Adicionar computador",
-  "，下次打开重新下载": ", abra-o novamente e baixe-o novamente na próxima vez"
+  "，下次打开重新下载": ", abra-o novamente e baixe-o novamente na próxima vez",
+  "许可证": "Licenças"
  },
  "ur": {
   " · 中继未启用（": "· ریلے فعال نہیں ہے (",
@@ -12723,7 +12734,8 @@ const CATALOGS = {
   "（游离 HEAD）": "(مفت سر)",
   "（还没有 {level} 日志）": "(ابھی  {level}  لاگ نہیں ہیں)",
   "＋ 添加电脑": "+ کمپیوٹر شامل کریں۔",
-  "，下次打开重新下载": "اسے دوبارہ کھولیں اور اگلی بار دوبارہ ڈاؤن لوڈ کریں۔"
+  "，下次打开重新下载": "اسے دوبارہ کھولیں اور اگلی بار دوبارہ ڈاؤن لوڈ کریں۔",
+  "许可证": "لائسنس"
  },
  "id": {
   " · 中继未启用（": "· Relai tidak diaktifkan (",
@@ -13783,7 +13795,8 @@ const CATALOGS = {
   "（游离 HEAD）": "(KEPALA gratis)",
   "（还没有 {level} 日志）": "(Belum ada  {level}  log)",
   "＋ 添加电脑": "+ Tambahkan komputer",
-  "，下次打开重新下载": ", buka lagi dan unduh lagi lain kali"
+  "，下次打开重新下载": ", buka lagi dan unduh lagi lain kali",
+  "许可证": "Lisensi"
  },
  "de": {
   " · 中继未启用（": "· Relais ist nicht aktiviert (",
@@ -14843,7 +14856,8 @@ const CATALOGS = {
   "（游离 HEAD）": "(freier KOPF)",
   "（还没有 {level} 日志）": "(Noch keine  {level} -Protokolle)",
   "＋ 添加电脑": "+ Computer hinzufügen",
-  "，下次打开重新下载": ", öffnen Sie es erneut und laden Sie es beim nächsten Mal erneut herunter"
+  "，下次打开重新下载": ", öffnen Sie es erneut und laden Sie es beim nächsten Mal erneut herunter",
+  "许可证": "Lizenzen"
  },
  "tr": {
   " · 中继未启用（": "· Röle etkin değil (",
@@ -15903,7 +15917,8 @@ const CATALOGS = {
   "（游离 HEAD）": "(ücretsiz KAFA)",
   "（还没有 {level} 日志）": "(Henüz  {level}  günlüğü yok)",
   "＋ 添加电脑": "+ Bilgisayar ekle",
-  "，下次打开重新下载": ", tekrar açın ve bir dahaki sefere tekrar indirin"
+  "，下次打开重新下载": ", tekrar açın ve bir dahaki sefere tekrar indirin",
+  "许可证": "Lisanslar"
  }
 };
 

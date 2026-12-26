@@ -2,7 +2,7 @@
 <p align="center">
   <a href="https://github.com/yekz/dsh-pocket-app/actions/workflows/test.yml"><img src="https://github.com/yekz/dsh-pocket-app/actions/workflows/test.yml/badge.svg" alt="Test"></a>
   <a href="https://github.com/yekz/dsh-pocket-app/releases/latest"><img src="https://img.shields.io/github/v/release/yekz/dsh-pocket-app" alt="Release"></a>
-  <a href="https://github.com/the-shop/mitnc/blob/main/LICENSE"><img src="https://img.shields.io/badge/License-MITNC--1.0-red.svg" alt="License"></a>
+  <a href="./LICENSE"><img src="https://img.shields.io/badge/License-MITNC--1.0-red.svg" alt="License"></a>
   <img src="https://img.shields.io/badge/i18n-15%20languages-blue" alt="i18n">
 </p>
 
@@ -73,6 +73,8 @@ Cada sessão em execução mostra seu progresso geral na visão geral e na gavet
 </table>
 
 ## ## Download
+
+> **Confira a versão antes de baixar.** app-v4.0.0 – app-v4.0.30 · [GPLv2](https://github.com/yekz/dsh-pocket-app/blob/app-v4.0.30/LICENSE) · [Licenças](./LICENSING.md)
 
 Abra a [versão mais recente](https://github.com/yekz/dsh-pocket-app/releases/latest) e, na seção Assets, escolha o instalador da sua plataforma conforme a tabela abaixo.
 
@@ -153,4 +155,4 @@ adb shell cat /data/data/com.yekz.dshpocket/pocket-log.txt
 
 ## ## Licença
 
-[MITNC-1.0](https://github.com/the-shop/mitnc/blob/main/LICENSE).
+[MITNC-1.0](./LICENSE). Os materiais de terceiros mantêm as licenças originais. [↗](./THIRD_PARTY_NOTICES.md)

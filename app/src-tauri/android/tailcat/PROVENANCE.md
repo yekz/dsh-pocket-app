@@ -24,7 +24,7 @@
 
 ## 做了哪些改动
 
-只做了一处机械合并，协议代码逐字未改。
+平台文件合并后，本地还修改了超时与诊断记录。参见提交 `df2d3aec` 和 `ea2ceba5`。
 
 上游是 Kotlin Multiplatform 工程，平台层拆成两个文件：
 
@@ -46,12 +46,12 @@
 | `src/androidMain/kotlin/io/tailcat/AndroidCheck.kt` | Android 冒烟入口，依赖 `check.main`，随上一项一起丢弃 |
 | `src/linuxX64`、`src/linuxArm64`、`src/nativeInterop` | 只服务 Linux target，用 cinterop 链 openssl，Android 不用 |
 
-保留 20 个 `.kt`，3840 行。
+保留 20 个 Kotlin 源文件。
 
 ## 与上游同步的方式
 
 上游有新版本时，重新抓取上述两个 platform 文件与 commonMain，重做一次合并。
-合并规则只有上面三条，逐字核对 `git diff` 即可确认协议代码没被改动。
+对比上游后逐项核对本地超时与诊断改动。
 
 ## 许可义务
 

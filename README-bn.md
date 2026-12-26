@@ -2,7 +2,7 @@
 <p align="center">
   <a href="https://github.com/yekz/dsh-pocket-app/actions/workflows/test.yml"><img src="https://github.com/yekz/dsh-pocket-app/actions/workflows/test.yml/badge.svg" alt="Test"></a>
   <a href="https://github.com/yekz/dsh-pocket-app/releases/latest"><img src="https://img.shields.io/github/v/release/yekz/dsh-pocket-app" alt="Release"></a>
-  <a href="https://github.com/the-shop/mitnc/blob/main/LICENSE"><img src="https://img.shields.io/badge/License-MITNC--1.0-red.svg" alt="License"></a>
+  <a href="./LICENSE"><img src="https://img.shields.io/badge/License-MITNC--1.0-red.svg" alt="License"></a>
   <img src="https://img.shields.io/badge/i18n-15%20languages-blue" alt="i18n">
 </p>
 
@@ -73,6 +73,8 @@
 </table>
 
 ## ## ডাউনলোড করুন
+
+> **ডাউনলোডের আগে সংস্করণ যাচাই করুন।** app-v4.0.0 – app-v4.0.30 · [GPLv2](https://github.com/yekz/dsh-pocket-app/blob/app-v4.0.30/LICENSE) · [লাইসেন্স](./LICENSING.md)
 
 [সর্বশেষ রিলিজ](https://github.com/yekz/dsh-pocket-app/releases/latest) খুলে Assets বিভাগ থেকে নিচের তালিকা অনুযায়ী আপনার প্ল্যাটফর্মের ইনস্টলারটি বেছে নিন।
 
@@ -153,4 +155,4 @@ adb শেল বিড়াল /data/data/com.yekz.dshpocket/pocket-log.txt
 
 ## ## লাইসেন্স
 
-[MITNC-1.0](https://github.com/the-shop/mitnc/blob/main/LICENSE).
+[MITNC-1.0](./LICENSE). তৃতীয় পক্ষের উপকরণে তাদের মূল লাইসেন্স প্রযোজ্য। [↗](./THIRD_PARTY_NOTICES.md)

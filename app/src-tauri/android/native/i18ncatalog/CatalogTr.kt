@@ -896,6 +896,7 @@ object CatalogTr {
     "讨论 id 无效" to "Tartışma kimliği geçersiz",
     "讨论 {count}" to "Tartışmalar {count}",
     "记录追踪事件" to "İzleme olaylarını günlüğe kaydet",
+    "许可证" to "Lisanslar",
     "设备连接" to "Cihaz bağlantısı",
     "设置" to "ayarlar",
     "设置或查看长期任务目标" to "Uzun vadeli görev hedeflerini belirleyin veya görüntüleyin",

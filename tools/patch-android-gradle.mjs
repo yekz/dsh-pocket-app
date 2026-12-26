@@ -38,6 +38,13 @@ if (!existsSync(genDir)) {
   process.exit(0);
 }
 
+// Native settings must be able to display notices before a WebView exists.
+const licensesDir = join(genDir, 'src', 'main', 'assets', 'licenses');
+mkdirSync(licensesDir, { recursive: true });
+for (const name of ['NOTICES.txt', 'RUST-NOTICES.txt']) {
+  writeFileSync(join(licensesDir, name), readFileSync(join(appDir, 'src-tauri', 'licenses', name)));
+}
+
 const gradlePath = join(genDir, 'build.gradle.kts');
 let gradle = readFileSync(gradlePath, 'utf8');
 const original = gradle;

@@ -1,12 +1,14 @@
 {
   "name": "dsh-pocket-app",
   "private": true,
-  "version": "4.0.30",
+  "license": "SEE LICENSE IN LICENSE",
+  "version": "4.0.31",
   "dshPocket": {
     "minPlugin": "2.12.14"
   },
   "type": "module",
   "scripts": {
+    "prebuild": "node ../tools/licenses.mjs --check",
     "dev": "vite",
     "build": "vite build",
     "tauri": "tauri",
